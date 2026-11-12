@@ -10,6 +10,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 
@@ -189,6 +190,21 @@ IOB_CONFIG_ALIASES = {
 }
 
 
+def initial_map_relocation_contract(text,target='memcmp'):
+    """The pinned map object has ONE comparison, in this exact request body."""
+    if target not in ('memcmp','ws63_initial_map_compare'):raise ValueError('invalid comparison target')
+    section=None;found=[]
+    for line in text.splitlines():
+        m=re.fullmatch(r'RELOCATION RECORDS FOR \[(.+)\]:',line)
+        if m:section=m[1]
+        fields=line.split()
+        if len(fields)==3 and fields[2] in ('memcmp','ws63_initial_map_compare'):
+            found.append((section,fields[0],fields[1],fields[2]))
+    expected=[('.text.lm_gle_req_map_upd_act','00000112','R_RISCV_CALL',target)]
+    if found!=expected:raise ValueError('initial map comparison relocation changed: '+repr(found))
+    return dict(section=found[0][0],offset=0x112,type=found[0][2],target=target)
+
+
 def prepare(out, standard_llcp=False, native_config=False, parent_crypto=False,rx_event_observation=False):
     if type(rx_event_observation) is not bool or rx_event_observation and not (standard_llcp and native_config):
         raise ValueError('native RX event observation requires standard LLCP and configured owner')
@@ -236,6 +252,17 @@ def prepare(out, standard_llcp=False, native_config=False, parent_crypto=False,r
             subprocess.run([TOOL/'riscv32-linux-musl-objcopy',
                 '--add-symbol=native_'+symbol+'=.text.'+symbol+':0,global,function',
                 '--weaken-symbol='+symbol,obj],check=True)
+        if standard_llcp and name=='lm_gle_acb_srv_map.c.obj':
+            # Rebind only this archive member's single request comparison.
+            # No global memcmp replacement, code-byte patch or changed filter.
+            before=subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-r',obj],text=True)
+            initial_map_relocation_contract(before)
+            (out/'initial-map-comparison-before.txt').write_text(before)
+            subprocess.run([TOOL/'riscv32-linux-musl-objcopy',
+                '--redefine-sym=memcmp=ws63_initial_map_compare',obj],check=True)
+            after=subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-r',obj],text=True)
+            initial_map_relocation_contract(after,'ws63_initial_map_compare')
+            (out/'initial-map-comparison-after.txt').write_text(after)
         subprocess.run([TOOL/'riscv32-linux-musl-ar','r',archive,obj],check=True)
     symbols = subprocess.check_output([TOOL/'riscv32-linux-musl-nm','-S',archive], text=True)
     for names in REPAIRS.values():
@@ -253,6 +280,8 @@ def prepare(out, standard_llcp=False, native_config=False, parent_crypto=False,r
         'overlay_sha256': hashlib.sha256(archive.read_bytes()).hexdigest(),
         'scope': 'link-time replacement, not evidence of on-air interoperability',
         'standard_llcp': standard_llcp, 'llcp_aliases': llcp_aliases,
+        'initial_map_comparison':{'member':'lm_gle_acb_srv_map.c.obj','request_offset':0x112,
+            'target':'ws63_initial_map_compare','scope':'opt-in first-parent preparation, native classification and constructor retained'} if standard_llcp else {},
         'native_config': native_config, 'iob_config_aliases': IOB_CONFIG_ALIASES if native_config else {},
         'parent_crypto_iv_alias': parent_crypto,
         'rx_event_observation':rx_event_observation,'rx_event_aliases':event_aliases,

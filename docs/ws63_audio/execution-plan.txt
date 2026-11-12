@@ -3255,3 +3255,13 @@ bec84f6c接续：新增initial-parent-map-contract.md与audit_iob_abi --initial-
 +50..59是LM初始图来源，wire0与local72/fine76分离，不从当前snapshot编造effective。
 122工具测试通过（含14项相关模式/反例），不改运行组件、门禁或硬件参数；无新
 模型/SDK/实板通过。初始图接纳/正常MAP刷新消息所有权与时序仍需落实，goal ACTIVE。
+
+10826351接续：已实现正常父MAP首次准备；受管G通过原FSM一次空消息请求，唯一
+native request比较在精确库/重定位范围局部适配，允许原分类结果相同也走真实
+构造/forward/LLCP0x13/ACK/effective，不写假timeline或固定图。全部原首窗口/
+identity/security/资源/readback屏障与期限、PCM、cache/r1/2ms/credit/时隙不变。
+模型411/412、130工具、29旧观察一致、6SDK（3档/2角色）通过；315组件输入同源。
+PCM静态SRAM+213B、selected OPEN2816不变，不是全内存/栈/动态上界。原失败
+SDK audit及夹具测试保留。先提交软件再两角色空ISO与10+10交替，之后才320PCM。
+详见initial-parent-map-contract.md及initial-map-refresh软件包。尚无本版硬件通过。
+goal ACTIVE，旧FAIL和完整M0～M5/新版AUTO、低时延目标继续，不缩小到本补丁。

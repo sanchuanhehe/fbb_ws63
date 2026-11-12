@@ -15,6 +15,16 @@ from test_parent_update_evidence import capture
 
 
 class CycleTimeProfile(unittest.TestCase):
+    def test_initial_map_preparation_is_paired_typed_and_keeps_map_fences(self):
+        p=dict(service_channel_audit=True,service_channel_live_map_version=1,service_channel_map_binding_version=1,
+            service_channel_open_map_arbiter_version=2,service_channel_initial_map_version=1)
+        self.assertEqual(campaign_profile({'a':p,'b':dict(p)}),(10000,320,False))
+        for v in (0,True,2,'1',None):
+            with self.assertRaises(ValueError):campaign_profile({'a':p,'b':dict(p,service_channel_initial_map_version=v)})
+        for key,value in (('service_channel_audit',False),('service_channel_map_binding_version',0),('service_channel_open_map_arbiter_version',1)):
+            bad=dict(p,**{key:value})
+            with self.assertRaises(ValueError):campaign_profile({'a':bad,'b':dict(bad)})
+
     def test_post_parent_report_policy_is_typed_paired_and_default_pcm_only(self):
         p=dict(pcm_session_audit=True,service_channel_audit=True,pcm_retired_report_version=2)
         self.assertEqual(campaign_profile({'a':p,'b':dict(p)}),(10000,320,False))

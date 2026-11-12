@@ -248,6 +248,19 @@ audio_result audio_service_session_parent_align(uint32_t generation,uint32_t epo
 }
 static uint8_t remote_opcode,was_ready,reported_retired,reported_raw,reported_radio,reported_ledger,reported_fault_retired;
 static uint8_t reported_clock_retry,reported_details;
+static uint8_t reported_initial_map;
+static void initial_map_report_once(void)
+{
+    if(reported_initial_map)return;
+    static ws63_initial_map_status s;
+    audio_result r=ws63_native_llcp_initial_map_read(channel.acb,channel.generation,&s);
+    if(r!=AUDIO_OK)return; /* never substitute another/current generation */
+    reported_initial_map=1;
+    osal_printk("[AUDIOCTRL] INITIAL_MAP_PREPARE version=1 parent=%u role=%u requests=%u actions=%u comparisons=%u forced=%u forwarded=%u forced_forwarded=%u requested_us=%llu handled_us=%llu send_result=%d native_result=%d enabled=%u requested=%u saturated=%u irq=0\r\n",
+        s.generation,s.role,s.requests,s.actions,s.comparisons,s.forced,s.forwarded,s.forced_forwarded,
+        (unsigned long long)s.requested_us,(unsigned long long)s.handled_us,s.send_result,s.native_result,
+        s.enabled,s.requested,s.saturated);
+}
 #if defined(WS63_AUDIO_PCM_SESSION) && !defined(WS63_AUDIO_PCM_COLD_CONTROL)
 static audio_channel_parent_snapshot retired_parent_maps;
 static uint8_t normal_reports_released;
@@ -592,6 +605,8 @@ static void premature_pcm(void *u,audio_stream_handle h,const uint8_t *p,const a
 audio_result audio_service_session_channel_bind(uint16_t acb,uint8_t role)
 {
     if(channel.bound)return channel.acb==acb && channel.role==role && channel.generation==owner.generation?AUDIO_OK:AUDIO_E_BUSY;
+    audio_result prepared=ws63_native_llcp_initial_map_request(acb,owner.generation);
+    if(prepared!=AUDIO_OK)return prepared;
     audio_callbacks cb={.receive=premature_pcm};
     audio_result r=ws63_service_channel_bind(&channel,&owner,acb,role,0x123456,&cb);
     if(r==AUDIO_OK) {
@@ -599,7 +614,7 @@ audio_result audio_service_session_channel_bind(uint16_t acb,uint8_t role)
         memset(&parameter_exercise,0,sizeof(parameter_exercise));
 #endif
         was_ready=reported_retired=reported_raw=reported_radio=reported_ledger=reported_fault_retired=remote_opcode=0;
-        reported_clock_retry=reported_details=0;
+        reported_clock_retry=reported_details=reported_initial_map=0;
 #if defined(WS63_AUDIO_PCM_SESSION) && !defined(WS63_AUDIO_PCM_COLD_CONTROL)
         memset(&retired_parent_maps,0,sizeof(retired_parent_maps));normal_reports_released=0;report_dropped=0;
 #endif
@@ -1459,7 +1474,7 @@ __attribute__((noinline))
 static void retired_detail_report(void)
 {
     if(reported_details)return;
-    reported_details=1;clock_retry_report_once();
+    reported_details=1;clock_retry_report_once();initial_map_report_once();
     audio_result maps;
 #if defined(WS63_AUDIO_PCM_SESSION) && !defined(WS63_AUDIO_PCM_COLD_CONTROL)
     if(channel.media_enabled)maps=audio_channel_map_report_saved(&channel.native,&retired_parent_maps);
@@ -1909,6 +1924,7 @@ audio_result audio_service_session_media_quiescent(uint32_t generation)
             ts.reserved_txpd,ts.reserved_buffers,ts.queued,ts.inflight,ts.completed);
         const ws63_native_iob_build *b=&channel.native.build;
         (void)audio_channel_open_admission_report(&channel);
+        initial_map_report_once();
         clock_retry_report_once();
         osal_printk("[AUDIOCTRL] CHANNEL_BUILD_RETIRED generation=%u epoch=%u native_status=%d admission=%d installed=%u scheduled=%u retained_at_return=%u crypto_consumed=%u irq=0\r\n",
             generation,channel.native.epoch,b->native_status,b->admission,b->installed,b->scheduler_called,b->retained,b->crypto_consumed);

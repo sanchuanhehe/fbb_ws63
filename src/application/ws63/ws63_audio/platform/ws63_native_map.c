@@ -22,12 +22,20 @@ static uint32_t u32(const uint8_t *p)
 { return p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24); }
 int lm_gle_req_map_upd_act(void *message)
 {
+    uint16_t acb=0;void *lm=NULL;
     if(message) {
-        uint16_t acb=u16((const uint8_t *)message+12);
-        void *lm=lm_comm_get_desc_env(acb);
+        acb=u16((const uint8_t *)message+12);
+        lm=lm_comm_get_desc_env(acb);
         if(ws63_native_llcp_open_map_defer(acb,lm,message))return 1;
     }
-    return native_lm_gle_req_map_upd_act(message);
+    uint32_t scope=ws63_native_llcp_initial_map_enter(acb,lm,message);
+    int result=native_lm_gle_req_map_upd_act(message);
+    ws63_native_llcp_initial_map_leave(scope,result);return result;
+}
+int ws63_initial_map_compare(const void *current,const void *candidate,size_t length)
+{
+    int result=memcmp(current,candidate,length);
+    return ws63_native_llcp_initial_map_compare(current,candidate,length,result);
 }
 #ifdef WS63_AUDIO_NATIVE_TEST
 extern void *ws63_test_map_pointer(uint32_t);

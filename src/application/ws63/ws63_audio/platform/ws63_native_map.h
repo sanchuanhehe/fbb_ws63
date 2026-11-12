@@ -27,6 +27,30 @@ void ws63_native_llcp_map_record(uint16_t acb,void *env,void *lm,uintptr_t token
     const uint8_t *new_map,int approved);
 audio_result ws63_native_llcp_map_snapshot(uint16_t acb,uint32_t generation,
     ws63_native_map_snapshot *out);
+/* Explicit normal parent MAP request. OK means queued/already requested or
+ * an existing observed transaction, NEVER a settled map or child admission.
+ * G owner only changes this binding's opt-in policy; native classification,
+ * MAP message/instant/ACK and allocation/forwarding remain native. T is a no-op.
+ * Once armed, the ONE pinned comparison in the native request may refresh an
+ * unchanged candidate until a real first transaction exists. */
+audio_result ws63_native_llcp_initial_map_request(uint16_t,uint32_t);
+typedef struct {
+    uint32_t generation,requests,actions,comparisons,forced,forwarded,forced_forwarded;
+    uint64_t requested_us,handled_us;
+    int32_t send_result,native_result;
+    uint8_t role,enabled,requested,saturated;
+} ws63_initial_map_status;
+/* Historical values, Host owner only, survives native parent destruction but
+ * not explicit LLCP close. No message/native pointer or installation rights. */
+audio_result ws63_native_llcp_initial_map_read(uint16_t,uint32_t,ws63_initial_map_status *);
+/* Internal Controller scope. Depth guards nested/IRQ/other-task calls. A
+ * returned scope must be ended even if no binding was eligible. */
+uint32_t ws63_native_llcp_initial_map_enter(uint16_t,void *,const void *);
+void ws63_native_llcp_initial_map_leave(uint32_t,int);
+int ws63_native_llcp_initial_map_compare(const void *,const void *,size_t,int);
+/* Only the original map object's single audited memcmp relocation targets
+ * this symbol. All other memcmp calls, including this wrapper's, stay libc. */
+int ws63_initial_map_compare(const void *,const void *,size_t);
 /* Task evidence for the revision actually installed by an event. Latest
  * transaction can be in the future; never substitute it for an older one. */
 audio_result ws63_native_llcp_map_revision(uint16_t acb,uint32_t generation,

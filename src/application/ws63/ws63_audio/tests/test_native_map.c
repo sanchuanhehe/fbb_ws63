@@ -6,6 +6,13 @@ static uint8_t env[300],lm[128],svc[48],data[24],node[28],params[24],message[40]
 static unsigned locks,irq,add_calls,refresh_calls,phase_calls,ack_calls,ind_calls,set_calls,late_ack_calls,records;
 static int present=1,service=1,linked,fail_alloc,ind_mode,refresh_mismatch;
 static unsigned requests,deferred;
+static unsigned initial_enters,initial_leaves;
+uint32_t ws63_native_llcp_initial_map_enter(uint16_t a,void *l,const void *m)
+{ assert(a==1 && l==lm && m==message);++initial_enters;return 1; }
+void ws63_native_llcp_initial_map_leave(uint32_t scope,int result)
+{ assert(scope==1 && result==2);++initial_leaves; }
+int ws63_native_llcp_initial_map_compare(const void *a,const void *b,size_t n,int result)
+{ assert(a && b && n==10);assert((result==0)==(memcmp(a,b,n)==0));return result; }
 int ws63_native_llcp_open_map_defer(uint16_t a,void *l,void *m)
 {assert(a==1 && l==lm && m==message);return irq?0:(int)deferred;}
 int native_lm_gle_req_map_upd_act(void *m)
@@ -75,6 +82,9 @@ int main(void)
     assert(lm_gle_req_map_upd_act(message)==2 && requests==1);
     deferred=1;assert(lm_gle_req_map_upd_act(message)==1 && requests==1);
     irq=1;assert(lm_gle_req_map_upd_act(message)==2 && requests==2);irq=0;deferred=0;
+    assert(initial_enters==2 && initial_leaves==2); /* deferred path did not execute native twice */
+    uint8_t candidate[10]={0};assert(ws63_initial_map_compare(candidate,candidate,10)==0);
+    assert(ws63_initial_map_compare(candidate,"0123456789",10)!=0);
     evt_task_gle_acb_add_instant_prog(1,params);
     assert(add_calls==1 && records==1 && last_phase==WS63_MAP_QUEUED && last_instant==800 &&
            last_token==(uintptr_t)svc && !last_approved && !memcmp(last_old,lm+95,10));

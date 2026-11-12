@@ -26,6 +26,13 @@ void *lm_gle_acb_fsm_find_srv(void *p,uint32_t id)
 static const uint8_t wire_map[10]={0xfe,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0x3f};
 static const uint8_t hardware_map[10]={0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0x0f};
 static unsigned callbacks,rx_count,acks,faults,rejects,unknowns;static long tid=15;
+static int basic_result;
+static unsigned basic_calls;
+int fsm_send_basic_msg(uint32_t source,uint32_t destination,uint32_t event)
+{
+    assert(!irq && locks && tid==15 && source==destination && event==0xb007f && (source>>16)==0x1f);
+    ++basic_calls;return basic_result;
+}
 static uint8_t present[2]={1,1},lm_linger[2];static uint16_t last_length;static audio_result last_result;
 static unsigned parent_retire_before[16],parent_retire_after[16];
 void ws63_native_iob_parent_retire(uint16_t h,int complete)

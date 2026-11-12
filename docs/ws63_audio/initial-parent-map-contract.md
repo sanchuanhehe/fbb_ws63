@@ -94,3 +94,79 @@ MAP procedure仍需核查接收/ACK、原生消息所有权、超时、取消和
 local/wire时间互换、无指令的重定位、重复函数及混合模式/错哈希不产生输出。
 这些是静态提取/工具测试，不是Host媒体模型、SDK构建或新硬件结果。运行组件
 未改，不重复构建/烧录。此前cf3f071f的410/411/两SDK结果保持原范围。
+
+## 普通MAP刷新接入（接续10826351，软件验证完成，硬件待执行）
+
+本次选择通过正常父MAP procedure建立真实时序身份，不从当前寄存器快照补造
+初始transition。首次configured channel bind时调用initial_map_request：T不发送，
+G若已有观察到的事务则保留原流程；否则仅向原parent FSM提交一次0xb007f空载荷
+消息。返回OK仅是请求入队/已经提出，不是MAP生效或IOB就绪。分配/发送失败
+返回RESOURCE，原channel尚未发布；重试不复用或释放已移交native的消息。使用
+ROM原fsm_send_basic_msg的实际0/-1结果，不把void调用当成功。没有新增消息队列、
+应用/ISR回调或媒体池；20B消息及MAP service仍由原FSM及原销毁路径管理。
+
+只对原libbgtp的lm_gle_acb_srv_map.c.obj唯一memcmp重定位（request+0x112）换到
+ws63_initial_map_compare；不是全局替换memcmp或改库原文件。prepare_overlay在
+修改前后验证函数section、位置、R_RISCV_CALL和唯一目标；错误立即失败。包装器
+仍先调用SDK libc的真实memcmp，再交给私有初始准备策略。原分类、PHY转换、
+扫描/共存筛选、新图计算、instant/pre计算、24B构造器、消息forward、LLCP0x13、
+ACK和有效时刻处理均使用原native代码。唯一行为差异：
+
+- 当同一live G绑定已明确请求、尚无任何可信map revision/timeline、无OPEN hold/
+  MAP service，且原生本次新候选恰与LM旧图相等时，可以返回“需要发送刷新”。
+- 仍校验恰好10B、真实LM95地址、协议保留位和至少两个信道；不改候选任何字节，
+  不固定全信道/外部掩码，不关闭后续分类。其他连接、普通SSAP、T、未arm、错
+  generation/身份、IRQ、重入/嵌套/异任务或已记录首事务均保留原比较结果。
+- Native constructor实际返回2表示原消息已forward，返回0不能算建立成功；不
+  代替native分配/释放。作用域只持有标量，不存栈指针；close可启动取消，但在
+  action活跃时BUSY，不清除仍在引用的binding。父销毁立即禁用初始准备。
+- 同图的新revision仅由原QUEUED/ACK/EFFECTIVE或已接受T late hook实际记录。
+  first_map_ready、settled/approved、map_pending、LM/SED、完整reservation选择、
+  first_event复核、parent/peer/security/时间/租约和逐事件readback全部保留。
+  没有新延时、延长公开或native deadline，也不改PCM/cache/r1/2ms/credit/时隙。
+
+INITIAL_MAP_PREPARE是退休任务的一条有界状态，parent生命周期一次。requests是
+请求接纳数；actions/comparisons/forced是原native处理/策略分支次数；forwarded
+是native返回2，forced_forwarded明确区分同图刷新真正移交与内存失败后的尝试。
+它们均不是peer ACK、空口成功、首事件已安装或正式应用交付。sat/时钟/缺行
+独立报告；不因观察错误把原协议失败改为成功。被父销毁的状态可读至显式LLCP
+close，旧generation或错任务不可取，且不再解引用被释放的native对象。
+
+service_channel_initial_map_version=1显式声明策略；普通SSAP为0。配对构建要求
+同版本及既有map binding/arbiter2。新观察器要求本parent/role唯一状态、计数和
+时间合法；forced_forwarded非零时，还必须有实际FIRST_PARENT_MAP old==new、
+approved/settled1，以及原有首8/live-map/readback/窗口完整性通过。请求或forward
+单独不能通过。版本0及历史记录不变，未执行同图分支的成功不能算该分支硬件覆盖。
+
+### 软件与边界
+
+- host-initial-map-refresh-20261113-r1：411/411；pool-r1：412/412，ASan+UBSan。
+  新模型验证请求失败/重试/幂等、G/T、Controller非Host任务、嵌套/IRQ/身份回退、
+  scope一次比较、无伪造timeline；请求/forward后仍BUSY，真实queued/ACK/settled/
+  SED/首窗口都满足才可选。旧代次/close取消/父销毁不复用旧准备状态。
+- 130项工具测试通过；r1两处夹具错误（缺live-map依赖、替换误改相近字段）的
+  F/ERROR保留，修正夹具而未放宽实现；29份旧观察对象完全相同。
+- 六SDK build-initial-map-refresh-{iso_lifecycle,ssap,pcm320}-node{1,2}-20261113-r2
+  exit0、完整性核验通过。315项组件C/H/CMake与两个模型及当前源码完全相同。
+  初版iso node1 r1已编译链接，但新检查只认memcmp直接调用而失败；实际SDK为
+  __wrap_memcmp跳到libc memcmp。新增真实指令edge检查，验证该跳板只有一次
+  j、libc不重入本组件；缺失/数据伪调用/递归反例失败。原失败镜像从未烧录。
+- 签名SHA：iso1 84ff1904b64f0e27681b7f7dec62272033167ce138bea170c35cbae3bc29715b；
+  iso2 c6fe0a9b8866f7445f923a34b47f18b9ce29c96dd9a98c072809d42f189b5c62；
+  ssap1 17deaaa465e730759e26d2c9e207f8914286caddc371a6c7130dee18165d3d1b；
+  ssap2 3624f42e712298e10c160dbe0b2adb3862bb9adf2bb42bc29938df887951d4be；
+  pcm1 3f97abae05a54201fecc15dc9cbe54333e4e5defeebc8faec74af4304ee824d0；
+  pcm2 c674890cbbc660404cdaac8b69118ca26a2e510f593349d756d0d311593871a3。
+- PCM静态组件SRAM105149→105362B（+213：LLCP148、service65）。ISO89862/89850B，
+  SSAP61192B，分别分账，不能混算厂商Host/Controller、EM、栈、堆峰值。新标量/
+  状态不是PCM缓存。动态native消息/service峰值尚未量化，不能把静态213B当全部
+  内存影响。静态选定ISO/PCM OPEN2816B不变；SSAP无该路径，不记成0B。
+- 请求32B、Controller enter/compare48B、包装action32B、比较wrapper16B入口帧；
+  不是同时驻留峰值或任务栈/WCET上界。未证明所有安全、异常与嵌套路径。
+
+软件证据initial-map-refresh-software-evidence-20261113-r1保存全部输出和命令，
+software-review-r1按档记录SHA、输入、内存、帧。模型/构建/静态审计均不计硬件
+通过。先两角色空ISO、首8真实图/资源退休，随后交替10+10，保留全部失败；
+通过后再做本版320B/10ms PCM与普通SSAP。T绑定前丢失事务、native分配失败、
+MAP未ACK或超时等现场边界仍需验证，不能用等待或当前图补证。完整M0～M5/
+AUTO/安全/恢复/时延/长测不因本候选缩减或完成。

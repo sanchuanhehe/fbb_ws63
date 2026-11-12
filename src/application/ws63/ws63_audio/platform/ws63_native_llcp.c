@@ -39,6 +39,7 @@ extern void evt_task_gle_acb_send_unknown_rsp(uint32_t,uint32_t,uint16_t);
 extern void *fsm_msg_alloc(uint16_t);
 extern void fsm_msg_buf_free(void *);
 extern void fsm_send_msg(uint32_t,uint32_t,uint32_t,void *);
+extern int fsm_send_basic_msg(uint32_t,uint32_t,uint32_t);
 extern void ws63_native_iob_parent_retire(uint16_t acb,int complete);
 extern void *lm_gle_acb_fsm_find_srv(void *lm,uint32_t id);
 extern unsigned list_size(const void *);
@@ -76,11 +77,14 @@ typedef struct {
     uint8_t recent_count;
     uint8_t initial_map[10];
     ws63_open_map_status open_map;
+    ws63_initial_map_status initial_refresh;
     uint64_t map_check_us;
     audio_result map_reference_result,map_record_result;
     uint8_t map_check_valid,map_phase;
 } binding;
 static binding links[LINKS];
+/* Controller action scope owns scalars only; never an on-stack pointer. */
+static struct { uint32_t depth,generation;uint16_t acb;long task;uint8_t compared,forced; } initial_scope;
 static ws63_llcp_stats stats;
 static uint8_t descriptors[50][6];
 static unsigned tables_ready,polling;
@@ -566,6 +570,104 @@ static int controller_live(binding *b)
         evt_task_comm_env_get(b->acb)==b->env && lm_comm_get_desc_env(b->acb)==b->lm &&
         em_get_sed_type(b->acb)==7 && ((const uint8_t *)b->env)[46]==b->role;
 }
+audio_result ws63_native_llcp_initial_map_request(uint16_t acb,uint32_t generation)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!generation)return AUDIO_E_ARGUMENT;
+    unsigned key=osal_irq_lock();binding *b=find(acb);audio_result r=AUDIO_OK;
+    if(!b)r=AUDIO_E_STATE;
+    else if(b->owner!=osal_get_current_tid() || polling || b->polling)r=AUDIO_E_CONTEXT;
+    else if(b->generation!=generation)r=AUDIO_E_STALE;
+    else if(b->closing || b->fault || !live(b))r=AUDIO_E_STATE;
+    else if(b->map.fault || b->timeline.fault)r=b->map.fault?b->map.fault:b->timeline.fault;
+    else if(!b->role) {
+        ws63_initial_map_status *s=&b->initial_refresh;
+        s->generation=generation;s->role=b->role;
+        if(!b->timeline.count && !b->map.revision && !s->requested) {
+            s->enabled=1;s->requested_us=uapi_tcxo_get_us();
+            /* Native zero-payload message: allocation/send result is explicit.
+             * Ownership transfers to the existing parent FSM, not a new queue.
+             * This payload has no old map, key, application or child identity. */
+            int sent=fsm_send_basic_msg(0x1f0000u|acb,0x1f0000u|acb,0xb007fu);
+            s->send_result=sent;
+            if(sent) {s->enabled=0;r=AUDIO_E_RESOURCE;}
+            else {s->requested=1;s->requests=1;}
+        }
+    }
+    osal_irq_restore(key);return r;
+}
+audio_result ws63_native_llcp_initial_map_read(uint16_t acb,uint32_t generation,ws63_initial_map_status *out)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!generation || !out)return AUDIO_E_ARGUMENT;
+    unsigned key=osal_irq_lock();binding *b=find(acb);audio_result r=AUDIO_OK;
+    if(!b)r=AUDIO_E_STATE;
+    else if(b->owner!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
+    else if(b->generation!=generation)r=AUDIO_E_STALE;
+    else {*out=b->initial_refresh;out->generation=generation;out->role=b->role;}
+    osal_irq_restore(key);return r;
+}
+static void initial_count(ws63_initial_map_status *s,uint32_t *count)
+{ if(*count!=UINT32_MAX)++*count;else s->saturated=1; }
+uint32_t ws63_native_llcp_initial_map_enter(uint16_t acb,void *lm,const void *message)
+{
+    unsigned key=osal_irq_lock();
+    if(initial_scope.depth==UINT32_MAX){osal_irq_restore(key);return 0;}
+    uint32_t depth=++initial_scope.depth;
+    if(depth==1) {
+        initial_scope.generation=0;initial_scope.compared=initial_scope.forced=0;
+        binding *b=find(acb);const uint8_t *m=message;
+        if(!osal_in_interrupt() && controller_live(b) && !b->role && b->lm==lm &&
+           b->initial_refresh.enabled && !b->timeline.count && !b->map.revision && !b->open_map.held &&
+           !b->timeline.fault && !b->map.fault && m && u32(m+4)==0xb007fu &&
+           u32(m+12)==(0x1f0000u|acb) && ((const uint8_t *)lm)[52]==0 &&
+           !memcmp((const uint8_t *)lm+69,b->peer,6)) {
+            initial_scope.generation=b->generation;initial_scope.acb=acb;initial_scope.task=osal_get_current_tid();
+            initial_count(&b->initial_refresh,&b->initial_refresh.actions);
+        }
+    }
+    osal_irq_restore(key);return depth;
+}
+int ws63_native_llcp_initial_map_compare(const void *current,const void *candidate,size_t length,int result)
+{
+    unsigned key=osal_irq_lock();binding *b=find(initial_scope.acb);
+    if(initial_scope.depth==1 && initial_scope.generation && !initial_scope.compared && !osal_in_interrupt() &&
+       initial_scope.task==osal_get_current_tid() && controller_live(b) &&
+       b->generation==initial_scope.generation && b->initial_refresh.enabled && !b->role &&
+       !b->timeline.count && !b->map.revision && !b->map.fault && !b->timeline.fault &&
+       !b->open_map.held && length==10 && current==(const uint8_t *)b->lm+95 && candidate &&
+       !lm_gle_acb_fsm_find_srv(b->lm,0x4b0000u|b->acb)) {
+        initial_scope.compared=1;
+        initial_count(&b->initial_refresh,&b->initial_refresh.comparisons);
+        if(result==0) {
+            const uint8_t *p=candidate;unsigned count=0;
+            for(unsigned n=0;n<10;n++)for(unsigned bit=0;bit<8;bit++)count+=(p[n]>>bit)&1u;
+            if(!(p[0]&1u) && !(p[2]&0x40u) && !(p[9]&0xc0u) && count>=2) {
+                initial_count(&b->initial_refresh,&b->initial_refresh.forced);initial_scope.forced=1;result=1;
+            }
+        }
+    }
+    osal_irq_restore(key);return result;
+}
+void ws63_native_llcp_initial_map_leave(uint32_t scope,int result)
+{
+    unsigned key=osal_irq_lock();
+    if(scope && scope==initial_scope.depth) {
+        if(scope==1) {
+            binding *b=find(initial_scope.acb);
+            if(b && initial_scope.generation && b->generation==initial_scope.generation) {
+                b->initial_refresh.native_result=result;b->initial_refresh.handled_us=uapi_tcxo_get_us();
+                if(result==2) {
+                    initial_count(&b->initial_refresh,&b->initial_refresh.forwarded);
+                    if(initial_scope.forced)initial_count(&b->initial_refresh,&b->initial_refresh.forced_forwarded);
+                }
+            }
+            initial_scope.generation=0;
+        }
+        --initial_scope.depth;
+    }
+    osal_irq_restore(key);
+}
 int ws63_native_llcp_parent_alive(uint16_t acb,uint32_t generation)
 {
     unsigned k=osal_irq_lock();binding *b=find(acb);
@@ -919,6 +1021,7 @@ int ws63_native_llcp_ack(void *env,uint16_t acb,const volatile uint8_t *p,size_t
 static void parent_dead(binding *b)
 {
     if(!b || b->dead) return;
+    b->initial_refresh.enabled=0;
     if(b->open_map.held) {b->open_map.held=0;b->open_map.ended=2;}
     b->dead=1;b->fault=AUDIO_E_STATE;b->tx_pending=0;b->tx_acked=0;
     clear_ingress(b);++stats.destroyed;
@@ -958,7 +1061,8 @@ audio_result ws63_native_llcp_close(uint16_t acb)
     if(!b) { osal_irq_restore(k);return AUDIO_E_STATE; }
     if(b->owner!=osal_get_current_tid()) { osal_irq_restore(k);return AUDIO_E_CONTEXT; }
     b->closing=1;clear_ingress(b);
-    if(b->tx_pending || b->polling || b->open_map.held || (b->lease && b->dead &&
+    if(b->tx_pending || b->polling || b->open_map.held ||
+       (initial_scope.depth && initial_scope.generation==b->generation && initial_scope.acb==acb) || (b->lease && b->dead &&
        (evt_task_comm_env_get(acb) || lm_comm_get_desc_env(acb)))) { osal_irq_restore(k);return AUDIO_E_BUSY; }
     uint32_t gen=b->last_generation;memset(b,0,sizeof(*b));b->last_generation=gen;
     osal_irq_restore(k);return AUDIO_OK;
@@ -986,6 +1090,7 @@ audio_result ws63_native_llcp_parent_retired(uint16_t acb,uint32_t generation)
     else if(b->owner!=osal_get_current_tid() || polling || b->polling)r=AUDIO_E_CONTEXT;
     else if(b->generation!=generation)r=AUDIO_E_STALE;
     else if(!b->dead || b->tx_pending || b->tx_acked || b->used || b->open_map.held ||
+        (initial_scope.depth && initial_scope.generation==generation && initial_scope.acb==acb) ||
         evt_task_comm_env_get(acb) || lm_comm_get_desc_env(acb))r=AUDIO_E_BUSY;
     osal_irq_restore(key);
 #ifdef WS63_AUDIO_PCM_SESSION

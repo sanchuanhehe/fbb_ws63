@@ -3,6 +3,12 @@
 #define WS63_TEST_CUSTOM_IOB_STATS 1
 #define WS63_TEST_CUSTOM_LLCP_QUIESCENT 1
 #include "service_channel_stubs.h"
+static unsigned initial_map_requests;
+static audio_result initial_map_result;
+audio_result ws63_native_llcp_initial_map_request(uint16_t acb,uint32_t generation)
+{ assert(!acb && generation && !irq && tid==15);++initial_map_requests;return initial_map_result; }
+audio_result ws63_native_llcp_initial_map_read(uint16_t acb,uint32_t generation,ws63_initial_map_status *out)
+{ assert(!acb && generation && out && !irq && tid==15);memset(out,0,sizeof(*out));out->generation=generation;return AUDIO_OK; }
 static unsigned clock_reports;
 audio_result audio_channel_clock_retry_report(const ws63_native_channel *c)
 { assert(c && !irq && tid==15 && !c->owned);++clock_reports;return AUDIO_OK; }
@@ -532,6 +538,9 @@ int main(void)
     assert(audio_ssap_open(&server,1,251,1,now/1000u)==AUDIO_OK);
     parent=(ws63_iob_parent){.reference={.generation=1,.role=0,.interval_ticks=80,.remote_tick=1000}};
     assert(audio_service_session_bind(4,1,9)==AUDIO_OK);
+    initial_map_result=AUDIO_E_RESOURCE;
+    assert(audio_service_session_channel_bind(0,0)==AUDIO_E_RESOURCE && !channel.bound);
+    initial_map_result=AUDIO_OK;
     assert(audio_service_session_channel_bind(0,0)==AUDIO_OK);
     assert(audio_service_session_channel_bind(0,0)==AUDIO_OK);
     assert(audio_service_session_channel_bind(0,1)==AUDIO_E_BUSY);

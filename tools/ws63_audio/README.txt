@@ -1,3 +1,21 @@
+Initial MAP preparation (declared policy1)
+----------------------------------------
+Configured-channel binds can request one normal parent MAP procedure without
+changing the Host mask/classifier/PHY/instant or the56B IOB wire. The pinned map
+member's sole request comparison is locally rebound; an explicitly armed live G
+with no first transaction may send a freshly computed unchanged candidate via
+native constructor/forward/ACK/effective paths. Other comparisons remain libc.
+No fake timeline, fixed all-map, new wait, PCM queue/credit or admission bypass.
+SDK link audit follows actual __wrap_memcmp -> libc instructions, not names/data.
+INITIAL_MAP_PREPARE is emitted once per parent after retirement; forwarding is
+ownership transfer, not a peer ACK. Explicit manifest version and first-parent/
+actual-event evidence remain required. Overflow/missing/wrong evidence fails;
+legacy results do not change. Native/action/queue ownership and ordinary SLE
+regression stay distinct from new PCM hardware acceptance. No new device tool:
+build/host/offline tools remain read-only to devices; existing serial_flash and
+control_campaign flash/reset/run the authorized pair. Full contract, commands,
+hashes and limits:docs/ws63_audio/initial-parent-map-contract.md.
+
 Initial parent-map provenance audit (read-only)
 ----------------------------------------------
 audit_iob_abi.py NEW --initial-map-only --rom SAVED_ROM writes a new artifacts/

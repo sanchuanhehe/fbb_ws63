@@ -248,6 +248,30 @@ def audit_hci_rx_link(nm,disassembly):
     return {'scope':'native HCI queue/epoch call sites only; no RF or full transport-recovery proof','checks':checks}
 
 
+def initial_map_comparison_link(disassembly):
+    """Actual instruction edges, including the SDK's libc trampoline."""
+    from stack_audit import instructions
+    def body(name):
+        m=re.search(r'^[0-9a-f]+ <'+re.escape(name)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
+        if not m:raise ValueError('missing initial comparison function: '+name)
+        return m[1]
+    def edges(text,name):
+        return [a for a,op,args in instructions(text) if op in ('j','j16','jal','jal16','jalr') and
+            re.search(r'<'+re.escape(name)+r'>$',args)]
+    helper=body('ws63_initial_map_compare');direct=edges(helper,'memcmp');via=edges(helper,'__wrap_memcmp')
+    bridge=edges(helper,'ws63_native_llcp_initial_map_compare');native=edges(body('native_lm_gle_req_map_upd_act'),'ws63_initial_map_compare')
+    trampoline=True
+    if via:
+        ins=instructions(body('__wrap_memcmp'))
+        trampoline=(len(ins)==1 and ins[0][1] in ('j','j16') and len(edges(body('__wrap_memcmp'),'memcmp'))==1)
+    libc=body('memcmp')
+    checks=dict(single_native_comparison=len(native)==1,
+        actual_libc_before_bridge=len(direct)+len(via)==1 and len(bridge)==1 and (direct+via)[0]<bridge[0],
+        sdk_wrapper_is_only_libc_jump=trampoline,
+        libc_does_not_reenter=not edges(libc,'ws63_initial_map_compare') and not edges(libc,'ws63_native_llcp_initial_map_compare'))
+    return dict(checks=checks,pass_=all(checks.values()),scope='actual linked comparison edges; not a runtime MAP acceptance')
+
+
 def audit_llcp_link(disassembly, secure=False,build=None,workspace=False):
     def body(name):
         match=re.search(r'^([0-9a-f]+) <'+re.escape(name)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
@@ -308,6 +332,11 @@ def audit_llcp_link(disassembly, secure=False,build=None,workspace=False):
         'map_set_keeps_native':'<native_lm_gle_acb_set_map>' in body('lm_gle_acb_set_map'),
         'map_request_arbitrates_open':'<ws63_native_llcp_open_map_defer>' in body('lm_gle_req_map_upd_act'),
         'map_request_preserves_native':'<native_lm_gle_req_map_upd_act>' in body('lm_gle_req_map_upd_act'),
+        'initial_map_compare_is_member_local':'<ws63_initial_map_compare>' in body('native_lm_gle_req_map_upd_act') and '<memcmp>' not in body('native_lm_gle_req_map_upd_act'),
+        'initial_map_compare_keeps_libc':initial_map_comparison_link(disassembly)['pass_'],
+        'initial_map_request_scope_enters':'<ws63_native_llcp_initial_map_enter>' in body('lm_gle_req_map_upd_act'),
+        'initial_map_request_scope_leaves':'<ws63_native_llcp_initial_map_leave>' in body('lm_gle_req_map_upd_act'),
+        'initial_map_compare_does_not_seed_timeline':'<audio_map_record>' not in body('ws63_native_llcp_initial_map_compare'),
         'open_map_uses_native_save':'<fsm_msg_save_to_tail_ext>' in body('ws63_native_llcp_open_map_defer'),
         'event_map_consumes_fresh_parent_time':'<ws63_native_llcp_event_time>' in body('ws63_native_llcp_event_map'),
         'event_map_selects_actual_timeline':'<audio_map_select>' in body('ws63_native_llcp_event_map'),
@@ -413,6 +442,8 @@ def audit_service_channel_link(disassembly):
         'host_binds_session':('ws63_audio_control_poll','audio_service_session_channel_bind'),
         'llcp_routes_session':('llcp_event','audio_service_session_channel_event'),
         'session_binds_consumer':('audio_service_session_channel_bind','ws63_service_channel_bind'),
+        'session_requests_initial_map':('audio_service_session_channel_bind','ws63_native_llcp_initial_map_request'),
+        'initial_map_request_uses_normal_message':('ws63_native_llcp_initial_map_request','fsm_send_basic_msg'),
         'session_polls_consumer':('audio_service_session_channel_poll','ws63_service_channel_poll'),
         'session_routes_llcp':('audio_service_session_channel_event','ws63_service_channel_event'),
         'session_close_waits_unbind':('audio_service_session_close','ws63_service_channel_unbind'),
@@ -433,6 +464,7 @@ def audit_service_channel_link(disassembly):
         'open_releases_map_after_observation':('work_open','ws63_native_llcp_open_map_release'),
     }
     checks={label:'<'+callee+'>' in body(caller) for label,(caller,callee) in edges.items()}
+    checks['initial_map_request_does_not_seed_timeline']='<audio_map_record>' not in body('ws63_native_llcp_initial_map_request')
     policy=re.search(r'^([0-9a-f]+) <configure_admit>:',disassembly,re.M)
     checks['consumer_installs_configuration_policy']=bool(policy and re.search(
         r'\bl\.li\s+\w+,0x'+format(int(policy.group(1),16),'x')+r'\b',body('ws63_service_channel_bind')))
@@ -1485,6 +1517,7 @@ def main():
         'service_channel_clock_retry_version':1 if a.service_channel else 0,
         'service_channel_open_admission_version':1 if a.service_channel else 0,
         'service_channel_first_parent_version':1 if a.service_channel else 0,
+        'service_channel_initial_map_version':1 if a.service_channel else 0,
         'pcm_retired_report_version':2 if a.pcm_session and not a.pcm_cold_control else 0,
         'pcm_rx_entry_version':1 if a.pcm_rx_entry else 0,
         'pcm_rx_admission_trace_version':1 if a.pcm_rx_admission_trace else 0,

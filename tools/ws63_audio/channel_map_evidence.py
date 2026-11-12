@@ -20,6 +20,7 @@ ENTRY='version parent child role handle installation generation scope serial cal
 ENTRY2=ENTRY[:ENTRY.index('parent_table')]+['event','destination']+ENTRY[ENTRY.index('parent_table'):]
 CLOCK_RETRY='version parent child count first_us last_us deadline_us handle reference stage published native_status result irq'.split()
 REPORT_SCOPE='version parent child role handle installation captured_us begin_us end_us parent_result map_result dropped released idle irq'.split()
+INITIAL_PREPARE='version parent role requests actions comparisons forced forwarded forced_forwarded requested_us handled_us send_result native_result enabled requested saturated irq'.split()
 FAULT='version parent child role handle installation fault state retired owned phase_result phase_parent starts cancels counter_fault stage error valid scheduled event local fine expected irq'.split()
 REJECT='version parent child role handle installation observed revision effective remote remote_fine ref age selection_only'.split()
 RETIRED_FAULT='generation epoch fault native_fault owner_fault state native_retired native tx rx associated queued inflight rx_used txpd buffers tx_queued tx_inflight tx_done parent_alive irq'.split()
@@ -90,6 +91,29 @@ def retired_report(data,expected,identity):
                 completed[-1].end()<=c['_at']<disconnected[-1].start() and
                 max(disconnected[-1].end(),closed[-1].end())<=min(bulk) and
                 q['_at']<e['_at']<summaries[0].start()<f['_at'])
+    return bool(ok),rows
+
+
+def initial_map_prepare(data,expected,identity,first_parent):
+    rows,valid=_rows(data,'INITIAL_MAP_PREPARE',INITIAL_PREPARE)
+    version=expected.get('service_channel_initial_map_version',0)
+    if type(version) is not int or version not in (0,1):return False,rows
+    if version==0:return bool(valid and not rows),rows
+    if not valid or len(rows)!=1 or not identity:return False,rows
+    q=rows[0];ok=(q['version']==1 and q['parent']==identity['parent'] and q['role']==identity['role'] and q['role'] in (0,1) and
+        q['saturated']==q['irq']==q['send_result']==0 and q['enabled'] in (0,1) and q['requested'] in (0,1) and
+        q['requests']==q['requested'] and q['requests']<=1 and q['native_result'] in (0,1,2) and
+        0<=q['forced_forwarded']<=q['forced']<=q['comparisons']<=q['actions']<2**32 and
+        q['forced_forwarded']<=q['forwarded']<=q['actions'])
+    if q['requests']==0 or q['role']==1:
+        ok &= all(q[k]==0 for k in INITIAL_PREPARE if k not in ('version','parent','role'))
+    else:
+        ok &= (0<q['requested_us']<=q['handled_us']<2**64 and q['actions']>0)
+    if q['forced_forwarded']:
+        # Forwarded is native ownership transfer, not an ACK. Independent first
+        # parent/actual-event checks must STILL prove acceptance/settled/live map.
+        ok &= (q['forced_forwarded']==1 and len(first_parent)==1 and
+            first_parent[0]['old']==first_parent[0]['new'] and first_parent[0]['approved']==first_parent[0]['settled']==1)
     return bool(ok),rows
 
 
@@ -295,6 +319,8 @@ def board(data,expected):
         return result
     h,p,f,c=hs[0],plans[0],first[0],current[0];all_rows=startup+current+before+changes
     checks['publication_clock_retries'],result['clock_retries']=clock_retry(data,expected,h)
+    if 'service_channel_initial_map_version' in expected or b'INITIAL_MAP_PREPARE ' in data:
+        checks['initial_map_preparation'],result['initial_map_prepare']=initial_map_prepare(data,expected,h,pinned)
     if 'pcm_retired_report_version' in expected or b'RETIRED_DETAIL_SCOPE ' in data:
         checks['retired_report_after_public_release'],result['retired_reports']=retired_report(data,expected,h)
     checks['open_map_arbitration'],result['arbitration']=arbitration(data,expected,h,True)
@@ -433,7 +459,7 @@ def matrix(receipts,per_role=10):
                 flash_ok &= (all(type(v) is int and v==0 for v in (f['exit'],fm['flash_exit'],fm['reset_exit'])) and fm.get('timed_out',False) is False and
                     fm['serial']==sn and fm['entry']=='ws63-audio' and digest==f['image']==fm['image_sha256']==manifest['files']['ws63-audio-sign.bin']['sha256'])
                 flash_ok &= (type(e['node']) is int and type(manifest['control_node']) is int and e['node']==manifest['control_node'] and
-                    all(type(e.get(k,0)) is type(manifest.get(k,0)) and e.get(k,0)==manifest.get(k,0) for k in ('pcm_session_audit','service_channel_audit','service_channel_live_map_version','service_channel_map_binding_version','service_channel_clock_retry_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_open_admission_version','service_channel_first_parent_version','pcm_retired_report_version')))
+                    all(type(e.get(k,0)) is type(manifest.get(k,0)) and e.get(k,0)==manifest.get(k,0) for k in ('pcm_session_audit','service_channel_audit','service_channel_live_map_version','service_channel_map_binding_version','service_channel_clock_retry_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_initial_map_version','pcm_retired_report_version')))
                 role=boards[sn]['header']['role'] if boards[sn]['header'] else None
                 if role in (0,1):images[str(role)]=digest
                 input_hashes[sn]=dict(uart=x['inputs'][sn]['raw_sha256'],selected=x['inputs'][sn]['selected_sha256'],
