@@ -130,3 +130,51 @@ artifacts/ws63-audio/channel-live-map-stack-summary-r1.json分账；无新增任
 软件封存：artifacts/ws63-audio/channel-live-map-software-evidence-20261112-r1/index.json，
 保留最终/早期模型及构建、失败、原第四轮UART/control-result、hash、工具、源码和命令。
 烧录前尚无本版本硬件结果；下一步仅空ISO首事件判别，不提前启动320B PCM。
+
+## 观测镜像两角色首轮硬件：一轮完整、一轮失败
+
+源码提交9898703c29854c520abfb68a9f3f70bd8f1a16ff，对应上表r2两份冻结镜像；虽构建
+base为带dirty源码的ea9ddaa93，315项输入与该提交逐字节匹配。没有为硬件改缓存、
+时隙、r1、2ms或credit；两轮都是45s完整采集、空ISO，不产生PCM。
+
+- control-channel-map-g301-20261112-r1：原控制PASS，独立map观察PASS。每端107次
+  已选择/安装事件，首8完整；首次counter0/revision2/effective46000，live map均为
+  ffff3f0000f8ffffff0f。正常运行在counter69、effective54000转到ffff3f0000fcffffff0f，
+  两端转换身份相同，前后完整reservation不跨instant，actual SED/LM回读一致。
+  末次counter106，changes=kept=1、overflow/invalid/saturated0，父历史3项且未截断。
+  原本地checks全部true，STOP/RELEASE/native队列/TXPD/buffer正常归零。
+  该轮plan本身也相同，没有重现原G301 plan分歧；不能把它写成竞态已修复。
+
+- control-channel-map-g305-20261112-r1：原控制FAIL，独立map观察FAIL/UNKNOWN。T301
+  在service_channel_poll报AUDIO_E_DATA(-11)，G305随后service_channel_event报
+  AUDIO_E_STATE(-3)，均stage8。G有READY，T无READY，没有正常退休报告/首8正式
+  记录，因此完整性及资源验收均未通过。这不是旧轮“全部本地通过，仅plan pair
+  不同”的同一种失败；不能仅看configured_channel_pair_matches=false合并归因。
+  保留整个45s UART及全部失败，结束后没有再烧录或复位。
+
+两轮实际进程均退出后，为保留新失败机制进行了授权的故障后调试读数：两板各
+halt→dcache同步→AP1 SRAM dump→resume，未调用固件函数、复位或写Flash。记录的
+调试墙钟G1824ms/T1819ms（含缓存/导出/恢复，非精确暂停误差界），均prior=running、
+status=0/resumed=0。原始二进制、完整OpenOCD命令、离线ELF core及GDB解码保存于
+artifacts/ws63-audio/channel-live-map-postmortem-g305-20261112-r1；只是诊断，绝不
+补造成正式任务输出或把失败观察改PASS。
+
+故障后保留的native首事件：G/T counter0、revision2/effective45680，selected及实际
+live map均ffffff0700fdffffff0f，before/after/LM均1、native_result0。G记录3事件，
+T仅1事件；两端timeline相同的2条转换、均未截断且approved/settled1。T最终fault=-11、
+start_fault.stage0、counter_fault0；G的后续stage1/-3发生在父断开后。两端native
+owned0/retired1、slot used0，支持“native对象后来已退休”，**不替代完整正式资源账**。
+这缩小了新失败的机制范围：首个已保存事件没有map/readback分歧，T在其后出错；
+尚未定位原始错误写入指令。sync_acquired等后续入口仍需逐项核查，不能只凭静态
+可疑分支宣布根因。原G301旧FAIL仍无首事件证据，不能用这次快照替其结案。
+
+硬件封存artifacts/ws63-audio/channel-live-map-hardware-evidence-20261112-r1/index.json
+保存两轮原UART、两份原control-result、独立map结果、flash/reset/hash、故障快照、
+临时编排和离线解码脚本。SHA完整性不代表硬件通过。正式重放：
+```sh
+python3 tools/ws63_audio/channel_map_evidence.py artifacts/ws63-audio/control-channel-map-g301-20261112-r1
+python3 tools/ws63_audio/channel_map_evidence.py artifacts/ws63-audio/control-channel-map-g305-20261112-r1
+```
+第二条应exit1；不挑选成功轮替换，不放宽旧READY检查。各角色目前仅1轮，尚未达到
+各10轮交替矩阵；首事件map绑定/最终安装屏障还未实施，当前问题仍最高优先级。
+320B/10ms PCM未开始；安全/恢复/AUTO及M0～M5全部未完成项继续保留。

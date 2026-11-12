@@ -3025,3 +3025,10 @@ AUTO/security/recovery/fullSLE/latency/longtests and fullM0-M5 remainACTIVE.
   Observe at least10 alternating emptyISO trials per physical G role after
   validated instrumentation/fix; latest320B/10ms PCM waits for this gate.
   See channel-map-startup.md. FullM0-M5/AUTO/security/recovery staysACTIVE.
+  Observer9898703c committed, final410/411 ASan+UBSan models +122 tool tests +
+  twoSDK/315 input hashes pass. Hardware emptyISO G301/T305 original+observer
+  PASS,107 events/side and one same-identity map transition; G305/T301 original
+  and observerFAIL, TDATA after first retained native event, then parent down.
+  Post-failure SRAM hints equal first live maps, but no formal first8/retirement
+  report on failed run; do not replaceFAIL. No additional reset or PCM. Still
+  only1 run/role, not10; first-event binding/final barrier is next code milestone.
