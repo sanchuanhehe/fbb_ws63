@@ -3248,3 +3248,10 @@ G305/T301再次在初始timeline revision0门禁等待时公开op2超时，安�
 继续可信初始map/正常MAP procedure与上层时限的闭环，不能以旧20轮替代本版。
 原图屏障/期限及全部媒体参数保留。证据见post-parent-report硬件包/分析和
 retired-report-lifecycle.md。两份原FAIL不重写，goal ACTIVE且有进展，不标blocked。
+
+bec84f6c接续：新增initial-parent-map-contract.md与audit_iob_abi --initial-map-only。
+真实原库15个指令witness确认：周期分类相同直接返回、不创建MAP service；同Host
+分类也不触发广播。因此等待一次自然transition不是通用初始建链策略。构造参数
++50..59是LM初始图来源，wire0与local72/fine76分离，不从当前snapshot编造effective。
+122工具测试通过（含14项相关模式/反例），不改运行组件、门禁或硬件参数；无新
+模型/SDK/实板通过。初始图接纳/正常MAP刷新消息所有权与时序仍需落实，goal ACTIVE。

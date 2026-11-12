@@ -1,3 +1,17 @@
+Initial parent-map provenance audit (read-only)
+----------------------------------------------
+audit_iob_abi.py NEW --initial-map-only --rom SAVED_ROM writes a new artifacts/
+ws63-audio directory. Requires pinned local Controller library/ROM and the SDK
+RISC-V ar/nm/objdump toolchain. Retains no-op classification branches, native
+MAP constructor ownership/return values, initial connection map/time inputs
+and ROM message entry points. JSON records hashes/commands/15 instruction
+witnesses and unresolved admission boundaries. It does not seed a timeline,
+change classification, authorize initial-map installation, flash/reset devices
+or certify conformance. Repeated same Host mask is not a guaranteed refresh.
+Tests:PYTHONPATH=tools/ws63_audio python3 -m unittest test_initial_map_abi
+See docs/ws63_audio/initial-parent-map-contract.md for exact function offsets,
+standard comparison, raw evidence and the still-unresolved implementation gate.
+
 Default PCM retired report lifecycle (typed version2)
 ----------------------------------------------------
 The 55b46cad hardware FAIL proves public RELEASE + local SSAP idle is not

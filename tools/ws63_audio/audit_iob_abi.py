@@ -196,6 +196,85 @@ def open_map_reference(out,rom):
     (out/'result.json').write_text(json.dumps(result,indent=2)+'\n');print(out)
 
 
+
+def initial_map_contract(parts):
+    """Exact pinned instruction witnesses, not an initial-map admission rule."""
+    from stack_audit import instructions
+    def body(key,symbol):
+        text=parts[key]
+        if text.count('Disassembly of section .text.'+symbol+':')!=1 or text.count('<'+symbol+'>:')!=1:
+            raise ValueError('one isolated native function required: '+symbol)
+        ins={a:(op,args) for a,op,args in instructions(text)}
+        def at(a,op,args):return ins.get(a)==(op,args)
+        def call(symbol):
+            sites=[int(a,16) for a in re.findall(r'^\s*([0-9a-f]+): R_RISCV_CALL\s+'+re.escape(symbol)+r'\s*$',text,re.M)]
+            if len(sites)!=1 or sites[0] not in ins or ins[sites[0]][0]!='auipc':return -1
+            return sites[0]
+        return at,call
+    q,qcall=body('request','lm_gle_req_map_upd_act')
+    c,ccall=body('create','lm_gle_create_map_srv_fsm')
+    d,dcall=body('desc','lm_gle_acb_init_desc')
+    t,tcall=body('parameters','lm_gle_acb_init_task_param')
+    i,icall=body('initial','lm_gle_acb_start_init_map')
+    a,acall=body('start','lm_gle_acb_start')
+    h,hcall=body('classify','dm_gle_hci_set_chnl_cls_act')
+    g,gcall=body('master','lm_gle_acb_start_master')
+    n,ncall=body('slave','lm_gle_acb_start_slave')
+    checks={
+      'request_classifies_before_comparison':0<=qcall('dm_gle_get_host_chnl_cls_map')<qcall('lm_chnl_scan_get_gle_chnl_map')<qcall('memcmp')<qcall('lm_gle_create_map_srv_fsm'),
+      'request_compares_ten_bytes_current_lm95':q(0x10a,'li','a2,10') and q(0x10c,'addi','a1,sp,4') and q(0x10e,'addi','a0,s6,95'),
+      'unchanged_branch_skips_constructor':q(0x11a,'li','a5,0') and q(0x11c,'beqz','a0,4c <.L52>') and q(0x4c,'mv','a0,a5') and q(0x4e,'popret','{ra,s0-s6},48'),
+      'native_request_rearms_normal_timer':q(0x134,'l.li','a0,0xb007f') and qcall('btc_timer_set')==0x13a,
+      'constructor_allocates_24_and_forwards_original_message':c(4,'li','a0,24') and ccall('dts_malloc')==0xc and ccall('fsm_msg_forward')==0xa6 and c(0xa4,'mv','a1,s2'),
+      'constructor_copy_new_map_to12_and_return2':c(0x84,'li','a2,10') and c(0x94,'addi','a0,s0,12') and ccall('memcpy')==0x98 and c(0xae,'li','a0,2'),
+      'constructor_allocation_or_service_failure_returns0':ccall('dts_free')==0x78 and c(0x80,'li','a0,0') and c(0xb0,'popret','{ra,s0-s7},80'),
+      'initial_lm_map_is_input50_not_a_later_register_snapshot':d(0x2e,'addi','a2,s1,50') and d(0x32,'addi','a0,s0,95') and dcall('memcpy_s')==0x36,
+      'role_and_peer_are_constructor_inputs':d(2,'lbu','a5,60(a1)') and d(0xe,'sb','a5,52(a0)') and d(6,'addi','s2,a0,69') and d(0x14,'addi','a1,a1,63'),
+      'native_parameters_copy60_and_use_local_stamp72_fine76':t(8,'li','a2,60') and tcall('memcpy')==0x12 and t(0x68,'lhu','a4,76(s0)') and t(0x72,'lw','a4,72(s0)'),
+      'native_T_delta_reads_wire0_separately_from_local_begin':t(0xf0,'lw','a5,0(s0)') and t(0xf2,'sub','a5,a5,a4') and t(0xfa,'sw','a5,80(s1)'),
+      'G_T_start_set_input_role_then_call_common_start':g(0,'sb','zero,60(a1)') and gcall('lm_gle_acb_start')==4 and n(0,'li','a5,1') and n(2,'sb','a5,60(a1)') and ncall('lm_gle_acb_start')==6,
+      'native_initial_map_only_starts_assessment_and_timer':i(0xc,'lbu','a5,52(a0)') and i(0x10,'bnez','a5,56 <.L82>') and icall('lm_chnl_scan_add_map_assessment_module')==0x1a and icall('btc_timer_set')>=0,
+      'assessment_starts_after_connection_complete':0<=acall('lm_gle_comm_send_con_cmp_evt')<acall('lm_gle_acb_start_init_map'),
+      'unchanged_Host_classification_skips_broadcast':hcall('memcmp')==0x5c and h(0x66,'beqz','a0,94 <.L45>') and hcall('fsm_send_group_msg_match_fsm_type')==0x8c,
+    }
+    if not all(checks.values()):raise ValueError('initial map provenance ABI changed: '+repr(checks))
+    return checks
+
+
+def initial_map_reference(out,rom):
+    raw=rom.read_bytes()
+    if len(raw)!=0x4c000 or hashlib.sha256(raw).hexdigest()!='22d92fbba1a7a7333a6fc4a8e1f38b791c06ec3b495e5dc8734bfb44575f39db':raise ValueError('pinned ROM changed')
+    out.mkdir(parents=True,exist_ok=False);commands=[]
+    def run(tool,*args):
+        cmd=[str(TOOL/('riscv32-linux-musl-'+tool)),*map(str,args)];commands.append(cmd);return subprocess.check_output(cmd)
+    objects={}
+    for name in ('lm_gle_acb_srv_map.c.obj','lm_gle_acb.c.obj','dm_gle.c.obj','lm_gle_initiate_act.c.obj','lm_gle_adv_act.c.obj'):
+        p=out/name;p.write_bytes(run('ar','p',LIB,name));objects[name]=p
+        (out/(name+'.symbols')).write_bytes(run('nm','-S',p))
+        (out/(name+'.relocations')).write_bytes(run('objdump','-r',p))
+    functions={'request':('lm_gle_acb_srv_map.c.obj','lm_gle_req_map_upd_act'),
+      'create':('lm_gle_acb_srv_map.c.obj','lm_gle_create_map_srv_fsm'),
+      'initial':('lm_gle_acb_srv_map.c.obj','lm_gle_acb_start_init_map'),
+      'desc':('lm_gle_acb.c.obj','lm_gle_acb_init_desc'),'parameters':('lm_gle_acb.c.obj','lm_gle_acb_init_task_param'),
+      'start':('lm_gle_acb.c.obj','lm_gle_acb_start'),'master':('lm_gle_acb.c.obj','lm_gle_acb_start_master'),
+      'slave':('lm_gle_acb.c.obj','lm_gle_acb_start_slave'),'classify':('dm_gle.c.obj','dm_gle_hci_set_chnl_cls_act')}
+    parts={}
+    for key,(obj,fn) in functions.items():
+        parts[key]=run('objdump','-dr','--section=.text.'+fn,objects[obj]).decode();(out/(fn+'.asm')).write_text(parts[key])
+    checks=initial_map_contract(parts)
+    for name,lo,hi in (('fsm_msg_alloc',0x13f5c4,0x13f5d6),('fsm_send_msg',0x13f7d8,0x13f7f6),('fsm_send_basic_msg',0x13f7f6,0x13f818)):
+        (out/(name+'.rom.asm')).write_bytes(run('objdump','-D','-b','binary','-m','riscv:rv32','--adjust-vma=0x100000',f'--start-address={lo}',f'--stop-address={hi}',rom))
+        (out/(name+'.rom.bin')).write_bytes(raw[lo-0x100000:hi-0x100000])
+    (out/'audit_iob_abi.py').write_bytes(Path(__file__).read_bytes())
+    result=dict(scope='static pinned initial-map/no-op provenance; not initial timeline seeding, forced refresh approval or hardware acceptance',
+      repository=repository_state(),commands=commands,checks=checks,
+      inputs={str(p.resolve()):hashlib.sha256(p.read_bytes()).hexdigest() for p in (LIB,rom,TOOL/'riscv32-linux-musl-objdump')},
+      interpretations=['natural unchanged classification creates no MAP service/transition','same Host mask does not force an update','constructor input50..59 supplies initial LM95..104','raw wire0 and local stamp72/fine76 are distinct inputs; do not add offset to wire0 without a proven field contract'],
+      unknown=['pre-bind accepted initial wire identity and lifetime','first shared G time/fine mapping','unchanged-map refresh request lifetime and native failure/forwarding semantics','T acceptance and actual first-event coherence'],
+      initial_install_authorized=False,full_acceptance=False,
+      outputs={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in out.iterdir() if p.is_file()})
+    (out/'result.json').write_text(json.dumps(result,indent=2)+'\n');print(out)
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('name', help='new artifacts/ws63-audio subdirectory')
@@ -207,9 +286,12 @@ def main():
     parser.add_argument('--acb-object',type=Path,help='with --tx-copy-only: retained original ACB object, checked against one pinned archive member')
     parser.add_argument('--update-only',action='store_true',help='two pinned update/dispatch members and raw initializer/counter witnesses; no device or live install claim')
     parser.add_argument('--open-map-only',action='store_true',help='pinned map deferral and native saved-message ROM helpers; requires --rom, no device access')
+    parser.add_argument('--initial-map-only',action='store_true',help='pinned no-op classifier and accepted-connection constructor witnesses; requires --rom, read-only')
     args = parser.parse_args()
     if Path(args.name).name != args.name or args.name in ('.', '..'):
         parser.error('new directory name required')
+    if args.initial_map_only and (not args.rom or args.layout_elf or args.high_rate or args.clock_only or args.tx_copy_only or args.update_only or args.open_map_only or args.acb_object):
+        parser.error('--initial-map-only requires --rom and excludes other modes')
     if args.acb_object and not args.tx_copy_only:parser.error('--acb-object requires --tx-copy-only')
     if args.open_map_only and (not args.rom or args.layout_elf or args.high_rate or args.clock_only or args.tx_copy_only or args.update_only or args.acb_object):
         parser.error('--open-map-only requires --rom and excludes other modes')
@@ -226,6 +308,8 @@ def main():
     if hashlib.sha256(LIB.read_bytes()).hexdigest() != PIN:
         raise RuntimeError('Controller changed; re-audit before interpreting tables')
     out = ROOT/'artifacts/ws63-audio'/args.name
+    if args.initial_map_only:
+        initial_map_reference(out,args.rom);return
     if args.open_map_only:
         open_map_reference(out,args.rom);return
     if args.update_only:
