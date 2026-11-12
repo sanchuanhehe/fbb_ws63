@@ -275,3 +275,29 @@ installed0/scheduled0/retained0/crypto_consumed0；无首事件live证据。正�
 20轮矩阵因第二角色失败尚未启动，320B PCM未放行。两轮固件均为ca10935c，SHA见上，
 45s完整采集；硬件证据open-map-controller-hardware-evidence-20261113-r1核验99/99。
 旧FAIL/未完成项及全goal保持。没有debugger补证、硬件参数调整或重复覆盖失败。
+
+### 初始timeline publication屏障
+
+接续ffb96c00，在owned G0x22的同一次IRQ排除中、原deadline检查之后且原生消息
+分配之前调用已有first_map_ready。可信timeline缺失/未settled、已有MAP procedure、
+LM/SED尚未一致时保持BUSY，不发布、取hold、消耗serial/scope或修改输出token。
+service仍以新parent生成完整提案，在原请求deadline内重试；没有新定时等待、
+默认有效instant、私有map字段或关掉分类。坏timeline仍原样报错，时钟/身份/
+安全epoch、实际首reservation选图、分配前/发布后和首事件屏障继续有效。
+
+主机模型明确从无timeline进入：第一次owned OPEN BUSY而native MAP action不被
+保存；QUEUED、ACK但未effective、pending procedure及SED不同仍BUSY；真实effective
+和SED就绪后首次publication得到serial1；deadline9000不延长，恰好9000返回TIMEOUT。
+原跨任务保存、Host owner拒绝、取消/销毁、队列满和一次restore模型继续通过。
+首版r1模型因新增夹具使用含保留位的wire_map而四项失败，保留原日志；生产校验没有
+放宽，改合法6→12图后最终host-open-map-initial-{pool-}20261113-r2为410/411全通过
+（ASan+UBSan）。179项工具测试通过，不把主机边界模型当硬件MAP握手。
+
+两SDK build-open-map-initial-node{1,2}-20261113-r2 exit0、315项组件输入与模型/源码
+一致。签名SHA：node1 0ce0b1b6e7b3fab508b1cbd88662f0e3819604064e59d0c5a94cad03ff7eaa52，
+node2 8f094204ce98fe48bdf06372b625b6dab57e63c6aa17578a9d876d05a898d5c4。
+静态选定OPEN2816B，report480、start208、map_record128、defer48B，SRAM较ca10935c
+不变，代码/只读+34B/端。此为输入段/选定调用路径统计，不是完整峰值/WCET。
+软件归档open-map-initial-software-evidence-20261113-r1；此刻尚无本版硬件结果，
+优先复测G305/T301。无真实MAP转变时仍不授予无时序的初始图；该能力边界不能
+通过固定all-map或等待一段时间后假定settled绕过。20轮和PCM继续未完成。

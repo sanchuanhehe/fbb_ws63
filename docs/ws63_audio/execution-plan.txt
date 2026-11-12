@@ -3122,3 +3122,9 @@ AUTO/security/recovery/fullSLE/latency/longtests and fullM0-M5 remainACTIVE.
   Hardware archive99/99. No20matrix/PCM. Next require settled initial map
   before acquiring OPEN map hold, otherwise BUSY/original deadline and native
   MAP progress; do not invent initial effective instant or add fixed delay.
+  Initial timeline gate: owned G0x22 checks first_map_ready atomically before
+  native allocation/hold. BUSY preserves output/serial and original deadline;
+  permits native initial MAP producer. All first/event fences remain. Models
+ 410/411 ASan+UBSan,179 tools,SDK r2 bothnodes315 inputs match;OPEN2816B,
+  SRAM unchanged. First model fixture failure retained/corrected without
+  relaxing valid-map rules. Hardware pending, prioritizefailedG305/T301.

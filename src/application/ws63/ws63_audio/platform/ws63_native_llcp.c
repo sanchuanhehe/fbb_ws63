@@ -160,6 +160,7 @@ audio_result ws63_native_llcp_bind_peer(const uint8_t peer[6],uint32_t generatio
     osal_irq_restore(k);return AUDIO_OK;
 }
 
+static audio_result first_map_ready(binding *b); /* Caller holds IRQ exclusion. */
 static audio_result submit(uint16_t acb,const uint8_t *packet,uint16_t length,
     uint32_t generation,uint32_t scope,uint32_t procedure,uint64_t deadline,ws63_llcp_tx_token *out)
 {
@@ -180,6 +181,15 @@ static audio_result submit(uint16_t acb,const uint8_t *packet,uint16_t length,
         if(!before)result=AUDIO_E_DATA;
         else if(deadline<=before)result=AUDIO_E_TIMEOUT;
         else if(deadline-before>2000000u)result=AUDIO_E_ARGUMENT;
+        if(result!=AUDIO_OK){osal_irq_restore(k);return result;}
+    }
+    /* Do not hold the native producer of the very first trusted timeline.
+     * BUSY has no publication/token/message side effects: the service retries
+     * from a fresh proposal inside its ORIGINAL deadline while MAP can run.
+     * This does not choose the first reservation's map; start_into still
+     * selects and revalidates that complete window before native allocation. */
+    if(generation && u16(packet)==AUDIO_IOB_ESTABLISH && !b->role) {
+        result=first_map_ready(b);
         if(result!=AUDIO_OK){osal_irq_restore(k);return result;}
     }
     /* Keep lifecycle exclusion through publication into the native FSM queue.

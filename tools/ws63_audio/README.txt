@@ -4576,3 +4576,7 @@ OPEN/map native queue arbitration (same build/capture tools)
   header fields. Tools keep entry1 semantics and reject mixed/missing evidence.
   No new command/dependency/device operation; native hardware save/restore and
   map matrix remain separate from host tests/build success and PCM acceptance.
+  Owned G OPEN now waits for the existing trusted settled initial timeline
+  BEFORE acquiring the hold. Missing/pending data returns BUSY without native
+  allocation or token consumption; original request deadline stays unchanged.
+  No fixed wait/default effective instant. Same commands, no new device I/O.
