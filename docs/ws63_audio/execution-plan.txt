@@ -3091,3 +3091,14 @@ AUTO/security/recovery/fullSLE/latency/longtests and fullM0-M5 remainACTIVE.
   actual entry/held/task/IRQ/existing-MAP fallback conditions before fixing
   the execution boundary. Do not relax first-map or call this root fixed.
   No further matrix/PCM or media/radio changes; all oldFAIL preserved.
+
+2026-11-13 OPEN-map entry discrimination, base5cbdf6d5:
+  Preserve admission/fallback, add bounded matching-entry/held/IRQ/owner/
+  existing/identity/first+last counters and held-time QUEUED-map observation.
+  Record live parent table/state values only while validated; no post-free
+  dereference, save in IRQ, application callback or timing/radio change.
+  Typed entry1 requires arbiter1; saturation/missing/contradictory observations
+  fail, and held-time MAP queueing cannot prove protected normal startup.
+  Software410/411 models,223 tools,two SDK315 inputs match;selectedOPEN2816B,
+  component SRAM+96B. Hardware pending; prioritizeG301/T305 real caller reason.
+  No root-complete/PCM/matrix claim; originalFAIL and fullgoal remainACTIVE.

@@ -77,6 +77,11 @@ static audio_result map_report(const ws63_native_channel *c,int historical)
         arb.scope,arb.procedure,arb.serial,arb.held,arb.ended,arb.deferred,arb.restores,arb.fault,
         (unsigned long long)arb.started_us,(unsigned long long)arb.deadline_us,(unsigned long long)arb.released_us);
     if(ar!=AUDIO_OK)return ar;
+    osal_printk("[AUDIOCTRL] OPEN_MAP_ENTRY version=1 parent=%u child=%u role=%u handle=%u installation=%u generation=%u scope=%u serial=%u calls=%u held_calls=%u irq_calls=%u other_owner=%u existing=%u unavailable=%u map_queued_held=%u parent_table=%u parent_state=%u owner_tid=%d caller_tid=%d first_held_tid=%d reason=%u first_reason=%u saturated=%u irq=0\r\n",
+        c->generation,c->epoch,c->parent.reference.role,c->handle,h.installation,arb.generation,arb.scope,arb.serial,
+        arb.entry_calls,arb.held_calls,arb.irq_calls,arb.other_owner,arb.existing,arb.unavailable,
+        arb.map_queued_held,arb.parent_table,arb.parent_state,arb.owner_tid,arb.caller_tid,
+        arb.first_held_tid,arb.last_reason,arb.first_held_reason,arb.saturated);
     uint8_t wire[56];size_t n=0;char plan[21],encoded[113];
     r=audio_iob_wire_encode(AUDIO_IOB_ESTABLISH,&c->wire,wire,sizeof(wire),&n);
     if(r!=AUDIO_OK || n!=56)return AUDIO_E_DATA;

@@ -88,6 +88,8 @@ static uint32_t u32(const uint8_t *p)
 static int iso(uint16_t op) { return op>=0x22 && op<=0x26; }
 static binding *find(uint16_t acb)
 { for(unsigned n=0;n<LINKS;n++) if(links[n].active && links[n].acb==acb) return &links[n]; return NULL; }
+static void open_count(ws63_open_map_status *s,uint32_t *value)
+{ if(*value!=UINT32_MAX)++*value;else s->saturated=1; }
 static int sender_role(uint16_t op,uint8_t role)
 { return op==3 || op==0x0c || ((op==0x24 || op==0x25)?role==1:role==0); }
 static int live(binding *b)
@@ -589,6 +591,11 @@ void ws63_native_llcp_map_record(uint16_t acb,void *env,void *lm,uintptr_t token
 {
     unsigned k=osal_irq_lock();binding *b=find(acb);
     if(!controller_live(b) || b->env!=env || b->lm!=lm) { osal_irq_restore(k);return; }
+    if(b->open_map.held && phase==WS63_MAP_QUEUED) {
+        open_count(&b->open_map,&b->open_map.map_queued_held);
+        b->open_map.parent_table=u32((const uint8_t *)lm+12);
+        b->open_map.parent_state=u16((const uint8_t *)lm+18);
+    }
     ws63_native_map_snapshot *m=&b->map;
     if(phase==WS63_MAP_FAILED) { ++m->failed;m->fault=b->timeline.fault=AUDIO_E_DATA;osal_irq_restore(k);return; }
     int starts=phase==WS63_MAP_QUEUED || phase==WS63_MAP_LATE ||
@@ -907,11 +914,30 @@ audio_result ws63_native_llcp_release_owned(uint16_t acb,const ws63_llcp_tx_toke
 }
 int ws63_native_llcp_open_map_defer(uint16_t acb,void *lm,void *message)
 {
-    if(!message || osal_in_interrupt())return 0;
+    if(!message)return 0;
     unsigned k=osal_irq_lock();binding *b=find(acb);int saved=0;
-    if(b && b->owner==osal_get_current_tid() && !b->role && controller_live(b) &&
-       b->lm==lm && b->open_map.held &&
-       !lm_gle_acb_fsm_find_srv(lm,0x4b0000u|acb)) {
+    int irq=osal_in_interrupt();long tid=irq?-1:osal_get_current_tid();
+    unsigned reason=WS63_MAP_OPEN_NOT_HELD;
+    if(b && b->open_map.held) {
+        if(irq)reason=WS63_MAP_OPEN_IRQ;
+        else if(b->owner!=tid)reason=WS63_MAP_OPEN_OTHER_OWNER;
+        else if(b->role || b->lm!=lm || !controller_live(b))reason=WS63_MAP_OPEN_IDENTITY;
+        else if(lm_gle_acb_fsm_find_srv(lm,0x4b0000u|acb))reason=WS63_MAP_OPEN_EXISTING;
+        else reason=WS63_MAP_OPEN_ELIGIBLE;
+    }
+    if(b && b->open_map.serial) {
+        ws63_open_map_status *o=&b->open_map;open_count(o,&o->entry_calls);
+        o->caller_tid=(int32_t)tid;o->last_reason=(uint8_t)reason;
+        if(irq)open_count(o,&o->irq_calls);
+        else if(b->owner!=tid)open_count(o,&o->other_owner);
+        if(reason==WS63_MAP_OPEN_EXISTING)open_count(o,&o->existing);
+        if(reason==WS63_MAP_OPEN_IDENTITY)open_count(o,&o->unavailable);
+        if(o->held) {
+            if(!o->held_calls) {o->first_held_tid=(int32_t)tid;o->first_held_reason=(uint8_t)reason;}
+            open_count(o,&o->held_calls);
+        }
+    }
+    if(reason==WS63_MAP_OPEN_ELIGIBLE) {
         ws63_open_map_status *o=&b->open_map;uint64_t now=uapi_tcxo_get_us();
         if(!now || now<o->started_us)o->fault=AUDIO_E_DATA;
         else if(now>=o->deadline_us)o->fault=AUDIO_E_TIMEOUT;
@@ -960,7 +986,7 @@ audio_result ws63_native_llcp_open_map_read(uint16_t acb,uint32_t generation,ws6
     if(!b)r=AUDIO_E_STATE;
     else if(b->owner!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
     else if(b->generation!=generation)r=AUDIO_E_STALE;
-    else {*out=b->open_map;out->generation=generation;}
+    else {*out=b->open_map;out->generation=generation;out->owner_tid=(int32_t)b->owner;}
     osal_irq_restore(k);return r;
 }
 audio_result ws63_native_llcp_delivery(uint16_t acb,uint32_t gen,ws63_llcp_delivery *out)

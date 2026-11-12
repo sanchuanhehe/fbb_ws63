@@ -7,7 +7,7 @@ static unsigned locks,irq,add_calls,refresh_calls,phase_calls,ack_calls,ind_call
 static int present=1,service=1,linked,fail_alloc,ind_mode,refresh_mismatch;
 static unsigned requests,deferred;
 int ws63_native_llcp_open_map_defer(uint16_t a,void *l,void *m)
-{assert(a==1 && l==lm && m==message && !irq);return (int)deferred;}
+{assert(a==1 && l==lm && m==message);return irq?0:(int)deferred;}
 int native_lm_gle_req_map_upd_act(void *m)
 {assert(m==message);++requests;return 2;}
 static ws63_map_phase last_phase;

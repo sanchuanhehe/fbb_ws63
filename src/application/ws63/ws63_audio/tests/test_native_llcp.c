@@ -865,6 +865,10 @@ static void open_map_arbitration(void)
         tid=99;assert(!ws63_native_llcp_open_map_defer(1,lm[0],msg));
         assert(ws63_native_llcp_open_map_read(1,gen,&o)==AUDIO_E_CONTEXT);tid=15;
         assert(ws63_native_llcp_open_map_defer(1,lm[0],msg)==1 && saved_count==1 && save_calls==1);
+        assert(ws63_native_llcp_open_map_read(1,gen,&o)==AUDIO_OK && o.owner_tid==15 &&
+            o.entry_calls==4 && o.held_calls==4 && o.irq_calls==1 && o.other_owner==1 && o.existing==1 &&
+            o.caller_tid==15 && o.first_held_tid==15 && o.first_held_reason==WS63_MAP_OPEN_EXISTING &&
+            o.last_reason==WS63_MAP_OPEN_ELIGIBLE && !o.saturated);
         ws63_llcp_tx_token wrong=token;++wrong.serial;
         assert(ws63_native_llcp_open_map_release(1,&wrong)==AUDIO_E_STALE && !restore_calls);
         assert(ws63_native_llcp_open_map_read(1,gen+1,&o)==AUDIO_E_STALE);

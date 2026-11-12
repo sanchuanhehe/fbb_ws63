@@ -45,6 +45,22 @@ def rejected():
 BINDING=dict(service_channel_audit=True,service_channel_live_map_version=1,service_channel_map_binding_version=1)
 
 class Evidence(unittest.TestCase):
+    def test_entry_diagnosis_does_not_relax_map_or_callback_verdict(self):
+        from channel_map_evidence import arbitration
+        ident='version=1 parent=1 child=1 role=0 handle=3 installation=9'
+        arb=f'[AUDIOCTRL] OPEN_MAP_ARBITER {ident} result=0 generation=1 scope=1 procedure=1 serial=3 held=0 ended=2 deferred=0 restores=0 fault=0 started_us=1000 deadline_us=2001000 released_us=0 irq=0\n'
+        entry=f'[AUDIOCTRL] OPEN_MAP_ENTRY {ident} generation=1 scope=1 serial=3 calls=1 held_calls=1 irq_calls=0 other_owner=1 existing=0 unavailable=0 map_queued_held=1 parent_table=3300000 parent_state=134 owner_tid=15 caller_tid=99 first_held_tid=99 reason=2 first_reason=2 saturated=0 irq=0\n'
+        expected=dict(BINDING,service_channel_open_map_arbiter_version=1,service_channel_open_map_entry_version=1)
+        identity=dict(parent=1,child=1,role=0,handle=3,installation=9)
+        ok,rows=arbitration((arb+entry).encode(),expected,identity,False)
+        self.assertTrue(ok);self.assertIn('Host-owner',rows[0]['entry_diagnosis'])
+        self.assertFalse(arbitration((arb+entry).encode(),expected,identity,True)[0])
+        for old,new in (('saturated=0','saturated=1'),('serial=3 calls','serial=4 calls'),
+            ('calls=1 held_calls=1','calls=0 held_calls=1'),('other_owner=1','other_owner=2')):
+            self.assertFalse(arbitration((arb+entry.replace(old,new)).encode(),expected,identity,False)[0],old)
+        self.assertFalse(arbitration(arb.encode(),expected,identity,False)[0])
+        self.assertFalse(arbitration((arb+entry+entry).encode(),expected,identity,False)[0])
+
     def test_native_open_map_arbitration_is_explicit_and_resumes(self):
         ident='version=1 parent=1 child=1 role=0 handle=3 installation=9'
         line=f'[AUDIOCTRL] OPEN_MAP_ARBITER {ident} result=0 generation=1 scope=1 procedure=1 serial=3 held=0 ended=1 deferred=1 restores=1 fault=0 started_us=1000 deadline_us=2001000 released_us=201000 irq=0\n'.encode()

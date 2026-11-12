@@ -139,3 +139,52 @@ owner检查或绕过first-map fence，不固定延时。正常重建及10+10矩�
 两轮汇总open-map-arbiter-hardware-summary-r1.json；硬件归档
 artifacts/ws63-audio/open-map-arbiter-hardware-evidence-20261113-r1/index.json。
 旧T acquisition DATA等故障继续独立开放，完整M0～M5 goal保持ACTIVE。
+
+## 区分真实请求入口与fallback条件的有界观测
+
+2026-11-13，接续5cbdf6d5。上一turn为progress：有软件实现及两角色证据，也有
+明确未修复的FAIL；不是可将目标关闭的通过阶段。工作前status及进程已复核，
+无活动实验/构建，既有.gitignore/.agents/openspec/20个iso_probe文件未触碰。
+
+此次**不改变**defer准入策略：原Host owner、非IRQ、parent身份、G角色、held、
+已有MAP service、deadline及容量条件全部保持，仍执行同样save/native fallback。
+wrapper在IRQ及空LM的情况下也进入只读条件观测，但不会执行save、分配或应用回调；
+普通native处理继续。观测无新时钟请求，IRQ只作固定标量记录，不输出。
+
+OPEN_MAP_ENTRY在既有退休任务出口记录：作用域/serial、entry/held计数、IRQ及
+非Host owner计数、已有MAP/身份不符计数、首次held的条件与调用TID、最后条件及
+TID、饱和标志。reason0=未held，1=IRQ，2=非Host owner，3=身份/角色不可用，
+4=已有native MAP，5=满足原保存前置条件。TID是不透明的本板标识，不跨板比较。
+所有计数饱和并显式报告，不是逐条或逐帧日志；首次/最后样本之间的调用只由计数
+表示，不推断每一次的详细时刻。
+
+真实QUEUED MAP若发生在held期间，还在原map_record的同一次IRQ排除中增加计数，
+复制当时LM+12的父FSM table数值和LM+18的状态。只在已经验证的live env/LM内读
+固定字段，不解引用保存的table、不在销毁后读旧LM、不将其当作新的准入依据。
+这可区分没有匹配入口观测、owner/IRQ过滤、以及原有procedure正常继续等情况。
+若仍不足以定位，保持UNKNOWN，不预先认定wrapper从未执行或某个task一定错误。
+
+新版manifest显式service_channel_open_map_entry_version=1且要求arbiter1；工具
+严格检查记录身份、计数范围和饱和。普通成功观察若出现map_queued_held>0不被
+新的协调检查当成已受保护；原control-result、first/live-map及原FAIL不变。故障
+诊断仍允许该计数，以保存反证。普通/故障读数都不补造缺失的首事件证据。
+
+最终host-open-map-entry-20261113-r1为410/410，pool-r1为411/411（ASan+UBSan）；
+223项相关工具测试通过。模型覆盖原policy四类fallback与新的首/末、IRQ、跨owner
+计数，新增解析反例覆盖坏scope、缺行、重复、计数矛盾、饱和及typed版本不匹配。
+两个build-open-map-entry-node{1,2}-20261113-r1 SDK均exit0，315项组件源码与两个
+模型及工作树完全一致。签名SHA256：
+
+- node1 8bf7f9a2f5ae03de9e0d3591ad87e8daf467f0ea9bb506649805734d0e639018
+- node2 307ffc320512277c018a288ebb365754ea036eb6f9652e01e8218274771a5652
+
+静态选定OPEN仍2816B；native start208B，map_record128B，defer48B，退休report464B。
+组件SRAM输入88855/88843B、writable88827/88815B，各较af99565f增加96B；
+代码/只读115677/113762B单列。这是目标ELF的实际输入段统计，不用主机sizeof
+推断目标ABI；不是完整Host/Controller/任务栈/堆/EM预算或异常峰值/WCET证明。
+
+软件证据open-map-entry-software-evidence-20261113-r1，继续复用已有test_host、
+build_audio、stack_audit、channel_map_evidence和sle-control.json。正式工具及说明
+入Git，输出/固件/日志在artifacts，临时编排在/tmp并保留归档副本。此软件阶段
+尚无本版硬件证据；提交后优先重测G301/T305读取真实入口，未通过前不扩展矩阵
+或PCM，也不删除owner/identity检查。完整M0～M5及所有未验证项目保持ACTIVE。

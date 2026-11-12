@@ -50,7 +50,16 @@ typedef struct {
     uint64_t started_us,deadline_us,released_us;
     audio_result fault;
     uint8_t held,ended; /* ended1: observed child, ended2: parent destroyed */
+    /* Bounded entry evidence, not an authorization or native task identity.
+     * First held call and last call are scalars; counters never wrap silently. */
+    uint32_t entry_calls,held_calls,irq_calls,other_owner,existing,unavailable,map_queued_held;
+    uint32_t parent_table;
+    int32_t owner_tid,caller_tid,first_held_tid;
+    uint16_t parent_state;
+    uint8_t last_reason,first_held_reason,saturated;
 } ws63_open_map_status;
+enum { WS63_MAP_OPEN_NOT_HELD,WS63_MAP_OPEN_IRQ,WS63_MAP_OPEN_OTHER_OWNER,
+    WS63_MAP_OPEN_IDENTITY,WS63_MAP_OPEN_EXISTING,WS63_MAP_OPEN_ELIGIBLE };
 int ws63_native_llcp_open_map_defer(uint16_t acb,void *lm,void *message);
 audio_result ws63_native_llcp_open_map_read(uint16_t acb,uint32_t generation,ws63_open_map_status *);
 int lm_gle_req_map_upd_act(void *message);

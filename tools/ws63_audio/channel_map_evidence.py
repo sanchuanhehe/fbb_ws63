@@ -16,6 +16,7 @@ PARENT_HEADER='version parent child role handle installation result latest count
 PARENT_ROW='version parent child role handle installation result revision effective queued refreshed pre applied acked late failed approved settled'.split()
 IDENTITY='parent child role handle installation'.split()
 ARBITER='version parent child role handle installation result generation scope procedure serial held ended deferred restores fault started_us deadline_us released_us irq'.split()
+ENTRY='version parent child role handle installation generation scope serial calls held_calls irq_calls other_owner existing unavailable map_queued_held parent_table parent_state owner_tid caller_tid first_held_tid reason first_reason saturated irq'.split()
 FAULT='version parent child role handle installation fault state retired owned phase_result phase_parent starts cancels counter_fault stage error valid scheduled event local fine expected irq'.split()
 REJECT='version parent child role handle installation observed revision effective remote remote_fine ref age selection_only'.split()
 RETIRED_FAULT='generation epoch fault native_fault owner_fault state native_retired native tx rx associated queued inflight rx_used txpd buffers tx_queued tx_inflight tx_done parent_alive irq'.split()
@@ -65,6 +66,28 @@ def arbitration(data,expected,identity,normal):
             ok &= (a['ended']==1 and a['fault']==0 and a['started_us']<=a['released_us']<a['deadline_us'] and
                 a['restores']==int(a['deferred']>0))
         else:ok &= a['ended'] in (1,2) and (a['ended']!=2 or a['restores']==a['released_us']==0)
+    es,evalid=_rows(data,'OPEN_MAP_ENTRY',ENTRY)
+    version=expected.get('service_channel_open_map_entry_version',0)
+    entry_ok=type(version) is int and version in (0,1) and evalid
+    if version==0:entry_ok &= not es
+    else:
+        entry_ok &= len(es)==1
+        if len(es)==1:
+            e=es[0];a['entry']=e
+            entry_ok &= (e['version']==1 and all(e[k]==a[k] for k in IDENTITY+['generation','scope','serial']) and
+                e['irq']==e['saturated']==0 and 0<=e['held_calls']<=e['calls']<2**32 and
+                0<=e['irq_calls']+e['other_owner']<=e['calls'] and
+                0<=e['existing']+e['unavailable']<=e['held_calls'] and
+                0<=e['map_queued_held']<2**32 and 0<=e['reason']<=5 and 0<=e['first_reason']<=5 and
+                (e['held_calls']>0 or e['first_reason']==e['first_held_tid']==0))
+            a['entry_diagnosis']=('held request rejected by Host-owner predicate' if e['first_reason']==2 else
+                'held request ran in IRQ; save was not attempted' if e['first_reason']==1 else
+                'existing native MAP procedure preserved' if e['first_reason']==4 else
+                'MAP queued during hold without a matching observed request entry' if e['map_queued_held'] and not e['held_calls'] else
+                'entry evidence recorded; causal relation still UNKNOWN')
+            if normal:entry_ok &= e['map_queued_held']==0
+    a['entry_valid']=bool(entry_ok)
+    ok &= entry_ok
     return bool(ok),rows
 
 

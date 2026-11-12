@@ -4558,6 +4558,10 @@ OPEN/map native queue arbitration (same build/capture tools)
   no fixed wait, map suppression, larger queue or private wire. Existing first
   map and per-event gates remain. Typed service_channel_open_map_arbiter_version1
   requires map_binding1; retired OPEN_MAP_ARBITER checks ownership/release.
+  OPEN_MAP_ENTRY additionally requires typed entry_version1; fixed counters and
+  first/last task conditions distinguish actual entry, IRQ/Host-owner/identity/
+  existing-service fallback and held-time MAP queueing. It does not change
+  save admission, supply missing live evidence or promote faults to PASS.
   audit_iob_abi.py NEW --open-map-only --rom SAVED_ROM retains pinned native
   queue/dispatch/ROM evidence; no device I/O. build_audio checks the final ELF
   dispatch DATA word, not disassembled data. Read-only table fixture tests:

@@ -22,10 +22,10 @@ static uint32_t u32(const uint8_t *p)
 { return p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24); }
 int lm_gle_req_map_upd_act(void *message)
 {
-    if(message && !osal_in_interrupt()) {
+    if(message) {
         uint16_t acb=u16((const uint8_t *)message+12);
         void *lm=lm_comm_get_desc_env(acb);
-        if(lm && ws63_native_llcp_open_map_defer(acb,lm,message))return 1;
+        if(ws63_native_llcp_open_map_defer(acb,lm,message))return 1;
     }
     return native_lm_gle_req_map_upd_act(message);
 }
