@@ -11,6 +11,9 @@ audio_result audio_service_catalog_events(uint16_t *,uint16_t *);
 audio_result audio_service_properties_check_ap(uint8_t,uint16_t,uint8_t,const uint8_t *,size_t,unsigned);
 int osal_printk(const char *,...);
 #include "../app/audio_service_session.c"
+/* Report serialization/native rows have their own real implementation test. */
+audio_result audio_channel_map_report(const ws63_native_channel *c)
+{ assert(c==&channel.native && !irq && tid==15);return AUDIO_OK; }
 static unsigned transport_calls,source_phase_calls;
 static unsigned radio_reports,radio_delivery_reports,phase_reads,ledger_reports,error_reports;
 static unsigned parent_request_reports,parent_applied_reports;

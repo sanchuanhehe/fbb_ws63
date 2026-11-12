@@ -662,6 +662,13 @@ static void map_records(void)
     ws63_native_llcp_map_record(1,env[0],lm[0],17,WS63_MAP_EFFECTIVE,900,old,next,1);
     assert(ws63_native_llcp_map_snapshot(1,1,&s)==AUDIO_OK && s.pre==1 && s.effective==1 &&
            s.seen_pre && s.seen_effective && s.revision==1);
+    audio_map_transition entry,unchanged;memset(&unchanged,0xa5,sizeof(unchanged));entry=unchanged;
+    assert(ws63_native_llcp_map_transition(1,1,1,&entry)==AUDIO_OK && entry.revision==1 && entry.instant==900 && entry.approved && entry.settled);
+    entry=unchanged;
+    assert(ws63_native_llcp_map_transition(1,2,1,&entry)==AUDIO_E_STALE && !memcmp(&entry,&unchanged,sizeof(entry)));
+    assert(ws63_native_llcp_map_transition(1,1,2,&entry)==AUDIO_E_STALE && !memcmp(&entry,&unchanged,sizeof(entry)));
+    irq=1;assert(ws63_native_llcp_map_transition(1,1,1,&entry)==AUDIO_E_CONTEXT);irq=0;
+    tid=99;assert(ws63_native_llcp_map_transition(1,1,1,&entry)==AUDIO_E_CONTEXT);tid=15;
     ws63_native_map_snapshot completed=s;
     assert(ws63_native_llcp_map_revision(1,1,1,&s)==AUDIO_OK && !memcmp(&s,&completed,sizeof(s)));
     s=canary;
@@ -683,12 +690,15 @@ static void map_records(void)
     ws63_native_llcp_map_record(1,env[0],lm[0],18,WS63_MAP_QUEUED,1000,next,following,0);
     assert(ws63_native_llcp_map_revision(1,1,1,&s)==AUDIO_OK && !memcmp(&s,&completed,sizeof(s)));
     assert(ws63_native_llcp_map_revision(1,1,2,&s)==AUDIO_OK && !s.approved && s.instant==1000);
+    assert(ws63_native_llcp_map_transition(1,1,2,&entry)==AUDIO_OK && !entry.approved && !entry.settled);
     ws63_native_llcp_map_record(1,env[0],lm[0],18,WS63_MAP_ACK,0,next,following,1);
     ws63_native_llcp_map_record(1,env[0],lm[0],18,WS63_MAP_EFFECTIVE,1000,next,following,1);
     for(unsigned revision=3;revision<=5;revision++) {
         uint8_t previous[10];memcpy(previous,following,10);following[0]=(uint8_t)(following[0]^6u);
         ws63_native_llcp_map_record(1,env[0],lm[0],16+revision,WS63_MAP_LATE,800+revision*100,previous,following,1);
     }
+    entry=unchanged;assert(ws63_native_llcp_map_transition(1,1,1,&entry)==AUDIO_E_STALE && !memcmp(&entry,&unchanged,sizeof(entry)));
+    assert(ws63_native_llcp_map_transition(1,1,5,&entry)==AUDIO_OK && entry.settled && entry.approved && entry.instant==1300);
     s=canary;
     assert(ws63_native_llcp_map_revision(1,1,1,&s)==AUDIO_E_STALE && !memcmp(&s,&canary,sizeof(s)));
     assert(ws63_native_llcp_map_revision(1,1,2,&s)==AUDIO_OK && s.approved && s.seen_effective);

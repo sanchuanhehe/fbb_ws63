@@ -300,7 +300,8 @@ static void runtime_maps(void)
         wr16(info+8,environments[task][49]); /* a new real event, not duplicate start */
         assert(evt_task_gle_iob_start_cbk(&task,info)==-7 && event_starts==2);
         in_irq=0;assert(ws63_native_iob_map_status(task,9,&status)==AUDIO_OK && status.startup_count==2);
-        assert(status.startup[1].map_before_native && !status.startup[1].map_after_native && status.startup[1].native_result==-7);
+        assert(status.startup[1].map_before_native && !status.startup[1].map_after_native && status.startup[1].native_result==-7 && status.startup[1].live_map[0]!=(uint8_t)selected.sed_map[0]);
+        ws63_iob_map_trace trace;assert(ws63_native_iob_map_trace_read(task,9,0,0,&trace,NULL)==AUDIO_OK && trace.invalid==1);
         event_result=event_corrupt_map=0;
         in_irq=1;map_result=fail?AUDIO_E_BUSY:AUDIO_E_STALE;
         assert(evt_task_gle_iob_start_cbk(&task,info)==-1 && event_starts==2 && map_faults==1);
@@ -308,6 +309,44 @@ static void runtime_maps(void)
         in_irq=0;assert(ws63_native_iob_map_status(task,9,&status)==AUDIO_OK && status.fault==map_result);
         stop(task);assert(ws63_native_iob_map_status(task,9,&status)==AUDIO_OK && status.fault==map_result);
     }
+}
+static void map_trace_boundaries(void)
+{
+    reset();requested.map_valid=1;requested.follow_parent=1;
+    memset(requested.sed_map,0xff,10);requested.sed_map[9]=15;
+    ws63_native_iob_build build;
+    assert(ws63_native_iob_start_configured(input,&requested,&build)==AUDIO_OK);
+    uint16_t task=build.handle;uint8_t info[12]={0};
+    ws63_iob_map_trace h;ws63_iob_event_observation row,canary;
+    memset(&row,0xa5,sizeof(row));canary=row;memset(&h,0xa5,sizeof(h));
+    assert(ws63_native_iob_map_trace_read(task,10,0,0,&h,&row)==AUDIO_E_STATE && !memcmp(&row,&canary,sizeof(row)));
+    assert(ws63_native_iob_map_trace_read(task,9,0,0,&h,&row)==AUDIO_E_ARGUMENT);
+    map_result=AUDIO_OK;event_result=event_corrupt_map=0;
+    for(unsigned n=0;n<12;n++) {
+        expected_begin=(AUDIO_RADIO_MASK-100u+n*160u)&AUDIO_RADIO_MASK;expected_fine=20;
+        selected=(ws63_event_map){.revision=n+1,.instant=(expected_begin-80u)&AUDIO_RADIO_MASK,
+            .reference_sequence=n+2,.reference_age_us=100,.remote_begin={expected_begin,20}};
+        memset(selected.sed_map,0xff,10);selected.sed_map[0]=(uint8_t)(0x80u|n);selected.sed_map[9]=15;
+        wr32(info,(expected_begin+1u)&AUDIO_RADIO_MASK);wr16(info+10,20);
+        wr16(info+8,(uint16_t)(n*environments[task][49]));in_irq=1;
+        assert(evt_task_gle_iob_start_cbk(&task,info)==0);
+        assert(ws63_native_iob_map_trace_read(task,9,0,0,&h,&row)==AUDIO_E_CONTEXT);
+        in_irq=0;
+    }
+    assert(ws63_native_iob_map_trace_read(task,9,0,0,&h,&row)==AUDIO_OK);
+    assert(h.generation==9 && h.installation && h.changes==11 && h.used==8 && h.overflow==3 && !h.invalid && !h.saturated);
+    assert(row.ordinal==12 && row.revision==12 && row.map_before_native && row.map_after_native && row.lm_after_native &&
+        !memcmp(row.live_map,selected.sed_map,10));
+    assert(ws63_native_iob_map_trace_read(task,9,WS63_IOB_MAP_STARTUP,0,&h,&row)==AUDIO_OK && row.ordinal==1);
+    assert(ws63_native_iob_map_trace_read(task,9,WS63_IOB_MAP_STARTUP,8,&h,&row)==AUDIO_E_ARGUMENT);
+    assert(ws63_native_iob_map_trace_read(task,9,WS63_IOB_MAP_BEFORE_CHANGE,7,&h,&row)==AUDIO_OK && row.ordinal==8);
+    assert(ws63_native_iob_map_trace_read(task,9,WS63_IOB_MAP_CHANGE,7,&h,&row)==AUDIO_OK && row.ordinal==9);
+    uint32_t installation=h.installation;
+    stop(task);assert(ws63_native_iob_map_trace_read(task,9,0,0,&h,&row)==AUDIO_OK && row.ordinal==12);
+    reset();assert(ws63_native_iob_start_configured(input,&requested,&build)==AUDIO_OK);
+    assert(ws63_native_iob_map_trace_read(build.handle,9,0,0,&h,NULL)==AUDIO_OK && h.installation!=installation && !h.changes && !h.used);
+    assert(ws63_native_iob_map_trace_read(build.handle,9,0,0,&h,&row)==AUDIO_E_ARGUMENT);
+    stop(build.handle);expected_begin=999;expected_fine=20;
 }
 static void acquisition(void)
 {
@@ -1009,7 +1048,7 @@ int main(void)
     radio_cancel_supervision();
     counter_carry();
     continuous_tracking();
-    runtime_maps();
+    runtime_maps();map_trace_boundaries();
     acquisition();
     ws63_native_iob_build out;
     reset();nested=1;uint8_t before[80];memcpy(before,input,80);

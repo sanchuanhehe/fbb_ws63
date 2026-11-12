@@ -3013,3 +3013,15 @@ credit/poolcount change. Metadata280B for2comparedobjects; staticpath2688B not
 wholepeak. llcp-tx-identity.md / software-evidence-20261108-r1. Next frozenhardware
 SLE/emptyISO plus320PCM roles; native update backend/strongreject adaptation,
 AUTO/security/recovery/fullSLE/latency/longtests and fullM0-M5 remainACTIVE.
+
+2026-11-12 highest priority: parent-map identity at IOB OPEN
+  Latest base ea9ddaa93, no live build/flash/capture remained. Four ordinary
+  control cases ended; first3 originalPASS, emptyISO/G301 originalFAIL only
+  configured_channel_pair_matches. Both local check sets and retirement pass;
+  READY plan mismatch is not first-event live evidence. OldFAIL retained.
+  P0 first bounded first8/current/change/parent-timeline readback observation
+  and independent tools; then separately commit first-event map binding and
+  final-install barrier. No cache/r1/2ms/credit/radio geometry adjustments.
+  Observe at least10 alternating emptyISO trials per physical G role after
+  validated instrumentation/fix; latest320B/10ms PCM waits for this gate.
+  See channel-map-startup.md. FullM0-M5/AUTO/security/recovery staysACTIVE.

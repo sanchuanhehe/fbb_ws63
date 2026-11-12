@@ -22,6 +22,7 @@
 static audio_as_owner owner;
 #ifdef WS63_AUDIO_SERVICE_CHANNEL
 #include "ws63_service_channel.h"
+#include "audio_channel_map_report.h"
 #include "ws63_native_tx.h"
 #include "ws63_native_work.h"
 #ifdef WS63_AUDIO_PCM_SCHEDULE_TRACE
@@ -1430,6 +1431,9 @@ __attribute__((noinline))
 #endif
 static void retired_detail_report(void)
 {
+    audio_result maps=audio_channel_map_report(&channel.native);
+    if(maps!=AUDIO_OK)osal_printk("[AUDIOCTRL] CHANNEL_MAP_UNAVAILABLE version=1 parent=%u child=%u result=%d irq=0\r\n",
+        channel.generation,channel.native.epoch,maps);
 #ifdef WS63_AUDIO_PCM_RX_ENTRY
     osal_printk("[AUDIOPCM] RX_ENTRY_SCOPE version=1 parent=%u checks=%u runs=%u gated=%u errors=%u saturated=%u max_records=1 stage=5 irq=0\r\n",
         channel.generation,channel.rx_entry.checks,channel.rx_entry.runs,channel.rx_entry.gated,

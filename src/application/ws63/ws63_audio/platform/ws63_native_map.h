@@ -2,6 +2,7 @@
 #define WS63_NATIVE_MAP_H
 #include "ws63_audio.h"
 #include "audio_radio_time.h"
+#include "audio_map_timeline.h"
 /* Private pinned Controller observation, not a child map installation or RF
  * success event. Protocol maps remain distinct from SED representation.
  * No native pointers are exposed to an application. One latest transaction
@@ -30,6 +31,11 @@ audio_result ws63_native_llcp_map_snapshot(uint16_t acb,uint32_t generation,
  * transaction can be in the future; never substitute it for an older one. */
 audio_result ws63_native_llcp_map_revision(uint16_t acb,uint32_t generation,
     uint32_t revision,ws63_native_map_snapshot *out);
+/* Read-only exact timeline entry. Cumulative phase counters do not establish
+ * whether this revision is settled; return the recorded entry, never infer
+ * settled from a nonzero historical late/ACK counter. */
+audio_result ws63_native_llcp_map_transition(uint16_t acb,uint32_t generation,
+    uint32_t revision,audio_map_transition *out);
 typedef struct {
     audio_radio_instant remote_begin;
     uint32_t revision,instant,reference_sequence;

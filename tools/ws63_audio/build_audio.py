@@ -391,6 +391,8 @@ def audit_service_channel_link(disassembly):
         'configuration_uses_radio_profile':('configure_admit','audio_ws63_pcm_configuration'),
         'open_uses_radio_profile':('admit','audio_ws63_pcm_pair'),
         'peer_uses_radio_profile':('work_open','audio_ws63_pcm_peer_supported'),
+        'retired_map_report_uses_native_status':('audio_channel_map_report','ws63_native_iob_map_status'),
+        'retired_map_report_uses_bounded_rows':('channel_map_row','ws63_native_iob_map_trace_read'),
     }
     checks={label:'<'+callee+'>' in body(caller) for label,(caller,callee) in edges.items()}
     policy=re.search(r'^([0-9a-f]+) <configure_admit>:',disassembly,re.M)
@@ -1436,6 +1438,7 @@ def main():
         'iob_parameter_runtime_exercise_version':1 if a.iob_runtime_exercise else 0,
         'pcm_zero_trace_version':int(a.pcm_zero_trace),
         'native_llcp_tx_identity_version':int(bool(a.control_node)),
+        'service_channel_live_map_version':int(bool(a.service_channel)),
         'pcm_rx_entry_version':1 if a.pcm_rx_entry else 0,
         'pcm_rx_admission_trace_version':1 if a.pcm_rx_admission_trace else 0,
         'iob_diagnostic_phase_version':1 if a.iob_diagnostic_phase_ms is not None else 0,

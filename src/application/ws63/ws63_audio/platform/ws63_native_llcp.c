@@ -678,6 +678,20 @@ audio_result ws63_native_llcp_map_revision(uint16_t acb,uint32_t generation,uint
     osal_irq_restore(k);return r;
 }
 
+audio_result ws63_native_llcp_map_transition(uint16_t acb,uint32_t generation,uint32_t revision,audio_map_transition *out)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!out || !generation || !revision)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();binding *b=NULL;audio_result r=parent_binding(acb,generation,&b);
+    if(r==AUDIO_OK) {
+        r=AUDIO_E_STALE;
+        for(unsigned n=0;n<b->timeline.count;n++)if(b->timeline.entries[n].revision==revision) {
+            *out=b->timeline.entries[n];r=AUDIO_OK;break;
+        }
+    }
+    osal_irq_restore(k);return r;
+}
+
 void evt_task_gle_acb_recv_llcp(void *env,const uint8_t *p,uint16_t length)
 {
     /* Borrowed EM buffer: original RX owner frees its descriptor. Never free

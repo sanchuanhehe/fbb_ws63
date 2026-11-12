@@ -24,6 +24,15 @@ class CycleTimeProfile(unittest.TestCase):
         for bad in (True,False,2,'1',None,0):
             with self.assertRaises(ValueError):campaign_profile({'a':new,'b':dict(new,native_llcp_tx_identity_version=bad)})
 
+    def test_service_live_map_version_is_explicit_and_not_pcm_support(self):
+        from pcm_profile import coordinator_revisions
+        build=dict(pcm_session_audit=False,service_channel_audit=True,service_channel_live_map_version=1)
+        self.assertEqual(campaign_profile({'a':build,'b':dict(build)}),(10000,320,False))
+        self.assertEqual(coordinator_revisions(build)['service_channel_live_map_version'],1)
+        for bad in (True,False,2,'1',None,0):
+            with self.assertRaises(ValueError):campaign_profile({'a':build,'b':dict(build,service_channel_live_map_version=bad)})
+        with self.assertRaises(ValueError):campaign_profile({'a':dict(build,service_channel_audit=False),'b':dict(build,service_channel_audit=False)})
+
     def test_cold_control_requires_explicit_timed_fixture_before_output(self):
         import subprocess
         from pathlib import Path

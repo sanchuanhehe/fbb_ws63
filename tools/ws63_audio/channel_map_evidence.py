@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""Read-only first-event map evidence. Never rewrites the original control verdict."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+from service_channel_evidence import native_channel_rows
+from pcm_session_evidence import pcm_boot_epoch
+
+HEADER='version parent child role handle installation result events switches fault startup capacity changes kept change_capacity overflow invalid saturated irq'.split()
+PLAN='version parent child role handle installation anchor group reservation'.split()
+EVENT='version parent child role handle installation sample ordinal local local_fine begin begin_fine remote remote_fine counter revision effective ref age span before after lm_after native'.split()
+PARENT_HEADER='version parent child role handle installation result latest count truncated'.split()
+PARENT_ROW='version parent child role handle installation result revision effective queued refreshed pre applied acked late failed approved settled'.split()
+IDENTITY='parent child role handle installation'.split()
+TAGS=('FIRST_EVENT_MAP','STARTUP_EVENT_MAP','CURRENT_MAP','BEFORE_TRANSITION_MAP','TRANSITION_MAP')
+MASK=(1<<30)-1
+
+
+def _rows(data,tag,fields,hex_fields=()):
+    pattern=rb'\[AUDIOCTRL\] '+tag.encode()+b' '+b' '.join(x.encode()+rb'=(-?\d+)' for x in fields)
+    for key,n in hex_fields:pattern+=b' '+key.encode()+rb'=([0-9a-f]{'+str(n).encode()+rb'})'
+    if 'irq' not in fields:pattern+=rb' irq=(0)'
+    pattern+=rb'\r?\n'
+    matches=list(re.finditer(pattern,data));rows=[]
+    for m in matches:
+        row=dict(zip(fields,map(int,m.groups()[:len(fields)])))
+        row.update({key:m.groups()[len(fields)+i].decode() for i,(key,_) in enumerate(hex_fields)})
+        row['_at']=m.start();rows.append(row)
+    return rows,len(matches)==data.count(b'[AUDIOCTRL] '+tag.encode()+b' ')
+
+
+def _delta(a,b):
+    d=(a-b)&MASK
+    return d if d<1<<29 else d-(1<<30)
+
+
+def _inside(row,instant):
+    start=_delta(row['remote'],instant)*125+row['remote_fine']
+    return start<0<start+row['span']
+
+
+def board(data,expected):
+    hs,hvalid=_rows(data,'CHANNEL_MAP_SCOPE',HEADER)
+    plans,pvalid=_rows(data,'PLAN_MAP',PLAN,(('map',20),('wire',112)))
+    groups={};parse_ok=hvalid and pvalid
+    for tag in TAGS:
+        groups[tag],valid=_rows(data,tag,EVENT,(('selected',20),('live',20)));parse_ok &= valid
+    ph,phvalid=_rows(data,'CHANNEL_PARENT_MAP_SCOPE',PARENT_HEADER)
+    pr,prvalid=_rows(data,'PARENT_MAP_TRANSITION',PARENT_ROW,(('old',20),('new',20)))
+    parse_ok &= phvalid and prvalid
+    first=groups['FIRST_EVENT_MAP'];startup=first+groups['STARTUP_EVENT_MAP'];current=groups['CURRENT_MAP']
+    before=groups['BEFORE_TRANSITION_MAP'];changes=groups['TRANSITION_MAP']
+    checks={'declared_observer':type(expected.get('service_channel_live_map_version')) is int and expected['service_channel_live_map_version']==1 and expected.get('service_channel_audit') is True,
+            'exact_record_shapes':bool(parse_ok and len(hs)==len(plans)==len(first)==len(current)==len(ph)==1 and
+                not data.count(b'CHANNEL_MAP_UNAVAILABLE ')),
+            'bounded_complete_records':False,'same_installation':False,'native_readback':False,
+            'event_order':False,'plan_matches_original_ready':False,'retired_task_output':False,
+            'changes_accounted':False,'reservation_identity':False,'parent_history_complete_at_retirement':False}
+    result={'checks':checks,'scope':'software-selected and actual event SED readback; not RF/PCM, calibrated time or full timeline proof',
+            'header':hs[0] if len(hs)==1 else None,'plan':plans[0] if len(plans)==1 else None,
+            'first':first[0] if len(first)==1 else None,'startup':startup,'current':current[0] if len(current)==1 else None,
+            'before_changes':before,'changes':changes,'parent_history_scope':ph[0] if len(ph)==1 else None,'parent_transitions':pr,'map_transition_overlap':None,'observation_complete':False}
+    if not checks['exact_record_shapes']:
+        _,legacy,_,_=native_channel_rows(data)
+        if not plans and len(legacy)==1:result['plan']=dict(map=legacy[0][5].decode(),wire=legacy[0][4].decode(),role=int(legacy[0][1]),legacy_ready_snapshot=True)
+        return result
+    h,p,f,c=hs[0],plans[0],first[0],current[0];all_rows=startup+current+before+changes
+    checks['bounded_complete_records']=(h['version']==1 and h['result']==h['fault']==h['overflow']==h['invalid']==h['saturated']==h['irq']==0 and
+        h['capacity']==h['change_capacity']==h['startup']==8 and h['events']>=8 and len(startup)==8 and
+        0<=h['changes']==h['kept']==len(changes)==len(before)<=8)
+    checks['same_installation']=(h['parent']>0 and h['child']>0 and h['installation']>0 and h['role'] in (0,1) and
+        all(r['version']==1 and all(r[k]==h[k] for k in IDENTITY) for r in [p]+ph+pr+all_rows))
+    def valid_map(s):return 0<int.from_bytes(bytes.fromhex(s),'little')<1<<76
+    checks['native_readback']=all(r['before']==r['after']==r['lm_after']==1 and r['native']==0 and
+        r['selected']==r['live'] and valid_map(r['live']) for r in all_rows)
+    checks['event_order']=(all(r['sample']==i and r['ordinal']==i+1 for i,r in enumerate(startup)) and
+        c['ordinal']==h['events'] and all(a['_at']<b['_at'] for a,b in zip(startup,startup[1:])) and
+        all(a['sample']==b['sample']==i and a['ordinal']+1==b['ordinal'] for i,(a,b) in enumerate(zip(before,changes))) and
+        all(a['ordinal']<b['ordinal'] for a,b in zip(changes,changes[1:])))
+    def annotate(r):
+        d=_delta(r['remote'],p['anchor'])*125+r['remote_fine'];period=p['group']*125
+        index=(d+period//2)//period if period else -1;r['group_index']=index;r['group_offset_us']=d-index*period
+        return (0<=r['local']<=MASK and r['local_fine']>=0 and r['begin']==(r['local']-1)&MASK and
+            r['begin_fine']==r['local_fine']%125 and 0<=r['remote']<=MASK and 0<=r['remote_fine']<125 and
+            0<=r['counter']<65536 and 0<r['revision']<2**32 and 0<=r['effective']<=MASK and
+            0<r['ref']<2**32 and 0<=r['age']<=100000 and r['span']==p['reservation']+250 and
+            _delta(r['remote'],r['effective'])*125+r['remote_fine']>=0 and
+            index>=0 and abs(r['group_offset_us'])<=1000)
+    encoded=bytes.fromhex(p['wire'])
+    checks['reservation_identity']=bool(p['anchor']==int.from_bytes(encoded[2:6],'little') and p['group']==int.from_bytes(encoded[6:8],'little') and 0<=p['anchor']<=MASK and 0<p['group']<=65535 and p['reservation']>0 and
+        all(annotate(r) for r in all_rows) and f.get('group_index')==0 and
+        all(r.get('group_index')==i for i,r in enumerate(startup)) and
+        all(a['counter']!=b['counter'] and 0<(b['counter']-a['counter'])%65536<32768 for a,b in zip(startup,startup[1:])))
+    _,ready,retired,_=native_channel_rows(data)
+    checks['plan_matches_original_ready']=(len(ready)==1 and ready[0][4].decode()==p['wire'] and ready[0][5].decode()==p['map'] and
+        int(ready[0][1])==h['role'] and int(ready[0][2])==h['handle'])
+    checks['retired_task_output']=(len(retired)==1 and retired[0].end()<=h['_at']<p['_at'] and
+        all(p['_at']<r['_at'] for r in all_rows))
+    accounted=int(p['map']!=f['selected'])+sum(a['selected']!=b['selected'] for a,b in zip(before,changes))
+    checks['changes_accounted']=(h['switches']==accounted and all(
+        (a['revision'],a['effective'],a['selected'])!=(b['revision'],b['effective'],b['selected']) and
+        0<=(b['counter']-a['counter'])%65536<32768 and
+        _delta(a['remote'],b['effective'])*125+a['remote_fine']+a['span']<=0
+        for a,b in zip(before,changes)) and
+        (c['revision'],c['effective'],c['live'])==((changes[-1]['revision'],changes[-1]['effective'],changes[-1]['live']) if changes else (f['revision'],f['effective'],f['live'])))
+    parent=ph[0];by_revision={e['revision']:e for e in pr}
+    checks['parent_history_complete_at_retirement']=(parent['result']==parent['truncated']==0 and
+        0<parent['count']==parent['latest']==len(pr)<=4 and [e['revision'] for e in pr]==list(range(1,parent['latest']+1)) and
+        all(e['result']==e['failed']==0 and e['approved'] in (0,1) and e['settled'] in (0,1) for e in pr) and
+        all(e['approved']==e['settled']==1 for e in pr[:-1]) and
+        all(a['new']==b['old'] and _delta(b['effective'],a['effective'])>0 for a,b in zip(pr,pr[1:])) and
+        all(r['revision'] in by_revision and by_revision[r['revision']]['effective']==r['effective'] and
+            by_revision[r['revision']]['approved']==by_revision[r['revision']]['settled']==1 for r in all_rows))
+    result['map_transition_overlap']=any(_inside(r,e['effective']) for r in all_rows for e in pr)
+    result['observation_complete']=all(checks.values()) and not result['map_transition_overlap']
+    return result
+
+
+def pair(a,b):
+    complete=a['observation_complete'] and b['observation_complete'];p,q=a['plan'],b['plan'];f,g=a['first'],b['first']
+    initial=None if not p or not q else p['map']==q['map'] and p['wire']==q['wire']
+    identity=None if not f or not g or not p or not q else (p['wire']==q['wire'] and
+        {p['role'],q['role']}=={0,1} and f.get('group_index')==g.get('group_index')==0 and f['counter']==g['counter'])
+    live=None if not f or not g else f['live']==g['live'] and f['effective']==g['effective']
+    same_first8=complete and all(x['counter']==y['counter'] and x['group_index']==y['group_index'] and
+        x['live']==y['live'] and x['effective']==y['effective'] for x,y in zip(a['startup'],b['startup']))
+    def key(r):return r['counter'],r['group_index'],r['effective'],r['live']
+    transitions=complete and [key(r) for r in a['changes']]==[key(r) for r in b['changes']]
+    overlap=None if a['map_transition_overlap'] is None or b['map_transition_overlap'] is None else a['map_transition_overlap'] or b['map_transition_overlap']
+    passed=bool(complete and identity and live and same_first8 and transitions and overlap is False)
+    return dict(initial_plan_map_match=initial,first_event_identity_match=identity,
+        first_event_live_map_match=live,live_map_transition_handled=transitions if complete else None,
+        map_transition_overlap=overlap,live_map_evidence_complete=bool(complete),first_eight_live_maps_match=bool(same_first8),
+        observation_pass=passed,classification=('plan snapshot mismatch but transition converged before first observed IOB event' if passed and initial is False else
+            'observed first/event map identities agree' if passed else 'FAIL/UNKNOWN: missing or contradictory live evidence'),full_acceptance=False)
+
+
+def campaign(path):
+    path=Path(path);m=json.loads((path/'campaign.json').read_text());boards={};inputs={}
+    for serial,e in m['expected_boards'].items():
+        raw=(path/(serial+'.uart.bin')).read_bytes();data=raw[m.get('reset_offsets',{}).get(serial,0):]
+        if e.get('pcm_session_audit'):data,_=pcm_boot_epoch(data)
+        else:
+            start=data.find(b'[AUDIOCTRL] BOOT ');data=data[start:] if start>=0 else b''
+        boards[serial]=board(data,e);inputs[serial]=dict(raw_sha256=hashlib.sha256(raw).hexdigest(),selected_sha256=hashlib.sha256(data).hexdigest(),build=e['build'])
+    rows=list(boards.values());result=pair(*rows) if len(rows)==2 else dict(observation_pass=False,full_acceptance=False)
+    original=json.loads((path/'control-result.json').read_text())
+    return dict(scope='independent live map observation; original READY plan verdict retained, no PCM or M0-M5 acceptance',
+        source=str(path.resolve()),original_control_pass=original['pass'],original_configured_channel_pair_matches=original.get('configured_channel_pair_matches'),
+        inputs=inputs,boards=boards,pair=result,full_acceptance=False)
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('campaign',type=Path);a=p.parse_args()
+    try:x=campaign(a.campaign)
+    except (OSError,ValueError,KeyError,TypeError) as e:x=dict(error=str(e),pair=dict(observation_pass=False),full_acceptance=False)
+    print(json.dumps(x,indent=2));return 0 if x['pair']['observation_pass'] else 1
+if __name__=='__main__':raise SystemExit(main())

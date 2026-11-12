@@ -4500,3 +4500,23 @@ Native LLCP TX identity and OPEN control ownership
   Tests cover real bridge + modeled devices and real service + stubbed native
   boundary separately. Dependencies/input/output/device effects remain those
   of existing build/test/capture/verify tools; no new script or device endpoint.
+
+Configured-channel first-event map observation
+  channel_map_evidence.py reads an existing control_campaign directory, paired
+  expected manifests and recorded reset offsets; prints a separate JSON result
+  and exits1 for missing/contradictory/overflowed live evidence. It never changes
+  control-result.json or waives READY plan-map equality. No device access.
+  python3 tools/ws63_audio/channel_map_evidence.py EXISTING_CAPTURE > NEW_REPORT.json
+  PYTHONPATH=tools/ws63_audio python3 -m unittest test_channel_map_evidence
+  Current service-channel builds declare typed service_channel_live_map_version1;
+  legacy logs remain unsupported/UNKNOWN rather than downgraded to success.
+  PLAN_MAP, FIRST_EVENT_MAP/STARTUP_EVENT_MAP, CURRENT_MAP (last actual event),
+  transition before/after and parent timeline snapshots print ONLY at existing
+  retired Host outlet. Fixed first8 + last +8 change pairs; overflow/invalid/
+  truncated/missing records invalidate observation. Native results/scheduling,
+  standard wire, PCM, r1/cache/credit are unchanged. Scope is selected software
+  event/SED readback, not calibrated RF/PCM/latency or UPDATE/AUTO acceptance.
+  Reuse configs/sle-control.json iso_lifecycle and build_audio, then authorized
+  serial_flash/control_campaign for hardware (these overwrite app/reset devices).
+  Dependencies: Python3; existing CMake/Clang/SDK for models/builds. See
+  docs/ws63_audio/channel-map-startup.md for inputs, evidence and remaining gate.

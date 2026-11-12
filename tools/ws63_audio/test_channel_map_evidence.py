@@ -1,0 +1,94 @@
+"""Synthetic first8/readback counterexamples; never hardware map validation."""
+import unittest
+from channel_map_evidence import board,pair
+from test_service_channel_evidence import trace
+
+MAP='ffffffffffffffffff0f'
+OTHER='feffffffffffffffff0f'
+WIRE='0101b4be000050002e007d007d00010000000000002456341256341200f040011410270071024739ca850b11555555005555550001016807'
+def parent_line(node,revision,effective):
+    ident=f'version=1 parent=1 child=1 role={node-1} handle=3 installation=9'
+    old=(6<<(revision-1)).to_bytes(10,'little').hex();new=(6<<revision).to_bytes(10,'little').hex()
+    return f'[AUDIOCTRL] PARENT_MAP_TRANSITION {ident} result=0 revision={revision} effective={effective} queued={revision if node==1 else 0} refreshed=0 pre={revision if node==1 else 0} applied={revision if node==1 else 0} acked={revision if node==1 else 0} late={revision if node==2 else 0} failed=0 approved=1 settled=1 old={old} new={new} irq=0\n'
+
+def evidence(node=1,plan=MAP,live=MAP,revision=2,effective=48000):
+    raw=trace(node);ready=raw.split(b'SERVICE_CHANNEL_READY ',1)[1].split(b'\n',1)[0]
+    import re
+    raw=re.sub(rb'wire=[0-9a-f]{112} map=[0-9a-f]{20}',f'wire={WIRE} map={plan}'.encode(),raw)
+    ident=f'version=1 parent=1 child=1 role={node-1} handle=3 installation=9'
+    body=f'[AUDIOCTRL] CHANNEL_MAP_SCOPE {ident} result=0 events=9 switches={int(plan!=live)} fault=0 startup=8 capacity=8 changes=0 kept=0 change_capacity=8 overflow=0 invalid=0 saturated=0 irq=0\n'
+    body+=f'[AUDIOCTRL] PLAN_MAP {ident} anchor=48820 group=80 reservation=5750 map={plan} wire={WIRE} irq=0\n'
+    body+=f'[AUDIOCTRL] CHANNEL_PARENT_MAP_SCOPE {ident} result=0 latest={revision} count={revision} truncated=0 irq=0\n'
+    for rev in range(1,revision+1):body+=parent_line(node,rev,effective-(revision-rev)*1000)
+    for i in range(9):
+        tag='FIRST_EVENT_MAP' if not i else 'CURRENT_MAP' if i==8 else 'STARTUP_EVENT_MAP'
+        sample=0 if i==8 else i;remote=(48820+i*80)&((1<<30)-1)
+        body+=f'[AUDIOCTRL] {tag} {ident} sample={sample} ordinal={i+1} local={remote+1} local_fine=20 begin={remote} begin_fine=20 remote={remote} remote_fine=20 counter={i} revision={revision} effective={effective} ref={i+2} age=100 span=6000 before=1 after=1 lm_after=1 native=0 selected={live} live={live} irq=0\n'
+    marker=b'SERVICE_CHANNEL_RETIRED ';at=raw.index(b'\n',raw.index(marker))+1
+    return raw[:at]+body.encode()+raw[at:]
+
+def obs(raw):return board(raw,dict(service_channel_audit=True,service_channel_live_map_version=1))
+
+class Evidence(unittest.TestCase):
+    def test_exact_and_plan_mismatch_convergence_is_separate_from_old_verdict(self):
+        a,b=obs(evidence()),obs(evidence(2,OTHER,MAP,revision=1))
+        self.assertTrue(a['observation_complete'],a['checks']);self.assertTrue(b['observation_complete'],b['checks'])
+        p=pair(a,b);self.assertTrue(p['observation_pass']);self.assertFalse(p['initial_plan_map_match'])
+        self.assertIn('converged',p['classification'])
+    def test_missing_legacy_never_downgrades_to_success(self):
+        p=pair(obs(trace(1)),obs(trace(2)));self.assertFalse(p['observation_pass']);self.assertIsNone(p['first_event_live_map_match'])
+    def test_real_first_map_or_effective_identity_mismatch(self):
+        a=obs(evidence())
+        for b in (obs(evidence(2,OTHER,OTHER)),obs(evidence(2,effective=47999))):
+            self.assertTrue(b['observation_complete'],b['checks']);self.assertFalse(pair(a,b)['observation_pass'])
+    def test_bad_shapes_owner_readback_overflow_pending_missing_event(self):
+        good=evidence()
+        for old,new in ((b'overflow=0',b'overflow=1'),(b'truncated=0',b'truncated=1'),(b'settled=1',b'settled=0'),(b'approved=1',b'approved=0'),(b'invalid=0',b'invalid=1'),(b'saturated=0',b'saturated=1'),
+            (b'after=1',b'after=0'),(b'lm_after=1',b'lm_after=0'),(b'native=0 selected',b'native=-7 selected'),
+            (b'revision=2',b'revision=0'),(b'parent=1 child=1 role=0 handle=3 installation=9 sample=0',b'parent=2 child=1 role=0 handle=3 installation=9 sample=0'),
+            (b'FIRST_EVENT_MAP',b'MISSING_FIRST_EVENT_MAP'),(b'age=100',b'age=100001'),(b'irq=0\n[AUDIOCTRL] PLAN_MAP',b'irq=1\n[AUDIOCTRL] PLAN_MAP'),
+            (b'span=6000',b'span=5999'),(b'effective=48000',b'effective=48821')):
+            x=obs(good.replace(old,new,1));self.assertFalse(x['observation_complete'],(old,x['checks']))
+        self.assertFalse(obs(good+good)['observation_complete'])
+    def test_first_native_event_identity_mismatch(self):
+        import re
+        a=obs(evidence());raw=re.sub(rb'counter=(\d+)',lambda m:b'counter='+str(int(m[1])+1).encode(),evidence(2));b=obs(raw)
+        self.assertTrue(b['observation_complete'],b['checks'])
+        self.assertFalse(pair(a,b)['first_event_identity_match'])
+        self.assertFalse(pair(a,b)['observation_pass'])
+    def test_full_record_wrap_does_not_use_unsigned_subtraction(self):
+        import re
+        raw=evidence();shift=(1<<30)-49000
+        raw=re.sub(rb'(?<![a-z_])(local|begin|remote|effective|anchor)=(\d+)',
+            lambda m:m[1]+b'='+str((int(m[2])+shift)%2**30).encode(),raw)
+        w=bytearray.fromhex(WIRE);w[2:6]=((48820+shift)%2**30).to_bytes(4,'little')
+        raw=raw.replace(WIRE.encode(),w.hex().encode())
+        raw=re.sub(rb'counter=(\d+)',lambda m:b'counter='+str((int(m[1])+65532)%65536).encode(),raw)
+        x=obs(raw);self.assertTrue(x['observation_complete'],x['checks'])
+
+    def test_native_result_and_live_map_not_selected_alone(self):
+        bad=evidence().replace(f'live={MAP}'.encode(),f'live={OTHER}'.encode(),1)
+        self.assertFalse(obs(bad)['checks']['native_readback'])
+    def test_wrap_and_half_open_overlap(self):
+        from channel_map_evidence import _inside,_delta
+        self.assertEqual(_delta(5,(1<<30)-5),10)
+        r=dict(remote=(1<<30)-2,remote_fine=0,span=250)
+        self.assertFalse(_inside(r,0));r['span']=251;self.assertTrue(_inside(r,0))
+    def test_full_transition_boundary_and_current_accounting(self):
+        raw=evidence();x=obs(raw);first=x['first'];current=x['current']
+        before=raw.split(b'[AUDIOCTRL] STARTUP_EVENT_MAP ',1)[1].split(b'\n',1)[0]
+        # A transition between event8 and9, not a fake local revision equality.
+        prev=raw.split(b'[AUDIOCTRL] STARTUP_EVENT_MAP ')[-1].split(b'\n',1)[0]
+        nextrow=raw.split(b'[AUDIOCTRL] CURRENT_MAP ',1)[1].split(b'\n',1)[0]
+        newer=nextrow.replace(b'revision=2 effective=48000',b'revision=3 effective=49430').replace(MAP.encode(),OTHER.encode())
+        raw=raw.replace(b'changes=0 kept=0',b'changes=1 kept=1').replace(b'switches=0',b'switches=1')
+        raw=raw.replace(nextrow,newer).replace(b'latest=2 count=2',b'latest=3 count=3')
+        raw=raw.replace(b'[AUDIOCTRL] FIRST_EVENT_MAP ',parent_line(1,3,49430).encode()+b'[AUDIOCTRL] FIRST_EVENT_MAP ')
+        raw+=b'[AUDIOCTRL] BEFORE_TRANSITION_MAP '+prev.replace(b'sample=7',b'sample=0')+b'\n'
+        raw+=b'[AUDIOCTRL] TRANSITION_MAP '+newer+b'\n'
+        x=obs(raw);self.assertTrue(x['observation_complete'],x['checks']);self.assertFalse(x['map_transition_overlap'])
+        overlap=obs(raw.replace(b'effective=49430',b'effective=49400'))
+        self.assertTrue(overlap['map_transition_overlap']);self.assertFalse(overlap['observation_complete'])
+        missing=obs(raw.replace(b'BEFORE_TRANSITION_MAP',b'ABSENT_BEFORE_MAP'));self.assertFalse(missing['observation_complete'])
+
+if __name__=='__main__':unittest.main()

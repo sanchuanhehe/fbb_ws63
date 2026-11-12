@@ -51,7 +51,7 @@ typedef struct {
 } ws63_native_iob_config;
 
 typedef struct {
-    uint32_t generation, syncword;
+    uint32_t generation, syncword,map_installation; /* local observation identity only */
     int native_status;
     audio_result admission;
     uint16_t handle;
@@ -117,12 +117,13 @@ typedef struct {
 /* Small task snapshot; no pointers, callbacks, resets or RX ownership change. */
 audio_result ws63_native_iob_sync_status(uint16_t handle,uint32_t generation,ws63_iob_sync_status *out);
 typedef struct {
+    uint32_t ordinal;
     uint32_t local_tick,clock_offset;
     uint16_t fine,event,data_id,rx_window;
     uint32_t remote_tick,revision,instant,reference_sequence,span_us;
     uint64_t reference_age_us;
     uint16_t remote_fine;
-    uint8_t sed_map[10],map_before_native,map_after_native;
+    uint8_t sed_map[10],live_map[10],map_before_native,map_after_native,lm_after_native;
     int native_result;
 } ws63_iob_event_observation;
 typedef struct {
@@ -137,6 +138,19 @@ typedef struct {
 /* Task observation only; retained after retirement until this slot is reused.
  * Event-map installation counts are NOT valid RX or application delivery. */
 audio_result ws63_native_iob_map_status(uint16_t handle,uint32_t generation,ws63_iob_map_status *out);
+/* Observation only. Existing first8 records, the last event, and at most8
+ * changes in selected revision/instant/map. Later unchanged events are an
+ * intentional sampling tail, not an overflow; lost change rows ARE overflow.
+ * These copies do not change map admission, scheduling or native results.
+ * Task getter returns one row, retained until this exact slot is reused. */
+enum { WS63_IOB_MAP_CURRENT,WS63_IOB_MAP_STARTUP,WS63_IOB_MAP_CHANGE,WS63_IOB_MAP_BEFORE_CHANGE,
+       WS63_IOB_MAP_CHANGE_CAPACITY=8 };
+typedef struct {
+    uint32_t generation,installation,changes,overflow,invalid,saturated;
+    uint8_t used;
+} ws63_iob_map_trace;
+audio_result ws63_native_iob_map_trace_read(uint16_t handle,uint32_t generation,
+    unsigned kind,unsigned index,ws63_iob_map_trace *,ws63_iob_event_observation *);
 /* Bounded phase evidence only. Never changes scheduling or trusts an errored
  * RX timestamp. First4 descriptors then every32nd, at most16 records per owner.
  * Task reads one row at a time; no large shared-Host stack snapshot.

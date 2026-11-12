@@ -62,6 +62,11 @@ typedef struct {
     audio_result admission;
 } binding;
 static binding slots[2];
+static struct {
+    ws63_iob_map_trace header;
+    ws63_iob_event_observation current,changes[WS63_IOB_MAP_CHANGE_CAPACITY],previous[WS63_IOB_MAP_CHANGE_CAPACITY];
+} map_trace[2];
+static uint32_t map_installation;
 static ws63_iob_phy_observation phy_observed[2];
 static audio_sync_watch sync_watch[2];
 /* Separate from binding/map_status so construction assignment and existing
@@ -372,6 +377,14 @@ static int map_matches(volatile uint16_t *s,const uint8_t map[10])
     if(!s) return 0;
     for(unsigned n=0;n<5;n++) if((s[offsets[n]]&(n==4?0x7fffu:0xffffu))!=get16(map+2*n)) return 0;
     return (s[8]&0x8080u)==0x8000u && (s[70]&0x8000u) && !(s[93]&0x80u);
+}
+static void read_map(const volatile uint16_t *s,uint8_t map[10])
+{
+    const unsigned offsets[5]={14,15,16,69,70};
+    for(unsigned n=0;n<5;n++) {
+        uint16_t v=(uint16_t)(s[offsets[n]]&(n==4?0x7fffu:0xffffu));
+        map[2*n]=(uint8_t)v;map[2*n+1]=(uint8_t)(v>>8);
+    }
 }
 
 void evt_task_gle_iob_init_sed(void *opaque)
@@ -687,7 +700,9 @@ static __attribute__((noinline)) void start_fault_record(binding *b,const uint8_
 int evt_task_gle_iob_start_cbk(void *task,const void *event_info)
 {
 #ifdef WS63_AUDIO_LLCP
-    binding *sample_owner=NULL,*counter_owner=NULL;unsigned sample_index=0;uint32_t sample_generation=0,counter_generation=0;
+    binding *sample_owner=NULL,*counter_owner=NULL;
+    unsigned sample_index=8,change_index=WS63_IOB_MAP_CHANGE_CAPACITY;
+    uint32_t sample_generation=0,counter_generation=0,sample_installation=0;
     unsigned k=osal_irq_lock();
     uint8_t *env=task?evt_task_comm_env_get(get16(task)):NULL;
     binding *b=owned(env);
@@ -785,22 +800,35 @@ int evt_task_gle_iob_start_cbk(void *task,const void *event_info)
                 if(r==AUDIO_OK) { counter_owner=b;counter_generation=b->config.generation; }
             }
             if(r==AUDIO_OK) {
+                unsigned slot=(unsigned)(b-slots);
+                ws63_iob_map_trace *trace=&map_trace[slot].header;
+                int changed=b->map_status.events && (b->map_status.revision!=map.revision ||
+                    b->map_status.instant!=map.instant || memcmp(b->map_status.sed_map,map.sed_map,10));
+                if(changed) {
+                    if(trace->changes==UINT32_MAX)trace->saturated=1;else ++trace->changes;
+                    if(trace->used<WS63_IOB_MAP_CHANGE_CAPACITY) {
+                        change_index=trace->used++;map_trace[slot].previous[change_index]=map_trace[slot].current;
+                    }
+                    else if(trace->overflow==UINT32_MAX)trace->saturated=1;else ++trace->overflow;
+                }
                 ++b->map_status.events;b->map_status.revision=map.revision;b->map_status.instant=map.instant;
                 b->map_status.reference_sequence=map.reference_sequence;b->map_status.reference_age_us=map.reference_age_us;
                 b->map_status.remote_begin=map.remote_begin.coarse;memcpy(b->map_status.sed_map,map.sed_map,10);
                 /* Fixed startup observations, copied to task context later.
                  * Native start copies env164 to SED76 then increments it. */
+                sample_owner=b;sample_generation=b->config.generation;sample_installation=trace->installation;
+                ws63_iob_event_observation *o=&map_trace[slot].current;
+                *o=(ws63_iob_event_observation){.ordinal=b->map_status.events,
+                    .local_tick=get32(info),.clock_offset=get32(env+84),
+                    .fine=get16(info+10),.event=counter,.data_id=get16(env+164),.rx_window=s[10],
+                    .remote_tick=map.remote_begin.coarse,.remote_fine=map.remote_begin.fine_us,
+                    .revision=map.revision,.instant=map.instant,.reference_sequence=map.reference_sequence,
+                    .reference_age_us=map.reference_age_us,.span_us=(uint32_t)b->config.reservation_ticks*125u+250u,
+                    .map_before_native=1,.native_result=-1};
+                memcpy(o->sed_map,map.sed_map,10);
                 if(b->map_status.startup_count<8) {
-                    sample_owner=b;sample_generation=b->config.generation;
                     sample_index=b->map_status.startup_count++;
-                    ws63_iob_event_observation *o=&b->map_status.startup[sample_index];
-                    *o=(ws63_iob_event_observation){.local_tick=get32(info),.clock_offset=get32(env+84),
-                        .fine=get16(info+10),.event=counter,.data_id=get16(env+164),.rx_window=s[10],
-                        .remote_tick=map.remote_begin.coarse,.remote_fine=map.remote_begin.fine_us,
-                        .revision=map.revision,.instant=map.instant,.reference_sequence=map.reference_sequence,
-                        .reference_age_us=map.reference_age_us,.span_us=(uint32_t)b->config.reservation_ticks*125u+250u,
-                        .map_before_native=1,.native_result=-1};
-                    memcpy(o->sed_map,map.sed_map,10);
+                    b->map_status.startup[sample_index]=*o;
                 }
             } else {
                 b->map_status.fault=r;ws63_native_iob_fail(b->handle,b->config.generation,r);
@@ -832,10 +860,21 @@ int evt_task_gle_iob_start_cbk(void *task,const void *event_info)
      * A retired/replaced owner cannot certify the old record's readback. */
     if(sample_owner) {
         k=osal_irq_lock();
-        if(owned(env)==sample_owner && sample_owner->config.generation==sample_generation) {
-            ws63_iob_event_observation *o=&sample_owner->map_status.startup[sample_index];
+        unsigned slot=(unsigned)(sample_owner-slots);
+        if(owned(env)==sample_owner && sample_owner->config.generation==sample_generation &&
+           map_trace[slot].header.installation==sample_installation) {
+            ws63_iob_event_observation *o=&map_trace[slot].current;
             o->native_result=result;
             o->map_after_native=(uint8_t)map_matches(sed(sample_owner->handle),o->sed_map);
+            o->lm_after_native=(uint8_t)(sample_owner->lm && lm_comm_get_desc_env(sample_owner->handle)==sample_owner->lm &&
+                !memcmp(sample_owner->lm+76,o->sed_map,10));
+            volatile uint16_t *s=sed(sample_owner->handle);if(s)read_map(s,o->live_map);
+            if(result || !o->map_after_native || !o->lm_after_native) {
+                if(map_trace[slot].header.invalid==UINT32_MAX)map_trace[slot].header.saturated=1;
+                else ++map_trace[slot].header.invalid;
+            }
+            if(sample_index<8)sample_owner->map_status.startup[sample_index]=*o;
+            if(change_index<WS63_IOB_MAP_CHANGE_CAPACITY)map_trace[slot].changes[change_index]=*o;
         }
         osal_irq_restore(k);
     }
@@ -849,6 +888,28 @@ audio_result ws63_native_iob_map_status(uint16_t handle,uint32_t generation,ws63
     unsigned k=osal_irq_lock();audio_result r=AUDIO_E_STATE;
     for(unsigned n=0;n<2;n++) if(slots[n].handle==handle && slots[n].config.generation==generation) {
         *out=slots[n].map_status;r=AUDIO_OK;break;
+    }
+    osal_irq_restore(k);return r;
+}
+audio_result ws63_native_iob_map_trace_read(uint16_t handle,uint32_t generation,
+    unsigned kind,unsigned index,ws63_iob_map_trace *header,ws63_iob_event_observation *out)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!generation || !header || kind>WS63_IOB_MAP_BEFORE_CHANGE)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();audio_result r=AUDIO_E_STATE;
+    for(unsigned n=0;n<2;n++)if(slots[n].handle==handle && slots[n].config.generation==generation) {
+        if((kind==WS63_IOB_MAP_CURRENT && index) ||
+           (out && kind==WS63_IOB_MAP_CURRENT && !slots[n].map_status.events) ||
+           (out && kind==WS63_IOB_MAP_STARTUP && index>=slots[n].map_status.startup_count) ||
+           (out && kind>=WS63_IOB_MAP_CHANGE && index>=map_trace[n].header.used))r=AUDIO_E_ARGUMENT;
+        else {
+            *header=map_trace[n].header;
+            if(out)*out=kind==WS63_IOB_MAP_CURRENT?map_trace[n].current:
+                kind==WS63_IOB_MAP_STARTUP?slots[n].map_status.startup[index]:
+                kind==WS63_IOB_MAP_CHANGE?map_trace[n].changes[index]:map_trace[n].previous[index];
+            r=AUDIO_OK;
+        }
+        break;
     }
     osal_irq_restore(k);return r;
 }
@@ -967,6 +1028,10 @@ audio_result ws63_native_iob_start_configured(const void *legacy,
     }
     if (!b) { osal_irq_restore(key); osal_kthread_unlock(); return AUDIO_E_BUSY; }
     *b=(binding){.config=*c,.syncword=words[0],.handle=UINT16_MAX,.used=1};
+    memset(&map_trace[b-slots],0,sizeof(map_trace[0]));
+    map_trace[b-slots].header.generation=c->generation;
+    if(map_installation==UINT32_MAX)map_trace[b-slots].header.saturated=1;
+    else map_trace[b-slots].header.installation=++map_installation;
     if(c->phy_profile)(void)audio_iob_syncword_encode(c->shared_pid,1,b->psk_syncword);
     phy_observed[b-slots]=(ws63_iob_phy_observation){.generation=c->generation,.profile=c->phy_profile};
     memset(&counter_step[b-slots],0,sizeof(counter_step[0]));
@@ -983,6 +1048,7 @@ audio_result ws63_native_iob_start_configured(const void *legacy,
     int status=c->role ? lm_gle_iob_start_slave(&handle,params) : lm_gle_iob_start_master(&handle,params);
     key=osal_irq_lock();
     out->generation=c->generation; out->syncword=words[0]; out->native_status=status;
+    out->map_installation=map_trace[b-slots].header.installation;
     out->admission=b->admission;
     out->handle=handle; out->installed=b->installed; out->scheduler_called=b->scheduler_called;
     int live=handle<g_max_nb_active_link &&
