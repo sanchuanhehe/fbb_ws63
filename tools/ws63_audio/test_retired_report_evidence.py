@@ -10,6 +10,29 @@ SCOPE=b'[AUDIOCTRL] RETIRED_DETAIL_SCOPE version=1 parent=1 child=1 role=0 handl
 
 
 class Evidence(unittest.TestCase):
+    def test_post_parent_emission_requires_frozen_value_identity_and_actual_teardown(self):
+        expected=dict(EXPECTED,pcm_retired_report_version=2)
+        capture=b'[AUDIOPCM] REPORT_CAPTURE version=2 session=1 parent=1 captured_us=1050 stored=1 capacity=2 dropped=0 irq=0\n'
+        down=b'[AUDIOCTRL] CONNECTION id=0 state=2 reason=0 irq=0\n'
+        close=b'[AUDIOCTRL] PCM_CONFIG_CLOSE generation=1 active=0 ap1=0 ap2=0 irq=0\n'
+        scope=SCOPE.replace(b'version=1',b'version=2').replace(b'idle=1 irq=0',b'idle=1 parent_retired=1 irq=0')
+        begin=b'[AUDIOPCM] REPORT_EMIT_BEGIN version=2 session=1 parent=1 captured_us=1050 irq=0\n'
+        summary=b'[AUDIOPCM] END node=1 fault=0 submitted=300 irq=0\n'
+        end=b'[AUDIOPCM] REPORT_EMIT_END version=2 session=1 parent=1 dropped=0 irq=0\n'
+        good=COMPLETE+capture+down+close+BULK+scope+begin+summary+end
+        self.assertTrue(retired_report(good,expected,IDENT)[0])
+        for row in (COMPLETE,capture,down,close,scope,begin,summary,end):
+            with self.subTest(row=row):
+                self.assertFalse(retired_report(good.replace(row,b''),expected,IDENT)[0])
+        for a,b in ((b'parent_retired=1',b'parent_retired=0'),(b'capacity=2',b'capacity=3'),
+                    (b'stored=1',b'stored=0'),(b'dropped=0',b'dropped=1'),
+                    (begin,begin.replace(b'1050',b'1051')),(end,end.replace(b'session=1',b'session=2'))):
+            with self.subTest(a=a):self.assertFalse(retired_report(good.replace(a,b),expected,IDENT)[0])
+        self.assertFalse(retired_report(COMPLETE+capture+BULK+scope+down+close+begin+summary+end,expected,IDENT)[0])
+        self.assertFalse(retired_report(good+capture,expected,IDENT)[0])
+        self.assertFalse(retired_report(good,EXPECTED,IDENT)[0])
+        self.assertFalse(retired_report(COMPLETE+BULK+SCOPE,expected,IDENT)[0])
+
     def test_report_wall_time_does_not_define_release_deadline(self):
         self.assertTrue(retired_report(COMPLETE+BULK+SCOPE,EXPECTED,IDENT)[0])
         self.assertFalse(retired_report(BULK+COMPLETE+SCOPE,EXPECTED,IDENT)[0])

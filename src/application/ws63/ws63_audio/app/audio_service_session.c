@@ -1638,8 +1638,16 @@ audio_result audio_service_session_reports_flush(uint32_t generation)
     if(!generation || channel.generation!=generation || owner.generation!=generation ||
        report_channel_epoch!=channel.native.epoch)return AUDIO_E_STALE;
     if(!channel.media_enabled)return AUDIO_E_STATE;
-    audio_result quiet=audio_service_session_report_ready(generation);
-    if(quiet!=AUDIO_OK)return quiet; /* accepted response is not an idle queue */
+    /* Public RELEASE/local_idle do not retire Controller TX or acknowledge a
+     * response at the peer (55b46cad hardware counterexample). Only the normal
+     * disconnect/teardown outlet may authorize blocking diagnostics. Keep the
+     * LLCP binding's historical values until the caller later closes it. */
+    if(owner.active || channel.bound || deferred.active || follow.epoch || follow.waiting || peer.pending)
+        return AUDIO_E_BUSY;
+    audio_result quiet=audio_service_session_media_quiescent(generation);
+    if(quiet==AUDIO_OK)quiet=ws63_native_ssap_quiescent(recovery_lcid,generation);
+    if(quiet==AUDIO_OK)quiet=ws63_native_llcp_parent_retired(channel.acb,generation);
+    if(quiet!=AUDIO_OK)return quiet;
     if(normal_reports_released)return AUDIO_OK;
     normal_reports_released=1;
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
@@ -1648,7 +1656,7 @@ audio_result audio_service_session_reports_flush(uint32_t generation)
     uint64_t begin=uapi_tcxo_get_us();
     raw_report_once();radio_report_if_quiet();retired_detail_report();
     uint64_t end=uapi_tcxo_get_us();
-    osal_printk("[AUDIOCTRL] RETIRED_DETAIL_SCOPE version=1 parent=%u child=%u role=%u handle=%u installation=%u captured_us=%llu begin_us=%llu end_us=%llu parent_result=%d map_result=%d dropped=%u released=1 idle=1 irq=0\r\n",
+    osal_printk("[AUDIOCTRL] RETIRED_DETAIL_SCOPE version=2 parent=%u child=%u role=%u handle=%u installation=%u captured_us=%llu begin_us=%llu end_us=%llu parent_result=%d map_result=%d dropped=%u released=1 idle=1 parent_retired=1 irq=0\r\n",
         generation,channel.native.epoch,channel.role,channel.native.handle,channel.native.build.map_installation,
         (unsigned long long)retired_parent_maps.captured_us,(unsigned long long)begin,(unsigned long long)end,
         retired_parent_maps.result,report_map_result,report_dropped);

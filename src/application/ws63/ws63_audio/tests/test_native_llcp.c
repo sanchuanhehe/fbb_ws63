@@ -1015,6 +1015,11 @@ int main(void)
     assert(ws63_native_llcp_poll()==AUDIO_E_CONTEXT);tid=15;
     fail_alloc=1;assert(ws63_native_llcp_send(1,0x22,&v)==AUDIO_E_NO_CREDIT);fail_alloc=0;
     assert(ws63_native_llcp_tx_quiescent(1,1)==AUDIO_OK);
+    assert(ws63_native_llcp_parent_retired(1,1)==AUDIO_E_BUSY); /* locally idle is not retired */
+    assert(ws63_native_llcp_parent_retired(1,2)==AUDIO_E_STALE);
+    assert(ws63_native_llcp_parent_retired(1,0)==AUDIO_E_ARGUMENT);
+    irq=1;assert(ws63_native_llcp_parent_retired(1,1)==AUDIO_E_CONTEXT);irq=0;
+    tid=99;assert(ws63_native_llcp_parent_retired(1,1)==AUDIO_E_CONTEXT);tid=15;
     assert(ws63_native_llcp_tx_quiescent(1,2)==AUDIO_E_STALE);
     assert(ws63_native_llcp_send(1,0x22,&v)==AUDIO_OK && send_count==1 && last_length==59);
     assert(ws63_native_llcp_tx_quiescent(1,1)==AUDIO_E_BUSY);
@@ -1063,6 +1068,9 @@ int main(void)
     task_clock_rejected(1,1,AUDIO_E_STATE);assert(radio_reads==closed_reads);
     irq=1;event_time_rejected(1,1,(audio_radio_instant){100,0},AUDIO_E_STATE);irq=0;
     assert(evt_task_gle_acb_destory(1)==17 && destroy==1);
+    assert(ws63_native_llcp_parent_retired(1,1)==AUDIO_OK);
+    present[0]=1;assert(ws63_native_llcp_parent_retired(1,1)==AUDIO_E_BUSY);present[0]=0;
+    lm_linger[0]=1;assert(ws63_native_llcp_parent_retired(1,1)==AUDIO_E_BUSY);lm_linger[0]=0;
     assert(!ws63_native_llcp_parent_alive(1,1) && parent_retire_before[1]==1 && parent_retire_after[1]==1);
     audio_radio_reference reference;
     assert(ws63_native_llcp_reference(1,1,&reference)==AUDIO_E_STATE);
@@ -1091,6 +1099,7 @@ int main(void)
     assert(radio_reads==reads_before && !memcmp(&retained,&retained_canary,sizeof(retained)));
     hide_native_peer=0;
     assert(ws63_native_llcp_close(1)==AUDIO_OK);
+    assert(ws63_native_llcp_parent_retired(1,1)==AUDIO_E_STATE);
     assert(ws63_native_llcp_map_retained(1,1,0,&retained,NULL)==AUDIO_E_STATE);
     assert(ws63_native_llcp_quiescent(1,1)==AUDIO_OK);
     present[0]=1;host[0][1]=0;uint16_t h;uint8_t role;

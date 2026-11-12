@@ -170,7 +170,7 @@ static void init_for_parent(unsigned node,uint32_t parent)
 #endif
     deadline_active=deadline_stuck=deadline_at_calls=rearm_calls=reenter=report_count=retired_lines=reported_reject_rows=0;
     report_flush_result=AUDIO_OK;report_flush_calls=0;
-#if !WS63_AUDIO_PCM_MULTI_CYCLES
+#if !WS63_AUDIO_PCM_MULTI_CYCLES || !defined(WS63_AUDIO_PCM_COLD_CONTROL)
     memset(&retired_reports,0,sizeof(retired_reports));
 #endif
     cancel_result=timer_quiet=transport_quiet=source_origin_result=deadline_at_result=AUDIO_OK;source_origin_invalid=0;task_id=15;attached_parent=parent;
@@ -263,6 +263,10 @@ static void rx_before_local_source(unsigned node)
     assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK && audio_poll(&core)==AUDIO_OK);
     assert(audio_request(&core,AUDIO_RELEASE,NULL)==AUDIO_OK && audio_poll(&core)==AUDIO_OK);
     assert(audio_pcm_endpoint_poll()==1 && !stream_prints && !endpoint.fault);
+#ifndef WS63_AUDIO_PCM_COLD_CONTROL
+    assert(!endpoint.report_emitted && !reported_trace_origin);
+    assert(audio_pcm_endpoint_reports_flush()==AUDIO_OK && endpoint.report_emitted);
+#endif
     assert(reported_trace_origin<=endpoint.samples[0].captured);
     assert(reported_trace_origin==1000000 && endpoint.origin==source);
     assert(!core.stats.tx_used && !core.stats.rx_used && core.stats.credits==2);
@@ -305,7 +309,11 @@ static void backpressure_and_starvation(void)
     assert(audio_poll(&core)==AUDIO_OK && core.stats.credits==2);
     assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK && audio_poll(&core)==AUDIO_OK);
     assert(audio_request(&core,AUDIO_RELEASE,NULL)==AUDIO_OK && audio_poll(&core)==AUDIO_OK);
-    assert(audio_pcm_endpoint_poll()==1 && report_count==1 && reported_reject_rows==8 && !stream_prints);
+    assert(audio_pcm_endpoint_poll()==1);
+#ifndef WS63_AUDIO_PCM_COLD_CONTROL
+    assert(!endpoint.report_emitted && audio_pcm_endpoint_reports_flush()==AUDIO_OK);
+#endif
+    assert(report_count==1 && reported_reject_rows==8 && !stream_prints);
     assert(!core.stats.tx_used && !core.stats.rx_used && core.stats.credits==2);
 }
 static void bounded_source_observations(void)
@@ -478,14 +486,21 @@ static void application_stop(unsigned node)
 #ifndef WS63_AUDIO_PCM_COLD_CONTROL
     uint64_t completed=endpoint.stop_finished;unsigned printed=report_count;
     report_flush_result=AUDIO_E_BUSY;
-    assert(audio_pcm_endpoint_poll()==0 && !endpoint.reported && report_count==printed &&
+    assert(audio_pcm_endpoint_poll()==1 && endpoint.report_captured && !endpoint.report_emitted && report_count==printed &&
         !endpoint.fault && completed<due && endpoint.stop_due==due);
+    assert(retired_reports.used==1 && !retired_reports.slots[0].endpoint.context &&
+        retired_reports.slots[0].endpoint.stop_finished==completed &&
+        retired_reports.slots[0].endpoint.stop_due==due && !report_flush_calls);
     /* A completed operation stays completed while control TX drains. Printing
      * is not allowed to extend the deadline or manufacture a late completion. */
     clock_us=due+10000;
-    assert(audio_pcm_endpoint_poll()==0 && !endpoint.fault && endpoint.stop_finished==completed &&
-        endpoint.stop_due==due && !endpoint.reported && report_count==printed);
+    assert(audio_pcm_endpoint_poll()==1 && !endpoint.fault && endpoint.stop_finished==completed &&
+        endpoint.stop_due==due && endpoint.report_captured && !endpoint.report_emitted && report_count==printed);
+    assert(audio_pcm_endpoint_reports_flush()==AUDIO_E_BUSY && report_count==printed);
+    assert(retired_reports.slots[0].endpoint.stop_finished==completed &&
+        retired_reports.slots[0].endpoint.trace_end==endpoint.trace_end);
     report_flush_result=AUDIO_OK;
+    assert(audio_pcm_endpoint_reports_flush()==AUDIO_OK && endpoint.report_emitted && report_count==printed+1);
 #endif
     assert(audio_pcm_endpoint_poll()==1);
     assert(audio_pcm_endpoint_request_stop(clock_us)==AUDIO_OK);
@@ -555,7 +570,7 @@ static void report_capacity(void)
     /* Isolated metadata capacity model; not simulated RF acceptance. */
     init(1);endpoint.fault=AUDIO_E_DATA;
     for(unsigned i=0;i<3;i++) {
-        endpoint.session=i+1;endpoint.reported=0;endpoint.received=i;clock_us+=10000;report();
+        endpoint.session=i+1;endpoint.report_captured=0;endpoint.received=i;clock_us+=10000;report();
     }
     assert(retired_reports.used==2 && retired_reports.dropped==1 && !retired_lines);
     assert(retired_reports.slots[0].endpoint.session==1 && retired_reports.slots[0].endpoint.received==0);

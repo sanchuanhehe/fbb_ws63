@@ -30,12 +30,12 @@ int main(int argc,char **argv)
     if(node==1)assert(audio_pcm_endpoint_poll()==0);
     else assert(audio_request(&core,AUDIO_RELEASE,NULL)==AUDIO_OK);
     assert(audio_poll(&core)==AUDIO_OK && audio_get_state(&core)==AUDIO_DISCONNECTED);
-    assert(audio_pcm_endpoint_poll()==0 && !endpoint.reported && !report_count); /* actual release fence */
+    assert(audio_pcm_endpoint_poll()==0 && !endpoint.report_captured && !report_count); /* actual release fence */
     channel_released=1;
-    for(unsigned i=0;i<3;i++)assert(audio_pcm_endpoint_poll()==0 && !event_lines && !endpoint.reported);
+    for(unsigned i=0;i<3;i++)assert(audio_pcm_endpoint_poll()==0 && !event_lines && !endpoint.report_captured);
     control_pending=0;
     unsigned loops=0;
-    while(!endpoint.reported) {
+    while(!endpoint.report_captured) {
         ++clock_us;assert(audio_poll(&core)==AUDIO_OK); /* ordinary owner, never recursion */
         int result=audio_pcm_endpoint_poll();assert(result==0 || result==1);
         assert(++loops<=WS63_CONTROL_JOURNAL_CAPACITY+2);

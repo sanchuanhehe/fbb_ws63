@@ -1485,7 +1485,7 @@ def main():
         'service_channel_clock_retry_version':1 if a.service_channel else 0,
         'service_channel_open_admission_version':1 if a.service_channel else 0,
         'service_channel_first_parent_version':1 if a.service_channel else 0,
-        'pcm_retired_report_version':1 if a.pcm_session and not a.pcm_cold_control else 0,
+        'pcm_retired_report_version':2 if a.pcm_session and not a.pcm_cold_control else 0,
         'pcm_rx_entry_version':1 if a.pcm_rx_entry else 0,
         'pcm_rx_admission_trace_version':1 if a.pcm_rx_admission_trace else 0,
         'iob_diagnostic_phase_version':1 if a.iob_diagnostic_phase_ms is not None else 0,

@@ -43,10 +43,11 @@ int audio_service_session_channel_released(void);
  * Also permits actual closed/detached old parent after full media retirement.
  * Read only: NOT peer release acknowledgment or a substitute for quiescence. */
 audio_result audio_service_session_report_ready(uint32_t parent_generation);
-/* Default PCM's retired bulk output. Caller has completed public RELEASE;
- * checks actual released AP/media + SSAP idle. BUSY never drives protocol or
- * moves deadlines. Snapshot/format failures remain diagnostic, not a new
- * operation result. Cold-control and non-PCM policies keep their own outlets. */
+/* Default PCM's post-parent bulk output. Public completion captures values,
+ * never authorizes emission. Require detached media/SSAP and actual native
+ * parent retirement; retain LLCP history until later explicit close. BUSY never
+ * drives protocol/moves deadlines. Observation errors cannot rewrite results.
+ * Cold-control/non-PCM policies retain their own outlets. */
 audio_result audio_service_session_reports_flush(uint32_t parent_generation);
 audio_result audio_service_session_local(uint8_t opcode);
 audio_result audio_service_session_remote(uint8_t opcode);

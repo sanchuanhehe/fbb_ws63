@@ -109,7 +109,7 @@ typedef struct {
     uint32_t session,parent_generation,pattern_base_generation;
     uint64_t accepted_base,delivered_base,cancel_before_base,cancel_after_base;
     audio_stream_handle tx,rx;
-    unsigned node,phase,pending,reported,last_request;
+    unsigned node,phase,pending,report_captured,report_emitted,last_request;
 #ifdef WS63_AUDIO_PCM_COLD_CONTROL
     audio_result journal_result;
 #endif
@@ -204,7 +204,8 @@ static void source_reject_record(uint32_t index,uint64_t generated,uint64_t atte
 }
 /* Metadata snapshots only; no PCM or native ownership. Initializer never
  * writes these. Serialized Host owner captures, emits and clears the slots. */
-#if !WS63_AUDIO_PCM_MULTI_CYCLES
+#if !WS63_AUDIO_PCM_MULTI_CYCLES || !defined(WS63_AUDIO_PCM_COLD_CONTROL)
+#define PCM_REPORT_CAPACITY (WS63_AUDIO_PCM_MULTI_CYCLES?1u:2u)
 static struct {
     struct {
         pcm_endpoint_state endpoint;
@@ -212,7 +213,7 @@ static struct {
         ws63_native_deadline_stats deadline;
         uint64_t captured;
         audio_state state;
-    } slots[2];
+    } slots[PCM_REPORT_CAPACITY];
     unsigned used,dropped;
 } retired_reports;
 #endif
@@ -1224,13 +1225,12 @@ __attribute__((noinline))
 #endif
 static void report(void)
 {
-    if(endpoint.reported)return;
+    if(endpoint.report_captured)return;
 #ifndef WS63_AUDIO_PCM_COLD_CONTROL
     if(!endpoint.fault) {
-        /* Public RELEASE must already have completed; a locally accepted
-         * SSAP response alone cannot authorize blocking observation output. */
-        if(endpoint.phase!=DONE || audio_get_state(endpoint.context)!=AUDIO_DISCONNECTED ||
-           audio_service_session_reports_flush(endpoint.parent_generation)!=AUDIO_OK)return;
+        /* Freeze values on actual public completion, then let the Host keep
+         * progressing. Capturing is NOT permission to print while connected. */
+        if(endpoint.phase!=DONE || audio_get_state(endpoint.context)!=AUDIO_DISCONNECTED)return;
     }
 #endif
 #ifdef WS63_AUDIO_PCM_COLD_CONTROL
@@ -1242,14 +1242,18 @@ static void report(void)
 #ifdef WS63_AUDIO_PCM_GPIO_TRACE
     ws63_pcm_gpio_end(endpoint.fault);
 #endif
-    audio_get_stats(endpoint.context,&endpoint_stats);endpoint.reported=1;
+    audio_get_stats(endpoint.context,&endpoint_stats);endpoint.report_captured=1;
     uint64_t captured=uapi_tcxo_get_us();
     if(!endpoint.trace_end)endpoint.trace_end=captured;
     static ws63_native_deadline_stats d;ws63_native_deadline_get_stats(&d);
     audio_state state=audio_get_state(endpoint.context);
-#if !WS63_AUDIO_PCM_MULTI_CYCLES
+#if !WS63_AUDIO_PCM_MULTI_CYCLES || !defined(WS63_AUDIO_PCM_COLD_CONTROL)
+#ifdef WS63_AUDIO_PCM_COLD_CONTROL
     if(endpoint.fault) {
-        unsigned stored=retired_reports.used<2;
+#else
+    {
+#endif
+        unsigned stored=retired_reports.used<PCM_REPORT_CAPACITY;
         if(stored) {
             unsigned slot=retired_reports.used++;
             retired_reports.slots[slot].endpoint=endpoint;
@@ -1262,22 +1266,28 @@ static void report(void)
         } else if(retired_reports.dropped!=UINT32_MAX)++retired_reports.dropped;
         /* Failure and pool summary remain immediate and immutable. Heavy data
          * is explicitly namespaced when emitted later, never a new delivery. */
-        report_identity(&endpoint,"AUDIOPCM");report_totals(&endpoint,&endpoint_stats,"AUDIOPCM");
-        osal_printk("[AUDIOPCM] RETIRED_REPORT_CAPTURE session=%u parent=%u captured_us=%llu stored=%u held=%u dropped=%u irq=0\r\n",
-            endpoint.session,endpoint.parent_generation,(unsigned long long)captured,stored,retired_reports.used,retired_reports.dropped);
+        if(endpoint.fault) {
+            report_identity(&endpoint,"AUDIOPCM");report_totals(&endpoint,&endpoint_stats,"AUDIOPCM");
+            osal_printk("[AUDIOPCM] RETIRED_REPORT_CAPTURE session=%u parent=%u captured_us=%llu stored=%u held=%u dropped=%u irq=0\r\n",
+                endpoint.session,endpoint.parent_generation,(unsigned long long)captured,stored,retired_reports.used,retired_reports.dropped);
+        } else osal_printk("[AUDIOPCM] REPORT_CAPTURE version=2 session=%u parent=%u captured_us=%llu stored=%u capacity=%u dropped=%u irq=0\r\n",
+            endpoint.session,endpoint.parent_generation,(unsigned long long)captured,stored,PCM_REPORT_CAPACITY,retired_reports.dropped);
         return;
     }
 #endif
     report_full(&endpoint,&endpoint_stats,&d,state,captured,"AUDIOPCM");
-    report_playout_samples();
+    report_playout_samples();endpoint.report_emitted=1;
 }
 audio_result audio_pcm_endpoint_reports_flush(void)
 {
     audio_result r=owner_context();if(r!=AUDIO_OK)return r;
     if(endpoint.busy || endpoint.callback_depth)return AUDIO_E_CONTEXT;
-    if(endpoint.phase!=DONE || !endpoint.reported || endpoint.fault)return AUDIO_E_STATE;
+    if(endpoint.phase!=DONE || !endpoint.report_captured || endpoint.fault)return AUDIO_E_STATE;
     r=audio_service_session_media_quiescent(endpoint.parent_generation);if(r!=AUDIO_OK)return r;
     r=ws63_native_deadline_quiescent();if(r!=AUDIO_OK)return r;
+#ifndef WS63_AUDIO_PCM_COLD_CONTROL
+    r=audio_service_session_reports_flush(endpoint.parent_generation);if(r!=AUDIO_OK)return r;
+#endif
 #ifdef WS63_AUDIO_PCM_ZERO_TRACE
     /* Core owns storage. Read one row at a time only after actual media quiet;
      * no full-journal temporary on the shared Host stack. */
@@ -1317,15 +1327,22 @@ audio_result audio_pcm_endpoint_reports_flush(void)
         zero_reported=1;
     }
 #endif
-#if !WS63_AUDIO_PCM_MULTI_CYCLES
+#if !WS63_AUDIO_PCM_MULTI_CYCLES || !defined(WS63_AUDIO_PCM_COLD_CONTROL)
     endpoint.busy=1;
     for(unsigned i=0;i<retired_reports.used;i++) {
         const pcm_endpoint_state *e=&retired_reports.slots[i].endpoint;
-        osal_printk("[AUDIOPCM] RETIRED_REPORT_BEGIN session=%u parent=%u captured_us=%llu irq=0\r\n",
+        if(e->fault)osal_printk("[AUDIOPCM] RETIRED_REPORT_BEGIN session=%u parent=%u captured_us=%llu irq=0\r\n",
+            e->session,e->parent_generation,(unsigned long long)retired_reports.slots[i].captured);
+        else osal_printk("[AUDIOPCM] REPORT_EMIT_BEGIN version=2 session=%u parent=%u captured_us=%llu irq=0\r\n",
             e->session,e->parent_generation,(unsigned long long)retired_reports.slots[i].captured);
         report_full(e,&retired_reports.slots[i].stats,&retired_reports.slots[i].deadline,
-            retired_reports.slots[i].state,retired_reports.slots[i].captured,"AUDIOPCM_RETIRED");
-        osal_printk("[AUDIOPCM] RETIRED_REPORT_END session=%u parent=%u irq=0\r\n",e->session,e->parent_generation);
+            retired_reports.slots[i].state,retired_reports.slots[i].captured,e->fault?"AUDIOPCM_RETIRED":"AUDIOPCM");
+        if(!e->fault) {
+            report_playout_samples();endpoint.report_emitted=1;
+        }
+        if(e->fault)osal_printk("[AUDIOPCM] RETIRED_REPORT_END session=%u parent=%u irq=0\r\n",e->session,e->parent_generation);
+        else osal_printk("[AUDIOPCM] REPORT_EMIT_END version=2 session=%u parent=%u dropped=%u irq=0\r\n",
+            e->session,e->parent_generation,retired_reports.dropped);
     }
     /* Emit once and release only value snapshots, never underlying resources. */
     memset(retired_reports.slots,0,sizeof(retired_reports.slots));retired_reports.used=0;
@@ -1445,7 +1462,7 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
     if(endpoint.fault || endpoint.phase==DONE) {
         source_run_closed(endpoint.fault?4u:5u);
         audio_result cancel=ws63_native_deadline_cancel();if(cancel!=AUDIO_OK)endpoint.fault=cancel;
-        report();return endpoint.fault?endpoint.fault:(endpoint.reported?1:0);
+        report();return endpoint.fault?endpoint.fault:(endpoint.report_captured?1:0);
     }
     if(endpoint.stop_requested && uapi_tcxo_get_us()>=endpoint.stop_due) {
         endpoint.fault=AUDIO_E_TIMEOUT;

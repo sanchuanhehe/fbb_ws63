@@ -137,3 +137,61 @@ UART、选中偏移/SHA、固件/烧录、命令、只读control重放、map/OPE
 本机完成时间、旧失败、容量/溢出和代次，不能用固定新增延时或私有ACK代替正常
 协议。必要时继续追踪native数据发送完成边界；不先扩大2s期限、池或credit。
 v1目前是不充分的失败候选，不宣称修复RELEASE或整体goal。
+
+## 接续51e4d6ef：v2捕获／输出分离，验证中
+
+v1源码和实板FAIL保留。新的默认非cold PCM不再以local_idle授权重输出：
+公开RELEASE按原期限实际完成后，report只冻结endpoint/stats/deadline的值和实际
+capture时间，标记report_captured；report_emitted仍为0。正常Host可继续已有
+stage9→disconnect→stage10，不等待UART。没有增加固定等待；原测试夹具的1500ms
+not_before保持原值，不将它当成响应完成证据。
+
+在现有stage10出口，先通过媒体和deadline静止，再由会话检查owner inactive、
+channel unbound、无deferred/follow/peer pending、SSAP实际quiescent，以及新增
+只读ws63_native_llcp_parent_retired：同owner/generation、native销毁已发生、无
+pending/未消费ACK/入站工作/OPEN map hold，event及LM都已不存在，HCI RX无引用。
+此时保留扩展binding的历史值，输出完以后原流程才close，避免丢失map证据。
+不把parent_alive=false或local idle单独当成退休；该门禁不证明特定响应被对端
+收到，两端正式RELEASE成功和原所有检查仍独立要求。
+
+单流复用原两个metadata快照槽；非cold multi-cycle配置使用一个槽，保存最终报告，
+不扩容PCM/RX/credit或工作map timeline。槽满只记录dropped，不改变协议结果或
+回收资源；缺报告不能判通过。失败仍有即时故障/池概要，重报告使用独立
+AUDIOPCM_RETIRED命名；正常成功值使用AUDIOPCM，REPORT_CAPTURE与REPORT_EMIT
+明确关联session/parent/captured_us。输出值来自实际公开完成时刻，不将断开后的
+打印时间当源运行时长、交付或播放时刻。当前活core的播放样本仅在同一最终
+DONE、不rearm的静止出口读取；旧故障值不借用新会话core。冷控制出口不改。
+
+pcm_retired_report_version=2声明新的日志语义。工具保持legacy0/v1结果不变；v2
+另要求实际CONNECTION state2、对应PCM_CONFIG_CLOSE早于bulk，scope包含
+parent_retired=1，capture/emit身份及顺序完整、overflow0。原configured plan图
+检查、首event live图检查和正式PCM验收不删除、不降级。此阶段未证明完整
+Controller发送完成ABI、最坏Host响应或E2E；不宣称修复无线错误/迟到/UNCONFIRMED。
+
+初版host-post-parent-report-r1 ASan+UBSan 404/410：6个失败均为测试仍期待公开
+完成即同步打印；保留原结果。r2把模型明确拆成“完成仅capture”和模拟真实
+退休后的flush，增加原完成时间/原2s期限冻结、BUSY无输出和代次/容量断言。
+Python初版缺失disconnect/close反例发现bool/list TypeError，已修正并保留初始
+输出。最终软件、构建和实板结果在验证后另记，不以这些中间结果计硬件通过。
+
+### v2软件结果（非硬件验收）
+
+- host-post-parent-report-20261113-r2：410/410，ASan+UBSan。
+  pool-20261113-r1：411/411。标准r2与最终仅两份公开内部头注释不同，已独立
+  比较去注释后字节相同；pool及两SDK全部314项C/H/CMake与最终逐字节相同。
+- post-parent-report-tools-r3：111项通过；legacy-replay-r1的27份对象完全一致，
+  包括v1真实FAIL。此前r2工具命令包含一个不存在模块，保留ImportError输出；
+  最终命令使用实际存在模块，不计那次失败为通过。
+- build-post-parent-report-node1/2-20261113-r1 SDK exit0。签名SHA分别：
+  35d491b2597d37924609d208949bc05856de92dbf5f8088d4f068011e63e50a2、
+  1eb36ba050eefa19efd164a060bf686e5dbf2d4f4a873a6043b73a28f3f735cf。
+  全部baseline argv不变，仍320B/10ms、60ms缓存、名义源3s。
+- stack-post-parent-report-node1/2-20261113-r1：选定OPEN2816B不变，报告入口64B、
+  endpoint flush144B、service flush64B、parent_retired32B。组件SRAM输入段
+  105149B不变，单流复用既有metadata槽；不是整机RAM/动态峰值或完整栈上界。
+  multi-cycle新增一个值快照槽由主机模型覆盖，未构建其新SDK/新硬件预算；
+  不将本次单流的SRAM值套用到multi、安全或其他配置。
+
+软件包post-parent-report-software-evidence-20261113-r1归档命令、原输出、两版
+模型、pool、SDK、栈分析、工具、文档及复核。索引只证明列出文件的完整性；
+本地源码提交后才安排两角色实板。没有新安全/SLE/恢复/AUTO/长测通过结果。

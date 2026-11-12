@@ -977,6 +977,22 @@ audio_result ws63_native_llcp_tx_quiescent(uint16_t acb,uint32_t generation)
     } else if(!live(b))r=AUDIO_E_BUSY;
     osal_irq_restore(key);return r;
 }
+audio_result ws63_native_llcp_parent_retired(uint16_t acb,uint32_t generation)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!generation)return AUDIO_E_ARGUMENT;
+    unsigned key=osal_irq_lock();binding *b=find(acb);audio_result r=AUDIO_OK;
+    if(!b)r=AUDIO_E_STATE;
+    else if(b->owner!=osal_get_current_tid() || polling || b->polling)r=AUDIO_E_CONTEXT;
+    else if(b->generation!=generation)r=AUDIO_E_STALE;
+    else if(!b->dead || b->tx_pending || b->tx_acked || b->used || b->open_map.held ||
+        evt_task_comm_env_get(acb) || lm_comm_get_desc_env(acb))r=AUDIO_E_BUSY;
+    osal_irq_restore(key);
+#ifdef WS63_AUDIO_PCM_SESSION
+    if(r==AUDIO_OK)r=ws63_native_hci_rx_quiescent(acb);
+#endif
+    return r;
+}
 static int same_token(const ws63_llcp_tx_token *a,const ws63_llcp_tx_token *b)
 {
     return a->generation==b->generation && a->scope==b->scope &&

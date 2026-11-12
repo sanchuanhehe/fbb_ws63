@@ -76,6 +76,10 @@ int main(void)
         if(node==1)assert(audio_pcm_endpoint_poll()==0);
         else assert(audio_request(&core,AUDIO_RELEASE,NULL)==AUDIO_OK);
         assert(audio_poll(&core)==AUDIO_OK && audio_pcm_endpoint_poll()==1 && core.generation==PCM_CYCLE_LIMIT*2u+1u);
+#ifndef WS63_AUDIO_PCM_COLD_CONTROL
+        assert(!endpoint.report_emitted && !reported_windows);
+        assert(audio_pcm_endpoint_reports_flush()==AUDIO_OK && endpoint.report_emitted);
+#endif
         assert(cycles[0].samples[0].crc!=cycles[1].samples[0].crc && !stream_prints);
         assert(reported_windows==PCM_CYCLE_LIMIT);
         for(unsigned i=0;i<PCM_CYCLE_LIMIT;i++) {

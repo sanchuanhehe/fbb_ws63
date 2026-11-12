@@ -3229,3 +3229,12 @@ AUTO/security/recovery/fullSLE/latency/longtests and fullM0-M5 remainACTIVE.
   after actualcontrol/parent quiescence;separate captured/emitted and retain
   originaldeadlines/results. No privateACK/fixednewwait or largerpool workaround.
   No roleexchange/SLE/newlatency claim,allfullgoal items remainopen.
+
+51e4d6ef接续：不充分的local_idle门禁已有G301实板反证；PCM正式内容仍可交付，
+不能表述未传通。v2以实际公开RELEASE完成仅捕获值，现有正常disconnect之后
+在SSAP/media/deadline和native parent event/LM/HCI RX均静止时输出，保留LLCP
+历史至之后close。分离capture/emitted，原deadline/完成时间、无线、cache、r1/
+2ms和credit不变。Host410/410、pool411/411、111tools、27旧对象相同、2SDK通过。
+源/命令/哈希/静态范围见retired-report-lifecycle.md及post-parent-report软件包。
+两角色实板待执行；之前FAIL、TX UNCONFIRMED、RX缺口/Host迟到、AUTO0x25/26、
+安全/SLE/恢复/长测及原M0～M5继续未完成。goal ACTIVE，不以这一报告修复结案。

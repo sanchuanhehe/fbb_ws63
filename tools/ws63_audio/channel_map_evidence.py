@@ -51,9 +51,10 @@ def _inside(row,instant):
 
 
 def retired_report(data,expected,identity):
-    rows,valid=_rows(data,'RETIRED_DETAIL_SCOPE',REPORT_SCOPE)
     version=expected.get('pcm_retired_report_version',0)
-    if type(version) is not int or version not in (0,1):return False,rows
+    fields=REPORT_SCOPE[:-1]+['parent_retired','irq'] if type(version) is int and version==2 else REPORT_SCOPE
+    rows,valid=_rows(data,'RETIRED_DETAIL_SCOPE',fields)
+    if type(version) is not int or version not in (0,1,2):return False,rows
     if not version:return valid and not rows,rows
     if (not valid or len(rows)!=1 or not identity or expected.get('pcm_session_audit') is not True or
         expected.get('service_channel_audit') is not True or expected.get('pcm_cold_control_version',0)!=0):return False,rows
@@ -61,10 +62,34 @@ def retired_report(data,expected,identity):
     completed=list(re.finditer(rb'^\[AUDIOPCM\] EVENT type=0 op=5 result=0 state=0 sync=0 generation=([1-9]\d*) irq=0\r?\n',data,re.M))
     tags=(b'[AUDIOPCM] TX_RAW_SCOPE ',b'[AUDIOPCM] RX_RADIO ',b'[AUDIOPCM] TX_LEDGER ',b'[AUDIOCTRL] CHANNEL_MAP_SCOPE ')
     bulk=[m.start() for tag in tags for m in re.finditer(re.escape(tag),data)]
-    ok=(q['version']==1 and all(q[k]==identity[k] for k in IDENTITY) and
+    ok=(q['version']==version and all(q[k]==identity[k] for k in IDENTITY) and
         q['parent_result']==q['map_result']==q['dropped']==q['irq']==0 and q['released']==q['idle']==1 and
         0<q['captured_us']<=q['begin_us']<=q['end_us']<2**64 and len(completed)>0 and bulk and
         completed[-1].end()<=min(bulk) and max(bulk)<q['_at'])
+    if version==2:
+        # V1 remains a historical local-idle observation, including its original
+        # failure. V2 explicitly separates frozen values from post-parent output.
+        def pcm(tag,fields):
+            pattern=rb'^\[AUDIOPCM\] '+tag.encode()+b' '+b' '.join(k.encode()+rb'=(\d+)' for k in fields)+rb' irq=0\r?\n'
+            found=list(re.finditer(pattern,data,re.M))
+            return [dict(zip(fields,map(int,m.groups())),_at=m.start(),_end=m.end()) for m in found],len(found)==data.count(b'[AUDIOPCM] '+tag.encode()+b' ')
+        captured,cok=pcm('REPORT_CAPTURE','version session parent captured_us stored capacity dropped'.split())
+        emitted,eok=pcm('REPORT_EMIT_BEGIN','version session parent captured_us'.split())
+        finished,fok=pcm('REPORT_EMIT_END','version session parent dropped'.split())
+        disconnected=list(re.finditer(rb'^\[AUDIOCTRL\] CONNECTION id=\d+ state=2 [^\r\n]*irq=0\r?\n',data,re.M))
+        closed=list(re.finditer(rb'^\[AUDIOCTRL\] PCM_CONFIG_CLOSE generation='+str(identity['parent']).encode()+rb' active=0 ap1=0 ap2=0 irq=0\r?\n',data,re.M))
+        summaries=list(re.finditer(rb'^\[AUDIOPCM\] END [^\r\n]+irq=0\r?\n',data,re.M))
+        ok &= (q['parent_retired']==1 and cok and eok and fok and len(captured)==len(emitted)==len(finished)==1 and
+            len(disconnected)>0 and len(closed)>0 and len(summaries)==1)
+        if ok:
+            c,e,f=captured[0],emitted[0],finished[0]
+            ok &= (all(r['version']==2 and r['parent']==identity['parent'] for r in (c,e,f)) and
+                0<c['session']==e['session']==f['session'] and c['stored']==1 and c['capacity'] in (1,2) and
+                c['dropped']==f['dropped']==0 and c['captured_us']==e['captured_us'] and
+                q['captured_us']<=c['captured_us']<=q['begin_us'] and
+                completed[-1].end()<=c['_at']<disconnected[-1].start() and
+                max(disconnected[-1].end(),closed[-1].end())<=min(bulk) and
+                q['_at']<e['_at']<summaries[0].start()<f['_at'])
     return bool(ok),rows
 
 

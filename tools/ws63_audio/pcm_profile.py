@@ -223,7 +223,7 @@ def campaign_profile(expected,peer_reset=False):
         raise ValueError('OPEN map entry evidence requires arbitration metadata')
     for key in TRANSPORT_REVISIONS:
         values=[b.get(key,0) for b in expected.values()]
-        allowed=(0,1,2) if key in ('service_channel_open_map_arbiter_version','service_channel_open_map_entry_version') else (0,1)
+        allowed=(0,1,2) if key in ('service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','pcm_retired_report_version') else (0,1)
         if any(type(v) is not int or v not in allowed for v in values) or len(set(values))!=1:
             raise ValueError('matching typed native transport revisions required')
     if any(b.get('service_channel_map_binding_version',0) and (b.get('service_channel_live_map_version')!=1 or b.get('service_channel_audit') is not True) for b in expected.values()):

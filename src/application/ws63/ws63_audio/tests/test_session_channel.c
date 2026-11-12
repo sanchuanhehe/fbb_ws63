@@ -52,12 +52,31 @@ static uint8_t final_response[8];static uint16_t final_length;
 static audio_ssap server;
 #if defined(WS63_AUDIO_PCM_SESSION) && !defined(WS63_AUDIO_PCM_COLD_CONTROL)
 static audio_result local_idle_result=AUDIO_OK;
+static audio_result parent_report_quiet=AUDIO_E_BUSY;
+audio_result ws63_native_llcp_parent_retired(uint16_t acb,uint32_t g)
+{ assert(acb==0 && g==owner.generation && !irq && tid==15);return parent_report_quiet; }
 static unsigned idle_reads;
 audio_result ws63_native_ssap_local_idle(uint16_t lcid,uint32_t g)
 {
     assert(lcid==4 && g==owner.generation && !irq && tid==15);++idle_reads;
     if(local_idle_result!=AUDIO_OK)return local_idle_result;
     return server.tx_count || server.rx_count || server.pending || server.peer_pending || server.deferred_serial?AUDIO_E_BUSY:AUDIO_OK;
+}
+/* Isolated report-gate vectors. Temporarily model a disconnected owner; this
+ * does not claim the surrounding same-generation reuse fixture disconnected. */
+static void disconnected_report_gate(void)
+{
+    unsigned active=owner.active,bound=channel.bound;
+    audio_result saved_ssap=ssap_quiet;
+    owner.active=channel.bound=0;
+    assert(audio_service_session_reports_flush(1)==AUDIO_E_BUSY);
+    ssap_quiet=AUDIO_OK;
+    assert(audio_service_session_reports_flush(1)==AUDIO_E_BUSY); /* real parent still referenced */
+    parent_report_quiet=AUDIO_OK;
+    assert(audio_service_session_reports_flush(1)==AUDIO_OK);
+    assert(audio_service_session_reports_flush(1)==AUDIO_OK); /* emitted once */
+    parent_report_quiet=AUDIO_E_BUSY;ssap_quiet=saved_ssap;
+    owner.active=active;channel.bound=bound;
 }
 #endif
 static unsigned wire_responses;
@@ -652,8 +671,8 @@ int main(void)
 #ifdef WS63_AUDIO_PCM_SESSION
     unsigned before_reports=saved_map_reports;
     local_idle_result=AUDIO_E_BUSY;assert(audio_service_session_reports_flush(1)==AUDIO_E_BUSY && saved_map_reports==before_reports);
-    local_idle_result=AUDIO_OK;assert(audio_service_session_reports_flush(1)==AUDIO_OK && saved_map_reports==before_reports+1);
-    assert(audio_service_session_reports_flush(1)==AUDIO_OK && saved_map_reports==before_reports+1);
+    local_idle_result=AUDIO_OK;assert(audio_service_session_reports_flush(1)==AUDIO_E_BUSY && saved_map_reports==before_reports);
+    disconnected_report_gate();assert(saved_map_reports==before_reports+1);
     unsigned clock_once=clock_reports;clock_retry_report_once();assert(clock_reports==clock_once);
     assert(radio_reports==1 && ledger_reports==1 && error_reports==1);
 #endif
@@ -735,7 +754,8 @@ int main(void)
     assert(response_sent==replies_before+1 && !deferred.active && final_length==sizeof(released));
     assert(!memcmp(final_response,released,sizeof(released)));server_flush();
 #ifdef WS63_AUDIO_PCM_SESSION
-    assert(audio_service_session_reports_flush(1)==AUDIO_OK);
+    assert(audio_service_session_reports_flush(1)==AUDIO_E_BUSY);
+    disconnected_report_gate();
 #endif
     assert(audio_service_session_channel_released() && radio_reports==2 && radio_delivery_reports==2 &&
         ledger_reports==2 && error_reports==2);

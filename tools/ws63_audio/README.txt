@@ -1,22 +1,24 @@
-Default PCM retired report lifecycle (typed version1)
+Default PCM retired report lifecycle (typed version2)
 ----------------------------------------------------
-Default non-cold-control PCM now holds raw/radio/ledger/map bulk output until
-public RELEASE completed and the existing released-AP/media + native SSAP
-local-idle fence succeeds. Response acceptance alone is insufficient. Original
-2s deadlines remain; reports neither finish protocol work nor return credit.
-Capture the unchanged four parent-map rows atomically at actual media retirement
-into a task-owned value object, before delaying output; no new working history
-or PCM queue. Clock-retry output is once per parent/native epoch across normal
-and later fault outlets. Cold-control retains its own stronger journal outlet.
-Build manifests declare pcm_retired_report_version=1. The existing read-only
-channel_map_evidence.py RUN checks actual public completion before the bulk
-rows and one RETIRED_DETAIL_SCOPE with identity, capture/print time, idle/release,
-map result and omission count. Missing, duplicate, bad-clock or dropped evidence
-still fails. Long print wall time after completion is not the operation latency
-and does not prove calibrated E2E, bounded Host response or PCM acceptance.
-Inputs/dependencies/JSON stdout and device effects are unchanged: offline tools
-do not flash/reset or rewrite results; existing flash/campaign tools do operate
-devices. Details: docs/ws63_audio/retired-report-lifecycle.md.
+The 55b46cad hardware FAIL proves public RELEASE + local SSAP idle is not
+permission for blocking UART output while connected. V1 evidence/results remain
+unchanged. V2 captures endpoint values on actual public completion, separately
+from emission. It lets the normal Host/control path proceed, then reuses the
+existing post-disconnect outlet. Bulk output requires inactive/unbound media,
+actual SSAP teardown, native parent destruction, absent event/LM/HCI RX refs and
+no pending LLCP work. This is not a per-response peer ACK. Both formal operations
+must still succeed independently; original deadlines and failure results remain.
+The unchanged four-row parent tail is frozen at actual media retirement. Endpoint
+snapshots reuse the bounded two value slots (one for multi-cycle fixtures); no
+PCM/native ownership, expanded media queues, tasks, added waits or credit changes.
+Overflow is explicit and invalidates evidence, never blocks protocol. Clock retry
+is printed once per parent/native epoch; cold-control keeps its prior outlet.
+channel_map_evidence.py RUN (read-only, JSON stdout) preserves legacy0/v1 behavior
+and validates v2 capture/emission identity, order, real disconnect, close and
+RETIRED_DETAIL_SCOPE parent_retired. Missing/duplicate/dropped/bad-clock evidence
+fails. Dependencies and existing flash/campaign device effects are unchanged.
+Long post-teardown printing is not protocol latency, calibrated E2E or a proven
+Host response bound. Details: docs/ws63_audio/retired-report-lifecycle.md.
 
 First-event parent-map witness (declared version1)
 ------------------------------------------------

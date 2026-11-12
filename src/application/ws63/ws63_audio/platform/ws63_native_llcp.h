@@ -58,6 +58,11 @@ audio_result ws63_native_llcp_close(uint16_t acb);
  * Does not release an owned lease or prove response acceptance, ISO retirement
  * or parent disconnection. */
 audio_result ws63_native_llcp_tx_quiescent(uint16_t acb,uint32_t generation);
+/* Read-only, owning Host task. Retain this binding's historical diagnostics,
+ * but require actual parent destruction, no event/LM or HCI RX references and
+ * no pending LLCP work. Unlike tx_quiescent, a live locally idle link is BUSY.
+ * Does not prove a peer received a particular response or close the binding. */
+audio_result ws63_native_llcp_parent_retired(uint16_t acb,uint32_t generation);
 audio_result ws63_native_llcp_poll(void);
 void ws63_native_llcp_get_stats(ws63_llcp_stats *out);
 /* Host-owner snapshot, from a NEW native event after bind, never the initial
