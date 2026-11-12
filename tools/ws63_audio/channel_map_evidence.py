@@ -94,7 +94,7 @@ def retired_report(data,expected,identity):
     return bool(ok),rows
 
 
-def initial_map_prepare(data,expected,identity,first_parent):
+def initial_map_prepare(data,expected,identity,parent_entries):
     rows,valid=_rows(data,'INITIAL_MAP_PREPARE',INITIAL_PREPARE)
     version=expected.get('service_channel_initial_map_version',0)
     if type(version) is not int or version not in (0,1):return False,rows
@@ -112,8 +112,14 @@ def initial_map_prepare(data,expected,identity,first_parent):
     if q['forced_forwarded']:
         # Forwarded is native ownership transfer, not an ACK. Independent first
         # parent/actual-event checks must STILL prove acceptance/settled/live map.
-        ok &= (q['forced_forwarded']==1 and len(first_parent)==1 and
-            first_parent[0]['old']==first_parent[0]['new'] and first_parent[0]['approved']==first_parent[0]['settled']==1)
+        # Refresh was eligible only at native revision0: its actual transaction
+        # is revision1, not necessarily the head selected by the first child.
+        # Natural updates may legitimately finish before OPEN publication.
+        refresh=[p for p in parent_entries if p['revision']==1]
+        fields=('revision','effective','old','new','approved','settled')
+        ok &= (q['forced_forwarded']==1 and len(refresh)>0 and
+            refresh[0]['old']==refresh[0]['new'] and refresh[0]['approved']==refresh[0]['settled']==1 and
+            all(all(p[k]==refresh[0][k] for k in fields) for p in refresh))
     return bool(ok),rows
 
 
@@ -320,7 +326,7 @@ def board(data,expected):
     h,p,f,c=hs[0],plans[0],first[0],current[0];all_rows=startup+current+before+changes
     checks['publication_clock_retries'],result['clock_retries']=clock_retry(data,expected,h)
     if 'service_channel_initial_map_version' in expected or b'INITIAL_MAP_PREPARE ' in data:
-        checks['initial_map_preparation'],result['initial_map_prepare']=initial_map_prepare(data,expected,h,pinned)
+        checks['initial_map_preparation'],result['initial_map_prepare']=initial_map_prepare(data,expected,h,pinned+pr)
     if 'pcm_retired_report_version' in expected or b'RETIRED_DETAIL_SCOPE ' in data:
         checks['retired_report_after_public_release'],result['retired_reports']=retired_report(data,expected,h)
     checks['open_map_arbitration'],result['arbitration']=arbitration(data,expected,h,True)

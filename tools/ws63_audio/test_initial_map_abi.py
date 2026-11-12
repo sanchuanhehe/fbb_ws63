@@ -104,13 +104,20 @@ class InitialMapInstructions(unittest.TestCase):
 class InitialPreparationEvidence(unittest.TestCase):
     expected={'service_channel_initial_map_version':1}
     identity={'parent':1,'role':0}
-    first=[dict(old='feffbfffffffffffff3f',new='feffbfffffffffffff3f',approved=1,settled=1)]
+    first=[dict(revision=1,effective=1800,old='feffbfffffffffffff3f',new='feffbfffffffffffff3f',approved=1,settled=1)]
     row=b'[AUDIOCTRL] INITIAL_MAP_PREPARE version=1 parent=1 role=0 requests=1 actions=1 comparisons=1 forced=1 forwarded=1 forced_forwarded=1 requested_us=1000 handled_us=1100 send_result=0 native_result=2 enabled=0 requested=1 saturated=0 irq=0\n'
     def test_real_native_forwarding_is_not_ACK_or_event_installation(self):
         self.assertTrue(initial_map_prepare(self.row,self.expected,self.identity,self.first)[0])
         for pin in ([],[dict(self.first[0],approved=0)],[dict(self.first[0],settled=0)],
                     [dict(self.first[0],new='0000bfffffffffffff3f')]):
             self.assertFalse(initial_map_prepare(self.row,self.expected,self.identity,pin)[0])
+
+    def test_refresh_transaction_and_first_media_head_are_distinct(self):
+        later=dict(self.first[0],revision=2,effective=2600,new='0000bfffffffffffff3f')
+        self.assertTrue(initial_map_prepare(self.row,self.expected,self.identity,[later]+self.first)[0])
+        self.assertFalse(initial_map_prepare(self.row,self.expected,self.identity,[later])[0])
+        self.assertTrue(initial_map_prepare(self.row,self.expected,self.identity,self.first+self.first)[0])
+        self.assertFalse(initial_map_prepare(self.row,self.expected,self.identity,self.first+[dict(self.first[0],effective=1900)])[0])
 
     def test_missing_malformed_duplicate_context_count_and_clock_fail(self):
         for a,b in ((b'role=0',b'role=1'),(b'parent=1',b'parent=2'),(b'requests=1',b'requests=2'),

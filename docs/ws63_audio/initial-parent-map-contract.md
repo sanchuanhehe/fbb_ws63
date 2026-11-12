@@ -134,8 +134,9 @@ close，旧generation或错任务不可取，且不再解引用被释放的nativ
 
 service_channel_initial_map_version=1显式声明策略；普通SSAP为0。配对构建要求
 同版本及既有map binding/arbiter2。新观察器要求本parent/role唯一状态、计数和
-时间合法；forced_forwarded非零时，还必须有实际FIRST_PARENT_MAP old==new、
-approved/settled1，以及原有首8/live-map/readback/窗口完整性通过。请求或forward
+时间合法；forced_forwarded非零时，还必须有实际父事务revision1的old==new、
+approved/settled1（取仍完整的parent tail或对应first-parent witness），以及原有
+首8/live-map/readback/窗口完整性通过；不能要求首个child仍选择revision1。请求或forward
 单独不能通过。版本0及历史记录不变，未执行同图分支的成功不能算该分支硬件覆盖。
 
 ### 软件与边界
@@ -170,3 +171,30 @@ software-review-r1按档记录SHA、输入、内存、帧。模型/构建/静态
 通过后再做本版320B/10ms PCM与普通SSAP。T绑定前丢失事务、native分配失败、
 MAP未ACK或超时等现场边界仍需验证，不能用等待或当前图补证。完整M0～M5/
 AUTO/安全/恢复/时延/长测不因本候选缩减或完成。
+
+## 2fa777b2首轮G305/T301：真实同图刷新成功，首media已合法前进
+
+control-initial-map-refresh-iso_lifecycle-g305-20261113-r1为45s完整空ISO，无PCM。
+flash/reset/image SHA匹配上列iso1/iso2；原control-result为PASS。两端均107个真实
+IOB事件，首8身份/live图一致，native STOP/RELEASE/TXPD/buffer/RX队列全部退休。
+G状态requests/actions/comparisons/forced/forwarded/forced_forwarded均1，native_result2；
+T全部0，未额外发起刷新。不是仅测试自然变化路径。
+
+实际父事务revision1两端instant36400、old==new==feffbfffffffffffff3f：G queued1/
+ACK1/approved1/settled1，T真实late1/approved1/settled1。之后正常自动分类产生
+revision2/instant44400和revision3/52400，首IOB事件使用revision2；首事件及当前
+实际LM/SED、reference/whole reservation和转换均一致。这说明同图请求实际走
+了标准native事务，并没有固定分类图到首IOB或用寄存器快照冒充effective。
+
+新增观察器初版误要求FIRST_PARENT_MAP（首media实际采用的图）也必须old==new，
+因此该条额外检查FAIL；所有原首图/窗口/运行切换检查仍通过。原独立r1 JSON及
+原始UART保留，不能称它原来已通过。修正为在已有真实父历史中核对revision1：
+只有完整、已接纳/settled且old==new的实际记录才可证明刷新；首media可以使用
+后续合法head。若revision1丢失或重复记录矛盾，仍FAIL/UNKNOWN，不以计数补造。
+
+channel-map-independent-r2.json是同一轮数据的只读重判，全部首图/首8/运行切换/
+readback/准备状态通过，不是第二轮硬件，也未重写control或r1。新反例覆盖
+“刷新1、首media2”合法、只有media2而缺刷新1失败、重复矛盾instant失败。131项
+工具测试通过；29旧对象重放仍相同。运行代码/315组件输入/固件均未变化，因此
+不重复模型和SDK构建；新工具及说明另行提交。还没有第二角色本版结果或20矩阵，
+继续先空ISO，不跳过门槛执行PCM。完整goal未完成。

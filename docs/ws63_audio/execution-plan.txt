@@ -3265,3 +3265,10 @@ PCM静态SRAM+213B、selected OPEN2816不变，不是全内存/栈/动态上界�
 SDK audit及夹具测试保留。先提交软件再两角色空ISO与10+10交替，之后才320PCM。
 详见initial-parent-map-contract.md及initial-map-refresh软件包。尚无本版硬件通过。
 goal ACTIVE，旧FAIL和完整M0～M5/新版AUTO、低时延目标继续，不缩小到本补丁。
+
+2fa777b2 G305/T301首轮空ISO：原控制PASS，107 events/端；真实同图MAP revision1/
+effective36400，G native ACK/settled、T accepted late均有证据，后续分类2/3照常。
+首media合法采用revision2/effective44400，两端首8/live/窗口/资源检查通过。新增
+观察器r1误把首刷新当首media head而FAIL；保留原JSON，用实际parent revision1
+证据只读重判r2 PASS，缺revision1仍FAIL/UNKNOWN。新增反例131tools，29旧对象
+未变，无C/固件变化，不重复SDK/模型。先提交工具修正，再交换角色及10+10矩阵。
