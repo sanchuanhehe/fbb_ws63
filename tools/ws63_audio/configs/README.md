@@ -1,5 +1,14 @@
 # 可复现的隔离构建参数
 
+`pcm320-baseline.json`保存此前build-llcp-token-pcm320-node1-20261108-r1的完整业务
+参数和driver SHA，供当前map修复后的320B回归复用：16kHz、LE16单声道、10ms、
+60ms缓存、名义3000ms源、ready-gate、20个父事件lead及5000ms父超时。默认无线/
+门槛/credit沿用当前实现，不用1440B压力档代替；有限源不代表持续PCM或M5通过。
+读取`arguments`传给同一个build_audio.py（下方Python例可将配置文件名替换为此
+文件，并省略`variants`部分）。`expected`用于核对构建清单的实际格式/长度/周期/
+缓存/时长，参数编码和构建成功不是硬件支持证据。配置/构建不操作设备，烧录和
+采集仍由明确会复位/写设备的既有工具执行；本阶段先过空ISO map矩阵再运行PCM。
+
 `pcm-secure1440-timed.json`复用公开`build_audio.py`，集中保存已构建的共同参数及
 baseline/core_scan/labels及新增runtime_labels独立选择。它是实验配置，不是支持能力声明；包括48kHz、
 LE24单声道1440B/10ms、60ms接收缓存、两次名义3000ms源及本地观测。声明H3000/E0不

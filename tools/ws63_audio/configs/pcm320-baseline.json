@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "scope": "finite16kHz LE16 mono320B/10ms baseline,60ms cache,nominal3000ms source; not long-run/low-latency/security/AUTO acceptance",
+  "reference_build": "build-llcp-token-pcm320-node1-20261108-r1",
+  "reference_base_commit": "2e82f64a5fba2f374d960c32e8a066f05dcd9b74",
+  "reference_driver_sha256": "f1d0f90b88391d1bcb5d2bd96bbfc6d02331e1daff40b9823cb472fdb9b56284",
+  "arguments": [
+    "--service-db",
+    "--service-properties",
+    "--service-config",
+    "--service-channel",
+    "--pcm-session",
+    "--startup-policy",
+    "ready-gate",
+    "--iob-open-lead-events",
+    "20",
+    "--parent-timeout-ms",
+    "5000",
+    "--pcm-duration-ms",
+    "3000"
+  ],
+  "expected": {
+    "sample_rate_hz": 16000,
+    "bits": 16,
+    "channels": 1,
+    "sdu_bytes": 320,
+    "period_us": 10000,
+    "receive_cache_ms": 60,
+    "duration_ms": 3000
+  },
+  "device_operations": false
+}

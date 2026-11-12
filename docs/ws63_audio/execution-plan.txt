@@ -3152,3 +3152,8 @@ AUTO/security/recovery/fullSLE/latency/longtests and fullM0-M5 remainACTIVE.
   new retry branch NOT hardware exercised, oldCLOCK FAIL retained. Archive
   open-clock-retry-hardware-evidence-20261113-r1. Continue SAME candidate
   strict alternating roles to10each,stop on anyFAIL; noPCM/goalcomplete yet.
+  During unchanged emptyISO matrix, build-only preparation: twoSSAP and two
+ 320PCM SDKs,all315 component inputs match. pcm320-baseline.json preserves
+  original320B10ms/16kLE16mono/cache60/3s/lead20/timeout5000 argv,not1440.
+  No newhardware/lowlatency claim; lowerlatency goal unchanged. Details and
+  hashes:map-regression-builds.md; matrix remains the PCM hardware gate.
