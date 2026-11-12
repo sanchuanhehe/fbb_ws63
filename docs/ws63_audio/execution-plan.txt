@@ -3194,3 +3194,11 @@ AUTO/security/recovery/fullSLE/latency/longtests and fullM0-M5 remainACTIVE.
   G305 keptFAIL;fix once-output with report lifecycle,not validator relaxation.
   Next isolate RELEASE blocking output and bounded initial-map proof retention;
   priorENABLEcause and allM0-M5 safety/recovery/SLE/AUTO/longtest remainOPEN.
+  First-event parent witness candidate: exact accepted native snapshot and
+  protocoltransition copied once before firstnativeprogram; workinghistory4
+  and media/credit unchanged. Declared version1 requires contiguous union of
+  witness+tail,independentprotocol->SED,fullspan/readback;oldtail-onlyresult
+  retained. More missingmiddle revisions stillFAIL,not longhistory capability.
+  Host410/411 ASan+UBSan,122tools,24legacyobjects unchanged;2SDK315inputs match,
+  selectedOPEN2816B,componentSRAM+336B. Software archivefirst-parent-software-
+  evidence-20261113-r1. Hardwarepending;RELEASE/oldENABLE/goal stillincomplete.

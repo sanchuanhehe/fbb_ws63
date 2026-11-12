@@ -13,6 +13,26 @@ static void hex(const uint8_t *p,unsigned n,char *out)
     for(unsigned i=0;i<n;i++){out[2*i]=digits[p[i]>>4];out[2*i+1]=digits[p[i]&15];}
     out[2*n]=0;
 }
+static __attribute__((noinline)) audio_result first_parent_report(const ws63_native_channel *c,uint32_t installation)
+{
+    /* Same serialized task-only report workspace as status above. Never
+     * enlarge the shared Host stack with another full native-map copy. */
+    static ws63_iob_first_parent proof;
+    ws63_iob_map_trace header={0};memset(&proof,0,sizeof(proof));
+    audio_result r=ws63_native_iob_first_parent_read(c->handle,c->generation,&header,&proof);
+    if(r==AUDIO_OK && (header.generation!=c->generation || header.installation!=installation))r=AUDIO_E_STALE;
+    if(r==AUDIO_OK)r=proof.result;
+    const ws63_native_map_snapshot *m=&proof.snapshot;
+    char old[21],next[21];hex(m->old_map,10,old);hex(m->new_map,10,next);
+    if(r==AUDIO_OK && (!proof.captured || m->generation!=c->generation ||
+        m->revision!=proof.transition.revision || m->instant!=proof.transition.instant ||
+        memcmp(m->old_map,proof.transition.old_map,10) || memcmp(m->new_map,proof.transition.new_map,10)))r=AUDIO_E_DATA;
+    osal_printk("[AUDIOCTRL] FIRST_PARENT_MAP version=1 parent=%u child=%u role=%u handle=%u installation=%u result=%d revision=%u effective=%u queued=%u refreshed=%u pre=%u applied=%u acked=%u late=%u failed=%u approved=%u settled=%u old=%s new=%s irq=0\r\n",
+        c->generation,c->epoch,c->parent.reference.role,c->handle,installation,r,m->revision,m->instant,
+        m->queued,m->refreshed,m->pre,m->effective,m->acked,m->late,m->failed,m->approved,
+        proof.transition.settled,old,next);
+    return r;
+}
 static __attribute__((noinline)) audio_result parent_maps(const ws63_native_channel *c,uint32_t installation,int historical)
 {
     ws63_native_map_snapshot m={0};
@@ -96,6 +116,10 @@ static audio_result map_report(const ws63_native_channel *c,int historical)
         f->remote_begin.coarse,f->remote_begin.fine_us,f->span_us,f->reference_sequence,
         (unsigned long long)f->reference_age_us,bound_map);
     audio_result parent=parent_maps(c,h.installation,historical);
+    if(status.events) {
+        audio_result first_parent=first_parent_report(c,h.installation);
+        if(parent==AUDIO_OK)parent=first_parent;
+    }
     for(unsigned i=0;i<status.startup_count && i<8 && r==AUDIO_OK;i++)
         r=channel_map_row(c,i?"STARTUP_EVENT_MAP":"FIRST_EVENT_MAP",WS63_IOB_MAP_STARTUP,i);
     if(r==AUDIO_OK && status.events)r=channel_map_row(c,"CURRENT_MAP",WS63_IOB_MAP_CURRENT,0);

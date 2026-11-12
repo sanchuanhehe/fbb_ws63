@@ -30,6 +30,12 @@ int osal_printk(const char *fmt,...)
 }
 audio_result ws63_native_iob_map_status(uint16_t h,uint32_t g,ws63_iob_map_status *s)
 {assert(h==1 && g==9);*s=(ws63_iob_map_status){.generation=9,.events=9,.startup_count=8};return AUDIO_OK;}
+audio_result ws63_native_iob_first_parent_read(uint16_t h,uint32_t g,ws63_iob_map_trace *header,ws63_iob_first_parent *p)
+{
+    assert(h==1 && g==9 && !in_irq && tid==15);*header=(ws63_iob_map_trace){.generation=g,.installation=3};
+    *p=(ws63_iob_first_parent){.captured=1,.snapshot={.generation=g,.revision=1,.instant=900,.approved=1,.late=1},
+        .transition={.revision=1,.instant=900,.approved=1,.settled=1}};return AUDIO_OK;
+}
 audio_result ws63_native_iob_map_trace_read(uint16_t h,uint32_t g,unsigned kind,unsigned i,
     ws63_iob_map_trace *s,ws63_iob_event_observation *o)
 {
@@ -61,6 +67,7 @@ int main(void)
     assert(strstr(output,"OPEN_CLOCK_RETRY version=1 parent=9 child=7 count=2 first_us=100 last_us=120 deadline_us=1500 handle=1 reference=88 stage=3 published=0 native_status=-1 result=-8 irq=0"));
     assert(audio_channel_map_report(&c)==AUDIO_OK);
     assert(strstr(output,"CHANNEL_MAP_SCOPE version=1 parent=9 child=7 role=0 handle=1 installation=3 result=0"));
+    assert(strstr(output,"FIRST_PARENT_MAP version=1 parent=9 child=7 role=0 handle=1 installation=3 result=0 revision=1 effective=900"));
     assert(strstr(output,"PLAN_MAP version=1 parent=9 child=7 role=0 handle=1 installation=3 anchor=48820 group=80 reservation=5750 map=05"));
     assert(strstr(output,"FIRST_MAP_BIND version=1 parent=9 child=7 role=0 handle=1 installation=3 valid=1 bound_parent=9 acb=0 head=1 revision=1 effective=900 begin=999 begin_fine=20"));
     assert(strstr(output,"FIRST_EVENT_MAP version=1") && strstr(output,"STARTUP_EVENT_MAP version=1") && strstr(output,"CURRENT_MAP version=1"));

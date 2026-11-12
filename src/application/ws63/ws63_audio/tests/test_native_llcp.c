@@ -686,6 +686,20 @@ static void map_records(void)
     assert(ws63_native_llcp_first_map(1,1,(audio_radio_instant){900,0},125,&first)==AUDIO_OK &&
         first.valid && first.generation==1 && first.head_revision==1 && first.revision==1 && first.instant==900 && first.span_us==125);
     ws63_event_map actual={.revision=first.revision,.instant=first.instant};memcpy(actual.sed_map,first.sed_map,10);
+    ws63_native_map_snapshot witness,witness_canary;audio_map_transition witnessed;
+    memset(&witness_canary,0xa5,sizeof(witness_canary));witness=witness_canary;witnessed=unchanged;
+    unsigned witness_reads=radio_reads,witness_writes=radio_writes,witness_clocks=tcxo_reads;
+    irq=1;tid=99;
+    assert(ws63_native_llcp_map_witness(1,1,&actual,&witness,&witnessed)==AUDIO_OK &&
+        witness.revision==1 && witnessed.revision==1 && witnessed.settled && witnessed.approved &&
+        witnessed.instant==900 && !memcmp(witness.new_map,witnessed.new_map,10));
+    witness=witness_canary;witnessed=unchanged;actual.sed_map[0]^=1;
+    assert(ws63_native_llcp_map_witness(1,1,&actual,&witness,&witnessed)==AUDIO_E_DATA &&
+        !memcmp(&witness,&witness_canary,sizeof(witness)) && !memcmp(&witnessed,&unchanged,sizeof(witnessed)));
+    actual.sed_map[0]^=1;
+    assert(ws63_native_llcp_map_witness(1,2,&actual,&witness,&witnessed)==AUDIO_E_STALE);
+    tid=15;irq=0;
+    assert(radio_reads==witness_reads && radio_writes==witness_writes && tcxo_reads==witness_clocks);
     irq=1;tid=99;assert(ws63_native_llcp_first_map_check(1,1,&first,&actual)==AUDIO_OK);tid=15;irq=0;
     ws63_first_map refused=first_canary;
     assert(ws63_native_llcp_first_map(1,2,(audio_radio_instant){900,0},125,&refused)==AUDIO_E_STALE && !memcmp(&refused,&first_canary,sizeof(refused)));
@@ -733,6 +747,9 @@ static void map_records(void)
         ws63_native_llcp_map_record(1,env[0],lm[0],16+revision,WS63_MAP_LATE,800+revision*100,previous,following,1);
     }
     entry=unchanged;assert(ws63_native_llcp_map_transition(1,1,1,&entry)==AUDIO_E_STALE && !memcmp(&entry,&unchanged,sizeof(entry)));
+    witness=witness_canary;witnessed=unchanged;irq=1;
+    assert(ws63_native_llcp_map_witness(1,1,&actual,&witness,&witnessed)==AUDIO_E_STALE &&
+        !memcmp(&witness,&witness_canary,sizeof(witness)) && !memcmp(&witnessed,&unchanged,sizeof(witnessed)));irq=0;
     assert(ws63_native_llcp_map_transition(1,1,5,&entry)==AUDIO_OK && entry.settled && entry.approved && entry.instant==1300);
     memcpy(lm[0]+95,following,10);refused=first_canary;
     assert(ws63_native_llcp_first_map(1,1,(audio_radio_instant){1300,0},125,&refused)==AUDIO_E_STALE && !memcmp(&refused,&first_canary,sizeof(refused)));

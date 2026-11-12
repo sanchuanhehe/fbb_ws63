@@ -65,6 +65,7 @@ static binding slots[2];
 static struct {
     ws63_iob_map_trace header;
     ws63_iob_event_observation current,changes[WS63_IOB_MAP_CHANGE_CAPACITY],previous[WS63_IOB_MAP_CHANGE_CAPACITY];
+    ws63_iob_first_parent first_parent;
 } map_trace[2];
 static uint32_t map_installation;
 static ws63_iob_phy_observation phy_observed[2];
@@ -813,6 +814,15 @@ int evt_task_gle_iob_start_cbk(void *task,const void *event_info)
             if(r==AUDIO_OK) {
                 unsigned slot=(unsigned)(b-slots);
                 ws63_iob_map_trace *trace=&map_trace[slot].header;
+                if(!b->map_status.events) {
+                    ws63_iob_first_parent *first=&map_trace[slot].first_parent;
+                    first->captured=1;
+                    first->result=ws63_native_llcp_map_witness(b->config.parent_acb,b->config.generation,
+                        &map,&first->snapshot,&first->transition);
+                    /* This is bounded observation, not an admission fallback.
+                     * Missing proof remains a diagnostic failure; the actual
+                     * selection/install/fence path above is unchanged. */
+                }
                 int changed=b->map_status.events && (b->map_status.revision!=map.revision ||
                     b->map_status.instant!=map.instant || memcmp(b->map_status.sed_map,map.sed_map,10));
                 if(changed) {
@@ -930,6 +940,19 @@ audio_result ws63_native_iob_map_trace_read(uint16_t handle,uint32_t generation,
                 kind==WS63_IOB_MAP_CHANGE?map_trace[n].changes[index]:map_trace[n].previous[index];
             r=AUDIO_OK;
         }
+        break;
+    }
+    osal_irq_restore(k);return r;
+}
+audio_result ws63_native_iob_first_parent_read(uint16_t handle,uint32_t generation,
+    ws63_iob_map_trace *header,ws63_iob_first_parent *out)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!generation || !header || !out)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();audio_result r=AUDIO_E_STATE;
+    for(unsigned n=0;n<2;n++)if(slots[n].handle==handle && slots[n].config.generation==generation) {
+        if(!map_trace[n].first_parent.captured)r=AUDIO_E_BUSY;
+        else {*header=map_trace[n].header;*out=map_trace[n].first_parent;r=AUDIO_OK;}
         break;
     }
     osal_irq_restore(k);return r;

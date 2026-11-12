@@ -1,3 +1,22 @@
+First-event parent-map witness (declared version1)
+------------------------------------------------
+Configured-channel builds now retain one exact accepted native snapshot and
+protocol transition at the first actual IOB event, before its native program.
+FIRST_PARENT_MAP prints only at the existing retired task outlet. The four
+working timeline slots, first8/event-change journal, media pools and wire stay
+unchanged. Failed capture is explicit and does not change the native result.
+channel_map_evidence.py RUN requires the typed matching manifest version1.
+It preserves the old tail-only result separately, and requires the first-event
+witness plus working tail to form a contiguous1..latest union, with approved
+event maps, exact effective instants and independent protocol->SED conversion.
+Gaps, conflicting duplicates, missing/wrong-version rows, readback differences
+and journal overflow still fail. This cannot certify an unbounded map history;
+six or more revisions generally exceed this facility. Legacy files/manifests
+retain their old FAIL and are never reconstructed from current registers.
+Dependency/input/output/device effects match the existing map CLI: Python3,
+saved RUN/campaign/build/UART; JSON stdout, no device changes or result rewrite.
+Details: docs/ws63_audio/first-parent-witness.md.
+
 OPEN pre-close cause evidence (fault-only version1)
 -------------------------------------------------
 open_admission_evidence.py SELECTED_UART --manifest BUILD/manifest.json reads

@@ -153,6 +153,19 @@ typedef struct {
 } ws63_iob_map_trace;
 audio_result ws63_native_iob_map_trace_read(uint16_t handle,uint32_t generation,
     unsigned kind,unsigned index,ws63_iob_map_trace *,ws63_iob_event_observation *);
+/* One named first-event witness per actual installation, separate from the
+ * four-entry working timeline. Fixed metadata only; does not expand media
+ * queues or authorize a map. Captured once BEFORE the first native program,
+ * retained through retirement until slot reuse. result preserves capture
+ * failure without changing protocol results. Task getter only; no output on
+ * absent capture, wrong generation, context or invalid arguments. */
+typedef struct {
+    ws63_native_map_snapshot snapshot;
+    audio_map_transition transition;
+    audio_result result;
+    uint8_t captured;
+} ws63_iob_first_parent;
+audio_result ws63_native_iob_first_parent_read(uint16_t,uint32_t,ws63_iob_map_trace *,ws63_iob_first_parent *);
 /* Bounded phase evidence only. Never changes scheduling or trusts an errored
  * RX timestamp. First4 descriptors then every32nd, at most16 records per owner.
  * Task reads one row at a time; no large shared-Host stack snapshot.

@@ -91,6 +91,13 @@ typedef struct {
     uint64_t reference_age_us;
     uint8_t sed_map[10];
 } ws63_event_map;
+/* Controller/IRQ-safe read-only witness for an already selected event map.
+ * Copies the exact recent native snapshot and accepted timeline entry under
+ * the same exclusion as selection. No Host lookup, clock read, map seeding or
+ * installation permission. Selected revision must exist in BOTH sources and
+ * its native protocol->SED conversion must match. Outputs untouched on error. */
+audio_result ws63_native_llcp_map_witness(uint16_t,uint32_t,const ws63_event_map *,
+    ws63_native_map_snapshot *,audio_map_transition *);
 /* One accepted first-event reservation. Local revision values are scoped to
  * this parent; cross-peer identity also needs instant and actual map bytes.
  * reference fields are evidence, not part of equality or a physical error bound. */

@@ -697,6 +697,29 @@ audio_result ws63_native_llcp_map_snapshot(uint16_t acb,uint32_t generation,ws63
     }
     osal_irq_restore(k);return r;
 }
+audio_result ws63_native_llcp_map_witness(uint16_t acb,uint32_t generation,const ws63_event_map *selected,
+    ws63_native_map_snapshot *snapshot,audio_map_transition *transition)
+{
+    if(!generation || !selected || !snapshot || !transition || !selected->revision)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();binding *b=find(acb);audio_result r=AUDIO_OK;
+    if(!controller_live(b))r=AUDIO_E_STATE;
+    else if(b->generation!=generation)r=AUDIO_E_STALE;
+    const ws63_native_map_snapshot *m=NULL;const audio_map_transition *t=NULL;
+    if(r==AUDIO_OK) {
+        for(unsigned i=0;i<b->recent_count;i++)if(b->recent[i].revision==selected->revision)m=&b->recent[i];
+        for(unsigned i=0;i<b->timeline.count;i++)if(b->timeline.entries[i].revision==selected->revision)t=&b->timeline.entries[i];
+        if(!m || !t)r=AUDIO_E_STALE;
+        else if(m->generation!=generation || m->fault || b->timeline.fault ||
+            m->instant!=selected->instant || m->instant!=t->instant || !m->approved || !t->approved || !t->settled ||
+            memcmp(m->old_map,t->old_map,10) || memcmp(m->new_map,t->new_map,10))r=AUDIO_E_DATA;
+        else {
+            uint8_t converted[10];lm_gle_acb_llcp_map_to_sed_map(t->new_map,converted);
+            if(memcmp(converted,selected->sed_map,10))r=AUDIO_E_DATA;
+        }
+    }
+    if(r==AUDIO_OK){*snapshot=*m;*transition=*t;}
+    osal_irq_restore(k);return r;
+}
 static audio_result first_map_ready(binding *b)
 {
     if(b->map.fault)return b->map.fault;

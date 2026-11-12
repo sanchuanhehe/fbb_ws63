@@ -49,6 +49,48 @@ def _inside(row,instant):
     return start<0<start+row['span']
 
 
+def first_parent_evidence(expected,rows,shape_ok,identity,parent,history,first,events):
+    """Declared new evidence, never retroactive repair of a legacy FAIL.
+
+    One actual first-event witness plus the unchanged four-entry working tail.
+    The union must still cover EVERY revision1..latest without gaps. Six or
+    more revisions cannot be certified by this bounded facility alone.
+    """
+    version=expected.get('service_channel_first_parent_version',0)
+    valid=(type(version) is int and version in (0,1) and shape_ok)
+    if version!=1:return bool(valid and not rows),history
+    from analyze_control import native_sed_map
+    valid &= expected.get('service_channel_map_binding_version')==1 and len(rows)==1
+    if not valid:return False,history
+    pin=rows[0]
+    valid &= (pin['version']==1 and all(pin[k]==identity[k] for k in IDENTITY) and
+        pin['result']==pin['failed']==0 and pin['approved']==pin['settled']==1 and
+        pin['revision']==first['revision'] and pin['effective']==first['effective'] and
+        native_sed_map(bytes.fromhex(pin['new'])).hex()==first['selected']==first['live'])
+    valid &= (parent['result']==0 and 0<parent['count']==len(history)<=4 and
+        parent['count']==min(parent['latest'],4) and parent['truncated']==int(parent['latest']>4) and
+        [e['revision'] for e in history]==list(range(parent['latest']-parent['count']+1,parent['latest']+1)))
+    merged={e['revision']:e for e in history}
+    if pin['revision'] in merged:
+        other=merged[pin['revision']]
+        valid &= all(pin[k]==other[k] for k in ('revision','effective','old','new','approved','settled'))
+    else:merged[pin['revision']]=pin
+    union=sorted(merged.values(),key=lambda e:e['revision'])
+    def protocol(s):
+        raw=bytes.fromhex(s)
+        return not(raw[0]&1 or raw[2]&0x40 or raw[9]&0xc0) and int.from_bytes(raw,'little').bit_count()>=2
+    valid &= (0<len(union)==parent['latest']<=5 and
+        [e['revision'] for e in union]==list(range(1,parent['latest']+1)) and
+        all(e['version']==1 and all(e[k]==identity[k] for k in IDENTITY) and e['result']==e['failed']==0 and
+            e['approved'] in (0,1) and e['settled'] in (0,1) and protocol(e['old']) and protocol(e['new']) for e in union) and
+        all(e['approved']==e['settled']==1 for e in union[:-1]) and
+        all(a['new']==b['old'] and _delta(b['effective'],a['effective'])>0 for a,b in zip(union,union[1:])) and
+        all(e['revision'] in merged and merged[e['revision']]['effective']==e['effective'] and
+            merged[e['revision']]['approved']==merged[e['revision']]['settled']==1 and
+            native_sed_map(bytes.fromhex(merged[e['revision']]['new'])).hex()==e['selected']==e['live'] for e in events))
+    return bool(valid),union
+
+
 def clock_retry(data,expected,identity):
     rows,valid=_rows(data,'OPEN_CLOCK_RETRY',CLOCK_RETRY)
     version=expected.get('service_channel_clock_retry_version',0)
@@ -184,6 +226,7 @@ def board(data,expected):
         groups[tag],valid=_rows(data,tag,EVENT,(('selected',20),('live',20)));parse_ok &= valid
     ph,phvalid=_rows(data,'CHANNEL_PARENT_MAP_SCOPE',PARENT_HEADER)
     pr,prvalid=_rows(data,'PARENT_MAP_TRANSITION',PARENT_ROW,(('old',20),('new',20)))
+    pinned,pinvalid=_rows(data,'FIRST_PARENT_MAP',PARENT_ROW,(('old',20),('new',20)))
     parse_ok &= phvalid and prvalid
     bound,bvalid=_rows(data,'FIRST_MAP_BIND',BIND,(('map',20),))
     parse_ok &= bvalid
@@ -255,6 +298,15 @@ def board(data,expected):
         all(a['new']==b['old'] and _delta(b['effective'],a['effective'])>0 for a,b in zip(pr,pr[1:])) and
         all(r['revision'] in by_revision and by_revision[r['revision']]['effective']==r['effective'] and
             by_revision[r['revision']]['approved']==by_revision[r['revision']]['settled']==1 for r in all_rows))
+    evidence_transitions=pr
+    if 'service_channel_first_parent_version' in expected or pinned or not pinvalid:
+        result['legacy_parent_history_complete_at_retirement']=checks['parent_history_complete_at_retirement']
+        result['first_parent_witnesses']=pinned
+        checks['first_parent_witness'],evidence_transitions=first_parent_evidence(expected,pinned,pinvalid,h,parent,pr,f,all_rows)
+        if type(expected.get('service_channel_first_parent_version')) is int and expected['service_channel_first_parent_version']==1:
+            checks['parent_history_complete_at_retirement']=checks['first_parent_witness']
+            result['parent_history_semantics']='declared first-event witness plus unchanged working tail; complete contiguous union required'
+            result['parent_transitions']=evidence_transitions
     checks['first_map_binding']=(type(binding) is int and binding in (0,1) and (not bound if binding==0 else len(bound)==1))
     if binding==1 and len(bound)==1:
         lease=bound[0]
@@ -265,7 +317,7 @@ def board(data,expected):
             lease['begin']==f['begin'] and lease['begin_fine']==f['begin_fine'] and lease['span']==f['span'] and
             0<=lease['remote']<=MASK and 0<=lease['remote_fine']<125 and lease['ref']>0 and 0<=lease['age']<=100000)
         lease['observed_projection_shift_us']=_delta(f['remote'],lease['remote'])*125+f['remote_fine']-lease['remote_fine']
-    result['map_transition_overlap']=any(_inside(r,e['effective']) for r in all_rows for e in pr)
+    result['map_transition_overlap']=any(_inside(r,e['effective']) for r in all_rows for e in evidence_transitions)
     result['observation_complete']=all(checks.values()) and not result['map_transition_overlap']
     return result
 
@@ -335,7 +387,7 @@ def matrix(receipts,per_role=10):
                 flash_ok &= (all(type(v) is int and v==0 for v in (f['exit'],fm['flash_exit'],fm['reset_exit'])) and fm.get('timed_out',False) is False and
                     fm['serial']==sn and fm['entry']=='ws63-audio' and digest==f['image']==fm['image_sha256']==manifest['files']['ws63-audio-sign.bin']['sha256'])
                 flash_ok &= (type(e['node']) is int and type(manifest['control_node']) is int and e['node']==manifest['control_node'] and
-                    all(type(e.get(k,0)) is type(manifest.get(k,0)) and e.get(k,0)==manifest.get(k,0) for k in ('pcm_session_audit','service_channel_audit','service_channel_live_map_version','service_channel_map_binding_version','service_channel_clock_retry_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version')))
+                    all(type(e.get(k,0)) is type(manifest.get(k,0)) and e.get(k,0)==manifest.get(k,0) for k in ('pcm_session_audit','service_channel_audit','service_channel_live_map_version','service_channel_map_binding_version','service_channel_clock_retry_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_open_admission_version','service_channel_first_parent_version')))
                 role=boards[sn]['header']['role'] if boards[sn]['header'] else None
                 if role in (0,1):images[str(role)]=digest
                 input_hashes[sn]=dict(uart=x['inputs'][sn]['raw_sha256'],selected=x['inputs'][sn]['selected_sha256'],
