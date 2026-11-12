@@ -237,3 +237,59 @@ initial-map-refresh-matrix-independent-r1.json。执行工具不操作设备；�
 首事件屏障/正常刷新此次短测成功，不构成无限map历史、1h/24h或完整M0～M5保证。
 Host迟到、native RX错误、TX UNCONFIRMED、时延校准、native0x25/26/AUTO、安全、
 异常恢复及完整普通SLE仍未完成，原缓存/r1/2ms/credit/slot与验收门槛均未改。
+
+## 同源320B/10ms PCM两角色短测：图一致，PCM仍有独立未完成项
+
+20轮矩阵封存1240/1240项SHA核对通过，工具提交9ef2a119；之后才执行
+control-initial-map-refresh-pcm320-g{301,305}-20261113-r1。两轮均正常进程退出，
+独立map观察通过：首事件/首8/live/effective/whole span/后续变化/readback完整，
+初始准备和真实父timeline有据。POST_PARENT报告version2均确认parent实际退休，
+两端公开STOP/RELEASE成功，最终native TXPD/buffer/RX与公开池归零、credit2。
+不是用PCM收到一帧替代首事件证据，也没有为PCM另改无线或播放参数。
+
+每轮G正式提交300、T提交303，T另有1次无credit拒绝；全部603个已接受TX均
+programmed/returned/Host collected603，最终queued/inflight/done0。两轮合计1206
+安全退休，不能叫1206个空口成功。TX仍UNCONFIRMED，旧pcm_tx_success仍FAIL。
+
+|轮次|接收角色|正式正确回调|数字消费|STOP回调后取消|补零|
+|---|---|---:|---:|---:|---:|
+|G301/T305|G301|297|291|6|2|
+|G301/T305|T305|299|296|3|1|
+|G305/T301|G305|297|291|6|2|
+|G305/T301|T301|299|296|3|1|
+
+合计1192有效回调（381440B PCM）、1174消费、18回调后STOP取消，内容错误/
+重复/ISR应用回调/公开迟到/乱序/溢出均0；另有6次补零，不能计作接收成功。
+四端各1个原始native错误0x8081，位义及缺帧的一一对应未证实，不命名为CRC/MIC/
+flush或空口丢失。service push_failed/periodic expired均0，不代表其他Host等待/
+播放问题已修复；6次补零没有本轮完整逐帧归因，不用总数闭合替代证据。
+
+SOURCE_RUN实际生成首末间隔：G3012989799us、T3053029953us；交换后G3052989778us、
+T3013030032us，各自本机时钟、clock_errors0，generated分别300/304/300/304。
+这不是45s持续PCM。独立runtime_time_observation中source_well_formed为true；
+CONSUME_RETURN/RECEIVE_CACHE samples均0，联合observation_pass=false（未行使），
+不能从该空计数推导接收完成到消费延迟或端到端100ms通过。四端Host栈峰3368/8192B，
+仅是此短测路径的观测，不是完整安全/异常栈上界。
+
+两份原control-result仍为FAIL且未重写。实际失败项均为pcm_tx_success、
+pcm_ordering、pcm_deferred_trace、pcm_rx_ownership、pcm_source_policy；后四项
+须分开：前三种顺序检查仍假设旧pre-close输出；source_policy则要求实际生成
+时刻等于计划origin，不能当成输出布局问题。各自子检查仅emission_order、
+ordering、first_source失败，实际所有权分区/退休/计数检查通过。未来须显式版本
+修订契约并保留旧判据，不能把实际时间写成计划时间或仅改验收器抹掉FAIL。
+
+initial-map-refresh-pcm320-review-r1.json保留逐板原结果、SHA、正式计数、TX ledger、
+RX分账及SOURCE_RUN；独立重放analyze_control(write_result=False)与原JSON一致。
+本阶段只证明最新候选在两角色经正式应用接口交付了正确320B PCM，并且图与资源
+门槛通过，不证明99.9%、1h/24h、校准E2E、加密/恢复/完整普通SLE或AUTO完成。
+
+普通SSAP随后G301/T305、G305/T301各一轮45s完整观察，两份原control-result均PASS，
+只读analyze_control重放不改文件；它是基础发现/连接/服务事务及清理冒烟，不是
+完整普通SLE或第三方互通。SSAP构建initial-map版本0，保持未arm的原比较结果。
+四轮PCM/SSAP全部原始UART、两份PCM FAIL、固件/flash/reset元数据、manifest、
+命令及独立校验保存在initial-map-refresh-media-evidence-20261113-r1/index.json。
+软件与20轮矩阵索引也分别核对，复现使用原build命令、serial_flash、control_campaign、
+channel_map_evidence及analyze_control --read-only；serial_flash会烧录/复位，
+control_campaign会复位采集，其余上述命令不操作设备。
+下一步继续有版本的诊断/实际源时间契约、补零/原生缺口归因及既定协议工作；
+保留原判据FAIL，不靠扩大缓存、移动r1或改TX未知状态让总结果通过。

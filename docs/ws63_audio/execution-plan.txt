@@ -3281,3 +3281,13 @@ effective36400，G native ACK/settled、T accepted late均有证据，后续分�
 或重新构建同源六SDK。证据initial-map-refresh-matrix-evidence-20261113-r1，
 完整复现argv及校验见initial-parent-map-contract.md。45s为观察窗口，非持续
 媒体。先封存提交，再执行本候选320B/10ms两角色PCM；全部其他M0～M5仍ACTIVE。
+
+9ef2a119后同源320B/10ms双角色PCM均完成：首8/live图/正常STOP和RELEASE/资源
+检查PASS，1192正式正确回调、1174数字消费、18 STOP取消、6补零；1206 TX安全
+退休、credit归还，内容/重复/ISR错误0。生成首末约2.990～3.030s，非45s媒体。
+两份原总FAIL保留：TX UNCONFIRMED，旧诊断顺序及实际生成/计划origin判据仍
+不适配；不改实际时刻或仅放宽验收器。native原始0x8081四条、6补零逐帧原因
+未结案，消费时延ledger空，不能算99.9%/校准E2E通过。普通SSAP两角色各一轮
+基础冒烟及原结果只读重放PASS，不是完整SLE。media-evidence-20261113-r1保留
+四轮全部原始证据及命令；详initial-parent-map-contract.md。下一步继续正确
+时间/诊断契约、缺帧归因及既定协议/安全/恢复/AUTO/长测，不修改本次媒体参数。
