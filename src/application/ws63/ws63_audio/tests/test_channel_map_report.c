@@ -43,15 +43,22 @@ int main(void)
 {
     ws63_native_channel c={.state=WS63_CHANNEL_LINK_READY,.task=15,.generation=9,.epoch=7,.handle=1};
     assert(audio_channel_map_report(&c)==AUDIO_E_BUSY && !used);
+    assert(audio_channel_clock_retry_report(&c)==AUDIO_E_BUSY && !used);
     c.state=WS63_CHANNEL_CLOSED;c.native_retired=1;
     c.build.map_installation=3;
     in_irq=1;assert(audio_channel_map_report(&c)==AUDIO_E_CONTEXT && !used);in_irq=0;
+    in_irq=1;assert(audio_channel_clock_retry_report(&c)==AUDIO_E_CONTEXT && !used);in_irq=0;
     tid=9;assert(audio_channel_map_report(&c)==AUDIO_E_CONTEXT && !used);tid=15;
+    tid=9;assert(audio_channel_clock_retry_report(&c)==AUDIO_E_CONTEXT && !used);tid=15;
     const char *hex="0101b4be000050002e007d007d00010000000000002456341256341200f040011410270071024739ca850b11555555005555550001016807";
     uint8_t wire[56];for(unsigned i=0;i<56;i++){unsigned v=0;assert(sscanf(hex+2*i,"%2x",&v)==1);wire[i]=(uint8_t)v;}
     assert(audio_iob_wire_decode(AUDIO_IOB_ESTABLISH,wire,sizeof(wire),&c.wire)==AUDIO_OK);
     c.plan.config.first_map=(ws63_first_map){.generation=9,.valid=1,.head_revision=1,.revision=1,.instant=900,.local_begin={999,20},.span_us=6000};
     c.plan.config.reservation_ticks=46;c.plan.config.sed_map[0]=5;
+    c.clock_retry=(ws63_channel_clock_retry){.count=2,.first_us=100,.last_us=120,.deadline_us=1500,
+        .handle=1,.reference=88,.stage=3,.native_status=-1,.result=AUDIO_E_TIMEOUT};
+    assert(audio_channel_clock_retry_report(&c)==AUDIO_OK);
+    assert(strstr(output,"OPEN_CLOCK_RETRY version=1 parent=9 child=7 count=2 first_us=100 last_us=120 deadline_us=1500 handle=1 reference=88 stage=3 published=0 native_status=-1 result=-8 irq=0"));
     assert(audio_channel_map_report(&c)==AUDIO_OK);
     assert(strstr(output,"CHANNEL_MAP_SCOPE version=1 parent=9 child=7 role=0 handle=1 installation=3 result=0"));
     assert(strstr(output,"PLAN_MAP version=1 parent=9 child=7 role=0 handle=1 installation=3 anchor=48820 group=80 reservation=5750 map=05"));

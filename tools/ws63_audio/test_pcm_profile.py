@@ -15,6 +15,16 @@ from test_parent_update_evidence import capture
 
 
 class CycleTimeProfile(unittest.TestCase):
+    def test_clock_retry_revision_is_typed_paired_and_requires_map_owner(self):
+        p=dict(service_channel_audit=True,service_channel_live_map_version=1,
+            service_channel_map_binding_version=1,service_channel_clock_retry_version=1)
+        self.assertEqual(campaign_profile({'a':p,'b':dict(p)}),(10000,320,False))
+        for value in (0,2,True,'1',None):
+            with self.assertRaises(ValueError):campaign_profile({'a':p,'b':dict(p,service_channel_clock_retry_version=value)})
+        for key,value in (('service_channel_audit',False),('service_channel_map_binding_version',0)):
+            bad=dict(p,**{key:value})
+            with self.assertRaises(ValueError):campaign_profile({'a':bad,'b':dict(bad)})
+
     def test_controller_map_policy_two_is_paired_and_not_silently_mixed(self):
         p=dict(service_channel_audit=True,service_channel_live_map_version=1,service_channel_map_binding_version=1,
             service_channel_open_map_arbiter_version=2,service_channel_open_map_entry_version=2)

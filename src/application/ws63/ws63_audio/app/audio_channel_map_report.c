@@ -107,6 +107,17 @@ static audio_result map_report(const ws63_native_channel *c,int historical)
 }
 audio_result audio_channel_map_report(const ws63_native_channel *c)
 { return map_report(c,0); }
+audio_result audio_channel_clock_retry_report(const ws63_native_channel *c)
+{
+    if(!c || !c->generation || !c->epoch)return AUDIO_E_ARGUMENT;
+    if(osal_in_interrupt() || c->task!=osal_get_current_tid())return AUDIO_E_CONTEXT;
+    if(c->owned || (c->state!=WS63_CHANNEL_CLOSED && c->state!=WS63_CHANNEL_FAULTED))return AUDIO_E_BUSY;
+    const ws63_channel_clock_retry *q=&c->clock_retry;
+    osal_printk("[AUDIOCTRL] OPEN_CLOCK_RETRY version=1 parent=%u child=%u count=%u first_us=%llu last_us=%llu deadline_us=%llu handle=%u reference=%u stage=%u published=%u native_status=%d result=%d irq=0\r\n",
+        c->generation,c->epoch,q->count,(unsigned long long)q->first_us,(unsigned long long)q->last_us,
+        (unsigned long long)q->deadline_us,q->handle,q->reference,q->stage,q->published,q->native_status,q->result);
+    return AUDIO_OK;
+}
 audio_result audio_channel_map_fault_report(const ws63_native_channel *c,audio_result phase_result,
     const ws63_iob_rx_phase_stats *p)
 {

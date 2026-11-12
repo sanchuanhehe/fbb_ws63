@@ -15,6 +15,11 @@ audio_result ws63_native_iob_poll_budget(unsigned budget)
 { assert(budget==0);++control_calls;return AUDIO_OK; }
 #endif
 static audio_result parent_result,start_result,translate_result,stop_result;
+static ws63_iob_publication_observation publication;
+static audio_result construction_precheck;
+static unsigned installed,scheduled;
+static int native_status;
+static int64_t construction_time;
 static uint8_t precheck_mapping_change;
 static uint8_t terminal_flags=3;
 static audio_result terminal_result;
@@ -53,7 +58,10 @@ audio_result ws63_native_iob_start_into(const audio_iob_wire *w,const ws63_iob_p
     assert(!crypto);audio_result translated=ws63_native_iob_translate(w,p,now,plan);
     if(translated!=AUDIO_OK){*out=(ws63_native_iob_build){.handle=UINT16_MAX};return translated;}
     assert(w->first_sdu==320 && p->acb==1);++starts;
-    *out=(ws63_native_iob_build){.handle=3,.generation=11,.admission=start_result,.retained=(uint8_t)retain,.crypto_consumed=(uint8_t)crypto_consumed};
+    *out=(ws63_native_iob_build){.handle=3,.generation=11,.admission=start_result,.retained=(uint8_t)retain,.crypto_consumed=(uint8_t)crypto_consumed,
+        .publication=publication,.installed=(uint8_t)installed,.scheduler_called=(uint8_t)scheduled,.native_status=native_status,
+        .precheck={.result=construction_precheck}};
+    if(construction_time<0)now-=(uint64_t)-construction_time;else now+=(uint64_t)construction_time;
     if(precheck_mapping_change)out->precheck=(ws63_iob_reference_precheck){.result=AUDIO_E_STALE,
         .reason=precheck_mapping_change==2?WS63_REFERENCE_FIRST_MAP:WS63_REFERENCE_MAPPING,
         .expected_reference=127,.current_reference=128,.expected_fine=102,.projected_fine=101};
@@ -82,6 +90,8 @@ static void reset(ws63_native_channel *c)
     terminal_flags=3;terminal_result=AUDIO_OK;
     parent=(ws63_iob_parent){.acb=1,.reference={.generation=11},.peer={1,2,3,4,5,6}};
     parent_delay=reference_future=last_translate_time=0;check_projection=refresh_stamp=0;
+    memset(&publication,0,sizeof(publication));construction_precheck=AUDIO_OK;
+    installed=scheduled=0;native_status=0;construction_time=0;
 }
 static void open_ready(ws63_native_channel *c)
 {
@@ -89,8 +99,55 @@ static void open_ready(ws63_native_channel *c)
     assert(ws63_native_channel_poll(c)==AUDIO_E_BUSY && starts==1 && c->owned && c->state==WS63_CHANNEL_ACQUIRING);
     valid_frame=1;assert(ws63_native_channel_poll(c)==AUDIO_OK && c->state==WS63_CHANNEL_LINK_READY);
 }
+static void clock_retry_cases(void)
+{
+    for(unsigned bad=0;bad<13;bad++) {
+        ws63_native_channel c;reset(&c);
+        assert(ws63_native_channel_open(&c,1,&wire,&parent)==AUDIO_OK);
+        const uint64_t deadline=c.deadline_us;
+        start_result=AUDIO_E_TIMEOUT;installed=1;native_status=bad==0?31:-1;
+        publication=(ws63_iob_publication_observation){.checks=1,.stage=WS63_PUBLISH_CLOCK,.current_reference=77};
+        switch(bad) {
+        case 1:retain=1;break;
+        case 2:crypto_consumed=1;break;
+        case 3:scheduled=1;break;
+        case 4:publication.published=1;break;
+        case 5:publication.stage=WS63_PUBLISH_MAP;break;
+        case 6:construction_precheck=AUDIO_E_STALE;break;
+        case 7:native_status=0;break;
+        case 8:construction_time=(int64_t)(deadline-now);break;
+        case 9:construction_time=-1;break;
+        case 12:c.clock_retry.count=UINT32_MAX;break;
+        }
+        audio_result r=ws63_native_channel_poll(&c);
+        if(bad>=1 && bad<=9) {
+            assert(r==(bad==9?AUDIO_E_DATA:AUDIO_E_TIMEOUT) && c.state==WS63_CHANNEL_FAULTED &&
+                !c.clock_retry.count && c.owned==(bad==1));continue;
+        }
+        if(bad==12) {assert(r==AUDIO_E_RESOURCE && c.clock_retry.count==UINT32_MAX);continue;}
+        assert(r==AUDIO_E_BUSY && c.state==WS63_CHANNEL_OPENING && !c.owned && !c.fault &&
+            c.clock_retry.count==1 && c.clock_retry.result==AUDIO_E_TIMEOUT && c.clock_retry.reference==77 &&
+            c.clock_retry.stage==WS63_PUBLISH_CLOCK && c.clock_retry.native_status==native_status && c.clock_retry.handle==3 && c.clock_retry.first_us==now &&
+            c.clock_retry.deadline_us==deadline && c.deadline_us==deadline && c.build.admission==AUDIO_E_TIMEOUT);
+        if(bad==10) {
+            assert(ws63_native_channel_close(&c,1,0x16,1)==AUDIO_E_CANCELLED);
+            assert(ws63_native_channel_poll(&c)==AUDIO_E_CANCELLED && starts==1);continue;
+        }
+        if(bad==11) {
+            now=deadline;assert(ws63_native_channel_poll(&c)==AUDIO_E_TIMEOUT && starts==1);continue;
+        }
+        uint64_t first=c.clock_retry.first_us;++now;
+        assert(ws63_native_channel_poll(&c)==AUDIO_E_BUSY && c.clock_retry.count==2 &&
+            c.clock_retry.first_us==first && c.clock_retry.last_us==now);
+        start_result=AUDIO_OK;
+        assert(ws63_native_channel_poll(&c)==AUDIO_E_BUSY && c.owned && c.deadline_us==deadline);
+        valid_frame=1;assert(ws63_native_channel_poll(&c)==AUDIO_OK && c.clock_retry.count==2 &&
+            c.state==WS63_CHANNEL_LINK_READY && !c.fault && c.clock_retry.result==AUDIO_E_TIMEOUT);
+    }
+}
 int main(void)
 {
+    clock_retry_cases();
     ws63_native_channel c;reset(&c);
     assert(ws63_native_channel_open(&c,1,&wire,&parent)==AUDIO_OK);
     start_result=AUDIO_E_STALE;precheck_mapping_change=2;

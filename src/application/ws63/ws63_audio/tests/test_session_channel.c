@@ -3,6 +3,8 @@
 #define WS63_TEST_CUSTOM_IOB_STATS 1
 #define WS63_TEST_CUSTOM_LLCP_QUIESCENT 1
 #include "service_channel_stubs.h"
+audio_result audio_channel_clock_retry_report(const ws63_native_channel *c)
+{ assert(c && !irq && tid==15 && !c->owned);return AUDIO_OK; }
 #include <stdarg.h>
 #define AUDIO_SERVICE_CATALOG_H
 #define AUDIO_SERVICE_PROPERTIES_H

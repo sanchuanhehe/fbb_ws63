@@ -99,6 +99,30 @@ static audio_result ws63_native_channel_work(ws63_native_channel *c,uint64_t now
         c->parent=current;
         r=ws63_native_iob_start_into(&c->wire,&current,c->crypto_epoch,&c->plan,&c->build);
         c->preflight.result=r;
+        /* The pinned constructor has unwound its native env/LM before it
+         * reports retained0. A256-read CLOCK exhaustion before scheduling is
+         * retryable ONLY after that retirement, without a consumed key/IV.
+         * Never continue/reissue an MMIO request here or move the agreed wire
+         * instant. The next task poll rebuilds and rechecks the whole plan. */
+        const ws63_native_iob_build *b=&c->build;
+        if(r==AUDIO_E_TIMEOUT && !c->crypto_epoch && b->generation==c->generation && b->native_status!=0 &&
+           b->admission==AUDIO_E_TIMEOUT && b->installed && !b->scheduler_called &&
+           !b->retained && !b->crypto_consumed && b->handle!=UINT16_MAX && b->handle!=c->acb &&
+           b->precheck.result==AUDIO_OK && b->publication.checks==1 &&
+           b->publication.stage==WS63_PUBLISH_CLOCK && b->publication.reason==WS63_REFERENCE_OK &&
+           !b->publication.published) {
+            if(c->stop_requested)return failed(c,AUDIO_E_CANCELLED);
+            uint64_t ended=uapi_tcxo_get_us();
+            if(!ended || ended<c->preflight.sampled_us)return failed(c,AUDIO_E_DATA);
+            if(ended>=c->deadline_us)return failed(c,AUDIO_E_TIMEOUT);
+            ws63_channel_clock_retry *q=&c->clock_retry;
+            if(q->count==UINT32_MAX)return failed(c,AUDIO_E_RESOURCE);
+            if(!q->count)*q=(ws63_channel_clock_retry){.first_us=ended,.deadline_us=c->deadline_us,
+                .reference=b->publication.current_reference,.handle=b->handle,
+                .stage=(uint8_t)b->publication.stage,.published=b->publication.published,.result=r,.native_status=b->native_status};
+            ++q->count;q->last_us=ended;
+            return AUDIO_E_BUSY;
+        }
         /* Pure plan validation precedes an accepted parent/map transaction.
          * Do not turn an invalid/future reference into a map-wait retry. */
         if(r==AUDIO_E_STALE && !c->build.generation && !c->build.retained)return failed(c,r);

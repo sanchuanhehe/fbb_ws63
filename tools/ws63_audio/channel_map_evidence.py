@@ -18,6 +18,7 @@ IDENTITY='parent child role handle installation'.split()
 ARBITER='version parent child role handle installation result generation scope procedure serial held ended deferred restores fault started_us deadline_us released_us irq'.split()
 ENTRY='version parent child role handle installation generation scope serial calls held_calls irq_calls other_owner existing unavailable map_queued_held parent_table parent_state owner_tid caller_tid first_held_tid reason first_reason saturated irq'.split()
 ENTRY2=ENTRY[:ENTRY.index('parent_table')]+['event','destination']+ENTRY[ENTRY.index('parent_table'):]
+CLOCK_RETRY='version parent child count first_us last_us deadline_us handle reference stage published native_status result irq'.split()
 FAULT='version parent child role handle installation fault state retired owned phase_result phase_parent starts cancels counter_fault stage error valid scheduled event local fine expected irq'.split()
 REJECT='version parent child role handle installation observed revision effective remote remote_fine ref age selection_only'.split()
 RETIRED_FAULT='generation epoch fault native_fault owner_fault state native_retired native tx rx associated queued inflight rx_used txpd buffers tx_queued tx_inflight tx_done parent_alive irq'.split()
@@ -46,6 +47,25 @@ def _delta(a,b):
 def _inside(row,instant):
     start=_delta(row['remote'],instant)*125+row['remote_fine']
     return start<0<start+row['span']
+
+
+def clock_retry(data,expected,identity):
+    rows,valid=_rows(data,'OPEN_CLOCK_RETRY',CLOCK_RETRY)
+    version=expected.get('service_channel_clock_retry_version',0)
+    if type(version) is not int or version not in (0,1):return False,rows
+    if not version:return valid and not rows,rows
+    if not valid or len(rows)!=1 or not identity:return False,rows
+    q=rows[0]
+    ok=(q['version']==1 and q['parent']==identity['parent'] and q['child']==identity['child'] and
+        q['irq']==0 and 0<=q['count']<2**32-1)
+    if not q['count']:
+        ok &= all(q[k]==0 for k in 'first_us last_us deadline_us handle reference stage published native_status result'.split())
+    else:
+        ok &= (0<q['first_us']<=q['last_us']<q['deadline_us'] and
+            q['deadline_us']-q['first_us']<=1500000 and 0<=q['handle']<256 and
+            0<q['reference']<2**32 and q['stage']==3 and q['published']==0 and q['result']==-8 and
+            -(1<<31)<=q['native_status']<(1<<31) and q['native_status']!=0)
+    return bool(ok),rows
 
 
 def arbitration(data,expected,identity,normal):
@@ -121,6 +141,7 @@ def fault_board(data,expected):
     if not checks['exact_shapes']:
         result['classification']='FAIL/UNKNOWN: incomplete quiet fault evidence';return result
     f,r,b,p,h,history,ret=fs[0],rs[0],bs[0],ps[0],hs[0],ph[0],retired[0]
+    checks['publication_clock_retries'],result['clock_retries']=clock_retry(data,expected,f)
     checks['open_map_arbitration'],result['arbitration']=arbitration(data,expected,f,False)
     checks['declared_binding']=(type(expected.get('service_channel_map_binding_version')) is int and
         expected['service_channel_map_binding_version']==1 and expected.get('service_channel_audit') is True and
@@ -186,6 +207,7 @@ def board(data,expected):
         if not plans and len(legacy)==1:result['plan']=dict(map=legacy[0][5].decode(),wire=legacy[0][4].decode(),role=int(legacy[0][1]),legacy_ready_snapshot=True)
         return result
     h,p,f,c=hs[0],plans[0],first[0],current[0];all_rows=startup+current+before+changes
+    checks['publication_clock_retries'],result['clock_retries']=clock_retry(data,expected,h)
     checks['open_map_arbitration'],result['arbitration']=arbitration(data,expected,h,True)
     checks['bounded_complete_records']=(h['version']==1 and h['result']==h['fault']==h['overflow']==h['invalid']==h['saturated']==h['irq']==0 and
         h['capacity']==h['change_capacity']==h['startup']==8 and h['events']>=8 and len(startup)==8 and

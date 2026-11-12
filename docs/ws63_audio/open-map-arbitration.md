@@ -339,3 +339,6 @@ Controller真实入口身份及native队列协调、初始timeline publication�
 已缩小为publication CLOCK超时；尚无该角色首live通过，不能宣称10+10稳定性、
 整体map建链一致性或正式320B PCM通过。下一安全边界继续处理该失败，维持原
 deadline、所有权和已批准参数，不通过重复重跑挑成功样本。全goal仍ACTIVE。
+
+publication CLOCK退休后重试的接续实现、证据和边界见open-clock-retry.md；它不改变
+map策略或既有失败结论，不宣称已完成角色交换矩阵/PCM。

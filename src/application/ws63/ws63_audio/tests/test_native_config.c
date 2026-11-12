@@ -1141,6 +1141,11 @@ int main(void)
     stop(out.handle);guard_calls=0;guard_pre=AUDIO_E_STALE;called=scheduled;
     assert(ws63_native_iob_start_configured(input,&requested,&out)==AUDIO_E_STALE);
     assert(out.admission==AUDIO_E_STALE && !out.retained && !out.scheduler_called && scheduled==called && guard_calls==1);
+    guard_calls=0;guard_pre=AUDIO_E_TIMEOUT;
+    assert(ws63_native_iob_start_configured(input,&requested,&out)==AUDIO_E_TIMEOUT);
+    assert(out.admission==AUDIO_E_TIMEOUT && out.native_status==31 && out.installed &&
+        !out.retained && !out.crypto_consumed && !out.scheduler_called && !active[out.handle] &&
+        scheduled==called && guard_calls==1);
     guard_calls=0;guard_pre=AUDIO_OK;guard_post=AUDIO_E_TIMEOUT;
     assert(ws63_native_iob_start_configured(input,&requested,&out)==AUDIO_E_STATE);
     assert(out.admission==AUDIO_E_TIMEOUT && out.retained && out.scheduler_called && active[out.handle] && guard_calls==2);

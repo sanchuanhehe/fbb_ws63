@@ -1431,6 +1431,7 @@ __attribute__((noinline))
 #endif
 static void retired_detail_report(void)
 {
+    (void)audio_channel_clock_retry_report(&channel.native);
     audio_result maps=audio_channel_map_report(&channel.native);
     if(maps!=AUDIO_OK)osal_printk("[AUDIOCTRL] CHANNEL_MAP_UNAVAILABLE version=1 parent=%u child=%u result=%d irq=0\r\n",
         channel.generation,channel.native.epoch,maps);
@@ -1829,6 +1830,7 @@ audio_result audio_service_session_media_quiescent(uint32_t generation)
             channel.rx.initialized,owner.associated,owner.queued,owner.inflight,ns.used,
             ts.reserved_txpd,ts.reserved_buffers,ts.queued,ts.inflight,ts.completed);
         const ws63_native_iob_build *b=&channel.native.build;
+        (void)audio_channel_clock_retry_report(&channel.native);
         osal_printk("[AUDIOCTRL] CHANNEL_BUILD_RETIRED generation=%u epoch=%u native_status=%d admission=%d installed=%u scheduled=%u retained_at_return=%u crypto_consumed=%u irq=0\r\n",
             generation,channel.native.epoch,b->native_status,b->admission,b->installed,b->scheduler_called,b->retained,b->crypto_consumed);
         if(channel.native.native_retired && b->map_installation) {

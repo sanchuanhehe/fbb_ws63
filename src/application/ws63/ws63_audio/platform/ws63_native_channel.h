@@ -18,6 +18,16 @@ typedef struct {
     uint32_t checks,reference;
     audio_result result;
 } ws63_channel_preflight;
+/* First safely retired pre-publication CLOCK timeout, plus bounded aggregate.
+ * No raw hardware result/physical clock failure is inferred from this record. */
+typedef struct {
+    uint64_t first_us,last_us,deadline_us;
+    uint32_t count,reference;
+    audio_result result;
+    int native_status;
+    uint16_t handle;
+    uint8_t stage,published;
+} ws63_channel_clock_retry;
 typedef struct {
     ws63_channel_state state;
     long task;
@@ -33,6 +43,7 @@ typedef struct {
     ws63_native_iob_build build;
     ws63_native_iob_observation observation;
     ws63_channel_preflight preflight;
+    ws63_channel_clock_retry clock_retry;
     uint32_t reference_retries;
     ws63_iob_reference_precheck first_reference_retry;
 } ws63_native_channel;

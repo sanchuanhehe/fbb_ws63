@@ -3139,3 +3139,11 @@ AUTO/security/recovery/fullSLE/latency/longtests and fullM0-M5 remainACTIVE.
   retirement. No defer in this run; actual branch proof remains ca10935c.
   NewG305 CLOCK failure remains; no10+10/matrix or320PCM acceptance. Both
   runs/diagnosis retained in open-map-initial-hardware-evidence-20261113-r2.
+2026-11-13 publication CLOCK retry, base04d6ee2d:
+  Only plaintext, exact pre-scheduler CLOCK TIMEOUT, completed native unwind,
+  no retained/crypto ownership may retry the FULL plan on next Host poll.
+  Original wire/deadline and256poll budget unchanged; other faults remain.
+  Keep48B first-failure metadata+count; retired task output/typed version1.
+  Software410/411 ASan+UBSan,181 tools,twoSDK r2/315 equal inputs;OPEN2816B,
+  componentSRAM+48B. Earlier link/fixture failures retained. Hardware pending:
+  priorityG305/T301,thenrolemapmatrix; no320PCM/M0-M5 acceptance. Seeopen-clock-retry.md.

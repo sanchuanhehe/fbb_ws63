@@ -4580,3 +4580,10 @@ OPEN/map native queue arbitration (same build/capture tools)
   BEFORE acquiring the hold. Missing/pending data returns BUSY without native
   allocation or token consumption; original request deadline stays unchanged.
   No fixed wait/default effective instant. Same commands, no new device I/O.
+  service_channel_clock_retry_version1 additionally records bounded retired
+  OPEN_CLOCK_RETRY metadata. Only safely unwound plaintext pre-scheduler CLOCK
+  TIMEOUT may retry the full plan in a later Host poll/original deadline; no
+  larger latch poll budget, wire change, crypto reinstallation or unsafe free.
+  channel_map_evidence checks typed ownership/count/timestamps and preserves
+  old FAILs; retry records never supply missing live-map evidence. Same tools/
+  dependencies/device operations. Details: docs/ws63_audio/open-clock-retry.md.

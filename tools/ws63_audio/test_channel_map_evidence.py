@@ -45,6 +45,24 @@ def rejected():
 BINDING=dict(service_channel_audit=True,service_channel_live_map_version=1,service_channel_map_binding_version=1)
 
 class Evidence(unittest.TestCase):
+    def test_publication_clock_retry_evidence_never_supplies_live_map(self):
+        from channel_map_evidence import clock_retry
+        expected=dict(BINDING,service_channel_clock_retry_version=1)
+        identity=dict(parent=1,child=1)
+        line=b'[AUDIOCTRL] OPEN_CLOCK_RETRY version=1 parent=1 child=1 count=2 first_us=1000 last_us=1100 deadline_us=1501000 handle=1 reference=88 stage=3 published=0 native_status=-1 result=-8 irq=0\n'
+        self.assertTrue(clock_retry(line,expected,identity)[0])
+        self.assertFalse(clock_retry(line,{},identity)[0])
+        self.assertFalse(board(line,expected)['observation_complete'])
+        for old,new in ((b'child=1',b'child=2'),(b'count=2',b'count=4294967295'),(b'first_us=1000',b'first_us=0'),
+            (b'last_us=1100',b'last_us=1501000'),(b'last_us=1100',b'last_us=999'),(b'stage=3',b'stage=7'),
+            (b'result=-8',b'result=0'),(b'native_status=-1',b'native_status=0'),(b'published=0',b'published=1'),(b'irq=0',b'irq=1'),(b'reference=88',b'reference=0')):
+            self.assertFalse(clock_retry(line.replace(old,new),expected,identity)[0],old)
+        self.assertFalse(clock_retry(line+line,expected,identity)[0])
+        self.assertFalse(clock_retry(b'',expected,identity)[0])
+        zero=b'[AUDIOCTRL] OPEN_CLOCK_RETRY version=1 parent=1 child=1 count=0 first_us=0 last_us=0 deadline_us=0 handle=0 reference=0 stage=0 published=0 native_status=0 result=0 irq=0\n'
+        self.assertTrue(clock_retry(zero,expected,identity)[0])
+        self.assertFalse(clock_retry(zero.replace(b'reference=0',b'reference=1'),expected,identity)[0])
+
     def test_controller_policy_requires_exact_native_frame_and_binding(self):
         from channel_map_evidence import arbitration
         ident='parent=1 child=1 role=0 handle=3 installation=9'
