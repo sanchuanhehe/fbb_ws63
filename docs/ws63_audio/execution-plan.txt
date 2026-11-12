@@ -3166,3 +3166,13 @@ AUTO/security/recovery/fullSLE/latency/longtests and fullM0-M5 remainACTIVE.
   Archiveopen-clock-retry-matrix-evidence-20261113-r1. EmptyISO gate met for
   candidate; PCM source0s,not E2E/fullgoal/CLOCK branch or initial-map generality.
   Nextflash prepared320B10ms formalPCM,thenordinarySLE;retain all oldFAILs.
+  Latest320 baseline roles ACTUALLY RUN aftermapgate,both originalFAIL:
+  G301/T305 formal599 callbacks/590consume,contentbad/duplicate0,TX604safe
+  retired/credit2; Gop5RELEASE TIMEOUT,historyrev5/count4truncated =>fullmap
+  evidence incomplete. TCRC4valid; Gsample/actualsource-span not exported.
+  G305/T301 earlierop2ENABLE TIMEOUT,zeroPCM/nativebuild. Postterminal SRAM
+  seesLLCPalreadycleared,soinitialmap wait reason UNKNOWN; do not infer from0.
+  Keep oldFAILs/TXUNCONFIRMED/E2Eunknown,source-window distinction. Next retain
+  preclose admission evidence,move retired print past actual RELEASE/SSAP idle,
+  and preserve bounded initial/event map evidence separately. No threshold/
+  cache/r1/credit/radio tuning. Details:map-regression-builds.md;goalACTIVE.
