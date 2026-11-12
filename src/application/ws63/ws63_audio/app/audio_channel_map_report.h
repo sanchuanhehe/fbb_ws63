@@ -2,6 +2,20 @@
 #define AUDIO_CHANNEL_MAP_REPORT_H
 #include "ws63_native_channel.h"
 #include "ws63_service_channel.h"
+/* Owner-task value snapshot at actual media retirement, before delayed output
+ * lets the live parent timeline advance. Same four rows, never admission or
+ * an expanded working history. Explicit capture result survives failure. */
+typedef struct {
+    uint64_t captured_us;
+    uint32_t generation,epoch,installation,latest;
+    long task;
+    audio_result result;
+    uint8_t captured,count,truncated;
+    ws63_native_map_snapshot maps[AUDIO_MAP_HISTORY];
+    audio_map_transition transitions[AUDIO_MAP_HISTORY];
+} audio_channel_parent_snapshot;
+audio_result audio_channel_map_capture(const ws63_native_channel *,audio_channel_parent_snapshot *);
+audio_result audio_channel_map_report_saved(const ws63_native_channel *,const audio_channel_parent_snapshot *);
 /* Named first-wait/terminal OPEN metadata. Task-only, after resources/work
  * retire; no live Controller read, allocation or cleanup. Fault outlet uses
  * it before LLCP close. Normal hot RELEASE output is deliberately unchanged. */

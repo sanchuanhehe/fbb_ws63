@@ -3,8 +3,9 @@
 #define WS63_TEST_CUSTOM_IOB_STATS 1
 #define WS63_TEST_CUSTOM_LLCP_QUIESCENT 1
 #include "service_channel_stubs.h"
+static unsigned clock_reports;
 audio_result audio_channel_clock_retry_report(const ws63_native_channel *c)
-{ assert(c && !irq && tid==15 && !c->owned);return AUDIO_OK; }
+{ assert(c && !irq && tid==15 && !c->owned);++clock_reports;return AUDIO_OK; }
 audio_result audio_channel_open_admission_report(ws63_service_channel *s)
 { assert(s && !irq && tid==15 && !s->native.owned && !s->bound);return AUDIO_OK; }
 #include <stdarg.h>
@@ -18,6 +19,16 @@ int osal_printk(const char *,...);
 /* Report serialization/native rows have their own real implementation test. */
 audio_result audio_channel_map_report(const ws63_native_channel *c)
 { assert(c==&channel.native && !irq && tid==15);return AUDIO_OK; }
+static unsigned saved_map_reports,parent_map_captures;
+audio_result audio_channel_map_capture(const ws63_native_channel *c,audio_channel_parent_snapshot *s)
+{
+    assert(c==&channel.native && !irq && tid==15 && c->state==WS63_CHANNEL_CLOSED && !c->owned);
+    ++parent_map_captures;*s=(audio_channel_parent_snapshot){.captured=1,.captured_us=now,
+        .generation=c->generation,.epoch=c->epoch,.installation=c->build.map_installation,.task=15};return AUDIO_OK;
+}
+audio_result audio_channel_map_report_saved(const ws63_native_channel *c,const audio_channel_parent_snapshot *s)
+{assert(c==&channel.native && !irq && tid==15 && s->captured && s->generation==c->generation && s->epoch==c->epoch);
+ ++saved_map_reports;return AUDIO_OK;}
 static unsigned fault_map_reports;
 static unsigned transport_calls,source_phase_calls;
 static unsigned radio_reports,radio_delivery_reports,phase_reads,ledger_reports,error_reports;
@@ -39,6 +50,16 @@ static unsigned response_reserved,response_sent;
 static audio_result reserve_result=AUDIO_OK;
 static uint8_t final_response[8];static uint16_t final_length;
 static audio_ssap server;
+#if defined(WS63_AUDIO_PCM_SESSION) && !defined(WS63_AUDIO_PCM_COLD_CONTROL)
+static audio_result local_idle_result=AUDIO_OK;
+static unsigned idle_reads;
+audio_result ws63_native_ssap_local_idle(uint16_t lcid,uint32_t g)
+{
+    assert(lcid==4 && g==owner.generation && !irq && tid==15);++idle_reads;
+    if(local_idle_result!=AUDIO_OK)return local_idle_result;
+    return server.tx_count || server.rx_count || server.pending || server.peer_pending || server.deferred_serial?AUDIO_E_BUSY:AUDIO_OK;
+}
+#endif
 static unsigned wire_responses;
 static uint8_t wire_response[16];static uint16_t wire_length;
 static int server_task(void *u) { (void)u;return !irq && tid==15; }
@@ -618,11 +639,24 @@ int main(void)
     audio_service_session_complete(1,33,AUDIO_OK,0,released,sizeof(released));
     assert(audio_service_session_remote_result()==AUDIO_OK && !audio_service_session_channel_retired());
     retired=1;assert(audio_service_session_channel_poll()==AUDIO_OK && audio_service_session_channel_retired());
+#ifndef WS63_AUDIO_PCM_SESSION
     assert(reported_radio && radio_reports==1 && radio_delivery_reports==1);
     assert(reported_ledger && ledger_reports==1 && error_reports==1);
+#else
+    assert(!reported_radio && !reported_ledger && !radio_reports && !ledger_reports);
+    assert(audio_service_session_reports_flush(1)==AUDIO_E_BUSY); /* APs not yet released */
+#endif
     assert(channel.rx_totals.epochs==2 && channel.rx_totals.accepted==2 && channel.rx_totals.delivered==2 && !channel.rx_epoch_active);
     assert(!audio_service_session_channel_released() && !owner.channel_fault);
     assert(audio_service_session_local(AUDIO_AS_RELEASE)==AUDIO_OK && audio_service_session_channel_released());
+#ifdef WS63_AUDIO_PCM_SESSION
+    unsigned before_reports=saved_map_reports;
+    local_idle_result=AUDIO_E_BUSY;assert(audio_service_session_reports_flush(1)==AUDIO_E_BUSY && saved_map_reports==before_reports);
+    local_idle_result=AUDIO_OK;assert(audio_service_session_reports_flush(1)==AUDIO_OK && saved_map_reports==before_reports+1);
+    assert(audio_service_session_reports_flush(1)==AUDIO_OK && saved_map_reports==before_reports+1);
+    unsigned clock_once=clock_reports;clock_retry_report_once();assert(clock_reports==clock_once);
+    assert(radio_reports==1 && ledger_reports==1 && error_reports==1);
+#endif
     assert(audio_service_session_reuse(1)==AUDIO_OK);
     assert(audio_service_session_reuse(2)==AUDIO_E_STALE);
 #define REUSE_BUSY(field,value) do { \
@@ -700,6 +734,9 @@ int main(void)
     assert(audio_service_session_channel_poll()==AUDIO_E_BUSY); /* idle native owner; reply still progresses */
     assert(response_sent==replies_before+1 && !deferred.active && final_length==sizeof(released));
     assert(!memcmp(final_response,released,sizeof(released)));server_flush();
+#ifdef WS63_AUDIO_PCM_SESSION
+    assert(audio_service_session_reports_flush(1)==AUDIO_OK);
+#endif
     assert(audio_service_session_channel_released() && radio_reports==2 && radio_delivery_reports==2 &&
         ledger_reports==2 && error_reports==2);
     assert(audio_service_session_follow(1,0)==AUDIO_OK); /* retain the original non-follow fault regression */

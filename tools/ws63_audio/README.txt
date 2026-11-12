@@ -1,3 +1,23 @@
+Default PCM retired report lifecycle (typed version1)
+----------------------------------------------------
+Default non-cold-control PCM now holds raw/radio/ledger/map bulk output until
+public RELEASE completed and the existing released-AP/media + native SSAP
+local-idle fence succeeds. Response acceptance alone is insufficient. Original
+2s deadlines remain; reports neither finish protocol work nor return credit.
+Capture the unchanged four parent-map rows atomically at actual media retirement
+into a task-owned value object, before delaying output; no new working history
+or PCM queue. Clock-retry output is once per parent/native epoch across normal
+and later fault outlets. Cold-control retains its own stronger journal outlet.
+Build manifests declare pcm_retired_report_version=1. The existing read-only
+channel_map_evidence.py RUN checks actual public completion before the bulk
+rows and one RETIRED_DETAIL_SCOPE with identity, capture/print time, idle/release,
+map result and omission count. Missing, duplicate, bad-clock or dropped evidence
+still fails. Long print wall time after completion is not the operation latency
+and does not prove calibrated E2E, bounded Host response or PCM acceptance.
+Inputs/dependencies/JSON stdout and device effects are unchanged: offline tools
+do not flash/reset or rewrite results; existing flash/campaign tools do operate
+devices. Details: docs/ws63_audio/retired-report-lifecycle.md.
+
 First-event parent-map witness (declared version1)
 ------------------------------------------------
 Configured-channel builds now retain one exact accepted native snapshot and

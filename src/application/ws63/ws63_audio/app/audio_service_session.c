@@ -247,6 +247,26 @@ audio_result audio_service_session_parent_align(uint32_t generation,uint32_t epo
 #endif
 }
 static uint8_t remote_opcode,was_ready,reported_retired,reported_raw,reported_radio,reported_ledger,reported_fault_retired;
+static uint8_t reported_clock_retry,reported_details;
+#if defined(WS63_AUDIO_PCM_SESSION) && !defined(WS63_AUDIO_PCM_COLD_CONTROL)
+static audio_channel_parent_snapshot retired_parent_maps;
+static uint8_t normal_reports_released;
+static uint32_t report_dropped;
+static audio_result report_map_result;
+#endif
+static void clock_retry_report_once(void)
+{
+    if(!reported_clock_retry && audio_channel_clock_retry_report(&channel.native)==AUDIO_OK)reported_clock_retry=1;
+}
+static int normal_output_held(void)
+{
+#if defined(WS63_AUDIO_PCM_SESSION) && !defined(WS63_AUDIO_PCM_COLD_CONTROL)
+    return channel.media_enabled && !normal_reports_released && !channel.fault &&
+        !channel.native.fault && !owner.channel_fault;
+#else
+    return 0;
+#endif
+}
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
 /* Single-session diagnostic fixture. Do not block the Host/control response
  * with payload/window dumps between native retirement and public RELEASE. */
@@ -579,6 +599,10 @@ audio_result audio_service_session_channel_bind(uint16_t acb,uint8_t role)
         memset(&parameter_exercise,0,sizeof(parameter_exercise));
 #endif
         was_ready=reported_retired=reported_raw=reported_radio=reported_ledger=reported_fault_retired=remote_opcode=0;
+        reported_clock_retry=reported_details=0;
+#if defined(WS63_AUDIO_PCM_SESSION) && !defined(WS63_AUDIO_PCM_COLD_CONTROL)
+        memset(&retired_parent_maps,0,sizeof(retired_parent_maps));normal_reports_released=0;report_dropped=0;
+#endif
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
         timing_reports_released=0;
 #endif
@@ -617,6 +641,7 @@ static ws63_iob_rx_phase_stats phase;
 static __attribute__((noinline)) void tx_ledger_report(void);
 static __attribute__((noinline)) void raw_report_once(void)
 {
+    if(normal_output_held())return;
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
     if(!timing_reports_released)return;
 #endif
@@ -674,6 +699,7 @@ static __attribute__((noinline)) void rx_identity_report(void)
 }
 static void ledger_report_once(void)
 {
+    if(normal_output_held())return;
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
     if(!timing_reports_released)return;
 #endif
@@ -682,6 +708,7 @@ static void ledger_report_once(void)
 }
 static __attribute__((noinline)) void radio_report_if_quiet(void)
 {
+    if(normal_output_held())return;
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
     if(!timing_reports_released)return;
 #endif
@@ -1424,15 +1451,23 @@ static __attribute__((noinline)) void receive_admission_report(void)
             (unsigned long long)p->stop_after_us,p->timed,p->ready,p->status,p->kind);
     }
 }
-/* Large observation groups run only after the original release response has
- * had normal Host progress. Legacy builds retain their historical timing. */
+/* Never use these reports to complete RELEASE. The normal PCM outlet waits
+ * for the public completion and actual local control-idle fence below. */
 #ifdef WS63_AUDIO_PCM_COLD_CONTROL
 __attribute__((noinline))
 #endif
 static void retired_detail_report(void)
 {
-    (void)audio_channel_clock_retry_report(&channel.native);
-    audio_result maps=audio_channel_map_report(&channel.native);
+    if(reported_details)return;
+    reported_details=1;clock_retry_report_once();
+    audio_result maps;
+#if defined(WS63_AUDIO_PCM_SESSION) && !defined(WS63_AUDIO_PCM_COLD_CONTROL)
+    if(channel.media_enabled)maps=audio_channel_map_report_saved(&channel.native,&retired_parent_maps);
+    else maps=audio_channel_map_report(&channel.native);
+    report_map_result=maps;
+#else
+    maps=audio_channel_map_report(&channel.native);
+#endif
     if(maps!=AUDIO_OK)osal_printk("[AUDIOCTRL] CHANNEL_MAP_UNAVAILABLE version=1 parent=%u child=%u result=%d irq=0\r\n",
         channel.generation,channel.native.epoch,maps);
 #ifdef WS63_AUDIO_PCM_RX_ENTRY
@@ -1492,6 +1527,11 @@ audio_result audio_service_session_channel_poll(void)
     if(channel.native.epoch && channel.native.epoch!=report_channel_epoch) {
         report_channel_epoch=channel.native.epoch;
         was_ready=reported_retired=reported_raw=reported_radio=reported_ledger=reported_fault_retired=0;
+        reported_clock_retry=reported_details=0;
+#if defined(WS63_AUDIO_PCM_SESSION) && !defined(WS63_AUDIO_PCM_COLD_CONTROL)
+        if(retired_parent_maps.captured && !normal_reports_released && report_dropped!=UINT32_MAX)++report_dropped;
+        memset(&retired_parent_maps,0,sizeof(retired_parent_maps));normal_reports_released=0;
+#endif
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
         timing_reports_released=0;
 #endif
@@ -1512,6 +1552,9 @@ audio_result audio_service_session_channel_poll(void)
     if(was_ready && !reported_retired && channel.native.state==WS63_CHANNEL_CLOSED &&
        !channel.native.owned && !channel.tx_open && !channel.rx.initialized && !owner.associated && !owner.inflight && !owner.queued) {
         reported_retired=1;ws63_native_stats ns;ws63_native_iob_stats(&ns);
+#if defined(WS63_AUDIO_PCM_SESSION) && !defined(WS63_AUDIO_PCM_COLD_CONTROL)
+        if(channel.media_enabled)(void)audio_channel_map_capture(&channel.native,&retired_parent_maps);
+#endif
         /* Host owner only; snapshot API has no callback. */
         static ws63_native_tx_stats ts;ws63_native_tx_stats_get(&ts);
         osal_printk("[AUDIOCTRL] SERVICE_CHANNEL_RETIRED generation=%u fault=%d owner_fault=%d native=%u tx=%u rx=%u associated=%u queued=%u inflight=%u term_queued=%u term_ack=%u term_rx=%u term_failed=%u rx_used=%u txpd=%u buffers=%u irq=%d\r\n",
@@ -1519,7 +1562,7 @@ audio_result audio_service_session_channel_poll(void)
             channel.rx.initialized,owner.associated,owner.queued,owner.inflight,ns.terminate_queued,
             ns.terminate_acked,ns.terminate_received,ns.terminate_failed,ns.used,ts.reserved_txpd,ts.reserved_buffers,osal_in_interrupt());
 #ifndef WS63_AUDIO_PCM_COLD_CONTROL
-        retired_detail_report();
+        if(!normal_output_held())retired_detail_report();
 #endif
     }
     if(follow.epoch && deferred.active && !follow.fault && uapi_tcxo_get_us()>=follow.deadline) {
@@ -1569,7 +1612,7 @@ int audio_service_session_channel_retired(void)
 int audio_service_session_channel_released(void)
 { return audio_service_session_channel_retired() && !owner.ap[0].present && !owner.ap[1].present; }
 
-#ifdef WS63_AUDIO_PCM_COLD_CONTROL
+#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_SESSION)
 audio_result audio_service_session_report_ready(uint32_t generation)
 {
     if(osal_in_interrupt() || channel.task!=osal_get_current_tid() || channel.busy ||
@@ -1587,6 +1630,33 @@ audio_result audio_service_session_report_ready(uint32_t generation)
     return ws63_native_ssap_local_idle(peer.lcid,generation);
 }
 #endif
+audio_result audio_service_session_reports_flush(uint32_t generation)
+{
+#if defined(WS63_AUDIO_PCM_SESSION) && !defined(WS63_AUDIO_PCM_COLD_CONTROL)
+    if(osal_in_interrupt() || channel.task!=osal_get_current_tid() || channel.busy ||
+       channel.native.polling || channel.rx.busy)return AUDIO_E_CONTEXT;
+    if(!generation || channel.generation!=generation || owner.generation!=generation ||
+       report_channel_epoch!=channel.native.epoch)return AUDIO_E_STALE;
+    if(!channel.media_enabled)return AUDIO_E_STATE;
+    audio_result quiet=audio_service_session_report_ready(generation);
+    if(quiet!=AUDIO_OK)return quiet; /* accepted response is not an idle queue */
+    if(normal_reports_released)return AUDIO_OK;
+    normal_reports_released=1;
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+    timing_reports_released=1;
+#endif
+    uint64_t begin=uapi_tcxo_get_us();
+    raw_report_once();radio_report_if_quiet();retired_detail_report();
+    uint64_t end=uapi_tcxo_get_us();
+    osal_printk("[AUDIOCTRL] RETIRED_DETAIL_SCOPE version=1 parent=%u child=%u role=%u handle=%u installation=%u captured_us=%llu begin_us=%llu end_us=%llu parent_result=%d map_result=%d dropped=%u released=1 idle=1 irq=0\r\n",
+        generation,channel.native.epoch,channel.role,channel.native.handle,channel.native.build.map_installation,
+        (unsigned long long)retired_parent_maps.captured_us,(unsigned long long)begin,(unsigned long long)end,
+        retired_parent_maps.result,report_map_result,report_dropped);
+    return AUDIO_OK; /* observation errors do not rewrite operation results */
+#else
+    (void)generation;return AUDIO_E_UNSUPPORTED;
+#endif
+}
 static audio_result channel_request(uint8_t op,int local,const audio_pcm_format *f,uint8_t p[160],size_t *length)
 {
     if(op==AUDIO_AS_START) { p[0]=op;p[1]=1;p[2]=2;*length=3;return AUDIO_OK; }
@@ -1831,7 +1901,7 @@ audio_result audio_service_session_media_quiescent(uint32_t generation)
             ts.reserved_txpd,ts.reserved_buffers,ts.queued,ts.inflight,ts.completed);
         const ws63_native_iob_build *b=&channel.native.build;
         (void)audio_channel_open_admission_report(&channel);
-        (void)audio_channel_clock_retry_report(&channel.native);
+        clock_retry_report_once();
         osal_printk("[AUDIOCTRL] CHANNEL_BUILD_RETIRED generation=%u epoch=%u native_status=%d admission=%d installed=%u scheduled=%u retained_at_return=%u crypto_consumed=%u irq=0\r\n",
             generation,channel.native.epoch,b->native_status,b->admission,b->installed,b->scheduler_called,b->retained,b->crypto_consumed);
         if(channel.native.native_retired && b->map_installation) {

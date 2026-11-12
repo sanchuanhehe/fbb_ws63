@@ -7,19 +7,23 @@
 static char output[32768];static size_t used;static int in_irq;static long tid=15;
 static unsigned historical_reads,live_reads;
 static uint8_t arb_end=1;
+static unsigned irq_depth,map_reads_disabled;
+unsigned osal_irq_lock(void){return irq_depth++;}
+void osal_irq_restore(unsigned key){assert(irq_depth==key+1u);irq_depth=key;}
+uint64_t uapi_tcxo_get_us(void){return 2000;}
 audio_result ws63_native_llcp_open_map_read(uint16_t a,uint32_t g,ws63_open_map_status *o)
 {assert(!in_irq && tid==15 && a==0 && g==9);*o=(ws63_open_map_status){.generation=g,.scope=7,.serial=4,.procedure=1,
     .deferred=1,.restores=arb_end==1,.ended=arb_end,.started_us=1000,.deadline_us=2000000,.released_us=1400};return AUDIO_OK;}
 int osal_in_interrupt(void){return in_irq;}
 long osal_get_current_tid(void){return tid;}
 audio_result ws63_native_llcp_map_snapshot(uint16_t a,uint32_t g,ws63_native_map_snapshot *m)
-{assert(a==0 && g==9);++live_reads;*m=(ws63_native_map_snapshot){.generation=g,.revision=1,.instant=900,.late=1,.approved=1};return AUDIO_OK;}
+{assert(a==0 && g==9 && !map_reads_disabled);++live_reads;*m=(ws63_native_map_snapshot){.generation=g,.revision=1,.instant=900,.late=1,.approved=1};return AUDIO_OK;}
 audio_result ws63_native_llcp_map_revision(uint16_t a,uint32_t g,uint32_t rev,ws63_native_map_snapshot *m)
 {assert(rev==1);return ws63_native_llcp_map_snapshot(a,g,m);}
 audio_result ws63_native_llcp_map_transition(uint16_t a,uint32_t g,uint32_t rev,audio_map_transition *t)
 {assert(a==0 && g==9 && rev==1);*t=(audio_map_transition){.revision=1,.instant=900,.approved=1,.settled=1};return AUDIO_OK;}
 audio_result ws63_native_llcp_map_retained(uint16_t a,uint32_t g,uint32_t rev,ws63_native_map_snapshot *m,audio_map_transition *t)
-{assert(!in_irq && tid==15 && a==0 && g==9 && rev<=1);++historical_reads;
+{assert(!in_irq && tid==15 && a==0 && g==9 && rev<=1 && !map_reads_disabled);++historical_reads;
  *m=(ws63_native_map_snapshot){.generation=g,.revision=1,.instant=900,.late=1,.approved=1};
  if(rev){assert(t);*t=(audio_map_transition){.revision=1,.instant=900,.approved=1,.settled=1};}return AUDIO_OK;}
 int osal_printk(const char *fmt,...)
@@ -107,5 +111,20 @@ int main(void)
     assert(strstr(output,"OPEN_ADMISSION_SAMPLE version=1 parent=9 epoch=7 slot=1 stage=0 result=-8"));
     assert(strstr(output,"timeline_fault=-4") && strstr(output,"OPEN_ADMISSION_REFERENCE "));
     size_t once=used;assert(audio_channel_open_admission_report(&service)==AUDIO_OK && used==once);
+    static audio_channel_parent_snapshot saved;
+    c.state=WS63_CHANNEL_LINK_READY;
+    assert(audio_channel_map_capture(&c,&saved)==AUDIO_E_BUSY && !saved.captured);
+    c.state=WS63_CHANNEL_CLOSED;c.fault=AUDIO_OK;arb_end=1;
+    in_irq=1;assert(audio_channel_map_capture(&c,&saved)==AUDIO_E_CONTEXT && !saved.captured);in_irq=0;
+    assert(audio_channel_map_capture(&c,&saved)==AUDIO_OK && saved.captured && saved.count==1 && saved.latest==1 &&
+        saved.captured_us==2000 && saved.generation==9 && saved.epoch==7 && saved.installation==3);
+    unsigned captured_reads=historical_reads;map_reads_disabled=1;
+    assert(audio_channel_map_capture(&c,&saved)==AUDIO_OK && historical_reads==captured_reads);
+    used=0;output[0]=0;
+    assert(audio_channel_map_report_saved(&c,&saved)==AUDIO_OK && historical_reads==captured_reads);
+    assert(strstr(output,"CHANNEL_PARENT_MAP_SCOPE version=1 parent=9 child=7 role=0 handle=1 installation=3 result=0 latest=1 count=1 truncated=0"));
+    saved.installation=2;
+    assert(audio_channel_map_capture(&c,&saved)==AUDIO_E_STALE && saved.installation==2);
+    assert(audio_channel_map_report_saved(&c,&saved)==AUDIO_E_STALE);
     puts("Retired channel map report ownership and actual row serialization: PASS (modeled native getters)");return 0;
 }

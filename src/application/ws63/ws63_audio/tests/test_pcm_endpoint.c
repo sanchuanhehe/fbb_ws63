@@ -35,6 +35,14 @@ static long task_id=15;
 static uint32_t attached_parent=1;
 static unsigned rearm_calls,reenter,report_count,retired_lines,reported_reject_rows;
 static unsigned event_lines;
+static audio_result report_flush_result=AUDIO_OK;
+static unsigned report_flush_calls;
+audio_result audio_service_session_reports_flush(uint32_t parent)
+{
+    assert(parent==endpoint.parent_generation && task_id==15 && !osal_in_interrupt() &&
+        endpoint.phase==DONE && audio_get_state(endpoint.context)==AUDIO_DISCONNECTED);
+    ++report_flush_calls;return report_flush_result;
+}
 static audio_result source_origin_result;
 static unsigned source_origin_invalid;
 static unsigned long long reported_trace_origin;
@@ -161,6 +169,7 @@ static void init_for_parent(unsigned node,uint32_t parent)
     memset(reported_bytes,0,sizeof(reported_bytes));memset(reported_generations,0,sizeof(reported_generations));
 #endif
     deadline_active=deadline_stuck=deadline_at_calls=rearm_calls=reenter=report_count=retired_lines=reported_reject_rows=0;
+    report_flush_result=AUDIO_OK;report_flush_calls=0;
 #if !WS63_AUDIO_PCM_MULTI_CYCLES
     memset(&retired_reports,0,sizeof(retired_reports));
 #endif
@@ -465,7 +474,20 @@ static void application_stop(unsigned node)
     assert(endpoint.phase==(node==1?RELEASE:WAIT_RELEASE));
     if(node==1)assert(audio_pcm_endpoint_poll()==0);
     else assert(audio_request(&core,AUDIO_RELEASE,NULL)==AUDIO_OK);
-    assert(audio_poll(&core)==AUDIO_OK && audio_pcm_endpoint_poll()==1);
+    assert(audio_poll(&core)==AUDIO_OK);
+#ifndef WS63_AUDIO_PCM_COLD_CONTROL
+    uint64_t completed=endpoint.stop_finished;unsigned printed=report_count;
+    report_flush_result=AUDIO_E_BUSY;
+    assert(audio_pcm_endpoint_poll()==0 && !endpoint.reported && report_count==printed &&
+        !endpoint.fault && completed<due && endpoint.stop_due==due);
+    /* A completed operation stays completed while control TX drains. Printing
+     * is not allowed to extend the deadline or manufacture a late completion. */
+    clock_us=due+10000;
+    assert(audio_pcm_endpoint_poll()==0 && !endpoint.fault && endpoint.stop_finished==completed &&
+        endpoint.stop_due==due && !endpoint.reported && report_count==printed);
+    report_flush_result=AUDIO_OK;
+#endif
+    assert(audio_pcm_endpoint_poll()==1);
     assert(audio_pcm_endpoint_request_stop(clock_us)==AUDIO_OK);
     assert(!core.stats.tx_used && !core.stats.rx_used && core.stats.credits==2);
     assert(endpoint.submitted==1 && !endpoint.fault);

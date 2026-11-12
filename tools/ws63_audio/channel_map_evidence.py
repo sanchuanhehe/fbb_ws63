@@ -19,6 +19,7 @@ ARBITER='version parent child role handle installation result generation scope p
 ENTRY='version parent child role handle installation generation scope serial calls held_calls irq_calls other_owner existing unavailable map_queued_held parent_table parent_state owner_tid caller_tid first_held_tid reason first_reason saturated irq'.split()
 ENTRY2=ENTRY[:ENTRY.index('parent_table')]+['event','destination']+ENTRY[ENTRY.index('parent_table'):]
 CLOCK_RETRY='version parent child count first_us last_us deadline_us handle reference stage published native_status result irq'.split()
+REPORT_SCOPE='version parent child role handle installation captured_us begin_us end_us parent_result map_result dropped released idle irq'.split()
 FAULT='version parent child role handle installation fault state retired owned phase_result phase_parent starts cancels counter_fault stage error valid scheduled event local fine expected irq'.split()
 REJECT='version parent child role handle installation observed revision effective remote remote_fine ref age selection_only'.split()
 RETIRED_FAULT='generation epoch fault native_fault owner_fault state native_retired native tx rx associated queued inflight rx_used txpd buffers tx_queued tx_inflight tx_done parent_alive irq'.split()
@@ -47,6 +48,24 @@ def _delta(a,b):
 def _inside(row,instant):
     start=_delta(row['remote'],instant)*125+row['remote_fine']
     return start<0<start+row['span']
+
+
+def retired_report(data,expected,identity):
+    rows,valid=_rows(data,'RETIRED_DETAIL_SCOPE',REPORT_SCOPE)
+    version=expected.get('pcm_retired_report_version',0)
+    if type(version) is not int or version not in (0,1):return False,rows
+    if not version:return valid and not rows,rows
+    if (not valid or len(rows)!=1 or not identity or expected.get('pcm_session_audit') is not True or
+        expected.get('service_channel_audit') is not True or expected.get('pcm_cold_control_version',0)!=0):return False,rows
+    q=rows[0]
+    completed=list(re.finditer(rb'^\[AUDIOPCM\] EVENT type=0 op=5 result=0 state=0 sync=0 generation=([1-9]\d*) irq=0\r?\n',data,re.M))
+    tags=(b'[AUDIOPCM] TX_RAW_SCOPE ',b'[AUDIOPCM] RX_RADIO ',b'[AUDIOPCM] TX_LEDGER ',b'[AUDIOCTRL] CHANNEL_MAP_SCOPE ')
+    bulk=[m.start() for tag in tags for m in re.finditer(re.escape(tag),data)]
+    ok=(q['version']==1 and all(q[k]==identity[k] for k in IDENTITY) and
+        q['parent_result']==q['map_result']==q['dropped']==q['irq']==0 and q['released']==q['idle']==1 and
+        0<q['captured_us']<=q['begin_us']<=q['end_us']<2**64 and len(completed)>0 and bulk and
+        completed[-1].end()<=min(bulk) and max(bulk)<q['_at'])
+    return bool(ok),rows
 
 
 def first_parent_evidence(expected,rows,shape_ok,identity,parent,history,first,events):
@@ -251,6 +270,8 @@ def board(data,expected):
         return result
     h,p,f,c=hs[0],plans[0],first[0],current[0];all_rows=startup+current+before+changes
     checks['publication_clock_retries'],result['clock_retries']=clock_retry(data,expected,h)
+    if 'pcm_retired_report_version' in expected or b'RETIRED_DETAIL_SCOPE ' in data:
+        checks['retired_report_after_public_release'],result['retired_reports']=retired_report(data,expected,h)
     checks['open_map_arbitration'],result['arbitration']=arbitration(data,expected,h,True)
     checks['bounded_complete_records']=(h['version']==1 and h['result']==h['fault']==h['overflow']==h['invalid']==h['saturated']==h['irq']==0 and
         h['capacity']==h['change_capacity']==h['startup']==8 and h['events']>=8 and len(startup)==8 and
@@ -387,7 +408,7 @@ def matrix(receipts,per_role=10):
                 flash_ok &= (all(type(v) is int and v==0 for v in (f['exit'],fm['flash_exit'],fm['reset_exit'])) and fm.get('timed_out',False) is False and
                     fm['serial']==sn and fm['entry']=='ws63-audio' and digest==f['image']==fm['image_sha256']==manifest['files']['ws63-audio-sign.bin']['sha256'])
                 flash_ok &= (type(e['node']) is int and type(manifest['control_node']) is int and e['node']==manifest['control_node'] and
-                    all(type(e.get(k,0)) is type(manifest.get(k,0)) and e.get(k,0)==manifest.get(k,0) for k in ('pcm_session_audit','service_channel_audit','service_channel_live_map_version','service_channel_map_binding_version','service_channel_clock_retry_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_open_admission_version','service_channel_first_parent_version')))
+                    all(type(e.get(k,0)) is type(manifest.get(k,0)) and e.get(k,0)==manifest.get(k,0) for k in ('pcm_session_audit','service_channel_audit','service_channel_live_map_version','service_channel_map_binding_version','service_channel_clock_retry_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_open_admission_version','service_channel_first_parent_version','pcm_retired_report_version')))
                 role=boards[sn]['header']['role'] if boards[sn]['header'] else None
                 if role in (0,1):images[str(role)]=digest
                 input_hashes[sn]=dict(uart=x['inputs'][sn]['raw_sha256'],selected=x['inputs'][sn]['selected_sha256'],

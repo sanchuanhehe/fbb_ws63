@@ -1225,6 +1225,14 @@ __attribute__((noinline))
 static void report(void)
 {
     if(endpoint.reported)return;
+#ifndef WS63_AUDIO_PCM_COLD_CONTROL
+    if(!endpoint.fault) {
+        /* Public RELEASE must already have completed; a locally accepted
+         * SSAP response alone cannot authorize blocking observation output. */
+        if(endpoint.phase!=DONE || audio_get_state(endpoint.context)!=AUDIO_DISCONNECTED ||
+           audio_service_session_reports_flush(endpoint.parent_generation)!=AUDIO_OK)return;
+    }
+#endif
 #ifdef WS63_AUDIO_PCM_COLD_CONTROL
     if(!endpoint.fault && endpoint.journal_result==AUDIO_OK) {
         audio_result quiet=ws63_control_journal_flush(endpoint.parent_generation);

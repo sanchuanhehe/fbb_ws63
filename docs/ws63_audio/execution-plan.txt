@@ -3212,3 +3212,10 @@ AUTO/security/recovery/fullSLE/latency/longtests and fullM0-M5 remainACTIVE.
   reportlifecycle/onceoutput in isolation,keep2s/cache/r1/credit/radio fixed.
   Morethanboundedparenthistory,oldENABLE,sync/recovery/security/SLE/AUTO/M5
   stillincomplete;do not equate newmapproof with PCM/fullgoal success.
+  DefaultPCM retired-output candidate: hold raw/radio/ledger/map until actual
+  publicRELEASE and nativeSSAP localidle; freeze fourparent rows at mediaquiet,
+  no workinghistory/pool change. CLOCK_RETRY once per parent/nativeepoch across
+  normal/fault outlets. Deadlines/protocol/results unchanged;Coldcontrolkept.
+  Host410/411 ASan+UBSan,125tools,26legacyobjects unchanged;2SDK315inputs match,
+  selectedOPEN2816B,componentSRAM+456B. Softwarearchive retired-report-software-
+  evidence-20261113-r1. Hardwarepending;do not call RELEASE/root/fullgoal fixed.
