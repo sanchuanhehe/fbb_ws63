@@ -4520,3 +4520,20 @@ Configured-channel first-event map observation
   serial_flash/control_campaign for hardware (these overwrite app/reset devices).
   Dependencies: Python3; existing CMake/Clang/SDK for models/builds. See
   docs/ws63_audio/channel-map-startup.md for inputs, evidence and remaining gate.
+
+First-event map binding (same channel-map tools)
+  New configured builds additionally declare service_channel_map_binding_version1.
+  FIRST_MAP_BIND is compared to actual first event, plan, effective instant and
+  local reservation; undeclared or missing records fail the observer. Native
+  publication map failures are stage7/reason5, first-event rejection stage11,
+  post-native readback fault stage12. Old observers may report an unknown new
+  failure, never promote it to PASS. Old binding0 traces retain old semantics.
+  Existing channel_map_evidence/test_host/stack_audit and sle-control.json are
+  reused. No new device command: build/test/analyze are read-only; only existing
+  serial_flash/control_campaign flash/reset authorized devices. Strict first
+  OPEN currently rejects truncated4-entry parent history; no long-session or
+  recovery/AUTO capability follows from the version. See first-event-map-binding.md.
+  The final first-map gate also compares actual parent SED with the pinned
+  native protocol-map converter, so a T late record before set_map finishes
+  cannot authorize installation. Reference-retry counters exclude known map
+  barrier rejections. No 500ms/1s settling delay or fixed/all-channel map is used.

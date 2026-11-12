@@ -339,8 +339,8 @@ def linked_channel_edge(assembly,target,build=None):
         scope='selected direct or one shared-body call chain, not complete start/lifecycle proof')
 
 
-def linked_channel_owned_start(assembly,build=None):
-    return linked_channel_edge(assembly,'ws63_native_iob_start_owned',build)
+def linked_channel_owned_start(assembly,build=None,workspace=False):
+    return linked_channel_edge(assembly,'ws63_native_iob_start_into' if workspace else 'ws63_native_iob_start_owned',build)
 
 
 def due_priority_observation(data,parent,stream,due,after=None,before=None):

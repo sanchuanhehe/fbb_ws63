@@ -2,6 +2,7 @@
 #define WS63_NATIVE_IOB_CONFIG_H
 #include "ws63_rx_status.h"
 #include "ws63_audio.h"
+#include "ws63_native_map.h"
 
 /* PRIVATE, hash-pinned construction boundary, NOT standard ISO admission.
  * Explicit native ticks are 125us. Their mapping from standard first/second
@@ -28,7 +29,7 @@ typedef struct {
     uint8_t published,reason;
 } ws63_iob_publication_observation;
 enum { WS63_REFERENCE_OK=0,WS63_REFERENCE_PARENT=1,WS63_REFERENCE_ROLLBACK=2,
-    WS63_REFERENCE_PROJECT=3,WS63_REFERENCE_MAPPING=4 };
+    WS63_REFERENCE_PROJECT=3,WS63_REFERENCE_MAPPING=4,WS63_REFERENCE_FIRST_MAP=5 };
 typedef struct {
     uint32_t expected_reference,current_reference,expected_coarse,projected_coarse;
     uint16_t expected_fine,projected_fine;
@@ -36,7 +37,7 @@ typedef struct {
     uint8_t reason;
 } ws63_iob_reference_precheck;
 enum { WS63_PUBLISH_PARENT=1, WS63_PUBLISH_REFERENCE=2, WS63_PUBLISH_CLOCK=3,
-       WS63_PUBLISH_LEAD=4, WS63_PUBLISH_BIND=5, WS63_PUBLISH_COMPLETE=6 };
+       WS63_PUBLISH_LEAD=4, WS63_PUBLISH_BIND=5, WS63_PUBLISH_COMPLETE=6,WS63_PUBLISH_MAP=7 };
 typedef struct {
     uint32_t generation, shared_pid, shared_crc24;
     uint32_t crypto_epoch; /* 0 plaintext; private reserved parent transaction */
@@ -48,6 +49,7 @@ typedef struct {
     uint16_t parent_acb;
     ws63_native_iob_guard guard;
     void *guard_user;
+    ws63_first_map first_map;
 } ws63_native_iob_config;
 
 typedef struct {
@@ -163,7 +165,8 @@ audio_result ws63_native_iob_map_trace_read(uint16_t handle,uint32_t generation,
 enum {
     WS63_START_EVENT_MAP=1, WS63_START_OWNER=2, WS63_START_SYNC=3,
     WS63_START_TRACK_APPLY=4, WS63_START_EVENT_STEP=5, WS63_START_COARSE_PHASE=6,
-    WS63_START_MAP_INSTALL=7, WS63_START_COUNTER=8, WS63_START_INPUT=9, WS63_START_SECURITY=10
+    WS63_START_MAP_INSTALL=7, WS63_START_COUNTER=8, WS63_START_INPUT=9, WS63_START_SECURITY=10,
+    WS63_START_FIRST_MAP=11,WS63_START_POST_MAP=12
 };
 typedef struct {
     uint32_t stage;

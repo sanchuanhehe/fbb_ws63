@@ -669,6 +669,28 @@ static void map_records(void)
     assert(ws63_native_llcp_map_transition(1,1,2,&entry)==AUDIO_E_STALE && !memcmp(&entry,&unchanged,sizeof(entry)));
     irq=1;assert(ws63_native_llcp_map_transition(1,1,1,&entry)==AUDIO_E_CONTEXT);irq=0;
     tid=99;assert(ws63_native_llcp_map_transition(1,1,1,&entry)==AUDIO_E_CONTEXT);tid=15;
+    uint8_t saved_lm_map[10];memcpy(saved_lm_map,lm[0]+95,10);memcpy(lm[0]+95,next,10);
+    volatile uint16_t *parent_sed=(volatile uint16_t *)(ws63_test_em+g_em_comm_sed_offset+196u);
+    const unsigned map_words[5]={14,15,16,69,70};uint16_t saved_sed[5];uint8_t accepted_sed[10];
+    for(unsigned i=0;i<5;i++)saved_sed[i]=parent_sed[map_words[i]];
+    unsigned first_key=osal_irq_lock();lm_gle_acb_llcp_map_to_sed_map(next,accepted_sed);osal_irq_restore(first_key);
+    for(unsigned i=0;i<5;i++)parent_sed[map_words[i]]=(uint16_t)((uint16_t)accepted_sed[2*i]|((uint16_t)accepted_sed[2*i+1]<<8));
+
+    ws63_first_map first,first_canary;memset(&first_canary,0xa5,sizeof(first_canary));first=first_canary;
+    assert(ws63_native_llcp_first_map(1,1,(audio_radio_instant){900,0},125,&first)==AUDIO_OK &&
+        first.valid && first.generation==1 && first.head_revision==1 && first.revision==1 && first.instant==900 && first.span_us==125);
+    ws63_event_map actual={.revision=first.revision,.instant=first.instant};memcpy(actual.sed_map,first.sed_map,10);
+    irq=1;tid=99;assert(ws63_native_llcp_first_map_check(1,1,&first,&actual)==AUDIO_OK);tid=15;irq=0;
+    ws63_first_map refused=first_canary;
+    assert(ws63_native_llcp_first_map(1,2,(audio_radio_instant){900,0},125,&refused)==AUDIO_E_STALE && !memcmp(&refused,&first_canary,sizeof(refused)));
+    assert(ws63_native_llcp_first_map(1,1,(audio_radio_instant){899,124},2,&refused)==AUDIO_E_BUSY && !memcmp(&refused,&first_canary,sizeof(refused)));
+    assert(ws63_native_llcp_first_map(1,1,(audio_radio_instant){899,0},125,&refused)==AUDIO_E_STALE);
+    parent_sed[14]^=1;assert(ws63_native_llcp_first_map(1,1,(audio_radio_instant){900,0},125,&refused)==AUDIO_E_BUSY);
+    irq=1;assert(ws63_native_llcp_first_map_check(1,1,&first,&actual)==AUDIO_E_BUSY);irq=0;parent_sed[14]^=1;
+    map_pending=1;assert(ws63_native_llcp_first_map(1,1,(audio_radio_instant){900,0},125,&refused)==AUDIO_E_BUSY);
+    irq=1;assert(ws63_native_llcp_first_map_check(1,1,&first,&actual)==AUDIO_E_BUSY);irq=0;map_pending=0;
+    irq=1;assert(ws63_native_llcp_first_map(1,1,(audio_radio_instant){900,0},125,&refused)==AUDIO_E_CONTEXT);irq=0;
+    memcpy(lm[0]+95,saved_lm_map,10);
     ws63_native_map_snapshot completed=s;
     assert(ws63_native_llcp_map_revision(1,1,1,&s)==AUDIO_OK && !memcmp(&s,&completed,sizeof(s)));
     s=canary;
@@ -693,16 +715,27 @@ static void map_records(void)
     assert(ws63_native_llcp_map_transition(1,1,2,&entry)==AUDIO_OK && !entry.approved && !entry.settled);
     ws63_native_llcp_map_record(1,env[0],lm[0],18,WS63_MAP_ACK,0,next,following,1);
     ws63_native_llcp_map_record(1,env[0],lm[0],18,WS63_MAP_EFFECTIVE,1000,next,following,1);
+    memcpy(lm[0]+95,following,10);
+    first_key=osal_irq_lock();lm_gle_acb_llcp_map_to_sed_map(following,accepted_sed);osal_irq_restore(first_key);
+    for(unsigned i=0;i<5;i++)parent_sed[map_words[i]]=(uint16_t)((uint16_t)accepted_sed[2*i]|((uint16_t)accepted_sed[2*i+1]<<8));
+    irq=1;
+    assert(ws63_native_llcp_first_map_check(1,1,&first,&actual)==AUDIO_E_STALE);irq=0;
+    memcpy(lm[0]+95,saved_lm_map,10);
+
     for(unsigned revision=3;revision<=5;revision++) {
         uint8_t previous[10];memcpy(previous,following,10);following[0]=(uint8_t)(following[0]^6u);
         ws63_native_llcp_map_record(1,env[0],lm[0],16+revision,WS63_MAP_LATE,800+revision*100,previous,following,1);
     }
     entry=unchanged;assert(ws63_native_llcp_map_transition(1,1,1,&entry)==AUDIO_E_STALE && !memcmp(&entry,&unchanged,sizeof(entry)));
     assert(ws63_native_llcp_map_transition(1,1,5,&entry)==AUDIO_OK && entry.settled && entry.approved && entry.instant==1300);
+    memcpy(lm[0]+95,following,10);refused=first_canary;
+    assert(ws63_native_llcp_first_map(1,1,(audio_radio_instant){1300,0},125,&refused)==AUDIO_E_STALE && !memcmp(&refused,&first_canary,sizeof(refused)));
+    memcpy(lm[0]+95,saved_lm_map,10);
     s=canary;
     assert(ws63_native_llcp_map_revision(1,1,1,&s)==AUDIO_E_STALE && !memcmp(&s,&canary,sizeof(s)));
     assert(ws63_native_llcp_map_revision(1,1,2,&s)==AUDIO_OK && s.approved && s.seen_effective);
     assert(ws63_native_llcp_map_revision(1,1,5,&s)==AUDIO_OK && s.instant==1300 && s.approved);
+    for(unsigned i=0;i<5;i++)parent_sed[map_words[i]]=saved_sed[i];
     s=canary;irq=1;assert(ws63_native_llcp_map_snapshot(1,1,&s)==AUDIO_E_CONTEXT);irq=0;
     tid=99;assert(ws63_native_llcp_map_snapshot(1,1,&s)==AUDIO_E_CONTEXT);tid=15;
     assert(ws63_native_llcp_map_snapshot(1,2,&s)==AUDIO_E_STALE && !memcmp(&s,&canary,sizeof(s)));

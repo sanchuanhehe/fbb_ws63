@@ -10,7 +10,7 @@ EVENT_PROFILES.update({f'first{n}':(f'ws63-pcm-psk4m-mcs10-v10-first{n}-margin-d
 
 
 COORDINATOR_REVISIONS=('pcm_start_commit_version','pcm_start_budget_version','pcm_cold_control_version','pcm_pending_start_rx_version','pcm_start_hold_version','pcm_auth_budget_version','pcm_core_scan_version')
-TRANSPORT_REVISIONS=('native_llcp_tx_identity_version','service_channel_live_map_version')
+TRANSPORT_REVISIONS=('native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version')
 def zero_trace_policy(build):
     v=build.get('pcm_zero_trace_version',0)
     if type(v) is not int or v not in (0,1):raise ValueError('typed zero trace version required')
@@ -212,6 +212,8 @@ def campaign_profile(expected,peer_reset=False):
         values=[b.get(key,0) for b in expected.values()]
         if any(type(v) is not int or v not in (0,1) for v in values) or len(set(values))!=1:
             raise ValueError('matching typed native transport revisions required')
+    if any(b.get('service_channel_map_binding_version',0) and (b.get('service_channel_live_map_version')!=1 or b.get('service_channel_audit') is not True) for b in expected.values()):
+        raise ValueError('map binding requires declared live map evidence and actual service channel')
     if any(b.get('service_channel_live_map_version',0) and b.get('service_channel_audit') is not True for b in expected.values()):
         raise ValueError('live map evidence requires the actual service channel')
     for key in COORDINATOR_REVISIONS:

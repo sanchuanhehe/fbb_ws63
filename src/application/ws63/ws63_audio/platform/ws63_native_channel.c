@@ -88,30 +88,24 @@ static audio_result ws63_native_channel_work(ws63_native_channel *c,uint64_t now
             c->preflight.result=AUDIO_E_TIMEOUT;
             return failed(c,AUDIO_E_TIMEOUT);
         }
-        /* The same parent identity must survive between request and execution.
-         * Map/time may advance normally; translate rechecks live admission. */
+        /* The same parent identity must survive request/execution. A new map
+         * is selected against the complete first reservation, never merely
+         * copied from this snapshot. One workspace reaches publication. */
         if(current.reference.role!=c->parent.reference.role || current.address_type!=c->parent.address_type ||
             memcmp(current.peer,c->parent.peer,6)) {
             c->preflight.result=AUDIO_E_STALE;
             return failed(c,AUDIO_E_STALE);
         }
-#ifdef WS63_AUDIO_PCM_SECURE
-        r=ws63_native_iob_translate_owned(&c->wire,&current,now,c->crypto_epoch,&c->plan);
-#else
-        r=ws63_native_iob_translate(&c->wire,&current,now,&c->plan);
-#endif
-        c->preflight.result=r;
-        if(r==AUDIO_E_BUSY)return AUDIO_E_BUSY;
-        if(r!=AUDIO_OK)return failed(c,r);
         c->parent=current;
-#ifdef WS63_AUDIO_PCM_SECURE
-        r=ws63_native_iob_start_owned(&c->wire,&current,c->crypto_epoch,&c->build);
-#else
-        r=ws63_native_iob_start_negotiated(&c->wire,&current,&c->build);
-#endif
+        r=ws63_native_iob_start_into(&c->wire,&current,c->crypto_epoch,&c->plan,&c->build);
+        c->preflight.result=r;
+        /* Pure plan validation precedes an accepted parent/map transaction.
+         * Do not turn an invalid/future reference into a map-wait retry. */
+        if(r==AUDIO_E_STALE && !c->build.generation && !c->build.retained)return failed(c,r);
         if((r==AUDIO_E_BUSY || r==AUDIO_E_STALE) && !c->build.retained) {
             if(!c->build.crypto_consumed) {
-                if(c->build.precheck.result==AUDIO_E_STALE && c->build.precheck.reason) {
+                if(c->build.precheck.result==AUDIO_E_STALE && c->build.precheck.reason &&
+                   c->build.precheck.reason!=WS63_REFERENCE_FIRST_MAP) {
                     if(c->reference_retries==UINT32_MAX)return failed(c,AUDIO_E_RESOURCE);
                     if(!c->reference_retries)c->first_reference_retry=c->build.precheck;
                     ++c->reference_retries;

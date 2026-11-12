@@ -11,6 +11,7 @@ from pcm_session_evidence import pcm_boot_epoch
 HEADER='version parent child role handle installation result events switches fault startup capacity changes kept change_capacity overflow invalid saturated irq'.split()
 PLAN='version parent child role handle installation anchor group reservation'.split()
 EVENT='version parent child role handle installation sample ordinal local local_fine begin begin_fine remote remote_fine counter revision effective ref age span before after lm_after native'.split()
+BIND='version parent child role handle installation valid bound_parent acb head revision effective begin begin_fine remote remote_fine span ref age'.split()
 PARENT_HEADER='version parent child role handle installation result latest count truncated'.split()
 PARENT_ROW='version parent child role handle installation result revision effective queued refreshed pre applied acked late failed approved settled'.split()
 IDENTITY='parent child role handle installation'.split()
@@ -50,6 +51,9 @@ def board(data,expected):
     ph,phvalid=_rows(data,'CHANNEL_PARENT_MAP_SCOPE',PARENT_HEADER)
     pr,prvalid=_rows(data,'PARENT_MAP_TRANSITION',PARENT_ROW,(('old',20),('new',20)))
     parse_ok &= phvalid and prvalid
+    bound,bvalid=_rows(data,'FIRST_MAP_BIND',BIND,(('map',20),))
+    parse_ok &= bvalid
+    binding=expected.get('service_channel_map_binding_version',0)
     first=groups['FIRST_EVENT_MAP'];startup=first+groups['STARTUP_EVENT_MAP'];current=groups['CURRENT_MAP']
     before=groups['BEFORE_TRANSITION_MAP'];changes=groups['TRANSITION_MAP']
     checks={'declared_observer':type(expected.get('service_channel_live_map_version')) is int and expected['service_channel_live_map_version']==1 and expected.get('service_channel_audit') is True,
@@ -57,11 +61,11 @@ def board(data,expected):
                 not data.count(b'CHANNEL_MAP_UNAVAILABLE ')),
             'bounded_complete_records':False,'same_installation':False,'native_readback':False,
             'event_order':False,'plan_matches_original_ready':False,'retired_task_output':False,
-            'changes_accounted':False,'reservation_identity':False,'parent_history_complete_at_retirement':False}
+            'changes_accounted':False,'reservation_identity':False,'parent_history_complete_at_retirement':False,'first_map_binding':False}
     result={'checks':checks,'scope':'software-selected and actual event SED readback; not RF/PCM, calibrated time or full timeline proof',
             'header':hs[0] if len(hs)==1 else None,'plan':plans[0] if len(plans)==1 else None,
             'first':first[0] if len(first)==1 else None,'startup':startup,'current':current[0] if len(current)==1 else None,
-            'before_changes':before,'changes':changes,'parent_history_scope':ph[0] if len(ph)==1 else None,'parent_transitions':pr,'map_transition_overlap':None,'observation_complete':False}
+            'before_changes':before,'changes':changes,'binding':bound[0] if len(bound)==1 else None,'parent_history_scope':ph[0] if len(ph)==1 else None,'parent_transitions':pr,'map_transition_overlap':None,'observation_complete':False}
     if not checks['exact_record_shapes']:
         _,legacy,_,_=native_channel_rows(data)
         if not plans and len(legacy)==1:result['plan']=dict(map=legacy[0][5].decode(),wire=legacy[0][4].decode(),role=int(legacy[0][1]),legacy_ready_snapshot=True)
@@ -113,6 +117,16 @@ def board(data,expected):
         all(a['new']==b['old'] and _delta(b['effective'],a['effective'])>0 for a,b in zip(pr,pr[1:])) and
         all(r['revision'] in by_revision and by_revision[r['revision']]['effective']==r['effective'] and
             by_revision[r['revision']]['approved']==by_revision[r['revision']]['settled']==1 for r in all_rows))
+    checks['first_map_binding']=(type(binding) is int and binding in (0,1) and (not bound if binding==0 else len(bound)==1))
+    if binding==1 and len(bound)==1:
+        lease=bound[0]
+        checks['first_map_binding'] &= (lease['version']==lease['valid']==1 and
+            all(lease[k]==h[k] for k in IDENTITY) and lease['bound_parent']==h['parent'] and 0<=lease['acb']<256 and
+            0<lease['revision']<=lease['head']<=parent['latest'] and lease['revision']==f['revision'] and
+            lease['effective']==f['effective'] and lease['map']==p['map']==f['selected']==f['live'] and
+            lease['begin']==f['begin'] and lease['begin_fine']==f['begin_fine'] and lease['span']==f['span'] and
+            0<=lease['remote']<=MASK and 0<=lease['remote_fine']<125 and lease['ref']>0 and 0<=lease['age']<=100000)
+        lease['observed_projection_shift_us']=_delta(f['remote'],lease['remote'])*125+f['remote_fine']-lease['remote_fine']
     result['map_transition_overlap']=any(_inside(r,e['effective']) for r in all_rows for e in pr)
     result['observation_complete']=all(checks.values()) and not result['map_transition_overlap']
     return result

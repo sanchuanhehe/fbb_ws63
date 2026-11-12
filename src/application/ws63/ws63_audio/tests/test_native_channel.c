@@ -48,12 +48,15 @@ audio_result ws63_native_iob_translate(const audio_iob_wire *w,const ws63_iob_pa
     if(translate_result)return translate_result;
     memset(out,0,sizeof(*out));out->config.generation=11;return AUDIO_OK;
 }
-audio_result ws63_native_iob_start_negotiated(const audio_iob_wire *w,const ws63_iob_parent *p,ws63_native_iob_build *out)
+audio_result ws63_native_iob_start_into(const audio_iob_wire *w,const ws63_iob_parent *p,uint32_t crypto,ws63_native_iob_start_plan *plan,ws63_native_iob_build *out)
 {
+    assert(!crypto);audio_result translated=ws63_native_iob_translate(w,p,now,plan);
+    if(translated!=AUDIO_OK){*out=(ws63_native_iob_build){.handle=UINT16_MAX};return translated;}
     assert(w->first_sdu==320 && p->acb==1);++starts;
     *out=(ws63_native_iob_build){.handle=3,.generation=11,.admission=start_result,.retained=(uint8_t)retain,.crypto_consumed=(uint8_t)crypto_consumed};
     if(precheck_mapping_change)out->precheck=(ws63_iob_reference_precheck){.result=AUDIO_E_STALE,
-        .reason=WS63_REFERENCE_MAPPING,.expected_reference=127,.current_reference=128,.expected_fine=102,.projected_fine=101};
+        .reason=precheck_mapping_change==2?WS63_REFERENCE_FIRST_MAP:WS63_REFERENCE_MAPPING,
+        .expected_reference=127,.current_reference=128,.expected_fine=102,.projected_fine=101};
     live=start_result==AUDIO_OK || retain;return start_result;
 }
 audio_result ws63_native_iob_poll(void)
@@ -89,6 +92,10 @@ static void open_ready(ws63_native_channel *c)
 int main(void)
 {
     ws63_native_channel c;reset(&c);
+    assert(ws63_native_channel_open(&c,1,&wire,&parent)==AUDIO_OK);
+    start_result=AUDIO_E_STALE;precheck_mapping_change=2;
+    assert(ws63_native_channel_poll(&c)==AUDIO_E_BUSY && !c.reference_retries && !c.fault && !c.owned);
+    reset(&c);
     assert(ws63_native_channel_open(&c,1,&wire,&parent)==AUDIO_OK);
     uint64_t retry_deadline=c.deadline_us;start_result=AUDIO_E_STALE;precheck_mapping_change=1;
     assert(ws63_native_channel_poll(&c)==AUDIO_E_BUSY && !c.fault && !c.owned &&

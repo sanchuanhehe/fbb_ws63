@@ -30,6 +30,19 @@ def evidence(node=1,plan=MAP,live=MAP,revision=2,effective=48000):
 def obs(raw):return board(raw,dict(service_channel_audit=True,service_channel_live_map_version=1))
 
 class Evidence(unittest.TestCase):
+    def test_binding_is_declared_and_matches_actual_first_event(self):
+        raw=evidence();ident='version=1 parent=1 child=1 role=0 handle=3 installation=9'
+        line=f'[AUDIOCTRL] FIRST_MAP_BIND {ident} valid=1 bound_parent=1 acb=0 head=2 revision=2 effective=48000 begin=48820 begin_fine=20 remote=48820 remote_fine=20 span=6000 ref=2 age=100 map={MAP} irq=0\n'.encode()
+        raw=raw.replace(b'[AUDIOCTRL] FIRST_EVENT_MAP ',line+b'[AUDIOCTRL] FIRST_EVENT_MAP ')
+        expected=dict(service_channel_live_map_version=1,service_channel_map_binding_version=1,service_channel_audit=True)
+        self.assertTrue(board(raw,expected)['observation_complete'])
+        self.assertFalse(obs(raw)['observation_complete'])
+        self.assertFalse(board(evidence(),expected)['observation_complete'])
+        for old,new in ((b'bound_parent=1',b'bound_parent=2'),(b'head=2',b'head=3'),(b'begin=48820',b'begin=48821'),
+            (b'valid=1',b'valid=0'),(b'effective=48000',b'effective=47999'),(b'span=6000',b'span=5999')):
+            bad=raw.replace(line,line.replace(old,new))
+            self.assertFalse(board(bad,expected)['observation_complete'],old)
+
     def test_exact_and_plan_mismatch_convergence_is_separate_from_old_verdict(self):
         a,b=obs(evidence()),obs(evidence(2,OTHER,MAP,revision=1))
         self.assertTrue(a['observation_complete'],a['checks']);self.assertTrue(b['observation_complete'],b['checks'])

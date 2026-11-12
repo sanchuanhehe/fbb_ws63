@@ -74,6 +74,12 @@ audio_result audio_channel_map_report(const ws63_native_channel *c)
     osal_printk("[AUDIOCTRL] PLAN_MAP version=1 parent=%u child=%u role=%u handle=%u installation=%u anchor=%u group=%u reservation=%u map=%s wire=%s irq=0\r\n",
         c->generation,c->epoch,c->parent.reference.role,c->handle,h.installation,c->wire.instant,
         c->wire.group_interval,(unsigned)c->plan.config.reservation_ticks*125u,plan,encoded);
+    const ws63_first_map *f=&c->plan.config.first_map;char bound_map[21];hex(f->sed_map,10,bound_map);
+    osal_printk("[AUDIOCTRL] FIRST_MAP_BIND version=1 parent=%u child=%u role=%u handle=%u installation=%u valid=%u bound_parent=%u acb=%u head=%u revision=%u effective=%u begin=%u begin_fine=%u remote=%u remote_fine=%u span=%u ref=%u age=%llu map=%s irq=0\r\n",
+        c->generation,c->epoch,c->parent.reference.role,c->handle,h.installation,f->valid,f->generation,f->acb,
+        f->head_revision,f->revision,f->instant,f->local_begin.coarse,f->local_begin.fine_us,
+        f->remote_begin.coarse,f->remote_begin.fine_us,f->span_us,f->reference_sequence,
+        (unsigned long long)f->reference_age_us,bound_map);
     audio_result parent=parent_maps(c,h.installation);
     for(unsigned i=0;i<status.startup_count && i<8 && r==AUDIO_OK;i++)
         r=channel_map_row(c,i?"STARTUP_EVENT_MAP":"FIRST_EVENT_MAP",WS63_IOB_MAP_STARTUP,i);

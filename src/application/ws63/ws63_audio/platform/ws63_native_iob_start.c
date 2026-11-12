@@ -105,6 +105,25 @@ audio_result ws63_native_iob_translate(const audio_iob_wire *w,const ws63_iob_pa
 
 typedef struct { const ws63_iob_parent *parent;ws63_native_iob_start_plan *plan;
     ws63_native_iob_build *out;uint8_t bound; } startup;
+static __attribute__((noinline)) audio_result first_map_capture(const startup *s,ws63_first_map *out)
+{
+    const ws63_native_iob_start_plan *p=s->plan;
+    audio_radio_instant begin={(p->legacy[17]-1u)&AUDIO_RADIO_MASK,p->plan.anchor.fine_us};
+    return ws63_native_llcp_first_map(s->parent->acb,p->config.generation,begin,
+        (uint32_t)p->config.reservation_ticks*125u+250u,out);
+}
+static __attribute__((noinline)) audio_result first_map_validate(const startup *s)
+{
+    ws63_first_map now;audio_result r=first_map_capture(s,&now);
+    const ws63_first_map *accepted=&s->plan->config.first_map;
+    if(r!=AUDIO_OK)return r;
+    if(!accepted->valid || now.generation!=accepted->generation || now.acb!=accepted->acb ||
+       now.head_revision!=accepted->head_revision || now.revision!=accepted->revision ||
+       now.instant!=accepted->instant || now.span_us!=accepted->span_us ||
+       now.local_begin.coarse!=accepted->local_begin.coarse || now.local_begin.fine_us!=accepted->local_begin.fine_us ||
+       memcmp(now.sed_map,accepted->sed_map,10))return AUDIO_E_STALE;
+    return AUDIO_OK;
+}
 static audio_result reference_check(const startup *s,ws63_iob_reference_precheck *o)
 {
     *o=(ws63_iob_reference_precheck){.expected_reference=s->parent->reference.sequence,
@@ -151,6 +170,9 @@ static audio_result native_start_admit(void *user,uint16_t handle,int published)
     o->projected_coarse=checked.projected_coarse;o->projected_fine=checked.projected_fine;
     if(checked.reason!=WS63_REFERENCE_PARENT)o->stage=WS63_PUBLISH_REFERENCE;
     if(result!=AUDIO_OK)return result;
+    o->stage=WS63_PUBLISH_MAP;
+    result=first_map_validate(s);
+    if(result!=AUDIO_OK){o->reason=WS63_REFERENCE_FIRST_MAP;return result;}
     o->stage=WS63_PUBLISH_CLOCK;
     uint32_t tick;result=ws63_native_clock_latch(&tick);if(result!=AUDIO_OK) return result;
     uint32_t anchor=s->plan->legacy[17];
@@ -166,34 +188,53 @@ static audio_result native_start_admit(void *user,uint16_t handle,int published)
     o->stage=WS63_PUBLISH_COMPLETE;
     return AUDIO_OK;
 }
-audio_result ws63_native_iob_start_owned(const audio_iob_wire *wire,
-    const ws63_iob_parent *parent,uint32_t crypto_epoch,ws63_native_iob_build *out)
+audio_result ws63_native_iob_start_into(const audio_iob_wire *wire,
+    const ws63_iob_parent *parent,uint32_t crypto_epoch,ws63_native_iob_start_plan *plan,ws63_native_iob_build *out)
 {
     if(!out) return AUDIO_E_ARGUMENT;
     *out=(ws63_native_iob_build){.handle=UINT16_MAX,.native_status=-1};
     if(osal_in_interrupt()) return AUDIO_E_CONTEXT;
-    ws63_native_iob_start_plan plan;
-    audio_result r=ws63_native_iob_translate_owned(wire,parent,uapi_tcxo_get_us(),crypto_epoch,&plan);
+    if(!plan)return AUDIO_E_ARGUMENT;
+    audio_result r=ws63_native_iob_translate_owned(wire,parent,uapi_tcxo_get_us(),crypto_epoch,plan);
     if(r!=AUDIO_OK) return r;
-    startup s={.parent=parent,.plan=&plan,.out=out};
+    out->generation=plan->config.generation;
+    startup s={.parent=parent,.plan=plan,.out=out};
     ws63_iob_reference_precheck checked;
+    ws63_first_map first;
+    unsigned key=osal_irq_lock();
     r=reference_check(&s,&checked);
+    if(r==AUDIO_OK) {
+        r=first_map_capture(&s,&first);
+        if(r!=AUDIO_OK){checked.reason=WS63_REFERENCE_FIRST_MAP;checked.result=r;}
+    }
+    osal_irq_restore(key);
     if(r!=AUDIO_OK) {
-        out->generation=plan.config.generation;out->admission=r;
+        out->generation=plan->config.generation;out->admission=r;
         out->precheck=checked;return r;
     }
+    plan->config.first_map=first;
+    memcpy(plan->config.sed_map,first.sed_map,10);
+    memcpy((uint8_t *)plan->legacy+50,first.sed_map,10);
     /* A fresh parent snapshot was already available here before construction.
      * Reproject it BEFORE consuming any child key/IV identity. If the mapping
      * moved, let the existing owner retry with a fresh full plan, SAME wire
      * instant and original deadline. Never retry a consumed crypto identity. */
-    plan.config.guard=native_start_admit;plan.config.guard_user=&s;
-    r=ws63_native_iob_start_configured(plan.legacy,&plan.config,out);
+    plan->config.guard=native_start_admit;plan->config.guard_user=&s;
+    r=ws63_native_iob_start_configured(plan->legacy,&plan->config,out);
+    /* The construction hook borrowed this stack frame only for this call. */
+    plan->config.guard=NULL;plan->config.guard_user=NULL;
     out->precheck=checked;
     if(r!=AUDIO_OK && s.bound && !out->retained) {
         audio_result detached=ws63_native_iob_unbind(out->handle);
         if(detached!=AUDIO_OK) { out->retained=1;return AUDIO_E_STATE; }
     }
     return r;
+}
+audio_result ws63_native_iob_start_owned(const audio_iob_wire *wire,
+    const ws63_iob_parent *parent,uint32_t crypto_epoch,ws63_native_iob_build *out)
+{
+    ws63_native_iob_start_plan plan;
+    return ws63_native_iob_start_into(wire,parent,crypto_epoch,&plan,out);
 }
 
 audio_result ws63_native_iob_start_negotiated(const audio_iob_wire *w,

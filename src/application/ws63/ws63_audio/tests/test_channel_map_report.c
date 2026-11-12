@@ -41,10 +41,12 @@ int main(void)
     const char *hex="0101b4be000050002e007d007d00010000000000002456341256341200f040011410270071024739ca850b11555555005555550001016807";
     uint8_t wire[56];for(unsigned i=0;i<56;i++){unsigned v=0;assert(sscanf(hex+2*i,"%2x",&v)==1);wire[i]=(uint8_t)v;}
     assert(audio_iob_wire_decode(AUDIO_IOB_ESTABLISH,wire,sizeof(wire),&c.wire)==AUDIO_OK);
+    c.plan.config.first_map=(ws63_first_map){.generation=9,.valid=1,.head_revision=1,.revision=1,.instant=900,.local_begin={999,20},.span_us=6000};
     c.plan.config.reservation_ticks=46;c.plan.config.sed_map[0]=5;
     assert(audio_channel_map_report(&c)==AUDIO_OK);
     assert(strstr(output,"CHANNEL_MAP_SCOPE version=1 parent=9 child=7 role=0 handle=1 installation=3 result=0"));
     assert(strstr(output,"PLAN_MAP version=1 parent=9 child=7 role=0 handle=1 installation=3 anchor=48820 group=80 reservation=5750 map=05"));
+    assert(strstr(output,"FIRST_MAP_BIND version=1 parent=9 child=7 role=0 handle=1 installation=3 valid=1 bound_parent=9 acb=0 head=1 revision=1 effective=900 begin=999 begin_fine=20"));
     assert(strstr(output,"FIRST_EVENT_MAP version=1") && strstr(output,"STARTUP_EVENT_MAP version=1") && strstr(output,"CURRENT_MAP version=1"));
     assert(strstr(output,"local=1000 local_fine=145 begin=999 begin_fine=20") && strstr(output,"selected=03000000000000000000 live=03000000000000000000 irq=0"));
     used=0;output[0]=0;c.build.map_installation=2;

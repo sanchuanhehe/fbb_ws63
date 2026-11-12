@@ -42,6 +42,25 @@ typedef struct {
     uint64_t reference_age_us;
     uint8_t sed_map[10];
 } ws63_event_map;
+/* One accepted first-event reservation. Local revision values are scoped to
+ * this parent; cross-peer identity also needs instant and actual map bytes.
+ * reference fields are evidence, not part of equality or a physical error bound. */
+typedef struct {
+    uint32_t generation,head_revision,revision,instant,span_us,reference_sequence;
+    uint64_t reference_age_us;
+    audio_radio_instant local_begin,remote_begin;
+    uint16_t acb;
+    uint8_t valid,sed_map[10];
+} ws63_first_map;
+/* Host-only, atomic read-only selection; requires a complete settled timeline,
+ * no current native map procedure, and the full reservation under one map.
+ * No output on failure. Does not allocate or authorize resource publication. */
+audio_result ws63_native_llcp_first_map(uint16_t,uint32_t,audio_radio_instant,
+    uint32_t,ws63_first_map *);
+/* Controller/IRQ-safe first-event fence. No Host lookup, writes or callback.
+ * A new head/procedure after publication invalidates this first-event lease. */
+audio_result ws63_native_llcp_first_map_check(uint16_t,uint32_t,
+    const ws63_first_map *,const ws63_event_map *);
 /* IRQ-safe whole-window selection from a bounded transaction timeline and a
  * fresh actual parent reference. No Host lookup. Output untouched on failure;
  * BUSY for a window crossing an instant, STALE for evicted/old references.

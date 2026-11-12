@@ -380,9 +380,12 @@ def audit(build, out):
     shared=[r['name'] for r in rows if r['name'].startswith('ws63_native_channel_work') and native_poll and
         any(e['target']==r['address'] for e in native_poll['edges'])]
     if len(shared)==1:construction+=shared
-    if not secure:construction+=['ws63_native_iob_start_negotiated']
-    construction += (['ws63_native_iob_start_owned','ws63_native_iob_translate_owned']+OPEN[6:] if owned else
-                     ['ws63_native_iob_translate']+OPEN[6:])
+    if any(r['name']=='ws63_native_iob_start_into' for r in rows):
+        construction+=['ws63_native_iob_start_into','ws63_native_iob_translate_owned']+OPEN[6:]
+    else:
+        if not secure:construction+=['ws63_native_iob_start_negotiated']
+        construction += (['ws63_native_iob_start_owned','ws63_native_iob_translate_owned']+OPEN[6:] if owned else
+                         ['ws63_native_iob_translate']+OPEN[6:])
     reports = {str(p.relative_to(build)):p.read_text() for p in sorted(build.rglob('*.su'))}
     # Budget arithmetic and the complete PHY oracle are separate branches
     # from wire encoding. Do not add all sequential callees to one peak, or

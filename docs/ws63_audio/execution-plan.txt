@@ -3032,3 +3032,13 @@ AUTO/security/recovery/fullSLE/latency/longtests and fullM0-M5 remainACTIVE.
   Post-failure SRAM hints equal first live maps, but no formal first8/retirement
   report on failed run; do not replaceFAIL. No additional reset or PCM. Still
   only1 run/role, not10; first-event binding/final barrier is next code milestone.
+
+2026-11-13 P0 first-event map software barrier in progress, basec07690478
+  Preserve first observer results/FAIL; no live process at entry. Normal start
+  now uses caller-owned actual plan, first-map whole-window selection, same
+  head/revision/effective checks before/after publication and before first
+  native program. Runtime follow-parent remains. New fixed-policy data length,
+  r1/cache/2ms/credit/radio parameters are NOT changed. Readback failure fences
+  subsequent events; no retroactive RF success. See first-event-map-binding.md.
+  Four-entry truncated timeline is currently a strict OPEN reject boundary;
+  never call it general hardware limitation or long same-parent reuse support.

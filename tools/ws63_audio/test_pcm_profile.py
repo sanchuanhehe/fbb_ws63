@@ -33,6 +33,13 @@ class CycleTimeProfile(unittest.TestCase):
             with self.assertRaises(ValueError):campaign_profile({'a':build,'b':dict(build,service_channel_live_map_version=bad)})
         with self.assertRaises(ValueError):campaign_profile({'a':dict(build,service_channel_audit=False),'b':dict(build,service_channel_audit=False)})
 
+    def test_map_binding_requires_the_actual_observer(self):
+        p=dict(service_channel_audit=True,service_channel_live_map_version=1,service_channel_map_binding_version=1)
+        self.assertEqual(campaign_profile({'a':p,'b':dict(p)}),(10000,320,False))
+        for bad in (True,False,2,'1',None,0):
+            with self.assertRaises(ValueError):campaign_profile({'a':p,'b':dict(p,service_channel_map_binding_version=bad)})
+        with self.assertRaises(ValueError):campaign_profile({'a':dict(p,service_channel_live_map_version=0),'b':dict(p,service_channel_live_map_version=0)})
+
     def test_cold_control_requires_explicit_timed_fixture_before_output(self):
         import subprocess
         from pathlib import Path

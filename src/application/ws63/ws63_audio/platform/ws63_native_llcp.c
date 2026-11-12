@@ -664,6 +664,64 @@ audio_result ws63_native_llcp_map_snapshot(uint16_t acb,uint32_t generation,ws63
     }
     osal_irq_restore(k);return r;
 }
+static audio_result first_map_ready(binding *b)
+{
+    if(b->map.fault)return b->map.fault;
+    if(b->timeline.fault)return b->timeline.fault;
+    if(!b->timeline.count || !b->map.revision)return AUDIO_E_BUSY;
+    if(b->timeline.truncated)return AUDIO_E_STALE;
+    if(lm_gle_acb_fsm_find_srv(b->lm,0x4b0000u|b->acb))return AUDIO_E_BUSY;
+    const audio_map_transition *last=&b->timeline.entries[b->timeline.count-1u];
+    if(last->revision!=b->map.revision || last->instant!=b->map.instant)return AUDIO_E_STALE;
+    if(!last->approved || !last->settled || !b->map.approved)return AUDIO_E_BUSY;
+    if(memcmp(last->new_map,(const uint8_t *)b->lm+95,10))return AUDIO_E_BUSY;
+    /* A late-path record can precede native set_map's SED write. Its accepted
+     * instant is not by itself an installation fence. Confirm actual parent
+     * SED halfwords under the same exclusion before trusting this head. */
+    uint32_t offset=(uint32_t)g_em_comm_sed_offset+196u*b->acb;
+    if((offset&1u) || offset>g_em_size || g_em_size-offset<196u)return AUDIO_E_STATE;
+    const volatile uint16_t *sed=(const volatile uint16_t *)(EM_BASE+offset);
+    uint8_t expected[10]={0};lm_gle_acb_llcp_map_to_sed_map(last->new_map,expected);
+    const unsigned words[5]={14,15,16,69,70};
+    for(unsigned n=0;n<5;n++)if((sed[words[n]]&(n==4?0x7fffu:0xffffu))!=u16(expected+2*n))return AUDIO_E_BUSY;
+    return AUDIO_OK;
+}
+audio_result ws63_native_llcp_first_map(uint16_t acb,uint32_t generation,
+    audio_radio_instant local,uint32_t span,ws63_first_map *out)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!generation || !out || !span)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();binding *b=NULL;audio_result r=parent_binding(acb,generation,&b);
+    if(r==AUDIO_OK)r=first_map_ready(b);
+    ws63_event_map map;
+    if(r==AUDIO_OK)r=ws63_native_llcp_event_map(acb,generation,local,span,&map);
+    if(r==AUDIO_OK) {
+        const audio_map_transition *selected=NULL;
+        for(unsigned i=0;i<b->timeline.count;i++)if(b->timeline.entries[i].revision==map.revision)selected=&b->timeline.entries[i];
+        if(!selected || selected->instant!=map.instant)r=AUDIO_E_STALE;
+        else if(!selected->approved || !selected->settled)r=AUDIO_E_BUSY;
+        else {
+            ws63_first_map value={.generation=generation,.acb=acb,.head_revision=b->map.revision,
+                .revision=map.revision,.instant=map.instant,.span_us=span,.local_begin=local,
+                .remote_begin=map.remote_begin,.reference_sequence=map.reference_sequence,
+                .reference_age_us=map.reference_age_us,.valid=1};
+            memcpy(value.sed_map,map.sed_map,10);*out=value;
+        }
+    }
+    osal_irq_restore(k);return r;
+}
+audio_result ws63_native_llcp_first_map_check(uint16_t acb,uint32_t generation,
+    const ws63_first_map *first,const ws63_event_map *map)
+{
+    if(!first || !map || first->valid!=1 || !generation)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();binding *b=find(acb);audio_result r=AUDIO_OK;
+    if(!controller_live(b))r=AUDIO_E_STATE;
+    else if(b->generation!=generation || first->generation!=generation || first->acb!=acb)r=AUDIO_E_STALE;
+    else r=first_map_ready(b);
+    if(r==AUDIO_OK && (b->map.revision!=first->head_revision || map->revision!=first->revision ||
+       map->instant!=first->instant || memcmp(map->sed_map,first->sed_map,10)))r=AUDIO_E_STALE;
+    osal_irq_restore(k);return r;
+}
 audio_result ws63_native_llcp_map_revision(uint16_t acb,uint32_t generation,uint32_t revision,ws63_native_map_snapshot *out)
 {
     if(osal_in_interrupt()) return AUDIO_E_CONTEXT;

@@ -200,6 +200,10 @@ class RelayBudget(unittest.TestCase):
         self.assertTrue(linked_channel_owned_start(direct)['pass_'])
         raw=fn('ws63_native_channel_poll',['ws63_native_channel_work'])+fn('ws63_native_channel_work',['ws63_native_iob_start_owned'])
         self.assertTrue(linked_channel_owned_start(raw)['pass_'])
+        prepared=raw.replace('ws63_native_iob_start_owned','ws63_native_iob_start_into')
+        self.assertTrue(linked_channel_owned_start(prepared,workspace=True)['pass_'])
+        self.assertFalse(linked_channel_owned_start(prepared)['pass_'])
+        self.assertFalse(linked_channel_owned_start(raw,workspace=True)['pass_'])
         for bad in (raw.replace('800 <ws63_native_channel_work>','800 <missing>'),
                     raw.replace('800 <ws63_native_iob_start_owned>','800 <missing>')):
             self.assertFalse(linked_channel_owned_start(bad)['pass_'])

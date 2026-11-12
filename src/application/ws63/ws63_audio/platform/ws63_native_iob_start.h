@@ -31,6 +31,11 @@ audio_result ws63_native_iob_translate_owned(const audio_iob_wire *,
     const ws63_iob_parent *,uint64_t now_us,uint32_t crypto_epoch,ws63_native_iob_start_plan *);
 audio_result ws63_native_iob_start_owned(const audio_iob_wire *,
     const ws63_iob_parent *,uint32_t crypto_epoch,ws63_native_iob_build *);
+/* One owning caller workspace for the actual translated/first-map-bound plan.
+ * No second independent plan or post-publication map substitution. The caller
+ * retains this plan through success/retained failure and native retirement. */
+audio_result ws63_native_iob_start_into(const audio_iob_wire *,const ws63_iob_parent *,
+    uint32_t crypto_epoch,ws63_native_iob_start_plan *,ws63_native_iob_build *);
 
 /* Owner-task only, requires native RX init and an already bound parent.
  * Installs map and RX binding BEFORE scheduling. Revalidates parent/reference,

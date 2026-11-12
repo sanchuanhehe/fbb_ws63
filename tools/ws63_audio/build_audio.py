@@ -247,13 +247,14 @@ def audit_hci_rx_link(nm,disassembly):
     return {'scope':'native HCI queue/epoch call sites only; no RF or full transport-recovery proof','checks':checks}
 
 
-def audit_llcp_link(disassembly, secure=False,build=None):
+def audit_llcp_link(disassembly, secure=False,build=None,workspace=False):
     def body(name):
         match=re.search(r'^([0-9a-f]+) <'+re.escape(name)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
         if not match: raise RuntimeError('Missing LLCP function: '+name)
         return match.group(2)
     from relay_budget_evidence import linked_channel_owned_start
-    selected_start=linked_channel_owned_start(disassembly,build) if secure else None
+    selected_start=linked_channel_owned_start(disassembly,build,workspace=workspace) if secure or workspace else None
+    start_body='ws63_native_iob_start_into' if re.search(r'^[0-9a-f]+ <ws63_native_iob_start_into>:',disassembly,re.M) else 'ws63_native_iob_start_owned'
     checks={
         'receive_isr_uses_owner':'<evt_task_gle_acb_recv_llcp>' in body('evt_task_gle_acb_recv_llcp_isr'),
         'owner_keeps_original_rx_fallback':'<native_evt_task_gle_acb_recv_llcp>' in body('evt_task_gle_acb_recv_llcp'),
@@ -284,12 +285,12 @@ def audit_llcp_link(disassembly, secure=False,build=None):
         'parent_destroy_retires_child':'<ws63_native_iob_parent_retire>' in body('evt_task_gle_acb_destory'),
         'parent_reset_retires_children':'<ws63_native_iob_parent_retire>' in body('evt_task_gle_acb_env_deinit'),
         'parent_snapshot_checks_pending_map':'<lm_gle_acb_fsm_find_srv>' in body('ws63_native_llcp_parent'),
-        'selected_start_uses_owned':selected_start['pass_'] if secure else '<ws63_native_iob_start_owned>' in body('ws63_native_iob_start_negotiated'),
-        'owned_start_uses_translation':'<ws63_native_iob_translate_owned>' in body('ws63_native_iob_start_owned'),
-        'owned_start_uses_installer':'<ws63_native_iob_start_configured>' in body('ws63_native_iob_start_owned'),
+        'selected_start_uses_owned':selected_start['pass_'] if secure or workspace else '<ws63_native_iob_start_owned>' in body('ws63_native_iob_start_negotiated'),
+        'owned_start_uses_translation':'<ws63_native_iob_translate_owned>' in body(start_body),
+        'owned_start_uses_installer':'<ws63_native_iob_start_configured>' in body(start_body),
         'publication_guard_revalidates_parent':'<reference_check>' in body('native_start_admit') and
             '<ws63_native_llcp_parent_validate>' in body('reference_check'),
-        'construction_prechecks_same_reference':'<reference_check>' in body('ws63_native_iob_start_owned'),
+        'construction_prechecks_same_reference':'<reference_check>' in body(start_body),
         'reference_precheck_projects_actual_instant':'<audio_radio_project>' in body('reference_check'),
         'publication_guard_binds_rx':'<ws63_native_iob_bind>' in body('native_start_admit'),
         'iob_fsm_uses_extended_state_table':'<lm_gle_iob_get_sta_tbl>' in body('lm_gle_iob_fsm_create'),
@@ -308,6 +309,9 @@ def audit_llcp_link(disassembly, secure=False,build=None):
         'event_map_selects_actual_timeline':'<audio_map_select>' in body('ws63_native_llcp_event_map'),
         'event_map_converts_protocol_bits':'<lm_gle_acb_llcp_map_to_sed_map>' in body('ws63_native_llcp_event_map'),
         'native_records_publish_timeline':'<audio_map_record>' in body('ws63_native_llcp_map_record'),
+        'first_event_rechecks_map_lease':'<ws63_native_llcp_first_map_check>' in body('evt_task_gle_iob_start_cbk'),
+        'first_map_uses_actual_timeline':'<ws63_native_llcp_event_map>' in body('ws63_native_llcp_first_map'),
+        'publication_rechecks_first_map':'<first_map_validate>' in body('native_start_admit'),
         'iob_event_uses_map_consumer':'<ws63_native_llcp_event_map>' in body('evt_task_gle_iob_start_cbk'),
         'iob_event_fault_requests_task_cleanup':'<ws63_native_iob_fail>' in body('evt_task_gle_iob_start_cbk'),
         'publication_guard_avoids_unbounded_clock':'<dts_gle_read_cur_clock>' not in body('native_start_admit'),
@@ -1379,7 +1383,7 @@ def main():
         (out/'config-link-audit.json').write_text(json.dumps(audit_config_link(disassembly,a.pcm_1440_session),indent=2)+'\n')
     if not a.repair_probe:
         (out/'host-link-audit.json').write_text(json.dumps(audit_host_link(nm,disassembly,bool(a.control_node)),indent=2)+'\n')
-        (out/'llcp-link-audit.json').write_text(json.dumps(audit_llcp_link(disassembly,secure=a.pcm_secure,build=out),indent=2)+'\n')
+        (out/'llcp-link-audit.json').write_text(json.dumps(audit_llcp_link(disassembly,secure=a.pcm_secure,build=out,workspace=a.service_channel),indent=2)+'\n')
         plan=next((line for line in nm.splitlines() if line.endswith(' audio_iob_plan_build')),None)
         if not plan or ' T ' not in plan: raise RuntimeError('IOB plan compiler not linked')
         required_airtime='audio_iob_psk2_airtime' if a.pcm_psk4m else 'audio_iob_gfsk_airtime'
@@ -1439,6 +1443,7 @@ def main():
         'pcm_zero_trace_version':int(a.pcm_zero_trace),
         'native_llcp_tx_identity_version':int(bool(a.control_node)),
         'service_channel_live_map_version':int(bool(a.service_channel)),
+        'service_channel_map_binding_version':int(bool(a.service_channel)),
         'pcm_rx_entry_version':1 if a.pcm_rx_entry else 0,
         'pcm_rx_admission_trace_version':1 if a.pcm_rx_admission_trace else 0,
         'iob_diagnostic_phase_version':1 if a.iob_diagnostic_phase_ms is not None else 0,

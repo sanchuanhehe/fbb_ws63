@@ -733,6 +733,13 @@ int evt_task_gle_iob_start_cbk(void *task,const void *event_info)
             audio_result r=ws63_native_llcp_event_map(b->config.parent_acb,b->config.generation,
                 start,(uint32_t)b->config.reservation_ticks*125u+250u,&map);
             if(r!=AUDIO_OK)start_fault_record(b,info,WS63_START_EVENT_MAP,r,0);
+            if(r==AUDIO_OK && !b->map_status.events && b->config.first_map.valid) {
+                const ws63_first_map *first=&b->config.first_map;
+                if(start.coarse!=first->local_begin.coarse || start.fine_us!=first->local_begin.fine_us ||
+                   first->span_us!=(uint32_t)b->config.reservation_ticks*125u+250u)r=AUDIO_E_STALE;
+                else r=ws63_native_llcp_first_map_check(b->config.parent_acb,b->config.generation,first,&map);
+                if(r!=AUDIO_OK)start_fault_record(b,info,WS63_START_FIRST_MAP,r,first->local_begin.coarse);
+            }
             volatile uint16_t *s=sed(b->handle);
             if(r==AUDIO_OK && (!s || !b->lm || lm_comm_get_desc_env(b->handle)!=b->lm)) {
                 r=AUDIO_E_STATE;start_fault_record(b,info,WS63_START_OWNER,r,0);
@@ -872,6 +879,16 @@ int evt_task_gle_iob_start_cbk(void *task,const void *event_info)
             if(result || !o->map_after_native || !o->lm_after_native) {
                 if(map_trace[slot].header.invalid==UINT32_MAX)map_trace[slot].header.saturated=1;
                 else ++map_trace[slot].header.invalid;
+            }
+            /* The native programmer already ran. A bad post-readback cannot
+             * retroactively certify this event; fence subsequent events and
+             * request normal owner cleanup, without changing an original
+             * native error into a successful callback. */
+            if(!o->map_after_native || !o->lm_after_native) {
+                start_fault_record(sample_owner,event_info,WS63_START_POST_MAP,AUDIO_E_DATA,0);
+                sample_owner->map_status.fault=AUDIO_E_DATA;
+                ws63_native_iob_fail(sample_owner->handle,sample_generation,AUDIO_E_DATA);
+                if(!result)result=-1;
             }
             if(sample_index<8)sample_owner->map_status.startup[sample_index]=*o;
             if(change_index<WS63_IOB_MAP_CHANGE_CAPACITY)map_trace[slot].changes[change_index]=*o;

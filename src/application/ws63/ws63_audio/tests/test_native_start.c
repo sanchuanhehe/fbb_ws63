@@ -10,6 +10,18 @@ static unsigned shifted_mapping,rollback_reference,future_reference;
 static unsigned initial_fine_change;
 static uint32_t tick,post_tick;static uint8_t bound;static audio_result bind_result;
 static ws63_iob_parent live;
+static unsigned first_queries,first_change_at,first_reject_at,first_alternate;
+static audio_result first_rejection;
+audio_result ws63_native_llcp_first_map(uint16_t acb,uint32_t gen,audio_radio_instant begin,
+    uint32_t span,ws63_first_map *out)
+{
+    assert(irq && !in_irq && acb==live.acb && gen==11);++first_queries;
+    if(first_queries==first_reject_at)return first_rejection;
+    *out=(ws63_first_map){.generation=gen,.acb=acb,.valid=1,.head_revision=first_queries>=first_change_at && first_change_at?2u:1u,
+        .revision=1,.instant=80,.span_us=span,.local_begin=begin,.remote_begin=begin,.reference_sequence=2};
+    memcpy(out->sed_map,live.sed_map,10);if(first_alternate)out->sed_map[0]^=0x80;
+    return AUDIO_OK;
+}
 static uint16_t rd16(const uint8_t *p) { return (uint16_t)(p[0]|((uint16_t)p[1]<<8)); }
 static uint32_t rd32(const uint8_t *p) { return rd16(p)|((uint32_t)rd16(p+2)<<16); }
 unsigned osal_irq_lock(void) { return irq++; }
@@ -41,7 +53,7 @@ audio_result ws63_native_iob_unbind(uint16_t h)
 audio_result ws63_native_iob_start_configured(const void *legacy,const ws63_native_iob_config *c,ws63_native_iob_build *o)
 {
     assert(!irq && c->guard && c->guard_user && c->map_valid);++constructed;
-    const uint8_t *p=legacy;assert(!rd32(p+4) && !memcmp(p+50,live.sed_map,10));
+    const uint8_t *p=legacy;assert(!rd32(p+4) && c->first_map.valid && !memcmp(p+50,c->first_map.sed_map,10) && !memcmp(c->sed_map,c->first_map.sed_map,10));
     assert(rd16(p+48)==500 && p[60]==live.reference.role && rd16(p+72)<125);
     *o=(ws63_native_iob_build){.handle=3,.generation=11};
     unsigned k=osal_irq_lock();audio_result r=c->guard(c->guard_user,3,0);o->admission=r;
@@ -69,6 +81,7 @@ static void reset(void)
     clock_reads=clock_writes=clock_stuck=clock_busy=post_clock_stuck=advance_seq=native_fail=0;
     shifted_mapping=rollback_reference=future_reference=initial_fine_change=0;
     bound=0;bind_result=AUDIO_OK;tick=100;post_tick=101;
+    first_queries=first_change_at=first_reject_at=first_alternate=0;first_rejection=AUDIO_E_BUSY;
     live=(ws63_iob_parent){.acb=1,.timeout_native=500,.duration_88_ticks=8,.duration_92_ticks=8,
         .reference={.generation=11,.sequence=2,.interval_ticks=80,.observed_us=10000},.peer={2,0x63,0,0,0,2}};
     memset(live.sed_map,0xff,10);live.sed_map[9]=15;
@@ -106,6 +119,26 @@ static void physical_parent_window(void)
             }
             assert(!constructed && !binds && !clock_reads);
         }
+    reset();
+}
+static void first_map_lifecycle(void)
+{
+    ws63_native_iob_build out;ws63_native_iob_start_plan actual;audio_iob_wire w=wire();
+    for(unsigned error=0;error<3;error++) {
+        reset();first_reject_at=1;first_rejection=error==0?AUDIO_E_BUSY:error==1?AUDIO_E_STALE:AUDIO_E_STATE;
+        assert(ws63_native_iob_start_into(&w,&live,0,&actual,&out)==first_rejection && !constructed && !binds && !out.retained);
+        assert(out.precheck.reason==WS63_REFERENCE_FIRST_MAP && out.precheck.result==first_rejection);
+    }
+    reset();first_change_at=2;
+    assert(ws63_native_iob_start_into(&w,&live,0,&actual,&out)==AUDIO_E_STALE && constructed==1 && !binds && !out.retained);
+    assert(out.publication.stage==WS63_PUBLISH_MAP && out.publication.reason==WS63_REFERENCE_FIRST_MAP);
+    reset();first_change_at=3;
+    assert(ws63_native_iob_start_into(&w,&live,0,&actual,&out)==AUDIO_E_STATE && out.retained && bound && !unbinds && out.admission==AUDIO_E_STALE);
+    reset();first_alternate=1;
+    assert(ws63_native_iob_start_into(&w,&live,0,&actual,&out)==AUDIO_OK && first_queries==3 && bound);
+    assert(actual.config.first_map.valid && actual.config.first_map.span_us==6000 && actual.config.first_map.local_begin.coarse==3219 &&
+        actual.config.sed_map[0]!=(uint8_t)live.sed_map[0] && !memcmp((uint8_t *)actual.legacy+50,actual.config.sed_map,10) &&
+        !actual.config.guard && !actual.config.guard_user && w.instant==3220 && actual.plan.negotiated.instant==3220);
     reset();
 }
 static void candidate_640_geometry(void)
@@ -265,5 +298,6 @@ int main(void)
     reset();bind_result=AUDIO_E_RESOURCE;assert(ws63_native_iob_start_negotiated(&w,&live,&out)==AUDIO_E_RESOURCE && !bound);
     reset();native_fail=1;assert(ws63_native_iob_start_negotiated(&w,&live,&out)==AUDIO_E_RESOURCE && unbinds==1 && !bound);
     reset();in_irq=1;assert(ws63_native_iob_start_negotiated(&w,&live,&out)==AUDIO_E_CONTEXT && !constructed);in_irq=0;
+    first_map_lifecycle();
     puts("native startup conversion/publication model PASS; not RF/PCM acceptance");return 0;
 }
