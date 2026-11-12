@@ -45,6 +45,22 @@ def rejected():
 BINDING=dict(service_channel_audit=True,service_channel_live_map_version=1,service_channel_map_binding_version=1)
 
 class Evidence(unittest.TestCase):
+    def test_native_open_map_arbitration_is_explicit_and_resumes(self):
+        ident='version=1 parent=1 child=1 role=0 handle=3 installation=9'
+        line=f'[AUDIOCTRL] OPEN_MAP_ARBITER {ident} result=0 generation=1 scope=1 procedure=1 serial=3 held=0 ended=1 deferred=1 restores=1 fault=0 started_us=1000 deadline_us=2001000 released_us=201000 irq=0\n'.encode()
+        lease=f'[AUDIOCTRL] FIRST_MAP_BIND {ident} valid=1 bound_parent=1 acb=0 head=2 revision=2 effective=48000 begin=48820 begin_fine=20 remote=48820 remote_fine=20 span=6000 ref=2 age=100 map={MAP} irq=0\n'.encode()
+        expected=dict(BINDING,service_channel_open_map_arbiter_version=1)
+        good=evidence()+lease+line
+        self.assertTrue(board(good,expected)['observation_complete'])
+        self.assertFalse(obs(good)['observation_complete'])
+        self.assertFalse(board(evidence(),expected)['observation_complete'])
+        for old,new in ((b'held=0',b'held=1'),(b'restores=1',b'restores=0'),(b'fault=0',b'fault=-3'),
+            (b'scope=1',b'scope=2'),(b'ended=1',b'ended=2'),(b'released_us=201000',b'released_us=2001000')):
+            self.assertFalse(board(evidence()+lease+line.replace(old,new),expected)['observation_complete'],old)
+        tline=line.replace(b'role=0',b'role=1')
+        tline=tline.replace(b'scope=1 procedure=1 serial=3',b'scope=0 procedure=0 serial=0').replace(b'ended=1 deferred=1 restores=1',b'ended=0 deferred=0 restores=0').replace(b'started_us=1000 deadline_us=2001000 released_us=201000',b'started_us=0 deadline_us=0 released_us=0')
+        self.assertTrue(board(evidence(2)+lease.replace(b'role=0',b'role=1')+tline,expected)['observation_complete'])
+
     def test_quiet_fence_diagnostics_never_become_first_live_success(self):
         raw=rejected();f=fault_board(raw,BINDING)
         self.assertTrue(f['fault_evidence_complete'],f['checks'])

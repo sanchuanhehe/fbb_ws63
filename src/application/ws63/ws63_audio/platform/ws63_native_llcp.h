@@ -40,6 +40,9 @@ audio_result ws63_native_llcp_reject_owned(uint16_t acb,uint32_t generation,uint
  * queued ingress or current callback; dead parent also needs event/LM absence.
  * Only releases this control lease, NOT ISO resources, timers or media. */
 audio_result ws63_native_llcp_release_owned(uint16_t acb,const ws63_llcp_tx_token *);
+/* Only the owning service task after real native child LINK_READY. Transport
+ * release alone does not end the OPEN/map-procedure arbitration. */
+audio_result ws63_native_llcp_open_map_release(uint16_t acb,const ws63_llcp_tx_token *);
 /* Borrowed callback occurrence snapshot copied to caller. Only inside that
  * binding's callback. ACK token comes from publication/actual ACK, never the
  * current application sequence. Reject candidate was copied at native RX

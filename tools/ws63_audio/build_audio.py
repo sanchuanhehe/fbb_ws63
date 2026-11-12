@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import time
+import struct
 from prepare_overlay import prepare, prepare_host, ROOT, TOOL, REPAIRS
 from provenance import repository_state
 from parent_timeout import verify_linked_timeout
@@ -305,6 +306,9 @@ def audit_llcp_link(disassembly, secure=False,build=None,workspace=False):
         'map_late_T_set_map_interposed':'<lm_gle_acb_set_map>' in body('native_lm_gle_llcp_chnl_map_ind_act'),
         'map_late_G_ack_set_map_interposed':'<lm_gle_acb_set_map>' in body('native_lm_gle_map_ind_ack_instant_past_act'),
         'map_set_keeps_native':'<native_lm_gle_acb_set_map>' in body('lm_gle_acb_set_map'),
+        'map_request_arbitrates_open':'<ws63_native_llcp_open_map_defer>' in body('lm_gle_req_map_upd_act'),
+        'map_request_preserves_native':'<native_lm_gle_req_map_upd_act>' in body('lm_gle_req_map_upd_act'),
+        'open_map_uses_native_save':'<fsm_msg_save_to_tail_ext>' in body('ws63_native_llcp_open_map_defer'),
         'event_map_consumes_fresh_parent_time':'<ws63_native_llcp_event_time>' in body('ws63_native_llcp_event_map'),
         'event_map_selects_actual_timeline':'<audio_map_select>' in body('ws63_native_llcp_event_map'),
         'event_map_converts_protocol_bits':'<lm_gle_acb_llcp_map_to_sed_map>' in body('ws63_native_llcp_event_map'),
@@ -326,6 +330,7 @@ def audit_llcp_link(disassembly, secure=False,build=None,workspace=False):
         'tx_wire_counter_reads_actual_sed':'<evt_task_gle_iob_get_base>' in body('evt_task_gle_iob_prog_hci_data'),
         'rx_metadata_reads_actual_sed':'<evt_task_gle_iob_get_base>' in body('receive_descriptor'),
     }
+    if workspace:checks['open_map_uses_native_restore']='<fsm_msg_restore_to_head_ext>' in body('ws63_native_llcp_open_map_release')
     callback=re.search(r'^([0-9a-f]+) <lm_gle_acb_map_instant_prog_cbk>:',disassembly,re.M)
     checks['map_program_callback_is_observer']=bool(callback and re.search(
         r'l\.li\s+\w+,0x'+format(int(callback.group(1),16),'x')+r'\b',
@@ -373,6 +378,30 @@ def audit_config_link(disassembly,rx_event_observation=False):
     return {'scope':'static native call sites only; no successful normal ISO establishment', 'checks':checks}
 
 
+def audit_open_map_dispatch(elf,nm):
+    """Read the final table's data word; do not disassemble data as calls."""
+    def address(name):
+        rows=re.findall(r'^([0-9a-f]+)(?: [0-9a-f]+)? [A-Za-z] '+re.escape(name)+r'$',nm,re.M)
+        if len(rows)!=1:raise ValueError('missing/duplicate map symbol '+name)
+        return int(rows[0],16)
+    if len(elf)<52 or elf[:7]!=b'\x7fELF\x01\x01\x01' or struct.unpack_from('<H',elf,18)[0]!=243:
+        raise ValueError('RV32LE ELF required')
+    shoff=struct.unpack_from('<I',elf,32)[0];stride,count=struct.unpack_from('<HH',elf,46)
+    if stride!=40 or not count or shoff+stride*count>len(elf):raise ValueError('invalid ELF section table')
+    table=address('g_lm_gle_acb_conn_tbl');target=table+0x98;found=[]
+    for i in range(count):
+        s=struct.unpack_from('<10I',elf,shoff+i*stride)
+        if s[1]==1 and s[2]&2 and s[3]<=target and target+8<=s[3]+s[5]:
+            off=s[4]+target-s[3]
+            if off+8>len(elf):raise ValueError('truncated map table')
+            found.append(elf[off:off+8])
+    if len(found)!=1:raise ValueError('map dispatch not uniquely file-backed')
+    opcode,action=struct.unpack('<II',found[0]);wrapper=address('lm_gle_req_map_upd_act');native=address('native_lm_gle_req_map_upd_act')
+    if opcode!=0xb007f or action!=wrapper or wrapper==native:raise ValueError('map timer bypasses OPEN arbiter')
+    return dict(scope='final ELF dispatch data only; not hardware/native queue execution',table=table,offset=0x98,
+        opcode=opcode,action=action,wrapper=wrapper,native=native,bytes=found[0].hex(),full_acceptance=False)
+
+
 def audit_service_channel_link(disassembly):
     """The configured build must actually call its single consumer."""
     def body(name):
@@ -401,6 +430,7 @@ def audit_service_channel_link(disassembly):
         'fault_report_after_media_quiescent':('audio_service_session_media_quiescent','audio_channel_map_fault_report'),
         'fault_map_report_uses_shared_rows':('audio_channel_map_fault_report','map_report'),
         'historical_map_report_uses_retained_metadata':('parent_maps','ws63_native_llcp_map_retained'),
+        'open_releases_map_after_observation':('work_open','ws63_native_llcp_open_map_release'),
     }
     checks={label:'<'+callee+'>' in body(caller) for label,(caller,callee) in edges.items()}
     policy=re.search(r'^([0-9a-f]+) <configure_admit>:',disassembly,re.M)
@@ -1229,6 +1259,8 @@ def main():
         shutil.copy2(sdk/source,out/Path(source).name)
     nm=subprocess.check_output([TOOL/'riscv32-linux-musl-nm','-S',out/(prefix+'.elf')],text=True)
     (out/'symbols.txt').write_text(nm)
+    if a.control_node and not a.repair_probe:
+        (out/'open-map-dispatch-audit.json').write_text(json.dumps(audit_open_map_dispatch((out/(prefix+'.elf')).read_bytes(),nm),indent=2)+'\n')
     if not a.repair_probe:
         addresses=[]
         for name in ('cs_task_send','native_cs_task_send','__wrap_ssap_recv_tm_data_cbk','ws63_native_ssap_bind','ws63_native_ssap_poll'):
@@ -1448,6 +1480,7 @@ def main():
         'native_llcp_tx_identity_version':int(bool(a.control_node)),
         'service_channel_live_map_version':int(bool(a.service_channel)),
         'service_channel_map_binding_version':int(bool(a.service_channel)),
+        'service_channel_open_map_arbiter_version':int(bool(a.service_channel)),
         'pcm_rx_entry_version':1 if a.pcm_rx_entry else 0,
         'pcm_rx_admission_trace_version':1 if a.pcm_rx_admission_trace else 0,
         'iob_diagnostic_phase_version':1 if a.iob_diagnostic_phase_ms is not None else 0,

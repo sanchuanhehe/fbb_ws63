@@ -10,7 +10,7 @@ EVENT_PROFILES.update({f'first{n}':(f'ws63-pcm-psk4m-mcs10-v10-first{n}-margin-d
 
 
 COORDINATOR_REVISIONS=('pcm_start_commit_version','pcm_start_budget_version','pcm_cold_control_version','pcm_pending_start_rx_version','pcm_start_hold_version','pcm_auth_budget_version','pcm_core_scan_version')
-TRANSPORT_REVISIONS=('native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version')
+TRANSPORT_REVISIONS=('native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version')
 def zero_trace_policy(build):
     v=build.get('pcm_zero_trace_version',0)
     if type(v) is not int or v not in (0,1):raise ValueError('typed zero trace version required')
@@ -208,6 +208,8 @@ def campaign_profile(expected,peer_reset=False):
             for b in expected.values())):
         raise ValueError('matching typed cycle-time observations require explicit public multi-stream fixtures')
     timed_restart=[b.get('pcm_timed_restart_version',0) for b in expected.values()]
+    if any(b.get('service_channel_open_map_arbiter_version',0) and b.get('service_channel_map_binding_version')!=1 for b in expected.values()):
+        raise ValueError('OPEN map arbitration requires first-event map binding')
     for key in TRANSPORT_REVISIONS:
         values=[b.get(key,0) for b in expected.values()]
         if any(type(v) is not int or v not in (0,1) for v in values) or len(set(values))!=1:

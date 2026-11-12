@@ -43,6 +43,17 @@ audio_result ws63_native_llcp_map_transition(uint16_t acb,uint32_t generation,
  * Outputs remain untouched on failure. Never use this as an admission API. */
 audio_result ws63_native_llcp_map_retained(uint16_t acb,uint32_t generation,
     uint32_t revision,ws63_native_map_snapshot *,audio_map_transition *);
+/* G map arbitration, distinct from transport ACK ownership. Native queue
+ * owns saved requests. No map/instant/wire changes or admission permission. */
+typedef struct {
+    uint32_t generation,scope,procedure,serial,deferred,restores;
+    uint64_t started_us,deadline_us,released_us;
+    audio_result fault;
+    uint8_t held,ended; /* ended1: observed child, ended2: parent destroyed */
+} ws63_open_map_status;
+int ws63_native_llcp_open_map_defer(uint16_t acb,void *lm,void *message);
+audio_result ws63_native_llcp_open_map_read(uint16_t acb,uint32_t generation,ws63_open_map_status *);
+int lm_gle_req_map_upd_act(void *message);
 typedef struct {
     audio_radio_instant remote_begin;
     uint32_t revision,instant,reference_sequence;

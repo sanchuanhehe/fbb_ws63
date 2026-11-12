@@ -70,6 +70,13 @@ static audio_result map_report(const ws63_native_channel *c,int historical)
         r==AUDIO_OK?status.events:0,r==AUDIO_OK?status.switches:0,r==AUDIO_OK?status.fault:r,
         r==AUDIO_OK?status.startup_count:0,h.changes,h.used,h.overflow,h.invalid,h.saturated);
     if(r!=AUDIO_OK)return r;
+    ws63_open_map_status arb={0};
+    audio_result ar=ws63_native_llcp_open_map_read(c->acb,c->generation,&arb);
+    osal_printk("[AUDIOCTRL] OPEN_MAP_ARBITER version=1 parent=%u child=%u role=%u handle=%u installation=%u result=%d generation=%u scope=%u procedure=%u serial=%u held=%u ended=%u deferred=%u restores=%u fault=%d started_us=%llu deadline_us=%llu released_us=%llu irq=0\r\n",
+        c->generation,c->epoch,c->parent.reference.role,c->handle,h.installation,ar,arb.generation,
+        arb.scope,arb.procedure,arb.serial,arb.held,arb.ended,arb.deferred,arb.restores,arb.fault,
+        (unsigned long long)arb.started_us,(unsigned long long)arb.deadline_us,(unsigned long long)arb.released_us);
+    if(ar!=AUDIO_OK)return ar;
     uint8_t wire[56];size_t n=0;char plan[21],encoded[113];
     r=audio_iob_wire_encode(AUDIO_IOB_ESTABLISH,&c->wire,wire,sizeof(wire),&n);
     if(r!=AUDIO_OK || n!=56)return AUDIO_E_DATA;

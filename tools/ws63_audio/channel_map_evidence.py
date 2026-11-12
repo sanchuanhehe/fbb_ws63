@@ -15,6 +15,7 @@ BIND='version parent child role handle installation valid bound_parent acb head 
 PARENT_HEADER='version parent child role handle installation result latest count truncated'.split()
 PARENT_ROW='version parent child role handle installation result revision effective queued refreshed pre applied acked late failed approved settled'.split()
 IDENTITY='parent child role handle installation'.split()
+ARBITER='version parent child role handle installation result generation scope procedure serial held ended deferred restores fault started_us deadline_us released_us irq'.split()
 FAULT='version parent child role handle installation fault state retired owned phase_result phase_parent starts cancels counter_fault stage error valid scheduled event local fine expected irq'.split()
 REJECT='version parent child role handle installation observed revision effective remote remote_fine ref age selection_only'.split()
 RETIRED_FAULT='generation epoch fault native_fault owner_fault state native_retired native tx rx associated queued inflight rx_used txpd buffers tx_queued tx_inflight tx_done parent_alive irq'.split()
@@ -45,6 +46,28 @@ def _inside(row,instant):
     return start<0<start+row['span']
 
 
+def arbitration(data,expected,identity,normal):
+    rows,valid=_rows(data,'OPEN_MAP_ARBITER',ARBITER)
+    revision=expected.get('service_channel_open_map_arbiter_version',0)
+    if type(revision) is not int or revision not in (0,1):return False,rows
+    if not revision:return not rows and valid,rows
+    if expected.get('service_channel_map_binding_version')!=1:return False,rows
+    if not valid or len(rows)!=1:return False,rows
+    a=rows[0]
+    ok=bool(identity and a['version']==1 and all(a[k]==identity[k] for k in IDENTITY) and
+        a['result']==a['irq']==a['held']==0 and a['generation']==a['parent'])
+    if a['role']==1:
+        ok &= all(a[k]==0 for k in 'scope procedure serial ended deferred restores fault started_us deadline_us released_us'.split())
+    else:
+        ok &= (a['scope']==a['child'] and a['procedure']==1 and a['serial']>0 and a['started_us']>0 and
+            a['started_us']<a['deadline_us']<=a['started_us']+2000000 and a['restores'] in (0,1))
+        if normal:
+            ok &= (a['ended']==1 and a['fault']==0 and a['started_us']<=a['released_us']<a['deadline_us'] and
+                a['restores']==int(a['deferred']>0))
+        else:ok &= a['ended'] in (1,2) and (a['ended']!=2 or a['restores']==a['released_us']==0)
+    return bool(ok),rows
+
+
 def fault_board(data,expected):
     """Quiet failure diagnostics only. Never supplies missing first-live proof."""
     fs,fok=_rows(data,'CHANNEL_MAP_FAULT',FAULT)
@@ -67,6 +90,7 @@ def fault_board(data,expected):
     if not checks['exact_shapes']:
         result['classification']='FAIL/UNKNOWN: incomplete quiet fault evidence';return result
     f,r,b,p,h,history,ret=fs[0],rs[0],bs[0],ps[0],hs[0],ph[0],retired[0]
+    checks['open_map_arbitration'],result['arbitration']=arbitration(data,expected,f,False)
     checks['declared_binding']=(type(expected.get('service_channel_map_binding_version')) is int and
         expected['service_channel_map_binding_version']==1 and expected.get('service_channel_audit') is True and
         expected.get('service_channel_live_map_version')==1)
@@ -131,6 +155,7 @@ def board(data,expected):
         if not plans and len(legacy)==1:result['plan']=dict(map=legacy[0][5].decode(),wire=legacy[0][4].decode(),role=int(legacy[0][1]),legacy_ready_snapshot=True)
         return result
     h,p,f,c=hs[0],plans[0],first[0],current[0];all_rows=startup+current+before+changes
+    checks['open_map_arbitration'],result['arbitration']=arbitration(data,expected,h,True)
     checks['bounded_complete_records']=(h['version']==1 and h['result']==h['fault']==h['overflow']==h['invalid']==h['saturated']==h['irq']==0 and
         h['capacity']==h['change_capacity']==h['startup']==8 and h['events']>=8 and len(startup)==8 and
         0<=h['changes']==h['kept']==len(changes)==len(before)<=8)

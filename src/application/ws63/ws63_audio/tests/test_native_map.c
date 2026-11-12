@@ -5,6 +5,11 @@
 static uint8_t env[300],lm[128],svc[48],data[24],node[28],params[24],message[40],packet[17];
 static unsigned locks,irq,add_calls,refresh_calls,phase_calls,ack_calls,ind_calls,set_calls,late_ack_calls,records;
 static int present=1,service=1,linked,fail_alloc,ind_mode,refresh_mismatch;
+static unsigned requests,deferred;
+int ws63_native_llcp_open_map_defer(uint16_t a,void *l,void *m)
+{assert(a==1 && l==lm && m==message && !irq);return (int)deferred;}
+int native_lm_gle_req_map_upd_act(void *m)
+{assert(m==message);++requests;return 2;}
 static ws63_map_phase last_phase;
 static uint32_t last_instant;
 static uintptr_t last_token;
@@ -67,6 +72,9 @@ int main(void)
     put16(params,0x13);put32(params+4,720);put32(params+8,800);
     put32(params+12,0x4b0001);params[16]=1;
     put32(message+12,1);put16(packet,0x13);
+    assert(lm_gle_req_map_upd_act(message)==2 && requests==1);
+    deferred=1;assert(lm_gle_req_map_upd_act(message)==1 && requests==1);
+    irq=1;assert(lm_gle_req_map_upd_act(message)==2 && requests==2);irq=0;deferred=0;
     evt_task_gle_acb_add_instant_prog(1,params);
     assert(add_calls==1 && records==1 && last_phase==WS63_MAP_QUEUED && last_instant==800 &&
            last_token==(uintptr_t)svc && !last_approved && !memcmp(last_old,lm+95,10));

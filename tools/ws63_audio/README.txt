@@ -4550,3 +4550,19 @@ Quiet first-map rejection evidence (same channel-map tools)
   build_audio and existing authorized serial_flash/control_campaign. Models/
   offline tools never operate devices; flash/reset behavior stays explicit.
   Inputs/outputs, commands and actual scope: docs/ws63_audio/map-fault-retirement.md.
+
+OPEN/map native queue arbitration (same build/capture tools)
+  Owned G OPEN holds new local native map requests through actual LINK_READY;
+  existing native saved-message queue owns them. Normal release restores once.
+  Deadline/full/cancel/parent-destroy paths preserve failures and ownership;
+  no fixed wait, map suppression, larger queue or private wire. Existing first
+  map and per-event gates remain. Typed service_channel_open_map_arbiter_version1
+  requires map_binding1; retired OPEN_MAP_ARBITER checks ownership/release.
+  audit_iob_abi.py NEW --open-map-only --rom SAVED_ROM retains pinned native
+  queue/dispatch/ROM evidence; no device I/O. build_audio checks the final ELF
+  dispatch DATA word, not disassembled data. Read-only table fixture tests:
+  PYTHONPATH=tools/ws63_audio python3 -m unittest test_open_map_abi
+  Model/build/analyzer never operate devices. Existing serial_flash DOES flash/
+  reset; control_campaign DOES reset/run/capture authorized boards. Dependencies
+  unchanged (Python3,FP105 SDK,CMake/Clang). Commands, inputs/outputs, actual
+  results and remaining hardware gates: docs/ws63_audio/open-map-arbitration.md.

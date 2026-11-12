@@ -1310,6 +1310,12 @@ static __attribute__((noinline)) audio_result work_open(ws63_service_channel *s)
         s->open_timing.constructed=uapi_tcxo_get_us();s->open_timing.seen|=8u;
     }
     if(s->native.state!=WS63_CHANNEL_LINK_READY)return AUDIO_E_BUSY;
+    if(!s->role) {
+        /* Valid native peer observation, not transport ACK, ends this OPEN
+         * critical section. Deferred native map requests resume normally. */
+        r=ws63_native_llcp_open_map_release(s->acb,&s->open_control);
+        if(r!=AUDIO_OK)return fail(s,r);
+    }
 #ifdef WS63_AUDIO_IOB_PARAMETERS
     r=parameter_gate(s);
     if(r==AUDIO_E_BUSY || r==AUDIO_E_STALE || r==AUDIO_E_NO_CREDIT)return AUDIO_E_BUSY;

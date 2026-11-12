@@ -147,6 +147,10 @@ audio_result ws63_native_llcp_release_owned(uint16_t acb,const ws63_llcp_tx_toke
     if(parent_alive && !model_control_acked)return AUDIO_E_BUSY;
     model_control_held=0;return AUDIO_OK;
 }
+audio_result ws63_native_llcp_open_map_release(uint16_t acb,const ws63_llcp_tx_token *token)
+{ assert(!acb && !irq && tid==15 && observed && !model_control_held && token->serial &&
+    token->generation==model_control_token.generation && token->scope==model_control_token.scope);
+  return AUDIO_OK; }
 audio_result ws63_native_llcp_delivery(uint16_t acb,uint32_t gen,ws63_llcp_delivery *out)
 {
     assert(!acb && !irq && tid==15 && model_control_held && gen==model_control_token.generation);

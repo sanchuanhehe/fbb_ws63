@@ -6,6 +6,10 @@
 #include <string.h>
 static char output[32768];static size_t used;static int in_irq;static long tid=15;
 static unsigned historical_reads,live_reads;
+static uint8_t arb_end=1;
+audio_result ws63_native_llcp_open_map_read(uint16_t a,uint32_t g,ws63_open_map_status *o)
+{assert(!in_irq && tid==15 && a==0 && g==9);*o=(ws63_open_map_status){.generation=g,.scope=7,.serial=4,.procedure=1,
+    .deferred=1,.restores=arb_end==1,.ended=arb_end,.started_us=1000,.deadline_us=2000000,.released_us=1400};return AUDIO_OK;}
 int osal_in_interrupt(void){return in_irq;}
 long osal_get_current_tid(void){return tid;}
 audio_result ws63_native_llcp_map_snapshot(uint16_t a,uint32_t g,ws63_native_map_snapshot *m)
@@ -68,6 +72,7 @@ int main(void)
     c.native_retired=0;assert(audio_channel_map_fault_report(&c,AUDIO_OK,&p)==AUDIO_E_BUSY && !used);c.native_retired=1;
     p.generation=8;assert(audio_channel_map_fault_report(&c,AUDIO_OK,&p)==AUDIO_E_STALE && !used);p.generation=9;
     unsigned live_before=live_reads;
+    arb_end=2;
     assert(audio_channel_map_fault_report(&c,AUDIO_OK,&p)==AUDIO_OK && historical_reads==2 && live_reads==live_before);
     assert(strstr(output,"CHANNEL_MAP_FAULT version=1 parent=9 child=7 role=0 handle=1 installation=3 fault=-7"));
     assert(strstr(output,"FIRST_MAP_REJECT version=1 parent=9 child=7 role=0 handle=1 installation=3 observed=1 revision=2 effective=950"));

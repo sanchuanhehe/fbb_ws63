@@ -16,9 +16,19 @@ extern int native_lm_gle_map_ind_ack_act(void *);
 extern int native_lm_gle_map_ind_ack_instant_past_act(void *);
 extern int native_lm_gle_llcp_chnl_map_ind_act(void *);
 extern void native_lm_gle_acb_set_map(void *,uint16_t);
+extern int native_lm_gle_req_map_upd_act(void *);
 static uint16_t u16(const uint8_t *p) { return (uint16_t)(p[0]|((uint16_t)p[1]<<8)); }
 static uint32_t u32(const uint8_t *p)
 { return p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24); }
+int lm_gle_req_map_upd_act(void *message)
+{
+    if(message && !osal_in_interrupt()) {
+        uint16_t acb=u16((const uint8_t *)message+12);
+        void *lm=lm_comm_get_desc_env(acb);
+        if(lm && ws63_native_llcp_open_map_defer(acb,lm,message))return 1;
+    }
+    return native_lm_gle_req_map_upd_act(message);
+}
 #ifdef WS63_AUDIO_NATIVE_TEST
 extern void *ws63_test_map_pointer(uint32_t);
 #define NATIVE_POINTER(v) ws63_test_map_pointer(v)

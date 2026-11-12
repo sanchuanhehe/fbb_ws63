@@ -1,0 +1,112 @@
+# OPEN 与父连接 map 更新的原生排队协调
+
+2026-11-13，接续251f3ad3/eecbba7d。本轮仍以信道图建链一致性为最高优先级，
+M0～M5及新版业务/AUTO目标保持ACTIVE。旧FAIL不改；不调整PCM、缓存、r1、2ms、
+credit、时隙、PHY、父连接周期或OPEN lead，不新增固定等待或私有线上字段。
+
+## 证据与实现选择
+
+上一阶段正式任务记录证明：相同56B OPEN可以在两端接受不同head；T在首事件
+正确拒绝，G已执行3次新图program后因父链清退故障。另一次两端都接受head1，
+随后都拒绝revision2。不是两端首事件live一致的通过结果。见map-fault-retirement.md。
+
+本机libbgtp.a SHA256为017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f，
+ROM为22d92fbba1a7a7333a6fc4a8e1f38b791c06ec3b495e5dc8734bfb44575f39db。
+只读ABI证据在abi-open-map-arbitration-20261113-r2：
+
+- lm_gle_req_map_upd_act先查0x4b map service；没有map service但有其他控制service时，
+  调用fsm_msg_save_to_tail_ext(lm+24,原消息,329)，返回1。普通路径比较图，创建真实
+  map service并设置原生周期timer；host分类变化也经0xb007f进入同一action。
+- 父conn表.rodata.g_lm_gle_acb_conn_tbl的+0x98/+0x9c为0xb007f/action。0x13f96a
+  ROM save将原消息放入原生队列；count>=20会淘汰旧消息，所以新hold必须先检查
+  list_size<20，不能为协调OPEN增大队列或触发淘汰。
+- lm_gle_map_instant_cmp_act删除实际map service后，调用
+  fsm_msg_restore_to_head_ext(lm+24,134,487)。0x13f884 ROM把保存队列连接到全局
+  dispatch头；134/487仅进入trace参数，没有被用于写FSM状态或筛选消息。
+- 原生save返回1语义来自实际map action已有路径；restore后由原dispatcher处理，
+  本实现不重建、复制、释放或调用应用来代替这些消息。
+
+这是版本受控的本机ABI和本地协调策略，不能当作标准统一队列容量/时间要求，
+也不是Hi3322位号或定时器直接移植。标准MAP/IOB线上报文完全保持原样。
+
+## 独立的OPEN/map所有权
+
+ws63_native_llcp在G的owned0x22实际publication前同一IRQ排除区记录原token身份、
+原请求deadline和open_map held。transport ACK/release仍只释放transport；本地
+map hold保持到真实child LINK_READY（已有有效native peer observation），而非
+提交接受或ACK。其他私有ISO提交在hold期间返回BUSY，不能覆盖未完OPEN身份。
+公开普通SLE/原生其他消息路径保持原处理；无owned OPEN的legacy诊断不获得hold。
+
+lm_gle_req_map_upd_act overlay只对这一个G拥有的live parent/Host owner作用：
+没有已存在0x4b map service时，将新map请求保存到同一个原生队列并返回原保存语义1。
+已存在的map procedure、T、其他连接、未绑定/旧identity、IRQ或非owner调用均保留
+native处理，原首事件/parent/security/reference/readback屏障继续防守不确定变化。
+不吞掉分类、不固定图、不复制临时消息、不伪造native FSM或完成事件。
+
+ws63_service_channel在实际LINK_READY后调用open_map_release，核对原代次/scope/
+procedure/serial、transport已退休、原deadline/时钟有效性。若保存过请求，调用
+原restore一次，分类按正常流程继续。重复同token release幂等，旧scope/serial不
+授权新代次。整个hold沿用原2秒上限，不延长OPEN；poll或defer发现过期/时钟反向/
+队列满则锁定fault，保留所有可能仍被引用的资源，经原父链清退结束。
+
+父destruction只取消hold，不再访问已销毁的lm队列、不restore、不强制释放；真实
+native析构和既有媒体/控制退休屏障继续负责。主动close即使返回BUSY也已开始取消，
+不能把它当成无副作用的状态探测。首次图身份、完整reservation、MAP pending、
+T late、逐事件follow-parent、安装前后guard和SED/LM readback没有删除或放宽。
+
+## 观测及工具
+
+退休任务在既有map报告中输出OPEN_MAP_ARBITER：同安装身份、scope/serial、held/
+ended、deferred/restores、fault以及本机started/deadline/released时间。T明确是未
+持有G producer hold的全零状态。仅固定标量，新增每binding56B；无ISR输出或新任务。
+新版manifest显式service_channel_open_map_arbiter_version=1并要求map_binding1；
+paired metadata不一致、缺行/仍held/恢复次数不符/错误scope/过期release均不能通过。
+原control-result、READY plan、首8/live-map与故障分类继续保留。排队计数不是RF、
+PCM、端到端时延或完整资源回收证明。两个本机TCXO不能直接跨端相减。
+
+audit_iob_abi.py新增--open-map-only，读取原库与保存ROM、提取3个对象和保存/恢复
+函数、保留原表重定位和指令witness。无设备操作。build_audio未来构建还检查
+最终ELF的实际表数据字，避免将数据误反汇编为调用；本轮4个已生成镜像另以相同
+检查器独立复核，open-map-arbiter-final-dispatch-r1.json保留原8B和地址，不重新编译。
+
+复现（新名称，输出都在artifacts/ws63-audio，不覆盖）：
+
+    python3 tools/ws63_audio/audit_iob_abi.py NEW_ABI --open-map-only --rom artifacts/ws63-rom/20261027-222151/ws63_23121301_rom_0x00100000_0x4c000.bin
+    python3 tools/ws63_audio/test_host.py NEW_MODEL --sanitize
+    python3 tools/ws63_audio/test_host.py NEW_POOL --sanitize --pool-1440
+    PYTHONPATH=tools/ws63_audio python3 -m unittest test_channel_map_evidence test_pcm_profile test_open_map_abi
+    python3 tools/ws63_audio/channel_map_evidence.py EXISTING_CAPTURE > NEW_REPORT.json
+
+SDK继续复用configs/sle-control.json的iso_lifecycle/ssap。Python3、原FP105 SDK、
+CMake/Clang依赖不变。上述工具只构建/读文件；已有serial_flash会烧录应用并复位，
+control_campaign会复位/运行/采集授权两板；没有新增设备入口。
+
+## 软件阶段验证
+
+最终host-open-map-arbiter-20261113-r3为410/410，pool-r3为411/411，ASan+UBSan；
+221项相关工具测试通过。模型覆盖真实消息持有/transport与map所有权分离、恢复
+一次、原MAP pending不截断、T/异任务/IRQfallback、旧token、容量满、超时与取消/
+父销毁不restore，及真实service仅observed后release。R1测试编译宏错误、R2误把
+BUSY close当成只读探测的失败保留；实现未为让这些测试通过而清除closing。
+工具早期新IRQ字段解析错误也保留；最终形状/元数据/表指针反例通过。
+
+build-open-map-arbiter-{iso_lifecycle,ssap}-node{1,2}-20261113-r1四SDK均exit0。
+315项组件源码逐项匹配最终两个模型和工作树。iso签名SHA256：
+
+- node1 84c02eb01a9ac893087065efefd5e700f26e5cbc35c8b1f70dcad3c0b0c59eb3
+- node2 bb775e1768b1df37ce0a10e64c6058d99cc7e94599d6347432058e875777eacb
+
+ssap签名：431370d078863e41ad54fcfcdd6cc4e8a6a36ad559907db0623a08e8201484b9（1），
+49b09cb3db8fede64bf6a7364e97663a88431ce2b378f99fbf6b6426c74448a9（2）。普通SSAP
+arbiter capability=0；overlay仍保持原无hold回退。构建通过不等于普通SLE真机回归。
+
+选定OPEN静态路径仍2816B；start回调208B。新defer32B/release48B/wrapper16B，退休
+map_report416B。组件SRAM输入88759/88747B、writable88731/88719B（各+112B）；
+代码/只读115011/113096B单列。它不是厂商Host/Controller/堆/任务栈/EM总预算，
+也不是完整ROM/IRQ/异常峰值或最坏执行时间保证。无新增PCM池或credit。
+
+尚未在本版硬件验证正常首8、排队后的实际map恢复及资源退休，更未完成10+10
+矩阵或最新320B/10ms PCM。软件封存位于open-map-arbiter-software-evidence-20261113-r1。
+先提交软件再做两角色空ISO短测；通过后继续交替矩阵。首事件仍FAIL或未知则保留
+完整结果，不能跳过map门槛去传PCM。正常重建、安全、AUTO、普通SLE全项及长测
+仍在完整goal内；旧T DATA等不因新协调而自动结案。

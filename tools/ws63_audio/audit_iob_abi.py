@@ -153,6 +153,49 @@ def clock_mask_reference(out):
         limitation='C-mask equivalence for this compiler/flags only; not a general custom-ISA or hardware-readout proof')
 
 
+def open_map_reference(out,rom):
+    """Retain exact native deferral/restore ABI; no live objects or device I/O."""
+    raw=rom.read_bytes()
+    if len(raw)!=0x4c000 or hashlib.sha256(raw).hexdigest()!='22d92fbba1a7a7333a6fc4a8e1f38b791c06ec3b495e5dc8734bfb44575f39db':
+        raise ValueError('pinned ROM changed')
+    out.mkdir(parents=True,exist_ok=False);commands=[]
+    def run(tool,*args):
+        c=[str(TOOL/('riscv32-linux-musl-'+tool)),*map(str,args)];commands.append(c)
+        return subprocess.check_output(c)
+    paths={}
+    for name in ('lm_gle_acb_srv_map.c.obj','lm_gle_acb.c.obj','lm_gle_acb_fsm_tbl.c.obj'):
+        p=out/name;p.write_bytes(run('ar','p',LIB,name));paths[name]=p
+        (out/(name+'.asm')).write_bytes(run('objdump','-dr',p))
+    request=run('objdump','-dr','--section=.text.lm_gle_req_map_upd_act',paths['lm_gle_acb_srv_map.c.obj']).decode()
+    complete=run('objdump','-dr','--section=.text.lm_gle_map_instant_cmp_act',paths['lm_gle_acb_srv_map.c.obj']).decode()
+    table=run('objdump','-r',paths['lm_gle_acb_fsm_tbl.c.obj']).decode()
+    (out/'parent-table-relocations.txt').write_text(table)
+    pieces={}
+    for label,lo,hi in (('list-size',0x134726,0x13472a),('restore',0x13f884,0x13f8cc),('save',0x13f96a,0x13f9c0)):
+        s=run('objdump','-D','-b','binary','-m','riscv:rv32','--adjust-vma=0x100000',f'--start-address={lo}',f'--stop-address={hi}',rom).decode()
+        (out/(label+'-rom.asm')).write_text(s);(out/(label+'-rom.bin')).write_bytes(raw[lo-0x100000:hi-0x100000]);pieces[label]=s
+    checks={
+        'request_checks_native_service':'R_RISCV_CALL\tlm_gle_acb_check_exist_srv_fsm' in request,
+        'request_saves_native_message':'R_RISCV_CALL\tfsm_msg_save_to_tail_ext' in request,
+        'request_parent_queue24':bool(re.search(r'\baddi\s+a0,s6,24\b',request)),
+        'request_saved_return1':bool(re.search(r'\bli\s+a5,1\b',request)),
+        'completion_restores_native_queue':'R_RISCV_CALL\tfsm_msg_restore_to_head_ext' in complete,
+        'completion_queue24':bool(re.search(r'\baddi\s+a0,s1,24\b',complete)),
+        'table_uses_request_action':bool(re.search(r'R_RISCV_32\s+lm_gle_req_map_upd_act\b',table)),
+        'list_size_word8':bool(re.search(r'\blw\s+a0,8\(a0\)',pieces['list-size'])),
+        'save_capacity20':bool(re.search(r'\bbltui\s+a0,20,',pieces['save'])),
+        'save_uses_original_insert':bool(re.search(r'\bjal\s+ra,(?:0x)?13474a\b',pieces['save'])),
+        'restore_uses_original_concat':bool(re.search(r'\bjal\s+ra,(?:0x)?134846\b',pieces['restore']))}
+    if not all(checks.values()):raise ValueError('OPEN/map arbitration ABI changed: '+repr(checks))
+    (out/'audit_iob_abi.py').write_bytes(Path(__file__).read_bytes())
+    inputs=[LIB,rom,ROOT/'src/drivers/chips/ws63/rom_config/acore/acore.sym',TOOL/'riscv32-linux-musl-objdump']
+    result=dict(scope='pinned native map queue/ROM ownership witnesses, not protocol/hardware acceptance',commands=commands,
+        repository=repository_state(),checks=checks,inputs={str(p.resolve()):hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs},
+        interpretation='Existing native busy path saves the original message and returns1; restore moves saved queue to global dispatch. Arguments134/487 are original trace context, not an FSM state write. Guard count<20 to avoid native eviction. Header ownership/teardown still belongs to original dispatcher.',
+        full_acceptance=False,outputs={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in out.iterdir() if p.is_file()})
+    (out/'result.json').write_text(json.dumps(result,indent=2)+'\n');print(out)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('name', help='new artifacts/ws63-audio subdirectory')
@@ -163,10 +206,13 @@ def main():
     parser.add_argument('--tx-copy-only',action='store_true',help='one original ACB EM-write path and actual ROM/ELF memcpy chain; requires --rom and --layout-elf')
     parser.add_argument('--acb-object',type=Path,help='with --tx-copy-only: retained original ACB object, checked against one pinned archive member')
     parser.add_argument('--update-only',action='store_true',help='two pinned update/dispatch members and raw initializer/counter witnesses; no device or live install claim')
+    parser.add_argument('--open-map-only',action='store_true',help='pinned map deferral and native saved-message ROM helpers; requires --rom, no device access')
     args = parser.parse_args()
     if Path(args.name).name != args.name or args.name in ('.', '..'):
         parser.error('new directory name required')
     if args.acb_object and not args.tx_copy_only:parser.error('--acb-object requires --tx-copy-only')
+    if args.open_map_only and (not args.rom or args.layout_elf or args.high_rate or args.clock_only or args.tx_copy_only or args.update_only or args.acb_object):
+        parser.error('--open-map-only requires --rom and excludes other modes')
     if args.update_only and (args.rom or args.layout_elf or args.high_rate or args.clock_only or args.tx_copy_only or args.acb_object):
         parser.error('--update-only excludes other extraction modes')
     if args.tx_copy_only and (not args.rom or not args.layout_elf or args.clock_only or args.high_rate):
@@ -180,6 +226,8 @@ def main():
     if hashlib.sha256(LIB.read_bytes()).hexdigest() != PIN:
         raise RuntimeError('Controller changed; re-audit before interpreting tables')
     out = ROOT/'artifacts/ws63-audio'/args.name
+    if args.open_map_only:
+        open_map_reference(out,args.rom);return
     if args.update_only:
         update_reference(out);return
     if args.tx_copy_only:

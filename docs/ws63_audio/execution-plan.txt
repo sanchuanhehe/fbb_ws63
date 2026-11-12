@@ -3071,3 +3071,15 @@ AUTO/security/recovery/fullSLE/latency/longtests and fullM0-M5 remainACTIVE.
   releases transport lease before native construction; next inspect true map
   procedure arbitration and normal post-retirement rebuild, preserving all
   faults and original wire. 10+10 matrix and fullgoal remain incomplete.
+
+2026-11-13 OPEN/map native arbitration, base251f3ad3 (progress, fullgoalACTIVE):
+  Pinned native0xb007f busy path saves ORIGINAL message to lm+24 and returns1;
+  native completion restores saved queue. Add independent G owned-OPEN hold
+  through actual childLINK_READY, preserve transport ACK lease semantics and
+  all first-map/follow-parent fences. Capacity20 guard avoids native eviction;
+  deadline/clock/cancel/fault retain ownership until normal parent teardown.
+  No cache/r1/2ms/credit/PHY/slot/lead change, fixed wait or private wire.
+  Models410/411,221 tools,4 SDKs (emptyISO+SSAP,2nodes),315 inputs match; final
+  table DATA words point to wrapper, not merely a linked unused symbol. Static
+  selectedOPEN2816B,component SRAM+112B. Hardware pending, all oldFAIL retained.
+  See open-map-arbitration.md; normal matrix/320B PCM remains gated.
