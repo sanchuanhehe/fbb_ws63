@@ -103,3 +103,59 @@ G301/T305同样首8/运行期切换/退休一致，原始事件数及完整表�
 精确固件SHA同上，raw UART/flash/campaign/观察器输出与命令冻结到
 open-clock-retry-hardware-evidence-20261113-r1。接续以相同候选交替到各10轮；
 任何FAIL停止在该轮，保留完整窗口，不自动挑选成功样本。全goal仍ACTIVE。
+
+## 同一候选20轮交替矩阵及独立复核
+
+本次按G305/T301、G301/T305依次执行r1..r10，连续20轮均原control和单轮独立
+live-map PASS，无失败重跑。r1先前单独记录，随后原驱动按同一顺序接续；精确
+host monotonic开始/结束和物理序号见各open-clock-retry-hardware-g*-r*.json。
+期间HEAD因docs/构建配置提交前进，组件C/H不变；每个无线角色的实际签名镜像
+始终为上列同一SHA，并由烧录metadata、构建清单及实际镜像文件三方核对。
+
+40个板端各106～109次原生事件program观测，合计4265；首8身份/live/effective
+全部一致，运行期双方各一次切图（合计40个板端转换），完整reservation无overlap，
+LM/SED前后读回有效，无overflow/invalid/saturation或截断。14轮G真实deferred1/
+restores1，其余0；没有hold期间MAP排入。正常STOP/RELEASE、原native/TXPD/buffer/
+RX/公开owner账均归零。这只覆盖控制候选的正常媒体退休，不推断完整SM/heap长测。
+
+所有40个CLOCK重试计数均0，本次仍未触发该新分支，旧CLOCK超时不改判。每轮观察
+窗口45.007～45.213s，实际是106～109事件的短空ISO生命周期，PCM源时长0；不能
+把窗口相加称持续音频、完整RF稳定性或端到端时延通过。
+
+矩阵完成、进程确认终态后，才将预先在/tmp测试的整组校验接回现有正式工具。
+channel_map_evidence.py --matrix默认每角色10轮，从原始UART重新解析first8/
+current/transition，检查本机协议图保留位及独立转换到实际SED；440条记录全匹配。
+对每轮使用analyze_control的write_result=False重算原控制判据，不覆盖原结果。
+同时核对物理G/T、首图绑定版本、完整退出、FLASH实际SHA/metadata、角色固件一致、
+证据不重复、host receipt时间不重叠与严格交替；不只相信汇总pass字段。
+
+独立结果open-clock-retry-matrix-independent-r2.json的8组检查全真，20份原control
+文件SHA保持不变，单轮新旧观察结果对象完全一致。对照r1输出及所有旧FAIL保留。
+212项相关工具测试通过，含缺首live、原FAIL、坏protocol map、错/混固件、布尔
+退出码、未结束、重复receipt、顺序错误和read-only不写文件等反例。草稿夹具最初
+漏BOOT导致拒绝，修正夹具后通过，未放宽生产解析。主机模型/SDK仍为前述410/411
+及空ISO两SDK，另四个SLE/320构建见map-regression-builds.md；此次无C/H变更。
+
+复核命令保存在open-clock-retry-matrix-independent-request-r1.json。可用完成的
+matrix JSON取得执行顺序，调用同一工具（只读，无烧录/复位）：
+
+```sh
+python3 - <<'PY'
+import json,subprocess,sys
+from pathlib import Path
+b=Path('artifacts/ws63-audio')
+s=json.loads((b/'open-clock-retry-matrix-20261113-r1.json').read_text())
+receipts=[str(b/f"open-clock-retry-hardware-g{r['g'][-3:]}-20261113-r{r['repeat']}.json") for r in s['rows']]
+subprocess.run([sys.executable,'tools/ws63_audio/channel_map_evidence.py','--matrix',*receipts],check=True)
+PY
+```
+
+全部构建引用、20轮raw UART/重置/烧录/原结果/单轮观察、receipt、整组分析、工具/
+测试/命令及文档快照冻结到open-clock-retry-matrix-evidence-20261113-r1。软件与
+硬件索引分别verify_evidence验证，完整性不是整体M0～M5验收。
+
+此阶段满足本候选两角色各10轮首事件live map和正常退休门槛，可以接续最新
+320B/10ms正式PCM。仍不宣称CLOCK物理根因/重试分支、初始无MAP变更的通用支持、
+native0x25/0x26实际安装/AUTO、Host迟到/native RX错误/TX UNCONFIRMED、延迟、
+安全/恢复/完整SLE或长测完成。初始timeline缺失仍按原deadline拒绝，不能用当前
+寄存器图填造有效instant。原失败证据继续开放，M0～M5 goal保持ACTIVE。

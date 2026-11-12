@@ -304,9 +304,85 @@ def campaign(path):
         inputs=inputs,boards=boards,pair=result,full_acceptance=False)
 
 
+def matrix(receipts,per_role=10):
+    """Recheck raw runs and receipts; no writes, resets or result promotion."""
+    import math
+    from analyze_control import analyze,native_sed_map
+    from pcm_profile import campaign_profile
+    serials={'23121301','23121305'}
+    rows=[]
+    for receipt in receipts:
+        rp=Path(receipt).resolve();row=dict(receipt=str(rp),checks={},pass_result=False)
+        try:
+            s=json.loads(rp.read_text());p=rp.parent/s['name'];m=json.loads((p/'campaign.json').read_text());campaign_profile(m['expected_boards'])
+            x=campaign(p);replay=analyze(p,write_result=False);checks=row['checks']
+            start,end=s['started_monotonic'],s['finished_monotonic']
+            checks['terminal_receipt']=(all(type(v) in (int,float) and math.isfinite(v) for v in (start,end)) and
+                0<start<end and all(type(s[k]['exit']) is int and s[k]['exit']==0 for k in ('capture','independent')))
+            checks['control_replay']=(x['original_control_pass'] is True and s['original_control_pass'] is True and replay['pass'] is True)
+            checks['first_live_maps']=x['pair']['observation_pass'] is True
+            boards=x['boards'];g=[sn for sn,v in boards.items() if v['header'] and v['header']['role']==0]
+            t=[sn for sn,v in boards.items() if v['header'] and v['header']['role']==1]
+            checks['physical_roles']=(set(boards)==serials and len(g)==len(t)==1 and g[0]==s['g'] and t[0]==s['t'])
+            checks['empty_bound_iso']=(set(m['expected_boards'])==serials and all(e.get('pcm_session_audit') is False and
+                e.get('service_channel_audit') is True and e.get('service_channel_live_map_version')==1 and
+                e.get('service_channel_map_binding_version')==1 for e in m['expected_boards'].values()))
+            images={};flash_ok=set(s['flash'])==serials;input_hashes={}
+            for sn,e in m['expected_boards'].items():
+                build=Path(e['build']);build=build if build.is_absolute() else Path.cwd()/build
+                manifest=json.loads((build/'manifest.json').read_text());f=s['flash'][sn];meta=Path(f['metadata']);fm=json.loads(meta.read_text())
+                digest=hashlib.sha256((build/'ws63-audio-sign.bin').read_bytes()).hexdigest()
+                flash_ok &= (all(type(v) is int and v==0 for v in (f['exit'],fm['flash_exit'],fm['reset_exit'])) and fm.get('timed_out',False) is False and
+                    fm['serial']==sn and fm['entry']=='ws63-audio' and digest==f['image']==fm['image_sha256']==manifest['files']['ws63-audio-sign.bin']['sha256'])
+                flash_ok &= (type(e['node']) is int and type(manifest['control_node']) is int and e['node']==manifest['control_node'] and
+                    all(type(e.get(k,0)) is type(manifest.get(k,0)) and e.get(k,0)==manifest.get(k,0) for k in ('pcm_session_audit','service_channel_audit','service_channel_live_map_version','service_channel_map_binding_version','service_channel_clock_retry_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version')))
+                role=boards[sn]['header']['role'] if boards[sn]['header'] else None
+                if role in (0,1):images[str(role)]=digest
+                input_hashes[sn]=dict(uart=x['inputs'][sn]['raw_sha256'],selected=x['inputs'][sn]['selected_sha256'],
+                    flash_metadata=hashlib.sha256(meta.read_bytes()).hexdigest(),manifest=hashlib.sha256((build/'manifest.json').read_bytes()).hexdigest())
+            checks['exact_flashed_images']=bool(flash_ok)
+            mapped=True;events={};clocks={}
+            for sn,v in boards.items():
+                entries={e['revision']:e for e in v['parent_transitions']}
+                for e in entries.values():
+                    for key in ('old','new'):
+                        raw=bytes.fromhex(e[key]);mapped &= (not(raw[0]&1 or raw[2]&0x40 or raw[9]&0xc0) and int.from_bytes(raw,'little').bit_count()>=2)
+                records=v['startup']+([v['current']] if v['current'] else [])+v['before_changes']+v['changes']
+                mapped &= bool(records) and all(r['revision'] in entries and
+                    native_sed_map(bytes.fromhex(entries[r['revision']]['new'])).hex()==r['live'] for r in records)
+                events[sn]=v['header']['events'] if v['header'] else 0
+                clocks[sn]=sum(q['count'] for q in v.get('clock_retries',[]))
+            checks['protocol_map_to_live_sed']=bool(mapped)
+            row.update(campaign=str(p),g=g[0] if len(g)==1 else None,t=t[0] if len(t)==1 else None,
+                started=start,finished=end,source_commit=s['source_commit'],images_by_role=images,events=events,clock_retries=clocks,
+                inputs=input_hashes,pair=x['pair'],receipt_sha256=hashlib.sha256(rp.read_bytes()).hexdigest(),
+                campaign_sha256=hashlib.sha256((p/'campaign.json').read_bytes()).hexdigest(),
+                original_control_sha256=hashlib.sha256((p/'control-result.json').read_bytes()).hexdigest(),
+                fingerprint=hashlib.sha256(json.dumps({sn:v['selected'] for sn,v in input_hashes.items()},sort_keys=True).encode()).hexdigest())
+            row['pass_result']=all(checks.values())
+        except (OSError,ValueError,KeyError,TypeError,IndexError) as e:row['error']=str(e)
+        rows.append(row)
+    gs=[r.get('g') for r in rows];fingerprints=[r.get('fingerprint') for r in rows]
+    checks=dict(exact_requested_count=type(per_role) is int and per_role>0 and len(rows)==2*per_role,
+        all_runs_rechecked=bool(rows) and all(r['pass_result'] for r in rows),
+        unique_receipts=len({r['receipt'] for r in rows})==len(rows),
+        independent_captures=bool(rows) and all(fingerprints) and len(set(fingerprints))==len(rows),
+        each_role_count=all(gs.count(sn)==per_role for sn in serials) and set(gs)==serials,
+        alternating_roles=bool(gs) and all(a!=b for a,b in zip(gs,gs[1:])),
+        sequential_receipts=bool(rows) and all(a.get('finished',float('inf'))<b.get('started',-1) for a,b in zip(rows,rows[1:])),
+        same_firmware_by_role=bool(rows) and all(all(str(role) in r.get('images_by_role',{}) for r in rows) and
+            len({r['images_by_role'][str(role)] for r in rows})==1 for role in (0,1)))
+    return dict(scope='alternating emptyISO first/live-map and normal control/resource observations only; no PCM, calibrated RF, safety or full M0-M5 acceptance',
+        expected_per_role=per_role,checks=checks,rows=rows,map_matrix_pass=all(checks.values()),
+        clock_retry_records=sum(sum(r.get('clock_retries',{}).values()) for r in rows),full_acceptance=False)
+
+
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('campaign',type=Path);a=p.parse_args()
-    try:x=campaign(a.campaign)
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('campaign',type=Path,nargs='+');p.add_argument('--matrix',action='store_true',help='arguments are completed campaign receipt JSONs, in execution order');p.add_argument('--per-role',type=int,default=10);a=p.parse_args()
+    if not a.matrix and len(a.campaign)!=1:p.error('one campaign required without --matrix')
+    if a.matrix:
+        x=matrix(a.campaign,a.per_role);print(json.dumps(x,indent=2));return 0 if x['map_matrix_pass'] else 1
+    try:x=campaign(a.campaign[0])
     except (OSError,ValueError,KeyError,TypeError) as e:x=dict(error=str(e),pair=dict(observation_pass=False),full_acceptance=False)
     print(json.dumps(x,indent=2));return 0 if x['pair']['observation_pass'] else 1
 if __name__=='__main__':raise SystemExit(main())

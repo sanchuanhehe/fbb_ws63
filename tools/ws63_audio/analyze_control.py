@@ -90,7 +90,7 @@ def iob_reject_payload(instant, establish=False):
     return value.to_bytes(56,'little')
 
 
-def analyze(out, *, result_path=None):
+def analyze(out, *, result_path=None, write_result=True):
     manifest=json.loads((out/'campaign.json').read_text()); boards={}
     if any(b.get('pcm_1440_session_experiment',False) for b in manifest['expected_boards'].values()):
         # The legacy aggregate embeds16bit capability/sample assumptions. Do
@@ -119,7 +119,8 @@ def analyze(out, *, result_path=None):
             from receive_cache_evidence import pair as cache_pair
             result['receive_cache_pair_observation']=cache_pair(cache_inputs[1][0],cache_inputs[2][0],cache_inputs[1][1],cache_inputs[2][1])
         destination=out/'control-result.json' if result_path is None else Path(result_path)
-        destination.write_text(json.dumps(result,indent=2)+'\n');return result
+        if write_result:destination.write_text(json.dumps(result,indent=2)+'\n')
+        return result
     for sn,expected in manifest['expected_boards'].items():
         period_us,size,experimental=selected(expected)
         lead_us=source_lead(expected)
@@ -514,11 +515,15 @@ def analyze(out, *, result_path=None):
                 result.setdefault('fault_deadline_observation',{})[sn]=timer
         # Deliberately do not modify result['pass']: normal protocol gates stand.
     destination=out/'control-result.json' if result_path is None else Path(result_path)
-    destination.write_text(json.dumps(result,indent=2)+'\n'); return result
+    if write_result:destination.write_text(json.dumps(result,indent=2)+'\n')
+    return result
 
 
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('run',type=Path)
     p.add_argument('--output',type=Path,help='write a separate reanalysis result, preserving the original campaign verdict')
-    a=p.parse_args();r=analyze(a.run,result_path=a.output)
+    p.add_argument('--read-only',action='store_true',help='recompute without writing any result file')
+    a=p.parse_args()
+    if a.read_only and a.output:p.error('--read-only cannot write --output')
+    r=analyze(a.run,result_path=a.output,write_result=not a.read_only)
     print(json.dumps(r,indent=2));raise SystemExit(0 if r['pass'] else 1)

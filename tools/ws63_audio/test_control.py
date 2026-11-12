@@ -78,6 +78,19 @@ class ResetBoundary(unittest.TestCase):
                 with self.assertRaises(ValueError):campaign_child_epoch(uart,campaign,0)
 
 class ControlEvidence(unittest.TestCase):
+    def test_read_only_replay_preserves_original_and_creates_no_output(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out=Path(folder);original=out/'control-result.json';original.write_bytes(b'original retained bytes\n')
+            (out/'campaign.json').write_text(json.dumps({'expected_boards':{'301':{'node':1}}}))
+            (out/'301.uart.bin').write_bytes(b'[AUDIOCTRL] BOOT ws63-audio-control-node-1\n')
+            before={p:p.read_bytes() for p in out.iterdir()};destination=out/'separate.json'
+            result=analyze(out,result_path=destination,write_result=False)
+            self.assertFalse(result['pass']);self.assertEqual({p:p.read_bytes() for p in out.iterdir()},before)
+            self.assertFalse(destination.exists())
+            default=analyze(out,result_path=destination)
+            self.assertEqual(default,result);self.assertTrue(destination.exists())
+            self.assertEqual(original.read_bytes(),before[original])
+
     def test_fresh_pair_report_keeps_pcm_gate_and_requires_manifest(self):
         raw=(b'[AUDIOCTRL] BOOT ws63-audio-control-node-1\n'
              b'[AUDIOCTRL] SECURITY_FRESH_PAIR enabled=1 scope=remove-only-test-peer-before-connect irq=0\n'

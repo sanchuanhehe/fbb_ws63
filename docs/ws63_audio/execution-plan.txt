@@ -3157,3 +3157,12 @@ AUTO/security/recovery/fullSLE/latency/longtests and fullM0-M5 remainACTIVE.
   original320B10ms/16kLE16mono/cache60/3s/lead20/timeout5000 argv,not1440.
   No newhardware/lowlatency claim; lowerlatency goal unchanged. Details and
   hashes:map-regression-builds.md; matrix remains the PCM hardware gate.
+  Sameba794e00 component matrix COMPLETE20,strictG305/G301 alternating10each:
+  all original/raw-replayed control+first8/live/transition PASS,normal media
+  retirement.40boards106..109events,total4265;40paired-side switches,14real
+  Gdefer/restore rounds;CLOCK retries all0.440 protocol->SED observations match.
+  New matrix verifier reads raw/control/flash receipts,does not rewrite verdicts;
+  212 tools pass,20legacy observer objects equal. No C/H change or SDK rerun.
+  Archiveopen-clock-retry-matrix-evidence-20261113-r1. EmptyISO gate met for
+  candidate; PCM source0s,not E2E/fullgoal/CLOCK branch or initial-map generality.
+  Nextflash prepared320B10ms formalPCM,thenordinarySLE;retain all oldFAILs.

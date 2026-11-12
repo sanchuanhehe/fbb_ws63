@@ -4587,3 +4587,13 @@ OPEN/map native queue arbitration (same build/capture tools)
   channel_map_evidence checks typed ownership/count/timestamps and preserves
   old FAILs; retry records never supply missing live-map evidence. Same tools/
   dependencies/device operations. Details: docs/ws63_audio/open-clock-retry.md.
+  Completed emptyISO matrix: channel_map_evidence.py --matrix RECEIPT_JSON...
+  reads receipt paths in execution order (default --per-role10). It replays
+  raw control checks without writing control-result, checks first/live maps,
+  protocol-to-SED conversion, real flash metadata/images, uniqueness, paired
+  versions and alternating/nonoverlapping receipts. Missing/failed runs fail;
+  this is NOT PCM/RF/E2E/full M0-M5 acceptance. analyze_control.py --read-only
+  also recomputes without writing; legacy default/--output behavior remains.
+  New counterexample tests: PYTHONPATH=tools/ws63_audio python3 -m unittest
+  test_channel_map_matrix test_control test_channel_map_evidence. No device I/O
+  or added dependencies (Python3 only). Reproduction/results: open-clock-retry.md.
