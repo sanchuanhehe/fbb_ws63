@@ -110,6 +110,31 @@ static void proposal_clock_order(void)
         assert(ws63_service_channel_unbind(&s)==AUDIO_OK);
     }
 }
+static void open_failure_capture(void)
+{
+    for(uint8_t role=0;role<2;role++) {
+        static ws63_service_channel s;audio_as_owner o;setup(&s,&o,role,80u+role);method(&o,2,0);
+        send_result=AUDIO_E_NO_CREDIT;
+        assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY && !s.fault && open_probe_calls==1);
+        assert(s.open_admission.have_first && !s.open_admission.have_terminal &&
+            s.open_admission.first.stage==(role?WS63_OPEN_PEER:WS63_OPEN_SEND) &&
+            s.open_admission.first.result==(role?AUDIO_E_BUSY:AUDIO_E_NO_CREDIT));
+        uint64_t deadline=s.deadline_us;
+        ws63_open_admission_sample first=s.open_admission.first;
+        assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY && open_probe_calls==1);
+        now=deadline;
+        assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY && s.fault==AUDIO_E_TIMEOUT && open_probe_calls==2);
+        assert(s.open_admission.have_terminal && s.open_admission.terminal.result==AUDIO_E_TIMEOUT &&
+            s.open_admission.terminal.map.live && s.open_admission.terminal.observed_us==deadline &&
+            s.open_admission.terminal.map.timeline_fault==AUDIO_E_BUSY &&
+            s.open_admission.deadline_us==deadline && !memcmp(&first,&s.open_admission.first,sizeof(first)));
+        ws63_open_admission_trace saved=s.open_admission;
+        parent_alive=0;open_probe_result=AUDIO_E_STATE;
+        assert(ws63_service_channel_poll(&s)==AUDIO_E_TIMEOUT && open_probe_calls==2 &&
+            !memcmp(&saved,&s.open_admission,sizeof(saved)) && !s.native.owned);
+        assert(ws63_service_channel_unbind(&s)==AUDIO_OK);
+    }
+}
 int main(void)
 {
     static ws63_service_channel s;audio_as_owner o;
@@ -258,5 +283,6 @@ int main(void)
     assert(ws63_service_channel_unbind(&s)==AUDIO_OK);
     radio_delivery();
     proposal_clock_order();
+    open_failure_capture();
     puts("Service consumer boundary models: real owner state, mocked native radio; no hardware claim");return 0;
 }

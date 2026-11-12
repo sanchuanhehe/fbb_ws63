@@ -181,6 +181,28 @@ typedef struct {
     uint32_t generation,token,closure;
     uint8_t timed,ready,status,kind;
 } ws63_stop_cancel_sample;
+enum { WS63_OPEN_QUEUED,WS63_OPEN_PARENT,WS63_OPEN_PROPOSAL,WS63_OPEN_TRANSLATE,
+    WS63_OPEN_SEND,WS63_OPEN_PEER,WS63_OPEN_RELEASE_CONTROL,WS63_OPEN_CONSTRUCT,
+    WS63_OPEN_OBSERVE,WS63_OPEN_PARAMETERS,WS63_OPEN_READY,WS63_OPEN_STAGES };
+typedef struct {
+    ws63_open_map_probe map;
+    uint64_t observed_us;
+    ws63_llcp_tx_token control;
+    audio_result result,probe_result;
+    uint8_t stage,sent,received,acked,held,native_state;
+} ws63_open_admission_sample;
+typedef struct {
+    /* Two named snapshots, not a purported exhaustive event journal. First
+     * wait and terminal only; counters/last checkpoint describe omitted polls.
+     * Fault capture precedes owner mutation, teardown and explicit LLCP close. */
+    ws63_open_admission_sample first,terminal;
+    uint64_t last_us,deadline_us;
+    uint32_t epoch,checks,waits,overflow,saturated;
+    uint32_t stages[WS63_OPEN_STAGES];
+    audio_result last_result;
+    uint8_t last_stage,have_first,have_terminal,reported;
+} ws63_open_admission_trace;
+_Static_assert(sizeof(ws63_open_admission_trace)<=512,"bounded OPEN diagnostic storage");
 typedef struct {
     audio_as_owner *owner;
     /* Manager identity retained to parent retirement; pending blocks OPEN.
@@ -263,6 +285,7 @@ typedef struct {
         uint64_t queued,proposed,accepted,constructed,ready;
         uint32_t epoch,seen,reference_tick,instant;
     } open_timing;
+    ws63_open_admission_trace open_admission;
     uint32_t generation,logical_id,prestart_rx,rx_epoch,stream_generation,stale_media_rx,invalid_media_rx;
     /* Host-owned ingress accounting; no payload storage or ISR mutation. */
     uint32_t rx_seen,rx_foreign,rx_stopped,rx_faulted,rx_pushed,rx_push_failed;

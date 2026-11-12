@@ -399,8 +399,35 @@ static audio_result radio_poll(ws63_service_channel *s)
     s->radio_losses=status.losses;s->radio_recovered=status.recovered;
     return AUDIO_OK;
 }
+static void open_count(ws63_open_admission_trace *t,uint32_t *n)
+{ if(*n!=UINT32_MAX)++*n;else t->saturated=1; }
+static void open_capture(ws63_service_channel *s,ws63_open_admission_sample *p,uint8_t stage,audio_result r)
+{
+    memset(p,0,sizeof(*p));p->observed_us=uapi_tcxo_get_us();
+    p->stage=stage;p->result=r;p->control=s->open_control;p->held=s->open_control_held;
+    p->sent=s->sent;p->received=s->received;p->acked=s->acked;p->native_state=(uint8_t)s->native.state;
+    p->probe_result=ws63_native_llcp_open_probe(s->acb,s->generation,&p->map);
+}
+static void open_progress(ws63_service_channel *s,uint8_t stage,audio_result r)
+{
+    ws63_open_admission_trace *t=&s->open_admission;
+    if(t->epoch!=s->work.epoch || t->have_terminal || stage>=WS63_OPEN_STAGES)return;
+    open_count(t,&t->checks);open_count(t,&t->stages[stage]);
+    t->last_stage=stage;t->last_result=r;t->last_us=uapi_tcxo_get_us();
+    if(r==AUDIO_E_BUSY || r==AUDIO_E_STALE || r==AUDIO_E_NO_CREDIT) {
+        open_count(t,&t->waits);
+        if(!t->have_first){open_capture(s,&t->first,stage,r);t->have_first=1;}
+    }
+}
+static void open_terminal(ws63_service_channel *s,audio_result r)
+{
+    ws63_open_admission_trace *t=&s->open_admission;
+    if(!s->working || s->work.opcode!=AUDIO_AS_OPEN || t->epoch!=s->work.epoch || t->have_terminal)return;
+    open_capture(s,&t->terminal,t->last_stage,r);t->have_terminal=1;
+}
 static audio_result fail(ws63_service_channel *s,audio_result r)
 {
+    if(s->fault==AUDIO_OK)open_terminal(s,r); /* Capture before fault/teardown. */
     if(s->fault==AUDIO_OK)s->fault=r;
     if(s->working)(void)audio_as_owner_channel_fault(s->owner,s->generation,s->work.epoch,s->fault);
     s->ready=0;s->closing=1;s->receiving=s->transmitting=0;
@@ -1113,7 +1140,8 @@ static __attribute__((noinline)) audio_result send_proposal(ws63_service_channel
 {
     audio_result r;
 
-    r=proposal(s,p,&s->wire);if(r==AUDIO_E_BUSY)return r;
+    r=proposal(s,p,&s->wire);open_progress(s,WS63_OPEN_PROPOSAL,r);
+    if(r==AUDIO_E_BUSY)return r;
     if(r!=AUDIO_OK)return fail(s,r);
     ws63_native_iob_start_plan plan;
 #ifdef WS63_AUDIO_PCM_SECURE
@@ -1121,10 +1149,12 @@ static __attribute__((noinline)) audio_result send_proposal(ws63_service_channel
 #else
     r=ws63_native_iob_translate(&s->wire,p,now,&plan);
 #endif
+    open_progress(s,WS63_OPEN_TRANSLATE,r);
     if(r==AUDIO_E_BUSY)return r;
     if(r!=AUDIO_OK)return fail(s,r);
     r=ws63_native_llcp_send_owned(s->acb,s->generation,s->work.epoch,1,
         AUDIO_IOB_ESTABLISH,&s->wire,s->deadline_us,&s->open_control);
+    open_progress(s,WS63_OPEN_SEND,r);
     if(r==AUDIO_E_BUSY || r==AUDIO_E_NO_CREDIT)return AUDIO_E_BUSY;
     if(r!=AUDIO_OK)return fail(s,r);
     s->sent=1;s->open_control_held=1;
@@ -1269,6 +1299,7 @@ unavailable:
 static __attribute__((noinline)) audio_result work_open(ws63_service_channel *s)
 {
     ws63_iob_parent p;audio_result r=ws63_native_llcp_parent(s->acb,s->generation,&p);
+    open_progress(s,WS63_OPEN_PARENT,r);
     if(r==AUDIO_E_BUSY || r==AUDIO_E_STALE)return AUDIO_E_BUSY;
     if(r!=AUDIO_OK || p.reference.role!=s->role)return fail(s,r!=AUDIO_OK?r:AUDIO_E_STALE);
     /* The capture may refresh observed_us beyond work()'s entry timestamp.
@@ -1279,8 +1310,9 @@ static __attribute__((noinline)) audio_result work_open(ws63_service_channel *s)
     if(!s->role && !s->sent) {
         r=send_proposal(s,&p,now);if(r!=AUDIO_OK)return r;
     }
-    if(s->role?!s->received:!s->acked)return AUDIO_E_BUSY;
+    if(s->role?!s->received:!s->acked){open_progress(s,WS63_OPEN_PEER,AUDIO_E_BUSY);return AUDIO_E_BUSY;}
     r=open_control_release(s);
+    open_progress(s,WS63_OPEN_RELEASE_CONTROL,r);
     if(r==AUDIO_E_BUSY)return r;
     if(r!=AUDIO_OK)return fail(s,r);
     if(s->native.state==WS63_CHANNEL_EMPTY || s->native.state==WS63_CHANNEL_CLOSED) {
@@ -1301,10 +1333,12 @@ static __attribute__((noinline)) audio_result work_open(ws63_service_channel *s)
 #else
         r=ws63_native_channel_open(&s->native,s->work.epoch,&s->wire,&p);
 #endif
+        open_progress(s,WS63_OPEN_CONSTRUCT,r);
         if(r==AUDIO_E_BUSY)return r;
         if(r!=AUDIO_OK)return fail(s,r);
     }
     r=ws63_native_channel_poll(&s->native);
+    open_progress(s,WS63_OPEN_OBSERVE,r==AUDIO_OK && s->native.state!=WS63_CHANNEL_LINK_READY?AUDIO_E_BUSY:r);
     if(r!=AUDIO_OK && r!=AUDIO_E_BUSY)return fail(s,r);
     if(s->native.owned && s->open_timing.epoch==s->work.epoch && !(s->open_timing.seen&8u)) {
         s->open_timing.constructed=uapi_tcxo_get_us();s->open_timing.seen|=8u;
@@ -1318,6 +1352,7 @@ static __attribute__((noinline)) audio_result work_open(ws63_service_channel *s)
     }
 #ifdef WS63_AUDIO_IOB_PARAMETERS
     r=parameter_gate(s);
+    open_progress(s,WS63_OPEN_PARAMETERS,r);
     if(r==AUDIO_E_BUSY || r==AUDIO_E_STALE || r==AUDIO_E_NO_CREDIT)return AUDIO_E_BUSY;
     if(r!=AUDIO_OK)return fail(s,r);
 #endif
@@ -1340,6 +1375,7 @@ static __attribute__((noinline)) audio_result work_open(ws63_service_channel *s)
 #ifdef WS63_AUDIO_PCM_GPIO_TRACE
     ws63_pcm_gpio_bind(s->generation,s->work.epoch,s->wire.first_id,s->wire.instant);
 #endif
+    open_progress(s,WS63_OPEN_READY,AUDIO_OK);open_terminal(s,AUDIO_OK);
     s->working=0;s->ready=1;return AUDIO_OK;
     }
 #ifdef WS63_AUDIO_PCM_CHANNEL_DUE
@@ -1353,6 +1389,9 @@ static __attribute__((noinline)) audio_result work(ws63_service_channel *s)
         if(r!=AUDIO_OK)return r;
         s->working=1;s->deadline_us=s->work.queued_us+2000000u;
         if(s->work.opcode==AUDIO_AS_OPEN) {
+            ws63_open_admission_trace *t=&s->open_admission;
+            if(t->epoch && !t->reported)open_count(t,&t->overflow);
+            else { uint32_t overflow=t->overflow;memset(t,0,sizeof(*t));t->overflow=overflow;t->epoch=s->work.epoch;t->deadline_us=s->deadline_us; }
 #ifdef WS63_AUDIO_IOB_PARAMETERS
             r=audio_iob_labels_scope(&s->parameters,s->work.epoch);
             if(r!=AUDIO_OK)return fail(s,r);

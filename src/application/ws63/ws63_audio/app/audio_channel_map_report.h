@@ -1,6 +1,11 @@
 #ifndef AUDIO_CHANNEL_MAP_REPORT_H
 #define AUDIO_CHANNEL_MAP_REPORT_H
 #include "ws63_native_channel.h"
+#include "ws63_service_channel.h"
+/* Named first-wait/terminal OPEN metadata. Task-only, after resources/work
+ * retire; no live Controller read, allocation or cleanup. Fault outlet uses
+ * it before LLCP close. Normal hot RELEASE output is deliberately unchanged. */
+audio_result audio_channel_open_admission_report(ws63_service_channel *);
 /* Single owning Host task, retired child only; does not reset/free anything. */
 audio_result audio_channel_map_report(const ws63_native_channel *);
 /* Same owner, quiescent CLOSED/FAULTED outlet. Only retained metadata, not

@@ -84,5 +84,21 @@ int main(void)
     assert(strstr(output,"CHANNEL_MAP_FAULT version=1 parent=9 child=7 role=0 handle=1 installation=3 fault=-7"));
     assert(strstr(output,"FIRST_MAP_REJECT version=1 parent=9 child=7 role=0 handle=1 installation=3 observed=1 revision=2 effective=950"));
     assert(strstr(output,"selection_only=1 selected=06000000000000000000") && !strstr(output,"SERVICE_CHANNEL_RETIRED "));
+    static ws63_service_channel service;audio_as_owner owner={0};
+    service.owner=&owner;service.task=15;service.generation=9;service.open_admission.epoch=7;
+    service.open_admission.deadline_us=2001000;service.deadline_us=9001000;
+    service.open_admission.have_terminal=1;service.open_admission.terminal.result=AUDIO_E_TIMEOUT;
+    service.open_admission.terminal.map.timeline_fault=AUDIO_E_BUSY;
+    service.open_admission.terminal.map.generation=9;
+    used=0;output[0]=0;service.native.owned=1;
+    assert(audio_channel_open_admission_report(&service)==AUDIO_E_BUSY && !used && !service.open_admission.reported);
+    service.native.owned=0;in_irq=1;
+    assert(audio_channel_open_admission_report(&service)==AUDIO_E_CONTEXT && !used);in_irq=0;
+    tid=99;assert(audio_channel_open_admission_report(&service)==AUDIO_E_CONTEXT && !used);tid=15;
+    assert(audio_channel_open_admission_report(&service)==AUDIO_OK && service.open_admission.reported);
+    assert(strstr(output,"OPEN_ADMISSION_SCOPE version=1 parent=9 epoch=7 role=0 acb=0 deadline_us=2001000"));
+    assert(strstr(output,"OPEN_ADMISSION_SAMPLE version=1 parent=9 epoch=7 slot=1 stage=0 result=-8"));
+    assert(strstr(output,"timeline_fault=-4") && strstr(output,"OPEN_ADMISSION_REFERENCE "));
+    size_t once=used;assert(audio_channel_open_admission_report(&service)==AUDIO_OK && used==once);
     puts("Retired channel map report ownership and actual row serialization: PASS (modeled native getters)");return 0;
 }

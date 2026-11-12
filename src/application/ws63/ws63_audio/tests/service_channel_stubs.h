@@ -17,6 +17,8 @@ static unsigned guard_clock_reads,guard_clock_fault,guard_fault_after_control;
 #endif
 static uint64_t parent_capture_delay,parent_reference_future,translated_us;
 static int project_parent_time,refresh_parent_time;
+static unsigned open_probe_calls;
+static audio_result open_probe_result;
 static long tid=15;
 static int irq,parent_alive=1,observed,retired,tx_live,construct_blocked;
 static unsigned sends,opens,closes,tx_opens,tx_closes,delivered,rejects;
@@ -104,6 +106,15 @@ audio_result ws63_native_llcp_parent(uint16_t a,uint32_t g,ws63_iob_parent *p)
 }
 audio_result ws63_native_llcp_parent_validate(const ws63_iob_parent *p,audio_radio_reference *r)
 { assert(!irq && tid==15 && p);*r=p->reference;return parent_alive?AUDIO_OK:AUDIO_E_STATE; }
+audio_result ws63_native_llcp_open_probe(uint16_t a,uint32_t g,ws63_open_map_probe *out)
+{
+    assert(!irq && tid==15 && !a && g && out);++open_probe_calls;
+    if(open_probe_result!=AUDIO_OK)return open_probe_result;
+    *out=(ws63_open_map_probe){.captured_us=now,.generation=g,.role=parent.reference.role,
+        .live=(uint8_t)parent_alive,.ready=AUDIO_E_BUSY,.timeline_fault=AUDIO_E_BUSY,
+        .map_check_valid=1,.map_reference_result=AUDIO_E_BUSY,.map_record_result=AUDIO_E_BUSY};
+    return AUDIO_OK;
+}
 #ifndef WS63_TEST_CUSTOM_IOB_STATS
 void ws63_native_iob_stats(ws63_native_stats *out) { memset(out,0,sizeof(*out)); }
 #endif
@@ -287,6 +298,7 @@ static void setup(ws63_service_channel *s,audio_as_owner *o,uint8_t role,uint32_
     memset(s,0,sizeof(*s));memset(o,0,sizeof(*o));observed=retired=tx_live=0;parent_alive=1;
     model_control_token=(ws63_llcp_tx_token){0};model_control_serial=model_control_held=model_control_acked=model_delivery_mismatch=0;
     model_release_result=AUDIO_OK;
+    open_probe_calls=0;open_probe_result=AUDIO_OK;
     tx_result=send_result=reject_result=AUDIO_OK;construct_blocked=0;
     parent_capture_delay=parent_reference_future=translated_us=0;project_parent_time=refresh_parent_time=0;
     rx_epoch=0;tx_paused=tx_inflight=tx_done=0;(void)sent_pcm;

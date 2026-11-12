@@ -5,6 +5,8 @@
 #include "service_channel_stubs.h"
 audio_result audio_channel_clock_retry_report(const ws63_native_channel *c)
 { assert(c && !irq && tid==15 && !c->owned);return AUDIO_OK; }
+audio_result audio_channel_open_admission_report(ws63_service_channel *s)
+{ assert(s && !irq && tid==15 && !s->native.owned && !s->bound);return AUDIO_OK; }
 #include <stdarg.h>
 #define AUDIO_SERVICE_CATALOG_H
 #define AUDIO_SERVICE_PROPERTIES_H

@@ -43,6 +43,24 @@ audio_result ws63_native_llcp_map_transition(uint16_t acb,uint32_t generation,
  * Outputs remain untouched on failure. Never use this as an admission API. */
 audio_result ws63_native_llcp_map_retained(uint16_t acb,uint32_t generation,
     uint32_t revision,ws63_native_map_snapshot *,audio_map_transition *);
+/* Bounded owning-task diagnostic, including before the first trusted map.
+ * Does not refresh/latch the reference, seed a timeline, admit OPEN or clear a
+ * fault. live=0 forbids reading native pointers; copied binding metadata can
+ * still explain destruction. Capture before explicit LLCP close clears it.
+ * map_check_* describe the last reference-checked map hook, not an RF result.
+ * ready is the unchanged initial-map guard AT CAPTURE, not the failed caller's
+ * result. Failed API reads leave output untouched. */
+typedef struct {
+    uint64_t captured_us,reference_us,map_check_us;
+    uint32_t generation,revision,instant,reference_sequence;
+    uint32_t map_queued,map_acked,map_late,map_failed;
+    audio_result binding_fault,map_fault,timeline_fault,ready,map_reference_result,map_record_result;
+    uint16_t acb;
+    uint8_t role,live,dead,closing,count,truncated,approved,settled,map_pending;
+    uint8_t reference_invalid,tx_pending,tx_acked,lease,ingress,open_held,map_check_valid,map_phase,sed_valid;
+    uint8_t lm_map[10],sed_map[10];
+} ws63_open_map_probe;
+audio_result ws63_native_llcp_open_probe(uint16_t,uint32_t,ws63_open_map_probe *);
 /* G map arbitration, distinct from transport ACK ownership. Native queue
  * owns saved requests. No map/instant/wire changes or admission permission. */
 typedef struct {

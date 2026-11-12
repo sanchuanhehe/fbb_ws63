@@ -1,3 +1,21 @@
+OPEN pre-close cause evidence (fault-only version1)
+-------------------------------------------------
+open_admission_evidence.py SELECTED_UART --manifest BUILD/manifest.json reads
+the two named first-wait/terminal checkpoints and stage counters. Requires
+Python3 and existing local parsers, no third-party package or device access.
+Output is JSON on stdout; save to a NEW artifacts/ws63-audio/ path. Input must
+be the one reset/boot-selected UART slice; retain full raw UART and offsets.
+Missing, duplicate, overflowed, saturated or inconsistent records are incomplete.
+Exit0 means diagnostic records are complete, including a genuine TIMEOUT;
+it NEVER means OPEN/map/PCM success. It does not rewrite control-result.json.
+Current task outlet is fault retirement, before explicit LLCP close. A normal
+successful release need not emit these fault-only rows. This does not add hot
+RELEASE printing, latch a radio clock, seed a map or change admission policy.
+build_audio declares service_channel_open_admission_version=1; paired fixtures
+require typed matching versions. Models and offline tools do not flash/reset;
+serial_flash DOES write/reset, control_campaign DOES reset/capture.
+Details: docs/ws63_audio/open-admission-diagnostics.md.
+
 Controller native-clock TX/RX provider (default OFF, capture2/provider1)
 --------------------------------------------------------------------
 build_audio.py --pcm-controller-clock-use requires --pcm-controller-clock-capture.

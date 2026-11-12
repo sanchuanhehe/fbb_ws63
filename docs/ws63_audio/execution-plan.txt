@@ -3176,3 +3176,11 @@ AUTO/security/recovery/fullSLE/latency/longtests and fullM0-M5 remainACTIVE.
   preclose admission evidence,move retired print past actual RELEASE/SSAP idle,
   and preserve bounded initial/event map evidence separately. No threshold/
   cache/r1/credit/radio tuning. Details:map-regression-builds.md;goalACTIVE.
+  OPEN preclose observation only: firstwait+terminal copies and bounded stage
+  counts; retain last checked MAP hook reference/record result. Fault task
+  outlet before LLCP close, no normal RELEASE extra printing or policy change.
+  Host410/411 ASan+UBSan,118tools,twoSDK315 inputs equal;OPEN2816B unchanged,
+  componentSRAM+392B vs SAME320PCM oldnode1. Native early-reference stickyBUSY
+  reproduced in MODEL only,not actual failure cause. Software evidence:
+  open-admission-software-evidence-20261113-r2; nextG305/T301 same320baseline.
+  No PCM/map/AUTO/security/latency/fullgoal completion from these observations.

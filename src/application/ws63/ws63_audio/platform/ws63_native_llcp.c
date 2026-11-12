@@ -76,6 +76,9 @@ typedef struct {
     uint8_t recent_count;
     uint8_t initial_map[10];
     ws63_open_map_status open_map;
+    uint64_t map_check_us;
+    audio_result map_reference_result,map_record_result;
+    uint8_t map_check_valid,map_phase;
 } binding;
 static binding links[LINKS];
 static ws63_llcp_stats stats;
@@ -634,14 +637,18 @@ void ws63_native_llcp_map_record(uint16_t acb,void *env,void *lm,uintptr_t token
     }
     uint64_t now=uapi_tcxo_get_us();audio_radio_reference ref;
     audio_result checked=reference_locked_at(b,now,&ref);
+    b->map_check_us=now;b->map_reference_result=checked;
+    b->map_check_valid=1;b->map_phase=(uint8_t)phase;
     uint32_t forward=checked==AUDIO_OK?(m->instant-ref.remote_tick)&AUDIO_RADIO_MASK:0;
     if(checked!=AUDIO_OK || (forward>8000u && forward<(1u<<30)-8000u)) {
         b->timeline.fault=checked!=AUDIO_OK?checked:AUDIO_E_STALE;
+        b->map_record_result=b->timeline.fault;
     } else {
         audio_map_transition entry={.observed_us=now,.revision=m->revision,.instant=m->instant,
             .approved=m->approved,.settled=(uint8_t)(m->seen_effective || phase==WS63_MAP_LATE)};
         memcpy(entry.old_map,m->old_map,10);memcpy(entry.new_map,m->new_map,10);
-        if(audio_map_record(&b->timeline,&entry)==AUDIO_OK) {
+        b->map_record_result=audio_map_record(&b->timeline,&entry);
+        if(b->map_record_result==AUDIO_OK) {
             if(!b->recent_count || b->recent[b->recent_count-1u].revision!=m->revision) {
                 if(b->recent_count==AUDIO_MAP_HISTORY) {
                     memmove(b->recent,b->recent+1,(AUDIO_MAP_HISTORY-1u)*sizeof(b->recent[0]));--b->recent_count;
@@ -711,6 +718,50 @@ static audio_result first_map_ready(binding *b)
     const unsigned words[5]={14,15,16,69,70};
     for(unsigned n=0;n<5;n++)if((sed[words[n]]&(n==4?0x7fffu:0xffffu))!=u16(expected+2*n))return AUDIO_E_BUSY;
     return AUDIO_OK;
+}
+audio_result ws63_native_llcp_open_probe(uint16_t acb,uint32_t generation,ws63_open_map_probe *out)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!generation || !out)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();binding *b=find(acb);audio_result r=AUDIO_OK;
+    if(!b)r=AUDIO_E_STATE;
+    else if(b->owner!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
+    else if(b->generation!=generation)r=AUDIO_E_STALE;
+    if(r==AUDIO_OK) {
+        /* No parent_binding(): it intentionally refuses some faults that this
+         * evidence must preserve. live() checks identities BEFORE dereference. */
+        memset(out,0,sizeof(*out));out->captured_us=uapi_tcxo_get_us();
+        out->generation=generation;out->acb=acb;out->role=b->role;
+        out->dead=b->dead;out->closing=b->closing;out->live=(uint8_t)live(b);
+        out->binding_fault=b->fault;out->map_fault=b->map.fault;
+        out->timeline_fault=b->timeline.fault;out->revision=b->map.revision;out->instant=b->map.instant;
+        out->count=b->timeline.count;out->truncated=b->timeline.truncated;out->approved=b->map.approved;
+        if(b->timeline.count)out->settled=b->timeline.entries[b->timeline.count-1u].settled;
+        out->reference_us=b->reference.observed_us;out->reference_sequence=b->reference.sequence;
+        out->reference_invalid=b->reference_invalid;out->tx_pending=b->tx_pending;
+        out->tx_acked=b->tx_acked;out->lease=b->lease;out->ingress=(uint8_t)b->used;
+        out->open_held=b->open_map.held;out->map_check_us=b->map_check_us;
+        out->map_reference_result=b->map_reference_result;out->map_record_result=b->map_record_result;
+        out->map_check_valid=b->map_check_valid;out->map_phase=b->map_phase;
+        out->map_queued=b->map.queued;out->map_acked=b->map.acked;out->map_late=b->map.late;out->map_failed=b->map.failed;
+        out->ready=AUDIO_E_STATE;
+        if(out->live) {
+            out->map_pending=lm_gle_acb_fsm_find_srv(b->lm,0x4b0000u|acb)!=NULL;
+            memcpy(out->lm_map,(const uint8_t *)b->lm+95,10);
+            uint32_t offset=(uint32_t)g_em_comm_sed_offset+196u*acb;
+            if(!(offset&1u) && offset<=g_em_size && g_em_size-offset>=196u) {
+                const volatile uint16_t *sed=(const volatile uint16_t *)(EM_BASE+offset);
+                const unsigned words[5]={14,15,16,69,70};
+                for(unsigned i=0;i<5;i++) {
+                    uint16_t v=sed[words[i]]&(i==4?0x7fffu:0xffffu);
+                    out->sed_map[2*i]=(uint8_t)v;out->sed_map[2*i+1u]=(uint8_t)(v>>8);
+                }
+                out->sed_valid=1;
+            }
+            out->ready=first_map_ready(b);
+        }
+    }
+    osal_irq_restore(k);return r;
 }
 audio_result ws63_native_llcp_first_map(uint16_t acb,uint32_t generation,
     audio_radio_instant local,uint32_t span,ws63_first_map *out)

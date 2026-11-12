@@ -937,6 +937,39 @@ static void open_map_arbitration(void)
         saved_count=0;
     }
 }
+static void open_probe_before_cleanup(void)
+{
+    setup();present[0]=present[1]=1;hide_native_peer=0;lm_replaced=0;map_pending=0;clock_us=1000;
+    bind(0,15);bind(1,16);
+    ws63_open_map_probe out,canary;memset(&canary,0xa5,sizeof(canary));out=canary;
+    unsigned reads=radio_reads,writes=radio_writes,sends_before=send_count;
+    assert(ws63_native_llcp_open_probe(1,15,&out)==AUDIO_OK && out.live && out.role==0 &&
+        out.ready==AUDIO_E_BUSY && !out.count && !out.revision && !out.map_check_valid && out.sed_valid);
+    out=canary;irq=1;assert(ws63_native_llcp_open_probe(1,15,&out)==AUDIO_E_CONTEXT);irq=0;
+    tid=99;assert(ws63_native_llcp_open_probe(1,15,&out)==AUDIO_E_CONTEXT);tid=15;
+    assert(ws63_native_llcp_open_probe(1,14,&out)==AUDIO_E_STALE && !memcmp(&out,&canary,sizeof(out)));
+    const uint8_t old[10]={6},next[10]={12};
+    /* Deliberate early-hook fixture: preserve the existing sticky-fault
+     * policy, but make its actual reference failure visible before close. */
+    ws63_native_llcp_map_record(1,env[0],lm[0],77,WS63_MAP_QUEUED,900,old,next,0);
+    assert(ws63_native_llcp_open_probe(1,15,&out)==AUDIO_OK && out.map_check_valid &&
+        out.map_check_us==1000 && out.map_phase==WS63_MAP_QUEUED &&
+        out.map_reference_result==AUDIO_E_BUSY && out.map_record_result==AUDIO_E_BUSY &&
+        out.timeline_fault==AUDIO_E_BUSY && out.ready==AUDIO_E_BUSY && out.revision==1 && !out.count);
+    uint8_t event[12]={0};put32(event,1000);put16(event+8,10);put16(env[0]+128,11);
+    irq=1;evt_task_gle_acb_save_time_info(env[0],event);irq=0;
+    ws63_native_llcp_map_record(1,env[0],lm[0],77,WS63_MAP_EFFECTIVE,900,old,next,1);
+    assert(ws63_native_llcp_open_probe(1,15,&out)==AUDIO_OK && out.reference_sequence &&
+        out.map_reference_result==AUDIO_OK && out.map_record_result==AUDIO_E_BUSY && out.timeline_fault==AUDIO_E_BUSY);
+    assert(radio_reads==reads && radio_writes==writes && send_count==sends_before);
+    assert(evt_task_gle_acb_destory(1)==17);
+    hide_native_peer=1;
+    assert(ws63_native_llcp_open_probe(1,15,&out)==AUDIO_OK && out.dead && !out.live &&
+        !out.sed_valid && out.timeline_fault==AUDIO_E_BUSY && out.map_reference_result==AUDIO_OK);
+    assert(ws63_native_llcp_close(1)==AUDIO_OK);out=canary;
+    assert(ws63_native_llcp_open_probe(1,15,&out)==AUDIO_E_STATE && !memcmp(&out,&canary,sizeof(out)));
+    assert(ws63_native_llcp_close(2)==AUDIO_OK);hide_native_peer=0;
+}
 int main(void)
 {
     setup();bind(0,1);bind(1,2);audio_iob_wire v=value();
@@ -1082,6 +1115,6 @@ int main(void)
     hide_native_peer=1;assert(ws63_native_llcp_peer_quiescent(peer[0],3)==AUDIO_OK);
     assert(ws63_native_llcp_peer_quiescent(NULL,3)==AUDIO_E_ARGUMENT);
     assert(ws63_native_llcp_peer_quiescent(peer[0],0)==AUDIO_E_ARGUMENT);
-    tokens();open_map_arbitration();
+    tokens();open_map_arbitration();open_probe_before_cleanup();
     puts("Native LLCP bridge model PASS; no hardware ISO claim");return 0;
 }

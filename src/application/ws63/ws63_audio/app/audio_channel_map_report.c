@@ -139,3 +139,41 @@ audio_result audio_channel_map_fault_report(const ws63_native_channel *c,audio_r
     audio_result r=map_report(c,1);
     return phase_result==AUDIO_OK?r:phase_result;
 }
+static void open_sample_report(const ws63_service_channel *s,unsigned slot,const ws63_open_admission_sample *p)
+{
+    const ws63_open_map_probe *m=&p->map;char lm[21],sed[21];
+    static const char digits[]="0123456789abcdef";
+    for(unsigned i=0;i<10;i++) {
+        lm[2*i]=digits[m->lm_map[i]>>4];lm[2*i+1u]=digits[m->lm_map[i]&15];
+        sed[2*i]=digits[m->sed_map[i]>>4];sed[2*i+1u]=digits[m->sed_map[i]&15];
+    }
+    lm[20]=sed[20]=0;
+    osal_printk("[AUDIOCTRL] OPEN_ADMISSION_SAMPLE version=1 parent=%u epoch=%u slot=%u stage=%u result=%d observed_us=%llu probe=%d sent=%u received=%u acked=%u held=%u native=%u token_parent=%u scope=%u procedure=%u serial=%u irq=0\r\n",
+        s->generation,s->open_admission.epoch,slot,p->stage,p->result,(unsigned long long)p->observed_us,p->probe_result,
+        p->sent,p->received,p->acked,p->held,p->native_state,p->control.generation,p->control.scope,p->control.procedure,p->control.serial);
+    osal_printk("[AUDIOCTRL] OPEN_ADMISSION_MAP version=1 parent=%u epoch=%u slot=%u captured_us=%llu generation=%u acb=%u role=%u live=%u dead=%u closing=%u binding_fault=%d map_fault=%d timeline_fault=%d ready=%d revision=%u effective=%u count=%u truncated=%u approved=%u settled=%u pending=%u sed_valid=%u queued=%u acked=%u late=%u failed=%u lm=%s sed=%s irq=0\r\n",
+        s->generation,s->open_admission.epoch,slot,(unsigned long long)m->captured_us,m->generation,m->acb,m->role,m->live,m->dead,m->closing,
+        m->binding_fault,m->map_fault,m->timeline_fault,m->ready,m->revision,m->instant,m->count,m->truncated,m->approved,m->settled,m->map_pending,m->sed_valid,
+        m->map_queued,m->map_acked,m->map_late,m->map_failed,lm,sed);
+    osal_printk("[AUDIOCTRL] OPEN_ADMISSION_REFERENCE version=1 parent=%u epoch=%u slot=%u reference=%u reference_us=%llu invalid=%u check_valid=%u check_us=%llu phase=%u reference_result=%d record_result=%d tx_pending=%u tx_acked=%u lease=%u ingress=%u open_held=%u irq=0\r\n",
+        s->generation,s->open_admission.epoch,slot,m->reference_sequence,(unsigned long long)m->reference_us,m->reference_invalid,
+        m->map_check_valid,(unsigned long long)m->map_check_us,m->map_phase,m->map_reference_result,m->map_record_result,
+        m->tx_pending,m->tx_acked,m->lease,m->ingress,m->open_held);
+}
+audio_result audio_channel_open_admission_report(ws63_service_channel *s)
+{
+    if(!s || osal_in_interrupt() || s->task!=osal_get_current_tid() || s->busy)return AUDIO_E_CONTEXT;
+    if(!s->generation || !s->open_admission.epoch)return AUDIO_E_STATE;
+    if(s->working || s->native.owned || s->tx_open || s->rx.initialized || s->owner->associated ||
+       s->owner->queued || s->owner->inflight || s->owner->dispatching)return AUDIO_E_BUSY;
+    ws63_open_admission_trace *t=&s->open_admission;if(t->reported)return AUDIO_OK;
+    t->reported=1;
+    osal_printk("[AUDIOCTRL] OPEN_ADMISSION_SCOPE version=1 parent=%u epoch=%u role=%u acb=%u deadline_us=%llu checks=%u waits=%u first=%u terminal=%u last_stage=%u last_result=%d last_us=%llu overflow=%u saturated=%u irq=0\r\n",
+        s->generation,t->epoch,s->role,s->acb,(unsigned long long)t->deadline_us,t->checks,t->waits,
+        t->have_first,t->have_terminal,t->last_stage,t->last_result,(unsigned long long)t->last_us,t->overflow,t->saturated);
+    for(unsigned i=0;i<WS63_OPEN_STAGES;i++)osal_printk("[AUDIOCTRL] OPEN_ADMISSION_STAGE version=1 parent=%u epoch=%u stage=%u count=%u irq=0\r\n",
+        s->generation,t->epoch,i,t->stages[i]);
+    if(t->have_first)open_sample_report(s,0,&t->first);
+    if(t->have_terminal)open_sample_report(s,1,&t->terminal);
+    return AUDIO_OK;
+}
