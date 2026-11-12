@@ -326,3 +326,16 @@ complete、scheduled1，尚无原生首事件时父链被T故障清退。G hold�
 busy原因或耗时。该独立失败不应被称为map安装/读回故障，也不通过改变slot/lead
 或固定等待处理。下一步核对该安全退休后的可重试边界及原deadline；消费过crypto
 identity、已schedule或可能保留引用时禁止本地重装。原FAIL继续保留，M0～M5未完成。
+
+同一127b3e5f候选随后control-open-map-initial-g301-20261113-r1原控制及独立观察
+PASS：每端107事件，首8的wire/事件身份/effective/live map一致；counter60/
+effective54720双方切到ffff3f0300ff3f80ff0f，完整窗口无overlap，正常STOP/RELEASE及
+资源账归零。本轮deferred/restores0，不能替代ca10935c真实保存/恢复分支的证明。
+两轮最新候选均保留，汇总硬件归档open-map-initial-hardware-evidence-20261113-r2。
+
+阶段结论：已实现并验证有界live map证据、首图timeline绑定/安装/首事件屏障、
+Controller真实入口身份及native队列协调、初始timeline publication屏障的软件
+边界，并有G301真实建链/切图与一次跨任务save/restore硬件证据。G305的最新失败
+已缩小为publication CLOCK超时；尚无该角色首live通过，不能宣称10+10稳定性、
+整体map建链一致性或正式320B PCM通过。下一安全边界继续处理该失败，维持原
+deadline、所有权和已批准参数，不通过重复重跑挑成功样本。全goal仍ACTIVE。

@@ -3134,3 +3134,8 @@ AUTO/security/recovery/fullSLE/latency/longtests and fullM0-M5 remainACTIVE.
   GmapACK and Tsettledlate; T publication stage3 CLOCK timeout. No firstlive.
   No20matrix/PCM. Keep this independent clock-latch failure; inspect safe
   unscheduled/noncrypto retry within original deadline, not media/radio tuning.
+  Same127b3e5f G301/T305 comparisonPASS: original+independent map checks,
+ 107events/side,first8same,matchedswitch counter60/effective54720,normal
+  retirement. No defer in this run; actual branch proof remains ca10935c.
+  NewG305 CLOCK failure remains; no10+10/matrix or320PCM acceptance. Both
+  runs/diagnosis retained in open-map-initial-hardware-evidence-20261113-r2.
