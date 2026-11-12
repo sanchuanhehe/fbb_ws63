@@ -3083,3 +3083,11 @@ AUTO/security/recovery/fullSLE/latency/longtests and fullM0-M5 remainACTIVE.
   table DATA words point to wrapper, not merely a linked unused symbol. Static
   selectedOPEN2816B,component SRAM+112B. Hardware pending, all oldFAIL retained.
   See open-map-arbitration.md; normal matrix/320B PCM remains gated.
+  af99565f hardware: G305/T301 original+observerPASS,107events/side,one live
+  switch,normal retirement; both arbiterdeferred/restores0. G301/T305FAIL:
+  bothhead1 -> revision2 beforefirst,stage11/starts0,formal quiet retirement;
+  Gheld ended by parentdestroy,also deferred0. No hardware proof of native
+  defer/restore branch. Static table routing is insufficient; next distinguish
+  actual entry/held/task/IRQ/existing-MAP fallback conditions before fixing
+  the execution boundary. Do not relax first-map or call this root fixed.
+  No further matrix/PCM or media/radio changes; all oldFAIL preserved.

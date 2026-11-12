@@ -110,3 +110,32 @@ map_report416B。组件SRAM输入88759/88747B、writable88731/88719B（各+112B�
 先提交软件再做两角色空ISO短测；通过后继续交替矩阵。首事件仍FAIL或未知则保留
 完整结果，不能跳过map门槛去传PCM。正常重建、安全、AUTO、普通SLE全项及长测
 仍在完整goal内；旧T DATA等不因新协调而自动结案。
+
+## af99565f 首轮真机：一轮通过，协调分支未获证明
+
+软件提交af99565f，两份iso R1签名镜像，G305/T301与G301/T305各45s完整采集。
+此前所有进程均已终止；原始输出、flash/reset metadata、脚本和分析未覆盖旧数据。
+本轮没有PCM，也没有调试器补证、缓存/时隙调整或故障后自动重跑。
+
+- control-open-map-arbiter-g305-20261113-r1原控制PASS、独立首图/首8/转换/回读观察PASS。
+  两端接受head2、SED ffffff0300fcffffff0f，107 events/端且switches1，实际同事件切图、
+  正常终止/RELEASE及资源归零。G hold从5499310至5898998us，同板约399688us；
+  但deferred=restores=0。这轮能证明该镜像一次建链/跟图/退休通过，不能证明新保存/
+  恢复分支被实际走到，更不能作为相对旧固件的因果修复证明。
+- control-open-map-arbiter-g301-20261113-r1原控制及独立观察均FAIL。两端接受head1、
+  ffffff0000ffffffff0f；首事件选择已为revision2/effective46000、全76位图。
+  两端stage11/STALEx、starts0、无首live/READY，随后正式媒体资源退休。G记录held0/
+  ended2（父销毁取消），deferred=restores=0；started5329423、deadline7320263us。
+  新图仍在hold期间推进而没有defer记录。不能解释成map已一致所以忽略FAIL，也不能
+  直接断定“wrapper完全未被调用”：它也可能因上下文、已存在procedure或身份条件
+  走了native fallback。当前标量不足以区分这些入口情况。
+
+最终ELF表字指向wrapper只证明静态路由，不能替代实际运行入口/任务/IRQ证据。
+本版还不是通过硬件验证的map建链修复；没有开始后续矩阵或320B PCM。
+下一步在同一有界状态中区分入口命中、held、任务/IRQ/已有MAP条件及hold期间MAP
+记录，核对真正的native请求入口和执行上下文。查证后再修正具体边界，不盲删身份/
+owner检查或绕过first-map fence，不固定延时。正常重建及10+10矩阵仍未完成。
+
+两轮汇总open-map-arbiter-hardware-summary-r1.json；硬件归档
+artifacts/ws63-audio/open-map-arbiter-hardware-evidence-20261113-r1/index.json。
+旧T acquisition DATA等故障继续独立开放，完整M0～M5 goal保持ACTIVE。
