@@ -3238,3 +3238,13 @@ AUTO/security/recovery/fullSLE/latency/longtests and fullM0-M5 remainACTIVE.
 源/命令/哈希/静态范围见retired-report-lifecycle.md及post-parent-report软件包。
 两角色实板待执行；之前FAIL、TX UNCONFIRMED、RX缺口/Host迟到、AUTO0x25/26、
 安全/SLE/恢复/长测及原M0～M5继续未完成。goal ACTIVE，不以这一报告修复结案。
+
+cf3f071f双角色320B短测已完成，非整个goal。G301/T305两端正式RELEASE成功，
+首event/live/timeline及post-parent报告证据PASS；598正式正确回调、591消费、
+7 STOP取消、零补零，native原始0x8081各1，TX仍UNCONFIRMED。原控制总FAIL保留，
+另有4项旧诊断布局顺序不适配v2，不通过改日志或删检查抹去。
+G305/T301再次在初始timeline revision0门禁等待时公开op2超时，安装/PCM均0；
+退休已有真实revision1，首次settled精确时刻未知。该角色本轮未通过，需优先
+继续可信初始map/正常MAP procedure与上层时限的闭环，不能以旧20轮替代本版。
+原图屏障/期限及全部媒体参数保留。证据见post-parent-report硬件包/分析和
+retired-report-lifecycle.md。两份原FAIL不重写，goal ACTIVE且有进展，不标blocked。

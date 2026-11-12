@@ -195,3 +195,59 @@ Python初版缺失disconnect/close反例发现bool/list TypeError，已修正并
 软件包post-parent-report-software-evidence-20261113-r1归档命令、原输出、两版
 模型、pool、SDK、栈分析、工具、文档及复核。索引只证明列出文件的完整性；
 本地源码提交后才安排两角色实板。没有新安全/SLE/恢复/AUTO/长测通过结果。
+
+## cf3f071f两角色实板：首轮RELEASE通过，交换角色受初始图门禁阻塞
+
+使用同两份签名，仅交换G/T身份：control-post-parent-report-pcm320-g301及g305-
+20261113-r1，完整45s窗口，flash/reset及固件SHA均匹配。没有中断进程或变更
+媒体/无线/时限。原control-result均FAIL，独立map观察分别PASS/FAIL，原文件保留。
+
+G301/T305正式两端RELEASE成功，无endpoint fault；报告仅capture后进入正常
+断开，真实parent退休后才输出，两端scope结果0/dropped0，首8事件、plan/live及
+完整父图证据全部通过。旧local_idle候选的G RELEASE TIMEOUT在这轮未复现；
+只证明本轮正常路径，不是全部异常出口或长期可靠性结论。
+
+| 板端 | 提交 | 正式有效回调 | 数字消费 | STOP后取消 | 补零 | native原始错误 |
+|---|---:|---:|---:|---:|---:|---:|
+| G301 | 300 | 299 | 294 | 5 | 0 | 1（0x8081） |
+| T305 | 304 | 299 | 297 | 2 | 0 | 1（0x8081） |
+
+内容错误/重复0，正式回调598帧/191360B、591有效消费；四个有界CRC样本/端独立
+校验通过。不能从样本宣称独立重算了全部载荷。原始0x8081不命名为CRC/MIC/
+flush，不把两个方向计数差直接归为空口丢失。G native RX queued303中4帧stopped，
+T queued299；公共598=consume591+STOP cancel_after7，不是7次播放失败。
+本轮零补零不代表>=99.9%长期期限交付通过。
+
+TX300/304均programmed→returned→Host collected对账，free/credit2，queued/
+inflight/DONE和RX used0；结果仍UNCONFIRMED，没有凭对端回调改TX成功。源
+实际首末跨度2989792/3039925本机名义us，非45s持续PCM；不跨端相减、未完成
+LA/E2E误差校准。打印重报告本机墙钟分别2139527/2148991us，不计为RELEASE延迟。
+
+原总结果的失败项均保留：pcm_tx_success，以及旧pcm_ordering/deferred_trace/
+rx_ownership/source_policy中“完整报告须位于PCM_CONFIG_CLOSE之前”的顺序判据。
+v2现在故意在实际close/控制退休后输出，仍保存实际capture时间；这解释诊断布局
+不一致，不是删除协议检查或宣布原结果通过。后续应按显式版本独立核对新的
+输出顺序，保留旧判据值，不能改UART/移动行造顺序。当前完整PCM总验收仍FAIL。
+
+G305/T301在PCM之前失败：两端EVENT type3/op2/TIMEOUT，提交/RX均0，没有IOB
+installation或首事件。首次OPEN probe中两端revision0、count0、pending0，图为
+native初始图；G94次map-ready等待、T94次等待OPEN。末次周期probe仍BUSY；
+退休记录已有revision1/effective30560，G approved1/settled0、T late1/settled1。
+不能据此确定revision首次queued/settled相对公开超时的精确时刻；没有逐阶段
+原始时间证据时保持UNKNOWN，不能说“必定在超时后才出现”。没有授予revision0、
+固定all-map、额外延时或强制启动，资源最终0/credit2。
+
+该失败复现已知“没有真实首次map transition时OPEN无法在正常上层事务期限内
+完成”的边界，不是首事件安装了不同图的证据，也不能以20轮旧空ISO通过掩盖。
+下一优先项仍是初始父map可信时序来源/正常procedure与上层事务时序闭环，保留
+当前fail-closed屏障及原deadline，不通过重复挑成功轮放行。先核查native初始图
+及正常MAP producer入口，以本机ABI为准；所有安全/资源/首窗口检查继续。
+
+post-parent-report-pcm320-hardware-analysis-r1.json及两个admission-independent-r1
+保存正式计数、源跨度、原因和原始SHA；硬件包post-parent-report-pcm320-hardware-
+evidence-20261113-r2保存固件引用、UART/偏移、烧录、原control、只读重放和独立
+map/OPEN证据。无新普通SLE/安全/恢复/AUTO/长测通过，完整goal继续ACTIVE。
+
+硬件证据正式索引为r2，重新核验119/119。r1冻结器误把尚在写入的自身stdout
+纳入索引，打印FROZEN后该项SHA变化；保留r1及freeze-attempt-r1的独立失败，
+r2排除活动stdout后重建并再次校验。未修改任何UART、固件、control或硬件结果。
