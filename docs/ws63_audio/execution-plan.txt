@@ -3291,3 +3291,11 @@ effective36400，G native ACK/settled、T accepted late均有证据，后续分�
 基础冒烟及原结果只读重放PASS，不是完整SLE。media-evidence-20261113-r1保留
 四轮全部原始证据及命令；详initial-parent-map-contract.md。下一步继续正确
 时间/诊断契约、缺帧归因及既定协议/安全/恢复/AUTO/长测，不修改本次媒体参数。
+
+c618c6f4接续：新增独立pcm_review，只读保留原control FAIL，以显式post-parent2/
+actual-time1审查已有记录。实际生成与origin分开、原nominal+100ms期限及native
+metadata严格关联，TX未知/资源退休/应用交付/消费分别报告，不生成新的PCM总PASS。
+146工具测试、五份历史采集重放通过预期：三份有child证据审查成立，缺首事件及
+旧v1拒绝；所有原输入SHA不变。仅工具/文档，无C/构建/烧录或新硬件。六补零/
+原生错误/时延等不结案。详pcm-evidence-contract.md；下一步复用有界zero链补齐
+当前默认320路径逐帧缺口证据，再继续完整协议/AUTO/安全/恢复/长测，goal ACTIVE。

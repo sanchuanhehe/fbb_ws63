@@ -30,6 +30,10 @@ ws63-4mhz-adaptive-pcm-plan.md，不因下面的阶段结果缩小M0～M5或新�
   retired-report-lifecycle.md及initial-map-refresh-media-evidence-20261113-r1。
 - TX始终分开提交接受、安全退休/credit、空口结果和对端正式交付。底层不可确知
   仍UNCONFIRMED；不能把它称为无线失败，也不能当成功。见tx-outcome-contract.md。
+- 新增只读pcm_review独立审查post-parent2与实际源时间1，保留所有旧总FAIL；
+  146工具测试及五份历史采集的预期重放完成，无新增硬件/构建。当前四端实际源
+  metadata与原期限可对账，但消费时延未行使、六补零仍UNKNOWN。契约和命令见
+  pcm-evidence-contract.md，不把review_complete/退出0当PCM验收。
 - 仍须继续Host迟到/周期交付/绝对播放/补零逐帧归因、native RX错误、正常native
   0x25/0x26实际安装及AUTO切换、恢复/异常回收、安全、普通SLE、角色长测和原M5
   指标。本版没有1h/24h、1000次软件启停、100次/角色恢复或已校准端到端时延通过。

@@ -4700,3 +4700,16 @@ OPEN/map native queue arbitration (same build/capture tools)
   provenance. Accepts source_commit or candidate_source_commit, rejects conflict.
   Same read-only command/dependencies, no flash/reset/device writes. Current
   20-run commands, receipts and limitations: initial-parent-map-contract.md.
+
+Read-only default PCM dimensional review:
+  python3 tools/ws63_audio/pcm_review.py CAMPAIGN_DIR > UNIQUE_REVIEW.json
+  Python3 only; reads campaign/control/UART, replays legacy without writes, then
+  reports declared post-parent v2 output, actual-source v1, formal callbacks,
+  consumption/cancellation/zero, safe credit retirement and unknown TX separately.
+  Explicit default plaintext320B/10ms/60ms single-stream profile only; unsupported
+  or ambiguous inputs fail closed. No flash/reset/device access or report writes.
+  Exit0/review_complete means review generated, NEVER PCM/M0-M5 pass. Original
+  total FAIL and exact source clocks/nominal expiry stay unchanged; no new grace.
+  Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_pcm_review
+  Contract, five real-data read-only replays and boundaries:
+  docs/ws63_audio/pcm-evidence-contract.md. No new SDK/model/hardware acceptance.
