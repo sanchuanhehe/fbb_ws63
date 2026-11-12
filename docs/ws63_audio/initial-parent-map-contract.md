@@ -198,3 +198,42 @@ readback/准备状态通过，不是第二轮硬件，也未重写control或r1�
 工具测试通过；29旧对象重放仍相同。运行代码/315组件输入/固件均未变化，因此
 不重复模型和SDK构建；新工具及说明另行提交。还没有第二角色本版结果或20矩阵，
 继续先空ISO，不跳过门槛执行PCM。完整goal未完成。
+
+## 2fa777b2：本候选20轮交替空ISO完成
+
+后续G301/T305首轮也通过：106事件/端，候选图自然变化，未强制同图比较。
+随后严格G305、G301交替至各10轮；全部原control-result为PASS、当前独立首事件/
+live-map及资源检查通过。两端累计4266次原生事件回调，每轮106或107次/端；
+45s是完整观察窗口，不是45s持续IOB或PCM。空ISO没有PCM源运行时间。
+11轮实际forced_forwarded=1，其中G301三轮、G305八轮；另九轮沿原自然变图路径。
+每轮均保留首8事件、真实父事务和后续正常分类；没有关闭分类或固定信道图。
+
+运行源码2fa777b24692720f40b5758a1a8d6227dd4b6877，与前述六SDK相同。
+矩阵状态initial-map-refresh-matrix-20261113-r1.json已finished；独立重放核对所有
+原UART/control、固件/flash/reset元数据、protocol到SED转换、配对版本、角色/
+时序/唯一采集及首图/运行变化/readback。20轮initial plan相同、首事件及首8 live
+相同、完整reservation无已知transition重叠、fault/观察overflow为0，STOP/RELEASE
+资源账通过。条件时间投影及已存窗口的检查不等于校准RF时刻或物理误差界。
+
+首轮G305旧observer r1 FAIL仍保留。矩阵新增显式--observer-review，SHA固定原
+receipt、原失败和修正JSON，记录ec0fed3b工具提交及理由。只允许唯一
+initial_map_preparation从false转true与其派生判定改变；其他内容必须完全相同，
+新原始重放必须等于修正版，原control/capture失败仍失败。其他19轮无此选项；
+没有改写旧结果或把只读重判当新执行。90项相关工具测试通过，含SHA/额外改动/
+重复重判/原采集失败/版本类型/错source反例。未改C/H/CMake，不重复模型或SDK。
+
+复现入口是channel_map_evidence.py --matrix --observer-review
+artifacts/ws63-audio/initial-map-refresh-observer-correction-r1.json，依执行顺序传入
+initial-map-refresh-iso_lifecycle-hardware-g{305,301}-20261113-r{1..10}.json。
+完整argv保存在initial-map-refresh-matrix-analysis-command-r1.json；输出
+initial-map-refresh-matrix-independent-r1.json。执行工具不操作设备；原serial_flash
+会写授权应用并nRESET，control_campaign会复位采集。原编排逐轮保存在driver.py。
+封存入口initial-map-refresh-matrix-evidence-20261113-r1/index.json保存原始UART、
+旧FAIL/修正版、全部控制结果/flash/命令及工具文档快照，verification.json核对SHA。
+
+本候选空ISO先决门槛已达到，下一步执行相同组件源码的320B/10ms双向PCM两角色。
+不能用本矩阵结案原ea9ddaa93无首事件证据的FAIL，也未实板覆盖plan不同但首media
+收敛、强制跨边界/分配失败、丢失初始late等所有负面分支；模型与硬件范围分开。
+首事件屏障/正常刷新此次短测成功，不构成无限map历史、1h/24h或完整M0～M5保证。
+Host迟到、native RX错误、TX UNCONFIRMED、时延校准、native0x25/26/AUTO、安全、
+异常恢复及完整普通SLE仍未完成，原缓存/r1/2ms/credit/slot与验收门槛均未改。

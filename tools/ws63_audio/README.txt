@@ -4688,3 +4688,15 @@ OPEN/map native queue arbitration (same build/capture tools)
   New counterexample tests: PYTHONPATH=tools/ws63_audio python3 -m unittest
   test_channel_map_matrix test_control test_channel_map_evidence. No device I/O
   or added dependencies (Python3 only). Reproduction/results: open-clock-retry.md.
+  Optional --observer-review REVIEW_JSON narrowly records the initial-map
+  refresh-revision observer correction; it never replaces an original result.
+  Version1 JSON pins receipt/original_observer/corrected_observer paths+SHA256,
+  tool_commit and reason; correction=initial-map-refresh-parent-revision-v1.
+  The original must remain exit1/FAIL. Fresh raw replay must exactly match the
+  corrected JSON. Only one initial_map_preparation False->True and derived
+  board/pair verdicts may differ; unrelated changes, hashes, duplicate reviews,
+  failed control/capture or missing live evidence still FAIL. Omit this option
+  for ordinary receipts. Output retains original_exit/pass and correction
+  provenance. Accepts source_commit or candidate_source_commit, rejects conflict.
+  Same read-only command/dependencies, no flash/reset/device writes. Current
+  20-run commands, receipts and limitations: initial-parent-map-contract.md.

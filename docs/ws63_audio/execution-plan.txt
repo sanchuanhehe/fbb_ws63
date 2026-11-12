@@ -3272,3 +3272,12 @@ effective36400，G native ACK/settled、T accepted late均有证据，后续分�
 观察器r1误把首刷新当首media head而FAIL；保留原JSON，用实际parent revision1
 证据只读重判r2 PASS，缺revision1仍FAIL/UNKNOWN。新增反例131tools，29旧对象
 未变，无C/固件变化，不重复SDK/模型。先提交工具修正，再交换角色及10+10矩阵。
+
+2fa777b2当前空ISO矩阵已完成：G305/G301严格交替，各10轮，20份原control及
+严格首8/live/实际父事务/转换/readback/资源检查PASS，两端累计4266事件回调。
+11轮真实同图刷新（G301三、G305八），分类继续正常变化，无固定图/禁用分类。
+首轮新增observer旧FAIL保留，显式SHA重判只纠正初始revision1与首media2身份；
+其他证据改动或原控制/采集失败不能通过。90项相关工具测试通过，未改运行C
+或重新构建同源六SDK。证据initial-map-refresh-matrix-evidence-20261113-r1，
+完整复现argv及校验见initial-parent-map-contract.md。45s为观察窗口，非持续
+媒体。先封存提交，再执行本候选320B/10ms两角色PCM；全部其他M0～M5仍ACTIVE。

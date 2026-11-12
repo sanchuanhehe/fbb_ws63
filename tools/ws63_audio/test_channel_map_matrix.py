@@ -1,8 +1,8 @@
 """Synthetic receipt/firmware/real live-map parser checks; never hardware passes."""
-import hashlib,json,tempfile,unittest
+import copy,hashlib,json,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
-from channel_map_evidence import matrix
+from channel_map_evidence import matrix,campaign,pair
 from test_channel_map_evidence import evidence,MAP
 
 SERIALS=('23121305','23121301')
@@ -32,6 +32,42 @@ def change(path,field,value):
     x=json.loads(path.read_text());x[field]=value;path.write_text(json.dumps(x))
 
 class Matrix(unittest.TestCase):
+    def test_explicit_correction_keeps_failed_original_and_rejects_other_changes(self):
+        for mode in ('valid','sha','unrelated','capture_failed','no_failed_observer','stale_corrected','duplicate','wrong_source','boolean_version','other_correction'):
+            with self.subTest(mode=mode),tempfile.TemporaryDirectory() as tmp,patch('analyze_control.analyze',return_value={'pass':True}):
+                root=Path(tmp);rs=fixture(root);p=root/'run0';g=SERIALS[0]
+                def observed(run):
+                    x=campaign(run)
+                    for b in x['boards'].values():b['checks']['initial_map_preparation']=True
+                    return x
+                fresh=observed(p);old=copy.deepcopy(fresh)
+                old['boards'][g]['checks']['initial_map_preparation']=False
+                old['boards'][g]['observation_complete']=False;old['pair']=pair(*old['boards'].values())
+                original=p/'observer-failed.json';corrected=p/'observer-corrected.json'
+                if mode=='unrelated':old['boards'][g]['header']['events']+=1
+                if mode=='stale_corrected':fresh['boards'][g]['header']['events']+=1
+                original.write_text(json.dumps(old));corrected.write_text(json.dumps(fresh))
+                s=json.loads(rs[0].read_text());s['candidate_source_commit']=s.pop('source_commit')
+                s['independent']=dict(exit=1,result=str(original))
+                if mode=='capture_failed':s['capture']['exit']=1
+                if mode=='no_failed_observer':s['independent']['exit']=0
+                if mode=='wrong_source':s['source_commit']='different'
+                rs[0].write_text(json.dumps(s))
+                record=lambda path:dict(path=str(path),sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+                q=dict(version=1,correction='initial-map-refresh-parent-revision-v1',reason='initial refresh revision differs from first media revision',tool_commit='a'*40,
+                    receipt=record(rs[0]),original_observer=record(original),corrected_observer=record(corrected))
+                if mode=='sha':q['original_observer']['sha256']='0'*64
+                if mode=='boolean_version':q['version']=True
+                if mode=='other_correction':q['correction']='unreviewed-correction'
+                review=root/'review.json';review.write_text(json.dumps(q));reviews=[review,review] if mode=='duplicate' else [review]
+                before={v:v.read_bytes() for v in root.rglob('*') if v.is_file()}
+                with patch('channel_map_evidence.campaign',side_effect=observed):
+                    result=matrix(rs,1,reviews)
+                    self.assertEqual(result['map_matrix_pass'],mode=='valid',result)
+                    self.assertEqual(matrix(rs,1)['map_matrix_pass'],mode=='no_failed_observer')
+                self.assertEqual(before,{v:v.read_bytes() for v in before})
+                self.assertFalse(json.loads(original.read_text())['pair']['observation_pass'])
+
     def test_raw_parser_roles_order_images_and_readonly_replay(self):
         with tempfile.TemporaryDirectory() as tmp,patch('analyze_control.analyze',return_value={'pass':True}) as replay:
             root=Path(tmp);rs=fixture(root);before={p:p.read_bytes() for p in root.rglob('*') if p.is_file()}

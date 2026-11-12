@@ -434,21 +434,66 @@ def campaign(path):
         inputs=inputs,boards=boards,pair=result,full_acceptance=False)
 
 
-def matrix(receipts,per_role=10):
+def observer_review(path,receipt,state,current):
+    """Verify a narrow, explicit read-only correction; never replace a raw verdict."""
+    import copy
+    q=json.loads(Path(path).read_text())
+    if (type(q.get('version')) is not int or q['version']!=1 or q.get('correction')!='initial-map-refresh-parent-revision-v1' or
+            not isinstance(q.get('reason'),str) or not q['reason'].strip() or
+            not re.fullmatch('[0-9a-f]{40}',q.get('tool_commit',''))):
+        raise ValueError('unsupported observer correction or missing provenance')
+    resolved={}
+    for name in ('receipt','original_observer','corrected_observer'):
+        record=q[name];p=Path(record['path']).resolve()
+        if hashlib.sha256(p.read_bytes()).hexdigest()!=record['sha256']:
+            raise ValueError('observer review SHA mismatch: '+name)
+        resolved[name]=p
+    if (resolved['receipt']!=receipt or type(state['independent']['exit']) is not int or
+            state['independent']['exit']!=1 or resolved['original_observer']==resolved['corrected_observer'] or
+            resolved['original_observer']!=Path(state['independent']['result']).resolve()):
+        raise ValueError('observer review does not identify the original failed run')
+    old=json.loads(resolved['original_observer'].read_text());new=json.loads(resolved['corrected_observer'].read_text())
+    if old['pair']['observation_pass'] is not False or new!=current or new['pair']['observation_pass'] is not True:
+        raise ValueError('observer review is not a preserved failure and reproducible correction')
+    adjusted=copy.deepcopy(old);changed=0
+    for sn,board in adjusted['boards'].items():
+        before=board['checks'].get('initial_map_preparation');after=current['boards'][sn]['checks'].get('initial_map_preparation')
+        if before is False and after is True:
+            board['checks']['initial_map_preparation']=True
+            board['observation_complete']=all(board['checks'].values());changed+=1
+        elif before!=after:raise ValueError('observer correction exceeds initial preparation check')
+    adjusted['pair']=pair(*adjusted['boards'].values())
+    if changed!=1 or adjusted!=current:
+        raise ValueError('observer correction changed unrelated evidence')
+    return dict(path=str(Path(path).resolve()),sha256=hashlib.sha256(Path(path).read_bytes()).hexdigest(),
+        original_exit=1,original_pass=False,corrected_pass=True,tool_commit=q['tool_commit'],reason=q['reason'])
+
+
+def matrix(receipts,per_role=10,observer_reviews=()):
     """Recheck raw runs and receipts; no writes, resets or result promotion."""
     import math
     from analyze_control import analyze,native_sed_map
     from pcm_profile import campaign_profile
     serials={'23121301','23121305'}
-    rows=[]
+    rows=[];review_paths={};review_errors=[];used_reviews=set()
+    for path in observer_reviews:
+        try:
+            q=json.loads(Path(path).read_text());key=str(Path(q['receipt']['path']).resolve())
+            if key in review_paths:raise ValueError('duplicate observer review for one receipt')
+            review_paths[key]=path
+        except (OSError,ValueError,KeyError,TypeError) as e:review_errors.append(str(e))
     for receipt in receipts:
         rp=Path(receipt).resolve();row=dict(receipt=str(rp),checks={},pass_result=False)
         try:
             s=json.loads(rp.read_text());p=rp.parent/s['name'];m=json.loads((p/'campaign.json').read_text());campaign_profile(m['expected_boards'])
             x=campaign(p);replay=analyze(p,write_result=False);checks=row['checks']
             start,end=s['started_monotonic'],s['finished_monotonic']
+            independent_ok=type(s['independent']['exit']) is int and s['independent']['exit']==0
+            if str(rp) in review_paths:
+                row['observer_review']=observer_review(review_paths[str(rp)],rp,s,x)
+                independent_ok=True;used_reviews.add(str(rp))
             checks['terminal_receipt']=(all(type(v) in (int,float) and math.isfinite(v) for v in (start,end)) and
-                0<start<end and all(type(s[k]['exit']) is int and s[k]['exit']==0 for k in ('capture','independent')))
+                0<start<end and type(s['capture']['exit']) is int and s['capture']['exit']==0 and independent_ok)
             checks['control_replay']=(x['original_control_pass'] is True and s['original_control_pass'] is True and replay['pass'] is True)
             checks['first_live_maps']=x['pair']['observation_pass'] is True
             boards=x['boards'];g=[sn for sn,v in boards.items() if v['header'] and v['header']['role']==0]
@@ -483,8 +528,11 @@ def matrix(receipts,per_role=10):
                 events[sn]=v['header']['events'] if v['header'] else 0
                 clocks[sn]=sum(q['count'] for q in v.get('clock_retries',[]))
             checks['protocol_map_to_live_sed']=bool(mapped)
+            source=s['source_commit'] if 'source_commit' in s else s['candidate_source_commit']
+            if not isinstance(source,str) or not source or ('source_commit' in s and 'candidate_source_commit' in s and s['source_commit']!=s['candidate_source_commit']):
+                raise ValueError('missing or contradictory source identity')
             row.update(campaign=str(p),g=g[0] if len(g)==1 else None,t=t[0] if len(t)==1 else None,
-                started=start,finished=end,source_commit=s['source_commit'],images_by_role=images,events=events,clock_retries=clocks,
+                started=start,finished=end,source_commit=source,images_by_role=images,events=events,clock_retries=clocks,
                 inputs=input_hashes,pair=x['pair'],receipt_sha256=hashlib.sha256(rp.read_bytes()).hexdigest(),
                 campaign_sha256=hashlib.sha256((p/'campaign.json').read_bytes()).hexdigest(),
                 original_control_sha256=hashlib.sha256((p/'control-result.json').read_bytes()).hexdigest(),
@@ -493,7 +541,8 @@ def matrix(receipts,per_role=10):
         except (OSError,ValueError,KeyError,TypeError,IndexError) as e:row['error']=str(e)
         rows.append(row)
     gs=[r.get('g') for r in rows];fingerprints=[r.get('fingerprint') for r in rows]
-    checks=dict(exact_requested_count=type(per_role) is int and per_role>0 and len(rows)==2*per_role,
+    checks=dict(observer_reviews_valid=not review_errors and used_reviews==set(review_paths),
+        exact_requested_count=type(per_role) is int and per_role>0 and len(rows)==2*per_role,
         all_runs_rechecked=bool(rows) and all(r['pass_result'] for r in rows),
         unique_receipts=len({r['receipt'] for r in rows})==len(rows),
         independent_captures=bool(rows) and all(fingerprints) and len(set(fingerprints))==len(rows),
@@ -503,15 +552,17 @@ def matrix(receipts,per_role=10):
         same_firmware_by_role=bool(rows) and all(all(str(role) in r.get('images_by_role',{}) for r in rows) and
             len({r['images_by_role'][str(role)] for r in rows})==1 for role in (0,1)))
     return dict(scope='alternating emptyISO first/live-map and normal control/resource observations only; no PCM, calibrated RF, safety or full M0-M5 acceptance',
-        expected_per_role=per_role,checks=checks,rows=rows,map_matrix_pass=all(checks.values()),
+        expected_per_role=per_role,checks=checks,rows=rows,observer_review_errors=review_errors,map_matrix_pass=all(checks.values()),
         clock_retry_records=sum(sum(r.get('clock_retries',{}).values()) for r in rows),full_acceptance=False)
 
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('campaign',type=Path,nargs='+');p.add_argument('--matrix',action='store_true',help='arguments are completed campaign receipt JSONs, in execution order');p.add_argument('--per-role',type=int,default=10);a=p.parse_args()
-    if not a.matrix and len(a.campaign)!=1:p.error('one campaign required without --matrix')
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('campaign',type=Path,nargs='+');p.add_argument('--matrix',action='store_true',help='arguments are completed campaign receipt JSONs, in execution order');p.add_argument('--per-role',type=int,default=10)
+    p.add_argument('--observer-review',type=Path,action='append',default=[],help='explicit SHA-pinned initial-map observer correction; retains the failed original')
+    a=p.parse_args()
+    if not a.matrix and (len(a.campaign)!=1 or a.observer_review):p.error('one campaign and no observer reviews required without --matrix')
     if a.matrix:
-        x=matrix(a.campaign,a.per_role);print(json.dumps(x,indent=2));return 0 if x['map_matrix_pass'] else 1
+        x=matrix(a.campaign,a.per_role,a.observer_review);print(json.dumps(x,indent=2));return 0 if x['map_matrix_pass'] else 1
     try:x=campaign(a.campaign[0])
     except (OSError,ValueError,KeyError,TypeError) as e:x=dict(error=str(e),pair=dict(observation_pass=False),full_acceptance=False)
     print(json.dumps(x,indent=2));return 0 if x['pair']['observation_pass'] else 1

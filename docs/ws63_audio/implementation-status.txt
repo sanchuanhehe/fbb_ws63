@@ -10,9 +10,12 @@ ws63-4mhz-adaptive-pcm-plan.md，不因下面的阶段结果缩小M0～M5或新�
   G305/T301、G301/T305各一轮空ISO原控制/实际首8图/资源退休通过，分别107/106
   events/端。首轮G305原新增观察FAIL保留；ec0只读重判用实际父revision1刷新
   身份，允许首media合法选择revision2。不是第二次硬件执行。
-- 两角色交替10+10矩阵正在进行，完整结果尚未封存。实时文件initial-map-refresh-
-  matrix-20261113-r1.json不能仅凭存在或当前几行PASS当矩阵完成。矩阵严格失败
-  即停，完成前不放行本版320B/10ms PCM。详initial-parent-map-contract.md。
+- 两角色交替10+10矩阵已完整结束：20原控制及严格首事件/live-map检查通过，
+  两端累计4266事件回调；11轮同图刷新（G301三轮/G305八轮），正常分类保持。
+  原始UART/flash/版本/角色/转换/资源账独立重放通过；首轮原observer FAIL单独
+  保留及SHA固定只读纠正，不能抹去。90项相关工具测试通过。封存及具体范围见
+  initial-parent-map-contract.md。45s仅每轮观察窗口，非持续媒体/长测。当前已
+  放行本版320B/10ms PCM短测，尚无本版PCM结果。
 - 软件：411/412 ASan+UBSan，131工具（包含观察修正新增反例），29旧对象一致；
   空ISO/普通SSAP/320PCM六SDK通过，315项组件输入同源。PCM组件静态SRAM+213B，
   selected OPEN2816B不变，不是完整RAM/任务栈/动态峰值保证。普通SSAP仅新SDK
