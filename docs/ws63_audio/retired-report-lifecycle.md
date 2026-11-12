@@ -87,3 +87,53 @@ Python反例覆盖缺行/重复/先打印后完成/错误身份、时序和dropp
 软件完整性包retired-report-software-evidence-20261113-r1保存模型、构建、原始
 输出、工具、源码、静态分析及命令；索引完整性不等于硬件通过。先本地提交，再
 分别验证G301/T305和G305/T301。原2s、缓存、r1/2ms、credit与无线均不改变。
+
+## 55b46cad 首轮实板：local_idle门禁不足，保留FAIL
+
+只执行G301/T305一轮，完整45s窗口；两个签名SHA及flash/reset exit均与软件包
+一致。目录control-retired-report-pcm320-g301-20261113-r1。原control及完整map
+观察FAIL。发现更强反证后暂停角色交换，不把重复执行当前已知不充分门禁当修复。
+没有中断在运行进程，未重置、篡改这轮结果。
+
+T305实际顺序为SERVICE_MEDIA_REPLY RELEASE提交→公开EVENT op5成功→
+RETIRED_DETAIL_SCOPE→END。门禁所读local_idle确实为OK；捕获9339596us，批量
+输出9373832→11491520us，本机TCXO墙钟2117688us，含IRQ/抢占/串口等待，
+不是纯CPU或已校准物理时间。同时G301实际EVENT op5 TIMEOUT，未收到正式
+SERVICE_REMOTE_REPLY opcode5。不能把T本地公开成功解释为G已收到响应，不能
+跨端直接相减上述时刻。G仍沿用原期限失败，无修改验收门槛。
+
+独立复核源码：ws63_native_ssap.send_packet()把分配的PDU交给
+cs_protocol_send_pdu_cbk_get(1)返回的send，返回0只累加send_accepted；该处没有
+Controller数据包退休/空口ACK/对端应用完成身份。local_idle检查SSAP/core/TL
+及native_pending状态，native_idle只检查link+4/+8和+31 bit0，不提供逐包的
+Controller发送完成证明。当前尚未静态穷尽这些TL字段的下层时序；实测已经足以
+证明这个门禁不能授权在仍连接时执行阻塞批量输出。不是由模型通过推导硬件。
+
+| 板端 | 公开提交 | 正式有效回调 | 数字消费 | 补零 | END fault |
+|---|---:|---:|---:|---:|---:|
+| G301 | 300 | 298 | 292 | 2 | -8（RELEASE） |
+| T305 | 305 | 300 | 297 | 0 | 0 |
+
+内容错误/重复0，正式回调共598帧/191360B，589次有效消费。G失败路径没有输出
+正常重报告，因此native RX错误/逐SDU TX对账、CRC样本、实际源跨度和公开取消
+明细缺失，不能补造0或归因两次补零。其SERVICE_CHANNEL_RETIRED与REARM_POOLS
+确认最终本组件native/TXPD/buffer/队列/公开池为0、credit2，但不代替逐SDU计数。
+T305 native提交/装载/退休/Host取回305，credit2、inflight/queue/DONE0；RX native
+queued/delivered/released300、错误0，公开300=consume297+cancel_after3。T源实际
+首末6147742→9187754us，跨度3040012us，305帧；45s不是源时长。仍TX UNCONFIRMED，
+消费时间质量unverified，未完成跨端时延/LA校准。G失败不能表述成PCM未传通。
+
+T的冻结父图、首event及REPORT v1观察完整，但G缺正常重报告，整对map观察FAIL。
+T的旧版本观察通过不代表v1成为安全策略；保存原格式和结果，不事后改判。G
+没有正常输出这一新缺证据出口也须修正，不能以日志关闭后忽略旧失败。
+
+证据包retired-report-pcm320-hardware-evidence-20261113-r1保存这一轮全部原始
+UART、选中偏移/SHA、固件/烧录、命令、只读control重放、map/OPEN独立结果及
+软件索引。没有第二轮或新普通SLE硬件结果。
+
+下一步改为真正控制链路/Controller引用全部静止后的诊断导出：正常Host/SSAP
+继续推进，公开完成时只冻结有界值，不在连接活跃期间打印重报告。复用已有
+媒体/SSAP/父连接实际quiescent出口，严格分离“报告已捕获”和“已输出”，保留
+本机完成时间、旧失败、容量/溢出和代次，不能用固定新增延时或私有ACK代替正常
+协议。必要时继续追踪native数据发送完成边界；不先扩大2s期限、池或credit。
+v1目前是不充分的失败候选，不宣称修复RELEASE或整体goal。

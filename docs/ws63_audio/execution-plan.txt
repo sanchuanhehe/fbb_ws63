@@ -3219,3 +3219,13 @@ AUTO/security/recovery/fullSLE/latency/longtests and fullM0-M5 remainACTIVE.
   Host410/411 ASan+UBSan,125tools,26legacyobjects unchanged;2SDK315inputs match,
   selectedOPEN2816B,componentSRAM+456B. Softwarearchive retired-report-software-
   evidence-20261113-r1. Hardwarepending;do not call RELEASE/root/fullgoal fixed.
+  55b46cad G301/T305 ACTUALFAIL retained,roleexchange notstarted after strong
+  counterexample:TlocalSSAPidle+publicRELEASE success,then bulk2117688us local
+  walltime;Gstill RELEASE TIMEOUT. localTLidle is NOT Controller TX/peer receipt.
+  T report/mapproofcomplete,Gmissing heavyfaultdata;598validcallbacks/589consume,
+  Gzero2,content/duplicate0. TTX305safe,Gfinalpools0/credit2 but perSDUledgerabsent.
+  Archive retired-report-pcm320-hardware-evidence-20261113-r1. Candidatev1unsafe
+  for blockinglogs whileconnected. Nextcapture-only atpubliccompletion,export
+  after actualcontrol/parent quiescence;separate captured/emitted and retain
+  originaldeadlines/results. No privateACK/fixednewwait or largerpool workaround.
+  No roleexchange/SLE/newlatency claim,allfullgoal items remainopen.
