@@ -85,3 +85,54 @@ Host/Controller/EM/动态/栈预算。首事件只多有界扫描/转换/元数�
 artifacts/ws63-audio/first-parent-software-evidence-20261113-r1。原始构建、ELF/map、
 源码/工具快照、命令、哈希与静态报告均可复现。索引验证仅证明所列文件完整性。
 先本地提交，再在已空闲安全边界两角色观测；不把软件通过写成新硬件建链通过。
+
+### 69aec32f 两角色实际观测
+
+按G301/T305→G305/T301顺序运行，各45s完整窗口，沿用相同320B/10ms、60ms控制
+缓存、原r1/2ms及无线/credit。烧录/复位退出0且签名SHA与上表一致。目录为
+control-first-parent-pcm320-g301/305-20261113-r1。两轮原control仍FAIL；不是两轮
+整体PCM通过，也不是新候选的20轮空ISO矩阵。
+
+两轮四端均真正捕获FIRST_PARENT_MAP，G侧queued/refreshed/pre/effective/ACK与T侧
+late的accepted/settled记录，old/new协议图及首事件effective一致；分别为22400、
+23120。与首event的实际SED转换/回读一致。工作tail仍是latest5/count4/truncated1；
+初始revision1旁路见证与tail2..5组成完整链，两轮四端新父图证据检查均通过，
+legacy_parent_history_complete_at_retirement均为false且保留。没有更改truncated为0。
+
+- G301/T305：完整独立live-map观察PASS，包含首8、实际后续transition、同一event
+  身份、无完整reservation跨界和map读回fault；原control继续FAIL。
+- G305/T301：同样初始/完整父图链和实际map安装检查通过，但G重复输出两条
+  OPEN_CLOCK_RETRY（均count0），所以严格完整观察继续FAIL；不忽略重复行，不能
+  称为两角色完整map验收均通过。原control继续FAIL。
+
+| 轮次 | G有效回调/数字消费 | T有效回调/数字消费 | 补零 | 实际源首末跨度 |
+|---|---:|---:|---:|---|
+| G301/T305 | 298/292 | 300/297 | G 1 | T 3030029us；G缺证据 |
+| G305/T301 | 300/294 | 300/297 | 0 | T 3039918us；G缺证据 |
+
+共1198正式有效回调/383360B、1180有效数字消费，内容错/重复0。每轮G提交300，
+T分别304/305；1209个TX均原生装载、安全退休及Host取回，credit2且在途/队列/DONE0。
+仍是TX UNCONFIRMED，不把资源回收或对端交付反向命名为空口确认。G故障路径未
+导出4个CRC样本，T每轮4个通过独立核对，不能说离线逐帧校验了全部1198帧。
+
+G301本轮native RX有1条原始状态0x8081错误，T的programmed304与G的native queued303
+有1个计数差；两者和1次补零尚无逐SDU一一对应，不能命名CRC/MIC、空口丢包或
+宣布这次补零已逐帧结案。G service303=298+stopped5。G305轮native RX错误0，
+G service305=300+stopped5。T每轮公开回调300=consume297+cancel_after3；G两轮各6帧
+回调到消费差额缺公开释放明细，保持未结案。所有补零/停止取消不计有效交付。
+
+两轮G确切故障均op5 RELEASE TIMEOUT；没有重现旧op2 ENABLE超时，后者继续UNKNOWN。
+本机消费时间质量全部unverified，未进行外部LA/跨端校准，不证明E2E100ms或新版
+低时延目标；45s是观察窗口，不能当持续源时长，G的配置3000ms不是实际测量。
+
+原control只读重算对象/SHA不变；first-parent-pcm320-hardware-analysis-r1.json
+保存分层结果，admission-independent-r1保存选择偏移/原始与选中UART SHA/命令及
+先前OPEN原因诊断。first-parent-link-audit-r1.json复用stack_audit的实际ELF函数边，
+确认两角色原生start→map_witness、任务报告→retained getter（4条边），不是仅存在
+未调用符号。完整硬件索引first-parent-pcm320-hardware-evidence-20261113-r1保存
+两轮全部结果、烧录、原始UART、固件/软件索引及临时编排副本。没有自动push。
+
+后续单独处理报告生命周期：推迟批量报告到实际RELEASE/SSAP idle以后，明确一次
+CLOCK_RETRY输出身份；不放宽2s或重复行检查。工作history与更长期完整观测仍需
+独立设计，原ENABLE、native错误、补零归因、同步/恢复、安全、普通SLE、AUTO和
+全部M5门槛保持未完成。

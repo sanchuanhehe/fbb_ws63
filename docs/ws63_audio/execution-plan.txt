@@ -3202,3 +3202,13 @@ AUTO/security/recovery/fullSLE/latency/longtests and fullM0-M5 remainACTIVE.
   Host410/411 ASan+UBSan,122tools,24legacyobjects unchanged;2SDK315inputs match,
   selectedOPEN2816B,componentSRAM+336B. Software archivefirst-parent-software-
   evidence-20261113-r1. Hardwarepending;RELEASE/oldENABLE/goal stillincomplete.
+  69aec32f two320roles actuallyobserved:four first-parent witnesses valid,
+  oldtail-onlyFAIL preserved;union1+tail2..5/effective/liveSED proved. G301pair
+  fullmapobserverPASS;G305pairstillFAIL only duplicateCLOCK_RETRY rows,count0.
+  Both originalcontrolFAIL on G RELEASE TIMEOUT.1198formal validcallbacks,
+ 1180consume,content/duplicate0;G301zero1/native raw8081error1,not perSDUjoined.
+ 1209TXsafe retired/credit2;T sourcefirstlast3.030029s/3.039918s,Gspanmissing.
+  Newhardwareindex:first-parent-pcm320-hardware-evidence-20261113-r1. Nextfix
+  reportlifecycle/onceoutput in isolation,keep2s/cache/r1/credit/radio fixed.
+  Morethanboundedparenthistory,oldENABLE,sync/recovery/security/SLE/AUTO/M5
+  stillincomplete;do not equate newmapproof with PCM/fullgoal success.
