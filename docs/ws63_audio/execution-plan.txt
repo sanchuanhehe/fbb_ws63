@@ -3116,3 +3116,9 @@ AUTO/security/recovery/fullSLE/latency/longtests and fullM0-M5 remainACTIVE.
   Software410/411 ASan+UBSan models,179 tools,2 SDKs with315 matching inputs.
   selectedOPEN2816B; SRAM+16B/node vs5f08ae6b. Hardware pending: first verify
   actual nonHost save then LINK_READY restore; no matrix or PCM success yet.
+  ca10935c G301PASS: real native nonHost deferred1/restores1,109events/side,
+  first8match,two matched runtime switches,normal retirement. G305FAIL before
+  install: sample timeline revision0,ARG,build retained/installed/crypto0.
+  Hardware archive99/99. No20matrix/PCM. Next require settled initial map
+  before acquiring OPEN map hold, otherwise BUSY/original deadline and native
+  MAP progress; do not invent initial effective instant or add fixed delay.

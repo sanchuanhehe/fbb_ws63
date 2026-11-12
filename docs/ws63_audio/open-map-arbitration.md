@@ -245,3 +245,33 @@ destination、peer/角色变化、旧LM、空LM、IRQ、已有procedure、容量
 结果、复现命令、输入哈希和工具快照归档open-map-controller-software-evidence-
 20261113-r1。此提交软件范围不等于硬件修复，优先G301/T305验证跨任务save/restore，
 通过后再交换角色和10+10矩阵；未放行320B PCM及全目标验收。
+
+### ca10935c两角色首轮硬件：分支验证与新的等待边界
+
+control-open-map-controller-g301-20261113-r1原控制及独立map观察PASS。G真实
+held请求来自task6、Host owner15，event721023(0xb007f)、dest2031616(0x1f0000)，
+first_reason5、deferred1/restores1、map_queued_held0；没有硬编码task。两端109事件，
+首8身份/live/effective完全一致，初图ffffff0700ffffffff0f/effective38000。
+运行中counter8/effective49040切f7ffffffffffffffff0f，counter108/effective57040
+切fcff1f41feff3f00ff0f；两端完整reservation均不跨边界，LM/SED读回有效。正常
+STOP/RELEASE和正式资源账归零。这验证了本轮实际跨任务save/restore和后续切图，
+不是仅静态wrapper链接或偶然deferred0的通过。
+
+交换G305/T301的control-open-map-controller-g305-20261113-r1原控制及独立观察
+FAIL。两端父sample1/sample2都无timeline（MAP BUSY/revision0），随后收到同次
+0x22/ACK，service_channel_poll返回ARG(-1)，CHANNEL_BUILD_RETIRED为admission0/
+installed0/scheduled0/retained0/crypto_consumed0；无首事件live证据。正式故障出口
+显示媒体对象/队列/TXPD/buffer0，但native_retired0，不能冒充正常生命周期通过。
+
+这不是证明两端首事件真实图不同。源码同时揭示一个必须修正的等待依赖：owned OPEN
+可在timeline为空时进入map hold；随后first_map_ready必须等真实settled timeline，
+而hold可能把产生该timeline的首个native MAP请求保存至尚不可能到达的LINK_READY。
+另有audio_radio_project对已过instant返回ARG的既有路径。本轮没有安装前的held入口
+记录，尚不能据此逐条证明该轮的具体延期/ARG指令，保留该证据边界。
+
+下一步在OPEN publication前同一排除区要求可信settled initial timeline，使其缺失
+时保持BUSY且不获取hold/分配消息/消耗serial，允许原生MAP正常推进；仍用原deadline，
+不固定等待，不以当前寄存器图填造timeline。首事件完整窗口/安装前复核继续。
+20轮矩阵因第二角色失败尚未启动，320B PCM未放行。两轮固件均为ca10935c，SHA见上，
+45s完整采集；硬件证据open-map-controller-hardware-evidence-20261113-r1核验99/99。
+旧FAIL/未完成项及全goal保持。没有debugger补证、硬件参数调整或重复覆盖失败。
