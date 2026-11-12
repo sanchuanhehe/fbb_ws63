@@ -208,3 +208,40 @@ native消息event/destination、live parent env/LM/generation/peer/role及原hol
 Host发布/释放/读取仍保留owner检查。当前只是确认了应修正的谓词，还未完成
 修复后的硬件验证、native save/restore、矩阵或PCM。证据目录
 artifacts/ws63-audio/open-map-entry-hardware-evidence-20261113-r1。
+
+### Controller回调身份修复，policy2（2026-11-13）
+
+基于d0c1b730保存的真实入口反证，只修正Controller action的任务谓词：
+非IRQ的原生请求必须携带event0xb007f、destination0x1f0000|acb，匹配当前
+binding的env/LM、G角色及peer，并处于原OPEN hold。既有native MAP procedure、
+deadline、容量、取消及父销毁检查继续有效；Host发布、读取、释放仍限原owner。
+没有硬编码task6/15，也没有新建队列或复制/释放native消息。符合条件时仍由
+原厂save取得消息所有权，真实LINK_READY后Host出口调用原厂restore一次。
+
+上述消息字段依据已保存的本机map action、FSM注册及调度表/ROM证据，不能外推
+为其他SDK ABI。first-map选图、首事件屏障、每事件follow-parent及readback故障
+处理保持。标准56B wire、PCM、缓存、r1/2ms、credit、时隙、父周期及lead不改。
+
+manifest显式arbiter2/entry2；OPEN_MAP_ENTRY version2增加首次held消息event/
+destination。仅有界复制，仍在实际退休任务出口打印。工具同时保留version1解析，
+版本不能混用；新reason5证据还必须与FIRST_MAP_BIND的acb对应。记录不齐、饱和、
+held期间仍queued MAP或首live缺失继续失败。新工具重放5f08ae6b真实FAIL仍FAIL。
+
+host-open-map-controller-20261113-r2为410/410，pool-r1为411/411（ASan+UBSan）。
+模型覆盖正确跨任务Controller消息保存、Host跨任务释放/读取拒绝，以及错误event/
+destination、peer/角色变化、旧LM、空LM、IRQ、已有procedure、容量、超时和取消。
+179项相关工具测试通过，新增typed2/2、身份缺失和坏帧反例。一次工具启动误列了
+四个不存在的测试模块，原始r3日志保留；纠正后的r4为179项，未将启动错误算通过。
+
+两个build-open-map-controller-node{1,2}-20261113-r1 SDK exit0；315项组件输入与
+两模型和当前源码相同。签名SHA256：
+
+- node1 3615df06fd666e3e1ebc1f63d0abe10592ef95a422974b723ecbe8637c93cbd8
+- node2 cd0c1a7048149364165f9575ebe4c1c456a166895e1a84f7ab599e6ed8d0aa00
+
+静态选定OPEN路径2816B；defer48B、native start208B、map_record128B、退休report
+480B。组件SRAM输入88871/88859B，writable88843/88831B，各较5f08ae6b增加16B；
+代码/只读115787/113872B单列。不是任务峰值、WCET或完整Host/Controller/堆/EM预算。
+结果、复现命令、输入哈希和工具快照归档open-map-controller-software-evidence-
+20261113-r1。此提交软件范围不等于硬件修复，优先G301/T305验证跨任务save/restore，
+通过后再交换角色和10+10矩阵；未放行320B PCM及全目标验收。

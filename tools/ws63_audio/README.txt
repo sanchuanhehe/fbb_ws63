@@ -4570,3 +4570,9 @@ OPEN/map native queue arbitration (same build/capture tools)
   reset; control_campaign DOES reset/run/capture authorized boards. Dependencies
   unchanged (Python3,FP105 SDK,CMake/Clang). Commands, inputs/outputs, actual
   results and remaining hardware gates: docs/ws63_audio/open-map-arbitration.md.
+  Current builds declare arbiter2/entry2: pinned nonIRQ Controller event/dest
+  +live G parent/peer/role admit native queue save from a different task; Host
+  submit/read/release still require owner. Retired entry2 adds first native
+  header fields. Tools keep entry1 semantics and reject mixed/missing evidence.
+  No new command/dependency/device operation; native hardware save/restore and
+  map matrix remain separate from host tests/build success and PCM acceptance.

@@ -45,6 +45,24 @@ def rejected():
 BINDING=dict(service_channel_audit=True,service_channel_live_map_version=1,service_channel_map_binding_version=1)
 
 class Evidence(unittest.TestCase):
+    def test_controller_policy_requires_exact_native_frame_and_binding(self):
+        from channel_map_evidence import arbitration
+        ident='parent=1 child=1 role=0 handle=3 installation=9'
+        arb=f'[AUDIOCTRL] OPEN_MAP_ARBITER version=1 {ident} result=0 generation=1 scope=1 procedure=1 serial=3 held=0 ended=1 deferred=1 restores=1 fault=0 started_us=1000 deadline_us=2001000 released_us=201000 irq=0\n'
+        entry=f'[AUDIOCTRL] OPEN_MAP_ENTRY version=2 {ident} generation=1 scope=1 serial=3 calls=1 held_calls=1 irq_calls=0 other_owner=1 existing=0 unavailable=0 map_queued_held=0 event={0xb007f} destination={0x1f0000} parent_table=3300000 parent_state=74 owner_tid=15 caller_tid=99 first_held_tid=99 reason=5 first_reason=5 saturated=0 irq=0\n'
+        lease=f'[AUDIOCTRL] FIRST_MAP_BIND version=1 {ident} valid=1 bound_parent=1 acb=0 head=2 revision=2 effective=48000 begin=48820 begin_fine=20 remote=48820 remote_fine=20 span=6000 ref=2 age=100 map={MAP} irq=0\n'
+        expected=dict(BINDING,service_channel_open_map_arbiter_version=2,service_channel_open_map_entry_version=2)
+        identity=dict(parent=1,child=1,role=0,handle=3,installation=9)
+        good=(arb+entry+lease).encode()
+        ok,rows=arbitration(good,expected,identity,True)
+        self.assertTrue(ok);self.assertIn('non-Host-owner',rows[0]['entry_diagnosis'])
+        for old,new in ((str(0xb007f),'1'),('destination=2031616','destination=2031617'),
+            ('saturated=0','saturated=1'),('map_queued_held=0','map_queued_held=1'),
+            ('OPEN_MAP_ENTRY version=2','OPEN_MAP_ENTRY version=1')):
+            self.assertFalse(arbitration(good.replace(old.encode(),new.encode()),expected,identity,True)[0],old)
+        self.assertFalse(arbitration((arb+entry).encode(),expected,identity,True)[0])
+        self.assertFalse(arbitration(good,dict(expected,service_channel_open_map_entry_version=1),identity,True)[0])
+
     def test_entry_diagnosis_does_not_relax_map_or_callback_verdict(self):
         from channel_map_evidence import arbitration
         ident='version=1 parent=1 child=1 role=0 handle=3 installation=9'

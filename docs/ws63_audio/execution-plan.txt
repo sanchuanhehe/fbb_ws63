@@ -3108,3 +3108,11 @@ AUTO/security/recovery/fullSLE/latency/longtests and fullM0-M5 remainACTIVE.
   rejected the actual native callback. Do not hardcode task6; next distinguish
   Controller callback provenance from Host API ownership, preserving native
   frame/parent/role/peer/generation and all map fences. No PCM/matrix yet.
+  Controller policy2: admit only pinned nonIRQ native MAP event/destination
+  and live G env/LM/peer/role under IRQ exclusion; do not require Host task ID
+  in this Controller callback. Host API ownership remains. Native save/restore,
+  first/event fences, deadlines/capacity/cancel remain; no media/radio changes.
+  Typed arbiter2/entry2, bounded first header, legacy FAIL replay retained.
+  Software410/411 ASan+UBSan models,179 tools,2 SDKs with315 matching inputs.
+  selectedOPEN2816B; SRAM+16B/node vs5f08ae6b. Hardware pending: first verify
+  actual nonHost save then LINK_READY restore; no matrix or PCM success yet.

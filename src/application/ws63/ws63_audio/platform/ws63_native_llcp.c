@@ -920,8 +920,14 @@ int ws63_native_llcp_open_map_defer(uint16_t acb,void *lm,void *message)
     unsigned reason=WS63_MAP_OPEN_NOT_HELD;
     if(b && b->open_map.held) {
         if(irq)reason=WS63_MAP_OPEN_IRQ;
-        else if(b->owner!=tid)reason=WS63_MAP_OPEN_OTHER_OWNER;
-        else if(b->role || b->lm!=lm || !controller_live(b))reason=WS63_MAP_OPEN_IDENTITY;
+        /* This is the pinned Controller FSM action, not a Host API. Actual
+         * callback task6 and Host owner15 differ on the captured board. Never
+         * pin those numbers: validate the native frame and live parent under
+         * IRQ exclusion. Host submit/release/read keep their owner checks. */
+        else if(b->role || b->lm!=lm || !controller_live(b) ||
+            u32((const uint8_t *)message+4)!=0xb007fu ||
+            u32((const uint8_t *)message+12)!=(0x1f0000u|acb) ||
+            ((const uint8_t *)lm)[52]!=b->role || memcmp((const uint8_t *)lm+69,b->peer,6))reason=WS63_MAP_OPEN_IDENTITY;
         else if(lm_gle_acb_fsm_find_srv(lm,0x4b0000u|acb))reason=WS63_MAP_OPEN_EXISTING;
         else reason=WS63_MAP_OPEN_ELIGIBLE;
     }
@@ -933,7 +939,11 @@ int ws63_native_llcp_open_map_defer(uint16_t acb,void *lm,void *message)
         if(reason==WS63_MAP_OPEN_EXISTING)open_count(o,&o->existing);
         if(reason==WS63_MAP_OPEN_IDENTITY)open_count(o,&o->unavailable);
         if(o->held) {
-            if(!o->held_calls) {o->first_held_tid=(int32_t)tid;o->first_held_reason=(uint8_t)reason;}
+            if(!o->held_calls) {
+                o->first_held_tid=(int32_t)tid;o->first_held_reason=(uint8_t)reason;
+                o->request_event=u32((const uint8_t *)message+4);
+                o->request_destination=u32((const uint8_t *)message+12);
+            }
             open_count(o,&o->held_calls);
         }
     }

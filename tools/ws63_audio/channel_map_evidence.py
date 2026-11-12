@@ -17,6 +17,7 @@ PARENT_ROW='version parent child role handle installation result revision effect
 IDENTITY='parent child role handle installation'.split()
 ARBITER='version parent child role handle installation result generation scope procedure serial held ended deferred restores fault started_us deadline_us released_us irq'.split()
 ENTRY='version parent child role handle installation generation scope serial calls held_calls irq_calls other_owner existing unavailable map_queued_held parent_table parent_state owner_tid caller_tid first_held_tid reason first_reason saturated irq'.split()
+ENTRY2=ENTRY[:ENTRY.index('parent_table')]+['event','destination']+ENTRY[ENTRY.index('parent_table'):]
 FAULT='version parent child role handle installation fault state retired owned phase_result phase_parent starts cancels counter_fault stage error valid scheduled event local fine expected irq'.split()
 REJECT='version parent child role handle installation observed revision effective remote remote_fine ref age selection_only'.split()
 RETIRED_FAULT='generation epoch fault native_fault owner_fault state native_retired native tx rx associated queued inflight rx_used txpd buffers tx_queued tx_inflight tx_done parent_alive irq'.split()
@@ -50,7 +51,7 @@ def _inside(row,instant):
 def arbitration(data,expected,identity,normal):
     rows,valid=_rows(data,'OPEN_MAP_ARBITER',ARBITER)
     revision=expected.get('service_channel_open_map_arbiter_version',0)
-    if type(revision) is not int or revision not in (0,1):return False,rows
+    if type(revision) is not int or revision not in (0,1,2):return False,rows
     if not revision:return not rows and valid,rows
     if expected.get('service_channel_map_binding_version')!=1:return False,rows
     if not valid or len(rows)!=1:return False,rows
@@ -66,15 +67,15 @@ def arbitration(data,expected,identity,normal):
             ok &= (a['ended']==1 and a['fault']==0 and a['started_us']<=a['released_us']<a['deadline_us'] and
                 a['restores']==int(a['deferred']>0))
         else:ok &= a['ended'] in (1,2) and (a['ended']!=2 or a['restores']==a['released_us']==0)
-    es,evalid=_rows(data,'OPEN_MAP_ENTRY',ENTRY)
     version=expected.get('service_channel_open_map_entry_version',0)
-    entry_ok=type(version) is int and version in (0,1) and evalid
+    es,evalid=_rows(data,'OPEN_MAP_ENTRY',ENTRY2 if version==2 else ENTRY)
+    entry_ok=type(version) is int and version in (0,1,2) and evalid and (not version or version==revision)
     if version==0:entry_ok &= not es
     else:
         entry_ok &= len(es)==1
         if len(es)==1:
             e=es[0];a['entry']=e
-            entry_ok &= (e['version']==1 and all(e[k]==a[k] for k in IDENTITY+['generation','scope','serial']) and
+            entry_ok &= (e['version']==version and all(e[k]==a[k] for k in IDENTITY+['generation','scope','serial']) and
                 e['irq']==e['saturated']==0 and 0<=e['held_calls']<=e['calls']<2**32 and
                 0<=e['irq_calls']+e['other_owner']<=e['calls'] and
                 0<=e['existing']+e['unavailable']<=e['held_calls'] and
@@ -85,6 +86,13 @@ def arbitration(data,expected,identity,normal):
                 'existing native MAP procedure preserved' if e['first_reason']==4 else
                 'MAP queued during hold without a matching observed request entry' if e['map_queued_held'] and not e['held_calls'] else
                 'entry evidence recorded; causal relation still UNKNOWN')
+            if version==2 and e['first_reason']==5:
+                bindings,bv=_rows(data,'FIRST_MAP_BIND',BIND,(('map',20),))
+                frame=bool(bv and len(bindings)==1 and e['event']==0xb007f and
+                    e['destination']==(0x1f0000|bindings[0]['acb']))
+                entry_ok &= frame
+                if frame and e['other_owner'] and a['deferred']:
+                    a['entry_diagnosis']='verified native MAP callback admitted from a non-Host-owner task'
             if normal:entry_ok &= e['map_queued_held']==0
     a['entry_valid']=bool(entry_ok)
     ok &= entry_ok
