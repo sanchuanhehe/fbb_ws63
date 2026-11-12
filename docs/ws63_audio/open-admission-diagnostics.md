@@ -88,3 +88,61 @@ timeline、IRQ/错任务/旧代次/close后失败且输出不变、destroy后无
 
 首次归档r1使用了旧临时汇总模板，且误把仍写入的自身日志列入索引；不作为有效
 证据包。保留该草稿，改用r2，排除自身活动日志并更正元数据。SDK/模型结果不变。
+
+## af7a62f8 两板实际观测：不是修复后整体通过
+
+先G305/T301、再G301/T305，各完整45s观察窗口，使用上述两个签名镜像；flash/
+reset exit及镜像SHA均匹配。目录control-open-admission-pcm320-g305/301-20261113-r1，
+两个原control和完整map观察仍FAIL。没有丢弃失败轮次或改原结果。
+
+| 角色组合 | G正式有效回调/消费 | T正式有效回调/消费 | 内容错/重复/补零 | 故障 |
+|---|---:|---:|---:|---|
+| G305/T301 | 300/294 | 300/297 | 全0 | G RELEASE -8 |
+| G301/T305 | 300/294 | 300/297 | 全0 | G RELEASE -8 |
+
+本轮合计1200正式有效回调/384000B、1182次有效数字消费，native RX错误0。
+每轮G300、T305原生提交/装载/安全退休/Host取回，合计1210个TX均credit归还、
+queued/inflight/DONE0。资源退休仍不证明空口成功，旧sent0/tx_error1210仍按
+UNCONFIRMED解释，原pcm_tx_success失败不改。每轮G service seen305=pushed300+
+stopped5，不能把这10个停止拒收算无线丢包。T每轮300=297消费+3 cancel_after；
+G每轮300→294缺少公开释放明细，不能把合计12帧直接结案为STOP取消。
+
+T侧各4个正式回调CRC样本由既有独立工具通过；G故障路径无CRC样本，不能称离线
+逐帧验完1200帧。T实际源首末跨度分别3039928us、3039977us，305帧；G只有配置
+3000ms及提交300帧，实际首末未导出。45s不是持续PCM时长。全部消费时间仍
+unverified，无跨端校准/LA新测量，不构成100ms或新版低时延目标通过。
+
+### 初始map与旧ENABLE失败的判别
+
+两轮本次均完成OPEN，**旧ENABLE超时未重现，继续UNKNOWN/未解决**。G305的真实
+快照由故障静止出口成功保留并独立解析完整：首次等待stage4/LLCP submit BUSY，
+TCXO2459884us，reference seq88已存在，但revision/count0、timeline fault0、
+native MAP pending0，未取得token。终态TCXO2800768us已READY，revision1、
+effective22640、count1、approved/settled1、ready0、pending0，ACK身份token serial1，
+最后checked MAP hook的reference及record结果均OK。111次阶段检查、34次等待，
+原deadline4450573us，没有超期续命。可证明本轮“先等可信初始timeline再成功”，
+不能证明旧失败同因，更不能据此修改sticky-fault政策。
+
+另外三端未进入该fault-only通道条件，所以没有OPEN_ADMISSION记录，独立诊断
+明确incomplete。G301端点RELEASE出错后，channel本身已正常退休，条件不满足；
+不能把没有记录解释成OPEN无等待。此次没有真实失败OPEN的终态采集验证，相关
+证据跨清理保留仍只有模型覆盖；不以成功OPEN替代失败路径验收。
+
+### 仍独立失败的完整map与报告问题
+
+两轮首event counter0及wire身份一致、effective/live SED map一致，selected/LM/SED
+readback无错；但退休时latest5/count4/truncated1，完整父map证据仍FAIL，不能
+事后补失落的revision1或删除truncated门槛。工作timeline不扩大，后续将初始接受
+transition的旁路证据与运行工作history分账，明确长期观察能力与溢出边界。
+
+G305另发现OPEN_CLOCK_RETRY在正常退休和随后的故障静止出口各输出一次（均count0），
+严格解析因重复而失败；不据此推断发生两次retry，不忽略重复行。G301只有一次。
+后续在报告生命周期修复中明确一次输出身份，保留本轮失败。两轮G RELEASE均超时，
+仍优先隔离“先批量报告再提交SSAP响应”的阻塞路径；本次不延长2s、不同时修改
+缓存/时隙/credit，也未证明全部超时均由打印耗时造成。
+
+独立汇总open-admission-pcm320-hardware-analysis-r1.json复用原control、map及分层
+PCM解析，原结果只读重算一致/哈希不变；admission-independent-r1保存每板reset/
+boot选择偏移、原始/选中UART SHA、精确manifest、命令、各项检查和UNKNOWN。
+硬件完整性包open-admission-pcm320-hardware-evidence-20261113-r1包含全部两轮
+烧录、UART、固件索引、软件索引、失败/独立报告及临时编排副本。它不是整体通过。

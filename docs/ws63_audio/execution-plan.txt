@@ -3184,3 +3184,13 @@ AUTO/security/recovery/fullSLE/latency/longtests and fullM0-M5 remainACTIVE.
   reproduced in MODEL only,not actual failure cause. Software evidence:
   open-admission-software-evidence-20261113-r2; nextG305/T301 same320baseline.
   No PCM/map/AUTO/security/latency/fullgoal completion from these observations.
+  af7a62f8 both320roles observed,all originalFAIL:1200formal callbacks/1182
+  consume,content/duplicates/zero0,1210TXsafe retired/credit2. BothG RELEASE
+  TIMEOUT; parentmaphistoryrev5/count4truncated. OldENABLEnotreproduced,UNKNOWN.
+  G305actualfirstwait shows referencepresent,timeline0/fault0;lateraccepted
+  rev1/effective22640settled,READY within originaldeadline. No realstickyBUSY
+  proof. OnlyG305fault outlet exported newrecords;other3incomplete as expected
+  fault-only,not failedOPEN hardware coverage. DuplicateCLOCK_RETRY rows on
+  G305 keptFAIL;fix once-output with report lifecycle,not validator relaxation.
+  Next isolate RELEASE blocking output and bounded initial-map proof retention;
+  priorENABLEcause and allM0-M5 safety/recovery/SLE/AUTO/longtest remainOPEN.
