@@ -1704,3 +1704,9 @@ full RAM nor nested stack/ROM/IRQ/context upper bounds. No new queue/pool/task.
 Prototype builds/model fixtures and the old overflow history remain retained.
 Evidence rx-drain-software-review-r1.json plus stack-rx-drain-* under artifacts;
 actual new hardware watermarks have not yet been measured in this entry.
+
+d970b60a subsequent G301/T305 PCM: both recorded peak3384/8192B, no logged
+overflow. Finite CONFIG/OPEN/START/stream/STOP/RELEASE observations only, not
+an IRQ/ROM/all-security bound. Original PCM FAIL and missing role swap retained;
+resource RX scopes1/3 completed reveal STOP re-acquisition, not memory proof.
+Raw logs and independent review: rx-drain-hardware-review-r1 and evidence index.

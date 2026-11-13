@@ -492,3 +492,13 @@ START/unbind。周期槽沿原stop取消，2s超时保留资源，不假装停�
 验证，先封存提交，再严格两角色空ISO→320B PCM→基础SSAP。RXPD/EEQ/公开PCM
 与安全epoch等独立屏障仍须组合，实际0x25/26安装/readback及AUTO未注册，M0～M5
 不缩小。详native-rx-drain.md；新取消记录不是RF丢包，旧FAIL继续保留。
+
+d970b60a硬件仅完成两角色空ISO原PASS及G301/T305 PCM原FAIL。strict首8/live/
+span/readback/EEQ资源门槛通过，1092normal END；实际RX drain G1次/T3次都已
+结束且归零，TX605安全退休/free2，空口仍UNCONFIRMED。PCM597正式回调/589消费、
+8回调后STOP取消、3补零；原生错误4、credit拒绝1、service STOP3及关门descriptor3
+分别报告，不能逐帧归因。Host观测3384/8192，源各约3s；未做交换PCM/SSAP。
+真实代码发现同一STOP的RX已完成但TX仍BUSY时会重复begin/end，新增服务反例3
+变体复现；接续补事务完成标记，不改门槛。另T305空ISO取得fine125实际规范化
+请求和event2同身份编程正例，非RF/整配置生效或历史DATA定因。详native-rx-drain.md，
+原FAIL/全部未完成边界保留，goal仍ACTIVE。

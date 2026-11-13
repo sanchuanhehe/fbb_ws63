@@ -130,3 +130,43 @@ rx-drain-legacy-replay-r1.json。软件封存rx-drain-software-evidence-20261113
 index.json，先本地提交再绑定Git字节；此处尚无新候选硬件结果。当前安全、
 原生RXPD/EEQ/公开池全组合及0x25/26实际安装/readback/AUTO未完成，不因本屏障
 存在提前开启更新或改变能力声明。
+
+## d970b60a 首轮硬件：实际回收通过，STOP重复取得需修正
+
+源码 `d970b60a260a72a0e7c9213bb9d93a306708beb2` 与330项Git/模型/七SDK输入及
+软件索引10938/10938绑定后，执行两角色空ISO，再G301/T305 PCM，各45s完整
+观察；均已终态。没有继续交换PCM/SSAP或修改当前参数，也没有打断进程。
+
+两空ISO原PASS，PCM原总FAIL保留。三轮严格首8/live/完整span/readback/EEQ和
+指定资源门槛通过，合计1092个normal END结算，残留0。PCM实际两方向有效
+回调298/299，共597，内容错/重复0；消费292/297，共589，回调后STOP取消8，
+补零2/1共3。源G300帧2.989880s，T306帧3.049975s；T一次无credit拒绝，实际
+TX提交/安全退休/Host收集605，均UNCONFIRMED。不得按45s持续、M5或E2E通过。
+
+两端原生错误描述符各2（共4），首错误原始0x8081、masked各2、missing_done0；
+没有将未知位命名CRC/MIC/flush，也不把descriptor错误数等同缺失PCM帧数。
+另service STOP3、准入阻止复制descriptor3、既有FIFO抑制副本0。后两项为软件
+复制层统计，descriptor可含非PCM帧，不能用它们给3次补零逐帧结案。原生错误、
+credit拒绝、UNKNOWN及历史缺帧继续独立调查，不归因于下述STOP重复处理。
+
+实际RX scope G started=ended1、T started=ended3，均held/initialized/periodic_used0；
+cookie1、native/owner epoch1、handle1、kindSTOP、paused epoch1。TX scope各1次、
+free2且queued/inflight/done0。Host记录峰值3384/8192B，无记录overflow；非全路径界。
+这些是组件/周期及TX退休观察，不能替代原生RXPD/公开池/安全/更新整体证明。
+
+T重复取得的直接软件机制已核对：work_media先完成RX并清held，再因TX尚未退休
+返回BUSY；下一轮仍处理同一STOP，但没有“本事务RX已完成”标记，于是再次begin/
+end。不是旧token误放行或未释放，仍属应消除的重复处理。新增真实服务模型在
+RX完成、TX仍BUSY时再poll一次，3个已有变体按预期复现失败；保存于
+host-rx-stop-once-repro-20261113-r1，后续仅补事务完成标记，不改变资源条件。
+
+本轮另取得首次fine125硬件正例：G301空ISO的T305在同一parent/child/handle/
+installation1记录normalized observed1、event2、local coarse74101/fine85，底层
+accepted1；首8真实START中相同身份/时刻、native0、SED/LM前后图匹配。
+这证明该次规范化请求和未来事件编程边界执行，不证明RF/整个更新生效，更不
+追认历史1de4 DATA是fine125。实际记录和原C/库版本仍独立保存。
+
+rx-drain-hardware-review-r1.json/log重放三份原control/map/EEQ/PCM/drain结果一致，
+逐项核对镜像/flash/reset/UART SHA。complete_six_run_matrix=false，缺少的PCM
+交换角色及SSAP不补造通过。原始记录、临时编排及证据封存
+rx-drain-hardware-evidence-20261113-r1/index.json，后续修复另用新源码/目录。

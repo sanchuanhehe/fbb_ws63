@@ -3499,3 +3499,9 @@ aa473422接续RX副本/borrower fence已接入生产STOP/START，非单独未注
 drain→基本SSAP。当前只证明组件FIFO/借用和周期STOP，不能当native RXPD/公开
 PCM/安全epoch/future配置生效整体证明；继续组合真正安装器与0x25/26/readback、
 旧新时间轴及service/planner更新/AUTO，原M0～M5与所有失败边界继续ACTIVE。
+
+d970b60a仅完成两角色空ISO及G301 PCM，原PASS/PASS/FAIL全部保留。严格map/EEQ/
+资源通过，但同一STOP在RX结束而TX仍BUSY时重复取得RX token（T3次）；新增服务
+模型3变体已复现，先补本事务完成标记再继续交换PCM/SSAP。原生错误4、无credit1、
+补零3独立保留，不据此把重复处理定为数据故障根因。T305空ISO另取得fine125
+请求及event2实际编程正例，非RF/完整配置生效。详native-rx-drain.md及三轮索引。
