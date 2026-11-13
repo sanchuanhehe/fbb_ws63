@@ -37,6 +37,9 @@ static unsigned rearm_calls,reenter,report_count,retired_lines,reported_reject_r
 static unsigned event_lines;
 static audio_result report_flush_result=AUDIO_OK;
 static unsigned report_flush_calls;
+#ifdef WS63_AUDIO_PCM_DEFAULT_ZERO_TRACE
+static unsigned default_zero_lines;
+#endif
 audio_result audio_service_session_reports_flush(uint32_t parent)
 {
     assert(parent==endpoint.parent_generation && task_id==15 && !osal_in_interrupt() &&
@@ -100,6 +103,16 @@ int osal_printk(const char *f,...) {
     char line[1024];va_list args;va_start(args,f);
     int n=vsnprintf(line,sizeof(line),f,args);va_end(args);
     assert(n>=0 && (unsigned)n<sizeof(line));
+#ifdef WS63_AUDIO_PCM_DEFAULT_ZERO_TRACE
+    if(strstr(line,"[AUDIOPCM] ZERO_DEFAULT_SCOPE ")) {
+        unsigned parent,session,generation;
+        assert(sscanf(line,"[AUDIOPCM] ZERO_DEFAULT_SCOPE version=1 parent=%u session=%u generation=%u",&parent,&session,&generation)==3);
+        assert(parent==endpoint.parent_generation && session==endpoint.session && generation==endpoint.rx.generation);
+        assert(strstr(line,"protocol_target=NONE tx_window=UNOBSERVED retired=1 irq=0"));
+        assert(endpoint.phase==DONE && audio_get_state(endpoint.context)==AUDIO_DISCONNECTED && !endpoint.callback_depth && !irq);
+        ++default_zero_lines;
+    }
+#endif
 #ifdef TEST_PCM_LOG_OBSERVATIONS
     fputs(line,stdout); /* host fixture only; retained versioned counterexample input */
 #endif

@@ -3307,3 +3307,12 @@ metadata严格关联，TX未知/资源退休/应用交付/消费分别报告，�
 zero模式，需下一阶段显式typed profile、链接/内存/栈和逐次硬件证据。模型新增
 显式/tmp临时build模式解决磁盘余量，不删旧证据，成功只清理自己新建目录。
 详default-zero-observation.md。六补零及完整协议/AUTO/安全/恢复/长测继续未完成。
+
+b9208db6接续：显式默认zero profile已实现（zero_trace2/default_zero1），保持旧
+timed-v1，严格单3000ms明文320B/10ms/60ms。真实parent/session/stream/RXepoch
+绑定逐次记录，无r1/TX窗口时明确NONE/UNOBSERVED；新campaign解析复用真生命周期，
+不合成CYCLE。最终415/416模型、239工具及两SDK通过，319输入同源；8份旧timed
+zero对象完全一致。node1-r1缺callback_at声明的编译失败保留并补endpoint覆盖，
+未烧录该失败。SRAM可写+9752B、Flash代码只读+5426B，selected OPEN2816不变，
+非整机/栈/IRQ界。先冻结提交，再两板同配置交换角色逐帧取证，旧六补零与完整
+M0～M5/AUTO/安全/恢复/长测保持未完成。详default-zero-observation.md。

@@ -4724,3 +4724,19 @@ Host model temporary build (explicit, default unchanged):
   PYTHONPATH=tools/ws63_audio python3 -m unittest test_host_driver tests cleanup
   with mocked CMake, not model/hardware passes. Actual new C model results and
   pending SDK/default-zero profile: docs/ws63_audio/default-zero-observation.md.
+
+Default320B zero witnesses (explicit isolated profile):
+  Add --pcm-default-zero-trace to the existing single3000ms plaintext320B/10ms/
+  60ms baseline build. Never combine with old --pcm-zero-trace (timed-v1), other
+  formats/cache/security/restart. Typed zero_trace2/default_zero1 is checked in
+  builds/campaigns; original media acceptance/timers/credits remain unchanged.
+  python3 tools/ws63_audio/zero_trace_evidence.py --campaign CAPTURE_DIR
+  Reads original UART/control/build-selected context, outputs independent JSON;
+  no device operations or result rewrite. observation_pass means bounded raw
+  metadata complete, NOT per-zero RF causation or PCM/M0-M5 acceptance. Default
+  protocol target and TX window explicitly unavailable; missing evidence UNKNOWN.
+  Old timed-v1 raw/build CLI stays unchanged. Python3 dependencies unchanged.
+  Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_default_zero_trace
+  Build actually uses existing SDK/CMake/compiler; only serial_flash and
+  control_campaign flash/reset devices. Contracts/results/limitations:
+  docs/ws63_audio/default-zero-observation.md.

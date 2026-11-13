@@ -825,8 +825,26 @@ if("$ENV{WS63_AUDIO_PCM_RX_ENTRY}" STREQUAL "1")
         endif()
     endforeach()
 endif()
+if("$ENV{WS63_AUDIO_PCM_DEFAULT_ZERO_TRACE}" STREQUAL "1" AND
+   NOT "$ENV{WS63_AUDIO_PCM_ZERO_TRACE}" STREQUAL "1")
+    message(FATAL_ERROR "Default zero trace requires the shared bounded observer")
+endif()
 if("$ENV{WS63_AUDIO_PCM_ZERO_TRACE}" STREQUAL "1")
-    if(NOT "$ENV{WS63_AUDIO_PCM_RX_ADMISSION_TRACE}" STREQUAL "1" OR
+    if("$ENV{WS63_AUDIO_PCM_DEFAULT_ZERO_TRACE}" STREQUAL "1")
+        if(NOT "$ENV{WS63_AUDIO_PCM_SESSION}" STREQUAL "1" OR
+           NOT "$ENV{WS63_AUDIO_SERVICE_CHANNEL}" STREQUAL "1" OR
+           NOT "$ENV{WS63_AUDIO_PCM_DURATION_MS}" STREQUAL "3000")
+            message(FATAL_ERROR "Default zero trace requires the explicit3000ms PCM owner")
+        endif()
+        foreach(excluded WS63_AUDIO_PCM_COLD_CONTROL WS63_AUDIO_PCM_SERVICE_TIMING
+                WS63_AUDIO_PCM_SECURE WS63_AUDIO_PCM_20MS_EXPERIMENT WS63_AUDIO_PCM_1440_SESSION
+                WS63_AUDIO_PCM_RESTART WS63_AUDIO_PCM_RECONFIGURE WS63_AUDIO_PCM_PERIOD_SWITCH
+                WS63_AUDIO_PCM_RECOVERY WS63_AUDIO_PCM_GPIO_TRACE WS63_AUDIO_PCM_RX_ADMISSION_TRACE)
+            if("$ENV{${excluded}}" STREQUAL "1")
+                message(FATAL_ERROR "Default zero trace excludes ${excluded}")
+            endif()
+        endforeach()
+    elseif(NOT "$ENV{WS63_AUDIO_PCM_RX_ADMISSION_TRACE}" STREQUAL "1" OR
        NOT "$ENV{WS63_AUDIO_PCM_COLD_CONTROL}" STREQUAL "1" OR
        NOT "$ENV{WS63_AUDIO_PCM_RECEIVE_BUDGET}" STREQUAL "1")
         message(FATAL_ERROR "Zero trace requires same-entry RX, receive budget and retired reporting")
@@ -834,6 +852,9 @@ if("$ENV{WS63_AUDIO_PCM_ZERO_TRACE}" STREQUAL "1")
     foreach(audio_source IN LISTS SOURCES)
         if(audio_source MATCHES "/ws63_audio/.*\\.c$")
             set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_ZERO_TRACE=1)
+            if("$ENV{WS63_AUDIO_PCM_DEFAULT_ZERO_TRACE}" STREQUAL "1")
+                set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_DEFAULT_ZERO_TRACE=1)
+            endif()
         endif()
     endforeach()
 endif()

@@ -681,7 +681,7 @@ static __attribute__((noinline)) void receive_budget_report(const char *prefix)
 static void received_inner(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_info *info)
 {
     (void)u;if(!callback_context())return;
-#if defined(WS63_AUDIO_PCM_GPIO_TRACE) || defined(WS63_AUDIO_PCM_RECEIVE_BUDGET)
+#if defined(WS63_AUDIO_PCM_GPIO_TRACE) || defined(WS63_AUDIO_PCM_RECEIVE_BUDGET) || defined(WS63_AUDIO_PCM_ZERO_TRACE)
     uint64_t callback_at=uapi_tcxo_get_us();
 #endif
     uint32_t frame=0;
@@ -1295,6 +1295,10 @@ audio_result audio_pcm_endpoint_reports_flush(void)
     if(!zero_reported) {
         static audio_zero_scope scope;static audio_zero_record row;
         r=audio_zero_read(endpoint.context,0,NULL,&scope);if(r!=AUDIO_OK)return r;
+#ifdef WS63_AUDIO_PCM_DEFAULT_ZERO_TRACE
+        osal_printk("[AUDIOPCM] ZERO_DEFAULT_SCOPE version=1 parent=%u session=%u generation=%u protocol_target=NONE tx_window=UNOBSERVED retired=1 irq=0\r\n",
+            endpoint.parent_generation,endpoint.session,endpoint.rx.generation);
+#endif
         osal_printk("[AUDIOPCM] ZERO_SCOPE version=1 parent=%u seen=%u records=%u overflow=%u invalid=%u saturated=%u history_overwrites=%u capacity=32 history_capacity=16 match_window_us=1000000 retired=1 irq=0\r\n",
             endpoint.parent_generation,scope.seen,scope.used,scope.overflow,scope.invalid,scope.saturated,scope.history_overwrites);
         for(unsigned i=0;i<scope.used;i++) {

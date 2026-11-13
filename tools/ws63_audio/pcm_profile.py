@@ -13,8 +13,18 @@ COORDINATOR_REVISIONS=('pcm_start_commit_version','pcm_start_budget_version','pc
 TRANSPORT_REVISIONS=('native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_initial_map_version','pcm_retired_report_version')
 def zero_trace_policy(build):
     v=build.get('pcm_zero_trace_version',0)
-    if type(v) is not int or v not in (0,1):raise ValueError('typed zero trace version required')
-    if v and (rx_admission_policy(build)!=1 or any(type(build.get(k)) is not int or build[k]!=1 for k in
+    default=build.get('pcm_default_zero_trace_version',0)
+    if (type(v) is not int or v not in (0,1,2) or type(default) is not int or default not in (0,1) or
+        default!=(1 if v==2 else 0)):raise ValueError('typed matching zero trace/default revisions required')
+    if v==2:
+        required={'pcm_period_us':10000,'pcm_sdu_bytes':320,'pcm_receive_cache_ms':60,
+            'pcm_duration_ms':3000,'pcm_retired_report_version':2,'pcm_time_observation_version':1,
+            'pcm_cold_control_version':0,'pcm_rx_admission_trace_version':0,'pcm_timed_restart_version':0}
+        if (any(type(build.get(k)) is not int or build[k]!=value for k,value in required.items()) or
+            any(build.get(k) is not True for k in ('pcm_session_audit','service_channel_audit','pcm_tx_origin_audit')) or
+            any(build.get(k) is not False for k in ('pcm_secure_experiment','pcm_restart_experiment','pcm_reconfigure_experiment','pcm_service_timing_experiment'))):
+            raise ValueError('default zero trace requires explicit single3000ms plaintext320B/10ms/60ms post-parent2 owner')
+    if v==1 and (rx_admission_policy(build)!=1 or any(type(build.get(k)) is not int or build[k]!=1 for k in
             ('pcm_timed_restart_version','pcm_receive_budget_version')) or
             type(build.get('pcm_cold_control_version')) is not int or build['pcm_cold_control_version'] not in (1,2)):
         raise ValueError('zero trace requires timed owned RX, receive budget and retired reporting')

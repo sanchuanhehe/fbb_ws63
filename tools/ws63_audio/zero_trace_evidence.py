@@ -54,6 +54,67 @@ def classify(z,e,failures):
     return r
 
 
+def read_trace(data,parent,archive,counts,failures,result,cycle=None):
+    """Shared raw schema/ownership checks; caller supplies real lifetime evidence."""
+    h=_row(data,'ZERO_SCOPE','version parent seen records overflow invalid saturated history_overwrites capacity history_capacity match_window_us retired irq','PCM')
+    txh=_row(data,'ZERO_TX_SCOPE','version parent seen records overflow capacity retired irq','PCM')
+    if not h or not txh or any(x['version']!=1 or x['parent']!=parent or x['capacity']!=32 or x['retired']!=1 or x['irq'] for x in (h,txh)):
+        raise ValueError('unique retired zero/tx scope required')
+    if any(not 0<=x[k]<2**32 for x in (h,txh) for k in ('seen','records','overflow')) or any(
+            not 0<=h[k]<2**32 for k in ('invalid','history_overwrites')) or h['saturated'] not in (0,1):
+        raise ValueError('bounded unsigned scope counters required')
+    if h['history_capacity']!=16 or h['match_window_us']!=1000000 or h['seen']!=sum(counts.values()) or h['records']>32 or h['seen']!=h['records']+h['overflow']:
+        raise ValueError('zero capacity/count/lifetime mismatch')
+    zs=rows(data,'ZERO_ROW','version parent slot generation seq planned_us decision_before_us decision_after_us enter_us return_us callback clock_valid match_state used_before used_after radio_lost rebuffering skipped irq')
+    es=rows(data,'ZERO_CHAIN','version parent slot generation seq native_valid push_seen counter native_epoch rx_epoch enqueue_before_us enqueue_after_us dequeued_us target_us host_us push_result formal_seen formal_us late_seen late_us irq')
+    tx=rows(data,'ZERO_TX','version parent slot generation ticket source_index result scheduled_us generated_us deadline_us completed_us window_valid counter stage native_called native_accepted irq')
+    if len(zs)!=len(es) or len(zs)!=h['records'] or len(tx)!=txh['records'] or txh['seen']!=len(tx)+txh['overflow'] or len(tx)>32:
+        raise ValueError('complete bounded rows required')
+    seen=Counter()
+    for i,(z,e) in enumerate(zip(zs,es)):
+        if any(q['version']!=1 or q['slot']!=i or q['parent']!=parent or q['irq'] for q in (z,e)) or any(e[k]!=z[k] for k in ('generation','seq')):
+            raise ValueError('zero row/chain slot/owner mismatch')
+        gen=z['generation']
+        if gen not in archive or not 0<=z['seq']<65536 or not 0<=z['used_after']<=z['used_before']<=12 or z['match_state'] not in (0,1,2,3):
+            raise ValueError('zero generation/cache state mismatch')
+        if any(z[k] not in (0,1) for k in ('callback','clock_valid','radio_lost','rebuffering')) or z['callback']!=1:
+            raise ValueError('actual sink callback and boolean metadata required')
+        times=[z[k] for k in ('planned_us','decision_before_us','decision_after_us','enter_us','return_us')]
+        if any(not 0<=v<2**64 for v in times) or not 0<=z['skipped']<2**64 or z['clock_valid']!=int(times[0]>0 and times==sorted(times)):
+            raise ValueError('zero clock-valid flag differs from raw timestamps')
+        if any(e[k] not in (0,1) for k in ('native_valid','push_seen','formal_seen','late_seen')):raise ValueError('chain flags')
+        if any(not 0<=e[k]<2**64 for k in ('counter','enqueue_before_us','enqueue_after_us','dequeued_us','target_us','host_us','formal_us','late_us')):
+            raise ValueError('bounded unsigned chain metadata required')
+        if e['native_valid'] and not e['push_seen']:raise ValueError('native validity without a matching stage')
+        if e['push_seen']:
+            a=archive[gen]
+            if e['native_epoch']!=a['native_epoch'] or e['rx_epoch']!=a['rx_epoch'] or e['counter']&65535!=z['seq']:
+                raise ValueError('native/RX epoch mapping or exact counter mismatch')
+            if e['native_valid'] and not 0<e['enqueue_before_us']<=e['enqueue_after_us']<=e['dequeued_us']<=e['host_us']:
+                raise ValueError('native queue clock chronology')
+        if e['formal_seen'] and (not e['formal_us'] or e['push_seen'] and e['formal_us']<e['host_us']):raise ValueError('formal chronology ambiguous')
+        if e['late_seen'] and not e['late_us']:raise ValueError('late disposition clock absent')
+        local=classify(z,e,failures);seen[gen]+=1
+        result['zeros'].append(dict(record=z,chain=e,attribution=local))
+    if not h['overflow'] and dict(seen)!={g:n for g,n in counts.items() if n}:raise ValueError('per-stream zero coverage mismatch')
+    if h['invalid']<sum(not z['record']['clock_valid'] for z in result['zeros']):raise ValueError('clock errors missing from scope')
+    for i,t in enumerate(tx):
+        if t['version']!=1 or t['parent']!=parent or t['slot']!=i or t['generation'] not in archive or not 0<t['ticket']<2**32 or not 0<=t['source_index']<2**32 or t['irq']:
+            raise ValueError('TX source owner/slot mismatch')
+        if t['result'] in (0,-14) or not 0<t['scheduled_us']<=t['generated_us']<=t['completed_us'] or t['deadline_us']<=t['scheduled_us']:
+            raise ValueError('TX failure identity/time/outcome mismatch')
+        if any(t[k] not in (0,1) for k in ('window_valid','native_called','native_accepted')) or t['stage'] not in range(4):raise ValueError('TX window flags')
+        if not 0<=t['counter']<2**64:raise ValueError('TX counter range')
+        if not t['window_valid'] and t['counter'] or t['native_called'] and (not t['window_valid'] or t['stage']!=3):raise ValueError('TX target availability mismatch')
+    outcome=_row(data,'TX_OUTCOME','completed unconfirmed expired cancelled failed irq','PCM')
+    if not outcome or txh['seen']!=outcome['expired']+outcome['cancelled']+outcome['failed']:raise ValueError('TX public outcomes do not close')
+    result.update(parent=parent,scope_record=h,tx_scope=txh,tx_failures=tx,
+        observation_pass=not(h['overflow'] or h['invalid'] or h['saturated'] or txh['overflow']),
+        per_zero_mechanisms=Counter(z['attribution']['reason'] for z in result['zeros']))
+    if not result['observation_pass']:result['error']='bounded observation overflow/invalid/saturation; per-zero closure incomplete'
+    if cycle is not None:result["cycle"]=cycle
+
+
 def board(data,m):
     result=dict(observation_pass=False,full_acceptance=False,zeros=[],tx_failures=[],scope=__doc__)
     try:
@@ -72,62 +133,7 @@ def board(data,m):
         counts={r['generation']:r['zero'] for r in cycle['timing']['records']['CYCLE_RX']}
         failure=review(data,m,parent)
         if not failure['observation_pass']:raise ValueError('owned R1 review required')
-        h=_row(data,'ZERO_SCOPE','version parent seen records overflow invalid saturated history_overwrites capacity history_capacity match_window_us retired irq','PCM')
-        txh=_row(data,'ZERO_TX_SCOPE','version parent seen records overflow capacity retired irq','PCM')
-        if not h or not txh or any(x['version']!=1 or x['parent']!=parent or x['capacity']!=32 or x['retired']!=1 or x['irq'] for x in (h,txh)):
-            raise ValueError('unique retired zero/tx scope required')
-        if any(not 0<=x[k]<2**32 for x in (h,txh) for k in ('seen','records','overflow')) or any(
-                not 0<=h[k]<2**32 for k in ('invalid','history_overwrites')) or h['saturated'] not in (0,1):
-            raise ValueError('bounded unsigned scope counters required')
-        if h['history_capacity']!=16 or h['match_window_us']!=1000000 or h['seen']!=sum(counts.values()) or h['records']>32 or h['seen']!=h['records']+h['overflow']:
-            raise ValueError('zero capacity/count/lifetime mismatch')
-        zs=rows(data,'ZERO_ROW','version parent slot generation seq planned_us decision_before_us decision_after_us enter_us return_us callback clock_valid match_state used_before used_after radio_lost rebuffering skipped irq')
-        es=rows(data,'ZERO_CHAIN','version parent slot generation seq native_valid push_seen counter native_epoch rx_epoch enqueue_before_us enqueue_after_us dequeued_us target_us host_us push_result formal_seen formal_us late_seen late_us irq')
-        tx=rows(data,'ZERO_TX','version parent slot generation ticket source_index result scheduled_us generated_us deadline_us completed_us window_valid counter stage native_called native_accepted irq')
-        if len(zs)!=len(es) or len(zs)!=h['records'] or len(tx)!=txh['records'] or txh['seen']!=len(tx)+txh['overflow'] or len(tx)>32:
-            raise ValueError('complete bounded rows required')
-        seen=Counter()
-        for i,(z,e) in enumerate(zip(zs,es)):
-            if any(q['version']!=1 or q['slot']!=i or q['parent']!=parent or q['irq'] for q in (z,e)) or any(e[k]!=z[k] for k in ('generation','seq')):
-                raise ValueError('zero row/chain slot/owner mismatch')
-            gen=z['generation']
-            if gen not in archive or not 0<=z['seq']<65536 or not 0<=z['used_after']<=z['used_before']<=12 or z['match_state'] not in (0,1,2,3):
-                raise ValueError('zero generation/cache state mismatch')
-            if any(z[k] not in (0,1) for k in ('callback','clock_valid','radio_lost','rebuffering')) or z['callback']!=1:
-                raise ValueError('actual sink callback and boolean metadata required')
-            times=[z[k] for k in ('planned_us','decision_before_us','decision_after_us','enter_us','return_us')]
-            if any(not 0<=v<2**64 for v in times) or not 0<=z['skipped']<2**64 or z['clock_valid']!=int(times[0]>0 and times==sorted(times)):
-                raise ValueError('zero clock-valid flag differs from raw timestamps')
-            if any(e[k] not in (0,1) for k in ('native_valid','push_seen','formal_seen','late_seen')):raise ValueError('chain flags')
-            if any(not 0<=e[k]<2**64 for k in ('counter','enqueue_before_us','enqueue_after_us','dequeued_us','target_us','host_us','formal_us','late_us')):
-                raise ValueError('bounded unsigned chain metadata required')
-            if e['native_valid'] and not e['push_seen']:raise ValueError('native validity without a matching stage')
-            if e['push_seen']:
-                a=archive[gen]
-                if e['native_epoch']!=a['native_epoch'] or e['rx_epoch']!=a['rx_epoch'] or e['counter']&65535!=z['seq']:
-                    raise ValueError('native/RX epoch mapping or exact counter mismatch')
-                if e['native_valid'] and not 0<e['enqueue_before_us']<=e['enqueue_after_us']<=e['dequeued_us']<=e['host_us']:
-                    raise ValueError('native queue clock chronology')
-            if e['formal_seen'] and (not e['formal_us'] or e['push_seen'] and e['formal_us']<e['host_us']):raise ValueError('formal chronology ambiguous')
-            if e['late_seen'] and not e['late_us']:raise ValueError('late disposition clock absent')
-            local=classify(z,e,failure['failure']['records']['failures']);seen[gen]+=1
-            result['zeros'].append(dict(record=z,chain=e,attribution=local))
-        if not h['overflow'] and dict(seen)!={g:n for g,n in counts.items() if n}:raise ValueError('per-stream zero coverage mismatch')
-        if h['invalid']<sum(not z['record']['clock_valid'] for z in result['zeros']):raise ValueError('clock errors missing from scope')
-        for i,t in enumerate(tx):
-            if t['version']!=1 or t['parent']!=parent or t['slot']!=i or t['generation'] not in archive or not 0<t['ticket']<2**32 or not 0<=t['source_index']<2**32 or t['irq']:
-                raise ValueError('TX source owner/slot mismatch')
-            if t['result'] in (0,-14) or not 0<t['scheduled_us']<=t['generated_us']<=t['completed_us'] or t['deadline_us']<=t['scheduled_us']:
-                raise ValueError('TX failure identity/time/outcome mismatch')
-            if any(t[k] not in (0,1) for k in ('window_valid','native_called','native_accepted')) or t['stage'] not in range(4):raise ValueError('TX window flags')
-            if not 0<=t['counter']<2**64:raise ValueError('TX counter range')
-            if not t['window_valid'] and t['counter'] or t['native_called'] and (not t['window_valid'] or t['stage']!=3):raise ValueError('TX target availability mismatch')
-        outcome=_row(data,'TX_OUTCOME','completed unconfirmed expired cancelled failed irq','PCM')
-        if not outcome or txh['seen']!=outcome['expired']+outcome['cancelled']+outcome['failed']:raise ValueError('TX public outcomes do not close')
-        result.update(parent=parent,cycle=cycle,scope_record=h,tx_scope=txh,tx_failures=tx,
-            observation_pass=not(h['overflow'] or h['invalid'] or h['saturated'] or txh['overflow']),
-            per_zero_mechanisms=Counter(z['attribution']['reason'] for z in result['zeros']))
-        if not result['observation_pass']:result['error']='bounded observation overflow/invalid/saturation; per-zero closure incomplete'
+        read_trace(data,parent,archive,counts,failure['failure']['records']['failures'],result,cycle)
     except (KeyError,ValueError,TypeError) as error:result['error']=str(error)
     return result
 
@@ -164,9 +170,76 @@ def pair(g,t,gm,tm):
     return result
 
 
+def default_board(data,expected,dim,mapped):
+    """Default profile uses real single-lifetime evidence, never fabricated cycles."""
+    result=dict(observation_pass=False,full_acceptance=False,zeros=[],tx_failures=[],scope=__doc__)
+    try:
+        if zero_trace_policy(expected)!=2:raise ValueError('explicit default zero trace version2 required')
+        if not (mapped['observation_complete'] and dim['report_contract']['observation_consistent'] and
+            dim['source_contract']['observation_consistent'] and dim['application_delivery']['observed'] and dim['safe_retirement']['pass']):
+            raise ValueError('complete formal lifetime/map/source/retirement context required')
+        scope=_row(data,'ZERO_DEFAULT_SCOPE','version parent session generation retired irq','PCM')
+        capture=_row(data,'REPORT_CAPTURE','version parent session captured_us stored capacity dropped irq','PCM')
+        epoch=_row(data,'PERIODIC_PUSH_CAUSES','version parent stream epoch archived irq','PCM')
+        identity=mapped['header'];run=dim['source_contract']['runtime']['source']
+        parent,generation=identity['parent'],run['generation']
+        if (not all((scope,capture,epoch)) or scope['version']!=1 or scope['retired']!=1 or scope['irq']!=0 or
+            scope['protocol_target']!='NONE' or scope['tx_window']!='UNOBSERVED' or
+            scope['parent']!=parent or scope['generation']!=generation or scope['session']!=capture['session'] or
+            not 0<scope['session']<2**32 or epoch['version']!=1 or epoch['parent']!=parent or
+            epoch['stream']!=generation or epoch['archived']!=1 or epoch['irq']!=0 or not 0<epoch['epoch']<2**32):
+            raise ValueError('default scope/report/stream/RX epoch mismatch or invented target')
+        ownership=dim['report_contract']['legacy_ownership']['rows']
+        if (ownership['RX_PERIODIC_TOTAL']['epochs']!=1 or ownership['RX_PERIODIC_TOTAL']['active']!=0 or
+            ownership['RX_RADIO_DELIVERY']['lost'] or ownership['RX_RADIO_DELIVERY']['resyncs']):
+            raise ValueError('default v2 cannot infer old RX epochs across loss/recovery')
+        # Native installation epoch and RX admission epoch are distinct IDs.
+        archive={generation:dict(native_epoch=identity['child'],rx_epoch=epoch['epoch'])}
+        result.update(default_scope=scope,epoch_binding=archive,counts=dim['digital_consumption'])
+        read_trace(data,parent,archive,{generation:dim['digital_consumption']['zero']},[],result)
+        if any(z['chain']['target_us'] for z in result['zeros']) or any(
+            t['window_valid'] or t['counter'] or t['native_called'] or t['native_accepted'] or t['stage'] for t in result['tx_failures']):
+            raise ValueError('default metadata cannot supply a protocol target or TX window')
+        begin=data.find(b'[AUDIOPCM] REPORT_EMIT_BEGIN ')
+        retired=dim['report_contract']['retired_scope']
+        positions=[data.find(b'[AUDIOPCM] '+tag+b' ') for tag in (b'ZERO_DEFAULT_SCOPE',b'ZERO_SCOPE',b'ZERO_TX_SCOPE')]
+        all_rows=[m.start() for m in re.finditer(rb'^\[AUDIOPCM\] ZERO_(?:ROW|CHAIN|TX) ',data,re.M)]
+        if not (len(retired)==1 and data.find(b'[AUDIOCTRL] RETIRED_DETAIL_SCOPE ')==retired[0]['_at'] and
+            0<=retired[0]['_at']<positions[0]<positions[1]<positions[2]<begin and all(positions[1]<p<begin for p in all_rows)):
+            raise ValueError('default zero export is outside its retired report boundary')
+    except (KeyError,ValueError,TypeError) as error:result.update(observation_pass=False,error=str(error))
+    return result
+
+
+def default_campaign(path):
+    from pcm_review import review as pcm_review
+    from channel_map_evidence import campaign as map_campaign
+    from pcm_session_evidence import pcm_boot_epoch
+    path=Path(path).resolve();m=json.loads((path/'campaign.json').read_text())
+    if any(zero_trace_policy(e)!=2 for e in m['expected_boards'].values()):
+        raise ValueError('campaign requires explicit matching default zero trace2 builds')
+    dim=pcm_review(path);maps=map_campaign(path);boards={}
+    for sn,e in m['expected_boards'].items():
+        raw=(path/(sn+'.uart.bin')).read_bytes();data,offset=pcm_boot_epoch(raw[m.get('reset_offsets',{}).get(sn,0):])
+        if offset is None or hashlib.sha256(data).hexdigest()!=dim['inputs'][sn]['selected_sha256']:
+            raise ValueError('default zero reset epoch changed or ambiguous')
+        boards[sn]=default_board(data,e,dim['boards'][sn],maps['boards'][sn])
+    return dict(scope='default320B single-lifetime per-zero raw evidence only; no RF or M0-M5 acceptance',
+        source=str(path),boards=boards,inputs=dim['inputs'],legacy_total_pass=dim['legacy_total_pass'],
+        legacy_control_sha256=dim['legacy_control_sha256'],pair_live_map=maps['pair'],
+        observation_pass=bool(maps['pair']['observation_pass'] and all(b['observation_pass'] for b in boards.values())),
+        per_zero_complete_causation=False,full_acceptance=False)
+
+
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('g_selected',type=Path);p.add_argument('t_selected',type=Path)
-    p.add_argument('--g-build',type=Path,required=True);p.add_argument('--t-build',type=Path,required=True);a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('g_selected',type=Path,nargs='?');p.add_argument('t_selected',type=Path,nargs='?')
+    p.add_argument('--g-build',type=Path);p.add_argument('--t-build',type=Path);p.add_argument('--campaign',type=Path);a=p.parse_args()
+    if a.campaign:
+        if any(v is not None for v in (a.g_selected,a.t_selected,a.g_build,a.t_build)):p.error('--campaign cannot be combined with timed-v1 raw/build arguments')
+        try:x=default_campaign(a.campaign)
+        except (OSError,ValueError,KeyError,TypeError) as error:x=dict(observation_pass=False,error=str(error),full_acceptance=False)
+        print(json.dumps(x,indent=2));return 0 if x['observation_pass'] else 1
+    if any(v is None for v in (a.g_selected,a.t_selected,a.g_build,a.t_build)):p.error('timed-v1 requires two selected UARTs and both builds; default-v2 requires --campaign')
     g=a.g_selected.read_bytes();t=a.t_selected.read_bytes();gm=json.loads((a.g_build/'manifest.json').read_text());tm=json.loads((a.t_build/'manifest.json').read_text())
     x=pair(g,t,gm,tm);x['inputs']={str(a.g_selected):hashlib.sha256(g).hexdigest(),str(a.t_selected):hashlib.sha256(t).hexdigest()}
     print(json.dumps(x,indent=2));return 0 if x['observation_pass'] else 1

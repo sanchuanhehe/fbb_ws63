@@ -2274,6 +2274,18 @@ if(AUDIO_SANITIZERS)
 endif()
 add_test(NAME zero_fill_exact_decision_and_bounded_history COMMAND test_zero_trace)
 
+add_executable(test_default_zero_endpoint tests/test_default_zero_endpoint.c)
+target_include_directories(test_default_zero_endpoint PRIVATE include core app platform tests/native_stubs)
+target_compile_definitions(test_default_zero_endpoint PRIVATE WS63_AUDIO_PCM_DEFAULT_ZERO_TRACE=1)
+target_link_libraries(test_default_zero_endpoint PRIVATE ws63_audio_zero_test_core)
+target_compile_options(test_default_zero_endpoint PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_default_zero_endpoint PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_default_zero_endpoint PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME default_zero_endpoint_G_export_and_callback COMMAND test_default_zero_endpoint 1)
+add_test(NAME default_zero_endpoint_T_export_and_callback COMMAND test_default_zero_endpoint 2)
+
 add_library(ws63_audio_zero_service_test_core STATIC ${pcm_core_sources})
 target_include_directories(ws63_audio_zero_service_test_core PUBLIC include PRIVATE core)
 target_compile_definitions(ws63_audio_zero_service_test_core PUBLIC ${pcm1440_definitions}
