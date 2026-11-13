@@ -4,8 +4,8 @@
 或旧测试数量当作今天的完整状态。全范围/优先级仍见execution-plan.txt及
 ws63-4mhz-adaptive-pcm-plan.md，不因下面的阶段结果缩小M0～M5或新版低时延/AUTO目标。
 
-最近实板组件源码5981bb612；父MAP运行修复2fa777b2，观察器身份修正ec0fed3b。
-当前源码另接入原生组位置、choose/resolve及正常控制发送桥接，尚未烧录；不归入既有实板结果。
+最近实板组件源码5bbe2251；父MAP运行修复2fa777b2，观察器身份修正ec0fed3b。
+新增控制桥接默认未注册；实际更新/AUTO不归入本次默认固件回归结果。
 以下区分父MAP阶段、其后PCM及新增观测，不以新短测追认旧FAIL。
 - 初始父map：10826351核对了分类相同不会产生自然transition。2fa777b2已补正常
   MAP准备：原FSM/分类/构造/0x13/ACK/effective流程，未固定图或编造timeline。
@@ -70,6 +70,13 @@ ws63-4mhz-adaptive-pcm-plan.md，不因下面的阶段结果缩小M0～M5或新�
   最终417/418 ASan+UBSan、112工具和四SDK通过，324输入同源；共享submit使镜像
   改变，需新空ISO/PCM回归。组件SRAM不变、selected OPEN2816，非完整预算。
   无生产update注册、native arm/readback或新实板结果；详iob-update-owner.md。
+- 5bbe软件先提交后实板：空ISO G301、G305各一轮原控制与首8/live/窗口/readback/
+  资源检查通过，426事件/两端合计；再320B/10ms/60ms两角色有限PCM，1200正式
+  有效回调、1182消费、18回调后STOP取消，另10服务停止丢弃，1210 TX安全退休。
+  内容/重复/ISR回调/补零/native RX错误0，四轮map fault/overflow0。源实际首末
+  2.989832～3.039921s，45s仅观察，Host峰3368/8192非完整界。原总FAIL和TX未知
+  保留，无校准E2E/99.9%/长测通过；默认zero未开、旧六补零未结案。新bridge
+  仍GC，此轮不是0x25/26生效验证；下一native arm/readback/fence及service/AUTO。
 
 以下为保留的日期化记录；它们不自动适用于当前候选。
 ----------------------------------------------------

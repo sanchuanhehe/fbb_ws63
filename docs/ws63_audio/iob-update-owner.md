@@ -345,3 +345,53 @@ stack_audit/verify_evidence不操作设备。软件审查iob-update-control-soft
 全源码/命令/模型/SDK/静态证据封存在iob-update-control-software-evidence-20261113-r1。
 当前尚无本候选硬件通过；先本地提交，再空ISO两角色，严格首8/live/资源门槛后
 才320B/10ms PCM。实际0x25/26生效、跟踪互斥、新旧轴、安全、恢复与AUTO仍未完成。
+
+## 5bbe2251默认固件实板回归：先空ISO，再320B PCM
+
+软件先提交，再使用上节四SDK，严格顺序执行；每轮前均确认上一进程终止，没有
+中断实验。iob-update-control-release-binding-r1.json逐一核对324个组件文件与
+5bbe22514e370918ef731713c33f32dd1602372e已提交内容相同。原build manifest仍记录
+baf dirty基线，不改写它或把旧镜像重命名为新源码。两块板只写应用并nRESET，
+原始ROM/Flash备份未动。新控制桥接未注册，因此下列不是实际UPDATE硬件测试。
+
+| 顺序 | 实际G/T | 模式 | 两端IOB事件 | 正式回调 | 数字消费 | 回调后STOP取消 | 补零 |
+|---|---|---|---|---|---|---|---|
+| 1 | 301/305 | 空ISO | 107/107 | 不适用 | 不适用 | 不适用 | 不适用 |
+| 2 | 305/301 | 空ISO | 106/106 | 不适用 | 不适用 | 不适用 | 不适用 |
+| 3 | 301/305 | 320B/10ms PCM | 332/332 | 300/300 | 294/297 | 6/3 | 0/0 |
+| 4 | 305/301 | 320B/10ms PCM | 331/331 | 300/300 | 294/297 | 6/3 | 0/0 |
+
+空ISO两轮原control PASS，累计426事件回调；两PCM原总FAIL保留。四轮独立map
+观察均完整：plan与首8身份/live图一致、完整reservation无已知transition重叠、
+实际LM/SED读回通过、map fault/overflow0；每端空ISO有1次、PCM有3次正常切图。
+时间仍来自既有条件投影，不是已校准的物理误差界或RF同时性证明。
+G305空ISO实际走forced_forwarded1的同图刷新与T已接受事务，未禁用自动分类。
+没有据此追认ea9原FAIL：其首事件live证据缺失，原始机制仍不能唯一反推。
+
+两PCM合计1200有效正式回调、1182消费、18回调后STOP取消；另10帧在服务停止
+边界丢弃，分开计数。1210提交/原生安全退休/credit对账，最终TXPD/buffer/RX池
+回零；内容、重复、ISR回调、补零、native RX错误0。消费仍unverified，校准E2E
+未证明；没有把资源退休当空口成功。源各端实际首末跨度2989832、3039921、
+2989917、3039543us，源生成数300/305、300/305。45s只是各轮完整观察窗口，不
+能当作持续PCM时长。Host实测峰均3368/8192，不是其他安全/异常/IRQ路径上界。
+
+旧pcm_tx_success、ordering、deferred_trace、rx_ownership、source_policy总门槛
+结果保留，正常只读pcm_review按已有post-parent2/actual-time1分别审查，不更改
+固件时刻、门槛或原结果。TX1210均UNCONFIRMED，不命名为空口失败/成功。默认
+zero观测本次未开启，没有伪造逐帧zero记录；原六补零与旧native错误仍未结案。
+有限零错误回归不构成99.9%、1h/24h、恢复、安全、SLE或完整M0～M5通过。
+
+复现命令/实际烧录SHA/串号/reset元数据在四份
+iob-update-control-{iso,pcm320}-hardware-g{301,305}-20261113-r1.json及其campaign。
+复用serial_flash.py SERIAL BUILD OUT --entry ws63-audio --baud460800，随后
+control_campaign.py NEW --node1-build G_BUILD --node2-build T_BUILD --client-serial G
+--seconds45 --full-window；实际argv以receipt中的分离参数为准。两空ISO及严格
+首8/live/资源门槛通过后才可执行PCM，不能调换顺序或以PCM有效RX补证首事件。
+烧录/复位会修改设备，沿用已有两板授权；其余审查命令不操作设备。
+
+完整原始日志/固件由软件索引及iob-update-control-hardware-evidence-20261113-r1/
+index.json关联；独立全量只读重放iob-update-control-hardware-review-r1.json，
+保存原control/UART SHA，四轮均重新生成map证据及重放原analyze，PCM维度审查与
+保存JSON逐字一致。没有挑选失败轮次或新建宽松总PASS。下一直接做真正native
+future arm/readback/旧引用fence与T跟踪仲裁，再接唯一service/planner；当前
+0x25/26切换/AUTO和完整M0～M5继续ACTIVE，缓存/r1/2ms/credit/时隙全部未变。

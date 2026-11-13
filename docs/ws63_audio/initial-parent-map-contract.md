@@ -3,6 +3,12 @@
 ## 当前结论索引（2026-11-13）
 
 本文件按阶段保留调查历史；后文旧的“尚无硬件结果”只适用于当时提交。
+最新默认候选5bbe2251在原20轮修复矩阵之后另做两角色空ISO及320B/10ms PCM：
+四轮首8/live-map/完整reservation/readback/资源检查通过；空ISO各107/106事件每端，
+PCM合计1200正式回调、1182消费、18回调后STOP取消，补零/native错误0。原PCM
+总FAIL及TX UNCONFIRMED保留，实际源仅约3s，无E2E/长测通过。此次共享LLCP改动
+使镜像变化，因此没有用旧矩阵替代新默认回归；详iob-update-owner.md末节及
+iob-update-control-hardware-review-r1.json。后续原生更新后端仍未完成，goal ACTIVE。
 原ea9ddaa93失败仍为FAIL：没有首事件live证据，不能补判为空口持续异图，也不能
 追认为验收误报。9898703c2先补首事件/转换观测，b6c2d2e48绑定完整首reservation
 并在发布与真实事件复核。随后实测暴露另一边界：分类结果不变时原厂请求不会
@@ -13,7 +19,7 @@ FSM、正常0x13与ACK/effective流程准备初始图，保留T late的真实事
 最终2fa777b2空ISO交替20轮（G301/T305、G305/T301各10轮）已完成，原控制、
 首8事件身份/live图、整段窗口及STOP/RELEASE资源检查通过，两端4266事件回调。
 首轮新增observer的原FAIL及显式只读纠正仍保留；见下方矩阵章节和封存索引。
-当前5981bb612源码在关闭新增PCM观测时重建的空ISO签名与该矩阵两份镜像逐字节
+此前5981bb612源码在关闭新增PCM观测时重建的空ISO签名与该矩阵两份镜像逐字节
 相同（default-zero-iso-equivalence-r1.json），因此复用原20轮，不重新刷同一镜像。
 
 这足以进入本候选320B/10ms PCM阶段，不是对所有map负面分支或无限运行的保证。

@@ -3369,3 +3369,14 @@ Host完整预检、分配前后标量guard和最终绝对期限保留；原共�
 2ms/credit/时隙，原父MAP20矩阵与ea9原FAIL保持。详iob-update-owner.md最新节。
 直接下一步仍native future arm/readback/旧引用fence及T跟踪互斥、唯一service/
 planner/AUTO；完整M0～M5/低时延/安全恢复SLE长测继续ACTIVE，不止于本桥接。
+
+5bbe2251软件先提交并绑定324已提交组件字节后，四轮默认实板回归按空ISO双
+角色→PCM双角色顺序安全终止。空ISO原控制PASS、首8/live/整reservation/资源
+PASS，426事件合计；PCM1200有效正式回调/1182消费/18回调后STOP取消，另10服务
+停止丢弃，1210 TX安全退休。无内容/重复/ISR回调/zero/native错误；实际源首末
+2.989832～3.039921s，非45s媒体。原PCM总FAIL、TX UNCONFIRMED、旧六补零及
+所有时延/安全恢复SLE长测边界保留。新update桥接默认GC，不算native0x25/26
+生效或AUTO验证。原20轮父MAP矩阵与ea9原FAIL均保持，未再做相同固件矩阵。
+源码/固件SHA、四原receipt、原UART和独立重放见iob-update-control-hardware-
+review-r1.json及hardware-evidence索引，详iob-update-owner.md末节。下一继续
+真正future arm/readback/旧引用fence及跟踪仲裁、唯一service/planner，goal ACTIVE。
