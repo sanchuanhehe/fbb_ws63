@@ -17,7 +17,7 @@ typedef struct {
     uint16_t handle, length, status, fine;
     uint16_t native_event,group_counter,air_control;
     uint8_t metadata_valid;
-#ifdef WS63_AUDIO_PCM_RX_ADMISSION_TRACE
+#if defined(WS63_AUDIO_PCM_RX_ADMISSION_TRACE) || defined(WS63_AUDIO_PCM_ZERO_TRACE)
     /* Private diagnostic ABI. Local TCXO interval bracketing publication of
      * this owned queue entry, after checked copy/layout capture; not RF time.
      * Dequeue is sampled under the existing lock before lending to Host RX.

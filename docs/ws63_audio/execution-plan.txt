@@ -3299,3 +3299,11 @@ metadata严格关联，TX未知/资源退休/应用交付/消费分别报告，�
 旧v1拒绝；所有原输入SHA不变。仅工具/文档，无C/构建/烧录或新硬件。六补零/
 原生错误/时延等不结案。详pcm-evidence-contract.md；下一步复用有界zero链补齐
 当前默认320路径逐帧缺口证据，再继续完整协议/AUTO/安全/恢复/长测，goal ACTIVE。
+
+6161a931接续：默认320路径zero观测C基础已接：原生队列有界enqueue/dequeue
+时间及Host真实push结果，未timed时target0，不伪造r1；原媒体结果与所有门禁
+保持。新两项模型及全套413/414 ASan+UBSan通过，318输入同源；r1测试漏连planner
+失败保留，修复测试依赖后r2通过。仅主机，无SDK或硬件；生产选择器仍拒绝默认
+zero模式，需下一阶段显式typed profile、链接/内存/栈和逐次硬件证据。模型新增
+显式/tmp临时build模式解决磁盘余量，不删旧证据，成功只清理自己新建目录。
+详default-zero-observation.md。六补零及完整协议/AUTO/安全/恢复/长测继续未完成。

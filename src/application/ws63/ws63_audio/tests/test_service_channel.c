@@ -23,6 +23,9 @@ static void radio_delivery(void)
         ws63_native_rx input={.generation=o.generation,.handle=3,.stream_epoch=rx_epoch,
             .metadata_valid=1,.status=0x8000,.length=320,.native_base=1000,
             .native_event=1000,.group_counter=1000,.coarse=AUDIO_RADIO_MASK,.fine=125};
+#ifdef WS63_AUDIO_PCM_ZERO_TRACE
+        input.enqueue_before_us=now-3u;input.enqueue_after_us=now-2u;input.dequeued_us=now-1u;
+#endif
         rx_clock_result=AUDIO_OK;rx_remote=(ws63_radio_event_time){
             .remote={(s.native.wire.instant+1000u*s.native.wire.group_interval+4u)&AUDIO_RADIO_MASK,0},
             .reference_sequence=8};

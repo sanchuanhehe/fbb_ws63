@@ -219,6 +219,22 @@ static __attribute__((noinline)) audio_result receive_identity(ws63_service_chan
     return AUDIO_OK;
 #endif
 }
+#ifdef WS63_AUDIO_PCM_ZERO_TRACE
+static __attribute__((noinline)) void zero_receive(ws63_service_channel *s,const ws63_native_rx *r,
+    const audio_iob_periodic_identity *identity,uint64_t target,uint64_t observed,audio_result result)
+{
+    /* Metadata only. The default untimed path has no protocol delivery target:
+     * preserve target0 rather than relabelling entry/arrival as physical r1. */
+    audio_zero_evidence zero={.generation=s->stream_generation,.sequence=(uint16_t)identity->counter,
+        .counter=identity->counter,.native_epoch=s->native.epoch,.rx_epoch=r->stream_epoch,
+        .enqueue_before_us=r->enqueue_before_us,.enqueue_after_us=r->enqueue_after_us,
+        .dequeued_us=r->dequeued_us,.target_us=target,.host_us=observed,
+        .push_result=result,.push_seen=1,.native_valid=(uint8_t)(r->metadata_valid &&
+            r->enqueue_before_us && r->enqueue_after_us>=r->enqueue_before_us &&
+            r->dequeued_us>=r->enqueue_after_us)};
+    audio_zero_native(s->media_context,&zero);
+}
+#endif
 static void rx(const ws63_native_rx *r,void *user)
 {
     ws63_service_channel *s=user;
@@ -253,13 +269,7 @@ static void rx(const ws63_native_rx *r,void *user)
     audio_result result=audio_periodic_push_projected(&s->rx,s->stream_generation,
         identity.counter,r->payload,r->length,due,due+2000u,&projection);
 #ifdef WS63_AUDIO_PCM_ZERO_TRACE
-    audio_zero_evidence zero={.generation=s->stream_generation,.sequence=(uint16_t)identity.counter,
-        .counter=identity.counter,.native_epoch=s->native.epoch,.rx_epoch=r->stream_epoch,
-        .enqueue_before_us=r->enqueue_before_us,.enqueue_after_us=r->enqueue_after_us,
-        .dequeued_us=r->dequeued_us,.target_us=due,.host_us=uapi_tcxo_get_us(),
-        .push_result=result,.push_seen=1,.native_valid=(uint8_t)(r->metadata_valid &&
-            r->enqueue_before_us && r->enqueue_after_us>=r->enqueue_before_us && r->dequeued_us>=r->enqueue_after_us)};
-    audio_zero_native(s->media_context,&zero);
+    zero_receive(s,r,&identity,due,uapi_tcxo_get_us(),result);
 #endif
 #ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
     if(clock_errors!=s->rx.timing.clock_errors || backwards!=s->rx.timing.clock_backwards) {
@@ -275,8 +285,16 @@ static void rx(const ws63_native_rx *r,void *user)
 #endif
 #endif
 #else
+#ifdef WS63_AUDIO_PCM_ZERO_TRACE
+    /* The untimed assembler may deliver to its Host callback in this call.
+     * Stamp before admission; do not order a later observation before it. */
+    uint64_t zero_enter=uapi_tcxo_get_us();
+#endif
     audio_result result=audio_periodic_push(&s->rx,s->stream_generation,
         identity.counter,r->payload,r->length,now,now+20000u);
+#ifdef WS63_AUDIO_PCM_ZERO_TRACE
+    zero_receive(s,r,&identity,0,zero_enter,result);
+#endif
 #endif
     if(result!=AUDIO_OK)++s->rx_push_failed;else ++s->rx_pushed;
 }

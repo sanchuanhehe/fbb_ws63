@@ -4713,3 +4713,14 @@ Read-only default PCM dimensional review:
   Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_pcm_review
   Contract, five real-data read-only replays and boundaries:
   docs/ws63_audio/pcm-evidence-contract.md. No new SDK/model/hardware acceptance.
+
+Host model temporary build (explicit, default unchanged):
+  python3 tools/ws63_audio/test_host.py UNIQUE_HOST --sanitize --temporary-build
+  Add --pool-1440 for the other fixed-storage ABI. Source/SDK-header snapshot,
+  commands, all logs/JUnit/result remain in artifacts/ws63-audio/UNIQUE_HOST.
+  Only its new /tmp/ws63-audio-host-* build is removed on complete success;
+  failed builds remain at result.build_directory for diagnosis. No device I/O.
+  Dependencies unchanged: Python3, CMake/Clang and existing SDK headers.
+  PYTHONPATH=tools/ws63_audio python3 -m unittest test_host_driver tests cleanup
+  with mocked CMake, not model/hardware passes. Actual new C model results and
+  pending SDK/default-zero profile: docs/ws63_audio/default-zero-observation.md.

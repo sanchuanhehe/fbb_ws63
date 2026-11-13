@@ -25,6 +25,10 @@ static unsigned established,retire_on_alloc,rebind_on_alloc,retire_in_callback,p
 static uint16_t length=320;
 static uint16_t rx_offset=0x4000;
 static uint8_t present=1;
+#if defined(WS63_AUDIO_PCM_ZERO_TRACE) && !defined(WS63_AUDIO_PCM_1440_SESSION)
+static uint64_t test_clock=1000;
+uint64_t uapi_tcxo_get_us(void) { assert(nesting);return test_clock++; }
+#endif
 #ifdef WS63_AUDIO_PCM_1440_SESSION
 static unsigned copy_calls,copy_failure;
 int memcpy_s(void *dst,size_t capacity,const void *src,size_t n)
@@ -152,6 +156,9 @@ static void callback(const ws63_native_rx *r,void *u)
 #ifdef WS63_AUDIO_PCM_RX_ADMISSION_TRACE
     if(!callbacks)assert(!r->enqueue_before_us && r->enqueue_after_us>0 && r->dequeued_us>=r->enqueue_after_us);
     else assert(r->enqueue_before_us>0 && r->enqueue_before_us<=r->enqueue_after_us &&
+        r->enqueue_after_us<=r->dequeued_us);
+#elif defined(WS63_AUDIO_PCM_ZERO_TRACE)
+    assert(r->enqueue_before_us>0 && r->enqueue_before_us<=r->enqueue_after_us &&
         r->enqueue_after_us<=r->dequeued_us);
 #endif
     if(callbacks==0)assert(r->stream_epoch==1); /* queued before barrier2 */

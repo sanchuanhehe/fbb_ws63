@@ -11,8 +11,10 @@
 #include "soc_osal.h"
 #include <stddef.h>
 #include <string.h>
-#ifdef WS63_AUDIO_PCM_1440_SESSION
+#if defined(WS63_AUDIO_PCM_1440_SESSION) || defined(WS63_AUDIO_PCM_ZERO_TRACE)
 #include "tcxo.h"
+#endif
+#ifdef WS63_AUDIO_PCM_1440_SESSION
 /* Pinned ROM memcpy_s@0x10aeb4, also called by native em_rd@0x137c5e.
  * Both sizes are 32-bit size_t in this ABI. Unlike em_rd's error logger,
  * propagate a checked-copy failure without publishing a partial record. */
@@ -539,12 +541,12 @@ static void receive_descriptor(binding *b, uint8_t index, uint16_t requested, in
         if(available>g_em_comm_rx_buff_size)available=g_em_comm_rx_buff_size;
         ws63_pcm_layout_capture(WS63_LAYOUT_RX,&m,data,available);
 #endif
-#ifdef WS63_AUDIO_PCM_RX_ADMISSION_TRACE
+#if defined(WS63_AUDIO_PCM_RX_ADMISSION_TRACE) || defined(WS63_AUDIO_PCM_ZERO_TRACE)
         record->dequeued_us=0;
         record->enqueue_before_us=uapi_tcxo_get_us();
 #endif
         head=(uint16_t)((head+1u)%AUDIO_RX_SLOTS); stats.used++; stats.queued++;
-#ifdef WS63_AUDIO_PCM_RX_ADMISSION_TRACE
+#if defined(WS63_AUDIO_PCM_RX_ADMISSION_TRACE) || defined(WS63_AUDIO_PCM_ZERO_TRACE)
         record->enqueue_after_us=uapi_tcxo_get_us();
 #endif
         if (stats.used>stats.high_water) { stats.high_water=stats.used; }
@@ -643,7 +645,7 @@ audio_result ws63_native_iob_poll_budget(unsigned maximum)
 #ifdef WS63_AUDIO_PCM_1440_SESSION
         unsigned gate=callback_gate(b,r);int deliver=gate==WS63_RX_GATE_ADMIT;
         uint64_t at=uapi_tcxo_get_us();flow_count(&rx_flow.dequeued);
-#ifdef WS63_AUDIO_PCM_RX_ADMISSION_TRACE
+#if defined(WS63_AUDIO_PCM_RX_ADMISSION_TRACE) || defined(WS63_AUDIO_PCM_ZERO_TRACE)
         r->dequeued_us=at;
 #endif
         flow_stamp(&rx_flow.first_dequeue_us,&rx_flow.last_dequeue_us,at);
@@ -656,6 +658,9 @@ audio_result ws63_native_iob_poll_budget(unsigned maximum)
         }
 #else
         int deliver=b && !b->fault && !b->stop_requested && b->generation==r->generation && child_live(b) && parent_live(b);
+#ifdef WS63_AUDIO_PCM_ZERO_TRACE
+        r->dequeued_us=uapi_tcxo_get_us();
+#endif
 #endif
         osal_irq_restore(k);
         if(deliver) callback(r,callback_user);

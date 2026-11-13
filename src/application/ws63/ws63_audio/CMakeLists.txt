@@ -2293,6 +2293,27 @@ if(AUDIO_SANITIZERS)
 endif()
 add_test(NAME zero_trace_real_service_compilation_and_guards COMMAND test_zero_service)
 
+# Same default320B channel/native sources with the generic metadata observer.
+# Neither test enables service timing, a larger queue, or a different policy.
+add_executable(test_zero_baseline_service tests/test_zero_baseline_service.c platform/ws63_service_channel.c platform/ws63_radio_planner.c)
+target_include_directories(test_zero_baseline_service PRIVATE core platform tests/native_stubs)
+target_compile_definitions(test_zero_baseline_service PRIVATE WS63_AUDIO_PCM_ZERO_TRACE=1)
+target_link_libraries(test_zero_baseline_service PRIVATE ws63_audio_core)
+target_compile_options(test_zero_baseline_service PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+add_executable(test_zero_baseline_native tests/test_native.c platform/ws63_native_iob.c)
+target_include_directories(test_zero_baseline_native PRIVATE include core platform tests/native_stubs)
+target_compile_definitions(test_zero_baseline_native PRIVATE WS63_AUDIO_NATIVE_TEST=1 WS63_AUDIO_LLCP=1
+    WS63_AUDIO_PCM_SESSION=1 WS63_AUDIO_PCM_ZERO_TRACE=1)
+target_compile_options(test_zero_baseline_native PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    foreach(zero_baseline IN ITEMS test_zero_baseline_service test_zero_baseline_native)
+        target_compile_options(${zero_baseline} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(${zero_baseline} PRIVATE -fsanitize=address,undefined)
+    endforeach()
+endif()
+add_test(NAME zero_default_channel_metadata_and_unchanged_delivery COMMAND test_zero_baseline_service)
+add_test(NAME zero_default_native_queue_timestamps_and_ownership COMMAND test_zero_baseline_native)
+
 add_executable(test_iob_update_owner tests/test_iob_update_owner.c)
 target_include_directories(test_iob_update_owner PRIVATE core)
 target_link_libraries(test_iob_update_owner PRIVATE ws63_audio_core)

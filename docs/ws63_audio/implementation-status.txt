@@ -34,6 +34,10 @@ ws63-4mhz-adaptive-pcm-plan.md，不因下面的阶段结果缩小M0～M5或新�
   146工具测试及五份历史采集的预期重放完成，无新增硬件/构建。当前四端实际源
   metadata与原期限可对账，但消费时延未行使、六补零仍UNKNOWN。契约和命令见
   pcm-evidence-contract.md，不把review_complete/退出0当PCM验收。
+- 默认320B补零观测C接入基础完成：私有native队列时间及Host真实push元数据，
+  未timed时target0。413/414主机模型和147工具检查通过，318组件输入同源；
+  还没有默认生产profile、启用观测的SDK或真机，旧六补零仍未结案。默认宏关闭，
+  未烧录新源码；详default-zero-observation.md。模型/tmp构建只清理自身成功目录。
 - 仍须继续Host迟到/周期交付/绝对播放/补零逐帧归因、native RX错误、正常native
   0x25/0x26实际安装及AUTO切换、恢复/异常回收、安全、普通SLE、角色长测和原M5
   指标。本版没有1h/24h、1000次软件启停、100次/角色恢复或已校准端到端时延通过。
