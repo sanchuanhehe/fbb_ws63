@@ -1,0 +1,142 @@
+#include "ws63_native_iob_update.h"
+#include "soc_osal.h"
+#include <string.h>
+
+static int overlaps(const void *a,size_t an,const void *b,size_t bn)
+{
+    uintptr_t x=(uintptr_t)a,y=(uintptr_t)b;
+    return x<=y?y-x<an:x-y<bn;
+}
+static int output_ok(const ws63_native_iob_update *m,const void *p,size_t n)
+{ return !overlaps(p,n,m,sizeof(*m)) && !overlaps(p,n,m->channel,sizeof(*m->channel)); }
+static audio_result wire(const audio_iob_wire *w,uint8_t bytes[56])
+{
+    size_t n=0;audio_result r=audio_iob_wire_encode(AUDIO_IOB_ESTABLISH,w,bytes,56,&n);
+    if(r!=AUDIO_OK)return AUDIO_E_DATA;
+    return n==56?AUDIO_OK:AUDIO_E_DATA;
+}
+static audio_result live(ws63_native_iob_update *m,const audio_iob_wire *current,
+    uint32_t revision,ws63_iob_schedule_position *position)
+{
+    if(revision!=1)return AUDIO_E_UNSUPPORTED;
+    ws63_native_channel *c=m->channel;
+    if(c->task!=m->task || c->generation!=m->generation || c->epoch!=m->epoch ||
+       c->build.map_installation!=m->installation || c->crypto_epoch!=m->crypto_epoch)return AUDIO_E_STALE;
+    if(c->plan.config.generation!=m->generation || c->plan.config.crypto_epoch!=m->crypto_epoch ||
+       c->plan.config.parent_acb!=c->acb || c->plan.config.group_ticks!=current->group_interval)return AUDIO_E_STALE;
+    if(c->state!=WS63_CHANNEL_LINK_READY || !c->owned || c->native_retired || c->stop_requested ||
+       c->fault || c->needs_parent_close || c->polling)return AUDIO_E_STATE;
+    uint8_t bytes[56];audio_result r=wire(current,bytes);
+    if(r==AUDIO_OK && memcmp(bytes,m->accepted,56))r=AUDIO_E_STALE;
+    if(r==AUDIO_OK)r=wire(&c->wire,bytes);
+    if(r==AUDIO_OK && memcmp(bytes,m->accepted,56))r=AUDIO_E_STALE;
+    if(r!=AUDIO_OK)return r;
+    r=ws63_native_iob_schedule_position(c->handle,m->generation,m->installation,position);
+    if(r!=AUDIO_OK)return r;
+    if(position->generation!=m->generation || position->installation!=m->installation ||
+       position->crypto_epoch!=m->crypto_epoch || position->handle!=c->handle ||
+       position->parent_acb!=c->acb || position->role!=c->plan.config.role ||
+       position->next_event!=(uint16_t)position->next_group)return AUDIO_E_DATA;
+    return AUDIO_OK;
+}
+audio_result ws63_native_iob_update_select_bind(ws63_native_iob_update *m,
+    ws63_native_channel *c,const ws63_iob_update_window *window)
+{
+    if(!m || !c || !window)return AUDIO_E_ARGUMENT;
+    if(osal_in_interrupt() || c->task!=osal_get_current_tid())return AUDIO_E_CONTEXT;
+    if(m->bound)return AUDIO_E_BUSY;
+    if(overlaps(m,sizeof(*m),c,sizeof(*c)) || overlaps(m,sizeof(*m),window,sizeof(*window)))return AUDIO_E_ARGUMENT;
+    if(!window->minimum || window->minimum>window->lead || window->lead>window->last || window->last>64)
+        return AUDIO_E_ARGUMENT;
+    if(c->wire.slot!=4)return AUDIO_E_UNSUPPORTED;
+    if(!c->wire.group_interval || c->wire.group_interval!=c->plan.config.group_ticks ||
+       (uint32_t)(window->last+1u)*c->wire.group_interval>AUDIO_RADIO_PROJECTION_MAX_TICKS)
+        return AUDIO_E_UNSUPPORTED;
+    if(!c->generation || !c->epoch || !c->build.map_installation || c->plan.config.generation!=c->generation ||
+       c->plan.config.parent_acb!=c->acb || c->plan.config.crypto_epoch!=c->crypto_epoch)return AUDIO_E_STATE;
+    ws63_native_iob_update staged={.channel=c,.window=*window,.generation=c->generation,
+        .epoch=c->epoch,.installation=c->build.map_installation,.crypto_epoch=c->crypto_epoch,
+        .task=osal_get_current_tid(),.bound=1};
+    audio_result r=wire(&c->wire,staged.accepted);if(r!=AUDIO_OK)return r;
+    ws63_iob_schedule_position position;
+    r=live(&staged,&c->wire,1,&position);
+    if(r==AUDIO_OK)*m=staged;
+    return r;
+}
+static audio_result enter(ws63_native_iob_update *m)
+{
+    if(!m || !m->bound || !m->channel)return AUDIO_E_STATE;
+    if(osal_in_interrupt() || m->task!=osal_get_current_tid() || m->busy)return AUDIO_E_CONTEXT;
+    m->busy=1;return AUDIO_OK;
+}
+static audio_result tick(const audio_iob_wire *current,uint64_t ordinal,uint32_t *out)
+{
+    if(ordinal>(UINT64_MAX-current->instant)/current->group_interval)return AUDIO_E_DATA;
+    *out=(uint32_t)((current->instant+ordinal*current->group_interval)&AUDIO_RADIO_MASK);return AUDIO_OK;
+}
+static audio_result range(const ws63_native_iob_update *m,const audio_iob_wire *current,
+    const ws63_iob_schedule_position *p,uint64_t *first,uint64_t *last)
+{
+    if(p->next_group>UINT64_MAX-m->window.last)return AUDIO_E_DATA;
+    *first=p->next_group+m->window.minimum;*last=p->next_group+m->window.last;
+    uint32_t checked;return tick(current,*last,&checked);
+}
+static audio_result final_position(ws63_native_iob_update *m,const audio_iob_wire *current,
+    uint32_t revision,const ws63_iob_schedule_position *before,uint64_t selected)
+{
+    ws63_iob_schedule_position after;audio_result r=live(m,current,revision,&after);
+    if(r!=AUDIO_OK)return r;
+    if(after.next_group<before->next_group || after.tx_counter<before->tx_counter)return AUDIO_E_DATA;
+    if(after.next_group>UINT64_MAX-m->window.minimum || selected<after.next_group+m->window.minimum)
+        return AUDIO_E_BUSY;
+    return AUDIO_OK;
+}
+audio_result ws63_native_iob_update_choose(void *user,const audio_iob_wire *current,uint32_t revision,
+    uint8_t tag,audio_iob_wire *out,uint64_t *ordinal)
+{
+    ws63_native_iob_update *m=user;if(!current || !out || !ordinal || tag>15)return AUDIO_E_ARGUMENT;
+    audio_result r=enter(m);if(r!=AUDIO_OK)return r;
+    if(!output_ok(m,out,sizeof(*out)) || !output_ok(m,ordinal,sizeof(*ordinal)) ||
+       overlaps(out,sizeof(*out),current,sizeof(*current)) || overlaps(ordinal,sizeof(*ordinal),current,sizeof(*current)) ||
+       overlaps(out,sizeof(*out),ordinal,sizeof(*ordinal)))r=AUDIO_E_ARGUMENT;
+    ws63_iob_schedule_position p;uint64_t first,last,selected=0;uint32_t instant=0;
+    if(r==AUDIO_OK)r=live(m,current,revision,&p);
+    if(r==AUDIO_OK && p.role!=0)r=AUDIO_E_STATE;
+    if(r==AUDIO_OK)r=range(m,current,&p,&first,&last);
+    if(r==AUDIO_OK) { selected=p.next_group+m->window.lead;r=tick(current,selected,&instant); }
+    if(r==AUDIO_OK)r=final_position(m,current,revision,&p,selected);
+    if(r==AUDIO_OK) {
+        *out=(audio_iob_wire){.set_id=current->set_id,.group_id=current->group_id,.tag=tag,
+            .instant=instant,.update_offset=current->group_interval};
+        *ordinal=selected;
+    }
+    m->busy=0;return r;
+}
+audio_result ws63_native_iob_update_resolve(void *user,const audio_iob_wire *current,uint32_t revision,
+    const audio_iob_wire *indication,uint64_t *ordinal)
+{
+    ws63_native_iob_update *m=user;if(!current || !indication || !ordinal)return AUDIO_E_ARGUMENT;
+    audio_result r=enter(m);if(r!=AUDIO_OK)return r;
+    if(!output_ok(m,ordinal,sizeof(*ordinal)) || overlaps(ordinal,sizeof(*ordinal),current,sizeof(*current)) ||
+       overlaps(ordinal,sizeof(*ordinal),indication,sizeof(*indication)))r=AUDIO_E_ARGUMENT;
+    uint8_t bytes[9];size_t n=0;
+    if(r==AUDIO_OK && audio_iob_wire_encode(AUDIO_IOB_UPDATE_IND,indication,bytes,sizeof(bytes),&n)!=AUDIO_OK)r=AUDIO_E_DATA;
+    if(r==AUDIO_OK && (indication->set_id!=current->set_id || indication->group_id!=current->group_id))r=AUDIO_E_STALE;
+    if(r==AUDIO_OK && (uint32_t)m->window.last*current->group_interval+indication->update_offset>
+            AUDIO_RADIO_PROJECTION_MAX_TICKS)r=AUDIO_E_UNSUPPORTED;
+    ws63_iob_schedule_position p;uint64_t first=0,last=0,selected=0;int found=0;
+    if(r==AUDIO_OK)r=live(m,current,revision,&p);
+    if(r==AUDIO_OK && p.role!=1)r=AUDIO_E_STATE;
+    if(r==AUDIO_OK)r=range(m,current,&p,&first,&last);
+    if(r==AUDIO_OK) {
+        for(uint64_t i=first;;i++) {
+            uint32_t instant;r=tick(current,i,&instant);if(r!=AUDIO_OK)break;
+            if(instant==indication->instant) { selected=i;found=1;break; }
+            if(i==last)break;
+        }
+        if(r==AUDIO_OK && !found)r=AUDIO_E_STALE;
+    }
+    if(r==AUDIO_OK)r=final_position(m,current,revision,&p,selected);
+    if(r==AUDIO_OK)*ordinal=selected;
+    m->busy=0;return r;
+}

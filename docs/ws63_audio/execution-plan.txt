@@ -3344,3 +3344,16 @@ SRAM+338B，选定OPEN2816及START208/CANCEL48入口不变，非全程序峰值/
 下一直接接choose/resolve与有效事件arm/readback/旧资源fence，核实scheduler域及
 安全identity连续，再接service/planner。完整M0～M5/低时延/AUTO/安全恢复SLE长测
 保持ACTIVE；不得重新进入无限观察器调优，或调用空set_param/初始化冒充更新。
+
+fa0c63eb接续：ws63_native_iob_update部分后端已从真实cursor提供G choose/T resolve。
+parent/OPEN epoch/installation/Host/原56B wire固定，初始revision1，有界前瞻枚举
+扩展ordinal，保留peer offset，输出前再读原生位置；不反除wrapped时间、不发布
+控制包/安装或宣称已生效。416/417 ASan+UBSan、18工具及两SDK通过，322输入同源。
+原r1仅新模型错误修改未编码tag而FAIL，修正测试为实际SDU字段后通过，原证据保留。
+raw/sign/app与fa0逐字节相同，选择器GC、静态RAM不变、OPEN2816；node1.su单列、
+node2无新记录，不填0或签全栈界。owned0x83的EE type2而非ES type0决定初始
+125us/30bit时钟分支，本机ROM/实际ELF链已审计，不能外推至update API所有分支。
+本阶段没有硬件，fa0本身尚未部署，不把5981短测归给新代码。下一直接正常控制
+token/send与future arm、实际回读/旧引用退休，同步跟踪/更新共用资源互斥，再接
+唯一service/planner。0x25/26真实切换、AUTO及完整M0～M5/安全恢复SLE长测仍ACTIVE。
+详iob-update-owner.md和iob-native-select软件索引，旧FAIL及当前实验参数均不改变。

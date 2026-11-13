@@ -7,9 +7,16 @@ whose exported ROM symbols match. Output: new artifacts/ws63-audio/NEW with
 raw member, exact function/ROM excerpts, commands, hashes and result.json.
 Checks scheduler-node counter0 -> event_info+8 and original START/CANCEL paths;
 does not infer an SDU/nonce sequence, clock conversion or successful update.
+The same mode also extracts actual owned0x83 type gate, EE/ES getters and ROM
+initializer: EE type2 selects the initial125us/30bit branch. This is not proof
+of every update-with-instant branch, runtime arm/readback or clock calibration.
 Unit detectors: PYTHONPATH=tools/ws63_audio python3 -m unittest test_update_abi
 The real cursor C integration is exercised by test_host.py (models, no RF).
 Runtime arm/readback/retirement and AUTO remain unimplemented; no success flag.
+ws63_native_iob_update implements partial choose/resolve callbacks: uses the
+real group cursor, immutable original wire and explicit bounded owner window.
+Models include both independent cursor faults and actual native-cursor linkage;
+it has no production update registration or default successful install backend.
 
 Initial MAP preparation (declared policy1)
 ----------------------------------------

@@ -205,3 +205,83 @@ SDK实际argv见iob-schedule-position-build-commands-r2.json，换新目录串�
 iob-schedule-position-software-evidence-20261113-r1/index.json及verification.json。
 下一步直接消费此位置完成choose/resolve、精确token控制及真正的有效事件arm/
 readback/旧资源退休，再接service/planner；不拿新增getter替代0x25/26硬件切换。
+
+## 2026-11-13 原生choose/resolve接续：有限窗口与实时位置复核
+
+接续fa0c63eb。工作区只存在原有无关改动，确认构建/实验全终止后继续。新增
+platform/ws63_native_iob_update.[ch]，实际调用上节的原生位置接口，签名可用于
+audio_iob_update_ops.choose/resolve。没有另造调度ordinal、时隙计算器、成功arm
+或默认生产update ops；本节仍不是0x25/26生效/回读或AUTO硬件通过。
+
+### 选择与身份契约
+
+- bind借用真实LINK_READY channel，固定parent generation、OPEN epoch、原生
+  installation、crypto epoch、Host任务及规范56B原ESTABLISH。停止、退休、旧身份、
+  channel重新构造/改wire或不一致的原生位置均拒绝；未有首回调时BUSY，不发布
+  半个绑定。当前明确仅revision1初始schedule，不能假装已支持连续新revision。
+- G选择来自真实next_group的明确lead；T只在minimum..last的扩展ordinal中枚举，
+  每次由old.instant+ordinal*old.group_interval求30bit值并核对收到的last-old instant。
+  不从wrapped distance除以周期猜序号。uint64乘加溢出先拒绝，窗口最多64组。
+- minimum/lead/last是调用者显式提供的工程策略，满足1<=minimum<=lead<=last；
+  整窗口加一旧周期限制在既有1s算术范围。这不是标准容差、Host响应保证或已测
+  时延上界。测试中的1/8/32等值不是运行默认值，不修改旧无线常数或业务planner。
+- G的候选offset取一旧周期；T保留实际指示的offset，不改成自己的值。当前T另有
+  整窗口加peer offset的1s保守边界。候选必须继续走既有update_prepare、标签接受、
+  PHY/父窗口/地图/安全/资源/新鲜时钟完整预检；此策略不宣称支持全部标准合法组合。
+- 发布结果前再次读取真实位置，禁止counter/ordinal回退，或最后旧组已经不满足
+  minimum前瞻时返回BUSY。输出仅在所有检查通过后写入，禁止覆盖channel、selector、
+  输入或相互重叠。固定元数据/有界循环，无堆、ISR应用逻辑、打印、credit或PCM池变化。
+
+这里的“发布”只是返回离线候选，不是LLCP发布或Controller arm。最终真实send/arm
+仍须在自己的IRQ/所有权边界重查绝对期限、父图和资源；两次读取不能封闭其后竞态。
+实际标签是否在本ISO接受仍归原labels/update owner，selector不越权宣布接受。
+
+### 初始化时钟分支补证：不能混淆ES类型与EE类型
+
+正式audit_iob_abi --schedule-position-only新增实际ELF matches、ee getter及veneer
+和es getter提取，保留原九项counter链检查，另有七项初始时钟witness。结果在
+abi-iob-native-select-source-20261113-r1/result.json；原库、ROM哈希不变，实际输入
+ELF是上节已验证fa0候选，原始函数、命令、源码版本及SHA均保留。
+
+直接证据：owned matches要求env6=131（0x83）；create把env6放入scheduler参数28。
+ROM0x139d44经实际0x14cb68 veneer调用es_get_ee_type；该函数只右移6，因此0x83
+对应EE type2。0x139d6e比较的是这个返回值，进入0x139d72/74的30bit掩码分支，
+create的两个duration同时乘125us。反汇编推导：es_get_es_type(0x83)返回0，和
+EE type2不是同一个字段。上节“存在27/30bit分支”保留，但不能用ES值0误选27bit。
+
+此结论仅覆盖本owned0x83初始化路径。evt_sched_update_acl_param_with_instant还
+有future pending、即时和late处理等分支，不能由此批准所有路径或把标准instant
+直接写入任意Host/HCI字段。实际生效、旧PDU引用、同步跟踪竞争及读回仍未解决。
+
+### 验证、镜像与未覆盖边界
+
+- host-iob-native-select-20261113-r2：416/416；pool-r2：417/417，ASan+UBSan。
+  新独立模型覆盖G/T角色、窗口所有端点、16bit及多圈30bit扩展位置、整型溢出、
+  错代次/安装/任务/IRQ、STOP、计算期间位置前进/回退、原wire变更、重入与输出
+  别名。已有真实config模型额外直接从真实START/CANCEL cursor走选择器、再进入
+  update_prepare，含65536次取消后的选择。外层channel生命周期仍是明确model。
+- r1共416项中仅新独立模型失败：错误反例修改了不编码进ESTABLISH的tag，canonical
+  wire没变，选择器正确返回OK。改测实际编码的first_sdu后通过，原r1与定向诊断
+  失败日志保留；没有为错误反例改变codec或放宽选择器。18项工具测试通过，含
+  原更新/TX检测及新EE/ES、125/625、30/27bit误用反例。
+- 两SDK build-iob-native-select-node{1,2}-20261113-r1成功，322项组件输入与最终
+  两模型逐字节一致。raw、signed、app.fwpkg分别与fa0候选逐字节相同：signed
+  node1 18dba5ad84507a4728546c44d11845d01cafd480d2b397b73c90ac56c64e69cc；
+  node2 5ecc1d180f08b2a92b4a71a9a6ae1426e390da6a41041c24562558691d1a49dd。
+  新selector尚无生产update调用，全部被GC，无新增运行instance/已分配SRAM；
+  不能把编译或相同镜像当新功能的硬件通过。fa0本身也尚未上板，本阶段没有刷机。
+- 两端组件SRAM105394/RW105366B与前版相同，代码/非SRAM输入也相同，OPEN2816B。
+  node1实际.su：bind192、choose96、resolve128、live96、final_position80、wire32B；
+  node2增量无新.su，标缺失不填0。这些未链接函数的入口记录不是嵌套峰值、IRQ/
+  ROM或时延上界。编译输出、静态报告及GC状态均保留。
+
+复现仍用上节test_host和audit命令；最终SDK实际argv见
+iob-native-select-build-commands-r1.json，更换新输出名串行重建。完整源码、旧失败、
+模型、ABI、SDK、哈希和独立核对在iob-native-select-software-evidence-20261113-r1/
+index.json，verification.json只证明列举文件完整性，不是原生更新验收。无新硬件，
+仍保留原ea9、PCM、TX UNCONFIRMED及未逐帧结案项。
+
+下一直接实现正常send/token绑定、future有效点arm、实际配置/身份回读及旧资源
+fence，并接回唯一service owner/planner。还要处理T同步跟踪与参数更新共用原生
+scheduler pending资源的互斥；不得调用init_sed清计数或空set_param当成功。新旧
+PCM时间轴、双向真实切换与回退、安全、恢复、SLE和完整M0～M5继续未完成。

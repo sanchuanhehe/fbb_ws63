@@ -646,7 +646,7 @@ if(AUDIO_SANITIZERS)
 endif()
 add_test(NAME iob_standard_syncword COMMAND test_iob_syncword)
 
-add_executable(test_native_config tests/test_native_config.c platform/ws63_native_iob_config.c)
+add_executable(test_native_config tests/test_native_config.c platform/ws63_native_iob_config.c platform/ws63_native_iob_update.c)
 target_include_directories(test_native_config PRIVATE include core platform tests/native_stubs)
 target_compile_definitions(test_native_config PRIVATE WS63_AUDIO_NATIVE_TEST=1 WS63_AUDIO_LLCP=1 WS63_AUDIO_PCM_SESSION=1)
 target_link_libraries(test_native_config PRIVATE ws63_audio_core)
@@ -656,7 +656,7 @@ if(AUDIO_SANITIZERS)
     target_link_options(test_native_config PRIVATE -fsanitize=address,undefined)
 endif()
 add_test(NAME native_iob_config_model COMMAND test_native_config)
-add_executable(test_native_config_legacy tests/test_native_config.c platform/ws63_native_iob_config.c)
+add_executable(test_native_config_legacy tests/test_native_config.c platform/ws63_native_iob_config.c platform/ws63_native_iob_update.c)
 target_include_directories(test_native_config_legacy PRIVATE include core platform tests/native_stubs)
 target_compile_definitions(test_native_config_legacy PRIVATE WS63_AUDIO_NATIVE_TEST=1 WS63_AUDIO_LLCP=1)
 target_link_libraries(test_native_config_legacy PRIVATE ws63_audio_core)
@@ -670,7 +670,7 @@ add_test(NAME native_iob_config_legacy_model COMMAND test_native_config_legacy)
 # Actual private material owner and installer; only native/ROM/Host boundaries
 # are modeled. Not a secure profile or over-the-air encryption acceptance.
 add_executable(test_native_config_secure tests/test_native_config.c
-    platform/ws63_native_iob_config.c platform/ws63_parent_crypto.c)
+    platform/ws63_native_iob_config.c platform/ws63_native_iob_update.c platform/ws63_parent_crypto.c)
 target_include_directories(test_native_config_secure PRIVATE include core platform tests/native_stubs)
 target_compile_definitions(test_native_config_secure PRIVATE WS63_AUDIO_NATIVE_TEST=1
     WS63_AUDIO_LLCP=1 WS63_AUDIO_PCM_SESSION=1 WS63_AUDIO_PARENT_AUTH=1)
@@ -687,7 +687,7 @@ add_test(NAME native_iob_secure_installation_model COMMAND test_native_config_se
 # Retain both fixed builds and exercise both rows in one switch build.
 foreach(period IN ITEMS 10 20 switch)
     set(target test_profile_install_${period}ms)
-    add_executable(${target} tests/test_native_config.c platform/ws63_native_iob_config.c
+    add_executable(${target} tests/test_native_config.c platform/ws63_native_iob_config.c platform/ws63_native_iob_update.c
         platform/ws63_native_iob_start.c platform/ws63_native_clock.c core/audio_ws63_profile.c)
     target_include_directories(${target} PRIVATE include core platform tests/native_stubs)
     target_compile_definitions(${target} PRIVATE WS63_AUDIO_NATIVE_TEST=1 WS63_AUDIO_LLCP=1
@@ -1824,12 +1824,12 @@ add_executable(test_psk4m_profile tests/test_ws63_profile.c core/audio_ws63_prof
 target_include_directories(test_psk4m_profile PRIVATE include core)
 target_compile_definitions(test_psk4m_profile PRIVATE WS63_AUDIO_PCM_PSK4M=1 WS63_AUDIO_PCM_SECURE=1)
 target_link_libraries(test_psk4m_profile PRIVATE ws63_audio_core)
-add_executable(test_psk4m_config tests/test_native_config.c platform/ws63_native_iob_config.c platform/ws63_parent_crypto.c)
+add_executable(test_psk4m_config tests/test_native_config.c platform/ws63_native_iob_config.c platform/ws63_native_iob_update.c platform/ws63_parent_crypto.c)
 target_include_directories(test_psk4m_config PRIVATE include core platform tests/native_stubs)
 target_compile_definitions(test_psk4m_config PRIVATE WS63_AUDIO_NATIVE_TEST=1 WS63_AUDIO_LLCP=1
     WS63_AUDIO_PCM_SESSION=1 WS63_AUDIO_PARENT_AUTH=1 WS63_AUDIO_PCM_PSK4M=1)
 target_link_libraries(test_psk4m_config PRIVATE ws63_audio_core)
-add_executable(test_psk4m_profile_install tests/test_native_config.c platform/ws63_native_iob_config.c
+add_executable(test_psk4m_profile_install tests/test_native_config.c platform/ws63_native_iob_config.c platform/ws63_native_iob_update.c
     platform/ws63_native_iob_start.c platform/ws63_native_clock.c core/audio_ws63_profile.c)
 target_include_directories(test_psk4m_profile_install PRIVATE include core platform tests/native_stubs)
 target_compile_definitions(test_psk4m_profile_install PRIVATE WS63_AUDIO_NATIVE_TEST=1 WS63_AUDIO_LLCP=1
@@ -1848,7 +1848,7 @@ add_test(NAME psk4m_profile_wire_native_installer COMMAND test_psk4m_profile_ins
 
 # Exact large-session observation ABI; generic config/crypto stubs remain
 # independent of the accepted PCM source and do not perform radio I/O.
-add_executable(test_psk4m_timing_snapshot tests/test_native_config.c platform/ws63_native_iob_config.c platform/ws63_parent_crypto.c)
+add_executable(test_psk4m_timing_snapshot tests/test_native_config.c platform/ws63_native_iob_config.c platform/ws63_native_iob_update.c platform/ws63_parent_crypto.c)
 target_include_directories(test_psk4m_timing_snapshot PRIVATE include core platform tests/native_stubs)
 target_compile_definitions(test_psk4m_timing_snapshot PRIVATE ${pcm1440_definitions}
     WS63_AUDIO_NATIVE_TEST=1 WS63_AUDIO_LLCP=1 WS63_AUDIO_PCM_SESSION=1 WS63_AUDIO_PARENT_AUTH=1)
@@ -2335,6 +2335,16 @@ if(AUDIO_SANITIZERS)
     target_link_options(test_iob_update_owner PRIVATE -fsanitize=address,undefined)
 endif()
 add_test(NAME iob_standard_update_owner COMMAND test_iob_update_owner)
+
+add_executable(test_native_update_select tests/test_native_update_select.c platform/ws63_native_iob_update.c)
+target_include_directories(test_native_update_select PRIVATE include core platform tests/native_stubs)
+target_link_libraries(test_native_update_select PRIVATE ws63_audio_core)
+target_compile_options(test_native_update_select PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_native_update_select PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_native_update_select PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME iob_native_update_selection_window COMMAND test_native_update_select)
 
 add_executable(test_open_control_token tests/test_open_control_token.c platform/ws63_service_channel.c platform/ws63_radio_planner.c)
 target_include_directories(test_open_control_token PRIVATE core platform tests/native_stubs)

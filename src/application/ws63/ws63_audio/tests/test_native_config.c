@@ -2,6 +2,8 @@
 #include "ws63_native_iob_config.h"
 #include "audio_iob_syncword.h"
 #include "ws63_native_map.h"
+#include "ws63_native_iob_update.h"
+#include "audio_iob_update.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -1154,6 +1156,29 @@ static void schedule_position(void)
         assert(ws63_native_iob_schedule_position(task,9,installation,&p)==AUDIO_OK && p.next_group==1 &&
             p.next_event==1 && p.tx_counter==1 && p.parent_acb==0 && p.role==role && p.generation==9 &&
             p.installation==installation && !p.crypto_epoch);
+        /* Actual cursor implementation feeds the selection backend. Only
+         * the already-accepted outer channel lifecycle is modeled here. */
+        ws63_native_channel channel={.state=WS63_CHANNEL_LINK_READY,.task=15,.generation=9,
+            .epoch=7,.handle=task,.acb=0,.owned=1,.build=build};
+        channel.plan.config=requested;
+        channel.wire=(audio_iob_wire){.set_id=2,.group_id=3,.slot=4,.instant=AUDIO_RADIO_MASK-100u,
+            .group_interval=160,.event_interval=40,.events=2,.intra_us=125,.inter_us=125,
+            .receiver_order=1,.first_id=requested.shared_pid,.second_id=requested.shared_pid,
+            .first_sdu=320,.second_sdu=320,.first_pdu=320,.second_pdu=320,
+            .first_period_us=20000,.second_period_us=20000,.first_max_time=20,.second_max_time=20,
+            .first_new_packets=1,.second_new_packets=1,.first_flush=1,.second_flush=1,
+            .first_feedback=26,.second_feedback=7};
+        ws63_native_iob_update selector={0};const ws63_iob_update_window window={1,5,10};
+        assert(ws63_native_iob_update_select_bind(&selector,&channel,&window)==AUDIO_OK);
+        audio_iob_wire indication={.set_id=2,.group_id=3,.tag=7,
+            .instant=(channel.wire.instant+6u*160u)&AUDIO_RADIO_MASK,.update_offset=160};
+        uint64_t ordinal=99;
+        if(!role)assert(ws63_native_iob_update_choose(&selector,&channel.wire,1,7,&indication,&ordinal)==AUDIO_OK);
+        else assert(ws63_native_iob_update_resolve(&selector,&channel.wire,1,&indication,&ordinal)==AUDIO_OK);
+        assert(ordinal==6 && indication.instant==((channel.wire.instant+960u)&AUDIO_RADIO_MASK) && indication.update_offset==160);
+        audio_iob_wire parameters=channel.wire;parameters.tag=7;audio_iob_update_preparation prepared;
+        assert(audio_iob_update_prepare(&channel.wire,ordinal,AUDIO_IOB_PARAMETERS_REQ,&parameters,&indication,&prepared)==AUDIO_OK &&
+            prepared.last_old_group==6 && prepared.effective_tick==((indication.instant+160u)&AUDIO_RADIO_MASK));
         /* Cancellation counts too. Local/coarse timestamps deliberately wrap
          * and jump; they are NOT an ordinal source. Native callback counter
          * wraps16 bits, distinct from the separately carried39-bit identity. */
@@ -1165,6 +1190,10 @@ static void schedule_position(void)
                     p.next_group==(uint64_t)n+1u && p.next_event==(uint16_t)(n+1u) && p.tx_counter==(uint64_t)n+1u);
             }
         }
+        indication.instant=(uint32_t)((channel.wire.instant+UINT64_C(65542)*160u)&AUDIO_RADIO_MASK);
+        if(!role)assert(ws63_native_iob_update_choose(&selector,&channel.wire,1,7,&indication,&ordinal)==AUDIO_OK);
+        else assert(ws63_native_iob_update_resolve(&selector,&channel.wire,1,&indication,&ordinal)==AUDIO_OK);
+        assert(ordinal==65542);
         wr32(environments[task]+80,1);p=canary;
         assert(ws63_native_iob_schedule_position(task,9,installation,&p)==AUDIO_E_STATE && !memcmp(&p,&canary,sizeof(p)));
         wr32(environments[task]+80,0);formal_live=0;
@@ -1177,6 +1206,7 @@ static void schedule_position(void)
         unsigned calls=cancel_calls;wr16(info+8,2);
         in_irq=1;assert(evt_task_gle_iob_cancel_cbk(&task,info)==0 && cancel_calls==calls+1);in_irq=0;
         assert(ws63_native_iob_schedule_position(task,9,installation,&p)==AUDIO_E_STALE && !memcmp(&p,&canary,sizeof(p)));
+        assert(ws63_native_iob_update_resolve(&selector,&channel.wire,1,&indication,&ordinal)==AUDIO_E_STALE);
         wr16(info+8,3);in_irq=1;assert(evt_task_gle_iob_cancel_cbk(&task,info)==0);in_irq=0;
         assert(ws63_native_iob_schedule_position(task,9,installation,&p)==AUDIO_E_STALE);
         stop(task);assert(ws63_native_iob_schedule_position(task,9,installation,&p)==AUDIO_E_STATE);

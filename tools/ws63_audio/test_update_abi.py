@@ -1,7 +1,7 @@
 """Instruction-witness detector tests, not a native update implementation."""
 import struct
 import unittest
-from audit_iob_abi import update_reference_contract, schedule_position_contract
+from audit_iob_abi import update_reference_contract, schedule_position_contract, schedule_domain_contract
 
 
 def fixture():
@@ -51,6 +51,18 @@ class ScheduleSourceAbi(unittest.TestCase):
                 (5,'jal ra,','word ra,'),(6,'jal16','word'),(6,'139cfc','139dd4')):
             args=self.fixture();args[i]=args[i].replace(old,new)
             with self.subTest(i=i,new=new),self.assertRaises(ValueError):schedule_position_contract(*args)
+
+    def test_actual_ee_clock_branch_not_es_type(self):
+        args=['1e: 207c lbu a5,6(s0)\n26: 02f10423 sb a5,40(sp)\n42: 07d00593 li a1,125\n',
+            '139d44: 625120ef jal ra,0x14cb68\n139d6e: 021517bb bnei a0,2,0x139dcc\n139d72: 56fd li a3,-1\n139d74: 8289 srli a3,a3,0x2\n',
+            '322934: 8119 srli a0,a0,0x6\n322936: 8082 ret\n',
+            '14cb68: dcdd50fb j16 322934 <es_get_ee_type>\n',
+            '26df4c: 00694783 lbu a5,6(s2)\n26df50: 08300713 li a4,131\n26df54: 00e79c63 bne a5,a4,26e000 <matches+0xa0>\n']
+        self.assertTrue(all(schedule_domain_contract(*args).values()))
+        for i,old,new in ((0,'125','625'),(1,'0x14cb68','0x14cb70'),(1,'0x2','0x5'),
+                (2,'0x6','0x7'),(3,'es_get_ee_type','es_get_es_type'),(4,'131','132')):
+            changed=list(args);changed[i]=changed[i].replace(old,new)
+            with self.subTest(new=new),self.assertRaises(ValueError):schedule_domain_contract(*changed)
 
 
 if __name__=='__main__':unittest.main()

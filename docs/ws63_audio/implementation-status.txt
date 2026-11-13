@@ -5,7 +5,7 @@
 ws63-4mhz-adaptive-pcm-plan.md，不因下面的阶段结果缩小M0～M5或新版低时延/AUTO目标。
 
 最近实板组件源码5981bb612；父MAP运行修复2fa777b2，观察器身份修正ec0fed3b。
-当前源码另接入下述原生组位置候选，尚未烧录；不将其归入既有实板结果。
+当前源码另接入原生组位置及choose/resolve候选，尚未烧录；不归入既有实板结果。
 以下区分父MAP阶段、其后PCM及新增观测，不以新短测追认旧FAIL。
 - 初始父map：10826351核对了分类相同不会产生自然transition。2fa777b2已补正常
   MAP准备：原FSM/分类/构造/0x13/ACK/effective流程，未固定图或编造timeline。
@@ -55,6 +55,12 @@ ws63-4mhz-adaptive-pcm-plan.md，不因下面的阶段结果缩小M0～M5或新�
   319组件输入同源。SRAM可写+32B、非SRAM+338B、OPEN2816及START208/CANCEL48
   入口帧不变；没有新媒体池/任务。尚无0x25/26 arm/readback、生产update ops或新
   硬件；getter在PCM ELF被GC而cursor推进保留。详iob-update-owner.md最新节。
+- fa0接续：原生choose/resolve已消费真实cursor，固定原wire/parent/epoch/installation/
+  Host身份，用有限前瞻窗口和扩展ordinal匹配0x26，计算后再次复核位置，不由
+  wrapped time除周期。416/417 ASan+UBSan、18工具、两SDK及322输入同源核对通过；
+  raw/sign/app包与fa0逐字节相同，新selector仍GC、无生产update注册/原子安装。
+  owned0x83初始EE type2→125us/30bit分支已有本机证据，不等于整个update API。
+  无新硬件，不能复用5981的实板结果归给fa0/new selector；详iob-update-owner.md。
 - 仍须继续Host迟到/周期交付/绝对播放/补零逐帧归因、native RX错误、正常native
   0x25/0x26实际安装及AUTO切换、恢复/异常回收、安全、普通SLE、角色长测和原M5
   指标。本版没有1h/24h、1000次软件启停、100次/角色恢复或已校准端到端时延通过。

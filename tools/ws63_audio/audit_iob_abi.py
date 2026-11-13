@@ -31,6 +31,22 @@ def schedule_position_contract(create,initial,callback,start,cancel,task,insert)
     return checks
 
 
+def schedule_domain_contract(create,initial,ee,veneer,owned):
+    """Current owned type0x83 only; ES type and EE clock type are distinct."""
+    checks={
+        'type_copied_from_env6':bool(re.search(r'\blbu\s+a5,6\(s0\)',create) and re.search(r'\bsb\s+a5,40\(sp\)',create)),
+        'owned_type131_gate':bool(re.search(r'\blbu\s+a5,6\(s2\)\s*\n\s*[0-9a-f]+:\s+[0-9a-f]+\s+li\s+a4,131\s*\n\s*[0-9a-f]+:\s+[0-9a-f]+\s+bne\s+a5,a4,',owned)),
+        'ee_type_shift6':bool(re.search(r'\bsrli\s+a0,a0,0x6\s*\n\s*[0-9a-f]+:\s+[0-9a-f]+\s+ret\s*$',ee,re.M)),
+        'actual_ee_veneer':bool(re.search(r'^\s*14cb68:\s+[0-9a-f]+\s+j16\s+[0-9a-f]+ <es_get_ee_type>',veneer,re.M)),
+        'rom_uses_ee_return':bool(re.search(r'^\s*139d44:\s+[0-9a-f]+\s+jal\s+ra,0x14cb68\s*$',initial,re.M) and
+            re.search(r'^\s*139d6e:\s+[0-9a-f]+\s+bnei\s+a0,2,0x139dcc\s*$',initial,re.M)),
+        'type2_mask30':bool(re.search(r'^\s*139d72:\s+[0-9a-f]+\s+li\s+a3,-1\s*\n\s*139d74:\s+[0-9a-f]+\s+srli\s+a3,a3,0x2\s*$',initial,re.M)),
+        'owned_duration125us':bool(re.search(r'^\s*42:\s+[0-9a-f]+\s+li\s+a1,125\s*$',create,re.M)),
+    }
+    if not all(checks.values()):raise ValueError('owned schedule clock-source witness changed: '+repr(checks))
+    return checks
+
+
 def schedule_position_reference(args,out):
     rom=args.rom.read_bytes();rom_pin='22d92fbba1a7a7333a6fc4a8e1f38b791c06ec3b495e5dc8734bfb44575f39db'
     if len(rom)!=0x4c000 or hashlib.sha256(rom).hexdigest()!=rom_pin:
@@ -56,11 +72,19 @@ def schedule_position_reference(args,out):
         if ('<'+name+'>:').encode() not in value:raise ValueError('missing actual function: '+name)
         (out/(name+'.elf.asm')).write_bytes(value);values.append(value.decode())
     checks=schedule_position_contract(values[0],values[3],values[4],values[1],values[2],values[5],values[6])
+    domain=[]
+    for name in ('es_get_ee_type','__wrap_es_get_ee_type','matches','es_get_es_type'):
+        value=run('objdump','-d','--disassemble='+name,args.layout_elf)
+        if ('<'+name+'>:').encode() not in value:raise ValueError('missing domain function: '+name)
+        (out/(name+'.elf.asm')).write_bytes(value);domain.append(value.decode())
+    domain_checks=schedule_domain_contract(values[0],values[3],domain[0],domain[1],domain[2])
     (out/'audit_iob_abi.py').write_bytes(Path(__file__).read_bytes())
     result=dict(scope='static original-schedule callback identity source; no live update/air/security/timing acceptance',
         repository=repository_state(),commands=commands,checks=checks,
         inputs={str(LIB):PIN,str(args.rom.resolve()):rom_pin,str(args.layout_elf.resolve()):hashlib.sha256(args.layout_elf.read_bytes()).hexdigest()},
         interpretation='scheduler node24 starts0, copied to callback8; every START/CANCEL must be observed consecutively; native step1 only',
+        initial_clock=dict(checks=domain_checks,scheduler_type=131,ee_type=2,coarse_bits=30,tick_us=125,
+            scope='owned0x83 initial scheduler path only; not all branches of update-with-instant, live readback or physical clock calibration'),
         unknown=['effective-event install','scheduler timestamp domain conversion','old references fence','nonce/identity continuity across installation','actual readback'],
         native_update_ready=False,full_acceptance=False,
         outputs={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(out.iterdir()) if p.is_file()})
