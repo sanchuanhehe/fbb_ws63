@@ -50,12 +50,13 @@ def rx_board(data,parent,native_epoch,handle):
                 scope='component FIFO/callback and periodic STOP only; not native RXPD/EEQ/public PCM/update or RF proof',full_acceptance=False)
 
 
-def rx_once(data,owner):
+def rx_once(data,owner,scope_version=1):
     """Default two-AP service normal STOP transactions, never RF outcomes.
 
     Local completion and peer request/reply are distinct per-device paths.
     AP2 is this component's sink; a TX-only AP1 STOP needs no RX drain.
     """
+    if type(scope_version) is not int or scope_version not in (1,2):raise ValueError('STOP scope version1 or2 required')
     specs={
         'local':rb'^\[AUDIOCTRL\] SERVICE_LOCAL opcode=(\d+) error=(-?\d+) request=([0-9a-f]*) response=([0-9a-f]*) irq=(\d+)\r?$',
         'request':rb'^\[AUDIOCTRL\] SERVICE_MEDIA_REQUEST handle=(\d+) epoch=(\d+) error=(-?\d+) value=([0-9a-f]*) irq=(\d+)\r?$',
@@ -80,22 +81,27 @@ def rx_once(data,owner):
         replies={}
         for m in rows['reply']:
             epoch,error,value,irq=m.groups();epoch=int(epoch)
+            if scope_version==2 and not value.startswith(b'04'):continue
             if epoch in replies or not 0<epoch<2**32:raise ValueError('duplicate/stale media reply')
             replies[epoch]=(int(error),value,int(irq),m.start())
         seen=set()
         for m in rows['request']:
             handle,epoch,error,value,irq=m.groups();epoch=int(epoch)
+            if scope_version==2 and not value.startswith(b'04'):continue
             if epoch in seen or not 0<epoch<2**32 or not 0<=int(handle)<65535:raise ValueError('duplicate/stale media request')
             seen.add(epoch)
             if not value.startswith(b'04'):continue
             reply=replies.get(epoch)
             if int(error) or int(irq) or not reply or reply[0] or reply[2] or reply[3]<=m.start():raise ValueError('uncompleted peer STOP')
             if stop(value,reply[1]):stops.append(dict(source='peer',epoch=epoch,offset=m.start()))
+        if scope_version==2 and set(replies)!=seen:raise ValueError('unmatched STOP response')
     except (ValueError,TypeError):checks['normal_transactions']=False
     checks['once_per_stop']=bool(owner and checks['complete_records'] and checks['normal_transactions'] and
         0<len(stops)==owner['started']==owner['ended'] and owner['held']==0)
-    return dict(version=1,checks=checks,rx_stop_transactions=stops,observation_pass=all(checks.values()),
-        scope='one RX drain per normal local/peer AP2 STOP in this two-AP component; not full PCM/update or RF acceptance',full_acceptance=False)
+    scope='one RX drain per normal local/peer AP2 STOP in this two-AP component; not full PCM/update or RF acceptance'
+    if scope_version==2:scope+='; version2 validates STOP opcode identities only, other opcodes are independently checked'
+    return dict(version=scope_version,checks=checks,rx_stop_transactions=stops,observation_pass=all(checks.values()),
+        scope=scope,full_acceptance=False)
 
 
 def _calls(assembly,name):
@@ -129,11 +135,16 @@ def linked(assembly):
     return dict(scope='compiled STOP/cleanup routing only; not execution, safe native retirement or air result',checks=checks,full_acceptance=False)
 
 
-def campaign(path,stop_once=False):
+def campaign(path,stop_once=False,stop_scope_version=1):
+    if type(stop_scope_version) is not int or stop_scope_version not in (1,2) or stop_scope_version==2 and not stop_once:
+        raise ValueError('version2 requires explicit STOP-once review')
     path=Path(path);maps=map_campaign(path);metadata=json.loads((path/'campaign.json').read_text());boards={}
     for serial,expected in metadata['expected_boards'].items():
         if not expected.get('pcm_session_audit'):raise ValueError('formal PCM session capture required')
         build=Path(expected['build'])/'manifest.json';checked=verify(build,'build');manifest=json.loads(build.read_text())
+        if stop_scope_version==2 and not (expected.get('pcm_restart_experiment') is True and
+            manifest.get('pcm_restart_experiment') is True and expected.get('pcm_cycle_time_version')==manifest.get('pcm_cycle_time_version')==2):
+            raise ValueError('STOP scope2 requires declared two-cycle restart build/capture')
         if not checked['pass'] or type(expected.get('native_tx_drain_version')) is not int or expected['native_tx_drain_version']!=1 or manifest.get('native_tx_drain_version')!=1:
             raise ValueError('verified build and explicit drain version1 required')
         raw=(path/(serial+'.uart.bin')).read_bytes();data,_=pcm_boot_epoch(raw[metadata.get('reset_offsets',{}).get(serial,0):])
@@ -149,7 +160,7 @@ def campaign(path,stop_once=False):
             boards[serial]['observation_pass'] &= boards[serial]['rx']['observation_pass']
         if stop_once:
             if 'rx' not in boards[serial]:raise ValueError('STOP-once review requires declared RX drain evidence')
-            boards[serial]['rx_once']=rx_once(data,boards[serial]['rx']['owner'])
+            boards[serial]['rx_once']=rx_once(data,boards[serial]['rx']['owner'],stop_scope_version)
             boards[serial]['observation_pass'] &= boards[serial]['rx_once']['observation_pass']
 
 
@@ -159,8 +170,8 @@ def campaign(path,stop_once=False):
 
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('campaign',type=Path);p.add_argument('--stop-once',action='store_true',help='add version1 per-normal-AP2-STOP count check; retain legacy default result');args=p.parse_args()
-    try:result=campaign(args.campaign,stop_once=args.stop_once)
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('campaign',type=Path);p.add_argument('--stop-once',action='store_true',help='add per-normal-AP2-STOP count check; retain legacy default result');p.add_argument('--stop-scope-v2',action='store_true',help='explicit two-cycle STOP opcode scope; other-op epoch0 is not a STOP identity');args=p.parse_args()
+    try:result=campaign(args.campaign,stop_once=args.stop_once,stop_scope_version=2 if args.stop_scope_v2 else 1)
     except (OSError,ValueError,KeyError,TypeError) as error:result=dict(observation_pass=False,error=str(error),full_acceptance=False)
     print(json.dumps(result,indent=2));return 0 if result['observation_pass'] else 1
 

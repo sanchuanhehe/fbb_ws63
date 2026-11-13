@@ -108,6 +108,20 @@ class RxStopOnce(unittest.TestCase):
         raw=self.local+b'[AUDIOCTRL] SERVICE_LOCAL opcode=4 error=0 request=040101 response=04010100 irq=0\n'
         self.assertTrue(rx_once(raw,self.owner)['observation_pass'])
         self.assertFalse(rx_once(raw,dict(started=2,ended=2,held=0))['observation_pass'])
+    def test_scope2_does_not_assign_rejected_start_epoch_to_stop(self):
+        retry=b'[AUDIOCTRL] SERVICE_MEDIA_REQUEST handle=17 epoch=0 error=0 value=030102 irq=0\n[AUDIOCTRL] SERVICE_MEDIA_REPLY epoch=0 error=0 value=0301020c irq=0\n'
+        raw=self.local+retry+retry
+        self.assertFalse(rx_once(raw,self.owner)['observation_pass'])
+        q=rx_once(raw,self.owner,2);self.assertTrue(q['observation_pass']);self.assertEqual(q['version'],2)
+        self.assertEqual(len(q['rx_stop_transactions']),1)
+    def test_scope2_still_rejects_invalid_stop_identity_missing_reply_and_ownership(self):
+        for raw in (self.peer.replace(b'epoch=3',b'epoch=0'),self.peer+self.peer,
+                    self.peer.splitlines(keepends=True)[0],self.peer.replace(b'040201000200',b'04020100020c'),
+                    self.peer+self.peer.splitlines(keepends=True)[1].replace(b'epoch=3',b'epoch=4')):
+            self.assertFalse(rx_once(raw,self.owner,2)['observation_pass'])
+        self.assertFalse(rx_once(self.peer,dict(started=2,ended=2,held=0),2)['observation_pass'])
+        for v in (0,3,True):
+            with self.assertRaises(ValueError):rx_once(self.peer,self.owner,v)
 
 
 if __name__=='__main__':unittest.main()

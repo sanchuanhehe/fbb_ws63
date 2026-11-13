@@ -70,8 +70,9 @@ def cycle_tails(data,windows):
 
 
 def campaign(path):
-    path=Path(path);native=drain_campaign(path,stop_once=True)
-    meta=json.loads((path/'campaign.json').read_text());boards={}
+    path=Path(path);meta=json.loads((path/'campaign.json').read_text());boards={}
+    scope2=bool(meta['expected_boards']) and all(e.get('pcm_restart_experiment') is True for e in meta['expected_boards'].values())
+    native=drain_campaign(path,stop_once=True,stop_scope_version=2 if scope2 else 1)
     for serial,expected in meta['expected_boards'].items():
         build=Path(expected['build'])/'manifest.json'
         manifest=json.loads(build.read_text())
@@ -89,15 +90,16 @@ def campaign(path):
         if type(restart) is not bool or manifest.get('pcm_restart_experiment',False) is not restart:
             raise ValueError('typed matching restart mode required')
         if restart:
-            from pcm_restart_evidence import cycle_time_observation,restart_observation
+            from pcm_restart_evidence import cycle_time_observation,restart_observation,cycle_sample_observation
             if (type(expected.get('pcm_cycle_time_version')) is not int or type(manifest.get('pcm_cycle_time_version')) is not int or
                 expected['pcm_cycle_time_version']!=2 or manifest['pcm_cycle_time_version']!=2):
                 raise ValueError('explicit cycle-time version2 required')
             timing=cycle_time_observation(data,2,semantics_version=2)
             legacy=restart_observation(data,expected['node'])
+            witnesses=cycle_sample_observation(data,expected['node'],timing['records']['CYCLE_TIME'])
             tails=cycle_tails(data,timing['records']['CYCLE_TIME'])
             required=('advertised','rows','sample_rows','lifecycle','no_fault','generations','time_bounds',
-                'retirement','digests','emission','wire_restarts','response_before_start','stop_responses','one_native_lifecycle')
+                'retirement','emission','wire_restarts','response_before_start','stop_responses','one_native_lifecycle')
             checks={k:legacy['checks'].get(k) is True for k in required}
             end=_row(data,'END','node fault submitted received bad duplicate sent tx_error consumed irq','PCM')
             checks['formal_callbacks']=bool(end and end['node']==expected['node'] and
@@ -107,7 +109,8 @@ def campaign(path):
                 end['consumed']==legacy['cycles'][-1]['consumed'] and end['sent']+end['tx_error']==end['submitted'])
             checks['two_owned_time_windows']=timing['observation_pass']
             checks['both_stop_tails']=tails['observation_pass']
-            boards[serial]['restart']=dict(version=1,checks=checks,timing=timing,tails=tails,endpoint=end,
+            checks['callback_witnesses_v2']=witnesses['observation_pass']
+            boards[serial]['restart']=dict(version=2,checks=checks,timing=timing,tails=tails,endpoint=end,witnesses=witnesses,
                 original_restart=legacy,observation_pass=all(checks.values()),full_acceptance=False)
             boards[serial]['observation_pass'] &= boards[serial]['restart']['observation_pass']
         elif b'[AUDIOPCM] CYCLE_STOP_TAIL ' in data:

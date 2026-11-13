@@ -182,3 +182,36 @@ CANCEL、慢sink/超时、断链/复位、安全及长测仍未实板完成；�
 855工具测试通过；两份restart镜像与331组件输入同源、均仍是6857f38c源码，
 签名SHA在stop-tail-restart-software-review-r1.json；1000ms是每段源配置，
 不能把45s观察窗口当连续PCM运行时间。还未烧录这两个镜像，不用模型替代实板。
+
+## 2026-11-14 双周期首轮：原FAIL与观察语义2
+
+`control-stop-tail-restart-g301-20261113-r1`已实际运行（沿用批次命名）。同6857f38c
+源码，烧录后一个选定boot，两端各完成START/STOP两次、仅一个native绑定/READY/
+RELEASE生命周期，未在两段之间复位。395个正式正确回调及395消费、17/17尾帧消费，
+无尾帧取消/过期，407个安全退休仍UNCONFIRMED；G端1次补零、交付缺口仍未结案。
+初始control-result及drain/tail-independent-r1均FAIL，不能重写为新硬件PASS。
+
+逐项解耦证据（`stop-tail-restart-sample-review-r1.json`）：16个CRC逐字节生成后
+独立核算全部一致；3个回调比该板本地TX源起点早5737/3390/1908us，但都在
+CYCLE_TIME语义2的公开START→STOP窗口内。接收允许先于本地TX源对齐，旧复合
+`digests`同时检查本地TX origin，因时间边界不同失败；不是修改载荷或CRC公式。
+新`cycle_sample_observation`版本2保留CRC、角色/代次/序号、样本数量/唯一性及
+公开START窗口约束，错误CRC/旧代次/公开窗口外回调仍失败。旧digests不改。
+
+TX账本与drain owner实际均generation1，未发现所怀疑的代次混淆。G端另收到
+一次`030102` START，被按标准以`0301020c`拒绝，epoch0；随后epoch4 START正常完成。
+源码`audio_service_session_method`仅在owner.operation_epoch真实前进时赋deferred.epoch，
+未接受的START留0是该入口的直接行为。旧rx_once在检查opcode之前要求所有媒体
+消息epoch>0，因而把非STOP拒绝错误纳入STOP身份。版本2明确只审查opcode04的
+请求/响应/唯一epoch和资源计数；STOP的epoch0、重复、失配/遗漏/孤立响应仍失败。
+START由原正常线上请求/响应及重启检查独立验证，不伪造重试成功。
+
+`tx_drain_evidence --stop-once`默认版本1不变；新显式`--stop-scope-v2`要求声明的
+双周期构建。tail审查仅对该模式使用scope2和callback witness2，完整原restart结果
+（含质量失败）仍输出。859工具测试通过；两份旧单周期drain/tail报告和首轮双周期
+旧drain报告逐字段重放一致，原tail/总FAIL保留，另存r2解释，不是再次执行设备。
+固件、r1/r2原UART SHA均不变，无缓存/r1/容差/时隙/credit/波形更改。
+
+scope2的原生/EEQ退休、公开两代资源池0/credit2及正常RELEASE证据闭合后，在
+`stop-tail-restart-boundary-review-g301-20261114-r1.json`记录允许下一角色；不改原
+receipt.boundary_safe=false。G305/T301仍待执行；安全/异常/校准时延/长测未通过。

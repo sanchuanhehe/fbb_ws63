@@ -142,6 +142,38 @@ def cycle_time_observation(data,expected_cycles,*,receive_budget=False,semantics
             'TX safe retirement and credit','calibrated E2E','M0-M5 quality/recovery/security/SLE/long tests'])
 
 
+def cycle_sample_observation(data,node,windows):
+    """v2 callback CRC witnesses use the public START window, not local TX origin.
+    Full payloads/physical time are unobserved; legacy digests remain unchanged.
+    """
+    pattern=rb'\[AUDIOPCM\] CYCLE_SAMPLE cycle=(\d+) generation=(\d+) seq=(\d+) frame=(\d+) crc=([0-9a-f]{8}) capture_us=(\d+) irq=0\r?\n'
+    rows=list(re.finditer(pattern,data));errors=[];samples=[]
+    if type(node) is not int or node not in (1,2) or len(windows)!=2:
+        errors.append('two declared windows/eight complete sample records required')
+    # Both cardinalities are necessary: malformed extra records must not hide.
+    if len(rows)!=8 or data.count(b'[AUDIOPCM] CYCLE_SAMPLE ')!=8:errors.append('sample coverage')
+    for i,w in enumerate(windows):
+        selected=[m for m in rows if int(m[1])==i];frames=[];times=[];sequences=[]
+        if len(selected)!=4:errors.append('four witnesses per cycle required')
+        for m in selected:
+            generation,sequence,frame,captured=int(m[2]),int(m[3]),int(m[4]),int(m[6])
+            identity=(generation==w['generation'] and 0<generation<2**32 and sequence<65536 and frame<1000)
+            within=0<w['start_us']<=captured<=w['end_us']<2**64
+            crc=None
+            if type(node) is int and node in (1,2) and 0<generation<2**32 and frame<1000:
+                base=(0x8002 if node==1 else 0x1001)+(generation-1)*4
+                pcm=struct.pack('<160H',*((base+frame*160+n)&65535 for n in range(160)))
+                crc=zlib.crc32(pcm)
+            if not (identity and within and crc==int(m[5],16)):errors.append('wrong callback identity/CRC/public START window')
+            samples.append(dict(cycle=i,generation=generation,sequence=sequence,frame=frame,
+                captured_us=captured,identity_matches=identity,within_public_window=within,
+                crc_match=crc==int(m[5],16) if crc is not None else False))
+            frames.append(frame);times.append(captured);sequences.append(sequence)
+        if len(set(frames))!=4 or len(set(sequences))!=4 or times!=sorted(times):errors.append('duplicate/unordered witnesses')
+    return dict(version=2,scope='retained callback CRC/public START windows only, not full payload or calibrated E2E',
+        samples=samples,errors=errors,observation_pass=not errors,full_acceptance=False)
+
+
 def restart_observation(data,node):
     fields='index generation origin_us end_us submitted received consumed tx_error bad duplicate zero skipped rejected accepted delivered cancel_before cancel_after tx_used rx_used credits samples'.split()
     pattern=rb'\[AUDIOPCM\] CYCLE '+b' '.join(k.encode()+rb'=(\d+)' for k in fields)+rb' irq=0\r?\n'

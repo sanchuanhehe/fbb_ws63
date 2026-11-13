@@ -3,7 +3,7 @@ import re
 import struct
 import unittest
 import zlib
-from pcm_restart_evidence import restart_observation,cycle_time_observation,timed_restart_observation,timed_restart_pair,_CYCLE_SCHEMAS
+from pcm_restart_evidence import restart_observation,cycle_time_observation,timed_restart_observation,timed_restart_pair,_CYCLE_SCHEMAS,cycle_sample_observation
 
 
 def trace(node):
@@ -35,6 +35,22 @@ def trace(node):
 
 
 class RestartEvidence(unittest.TestCase):
+    def test_v2_crc_window_is_public_start_not_local_source_origin(self):
+        for node in (1,2):
+            data=trace(node).replace(b'capture_us=1000000',b'capture_us=999900')
+            windows=[dict(generation=1,start_us=999000,end_us=2050000),dict(generation=2,start_us=2999000,end_us=4050000)]
+            self.assertFalse(restart_observation(data,node)['checks']['digests'])
+            q=cycle_sample_observation(data,node,windows);self.assertTrue(q['observation_pass'],q)
+            self.assertFalse(q['full_acceptance'])
+    def test_v2_stale_crc_time_missing_duplicate_and_isr_never_pass(self):
+        data=trace(1);windows=[dict(generation=1,start_us=999000,end_us=2050000),dict(generation=2,start_us=2999000,end_us=4050000)]
+        sample=next(l for l in data.splitlines(True) if b'CYCLE_SAMPLE ' in l)
+        for bad in (b'',data+sample,data.replace(sample,b''),data.replace(sample,sample.replace(b'irq=0',b'irq=1')),
+                    data.replace(sample,sample.replace(b'capture_us=1000000',b'capture_us=998999')),
+                    data.replace(sample,sample.replace(b'generation=1',b'generation=2')),
+                    data.replace(sample,re.sub(rb'crc=[0-9a-f]{8}',b'crc=00000000',sample))):
+            self.assertFalse(cycle_sample_observation(bad,1,windows)['observation_pass'])
+        self.assertFalse(cycle_sample_observation(data,True,windows)['observation_pass'])
     def test_two_generations_with_unconfirmed_tx(self):
         for node in (1,2):
             r=restart_observation(trace(node),node);self.assertTrue(r['pass'],r)

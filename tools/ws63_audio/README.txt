@@ -4938,3 +4938,13 @@ STOP transaction count extension (opt-in, same read-only reviewer)
   A repeated begin/end while waiting for TX fails this additional check. Old
   no-option JSON/results remain unchanged; this cannot promote old failures.
   Same Python3 inputs, JSON output, no file/device mutation or flash/reset.
+
+Restart observer semantic scopes (2026-11-14)
+-------------------------------------------
+For declared two-cycle restart captures, tx_drain_evidence.py CAPTURE --stop-once
+--stop-scope-v2 validates STOP opcode identities only; rejected START epoch0 is
+not an accepted STOP. Missing/repeated/unmatched STOP replies still fail. Default
+v1 output remains byte-for-byte compatible. stop_tail_evidence automatically
+selects this declared scope and callback witness v2: CRC/formal START window,
+not the receiver's unrelated local TX-source origin. Original restart checks,
+quality failures and raw counts remain in JSON. No new device operations.
