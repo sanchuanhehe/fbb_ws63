@@ -96,3 +96,58 @@ acquisition-fault-build-commands-r2.json及对应stack目录，原始输出均�
 ws63-audio。本阶段没有新烧录/复位、PCM或新故障原因硬件证据，1de4失败仍UNKNOWN。
 软件封存、选择性提交后，接续安全边界以新快照判别T端首拒绝；空ISO门槛未通过
 之前不放行PCM，不重复旧20轮通过来掩盖当前FAIL。完整M0～M5继续ACTIVE。
+
+## 原生输入来源补证（静态，不是本轮拒绝原因）
+
+复用正式audit_iob_abi.py --schedule-future-only，新增从哈希固定Controller提取
+connection_established、process_rx_desc_isr、evt_cbk和rx_cbk。source witness核对
+真实指令及call relocation，拒绝数据伪指令；不按FUNC大小为0的重命名别名猜函数
+边界。原始对象和实际ELF future API/consumer分别保存，并保留原反汇编和输入SHA。
+
+abi-acquisition-timing-20261113-r2核对：原生fine来自125-(RX+16&0x3ff)，写env142；
+未来instant读取env148 completed event和env49 step计算，再写env140并调用原生
+future API。正常END及RX回调均先写env148，再进入RX parser。原parser的首次
+connection_established在其完整错误掩码检查前；现有组件wrapper的先验状态/错误
+检查仍必要，不能删除。
+
+因此raw fine0在算术上可生成native fine125；已有PCM sync_in_reservation还会将
+ascending fine125进位为下一coarse+fine0。这揭示首次acquisition和现有RX规范化的
+边界不一致，值得单独构造验证；它不能反推1de4失败现场就是fine125，更不证明
+硬件对所有端点的容忍度、真实生效时刻或跨板校准。当前仍未改fine>=125等准入。
+
+最初一次临时静态提取要求native重命名别名必须是ELF FUNC，因其FUNC大小为0而
+退出（acquisition-fault-abi-driver-r1.log）；未操作设备。正式工具改为复用固定库
+成员的真实section反汇编，加现有实际ELF future witness，不把别名大小猜成FUNC。
+22项ABI工具测试通过；完整工具验证另存，硬件取证与静态审计分别记录。
+
+## 06ffb761有界空ISO取证实际结果
+
+两份r2冻结镜像绑定330项已提交字节、4103/4103索引后，G305/G301交替各10轮，
+均45s完整观察。19份原control-result为PASS，G301第3轮原FAIL，矩阵总体不是
+20/20通过；全20份原结果/命令/flash/reset/UART不改写。19个成功路径合计4038次
+事件、38条逐板map切换，首8/live图/完整reservation/readback和EEQ/资源
+门槛通过。G305成功10轮，G301成功9轮；不以旧矩阵补成本候选10个成功G301。
+
+G301-r3公开日志中G未收到有效连接完成（随后id65535断链），T exchange-info
+返回2后断链reason28，最终stage5 deadline；没有IOB scope/READY/事件记录。
+停下矩阵后一次halt→dcache同步→AP1只读导出→resume，两板均prior=running、
+status0、resumed0，调试墙钟2019/2013ms（不是精确暂停误差界）。离线ELF core
+显示channel generation/bound/work、native owned、TX active/drain和两个configured
+slot均0，LM原始表0；T event env索引8非零，不声称整个radio/task关闭。只是诊断
+快照，不补造正常清理/应用成功。原失败和全部快照保存在acquisition-discovery-
+postmortem-g301-20261113-r1。
+
+经独立diagnostic reset boundary审查后冷复位恢复剩余轮次，不算软件重启/正常
+释放成功；原receipt.boundary=false不改。一次恢复预检因相对/绝对路径比较失败
+而退出，未设备操作；规范化同一文件路径并核对原SHA后重试，原日志保留。
+所有后续轮次通过，仍保留此父链失败及普通SLE/自动恢复未完成项，未称ACB prepare
+根因已证明。没有PCM、STOP drain硬件正例、参数更新/AUTO或时延验收。
+
+20轮未取得ACQUISITION_FAULT正例，原1de4的T DATA仍UNKNOWN。不能把19条通过路径
+当成历史DATA已经修复；静态raw0→native125与现有规范化分歧是独立可构造软件
+边界，后续有依据修复和对照，但不得据此追认旧失败原因。
+
+acquisition-fault-hardware-review-r1.json独立重放20轮原control/map/EEQ、镜像与
+flash元数据全部一致，软件索引仍4103/4103。正式ABI工具22项及完整839项工具
+测试通过，C/H/CMake未改，无需为工具变更重复SDK。原始输出/静态反汇编/故障
+快照及临时编排副本封存在acquisition-fault-hardware-evidence-20261113-r1/index.json。

@@ -4862,3 +4862,13 @@ First acquisition-failure diagnosis (not first-live or PCM success):
   Commands above only read/build/model; serial_flash/control_campaign change
   devices. Exact raw-field/identity/lifecycle and unverified cause boundaries:
   docs/ws63_audio/acquisition-fault-diagnostics.md.
+
+Acquisition timing source within the existing future ABI audit:
+  audit_iob_abi.py NEW --schedule-future-only --rom SAVED_ROM --layout-elf ELF
+  also extracts the hash-pinned original acquisition/RX/END sections. It verifies
+  countdown-fine conversion, completed-event/step source and actual call
+  relocations; data text or a zero-size alias is not used to invent executable bounds.
+  Inputs/dependencies/output directory and no-device contract are unchanged.
+  New result.acquisition_timing_checks are static source evidence only, not
+  live rejection attribution, endpoint tolerance or media/update acceptance.
+  PYTHONPATH=tools/ws63_audio python3 -m unittest test_update_abi

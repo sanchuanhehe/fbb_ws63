@@ -3463,3 +3463,13 @@ pending等原因尚未知；先补固定首次失败快照，原门槛及全部�
 非完整RAM/IRQ/栈/WCET界。新观测尚未实板执行，未将1de4首图相同但首8不足
 的T DATA解释成fine/instant/pending，更未放行PCM。详acquisition-fault-diagnostics.md
 及software-review-r2；软件先提交后继续首拒绝判别，M0～M5/AUTO全部未完成边界保留。
+
+06ffb761两角色各10轮有界空ISO已终态：19原PASS、1 G301-r3父链/discovery
+失败，不能称20/20。19有效路径首8/live/readback/EEQ资源通过，无acquisition
+拒绝正例，原1de4 DATA仍UNKNOWN；没有PCM/STOP drain正例。失败后一次只读
+SRAM诊断两板恢复running；配置slot/TX/channel未建立，T env8非零，全层radio
+未证明关闭。原FAIL后冷复位仅作诊断恢复，不改原boundary或算软件释放。
+正式未来ABI工具补原生fine=125-raw及env148 instant来源，22/839工具测试通过，
+源码/无线/缓存等不变。下一修复静态可构造raw0→native125的规范化边界分歧，
+不等于给旧故障定因或放宽40us/窗口/时间/安全/资源门槛。详acquisition-fault-
+diagnostics.md及hardware-review-r1，完整M0～M5/AUTO目标继续ACTIVE。

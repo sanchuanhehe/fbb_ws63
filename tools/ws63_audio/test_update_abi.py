@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 import uuid
-from audit_iob_abi import update_reference_contract, schedule_position_contract, schedule_domain_contract, schedule_future_contract,event_retirement_contract
+from audit_iob_abi import update_reference_contract, schedule_position_contract, schedule_domain_contract, schedule_future_contract,event_retirement_contract,acquisition_timing_contract
 from build_audio import schedule_end_link,channel_resource_link,native_event_fence_link
 from rx_event_evidence import linked_rx_events
 
@@ -70,6 +70,37 @@ class ScheduleSourceAbi(unittest.TestCase):
                 (2,'0x6','0x7'),(3,'es_get_ee_type','es_get_es_type'),(4,'131','132')):
             changed=list(args);changed[i]=changed[i].replace(old,new)
             with self.subTest(new=new),self.assertRaises(ValueError):schedule_domain_contract(*changed)
+
+
+class AcquisitionTimingAbi(unittest.TestCase):
+    @staticmethod
+    def fixture():
+        def emit(rows):return '\n'.join(f'{a:x}: 00000013 {op} {arg}' for a,op,arg in rows)+'\n'
+        def call(address,target):return emit([(address,'auipc','ra,0x0'),(address+4,'jalr','ra')])+f'{address:x}: R_RISCV_CALL {target}\n'
+        return [emit([(0x60,'lhu','a5,16(a1)'),(0x62,'li','a4,125'),(0x68,'andi','a5,a5,1023'),
+            (0x6c,'sub','a4,a4,a5'),(0x6e,'slli','s1,a4,0x10'),(0x72,'srli','s1,s1,0x10'),(0x9c,'sh','s1,142(s0)'),
+            (0x74,'lbu','s3,49(a0)'),(0x8a,'lhu','a3,148(s0)'),(0x94,'add','a5,a3,s3'),(0x98,'div','a5,a5,s3'),
+            (0xa8,'addi','a5,a5,1'),(0xaa,'mul','a5,a5,s3'),(0xba,'sh','a5,140(s0)')])+call(0xd6,'evt_sched_update_acl_param_with_instant'),
+            emit([(0x38,'lbu','a5,118(a0)'),(0x5c,'l.li','a5,0x3b7f')])+call(0x40,'evt_task_gle_iob_connection_established'),
+            emit([(0x18,'lhu','a5,8(s1)'),(0x1c,'sh','a5,148(a0)')])+call(0x64,'evt_task_gle_iob_recv_data_isr'),
+            emit([(0x2a,'lhu','a5,8(s1)'),(0x2e,'sh','a5,148(a0)')])+call(0x34,'evt_task_gle_iob_recv_data_isr')]
+
+    def test_exact_original_representation_and_event_source(self):
+        self.assertTrue(all(acquisition_timing_contract(*self.fixture()).values()))
+
+    def test_wrong_units_fields_or_missing_real_call_fails(self):
+        for i,a,b in ((0,'a4,125','a4,625'),(0,'a5,16(a1)','a5,18(a1)'),(0,'a5,a5,1023','a5,a5,127'),
+                      (0,'s1,142(s0)','s1,140(s0)'),(0,'a3,148(s0)','a3,150(s0)'),(0,'s3,49(a0)','s3,48(a0)'),
+                      (0,'evt_sched_update_acl_param_with_instant','unused'),(1,'a5,118(a0)','a5,119(a0)'),
+                      (1,'0x3b7f','0x8000'),(2,'a5,148(a0)','a5,150(a0)'),(3,'a5,8(s1)','a5,10(s1)'),
+                      (3,'auipc','word')):
+            args=self.fixture();args[i]=args[i].replace(a,b)
+            with self.subTest(i=i,b=b),self.assertRaises(ValueError):acquisition_timing_contract(*args)
+
+    def test_relocation_or_data_alone_is_not_instruction_evidence(self):
+        for i in range(4):
+            args=self.fixture();args[i]=args[i].replace('00000013','notbytes')
+            with self.subTest(i=i),self.assertRaises(ValueError):acquisition_timing_contract(*args)
 
 
 class FutureScheduleAbi(unittest.TestCase):

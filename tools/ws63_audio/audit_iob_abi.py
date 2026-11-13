@@ -140,6 +140,34 @@ def event_retirement_contract(start,end,late,skipped,cancel,program):
     return checks
 
 
+def acquisition_timing_contract(connection,parser,end,rx):
+    """Pinned native input representation only, not a live rejection cause."""
+    from stack_audit import instructions
+    def at(text,address,operation,operands):
+        return any(a==address and op==operation and arg==operands for a,op,arg in instructions(text))
+    def call(text,address,target):
+        return (at(text,address,'auipc','ra,0x0') and at(text,address+4,'jalr','ra') and
+            bool(re.search(r'^\s*'+format(address,'x')+r': R_RISCV_CALL\s+'+re.escape(target)+r'\s*$',text,re.M)))
+    checks={
+        'fine_is_125_minus_raw10bit':all(at(connection,a,op,arg) for a,op,arg in (
+            (0x60,'lhu','a5,16(a1)'),(0x62,'li','a4,125'),(0x68,'andi','a5,a5,1023'),
+            (0x6c,'sub','a4,a4,a5'),(0x6e,'slli','s1,a4,0x10'),(0x72,'srli','s1,s1,0x10'),
+            (0x9c,'sh','s1,142(s0)'))),
+        'instant_uses_completed_event_and_step':all(at(connection,a,op,arg) for a,op,arg in (
+            (0x74,'lbu','s3,49(a0)'),(0x8a,'lhu','a3,148(s0)'),(0x94,'add','a5,a3,s3'),
+            (0x98,'div','a5,a5,s3'),(0xa8,'addi','a5,a5,1'),(0xaa,'mul','a5,a5,s3'),(0xba,'sh','a5,140(s0)'))),
+        'original_updates_before_return':call(connection,0xd6,'evt_sched_update_acl_param_with_instant'),
+        'acquisition_precedes_full_rx_mask':at(parser,0x38,'lbu','a5,118(a0)') and
+            call(parser,0x40,'evt_task_gle_iob_connection_established') and at(parser,0x5c,'l.li','a5,0x3b7f'),
+        'end_records_event_before_rx_parser':at(end,0x18,'lhu','a5,8(s1)') and
+            at(end,0x1c,'sh','a5,148(a0)') and call(end,0x64,'evt_task_gle_iob_recv_data_isr'),
+        'rx_records_event_before_rx_parser':at(rx,0x2a,'lhu','a5,8(s1)') and
+            at(rx,0x2e,'sh','a5,148(a0)') and call(rx,0x34,'evt_task_gle_iob_recv_data_isr'),
+    }
+    if not all(checks.values()):raise ValueError('native acquisition input witness changed: '+repr(checks))
+    return checks
+
+
 def schedule_future_reference(args,out):
     pin='22d92fbba1a7a7333a6fc4a8e1f38b791c06ec3b495e5dc8734bfb44575f39db'
     rom=args.rom.read_bytes()
@@ -172,9 +200,16 @@ def schedule_future_reference(args,out):
         value=run('objdump','-dr','--section=.text.evt_task_gle_iob_'+name,obj)
         (out/(name+'.asm')).write_bytes(value);receipts.append(value.decode())
     event_checks=event_retirement_contract(*receipts,(out/'evt_prog_program_eeq.asm').read_text())
+    acquisition=[]
+    for name in ('connection_established','process_rx_desc_isr','evt_cbk','rx_cbk'):
+        value=run('objdump','-dr','--section=.text.evt_task_gle_iob_'+name,obj)
+        (out/('acquisition-'+name+'.asm')).write_bytes(value);acquisition.append(value.decode())
+    acquisition_checks=acquisition_timing_contract(*acquisition)
     (out/'audit_iob_abi.py').write_bytes(Path(__file__).read_bytes())
     result=dict(scope='native future tuple production/readback/early consumption only; no live ISO update or event application proof',
         repository=repository_state(),commands=commands,checks=checks,event_retirement_checks=event_checks,
+        acquisition_timing_checks=acquisition_checks,
+        acquisition_limits='raw fine0 yields native fine125 arithmetically; not endpoint tolerance, failure attribution, future execution or physical calibration',
         inputs={str(LIB):PIN,str(args.rom.resolve()):pin,str(args.layout_elf.resolve()):hashlib.sha256(args.layout_elf.read_bytes()).hexdigest()},
         unknown=['actual effective media event','full configuration installation','old references/nonce continuity','tracking arbitration','public service/AUTO'],
         native_update_ready=False,full_acceptance=False,
