@@ -39,6 +39,7 @@ extern int native_evt_task_gle_iob_destory(uint16_t id);
 extern void native_evt_task_gle_iob_env_deinit(void);
 extern int native_evt_task_gle_iob_start_cbk(void *,const void *);
 extern int native_evt_task_gle_iob_cancel_cbk(void *,const void *);
+extern void native_evt_task_gle_iob_end_process(void *);
 extern void native_evt_task_gle_iob_judge_flush(void *);
 extern int evt_sched_update_acl_param_with_instant(const uint32_t *);
 extern void ws63_native_iob_retire(uint16_t);
@@ -68,6 +69,13 @@ typedef struct {
     uint8_t group_pending;
 } binding;
 static binding slots[2];
+/* Per-installation owner, under the same IRQ/lifecycle fences as slots.
+ * Keep this outside binding's construction assignment/large stack frames. */
+static struct {
+    uint64_t created_us,deadline_us;
+    uint32_t sequence;
+    uint8_t held,published,quiet,publishing,end_seen;
+} schedule_leases[2];
 static struct {
     ws63_iob_map_trace header;
     ws63_iob_event_observation current,changes[WS63_IOB_MAP_CHANGE_CAPACITY],previous[WS63_IOB_MAP_CHANGE_CAPACITY];
@@ -594,6 +602,7 @@ audio_result ws63_native_iob_sync_acquired(void *env)
 #ifdef WS63_AUDIO_LLCP
     unsigned k=osal_irq_lock();binding *b=owned(env);audio_result r=AUDIO_OK;
     if(b && b->config.follow_parent && b->config.role==1) {
+        if(schedule_leases[b-slots].held) { osal_irq_restore(k);return AUDIO_E_BUSY; }
         volatile uint16_t *s=sed(b->handle);uint8_t *e=env;
         uint16_t fine=get16(e+142),instant=get16(e+140);
         if(!s || !b->have_schedule || fine>=125 || b->pending_window ||
@@ -663,6 +672,7 @@ audio_result ws63_native_iob_sync_track(void *env,uint16_t event,uint32_t coarse
     if(b && b->config.follow_parent && b->config.role==1) {
         uint8_t *e=env;ws63_iob_rx_phase_stats *h=&rx_phase[b-slots].stats;
         if(b->map_status.fault) r=b->map_status.fault;
+        else if(schedule_leases[b-slots].held) ++h->track_busy;
         else if(!b->have_schedule || !e[118] || b->pending_window || (get32(e+80)&1u)) ++h->track_busy;
         else if(!e[49] || event!=b->last_event || raw>125 || coarse>AUDIO_RADIO_MASK) {
             ++h->track_invalid; /* Never update from stale/malformed evidence. */
@@ -977,6 +987,221 @@ audio_result ws63_native_iob_schedule_position(uint16_t handle,uint32_t generati
     (void)handle;return AUDIO_E_UNSUPPORTED;
 #endif
 }
+
+#ifdef WS63_AUDIO_LLCP
+static int lease_overlap(const void *a,size_t an,const void *b,size_t bn)
+{ uintptr_t x=(uintptr_t)a,y=(uintptr_t)b;return x<=y?y-x<an:x-y<bn; }
+static int lease_output(binding *b,const void *p,size_t n)
+{
+    unsigned i=(unsigned)(b-slots);
+    return !lease_overlap(p,n,b,sizeof(*b)) && !lease_overlap(p,n,&schedule_leases[i],sizeof(schedule_leases[i])) &&
+        !lease_overlap(p,n,&map_trace[i],sizeof(map_trace[i])) &&
+        (!b->env || !lease_overlap(p,n,b->env,368)) && (!b->lm || !lease_overlap(p,n,b->lm,100));
+}
+static binding *lease_find(const ws63_iob_schedule_lease *t,audio_result *result)
+{
+    for(unsigned i=0;i<2;i++) {
+        binding *b=&slots[i];
+        if(b->handle!=t->handle || b->config.generation!=t->generation ||
+           map_trace[i].header.installation!=t->installation)continue;
+        if(b->group_owner!=osal_get_current_tid())*result=AUDIO_E_CONTEXT;
+        else if(!schedule_leases[i].held || schedule_leases[i].sequence!=t->sequence)*result=AUDIO_E_STALE;
+        else { *result=AUDIO_OK;return b; }
+        return NULL;
+    }
+    *result=AUDIO_E_STALE;return NULL;
+}
+static audio_result lease_live(binding *b)
+{
+    unsigned i=(unsigned)(b-slots);ws63_iob_schedule_position position;
+    audio_result r=ws63_native_iob_schedule_position(b->handle,b->config.generation,
+        map_trace[i].header.installation,&position);
+    if(r!=AUDIO_OK)return r;
+    if(map_trace[i].header.saturated)return AUDIO_E_RESOURCE;
+    if(!b->have_schedule || b->pending_window || rx_phase[i].stats.track_pending ||
+       (b->config.role==1 && !b->env[118]))return AUDIO_E_BUSY;
+    return AUDIO_OK;
+}
+typedef struct { binding *b;const ws63_iob_schedule_lease *token;ws63_native_schedule_guard guard;void *user; } lease_guard_context;
+static audio_result schedule_guard(void *user)
+{
+    lease_guard_context *s=user;audio_result r;binding *b=lease_find(s->token,&r);
+    if(r==AUDIO_OK && b!=s->b)r=AUDIO_E_STALE;
+    if(r==AUDIO_OK)r=lease_live(b);
+    if(r==AUDIO_OK && uapi_tcxo_get_us()<schedule_leases[b-slots].created_us)r=AUDIO_E_DATA;
+    if(r==AUDIO_OK)r=s->guard(s->user);
+    if(r==AUDIO_OK) {
+        binding *again=lease_find(s->token,&r);
+        if(r==AUDIO_OK)r=again==b?lease_live(b):AUDIO_E_STALE;
+    }
+    return r;
+}
+#endif
+audio_result ws63_native_iob_schedule_acquire_gate(void *env)
+{
+#ifdef WS63_AUDIO_LLCP
+    unsigned k=osal_irq_lock();binding *b=owned(env);audio_result r=AUDIO_OK;
+    if(b && b->config.follow_parent && b->config.role==1 && schedule_leases[b-slots].held)r=AUDIO_E_BUSY;
+    osal_irq_restore(k);return r;
+#else
+    (void)env;return AUDIO_OK;
+#endif
+}
+audio_result ws63_native_iob_schedule_reserve(uint16_t handle,uint32_t generation,uint32_t installation,
+    uint64_t deadline,ws63_iob_schedule_lease *out,ws63_native_schedule_view *view)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!generation || !installation || !deadline || !out || !view)return AUDIO_E_ARGUMENT;
+#ifdef WS63_AUDIO_LLCP
+    unsigned k=osal_irq_lock();audio_result r=AUDIO_E_STATE;
+    for(unsigned i=0;i<2;i++) {
+        binding *b=&slots[i];if(!b->used || b->handle!=handle)continue;
+        if(b->config.generation!=generation || map_trace[i].header.installation!=installation)r=AUDIO_E_STALE;
+        else if(b->group_owner!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
+        else if(schedule_leases[i].held)r=AUDIO_E_BUSY;
+        else if(schedule_leases[i].sequence==UINT32_MAX)r=AUDIO_E_RESOURCE;
+        else if(!lease_output(b,out,sizeof(*out)) || !lease_output(b,view,sizeof(*view)) ||
+                lease_overlap(out,sizeof(*out),view,sizeof(*view)))r=AUDIO_E_ARGUMENT;
+        else r=lease_live(b);
+        uint64_t before=0;
+        if(r==AUDIO_OK) {
+            before=uapi_tcxo_get_us();
+            if(!before)r=AUDIO_E_DATA;
+            else if(before>=deadline)r=AUDIO_E_TIMEOUT;
+            else if(deadline-before>2000000u)r=AUDIO_E_ARGUMENT;
+        }
+        ws63_native_schedule_view staged;
+        if(r==AUDIO_OK)r=ws63_native_schedule_read(b->env,&staged);
+        if(r==AUDIO_OK && staged.pending)r=AUDIO_E_BUSY;
+        if(r==AUDIO_OK && (staged.period!=b->config.group_ticks ||
+           staged.duration8_us!=(uint32_t)b->config.reservation_ticks*125u ||
+           staged.duration12_us!=(uint32_t)b->config.reservation_ticks*125u))r=AUDIO_E_DATA;
+        if(r==AUDIO_OK && (lease_overlap(out,sizeof(*out),(const void *)staged.node,32) ||
+           lease_overlap(out,sizeof(*out),(const void *)staged.configuration,72) ||
+           lease_overlap(view,sizeof(*view),(const void *)staged.node,32) ||
+           lease_overlap(view,sizeof(*view),(const void *)staged.configuration,72)))r=AUDIO_E_ARGUMENT;
+        if(r==AUDIO_OK) {
+            uint64_t now=uapi_tcxo_get_us();
+            if(!now || now<before)r=AUDIO_E_DATA;
+            else if(now>=deadline)r=AUDIO_E_TIMEOUT;
+            else {
+                ++schedule_leases[i].sequence;schedule_leases[i].held=1;
+                schedule_leases[i].published=schedule_leases[i].quiet=schedule_leases[i].publishing=schedule_leases[i].end_seen=0;
+                schedule_leases[i].created_us=now;schedule_leases[i].deadline_us=deadline;
+                *out=(ws63_iob_schedule_lease){.generation=generation,.installation=installation,
+                    .sequence=schedule_leases[i].sequence,.handle=handle};*view=staged;
+            }
+        }
+        break;
+    }
+    osal_irq_restore(k);return r;
+#else
+    (void)handle;return AUDIO_E_UNSUPPORTED;
+#endif
+}
+audio_result ws63_native_iob_schedule_refresh(const ws63_iob_schedule_lease *token,ws63_native_schedule_view *out)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!token || !token->generation || !token->installation || !token->sequence || !out)return AUDIO_E_ARGUMENT;
+#ifdef WS63_AUDIO_LLCP
+    unsigned k=osal_irq_lock();audio_result r;binding *b=lease_find(token,&r);
+    if(r==AUDIO_OK && (!lease_output(b,out,sizeof(*out)) || lease_overlap(out,sizeof(*out),token,sizeof(*token))))r=AUDIO_E_ARGUMENT;
+    if(r==AUDIO_OK)r=lease_live(b);
+    if(r==AUDIO_OK)r=ws63_native_schedule_read(b->env,out);
+    osal_irq_restore(k);return r;
+#else
+    return AUDIO_E_UNSUPPORTED;
+#endif
+}
+audio_result ws63_native_iob_schedule_publish(const ws63_iob_schedule_lease *token,
+    const ws63_native_schedule_view *expected,const ws63_native_schedule_request *request,
+    ws63_native_schedule_guard guard,void *user,uint8_t *retained)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!token || !token->generation || !token->installation || !token->sequence ||
+       !expected || !request || !guard || !retained)return AUDIO_E_ARGUMENT;
+#ifdef WS63_AUDIO_LLCP
+    unsigned k=osal_irq_lock();audio_result r;binding *b=lease_find(token,&r);
+    if(r==AUDIO_OK && (!lease_output(b,retained,1) || lease_overlap(retained,1,token,sizeof(*token)) ||
+       lease_overlap(retained,1,expected,sizeof(*expected)) || lease_overlap(retained,1,request,sizeof(*request)) ||
+       lease_overlap(retained,1,(const void *)expected->node,32) ||
+       lease_overlap(retained,1,(const void *)expected->configuration,72)))r=AUDIO_E_ARGUMENT;
+    if(r==AUDIO_OK && schedule_leases[b-slots].publishing)r=AUDIO_E_CONTEXT;
+    if(r==AUDIO_OK && schedule_leases[b-slots].published) { *retained=1;r=AUDIO_E_STATE; }
+    if(r==AUDIO_OK)r=lease_live(b);
+    if(r==AUDIO_OK && request->deadline_us!=schedule_leases[b-slots].deadline_us)r=AUDIO_E_STALE;
+    if(r==AUDIO_OK) {
+        uint8_t published=0;lease_guard_context context={b,token,guard,user};
+        schedule_leases[b-slots].publishing=1;
+        r=ws63_native_schedule_future(b->env,expected,request,schedule_guard,&context,&published);
+        schedule_leases[b-slots].publishing=0;
+        if(published) { schedule_leases[b-slots].published=1;*retained=1; }
+    }
+    osal_irq_restore(k);return r;
+#else
+    (void)user;return AUDIO_E_UNSUPPORTED;
+#endif
+}
+audio_result ws63_native_iob_schedule_release(const ws63_iob_schedule_lease *token)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!token || !token->generation || !token->installation || !token->sequence)return AUDIO_E_ARGUMENT;
+#ifdef WS63_AUDIO_LLCP
+    unsigned k=osal_irq_lock();audio_result r;binding *b=lease_find(token,&r);
+    if(r==AUDIO_OK) {
+        unsigned i=(unsigned)(b-slots);
+        if(schedule_leases[i].publishing)r=AUDIO_E_CONTEXT;
+        else if(schedule_leases[i].published && (!schedule_leases[i].end_seen || !schedule_leases[i].quiet || b->env ||
+           evt_task_comm_env_get(b->handle) || lm_comm_get_desc_env(b->handle)))r=AUDIO_E_BUSY;
+        else { schedule_leases[i].held=schedule_leases[i].published=schedule_leases[i].quiet=0; }
+    }
+    osal_irq_restore(k);return r;
+#else
+    return AUDIO_E_UNSUPPORTED;
+#endif
+}
+audio_result ws63_native_iob_schedule_status(const ws63_iob_schedule_lease *token,ws63_iob_schedule_status *out)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!token || !token->generation || !token->installation || !token->sequence || !out)return AUDIO_E_ARGUMENT;
+#ifdef WS63_AUDIO_LLCP
+    unsigned k=osal_irq_lock();audio_result r;binding *b=lease_find(token,&r);
+    if(r==AUDIO_OK && (!lease_output(b,out,sizeof(*out)) || lease_overlap(out,sizeof(*out),token,sizeof(*token))))r=AUDIO_E_ARGUMENT;
+    if(r==AUDIO_OK) {
+        unsigned i=(unsigned)(b-slots);
+        *out=(ws63_iob_schedule_status){.deadline_us=schedule_leases[i].deadline_us,.generation=token->generation,
+            .installation=token->installation,.sequence=token->sequence,.handle=token->handle,
+            .held=schedule_leases[i].held,.published=schedule_leases[i].published,.publishing=schedule_leases[i].publishing,
+            .native_end_seen=schedule_leases[i].end_seen,.native_destroyed=schedule_leases[i].quiet,
+            .event_present=(uint8_t)(evt_task_comm_env_get(token->handle)!=NULL),
+            .lm_present=(uint8_t)(lm_comm_get_desc_env(token->handle)!=NULL)};
+    }
+    osal_irq_restore(k);return r;
+#else
+    return AUDIO_E_UNSUPPORTED;
+#endif
+}
+void evt_task_gle_iob_end_process(void *env)
+{
+#ifdef WS63_AUDIO_LLCP
+    unsigned k=osal_irq_lock();binding *b=owned(env);
+    uint32_t generation=b?b->config.generation:0;
+    uint32_t installation=b?map_trace[b-slots].header.installation:0;
+    uint32_t sequence=b && schedule_leases[b-slots].held?schedule_leases[b-slots].sequence:0;
+    osal_irq_restore(k);
+#endif
+    /* Original end deletes the scheduler task and reports B004B only after
+     * its active byte7 is clear. Destruction alone never proves this edge. */
+    native_evt_task_gle_iob_end_process(env);
+#ifdef WS63_AUDIO_LLCP
+    k=osal_irq_lock();
+    if(sequence && b && owned(env)==b && b->config.generation==generation &&
+       map_trace[b-slots].header.installation==installation && schedule_leases[b-slots].held &&
+       schedule_leases[b-slots].sequence==sequence && !b->env[7] && (get32(b->env+80)&1u))
+        schedule_leases[b-slots].end_seen=1;
+    osal_irq_restore(k);
+#endif
+}
 audio_result ws63_native_iob_map_status(uint16_t handle,uint32_t generation,ws63_iob_map_status *out)
 {
     if(osal_in_interrupt()) return AUDIO_E_CONTEXT;
@@ -1026,11 +1251,12 @@ audio_result ws63_native_iob_first_parent_read(uint16_t handle,uint32_t generati
 int evt_task_gle_iob_destory(uint16_t id)
 {
     unsigned key=osal_irq_lock();
-    uint32_t retired_generation=0;
+    uint32_t retired_generation=0,retired_installation=0;
     ws63_native_iob_retire(id);
     for (unsigned i=0;i<2;i++) {
         if (slots[i].used && slots[i].handle==id) {
             retired_generation=slots[i].config.generation;
+            retired_installation=map_trace[i].header.installation;
             slots[i].env=NULL; slots[i].used=slots[i].crypto_owned;
         }
     }
@@ -1039,8 +1265,11 @@ int evt_task_gle_iob_destory(uint16_t id)
     if(!r && retired_generation) {
         key=osal_irq_lock();
         for(unsigned i=0;i<2;i++)if(!slots[i].env && slots[i].handle==id &&
-            rx_phase[i].stats.generation==retired_generation && rx_phase[i].stats.track_pending) {
-            rx_phase[i].stats.track_pending=0;++rx_phase[i].stats.track_cancelled;
+            rx_phase[i].stats.generation==retired_generation && map_trace[i].header.installation==retired_installation) {
+            if(rx_phase[i].stats.track_pending) {
+                rx_phase[i].stats.track_pending=0;++rx_phase[i].stats.track_cancelled;
+            }
+            if(schedule_leases[i].held)schedule_leases[i].quiet=1;
         }
         osal_irq_restore(key);
     }
@@ -1050,14 +1279,18 @@ void evt_task_gle_iob_env_deinit(void)
 {
     unsigned key=osal_irq_lock();
     uint32_t generations[2]={slots[0].config.generation,slots[1].config.generation};
+    uint32_t installations[2]={map_trace[0].header.installation,map_trace[1].header.installation};
     ws63_native_iob_retire_all();
     for (unsigned i=0;i<2;i++) { slots[i].env=NULL; slots[i].used=slots[i].crypto_owned; }
     osal_irq_restore(key);
     native_evt_task_gle_iob_env_deinit();
     key=osal_irq_lock();
     for(unsigned i=0;i<2;i++)if(!slots[i].env && generations[i] &&
-        rx_phase[i].stats.generation==generations[i] && rx_phase[i].stats.track_pending) {
-        rx_phase[i].stats.track_pending=0;++rx_phase[i].stats.track_cancelled;
+        rx_phase[i].stats.generation==generations[i] && map_trace[i].header.installation==installations[i]) {
+        if(rx_phase[i].stats.track_pending) {
+            rx_phase[i].stats.track_pending=0;++rx_phase[i].stats.track_cancelled;
+        }
+        if(schedule_leases[i].held)schedule_leases[i].quiet=1;
     }
     osal_irq_restore(key);
 }
@@ -1081,8 +1314,13 @@ audio_result ws63_native_iob_reap_configured(uint16_t handle,uint32_t generation
     if(handle>=g_max_nb_active_link || !generation)return AUDIO_E_ARGUMENT;
     unsigned k=osal_irq_lock();audio_result r=AUDIO_OK;
     if(evt_task_comm_env_get(handle) || lm_comm_get_desc_env(handle))r=AUDIO_E_BUSY;
-    else for(unsigned i=0;i<2;i++)if(slots[i].crypto_owned && slots[i].handle==handle) {
-        r=slots[i].config.generation==generation?reap_crypto(&slots[i]):AUDIO_E_STALE;break;
+    else {
+        for(unsigned i=0;i<2;i++)if(schedule_leases[i].held && slots[i].handle==handle) {
+            r=slots[i].config.generation==generation?AUDIO_E_BUSY:AUDIO_E_STALE;break;
+        }
+        if(r==AUDIO_OK)for(unsigned i=0;i<2;i++)if(slots[i].crypto_owned && slots[i].handle==handle) {
+            r=slots[i].config.generation==generation?reap_crypto(&slots[i]):AUDIO_E_STALE;break;
+        }
     }
     osal_irq_restore(k);return r;
 }
@@ -1133,11 +1371,12 @@ audio_result ws63_native_iob_start_configured(const void *legacy,
     for(unsigned i=0;i<2;i++)if(slots[i].crypto_owned &&
         (!slots[i].env || evt_task_comm_env_get(slots[i].handle)!=slots[i].env))crypto_tombstone=1;
     if (!pending && !crypto_tombstone) {
-        for (unsigned i=0;i<2;i++) { if (!slots[i].used) { b=&slots[i]; break; } }
+        for (unsigned i=0;i<2;i++) { if (!slots[i].used && !schedule_leases[i].held) { b=&slots[i]; break; } }
     }
     if (!b) { osal_irq_restore(key); osal_kthread_unlock(); return AUDIO_E_BUSY; }
     *b=(binding){.config=*c,.syncword=words[0],.handle=UINT16_MAX,.used=1,
         .group_owner=osal_get_current_tid()};
+    memset(&schedule_leases[b-slots],0,sizeof(schedule_leases[0]));
     memset(&map_trace[b-slots],0,sizeof(map_trace[0]));
     map_trace[b-slots].header.generation=c->generation;
     if(map_installation==UINT32_MAX)map_trace[b-slots].header.saturated=1;

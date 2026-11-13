@@ -162,15 +162,16 @@ static audio_result ws63_native_channel_work(ws63_native_channel *c,uint64_t now
            (c->stop_requested && c->signal_peer && ws63_native_llcp_parent_alive(c->acb,c->generation) && !(terminal&2u)))
             (void)failed(c,AUDIO_E_CANCELLED);
         if(c->state==WS63_CHANNEL_ACQUIRING && !c->stop_requested)(void)failed(c,AUDIO_E_CANCELLED);
-#ifdef WS63_AUDIO_PARENT_AUTH
-        audio_result reaped=ws63_native_iob_reap_configured(c->handle,c->generation);
-        if(reaped!=AUDIO_OK)return failed(c,reaped);
-#endif
-        c->native_retired=1;
         if(!c->stop_requested) {
-            /* Peer stop or parent cascade: same local resource retirement. */
+            /* Start a cleanup deadline BEFORE waiting for held scheduler/key
+             * resources, including peer stop on a plaintext connection. */
+            if(now>UINT64_MAX-2000000u)return failed(c,AUDIO_E_DATA);
             c->stop_requested=1;c->deadline_us=now+2000000u;
         }
+        audio_result reaped=ws63_native_iob_reap_configured(c->handle,c->generation);
+        if(reaped==AUDIO_E_BUSY)return c->fault==AUDIO_OK?AUDIO_E_BUSY:c->fault;
+        if(reaped!=AUDIO_OK)return failed(c,reaped);
+        c->native_retired=1;
         if(c->fault==AUDIO_OK)c->state=WS63_CHANNEL_STOPPING;
         audio_result r=ws63_native_iob_unbind(c->handle);
         if(r==AUDIO_OK) {

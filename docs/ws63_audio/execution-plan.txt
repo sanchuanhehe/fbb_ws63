@@ -3392,3 +3392,14 @@ env/node/config/primary cursor身份、pending覆盖拒绝、严格未来分支�
 下一直接接共享scheduler租约/T同步互斥、真正有效事件配置/PHY安装、实际读回/
 旧引用与nonce fence及service/planner。低层OK不填满标准update ops，不关闭
 0x25/26/AUTO或完整M0～M5，不修改cache/r1/2ms/credit/无线时隙或旧失败判据。
+
+cb26c7bb接续：共享原生scheduler租约与T获取/跟踪互斥已实现，绑定真实Host/parent/
+installation/独立sequence，强制最终guard和绝对期限。发布后retained1，pending0/
+销毁本身不当退休；原end见证+成功destroy/deinit+event/LM消失才可release，held
+阻止slot重用。明文/加密channel均等待真实reap，2s到期保留故障和资源。最终419/
+420 ASan+UBSan、135工具、6SDK及327同源输入通过；r1/r2先前plaintext编译遗漏等
+保留、未烧录，r3实际ELF调用边复核。PCM静态可写+64B，OPEN2816，非全栈/RAM/
+WCET界。先封存提交再两角色空ISO→320B/10ms PCM→基础SSAP。默认未注册新租约，
+不能算实板future更新或AUTO通过。详scheduler-update-lease.md；旧map20轮及ea9
+FAIL保留，不改cache/r1/2ms/credit/时隙。活跃旧引用fence/真实安装/readback/service/
+planner和完整M0～M5继续ACTIVE，硬件及实时上界未通过项保持未完成。

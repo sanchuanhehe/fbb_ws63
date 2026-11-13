@@ -7,6 +7,7 @@ import tempfile
 import unittest
 import uuid
 from audit_iob_abi import update_reference_contract, schedule_position_contract, schedule_domain_contract, schedule_future_contract
+from build_audio import schedule_end_link,channel_resource_link
 
 
 def fixture():
@@ -115,6 +116,49 @@ class FutureScheduleAbi(unittest.TestCase):
                 p=subprocess.run([sys.executable,str(root/'tools/ws63_audio/audit_iob_abi.py'),name,*flags],capture_output=True,text=True)
                 self.assertNotEqual(p.returncode,0,p.stdout+p.stderr)
                 self.assertFalse((root/'artifacts/ws63-audio'/name).exists())
+
+
+class ScheduleEndLink(unittest.TestCase):
+    @staticmethod
+    def fixture():
+        rows=[]
+        for address,name,targets in ((0x100,'evt_task_gle_iob_task_end',('evt_task_gle_iob_end_process',)),
+                (0x200,'evt_task_gle_iob_ending_event_abnormal',('evt_task_gle_iob_end_process',)),
+                (0x300,'evt_task_gle_iob_ending_event_int',('evt_task_gle_iob_end_process',)),
+                (0x400,'evt_task_gle_iob_end_process',('native_evt_task_gle_iob_end_process',)),
+                (0x500,'native_evt_task_gle_iob_end_process',('__wrap_evt_task_comm_task_end',)),
+                (0x600,'__wrap_evt_task_comm_task_end',('evt_task_comm_task_end',)),
+                (0x700,'evt_task_comm_task_end',('evt_sched_delete_task',)),
+                (0x800,'evt_task_gle_iob_connection_established',('ws63_native_iob_schedule_acquire_gate',
+                    'native_evt_task_gle_iob_connection_established','ws63_native_iob_sync_acquired'))):
+            rows.append(f'{address:08x} <{name}>:\n')
+            for i,target in enumerate(targets):rows.append(f' {address+4*i:x}: 00000013 '+('j' if address==0x600 else 'jal ra,')+f' 1000 <{target}>\n')
+            rows.append('\n')
+        return ''.join(rows)
+
+    def test_real_end_and_owned_acquisition_edges(self):
+        self.assertTrue(all(schedule_end_link(self.fixture())['checks'].values()))
+        x=self.fixture().replace('00000013 j 1000 <evt_task_comm_task_end>','00000013 j 1000 <evt_task_comm_task_end>\n 604: 00000013 ret')
+        with self.assertRaises(ValueError):schedule_end_link(x)
+
+    def test_missing_data_recursion_or_wrong_order_is_not_retirement(self):
+        for old,new in (('00000013 jal ra, 1000 <evt_task_gle_iob_end_process>','00000013 .word 1000 <evt_task_gle_iob_end_process>'),
+                ('<evt_sched_delete_task>','<different>'),('1000 <native_evt_task_gle_iob_end_process>','1000 <evt_task_gle_iob_end_process>'),
+                ('<ws63_native_iob_schedule_acquire_gate>','<different>'),('<native_evt_task_gle_iob_connection_established>','<different>')):
+            with self.subTest(new=new),self.assertRaises(ValueError):schedule_end_link(self.fixture().replace(old,new))
+
+
+class ChannelResourceLink(unittest.TestCase):
+    def test_actual_plaintext_work_or_inlined_poll_edge(self):
+        for name in ('ws63_native_channel_work','ws63_native_channel_work.constprop.0','ws63_native_channel_poll'):
+            x=f'00000100 <{name}>:\n 100: 12345678 jal ra,200 <ws63_native_iob_reap_configured>\n'
+            self.assertTrue(channel_resource_link(x)['pass_'])
+
+    def test_missing_data_or_unrelated_edge_is_not_resource_fence(self):
+        for text in ('',
+                '00000100 <ws63_native_channel_work>:\n 100: 12345678 .word 200 <ws63_native_iob_reap_configured>\n',
+                '00000100 <unrelated>:\n 100: 12345678 jal ra,200 <ws63_native_iob_reap_configured>\n'):
+            with self.assertRaises(ValueError):channel_resource_link(text)
 
 
 if __name__=='__main__':unittest.main()

@@ -3,6 +3,7 @@
 #include "ws63_rx_status.h"
 #include "ws63_audio.h"
 #include "ws63_native_map.h"
+#include "ws63_native_scheduler.h"
 
 /* PRIVATE, hash-pinned construction boundary, NOT standard ISO admission.
  * Explicit native ticks are 125us. Their mapping from standard first/second
@@ -102,6 +103,50 @@ typedef struct {
 audio_result ws63_native_iob_schedule_position(uint16_t handle,uint32_t generation,
     uint32_t installation,ws63_iob_schedule_position *out);
 
+/* PRIVATE cooperative ownership of the child's SINGLE scheduler pending slot.
+ * Token is unrelated to LLCP procedure, SDU or the16-bit scheduler counter.
+ * Same constructing Host, parent generation and actual installation required.
+ * reserve rejects initial acquisition/tracking/native pending and stale cursor;
+ * it suppresses new T corrections but keeps valid-RX supervision running.
+ * Inputs/outputs must not overlap. No Controller resources are acquired until
+ * publish, no capability or full ISO admission follows from this lease. */
+typedef struct { uint32_t generation,installation,sequence;uint16_t handle; } ws63_iob_schedule_lease;
+audio_result ws63_native_iob_schedule_reserve(uint16_t,uint32_t,uint32_t,uint64_t deadline_us,
+    ws63_iob_schedule_lease *,ws63_native_schedule_view *);
+/* Refresh the primary snapshot through the held generation/installation and
+ * live-env fence, rather than dereferencing a possibly retired borrowed env.
+ * Readback only; after publication pending0 still does not prove application.
+ * Does not extend the deadline or permit a second publication. */
+audio_result ws63_native_iob_schedule_refresh(const ws63_iob_schedule_lease *,ws63_native_schedule_view *);
+/* Only a held lease may invoke the real future primitive. Mandatory caller
+ * guard still checks full accepted transaction/map/parent/security/radio time.
+ * request.deadline equals the original lease deadline; it cannot be extended.
+ * retained initialized0 by caller, becomes1 if THIS lease may have published,
+ * even on error/duplicate attempt. No actual-media-applied result is supplied. */
+audio_result ws63_native_iob_schedule_publish(const ws63_iob_schedule_lease *,
+    const ws63_native_schedule_view *,const ws63_native_schedule_request *,
+    ws63_native_schedule_guard,void *,uint8_t *retained);
+/* Unpublished holds release without changing Controller state. Published
+ * holds currently require a witnessed original end with active byte7 clear,
+ * actual successful native destruction/deinit AND event/LM absence: pending0,
+ * destruction alone or elapsed time never grants release. A later
+ * full installer must add the live old-reference/event/configuration fence
+ * before enabling runtime updates. This is NOT whole-ISO quiescence. */
+audio_result ws63_native_iob_schedule_release(const ws63_iob_schedule_lease *);
+typedef struct {
+    uint64_t deadline_us;
+    uint32_t generation,installation,sequence;
+    uint16_t handle;
+    uint8_t held,published,publishing,native_end_seen,native_destroyed,event_present,lm_present;
+} ws63_iob_schedule_status;
+/* Bounded Host snapshot while this exact lease is held; no print or outcome
+ * promotion. raw presence may refer to a reused handle and stays conservative.
+ * Failure leaves output unchanged. It is not a full ISO retirement report. */
+audio_result ws63_native_iob_schedule_status(const ws63_iob_schedule_lease *,ws63_iob_schedule_status *);
+/* Called before the original native acquisition producer. BUSY means defer
+ * that producer while a T lease is held, no app callback or descriptor free. */
+audio_result ws63_native_iob_schedule_acquire_gate(void *env);
+
 /* Bounded task readback, no secret material. Counters/last registers survive
  * retirement until slot reuse; generation is checked. Checked before/after
  * native START, never an application callback or proof of peer delivery. */
@@ -122,6 +167,7 @@ audio_result ws63_native_iob_phy_read(uint16_t,uint32_t,ws63_iob_phy_observation
 
 /* Overlay hooks. Unowned legacy construction/update retains original behavior. */
 void evt_task_gle_iob_init_sed(void *env);
+void evt_task_gle_iob_end_process(void *env);
 void evt_task_gle_iob_init_link_param(void *env);
 void evt_task_gle_iob_update_sed(void *env);
 int evt_task_gle_iob_create_es_task(void *env, const void *parameters);

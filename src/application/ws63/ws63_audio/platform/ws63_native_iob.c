@@ -395,6 +395,7 @@ audio_result ws63_native_iob_observed(uint16_t iob,uint32_t generation,ws63_nati
 #ifdef WS63_AUDIO_LLCP
 extern void native_evt_task_gle_iob_connection_established(void *,uint8_t);
 extern audio_result ws63_native_iob_sync_acquired(void *);
+extern audio_result ws63_native_iob_schedule_acquire_gate(void *);
 extern audio_result ws63_native_iob_sync_track(void *,uint16_t,uint32_t,uint16_t);
 extern void ws63_native_iob_rx_phase_record(void *,uint16_t,uint16_t,uint32_t,uint16_t);
 extern void native_evt_task_gle_iob_process_rx_desc_isr(void *,uint8_t,uint16_t);
@@ -459,6 +460,7 @@ void evt_task_gle_iob_connection_established(void *env,uint8_t index)
     ws63_native_iob_observation observed={b->generation,
         u16(pd+18)|((uint32_t)(u16(pd+20)&0x3fffu)<<16),(uint16_t)(125u-fine),status};
     /* No descriptor release/retention here: original RX caller owns it. */
+    if(ws63_native_iob_schedule_acquire_gate(env)!=AUDIO_OK) { osal_irq_restore(k);return; }
     native_evt_task_gle_iob_connection_established(env,index);
     audio_result sync=ws63_native_iob_sync_acquired(env);
     if(sync!=AUDIO_OK) { ws63_native_iob_fail(b->iob,b->generation,sync);osal_irq_restore(k);return; }

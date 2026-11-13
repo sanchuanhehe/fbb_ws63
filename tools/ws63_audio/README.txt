@@ -4790,3 +4790,17 @@ Native future-scheduler ABI / helper models (not ISO application):
   stack_audit/verify_evidence commands retained; exact argv, inputs/outputs,
   failed attempts and unimplemented arbitration/install/fences are documented
   in docs/ws63_audio/iob-update-owner.md. Default firmware does not call it.
+
+Cooperative native scheduler lease and actual cleanup edges:
+  Existing test_host.py NEW --sanitize --temporary-build [--pool-1440] includes
+  native_schedule_lease_acquisition_tracking_and_retirement with real config/
+  future helper and modeled native scheduler/clock. No RF/AUTO/update pass.
+  build_audio.py now requires actual end->scheduler-delete, acquisition gate
+  and (selected channel only) channel->configured-reaper instruction edges.
+  Python3 and existing SDK/binutils dependencies; no new CLI or device access.
+  PYTHONPATH=tools/ws63_audio python3 -m unittest test_update_abi exercises fake
+  data/instruction/missing-edge rejection. Reuse stack_audit.py BUILD NEW_OUTPUT
+  and verify_evidence.py build BUILD/manifest.json; outputs stay in artifacts/.
+  These tools do not flash/reset. Existing serial_flash/control_campaign do.
+  Exact source/SDK results, retained earlier review gaps, commands, static memory
+  and unverified hardware/live-retirement boundaries: scheduler-update-lease.md.

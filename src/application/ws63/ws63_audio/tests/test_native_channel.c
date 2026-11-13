@@ -15,6 +15,10 @@ audio_result ws63_native_iob_poll_budget(unsigned budget)
 { assert(budget==0);++control_calls;return AUDIO_OK; }
 #endif
 static audio_result parent_result,start_result,translate_result,stop_result;
+static audio_result reap_result;
+static unsigned reaps;
+audio_result ws63_native_iob_reap_configured(uint16_t h,uint32_t gen)
+{ assert(h==3 && gen==11 && !live);++reaps;return reap_result; }
 static ws63_iob_publication_observation publication;
 static audio_result construction_precheck;
 static unsigned installed,scheduled;
@@ -88,6 +92,7 @@ static void reset(ws63_native_channel *c)
     memset(c,0,sizeof(*c));current=c;now=100;tid=15;irq=live=tx_attached=valid_frame=retain=close_in_poll=0;
     starts=stops=unbinds=0;crypto_consumed=precheck_mapping_change=0;parent_alive=1;parent_result=start_result=translate_result=stop_result=AUDIO_OK;
     terminal_flags=3;terminal_result=AUDIO_OK;
+    reap_result=AUDIO_OK;reaps=0;
     parent=(ws63_iob_parent){.acb=1,.reference={.generation=11},.peer={1,2,3,4,5,6}};
     parent_delay=reference_future=last_translate_time=0;check_projection=refresh_stamp=0;
     memset(&publication,0,sizeof(publication));construction_precheck=AUDIO_OK;
@@ -145,8 +150,26 @@ static void clock_retry_cases(void)
             c.state==WS63_CHANNEL_LINK_READY && !c.fault && c.clock_retry.result==AUDIO_E_TIMEOUT);
     }
 }
+static void configured_resource_wait_cases(void)
+{
+    ws63_native_channel c;reset(&c);open_ready(&c);
+    assert(ws63_native_channel_close(&c,1,0x16,1)==AUDIO_OK);
+    const uint64_t local_deadline=c.deadline_us;live=0;reap_result=AUDIO_E_BUSY;
+    assert(ws63_native_channel_poll(&c)==AUDIO_E_BUSY && c.owned && !c.native_retired && !c.fault && !unbinds && reaps==1);
+    ++now;assert(ws63_native_channel_poll(&c)==AUDIO_E_BUSY && c.deadline_us==local_deadline && !c.native_retired && !unbinds);
+    reap_result=AUDIO_OK;assert(ws63_native_channel_poll(&c)==AUDIO_OK && !c.owned && c.native_retired && c.state==WS63_CHANNEL_CLOSED);
+    reset(&c);open_ready(&c);live=0;reap_result=AUDIO_E_BUSY;uint64_t detected=now;
+    assert(ws63_native_channel_poll(&c)==AUDIO_E_BUSY && c.stop_requested && !c.native_retired && !c.fault);
+    assert(c.deadline_us==detected+2000000u && !unbinds);
+    now=c.deadline_us-1;assert(ws63_native_channel_poll(&c)==AUDIO_E_BUSY && c.deadline_us==detected+2000000u);
+    ++now;assert(ws63_native_channel_poll(&c)==AUDIO_E_TIMEOUT && c.owned && !c.native_retired && c.state==WS63_CHANNEL_FAULTED && !unbinds);
+    reap_result=AUDIO_OK;assert(ws63_native_channel_poll(&c)==AUDIO_E_TIMEOUT && !c.owned && c.native_retired && c.state==WS63_CHANNEL_FAULTED);
+    reset(&c);open_ready(&c);live=0;reap_result=AUDIO_E_STALE;
+    assert(ws63_native_channel_poll(&c)==AUDIO_E_STALE && c.owned && !c.native_retired && !unbinds);
+}
 int main(void)
 {
+    configured_resource_wait_cases();
     clock_retry_cases();
     ws63_native_channel c;reset(&c);
     assert(ws63_native_channel_open(&c,1,&wire,&parent)==AUDIO_OK);

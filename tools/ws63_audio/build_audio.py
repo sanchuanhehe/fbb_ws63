@@ -368,7 +368,44 @@ def audit_llcp_link(disassembly, secure=False,build=None,workspace=False):
     return {'scope':'static native call sites only; no ISO readiness claim','checks':checks,'selected_start':selected_start}
 
 
-def audit_config_link(disassembly,rx_event_observation=False):
+def schedule_end_link(disassembly,acquisition_gate=True):
+    """Actual end/acquisition edges only, not runtime STOP/retirement proof."""
+    from stack_audit import instructions
+    def body(name):
+        m=re.search(r'^[0-9a-f]+ <'+re.escape(name)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
+        if not m:raise ValueError('missing schedule-end function: '+name)
+        return m[1]
+    def edges(name,target):
+        return [a for a,op,args in instructions(body(name)) if op in ('j','j16','jal','jal16','jalr') and re.search(r'<'+re.escape(target)+r'>$',args)]
+    hook='evt_task_gle_iob_end_process';native='native_'+hook
+    checks={name+'_interposed':len(edges('evt_task_gle_iob_'+name,hook))==1 for name in ('task_end','ending_event_abnormal','ending_event_int')}
+    checks['end_delegates_once']=len(edges(hook,native))==1 and not edges(native,hook)
+    direct=edges(native,'evt_task_comm_task_end');via=edges(native,'__wrap_evt_task_comm_task_end')
+    checks['native_end_reaches_scheduler_end']=len(direct)+len(via)==1
+    if via:
+        bridge=instructions(body('__wrap_evt_task_comm_task_end'))
+        checks['end_rom_redirect']=len(bridge)==1 and bridge[0][1] in ('j','j16') and len(edges('__wrap_evt_task_comm_task_end','evt_task_comm_task_end'))==1
+    checks['native_end_deletes_scheduler']=len(edges('evt_task_comm_task_end','evt_sched_delete_task'))==1
+    if acquisition_gate:
+        caller='evt_task_gle_iob_connection_established';g=edges(caller,'ws63_native_iob_schedule_acquire_gate');n=edges(caller,'native_'+caller);sync=edges(caller,'ws63_native_iob_sync_acquired')
+        checks['acquisition_gate_before_owned_producer']=len(g)==len(sync)==1 and any(g[0]<a<sync[0] for a in n)
+    if not all(checks.values()):raise ValueError('schedule-end call-site audit failed: '+repr(checks))
+    return dict(scope='static native instruction edges only; not callback/RF/lease retirement success',checks=checks,acquisition_gate=acquisition_gate)
+
+
+def channel_resource_link(disassembly):
+    """Refuse a plaintext/priority image which compiled away the reap fence."""
+    from stack_audit import instructions
+    bodies=re.findall(r'^[0-9a-f]+ <(ws63_native_channel_(?:work|poll)[^>]*)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
+    rows=[]
+    for name,body in bodies:
+        rows.extend(dict(caller=name,address=a,target=args) for a,op,args in instructions(body)
+            if op in ('j','j16','jal','jal16','jalr') and re.search(r'<ws63_native_iob_reap_configured>$',args))
+    if not rows:raise ValueError('selected native channel lacks actual configured-resource reap edge')
+    return dict(scope='actual compiled channel/reap instruction edge, not runtime retirement',edges=rows,pass_=True)
+
+
+def audit_config_link(disassembly,rx_event_observation=False,lease_gate=True,channel_selected=False):
     if type(rx_event_observation) is not bool:raise ValueError('explicit RX event audit selection required')
     def body(name):
         match=re.search(r'^([0-9a-f]+) <'+re.escape(name)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
@@ -394,7 +431,7 @@ def audit_config_link(disassembly,rx_event_observation=False):
     checks={label:'<'+callee+'>' in body(caller) for label,(caller,callee) in pairs.items()}
     if rx_event_observation:
         checks['event_dispatch_observer_delegates']='<native_evt_task_gle_iob_isr_cbk>' in body('evt_task_gle_iob_isr_cbk')
-    for name in ('init_sed','update_sed','init_link_param','create_es_task','destory','env_deinit','start_cbk','judge_flush','cancel_cbk'):
+    for name in ('init_sed','update_sed','init_link_param','create_es_task','destory','env_deinit','start_cbk','judge_flush','cancel_cbk','end_process'):
         symbol='evt_task_gle_iob_'+name
         checks[name+'_original_fallback']='<native_'+symbol+'>' in body(symbol)
         checks[name+'_no_alias_recursion']='<'+symbol+'>' not in body('native_'+symbol)
@@ -404,7 +441,9 @@ def audit_config_link(disassembly,rx_event_observation=False):
         0<=start.find('<evt_task_gle_iob_event_start_config_sed>')<increment.start()<
         start.find('<evt_task_gle_iob_judge_flush>')<start.find('<evt_task_gle_iob_prog_tx>'))
     if not all(checks.values()): raise RuntimeError('IOB configuration call-site audit failed: '+repr(checks))
-    return {'scope':'static native call sites only; no successful normal ISO establishment', 'checks':checks}
+    return {'scope':'static native call sites only; no successful normal ISO establishment', 'checks':checks,
+            'schedule_end':schedule_end_link(disassembly,lease_gate),
+            'channel_resources':channel_resource_link(disassembly) if channel_selected else {'selected':False}}
 
 
 def audit_open_map_dispatch(elf,nm):
@@ -1459,7 +1498,7 @@ def main():
             if not all(checks.values()):raise RuntimeError('Fragment diagnostic call-site mismatch: '+repr(checks))
             (out/'hci-fragment-probe-link-audit.json').write_text(json.dumps({'scope':'diagnostic native retention/free only; NOT RF/PCM acceptance','checks':checks},indent=2)+'\n')
     if native_config:
-        (out/'config-link-audit.json').write_text(json.dumps(audit_config_link(disassembly,a.pcm_1440_session),indent=2)+'\n')
+        (out/'config-link-audit.json').write_text(json.dumps(audit_config_link(disassembly,a.pcm_1440_session,not a.repair_probe,a.service_channel),indent=2)+'\n')
     if not a.repair_probe:
         (out/'host-link-audit.json').write_text(json.dumps(audit_host_link(nm,disassembly,bool(a.control_node)),indent=2)+'\n')
         (out/'llcp-link-audit.json').write_text(json.dumps(audit_llcp_link(disassembly,secure=a.pcm_secure,build=out,workspace=a.service_channel),indent=2)+'\n')

@@ -92,6 +92,9 @@ int ws63_native_llcp_ack(void *e,uint16_t h,const volatile uint8_t *p,uint32_t n
 { (void)e;(void)h;(void)p;(void)n;return 0; }
 void native_evt_task_gle_iob_connection_established(void *e,uint8_t index)
 { assert(e && index==0);((uint8_t *)e)[118]=1;++established; }
+static int acquisition_held;
+audio_result ws63_native_iob_schedule_acquire_gate(void *e)
+{ assert(e==env && nesting);return acquisition_held?AUDIO_E_BUSY:AUDIO_OK; }
 audio_result ws63_native_iob_sync_acquired(void *e) { assert(e==env && nesting);return AUDIO_OK; }
 audio_result ws63_native_iob_sync_track(void *e,uint16_t event,uint32_t coarse,uint16_t fine)
 { assert(e==env && nesting);(void)event;(void)coarse;(void)fine;return AUDIO_OK; }
@@ -234,6 +237,8 @@ int main(void)
     fill();env[265]=1;evt_task_gle_iob_connection_established(env,0);assert(!established);env[265]=0;
     evt_task_gle_iob_connection_established(env,6);assert(!established);
     fill();rxpd[18]=0x34;rxpd[19]=0x12;rxpd[20]=0x78;rxpd[21]=0xff;
+    acquisition_held=1;in_irq=1;evt_task_gle_iob_connection_established(env,0);in_irq=0;
+    assert(!established && !env[118] && !freed && !callbacks);acquisition_held=0;
     in_irq=1;evt_task_gle_iob_connection_established(env,0);
     assert(ws63_native_iob_observed(3,11,&observation)==AUDIO_E_CONTEXT);in_irq=0;
     assert(established==1 && env[118] && !freed && !callbacks);

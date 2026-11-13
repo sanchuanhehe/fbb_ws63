@@ -490,3 +490,9 @@ SDK实际argv见iob-scheduler-future-build-commands-r1.json，更换新输出名
 slot租约绑定，接真正有效事件的完整配置/PHY安装与读回、新旧counter/nonce/
 RX/TX引用fence和时间轴，再接唯一service/planner。不能拿这个低层OK填补完整
 audio_iob_update_ops.arm/readback/retired，更不能用一次no-op调度实验宣称协议完成。
+
+## 接续：调度租约、获取/跟踪互斥及真实退休
+
+详 [scheduler-update-lease.md](scheduler-update-lease.md)。该阶段保留同一 map/父/安全
+复核，最终419/420模型、135工具和6SDK通过；private future租约尚无真机正例，
+默认未注册，活跃旧引用fence和完整有效配置安装仍是后续工作。
