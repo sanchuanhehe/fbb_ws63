@@ -444,3 +444,12 @@ PCM组件SRAM+108B，默认OPEN2816B，不是整机/全栈/WCET界。详native-t
 首事件live同图不等于首8/全轮通过；G305缺证门禁已拦住后续PCM/SSAP。指定
 FAULT_RETIRED占用0和EEQ已结算独立保留，不改原总FAIL。新STOP drain尚无硬件
 执行证明；本轮首拒绝fine/instant/pending未知，接续有界原因快照，不改变门槛。
+
+44d142be接续：首次acquisition拒绝快照只记录原值/条件，不改原predicate/错误/
+40us补偿或map/时间/资源门槛。36B记录绑定parent generation与installation，
+首次失败不覆盖，沿phase生命周期保留，故障静止任务输出，旧日志保持UNKNOWN。
+最终421/422 ASan+UBSan、836工具及两空ISO r2 SDK、330同源输入通过；早期r1
+缺显式installation与静态review误计unowned tail均保留。组件SRAM+120B、OPEN2816，
+非完整RAM/IRQ/栈/WCET界。新观测尚未实板执行，未将1de4首图相同但首8不足
+的T DATA解释成fine/instant/pending，更未放行PCM。详acquisition-fault-diagnostics.md
+及software-review-r2；软件先提交后继续首拒绝判别，M0～M5/AUTO全部未完成边界保留。

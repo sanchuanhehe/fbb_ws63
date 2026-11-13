@@ -538,6 +538,18 @@ static void acquisition(void)
         sync_result=failure_case==2?2:0;
         assert(ws63_native_iob_sync_acquired(e)==(failure_case==2?AUDIO_E_RESOURCE:AUDIO_E_DATA));
         in_irq=0;assert(ws63_native_iob_map_status(task,9,&s)==AUDIO_OK && s.fault && !s.acquisition_adjustments);
+        ws63_iob_rx_phase_stats captured;
+        assert(ws63_native_iob_rx_phase_read(task,9,&captured,0,NULL)==AUDIO_OK);
+        ws63_iob_acquire_fault first=captured.acquire_fault;
+        assert(first.generation==9 && first.installation==build.map_installation &&
+            first.reason==(failure_case==0?WS63_ACQUIRE_FINE:failure_case==1?WS63_ACQUIRE_INSTANT:WS63_ACQUIRE_NATIVE_UPDATE));
+        assert(first.result==(failure_case==2?AUDIO_E_RESOURCE:AUDIO_E_DATA) && first.coarse==1324 &&
+            first.fine==(failure_case==0?125:20) && first.instant==(failure_case==1?1:2) &&
+            first.scheduled_event==0 && first.step==1 && first.have_schedule && !first.pending && first.sed_valid);
+        /* Later failure/retirement cannot rewrite the first decision's input. */
+        wr16(e+142,126);in_irq=1;assert(ws63_native_iob_sync_acquired(e)==AUDIO_E_DATA);in_irq=0;
+        assert(ws63_native_iob_rx_phase_read(task,9,&captured,0,NULL)==AUDIO_OK &&
+            !memcmp(&first,&captured.acquire_fault,sizeof(first)));
         stop(task);
     }
     sync_result=0;

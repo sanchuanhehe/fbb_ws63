@@ -611,14 +611,18 @@ audio_result ws63_native_iob_sync_acquired(void *env)
         if(schedule_leases[b-slots].held) { osal_irq_restore(k);return AUDIO_E_BUSY; }
         volatile uint16_t *s=sed(b->handle);uint8_t *e=env;
         uint16_t fine=get16(e+142),instant=get16(e+140);
-        if(!s || !b->have_schedule || fine>=125 || b->pending_window ||
-           (uint16_t)(instant-b->last_event)!=2u*e[49]) r=AUDIO_E_DATA;
+        uint32_t reason=(!s?WS63_ACQUIRE_NO_SED:0u) |
+            (!b->have_schedule?WS63_ACQUIRE_NO_SCHEDULE:0u) |
+            (fine>=125?WS63_ACQUIRE_FINE:0u) |
+            (b->pending_window?WS63_ACQUIRE_PENDING:0u) |
+            ((uint16_t)(instant-b->last_event)!=2u*e[49]?WS63_ACQUIRE_INSTANT:0u);
+        if(reason)r=AUDIO_E_DATA;
         else {
             uint32_t tick=get32(e+144);
             if(fine<40) { tick=(tick-1u)&AUDIO_RADIO_MASK;fine+=125; }
             fine-=40;
             uint32_t update[4]={get32(e),get32(e+100),tick,(uint32_t)fine|((uint32_t)instant<<16)};
-            if(evt_sched_update_acl_param_with_instant(update)) r=AUDIO_E_RESOURCE;
+            if(evt_sched_update_acl_param_with_instant(update)) {r=AUDIO_E_RESOURCE;reason=WS63_ACQUIRE_NATIVE_UPDATE;}
             else {
                 put32(e+144,tick);put16(e+142,fine);
                 b->apply_event=instant;b->pending_window=1;
@@ -626,7 +630,15 @@ audio_result ws63_native_iob_sync_acquired(void *env)
                 ++b->map_status.acquisition_adjustments;
             }
         }
-        if(r!=AUDIO_OK) b->map_status.fault=r;
+        if(r!=AUDIO_OK) {
+            ws63_iob_acquire_fault *f=&rx_phase[b-slots].stats.acquire_fault;
+            if(!f->reason)*f=(ws63_iob_acquire_fault){.generation=b->config.generation,
+                .installation=map_trace[b-slots].header.installation,.reason=reason,.coarse=get32(e+144),.result=r,
+                .fine=get16(e+142),.instant=get16(e+140),.scheduled_event=b->last_event,
+                .completed_event=get16(e+148),.window=s?s[10]:0,.step=e[49],
+                .have_schedule=b->have_schedule,.pending=b->pending_window,.sed_valid=(uint8_t)(s!=NULL)};
+            b->map_status.fault=r;
+        }
     }
     osal_irq_restore(k);return r;
 #else

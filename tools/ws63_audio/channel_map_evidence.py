@@ -235,6 +235,23 @@ def arbitration(data,expected,identity,normal):
     return bool(ok),rows
 
 
+def acquisition_failure(data,identity):
+    """First native acquisition decision, never supplies first-live/PCM proof."""
+    fields='version parent child role handle installation observed reason result coarse fine instant scheduled_event completed_event window step have_schedule pending sed_valid irq'.split()
+    rows,valid=_rows(data,'ACQUISITION_FAULT',fields)
+    checks=dict(unique_record=valid and len(rows)==1,exact_owner=False,consistent_decision=False)
+    labels=[]
+    if checks['unique_record']:
+        q=rows[0];checks['exact_owner']=bool(identity) and all(q[k]==identity[k] for k in IDENTITY) and q['version']==1 and q['irq']==0
+        if q['observed']==0:
+            checks['consistent_decision']=all(q[k]==0 for k in fields if k not in ['version',*IDENTITY,'irq'])
+        elif q['observed']==1 and 0<=q['coarse']<=MASK and all(0<=q[k]<=65535 for k in ('fine','instant','scheduled_event','completed_event','window')) and 0<q['step']<=255 and all(q[k] in (0,1) for k in ('have_schedule','pending','sed_valid')):
+            bits=(0 if q['sed_valid'] else 1)|(0 if q['have_schedule'] else 2)|(4 if q['fine']>=125 else 0)|(8 if q['pending'] else 0)|(16 if (q['instant']-q['scheduled_event'])&65535!=2*q['step'] else 0)
+            checks['consistent_decision']=(bits>0 and q['reason']==bits and q['result']==-11) or (bits==0 and q['reason']==32 and q['result']==-13)
+            labels=[name for bit,name in ((1,'missing_sed'),(2,'missing_schedule'),(4,'fine_range'),(8,'pending_window'),(16,'instant_delta'),(32,'native_update_rejected')) if q['reason']&bit]
+    return dict(checks=checks,rows=rows,decision_observed=bool(all(checks.values()) and rows[0]['observed']),reasons=labels,full_acceptance=False)
+
+
 def fault_board(data,expected):
     """Quiet failure diagnostics only. Never supplies missing first-live proof."""
     fs,fok=_rows(data,'CHANNEL_MAP_FAULT',FAULT)
@@ -254,6 +271,8 @@ def fault_board(data,expected):
         len(fs)==len(rs)==len(bs)==len(ps)==len(hs)==len(ph)==len(retired)==1 and
         b'CHANNEL_MAP_FAULT_UNAVAILABLE ' not in data)
     result.update(fault=fs[0] if len(fs)==1 else None,rejected_selection=rs[0] if len(rs)==1 else None)
+    if b'[AUDIOCTRL] ACQUISITION_FAULT ' in data:
+        result['acquisition_failure']=acquisition_failure(data,result['fault'])
     if not checks['exact_shapes']:
         result['classification']='FAIL/UNKNOWN: incomplete quiet fault evidence';return result
     f,r,b,p,h,history,ret=fs[0],rs[0],bs[0],ps[0],hs[0],ph[0],retired[0]

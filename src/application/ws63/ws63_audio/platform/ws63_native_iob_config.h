@@ -283,6 +283,16 @@ typedef struct {
     uint8_t first_map_observed_valid;
     ws63_event_map first_map_observed;
 } ws63_iob_start_fault;
+/* First acquisition failure only, not START/map selection or an RX delivery.
+ * Raw native env fields copied before teardown; no clock/protocol changes. */
+enum { WS63_ACQUIRE_NO_SED=1,WS63_ACQUIRE_NO_SCHEDULE=2,WS63_ACQUIRE_FINE=4,
+    WS63_ACQUIRE_PENDING=8,WS63_ACQUIRE_INSTANT=16,WS63_ACQUIRE_NATIVE_UPDATE=32 };
+typedef struct {
+    uint32_t generation,installation,reason,coarse;
+    int32_t result;
+    uint16_t fine,instant,scheduled_event,completed_event,window;
+    uint8_t step,have_schedule,pending,sed_valid;
+} ws63_iob_acquire_fault;
 typedef struct {
     uint32_t generation,group_ticks,event_step,descriptors,errors,bit0,missing_done,samples,saturated;
     uint32_t counter_starts,counter_cancels,counter_wraps,counter_high,counter_low;
@@ -294,6 +304,7 @@ typedef struct {
     uint32_t sync_closed,sync_missing,sync_losses,sync_recovered,sync_invalid;
     uint8_t sync_lost,sync_expired;
     ws63_iob_start_fault start_fault;
+    ws63_iob_acquire_fault acquire_fault;
 } ws63_iob_rx_phase_stats;
 typedef struct {
     uint32_t ordinal,local_tick,remote_tick,reference_sequence,reference_age_us,rx_coarse;

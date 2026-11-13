@@ -196,6 +196,12 @@ audio_result audio_channel_map_fault_report(const ws63_native_channel *c,audio_r
        !c->build.map_installation)return AUDIO_E_BUSY;
     if(phase_result==AUDIO_OK && p->generation!=c->generation)return AUDIO_E_STALE;
     const ws63_iob_start_fault *f=&p->start_fault;
+    const ws63_iob_acquire_fault *a=&p->acquire_fault;
+    if(a->reason && (a->generation!=c->generation || a->installation!=c->build.map_installation))return AUDIO_E_STALE;
+    osal_printk("[AUDIOCTRL] ACQUISITION_FAULT version=1 parent=%u child=%u role=%u handle=%u installation=%u observed=%u reason=%u result=%d coarse=%u fine=%u instant=%u scheduled_event=%u completed_event=%u window=%u step=%u have_schedule=%u pending=%u sed_valid=%u irq=0\r\n",
+        c->generation,c->epoch,c->parent.reference.role,c->handle,c->build.map_installation,
+        (unsigned)(a->reason!=0),a->reason,a->result,a->coarse,a->fine,a->instant,a->scheduled_event,
+        a->completed_event,a->window,a->step,a->have_schedule,a->pending,a->sed_valid);
     const ws63_event_map *m=&f->first_map_observed;char selected[21];hex(m->sed_map,10,selected);
     osal_printk("[AUDIOCTRL] CHANNEL_MAP_FAULT version=1 parent=%u child=%u role=%u handle=%u installation=%u fault=%d state=%u retired=1 owned=0 phase_result=%d phase_parent=%u starts=%u cancels=%u counter_fault=%d stage=%u error=%d valid=%u scheduled=%u event=%u local=%u fine=%u expected=%u irq=0\r\n",
         c->generation,c->epoch,c->parent.reference.role,c->handle,c->build.map_installation,c->fault,

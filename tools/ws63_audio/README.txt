@@ -4851,3 +4851,14 @@ Exclusive native TX drain (local ownership, not air or PCM acceptance):
   Exact ownership/cancellation/security/deadline limits, evidence and unfinished
   real runtime-update work: docs/ws63_audio/native-tx-drain.md. Existing
   serial_flash/control_campaign remain the burn/reset tools and change devices.
+
+First acquisition-failure diagnosis (not first-live or PCM success):
+  Reuse channel_map_evidence.py CAPTURE > NEW_REVIEW.json and the existing
+  test_host.py NEW --sanitize --temporary-build [--pool-1440] workflow.
+  PYTHONPATH=tools/ws63_audio python3 -m unittest test_acquisition_evidence test_channel_map_evidence
+  Native first-failure fields are copied once, exported only at fault retirement
+  and decoded as local rejection conditions. Legacy absence stays UNKNOWN;
+  no new device tool or successful-link predicate. Dependencies unchanged.
+  Commands above only read/build/model; serial_flash/control_campaign change
+  devices. Exact raw-field/identity/lifecycle and unverified cause boundaries:
+  docs/ws63_audio/acquisition-fault-diagnostics.md.
