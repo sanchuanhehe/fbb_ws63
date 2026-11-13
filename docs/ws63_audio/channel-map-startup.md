@@ -1,5 +1,21 @@
 # IOB OPEN与父连接信道图：首事件证据
 
+当前索引（2026-11-13，复核 HEAD e8b8e3aa0）：本文下方按时间保留首个观测里程碑，
+其中“下一阶段/尚未完成”是当时状态，不覆盖后续已完成工作。首事件观测提交
+9898703c，首事件完整reservation绑定/最终屏障b6c2d2e，可信初始父MAP正常事务
+2fa777b2；各10轮交替空ISO矩阵及4266事件证据见initial-parent-map-contract.md。
+最新e082c8d5两角色空ISO及320B/10ms短测的首8/live图/readback/退休结果见
+native-event-retirement.md。原ea9缺证FAIL仍为FAIL/UNKNOWN；没有追认原轮通过。
+未提交TX drain候选不属于这些硬件结果，也没有重新烧录。完整PCM、安全、恢复、
+AUTO、校准时延和长测仍未完成；不能以历史文档中的待办重新启动同一观测工作。
+
+本次只读复核结果保存在artifacts/ws63-audio/channel-map-current-review-20261113-r1：
+原矩阵索引1240/1240、最新六轮硬件索引631/631 SHA匹配；当前工具重放原20轮
+矩阵及e082两角色空ISO、两角色320B PCM的live-map证据均exit0。没有改写任何
+原control-result，尤其PCM总体FAIL和旧ea9缺证FAIL保持。复现命令在review.json，
+只读编排在/tmp/ws63-map-current-review.py；没有为这次文档复核烧录、复位或新建
+硬件通过项。当前工作区另有5个TX drain相关源码候选，未纳入上述已测版本。
+
 2026-11-12，工作基线ea9ddaa93。检查Git、所有构建/采集/烧录/OpenOCD进程：均已
 退出。原.gitignore及20个tools/iso_probe文件保持无关、未暂存。M0～M5继续ACTIVE。
 本问题优先于新的320B/10ms PCM验证，不修改缓存、r1、2ms、credit或无线时隙。
