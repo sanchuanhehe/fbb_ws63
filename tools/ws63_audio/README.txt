@@ -17,6 +17,9 @@ callback/resource scope, actual SDK payload TLVs and peer bytes/name/services.
 Its success is radio discovery observation, never PCM capability confirmation,
 pairing persistence, third-party interop or a complete M0-M5 result. All outputs
 are under ignored artifacts; source snapshots and exact argv are retained.
+Observer2 additionally requires verified held-reset assertion/release receipts
+and one correct node boot. It preserves raw prefixes and rejects failures inside
+the reset window; never picks a later good scope to hide a failed instance.
 
 One campaign per callback-owner lifetime: this SDK has no scan request token.
 Timeouts retain ambiguous state; the source refuses silent generation reuse.

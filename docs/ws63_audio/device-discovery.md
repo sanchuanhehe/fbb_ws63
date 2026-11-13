@@ -1,4 +1,60 @@
-## 2026-11-14 D1a接续：真实radio入口，尚待实板
+## 2026-11-14 D1a正常两板发现结果（仍非完整D1/D2）
+
+固件源码9e4ddc3b1413995dc7421e3cdc766068340dc842，使用下方r4签名镜像。两次实验
+均终态：真实主动扫描、广播enable/disable与remove回调、标准查询回复字节、候选查询/
+选择检查通过。没有连接/配对/ISO或PCM请求；25s是观察窗口，不是PCM持续时间。
+
+| 捕获目录（artifacts/ws63-audio/） | 扫描板/广播板 | SDK报告数 | 音频合格候选 | 扫描/广播处理时钟跨度us |
+|---|---|---:|---:|---|
+| control-discovery-radio-scan301-20261114-r1 | 23121301 / 23121305 | 50 | 1 | 3008218 / 6002562 |
+| control-discovery-radio-scan305-20261114-r1 | 23121305 / 23121301 | 45 | 1 | 3008235 / 6002591 |
+
+这交换的是扫描/广播角色，尚未创建ACB，不能当作连接后的G/T或应用角色独立映射。
+95份是SDK回调报告数，不是全部空口包数或交付率。第一轮还解析了另一个含未知字段/
+不同名称的非音频广播，缺少0605/0606因此eligible=0；没有按整个名字/报文或固定
+peer地址过滤发现结果，也没有连接它。每轮两板fault/溢出/容量/非法/连接计数0，
+扫码enable/disable各1，广播enable/disable/remove各1，最终phase=QUIET、队列0。
+
+扫描停止处理间隔1251/7312us；广播停止1829/1840us、随后remove 7317/7312us。
+这些仅为本地任务处理时刻差，含等待/抢占，不是纯CPU、RF停止时刻、最坏界或标准
+容差。callback复制时刻单列保留；没有跨板直接相减，也无端到端PCM时延结论。
+硬件CANCEL、自然terminal、timeout、队列满及同一已使能栈内重开未测；本版本仍
+每callback-owner只允许一次campaign，不能因此宣称完整D1/恢复已完成。
+
+实际SDK发布/接收字节（两个角色交换均一致）：
+
+```text
+announce 010101020102070405060606030e0606010000000100000001000000
+response 0b0957533633415544494f
+name     WS63AUDIO
+```
+
+独立解码确认type7为部分0605/0606，type3/14B为UUID0606及三个用途位图1；没有私有
+PCM字段。这里只确认能扫描、名称及音频服务识别，不确认远端PCM codec/格式、鉴权、
+SSAP能力交集或第三方互通。相同测试固件不替代Hi3322/Hi3372/GT-TE验证。
+
+观察器补强为version2：首版只用了reset offset和唯一BOOT，现复用原严格held-reset
+选择器，必须有version1元数据、实际assert/release日志、保持/静默时间、正确offset/
+node和唯一启动；新reset窗口内的FAIL/异常不得被后续正常scope掩盖。2个新增主机
+反例与869工具测试通过。原r1报告保留，新discovery-independent-r2.json增加selection
+证明，所有原board检查/字节/输入SHA逐字段不变。仅重审同一UART，没有重跑硬件。
+原始UART包含烧录后预启动、随后被捕获初始化reset打断的残片，完整保留；它们不计
+为已正常退休的campaign。此处通过仅针对有独立reset凭据的两次完整捕获。
+
+普通PCM/control分析器的两个原False保留：本构建运行前已显式声明discovery-only，
+本来没有执行连接/PCM，不能把缺少PCM结果算成该功能通过，也不改变其他真实PCM
+FAIL或M0～M5门槛。radio观察与PCM/安全/普通SLE全回归继续分账。
+
+源码/模型/四SDK证据继续使用discovery-radio-evidence-20261114-r1（8137文件）。
+两次原始flash/reset/UART/manifest/receipt、r1/r2观察、独立复核及原生字节保存在
+discovery-radio-hardware-20261114-r1/summary.json和index.json（98文件）；提交后
+release-binding.json分别记录firmware_commit与observer/documentation_commit。
+复现：按README原argv用全新目录运行serial_flash/control_campaign，随后
+`python3 tools/ws63_audio/discovery_evidence.py SAVED_CAPTURE`，不覆盖旧证据。
+后续继续D1b安全owner复用/连接选择、显式配对/历史管理和D2真实能力交集/统一来源；
+正常无线更新实际安装/AUTO、STOP故障、安全、补零归因、普通SLE及长测仍未完成。
+
+## 以下为D1a软件阶段快照：真实radio入口，当时尚待实板
 
 最终软件验证：432/432默认池、433/433 1440池ASan+UBSan，867工具测试，四份SDK
 成功，341项组件输入全部同源。两个radio ELF的13项实际调用/负面watch检查通过；
@@ -192,7 +248,7 @@ response:
 流方向/零可用性，以及640B/20ms、5ms、48k、错误字节序的静态拒绝。
 名字/服务列表本身不能证明codec或第三方能力。
 
-复现（只读设备、不烧录/复位）：
+复现（无设备操作，不烧录/复位）：
 
 ```sh
 python3 tools/ws63_audio/test_host.py host-device-info-20261114-r1 --sanitize --temporary-build
@@ -213,7 +269,7 @@ SDK构建/空口广播捕获/两板通用发现/第三方互通：本D0均未执
 | 阶段 | 必做内容 | 成功证据 / 当前状态 |
 |---|---|---|
 | D0 | 标准编码、保守PCM来源、主机边界、候选提示 | 本次隔离模块；不算生产能力来源迁移完成 |
-| D1 | 固定配对回归开关保留；单owner广播/扫描状态机，enable/disable/terminal真实异步完成，超时/取消/旧代次隔离；有界候选表、TLV更新及adv/response按身份组合 | 待实现；先完成当前STOP安全边界。两角色实际字节/独立解码、名称、音频服务识别；API返回仅接受 |
+| D1 | 固定对端回归保留；单owner广播/扫描、真实异步启停/terminal、超时/取消/代次隔离；有界候选、TLV更新及adv/response身份组合 | D1a 9e4ddc3b有限两板发现/查询回复/正常stop-remove已验证；D1b同栈安全重开及通用连接尚未实现，硬件取消/超时等未测；API返回仍只接受 |
 | D2 | 实际服务/AP/能力解析与兼容交集，复用标准codec/格式检查；将广播、SSAP、静态admit与planner/native执行统一来源；必须/可选属性依角色判定 | 待实现；固定fixture严格比较继续独立回归，不以删除安全/资源检查扩大兼容；合法/本机支持/临时资源不足分报 |
 | D3 | 条件具备后Hi3322/Hi3372/GT-TE独立扫描、鉴权、服务/PCM协商及正式回调 | 未执行；按对端版本/厂商过滤独立记录，不能由两块相同固件相连推断第三方成功 |
 

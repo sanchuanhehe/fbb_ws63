@@ -1,5 +1,9 @@
 import unittest
-from discovery_evidence import board,public_information,SCOPE
+import json
+from pathlib import Path
+import tempfile
+from unittest.mock import patch
+from discovery_evidence import board,public_information,SCOPE,campaign
 
 A='010101020102070405060606030e0606010000000100000001000000'
 R='0b0957533633415544494f'
@@ -17,6 +21,45 @@ def fixture(node=1):
     return scope+time+local+candidate+end
 
 class DiscoveryEvidence(unittest.TestCase):
+    def boot_fixture(self,root):
+        sn='23121301';build=root/'build';build.mkdir()
+        expected=dict(node=1,build=str(build),pcm_session_audit=True,
+            device_discovery_radio_version=1,device_discovery_only=True)
+        (build/'manifest.json').write_text(json.dumps(expected))
+        prefix=b'[AUDIOCTRL] FAIL old interrupted instance\n'
+        boot=b'[AUDIOPCM] BOOT fixture\n[AUDIOCTRL] BOOT ws63-audio-control-node-1 fixture\n'
+        (root/(sn+'.uart.bin')).write_bytes(prefix+boot+fixture())
+        (root/(sn+'.reset.log')).write_bytes(b'CAPTURE_RESET_ASSERTED\nCAPTURE_RESET_RELEASED\n')
+        meta=dict(expected_boards={sn:expected},reset_offsets={sn:len(prefix)},reset_boundary_version=1,
+            reset_boundaries={sn:dict(version=1,offset=len(prefix),uart_offsets={sn:len(prefix)},held_observed_s=0.6,quiet_observed_s=0.3)},
+            reset_events=[dict(serial=sn,exit=0)])
+        return sn,meta
+
+    def test_capture_selection_retains_old_prefix_and_requires_actual_reset_proof(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);sn,meta=self.boot_fixture(root)
+            (root/'campaign.json').write_text(json.dumps(meta))
+            with patch('discovery_evidence.verify',return_value={'pass':True}):r=campaign(root)
+            self.assertEqual(r['observer_version'],2)
+            self.assertTrue(r['boards'][sn]['observation_pass'])
+            self.assertEqual(r['selection'][sn]['reset_offset'],meta['reset_offsets'][sn])
+            self.assertFalse(r['observation_pass']) # one board is not a paired radio test
+            for change in ('version','marker','held','offset'):
+                altered=json.loads(json.dumps(meta));log=b'CAPTURE_RESET_ASSERTED\nCAPTURE_RESET_RELEASED\n'
+                if change=='version':altered['reset_boundary_version']=0
+                if change=='marker':log=b'CAPTURE_RESET_RELEASED\n'
+                if change=='held':altered['reset_boundaries'][sn]['held_observed_s']=0.1
+                if change=='offset':altered['reset_offsets'][sn]+=1
+                (root/'campaign.json').write_text(json.dumps(altered));(root/(sn+'.reset.log')).write_bytes(log)
+                with patch('discovery_evidence.verify',return_value={'pass':True}),self.assertRaises(ValueError):campaign(root)
+
+    def test_a_failure_inside_reset_window_cannot_be_hidden_by_a_later_good_scope(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);sn,meta=self.boot_fixture(root);p=root/(sn+'.uart.bin');data=p.read_bytes();offset=meta['reset_offsets'][sn]
+            p.write_bytes(data[:offset]+b'[AUDIOCTRL] FAIL actual new instance\n'+data[offset:])
+            (root/'campaign.json').write_text(json.dumps(meta))
+            with patch('discovery_evidence.verify',return_value={'pass':True}),self.assertRaises(ValueError):campaign(root)
+
     def test_independent_standard_bytes_and_async_both_modes(self):
         decoded=public_information((bytes.fromhex(A),bytes.fromhex(R)))
         self.assertEqual(decoded['streams'],(1,1,1));self.assertEqual(decoded['services'],[0x605,0x606])

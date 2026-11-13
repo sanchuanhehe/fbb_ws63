@@ -5,7 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
-from pcm_session_evidence import pcm_boot_epoch
+from secure_pcm_evidence import campaign_child_epoch
 from verify_evidence import verify
 
 SCOPE='version generation mode phase fault starts enabled stops disabled terminated removes removed reports partial invalid capacity stale updates saturated queued report_drops control_drops ingress_invalid irq_callbacks connections last_api configure_api native_status no_connect irq'.split()
@@ -115,18 +115,25 @@ def board(data,node):
 
 def campaign(path):
     path=Path(path).resolve();meta=json.loads((path/'campaign.json').read_text());boards={};inputs={}
+    if type(meta.get('reset_boundary_version')) is not int or meta['reset_boundary_version']!=1:
+        raise ValueError('explicit verified held-reset boundary1 required')
+    selections={}
     for sn,e in meta['expected_boards'].items():
         m=json.loads((Path(e['build'])/'manifest.json').read_text())
         if any(type(v.get('device_discovery_radio_version')) is not int or v['device_discovery_radio_version']!=1 or
                v.get('device_discovery_only') is not True for v in (e,m)) or not verify(Path(e['build'])/'manifest.json','build')['pass']:
             raise ValueError('verified matching typed discovery-only build/capture required')
-        raw=(path/(sn+'.uart.bin')).read_bytes();data,_=pcm_boot_epoch(raw[meta['reset_offsets'][sn]:])
+        # The shared helper's role argument selects BOOT node1/2 here, not a
+        # native G/T role: this campaign never creates an asynchronous link.
+        raw=(path/(sn+'.uart.bin')).read_bytes()
+        data,selected=campaign_child_epoch(path/(sn+'.uart.bin'),path/'campaign.json',e['node']-1)
+        selections[sn]=selected
         boards[sn]=board(data,e['node']);inputs[sn]=dict(raw_sha256=hashlib.sha256(raw).hexdigest(),selected_sha256=hashlib.sha256(data).hexdigest())
     scans=[b for b in boards.values() if b.get('scope',{}).get('mode')==0];advs=[b for b in boards.values() if b.get('scope',{}).get('mode')==1]
     paired=(len(scans)==len(advs)==1 and any(r['eligible'] and r['announce']==advs[0]['local']['announce'] and
         r['response']==advs[0]['local']['response'] and r['type']==advs[0]['local']['type'] and
         r['address']==advs[0]['local']['address'] for r in scans[0]['candidates']))
-    return dict(scope=__doc__,inputs=inputs,boards=boards,actual_advertisement_response_recognized=paired,
+    return dict(scope=__doc__,observer_version=2,inputs=inputs,selection=selections,boards=boards,actual_advertisement_response_recognized=paired,
         observation_pass=len(boards)==2 and paired and all(b['observation_pass'] for b in boards.values()),full_acceptance=False)
 
 def main():

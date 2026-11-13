@@ -1,5 +1,12 @@
 2026-11-14 范围契约修订1（当前goal ACTIVE，非完成）
 ==================================================
+D1a正常发现两板结果：9e4ddc3b两次交换扫描/广播板，SDK报告50/45份，均识别对端
+标准0605/0606、表89和WS63AUDIO及其真实查询回复；实际enable/disable/remove均
+确认，fault/溢出/连接0。无连接/配对/PCM，不是第三方互通或完整D1/D2通过。
+新observer2验证真实held-reset/唯一BOOT，r1原报告及PCM/control False保留；869
+工具通过，新增2反例不重跑硬件/C模型/SDK。98项硬件证据见device-discovery.md最新节。
+同栈重开、CANCEL/timeout硬件、通用连接/配对持久化及D2能力交集仍未完成。
+
 接续D1a软件：有界异步radio owner、SDK借用报告复制、主动扫描/TLV候选选择和
 stop/remove确认已实现默认OFF入口；432/433模型、867工具、四SDK通过，341输入
 同源。默认双START两镜像逐字节等于ac851335 OFF，不重跑旧8组实板。radio入口
