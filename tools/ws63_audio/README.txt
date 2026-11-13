@@ -4804,3 +4804,21 @@ Cooperative native scheduler lease and actual cleanup edges:
   These tools do not flash/reset. Existing serial_flash/control_campaign do.
   Exact source/SDK results, retained earlier review gaps, commands, static memory
   and unverified hardware/live-retirement boundaries: scheduler-update-lease.md.
+
+Actual native EEQ reference fence (not whole ISO resource retirement):
+  python3 tools/ws63_audio/event_fence_evidence.py CAMPAIGN_DIR > NEW_REVIEW.json
+  Python3 only; reads existing reset-selected UART/map/manifest and emits a
+  separate receipt/identity/accounting review. Missing legacy evidence FAILS.
+  No flash/reset/device access or control-result rewrite. observation_pass is
+  EEQ receipt completeness only, never TX/RX/PCM/update/AUTO/M0-M5 acceptance.
+  Existing audit_iob_abi.py --schedule-future-only --rom ROM --layout-elf ELF
+  also extracts actual START/END/LATE/SKET/CANCEL and programmer arguments;
+  same local pinned Controller/ROM/binutils dependencies, no device operation.
+  build_audio audits enter/original/leave and actual dispatch instruction edges;
+  optional RX sampling remains independently selected and checked.
+  test_host.py NEW --sanitize --temporary-build [--pool-1440] includes real
+  config/native-receipt ownership and bounded bitmap cases. Tests/tools:
+  PYTHONPATH=tools/ws63_audio python3 -m unittest test_update_abi test_event_fence_evidence test_rx_event_evidence
+  Contract, source/firmware evidence, commands and unfinished installation/data
+  fences: docs/ws63_audio/native-event-retirement.md. Existing serial_flash and
+  control_campaign remain the only burn/reset entry points for this milestone.

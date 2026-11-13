@@ -34,6 +34,8 @@ int osal_printk(const char *fmt,...)
 }
 audio_result ws63_native_iob_map_status(uint16_t h,uint32_t g,ws63_iob_map_status *s)
 {assert(h==1 && g==9);*s=(ws63_iob_map_status){.generation=9,.events=9,.startup_count=8};return AUDIO_OK;}
+audio_result ws63_native_iob_events_read(uint16_t h,uint32_t g,uint32_t install,ws63_native_event_fence *f)
+{assert(h==1 && g==9 && install==3 && !in_irq && tid==15);*f=(ws63_native_event_fence){.next_group=9,.settled_before=9,.normal=9};return AUDIO_OK;}
 audio_result ws63_native_iob_first_parent_read(uint16_t h,uint32_t g,ws63_iob_map_trace *header,ws63_iob_first_parent *p)
 {
     assert(h==1 && g==9 && !in_irq && tid==15);*header=(ws63_iob_map_trace){.generation=g,.installation=3};

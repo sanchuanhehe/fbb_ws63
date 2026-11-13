@@ -501,3 +501,10 @@ audio_iob_update_ops.arm/readback/retired，更不能用一次no-op调度实验�
 1201正式回调/1182消费/19回调后STOP取消，另10服务STOP丢弃，1211TX安全退休、
 UNCONFIRMED不变。首8live/整区间/资源检查通过，无新的future-lease实板正例。
 索引预检纠正、原始证据/命令及完整未测边界见scheduler-update-lease.md末节。
+
+## 接续：真实EEQ引用前缀
+
+见[native-event-retirement.md](native-event-retirement.md)：START/CANCEL游标之外
+新增实际END/LATE/SKET引用结算，允许新的EEQ引用继续，旧prefix未完整不得认证。
+租约发布要求历史完整；这仍不代替TX/RX/重组/应用fence、实际安装或AUTO。
+最终421/422模型、172工具和7SDK/330组件同源通过；当前尚无新固件硬件证据。

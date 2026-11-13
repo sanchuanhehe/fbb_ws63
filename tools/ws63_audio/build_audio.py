@@ -18,7 +18,7 @@ from parent_update_evidence import linked_initial_interval
 from commissioning import linked_policy, linked_open_lead
 from startup import linked_startup
 from audit_timer import owned_timer_edges
-from rx_event_evidence import linked_rx_events,linked_rx_copy
+from rx_event_evidence import native_event_fence_link,linked_rx_events,linked_rx_copy
 from pcm_profile import EVENT_PROFILES,service_timing_policy,service_duration_ms
 
 
@@ -403,6 +403,8 @@ def channel_resource_link(disassembly):
             if op in ('j','j16','jal','jal16','jalr') and re.search(r'<ws63_native_iob_reap_configured>$',args))
     if not rows:raise ValueError('selected native channel lacks actual configured-resource reap edge')
     return dict(scope='actual compiled channel/reap instruction edge, not runtime retirement',edges=rows,pass_=True)
+
+
 
 
 def audit_config_link(disassembly,rx_event_observation=False,lease_gate=True,channel_selected=False):
@@ -1499,6 +1501,8 @@ def main():
             (out/'hci-fragment-probe-link-audit.json').write_text(json.dumps({'scope':'diagnostic native retention/free only; NOT RF/PCM acceptance','checks':checks},indent=2)+'\n')
     if native_config:
         (out/'config-link-audit.json').write_text(json.dumps(audit_config_link(disassembly,a.pcm_1440_session,not a.repair_probe,a.service_channel),indent=2)+'\n')
+        if not a.repair_probe:
+            (out/'event-fence-link-audit.json').write_text(json.dumps(native_event_fence_link(disassembly,a.pcm_1440_session),indent=2)+'\n')
     if not a.repair_probe:
         (out/'host-link-audit.json').write_text(json.dumps(audit_host_link(nm,disassembly,bool(a.control_node)),indent=2)+'\n')
         (out/'llcp-link-audit.json').write_text(json.dumps(audit_llcp_link(disassembly,secure=a.pcm_secure,build=out,workspace=a.service_channel),indent=2)+'\n')

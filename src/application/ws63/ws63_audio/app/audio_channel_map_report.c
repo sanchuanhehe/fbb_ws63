@@ -126,6 +126,13 @@ static audio_result map_report(const ws63_native_channel *c,int historical,const
         r==AUDIO_OK?status.events:0,r==AUDIO_OK?status.switches:0,r==AUDIO_OK?status.fault:r,
         r==AUDIO_OK?status.startup_count:0,h.changes,h.used,h.overflow,h.invalid,h.saturated);
     if(r!=AUDIO_OK)return r;
+    ws63_native_event_fence events={0};
+    audio_result er=ws63_native_iob_events_read(c->handle,c->generation,h.installation,&events);
+    osal_printk("[AUDIOCTRL] NATIVE_EVENT_FENCE version=1 parent=%u child=%u role=%u handle=%u installation=%u result=%d next=%llu settled=%llu normal=%u late=%u skipped=%u cancelled=%u active=%u fault=%d pending=%u completed=%u irq=0\r\n",
+        c->generation,c->epoch,c->parent.reference.role,c->handle,h.installation,er,
+        (unsigned long long)events.next_group,(unsigned long long)events.settled_before,
+        events.normal,events.late,events.skipped,events.cancelled,events.active,
+        er==AUDIO_OK?events.fault:er,events.pending,events.completed);
     ws63_open_map_status arb={0};
     audio_result ar=ws63_native_llcp_open_map_read(c->acb,c->generation,&arb);
     osal_printk("[AUDIOCTRL] OPEN_MAP_ARBITER version=1 parent=%u child=%u role=%u handle=%u installation=%u result=%d generation=%u scope=%u procedure=%u serial=%u held=%u ended=%u deferred=%u restores=%u fault=%d started_us=%llu deadline_us=%llu released_us=%llu irq=0\r\n",

@@ -23,6 +23,7 @@ _Static_assert(offsetof(ws63_native_rx,payload)%4u==0,"owned RX payload alignmen
 #endif
 #ifdef WS63_AUDIO_LLCP
 #include "ws63_native_llcp.h"
+#include "ws63_native_iob_config.h"
 #endif
 
 #ifdef WS63_AUDIO_NATIVE_TEST
@@ -213,7 +214,14 @@ static void event_end(event_token token)
 int evt_task_gle_iob_evt_cbk(void *task,const void *info)
 {
     event_token token=event_begin(WS63_RX_EVENT_END,task,info);
-    int result=native_evt_task_gle_iob_evt_cbk(task,info);event_end(token);return result;
+#ifdef WS63_AUDIO_LLCP
+    ws63_iob_event_token fence=ws63_native_iob_event_enter(task,info,WS63_EVENT_NORMAL);
+#endif
+    int result=native_evt_task_gle_iob_evt_cbk(task,info);
+#ifdef WS63_AUDIO_LLCP
+    ws63_native_iob_event_leave(&fence,result);
+#endif
+    event_end(token);return result;
 }
 int evt_task_gle_iob_rx_cbk(void *task,const void *info)
 {

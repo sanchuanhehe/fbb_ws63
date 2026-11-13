@@ -3414,3 +3414,14 @@ credit归还。内容/重复/ISR/zero/native错误0，源实际首末2.989759～
 不符由烧录前预检拦截，原FAIL保留；index-r2终态12951/12951后才操作设备。详
 scheduler-update-lease.md、hardware-review及hardware-evidence索引；旧map20矩阵
 1240/1240复核、不替当前各10轮；ea9原缺证FAIL不结案。所有M0～M5未测边界继续。
+
+f263822d接续：真实EEQ事件引用退休屏障实现，START不当END，正常/LATE/SKET各
+原函数一次及实际env148/活动引用核对，CANCEL单列，32组有界扩展ordinal前缀。
+旧token不能认证替换owner，未知/溢出/缺失拒绝future发布；完整TX/RX/重组/应用
+退休仍须另组合。最终421/422 ASan+UBSan、172工具、六默认r2+high编译r3共7SDK
+和330同源输入通过。原alias旧工具失败、lease模型活动引用不足与高SDU旧安全
+审计失败保留，未烧录失败候选。default SRAM+96B、OPEN2816；非全栈/EM/WCET界。
+详native-event-retirement.md及软件索引；先提交再两角色空ISO严格live图/引用
+receipt/资源门槛，之后320B/10ms。发布/query默认未注册/GC，不算0x25/26安装、
+AUTO或M0～M5完成，不改cache/r1/2ms/credit/时隙。下一组合真实数据引用fence、
+有效事件完整配置/PHY安装与readback、唯一service/planner及时间轴，其他目标继续。

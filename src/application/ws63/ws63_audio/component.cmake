@@ -43,6 +43,7 @@ list(APPEND SOURCES
     ${WS63_AUDIO_DIR}/platform/ws63_native_iob_update.c
     ${WS63_AUDIO_DIR}/platform/ws63_native_iob_update_control.c
     ${WS63_AUDIO_DIR}/platform/ws63_native_scheduler.c
+    ${WS63_AUDIO_DIR}/platform/ws63_native_event_fence.c
     ${WS63_AUDIO_DIR}/platform/ws63_native_iob_start.c
     ${WS63_AUDIO_DIR}/platform/ws63_native_channel.c
     ${WS63_AUDIO_DIR}/platform/ws63_service_channel.c

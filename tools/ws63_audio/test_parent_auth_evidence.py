@@ -174,6 +174,18 @@ class AuthEvidence(unittest.TestCase):
                 with self.assertRaises(RuntimeError):linked_secure_pcm(render(changed))
         with self.assertRaises(RuntimeError):
             linked_secure_pcm(text+'00008000 <security_ok>:\n jal <ws63_native_iob_secure>\n')
+        workspace={key:list(values) for key,values in bodies.items()}
+        del workspace['ws63_native_iob_start_owned']
+        workspace['ws63_native_channel_poll']=['ws63_native_iob_start_into']
+        workspace['ws63_native_iob_start_into']=['ws63_native_iob_translate_owned','ws63_native_iob_start_configured']
+        self.assertTrue(linked_secure_pcm(render(workspace))['workspace_constructor'])
+        for caller,callee in (('ws63_native_channel_poll','ws63_native_iob_start_into'),
+                              ('ws63_native_iob_start_into','ws63_native_iob_translate_owned'),
+                              ('ws63_native_iob_start_into','ws63_native_iob_start_configured')):
+            changed={key:list(values) for key,values in workspace.items()};changed[caller].remove(callee);changed['foreign']=[callee]
+            with self.assertRaises(RuntimeError):linked_secure_pcm(render(changed))
+        with self.assertRaises(RuntimeError):linked_secure_pcm(render(workspace).replace('000000ef jal ra,4000 <ws63_native_iob_translate_owned>',
+            '000000ef .word 4000 <ws63_native_iob_translate_owned>'))
         bodies['audio_service_session_parent_prepare'].append('ws63_parent_update_begin')
         with self.assertRaises(RuntimeError):linked_secure_pcm(render(bodies))
 

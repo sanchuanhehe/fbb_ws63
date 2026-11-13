@@ -121,6 +121,25 @@ def schedule_future_contract(producer,consumer,insert,predicate,initial,query):
     return checks
 
 
+def event_retirement_contract(start,end,late,skipped,cancel,program):
+    """Pinned task-header references and real callback arguments, not RF ACK."""
+    from stack_audit import instructions
+    def ins(value,op,args):
+        return any(operation==op and re.sub(r'\s+','',operands)==re.sub(r'\s+','',args)
+                   for _,operation,operands in instructions(value))
+    checks={'start_reads_task_active':ins(start,'lbu','a5,7(s0)'),
+        'start_advances_task_active':ins(start,'add','a5,a5,a4') and ins(start,'sb','a5,7(s0)'),
+        'cancel_does_not_change_task_active':not any(op=='sb' and re.search(r',7\(',args) for _,op,args in instructions(cancel)),
+        'callback_argument_is_node_environment':ins(program,'lw','a1,4(s0)') and ins(program,'lw','a5,8(a1)') and ins(program,'jalr','a5')}
+    for name,value in (('end',end),('late',late),('skipped',skipped)):
+        source='s0' if name=='end' else 'a0'
+        checks[name+'_decrements_task_active']=(ins(value,'lbu','a5,7('+source+')') and
+            ins(value,'mv','s0,a0') and ins(value,'addi','a5,a5,-1') and ins(value,'sb','a5,7('+source+')'))
+        checks[name+'_writes_actual_event']=ins(value,'sh','a5,148(a0)')
+    if not all(checks.values()):raise ValueError('native EEQ receipt witness changed: '+repr(checks))
+    return checks
+
+
 def schedule_future_reference(args,out):
     pin='22d92fbba1a7a7333a6fc4a8e1f38b791c06ec3b495e5dc8734bfb44575f39db'
     rom=args.rom.read_bytes()
@@ -148,9 +167,14 @@ def schedule_future_reference(args,out):
     # retained separately; consumption is NOT reported as actual application.
     for name in ('es_task_insert','evt_prog_program_eeq'):
         (out/(name+'.asm')).write_bytes(run('objdump','-d','--disassemble='+name,args.layout_elf))
+    obj=out/'evt_task_gle_iob.c.obj';obj.write_bytes(run('ar','p',LIB,obj.name));receipts=[]
+    for name in ('start_cbk','evt_cbk','late_cbk','sket_cbk','cancel_cbk'):
+        value=run('objdump','-dr','--section=.text.evt_task_gle_iob_'+name,obj)
+        (out/(name+'.asm')).write_bytes(value);receipts.append(value.decode())
+    event_checks=event_retirement_contract(*receipts,(out/'evt_prog_program_eeq.asm').read_text())
     (out/'audit_iob_abi.py').write_bytes(Path(__file__).read_bytes())
     result=dict(scope='native future tuple production/readback/early consumption only; no live ISO update or event application proof',
-        repository=repository_state(),commands=commands,checks=checks,
+        repository=repository_state(),commands=commands,checks=checks,event_retirement_checks=event_checks,
         inputs={str(LIB):PIN,str(args.rom.resolve()):pin,str(args.layout_elf.resolve()):hashlib.sha256(args.layout_elf.read_bytes()).hexdigest()},
         unknown=['actual effective media event','full configuration installation','old references/nonce continuity','tracking arbitration','public service/AUTO'],
         native_update_ready=False,full_acceptance=False,

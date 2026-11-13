@@ -3,6 +3,26 @@ import re
 from stack_audit import instructions
 from secure_pcm_evidence import _row
 
+def native_event_fence_link(disassembly,observed_dispatch=False):
+    """Compiled native receipt routing only; no RF or full ISO reference proof."""
+    from stack_audit import instructions
+    def edges(name,target):
+        m=re.search(r'^[0-9a-f]+ <'+re.escape(name)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
+        if not m:raise ValueError('missing EEQ fence function: '+name)
+        return [a for a,op,args in instructions(m[1]) if op in ('j','j16','jal','jal16','jalr') and re.search(r'<'+re.escape(target)+r'>$',args)]
+    checks={}
+    dispatcher=('native_' if observed_dispatch else '')+'evt_task_gle_iob_isr_cbk'
+    for suffix in ('evt_cbk','late_cbk','sket_cbk'):
+        hook='evt_task_gle_iob_'+suffix;original='native_'+hook
+        a=edges(hook,'ws63_native_iob_event_enter');b=edges(hook,original);c=edges(hook,'ws63_native_iob_event_leave')
+        checks[suffix+'_ordered_single_forward']=len(a)==len(b)==len(c)==1 and a[0]<b[0]<c[0]
+        checks[suffix+'_dispatch_interposed']=len(edges(dispatcher,hook))==1
+        checks[suffix+'_no_recursion']=not edges(original,hook)
+    if not all(checks.values()):raise ValueError('native EEQ fence edges failed: '+repr(checks))
+    return dict(scope='compiled original callback receipt routing, not hardware/air/TX/RX/full ISO retirement',checks=checks)
+
+
+
 CALLBACKS=('evt_task_gle_iob_evt_cbk','evt_task_gle_iob_rx_cbk','evt_task_gle_iob_isr_cbk')
 
 
@@ -28,8 +48,12 @@ def linked_rx_events(assembly,symbols,link_map,enabled):
     """Selected ELF text bounds from nm/map, never the next label or data."""
     if type(enabled) is not bool:raise ValueError('explicit RX event selection required')
     if not enabled:
-        if any(' native_'+name in symbols for name in CALLBACKS):
-            raise ValueError('unexpected RX event native aliases in ordinary build')
+        aliases=[name for name in CALLBACKS if ' native_'+name in symbols]
+        if aliases:
+            if aliases!=[CALLBACKS[0]]:raise ValueError('unexpected RX event native aliases in ordinary build')
+            # The always-on END reference fence is separate from optional RX
+            # sampling. Accept only its fully audited original routing.
+            native_event_fence_link(assembly)
         return {'scope':__doc__,'enabled':False,'full_acceptance':False}
     parsed=instructions(assembly);bounds={}
     names=CALLBACKS+tuple('native_'+n for n in CALLBACKS)+('evt_task_gle_iob_create',

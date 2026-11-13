@@ -6,8 +6,9 @@ import sys
 import tempfile
 import unittest
 import uuid
-from audit_iob_abi import update_reference_contract, schedule_position_contract, schedule_domain_contract, schedule_future_contract
-from build_audio import schedule_end_link,channel_resource_link
+from audit_iob_abi import update_reference_contract, schedule_position_contract, schedule_domain_contract, schedule_future_contract,event_retirement_contract
+from build_audio import schedule_end_link,channel_resource_link,native_event_fence_link
+from rx_event_evidence import linked_rx_events
 
 
 def fixture():
@@ -159,6 +160,57 @@ class ChannelResourceLink(unittest.TestCase):
                 '00000100 <ws63_native_channel_work>:\n 100: 12345678 .word 200 <ws63_native_iob_reap_configured>\n',
                 '00000100 <unrelated>:\n 100: 12345678 jal ra,200 <ws63_native_iob_reap_configured>\n'):
             with self.assertRaises(ValueError):channel_resource_link(text)
+
+
+class NativeEventFenceLink(unittest.TestCase):
+    @staticmethod
+    def fixture(observed=False):
+        rows=[];dispatch=[]
+        for i,suffix in enumerate(('evt_cbk','late_cbk','sket_cbk')):
+            address=0x100+i*0x100;hook='evt_task_gle_iob_'+suffix
+            rows.append(f'{address:08x} <{hook}>:\n')
+            for j,target in enumerate(('ws63_native_iob_event_enter','native_'+hook,'ws63_native_iob_event_leave')):
+                rows.append(f' {address+4*j:x}: 00000013 jal ra,1000 <{target}>\n')
+            rows.append(f'\n{address+0x40:08x} <native_{hook}>:\n {address+0x40:x}: 8082 ret\n\n')
+            dispatch.append(f' {0x800+4*i:x}: 00000013 j 1000 <{hook}>\n')
+        rows.append('00000800 <'+('native_' if observed else '')+'evt_task_gle_iob_isr_cbk>:\n'+''.join(dispatch))
+        return ''.join(rows)
+
+    def test_all_callbacks_forward_in_order(self):
+        for selected in (False,True):self.assertTrue(all(native_event_fence_link(self.fixture(selected),selected)['checks'].values()))
+
+    def test_shared_end_alias_needs_full_fence_proof_without_rx_sampling(self):
+        symbols='00000140 T native_evt_task_gle_iob_evt_cbk\n'
+        self.assertFalse(linked_rx_events(self.fixture(),symbols,'',False)['enabled'])
+        with self.assertRaises(ValueError):linked_rx_events('',symbols,'',False)
+        with self.assertRaises(ValueError):linked_rx_events(self.fixture(),symbols+'00000400 T native_evt_task_gle_iob_rx_cbk\n','',False)
+
+    def test_missing_duplicate_data_or_misordered_edge_rejected(self):
+        raw=self.fixture()
+        for x in (raw.replace('native_evt_task_gle_iob_evt_cbk>','different>'),
+                  raw.replace('1000 <ws63_native_iob_event_enter>','1000 <ws63_native_iob_event_leave>'),
+                  raw.replace('00000013 jal ra,1000 <ws63_native_iob_event_enter>','00000013 .word 1000 <ws63_native_iob_event_enter>'),
+                  raw.replace('8082 ret','00000013 j 1000 <evt_task_gle_iob_evt_cbk>')):
+            with self.assertRaises(ValueError):native_event_fence_link(x)
+
+
+class EventRetirementABI(unittest.TestCase):
+    @staticmethod
+    def fixture():
+        def body(operations):return '\n'.join(f' {i*4:x}: 00000013 {op}' for i,op in enumerate(operations))
+        start=body(('lbu a5,7(s0)','add a5,a5,a4','sb a5,7(s0)'))
+        def end(source):return body((f'lbu a5,7({source})','mv s0,a0','addi a5,a5,-1',f'sb a5,7({source})','sh a5,148(a0)'))
+        program=body(('lw a1,4(s0)','lw a5,8(a1)','jalr a5'))
+        return [start,end('s0'),end('a0'),end('a0'),body(('sh a5,164(s1)',)),program]
+
+    def test_exact_task_reference_witnesses(self):
+        self.assertTrue(all(event_retirement_contract(*self.fixture()).values()))
+
+    def test_wrong_register_field_or_data_not_proof(self):
+        for index,old,new in ((2,'7(a0)','7(s0)'),(3,'mv s0,a0','mv s0,a1'),(1,'148(a0)','150(a0)'),
+                              (0,'sb a5,7(s0)','.word a5,7(s0)'),(5,'4(s0)','8(s0)')):
+            x=self.fixture();x[index]=x[index].replace(old,new)
+            with self.assertRaises(ValueError):event_retirement_contract(*x)
 
 
 if __name__=='__main__':unittest.main()

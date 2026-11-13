@@ -4,6 +4,7 @@
 #include "ws63_audio.h"
 #include "ws63_native_map.h"
 #include "ws63_native_scheduler.h"
+#include "ws63_native_event_fence.h"
 
 /* PRIVATE, hash-pinned construction boundary, NOT standard ISO admission.
  * Explicit native ticks are 125us. Their mapping from standard first/second
@@ -103,6 +104,26 @@ typedef struct {
 audio_result ws63_native_iob_schedule_position(uint16_t handle,uint32_t generation,
     uint32_t installation,ws63_iob_schedule_position *out);
 
+/* EEQ-only OLD reference fence. Successful START is not END. Query requires
+ * actual original END/LATE/SKET/CANCEL receipts through the expanded ordinal,
+ * matching native active refs and the exact live Host/generation/installation.
+ * New event references may remain. Does not drain TX/RX/reassembly/application
+ * queues or prove new config application; never use alone as update.retired. */
+audio_result ws63_native_iob_events_retired(uint16_t,uint32_t,uint32_t,uint64_t through_group);
+/* Value snapshot survives native retirement for diagnosis until slot reuse.
+ * It is captured receipt state, not a read from freed Controller storage. */
+audio_result ws63_native_iob_events_read(uint16_t,uint32_t,uint32_t,ws63_native_event_fence *);
+typedef struct {
+    void *environment;
+    uint32_t generation,installation;
+    uint16_t event;
+    uint8_t kind;
+} ws63_iob_event_token;
+/* Internal native wrappers only. Preserve the original callback exactly once;
+ * no app callbacks/allocation/printing, no successful fallback on missing data. */
+ws63_iob_event_token ws63_native_iob_event_enter(void *,const void *,unsigned);
+void ws63_native_iob_event_leave(const ws63_iob_event_token *,int native_result);
+
 /* PRIVATE cooperative ownership of the child's SINGLE scheduler pending slot.
  * Token is unrelated to LLCP procedure, SDU or the16-bit scheduler counter.
  * Same constructing Host, parent generation and actual installation required.
@@ -168,6 +189,9 @@ audio_result ws63_native_iob_phy_read(uint16_t,uint32_t,ws63_iob_phy_observation
 /* Overlay hooks. Unowned legacy construction/update retains original behavior. */
 void evt_task_gle_iob_init_sed(void *env);
 void evt_task_gle_iob_end_process(void *env);
+int evt_task_gle_iob_evt_cbk(void *,const void *);
+int evt_task_gle_iob_late_cbk(void *,const void *);
+int evt_task_gle_iob_sket_cbk(void *,const void *);
 void evt_task_gle_iob_init_link_param(void *env);
 void evt_task_gle_iob_update_sed(void *env);
 int evt_task_gle_iob_create_es_task(void *env, const void *parameters);

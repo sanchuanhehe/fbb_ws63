@@ -48,7 +48,8 @@ uint64_t uapi_tcxo_get_us(void) { return local_us; }
 static int formal_live=1;
 int ws63_native_iob_tx_live(uint16_t id,uint32_t generation)
 { assert(irq && id<8 && generation==9);return formal_live && active[id] && lm[id]; }
-static int event_result,event_corrupt_map;
+static int event_result,event_corrupt_map,eeq_model,eeq_result,eeq_bad_count;
+static unsigned eeq_calls;
 static uint32_t sync_update[4];static int sync_result;
 /* Native list/pointer ABI modeled explicitly, real future/lease code below.
  * Existing tracking tests keep their original native-call fixture behavior. */
@@ -129,6 +130,15 @@ static uint16_t rd16(const uint8_t *p);
 static uint32_t rd32(const uint8_t *p);
 static void wr16(uint8_t *p,uint16_t v);
 static void wr32(uint8_t *p,uint32_t v);
+static int eeq_complete(void *task,const void *info)
+{
+    ++eeq_calls;uint8_t *e=environments[*(uint16_t *)task];
+    if(!(eeq_bad_count&1) && e[7])--e[7];
+    wr16(e+148,(uint16_t)(rd16((const uint8_t *)info+8)+((eeq_bad_count&2)?1u:0u)));return eeq_result;
+}
+int native_evt_task_gle_iob_evt_cbk(void *task,const void *info) { return eeq_complete(task,info); }
+int native_evt_task_gle_iob_late_cbk(void *task,const void *info) { return eeq_complete(task,info); }
+int native_evt_task_gle_iob_sket_cbk(void *task,const void *info) { return eeq_complete(task,info); }
 static unsigned counter_corrupt,flush_calls,cancel_calls;
 static uint64_t before_base,after_base;
 /* Independent transcription of pinned cal_basecnt, flush=packets=1.
@@ -152,6 +162,7 @@ int native_evt_task_gle_iob_start_cbk(void *task,const void *info)
         if(counter_corrupt==2)wr32(e+232,rd32(e+232)+1u);
         if(counter_corrupt!=3)evt_task_gle_iob_judge_flush(e);
         after_base=native_base(e); /* prog_tx after judge_flush */
+        if(eeq_model)++e[7]; /* Original START increments the real task header. */
     }
     if(event_corrupt_map) {
         uint16_t id=*(uint16_t *)task;
@@ -339,6 +350,7 @@ static void reset(void)
     guard_calls=0;guard_pre=guard_post=AUDIO_OK;
     event_result=event_corrupt_map=0;counter_corrupt=0;formal_live=1;first_check_result=AUDIO_OK;first_checks=0;
     scheduler_probe=scheduler_corrupt=destroy_result=0;scheduler_publications=0;
+    eeq_model=eeq_result=eeq_bad_count=0;eeq_calls=0;
     memset(scheduler_nodes,0,sizeof(scheduler_nodes));memset(scheduler_config,0,sizeof(scheduler_config));
     witness_calls=0;witness_result=AUDIO_OK;
 }
@@ -612,25 +624,28 @@ static void rx_phase_observation(void)
     assert(ws63_native_iob_rx_error_read(task,10,&h,0,&row)==AUDIO_E_ARGUMENT);
     stop(task);reset();
 }
-static uint16_t tracking_setup_role(uint32_t tick,uint16_t fine,uint16_t event,uint8_t role)
+static uint16_t tracking_setup_native(uint32_t tick,uint16_t fine,uint16_t event,uint8_t role,int actual_task)
 {
     reset();requested.role=role;requested.map_valid=1;requested.follow_parent=1;
     memset(requested.sed_map,0xff,10);requested.sed_map[9]=15;
     ws63_native_iob_build build;assert(ws63_native_iob_start_configured(input,&requested,&build)==AUDIO_OK);
     uint8_t *e=environments[build.handle],info[12]={0};e[118]=1;sed(build.handle)[10]=80;
+    eeq_model=actual_task;if(actual_task)wr16(e,build.handle);
     wr32(info,tick);wr16(info+8,event);wr16(info+10,fine);
     expected_begin=(tick-1u)&AUDIO_RADIO_MASK;expected_fine=fine;
     selected.remote_begin=(audio_radio_instant){777,30};map_result=AUDIO_OK;sync_result=0;
-    in_irq=1;assert(evt_task_gle_iob_start_cbk(&build.handle,info)==0);in_irq=0;
+    in_irq=1;assert(evt_task_gle_iob_start_cbk(actual_task?(void *)e:&build.handle,info)==0);in_irq=0;
     return build.handle;
 }
+static uint16_t tracking_setup_role(uint32_t tick,uint16_t fine,uint16_t event,uint8_t role)
+{ return tracking_setup_native(tick,fine,event,role,0); }
 static uint16_t tracking_setup(uint32_t tick,uint16_t fine,uint16_t event)
 { return tracking_setup_role(tick,fine,event,1); }
 static void tracking_apply(uint16_t task,uint32_t tick,uint16_t fine,uint16_t event,int result)
 {
     uint8_t info[12]={0};wr32(info,tick);wr16(info+8,event);wr16(info+10,fine);
     expected_begin=(tick-1u)&AUDIO_RADIO_MASK;expected_fine=fine;
-    in_irq=1;assert(evt_task_gle_iob_start_cbk(&task,info)==result);in_irq=0;
+    in_irq=1;assert(evt_task_gle_iob_start_cbk(eeq_model?(void *)environments[task]:&task,info)==result);in_irq=0;
 }
 static void late_error_observation(void)
 {
@@ -1288,7 +1303,7 @@ static audio_result lease_check(void *user)
 }
 static void lease_setup(uint16_t *task,ws63_iob_schedule_lease *lease,ws63_native_schedule_view *view)
 {
-    local_us=1000000;*task=tracking_setup(1000,20,0);lease_raw(*task);
+    local_us=1000000;*task=tracking_setup_native(1000,20,0,1,1);lease_raw(*task);
     lease_guard_calls=lease_guard_action=0;lease_guard_token=NULL;
     assert(ws63_native_iob_schedule_reserve(*task,9,lease_installation(*task),1500000,lease,view)==AUDIO_OK);
     assert(lease->sequence==1 && view->event==2 && !view->pending);
@@ -1296,6 +1311,11 @@ static void lease_setup(uint16_t *task,ws63_iob_schedule_lease *lease,ws63_nativ
 static void schedule_lease_model(void)
 {
     uint16_t task;ws63_iob_schedule_lease token;ws63_native_schedule_view view;
+    /* Legacy fixture supplies a handle-only task, not the real env argument.
+     * Its incomplete EEQ proof must block actual future publication. */
+    local_us=1000000;task=tracking_setup(1000,20,0);lease_raw(task);
+    assert(ws63_native_iob_schedule_reserve(task,9,lease_installation(task),1500000,&token,&view)==AUDIO_E_DATA);
+    stop(task);
     lease_setup(&task,&token,&view);uint8_t *e=environments[task];
     ws63_iob_schedule_lease untouched;memset(&untouched,0x63,sizeof(untouched));
     ws63_iob_schedule_lease out=untouched;ws63_native_schedule_view v=view;
@@ -1327,7 +1347,7 @@ static void schedule_lease_model(void)
     assert(ws63_native_iob_schedule_reserve(task,9,token.installation,1500000,&out,&v)==AUDIO_E_BUSY);stop(task);
 
     /* Native pending, capacity, clock and alias failures do not consume seq. */
-    local_us=1000000;task=tracking_setup(1000,20,0);lease_raw(task);uint32_t installation=lease_installation(task);
+    local_us=1000000;task=tracking_setup_native(1000,20,0,1,1);lease_raw(task);uint32_t installation=lease_installation(task);
     uint8_t *c=scheduler_config[task];c[70]=1;wr16(c+56,4);wr32(c+60,160);wr32(c+64,1640);wr16(c+68,20);
     assert(ws63_native_iob_schedule_reserve(task,9,installation,1500000,&out,&v)==AUDIO_E_BUSY);c[70]=0;
     wr32(c+8,12499);assert(ws63_native_iob_schedule_reserve(task,9,installation,1500000,&out,&v)==AUDIO_E_DATA);wr32(c+8,12500);
@@ -1363,7 +1383,8 @@ static void schedule_lease_model(void)
         ws63_iob_schedule_status status;
         environments[task][7]=1;evt_task_gle_iob_end_process(environments[task]);
         assert(ws63_native_iob_schedule_status(&token,&status)==AUDIO_OK && !status.native_end_seen);
-        environments[task][7]=0;evt_task_gle_iob_end_process(environments[task]);
+        uint8_t end_info[12]={0};assert(evt_task_gle_iob_evt_cbk(environments[task],end_info)==0);
+        evt_task_gle_iob_end_process(environments[task]);
         assert(ws63_native_iob_schedule_status(&token,&status)==AUDIO_OK && status.native_end_seen && !status.native_destroyed);
         assert(evt_task_gle_iob_destory(task)==0);
         assert(ws63_native_iob_schedule_release(&token)==AUDIO_E_BUSY);lm[task]=0;
@@ -1380,6 +1401,7 @@ static void schedule_lease_model(void)
     /* Absence alone after a failed destructor cannot manufacture quiet. */
     lease_setup(&task,&token,&view);ws63_native_schedule_request request={160,1640,4,20,1500000};uint8_t retained=0;
     scheduler_probe=1;assert(ws63_native_iob_schedule_publish(&token,&view,&request,lease_check,&task,&retained)==AUDIO_OK && retained);
+    uint8_t end_info[12]={0};assert(evt_task_gle_iob_evt_cbk(environments[task],end_info)==0);
     evt_task_gle_iob_end_process(environments[task]);
     destroy_result=7;assert(evt_task_gle_iob_destory(task)==7);active[task]=lm[task]=0;
     assert(ws63_native_iob_schedule_release(&token)==AUDIO_E_BUSY);destroy_result=0;
@@ -1398,8 +1420,85 @@ static void schedule_lease_model(void)
     assert(ws63_native_iob_schedule_refresh(&token,&frozen)==AUDIO_E_STATE && frozen.environment==view.environment && frozen.event==view.event);
 }
 #endif
+#ifdef WS63_AUDIO_EVENT_FENCE_TEST
+static ws63_native_iob_build event_reference_setup(void)
+{
+    reset();requested.map_valid=requested.follow_parent=1;requested.role=0;
+    memset(requested.sed_map,0xff,10);requested.sed_map[9]=15;
+    ws63_native_iob_build b;assert(ws63_native_iob_start_configured(input,&requested,&b)==AUDIO_OK);
+    wr16(environments[b.handle],b.handle);eeq_model=1;map_result=AUDIO_OK;
+    selected=(ws63_event_map){.revision=1,.instant=800,.reference_sequence=12,.reference_age_us=100,.remote_begin={999,20}};
+    memcpy(selected.sed_map,requested.sed_map,10);return b;
+}
+static void event_reference_program(uint16_t handle,uint64_t ordinal,int cancel)
+{
+    uint8_t info[12]={0};wr32(info,(uint32_t)(1000+ordinal*160)&AUDIO_RADIO_MASK);
+    wr16(info+8,(uint16_t)ordinal);wr16(info+10,20);
+    expected_begin=(rd32(info)-1u)&AUDIO_RADIO_MASK;expected_fine=20;in_irq=1;
+    int r=cancel?evt_task_gle_iob_cancel_cbk(environments[handle],info):evt_task_gle_iob_start_cbk(environments[handle],info);
+    assert(!r);in_irq=0;
+}
+static int event_reference_end(uint16_t handle,uint16_t event,unsigned kind)
+{
+    uint8_t info[12]={0};wr16(info+8,event);in_irq=1;
+    int r=kind==WS63_EVENT_NORMAL?evt_task_gle_iob_evt_cbk(environments[handle],info):
+        kind==WS63_EVENT_LATE?evt_task_gle_iob_late_cbk(environments[handle],info):evt_task_gle_iob_sket_cbk(environments[handle],info);
+    in_irq=0;return r;
+}
+static void event_reference_model(void)
+{
+    ws63_native_iob_build b=event_reference_setup();uint16_t h=b.handle;uint32_t install=b.map_installation;
+    ws63_native_event_fence f;
+    assert(ws63_native_iob_events_retired(h,9,install,0)==AUDIO_E_BUSY);
+    event_reference_program(h,0,0);assert(ws63_native_iob_events_retired(h,9,install,0)==AUDIO_E_BUSY);
+    event_reference_program(h,1,0);assert(!event_reference_end(h,1,WS63_EVENT_LATE));
+    assert(ws63_native_iob_events_retired(h,9,install,1)==AUDIO_E_BUSY);
+    assert(!event_reference_end(h,0,WS63_EVENT_NORMAL));
+    assert(ws63_native_iob_events_retired(h,9,install,1)==AUDIO_OK);
+    event_reference_program(h,2,1);event_reference_program(h,3,0);
+    assert(ws63_native_iob_events_retired(h,9,install,2)==AUDIO_OK);
+    assert(ws63_native_iob_events_retired(h,9,install,3)==AUDIO_E_BUSY);
+    assert(!event_reference_end(h,3,WS63_EVENT_SKIPPED));
+    assert(ws63_native_iob_events_retired(h,9,install,3)==AUDIO_OK && eeq_calls==3);
+    assert(ws63_native_iob_events_read(h,9,install,&f)==AUDIO_OK && f.next_group==4 && f.settled_before==4 &&
+        f.normal==1 && f.late==1 && f.skipped==1 && f.cancelled==1 && !f.fault);
+    task_id=16;assert(ws63_native_iob_events_retired(h,9,install,3)==AUDIO_E_CONTEXT);task_id=15;
+    in_irq=1;assert(ws63_native_iob_events_read(h,9,install,&f)==AUDIO_E_CONTEXT);in_irq=0;
+    assert(ws63_native_iob_events_retired(h,10,install,3)==AUDIO_E_STALE);
+    assert(ws63_native_iob_events_retired(h,9,install+1,3)==AUDIO_E_STALE);
+    assert(!event_reference_end(h,3,WS63_EVENT_NORMAL)); /* Native still forwarded. */
+    assert(ws63_native_iob_events_retired(h,9,install,3)==AUDIO_E_STALE);stop(h);
+    assert(ws63_native_iob_events_retired(h,9,install,3)==AUDIO_E_STATE);
+    assert(ws63_native_iob_events_read(h,9,install,&f)==AUDIO_OK && f.fault==AUDIO_E_STALE);
+
+    b=event_reference_setup();h=b.handle;install=b.map_installation;
+    for(uint64_t i=0;i<70000;i++) {
+        event_reference_program(h,i,0);assert(!event_reference_end(h,(uint16_t)i,WS63_EVENT_NORMAL));
+        assert(ws63_native_iob_events_retired(h,9,install,i)==AUDIO_OK);
+    }
+    assert(ws63_native_iob_events_read(h,9,install,&f)==AUDIO_OK && f.settled_before==70000 && !f.fault);
+    uint8_t info[12]={0};ws63_iob_event_token old=ws63_native_iob_event_enter(environments[h],info,WS63_EVENT_NORMAL);
+    stop(h);next_id=h;ws63_native_iob_build next;assert(ws63_native_iob_start_configured(input,&requested,&next)==AUDIO_OK);
+    ws63_native_iob_event_leave(&old,0);
+    assert(ws63_native_iob_events_read(h,9,next.map_installation,&f)==AUDIO_OK && !f.next_group && !f.fault);
+    stop(h);
+    for(unsigned bad=0;bad<3;bad++) {
+        b=event_reference_setup();h=b.handle;event_reference_program(h,0,0);
+        if(bad==0)eeq_result=-7;
+        else if(bad==1)eeq_bad_count=1;
+        else eeq_bad_count=2;
+        assert(event_reference_end(h,0,WS63_EVENT_NORMAL)==(bad==0?-7:0));
+        assert(ws63_native_iob_events_retired(h,9,b.map_installation,0)==AUDIO_E_DATA);
+        stop(h);
+    }
+}
+#endif
 int main(void)
 {
+#ifdef WS63_AUDIO_EVENT_FENCE_TEST
+    event_reference_model();
+    return 0;
+#endif
 #ifdef WS63_AUDIO_SCHEDULER_LEASE_TEST
     schedule_lease_model();
     return 0;

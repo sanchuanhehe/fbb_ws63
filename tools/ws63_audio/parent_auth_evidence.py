@@ -382,13 +382,28 @@ def linked_secure_pcm(disassembly,build=None):
     from relay_budget_evidence import linked_channel_edge
     paths={label:linked_channel_edge(disassembly,target,build) for label,target in
         (('live_budget','ws63_native_iob_translate_owned'),('owned_constructor','ws63_native_iob_start_owned'))}
+    workspace=linked_channel_edge(disassembly,'ws63_native_iob_start_into',build)
+    if workspace['pass_']:
+        # The one-workspace constructor moved live translation inside the
+        # actual called installer. Require BOTH edges, never merely its symbol
+        # or an uncalled legacy start_owned wrapper which also remains linked.
+        from stack_audit import instructions
+        constructors=[code for name,code in bodies if name=='ws63_native_iob_start_into']
+        def called(target):
+            return len(constructors)==1 and sum(op in ('j','j16','jal','jal16','call','tail') and
+                bool(re.search(r'<'+re.escape(target)+r'>$',arg)) for _,op,arg in instructions(constructors[0]))==1
+        checks['constructor_budget']=called('ws63_native_iob_translate_owned')
+        checks['constructor_installer']=called('ws63_native_iob_start_configured')
+        paths['owned_constructor']=workspace
+        paths['live_budget']=dict(pass_=workspace['pass_'] and checks['constructor_budget'],
+            channel=workspace,constructor='ws63_native_iob_start_into',scope='called workspace -> actual live translation edge')
     checks.update({label:path['pass_'] for label,path in paths.items()})
     prepare=[code for name,code in bodies if name=='audio_service_session_parent_prepare']
     checks['no_unimplemented_protected_parent_update']=(len(prepare)==1 and
         '<ws63_parent_update_begin>' not in prepare[0] and '<ws63_parent_crypto_ready>' in prepare[0])
     if not all(checks.values()):raise RuntimeError('Secure PCM path link audit failed: '+repr(checks))
     return {'scope':'real linked secure candidate path only; no RF/MIC/PCM acceptance',
-            'checks':checks,'channel_paths':paths,'full_acceptance':False}
+            'checks':checks,'channel_paths':paths,'workspace_constructor':workspace['pass_'],'full_acceptance':False}
 
 
 def linked_identity_cache(assembly,build):

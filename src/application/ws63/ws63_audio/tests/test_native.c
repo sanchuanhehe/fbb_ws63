@@ -1,4 +1,5 @@
 #include "ws63_native_iob.h"
+#include "ws63_native_iob_config.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -74,6 +75,10 @@ static void trace_original(void *task,const void *info)
 }
 int native_evt_task_gle_iob_evt_cbk(void *task,const void *info)
 { ++trace_native_calls[0];trace_original(task,info);return 91; }
+ws63_iob_event_token ws63_native_iob_event_enter(void *task,const void *info,unsigned kind)
+{ (void)task;(void)info;assert(kind==WS63_EVENT_NORMAL);return (ws63_iob_event_token){0}; }
+void ws63_native_iob_event_leave(const ws63_iob_event_token *token,int result)
+{ assert(token && !token->environment && result==91); }
 int native_evt_task_gle_iob_rx_cbk(void *task,const void *info)
 { ++trace_native_calls[1];trace_original(task,info);return 92; }
 int native_evt_task_gle_iob_isr_cbk(uint8_t event,void *task,const void *info)

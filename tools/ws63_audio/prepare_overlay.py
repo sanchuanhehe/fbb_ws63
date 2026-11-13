@@ -186,7 +186,8 @@ IOB_CONFIG_ALIASES = {
         'evt_task_gle_iob_init_sed', 'evt_task_gle_iob_update_sed',
         'evt_task_gle_iob_init_link_param', 'evt_task_gle_iob_create_es_task', 'evt_task_gle_iob_start_cbk',
         'evt_task_gle_iob_destory', 'evt_task_gle_iob_env_deinit',
-        'evt_task_gle_iob_judge_flush', 'evt_task_gle_iob_cancel_cbk', 'evt_task_gle_iob_end_process'],
+        'evt_task_gle_iob_judge_flush', 'evt_task_gle_iob_cancel_cbk', 'evt_task_gle_iob_end_process',
+        'evt_task_gle_iob_evt_cbk','evt_task_gle_iob_late_cbk','evt_task_gle_iob_sket_cbk'],
 }
 
 
@@ -236,7 +237,9 @@ def prepare(out, standard_llcp=False, native_config=False, parent_crypto=False,r
     aliases = {name:list(symbols) for name,symbols in llcp_aliases.items()}
     if native_config:
         for name,symbols in IOB_CONFIG_ALIASES.items(): aliases.setdefault(name,[]).extend(symbols)
-    event_aliases=['evt_task_gle_iob_evt_cbk','evt_task_gle_iob_rx_cbk','evt_task_gle_iob_isr_cbk'] if rx_event_observation else []
+    event_aliases=[]
+    if rx_event_observation:
+        event_aliases=([] if native_config else ['evt_task_gle_iob_evt_cbk'])+['evt_task_gle_iob_rx_cbk','evt_task_gle_iob_isr_cbk']
     if event_aliases:aliases.setdefault('evt_task_gle_iob.c.obj',[]).extend(event_aliases)
     if parent_crypto:
         aliases.setdefault('lm_gle_acb_srv_enc.c.obj',[]).append('lm_gle_acb_set_iv')
