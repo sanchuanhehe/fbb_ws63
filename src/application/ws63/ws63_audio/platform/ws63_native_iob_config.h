@@ -81,6 +81,27 @@ audio_result ws63_native_iob_reap_configured(uint16_t handle,uint32_t generation
 /* Requires this exact owned secure installation; safe for bounded ISR checks. */
 audio_result ws63_native_iob_secure(uint16_t handle,uint32_t generation);
 
+/* Actual original-schedule cursor for the future0x25/26 installer. No clock
+ * division, RX/PDU-derived ordinal, synthetic first callback or installation
+ * success. The pinned scheduler starts callback counter0; every completed
+ * START/CANCEL must be consecutive with native step1. Missing/duplicate calls
+ * invalidate this cursor without changing the existing native media result.
+ * next_group is the next not-yet-processed OLD group, not the last started
+ * group's RX time or an application SDU sequence. Native39-bit tx_counter is
+ * separately named and MUST NOT be substituted for next_group.
+ * Exact construction installation + parent generation and constructing Host
+ * task required. BUSY before first completion/during callback, STATE after
+ * retirement/stop, STALE on identity mismatch; failures leave out unchanged.
+ * Initial schedule only: no live update/revision/readback is claimed here. */
+typedef struct {
+    uint64_t next_group,tx_counter;
+    uint32_t generation,installation,crypto_epoch;
+    uint16_t handle,parent_acb,next_event;
+    uint8_t role;
+} ws63_iob_schedule_position;
+audio_result ws63_native_iob_schedule_position(uint16_t handle,uint32_t generation,
+    uint32_t installation,ws63_iob_schedule_position *out);
+
 /* Bounded task readback, no secret material. Counters/last registers survive
  * retirement until slot reuse; generation is checked. Checked before/after
  * native START, never an application callback or proof of peer delivery. */

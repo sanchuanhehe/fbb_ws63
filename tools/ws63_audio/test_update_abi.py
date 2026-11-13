@@ -1,7 +1,7 @@
 """Instruction-witness detector tests, not a native update implementation."""
 import struct
 import unittest
-from audit_iob_abi import update_reference_contract
+from audit_iob_abi import update_reference_contract, schedule_position_contract
 
 
 def fixture():
@@ -27,6 +27,30 @@ class UpdateAbi(unittest.TestCase):
                 (4,'26(s0)','24(s0)'),(4,'36(s0)','38(s0)'),(5,'150(a0)','148(a0)'),(5,'164(s1)','166(s1)')):
             args=fixture();args[index]=args[index].replace(old,new)
             with self.assertRaises(ValueError):update_reference_contract(*args)
+
+
+class ScheduleSourceAbi(unittest.TestCase):
+    @staticmethod
+    def fixture():
+        return ['68: 4605 li a2,1\n6a: 02c408a3 sb a2,49(s0)\n',
+            '139d78: 4681 li a3,0\n139d8c: 00d91c23 sh a3,24(s2)\n',
+            '139efa: 2d9e lhu a5,24(a1)\n139efc: a51e sh a5,8(a0)\n139ef2: 2dbe lhu a5,26(a1)\n139ef4: a53e sh a5,10(a0)\n',
+            '10: 00895703 lhu a4,8(s2)\n2c: 08e51b23 sh a4,150(a0)\n',
+            '36: 241e lhu a5,8(s0)\n3c: 08f49b23 sh a5,150(s1)\n54: 0314c703 lbu a4,49(s1)\n5c: 0af49223 sh a5,164(s1)\n',
+            '32643e: 979fd0ef jal ra,323db6 <evt_sched_insert_task>\n',
+            '323dfa: 70315f7b jal16 139cfc <es_init_elt_by_param>\n']
+
+    def test_complete_pinned_counter_chain(self):
+        self.assertTrue(all(schedule_position_contract(*self.fixture()).values()))
+
+    def test_no_timestamp_or_data_substitute(self):
+        for i,old,new in ((0,'li a2,1','li a2,2'),(0,'49(s0)','48(s0)'),
+                (1,'li a3,0','li a3,1'),(1,'24(s2)','26(s2)'),
+                (2,'24(a1)','26(a1)'),(2,'8(a0)','10(a0)'),(2,'26(a1)','24(a1)'),
+                (3,'150(a0)','148(a0)'),(4,'150(s1)','148(s1)'),(4,'164(s1)','162(s1)'),
+                (5,'jal ra,','word ra,'),(6,'jal16','word'),(6,'139cfc','139dd4')):
+            args=self.fixture();args[i]=args[i].replace(old,new)
+            with self.subTest(i=i,new=new),self.assertRaises(ValueError):schedule_position_contract(*args)
 
 
 if __name__=='__main__':unittest.main()

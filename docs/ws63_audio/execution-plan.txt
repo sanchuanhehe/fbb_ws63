@@ -3331,3 +3331,16 @@ observation.md、default-zero-hardware-review-r3.json和hardware-evidence索引�
 本小里程碑收束，继续正常native0x25/0x26安装/readback、AUTO、安全/恢复/普通
 SLE及全M0～M5；后续实验可沿用有界补零观测，不把自然复现作为新的长期屏障。
 未改变缓存/r1/2ms/credit/无线时隙；低时延新版目标仍有效，60ms只作对照。
+
+b5999079接续原生更新后端：先复用已完成update owner/token，新增实际旧组位置
+接口，ROM scheduler node24=0→callback8及真实ELF创建链已核对，不以fine字段、
+RX或payload counter猜ordinal。START/CANCEL连续推进uint64，16bit回绕、前向缺口
+后拒绝推断、parent/installation/Host隔离、stop/失效及同handle复用由真实config
+源码模型覆盖。415/416 ASan+UBSan、17工具、两SDK通过，319输入同源；原r1测试
+触发原同步watch、SDK辅助argv及静态output路径错误均保留。可写SRAM+32B，非
+SRAM+338B，选定OPEN2816及START208/CANCEL48入口不变，非全程序峰值/时延界。
+没有新硬件，getter当前未有生产update调用而被GC，cursor推进已链接；不将此
+接口称0x25/26或AUTO通过。详iob-update-owner.md、iob-schedule-position软件证据。
+下一直接接choose/resolve与有效事件arm/readback/旧资源fence，核实scheduler域及
+安全identity连续，再接service/planner。完整M0～M5/低时延/AUTO/安全恢复SLE长测
+保持ACTIVE；不得重新进入无限观察器调优，或调用空set_param/初始化冒充更新。

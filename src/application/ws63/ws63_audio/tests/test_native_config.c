@@ -41,6 +41,7 @@ void ws63_native_iob_retire(uint16_t id) { assert(id<8);rx_retired[id]=1; }
 void ws63_native_iob_retire_all(void) { ++rx_retired_all; }
 static unsigned event_starts,map_queries,map_faults;
 static uint64_t local_us=1000000;
+static long task_id=15;
 uint64_t uapi_tcxo_get_us(void) { return local_us; }
 static int formal_live=1;
 int ws63_native_iob_tx_live(uint16_t id,uint32_t generation)
@@ -160,7 +161,7 @@ void __wrap_encrypt_set_ccmctr_session_key(unsigned,uint16_t,const uint8_t *);
 unsigned int osal_irq_lock(void) { unsigned k=irq;irq++;return k; }
 void osal_irq_restore(unsigned int key) { assert(irq==key+1);irq=key; }
 int osal_in_interrupt(void) { return (int)in_irq; }
-long osal_get_current_tid(void) { return 15; }
+long osal_get_current_tid(void) { return task_id; }
 void osal_kthread_lock(void) { task_lock++; }
 void osal_kthread_unlock(void) { assert(task_lock);task_lock--; }
 void *evt_task_comm_env_get(uint16_t id) { return id<8 && active[id] ? environments[id] : NULL; }
@@ -291,6 +292,7 @@ int lm_gle_iob_start_master(uint16_t *id,void *p) { return start(id,p,0); }
 int lm_gle_iob_start_slave(uint16_t *id,void *p) { return start(id,p,1); }
 static void reset(void)
 {
+    task_id=15;
     evt_task_gle_iob_env_deinit(); memset(lm,0,sizeof(lm));memset(ws63_test_em,0,sizeof(ws63_test_em));
     next_id=1;failure=corrupt=nested=0;expected_native_status=0;g_em_size=sizeof(ws63_test_em);
     assert(!irq && !task_lock);
@@ -1128,8 +1130,67 @@ static void psk_installation(void)
     reset();puts("PSK4M constructor and runtime corruption gates: MODEL ONLY");
 }
 #endif
+static void schedule_position(void)
+{
+    for(uint8_t role=0;role<2;role++) {
+        reset();requested.map_valid=requested.follow_parent=1;requested.role=role;
+        memset(requested.sed_map,0xff,10);requested.sed_map[9]=15;
+        ws63_native_iob_build build;
+        assert(ws63_native_iob_start_configured(input,&requested,&build)==AUDIO_OK);
+        uint16_t task=build.handle;uint32_t installation=build.map_installation;
+        ws63_iob_schedule_position p,canary;memset(&canary,0xa5,sizeof(canary));p=canary;
+        assert(ws63_native_iob_schedule_position(task,9,installation,&p)==AUDIO_E_BUSY && !memcmp(&p,&canary,sizeof(p)));
+        assert(ws63_native_iob_schedule_position(task,10,installation,&p)==AUDIO_E_STALE && !memcmp(&p,&canary,sizeof(p)));
+        assert(ws63_native_iob_schedule_position(task,9,installation+1,&p)==AUDIO_E_STALE);
+        assert(ws63_native_iob_schedule_position(task,9,0,&p)==AUDIO_E_ARGUMENT);
+        task_id=16;assert(ws63_native_iob_schedule_position(task,9,installation,&p)==AUDIO_E_CONTEXT);task_id=15;
+        in_irq=1;assert(ws63_native_iob_schedule_position(task,9,installation,&p)==AUDIO_E_CONTEXT);in_irq=0;
+        uint8_t info[12]={0};wr32(info,1000);wr16(info+10,20);
+        expected_begin=999;expected_fine=20;map_result=AUDIO_OK;
+        selected=(ws63_event_map){.revision=1,.instant=800,.reference_sequence=12,
+            .reference_age_us=100,.remote_begin={999,20}};
+        memcpy(selected.sed_map,requested.sed_map,10);
+        in_irq=1;assert(evt_task_gle_iob_start_cbk(&task,info)==0);in_irq=0;
+        assert(ws63_native_iob_schedule_position(task,9,installation,&p)==AUDIO_OK && p.next_group==1 &&
+            p.next_event==1 && p.tx_counter==1 && p.parent_acb==0 && p.role==role && p.generation==9 &&
+            p.installation==installation && !p.crypto_epoch);
+        /* Cancellation counts too. Local/coarse timestamps deliberately wrap
+         * and jump; they are NOT an ordinal source. Native callback counter
+         * wraps16 bits, distinct from the separately carried39-bit identity. */
+        for(unsigned n=1;n<=65536;n++) {
+            wr16(info+8,(uint16_t)n);wr32(info,n&1u?AUDIO_RADIO_MASK:0u);
+            in_irq=1;assert(evt_task_gle_iob_cancel_cbk(&task,info)==0);in_irq=0;
+            if(n==65535 || n==65536) {
+                assert(ws63_native_iob_schedule_position(task,9,installation,&p)==AUDIO_OK &&
+                    p.next_group==(uint64_t)n+1u && p.next_event==(uint16_t)(n+1u) && p.tx_counter==(uint64_t)n+1u);
+            }
+        }
+        wr32(environments[task]+80,1);p=canary;
+        assert(ws63_native_iob_schedule_position(task,9,installation,&p)==AUDIO_E_STATE && !memcmp(&p,&canary,sizeof(p)));
+        wr32(environments[task]+80,0);formal_live=0;
+        assert(ws63_native_iob_schedule_position(task,9,installation,&p)==AUDIO_E_STATE);formal_live=1;
+        wr32(environments[task]+100,161);
+        assert(ws63_native_iob_schedule_position(task,9,installation,&p)==AUDIO_E_DATA);wr32(environments[task]+100,160);
+        /* Skip one callback: supervision accepts a forward gap, but an exact
+         * original-schedule cursor must not guess the missing native work.
+         * Original cancellation/retirement continues unchanged. */
+        unsigned calls=cancel_calls;wr16(info+8,2);
+        in_irq=1;assert(evt_task_gle_iob_cancel_cbk(&task,info)==0 && cancel_calls==calls+1);in_irq=0;
+        assert(ws63_native_iob_schedule_position(task,9,installation,&p)==AUDIO_E_STALE && !memcmp(&p,&canary,sizeof(p)));
+        wr16(info+8,3);in_irq=1;assert(evt_task_gle_iob_cancel_cbk(&task,info)==0);in_irq=0;
+        assert(ws63_native_iob_schedule_position(task,9,installation,&p)==AUDIO_E_STALE);
+        stop(task);assert(ws63_native_iob_schedule_position(task,9,installation,&p)==AUDIO_E_STATE);
+        next_id=task;assert(ws63_native_iob_start_configured(input,&requested,&build)==AUDIO_OK);
+        assert(build.handle==task && build.map_installation!=installation);
+        assert(ws63_native_iob_schedule_position(task,9,installation,&p)==AUDIO_E_STALE);
+        assert(ws63_native_iob_schedule_position(task,9,build.map_installation,&p)==AUDIO_E_BUSY);
+        stop(task);
+    }
+    reset();expected_begin=999;expected_fine=20;
+}
 int main(void)
 {
+    schedule_position();
 #ifdef WS63_AUDIO_PCM_PSK4M
     psk_installation();
 #endif

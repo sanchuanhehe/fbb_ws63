@@ -116,3 +116,92 @@ SDK用各driver-command.json的实际argv换新目录串行重现（sle-control.
 快照，正常OPEN已接入，详llcp-tx-identity.md。peer reject只有RX时的候选关联，不能
 冒充本owner的精确REJECT token；实际更新的拒绝适配和原子生效后端仍未完成。软件
 模型/构建不当作两板0x25/26或业务AUTO。旧失败与整体goal ACTIVE保持。
+
+## 2026-11-13 原生旧调度组位置：从真实callback连续推进
+
+先核对HEAD b5999079和无关工作区，确认六轮PCM及全部构建终止，才继续实现。
+此前native token已完成，不重复该工作。本节补实际更新后端的一项必要输入，
+不是另一个补零观察器：ws63_native_iob_schedule_position提供构造实例拥有的真实
+旧组位置，供后续choose/resolve/安装屏障消费，无日志、计时、PCM队列或成功开关。
+原set_param空实现、arm/readback/retired及service绑定缺口仍未被此接口替代。
+
+### 本机直接证据
+
+原库与ROM SHA仍为上文固定版本。新增audit_iob_abi --schedule-position-only，
+还要求实际ELF导出的es_init_elt_by_param=0x139cfc、es_set_cbk_param=0x139eee。
+abi-iob-schedule-source-20261113-r1/result.json保存实际argv、原始对象/函数、SHA
+及九项指令witness，底层对象SHA仍4413bd86...9fef6a。关键链：
+
+| 位置 | 直接行为 | 用途/边界 |
+|---|---|---|
+| create_es_task+0x68/+0x6a | 原生写env49=1 | 此接入仅支持step1；不是组内NSE或SDU数 |
+| 实际ELF task_start→insert_task→ROM initializer | 真正创建该调度节点 | 不从函数名或单独寄存器快照猜来源 |
+| ROM0x139d78/0x139d8c | a3=0，写node24 | 构造实例的callback counter从0开始 |
+| ROM0x139efa/0x139efc | node24→event_info+8 | 此字段独立于细时间；node26→event_info+10 |
+| START+0x10/+0x2c；CANCEL+0x36/+0x3c | 保存实际callback event到env150 | START与取消都属于调度序列，取消不能漏算 |
+| 原native及既有counter_finish | env164低16及env232进位独立维护 | 39bit身份另外命名，不拿它替代旧组ordinal |
+
+手工初查曾误找evt_task_comm.c.obj中的task_start，实际在ELF另一对象；部分产物及
+事后错误说明保留在abi-iob-schedule-20261113-r1（不是原stdout文件）。正式工具
+改为提取实际链接函数，
+不是假造该对象含此函数。证据中parameters+84经init写env72，是fine字段，不能
+当作初始event。ROM initializer另有按type选30/27bit掩码的分支：本接口不换算
+时钟，不能据此批准把标准instant直接写入scheduler。原子更新仍须单独核查域。
+
+### 实现与所有权
+
+每个既有binding增加有界cursor，无堆/新任务。构造实例从0开始，在原START与
+CANCEL前检查实际event是否等于下一组低16bit，原处理及既有counter复核结束后
+才递增uint64 next_group。时间戳跳变/回绕不参与ordinal计算；缺失、重复、step
+变化或原native失败会使cursor不可用于更新，不猜漏掉的组，也不改原媒体返回值。
+发生原同步/安全故障时仍走原故障路径。本模块不报告空口结果或应用交付。
+
+任务读取要求构造Host、parent generation、handle及唯一map installation完全
+匹配；初次回调前/处理中BUSY，停止、父/子失效或退休STATE，旧实例STALE。失败
+不写输出。返回next_group是下一个尚未处理的旧组，不是最后组接收时刻；另返回
+独立tx_counter/crypto_epoch，仅为既有本机身份值，不证明更新后的nonce连续。
+START/CANCEL返回后的旧回调写入还增加installation复核，不能只靠同父generation
+在同handle复用后推进新cursor。已有整段map屏障、原资源退休和同步逻辑保持。
+
+这仍是初始schedule接口：没有修订current/revision，没有把同一数值跨新旧时间轴
+复用。后续后端必须绑定已接受wire，验证同步/时间/父图/租约/安全，并在真实生效
+后记录新revision基准；本接口返回OK不能替代这些条件。未注册生产更新ops，getter
+在当前PCM最终ELF被GC；START/CANCEL中的cursor推进确实链接。没有虚构运行期更新。
+
+### 实际验证与开销
+
+- host-iob-schedule-position-20261113-r2：415/415；pool-r2：416/416，ASan+UBSan。
+  真实config源码模型覆盖两角色、START接续65536次CANCEL、16bit回绕、独立39bit
+  carry、乱跳/回绕时间戳、前向缺口后永久拒绝推断、错误任务/IRQ、stop/失效、
+  旧generation/installation及同handle重建。未计为真实无线运行或65536次启停。
+- r1重复counter反例先被既有同步watch拒绝，8项失败、legacy通过；源码/日志保留。
+  r2改为watch允许的前向缺口，验证cursor额外拒绝且原native取消确实执行；没有
+  放宽生产同步检查。17项工具测试通过，包括旧更新/TX证据及新链路变异反例。
+- 两SDK build-iob-schedule-position-node{1,2}-20261113-r1成功，319项组件输入与两
+  模型逐字节相同。签名SHA：node1
+  18dba5ad84507a4728546c44d11845d01cafd480d2b397b73c90ac56c64e69cc；node2
+  5ecc1d180f08b2a92b4a71a9a6ae1426e390da6a41041c24562558691d1a49dd。
+- 对比同源前默认320B配置，组件SRAM输入105362→105394B，可写105334→105366B，
+  各+32B；非SRAM输入+338B另列。selected OPEN仍2816B，START208/CANCEL48B入口帧
+  不变，group_begin/group_finish为0B入口叶函数；不是全栈/整机/堆/EM/WCET上界。
+  getter未在最终ELF保留，不能把它的运行开销说成已实测。
+- SDK辅助编排r1把driver_command对象当数组，在启动SDK前失败；r2使用argv后两份
+  成功。静态工具首轮output缺artifacts前缀而在解析时拒绝；正确路径重跑通过。
+  原失败日志均保留，不算SDK失败镜像或设备操作。
+
+本阶段没有烧录/复位、新硬件更新或PCM结果。最近实板仍为5981的六轮有限对照；
+原ea9/PCM FAIL、TX UNCONFIRMED、历史补零及完整M0～M5继续保持。复现：
+
+```sh
+python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize --temporary-build
+python3 tools/ws63_audio/test_host.py NEW_POOL --sanitize --pool-1440 --temporary-build
+python3 tools/ws63_audio/audit_iob_abi.py NEW_ABI --schedule-position-only \
+  --rom SAVED_ROM --layout-elf ACTUAL_ELF
+PYTHONPATH=tools/ws63_audio python3 -m unittest test_update_abi test_tx_acceptance_evidence
+```
+
+SDK实际argv见iob-schedule-position-build-commands-r2.json，换新目录串行重现；上述
+工具均不访问设备。源码/模型/失败/SDK/ABI/静态审计与命令封存在
+iob-schedule-position-software-evidence-20261113-r1/index.json及verification.json。
+下一步直接消费此位置完成choose/resolve、精确token控制及真正的有效事件arm/
+readback/旧资源退休，再接service/planner；不拿新增getter替代0x25/26硬件切换。

@@ -12,6 +12,61 @@ from prepare_overlay import LIB, PIN, ROOT, TOOL, HOST_LIB, HOST_PIN
 from provenance import repository_state
 
 
+def schedule_position_contract(create,initial,callback,start,cancel,task,insert):
+    """Pinned actual function bodies, not a timestamp/counter equivalence."""
+    def instruction(value,address,operation):
+        return bool(re.search(r'^\s*'+address+r':\s+[0-9a-f ]+\s+'+operation+r'\s*$',value,re.M))
+    checks={
+        'native_step_one':instruction(create,'68',r'li\s+a2,1') and instruction(create,'6a',r'sb\s+a2,49\(s0\)'),
+        'initial_callback_counter_zero':instruction(initial,'139d78',r'li\s+a3,0') and instruction(initial,'139d8c',r'sh\s+a3,24\(s2\)'),
+        'callback_counter_source':instruction(callback,'139efa',r'lhu\s+a5,24\(a1\)') and instruction(callback,'139efc',r'sh\s+a5,8\(a0\)'),
+        'callback_fine_is_separate':instruction(callback,'139ef2',r'lhu\s+a5,26\(a1\)') and instruction(callback,'139ef4',r'sh\s+a5,10\(a0\)'),
+        'start_records_event':instruction(start,'10',r'lhu\s+a4,8\(s2\)') and instruction(start,'2c',r'sh\s+a4,150\(a0\)'),
+        'cancel_records_event':instruction(cancel,'36',r'lhu\s+a5,8\(s0\)') and instruction(cancel,'3c',r'sh\s+a5,150\(s1\)'),
+        'cancel_advances_native_counter':instruction(cancel,'54',r'lbu\s+a4,49\(s1\)') and instruction(cancel,'5c',r'sh\s+a5,164\(s1\)'),
+        'actual_task_to_scheduler':bool(re.search(r'\bjal\s+ra,[0-9a-f]+ <evt_sched_insert_task>',task)),
+        'actual_scheduler_to_rom_initializer':bool(re.search(r'\bjal16\s+139cfc <es_init_elt_by_param>',insert)),
+    }
+    if not all(checks.values()):raise ValueError('pinned schedule position source changed: '+repr(checks))
+    return checks
+
+
+def schedule_position_reference(args,out):
+    rom=args.rom.read_bytes();rom_pin='22d92fbba1a7a7333a6fc4a8e1f38b791c06ec3b495e5dc8734bfb44575f39db'
+    if len(rom)!=0x4c000 or hashlib.sha256(rom).hexdigest()!=rom_pin:
+        raise ValueError('saved ROM changed; no schedule source output created')
+    out.mkdir(parents=True,exist_ok=False);commands=[]
+    def run(tool,*argv):
+        cmd=[str(TOOL/('riscv32-linux-musl-'+tool)),*map(str,argv)];commands.append(cmd)
+        return subprocess.check_output(cmd)
+    symbols=run('nm','-n',args.layout_elf).decode()
+    for name,address in (('es_init_elt_by_param','00139cfc'),('es_set_cbk_param','00139eee')):
+        if not re.search(r'^'+address+r' A '+name+r'$',symbols,re.M):raise ValueError('actual ELF ROM symbol changed: '+name)
+    (out/'symbols.txt').write_text(symbols)
+    obj=out/'evt_task_gle_iob.c.obj';obj.write_bytes(run('ar','p',LIB,obj.name));values=[]
+    for name in ('create_es_task','start_cbk','cancel_cbk'):
+        value=run('objdump','-dr','--section=.text.evt_task_gle_iob_'+name,obj)
+        (out/(name+'.asm')).write_bytes(value);values.append(value.decode())
+    for name,begin,end in (('initial',0x139cfc,0x139dd4),('callback',0x139eee,0x139f00)):
+        value=run('objdump','-D','-b','binary','-m','riscv:rv32','--adjust-vma=0x100000',
+            f'--start-address={begin}',f'--stop-address={end}',args.rom)
+        (out/(name+'-rom.asm')).write_bytes(value);values.append(value.decode())
+    for name in ('evt_task_comm_task_start','evt_sched_insert_task'):
+        value=run('objdump','-d','--disassemble='+name,args.layout_elf)
+        if ('<'+name+'>:').encode() not in value:raise ValueError('missing actual function: '+name)
+        (out/(name+'.elf.asm')).write_bytes(value);values.append(value.decode())
+    checks=schedule_position_contract(values[0],values[3],values[4],values[1],values[2],values[5],values[6])
+    (out/'audit_iob_abi.py').write_bytes(Path(__file__).read_bytes())
+    result=dict(scope='static original-schedule callback identity source; no live update/air/security/timing acceptance',
+        repository=repository_state(),commands=commands,checks=checks,
+        inputs={str(LIB):PIN,str(args.rom.resolve()):rom_pin,str(args.layout_elf.resolve()):hashlib.sha256(args.layout_elf.read_bytes()).hexdigest()},
+        interpretation='scheduler node24 starts0, copied to callback8; every START/CANCEL must be observed consecutively; native step1 only',
+        unknown=['effective-event install','scheduler timestamp domain conversion','old references fence','nonce/identity continuity across installation','actual readback'],
+        native_update_ready=False,full_acceptance=False,
+        outputs={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(out.iterdir()) if p.is_file()})
+    (out/'result.json').write_text(json.dumps(result,indent=2)+'\n');print(out)
+
+
 def update_reference_contract(stub,table,relocations,init,update,start):
     """Pinned local instruction/data witnesses; not an install ABI or fence."""
     entries=[event for event,_ in struct.iter_unpack('<II',table)] if len(table)==24 else []
@@ -285,11 +340,14 @@ def main():
     parser.add_argument('--tx-copy-only',action='store_true',help='one original ACB EM-write path and actual ROM/ELF memcpy chain; requires --rom and --layout-elf')
     parser.add_argument('--acb-object',type=Path,help='with --tx-copy-only: retained original ACB object, checked against one pinned archive member')
     parser.add_argument('--update-only',action='store_true',help='two pinned update/dispatch members and raw initializer/counter witnesses; no device or live install claim')
+    parser.add_argument('--schedule-position-only',action='store_true',help='pinned scheduler callback-counter origin/consumers; requires --rom and --layout-elf, no device access')
     parser.add_argument('--open-map-only',action='store_true',help='pinned map deferral and native saved-message ROM helpers; requires --rom, no device access')
     parser.add_argument('--initial-map-only',action='store_true',help='pinned no-op classifier and accepted-connection constructor witnesses; requires --rom, read-only')
     args = parser.parse_args()
     if Path(args.name).name != args.name or args.name in ('.', '..'):
         parser.error('new directory name required')
+    if args.schedule_position_only and (not args.rom or not args.layout_elf or any((args.high_rate,args.clock_only,args.tx_copy_only,args.update_only,args.open_map_only,args.initial_map_only,args.acb_object))):
+        parser.error('--schedule-position-only requires --rom/--layout-elf and excludes other modes')
     if args.initial_map_only and (not args.rom or args.layout_elf or args.high_rate or args.clock_only or args.tx_copy_only or args.update_only or args.open_map_only or args.acb_object):
         parser.error('--initial-map-only requires --rom and excludes other modes')
     if args.acb_object and not args.tx_copy_only:parser.error('--acb-object requires --tx-copy-only')
@@ -308,6 +366,8 @@ def main():
     if hashlib.sha256(LIB.read_bytes()).hexdigest() != PIN:
         raise RuntimeError('Controller changed; re-audit before interpreting tables')
     out = ROOT/'artifacts/ws63-audio'/args.name
+    if args.schedule_position_only:
+        schedule_position_reference(args,out);return
     if args.initial_map_only:
         initial_map_reference(out,args.rom);return
     if args.open_map_only:

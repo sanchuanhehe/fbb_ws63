@@ -1,3 +1,16 @@
+Original native group position for0x25/0x26 backend work
+-----------------------------------------------------
+audit_iob_abi.py NEW --schedule-position-only --rom SAVED_ROM --layout-elf ELF
+is read-only, never flashes/resets devices. Dependencies: Python3 and the local
+RISC-V ar/nm/objdump toolchain. Input: hash-pinned libbgtp/ROM and an actual ELF
+whose exported ROM symbols match. Output: new artifacts/ws63-audio/NEW with
+raw member, exact function/ROM excerpts, commands, hashes and result.json.
+Checks scheduler-node counter0 -> event_info+8 and original START/CANCEL paths;
+does not infer an SDU/nonce sequence, clock conversion or successful update.
+Unit detectors: PYTHONPATH=tools/ws63_audio python3 -m unittest test_update_abi
+The real cursor C integration is exercised by test_host.py (models, no RF).
+Runtime arm/readback/retirement and AUTO remain unimplemented; no success flag.
+
 Initial MAP preparation (declared policy1)
 ----------------------------------------
 Configured-channel binds can request one normal parent MAP procedure without
