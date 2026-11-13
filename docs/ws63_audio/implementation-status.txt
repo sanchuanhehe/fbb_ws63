@@ -5,7 +5,7 @@
 ws63-4mhz-adaptive-pcm-plan.md，不因下面的阶段结果缩小M0～M5或新版低时延/AUTO目标。
 
 最近实板组件源码5981bb612；父MAP运行修复2fa777b2，观察器身份修正ec0fed3b。
-当前源码另接入原生组位置及choose/resolve候选，尚未烧录；不归入既有实板结果。
+当前源码另接入原生组位置、choose/resolve及正常控制发送桥接，尚未烧录；不归入既有实板结果。
 以下区分父MAP阶段、其后PCM及新增观测，不以新短测追认旧FAIL。
 - 初始父map：10826351核对了分类相同不会产生自然transition。2fa777b2已补正常
   MAP准备：原FSM/分类/构造/0x13/ACK/effective流程，未固定图或编造timeline。
@@ -65,6 +65,11 @@ ws63-4mhz-adaptive-pcm-plan.md，不因下面的阶段结果缩小M0～M5或新�
   0x25/0x26实际安装及AUTO切换、恢复/异常回收、安全、普通SLE、角色长测和原M5
   指标。本版没有1h/24h、1000次软件启停、100次/角色恢复或已校准端到端时延通过。
   60ms缓存是对照，不代替新版10～20ms/5ms等待验证目标；第三方互通未计完成。
+- baf接续：update send/quiet及原token事件路由软件实现，owner sequence与传输
+  procedure分开；分配前后child guard/绝对期限、模糊拒绝清理与真实父退休均保留。
+  最终417/418 ASan+UBSan、112工具和四SDK通过，324输入同源；共享submit使镜像
+  改变，需新空ISO/PCM回归。组件SRAM不变、selected OPEN2816，非完整预算。
+  无生产update注册、native arm/readback或新实板结果；详iob-update-owner.md。
 
 以下为保留的日期化记录；它们不自动适用于当前候选。
 ----------------------------------------------------

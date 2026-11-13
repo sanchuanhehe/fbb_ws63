@@ -1,6 +1,7 @@
 #ifndef WS63_NATIVE_IOB_UPDATE_H
 #define WS63_NATIVE_IOB_UPDATE_H
 #include "ws63_native_channel.h"
+#include "audio_iob_update_owner.h"
 
 /* Private original-schedule selection backend for audio_iob_update_ops.
  * Explicit owner policy, NOT standard tolerances or supported radio modes.
@@ -16,6 +17,10 @@ typedef struct {
     uint32_t generation,epoch,installation,crypto_epoch;
     long task;
     uint8_t accepted[56],bound,busy;
+    ws63_llcp_tx_token control_token;
+    uint32_t control_sequence;
+    uint16_t control_opcode;
+    uint8_t control_owned,control_acked,needs_parent_close;
 } ws63_native_iob_update;
 
 /* Single initial schedule only (revision1). Zero-init storage; no rebind of a
@@ -34,4 +39,20 @@ audio_result ws63_native_iob_update_choose(void *,const audio_iob_wire *,uint32_
     uint8_t,audio_iob_wire *,uint64_t *);
 audio_result ws63_native_iob_update_resolve(void *,const audio_iob_wire *,uint32_t,
     const audio_iob_wire *,uint64_t *);
+/* Real control-transport callbacks for audio_iob_update_ops. send stores the
+ * owner's sequence separately from the transport's monotonic publication
+ * procedure. quiet safely releases only that exact lease after native ACK
+ * delivery/real parent retirement; neither callback reports ISO application.
+ * New send requires live child guard before/after native allocation. */
+audio_result ws63_native_iob_update_send(void *,uint16_t,const audio_iob_wire *,uint32_t,uint64_t);
+audio_result ws63_native_iob_update_control_quiet(void *);
+/* Called only from this parent's existing LLCP callback, not a second
+ * consumer. RX carries procedure0; ACK uses the stored original token/owner
+ * sequence. Opcode-only reject/UNKNOWN never becomes exact REJECT: ambiguous
+ * current response cancels fail-closed and requests parent cleanup. Stale
+ * tokens remain STALE. Caller must honor owner/needs_parent_close and handle
+ * other errors via normal fault cleanup. ACKs may drain after STOP/fault.
+ * No registration/default native arm/readback backend is provided here. */
+audio_result ws63_native_iob_update_control_event(ws63_native_iob_update *,audio_iob_update_owner *,
+    uint32_t,ws63_llcp_event,uint16_t,const audio_iob_wire *,audio_result,uint64_t,uint64_t);
 #endif

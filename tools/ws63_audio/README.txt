@@ -4760,3 +4760,17 @@ Default320B zero witnesses (explicit isolated profile):
   Build actually uses existing SDK/CMake/compiler; only serial_flash and
   control_campaign flash/reset devices. Contracts/results/limitations:
   docs/ws63_audio/default-zero-observation.md.
+
+Native ISO update control bridge (software foundation, default not registered):
+  Existing test_host.py NEW --sanitize --temporary-build [--pool-1440] runs
+  native_update_control_publication_and_owner_fences: real LLCP FSM publication,
+  stored token/owner-sequence mapping and cleanup, modeled channel/cursor and
+  explicitly unsupported arm. No RF/update/AUTO acceptance is implied.
+  Reuse build_audio.py with the manifest argv, stack_audit.py BUILD artifacts/NEW,
+  and verify_evidence.py build BUILD/manifest.json; dependencies unchanged.
+  No added CLI, device operation, queue or task. Only existing serial_flash.py
+  and control_campaign.py burn/reset the authorized devices during regressions.
+  Inputs: source/SDK and fixed model fixtures; outputs: retained commands,
+  snapshots, JUnit, SDK/ELF/map/hash and separate static reports under artifacts/.
+  Contract and exact commands/results: docs/ws63_audio/iob-update-owner.md and
+  llcp-tx-identity.md. Real native arm/readback/old-resource fence remain open.

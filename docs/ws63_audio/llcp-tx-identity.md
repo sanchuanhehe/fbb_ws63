@@ -106,3 +106,19 @@ serial_flash/control_campaign会在授权的两设备安全边界烧录/复位�
 封存纠正：r1在建立索引时把相对路径当作绝对路径处理而退出，未完成验证；
 保留r1目录及Traceback。r2统一resolve路径后另建索引，包含r1失败材料；不覆盖
 原始模型、构建或实验数据，也不收录自身仍写入的stdout日志。
+
+## 2026-11-13 更新传输桥接接续（尚未启用生产更新）
+
+ws63_native_llcp_send_update_owned只处理正常0x25/0x26，传输procedure在同一锁内
+从真实binding floor分配，不等同于update owner本地sequence。失败不消耗floor，
+不接管消息；分配前后有界child guard及最终TCXO期限仍执行。旧owned/legacy
+接口不改lease语义；新control_idle比tx_quiescent额外要求无lease、OPEN hold及
+入站队列。dead binding的实际FAULT回调允许读取generation-only快照，回调外
+仍拒绝；不能借此读取已销毁native对象。
+
+ws63_native_iob_update_control.c绑定保存的原token与owner sequence，RX不伪造
+procedure，弱拒绝不提升为精确REJECT，清理只释放自身租约。真实ACK字节/环境
+关联强度仍受上文已审计边界限制；没有宣称所有坏native生产者已被证明不存在。
+G/T实际LLCP消息链主机模型417/418、112工具及四SDK通过，默认未注册新桥接，
+实际Controller更新/回读与AUTO仍未实现。详iob-update-owner.md最新节的来源、
+源码、镜像SHA和完整软件证据，不能以提交接受或资源退休代替更新生效/对端交付。

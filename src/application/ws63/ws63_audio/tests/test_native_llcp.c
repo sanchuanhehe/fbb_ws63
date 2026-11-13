@@ -1,6 +1,15 @@
 #include "ws63_native_llcp.h"
 #include "ws63_native_map.h"
 #include "ws63_controller_clock.h"
+#ifdef WS63_AUDIO_UPDATE_CONTROL_TEST
+#include "ws63_native_iob_update.h"
+static ws63_native_iob_update bridge[2];
+static ws63_native_channel bridge_channel[2];
+static audio_iob_update_owner bridge_owner[2];
+static audio_iob_labels bridge_labels[2];
+static unsigned bridge_route,bridge_ack_checks,bridge_arms,stop_child_on_alloc;
+static audio_result bridge_event_result[2];
+#endif
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -140,6 +149,9 @@ void *fsm_msg_alloc(uint16_t n)
     assert(!irq && n<=59 && !allocated);if(fail_alloc)return NULL;
     if(allocation_move<0)clock_us-=(uint32_t)(-allocation_move);else clock_us+=(uint32_t)allocation_move;
     if(change_parent_on_alloc)host[0][1]=1;
+#ifdef WS63_AUDIO_UPDATE_CONTROL_TEST
+    if(stop_child_on_alloc)bridge_channel[0].stop_requested=1;
+#endif
     allocated=1;last_length=n;return packet;
 }
 void fsm_msg_buf_free(void *p)
@@ -159,6 +171,18 @@ static void cb(void *u,uint32_t gen,ws63_llcp_event event,uint16_t op,const audi
     assert(!irq && !locks && tid==15);++callbacks;last_result=r;last_generation=gen;
     assert(ws63_native_llcp_poll()==AUDIO_E_BUSY);
     if(v) last_value=*v;
+#ifdef WS63_AUDIO_UPDATE_CONTROL_TEST
+    if(bridge_route) {
+        unsigned i=(unsigned)(uintptr_t)u-1u;assert(i<2);
+        if(event==WS63_LLCP_TX_ACK) {
+            assert(ws63_native_iob_update_control_quiet(&bridge[i])==AUDIO_E_CONTEXT);
+            ws63_llcp_tx_token saved=bridge[i].control_token;++bridge[i].control_token.serial;
+            assert(ws63_native_iob_update_control_event(&bridge[i],&bridge_owner[i],gen,event,op,v,r,clock_us,900000)==AUDIO_E_STALE);
+            assert(!bridge_owner[i].acked);bridge[i].control_token=saved;++bridge_ack_checks;
+        }
+        bridge_event_result[i]=ws63_native_iob_update_control_event(&bridge[i],&bridge_owner[i],gen,event,op,v,r,clock_us,900000);
+    }
+#endif
     if(event!=WS63_LLCP_FAULT) {
         ws63_llcp_delivery d;
         assert(ws63_native_llcp_delivery((uint16_t)(uintptr_t)u,gen,&d)==AUDIO_OK && d.token.generation==gen && d.opcode==op);
@@ -994,6 +1018,180 @@ static void open_probe_before_cleanup(void)
     assert(ws63_native_llcp_open_probe(1,15,&out)==AUDIO_E_STATE && !memcmp(&out,&canary,sizeof(out)));
     assert(ws63_native_llcp_close(2)==AUDIO_OK);hide_native_peer=0;
 }
+static unsigned publication_guards,publication_fail_at;
+static uint64_t publication_clock_move;
+static audio_result publication_guard(void *user)
+{
+    assert(locks && !irq && tid==15 && user==&publication_guards);++publication_guards;
+    if(publication_guards==2)clock_us+=publication_clock_move;
+    return publication_guards==publication_fail_at?AUDIO_E_STATE:AUDIO_OK;
+}
+static void auto_update_tokens(void)
+{
+    setup();present[0]=present[1]=1;hide_native_peer=0;lm_replaced=0;map_pending=0;
+    clock_us=1000;allocation_move=0;change_parent_on_alloc=0;bind(0,17);bind(1,18);
+#ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
+    clock_script_used=clock_script_at=0;
+#endif
+    token_mode=1;token_events=0;publication_clock_move=0;publication_fail_at=0;
+    audio_iob_wire w={.set_id=2,.group_id=3,.tag=4,.instant=400,.update_offset=80};
+    ws63_llcp_tx_token previous,next,canary;memset(&canary,0xa5,sizeof(canary));next=canary;
+    assert(ws63_native_llcp_send_owned(1,17,7,10,0x26,&w,9000,&previous)==AUDIO_OK);
+    assert(ws63_native_llcp_control_idle(1,17)==AUDIO_E_BUSY);
+    irq=1;assert(ws63_native_llcp_ack(env[0],1,packet,12));irq=0;assert(ws63_native_llcp_poll()==AUDIO_OK);
+    assert(ws63_native_llcp_tx_quiescent(1,17)==AUDIO_OK && ws63_native_llcp_control_idle(1,17)==AUDIO_E_BUSY);
+    assert(ws63_native_llcp_release_owned(1,&previous)==AUDIO_OK && ws63_native_llcp_control_idle(1,17)==AUDIO_OK);
+    for(unsigned stage=1;stage<=2;stage++) {
+        publication_guards=0;publication_fail_at=stage;unsigned sent_before=send_count,free_before=freed;
+        assert(ws63_native_llcp_send_update_owned(1,17,7,0x26,&w,9000,publication_guard,&publication_guards,&next)==AUDIO_E_STATE);
+        assert(!memcmp(&next,&canary,sizeof(next)) && send_count==sent_before && freed==free_before+(stage==2));
+    }
+    publication_guards=0;publication_fail_at=0;publication_clock_move=8000;
+    assert(ws63_native_llcp_send_update_owned(1,17,7,0x26,&w,9000,publication_guard,&publication_guards,&next)==AUDIO_E_TIMEOUT);
+    assert(!memcmp(&next,&canary,sizeof(next)));publication_clock_move=0;clock_us=1000;publication_guards=0;
+    fail_alloc=1;
+    assert(ws63_native_llcp_send_update_owned(1,17,7,0x26,&w,9000,publication_guard,&publication_guards,&next)==AUDIO_E_NO_CREDIT);
+    fail_alloc=0;publication_guards=0;
+    assert(ws63_native_llcp_send_update_owned(1,17,7,0x26,&w,9000,publication_guard,&publication_guards,&next)==AUDIO_OK);
+    assert(next.procedure==11 && next.serial==2 && publication_guards==2 && last_length==12);
+    irq=1;assert(ws63_native_llcp_ack(env[0],1,packet,12));irq=0;assert(ws63_native_llcp_poll()==AUDIO_OK);
+    assert(ws63_native_llcp_release_owned(1,&next)==AUDIO_OK);
+    const uint8_t unknown_packet[]={0x0c,0,2,0x26,0};feed(0,unknown_packet,sizeof(unknown_packet));
+    assert(ws63_native_llcp_tx_quiescent(1,17)==AUDIO_OK && ws63_native_llcp_control_idle(1,17)==AUDIO_E_BUSY);
+    assert(ws63_native_llcp_poll()==AUDIO_OK && ws63_native_llcp_control_idle(1,17)==AUDIO_OK);
+    assert(ws63_native_llcp_send_owned(1,17,7,UINT32_MAX,0x26,&w,9000,&previous)==AUDIO_OK);
+    irq=1;assert(ws63_native_llcp_ack(env[0],1,packet,12));irq=0;assert(ws63_native_llcp_poll()==AUDIO_OK);
+    assert(ws63_native_llcp_release_owned(1,&previous)==AUDIO_OK);
+    next=canary;
+    assert(ws63_native_llcp_send_update_owned(1,17,7,0x26,&w,9000,publication_guard,&publication_guards,&next)==AUDIO_E_RESOURCE);
+    assert(!memcmp(&next,&canary,sizeof(next)));
+    assert(ws63_native_llcp_send_update_owned(1,17,8,0x26,&w,9000,publication_guard,&publication_guards,&next)==AUDIO_OK && next.procedure==1);
+    irq=1;assert(ws63_native_llcp_ack(env[0],1,packet,12));irq=0;assert(ws63_native_llcp_poll()==AUDIO_OK);
+    assert(ws63_native_llcp_release_owned(1,&next)==AUDIO_OK);
+    publication_guards=0;
+    assert(ws63_native_llcp_send_update_owned(2,18,7,0x25,&w,9000,publication_guard,&publication_guards,&next)==AUDIO_OK && last_length==6 && next.procedure==1);
+    irq=1;assert(ws63_native_llcp_ack(env[1],2,packet,6));irq=0;assert(ws63_native_llcp_poll()==AUDIO_OK);
+    assert(ws63_native_llcp_release_owned(2,&next)==AUDIO_OK);
+    assert(ws63_native_llcp_close(1)==AUDIO_OK && ws63_native_llcp_close(2)==AUDIO_OK);token_mode=0;
+}
+#ifdef WS63_AUDIO_UPDATE_CONTROL_TEST
+/* Only native child cursor and actual install ops are modeled here. LLCP
+ * allocation/publication/ACK ingress and core update owner are real source.
+ * In particular arm REJECTS; successful control is never successful install. */
+audio_result ws63_native_iob_schedule_position(uint16_t handle,uint32_t gen,uint32_t installation,
+    ws63_iob_schedule_position *out)
+{
+    assert(!irq && tid==15 && handle>=3 && handle<=4);unsigned i=handle-3u;
+    assert(gen==bridge_channel[i].generation && installation==bridge_channel[i].build.map_installation);
+    *out=(ws63_iob_schedule_position){.generation=gen,.installation=installation,.handle=handle,
+        .parent_acb=(uint16_t)(i+1u),.role=(uint8_t)i,.next_group=1,.next_event=1,.tx_counter=1};
+    return AUDIO_OK;
+}
+static audio_result bridge_clock(void *user,uint64_t *out)
+{ assert(user==&bridge[0] || user==&bridge[1]);*out=clock_us;return AUDIO_OK; }
+static audio_result bridge_validate(void *user,const audio_iob_update_preparation *p,uint32_t revision,uint64_t deadline)
+{ assert((user==&bridge[0] || user==&bridge[1]) && p->last_old_group==3 && revision==1 && deadline==900000);return AUDIO_OK; }
+static audio_result bridge_arm(void *user,const audio_iob_update_preparation *p,uint32_t old,uint32_t next,
+    uint64_t deadline,uint8_t *retained)
+{ (void)user;assert(p->last_old_group==3 && old==1 && next==2 && deadline==900000);++bridge_arms;*retained=0;return AUDIO_E_UNSUPPORTED; }
+static audio_result bridge_read(void *user,audio_iob_update_readback *out)
+{ (void)user;(void)out;assert(0 && "no real native install in this control model");return AUDIO_E_BUSY; }
+static audio_result bridge_cancel(void *user,uint32_t revision)
+{ (void)user;(void)revision;assert(0 && "arm retained no resources");return AUDIO_E_STATE; }
+static audio_result bridge_retired(void *user,uint32_t revision)
+{ (void)user;(void)revision;assert(0 && "no installed revision to retire");return AUDIO_E_STATE; }
+static void bridge_bind(unsigned i,uint32_t generation)
+{
+    memset(&bridge[i],0,sizeof(bridge[i]));memset(&bridge_owner[i],0,sizeof(bridge_owner[i]));
+    memset(&bridge_labels[i],0,sizeof(bridge_labels[i]));
+    bridge_channel[i]=(ws63_native_channel){.state=WS63_CHANNEL_LINK_READY,.task=15,.generation=generation,
+        .epoch=7,.handle=(uint16_t)(i+3u),.acb=(uint16_t)(i+1u),.owned=1,.wire=value()};
+    bridge_channel[i].wire.set_id=2;bridge_channel[i].wire.group_id=3;bridge_channel[i].wire.receiver_order=1;
+    bridge_channel[i].plan.config=(ws63_native_iob_config){.generation=generation,.parent_acb=(uint16_t)(i+1u),
+        .role=(uint8_t)i,.group_ticks=80};
+    bridge_channel[i].build.map_installation=30u+i;
+    const ws63_iob_update_window window={1,2,8};
+    assert(ws63_native_iob_update_select_bind(&bridge[i],&bridge_channel[i],&window)==AUDIO_OK);
+    audio_iob_labels *l=&bridge_labels[i];l->bound=1;l->generation=generation;l->epoch=7;l->role=(uint8_t)i;
+    l->labels[4].valid=1;l->labels[4].epoch=7;audio_iob_wire parameters=bridge_channel[i].wire;parameters.tag=4;size_t n=0;
+    assert(audio_iob_parameters_encode(AUDIO_IOB_PARAMETERS_REQ,&parameters,l->labels[4].bytes,52,&n)==AUDIO_OK && n==52);
+    audio_iob_update_ops ops={.user=&bridge[i],.clock=bridge_clock,.choose=ws63_native_iob_update_choose,
+        .resolve=ws63_native_iob_update_resolve,.validate=bridge_validate,.send=ws63_native_iob_update_send,
+        .control_quiet=ws63_native_iob_update_control_quiet,.arm=bridge_arm,.readback=bridge_read,
+        .cancel=bridge_cancel,.retired=bridge_retired};
+    assert(audio_iob_update_bind(&bridge_owner[i],l,&bridge_channel[i].wire,1,0,&ops)==AUDIO_OK);
+}
+static void bridge_finish_failed(unsigned i,audio_result expected)
+{
+    audio_iob_update_owner *o=&bridge_owner[i];
+    for(unsigned n=0;n<4 && o->active;n++)(void)audio_iob_update_poll(o,clock_us,1);
+    audio_iob_update_result result;
+    assert(audio_iob_update_take(o,o->generation,7,&result)==AUDIO_OK && result.result==expected &&
+        !result.applied && result.committed_revision==1 && result.needs_parent_close && !o->declined);
+}
+static void native_update_bridge(void)
+{
+    setup();present[0]=present[1]=1;hide_native_peer=0;lm_replaced=0;map_pending=0;
+    clock_us=1000;allocation_move=0;change_parent_on_alloc=0;bind(0,19);bind(1,20);
+    token_mode=1;token_events=0;bridge_route=0;bridge_arms=bridge_ack_checks=0;
+    bridge_bind(0,19);bridge_bind(1,20);
+    audio_iob_wire seed={.set_id=2,.group_id=3,.tag=4,.instant=80,.update_offset=80};ws63_llcp_tx_token previous;
+    assert(ws63_native_llcp_send_owned(1,19,7,10,0x26,&seed,900000,&previous)==AUDIO_OK);
+    assert(ws63_native_iob_update_control_quiet(&bridge[0])==AUDIO_E_BUSY); /* foreign lease */
+    irq=1;assert(ws63_native_llcp_ack(env[0],1,packet,12));irq=0;assert(ws63_native_llcp_poll()==AUDIO_OK);
+    assert(ws63_native_iob_update_control_quiet(&bridge[0])==AUDIO_E_BUSY);
+    assert(ws63_native_llcp_release_owned(1,&previous)==AUDIO_OK);
+    unsigned before=send_count,free_before=freed;stop_child_on_alloc=1;
+    assert(ws63_native_iob_update_send(&bridge[0],0x26,&seed,1,900000)==AUDIO_E_STATE);
+    assert(!bridge[0].control_owned && !bridge[0].control_sequence && send_count==before && freed==free_before+1);
+    stop_child_on_alloc=0;bridge_channel[0].stop_requested=0;
+    assert(audio_iob_update_request(&bridge_owner[0],19,7,4,clock_us,900000)==AUDIO_OK);
+    assert(audio_iob_update_poll(&bridge_owner[0],clock_us,1)==AUDIO_E_BUSY && bridge_owner[0].prepared_valid);
+    assert(audio_iob_update_poll(&bridge_owner[0],clock_us,1)==AUDIO_E_BUSY && bridge_owner[0].sent &&
+        bridge[0].control_sequence==1 && bridge[0].control_token.procedure==11);
+    uint8_t g_packet[12];memcpy(g_packet,packet,12);assert(last_length==12 && packet[0]==0x26 && packet[2]==9);
+    assert(ws63_native_iob_update_control_quiet(&bridge[0])==AUDIO_E_BUSY && !bridge_arms);
+    assert(ws63_native_iob_update_control_event(&bridge[0],&bridge_owner[0],19,WS63_LLCP_TX_ACK,0x26,NULL,AUDIO_OK,clock_us,900000)==AUDIO_E_CONTEXT);
+    assert(ws63_native_iob_update_control_event(&bridge[0],&bridge_owner[0],19,WS63_LLCP_FAULT,0,NULL,AUDIO_E_STATE,clock_us,900000)==AUDIO_E_CONTEXT && !bridge_owner[0].negative);
+    bridge_route=1;bridge_channel[0].stop_requested=1; /* ACK still drains after STOP */
+    irq=1;assert(ws63_native_llcp_ack(env[0],1,g_packet,12));irq=0;assert(ws63_native_llcp_poll()==AUDIO_OK);
+    assert(bridge_event_result[0]==AUDIO_OK && bridge_owner[0].acked && bridge[0].control_acked);
+    bridge_channel[0].stop_requested=0;bridge_route=0;
+    assert(audio_iob_update_poll(&bridge_owner[0],clock_us,1)==AUDIO_E_BUSY && bridge_arms==1);
+    bridge_finish_failed(0,AUDIO_E_UNSUPPORTED);
+    assert(ws63_native_iob_update_send(&bridge[0],0x26,&seed,1,900000)==AUDIO_E_STALE);
+    /* T receives the G indication before its own request's native ACK. */
+    assert(audio_iob_update_request(&bridge_owner[1],20,7,4,clock_us,900000)==AUDIO_OK);
+    assert(audio_iob_update_poll(&bridge_owner[1],clock_us,1)==AUDIO_E_BUSY && bridge_owner[1].sent);
+    uint8_t t_packet[6];memcpy(t_packet,packet,6);assert(last_length==6 && packet[0]==0x25 && packet[2]==3);
+    bridge_route=1;feed(1,g_packet,12);assert(ws63_native_llcp_poll()==AUDIO_OK);
+    assert(bridge_event_result[1]==AUDIO_OK && bridge_owner[1].received && !bridge_owner[1].acked);
+    assert(audio_iob_update_poll(&bridge_owner[1],clock_us,1)==AUDIO_E_BUSY && bridge_owner[1].prepared_valid);
+    assert(audio_iob_update_poll(&bridge_owner[1],clock_us,1)==AUDIO_E_BUSY && bridge_arms==1);
+    irq=1;assert(ws63_native_llcp_ack(env[1],2,t_packet,6));irq=0;assert(ws63_native_llcp_poll()==AUDIO_OK);
+    assert(bridge_event_result[1]==AUDIO_OK && bridge_owner[1].acked);bridge_route=0;
+    assert(audio_iob_update_poll(&bridge_owner[1],clock_us,1)==AUDIO_E_BUSY && bridge_arms==2);
+    bridge_finish_failed(1,AUDIO_E_UNSUPPORTED);assert(bridge_ack_checks==2);
+    assert(evt_task_gle_acb_destory(1)==17 && evt_task_gle_acb_destory(2)==17);
+    assert(ws63_native_llcp_poll()==AUDIO_OK);
+    assert(ws63_native_llcp_close(1)==AUDIO_OK && ws63_native_llcp_close(2)==AUDIO_OK);
+    /* Opcode-only peer rejection is UNKNOWN association, not exact REJECT.
+     * Keep the pending control reference until true native destruction. */
+    setup();present[0]=present[1]=1;hide_native_peer=0;lm_replaced=0;bind(1,21);bridge_bind(1,21);
+    assert(audio_iob_update_request(&bridge_owner[1],21,7,4,clock_us,900000)==AUDIO_OK);
+    assert(audio_iob_update_poll(&bridge_owner[1],clock_us,1)==AUDIO_E_BUSY);
+    const uint8_t rejection[]={3,0,3,0x25,0,14};bridge_route=1;feed(1,rejection,sizeof(rejection));
+    assert(ws63_native_llcp_poll()==AUDIO_OK && bridge_event_result[1]==AUDIO_E_STATE &&
+        bridge[1].needs_parent_close && bridge_owner[1].negative && !bridge_owner[1].declined);
+    bridge_route=0;assert(ws63_native_iob_update_control_quiet(&bridge[1])==AUDIO_E_BUSY && bridge[1].control_owned);
+    assert(evt_task_gle_acb_destory(2)==17);lm_linger[1]=1;
+    assert(ws63_native_iob_update_control_quiet(&bridge[1])==AUDIO_E_BUSY);
+    lm_linger[1]=0;assert(ws63_native_iob_update_control_quiet(&bridge[1])==AUDIO_OK && !bridge[1].control_owned);
+    bridge_route=1;assert(ws63_native_llcp_poll()==AUDIO_OK && bridge_event_result[1]==AUDIO_E_STATE);bridge_route=0;
+    bridge_finish_failed(1,AUDIO_E_STATE);assert(ws63_native_llcp_close(2)==AUDIO_OK);
+    assert(ws63_native_iob_update_control_quiet(&bridge[1])==AUDIO_OK);token_mode=0;
+}
+#endif
 int main(void)
 {
     setup();bind(0,1);bind(1,2);audio_iob_wire v=value();
@@ -1148,6 +1346,9 @@ int main(void)
     hide_native_peer=1;assert(ws63_native_llcp_peer_quiescent(peer[0],3)==AUDIO_OK);
     assert(ws63_native_llcp_peer_quiescent(NULL,3)==AUDIO_E_ARGUMENT);
     assert(ws63_native_llcp_peer_quiescent(peer[0],0)==AUDIO_E_ARGUMENT);
-    tokens();open_map_arbitration();open_probe_before_cleanup();
+    tokens();open_map_arbitration();open_probe_before_cleanup();auto_update_tokens();
+#ifdef WS63_AUDIO_UPDATE_CONTROL_TEST
+    native_update_bridge();
+#endif
     puts("Native LLCP bridge model PASS; no hardware ISO claim");return 0;
 }

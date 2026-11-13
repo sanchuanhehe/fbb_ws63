@@ -36,6 +36,17 @@ audio_result ws63_native_llcp_send_owned(uint16_t acb,uint32_t generation,uint32
     uint32_t procedure,uint16_t opcode,const audio_iob_wire *,uint64_t deadline_us,ws63_llcp_tx_token *);
 audio_result ws63_native_llcp_reject_owned(uint16_t acb,uint32_t generation,uint32_t scope,
     uint32_t procedure,uint16_t request_opcode,uint8_t reason,uint64_t deadline_us,ws63_llcp_tx_token *);
+/* Update owner sequence is NOT this transport's publication procedure (OPEN
+ * already used this scope). Allocate next procedure under the same IRQ/life
+ * fence as publication; failures consume no procedure/serial or packet.
+ * Only standard0x25/26, same Host outside callbacks. The mandatory INTERNAL
+ * guard runs before allocation and immediately before the final clock check,
+ * IRQs excluded: bounded child identity/security validation only, no app code,
+ * wait, allocation or reentry. guard_user is never retained. */
+typedef audio_result (*ws63_llcp_publication_guard)(void *guard_user);
+audio_result ws63_native_llcp_send_update_owned(uint16_t acb,uint32_t generation,uint32_t scope,
+    uint16_t opcode,const audio_iob_wire *,uint64_t deadline_us,
+    ws63_llcp_publication_guard,void *guard_user,ws63_llcp_tx_token *);
 /* Same owning task, outside callback. Requires no pending/undelivered ACK,
  * queued ingress or current callback; dead parent also needs event/LM absence.
  * Only releases this control lease, NOT ISO resources, timers or media. */
@@ -48,6 +59,8 @@ audio_result ws63_native_llcp_open_map_release(uint16_t acb,const ws63_llcp_tx_t
  * current application sequence. Reject candidate was copied at native RX
  * enqueue: opcode-only wire cannot prove cross-procedure response identity.
  * Missing/weak candidate must not be turned into an exact reject token. */
+/* An actual FAULT callback may read its generation-only snapshot after native
+ * death; outside that callback a dead binding still returns STATE. */
 audio_result ws63_native_llcp_delivery(uint16_t acb,uint32_t generation,ws63_llcp_delivery *);
 /* Close cancels queued ingress, prevents new submissions; BUSY until outstanding
  * native TX ACK or parent destruction. No forced release of Controller-owned TX.
@@ -58,6 +71,10 @@ audio_result ws63_native_llcp_close(uint16_t acb);
  * Does not release an owned lease or prove response acceptance, ISO retirement
  * or parent disconnection. */
 audio_result ws63_native_llcp_tx_quiescent(uint16_t acb,uint32_t generation);
+/* Stronger task fence for a new update's arm: additionally no owned lease,
+ * OPEN/map lease or queued ingress. Does not reserve later work or retire ISO.
+ * Dead parents still require actual event/LM absence. */
+audio_result ws63_native_llcp_control_idle(uint16_t acb,uint32_t generation);
 /* Read-only, owning Host task. Retain this binding's historical diagnostics,
  * but require actual parent destruction, no event/LM or HCI RX references and
  * no pending LLCP work. Unlike tx_quiescent, a live locally idle link is BUSY.

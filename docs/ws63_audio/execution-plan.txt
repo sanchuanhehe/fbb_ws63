@@ -3357,3 +3357,15 @@ node2无新记录，不填0或签全栈界。owned0x83的EE type2而非ES type0�
 token/send与future arm、实际回读/旧引用退休，同步跟踪/更新共用资源互斥，再接
 唯一service/planner。0x25/26真实切换、AUTO及完整M0～M5/安全恢复SLE长测仍ACTIVE。
 详iob-update-owner.md和iob-native-select软件索引，旧FAIL及当前实验参数均不改变。
+
+baf0b87a接续：正常0x25/26控制桥接实现，owner sequence与native publication
+procedure分开，真实FSM发布/原ACK token/弱拒绝清理/自身lease退休有独立模型。
+Host完整预检、分配前后标量guard和最终绝对期限保留；原共享接口语义不放宽。
+最终417/418 ASan+UBSan、112工具及四SDK通过，324组件输入同源；r1/r2与原FAIL
+全部保留。新模块默认GC，无native arm/readback/生产update注册；共享submit使
+镜像变化，不能复用5981硬件。PCM静态SRAM不变、非SRAM+54B、selected OPEN2816，
+不是完整RAM/栈/时延界。先封存软件并本地提交，再空ISO双角色首8/live图/资源
+门槛，之后才本候选320B/10ms PCM。当前无运行中的构建或实验，未改cache/r1/
+2ms/credit/时隙，原父MAP20矩阵与ea9原FAIL保持。详iob-update-owner.md最新节。
+直接下一步仍native future arm/readback/旧引用fence及T跟踪互斥、唯一service/
+planner/AUTO；完整M0～M5/低时延/安全恢复SLE长测继续ACTIVE，不止于本桥接。

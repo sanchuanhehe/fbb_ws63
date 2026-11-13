@@ -285,3 +285,63 @@ index.json，verification.json只证明列举文件完整性，不是原生更�
 fence，并接回唯一service owner/planner。还要处理T同步跟踪与参数更新共用原生
 scheduler pending资源的互斥；不得调用init_sed清计数或空set_param当成功。新旧
 PCM时间轴、双向真实切换与回退、安全、恢复、SLE和完整M0～M5继续未完成。
+
+## 2026-11-13 正常控制发送桥接：软件阶段
+
+接续baf0b87a1；确认四SDK串行构建全部终止后核对，无运行中的硬件实验。本次
+增加platform/ws63_native_iob_update_control.c，复用唯一native LLCP consumer，
+尚未注册生产update owner，也没有实现Controller arm/readback/旧引用fence。
+首事件图修复与20轮矩阵已完成，见initial-parent-map-contract.md；没有重做它们
+或把缺首live证据的ea9原FAIL改判。PCM/cache/r1/2ms/credit/时隙均保持原值。
+
+### 传输与所有权
+
+- send/quiet是audio_iob_update_ops的真实控制传输实现，不是返回成功的占位符。
+  owner本地sequence与LLCP publication procedure独立保存。后者在同一个IRQ边界
+  按binding现有scope/procedure分配下一值，不能把owner的sequence1重复用作OPEN
+  已消耗的procedure1。只有实际FSM发布成功才消耗serial/floor并持有原token。
+- 完整56B规范wire与channel/任务/parent/OPEN epoch/installation/crypto身份预检在
+  Host执行；native分配前后仍检查真实child位置、状态、停止/退休与绝对期限。
+  最终锁内guard只做有界标量及既有native position检查，不在锁内编码整份wire。
+  分配后失败只释放尚未移交的FSM消息，不返回假成功或接管token。
+- ACK只接受原始四字段token、opcode、owned/NATIVE_ACK及保存的owner sequence；
+  不读取“当前sequence”给迟到ACK重新盖章。RX保留procedure0，必须来自实际
+  LLCP callback快照。STOP后仍可排空原ACK，quiet必须离开callback后执行。
+- opcode-only REJECT/UNKNOWN不是精确拒绝身份。旧候选token拒绝为STALE；当前
+  模糊响应安全cancel并要求parent清理，不增加declined或假报回滚完成。FAULT
+  同样要求真实回调的generation-only快照，外部伪造调用不能修改owner。
+- quiet仅释放自身exact lease，再核对无外来lease、OPEN map hold、原生TX或入站
+  队列。父dead但native LM仍在时保持BUSY；binding已close也须同代次真实quiescent。
+  不强制清本地held、不释放仍被引用资源。实际调用者仍须遵守needs_parent_close。
+
+### 已验证与未覆盖
+
+最终host-iob-update-control-20261113-r2为417/417，pool-r2为418/418，ASan+UBSan。
+新增目标运行实际LLCP、wire、selector与core owner，覆盖G/T真实消息分配/发布/
+ACK快照、OPEN后procedure10→11与owner sequence1、前/后guard失败、分配期间
+STOP/跨deadline、未消费ACK、IND先于REQ ACK、错token、模糊拒绝、父销毁/LM残留。
+模型的外层channel/cursor/native arm仍明确建模；arm返回UNSUPPORTED，applied0，
+不以模型占位符制造实际更新成功。r1模型通过也保留；r2仅缩短锁内guard并强化
+FAULT来源检查。112项Python工具测试通过，不当作无线验收。
+
+四SDK build-iob-update-control-{iso,pcm320}-node{1,2}-20261113-r1成功，324组件
+输入与最终两模型及工作区逐字节一致，manifest完整性核验通过。签名SHA：
+
+| profile | node1 | node2 |
+|---|---|---|
+| 空ISO | 0cee523bd91d01cfabcd9465c17f6326d1bb02361fc67bf6bdeed3d05963fe6a | b6e0b1f6567988e327c4291ba0a52bb312ca02e38bae86e1609c1b9e84e55d22 |
+| PCM320 | b782967c80936b09582f6bcba15317b697226f8792ae076968c7a13dc50b9402 | aa343bd90fb3bd760fc47f5b540e2bf481372b6ab9703c431654de86b0ce299e |
+
+新桥接及update API在默认ELF仍GC，无运行instance；共享submit/delivery实际改变
+镜像，不能复用旧硬件结果。PCM组件SRAM105394/RW105366B不变，非SRAM输入分别
+174279/174411B（较baf各+54）；空ISO89894/89882B包含已接续的cursor，不与旧
+2fa直接混算。四份selected OPEN2816B；submit80、owned-send128、delivery32。
+node1实际.su另含新send_update80、control_idle16B；node2增量无新记录，标缺失。
+这些是入口/选定路径和组件静态输入，不是ROM、IRQ、任务栈、EM、堆峰值或WCET界。
+
+复现复用test_host.py NEW --sanitize --temporary-build（另加--pool-1440），
+SDK实际argv在iob-update-control-build-commands-r1.json；更换新输出目录串行执行。
+stack_audit/verify_evidence不操作设备。软件审查iob-update-control-software-review-r1.json，
+全源码/命令/模型/SDK/静态证据封存在iob-update-control-software-evidence-20261113-r1。
+当前尚无本候选硬件通过；先本地提交，再空ISO两角色，严格首8/live/资源门槛后
+才320B/10ms PCM。实际0x25/26生效、跟踪互斥、新旧轴、安全、恢复与AUTO仍未完成。

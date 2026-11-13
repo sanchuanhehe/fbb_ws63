@@ -169,7 +169,8 @@ audio_result ws63_native_llcp_bind_peer(const uint8_t peer[6],uint32_t generatio
 
 static audio_result first_map_ready(binding *b); /* Caller holds IRQ exclusion. */
 static audio_result submit(uint16_t acb,const uint8_t *packet,uint16_t length,
-    uint32_t generation,uint32_t scope,uint32_t procedure,uint64_t deadline,ws63_llcp_tx_token *out)
+    uint32_t generation,uint32_t scope,uint32_t procedure,uint64_t deadline,ws63_llcp_tx_token *out,
+    ws63_llcp_publication_guard guard,void *guard_user)
 {
     if(osal_in_interrupt()) return AUDIO_E_CONTEXT;
     unsigned k=osal_irq_lock();binding *b=find(acb);audio_result result=AUDIO_OK;
@@ -181,6 +182,7 @@ static audio_result submit(uint16_t acb,const uint8_t *packet,uint16_t length,
     else if(!sender_role(u16(packet),b->role)) result=AUDIO_E_STATE;
     else if(b->serial==UINT32_MAX) result=AUDIO_E_RESOURCE;
     else if(generation && (scope<b->last_scope || (scope==b->last_scope && procedure<=b->last_procedure)))result=AUDIO_E_STALE;
+    if(result==AUDIO_OK && guard)result=guard(guard_user);
     if(result!=AUDIO_OK) { osal_irq_restore(k);return result; }
     uint64_t before=0;
     if(generation) {
@@ -206,10 +208,13 @@ static audio_result submit(uint16_t acb,const uint8_t *packet,uint16_t length,
     if(!p) { osal_irq_restore(k);return AUDIO_E_NO_CREDIT; }
     memcpy(p,packet,length);
     if(generation) {
+        if(guard)result=guard(guard_user);
         uint64_t now=uapi_tcxo_get_us();
-        if(!now || now<before)result=AUDIO_E_DATA;
-        else if(now>=deadline)result=AUDIO_E_TIMEOUT;
-        else if(b->dead || b->closing || b->fault || !live(b))result=AUDIO_E_STATE;
+        if(result==AUDIO_OK) {
+            if(!now || now<before)result=AUDIO_E_DATA;
+            else if(now>=deadline)result=AUDIO_E_TIMEOUT;
+            else if(b->dead || b->closing || b->fault || !live(b))result=AUDIO_E_STATE;
+        }
         if(result!=AUDIO_OK){fsm_msg_buf_free(p);osal_irq_restore(k);return result;}
     }
     memcpy(b->tx,packet,length);b->tx_length=length;b->tx_pending=1;
@@ -231,13 +236,13 @@ audio_result ws63_native_llcp_send(uint16_t acb,uint16_t op,const audio_iob_wire
     audio_result r=audio_iob_wire_encode(op,v,p+3,AUDIO_IOB_WIRE_MAX,&length);
     if(r!=AUDIO_OK) return r;
     p[0]=(uint8_t)op;p[1]=(uint8_t)(op>>8);p[2]=(uint8_t)length;
-    return submit(acb,p,(uint16_t)(length+3),0,0,0,0,NULL);
+    return submit(acb,p,(uint16_t)(length+3),0,0,0,0,NULL,NULL,NULL);
 }
 audio_result ws63_native_llcp_reject(uint16_t acb,uint16_t request,uint8_t reason)
 {
     if(!iso(request)) return AUDIO_E_ARGUMENT;
     const uint8_t p[]={3,0,3,(uint8_t)request,(uint8_t)(request>>8),reason};
-    return submit(acb,p,sizeof(p),0,0,0,0,NULL);
+    return submit(acb,p,sizeof(p),0,0,0,0,NULL,NULL,NULL);
 }
 audio_result ws63_native_llcp_send_owned(uint16_t acb,uint32_t gen,uint32_t scope,uint32_t procedure,
     uint16_t op,const audio_iob_wire *v,uint64_t deadline,ws63_llcp_tx_token *out)
@@ -248,14 +253,36 @@ audio_result ws63_native_llcp_send_owned(uint16_t acb,uint32_t gen,uint32_t scop
     audio_result r=audio_iob_wire_encode(op,v,p+3,AUDIO_IOB_WIRE_MAX,&length);
     if(r!=AUDIO_OK)return r;
     p[0]=(uint8_t)op;p[1]=(uint8_t)(op>>8);p[2]=(uint8_t)length;
-    return submit(acb,p,(uint16_t)(length+3),gen,scope,procedure,deadline,out);
+    return submit(acb,p,(uint16_t)(length+3),gen,scope,procedure,deadline,out,NULL,NULL);
 }
 audio_result ws63_native_llcp_reject_owned(uint16_t acb,uint32_t gen,uint32_t scope,uint32_t procedure,
     uint16_t op,uint8_t reason,uint64_t deadline,ws63_llcp_tx_token *out)
 {
     if(!gen || !scope || !procedure || !deadline || !out || !iso(op))return AUDIO_E_ARGUMENT;
     const uint8_t p[]={3,0,3,(uint8_t)op,(uint8_t)(op>>8),reason};
-    return submit(acb,p,sizeof(p),gen,scope,procedure,deadline,out);
+    return submit(acb,p,sizeof(p),gen,scope,procedure,deadline,out,NULL,NULL);
+}
+audio_result ws63_native_llcp_send_update_owned(uint16_t acb,uint32_t gen,uint32_t scope,
+    uint16_t op,const audio_iob_wire *w,uint64_t deadline,ws63_llcp_publication_guard guard,
+    void *user,ws63_llcp_tx_token *out)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!gen || !scope || !deadline || !guard || !out)return AUDIO_E_ARGUMENT;
+    if(op!=AUDIO_IOB_UPDATE_REQ && op!=AUDIO_IOB_UPDATE_IND)return AUDIO_E_UNSUPPORTED;
+    uint8_t packet[12]={0};size_t length=0;
+    audio_result r=audio_iob_wire_encode(op,w,packet+3,9,&length);
+    if(r!=AUDIO_OK)return r;
+    packet[0]=(uint8_t)op;packet[1]=(uint8_t)(op>>8);packet[2]=(uint8_t)length;
+    unsigned k=osal_irq_lock();binding *b=find(acb);uint32_t procedure=1;
+    if(!b)r=AUDIO_E_STATE;
+    else if(b->owner!=osal_get_current_tid() || polling || b->polling)r=AUDIO_E_CONTEXT;
+    else if(b->generation!=gen || scope<b->last_scope)r=AUDIO_E_STALE;
+    else if(scope==b->last_scope && b->last_procedure==UINT32_MAX)r=AUDIO_E_RESOURCE;
+    else {
+        if(scope==b->last_scope)procedure=b->last_procedure+1u;
+        r=submit(acb,packet,(uint16_t)(length+3),gen,scope,procedure,deadline,out,guard,user);
+    }
+    osal_irq_restore(k);return r;
 }
 
 void evt_task_gle_acb_save_time_info(void *env,const void *event_info)
@@ -1081,6 +1108,14 @@ audio_result ws63_native_llcp_tx_quiescent(uint16_t acb,uint32_t generation)
     } else if(!live(b))r=AUDIO_E_BUSY;
     osal_irq_restore(key);return r;
 }
+audio_result ws63_native_llcp_control_idle(uint16_t acb,uint32_t generation)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    unsigned k=osal_irq_lock();audio_result r=ws63_native_llcp_tx_quiescent(acb,generation);
+    binding *b=find(acb);
+    if(r==AUDIO_OK && b && (b->lease || b->open_map.held || b->used))r=AUDIO_E_BUSY;
+    osal_irq_restore(k);return r;
+}
 audio_result ws63_native_llcp_parent_retired(uint16_t acb,uint32_t generation)
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
@@ -1212,8 +1247,7 @@ audio_result ws63_native_llcp_delivery(uint16_t acb,uint32_t gen,ws63_llcp_deliv
     if(!b)r=AUDIO_E_STATE;
     else if(b->owner!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
     else if(b->generation!=gen)r=AUDIO_E_STALE;
-    else if(b->dead)r=AUDIO_E_STATE;
-    else if(!b->polling || !b->delivery_valid)r=AUDIO_E_CONTEXT;
+    else if(!b->polling || !b->delivery_valid)r=b->dead?AUDIO_E_STATE:AUDIO_E_CONTEXT;
     else *out=b->delivery;
     osal_irq_restore(key);return r;
 }
