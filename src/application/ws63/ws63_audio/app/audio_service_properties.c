@@ -6,6 +6,9 @@
 #include "ws63_native_work.h"
 #include "soc_osal.h"
 #include <string.h>
+#ifdef WS63_AUDIO_PEER_DISCOVERY
+#include "audio_service_peer_client.h"
+#endif
 #ifdef WS63_AUDIO_PARENT_AUTH
 #include "ws63_native_connection.h"
 #include "tcxo.h"
@@ -128,7 +131,11 @@ audio_result audio_service_properties_connection(uint16_t conn,int connected,uin
     if(!generation)return AUDIO_E_ARGUMENT;
     if(!connected) {
         if(!properties.active || properties.conn!=conn || properties.generation!=generation)return AUDIO_E_STALE;
-        properties.connected=0;return AUDIO_OK;
+        properties.connected=0;
+#ifdef WS63_AUDIO_PEER_DISCOVERY
+        audio_service_peer_client_disconnected(conn,generation);
+#endif
+        return AUDIO_OK;
     }
     if(properties.active) {
         /* A duplicate connect notification is idempotent; never resurrect a
@@ -187,6 +194,11 @@ audio_result audio_service_properties_retire(uint16_t conn,uint16_t lcid,uint32_
     if(!generation || properties.generation!=generation || properties.conn!=conn || !properties.bound || properties.lcid!=lcid)return AUDIO_E_STALE;
     if(properties.connected)return AUDIO_E_BUSY;
     audio_result r=ws63_native_ssap_quiescent(lcid,generation);if(r!=AUDIO_OK)return r;
+#ifdef WS63_AUDIO_PEER_DISCOVERY
+    if(audio_service_peer_client_active()) {
+        r=audio_service_peer_client_retire(conn,lcid,generation);if(r!=AUDIO_OK)return r;
+    }
+#endif
     return retire_cache();
 }
 audio_result audio_service_properties_retire_unbound(uint16_t conn,uint32_t generation,const uint8_t peer[6])
@@ -210,6 +222,9 @@ static int current(uint16_t conn)
 { return properties.active && properties.connected && conn==properties.conn; }
 void audio_service_properties_service(const ssapc_find_service_result_t *p,errcode_t status)
 {
+#ifdef WS63_AUDIO_PEER_DISCOVERY
+    if(audio_service_peer_client_active()) { audio_service_peer_client_service(p,status);return; }
+#endif
     if(!properties.active || !properties.connected || !p || status)return;
     uint16_t id=number(&p->uuid);unsigned i;
     for(i=0;i<RANGES;i++)if(id==services[i])break;
@@ -221,6 +236,9 @@ void audio_service_properties_service(const ssapc_find_service_result_t *p,errco
 }
 void audio_service_properties_found(uint8_t client,uint16_t conn,ssapc_find_property_result_t *p,errcode_t status)
 {
+#ifdef WS63_AUDIO_PEER_DISCOVERY
+    if(audio_service_peer_client_active()) { audio_service_peer_client_found(client,conn,p,status);return; }
+#endif
     (void)client;
     unsigned k=osal_irq_lock();
     if(!current(conn)) { ++properties.stale;osal_irq_restore(k);return; }
@@ -234,6 +252,9 @@ void audio_service_properties_found(uint8_t client,uint16_t conn,ssapc_find_prop
 }
 void audio_service_properties_discovered(uint8_t client,uint16_t conn,ssapc_find_structure_result_t *p,errcode_t status)
 {
+#ifdef WS63_AUDIO_PEER_DISCOVERY
+    if(audio_service_peer_client_active()) { audio_service_peer_client_discovered(client,conn,p,status);return; }
+#endif
     (void)client;
     if(!p || p->type!=SSAP_FIND_TYPE_PROPERTY)return;
     unsigned k=osal_irq_lock();
@@ -244,6 +265,9 @@ void audio_service_properties_discovered(uint8_t client,uint16_t conn,ssapc_find
 }
 void audio_service_properties_read(uint8_t client,uint16_t conn,ssapc_handle_value_t *p,errcode_t status)
 {
+#ifdef WS63_AUDIO_PEER_DISCOVERY
+    if(audio_service_peer_client_active()) { audio_service_peer_client_read(client,conn,p,status);return; }
+#endif
     (void)client;
     unsigned k=osal_irq_lock();
     if(!current(conn)) { ++properties.stale;osal_irq_restore(k);return; }
@@ -371,6 +395,21 @@ audio_result audio_service_properties_peer(uint8_t client,uint16_t conn)
     if(ssapc_read_req(client,conn,properties.remote[properties.index],SSAP_PROPERTY_TYPE_VALUE))return AUDIO_E_RESOURCE;
     return AUDIO_E_BUSY;
 }
+
+#ifdef WS63_AUDIO_PEER_DISCOVERY
+audio_result audio_service_properties_discovery_begin(uint8_t client,uint16_t conn,uint32_t generation,
+    const audio_pcm_format *format,uint8_t directions,uint64_t now)
+{
+    if(osal_in_interrupt() || properties.task!=osal_get_current_tid() || properties.polling)return AUDIO_E_CONTEXT;
+    if(!current(conn) || !properties.bound || properties.phase || properties.reading || properties.read_done)return AUDIO_E_STATE;
+    if(properties.generation!=generation)return AUDIO_E_STALE;
+    return audio_service_peer_client_begin(client,conn,properties.lcid,generation,format,directions,now);
+}
+audio_result audio_service_properties_discovery_poll(uint64_t now)
+{ return audio_service_peer_client_poll(now); }
+audio_result audio_service_properties_discovery_snapshot(uint32_t generation,audio_as_peer_selection *out,uint32_t *revision)
+{ return audio_service_peer_client_snapshot(generation,out,revision); }
+#endif
 
 #ifdef WS63_AUDIO_SERVICE_CONFIG
 uint8_t audio_service_properties_peer_media(void) { return properties.active && properties.connected?properties.peer_media:0; }

@@ -1,5 +1,11 @@
 2026-11-14 范围契约修订1（当前goal ACTIVE，非完成）
 ==================================================
+D2b1实际动态读取的软件阶段：新增有界拥有缓存和同一个SSAP回调owner下的序列化
+客户端，实际API发现/读取→交集选择→正常断开；不CONFIGURE/OPEN/PCM。447/448
+ASan+UBSan、874工具、peer SDK及原生所有权审计通过；尚未烧录新peer入口。默认
+raw/sign/app与2b3a201d相同，ELF调试信息不同。固定peer连接、短UUID/单服务实例
+边界、生产AP身份采用与完整D1/D2尚未完成，见device-discovery.md D2b1。
+
 D2a新固件普通320B/10ms实板：2b3a201d两种G/T各1轮，实际服务属性读取、严格
 map/EEQ、STOP复用/最终RELEASE资源及33/33尾帧观察通过。789正式/789消费、
 内容/重复/ISR回调错误0；仍4补零/10 native错、815 TX仅安全退休UNCONFIRMED。

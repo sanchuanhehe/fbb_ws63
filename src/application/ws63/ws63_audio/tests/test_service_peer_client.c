@@ -1,0 +1,179 @@
+/* Same real SDK callback routers and local server fixture. Only native API
+ * acceptance/queue drain is modeled; no fake second protocol consumer. */
+#define main fixed_cache_original_main
+#define ws63_native_work_notify_control fixed_work_notify
+#define ssapc_find_structure fixed_find_structure
+#define ssapc_read_req fixed_read_req
+#include "test_service_cache.c"
+#undef main
+#undef ws63_native_work_notify_control
+#undef ssapc_find_structure
+#undef ssapc_read_req
+#include "audio_service_peer_client.h"
+
+static uint64_t clock_us=1000,advance_on_quiet;
+static audio_result notifications=AUDIO_OK,local_idle=AUDIO_OK;
+static unsigned inline_reply,busy_reply;
+static errcode_t issue_status;
+static const uint8_t source_ap[]={7,91,0,0},sink_ap[]={9,42,0,0};
+static const uint8_t source_group[]={7,0x23,0x22,2,0x24,2,0x23,2};
+static const uint8_t sink_group[]={9,0x21,0x42,2,0x43,2};
+static const uint8_t cap[]={2,7,0,0,0,0,0,0,0,0,0,0,20,
+    6,2,0xa0,5,5,1,2,4,1,6,3,1,2,2,1,6,1,2,0x84,0,3,3,0,0,0};
+static const uint8_t purpose[]={3,0,0,0};
+static const struct { uint16_t service,id,handle;const uint8_t *value;size_t length; } attributes[]={
+    {0x605,0x1016,0x126,sink_ap,sizeof(sink_ap)},
+    {0x605,0xaaaa,0x130,NULL,0},
+    {0x605,0x1015,0x113,source_ap,sizeof(source_ap)},
+    {0x606,0x1078,0x243,purpose,sizeof(purpose)},
+    {0x606,0x101b,0x224,NULL,0},
+    {0x606,0x101a,0x222,cap,sizeof(cap)},
+    {0x606,0x101f,0x241,sink_group,sizeof(sink_group)},
+    {0x606,0x1077,0x223,purpose,sizeof(purpose)},
+    {0x606,0x1019,0x221,source_group,sizeof(source_group)},
+    {0x606,0x1020,0x242,cap,sizeof(cap)}};
+uint64_t uapi_tcxo_get_us(void) { return clock_us; }
+void ws63_native_work_notify_control(void) { assert(!depth);++control_wakes; }
+audio_result ws63_native_connection_quiescent(void)
+{ assert(!depth && !irq && tid==15);if(advance_on_quiet)clock_us=advance_on_quiet;return notifications; }
+audio_result ws63_native_ssap_local_idle(uint16_t lcid,uint32_t generation)
+{ assert(lcid==7 && generation==epoch && !depth && !irq && tid==15);return local_idle; }
+static void complete_read(unsigned truncated)
+{
+    size_t i=0;for(;i<10 && attributes[i].handle!=read_handle;++i){}assert(i<10 && attributes[i].value);
+    uint8_t bytes[128];size_t n=attributes[i].length;memcpy(bytes,attributes[i].value,n);
+    if(busy_reply && attributes[i].id==0x1015) {
+        static const uint8_t busy[]={7,91,6,0,4,4,1,2,3,4};memcpy(bytes,busy,sizeof(busy));n=sizeof(busy);
+    }
+    if(truncated && attributes[i].id==0x101a)--n;
+    ssapc_handle_value_t value={.handle=0,.type=0,.data=bytes,.data_len=(uint16_t)n};read_handle=0;
+    irq=1;audio_service_properties_read(0,4,&value,0);irq=0;
+    memset(bytes,0xa5,sizeof(bytes));
+}
+errcode_t ssapc_find_structure(uint8_t client,uint16_t conn,ssapc_find_structure_param_t *p)
+{ assert(!depth && !irq);return fixed_find_structure(client,conn,p); }
+errcode_t ssapc_read_req(uint8_t client,uint16_t conn,uint16_t handle,uint8_t type)
+{
+    errcode_t r=fixed_read_req(client,conn,handle,type);assert(!depth && !irq);
+    if(inline_reply) { complete_read(0);assert(audio_service_properties_discovery_poll(clock_us)==AUDIO_E_BUSY); }
+    return issue_status?issue_status:r;
+}
+static void primary(void)
+{
+    for(unsigned i=0;i<2;++i) {
+        ssapc_find_service_result_t p={.start_hdl=(uint16_t)(i?0x200:0x100),.end_hdl=(uint16_t)(i?0x280:0x180)};
+        uuid_setu2(&p.uuid,(uint16_t)(0x605+i));irq=1;audio_service_properties_service(&p,0);irq=0;
+        memset(&p,0xa5,sizeof(p));
+    }
+    ssapc_find_structure_result_t complete={.type=SSAP_FIND_TYPE_PRIMARY_SERVICE};
+    audio_service_properties_discovered(0,4,&complete,0x0b);
+}
+static void property_results(unsigned overflow)
+{
+    uint16_t service=query.start_hdl==0x100?0x605:0x606;assert(query.start_hdl);query.start_hdl=0;
+    if(overflow)for(unsigned i=0;i<33;++i) {
+        ssapc_find_property_result_t p={.handle=(uint16_t)(0x101+i),.operate_indication=1};uuid_setu2(&p.uuid,0xaaaa);
+        audio_service_properties_found(0,4,&p,0);
+    }
+    else for(size_t i=0;i<10;++i)if(attributes[i].service==service) {
+        ssapc_find_property_result_t p={.handle=attributes[i].handle,.operate_indication=0x1d,.descriptors_count=2};
+        uuid_setu2(&p.uuid,attributes[i].id);
+        irq=1;audio_service_properties_found(0,4,&p,0);irq=0;
+        memset(&p,0xa5,sizeof(p)); /* no borrowed descriptor/UUID pointer retained */
+    }
+    ssapc_find_structure_result_t complete={.type=SSAP_FIND_TYPE_PROPERTY};
+    audio_service_properties_discovered(0,4,&complete,0);
+}
+static audio_result finish(unsigned truncated)
+{
+    for(unsigned step=0;step<40;++step) {
+        audio_result r=audio_service_properties_discovery_poll(clock_us);clock_us+=10;
+        if(r!=AUDIO_E_BUSY)return r;
+        if(query.start_hdl)property_results(0);
+        else if(read_handle)complete_read(truncated);
+    }
+    if(busy_reply)return AUDIO_E_BUSY;
+    assert(0);return AUDIO_E_STATE;
+}
+static void close_cache(void)
+{
+    assert(audio_service_properties_retire(4,7,epoch)==AUDIO_E_BUSY);
+    assert(audio_service_properties_connection(4,0,epoch)==AUDIO_OK);
+    quiet=AUDIO_OK;notifications=AUDIO_E_BUSY;
+    assert(audio_service_properties_retire(4,7,epoch)==AUDIO_E_BUSY && audio_service_peer_client_active());
+    notifications=AUDIO_OK;assert(audio_service_properties_retire(4,7,epoch)==AUDIO_OK);
+    assert(!audio_service_peer_client_active());
+    /* This models native cancellation AFTER disconnect and both quiet proofs,
+     * not forcibly clearing an in-flight native object to report success. */
+    read_handle=0;query.start_hdl=0;
+}
+int main(int argc,char **argv)
+{
+    const char *mode=argc==2?argv[1]:"normal";assert(argc<=2);
+    assert(audio_service_catalog_start(1)==AUDIO_OK);audio_result r=AUDIO_E_BUSY;
+    for(unsigned i=0;i<6 && r==AUDIO_E_BUSY;++i) {
+        if(started_handle) { uint16_t h=started_handle;started_handle=0;audio_service_catalog_started(1,h,0); }
+        r=audio_service_catalog_ready();
+    }
+    assert(r==AUDIO_OK);assert(audio_service_properties_connection(4,1,epoch)==AUDIO_OK);
+    assert(audio_service_properties_bind(4,7,epoch)==AUDIO_OK);audio_pcm_format format=audio_pcm_16k(10000);
+    assert(audio_service_properties_discovery_begin(1,4,epoch,&format,3,clock_us)==AUDIO_OK);
+    audio_as_peer_selection pending;memset(&pending,0xa5,sizeof(pending));uint32_t pending_revision=99;
+    assert(audio_service_properties_discovery_snapshot(epoch,&pending,&pending_revision)==AUDIO_E_BUSY);
+    assert(pending_revision==99 && pending.generation==UINT32_C(0xa5a5a5a5));
+    primary();notifications=AUDIO_E_BUSY;
+    assert(audio_service_properties_discovery_poll(clock_us)==AUDIO_E_BUSY && discovery_count==0);
+    notifications=AUDIO_OK;local_idle=AUDIO_E_BUSY;
+    assert(audio_service_properties_discovery_poll(clock_us)==AUDIO_E_BUSY && discovery_count==0);
+    local_idle=AUDIO_OK;
+    if(!strcmp(mode,"timeout")) {
+        advance_on_quiet=5001000;
+        assert(audio_service_properties_discovery_poll(clock_us)==AUDIO_E_TIMEOUT && discovery_count==0);advance_on_quiet=0;
+    } else if(!strcmp(mode,"overflow")) {
+        assert(audio_service_properties_discovery_poll(clock_us)==AUDIO_E_BUSY);property_results(1);
+        assert(audio_service_properties_discovery_poll(clock_us)==AUDIO_E_QUEUE_FULL);
+    } else if(!strcmp(mode,"cancel")) {
+        assert(audio_service_peer_client_cancel()==AUDIO_OK);
+        assert(audio_service_properties_discovery_poll(clock_us)==AUDIO_E_CANCELLED);
+    } else {
+        if(!strcmp(mode,"inline"))inline_reply=1;
+        if(!strcmp(mode,"busy"))busy_reply=1;
+        if(!strcmp(mode,"reject"))issue_status=9;
+        r=finish(!strcmp(mode,"truncated"));
+        if(!strcmp(mode,"busy")) {
+            assert(r==AUDIO_E_BUSY && read_count==8);clock_us=5001000;
+            assert(audio_service_properties_discovery_poll(clock_us)==AUDIO_E_TIMEOUT);
+        }
+        else if(!strcmp(mode,"reject"))assert(r==AUDIO_E_RESOURCE);
+        else if(!strcmp(mode,"truncated"))assert(r==AUDIO_E_DATA);
+        else {
+            assert(r==AUDIO_OK && read_count==8 && discovery_count==2);
+            audio_as_peer_selection s;uint32_t revision=0;
+            assert(audio_service_properties_discovery_snapshot(epoch,&s,&revision)==AUDIO_OK && revision==1);
+            assert(s.transmit.ap==42 && s.transmit.group==9 && s.receive.ap==91 && s.receive.group==7);
+            assert(audio_service_properties_discovery_snapshot(epoch+1,&s,&revision)==AUDIO_E_STALE);
+            tid=42;assert(audio_service_properties_discovery_poll(clock_us)==AUDIO_E_CONTEXT);tid=15;
+            if(!strcmp(mode,"duplicate")) {
+                ssapc_handle_value_t unsolicited={0};audio_service_properties_read(0,4,&unsolicited,0);
+                assert(audio_service_properties_discovery_snapshot(epoch,&s,&revision)==AUDIO_E_DATA);
+            }
+        }
+    }
+    close_cache();
+    if(!strcmp(mode,"normal")) {
+        ++epoch;clock_us+=100;quiet=AUDIO_E_BUSY;
+        assert(audio_service_properties_connection(4,1,epoch)==AUDIO_OK);
+        assert(audio_service_properties_bind(4,7,epoch)==AUDIO_OK);
+        assert(audio_service_properties_discovery_begin(1,4,epoch,&format,3,clock_us)==AUDIO_OK);
+        /* Foreign public connection/client callbacks cannot be relabeled with
+         * the new generation. Same-handle reuse follows both real quiet proofs. */
+        audio_service_properties_found(0,99,NULL,1);
+        audio_service_properties_read(1,4,NULL,1);
+        primary();assert(finish(0)==AUDIO_OK);
+        audio_as_peer_selection s;uint32_t revision=0;
+        assert(audio_service_properties_discovery_snapshot(epoch,&s,&revision)==AUDIO_OK && revision==2);
+        assert(audio_service_properties_discovery_snapshot(epoch-1,&s,&revision)==AUDIO_E_STALE);
+        close_cache();
+    }
+    puts("same-owner dynamic peer callbacks, copy, native fences and retirement: host only");return 0;
+}

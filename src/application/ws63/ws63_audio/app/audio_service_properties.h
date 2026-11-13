@@ -29,6 +29,16 @@ void audio_service_properties_read(uint8_t,uint16_t,ssapc_handle_value_t *,errco
 void audio_service_properties_request(uint8_t,uint16_t,ssaps_req_read_cb_t *,errcode_t);
 audio_result audio_service_properties_poll(void);
 audio_result audio_service_properties_peer(uint8_t,uint16_t);
+#ifdef WS63_AUDIO_PEER_DISCOVERY
+#include "audio_service_peer.h"
+/* Explicit alternative to the fixed-property fixture, same callback owner.
+ * Begin before primary discovery; result is a peer identity/compatibility
+ * snapshot, never configuration or Controller admission. */
+audio_result audio_service_properties_discovery_begin(uint8_t client,uint16_t conn,uint32_t generation,
+    const audio_pcm_format *,uint8_t directions,uint64_t now_us);
+audio_result audio_service_properties_discovery_poll(uint64_t now_us);
+audio_result audio_service_properties_discovery_snapshot(uint32_t generation,audio_as_peer_selection *,uint32_t *revision);
+#endif
 #ifdef WS63_AUDIO_PARENT_AUTH
 /* One actual post-discovery capability read per parent generation. These are
  * semantic compatibility checks, not a security certificate: caller checks live parent

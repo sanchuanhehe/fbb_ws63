@@ -1086,6 +1086,9 @@ static int configured_channel_exercise(void)
 #endif
 void ws63_audio_control_init(void)
 {
+#ifdef WS63_AUDIO_PEER_DISCOVERY
+    osal_printk("[AUDIOCTRL] PEER_DISCOVERY_BUILD version=1 only=1 scope=real-read-not-configuration irq=0\r\n");
+#endif
     CONTROL_TIME(INIT_ENTER);
     static sle_announce_seek_callbacks_t discovery_callbacks={.sle_enable_cb=enabled,.seek_disable_cb=seek_stopped,.seek_result_cb=found};
 #ifdef WS63_AUDIO_DEVICE_DISCOVERY
@@ -1434,6 +1437,11 @@ void ws63_audio_control_poll(void *unused)
         attempt_acquired|=ACQUIRED_PROPERTIES;
         ACQUISITION_PROBE(3);
 #endif
+#ifdef WS63_AUDIO_PEER_DISCOVERY
+        audio_pcm_format peer_format=audio_pcm_default_format();
+        r=audio_service_properties_discovery_begin(client_id,conn,generation,&peer_format,3,uapi_tcxo_get_us());
+        if(r!=AUDIO_OK) { fail("peer_discovery_begin",(unsigned)r);return; }
+#endif
 #endif
         bound=1; osal_printk("[AUDIOCTRL] BOUND lcid=%u generation=%u host_tid=%ld\r\n",lcid,generation,osal_get_current_tid());
 #ifndef WS63_AUDIO_PCM_SECURE
@@ -1458,6 +1466,22 @@ void ws63_audio_control_poll(void *unused)
         audio_result cr=audio_service_catalog_peer(lcid);
         if(cr==AUDIO_E_BUSY)return;
         if(cr!=AUDIO_OK) { fail("service_discovery",(unsigned)cr);return; }
+#endif
+#ifdef WS63_AUDIO_PEER_DISCOVERY
+        /* The live SDK callbacks feed the dynamic cache. This isolated entry
+         * stops BEFORE configuration/Host attachment; it cannot pretend that
+         * finding compatible remote identities creates a data path. */
+        audio_result discovered=audio_service_properties_discovery_poll(uapi_tcxo_get_us());
+        if(discovered==AUDIO_E_BUSY)return;
+        if(discovered!=AUDIO_OK) { fail("peer_discovery",(unsigned)discovered);return; }
+        audio_as_peer_selection selection;uint32_t revision=0;
+        discovered=audio_service_properties_discovery_snapshot(generation,&selection,&revision);
+        if(discovered!=AUDIO_OK) { fail("peer_discovery_snapshot",(unsigned)discovered);return; }
+        osal_printk("[AUDIOCTRL] PEER_DISCOVERY_READY generation=%u revision=%u directions=%u tx_ap=%u rx_ap=%u scope=compatibility-not-configuration irq=0\r\n",
+            generation,revision,selection.directions,selection.transmit.ap,selection.receive.ap);
+        /* Existing bench close grace, not peer completion or protocol ACK.
+         * Each endpoint's independently captured result is still required. */
+        not_before=t+1500;stage=9;return;
 #endif
 #ifdef WS63_AUDIO_SERVICE_PROPERTIES
         audio_result property_peer=audio_service_properties_peer(client_id,conn);
@@ -1730,6 +1754,10 @@ void ws63_audio_control_poll(void *unused)
 #ifdef WS63_AUDIO_PCM_SESSION
         /* Diagnostic snapshots must not extend failure-to-retry latency. Their
          * storage owns values only; flush after this real normal media teardown. */
+#ifdef WS63_AUDIO_PEER_DISCOVERY
+        if(0) /* this entry never attached an endpoint; keep no fake PCM report */
+#endif
+        {
         audio_result reports=audio_pcm_endpoint_reports_flush();
         if(reports==AUDIO_E_BUSY)return;
         if(reports!=AUDIO_OK)
@@ -1737,6 +1765,7 @@ void ws63_audio_control_poll(void *unused)
         CONTROL_TIME(NORMAL_QUIET);
         control_timing_report();
         pcm_clock_report();
+        }
 #endif
         audio_radio_reference retired;
         audio_result reference_result=ws63_native_llcp_reference(native_acb,generation,&retired);
@@ -1769,7 +1798,11 @@ void ws63_audio_control_poll(void *unused)
         osal_printk("[AUDIOCTRL] LLCP_END close=%d destroyed=%u queued=%u submitted=%u received=%u\r\n",close_result,llcp.destroyed,llcp.queued,llcp.submitted,llcp.received);
         ws63_native_ssap_stats stats; ws63_native_ssap_get_stats(&stats);
 #ifdef WS63_AUDIO_PCM_SESSION
+#ifdef WS63_AUDIO_PEER_DISCOVERY
+        osal_printk("[AUDIOCTRL] END bound=%u native_disconnect=%u detach_failed=%u rx=%u tx=%u scope=peer-discovery-not-PCM\r\n",bound,stats.native_disconnect,stats.detach_failed,stats.received,stats.send_accepted);
+#else
         osal_printk("[AUDIOCTRL] END bound=%u native_disconnect=%u detach_failed=%u rx=%u tx=%u scope=pcm-control\r\n",bound,stats.native_disconnect,stats.detach_failed,stats.received,stats.send_accepted);
+#endif
 #else
         osal_printk("[AUDIOCTRL] END expected_rejection=%u bound=%u native_disconnect=%u detach_failed=%u rx=%u tx=%u scope=control-only\r\n",method_ok,bound,stats.native_disconnect,stats.detach_failed,stats.received,stats.send_accepted);
 #endif

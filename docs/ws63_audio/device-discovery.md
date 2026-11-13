@@ -1,3 +1,87 @@
+## 2026-11-14 D2b1：实际SSAP动态读取与拥有的兼容快照
+
+接续2969f9141；开始前只有原有.gitignore、.agents/、openspec/和20项iso_probe文件，
+无活动WS63构建/实验。当前新增默认OFF `--peer-discovery`，复用同一个SDK回调注册、
+原生SSAP owner、预绑定watch和Host任务。实际ACB仍采用固定对端夹具连接；连接后
+按对端0605/0606范围发现属性，读取实际AP/组/能力/当前流用途，调用D2a交集选择器。
+读取成功只产生兼容快照，入口在CONFIGURE/OPEN/Host附加之前正常断开，不伪造媒体。
+通用广播候选到连接的迁移、任意AP身份在正式会话采用、完整D2与M0～M5未完成。
+
+- core/audio_service_peer.[ch]增加非可复制的task-owned cache：最多32属性元数据、
+  各值128B、共用1024B值区，无堆/媒体队列；未知/可选属性只存元数据，仍核查组内
+  引用的方向/UUID。完整枚举后按句柄顺序读取必要属性，支持多个AP/组及单向/双向
+  互补选择。源/宿AP标识共享空间；组按方向区分。generation/revision防止缓存旧快照
+  复用；未完成snapshot返回BUSY且不改输出。格式不足/占用不发布成功，不自动降档。
+- app/audio_service_peer_client.[ch]只承接原注册回调，audio_service_properties.c显式
+  路由到此客户端时不再同时运行固定COUNT客户端。回调仅有界复制服务/元数据/最多
+  128B响应；任务解析、选择、下一个请求。SDK保留的read handle/type不用于伪关联：
+  同时仅一个请求，发布issuing/pending后再调用API，允许内联完成但不重入发下一请求。
+- 下一次操作前，必须等原group13/14通知消费者及返回中的生产者都结束，并检查原生
+  SSAP local-idle；回调入口不代表native退休。5秒为本地整次查询预算，含前面的类型
+  发现；取最新TCXO再检查期限，不把陈旧now复活成完成。超时/取消/拒绝保留缓存与
+  pending身份；DISCONNECTED后再经SDK及SSAP真实quiescent才报告并清除，旧代次不重开。
+- 报告在父链退休后任务上下文一次性输出：PEER_DISCOVERY/QUERY_STATUS/FORMAT/
+  RANGES/SELECTION/PROPERTY，保存真实范围、原值、选择身份、原生状态、溢出及本地
+  起止时间。没有逐帧打印、PCM载荷变化、无线新私有字段或新credit。原BOUND/END
+  日志未提供IRQ字段，观察器不伪造该字段；query报告与源码owner/退休检查单独证明上下文。
+- 缓存是多次标准读取形成的快照，不证明远端能力未来不变或资源可用。当前只支持
+  此SDK的canonical base/len2标准UUID、每个0605/0606一个服务实例，32/128/1024为本地
+  版本边界；超容量/额外实例明确拒绝，不冒称标准限制或完整长UUID/第三方兼容。
+  配置、OPEN/START前仍须重新确认身份/能力更新、安全和资源，不能把缓存当原子配置租约。
+
+安全契约澄清：选择器从“按标准权限允许读取”的实际数据库求兼容；它本身没有鉴权
+能力。先前D2a文档“已鉴权”不是模型或读取成功所证明的事实。媒体使用前的角色安全
+要求、正常鉴权/加密及安全epoch绑定继续保留；本入口不安装数据路径，不计安全通过。
+它不要求对端有0614或复制本机媒体属性，但当前前置方法/事件catalog仍为固定类型夹具，
+local服务/普通PCM配置接口也未改成任意AP；下一步必须采用选中身份，不能停在影子选择。
+
+验证：447/448默认/1440池ASan+UBSan模型，874工具测试。模型执行实际回调路由及SDK
+公开结构，覆盖原缓冲改写、可选描述符/额外属性、不对称AP、内联完成、重复/未请求
+完成、SDK拒绝、截断、期限/取消、元数据/值区耗尽、native BUSY、断开退休及同handle
+新代次重用、占用AP的BUSY仍受原期限约束；不属于硬件协议/安全/互通。LSan仍因ptrace禁用。前两次SDK分别因原PCM
+接收统计/配置通道绑定审计失败，原链接镜像/源码/日志保留；为peer-only新增独立调用
+审计，普通PCM检查不改。新的18项真实调用/禁止控制流附加检查及原生通知/HCI/定时器
+所有权审计通过。不生成PCM接收/配置/credit成功证明，manifest区分context与audit。
+后续SDK还保留一份GCC误导缩进编译FAIL；未将旧SDK输出冒充该失败轮的已链接镜像。
+
+另保存组合主机反例peer-query-busy-counterexample-20261114-r1：用旧客户端逻辑
+加新增busy测试，实证永久BUSY绕过查询期限，预期TIMEOUT断言失败。它不是历史SDK/
+硬件结果；原输入、命令及失败输出保留。新逻辑不将BUSY存为永久fault，仍不发布
+配置成功；当前缓存不监听远端运行期变化，未获得可用快照则原5秒预算超时，不能
+宣称已完成远端AP变化监视、实时资源租约或自动恢复。
+
+独立工具peer_discovery_evidence.py不调用C解析器，按实际原值解码组引用/PCM能力，
+复核选择结果、事务状态、退役顺序及无媒体。复用held-reset/唯一BOOT的严格选择逻辑，
+但必须显式peer-only entry、typed版本和pcm_session_audit=false；不能降级一个PCM构建。
+四类旧PCM分析不因该入口放宽，旧FAIL与所有已有通过项保持不变。
+
+软件原始证据见peer-query-software-20261114-r1/（提交绑定与完整argv/哈希/索引）；
+两端peer候选在build-peer-query-node{1,2}-20261114-r9。两个default baseline的raw/
+sign/app包与2b3a201d对应镜像逐字节一致，复用上节两角色实板范围；ELF因调试信息与
+来源变化而不同，不写成整个ELF相同。四SDK与两个最终模型的348组件输入逐项一致；
+review.json/index.json保留12922项当前/明确标记的前驱软件文件，release-binding.json
+提交后绑定源码。尚未在本软件阶段烧录peer候选。
+
+| 当前SDK候选 | 签名SHA256 |
+|---|---|
+| peer node1 r9 | e452570985c865cc2d1193e5cbc79daf0d866816b52d4080e953e610374a0604 |
+| peer node2 r9 | 7e05e18ce9849beddb581ecf155edd972c378106854396454b0ceb99f0361cf7 |
+| default node1 r2 | cf5ff004780699820cbb5454538dedb33c6f26f55a3ca5b7dfb111593682e26b |
+| default node2 r2 | 04d9ab9a4c2d75c014b4d8f04ac551086c041dcbca349c75f92ec8e496cf15a8 |
+
+peer-query-stack-20261114-r1：组件SRAM输入段109458B，新增query固定对象3056B；
+与双START baseline差3852B，另796B属保留endpoint链接形态差异。不能把全差算新池，
+也不包含厂商/堆/Host8KiB栈/EM/对齐。实际ELF入口：peer poll48B、cache select48B、
+selector144B、retire32B；并非完整调用/ROM/IRQ栈上界，新模式Host实测峰值尚未取得。
+
+复现入口（各用新目录，构建不操作设备；capture会复位两板）：
+
+```sh
+python3 tools/ws63_audio/test_host.py UNIQUE --sanitize --temporary-build
+python3 tools/ws63_audio/build_audio.py UNIQUE_NODE1 --control-node 1 --service-db --service-properties --service-config --service-channel --pcm-session --startup-policy ready-gate --iob-open-lead-events 20 --parent-timeout-ms 5000 --peer-discovery
+python3 tools/ws63_audio/peer_discovery_evidence.py SAVED_CAPTURE
+```
+
 ## 2026-11-14 D2a普通PCM实板回归（完整goal仍未完成）
 
 软件提交2b3a201dd77dd5584a1e4ea7274819aa8dd9e167之后，在D1a已QUIET、明确无连接/

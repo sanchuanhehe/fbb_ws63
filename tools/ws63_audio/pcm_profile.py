@@ -196,7 +196,26 @@ def paired(expected):
     return profiles[0]
 
 
+def paired_peer_discovery(expected):
+    """Explicit non-media entry only. Never downgrade an audited PCM pair.
+    The returned profile below describes the local compatibility REQUEST,
+    not a configured/installed/observed wireless stream."""
+    boards=list(expected.values());flags=[b.get('peer_discovery_only',False) for b in boards]
+    versions=[b.get('peer_discovery_version',0) for b in boards]
+    if len(boards)!=2 or any(type(v) is not bool for v in flags) or any(type(v) is not int for v in versions):
+        raise ValueError('two typed peer-discovery policies required')
+    if flags==[False,False] and versions==[0,0]:return False
+    fmt=dict(sample_rate_hz=16000,interval_us=10000,sdu_bytes=320,bits=16,channels=1,signed_samples=1,little_endian=1)
+    if flags!=[True,True] or versions!=[1,1] or any(b.get('pcm_session_audit') is not False or
+        b.get('service_channel_audit') is not False or b.get('device_discovery_only',False) is not False or
+        b.get('pcm_secure_experiment',False) is not False or b.get('pcm_format')!=fmt for b in boards):
+        raise ValueError('matching non-media peer-only baseline requests required')
+    return True
+
 def campaign_profile(expected,peer_reset=False):
+    if paired_peer_discovery(expected):
+        if peer_reset:raise ValueError('peer property discovery is not a media recovery fixture')
+        return 10000,320,False
     """Shared capture/offline boundary; other20ms fault fixtures are unadapted."""
     stop_admission=[b.get('pcm_stop_admission_version',0) for b in expected.values()]
     if (len(stop_admission)!=2 or any(type(v) is not int or v not in (0,1,2) for v in stop_admission) or

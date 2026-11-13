@@ -132,3 +132,131 @@ audio_result audio_as_peer_select_pcm(const audio_as_peer_database *d,uint32_t g
     if((found&directions)!=directions)return ((found|busy)&directions)==directions?AUDIO_E_BUSY:AUDIO_E_UNSUPPORTED;
     *out=next;return AUDIO_OK;
 }
+
+static audio_result cache_fault(audio_as_peer_cache *c,audio_result r)
+{ if(!c->fault)c->fault=r;c->state=AUDIO_AS_PEER_CACHE_FAULT;return c->fault; }
+static int required_value(uint16_t uuid)
+{
+    return ap_kind(uuid) || group_kind(uuid) || uuid==0x101a || uuid==0x1020 || uuid==0x1077 || uuid==0x1078;
+}
+audio_result audio_as_peer_cache_begin(audio_as_peer_cache *c,uint32_t generation)
+{
+    if(!c || !generation)return AUDIO_E_ARGUMENT;
+    if(c->state!=AUDIO_AS_PEER_CACHE_EMPTY)return AUDIO_E_BUSY;
+    if(generation<=c->database.generation)return AUDIO_E_STALE;
+    if(c->revision==UINT32_MAX)return AUDIO_E_RESOURCE;
+    uint32_t revision=c->revision;memset(c,0,sizeof(*c));c->revision=revision;
+    c->database.generation=generation;c->database.properties=c->properties;
+    c->state=AUDIO_AS_PEER_CACHE_SERVICES;return AUDIO_OK;
+}
+audio_result audio_as_peer_cache_service(audio_as_peer_cache *c,uint16_t uuid,uint16_t first,uint16_t last)
+{
+    if(!c)return AUDIO_E_ARGUMENT;
+    if(c->fault)return c->fault;
+    if(c->state!=AUDIO_AS_PEER_CACHE_SERVICES)return AUDIO_E_STATE;
+    if(uuid!=0x0605 && uuid!=0x0606)return AUDIO_OK;
+    if(!first || last<=first)return cache_fault(c,AUDIO_E_DATA);
+    uint16_t *lo=uuid==0x0605?&c->database.control_first:&c->database.capability_first;
+    uint16_t *hi=uuid==0x0605?&c->database.control_last:&c->database.capability_last;
+    if(*lo)return cache_fault(c,AUDIO_E_UNSUPPORTED); /* one instance per role in this owner */
+    *lo=first;*hi=last;return AUDIO_OK;
+}
+audio_result audio_as_peer_cache_services_done(audio_as_peer_cache *c)
+{
+    if(!c)return AUDIO_E_ARGUMENT;
+    if(c->fault)return c->fault;
+    if(c->state!=AUDIO_AS_PEER_CACHE_SERVICES)return AUDIO_E_STATE;
+    const audio_as_peer_database *d=&c->database;
+    if(!d->control_first || !d->capability_first)return cache_fault(c,AUDIO_E_UNSUPPORTED);
+    if(!(d->control_last<d->capability_first || d->capability_last<d->control_first))return cache_fault(c,AUDIO_E_DATA);
+    c->state=AUDIO_AS_PEER_CACHE_ENUMERATE;return AUDIO_OK;
+}
+audio_result audio_as_peer_cache_property(audio_as_peer_cache *c,uint16_t service,uint16_t uuid,
+    uint16_t handle,uint32_t operations)
+{
+    if(!c)return AUDIO_E_ARGUMENT;
+    if(c->fault)return c->fault;
+    if(c->state!=AUDIO_AS_PEER_CACHE_ENUMERATE)return AUDIO_E_STATE;
+    if(service!=0x0605 && service!=0x0606)return cache_fault(c,AUDIO_E_DATA);
+    unsigned bit=service==0x0605?1u:2u;
+    if(c->enumerated&bit)return cache_fault(c,AUDIO_E_STATE);
+    uint16_t first=service==0x0605?c->database.control_first:c->database.capability_first;
+    uint16_t last=service==0x0605?c->database.control_last:c->database.capability_last;
+    if(handle<=first || handle>last)return cache_fault(c,AUDIO_E_DATA);
+    for(size_t i=0;i<c->database.count;++i)if(c->properties[i].handle==handle)return cache_fault(c,AUDIO_E_DATA);
+    if(c->database.count==AUDIO_AS_PEER_PROPERTIES)return cache_fault(c,AUDIO_E_QUEUE_FULL);
+    if(required_value(uuid) && !(operations&1u))return cache_fault(c,AUDIO_E_UNSUPPORTED);
+    size_t index=c->database.count++;
+    c->properties[index]=(audio_as_peer_property){service,uuid,handle,NULL,0};c->operations[index]=operations;
+    return AUDIO_OK;
+}
+audio_result audio_as_peer_cache_enumerated(audio_as_peer_cache *c,uint16_t service)
+{
+    if(!c)return AUDIO_E_ARGUMENT;
+    if(c->fault)return c->fault;
+    if(c->state!=AUDIO_AS_PEER_CACHE_ENUMERATE || (service!=0x0605 && service!=0x0606))return AUDIO_E_STATE;
+    unsigned bit=service==0x0605?1u:2u;
+    if(c->enumerated&bit)return cache_fault(c,AUDIO_E_DATA);
+    c->enumerated|=(uint8_t)bit;
+    if(c->enumerated==3) {
+        /* Stable query order; no large temporary array or second value pool. */
+        for(size_t i=1;i<c->database.count;++i) {
+            audio_as_peer_property p=c->properties[i];uint32_t operations=c->operations[i];size_t at=i;
+            while(at && c->properties[at-1].handle>p.handle) {
+                c->properties[at]=c->properties[at-1];c->operations[at]=c->operations[at-1];--at;
+            }
+            c->properties[at]=p;c->operations[at]=operations;
+        }
+        c->state=AUDIO_AS_PEER_CACHE_READ;
+    }
+    return AUDIO_OK;
+}
+audio_result audio_as_peer_cache_next_read(audio_as_peer_cache *c,uint16_t *handle)
+{
+    if(!c || !handle)return AUDIO_E_ARGUMENT;
+    if(c->fault)return c->fault;
+    if(c->state!=AUDIO_AS_PEER_CACHE_READ)return AUDIO_E_STATE;
+    while(c->cursor<c->database.count && !required_value(c->properties[c->cursor].uuid))++c->cursor;
+    *handle=c->cursor<c->database.count?c->properties[c->cursor].handle:0;return AUDIO_OK;
+}
+audio_result audio_as_peer_cache_store(audio_as_peer_cache *c,uint16_t handle,const uint8_t *p,size_t n)
+{
+    if(!c || !p)return AUDIO_E_ARGUMENT;
+    uint16_t expected=0;audio_result r=audio_as_peer_cache_next_read(c,&expected);if(r!=AUDIO_OK)return r;
+    if(!handle || handle!=expected)return cache_fault(c,AUDIO_E_STALE);
+    if(!n)return cache_fault(c,AUDIO_E_DATA);
+    if(n>AUDIO_AS_PEER_VALUE_MAX || n>(size_t)AUDIO_AS_PEER_ARENA-c->used)return cache_fault(c,AUDIO_E_QUEUE_FULL);
+    audio_as_peer_property *v=&c->properties[c->cursor];
+    memcpy(c->bytes+c->used,p,n);v->value=c->bytes+c->used;v->length=n;
+    c->used=(uint16_t)(c->used+n);++c->cursor;++c->read_count;return AUDIO_OK;
+}
+audio_result audio_as_peer_cache_select(audio_as_peer_cache *c,uint32_t generation,
+    const audio_pcm_format *format,uint32_t stream,uint8_t directions)
+{
+    if(!c || !generation || !format)return AUDIO_E_ARGUMENT;
+    if(c->database.generation!=generation)return AUDIO_E_STALE;
+    if(c->fault)return c->fault;
+    uint16_t pending=0;audio_result r=audio_as_peer_cache_next_read(c,&pending);if(r!=AUDIO_OK)return r;
+    if(pending)return AUDIO_E_BUSY;
+    if(!c->database.count)return cache_fault(c,AUDIO_E_UNSUPPORTED);
+    r=audio_as_peer_select_pcm(&c->database,generation,format,stream,directions,&c->selection);
+    if(r==AUDIO_E_UNSUPPORTED || r==AUDIO_E_BUSY)return r;
+    if(r!=AUDIO_OK)return cache_fault(c,r);
+    if(c->revision==UINT32_MAX)return cache_fault(c,AUDIO_E_RESOURCE);
+    ++c->revision;c->state=AUDIO_AS_PEER_CACHE_READY;return AUDIO_OK;
+}
+audio_result audio_as_peer_cache_snapshot(const audio_as_peer_cache *c,uint32_t generation,
+    uint32_t revision,audio_as_peer_selection *out)
+{
+    if(!c || !out || !generation || !revision)return AUDIO_E_ARGUMENT;
+    if(c->database.generation!=generation || c->revision!=revision)return AUDIO_E_STALE;
+    if(c->state!=AUDIO_AS_PEER_CACHE_READY)return c->fault?c->fault:AUDIO_E_STATE;
+    *out=c->selection;return AUDIO_OK;
+}
+audio_result audio_as_peer_cache_retire(audio_as_peer_cache *c,uint32_t generation)
+{
+    if(!c || !generation)return AUDIO_E_ARGUMENT;
+    if(c->database.generation!=generation)return AUDIO_E_STALE;
+    uint32_t revision=c->revision;memset(c,0,sizeof(*c));
+    c->database.generation=generation;c->revision=revision;return AUDIO_OK;
+}

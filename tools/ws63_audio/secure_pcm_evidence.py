@@ -112,7 +112,7 @@ def wrong_key_fault_exit_observation(data,role,target_role):
             'records':{**normal['records'],'fault_retired':retired,'control':control,'pools':pools,'rearm':rearm}}
 
 
-def campaign_boot_epoch(uart, campaign, role):
+def campaign_boot_epoch(uart, campaign, role, *, entry='pcm'):
     """Recorded reset/unique boot only; failure flag is NOT protocol acceptance."""
     from pcm_session_evidence import pcm_boot_epoch
     uart=Path(uart).resolve();campaign=Path(campaign).resolve()
@@ -122,8 +122,15 @@ def campaign_boot_epoch(uart, campaign, role):
     serial=uart.name.removesuffix('.uart.bin')
     manifest=json.loads(campaign.read_text())
     expected=manifest.get('expected_boards',{}).get(serial,{})
-    if expected.get('node')!=role+1 or not expected.get('pcm_session_audit'):
+    if entry not in ('pcm','peer-discovery'):raise ValueError('unknown capture entry')
+    if expected.get('node')!=role+1:
         raise ValueError('campaign PCM node/role mismatch')
+    if entry=='pcm' and (not expected.get('pcm_session_audit') or expected.get('peer_discovery_only') is True):
+        raise ValueError('campaign PCM node/role mismatch')
+    if entry=='peer-discovery' and (type(expected.get('peer_discovery_version')) is not int or
+        expected['peer_discovery_version']!=1 or expected.get('peer_discovery_only') is not True or
+        expected.get('pcm_session_audit') is not False or manifest.get('reset_boundary_version')!=1):
+        raise ValueError('explicit peer-only entry and held-reset proof required')
     raw=uart.read_bytes();offset=manifest.get('reset_offsets',{}).get(serial)
     if type(offset) is not int or not 0<=offset<len(raw):raise ValueError('invalid reset offset')
     revision=manifest.get('reset_boundary_version',0)

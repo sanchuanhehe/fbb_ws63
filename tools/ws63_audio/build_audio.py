@@ -928,6 +928,7 @@ def main():
     p.add_argument('--pcm-cold-control',action='store_true',help='explicit timed-restart comparison: bounded task control journal, emit only after actual media release; no deadline/radio change')
     p.add_argument('--pcm-baseline-journal',action='store_true',help='plain320B two-start comparison: reuse bounded control journal after normal parent retirement; default OFF')
     p.add_argument('--device-discovery',action='store_true',help='radio-only standard discovery campaign; requires baseline service database/Host owner; no connection, pairing or PCM')
+    p.add_argument('--peer-discovery',action='store_true',help='bound real SSAP dynamic AP/group/capability read campaign; fixed peer connection, no configure/open/PCM')
     p.add_argument('--hci-fragment-probe',action='store_true',help='diagnostic only: retain one native Host fragment after PCM release and observe its teardown; NOT RF/PCM acceptance')
     p.add_argument('--service-properties',action='store_true',help='with --service-db: PCM property discovery/read; not configuration acceptance')
     p.add_argument('--pcm-prefill',action='store_true',help='with --pcm-pdu:20ms local TX prebuffer and bounded credit retry')
@@ -939,6 +940,13 @@ def main():
     p.add_argument('--pcm-service-timing',action='store_true',help='isolated conditional A8ms/R6ms complete-SDU group collection and task r1 delivery; no calibrated clock/AUTO claim')
     p.add_argument('--pcm-wrong-key-role',type=int,choices=(0,1),help='negative secure test: flip one child-key bit at installation on G0 or T1 only; parent key unchanged')
     a=p.parse_args()
+    media_session=a.pcm_session and not a.peer_discovery
+    if a.peer_discovery and not (a.pcm_session and a.service_channel and a.service_properties and
+        a.startup_policy=='ready-gate' and not any((a.device_discovery,a.pcm_secure,a.pcm_psk4m,a.pcm_1440_session,
+        a.pcm_restart,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_recovery,a.pcm_20ms_experiment,
+        a.pcm_baseline_journal,a.pcm_cold_control,a.iob_parameters,a.parent_fresh_pair,
+        a.parent_auth_after_pcm,a.pcm_service_timing,a.pcm_duration_ms is not None))):
+        p.error('--peer-discovery requires baseline ready-gated service/Host ownership and excludes media/security experiments')
     if a.device_discovery and not (a.pcm_session and a.service_channel and a.service_properties and
         a.startup_policy=='ready-gate' and not any((a.pcm_secure,a.pcm_psk4m,a.pcm_1440_session,
         a.pcm_restart,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_recovery,a.pcm_20ms_experiment,
@@ -1195,6 +1203,7 @@ def main():
     env['WS63_AUDIO_PCM_COLD_CONTROL']=str(int(a.pcm_cold_control))
     env['WS63_AUDIO_PCM_BASELINE_JOURNAL']=str(int(a.pcm_baseline_journal))
     env['WS63_AUDIO_DEVICE_DISCOVERY']=str(int(a.device_discovery))
+    env['WS63_AUDIO_PEER_DISCOVERY']=str(int(a.peer_discovery))
     env['WS63_AUDIO_PCM_PENDING_START_RX']=str(int(a.pcm_pending_start_rx))
     env['WS63_AUDIO_PCM_START_HOLD']=str(int(bool(a.pcm_start_hold_node)))
     env['WS63_AUDIO_PCM_START_HOLD_US']=str(a.pcm_start_hold_us if a.pcm_start_hold_node==a.control_node else 0)
@@ -1245,6 +1254,8 @@ def main():
     if not a.repair_probe and b'ws63-iso-probe-fedora-' in raw.read_bytes(): raise RuntimeError('probe linked into formal audio entry')
     if a.control_node and f'ws63-audio-control-node-{a.control_node}'.encode() not in raw.read_bytes():
         raise RuntimeError('missing expected control-node marker')
+    if (b'PEER_DISCOVERY_BUILD version=1 only=1' in raw.read_bytes())!=a.peer_discovery:
+        raise RuntimeError('Peer capability discovery scope/build mismatch')
     if not a.control_node and b'ws63-audio-control-node-' in raw.read_bytes():
         raise RuntimeError('active control exercise leaked into an idle/repair entry')
     if (b'ws63-audio-iob-lifecycle-1' in raw.read_bytes())!=a.iob_establish:
@@ -1363,7 +1374,7 @@ def main():
     if (b'CYCLE_PENDING_RX version=2' in raw.read_bytes())!=a.pcm_pending_start_rx:raise RuntimeError('Pending START RX build marker mismatch')
     if (b'CONTROL_JOURNAL version=2' in raw.read_bytes())!=(a.pcm_cold_control or a.pcm_baseline_journal) or (b'CYCLE_START_HANDLER version=1' in raw.read_bytes())!=a.pcm_cold_control:
         raise RuntimeError('PCM cold control journal/handler marker mismatch')
-    if a.pcm_session:
+    if a.pcm_session and not a.peer_discovery:
         if b'RX_STATE_REJECT total=' not in raw.read_bytes():raise RuntimeError('missing linked public RX state partition')
         expected_duration=a.pcm_duration_ms or (1000 if (a.pcm_restart or a.pcm_reconfigure) else 3000)
         markers=re.findall(rb'pcm_duration_ms=([0-9]+)\x00',raw.read_bytes())
@@ -1426,11 +1437,11 @@ def main():
         checks={f'{caller}->{callee}':cold_control_call_witness(disassembly,caller,callee) for caller,callee in edges}
         if not all(checks.values()):raise RuntimeError('RX entry native admission edge missing: '+str(checks))
         (out/'rx-entry-link-audit.json').write_text(json.dumps(dict(scope='actual edges plus retained source call-site order; runtime/physical budget not proven',checks=checks),indent=2)+'\n')
-    if a.pcm_session:
+    if a.pcm_session and not a.peer_discovery:
         from pcm_session_evidence import linked_rx_status
         (out/'rx-status-link-audit.json').write_text(json.dumps(linked_rx_status(disassembly,out),indent=2)+'\n')
     (out/'linked.asm').write_text(disassembly)
-    if a.pcm_session:
+    if a.pcm_session and not a.peer_discovery:
         pool=1440 if a.pcm_1440_pool else 640
         marker=f'pcm_pool_max_sdu={pool}'.encode()
         other=f'pcm_pool_max_sdu={640 if a.pcm_1440_pool else 1440}'.encode()
@@ -1457,7 +1468,7 @@ def main():
         (out/'business-review-link-audit.json').write_text(json.dumps(linked_business_review(disassembly,out,version=4 if a.pcm_receive_budget else 3),indent=2)+'\n')
     if not a.repair_probe:
         (out/'startup-link-audit.json').write_text(json.dumps(linked_startup(raw.read_bytes(),disassembly,nm,a.startup_policy),indent=2)+'\n')
-    if a.service_channel:
+    if a.service_channel and not a.peer_discovery:
         (out/'service-channel-link-audit.json').write_text(json.dumps(audit_service_channel_link(disassembly),indent=2)+'\n')
     if a.pcm_service_timing:
         if a.pcm_controller_clock_capture:
@@ -1526,12 +1537,38 @@ def main():
         (out/'periodic-identity-math-link-audit.json').write_text(json.dumps(linked_periodic_math(disassembly,out),indent=2)+'\n')
     if a.device_discovery:
         (out/'discovery-radio-link-audit.json').write_text(json.dumps(discovery_radio_link(disassembly),indent=2)+'\n')
-    if a.pcm_session:
+    if a.peer_discovery:
+        checks={f'{caller}->{callee}':cold_control_call_witness(disassembly,caller,callee)
+            for caller,callee in (
+                ('ws63_audio_control_poll','audio_service_properties_discovery_begin'),
+                ('ws63_audio_control_poll','audio_service_properties_discovery_poll'),
+                ('ws63_audio_control_poll','audio_service_properties_discovery_snapshot'),
+                ('audio_service_properties_read','audio_service_peer_client_read'),
+                ('audio_service_properties_found','audio_service_peer_client_found'),
+                ('audio_service_peer_client_begin','audio_as_peer_cache_begin'),
+                ('audio_service_peer_client_poll','ws63_native_connection_quiescent'),
+                ('audio_service_peer_client_poll','ws63_native_ssap_local_idle'),
+                ('audio_service_peer_client_poll','audio_as_peer_cache_store'),
+                ('audio_service_peer_client_poll','audio_as_peer_cache_select'),
+                ('audio_service_peer_client_poll','ssapc_read_req'),
+                ('audio_as_peer_cache_select','audio_as_peer_select_pcm'),
+                ('audio_service_peer_client_retire','ws63_native_ssap_quiescent'),
+                ('audio_service_peer_client_retire','audio_as_peer_cache_retire'))}
+        for callee in ('audio_ws63_host_attach','audio_pcm_endpoint_attach','audio_service_session_bind','pcm_commission_begin'):
+            checks['no_control_attach_'+callee]=not cold_control_call_witness(disassembly,'ws63_audio_control_poll',callee)
+        if not all(checks.values()):raise RuntimeError('Peer discovery link scope mismatch: '+repr(checks))
+        (out/'peer-discovery-link-audit.json').write_text(json.dumps({'scope':'real peer reads/selection only; not media or generic connection acceptance','checks':checks},indent=2)+'\n')
+        # These ownership contracts also apply without a media endpoint. Keep
+        # the actual native queue/producer/timer proofs, not PCM acceptance.
+        (out/'owned-hci-timer-link-audit.json').write_text(json.dumps(owned_timer_edges(disassembly,nm,(out/(prefix+'.map')).read_text()),indent=2)+'\n')
+        (out/'connection-link-audit.json').write_text(json.dumps(audit_connection_link(nm,disassembly),indent=2)+'\n')
+        (out/'hci-rx-link-audit.json').write_text(json.dumps(audit_hci_rx_link(nm,disassembly),indent=2)+'\n')
+    if a.pcm_session and not a.peer_discovery:
         from relay_budget_evidence import linked_rx_notification
         from service_timing_evidence import linked_receive_admission
         (out/'receive-admission-link-audit.json').write_text(json.dumps(linked_receive_admission(disassembly,out,a.pcm_due_priority,revision=2,cold_control=a.pcm_cold_control),indent=2)+'\n')
         (out/'rx-notification-link-audit.json').write_text(json.dumps(linked_rx_notification(disassembly),indent=2)+'\n')
-        if not a.device_discovery:
+        if not a.device_discovery and not a.peer_discovery:
             (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,a.pcm_cold_control,a.pcm_pending_start_rx,bool(a.pcm_start_hold_node),a.pcm_start_hold_node==a.control_node,a.pcm_due_after_source),indent=2)+'\n')
         if a.pcm_baseline_journal:
             (out/'baseline-journal-link-audit.json').write_text(json.dumps(baseline_journal_link(disassembly),indent=2)+'\n')
@@ -1558,11 +1595,11 @@ def main():
             }
             if not all(checks.values()):raise RuntimeError('Fragment diagnostic call-site mismatch: '+repr(checks))
             (out/'hci-fragment-probe-link-audit.json').write_text(json.dumps({'scope':'diagnostic native retention/free only; NOT RF/PCM acceptance','checks':checks},indent=2)+'\n')
-    if native_config:
+    if native_config and not a.peer_discovery:
         (out/'config-link-audit.json').write_text(json.dumps(audit_config_link(disassembly,a.pcm_1440_session,not a.repair_probe,a.service_channel),indent=2)+'\n')
         if not a.repair_probe:
             (out/'event-fence-link-audit.json').write_text(json.dumps(native_event_fence_link(disassembly,a.pcm_1440_session),indent=2)+'\n')
-    if a.service_channel:
+    if a.service_channel and not a.peer_discovery:
         (out/'tx-drain-link-audit.json').write_text(json.dumps(linked_tx_drain(disassembly),indent=2)+'\n')
     if not a.repair_probe:
         (out/'host-link-audit.json').write_text(json.dumps(audit_host_link(nm,disassembly,bool(a.control_node)),indent=2)+'\n')
@@ -1600,7 +1637,7 @@ def main():
         f"{out/'loaderboot.bin'}|0x0|0x200000|0",
         f"{out/(prefix+'-sign.bin')}|0x230000|{signed.stat().st_size:#x}|1",
     ])
-    if a.pcm_session:
+    if a.pcm_session and not a.peer_discovery:
         from tx_acceptance_evidence import linked_acceptance
         (out/'tx-acceptance-link-audit.json').write_text(json.dumps(linked_acceptance(disassembly,
             'ws63_native_tx_submit_window' if a.pcm_service_timing else 'ws63_native_tx_submit_origin'),indent=2)+'\n')
@@ -1618,7 +1655,9 @@ def main():
     (out/'manifest.json').write_text(json.dumps({'command':command,'driver_command':driver_command,'entry':prefix,
         'status':'M0 integration candidate; normal SSAP/ISO/backend incomplete; NOT an accepted audio release',
         'repository':provenance,'control_node':a.control_node,'llcp_binding_audit':bool(a.control_node),
-        'service_channel_audit':a.service_channel,
+        'service_channel_audit':a.service_channel and not a.peer_discovery,
+        'service_channel_context':a.service_channel,
+        'pcm_session_context':a.pcm_session,
         'native_tx_drain_version':1 if a.service_channel else 0,
         'native_rx_drain_version':1 if a.service_channel else 0,
         'acquisition_normalization_version':2 if a.service_channel else 0,
@@ -1641,6 +1680,8 @@ def main():
         'pcm_baseline_journal_version':1 if a.pcm_baseline_journal else 0,
         'device_discovery_radio_version':1 if a.device_discovery else 0,
         'device_discovery_only':a.device_discovery,
+        'peer_discovery_version':1 if a.peer_discovery else 0,
+        'peer_discovery_only':a.peer_discovery,
         'pcm_rx_entry_version':1 if a.pcm_rx_entry else 0,
         'pcm_rx_admission_trace_version':1 if a.pcm_rx_admission_trace else 0,
         'iob_diagnostic_phase_version':1 if a.iob_diagnostic_phase_ms is not None else 0,
@@ -1657,16 +1698,16 @@ def main():
         'pcm_clock_deadline_policy_version':2 if a.pcm_clock_deadline else 0,
         'pcm_controller_clock_capture_version':(2 if a.pcm_controller_clock_use else 1) if a.pcm_controller_clock_capture else 0,
         'pcm_controller_clock_provider_version':1 if a.pcm_controller_clock_use else 0,
-        'pcm_session_audit':a.pcm_session,
+        'pcm_session_audit':media_session,
         'pcm_stop_admission_version':2 if a.pcm_session else 0,
         'pcm_stop_tail_version':1 if a.pcm_session else 0,
-        'pcm_tx_counter_window_audit':a.pcm_session,
-        'pcm_tx_origin_audit':a.pcm_session,
-        'pcm_source_credit_audit':a.pcm_session,
-        'pcm_radio_task_clock_audit':a.pcm_session,
-        'pcm_rx_identity_audit':a.pcm_session,
-        'pcm_rx_task_window_audit':a.pcm_session,
-        'pcm_tx_acceptance_audit':a.pcm_session,
+        'pcm_tx_counter_window_audit':media_session,
+        'pcm_tx_origin_audit':media_session,
+        'pcm_source_credit_audit':media_session,
+        'pcm_radio_task_clock_audit':media_session,
+        'pcm_rx_identity_audit':media_session,
+        'pcm_rx_task_window_audit':media_session,
+        'pcm_tx_acceptance_audit':media_session,
         'pcm_tx_checked_copy_experiment':a.pcm_tx_checked_copy,
         'pcm_service_timing_experiment':a.pcm_service_timing,
         'pcm_source_budget_experiment':a.pcm_source_budget,
@@ -1689,7 +1730,7 @@ def main():
         'pcm_due_after_source_version':1 if a.pcm_due_after_source else 0,
         'pcm_due_before_source_version':1 if a.pcm_due_before_source else 0,
         'pcm_submit_drain_version':1 if a.pcm_submit_drain else 0,
-        'pcm_rx_notification_audit':a.pcm_session,
+        'pcm_rx_notification_audit':media_session,
         'pcm_wake_budget_audit':a.pcm_service_timing,
         'pcm_service_timing_policy':(service_timing_policy(a.pcm_source_budget) if a.pcm_service_timing else None),
         'parent_auth_after_pcm_experiment':a.parent_auth_after_pcm,
@@ -1724,7 +1765,7 @@ def main():
         'pcm_delivery_distribution_version':1 if a.pcm_receive_budget else 0,
         'pcm_time_observation_version':1 if a.pcm_session else 0,
         'pcm_startup':a.startup_policy if not a.repair_probe else None,
-        'pcm_commissioning':'protocol-only' if a.pcm_session else None,
+        'pcm_commissioning':'protocol-only' if a.pcm_session and not a.peer_discovery else None,
         'iob_open_lead_events':(a.iob_open_lead_events or 40) if a.service_channel else None,
         'initial_parent_interval_us':(a.initial_parent_interval_us or 10000) if a.control_node else None,
         'parent_timeout_ms':(a.parent_timeout_ms or 5000) if a.control_node else None,
@@ -1741,7 +1782,7 @@ def main():
         'pcm_duration_explicit':a.pcm_duration_ms is not None,
         'pcm_reconfigure_experiment':a.pcm_reconfigure,
         'pcm_period_switch_experiment':a.pcm_period_switch,
-        'pcm_rx_state_audit':a.pcm_session,
+        'pcm_rx_state_audit':media_session,
         'pcm_rx_status_version':rx_status_image['pcm_observation_version'],
         'native_rx_status_report_linked':int(rx_status_image['report_linked']),
         'pcm_restart_experiment':a.pcm_restart,'pcm_recovery_experiment':a.pcm_recovery,

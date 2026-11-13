@@ -5033,3 +5033,30 @@ uses fixed AP/catalog fixtures except semantic capability checks. SDK builds use
 the existing build_audio.py NEW and exact argv in each manifest; build only, no
 flash/reset. Hardware remains separate through authorized serial_flash and
 control_campaign, whose actions and raw captures must be recorded independently.
+
+Dynamic peer property discovery (2026-11-14, D2b1)
+-----------------------------------------------
+build_audio.py NEW --control-node 1 --service-db --service-properties
+  --service-config --service-channel --pcm-session --startup-policy ready-gate
+  --iob-open-lead-events 20 --parent-timeout-ms 5000 --peer-discovery
+Builds only; use node2 for the other endpoint. Reuses native Host/DB build context
+but executes real fixed-peer ACB + SSAP property discovery/read/PCM compatibility
+selection only; no CONFIGURE/OPEN/PCM attachment. Never flash just by building.
+The existing serial_flash helper flashes authorized application partitions;
+control_campaign resets/captures the pair. Supply matching peer-only builds:
+capture preflight distinguishes this request format from an audited PCM stream.
+The1.5s close grace is bench policy, not proof of remote completion or an ACK.
+
+python3 tools/ws63_audio/peer_discovery_evidence.py SAVED_CAPTURE
+Read-only Python3 stdlib tool: verifies listed build hashes, matching typed
+non-media scope, actual held-reset/unique boot, owned copied attributes, ranges,
+group references, independent PCM set compatibility/endpoint selection, normal
+retirement and absence of media actions. JSON/stdout and0/1 exit. No device,
+flash/reset/write. Not authentication, configured ISO, PCM or third-party pass.
+Dependencies/actual build/capture/firmware/UART hashes remain in artifacts.
+
+PYTHONPATH=tools/ws63_audio python3 -m unittest test_peer_discovery_evidence
+test_host.py NEW --sanitize --temporary-build [--pool-1440] also runs actual
+client callback/copy/reentry/native-quiet/retirement and1KiB arena limits. Source,
+commands/JUnit/hash evidence retained; no per-frame heap or application ISR work.
+Default fixed fixtures/PCM checks remain separate. Details: device-discovery.md.
