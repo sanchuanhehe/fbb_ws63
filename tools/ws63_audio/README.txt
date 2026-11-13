@@ -5018,3 +5018,18 @@ v1 output remains byte-for-byte compatible. stop_tail_evidence automatically
 selects this declared scope and callback witness v2: CRC/formal START window,
 not the receiver's unrelated local TX-source origin. Original restart checks,
 quality failures and raw counts remain in JSON. No new device operations.
+
+Remote PCM capability/endpoint models (2026-11-14, D2a)
+----------------------------------------------------
+Reuse test_host.py NEW --sanitize --temporary-build [--pool-1440]. Requires
+Python3, CMake, Clang and the pinned SDK headers copied by that driver. Tests
+execute audio_service_peer plus the actual catalog/property client with baseline,
+superset, too-small, truncated and no-pcm replies. Source/JUnit/commands/SHA in
+artifacts/ws63-audio/NEW; task-owned temporary objects removed only after success.
+No flash/reset/device operations. LSan is disabled for the ptrace runtime; ASan
+and UBSan stay enabled. Peer views are bounded32/128B local policy and borrow
+owner bytes; selection is not radio/configuration acceptance. Production still
+uses fixed AP/catalog fixtures except semantic capability checks. SDK builds use
+the existing build_audio.py NEW and exact argv in each manifest; build only, no
+flash/reset. Hardware remains separate through authorized serial_flash and
+control_campaign, whose actions and raw captures must be recorded independently.

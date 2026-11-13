@@ -31,7 +31,7 @@ audio_result audio_service_properties_poll(void);
 audio_result audio_service_properties_peer(uint8_t,uint16_t);
 #ifdef WS63_AUDIO_PARENT_AUTH
 /* One actual post-discovery capability read per parent generation. These are
- * generic data checks, not a security certificate: caller checks live parent
+ * semantic compatibility checks, not a security certificate: caller checks live parent
  * security before request and before accepting completion. Only UUID101a/1020;
  * native callback has no transaction token, so previous notifications must drain.
  * A failed/timed-out request stays owned until the normal disconnected retire.

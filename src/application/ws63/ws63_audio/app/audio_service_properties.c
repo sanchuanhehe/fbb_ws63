@@ -287,6 +287,16 @@ static audio_result value(unsigned i,const uint16_t *handles,uint8_t *out,size_t
     if(i==3 || i==6)return audio_as_encode_capability(AUDIO_WS63_PCM_CAPACITY,1,out,32,length);
     out[0]=1;out[1]=out[2]=out[3]=0;*length=4;return AUDIO_OK;
 }
+/* Peer capability is a set, not a copy of our declaration. This only checks
+ * the current compiled PCM request and undefined stream-purpose bit0. It does
+ * not publish extra peer formats as local capabilities or bypass configuration,
+ * parent identity/security, live scheduler or resource admission. AP/layout and
+ * other property checks remain the explicit fixed-peer fixture until D2b. */
+static audio_result peer_capability(void)
+{
+    audio_pcm_format format=audio_pcm_default_format();
+    return audio_as_check_capability(properties.read_bytes,properties.read_length,&format,1);
+}
 audio_result audio_service_properties_poll(void)
 {
     if(osal_in_interrupt() || properties.polling || (properties.generation && osal_get_current_tid()!=properties.task))return AUDIO_E_CONTEXT;
@@ -336,15 +346,21 @@ audio_result audio_service_properties_peer(uint8_t client,uint16_t conn)
     }
     if(properties.reading) {
         if(!properties.read_done)return AUDIO_E_BUSY;
-        uint8_t expected[VALUE_MAX];size_t length=0;
-        audio_result r=value(properties.index,properties.remote,expected,&length);
+        uint8_t expected[VALUE_MAX];size_t length=properties.read_length;
+        audio_result r;
+        if(properties.index==3 || properties.index==6)r=peer_capability();
+        else {
+            r=value(properties.index,properties.remote,expected,&length);
 #ifdef WS63_AUDIO_SERVICE_CONFIG
-        if(properties.index==9) {
-            if(properties.read_length!=1 || !properties.read_bytes[0])return AUDIO_E_DATA;
-            properties.peer_media=properties.read_bytes[0];expected[0]=properties.peer_media;
-        }
+            if(properties.index==9) {
+                if(properties.read_length!=1 || !properties.read_bytes[0])return AUDIO_E_DATA;
+                properties.peer_media=properties.read_bytes[0];expected[0]=properties.peer_media;
+            }
 #endif
-        if(r!=AUDIO_OK || properties.read_status || length!=properties.read_length || memcmp(expected,properties.read_bytes,length))return AUDIO_E_DATA;
+            if(r==AUDIO_OK && (length!=properties.read_length || memcmp(expected,properties.read_bytes,length)))r=AUDIO_E_DATA;
+        }
+        if(properties.read_status)return AUDIO_E_DATA;
+        if(r!=AUDIO_OK)return r;
         osal_printk("[AUDIOCTRL] PCM_PROPERTY_READ uuid=%04x handle=%u length=%u value=",ids[properties.index],properties.remote[properties.index],(unsigned)length);
         for(unsigned i=0;i<length;i++)osal_printk("%02x",properties.read_bytes[i]);
         osal_printk(" irq=%d\r\n",osal_in_interrupt());
@@ -439,14 +455,13 @@ audio_result audio_service_properties_recheck_poll(uint16_t conn,uint32_t genera
     else if(properties.failed || properties.local_failed)r=recheck_fail(AUDIO_E_DATA);
     if(r!=AUDIO_OK) { osal_irq_restore(k);return r; }
     properties.recheck.last_us=current_us;
-    /* Only the two constant capabilities are permitted:32B bounded workspace.
-     * value() uses the same advertised platform profile; offline tools use an
-     * independent standard vector. Never fabricate a completion from cache. */
-    uint8_t expected[32];size_t length=0;
-    r=value(properties.recheck.index,properties.remote,expected,&length);
-    if(r!=AUDIO_OK || properties.read_status || properties.read_length!=length ||
-       memcmp(properties.read_bytes,expected,length)) {
-        r=recheck_fail(AUDIO_E_DATA);osal_irq_restore(k);return r;
+    /* Validate the actual copied reply for this serialized request. The
+     * capability may be a compatible superset; no cached completion, fixture
+     * byte equality or new local format is inferred from it. */
+    size_t length=properties.read_length;
+    r=peer_capability();
+    if(r!=AUDIO_OK || properties.read_status) {
+        r=recheck_fail(properties.read_status?AUDIO_E_DATA:r);osal_irq_restore(k);return r;
     }
     properties.reading=properties.read_done=0;properties.recheck.state=2;
     osal_irq_restore(k);

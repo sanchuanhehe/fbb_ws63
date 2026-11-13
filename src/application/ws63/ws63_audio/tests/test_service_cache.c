@@ -16,6 +16,7 @@ static long tid=15;
 static uint16_t started_handle,read_handle,base=100;
 static uint32_t epoch=1;
 static uint8_t remote_media=9,query_type;
+static unsigned capability_variant;
 static ssapc_find_structure_param_t query;
 static audio_ssap_found found_callback;
 static audio_result quiet=AUDIO_E_BUSY,catalog_result=AUDIO_OK;
@@ -77,7 +78,7 @@ static void ranges(void)
         audio_service_catalog_service(&p,0);audio_service_properties_service(&p,0);
     }
 }
-static void commission(void)
+static audio_result commission(void)
 {
     ranges();uint16_t l=0,r=0;
     assert(audio_service_catalog_methods(&l,&r)==AUDIO_E_BUSY);
@@ -91,7 +92,8 @@ static void commission(void)
     assert(audio_service_catalog_events(&l,&r)==AUDIO_OK && l==18 && r==base+34);
     for(unsigned step=0;step<30;++step) {
         audio_result result=audio_service_properties_peer(1,4);
-        if(result==AUDIO_OK) { assert(audio_service_properties_peer_media()==remote_media);return; }
+        if(result==AUDIO_OK) { assert(audio_service_properties_peer_media()==remote_media);return AUDIO_OK; }
+        if(result!=AUDIO_E_BUSY)return result;
         assert(result==AUDIO_E_BUSY);
         if(query.start_hdl) {
             for(unsigned i=0;i<10;++i)if(remote(i)>query.start_hdl && remote(i)<=query.end_hdl) {
@@ -107,7 +109,20 @@ static void commission(void)
             uint8_t bytes[128];size_t n=0;
             if(i<2)assert(audio_as_encode_unconfigured_ap((uint8_t)(i+1),(uint8_t)(i+1),bytes,sizeof(bytes),&n)==AUDIO_OK);
             else if(i==2 || i==5)assert(audio_as_encode_group(i==2?1:2,remote(i+1),remote(i+2),bytes,sizeof(bytes),&n)==AUDIO_OK);
-            else if(i==3 || i==6)assert(audio_as_encode_capability(320,1,bytes,sizeof(bytes),&n)==AUDIO_OK);
+            else if(i==3 || i==6) {
+                if(!capability_variant)assert(audio_as_encode_capability(320,1,bytes,sizeof(bytes),&n)==AUDIO_OK);
+                else {
+                    static const uint8_t superset[]={2,7,0,0,0,0,0, 0,0,0,0,0,20,
+                        6,2,0xa0,5, 5,1,2, 4,1,6, 3,1,2, 2,1,6, 1,2,0x84,0, 3,3,0,0,0};
+                    memcpy(bytes,superset,sizeof(superset));n=sizeof(superset);
+                    if(capability_variant==2) { bytes[15]=0x3f;bytes[16]=1; } /* max319 */
+                    if(capability_variant==3)--n; /* truncated trailing stream types */
+                    if(capability_variant==4) { /* no PCM, valid unknown codec */
+                        static const uint8_t other[]={1,7,0,0,0,0,0,1,1,0,0,0};
+                        memcpy(bytes,other,sizeof(other));n=sizeof(other);
+                    }
+                }
+            }
             else if(i==8) { n=strlen(audio_service_session_name());memcpy(bytes,audio_service_session_name(),n); }
             else if(i==9) { bytes[0]=remote_media;n=1; }
             else { bytes[0]=1;memset(bytes+1,0,3);n=4; }
@@ -122,9 +137,17 @@ static void commission(void)
         }
     }
     assert(0);
+    return AUDIO_E_DATA;
 }
-int main(void)
+int main(int argc,char **argv)
 {
+    if(argc==2) {
+        if(!strcmp(argv[1],"superset"))capability_variant=1;
+        else if(!strcmp(argv[1],"too-small"))capability_variant=2;
+        else if(!strcmp(argv[1],"truncated"))capability_variant=3;
+        else if(!strcmp(argv[1],"no-pcm"))capability_variant=4;
+        else assert(0);
+    } else assert(argc==1);
     assert(audio_service_catalog_start(1)==AUDIO_OK);
     audio_result result=AUDIO_E_BUSY;
     for(unsigned i=0;i<6 && result==AUDIO_E_BUSY;++i) {
@@ -144,7 +167,11 @@ int main(void)
     assert(audio_service_properties_bind(4,7,epoch)==AUDIO_OK);
     catalog_result=AUDIO_E_BUSY;assert(audio_service_catalog_bind(7,epoch)==AUDIO_E_BUSY);
     catalog_result=AUDIO_OK;assert(audio_service_catalog_bind(7,epoch)==AUDIO_OK);
-    commission();assert(read_count==10 && discovery_count==3);
+    if(capability_variant>=2) {
+        assert(commission()==(capability_variant==3?AUDIO_E_DATA:AUDIO_E_UNSUPPORTED));
+        assert(!audio_service_properties_peer_media());return 0;
+    }
+    assert(commission()==AUDIO_OK);assert(read_count==10 && discovery_count==3);
     found_callback(NULL,epoch,4,AUDIO_E_DATA,1,NULL,0);
     audio_service_properties_read(0,4,NULL,1);
     assert(audio_service_catalog_peer(7)==AUDIO_E_DATA);
@@ -186,7 +213,7 @@ int main(void)
     assert(audio_service_properties_bind(4,7,epoch)==AUDIO_OK);
     assert(audio_service_catalog_bind(7,epoch)==AUDIO_OK);
     found_callback(NULL,epoch-1,4,AUDIO_E_DATA,1,NULL,0); /* cannot fault the new discovery */
-    commission();assert(read_count==20 && discovery_count==6 && registrations==3);
+    assert(commission()==AUDIO_OK);assert(read_count==20 && discovery_count==6 && registrations==3);
     assert(audio_service_properties_poll()==AUDIO_OK && responses==0);
     audio_service_properties_request(1,4,&request,0);reenter=1;quiet=AUDIO_OK;
     assert(audio_service_properties_poll()==AUDIO_OK && responses==1);reenter=0;

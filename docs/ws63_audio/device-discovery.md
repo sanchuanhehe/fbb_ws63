@@ -1,3 +1,76 @@
+## 2026-11-14 D2a：实际能力集合检查与远端AP交集基础
+
+在cab8ad5d6之后的安全边界接续；无活动WS63实验/构建，仅原有.gitignore、.agents/、
+openspec/和20项iso_probe未跟踪文件。它们不参与本里程碑。PCM终端范围契约继续
+ACTIVE，不恢复已延期电话/codec业务，也不放宽320B回归、高带宽目标或M0～M5。
+
+已独立复核本地T/XS30003 V1.1.0 §7.1.1表2/3、§7.2表25～28及附录B：服务允许多个
+AP/属性组；AP标识跨音源/音宿共享，组按LSB→MSB排列引用句柄。表26允许组ID0，
+但表2 AP不能引用0。表28是编解码器列表、通信方式及流用途集合，不要求对称设备的
+能力字节相同。源PDF SHA256为618658ad50cc9fd7ebf6ac1553c32dfcabc6ee8e84e90869ef557f6cf430924d；
+复用并重新核对device-info-reference-20261114-r1/30003.txt，不把Hi3322静态实现当新ABI。
+
+| 实现位置 | 本次实际行为 | 尚未完成的接入 |
+|---|---|---|
+| core/audio_service_peer.[ch] | 表2/26/27有界结构解析；借用同一已鉴权连接实际发现/读取的属性视图，验证范围/唯一句柄/AP标识、组类型顺序及引用UUID；按指定本地PCM及用途求远端互补方向，支持单向/双向及多个AP，按最低AP ID确定性选择 | 纯任务侧选择器，不拥有SSAP/缓存/Controller资源；生产属性扫描仍须改为有界动态数据库，不能把模型选择当实板CONFIGURE |
+| app/audio_service_properties.c | 实际0x101a/0x1020读取及鉴权后复读复用audio_as_check_capability，兼容额外编解码器、PCM参数超集和TLV重排；拒绝不足容量、缺PCM或截断。正式回调复制、单请求串行、native静止/时间/代次检查保留 | 其余AP/组/用途/媒体仍为COUNT/RANGES固定fixture比较；通用第三方属性/方法/事件、方向状态机及能力更新接续D2b |
+| 现有D0/生产配置 | 本地当前请求格式、配置/调度准入、广播字节与PCM内容未改；peer超集不会发布成本地支持项 | SSAP/配置/planner统一能力来源未迁移；高目标未验收前不声明支持 |
+
+选择器最多32个属性视图、每值128B，是版本化本地边界，不是标准容量上限；无堆、
+内部池、任务、回调或新PCM缓存。调用方保有原值直到返回，串行化修改，给出完整且
+同代次的实际数据库，CONFIGURE/OPEN前须再次核查身份/安全/资源。输出仅拥有句柄/
+AP/组/代次，不保留借用指针。方向LOCAL_TX对应远端音宿，LOCAL_RX对应远端音源。
+可选组字段必须引用实际发现且方向/UUID正确的属性，但其位置等业务值未在此解释。
+AP内容只作结构验证；已配置AP不擅自覆盖，合适候选全占用时BUSY，缺角色/格式为
+UNSUPPORTED，坏引用为DATA，超本地容量为QUEUE_FULL，错误时输出不变。它不证明
+标准完整合法性、服务权限、物理同步、无线容量或实际开始；RFU在所选版本明确拒绝。
+
+正式属性读取依然是固定peer回归入口：配置构建借用响应上限128B，非配置构建仍32B。
+该入口只语义检查当前编译PCM请求及用途bit0（未定义用途，不是PCM位）；不接受
+peer建议自动降采样、改成单向或声明L2HC。旧固定夹具、旧严格观察器和历史FAIL保留；
+通用peer证据格式尚未接入，不能用旧对称验收器伪造第三方成功。
+
+主机测试覆盖独立字面向量、任意AP/组/句柄、额外未知codec、参数超集/重排、单向/
+双向互补、发现顺序、多个候选、可选引用、坏UUID/重复句柄/AP/组、缺失引用、RFU、
+容量、代次、占用AP和各截断长度。实际client模块另跑原fixture和superset/too-small/
+truncated/no-pcm四模式，包含复制后原缓冲改写、异步读取及退休旧事件不污染新代次。
+完整默认池437/437、大池438/438 ASan+UBSan通过（LSan因ptrace限制禁用）；主机
+模拟不是安全认证或硬件互通。五份SDK成功，344项组件输入与两个模型逐项一致。
+service-peer-software-20261114-r1/review.json保存逐份完整argv/输入哈希/边界，index.json
+列3914文件；提交后release-binding.json绑定本源码提交。此处尚未新增设备操作。
+
+| SDK目录（artifacts/ws63-audio/） | 签名镜像SHA256 |
+|---|---|
+| build-service-peer-node1-20261114-r1 | cf5ff004780699820cbb5454538dedb33c6f26f55a3ca5b7dfb111593682e26b |
+| build-service-peer-node2-20261114-r1 | 04d9ab9a4c2d75c014b4d8f04ac551086c041dcbca349c75f92ec8e496cf15a8 |
+| build-service-peer-secure-node1-20261114-r1 | bcfb806dc27985024b2491986083a527d05e95f4ecca49d9bd625692242aa863 |
+| build-service-peer-secure-node2-20261114-r1 | 4d9d7bd6e0db890abccef00855a23545f3020593d318b624364745981cf73b06 |
+| build-service-peer-recheck-node1-20261114-r1 | f9894767a84955f7ac054ef49d334752e3cac5bed2a55ee03107b664dc88892e |
+
+前两份320B/10ms、60ms、正常双START回归；中两份加密/对齐隔离候选；末份实际链接
+PCM后鉴权复读入口。后两种仅构建，不冒充新安全实板验收。新选择器已编译，但尚未
+在生产client调用，链接器去掉其未使用函数；不声称SDK上执行了任意AP选择。
+service-peer-stack-20261114-r1保留push+后续sp调整及.su审计；当前实际属性peer入口
+176B、AS能力检查32B、PCM检查64B，选定OPEN仍2816B。组件SRAM输入段105606B
+未增加，不含厂商/堆/栈/EM/对齐，亦非完整栈/RAM界。初次定向ctest的LSan限制、
+未带layout-capture的参数拒绝和审计输出路径拒绝均记录；未触发烧录或C断言失败。
+
+本节不把已完成D1a的95份SDK报告重复算成D2或PCM结果。
+
+复现（新目录；主机/SDK构建不操作设备）：
+
+```sh
+python3 tools/ws63_audio/test_host.py UNIQUE_PEER --sanitize --temporary-build
+python3 tools/ws63_audio/test_host.py UNIQUE_PEER_POOL --sanitize --pool-1440 --temporary-build
+python3 tools/ws63_audio/build_audio.py UNIQUE_PEER_NODE1 --control-node 1 --service-db --service-properties --service-config --service-channel --pcm-session --startup-policy ready-gate --iob-open-lead-events 20 --parent-timeout-ms 5000 --pcm-restart
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/service-peer-software-20261114-r1/index.json
+```
+
+后续顺序：连接owner安全迁移/配对历史 → D2b按实际服务/AP读入上述视图、配置/方向
+管理采用所选身份及统一能力源 → 正常单向/双向协商与正式PCM回调 → 第三方验证。
+普通fixture回归与D1a候选提示分开。正常无线更新实际安装/AUTO、STOP故障/慢sink、
+补零逐帧、安全、普通SLE、校准端到端及长测仍未完成；不得因本模块延期或宣布通过。
+
 ## 2026-11-14 D1a正常两板发现结果（仍非完整D1/D2）
 
 固件源码9e4ddc3b1413995dc7421e3cdc766068340dc842，使用下方r4签名镜像。两次实验
