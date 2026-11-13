@@ -3380,3 +3380,15 @@ PASS，426事件合计；PCM1200有效正式回调/1182消费/18回调后STOP取
 源码/固件SHA、四原receipt、原UART和独立重放见iob-update-control-hardware-
 review-r1.json及hardware-evidence索引，详iob-update-owner.md末节。下一继续
 真正future arm/readback/旧引用fence及跟踪仲裁、唯一service/planner，goal ACTIVE。
+
+e7e622fb接续：真实native future快照/compare-publish已实现，原task list/谓词、
+env/node/config/primary cursor身份、pending覆盖拒绝、严格未来分支、内部guard及
+最终TCXO期限核对，发布后错误仍retained1。核查到pending70在scheduler提前准备
+阶段已清，不是事件执行；raw54亦在callback前写入，不能用它们制造applied。
+418/419 ASan+UBSan、44工具、两个SDK及327组件输入同源通过；raw/sign/app与
+5bbe镜像逐字节相同，helperGC、无新增实例，未重复烧录。SRAM/OPEN不变，.su
+单列不当全栈界。定向配置失败/实际模型分类失败及明确反向重建记录均保留。
+详iob-update-owner.md最新节与iob-scheduler-future软件索引，无新future硬件通过。
+下一直接接共享scheduler租约/T同步互斥、真正有效事件配置/PHY安装、实际读回/
+旧引用与nonce fence及service/planner。低层OK不填满标准update ops，不关闭
+0x25/26/AUTO或完整M0～M5，不修改cache/r1/2ms/credit/无线时隙或旧失败判据。

@@ -1,7 +1,12 @@
 """Instruction-witness detector tests, not a native update implementation."""
 import struct
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
 import unittest
-from audit_iob_abi import update_reference_contract, schedule_position_contract, schedule_domain_contract
+import uuid
+from audit_iob_abi import update_reference_contract, schedule_position_contract, schedule_domain_contract, schedule_future_contract
 
 
 def fixture():
@@ -63,6 +68,53 @@ class ScheduleSourceAbi(unittest.TestCase):
                 (2,'0x6','0x7'),(3,'es_get_ee_type','es_get_es_type'),(4,'131','132')):
             changed=list(args);changed[i]=changed[i].replace(old,new)
             with self.subTest(new=new),self.assertRaises(ValueError):schedule_domain_contract(*changed)
+
+
+class FutureScheduleAbi(unittest.TestCase):
+    @staticmethod
+    def fixture():
+        def body(*ops):return '\n'.join(f'{i*4:x}: 00000013 {op}' for i,op in enumerate(ops))+'\n'
+        return [body('lw s4,0(a0)','lhu s5,14(a0)','lw s2,4(a0)','lw s1,8(a0)','lhu s3,12(a0)',
+            'addi a0,a0,1896 # 182768 <g_es_env+0x20>','l.li a1,0x139c36','jal ra,13492a <list_locate>',
+            'lhu a4,24(s0)','sub a3,a4,s5','uxth a3','bgeu a2,a3,14e254 <evt_sched_update_acl_param_with_instant+0x5a>',
+            'lw a5,8(s0)','li a4,1','sb a4,70(a5)','sh s5,56(a5)','sw s2,60(a5)','sw s1,64(a5)','sh s3,68(a5)'),
+            body('lw a5,8(a0)','lhu a4,24(a0)','add a4,a4,a3','sh a4,24(a0)','lbu a3,26(a5)',
+            'bnez a3,14e874 <es_calc_next_sn_and_timestamp+0x82>','lbu a3,70(a5)','lhu a3,56(a5)',
+            'beq a3,a4,14e83a <es_calc_next_sn_and_timestamp+0x48>','lw a4,64(a5)','sb zero,70(a5)',
+            'sw a4,12(a0)','lhu a4,68(a5)','sh a4,26(a0)','lw a4,60(a5)','sw a4,4(a5)'),
+            body('mv s2,a0','sw s2,4(a0)'),
+            body('lw a5,4(a0)','lw a4,0(a1)','lw a5,0(a5)','seqz a0,a0'),
+            body('lw s0,8(s2)','sb zero,70(s0)','sb a5,25(s0)','sb a0,26(s0)','sb a0,27(s0)','sb a5,29(s0)'),
+            body('lbu a0,83(a0)','lbu a0,103(a0)')]
+
+    def test_native_future_tuple_and_early_consumption(self):
+        self.assertTrue(all(schedule_future_contract(*self.fixture()).values()))
+
+    def test_field_domain_and_branch_counterexamples(self):
+        for i,old,new in ((0,'14(a0)','12(a0)'),(0,'0x20','0x2c'),(0,'139c36','139c62'),
+                (0,'+0x5a','+0x6a'),(0,'70(a5)','69(a5)'),(0,'56(a5)','54(a5)'),
+                (0,'60(a5)','64(a5)'),(0,'68(a5)','66(a5)'),(1,'24(a0)','26(a0)'),
+                (1,'26(a5)','27(a5)'),(1,'+0x48','+0x64'),(1,'zero,70','zero,69'),
+                (1,'12(a0)','16(a0)'),(1,'4(a5)','8(a5)'),(2,'4(a0)','8(a0)'),
+                (3,'0(a5)','4(a5)'),(4,'70(s0)','68(s0)'),(5,'103(a0)','70(a0)')):
+            a=self.fixture();a[i]=a[i].replace(old,new)
+            with self.subTest(i=i,new=new),self.assertRaises(ValueError):schedule_future_contract(*a)
+
+    def test_symbols_and_data_do_not_replace_instructions(self):
+        a=self.fixture();a[0]=a[0].replace('00000013 jal ra,13492a <list_locate>','list_locate: data jal ra,13492a <list_locate>')
+        with self.assertRaises(ValueError):schedule_future_contract(*a)
+
+    def test_future_mode_rejects_mixed_missing_or_wrong_rom_without_output(self):
+        root=Path(__file__).resolve().parents[2]
+        with tempfile.NamedTemporaryFile() as bad:
+            bad.write(b'not the pinned ROM');bad.flush()
+            for flags in (['--schedule-future-only'],
+                    ['--schedule-future-only','--schedule-position-only','--rom',bad.name,'--layout-elf',bad.name],
+                    ['--schedule-future-only','--rom',bad.name,'--layout-elf',bad.name]):
+                name='test-schedule-future-'+uuid.uuid4().hex
+                p=subprocess.run([sys.executable,str(root/'tools/ws63_audio/audit_iob_abi.py'),name,*flags],capture_output=True,text=True)
+                self.assertNotEqual(p.returncode,0,p.stdout+p.stderr)
+                self.assertFalse((root/'artifacts/ws63-audio'/name).exists())
 
 
 if __name__=='__main__':unittest.main()

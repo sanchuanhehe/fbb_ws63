@@ -395,3 +395,98 @@ index.json关联；独立全量只读重放iob-update-control-hardware-review-r1
 保存JSON逐字一致。没有挑选失败轮次或新建宽松总PASS。下一直接做真正native
 future arm/readback/旧引用fence与T跟踪仲裁，再接唯一service/planner；当前
 0x25/26切换/AUTO和完整M0～M5继续ACTIVE，缓存/r1/2ms/credit/时隙全部未变。
+
+## 2026-11-13 原生future发布边界（接续e7e622fb，软件验证）
+
+### 已确认的本机ABI及不能混淆的状态
+
+新增platform/ws63_native_scheduler.[ch]；读取与原生update相同的主task list和
+predicate，不伪造callback ordinal，也不调用空set_param/init_sed。此模块只完成
+原生future参数的原子发布和pending读回，尚未注册生产update owner，不能单独
+开启标准更新或AUTO。T漂移跟踪仍保留原实现；其共享资源互斥尚待接入。
+
+ABI使用原libbgtp SHA017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f，
+ROM SHA22d92fbba1a7a7333a6fc4a8e1f38b791c06ec3b495e5dc8734bfb44575f39db。
+正式audit_iob_abi.py --schedule-future-only已对本阶段两个实际ELF各核验9项witness，
+输入SHA/命令/符号/函数边界与原始反汇编在abi-iob-scheduler-future-node{1,2}-20261113-r1。
+更早探索及首份5bbe ELF审计也保留，不能将它们当新运行结果。
+
+| 本机直接证据 | 实际含义及实施选择 |
+|---|---|
+| evt_sched_insert_task将输入env写入node+4；ROM139c36..139c44比较该env的word0 | 除task ID外还比较实际env指针、主节点和configuration身份；本模块仍不代替上层generation/installation租约 |
+| update在g_es_env+0x20用原predicate定位node；node+8是configuration | 复用同一list_locate及原ROM谓词，无自建并行任务表或猜测寄存器pending |
+| 四个输入word：task ID、period、coarse、fine低16/event高16 | 显式打包，不把SDU/RX序号或fine字段替代原生event counter |
+| future分支写cfg+70、+56、+60、+64、+68 | 只接受严格未来事件，排除原函数的即时、迟到和reschedule分支；拒绝覆盖原pending |
+| es_calc_next_sn_and_timestamp先推进primary node24，再按cfg56选择future tuple；清70、改node12/26及cfg4 | pending清零表示scheduler已准备未来节点，**不是实际媒体事件执行、完整配置应用或资源退休** |
+| es_task_insert先复制/插入待执行节点，再推进primary；evt_prog_program_eeq随后构造callback | primary游标与实际START/CANCEL进度不同，仍须保留前述连续callback cursor及后续执行证明 |
+| ROM139ed6..139eec把node24写入cfg54；program_eeq在callback前调用它 | view.processed_event仅是原生raw54观察，亦不能当作已发生空口事件或对端接收 |
+| evt_sched_is_update_flag读取特定连接env83/103或task类型 | 名称不能证明它读cfg70；本实现不使用它来判scheduler空闲 |
+
+raw54及完整producer/consumer背景保留在abi-iob-scheduler-pending-20261113-r1，
+manifest记录原ROM/ELF和实际提取命令。它是静态直接证据/反汇编推导，非硬件验收。
+owned0x83的ES0/EE2、125us/30bit初始映射沿用上一节已核验链；不外推到其他类型。
+cfg8/cfg12来自原生创建时乘125后的reservation字段，单列原始微秒值；cfg4/target
+仍是coarse ticks。没有套用Hi3322的Host单位或推导物理误差界。
+
+### 调用契约与真实所有权
+
+- read只复制固定字段；要求env0x83、node.env完全相同、周期模式ES0/EE2、单步
+  0或1及合法coarse/fine。错误不发布输出，不向公开音频API暴露指针。
+- future要求保存的主节点/config/env/cursor/period/duration/pending快照仍一致，
+  原pending为空。future event正向距离1..32767，coarse正向不超过既有8000ticks；
+  period亦受该1s算术范围限制。这是保守实现范围，不是标准容差/支持能力声明。
+- 在同一IRQ排他边界调用强制内部guard，随后再次读快照、再读实际TCXO核对
+  单调及绝对deadline（剩余最多2s），再调真实原生函数。guard必须继续负责
+  parent/peer/代次/安全/资源租约、真实无线时刻与完整map窗口；这个低层函数
+  不自行获得这些资格。没有应用回调、等待、堆分配、native pending私自写入。
+- 调用方初始化retained0；发布前失败保持输出原值。原生调用开始即retained1，
+  非零原生返回或任何回读不符也不改回0。调用方须安全取消/退休，不可直接
+  释放或重试。回读schema/身份异常统一为DATA，避免误读成未发布的“不支持”。
+- OK只证明future tuple被原生接纳并实际读回。四个word由原生复制，request/view
+  仅在调用期间借用；retained指向scheduler状态/相关资源的可能引用，不表示
+  原生持有栈上request指针。不能以pending清零、TCXO经过或一次有效RX宣布applied。
+- API仅Host发布；读可在具备真实env所有权的IRQ或任务执行。原生list遍历、间接
+  guard和ROM调用的完整WCET/栈上界尚未证明，不能因局部固定复制便声明全局有界。
+
+### 软件验证、失败保留与默认镜像
+
+host-iob-scheduler-future-20261113-r1为418/418，pool-r1为419/419，ASan+UBSan。
+新模型执行真实helper；native list/32bit指针/clock/future分支显式建模。覆盖pending
+覆盖拒绝、same-ID换env、node/config更换、guard期间推进/销毁/跨deadline、16bit与
+30bit回绕、立即/迟到/半范围/算术超界、IRQ发布、输出别名、原生错误与发布后读回
+损坏。模拟primary提前消费后pending0而raw54仍旧，未产生actual-applied成功接口。
+模型不是原生Controller运行或标准0x25/26事务通过。44项工具测试通过，含混合/
+缺参/错ROM不创建输出、错误位号/参数/分支及假数据指令反例。
+
+早期定向r1误用ccache包装clang，配置因sandbox缓存目录不可写失败；随后“No tests
+found”绝不算通过。r2实际模型在发布后配置指针/schema异常的分类断言失败，当时
+retained已为1；实现统一post-publication DATA后r3通过。原日志全部保留。旧predicate
+源码仅按保留的一行修改显式反向重建，位于iob-scheduler-focused-r2-reconstruction，并标明它
+不是不可变历史快照/原二进制；可由最终源码和reverse_edit复现原断言，不能伪称
+曾保存原ELF。没有烧录这些失败版本。
+
+两SDK build-iob-scheduler-future-node{1,2}-20261113-r1成功，327组件输入与两模型及
+当前源码完全一致。raw/sign/app分别与5bbe候选逐字节相同，新helper被GC，未新增
+运行instance或分配静态SRAM。签名仍node1 b782967c80936b09582f6bcba15317b697226f8792ae076968c7a13dc50b9402、
+node2 aa343bd90fb3bd760fc47f5b540e2bf481372b6ab9703c431654de86b0ce299e。
+组件SRAM105394/RW105366B，非SRAM174279/174411B，selected OPEN2816B不变。node1
+实际.su：future176、read80、read_locked160B；node2增量无新记录，标缺失不填0。
+这是未链接函数入口/组件静态输入，非嵌套峰值、EM、堆、IRQ或运行时延保证。
+
+本阶段没有新硬件或烧录；仅复用相同默认镜像的四轮兼容性证据，不归给新future
+函数硬件成功。原ea9/PCM总FAIL、TX UNCONFIRMED、旧六补零和全部M0～M5边界不变。
+模型/SDK/原失败/ABI/静态报告及命令在iob-scheduler-future-software-evidence-20261113-r1，
+独立review为iob-scheduler-future-software-review-r1.json。复现：
+
+```sh
+python3 tools/ws63_audio/test_host.py NEW --sanitize --temporary-build
+python3 tools/ws63_audio/test_host.py NEW_POOL --sanitize --temporary-build --pool-1440
+python3 tools/ws63_audio/audit_iob_abi.py NEW_ABI --schedule-future-only --rom SAVED_ROM --layout-elf ACTUAL_ELF
+PYTHONPATH=tools/ws63_audio python3 -m unittest test_update_abi test_iob_clock_audit test_initial_map_abi test_open_map_abi test_tx_acceptance_evidence
+```
+
+SDK实际argv见iob-scheduler-future-build-commands-r1.json，更换新输出名串行重建。
+以上工具均不操作设备。下一必须把此primitive与T获取/漂移跟踪的同一scheduler
+slot租约绑定，接真正有效事件的完整配置/PHY安装与读回、新旧counter/nonce/
+RX/TX引用fence和时间轴，再接唯一service/planner。不能拿这个低层OK填补完整
+audio_iob_update_ops.arm/readback/retired，更不能用一次no-op调度实验宣称协议完成。

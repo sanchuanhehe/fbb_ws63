@@ -91,6 +91,73 @@ def schedule_position_reference(args,out):
     (out/'result.json').write_text(json.dumps(result,indent=2)+'\n');print(out)
 
 
+def schedule_future_contract(producer,consumer,insert,predicate,initial,query):
+    """Actual native primary node and future tuple, never an applied-event proof."""
+    def ins(s,pattern):
+        return bool(re.search(r'^\s*[0-9a-f]+:\s+(?:[0-9a-f]{4,8}\s+)+'+pattern+r'\s*$',s,re.M))
+    checks={
+        'arguments_four_words':all(ins(producer,p) for p in (r'lw\s+s4,0\(a0\)',r'lhu\s+s5,14\(a0\)',
+            r'lw\s+s2,4\(a0\)',r'lw\s+s1,8\(a0\)',r'lhu\s+s3,12\(a0\)')),
+        'same_primary_task_list':ins(producer,r'addi\s+a0,a0,1896 # 182768 <g_es_env\+0x20>') and
+            ins(producer,r'l\.li\s+a1,0x139c36') and ins(producer,r'jal\s+ra,13492a <list_locate>'),
+        'future_vs_immediate_branch':all(ins(producer,p) for p in (r'lhu\s+a4,24\(s0\)',
+            r'sub\s+a3,a4,s5',r'uxth\s+a3',r'bgeu\s+a2,a3,[0-9a-f]+ <evt_sched_update_acl_param_with_instant\+0x5a>',
+            r'lw\s+a5,8\(s0\)',r'li\s+a4,1')),
+        'pending_tuple_native_writers':all(ins(producer,p) for p in (r'sb\s+a4,70\(a5\)',r'sh\s+s5,56\(a5\)',
+            r'sw\s+s2,60\(a5\)',r'sw\s+s1,64\(a5\)',r'sh\s+s3,68\(a5\)')),
+        'environment_pointer_not_only_task_id':ins(insert,r'mv\s+s2,a0') and ins(insert,r'sw\s+s2,4\(a0\)') and
+            all(ins(predicate,p) for p in (r'lw\s+a5,4\(a0\)',r'lw\s+a4,0\(a1\)',r'lw\s+a5,0\(a5\)',r'seqz\s+a0,a0')),
+        'counter_advances_before_pending_selection':all(ins(consumer,p) for p in (r'lw\s+a5,8\(a0\)',r'lhu\s+a4,24\(a0\)',
+            r'add\s+a4,a4,a3',r'sh\s+a4,24\(a0\)',r'lbu\s+a3,26\(a5\)',r'bnez\s+a3,[0-9a-f]+ <es_calc_next_sn_and_timestamp\+0x82>',
+            r'lbu\s+a3,70\(a5\)',r'lhu\s+a3,56\(a5\)',r'beq\s+a3,a4,[0-9a-f]+ <es_calc_next_sn_and_timestamp\+0x48>')),
+        'consumption_changes_primary_not_execution':all(ins(consumer,p) for p in (r'lw\s+a4,64\(a5\)',r'sb\s+zero,70\(a5\)',
+            r'sw\s+a4,12\(a0\)',r'lhu\s+a4,68\(a5\)',r'sh\s+a4,26\(a0\)',r'lw\s+a4,60\(a5\)',r'sw\s+a4,4\(a5\)')),
+        'native_initial_pointer_and_clear':all(ins(initial,p) for p in (r'lw\s+s0,8\(s2\)',r'sb\s+zero,70\(s0\)',
+            r'sb\s+a5,25\(s0\)',r'sb\s+a0,26\(s0\)',r'sb\s+a0,27\(s0\)',r'sb\s+a5,29\(s0\)')),
+        'misleading_query_is_not_pending':ins(query,r'lbu\s+a0,83\(a0\)') and ins(query,r'lbu\s+a0,103\(a0\)') and
+            not ins(query,r'lbu\s+\w+,70\(\w+\)'),
+    }
+    if not all(checks.values()):raise ValueError('native future-schedule witness changed: '+repr(checks))
+    return checks
+
+
+def schedule_future_reference(args,out):
+    pin='22d92fbba1a7a7333a6fc4a8e1f38b791c06ec3b495e5dc8734bfb44575f39db'
+    rom=args.rom.read_bytes()
+    if len(rom)!=0x4c000 or hashlib.sha256(rom).hexdigest()!=pin:
+        raise ValueError('saved ROM changed; no future-schedule output created')
+    commands=[]
+    def run(tool,*argv):
+        c=[str(TOOL/('riscv32-linux-musl-'+tool)),*map(str,argv)];commands.append(c);return subprocess.check_output(c)
+    symbols=run('nm','-n',args.layout_elf).decode()
+    for name,address in (('g_es_env','00182748'),('es_elt_cmp_task_id','00139c36'),('list_locate','0013492a')):
+        if not re.search(r'^'+address+r' A '+name+r'$',symbols,re.M):raise ValueError('native scheduler symbol changed: '+name)
+    out.mkdir(parents=True,exist_ok=False);(out/'symbols.txt').write_text(symbols);values=[]
+    for name in ('evt_sched_update_acl_param_with_instant','es_calc_next_sn_and_timestamp','evt_sched_insert_task'):
+        v=run('objdump','-d','--disassemble='+name,args.layout_elf)
+        if ('<'+name+'>:').encode() not in v:raise ValueError('missing future-schedule function: '+name)
+        (out/(name+'.asm')).write_bytes(v);values.append(v.decode())
+    for name,begin,end in (('predicate',0x139c36,0x139c46),('initial',0x139cfc,0x139dd4)):
+        v=run('objdump','-D','-b','binary','-m','riscv:rv32','--adjust-vma=0x100000',
+            f'--start-address={begin}',f'--stop-address={end}',args.rom)
+        (out/(name+'-rom.asm')).write_bytes(v);values.append(v.decode())
+    query=run('objdump','-d','--disassemble=evt_sched_is_update_flag',args.layout_elf)
+    (out/'evt_sched_is_update_flag.asm').write_bytes(query);values.append(query.decode())
+    checks=schedule_future_contract(*values)
+    # Callback argument production and the primary-node preparation call are
+    # retained separately; consumption is NOT reported as actual application.
+    for name in ('es_task_insert','evt_prog_program_eeq'):
+        (out/(name+'.asm')).write_bytes(run('objdump','-d','--disassemble='+name,args.layout_elf))
+    (out/'audit_iob_abi.py').write_bytes(Path(__file__).read_bytes())
+    result=dict(scope='native future tuple production/readback/early consumption only; no live ISO update or event application proof',
+        repository=repository_state(),commands=commands,checks=checks,
+        inputs={str(LIB):PIN,str(args.rom.resolve()):pin,str(args.layout_elf.resolve()):hashlib.sha256(args.layout_elf.read_bytes()).hexdigest()},
+        unknown=['actual effective media event','full configuration installation','old references/nonce continuity','tracking arbitration','public service/AUTO'],
+        native_update_ready=False,full_acceptance=False,
+        outputs={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(out.iterdir()) if p.is_file()})
+    (out/'result.json').write_text(json.dumps(result,indent=2)+'\n');print(out)
+
+
 def update_reference_contract(stub,table,relocations,init,update,start):
     """Pinned local instruction/data witnesses; not an install ABI or fence."""
     entries=[event for event,_ in struct.iter_unpack('<II',table)] if len(table)==24 else []
@@ -365,11 +432,14 @@ def main():
     parser.add_argument('--acb-object',type=Path,help='with --tx-copy-only: retained original ACB object, checked against one pinned archive member')
     parser.add_argument('--update-only',action='store_true',help='two pinned update/dispatch members and raw initializer/counter witnesses; no device or live install claim')
     parser.add_argument('--schedule-position-only',action='store_true',help='pinned scheduler callback-counter origin/consumers; requires --rom and --layout-elf, no device access')
+    parser.add_argument('--schedule-future-only',action='store_true',help='actual scheduler future tuple producer/readback/early consumer; requires --rom/--layout-elf, no device access')
     parser.add_argument('--open-map-only',action='store_true',help='pinned map deferral and native saved-message ROM helpers; requires --rom, no device access')
     parser.add_argument('--initial-map-only',action='store_true',help='pinned no-op classifier and accepted-connection constructor witnesses; requires --rom, read-only')
     args = parser.parse_args()
     if Path(args.name).name != args.name or args.name in ('.', '..'):
         parser.error('new directory name required')
+    if args.schedule_future_only and (not args.rom or not args.layout_elf or any((args.high_rate,args.clock_only,args.tx_copy_only,args.update_only,args.open_map_only,args.initial_map_only,args.schedule_position_only,args.acb_object))):
+        parser.error('--schedule-future-only requires --rom/--layout-elf and excludes other modes')
     if args.schedule_position_only and (not args.rom or not args.layout_elf or any((args.high_rate,args.clock_only,args.tx_copy_only,args.update_only,args.open_map_only,args.initial_map_only,args.acb_object))):
         parser.error('--schedule-position-only requires --rom/--layout-elf and excludes other modes')
     if args.initial_map_only and (not args.rom or args.layout_elf or args.high_rate or args.clock_only or args.tx_copy_only or args.update_only or args.open_map_only or args.acb_object):
@@ -390,6 +460,8 @@ def main():
     if hashlib.sha256(LIB.read_bytes()).hexdigest() != PIN:
         raise RuntimeError('Controller changed; re-audit before interpreting tables')
     out = ROOT/'artifacts/ws63-audio'/args.name
+    if args.schedule_future_only:
+        schedule_future_reference(args,out);return
     if args.schedule_position_only:
         schedule_position_reference(args,out);return
     if args.initial_map_only:

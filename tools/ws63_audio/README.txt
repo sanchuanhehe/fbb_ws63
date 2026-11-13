@@ -4774,3 +4774,19 @@ Native ISO update control bridge (software foundation, default not registered):
   snapshots, JUnit, SDK/ELF/map/hash and separate static reports under artifacts/.
   Contract and exact commands/results: docs/ws63_audio/iob-update-owner.md and
   llcp-tx-identity.md. Real native arm/readback/old-resource fence remain open.
+
+Native future-scheduler ABI / helper models (not ISO application):
+  python3 tools/ws63_audio/audit_iob_abi.py UNIQUE --schedule-future-only \
+    --rom SAVED_ROM --layout-elf ACTUAL_ELF
+  Reads hash-pinned local Controller/ROM and actual ELF, extracts the native
+  task lookup, future writer and early consumer into a new artifacts directory.
+  Rejects mixed modes, missing inputs and wrong ROM before creating output.
+  Python3 and existing RISC-V binutils only; no device access/flash/reset.
+  pending=0 and native raw54 are not actual media-event/application evidence.
+  test_host.py NEW --sanitize --temporary-build [--pool-1440] includes the real
+  platform helper with explicitly modeled list/clock/native future branch.
+  PYTHONPATH=tools/ws63_audio python3 -m unittest test_update_abi covers field,
+  branch, fake-instruction and CLI rejection counterexamples. Existing SDK/
+  stack_audit/verify_evidence commands retained; exact argv, inputs/outputs,
+  failed attempts and unimplemented arbitration/install/fences are documented
+  in docs/ws63_audio/iob-update-owner.md. Default firmware does not call it.

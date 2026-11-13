@@ -6,6 +6,8 @@ ws63-4mhz-adaptive-pcm-plan.md，不因下面的阶段结果缩小M0～M5或新�
 
 最近实板组件源码5bbe2251；父MAP运行修复2fa777b2，观察器身份修正ec0fed3b。
 新增控制桥接默认未注册；实际更新/AUTO不归入本次默认固件回归结果。
+后续native future helper软件验证已完成，默认镜像仍与5bbe相同；没有新增实板
+future发布/实际事件安装结果，pending清零不能作为更新生效判据。
 以下区分父MAP阶段、其后PCM及新增观测，不以新短测追认旧FAIL。
 - 初始父map：10826351核对了分类相同不会产生自然transition。2fa777b2已补正常
   MAP准备：原FSM/分类/构造/0x13/ACK/effective流程，未固定图或编造timeline。
@@ -80,6 +82,13 @@ ws63-4mhz-adaptive-pcm-plan.md，不因下面的阶段结果缩小M0～M5或新�
 
 以下为保留的日期化记录；它们不自动适用于当前候选。
 ----------------------------------------------------
+
+e7e接续future原子发布基础：真实主节点/配置快照、env指针和最终期限guard、
+拒绝pending覆盖及即时/迟到分支，真实原生future tuple读回；发布后所有错误仍
+retained1，未提供applied成功。418/419 ASan+UBSan、44工具、两个SDK通过，327
+输入同源，默认raw/sign/app与5bbe相同，新helperGC，SRAM105394/OPEN2816不变。
+无新硬件；共享T调度租约、完整有效事件安装/读回/旧引用fence及service/AUTO
+仍未完成。详iob-update-owner.md末节与iob-scheduler-future软件证据，goal ACTIVE。
 
 Fault RX follow-up2026-11-01:45610d330 fixes retained copied RX on FAULTED/timeout
 and blocks post-fault callback work while keeping native TX borrows.33 host groups
