@@ -1,5 +1,16 @@
 # STOP、接收尾帧与 RELEASE（语义版本1）
 
+## 2026-11-14 实板接续：控制输出对照
+
+代码ac851335已完成8组OFF/ON、角色交换和反序复测，均通过严格map/EEQ/正常退休
+与STOP尾帧独立观察：3197正式交付/实际消费、155/155合格尾帧消费，尾帧过期/取消0。
+每板先STOP保留通道再START、最终RELEASE，未重新创建首段native通道。原总FAIL
+保留，3273TX仍UNCONFIRMED；1次补零与1个native原始错误未逐帧对应，不算成功。
+源仅两段约1s/板/轮，无长测/E2E结论，旧T301过期未唯一归因。默认journal未晋升；
+CANCEL/超时/慢消费者/断链/远端复位与恢复硬件矩阵仍未完成。完整配置、逐轮数字、
+固件SHA、原始证据、重复/反序方法及边界见[stop-control-output.md](stop-control-output.md)
+最新节；report-contract-hardware-20261114-r1/index.json核验393项，旧失败不重判。
+
 2026-11-13；实现基线3730c8b7。本增量属于当前仍ACTIVE的WS63 PCM M0～M5，
 不替代交付率、时延、恢复、安全、普通SLE、AUTO或长测要求。当前源码提交用
 `git log -1 --format=%H -- docs/ws63_audio/stop-tail-policy.md`定位；软件证据记录

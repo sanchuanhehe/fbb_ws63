@@ -1,5 +1,67 @@
 # 普通320B双周期控制输出对照
 
+## 2026-11-14 实板接续：ac851335，八组重复/交换角色
+
+本节是最新实板结果；下文“尚未烧录”为当时的软件快照，保留不改写。源码/工具提交
+ac851335933972967e18499d88ebe6fae484d0ac；四份镜像仍为下表report-contract候选哈希。
+先只读核对真实主机无活动WS63实验，再依据8970正常退休的独立资源/EEQ/父链关闭
+证据启动新实验；原8970 ON的strict boundary/map=false和总FAIL未重写。依据保存在
+report-contract-preflash-boundary-20261114-r1.json。只操作授权两板应用分区及nRESET。
+
+顺序先OFF→ON，交换G/T后OFF→ON；再按相反顺序ON→OFF复测两角色。每一轮均先
+确认正常退休才进入下一轮，不在失败后强制清零。缓存60ms、PCM320B/10ms、r1/准入、
+两credit、PHY/时隙及核心STOP策略与软件里程碑相同，无同时调参。
+
+| control-report-contract-…（均20261114） | 源生成 | 正式回调/消费 | STOP尾帧消费/合格尾帧 | 补零 | native RX错误 |
+|---|---:|---:|---:|---:|---:|
+| off-g301-r1 | 415 | 404/404 | 19/19 | 0 | 0 |
+| on-g301-r1 | 407 | 399/399 | 20/20 | 0 | 0 |
+| off-g305-r1 | 407 | 397/397 | 18/18 | 0 | 0 |
+| on-g305-r1 | 405 | 397/397 | 20/20 | 0 | 0 |
+| on-g305-r2 | 405 | 397/397 | 20/20 | 0 | 0 |
+| off-g305-r2 | 415 | 404/404 | 19/19 | 0 | 0 |
+| on-g301-r2 | 404 | 395/395 | 20/20 | 1 | 1 |
+| off-g301-r2 | 415 | 404/404 | 19/19 | 0 | 0 |
+
+表中尾帧为正常DRAIN接受时已正式交付且尚未消费的合格集合，并非所有远端在途数据。
+实际目录格式例如control-report-contract-on-g301-20261114-r2，完整名称见summary。
+32段源的实际首末生成跨度989364～1069808us；45s为每轮完整观察窗口，不是源运行
+时长。源生成3273、正式3197之间不能直接按76帧无线丢包结案：两端START/STOP边界
+不是共同最后序号/时刻，需按同一代次/方向/SDU和准入窗口继续对账。本阶段无99.9%
+稳态、1h/24h或校准端到端时延结论。
+
+实际已验证范围：
+
+- 8/8完整first/live-map、reservation、安装readback和EEQ观察通过。每板两次START
+  复用同一native生命周期；首次STOP保留关联并再次START，最后RELEASE解除关联。
+  32个本地STOP尾部记录合计155个合格尾帧全消费，取消/过期0；最终公开池/原生队列
+  和EEQ引用归零，credit=2；3273个TX均安全收集，空口仍UNCONFIRMED。
+- 正式3197帧内容/应用重复/乱序错误0，消费3197，公开RX溢出/准入迟到拒绝0。
+  各流正式交付前后取消/过期计数0；服务停止后的复制丢弃仍按原组件记录分报。
+  这些是本次短测计数，不能从“消费=交付”推导所有源帧已到达。
+- 4/4 ON完整journal2及源/manifest report3通过，无dropped/invalid/clock_errors/
+  saturated。每板PEER_CACHE_RETIRED恰好一次；未靠重复打印或新媒体池维持工作。
+  4/4 OFF仍使用原report2。观察到的Host水位3384～3556/8192，非全路径栈上界。
+- 所有原control总判据继续FAIL（含TX未知和旧单周期/诊断顺序检查）。这次仅独立
+  确认控制日志契约及STOP/资源子项，不修改原判据，不将整轮或M0～M5写成PASS。
+
+新增未结案质量事件：on-g301-r2的23121301第一段补零1次；该板native错误1个，
+RX_ERROR_ROW n=22、event=scheduled=21，raw status=32897(0x8081)，masked signature
+=32769(0x8001)，DONE已置位。未确认位语义，不能命名CRC/MIC/flush。本轮没有逐次
+补零记录，不能证明这两个计数一一对应，继续保持UNKNOWN；不得将补零计入3197有效
+消费。原T301历史1个尾帧过期FAIL保留：新OFF和ON都未重现，不能据此证明打印是唯一
+根因或宣布调度已完全修复。故障CANCEL/超时/慢sink/断链/远端复位、完整恢复、安全、
+普通SLE、真实更新安装/AUTO、通用发现及长测继续未完成，默认开关没有晋升。
+本fixture仍将node1业务发起者映射到G；本次交换板号不替代应用client/server与G/T
+独立映射、单向组合或由T主动发起STOP的验收。
+
+原始固件、UART、reset/flash命令、manifest、四类独立报告及32份重放均在原capture
+目录；汇总/逐板源时刻/尾帧/资源/错误在report-contract-hardware-20261114-r1/summary.json。
+该目录index.json独立核验393文件，release-binding.json在提交后绑定文档提交与代码
+ac851335；源/四SDK/430与431模型/864工具证据继续指向report-contract-evidence-20261114-r1。
+复现工具仍是README内build_audio、serial_flash、control_campaign和四个独立evidence
+入口；精确argv保存在receipt/campaign，原始driver随采集保留，不新增重复正式工具。
+
 ## 2026-11-14 接续：退休报告契约3（尚未烧录新候选）
 
 范围契约已由16b2c50dd提交，goal仍ACTIVE。8970b694的两个G301/T305对照已终态，
