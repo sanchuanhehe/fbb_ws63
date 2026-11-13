@@ -110,3 +110,58 @@ python3 tools/ws63_audio/stop_tail_evidence.py artifacts/ws63-audio/CAPTURE
 |---|---|
 | build-stop-tail-pcm320-node1-20261113-r4 | `63899678ec17ca0db15676ec186cc308e4d3aa66a36d342b146fc19a172ebf39` |
 | build-stop-tail-pcm320-node2-20261113-r4 | `c90d17ddc13cfe86e103df861f8d53ad0737536736dc6e90caf3114a8e2b6231` |
+
+## 6857f38c 两角色正常STOP硬件结果
+
+2026-11-13；固件为上文r4，两板应用分区烧录及nRESET均exit0，SHA与manifest一致。
+六类正常边界取得证据，但实际共有**七次尝试**：空ISO三次（一次失败）、PCM两次、
+基础SSAP两次。不能把它写成六轮全部通过或完整普通SLE回归。
+
+- G305/T301首个空ISO尝试在父连接阶段失败：G无有效connection complete，随后id65535；
+  T exchange-info错误2、断链reason28、stage5超时。未出现IOB绑定/READY/事件。
+  原FAIL保留于`control-stop-tail-iso-g305-20261113-r1`。终止采集后一次halt→dcache
+  同步→只读SRAM导出→resume，两板exit0、prior running、resume成功，调试墙钟
+  2018/2022ms（不是精确暂停误差界）。离线ELF显示channel/native/TX/父绑定未建立、
+  TX/RX drain held0、配置槽未安装、LM表0；T event env索引8仍非零，不称全radio静止。
+  证据在`stop-tail-discovery-postmortem-g305-20261113-r1`；独立诊断复位边界记录后，
+  同镜像冷复位重做r2正常通过。原receipt.boundary_safe=false不改；这不是软件恢复成功，
+  也未证明偶发父链故障根因。普通SLE/自动恢复仍未完成。
+- G301/T305空ISO及G305/T301重做均通过原控制、首8/live-map、reservation/readback、
+  EEQ和资源退休；正常分类保持。基础SSAP两角色均原控制PASS，只计基础冒烟。
+- 正式16kHz/LE16/mono、320B/10ms、60ms缓存、两个credit，仍为明文隔离候选；
+  无缓存/r1/2ms/无线时隙更改。每轮45s完整观察不等于45s持续PCM。
+
+| 映射 / 接收板 | 实际源首末间隔us（本板） | 正式正确回调 / 消费 | 补零 | 本地STOP尾帧 / 消费 | 取消/过期尾帧 |
+|---|---:|---:|---:|---:|---:|
+| G301 / 23121301 | 2989702 | 300 / 300 | 2 | 7 / 7 | 0 / 0 |
+| T305 / 23121305 | 3059656 | 300 / 300 | 0 | 3 / 3 | 0 / 0 |
+| G305 / 23121305 | 2989867 | 292 / 292 | 9 | 6 / 6 | 0 / 0 |
+| T301 / 23121301 | 3049826 | 296 / 296 | 4 | 3 / 3 | 0 / 0 |
+
+本板源时间只说明该板实际发送源，不能用作表中接收帧的跨端单向时延。
+合计1188正式正确回调与1188消费，19/19本地尾帧在STOP阶段通过真实sink回调返回；
+后回调STOP取消0、排空过期0、内容/重复/ISR回调错误0。最大尾帧返回相对原本地
+计划消费时刻偏差分别2441/9043/2315/9185us；没有把时间轴移动到到达/STOP之后。
+这只是有限观察，不是按时/E2E100ms/30ms、校准误差或最坏调度时延证明。
+
+仍有15次补零和14个native错误描述符；没有逐帧补零关联，不能一一配对或命名为
+空口丢包/CRC/MIC。service stopped4、RX paused descriptors6单列，后者可含空描述符，
+不能当6个PCM丢包。T301源生成306帧，1次无credit拒绝（SOURCE_REJECT index92、
+result-5、tx_used2/credits0），本板下交305；不是TX成功或无线丢失。总1212个TX安全
+退休及Host收集仍全部UNCONFIRMED；四板端最后free2、queued/inflight/done0。
+RX drain每次正常STOP仅1次，四端started=ended=1、held0、公开/periodic/native队列0。
+当前路径Host实测peak3384/8192，不是安全/异常/加密全路径上界。
+
+两份PCM原总结果均继续FAIL，保留`pcm_tx_success/pcm_ordering/pcm_deferred_trace/
+pcm_rx_ownership/pcm_source_policy`；已有独立review区分原诊断顺序/输出和源时间语义，
+RX gate7需声明的组件pause扩展，未删除原检查或以尾帧通过抵消它们。四份正式应用
+接收与19尾帧结果不能宣称M0～M5、持续交付率、安全/恢复/AUTO通过。
+
+独立重放：`artifacts/ws63-audio/stop-tail-hardware-review-r1.json`，保存全部七次尝试、
+固件/flash/UART SHA、原控制与map/event/drain/tail/review结果；software索引8827项
+重新核验通过。`all_six_normal_boundaries_observed=true`仅表示每类正常资源边界均有
+观察；`complete_six_run_matrix=false`和原三份总FAIL保持，不选删失败样本。
+所有原始数据与封存索引在`stop-tail-hardware-evidence-20261113-r1/`。
+
+接续：同ISO通道重复START/STOP的两份1s×2隔离候选已同源构建；尚未实板执行。
+CANCEL、慢sink/超时、断链/复位、安全及长测仍未实板完成；主机正反例不能替代。

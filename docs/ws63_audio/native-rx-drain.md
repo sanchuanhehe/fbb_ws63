@@ -1,3 +1,10 @@
+## 2026-11-13 6857f38c 正常STOP增量
+
+原生RX drain与公开PCM尾帧排空分层；3730的单次STOP latch已随新候选上板，
+两角色四端每次STOP的RX drain均started=ended=1。公开19/19已交付尾帧消费，
+不是native RXPD/公开/安全复合更新fence完成。完整失败、计数及边界见
+[stop-tail-policy.md](stop-tail-policy.md)硬件节。
+
 # Native RX 副本与回调借用屏障
 
 2026-11-13，接续 `aa473422`。上一goal turn是progress：47cbe660修复时间表示，

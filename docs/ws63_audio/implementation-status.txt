@@ -1,3 +1,9 @@
+2026-11-13 6857f38c STOP尾帧两角色硬件阶段：1188正式回调/1188消费，
+19/19 STOP尾帧消费、取消/过期0；1212安全退休仍UNCONFIRMED，15补零/14native错
+未逐帧归因。七次尝试包含父链失败及冷复位重做，六类正常边界有证据，不是全PASS。
+同路径再次START实板/CANCEL/异常恢复等仍未完成。详stop-tail-policy.md硬件节；
+完整goal及全部M0～M5/低时延/AUTO门槛继续ACTIVE，原FAIL不改。
+
 2026-11-13 STOP语义接续（完整goal ACTIVE）
 正常STOP本地有界排空、故障/抢占立即取消，STOP保留数据通道，RELEASE才解除。
 当前r9的422/423 ASan+UBSan、852工具及r4七SDK通过，331组件输入同源；

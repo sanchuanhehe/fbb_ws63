@@ -1,3 +1,7 @@
+2026-11-13 6857f38c正常STOP两角色短测：四端Host peak3384/8192、current480；
+仅为本次明文320B与启停路径有限实测，不是安全/异常/加密或全栈峰值界。
+详stop-tail-policy.md硬件节及stop-tail-hardware-review-r1.json。
+
 2026-11-13 STOP tail策略软件增量：r9主机422/423、r4七SDK，331输入同源。
 request_policy80B、control_poll48B、audio_poll112B、arm_stop_deadline32B；selected
 OPEN2816B/high2864B不变。只计实际入口及选定调用链，不是中断/ROM/间接调用的
