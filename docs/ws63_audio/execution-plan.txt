@@ -3524,3 +3524,9 @@ d970b60a仅完成两角色空ISO及G301 PCM，原PASS/PASS/FAIL全部保留。�
 330同源通过。追加--stop-once只读严格正常AP2事务计数，原默认JSON不变。接续
 冻结/提交/源码绑定，再当前版空ISO两角色及320B PCM两角色检查每STOP一次RX、
 TX/EEQ及资源，最后基本SSAP；原生错误/credit/补零未知与全目标未完成项保留。
+
+9a8ac73c接续双周期已交换角色，不再“待执行”：G301本地17/17尾帧；G305/T301
+首段T301尾帧3/2、过期1/result-8，真实FAIL保留。两轮同一路径各2次START/STOP、
+map/EEQ/安全退休及最终credit2闭合，不等于尾帧/无线质量/M5通过。8份独立JSON
+只读重放一致，详stop-tail-policy.md及stop-tail-restart-results-20261114-r1。
+STOP播放机会等待原因仍未知，优先补判别；不改缓存/r1/2ms/credit/无线参数。

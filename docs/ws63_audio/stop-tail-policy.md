@@ -215,3 +215,31 @@ START由原正常线上请求/响应及重启检查独立验证，不伪造重�
 scope2的原生/EEQ退休、公开两代资源池0/credit2及正常RELEASE证据闭合后，在
 `stop-tail-restart-boundary-review-g301-20261114-r1.json`记录允许下一角色；不改原
 receipt.boundary_safe=false。G305/T301仍待执行；安全/异常/校准时延/长测未通过。
+
+
+## 2026-11-14 交换角色双周期：真实尾帧过期，保持FAIL
+
+`control-stop-tail-restart-g305-20261113-r1`已终态；源码仍6857f38c，观察器9a8ac73c。
+两板各两段1s源，共一次native建立/最终RELEASE；两段间未重建数据路径。
+G305正式回调196/消费196、补零1、两次STOP尾帧各6/6；T301正式回调200/消费199、
+补零0，第一段STOP尾帧3个仅消费2个、过期1个，第二段3/3。内容/重复/ISR回调错误0。
+407个TX安全退休均UNCONFIRMED；最终公开池、原生队列、drain持有归零，credit2。
+map、EEQ和STOP-only身份/资源检查通过，不抵消尾帧策略失败或原control-result FAIL。
+
+T301首STOP accepted=7111489us、原尾帧界7211463us；tx_retired=7117599us。
+最后一次成功消费返回7119885us，原due=7119616us；tail_done=7139857us，
+expired=1、tail_result=-8。已交付帧错过原播放机会后按既有策略过期，不能计为空口
+缺失或成功消费。当前记录没有逐次sink准入/唤醒时间，尚不能把等待归因于Host、
+定时器或控制事务，也不以移动播放轴、缓存、r1、2ms或credit消除此FAIL。
+第二段返回相对原due可达10118us，含回调返回时间，不是精确调度起点或WCET界。
+
+实际源首末间隔：G305两段989636/989538us，T301两段1050002/999445us；每轮45s
+只是采集窗口。首次G301角色双周期与本次均保留原control FAIL；语义2只分离已证
+CRC/公开START窗口及STOP身份，不放宽尾帧过期要求。本次tail-independent-r1明确
+失败，receipt仅boundary_safe=true、validation_gate=false，无复位掩盖。
+
+只读重放`python3 artifacts/ws63-audio/stop-tail-restart-results-20261114-r1/review.py`
+核验两角色map/EEQ/drain/tail共8份JSON逐字段一致（7个工具exit0、交换角色tail exit1
+为预期真实失败），固件和原UART哈希保存在同目录result.json。未再次烧录/复位/采集。
+接续保持STOP调度排障优先；新广播发现工作包先做隔离的标准/主机模块，不将其当成
+修复尾帧或第三方互通。CANCEL、慢sink/故障超时、异常恢复、安全及长测仍未实板通过。
