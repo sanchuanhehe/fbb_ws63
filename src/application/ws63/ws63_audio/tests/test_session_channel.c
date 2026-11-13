@@ -75,10 +75,12 @@ static void disconnected_report_gate(void)
     unsigned active=owner.active,bound=channel.bound;
     audio_result saved_ssap=ssap_quiet;
     owner.active=channel.bound=0;
+    assert(audio_service_session_reports_ready(1)==AUDIO_E_BUSY && !normal_reports_released);
     assert(audio_service_session_reports_flush(1)==AUDIO_E_BUSY);
     ssap_quiet=AUDIO_OK;
     assert(audio_service_session_reports_flush(1)==AUDIO_E_BUSY); /* real parent still referenced */
     parent_report_quiet=AUDIO_OK;
+    assert(audio_service_session_reports_ready(1)==AUDIO_OK && !normal_reports_released);
     assert(audio_service_session_reports_flush(1)==AUDIO_OK);
     assert(audio_service_session_reports_flush(1)==AUDIO_OK); /* emitted once */
     parent_report_quiet=AUDIO_E_BUSY;ssap_quiet=saved_ssap;
@@ -126,6 +128,15 @@ static void pcm_received(void *u,audio_stream_handle h,const uint8_t *p,const au
 }
 int osal_printk(const char *f,...)
 {
+#ifdef WS63_AUDIO_PCM_BASELINE_JOURNAL
+    char line[512];va_list args;va_start(args,f);int n=vsnprintf(line,sizeof(line),f,args);va_end(args);
+    assert(n>=0 && (size_t)n<sizeof(line));
+    assert(!strstr(line,"opcode=3 ") && !strstr(line,"opcode=4 "));
+    if(strstr(line,"SERVICE_MEDIA") || strstr(line,"PCM_CONFIG_SERVE"))
+        assert(!strstr(line,"value=03") && !strstr(line,"value=04") &&
+            !strstr(line,"request=03") && !strstr(line,"request=04"));
+#endif
+
     if(strstr(f," SERVICE_CHANNEL_FAULT_RETIRED ")) {
         assert(!irq && tid==15 && !parent_alive && !owner.active && !channel.bound);
         assert(!native_rx_used && !retained_tx_stats.reserved_txpd && !retained_tx_stats.reserved_buffers);
@@ -245,6 +256,9 @@ errcode_t sle_update_connect_param(sle_connection_param_update_t *p)
     ++parent_submissions;
     sle_connection_param_update_evt_t e={parent_expected_interval,0,200};
     tid=20;audio_service_session_parent_notify(7,0,&e);tid=15;
+#ifdef WS63_AUDIO_PCM_BASELINE_JOURNAL
+    assert(journal_attempts>10);
+#endif
     return 0;
 }
 static void parent_bind_fixture(uint32_t generation,uint8_t role)
@@ -527,6 +541,18 @@ static void empty_security_barrier(void)
     assert(audio_service_session_security_quiescent(1)==AUDIO_E_STALE);owner.generation=0;channel.task=0;
     session_task=tid+1;assert(audio_service_session_security_quiescent(1)==AUDIO_E_CONTEXT);session_task=0;
 }
+#ifdef WS63_AUDIO_PCM_BASELINE_JOURNAL
+/* Observation failure must not alter the real session/owner/retirement model,
+ * and must never fall back to synchronous media-control output. */
+static unsigned journal_attempts;
+audio_result ws63_control_journal_wire(ws63_control_kind k,uint32_t p,uint32_t g,uint16_t h,
+    uint32_t e,uint8_t o,uint8_t x,const uint8_t *v,uint16_t n,const uint8_t *r,uint16_t m)
+{ (void)k;(void)p;(void)g;(void)h;(void)e;(void)o;(void)x;(void)v;(void)n;(void)r;(void)m;
+  ++journal_attempts;return AUDIO_E_RESOURCE; }
+audio_result ws63_control_journal_immediate(uint32_t p,uint32_t g,uint16_t h,uint8_t o,uint8_t x,
+    uint8_t a,uint8_t b,const uint8_t *v,uint16_t n,const uint8_t *r,uint16_t m)
+{ (void)a;(void)b;return ws63_control_journal_wire(WS63_CONTROL_IMMEDIATE,p,g,h,0,o,x,v,n,r,m); }
+#endif
 int main(void)
 {
     empty_security_barrier();

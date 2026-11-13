@@ -48,6 +48,8 @@ audio_result audio_service_session_report_ready(uint32_t parent_generation);
  * parent retirement; retain LLCP history until later explicit close. BUSY never
  * drives protocol/moves deadlines. Observation errors cannot rewrite results.
  * Cold-control/non-PCM policies retain their own outlets. */
+/* Read-only normal parent-retired output gate; no rendering/ownership change. */
+audio_result audio_service_session_reports_ready(uint32_t parent_generation);
 audio_result audio_service_session_reports_flush(uint32_t parent_generation);
 audio_result audio_service_session_local(uint8_t opcode);
 audio_result audio_service_session_remote(uint8_t opcode);

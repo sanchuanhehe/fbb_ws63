@@ -21,8 +21,9 @@ PATTERNS=(
     rb'\[AUDIOCTRL\] PCM_CONFIG_SERVE handle=(\d+) error=(\d+) ap1=(\d+) ap2=(\d+) request=([0-9a-f]{0,12}) response=([0-9a-f]{0,12}) irq=0')
 
 
-def control_journal_observation(data,windows,starts,*,version=1):
+def control_journal_observation(data,windows,starts,*,version=1,baseline=False):
     if type(version) is not int or version not in (1,2):raise ValueError("explicit cold control revision1/2 required")
+    if type(baseline) is not bool or baseline and version!=2:raise ValueError('baseline copy/output mode requires explicit journal2')
     errors=[];records=[];metrics=[]
     hf='version parent generation begin_us records capacity record_bytes dropped invalid clock_errors saturated irq'
     h=_row(data,'CONTROL_JOURNAL',hf,'PCM')
@@ -104,7 +105,9 @@ def control_journal_observation(data,windows,starts,*,version=1):
     if selected!=canonical:errors.append('live/duplicate/missing selected canonical rows')
     handler_fields='version index parent generation entry_us stack_before_us stack_after_us origin_us return_us irq'
     lines=re.findall(rb'^\[AUDIOPCM\] CYCLE_START_HANDLER [^\r\n]+\r?\n',data,re.M)
-    if len(lines)!=len(windows) or len(starts)!=len(windows):errors.append('START handler coverage')
+    if baseline:
+        if lines or starts:errors.append('baseline journal must not invent timed START handler evidence')
+    elif len(lines)!=len(windows) or len(starts)!=len(windows):errors.append('START handler coverage')
     handlers=[]
     for i,(l,w,a) in enumerate(zip(lines,windows,starts)):
         r=_row(l,'CYCLE_START_HANDLER',handler_fields,'PCM')

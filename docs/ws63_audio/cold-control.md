@@ -1,3 +1,8 @@
+2026-11-14增量：原加密timed COLD_CONTROL依赖/handler/版本保持。新增独立默认OFF
+普通320B双周期baseline-journal仅复用固定控制记录及分批渲染，保留原父退休报告
+门禁。详[stop-control-output.md](stop-control-output.md)，不可混同两种无线配置的
+硬件结果；默认STOP历史过期仍FAIL。
+
 # START 控制观察的冷输出与真实入口时间
 
 接续05f7f832/b0e2966b。完整WS63 PCM goal ACTIVE；这是当前两段定时PCM的隔离候选，

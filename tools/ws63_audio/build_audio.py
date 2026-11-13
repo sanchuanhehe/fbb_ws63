@@ -550,6 +550,26 @@ def cold_control_call_witness(assembly,caller,callee):
     return False
 
 
+def baseline_journal_link(assembly):
+    """Baseline copy/output call sites; no timing or hardware inference."""
+    edges=(('audio_pcm_endpoint_attach','ws63_control_journal_begin'),
+           ('event','ws63_control_journal_event'),('stack_snapshot','ws63_control_journal_stack'),
+           ('cold_wire','ws63_control_journal_wire'),
+           ('audio_service_session_method','cold_wire'),
+           ('audio_service_session_channel_poll','cold_wire'),
+           ('audio_service_session_remote_result','cold_wire'),
+           ('audio_pcm_endpoint_reports_flush','audio_service_session_reports_ready'),
+           ('audio_pcm_endpoint_reports_flush','ws63_control_journal_flush'),
+           ('audio_pcm_endpoint_reports_flush','audio_service_session_reports_flush'),
+           ('audio_service_session_reports_ready','ws63_native_llcp_parent_retired'),
+           ('ws63_control_journal_flush','audio_service_session_report_ready'),
+           ('ws63_control_journal_flush','ws63_native_deadline_quiescent'),
+           ('ws63_control_journal_flush','render'))
+    checks={caller+'->'+callee:cold_control_call_witness(assembly,caller,callee) for caller,callee in edges}
+    if not all(checks.values()):raise ValueError('baseline journal call sites incomplete: '+repr(checks))
+    return dict(scope='static owned-copy and original parent-retired output call sites only; no runtime or WCET proof',checks=checks)
+
+
 def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False,secure=False,service_timing=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,cold_control=False,pending_start=False,start_hold=False,hold_selected=False,pending_tail=False):
     """Require boot, public API and owning Host-worker call edges, not just symbols."""
     edges={
@@ -889,6 +909,7 @@ def main():
     p.add_argument('--pcm-start-hold-us',type=int,help='controlled completion hold1..50000us; default25000, requires --pcm-start-hold-node')
     p.add_argument('--pcm-pending-start-rx',action='store_true',help='isolated exact-generation held-RX wake during accepted START; application callbacks still require normal completion')
     p.add_argument('--pcm-cold-control',action='store_true',help='explicit timed-restart comparison: bounded task control journal, emit only after actual media release; no deadline/radio change')
+    p.add_argument('--pcm-baseline-journal',action='store_true',help='plain320B two-start comparison: reuse bounded control journal after normal parent retirement; default OFF')
     p.add_argument('--hci-fragment-probe',action='store_true',help='diagnostic only: retain one native Host fragment after PCM release and observe its teardown; NOT RF/PCM acceptance')
     p.add_argument('--service-properties',action='store_true',help='with --service-db: PCM property discovery/read; not configuration acceptance')
     p.add_argument('--pcm-prefill',action='store_true',help='with --pcm-pdu:20ms local TX prebuffer and bounded credit retry')
@@ -900,6 +921,10 @@ def main():
     p.add_argument('--pcm-service-timing',action='store_true',help='isolated conditional A8ms/R6ms complete-SDU group collection and task r1 delivery; no calibrated clock/AUTO claim')
     p.add_argument('--pcm-wrong-key-role',type=int,choices=(0,1),help='negative secure test: flip one child-key bit at installation on G0 or T1 only; parent key unchanged')
     a=p.parse_args()
+    if a.pcm_baseline_journal and not (a.pcm_session and a.pcm_restart and not any((
+        a.pcm_cold_control,a.pcm_timed_restart,a.pcm_secure,a.pcm_reconfigure,a.pcm_period_switch,
+        a.pcm_recovery,a.pcm_20ms_experiment,a.pcm_1440_session,a.pcm_psk4m,a.pcm_duration_ms is not None))):
+        p.error('--pcm-baseline-journal requires plain320B --pcm-session --pcm-restart without timing/secure/recovery/format experiments')
     if a.pcm_cold_control and not a.pcm_timed_restart:p.error('--pcm-cold-control requires explicit --pcm-timed-restart')
     if a.pcm_timed_restart and not (a.pcm_restart and a.pcm_service_timing and a.pcm_secure and
         a.pcm_receive_budget and a.pcm_late_complete and a.pcm_source_budget and a.pcm_source_jobs and
@@ -1144,6 +1169,7 @@ def main():
     env['WS63_AUDIO_PCM_AUTH_BUDGET']=str(int(a.pcm_auth_budget))
     env['WS63_AUDIO_PCM_CORE_SCAN']=str(int(a.pcm_core_scan))
     env['WS63_AUDIO_PCM_COLD_CONTROL']=str(int(a.pcm_cold_control))
+    env['WS63_AUDIO_PCM_BASELINE_JOURNAL']=str(int(a.pcm_baseline_journal))
     env['WS63_AUDIO_PCM_PENDING_START_RX']=str(int(a.pcm_pending_start_rx))
     env['WS63_AUDIO_PCM_START_HOLD']=str(int(bool(a.pcm_start_hold_node)))
     env['WS63_AUDIO_PCM_START_HOLD_US']=str(a.pcm_start_hold_us if a.pcm_start_hold_node==a.control_node else 0)
@@ -1308,7 +1334,7 @@ def main():
     if (b'CORE_SCAN version=1' in raw.read_bytes())!=a.pcm_core_scan:raise RuntimeError('Core scan marker mismatch')
     if (b'CYCLE_START_HOLD version=1' in raw.read_bytes())!=bool(a.pcm_start_hold_node):raise RuntimeError('START completion hold marker mismatch')
     if (b'CYCLE_PENDING_RX version=2' in raw.read_bytes())!=a.pcm_pending_start_rx:raise RuntimeError('Pending START RX build marker mismatch')
-    if (b'CONTROL_JOURNAL version=2' in raw.read_bytes())!=a.pcm_cold_control or (b'CYCLE_START_HANDLER version=1' in raw.read_bytes())!=a.pcm_cold_control:
+    if (b'CONTROL_JOURNAL version=2' in raw.read_bytes())!=(a.pcm_cold_control or a.pcm_baseline_journal) or (b'CYCLE_START_HANDLER version=1' in raw.read_bytes())!=a.pcm_cold_control:
         raise RuntimeError('PCM cold control journal/handler marker mismatch')
     if a.pcm_session:
         if b'RX_STATE_REJECT total=' not in raw.read_bytes():raise RuntimeError('missing linked public RX state partition')
@@ -1477,6 +1503,8 @@ def main():
         (out/'receive-admission-link-audit.json').write_text(json.dumps(linked_receive_admission(disassembly,out,a.pcm_due_priority,revision=2,cold_control=a.pcm_cold_control),indent=2)+'\n')
         (out/'rx-notification-link-audit.json').write_text(json.dumps(linked_rx_notification(disassembly),indent=2)+'\n')
         (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,a.pcm_cold_control,a.pcm_pending_start_rx,bool(a.pcm_start_hold_node),a.pcm_start_hold_node==a.control_node,a.pcm_due_after_source),indent=2)+'\n')
+        if a.pcm_baseline_journal:
+            (out/'baseline-journal-link-audit.json').write_text(json.dumps(baseline_journal_link(disassembly),indent=2)+'\n')
         (out/'owned-hci-timer-link-audit.json').write_text(json.dumps(owned_timer_edges(disassembly,nm,(out/(prefix+'.map')).read_text()),indent=2)+'\n')
         if a.pcm_recovery:(out/'recovery-link-audit.json').write_text(json.dumps(audit_recovery_link(disassembly,bool(a.pcm_stop_node)),indent=2)+'\n')
         (out/'acquisition-probe-link-audit.json').write_text(json.dumps(audit_acquisition_probe_link(disassembly,a.pcm_fail_node==a.control_node),indent=2)+'\n')
@@ -1580,6 +1608,7 @@ def main():
         'service_channel_first_parent_version':1 if a.service_channel else 0,
         'service_channel_initial_map_version':1 if a.service_channel else 0,
         'pcm_retired_report_version':2 if a.pcm_session and not a.pcm_cold_control else 0,
+        'pcm_baseline_journal_version':1 if a.pcm_baseline_journal else 0,
         'pcm_rx_entry_version':1 if a.pcm_rx_entry else 0,
         'pcm_rx_admission_trace_version':1 if a.pcm_rx_admission_trace else 0,
         'iob_diagnostic_phase_version':1 if a.iob_diagnostic_phase_ms is not None else 0,

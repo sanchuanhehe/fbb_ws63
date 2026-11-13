@@ -1,3 +1,22 @@
+Plain320B STOP control-output comparison
+---------------------------------------
+build_audio.py NEW --control-node 1/2 --service-db --service-properties
+--service-config --service-channel --pcm-session --startup-policy ready-gate
+--iob-open-lead-events 20 --parent-timeout-ms 5000 --pcm-restart
+--pcm-baseline-journal builds only (Python3 + local SDK toolchain), no flash/reset.
+Default OFF; ON reuses the existing task-owned48-record control journal. It
+preserves the normal parent-retired-v2 output fence, is distinct from secure
+COLD_CONTROL, and changes no PCM/radio/time/credit policy. Input: current source;
+output: ignored build manifest, image/ELF/map, exact commands and link audits.
+Existing serial_flash.py flashes/resets; control_campaign.py resets/captures the
+authorized pair only when invoked. No new hardware driver.
+stop_tail_evidence.py CAPTURE automatically requires matching typed baseline
+version1 and complete journal2 when declared. Overflow, live/duplicate rows,
+missing original ordering or invented timed START handler evidence fail.
+Old captures/default JSON stay unchanged. Journal success is not RF acceptance.
+Models use test_host.py; tool tests: test_control_journal_evidence and
+test_stop_tail_evidence. See docs/ws63_audio/stop-control-output.md.
+
 Standard audio public-information D0 models
 ------------------------------------------
 No new device tool or protocol owner. Python3 + CMake + clang run the shared

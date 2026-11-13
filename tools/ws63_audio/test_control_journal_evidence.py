@@ -39,6 +39,27 @@ def fixture_v2():
 
 
 class ColdControlEvidence(unittest.TestCase):
+    def test_baseline_does_not_fabricate_handler_measurements(self):
+        import re
+        data,w,s=fixture_v2()
+        plain=re.sub(rb'^\[AUDIOPCM\] CYCLE_START_HANDLER [^\n]+\n',b'',data,flags=re.M)
+        r=control_journal_observation(plain,w,[],version=2,baseline=True)
+        self.assertTrue(r['observation_pass'],r['errors'])
+        self.assertFalse(r['full_acceptance']);self.assertEqual(r['handlers'],[])
+        self.assertFalse(control_journal_observation(plain,w,[],version=2)['observation_pass'])
+        self.assertFalse(control_journal_observation(data,w,s,version=2,baseline=True)['observation_pass'])
+        for old,new in ((b'dropped=0',b'dropped=1'),(b'captured_us=10000',b'captured_us=0'),
+                        (b'seq=0',b'seq=99'),(b'value=03010200',b'value=0301020c')):
+            changed=plain.replace(old,new,1)
+            self.assertNotEqual(changed,plain)
+            # Rejected wire data remains valid observation: no fake successful
+            # PCM result is inferred from the journal codec itself.
+            if b'0301020c' not in new:
+                self.assertFalse(control_journal_observation(changed,w,[],version=2,baseline=True)['observation_pass'])
+        for mode in (1,0,'1'):
+            with self.assertRaises(ValueError):control_journal_observation(plain,w,[],version=2,baseline=mode)
+        with self.assertRaises(ValueError):control_journal_observation(plain,w,[],version=1,baseline=True)
+
     def test_complete_vendor_lines_do_not_repair_split_owned_values(self):
         data,w,s=fixture_v2()
         vendor=b'xo update temp:3,diff:0,xo:0x3083c\n'

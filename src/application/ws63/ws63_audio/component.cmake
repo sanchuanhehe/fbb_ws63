@@ -310,6 +310,26 @@ if("$ENV{WS63_AUDIO_PCM_PENDING_START_RX}" STREQUAL "1")
         endif()
     endforeach()
 endif()
+if("$ENV{WS63_AUDIO_PCM_BASELINE_JOURNAL}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_PCM_RESTART}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_SESSION}" STREQUAL "1" OR
+       "$ENV{WS63_AUDIO_PCM_COLD_CONTROL}" STREQUAL "1" OR
+       "$ENV{WS63_AUDIO_PCM_TIMED_RESTART}" STREQUAL "1" OR
+       "$ENV{WS63_AUDIO_PCM_SECURE}" STREQUAL "1" OR
+       "$ENV{WS63_AUDIO_PCM_20MS_EXPERIMENT}" STREQUAL "1" OR
+       "$ENV{WS63_AUDIO_PCM_1440_SESSION}" STREQUAL "1" OR
+       "$ENV{WS63_AUDIO_PCM_RECONFIGURE}" STREQUAL "1" OR
+       "$ENV{WS63_AUDIO_PCM_PERIOD_SWITCH}" STREQUAL "1" OR
+       "$ENV{WS63_AUDIO_PCM_RECOVERY}" STREQUAL "1")
+        message(FATAL_ERROR "Baseline journal requires the plain320B two-start comparison")
+    endif()
+    list(APPEND SOURCES ${WS63_AUDIO_DIR}/platform/ws63_control_journal.c)
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_BASELINE_JOURNAL=1)
+        endif()
+    endforeach()
+endif()
 if("$ENV{WS63_AUDIO_PCM_COLD_CONTROL}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_PCM_TIMED_RESTART}" STREQUAL "1")
         message(FATAL_ERROR "Cold control observation requires explicit timed restart")

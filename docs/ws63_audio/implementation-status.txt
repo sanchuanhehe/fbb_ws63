@@ -1,3 +1,10 @@
+2026-11-14 STOP调度接续：普通320B双周期新增默认OFF baseline-journal对照，
+复用已有48条控制记录，保持原parent-retired v2门禁。430/431 ASan+UBSan、860工具、
+四份同源OFF/ON SDK通过，OPEN2816B、ON音频SRAM+2384B仅观察池；尚未烧录。
+T301历史1尾帧过期仍FAIL，打印只是已证风险非唯一根因。详stop-control-output.md，
+先封存软件提交，再两角色OFF/ON正式PCM/严格map/EEQ/资源与尾帧判别；不改无线/
+缓存/r1/2ms/credit。完整M0～M5/AUTO、安全恢复与长测仍ACTIVE。
+
 2026-11-14 后续工作包：标准音频广播与通用发现纳入当前ACTIVE goal，详
 device-discovery.md。D0标准TLV/表89、320B/10ms单PCM来源及主机边界已做隔离模块；
 D1异步owner/有界更新/两板发现、D2实际属性能力交集/生产统一来源、D3第三方均未完成。

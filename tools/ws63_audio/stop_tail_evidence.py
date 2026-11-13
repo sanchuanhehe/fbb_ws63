@@ -110,8 +110,22 @@ def campaign(path):
             checks['two_owned_time_windows']=timing['observation_pass']
             checks['both_stop_tails']=tails['observation_pass']
             checks['callback_witnesses_v2']=witnesses['observation_pass']
+            baseline=expected.get('pcm_baseline_journal_version',0)
+            if (type(baseline) is not int or baseline not in (0,1) or
+                type(manifest.get('pcm_baseline_journal_version',0)) is not int or
+                manifest.get('pcm_baseline_journal_version',0)!=baseline):
+                raise ValueError('typed matching baseline journal mode required')
+            journal=None
+            if baseline:
+                if (expected.get('pcm_cold_control_version',0)!=0 or manifest.get('pcm_cold_control_version',0)!=0 or
+                    expected.get('pcm_retired_report_version')!=2 or manifest.get('pcm_retired_report_version')!=2):
+                    raise ValueError('baseline journal preserves normal parent-retired output mode2')
+                from control_journal_evidence import control_journal_observation
+                journal=control_journal_observation(data,timing['records']['CYCLE_TIME'],[],version=2,baseline=True)
+                checks['baseline_control_journal']=journal['observation_pass']
             boards[serial]['restart']=dict(version=2,checks=checks,timing=timing,tails=tails,endpoint=end,witnesses=witnesses,
                 original_restart=legacy,observation_pass=all(checks.values()),full_acceptance=False)
+            if journal is not None:boards[serial]['restart']['control_journal']=journal
             boards[serial]['observation_pass'] &= boards[serial]['restart']['observation_pass']
         elif b'[AUDIOPCM] CYCLE_STOP_TAIL ' in data:
             raise ValueError('unexpected cycle tail records in single-stream capture')
