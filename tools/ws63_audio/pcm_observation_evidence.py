@@ -216,16 +216,23 @@ def native_rx_flow_observation(data):
     records={k:_row(data,k,v,'PCM') for k,v in fields.items()}
     checks={'complete_single_records':all(r is not None for r in records.values()),
         'task_and_widths':False,'queue_accounting':False,'native_accounting':False,'local_clock_order':False}
+    extension=_row(data,'RX_DRAIN_NATIVE','version blocked_descriptors discarded_copies irq','PCM')
+    max_gate=6
+    if b'[AUDIOPCM] RX_DRAIN_NATIVE ' in data:
+        checks['pause_extension']=bool(extension and set(extension)==set('version blocked_descriptors discarded_copies scope irq'.split()) and
+            extension['version']==1 and extension['irq']==0 and extension['scope']=='component-lifetime-not-air' and
+            all(0<=extension[k]<2**32 for k in ('blocked_descriptors','discarded_copies')))
+        if checks['pause_extension']:max_gate=7
     f,r,h,n=(records[k] for k in fields)
     if checks['complete_single_records']:
         counters='polls busy descriptors queued dequeued admitted stale'.split()
         checks['task_and_widths']=(f['result']==f['saturated']==f['irq']==r['irq']==h['irq']==n['irq']==0 and
             all(0<=f[k]<2**32 for k in counters) and 0<=f['generation']<2**32 and
             0<=f['handle']<65535 and 0<=f['event']<65536 and 0<=r['descriptor_last_event']<65536 and
-            0<=f['length']<=1440 and 0<=f['first_stale_gate']<=6 and 0<=f['last_gate']<=6)
+            0<=f['length']<=1440 and 0<=f['first_stale_gate']<=max_gate and 0<=f['last_gate']<=max_gate)
         checks['queue_accounting']=(f['admitted']+f['stale']==f['dequeued']<=f['queued'] and
             bool(f['stale'])==bool(f['first_stale_gate']) and
-            (f['last_gate']<=6 if f['stale'] else f['last_gate']==0) and
+            (f['last_gate']<=max_gate if f['stale'] else f['last_gate']==0) and
             (f['generation']>0 and f['length']>0 if f['queued'] else
              f['generation']==f['handle']==f['event']==f['length']==0))
         checks['native_accounting']=(f['descriptors']==n['descriptors'] and f['queued']==n['queued'] and
@@ -244,7 +251,7 @@ def native_rx_flow_observation(data):
         'observation_consistent':consistent,'checks':checks,'records':records,'full_acceptance':False,
         'first_queue_to_dequeue_us':h['dequeue_first_us']-r['queue_first_us'] if consistent and f['dequeued'] else None,
         'first_stale_gate_name':{0:'none',1:'binding_missing',2:'fault_already_latched',3:'stop_requested',
-            4:'generation_mismatch',5:'child_not_live',6:'parent_not_live'}.get(f['first_stale_gate']) if f else None}
+            4:'generation_mismatch',5:'child_not_live',6:'parent_not_live',7:'component_admission_paused'}.get(f['first_stale_gate']) if f else None}
 
 
 def layered_pcm_observation(data, role):

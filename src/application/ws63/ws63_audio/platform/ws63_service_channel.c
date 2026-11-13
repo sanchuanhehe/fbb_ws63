@@ -776,7 +776,7 @@ static __attribute__((noinline)) audio_result media(ws63_service_channel *s,uint
     if(!core)return AUDIO_E_UNSUPPORTED; /* explicit policy needs the formal axis */
 #endif
     if(s->fault || s->closing)return AUDIO_E_STATE;
-    if(s->working || s->receiving || s->transmitting)return AUDIO_E_BUSY;
+    if(s->working || s->receiving || s->transmitting || s->rx_drain_held)return AUDIO_E_BUSY;
     if(generation<=s->stream_generation)return AUDIO_E_STALE;
     if(core && generation!=audio_backend_generation(core))return AUDIO_E_STALE;
     /* Rebinding changes the generation used by TX callbacks. A DONE node is
@@ -986,6 +986,15 @@ static audio_result tx_completions(ws63_service_channel *s,uint16_t *collected)
     }
     return AUDIO_OK;
 }
+static __attribute__((noinline)) audio_result rx_drain_finish(ws63_service_channel *s)
+{
+    if(s->rx.busy)return AUDIO_E_BUSY;
+    if(s->rx.initialized || s->rx.stats.used || s->rx_epoch_active)return AUDIO_E_STATE;
+    audio_result r=ws63_native_iob_rx_drain_quiescent(&s->rx_drain);
+    if(r==AUDIO_OK)r=ws63_native_iob_rx_drain_end(&s->rx_drain,0);
+    if(r==AUDIO_OK) { s->rx_drain_held=0;++s->rx_drains_ended; }
+    return r;
+}
 static __attribute__((noinline)) audio_result tx_drain_finish(ws63_service_channel *s)
 {
     audio_result r=tx_completions(s,NULL);if(r!=AUDIO_OK)return r;
@@ -1130,6 +1139,13 @@ static audio_result retire(ws63_service_channel *s)
         if(r!=AUDIO_OK && r!=AUDIO_E_BUSY && !s->fault)(void)fail(s,r);
         if(s->native.needs_parent_close)s->needs_parent_close=1;
     }
+    if(s->rx_drain_held) {
+        if(s->rx.initialized) {
+            audio_result r=rx_stop(s);if(r!=AUDIO_OK)return r==AUDIO_E_BUSY?r:fail(s,r);
+        }
+        audio_result r=rx_drain_finish(s);
+        if(r!=AUDIO_OK)return r==AUDIO_E_BUSY?r:fail(s,r);
+    }
     if(s->native.native_retired && s->tx_open) {
         audio_result completed=tx_completions(s,NULL);if(completed!=AUDIO_OK)return completed;
         if(s->tx_drain_held) {
@@ -1146,7 +1162,7 @@ static audio_result retire(ws63_service_channel *s)
         audio_result r=rx_stop(s);if(r!=AUDIO_OK)return fail(s,r);
     }
     if(s->native.state!=WS63_CHANNEL_EMPTY)(void)ws63_native_channel_poll(&s->native);
-    if(s->native.owned || s->tx_open || s->rx.initialized)return AUDIO_E_BUSY;
+    if(s->native.owned || s->tx_open || s->rx.initialized || s->rx_drain_held)return AUDIO_E_BUSY;
 #ifdef WS63_AUDIO_IOB_PARAMETERS
     if(s->parameters.active)return AUDIO_E_BUSY;
 #endif
@@ -1210,12 +1226,26 @@ static __attribute__((noinline)) audio_result work_media(ws63_service_channel *s
         r=ws63_native_iob_sync_status(s->native.handle,s->generation,&status);
         if(r!=AUDIO_OK)return fail(s,r);
         s->radio_losses=status.losses;s->radio_recovered=status.recovered;s->radio_lost=0;
+        r=ws63_native_iob_rx_resume(s->native.handle,s->generation);
+        if(r!=AUDIO_OK)return fail(s,r);
         s->rx_epoch_active=1;s->receiving=1;
     } else {
         uint64_t entered=uapi_tcxo_get_us();
         if(s->work.mask&2u) {
             s->receiving=0;
             if(s->rx.initialized && rx_stop(s)!=AUDIO_OK)return fail(s,AUDIO_E_BUSY);
+            if(!s->rx_drain_held) {
+                if(s->rx_drains_started==UINT32_MAX)return fail(s,AUDIO_E_RESOURCE);
+                r=ws63_native_iob_rx_pause(s->native.handle,s->generation);
+                if(r==AUDIO_OK)r=ws63_native_iob_rx_drain_begin(s->native.handle,s->generation,
+                    WS63_RX_DRAIN_STOP,&s->rx_drain);
+                if(r==AUDIO_E_BUSY)return r;
+                if(r!=AUDIO_OK)return fail(s,r);
+                s->rx_drain_held=1;s->rx_drain_epoch=s->native.epoch;++s->rx_drains_started;
+            }
+            r=rx_drain_finish(s);
+            if(r==AUDIO_E_BUSY)return r;
+            if(r!=AUDIO_OK)return fail(s,r);
         }
         if(s->work.mask&1u) {
             s->transmitting=0;
@@ -1683,7 +1713,7 @@ audio_result ws63_service_channel_unbind(ws63_service_channel *s)
 #ifdef WS63_AUDIO_IOB_PARAMETERS
     if(s->parameters.active)return AUDIO_E_BUSY;
 #endif
-    if(s->working || s->open_control_held || s->native.owned || s->tx_open || s->rx.initialized || s->owner->associated || s->owner->queued || s->owner->inflight)return AUDIO_E_BUSY;
+    if(s->working || s->open_control_held || s->rx_drain_held || s->native.owned || s->tx_open || s->rx.initialized || s->owner->associated || s->owner->queued || s->owner->inflight)return AUDIO_E_BUSY;
     audio_result r=audio_as_owner_channel_backend(s->owner,s->generation,NULL,NULL);
     if(r==AUDIO_OK)s->bound=0;
     return r;

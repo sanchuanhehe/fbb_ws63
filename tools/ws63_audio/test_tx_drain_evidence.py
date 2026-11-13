@@ -1,5 +1,5 @@
 import unittest
-from tx_drain_evidence import board,linked
+from tx_drain_evidence import board,linked,rx_board,rx_linked
 
 
 def fixture(**changes):
@@ -49,6 +49,43 @@ class DrainEvidence(unittest.TestCase):
                     assembly().replace('<tx_drain_finish>:', '<unused_finish>:'),
                     assembly().replace('ws63_native_tx_drain_quiescent','SWAP').replace('ws63_native_tx_drain_end','ws63_native_tx_drain_quiescent').replace('SWAP','ws63_native_tx_drain_end')):
             with self.subTest(bad=bad),self.assertRaises(ValueError):linked(bad)
+
+
+class RxDrainEvidence(unittest.TestCase):
+    raw=b"""[AUDIOPCM] RX_DRAIN_SCOPE version=1 generation=7 native_epoch=3 owner_epoch=3 handle=1 kind=0 cookie=11 sequence=2 epoch=4 started=2 ended=2 held=0 initialized=0 periodic_used=0 irq=0
+[AUDIOPCM] RX_DRAIN_NATIVE version=1 blocked_descriptors=5 discarded_copies=1 scope=component-lifetime-not-air irq=0
+[AUDIOPCM] RX_NATIVE released=9 stale=1 used=0 irq=0
+"""
+    def test_scoped_retirement_and_admission_cancellation_are_not_air_loss(self):
+        r=rx_board(self.raw,7,3,1);self.assertTrue(r['observation_pass']);self.assertFalse(r['full_acceptance'])
+        self.assertEqual(r['cancellations']['blocked_descriptors'],5)
+
+    def test_missing_duplicate_stale_owner_or_nonquiet_never_pass(self):
+        for data in (b'',self.raw+self.raw):self.assertFalse(rx_board(data,7,3,1)['observation_pass'])
+        for a,b in ((b'owner_epoch=3',b'owner_epoch=2'),(b'handle=1',b'handle=2'),(b'kind=0',b'kind=1'),(b'cookie=11',b'cookie=0'),(b'sequence=2',b'sequence=0'),
+            (b'ended=2',b'ended=1'),(b'held=0',b'held=1'),(b'initialized=0',b'initialized=1'),
+            (b'periodic_used=0',b'periodic_used=1'),(b'used=0 irq',b'used=1 irq'),(b'irq=0',b'irq=1'),
+            (b'started=2',b'started=4294967296'),(b'blocked_descriptors=5',b'blocked_descriptors=10'),
+            (b'discarded_copies=1',b'discarded_copies=2'),(b'version=1',b'version=2'),
+            (b'component-lifetime-not-air',b'air-success')):
+            with self.subTest(a=a,b=b):self.assertFalse(rx_board(self.raw.replace(a,b),7,3,1)['observation_pass'])
+        for parent,epoch in ((None,3),(8,3),(7,2),(True,3),(7,True)):
+            self.assertFalse(rx_board(self.raw,parent,epoch,1)['observation_pass'])
+
+    def test_actual_rx_stop_start_retire_link_required(self):
+        rows=[];address=0x1000
+        for name,targets in [('work_media',['ws63_native_iob_rx_resume','ws63_native_iob_rx_pause','ws63_native_iob_rx_drain_begin','rx_drain_finish']),
+                ('rx_drain_finish',['ws63_native_iob_rx_drain_quiescent','ws63_native_iob_rx_drain_end']),('retire',['rx_drain_finish'])]:
+            rows.append(f'{address:08x} <{name}>:')
+            for target in targets:
+                rows.append(f' {address:x}: 000000ef jal ra,2000 <{target}>');address+=4
+            address+=4
+        raw='\n'.join(rows)+'\n'
+        self.assertTrue(all(rx_linked(raw)['checks'].values()))
+        for target in ('ws63_native_iob_rx_pause','ws63_native_iob_rx_drain_begin','ws63_native_iob_rx_resume',
+                       'ws63_native_iob_rx_drain_quiescent','ws63_native_iob_rx_drain_end','rx_drain_finish'):
+            with self.subTest(target=target),self.assertRaises(ValueError):rx_linked(raw.replace(target,'missing'))
+        with self.assertRaises(ValueError):rx_linked(raw.replace('000000ef jal','00000000 .word'))
 
 
 if __name__=='__main__':unittest.main()

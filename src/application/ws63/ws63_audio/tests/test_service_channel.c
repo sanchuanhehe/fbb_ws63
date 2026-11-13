@@ -167,6 +167,45 @@ static void stop_completion_deadline(void)
         assert(ws63_service_channel_unbind(&s)==AUDIO_OK);
     }
 }
+static void rx_stop_fence(void)
+{
+    for(uint8_t role=0;role<2;role++)for(unsigned timeout=0;timeout<2;timeout++) {
+        static ws63_service_channel s;audio_as_owner o;setup(&s,&o,role,200u+role*2u+timeout);
+        method(&o,2,0);
+        if(role)assert(ws63_service_channel_event(&s,o.generation,WS63_LLCP_RX,34,&sent,AUDIO_OK)==AUDIO_OK);
+        assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY);
+        if(!role)assert(ws63_service_channel_event(&s,o.generation,WS63_LLCP_TX_ACK,34,NULL,AUDIO_OK)==AUDIO_OK);
+        observed=1;assert(ws63_service_channel_poll(&s)==AUDIO_OK);
+        audio_callbacks cb={.receive=receive,.sent=sent_pcm};assert(ws63_service_channel_media(&s,1,&cb)==AUDIO_OK);
+        uint8_t request[3]={3,1,2},answer[6];uint16_t n=sizeof(answer);
+        assert(!audio_as_owner_method(&o,o.generation,17,0,request,3,answer,&n));
+        assert(ws63_service_channel_poll(&s)==AUDIO_OK && s.receiving && rx_epoch==1);
+        assert(ws63_service_channel_source_start(&s,1)==AUDIO_OK);
+        rx_drain_pending=1;method(&o,4,0);
+        assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY && s.rx_drain_held && rx_drain_held &&
+            s.rx_drains_started==1 && !s.rx_drains_ended && !s.rx.initialized && !s.receiving && o.inflight);
+        assert(ws63_service_channel_unbind(&s)==AUDIO_E_BUSY);
+        assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY && s.rx_drains_started==1);
+        if(timeout) {
+            now+=2000000u;
+            assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY && s.fault==AUDIO_E_TIMEOUT &&
+                s.rx_drain_held && rx_drain_held && !s.rx_drains_ended && o.inflight);
+            parent_alive=0;retired=1;
+            assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY && s.rx_drain_held);
+        }
+        rx_drain_pending=0;
+        assert(ws63_service_channel_poll(&s)==(timeout?AUDIO_E_TIMEOUT:AUDIO_OK));
+        assert(s.rx_drains_started==1 && s.rx_drains_ended==1 && !s.rx_drain_held && !rx_drain_held && rx_drain_paused);
+        if(!timeout) {
+            assert(!o.inflight && !s.working && !o.streaming);
+            assert(ws63_service_channel_media(&s,2,&cb)==AUDIO_OK);
+            n=sizeof(answer);assert(!audio_as_owner_method(&o,o.generation,17,0,request,3,answer,&n));
+            assert(ws63_service_channel_poll(&s)==AUDIO_OK && s.receiving && rx_epoch==2 && !rx_drain_paused);
+            parent_alive=0;retired=1;assert(ws63_service_channel_poll(&s)==AUDIO_E_STATE);
+        }
+        assert(ws63_service_channel_unbind(&s)==AUDIO_OK);
+    }
+}
 int main(void)
 {
     static ws63_service_channel s;audio_as_owner o;
@@ -320,5 +359,6 @@ int main(void)
     proposal_clock_order();
     open_failure_capture();
     stop_completion_deadline();
+    rx_stop_fence();
     puts("Service consumer boundary models: real owner state, mocked native radio; no hardware claim");return 0;
 }

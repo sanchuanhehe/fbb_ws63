@@ -45,13 +45,16 @@ typedef struct {
      * overlap. Do not name these CRC/MIC or count valid_frames as PCM SDUs. */
     uint32_t rx_missing_done,rx_masked;
     uint16_t rx_error_or,rx_first_error;
+    /* Component admission cancellation only, never RF loss. Descriptor count
+     * includes empty/native frames; copies are already in the owned FIFO. */
+    uint32_t rx_paused_descriptors,rx_paused_copies;
 } ws63_native_stats;
 /* Diagnostic lifetime aggregate across owned bindings, not application RX or
  * RF timestamps. Enabled only in the explicit1440B session candidate. Gate is
  * the FIRST failed check in the existing lazy callback-admission predicate. */
 enum { WS63_RX_GATE_ADMIT=0,WS63_RX_GATE_BINDING=1,WS63_RX_GATE_FAULT=2,
        WS63_RX_GATE_STOP=3,WS63_RX_GATE_GENERATION=4,WS63_RX_GATE_CHILD=5,
-       WS63_RX_GATE_PARENT=6 };
+       WS63_RX_GATE_PARENT=6,WS63_RX_GATE_PAUSED=7 };
 typedef struct {
     uint64_t first_descriptor_us,last_descriptor_us,first_queue_us,last_queue_us;
     uint64_t first_poll_us,last_poll_us,first_dequeue_us,last_dequeue_us;
@@ -100,6 +103,32 @@ audio_result ws63_native_iob_unbind(uint16_t iob);
  * lock; queued old records keep their original epoch. No wire fields changed.
  * Caller checks epoch before assembly/application delivery. Not clock sync. */
 audio_result ws63_native_iob_rx_epoch(uint16_t iob,uint32_t generation,uint32_t epoch);
+/* Private component-copy/borrower fence. Does not stop native radio/EEQ/RXPD,
+ * reassembly or public PCM. Combine those separate fences before any install.
+ * Binding cookie + monotonic drain sequence prevent same-generation reuse.
+ * All APIs require the binding's constructing Host task, never an ISR.
+ * pause closes copy/callback admission; queued copies retain FIFO ownership and
+ * normal poll retires them without callback. It also forbids UPDATE resume.
+ * A currently borrowed callback is allowed to return; no forced release. */
+enum { WS63_RX_DRAIN_STOP=0,WS63_RX_DRAIN_UPDATE=1 };
+typedef struct {
+    uint32_t generation,cookie,sequence,epoch;
+    uint16_t handle;
+    uint8_t kind;
+} ws63_native_rx_drain;
+audio_result ws63_native_iob_rx_pause(uint16_t,uint32_t);
+audio_result ws63_native_iob_rx_drain_begin(uint16_t,uint32_t,unsigned,ws63_native_rx_drain *);
+/* OK proves no component copy/borrower remains for this exact paused owner.
+ * Other bindings' entries/borrowers do not prevent it. No queue mutation. */
+audio_result ws63_native_iob_rx_drain_quiescent(const ws63_native_rx_drain *);
+/* Both modes require real component quiescence. resume1 is UPDATE only and
+ * additionally requires a live healthy owner, strictly newer stream epoch and
+ * no intervening pause/STOP. On failure the lease stays held. resume0 releases
+ * ownership but keeps admission closed, including after native retirement. */
+audio_result ws63_native_iob_rx_drain_end(const ws63_native_rx_drain *,int resume);
+/* Normal START opens a previously stopped path only after a strictly newer
+ * epoch and no held lease/copy/borrower. Does not reset native counters/credit. */
+audio_result ws63_native_iob_rx_resume(uint16_t,uint32_t);
 /* Asynchronous native FSM request; OK means enqueued, never stopped. Duplicate
  * requests return BUSY. signal_peer=0 is local cascade/cancel after parent loss.
  * Caller must await native destruction + drained RX/TX before unbind succeeds. */

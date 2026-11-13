@@ -60,8 +60,11 @@ extern uint8_t g_em_gle_rx_desc_count, g_em_comm_rx_buff_count, g_max_nb_active_
 typedef struct {
     void *env,*lm,*parent_env;
     uint32_t generation, logical_id,cookie,stream_epoch;
+    long rx_task;
+    uint32_t rx_sequence,rx_pause_epoch;
     uint16_t iob, acb;
     uint8_t active, terminating,dead,parent_dead,observed,stop_requested,cascade_queued,terminal;
+    uint8_t rx_paused,rx_held,rx_kind,rx_stop;
     ws63_native_iob_observation observation;
     audio_result fault;
 } binding;
@@ -112,6 +115,7 @@ static unsigned callback_gate(const binding *b,const ws63_native_rx *r)
     if(!b)return WS63_RX_GATE_BINDING;
     if(b->fault)return WS63_RX_GATE_FAULT;
     if(b->stop_requested)return WS63_RX_GATE_STOP;
+    if(b->rx_paused)return WS63_RX_GATE_PAUSED;
     if(b->generation!=r->generation)return WS63_RX_GATE_GENERATION;
     if(!child_live(b))return WS63_RX_GATE_CHILD;
     if(!parent_live(b))return WS63_RX_GATE_PARENT;
@@ -263,6 +267,101 @@ int ws63_native_iob_tx_live(uint16_t iob,uint32_t generation)
         child_live(b) && parent_live(b);
     osal_irq_restore(k);return live;
 }
+/* IRQ-excluded component-copy lifetime only. The borrowed tail remains in the
+ * ring's used prefix until callback return, so scanning includes that loan. */
+static int rx_overlap(const void *a,size_t an,const void *b,size_t bn)
+{ uintptr_t x=(uintptr_t)a,y=(uintptr_t)b;return x<=y?y-x<an:x-y<bn; }
+static binding *rx_owner(uint16_t handle,uint32_t generation,audio_result *r)
+{
+    binding *b=find(handle);
+    *r=!b?AUDIO_E_STATE:b->generation!=generation?AUDIO_E_STALE:
+        b->rx_task!=osal_get_current_tid()?AUDIO_E_CONTEXT:AUDIO_OK;
+    return *r==AUDIO_OK?b:NULL;
+}
+static audio_result rx_quiet(const binding *b)
+{
+    if(stats.used>AUDIO_RX_SLOTS)return AUDIO_E_DATA;
+    for(unsigned n=0;n<stats.used;n++) {
+        const ws63_native_rx *p=&queue[(tail+n)%AUDIO_RX_SLOTS];
+        if(p->handle==b->iob && p->generation==b->generation)return AUDIO_E_BUSY;
+    }
+    return AUDIO_OK;
+}
+static int rx_healthy(const binding *b)
+{ return !b->fault && !b->stop_requested && !b->terminating && child_live(b) && parent_live(b); }
+static binding *rx_token(const ws63_native_rx_drain *t,audio_result *r)
+{
+    binding *b=rx_owner(t->handle,t->generation,r);
+    if(b && (t->cookie!=b->cookie || !b->rx_held || t->sequence!=b->rx_sequence ||
+       t->epoch!=b->rx_pause_epoch || t->kind!=b->rx_kind))*r=AUDIO_E_STALE;
+    return *r==AUDIO_OK?b:NULL;
+}
+static int rx_token_valid(const ws63_native_rx_drain *t)
+{ return t && t->generation && t->cookie && t->sequence && t->kind<=WS63_RX_DRAIN_UPDATE; }
+audio_result ws63_native_iob_rx_pause(uint16_t h,uint32_t g)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!g)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();audio_result r;binding *b=rx_owner(h,g,&r);
+    if(b) { if(!b->rx_paused)b->rx_pause_epoch=b->stream_epoch;b->rx_paused=b->rx_stop=1; }
+    osal_irq_restore(k);return r;
+}
+audio_result ws63_native_iob_rx_drain_begin(uint16_t h,uint32_t g,unsigned kind,ws63_native_rx_drain *out)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!g || !out || kind>WS63_RX_DRAIN_UPDATE)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();audio_result r;binding *b=rx_owner(h,g,&r);
+    if(b) {
+        if(rx_overlap(out,sizeof(*out),links,sizeof(links)) || rx_overlap(out,sizeof(*out),queue,sizeof(queue)) ||
+           rx_overlap(out,sizeof(*out),&stats,sizeof(stats)))r=AUDIO_E_ARGUMENT;
+        else if(b->rx_held)r=AUDIO_E_BUSY;
+        else if(b->rx_sequence==UINT32_MAX)r=AUDIO_E_RESOURCE;
+        else if(kind==WS63_RX_DRAIN_UPDATE && (b->rx_paused || !rx_healthy(b)))r=AUDIO_E_STATE;
+        if(r==AUDIO_OK) {
+            if(!b->rx_paused)b->rx_pause_epoch=b->stream_epoch;
+            b->rx_paused=b->rx_held=1;b->rx_kind=(uint8_t)kind;b->rx_stop=(uint8_t)(kind==WS63_RX_DRAIN_STOP);
+            ++b->rx_sequence;
+            *out=(ws63_native_rx_drain){.generation=g,.cookie=b->cookie,.sequence=b->rx_sequence,
+                .epoch=b->rx_pause_epoch,.handle=h,.kind=(uint8_t)kind};
+        }
+    }
+    osal_irq_restore(k);return r;
+}
+audio_result ws63_native_iob_rx_drain_quiescent(const ws63_native_rx_drain *t)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!rx_token_valid(t))return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();audio_result r;binding *b=rx_token(t,&r);
+    if(b)r=b->rx_paused?rx_quiet(b):AUDIO_E_STATE;
+    osal_irq_restore(k);return r;
+}
+audio_result ws63_native_iob_rx_drain_end(const ws63_native_rx_drain *t,int resume)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!rx_token_valid(t) || (resume!=0 && resume!=1))return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();audio_result r;binding *b=rx_token(t,&r);
+    if(b)r=b->rx_paused?rx_quiet(b):AUDIO_E_STATE;
+    if(r==AUDIO_OK && resume && (t->kind!=WS63_RX_DRAIN_UPDATE || b->rx_stop || !rx_healthy(b) ||
+       b->stream_epoch<=b->rx_pause_epoch))r=AUDIO_E_STATE;
+    if(r==AUDIO_OK) { b->rx_held=0;if(resume)b->rx_paused=0; }
+    osal_irq_restore(k);return r;
+}
+audio_result ws63_native_iob_rx_resume(uint16_t h,uint32_t g)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!g)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();audio_result r;binding *b=rx_owner(h,g,&r);
+    if(b) {
+        if(b->rx_held)r=AUDIO_E_BUSY;
+        else if(!rx_healthy(b))r=AUDIO_E_STATE;
+        else if(!b->rx_paused)r=AUDIO_OK;
+        else if(b->stream_epoch<=b->rx_pause_epoch)r=AUDIO_E_STALE;
+        else r=rx_quiet(b);
+        if(r==AUDIO_OK)b->rx_paused=b->rx_stop=0;
+    }
+    osal_irq_restore(k);return r;
+}
+
 audio_result ws63_native_iob_rx_epoch(uint16_t iob,uint32_t generation,uint32_t epoch)
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
@@ -326,7 +425,7 @@ audio_result ws63_native_iob_bind(uint16_t iob,uint16_t acb,uint32_t id,uint32_t
     for (unsigned i=0;i<2;i++) {
         if (!links[i].active) {
             links[i]=(binding){.env=env,.lm=lm_comm_get_desc_env(iob),.parent_env=evt_task_comm_env_get(acb),
-                .generation=gen,.logical_id=id,.cookie=++next_cookie,.iob=iob,.acb=acb,.active=1};
+                .generation=gen,.logical_id=id,.cookie=++next_cookie,.rx_task=osal_get_current_tid(),.iob=iob,.acb=acb,.active=1};
             osal_irq_restore(k); return AUDIO_OK;
         }
     }
@@ -344,7 +443,7 @@ audio_result ws63_native_iob_bind_rx(uint16_t iob,uint32_t gen)
     for (unsigned i=0;i<2;i++) {
         if (!links[i].active) {
             links[i]=(binding){.env=env,.lm=lm_comm_get_desc_env(iob),.generation=gen,
-                .cookie=++next_cookie,.iob=iob,.acb=UINT16_MAX,.active=1};osal_irq_restore(k);return AUDIO_OK;
+                .cookie=++next_cookie,.rx_task=osal_get_current_tid(),.iob=iob,.acb=UINT16_MAX,.active=1};osal_irq_restore(k);return AUDIO_OK;
         }
     }
     osal_irq_restore(k); return AUDIO_E_RESOURCE;
@@ -360,7 +459,7 @@ audio_result ws63_native_iob_unbind(uint16_t handle)
 #endif
     /* End-event acknowledgment and descriptor destruction must precede unbind.
      * Do not detach during a callback, or while owned queued records remain. */
-    if (evt_task_comm_env_get(handle) || lm_comm_get_desc_env(handle) || polling || stats.used || b->terminating) {
+    if (evt_task_comm_env_get(handle) || lm_comm_get_desc_env(handle) || polling || stats.used || b->terminating || b->rx_held) {
         osal_irq_restore(k); return AUDIO_E_BUSY;
     }
     b->active=0; osal_irq_restore(k); return AUDIO_OK;
@@ -494,6 +593,9 @@ static void receive_descriptor(binding *b, uint8_t index, uint16_t requested, in
     }
     /* The FSM may outlive its original native environment. Validate ownership
      * before consulting length/environment, but still release a valid owned PD. */
+    if(b->rx_paused) {
+        ++stats.rx_paused_descriptors;em_free_gle_rx_desc(index);++stats.released;return;
+    }
     if(b->stop_requested || !child_live(b) || !parent_live(b)) {
         ++stats.stale_rx;em_free_gle_rx_desc(index);++stats.released;return;
     }
@@ -668,7 +770,7 @@ audio_result ws63_native_iob_poll_budget(unsigned maximum)
             flow_count(&rx_flow.stale);flow_stamp(&rx_flow.first_stale_us,&rx_flow.last_stale_us,at);
         }
 #else
-        int deliver=b && !b->fault && !b->stop_requested && b->generation==r->generation && child_live(b) && parent_live(b);
+        int deliver=b && !b->fault && !b->stop_requested && !b->rx_paused && b->generation==r->generation && child_live(b) && parent_live(b);
 #ifdef WS63_AUDIO_PCM_ZERO_TRACE
         r->dequeued_us=uapi_tcxo_get_us();
 #endif
@@ -676,7 +778,11 @@ audio_result ws63_native_iob_poll_budget(unsigned maximum)
         osal_irq_restore(k);
         if(deliver) callback(r,callback_user);
         k=osal_irq_lock(); tail=(uint16_t)((tail+1u)%AUDIO_RX_SLOTS); stats.used--;
-        if(deliver) ++stats.delivered;else ++stats.stale_rx;
+        if(deliver) ++stats.delivered;
+        else {
+            ++stats.stale_rx;
+            if(b && b->generation==r->generation && b->rx_paused)++stats.rx_paused_copies;
+        }
         osal_irq_restore(k);
     }
     k=osal_irq_lock(); polling=0; osal_irq_restore(k); return AUDIO_OK;

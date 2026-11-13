@@ -1372,6 +1372,11 @@ static __attribute__((noinline)) void tx_ledger_report(void)
         rx.rx_descriptors,rx.rx_error_frames,rx.valid_frames,rx.queued,rx.delivered,rx.released,
         rx.overflow,rx.invalid,rx.stale_rx,rx.used,rx.high_water,rx.rx_missing_done,rx.rx_masked,
         rx.rx_error_or,rx.rx_first_error,rx.last_rx_status,osal_in_interrupt());
+    osal_printk("[AUDIOPCM] RX_DRAIN_SCOPE version=1 generation=%u native_epoch=%u owner_epoch=%u handle=%u kind=%u cookie=%u sequence=%u epoch=%u started=%u ended=%u held=%u initialized=%u periodic_used=%u irq=0\r\n",
+        channel.generation,channel.native.epoch,channel.rx_drain_epoch,channel.rx_drain.handle,channel.rx_drain.kind,channel.rx_drain.cookie,channel.rx_drain.sequence,channel.rx_drain.epoch,
+        channel.rx_drains_started,channel.rx_drains_ended,channel.rx_drain_held,channel.rx.initialized,channel.rx.stats.used);
+    osal_printk("[AUDIOPCM] RX_DRAIN_NATIVE version=1 blocked_descriptors=%u discarded_copies=%u scope=component-lifetime-not-air irq=0\r\n",
+        rx.rx_paused_descriptors,rx.rx_paused_copies);
 #ifdef WS63_AUDIO_PCM_1440_SESSION
     static ws63_native_rx_flow flow;audio_result flow_result=ws63_native_iob_rx_flow_read(&flow);
     osal_printk("[AUDIOPCM] RX_FLOW result=%d polls=%u busy=%u descriptors=%u queued=%u dequeued=%u admitted=%u stale=%u saturated=%u generation=%u handle=%u event=%u length=%u first_stale_gate=%u last_gate=%u scope=component-lifetime-not-app irq=0\r\n",

@@ -1694,3 +1694,13 @@ rx128->176. OPEN selected2736 unchanged. Actual call/ROM/IRQ/context/indirect pa
 not fully bounded. rawbadclock cannot gate media; counts bounded != wallWCET proof.
 Models404/405 andSDKs separated from hardware. Evidence rx-admission-software-evidence-
 20261107-r1 index5079; failed model assembly/input attempts retained before finalr4 pass.
+
+2026-11-13 RX copy/borrower drain, after aa473422. Final seven r2 SDKs bind
+330 inputs to421/422 ASan+UBSan models and845 tool tests. Actual entry frames:
+rx_drain_begin48,quiescent32,end48,resume32; service finish16,work_media48,
+retire32B. Selected OPEN2816 default/2864 high, unchanged versus47cbe660.
+Component SRAM input deltas: ISO+88B,PCM/high+96B,SSAP+40B. These are neither
+full RAM nor nested stack/ROM/IRQ/context upper bounds. No new queue/pool/task.
+Prototype builds/model fixtures and the old overflow history remain retained.
+Evidence rx-drain-software-review-r1.json plus stack-rx-drain-* under artifacts;
+actual new hardware watermarks have not yet been measured in this entry.

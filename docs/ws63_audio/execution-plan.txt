@@ -3491,3 +3491,11 @@ fine125端点本次未硬件触发，不追认旧DATA根因。每源约3秒，�
 RX/重组/应用静止和旧/新代次时间轴，再接正常service/planner更新/AUTO；保留
 安全、异常恢复、完整普通SLE、校准时延及原M0～M5长测，不能继续用空ISO成功
 代替上述实现。无活动构建/采集，最终两板普通SSAP关闭态；不扩大本阶段参数范围。
+
+aa473422接续RX副本/borrower fence已接入生产STOP/START，非单独未注册stub。
+旧副本只由原worker退休，pause后查询包含borrowed tail；STOP/2s超时/旧token/
+新epoch规则和周期槽归档有模型覆盖。421/422、845工具、六默认+一high SDK及
+330同源通过，先封存提交再两角色空ISO首8/live/EEQ/资源→320B PCM实际RX/TX
+drain→基本SSAP。当前只证明组件FIFO/借用和周期STOP，不能当native RXPD/公开
+PCM/安全epoch/future配置生效整体证明；继续组合真正安装器与0x25/26/readback、
+旧新时间轴及service/planner更新/AUTO，原M0～M5与所有失败边界继续ACTIVE。

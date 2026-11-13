@@ -99,6 +99,38 @@ int osal_in_interrupt(void) { return irq; }
 long osal_get_current_tid(void) { return tid; }
 int ws63_native_llcp_parent_alive(uint16_t a,uint32_t g) { assert(a==0 && g);return parent_alive; }
 audio_result ws63_native_iob_init(ws63_native_rx_callback cb,void *u) { native_rx=cb;native_user=u;return AUDIO_OK; }
+static uint32_t rx_drain_serial,rx_drain_pause_epoch;
+static unsigned rx_drain_held,rx_drain_paused,rx_drain_pending;
+static ws63_native_rx_drain rx_drain_token;
+audio_result ws63_native_iob_rx_pause(uint16_t h,uint32_t g)
+{ assert(h==3 && g && !irq);if(!rx_drain_paused)rx_drain_pause_epoch=rx_epoch;rx_drain_paused=1;return AUDIO_OK; }
+audio_result ws63_native_iob_rx_drain_begin(uint16_t h,uint32_t g,unsigned kind,ws63_native_rx_drain *out)
+{
+    assert(h==3 && g && !irq && tid==15 && out && kind==WS63_RX_DRAIN_STOP);
+    if(rx_drain_held)return AUDIO_E_BUSY;
+    rx_drain_held=rx_drain_paused=1;
+    *out=rx_drain_token=(ws63_native_rx_drain){.generation=g,.cookie=1,.sequence=++rx_drain_serial,
+        .epoch=rx_epoch,.handle=h,.kind=(uint8_t)kind};return AUDIO_OK;
+}
+audio_result ws63_native_iob_rx_drain_quiescent(const ws63_native_rx_drain *t)
+{
+    assert(t && !irq && tid==15 && rx_drain_held && rx_drain_paused);
+    assert(t->cookie==rx_drain_token.cookie && t->sequence==rx_drain_token.sequence && t->generation==rx_drain_token.generation);
+    return rx_drain_pending?AUDIO_E_BUSY:AUDIO_OK;
+}
+audio_result ws63_native_iob_rx_drain_end(const ws63_native_rx_drain *t,int resume)
+{
+    assert(!resume);audio_result r=ws63_native_iob_rx_drain_quiescent(t);
+    if(r==AUDIO_OK)rx_drain_held=0;
+    return r;
+}
+audio_result ws63_native_iob_rx_resume(uint16_t h,uint32_t g)
+{
+    assert(h==3 && g && !irq && tid==15);
+    if(rx_drain_held)return AUDIO_E_BUSY;
+    if(rx_drain_paused && rx_epoch<=rx_drain_pause_epoch)return AUDIO_E_STALE;
+    rx_drain_paused=0;return AUDIO_OK;
+}
 audio_result ws63_native_iob_rx_epoch(uint16_t h,uint32_t g,uint32_t epoch)
 { assert(h==3 && g && epoch>rx_epoch);rx_epoch=epoch;return AUDIO_OK; }
 audio_result ws63_native_llcp_parent(uint16_t a,uint32_t g,ws63_iob_parent *p)
@@ -335,7 +367,7 @@ static void setup(ws63_service_channel *s,audio_as_owner *o,uint8_t role,uint32_
     open_probe_calls=0;open_probe_result=AUDIO_OK;
     tx_result=send_result=reject_result=AUDIO_OK;construct_blocked=0;
     parent_capture_delay=parent_reference_future=translated_us=0;project_parent_time=refresh_parent_time=0;
-    rx_epoch=0;tx_paused=tx_inflight=tx_done=0;(void)sent_pcm;
+    rx_epoch=0;rx_drain_serial=rx_drain_pause_epoch=rx_drain_held=rx_drain_paused=rx_drain_pending=0;tx_paused=tx_inflight=tx_done=0;(void)sent_pcm;
     drain_held=drain_started=drain_ended=drain_collisions=drain_callback_blocks=0;sent_delay=0;
     rx_clock_result=AUDIO_E_BUSY;rx_clock_calls=0;memset(&rx_remote,0,sizeof(rx_remote));
     rx_task_result=AUDIO_E_BUSY;rx_task_calls=0;memset(&rx_task_sample,0,sizeof(rx_task_sample));

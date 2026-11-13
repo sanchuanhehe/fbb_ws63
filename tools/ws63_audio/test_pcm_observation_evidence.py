@@ -65,6 +65,15 @@ class NativeRxFlow(unittest.TestCase):
             self.assertFalse(check(self.raw+line)['observation_consistent'])
             self.assertFalse(check(self.raw.replace(line,b''))['observation_consistent'])
 
+    def test_component_pause_has_separate_versioned_cause(self):
+        from pcm_observation_evidence import native_rx_flow_observation as check
+        changed=self.raw.replace(b'first_stale_gate=2 last_gate=2',b'first_stale_gate=7 last_gate=7')
+        self.assertFalse(check(changed)['observation_consistent'])
+        ext=b'[AUDIOPCM] RX_DRAIN_NATIVE version=1 blocked_descriptors=1 discarded_copies=1 scope=component-lifetime-not-air irq=0\n'
+        r=check(changed+ext);self.assertTrue(r['observation_consistent']);self.assertEqual(r['first_stale_gate_name'],'component_admission_paused')
+        self.assertFalse(check(changed+ext+ext)['observation_consistent'])
+        self.assertFalse(check(changed+ext.replace(b'version=1',b'version=2'))['observation_consistent'])
+
     def test_no_data_is_consistent_empty_observation_with_no_latency(self):
         from pcm_observation_evidence import native_rx_flow_observation as check
         raw=re.sub(rb'=\d+',b'=0',self.raw)

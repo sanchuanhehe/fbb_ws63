@@ -4885,3 +4885,24 @@ Acquisition timing source within the existing future ABI audit:
   New result.acquisition_timing_checks are static source evidence only, not
   live rejection attribution, endpoint tolerance or media/update acceptance.
   PYTHONPATH=tools/ws63_audio python3 -m unittest test_update_abi
+
+Native RX copy drain (same retirement evidence tool, declared version1)
+  STOP now closes the native component copy/callback gate, drains its existing
+  FIFO without new callback admission and awaits borrower return. Periodic slots
+  are cancelled through the original stop. A token binds constructing Host,
+  parent generation, binding cookie, drain sequence and paused stream epoch.
+  START requires a newer epoch before opening a previously stopped gate. UPDATE
+  resume is separate, cannot bypass STOP and is not registered as an updater.
+  No extra PCM queue, larger credit, IRQ application callback or active printing.
+  RX_DRAIN_SCOPE/RX_DRAIN_NATIVE print at the existing post-retirement outlet.
+  The latter is lifetime aggregate cancellation, not per-SDU/RF error accounting.
+  High-SDU RX_FLOW gate7 means component_admission_paused only with its explicit
+  version1 cancellation extension; legacy gate0..6 semantics remain unchanged.
+  python3 tools/ws63_audio/tx_drain_evidence.py EXISTING_PCM_CAPTURE > NEW_REVIEW
+  Existing Python3 read-only tool now additionally requires RX version1 only for
+  a paired declared new build, checks owner/quiet/cancellation and actual compiled
+  STOP/query/end/START/cleanup edges. Old results retain their original output.
+  PYTHONPATH=tools/ws63_audio python3 -m unittest test_tx_drain_evidence test_pcm_observation_evidence
+  No device/flash/reset/write operations in the reviewer. Existing build/test
+  tools retain dependencies and artifacts; serial_flash/control_campaign still
+  flash/reset authorized devices. Details: docs/ws63_audio/native-rx-drain.md.

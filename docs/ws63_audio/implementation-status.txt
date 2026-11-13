@@ -481,3 +481,14 @@ M5；Host栈观测峰3368～3540/8192非全路径界。fine125请求/编程硬�
 历史DATA仍UNKNOWN；E2E、安全/恢复/完整SLE/长测/0x25/26实际安装及AUTO未完成。
 软件索引10579/10579，六原控制/map/EEQ/PCM/drain/镜像/UART只读重放一致。
 详acquisition-time-normalization.md及hardware-review-r1，goal保持ACTIVE。
+
+aa473422接续：RX副本/借用独占屏障接入真实正常STOP和START。pause关闭复制与
+回调准入，FIFO仍原worker顺序退休；borrowed tail包含在有界静止扫描内，其他
+连接不阻塞本owner。token=构造Host/parent generation/binding cookie/sequence/
+stream epoch，旧handle重用不授权；STOP阻止UPDATE恢复，旧epoch/持有token不得
+START/unbind。周期槽沿原stop取消，2s超时保留资源，不假装停止成功。
+最终421/422 ASan+UBSan、845工具、六默认+一high SDK、330同源及原六结果重放
+通过；组件SRAM输入默认PCM+96B、OPEN2816B不是整机/全栈界。新软件尚未硬件
+验证，先封存提交，再严格两角色空ISO→320B PCM→基础SSAP。RXPD/EEQ/公开PCM
+与安全epoch等独立屏障仍须组合，实际0x25/26安装/readback及AUTO未注册，M0～M5
+不缩小。详native-rx-drain.md；新取消记录不是RF丢包，旧FAIL继续保留。

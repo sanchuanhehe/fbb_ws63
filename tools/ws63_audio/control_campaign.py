@@ -157,6 +157,7 @@ def main():
                       'llcp_binding_audit':m.get('llcp_binding_audit',False),
                       'service_channel_audit':m.get('service_channel_audit',False),
                       'native_tx_drain_version':m.get('native_tx_drain_version',0),
+                      'native_rx_drain_version':m.get('native_rx_drain_version',0),
                       'acquisition_normalization_version':m.get('acquisition_normalization_version',0),
                       'pcm_session_audit':m.get('pcm_session_audit',False),
                       'pcm_tx_counter_window_audit':m.get('pcm_tx_counter_window_audit',False),
