@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 from pcm_session_evidence import pcm_boot_epoch
 from secure_pcm_evidence import _row
 from tx_drain_evidence import campaign as drain_campaign
@@ -14,8 +15,8 @@ FIELDS=('version generation token policy phase eligible consumed cancel_before c
         'consume_due_us tardiness_max_us completed_us restarted_us released_us irq')
 
 
-def board(data):
-    q=_row(data,'STOP_TAIL',FIELDS,'PCM')
+def board(data,*,tag='STOP_TAIL',retained=False):
+    q=_row(data,tag,FIELDS,'PCM')
     checks=dict(complete_versioned_record=False,tail_accounted=False,native_and_tail_finished=False,
                 original_local_time_order=False,policy_result=False,release_observed=False)
     if q:
@@ -39,7 +40,33 @@ def board(data):
             (q['policy']==1 and q['result']==-9 and q['consumed']==q['expired']==0))
         checks['release_observed']=(q['associated']==0 and q['released_us']>=q['completed_us']>0 and
             (not q['restarted_us'] or q['completed_us']<=q['restarted_us']<=q['released_us']))
+        if retained:
+            checks['release_observed']=(q['associated']==1 and q['released_us']==0 and
+                q['restarted_us']>=q['completed_us']>0)
     return dict(version=1,checks=checks,record=q,observation_pass=all(checks.values()),full_acceptance=False)
+
+
+def cycle_tails(data,windows):
+    """Two declared complete STOP windows. First retains path through START.
+
+    The caller also verifies real service/native lifecycle, public generations,
+    formal callback witnesses, source times and owned-copy ledgers. No RF gate
+    is replaced by this receiver-local policy observation.
+    """
+    lines=re.findall(rb'^\[AUDIOPCM\] CYCLE_STOP_TAIL [^\r\n]+\r?$',data,re.M)
+    rows=[board(line,tag='CYCLE_STOP_TAIL',retained=i==0) for i,line in enumerate(lines)]
+    checks=dict(two_complete_rows=len(rows)==data.count(b'[AUDIOPCM] CYCLE_STOP_TAIL ')==len(windows)==2,
+        tail_policies=all(r['observation_pass'] for r in rows),window_identity=False,
+        retained_start=False,last_stop_matches=False)
+    if checks['two_complete_rows'] and all(r['record'] for r in rows):
+        a,z=(r['record'] for r in rows)
+        checks['window_identity']=all(r['record']['generation']==w['generation'] and
+            w['start_us']<=r['record']['accepted_us']<=r['record']['completed_us']<=w['end_us']
+            for r,w in zip(rows,windows)) and 0<a['generation']<z['generation'] and a['token']<z['token']
+        checks['retained_start']=(a['completed_us']<=a['restarted_us']<=windows[1]['start_us'] and
+            a['restarted_us']>=windows[1].get('request_us',windows[1]['start_us']))
+        checks['last_stop_matches']=board(data)['record']==z
+    return dict(version=1,checks=checks,cycles=rows,observation_pass=all(checks.values()),full_acceptance=False)
 
 
 def campaign(path):
@@ -49,7 +76,8 @@ def campaign(path):
         build=Path(expected['build'])/'manifest.json'
         manifest=json.loads(build.read_text())
         if (not verify(build,'build')['pass'] or type(expected.get('pcm_stop_tail_version')) is not int or
-            expected['pcm_stop_tail_version']!=1 or manifest.get('pcm_stop_tail_version')!=1):
+            expected['pcm_stop_tail_version']!=1 or type(manifest.get('pcm_stop_tail_version')) is not int or
+            manifest['pcm_stop_tail_version']!=1):
             raise ValueError('verified explicit STOP tail version1 build/capture required')
         raw=(path/(serial+'.uart.bin')).read_bytes()
         data,_=pcm_boot_epoch(raw[meta.get('reset_offsets',{}).get(serial,0):])
@@ -57,6 +85,33 @@ def campaign(path):
             hashlib.sha256(data).hexdigest()!=native['inputs'][serial]['selected_sha256']):
             raise ValueError('UART changed between native and public tail reviews')
         boards[serial]=board(data)
+        restart=expected.get('pcm_restart_experiment',False)
+        if type(restart) is not bool or manifest.get('pcm_restart_experiment',False) is not restart:
+            raise ValueError('typed matching restart mode required')
+        if restart:
+            from pcm_restart_evidence import cycle_time_observation,restart_observation
+            if (type(expected.get('pcm_cycle_time_version')) is not int or type(manifest.get('pcm_cycle_time_version')) is not int or
+                expected['pcm_cycle_time_version']!=2 or manifest['pcm_cycle_time_version']!=2):
+                raise ValueError('explicit cycle-time version2 required')
+            timing=cycle_time_observation(data,2,semantics_version=2)
+            legacy=restart_observation(data,expected['node'])
+            tails=cycle_tails(data,timing['records']['CYCLE_TIME'])
+            required=('advertised','rows','sample_rows','lifecycle','no_fault','generations','time_bounds',
+                'retirement','digests','emission','wire_restarts','response_before_start','stop_responses','one_native_lifecycle')
+            checks={k:legacy['checks'].get(k) is True for k in required}
+            end=_row(data,'END','node fault submitted received bad duplicate sent tx_error consumed irq','PCM')
+            checks['formal_callbacks']=bool(end and end['node']==expected['node'] and
+                end['fault']==end['bad']==end['duplicate']==end['irq']==0 and
+                len(legacy['cycles'])==2 and all(r['delta']['received']>0 and not r['bad'] and not r['duplicate']
+                    for r in legacy['cycles']) and end['received']==legacy['cycles'][-1]['received'] and
+                end['consumed']==legacy['cycles'][-1]['consumed'] and end['sent']+end['tx_error']==end['submitted'])
+            checks['two_owned_time_windows']=timing['observation_pass']
+            checks['both_stop_tails']=tails['observation_pass']
+            boards[serial]['restart']=dict(version=1,checks=checks,timing=timing,tails=tails,endpoint=end,
+                original_restart=legacy,observation_pass=all(checks.values()),full_acceptance=False)
+            boards[serial]['observation_pass'] &= boards[serial]['restart']['observation_pass']
+        elif b'[AUDIOPCM] CYCLE_STOP_TAIL ' in data:
+            raise ValueError('unexpected cycle tail records in single-stream capture')
     return dict(scope=__doc__,source=str(path.resolve()),native=native,boards=boards,
         original_control_pass=native['original_control_pass'],
         observation_pass=len(boards)==2 and native['observation_pass'] and all(q['observation_pass'] for q in boards.values()),

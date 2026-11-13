@@ -8,6 +8,12 @@ exit0 only for complete local STOP-tail observation; full_acceptance alwaysfalse
 Do not overwrite original control-result.json. Missing/duplicate/unknown records,
 timeout/cancelled normal tail, incomplete retirement or release fail the review.
 CANCEL is a distinct explicit local policy, not a successful normal drain.
+Declared two-cycle restart builds additionally require both CYCLE_STOP_TAIL
+records: first must retain association through the second START, final must
+release. Reuses v2 cycle clocks/owned-copy ledgers and original normal-wire,
+8 callback CRC witnesses and single native lifecycle checks. The original
+restart pass and quality counters remain separately reported; RF gaps/zero fill
+are not excused or promoted to M5. Single-stream JSON output stays unchanged.
 Normal firmware emits bounded STOP_TAIL/CYCLE_STOP_TAIL only after retirement;
 records never modify standard STOP or PCM payload. Unit checks:
 PYTHONPATH=tools/ws63_audio python3 -m unittest test_stop_tail_evidence

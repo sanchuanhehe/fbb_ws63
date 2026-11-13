@@ -165,3 +165,20 @@ RX gate7需声明的组件pause扩展，未删除原检查或以尾帧通过抵�
 
 接续：同ISO通道重复START/STOP的两份1s×2隔离候选已同源构建；尚未实板执行。
 CANCEL、慢sink/超时、断链/复位、安全及长测仍未实板完成；主机正反例不能替代。
+
+
+## 双周期观察契约（先定义，硬件尚未执行）
+
+正常STOP两角色结果已随238b044a提交，代码仍6857f38c。只读tail工具现在还可验证
+明确声明的320B/10ms、1000ms×2 restart构建：第一份CYCLE_STOP_TAIL必须仍关联、
+无RELEASE且有下一次START时刻；第二份才RELEASE，并逐字段等于最后STOP_TAIL。
+两份STOP的generation/token、原消费轴、100ms尾帧界及native静止证书分别核对。
+复用原CYCLE_TIME语义2的真实源/公开池账、原8个内容CRC见证、正常双向START/STOP
+响应先后及单一native生命周期；端点bad/duplicate/ISR/fault必须0。
+
+旧restart_observation完整结果不修改，包含零填充/其他质量失败；新观察只核查
+本地尾帧、正常重启身份和资源，不宣称RF、逐帧E2E、持续质量或全M0～M5通过。
+两份既有单周期硬件tail JSON经独立重放逐字段不变。
+855工具测试通过；两份restart镜像与331组件输入同源、均仍是6857f38c源码，
+签名SHA在stop-tail-restart-software-review-r1.json；1000ms是每段源配置，
+不能把45s观察窗口当连续PCM运行时间。还未烧录这两个镜像，不用模型替代实板。
