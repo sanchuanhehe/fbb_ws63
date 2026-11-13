@@ -439,3 +439,8 @@ UNCONFIRMED；不改cache/r1/2ms/credit/slot。最终421/422 ASan+UBSan、832工
 PCM组件SRAM+108B，默认OPEN2816B，不是整机/全栈/WCET界。详native-tx-drain.md
 及软件review；先封存提交再两角色空ISO/320B PCM/基础SSAP。UPDATE helper未注册，
 真实配置/PHY安装/readback、RX/重组/应用fence、AUTO及完整M0～M5继续ACTIVE。
+
+1de4e639新硬件仅两轮空ISO：G301原PASS，G305因T acquisition DATA原FAIL。
+首事件live同图不等于首8/全轮通过；G305缺证门禁已拦住后续PCM/SSAP。指定
+FAULT_RETIRED占用0和EEQ已结算独立保留，不改原总FAIL。新STOP drain尚无硬件
+执行证明；本轮首拒绝fine/instant/pending未知，接续有界原因快照，不改变门槛。

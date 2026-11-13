@@ -107,3 +107,37 @@ tx-drain-build-commands-r1.json、tx-drain-high-build-command-r1.json与各stack
 目录；原始固件/日志均在artifacts/ws63-audio。软件先提交再绑定已提交组件字节，
 原dirty构建base_commit不重标。随后仅两角色空ISO→320B/10ms/60ms PCM→基础SSAP，
 实际硬件结果另记；此处未将主机、静态或构建写成硬件通过。
+
+## 1de4e639硬件：一轮空ISO通过，交换角色失败后停止
+
+330项已提交组件字节绑定、5662/5662软件索引通过后，仅烧录授权两板，依次执行
+control-tx-drain-iso-g301-20261113-r1与g305-r1，各45s完整采集。原始结果、UART、
+flash/reset/hash及原命令保留；没有使用high镜像，没有改变无线/媒体参数。
+
+G301/T305：原控制PASS，plan、首事件身份/live图、首8、whole reservation、后续
+转换和实际readback完整；每端106次normal END且next=settled106，残留0，资源门槛
+通过。仅空ISO，不是实际STOP drain、PCM或AUTO硬件通过。
+
+G305/T301：原FAIL，独立map/整体EEQ观察也FAIL。两端plan相同、首事件counter0/
+revision1/effective34400/live SED 0000fcffffffffffff0f一致，无已知reservation跨界。
+T301只保存1次事件后fault=-11/AUDIO_E_DATA，G305随后3次事件后fault=-3/STATE；
+首8不足，live_map_evidence_complete=false。不能凭首图相同放行或称为验收器误报。
+原CHANNEL_MAP_FAULT stage0、counter_fault0，不能将此DATA写成首map拒绝。
+
+两端SERVICE_CHANNEL_FAULT_RETIRED报告父连接已断、native/tx/rx/关联/队列/TXPD/
+buffer占用均0；EEQ各3/1条normal END已结算，active/pending/completed0。这些是
+已输出的特定资源证据，不补齐原正常生命周期/全层清理判据，更不把故障改成功。
+自动门禁停止，后续PCM320、基础SSAP及新STOP drain硬件分支均未执行；未再次复位。
+不将上阶段e082 PCM结果记到1de4，不以重新刷成功样本覆盖本FAIL。
+
+当前可疑入口为sync_acquired的原生校验；其DATA可来自SED/调度缺失、fine>=125、
+pending window或instant差。现有stage0不能确定是哪一项，也不能完全排除其他
+内存破坏。实际ELF和固定原库证实原生connection_established使用125-RXrawfine，
+有可能产生边界125，但未采到本轮失败时对应字段，**不能据此认定本轮就是fine125**。
+本轮没有放宽fine、改变40us补偿、窗口或任何安装准入。追加固定首次acquisition
+失败快照作为后续独立里程碑，仅补原因证据，不能从回收快照猜原env值。
+
+只读tx-drain-hardware-failure-review-r1.json重新解析两原控制/map/EEQ JSON一致，
+原PASS/FAIL均保留，软件索引仍5662/5662。原始硬件封存见tx-drain-hardware-
+evidence-20261113-r1/index.json；其中包含失败及自动停止的tail命令。完整M0～M5
+保持ACTIVE，当前优先定位T acquisition失败，未授权以降低验收要求继续PCM。

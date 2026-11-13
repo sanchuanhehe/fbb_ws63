@@ -3446,3 +3446,11 @@ UNCONFIRMED；不改cache/r1/2ms/credit/slot。最终421/422 ASan+UBSan、832工
 PCM组件SRAM+108B，默认OPEN2816B，不是整机/全栈/WCET界。详native-tx-drain.md
 及软件review；先封存提交再两角色空ISO/320B PCM/基础SSAP。UPDATE helper未注册，
 真实配置/PHY安装/readback、RX/重组/应用fence、AUTO及完整M0～M5继续ACTIVE。
+
+1de4e639空ISO回归：G301原PASS、首8/live图/readback/退休通过，212事件；交换
+G305原FAIL，T301首事件后DATA、G305随后STATE，首图/plan一致但首8不足，不能
+放行PCM。任务FAULT_RETIRED指定资源0、EEQ3/1已结算不替全层正常验收。自动
+门禁停止后续PCM/SSAP，未复位抹现场。首个acquisition拒绝输入未记录，fine/instant/
+pending等原因尚未知；先补固定首次失败快照，原门槛及全部参数不变。TX drain
+仅软件/模型/构建通过，没有将实际STOP硬件分支冒充通过。详native-tx-drain.md
+及hardware-failure-review；原FAIL/旧e082通过范围保留，goal继续ACTIVE。
