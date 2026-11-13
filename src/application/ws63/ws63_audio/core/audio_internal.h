@@ -14,6 +14,7 @@ typedef struct {
 } audio_tx_slot;
 typedef struct {
     uint8_t state; /* 0 free, 1 formal callback pending, 2 delivered */
+    uint8_t stop_tail; /* member of this STOP's committed formal-callback tail */
     uint64_t arrival_us;
     audio_rx_info info;
     uint8_t data[AUDIO_MAX_SDU];
@@ -36,6 +37,8 @@ struct audio_context {
     audio_result completion,backend_fault;
     uint64_t operation_deadline, next_playout, last_rx_us, streaming_since;
     audio_stop_record last_stop;
+    audio_stop_status stop_status;
+    uint8_t rx_borrowed,sink_borrowed; /* slot index+1, protected through callback return */
     uint64_t poll_time;
     uint64_t rebuffer_due;
     uint16_t rebuffer_sequence;

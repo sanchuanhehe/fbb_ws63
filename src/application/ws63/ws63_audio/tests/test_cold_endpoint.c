@@ -21,7 +21,7 @@ int main(int argc,char **argv)
         clock_us=endpoint.origin+1000000;
         if(node==1)assert(audio_pcm_endpoint_poll()==0);
         else assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK);
-        assert(audio_poll(&core)==AUDIO_OK && completed_cycles==cycle+1 && !stream_prints && !endpoint.fault && !event_lines);
+        assert(poll_stop_tail()==AUDIO_OK && completed_cycles==cycle+1 && !stream_prints && !endpoint.fault && !event_lines);
         assert(!core.stats.tx_used && !core.stats.rx_used && core.stats.credits==2);
         if(!cycle) {
             ++clock_us;assert(audio_pcm_endpoint_poll()==0 && audio_poll(&core)==AUDIO_OK);align_source();

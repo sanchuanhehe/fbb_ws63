@@ -1,0 +1,150 @@
+/* Real core, fake monotonic clock/backend. No RF or peer-delivery claim. */
+#define main legacy_audio_test_main
+#include "test_audio.c"
+#undef main
+
+static unsigned sink_calls;
+static uint64_t sink_delay;
+static int reverse_sink_clock;
+static uint16_t sink_sequences[16];
+static uint64_t sink_due[16];
+static void tail_sink(void *u,const uint8_t *p,uint16_t n,uint16_t seq,uint64_t due,int missing)
+{
+    assert(!missing && sink_calls<16);sink_sequences[sink_calls]=seq;sink_due[sink_calls++]=due;
+    consumed(u,p,n,seq,due,missing);((fixture *)u)->time+=sink_delay;
+    if(reverse_sink_clock)--((fixture *)u)->time;
+}
+static void setup(fixture *f)
+{
+    init(f,2);start(f,10000);f->core.callbacks.consume=tail_sink;
+    sink_calls=0;sink_delay=0;reverse_sink_clock=0;
+}
+static void frame(fixture *f,uint16_t seq,int dispatch)
+{
+    uint8_t p[320]={0x63};assert(receive_frame(f,seq,p,AUDIO_TIME_LOCAL)==AUDIO_OK);
+    if(dispatch)assert(audio_poll(&f->core)==AUDIO_OK);
+}
+static audio_stop_status status(fixture *f)
+{
+    audio_stop_status s;assert(audio_get_stop_status(&f->core,&s)==AUDIO_OK);
+    assert(s.version==1);return s;
+}
+static void normal_and_restart(void)
+{
+    fixture f;setup(&f);frame(&f,65535,1);uint64_t first=f.core.next_playout;
+    f.time+=10000;frame(&f,0,1);f.time+=10000;frame(&f,1,0);
+    audio_stream_handle old=rx_handle(&f);uint32_t token;
+    uint8_t p[320]={0};unsigned backend=f.request_calls;
+    assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK);
+    audio_stop_status s=status(&f);assert(s.eligible==2 && s.phase==AUDIO_STOPPING_DRAIN);
+    assert(audio_submit(&f.core,(audio_stream_handle){old.generation,1},p,320,f.time,&token)==AUDIO_E_STATE);
+    audio_rx_info info={.sequence=2,.length=320,.status=AUDIO_RX_VALID,.time_quality=AUDIO_TIME_LOCAL};
+    assert(audio_backend_receive(&f.core,old,p,&info)==AUDIO_E_STATE);
+    assert(audio_poll(&f.core)==AUDIO_OK && f.core.state==AUDIO_STOPPING && f.received==2);
+    assert(status(&f).native_quiet && status(&f).cancel_before==1);
+    assert(audio_request(&f.core,AUDIO_START,NULL)==AUDIO_E_BUSY);
+    f.time=first;assert(audio_poll(&f.core)==AUDIO_OK && f.core.state==AUDIO_STOPPING);
+    f.time=first+10000;assert(audio_poll(&f.core)==AUDIO_OK && f.core.state==AUDIO_READY);
+    s=status(&f);assert(s.consumed==2 && s.tail_result==AUDIO_OK && s.channel_associated &&
+        !s.cancel_after && !s.expired && !f.zeros && !f.core.stats.rx_used && !f.core.stats.tx_used);
+    assert(sink_sequences[0]==65535 && sink_sequences[1]==0 && sink_due[0]==first && sink_due[1]==first+10000);
+    assert(s.completed_us>=s.tail_done_us && s.last_consume_us<=s.tail_done_us);
+    op(&f,AUDIO_START,NULL);assert(f.request_calls==backend+2 && status(&f).restarted_us);
+    /* No DISCOVER, CONFIGURE, ENABLE or RELEASE between STOP and START. */
+    assert(audio_backend_receive(&f.core,old,p,&info)==AUDIO_E_STALE);
+    assert(audio_request_stop(&f.core,AUDIO_STOP_CANCEL)==AUDIO_OK && audio_poll(&f.core)==AUDIO_OK);
+    op(&f,AUDIO_RELEASE,NULL);s=status(&f);
+    assert(!s.channel_associated && s.released_us && f.core.stats.credits==2);
+}
+static void delayed_backend_and_deadlines(void)
+{
+    fixture f;setup(&f);frame(&f,1,1);f.hold_control=1;
+    assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK && audio_poll(&f.core)==AUDIO_OK);
+    f.time=f.core.next_playout;assert(audio_poll(&f.core)==AUDIO_OK && f.core.state==AUDIO_STOPPING);
+    assert(status(&f).consumed==1 && !status(&f).native_quiet);
+    assert(audio_backend_complete(&f.core,f.core.generation,f.core.token,AUDIO_OK)==AUDIO_OK);
+    assert(audio_poll(&f.core)==AUDIO_OK && f.core.state==AUDIO_READY);
+
+    setup(&f);frame(&f,1,1);assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK);
+    f.time=status(&f).drain_deadline_us;assert(audio_poll(&f.core)==AUDIO_OK);
+    assert(f.core.state==AUDIO_READY && status(&f).tail_result==AUDIO_E_TIMEOUT &&
+        status(&f).cancel_after==1 && !status(&f).consumed && !f.zeros);
+
+    setup(&f);frame(&f,1,1);audio_stream_handle tx,rx;uint32_t ticket;uint8_t p[320]={0};
+    assert(audio_get_streams(&f.core,&tx,&rx)==AUDIO_OK);
+    assert(audio_submit(&f.core,tx,p,320,f.time,&ticket)==AUDIO_OK && audio_poll(&f.core)==AUDIO_OK);
+    f.hold_control=1;assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK);
+    assert(audio_poll(&f.core)==AUDIO_OK);f.time=f.core.operation_deadline;
+    assert(audio_poll(&f.core)==AUDIO_OK && f.core.state==AUDIO_FAULTED);
+    assert(f.core.stats.tx_used==1 && f.core.stats.credits==1 && status(&f).cancel_after==1);
+    assert(audio_backend_tx_done(&f.core,tx.generation,ticket,AUDIO_E_TX_UNCONFIRMED)==AUDIO_OK);
+    assert(audio_poll(&f.core)==AUDIO_OK && !f.core.stats.tx_used && f.core.stats.credits==2);
+}
+static void immediate_fault_and_borrows(void)
+{
+    fixture f;setup(&f);frame(&f,1,1);
+    assert(audio_request_stop(&f.core,AUDIO_STOP_CANCEL)==AUDIO_OK && audio_poll(&f.core)==AUDIO_OK);
+    assert(status(&f).cancel_after==1 && status(&f).tail_result==AUDIO_E_CANCELLED && !sink_calls);
+    setup(&f);frame(&f,1,1);f.hold_control=1;
+    assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK && audio_poll(&f.core)==AUDIO_OK);
+    uint32_t token=f.core.token;uint64_t deadline=f.core.operation_deadline;
+    assert(audio_request_stop(&f.core,AUDIO_STOP_CANCEL)==AUDIO_OK && audio_poll(&f.core)==AUDIO_OK);
+    assert(f.core.token==token && f.core.operation_deadline==deadline && status(&f).cancel_after==1 &&
+        status(&f).tail_result==AUDIO_E_CANCELLED && !sink_calls);
+    assert(audio_backend_complete(&f.core,f.core.generation,token,AUDIO_OK)==AUDIO_OK && audio_poll(&f.core)==AUDIO_OK);
+    assert(f.core.state==AUDIO_READY && status(&f).native_quiet);
+    setup(&f);frame(&f,1,1);assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK);
+    assert(audio_backend_fault(&f.core,AUDIO_E_SECURITY)==AUDIO_OK && audio_poll(&f.core)==AUDIO_OK);
+    assert(f.core.state==AUDIO_FAULTED && status(&f).cancel_after==1 && !sink_calls);
+    setup(&f);f.stop_in_rx=1;frame(&f,1,1);
+    assert(f.core.state==AUDIO_STOPPING && status(&f).eligible==1 && !f.core.rx_borrowed);
+    f.time=f.core.next_playout;assert(audio_poll(&f.core)==AUDIO_OK && status(&f).consumed==1);
+    setup(&f);frame(&f,1,1);f.stop_in_sink=1;f.time=f.core.next_playout;
+    assert(audio_poll(&f.core)==AUDIO_OK && f.core.state==AUDIO_STOPPING && !status(&f).eligible);
+    assert(audio_poll(&f.core)==AUDIO_OK && f.core.state==AUDIO_READY && !status(&f).consumed && f.consumed==1);
+}
+static void slow_sink_and_gaps(void)
+{
+    fixture f;setup(&f);frame(&f,1,1);frame(&f,3,1);uint64_t first=f.core.next_playout;
+    assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK && audio_poll(&f.core)==AUDIO_OK);
+    f.time=first;assert(audio_poll(&f.core)==AUDIO_OK);f.time=first+10000;
+    assert(audio_poll(&f.core)==AUDIO_OK && !f.zeros && sink_calls==1);
+    f.time=first+20000;assert(audio_poll(&f.core)==AUDIO_OK && f.core.state==AUDIO_READY);
+    assert(sink_calls==2 && sink_sequences[1]==3 && sink_due[1]==first+20000);
+    setup(&f);frame(&f,1,1);frame(&f,2,1);first=f.core.next_playout;
+    assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK);sink_delay=50000;f.time=first;
+    assert(audio_poll(&f.core)==AUDIO_OK && f.core.state==AUDIO_READY);
+    assert(status(&f).consumed==1 && status(&f).cancel_after==1 && status(&f).tail_result==AUDIO_E_TIMEOUT);
+    assert(status(&f).last_consume_due_us==first && status(&f).consume_tardiness_max_us==50000);
+    setup(&f);frame(&f,1,1);f.core.callbacks.consume=NULL;
+    assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK && audio_poll(&f.core)==AUDIO_OK);
+    assert(!status(&f).consumed && status(&f).cancel_after==1 && status(&f).tail_result==AUDIO_E_UNSUPPORTED);
+    assert(audio_request_stop(&f.core,(audio_stop_policy)2)==AUDIO_E_ARGUMENT);
+    setup(&f);frame(&f,1,1);assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK);
+    f.time=f.core.next_playout;reverse_sink_clock=1;assert(audio_poll(&f.core)==AUDIO_OK);
+    assert(status(&f).consumed==1 && !status(&f).clock_valid && status(&f).tail_result==AUDIO_E_TIMEOUT);
+}
+static void rebuffer_wrap_and_missed_cursor(void)
+{
+    fixture f;setup(&f);f.time=UINT64_C(4294950000);frame(&f,65535,1);
+    assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK);f.time=f.core.next_playout;
+    assert(f.time>UINT32_MAX && audio_poll(&f.core)==AUDIO_OK && status(&f).consumed==1);
+    setup(&f);frame(&f,1,1);frame(&f,2,1);uint64_t due=f.core.next_playout;
+    assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK);f.time=due+10000;
+    assert(audio_poll(&f.core)==AUDIO_OK && status(&f).expired==1 && status(&f).consumed==1 &&
+        status(&f).tail_result==AUDIO_E_TIMEOUT && sink_sequences[0]==2 && sink_due[0]==due+10000);
+    setup(&f);uint32_t gen=f.core.generation;
+    assert(audio_backend_radio(&f.core,gen,1)==AUDIO_OK && audio_backend_radio(&f.core,gen,0)==AUDIO_OK);
+    frame(&f,9,1);due=f.core.rebuffer_due;assert(f.core.rebuffering && f.core.rebuffer_ready);
+    assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK);f.time=due;
+    assert(audio_poll(&f.core)==AUDIO_OK && status(&f).consumed==1 && sink_due[0]==due);
+    setup(&f);frame(&f,1,1);assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK);
+    assert(audio_backend_radio(&f.core,f.core.generation,1)==AUDIO_OK && audio_poll(&f.core)==AUDIO_OK);
+    assert(!sink_calls && status(&f).cancel_after==1 && status(&f).tail_result==AUDIO_E_CANCELLED);
+}
+int main(void)
+{
+    normal_and_restart();delayed_backend_and_deadlines();immediate_fault_and_borrows();slow_sink_and_gaps();
+    rebuffer_wrap_and_missed_cursor();
+    puts("PASS host-only STOP drain/cancel, async native retirement, original axis/wrap, callback borrows, timeout and restart");
+}

@@ -67,7 +67,8 @@ static audio_result push(uint64_t counter,const uint8_t *pcm,uint16_t length,uin
 static void finish(void)
 {
     assert(audio_periodic_stop(&p.rx)==AUDIO_OK && !p.rx.stats.used);
-    if(p.f.core.state!=AUDIO_STOPPING)assert(audio_request(&p.f.core,AUDIO_STOP,NULL)==AUDIO_OK);
+    if(p.f.core.state!=AUDIO_STOPPING)assert(audio_request_stop(&p.f.core,AUDIO_STOP_CANCEL)==AUDIO_OK);
+    else p.f.time=p.f.core.operation_deadline-1; /* existing pending drain expires its tail; native STOP remains on time */
     assert(audio_poll(&p.f.core)==AUDIO_OK && !p.f.core.stats.rx_used && p.f.core.stats.credits==2);
     op(&p.f,AUDIO_RELEASE,NULL);
 }

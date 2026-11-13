@@ -55,6 +55,24 @@ typedef enum {
     AUDIO_STOP, AUDIO_RELEASE
 } audio_operation;
 
+/* Receiver-local policy, never encoded in standard STOP. DRAIN closes new
+ * submissions/RX callbacks immediately, then consumes only already committed
+ * formal callback copies on their existing absolute axis. It does not agree
+ * a final SDU with the peer. CANCEL is for preemption/explicit immediate stop;
+ * backend fault/disconnect always overrides DRAIN with immediate cancellation. */
+typedef enum { AUDIO_STOP_DRAIN, AUDIO_STOP_CANCEL } audio_stop_policy;
+typedef enum { AUDIO_STOP_TAIL_IDLE, AUDIO_STOPPING_DRAIN, AUDIO_STOP_TAIL_DONE } audio_stop_phase;
+#define AUDIO_STOP_STATUS_VERSION 1u
+#define AUDIO_STOP_DRAIN_LIMIT_US 100000u
+typedef struct {
+    uint64_t accepted_us,drain_deadline_us,tx_retired_us,tail_done_us;
+    uint64_t last_consume_us,last_consume_due_us,consume_tardiness_max_us;
+    uint64_t completed_us,restarted_us,released_us;
+    uint32_t generation,token,eligible,consumed,cancel_before,cancel_after,expired;
+    audio_result tail_result;
+    uint8_t version,policy,phase,native_quiet,channel_associated,clock_valid;
+} audio_stop_status;
+
 typedef enum { AUDIO_TIME_LOCAL, AUDIO_TIME_CALIBRATED } audio_time_quality;
 typedef enum { AUDIO_RX_VALID, AUDIO_RX_INVALID, AUDIO_RX_LOST } audio_rx_status;
 /* Local evidence, not air/Controller status. UNKNOWN includes legacy reports.
@@ -235,6 +253,16 @@ typedef struct {
  * Unsupported configuration leaves the old format unchanged; a failure after
  * destructive replacement begins may fault and require safe teardown. */
 audio_result audio_request(audio_context *ctx, audio_operation op, const audio_pcm_format *format);
+/* audio_request(STOP) selects DRAIN. No new protocol fields or path removal.
+ * The local drain bound is100ms, inside the existing2s native STOP bound.
+ * A drain timeout is reported independently in status.tail_result; after safe
+ * native retirement STOP can still reach READY, with failed/cancelled tail.
+ * It never certifies that every tail frame was consumed. Faults retain the
+ * normal FAULTED/resource-ownership contract. CANCEL during pending STOP
+ * coalesces into that operation (one completion, unchanged identity/deadlines)
+ * and cancels at the next worker boundary after active borrows return. */
+audio_result audio_request_stop(audio_context *ctx,audio_stop_policy policy);
+audio_result audio_get_stop_status(audio_context *ctx,audio_stop_status *out);
 audio_result audio_submit(audio_context *ctx, audio_stream_handle stream,
                           const void *pcm, uint16_t length, uint64_t generated_us,
                           uint32_t *ticket);

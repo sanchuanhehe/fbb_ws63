@@ -106,7 +106,7 @@ int WS63_LATE_OWNER_TEST_MAIN(void)
                 now+=10000;assert(audio_poll(&core)==AUDIO_OK && digital_rx==2);
             }
         }
-        assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK);
+        assert(audio_request_stop(&core,AUDIO_STOP_CANCEL)==AUDIO_OK);
         assert(audio_poll(&core)==AUDIO_OK && pending_token); /* request dispatched, no quiescence yet */
         (void)ws63_service_channel_poll(&s);retired=1;tx_inflight=0;s.closing=1;
         (void)ws63_service_channel_poll(&s);

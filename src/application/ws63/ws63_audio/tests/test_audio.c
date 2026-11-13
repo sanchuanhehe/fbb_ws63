@@ -96,7 +96,13 @@ static void init(fixture *f,unsigned credits)
     assert(audio_core_init(&f->core,&b,&cb)==AUDIO_OK);
 }
 static void op(fixture *f,audio_operation action,const audio_pcm_format *format)
-{ assert(audio_request(&f->core,action,format)==AUDIO_OK); assert(audio_poll(&f->core)==AUDIO_OK); }
+{
+    /* Existing ownership/clock fixtures retain explicit immediate retirement.
+     * Normal default STOP/drain is exercised independently in test_stop_tail. */
+    assert((action==AUDIO_STOP?audio_request_stop(&f->core,AUDIO_STOP_CANCEL):
+        audio_request(&f->core,action,format))==AUDIO_OK);
+    assert(audio_poll(&f->core)==AUDIO_OK);
+}
 static void start(fixture *f,uint32_t interval)
 {
     audio_pcm_format fmt=audio_pcm_16k(interval);
@@ -240,6 +246,7 @@ static void test_receive(void)
     for (unsigned i=0;i<12;i++) { assert(receive_frame(&f,(uint16_t)i,data,AUDIO_TIME_LOCAL)==AUDIO_OK); }
     assert(receive_frame(&f,12,data,AUDIO_TIME_LOCAL)==AUDIO_E_QUEUE_FULL);
     f.stop_in_rx=1; assert(audio_poll(&f.core)==AUDIO_OK && f.core.state==AUDIO_STOPPING);
+    f.time=f.core.next_playout; /* default STOP retains this committed callback tail */
     assert(audio_poll(&f.core)==AUDIO_OK && !f.core.stats.rx_used && f.core.state==AUDIO_READY);
 }
 static void test_media(void)
@@ -397,6 +404,7 @@ static void test_rx_state_partition(void)
     assert(audio_backend_receive(&f.core,h,pcm,&info)==AUDIO_E_STATE);
     assert(f.core.stats.rx_state_stopping==1);rx_balance(&f);
     assert(f.core.stats.rx_used==1); /* rejection neither creates nor releases a copy */
+    f.time=f.core.next_playout;
     assert(audio_poll(&f.core)==AUDIO_OK);rx_balance(&f);
     assert(audio_backend_receive(&f.core,h,pcm,&info)==AUDIO_E_STALE);
     assert(f.core.stats.rx_reject_state==3 && f.core.stats.rx_reject_stale==1);rx_balance(&f);
@@ -421,7 +429,9 @@ static void test_rx_retirement_ledger(void)
     audio_rx_info info={.sequence=12,.length=320,.status=AUDIO_RX_VALID,.time_quality=AUDIO_TIME_LOCAL};
     assert(audio_backend_receive(&f.core,h,pcm,&info)==AUDIO_E_STATE);rx_balance(&f);
     assert(audio_poll(&f.core)==AUDIO_OK);rx_balance(&f);
-    assert(f.core.stats.rx_cancel_before==1 && f.core.stats.rx_cancel_after==1 && !f.consumed);
+    assert(f.core.stats.rx_cancel_before==1 && !f.core.stats.rx_cancel_after && !f.consumed);
+    f.time=f.core.next_playout;assert(audio_poll(&f.core)==AUDIO_OK);rx_balance(&f);
+    assert(f.consumed==1 && f.core.state==AUDIO_READY);
     assert(audio_backend_receive(&f.core,h,pcm,&info)==AUDIO_E_STALE);rx_balance(&f);
     assert(f.core.stats.rx_reject_state==1 && f.core.stats.rx_reject_stale==1);
     op(&f,AUDIO_RELEASE,NULL);rx_balance(&f); /* No double cancellation. */

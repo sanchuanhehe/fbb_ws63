@@ -1,3 +1,10 @@
+2026-11-13 STOP tail策略软件增量：r9主机422/423、r4七SDK，331输入同源。
+request_policy80B、control_poll48B、audio_poll112B、arm_stop_deadline32B；selected
+OPEN2816B/high2864B不变。只计实际入口及选定调用链，不是中断/ROM/间接调用的
+完整峰值。组件静态SRAM PCM+488B、ISO/SSAP+128B，代码/只读另列。
+详stop-tail-policy.md和artifacts/ws63-audio/stop-tail-software-review-r3.json。
+新候选硬件峰值未测；不将旧实测3384/8192追认为新镜像结果。
+
 2026-11-06 a0899e64两映射实际阶段峰3400/3796/3400/3400B，8192B/overflow0；仅正常
 配置/OPEN/START/稳态/STOP/RELEASE，不是全部ROM/IRQ/context/安全异常/恢复界。静态
 SRAM149825/RW149797B、OPEN2720/构造2880B、继续前沿464B同下。4条保留继续采样

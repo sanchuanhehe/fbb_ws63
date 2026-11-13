@@ -35,10 +35,12 @@ int main(void)
         task.core.state==AUDIO_STOPPING && task.core.pending && task.core.stats.rx_used==2 &&
         task.core.stats.tx_used==1 && task.core.stats.credits==1 && !task.sent && task.transmit_calls==1);
     assert(audio_backend_poll_rx(&task.core,h.generation)==AUDIO_E_BUSY && task.core.stats.rx_task_state==1);
-    /* Only the existing STOP quiescence certificate, processed by full poll,
-     * retires borrowed TX and cancels both before/after-callback RX copies. */
-    assert(audio_poll(&task.core)==AUDIO_OK && task.core.state==AUDIO_READY && !task.core.stats.rx_used &&
-        task.core.stats.credits==2 && task.core.stats.rx_cancel_before==1 && task.core.stats.rx_cancel_after==1);
+    /* Native certificate retires TX independently; only the committed formal
+     * callback tail survives until its original playback opportunity. */
+    assert(audio_poll(&task.core)==AUDIO_OK && task.core.state==AUDIO_STOPPING && task.core.stats.rx_used==1 &&
+        task.core.stats.credits==2 && task.core.stats.rx_cancel_before==1 && !task.core.stats.rx_cancel_after);
+    task.time=task.core.next_playout;
+    assert(audio_poll(&task.core)==AUDIO_OK && task.core.state==AUDIO_READY && !task.core.stats.rx_used && task.consumed==1);
     assert(audio_backend_poll_rx(&task.core,h.generation)==AUDIO_E_STALE && task.received==1);
 
     init(&task,2);start(&task,10000);h=rx_handle(&task);

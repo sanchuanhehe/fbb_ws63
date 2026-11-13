@@ -36,7 +36,7 @@ static void one_stream(unsigned node,unsigned cycle)
     clock_us=endpoint.origin+1000000;
     if(node==1)assert(audio_pcm_endpoint_poll()==0);
     else assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK);
-    assert(audio_poll(&core)==AUDIO_OK && completed_cycles==cycle+1);
+    assert(poll_stop_tail()==AUDIO_OK && completed_cycles==cycle+1);
     assert(cycles[cycle].submitted==expected_total && cycles[cycle].received==expected_total);
     assert(cycles[cycle].trace_start<cycles[cycle].origin && cycles[cycle].end>cycles[cycle].origin);
     assert(!cycles[cycle].tx_used && !cycles[cycle].rx_used && cycles[cycle].credits==2);

@@ -21,7 +21,7 @@ static void cycle(unsigned node)
     clock_us=endpoint.origin+SOURCE_DURATION_US;
     if(node==1)assert(audio_pcm_endpoint_poll()==0);
     else assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK);
-    assert(audio_poll(&core)==AUDIO_OK && !deadline_active);
+    assert(poll_stop_tail()==AUDIO_OK && !deadline_active);
     if(node==1)assert(audio_pcm_endpoint_poll()==0);
     else assert(audio_request(&core,AUDIO_RELEASE,NULL)==AUDIO_OK);
     assert(audio_poll(&core)==AUDIO_OK && audio_pcm_endpoint_poll()==1);

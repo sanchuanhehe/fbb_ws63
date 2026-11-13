@@ -1,3 +1,20 @@
+STOP tail local-policy review (version1)
+---------------------------------------
+stop_tail_evidence.py CAPTURE is read-only Python3; no new dependency or device
+operation. Input: an unchanged control_campaign directory, verified firmware
+manifest/campaign pcm_stop_tail_version=1 and selected UART. Reuses live-map,
+TX/RX retirement and one-RX-drain-per-real-STOP checks. Output: JSON to stdout,
+exit0 only for complete local STOP-tail observation; full_acceptance alwaysfalse.
+Do not overwrite original control-result.json. Missing/duplicate/unknown records,
+timeout/cancelled normal tail, incomplete retirement or release fail the review.
+CANCEL is a distinct explicit local policy, not a successful normal drain.
+Normal firmware emits bounded STOP_TAIL/CYCLE_STOP_TAIL only after retirement;
+records never modify standard STOP or PCM payload. Unit checks:
+PYTHONPATH=tools/ws63_audio python3 -m unittest test_stop_tail_evidence
+Host core/session/endpoint models: test_host.py NEW --sanitize --temporary-build.
+See docs/ws63_audio/stop-tail-policy.md for clock/ownership/retained-history
+boundaries. This tool does not certify radio results or M0-M5 acceptance.
+
 Original native group position for0x25/0x26 backend work
 -----------------------------------------------------
 audit_iob_abi.py NEW --schedule-position-only --rom SAVED_ROM --layout-elf ELF

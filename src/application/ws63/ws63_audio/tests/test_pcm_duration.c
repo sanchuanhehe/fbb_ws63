@@ -30,16 +30,16 @@ static void duration_cycle(unsigned node)
     clock_us=endpoint.origin+SOURCE_DURATION_US;
     if(node==1)assert(audio_pcm_endpoint_poll()==0);
     else assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK);
-    assert(audio_poll(&core)==AUDIO_OK && !deadline_active);
+    assert(poll_stop_tail()==AUDIO_OK && !deadline_active);
     if(node==1)assert(audio_pcm_endpoint_poll()==0);
     else assert(audio_request(&core,AUDIO_RELEASE,NULL)==AUDIO_OK);
     assert(audio_poll(&core)==AUDIO_OK && audio_pcm_endpoint_poll()==1);
     assert(!core.stats.tx_used && !core.stats.rx_used && core.stats.credits==2);
-    assert(core.stats.rx_cancel_after==6 && !core.stats.rx_cancel_before && core.stats.consumed==frames-6u);
+    assert(!core.stats.rx_cancel_after && !core.stats.rx_cancel_before && core.stats.consumed==frames);
     assert(core.stats.tx_high_water<=2 && core.stats.rx_high_water<=AUDIO_RX_SLOTS);
     assert(endpoint.received==frames && !endpoint.bad && !endpoint.duplicates);
-    assert(endpoint.trace_end==endpoint.origin+SOURCE_DURATION_US);
-    assert(endpoint.source_run.stop_observed_us==endpoint.origin+SOURCE_DURATION_US &&
+    assert(endpoint.trace_end>=endpoint.origin+SOURCE_DURATION_US && endpoint.trace_end<endpoint.origin+SOURCE_DURATION_US+100000);
+    assert(endpoint.source_run.stop_observed_us>=endpoint.origin+SOURCE_DURATION_US && endpoint.source_run.stop_observed_us<=endpoint.trace_end &&
         endpoint.source_run.stop_kind==(node==1?1u:5u));
 }
 static void ramp_window(void)

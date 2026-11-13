@@ -19,11 +19,11 @@ static void one_cycle(unsigned node,unsigned c)
     if(node==1)assert(audio_pcm_endpoint_poll()==0);
     else {
         assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK);
-        assert(audio_pcm_endpoint_poll()==0 && !deadline_active);
+        assert(audio_pcm_endpoint_poll()==0 && deadline_active); /* sink drain wake, source is closed */
     }
-    assert(audio_poll(&core)==AUDIO_OK && completed_cycles==c+1 && !endpoint.fault);
+    assert(poll_stop_tail()==AUDIO_OK && completed_cycles==c+1 && !endpoint.fault);
     assert(cycles[c].generation==c+1 && cycles[c].submitted==100*(c+1) && cycles[c].received==100*(c+1));
-    assert(cycles[c].consumed==94*(c+1) && cycles[c].cancel_after==6*(c+1));
+    assert(cycles[c].consumed==100*(c+1) && !cycles[c].cancel_after);
     assert(!cycles[c].tx_used && !cycles[c].rx_used && cycles[c].credits==2 && cycles[c].sample_count==4);
     assert(!deadline_active && !stream_prints && !endpoint.bad && !endpoint.duplicates);
     uint8_t pcm[320]={0};audio_rx_info info={.sequence=999,.length=320,.status=AUDIO_RX_VALID,.time_quality=AUDIO_TIME_LOCAL};
@@ -43,7 +43,7 @@ static void one_cycle(unsigned node,unsigned c)
 static void pending_start_ingress(unsigned node)
 {
     reset_restart(node);
-    assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK && audio_poll(&core)==AUDIO_OK && completed_cycles==1);
+    assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK && poll_stop_tail()==AUDIO_OK && completed_cycles==1);
     clock_us+=1000;hold_control=1;
     assert(audio_pcm_endpoint_poll()==0 && audio_poll(&core)==AUDIO_OK && core.pending && core.operation==AUDIO_START);
     uint8_t pcm[320];uint32_t base=node==1?0x8006u:0x1005u;
@@ -53,10 +53,10 @@ static void pending_start_ingress(unsigned node)
     assert(audio_backend_receive(&core,h,pcm,&info)==AUDIO_OK);
     assert(audio_backend_complete(&core,core.generation,core.token,AUDIO_OK)==AUDIO_OK && audio_poll(&core)==AUDIO_OK);
     hold_control=0;
-    assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK && audio_poll(&core)==AUDIO_OK && completed_cycles==2);
+    assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK && poll_stop_tail()==AUDIO_OK && completed_cycles==2);
     const pcm_cycle_core *s=&cycles[1].core;
-    assert(s->valid && s->frozen && s->rx_accepted==1 && s->rx_delivered==1 && s->rx_cancel_after==1 &&
-        !s->consumed && !endpoint.bad && cycles[1].request_us<=cycles[1].trace_start);
+    assert(s->valid && s->frozen && s->rx_accepted==1 && s->rx_delivered==1 && !s->rx_cancel_after &&
+        s->consumed==1 && !endpoint.bad && cycles[1].request_us<=cycles[1].trace_start);
 }
 int main(void)
 {

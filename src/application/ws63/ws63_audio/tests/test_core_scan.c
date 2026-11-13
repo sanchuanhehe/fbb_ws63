@@ -66,7 +66,7 @@ int main(int argc,char **argv)
         assert(audio_backend_poll_tx(&f.core,gen)==AUDIO_OK && f.sent==AUDIO_TX_SLOTS && f.core.stats.credits==AUDIO_TX_SLOTS);
         for(unsigned i=0;i<AUDIO_RX_SLOTS;i++)assert(receive_frame(&f,(uint16_t)i,scan_pcm,AUDIO_TIME_LOCAL)==AUDIO_OK);
         assert(audio_backend_poll_rx(&f.core,gen)==AUDIO_OK && f.received==AUDIO_RX_SLOTS && f.core.stats.rx_used==AUDIO_RX_SLOTS);
-        assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK && audio_poll(&f.core)==AUDIO_OK &&
+        assert(audio_request_stop(&f.core,AUDIO_STOP_CANCEL)==AUDIO_OK && audio_poll(&f.core)==AUDIO_OK &&
             !f.core.stats.rx_used && f.core.stats.rx_cancel_after==AUDIO_RX_SLOTS && !f.locked);
     } else if(!strcmp(argv[1],"expiry")) {
         for(unsigned i=0;i<AUDIO_RX_SLOTS;i++) {

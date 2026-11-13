@@ -350,9 +350,17 @@ int main(void)
     request(AUDIO_ENABLE);poll();assert(audio_get_state(context)==AUDIO_CONFIGURED);
     observation.ready=1;observation.associated=3;poll();assert(audio_get_state(context)==AUDIO_READY);start(0);
     unsigned local_stops=local_calls[AUDIO_AS_STOP],remote_stops=remote_calls[AUDIO_AS_STOP];
+    unsigned consumed_before=consumed;
+    info.sequence=201;memset(pcm,0x63,TEST_PCM_BYTES);
+    media.receive(media.user,(audio_stream_handle){context->generation,2},pcm,&info);poll();
+    uint64_t tail_due=context->next_playout;
     observation.pending_opcode=AUDIO_AS_STOP;poll();assert(audio_get_state(context)==AUDIO_STOPPING);
-    poll();quiet();poll();assert(audio_get_state(context)==AUDIO_READY);
+    poll();quiet();poll();assert(audio_get_state(context)==AUDIO_STOPPING && observation.associated==3);
+    now=tail_due;poll();assert(audio_get_state(context)==AUDIO_READY && consumed==consumed_before+1);
     assert(local_calls[AUDIO_AS_STOP]==local_stops && remote_calls[AUDIO_AS_STOP]==remote_stops);
+    unsigned opens=local_calls[AUDIO_AS_OPEN];start(0);
+    assert(local_calls[AUDIO_AS_OPEN]==opens && observation.associated==3);
+    request(AUDIO_STOP);finish_stop(); /* repeated START reuses the associated path */
     unsigned releases=remote_calls[AUDIO_AS_RELEASE];
     observation.ready=0;observation.retired=1;observation.associated=observation.configured=0;
     observation.follow_epoch=7;

@@ -80,6 +80,8 @@ static void align_source(void)
     assert(endpoint.origin>clock_us);clock_us=endpoint.origin;
 }
 audio_result ws63_native_deadline_begin(uint32_t g) { assert(g);deadline_gen=g;deadline_active=1;return AUDIO_OK; }
+audio_result ws63_native_deadline_ensure(uint32_t g)
+{ return deadline_active?(g==deadline_gen?AUDIO_OK:AUDIO_E_STALE):ws63_native_deadline_begin(g); }
 audio_result ws63_native_deadline_at(uint32_t g,uint64_t due)
 { assert(deadline_active && g==deadline_gen);++deadline_at_calls;if(deadline_at_result)return deadline_at_result;deadline_due=due;return AUDIO_OK; }
 audio_result ws63_native_deadline_cancel(void) { if(cancel_result)return cancel_result;deadline_active=0;return AUDIO_OK; }
@@ -225,6 +227,7 @@ static void inject(unsigned frame,unsigned seq,int corrupt)
     assert(audio_backend_receive(&core,endpoint.rx,pcm,&info)==AUDIO_OK);
     assert(audio_poll(&core)==AUDIO_OK);
 }
+static audio_result poll_stop_tail(void);
 static void full_lifecycle(unsigned node)
 {
     init(node);
@@ -249,14 +252,24 @@ static void full_lifecycle(unsigned node)
     clock_us=endpoint.origin+3000000;
     if(node==1)assert(audio_pcm_endpoint_poll()==0);
     else assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK); /* real peer would trigger coordinator */
-    assert(audio_poll(&core)==AUDIO_OK);
+    assert(poll_stop_tail()==AUDIO_OK);
     assert(endpoint.phase==(node==1?RELEASE:WAIT_RELEASE));
     if(node==1)assert(audio_pcm_endpoint_poll()==0);
     else assert(audio_request(&core,AUDIO_RELEASE,NULL)==AUDIO_OK);
     assert(audio_poll(&core)==AUDIO_OK);assert(audio_pcm_endpoint_poll()==1);
     assert(!core.stats.tx_used && !core.stats.rx_used && !endpoint.bad && !endpoint.irq);
     assert(!deadline_active);
-    assert(endpoint.trace_end==endpoint.origin+3000000 && !stream_prints);
+    assert(endpoint.trace_end==endpoint.origin+3050000 && !stream_prints && core.stats.consumed==300 && !core.stats.rx_cancel_after);
+}
+static audio_result poll_stop_tail(void)
+{
+    audio_result r=audio_poll(&core);
+    for(unsigned i=0;r==AUDIO_OK && core.state==AUDIO_STOPPING && core.stats.rx_used && i<AUDIO_RX_SLOTS+2u;i++) {
+        uint64_t due=0;assert(audio_backend_next_playout(&core,core.generation,&due)==AUDIO_OK);
+        if(due>clock_us)clock_us=due;
+        r=audio_poll(&core);
+    }
+    return r;
 }
 static void rx_before_local_source(unsigned node)
 {
@@ -273,7 +286,7 @@ static void rx_before_local_source(unsigned node)
     assert(audio_pcm_endpoint_poll()==0 && audio_poll(&core)==AUDIO_OK);
     assert(endpoint.submitted==1 && endpoint.source_samples[0].generated==source);
     clock_us=source+TEST_PCM_INTERVAL_US*3u;
-    assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK && audio_poll(&core)==AUDIO_OK);
+    assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK && poll_stop_tail()==AUDIO_OK);
     assert(audio_request(&core,AUDIO_RELEASE,NULL)==AUDIO_OK && audio_poll(&core)==AUDIO_OK);
     assert(audio_pcm_endpoint_poll()==1 && !stream_prints && !endpoint.fault);
 #ifndef WS63_AUDIO_PCM_COLD_CONTROL
@@ -320,7 +333,7 @@ static void backpressure_and_starvation(void)
     for(unsigned i=0;i<AUDIO_TX_SLOTS;i++)if(core.tx[i].state==2)
         assert(audio_backend_tx_done(&core,core.tx[i].generation,core.tx[i].ticket,AUDIO_E_TX_UNCONFIRMED)==AUDIO_OK);
     assert(audio_poll(&core)==AUDIO_OK && core.stats.credits==2);
-    assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK && audio_poll(&core)==AUDIO_OK);
+    assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK && poll_stop_tail()==AUDIO_OK);
     assert(audio_request(&core,AUDIO_RELEASE,NULL)==AUDIO_OK && audio_poll(&core)==AUDIO_OK);
     assert(audio_pcm_endpoint_poll()==1);
 #ifndef WS63_AUDIO_PCM_COLD_CONTROL
@@ -454,7 +467,7 @@ static void fault_rearm_endpoint(unsigned node)
     --endpoint.received;
     assert(audio_pcm_endpoint_reports_flush()==AUDIO_E_STATE && !retired_lines);
     assert(audio_pcm_endpoint_request_stop(clock_us)==AUDIO_OK);
-    assert(audio_pcm_endpoint_poll()==0 && audio_poll(&core)==AUDIO_OK);
+    assert(audio_pcm_endpoint_poll()==0 && poll_stop_tail()==AUDIO_OK);
     if(node==1)assert(audio_pcm_endpoint_poll()==0);
     else assert(audio_request(&core,AUDIO_RELEASE,NULL)==AUDIO_OK);
     assert(audio_poll(&core)==AUDIO_OK && audio_pcm_endpoint_poll()==1);

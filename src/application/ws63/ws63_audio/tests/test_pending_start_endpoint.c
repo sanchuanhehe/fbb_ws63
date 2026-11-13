@@ -7,8 +7,6 @@ static int held_rx,blocked;
 static unsigned channel_calls,core_calls;
 static audio_result query_result=AUDIO_OK;
 static audio_result channel_result=AUDIO_OK;
-audio_result ws63_native_deadline_ensure(uint32_t gen)
-{if(deadline_active)return gen==deadline_gen?AUDIO_OK:AUDIO_E_STALE;return ws63_native_deadline_begin(gen);}
 audio_result audio_ws63_host_pending_start_receive(uint32_t *gen,uint64_t *due)
 {
     if(query_result!=AUDIO_OK)return query_result;

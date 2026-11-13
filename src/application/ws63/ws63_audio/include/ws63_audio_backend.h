@@ -41,9 +41,10 @@ typedef struct {
     void (*unlock)(void *user, uintptr_t key);
     int (*in_isr)(void *user);
     uint64_t (*now_us)(void *user);
-    /* Returning OK accepts an asynchronous operation. For STOP/RELEASE and
-     * CONFIGURE from READY (which replaces the old native channel),
-     * successful completion guarantees all native references are quiescent.
+    /* Returning OK accepts an asynchronous operation. STOP completion certifies
+     * that native media-buffer references are quiescent; the data channel stays
+     * associated and core-local tail playout may still be pending. RELEASE and
+     * CONFIGURE from READY replace/remove the channel and certify its retirement.
      * A matching late successful completion still certifies safe reclamation,
      * but MUST NOT convert the public operation timeout into success. Without
      * that certificate or real tx_done, timed-out TX storage remains borrowed.
@@ -146,7 +147,9 @@ uint32_t audio_backend_generation(audio_context *ctx);
 /* Serialized owner after audio_poll, never ISR/callback. BUSY means no active
  * consumption clock; errors leave output unchanged. Radio loss may still have
  * a silence deadline. Select the earliest source/playout absolute deadline;
- * do not postpone it on unrelated wakes. Not a remote time or calibration. */
+ * do not postpone it on unrelated wakes. During local STOPPING_DRAIN returns
+ * the earlier of the retained absolute sink target and drain timeout; no
+ * source generation may be rearmed. Not a remote time or calibration. */
 audio_result audio_backend_next_playout(audio_context *,uint32_t generation,uint64_t *due_us);
 /* Private read-only timing snapshot, NOT permission to deliver a late SDU.
  * Serialized owner task outside poll/callback/ISR, current RX handle(id2) and

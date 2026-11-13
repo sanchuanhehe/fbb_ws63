@@ -85,7 +85,7 @@ static void cycle(unsigned node,int ppm)
     assert(endpoint.submitted==SOURCE_DURATION_US/period);
     if(node==1)assert(audio_pcm_endpoint_poll()==0);
     else assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK);
-    assert(audio_poll(&core)==AUDIO_OK && !deadline_active);
+    assert(poll_stop_tail()==AUDIO_OK && !deadline_active);
     if(node==1)assert(audio_pcm_endpoint_poll()==0);
     else assert(audio_request(&core,AUDIO_RELEASE,NULL)==AUDIO_OK);
     assert(audio_poll(&core)==AUDIO_OK && audio_pcm_endpoint_poll()==1);
@@ -124,14 +124,14 @@ static void callback_distribution_boundaries(void)
         d->max_us==core.format.interval_us+1000 && d->max_sequence==65535 && d->max_target_us==base &&
         d->max_observed_us==base+core.format.interval_us+1000 && !d->invalid && !d->early);
     assert(core.next_playout==base-8000+60000); /* late callbacks did not rebase the absolute sink axis */
-    assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK && audio_poll(&core)==AUDIO_OK);
+    assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK && poll_stop_tail()==AUDIO_OK);
     assert(d->samples==2 && !core.stats.rx_used && core.stats.credits==2);
     /* Legacy metadata stays explicitly invalid, not fabricated target zero.
      * Bad PCM still follows the original content failure, outside valid bins. */
     init(1);inject(0,0,0);assert(endpoint.received==1 && endpoint.callback_deviation.samples==1 &&
         endpoint.callback_deviation.invalid==1 && !endpoint.callback_deviation.bins[0]);
     inject(1,1,1);assert(endpoint.bad==1 && endpoint.received==1 && endpoint.callback_deviation.samples==1);
-    assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK && audio_poll(&core)==AUDIO_OK);
+    assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK && poll_stop_tail()==AUDIO_OK);
     assert(!core.stats.rx_used && core.stats.credits==2);
 }
 #endif
