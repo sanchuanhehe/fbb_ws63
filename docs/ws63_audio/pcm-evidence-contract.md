@@ -11,6 +11,10 @@
 不能把它们合并解释成PCM未交付，也不能因已有1192个正确正式回调而忽略六次
 补零、四条native原始错误、STOP取消或尚未证明的时延/交付率。
 
+本阶段源码提交6161a93154b71cbdbfbed9f7354c928498d1354f，封存入口
+artifacts/ws63-audio/pcm-contract-review-evidence-20261113-r1/index.json；39/39项
+SHA核对通过，含源码/工具/命令、五份原始输入与独立重放结果。没有新固件。
+
 源码 audio_pcm_endpoint.c 的生成循环实际执行 source_pcm_frame() 后读取本机
 TCXO，作为 generate_done 传给 audio_submit_before；scheduled独立等于
 origin+index×period，原截止时刻仍是scheduled+100000us。SOURCE_SAMPLE记录实际

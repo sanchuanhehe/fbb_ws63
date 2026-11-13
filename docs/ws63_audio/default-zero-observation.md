@@ -3,6 +3,11 @@
 接续6161a931。完整goal ACTIVE，当前两角色PCM的六次补零未结案。本阶段没有
 硬件操作，没有改变缓存/r1/2ms/credit/时隙、载荷、原期限或任何准入结果。
 
+源码提交6d73d8a7，证据入口artifacts/ws63-audio/
+zero-baseline-observation-evidence-20261113-r1/index.json；1348/1348项SHA核对通过。
+包含两份r1失败、两份r2完整模型、318项源码快照/命令、工具测试及失败链接命令。
+尚无此版本SDK/固件哈希或新实板结果。
+
 ## 最新源码复核
 
 已有audio_zero_trace提供32条补零决策、16项滚动RX历史、8个TX待完成metadata和
