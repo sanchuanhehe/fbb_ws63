@@ -1,4 +1,43 @@
-## 2026-11-14 D2b1首次实板FAIL与拥有资源清理修复（待复测）
+## 2026-11-14 D2b1修复后两板真实动态读取结果
+
+152c5709dd3261879645e22b8560460e7f59aff4修复固件在故障退出安全边界后复测G301/
+T305，严格判据通过后才交换G305/T301。两轮正常END、真实断开及同一个version1
+观察器的7项检查均通过；没有通过放宽FAIL窗口、END或退休判据获得通过。
+
+| 捕获（artifacts/ws63-audio/） | 无线角色 | 两端实际属性/值字节 | 本地查询跨度us |
+|---|---|---|---|
+| control-peer-query-cleanup-g301-20261114-r1 | 301=G0，305=T1 | 各8项/92B | 387221 / 387508 |
+| control-peer-query-cleanup-g305-20261114-r1 | 305=G0，301=T1 | 各8项/92B | 417416 / 417526 |
+
+独立解码实际0605/0606服务范围、AP/属性组/能力/用途原值，复核TX→远端音宿AP2/
+组2、RX←音源AP1/组1及真实句柄引用；无COUNT=10、本地值memcmp或0614客户端读取。
+这仍是本机对称夹具，不是任意AP实板或第三方。物理G/T交换，不代表独立应用角色
+全部组合。四个板端实例共32项属性、368B属性值，**PCM帧0**，不是业务载荷吞吐。
+没有CONFIGURE、OPEN、Host/endpoint attach或PCM应用交付，不能扩展为正式媒体通过。
+
+每端query fault/overflow/stale0、pending handle/最后API/read status0；本地查询包含
+原生事务、等待和Host调度，未做跨端时钟相减，不能拿约0.4秒解释音频播放时延。
+每轮25s仅观察窗口。SDK通知connection/service/security/parameter均pending/faults/
+rejected0，HCI队列/命令/所选定时器pending/fault0；真实SSAP/预绑定/TM已退休，
+LLCP_END close0/queued0。服务DB按设计保留，不把这些有限范围说成全厂商内存归零。
+新模式Host实际栈峰值未导出，旧PCM的3384B不能代替本模式实测。
+
+保留初始c368d236 G301/T305的完整FAIL、原receipt boundary_safe=false和独立拒绝结果；
+它不计通过轮次。两轮修复后普通control分析器仍False，当前入口运行前已声明peer-only，
+未执行的PCM/原生IOB项不计通过；没有改普通PCM判据，也不重写旧质量失败。
+原始flash/reset/UART、预捕获启动残片、严格选择offset/单BOOT凭据、三轮原结果、
+原观察器重放及所有权行保存在peer-query-hardware-20261114-r1/summary.json，
+index.json验证130文件；JSON整数键经标准JSON往返规范化后，与两份原CLI报告逐字段
+一致。原始前缀不删，不把被采集初始化reset终止的预启动算正常退休或成功会话。
+提交后release-binding.json区分firmware_commit和documentation_commit。
+
+当前两板为305=node1/G、301=node2/T，正常结束、父链/查询所有权已退休。继续D1b
+通用候选到连接、配对/历史持久化，D2b2把实际选中AP/组身份用于正式配置/方向状态机、
+统一能力源及运行期变化复核。当前短UUID/单服务实例/32属性/128B值/1KiB arena边界、
+通用连接、单向及不对称实板、安全、AUTO、PCM质量/校准时延/恢复/长测都未完成，
+不把这次无媒体读取成功当成原M0～M5或高带宽低时延目标通过。
+
+## 以下为首次实板FAIL与清理修复的软件快照（当时待复测）
 
 c368d236固件的control-peer-query-g301-20261114-r1已终态。G301/T305均经真实SDK
 发现/读取8项属性、92B原值，选择远端TX音宿AP2/组2、RX音源AP1/组1；本地查询跨度
