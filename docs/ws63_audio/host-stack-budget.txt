@@ -1,3 +1,10 @@
+2026-11-14 f2b98f0a配置前重校验两角色有限实板：四板端正常配置/OPEN/START/
+运行/STOP/RELEASE阶段水位最高3400/3540/3400/3400B，Host8192B、overflow0，64
+条阶段样本；不是ROM/IRQ/context/异常/安全/恢复全路径上界。静态SRAM111946B/
+query6280B与下方软件审计同源，所选OPEN2832B；新增1800B为控制缓存而非媒体池。
+原总FAIL、6补零、8native错和未知TX结果不因栈水位而通过，详
+peer-prepare-hardware-20261114-r1与device-discovery.md。下方未烧录是软件阶段快照。
+
 2026-11-14 D2b2c软件：所选peer组件SRAM输入段111946B/RW111918B，同源普通
 105662B；query6280B对8f55增1800B，系固定事务控制cache/作业元数据，非PCM池。
 代码/只读非SRAM200085B另账。所选OPEN2832B不变；prepare入口80B、cache初始化

@@ -1,3 +1,52 @@
+## 2026-11-14 D2b2c：配置前真实重读，两种G/T有限实板结果
+
+固件f2b98f0a2358d5bf2bdd623c7c3d7bda17afed32，使用下方软件节两个所选签名镜像
+240c51ed…fd82 / b19227be…82fd。上一轮8f55已正常退休后，依次G301/T305与
+G305/T301各1轮，均终态；没有活动实验被打断。软件及所有旧硬件FAIL保留，goal
+仍ACTIVE。新门禁不是完整数据库/安全刷新、第三方互通、AUTO或M0～M5通过。
+
+- 配置客户端每轮先实际重读106f=01，再按原发现句柄重读8属性/92B，共9次读；
+  两轮作业墙钟219449us、219557us，固定1s预算内，公共gen1/token2匹配，job=1。
+  原初始8属性/92B与独立媒体读取均仍存在，没有以缓存或伪造服务响应代替重读。
+  两端实际仍AP1/2/媒体1，不证明不同第三方布局或真实属性变化负例；后者目前
+  只有主机模型，服务拓扑/操作权限及安全epoch变化仍待正常重新发现/授权。
+- 随后真实本地/远端CONFIGURE及响应、两次所选AP各74B读回完成；作业墙钟
+  118292us、118388us。服务器没有发出远端CONFIGURE，因此prepare与readback作业
+  都为未使用，不虚构另一客户端。上述时间是同板任务请求/验证墙钟，含等待和
+  抢占，不是空口事务、纯CPU时间或源生成到消费的端到端时延。
+- G301/T305正式回调/消费193+198，G305/T301为197+200，合计788/788，正式应用
+  内容、重复和ISR回调错误0。源产生/接受814，提交拒绝0；仍6补零、8native错误
+  （首轮5+3、次轮0+0）。不能把跨方向总差额命名无线丢失，补零/native/STOP入口
+  缺口仍未逐帧闭合，也不能凭两轮原值较旧数值变化宣称质量改善。
+- 8个STOP窗口36/36已交付尾帧按原绝对轴排空，无尾帧取消/过期；同native通道
+  两次START、首STOP保留关联，最终RELEASE。最大本地消费due偏差9151us，不是
+  严格按时或校准E2E通过，历史T301过期/取消证据不删除。
+- 814提交=returned=collected；最终TX queued/inflight/done=0、free/credit=2，
+  公开TX/RX/native RX占用0，SDK通知/SSAP/HCI/LLCP正常退休。814 TX仍UNCONFIRMED，
+  资源退休不是空口成功/失败。严格首事件map及EEQ/drain/tail专项观察两轮通过。
+- Host8KiB栈四板端阶段实测最高3400/3540/3400/3400B，overflow0，64条阶段记录；
+  覆盖本轮正常配置/OPEN/START/运行/STOP/RELEASE，不是所有安全/故障/IRQ/ROM峰值。
+
+8段实际源首末生成跨度0.989719～1.029941s，45s仍只是每轮观察窗口；未做1h/24h、
+>=99.9%按期限交付/消费、校准E2E、安全或第三方验收。两轮原control总FAIL及每板
+17项失败保留：固定发现/单流/日志顺序假设与实际补零、TX未知、源时间语义分账，
+不调整原检查或用专项True覆盖总体False。新的typed重读观察均来自本候选实际UART，
+不追认旧version0固件通过；本轮没有改变缓存/r1/2ms/credit/无线参数。
+
+control-peer-prepare-g301-20261114-r1、control-peer-prepare-g305-20261114-r1保存
+完整UART、held-reset/唯一BOOT、烧录/捕获命令、固件哈希、原FAIL及五种独立报告。
+peer-prepare-hardware-20261114-r1/summary.json、index.json、verification.json及
+提交后release-binding汇总，108文件SHA复核通过。只读复现使用下方五种observer
+命令，将目录换为control-peer-prepare-g301/g305-20261114-r1；新的配置前值语义由
+peer_session_evidence自动按匹配的peer_prepare_version1核查。原始前缀、失败和
+旧报告均未覆盖，不能把只读复核算成重新运行硬件。
+
+继续能力/拓扑/安全失效的正常刷新与通用候选连接/配对历史/catalog、单向/独立
+应用角色；实际native参数更新/readback/AUTO、故障/安全/普通SLE、补零归因与长测
+仍未完成。保留已批准高目标，320B基线不替代48k24双声道双向加密及低时延验收。
+
+## 以下为D2b2c软件阶段快照（不覆盖上方新增实板结果）
+
 ## 2026-11-14 D2b2c：每笔CONFIGURE前重读当前值（软件里程碑）
 
 接续faa96208，开始前只有原有.gitignore/.agents/openspec/及20项iso_probe文件，
