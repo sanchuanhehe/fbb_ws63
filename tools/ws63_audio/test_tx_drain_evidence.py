@@ -1,5 +1,5 @@
 import unittest
-from tx_drain_evidence import board,linked,rx_board,rx_linked
+from tx_drain_evidence import board,linked,rx_board,rx_linked,rx_once
 
 
 def fixture(**changes):
@@ -86,6 +86,28 @@ class RxDrainEvidence(unittest.TestCase):
                        'ws63_native_iob_rx_drain_quiescent','ws63_native_iob_rx_drain_end','rx_drain_finish'):
             with self.subTest(target=target),self.assertRaises(ValueError):rx_linked(raw.replace(target,'missing'))
         with self.assertRaises(ValueError):rx_linked(raw.replace('000000ef jal','00000000 .word'))
+
+
+class RxStopOnce(unittest.TestCase):
+    local=b'[AUDIOCTRL] SERVICE_LOCAL opcode=4 error=0 request=04020102 response=040201000200 irq=0\n'
+    peer=b'[AUDIOCTRL] SERVICE_MEDIA_REQUEST handle=17 epoch=3 error=0 value=04020102 irq=0\n[AUDIOCTRL] SERVICE_MEDIA_REPLY epoch=3 error=0 value=040201000200 irq=0\n'
+    owner=dict(started=1,ended=1,held=0)
+    def test_local_peer_and_new_normal_stop_are_counted(self):
+        for raw in (self.local,self.peer):self.assertTrue(rx_once(raw,self.owner)['observation_pass'])
+        raw=self.peer+self.peer.replace(b'epoch=3',b'epoch=4')
+        self.assertTrue(rx_once(raw,dict(started=2,ended=2,held=0))['observation_pass'])
+        self.assertFalse(rx_once(self.peer,dict(started=3,ended=3,held=0))['observation_pass'])
+    def test_invalid_missing_repeated_or_uncompleted_transaction_fails(self):
+        for raw in (b'',self.peer+self.peer,self.peer.splitlines(keepends=True)[0],
+            self.local.replace(b'irq=0',b'irq=1'),self.local.replace(b'request=04020102',b'request=040201'),
+            self.local.replace(b'response=040201000200',b'response=040201000201'),
+            self.peer.replace(b'epoch=3',b'epoch=0'),self.peer.replace(b'error=0',b'error=1')):
+            self.assertFalse(rx_once(raw,self.owner)['observation_pass'],raw)
+        self.assertFalse(rx_once(self.local,None)['observation_pass'])
+    def test_tx_only_stop_does_not_count_as_rx_drain(self):
+        raw=self.local+b'[AUDIOCTRL] SERVICE_LOCAL opcode=4 error=0 request=040101 response=04010100 irq=0\n'
+        self.assertTrue(rx_once(raw,self.owner)['observation_pass'])
+        self.assertFalse(rx_once(raw,dict(started=2,ended=2,held=0))['observation_pass'])
 
 
 if __name__=='__main__':unittest.main()

@@ -50,6 +50,54 @@ def rx_board(data,parent,native_epoch,handle):
                 scope='component FIFO/callback and periodic STOP only; not native RXPD/EEQ/public PCM/update or RF proof',full_acceptance=False)
 
 
+def rx_once(data,owner):
+    """Default two-AP service normal STOP transactions, never RF outcomes.
+
+    Local completion and peer request/reply are distinct per-device paths.
+    AP2 is this component's sink; a TX-only AP1 STOP needs no RX drain.
+    """
+    specs={
+        'local':rb'^\[AUDIOCTRL\] SERVICE_LOCAL opcode=(\d+) error=(-?\d+) request=([0-9a-f]*) response=([0-9a-f]*) irq=(\d+)\r?$',
+        'request':rb'^\[AUDIOCTRL\] SERVICE_MEDIA_REQUEST handle=(\d+) epoch=(\d+) error=(-?\d+) value=([0-9a-f]*) irq=(\d+)\r?$',
+        'reply':rb'^\[AUDIOCTRL\] SERVICE_MEDIA_REPLY epoch=(\d+) error=(-?\d+) value=([0-9a-f]*) irq=(\d+)\r?$'}
+    labels=dict(local=b'SERVICE_LOCAL ',request=b'SERVICE_MEDIA_REQUEST ',reply=b'SERVICE_MEDIA_REPLY ')
+    rows={k:list(re.finditer(p,data,re.M)) for k,p in specs.items()}
+    checks=dict(complete_records=all(len(rows[k])==data.count(labels[k]) for k in rows),
+                normal_transactions=True,once_per_stop=False)
+    stops=[]
+    def stop(request,response):
+        req=bytes.fromhex(request.decode());rsp=bytes.fromhex(response.decode())
+        if len(req)<3 or req[0]!=4 or req[1] not in (1,2) or len(req)!=req[1]+2 or len(set(req[2:]))!=req[1] or any(x not in (1,2) for x in req[2:]):raise ValueError('invalid STOP request')
+        expected=bytes((4,req[1]))+b''.join(bytes((x,0)) for x in req[2:])
+        if rsp!=expected:raise ValueError('missing normal STOP completion')
+        return 2 in req[2:]
+    try:
+        for m in rows['local']:
+            op,error,request,response,irq=m.groups()
+            if int(op)!=4:continue
+            if int(error) or int(irq):raise ValueError('failed local STOP')
+            if stop(request,response):stops.append(dict(source='local',offset=m.start()))
+        replies={}
+        for m in rows['reply']:
+            epoch,error,value,irq=m.groups();epoch=int(epoch)
+            if epoch in replies or not 0<epoch<2**32:raise ValueError('duplicate/stale media reply')
+            replies[epoch]=(int(error),value,int(irq),m.start())
+        seen=set()
+        for m in rows['request']:
+            handle,epoch,error,value,irq=m.groups();epoch=int(epoch)
+            if epoch in seen or not 0<epoch<2**32 or not 0<=int(handle)<65535:raise ValueError('duplicate/stale media request')
+            seen.add(epoch)
+            if not value.startswith(b'04'):continue
+            reply=replies.get(epoch)
+            if int(error) or int(irq) or not reply or reply[0] or reply[2] or reply[3]<=m.start():raise ValueError('uncompleted peer STOP')
+            if stop(value,reply[1]):stops.append(dict(source='peer',epoch=epoch,offset=m.start()))
+    except (ValueError,TypeError):checks['normal_transactions']=False
+    checks['once_per_stop']=bool(owner and checks['complete_records'] and checks['normal_transactions'] and
+        0<len(stops)==owner['started']==owner['ended'] and owner['held']==0)
+    return dict(version=1,checks=checks,rx_stop_transactions=stops,observation_pass=all(checks.values()),
+        scope='one RX drain per normal local/peer AP2 STOP in this two-AP component; not full PCM/update or RF acceptance',full_acceptance=False)
+
+
 def _calls(assembly,name):
     m=re.search(r'^[0-9a-f]+ <'+re.escape(name)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S)
     if not m:raise ValueError('missing drain function: '+name)
@@ -81,7 +129,7 @@ def linked(assembly):
     return dict(scope='compiled STOP/cleanup routing only; not execution, safe native retirement or air result',checks=checks,full_acceptance=False)
 
 
-def campaign(path):
+def campaign(path,stop_once=False):
     path=Path(path);maps=map_campaign(path);metadata=json.loads((path/'campaign.json').read_text());boards={}
     for serial,expected in metadata['expected_boards'].items():
         if not expected.get('pcm_session_audit'):raise ValueError('formal PCM session capture required')
@@ -99,6 +147,11 @@ def campaign(path):
             boards[serial]['rx']=rx_board(data,identity['parent'] if identity else None,identity['child'] if identity else None,identity['handle'] if identity else None)
             boards[serial]['rx']['linked']=rx_linked((build.parent/'linked.asm').read_text())
             boards[serial]['observation_pass'] &= boards[serial]['rx']['observation_pass']
+        if stop_once:
+            if 'rx' not in boards[serial]:raise ValueError('STOP-once review requires declared RX drain evidence')
+            boards[serial]['rx_once']=rx_once(data,boards[serial]['rx']['owner'])
+            boards[serial]['observation_pass'] &= boards[serial]['rx_once']['observation_pass']
+
 
     return dict(scope=__doc__,source=str(path.resolve()),inputs=maps['inputs'],boards=boards,
                 original_control_pass=maps['original_control_pass'],
@@ -106,8 +159,8 @@ def campaign(path):
 
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('campaign',type=Path);args=p.parse_args()
-    try:result=campaign(args.campaign)
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('campaign',type=Path);p.add_argument('--stop-once',action='store_true',help='add version1 per-normal-AP2-STOP count check; retain legacy default result');args=p.parse_args()
+    try:result=campaign(args.campaign,stop_once=args.stop_once)
     except (OSError,ValueError,KeyError,TypeError) as error:result=dict(observation_pass=False,error=str(error),full_acceptance=False)
     print(json.dumps(result,indent=2));return 0 if result['observation_pass'] else 1
 

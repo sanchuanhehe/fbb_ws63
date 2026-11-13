@@ -1231,7 +1231,11 @@ static __attribute__((noinline)) audio_result work_media(ws63_service_channel *s
         s->rx_epoch_active=1;s->receiving=1;
     } else {
         uint64_t entered=uapi_tcxo_get_us();
-        if(s->work.mask&2u) {
+        /* TX can remain BUSY after RX is already quiet. Keep this completion
+         * tied to the accepted service transaction; a later poll must not
+         * reacquire the RX lease for the same STOP. A newer work epoch still
+         * needs its own gate/borrower/periodic proof. */
+        if((s->work.mask&2u) && s->rx_stop_completed_epoch!=s->work.epoch) {
             s->receiving=0;
             if(s->rx.initialized && rx_stop(s)!=AUDIO_OK)return fail(s,AUDIO_E_BUSY);
             if(!s->rx_drain_held) {
@@ -1246,6 +1250,7 @@ static __attribute__((noinline)) audio_result work_media(ws63_service_channel *s
             r=rx_drain_finish(s);
             if(r==AUDIO_E_BUSY)return r;
             if(r!=AUDIO_OK)return fail(s,r);
+            s->rx_stop_completed_epoch=s->work.epoch;
         }
         if(s->work.mask&1u) {
             s->transmitting=0;

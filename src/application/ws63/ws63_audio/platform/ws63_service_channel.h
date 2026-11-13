@@ -275,7 +275,7 @@ typedef struct {
     ws63_native_tx_drain tx_drain;
     uint8_t tx_drain_held;
     ws63_native_rx_drain rx_drain;
-    uint32_t rx_drains_started,rx_drains_ended,rx_drain_epoch;
+    uint32_t rx_drains_started,rx_drains_ended,rx_drain_epoch,rx_stop_completed_epoch;
     uint8_t rx_drain_held;
     /* First four collected completions of the latest successful source START.
      * Metadata only, owned by this serialized task; no payload/IRQ references.

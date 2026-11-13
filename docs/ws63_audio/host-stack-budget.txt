@@ -1710,3 +1710,10 @@ overflow. Finite CONFIG/OPEN/START/stream/STOP/RELEASE observations only, not
 an IRQ/ROM/all-security bound. Original PCM FAIL and missing role swap retained;
 resource RX scopes1/3 completed reveal STOP re-acquisition, not memory proof.
 Raw logs and independent review: rx-drain-hardware-review-r1 and evidence index.
+
+Subsequent STOP-once latch software:421/422 models and sevenSDKs same330 inputs.
+Selected OPEN2816/2864 and all listed RX/STOP frames unchanged. New per-service
+transaction latch adds8B SRAM input in ISO/PCM/high;SSAP delta0. No RAM/stack/
+IRQ/WCET claim from the scalar change. Opt-in protocol-count tooling848 tests
+separate from earlier845; rx-stop-once-software-review-r2 is final software,
+prior3 failing service-model variants retained. New hardware not yet measured.

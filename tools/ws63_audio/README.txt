@@ -4906,3 +4906,12 @@ Native RX copy drain (same retirement evidence tool, declared version1)
   No device/flash/reset/write operations in the reviewer. Existing build/test
   tools retain dependencies and artifacts; serial_flash/control_campaign still
   flash/reset authorized devices. Details: docs/ws63_audio/native-rx-drain.md.
+
+STOP transaction count extension (opt-in, same read-only reviewer)
+  python3 tools/ws63_audio/tx_drain_evidence.py PCM_CAPTURE --stop-once
+  Adds version1 proof of one completed RX drain per normal local/peer AP2 STOP
+  for this component's two-AP service. Uses actual method request/completion,
+  not adjacent samples or a guessed role. AP1-only STOP does not count as RX.
+  A repeated begin/end while waiting for TX fails this additional check. Old
+  no-option JSON/results remain unchanged; this cannot promote old failures.
+  Same Python3 inputs, JSON output, no file/device mutation or flash/reset.

@@ -344,6 +344,9 @@ int main(void)
     assert(s.rx.stats.used==1 && s.rx_epoch_active);
     method(&o,4,0);assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY);
     assert(s.tx_drain_held && drain_held && drain_started==1 && !drain_ended);
+    assert(s.rx_drains_started==1 && s.rx_drains_ended==1 && !s.rx_drain_held);
+    assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY && s.tx_drain_held);
+    assert(s.rx_drains_started==1 && s.rx_drains_ended==1 && !s.rx_drain_held);
     assert(s.rx_totals.epochs==1 && s.rx_totals.accepted==1 && s.rx_totals.cancelled==1 && !s.rx_totals.delivered && !s.rx_epoch_active);
     now+=2000000;assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY && s.fault==AUDIO_E_TIMEOUT);
     assert(s.tx_drain_held && drain_held && !drain_ended);

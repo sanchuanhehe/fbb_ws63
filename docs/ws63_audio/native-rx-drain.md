@@ -170,3 +170,47 @@ rx-drain-hardware-review-r1.json/log重放三份原control/map/EEQ/PCM/drain结�
 逐项核对镜像/flash/reset/UART SHA。complete_six_run_matrix=false，缺少的PCM
 交换角色及SSAP不补造通过。原始记录、临时编排及证据封存
 rx-drain-hardware-evidence-20261113-r1/index.json，后续修复另用新源码/目录。
+
+## 同一STOP只完成一次RX：软件修复
+
+接续5412449e，RX完成后保存的是本地service work.epoch事务号，独立于native
+child epoch、RX stream epoch、map revision或无线event counter。仅在原query与
+end真正成功后记录；同一STOP后续因TX BUSY重入时不再begin/end RX。新事务仍
+执行完整RX复核，native channel/parent和原2s期限及最终fresh clock复核不跳过。
+未清除held、未恢复准入、未合成TX完成/credit，也未改变STREAMING数据路径。
+
+新增服务断言在修复前使3个已有变体失败；保存host-rx-stop-once-repro-20261113-r1
+全部源/JUnit/日志。修复后421/421及大池422/422 ASan+UBSan通过，330项输入与
+七SDK完全一致。静态OPEN仍2816/2864B、入口帧不变；ISO/PCM/high组件SRAM输入
+较d970增加8B，SSAP增量0。不是整个RAM/栈/时延界，也不解释3补零或原生错误。
+
+现有退休工具新增显式只读 `--stop-once`，version1只适用于本组件AP1/source、
+AP2/sink的正常STOP。独立计数本机SERVICE_LOCAL正常完成及对端SERVICE_MEDIA_
+REQUEST/REPLY事务，核对真实请求、正常响应、去重epoch和顺序；AP1-only不计RX。
+比较RX lease started/ended与AP2 STOP次数，不从相邻日志/角色猜事务，不减去
+重试次数来伪造一次。848项工具测试通过。
+
+```sh
+python3 tools/ws63_audio/tx_drain_evidence.py PCM_CAPTURE --stop-once > NEW_REPORT
+```
+
+无参数旧JSON/原判据完全不变：d970三轮重放一致。新增严格检查对原G301本机STOP
+1次/lease1次通过，对T305 peer STOP epoch3仅1次/lease3次失败，CLI exit1及原
+结果保存在rx-stop-once-prior-negative-r1.json。它是额外协议/资源检查，不是
+PCM接收、播放、RF或更新验收。旧FAIL与历史资源观察保留，不修改旧验收器过关。
+
+最终签名镜像：
+
+```text
+ISO1 7e8ebaa52c22f92cf92805ca5a94670005897c223f3799583eb13158768dba63
+ISO2 65e3bc3a827be35bbbc9b198dbc5b599e4412165ed1b367dd9a185ffc2c94723
+PCM1 fae5d5e6f4f3a52148637c33c303e250c22890960d9e0cf11d2c0ed7da129c07
+PCM2 19776ac55d25795da2f76ea099bc505922e3904453d028b18f02ddc45394e008
+```
+
+rx-stop-once-build-commands-r1.json记录六默认及一high编译命令；software-review-r1
+对应初始845未改工具，追加严格检查后的最终software-review-r2记录848测试和
+当前工具SHA、330同源、七SDK/栈/真实调用边及原504/504硬件完整性，二者分别保留。
+软件冻结rx-stop-once-software-evidence-20261113-r1/index.json后本地提交，再按
+同源首8/live/EEQ/资源空ISO→320B PCM（追加--stop-once）→基础SSAP门禁验证。
+此处还没有新修复版硬件结果；完整安装器/安全/旧新时间轴/AUTO/M0～M5继续ACTIVE。

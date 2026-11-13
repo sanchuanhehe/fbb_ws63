@@ -502,3 +502,11 @@ span/readback/EEQ资源门槛通过，1092normal END；实际RX drain G1次/T3�
 变体复现；接续补事务完成标记，不改门槛。另T305空ISO取得fine125实际规范化
 请求和event2同身份编程正例，非RF/整配置生效或历史DATA定因。详native-rx-drain.md，
 原FAIL/全部未完成边界保留，goal仍ACTIVE。
+
+5412449e后补同一STOP的RX完成事务标记，只有真正quiescent/end成功才记录，TX
+BUSY重入不再重复begin；新work epoch仍需完整证明。修复前3服务变体失败保存，
+最终421/422 ASan+UBSan、848工具、七SDK及330同源通过，OPEN2816不变、组件
+SRAM ISO/PCM/high+8B，SSAP0。工具--stop-once按真实正常AP2方法事务加严格
+次数检查，旧默认JSON不改；对原T305的1事务/3lease如实失败。当前尚无此版
+硬件结果，先封存提交再两角色空ISO→320B PCM加严格检查→基础SSAP。不能据此
+给旧3补零、native错误4或credit拒绝1定因，完整M0～M5/AUTO继续ACTIVE。
