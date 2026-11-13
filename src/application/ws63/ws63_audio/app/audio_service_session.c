@@ -299,12 +299,57 @@ static struct { uint32_t epoch;uint64_t deadline;audio_result fault;uint8_t enab
 #endif
 static struct {
     uint16_t lcid,peer_method,local_event,peer_event;
-    uint8_t pending,done,failed,step,read_ap,finished;
+    uint8_t pending,done,failed,step,read_ap,finished,issuing;
     uint8_t local_reads,remote_configured,event_received,event_sent;
     uint16_t length;
     uint8_t response[84];
+    uint32_t selection_revision;
+    audio_as_peer_selection selection;
+    audio_pcm_format selected_format;
 } peer;
+/* Logical index0 is the remote source (our RX), index1 the remote sink (TX).
+ * Local registered AP1/AP2 remain independent of these discovered identifiers.
+ * A table26 attribute-group ID is NOT an ISO QoS set/group identifier. */
+static uint8_t peer_ap(unsigned index)
+{
+    if(!peer.selection_revision)return (uint8_t)(index+1u);
+    return index?peer.selection.transmit.ap:peer.selection.receive.ap;
+}
+static int same_format(const audio_pcm_format *a,const audio_pcm_format *b)
+{
+    return a->sample_rate_hz==b->sample_rate_hz && a->interval_us==b->interval_us &&
+        a->sdu_bytes==b->sdu_bytes && a->bits==b->bits && a->channels==b->channels &&
+        a->signed_samples==b->signed_samples && a->little_endian==b->little_endian;
+}
+static int same_endpoint(const audio_as_peer_endpoint *a,const audio_as_peer_endpoint *b)
+{
+    return a->ap==b->ap && a->group==b->group && a->ap_handle==b->ap_handle &&
+        a->group_handle==b->group_handle && a->capability_handle==b->capability_handle &&
+        a->stream_type_handle==b->stream_type_handle;
+}
+static audio_result selected_peer(uint32_t generation,const audio_as_peer_selection *s,
+    uint32_t revision,const audio_pcm_format *format)
+{
+    if(!s || !revision || !format || !generation)return AUDIO_E_ARGUMENT;
+    if(s->generation!=generation)return AUDIO_E_STALE;
+    /* Explicit current adapter boundary, not a standard or chip limitation. */
+    if(s->directions!=3 || s->stream_type!=1)return AUDIO_E_UNSUPPORTED;
+    audio_result r=audio_ws63_pcm_format_supported(format);if(r!=AUDIO_OK)return r;
+    if(!s->transmit.ap || !s->receive.ap || s->transmit.ap==s->receive.ap ||
+       !s->transmit.group || !s->receive.group)return AUDIO_E_DATA;
+    const uint16_t handles[]={s->transmit.ap_handle,s->transmit.group_handle,
+        s->transmit.capability_handle,s->transmit.stream_type_handle,
+        s->receive.ap_handle,s->receive.group_handle,s->receive.capability_handle,s->receive.stream_type_handle};
+    for(unsigned i=0;i<sizeof(handles)/sizeof(handles[0]);++i) {
+        if(!handles[i])return AUDIO_E_DATA;
+        for(unsigned j=0;j<i;++j)if(handles[i]==handles[j])return AUDIO_E_DATA;
+    }
+    return AUDIO_OK;
+}
 static size_t expected_response(unsigned step,uint8_t *p);
+#ifdef WS63_AUDIO_SERVICE_CHANNEL
+static int accepted(uint8_t op,int local,const uint8_t *p,size_t n);
+#endif
 static void event_received(void *user,uint32_t generation,uint16_t handle,const uint8_t *p,uint16_t n)
 {
     (void)user;
@@ -313,12 +358,17 @@ static void event_received(void *user,uint32_t generation,uint16_t handle,const 
     /* START/STOP require a channel association that this owner cannot make.
      * Do not turn those events into successful stream operations. */
     if(p[0]!=3)return;
-    if(!p[1] || p[1]>2 || n!=2u+p[1]) { peer.failed=1;return; }
-    unsigned mask=0;
+    if(!p[1] || (!peer.selection_revision && p[1]>2) || n!=2u+p[1]) { peer.failed=1;return; }
+    unsigned mask=0;uint8_t seen[32]={0};
     for(unsigned i=0;i<p[1];i++) {
-        unsigned ap=p[2+i];
-        if(ap<1 || ap>2 || (mask&(1u<<(ap-1u)))) { peer.failed=1;return; }
-        mask|=1u<<(ap-1u);
+        unsigned ap=p[2+i],index=ap==peer_ap(0)?0u:ap==peer_ap(1)?1u:2u;
+        if(!ap || (seen[ap/8u]&(1u<<(ap%8u))) || (!peer.selection_revision && index==2)) {
+            peer.failed=1;return;
+        }
+        seen[ap/8u]|=(uint8_t)(1u<<(ap%8u));
+        /* Another legitimate AP on the same remote service belongs to another
+         * stream. Validate the full event, but never alias it to our two bits. */
+        if(index<2)mask|=1u<<index;
     }
     unsigned applied=mask&peer.remote_configured;
     peer.remote_configured&=(uint8_t)~mask;
@@ -330,13 +380,28 @@ uint8_t audio_service_session_media(void) { return 1; }
 const char *audio_service_session_name(void) { return "WS63 PCM source"; }
 audio_result audio_service_session_render(uint64_t sample,uint8_t *out,size_t bytes)
 { return audio_pcm_generate(AUDIO_PCM_RAMP,0,sample,out,bytes); }
-audio_result audio_service_session_bind(uint16_t lcid,uint32_t generation,uint8_t media)
+static audio_result session_bind(uint16_t lcid,uint32_t generation,uint8_t media,
+    const audio_as_peer_selection *selection,uint32_t revision,const audio_pcm_format *format)
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+#ifdef WS63_AUDIO_SERVICE_CHANNEL
+    if(session_task && session_task!=osal_get_current_tid())return AUDIO_E_CONTEXT;
+#endif
+    if(selection) {
+        audio_result selected=selected_peer(generation,selection,revision,format);
+        if(selected!=AUDIO_OK)return selected;
+    }
 #ifdef WS63_AUDIO_PCM_SESSION
     if(parent_session.generation && !parent_session.retired && parent_session.generation!=generation)return AUDIO_E_BUSY;
 #endif
-    if(owner.active)return owner.generation==generation && peer.lcid==lcid?AUDIO_OK:AUDIO_E_BUSY;
+    if(owner.active) {
+        if(owner.generation!=generation || peer.lcid!=lcid || owner.peer_media!=media ||
+           peer.selection_revision!=revision)return AUDIO_E_BUSY;
+        if(selection && (!same_format(format,&peer.selected_format) ||
+           !same_endpoint(&selection->transmit,&peer.selection.transmit) ||
+           !same_endpoint(&selection->receive,&peer.selection.receive)))return AUDIO_E_BUSY;
+        return AUDIO_OK;
+    }
     uint16_t local,remote,local_event,remote_event;audio_result r=audio_service_catalog_methods(&local,&remote);
     if(r!=AUDIO_OK)return r;
     r=audio_service_catalog_events(&local_event,&remote_event);if(r!=AUDIO_OK)return r;
@@ -344,8 +409,9 @@ audio_result audio_service_session_bind(uint16_t lcid,uint32_t generation,uint8_
     if(r==AUDIO_OK) {
         memset(&peer,0,sizeof(peer));peer.lcid=lcid;peer.peer_method=remote;
         peer.local_event=local_event;peer.peer_event=remote_event;
+        if(selection) { peer.selection=*selection;peer.selection_revision=revision;peer.selected_format=*format; }
         r=ws63_native_ssap_events(lcid,&remote_event,1,event_received,NULL);
-        if(r!=AUDIO_OK) { audio_as_owner_close(&owner);return r; }
+        if(r!=AUDIO_OK) { audio_as_owner_close(&owner);memset(&peer,0,sizeof(peer));return r; }
 #ifdef WS63_AUDIO_SERVICE_CHANNEL
         recovery_lcid=lcid;session_task=osal_get_current_tid();
 #endif
@@ -357,8 +423,20 @@ audio_result audio_service_session_bind(uint16_t lcid,uint32_t generation,uint8_
 #endif
             generation,local,remote,owner.local_media,owner.peer_media,osal_in_interrupt());
         osal_printk("[AUDIOCTRL] PCM_EVENT_BIND generation=%u local=%u peer=%u irq=%d\r\n",generation,local_event,remote_event,osal_in_interrupt());
+        if(selection)osal_printk("[AUDIOCTRL] PEER_SESSION_BIND generation=%u revision=%u rx_ap=%u rx_group=%u rx_handle=%u tx_ap=%u tx_group=%u tx_handle=%u peer_media=%u rate=%u period=%u sdu=%u irq=0 scope=binding-not-configuration\r\n",
+            generation,revision,selection->receive.ap,selection->receive.group,selection->receive.ap_handle,
+            selection->transmit.ap,selection->transmit.group,selection->transmit.ap_handle,media,
+            format->sample_rate_hz,format->interval_us,format->sdu_bytes);
     }
     return r;
+}
+audio_result audio_service_session_bind(uint16_t lcid,uint32_t generation,uint8_t media)
+{ return session_bind(lcid,generation,media,NULL,0,NULL); }
+audio_result audio_service_session_bind_peer(uint16_t lcid,uint32_t generation,uint8_t media,
+    const audio_as_peer_selection *selection,uint32_t revision,const audio_pcm_format *format)
+{
+    if(!selection)return AUDIO_E_ARGUMENT;
+    return session_bind(lcid,generation,media,selection,revision,format);
 }
 void audio_service_session_close(void)
 {
@@ -453,7 +531,16 @@ void audio_service_session_complete(uint32_t generation,uint16_t handle,audio_re
        handle!=peer.peer_method || result!=AUDIO_OK || error || n>sizeof(peer.response) || !p) { peer.failed=1;return; }
     memcpy(peer.response,p,n);peer.length=n;peer.done=1;
 #ifdef WS63_AUDIO_SERVICE_CHANNEL
-    if(channel.bound)return; /* configured session validates its own operation */
+    if(channel.bound) {
+        /* Establish the accepted remote identity before a following event in
+         * this same Host drain. Result polling must not resurrect an AP that
+         * the server has meanwhile released. Other results stay uncommitted. */
+        if(accepted(remote_opcode,0,p,n)) {
+            if(remote_opcode==AUDIO_AS_CONFIGURE)peer.remote_configured=3;
+            else if(remote_opcode==AUDIO_AS_RELEASE)peer.remote_configured=0;
+        }
+        return; /* configured session validates/consumes its own operation */
+    }
 #endif
     /* Preserve wire order when a response and the next event are drained in
      * one Host poll: establish peer configuration before processing its NTF. */
@@ -549,6 +636,9 @@ audio_result audio_service_session_peer(uint8_t client,uint16_t conn)
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
     if(peer.failed)return AUDIO_E_DATA;
     if(!owner.active)return AUDIO_E_STATE;
+    /* This is the retained fixed-peer negative-test campaign. A selected-peer
+     * application must use the formal APIs, not serialize these AP1/2 vectors. */
+    if(peer.selection_revision)return AUDIO_E_UNSUPPORTED;
     if(peer.finished)return AUDIO_OK;
     if(peer.read_ap) {
         uint8_t value[80];size_t length=expected_ap(peer.step,peer.read_ap,value);
@@ -1699,12 +1789,14 @@ audio_result audio_service_session_reports_flush(uint32_t generation)
 }
 static audio_result channel_request(uint8_t op,int local,const audio_pcm_format *f,uint8_t p[160],size_t *length)
 {
-    if(op==AUDIO_AS_START) { p[0]=op;p[1]=1;p[2]=2;*length=3;return AUDIO_OK; }
+    if(op==AUDIO_AS_START) { p[0]=op;p[1]=1;p[2]=local?2:peer_ap(1);*length=3;return AUDIO_OK; }
     if(op==AUDIO_AS_CONFIGURE && (!f || audio_pcm_validate(f)!=AUDIO_OK || f->sdu_bytes>owner.maximum))
+        return AUDIO_E_UNSUPPORTED;
+    if(op==AUDIO_AS_CONFIGURE && peer.selection_revision && !same_format(f,&peer.selected_format))
         return AUDIO_E_UNSUPPORTED;
     p[0]=op;p[1]=2;size_t n=2;
     for(unsigned ap=1;ap<=2;ap++) {
-        p[n++]=(uint8_t)ap;
+        p[n++]=local?(uint8_t)ap:peer_ap(ap-1u);
         if(op==AUDIO_AS_CONFIGURE) {
             audio_as_sle_qos q={.interval_us=f->interval_us,.maximum_sdu=f->sdu_bytes,
                 .transport_ms=AUDIO_WS63_TRANSPORT_MS,.buffer_ms=AUDIO_WS63_BUFFER_MS,.set_id=1,.group_id=1};
@@ -1717,10 +1809,14 @@ static audio_result channel_request(uint8_t op,int local,const audio_pcm_format 
     }
     *length=n;return AUDIO_OK;
 }
-static int accepted(uint8_t op,const uint8_t *p,size_t n)
+static int accepted(uint8_t op,int local,const uint8_t *p,size_t n)
 {
-    if(op==AUDIO_AS_START) { const uint8_t expected[]={3,1,2,0};return n==sizeof(expected) && !memcmp(p,expected,n); }
-    const uint8_t expected[6]={op,2,1,0,2,0};return n==sizeof(expected) && !memcmp(p,expected,n);
+    if(op==AUDIO_AS_START) {
+        const uint8_t expected[]={3,1,local?2:peer_ap(1),0};
+        return n==sizeof(expected) && !memcmp(p,expected,n);
+    }
+    const uint8_t expected[6]={op,2,local?1:peer_ap(0),0,local?2:peer_ap(1),0};
+    return n==sizeof(expected) && !memcmp(p,expected,n);
 }
 static audio_result channel_local(uint8_t op,const audio_pcm_format *f)
 {
@@ -1738,20 +1834,33 @@ static audio_result channel_local(uint8_t op,const audio_pcm_format *f)
         osal_printk("[AUDIOCTRL] SERVICE_LOCAL opcode=%u error=%u request=",op,error);bytes(p,n);
         osal_printk(" response=");if(!error)bytes(response,len);osal_printk(" irq=%d\r\n",osal_in_interrupt());
     }
-    return !error && accepted(op,response,len)?AUDIO_OK:AUDIO_E_DATA;
+    return !error && accepted(op,1,response,len)?AUDIO_OK:AUDIO_E_DATA;
 }
 static audio_result channel_remote(uint8_t op,const audio_pcm_format *f)
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
     if(!channel.bound || !owner.active || peer.failed)return AUDIO_E_STATE;
-    if(peer.pending || follow.epoch)return AUDIO_E_BUSY;
+    if(peer.pending || peer.issuing || follow.epoch)return AUDIO_E_BUSY;
     if(op<AUDIO_AS_CONFIGURE || op>AUDIO_AS_RELEASE)return AUDIO_E_UNSUPPORTED;
     if((op==AUDIO_AS_START || op==AUDIO_AS_STOP) && !channel.media_enabled)return AUDIO_E_STATE;
     uint8_t p[160];size_t n=0;
     audio_result r=channel_request(op,0,f,p,&n);if(r!=AUDIO_OK)return r;
+    /* Publish ownership before calling a transport that may complete inline.
+     * Completion copies the response; issuing prevents premature consumption
+     * or reentrant submission until the native acceptance call has returned. */
+    remote_opcode=op;peer.pending=peer.issuing=1;
     r=ws63_native_ssap_call(peer.lcid,peer.peer_method,0,p,(uint16_t)n);
-    if(r!=AUDIO_OK)return r;
-    remote_opcode=op;peer.pending=1;
+    peer.issuing=0;
+    if(r!=AUDIO_OK) {
+        if(peer.done || peer.failed) {
+            /* This is not a retryable refusal: a callback already claimed
+             * completion/ownership. Preserve it and force fault teardown. */
+            peer.failed=1;return AUDIO_E_DATA;
+        }
+        peer.pending=0;
+        return r;
+    }
+    if(peer.failed)return AUDIO_E_DATA;
 #if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL)
     if(!cold_wire(WS63_CONTROL_REMOTE_CALL,peer.peer_method,0,op,0,p,(uint16_t)n,NULL,0))
 #endif
@@ -1780,7 +1889,7 @@ audio_result audio_service_session_remote_result(void)
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
     if(peer.failed)return AUDIO_E_DATA;
-    if(!peer.pending || !peer.done)return AUDIO_E_BUSY;
+    if(peer.issuing || !peer.pending || !peer.done)return AUDIO_E_BUSY;
 #if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL)
     if(!cold_wire(WS63_CONTROL_REMOTE_REPLY,peer.peer_method,0,remote_opcode,0,peer.response,peer.length,NULL,0))
 #endif
@@ -1788,11 +1897,11 @@ audio_result audio_service_session_remote_result(void)
         osal_printk("[AUDIOCTRL] SERVICE_REMOTE_REPLY opcode=%u handle=%u value=",remote_opcode,peer.peer_method);bytes(peer.response,peer.length);
         osal_printk(" irq=%d\r\n",osal_in_interrupt());
     }
-    if(!accepted(remote_opcode,peer.response,peer.length)) {
+    if(!accepted(remote_opcode,0,peer.response,peer.length)) {
         /* A structurally valid START cannot-execute response is a real negative
          * result, not transport corruption. A coordinator may issue a fresh
          * request within its original deadline; never report this as success. */
-        const uint8_t not_ready[]={3,1,2,12};
+        const uint8_t not_ready[]={3,1,peer_ap(1),12};
         if(remote_opcode==AUDIO_AS_START && peer.length==sizeof(not_ready) &&
            !memcmp(peer.response,not_ready,sizeof(not_ready))) {
             peer.pending=peer.done=0;return AUDIO_E_STATE;

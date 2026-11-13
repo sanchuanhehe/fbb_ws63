@@ -168,8 +168,15 @@ audio_result ws63_native_ssap_notify(uint16_t l,uint16_t h,const uint8_t *p,uint
 { (void)l;(void)h;(void)p;(void)n;return AUDIO_E_UNSUPPORTED; }
 audio_result audio_service_properties_check_ap(uint8_t c,uint16_t cn,uint8_t a,const uint8_t *v,size_t n,unsigned s)
 { (void)c;(void)cn;(void)a;(void)v;(void)n;(void)s;return AUDIO_E_BUSY; }
+static audio_result transport_result=AUDIO_OK;
+static void (*transport_hook)(const uint8_t *,uint16_t);
 audio_result ws63_native_ssap_call(uint16_t l,uint16_t h,int command,const uint8_t *p,uint16_t n)
-{ assert(l==4 && h==33 && !command && n<=sizeof(transport));memcpy(transport,p,n);transport_length=n;++transport_calls;return AUDIO_OK; }
+{
+    assert(l==4 && h==33 && !command && n<=sizeof(transport));
+    memcpy(transport,p,n);transport_length=n;++transport_calls;
+    if(transport_hook)transport_hook(p,n);
+    return transport_result;
+}
 void ws63_native_iob_stats(ws63_native_stats *out) { memset(out,0,sizeof(*out));out->used=(uint16_t)native_rx_used; }
 audio_result ws63_native_iob_rx_status_read(uint16_t h,uint32_t g,
     ws63_rx_status_summary *out,unsigned index,ws63_rx_status_bin *bin)

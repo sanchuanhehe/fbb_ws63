@@ -1,3 +1,72 @@
+## 2026-11-14 D2b2a：所选远端身份接入正式会话（软件阶段）
+
+接续253c9184；工作前仅原有.gitignore、.agents/、openspec/及20项iso_probe未跟踪
+文件，无活动WS63构建/OpenOCD/采集。本轮未操作设备，152c5709两板发现结果和
+所有历史FAIL保留，完整goal ACTIVE。此节不是D2b2或通用PCM互通完成声明。
+
+直接源码缺口：即使D2b1实际读取选择成功，原正式channel_request/accepted仍把
+远端音源/音宿写为AP1/2，START固定AP2；释放事件也按1/2移位，无法处理实际选中
+的其他标识。修复的是正式会话本身，不让诊断选择器代替正常方法响应或媒体交付。
+
+| 证据/约束 | 实现位置与选择 | 实际验证/边界 |
+|---|---|---|
+| 30003表9/13～17使用目标AP标识；表2/26的AP/属性组不是本地布局 | audio_service_session_bind_peer复制实际selection、revision和所选format；peer_ap将远端音源映射本地RX、远端音宿映射本地TX。本地注册AP1/2不变，CONFIGURE/OPEN/START/STOP/RELEASE和完成检查使用实际远端标识 | 主机模型使用91/42、255/128、42/91三种布局，实际选择器解析标准属性值后进入同一正式会话/原生consumer；不等于SDK真实发现/无线通过 |
+| 30003表11元信息引用30010 §8.13/表14媒体实例 | 独立输入peer_media，保持owner原媒体身份检查；不能以AP号、属性组号或请求里的媒体值授权该请求。属性组标识也不写进ISO QoS set/group字段 | 本机30010 V1.1.0 PDF SHA见selected-peer-reference-20261114-r1/manifest.json及30010.txt；媒体实例在设备内唯一，1～255。本轮没有新增媒体库/完整MCP业务，不假造未知媒体身份 |
+| 选择快照不是鉴权、资源租约或实时能力保证 | 同一Host owner/generation，任务/ISR检查；非零revision、引用唯一性、已选格式和静态本机profile检查。绑定拥有56B增量身份状态，不借用cache字节，不添加PCM池/队列 | 复制后改写输入、错误generation、旧事件、跨任务、重复/无效AP及句柄、请求重入均覆盖。上层仍须保证实际连接/权限/安全及新鲜快照；不能把本API输入当认证证明 |
+| 当前native仍是双向consumer | 单向selection在bind阶段UNSUPPORTED，不先CONFIGURE成功再到OPEN暴露已知不支持；固定prechannel commissioning与所选peer入口分开 | 不取消当前goal的单向要求；后续须实现真实方向资源与状态机。此限制属当前适配器，不是标准或芯片限制 |
+| tokenless transport可能内联完成 | 调用前发布pending/opcode，issuing阶段禁止完成消费/再提交。API拒绝且无完成才解除提交状态；拒绝与完成矛盾则保留pending并故障隔离，等待正常清理 | 内联完成/重入、NO_CREDIT后重试、矛盾返回、错误AP响应和旧代次覆盖；Host模型不证明本机SSAP实际会内联或这类故障的硬件回收 |
+| 标准释放事件可含不属于本流的其他AP | 有界32B去重位图验证整包；只更新选中两方向，不把未知合法AP错映射。先提交RSP身份，再处理同轮NTF，结果poll不能复活已经释放的AP | 其他AP、混合/重复事件及RSP→NTF顺序覆盖。固定fixture仍保留原严格断言；START/STOP事件泛化及完整推荐参数响应仍未完成 |
+
+新增3个selected_peer_formal_session模型执行实际CONFIGURE、OPEN、START、STOP、
+同通道再次START、RELEASE代码与原消费者；只模拟原生/SSAP边界，不生成任何PCM
+交付或RF证据。450/451项默认/1440池ASan+UBSan通过，LSan仍因ptrace限制关闭。
+源、命令、JUnit与明确标记的前驱r1/r2保存在host-selected-peer[-pool1440]-20261114-r3。
+
+另保留selected-peer-contradiction-counterexample-20261114-r1：r2旧调用逻辑与
+r3新契约测试组合，预期在矛盾回调仍返回NO_CREDIT处断言失败；不是历史SDK/实板
+失败。当前将该矛盾返回DATA并保留pending/fault，避免上层把不明所有权当成可重试
+额度不足。原r1软件索引/报告和所有既有FAIL不改，新软件包区分前驱与当前349输入。
+
+本次是可调用会话API与正式控制路径的软件接入。**当前audio_control的实板发现入口
+仍在CONFIGURE前退出，没有调用新bind_peer**。还需在同一SSAP owner中完成媒体实例
+发现/权限、cache到会话的真实交接、实际所选AP配置读回及失效/刷新；typed方法/事件
+catalog和固定peer连接未泛化。不可把模型中的完整生命周期写成实板动态配置通过。
+当前所选绑定不允许运行中替换revision/format；同父链正常更新所需的新鲜能力租约与
+合法刷新仍需接续，不能用此限制替代AUTO目标或把预先选择当实际参数更新。
+
+静态预算：baseline node1的组件SRAM输入段105662B，对上一版105606B增加56B，
+与peer对象增量对应；不含厂商堆/Host栈/Controller EM/对齐。session_bind入口112B，
+event_received80B、channel_remote208B、remote_result32B；所选OPEN路径仍2816B。
+来自selected-peer-stack-20261114-r2/实际ELF审计，含额外SP调整；不是完整调用/ROM/
+IRQ峰值或所有安全路径上界。新增API包装未被默认SDK入口调用/保留，不能声称它有
+实板运行时栈水位；旧PCM3384B同样不能替代新候选实测。
+
+四SDK均完成，349组件输入逐项匹配两个最终模型及当前源码；4261文件索引核验通过。
+证据为selected-peer-software-20261114-r2/review.json、index.json和提交后release-binding。
+表中构建名均位于artifacts/ws63-audio/，签名镜像SHA256如下：
+
+| 构建 | SHA256 |
+|---|---|
+| build-selected-peer-baseline-node1-20261114-r2 | 14230bf4f9adabda73f5ef060e30ff20cc6558aae2e453882ed314fb0161b969 |
+| build-selected-peer-baseline-node2-20261114-r2 | 53f552d115781c12864b86f0e4269bb409773734d17a7f0076d5f09487c7cb6f |
+| build-selected-peer-query-node1-20261114-r2 | a10f7b5e4bc862f1ff94156deb17e7bdf81d2bb4f41c350d8a7185bcf0cd8573 |
+| build-selected-peer-query-node2-20261114-r2 | e6006211a81ccbd0c71cd1996c43cc15db5be03f34895fc4df765d56f8575606 |
+
+可复现命令（UNIQUE均为新目录；以下不烧录/复位设备）：
+
+```sh
+python3 tools/ws63_audio/test_host.py UNIQUE_HOST --sanitize --temporary-build
+python3 tools/ws63_audio/test_host.py UNIQUE_POOL --sanitize --pool-1440 --temporary-build
+python3 tools/ws63_audio/build_audio.py UNIQUE_PCM --control-node 1 --service-db --service-properties --service-config --service-channel --pcm-session --startup-policy ready-gate --iob-open-lead-events 20 --parent-timeout-ms 5000 --pcm-restart
+python3 tools/ws63_audio/build_audio.py UNIQUE_QUERY --control-node 1 --service-db --service-properties --service-config --service-channel --pcm-session --startup-policy ready-gate --iob-open-lead-events 20 --parent-timeout-ms 5000 --peer-discovery
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/selected-peer-software-20261114-r2/index.json
+```
+
+node2改control-node并使用不同新目录；每个manifest/driver保留完整实际argv与工具版本。
+当前候选未烧录，普通PCM镜像已变化，旧789帧结果不归入新候选硬件验收。原载荷、
+缓存/r1/2ms/credit/时隙参数未改；安全、恢复、质量、普通SLE、长测和48k24双声道
+加密目标仍未完。
+
 ## 2026-11-14 D2b1修复后两板真实动态读取结果
 
 152c5709dd3261879645e22b8560460e7f59aff4修复固件在故障退出安全边界后复测G301/

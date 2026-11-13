@@ -5056,6 +5056,22 @@ flash/reset/write. Not authentication, configured ISO, PCM or third-party pass.
 Dependencies/actual build/capture/firmware/UART hashes remain in artifacts.
 
 PYTHONPATH=tools/ws63_audio python3 -m unittest test_peer_discovery_evidence
+
+Selected peer identities in the formal session (2026-11-14, D2b2a)
+---------------------------------------------------------------
+Use the existing test_host.py UNIQUE --sanitize --temporary-build [--pool-1440].
+Same Python3/CMake/Clang/pinned-SDK dependencies, artifacts source/commands/JUnit
+and no flash/reset/device operations. Three selected_peer_formal_session tests
+parse standard peer attributes and exercise the actual session/consumer using
+AP91/42, AP255/128 and reversed AP42/91. Cover control requests/completions,
+same-channel STOP/reSTART, copied identity/format, stale/wrong AP, inline native
+completion/reentry, contradictory API results and multi-AP release events.
+Native/SSAP boundaries are modeled; these are not discovery, RF or PCM delivery.
+The selected binding is a formal internal API, not a new campaign/flash option.
+The existing --peer-discovery entry still ends before CONFIGURE; it has not yet
+adopted the selected session API. Media-instance discovery, cache handoff, live
+AP readback, safe refresh, single-direction and generic catalog are unfinished.
+See docs/ws63_audio/device-discovery.md D2b2a for exact contract and evidence.
 test_host.py NEW --sanitize --temporary-build [--pool-1440] also runs actual
 client callback/copy/reentry/native-quiet/retirement and1KiB arena limits. Source,
 commands/JUnit/hash evidence retained; no per-frame heap or application ISR work.

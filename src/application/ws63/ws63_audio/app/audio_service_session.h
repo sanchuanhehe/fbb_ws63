@@ -1,12 +1,26 @@
 #ifndef AUDIO_SERVICE_SESSION_H
 #define AUDIO_SERVICE_SESSION_H
 #include "audio_service_owner.h"
+#include "audio_service_peer.h"
 /* Explicit partial configuration campaign. Identity attributes describe the
  * real deterministic PCM source below; full MCP controls are still pending. */
 uint8_t audio_service_session_media(void);
 const char *audio_service_session_name(void);
 audio_result audio_service_session_render(uint64_t sample,uint8_t *,size_t);
 audio_result audio_service_session_bind(uint16_t lcid,uint32_t generation,uint8_t peer_media);
+/* Selected-peer binding for the SAME SSAP/Host owner. Caller supplies a complete
+ * permitted-read snapshot from this exact parent generation, its revision, the
+ * format actually selected, and an independently established remote source
+ * media-instance ID (T/XS30003 table11 / T/XS30010). Neither AP IDs nor a method
+ * request may manufacture that identity or authentication. Copies identifiers,
+ * never borrows the cache. The current native consumer is duplex-only: reject
+ * single-direction bindings here, before CONFIGURE, until that backend exists.
+ * No in-place selection/format/revision replacement on a live binding. Normal
+ * release/retirement and a fresh authoritative snapshot are required to rebind.
+ * This API performs no discovery, security admission or data-path installation.
+ * The old bind API explicitly retains the AP1/AP2 commissioning fixture. */
+audio_result audio_service_session_bind_peer(uint16_t lcid,uint32_t generation,uint8_t peer_media,
+    const audio_as_peer_selection *,uint32_t revision,const audio_pcm_format *);
 void audio_service_session_close(void);
 uint8_t audio_service_session_access(uint16_t handle);
 uint8_t audio_service_session_method(uint16_t handle,int command,const uint8_t *,uint16_t,uint8_t *,uint16_t *);
