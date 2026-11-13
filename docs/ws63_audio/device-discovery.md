@@ -1,4 +1,66 @@
-## 2026-11-14 D2b2b：真实发现到正式PCM会话的交接（软件阶段）
+## 2026-11-14 D2b2b：真实交接与配置后读回，两种G/T有限实板验证
+
+固件源码8f55c686114ef3b0474a2969ac38ebf9e30a1856，沿用下方软件阶段两个所选
+peer签名镜像（node1 SHA941d5c47…ca456、node2 SHA683641b4…4eaf）。开始前只有
+原有.gitignore、.agents/、openspec/和20项iso_probe文件；无活动构建/采集，先核对
+上一轮真实退出/退休边界，再依次执行G301/T305、G305/T301，各一轮，现均终态。
+没有重烧原普通/非媒体query的四个镜像，也未操作GT-TE、I²S或逻辑分析仪。
+
+当前goal仍ACTIVE；本节只是D2b2b所选身份交接的有限实板结果，不是完整D2、通用
+第三方发现/音频互通、安全、高配置或M0～M5完成。ACB仍固定对端，应用node1配置
+客户端/node2服务端，只有G/T角色交换；实际两端仍AP1/2、媒体ID1，不能引用主机
+91/42、媒体ID9负例/正例宣称已经实板验证任意第三方布局。
+
+| 观察对象 | 真实结果 | 证据/限制 |
+|---|---|---|
+| 同一SSAP owner真实发现/交集/会话绑定 | 每个板端实例8属性/92B，独立0614/106f实际句柄30读取1B=01，四个实例均完成 | retirement输出包含原字节、实际句柄、代次、时刻；不能将绑定标记当CONFIGURE或鉴权成功 |
+| 真实远端CONFIGURE后AP读回 | 每轮客户端按source19、sink20实际句柄各读74B；两轮共4次，标准PCM/QoS/来源元信息独立语义核对通过 | 固定1s预算内完成，不重复配置；服务器未发远端CONFIGURE，因而没有虚构的远端读回任务；本轮约119～120ms是本地验证作业墙钟，不是PCM时延 |
+| 正式应用回调/数字sink | G301/T305：198+199；G305/T301：195+199；共791正式/791消费，应用逐帧内容、重复和ISR回调错误0 | 保留7次补零、7个native错误及2次无credit提交拒绝；不是>=99.9%按期限交付或时延通过，错误与补零没有证明逐帧一一对应 |
+| 正常STOP/再次START/RELEASE | 8个STOP窗口中37/37已交付尾帧排空，无尾帧取消/过期；每端一个native通道，首STOP保留关联、第二START新流代次复用，最终RELEASE | 本地尾帧消费相对原due的最大迟到9769us，只是有限实测值；不等于严格按时、校准E2E或最坏上界，不根治历史T301过期 |
+| 安全退休和credit | 816提交=816 returned=816 collected；最终native queued/inflight/done=0、free=2，公开TX/RX与native RX占用0；SSAP/HCI/LLCP及SDK通知队列正常退休 | 816项仍UNCONFIRMED，不能称发送失败或空口成功；无强制清零、增credit或改载荷 |
+| 首事件map/事件fence/Host栈 | 两轮原独立map/EEQ/drain/tail观察通过；四板端实例8KiB Host栈水位最高均3400B、overflow0 | 每轮32条、共64条阶段样本覆盖本轮实际执行路径；不是所有异常/ROM/IRQ/安全路径上界；native错误仍另行追踪 |
+
+8段实际源首末生成跨度为0.989635～1.059647s；每轮45s仅为观察窗口。源产生818、
+接受提交816，不能把这些跨方向总数和791直接相减后命名无线丢失。公开池取消/
+过期/拒收本轮为0，native→正式差额与STOP入口丢弃、补零仍需逐帧归因。
+
+原control-result.json两轮仍FAIL，四板端实例各17项失败完整保留。分账如下：
+
+- 原service/property检查使用固定发现次数、服务枚举和句柄夹具；新读取由原字节
+  独立解码验证，不要求第三方复制本地属性表，也不将专项通过替代原整体FAIL。
+- 原pcm_public_lifecycle要求6个完成、只接受一次成功START；本构建明确双START
+  有8个完成。原trace/CRC窗口和RX日志顺序也采用旧单流/输出契约。独立v2窗口、
+  实际响应和样本可证明本轮两次正常启动/排空/退休，不能授予无损或时延通过。
+- 两流RX数值所有权方程成立，但原顺序门禁仍FAIL；源实际生成时刻与名义origin
+  不相等，旧first_source/absolute_source_period检查仍FAIL，需按时间契约继续
+  核查；7补零、7native错和TX UNCONFIRMED也不是工具误报，不能统一豁免。
+
+证据目录均在artifacts/ws63-audio/：control-peer-handoff-g301-20261114-r1与
+control-peer-handoff-g305-20261114-r1，保留完整UART、held-reset/唯一BOOT证明、
+control原FAIL、烧录metadata、命令、固件SHA及五种独立报告。归档为
+peer-handoff-hardware-20261114-r2/summary.json、index.json、verification.json及
+提交后release-binding；108文件SHA索引复核通过，driver.py只做只读归档/复核。
+r1归档脚本因误从expected_boards取native_role而KeyError，部分输出及错误保留，
+不是设备/固件失败；r2从真实control板端字段取值。没有为此重复烧录或实验。
+
+复核命令（只读，不烧录/复位；完整设备操作命令见每轮receipt/driver.py）：
+
+```sh
+python3 tools/ws63_audio/peer_session_evidence.py artifacts/ws63-audio/control-peer-handoff-g301-20261114-r1
+python3 tools/ws63_audio/channel_map_evidence.py artifacts/ws63-audio/control-peer-handoff-g301-20261114-r1
+python3 tools/ws63_audio/event_fence_evidence.py artifacts/ws63-audio/control-peer-handoff-g301-20261114-r1
+python3 tools/ws63_audio/tx_drain_evidence.py artifacts/ws63-audio/control-peer-handoff-g301-20261114-r1 --stop-once --stop-scope-v2
+python3 tools/ws63_audio/stop_tail_evidence.py artifacts/ws63-audio/control-peer-handoff-g301-20261114-r1
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/peer-handoff-hardware-20261114-r2/index.json
+```
+
+另一角色替换目录中的g301为g305。软件验证472/473模型、878工具及六SDK沿用
+本次同源软件证据，不把只读重放计为重新测试。后续仍需能力失效/安全刷新、通用
+候选连接/配对历史、typed方法事件catalog、单向/应用角色交换，再接实际参数更新/
+AUTO；故障/慢sink/安全/校准时延/补零归因及1h/24h长测继续未完成。320B基线
+不替代已批准48k24双声道双向加密高目标；第三方本轮未执行。
+
+## 以下为2026-11-14 D2b2b软件阶段快照（不覆盖上方实板结果）
 
 接续acaef55e；初始工作区只有原有.gitignore、.agents/、openspec/和20项iso_probe
 文件，无活动WS63构建/采集。以下不覆盖旧FAIL或D2b1两板结果。完整goal仍ACTIVE。
