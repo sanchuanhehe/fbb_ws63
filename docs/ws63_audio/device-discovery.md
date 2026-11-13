@@ -1,4 +1,49 @@
-## 2026-11-14 D2a：实际能力集合检查与远端AP交集基础
+## 2026-11-14 D2a普通PCM实板回归（完整goal仍未完成）
+
+软件提交2b3a201dd77dd5584a1e4ea7274819aa8dd9e167之后，在D1a已QUIET、明确无连接/
+PCM/ISO及无其他活动实验的边界，按既有授权烧录下方两个plain签名镜像。只覆盖应用
+分区；原始ROM/Flash/历史固件/旧FAIL不动。G301/T305、G305/T301各1轮，每端两次
+正常START（各设1s），中间正常STOP保留通道，最终RELEASE和父连接退休。仍为
+320B/10ms、60ms缓存，未改r1、2ms、credit、PHY或时隙；未烧录secure/recheck镜像。
+
+| 捕获（artifacts/ws63-audio/） | 正式有效回调/实际消费 | 补零 | native错误描述符 | 已交付STOP尾帧排空 |
+|---|---:|---:|---:|---:|
+| control-service-peer-baseline-g301-20261114-r1 | 397 / 397 | 0 | 0 | 15 / 15 |
+| control-service-peer-baseline-g305-20261114-r1 | 392 / 392 | 4 | 10 | 18 / 18 |
+
+两轮实际服务/属性读取及句柄检查通过，101a/1020读取执行新语义检查，但对端仍是
+本机320B能力夹具，没有硬件superset、任意AP布局或第三方结果。两轮原control-result
+均FAIL，完整保存：包括pcm_tx_success、pcm_ordering、pcm_deferred_trace等False，
+各板原失败列表进入summary.json，本阶段没有逐项豁免或改写成整轮通过。
+
+既有严格map/EEQ/STOP观察器对原UART独立重放与保存报告逐字段一致：两轮首事件/
+live map、后续事件身份、STOP/START保留通道、正常RELEASE、TX/RX资源退休均满足
+这些专项观察。最终池0、原生队列/在途/DONE均0，credit2；已交付尾帧33/33按原轴
+排空，尾帧取消/过期0，Host实测3384/8192B（只属此有限路径，非完整上界）。
+
+源生成816，公开提交815，其中1次提交拒绝；TX815安全退休、全部仍UNCONFIRMED，
+不证明ACK或对端交付。正式789/消费789，内容/重复/ISR应用回调计数0。4次补零不计
+成功；10个native错误的位含义不在本阶段命名，也不能将816-789或815-789全部解释
+为空口丢包。STOP边界、缺口、错误描述符与补零尚未逐帧闭合；仍需后续owner-v2/
+序号关联。公开迟到拒收/取消/播放过期计数本轮0，不消除其他失败和历史迟到问题。
+
+8段实际源首末生成跨度989463～1050156us；每轮45s只是观察窗口，不是45s连续PCM。
+未测单向/独立应用角色、加密/鉴权复读实板、故障CANCEL、慢sink、自动恢复、普通
+SLE全回归、校准端到端、第三方或1h/24h。99.9%/高带宽低时延/M5未通过。
+
+原始flash/reset/UART/manifest/完整FAIL、四类专项重放和逐板计数在
+service-peer-hardware-20261114-r1/summary.json，index.json列102文件并验证；提交后
+release-binding.json绑定firmware_commit与documentation_commit。源码、两plain镜像
+哈希、五SDK/344同源证明继续复用下方软件索引，不重建/覆盖旧结果。
+复现为summary/receipt中保留的serial_flash与control_campaign完整argv（会烧录/reset）；
+只读复核用现有channel_map_evidence、event_fence_evidence、
+tx_drain_evidence CAPTURE --stop-once --stop-scope-v2及stop_tail_evidence，不放宽原判据。
+
+当前设备最终为23121305=node1/G、23121301=node2/T；两板正常结束、父链/媒体资源
+已退休，没有自动重试或强行清零。接续D1b/D2b、安全及正常无线更新/AUTO、STOP故障/
+补零归因、质量与长测，完整goal继续ACTIVE。
+
+## 以下为D2a软件阶段快照：实际能力集合检查与远端AP交集基础
 
 在cab8ad5d6之后的安全边界接续；无活动WS63实验/构建，仅原有.gitignore、.agents/、
 openspec/和20项iso_probe未跟踪文件。它们不参与本里程碑。PCM终端范围契约继续
