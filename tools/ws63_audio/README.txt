@@ -1,3 +1,16 @@
+Standard audio public-information D0 models
+------------------------------------------
+No new device tool or protocol owner. Python3 + CMake + clang run the shared
+test_host.py NEW --sanitize --temporary-build entry; add --pool-1440 for storage
+regression. Input: current component/SDK headers; output: ignored artifacts with
+source copies, commands, logs, JUnit and hashes. No flashing/reset/USB access.
+New core/audio_device_info code is only in host targets at D0; production
+announce/seek and fixed-peer regression are unchanged. Tests independently pin
+standard type/length/LE bytes and table89 STREAM TYPE bitmaps, capacity/rollback,
+TLV order/truncation/duplicates/unknowns, UTF-8 and PCM-only baseline isolation.
+D1 owner/candidate updates, D2 connected capability intersection and D3 third-party
+verification remain pending. See docs/ws63_audio/device-discovery.md.
+
 STOP tail local-policy review (version1)
 ---------------------------------------
 stop_tail_evidence.py CAPTURE is read-only Python3; no new dependency or device

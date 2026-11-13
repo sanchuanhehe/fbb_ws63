@@ -1,3 +1,8 @@
+2026-11-14 发现参考增量：已重新提取Hi3322/Hi3372的ssf_announce_config对象，
+确认type7/length4/0605/0606及LE写入；静态证据/精确库pin、标准图3/表89及WS63
+D0～D3工程对照见[device-discovery.md](device-discovery.md)。没有参考设备或第三方
+扫描/音频互通结果；不复制厂商配对过滤或增加codec。STOP实板1尾帧过期仍FAIL。
+
 2026-11-13 WS63落实证据：6857f38c正常STOP两角色短测19/19已交付尾帧实际消费，
 仍有15补零/14native错与父链失败，均保留；不是Hi3322/3372硬件或完整WS63验收。
 详stop-tail-policy.md硬件节及379项硬件封存，随后继续同ISO再次START与异常策略。
