@@ -142,3 +142,89 @@ python3 tools/ws63_audio/zero_trace_evidence.py --campaign CAPTURE_DIR \
 软件核对入口default-zero-software-review-r1.json，保留失败/最终SDK、ELF/map/asm/
 hash、两模型、8份旧对象、工具结果与实际argv。先提交软件并冻结证据，再在两
 授权设备运行同配置双角色短测；尚无本版硬件数据，旧六次补零不由本节结案。
+
+## 软件封存纠正与关闭观测镜像等价（5981bb612）
+
+最初default-zero-software-evidence-20261113-r1/index.json包含了仍在写入的freeze标准
+输出：进程内检查后又输出一行，退出后实查3370/3371。首轮硬件driver在预检即
+退出，尚未创建状态receipt、烧录或复位；这不是一次硬件PCM失败。原index、原
+stdout、预检FAIL与default-zero-software-index-recheck-r1.json均保留，没有重写。
+同目录index-r2.json显式取代该索引的完整性入口，收录原失败与已结束文件，
+verification-r2.json及重新检查均4526/4526。它证明列举文件哈希，不等于硬件验收。
+原因与证据在default-zero-index-correction-r1.json。后续只在写入进程终止后封存，
+不把仍打开的stdout、receipt或当前索引本身收进自己的files。
+
+当前源码另建两角色空ISO与关闭观测PCM，均构建成功、manifest完整性通过：
+
+| 镜像 | node1签名SHA-256 | node2签名SHA-256 |
+|---|---|---|
+| 空ISO | 84ff1904b64f0e27681b7f7dec62272033167ce138bea170c35cbae3bc29715b | c6fe0a9b8866f7445f923a34b47f18b9ce29c96dd9a98c072809d42f189b5c62 |
+| PCM观测关闭 | 3f97abae05a54201fecc15dc9cbe54333e4e5defeebc8faec74af4304ee824d0 | c674890cbbc660404cdaac8b69118ca26a2e510f593349d756d0d311593871a3 |
+
+空ISO与已测20轮的镜像字节相同，复用原矩阵，不重复同一空ISO实验；见
+default-zero-iso-equivalence-r1.json。关闭观测PCM与先前有六次补零的2fa基线
+字节相同，见default-zero-off-equivalence-r1.json；这只证明固件一致，不能据此
+假定运行中分类图、实际信道或环境一致。开启观测使用上节r2两份签名。原始SDK
+输入、driver命令及构建日志仍在各build-default-zero-{iso-,off-,}node*目录。
+
+## 两角色ON/OFF/ON实板对照（全部终止，原总FAIL保留）
+
+实际顺序为ON G301、ON G305、OFF G301、OFF G305、ON G301、ON G305；同一角色
+是开启/关闭/再开启的重复比较。使用两块授权板，应用烧录+nRESET，未改缓存、
+r1、本地2ms、credit、时隙、载荷或正常协商。每轮完整观察45s，源生成首末实际
+间隔为2989719～3059627us，不是45s持续PCM。源码5981bb612，319项组件输入与
+最终两模型及ON/OFF四SDK逐字节相同。正常分类图可能随轮次变化，未锁定RF信道。
+
+| 模式/轮次 | G/T板号尾号 | 有效回调G/T | 数字消费G/T | 回调后STOP取消G/T | 补零/原生RX错误 |
+|---|---|---:|---:|---:|---:|
+| ON r1 | 301/305 | 302/300 | 295/297 | 7/3 | 0/0 |
+| ON r1 | 305/301 | 300/300 | 294/297 | 6/3 | 0/0 |
+| OFF r1 | 301/305 | 299/300 | 293/297 | 6/3 | 0/0 |
+| OFF r1 | 305/301 | 300/300 | 294/297 | 6/3 | 0/0 |
+| ON r2 | 301/305 | 300/300 | 294/297 | 6/3 | 0/0 |
+| ON r2 | 305/301 | 300/300 | 294/297 | 6/3 | 0/0 |
+
+合计3601正式有效回调（1152320B）、3546数字消费、55回调后STOP取消；内容错误、
+重复、ISR应用回调、提交拒绝均0。3631次已接受TX全部programmed/returned/collected，
+最终queued/inflight/done0、credit2及公开池0。原生RX入队3631=服务已停止丢弃30+
+推送并正式回调3601，后者=消费3546+STOP取消55；这是分层计数对账，不是完整
+跨端逐包捕获或稳态交付率证明。TX仍UNCONFIRMED，不能由回收或计数闭合改判空口成功。
+
+六轮各自首事件身份、effective/live图、首8事件、完整reservation、运行切换/
+readback和正常RELEASE通过。ON四轮的ZERO_DEFAULT_SCOPE/parent/stream/RX epoch
+绑定及退休后导出结构完整，overflow/invalid/saturated均0；history_overwrites是
+16条滚动历史的正常替换，不当成观察溢出。OFF两轮没有该观测，明确NOT_ENABLED。
+Host实测峰3368～3748/8192B；这是有限路径水位，不是IRQ/ROM/安全/异常完整上界。
+
+本轮没有一次实际补零，故没有实板ZERO_ROW正例，也没有实板逐次因果结案。两种
+固件均未复现，不能把零错误归功于观察代码，不能据此证明没有观察扰动，或追认
+旧六次补零已修复。分类图/无线环境/时序均可能不同；没有错误事件实际信道，
+不推断坏信道、CRC/MIC或共同干扰。主机正例不能代替真实补零事件覆盖。当前
+CONSUME_RETURN/RECEIVE_CACHE仍samples0，不支持校准端到端时延或100ms结论。
+
+全部control-result.json仍为原FAIL，control_campaign按自身契约退出1；没有采集
+异常且均完整观察至deadline。map/pcm/zero独立工具退出0只证明各自观测/审查，
+不覆盖原pcm_tx_success及其余旧语义判据，更不构成PCM/M5总PASS。汇总辅助脚本
+r1误要求原控制退出0，r2又直接比较含整数key的Python对象与JSON；两次分析失败
+脚本/日志均保留。r3按原FAIL退出契约并规范化JSON后，逐轮只读重放与原结果相同，
+未改固件、原UART、旧判据或原JSON，也未为这些汇总错误重新操作设备。
+
+证据入口：default-zero-hardware-review-r3.json及default-zero-hardware-evidence-
+20261113-r1/index.json（verification.json只核对列举文件哈希）。每个control-default-
+zero[-off]-g{301,305}-20261113-r*目录保存driver.py、原UART/control、三类独立结果；
+receipt和flash metadata保存实际串号、镜像、复位及命令。复现只读分析：
+
+```sh
+python3 tools/ws63_audio/channel_map_evidence.py CAPTURE_DIR
+python3 tools/ws63_audio/pcm_review.py CAPTURE_DIR
+# 仅ON版使用；OFF不能伪造ZERO_SCOPE或当作该观测通过。
+python3 tools/ws63_audio/zero_trace_evidence.py --campaign CAPTURE_DIR
+python3 tools/ws63_audio/verify_evidence.py index \
+  artifacts/ws63-audio/default-zero-hardware-evidence-20261113-r1/index.json
+```
+
+上述命令不访问设备。重放硬件需用receipt中的serial_flash/control_campaign命令，
+它们会烧录/复位；不能覆盖已有输出目录。有限对照至此收束，不等待自然补零复现
+作为长期前置阻塞。后续在正常协议、安全、启停/恢复实验中复用有界观测，实际
+出现补零时再逐次对native/Host/正式回调/后到证据；未证实原因仍UNKNOWN。继续
+正常native0x25/0x26实际安装、运行期AUTO、完整SLE与原M0～M5，不调整本阶段参数。

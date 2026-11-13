@@ -3316,3 +3316,18 @@ zero对象完全一致。node1-r1缺callback_at声明的编译失败保留并补
 未烧录该失败。SRAM可写+9752B、Flash代码只读+5426B，selected OPEN2816不变，
 非整机/栈/IRQ界。先冻结提交，再两板同配置交换角色逐帧取证，旧六补零与完整
 M0～M5/AUTO/安全/恢复/长测保持未完成。详default-zero-observation.md。
+
+5981bb612接续：全部软件证据先封存，原索引误纳仍写stdout造成3370/3371，首个
+硬件driver仅预检退出，无烧录/复位；原FAIL保留，index-r2纠正后4526/4526。当前
+同源空ISO与20轮矩阵签名字节相同，关闭观测PCM也与2fa原320B签名字节相同，
+四新SDK通过。随后ON/OFF/ON各两角色六轮均安全终止、首8/live map与资源账通过。
+3601有效正式回调、3546数字消费、55回调后STOP取消；另30服务停止丢弃，3631TX
+安全退休/credit对账。无补零/native RX错误/内容/重复/ISR回调错误，原总FAIL及
+TX UNCONFIRMED不变；源实际首末2.990～3.060s，观察45s不能当持续媒体。开启
+观测结构通过但没有实板补零正例，旧六次与空口原因仍未结案；有限重复不证明
+无观察扰动、99.9%或校准E2E。汇总辅助脚本两次契约/JSON比较错误保留，r3只读
+重放成功，不为汇总错误重跑硬件。硬件证据及明确未测边界见default-zero-
+observation.md、default-zero-hardware-review-r3.json和hardware-evidence索引。
+本小里程碑收束，继续正常native0x25/0x26安装/readback、AUTO、安全/恢复/普通
+SLE及全M0～M5；后续实验可沿用有界补零观测，不把自然复现作为新的长期屏障。
+未改变缓存/r1/2ms/credit/无线时隙；低时延新版目标仍有效，60ms只作对照。
