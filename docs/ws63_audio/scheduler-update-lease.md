@@ -122,3 +122,65 @@ nRESET，control_campaign.py 会复位两板；当前软件提交前没有新烧
 没有持有/发布新租约，这些回归仍不能证明实板 future 分支正确。真正有效事件
 配置/PHY 安装与读回、活跃旧引用/nonce/RX/TX fence、唯一 service/planner 注册及
 业务 AUTO 仍待实现。完整安全、恢复、普通 SLE、校准 E2E 与长测继续未完成。
+
+## 烧录前封存索引纠正
+
+软件提交为 0ea9d426301011d1dfdb6b931a9c0022995d6874。首次 release-binding 预检
+发现软件 freeze 的 glob 纳入了仍在写入的自身 stdout，原 index.json 实际重放为
+12950/12951；因此该预检停止，没有操作设备。原索引、失败核对 JSON 及最终
+stdout 保留，仅对已结束的该 stdout 更新哈希形成 index-r2.json，12951/12951。
+固件/源文件/测试结果均未修改或重标。iob-schedule-lease-release-binding-r1.json
+使用修正索引，将全部 327 项已提交组件字节绑定到最终 r3 产物，才开始烧录。
+后续硬件封存明确排除正在写的自身 stdout，不将这一辅助索引问题算硬件故障。
+
+## 当前提交的默认实板回归
+
+在 release-binding 校验后，依次 empty ISO 两角色 → PCM 两角色 → 普通 SSAP 两角色，
+六轮工具均正常退出；每轮烧录/复位元数据与对应签名镜像 SHA 匹配。没有打断已有
+进程，没有在缺少前轮安全退休证据时继续复位。各轮完整捕获 45s，源实际首末时长
+另列，绝不当持续 45s PCM。源码均为 0ea9d426，不将未提交文档或原 dirty base 当
+另一个固件版本；所有六个 SDK 的 327 项组件字节与 release-binding 一致。
+
+| 当前候选轮次 | 原结果 | 实际范围 |
+|---|---|---|
+| 空 ISO G301/T305 | PASS | 每端107次事件；首8/live/身份/effective、完整reservation/readback及STOP/RELEASE资源检查PASS |
+| 空 ISO G305/T301 | PASS | 每端107次事件，同样严格检查PASS |
+| PCM G301/T305 | FAIL保留 | G收到302/消费295、T收到300/消费297；源G300帧2.989759s、T307帧3.059690s |
+| PCM G305/T301 | FAIL保留 | G收到299/消费293、T收到300/消费297；源G300帧2.989861s、T304帧3.029945s |
+| 普通 SSAP G301/T305 | PASS | 普通连接、服务发现、方法/属性/事件/配置交互基础冒烟，未启ISO |
+| 普通 SSAP G305/T301 | PASS | 同样基础冒烟，非完整普通SLE验收 |
+
+所有四个 ISO/PCM 采集的原 READY plan 检查和独立首8/live观察均通过，无 known map
+边界重叠/readback fault。当前两轮空ISO合计428事件，不冒充当前固件各10轮矩阵。
+先前2fa候选的20轮矩阵完整性重新核对1240/1240，结果/版本保留，不重跑同源旧轮。
+原 ea9 单轮仍无首事件证据，不能用本次同图样本补成其根因证明或改写原FAIL。
+
+PCM仅明文320B/10ms/60ms。合计1211次实际生成/提交、1201正式有效回调（384320B）、
+1182数字消费；10帧服务STOP丢弃，19帧回调后STOP取消。以上计数闭合，不能扩展成
+逐帧因果证明或稳态99.9%交付率。内容错误/重复/ISR应用回调/补零/native RX错误均0。
+1211 TX安全退休、credit返还，四条ledger均free2、queued/inflight/done0，无未回收
+RX队列。四板Host实测peak3368/8192B，是短测工程余量，不是全路径上界。
+
+全部1211 TX仍UNCONFIRMED；safe retirement不证明空口成功或对端交付。两原PCM
+总FAIL保持，pcm_tx_success及既有报告顺序/源语义旧检查的失败与独立v2/actual-time1
+审查分列；没有只改验收器让当前轮通过。数字消费仍unverified、校准E2E未证明，
+没有用本地接收→消费代替源生成→消费。未启default-zero专用观测，因此没有新的
+补零正例/历史六补零归因结论，也不能用这几轮无错误证明无线异常已解决。
+
+实际命令、flash/reset/image SHA、两端原UART、原control-result及独立重放：
+- iob-schedule-lease-{iso,pcm320,ssap}-hardware-g{301,305}-20261113-r1.json。
+- control-iob-schedule-lease-{iso,pcm320,ssap}-g{301,305}-20261113-r1/。
+- iob-schedule-lease-hardware-review-r1.json（原结果只读重放及6份manifest校验）。
+- iob-schedule-lease-hardware-evidence-20261113-r1/index.json（原始证据及编排脚本）。
+
+复现使用六SDK清单的argv，serial_flash.py SERIAL BUILD NEW_DIR --entry ws63-audio
+--baud 460800；随后control_campaign.py NEW --node1-build G_BUILD --node2-build T_BUILD
+--client-serial G_SERIAL --seconds 45 --full-window。实际CLI各参数是独立token；完整
+可执行argv保存在每份receipt/campaign，避免从本文换行误拷。flash与campaign会
+覆盖应用/复位设备；独立channel_map_evidence/pcm_review/verify_evidence不操作设备。
+
+默认future lease API仍未注册，所以本组只能验证共享end/gate/reaper的默认兼容性，
+**不能证明持有/发布新租约的实板分支、0x25/26实际配置生效或AUTO**。接续必须完成
+活跃旧引用fence、实际配置/PHY安装与readback、时间轴/安全连续性及唯一service/
+planner接入；安全/恢复/普通SLE完整集、1h/24h和M5次数门槛全部仍ACTIVE。旧FAIL、
+原M0～M5、新版低时延目标和本阶段参数冻结规则保持。

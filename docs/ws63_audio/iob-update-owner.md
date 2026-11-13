@@ -496,3 +496,8 @@ audio_iob_update_ops.arm/readback/retired，更不能用一次no-op调度实验�
 详 [scheduler-update-lease.md](scheduler-update-lease.md)。该阶段保留同一 map/父/安全
 复核，最终419/420模型、135工具和6SDK通过；private future租约尚无真机正例，
 默认未注册，活跃旧引用fence和完整有效配置安装仍是后续工作。
+
+0ea9d426默认回归现已完成：空ISO/基础SSAP两角色原PASS，PCM两角色原FAIL保留；
+1201正式回调/1182消费/19回调后STOP取消，另10服务STOP丢弃，1211TX安全退休、
+UNCONFIRMED不变。首8live/整区间/资源检查通过，无新的future-lease实板正例。
+索引预检纠正、原始证据/命令及完整未测边界见scheduler-update-lease.md末节。

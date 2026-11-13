@@ -396,3 +396,14 @@ WCET界。先封存提交再两角色空ISO→320B/10ms PCM→基础SSAP。默�
 不能算实板future更新或AUTO通过。详scheduler-update-lease.md；旧map20轮及ea9
 FAIL保留，不改cache/r1/2ms/credit/时隙。活跃旧引用fence/真实安装/readback/service/
 planner和完整M0～M5继续ACTIVE，硬件及实时上界未通过项保持未完成。
+
+0ea9d426软件先提交、327已提交输入绑定后完成6轮默认实板回归：两角色空ISO原
+控制/严格首8live/完整reservation/readback/资源PASS，428事件；两角色PCM1201
+正式有效回调/1182消费/19回调后STOP取消，另10服务STOP丢弃，1211 TX安全退休/
+credit归还。内容/重复/ISR/zero/native错误0，源实际首末2.989759～3.059690s，不是
+45s持续PCM。原PCM总FAIL、TX UNCONFIRMED、校准E2E未证明保持。普通SSAP两角色
+基础冒烟原PASS及独立重放成立，非完整SLE。新lease默认未注册，不能算future
+发布/AUTO或运行中旧引用fence硬件通过。软件原freeze纳活stdout的单文件索引
+不符由烧录前预检拦截，原FAIL保留；index-r2终态12951/12951后才操作设备。详
+scheduler-update-lease.md、hardware-review及hardware-evidence索引；旧map20矩阵
+1240/1240复核、不替当前各10轮；ea9原缺证FAIL不结案。所有M0～M5未测边界继续。
