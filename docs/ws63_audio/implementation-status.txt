@@ -429,3 +429,13 @@ native RX错误0；原PCM总FAIL、TX UNCONFIRMED及未校准E2E保持，源实�
 普通SSAP两角色原PASS仅基础冒烟。独立重放/镜像hash及原始数据见native-event-
 retirement.md、hardware-review/索引。下一直接组合数据引用fence、真实有效
 事件配置/PHY安装和readback/service/planner；完整M0～M5/AUTO目标不缩小。
+
+10f008cd接续：原20轮map矩阵/最新默认首图只读复核通过，不重做已完成项。
+当前独占TX drain真正接入正常STOP，QUEUED取消、INFLIGHT/DONE真实退休并Host
+take后才FREE；序号/Host/池代次隔离，与未来UPDATE互斥，STOP介入禁止UPDATE
+恢复。慢回调跨原2秒截止不报成功，超时保留资源，retire清理同一token。TX仍
+UNCONFIRMED；不改cache/r1/2ms/credit/slot。最终421/422 ASan+UBSan、832工具、
+六默认+一high编译SDK及330同源输入通过；原新增断言/旧工具fixture失败保留。
+PCM组件SRAM+108B，默认OPEN2816B，不是整机/全栈/WCET界。详native-tx-drain.md
+及软件review；先封存提交再两角色空ISO/320B PCM/基础SSAP。UPDATE helper未注册，
+真实配置/PHY安装/readback、RX/重组/应用fence、AUTO及完整M0～M5继续ACTIVE。

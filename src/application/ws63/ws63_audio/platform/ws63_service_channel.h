@@ -272,6 +272,8 @@ typedef struct {
      * Valid only after close succeeds; not a second resource owner. */
     ws63_native_tx_stats tx_final;
     uint8_t tx_final_valid;
+    ws63_native_tx_drain tx_drain;
+    uint8_t tx_drain_held;
     /* First four collected completions of the latest successful source START.
      * Metadata only, owned by this serialized task; no payload/IRQ references.
      * Keep outside tx_stats to avoid multiplying copies in pool snapshots. */

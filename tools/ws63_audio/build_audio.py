@@ -19,6 +19,7 @@ from commissioning import linked_policy, linked_open_lead
 from startup import linked_startup
 from audit_timer import owned_timer_edges
 from rx_event_evidence import native_event_fence_link,linked_rx_events,linked_rx_copy
+from tx_drain_evidence import linked as linked_tx_drain
 from pcm_profile import EVENT_PROFILES,service_timing_policy,service_duration_ms
 
 
@@ -1503,6 +1504,8 @@ def main():
         (out/'config-link-audit.json').write_text(json.dumps(audit_config_link(disassembly,a.pcm_1440_session,not a.repair_probe,a.service_channel),indent=2)+'\n')
         if not a.repair_probe:
             (out/'event-fence-link-audit.json').write_text(json.dumps(native_event_fence_link(disassembly,a.pcm_1440_session),indent=2)+'\n')
+    if a.service_channel:
+        (out/'tx-drain-link-audit.json').write_text(json.dumps(linked_tx_drain(disassembly),indent=2)+'\n')
     if not a.repair_probe:
         (out/'host-link-audit.json').write_text(json.dumps(audit_host_link(nm,disassembly,bool(a.control_node)),indent=2)+'\n')
         (out/'llcp-link-audit.json').write_text(json.dumps(audit_llcp_link(disassembly,secure=a.pcm_secure,build=out,workspace=a.service_channel),indent=2)+'\n')
@@ -1558,6 +1561,7 @@ def main():
         'status':'M0 integration candidate; normal SSAP/ISO/backend incomplete; NOT an accepted audio release',
         'repository':provenance,'control_node':a.control_node,'llcp_binding_audit':bool(a.control_node),
         'service_channel_audit':a.service_channel,
+        'native_tx_drain_version':1 if a.service_channel else 0,
         'radio_business_review_version':(4 if a.pcm_receive_budget else 3) if a.service_channel else 0,
         'iob_parameter_exchange_version':1 if a.iob_parameters else 0,
         'iob_parameter_runtime_owner_version':1 if a.iob_parameters else 0,

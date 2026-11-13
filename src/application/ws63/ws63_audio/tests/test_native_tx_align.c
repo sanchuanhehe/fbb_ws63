@@ -115,6 +115,15 @@ int main(void)
         large_result.result==AUDIO_E_TX_UNCONFIRMED);
     retired_close();clean();programmed_length=320;
 #endif
+    /* Secure path must retain the token on a changed MIC/security state. */
+    live=present=1;mic=1;g_em_gle_tx_buff_data_offset=512;g_em_gle_tx_buff_data_size=330;
+    assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
+    ws63_native_tx_drain drain;
+    mic=0;assert(ws63_native_tx_drain_begin(1,11,WS63_TX_DRAIN_UPDATE,&drain)==AUDIO_E_SECURITY);
+    mic=1;assert(ws63_native_tx_drain_begin(1,11,WS63_TX_DRAIN_UPDATE,&drain)==AUDIO_OK);
+    mic=0;assert(ws63_native_tx_drain_end(&drain,1)==AUDIO_E_SECURITY);
+    assert(ws63_native_tx_close(1,11)==AUDIO_E_BUSY);
+    assert(ws63_native_tx_drain_end(&drain,0)==AUDIO_OK);retired_close();clean();mic=1;
     ws63_pcm_layout_report();assert(strstr(output,"PCM_TX_ALIGN_SCOPE alignment=4"));
     assert(strstr(output,"offset=516 pd_offset=516"));
     puts("TX align4 ownership/rollback/capacity: models only, not RF or cipher proof");return 0;

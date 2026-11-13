@@ -9,6 +9,7 @@ static uint8_t env[368],lm[128],nodes[2][32],aux[2][32],buffers[2][8];
 static unsigned depth,irq,live=1,present=1,mic,allocated[2],buffer_used[2],alloc_calls,free_calls,buf_free_calls;
 static unsigned security_loss_at;
 static unsigned failed_at,retire_at,programs,fallback,foreign,errors,legacy_queue;
+static unsigned lookup_mode;
 #ifdef WS63_AUDIO_PCM_TX_CHECKED_COPY
 /* Model of the checked API, NOT execution of ROM/libc or EM bus semantics. */
 static unsigned copy_calls,copy_fail;
@@ -50,8 +51,8 @@ uint64_t evt_task_gle_iob_get_base(uint16_t h,unsigned rx) { assert(h==1 && !rx 
 int ws63_native_iob_tx_live(uint16_t h,uint32_t g) { return live && present && h==1 && g==11; }
 void ws63_native_iob_fail(uint16_t h,uint32_t g,audio_result r)
 { assert(h==1 && g==11 && r!=AUDIO_OK);live=0;++errors; }
-void *evt_task_comm_env_get(uint16_t h) { return h==1 && present?env:NULL; }
-void *lm_comm_get_desc_env(uint16_t h) { return h==1 && present?lm:NULL; }
+void *evt_task_comm_env_get(uint16_t h) { return h==1 && present && lookup_mode!=3?(lookup_mode==1?nodes[0]:env):NULL; }
+void *lm_comm_get_desc_env(uint16_t h) { return h==1 && present && lookup_mode!=2?(lookup_mode==4?aux[0]:lm):NULL; }
 int encrypt_is_tx_mic_en(uint16_t h) { assert(h==1);return (int)mic; }
 uint32_t list_size(const void *q) { assert(q==env+240 || q==env+252);return legacy_queue; }
 void *em_alloc_txpd(uint32_t size)
@@ -134,6 +135,82 @@ static void retired_close(void)
     for(unsigned n=0;n<2;n++)assert(!allocated[n] && !buffer_used[n]);
 }
 extern void ws63_native_tx_test_submitted_count(uint32_t);
+extern void ws63_native_tx_test_drain_sequence(uint32_t);
+static void exclusive_drain(void)
+{
+    uint8_t data[320];memset(data,0x63,sizeof(data));native_profile(1);live=present=1;clock_us=100000;
+    assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
+    ws63_native_tx_drain t,other,saved;memset(&saved,0xa5,sizeof(saved));other=saved;
+    assert(ws63_native_tx_drain_begin(2,11,0,&other)==AUDIO_E_STATE && !memcmp(&other,&saved,sizeof(other)));
+    assert(ws63_native_tx_drain_begin(1,12,0,&other)==AUDIO_E_STALE);
+    assert(ws63_native_tx_drain_begin(1,0,0,&other)==AUDIO_E_ARGUMENT);
+    assert(ws63_native_tx_drain_begin(1,11,2,&other)==AUDIO_E_ARGUMENT);
+    assert(ws63_native_tx_drain_begin(1,11,0,NULL)==AUDIO_E_ARGUMENT);
+    void *aliases[]={env,lm,nodes[0],aux[0],buffers[0],ws63_test_em+u16(buffers[0]+4)};
+    for(unsigned i=0;i<sizeof(aliases)/sizeof(aliases[0]);i++)
+        assert(ws63_native_tx_drain_begin(1,11,0,aliases[i])==AUDIO_E_ARGUMENT);
+    tid=99;assert(ws63_native_tx_drain_begin(1,11,0,&other)==AUDIO_E_CONTEXT);tid=15;
+    irq=1;assert(ws63_native_tx_drain_begin(1,11,0,&other)==AUDIO_E_CONTEXT);irq=0;
+    assert(!memcmp(&other,&saved,sizeof(other)));
+    unsigned alloc=alloc_calls,freed=free_calls,bfreed=buf_free_calls;
+    assert(ws63_native_tx_submit(1,11,1,data,320,120000)==AUDIO_OK);program();
+    assert(ws63_native_tx_submit(1,11,2,data,320,120000)==AUDIO_OK);
+    assert(ws63_native_tx_drain_begin(1,11,WS63_TX_DRAIN_UPDATE,&t)==AUDIO_OK);
+    assert(ws63_native_tx_drain_begin(1,11,WS63_TX_DRAIN_STOP,&other)==AUDIO_E_BUSY);
+    assert(!memcmp(&other,&saved,sizeof(other)));
+    assert(ws63_native_tx_drain_quiescent(&t)==AUDIO_E_BUSY);
+    assert(ws63_native_tx_drain_end(&t,0)==AUDIO_E_BUSY);
+    assert(ws63_native_tx_quiescent(1,11)==AUDIO_E_BUSY && ws63_native_tx_resume(1,11)==AUDIO_E_BUSY);
+    assert(ws63_native_tx_close(1,11)==AUDIO_E_BUSY);
+    assert(ws63_native_tx_submit(1,11,3,data,320,120000)==AUDIO_E_STATE);
+    ws63_native_tx_result r;
+    assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.ticket==2 && r.result==AUDIO_E_CANCELLED);
+    assert(ws63_native_tx_drain_quiescent(&t)==AUDIO_E_BUSY);
+    returned(0x80,0x80); /* retirement still does not prove an ACK */
+    assert(ws63_native_tx_drain_quiescent(&t)==AUDIO_E_BUSY);
+    assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.ticket==1 && r.result==AUDIO_E_TX_UNCONFIRMED);
+    ws63_native_tx_stats before,after;ws63_native_tx_stats_get(&before);
+    assert(before.free==2 && before.drain_held && before.drains_started==1 && before.drains_ended==0 && before.drain_collisions==1);
+    assert(free_calls==freed && buf_free_calls==bfreed && alloc_calls==alloc);
+    other=t;other.sequence++;assert(ws63_native_tx_drain_quiescent(&other)==AUDIO_E_STALE);
+    other=t;other.generation++;assert(ws63_native_tx_drain_end(&other,0)==AUDIO_E_STALE);
+    other=t;other.kind=WS63_TX_DRAIN_STOP;assert(ws63_native_tx_drain_quiescent(&other)==AUDIO_E_STALE);
+    tid=99;assert(ws63_native_tx_drain_end(&t,0)==AUDIO_E_CONTEXT);tid=15;
+    irq=1;assert(ws63_native_tx_drain_quiescent(&t)==AUDIO_E_CONTEXT);irq=0;
+    legacy_queue=1;assert(ws63_native_tx_drain_quiescent(&t)==AUDIO_E_BUSY);
+    assert(ws63_native_tx_drain_end(&t,1)==AUDIO_E_BUSY);legacy_queue=0;
+    for(unsigned m=1;m<=4;m++) {lookup_mode=m;
+        assert(ws63_native_tx_drain_quiescent(&t)==(m==1 || m==4?AUDIO_E_STALE:AUDIO_E_BUSY));}
+    lookup_mode=0;assert(ws63_native_tx_drain_quiescent(&t)==AUDIO_OK);
+    mic=1;assert(ws63_native_tx_drain_end(&t,1)==AUDIO_E_SECURITY);mic=0;
+    assert(ws63_native_tx_drain_end(&t,2)==AUDIO_E_ARGUMENT);
+    assert(ws63_native_tx_drain_end(&t,1)==AUDIO_OK);
+    ws63_native_tx_stats_get(&after);
+    assert(!after.paused && !after.drain_held && after.drains_ended==1);
+    assert(after.counter_used==before.counter_used && after.new_packets==before.new_packets &&
+        after.program_groups==before.program_groups && after.collected==before.collected);
+    assert(ws63_native_tx_drain_quiescent(&t)==AUDIO_E_STALE);
+    /* An ordinary STOP invalidates UPDATE's right to resume, not the resources. */
+    assert(ws63_native_tx_drain_begin(1,11,WS63_TX_DRAIN_UPDATE,&other)==AUDIO_OK && other.sequence!=t.sequence);
+    assert(ws63_native_tx_pause(1,11)==AUDIO_OK);
+    assert(ws63_native_tx_drain_end(&other,1)==AUDIO_E_STATE);
+    assert(ws63_native_tx_drain_end(&other,0)==AUDIO_OK);
+    assert(ws63_native_tx_drain_begin(1,11,WS63_TX_DRAIN_UPDATE,&t)==AUDIO_E_STATE);
+    assert(ws63_native_tx_drain_begin(1,11,WS63_TX_DRAIN_STOP,&t)==AUDIO_OK);
+    assert(ws63_native_tx_drain_end(&t,1)==AUDIO_E_STATE);
+    live=present=0;assert(ws63_native_tx_drain_quiescent(&t)==AUDIO_OK);
+    assert(ws63_native_tx_close(1,11)==AUDIO_E_BUSY);
+    assert(ws63_native_tx_drain_end(&t,0)==AUDIO_OK);retired_close();
+    live=present=1;assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
+    assert(ws63_native_tx_drain_begin(1,11,WS63_TX_DRAIN_STOP,&other)==AUDIO_OK && other.sequence!=t.sequence);
+    assert(ws63_native_tx_drain_end(&t,0)==AUDIO_E_STALE);
+    assert(ws63_native_tx_drain_end(&other,0)==AUDIO_OK);retired_close();
+    live=present=1;assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
+    ws63_native_tx_test_drain_sequence(UINT32_MAX);other=saved;
+    assert(ws63_native_tx_drain_begin(1,11,WS63_TX_DRAIN_STOP,&other)==AUDIO_E_RESOURCE && !memcmp(&other,&saved,sizeof(other)));
+    ws63_native_tx_stats_get(&after);assert(!after.drains_started && !after.drain_held && !after.paused);
+    retired_close(); /* test-only exhaustion remains terminal, as in production */
+}
 static void pause_resume(void)
 {
     uint8_t data[320];memset(data,0x63,sizeof(data));
@@ -640,6 +717,7 @@ int main(void)
 #ifdef WS63_AUDIO_PCM_TX_CHECKED_COPY
     checked_copy_cases();
 #endif
+    exclusive_drain();
     assert(!depth && !irq);
     puts("Native TX fixed-pool ownership model PASS; no RF/PCM/ACK claim");return 0;
 }

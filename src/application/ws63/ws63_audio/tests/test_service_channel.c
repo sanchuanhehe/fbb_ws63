@@ -138,6 +138,35 @@ static void open_failure_capture(void)
         assert(ws63_service_channel_unbind(&s)==AUDIO_OK);
     }
 }
+static void stop_completion_deadline(void)
+{
+    for(uint8_t role=0;role<2;role++)for(unsigned late=0;late<2;late++) {
+        static ws63_service_channel s;audio_as_owner o;setup(&s,&o,role,100u+role*2u+late);
+        method(&o,2,0);
+        if(role)assert(ws63_service_channel_event(&s,o.generation,WS63_LLCP_RX,34,&sent,AUDIO_OK)==AUDIO_OK);
+        assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY);
+        if(!role)assert(ws63_service_channel_event(&s,o.generation,WS63_LLCP_TX_ACK,34,NULL,AUDIO_OK)==AUDIO_OK);
+        observed=1;assert(ws63_service_channel_poll(&s)==AUDIO_OK);
+        audio_callbacks cb={.receive=receive,.sent=sent_pcm};assert(ws63_service_channel_media(&s,1,&cb)==AUDIO_OK);
+        uint8_t req[3]={3,1,2},answer[6];uint16_t n=sizeof(answer);
+        assert(!audio_as_owner_method(&o,o.generation,17,0,req,3,answer,&n));
+        assert(ws63_service_channel_poll(&s)==AUDIO_OK);
+        assert(ws63_service_channel_source_start(&s,1)==AUDIO_OK);
+        uint8_t data[320]={0};assert(ws63_service_channel_submit(&s,1,1,data,320,now+10000)==AUDIO_OK);
+        tx_done=1;method(&o,4,0);uint64_t accepted=now;
+        sent_delay=late?2000000u:1999999u;
+        assert(ws63_service_channel_poll(&s)==(late?AUDIO_E_TIMEOUT:AUDIO_OK));
+        assert(now==accepted+sent_delay && !s.tx_drain_held && !drain_held &&
+            drain_started==1 && drain_ended==1 && drain_callback_blocks==1 && !tx_inflight && !tx_done && tx_paused);
+        if(late)assert(s.fault==AUDIO_E_TIMEOUT && o.inflight && o.channel_fault==AUDIO_E_TIMEOUT);
+        else assert(!s.working && !o.inflight && !o.streaming && o.completed_result==AUDIO_OK);
+        sent_delay=0;parent_alive=0;retired=1;
+        assert(ws63_service_channel_poll(&s)==(late?AUDIO_E_TIMEOUT:AUDIO_E_STATE));
+        assert(!tx_live && s.tx_final_valid && s.tx_final.drains_started==1 &&
+            s.tx_final.drains_ended==1 && !s.tx_final.drain_held);
+        assert(ws63_service_channel_unbind(&s)==AUDIO_OK);
+    }
+}
 int main(void)
 {
     static ws63_service_channel s;audio_as_owner o;
@@ -275,17 +304,21 @@ int main(void)
     assert(audio_periodic_push(&s.rx,1,0,part,sizeof(part),now,now+20000)==AUDIO_OK);
     assert(s.rx.stats.used==1 && s.rx_epoch_active);
     method(&o,4,0);assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY);
+    assert(s.tx_drain_held && drain_held && drain_started==1 && !drain_ended);
     assert(s.rx_totals.epochs==1 && s.rx_totals.accepted==1 && s.rx_totals.cancelled==1 && !s.rx_totals.delivered && !s.rx_epoch_active);
     now+=2000000;assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY && s.fault==AUDIO_E_TIMEOUT);
+    assert(s.tx_drain_held && drain_held && !drain_ended);
     assert(o.inflight && o.associated==3 && o.streaming==3 && tx_live && tx_inflight);
     assert(ws63_service_channel_unbind(&s)==AUDIO_E_BUSY);
     retired=1;tx_done=1;assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY && o.inflight);
     parent_alive=0;assert(ws63_service_channel_poll(&s)==AUDIO_E_TIMEOUT && !o.inflight && !o.associated && !o.streaming);
     assert(o.completed_result==AUDIO_E_TIMEOUT && !tx_live && !s.rx.initialized);
+    assert(!s.tx_drain_held && !drain_held && drain_started==drain_ended);
     assert(s.rx_totals.epochs==1 && s.rx_totals.cancelled==1 && s.rx_totals.high_water==1);
     assert(ws63_service_channel_unbind(&s)==AUDIO_OK);
     radio_delivery();
     proposal_clock_order();
     open_failure_capture();
+    stop_completion_deadline();
     puts("Service consumer boundary models: real owner state, mocked native radio; no hardware claim");return 0;
 }

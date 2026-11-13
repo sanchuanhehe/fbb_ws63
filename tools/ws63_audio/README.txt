@@ -4837,3 +4837,17 @@ Completed-build storage sharing (maintenance, not acceptance):
   bytes/kernel success do not measure reclaimed physical storage. Tests:
   PYTHONPATH=tools/ws63_audio python3 -m unittest test_dedup_builds
   Exact prior runs and evidence-preservation limits: artifact-storage.md.
+
+Exclusive native TX drain (local ownership, not air or PCM acceptance):
+  python3 tools/ws63_audio/tx_drain_evidence.py PCM_CAMPAIGN > NEW_REVIEW.json
+  Python3 only; verifies existing build manifests, reset-selected formal PCM
+  UART, pool generation, explicit version1 drain and collected/free accounting.
+  Legacy missing evidence fails. Original control-result stays unchanged.
+  No device access/flash/reset; output is an independent JSON observation.
+  build_audio.py includes real STOP/cleanup instruction-edge checks, not just
+  symbol checks. Existing test_host.py NEW --sanitize --temporary-build
+  [--pool-1440] covers the actual fixed pool plus mocked native boundary.
+  PYTHONPATH=tools/ws63_audio python3 -m unittest test_tx_drain_evidence
+  Exact ownership/cancellation/security/deadline limits, evidence and unfinished
+  real runtime-update work: docs/ws63_audio/native-tx-drain.md. Existing
+  serial_flash/control_campaign remain the burn/reset tools and change devices.

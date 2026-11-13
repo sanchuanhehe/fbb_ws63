@@ -66,6 +66,8 @@ static struct {
     uint8_t *env,*lm;
     uint16_t handle,maximum;
     uint32_t generation;
+    uint32_t drain_sequence;
+    uint8_t drain_held,drain_kind,drain_stop;
     uint64_t order,not_before,producer_us;
     uint32_t producer_group_ticks;
     uint16_t producer_events;
@@ -76,9 +78,11 @@ static struct {
     slot slots[WS63_TX_CREDITS];
     ws63_native_tx_stats stats;
 } path;
+static uint32_t drain_serial;
 #ifdef WS63_AUDIO_NATIVE_TEST
 /* Counter-wrap model injection; absent from every device build. */
 void ws63_native_tx_test_submitted_count(uint32_t value) { path.stats.submitted=value; }
+void ws63_native_tx_test_drain_sequence(uint32_t value) { drain_serial=value; }
 #endif
 static uint16_t u16(const volatile uint8_t *p) { return (uint16_t)(p[0]|((uint16_t)p[1]<<8)); }
 static uint32_t u32(const uint8_t *p) { return u16(p)|((uint32_t)u16(p+2)<<16); }
@@ -137,22 +141,100 @@ static int empty(void)
 audio_result ws63_native_tx_pause(uint16_t h,uint32_t gen)
 {
     unsigned k=osal_irq_lock();audio_result r=access(h,gen);
-    if(r==AUDIO_OK) { path.paused=1;cancel_queued(); }
+    if(r==AUDIO_OK) {
+        if(path.drain_held && path.drain_kind==WS63_TX_DRAIN_UPDATE)path.drain_stop=1;
+        path.paused=1;cancel_queued();
+    }
     osal_irq_restore(k);return r;
 }
 audio_result ws63_native_tx_quiescent(uint16_t h,uint32_t gen)
 {
     unsigned k=osal_irq_lock();audio_result r=access(h,gen);
-    if(r==AUDIO_OK)r=!path.paused?AUDIO_E_STATE:empty()?AUDIO_OK:AUDIO_E_BUSY;
+    if(r==AUDIO_OK)r=!path.paused?AUDIO_E_STATE:path.drain_held?AUDIO_E_BUSY:empty()?AUDIO_OK:AUDIO_E_BUSY;
     osal_irq_restore(k);return r;
 }
 audio_result ws63_native_tx_resume(uint16_t h,uint32_t gen)
 {
     unsigned k=osal_irq_lock();audio_result r=access(h,gen);
+    if(r==AUDIO_OK && path.drain_held)r=AUDIO_E_BUSY;
     if(r==AUDIO_OK && (!path.paused || !live()))r=AUDIO_E_STATE;
     if(r==AUDIO_OK && !empty())r=AUDIO_E_BUSY;
     if(r==AUDIO_OK && !security_ok(path.env,h,gen))r=AUDIO_E_SECURITY;
     if(r==AUDIO_OK)path.paused=0;
+    osal_irq_restore(k);return r;
+}
+static int overlaps(const void *a,size_t an,const void *b,size_t bn)
+{ uintptr_t x=(uintptr_t)a,y=(uintptr_t)b;return x<=y?y-x<an:x-y<bn; }
+static int drain_output(const void *p,size_t n)
+{
+    if(overlaps(p,n,&path,sizeof(path)) || (path.env && overlaps(p,n,path.env,368)) ||
+       (path.lm && overlaps(p,n,path.lm,128)))return 0;
+    for(unsigned i=0;i<WS63_TX_CREDITS;i++) {
+        const slot *s=&path.slots[i];
+        if((s->node && overlaps(p,n,s->node,32)) || (s->aux && overlaps(p,n,s->aux,32)) ||
+           (s->buffer && overlaps(p,n,s->buffer,8)) ||
+           (s->capacity && overlaps(p,n,(const void *)(EM_BASE+s->offset),s->capacity)))return 0;
+    }
+    return 1;
+}
+static audio_result drain_access(const ws63_native_tx_drain *t)
+{
+    if(osal_in_interrupt() || (path.active && path.owner!=osal_get_current_tid()))return AUDIO_E_CONTEXT;
+    if(!t || !t->generation || !t->sequence || t->kind>WS63_TX_DRAIN_UPDATE)return AUDIO_E_ARGUMENT;
+    if(!path.active || !path.drain_held || t->generation!=path.generation || t->handle!=path.handle ||
+       t->sequence!=path.drain_sequence || t->kind!=path.drain_kind)return AUDIO_E_STALE;
+    return AUDIO_OK;
+}
+static audio_result drain_quiet(void)
+{
+    if(!path.paused)return AUDIO_E_STATE;
+    if(!empty())return AUDIO_E_BUSY;
+    void *e=evt_task_comm_env_get(path.handle),*lm=lm_comm_get_desc_env(path.handle);
+    if((e && e!=path.env) || (lm && lm!=path.lm))return AUDIO_E_STALE;
+    if(!e && !lm)return AUDIO_OK;
+    if(!e || !lm)return AUDIO_E_BUSY;
+    return list_size(path.env+240) || list_size(path.env+252)?AUDIO_E_BUSY:AUDIO_OK;
+}
+audio_result ws63_native_tx_drain_begin(uint16_t h,uint32_t gen,unsigned kind,ws63_native_tx_drain *out)
+{
+    if(!out || kind>WS63_TX_DRAIN_UPDATE)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();audio_result r=access(h,gen);
+    if(r==AUDIO_OK && !drain_output(out,sizeof(*out)))r=AUDIO_E_ARGUMENT;
+    if(r==AUDIO_OK && path.drain_held) {
+        if(path.stats.drain_collisions!=UINT32_MAX)++path.stats.drain_collisions;
+        r=AUDIO_E_BUSY;
+    }
+    if(r==AUDIO_OK && (drain_serial==UINT32_MAX || path.stats.drains_started==UINT32_MAX))r=AUDIO_E_RESOURCE;
+    if(r==AUDIO_OK && kind==WS63_TX_DRAIN_UPDATE) {
+        if(path.paused || !live())r=AUDIO_E_STATE;
+        else if(!security_ok(path.env,h,gen))r=AUDIO_E_SECURITY;
+    }
+    if(r==AUDIO_OK) {
+        path.drain_sequence=++drain_serial;path.drain_held=1;path.drain_kind=(uint8_t)kind;path.drain_stop=0;
+        path.paused=1;cancel_queued();++path.stats.drains_started;
+        *out=(ws63_native_tx_drain){.generation=gen,.sequence=path.drain_sequence,.handle=h,.kind=(uint8_t)kind};
+    }
+    osal_irq_restore(k);return r;
+}
+audio_result ws63_native_tx_drain_quiescent(const ws63_native_tx_drain *token)
+{
+    unsigned k=osal_irq_lock();audio_result r=drain_access(token);
+    if(r==AUDIO_OK)r=drain_quiet();
+    osal_irq_restore(k);return r;
+}
+audio_result ws63_native_tx_drain_end(const ws63_native_tx_drain *token,int resume)
+{
+    if(resume!=0 && resume!=1)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();audio_result r=drain_access(token);
+    if(r==AUDIO_OK && !empty())r=AUDIO_E_BUSY;
+    if(r==AUDIO_OK && resume) {
+        if(path.drain_kind!=WS63_TX_DRAIN_UPDATE || path.drain_stop || !live())r=AUDIO_E_STATE;
+        else if(!security_ok(path.env,path.handle,path.generation))r=AUDIO_E_SECURITY;
+        else r=drain_quiet();
+    }
+    if(r==AUDIO_OK) {
+        path.paused=(uint8_t)!resume;path.drain_held=0;++path.stats.drains_ended;
+    }
     osal_irq_restore(k);return r;
 }
 static void release_resources(void)
@@ -658,6 +740,7 @@ audio_result ws63_native_tx_take(uint16_t h,uint32_t gen,ws63_native_tx_result *
 audio_result ws63_native_tx_close(uint16_t h,uint32_t gen)
 {
     unsigned k=osal_irq_lock();audio_result r=access(h,gen);
+    if(r==AUDIO_OK && path.drain_held)r=AUDIO_E_BUSY;
     if(r==AUDIO_OK) {
         cancel_pending();
         if(evt_task_comm_env_get(h) || lm_comm_get_desc_env(h)) r=AUDIO_E_BUSY;
@@ -673,6 +756,7 @@ void ws63_native_tx_stats_get(ws63_native_tx_stats *out)
     if(!out) return;
     unsigned k=osal_irq_lock();*out=path.stats;
     out->paused=path.paused;
+    out->drain_held=path.drain_held;
     out->descriptor_base=path.descriptor_base;out->wire_base=path.wire_base;
     out->counter_used=path.counter_used;out->new_packets=path.new_packets;
     for(unsigned n=0;n<WS63_TX_CREDITS;n++) {

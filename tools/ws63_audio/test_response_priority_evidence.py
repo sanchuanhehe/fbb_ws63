@@ -34,7 +34,7 @@ class ResponsePriority(unittest.TestCase):
     def test_actual_campaign_projection_retains_policy_before_any_device_use(self):
         # Execute the actual main up to admission with synthetic build files.
         # No import/construction of Session and no device-capable globals.
-        from pcm_profile import source_lead
+        from pcm_profile import source_lead,coordinator_revisions
         tree=ast.parse(Path(__file__).with_name('control_campaign.py').read_text())
         entry=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='main')
         class AdmissionReached(Exception):pass
@@ -46,12 +46,14 @@ class ResponsePriority(unittest.TestCase):
                     m=dict(profile(),control_node=n,files={'ws63-audio-sign.bin':{'sha256':hashlib.sha256(image).hexdigest()}})
                     if version is None:m.pop('pcm_response_priority_version')
                     else:m['pcm_response_priority_version']=version
+                    if version is not None:m['native_tx_drain_version']=version
                     (b/'manifest.json').write_text(json.dumps(m))
                 def observe(expected,**kwargs):
                     self.assertEqual([b.get('pcm_response_priority_version') for b in expected.values()],[version or 0]*2)
+                    self.assertEqual([b.get('native_tx_drain_version') for b in expected.values()],[version or 0]*2)
                     raise AdmissionReached()
                 ns=dict(argparse=argparse,Path=Path,json=json,hashlib=hashlib,source_lead=source_lead,
-                    fault_reset_request=lambda *args:(None,None),campaign_profile=observe)
+                    fault_reset_request=lambda *args:(None,None),campaign_profile=observe,coordinator_revisions=coordinator_revisions)
                 exec(compile(ast.Module(body=[entry],type_ignores=[]),'<actual-control-campaign-main>','exec'),ns)
                 argv=['campaign','fixture','--node1-build',str(builds[0]),'--node2-build',str(builds[1])]
                 with patch.object(sys,'argv',argv),self.assertRaises(AdmissionReached):ns['main']()

@@ -986,6 +986,14 @@ static audio_result tx_completions(ws63_service_channel *s,uint16_t *collected)
     }
     return AUDIO_OK;
 }
+static __attribute__((noinline)) audio_result tx_drain_finish(ws63_service_channel *s)
+{
+    audio_result r=tx_completions(s,NULL);if(r!=AUDIO_OK)return r;
+    r=ws63_native_tx_drain_quiescent(&s->tx_drain);if(r!=AUDIO_OK)return r;
+    r=ws63_native_tx_drain_end(&s->tx_drain,0);
+    if(r==AUDIO_OK)s->tx_drain_held=0;
+    return r;
+}
 audio_result ws63_service_channel_collect_tx(ws63_service_channel *s,uint32_t generation,uint16_t *collected)
 {
     if(!collected)return AUDIO_E_ARGUMENT;
@@ -1124,6 +1132,10 @@ static audio_result retire(ws63_service_channel *s)
     }
     if(s->native.native_retired && s->tx_open) {
         audio_result completed=tx_completions(s,NULL);if(completed!=AUDIO_OK)return completed;
+        if(s->tx_drain_held) {
+            audio_result drained=tx_drain_finish(s);
+            if(drained!=AUDIO_OK)return drained==AUDIO_E_BUSY?drained:fail(s,drained);
+        }
         ws63_native_tx_stats_get(&s->tx_final);
         audio_result r=ws63_native_tx_close(s->native.handle,s->generation);
         if(r==AUDIO_E_BUSY)return AUDIO_E_BUSY;
@@ -1200,19 +1212,30 @@ static __attribute__((noinline)) audio_result work_media(ws63_service_channel *s
         s->radio_losses=status.losses;s->radio_recovered=status.recovered;s->radio_lost=0;
         s->rx_epoch_active=1;s->receiving=1;
     } else {
+        uint64_t entered=uapi_tcxo_get_us();
         if(s->work.mask&2u) {
             s->receiving=0;
             if(s->rx.initialized && rx_stop(s)!=AUDIO_OK)return fail(s,AUDIO_E_BUSY);
         }
         if(s->work.mask&1u) {
-            s->transmitting=0;r=ws63_native_tx_pause(s->native.handle,s->generation);
-            if(r!=AUDIO_OK)return fail(s,r);
+            s->transmitting=0;
+            if(!s->tx_drain_held) {
+                r=ws63_native_tx_pause(s->native.handle,s->generation);
+                if(r==AUDIO_OK)r=ws63_native_tx_drain_begin(s->native.handle,s->generation,WS63_TX_DRAIN_STOP,&s->tx_drain);
+                if(r==AUDIO_E_BUSY)return r;
+                if(r!=AUDIO_OK)return fail(s,r);
+                s->tx_drain_held=1;
+            }
             WS63_HOST_STAGE(WS63_STAGE_TX_COMPLETION);
-            r=tx_completions(s,NULL);if(r!=AUDIO_OK)return r;
-            r=ws63_native_tx_quiescent(s->native.handle,s->generation);
+            r=tx_drain_finish(s);
             if(r==AUDIO_E_BUSY)return r;
             if(r!=AUDIO_OK)return fail(s,r);
         }
+        /* Completion callbacks can consume wall time. Use a fresh clock before
+         * reporting STOP success, never the poll's pre-callback timestamp. */
+        uint64_t ended=uapi_tcxo_get_us();
+        if(!entered || !ended || ended<entered)return fail(s,AUDIO_E_DATA);
+        if(ended>=s->deadline_us)return fail(s,AUDIO_E_TIMEOUT);
     }
     r=audio_as_owner_channel_finish(s->owner,s->generation,s->work.epoch,AUDIO_OK);
     if(r!=AUDIO_OK)return fail(s,r);

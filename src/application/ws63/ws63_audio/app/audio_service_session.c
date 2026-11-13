@@ -1311,6 +1311,8 @@ static __attribute__((noinline)) void tx_ledger_report(void)
         channel.generation,channel.tx_final_valid,s->submitted,s->programmed,s->returned,s->cancelled,
         s->expired,s->security,s->collected,s->free,s->queued,s->inflight,s->completed,
         s->raw[0],s->raw[1],s->raw[2],s->raw[3],s->last_status8,s->last_status10,osal_in_interrupt());
+    osal_printk("[AUDIOPCM] TX_DRAIN_SCOPE version=1 generation=%u started=%u ended=%u collisions=%u held=%u irq=%d\r\n",
+        channel.generation,s->drains_started,s->drains_ended,s->drain_collisions,s->drain_held,osal_in_interrupt());
     osal_printk("[AUDIOPCM] TX_COUNTER_SCOPE generation=%u groups=%u quota_waits=%u faults=%u new_packets=%u used=%u batch_high=%u descriptor_base=%llu wire_base=%llu irq=%d\r\n",
         channel.generation,s->program_groups,s->group_quota_waits,s->counter_faults,
         s->new_packets,s->counter_used,s->batch_high,(unsigned long long)s->descriptor_base,

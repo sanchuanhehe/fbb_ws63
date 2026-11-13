@@ -55,6 +55,8 @@ typedef struct {
 typedef struct {
     uint32_t submitted,programmed,returned,cancelled,expired,invalid;
     uint32_t security,collected;
+    uint32_t drains_started,drains_ended,drain_collisions;
+    uint8_t drain_held;
     /* Rejected submissions never enter accepted/retired resource accounting.
      * Saturating observations only; they never grant a credit or ticket. */
     uint32_t reject_expired_before_copy,reject_expired_after_copy,reject_clock,reject_saturated;
@@ -154,6 +156,24 @@ audio_result ws63_native_tx_take(uint16_t handle,uint32_t generation,ws63_native
 audio_result ws63_native_tx_pause(uint16_t handle,uint32_t generation);
 audio_result ws63_native_tx_quiescent(uint16_t handle,uint32_t generation);
 audio_result ws63_native_tx_resume(uint16_t handle,uint32_t generation);
+/* Private exclusive drain of this fixed pool, shared by normal STOP and a
+ * future ISO update. BEGIN cancels QUEUED only; INFLIGHT/DONE must really retire
+ * and be taken. No allocation, credit expansion, nonce reset or radio update.
+ * UPDATE requires a live unpaused path; STOP also permits fault/retired cleanup.
+ * Tokens belong to the constructing Host and a monotonic pool-drain sequence.
+ * Failure does not publish an output or transfer a buffer. */
+enum { WS63_TX_DRAIN_STOP=0,WS63_TX_DRAIN_UPDATE=1 };
+typedef struct { uint32_t generation,sequence;uint16_t handle;uint8_t kind; } ws63_native_tx_drain;
+audio_result ws63_native_tx_drain_begin(uint16_t,uint32_t,unsigned,ws63_native_tx_drain *);
+/* Resource-only proof: every record taken and original native TX lists empty
+ * (or both environments gone). Not EEQ/RX/app retirement or install authority. */
+audio_result ws63_native_tx_drain_quiescent(const ws63_native_tx_drain *);
+/* END requires every owned slot FREE. keep-paused release is cancellation,
+ * not proof of radio quiescence; callers must use the query separately.
+ * resume1 additionally requires UPDATE, live/security/empty native lists and
+ * no intervening STOP. Errors retain the lease. Ordinary resume/close cannot
+ * bypass a held token; no counter/group quota is restored by successful END. */
+audio_result ws63_native_tx_drain_end(const ws63_native_tx_drain *,int resume);
 /* Requires native event and LM destroyed, no in-flight/queued/done records.
  * Returns BUSY instead of force-free. Consume cancellation results first. */
 audio_result ws63_native_tx_close(uint16_t handle,uint32_t generation);

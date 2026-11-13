@@ -156,6 +156,7 @@ def main():
                       'owned_hci_timer_audit':bool(timer_audit),
                       'llcp_binding_audit':m.get('llcp_binding_audit',False),
                       'service_channel_audit':m.get('service_channel_audit',False),
+                      'native_tx_drain_version':m.get('native_tx_drain_version',0),
                       'pcm_session_audit':m.get('pcm_session_audit',False),
                       'pcm_tx_counter_window_audit':m.get('pcm_tx_counter_window_audit',False),
                       'pcm_tx_origin_audit':m.get('pcm_tx_origin_audit',False),
