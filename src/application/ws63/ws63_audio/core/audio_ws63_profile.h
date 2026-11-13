@@ -4,6 +4,13 @@
 #include "audio_iob_wire.h"
 #include "audio_iob_plan.h"
 #include "audio_receive_cache_profile.h"
+/* Output contract only. V3 binds a copied RELEASE occurrence to the frozen
+ * report; V2 retains its historical live EVENT-before-capture requirement. */
+#ifdef WS63_AUDIO_PCM_BASELINE_JOURNAL
+#define AUDIO_WS63_RETIRED_REPORT_VERSION 3u
+#else
+#define AUDIO_WS63_RETIRED_REPORT_VERSION 2u
+#endif
 #if defined(WS63_AUDIO_PCM_SOURCE_BUDGET) && !defined(WS63_AUDIO_PCM_SERVICE_TIMING)
 #error "Source budget placement requires the isolated conditional service timing path"
 #endif

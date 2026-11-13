@@ -39,6 +39,20 @@ def fixture_v2():
 
 
 class ColdControlEvidence(unittest.TestCase):
+    def test_parent_only_baseline_audits_occurrences_without_inventing_stream_windows(self):
+        import re
+        data,_,_=fixture_v2()
+        data=re.sub(rb'^\[AUDIOPCM\] CYCLE_START_HANDLER [^\n]+\n',b'',data,flags=re.M)
+        r=control_journal_observation(data,[],[],version=2,baseline=True,expected_parent=7)
+        self.assertTrue(r['observation_pass'],r['errors'])
+        self.assertEqual(r['handlers'],[]);self.assertEqual(r['metrics'],[])
+        self.assertFalse(r['full_acceptance'])
+        self.assertFalse(control_journal_observation(data,[],[],version=2,baseline=True,expected_parent=8)['observation_pass'])
+        for parent in (0,True,2**32,'7'):
+            with self.assertRaises(ValueError):control_journal_observation(data,[],[],version=2,baseline=True,expected_parent=parent)
+        with self.assertRaises(ValueError):control_journal_observation(data,[dict(parent=7)],[],version=2,baseline=True,expected_parent=7)
+        with self.assertRaises(ValueError):control_journal_observation(data,[],[],version=2,expected_parent=7)
+
     def test_baseline_does_not_fabricate_handler_measurements(self):
         import re
         data,w,s=fixture_v2()

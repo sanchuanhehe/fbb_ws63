@@ -118,8 +118,11 @@ def campaign(path):
             journal=None
             if baseline:
                 if (expected.get('pcm_cold_control_version',0)!=0 or manifest.get('pcm_cold_control_version',0)!=0 or
-                    expected.get('pcm_retired_report_version')!=2 or manifest.get('pcm_retired_report_version')!=2):
-                    raise ValueError('baseline journal preserves normal parent-retired output mode2')
+                    type(expected.get('pcm_retired_report_version')) is not int or
+                    expected['pcm_retired_report_version'] not in (2,3) or
+                    type(manifest.get('pcm_retired_report_version')) is not int or
+                    manifest['pcm_retired_report_version']!=expected['pcm_retired_report_version']):
+                    raise ValueError('baseline journal requires typed matching parent-retired output2/3; old2 retains its original failure')
                 from control_journal_evidence import control_journal_observation
                 journal=control_journal_observation(data,timing['records']['CYCLE_TIME'],[],version=2,baseline=True)
                 checks['baseline_control_journal']=journal['observation_pass']

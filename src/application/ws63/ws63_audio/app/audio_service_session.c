@@ -1688,8 +1688,8 @@ audio_result audio_service_session_reports_flush(uint32_t generation)
     uint64_t begin=uapi_tcxo_get_us();
     raw_report_once();radio_report_if_quiet();retired_detail_report();
     uint64_t end=uapi_tcxo_get_us();
-    osal_printk("[AUDIOCTRL] RETIRED_DETAIL_SCOPE version=2 parent=%u child=%u role=%u handle=%u installation=%u captured_us=%llu begin_us=%llu end_us=%llu parent_result=%d map_result=%d dropped=%u released=1 idle=1 parent_retired=1 irq=0\r\n",
-        generation,channel.native.epoch,channel.role,channel.native.handle,channel.native.build.map_installation,
+    osal_printk("[AUDIOCTRL] RETIRED_DETAIL_SCOPE version=%u parent=%u child=%u role=%u handle=%u installation=%u captured_us=%llu begin_us=%llu end_us=%llu parent_result=%d map_result=%d dropped=%u released=1 idle=1 parent_retired=1 irq=0\r\n",
+        AUDIO_WS63_RETIRED_REPORT_VERSION,generation,channel.native.epoch,channel.role,channel.native.handle,channel.native.build.map_installation,
         (unsigned long long)retired_parent_maps.captured_us,(unsigned long long)begin,(unsigned long long)end,
         retired_parent_maps.result,report_map_result,report_dropped);
     return AUDIO_OK; /* observation errors do not rewrite operation results */

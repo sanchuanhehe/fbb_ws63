@@ -34,6 +34,16 @@ class CycleTimeProfile(unittest.TestCase):
             bad=dict(p,**{key:value})
             with self.assertRaises(ValueError):campaign_profile({'a':bad,'b':dict(bad)})
 
+    def test_deferred_release_report3_requires_baseline_journal_and_restart(self):
+        p=dict(pcm_session_audit=True,service_channel_audit=True,pcm_retired_report_version=3,
+            pcm_baseline_journal_version=1,pcm_restart_experiment=True)
+        self.assertEqual(campaign_profile({'a':p,'b':dict(p)}),(10000,320,False))
+        for key,value in (('pcm_baseline_journal_version',0),('pcm_baseline_journal_version',True),
+                          ('pcm_restart_experiment',False),('pcm_cold_control_version',1)):
+            bad=dict(p,**{key:value})
+            with self.assertRaises(ValueError):campaign_profile({'a':bad,'b':dict(bad)})
+        with self.assertRaises(ValueError):campaign_profile({'a':p,'b':dict(p,pcm_retired_report_version=2)})
+
     def test_clock_retry_revision_is_typed_paired_and_requires_map_owner(self):
         p=dict(service_channel_audit=True,service_channel_live_map_version=1,
             service_channel_map_binding_version=1,service_channel_clock_retry_version=1)

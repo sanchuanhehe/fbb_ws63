@@ -5,7 +5,7 @@ build_audio.py NEW --control-node 1/2 --service-db --service-properties
 --iob-open-lead-events 20 --parent-timeout-ms 5000 --pcm-restart
 --pcm-baseline-journal builds only (Python3 + local SDK toolchain), no flash/reset.
 Default OFF; ON reuses the existing task-owned48-record control journal. It
-preserves the normal parent-retired-v2 output fence, is distinct from secure
+preserves the normal parent-retired resource fence, is distinct from secure
 COLD_CONTROL, and changes no PCM/radio/time/credit policy. Input: current source;
 output: ignored build manifest, image/ELF/map, exact commands and link audits.
 Existing serial_flash.py flashes/resets; control_campaign.py resets/captures the
@@ -14,6 +14,12 @@ stop_tail_evidence.py CAPTURE automatically requires matching typed baseline
 version1 and complete journal2 when declared. Overflow, live/duplicate rows,
 missing original ordering or invented timed START handler evidence fail.
 Old captures/default JSON stay unchanged. Journal success is not RF acceptance.
+New baseline builds declare retired report3: capture/emission/source scope and
+typed manifest must agree. channel_map_evidence requires the complete copied
+RELEASE identity/time before capture, and journal output after parent teardown.
+Default OFF remains report2; old baseline report2 keeps its original ordering
+FAIL. No relabelling of saved UART or original verdict. Parent-only journal
+review proves copied control occurrences only, never media window coverage.
 Models use test_host.py; tool tests: test_control_journal_evidence and
 test_stop_tail_evidence. See docs/ws63_audio/stop-control-output.md.
 

@@ -21,19 +21,26 @@ PATTERNS=(
     rb'\[AUDIOCTRL\] PCM_CONFIG_SERVE handle=(\d+) error=(\d+) ap1=(\d+) ap2=(\d+) request=([0-9a-f]{0,12}) response=([0-9a-f]{0,12}) irq=0')
 
 
-def control_journal_observation(data,windows,starts,*,version=1,baseline=False):
+def control_journal_observation(data,windows,starts,*,version=1,baseline=False,expected_parent=None):
     if type(version) is not int or version not in (1,2):raise ValueError("explicit cold control revision1/2 required")
     if type(baseline) is not bool or baseline and version!=2:raise ValueError('baseline copy/output mode requires explicit journal2')
+    # The report contract can audit copied occurrences without claiming media
+    # window coverage. Only baseline mode has no timed START handler dependency;
+    # stream/callback/tail coverage remains the separate cycle evidence gate.
+    if expected_parent is not None and (not baseline or windows or starts or
+            type(expected_parent) is not int or not 0<expected_parent<2**32):
+        raise ValueError('explicit parent-only audit requires baseline journal2 and no invented windows')
+    parent=expected_parent if expected_parent is not None else (windows[0]['parent'] if windows else None)
     errors=[];records=[];metrics=[]
     hf='version parent generation begin_us records capacity record_bytes dropped invalid clock_errors saturated irq'
     h=_row(data,'CONTROL_JOURNAL',hf,'PCM')
     end_fields='version parent records irq'+(' dropped invalid clock_errors saturated' if version==2 else '')
     end=_row(data,'CONTROL_JOURNAL_END',end_fields,'PCM')
     mf='version parent seq kind generation captured_us opcode bytes reply_bytes irq'
-    if not windows or not h or not end or set(h)!=set((hf+' gate scope'+(' batch_records' if version==2 else '')).split()):
+    if parent is None or not h or not end or set(h)!=set((hf+' gate scope'+(' batch_records' if version==2 else '')).split()):
         return dict(observation_pass=False,errors=['complete original journal/window required'],full_acceptance=False)
     if (any(not 0<=h[k]<(2**64 if k.endswith('_us') else 2**32) for k in hf.split()) or
-        h['version']!=version or h['parent']!=windows[0]['parent'] or h['capacity']!=48 or h['record_bytes']!=48 or
+        h['version']!=version or h['parent']!=parent or h['capacity']!=48 or h['record_bytes']!=48 or
         not 0<h['records']<=48 or any(h[k] for k in ('dropped','invalid','clock_errors','saturated','irq')) or
         h['gate']!=('disconnected-channel-released-timer-quiescent' if version==1 else 'disconnected-media-released-control-local-idle-timer-quiescent') or
         version==2 and h['batch_records']!=1 or h['scope']!='deferred-control-occurrence-order' or

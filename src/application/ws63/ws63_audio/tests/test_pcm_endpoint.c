@@ -105,6 +105,17 @@ int osal_printk(const char *f,...) {
     char line[1024];va_list args;va_start(args,f);
     int n=vsnprintf(line,sizeof(line),f,args);va_end(args);
     assert(n>=0 && (unsigned)n<sizeof(line));
+    if(strstr(line,"[AUDIOPCM] REPORT_CAPTURE ") || strstr(line,"[AUDIOPCM] REPORT_EMIT_BEGIN ") ||
+       strstr(line,"[AUDIOPCM] REPORT_EMIT_END ")) {
+        const char *version=strstr(line," version=");unsigned value=0;
+        assert(version && sscanf(version," version=%u",&value)==1);
+        assert(value==AUDIO_WS63_RETIRED_REPORT_VERSION);
+#ifdef WS63_AUDIO_PCM_BASELINE_JOURNAL
+        assert(value==3);
+#else
+        assert(value==2);
+#endif
+    }
 #ifdef WS63_AUDIO_PCM_DEFAULT_ZERO_TRACE
     if(strstr(line,"[AUDIOPCM] ZERO_DEFAULT_SCOPE ")) {
         unsigned parent,session,generation;

@@ -53,9 +53,9 @@ def _inside(row,instant):
 
 def retired_report(data,expected,identity):
     version=expected.get('pcm_retired_report_version',0)
-    fields=REPORT_SCOPE[:-1]+['parent_retired','irq'] if type(version) is int and version==2 else REPORT_SCOPE
+    fields=REPORT_SCOPE[:-1]+['parent_retired','irq'] if type(version) is int and version in (2,3) else REPORT_SCOPE
     rows,valid=_rows(data,'RETIRED_DETAIL_SCOPE',fields)
-    if type(version) is not int or version not in (0,1,2):return False,rows
+    if type(version) is not int or version not in (0,1,2,3):return False,rows
     if not version:return valid and not rows,rows
     if (not valid or len(rows)!=1 or not identity or expected.get('pcm_session_audit') is not True or
         expected.get('service_channel_audit') is not True or expected.get('pcm_cold_control_version',0)!=0):return False,rows
@@ -67,7 +67,7 @@ def retired_report(data,expected,identity):
         q['parent_result']==q['map_result']==q['dropped']==q['irq']==0 and q['released']==q['idle']==1 and
         0<q['captured_us']<=q['begin_us']<=q['end_us']<2**64 and len(completed)>0 and bulk and
         completed[-1].end()<=min(bulk) and max(bulk)<q['_at'])
-    if version==2:
+    if version in (2,3):
         # V1 remains a historical local-idle observation, including its original
         # failure. V2 explicitly separates frozen values from post-parent output.
         def pcm(tag,fields):
@@ -84,13 +84,37 @@ def retired_report(data,expected,identity):
             len(disconnected)>0 and len(closed)>0 and len(summaries)==1)
         if ok:
             c,e,f=captured[0],emitted[0],finished[0]
-            ok &= (all(r['version']==2 and r['parent']==identity['parent'] for r in (c,e,f)) and
+            ok &= (all(r['version']==version and r['parent']==identity['parent'] for r in (c,e,f)) and
                 0<c['session']==e['session']==f['session'] and c['stored']==1 and c['capacity'] in (1,2) and
                 c['dropped']==f['dropped']==0 and c['captured_us']==e['captured_us'] and
                 q['captured_us']<=c['captured_us']<=q['begin_us'] and
-                completed[-1].end()<=c['_at']<disconnected[-1].start() and
+                c['_at']<disconnected[-1].start() and
                 max(disconnected[-1].end(),closed[-1].end())<=min(bulk) and
                 q['_at']<e['_at']<summaries[0].start()<f['_at'])
+            if version==2:
+                ok &= completed[-1].end()<=c['_at']
+            else:
+                # V3 is source-declared, baseline-only: RELEASE text is a
+                # delayed rendering. Require the complete fixed journal and
+                # its original copied clock/owner, not UART line order as time.
+                from control_journal_evidence import control_journal_observation
+                journal=control_journal_observation(data,[],[],version=2,baseline=True,
+                    expected_parent=identity['parent'])
+                records=journal.get('records',[])
+                release=[r for r in records if r['kind']==0 and r['event']['op']==5]
+                jbegin=data.find(b'[AUDIOPCM] CONTROL_JOURNAL ')
+                jend=re.search(rb'^\[AUDIOPCM\] CONTROL_JOURNAL_END [^\r\n]*\r?\n',data,re.M)
+                ok &= (type(expected.get('pcm_baseline_journal_version')) is int and
+                    expected['pcm_baseline_journal_version']==1 and expected.get('pcm_restart_experiment') is True and
+                    journal['observation_pass'] and len(release)==1 and jend is not None and
+                    max(disconnected[-1].end(),closed[-1].end())<=jbegin and
+                    completed[-1].end()<=jend.end()<=min(bulk))
+                if ok:
+                    r=release[0]
+                    ok &= (r['event']['type']==r['event']['result']==r['event']['state']==r['event']['sync']==0 and
+                        r['generation']==int(completed[-1][1]) and
+                        0<r['captured_us']<=c['captured_us'] and
+                        all(z['captured_us']<=c['captured_us'] for z in records))
     return bool(ok),rows
 
 

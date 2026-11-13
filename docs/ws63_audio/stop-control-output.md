@@ -1,5 +1,62 @@
 # 普通320B双周期控制输出对照
 
+## 2026-11-14 接续：退休报告契约3（尚未烧录新候选）
+
+范围契约已由16b2c50dd提交，goal仍ACTIVE。8970b694的两个G301/T305对照已终态，
+不能再按下文旧快照的“尚无硬件结果”理解。45s为采集窗口，每板源为两段约1s：
+
+| 8970原轮次 | 正式回调/实际消费 | STOP尾帧 | 原严格观察/总结果 |
+|---|---:|---:|---|
+| control-baseline-journal-off-g301-20261114-r1 | 404/404，内容/重复错误0 | 18/18消费，取消/过期0 | map/EEQ/资源/tail观察通过，原control总FAIL保留 |
+| control-baseline-journal-on-g301-20261114-r1 | 396/396，内容/重复错误0 | 20/20消费，取消/过期0 | 各板资源/EEQ/tail子项通过，完整观察及原control总FAIL |
+
+OFF416、ON404个TX安全退休，均仍UNCONFIRMED；两次有限实验的补零计数为0，不能据此
+证明无线可靠率、持续供给、尾帧根因或M5。原本轮native错误/UNKNOWN仍独立保留。
+原ON严格失败直接原因：retired_report v2要求EVENT RELEASE文本先于REPORT_CAPTURE。
+G301快照5049452us先输出，真正复制的RELEASE EVENT延迟到断链后输出；T305同样。
+首次事件身份/实际map相等的子项不能替代完整观察门禁，原receipt boundary/map/tail
+仍false。不得将这轮解释成v3通过。另有stage10因逐批journal返回BUSY而重复输出
+PEER_CACHE_RETIRED；它与v2输出契约冲突是两个问题。
+
+最小修订只涉及观察语义，不改协议：
+
+- 新构建仅BASELINE_JOURNAL声明retired_report_version=3；默认OFF仍2，COLD路径不改。
+  CAPTURE、EMIT_BEGIN/END、RETIRED_DETAIL_SCOPE的源端版本与manifest一致。
+- v3仍要求原父代次/child/role/handle/installation、map结果、父退休、资源/队列静止，
+  不删除native/live-map/span/readback或EEQ检查。使用完整journal2的复制元数据证明
+  唯一最终RELEASE的类型/结果/状态/代次和复制时刻<=快照时刻，全部记录均不晚于快照。
+  journal渲染必须在实际CONNECTION down及PCM_CONFIG_CLOSE之后、所有重型报告之前。
+  缺失/重复/错代次/时钟异常/溢出/热输出均失败；不得按UART位置当回调发生时刻。
+- parent-only journal审计不伪造START窗口/handler或PCM成功；实际两段源、正式回调、
+  STOP/尾帧仍由原cycle/tail观察器独立验收。v1/v2检查和旧结果完整保留。
+- PEER_CACHE_RETIRED仅在成功检查后按parent generation打印一次；每次stage10重入
+  仍复核catalog/properties退休，不缓存运行状态或代替资源完成。新增4B Host所有标记。
+- 不改PCM载荷、核心STOP策略、绝对播放轴、r1/2ms、60ms、credit或空口参数；不扩大
+  任何媒体池。不把“修复报告”写成“尾帧调度根因修复”。
+
+新软件/旧结果重放证据：artifacts/ws63-audio/report-contract-software-20261114-r1/；
+原始OFF/ON receipt、固件和UART保持原路径。新SDK保存于report-contract-builds-20261114-r1/。
+本节为待实板验证契约，完成构建后记录最终哈希和结果；不自动推进或重写旧失败。
+
+本候选软件验证完成：430/430默认池、431/431 1440池ASan+UBSan；864工具测试；
+四份SDK exit0，335组件输入均与两个主机快照相同。两ON ELF的14项实际调用边全部
+通过，原parent-retired检查仍在。选定OPEN前沿2816B不变（非完整栈峰值上界）；
+OFF/ON音频SRAM输入段105606/107990B，比8970各增4B一次性输出标记。
+
+| 新候选构建 | 签名镜像SHA256 | 退休报告声明 |
+|---|---|---:|
+| build-report-contract-off-node1-20261114-r1 | 1394a7eb7663f20646df5a212676535a3d42f0978f1437893e1d3efd858865f1 | 2 |
+| build-report-contract-off-node2-20261114-r1 | ff2a2ec3374a951ca3a237edae01663908e0bc48fba8c2fb5cdd2fe7ec22b0de | 2 |
+| build-report-contract-on-node1-20261114-r1 | fe9e016e1b150cffc2fbf33efcdb3d893990cc4f7b30d43bdff413b3f5046e0d | 3 |
+| build-report-contract-on-node2-20261114-r1 | 2e369520ddd1e6585dfac96398e971d3b8df75302425ae21e2c859175437c008 | 3 |
+
+8970 OFF/ON的map与tail共四份JSON逐字段重放一致，ON的v2失败继续存在；更早6857的
+两角色tail重放也不变（T301过期FAIL保留）。初次名为pool1440-r1的额外模型命令漏了
+--pool-1440，实际仍是640池430项；原metadata/log保留，不计1440验证。r2显式加开关
+后431项才是1440池证据。新候选未烧录；角色交换、输出后实际资源边界及尾帧调度
+根因仍待实板接续，不能由本软件里程碑结案。软件索引/提交绑定见
+report-contract-evidence-20261114-r1/index.json及release-binding.json。
+
 2026-11-14，接续b217ca30，当前goal仍ACTIVE。不是M0～M5或STOP根因结案。
 
 ## 问题与证据

@@ -55,6 +55,9 @@ static const uint8_t pcm_peer[6]={2,0x63,0,0,0,3-WS63_AUDIO_CONTROL_NODE};
 #endif
 #ifdef WS63_AUDIO_SERVICE_PROPERTIES
 #include "audio_service_properties.h"
+/* Host-owned observation latch. Retirement is still revalidated on every
+ * stage10 visit; a BUSY report batch must not print the same success again. */
+static uint32_t cache_reported_generation;
 #endif
 #ifdef WS63_AUDIO_SERVICE_DB
 #include "audio_service_catalog.h"
@@ -1683,7 +1686,10 @@ void ws63_audio_control_poll(void *unused)
         audio_result properties_retired=audio_service_properties_retire(conn,lcid,generation);
         if(properties_retired==AUDIO_E_BUSY)return;
         if(properties_retired!=AUDIO_OK) { fail("property_retire",(unsigned)properties_retired);return; }
-        osal_printk("[AUDIOCTRL] PEER_CACHE_RETIRED generation=%u conn=%u lcid=%u local_db=retained irq=0\r\n",generation,conn,lcid);
+        if(cache_reported_generation!=generation) {
+            osal_printk("[AUDIOCTRL] PEER_CACHE_RETIRED generation=%u conn=%u lcid=%u local_db=retained irq=0\r\n",generation,conn,lcid);
+            cache_reported_generation=generation;
+        }
 #endif
 #ifdef WS63_AUDIO_PCM_SESSION
         audio_result watch_retired=retire_pcm_watch();

@@ -1306,8 +1306,8 @@ static void report(void)
             report_identity(&endpoint,"AUDIOPCM");report_totals(&endpoint,&endpoint_stats,"AUDIOPCM");
             osal_printk("[AUDIOPCM] RETIRED_REPORT_CAPTURE session=%u parent=%u captured_us=%llu stored=%u held=%u dropped=%u irq=0\r\n",
                 endpoint.session,endpoint.parent_generation,(unsigned long long)captured,stored,retired_reports.used,retired_reports.dropped);
-        } else osal_printk("[AUDIOPCM] REPORT_CAPTURE version=2 session=%u parent=%u captured_us=%llu stored=%u capacity=%u dropped=%u irq=0\r\n",
-            endpoint.session,endpoint.parent_generation,(unsigned long long)captured,stored,PCM_REPORT_CAPACITY,retired_reports.dropped);
+        } else osal_printk("[AUDIOPCM] REPORT_CAPTURE version=%u session=%u parent=%u captured_us=%llu stored=%u capacity=%u dropped=%u irq=0\r\n",
+            AUDIO_WS63_RETIRED_REPORT_VERSION,endpoint.session,endpoint.parent_generation,(unsigned long long)captured,stored,PCM_REPORT_CAPACITY,retired_reports.dropped);
         return;
     }
 #endif
@@ -1380,16 +1380,16 @@ audio_result audio_pcm_endpoint_reports_flush(void)
         const pcm_endpoint_state *e=&retired_reports.slots[i].endpoint;
         if(e->fault)osal_printk("[AUDIOPCM] RETIRED_REPORT_BEGIN session=%u parent=%u captured_us=%llu irq=0\r\n",
             e->session,e->parent_generation,(unsigned long long)retired_reports.slots[i].captured);
-        else osal_printk("[AUDIOPCM] REPORT_EMIT_BEGIN version=2 session=%u parent=%u captured_us=%llu irq=0\r\n",
-            e->session,e->parent_generation,(unsigned long long)retired_reports.slots[i].captured);
+        else osal_printk("[AUDIOPCM] REPORT_EMIT_BEGIN version=%u session=%u parent=%u captured_us=%llu irq=0\r\n",
+            AUDIO_WS63_RETIRED_REPORT_VERSION,e->session,e->parent_generation,(unsigned long long)retired_reports.slots[i].captured);
         report_full(e,&retired_reports.slots[i].stats,&retired_reports.slots[i].deadline,
             retired_reports.slots[i].state,retired_reports.slots[i].captured,e->fault?"AUDIOPCM_RETIRED":"AUDIOPCM");
         if(!e->fault) {
             report_playout_samples();endpoint.report_emitted=1;
         }
         if(e->fault)osal_printk("[AUDIOPCM] RETIRED_REPORT_END session=%u parent=%u irq=0\r\n",e->session,e->parent_generation);
-        else osal_printk("[AUDIOPCM] REPORT_EMIT_END version=2 session=%u parent=%u dropped=%u irq=0\r\n",
-            e->session,e->parent_generation,retired_reports.dropped);
+        else osal_printk("[AUDIOPCM] REPORT_EMIT_END version=%u session=%u parent=%u dropped=%u irq=0\r\n",
+            AUDIO_WS63_RETIRED_REPORT_VERSION,e->session,e->parent_generation,retired_reports.dropped);
     }
     /* Emit once and release only value snapshots, never underlying resources. */
     memset(retired_reports.slots,0,sizeof(retired_reports.slots));retired_reports.used=0;
