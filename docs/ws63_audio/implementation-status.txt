@@ -1,3 +1,40 @@
+2026-11-14 范围契约修订1（当前goal ACTIVE，非完成）
+==================================================
+定位为WS63单对单、无压缩PCM音频终端。完整功能/角色/实现/实板/阶段/验收矩阵
+和原M4范围调整登记见execution-plan.txt首节。Hi3322/3372为工程参考，不复制
+完整手机/耳机/Dongle/多设备产品；原FAIL、局部通过和未验证边界保留。
+
+当前必须：D1/D2标准广播/通用发现/真实能力交集、显式配对模式及有界历史设备
+查询/选择/忘记/容量策略与掉电安全验证；标准单向/双向PCM方向组合及异步
+CONFIGURE/OPEN/START/STOP/RELEASE、任务正式回调/所有权/credit、STOP排空与
+故障即停、窗口/漂移/绝对sink/失步和补零逐帧归因、异常回收/自动恢复；真实无线
+更新安装/readback后业务自动初选/切换；鉴权/加密/MIC/重放相关负例与安全回连；
+基本名称/型号/固件版本/故障状态及原普通SLE/第三方/角色/长测/循环验收。
+SDK paired接口声明和NV同步调用不算持久化：必须断电、单端忘记/旧密钥失效、
+重配及安全回连实证；应用不另存明文密钥。固定对端和对称属性fixture单独回归。
+
+保留既定4MHz、48kHz/24bit/双声道、双向加密、业务AUTO；<=30ms数字消费目标、
+20ms优化，5ms/1440B候选未通过不发布。320B/10ms/60ms/旧100ms仅回归，48k24
+单声道10ms/1440B压力不替双声道目标。不以压缩、单向、降格式规避。原99.9%、
+校准误差、资源/安全/恢复/1h/24h、1000启停及100次/角色恢复等门槛不放宽。
+
+原M4 media/volume/mute/gain移为后续数字状态协议/HAL分阶段，非当前数字PCM
+新增前置，仍未完成；ES8311录放、低功耗、按需求Wi-Fi并发、OTA产品化及实际
+电池电量后续独立验收。完整CCP电话及电话抢占恢复、完整媒体库、语音助手、
+USB声卡/Dongle、多手机/TWS、组播广播音频/集合、codec/声学算法及LiveMic私有
+配对明确范围调整/延期，理由及重入条件保留在矩阵，不记通过/不适用或硬件不支持。
+PCM对讲仍需流状态、音量/静音和采集控制。不宣称完整T/XS30022或其他配置认证；
+实际选定角色必选服务仍须核查，不能删必选项后宣称符合。
+
+最新实测修正：8970 OFF/ON两G301轮已终态，均原总FAIL。OFF完整map/EEQ/资源
+及tail观察通过；ON各板正式回调/STOP tail和资源/EEQ检查通过，但旧v2退休报告
+要求的EVENT RELEASE文本先于CAPTURE与新延迟日志冲突，完整观察仍FAIL；另有
+stage10重入重复缓存退休输出。未继续交换角色、不复位掩盖；待按直接证据修复
+源端/版本契约，保留原失败和严格门槛。STOP历史T301尾帧1过期根因仍未唯一证明。
+本范围小里程碑仅文档核对；不重复旧测试，不计新增SDK/硬件通过。
+
+下文为历史快照，涉及旧M4要求按本节修订保留：
+
 2026-11-14 STOP调度接续：普通320B双周期新增默认OFF baseline-journal对照，
 复用已有48条控制记录，保持原parent-retired v2门禁。430/431 ASan+UBSan、860工具、
 四份同源OFF/ON SDK通过，OPEN2816B、ON音频SRAM+2384B仅观察池；尚未烧录。
@@ -307,8 +344,12 @@ M2: standard audio services and two-way320B/10ms,640B/20ms reconfiguration,
 M3: native credit, standard DLI and air fragmentation, deadlines, clock error
     bounds, continuous drift/reacquisition, queue/slow-consumer pressure and
     ownership/resource accounting under repeated stop/restart.
-M4: authenticated encrypted PCM, MIC and wrong-key tests, rekey/reconnect;
+M4 original requirement (preserved, scope revised2026-11-14 above):
+    authenticated encrypted PCM, MIC and wrong-key tests, rekey/reconnect;
     media/volume/mute/gain/call/device-info protocol/state integration.
+    Current: security/device-info retained; basic media/gain controls are staged
+    after digital PCM; full call/telephone takeover is explicitly deferred,
+    not implemented, passed, silently N/A or evidence of hardware incapability.
 M5: each role1h then24h,>=99.9% deadline delivery, zero corruption/duplicate/
     ISR callback/ownership faults, calibrated<=100ms,1000 hardware start/stops,
     100 recoveries per role and full ordinary SLE regression.
