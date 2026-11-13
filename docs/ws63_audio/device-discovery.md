@@ -1,4 +1,34 @@
-## 2026-11-14 D2b1：实际SSAP动态读取与拥有的兼容快照
+## 2026-11-14 D2b1首次实板FAIL与拥有资源清理修复（待复测）
+
+c368d236固件的control-peer-query-g301-20261114-r1已终态。G301/T305均经真实SDK
+发现/读取8项属性、92B原值，选择远端TX音宿AP2/组2、RX音源AP1/组1；本地查询跨度
+397379/397605us，包含原生队列、等待及调度，非纯CPU、音频时延或最坏上界。
+但两板随后都在stage10报`parent_update_retire code=0xfffffff4`（AUDIO_E_CONTEXT）。
+没有END；独立观察器严格拒绝FAIL窗口，原control与peer-independent-r1均保持FAIL，
+不能把前面选择成功算完整正常生命周期，也不计入通过轮次。
+
+直接原因：peer-only控制流从未创建媒体会话/parent_session，但继承的清理代码无条件
+调用audio_service_session_parent_retire；其session_task仍未设置，正确拒绝错误上下文。
+修复调用方按ACQUIRED_SESSION获取账本决定是否调用，不创建假owner，不把CONTEXT
+改成成功，也不删除真正持有媒体资源时的清理。普通PCM入口保留原调用/检查。
+
+原始记录已有真实DISCONNECTED、query cache退休、预绑定/TM释放、SDK connection/
+service/security/parameter通知pending/faults/rejected=0、HCI队列/命令/定时器pending/
+faults=0。peer-query-failed-preflash-boundary-20261114-r1.json为独立只读安全复核：
+仅允许已结束故障后的诊断重烧，原receipt的boundary_safe=false不改；不是正常退出
+验收。LLCP quiescent为精确旧固件在进入更后方已知FAIL前必经OK检查的控制流证据，
+不是额外现场SED读回。无媒体attach/配置/ISO，不能借此宣称普通音频回收或M5通过。
+
+修复软件重新跑447/448 ASan+UBSan，SDK/348同源与重现命令另存
+peer-query-cleanup-software-20261114-r1，四SDK均成功、3186文件索引验证；default
+raw/sign/app包仍与2b3a201d相同，不重复普通PCM实板。peer cleanup node1签名SHA256
+b66942e94dac433803797a36ccbab4e755850fa213fcfbda32412d2ed997ed27、node2
+d929a46fd25f3b2c5b62c4d37406ead7b589074cf22bbfa0fb5c1bc69e04f17d。
+下一只在上述故障退出安全边界复测G301/T305，
+完整正常END及相同严格观察器通过后再交换角色；原缓存、r1、2ms、credit、无线参数、
+PCM载荷和原失败都不变。
+
+## 以下为D2b1初始软件快照：实际SSAP动态读取与拥有的兼容快照
 
 接续2969f9141；开始前只有原有.gitignore、.agents/、openspec/和20项iso_probe文件，
 无活动WS63构建/实验。当前新增默认OFF `--peer-discovery`，复用同一个SDK回调注册、

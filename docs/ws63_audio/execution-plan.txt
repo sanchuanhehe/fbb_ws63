@@ -85,6 +85,12 @@ PCM双向对讲不等于电话业务，仍需可靠双向音频、流状态、�
 
 执行顺序与证据门禁
 ------------------
+D2b1首次实板已结束且FAIL：c368d236两板各8项/92B动态读取及选择成功，随后错误
+调用未创建的媒体parent_session退休，返回CONTEXT；原观察器继续FAIL，不计通过。
+已按ACQUIRED_SESSION账本修复调用方，447/448模型复验；只读确认故障前SDK/SSAP/
+HCI等已退休，独立安全复核不改原receipt。先复测正常END，再角色交换；详
+device-discovery.md顶节与peer-query-cleanup-software-20261114-r1，不先扩展PCM配置。
+
 D2b1动态客户端接续：默认OFF --peer-discovery复用原SSAP callbacks/Host owner，按
 实际服务范围发现/读取，拥有1024B有界快照并实际调用PCM交集选择器。447/448模型、
 874工具，SDK独立peer调用/原生队列所有权审计通过；固定对端连接，停止在CONFIGURE

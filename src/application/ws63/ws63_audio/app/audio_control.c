@@ -1782,9 +1782,17 @@ void ws63_audio_control_poll(void *unused)
         if(close_result==AUDIO_E_BUSY) return;
         if(close_result!=AUDIO_OK) { fail("llcp_close",(unsigned)close_result);return; }
 #ifdef WS63_AUDIO_PCM_SESSION
+#ifdef WS63_AUDIO_PEER_DISCOVERY
+        /* This entry owns ACB/SSAP but never constructed a media parent
+         * session. Retire that owner only if it was actually acquired; never
+         * create a fake owner or ignore a failed retirement to finish. */
+        if(attempt_acquired&ACQUIRED_SESSION)
+#endif
+        {
         audio_result update_retired=audio_service_session_parent_retire(generation);
         if(update_retired==AUDIO_E_BUSY)return;
         if(update_retired!=AUDIO_OK) { fail("parent_update_retire",(unsigned)update_retired);return; }
+        }
 #endif
 #ifdef WS63_AUDIO_PARENT_AUTH
         audio_result auth_retired=parent_auth_retired();
