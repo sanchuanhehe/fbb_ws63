@@ -471,3 +471,13 @@ e27e2268接续：修复已核实raw0→ascending125的时间表示边界，进�
 通过；ISO比06ff组件SRAM+24B，OPEN2816B，非全栈/整机/IRQ界。软件证据先
 封存提交，之后两角色空ISO严格首8/live/EEQ及资源通过才进入320B/10ms PCM。
 详acquisition-time-normalization.md；本条不是硬件通过，完整M0～M5继续ACTIVE。
+
+47cbe660同源硬件已完成六轮：两角色空ISO和基础SSAP原PASS，两PCM原总FAIL
+保留。严格首8/live/完整span/readback及EEQ均通过，共1756normal END结算。
+四方向正式回调1200、内容错/重复/native RX错/补零0，消费1182、18回调后STOP
+取消，10service STOP单列。正常STOP实际drain started=ended1、ledger1210全部
+安全退休/Host收集且free2，各TX结果仍UNCONFIRMED。每源约3s，不当45s持续或
+M5；Host栈观测峰3368～3540/8192非全路径界。fine125请求/编程硬件正例0，
+历史DATA仍UNKNOWN；E2E、安全/恢复/完整SLE/长测/0x25/26实际安装及AUTO未完成。
+软件索引10579/10579，六原控制/map/EEQ/PCM/drain/镜像/UART只读重放一致。
+详acquisition-time-normalization.md及hardware-review-r1，goal保持ACTIVE。

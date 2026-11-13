@@ -141,3 +141,16 @@ pending window或instant差。现有stage0不能确定是哪一项，也不能�
 原PASS/FAIL均保留，软件索引仍5662/5662。原始硬件封存见tx-drain-hardware-
 evidence-20261113-r1/index.json；其中包含失败及自动停止的tail命令。完整M0～M5
 保持ACTIVE，当前优先定位T acquisition失败，未授权以降低验收要求继续PCM。
+
+## 后续47cbe660：正常STOP真实分支已短测
+
+前述1de4 FAIL不改。06ff取证保留19/20及父链失败；按本机ABI修复独立fine表示
+边界后，47cbe660先完成两角色空ISO严格首8/live/readback/EEQ/资源门槛，再做
+两角色320B/10ms/60ms PCM。四端TX_DRAIN_SCOPE均started=ended1、collision/held0；
+合计1210节点安全返回并Host收集、free2、queued/inflight/done0，实际正常STOP
+独占路径通过。不是空口ACK，全部1210结果仍UNCONFIRMED；两原PCM总FAIL保留。
+正式回调1200、消费1182、补零0、18回调后STOP取消及10service STOP单列。
+各源约3秒，不是持续45s/长期/反复软件重启或UPDATE drain的硬件覆盖。
+命令、镜像SHA、完整原始结果和独立重放见acquisition-time-normalization.md及
+artifacts/ws63-audio/acquisition-normalize-hardware-review-r1.json。
+fine125硬件正例未出现，历史DATA不归因，完整M0～M5/AUTO继续ACTIVE。

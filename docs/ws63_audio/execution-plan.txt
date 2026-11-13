@@ -3481,3 +3481,13 @@ map/身份/安全/资源检查保留；历史DATA不追认。421/422模型、841
 独占drain。API接受、START编程、EEQ退休、空口和应用交付分别报告；未出现
 fine125正例不能称该端点硬件覆盖。详acquisition-time-normalization.md，0x25/
 0x26真实安装/readback、RX/重组/应用fence及AUTO/M0～M5未完成项继续推进。
+
+47cbe660后六轮默认硬件回归已终态：两角色空ISO首8/live/完整span/readback/
+EEQ/资源通过才继续320B PCM，再基础SSAP两角色原PASS；两原PCM总FAIL不变。
+正式回调1200/消费1182/补零0、18回调后及10service STOP取消分账。正常STOP
+独占drain实际执行，1210safe retirement/credit/Host收集通过，空口UNCONFIRMED；
+fine125端点本次未硬件触发，不追认旧DATA根因。每源约3秒，不是45秒持续PCM。
+详acquisition-time-normalization.md；下一步继续实际0x25/0x26配置/PHY安装与回读、
+RX/重组/应用静止和旧/新代次时间轴，再接正常service/planner更新/AUTO；保留
+安全、异常恢复、完整普通SLE、校准时延及原M0～M5长测，不能继续用空ISO成功
+代替上述实现。无活动构建/采集，最终两板普通SSAP关闭态；不扩大本阶段参数范围。

@@ -105,3 +105,56 @@ PCM2 4c432470cd37c443aab42a8f6c6c98b8ca9213c14d297949a6ea610ff2456806
 软件证据封存 `acquisition-normalize-software-evidence-20261113-r1/index.json`，
 提交后由release-binding逐项核对Git/330源文件/模型/SDK/证据索引；原dirty-base
 构建来源不重标。此处尚无新候选硬件结论，硬件结果另行提交。
+
+## 47cbe660 同源硬件回归
+
+源码提交 `47cbe6607d0de20558163e92fc2904c36b9c42c4`，release-binding逐项核对
+330个Git/模型/SDK源输入及软件索引10579/10579。之后按安全门禁顺序执行：
+
+```text
+control-acquisition-normalize-iso-g301-20261113-r1
+control-acquisition-normalize-iso-g305-20261113-r1
+control-acquisition-normalize-pcm320-g301-20261113-r1
+control-acquisition-normalize-pcm320-g305-20261113-r1
+control-acquisition-normalize-ssap-g301-20261113-r1
+control-acquisition-normalize-ssap-g305-20261113-r1
+```
+
+全部45s完整观察后正常终态，无活动采集；最终301=node2、305=node1，普通SSAP
+固件已关闭父连接，未运行长测。原control-result：两空ISO及两基础SSAP PASS，
+两PCM总FAIL。没有改写旧总判据，也不将独立观察gate当作M0～M5验收。
+
+| 分项 | 实际结果及边界 |
+|---|---|
+| 首事件map | 两角色空ISO、随后两PCM的wire、plan、child身份、effective instant、首8/live、完整reservation、transition和readback检查通过；不向ea9旧失败补造live证据 |
+| 原生事件退休 | 空ISO各端107、PCM各端332，合计1756条normal END；next=settled，active/pending/completed0；不是RF/载荷结果 |
+| 正式应用交付 | 四方向各300次，共1200次/384000B；设备逐帧内容校验，内容错误/重复0，独立工具复核计数及4个CRC见证/方向，未捕获全部载荷 |
+| 数字消费 | 各G侧294、T侧297，共1182；补零0，18个正式回调后STOP取消，不能计无线丢失或按时消费成功 |
+| 接收链 | 原生RX错误0、periodic准入失败/过期/溢出0；另10帧到达service时已STOP，独立计数，不冒称稳态缺失 |
+| TX/credit | 1210提交/编程/安全返回/Host收集，各池free2且queued/inflight/done0；1210结果均UNCONFIRMED，不计1210空口成功 |
+| 正常STOP drain | 四端started=ended=1、collision/held0，实际STOP独占路径及TX ledger检查通过；不是1000启停、同父软件重启、异常恢复或UPDATE路径覆盖 |
+| 实测Host栈 | 四端8KiB，已记录阶段峰值3368/3368/3540/3368B，无记录到overflow；有限路径最大值，不是完整安全/异常/IRQ上界 |
+| 普通SLE | 两角色SSAP基础服务事务/关闭回归PASS；不是完整扫描/配对/安全/并发SLE验收 |
+| fine125覆盖 | 八份map记录均observed0、record有效；请求及匹配编程正例均0。仅普通路径回归，**fine125硬件正例未覆盖**，不追认旧DATA原因 |
+
+各源实际生成范围（last_us−first_us，板内时钟）：
+
+```text
+G301轮 301: 300帧，2989861us；305: 305帧，3039898us
+G305轮 305: 300帧，2989798us；301: 305帧，3039954us
+```
+
+约3秒源运行不等于45秒持续PCM，计数不能当99.9%长期交付率。两板时钟未直接相减；
+1182次消费均未给出校准E2E上界，100ms/新版低时延目标没有因此通过。没有加密、
+失步故障恢复、参数/AUTO切换、外部波形或1h/24h测试。
+
+原PCM失败项仍是pcm_tx_success/ordering/deferred_trace/rx_ownership/source_policy；
+独立v2报告/来源契约和所有权账仅解释已有退休输出/实际源时刻语义，不放宽旧判据。
+历史DATA、父链前置失败及其他未完成项保留。正式原生0x25/0x26配置/PHY安装和
+readback、RX/重组/应用fence及service/planner/AUTO仍需继续实现，不以辅助API存在代替。
+
+`acquisition-normalize-hardware-review-r1.json/log`只读重放六份原control、map/EEQ、
+PCM/drain观察，逐项核对镜像、flash/reset元数据和UART SHA一致；全部原结果保留。
+完整argv位于各manifest、hardware receipt和归档driver.py；烧录仅授权应用分区/
+nRESET，分析工具不操作设备。硬件原始资料及编排副本封存于
+`acquisition-normalize-hardware-evidence-20261113-r1/index.json`，软件索引仍完整。

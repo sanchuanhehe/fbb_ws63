@@ -157,3 +157,12 @@ revision2记录5472335us；T为8520683us，revision2记录8634554us。各自在�
 正常任务证据及正常协议重建/重试，使动态更新导致的安全拒绝能够经完整退休后
 恢复可用；禁止通过固定等待、丢弃map更新或更改r1/cache/credit来让矩阵变绿。
 旧T acquisition DATA仍单独调查，不能因为本轮在其之前被屏障拒绝就宣布它消失。
+
+## 后续进展入口
+
+以上是本提交当时的失败/范围，未改写。后续原生初始父图修复、两角色各10轮
+完整矩阵及PCM见initial-parent-map-contract.md；06ff最新20轮为19原PASS和1个
+父链前置FAIL，见acquisition-fault-diagnostics.md。47cbe660又完成两角色空ISO
+及320B PCM的严格首8/live/完整reservation/readback/EEQ和资源回归，见
+acquisition-time-normalization.md。原ea9缺首事件live证据仍FAIL/UNKNOWN，不能
+从后续成功倒推它当时是否已经收敛。M0～M5、TX结果和端到端时延边界不变。
