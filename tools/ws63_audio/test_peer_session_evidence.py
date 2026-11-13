@@ -34,7 +34,53 @@ def sample(node=1):
     report=''.join('[AUDIOCTRL] '+x+'\n' for x in after).encode()
     return data.replace(b'[AUDIOCTRL] PEER_CACHE_RETIRED ',report+b'[AUDIOCTRL] PEER_CACHE_RETIRED ')
 
+def prepared_sample(node=1):
+    data=sample(node)
+    if node==1:
+        # Current values may differ but still have a semantic intersection.
+        props=[l.replace(b' PEER_PROPERTY ',b' PEER_PREPARE_PROPERTY ') for l in data.splitlines(True) if b' PEER_PROPERTY ' in l]
+        props=[l.replace(b'value=03000000',b'value=01000000') for l in props]
+        rows=['PEER_PREPARE version=1 parent=1 revision=1 generation=1 token=2 jobs=1 properties=10 reads=8 bytes=106 done=1 begin_us=51000 deadline_us=1051000 finished_us=59000 irq=0 scope=latest-request-revalidation-not-rediscovery',
+          'PEER_PREPARE_MEDIA version=1 parent=1 generation=1 token=2 handle=853 length=1 sampled=1 status=0 value=09 request_us=51010 verified_us=52000 irq=0']
+    else:
+        props=[];rows=['PEER_PREPARE version=1 parent=1 revision=1 generation=0 token=0 jobs=0 properties=0 reads=0 bytes=0 done=0 begin_us=0 deadline_us=0 finished_us=0 irq=0 scope=latest-request-revalidation-not-rediscovery']
+    extra=''.join('[AUDIOCTRL] '+r+'\n' for r in rows).encode()+b''.join(props)
+    return data.replace(b'[AUDIOCTRL] PEER_CACHE_RETIRED ',extra+b'[AUDIOCTRL] PEER_CACHE_RETIRED ')
+
+
 class PeerSessionEvidence(unittest.TestCase):
+    def test_request_scoped_current_values_media_and_unused_server(self):
+        for node in (1,2):
+            d=prepared_sample(node);r=board(d,node,1)
+            self.assertTrue(r['handoff_observation_pass'],r)
+            self.assertFalse(r['full_acceptance'])
+            self.assertFalse(board(d,node,0)['handoff_observation_pass'])
+            self.assertFalse(board(sample(node),node,1)['handoff_observation_pass'])
+        d=prepared_sample(1)
+        for line in d.splitlines(True):
+            if b' PEER_PREPARE' in line:
+                self.assertFalse(board(d.replace(line,b''),1,1)['handoff_observation_pass'],line)
+                self.assertFalse(board(d+line,1,1)['handoff_observation_pass'],line)
+        for old,new in ((b'jobs=1',b'jobs=2'),(b'bytes=106 done=1',b'bytes=105 done=1'),
+            (b'finished_us=59000',b'finished_us=60001'),(b'begin_us=51000',b'begin_us=1000'),
+            (b'status=0 value=09',b'status=9 value=09'),(b'status=0 value=09',b'status=0 value=08'),
+            (b'sampled=1 status=0 value=09',b'sampled=2 status=0 value=09')):
+            self.assertFalse(board(d.replace(old,new),1,1)['handoff_observation_pass'],old)
+        for version in (True,'1',2,None):self.assertFalse(board(d,1,version)['handoff_observation_pass'])
+
+    def test_changed_capability_purpose_or_reference_rejects_current_observation(self):
+        d=prepared_sample()
+        for line in d.splitlines(True):
+            if b' PEER_PREPARE_PROPERTY ' not in line:continue
+            changed=None
+            if b'uuid=101a' in line:changed=line.replace(b'0602a005',b'06023f01')
+            if b'uuid=1077' in line:changed=line.replace(b'value=01000000',b'value=00000000')
+            if b'uuid=1019' in line:changed=line.replace(b'value=07232202',b'value=07239902')
+            if b'uuid=1015' in line:changed=line.replace(b'value=075b',b'value=075c')
+            if changed is not None:
+                self.assertNotEqual(changed,line)
+                self.assertFalse(board(d.replace(line,changed),1,1)['handoff_observation_pass'],line)
+
     def test_actual_identity_semantic_readback_and_server_role(self):
         self.assertEqual(len(CODEC),36);self.assertEqual(len(QOS),15);self.assertEqual(len(config(9)),67)
         for node in (1,2):

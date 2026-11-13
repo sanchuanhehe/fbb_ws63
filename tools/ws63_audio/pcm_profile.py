@@ -222,6 +222,10 @@ def campaign_profile(expected,peer_reset=False):
             b.get('pcm_secure_experiment',False) is not False or b.get('pcm_format')!=peer_format
             for b in expected.values()))):
         raise ValueError('matching typed formal selected-peer PCM sessions required')
+    preparation=[b.get('peer_prepare_version',0) for b in expected.values()]
+    if (len(preparation)!=2 or any(type(v) is not int or v not in (0,1) for v in preparation) or
+        len(set(preparation))!=1 or preparation[0] and peer_session!=[1,1]):
+        raise ValueError('matching typed selected-peer pre-CONFIGURE revalidation required')
     if paired_peer_discovery(expected):
         if peer_reset:raise ValueError('peer property discovery is not a media recovery fixture')
         return 10000,320,False

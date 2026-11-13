@@ -312,7 +312,14 @@ static audio_result configure(audio_session_backend *b,const audio_session_obser
             return AUDIO_E_BUSY; /* refresh actual AP/retirement observation */
         }
     }
-    audio_result r=bind_media(b,s);if(r!=AUDIO_OK)return r;
+    audio_result r;
+#ifdef WS63_AUDIO_PEER_SESSION
+    if(b->initiator && !b->step) {
+        r=audio_service_session_peer_prepare(b->parent_generation,b->generation,b->token,&b->requested_format);
+        if(r!=AUDIO_OK)return r;
+    }
+#endif
+    r=bind_media(b,s);if(r!=AUDIO_OK)return r;
     if(!b->initiator) {
         if(s->configured!=3)return AUDIO_E_BUSY;
         for(unsigned i=0;i<2;i++)if(audio_pcm_validate(&s->format[i])!=AUDIO_OK ||

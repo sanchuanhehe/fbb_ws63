@@ -5106,3 +5106,30 @@ test_host.py NEW --sanitize --temporary-build [--pool-1440] also runs actual
 client callback/copy/reentry/native-quiet/retirement and1KiB arena limits. Source,
 commands/JUnit/hash evidence retained; no per-frame heap or application ISR work.
 Default fixed fixtures/PCM checks remain separate. Details: device-discovery.md.
+
+Selected-peer pre-CONFIGURE revalidation (D2b2c)
+-----------------------------------------------
+--peer-session now declares peer_prepare_version1. The existing configuring
+client rereads106f and originally discovered required AP/group/capability/
+purpose handles before local/remote CONFIGURE, then retains the existing
+configured-AP readback. One tokenless SDK owner, task context, original public
+deadlines and a separate local1s job budget. Original identity cache is immutable;
+a fixed core-cache workspace stages current control values transactionally.
+No new media pool, credit, heap, TTL, second callback owner or private wire field.
+Metadata/service topology rediscovery, security-epoch refresh and arbitrary
+format changes are still separate incomplete work, not claimed by this gate.
+
+Build/test commands and dependencies are the same --peer-session commands above;
+these build only. Flash/reset/capture occur only via the separately documented
+authorized tools. Output: build/source/ELF/map manifests, typed capture metadata,
+and retirement-only PEER_PREPARE/MEDIA/PROPERTY values. Latest workspace only:
+jobs>1 explicitly means earlier full reread evidence was superseded; the initial
+single-CONFIGURE observer refuses to call that round complete. It does not block
+protocol progress or silently extend evidence buffers. Existing version0 captures
+keep their original no-preparation meaning and results.
+peer_session_evidence.py CAPTURE independently decodes current values and source
+identity and checks operation/budget/binding; no PCM quality, air outcome,
+authentication, atomic remote reservation or calibrated E2E acceptance. Read-only
+replay never changes old FAIL reports. Tests: test_service_peer_session and
+formal_configure_readback_gate models; test_peer_session_evidence,
+test_pcm_profile. All raw output remains in artifacts/ws63-audio/.

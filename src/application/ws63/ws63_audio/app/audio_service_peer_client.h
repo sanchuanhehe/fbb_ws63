@@ -24,6 +24,14 @@ audio_result audio_service_peer_client_snapshot(uint32_t generation,audio_as_pee
 /* Minimal standard source identity read (0614/106f), not full MCP support or
  * authentication. Getter publishes only a complete original discovery. */
 audio_result audio_service_peer_client_media(uint32_t generation,uint8_t *media);
+/* Request-scoped pre-CONFIGURE revalidation, not database rediscovery/TTL or
+ * authentication. Reread106f and all originally required AP/group/capability/
+ * purpose values into a bounded private staging cache. Publish no replacement
+ * identity: require the same selected endpoints and compatible requested PCM.
+ * Exact public operation, local1s budget; original cache remains immutable.
+ * On failure keep SDK ownership until disconnected/native quiet. */
+audio_result audio_service_peer_client_prepare(uint32_t parent,uint32_t revision,
+    uint32_t generation,uint32_t token,const audio_pcm_format *,uint8_t local_media,uint64_t now_us);
 /* Exact parent/cache revision plus public operation generation/token. Same
  * serialized SDK callback owner, one borrowed response copied per request.
  * Read actual source/sink AP handles after CONFIGURE and compare the accepted

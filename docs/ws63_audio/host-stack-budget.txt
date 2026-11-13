@@ -1,3 +1,17 @@
+2026-11-14 D2b2c软件：所选peer组件SRAM输入段111946B/RW111918B，同源普通
+105662B；query6280B对8f55增1800B，系固定事务控制cache/作业元数据，非PCM池。
+代码/只读非SRAM200085B另账。所选OPEN2832B不变；prepare入口80B、cache初始化
+32B、session wrapper32B、backend poll144B有间接跳转。初始化、SDK读等待及最终
+选择是不同分支，不能把顺序函数相加成峰值。解析器/ROM/IRQ/上下文/厂商/堆/栈/
+EM/padding仍另账；新镜像未烧录，无新栈实测，不借8f55的3400B作通过证据。
+487/488主机、六SDK、350输入/静态审计见peer-prepare-software-20261114-r1与
+peer-prepare-stack[-baseline]-20261114-r1。原共享Host8KiB及<=7KiB门槛不变。
+
+2026-11-14 8f55c686交接两角色旧实板：四板端实例正常配置/OPEN/START/稳态/
+STOP/RELEASE阶段水位均最高3400/8192B、overflow0；64条阶段记录，非全部路径界。
+旧组件SRAM110146B/query4480B，OPEN2832B；证据peer-handoff-hardware-20261114-r2，
+保留旧FAIL和新旧镜像边界。下方均为历史记录，不覆盖本段新旧固件分账。
+
 2026-11-13 6857f38c正常STOP两角色短测：四端Host peak3384/8192、current480；
 仅为本次明文320B与启停路径有限实测，不是安全/异常/加密或全栈峰值界。
 详stop-tail-policy.md硬件节及stop-tail-hardware-review-r1.json。

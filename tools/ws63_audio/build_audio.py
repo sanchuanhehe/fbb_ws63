@@ -1573,12 +1573,27 @@ def main():
                 ('ws63_audio_control_poll','audio_service_session_bind_peer'),
                 ('ws63_audio_control_poll','audio_ws63_host_attach'),
                 ('ws63_audio_control_poll','audio_pcm_endpoint_attach'),
+                ('audio_service_session_peer_prepare','audio_service_properties_discovery_prepare'),
+                ('audio_service_properties_discovery_prepare','audio_service_peer_client_prepare'),
+                ('audio_service_peer_client_prepare','prepare_cache_begin'),
+                ('prepare_cache_begin','audio_as_peer_cache_begin'),
+                ('audio_service_peer_client_prepare','audio_as_peer_cache_store'),
+                ('audio_service_peer_client_prepare','audio_as_peer_cache_select'),
+                ('audio_service_peer_client_prepare','ws63_native_connection_quiescent'),
+                ('audio_service_peer_client_prepare','ws63_native_ssap_local_idle'),
+                ('audio_service_peer_client_prepare','peer_read_issue'),
                 ('configure_finish','audio_service_session_peer_readback'),
                 ('audio_service_session_peer_readback','audio_service_properties_discovery_verify'),
                 ('audio_service_properties_discovery_verify','audio_service_peer_client_verify'),
                 ('audio_service_peer_client_verify','audio_as_peer_check_ap'),
                 ('audio_service_peer_client_verify','peer_read_issue')):
                 checks[caller+'->'+callee]=cold_control_call_witness(disassembly,caller,callee)
+            # configure() may inline into the actual coordinator. Require
+            # the complete positive path, never just an uncalled helper symbol.
+            checks['backend_configure_path->peer_prepare']=(
+                cold_control_call_witness(disassembly,'audio_session_backend_poll','audio_service_session_peer_prepare') or
+                cold_control_call_witness(disassembly,'audio_session_backend_poll','configure') and
+                cold_control_call_witness(disassembly,'configure','audio_service_session_peer_prepare'))
         else:
             for callee in ('audio_ws63_host_attach','audio_pcm_endpoint_attach','audio_service_session_bind','pcm_commission_begin'):
                 checks['no_control_attach_'+callee]=not cold_control_call_witness(disassembly,'ws63_audio_control_poll',callee)
@@ -1711,6 +1726,7 @@ def main():
         'peer_discovery_version':1 if a.peer_discovery else 0,
         'peer_discovery_only':a.peer_discovery,
         'peer_session_version':1 if a.peer_session else 0,
+        'peer_prepare_version':1 if a.peer_session else 0,
         'pcm_rx_entry_version':1 if a.pcm_rx_entry else 0,
         'pcm_rx_admission_trace_version':1 if a.pcm_rx_admission_trace else 0,
         'iob_diagnostic_phase_version':1 if a.iob_diagnostic_phase_ms is not None else 0,

@@ -22,6 +22,11 @@ audio_result audio_service_session_bind(uint16_t lcid,uint32_t generation,uint8_
 audio_result audio_service_session_bind_peer(uint16_t lcid,uint32_t generation,uint8_t peer_media,
     const audio_as_peer_selection *,uint32_t revision,const audio_pcm_format *);
 #ifdef WS63_AUDIO_PEER_SESSION
+/* Before the configuring client sends CONFIGURE: current originally discovered
+ * values must still select the bound endpoints/PCM. No association or local
+ * configuration may have been committed. This does not authorize a peer. */
+audio_result audio_service_session_peer_prepare(uint32_t parent,uint32_t generation,uint32_t token,
+    const audio_pcm_format *);
 /* The configuring client verifies its accepted remote APs before public
  * CONFIGURE completes. Server-only configuration uses its actual local owner;
  * it does not invent a remote method response or a second configuring client. */

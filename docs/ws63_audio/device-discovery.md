@@ -1,3 +1,74 @@
+## 2026-11-14 D2b2c：每笔CONFIGURE前重读当前值（软件里程碑）
+
+接续faa96208，开始前只有原有.gitignore/.agents/openspec/及20项iso_probe文件，
+无活动WS63构建/采集；旧8f55实板791帧/37尾帧、全部FAIL和证据不变。goal ACTIVE。
+直接源码缺口：原发现快照只有父generation/本地revision约束，配置后有AP读回，
+但配置前会继续用旧AP/组/codec/用途及媒体ID。现在仅--peer-session增加明确的
+peer_prepare_version1；原普通与非媒体入口保持分离。新候选尚未烧录。
+
+实际路径是同一正式协调器的CONFIGURE → session_peer_prepare → 原唯一SSAP
+client/Host任务 → 106f重读 → 原发现元数据中的必读AP/组/能力/用途逐项重读 →
+共同PCM选择器重算交集/身份 → 原本地及远端CONFIGURE → 实际响应 → 原配置后AP
+读回 → CONFIGURE完成。服务器不发配置请求，因此使用自身真实入站配置准入，
+不虚构另一笔远端重读。期间不OPEN、不安装媒体资源或改变PCM载荷。
+
+- 一笔作业严格绑定父generation、本地选择revision、公共操作generation/token与
+  当前已选format/媒体身份；同笔poll不重发/续期，新操作重新读取，旧token/代次
+  不能复用完成结果。原公共操作期限不变，作业有固定1s本地预算，quiet等待后再
+  取新鲜TCXO核对。1s不是标准容差、能力TTL或可靠Host最坏响应界。
+- 必读值进入一个私有固定core-cache工作区，复用原32属性/128B值/1KiB arena限制
+  和现有解析器；原发现缓存不覆盖，失败不发布部分新身份。只允许当前值仍选择
+  相同AP/组/实际句柄并支持本请求；能力可语义兼容而不逐字节相等。媒体ID变化、
+  引用变化、错误长度/状态、容量/用途不再支持均拒绝；已占用AP为BUSY，在原预算
+  内等待而不擅自夺占。失败/取消仍保持pending/缓存，真实断开及SDK quiet后才退休。
+- 这不是完整数据库rediscovery：只重读原来发现的句柄/元数据，不宣称发现了新增
+  服务、变更后的句柄或操作权限；本地revision也不是对端数据库版本/安全epoch。
+  元数据变化导致无法验证时安全退出，后续仍须正常重新发现/鉴权。两次读取与
+  配置之间不构成远端原子预留，最终仍由服务端实际CONFIGURE执行实时准入。
+- 当前所选格式仍固定320B/10ms；不因此公布640B、1440B、高目标或任意格式切换。
+  安全epoch变化后的重新授权/完整刷新、typed方法事件catalog、单向及通用连接/
+  配对历史尚未补齐。只读值刷新不能冒充安全检查或AUTO实际切换。
+- 仅任务上下文输出退休后的PEER_PREPARE/MEDIA/PROPERTY，复用原hex出口，不增加
+  PCM池、credit、任务或逐帧打印。工作区只保留最近一笔完整值，jobs明示次数；
+  首期专项观察器要求恰好1笔，jobs>1不能假称已保存全部历史，并不阻塞协议执行。
+  typed build/capture与实际原值、媒体重读、交集、身份和同板预算必须一致；旧
+  version0记录仍保持“未执行配置前重校验”的原意，不把旧实板追认为新功能通过。
+
+验证分账：487/488默认/1440池ASan+UBSan模型、881工具测试及六SDK通过，350
+组件输入一致；LSan仍因ptrace关闭，不宣称完整泄漏检测。新增13个实际回调路由
+模型覆盖内联、再次配置、媒体/能力/用途/组/身份变更、截断、忙、超时、quiet后
+超时、SDK拒绝、取消；另两公共配置负例证明失败/超时前无本地/远端配置，晚到OK
+不复活。原r1非媒体unused hex编译失败和r2新测试误要求异步请求立即OK的三项
+失败保留，未改旧协议门槛。两个8f55旧capture只读重放仍handoff True、原control
+False且prepare版本0，没有重烧来生成“新成功”。
+
+ELF静态：所选组件SRAM输入段111946B，对同源普通105662B多6284B；query对象
+6280B，较8f55的4480B增加1800B，为事务性控制缓存/作业元数据，非PCM池。
+不包含厂商/动态堆/Host8KiB栈/Controller EM或对齐填充。所选OPEN路径仍2832B；
+prepare入口80B、工作区初始化32B、session wrapper32B、backend poll144B，分支
+顺序执行不能简单相加为峰值，ROM/间接调用/IRQ/context未知。新镜像无硬件栈实测，
+不借用旧3400B。详host-stack-budget.txt及peer-prepare-stack-20261114-r1。
+
+peer-prepare-software-20261114-r1/review.json、index.json、verification.json及
+提交后release-binding记录完整命令/输入/源版本，5293文件SHA索引通过。普通PCM
+两端bin/sign/app包逐字节等于8f55同配置，故不重复原硬件；所选候选须安全边界
+单独烧录验证配置前9次读、原配置后2次AP读、正式回调和STOP/资源，再交换角色。
+构建名均在artifacts/ws63-audio/，签名镜像SHA256如下：
+
+| 构建 | SHA256 |
+|---|---|
+| build-peer-prepare-node1-20261114-r1 | 240c51ede091f459cdf0a265461c955e6a699247214470f642db9368da07fd82 |
+| build-peer-prepare-node2-20261114-r1 | b19227bed737858e11ff88bf3c38c994102288d7b771c87131d236db1b7482fd |
+| build-peer-prepare-baseline-node1-20261114-r1 | 20a6c44d48a14327eb15d5a714638bcdf98621fb06f4bce18a8a04cb10a82714 |
+| build-peer-prepare-baseline-node2-20261114-r1 | 1e54da8eabf3f9e207353f40248172871116ce2baf690ce4ac7e55a442c60b9d |
+| build-peer-prepare-query-node1-20261114-r1 | 680eed5826fde3006afff425059875d78349a561dae8528fe1c3e490c751b24f |
+| build-peer-prepare-query-node2-20261114-r1 | ba74537c3b9b74abd7bb72f3314bf8117018091e49debeb1812a86c58d3c34ca |
+
+复现仍使用下方--peer-session/test_host命令；peer_session_evidence.py CAPTURE只读
+核查匹配typed版本，非烧录/复位。新调用链审计要求backend poll直接或经实际
+configure函数调用prepare，再经wrapper/core选择器/quiet/原生读；不能用未调用
+符号或模型替实板。M0～M5、高配置、原质量/安全/恢复/普通SLE/校准时延及长测仍未完。
+
 ## 2026-11-14 D2b2b：真实交接与配置后读回，两种G/T有限实板验证
 
 固件源码8f55c686114ef3b0474a2969ac38ebf9e30a1856，沿用下方软件阶段两个所选

@@ -40,6 +40,17 @@ static struct {
     errcode_t media_status;
     uint8_t media,media_sampled,media_wire[2];
     struct {
+        /* Transactional control workspace, never a second SDK/PCM owner.
+         * Non-copyable core cache keeps every value/pointer in its own arena.
+         * Original discovery is not overwritten on partial/failing refresh. */
+        audio_as_peer_cache cache;
+        uint32_t generation,token,jobs;
+        uint64_t begin_us,deadline_us,finished_us,media_request_us,media_verified_us;
+        errcode_t media_status;
+        uint16_t media_length;
+        uint8_t done,local_media,media_done,media_sampled,media_wire[2];
+    } prepare;
+    struct {
         uint32_t generation,token,overflow;
         uint64_t begin_us,deadline_us,request_us;
         uint8_t step,done,local_media,used;
@@ -136,7 +147,7 @@ void audio_service_peer_client_read(uint8_t client,uint16_t conn,const ssapc_han
      * never use them to relabel an unsolicited reply or overlap requests. */
     if(!(query.phase==4
 #ifdef WS63_AUDIO_PEER_SESSION
-       || query.phase==7 || query.phase==8
+       || query.phase==7 || query.phase==8 || query.phase==9
 #endif
        ) || !query.pending_handle || query.read_done || !p || (p->data_len && !p->data))fault(AUDIO_E_DATA);
     else if(p->data_len>sizeof(query.read)) { ++query.overflow;fault(AUDIO_E_QUEUE_FULL); }
@@ -193,7 +204,7 @@ audio_result audio_service_peer_client_poll(uint64_t now)
     query.last_us=now;
     if(query.phase==5)return AUDIO_OK;
 #ifdef WS63_AUDIO_PEER_SESSION
-    if(query.phase==8)return AUDIO_E_BUSY; /* its exact public operation owns verification */
+    if(query.phase==8 || query.phase==9)return AUDIO_E_BUSY; /* exact public operation owns the SDK */
 #endif
     if(now>=query.deadline_us)return fault(AUDIO_E_TIMEOUT);
     if((query.phase<=3
@@ -319,6 +330,95 @@ static int query_format(const audio_pcm_format *f)
         f->sdu_bytes==q->sdu_bytes && f->bits==q->bits && f->channels==q->channels &&
         f->signed_samples==q->signed_samples && f->little_endian==q->little_endian;
 }
+static int same_endpoint(const audio_as_peer_endpoint *a,const audio_as_peer_endpoint *b)
+{
+    return a->ap==b->ap && a->group==b->group && a->ap_handle==b->ap_handle &&
+        a->group_handle==b->group_handle && a->capability_handle==b->capability_handle &&
+        a->stream_type_handle==b->stream_type_handle;
+}
+static __attribute__((noinline)) audio_result prepare_cache_begin(void)
+{
+    audio_as_peer_cache *c=&query.prepare.cache;const audio_as_peer_cache *original=&query.cache;
+    /* Only the owning task in phase5 with no SDK request may replace this
+     * private prior workspace. No native operation holds a pointer into it. */
+    memset(c,0,sizeof(*c));
+    audio_result r=audio_as_peer_cache_begin(c,query.generation);if(r!=AUDIO_OK)return r;
+    const audio_as_peer_database *d=&original->database;
+    r=audio_as_peer_cache_service(c,0x605,d->control_first,d->control_last);if(r!=AUDIO_OK)return r;
+    r=audio_as_peer_cache_service(c,0x606,d->capability_first,d->capability_last);if(r!=AUDIO_OK)return r;
+    r=audio_as_peer_cache_services_done(c);if(r!=AUDIO_OK)return r;
+    for(size_t i=0;i<d->count;++i) {
+        const audio_as_peer_property *p=&original->properties[i];
+        r=audio_as_peer_cache_property(c,p->service,p->uuid,p->handle,original->operations[i]);
+        if(r!=AUDIO_OK)return r;
+    }
+    r=audio_as_peer_cache_enumerated(c,0x605);if(r!=AUDIO_OK)return r;
+    return audio_as_peer_cache_enumerated(c,0x606);
+}
+audio_result audio_service_peer_client_prepare(uint32_t parent,uint32_t revision,
+    uint32_t generation,uint32_t token,const audio_pcm_format *f,uint8_t local_media,uint64_t now)
+{
+    if(!owner())return AUDIO_E_CONTEXT;
+    if(!f || !generation || !token || !local_media || now>UINT64_MAX-VERIFY_TIMEOUT_US)return AUDIO_E_ARGUMENT;
+    if(!query.active || !query.connected)return AUDIO_E_STATE;
+    if(parent!=query.generation || revision!=query.cache.revision)return AUDIO_E_STALE;
+    if(query.fault)return query.fault;
+    if(query.issuing)return AUDIO_E_BUSY;
+    if(now<query.last_us)return fault(AUDIO_E_STALE);
+    query.last_us=now;
+    if(!query_format(f))return AUDIO_E_UNSUPPORTED; /* current selected-format contract */
+    if(query.phase!=5 && query.phase!=9)return AUDIO_E_BUSY;
+    if(query.prepare.generation==generation && query.prepare.token==token) {
+        if(query.prepare.local_media!=local_media)return AUDIO_E_STALE;
+        if(query.prepare.done)return AUDIO_OK;
+    } else {
+        if(query.phase!=5 || query.pending_handle)return AUDIO_E_BUSY;
+        if(generation<query.prepare.generation ||
+           (generation==query.prepare.generation && token<=query.prepare.token))return AUDIO_E_STALE;
+        if(query.cache.state!=AUDIO_AS_PEER_CACHE_READY || !query.media)return AUDIO_E_STATE;
+        if(query.prepare.jobs==UINT32_MAX)return fault(AUDIO_E_RESOURCE);
+        audio_result r=prepare_cache_begin();if(r!=AUDIO_OK)return fault(r);
+        ++query.prepare.jobs;query.prepare.generation=generation;query.prepare.token=token;
+        query.prepare.local_media=local_media;query.prepare.begin_us=now;query.prepare.deadline_us=now+VERIFY_TIMEOUT_US;
+        query.prepare.done=query.prepare.media_done=query.prepare.media_sampled=0;
+        query.prepare.finished_us=query.prepare.media_request_us=query.prepare.media_verified_us=0;
+        query.prepare.media_status=query.prepare.media_length=0;query.phase=9;
+    }
+    if(now>=query.prepare.deadline_us)return fault(AUDIO_E_TIMEOUT);
+    if(query.pending_handle && !query.read_done)return AUDIO_E_BUSY;
+    audio_result r=ws63_native_connection_quiescent();if(r!=AUDIO_OK)return r==AUDIO_E_BUSY?r:fault(r);
+    r=ws63_native_ssap_local_idle(query.lcid,query.generation);if(r!=AUDIO_OK)return r==AUDIO_E_BUSY?r:fault(r);
+    if(query.fault)return query.fault;
+    uint64_t fresh=uapi_tcxo_get_us();if(fresh<now)return fault(AUDIO_E_STALE);
+    now=query.last_us=fresh;if(now>=query.prepare.deadline_us)return fault(AUDIO_E_TIMEOUT);
+    if(query.pending_handle) {
+        if(!query.prepare.media_done) {
+            query.prepare.media_status=query.read_status;query.prepare.media_length=query.read_length;
+            query.prepare.media_verified_us=now;
+            query.prepare.media_sampled=(uint8_t)(query.read_length<2?query.read_length:2);
+            if(query.prepare.media_sampled)memcpy(query.prepare.media_wire,query.read,query.prepare.media_sampled);
+            if(query.pending_handle!=query.media_handle || query.read_status || query.read_length!=1 ||
+               query.read[0]!=query.media)return fault(AUDIO_E_STALE);
+            query.prepare.media_done=1;
+        } else {
+            if(query.read_status)return fault(AUDIO_E_DATA);
+            r=audio_as_peer_cache_store(&query.prepare.cache,query.pending_handle,query.read,query.read_length);
+            if(r!=AUDIO_OK)return fault(r);
+        }
+        unsigned key=osal_irq_lock();query.pending_handle=0;query.read_done=0;osal_irq_restore(key);
+    }
+    if(!query.prepare.media_done) {
+        query.prepare.media_request_us=now;return peer_read_issue(query.media_handle);
+    }
+    uint16_t handle=0;r=audio_as_peer_cache_next_read(&query.prepare.cache,&handle);if(r!=AUDIO_OK)return fault(r);
+    if(handle)return peer_read_issue(handle);
+    r=audio_as_peer_cache_select(&query.prepare.cache,parent,f,1,query.directions);
+    if(r!=AUDIO_OK)return fault(r);
+    const audio_as_peer_selection *a=&query.prepare.cache.selection,*b=&query.cache.selection;
+    if(a->directions!=b->directions || a->stream_type!=b->stream_type ||
+       !same_endpoint(&a->transmit,&b->transmit) || !same_endpoint(&a->receive,&b->receive))return fault(AUDIO_E_STALE);
+    query.prepare.finished_us=now;query.prepare.done=1;query.phase=5;return AUDIO_OK;
+}
 static void verify_save(audio_result result,uint64_t now)
 {
     if(query.verify.used==VERIFY_RECORDS) {
@@ -339,6 +439,8 @@ audio_result audio_service_peer_client_verify(uint32_t parent,uint32_t revision,
     if(!query.active || !query.connected)return AUDIO_E_STATE;
     if(parent!=query.generation || revision!=query.cache.revision)return AUDIO_E_STALE;
     if(query.fault)return query.fault;
+    if(!query.prepare.done || query.prepare.generation!=generation || query.prepare.token!=token ||
+       query.prepare.local_media!=local_media)return AUDIO_E_STALE;
     if(query.issuing)return AUDIO_E_BUSY;
     if(now<query.last_us)return fault(AUDIO_E_STALE);
     query.last_us=now;
@@ -386,6 +488,17 @@ audio_result audio_service_peer_client_cancel(void)
     if(!query.active || !query.connected)return AUDIO_E_STATE;
     (void)fault(AUDIO_E_CANCELLED);return AUDIO_OK;
 }
+static void report_properties(const char *tag,const audio_as_peer_cache *c)
+{
+    static const char hex[]="0123456789abcdef";
+    for(size_t i=0;i<c->database.count;++i) {
+        const audio_as_peer_property *p=&c->properties[i];
+        for(size_t j=0;j<p->length;++j) { query.hex[2*j]=hex[p->value[j]>>4];query.hex[2*j+1]=hex[p->value[j]&15u]; }
+        query.hex[2*p->length]=0;
+        osal_printk("[AUDIOCTRL] %s generation=%u service=%04x uuid=%04x handle=%u operations=%u length=%u value=%s irq=0\r\n",
+            tag,query.generation,p->service,p->uuid,p->handle,c->operations[i],(unsigned)p->length,query.hex);
+    }
+}
 static __attribute__((noinline)) void report(void)
 {
     if(query.reported)return;
@@ -416,9 +529,25 @@ static __attribute__((noinline)) void report(void)
     osal_printk("[AUDIOCTRL] PEER_VERIFY version=1 parent=%u generation=%u token=%u used=%u overflow=%u step=%u done=%u begin_us=%llu deadline_us=%llu irq=0\r\n",
         query.generation,query.verify.generation,query.verify.token,query.verify.used,query.verify.overflow,
         query.verify.step,query.verify.done,(unsigned long long)query.verify.begin_us,(unsigned long long)query.verify.deadline_us);
+    const audio_as_peer_cache *prepared=&query.prepare.cache;
+    osal_printk("[AUDIOCTRL] PEER_PREPARE version=1 parent=%u revision=%u generation=%u token=%u jobs=%u properties=%u reads=%u bytes=%u done=%u begin_us=%llu deadline_us=%llu finished_us=%llu irq=0 scope=latest-request-revalidation-not-rediscovery\r\n",
+        query.generation,c->revision,query.prepare.generation,query.prepare.token,query.prepare.jobs,
+        (unsigned)prepared->database.count,prepared->read_count,prepared->used,query.prepare.done,
+        (unsigned long long)query.prepare.begin_us,(unsigned long long)query.prepare.deadline_us,(unsigned long long)query.prepare.finished_us);
+    if(query.prepare.jobs) {
+        for(unsigned i=0;i<query.prepare.media_sampled;++i) {
+            query.hex[2*i]=media_hex[query.prepare.media_wire[i]>>4];query.hex[2*i+1]=media_hex[query.prepare.media_wire[i]&15u];
+        }
+        query.hex[2*query.prepare.media_sampled]=0;
+        osal_printk("[AUDIOCTRL] PEER_PREPARE_MEDIA version=1 parent=%u generation=%u token=%u handle=%u length=%u sampled=%u status=%u value=%s request_us=%llu verified_us=%llu irq=0\r\n",
+            query.generation,query.prepare.generation,query.prepare.token,query.media_handle,query.prepare.media_length,
+            query.prepare.media_sampled,query.prepare.media_status,query.hex,
+            (unsigned long long)query.prepare.media_request_us,(unsigned long long)query.prepare.media_verified_us);
+        report_properties("PEER_PREPARE_PROPERTY",prepared);
+    }
 #endif
-    static const char hex[]="0123456789abcdef";
 #ifdef WS63_AUDIO_PEER_SESSION
+    static const char hex[]="0123456789abcdef";
     for(unsigned i=0;i<query.verify.used;++i) {
         const verify_record *r=&query.verify.records[i];
         for(unsigned j=0;j<r->length;++j) { query.hex[2*j]=hex[r->bytes[j]>>4];query.hex[2*j+1]=hex[r->bytes[j]&15u]; }
@@ -428,13 +557,7 @@ static __attribute__((noinline)) void report(void)
             (unsigned long long)r->begin_us,(unsigned long long)r->end_us,query.hex);
     }
 #endif
-    for(size_t i=0;i<c->database.count;++i) {
-        const audio_as_peer_property *p=&c->properties[i];
-        for(size_t j=0;j<p->length;++j) { query.hex[2*j]=hex[p->value[j]>>4];query.hex[2*j+1]=hex[p->value[j]&15u]; }
-        query.hex[2*p->length]=0;
-        osal_printk("[AUDIOCTRL] PEER_PROPERTY generation=%u service=%04x uuid=%04x handle=%u operations=%u length=%u value=%s irq=0\r\n",
-            query.generation,p->service,p->uuid,p->handle,c->operations[i],(unsigned)p->length,query.hex);
-    }
+    report_properties("PEER_PROPERTY",c);
 }
 audio_result audio_service_peer_client_retire(uint16_t conn,uint16_t lcid,uint32_t generation)
 {

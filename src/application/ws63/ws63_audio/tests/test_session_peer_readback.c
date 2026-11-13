@@ -3,9 +3,17 @@
 #define main retained_backend_models
 #include "test_session_backend.c"
 #undef main
-static unsigned readbacks;
+static unsigned readbacks,prepares;
+static audio_result prepare_result=AUDIO_E_BUSY;
 static uint32_t readback_generation,readback_token;
 static audio_result readback_result=AUDIO_E_BUSY;
+audio_result audio_service_session_peer_prepare(uint32_t parent,uint32_t generation,uint32_t token,
+    const audio_pcm_format *format)
+{
+    assert(!irq && !depth && tid==15 && parent==observation.generation && generation==context->generation);
+    assert(token && format->sdu_bytes==320 && format->interval_us==10000 && !remote_op && !configuration_requests);
+    ++prepares;return prepare_result;
+}
 audio_result audio_service_session_peer_readback(uint32_t parent,uint32_t generation,uint32_t token,
     const audio_pcm_format *format)
 {
@@ -24,10 +32,28 @@ int main(int argc,char **argv)
     request(AUDIO_DISCOVER);poll();assert(audio_get_state(context)==AUDIO_DISCOVERED);
     request(AUDIO_CONFIGURE);poll();
     if(passive) {
-        assert(!remote_op && !readbacks);
+        assert(!remote_op && !readbacks && !prepares);
         observation.configured=3;observation.format[0]=observation.format[1]=audio_pcm_16k(10000);
         poll();assert(audio_get_state(context)==AUDIO_CONFIGURED && !readbacks && !configuration_requests);
     } else {
+        assert(prepares && !remote_op && !configuration_requests && !readbacks && context->pending);
+        for(unsigned i=0;i<10;++i) { now+=10;poll(); }
+        assert(prepares>=11 && !remote_op && !configuration_requests && !readbacks);
+        if(!strcmp(mode,"prepare-negative"))prepare_result=AUDIO_E_UNSUPPORTED;
+        else if(!strcmp(mode,"prepare-timeout"))now=context->operation_deadline;
+        else prepare_result=AUDIO_OK;
+        now+=100;audio_result prepared=audio_ws63_host_poll();
+        if(!strcmp(mode,"prepare-negative") || !strcmp(mode,"prepare-timeout")) {
+            assert(audio_get_state(context)==AUDIO_FAULTED && !remote_op && !configuration_requests && !readbacks);
+            if(!strcmp(mode,"prepare-negative"))assert(prepared==AUDIO_E_UNSUPPORTED && aborts);
+            else {
+                assert(audio_backend_failure(context)==AUDIO_E_TIMEOUT);
+                prepare_result=AUDIO_OK;
+                assert(audio_ws63_host_poll()==AUDIO_E_TIMEOUT && aborts);
+            }
+            puts("pre-CONFIGURE revalidation fails before any remote/local configuration; host model only");return 0;
+        }
+        assert(prepared==AUDIO_OK || prepared==AUDIO_E_BUSY); /* remote CONFIGURE is still pending */
         assert(remote_op==AUDIO_AS_CONFIGURE);respond();
         assert(!remote_op && readbacks && context->pending && audio_get_state(context)==AUDIO_DISCOVERED);
         assert(audio_request(context,AUDIO_ENABLE,NULL)==AUDIO_E_BUSY);

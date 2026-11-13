@@ -62,8 +62,39 @@ def request(value,choices,peer_media,local_media):
     if at!=len(value):raise ValueError('request trailing bytes')
 
 
-def board(data,node):
-    checks={k:False for k in ('declared_media_scope','actual_query','source_identity','selected_binding','configured_readback','normal_exit','clean_window')}
+def preparation(data,node,version,q,props,ranges,choices,media,verification):
+    if type(version) is not int or version not in (0,1):raise ValueError('typed preparation version required')
+    tags=('PEER_PREPARE','PEER_PREPARE_MEDIA','PEER_PREPARE_PROPERTY')
+    if not version:
+        if any(records(data,t) for t in tags):raise ValueError('undeclared preparation evidence')
+        return dict(version=0,scope='original handoff without pre-CONFIGURE revalidation',observation_pass=True)
+    p=one(data,'PEER_PREPARE');values=records(data,'PEER_PREPARE_PROPERTY');m=records(data,'PEER_PREPARE_MEDIA')
+    if p['version']!=1 or p['parent']!=q['generation'] or p['revision']!=q['revision'] or p['irq'] or p['scope']!='latest-request-revalidation-not-rediscovery':
+        raise ValueError('preparation parent/revision/scope')
+    if node==2:
+        if values or m or any(p[k] for k in ('generation','token','jobs','properties','reads','bytes','done','begin_us','deadline_us','finished_us')):
+            raise ValueError('server must not invent configuring-client revalidation')
+    else:
+        if p['jobs']!=1 or p['done']!=1 or p['generation']!=verification['generation'] or p['token']!=verification['token']:
+            raise ValueError('exact configuring operation; only latest workspace is observed')
+        selected,reads,used=endpoints(values,ranges,q['generation'])
+        meta=lambda rows:sorted(tuple(r[k] for k in ('generation','service','uuid','handle','operations')) for r in rows)
+        if selected!=choices or meta(values)!=meta(props) or len(values)!=p['properties'] or reads!=p['reads'] or used!=p['bytes']:
+            raise ValueError('current capabilities/identity do not validate original binding')
+        if not q['finished_us']<=p['begin_us']<p['finished_us']<p['deadline_us'] or p['deadline_us']-p['begin_us']!=1000000 or p['finished_us']>verification['begin_us']:
+            raise ValueError('preparation local time budget/order')
+        if len(m)!=1:raise ValueError('one actual source identity reread required')
+        m=m[0]
+        if m['version']!=1 or m['parent']!=p['parent'] or m['generation']!=p['generation'] or m['token']!=p['token'] or m['handle']!=media['handle'] or m['status'] or m['irq'] or (m['length'],m['sampled'])!=(1,1):
+            raise ValueError('media revalidation identity/status')
+        if m['length']!=1 or m['sampled']!=1 or bytes.fromhex(m['value'])!=bytes([media['media']]) or not p['begin_us']<=m['request_us']<=m['verified_us']<=p['finished_us']:
+            raise ValueError('media revalidation original bytes/time')
+    return dict(version=1,summary=p,media=m,properties=values,observation_pass=True,
+        scope='request-scoped reread in original discovered metadata; not database rediscovery, authentication or atomic peer reservation')
+
+
+def board(data,node,prepare_version=0):
+    checks={k:False for k in ('declared_media_scope','actual_query','source_identity','selected_binding','configured_readback','normal_exit','clean_window','preconfigure_revalidation')}
     result=dict(checks=checks,handoff_observation_pass=False,full_acceptance=False)
     try:
         if node not in (1,2):raise ValueError('application node required')
@@ -115,6 +146,8 @@ def board(data,node):
         elif calls or replies or rows or any(summary[k] for k in ('used','done','step','generation','token','begin_us','deadline_us')):
             raise ValueError('server role must not invent a remote configuring transaction')
         checks['configured_readback']=summary['version']==1 and summary['parent']==generation and summary['overflow']==summary['irq']==0
+        prepared=preparation(data,node,prepare_version,q,props,ranges,choices,media,summary)
+        result['preparation']=prepared;checks['preconfigure_revalidation']=prepared['observation_pass']
         connections=records(data,'CONNECTION')
         checks['normal_exit']=(len(connections)==2 and connections[0]['state']==1 and connections[1]['state']==2 and
             connections[0]['id']==connections[1]['id']==ranges['conn']==retired['conn'] and retired['lcid']==ranges['lcid'] and
@@ -140,8 +173,13 @@ def campaign(path):
             raise ValueError('verified build/node/image identity required')
         data,proof=campaign_boot_epoch(path/(sn+'.uart.bin'),path/'campaign.json',e['node']-1)
         if proof.pop('has_failure_or_exception'):raise ValueError('failure/exception in reset window')
-        boards[sn]=board(data,e['node']);proofs[sn]=proof
+        pv=e.get('peer_prepare_version',0)
+        if type(pv) is not int or pv not in (0,1) or type(m.get('peer_prepare_version',0)) is not int or m.get('peer_prepare_version',0)!=pv:
+            raise ValueError('matching typed preparation build/capture version required')
+        boards[sn]=board(data,e['node'],pv);proofs[sn]=proof
         inputs[sn]=dict(raw_sha256=proof['uart_sha256'],selected_sha256=proof['selected_sha256'],manifest_sha256=hashlib.sha256(manifest.read_bytes()).hexdigest())
+    if len({e.get('peer_prepare_version',0) for e in meta['expected_boards'].values()})!=1:
+        raise ValueError('paired preparation versions required')
     by_node={e['node']:boards[sn] for sn,e in meta['expected_boards'].items()}
     paired=(set(by_node)=={1,2} and all(x['handoff_observation_pass'] for x in boards.values()) and
         by_node[1]['media']['media']==by_node[2]['local']['local_media'] and by_node[2]['media']['media']==by_node[1]['local']['local_media'])

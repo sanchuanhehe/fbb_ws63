@@ -40,6 +40,8 @@ audio_result audio_service_properties_discovery_poll(uint64_t now_us);
 audio_result audio_service_properties_discovery_snapshot(uint32_t generation,audio_as_peer_selection *,uint32_t *revision);
 #ifdef WS63_AUDIO_PEER_SESSION
 audio_result audio_service_properties_discovery_media(uint32_t generation,uint8_t *);
+audio_result audio_service_properties_discovery_prepare(uint32_t parent,uint32_t revision,
+    uint32_t generation,uint32_t token,const audio_pcm_format *,uint8_t local_media,uint64_t now_us);
 audio_result audio_service_properties_discovery_verify(uint32_t parent,uint32_t revision,
     uint32_t generation,uint32_t token,const audio_pcm_format *,uint8_t local_media,uint64_t now_us);
 #endif
