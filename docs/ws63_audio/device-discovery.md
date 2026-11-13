@@ -1,3 +1,90 @@
+## 2026-11-14 D1a接续：真实radio入口，尚待实板
+
+最终软件验证：432/432默认池、433/433 1440池ASan+UBSan，867工具测试，四份SDK
+成功，341项组件输入全部同源。两个radio ELF的13项实际调用/负面watch检查通过；
+两个默认baseline ELF/raw/sign/app包与ac851335对应的OFF双START镜像逐字节相同，
+复用既有8组STOP实板对照的适用边界，不重复烧录验证它们。
+
+| 软件候选 | 签名镜像SHA256 | 音频组件SRAM输入段 |
+|---|---|---:|
+| build-discovery-radio-node1-20261114-r4 | 803f865312e0ff7f0a30f92303671fe25c63c5fb9d8314004a9492e6d16676a7 | 112098B |
+| build-discovery-radio-node2-20261114-r4 | e0c44b1ba6af1e66528299ab786209d4118f718362388d70c5692e488113236a | 112098B |
+| build-discovery-baseline-node1-20261114-r4 | 1394a7eb7663f20646df5a212676535a3d42f0978f1437893e1d3efd858865f1 | 105606B |
+| build-discovery-baseline-node2-20261114-r4 | ff2a2ec3374a951ca3a237edae01663908e0bc48fba8c2fb5cdd2fe7ec22b0de | 105606B |
+
+SRAM差6492B：新adapter固定对象5696B，另796B来自当前radio保留的单流PCM上下文
+与双START baseline的链接形态差异，不全归为radio队列。当前radio仍保留原PCM构建
+上下文，不能宣称最小产品RAM。上述不含厂商Host/Controller、堆/任务栈、EM或对齐。
+实际目标入口帧：decode480、report80、adapter poll64、退休输出128B；.su与实际ELF
+均留档，不能把单函数或旧OPEN选定2816B当完整radio/ROM/IRQ栈上界。尚无本模式的
+实测Host峰值。完整源码/模型/构建/ABI/原失败/重现argv见discovery-radio-software-20261114-r1；
+索引和提交绑定在discovery-radio-evidence-20261114-r1，原UART/固件不入Git。
+
+本阶段复用D0编码，不重写TLV。新增core/audio_discovery.[ch]、
+platform/ws63_device_discovery.[ch]；--device-discovery为默认OFF的隔离入口。
+它复用真实service DB和8KiB Host构建上下文，但在READY后只运行广播/主动扫描，
+不执行旧固定peer watch、不连接/配对、不安装ISO或产生PCM。默认固定对端夹具仍保留。
+这一步不能宣称D1/D2或通用音频终端已完成：生产连接入口及SSAP能力交集仍须接续。
+
+### 实现契约及边界
+
+- 唯一sle_announce_seek_register_callbacks入口保留；adapter只补同一注册结构中的
+  seek-enable/disable、announce-enable/disable/terminal/remove和报告回调。回调只在
+  IRQ排他下有界复制元数据/最多255B及入队，再通知原Host任务。8条入口记录，报告
+  最多占6条，控制保留2条。满时分报report/control drops；控制丢失进入保留故障。
+  无新任务、堆分配、媒体队列或ISR应用逻辑/解析/打印。
+- Host状态STARTING→ACTIVE→STOPPING→REMOVING(广播)→QUIET。API接受不替代
+  原生callback；扫描stop及广播stop/remove各自等待真实回调。取消在未下交时可
+  取消START，在已接受但未enable时等待结果再STOP。配置失败清除已创建的广播参数，
+  remove失败/超时仍保留；局部2s响应预算不是标准或RF超时。迟到完成可帮助退休，
+  不能抹去已经超出的本地预算。扫描3s/广播6s为本实验策略，非无线周期要求。
+- 四个task-owned候选，按address type+6B地址+owner generation关联。保留adv/rsp
+  原字节及独立更新时间；组合容量255B为当前本地限制，不冒称协议或SDK最大总长度。
+  查询回复可先到；adv变化清除旧rsp，不完整/非法/冲突更新使旧候选失效，槽满和
+  超容量显式拒绝。相同更新不任意改变revision，实质变化/过期改变token；旧索引/
+  revision/代次不能选择新记录。2s TTL采用Host处理时钟，入口另检查排队年龄；
+  未宣称物理广播年龄上界或校准误差。名称/标准用途/服务只作候选提示。
+- selection还要求可连接announce、0605/0606及用途方向有交集，返回值为拥有的快照。
+  不确认PCM codec/格式、安全、AP布局或实时资源。D2必须连接后实际发现/求交集。
+- SDK扫描回调没有request ID，广播只有handle。这个版本只允许每个callback-owner
+  生命周期一次campaign，不把“回调执行时的当前代次”伪装成原生事务token。旧任务
+  队列有代次检查；未知晚完成/timeout不得重开。同一已使能栈内安全重复扫描、原生
+  callback静止证明/owner rollover和连接/回连管理尚待实现，不能把此限制当硬件不支持。
+- 本入口扫描3s、广播6s，正常完成后才批量输出字节和统计。首次故障保留一条FAULT，
+  完成报告后再来的控制异常发LATE_FAULT，观察器继续FAIL。出现任何连接亦置故障，
+  不将意外父链当作radio-only退休成功。没有新增通用配对模式或明文密钥存储。
+
+### 已核对本机版本与原生转换
+
+证据在artifacts/ws63-audio/discovery-radio-reference-20261114-r1/：原libbth_gle.a
+SHA b7f381bef8098e6acdd881c040a7c391afc8b7010c5bcafb6bc43be6a6279fc0；
+三个对象、重定位、实际ELF控制器片段及提取命令均保存。
+lm_gle_scan_report_adv_set_evt_type的实际34145e..3414ac根据输入类型设置bit0/1，
+在查询回复分支置bit3(0x08)。gle_dd_adv_report_cfm +0x9e..0xaa将内部事件低5位与
+右移5的2位状态分别输出；btsrv_sle_adv_report_cbk +0x28..0x64再复制到公开结构，
+消息派发调用用户callback后回收库内载荷。因此必须当场复制借用内存。
+
+T/XS10003 V1.1.0 §9.1.19也定义bit3查询回复，但当前标准的packed状态位4..5
+不能直接套到此版本内部packed字节。实现使用SDK已拆分的event_type/data_status，
+只根据已确认的bit3区分adv/rsp；不对内部布局泛化新ABI。data_status!=0当前拒绝，
+不猜测无重组标识的分片。原PDF路径/SHA及pdftotext命令见standard.json。
+
+### 验证状态（软件阶段）
+
+定向ASan/UBSan执行真实core/adapter，覆盖原内存改写后仍正确的借用数据复制、
+IRQ只入队/唤醒、task/ISR所有者错误、回调前取消、start/stop/remove真实异步边界、
+参数失败清理、超时后迟到完成、意外/重复/旧代次/错handle事件、缓存过期/容量/
+token/非完整报文和组合冲突。最终验证与索引见上表；无实板广播/查询回复结果，
+也没有第三方互通结论。取消API返回请求接受，依然等待原生disable/remove；不是同步
+等待自身退出。所选标准用途bit0仍是“未定义”用途，不是PCM codec位。
+
+保留两项失败：初份SDK的GCC误导缩进警告导致编译失败；第二份实际链接后，普通
+PCM调用审计正确发现radio-only入口没有固定peer prebind watch。这不是PCM通过：
+原PCM审计不改，radio构建改为独立radio-only SDK调用审计且明确要求watch不出现，
+不生成pcm-session-link-audit.json。原control/PCM验收器仍保留其结果。早期适配器
+模型误等BUSY，而实现已正确立即报告配置失败并继续remove；修正测试预期，保留
+失败源码和原输出，不据此回退错误或把未退休状态写成完成。
+
 ## 2026-11-14 PCM终端范围修订1
 
 当前goal仍ACTIVE；完整范围/角色/证据/阶段/验收矩阵及原M4延期理由保存在

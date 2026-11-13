@@ -68,6 +68,15 @@ list(APPEND PRIVATE_HEADER ${WS63_AUDIO_DIR}/include ${WS63_AUDIO_DIR}/core ${WS
 if("$ENV{WS63_AUDIO_CONTROL_NODE}" MATCHES "^[12]$")
     list(APPEND SOURCES ${WS63_AUDIO_DIR}/app/audio_control.c)
     set(AUDIO_CONTROL_DEFINITIONS "WS63_AUDIO_CONTROL_NODE=$ENV{WS63_AUDIO_CONTROL_NODE}")
+    if("$ENV{WS63_AUDIO_DEVICE_DISCOVERY}" STREQUAL "1")
+        if(NOT "$ENV{WS63_AUDIO_PCM_SESSION}" STREQUAL "1" OR
+           NOT "$ENV{WS63_AUDIO_SERVICE_PROPERTIES}" STREQUAL "1")
+            message(FATAL_ERROR "Radio discovery requires the real baseline service database and Host owner")
+        endif()
+        list(APPEND SOURCES ${WS63_AUDIO_DIR}/core/audio_device_info.c
+            ${WS63_AUDIO_DIR}/core/audio_discovery.c ${WS63_AUDIO_DIR}/platform/ws63_device_discovery.c)
+        list(APPEND AUDIO_CONTROL_DEFINITIONS WS63_AUDIO_DEVICE_DISCOVERY=1)
+    endif()
     if(DEFINED ENV{WS63_AUDIO_INITIAL_PARENT_US} AND NOT "$ENV{WS63_AUDIO_INITIAL_PARENT_US}" STREQUAL "")
         if(NOT "$ENV{WS63_AUDIO_INITIAL_PARENT_US}" MATCHES "^(10000|20000)$")
             message(FATAL_ERROR "Unsupported initial parent interval experiment")

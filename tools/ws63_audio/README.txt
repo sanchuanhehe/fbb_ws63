@@ -1,3 +1,32 @@
+Standard discovery radio campaign (D1a, isolated)
+----------------------------------------------
+build_audio.py NEW --control-node 1/2 --service-db --service-properties
+--service-config --service-channel --pcm-session --startup-policy ready-gate
+--iob-open-lead-events 20 --parent-timeout-ms 5000 --device-discovery
+builds only, requiring Python3 and the local SDK toolchain. The PCM flag selects
+the retained service/8KiB Host build context; this explicit discovery-only entry
+does NOT attach PCM, connect, pair or install ISO. Default fixed-peer behavior
+remains separate. Node1 actively scans for3s, node2 announces for6s; requests
+are not completion. Actual enable/disable/remove callbacks retire the campaign.
+
+serial_flash.py and control_campaign.py perform their documented device writes
+and resets only when invoked separately on the authorized pair. Reuse the
+existing capture driver with --seconds 25 --full-window and role-swapped builds.
+discovery_evidence.py CAPTURE is read-only: verified typed build/capture,
+callback/resource scope, actual SDK payload TLVs and peer bytes/name/services.
+Its success is radio discovery observation, never PCM capability confirmation,
+pairing persistence, third-party interop or a complete M0-M5 result. All outputs
+are under ignored artifacts; source snapshots and exact argv are retained.
+
+One campaign per callback-owner lifetime: this SDK has no scan request token.
+Timeouts retain ambiguous state; the source refuses silent generation reuse.
+Candidates are task-owned,4 slots,255B combined payload per slot (local policy),
+2s processing-clock expiry. Ingress is8 bounded copied messages with2 reserved
+for control, existing Host notification, no ISR application/parser/printing.
+Query/selection yields an owned hint, not permission to connect or accept PCM.
+See docs/ws63_audio/device-discovery.md; tests: test_discovery,
+test_device_discovery_platform and test_discovery_evidence.py.
+
 Plain320B STOP control-output comparison
 ---------------------------------------
 build_audio.py NEW --control-node 1/2 --service-db --service-properties

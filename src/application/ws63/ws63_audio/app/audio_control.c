@@ -59,6 +59,9 @@ static const uint8_t pcm_peer[6]={2,0x63,0,0,0,3-WS63_AUDIO_CONTROL_NODE};
  * stage10 visit; a BUSY report batch must not print the same success again. */
 static uint32_t cache_reported_generation;
 #endif
+#ifdef WS63_AUDIO_DEVICE_DISCOVERY
+#include "ws63_device_discovery.h"
+#endif
 #ifdef WS63_AUDIO_SERVICE_DB
 #include "audio_service_catalog.h"
 static unsigned catalog_submitted;
@@ -657,6 +660,11 @@ static audio_result parent_auth_retired(void)
 static void connection(uint16_t id,const sle_addr_t *address,sle_acb_state_t state,sle_pair_state_t pair,sle_disc_reason_t reason)
 {
     (void)pair;
+#ifdef WS63_AUDIO_DEVICE_DISCOVERY
+    if(state==SLE_ACB_STATE_CONNECTED) {
+        ws63_device_discovery_connection_seen();control_event_ready();return;
+    }
+#endif
 #ifdef WS63_AUDIO_PCM_SESSION
     if(!address || address->type || memcmp(address->addr,pcm_peer,6))return;
 #endif
@@ -1080,6 +1088,9 @@ void ws63_audio_control_init(void)
 {
     CONTROL_TIME(INIT_ENTER);
     static sle_announce_seek_callbacks_t discovery_callbacks={.sle_enable_cb=enabled,.seek_disable_cb=seek_stopped,.seek_result_cb=found};
+#ifdef WS63_AUDIO_DEVICE_DISCOVERY
+    ws63_device_discovery_callbacks(&discovery_callbacks);
+#endif
     static sle_connection_callbacks_t connection_callbacks={.connect_state_changed_cb=connection
 #ifdef WS63_AUDIO_PCM_SESSION
         ,.connect_param_update_cb=parameter_updated
@@ -1145,6 +1156,19 @@ void ws63_audio_control_init(void)
 }
 void ws63_audio_control_poll(void *unused)
 {
+#ifdef WS63_AUDIO_DEVICE_DISCOVERY
+    /* Single callback owner, real SDK radio operations. Keep draining copied
+     * events even after a fault; no PCM or connect request in this exercise. */
+    if(ws63_device_discovery_started()) {
+        audio_result r=ws63_device_discovery_poll();
+        if(r!=AUDIO_E_BUSY) {
+            ws63_device_discovery_report();
+            if(r!=AUDIO_OK && stage!=99)fail("device_discovery",(unsigned)r);
+            else if(r==AUDIO_OK)stage=98;
+        }
+        return;
+    }
+#endif
     CONTROL_TIME(FIRST_POLL);
     WS63_HOST_STAGE(WS63_STAGE_ENTRY);
 #if defined(WS63_AUDIO_PCM_DUE_SERVICE) && WS63_AUDIO_PCM_DUE_ENTRY
@@ -1321,6 +1345,13 @@ void ws63_audio_control_poll(void *unused)
 #endif
         CONTROL_TIME(READY);
         osal_printk("[AUDIOCTRL] READY node=%u client=%u server=%u host_tid=%ld\r\n",WS63_AUDIO_CONTROL_NODE,client_id,server_id,osal_get_current_tid());
+#ifdef WS63_AUDIO_DEVICE_DISCOVERY
+        audio_result discover=ws63_device_discovery_begin(generation,WS63_AUDIO_CONTROL_NODE,
+            PARENT_INITIAL_NATIVE,PARENT_TIMEOUT_NATIVE);
+        if(discover!=AUDIO_OK)fail("device_discovery_begin",(unsigned)discover);
+        else {stage=14;deadline=t+15000;}
+        return;
+#endif
 #ifdef WS63_AUDIO_PCM_SESSION
         if(!pcm_watch) {
             audio_result watch=ws63_native_ssap_watch_peer(pcm_peer,generation);
