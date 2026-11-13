@@ -409,6 +409,13 @@ audio_result audio_service_properties_discovery_poll(uint64_t now)
 { return audio_service_peer_client_poll(now); }
 audio_result audio_service_properties_discovery_snapshot(uint32_t generation,audio_as_peer_selection *out,uint32_t *revision)
 { return audio_service_peer_client_snapshot(generation,out,revision); }
+#ifdef WS63_AUDIO_PEER_SESSION
+audio_result audio_service_properties_discovery_media(uint32_t generation,uint8_t *out)
+{ return audio_service_peer_client_media(generation,out); }
+audio_result audio_service_properties_discovery_verify(uint32_t parent,uint32_t revision,
+    uint32_t generation,uint32_t token,const audio_pcm_format *format,uint8_t media,uint64_t now)
+{ return audio_service_peer_client_verify(parent,revision,generation,token,format,media,now); }
+#endif
 #endif
 
 #ifdef WS63_AUDIO_SERVICE_CONFIG

@@ -1,4 +1,93 @@
-## 2026-11-14 D2b2a：所选远端身份接入正式会话（软件阶段）
+## 2026-11-14 D2b2b：真实发现到正式PCM会话的交接（软件阶段）
+
+接续acaef55e；初始工作区只有原有.gitignore、.agents/、openspec/和20项iso_probe
+文件，无活动WS63构建/采集。以下不覆盖旧FAIL或D2b1两板结果。完整goal仍ACTIVE。
+新增默认OFF `--peer-session`，是有实际控制流的正式PCM入口，不再停在选择快照。
+当前仍固定对端ACB/应用配置客户端node1、服务端node2，G/T无线角色独立；不算通用
+连接/配对历史、任意角色映射、单向、第三方或整个D2完成。尚未烧录此候选。
+
+实际链路：同一SSAP callbacks/Host任务 → 实际0605/0606属性与交集 → 最小0614/
+106f媒体实例发现/读取 → bind_peer复制身份 → 原正式Host/PCM引擎 → CONFIGURE方法
+及真实响应 → 所选远端AP实际句柄读回 → CONFIGURE完成 → 原OPEN/START/STOP/RELEASE。
+原普通PCM与peer-discovery非媒体入口保留分离；没有第二个SSAP协议处理者。
+
+- 媒体身份：独立枚举0614，只要求可读106f，允许其他属性/描述符，不比较媒体名称
+  或复制本地属性表。长度必须1B，标识1～255，保留请求/任务验证时刻、原生状态和
+  原值有界样本；不从AP号或请求元信息反推授权。依据30003表11及30010 §8.13/表14，
+  版本/SHA沿用selected-peer-reference-20261114-r1。不是完整MCP播放器或安全认证。
+- 仍由原SDK唯一回调入口有界复制；普通发现原5s总预算包含媒体步骤；每次下一个SDK
+  请求前保留group13/14生产者/消费者及native SSAP local-idle检查。peer_read_issue
+  明确发布单个pending/issuing。超时/取消不丢弃仍可能被SDK引用的缓存，正常断开且
+  native quiet后才报告/退休，不能用回调入口或API接受当安全退休。
+- 实际发出远端CONFIGURE的客户端在响应后读回所选source/sink AP。公共CONFIGURE
+  在此期间保持pending，消费过的响应不再消费，也不重复发CONFIGURE；未验证完成
+  不继续OPEN。服务端使用自己的实际已提交AP，不虚构另一笔远端配置或竞争客户端。
+  标准AP返回按身份/组、PCM、QoS、媒体元信息语义核对，允许AP项和元信息TLV重排，
+  不按本地属性布局或整包memcmp；不接受截断、错误来源、私有前缀或悄悄降格式。
+- 每笔校验有固定1s本地预算，重复poll不续期；原公共操作期限仍有效，不改变r1、
+  本地2ms、缓存、credit、无线预算或PCM载荷。时间均为同板任务域的请求/验证时刻，
+  包括队列/抢占/等待，不是CFM精确时刻、CPU耗时、物理误差界或跨端时延。
+- 复用原输出出口：断开和native SSAP quiet后一次性PEER_MEDIA/PEER_VERIFY/
+  PEER_AP_VERIFY。有8条固定观察记录，满时计overflow而不改变协议结果；该轮观察
+  不能判通过。不是新媒体池/credit，不在ISR运行应用、逐帧打印或引入新PCM头。
+  ready每父generation只报告一次，parent-prepare等待不造成重复日志。
+
+超时负例另发现原公共操作超时已进入FAULTED，却未保留backend_fault原因，下一轮
+协调器会以STATE替代TIMEOUT。core/audio_core.c现在仅锁存已发生的操作TIMEOUT，
+让原协调器执行真实故障清理；没有延长期限、触发资源强制释放或把超时当退休证明。
+新模型验证超时后晚到成功不能复活状态。原r1/r2/r3失败JUnit/source及结果保留：
+其中r1负例还误用只接受OK/BUSY的测试辅助函数，r2/r3超时则暴露上述真实原因缺口。
+
+验证分账：472/473项默认/1440池ASan+UBSan通过（LSan仍因ptrace关闭），878项
+工具测试通过；新增模型覆盖独立媒体ID9与AP91/42、最小媒体服务、缺失/零/错误长度、
+借用数据改写、内联回调、SDK拒绝、读回内容/截断、pending超时、quiet后新鲜时钟
+超时、取消及公共CONFIGURE等待/负例/迟到成功。不是无线、安全或实际PCM交付。
+六SDK为正式所选peer、原普通PCM、原非媒体query各两端；组件输入与最终两模型同源。
+首SDK实际构建/链接成功但旧审计期待poll直接调用SDK，未识别拆出的读请求函数而FAIL；
+保留镜像/源/反汇编。当前正向核查poll/verify→peer_read_issue→SDK两条真实边，
+没有删除调用证据或放宽普通PCM审计。
+
+静态ELF：所选peer组件SRAM输入段110146B，比同源码普通入口多4484B，正对应query
+对象4480B及ready generation4B；它包含缓存/媒体信息/观察记录，不是PCM队列。
+不含厂商、堆、Host8KiB栈、EM或对齐预算。所选OPEN路径2832B（前阶段2816B），
+control poll320B、peer poll64B、verify96B、AP语义检查352B、读请求16B、session
+readback32B、configure_finish16B；配置planner还有间接调用/ROM/IRQ边界，不把这些
+函数简单相加成峰值，也不以旧3384B冒充新候选栈实测。详peer-handoff-stack-20261114-r2。
+
+独立工具peer_session_evidence.py只验真实发现、源身份、会话交接和AP读回，不授予
+PCM/RF/质量通过。要求相同typed版本/实际签名SHA、held-reset/唯一BOOT、真实句柄/
+原值/结果及退出；复用已有TLV/能力解码，不调用C解析器。旧control固定夹具结果仍
+保留，正式PCM回调/内容、按时消费、TX退休/credit、map/EEQ、STOP/资源另行验收。
+
+复现（新目录；build/test/分析不烧录或复位）：
+
+```sh
+python3 tools/ws63_audio/test_host.py UNIQUE --sanitize --temporary-build
+python3 tools/ws63_audio/test_host.py UNIQUE_POOL --sanitize --pool-1440 --temporary-build
+python3 tools/ws63_audio/build_audio.py UNIQUE_NODE1 --control-node 1 --service-db --service-properties --service-config --service-channel --pcm-session --startup-policy ready-gate --iob-open-lead-events 20 --parent-timeout-ms 5000 --pcm-restart --peer-session
+PYTHONPATH=tools/ws63_audio python3 -m unittest test_peer_session_evidence test_pcm_profile
+python3 tools/ws63_audio/peer_session_evidence.py EXISTING_CAPTURE
+```
+
+node2使用不同新目录。peer-handoff-software-20261114-r1/review.json、index.json及
+提交后release-binding保存精确命令、350组件输入、前驱失败、工具版本和来源提交。
+6615文件索引已验证；以下签名镜像均尚未烧录（目录前缀artifacts/ws63-audio/）：
+
+| 构建 | SHA256 |
+|---|---|
+| build-peer-handoff-node1-20261114-r2 | 941d5c470b1f2417755bd7a25a05770f8e042f8d3258daf612babee0cacda456 |
+| build-peer-handoff-node2-20261114-r2 | 683641b40335b67b9c997d98b837c1f299645f634453f74e2d1e13f747524eaf |
+| build-peer-handoff-baseline-node1-20261114-r1 | 20a6c44d48a14327eb15d5a714638bcdf98621fb06f4bce18a8a04cb10a82714 |
+| build-peer-handoff-baseline-node2-20261114-r1 | 1e54da8eabf3f9e207353f40248172871116ce2baf690ce4ac7e55a442c60b9d |
+| build-peer-handoff-query-node1-20261114-r1 | 3820f1e8db90ba4f86f0ad23983c5774b7a89101216b89bcf62820b12b822a6b |
+| build-peer-handoff-query-node2-20261114-r1 | 25b71327700209fa25af38d18bd325b41a9106ae7f2afb71d9442a2ed58ab60e |
+
+下一仅在安全退休边界烧录、交换G/T验证真实交接及320B/10ms正式PCM，不能
+引用旧固件的789帧作为新候选通过。原普通SLE/安全/恢复/质量/长测与48k24双声道
+加密/AUTO目标继续保持未完成。配置后重复发现/能力失效刷新、更多媒体实例/长UUID、
+单向native状态机、完整推荐参数/事件及应用角色交换仍待补齐，不把本机限制当标准限制。
+
+## 以下为D2b2a软件快照：所选远端身份接入正式会话
 
 接续253c9184；工作前仅原有.gitignore、.agents/、openspec/及20项iso_probe未跟踪
 文件，无活动WS63构建/OpenOCD/采集。本轮未操作设备，152c5709两板发现结果和

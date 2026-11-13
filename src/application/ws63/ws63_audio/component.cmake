@@ -77,6 +77,12 @@ if("$ENV{WS63_AUDIO_CONTROL_NODE}" MATCHES "^[12]$")
         list(APPEND SOURCES ${WS63_AUDIO_DIR}/app/audio_service_peer_client.c)
         list(APPEND AUDIO_CONTROL_DEFINITIONS WS63_AUDIO_PEER_DISCOVERY=1)
         set_property(SOURCE ${WS63_AUDIO_DIR}/app/audio_service_properties.c APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PEER_DISCOVERY=1)
+        if("$ENV{WS63_AUDIO_PEER_SESSION}" STREQUAL "1")
+            list(APPEND AUDIO_CONTROL_DEFINITIONS WS63_AUDIO_PEER_SESSION=1)
+            set_property(SOURCE ${WS63_AUDIO_DIR}/app/audio_service_peer_client.c ${WS63_AUDIO_DIR}/app/audio_service_properties.c
+                ${WS63_AUDIO_DIR}/app/audio_service_session.c ${WS63_AUDIO_DIR}/app/audio_session_backend.c
+                APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PEER_SESSION=1 WS63_AUDIO_PEER_DISCOVERY=1)
+        endif()
     endif()
     if("$ENV{WS63_AUDIO_DEVICE_DISCOVERY}" STREQUAL "1")
         if(NOT "$ENV{WS63_AUDIO_PCM_SESSION}" STREQUAL "1" OR

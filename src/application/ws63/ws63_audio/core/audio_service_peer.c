@@ -1,4 +1,5 @@
 #include "audio_service_peer.h"
+#include "audio_service_config.h"
 #include <string.h>
 
 static uint16_t get16(const uint8_t *p) { return (uint16_t)(p[0]|((uint16_t)p[1]<<8)); }
@@ -34,6 +35,45 @@ audio_result audio_as_peer_decode_ap(const uint8_t *p,size_t n,audio_as_peer_ap 
         seen|=(uint8_t)(1u<<type);pos+=length;
     }
     *out=(audio_as_peer_ap){p[0],p[1],get16(p+2)};return AUDIO_OK;
+}
+audio_result audio_as_peer_check_ap(const uint8_t *p,size_t n,const audio_as_peer_endpoint *endpoint,
+    const audio_pcm_format *f,const audio_as_sle_qos *q,uint8_t media,int configured)
+{
+    if(!endpoint || !endpoint->ap || !endpoint->group || !f || !q || !media ||
+       (configured!=0 && configured!=1))return AUDIO_E_ARGUMENT;
+    if(n>AUDIO_AS_PEER_VALUE_MAX)return AUDIO_E_QUEUE_FULL;
+    audio_as_peer_ap ap;audio_result r=audio_as_peer_decode_ap(p,n,&ap);if(r!=AUDIO_OK)return r;
+    if(ap.id!=endpoint->ap || ap.group!=endpoint->group)return AUDIO_E_DATA;
+    if(!configured)return ap.content_length?AUDIO_E_DATA:AUDIO_OK;
+    /* Table2's item length is not part of a table10 configuration item.
+     * Reuse the real configuration parser instead of interpreting fixed byte
+     * offsets or demanding the server reproduce our serialization order. */
+    uint8_t items[AUDIO_AS_PEER_VALUE_MAX];size_t used=0;
+    for(size_t pos=4;pos<n;pos+=2u+p[pos+1]) {
+        unsigned type=p[pos],length=p[pos+1];
+        if(type==4)return AUDIO_E_UNSUPPORTED; /* no non-transparent ports in this profile */
+        if(used+1u+length>sizeof(items))return AUDIO_E_QUEUE_FULL;
+        items[used++]=(uint8_t)type;memcpy(items+used,p+pos+2,length);used+=length;
+    }
+    if(!used)return AUDIO_E_DATA;
+    static const audio_as_configuration empty={0};
+    audio_as_configuration actual;audio_as_outcome outcome;
+    r=audio_as_plan_configure(&empty,f->sdu_bytes,items,used,&actual,&outcome);
+    if(r!=AUDIO_OK)return r;
+    if(outcome.code || actual.present!=AUDIO_AS_CONFIGURED)return AUDIO_E_DATA;
+    const audio_pcm_format *a=&actual.format;const audio_as_sle_qos *b=&actual.qos;
+    if(a->sample_rate_hz!=f->sample_rate_hz || a->interval_us!=f->interval_us ||
+       a->sdu_bytes!=f->sdu_bytes || a->bits!=f->bits || a->channels!=f->channels ||
+       a->signed_samples!=f->signed_samples || a->little_endian!=f->little_endian ||
+       b->interval_us!=q->interval_us || b->maximum_sdu!=q->maximum_sdu ||
+       b->transport_ms!=q->transport_ms || b->buffer_ms!=q->buffer_ms ||
+       b->set_id!=q->set_id || b->group_id!=q->group_id ||
+       b->adaptation!=q->adaptation || b->retransmissions!=q->retransmissions)return AUDIO_E_DATA;
+    for(size_t pos=1;pos<actual.metadata_length;pos+=2u+actual.metadata[pos+1]) {
+        if(actual.metadata[pos]==3)return actual.metadata[pos+1]==2 &&
+            actual.metadata[pos+2]==1 && actual.metadata[pos+3]==media?AUDIO_OK:AUDIO_E_DATA;
+    }
+    return AUDIO_E_DATA;
 }
 static int ap_kind(uint16_t uuid) { return uuid==0x1015?1:uuid==0x1016?2:0; }
 static int group_kind(uint16_t uuid) { return uuid==0x1019?1:uuid==0x101f?2:0; }

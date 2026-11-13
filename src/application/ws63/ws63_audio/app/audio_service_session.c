@@ -438,6 +438,21 @@ audio_result audio_service_session_bind_peer(uint16_t lcid,uint32_t generation,u
     if(!selection)return AUDIO_E_ARGUMENT;
     return session_bind(lcid,generation,media,selection,revision,format);
 }
+#ifdef WS63_AUDIO_PEER_SESSION
+audio_result audio_service_session_peer_readback(uint32_t parent,uint32_t generation,uint32_t token,
+    const audio_pcm_format *format)
+{
+    if(osal_in_interrupt() || session_task!=osal_get_current_tid())return AUDIO_E_CONTEXT;
+    if(!format || !generation || !token)return AUDIO_E_ARGUMENT;
+    if(!owner.active || !channel.bound || !peer.selection_revision || peer.failed)return AUDIO_E_STATE;
+    if(parent!=owner.generation)return AUDIO_E_STALE;
+    if(peer.pending || peer.issuing || owner.queued || owner.inflight || owner.associated || owner.streaming)return AUDIO_E_BUSY;
+    for(unsigned i=0;i<2;++i)if(owner.ap[i].present!=AUDIO_AS_CONFIGURED ||
+        !same_format(&owner.ap[i].format,format))return AUDIO_E_STATE;
+    return audio_service_properties_discovery_verify(parent,peer.selection_revision,generation,token,
+        format,owner.local_media,uapi_tcxo_get_us());
+}
+#endif
 void audio_service_session_close(void)
 {
     if(osal_in_interrupt())return;

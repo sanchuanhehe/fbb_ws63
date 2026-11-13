@@ -5072,6 +5072,36 @@ The existing --peer-discovery entry still ends before CONFIGURE; it has not yet
 adopted the selected session API. Media-instance discovery, cache handoff, live
 AP readback, safe refresh, single-direction and generic catalog are unfinished.
 See docs/ws63_audio/device-discovery.md D2b2a for exact contract and evidence.
+
+Actual discovery -> formal selected-peer PCM (2026-11-14, D2b2b)
+------------------------------------------------------------
+build_audio.py UNIQUE --control-node 1 --service-db --service-properties
+  --service-config --service-channel --pcm-session --startup-policy ready-gate
+  --iob-open-lead-events 20 --parent-timeout-ms 5000 --pcm-restart --peer-session
+Use node2 and a different directory for the peer. Build/sign only, no device
+operations. New mode retains fixed-peer ACB selection, actual0605/0606 discovery,
+minimal0614/106f source identity and copied selected binding. The configuring
+client reads actual configured AP handles before public CONFIGURE completes;
+server-side role does not invent a remote configuring transaction. Plain baseline
+320B/10ms only in this first opt-in. No new PCM queue/credit, private SDU header,
+codec or simultaneous security/radio/reconfiguration experiment. Original
+--peer-discovery still ends before CONFIGURE and is explicitly non-media.
+
+python3 tools/ws63_audio/peer_session_evidence.py SAVED_CAPTURE
+Read-only Python3 stdlib, JSON/stdout plus0/1 exit. Requires paired typed version1,
+build/image hashes, existing held-reset/unique-BOOT provenance, real owned query,
+independent source/AP/configuration decoding, bounded verification and normal
+exit. handoff_observation_pass proves only that feature, NOT PCM quality, RF,
+latency, retirement of all resources or third-party interoperability. Keep normal
+PCM/callback/STOP/map/EEQ/credit/quality observers and original FAIL independently.
+No flash/reset/file/device changes by this reader. Existing authorized flash and
+control_campaign reset/capture remain separate, with matching versioned builds.
+
+PYTHONPATH=tools/ws63_audio python3 -m unittest test_peer_session_evidence test_pcm_profile
+test_host.py UNIQUE --sanitize --temporary-build [--pool-1440] also runs media
+identity/actual AP readback boundary and public CONFIGURE-gate models. Same
+Clang/CMake/SDK inputs and artifacts, no hardware operations. Exact source/budget
+limits and untested role/security/refresh boundaries: device-discovery.md D2b2b.
 test_host.py NEW --sanitize --temporary-build [--pool-1440] also runs actual
 client callback/copy/reentry/native-quiet/retirement and1KiB arena limits. Source,
 commands/JUnit/hash evidence retained; no per-frame heap or application ISR work.

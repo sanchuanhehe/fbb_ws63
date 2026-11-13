@@ -15,6 +15,19 @@ from test_parent_update_evidence import capture
 
 
 class CycleTimeProfile(unittest.TestCase):
+    def test_selected_peer_session_requires_paired_formal_media_and_never_downgrades_to_query(self):
+        p=dict(peer_session_version=1,pcm_session_audit=True,service_channel_audit=True,
+            pcm_period_us=10000,pcm_sdu_bytes=320,pcm_20ms_experiment=False,
+            pcm_format=dict(sample_rate_hz=16000,interval_us=10000,sdu_bytes=320,bits=16,channels=1,signed_samples=1,little_endian=1))
+        self.assertEqual(campaign_profile({'a':p,'b':dict(p)}),(10000,320,False))
+        for v in (0,2,True,'1',None):
+            with self.assertRaises(ValueError):campaign_profile({'a':p,'b':dict(p,peer_session_version=v)})
+        for key,value in (('pcm_session_audit',False),('service_channel_audit',False),('peer_discovery_only',True),
+                          ('device_discovery_only',True),('pcm_secure_experiment',True),('pcm_format',None)):
+            bad=dict(p,**{key:value})
+            with self.assertRaises(ValueError):campaign_profile({'a':bad,'b':dict(bad)})
+        with self.assertRaises(ValueError):campaign_profile({'a':p,'b':dict(p)},peer_reset=True)
+
     def test_initial_map_preparation_is_paired_typed_and_keeps_map_fences(self):
         p=dict(service_channel_audit=True,service_channel_live_map_version=1,service_channel_map_binding_version=1,
             service_channel_open_map_arbiter_version=2,service_channel_initial_map_version=1)

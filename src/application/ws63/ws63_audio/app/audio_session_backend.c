@@ -284,6 +284,15 @@ static __attribute__((noinline)) audio_result configure_finish(audio_session_bac
     if(t>=b->phase_deadline)return AUDIO_E_TIMEOUT;
     audio_result r=audio_service_session_parent_align(b->parent_generation,b->token,&b->requested_format);
     if(r!=AUDIO_OK)return r;
+#else
+    b->step=3; /* response consumed; readback polling must not consume it again */
+#endif
+#ifdef WS63_AUDIO_PEER_SESSION
+    if(b->initiator) {
+        audio_result verified=audio_service_session_peer_readback(b->parent_generation,b->generation,
+            b->token,&b->requested_format);
+        if(verified!=AUDIO_OK)return verified;
+    }
 #endif
     return finish(b);
 }
@@ -291,8 +300,8 @@ static audio_result configure(audio_session_backend *b,const audio_session_obser
 {
 #ifdef WS63_AUDIO_PCM_PERIOD_SWITCH
     if(uapi_tcxo_get_us()>=b->phase_deadline)return AUDIO_E_TIMEOUT;
-    if(b->step==3)return configure_finish(b); /* consumed response; poll same native transaction */
 #endif
+    if(b->step==3)return configure_finish(b); /* consumed response; poll same native/readback transaction */
     if(b->reconfiguring) {
         uint64_t t=uapi_tcxo_get_us();
         if(t>=b->phase_deadline)return AUDIO_E_TIMEOUT;

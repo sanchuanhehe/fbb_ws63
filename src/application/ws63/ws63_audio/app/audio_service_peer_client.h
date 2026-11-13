@@ -20,6 +20,19 @@ void audio_service_peer_client_disconnected(uint16_t,uint32_t);
 audio_result audio_service_peer_client_poll(uint64_t now_us);
 audio_result audio_service_peer_client_cancel(void);
 audio_result audio_service_peer_client_snapshot(uint32_t generation,audio_as_peer_selection *,uint32_t *revision);
+#ifdef WS63_AUDIO_PEER_SESSION
+/* Minimal standard source identity read (0614/106f), not full MCP support or
+ * authentication. Getter publishes only a complete original discovery. */
+audio_result audio_service_peer_client_media(uint32_t generation,uint8_t *media);
+/* Exact parent/cache revision plus public operation generation/token. Same
+ * serialized SDK callback owner, one borrowed response copied per request.
+ * Read actual source/sink AP handles after CONFIGURE and compare the accepted
+ * format/QoS/source identities semantically. Repeated polls of an operation
+ * cannot resubmit reads or extend its local1s budget. No media/ISR callbacks.
+ * Fault/cancel retains ownership until actual disconnected/native quiet. */
+audio_result audio_service_peer_client_verify(uint32_t parent,uint32_t revision,
+    uint32_t generation,uint32_t token,const audio_pcm_format *,uint8_t local_media,uint64_t now_us);
+#endif
 /* Never clears buffers on timeout/cancel: after real disconnected/native quiet,
  * report bounded metadata/values in task context once, then retire the cache. */
 audio_result audio_service_peer_client_retire(uint16_t conn,uint16_t lcid,uint32_t generation);

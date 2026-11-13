@@ -610,6 +610,11 @@ static void control_poll(audio_context *c)
         }
     } else if(quiet || c->backend_fault || op==AUDIO_STOP || op==AUDIO_RELEASE || r==AUDIO_E_TIMEOUT) {
         c->state=AUDIO_FAULTED; /* Without a certificate, native TX stays held. */
+        /* Preserve an operation-deadline fault for the coordinator's next
+         * poll, just as the streaming watchdog does. Otherwise it sees only
+         * FAULTED + no cause and incorrectly substitutes STATE. This is a
+         * reason latch, never a native retirement/cancellation certificate. */
+        if(r==AUDIO_E_TIMEOUT && !c->backend_fault)c->backend_fault=AUDIO_E_TIMEOUT;
         clear_receive(c);c->sync=AUDIO_SYNC_LOST;
     } else if(op==AUDIO_START) {
         /* Early receive copies cannot survive a rejected START. */

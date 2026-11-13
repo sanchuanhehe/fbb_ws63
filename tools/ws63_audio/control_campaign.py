@@ -164,6 +164,7 @@ def main():
                       'device_discovery_only':m.get('device_discovery_only',False),
                       'peer_discovery_version':m.get('peer_discovery_version',0),
                       'peer_discovery_only':m.get('peer_discovery_only',False),
+                      'peer_session_version':m.get('peer_session_version',0),
                       'acquisition_normalization_version':m.get('acquisition_normalization_version',0),
                       'pcm_session_audit':m.get('pcm_session_audit',False),
                       'pcm_tx_counter_window_audit':m.get('pcm_tx_counter_window_audit',False),

@@ -929,6 +929,7 @@ def main():
     p.add_argument('--pcm-baseline-journal',action='store_true',help='plain320B two-start comparison: reuse bounded control journal after normal parent retirement; default OFF')
     p.add_argument('--device-discovery',action='store_true',help='radio-only standard discovery campaign; requires baseline service database/Host owner; no connection, pairing or PCM')
     p.add_argument('--peer-discovery',action='store_true',help='bound real SSAP dynamic AP/group/capability read campaign; fixed peer connection, no configure/open/PCM')
+    p.add_argument('--peer-session',action='store_true',help='formal baseline PCM with actual selected peer APs, source-media identity and configured AP readback; fixed peer connection')
     p.add_argument('--hci-fragment-probe',action='store_true',help='diagnostic only: retain one native Host fragment after PCM release and observe its teardown; NOT RF/PCM acceptance')
     p.add_argument('--service-properties',action='store_true',help='with --service-db: PCM property discovery/read; not configuration acceptance')
     p.add_argument('--pcm-prefill',action='store_true',help='with --pcm-pdu:20ms local TX prebuffer and bounded credit retry')
@@ -940,9 +941,17 @@ def main():
     p.add_argument('--pcm-service-timing',action='store_true',help='isolated conditional A8ms/R6ms complete-SDU group collection and task r1 delivery; no calibrated clock/AUTO claim')
     p.add_argument('--pcm-wrong-key-role',type=int,choices=(0,1),help='negative secure test: flip one child-key bit at installation on G0 or T1 only; parent key unchanged')
     a=p.parse_args()
+    dynamic_peer=a.peer_discovery or a.peer_session
     media_session=a.pcm_session and not a.peer_discovery
+    if a.peer_session and not (a.pcm_session and a.service_channel and a.service_properties and
+        a.service_config and a.service_db and a.startup_policy=='ready-gate' and not any((
+        a.peer_discovery,a.device_discovery,a.pcm_secure,a.pcm_psk4m,a.pcm_1440_session,
+        a.pcm_reconfigure,a.pcm_period_switch,a.pcm_recovery,a.pcm_20ms_experiment,
+        a.pcm_cold_control,a.iob_parameters,a.parent_fresh_pair,a.parent_auth_after_pcm,a.pcm_service_timing,
+        a.pcm_timed_restart,a.pcm_receive_cache_ms is not None,a.pcm_playout_tracking))):
+        p.error('--peer-session requires baseline ready-gated formal services/PCM; no mixed discovery/security/radio/reconfiguration experiments')
     if a.peer_discovery and not (a.pcm_session and a.service_channel and a.service_properties and
-        a.startup_policy=='ready-gate' and not any((a.device_discovery,a.pcm_secure,a.pcm_psk4m,a.pcm_1440_session,
+        a.startup_policy=='ready-gate' and not any((a.peer_session,a.device_discovery,a.pcm_secure,a.pcm_psk4m,a.pcm_1440_session,
         a.pcm_restart,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_recovery,a.pcm_20ms_experiment,
         a.pcm_baseline_journal,a.pcm_cold_control,a.iob_parameters,a.parent_fresh_pair,
         a.parent_auth_after_pcm,a.pcm_service_timing,a.pcm_duration_ms is not None))):
@@ -1203,7 +1212,8 @@ def main():
     env['WS63_AUDIO_PCM_COLD_CONTROL']=str(int(a.pcm_cold_control))
     env['WS63_AUDIO_PCM_BASELINE_JOURNAL']=str(int(a.pcm_baseline_journal))
     env['WS63_AUDIO_DEVICE_DISCOVERY']=str(int(a.device_discovery))
-    env['WS63_AUDIO_PEER_DISCOVERY']=str(int(a.peer_discovery))
+    env['WS63_AUDIO_PEER_DISCOVERY']=str(int(dynamic_peer))
+    env['WS63_AUDIO_PEER_SESSION']=str(int(a.peer_session))
     env['WS63_AUDIO_PCM_PENDING_START_RX']=str(int(a.pcm_pending_start_rx))
     env['WS63_AUDIO_PCM_START_HOLD']=str(int(bool(a.pcm_start_hold_node)))
     env['WS63_AUDIO_PCM_START_HOLD_US']=str(a.pcm_start_hold_us if a.pcm_start_hold_node==a.control_node else 0)
@@ -1256,6 +1266,8 @@ def main():
         raise RuntimeError('missing expected control-node marker')
     if (b'PEER_DISCOVERY_BUILD version=1 only=1' in raw.read_bytes())!=a.peer_discovery:
         raise RuntimeError('Peer capability discovery scope/build mismatch')
+    if (b'PEER_SESSION_BUILD version=1' in raw.read_bytes())!=a.peer_session:
+        raise RuntimeError('Selected peer formal session scope/build mismatch')
     if not a.control_node and b'ws63-audio-control-node-' in raw.read_bytes():
         raise RuntimeError('active control exercise leaked into an idle/repair entry')
     if (b'ws63-audio-iob-lifecycle-1' in raw.read_bytes())!=a.iob_establish:
@@ -1537,7 +1549,7 @@ def main():
         (out/'periodic-identity-math-link-audit.json').write_text(json.dumps(linked_periodic_math(disassembly,out),indent=2)+'\n')
     if a.device_discovery:
         (out/'discovery-radio-link-audit.json').write_text(json.dumps(discovery_radio_link(disassembly),indent=2)+'\n')
-    if a.peer_discovery:
+    if dynamic_peer:
         checks={f'{caller}->{callee}':cold_control_call_witness(disassembly,caller,callee)
             for caller,callee in (
                 ('ws63_audio_control_poll','audio_service_properties_discovery_begin'),
@@ -1550,14 +1562,30 @@ def main():
                 ('audio_service_peer_client_poll','ws63_native_ssap_local_idle'),
                 ('audio_service_peer_client_poll','audio_as_peer_cache_store'),
                 ('audio_service_peer_client_poll','audio_as_peer_cache_select'),
-                ('audio_service_peer_client_poll','ssapc_read_req'),
+                ('audio_service_peer_client_poll','peer_read_issue'),
+                ('peer_read_issue','ssapc_read_req'),
                 ('audio_as_peer_cache_select','audio_as_peer_select_pcm'),
                 ('audio_service_peer_client_retire','ws63_native_ssap_quiescent'),
                 ('audio_service_peer_client_retire','audio_as_peer_cache_retire'))}
-        for callee in ('audio_ws63_host_attach','audio_pcm_endpoint_attach','audio_service_session_bind','pcm_commission_begin'):
-            checks['no_control_attach_'+callee]=not cold_control_call_witness(disassembly,'ws63_audio_control_poll',callee)
+        if a.peer_session:
+            for caller,callee in (
+                ('ws63_audio_control_poll','audio_service_properties_discovery_media'),
+                ('ws63_audio_control_poll','audio_service_session_bind_peer'),
+                ('ws63_audio_control_poll','audio_ws63_host_attach'),
+                ('ws63_audio_control_poll','audio_pcm_endpoint_attach'),
+                ('configure_finish','audio_service_session_peer_readback'),
+                ('audio_service_session_peer_readback','audio_service_properties_discovery_verify'),
+                ('audio_service_properties_discovery_verify','audio_service_peer_client_verify'),
+                ('audio_service_peer_client_verify','audio_as_peer_check_ap'),
+                ('audio_service_peer_client_verify','peer_read_issue')):
+                checks[caller+'->'+callee]=cold_control_call_witness(disassembly,caller,callee)
+        else:
+            for callee in ('audio_ws63_host_attach','audio_pcm_endpoint_attach','audio_service_session_bind','pcm_commission_begin'):
+                checks['no_control_attach_'+callee]=not cold_control_call_witness(disassembly,'ws63_audio_control_poll',callee)
         if not all(checks.values()):raise RuntimeError('Peer discovery link scope mismatch: '+repr(checks))
-        (out/'peer-discovery-link-audit.json').write_text(json.dumps({'scope':'real peer reads/selection only; not media or generic connection acceptance','checks':checks},indent=2)+'\n')
+        (out/('peer-session-link-audit.json' if a.peer_session else 'peer-discovery-link-audit.json')).write_text(json.dumps({
+            'scope':'linked actual discovery/identity/configured-AP verification/formal session; no hardware acceptance' if a.peer_session else
+            'real peer reads/selection only; not media or generic connection acceptance','checks':checks},indent=2)+'\n')
         # These ownership contracts also apply without a media endpoint. Keep
         # the actual native queue/producer/timer proofs, not PCM acceptance.
         (out/'owned-hci-timer-link-audit.json').write_text(json.dumps(owned_timer_edges(disassembly,nm,(out/(prefix+'.map')).read_text()),indent=2)+'\n')
@@ -1682,6 +1710,7 @@ def main():
         'device_discovery_only':a.device_discovery,
         'peer_discovery_version':1 if a.peer_discovery else 0,
         'peer_discovery_only':a.peer_discovery,
+        'peer_session_version':1 if a.peer_session else 0,
         'pcm_rx_entry_version':1 if a.pcm_rx_entry else 0,
         'pcm_rx_admission_trace_version':1 if a.pcm_rx_admission_trace else 0,
         'iob_diagnostic_phase_version':1 if a.iob_diagnostic_phase_ms is not None else 0,

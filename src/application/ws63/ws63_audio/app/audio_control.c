@@ -58,6 +58,9 @@ static const uint8_t pcm_peer[6]={2,0x63,0,0,0,3-WS63_AUDIO_CONTROL_NODE};
 /* Host-owned observation latch. Retirement is still revalidated on every
  * stage10 visit; a BUSY report batch must not print the same success again. */
 static uint32_t cache_reported_generation;
+#ifdef WS63_AUDIO_PEER_DISCOVERY
+static uint32_t peer_ready_generation;
+#endif
 #endif
 #ifdef WS63_AUDIO_DEVICE_DISCOVERY
 #include "ws63_device_discovery.h"
@@ -1086,8 +1089,11 @@ static int configured_channel_exercise(void)
 #endif
 void ws63_audio_control_init(void)
 {
-#ifdef WS63_AUDIO_PEER_DISCOVERY
+#if defined(WS63_AUDIO_PEER_DISCOVERY) && !defined(WS63_AUDIO_PEER_SESSION)
     osal_printk("[AUDIOCTRL] PEER_DISCOVERY_BUILD version=1 only=1 scope=real-read-not-configuration irq=0\r\n");
+#endif
+#ifdef WS63_AUDIO_PEER_SESSION
+    osal_printk("[AUDIOCTRL] PEER_SESSION_BUILD version=1 scope=selected-peer-formal-PCM irq=0\r\n");
 #endif
     CONTROL_TIME(INIT_ENTER);
     static sle_announce_seek_callbacks_t discovery_callbacks={.sle_enable_cb=enabled,.seek_disable_cb=seek_stopped,.seek_result_cb=found};
@@ -1477,13 +1483,22 @@ void ws63_audio_control_poll(void *unused)
         audio_as_peer_selection selection;uint32_t revision=0;
         discovered=audio_service_properties_discovery_snapshot(generation,&selection,&revision);
         if(discovered!=AUDIO_OK) { fail("peer_discovery_snapshot",(unsigned)discovered);return; }
-        osal_printk("[AUDIOCTRL] PEER_DISCOVERY_READY generation=%u revision=%u directions=%u tx_ap=%u rx_ap=%u scope=compatibility-not-configuration irq=0\r\n",
-            generation,revision,selection.directions,selection.transmit.ap,selection.receive.ap);
+        if(peer_ready_generation!=generation) {
+            osal_printk("[AUDIOCTRL] PEER_DISCOVERY_READY generation=%u revision=%u directions=%u tx_ap=%u rx_ap=%u scope=compatibility-not-configuration irq=0\r\n",
+                generation,revision,selection.directions,selection.transmit.ap,selection.receive.ap);
+            peer_ready_generation=generation;
+        }
+#ifdef WS63_AUDIO_PEER_SESSION
+        uint8_t discovered_media=0;audio_pcm_format selected_format=audio_pcm_default_format();
+        discovered=audio_service_properties_discovery_media(generation,&discovered_media);
+        if(discovered!=AUDIO_OK) { fail("peer_media_identity",(unsigned)discovered);return; }
+#else
         /* Existing bench close grace, not peer completion or protocol ACK.
          * Each endpoint's independently captured result is still required. */
         not_before=t+1500;stage=9;return;
 #endif
-#ifdef WS63_AUDIO_SERVICE_PROPERTIES
+#endif
+#if defined(WS63_AUDIO_SERVICE_PROPERTIES) && !defined(WS63_AUDIO_PEER_SESSION)
         audio_result property_peer=audio_service_properties_peer(client_id,conn);
         if(property_peer==AUDIO_E_BUSY)return;
         if(property_peer!=AUDIO_OK) { fail("property_peer",(unsigned)property_peer);return; }
@@ -1500,7 +1515,11 @@ void ws63_audio_control_poll(void *unused)
         if(parent_auth.state!=WS63_AUTH_CONFIRMED) { fail("parent_auth_before_media",(unsigned)parent_auth.state);return; }
 #endif
 #ifdef WS63_AUDIO_SERVICE_CONFIG
+#ifdef WS63_AUDIO_PEER_SESSION
+        audio_result session=audio_service_session_bind_peer(lcid,generation,discovered_media,&selection,revision,&selected_format);
+#else
         audio_result session=audio_service_session_bind(lcid,generation,audio_service_properties_peer_media());
+#endif
         if(session!=AUDIO_OK) { fail("service_config_bind",(unsigned)session);return; }
 #ifdef WS63_AUDIO_PCM_SESSION
         attempt_acquired|=ACQUIRED_SESSION;
@@ -1754,7 +1773,7 @@ void ws63_audio_control_poll(void *unused)
 #ifdef WS63_AUDIO_PCM_SESSION
         /* Diagnostic snapshots must not extend failure-to-retry latency. Their
          * storage owns values only; flush after this real normal media teardown. */
-#ifdef WS63_AUDIO_PEER_DISCOVERY
+#if defined(WS63_AUDIO_PEER_DISCOVERY) && !defined(WS63_AUDIO_PEER_SESSION)
         if(0) /* this entry never attached an endpoint; keep no fake PCM report */
 #endif
         {
@@ -1806,7 +1825,7 @@ void ws63_audio_control_poll(void *unused)
         osal_printk("[AUDIOCTRL] LLCP_END close=%d destroyed=%u queued=%u submitted=%u received=%u\r\n",close_result,llcp.destroyed,llcp.queued,llcp.submitted,llcp.received);
         ws63_native_ssap_stats stats; ws63_native_ssap_get_stats(&stats);
 #ifdef WS63_AUDIO_PCM_SESSION
-#ifdef WS63_AUDIO_PEER_DISCOVERY
+#if defined(WS63_AUDIO_PEER_DISCOVERY) && !defined(WS63_AUDIO_PEER_SESSION)
         osal_printk("[AUDIOCTRL] END bound=%u native_disconnect=%u detach_failed=%u rx=%u tx=%u scope=peer-discovery-not-PCM\r\n",bound,stats.native_disconnect,stats.detach_failed,stats.received,stats.send_accepted);
 #else
         osal_printk("[AUDIOCTRL] END bound=%u native_disconnect=%u detach_failed=%u rx=%u tx=%u scope=pcm-control\r\n",bound,stats.native_disconnect,stats.detach_failed,stats.received,stats.send_accepted);

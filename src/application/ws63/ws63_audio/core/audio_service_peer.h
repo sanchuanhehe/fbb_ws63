@@ -56,6 +56,14 @@ audio_result audio_as_peer_decode_ap(const uint8_t *,size_t,audio_as_peer_ap *);
  * must be rechecked by the owner before CONFIGURE/OPEN and on invalidation. */
 audio_result audio_as_peer_select_pcm(const audio_as_peer_database *,uint32_t generation,
     const audio_pcm_format *,uint32_t stream_type,uint8_t directions,audio_as_peer_selection *);
+/* Readback of the selected table2 AP, not comparison with a local fixture.
+ * Match its actual AP/group identity and the accepted request's semantics;
+ * permit item/TLV order changes. No state/lease/authentication is established.
+ * configured0 requires no configuration contents; configured1 requires the
+ * current PCM/unicast-SLE profile, exact format/QoS and one source-media ID.
+ * Extra port/unsupported items remain an explicit adapter boundary. */
+audio_result audio_as_peer_check_ap(const uint8_t *,size_t,const audio_as_peer_endpoint *,
+    const audio_pcm_format *,const audio_as_sle_qos *,uint8_t media,int configured);
 
 /* Mutable task-owned discovery cache. Non-copyable: database/value pointers
  * refer inside this object. One connection at a time, monotonically increasing

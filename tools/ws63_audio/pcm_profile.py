@@ -213,6 +213,15 @@ def paired_peer_discovery(expected):
     return True
 
 def campaign_profile(expected,peer_reset=False):
+    peer_session=[b.get('peer_session_version',0) for b in expected.values()]
+    peer_format=dict(sample_rate_hz=16000,interval_us=10000,sdu_bytes=320,bits=16,channels=1,signed_samples=1,little_endian=1)
+    if (len(peer_session)!=2 or any(type(v) is not int or v not in (0,1) for v in peer_session) or
+        len(set(peer_session))!=1 or peer_session[0] and (peer_reset or any(
+            b.get('pcm_session_audit') is not True or b.get('service_channel_audit') is not True or
+            b.get('peer_discovery_only',False) is not False or b.get('device_discovery_only',False) is not False or
+            b.get('pcm_secure_experiment',False) is not False or b.get('pcm_format')!=peer_format
+            for b in expected.values()))):
+        raise ValueError('matching typed formal selected-peer PCM sessions required')
     if paired_peer_discovery(expected):
         if peer_reset:raise ValueError('peer property discovery is not a media recovery fixture')
         return 10000,320,False
