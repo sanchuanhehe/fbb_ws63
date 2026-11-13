@@ -463,3 +463,11 @@ SRAM诊断两板恢复running；配置slot/TX/channel未建立，T env8非零，
 源码/无线/缓存等不变。下一修复静态可构造raw0→native125的规范化边界分歧，
 不等于给旧故障定因或放宽40us/窗口/时间/安全/资源门槛。详acquisition-fault-
 diagnostics.md及hardware-review-r1，完整M0～M5/AUTO目标继续ACTIVE。
+
+e27e2268接续：修复已核实raw0→ascending125的时间表示边界，进位再保留40us
+提前；不改窗口/map/PCM/cache/r1/2ms/credit/slot。退休记录明确API accepted与
+实际START编程证据分开，v1旧失败语义保留，历史1de4 DATA根因仍UNKNOWN。
+最终421/422 ASan+UBSan、841工具、六默认+一high SDK、330同源及22旧记录重放
+通过；ISO比06ff组件SRAM+24B，OPEN2816B，非全栈/整机/IRQ界。软件证据先
+封存提交，之后两角色空ISO严格首8/live/EEQ及资源通过才进入320B/10ms PCM。
+详acquisition-time-normalization.md；本条不是硬件通过，完整M0～M5继续ACTIVE。

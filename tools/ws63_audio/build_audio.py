@@ -1562,6 +1562,7 @@ def main():
         'repository':provenance,'control_node':a.control_node,'llcp_binding_audit':bool(a.control_node),
         'service_channel_audit':a.service_channel,
         'native_tx_drain_version':1 if a.service_channel else 0,
+        'acquisition_normalization_version':2 if a.service_channel else 0,
         'radio_business_review_version':(4 if a.pcm_receive_budget else 3) if a.service_channel else 0,
         'iob_parameter_exchange_version':1 if a.iob_parameters else 0,
         'iob_parameter_runtime_owner_version':1 if a.iob_parameters else 0,

@@ -534,7 +534,7 @@ static void acquisition(void)
         task=build.handle;e=environments[task];memset(info,0,sizeof(info));wr32(info,1000);wr16(info+10,20);
         sed(task)[10]=0x8008;in_irq=1;
         assert(evt_task_gle_iob_start_cbk(&task,info)==0);
-        wr32(e+144,1324);wr16(e+142,failure_case==0?125:20);wr16(e+140,failure_case==1?1:2);
+        wr32(e+144,1324);wr16(e+142,failure_case==0?126:20);wr16(e+140,failure_case==1?1:2);
         sync_result=failure_case==2?2:0;
         assert(ws63_native_iob_sync_acquired(e)==(failure_case==2?AUDIO_E_RESOURCE:AUDIO_E_DATA));
         in_irq=0;assert(ws63_native_iob_map_status(task,9,&s)==AUDIO_OK && s.fault && !s.acquisition_adjustments);
@@ -544,7 +544,7 @@ static void acquisition(void)
         assert(first.generation==9 && first.installation==build.map_installation &&
             first.reason==(failure_case==0?WS63_ACQUIRE_FINE:failure_case==1?WS63_ACQUIRE_INSTANT:WS63_ACQUIRE_NATIVE_UPDATE));
         assert(first.result==(failure_case==2?AUDIO_E_RESOURCE:AUDIO_E_DATA) && first.coarse==1324 &&
-            first.fine==(failure_case==0?125:20) && first.instant==(failure_case==1?1:2) &&
+            first.fine==(failure_case==0?126:20) && first.instant==(failure_case==1?1:2) &&
             first.scheduled_event==0 && first.step==1 && first.have_schedule && !first.pending && first.sed_valid);
         /* Later failure/retirement cannot rewrite the first decision's input. */
         wr16(e+142,126);in_irq=1;assert(ws63_native_iob_sync_acquired(e)==AUDIO_E_DATA);in_irq=0;
@@ -553,6 +553,33 @@ static void acquisition(void)
         stop(task);
     }
     sync_result=0;
+    /* Independent modular time arithmetic, including the valid closed endpoint
+     * produced by RX raw0. This models native update acceptance, not RF time. */
+    const uint16_t fine_cases[]={0,1,39,40,124,125,125,0};
+    for(unsigned n=0;n<sizeof(fine_cases)/sizeof(fine_cases[0]);n++) {
+        reset();requested.map_valid=requested.follow_parent=1;requested.parent_acb=0;requested.role=1;
+        memset(requested.sed_map,0xff,10);requested.sed_map[9]=15;
+        assert(ws63_native_iob_start_configured(input,&requested,&build)==AUDIO_OK);
+        task=build.handle;e=environments[task];memset(info,0,sizeof(info));wr32(info,1000);wr16(info+10,20);
+        wr32(e+84,200);sed(task)[10]=0x8008;in_irq=1;assert(evt_task_gle_iob_start_cbk(&task,info)==0);
+        uint32_t coarse=n==6?AUDIO_RADIO_MASK:n==7?0u:1324u;
+        uint16_t native_fine=fine_cases[n];wr32(e+144,coarse);wr16(e+142,native_fine);wr16(e+140,2);
+        uint64_t modulus=((uint64_t)AUDIO_RADIO_MASK+1u)*125u;
+        uint64_t target=((uint64_t)coarse*125u+native_fine+modulus-40u)%modulus;
+        assert(ws63_native_iob_sync_acquired(e)==AUDIO_OK);
+        assert(sync_update[2]==target/125u && (sync_update[3]&65535u)==target%125u && (sync_update[3]>>16)==2);
+        in_irq=0;assert(ws63_native_iob_map_status(task,9,&s)==AUDIO_OK && !s.fault && s.acquisition_adjustments==1);
+        assert(s.normalization_seen==(native_fine==125));
+        if(native_fine==125)assert(s.normalized_event==2 && s.normalized_tick==target/125u && s.normalized_fine==85);
+        if(n==5) {
+            wr32(info,1160);wr16(info+8,1);in_irq=1;expected_begin=1159;
+            assert(evt_task_gle_iob_start_cbk(&task,info)==0);
+            wr32(info,1324);wr16(info+8,2);wr16(info+10,85);expected_begin=1323;expected_fine=85;
+            assert(evt_task_gle_iob_start_cbk(&task,info)==0 && sed(task)[10]==80 && rd32(e+84)==196);
+            in_irq=0;
+        }
+        stop(task);expected_begin=999;expected_fine=20;
+    }
 }
 static void check_rx_status(uint16_t task,uint32_t generation,uint32_t descriptors,uint32_t errors,uint32_t missing)
 {

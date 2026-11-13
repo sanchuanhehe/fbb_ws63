@@ -613,12 +613,18 @@ audio_result ws63_native_iob_sync_acquired(void *env)
         uint16_t fine=get16(e+142),instant=get16(e+140);
         uint32_t reason=(!s?WS63_ACQUIRE_NO_SED:0u) |
             (!b->have_schedule?WS63_ACQUIRE_NO_SCHEDULE:0u) |
-            (fine>=125?WS63_ACQUIRE_FINE:0u) |
+            (fine>125?WS63_ACQUIRE_FINE:0u) |
             (b->pending_window?WS63_ACQUIRE_PENDING:0u) |
             ((uint16_t)(instant-b->last_event)!=2u*e[49]?WS63_ACQUIRE_INSTANT:0u);
         if(reason)r=AUDIO_E_DATA;
         else {
             uint32_t tick=get32(e+144);
+            /* The pinned producer writes125-(RX fine&0x3ff), including125
+             * for a valid raw0. Canonicalize that endpoint before the existing
+             *40us advance, as the RX reservation projection already does.
+             * This preserves the same instant; it does not extend a window. */
+            uint8_t normalized=(uint8_t)(fine==125);
+            if(normalized) {tick=(tick+1u)&AUDIO_RADIO_MASK;fine=0;}
             if(fine<40) { tick=(tick-1u)&AUDIO_RADIO_MASK;fine+=125; }
             fine-=40;
             uint32_t update[4]={get32(e),get32(e+100),tick,(uint32_t)fine|((uint32_t)instant<<16)};
@@ -628,6 +634,10 @@ audio_result ws63_native_iob_sync_acquired(void *env)
                 b->apply_event=instant;b->pending_window=1;
                 s[10]=b->acquisition_window;
                 ++b->map_status.acquisition_adjustments;
+                if(normalized && !b->map_status.normalization_seen) {
+                    b->map_status.normalized_event=instant;b->map_status.normalized_fine=fine;
+                    b->map_status.normalized_tick=tick;b->map_status.normalization_seen=1;
+                }
             }
         }
         if(r!=AUDIO_OK) {

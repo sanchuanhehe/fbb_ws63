@@ -1,4 +1,5 @@
 #include "ws63_native_iob.h"
+#include "audio_radio_time.h"
 #include "ws63_native_iob_config.h"
 #include <assert.h>
 #include <stdio.h>
@@ -519,6 +520,22 @@ int main(void)
     interrupt_feed();assert(ws63_native_iob_poll()==AUDIO_OK && callbacks==old_count+1u);
 #endif
     ws63_native_iob_retire(3);present=0;assert(ws63_native_iob_unbind(3)==AUDIO_OK);
+    /* Readiness timestamp representation, not application SDU delivery. The
+     * original native transition is modeled; actual wrapper/ownership is real. */
+    const uint8_t raw_fine_cases[]={0,1,124,125};
+    for(unsigned wrap=0;wrap<2;wrap++)for(unsigned i=0;i<sizeof(raw_fine_cases);i++) {
+        present=parent_present=1;parent_closing=0;env[265]=env[118]=0;fill();
+        uint32_t coarse=wrap?AUDIO_RADIO_MASK:0;uint8_t raw=raw_fine_cases[i];
+        rxpd[16]=raw;rxpd[17]=0;
+        for(unsigned k=0;k<4;k++)rxpd[18+k]=(uint8_t)(coarse>>(8u*k));
+        assert(ws63_native_iob_bind(3,1,0x123456,11)==AUDIO_OK);
+        unsigned before_free=freed,before_cb=callbacks;
+        in_irq=1;evt_task_gle_iob_connection_established(env,0);in_irq=0;
+        assert(ws63_native_iob_observed(3,11,&observation)==AUDIO_OK &&
+            observation.coarse==((coarse+(raw==0))&AUDIO_RADIO_MASK) && observation.fine==(125u-raw)%125u);
+        assert(freed==before_free && callbacks==before_cb);
+        ws63_native_iob_retire(3);present=0;assert(ws63_native_iob_unbind(3)==AUDIO_OK);
+    }
     puts("PASS host native-ABI model: fixed-capacity RX copy/release/task delivery; bounded queue; quarantine; FSM transfer; terminate envelope/state/timer ordering; conditional owned callback snapshots");
     return 0;
 }

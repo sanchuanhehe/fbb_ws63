@@ -98,7 +98,7 @@ int main(void)
     arb_end=2;
     assert(audio_channel_map_fault_report(&c,AUDIO_OK,&p)==AUDIO_OK && historical_reads==2 && live_reads==live_before);
     assert(strstr(output,"CHANNEL_MAP_FAULT version=1 parent=9 child=7 role=0 handle=1 installation=3 fault=-7"));
-    assert(strstr(output,"ACQUISITION_FAULT version=1 parent=9 child=7 role=0 handle=1 installation=3 observed=0 reason=0"));
+    assert(strstr(output,"ACQUISITION_FAULT version=2 parent=9 child=7 role=0 handle=1 installation=3 observed=0 reason=0"));
     assert(strstr(output,"FIRST_MAP_REJECT version=1 parent=9 child=7 role=0 handle=1 installation=3 observed=1 revision=2 effective=950"));
     assert(strstr(output,"selection_only=1 selected=06000000000000000000") && !strstr(output,"SERVICE_CHANNEL_RETIRED "));
     static ws63_service_channel service;audio_as_owner owner={0};

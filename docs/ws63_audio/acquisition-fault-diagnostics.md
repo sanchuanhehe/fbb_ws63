@@ -113,7 +113,9 @@ connection_established在其完整错误掩码检查前；现有组件wrapper的
 因此raw fine0在算术上可生成native fine125；已有PCM sync_in_reservation还会将
 ascending fine125进位为下一coarse+fine0。这揭示首次acquisition和现有RX规范化的
 边界不一致，值得单独构造验证；它不能反推1de4失败现场就是fine125，更不证明
-硬件对所有端点的容忍度、真实生效时刻或跨板校准。当前仍未改fine>=125等准入。
+硬件对所有端点的容忍度、真实生效时刻或跨板校准。该审计提交当时未改fine>=125
+等准入；后续有依据的表示修复见 [acquisition-time-normalization.md](acquisition-time-normalization.md)，
+不据此追认历史DATA根因。
 
 最初一次临时静态提取要求native重命名别名必须是ELF FUNC，因其FUNC大小为0而
 退出（acquisition-fault-abi-driver-r1.log）；未操作设备。正式工具改为复用固定库

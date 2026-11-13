@@ -118,6 +118,8 @@ void ws63_native_iob_stats(ws63_native_stats *out);
 audio_result ws63_native_iob_terminal(uint16_t iob,uint32_t generation,uint8_t *flags);
 typedef struct {
     uint32_t generation, coarse;
+    /* Canonical ascending local pair: fine0..124; countdown RX raw0 carries
+     * into the next coarse tick. Not a calibrated cross-device timestamp. */
     uint16_t fine, status;
 } ws63_native_iob_observation;
 /* First full-error-checked native RX, including an empty radio frame. Task-only

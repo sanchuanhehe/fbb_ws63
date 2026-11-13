@@ -467,6 +467,7 @@ void evt_task_gle_iob_connection_established(void *env,uint8_t index)
     }
     ws63_native_iob_observation observed={b->generation,
         u16(pd+18)|((uint32_t)(u16(pd+20)&0x3fffu)<<16),(uint16_t)(125u-fine),status};
+    if(observed.fine==125) {observed.fine=0;observed.coarse=(observed.coarse+1u)&AUDIO_RADIO_MASK;}
     /* No descriptor release/retention here: original RX caller owns it. */
     if(ws63_native_iob_schedule_acquire_gate(env)!=AUDIO_OK) { osal_irq_restore(k);return; }
     native_evt_task_gle_iob_connection_established(env,index);

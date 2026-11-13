@@ -3473,3 +3473,11 @@ SRAM诊断两板恢复running；配置slot/TX/channel未建立，T env8非零，
 源码/无线/缓存等不变。下一修复静态可构造raw0→native125的规范化边界分歧，
 不等于给旧故障定因或放宽40us/窗口/时间/安全/资源门槛。详acquisition-fault-
 diagnostics.md及hardware-review-r1，完整M0～M5/AUTO目标继续ACTIVE。
+
+e27e2268接续：raw0→native125表示边界按已核验库ABI规范化，原40us/窗口/
+map/身份/安全/资源检查保留；历史DATA不追认。421/422模型、841工具、六默认
+及一high构建和22旧记录重放通过，先封存同源证据并本地提交。新候选须先两
+角色空ISO首8/live/readback/EEQ/资源门槛，再320B/10ms/60ms PCM验证正常STOP
+独占drain。API接受、START编程、EEQ退休、空口和应用交付分别报告；未出现
+fine125正例不能称该端点硬件覆盖。详acquisition-time-normalization.md，0x25/
+0x26真实安装/readback、RX/重组/应用fence及AUTO/M0～M5未完成项继续推进。

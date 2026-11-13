@@ -242,14 +242,34 @@ def acquisition_failure(data,identity):
     checks=dict(unique_record=valid and len(rows)==1,exact_owner=False,consistent_decision=False)
     labels=[]
     if checks['unique_record']:
-        q=rows[0];checks['exact_owner']=bool(identity) and all(q[k]==identity[k] for k in IDENTITY) and q['version']==1 and q['irq']==0
+        q=rows[0];checks['exact_owner']=bool(identity) and all(q[k]==identity[k] for k in IDENTITY) and q['version'] in (1,2) and q['irq']==0
         if q['observed']==0:
             checks['consistent_decision']=all(q[k]==0 for k in fields if k not in ['version',*IDENTITY,'irq'])
         elif q['observed']==1 and 0<=q['coarse']<=MASK and all(0<=q[k]<=65535 for k in ('fine','instant','scheduled_event','completed_event','window')) and 0<q['step']<=255 and all(q[k] in (0,1) for k in ('have_schedule','pending','sed_valid')):
-            bits=(0 if q['sed_valid'] else 1)|(0 if q['have_schedule'] else 2)|(4 if q['fine']>=125 else 0)|(8 if q['pending'] else 0)|(16 if (q['instant']-q['scheduled_event'])&65535!=2*q['step'] else 0)
+            bad_fine=q['fine']>125 if q['version']==2 else q['fine']>=125
+            bits=(0 if q['sed_valid'] else 1)|(0 if q['have_schedule'] else 2)|(4 if bad_fine else 0)|(8 if q['pending'] else 0)|(16 if (q['instant']-q['scheduled_event'])&65535!=2*q['step'] else 0)
             checks['consistent_decision']=(bits>0 and q['reason']==bits and q['result']==-11) or (bits==0 and q['reason']==32 and q['result']==-13)
             labels=[name for bit,name in ((1,'missing_sed'),(2,'missing_schedule'),(4,'fine_range'),(8,'pending_window'),(16,'instant_delta'),(32,'native_update_rejected')) if q['reason']&bit]
     return dict(checks=checks,rows=rows,decision_observed=bool(all(checks.values()) and rows[0]['observed']),reasons=labels,full_acceptance=False)
+
+
+def acquisition_normalization(data,expected,identity,startup):
+    fields='version parent child role handle installation result observed event coarse fine accepted fault irq'.split()
+    rows,shape=_rows(data,'ACQUISITION_NORMALIZED',fields);version=expected.get('acquisition_normalization_version',0)
+    result=dict(rows=rows,record_valid=False,normalized_request_observed=False,programmed_event_observed=False,full_acceptance=False)
+    if type(version) is not int or version not in (0,2):return result
+    if not version:result['record_valid']=shape and not rows;return result
+    if not shape or len(rows)!=1 or not identity:return result
+    q=rows[0];valid=(q['version']==2 and all(q[k]==identity[k] for k in IDENTITY) and
+        q['result']==q['irq']==0 and q['observed'] in (0,1) and 0<=q['accepted']<2**32 and -(1<<31)<=q['fault']<(1<<31))
+    if q['observed']:
+        valid &= q['role']==1 and q['accepted']>0 and 0<=q['event']<=65535 and 0<=q['coarse']<=MASK and q['fine']==85
+    else:valid &= q['event']==q['coarse']==q['fine']==0
+    result['record_valid']=bool(valid);result['normalized_request_observed']=bool(valid and q['observed'])
+    result['programmed_event_observed']=bool(result['normalized_request_observed'] and any(
+        x['counter']==q['event'] and x['local']==q['coarse'] and x['local_fine']%125==q['fine'] and
+        all(x[k]==q[k] for k in IDENTITY) and x['native']==0 and x['after']==x['lm_after']==1 for x in startup))
+    return result
 
 
 def fault_board(data,expected):
@@ -343,6 +363,9 @@ def board(data,expected):
         if not plans and len(legacy)==1:result['plan']=dict(map=legacy[0][5].decode(),wire=legacy[0][4].decode(),role=int(legacy[0][1]),legacy_ready_snapshot=True)
         return result
     h,p,f,c=hs[0],plans[0],first[0],current[0];all_rows=startup+current+before+changes
+    if 'acquisition_normalization_version' in expected or b'ACQUISITION_NORMALIZED ' in data:
+        result['acquisition_normalization']=acquisition_normalization(data,expected,h,startup)
+        checks['acquisition_normalization_record']=result['acquisition_normalization']['record_valid']
     checks['publication_clock_retries'],result['clock_retries']=clock_retry(data,expected,h)
     if 'service_channel_initial_map_version' in expected or b'INITIAL_MAP_PREPARE ' in data:
         checks['initial_map_preparation'],result['initial_map_prepare']=initial_map_prepare(data,expected,h,pinned+pr)
@@ -529,7 +552,7 @@ def matrix(receipts,per_role=10,observer_reviews=()):
                 flash_ok &= (all(type(v) is int and v==0 for v in (f['exit'],fm['flash_exit'],fm['reset_exit'])) and fm.get('timed_out',False) is False and
                     fm['serial']==sn and fm['entry']=='ws63-audio' and digest==f['image']==fm['image_sha256']==manifest['files']['ws63-audio-sign.bin']['sha256'])
                 flash_ok &= (type(e['node']) is int and type(manifest['control_node']) is int and e['node']==manifest['control_node'] and
-                    all(type(e.get(k,0)) is type(manifest.get(k,0)) and e.get(k,0)==manifest.get(k,0) for k in ('pcm_session_audit','service_channel_audit','service_channel_live_map_version','service_channel_map_binding_version','service_channel_clock_retry_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_initial_map_version','pcm_retired_report_version')))
+                    all(type(e.get(k,0)) is type(manifest.get(k,0)) and e.get(k,0)==manifest.get(k,0) for k in ('pcm_session_audit','service_channel_audit','service_channel_live_map_version','service_channel_map_binding_version','service_channel_clock_retry_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_initial_map_version','pcm_retired_report_version','acquisition_normalization_version')))
                 role=boards[sn]['header']['role'] if boards[sn]['header'] else None
                 if role in (0,1):images[str(role)]=digest
                 input_hashes[sn]=dict(uart=x['inputs'][sn]['raw_sha256'],selected=x['inputs'][sn]['selected_sha256'],

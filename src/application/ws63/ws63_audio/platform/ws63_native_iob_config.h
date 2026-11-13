@@ -223,9 +223,12 @@ typedef struct {
     uint32_t generation,events,switches,revision,instant,reference_sequence,remote_begin;
     uint64_t reference_age_us;
     uint8_t sed_map[10];
+    uint16_t normalized_event;
     audio_result fault;
     uint32_t clock_adjustments,acquisition_adjustments;
-    uint8_t startup_count;
+    uint8_t startup_count,normalization_seen;
+    uint16_t normalized_fine;
+    uint32_t normalized_tick;
     ws63_iob_event_observation startup[8];
 } ws63_iob_map_status;
 /* Task observation only; retained after retirement until this slot is reused.

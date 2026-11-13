@@ -127,6 +127,10 @@ static audio_result map_report(const ws63_native_channel *c,int historical,const
         r==AUDIO_OK?status.startup_count:0,h.changes,h.used,h.overflow,h.invalid,h.saturated);
     if(r!=AUDIO_OK)return r;
     ws63_native_event_fence events={0};
+    osal_printk("[AUDIOCTRL] ACQUISITION_NORMALIZED version=2 parent=%u child=%u role=%u handle=%u installation=%u result=0 observed=%u event=%u coarse=%u fine=%u accepted=%u fault=%d irq=0\r\n",
+        c->generation,c->epoch,c->parent.reference.role,c->handle,h.installation,
+        status.normalization_seen,status.normalized_event,status.normalized_tick,status.normalized_fine,
+        status.acquisition_adjustments,status.fault);
     audio_result er=ws63_native_iob_events_read(c->handle,c->generation,h.installation,&events);
     osal_printk("[AUDIOCTRL] NATIVE_EVENT_FENCE version=1 parent=%u child=%u role=%u handle=%u installation=%u result=%d next=%llu settled=%llu normal=%u late=%u skipped=%u cancelled=%u active=%u fault=%d pending=%u completed=%u irq=0\r\n",
         c->generation,c->epoch,c->parent.reference.role,c->handle,h.installation,er,
@@ -198,7 +202,7 @@ audio_result audio_channel_map_fault_report(const ws63_native_channel *c,audio_r
     const ws63_iob_start_fault *f=&p->start_fault;
     const ws63_iob_acquire_fault *a=&p->acquire_fault;
     if(a->reason && (a->generation!=c->generation || a->installation!=c->build.map_installation))return AUDIO_E_STALE;
-    osal_printk("[AUDIOCTRL] ACQUISITION_FAULT version=1 parent=%u child=%u role=%u handle=%u installation=%u observed=%u reason=%u result=%d coarse=%u fine=%u instant=%u scheduled_event=%u completed_event=%u window=%u step=%u have_schedule=%u pending=%u sed_valid=%u irq=0\r\n",
+    osal_printk("[AUDIOCTRL] ACQUISITION_FAULT version=2 parent=%u child=%u role=%u handle=%u installation=%u observed=%u reason=%u result=%d coarse=%u fine=%u instant=%u scheduled_event=%u completed_event=%u window=%u step=%u have_schedule=%u pending=%u sed_valid=%u irq=0\r\n",
         c->generation,c->epoch,c->parent.reference.role,c->handle,c->build.map_installation,
         (unsigned)(a->reason!=0),a->reason,a->result,a->coarse,a->fine,a->instant,a->scheduled_event,
         a->completed_event,a->window,a->step,a->have_schedule,a->pending,a->sed_valid);

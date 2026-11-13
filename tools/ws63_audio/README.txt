@@ -4863,6 +4863,19 @@ First acquisition-failure diagnosis (not first-live or PCM success):
   devices. Exact raw-field/identity/lifecycle and unverified cause boundaries:
   docs/ws63_audio/acquisition-fault-diagnostics.md.
 
+Acquisition canonical time observation (version2)
+  Existing channel_map_evidence.py checks ACQUISITION_NORMALIZED against the
+  build/campaign declaration and owner. accepted counts native API acceptance;
+  programmed_event_observed requires a matching actual START/time/readback in
+  the bounded first8 records, not EEQ END/RF/whole-update effectiveness. Missing
+  records on declared builds fail; old manifests/logs retain their original
+  semantics (including ACQUISITION_FAULT version1's fine>=125 condition).
+  Read-only Python3 tool: python3 tools/ws63_audio/channel_map_evidence.py CAPTURE
+  emits JSON, changes no device/files and neither flashes nor resets. Focused
+  tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_acquisition_evidence
+  Method, source boundaries, evidence and remaining limits:
+  docs/ws63_audio/acquisition-time-normalization.md.
+
 Acquisition timing source within the existing future ABI audit:
   audit_iob_abi.py NEW --schedule-future-only --rom SAVED_ROM --layout-elf ELF
   also extracts the hash-pinned original acquisition/RX/END sections. It verifies
