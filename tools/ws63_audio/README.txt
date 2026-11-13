@@ -4822,3 +4822,18 @@ Actual native EEQ reference fence (not whole ISO resource retirement):
   Contract, source/firmware evidence, commands and unfinished installation/data
   fences: docs/ws63_audio/native-event-retirement.md. Existing serial_flash and
   control_campaign remain the only burn/reset entry points for this milestone.
+
+Completed-build storage sharing (maintenance, not acceptance):
+  python3 tools/ws63_audio/dedup_builds.py NEW_SCAN --prefix build-iob-event-fence-
+  Add --apply only at a safe boundary with no build/evidence writer. Requires
+  Python3, Linux FIDEDUPERANGE and a filesystem implementing that ioctl (tested
+  on this Btrfs volume). Default scans only. Select explicit build-* prefixes;
+  only manifest-listed, SHA-verified, owned regular files >=64KiB participate.
+  --apply shares equal whole-file aligned extents with kernel byte comparison;
+  it does not unlink, hardlink, replace files or change their bytes/inodes.
+  Pre/post SHA, identity and full build-manifest checks fail closed. It writes
+  a new artifacts/ws63-audio/NEW directory containing result.json, tool snapshot
+  and operation journal. No device access, flash or reset. Logical duplicate
+  bytes/kernel success do not measure reclaimed physical storage. Tests:
+  PYTHONPATH=tools/ws63_audio python3 -m unittest test_dedup_builds
+  Exact prior runs and evidence-preservation limits: artifact-storage.md.
