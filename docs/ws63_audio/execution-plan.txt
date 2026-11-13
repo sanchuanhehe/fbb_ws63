@@ -3425,3 +3425,14 @@ f263822d接续：真实EEQ事件引用退休屏障实现，START不当END，正�
 receipt/资源门槛，之后320B/10ms。发布/query默认未注册/GC，不算0x25/26安装、
 AUTO或M0～M5完成，不改cache/r1/2ms/credit/时隙。下一组合真实数据引用fence、
 有效事件完整配置/PHY安装与readback、唯一service/planner及时间轴，其他目标继续。
+
+e082c8d5提交并绑定330源码字节后，6轮默认实板回归安全完成。空ISO两角色原
+PASS、首8/live/整reservation/readback/资源PASS，424事件；PCM双角色1199正式
+回调/1181消费/18回调后STOP取消，另10服务STOP丢弃，1209TX安全退休/credit
+归还。全8条ISO/PCM板端账本共1748 normal END，残留/故障0；无实板LATE/SKET/
+CANCEL负例，不外推query/未来发布或完整旧数据引用退休。内容/重复/ISR/zero/
+native RX错误0；原PCM总FAIL、TX UNCONFIRMED及未校准E2E保持，源实际首末
+2.989813～3.039936s非45s持续。Host实测peak3368～3732/8192不是全路径上界。
+普通SSAP两角色原PASS仅基础冒烟。独立重放/镜像hash及原始数据见native-event-
+retirement.md、hardware-review/索引。下一直接组合数据引用fence、真实有效
+事件配置/PHY安装和readback/service/planner；完整M0～M5/AUTO目标不缩小。

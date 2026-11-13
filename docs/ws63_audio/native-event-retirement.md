@@ -144,3 +144,62 @@ iob-event-fence-build-commands-r1/r2.json、build-final-r1.json和high-build-com
 软件封存位于 iob-event-fence-software-evidence-20261113-r1/index.json。源码commit
 随后通过release-binding绑定330项已提交字节，不改dirty build原base_commit。
 旧六轮硬件索引628/628重新核对。新镜像尚未烧录，不继承旧固件的硬件通过。
+
+## e082c8d5实板结果：默认路径的真实receipt
+
+源码提交 e082c8d57a10b2153d0a682166d301df78127e95；release-binding-r1将330项
+已提交组件字节与最终模型/镜像逐一绑定，软件索引8309/8309后才烧录。依次空
+ISO双角色、默认PCM双角色、普通SSAP双角色，六轮均完整采集45s且工具终态，
+每轮确认前轮安全退休才复位，没有烧录high候选或失败镜像。
+
+- 空ISO：G301/T305和G305/T301每端各106次事件，合计424。原控制、原READY
+  plan、严格首8/live图/完整reservation/readback、STOP/RELEASE资源检查PASS。
+  每端next=settled=normal=106，active/pending/completed/fault均0。
+- PCM：两角色每端各331次原生事件，合计1324；同样map/receipt/资源观察通过。
+  G301/T305的正式回调为300+300，消费294+297；G305/T301回调299+300，
+  消费293+297。内容错误、重复、ISR应用回调、补零、native RX错误均0。
+- 普通SSAP：两角色原PASS及只读重放一致，只是普通连接/服务/方法/事件/属性/
+  配置基础冒烟，不是完整普通SLE/安全测试集，也没有伪造不存在的IOB账本。
+
+八条ISO/PCM板端记录共1748个实际原生事件引用，均normal END，next/settled
+总计1748且残留0。没有硬件LATE/SKET/CANCEL/丢回调/溢出正例；这些仍是模型覆盖。
+实板执行了账本及原生回调/任务快照；专用events_retired Host query及future租约
+发布在默认镜像仍GC/未注册，不称它们的实板运行分支已通过，更不称新配置已生效。
+
+1209次生成/提交、1199正式有效回调（383680B）、1181数字消费；10服务STOP丢弃、
+18回调后STOP取消，两层计数闭合。这不是逐帧事件一一对应或稳态99.9%交付证明。
+1209TX安全退休、credit归还，free2/queued/inflight/done0及RX释放账通过。全部TX
+仍UNCONFIRMED，不能以normal END或资源归还改成发送成功，两轮原PCM总FAIL保留。
+既有报告顺序/源语义旧判据与v2/actual-time1独立审查分别保存，没有放宽门槛。
+
+实际源首末时长：G301 2.989834s、T305 3.039936s；G305 2.989813s、T301
+3.029955s。45s为各轮观察窗口，不是持续PCM时长。消费校准E2E仍NOT_PROVEN，
+没有将本地RX→sink当跨端源生成→消费。无新的补零正例，历史六补零不结案。
+Host峰值四板分别3368/3368/3540/3732B，配置8192B；有限观测不是WCET、异常/
+加密全路径或栈安全上界，也未做OFF/ON因果对照来解释不同峰值。
+
+原始证据和复现入口（均在artifacts/ws63-audio）：
+- iob-event-fence-{iso,pcm320,ssap}-hardware-g{301,305}-20261113-r1.json 保存完整
+  flash/capture/observer argv、终态、映像SHA及安全边界；对应control-*目录有原
+  UART/control-result、map/events/pcm独立JSON。
+- iob-event-fence-hardware-review-r1.json独立重放全部6轮、校验flash及6份manifest，
+  与原结果逐字节/结构一致；所有FAIL保留。
+- iob-event-fence-hardware-evidence-20261113-r1/index.json封存原始数据/命令/工具
+  及说明，排除当时仍写的自身stdout。软件与硬件SHA完整性不是验收PASS。
+
+正式设备复现依次使用已提交源码和构建清单的新输出名：
+```sh
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/iso_probe/serial_flash.py SERIAL BUILD NEW_FLASH_DIR --entry ws63-audio --baud 460800
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW_CAPTURE --node1-build G_BUILD --node2-build T_BUILD --client-serial G_SERIAL --seconds 45 --full-window
+python3 tools/ws63_audio/channel_map_evidence.py CAPTURE
+python3 tools/ws63_audio/event_fence_evidence.py CAPTURE
+python3 tools/ws63_audio/pcm_review.py PCM_CAPTURE
+```
+SERIAL仅23121301/23121305；只读分析不操作设备，flash/campaign会覆盖应用/复位。
+失败安全退休/receipt门禁不得继续复位掩盖，完整编排及原argv在封存脚本与receipt。
+
+下一工作仍是同一个工程：组合TX/RX/重组/应用的旧引用fence，落实有效事件的新
+配置/PHY安装与实际readback、nonce连续性、旧/新时间轴，再注册唯一service/
+planner业务初选和正常AUTO更新。不能用当前normal-only短测替代这些路径；
+安全/恢复、普通SLE完整集、校准时延、每角色1h/24h、1000启停/100恢复仍未完成。
+原ea9缺首事件证据FAIL及原map20轮边界保留，M0～M5继续ACTIVE。

@@ -508,3 +508,8 @@ UNCONFIRMED不变。首8live/整区间/资源检查通过，无新的future-leas
 新增实际END/LATE/SKET引用结算，允许新的EEQ引用继续，旧prefix未完整不得认证。
 租约发布要求历史完整；这仍不代替TX/RX/重组/应用fence、实际安装或AUTO。
 最终421/422模型、172工具和7SDK/330组件同源通过；当前尚无新固件硬件证据。
+
+e082c8d5默认两角色空ISO/PCM加普通SSAP共6轮已完成：1748真实normal END
+引用完整结算，1199正式PCM回调/1181消费、1209TX安全退休，原PCM FAIL及
+UNCONFIRMED保留。没有新的future/query/配置生效/AUTO硬件结论。完整证据、
+实际源时长/栈观测和未测边界见native-event-retirement.md末节。
