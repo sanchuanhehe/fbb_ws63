@@ -798,3 +798,10 @@ parent-guard-hardware-20261114-r1；实际故障退休资源归零，原总门�
 模型、906工具、四SDK/355源、6791索引通过，静态SRAM+384B、OPEN2848非峰值。
 新逻辑未烧录，详end-receipt-software-20261114-r2及native-update-install.md。
 旧T19BUSY和父map竞态、STOP尾调度、完整PCM/AUTO/高目标/M0～M5继续未完成。
+
+9216一轮实板：两板normal END15回执及目标前future发布成立，各仅1次身份BUSY；
+安装仍FAIL。新直接快照锁定G原map FSM=1/head3引起BUSY，T所选旧图仍相同但
+head3!=冻结head2引起STALE。原保护正确，不删除。58文件索引end-receipt-hardware-
+20261114-r1，资源安全故障退休但原总门禁仍false。下一有限串行G正常更新与
+新map producer，保留已有map、原期限、OPEN证据及终止/恢复语义；其他M0～M5
+和旧等待/故障范围不缩小。

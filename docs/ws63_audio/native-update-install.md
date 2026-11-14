@@ -480,3 +480,31 @@ verification,release-binding}.json。两默认ISO部署包/ALLOC运行布局同c
 +384B，非SRAM代码/只读163095B；OPEN所选2848B，不是全栈峰值/整机RAM/EM或
 IRQ开销保证。没有修改标准wire、PCM、r1、2ms、缓存、credit或无线时隙/lead。
 下一在安全退休边界实测；父map有限仲裁仍未完成，不因本轮G guard通过删除。
+
+## 2026-11-14 9216实板锁定父map竞态
+
+一次同源G301/T305空ISO已终态，control-end-receipt-positive-g301-20261114-r1。
+两板都真实claim调度槽，并在目标前取得normal END15/next16回执，身份读取各
+2次/1BUSY，均随后发布future；没有重现T等19次后错过目标。但该单轮只覆盖本
+场景，不宣称消除全部Host等待。安装仍FAIL，configured/verified/applied均0。
+
+本次分项直接证据（不再仅凭退休后timeline猜测）：
+G发布guard通过时head2；目标START的原map FSM查询真实返回1（connection0），
+step7/BUSY，head3/effective51840、settled0，而首事件预检head2。T目标处两个
+FSM均0，head=tail=3/effective51840、approved/settled1、truncated0；完整事件
+选出的仍是first_revision2/effective43840，SED字节与expected完全一致，但
+step12/STALE。依据未改的first_map_check：first_map_ready不能在这些正常tail
+条件下返回STALE，所选图也相同，因此实际拒绝来自头revision3不等于冻结头2。
+
+这证明新的父map procedure/头变化发生在更新发布与目标之间，G/T路径表现不
+对称；不是目标旧图字节本身不同，也不是当前主调度列表不可见或身份回执缺失。
+原保护应保留，不能通过忽略head/map_pending/FSM或替换初始plan消除FAIL。
+两端三held及实际FAULT_RETIRED的native/父/TXPD/buffer/队列全部归零；原control/
+map/update/pair gate均false。未继续角色交换/第二笔0x25/PCM。原失败及全部先前
+数据保留。58文件同源SHA/原UART/分项数据在end-receipt-hardware-20261114-r1。
+
+接续修复：复用已核实OPEN原生请求保存/恢复机制，为G的实际正常IND发布原子
+取得独立的有限map仲裁；等待已有map正常settled再发布，期间只延后新的分类
+producer请求，既有procedure不能被清除/重写。目标读回/资源交接后或安全取消
+后恢复原请求；原OPEN证据单独保留。故障/超时/父死亡/重复释放/令牌代次及
+终止控制必须能收尾；不新增私有wire、不固定全图、不永久关AFH、不延长期限。
