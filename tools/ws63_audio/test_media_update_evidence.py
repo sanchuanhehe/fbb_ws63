@@ -1,6 +1,10 @@
 import re
 import unittest
-from media_update_evidence import board,PREFIX
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from media_update_evidence import board,PREFIX,selected_uart
+from secure_pcm_evidence import campaign_boot_epoch
 from empty_update_evidence import pair
 from test_empty_update_evidence import retry_fixture
 from test_service_timing_evidence import selected_build
@@ -24,6 +28,20 @@ def observe(value):
 
 
 class MediaUpdate(unittest.TestCase):
+    def test_same_pcm_epoch_and_failure_prefix_as_existing_readers(self):
+        with TemporaryDirectory() as tmp:
+            path=Path(tmp);serial='23121301';expected={'node':1,'pcm_session_audit':True}
+            (path/'campaign.json').write_text(json.dumps({'expected_boards':{serial:expected},'reset_offsets':{serial:3}}))
+            boot=(b'[AUDIOPCM] STORAGE pcm_pool_max_sdu=1440 tx_slots=8 rx_slots=12 capability=unchanged irq=0\n'
+                  b'[AUDIOPCM] BOOT test\n[AUDIOCTRL] BOOT ws63-audio-control-node-1 test\n')
+            for prefix in (b'',b'SP error!\n'):
+                (path/(serial+'.uart.bin')).write_bytes(b'old'+prefix+boot)
+                data,proof=selected_uart(path,serial,expected)
+                self.assertEqual((data,proof),campaign_boot_epoch(path/(serial+'.uart.bin'),path/'campaign.json',0))
+                self.assertTrue(data.startswith(b'[AUDIOPCM] BOOT'))
+                self.assertEqual(proof['has_failure_or_exception'],bool(prefix))
+            with self.assertRaises(ValueError):selected_uart(path,serial,dict(expected,node=True))
+
     def test_explicit_real_prefix_semantics(self):
         a,b=observe(fixture(0)),observe(fixture(1));self.assertTrue(pair({'a':a,'b':b}))
         self.assertFalse(a['pcm_acceptance']);self.assertFalse(a['auto_acceptance'])

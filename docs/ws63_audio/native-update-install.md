@@ -1303,3 +1303,96 @@ frames-20261114-r1，非替换已链接固件。资源guard32、update poll80、
 后当前路径校验会失配。旧索引和结果不改，单独用11ead47b提交的对应Git blob验证
 原SHA，原始artifact保持逐文件校验。本步改存不可变docs副本再索引，避免后续文档
 维护破坏旧证据路径。该纠正不升级任何协议/硬件FAIL。
+
+
+## ac7 同源回归、首轮MEDIA及失败分类（2026-11-14）
+
+这是软件提交ac7f96e62后的独立实板记录，不回写该提交的软件通过项。范围契约
+16b2c50d继续有效：单对单无压缩PCM，48k24双声道双向加密/5ms高目标、业务自动
+选参与运行切换、全部未修订M0～M5仍未完成。没有做ES8311/I²S/模拟音频验证。
+
+### 默认回归与实际时长
+
+四轮依次为control-media-compatible-update-empty-g301/g305-20261114-r1及
+control-media-compatible-selected320-g301/g305-20261114-r1，固件hash、flash、
+reset、45秒观察、独立map/EEQ/drain/STOP尾帧/真实query及资源退休逐项保存。
+EMPTY共4笔跨端正常更新/8次本地安装，无PCM。320B两角色合计819实际生成/提交、
+805原生入队、797正式回调=数字消费，内容错/重复/ISR回调0，2补零；37/37正常
+STOP尾帧消费、无尾部取消/过期，再START复用通道、最终RELEASE/公开/原生/SDK
+退休专项成立。旧control-result总FAIL原样保留，包括旧固定夹具/单START规则及
+真实未知TX/数据差额，不将专项通过写成整体通过。819→797的22差额仅计数闭合：
+14原生入队前UNKNOWN+8本地service STOP，不是逐帧/空口归因。
+
+8个实际source first→last跨度为989770/989748/1030026/1030245/989708/989968/
+1030021/1059959us；45秒只是观察窗口。Host有限峰3400/8192、overflow0。尾帧最大
+receiver-local tardiness8616us不是跨端E2E。完整独立106文件索引在
+artifacts/ws63-audio/media-phase-default-pcm-hardware-20261114-r1/。
+
+### 首轮真正运行媒体更新：已证事实与未通过项分开
+
+control-media-phase-g301-20261114-r1用源ac7 G301/T305，G固件sign SHA
+1f87368575963bf22754c3bef750e352f09af46ec63df3ea0d9f45884dff6030，T固件
+2e19c7dd37900f5b34e5bdc6f550d3ddfd00ba1ea1d01250c0a6e57738bf37dd。
+这是48k24mono1440B/10ms、原60ms候选的phase-only隔离实验，不是高stereo5ms，
+不替代320B回归、公共能力或业务AUTO。整个原capture/control/receipt均保留FAIL，
+未交换MEDIA角色，未调整缓存/r1/2ms/credit/无线时隙。
+
+两端完成正常G-IND(+125us)、T-REQ→G-IND(回退)两笔，actual START/map/readback/
+normal END及旧前缀检查通过，第一/第二new origin为47/83，正式callback的full
+ group亦47/83；source generation、RX epoch、cookie保持1。旧through46/82，
+Host检查时SED wire48/84，native next=tx49/85。旧queued/inflight/DONE和RX旧
+borrower均0、old_collected1；T的新PD在两笔结束时仍INFLIGHT1。没有全局停供/
+清空才能更新或重置RX epoch；提交/正式交付前后都有增长。此为当前phase链的
+局部实证，不推广至全部参数/AUTO、长时性能或任何空口ACK。
+
+合计1207公开提交、1138正式应用有效回调=消费、56补零，内容错/重复/ISR0；
+分板G600提交/575回调消费/20补零，T607/563/36。1189原生submitted=programmed=
+returned=Host collected，全部UNCONFIRMED；另17公开TX expired及1failed，与1207
+闭合，不能把它们改成成功或全部计作原生UNCONFIRMED。原生RX35错误只保留raw
+签名，不命名CRC/MIC/flush/空口丢包；service停止/准入拒收/UNKNOWN仍待逐帧关联。
+四段实际生成first→last为2990926/2990884/2999527/3049195us；不是45秒持续PCM。
+
+两端局部event_fence/资源/STOP tail/restart checks全部真，最终fault/owner_fault/
+native/TX/RX/associated/queue/inflight/RXused/TXPD/buffers均0，credit2。Host最高
+3464/8192、overflow0，仅有限实测。原receipt boundary_safe=false保留，其全局
+map依赖未通过；另报告local_resource_retirement_observed，不悄悄覆盖旧结果。
+
+### 真正的证据缺口与独立工具缺陷
+
+原media_update观察器再次切到AUDIOCTRL BOOT，而map/PCM/resource共同读者选PCM
+BOOT，导致同一UART的selected SHA不同，旧r1输出“UART changed between reviews”。
+原UART没变。修正为复用campaign_boot_epoch：仍按明确reset offset、唯一PCM+
+control boot选段，并单独保留整个reset区间的故障前缀标记及raw SHA；不扩大选段
+或隐藏失败。test含boot前SP error保持失败标记、typed node拒绝bool。919工具通过，
+r1/r2开发测试失败保留；该Python修正不重建C固件或移用软件模型作硬件结果。
+
+修正后的update-independent-r3所有本地phase/prefix检查及跨端phase/map pair真，
+整体仍false。真正未闭合是父map witness：两端工作timeline latest8/count4/
+truncated1，保存的revision仅1(固定首事件)+5/6/7/8，缺2/3/4。首8个真实事件
+counter0～7/effective23120/live map相同；6个变图counter56/156/256/356/456/556、
+revision2～7/effective32160/40160/48160/56160/64160/72160亦逐条literal相同。
+但缺失对应approved/settled/old/new有效timeline，不满足完整reservation合法性
+复核；不能因此删除严格first_parent/完整历史检查、补造transition或认为原FAIL
+只是验收器误报。也没有据此证明实际持续map不同或这些缺口就是无线损失。
+
+下一最小修复复用ws63_native_llcp_map_witness，在每次实际选中不同map时立即将
+现有可信transition复制到固定容量记录，绑定parent/child/installation/事件身份、
+span与结果，记录溢出/失败，资源退休后任务输出。保持原工作timeline大小和协议/
+安全选择规则，不能禁用AFH、固定map、扩大PCM池/credit或改变播放准入来过关。
+旧版本严格规则不变；新版本必须证明实际选中每个map及完整预留边界，记录缺失
+或overflow继续FAIL。模型/SDK通过后再实板，首轮证据充分前不盲目交换角色。
+
+全部原始capture、四回归receipt、工具重分析及SHA索引见
+artifacts/ws63-audio/media-phase-hardware-review-20261114-r1/summary.json/index.json；
+原receipt不改。可重现只读命令（Python3/stdlib，不烧录/复位）：
+
+    python3 tools/ws63_audio/media_update_evidence.py artifacts/ws63-audio/control-media-phase-g301-20261114-r1
+    python3 tools/ws63_audio/channel_map_evidence.py artifacts/ws63-audio/control-media-phase-g301-20261114-r1
+    python3 tools/ws63_audio/event_fence_evidence.py artifacts/ws63-audio/control-media-phase-g301-20261114-r1
+    python3 -m unittest discover -s tools/ws63_audio -p 'test_*.py'
+
+这些命令应仍报告整轮FAIL/UNKNOWN；原始短测/补零/Host迟到/资源退休分别计量。
+没有校准跨端时钟或逻辑分析仪本轮测量，无E2E上界；不据receiver-local时间作
+端到端时延。软件536/537模型、9SDK/364同源仅ac7软件结果。本轮未覆盖MEDIA角色
+交换、全参数/AUTO、STOP故障/慢sink、恢复、安全负例、历史持久化、第三方/全
+普通SLE、99.9%及1h/24h/耐久。goal保持ACTIVE而非完成或暂停。

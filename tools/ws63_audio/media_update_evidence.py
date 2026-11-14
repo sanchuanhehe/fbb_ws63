@@ -11,10 +11,25 @@ from event_fence_evidence import campaign as fence_campaign
 from pcm_profile import campaign_profile,selected
 from update_install_evidence import linked
 from verify_evidence import verify
+from secure_pcm_evidence import campaign_boot_epoch
 
 PREFIX=('version index generation rx_epoch cookie through wire native_next native_tx old_queued old_inflight old_done '
         'old_collected later_queued later_inflight later_done rx_old rx_later tx_before tx_after rx_before rx_after '
         'formal_group formal_us irq').split()
+
+
+def selected_uart(path,serial,expected):
+    """Use the SAME reset/PCM epoch as the map, resource and callback readers.
+
+    The common PCM reader selects PCM BOOT, before AUDIOCTRL BOOT, and checks
+    the entire reset slice for failures (including bytes before PCM BOOT).
+    Cutting again at the control marker changes its evidence identity. Keep
+    the common selector's separate failure flag and raw hash.
+    """
+    if type(expected.get('node')) is not int or expected['node'] not in (1,2):
+        raise ValueError('typed PCM node required')
+    path=Path(path)
+    return campaign_boot_epoch(path/(serial+'.uart.bin'),path/'campaign.json',expected['node']-1)
 
 
 def board(data,identity,open_wire,*,sdu,reservation_us):
@@ -41,7 +56,7 @@ def board(data,identity,open_wire,*,sdu,reservation_us):
 
 def campaign(path):
     path=Path(path);meta=json.loads((path/'campaign.json').read_text());campaign_profile(meta['expected_boards'])
-    maps=map_campaign(path);fences=fence_campaign(path);boards={}
+    maps=map_campaign(path);fences=fence_campaign(path);boards={};selection={}
     for serial,expected in meta['expected_boards'].items():
         build=Path(expected['build']);m=json.loads((build/'manifest.json').read_text())
         if (not verify(build/'manifest.json','build')['pass'] or
@@ -50,9 +65,8 @@ def campaign(path):
             type(m.get('iob_update_empty_phase_version')) is not int or m.get('iob_update_empty_phase_version')!=0 or
             m.get('pcm_session_audit') is not True):raise ValueError('explicit verified running-media update builds required')
         linked((build/'linked.asm').read_text(),media=True)
-        raw=(path/(serial+'.uart.bin')).read_bytes();data=raw[meta.get('reset_offsets',{}).get(serial,0):]
-        begin=data.find(b'[AUDIOCTRL] BOOT ');data=data[begin:] if begin>=0 else b''
-        if (hashlib.sha256(raw).hexdigest()!=maps['inputs'][serial]['raw_sha256'] or
+        data,proof=selected_uart(path,serial,expected);selection[serial]=proof
+        if (proof['uart_sha256']!=maps['inputs'][serial]['raw_sha256'] or
             hashlib.sha256(data).hexdigest()!=maps['inputs'][serial]['selected_sha256']):raise ValueError('UART changed between reviews')
         identity=maps['boards'][serial]['header'];plan=maps['boards'][serial]['plan']
         opened=re.findall(rb'SERVICE_CHANNEL_READY [^\r\n]* wire=([0-9a-f]{112}) map=',data)
@@ -60,9 +74,10 @@ def campaign(path):
         boards[serial]=board(data,identity,opened[0].decode(),sdu=selected(m)[1],reservation_us=plan['reservation'])
     paired=pair(boards)
     return dict(scope=__doc__,source=str(path.resolve()),inputs=maps['inputs'],boards=boards,
-        original_control_pass=maps['original_control_pass'],initial_live_map=maps['pair']['observation_pass'],
+        selection=selection,original_control_pass=maps['original_control_pass'],initial_live_map=maps['pair']['observation_pass'],
         final_native_retirement=fences['observation_pass'],pair_phase_and_map_match=paired,
-        observation_pass=maps['pair']['observation_pass'] and fences['observation_pass'] and paired,
+        observation_pass=maps['pair']['observation_pass'] and fences['observation_pass'] and paired and
+            not any(p['has_failure_or_exception'] for p in selection.values()),
         full_acceptance=False,pcm_acceptance=False,auto_acceptance=False)
 
 

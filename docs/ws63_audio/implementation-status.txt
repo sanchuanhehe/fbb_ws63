@@ -1,3 +1,24 @@
+2026-11-14 ac7同源回归与首轮运行媒体phase实板（goal ACTIVE，原FAIL保留）
+固件源码ac7f96e62，范围契约16b2c50d未改变。开始核对无活动实验，仅原有无关修改；
+4轮EMPTY/所选320B、两G/T角色专项生命周期/STOP尾帧/退休检查通过，原control
+总FAIL未改。320B实际8段约0.99～1.06s，819产生/提交、797正式回调/消费，2补零；
+37尾帧全部按原播放轴消费，不是45s持续PCM、全SLE或99.9%验收。
+首轮G301/T305隔离48k24mono1440B/10ms实际完成2笔phase更新；源generation/RX
+ epoch/cookie保持1，真实新group47/83正式回调，T后续PD仍在途时旧前缀已退休。
+1207提交，1138正式交付=消费，56补零；1189原生安全退休/UNCONFIRMED，17公开
+发送过期、1失败，与提交闭合，不能把全部1207称空口未知或成功。原生RX错误35
+仅raw状态，非CRC/MIC/空口丢包归因。4段实际生成跨度2.991/2.991/3.000/3.049s。
+首轮整体仍FAIL：父map工作历史4项淘汰revision2/3/4，仅首事件1+尾5～8不足完整
+证明。两端首8事件及6变图的literal live map一致不替代缺失批准/生效timeline。
+本地EEQ/TX/RX/STOP及最终资源退休检查均通过，但原boundary_safe=false不覆盖。
+MEDIA观察器改复用共同reset/PCM BOOT选择，保存独立故障前缀标记；旧选择器错误及
+原FAIL保留。919工具通过；本Python修正无C/SDK重建，ac7的536/537模型、9SDK
+仅软件证据。实测Host3464/8192B非全路径上界，无校准E2E/第三方/长测声明。
+完整证据media-phase-hardware-review-20261114-r1、default-pcm-hardware同日r1，
+详native-update-install.md。下一优先补实际变图时的固定witness，保留严格旧判据，
+不变缓存/r1/2ms/credit/无线预算；首轮未结案前不做MEDIA角色交换。STOP负面/恢复、
+正常全参数/AUTO、安全、发现/历史及高stereo5ms目标仍未完成；goal保持ACTIVE。
+
 2026-11-14 运行媒体接入步4软件：正式owner与非EMPTY安装（goal ACTIVE）
 基准11ead47b，无活动实验/未覆盖原有修改。新增MEDIA独立入口，共用真实LLCP/
 ACK/map/scheduler，保留EMPTY对照；正式TX/RX已选所属old/pending/current轴，

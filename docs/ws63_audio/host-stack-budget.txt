@@ -1,3 +1,10 @@
+2026-11-14 ac7新实板有限水位：4轮默认EMPTY/所选320B回归无栈overflow，所选PCM
+四板端最高3400/8192B；首轮MEDIA G301/T305含2笔实际更新最高3464/8192B、overflow0。
+7KiB阶段工程余量检查满足，不是IRQ/ROM/context/安全/异常完整峰值或WCET上界。
+新MEDIA整轮仍因父map历史证据淘汰FAIL；不能用局部栈水位宣布整个协议通过。
+源码ac7f96e62、固件SHA/阶段原始行见media-phase-hardware-review-20261114-r1。
+静态SRAM/RW分账不变，未加任务/PCM池/credit；原始失败/纠正记录保留。
+
 2026-11-14 MEDIA正式接入软件：原生/服务控制增加固定owner和2笔观测，组件SRAM
 输入179425/RW179397B、非SRAM代码只读289429B，相对同源timed增11800B，PCM池/
 credit不增加；default timed167625/167597/250397，EMPTY102182/102154/167617B。

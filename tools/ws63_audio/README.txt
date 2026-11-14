@@ -5377,3 +5377,21 @@ are not application delivery/air ACK. No observer modifies the PCM payload,
 clock, cache, thresholds, slots or credit. 536/537 host models and918 tools are
 software evidence only. Production START guard, IRQ/ROM/context stack and
 actual source duration, data integrity, retirement and recovery still need HIL.
+
+
+2026-11-14 running-media reader correction / actual first pilot:
+media_update_evidence.py uses the same campaign_boot_epoch as map/resource/
+PCM observers: recorded reset, one PCM BOOT preceding one control BOOT, typed
+node. The complete reset slice is separately checked for failure prefixes;
+selected bytes need not contain such a prefix. It never recuts at CONTROL
+BOOT or replaces original FAIL. A boot-prefix exception remains FAIL even
+when local phase checks are true. 919 tool tests; Python-only change, no flash.
+Actual ac7 first media pilot remains FAIL: revision2/3/4 transition witnesses
+aged out of the four-entry working history. Equal first8 live maps and6 map
+change readbacks do not prove missing approved/effective timeline. See
+media-phase-hardware-review-20261114-r1 for immutable inputs, local phase and
+retirement facts vs whole failure, finite source spans and incomplete items.
+Existing read-only CLI above reproduces this FAIL; source-to-sink E2E, AUTO,
+all formats/security/long runs/third-party remain unverified. Source/firmware
+SHA and all original receipts retained. Do not run role swap by bypassing the
+failed whole-map gate; add bounded per-selected-map witnesses first.
