@@ -1198,3 +1198,10 @@ Hi3322完成/回收分层仍持续参考，位号/ABI/ISO计数和时基均未�
 | 2026-11-15 reference → local evidence | WS63 implementation choice | Implementation | Coverage boundary |
 | --- | --- | --- | --- |
 | Hi3322 copied-message/task/free layering remains an engineering reference; actual12B envelope/cancel ABI comes from pinned WS6349-function audit | Share20 SM metadata tickets with internal type162, retire only after producer and consumer/cancel return; use native NULL handler to release both copy and envelope | ws63_native_security_queue.c, hci_event_evidence.py, AUTH-only SDK wrap | 547/548 models,976 tools; software candidate, no new hardware yet. No Hi3322 offset/timer copied, no Controller/future callback fence or secure recovery claim |
+
+2026-11-15 6e40 WS63本机接续：正常两角色302 internal事件复制载荷/信封退休，
+consumer tid15与SM一致，cancel0故取消修复仍仅模型。原生外层FSM list node在
+callback之后由dispatcher另行free，本步未钩其free，不宣称整个内部队列或未来
+Controller/hash生产者fence。1202正式回调/消费、19尾帧排空；补零1/原生错误1和
+原control总FAIL保留。Hi3322复制/回收分层只作参考，真实ABI来自本机49函数。
+证据hci-event-hardware-20261115-r1（199SHA）；secure recovery/完整M0～M5未完成。

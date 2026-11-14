@@ -618,3 +618,61 @@ legacy FAIL、两normal-role专项true），没有升级原control总FAIL。
 release-binding.json补提交绑定。新SDK入口CMake逐构建SHA与保存副本相符。普通
 selected320严格ELF/ALLOC/bin/sign/pkg全等价，仅一次构建回归，不冒充两角色SLE
 硬件。下一授权两板新固件正常一次性配对/PCM，事件cancel及overflow暂不作实板声明。
+
+2026-11-15 6e40c04b 两角色正常实板，internal envelope专项
+-------------------------------------------------------
+软件源6e40c04b4c7e816fde952482e84eade1c4a63eef；hci-event-software索引6630SHA、
+547/548模型、977工具、7SDK单独记录。两个新control-hci-event-g301/g305-20261115-r1
+均正常终态、安全map/原生事件退休；两板交换角色，每次真实新鲜配对和320B10ms/
+60ms加密配置PCM。原始control-result.json两轮总FAIL保持，不改PCM/无线/时序门槛。
+
+新事件账本实际G30176/T30575、G30576/T30175，302提交=302原生执行返回，pending/
+rejected/failures/stale0，cancelled0。事件类票据每端有限峰2；SM与事件共享20票据，
+没有独立测量共享总峰，不能把2写成全队列上界。producer tid6、consumer tid15，
+与SM消费者相同；实际held-reset boot/typed event1/owner2/compiled16项审计及退休
+顺序均通过。这是boot累计，无法将每个事件逐一绑定当前parent或HCI command。
+普通G START2条/timer4次、T REPLY2/timer2、全局QUERY4/timer4均退休；NEGATIVE和
+自然timer timeout仍0。仅normal-role专项通过，不代表所有安全类或异常出口硬件。
+
+重要边界：本步证明复制载荷/信封由原handler返回后结束引用，并且enqueue返回；
+外层Common原生FSM list node仍由schedule_loop在我们wrapper返回之后释放（本机
++0xd2..da）。本步没有安装该node实际free回调，也没有证明其所有路径和未来生产者
+fence。Host外部工作项的后续观测不是通用的内部list销毁协议；不要把pending0
+写成全部原生队列节点/Controller/hash/未来callback已静止。取消双层释放修复与满表、
+迟到、坏ABI现在只有模型/静态证据；本轮cancelled0，不能声称硬件验证过取消泄漏。
+Controller/type162未来来源、外层node释放见证及handle重用仍须继续核查，secure
+recovery一次尝试/CLI禁用均不解除。
+
+正式任务回调1202=数字消费1202，bad/duplicate/ISR0；补零1、raw native error1。
+计数接近或同为1不是逐帧因果证明，不命名CRC/MIC/空口丢包；补零和完整99.9%质量
+验收均未通过。源产生/accepted1213，reject0；TX1213全安全退休UNCONFIRMED，
+completed/expired/cancelled/failed0，不伪报ACK。19已交付尾帧全DRAIN、cancel/
+expire0；本轮单START，不新增保留通道再次START覆盖。组件RX1212 offered/freed=
+6 STOP blocked+1206 copied/retired；副本1206=4 service-stopped+1202 formal。
+与TX1213计数差额1仍原因UNKNOWN；这里只计数闭合，不是逐帧补零结案。
+最终public/native池与borrow0、原生TX FREE2/queued-inflight-done0；map/native/资源
+专项通过。有限Host峰3432/8192、overflow0，不能由较旧4004变化推断性能改善或
+全IRQ/ROM/异常栈上界。没有扩大credit/池或修改缓存来取得结果。
+
+每方向实际source first→last / first→closed（同板us）：
+ G3012989911/2999750；T3053059537/3068678；
+ G3052989869/2999756；T3013049895/3067872。
+45s是观察窗，源约3s；不是45s持续PCM，更不是1h/24h长测。时间样本LOCAL/未校准，
+无逻辑分析仪E2E100ms/30ms或更低缓存/漂移上界结论；非高48k24stereo5ms负载。
+新鲜配对/parent加密确认与child安装/readback/live guard/清除通过，不等同NV持久化、
+错误密钥/MIC/重放、正常恢复、普通SLE全回归、第三方互通或应用配置认证。
+
+固件build-hci-event-secure320-node{1,2}-20261115-r1，sign.bin SHA256：
+ node1 0fb1b5a9064c1a4d874c3712acdbd13ca7cfda23036f6552c5350b9c73a3d371
+ node2 cc725ef1fd52ac9e939c07853650db88a3c31ad585efb24fbe2b1ddc09f062a2
+原UART/ELF-map来源、flash/reset命令、原FAIL、map/event/drain/tail/fresh-child/HCI和
+新内部事件独立结果，见hci-event-hardware-20261115-r1/index.json（199SHA）、
+summary.json（各方向时长及账本）。软件6630SHA与硬件分别保存，文档/原生FREE2
+补充索引另存。没有活动WS63实验留跑，不为文档再次复位。
+只读复现：
+ python3 tools/ws63_audio/hci_event_evidence.py artifacts/ws63-audio/control-hci-event-g301-20261115-r1
+ python3 tools/ws63_audio/hci_event_evidence.py artifacts/ws63-audio/control-hci-event-g305-20261115-r1
+ python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/hci-event-hardware-20261115-r1/index.json
+exit0仅信封执行/资源观察专项；烧录/nRESET另见receipt.flash/capture.command。
+继续scope16b2及未修订M0～M5、高stereo5ms/低时延/AUTO、发现与历史持久化、单向、
+安全/异常恢复/普通SLE/第三方/长测，goal仍ACTIVE，保留全部历史FAIL与未覆盖边界。

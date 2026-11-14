@@ -1977,3 +1977,9 @@ The extra control paths need explicit review with original queue/native32B
 consumer, allocator/ROM/context/IRQ costs; no whole-program peak bound.
 Evidence stack-hci-event-{secure320,media}-20261115-r1. 8KiB/7KiB engineering
 margin stays, not proof of all security/error/exception paths or long-run RAM.
+6e40 secure320 finite two-role hardware: Host peaks3432/8192B, overflow0,
+actual source ~3s/endpoint. No claim that the variation from old4004 improves
+CPU/IRQ worst case. Event metadata peak2 per endpoint is NOT a measured shared
+SM+event total or the native dynamic list's bound. Native enclosing list nodes
+are freed by original scheduler after our callback; no all-native-node/free or
+heap high-water/long-run leak proof is added. See hci-event-hardware summary.

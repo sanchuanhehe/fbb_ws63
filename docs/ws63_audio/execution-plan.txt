@@ -1,4 +1,16 @@
-2026-11-15最新软件接续（goal ACTIVE，scope16b2不变）
+2026-11-15最新实板接续（goal ACTIVE，scope16b2不变）
+6e40c04b共享20元数据票据跟踪type162复制载荷/信封：两板交换角色302事件全执行
+退休，事件类有限峰2，pending/fault/stale0；取消/满表/迟到硬件未覆盖，不能把该
+观察当成外层原生FSM节点free或Controller/hash/future producer fence。安全恢复
+继续禁止。软件547/548模型、977工具、7SDK、6630SHA与硬件199SHA分别记录。
+1202正式PCM回调=消费，19尾帧全DRAIN、内容/重复/ISR0；仍补零1、原生错误1，原
+control总FAIL保留。TX1213全安全退休UNCONFIRMED，组件RX1212全释放、1206副本
+全返回，原生TX FREE2/池/borrow归零；约3s源、45s观察窗，无校准E2E/99.9%/长测。
+详security-command-queue.txt / hci-event-hardware-20261115-r1。下一继续外层node/
+内部事件未来来源及Controller/hash/key/handle重用；全部高stereo5ms/低时延/AUTO、
+发现历史/单向、全安全/恢复/普通SLE/第三方/长测和未修订M0～M5保持未完成。
+
+2026-11-15 6e40软件接续（历史保留，goal ACTIVE）
 从c181安全边界补type162内部HCI事件交接：原12B信封+载荷取消走原生NULL分支，
 复用现有20个SM元数据票据，无新PCM池/credit/无线/缓存变化。547/548双池模型、
 977工具、7SDK通过；49函数本机ABI、四旧HCI结果完全相同、明文部署/严格ELF等价。
