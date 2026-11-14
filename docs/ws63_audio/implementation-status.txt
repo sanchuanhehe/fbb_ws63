@@ -1,3 +1,20 @@
+2026-11-15 应用返回见证实板两角色专项（goal ACTIVE，整体仍未通过）
+源码171c4385；G305/T301与G301/T305新retirement2/prefix3实际见证、native phase
+安装/readback/map、STOP再START/RELEASE及池/credit安全退休专项通过。2334正式=
+实际消费、bad/dup/ISR0、32/32尾帧全部排空，取消/过期0；原两份control总FAIL保留。
+另有50补零、7raw RX错误；TX2377安全退休UNCONFIRMED、29公开过期、5failed，
+与2411提交分账，不伪报ACK或归为空口丢失。2370RXPD全释放、2358副本全返回，另
+12blocked；各最终used/borrowed/资源归零。8段源first→last仅2.990005～3.059411s，
+首帧→源关闭3.000033～3.077087s；45s仅观察窗。Host有限峰3464/8192B不是全路径
+上界；无校准E2E、真实radio恢复→STOP、
+99.9%/长测/全安全或普通SLE验收。formal_us为匹配已返回core槽后的观察上界，非精确
+callback或sink时刻；退休到该上界6.723～17.042ms是本地观测，不当端到端时延。
+原始UART/flash/固件hash/独立计数与100项索引见phase-app-return-hardware-20261115-r1；
+软件538/539模型、947工具、3SDK另记，不混为实板。scope16b2c50d及高stereo5ms/加密/
+低时延AUTO目标保持。下一负面STOP/取消/慢sink/恢复及安全producer fence，接续正常
+全参数更新/业务AUTO、已建D0/D1通用发现/历史持久化及单向未完成项；不重复已完成验证。
+本步只关闭返回见证的小里程碑，不关闭M0～M5；延期业务仍按范围矩阵登记，不冒充认证。
+
 2026-11-15 正式应用返回见证接续（goal ACTIVE，边界纠正）
 c3的Host-return可包含拒收或延后派发，不能逐帧证明应用callback；旧表述收窄，不
 升级旧结果。两角色EMPTY实际map/phase/退休专项通过，原control FAIL；MEDIA在

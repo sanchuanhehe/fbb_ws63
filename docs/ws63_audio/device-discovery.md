@@ -1,3 +1,9 @@
+2026-11-15 范围接续：16b2c50d的单对单无压缩PCM范围矩阵仍为当前契约，goal ACTIVE。
+171c4385的两角色有限MEDIA phase/正式应用返回/STOP/退休专项证据见
+[native-update-install.md](native-update-install.md)；它不证明标准发现、第三方、单向、
+历史设备持久化或安全恢复已完成。保留已有D0/D1及固定对端回归，不重做已完成验证；
+本文件各待办和范围调整/延期保持，高stereo5ms双向加密及业务AUTO未发布为支持能力。
+
 ## 2026-11-15 范围与当前安全边界
 
 16b2c50d的单对单无压缩PCM范围矩阵继续有效，当前goal仍ACTIVE。ac7四轮

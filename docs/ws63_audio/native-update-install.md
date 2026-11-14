@@ -1606,3 +1606,52 @@ formal_us是返回见证查询后的本地上界时刻，不是准确callback入
 明确受控边界，补入队不能触发witness。旧c3 Host hook在新模型red复现，初版模型
 缺ISR stub及旧代次预期错误的开发失败保留，不归为硬件失败。软件、三构建及SHA
 另见phase-app-return-software-20261115-r1；未烧录前不宣称此修复实板通过。
+
+该返回见证候选源码提交171c43851d52af72e603564d565f5a032964f74a：538/539双池
+ASan+UBSan、947工具、两MEDIA及一默认selected320对照SDK通过。MEDIA组件静态
+输入183713B/RW183685B、代码只读294259B；较c3不增静态对象。getter32、hook48、
+poll64B自身帧，OPEN选定路径2880B，均非整机/IRQ/安全异常的完整峰值保证。
+默认node1刷写bin/sign/pkg相同且未链接getter，但严格ELF/PT_LOAD等价false保留；
+不据此升级旧实板为新路径通过。主机模型、构建、默认镜像比较和实板各自报告。
+
+最终软件索引为 phase-app-return-software-20261115-r1/index-r2.json（3853项），
+release-binding-r2.json绑定171c4385与固件hash。r1把尚在写入的review驱动stdout按
+空文件列入索引，首轮在任何设备操作前被校验拒绝；原索引/原binding/拒绝日志保留。
+r2只冻结驱动退出后的终态日志hash，源码/测试/固件未改，其余3852项相同；不是
+放宽校验。c3两轮EMPTY原始UART/实际安装/map/退休封存phase-retirement-empty-
+hardware-20261115-r1/index.json（98项）；MEDIA-HOLD亦有记录，不伪称已执行。
+
+
+### 171c4385 两角色新实板结果（有限专项，不关闭goal）
+
+control-phase-app-return-media-g305/g301-20261115-r1：两个方向各两笔更新都满足
+已退休屏障→匹配core应用返回→新观察完成，retirement2/prefix3真实编译路径、原生
+实际安装/readback/map、原origin/代次/cookie及后续供给仍一致。两端formal_group
+可以不同；各自用真实借用slot归属和core timed身份，不按邻近16bit序号凑配对。
+八个本地barrier到返回见证上界6.723～17.042ms，见证到radio观测0.129～3.075ms，
+仅本地等待/上界分布，不是精确应用时间、物理r1、空口或E2E时延，更不是WCET。
+
+2411提交；2377 native退休UNCONFIRMED+29公开过期+5failed=2411，不假称对端收到
+即TX已ACK。2334正式回调=数字消费、bad/duplicate/ISR0；50补零和7raw错误单列，
+UNKNOWN/差额不能命名CRC/MIC/flush或统一归为空口丢失，也没有逐次归因完成声明。
+32/32 eligible尾帧按原绝对轴消费，expire/cancel0；原STOP两种本地策略/标准语义不变。
+RXPD2370 offered=freed，copy2358 copied=retired，另12blocked，所有最终池/借用/
+队列/EEQ/credit安全退休。两份原control总FAIL仍保留，专项通过不覆盖质量门槛。
+
+源的8段first→last为2990005～3059411us，first→source_closed为3000033～3077087us；
+各capture45s只是观察窗。Host峰3464/8192B
+是有限实测，不包含全部IRQ/ROM/安全/异常上界。没有LA/跨板校准E2E或真实radio
+恢复→STOP测试；不是48k24stereo5ms、全参数、AUTO、安全负例、全普通SLE或长测。
+
+复现（只读独立分析，不烧录/复位）：
+    python3 tools/ws63_audio/media_update_evidence.py artifacts/ws63-audio/control-phase-app-return-media-g305-20261115-r1
+    python3 tools/ws63_audio/media_update_evidence.py artifacts/ws63-audio/control-phase-app-return-media-g301-20261115-r1
+另复用channel_map_evidence.py、event_fence_evidence.py、stop_tail_evidence.py及
+ tx_drain_evidence.py --stop-once --stop-scope-v2；各精确命令在receipt保存。
+flash/control原始驱动明确会烧录应用分区/nRESET，完整argv和已核对SHA封存capture。
+原始及独立汇总：phase-app-return-hardware-20261115-r1/summary.json/index.json，
+100项输入SHA通过；release-binding另记源码171c4385和本说明后续本地提交号。
+
+下一仍按范围16b2的数字PCM优先级：STOP负面/超时/慢sink/远端故障、恢复和安全
+producer fence，正常全参数更新/自动初选/运行切换、通用发现和历史设备持久化、
+单向实际consumer，以及全M0～M5质量/校准时延/普通SLE/第三方/长测。未知保持未完成。
