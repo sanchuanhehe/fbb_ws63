@@ -580,3 +580,47 @@ artifacts/ws63-audio/stop-slow-software-20261115-r1/index-r2.json，发布提交
 release-binding.json。归档器首版误用build式SHA记录创建index，独立验证拒绝，
 index.json及index-format-failure-r1.json保留；r2仅修正索引schema，未修改源、
 固件、日志或判据，设备尚未执行。旧3份tail JSON逐字段重放相同（含原FAIL）。
+
+## 2026-11-15 同源普通回归、首个慢消费原FAIL及后继修订
+
+2aa530af源码的G301/T305与G305/T301普通320B/10ms两轮均已终态：802正式有效
+回调/802消费，39个尾帧全排空、0尾帧过期/取消/补零/内容/重复/ISR错误。821个
+TX安全退休全UNCONFIRMED，非空口成功。资源、live map及通道复用通过；两份
+原control-result总FAIL保留。每端两段约1s，45s只是采集窗口；不是长期质量通过。
+
+同源码首个慢消费G301/T305原负例门控FAIL，保存在
+control-stop-slow-slow320-g301-20261115-r1/slow-independent-r1.json及原receipt。
+目标G301两STOP共12尾帧：2个回调超原界返回、10个drain-limit取消，实际任务
+睡眠墙钟129534/130114us。完整原序号/轴/实际决策已存档。原首失败各seen6/
+overflow5不改，原正常DRAIN判据始终FAIL。对端STOP到达时eligible0，正常原
+STOP通过、无注入/无处置行；新解析器误要求对照端非空，导致负例总门控失败。
+
+观测语义2只修正这一错误要求：目标端仍须eligible>1、确实超界、一条late-return
+及N−1个原期限取消；对端eligible0时须records/计数/消费时刻均0、无孤立行、
+无注入，且原正常STOP/通道复用/资源全部通过。输出独立
+nonempty_control_tail_exercised=false，不能冒充完成非空尾帧覆盖。新增空集合、
+缺行伪空、孤立行和目标端伪空反例。固件/capture的仪器版本1不变，分析输出
+version2。另存slow-independent-r2.json与boundary-review-r2，不覆盖原FAIL或
+normal_drain_pass=false；只是有证据的受控超时/安全实验边界，不提升质量。
+
+此负例共397正式回调、387消费，其中2次超界消费不能计按时成功，10本地取消，
+20次补零。G301原生固定队列满2次，233 offered=223 copied+8 STOP blocked+2 full，
+233均freed，223副本均return；不扩大队列或隐藏丢弃。原生错误0不能解释全部差额
+为空口丢包。初始汇总遗漏full项而标链不闭合的原记录保留，
+native-accounting-supplement.json补全方程。三轮原UART/固件/报告147SHA索引见
+stop-slow-initial-hardware-20261115-r1/；该同源负例尚未交换角色，不记为双角色完成。
+
+后继修正还处理独立只读API缺陷：STOP后新START已被接受，后来STREAMING故障
+进入FAULTED时，仅检查历史stop_status键可能重现旧观测。新增真实START→
+backend fault→旧键反例在2aa核心断言失败（stop-trace-key-red-20261115-r1）。
+getter改为同时核对当前单调operation token，接受新操作后永久失效该旧键，
+不增加RAM/时钟调用、不改状态转换/播放/资源/原首失败。失败输出不变。
+该反例不是原生资源故障复现，也不是安全恢复producer fence证明。
+后继541/542 ASan+UBSan与954工具测试通过，构建/源码绑定见后续软件索引。
+本段硬件源码仍2aa，后继源码的实际硬件结果单独记录；所有旧FAIL及M0～M5保留。
+
+后继软件已终态：541/542 ASan+UBSan、954工具、11SDK及4份真实模型输出独立
+解析通过，stop-trace-key-software-20261115-r1/index.json核验8204SHA，提交绑定
+见release-binding.json。9普通配置部署bin/sign/pkg及ALLOC布局相同，但严格
+ELF/PT_LOAD false完整保留；这不是新硬件执行。静态SRAM/OPEN与前版相同。
+新源码慢消费双角色尚未执行，安全恢复producer fence/高目标/AUTO及M0～M5仍未完成。

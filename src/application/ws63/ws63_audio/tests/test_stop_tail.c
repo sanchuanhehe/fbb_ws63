@@ -230,6 +230,11 @@ static void full_tail_trace(void)
     assert(audio_request(&f.core,AUDIO_START,NULL)==AUDIO_OK);
     assert(audio_backend_stop_trace(&f.core,stop.generation,stop.token,0,NULL,&q)==AUDIO_E_STALE);
     assert(audio_poll(&f.core)==AUDIO_OK);
+    /* A later START/fault must never revive an old observation key. */
+    assert(audio_backend_fault(&f.core,AUDIO_E_DATA)==AUDIO_OK && audio_poll(&f.core)==AUDIO_OK);
+    assert(f.core.state==AUDIO_FAULTED);
+    assert(audio_backend_stop_trace(&f.core,stop.generation,stop.token,0,NULL,&q)==AUDIO_E_STALE);
+    assert(!memcmp(&q,&saved,sizeof(q)));
     setup(&f);frame(&f,4,1);frame(&f,5,1);
     assert(audio_request_stop(&f.core,AUDIO_STOP_CANCEL)==AUDIO_OK && audio_poll(&f.core)==AUDIO_OK);
     stop=status(&f);assert(audio_backend_stop_trace(&f.core,stop.generation,stop.token,0,NULL,&q)==AUDIO_OK);

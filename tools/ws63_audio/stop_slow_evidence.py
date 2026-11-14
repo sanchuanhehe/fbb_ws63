@@ -4,7 +4,6 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
-import re
 from empty_update_evidence import rows
 from pcm_session_evidence import pcm_boot_epoch
 from secure_pcm_evidence import _row
@@ -45,7 +44,7 @@ def observe(data,node,target,delay_us):
             c=dict(original_common_stop_checks=all(common.values()),trace_identity=(h['version']==1 and h['result']==0 and
                 h['scope']=='core-slot-outcomes-before-START' and (h['generation'],h['token'])==key and
                 h['fault']==h['irq']==0 and h['clock_valid']==1 and h['eligible']==t['eligible'] and
-                0<h['records']==h['eligible']<=12 and len(group)==h['records']),
+                0<=h['records']==h['eligible']<=12 and len(group)==h['records']),
                 complete_unique_rows=([q['slot'] for q in group]==list(range(len(group))) and
                     len({q['seq'] for q in group})==len(group)),
                 row_identity_and_original_axis=True,exact_outcome_counts=False,controlled_result=False,
@@ -58,7 +57,7 @@ def observe(data,node,target,delay_us):
                     q['outcome'] in (1,2,3) and 0<=q['reason']<=7)
             anchors=[q for q in group if q['outcome']==1 and
                 (q['due_us'],q['decision_us'])==(t['consume_due_us'],t['consume_us'])]
-            c['row_identity_and_original_axis'] &= len(anchors)==1
+            c['row_identity_and_original_axis'] &= len(anchors)==(1 if group else 0)
             if len(anchors)==1:
                 anchor=anchors[0]
                 for q in group:
@@ -93,7 +92,8 @@ def observe(data,node,target,delay_us):
                 controlled_trial_pass=all(c.values())))
         checks['complete_dispositions']=all(q['controlled_trial_pass'] for q in cycles)
         checks['no_orphan_rows']=used==len(decisions)
-    return dict(version=1,checks=checks,cycles=cycles,controlled_trial_pass=all(checks.values()),
+    return dict(version=2,checks=checks,cycles=cycles,controlled_trial_pass=all(checks.values()),
+        nonempty_control_tail_exercised=node!=target and any(c['trace']['eligible'] for c in cycles),
         normal_drain_pass=node!=target and all(checks.values()),
         scope='local controlled consumer deadline and resource test; original timeout/overflow retained',full_acceptance=False)
 
@@ -119,7 +119,7 @@ def campaign(path):
         proof['controlled_trial_pass'] &= proof['common_protocol_resources_pass']
         proof['normal_drain_pass'] &= old['observation_pass']
         boards[serial]=proof
-    return dict(version=1,scope=__doc__,boards=boards,original=original,
+    return dict(version=2,scope=__doc__,boards=boards,original=original,
         original_control_pass=original['original_control_pass'],normal_drain_pass=original['observation_pass'],
         controlled_trial_pass=len(boards)==2 and len(set(profiles))==1 and original['native']['observation_pass'] and
             all(q['controlled_trial_pass'] for q in boards.values()),full_acceptance=False)

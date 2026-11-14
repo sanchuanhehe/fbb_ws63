@@ -15,6 +15,12 @@ python3 tools/ws63_audio/stop_slow_evidence.py CAPTURE verifies typed build/capt
 unique generation/token/sequence, original due times, actual consumer return,
 every tail disposition, native/public reclamation and retained-channel START.
 Exit0 means controlled_trial_pass only, never normal_drain_pass, RF or M5 pass.
+Observer output version2 allows only the uninjected peer to have eligible0,
+requiring an empty trace, original normal STOP and exact zero obligations. It
+reports nonempty_control_tail_exercised=false. Target still needs multiple
+frames and actual timeout; missing rows cannot become an empty success. Old
+version1 FAIL is retained separately. The core trace getter also requires the
+current operation token, so a later START/fault cannot revive historical slots.
 Inputs: existing capture/verified manifests; output: JSON to stdout. Original
 stop_tail_evidence.py verdict is embedded and unchanged. Missing/overflowed new
 trace, wrong target/time/identity, unexpected expiry or orphan rows fail.

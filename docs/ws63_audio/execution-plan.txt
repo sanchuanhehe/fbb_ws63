@@ -4280,3 +4280,16 @@ artifacts/ws63-audio/stop-slow-software-20261115-r1/index-r2.json，发布提交
 release-binding.json。归档器首版误用build式SHA记录创建index，独立验证拒绝，
 index.json及index-format-failure-r1.json保留；r2仅修正索引schema，未修改源、
 固件、日志或判据，设备尚未执行。旧3份tail JSON逐字段重放相同（含原FAIL）。
+
+2026-11-15后继：2aa同源普通320B双角色已结束，802正式/消费、39尾帧全排空，
+原总FAIL/UNCONFIRMED保留。首个慢消费目标两STOP实际超界并逐帧记录，12尾帧=
+2迟返回+10本地取消；对端已无尾帧导致新观察器错误拒绝，原FAIL不改。语义2
+明确允许对端空义务、仍严审目标非空，不将其记作非空对照覆盖；队满2/补零20
+如实保留。另真实反例复现旧STOP键在后续START故障后可读，补当前token屏障，
+541/542模型、954工具通过。后继构建/硬件分别记录，详stop-tail-policy.md。
+
+后继软件已终态：541/542 ASan+UBSan、954工具、11SDK及4份真实模型输出独立
+解析通过，stop-trace-key-software-20261115-r1/index.json核验8204SHA，提交绑定
+见release-binding.json。9普通配置部署bin/sign/pkg及ALLOC布局相同，但严格
+ELF/PT_LOAD false完整保留；这不是新硬件执行。静态SRAM/OPEN与前版相同。
+新源码慢消费双角色尚未执行，安全恢复producer fence/高目标/AUTO及M0～M5仍未完成。

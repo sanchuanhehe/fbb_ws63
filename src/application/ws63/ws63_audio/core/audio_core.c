@@ -140,7 +140,7 @@ audio_result audio_backend_stop_trace(audio_context *c,uint32_t generation,uint3
     if(!c || !generation || !token || (!row && !out) || (!row && index))return AUDIO_E_ARGUMENT;
     if(isr(c))return AUDIO_E_CONTEXT;
     uintptr_t k=lock(c);audio_result r=AUDIO_OK;
-    if(c->stop_status.generation!=generation || c->stop_status.token!=token ||
+    if(c->stop_status.generation!=generation || c->stop_status.token!=token || c->token!=token ||
        (c->state!=AUDIO_STOPPING && c->state!=AUDIO_READY && c->state!=AUDIO_FAULTED) ||
        (c->pending && c->operation!=AUDIO_STOP))r=AUDIO_E_STALE;
     else if(c->rx_borrowed || c->sink_borrowed)r=AUDIO_E_BUSY;

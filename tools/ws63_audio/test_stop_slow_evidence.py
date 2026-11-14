@@ -1,5 +1,6 @@
 """Controlled slow-consumer model evidence; never radio/normal-DRAIN success."""
 import unittest
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -45,6 +46,23 @@ def fixture(node=1,target=1):
 
 
 class SlowStop(unittest.TestCase):
+    def test_empty_peer_tail_is_neutral_not_a_nonempty_exercise(self):
+        raw=fixture(2,1);parts=[]
+        for ln in raw.splitlines(keepends=True):
+            if b'CYCLE_STOP_TRACE_ROW ' in ln:continue
+            if b'CYCLE_STOP_TAIL ' in ln:
+                ln=ln.replace(b'eligible=3',b'eligible=0').replace(b'consumed=3',b'consumed=0')
+                for k in ('consume_us','consume_due_us','tardiness_max_us'):ln=re.sub(k.encode()+rb'=\d+',k.encode()+b'=0',ln)
+            if b'CYCLE_STOP_TRACE ' in ln:ln=ln.replace(b'records=3',b'records=0').replace(b'eligible=3',b'eligible=0').replace(b'consumed=3',b'consumed=0')
+            parts.append(ln)
+        raw=b''.join(parts);q=observe(raw,2,1,120000)
+        self.assertEqual(q['version'],2)
+        self.assertTrue(q['controlled_trial_pass'],q);self.assertTrue(q['normal_drain_pass'])
+        self.assertFalse(q['nonempty_control_tail_exercised'])
+        self.assertFalse(observe(raw.replace(b'node=2',b'node=1'),1,1,120000)['controlled_trial_pass'])
+        self.assertFalse(observe(raw.replace(b'eligible=0',b'eligible=1',1),2,1,120000)['controlled_trial_pass'])
+        self.assertFalse(observe(raw+next(x for x in fixture(2,1).splitlines(keepends=True) if b'CYCLE_STOP_TRACE_ROW ' in x),2,1,120000)['controlled_trial_pass'])
+
     def test_invalid_build_selection_is_rejected_before_build_or_device(self):
         root=Path(__file__).resolve().parents[2]
         common=['--control-node','1','--service-db','--service-properties','--service-config',
