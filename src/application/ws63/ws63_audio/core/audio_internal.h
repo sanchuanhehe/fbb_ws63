@@ -38,6 +38,8 @@ struct audio_context {
     uint64_t operation_deadline, next_playout, last_rx_us, streaming_since;
     audio_stop_record last_stop;
     audio_stop_status stop_status;
+    audio_stop_failure stop_failure;
+    uint64_t previous_sink_us;
     uint8_t rx_borrowed,sink_borrowed; /* slot index+1, protected through callback return */
     uint64_t poll_time;
     uint64_t rebuffer_due;

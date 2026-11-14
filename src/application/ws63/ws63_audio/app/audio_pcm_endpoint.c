@@ -102,6 +102,20 @@ typedef struct {
     uint32_t generation,generated,first_index,last_index,clock_errors,stop_kind;
 } pcm_source_run;
 typedef struct {
+    audio_stop_failure core;
+    audio_result core_result;
+#ifdef WS63_AUDIO_PCM_R1_FAILURES
+    /* Completion-time projection of existing task/timer witnesses, not a new
+     * scheduler trace. same_post is derived by the independent observer. */
+    uint64_t captured_us,host_enter_us,enqueue_begin_us,enqueue_end_us,previous_exit_us;
+    uint64_t stage_begin_us,wait_begin_us,wait_return_us;
+    uint32_t post,previous_post,running,stage,stage_post,wait_sequence;
+    audio_result host_result,timer_result;
+    uint64_t timer_due_us,timer_armed_us,fire_due_us,fire_us;
+    uint32_t timer_generation,timer_token,timer_active,timer_armed,timer_fault,fire_generation,fire_token;
+#endif
+} pcm_stop_failure;
+typedef struct {
     audio_context *context;
     audio_pcm_format format;
     long owner;
@@ -115,6 +129,7 @@ typedef struct {
 #endif
     unsigned stop_requested,stop_submitted;
     audio_stop_status stop_status;
+    pcm_stop_failure stop_failure;
     uint64_t stop_due,stop_finished;
 #if WS63_AUDIO_PCM_RECONFIGURE
     uint64_t reconfigure_due;
@@ -183,6 +198,43 @@ static uint8_t endpoint_pcm[AUDIO_MAX_SDU];
  * never a callback. No automatic audio_stats copy on the shared Host stack. */
 static audio_stats endpoint_stats;
 static audio_stop_observation stop_report;
+#ifdef WS63_AUDIO_PCM_R1_FAILURES
+/* Reuse the existing getters only after an actual STOP failure, on the
+ * serialized Host task. Keep their large output off the shared task stack. */
+static ws63_host_snapshot stop_host_scratch;
+static ws63_deadline_snapshot stop_timer_scratch;
+#endif
+static __attribute__((noinline)) void stop_failure_capture(void)
+{
+    pcm_stop_failure *s=&endpoint.stop_failure;
+    memset(s,0,sizeof(*s));
+    s->core_result=audio_backend_stop_failure(endpoint.context,endpoint.stop_status.generation,
+        endpoint.stop_status.token,&s->core);
+#ifdef WS63_AUDIO_PCM_R1_FAILURES
+    s->host_result=s->timer_result=AUDIO_E_BUSY;
+    if(s->core_result!=AUDIO_OK || !s->core.seen)return;
+    s->host_result=ws63_native_work_snapshot(&stop_host_scratch);
+    if(s->host_result==AUDIO_OK) {
+        const ws63_host_snapshot *h=&stop_host_scratch;
+        s->captured_us=h->captured_us;s->host_enter_us=h->host_enter_us;
+        s->enqueue_begin_us=h->enqueue_begin_us;s->enqueue_end_us=h->enqueue_end_us;
+        s->previous_exit_us=h->previous_exit_us;s->post=h->post;s->previous_post=h->previous_post;s->running=h->running;
+#ifdef WS63_AUDIO_PCM_HOST_STAGES
+        s->stage_begin_us=h->stage_begin_us;s->stage=h->stage;s->stage_post=h->stage_post;
+#endif
+#ifdef WS63_AUDIO_PCM_RELAY_BUDGET
+        s->wait_begin_us=h->wait_begin_us;s->wait_return_us=h->wait_return_us;s->wait_sequence=h->wait_sequence;
+#endif
+    }
+    s->timer_result=ws63_native_deadline_snapshot(&stop_timer_scratch);
+    if(s->timer_result==AUDIO_OK) {
+        const ws63_deadline_snapshot *d=&stop_timer_scratch;
+        s->timer_due_us=d->due_us;s->timer_armed_us=d->armed_us;s->fire_due_us=d->fire_due_us;s->fire_us=d->fire_us;
+        s->timer_generation=d->generation;s->timer_token=d->token;s->timer_active=d->active;
+        s->timer_armed=d->armed;s->timer_fault=d->fault;s->fire_generation=d->fire_generation;s->fire_token=d->fire_token;
+    }
+#endif
+}
 #ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
 static ws63_submit_drain_stats submit_report;
 #endif
@@ -257,6 +309,7 @@ static struct {
     pcm_source_run source_run;
     pcm_cycle_core core; /* explicit per-START/STOP delta, unlike old CYCLE */
     audio_stop_status stop_status;
+    pcm_stop_failure stop_failure;
 #ifdef WS63_AUDIO_PCM_PENDING_START_RX
     pcm_pending_rx pending_rx;
 #endif
@@ -519,6 +572,7 @@ static void event_inner(const audio_event *e)
     if(e->operation==AUDIO_STOP || e->operation==AUDIO_START || e->operation==AUDIO_RELEASE) {
         audio_result observed=audio_get_stop_status(endpoint.context,&endpoint.stop_status);
         if(observed!=AUDIO_OK) {endpoint.fault=observed;return;}
+        if(e->operation==AUDIO_STOP)stop_failure_capture();
 #if WS63_AUDIO_PCM_MULTI_CYCLES
         if(e->operation!=AUDIO_STOP && completed_cycles && completed_cycles<=PCM_CYCLE_LIMIT)
             cycles[completed_cycles-1u].stop_status=endpoint.stop_status;
@@ -595,6 +649,7 @@ static void event_inner(const audio_event *e)
         cycles[completed_cycles].end=uapi_tcxo_get_us();
         cycles[completed_cycles].source_run=endpoint.source_run;
         cycles[completed_cycles].stop_status=endpoint.stop_status;
+        cycles[completed_cycles].stop_failure=endpoint.stop_failure;
         cycle_core_end(&cycles[completed_cycles].core);
 #ifdef WS63_AUDIO_PCM_TIMED_RESTART
         cycles[completed_cycles].native_stop_result=audio_service_session_pcm_stopped(endpoint.tx.generation,
@@ -933,9 +988,34 @@ static void report_stop_tail(const audio_stop_status *tail,const char *prefix,co
         (unsigned long long)tail->consume_tardiness_max_us,(unsigned long long)tail->completed_us,
         (unsigned long long)tail->restarted_us,(unsigned long long)tail->released_us);
 }
+static __attribute__((noinline)) void report_stop_failure(const pcm_stop_failure *s,const char *prefix,const char *tag)
+{
+    const audio_stop_failure *f=&s->core;
+    osal_printk("[%s] %s version=%u result=%d generation=%u token=%u seen=%u overflow=%u reason=%u seq=%u axis_seq=%u period_us=%u have_axis=%u due_valid=%u slot_state=%u quality=%u time_error_us=%u epoch=%u missed=%llu decision_us=%llu poll_us=%llu previous_sink_us=%llu axis_due_us=%llu frame_due_us=%llu arrival_us=%llu reference_us=%llu drain_deadline_us=%llu previous_consume_us=%llu scope=first-core-stop-decision irq=0\r\n",
+        prefix,tag,f->version,s->core_result,f->generation,f->token,f->seen,f->overflow,f->reason,
+        f->sequence,f->axis_sequence,f->period_us,f->have_axis,f->frame_due_valid,f->slot_state,f->time_quality,
+        f->time_error_us,f->schedule_epoch,(unsigned long long)f->missed,(unsigned long long)f->decision_us,
+        (unsigned long long)f->poll_us,(unsigned long long)f->previous_sink_us,(unsigned long long)f->axis_due_us,
+        (unsigned long long)f->frame_due_us,(unsigned long long)f->arrival_us,(unsigned long long)f->reference_us,
+        (unsigned long long)f->drain_deadline_us,(unsigned long long)f->previous_consume_us);
+#ifdef WS63_AUDIO_PCM_R1_FAILURES
+    if(f->seen) {
+        osal_printk("[%s] %s_HOST version=1 generation=%u token=%u result=%d captured_us=%llu entered_us=%llu enqueue_begin_us=%llu enqueue_end_us=%llu previous_exit_us=%llu stage_begin_us=%llu wait_begin_us=%llu wait_return_us=%llu post=%u previous_post=%u running=%u stage=%u stage_post=%u wait_sequence=%u scope=stop-completion-snapshot-not-decision irq=0\r\n",
+            prefix,tag,f->generation,f->token,s->host_result,(unsigned long long)s->captured_us,
+            (unsigned long long)s->host_enter_us,(unsigned long long)s->enqueue_begin_us,(unsigned long long)s->enqueue_end_us,
+            (unsigned long long)s->previous_exit_us,(unsigned long long)s->stage_begin_us,(unsigned long long)s->wait_begin_us,
+            (unsigned long long)s->wait_return_us,s->post,s->previous_post,s->running,s->stage,s->stage_post,s->wait_sequence);
+        osal_printk("[%s] %s_TIMER version=1 generation=%u token=%u result=%d due_us=%llu armed_us=%llu fire_due_us=%llu fire_us=%llu timer_generation=%u timer_token=%u active=%u armed=%u fault=%u fire_generation=%u fire_token=%u scope=stop-completion-last-timer-not-causal irq=0\r\n",
+            prefix,tag,f->generation,f->token,s->timer_result,(unsigned long long)s->timer_due_us,(unsigned long long)s->timer_armed_us,
+            (unsigned long long)s->fire_due_us,(unsigned long long)s->fire_us,s->timer_generation,s->timer_token,
+            s->timer_active,s->timer_armed,s->timer_fault,s->fire_generation,s->fire_token);
+    }
+#endif
+}
 static void report_totals(const pcm_endpoint_state *e,const audio_stats *stats,const char *prefix)
 {
     report_stop_tail(&e->stop_status,prefix,"STOP_TAIL");
+    report_stop_failure(&e->stop_failure,prefix,"STOP_FAILURE");
 #ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
     ws63_native_work_submission_stats(&submit_report);
     osal_printk("[%s] WORK_SUBMIT_DRAIN version=1 checks=%u cleared=%u preserved=%u empty_wakes=%u rejected=%u source_mask=%u saturated=%u scope=work-lifetime-wake-reasons-not-resources irq=0\r\n",
@@ -1140,6 +1220,7 @@ static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
     for(unsigned c=0;c<completed_cycles && c<PCM_CYCLE_LIMIT;c++) {
         report_cycle_time(prefix,c);
         report_stop_tail(&cycles[c].stop_status,prefix,"CYCLE_STOP_TAIL");
+        report_stop_failure(&cycles[c].stop_failure,prefix,"CYCLE_STOP_FAILURE");
 #if WS63_AUDIO_PCM_RECONFIGURE
         osal_printk("[%s] CYCLE_WINDOW index=%u generation=%u start_us=%llu end_us=%llu period_us=%u bytes=%u irq=0\r\n",
             prefix,c,cycles[c].generation,(unsigned long long)cycles[c].trace_start,

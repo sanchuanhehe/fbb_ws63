@@ -114,4 +114,75 @@ class TimedCustodyTail(unittest.TestCase):
         with self.assertRaises(ValueError):timed_tail_observation(d,dict(e,pcm_format=dict(e['pcm_format'],bits=16)),m)
 
 
+def failure_record(**changes):
+    q=dict(version=1,result=0,generation=1,token=5,seen=1,overflow=0,reason=1,seq=65535,axis_seq=65535,
+        period_us=10000,have_axis=1,due_valid=1,slot_state=2,quality=0,time_error_us=0,epoch=1,missed=1,
+        decision_us=1060000,poll_us=1059900,previous_sink_us=1049999,axis_due_us=1050000,
+        frame_due_us=1050000,arrival_us=1000000,reference_us=0,drain_deadline_us=1100000,previous_consume_us=0,
+        scope='first-core-stop-decision',irq=0)
+    q.update(changes)
+    return ('[AUDIOPCM] STOP_FAILURE '+' '.join(f'{k}={v}' for k,v in q.items())+'\n').encode()
+
+
+class ActualFailureEvidence(unittest.TestCase):
+    def trace(self,**changes):
+        return record(consumed=1,expired=1,result=-8)+failure_record(**changes)
+
+    def test_cursor_proof_is_independent_of_failed_policy(self):
+        from stop_tail_evidence import stop_failure
+        q=stop_failure(self.trace())
+        self.assertTrue(q['evidence_complete'],q);self.assertFalse(q['stop_policy_pass'])
+        self.assertEqual(q['classification'],'LOCAL_PLAY_CURSOR_SKIPPED_FORMAL_TAIL')
+        self.assertFalse(q['completion_snapshot_same_host_post']);self.assertFalse(q['full_acceptance'])
+
+    def test_actual_branches_and_consumed_return_are_separate(self):
+        from stop_tail_evidence import stop_failure
+        self.assertTrue(stop_failure(self.trace(reason=2,arrival_us=1060001))['evidence_complete'])
+        self.assertFalse(stop_failure(self.trace(reason=2))['evidence_complete'])
+        d=record(consumed=1,cancel_after=1,result=-8,tail_done_us=1100000,completed_us=1100001)+failure_record(
+            reason=3,decision_us=1100000,poll_us=1100000)
+        self.assertTrue(stop_failure(d)['evidence_complete'])
+        d=record(result=-8,tail_done_us=1100000,completed_us=1100001)+failure_record(
+            reason=4,decision_us=1100000,poll_us=1059999,missed=0)
+        q=stop_failure(d);self.assertTrue(q['evidence_complete'],q)
+        self.assertIn('CONSUMED_TAIL',q['classification']);self.assertFalse(q['stop_policy_pass'])
+
+    def test_missing_duplicate_false_identity_overflow_and_bad_due_are_unknown(self):
+        from stop_tail_evidence import stop_failure
+        self.assertFalse(stop_failure(record())['evidence_complete'])
+        for raw in (self.trace()+failure_record(),self.trace(version=0),self.trace(generation=2),self.trace(token=6),
+                    self.trace(irq=1),self.trace(seen=2,overflow=1),self.trace(reason=5),self.trace(missed=0),
+                    self.trace(frame_due_us=1050001),self.trace(axis_seq=32767),self.trace(quality=2),
+                    self.trace(slot_state=1),self.trace(decision_us=1060002),self.trace(poll_us=1060001),
+                    self.trace(period_us=0),self.trace(time_error_us=2**32),self.trace(due_valid=0)):
+            self.assertFalse(stop_failure(raw)['evidence_complete'],raw)
+
+    def test_completion_snapshot_is_not_fabricated_decision_time_or_timer_identity(self):
+        from stop_tail_evidence import stop_failure
+        host=b'[AUDIOPCM] STOP_FAILURE_HOST version=1 generation=1 token=5 result=0 captured_us=1060010 entered_us=1059800 enqueue_begin_us=1059700 enqueue_end_us=1059750 previous_exit_us=1049900 stage_begin_us=1059850 wait_begin_us=1059000 wait_return_us=1059600 post=10 previous_post=9 running=1 stage=9 stage_post=10 wait_sequence=10 scope=stop-completion-snapshot-not-decision irq=0\n'
+        timer=b'[AUDIOPCM] STOP_FAILURE_TIMER version=1 generation=1 token=5 result=0 due_us=1050000 armed_us=1049900 fire_due_us=1050000 fire_us=1050100 timer_generation=1 timer_token=20 active=1 armed=0 fault=0 fire_generation=1 fire_token=20 scope=stop-completion-last-timer-not-causal irq=0\n'
+        q=stop_failure(self.trace()+host+timer,require_host=True)
+        self.assertTrue(q['evidence_complete'],q);self.assertTrue(q['completion_snapshot_same_host_post'])
+        self.assertTrue(q['last_firing_matches_original_axis'])
+        self.assertEqual(q['local_wall_time_parts']['core_poll_to_decision_us'],100)
+        q=stop_failure(self.trace()+host.replace(b'entered_us=1059800',b'entered_us=1060001')+timer.replace(b'fire_generation=1',b'fire_generation=2'),require_host=True)
+        self.assertTrue(q['evidence_complete']);self.assertFalse(q['completion_snapshot_same_host_post'])
+        self.assertFalse(q['last_firing_matches_original_axis']);self.assertEqual(q['local_wall_time_parts'],{})
+        self.assertFalse(stop_failure(self.trace()+host,require_host=True)['evidence_complete'])
+
+    def test_complete_healthy_cycle_records_and_last_identity(self):
+        from stop_tail_evidence import failure_observation
+        from stop_tail_evidence import FAILURE_FIELDS
+        data,_=two_tails()
+        empty={k:0 for k in FAILURE_FIELDS.split() if k not in ('version','result','generation','token')}
+        a=failure_record(**empty)
+        z=failure_record(**empty,generation=2,token=7)
+        d=data+a.replace(b'] STOP_FAILURE ',b'] CYCLE_STOP_FAILURE ')+z.replace(b'] STOP_FAILURE ',b'] CYCLE_STOP_FAILURE ')+z
+        q=failure_observation(d,restart=True,require_host=True)
+        self.assertTrue(q['evidence_complete'],q)
+        for bad in (d+z,d.replace(a.replace(b'] STOP_FAILURE ',b'] CYCLE_STOP_FAILURE '),b''),
+                    d.replace(z,z.replace(b'token=7',b'token=8')),d.replace(z,b'')):
+            self.assertFalse(failure_observation(bad,restart=True)['evidence_complete'])
+
+
 if __name__=='__main__':unittest.main()

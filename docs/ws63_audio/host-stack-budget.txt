@@ -1,3 +1,22 @@
+2026-11-15 first actual STOP failure evidence software (05fa base)
+Nine SDKs /364 identical component inputs; host538/539 ASan+UBSan,945 tools.
+Selected SRAM/RW/codeRO bytes: MEDIA183697/183669/293533, timed169993/169965/
+253701, EMPTY102454/102426/168344, selected320112994/112966/204834. Relative
+ to d759: MEDIA/timed+2224B fixed SRAM, EMPTY+128,selected320+640. No PCM pool,
+credit,task/queue change. RV32 context grows128B; R1 endpoint includes compact
+historical record copies plus shared static Host scratch776B/timer168B. Full
+snapshot never on Host stack. Existing per-cycle/retired copies account extra
+metadata; do not call this complete platform RAM/heap/Controller EM budget.
+Actual own entry frames (.su agrees ELF): stop_failure_record16, private getter
+32,capture16,retired report144,request_policy80,audio_poll128B (was112). Sink is
+inlined; do not invent an independent sink frame. OPEN selected paths unchanged:
+MEDIA/timed2880,EMPTY2848,selected3202832B; tailcalls/indirect/ROM/IRQ/context
+remain explicit unknowns, no whole-program peak or WCET proof. Old HIL3464 is
+not the new path's bound. Seven strict deployed/ELF image equivalence checks
+false; need fresh HIL. 8KiB Host/7KiB engineering gate unchanged.
+Evidence stop-decision-software-20261115-r2, stacks stop-decision-stack-{active,
+timed,empty,selected320}-20261115-r1. No device actions in software milestone.
+
 2026-11-15 d759新实板MEDIA两种G/T：4板端各阶段最高3464/8192B，overflow0，
 含新RX custody、phase和两次STOP；不是ROM/IRQ/context/异常/安全全路径上界。
 RXPD/副本全归还，但G305首段实际1个STOP尾帧过期，整轮仍FAIL；不能以资源或栈

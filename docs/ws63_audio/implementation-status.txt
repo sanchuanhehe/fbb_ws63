@@ -1,3 +1,13 @@
+2026-11-15 STOP实际失败决策证据（软件接续，goal ACTIVE）
+05fa/d759原G305首段尾帧5/4/1失败保留；新增私有first STOP failure版本1，实际
+cursor/deadline/drain-limit/消费返回分支记录generation/token/seq/原绝对轴和时间。
+容量1，后续seen/overflow明确，缺证不通过；不改标准STOP/公开status1及任何期限/
+缓存/r1/2ms/credit/无线参数。端点周期归档，退休后输出；R1复用Host/timer完成时
+snapshot，独立区分同post/匹配firing，非决策时IRQ或CPU因果。旧d759观察器JSON
+逐字典复核不变。详stop-tail-policy.md，软件证据stop-decision-software-20261115-r2。
+先同配置复现实际失败/核对唤醒和Host，再有据修复并接320B；本步不宣布尾帧修复、
+99.9%/校准E2E/普通SLE/第三方/长测通过。scope16b2c50d及高stereo5ms/AUTO目标不变。
+
 2026-11-15 d759实板角色交换：两本账闭合，捕获真实STOP尾帧失败（goal ACTIVE）
 两轮新MEDIA G301/T305与G305/T301均map/phase和安全退休专项通过；8个STOP窗口中
 G305首段eligible5仅消费4、expire_after1、result=-8，导致该轮STOP/总gate FAIL。

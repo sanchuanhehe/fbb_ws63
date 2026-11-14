@@ -5466,3 +5466,19 @@ See rx-custody-media-hardware-20261115-r1 (101 inputs), source/firmware hashes
 and actual short source spans. No new320 run after failure; next capture the
 actual tail-expiry decision/absolute axis and wait/arm evidence, then repair.
 No deadline/cache/credit waiver, E2E/AUTO/high-target/M0-M5 acceptance.
+
+
+First actual STOP failure evidence v1 (2026-11-15):
+stop_tail_evidence.py CAMPAIGN remains Python3/stdlib READ-ONLY, no flash/reset.
+Matching manifest/capture pcm_stop_failure_version=1 requires actual core first
+failure rows, per-cycle historical identity and explicit overflow. Old captures
+remain on their old contract; no retrospective proof. Reports the actual local
+cursor/deadline/drain-limit/consume-return branch, preserving STOP policy FAIL.
+Completion-time existing Host/timer snapshots are not decision/IRQ causality;
+only exact local interval/identity matches produce wall-time components.
+No PCM/cache/credit/deadline change or new queue/task. Output JSON includes
+failure_evidence/evidence_complete and always full_acceptance=false. Missing,
+duplicate, malformed, overflow or inconsistent samples cannot pass the new
+observation. The actual same-format hardware reproduction is a separate step.
+Run: PYTHONPATH=tools/ws63_audio python3 -m unittest test_stop_tail_evidence
+Models/builds do not access devices. See docs/ws63_audio/stop-tail-policy.md.

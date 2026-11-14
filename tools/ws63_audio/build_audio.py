@@ -1798,6 +1798,7 @@ def main():
         'pcm_session_audit':media_session,
         'pcm_stop_admission_version':2 if a.pcm_session else 0,
         'pcm_stop_tail_version':1 if a.pcm_session else 0,
+        'pcm_stop_failure_version':1 if a.pcm_session else 0,
         'pcm_tx_counter_window_audit':media_session,
         'pcm_tx_origin_audit':media_session,
         'pcm_source_credit_audit':media_session,

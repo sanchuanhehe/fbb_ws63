@@ -76,6 +76,28 @@ typedef struct {
     uint8_t active,clock_valid;
 } audio_stop_observation;
 audio_result audio_backend_stop_snapshot(audio_context *,audio_stop_observation *);
+/* Versioned local failure evidence, independent of public STOP status v1 and
+ * standard STOP wire. One immutable first sample per accepted STOP; subsequent
+ * decisions increment seen/overflow, never replace the first. No PCM pointers,
+ * allocation, extra clock read or policy change. The actual worker branches
+ * record under the core lock. Owner TASK may read during its event callback;
+ * wrong historical generation/token or ISR leave output unchanged. A sample
+ * classifies a local decision, not why that task ran late or an air outcome.
+ * frame_due_valid only certifies checked projection on the retained local
+ * sequence axis; reference_us keeps its source-generation meaning/quality. */
+#define AUDIO_STOP_FAILURE_VERSION 1u
+typedef enum {
+    AUDIO_STOP_FAILURE_CURSOR=1, AUDIO_STOP_FAILURE_FRAME_DEADLINE,
+    AUDIO_STOP_FAILURE_DRAIN_LIMIT, AUDIO_STOP_FAILURE_CONSUME_RETURN
+} audio_stop_failure_reason;
+typedef struct {
+    uint64_t decision_us,poll_us,previous_sink_us,axis_due_us,frame_due_us;
+    uint64_t arrival_us,reference_us,drain_deadline_us,previous_consume_us,missed;
+    uint32_t generation,token,seen,overflow,period_us,time_error_us,schedule_epoch;
+    uint16_t sequence,axis_sequence;
+    uint8_t version,reason,slot_state,time_quality,frame_due_valid,have_axis;
+} audio_stop_failure;
+audio_result audio_backend_stop_failure(audio_context *,uint32_t generation,uint32_t token,audio_stop_failure *);
 /* Read-only bounded exact pending START state. Counters are core lifetime;
  * caller records a same-generation baseline. No PCM/pointer borrowing, clock,
  * callback or completion. Outputs unchanged on wrong token/state/context. */

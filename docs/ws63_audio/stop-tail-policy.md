@@ -1,5 +1,56 @@
 # STOP、接收尾帧与 RELEASE（语义版本1）
 
+## 2026-11-15 实际尾帧失败的只读决策记录（软件里程碑）
+
+基准05fa38c64，范围契约16b2c50d继续有效，goal ACTIVE。d759两角色实板的
+G305首段eligible5/消费4/过期1/result=-8为真实FAIL；skipped1与21,437us消费间隔
+只支持追查游标跳过，旧记录没有该帧seq、原due或实际拒绝分支，不能追认根因。
+本步**只补证据，不修改**缓存/r1/2ms/播放轴/credit/时隙、STOP或RELEASE线上语义。
+
+`audio_core.c::stop_failure_record()`在实际worker分支保存首个失败：1=游标已跳过
+正式交付尾帧，2=原`rx_past_deadline`拒绝，3=100ms本地排空上限取消，4=已经消费但
+回调返回超限。4不能改报丢弃；故障/显式立即取消仍独立计数，不冒充期限失败。
+记录含历史generation/token、SDU seq、schedule epoch、原游标seq/due、保留轴上的
+逐帧due（有独立有效位）、实际decision/poll/上次sink/上次尾consume、arrival、原
+source reference及quality/error、missed、原drain deadline。所有时刻为同板单调域；
+不把reference改成接收时刻，不推断无线错误或跨端时延。
+
+容量为**每次接受STOP的一条首样本**；后续实际失败只递增seen/overflow且饱和，
+不覆盖首样本。新STOP在原锁内初始化；同一STOP的CANCEL合并不重置。START/
+RELEASE后按历史身份可读，错误身份或ISR不改输出。标准STOP及公开status版本1
+不变，私有`audio_backend_stop_failure()`为独立版本1。record没有额外时钟读取、
+PCM副本、指针借用、任务或队列；额外开销与SRAM/函数自身帧另行核算，非WCET界。
+
+端点在实际STOP完成回调读取并随既有周期快照归档；退休后任务出口输出
+STOP_FAILURE/CYCLE_STOP_FAILURE。R1构建仅在存在真实失败时复用既有Host及定时器
+getter，使用静态scratch避免共享Host大局部。所保留HOST/TIMER是**STOP完成时**的
+投影，可能晚于失败，明确不是决策当刻/IRQ因果。分析工具只有在Host entered≤core
+poll≤decision≤captured且running/post有效时才列出同post的墙钟分项；最后一次timer
+firing须匹配原axis due及generation，才列匹配项。仍不能把墙钟等同CPU或证明IRQ根因。
+
+`stop_tail_evidence.py`复用原观察器，manifest/capture须显式匹配
+`pcm_stop_failure_version=1`才启用新证据要求；无新版本的旧JSON判据不变。新记录缺失、
+重复、错误身份/投影、UNKNOWN分支或溢出保持证据不完整；失败记录有效不等于STOP
+策略通过，更不等于PCM质量/时延/M5通过。先完成主机/SDK与预算审计，再同配置隔离
+复现G305与角色交换，不能直接以仪表软件通过宣布尾帧修复。原始FAIL及高格式/
+320B对照继续保留；下一在实证分支基础上优化STOP唤醒/Host处理，随后最新320B回归。
+
+完整640/1440池538/539 ASan+UBSan模型、945工具及9个SDK/364同源组件输入通过。
+新增用例覆盖实际分支、SDU回绕、首样本不覆盖/溢出、新STOP与历史身份、错误输出
+不写；旧两轮d759 STOP JSON逐字典相同。7个默认镜像严格非等价，旧硬件不能移用。
+静态SRAM与函数自身frame详host-stack-budget.txt，不等于完整RAM/栈峰/IRQ/ROM界。
+开发工具首轮失败是负例未实际删到cycle行，修正夹具后通过，原日志保留。
+名为pool1440-r1的模型漏带开关，实际result明确640B，仅计重复640；r2才为1440B。
+
+还找到一个独立源码缺陷：audio_control正常调用endpoint_poll后继续after_source；
+WAIT_STOP内前者arm_stop_deadline，后者因phase!=STREAM无条件cancel。现有无RX的
+STOP模型覆盖不到有待播放尾帧的此顺序。本观测里程碑不混入修复；下一用实际core/
+endpoint回归先复现取消，再修复绝对sink唤醒的保留，不能因此认定旧21ms全部根因。
+
+软件/构建/开发失败/精确命令/固件及逐文件SHA收于
+`artifacts/ws63-audio/stop-decision-software-20261115-r2/`，源码提交另写release-binding；
+不对d759补造逐帧证据。范围修订和全部未修订M0～M5门槛持续，硬件未验证项保持未完成。
+
 ## 2026-11-14 实板接续：控制输出对照
 
 代码ac851335已完成8组OFF/ON、角色交换和反序复测，均通过严格map/EEQ/正常退休

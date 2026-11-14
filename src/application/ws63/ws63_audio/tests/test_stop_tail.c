@@ -142,9 +142,62 @@ static void rebuffer_wrap_and_missed_cursor(void)
     assert(audio_backend_radio(&f.core,f.core.generation,1)==AUDIO_OK && audio_poll(&f.core)==AUDIO_OK);
     assert(!sink_calls && status(&f).cancel_after==1 && status(&f).tail_result==AUDIO_E_CANCELLED);
 }
+static audio_stop_failure failure(fixture *f)
+{
+    audio_stop_failure s;
+    assert(audio_backend_stop_failure(&f->core,f->core.stop_status.generation,f->core.stop_status.token,&s)==AUDIO_OK);
+    assert(s.version==1);return s;
+}
+static void actual_failure_decisions(void)
+{
+    fixture f;setup(&f);audio_stop_failure untouched,copy;
+    memset(&untouched,0x63,sizeof(untouched));copy=untouched;
+    assert(audio_backend_stop_failure(&f.core,1,1,&untouched)==AUDIO_E_BUSY && !memcmp(&untouched,&copy,sizeof(copy)));
+    frame(&f,65535,1);frame(&f,0,1);uint64_t due=f.core.next_playout;
+    assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK && !failure(&f).seen);
+    f.time=due+10000;assert(audio_poll(&f.core)==AUDIO_OK);
+    audio_stop_failure s=failure(&f);assert(s.seen==1 && !s.overflow && s.reason==AUDIO_STOP_FAILURE_CURSOR);
+    assert(s.sequence==65535 && s.axis_sequence==65535 && s.axis_due_us==due && s.frame_due_us==due &&
+        s.frame_due_valid && s.decision_us==f.time && s.poll_us==f.time && s.missed==1 &&
+        s.slot_state==2 && s.time_quality==AUDIO_TIME_LOCAL && s.previous_sink_us<s.decision_us);
+    assert(status(&f).expired==1 && status(&f).consumed==1 && sink_sequences[0]==0);
+    f.irq=1;assert(audio_backend_stop_failure(&f.core,s.generation,s.token,&untouched)==AUDIO_E_CONTEXT);
+    f.irq=0;assert(audio_backend_stop_failure(&f.core,s.generation+1,s.token,&untouched)==AUDIO_E_STALE);
+    assert(!memcmp(&untouched,&copy,sizeof(copy)));
+    op(&f,AUDIO_START,NULL);assert(failure(&f).decision_us==s.decision_us); /* historical identity */
+    frame(&f,3,1);assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK && !failure(&f).seen);
+    assert(audio_backend_stop_failure(&f.core,s.generation,s.token,&untouched)==AUDIO_E_STALE);
+    f.time=f.core.next_playout;assert(audio_poll(&f.core)==AUDIO_OK && !failure(&f).seen);
+
+    setup(&f);frame(&f,1,1);frame(&f,2,1);frame(&f,3,1);due=f.core.next_playout;
+    assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK);f.time=due+20000;
+    assert(audio_poll(&f.core)==AUDIO_OK);s=failure(&f);
+    assert(s.seen==2 && s.overflow==1 && s.sequence==1 && s.axis_due_us==due && s.missed==2 &&
+        status(&f).expired==2 && status(&f).consumed==1); /* immutable first, explicit overflow */
+
+    setup(&f);frame(&f,1,1);assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK);
+    f.time=status(&f).drain_deadline_us;assert(audio_poll(&f.core)==AUDIO_OK);s=failure(&f);
+    assert(s.reason==AUDIO_STOP_FAILURE_DRAIN_LIMIT && s.decision_us==s.drain_deadline_us &&
+        status(&f).cancel_after==1 && !status(&f).expired && !status(&f).consumed);
+
+    setup(&f);frame(&f,1,1);assert(audio_request_stop(&f.core,AUDIO_STOP_CANCEL)==AUDIO_OK);
+    assert(audio_poll(&f.core)==AUDIO_OK && !failure(&f).seen); /* intentional cancellation is separate */
+
+    setup(&f);frame(&f,1,1);assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK);
+    f.core.rx[0].arrival_us=f.core.next_playout+1; /* actual deadline predicate: future arrival */
+    f.time=f.core.next_playout;assert(audio_poll(&f.core)==AUDIO_OK);s=failure(&f);
+    assert(s.reason==AUDIO_STOP_FAILURE_FRAME_DEADLINE && s.arrival_us>s.decision_us &&
+        status(&f).expired==1 && !status(&f).consumed);
+
+    setup(&f);frame(&f,1,1);assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK);
+    sink_delay=50000;f.time=f.core.next_playout;assert(audio_poll(&f.core)==AUDIO_OK);s=failure(&f);
+    assert(s.reason==AUDIO_STOP_FAILURE_CONSUME_RETURN && status(&f).consumed==1 && !status(&f).expired &&
+        s.decision_us==f.time && !s.previous_consume_us); /* consumed, not dropped */
+}
 int main(void)
 {
     normal_and_restart();delayed_backend_and_deadlines();immediate_fault_and_borrows();slow_sink_and_gaps();
     rebuffer_wrap_and_missed_cursor();
+    actual_failure_decisions();
     puts("PASS host-only STOP drain/cancel, async native retirement, original axis/wrap, callback borrows, timeout and restart");
 }

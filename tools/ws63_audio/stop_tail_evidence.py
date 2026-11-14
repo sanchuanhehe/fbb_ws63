@@ -13,6 +13,122 @@ from verify_evidence import verify
 FIELDS=('version generation token policy phase eligible consumed cancel_before cancel_after expired result '
         'native_quiet associated clock_valid accepted_us deadline_us tx_retired_us tail_done_us consume_us '
         'consume_due_us tardiness_max_us completed_us restarted_us released_us irq')
+FAILURE_FIELDS=('version result generation token seen overflow reason seq axis_seq period_us have_axis due_valid '
+    'slot_state quality time_error_us epoch missed decision_us poll_us previous_sink_us axis_due_us frame_due_us '
+    'arrival_us reference_us drain_deadline_us previous_consume_us irq')
+HOST_FIELDS=('version generation token result captured_us entered_us enqueue_begin_us enqueue_end_us previous_exit_us '
+    'stage_begin_us wait_begin_us wait_return_us post previous_post running stage stage_post wait_sequence irq')
+TIMER_FIELDS=('version generation token result due_us armed_us fire_due_us fire_us timer_generation timer_token '
+    'active armed fault fire_generation fire_token irq')
+
+
+def stop_failure(data,*,tag='STOP_FAILURE',tail_tag='STOP_TAIL',require_host=False):
+    """Actual first core decision only. Valid evidence can describe failed STOP.
+
+    Completion-time Host/timer state is explicitly later: only interval/identity
+    matches are reported, never IRQ/CPU causality or a guaranteed wake budget.
+    Missing historical rows remain UNKNOWN; no policy/legacy result is waived.
+    """
+    q=_row(data,tag,FAILURE_FIELDS,'PCM');tail=_row(data,tail_tag,FIELDS,'PCM')
+    host=_row(data,tag+'_HOST',HOST_FIELDS,'PCM');timer=_row(data,tag+'_TIMER',TIMER_FIELDS,'PCM')
+    checks=dict(typed_record=False,stop_identity=False,counted_first=False,decision_consistent=False,
+        host_timer_evidence=False)
+    classification='UNKNOWN';same_post=False;matching_timer=False;parts={}
+    if q and tail:
+        checks['typed_record']=(set(q)==set(FAILURE_FIELDS.split())|{'scope'} and
+            q['version']==1 and q['result']==q['irq']==0 and q['scope']=='first-core-stop-decision' and
+            all(type(v) is int and 0<=v<2**64 for k,v in q.items() if k not in ('scope','result')) and
+            all(q[k]<2**32 for k in 'generation token seen overflow period_us time_error_us epoch'.split()) and
+            all(q[k]<65536 for k in ('seq','axis_seq')) and
+            q['have_axis'] in (0,1) and q['due_valid'] in (0,1) and q['quality'] in (0,1))
+        checks['stop_identity']=(q['generation']==tail['generation'] and q['token']==tail['token'] and
+            0<q['generation'] and 0<q['token'])
+        checks['counted_first']=(q['seen']<2**32-1 and q['overflow']==max(0,q['seen']-1) and
+            q['seen']<=tail['eligible'] and q['seen']>=tail['expired'] and not q['overflow'])
+        if not q['seen']:
+            empty='reason seq axis_seq period_us have_axis due_valid slot_state quality time_error_us epoch missed decision_us poll_us previous_sink_us axis_due_us frame_due_us arrival_us reference_us drain_deadline_us previous_consume_us'.split()
+            checks['decision_consistent']=all(q[k]==0 for k in empty) and tail['expired']==0 and tail['result']!=-8
+            checks['host_timer_evidence']=not host and not timer and not data.count(('[AUDIOPCM] '+tag+'_HOST ').encode()) and not data.count(('[AUDIOPCM] '+tag+'_TIMER ').encode())
+            if checks['decision_consistent']:classification='NO_RECORDED_LOCAL_TAIL_FAILURE'
+        else:
+            d=(q['seq']-q['axis_seq'])&65535;delta=d if d<32768 else d-65536
+            projected=q['axis_due_us']+delta*q['period_us']
+            axis_ok=(q['have_axis']==1 and q['period_us']>0 and delta!=-32768 and
+                q['due_valid']==1 and 0<=projected<2**64 and q['frame_due_us']==projected)
+            ordered=(tail['accepted_us']<=q['decision_us']<=tail['tail_done_us']<=tail['completed_us'] and
+                0<q['poll_us']<=q['decision_us'] and q['drain_deadline_us']==tail['deadline_us'] and
+                q['slot_state']==2 and q['previous_sink_us']<=q['decision_us'])
+            reason_ok=False
+            frame_expired=(q['decision_us']<q['arrival_us'] or q['decision_us']-q['arrival_us']>100000 or
+                (q['quality']==1 and (q['reference_us']>q['decision_us'] or q['time_error_us']>100000 or
+                    q['decision_us']-q['reference_us']>100000-q['time_error_us'])))
+            if q['reason']==1:
+                reason_ok=(axis_ok and q['decision_us']>=q['axis_due_us'] and
+                    q['missed']==(q['decision_us']-q['axis_due_us'])//q['period_us'] and
+                    delta<q['missed'] and tail['expired']>0)
+                classification='LOCAL_PLAY_CURSOR_SKIPPED_FORMAL_TAIL'
+            elif q['reason']==2:
+                reason_ok=axis_ok and frame_expired and q['decision_us']>=q['frame_due_us'] and tail['expired']>0
+                classification='LOCAL_FRAME_DEADLINE_REJECTED_TAIL'
+            elif q['reason']==3:
+                reason_ok=q['decision_us']>=q['drain_deadline_us'] and tail['cancel_after']>0
+                classification='LOCAL_DRAIN_LIMIT_CANCELLED_TAIL'
+            elif q['reason']==4:
+                reason_ok=axis_ok and tail['consumed']>0 and (frame_expired or
+                    q['decision_us']<q['frame_due_us'] or q['decision_us']>=q['drain_deadline_us'])
+                classification='CONSUMED_TAIL_RETURNED_OUTSIDE_LOCAL_LIMIT'
+            checks['decision_consistent']=ordered and reason_ok and tail['result']==-8
+            def meta_ok(m,fields,scope):
+                return bool(m and set(m)==set(fields.split())|{'scope'} and m['scope']==scope and
+                    m['version']==1 and m['result']==m['irq']==0 and
+                    (m['generation'],m['token'])==(q['generation'],q['token']) and
+                    all(type(v) is int and 0<=v<(2**64 if k.endswith('_us') else 2**32)
+                        for k,v in m.items() if k not in ('scope','result')))
+            host_ok=meta_ok(host,HOST_FIELDS,'stop-completion-snapshot-not-decision')
+            timer_ok=meta_ok(timer,TIMER_FIELDS,'stop-completion-last-timer-not-causal')
+            checks['host_timer_evidence']=(host_ok and timer_ok) if require_host else True
+            if host_ok:
+                same_post=bool(host['running']==1 and host['post']>0 and
+                    0<host['entered_us']<=q['poll_us']<=q['decision_us']<=host['captured_us'])
+                if same_post:
+                    parts=dict(host_entry_to_core_poll_us=q['poll_us']-host['entered_us'],
+                        core_poll_to_decision_us=q['decision_us']-q['poll_us'],
+                        previous_host_exit_to_entry_us=host['entered_us']-host['previous_exit_us']
+                            if 0<host['previous_exit_us']<=host['entered_us'] else None)
+            if timer_ok:
+                matching_timer=bool(axis_ok and timer['fire_generation']==q['generation'] and
+                    timer['fire_token']>0 and timer['fire_due_us']==q['axis_due_us'] and timer['fire_us']>0)
+                if matching_timer and same_post and timer['fire_us']<=host['entered_us']:
+                    parts['matched_fire_to_host_entry_us']=host['entered_us']-timer['fire_us']
+    decision_proved=all(checks[k] for k in ('typed_record','stop_identity','decision_consistent'))
+    if not decision_proved:classification='UNKNOWN'
+    return dict(version=1,checks=checks,record=q,tail=tail,host=host,timer=timer,first_decision_proved=decision_proved,
+        classification=classification,completion_snapshot_same_host_post=same_post,
+        last_firing_matches_original_axis=matching_timer,local_wall_time_parts=parts,
+        evidence_complete=all(checks.values()),stop_policy_pass=board(data,tag=tail_tag)['observation_pass'],
+        root_cause='UNKNOWN: local branch is not a scheduler/IRQ or radio cause',full_acceptance=False)
+
+
+def failure_observation(data,*,restart=False,require_host=False):
+    last=stop_failure(data,require_host=require_host)
+    if not restart:return dict(version=1,last=last,evidence_complete=last['evidence_complete'],full_acceptance=False)
+    names=('CYCLE_STOP_TAIL','CYCLE_STOP_FAILURE','CYCLE_STOP_FAILURE_HOST','CYCLE_STOP_FAILURE_TIMER')
+    rows={n:re.findall(rb'^\[AUDIOPCM\] '+n.encode()+rb' [^\r\n]+\r?$',data,re.M) for n in names}
+    # Attach metadata by historical generation/token, never nearest timestamps.
+    combined=[]
+    for i,line in enumerate(rows['CYCLE_STOP_FAILURE']):
+        identity=_row(line,'CYCLE_STOP_FAILURE',FAILURE_FIELDS,'PCM')
+        selected=[line]+rows['CYCLE_STOP_TAIL'][i:i+1]
+        if identity:
+            for tag,fields in ((names[2],HOST_FIELDS),(names[3],TIMER_FIELDS)):
+                selected += [x for x in rows[tag] if (lambda m: m and
+                    (m['generation'],m['token'])==(identity['generation'],identity['token']))(_row(x,tag,fields,'PCM'))]
+        combined.append(stop_failure(b'\n'.join(selected),tag='CYCLE_STOP_FAILURE',tail_tag='CYCLE_STOP_TAIL',require_host=require_host))
+    complete=(len(combined)==len(rows['CYCLE_STOP_TAIL'])==2 and
+        all(len(rows[n])==data.count(('[AUDIOPCM] '+n+' ').encode()) for n in names) and
+        all(c['evidence_complete'] for c in combined) and last['evidence_complete'] and
+        combined[-1]['record']==last['record'])
+    return dict(version=1,cycles=combined,last=last,evidence_complete=complete,full_acceptance=False)
 
 
 def board(data,*,tag='STOP_TAIL',retained=False):
@@ -127,6 +243,16 @@ def campaign(path):
         restart=expected.get('pcm_restart_experiment',False)
         if type(restart) is not bool or manifest.get('pcm_restart_experiment',False) is not restart:
             raise ValueError('typed matching restart mode required')
+        failure_version=expected.get('pcm_stop_failure_version',0)
+        if (type(failure_version) is not int or failure_version not in (0,1) or
+            type(manifest.get('pcm_stop_failure_version',0)) is not int or
+            manifest.get('pcm_stop_failure_version',0)!=failure_version):
+            raise ValueError('typed matching STOP failure revision required')
+        if failure_version:
+            failure=failure_observation(data,restart=restart,require_host=manifest.get('pcm_r1_failures_audit') is True)
+            boards[serial]['failure_evidence']=failure
+            boards[serial]['checks']['actual_stop_failure_evidence']=failure['evidence_complete']
+            boards[serial]['observation_pass'] &= failure['evidence_complete']
         custody=expected.get('native_rx_custody_version',0)
         if (type(custody) is not int or custody not in (0,1) or
             type(manifest.get('native_rx_custody_version',0)) is not int or
