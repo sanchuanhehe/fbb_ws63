@@ -108,6 +108,8 @@ SECURITY_COMMON = LIFECYCLE_COMMON + (
 # selection does not add a runtime owner or certify secure incarnation reuse.
 SECURITY_HCI_FUNCTIONS = (
     'gle_sm_enable_encryption', 'gle_sm_cmd_enable_encryption',
+    'gle_sm_encryption_param_req_reply','gle_sm_encryption_param_req_negative_reply',
+    'gle_sm_read_support_crypto_algo','gle_manager_enable','gle_sm_encrypt_param_req_cbk',
     'gle_sm_cmd_encrypt_param_req_reply','gle_sm_cmd_encrypt_param_req_negative_reply','gle_sm_cmd_read_support_crypto_algo',
     'gle_aa_encrypt_param_req_reply','gle_aa_encrypt_param_req_negative_reply','gle_aa_read_support_crypto_algo',
     'gle_aa_enable_encryption', 'pack_hci_gle_par', 'gle_hci_cmd_send_proc',

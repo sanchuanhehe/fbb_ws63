@@ -16,7 +16,10 @@ static struct { unsigned used;osTimerFunc_t fn;void *arg; } kernel_slots[8];
 static struct { void *instance,*arg;ws63_hci_timer_event run,cleanup; } queue[32];
 static unsigned queue_count;
 #ifdef WS63_HCI_ENCRYPTION_TEST
-#define MODEL_OPCODE WS63_HCI_ENCRYPT_OPCODE
+#ifndef WS63_HCI_SECURITY_TEST_CLASS
+#define WS63_HCI_SECURITY_TEST_CLASS WS63_HCI_SECURITY_START
+#endif
+#define MODEL_OPCODE ws63_hci_security_opcode(WS63_HCI_SECURITY_TEST_CLASS)
 int ws63_native_sm_timer_add(void *i,uint32_t m,uint32_t e,ws63_hci_timer_event f,void *a,uint32_t v,void **out)
 {(void)i;(void)m;(void)e;(void)f;(void)a;(void)v;(void)out;return 0;}
 int ws63_native_sm_timer_restart(void *old,void *i,uint32_t m,uint32_t e,ws63_hci_timer_event f,void *a,uint32_t v,void **out)
@@ -116,7 +119,7 @@ int main(void)
     __wrap_timer_del_free_lite(&owned);
     assert(!owned && allocations==frees && !timer_stats.pending && !pass_del_free);
 #ifdef WS63_HCI_ENCRYPTION_TEST
-    assert(timer_stats.encryption_started==timer_stats.encryption_finished && timer_stats.encryption_started==1);
+    assert(timer_stats.security[WS63_HCI_SECURITY_TEST_CLASS].started==timer_stats.security[WS63_HCI_SECURITY_TEST_CLASS].finished && timer_stats.security[WS63_HCI_SECURITY_TEST_CLASS].started==1);
 #endif
     owned=arm(payload());captured_fn(captured);
     assert(!queue_count && timer_stats.stale==1 && timer_stats.pending==1);
@@ -194,7 +197,7 @@ int main(void)
     assert(ws63_native_hci_timer_fallback(g_gle_fsminst,gle_hci_command_rtx,gle_fsm_free_arg,p,1));
     assert(removes==1 && allocations==frees && !timer_stats.pending);
 #ifdef WS63_HCI_ENCRYPTION_TEST
-    assert(timer_stats.encryption_create_failed==1 && timer_stats.encryption_finished==1 && timer_stats.encryption_timeout==1);
+    assert(timer_stats.security[WS63_HCI_SECURITY_TEST_CLASS].create_failed==1 && timer_stats.security[WS63_HCI_SECURITY_TEST_CLASS].finished==1 && timer_stats.security[WS63_HCI_SECURITY_TEST_CLASS].timeout==1);
 #endif
     reset();char tiny=0;assert(__wrap_timer_add_lite(NULL,1,2,NULL,&tiny,"other",0)==(void *)1);
     assert(!ws63_native_hci_timer_fallback(NULL,NULL,NULL,&tiny,0));assert(pass_add);

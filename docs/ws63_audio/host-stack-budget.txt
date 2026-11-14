@@ -1934,3 +1934,24 @@ EMPTY SRAM输入102182/RW102154/非SRAM代码只读167617B、OPEN所选2848B；
 timed1440为167625/RW167597/非SRAM250397B、OPEN2880B，与对应936输入段求和
 相同，但不把相同大小当字节等价/整机RAM或全栈保证。仍须组合新旧EEQ/RX/
 media时间线并做新候选实板水位；原8KiB/7KiB工程余量及全部未知边界保留。
+
+2026-11-15 four-class security HCI candidate (software only)
+---------------------------------------------------------
+Same secure320 flags as bf1e: stack-security-hci-peer-secure320-20261115-r1,
+previous stack-security-hci-secure320-20261115-r1. Map allocated component SRAM
+input110835→110979B (+144), writable SRAM110807→110951B. The extra144B is
+three added command classes (24B live stats+24B retired snapshot) and timer
+classes (48B+48B); ticket counts remain8+8 and PCM pools unchanged. Code/RO
+non-SRAM203994→204305B is separate, not RAM. This is component input accounting,
+not vendor Host/Controller/EM/task stacks, dynamic peak, alignment or full RAM.
+Selected secure OPEN retained path2864B unchanged. Own command_send32B and
+classifiers0B; retire_pcm_watch48→64B (fixed retired printing), no full-path
+bound implied. timer_finish/compiler-outlined/ROM/IRQ/context still require
+separate path review; do not mechanically add all entry frames. Hardware
+8KiB/7KiB margin policy retained; no new hardware watermark claim yet.
+Fixed MEDIA candidate audit stack-security-hci-peer-media-20261115-r2:
+component SRAM183953→184097B, writable183925→184069B, selected OPEN2880B
+unchanged. These are matched configuration deltas, not comparisons with320B.
+r1 audit was invoked before final manifest and exited FileNotFound; raw log
+retained, no safety result derived. r2 waited for completed build. Other bounds
+and static/heap/EM/task/code distinctions above remain unchanged.

@@ -1,6 +1,12 @@
-Encryption HCI command/timer custody (parent-auth profiles only)
+Current security HCI contract: parent-auth builds use instrumentation2 and
+observer3, described at the end of this README. Four exact command classes
+reuse the existing ticket pools; normal G START / T REPLY coverage is separate
+from full security and Controller fencing. Legacy contract1 below remains for
+reproducing saved bf1e captures and their original FAILs.
+
+Legacy encryption HCI contract1 (saved parent-auth profiles)
 --------------------------------------------------------------
-Python3 + local SDK. build_audio.py automatically compiles exact raw119c03/
+Python3 + local SDK. the saved contract1 builds compile exact raw119c03/
 normalized1c03 tracking in parent-auth builds; no new device command or queue.
 security-hci-link-audit.json checks bounded FUNC call/literal sites, including
 RV32 negative-offset compare and register clobbers; models test actual custody.
@@ -5632,3 +5638,29 @@ correctly failed the original BOOT uniqueness check; that source/capture/FAIL
 remain. No observer relaxation or stopping behavior change. Only the new
 explicit2 uses the isolated field; versions0/1 retain their old verdicts.
 See stop-cancel-scope-software-20261115-r1 and stop-tail-policy.md.
+
+Security HCI instrumentation2 / read-only observer3 (2026-11-15)
+---------------------------------------------------------------
+The existing build_audio.py parent-auth profiles now select the pinned four
+WS63 raw command IDs119c03/1c05/1c06/1c07 and normalized timer IDs1c03/1c05/
+1c06/1c07. The same eight command and eight timer metadata tickets are reused;
+no key payload logging or added PCM queues. Build/capture version2 and compiled
+link-audit2 must match. Retirement-only task output carries four class rows;
+generation identifies the snapshot, NOT individual commands. Query is boot-
+global. Python3 tools/SDK dependencies, build commands and inputs/ELF/map are
+preserved in each manifest; build never flashes/resets. Device operations remain
+separate serial_flash.py/control_campaign.py under existing authorization.
+
+Read-only: python3 tools/ws63_audio/security_hci_evidence.py CAPTURE_DIR
+Inputs: verified two-board manifests/audits and actual boot-selected UART.
+Output: JSON/stdout, exit0 for nonvacuous normal-role custody evidence only.
+G requires real START and started timer, T real positive REPLY and started timer;
+all four classes are separately reported, zero is NOT_EXERCISED. No Controller
+producer-fence, per-command parent binding, secure recovery, command success,
+air ACK, PCM/E2E or certification inferred. Version1 captures keep their legacy
+observer2 verdicts, including T START unexercised and combined FAIL. Never edit
+old captures/thresholds to get a pass. Parent-auth+recovery stays prohibited.
+Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_security_hci_evidence
+Host actual custody and timer fixtures: test_host.py NEW --sanitize
+--temporary-build [--pool-1440]. All outputs go to artifacts; no devices.
+See docs/ws63_audio/security-command-queue.txt for pinned ABI/unknowns/results.

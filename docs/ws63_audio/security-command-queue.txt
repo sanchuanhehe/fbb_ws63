@@ -415,3 +415,70 @@ per-parent vs global commands and cancellation identity. Do not blindly copy
 Then fence internal type162/event callbacks, Controller encryption/hash/key
 producers and parent/handle reuse; only after those proofs consider removing
 the secure-recovery restriction. Goal and all original M0–M5 gates stay ACTIVE.
+
+2026-11-15 四类安全HCI所有权接续（software candidate2；尚无本候选硬件）
+------------------------------------------------------------------------
+复用bf1e/8d61已有SM→HCI票据链，不重跑/覆盖旧有限实板。原v1两轮T的START类0
+和整体FAIL保留；新instrumentation2不是旧结果升级。goal ACTIVE，scope16b2单对单
+PCM终端和高48k24stereo双向加密/低时延/AUTO目标未缩减；不增加电话/codec范围。
+
+直接本机证据：abi-security-hci-producers-20261115-r1，原Host b7f381be...、Common
+c81835b9...、Controller017a773c...均为原精确SHA。45函数/对象/重定位/提取命令及
+SHA见manifest.json。gle_sm_encryption_param_req_reply(+0x6a)、negative_reply
+(+0x44)、read_support_crypto_algo(+0x2e)都经g_gle_fsminst/flag1、原cleanup、
+fsm_event_func_external入队；query参数NULL，manager_enable(+0x1a)只是其生产者。
+因此不能把manager调用位置当成直接在初始化线程调用AA。SM consumer再经AA/
+cmd_send_proc同步移交原HCI owner，之后进入另一internal FSM。已知raw a0/node+4
+四类依次119c03/1c05/1c06/1c07，normalized node+8/timer1c03/1c05/1c06/1c07；
+a2/node+20的11c03/11c05/11c06/11c07是回调metadata，不能代替raw选择条件。
+这些是WS63证据，不是从Hi3322/Hi3372位号或时间单位推断。
+
+实现：平台private ws63_native_hci_security.{c,h}一份精确class映射，owner命令
+used=2+class复用原8票据，timer从已持有opcode分类复用原8票据。原unlink/free/
+callback/clear/producer-return、不可变token、failed-delete保留资源语义不变；
+不解析密钥/载荷，不加任务、动态分配、队列容量或原生生产者。command submitted/
+retired和timer started/create_failed/finished/timeout分class记账；跨parent是boot
+累计，退休报告generation只是snapshot身份，不声称逐命令parent绑定。query为
+boot-global，不能用该generation把它错误归属当前音频连接。
+
+契约版本：build/capture security_hci_owner_version2；SECURITY_HCI_RETIRED version2
+加四条固定SECURITY_HCI_CLASS，command scope selected-command-nodes-v3；纯任务
+退休输出，不在活动流/ISR打印。security_hci_evidence.py observer3只为显式typed2
+启用新语义；旧typed1/observer2继续原算法，保留原HCI和control FAIL。
+新normal-role覆盖事先定义为G实际START0、T实际positive REPLY1，均须非零命令和
+实际timer启动且全退休。query/negative逐类报告；0是NOT_EXERCISED，不伪造全安全
+覆盖。combined normal-role pass也不代表所有四类实板覆盖，更不代表恢复/加密认证。
+每类平衡、全局pending/fault0、四行完整唯一精确ID、全局数量上界均须通过；缺行/
+版本冲突/错ID/未归还/无timer均不能借新角色语义通过。timeout另列，资源退休不是
+命令成功、空口ACK或对端应用交付。
+
+软件测试：actual SM queue→owner模型四class含NULL query取消、native list/queued
+未发布、inline1000次/类、原clear、旧token/地址复用；normalized16bit全集分类及
+raw高位/metadata拒绝。实际timer fixture分别编译四class，覆盖启动/取消/创建失败/
+删除失败/执行/迟到event；模型不是自然硬件timeout。host-security-hci-peer-20261115-r1
+546/546、pool1440 547/547 ASan+UBSan通过。969工具通过，synthetic
+fixture曾因替换不存在的raw7171使自身assert失败，修成实际reply7173；不是固件失败。
+SDK矩阵和栈/RAM/部署等价审计顺序执行后封存，不提前写为硬件通过。
+
+只读复现：
+ python3 tools/ws63_audio/audit_service_abi.py NEW_ABI --security-hci
+ python3 tools/ws63_audio/test_host.py NEW_HOST --sanitize --temporary-build
+ python3 tools/ws63_audio/test_host.py NEW_POOL --sanitize --temporary-build --pool-1440
+ PYTHONPATH=tools/ws63_audio python3 -m unittest discover -s tools/ws63_audio -p 'test_*.py' -q
+ python3 tools/ws63_audio/security_hci_evidence.py CAPTURE_DIR
+ABI/test/build不访问设备，最后一条只读已有UART。烧录/nRESET工具仍独立授权调用。
+新源码/实际build命令/ELF及证据索引随后绑定小里程碑commit。安全恢复仍被CLI和
+parent_auth一次尝试门禁拒绝；internal type162、Controller encryption/hash/key
+及未来生产者fence/重用隔离仍缺。不得只因四类计数归零就解除门禁。
+
+候选2软件矩阵最终12/12成功：selected320、secure320、postauth320、ISO、EMPTY更新、
+timed1440和MEDIA，receipt security-hci-peer-builds-20261115-r1。单一SDK顺序运行，
+不访问设备。固定MEDIA map组件SRAM183953→184097B（+144），所选OPEN2880B不变；
+secure320110835→110979B、OPEN2864B不变。静态审计r1先于MEDIA manifest生成而
+FileNotFound退出，保留log，完成后r2成功；不是固件/硬件失败。详host-stack-budget。
+旧两轮HCI重放逐字段完全相同，见security-hci-peer-legacy-20261115-r1；硬件原FAIL
+和未覆盖T START没有重分类成已覆盖。新候选硬件尚未执行，不提前升级结论。
+软件封存 security-hci-peer-software-20261115-r1/index.json 核验9364项SHA；源码
+commit由同目录release-binding.json补绑定。六非authbin/sign/pkg及ALLOC一致，
+selected320两份strict ELF/load false、ISO/EMPTY四份true，各原结果保留。此处只有
+软件/模型/静态审计结论，新硬件必须单独记录，不解除secure-recovery禁用。

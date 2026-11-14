@@ -15,7 +15,7 @@ extern void native_gle_hci_command_clear(void);
 typedef struct {
     void *node;
     uint32_t serial;
-    uint8_t used,sending,retired,clear_level; /* used:0 free,1 control,2 encryption */
+    uint8_t used,sending,retired,clear_level; /* 0 free,1 control,2+ security class */
 } command_ticket;
 static command_ticket commands[COMMAND_SLOTS];
 static ws63_native_hci_owner_stats stats;
@@ -40,7 +40,7 @@ static void release(command_ticket *t)
 {
     if(t->retired && !t->sending) {
 #ifdef WS63_AUDIO_PARENT_AUTH
-        if(t->used==2)++stats.encryption_retired;
+        if(t->used>=2 && t->used<2+WS63_HCI_SECURITY_COUNT)++stats.security[t->used-2u].retired;
 #endif
         t->node=NULL;t->used=0;--stats.pending;++stats.retired;
     }
@@ -50,9 +50,12 @@ void gle_hci_command_send(void *node)
     /* Native callers supply an allocated40B command node. Null/unrelated
      * traffic preserves native handling, without reading an invented payload. */
     uint32_t op=node?u32((const uint8_t *)node+4):0;
+#ifdef WS63_AUDIO_PARENT_AUTH
+    unsigned security=ws63_hci_security_raw_class(op);
+#endif
     if(op!=0xff9807u && op!=0x1808u && op!=0x409u
 #ifdef WS63_AUDIO_PARENT_AUTH
-       && op!=WS63_HCI_ENCRYPT_RAW
+       && security==WS63_HCI_SECURITY_COUNT
 #endif
        ) {
         native_gle_hci_command_send(node);return;
@@ -73,7 +76,9 @@ void gle_hci_command_send(void *node)
     }
     *t=(command_ticket){.node=node,.serial=++next_serial,.used=1,.sending=1};
 #ifdef WS63_AUDIO_PARENT_AUTH
-    if(op==WS63_HCI_ENCRYPT_RAW) {t->used=2;++stats.encryption_submitted;}
+    if(security<WS63_HCI_SECURITY_COUNT) {
+        t->used=(uint8_t)(2u+security);++stats.security[security].submitted;
+    }
 #endif
     ++stats.submitted;++stats.pending;if(stats.pending>stats.high)stats.high=stats.pending;
     osal_irq_restore(k);

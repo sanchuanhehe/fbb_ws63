@@ -1183,3 +1183,7 @@ Hi3322资源退休≠协议/应用结果的分层继续采用，不把其位号�
 套给本机HCI。WS63静态新增1c05/1c06/1c07入口40函数见abi-security-hci-peer，
 只作为下一适配依据，不是T实际执行证明或Hi3322硬件结论。详security-command-
 queue.txt；secure recovery、Controller/internal-event/hashfence及原M0～M5仍未完成。
+
+| 2026-11-15参考级别 | WS63选择 | 实现 | 验证边界 |
+| --- | --- | --- | --- |
+| Hi3322静态资源退休与协议结果分层；非WS63身份或全恢复证明 | 在既有8+8票据上按START/REPLY/NEGATIVE/QUERY精确分类，保留原free/token/取消契约及secure-recovery禁用 | ws63_native_hci_security/owner/timer；security_hci_evidence instrumentation2/observer3 | raw/normalized/metadata及SM生产者由本机45函数ABI核查；四类模型与工具验证，候选实板尚未执行。query是boot-global，report generation不是逐命令身份；0类计数不充覆盖 |

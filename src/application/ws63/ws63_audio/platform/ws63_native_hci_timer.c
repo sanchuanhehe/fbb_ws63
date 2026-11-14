@@ -43,7 +43,7 @@ static int timer_selected(ws63_hci_timer_event fn,const void *arg)
     uint16_t op=opcode_of(arg);
     return (op==0x1807u || op==0x1808u || op==0x409u
 #ifdef WS63_AUDIO_PARENT_AUTH
-        || op==WS63_HCI_ENCRYPT_OPCODE
+        || ws63_hci_security_opcode_class(op)<WS63_HCI_SECURITY_COUNT
 #endif
         );
 }
@@ -71,7 +71,8 @@ static void timer_release(timer_ticket *t)
     if(t->used && !t->argument && !t->kernel && !t->creating && !t->queued &&
        !t->sending && !t->executing && !t->deleting && !t->callbacks) {
 #ifdef WS63_AUDIO_PARENT_AUTH
-        if(t->opcode==WS63_HCI_ENCRYPT_OPCODE)++timer_stats.encryption_finished;
+        unsigned security=ws63_hci_security_opcode_class(t->opcode);
+        if(security<WS63_HCI_SECURITY_COUNT)++timer_stats.security[security].finished;
 #endif
         t->used=0;--timer_stats.pending;
     }
@@ -114,7 +115,8 @@ static void timer_finish(void *instance,uint32_t event,void *argument,int cancel
             gle_hci_command_remove(node,response,6,258);
             k=osal_irq_lock();++timer_stats.executed;
 #ifdef WS63_AUDIO_PARENT_AUTH
-            if(t->opcode==WS63_HCI_ENCRYPT_OPCODE)++timer_stats.encryption_timeout;
+            unsigned security=ws63_hci_security_opcode_class(t->opcode);
+            if(security<WS63_HCI_SECURITY_COUNT)++timer_stats.security[security].timeout;
 #endif
             osal_irq_restore(k);
         } else { k=osal_irq_lock();++timer_stats.failures;osal_irq_restore(k); }
@@ -179,9 +181,10 @@ static void *timer_add_owned(void *instance,uint32_t ms,uint32_t event,void *arg
     if(started==osOK)++timer_stats.created;
     else { ++timer_stats.create_failed;t->armed=0;t->failed_create=1;handle=NULL; }
 #ifdef WS63_AUDIO_PARENT_AUTH
-    if(t->opcode==WS63_HCI_ENCRYPT_OPCODE) {
-        if(started==osOK)++timer_stats.encryption_started;
-        else ++timer_stats.encryption_create_failed;
+    unsigned security=ws63_hci_security_opcode_class(t->opcode);
+    if(security<WS63_HCI_SECURITY_COUNT) {
+        if(started==osOK)++timer_stats.security[security].started;
+        else ++timer_stats.security[security].create_failed;
     }
 #endif
     osal_irq_restore(k);return handle; /* NULL preserves original queued fallback */

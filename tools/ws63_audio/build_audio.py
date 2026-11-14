@@ -1338,7 +1338,7 @@ def main():
         raise RuntimeError('Parent existing-key entry contract presence mismatch')
     if (b'SECURITY_FRESH_PAIR enabled=1' in raw.read_bytes())!=a.parent_fresh_pair:
         raise RuntimeError('Fresh pairing fixture presence mismatch')
-    if (b'SECURITY_HCI_RETIRED version=1' in raw.read_bytes())!=parent_auth:
+    if (b'SECURITY_HCI_RETIRED version=2' in raw.read_bytes())!=parent_auth:
         raise RuntimeError('Compiled encryption command ownership scope mismatch')
     if (b'PCM_KEY_FAULT_SCOPE target_role=' in raw.read_bytes())!=(a.pcm_wrong_key_role is not None):
         raise RuntimeError('linked PCM wrong-key policy mismatch')
@@ -1727,7 +1727,7 @@ def main():
         (out/'host-link-audit.json').write_text(json.dumps(audit_host_link(nm,disassembly,bool(a.control_node)),indent=2)+'\n')
         if parent_auth:
             from security_hci_evidence import linked as security_hci_link
-            (out/'security-hci-link-audit.json').write_text(json.dumps(security_hci_link(disassembly,nm),indent=2)+'\n')
+            (out/'security-hci-link-audit.json').write_text(json.dumps(security_hci_link(disassembly,nm,version=2),indent=2)+'\n')
         (out/'llcp-link-audit.json').write_text(json.dumps(audit_llcp_link(disassembly,secure=a.pcm_secure,build=out,workspace=a.service_channel),indent=2)+'\n')
         plan=next((line for line in nm.splitlines() if line.endswith(' audio_iob_plan_build')),None)
         if not plan or ' T ' not in plan: raise RuntimeError('IOB plan compiler not linked')
@@ -1875,7 +1875,7 @@ def main():
         'parent_auth_ssap_recheck':a.parent_auth_after_pcm,
         'parent_auth_existing_key':parent_auth,
         'parent_fresh_pair_experiment':a.parent_fresh_pair,
-        'security_hci_owner_version':int(parent_auth),
+        'security_hci_owner_version':2 if parent_auth else 0,
         'pcm_secure_experiment':a.pcm_secure,
         'pcm_crypto_identity_cache_version':1 if a.pcm_crypto_identity_cache else 0,
         'pcm_psk4m_experiment':a.pcm_psk4m,

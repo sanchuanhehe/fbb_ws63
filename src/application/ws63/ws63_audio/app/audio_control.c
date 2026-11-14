@@ -251,7 +251,7 @@ static audio_result retire_pcm_watch(void)
             h.queued,h.executed,h.discarded,h.cancelled,h.rejected,h.pending,h.high,h.invalid,h.context_errors);
         static ws63_native_hci_owner_stats commands;ws63_native_hci_owner_get_stats(&commands);
 #ifdef WS63_AUDIO_PARENT_AUTH
-        osal_printk("[AUDIOCTRL] HCI_COMMANDS_RETIRED submitted=%u retired=%u removed=%u cleared=%u pending=%u high=%u faults=%u owner=%ld scope=selected-command-nodes-v2 irq=0\r\n",
+        osal_printk("[AUDIOCTRL] HCI_COMMANDS_RETIRED submitted=%u retired=%u removed=%u cleared=%u pending=%u high=%u faults=%u owner=%ld scope=selected-command-nodes-v3 irq=0\r\n",
 #else
         osal_printk("[AUDIOCTRL] HCI_COMMANDS_RETIRED submitted=%u retired=%u removed=%u cleared=%u pending=%u high=%u faults=%u owner=%ld scope=parameter-classification-nodes irq=0\r\n",
 #endif
@@ -261,10 +261,14 @@ static audio_result retire_pcm_watch(void)
             timers.created,timers.create_failed,timers.queued,timers.executed,timers.cancelled,timers.deleted,
             timers.stale,timers.failures,timers.pending,timers.high,timers.owner_tid);
 #ifdef WS63_AUDIO_PARENT_AUTH
-        osal_printk("[AUDIOCTRL] SECURITY_HCI_RETIRED version=1 generation=%u command_submitted=%u command_retired=%u timer_started=%u timer_create_failed=%u timer_finished=%u timer_timeout=%u command_pending=%u timer_pending=%u command_faults=%u timer_faults=%u scope=encryption-command-not-controller-fence irq=0\r\n",
-            generation,commands.encryption_submitted,commands.encryption_retired,timers.encryption_started,
-            timers.encryption_create_failed,timers.encryption_finished,timers.encryption_timeout,
+        osal_printk("[AUDIOCTRL] SECURITY_HCI_RETIRED version=2 generation=%u classes=%u command_pending=%u timer_pending=%u command_faults=%u timer_faults=%u scope=boot-security-classes-not-controller-fence irq=0\r\n",
+            generation,WS63_HCI_SECURITY_COUNT,
             commands.pending,timers.pending,commands.faults,timers.failures);
+        for(unsigned i=0;i<WS63_HCI_SECURITY_COUNT;++i)
+            osal_printk("[AUDIOCTRL] SECURITY_HCI_CLASS version=2 generation=%u class=%u raw=%u opcode=%u submitted=%u retired=%u started=%u create_failed=%u finished=%u timeout=%u irq=0\r\n",
+                generation,i,ws63_hci_security_raw(i),(unsigned)ws63_hci_security_opcode(i),
+                commands.security[i].submitted,commands.security[i].retired,timers.security[i].started,
+                timers.security[i].create_failed,timers.security[i].finished,timers.security[i].timeout);
 #endif
 #ifdef WS63_AUDIO_HCI_FRAGMENT_PROBE
         r=ws63_native_hci_fragment_probe_report();

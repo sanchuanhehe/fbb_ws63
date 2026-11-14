@@ -1,4 +1,15 @@
-2026-11-15最新接续（goal ACTIVE，scope16b2未缩减）
+2026-11-15最新软件接续（goal ACTIVE，scope16b2未缩减）
+在8d61/bf1e基础上补齐四类WS63安全HCI命令/定时器所有权，复用8+8票据，不改PCM/
+缓存/r1/2ms/credit/无线。546/547双池ASan+UBSan、969工具、12SDK通过；本机45函数
+ABI核对，旧两轮HCI JSON逐字段不变且原整体FAIL保留。typed2/observer3分G START与
+T REPLY正常角色覆盖，query为boot-global；不等同全class实板覆盖或Controller fence。
+当前候选尚未烧录；下一两板交换角色正常新鲜配对/加密320B一次性实测，仍禁止secure
+recovery。secure320/MEDIA各组件SRAM+144B，OPEN2864/2880B不变，不是整机预算。
+详security-command-queue.txt与security-hci-peer-software-20261115-r1（提交后绑定）。
+高48k24stereo双向加密/低时延/AUTO、发现历史、单向、全安全/普通SLE/第三方/长测及
+全部未修订M0～M5仍未完成；320B基线不替代新版目标。下方bf1e实板为历史保留。
+
+2026-11-15 bf1e实板接续（历史保留，goal ACTIVE）
 bf1e一次性新鲜配对/加密配置320B已交换两板：1203正式回调=消费、19尾帧全排空，
 内容/重复/补零0，1213TX安全退休全UNCONFIRMED；资源专项通过，不是质量/校准
 E2E/长测。两个物理板在G各观察1条加密命令及2次timer启动/退休；T该类0计数，
