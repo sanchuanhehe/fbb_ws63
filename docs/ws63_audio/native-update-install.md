@@ -655,3 +655,44 @@ __wrap_evt_sched_update_acl_param_with_instant(0x14cbe8)直接跳原0x14e1fa，
 静态音频SRAM101774/RW101746B(较da64+384)，代码/只读非SRAM166603B；
 OPEN所选2848B不是全调用峰值、EM或IRQ预算。两默认ISO raw/sign/app及ALLOC
 运行布局同da64，完整ELF严格false仍保留。尚未实板；原策略/全部门禁未放宽。
+
+## 2026-11-14 8872交换角色：取得发布前cursor竞争证据
+
+同源两组control-publish-trace-positive-g{301,305}-20261114-r1均终态，每组45s
+观察、没有PCM源。G301两笔实际program/readback/applied与目标后normal END、
+新事件有效RX均通过；原map/eight-startup/event-retirement/update专项true。
+G305首笔同样两端成功，第二笔失败。因此6/8本地应用观察不是4/4配对事务通过；
+配对第二角色整轮专项仍false。未继续PCM或宣称AUTO/全参数安装通过。
+
+直接失败证据：G305轮T301/index1/sequence2的period-arm stage9，publication7，
+future3/result-7、retained0、seen1、mismatch288=0x120。原首次精确比较前期望
+period80/tick80041/event58/fine124/processed56，原实际读取period80/tick80201/
+event60/fine124/processed56，duration8/12均6250、pending0；身份/pointer/task/
+period/duration/fine/pending字段均未触发差异位。实际主调度游标准备推进2个
+position，coarse增加160=2×80，而底层已完成组是57、last_old72，request
+event73/tick81240仍在未来。未调用guard/native publication，不能归为空口坏包、
+map FSM竞争或资源已经下交。这个原始精确比较应保留，其STALE仍有明确意义。
+
+G305本地已经发布并收到原native接受，但因对端失败最终STATE，不能计第二笔
+生效。两端三update held归零、实际FAULT_RETIRED parent_alive/native/TXPD/
+buffer/queued/inflight等0。T301还输出一条fault=-3的SERVICE_CHANNEL_RETIRED，
+随后最终FAULT_RETIRED，两条是不同清理阶段，不可因有“RETIRED”字样就当正常
+成功。review初版假设故障也有LLCP_END、后版假设只有一类退休行，两次拒绝和
+脚本原样保留；最终以真实最终fault资源/父缺席证明核验，不篡改原工具门禁。
+
+G301原综合control的三个失败检查也已核对：analyze_control.py固定按单OPEN
+统计LLCP总数，而本profile还真实发送/收到三组参数和两笔0x25/26；实际G
+LLCP_END为close0/destroyed1/queued0/submitted6/received4、T为4/6，唯一原
+parent故障通知及PARENT_RETIRED均在。parent_count使用data.count('PARENT ')，
+误包含四条IOB_UPDATE_PARENT诊断。这里记录原静态计数适用范围，未改旧FAIL、
+没有把它改写为综合control通过；新的参数/安装/资源专项证据单列。后续若修订
+综合契约，须另设版本/正反例和原始对照，不只变更当前轮计数使其通过。
+
+115文件索引publish-trace-hardware-20261114-r3/{review,index,verification}.json
+含源sign/ELF/实际flash、原/选UART、两轮独立工具结果及失败review；source8872
+和本结论文档commit另存release-binding。G301未重现历史STALE不算修复；交换
+角色证明的一条具体cursor竞争可以作为窄化重试设计依据，无细分的旧G失败仍
+不追认为逐次结案。下一在同一协议事务、冻结目标和原deadline下完整刷新/复核，
+仅允许已证无publication的正常主cursor前进；不能对全部STALE一律重试，不能
+带着retained1覆盖旧future，不能改父map/phase/安全门槛或延时掩盖。新策略仍需
+单独模型、构建、原错误对照和两角色硬件验证；完整M0～M5继续未完成。

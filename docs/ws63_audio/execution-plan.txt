@@ -109,6 +109,26 @@ PCM双向对讲不等于电话业务，仍需可靠双向音频、流状态、�
 
 执行顺序与证据门禁
 ------------------
+2026-11-14 8872两角色原生更新判别终态（goal ACTIVE，STALE根因已分项取证）
+G301/T305：两笔正常更新均实际program/map-readback/applied及新事件RX观察，
+map/事件退休/update专项均true，原综合control仍FAIL。核对旧工具固定LLCP
+submitted/received/event总数仅按单OPEN计，实际新增三组参数和两笔0x25/26；
+parent_count的PARENT子串又包含4条IOB_UPDATE_PARENT。原LLCP_END实际close0/
+destroyed1/queued0、唯一父退休与正常通道退休均在；不修改旧FAIL/原工具结果。
+G305/T301：首笔两端实际成功；第二笔T301在原future首次精确比较返回STALE，
+period-arm9/publication7/future3、retained0/seen1/mismatch288(0x120)。同一个
+主调度身份/period80/fine124/processed56，expected event58/tick80041，actual
+60/80201；coarse+160恰为2×80。groups57/last_old72，未发布future；G已发布后
+STATE。证明本轮是主调度预备游标前进后精确快照失效，不是两个RF事件完成，
+也不将无细分的旧G失败追认为相同已证原因。两端最终FAULT_RETIRED父/native/
+TXPD/buffer/队列及三个update held全部0；保留原专项/综合FAIL。
+两观察窗口各45s、无PCM源。115文件SHA与原/选UART、实际flash/sign、两role
+工具结果及开发review假设失败在publish-trace-hardware-20261114-r3；不是PCM/
+全参数/AUTO通过。下一只对已证发布前正常游标前进，在同一事务/目标/原期限内
+完整重取快照与复核；身份/period/几何/细相位异常、guard后变化、可能已发布均
+仍失败/安全退休。新增策略需独立模型/源码提交和实板，不放宽原检查。原高目标、
+STOP/安全/恢复/发现历史/全部M0～M5未完，scope16b2c50d保持。
+
 2026-11-14 原生发布前拒绝观测软件完成（goal ACTIVE，未改变失败策略）
 接续1b5a68a2第二笔STALE：EMPTY入口只给原period-arm/lease/scheduler比较及
 原native读回附加固定attempt/cursor值，分辨原首次/guard后比较，未新增硬件
