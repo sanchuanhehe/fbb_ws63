@@ -1,6 +1,6 @@
 import copy
 import unittest
-from empty_update_evidence import board,pair,HEADER,APPLIED,NATIVE,WIRE,decode_indication,progress,PROGRESS,WAIT,PARENT,END
+from empty_update_evidence import board,pair,HEADER,APPLIED,NATIVE,WIRE,decode_indication,progress,PROGRESS,WAIT,PARENT,END,ARBITER
 from test_parameter_evidence import packets,trace
 from pcm_profile import expected_wire
 
@@ -28,6 +28,24 @@ def fixture(role):
         data+=emit('IOB_UPDATE_APPLIED',APPLIED,q)+emit('IOB_UPDATE_NATIVE',NATIVE,n)+emit('IOB_UPDATE_WIRE',WIRE,w)
         old=new;origin=last+1
     return data,identity,expected_wire(100).hex()
+
+
+def receipt_fixture(role=0):
+    data,identity,wire=fixture(role)
+    emit=lambda tag,fields,q:('[AUDIOCTRL] '+tag+' '+' '.join(f'{k}={q[k]}' for k in fields)+'\r\n').encode()
+    for i,last in enumerate((20,45)):
+        q=dict(zip(PROGRESS,(3,i,i+1,10,15,6,0,6,0,0,0)))
+        data+=emit('IOB_UPDATE_PROGRESS',PROGRESS,q)
+        for phase in (0,1):
+            q={k:0 for k in PARENT};q.update(version=1,index=i,sequence=i+1,phase=phase,observed=1,
+                step=13,sampled_us=11+phase,parent=1,head=1,first_head=1,selected=1,first_revision=1,
+                expected='00'*10,selected_map='00'*10)
+            data+=emit('IOB_UPDATE_PARENT',PARENT,q)
+            q=dict(zip(END,(1,i,i+1,phase,1,2,i+1,last-1 if not phase else last+2,
+                last-2 if not phase else last+1,1,(800 if not phase else 950)+1000*i,0)))
+            data+=emit('IOB_UPDATE_END',END,q)
+        for step in range(10):data+=emit('IOB_UPDATE_WAIT',WAIT,dict(zip(WAIT,(1,i,i+1,step,0,0,0,0,0,0))))
+    return data,identity,wire
 
 
 class EmptyUpdates(unittest.TestCase):
@@ -113,26 +131,31 @@ class EmptyUpdates(unittest.TestCase):
         self.assertFalse(progress(raw.replace(b'IOB_UPDATE_PARENT',b'MISSING_PARENT',1))['complete'])
 
     def test_version3_requires_actual_end_receipt_after_programming(self):
-        data,identity,wire=fixture(0)
-        emit=lambda tag,fields,q:('[AUDIOCTRL] '+tag+' '+' '.join(f'{k}={q[k]}' for k in fields)+'\r\n').encode()
-        for i,last in enumerate((20,45)):
-            q=dict(zip(PROGRESS,(3,i,i+1,10,15,6,0,6,0,0,0)))
-            data+=emit('IOB_UPDATE_PROGRESS',PROGRESS,q)
-            for phase in (0,1):
-                q={k:0 for k in PARENT};q.update(version=1,index=i,sequence=i+1,phase=phase,observed=1,
-                    step=13,sampled_us=11+phase,parent=1,head=1,first_head=1,selected=1,first_revision=1,
-                    expected='00'*10,selected_map='00'*10)
-                data+=emit('IOB_UPDATE_PARENT',PARENT,q)
-                q=dict(zip(END,(1,i,i+1,phase,1,2,i+1,last-1 if not phase else last+2,
-                    last-2 if not phase else last+1,1,(800 if not phase else 950)+1000*i,0)))
-                data+=emit('IOB_UPDATE_END',END,q)
-            for step in range(10):data+=emit('IOB_UPDATE_WAIT',WAIT,dict(zip(WAIT,(1,i,i+1,step,0,0,0,0,0,0))))
+        data,identity,wire=receipt_fixture()
         self.assertTrue(board(data,identity,wire)['observation_pass'])
         for a,b in ((b'normal=1 captured_us=950',b'normal=1 captured_us=899'),
                     (b'next=22 event=21',b'next=21 event=20'),
                     (b'normal=1 captured_us=800',b'normal=1 captured_us=960'),
                     (b'phase=1 parent=1 installation=2 lease=1',b'phase=1 parent=1 installation=2 lease=2'),
                     (b'IOB_UPDATE_END',b'MISSING_END')):
+            self.assertFalse(board(data.replace(a,b,1),identity,wire)['observation_pass'])
+
+    def test_version4_finite_map_lease_is_not_open_or_transport_retirement(self):
+        def sample(role):
+            data,identity,wire=receipt_fixture(role)
+            data=data.replace(b'IOB_UPDATE_PROGRESS version=3',b'IOB_UPDATE_PROGRESS version=4')
+            for i in (0,1):
+                q={k:0 for k in ARBITER};q.update(version=1,index=i,sequence=i+1)
+                if not role:q.update(observed=1,parent=1,scope=1,procedure=i+2,serial=i+2,ended=1,
+                    deferred=1,restores=1,started_us=100+1000*i,deadline_us=5000+1000*i,released_us=980+1000*i)
+                data+=('[AUDIOCTRL] IOB_UPDATE_MAP_ARBITER '+' '.join(f'{k}={q[k]}' for k in ARBITER)+'\r\n').encode()
+            return data,identity,wire
+        for role in (0,1):self.assertTrue(board(*sample(role))['observation_pass'])
+        data,identity,wire=sample(0)
+        for a,b in ((b'held=0 ended=1',b'held=1 ended=1'),(b'ended=1 deferred=1',b'ended=2 deferred=1'),
+                    (b'deferred=1 restores=1',b'deferred=1 restores=0'),(b'released_us=980',b'released_us=949'),
+                    (b'queued_held=0',b'queued_held=1'),(b'scope=1 procedure=2',b'scope=2 procedure=2'),
+                    (b'IOB_UPDATE_MAP_ARBITER',b'MISSING_ARBITER')):
             self.assertFalse(board(data.replace(a,b,1),identity,wire)['observation_pass'])
 
     def test_indication_exact_length_reserved_and_30bit(self):

@@ -23,7 +23,7 @@ typedef struct {
     ws63_llcp_tx_token control_token;
     uint32_t control_sequence;
     uint16_t control_opcode;
-    uint8_t control_owned,control_acked,needs_parent_close;
+    uint8_t control_owned,control_acked,needs_parent_close,map_owned;
 } ws63_native_iob_update;
 
 /* Bind the initial schedule at native group0/revision1. Zero-init storage;
@@ -58,6 +58,8 @@ audio_result ws63_native_iob_update_resolve(void *,const audio_iob_wire *,uint32
  * New send requires live child guard before/after native allocation. */
 audio_result ws63_native_iob_update_send(void *,uint16_t,const audio_iob_wire *,uint32_t,uint64_t);
 audio_result ws63_native_iob_update_control_quiet(void *);
+/* End only the finite map lease after target handoff or cancellation barrier. */
+audio_result ws63_native_iob_update_map_retire(ws63_native_iob_update *);
 /* Called only from this parent's existing LLCP callback, not a second
  * consumer. RX carries procedure0; ACK uses the stored original token/owner
  * sequence. Opcode-only reject/UNKNOWN never becomes exact REJECT: ambiguous

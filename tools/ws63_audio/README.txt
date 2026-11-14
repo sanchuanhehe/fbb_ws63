@@ -5266,3 +5266,13 @@ The observer requires the same parent/installation/lease and a target-after-END
 receipt for positive v3 application. Legacy v1/v2 parsing stays separate; use
 archived/source-matching instruction audits for old firmware. Same read-only
 Python3 CLI, JSON stdout, no device operations or new dependencies.
+
+Empty-update PROGRESS v4 adds one fixed IOB_UPDATE_MAP_ARBITER per job. The same
+read-only empty_update_evidence.py command (Python3/stdlib, campaign input, JSON
+stdout; no device writes) checks G's publication-token ownership, finite native
+producer deferral and exactly-once restore after real target-END retirement.
+T observed0 means no local G-producer ownership, not proof of the peer. Missing,
+stale, saturated, bypassed, held or unrestored records cannot qualify a positive
+v4 installation. Legacy v1-v3 logs retain their original semantics. Build tools
+only build this default-OFF EMPTY profile; device campaigns still flash/reset
+only via their explicit existing commands. Details: native-update-install.md.

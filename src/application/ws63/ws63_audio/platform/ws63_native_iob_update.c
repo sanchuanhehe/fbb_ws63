@@ -158,7 +158,7 @@ audio_result ws63_native_iob_update_commit(ws63_native_iob_update *m,const audio
     if(!output_ok(m,o,sizeof(*o)))r=AUDIO_E_ARGUMENT;
     else if(!o->bound || o->ops.user!=m || o->generation!=m->generation || o->iso_epoch!=m->epoch ||
         o->crypto_epoch!=m->crypto_epoch || o->role!=m->channel->plan.config.role)r=AUDIO_E_STALE;
-    else if(o->active || m->control_owned || !o->finished)r=AUDIO_E_BUSY;
+    else if(o->active || m->control_owned || m->map_owned || !o->finished)r=AUDIO_E_BUSY;
     else if(o->result!=AUDIO_OK || o->negative || o->poisoned || o->needs_parent_close ||
         !o->applied || !o->armed || !o->sequence || !o->prepared_valid || !o->identity_floor_valid ||
         (!o->role && (!o->sent || !o->acked)) ||

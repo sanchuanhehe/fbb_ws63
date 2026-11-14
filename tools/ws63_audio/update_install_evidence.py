@@ -19,7 +19,7 @@ def linked(assembly):
             n=pending.pop()
             if n in seen:continue
             seen.add(n);new=calls(n);edges.update(new)
-            pending.extend(x for x in new if x in bodies and x.startswith(('install_','update_','sync_advance','parent_guard','end_receipt')))
+            pending.extend(x for x in new if x in bodies and x.startswith(('install_','update_','sync_advance','parent_guard','end_receipt','submit')))
         return edges
     requirements={
         'ws63_service_channel_poll':{'ws63_service_update_poll'},
@@ -33,7 +33,9 @@ def linked(assembly):
             'ws63_native_iob_period_arm','ws63_native_iob_period_read','ws63_native_iob_update_checkpoint'},
         'install_publication_guard':{'ws63_native_llcp_update_guard_observe','audio_radio_unproject','audio_iob_parent_measure'},
         'ws63_native_llcp_update_guard_observe':{'lm_gle_acb_fsm_find_srv','ws63_native_llcp_event_map','ws63_native_llcp_first_map_check'},
-        'install_retired':{'ws63_native_iob_schedule_release','ws63_native_iob_rx_drain_quiescent',
+        'ws63_native_iob_update_map_retire':{'ws63_native_llcp_update_map_release'},
+        'ws63_native_llcp_send_update_owned':{'first_map_ready','fsm_send_msg'},
+        'install_retired':{'ws63_native_iob_update_map_retire','ws63_native_llcp_update_map_read','ws63_native_iob_schedule_release','ws63_native_iob_rx_drain_quiescent',
             'ws63_native_iob_rx_epoch','ws63_native_iob_rx_drain_end','ws63_native_tx_drain_end'},
         'ws63_native_iob_event_leave':{'ws63_native_event_complete','end_receipt_capture'},
         'end_receipt_capture':{'ws63_native_event_check'},

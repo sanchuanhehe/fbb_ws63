@@ -508,3 +508,59 @@ map/update/pair gate均false。未继续角色交换/第二笔0x25/PCM。原失�
 producer请求，既有procedure不能被清除/重写。目标读回/资源交接后或安全取消
 后恢复原请求；原OPEN证据单独保留。故障/超时/父死亡/重复释放/令牌代次及
 终止控制必须能收尾；不新增私有wire、不固定全图、不永久关AFH、不延长期限。
+
+## 2026-11-14 有限UPDATE父map producer仲裁（接续b1299523，实板待验证）
+
+直接依据为9216的实际目标guard：G因新map FSM BUSY，T因冻结head2/实际head3
+STALE，即使T的目标窗口所选旧图字节相同。保留全部原guard，不把这一竞态解释为
+无线能力不足、map字节坏或PCM没有传通。本修改仅启用在默认OFF的EMPTY更新
+构建；不改变标准0x25/26报文、OPEN快照、PCM、缓存、r1/2ms、credit、无线时隙、
+lead或超时。它不是永久禁用AFH，也不宣称全参数更新/AUTO完成。
+
+发布和所有权：G的真实IND提交在原IRQ publication fence内，先复核父连接FSM及
+可信settled map；分配消息、最终guard后再复核一次。BUSY不消耗token/serial或
+发布消息。通过后在同一临界区、原fsm_send_msg之前取得独立update_map记录，
+绑定parent generation/scope/procedure/serial和原始deadline。OPEN的open_map
+证据不复用、不覆盖。T的REQ不取得G producer仲裁。
+
+原生producer仍经过已核实的OPEN请求入口及同一资格检查，Controller任务可与
+Host owner不同；只保存新请求到原生有限队列，容量20前拒绝并故障，不能触发
+原队列的淘汰行为。已有map/connection procedure必须自然完成后才可发布IND，
+不清FSM、不改timeline、不猜effective instant。持有期间若仍观测到MAP_QUEUED，
+记录bypass并故障，不能带歧义继续。终止控制0x1e不经该扩展提交入口，不被禁用。
+
+LLCP ACK/transport释放与map租约释放分开。全局control_idle仍BUSY；更新owner
+只可用精确原token核对自身租约。正常完成在真实目标program/读回、目标后normal
+END、TX/RX/scheduler退休之后，恢复原请求一次，再交接plan/origin。没有新堆、
+轮询循环或PCM队列。重复精确释放幂等；旧token/代次不能释放新租约。预ARM失败
+也必须释放map租约：core.negative才表示失败/取消，cancel_requested仅表示曾
+调用底层armed取消，不能用后者漏掉尚未ARM的出口。
+
+取消与故障：控制消息仍被底层引用时不能归还map租约。到原deadline则保留故障
+和所有权，等待原父销毁/真实引用消失，不延长期限。父死亡时记录ended2，必须
+确认event/LM都已消失才允许结束本地所有权；不通过已释放LM恢复消息。恢复队列
+失败、bypass或饱和仍保留FAIL。接收/发送数据资源有独立原退休证明，map lease
+结束本身不证明TX安全退休、空口结果或应用接收。
+
+progress v4每个固定job多一条IOB_UPDATE_MAP_ARBITER，仅在原任务退休出口
+输出。G成功必须有精确token、held0/ended1/fault0、queued_held0、无饱和及
+start→program→目标后END→release→completed<deadline链；有deferred则恰好
+restore一次。T observed0只是本端不拥有G producer，不能证明对端租约。v1～v3
+历史UART及原FAIL仍按对应版本解析；新v4缺行、错代次/次序、未恢复或证据溢出
+不得通过。原installation/map/资源门禁保持独立，不因观察完整就改为成功。
+
+新增真实LLCP边界模型覆盖：已有connection/map FSM、分配后新map、无publication
+副作用、ACK与map租约分离、Controller异任务保存、初始OPEN证据不变、队列满
+不淘汰、bypass、超时/父死亡/LM滞留、旧token、精确重复释放及T的0x25不持有G
+仲裁。installer增加预ARM取消对账；工具增加v4正反例及实际指令路由要求。
+主机模型不是原厂队列硬件、真实map时序或长期恢复证明。先完成软件冻结验证与
+本地提交，再在已经FAULT_RETIRED的两板安全边界进行新候选空ISO判别。
+
+最终r3软件封存：526/527真实池ASan+UBSan、907工具及四SDK/355输入通过，
+update-map-software-20261114-r3的10090文件SHA索引独立验证通过。r1/r2虽模型/
+构建通过，但默认判断顺序/入口代码生成不同，不能复用旧镜像硬件证据，比较结果
+保留；r3原默认判断顺序/入口复原，两ISO原raw/sign/app及ALLOC运行布局同9216，
+完整ELF严格仍false。音频静态SRAM101390/RW101362B，比9216新增584B元数据，
+非SRAM代码/只读164677B。所选OPEN2848B不是整体峰值或IRQ/ROM/EM预算。
+本阶段仅软件，不把旧default实板或本模型当新有限仲裁成功。下步同源候选G301
+空ISO；通过后交换角色，保留全部失败，完整更新/PCM/AUTO/M0～M5仍未完成。

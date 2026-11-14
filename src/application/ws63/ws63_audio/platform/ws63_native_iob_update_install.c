@@ -20,6 +20,23 @@ static audio_result install_observe(ws63_iob_update_install *m,unsigned step,uin
     return r;
 }
 static ws63_iob_update_install *install_instance(void *p) { return p; }
+static audio_result install_map_retire(ws63_iob_update_install *m)
+{
+    audio_result r=ws63_native_iob_update_map_retire(&m->select);
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+    if(r==AUDIO_OK && !m->select.channel->plan.config.role &&
+       m->select.control_sequence==m->core.sequence && m->select.control_opcode==AUDIO_IOB_UPDATE_IND) {
+        m->progress.map_result=ws63_native_llcp_update_map_read(m->select.channel->acb,m->select.generation,&m->progress.map_control);
+        const ws63_open_map_status *o=&m->progress.map_control;const ws63_llcp_tx_token *t=&m->select.control_token;
+        if(m->progress.map_result==AUDIO_OK && (o->scope!=t->scope || o->procedure!=t->procedure || o->serial!=t->serial))
+            m->progress.map_result=AUDIO_E_STALE;
+        m->progress.map_observed=(uint8_t)(m->progress.map_result==AUDIO_OK);
+        if(!m->core.negative && !m->cancelling && (m->progress.map_result!=AUDIO_OK || o->held || o->ended!=1 || o->fault || o->saturated || o->map_queued_held))
+            r=m->progress.map_result?m->progress.map_result:AUDIO_E_DATA;
+    }
+#endif
+    return r;
+}
 static audio_result install_control_quiet(void *p)
 {
     ws63_iob_update_install *m=install_instance(p);
@@ -30,6 +47,7 @@ static audio_result install_control_quiet(void *p)
     }
     uint64_t entered=uapi_tcxo_get_us();
     audio_result r=ws63_native_iob_update_control_quiet(&m->select);
+    if(r==AUDIO_OK && m->core.negative && (!m->core.armed || m->cancelling))r=install_map_retire(m);
     return install_observe(m,WS63_UPDATE_CONTROL_QUIET,entered,r);
 }
 static audio_result install_live(ws63_iob_update_install *m)
@@ -299,6 +317,9 @@ static audio_result install_retired(void *p,uint32_t revision)
     if(r==AUDIO_OK && m->tx_held) {
         r=ws63_native_tx_drain_end(&m->tx,0);
         if(r==AUDIO_OK)m->tx_held=0;
+    }
+    if(r==AUDIO_OK) {
+        m->select.busy=0;r=install_map_retire(m);m->select.busy=1;
     }
     if(r==AUDIO_OK && !m->cancelling) {
         ws63_native_channel *c=m->select.channel;

@@ -55,6 +55,15 @@ audio_result ws63_native_llcp_release_owned(uint16_t acb,const ws63_llcp_tx_toke
 /* Only the owning service task after real native child LINK_READY. Transport
  * release alone does not end the OPEN/map-procedure arbitration. */
 audio_result ws63_native_llcp_open_map_release(uint16_t acb,const ws63_llcp_tx_token *);
+/* Isolated update backend: G's real guarded IND atomically holds a SEPARATE
+ * finite map-producer arbiter. Existing map must first settle; new requests
+ * use the pinned native save/restore queue, not disabled AFH/private wire.
+ * idle admits only this exact map token while requiring the transport quiet.
+ * release ends ONLY map arbitration, not child/EM/media resources. Caller must
+ * prove target handoff or invalidate publication for cancellation first. */
+audio_result ws63_native_llcp_update_map_idle(uint16_t,uint32_t,const ws63_llcp_tx_token *);
+audio_result ws63_native_llcp_update_map_release(uint16_t,const ws63_llcp_tx_token *);
+audio_result ws63_native_llcp_update_map_read(uint16_t,uint32_t,ws63_open_map_status *);
 /* Borrowed callback occurrence snapshot copied to caller. Only inside that
  * binding's callback. ACK token comes from publication/actual ACK, never the
  * current application sequence. Reject candidate was copied at native RX

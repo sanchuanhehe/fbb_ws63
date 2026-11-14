@@ -26,6 +26,9 @@ typedef struct {
     ws63_update_wait_record wait[WS63_UPDATE_WAIT_COUNT];
     ws63_iob_identity_receipt ended[2];
     ws63_parent_guard_trace parent[2]; /* last original guard call in each phase */
+    ws63_open_map_status map_control;
+    audio_result map_result;
+    uint8_t map_observed;
     uint64_t armed_us;
     /* 1 identity,2 resources,3 post-resource identity,4 parent/map,
      * 5 parent budget,6 passed. One retained last call per phase0/1. */

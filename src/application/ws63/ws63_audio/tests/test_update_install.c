@@ -24,6 +24,7 @@ static ws63_iob_schedule_position cursor;
 static ws63_native_schedule_view view;
 static ws63_native_schedule_request request;
 static ws63_iob_period_status programmed;
+static ws63_open_map_status map_model;
 static ws63_iob_period_guard program_guard;
 static void *program_user;
 static uint64_t now=1000000,rx_base;
@@ -167,7 +168,13 @@ audio_result ws63_native_channel_close(ws63_native_channel *c,uint32_t e,uint8_t
 audio_result ws63_native_iob_update_send(void *p,uint16_t op,const audio_iob_wire *w,uint32_t sequence,uint64_t deadline)
 {
     ws63_native_iob_update *s=p;assert(s==&m.select && !s->control_owned && op==(!role?0x26:0x25) && deadline>now && w->tag==m.core.tag);
-    s->control_sequence=sequence;s->control_opcode=op;s->control_owned=1;s->control_acked=0;return AUDIO_OK;
+    s->control_sequence=sequence;s->control_opcode=op;s->control_owned=1;s->control_acked=0;
+    s->control_token=(ws63_llcp_tx_token){9,7,sequence,sequence};
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+    if(!role){s->map_owned=1;map_model=(ws63_open_map_status){.generation=9,.scope=7,.procedure=sequence,
+        .serial=sequence,.started_us=now,.deadline_us=deadline,.held=1};}
+#endif
+    return AUDIO_OK;
 }
 audio_result ws63_native_iob_update_control_quiet(void *p)
 {
@@ -175,6 +182,14 @@ audio_result ws63_native_iob_update_control_quiet(void *p)
     if(s->control_owned && !s->control_acked)return AUDIO_E_BUSY;
     s->control_owned=0;return AUDIO_OK;
 }
+audio_result ws63_native_iob_update_map_retire(ws63_native_iob_update *sel)
+{
+    assert(sel==&m.select && !sel->control_owned);
+    if(sel->map_owned){sel->map_owned=0;map_model.held=0;map_model.ended=1;map_model.released_us=now;}
+    return AUDIO_OK;
+}
+audio_result ws63_native_llcp_update_map_read(uint16_t acb,uint32_t generation,ws63_open_map_status *out)
+{ assert(acb==1 && generation==9);*out=map_model;return AUDIO_OK; }
 static audio_iob_wire original(void)
 {
     return (audio_iob_wire){.set_id=2,.group_id=3,.instant=20,.slot=4,.group_interval=80,.event_interval=46,.events=1,
@@ -193,7 +208,7 @@ static void setup(unsigned side,uint64_t next)
 #ifdef WS63_TEST_UPDATE_FRONTEND
     memset(&service,0,sizeof(service));
 #endif
-    memset(&m,0,sizeof(m));memset(&label_owner,0,sizeof(label_owner));role=side;irq=0;task=15;now=1000000;
+    memset(&m,0,sizeof(m));memset(&map_model,0,sizeof(map_model));memset(&label_owner,0,sizeof(label_owner));role=side;irq=0;task=15;now=1000000;
     epoch=rx_sequence=schedule_sequence=0;rx_held=tx_held=schedule_held=published=queue_pending=native_destroyed=end_seen=close_calls=program_calls=0;
     resource_bad=map_bad=translate_bad=guard_mutation=prefix_boundary=0;blocked_step=-1;memset(guard_calls,0,sizeof(guard_calls));
     channel=(ws63_native_channel){.state=WS63_CHANNEL_LINK_READY,.task=15,.generation=9,.epoch=7,.acb=1,.handle=4,.owned=1,.wire=original()};
@@ -272,6 +287,23 @@ static void normal(unsigned side,uint64_t next)
 }
 static void cancellations(void)
 {
+    /* Actual IND ownership can precede media arm. Cancellation must end the
+     * separate map lease too, even when core never calls retired(). */
+    setup(0,10);m.select.phase_ticks=1;
+    ++now;assert(audio_iob_update_request(&m.core,9,7,4,now,now+1000000u)==AUDIO_OK);
+    poll_busy();poll_busy();assert(m.select.control_owned && !m.core.armed);
+    assert(audio_iob_update_on_event(&m.core,9,7,m.core.sequence,AUDIO_UPDATE_TX_ACK,0x26,NULL,++now,m.core.deadline_us)==AUDIO_OK);
+    m.select.control_acked=1;
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+    assert(m.select.map_owned);
+#endif
+    assert(audio_iob_update_cancel(&m.core,AUDIO_E_CANCELLED)==AUDIO_OK);
+    for(unsigned step=0;step<10 && m.core.active;step++) {
+        audio_result r=audio_iob_update_poll(&m.core,++now,1);assert(r==AUDIO_OK || r==AUDIO_E_BUSY);
+    }
+    assert(!m.core.active && m.core.finished && !m.select.map_owned && !m.select.control_owned &&
+        !rx_held && !tx_held && !schedule_held && !published);
+
     setup(0,10);start(4,1);queue_pending=1;poll_busy();assert(!published);
     assert(audio_iob_update_cancel(&m.core,AUDIO_E_CANCELLED)==AUDIO_OK);poll_busy();poll_busy();assert(rx_held && !m.core.finished && !close_calls);
     queue_pending=0;assert(audio_iob_update_poll(&m.core,++now,1)==AUDIO_OK && !rx_held && !schedule_held && m.core.needs_parent_close);

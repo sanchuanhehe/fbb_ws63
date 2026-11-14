@@ -35,6 +35,9 @@ audio_result ws63_native_iob_update_send(void *user,uint16_t op,const audio_iob_
     if(r==AUDIO_OK) {
         m->control_token=token;m->control_sequence=sequence;m->control_opcode=op;
         m->control_owned=1;m->control_acked=0;
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+        if(op==AUDIO_IOB_UPDATE_IND && !m->channel->plan.config.role)m->map_owned=1;
+#endif
     }
     m->busy=0;return r;
 }
@@ -48,11 +51,30 @@ audio_result ws63_native_iob_update_control_quiet(void *user)
         if(r==AUDIO_OK)m->control_owned=0;
     }
     if(r==AUDIO_OK) {
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+        r=ws63_native_llcp_update_map_idle(m->channel->acb,m->generation,m->map_owned?&m->control_token:NULL);
+#else
         r=ws63_native_llcp_control_idle(m->channel->acb,m->generation);
+#endif
         if(r==AUDIO_E_STATE && ws63_native_llcp_quiescent(m->channel->acb,m->generation)==AUDIO_OK)r=AUDIO_OK;
     }
     m->busy=0;return r;
 }
+audio_result ws63_native_iob_update_map_retire(ws63_native_iob_update *m)
+{
+    audio_result r=ws63_iob_update_enter(m);if(r!=AUDIO_OK)return r;
+    r=identity(m);
+    if(r==AUDIO_OK && m->map_owned) {
+        if(m->control_owned)r=AUDIO_E_BUSY;
+        else {
+            r=ws63_native_llcp_update_map_release(m->channel->acb,&m->control_token);
+            if(r==AUDIO_E_STATE && ws63_native_llcp_quiescent(m->channel->acb,m->generation)==AUDIO_OK)r=AUDIO_OK;
+            if(r==AUDIO_OK)m->map_owned=0;
+        }
+    }
+    m->busy=0;return r;
+}
+
 audio_result ws63_native_iob_update_control_event(ws63_native_iob_update *m,audio_iob_update_owner *owner,
     uint32_t generation,ws63_llcp_event event,uint16_t op,const audio_iob_wire *w,audio_result result,
     uint64_t now,uint64_t deadline)

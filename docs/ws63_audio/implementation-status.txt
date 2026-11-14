@@ -1,3 +1,20 @@
+2026-11-14 有限UPDATE父map producer仲裁软件完成（goal ACTIVE，实板待验证）
+接续b1299523的真实G mapFSM/T frozen-head竞态：仅EMPTY隔离入口在正常G IND
+发布的原子边界取得独立精确token map租约，等待已有procedure正常settled，只
+延后新的原生producer请求；目标后normal END及资源交接/安全取消后恢复一次。
+原OPEN快照、父身份/map/安全/资源检查与wire/PCM/缓存/r1/2ms/credit/lead不改。
+预ARM失败也释放租约；超时保留所有权到真实父销毁，旧token不可释放新租约。
+最终526/527真实池ASan+UBSan模型、907工具、四SDK/355同源输入及10090文件
+索引通过；软件证据update-map-software-20261114-r3/{review,index,verification,
+release-binding}.json。r1/r2改变默认代码生成的非等价记录保留，r3保持原默认
+判断顺序与入口；两ISO部署包/ALLOC运行布局同9216，完整ELF严格仍false。
+新增584B音频静态SRAM，总101390/RW101362B，非SRAM代码/只读164677B；所选
+OPEN静态路径2848B仍非全栈峰值/IRQ/整机RAM/EM上界。v4任务退休记录仲裁证据，
+不改原安装/资源判据。下一在已证明FAULT_RETIRED安全边界测试G301，再按真实
+结果决定角色交换；不同时混入PCM或改时序。全参数/流中媒体轴/AUTO、STOP后续、
+配对历史/通用发现、高带宽双向加密/校准低时延/安全/恢复/M5继续未完，范围
+16b2c50d不重复重建，不以本软件通过关闭goal。详native-update-install.md。
+
 2026-11-14 实际IND仍FAIL：11ab两端READY/tag0及tag1交换，G收到0x26原生ACK，
 但目标event32最终PERIOD检查BUSY，T quiet cursor33/view36已晚于目标，未verified。
 只读元数据确认两端更新/core/control/资源已故障退休，G UART缺失来自故障输出口。

@@ -28,7 +28,7 @@ static audio_result update_bad(ws63_service_channel *s,audio_result r)
 int ws63_service_update_quiet(const ws63_service_channel *s)
 {
     const ws63_service_update *u=&s->update;const ws63_iob_update_install *m=&u->install;
-    return !m->core.active && !m->core.finished && !m->select.control_owned &&
+    return !m->core.active && !m->core.finished && !m->select.control_owned && !m->select.map_owned &&
         !m->rx_held && !m->tx_held && !m->schedule_held && !m->published && !u->deferred.valid;
 }
 static audio_result update_radio_read(ws63_service_channel *s,uint32_t *valid)
@@ -213,8 +213,12 @@ audio_result ws63_service_update_report(ws63_service_channel *s)
             v->before.position.tx_counter,v->after.position.tx_counter,v->before.rx_base,v->after.rx_base,n->map_revision,n->map_effective,n->map_verified,v->map.span_us);
         update_bytes(n->sed_map,10);osal_printk(" irq=0\r\n");
         const ws63_update_progress *d=&v->progress;
-        osal_printk("[AUDIOCTRL] IOB_UPDATE_PROGRESS version=3 index=%u sequence=%u armed_us=%llu native_checkpoint=%u guard0=%u result0=%d guard1=%u result1=%d saturated=%u irq=0\r\n",
+        osal_printk("[AUDIOCTRL] IOB_UPDATE_PROGRESS version=4 index=%u sequence=%u armed_us=%llu native_checkpoint=%u guard0=%u result0=%d guard1=%u result1=%d saturated=%u irq=0\r\n",
             i,v->result.sequence,d->armed_us,n->checkpoint,d->guard_checkpoint[0],d->guard_result[0],d->guard_checkpoint[1],d->guard_result[1],d->saturated);
+        const ws63_open_map_status *arb=&d->map_control;
+        osal_printk("[AUDIOCTRL] IOB_UPDATE_MAP_ARBITER version=1 index=%u sequence=%u observed=%u result=%d parent=%u scope=%u procedure=%u serial=%u held=%u ended=%u deferred=%u restores=%u fault=%d started_us=%llu deadline_us=%llu released_us=%llu queued_held=%u saturated=%u irq=0\r\n",
+            i,v->result.sequence,d->map_observed,d->map_result,arb->generation,arb->scope,arb->procedure,arb->serial,
+            arb->held,arb->ended,arb->deferred,arb->restores,arb->fault,arb->started_us,arb->deadline_us,arb->released_us,arb->map_queued_held,arb->saturated);
         for(unsigned phase=0;phase<2;phase++) {
             const ws63_iob_identity_receipt *e=&d->ended[phase];
             osal_printk("[AUDIOCTRL] IOB_UPDATE_END version=1 index=%u sequence=%u phase=%u parent=%u installation=%u lease=%u next=%llu event=%u normal=%u captured_us=%llu irq=0\r\n",
