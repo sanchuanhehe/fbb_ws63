@@ -742,3 +742,44 @@ ELF/ALLOC布局确与8872相同；审计初版驱动错误比较同一路径，�
 新增400B固定元数据，音频静态SRAM102174/RW102146B，非SRAM代码/只读
 167377B；OPEN所选2848B不当全栈/IRQ/EM/整机RAM界。新策略尚未实板，不
 扩大为全参数/PCM/AUTO能力；下一安全退休边界的同源两角色结果另行报告。
+
+## 2026-11-14 2997两角色及有界重复：raw54原比较竞争
+
+control-cursor-retry-positive-g301/g305各一轮、随后相同G305最多3次无重烧复测，
+第二次重复失败即按约定停止。共4个45s观察窗口，无PCM源。前3轮正常map/
+first-eight/event-retirement/update专项均true，共6笔配对phase更新、12次本地
+program/readback/commit和新事件接收观察；原whole-control计数/parent子串门禁
+全部FAIL保留。第四轮首笔失败，第二笔未执行。没有把观察窗口算成PCM时长，
+没有输出第三方/安全/全参数/AUTO或长期验收通过。
+
+全部v6 count0，首拒绝记录全未观察，所以新0x120重取路径仍只有真实组件
+模型覆盖，没有实板触发证明。两角色普通成功不能代替该分支验收。
+
+第四轮原始失败定位：control-cursor-retry-repeat-g305-20261114-r2的G305，
+index0/sequence1，period-arm9、publication7、future3/result STALE、seen1、
+retained0，mismatch1024=0x400。原expected/current的primary event17/tick49780、
+period80/fine0、duration5750/5750及pending0和身份均相同，仅raw processed
+14→15；groups16/last_old30/request event31/tick50901。未到parent guard，也未
+发布future。当前严格0x120策略明确不允许processed变化，故原错误继续上报。
+T301本地已发布，因配对失败最终STATE，不能计单边通过或回退成功。
+
+两端actual FAULT_RETIRED native_retired1、parent_alive/native/TXPD/buffers/
+队列与三个update held全0；原map/event/update/boundary_safe失败不更名，独立
+资源缺席只用于后续已授权诊断复位边界。没有将safe retirement当正常RELEASE
+成功或空口确认。最后两板均停在故障退休/父缺席，无仍运行的构建/采集。
+
+复核现有abi-iob-scheduler-pending-20261113-r1/manifest.json中的原ROM/ELF
+输入SHA均匹配。ROM139ed6..139eec的es_set_processed_sn读取node24、cfg54，
+经模16差值条件才把node SN写到cfg54；evt_prog_program_eeq的0x14eb70调用它，
+之后0x14eb9c调用es_set_cbk_param。直接证据只支持这是原生程序准备时的raw
+记账，不能证明RF/ACK或normal END。该记录不是Hi3322位号/单位推测。完整
+片段/命令/哈希在本轮raw54-reference.json中，保留静态与实板的不同证据类型。
+
+183文件索引cursor-retry-hardware-20261114-r1/{review,index,verification}.json
+覆盖原/选UART、两角色真实flash及后续同部署reset继承、四轮原工具输出、源
+sign/ELF与raw54参考。source2997和本阶段文档commit另存release-binding。
+下一必须在原精确比较STALE/retained0的边界，针对已证raw54正常前进给出窄化
+准入/反例和同目标/原期限/私有node身份冻结；不能从same()删processed或让
+任何STALE重试。已完成的普通两角色观察不重做成长期前置，随后继续流中PCM
+fence与绝对轴、全参数实际program/readback/AUTO，以及STOP、安全、恢复、
+发现历史及高配置/M5未完成项。本轮不提前发布任何新PCM能力。

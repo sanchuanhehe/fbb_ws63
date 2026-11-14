@@ -1,3 +1,23 @@
+2026-11-14 2997有限重取候选实板与有界复测终态（goal ACTIVE）
+两角色首轮加相同G305有界复测共4个45s空ISO窗口：前三轮map/事件退休/update
+专项true，合计6笔配对正常phase更新、12次本地实际安装/readback/origin交接；
+第四轮首笔失败后停止，未执行第三次重复。原综合control全保留FAIL。没有PCM
+源/正式PCM载荷时长，不能算持续音频/全参数/AUTO/安全/时延或M5通过。
+所有重取count均0，因此0x120新分支本轮仅模型通过，实板未触发，不能宣布旧
+STALE已修复。第四轮G305的原首次精确比较捕获另一条原生raw54竞争：event17/
+tick49780/period80/fine0/几何/pending/身份相同，processed14→15，mismatch
+0x400、groups16/last_old30、retained0。当前严格0x120策略正确拒绝；对端本地
+已发布后STATE，两端最终FAULT_RETIRED父/native/TXPD/buffer/队列与update
+held全0。183文件SHA在cursor-retry-hardware-20261114-r1，包含原FAIL、真实
+烧录/继承同源复位、四轮UART和独立分析。后续有授权诊断复位资源边界已证明，
+原boundary_safe/update gate失败结果不改。
+独立复核原manifest输入ROM/ELF哈希及139ed6..139eec条件写cfg54，program_eeq
+在构造callback前调用；raw54是原调度记账，不是RF/ACK/END/应用交付。下一基于
+该本机证据补原事务对raw54正常前进的窄化重取准入/反例，保持原精确比较、目标/
+期限/资源检查，不能简单删除processed字段或放宽全部STALE。完成后接流中PCM
+资源与绝对轴fence、全参数实际安装/AUTO，同时保留STOP等当前未完成项，不再
+以无界重复空ISO代替主线推进。高目标与scope16b2c50d、M0～M5均不缩减。
+
 2026-11-14 已证无publication游标竞争的原目标重取软件完成（goal ACTIVE）
 依据1fc9f60b真实T301/mismatch0x120，EMPTY调用方只在原首次比较的合格正常主
 游标前进且retained0时，保留事务/原目标/lease/deadline，下一正常Host poll完整
