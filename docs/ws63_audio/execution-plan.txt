@@ -4293,3 +4293,11 @@ index.json及index-format-failure-r1.json保留；r2仅修正索引schema，未�
 见release-binding.json。9普通配置部署bin/sign/pkg及ALLOC布局相同，但严格
 ELF/PT_LOAD false完整保留；这不是新硬件执行。静态SRAM/OPEN与前版相同。
 新源码慢消费双角色尚未执行，安全恢复producer fence/高目标/AUTO及M0～M5仍未完成。
+
+2026-11-15 c8da慢消费两板交换已终态：受控试验通过，正常DRAIN/原控制总FAIL
+不改。25尾帧逐次=4超界返回+21本地取消；正常重启/通道保留/RELEASE/资源安全
+通过。792正式/771消费含4迟返回、39补零、native full4/error1及未逐帧归因保留。
+864RXPD全free、844副本全return、865TX全安全退休UNCONFIRMED/credit归还；非
+无线质量、ACK或M5完成。99SHA硬件索引stop-trace-key-hardware-20261115-r1，
+实际源时长/固件哈希/命令/限制见stop-tail-policy.md。node2慢回调/2s操作FAULT/
+安全恢复与原全部M0～M5未覆盖项继续推进，单对单范围和高stereo加密/AUTO目标不改。

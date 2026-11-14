@@ -624,3 +624,60 @@ getter改为同时核对当前单调operation token，接受新操作后永久�
 见release-binding.json。9普通配置部署bin/sign/pkg及ALLOC布局相同，但严格
 ELF/PT_LOAD false完整保留；这不是新硬件执行。静态SRAM/OPEN与前版相同。
 新源码慢消费双角色尚未执行，安全恢复producer fence/高目标/AUTO及M0～M5仍未完成。
+
+## 2026-11-15 c8da37b8 慢消费交换板号：受控结果与质量严格分报
+
+新源码两轮control-stop-trace-key-slow320-g{301,305}-20261115-r1均已终态。
+每轮两端两段真实START/STOP，在两段之间不复位、不RELEASE；终段才RELEASE。
+实际live map、正常协议/通道复用、native/public资源及credit检查通过。两份原
+control-result、原stop_tail观察均FAIL，保留；独立语义2的controlled_trial_pass
+通过、normal_drain_pass=false，不能改称正常按时DRAIN或质量通过。
+
+目标始终应用node1/G：两块物理板各注入两次，实际task延迟129272～130085us，
+没有把120000us请求值当作实际值或纯CPU耗时。25个已交付尾帧逐条关联原代次、
+STOP token、SDU序号、绝对计划due及实际决策：4个已借用回调超界返回(reason4)，
+21个原100ms drain-limit取消(reason3)，0尾帧过期；每个STOP原首失败seen=N、
+overflow=N−1及result−8保留。已经返回的4帧虽进入consumed统计，不能计按时消费。
+对端4个STOP均eligible0，明确nonempty_control_tail_exercised=false；非空正常
+尾帧对照为前驱2aa的39/39，不能把空集合充当该覆盖。
+
+两轮正式有效回调792、消费771（含上述4次迟返回）、回调后取消21；内容/重复/ISR
+错误0，补零39。TX865全安全退休UNCONFIRMED，非空口确认。原生RX offered864、
+freed864，其中copied844、STOP blocked16、full4；844副本全return，52次服务STOP
+取消，792正式，即864=16+4+52+792、792=771+21。原生错误1和TX→RX入队之前差额
+继续UNKNOWN，不能用计数相近逐帧定因。39补零未在本轮全部逐帧结案，不归为39
+次无线丢失，也不扩大原生队列。Host有限水位最高3400/8192B、overflow0，不是
+所有加密/异常/IRQ路径的栈上界。
+
+真实源首末：node1四段989475～989723us、首帧至源关闭999376～999624us；node2
+四段1130019～1189510us、首帧至源关闭1139808～1199595us。远端等待STOP时源
+仍运行，不能宣称每段精确1秒，更不能把每轮45秒观察窗算持续PCM时长。
+时间差仅使用同一板TCXO；未做跨板校准或逻辑分析仪E2E，不能据此判30/100ms
+端到端门槛。此为100ms本地tail TIMEOUT，不是2秒整个操作超时FAULT的硬件覆盖。
+
+实板原UART、构建/烧录/reset命令、软件manifest引用、完整结果及独立逐帧校验见
+artifacts/ws63-audio/stop-trace-key-hardware-20261115-r1/summary.json和index.json
+（99项SHA）；固件源码c8da37b8ca3f900c488cd5cab3c9fd36915b795b，文档发布提交见
+同目录release-binding.json。固件签名镜像如下，ELF/map/原始bin在同目录构建manifest：
+
+| 应用节点 | 构建路径（artifacts/ws63-audio下） | sign.bin SHA-256 |
+| --- | --- | --- |
+| 1 | build-stop-trace-key-slow320-node1-20261115-r1 | `70e96bf9f5a7277293dc71e9986f1796cda7b33663a6dc75a208d10fe1f9042e` |
+| 2 | build-stop-trace-key-slow320-node2-20261115-r1 | `fc5f5fdcc55bb8ff9be823e81f812a7538f03b6f736d9cdae59008d2daabad52` |
+
+只读复现（不访问设备）：
+```sh
+python3 tools/ws63_audio/stop_slow_evidence.py artifacts/ws63-audio/control-stop-trace-key-slow320-g301-20261115-r1
+python3 tools/ws63_audio/stop_slow_evidence.py artifacts/ws63-audio/control-stop-trace-key-slow320-g305-20261115-r1
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/stop-trace-key-hardware-20261115-r1/index.json
+```
+重新构建用README原baseline参数加 `--pcm-stop-sink-node 1`，
+精确argv见两构建manifest.driver_command；烧录/复位/采集argv见各receipt.flash/
+capture.command及保存driver.py。重做须新输出目录、核对设备及安全退休边界，不能
+覆盖旧证据。两板目前完成RELEASE、资源静止，无活动采集；不为整理再次复位。
+
+未覆盖：node2/T实际慢回调、远端STOP时仍有尾帧的慢消费组合、2秒操作超时仍
+引用的硬件故障、断链/远端复位/安全异常恢复、加密慢消费及完整普通SLE。旧键
+START后故障失效目前是实际core主机反例/修复，不能称已注入硬件故障。原补零
+逐帧归因、窗口/漂移/播放预算、0x25/26真实更新/AUTO、高配置立体声加密/低时延、
+发现/配对历史持久化、第三方及长测门槛继续未完成，范围16b2c50d和goal ACTIVE。
