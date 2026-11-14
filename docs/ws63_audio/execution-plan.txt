@@ -3825,3 +3825,8 @@ T quiet延后；不调lead/cache/r1/2ms/credit/时隙。首次OPEN plan独立留
 native-update-install.md及initial-plan-software-20261114-r2；仍待真实更新验证。新等待观测不是AUTO或
 安装通过；未取得真实两角色安装/退休及PCM证据的边界继续未完成，范围16b2c50d
 不变，STOP尾调度优先项和标准发现/配对历史等不因该诊断删除。
+
+最新实际边界a959：G301/T305隔离空ISO更新在真实START父连接/map guard失败，
+G BUSY/T STALE，未安装、未交换更新角色、未新增PCM结果。实际资源静止但原总
+门禁仍FAIL。接续固定见证确定guard内部返回点，再有限仲裁正常更新与父map；
+不靠关AFH/换缓存/改lead规避。见native-update-install.md及hardware-r1索引。

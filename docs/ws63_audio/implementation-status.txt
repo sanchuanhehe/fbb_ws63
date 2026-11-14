@@ -767,3 +767,12 @@ a135后另修首次OPEN历史身份：EMPTY在真实start_into成功/retained后
 不得回退或放宽原首事件检查。两新模型和Python反例验证，最终软件/构建/哈希见
 initial-plan-software-20261114-r2。首版模型编译缺flag及默认包变动false均保留，
 修正默认实现后另存r2；尚未新增硬件安装/PCM/AUTO通过，goal保持ACTIVE。
+
+a9599299同源G301/T305空ISO已执行一轮、真实FAIL：两端正常IND/ACK并发布目标，
+event34均在父连接/map guard失败（G BUSY -4、T STALE -7），不是新参数安装成功。
+新诊断两板完整，configured/verified0；父guard内部具体谓词仍UNKNOWN。T本轮
+未重现旧“目标前已错过”的症状，不据此宣称旧等待修复。真实FAULT_RETIRED及
+三held归零，原control/map/update/pair gate仍false；单列安全故障重烧边界，
+不改为正常RELEASE通过。62文件独立索引initial-plan-hardware-20261114-r1。
+未继续角色交换/第二笔0x25/PCM，先补父guard内部身份/FSM及有限map仲裁，保留
+STOP尾调度、D1/D2、配对历史、高配置加密PCM/AUTO及全部M0～M5未完成项。

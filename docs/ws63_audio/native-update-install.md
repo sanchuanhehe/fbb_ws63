@@ -312,3 +312,52 @@ SDK（默认空ISO/启用更新各两板）通过，355同源输入。两默认�
 构建结果或重复原硬件验证。新启用分支尚未实板，源码提交在release-binding。
 静态音频SRAM99798B/RW99770B，较a135增加200B；非SRAM代码/只读160735B，所选
 OPEN路径2848B，仍非全栈峰值/整机RAM或ISR开销界。没有稳态堆申请或新的媒体池。
+
+## 2026-11-14 a959实际两板判别：父连接/map guard失败
+
+同源a9599299仅执行一次G301/T305空ISO更新；先核对主机活动进程，无其他硬件
+实验，按上一11ab已证故障退休边界重烧，两端sign SHA与已校验manifest/flash
+metadata一致。原capture为control-initial-plan-positive-g301-20261114-r1，完整
+45s观察已终态；没有PCM source，不把45s计作持续PCM。没有执行G305角色交换、
+第二笔T0x25或PCM。原control、map、update总FAIL及boundary_safe/validation_gate
+false全部保留，不拿一次NULL RX、native ACK或future发布当安装成功。
+
+这次直接证据：
+- 两端READY，初始及运行tag1正常标签和IND/ACK；两边均取得真实调度租约并发布。
+- 两边实际START均到event34，原阶段13 PERIOD失败。G的native_checkpoint=4，
+  guard0=6/result0=0，guard1=4/result1=-4；T相同检查点而result1=-7。
+  因而已经排除本轮“还未到目标/资源guard/主列表读取”作为直接失败位置，准确
+  定位为ws63_native_llcp_update_guard调用返回。该函数内部父身份、FSM、时钟/
+  map选择及first_map_check尚未分项，不能进一步断言具体哪条谓词或AFH硬件故障。
+- 两边configured=verified=0，没有新Controller参数读回成功；TX/RX/身份/预留/
+  refresh/目标/发布七个Host边界各调用一次且返回OK。G从首次TX quiet到发布返回
+  1008us，T624us，是包含抢占/IRQ的本地墙钟区间，不是CPU纯耗时/WCET。
+- control quiet统计包含取消清理，不能当ACK时延。READBACK API连续OK只是成功
+  读取“未verified”状态，G17次/T16次，不把API OK当安装完成。
+- T本轮已发布且到目标，因此未重现上一轮“等到next_group33/目标32”的直接
+  症状，但未修改相关调度策略且只是一次观测，旧STALE/等待问题并未被证明修复。
+- 退休保留的父timeline最新revision3/effective53680：G approved但未settled，T
+  late/settled。协商首新粗时为53541；这些是相关线索，缺少guard内部在当刻的
+  FSM/头revision/选择记录，不能仅由退休后时间线给具体根因定论。
+- PLAN_MAP及CURRENT_PLAN_MAP与原READY相同，因更新失败尚未修改current plan；
+  这不算“真实成功更新后历史plan保持正确”的硬件正例，仅主机模型覆盖了该场景。
+
+两端真正FAULT_RETIRED明确native_retired1、native/TX/RX/关联/队列/TXPD/buffer/
+TX queued/inflight/done及parent_alive全部0，没有异常/栈越界标记；更新记录的
+三held均0。独立故障安全重烧边界成立，但不是正常STOP/RELEASE、SDK整机泄漏
+长期对账或原pair gate通过。观察器每板event证据可读不等于原pair总判据通过。
+不改写原receipt，不以复位制造本轮释放结果，也未再复位/烧录来挑成功样本。
+
+独立62文件SHA索引、选定UART、工具命令、固件源commit及真实检查点见
+artifacts/ws63-audio/initial-plan-hardware-20261114-r1/{review,index,verification}.json。
+完整软件工具在对应source commit及initial-plan-software-20261114-r2/tools，
+硬件目录tools只是相关脚本子集；复现分析用原Git工具：
+`python3 tools/ws63_audio/empty_update_evidence.py artifacts/ws63-audio/control-initial-plan-positive-g301-20261114-r1`
+其预期退出非0（原安装FAIL），但boards.progress.complete两端true；不是把诊断
+完整改成安装通过。channel_map_evidence/event_fence_evidence结果另存，原始不改。
+
+下一有证据的修复边界：补父guard内部原判定/FSM/所选map身份的固定见证，再给
+正常更新事务加入有限父map/控制流程仲裁与失效取消，复用OPEN已有机制核查真实
+约束。不得永久禁用分类、固定全图、放松revision/map_pending/原身份条件，或
+增加固定等待/lead/cache/credit来绕过。新旧运行时间轴和真正流中PCM/AUTO仍须
+继续完成；STOP尾调度、D1/D2/历史、安全/恢复/SLE/第三方/高目标/M5不删不降。
