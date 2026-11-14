@@ -362,6 +362,43 @@ audio_result ws63_native_iob_rx_resume(uint16_t h,uint32_t g)
     osal_irq_restore(k);return r;
 }
 
+audio_result ws63_native_iob_rx_prefix_read(uint16_t h,uint32_t g,uint32_t epoch,
+    uint32_t cookie,uint64_t through,ws63_native_rx_prefix *out)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!g || !epoch || !out || through>=(UINT64_C(1)<<39)-1u)return AUDIO_E_ARGUMENT;
+#if defined(WS63_AUDIO_IOB_MEDIA_UPDATE) || (defined(WS63_AUDIO_NATIVE_TEST) && !defined(WS63_RX_PREFIX_STUB_TEST))
+    unsigned k=osal_irq_lock();audio_result r;binding *b=rx_owner(h,g,&r);
+    ws63_native_rx_prefix v={.through_wire_counter=through,.generation=g,.epoch=epoch,.handle=h};
+    if(b) {
+        /* Never let the output overwrite native state or a borrowed payload. */
+        if(rx_overlap(out,sizeof(*out),links,sizeof(links)) || rx_overlap(out,sizeof(*out),queue,sizeof(queue)) ||
+           rx_overlap(out,sizeof(*out),&stats,sizeof(stats)) ||
+           rx_overlap(out,sizeof(*out),b->env,368u) || (b->lm && rx_overlap(out,sizeof(*out),b->lm,100u)) ||
+           (b->parent_env && rx_overlap(out,sizeof(*out),b->parent_env,368u)))r=AUDIO_E_ARGUMENT;
+        else if((cookie && cookie!=b->cookie) || epoch!=b->stream_epoch)r=AUDIO_E_STALE;
+        else if(b->rx_paused || b->rx_held || !rx_healthy(b))r=AUDIO_E_STATE;
+        else if(b->acb==UINT16_MAX)r=AUDIO_E_UNSUPPORTED;
+        else if(head>=AUDIO_RX_SLOTS || tail>=AUDIO_RX_SLOTS || stats.used>AUDIO_RX_SLOTS ||
+                head!=(tail+stats.used)%AUDIO_RX_SLOTS)r=AUDIO_E_DATA;
+        if(r==AUDIO_OK) {
+            v.cookie=b->cookie;
+            for(unsigned n=0;n<stats.used;n++) {
+                const ws63_native_rx *p=&queue[(tail+n)%AUDIO_RX_SLOTS];
+                if(p->handle!=h) { ++v.foreign_copies;continue; }
+                if(p->generation!=g || p->stream_epoch!=epoch) { r=AUDIO_E_STALE;break; }
+                if(p->metadata_valid!=1 || p->native_base>=(UINT64_C(1)<<39)) { r=AUDIO_E_DATA;break; }
+                if(p->native_base<=through)++v.old_copies;else ++v.later_copies;
+            }
+        }
+        if(r==AUDIO_OK)*out=v;
+    }
+    osal_irq_restore(k);return r;
+#else
+    (void)h;(void)cookie;return AUDIO_E_UNSUPPORTED;
+#endif
+}
+
 audio_result ws63_native_iob_rx_epoch(uint16_t iob,uint32_t generation,uint32_t epoch)
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;

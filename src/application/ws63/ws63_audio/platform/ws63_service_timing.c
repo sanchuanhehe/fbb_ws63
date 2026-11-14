@@ -140,6 +140,10 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
     uint64_t observed=uapi_tcxo_get_us();
     if(r==AUDIO_OK) {
         stage=WS63_REJECT_SELECT;
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+        if(s->cutover)r=audio_iob_collect_select_cutover(s->cutover,first,&s->clock,generation,observed,&limits,current.counter,1000u,&s->choice);
+        else
+#endif
         r=audio_iob_collect_select_origin(w,first,group_origin,&s->clock,generation,observed,&limits,current.counter,1000u,&s->choice);
         if(r==AUDIO_OK)flags|=4u;
     }
@@ -188,6 +192,22 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
     s->zero_last.flags=flags;s->zero_last.stage=stage;s->zero_last.counter=(flags&4u)?s->choice.counter:0;
 #endif
     s->busy=0;return r;
+}
+audio_result ws63_service_timing_submit_cutover(ws63_service_timing *s,uint16_t acb,uint16_t handle,
+    uint32_t generation,const audio_iob_collect_cutover *t,unsigned first,uint32_t stream,uint32_t ticket,
+    const uint8_t *data,uint16_t n,uint64_t generated,uint64_t deadline)
+{
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+    if(!s || !t || !t->before || !t->after)return AUDIO_E_ARGUMENT;
+    if(s->busy || s->cutover)return AUDIO_E_CONTEXT;
+    s->cutover=t;
+    audio_result r=ws63_service_timing_submit(s,acb,handle,generation,t->before,first,t->old_origin,
+        stream,ticket,data,n,generated,deadline);
+    s->cutover=NULL;return r;
+#else
+    (void)s;(void)acb;(void)handle;(void)generation;(void)t;(void)first;(void)stream;(void)ticket;
+    (void)data;(void)n;(void)generated;(void)deadline;return AUDIO_E_UNSUPPORTED;
+#endif
 }
 audio_result ws63_service_timing_origin(ws63_service_timing *s,uint16_t acb,uint16_t handle,
     uint32_t generation,const audio_iob_wire *w,unsigned first,uint64_t group_origin,uint64_t *origin,uint64_t *producer)

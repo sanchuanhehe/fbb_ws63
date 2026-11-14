@@ -1,3 +1,13 @@
+2026-11-14 RX前缀/双轴收集软件：默认EMPTY SRAM输入102182/RW102154B，非SRAM
+代码只读167617B/所选OPEN2848B；timed1440为167625/167597/250397B、OPEN2880B，
+均与9d相同，非整体RAM/任务/动态/Controller EM预算。开启MEDIA的生产RV32对象
+自身frame：TX prefix176、RX prefix96、submit_cutover48、submit176、selector224、
+at_cutover288B；submit→selector→at→原at_origin等存在真实嵌套，不以288B当总栈，
+尚无注册MEDIA固件/硬件水位或ROM/IRQ/context/WCET界。未新建任务/加队列；共享
+Host8KiB/7KiB工程余量不变。534/535模型、910工具、7SDK/360来源通过；原wrong-name
+1440r1实际640，显式r2才1440。详native-update-install.md及rx-cutover-software-
+20261114-r1。本轮无实板，不借旧3400B水位为新增路径通过。
+
 2026-11-14 update-prefix软件：完整map前缀/冷故障输出候选静态SRAM98590/
 RW98562B、非SRAM代码只读159296B，OPEN2848B非峰值。520/521模型、902工具、十SDK/
 355输入及7628索引通过；八默认完整ELF严格相同复用旧有限水位。新候选未烧录，

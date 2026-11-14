@@ -5326,3 +5326,27 @@ C header documents the SED counter namespace, no-lease snapshot semantics and
 WS63_AUDIO_IOB_MEDIA_UPDATE build guard. Explicit RV32 feature-object commands,
 headers and stack-use output are retained separately from deployable SDK and
 hardware evidence; no new production capability is advertised.
+
+Read-only RX prefix and accepted cutover collection (private software stage)
+---------------------------------------------------------------------------
+test_host.py NEW --sanitize --temporary-build runs the complete640B suite;
+add --pool-1440 explicitly for actual1440B storage (a directory name alone
+never selects it). Dependencies: Python3, CMake, clang and sanitizers. Outputs:
+retained source/SHA, commands, logs and JUnit under artifacts/ws63-audio/NEW.
+No flashing, reset or device writes. New tests native_rx_continuous_prefix_*
+exercise the real FIFO/borrower lifetime, including newer/foreign copies and
+cookie/epoch changes; accepted_phase_cutover_collection_window and
+service_actual_submit_cutover_* exercise old/new accepted anchors at the real
+timing submit entry, unpublished-new-target BUSY and error/reentry cleanup.
+EM/ROM/Controller clock and publication boundaries remain models.
+
+Production compilation follows the normal seven build_audio.py profiles;
+exact commands are in rx-cutover-builds-20261114-r1/receipt.json. The separate
+explicit-media RV32 object check retains compiler argv/cwd, generated headers,
+dependencies and stack-use reports in rx-cutover-rv32-objects-20261114-r1.
+Those objects are not a registered/linked media-update image. Default query
+and new submit return UNSUPPORTED, the normal service caller and EMPTY gates
+remain unchanged. Neither an empty RX prefix nor a calculator/submit model
+proves native old-EEQ retirement, accepted LLCP installation, streaming AUTO,
+air success, physical clock calibration or hardware PCM delivery. See
+native-update-install.md before connecting the new private entry to its owner.

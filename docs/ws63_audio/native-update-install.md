@@ -1122,3 +1122,92 @@ source commit与7份firmware SHA、独立production-object SHA由release-binding
 读库/ROM命令见abi-tx-prefix-list-20261114-r1/manifest.json。初版未注册函数候选、
 非等价结果、焦点构建修正及只读审计脚本Path拼接错误均保留，不算硬件失败。
 此软件里程碑不是运行媒体更新验收，不缩减完整goal。
+
+## 运行媒体接入步3：RX旧前缀与切换边界收集（2026-11-14，软件里程碑）
+
+基准9d2448f31d9a9bbf0eab506fc0b9e369b9adf2a8；开始仅既有无关改动，宿主机
+只读进程检查无WS63构建/采集/烧录，未停止任何进程。本步没有烧录、复位或新实板
+通过声明。16b2c50d单对单无压缩PCM终端范围契约继续有效；当前goal ACTIVE。
+
+### 已实现的边界及直接证据
+
+1. platform/ws63_native_iob.[ch]新增private RX prefix_read：在同一构造Host任务、
+   parent generation/handle、RX epoch和binding cookie下，IRQ排除期间最多扫描原
+   12槽FIFO的元数据。native_base明确是RX SED/PDU域，不是descriptor、SDU序号
+   或未经核对的扩展START组。旧/后续/其他binding分别计数；借用中的tail在回调
+   返回前仍在used中，不能因正在交付便把旧前缀记空。返回cookie0查询仅捕获身份，
+   后续必须带捕获cookie；同handle/generation/epoch重建也不能沿用旧cookie。
+2. 核对ring head/tail/used一致性，当前owner条目的generation/epoch/metadata与
+   39bit范围。未知元数据、错误代次、暂停/持有drain、故障/父断链明确拒绝；输出
+   不变，拒绝覆盖native状态和借用payload。其他binding的记录不阻止本owner旧
+   前缀为空。**没有**暂停接收、dequeue、释放、callback、RX epoch递增或credit
+   变更。所有快照都不是lease，也不证明老EEQ/RXPD、未来迟到帧、重组或公开sink
+   已静止。必须由同一事务最终安装/退休屏障组合，不能独立授权释放。
+3. core/audio_iob_collect_cutover.c复用原at_origin与radio_task_project，新增
+   accepted before/after两个不可变借用视图。只计算等周期BN1/FT1 phase边界，不
+   接受/发送协议、不安装Controller，也不提供通用格式/PHY准入。全局group/SDU
+   不重置；最后旧组的next_opening取**新**instant减其source_span，不能仍按旧
+   周期外推。所有投影使用同一冻结clock sample；through取原装载截止与新opening
+   较早者。重叠/无预算拒绝，严格opening、原setup及最多搜索3组规则保留。
+4. platform/ws63_service_timing.[ch]新增实际submit_cutover入口，使用同一原生
+   current-group、Controller clock、submit_window、reject分类及有界观测路径。
+   未发布/armed的新目标返回BUSY，不调用TX提交；旧目标仍可按所属窗口提交。
+   私有视图只借用到函数返回，错误、NO_CREDIT和重入均不留下pointer。没有移动
+   r1、源reference_us、生成周期、播放轴、2ms门槛、缓存、slot或credit。
+
+RX query与实际submit扩展只在WS63_AUDIO_IOB_MEDIA_UPDATE编译；默认query/新
+submit返回UNSUPPORTED。纯收集算术可供主机模型，但**生产service_channel尚未
+调用新入口**，也尚未开放MEDIA构建/能力声明。new_tx_ready由模型模拟实际arm，
+不能以此反推生产已完成真实publication。原EMPTY安装器、全局drain和全部门禁
+原样保留；本步不是删除EMPTY限制、流中0x25/26安装或AUTO完成。
+
+### 验证、内存与可复现证据
+
+- 主机最终完整640B为534/534、显式1440B为535/535，ASan+UBSan；同一360文件
+  source SHA与7 SDK一致。新模型复用真实RX queue/callback/ISR copy和实际timing
+  submit函数，ROM/EM/clock/native submit仍是模型边界，不称无线或安全实板通过。
+  覆盖借用旧tail期间后续入队、后续copy不空、3轮ring回绕、foreign owner、cookie
+  重用、epoch/任务/IRQ/元数据错误、暂停/故障、失败输出不变；两方向、非零/大
+  group origin、30bit时间回绕、±125us和大相移边界、旧窗口截止、新目标未armed、
+  NO_CREDIT与错误后解除借用。39bit边界测试不是完整39bit自然回绕支持证明。
+- 原910项正式工具测试通过。七SDK为两ISO、两EMPTY、两selected320、一隔离
+  timed1440；完整命令及source/ELF/map/固件SHA在rx-cutover-builds-20261114-r1。
+  默认候选三个烧录文件均与9d候选逐字节相同，allocated section和execution
+  layout相同；**ELF load bytes仍不等价，严格整体equivalence仍false**，原JSON
+  保留，不删除该门槛、不将旧936实板改标为此新源版本通过。
+- rx-cutover-rv32-objects-20261114-r1以末个真实SDK compile_commands逐条开启
+  MEDIA宏，编译native_tx/native_iob/service_timing/collect_cutover四个生产对象，
+  不是NATIVE_TEST；分别保留101/96/24/13依赖与生成配置、argv/cwd、反汇编和su。
+  自身静态frame为TX prefix176、RX prefix96、submit_cutover48、submit176、
+  select_cutover224、at_cutover288B。后几层真实嵌套，不能把单个288B当总预算；
+  也不能把所有顺序/分支函数机械相加。对象未组成注册的固件，整体Host/IRQ/ROM/
+  调用上下文和墙钟开销仍待接入后实测。未新建任务或扩大媒体池。
+- 实际默认EMPTY静态SRAM输入102182B/RW102154B/非SRAM代码只读167617B，所选
+  OPEN链2848B；timed1440为167625/167597/250397B，OPEN2880B，均与9d相同。
+  不含完整vendor、动态峰值、共享栈、Controller EM或IRQ，不是整机RAM预算；
+  MEDIA对象的frame不是硬件栈水位。8KiB/7KiB工程门槛保留。
+- host-rx-cutover-pool1440-20261114-r1名称有误：该次遗漏--pool-1440，receipt
+  实际640B/534项，只按重复默认模型保留；r2才是显式1440B/535项。焦点模型初次
+  缺测试clock_capture宏的编译拒绝、后续修正及旧FAIL均保留，不改判为硬件失败。
+
+重现（以下仅构建/主机测试，不烧录、不复位设备）：
+
+    python3 tools/ws63_audio/test_host.py NEW --sanitize --temporary-build
+    python3 tools/ws63_audio/test_host.py NEW1440 --sanitize --pool-1440 --temporary-build
+    python3 -m unittest discover -s tools/ws63_audio -p 'test_*.py'
+
+SDK七完整命令见builds receipt；生产对象的compiler命令、实际依赖和生成配置见
+各.c.command.json，driver仅是留档的本次命令编排，不另建重复正式工具。原始输出
+及独立完整性review/index在rx-cutover-software-20261114-r1，source commit/固件
+hash由release-binding关联。旧资料和错误名称r1不混入最终通过输入。
+
+### 接下来的实际接线仍未完成
+
+下一步由既有唯一服务/LLCP owner保留已接受old/current/pending视图；将RX按实际
+目标前后归属旧/新配置，新RX还须检查实际period verified/readback。TX用本步窗口
+并核实native组→SED域mapping，不能单靠ready布尔值授权。MEDIA安装器须保持
+原PD/queue持续运行，以旧EEQ真实END、TX Host take、RX旧copy/borrower三个条件
+联合退休；新PD仍在途/新RX仍排队应被允许，不继承EMPTY约160ms停供或RXepoch+1。
+完整shape/父连接map/资源租约/安全epoch/STOP取消及迟到事件检查均须保留。组合
+链未完成前不开放应用或业务AUTO，不做伪成功。STOP负面/恢复、标准发现/历史持久
+绑定、安全/普通SLE/第三方/长测、高48k24双声道双向加密/低时延及M0～M5仍未完成。

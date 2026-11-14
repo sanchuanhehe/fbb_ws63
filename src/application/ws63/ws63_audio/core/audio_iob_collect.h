@@ -43,4 +43,24 @@ audio_result audio_iob_collect_select_origin(const audio_iob_wire *,unsigned fir
 audio_result audio_iob_collect_next_receive_origin(const audio_iob_wire *,unsigned first,uint64_t group_origin,
     const audio_radio_task_sample *,uint32_t generation,uint64_t now_us,
     const audio_radio_task_limits *,const audio_iob_collect_window *,audio_radio_task_window *);
+/* Borrowed, immutable, ALREADY ACCEPTED phase-change views. The owner must
+ * retain both until old native copies/borrowers and TX/EEQ prefixes retire.
+ * This calculator neither accepts a control transaction nor installs anything.
+ * new_origin is the first global group on after; source/SDU/RX epochs stay
+ * continuous. new_tx_ready requires actual publication/arming by that owner,
+ * not a sent request or a shadow plan. It gates loading NEW groups only. */
+typedef struct {
+    const audio_iob_wire *before,*after;
+    uint64_t old_origin,new_origin;
+    uint8_t new_tx_ready;
+} audio_iob_collect_cutover;
+/* At the last old group, next_opening comes from the accepted NEW anchor,
+ * including before it is loadable. Every projection uses the same frozen
+ * clock. Equal-period BN1/FT1, no fragmentation/format or period transition. */
+audio_result audio_iob_collect_at_cutover(const audio_iob_collect_cutover *,unsigned first,
+    const audio_radio_task_sample *,uint32_t generation,uint64_t now_us,
+    const audio_radio_task_limits *,uint64_t counter,uint32_t setup_us,audio_iob_collect_window *);
+audio_result audio_iob_collect_select_cutover(const audio_iob_collect_cutover *,unsigned first,
+    const audio_radio_task_sample *,uint32_t generation,uint64_t now_us,
+    const audio_radio_task_limits *,uint64_t current_counter,uint32_t setup_us,audio_iob_collect_window *);
 #endif

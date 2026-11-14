@@ -55,6 +55,10 @@ typedef struct {
  * Explicit conditional experimental policy, never a calibrated clock proof. */
 typedef struct {
     audio_radio_task_sample clock;
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+    /* Borrowed only during submit_cutover; never retained across a Host call. */
+    const audio_iob_collect_cutover *cutover;
+#endif
 #ifdef WS63_AUDIO_PCM_ZERO_TRACE
     struct { uint64_t counter;uint32_t generation,ticket;unsigned stage,flags; } zero_last;
 #endif
@@ -92,6 +96,12 @@ typedef struct {
 audio_result ws63_service_timing_project(ws63_service_timing *,uint16_t acb,uint32_t generation,audio_radio_instant);
 audio_result ws63_service_timing_submit(ws63_service_timing *,uint16_t acb,uint16_t handle,
     uint32_t generation,const audio_iob_wire *,unsigned first,uint64_t group_origin,uint32_t stream,uint32_t ticket,
+    const uint8_t *,uint16_t,uint64_t generated,uint64_t deadline);
+/* Private non-empty integration entry. Caller supplies accepted immutable
+ * old/new views, not an arbitrary pending proposal. Does not enable/arm the
+ * native update backend. Default build returns UNSUPPORTED. */
+audio_result ws63_service_timing_submit_cutover(ws63_service_timing *,uint16_t acb,uint16_t handle,
+    uint32_t generation,const audio_iob_collect_cutover *,unsigned first,uint32_t stream,uint32_t ticket,
     const uint8_t *,uint16_t,uint64_t generated,uint64_t deadline);
 audio_result ws63_service_timing_origin(ws63_service_timing *,uint16_t acb,uint16_t handle,
     uint32_t generation,const audio_iob_wire *,unsigned first,uint64_t group_origin,uint64_t *,uint64_t *);

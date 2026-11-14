@@ -19,6 +19,10 @@ static unsigned drain_in_callback;
 static ws63_native_rx_drain callback_drain;
 static void rx_drain_tests(void);
 static uint32_t freed_queue,freed_released;
+#ifdef WS63_RX_PREFIX_TEST
+static void (*prefix_callback)(const ws63_native_rx *);
+static uint64_t prefix_base=UINT64_C(0x123456789);
+#endif
 void ws63_native_work_notify_receive(void)
 {
     ws63_native_stats s;ws63_native_iob_stats(&s);
@@ -26,7 +30,14 @@ void ws63_native_work_notify_receive(void)
         s.queued==freed_queue && s.released==freed_released+1);
     ++receive_notifications; /* fake notification never invokes the RX callback */
 }
-uint64_t evt_task_gle_iob_get_base(uint16_t h,unsigned rx) { assert(h==3 && rx==1 && nesting);return UINT64_C(0x123456789); }
+uint64_t evt_task_gle_iob_get_base(uint16_t h,unsigned rx) {
+    assert(h==3 && rx==1 && nesting);
+#ifdef WS63_RX_PREFIX_TEST
+    return prefix_base;
+#else
+    return UINT64_C(0x123456789);
+#endif
+}
 static unsigned acked,ack_fallback,rx_termination,rx_fallback;
 static unsigned stop_requests;static uint32_t stop_event;
 static unsigned established,retire_on_alloc,rebind_on_alloc,retire_in_callback,parent_present=1,parent_closing;
@@ -167,6 +178,9 @@ void btc_timer_set(uint32_t ev,uint32_t dst,uint32_t duration)
 int __real_hci_gle_rx_icb_data(void *m,uint16_t n) { (void)m;(void)n;fallback++;return 7; }
 static void callback(const ws63_native_rx *r,void *u)
 {
+#ifdef WS63_RX_PREFIX_TEST
+    if(prefix_callback) { prefix_callback(r);return; }
+#endif
     (void)u; assert(!in_irq && !nesting && r->generation==11 && r->handle==3);
     assert(r->length==length && !memcmp(r->payload,expected,length));
 #ifdef WS63_AUDIO_PCM_RX_ADMISSION_TRACE

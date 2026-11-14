@@ -129,6 +129,22 @@ audio_result ws63_native_iob_rx_drain_end(const ws63_native_rx_drain *,int resum
 /* Normal START opens a previously stopped path only after a strictly newer
  * epoch and no held lease/copy/borrower. Does not reset native counters/credit. */
 audio_result ws63_native_iob_rx_resume(uint16_t,uint32_t);
+/* Read-only task-context prefix of component-owned native copies. This does
+ * NOT close RX admission, borrow/release a record or advance stream_epoch.
+ * through is the RX SED/PDU counter domain, never an SDU/descriptor counter.
+ * cookie0 captures the current owner; subsequent observations must supply the
+ * returned cookie. The borrowed FIFO tail remains included until its callback
+ * returns. Later copies/other bindings do not make the old prefix nonempty.
+ * An empty prefix is NOT an EEQ/late-radio/assembly/public-sink fence or lease.
+ * Only the isolated media-update build enables this API; default UNSUPPORTED
+ * leaves output/ownership unchanged, as does every other failure. */
+typedef struct {
+    uint64_t through_wire_counter;
+    uint32_t generation,cookie,epoch;
+    uint16_t handle,old_copies,later_copies,foreign_copies;
+} ws63_native_rx_prefix;
+audio_result ws63_native_iob_rx_prefix_read(uint16_t,uint32_t,uint32_t epoch,
+    uint32_t cookie,uint64_t through_wire_counter,ws63_native_rx_prefix *);
 /* Asynchronous native FSM request; OK means enqueued, never stopped. Duplicate
  * requests return BUSY. signal_peer=0 is local cascade/cancel after parent loss.
  * Caller must await native destruction + drained RX/TX before unbind succeeds. */

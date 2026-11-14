@@ -1,3 +1,21 @@
+2026-11-14 运行媒体接入步3：RX旧前缀与双时间线收集软件（goal ACTIVE）
+基准9d2448f3，无活动实验/设备操作，无关改动保留。RX查询扫描固定FIFO元数据，
+按SED域/epoch/cookie核对旧copy及借用tail，允许后续/其他owner继续；是快照，
+不是lease/EEQ/RXPD/公开sink退休。新收集边界用接受的新anchor计算last-old的
+next_opening；实际timing submit扩展沿用原clock/原生提交及拒绝分类，新目标未
+armed不装载。新query/submit只在MEDIA私有分支，默认UNSUPPORTED，生产服务
+尚未注册/开启流中更新；不删除EMPTY guard或全局drain，不变缓存/r1/2ms/credit/
+slot/源时轴。完整534/535真实640/1440池ASan+UBSan模型、910工具和7SDK/360同源
+输入通过。四个显式生产RV32对象通过，自身RX96/submit包装48/selector224/
+collect288B非完整调用/IRQ/ROM峰值；默认静态RAM和OPEN所选路径不增。默认三个
+烧录文件与9d相同，但ELF load bytes仍不等价，严格整体equivalence false保留，
+无新HIL通过。错名pool1440-r1实际640B只按重复模型保留，r2才为1440B/535项。
+详native-update-install.md本步证据和rx-cutover-software-20261114-r1，提交号/固件
+hash见release-binding。下一将接受的旧/当前/待生效视图接实际RX和TX，并以原生
+old EEQ END、TX take和旧RX borrower联合退休；MEDIA实际安装、正常参数/AUTO、
+STOP负面/恢复、安全、发现/历史、普通SLE/第三方/耐久及高带宽低时延目标仍未完。
+16b2c50d单对单无压缩范围契约及全部未修订M0～M5门槛继续，不因软件模型缩减。
+
 2026-11-14 运行媒体接入步2：TX旧前缀账本软件完成（goal ACTIVE）
 基准42e88ab55，无活动实验，旧936实板/原FAIL保留。新增private prefix_read，
 在不暂停/取消后续发送的情况下核对原生252链与2个自有INFLIGHT节点，分别记录

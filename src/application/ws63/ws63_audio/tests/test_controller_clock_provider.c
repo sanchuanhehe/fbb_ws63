@@ -8,6 +8,9 @@ static unsigned queries,legacy_reads,publications;
 static audio_result query_result,group_result,publish_result;
 static audio_radio_task_sample sample;
 static ws63_native_tx_window installed;
+#ifdef WS63_COLLECT_CUTOVER_TEST
+static uint64_t cutover_native_group=5;
+#endif
 uint64_t uapi_tcxo_get_us(void) { return now; }
 audio_result ws63_native_llcp_task_clock(uint16_t acb,uint32_t gen,ws63_radio_task_sample *out)
 { assert(acb==2 && gen==7);++legacy_reads;*out=sample;return AUDIO_OK; }
@@ -27,7 +30,13 @@ audio_result ws63_native_llcp_controller_clock(uint16_t acb,uint32_t gen,
     return AUDIO_OK;
 }
 audio_result ws63_native_tx_current_group(uint16_t h,uint32_t gen,ws63_native_tx_group_reference *out)
-{ assert(h==3 && gen);if(group_result!=AUDIO_OK)return group_result;*out=(ws63_native_tx_group_reference){5,now-5000,80};return AUDIO_OK; }
+{ assert(h==3 && gen);if(group_result!=AUDIO_OK)return group_result;
+#ifdef WS63_COLLECT_CUTOVER_TEST
+  *out=(ws63_native_tx_group_reference){cutover_native_group,now-5000,80};
+#else
+  *out=(ws63_native_tx_group_reference){5,now-5000,80};
+#endif
+  return AUDIO_OK; }
 audio_result ws63_native_tx_submit_window(uint16_t h,uint32_t gen,uint32_t ticket,
     const uint8_t *data,uint16_t n,uint32_t stream,uint64_t generated,uint64_t deadline,const ws63_native_tx_window *w)
 {
