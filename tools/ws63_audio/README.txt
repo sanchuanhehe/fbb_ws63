@@ -5204,3 +5204,16 @@ control/PHY/RX boundaries remain explicitly simulated. Outputs/firmware/logs
 stay in artifacts/ws63-audio/. Hardware still uses the separate authorized
 flash/capture tools and strict retirement checks. Details and uncompleted media
 fences/timelines/AUTO are in docs/ws63_audio/native-update-install.md.
+
+empty_update_evidence.py CAMPAIGN is read-only Python3/stdlib analysis. It does
+not flash/reset or change an old verdict. Inputs: declared empty-phase build
+manifests, exact post-reset UART and existing map/EEQ evidence. Output: JSON to
+stdout; exit0 requires BOTH finite jobs, normal label exchanges, canonical
+OPEN/IND/new-wire arithmetic, real target/map/packet readback, post-retirement
+RX increase, safe final native retirement and pair agreement. Redirect output
+under artifacts/ws63-audio/. Missing/duplicate/malformed/early-output/overflow,
+old-event/map, unchanged phase or absent readback fails. It preserves the old
+control result independently, and always reports PCM/AUTO/full acceptance false.
+The receiver span stays role-specific; this is not cross-clock latency analysis.
+test_empty_update_evidence uses synthetic fixtures and seven counterexample
+families, not hardware logs or a standard test-system claim.

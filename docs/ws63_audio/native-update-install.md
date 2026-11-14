@@ -90,3 +90,24 @@ PCM作内存差额。仅音频源对应已分配输入段，不含对齐、厂�
 真实链接入口帧：guard112、parent guard144、identity112、arm48、readback176、
 retired16、service poll80/event96、channel bind96B；间接guard/ROM/IRQ/context未知
 边界仍显式保留，不机械相加。8KiB/<=7KiB阶段工程门槛不变，尚无这些分支实板水位。
+
+2026-11-14 3acd9703默认入口六轮硬件兼容（空ISO更新开关OFF）：
+G301/T305及G305/T301的空ISO、基本SSAP原控制PASS；所选320B10ms双START两角色
+正式797/消费797、内容/重复/ISR/补零0，35/35已交付尾帧排空，同native通道复用及
+最终资源0/credit2，818 TX安全collected但全UNCONFIRMED。原两轮PCM控制总FAIL
+和17项/板失败保留。818→正式差21仅计数分为13入队前UNKNOWN+8服务STOP，2个
+原生错误另账，不逐帧结案或命名空口丢失。8段实际源first→last0.989722～1.050232s，
+45s只是观察；本地尾帧due偏差最大9345us，不是校准E2E/最坏界。Host阶段最高
+3400/8192B，无本轮overflow，不覆盖新安装/ISR/故障全路径。
+源提交3acd97032272b07c1b098b7a3c6468556e4b8ce1；281文件索引/独立重放、固件完整
+SHA、实际复现命令和所有失败在artifacts/ws63-audio/update-empty-compat-hardware-
+20261114-r1/{summary,index,verification}.json；每板signed_sha256绑定flash/manifest。
+当前两板普通SSAP已终态。该兼容不等于实际0x25/26已安装，更不等于PCM/AUTO、
+安全/恢复/第三方/M5或高目标通过。下一新开关空ISO正向更新，先G301再按严格资源
+门禁交换；失败保留、先复核真实退休，不自动绕过。范围合同及goal ACTIVE继续。
+
+独立观察器empty_update_evidence.py只读解码三笔真实标签、两笔9B IND/旧新56B、
+扩展组origin与目标读回、两端实际event/map及退休后新RX；保持原control verdict。
+七项合成反例及全部902工具通过，默认OFF旧兼容被正确拒绝为正向更新证据。
+新观察器不是硬件通过，也不把NULL描述符观察当正式PCM。最终源码/工具提交及
+硬件索引在本地Git和release-binding分别绑定，原895工具软件索引不被改写。

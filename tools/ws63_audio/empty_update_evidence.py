@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""Read-only empty ISO phase installation evidence; never PCM/AUTO acceptance."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+from business_review_evidence import decode_wire
+from parameter_evidence import decode_parameters, _trace
+from channel_map_evidence import campaign as map_campaign
+from event_fence_evidence import campaign as fence_campaign
+from verify_evidence import verify
+from update_install_evidence import linked
+
+HEADER='version parent epoch role used done fault deferred overflow irq scope'.split()
+APPLIED='version parent epoch role index sequence tag result applied parent_close old_revision new_revision committed origin rx_epoch completed_us radio_us valid_before valid_after rx_held tx_held schedule_held irq'.split()
+NATIVE='version index handle installation lease last_old event tick fine old_period new_period programmed_us published configured verified fault packet_before packet_after tx_before tx_after rx_before rx_after map_revision effective map_verified span_us map irq'.split()
+WIRE='version index label old new indication irq'.split()
+MASK=(1<<30)-1
+
+
+def rows(data,tag,fields,strings=()):
+    found=re.findall(rb'^\[AUDIOCTRL\] '+tag.encode()+rb' ([^\r\n]*)\r?$',data,re.M)
+    result=[]
+    for line in found:
+        q={}
+        for token in line.decode('ascii').split():
+            key,value=token.split('=',1)
+            if key in q:raise ValueError('duplicate '+tag+' field '+key)
+            q[key]=value if key in strings else int(value)
+        if set(q)!=set(fields):raise ValueError('incomplete '+tag+' fields')
+        result.append(q)
+    if len(found)!=data.count(b'[AUDIOCTRL] '+tag.encode()+b' '):raise ValueError('malformed '+tag+' record')
+    return result
+
+
+def decode_indication(text):
+    if not re.fullmatch('[0-9a-f]{18}',text):raise ValueError('exact9B IND required')
+    b=bytes.fromhex(text)
+    if b[0]&0xf0:raise ValueError('reserved IND tag')
+    instant=int.from_bytes(b[3:7],'little')
+    if instant>MASK:raise ValueError('IND instant reserved bits')
+    return dict(tag=b[0],set_id=b[1],group_id=b[2],instant=instant,offset=int.from_bytes(b[7:9],'little'))
+
+
+def board(data,identity,open_wire):
+    checks=dict(complete_records=False,exact_owner=False,normal_labels=False,
+        actual_target_readback=False,phase_wire_consistent=False,retired_then_new_rx=False,output_after_retirement=False)
+    out=dict(checks=checks,observation_pass=False,full_acceptance=False)
+    try:
+        h=rows(data,'IOB_UPDATE_EMPTY',HEADER,('scope',));a=rows(data,'IOB_UPDATE_APPLIED',APPLIED)
+        n=rows(data,'IOB_UPDATE_NATIVE',NATIVE,('map',));w=rows(data,'IOB_UPDATE_WIRE',WIRE,('label','old','new','indication'))
+        out.update(header=h,applied=a,native=n,wire=w)
+        checks['complete_records']=(len(h)==1 and len(a)==len(n)==len(w)==2 and
+            [q['index'] for q in a]==[q['index'] for q in n]==[q['index'] for q in w]==[0,1] and
+            all(q['version']==1 and q['irq']==0 for q in h+a+n+w))
+        if not checks['complete_records']:return out
+        h=h[0]
+        retired=list(re.finditer(rb'^\[AUDIOCTRL\] SERVICE_CHANNEL_RETIRED generation='+str(identity['parent']).encode()+
+            rb' fault=0 owner_fault=0 native=0 tx=0 rx=0 associated=0 queued=0 inflight=0 term_queued=\d+ term_ack=\d+ term_rx=\d+ term_failed=0 rx_used=0 txpd=0 buffers=0 irq=0\r?$',data,re.M))
+        outputs=[m.start() for m in re.finditer(rb'^\[AUDIOCTRL\] IOB_UPDATE_(?:EMPTY|APPLIED|NATIVE|WIRE) ',data,re.M)]
+        checks['output_after_retirement']=len(retired)==1 and bool(outputs) and min(outputs)>retired[0].end()
+        checks['exact_owner']=(h['scope']=='empty-ISO-phase-only' and h['used']==2 and h['done']==1 and
+            h['fault']==h['overflow']==0 and 0<=h['deferred']<2**32 and
+            all(q['parent']==identity['parent'] and q['epoch']==identity['child'] and q['role']==identity['role'] for q in [h]+a) and
+            all(q['handle']==identity['handle'] and q['installation']==identity['installation'] for q in n))
+        labels=_trace(data,identity['role'],runtime=True)
+        checks['normal_labels']=(len(labels)==3 and len({q['tag'] for q in a})==2 and
+            all(any(s['tag']==q['tag'] and s['generation']==q['parent'] and s['epoch']==q['epoch'] and
+                s['packets'][0]['canonical']==decode_parameters(0x23,v['label']) for s in labels)
+                for q,v in zip(a,w)))
+        checks['actual_target_readback']=all(
+            q['result']==q['parent_close']==z['fault']==0 and q['applied']==1 and
+            q['sequence']==i+1 and q['old_revision']==i+1 and q['new_revision']==q['committed']==i+2 and
+            z['published']==z['configured']==z['verified']==z['map_verified']==1 and z['lease']>0 and
+            z['old_period']==z['new_period']==80 and q['origin']==z['last_old']+1 and z['event']==q['origin']&65535 and
+            0<=z['tick']<=MASK and 0<=z['fine']<125 and 0<z['programmed_us']<=q['completed_us'] and
+            0<=z['packet_before']<=z['packet_after']<=z['tx_after']<2**39 and
+            0<=z['tx_before']<=z['tx_after'] and 0<=z['rx_before']<=z['rx_after']<2**39 and
+            z['map_revision']>0 and 0<=z['effective']<=MASK and re.fullmatch('[0-9a-f]{20}',z['map']) is not None and
+            z['span_us']==(6000 if identity['role']==0 else 6500)
+            for i,(q,z) in enumerate(zip(a,n)))
+        origin=0;old_hex=open_wire;wire_ok=True
+        for i,(q,z,v) in enumerate(zip(a,n,w)):
+            old,new,ind=decode_wire(v['old']),decode_wire(v['new']),decode_indication(v['indication'])
+            parameter=decode_parameters(0x23,v['label']);canon={k:t for k,t in new.items() if k not in ('instant','slot','_r0','_r1')}
+            parameter.pop('tag')
+            wire_ok &= (v['old']==old_hex and canon==parameter and
+                {k:t for k,t in old.items() if k!='instant'}=={k:t for k,t in new.items() if k!='instant'} and
+                new['first_sdu']==new['second_sdu']==320 and new['first_period_us']==new['second_period_us']==10000 and
+                ind['tag']==q['tag'] and ind['set_id']==old['set_id'] and ind['group_id']==old['group_id'] and
+                ind['offset']==(81 if i==0 else 79) and z['last_old']>=origin and
+                ind['instant']==(old['instant']+(z['last_old']-origin)*80)&MASK and new['instant']==(ind['instant']+ind['offset'])&MASK)
+            old_hex=v['new'];origin=q['origin']
+        checks['phase_wire_consistent']=bool(wire_ok)
+        checks['retired_then_new_rx']=(all(q['rx_held']==q['tx_held']==q['schedule_held']==0 and
+            0<q['completed_us']<=q['radio_us']<2**64 and 0<=q['valid_before']<q['valid_after']<2**32 for q in a) and
+            a[1]['rx_epoch']==a[0]['rx_epoch']+1 and a[1]['completed_us']>a[0]['radio_us'] and
+            a[1]['origin']>a[0]['origin'] and n[1]['tx_before']>=n[0]['tx_after'] and n[1]['rx_before']>=n[0]['rx_after'])
+        out['observation_pass']=all(checks.values())
+    except (ValueError,KeyError,TypeError,UnicodeError) as error:out['error']=str(error)
+    return out
+
+
+def pair(boards):
+    if len(boards)!=2 or not all(b['observation_pass'] for b in boards.values()):return False
+    a,b=list(boards.values())
+    return ({a['header'][0]['role'],b['header'][0]['role']}=={0,1} and
+        all(x['origin']==y['origin'] and x['tag']==y['tag'] for x,y in zip(a['applied'],b['applied'])) and
+        all(x['event']==y['event'] and x['effective']==y['effective'] and x['map']==y['map'] for x,y in zip(a['native'],b['native'])) and
+        all(x==y for x,y in zip(a['wire'],b['wire'])))
+
+
+def campaign(path):
+    path=Path(path);metadata=json.loads((path/'campaign.json').read_text());maps=map_campaign(path);fences=fence_campaign(path);boards={}
+    for serial,expected in metadata['expected_boards'].items():
+        build=Path(expected['build']);m=json.loads((build/'manifest.json').read_text())
+        if (not verify(build/'manifest.json','build')['pass'] or type(expected.get('iob_update_empty_phase_version')) is not int or
+            expected['iob_update_empty_phase_version']!=m.get('iob_update_empty_phase_version') or m.get('iob_update_empty_phase_version')!=1 or
+            expected.get('pcm_session_audit') is True or m.get('pcm_session_audit') is True):raise ValueError('explicit verified EMPTY ISO update builds required')
+        linked((build/'linked.asm').read_text())
+        raw=(path/(serial+'.uart.bin')).read_bytes();data=raw[metadata.get('reset_offsets',{}).get(serial,0):]
+        start=data.find(b'[AUDIOCTRL] BOOT ');data=data[start:] if start>=0 else b''
+        if (hashlib.sha256(raw).hexdigest()!=maps['inputs'][serial]['raw_sha256'] or
+            hashlib.sha256(data).hexdigest()!=maps['inputs'][serial]['selected_sha256']):raise ValueError('UART changed between reviews')
+        identity=maps['boards'][serial]['header'];open_rows=re.findall(rb'SERVICE_CHANNEL_READY [^\r\n]* wire=([0-9a-f]{112}) map=',data)
+        if not identity or len(open_rows)!=1:raise ValueError('actual native owner and unique OPEN required')
+        boards[serial]=board(data,identity,open_rows[0].decode())
+    return dict(scope=__doc__,source=str(path.resolve()),inputs=maps['inputs'],boards=boards,
+        original_control_pass=maps['original_control_pass'],initial_live_map=maps['pair']['observation_pass'],
+        final_native_retirement=fences['observation_pass'],pair_phase_and_map_match=pair(boards),
+        observation_pass=maps['pair']['observation_pass'] and fences['observation_pass'] and pair(boards),
+        full_acceptance=False,pcm_acceptance=False,auto_acceptance=False)
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('campaign',type=Path);a=p.parse_args()
+    try:r=campaign(a.campaign)
+    except (OSError,ValueError,KeyError,TypeError) as error:r=dict(observation_pass=False,error=str(error),full_acceptance=False)
+    print(json.dumps(r,indent=2));return 0 if r['observation_pass'] else 1
+
+
+if __name__=='__main__':raise SystemExit(main())

@@ -1,3 +1,8 @@
+2026-11-14 3acd默认入口兼容复验：所选peer两种G/T实际重读、媒体/AP交接、
+正式797/消费797及35尾帧专项通过；原总FAIL、818 TX UNCONFIRMED、13队前UNKNOWN
+及8服务STOP计数差额、2native错保留。无新通用连接/配对/持久化/第三方或D1/D2
+完成；当前范围合同不变。空ISO0x25/26正向尚未执行，详native-update-install.md。
+
 ## 2026-11-14 e5c90795共享原生路径兼容增量
 
 D2b2c发现/配置实现未变；新原生period-only hooks默认未armed，完整0x25/26 owner

@@ -1,3 +1,7 @@
+2026-11-14 3acd默认兼容实板：所选PCM四板端64阶段样本最高3400/8192B、
+overflow0；不覆盖尚未armed的新安装guard/ISR、全部ROM/异常/安全路径。281硬件
+证据索引见update-empty-compat-hardware-20261114-r1，797帧/35尾帧不令原FAIL通过。
+
 2026-11-14 空ISO更新接入软件：十SDK/355输入、519/520模型及895工具通过，
 8490文件索引见update-empty-software-20261114-r1。默认所选音频SRAM输入112202/
 RW112174B、代码只读非SRAM202755B，比b2静态SRAM增32B控制元数据；空ISO更新

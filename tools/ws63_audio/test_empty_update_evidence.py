@@ -1,0 +1,77 @@
+import copy
+import unittest
+from empty_update_evidence import board,pair,HEADER,APPLIED,NATIVE,WIRE,decode_indication
+from test_parameter_evidence import packets,trace
+from pcm_profile import expected_wire
+
+
+def fixture(role):
+    identity=dict(parent=1,child=1,role=role,handle=3,installation=2)
+    emit=lambda tag,fields,q:('[AUDIOCTRL] '+tag+' '+' '.join(f'{k}={q[k]}' for k in fields)+'\r\n').encode()
+    data=b'[AUDIOCTRL] SERVICE_CHANNEL_RETIRED generation=1 fault=0 owner_fault=0 native=0 tx=0 rx=0 associated=0 queued=0 inflight=0 term_queued=1 term_ack=1 term_rx=0 term_failed=0 rx_used=0 txpd=0 buffers=0 irq=0\r\n'
+    for i in range(3):data+=trace(role,*packets(i),generation=1,epoch=1,sequence=i+1,origin=1 if not i else 2 if role==0 else 3)
+    h=dict(zip(HEADER,(1,1,1,role,2,1,0,0,0,0,'empty-ISO-phase-only')))
+    data+=emit('IOB_UPDATE_EMPTY',HEADER,h)
+    old=expected_wire(100);origin=0
+    for i,last in enumerate((20,45)):
+        offset=81 if i==0 else 79;instant=(int.from_bytes(old[2:6],'little')+(last-origin)*80)&((1<<30)-1)
+        new=old[:2]+((instant+offset)&((1<<30)-1)).to_bytes(4,'little')+old[6:]
+        q=dict(version=1,parent=1,epoch=1,role=role,index=i,sequence=i+1,tag=i+1,result=0,applied=1,parent_close=0,
+            old_revision=i+1,new_revision=i+2,committed=i+2,origin=last+1,rx_epoch=i+1,completed_us=1000+1000*i,
+            radio_us=1100+1000*i,valid_before=30+30*i,valid_after=31+30*i,rx_held=0,tx_held=0,schedule_held=0,irq=0)
+        n=dict(version=1,index=i,handle=3,installation=2,lease=i+1,last_old=last,event=last+1,tick=2000+2000*i,fine=0,
+            old_period=80,new_period=80,programmed_us=900+1000*i,published=1,configured=1,verified=1,fault=0,
+            packet_before=20+30*i,packet_after=21+30*i,tx_before=10+30*i,tx_after=22+30*i,rx_before=10+30*i,rx_after=22+30*i,
+            map_revision=1,effective=0,map_verified=1,span_us=6000 if not role else 6500,map='ffffffffffffffffff0f',irq=0)
+        ind=bytes((i+1,old[0],old[1]))+instant.to_bytes(4,'little')+offset.to_bytes(2,'little')
+        w=dict(version=1,index=i,label=packets(i+1)[0].hex(),old=old.hex(),new=new.hex(),indication=ind.hex(),irq=0)
+        data+=emit('IOB_UPDATE_APPLIED',APPLIED,q)+emit('IOB_UPDATE_NATIVE',NATIVE,n)+emit('IOB_UPDATE_WIRE',WIRE,w)
+        old=new;origin=last+1
+    return data,identity,expected_wire(100).hex()
+
+
+class EmptyUpdates(unittest.TestCase):
+    def test_same_period_real_phase_both_roles_not_pcm_acceptance(self):
+        results={role:board(*fixture(role)) for role in (0,1)}
+        for x in results.values():self.assertTrue(x['observation_pass'],x);self.assertFalse(x['full_acceptance'])
+        self.assertTrue(pair(results))
+
+    def test_missing_duplicate_or_malformed_records_fail(self):
+        data,identity,wire=fixture(0)
+        for raw in (b'',data+data,data.replace(b' verified=1',b' verified=bad'),data.replace(b' used=2',b' used=1'),
+                    data.replace(b'IOB_UPDATE_NATIVE',b'OTHER',1),data.replace(b' fault=0',b' fault=0 fault=0',1)):
+            with self.subTest(raw=raw[-80:]):self.assertFalse(board(raw,identity,wire)['observation_pass'])
+
+    def test_pending_not_actual_or_stale_identity_fails(self):
+        data,identity,wire=fixture(0)
+        for old,new in ((b' verified=1',b' verified=0'),(b' map_verified=1',b' map_verified=0'),
+                        (b' result=0 applied=1',b' result=-3 applied=0'),(b' rx_held=0',b' rx_held=1'),
+                        (b' valid_after=31',b' valid_after=30'),(b' installation=2',b' installation=3'),
+                        (b' old_period=80',b' old_period=160'),(b' overflow=0',b' overflow=1'),
+                        (b' committed=3',b' committed=2'),(b' rx_epoch=2',b' rx_epoch=1')):
+            with self.subTest(old=old):self.assertFalse(board(data.replace(old,new),identity,wire)['observation_pass'])
+
+    def test_wire_and_original_open_must_agree(self):
+        data,identity,wire=fixture(0)
+        self.assertFalse(board(data,identity,expected_wire(101).hex())['observation_pass'])
+        for a,b in ((b'5100 irq=0',b'5000 irq=0'),(b' label=',b' missing_label=')):
+            self.assertFalse(board(data.replace(a,b),identity,wire)['observation_pass'])
+
+    def test_pair_needs_actual_event_and_map_not_local_revision_alone(self):
+        a,b=board(*fixture(0)),board(*fixture(1));self.assertTrue(pair({0:a,1:b}))
+        for key,value in (('event',22),('effective',1),('map','feffffffffffffffff0f')):
+            changed=copy.deepcopy(b);changed['native'][0][key]=value
+            self.assertFalse(pair({0:a,1:changed}))
+        self.assertFalse(pair({0:a}));b['observation_pass']=False;self.assertFalse(pair({0:a,1:b}))
+
+    def test_indication_exact_length_reserved_and_30bit(self):
+        for raw in ('','00'*8,'10'+'00'*8,'000000000000400000'):
+            with self.subTest(raw=raw),self.assertRaises(ValueError):decode_indication(raw)
+
+    def test_early_output_or_missing_actual_retirement_fails(self):
+        data,identity,wire=fixture(0);line,tail=data.split(b'\n',1)
+        for raw in (tail,tail+line+b'\n',data.replace(b' txpd=0',b' txpd=1',1)):
+            self.assertFalse(board(raw,identity,wire)['observation_pass'])
+
+
+if __name__=='__main__':unittest.main()
