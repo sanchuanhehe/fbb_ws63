@@ -4263,3 +4263,20 @@ G BUSY/T STALE，未安装、未交换更新角色、未新增PCM结果。实际
 调度intent+原始normal END计数回执的软件候选，保留旧live/目标/时间/资源门槛，
 不延长lead/超时。软件模型/构建通过仅证明对应边界，下一同源两板验证；父map
 仲裁仍保留，当前PCM/自动切换/安全/恢复及完整M0～M5范围与验收不缩小。
+
+2026-11-15接续5213ccd7：范围契约16b2c50d已提交，单对单无压缩PCM终端定位、
+当前/后续/延期矩阵不变。保留高目标48k24立体声双向加密/AUTO及原全部验收门槛；
+320B仅回归。STOP慢消费者优先补全逐帧处置元数据，复用12个RX槽，借用BUSY、
+代次/原播放轴/首失败overflow不变；隔离默认OFF任务消费延迟，原DRAIN超时仍FAIL，
+controlled_trial_pass独立证明准确处置与回收。541/542真实池ASan+UBSan模型及四
+节点/目标模型输出独立解析通过，不是硬件/RF。默认core静态+192B，诊断另+1376B
+固定元数据；不是新PCM队列。正常同配置回归、慢消费双角色硬件在安全边界接续，
+本说明不提前写成实板通过。详stop-tail-policy.md；goal ACTIVE，安全恢复fence、
+高配置/低时延/发现及配对持久化、完整SLE/第三方/长测均继续未完成。
+
+2026-11-15软件终态：953工具测试及11个SDK构建通过（9个普通/空ISO/更新/高格式
+回归、2个慢消费候选），同一组件输入与541/542模型快照一致。软件证据索引为
+artifacts/ws63-audio/stop-slow-software-20261115-r1/index-r2.json，发布提交见同目录
+release-binding.json。归档器首版误用build式SHA记录创建index，独立验证拒绝，
+index.json及index-format-failure-r1.json保留；r2仅修正索引schema，未修改源、
+固件、日志或判据，设备尚未执行。旧3份tail JSON逐字段重放相同（含原FAIL）。

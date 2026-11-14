@@ -1,3 +1,28 @@
+Controlled STOP slow consumer and complete tail dispositions (default OFF)
+------------------------------------------------------------------------
+Python3 + local SDK: add --pcm-stop-sink-node 1 (or2) to the normal paired
+320B/10ms --pcm-session --pcm-restart build. Optional
+--pcm-stop-sink-delay-us 120000 accepts101..500 whole milliseconds. Build only;
+no device changes. Both builds must declare the same target/delay. This is an
+explicit negative: one task-context consumer per stream yields while holding
+the existing PCM borrow. No limit, playback axis, credit or queue is extended.
+The original timeout/first-failure overflow and normal DRAIN FAIL are retained.
+
+After safe retirement, bounded CYCLE_STOP_TRACE/ROW and CYCLE_STOP_SLOW records
+describe all originally eligible tail frames. Metadata lives in the existing
+12 RX slots, archived before START; no extra PCM pool. Read-only
+python3 tools/ws63_audio/stop_slow_evidence.py CAPTURE verifies typed build/capture,
+unique generation/token/sequence, original due times, actual consumer return,
+every tail disposition, native/public reclamation and retained-channel START.
+Exit0 means controlled_trial_pass only, never normal_drain_pass, RF or M5 pass.
+Inputs: existing capture/verified manifests; output: JSON to stdout. Original
+stop_tail_evidence.py verdict is embedded and unchanged. Missing/overflowed new
+trace, wrong target/time/identity, unexpected expiry or orphan rows fail.
+serial_flash.py writes firmware/resets; control_campaign.py resets/captures only
+when separately invoked under existing device authorization. Test commands:
+test_host.py NEW --sanitize --temporary-build [--pool-1440]; unittest discover
+-s tools/ws63_audio -p test_stop_slow_evidence.py. See stop-tail-policy.md.
+
 Standard discovery radio campaign (D1a, isolated)
 ----------------------------------------------
 build_audio.py NEW --control-node 1/2 --service-db --service-properties

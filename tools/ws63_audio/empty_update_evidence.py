@@ -27,8 +27,10 @@ WAIT='version index sequence step first_us last_us calls busy result irq'.split(
 MASK=(1<<30)-1
 
 
-def rows(data,tag,fields,strings=()):
-    found=re.findall(rb'^\[AUDIOCTRL\] '+tag.encode()+rb' ([^\r\n]*)\r?$',data,re.M)
+def rows(data,tag,fields,strings=(),*,subsystem='CTRL'):
+    if subsystem not in ('CTRL','PCM'):raise ValueError('known audio log subsystem required')
+    prefix=b'[AUDIO'+subsystem.encode()+b'] '+tag.encode()+b' '
+    found=re.findall(rb'^'+re.escape(prefix)+rb'([^\r\n]*)\r?$',data,re.M)
     result=[]
     for line in found:
         q={}
@@ -38,7 +40,7 @@ def rows(data,tag,fields,strings=()):
             q[key]=value if key in strings else int(value)
         if set(q)!=set(fields):raise ValueError('incomplete '+tag+' fields')
         result.append(q)
-    if len(found)!=data.count(b'[AUDIOCTRL] '+tag.encode()+b' '):raise ValueError('malformed '+tag+' record')
+    if len(found)!=data.count(prefix):raise ValueError('malformed '+tag+' record')
     return result
 
 

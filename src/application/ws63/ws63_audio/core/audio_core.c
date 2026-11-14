@@ -96,7 +96,10 @@ static audio_result request_policy(audio_context *c, audio_operation op, const a
                 .phase=policy==AUDIO_STOP_DRAIN?AUDIO_STOPPING_DRAIN:AUDIO_STOP_TAIL_IDLE};
             c->stop_failure=(audio_stop_failure){.version=AUDIO_STOP_FAILURE_VERSION,
                 .generation=c->generation,.token=c->token};
+            c->stop_trace_fault=0;
             for(unsigned i=0;i<AUDIO_RX_SLOTS;i++) {
+                c->rx[i].stop_outcome=c->rx[i].stop_reason=c->rx[i].stop_due_valid=0;
+                c->rx[i].stop_decision_us=c->rx[i].stop_due_us=0;
                 /* A committed receive borrow may request STOP itself. Keep
                  * that copy until it returns. An already selected consume
                  * borrow finishes normally and is not counted twice as tail. */
@@ -129,6 +132,40 @@ audio_result audio_backend_stop_failure(audio_context *c,uint32_t generation,uin
     if(!c->stop_failure.version)r=AUDIO_E_BUSY;
     else if(c->stop_failure.generation!=generation || c->stop_failure.token!=token)r=AUDIO_E_STALE;
     if(r==AUDIO_OK)*out=c->stop_failure;
+    unlock(c,k);return r;
+}
+audio_result audio_backend_stop_trace(audio_context *c,uint32_t generation,uint32_t token,unsigned index,
+    audio_stop_trace_row *row,audio_stop_trace *out)
+{
+    if(!c || !generation || !token || (!row && !out) || (!row && index))return AUDIO_E_ARGUMENT;
+    if(isr(c))return AUDIO_E_CONTEXT;
+    uintptr_t k=lock(c);audio_result r=AUDIO_OK;
+    if(c->stop_status.generation!=generation || c->stop_status.token!=token ||
+       (c->state!=AUDIO_STOPPING && c->state!=AUDIO_READY && c->state!=AUDIO_FAULTED) ||
+       (c->pending && c->operation!=AUDIO_STOP))r=AUDIO_E_STALE;
+    else if(c->rx_borrowed || c->sink_borrowed)r=AUDIO_E_BUSY;
+    audio_stop_trace q={.version=AUDIO_STOP_TRACE_VERSION,.generation=generation,.token=token,
+        .eligible=(uint8_t)c->stop_status.eligible,.fault=c->stop_trace_fault,.clock_valid=c->stop_status.clock_valid};
+    if(c->stop_status.eligible>AUDIO_RX_SLOTS)q.fault=1;
+    const audio_rx_slot *selected=NULL;
+    if(r==AUDIO_OK)for(unsigned i=0;i<AUDIO_RX_SLOTS;i++) {
+        const audio_rx_slot *s=&c->rx[i];if(!s->stop_outcome)continue;
+        if(q.records==index)selected=s;
+        ++q.records;
+        if(s->stop_outcome==AUDIO_STOP_TRACE_CONSUMED)++q.consumed;
+        else if(s->stop_outcome==AUDIO_STOP_TRACE_CANCELLED)++q.cancelled;
+        else if(s->stop_outcome==AUDIO_STOP_TRACE_EXPIRED)++q.expired;
+        else q.fault=1;
+        if(!s->stop_decision_us || s->stop_reason>AUDIO_STOP_TRACE_NO_CONSUMER)q.fault=1;
+    }
+    if(q.records>q.eligible)q.fault=1;
+    if(r==AUDIO_OK && row && !selected)r=AUDIO_E_ARGUMENT;
+    if(r==AUDIO_OK) {
+        if(row)*row=(audio_stop_trace_row){.decision_us=selected->stop_decision_us,.due_us=selected->stop_due_us,
+            .sequence=selected->info.sequence,.outcome=selected->stop_outcome,.reason=selected->stop_reason,
+            .due_valid=selected->stop_due_valid};
+        if(out)*out=q;
+    }
     unlock(c,k);return r;
 }
 
@@ -476,10 +513,23 @@ static void stop_failure_record(audio_context *c,const audio_rx_slot *slot,unsig
         else if(delta>=0 && axis_due<=UINT64_MAX-span) {s->frame_due_us=axis_due+span;s->frame_due_valid=1;}
     }
 }
-static void clear_receive(audio_context *c)
+static void stop_trace_mark(audio_context *c,audio_rx_slot *slot,unsigned outcome,unsigned reason,uint64_t t)
+{
+    if(!slot->stop_tail)return;
+    if(slot->stop_outcome) {c->stop_trace_fault=1;return;} /* never replace a decision */
+    slot->stop_outcome=(uint8_t)outcome;slot->stop_reason=(uint8_t)reason;slot->stop_decision_us=t;
+    int delta=seq_delta(slot->info.sequence,c->next_sequence);
+    if(c->have_playout && delta!=-32768) {
+        uint64_t span=(uint64_t)(delta<0?-delta:delta)*c->format.interval_us;
+        if(delta<0 && c->next_playout>=span) {slot->stop_due_us=c->next_playout-span;slot->stop_due_valid=1;}
+        else if(delta>=0 && c->next_playout<=UINT64_MAX-span) {slot->stop_due_us=c->next_playout+span;slot->stop_due_valid=1;}
+    }
+}
+static void clear_receive(audio_context *c,uint64_t t,unsigned reason)
 {
     for(size_t i=0;i<AUDIO_RX_SLOTS;i++) {
         if(c->rx[i].state) {
+            stop_trace_mark(c,&c->rx[i],AUDIO_STOP_TRACE_CANCELLED,reason,t);
             if(c->state==AUDIO_STOPPING || c->rx[i].stop_tail) {
                 if(c->rx[i].state==1)++c->stop_status.cancel_before;
                 else ++c->stop_status.cancel_after;
@@ -515,7 +565,8 @@ static void stop_tail_progress(audio_context *c,uint64_t t)
                 stop_failure_record(c,&c->rx[i],AUDIO_STOP_FAILURE_DRAIN_LIMIT,t,
                     c->next_sequence,c->next_playout,0,c->previous_sink_us);
         }
-        clear_receive(c);
+        clear_receive(c,t,c->backend_fault || c->radio_lost?AUDIO_STOP_TRACE_FAULT:
+            s->policy==AUDIO_STOP_CANCEL?AUDIO_STOP_TRACE_POLICY_CANCEL:AUDIO_STOP_FAILURE_DRAIN_LIMIT);
     } else {
         for(unsigned i=0;i<AUDIO_RX_SLOTS;i++)if(c->rx[i].state==1) {
             ++c->stats.rx_cancelled;++c->stats.rx_cancel_before;++s->cancel_before;
@@ -524,7 +575,7 @@ static void stop_tail_progress(audio_context *c,uint64_t t)
             c->rx[i].state=c->rx[i].stop_tail=0;--c->stats.rx_used;
         }
         if(c->stats.rx_used && !c->callbacks.consume) {
-            s->tail_result=AUDIO_E_UNSUPPORTED;clear_receive(c);
+            s->tail_result=AUDIO_E_UNSUPPORTED;clear_receive(c,t,AUDIO_STOP_TRACE_NO_CONSUMER);
         }
     }
     if(!c->stats.rx_used && s->phase!=AUDIO_STOP_TAIL_DONE) {
@@ -546,7 +597,7 @@ audio_result audio_backend_radio(audio_context *c,uint32_t generation,int lost)
     }
     else if(lost && !c->radio_lost) {
         uint8_t have=c->have_playout;
-        clear_receive(c);c->have_playout=have; /* keep only the silence clock */
+        clear_receive(c,0,AUDIO_STOP_TRACE_FAULT);c->have_playout=have; /* no STOP tail in STREAMING */
         c->radio_lost=1;c->sync_notice_loss=1;c->sync_notice_restore=0;
     } else if(!lost && c->radio_lost) {
         c->radio_lost=0;c->sync_notice_restore=1;c->rebuffering=1;c->rebuffer_ready=0;
@@ -561,9 +612,9 @@ static void clear_tx_quiescent(audio_context *c)
         }
     }
 }
-static void clear_quiescent(audio_context *c)
+static void clear_quiescent(audio_context *c,uint64_t t)
 {
-    clear_tx_quiescent(c);clear_receive(c);c->sync=AUDIO_SYNC_NONE;
+    clear_tx_quiescent(c);clear_receive(c,t,AUDIO_STOP_TRACE_FAULT);c->sync=AUDIO_SYNC_NONE;
     c->radio_lost=c->sync_notice_loss=c->sync_notice_restore=0;
 }
 static void radio_poll(audio_context *c)
@@ -584,7 +635,7 @@ static void tx_poll(audio_context *c);
 static void control_poll(audio_context *c)
 {
     uintptr_t k = lock(c);
-    stop_tail_progress(c,now(c));
+    uint64_t progress_now=now(c);stop_tail_progress(c,progress_now);
     int quiet=c->pending && c->completed && c->completion==AUDIO_OK &&
         (c->operation==AUDIO_STOP || c->operation==AUDIO_RELEASE ||
          (c->operation==AUDIO_CONFIGURE && c->state==AUDIO_READY));
@@ -593,7 +644,7 @@ static void control_poll(audio_context *c)
     if(c->backend_fault && c->state!=AUDIO_FAULTED && !quiet) {
         audio_result error=c->backend_fault;audio_operation op=c->pending?c->operation:AUDIO_STOP;
         c->pending=c->completed=0;c->state=AUDIO_FAULTED;c->sync=AUDIO_SYNC_LOST;
-        clear_receive(c); /* Never cancel a still-borrowed native TX here. */
+        clear_receive(c,progress_now,AUDIO_STOP_TRACE_FAULT); /* Never release native TX here. */
         unlock(c,k);notify(c,AUDIO_EVENT_FAULT,op,error);return;
     }
     if (!c->pending) { unlock(c,k); return; }
@@ -620,7 +671,7 @@ static void control_poll(audio_context *c)
          * certificate, never because the deadline expired. Keep pending during
          * callbacks; generation/format are not published until they return. */
         if(op==AUDIO_STOP)clear_tx_quiescent(c);
-        else clear_quiescent(c);
+        else clear_quiescent(c,t);
         unlock(c,k);tx_poll(c);k=lock(c);
         t=now(c);
         if(op==AUDIO_STOP && !c->stop_status.native_quiet) {
@@ -646,7 +697,7 @@ static void control_poll(audio_context *c)
             if(c->stop_status.channel_associated)c->stop_status.restarted_us=t;
             break;
         case AUDIO_STOP: case AUDIO_RELEASE:
-            clear_receive(c);c->sync=AUDIO_SYNC_NONE;
+            clear_receive(c,t,AUDIO_STOP_TRACE_FAULT);c->sync=AUDIO_SYNC_NONE;
             c->radio_lost=c->sync_notice_loss=c->sync_notice_restore=0;
             if(op==AUDIO_STOP) {c->stop_status.completed_us=t;c->stop_status.channel_associated=1;}
             else {c->stop_status.released_us=t;c->stop_status.channel_associated=0;}
@@ -659,10 +710,10 @@ static void control_poll(audio_context *c)
          * FAULTED + no cause and incorrectly substitutes STATE. This is a
          * reason latch, never a native retirement/cancellation certificate. */
         if(r==AUDIO_E_TIMEOUT && !c->backend_fault)c->backend_fault=AUDIO_E_TIMEOUT;
-        clear_receive(c);c->sync=AUDIO_SYNC_LOST;
+        clear_receive(c,t,AUDIO_STOP_TRACE_FAULT);c->sync=AUDIO_SYNC_LOST;
     } else if(op==AUDIO_START) {
         /* Early receive copies cannot survive a rejected START. */
-        clear_receive(c);
+        clear_receive(c,t,AUDIO_STOP_TRACE_FAULT);
         c->radio_lost=c->sync_notice_loss=c->sync_notice_restore=0;
     }
     c->pending=0;c->completed=0;
@@ -946,6 +997,7 @@ static void sink_poll(audio_context *c)
         if (seq_delta(s->info.sequence,c->next_sequence)<0) {
             if(s->stop_tail) {
                 stop_failure_record(c,s,AUDIO_STOP_FAILURE_CURSOR,t,axis_sequence,axis_due,missed,previous_sink);
+                stop_trace_mark(c,s,AUDIO_STOP_TRACE_EXPIRED,AUDIO_STOP_FAILURE_CURSOR,t);
                 ++c->stop_status.expired;c->stop_status.tail_result=AUDIO_E_TIMEOUT;s->stop_tail=0;
             }
             if(s->state==1)++c->stats.rx_expire_before;else ++c->stats.rx_expire_after;
@@ -959,6 +1011,7 @@ static void sink_poll(audio_context *c)
     if (selected && rx_past_deadline(selected,t)) {
         if(selected->stop_tail) {
             stop_failure_record(c,selected,AUDIO_STOP_FAILURE_FRAME_DEADLINE,t,axis_sequence,axis_due,missed,previous_sink);
+            stop_trace_mark(c,selected,AUDIO_STOP_TRACE_EXPIRED,AUDIO_STOP_FAILURE_FRAME_DEADLINE,t);
             ++c->stop_status.expired;c->stop_status.tail_result=AUDIO_E_TIMEOUT;selected->stop_tail=0;
         }
 #ifdef WS63_AUDIO_PCM_ZERO_TRACE
@@ -1021,7 +1074,9 @@ static void sink_poll(audio_context *c)
             if(returned<due || returned>=c->stop_status.drain_deadline_us || rx_past_deadline(selected,returned)) {
                 stop_failure_record(c,selected,AUDIO_STOP_FAILURE_CONSUME_RETURN,returned,seq,due,0,previous_sink);
                 c->stop_status.tail_result=AUDIO_E_TIMEOUT;
+                stop_trace_mark(c,selected,AUDIO_STOP_TRACE_CONSUMED,AUDIO_STOP_FAILURE_CONSUME_RETURN,returned);
             }
+            else stop_trace_mark(c,selected,AUDIO_STOP_TRACE_CONSUMED,0,returned);
             ++c->stop_status.consumed;c->stop_status.last_consume_due_us=due;
             c->stop_status.last_consume_us=returned;
             if(returned>=due && returned-due>c->stop_status.consume_tardiness_max_us)

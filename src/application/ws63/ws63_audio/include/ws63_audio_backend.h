@@ -98,6 +98,25 @@ typedef struct {
     uint8_t version,reason,slot_state,time_quality,frame_due_valid,have_axis;
 } audio_stop_failure;
 audio_result audio_backend_stop_failure(audio_context *,uint32_t generation,uint32_t token,audio_stop_failure *);
+/* Per-slot STOP disposition metadata, no PCM/pointer borrowing or clock read.
+ * Uses the original RX slots: valid only during STOPPING or stopped READY,
+ * before another START/configuration/release; not durable history. Owner task,
+ * no active receive/consume borrow. Invalid/stale calls leave outputs intact.
+ * Existing immutable first-failure v1 (including overflow) stays unchanged. */
+#define AUDIO_STOP_TRACE_VERSION 1u
+enum { AUDIO_STOP_TRACE_CONSUMED=1,AUDIO_STOP_TRACE_CANCELLED,AUDIO_STOP_TRACE_EXPIRED };
+enum { AUDIO_STOP_TRACE_FAULT=5,AUDIO_STOP_TRACE_POLICY_CANCEL,AUDIO_STOP_TRACE_NO_CONSUMER };
+typedef struct {
+    uint64_t decision_us,due_us;
+    uint16_t sequence;
+    uint8_t outcome,reason,due_valid;
+} audio_stop_trace_row;
+typedef struct {
+    uint32_t generation,token;
+    uint8_t version,records,eligible,consumed,cancelled,expired,fault,clock_valid;
+} audio_stop_trace;
+audio_result audio_backend_stop_trace(audio_context *,uint32_t generation,uint32_t token,unsigned index,
+    audio_stop_trace_row *,audio_stop_trace *);
 /* Read-only bounded exact pending START state. Counters are core lifetime;
  * caller records a same-generation baseline. No PCM/pointer borrowing, clock,
  * callback or completion. Outputs unchanged on wrong token/state/context. */

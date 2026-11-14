@@ -18,6 +18,7 @@ static audio_result delayed_generate(const audio_pcm_format *,audio_pcm_pattern,
 #endif
 static audio_context core;
 static uint64_t clock_us;
+
 static uint64_t generation_delay;
 static audio_result delayed_generate(const audio_pcm_format *f,audio_pcm_pattern pattern,uint32_t seed,
     uint64_t first,uint8_t *out,size_t capacity)
@@ -90,6 +91,16 @@ audio_result ws63_native_deadline_quiescent(void)
 { return timer_quiet?timer_quiet:(deadline_active || deadline_stuck?AUDIO_E_BUSY:AUDIO_OK); }
 void ws63_native_deadline_get_stats(ws63_native_deadline_stats *s) { memset(s,0,sizeof(*s));s->active=deadline_active;s->armed=deadline_stuck; }
 static unsigned irq,transmissions,held,locked,stream_prints,hold_control;
+#ifdef WS63_AUDIO_PCM_STOP_SLOW_NODE
+unsigned long osal_msleep(unsigned int ms)
+{
+    assert(!irq && endpoint.callback_depth==1 && core.sink_borrowed &&
+        core.state==AUDIO_STOPPING && core.stop_status.policy==AUDIO_STOP_DRAIN);
+    audio_stop_trace trace;
+    assert(audio_backend_stop_trace(&core,core.stop_status.generation,core.stop_status.token,0,NULL,&trace)==AUDIO_E_BUSY);
+    clock_us+=(uint64_t)ms*1000u;return 0;
+}
+#endif
 static unsigned checkpoints[10][2];
 audio_result ws63_host_stack_checkpoint(unsigned phase,unsigned point)
 {

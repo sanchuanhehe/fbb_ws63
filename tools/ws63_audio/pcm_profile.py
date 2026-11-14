@@ -240,6 +240,14 @@ def campaign_profile(expected,peer_reset=False):
             b.get('pcm_session_audit') is True and b.get('pcm_restart_experiment') is True and
             not b.get('pcm_recovery_experiment') and not b.get('pcm_reconfigure_experiment') for b in expected.values()))):
         raise ValueError('matching typed local CANCEL mode requires normal two-stream PCM reuse')
+    slow=[(b.get('pcm_stop_slow_version',0),b.get('pcm_stop_slow_node',0),b.get('pcm_stop_slow_us',0)) for b in expected.values()]
+    if (any(any(type(v) is not int for v in values) for values in slow) or len(set(slow))!=1 or
+        slow[0]!=(0,0,0) and (slow[0][0]!=1 or slow[0][1] not in (1,2) or
+        not 100000<slow[0][2]<=500000 or slow[0][2]%1000 or stop_cancel[0] or media_update[0] or
+        empty_update[0] or peer_reset or not all(b.get('pcm_session_audit') is True and
+            b.get('pcm_restart_experiment') is True and not b.get('pcm_recovery_experiment') and
+            not b.get('pcm_reconfigure_experiment') for b in expected.values()))):
+        raise ValueError('matching typed controlled slow STOP requires isolated DRAIN/START and finite delay')
     peer_session=[b.get('peer_session_version',0) for b in expected.values()]
     peer_format=dict(sample_rate_hz=16000,interval_us=10000,sdu_bytes=320,bits=16,channels=1,signed_samples=1,little_endian=1)
     if (len(peer_session)!=2 or any(type(v) is not int or v not in (0,1) for v in peer_session) or

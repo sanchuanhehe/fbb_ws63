@@ -513,3 +513,70 @@ CRC/公开START窗口及STOP身份，不放宽尾帧过期要求。本次tail-in
 journal建立普通320B/10ms的同源OFF/ON隔离入口；不改变播放轴或过期规则。详细
 实现、模型/SDK及后续硬件判别见[stop-control-output.md](stop-control-output.md)。
 历史T301尾帧过期原因仍未唯一证明，不以编译/模型或打印移走宣布硬件修复。
+
+## 2026-11-15 完整尾帧处置与受控慢消费者：软件契约
+
+接续 `5213ccd7`，范围仍以 `16b2c50d` 的单对单无压缩 PCM 终端为准，goal ACTIVE。
+现有首失败 v1 只保留第一项、其余明确 overflow，不能用总数闭合冒充逐帧证据。
+现在在原有12个公开 RX 槽中增加处置元数据：序号、原绝对计划消费时刻、实际
+决策时刻、consumed/cancelled/expired及原因。标记只在真实分支执行，复用既有时钟
+读取，不增加 PCM 队列、credit或载荷副本。借用中的数据不能被观测器提前退休。
+
+`audio_backend_stop_trace()` 为任务只读接口，generation/token严格匹配；回调仍
+借用时返回 BUSY，错误调用不改输出。下一 START/配置/RELEASE被接受后不再可读；
+它不是永久历史。端点在 STOP 完成事件中、有下一 START 前归档到固定元数据空间，
+仅资源退休后输出 `CYCLE_STOP_TRACE/ROW`。元数据不足、fault或缺行不得判通过。
+原 `STOP_FAILURE` 的 seen/overflow/result 和正常 DRAIN 判据完全保留。
+
+隔离夹具 `--pcm-stop-sink-node 1|2 [--pcm-stop-sink-delay-us 120000]` 默认关闭。
+两板镜像声明相同目标节点；每流仅首个非补零 DRAIN 尾帧，在现有任务消费回调内
+调用一次 `osal_msleep()`（101～500整毫秒）。记录实际进入/返回和原due，不能用请求
+的睡眠长度代替实际返回。该调用会延迟共享 Host 的任务工作，正是有意注入的故障，
+不是纯CPU耗时、无线性能或产品优化。无 ISR 应用逻辑、无活动流打印。100ms尾界、
+2s操作保护、60ms缓存、r1/2ms门槛、PCM/无线/credit均不改。其他故障/更新夹具互斥。
+
+新只读工具 `stop_slow_evidence.py` 在设备运行前定义以下独立判据：
+
+| 判据 | 目标慢消费节点 | 另一节点 |
+| --- | --- | --- |
+| 标准STOP/通道保留/再次START/最终RELEASE | 原协议及资源检查全部保留 | 同左 |
+| 尾帧 | 至少2帧；首帧实际消费返回超原界，其余以drain-limit取消 | 全部正常消费 |
+| 逐帧处置 | 每个eligible恰一条、原轴/序号/代次/计数一致 | 同左 |
+| 原首失败 | reason4，seen=N、overflow=N−1，如实失败 | seen/overflow均0 |
+| `controlled_trial_pass` | 仅证明受控超时被准确处理及安全回收 | 证明本轮对照 |
+| 原 `normal_drain_pass` | **必须保持false** | 保留正常原判据 |
+
+旧失败不重写。慢消费者试验不能证明 IRQ/抢占因果、空口结果、端到端时延、连续
+质量、安全恢复或 M5。停止取消不是空口丢包，消费返回超界也不是按时消费成功。
+
+软件证据：`artifacts/ws63-audio/host-stop-slow-20261115-r1/` 541/541、
+`host-stop-slow-pool1440-20261115-r1/` 542/542，均 ASan+UBSan；关闭LeakSanitizer
+的 ptrace 限制仍在。覆盖实际core/endpoint四种目标/节点组合、回调借用BUSY、
+16bit序号回绕、输出不变、重复/陈旧键、正常CANCEL及下一START失效。
+`stop-slow-model-replay-20261115-r1/` 保留真实主机执行输出和独立逐帧解析，明确
+backend/时钟是假件，不是 RF。工具反例覆盖缺行/重复/孤立行、错轴/代次/目标/
+实际返回、无效长度/构建选择；原正常验收器未改。
+
+静态 SRAM 与栈分账：相对同 profile 的 rebuffer-wake selected320，正式core
+instance从16776增至16968B，即+192B（12槽各16B）。默认端点/两周期/退休副本
+均不增。仅慢消费诊断构建另加1376B元数据（端点344、两周期688、退休副本344），
+不是PCM池。已分配组件SRAM输入段：默认113186B、慢消费114562B；前版112994B。
+这不含填充、厂商栈/堆、任务栈、EM或完整平台峰值，不写成整机预算。
+`stack-stop-slow-{selected320,trial320}-20261115-r1/audit.json` 保留ELF FUNC范围、
+push后额外调整、未知间接/ROM及编译器报告：所选OPEN路径2832B（入口相加2864B）
+不变；getter48B、delay32B、capture16B为自身帧，绝非全调用链/IRQ峰值保证。
+Host仍8KiB/7KiB工程余量策略；需要实板水位，不以静态结果冒充硬件通过。
+
+复现：`python3 tools/ws63_audio/test_host.py NEW --sanitize --temporary-build`
+及 `--pool-1440`；`python3 -m unittest discover -s tools/ws63_audio -p 'test_*.py'`；
+正式工具用法、输入输出及设备影响见 `tools/ws63_audio/README.txt`。
+本节定义时尚未新增实板慢消费结果；构建/软件索引和实际硬件结果分别追加，不能
+把前版普通DRAIN/CANCEL的通过结果移植到此候选。加密恢复producer fence仍未证明，
+原安全禁止项不解除；48k24立体声双向加密/低时延/AUTO及原M0～M5继续未完成。
+
+2026-11-15软件终态：953工具测试及11个SDK构建通过（9个普通/空ISO/更新/高格式
+回归、2个慢消费候选），同一组件输入与541/542模型快照一致。软件证据索引为
+artifacts/ws63-audio/stop-slow-software-20261115-r1/index-r2.json，发布提交见同目录
+release-binding.json。归档器首版误用build式SHA记录创建index，独立验证拒绝，
+index.json及index-format-failure-r1.json保留；r2仅修正索引schema，未修改源、
+固件、日志或判据，设备尚未执行。旧3份tail JSON逐字段重放相同（含原FAIL）。

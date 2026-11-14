@@ -8,8 +8,14 @@ static uint64_t sink_delay;
 static int reverse_sink_clock;
 static uint16_t sink_sequences[16];
 static uint64_t sink_due[16];
+static int trace_borrow_check;
 static void tail_sink(void *u,const uint8_t *p,uint16_t n,uint16_t seq,uint64_t due,int missing)
 {
+    if(trace_borrow_check) {
+        fixture *f=u;audio_stop_trace q={.token=99},before=q;
+        assert(audio_backend_stop_trace(&f->core,f->core.stop_status.generation,f->core.stop_status.token,0,NULL,&q)==AUDIO_E_BUSY);
+        assert(!memcmp(&q,&before,sizeof(q)));
+    }
     assert(!missing && sink_calls<16);sink_sequences[sink_calls]=seq;sink_due[sink_calls++]=due;
     consumed(u,p,n,seq,due,missing);((fixture *)u)->time+=sink_delay;
     if(reverse_sink_clock)--((fixture *)u)->time;
@@ -17,7 +23,7 @@ static void tail_sink(void *u,const uint8_t *p,uint16_t n,uint16_t seq,uint64_t 
 static void setup(fixture *f)
 {
     init(f,2);start(f,10000);f->core.callbacks.consume=tail_sink;
-    sink_calls=0;sink_delay=0;reverse_sink_clock=0;
+    sink_calls=0;sink_delay=0;reverse_sink_clock=trace_borrow_check=0;
 }
 static void frame(fixture *f,uint16_t seq,int dispatch)
 {
@@ -194,10 +200,50 @@ static void actual_failure_decisions(void)
     assert(s.reason==AUDIO_STOP_FAILURE_CONSUME_RETURN && status(&f).consumed==1 && !status(&f).expired &&
         s.decision_us==f.time && !s.previous_consume_us); /* consumed, not dropped */
 }
+static void full_tail_trace(void)
+{
+    fixture f;setup(&f);frame(&f,65535,1);frame(&f,0,1);frame(&f,1,1);
+    uint64_t due=f.core.next_playout;
+    assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK);
+    audio_stop_status stop=status(&f);audio_stop_trace q;
+    assert(audio_backend_stop_trace(&f.core,stop.generation,stop.token,0,NULL,&q)==AUDIO_OK &&
+        q.eligible==3 && !q.records && !q.fault);
+    sink_delay=120000;trace_borrow_check=1;f.time=due;
+    assert(audio_poll(&f.core)==AUDIO_OK && f.core.state==AUDIO_READY);
+    stop=status(&f);assert(stop.tail_result==AUDIO_E_TIMEOUT && stop.consumed==1 && stop.cancel_after==2);
+    assert(failure(&f).seen==3 && failure(&f).overflow==2); /* old first-only contract unchanged */
+    assert(audio_backend_stop_trace(&f.core,stop.generation,stop.token,0,NULL,&q)==AUDIO_OK &&
+        q.records==q.eligible && q.consumed==1 && q.cancelled==2 && !q.expired && !q.fault && q.clock_valid);
+    for(unsigned i=0;i<3;i++) {
+        audio_stop_trace_row row;
+        assert(audio_backend_stop_trace(&f.core,stop.generation,stop.token,i,&row,NULL)==AUDIO_OK);
+        assert(row.sequence==(uint16_t)(65535u+i) && row.due_valid && row.due_us==due+i*10000u &&
+            row.decision_us==f.time && row.decision_us>=stop.drain_deadline_us);
+        assert(row.outcome==(i?AUDIO_STOP_TRACE_CANCELLED:AUDIO_STOP_TRACE_CONSUMED));
+        assert(row.reason==(i?AUDIO_STOP_FAILURE_DRAIN_LIMIT:AUDIO_STOP_FAILURE_CONSUME_RETURN));
+    }
+    audio_stop_trace_row row={.sequence=99},before=row;audio_stop_trace saved=q;
+    assert(audio_backend_stop_trace(&f.core,stop.generation,stop.token,3,&row,&q)==AUDIO_E_ARGUMENT);
+    assert(!memcmp(&row,&before,sizeof(row)) && !memcmp(&q,&saved,sizeof(q)));
+    f.irq=1;assert(audio_backend_stop_trace(&f.core,stop.generation,stop.token,0,NULL,&q)==AUDIO_E_CONTEXT);f.irq=0;
+    assert(audio_backend_stop_trace(&f.core,stop.generation,stop.token+1u,0,NULL,&q)==AUDIO_E_STALE);
+    assert(audio_request(&f.core,AUDIO_START,NULL)==AUDIO_OK);
+    assert(audio_backend_stop_trace(&f.core,stop.generation,stop.token,0,NULL,&q)==AUDIO_E_STALE);
+    assert(audio_poll(&f.core)==AUDIO_OK);
+    setup(&f);frame(&f,4,1);frame(&f,5,1);
+    assert(audio_request_stop(&f.core,AUDIO_STOP_CANCEL)==AUDIO_OK && audio_poll(&f.core)==AUDIO_OK);
+    stop=status(&f);assert(audio_backend_stop_trace(&f.core,stop.generation,stop.token,0,NULL,&q)==AUDIO_OK);
+    assert(q.records==2 && q.cancelled==2 && !q.consumed && !q.fault);
+    for(unsigned i=0;i<2;i++) {
+        assert(audio_backend_stop_trace(&f.core,stop.generation,stop.token,i,&row,NULL)==AUDIO_OK);
+        assert(row.outcome==AUDIO_STOP_TRACE_CANCELLED && row.reason==AUDIO_STOP_TRACE_POLICY_CANCEL);
+    }
+}
 int main(void)
 {
     normal_and_restart();delayed_backend_and_deadlines();immediate_fault_and_borrows();slow_sink_and_gaps();
     rebuffer_wrap_and_missed_cursor();
     actual_failure_decisions();
+    full_tail_trace();
     puts("PASS host-only STOP drain/cancel, async native retirement, original axis/wrap, callback borrows, timeout and restart");
 }
