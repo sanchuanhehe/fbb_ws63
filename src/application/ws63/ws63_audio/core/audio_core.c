@@ -1087,6 +1087,12 @@ audio_result audio_backend_next_playout(audio_context *c,uint32_t generation,uin
         c->stop_status.phase==AUDIO_STOPPING_DRAIN)) || !c->have_playout)r=AUDIO_E_BUSY;
     if(r==AUDIO_OK) {
         *due=c->next_playout;
+        /* A recovered receive-budget anchor may fall between the retained
+         * silence ticks. Wake for it before the next old tick; the worker,
+         * not this read-only query, commits the new axis at its original due.
+         * Normal ingress publishes ready and have_playout in one lock. */
+        if(c->rebuffering && c->rebuffer_ready && !c->radio_lost && c->rebuffer_due<*due)
+            *due=c->rebuffer_due;
         if(c->state==AUDIO_STOPPING && c->stop_status.drain_deadline_us<*due)
             *due=c->stop_status.drain_deadline_us;
     }

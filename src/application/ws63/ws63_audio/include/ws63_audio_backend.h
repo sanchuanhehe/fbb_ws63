@@ -171,7 +171,10 @@ uint32_t audio_backend_generation(audio_context *ctx);
  * a silence deadline. Select the earliest source/playout absolute deadline;
  * do not postpone it on unrelated wakes. During local STOPPING_DRAIN returns
  * the earlier of the retained absolute sink target and drain timeout; no
- * source generation may be rearmed. Not a remote time or calibration. */
+ * source generation may be rearmed. A ready recovery target between old
+ * silence ticks is also considered, without committing/rebasing either axis.
+ * Ready without have_playout is not published by normal ingress. Not a remote
+ * time or calibration. */
 audio_result audio_backend_next_playout(audio_context *,uint32_t generation,uint64_t *due_us);
 /* Private read-only timing snapshot, NOT permission to deliver a late SDU.
  * Serialized owner task outside poll/callback/ISR, current RX handle(id2) and

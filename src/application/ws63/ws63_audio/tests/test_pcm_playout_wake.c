@@ -93,6 +93,71 @@ static void cycle(unsigned node,int ppm)
     assert(core.stats.rx_accepted==core.stats.consumed+core.stats.rx_cancel_after);
 }
 #ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
+/* Real ingress/formal callback + radio fence + endpoint-selected timer. A
+ * restored receive-budget anchor need not lie on the old silence cadence. */
+static void restored_frame(unsigned node,unsigned index,uint16_t seq,uint64_t complete,unsigned epoch)
+{
+    uint8_t pcm[AUDIO_MAX_SDU];
+    assert(audio_pcm_generate(AUDIO_PCM_RAMP,0,offset(3-node)+(uint64_t)index*(core.format.sdu_bytes/2u),
+        pcm,core.format.sdu_bytes)==AUDIO_OK);
+    audio_rx_info info={.sequence=seq,.length=core.format.sdu_bytes,.status=AUDIO_RX_VALID,
+        .time_quality=AUDIO_TIME_LOCAL,.delivery={.version=AUDIO_RX_RECEIVE_BUDGET_VERSION,
+            .reason=AUDIO_DELIVERY_VALID,.assembly_status=AUDIO_RX_VALID,.target_us=complete+8000,
+            .deadline_us=complete+10000,.observed_us=clock_us,.completion_valid=1,
+            .complete_before_us=complete,.complete_after_us=complete+10,.receive_buffer_us=60000,
+            .projection={.earliest_us=complete+7990,.latest_us=complete+8000,.protocol_tick=100,
+                .mapping_sequence=index+1,.schedule_epoch=epoch,.kind=AUDIO_DELIVERY_CONDITIONAL_PROJECTION}}};
+    assert(audio_backend_receive(&core,endpoint.rx,pcm,&info)==AUDIO_OK);
+    /* Both fields publish in one lock interval, even without a prior axis. */
+    assert(!core.rebuffer_ready || core.have_playout);
+    assert(audio_poll(&core)==AUDIO_OK && !endpoint.bad && !endpoint.fault);
+}
+static void restored_stop_wake(unsigned node,int had_axis,int cancel)
+{
+    init(node);core.backend.capabilities|=AUDIO_BACKEND_RECEIVE_BUDGET_EXPERIMENT;
+    uint64_t base=endpoint.origin;uint32_t generation=core.generation;
+    unsigned consumed_before=0;
+    if(had_axis) {
+        clock_us=base+8500;restored_frame(node,0,65534,base,3);
+        clock_us=base+60000;assert(audio_poll(&core)==AUDIO_OK && endpoint.consumed==1);
+        consumed_before=1;
+    }
+    assert(audio_backend_radio(&core,generation,1)==AUDIO_OK);
+    assert(!core.rebuffer_ready && core.have_playout==(unsigned)had_axis);
+    assert(audio_backend_radio(&core,generation,0)==AUDIO_OK && core.rebuffering && !core.rebuffer_ready);
+    clock_us=base+70000;restored_frame(node,1,65535,base+61500,4);
+    uint64_t target=base+121500;
+    assert(core.rebuffer_due==target && core.rebuffer_ready && core.have_playout);
+    clock_us+=core.format.interval_us;
+    restored_frame(node,2,0,base+61500+core.format.interval_us,4);
+    assert(core.rebuffer_due==target); /* second arrival cannot move anchor */
+    uint64_t due=0;audio_context before=core;
+    assert(audio_backend_next_playout(&core,generation,&due)==AUDIO_OK &&
+        due==(core.next_playout<target?core.next_playout:target) && !memcmp(&core,&before,sizeof(core)));
+    assert(audio_request_stop(&core,cancel?AUDIO_STOP_CANCEL:AUDIO_STOP_DRAIN)==AUDIO_OK);
+    assert(audio_pcm_endpoint_poll()==0);
+    if(cancel) {
+        assert(!deadline_active && audio_poll(&core)==AUDIO_OK);
+        assert(core.stop_status.cancel_after==2 && !core.stop_status.consumed && !core.stop_status.expired);
+        return;
+    }
+    unsigned zero_before=endpoint.zero,turns=0;
+    while(deadline_due<target) {
+        assert(deadline_active && deadline_due>=clock_us && ++turns<12);
+        clock_us=deadline_due;assert(audio_poll(&core)==AUDIO_OK && audio_pcm_endpoint_poll()==0);
+    }
+    /* Prior query selected the old cadence beyond target. Do not invent a
+     * wake at target: require the endpoint's actual chosen arm to equal it. */
+    assert(deadline_active && deadline_due==target);
+    clock_us=deadline_due;assert(audio_poll(&core)==AUDIO_OK && endpoint.consumed==consumed_before+1);
+    assert(core.stop_status.last_consume_due_us==target && core.stop_status.last_consume_us==target);
+    assert(audio_pcm_endpoint_poll()==0 && deadline_active && deadline_due==target+core.format.interval_us);
+    clock_us=deadline_due;assert(audio_poll(&core)==AUDIO_OK && endpoint.consumed==consumed_before+2);
+    assert(core.state==AUDIO_READY && core.stop_status.consumed==2 && !core.stop_status.expired &&
+        !core.stop_status.cancel_after && core.stop_status.tail_result==AUDIO_OK && !core.stats.rx_used &&
+        core.stats.credits==2 && endpoint.zero==zero_before && !endpoint.bad && !endpoint.fault);
+    assert(audio_pcm_endpoint_poll()==0 && !deadline_active);
+}
 static unsigned delayed_callbacks;
 static void delayed_received(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_info *i)
 {
@@ -137,6 +202,10 @@ static void callback_distribution_boundaries(void)
 #endif
 int main(void)
 {
+#ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
+    for(unsigned node=1;node<=2;node++)for(int had_axis=0;had_axis<2;had_axis++)
+        for(int cancel=0;cancel<2;cancel++)restored_stop_wake(node,had_axis,cancel);
+#endif
     for(unsigned node=1;node<=2;node++)for(int ppm=-500;ppm<=500;ppm+=500)cycle(node,ppm);
 #ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
     callback_distribution_boundaries();

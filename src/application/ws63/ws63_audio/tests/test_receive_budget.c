@@ -25,7 +25,15 @@ static void core_budget_axis(void)
     audio_rx_info fresh=frame_info(200,1090500,1098500);f.time=1099500;
     assert(audio_backend_receive(&f.core,h,pcm,&fresh)==AUDIO_OK && f.core.rebuffer_due==1150500);
     assert(audio_poll(&f.core)==AUDIO_OK);
-    f.time=1150500;assert(audio_poll(&f.core)==AUDIO_OK && f.core.next_sequence==201 &&
+    /* Use only the exported wake choice, not a test-invented target wake.
+     * Recovery is500us after an old tick; the following old tick is too late. */
+    while(f.time<1150500) {
+        uint64_t wake=0;audio_context before=f.core;
+        assert(audio_backend_next_playout(&f.core,h.generation,&wake)==AUDIO_OK &&
+            wake>=f.time && wake<=1150500 && !memcmp(&before,&f.core,sizeof(before)));
+        f.time=wake;assert(audio_poll(&f.core)==AUDIO_OK);
+    }
+    assert(f.core.next_sequence==201 &&
         f.core.next_playout==1160500 && f.core.stats.receive_budget_anchors==2);
     op(&f,AUDIO_STOP,NULL);assert(!f.core.receive_clock.valid && !f.core.stats.rx_used && f.core.stats.credits==2);
     op(&f,AUDIO_START,NULL);h=rx_handle(&f);

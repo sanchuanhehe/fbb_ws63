@@ -1,3 +1,15 @@
+2026-11-15 恢复播放目标的实际timer选择（goal ACTIVE，硬件另验）
+78b基准复核：“ready但have0”未由当前正常入口发布，不再作为已证实故障。
+真实缺口是ready恢复目标落在旧静音tick间，旧query漏选更早目标；10/20ms实际
+core/endpoint red模型复现，不直接凭测试跳新due。只读query取旧tick/合法ready
+恢复due/原STOP限时的最早值，不改任何轴/PCM/缓存/r1/2ms/credit/slot/期限。
+双身份/有无旧轴/DRAIN-CANCEL/序号回绕/正式消费/资源模型与全部538/539双池、
+945工具通过，9SDK/364同源输入（5成功复用再4ISO追加）分开验证。软件与red/SHA
+见rebuffer-wake-software-20261115-r1，详stop-tail-policy.md。新restore→STOP硬件
+边界未验证；旧ecb72/72和原FAIL保留。下一正常320B/MEDIA回归，继而完善真实故障/
+安全恢复与负面STOP；不能只删当前secure+recovery入口限制。scope16b2c50d/高
+stereo5ms低时延AUTO及全部未修订M0～M5门槛保持，goal未完成。
+
 2026-11-15 ecb实板STOP专项/320B角色交换（goal ACTIVE）
 四轮MEDIA G305/G301与selected320 G301/G305终态，map/实际phase或所选peer交接/
 STOP再START/RELEASE和资源专项通过；原四份control总FAIL仍保留。16窗口72尾帧

@@ -1,3 +1,16 @@
+2026-11-15 restored-target timer query (78b base, software only)
+Nine current SDKs /364 same component inputs;538/539 ASan+UBSan host models,
+945 tools. Reuse successful five PCM SDKs,append four common-core ISO builds.
+SRAM/RW remains MEDIA183697/183669,timed169993/169965,selected320112994/112966,
+EMPTY102454/102426B. Non-SRAM code/RO293643/253811/204888/168344B respectively.
+Own .su and ELF frames agree: next_playout32,audio_poll128,stop/stream arm32B;
+no independent sink frame (inlined). Selected OPEN2880/2880/2832/2848 unchanged.
+No new queue/task/PCM/credit/static state or RAM allocation. These source input
+sums exclude other vendor RAM/dynamic peak/EM/stack/context; not a whole budget.
+Nine strict image/allocated ELF comparisons non-equivalent; prior ecb finite
+watermarks/72 tails are not new path proof. 8KiB/7KiB engineering margin retained.
+Evidence rebuffer-wake-software-20261115-r1, four rebuffer-wake-stack-* audits.
+
 2026-11-15 ecb four finite hardware windows
 MEDIA role-swapped finite Host peaks3636/8192, selected320 peaks3400/8192,
 overflow0. Source spans about3s/1s per stream, not45s or long-run coverage.

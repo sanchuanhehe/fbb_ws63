@@ -1,5 +1,41 @@
 # STOP、接收尾帧与 RELEASE（语义版本1）
 
+## 2026-11-15 恢复播放目标与旧静音节拍之间的唤醒
+
+基准78b123143，先核对无活动实验、未提交内容仅原有无关文件。上一阶段的待查
+“rebuffer_ready但have_playout0”经源码复核需更正：正常receive在同一锁内发布
+ready后会设置have_playout，clear_receive同时清两者，sink转轴设置have_playout1；
+正常公开入口没有发布该组合。本轮保留其为入口约束，不声称修复了一个已证实的
+“无轴”故障，也不为不可达状态虚构新的播放时刻。
+
+实际可达缺陷是：已有静音轴保留时，receive-budget恢复目标可落在两次旧tick之间；
+sink已规定在该原目标切换，next_playout查询却只返回下一旧tick。STOP关闭新媒体
+及本地源后，最后尾帧可失去恰当唤醒。真实core/endpoint模型按当前公开API完成
+原帧消费→radio loss/restore→新正式回调→正常STOP，之后仅推进端点实际选择的
+定时器，10ms/20ms旧版均在“应唤醒原恢复目标”的断言FAIL，证据rebuffer-wake-red-
+20261115-r1。不用测试直接跳到新due掩盖缺失唤醒；不声称这是已测到的无线故障。
+
+修复仅使audio_backend_next_playout返回既有旧tick、已ready且未radio_lost的新
+rebuffer_due、本地STOP drain deadline中更早的合法值。getter仍为只读、无新时钟
+读取，不提交/重建任何轴；sink在原目标按原seq切换。have_playout门槛、generation/
+ISR/poll/fault检查及CANCEL不变，不按arrival或now重排，不改r1/缓存/2ms/credit/
+slot或原100ms/2s保护。正常STREAMING和DRAIN均覆盖，失步未ready仍保留原静音
+节拍；没有恢复目标就不制造新目标。
+
+模型覆盖两端点身份、10/20ms、失步前有/无播放轴、DRAIN/CANCEL、65535→0、
+正式回调/原due实际消费/逐次timer选择、只读状态不变及资源/credit清空。原450s
+漂移/抖动/回绕模型继续，均为模型时间，不是450s硬件。完整两池538/539、945工具
+通过；共用core改动重建9个SDK，先5个PCM成功复用，再追加4个ISO，364输入一致，
+未重复重建已成功配置。模型、SDK、硬件分账，20ms模型不等于640B无线配置可发布。
+
+本机时间与Hi3322参考约束继续：PCM/SDU/无线组/接收及播放目标分开；无Hi3322完整
+播放算法证据，不套Host125us单位。本步只是本机既有绝对时刻的选择，不是标准
+新增容差、物理时钟校准或E2E上界。软件包rebuffer-wake-software-20261115-r1保存
+red、完整模型/工具/9SDK、.su/ELF预算、精确命令及SHA，源码commit另写release-binding。
+当前修复边界尚无实板radio restore→STOP的直接证明，正常回归另列；不会把旧72/72
+结果移作新路径通过。高stereo5ms/低时延/AUTO、安全恢复、负面STOP、SLE/第三方/
+长测和M0～M5继续未完成，goal ACTIVE。
+
 ## 2026-11-15 ecb417d8 两角色实板：本轮正常STOP专项通过
 
 软件源ecb417d8（观测先以aa96b65a提交）；随后仅只读工具7ec60366补拒绝游离

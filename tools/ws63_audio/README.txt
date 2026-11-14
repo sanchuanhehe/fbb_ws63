@@ -5502,3 +5502,18 @@ the old observer, then passes with the guard;945 tool tests pass. The four real
 ecb STOP campaign JSONs remain identical, including original whole FAILs. No
 firmware/threshold/PCM or device operation. Evidence: stop-failure-orphan-review-
 20261115-r1; normal stop_tail_evidence.py CAMPAIGN CLI unchanged.
+
+
+Restored receive-budget wake (2026-11-15):
+The real core/endpoint timer model now reproduces a restored target BETWEEN
+old silence ticks, after formal RX and before normal STOP. It advances only
+actually selected arms, never invents a wake at target. Query chooses existing
+earliest old/recovery/drain deadline; no PCM/r1/cache/credit/axis rebase. The
+previous ready-without-have hypothesis is not a state normal ingress publishes.
+Run test_host.py NEW --sanitize --temporary-build [--pool-1440]; outputs source,
+commands,logs/JUnit/SHA to artifacts, no devices. Cases cover10/20ms,both nodes,
+no/prior axis,DRAIN/CANCEL,seq wrap and actual callbacks/resource retirement.
+Model success is not RF re-sync,E2E,640B hardware capability or M0-M5 success.
+SDKs do not flash/reset. Authorized hardware tools are invoked separately;
+software evidence rebuffer-wake-software-20261115-r1; source contract and limits
+in docs/ws63_audio/stop-tail-policy.md.

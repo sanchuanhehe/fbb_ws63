@@ -1,3 +1,11 @@
+2026-11-15 本机恢复timer选择审查（78b基准，goal ACTIVE）
+本次不增加Hi3322/3372静态证据或移植其时间单位。直接本机证据：receive同锁
+发布ready/have_playout；sink按ready恢复due切换，旧查询仅旧静音tick。真实API/
+端点timer模型10/20ms复现遗漏，修复只读最早目标选择，未改变原绝对时间轴。
+PCM/SDU/无线组/缓存/播放边界继续独立，60ms及高stereo5ms目标/原FAIL不变；
+无跨端校准、完整Hi3322播放算法或本轮无线失步恢复成功声明。实施audio_core.c
+next_playout查询，证据rebuffer-wake-software-20261115-r1；详stop-tail-policy.md。
+
 2026-11-14 正常更新接入增量：依据既有H1/H2/H6区分帧/SDU/无线组/播放时刻，
 新增默认OFF空ISO两笔真实协商phase-only安装后端；保持320B10ms/PHY/几何，先+125us
 再返回，不把period-only原语冒充流中全参数或业务AUTO。实现/证据/限制见
