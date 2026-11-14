@@ -482,3 +482,67 @@ FileNotFound退出，保留log，完成后r2成功；不是固件/硬件失败�
 commit由同目录release-binding.json补绑定。六非authbin/sign/pkg及ALLOC一致，
 selected320两份strict ELF/load false、ISO/EMPTY四份true，各原结果保留。此处只有
 软件/模型/静态审计结论，新硬件必须单独记录，不解除secure-recovery禁用。
+
+2026-11-15 6e56bf5f 两角色有限实板：normal-role custody2
+-----------------------------------------------------
+软件源6e56bf5fa698d2b0653e924d7424e1b9146a3dc0，确切build/capture2与compiled
+call-audit2，观察器3。上一bf1e两轮原typed1总FAIL及JSON逐字段保留，不转成新通过。
+新control-security-hci-peer-g301-20261115-r1、g305同后缀：两板交换G/T，各一次正常
+新鲜配对/加密配置320B/10ms/60ms；每capture45s观察窗，实际源仅约3s。没有活动
+实验被打断；按软件封存/原退休边界后烧录应用与held-reset，没有启用secure recovery。
+
+真实每class（命令submitted/retired；timer started/finished）：
+ G START：合计2/2，4/4，两个物理板在G各1条命令、2次timer启动；不是4条命令
+          或证明空口重传，原生extended/restart可同一命令再次启动timer。
+ T positive REPLY：合计2/2，2/2，各物理板在T各1条。
+ boot-global QUERY：合计4/4，4/4，每次所选boot1条；不归属于report parent generation。
+ NEGATIVE：0，NOT_EXERCISED。所有class自然timeout0，未覆盖硬件timeout、创建/删除
+           失败或取消负例；这些只有模型，不写成实板覆盖。
+四报告pending/fault0，原native remove/clear和timer原始账本平衡；normal-role
+observation_pass=true。all_security_classes_exercised=false，per-command parent
+identity/Controller producer fence/secure recovery/full_acceptance仍false。新判据的
+G START/T REPLY在硬件前已声明于6e56，非看到结果后更改验收器。命令退休仍不是
+成功响应、air ACK、PCM交付或完整M4安全。原control总结果两轮都false，逐项FAIL
+保留在control-result.json，不因为HCI专项通过而覆盖。
+
+新鲜配对观察证明指定peer移除回调/原生RAM表absence、initial auth0/encrypt0、真实
+pair/auth成功回调与parent保护；child安装/readback/live guard及退出清除通过。
+不证明NV断电持久化、完整cipher/MIC/replay、错误密钥/全部失败出口或应用配置认证。
+正式任务回调1197=数字消费1197，内容/重复/ISR错误0；另补零3（全在首轮），原生
+错误3，提交拒绝1。错误状态不命名CRC/MIC/空口丢包；计数关联不等于逐帧原因。
+18个已正式交付尾帧全部正常DRAIN，cancel/expire0；本轮一次START，不新增STOP后
+再START覆盖，旧复用专项仍单独保留。TX1209安全退休全UNCONFIRMED，0completed/
+expired/cancelled/failed，不伪报ACK。实际source产生1210、accepted1209与reject1分账。
+
+组件RX custody1207 offered/freed=6 STOP blocked+1201 copied/retired，副本1201=
+4 service-stopped+1197 formal。与1209 TX的计数差额2仍原因UNKNOWN，不能把native error3或
+zero3逐帧套配为2条无线丢包。该账本是计数闭合，不是逐帧补零归因或稳态有效率。
+各public/native池和borrow0、最终native TX FREE2（实际票据账本），原生IOB/event map/fence和安全退休专项
+通过；资源不因发送结果UNCONFIRMED而扣住credit。有限Host峰4004/8192、overflow0，
+不是全IRQ/ROM/异常上界，保留8KiB/7KiB工程余量门槛。
+
+源first→last / first→source_closed（同板us）：
+ G301：2989656 / 2999956；T305：3029955 / 3047962；
+ G305：2989937 / 2999805；T301：3050152 / 3062500。
+45s捕获窗不能称45s连续PCM。没有外部逻辑分析仪校准；接收/消费时间LOCAL且
+跨端误差未界定，不由本地receive→consume推断E2E100ms/30ms、漂移上界或最低缓存。
+没有新增>=99.9%/1h/24h、1000启停、100故障、AUTO、高stereo5ms或普通SLE全回归。
+
+固件build-security-hci-peer-secure320-node{1,2}-20261115-r1，sign.bin SHA256：
+ node1 f84673650a57fac7d8e1f82969644b547a3bf02007da5da64e81188a5ae6a024
+ node2 2629bffbe31edfed9c3821df2a890f03e812f438e6abba20f1c57aadb4540376
+原ELF/map/driver/reset/flash/UART/独立map-event-drain-tail-fresh-child-HCI结果及
+原FAIL：security-hci-peer-hardware-20261115-r1/index.json 核验194项SHA；软件
+9364项索引另存，不把模型/构建混为硬件。summary.json含每方向实际源时长/各账本。
+只读复现：
+ python3 tools/ws63_audio/security_hci_evidence.py artifacts/ws63-audio/control-security-hci-peer-g301-20261115-r1
+ python3 tools/ws63_audio/security_hci_evidence.py artifacts/ws63-audio/control-security-hci-peer-g305-20261115-r1
+ python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/security-hci-peer-hardware-20261115-r1/index.json
+第一/二命令exit0仅normal-role custody专项，不是完整安全/PCM通过。重建/烧录命令
+分别位于build manifest与receipt.flash/capture.command，工具是否修改设备见README。
+当前板均安全退休，无本阶段WS63构建/捕获留跑，不为文档再次复位。
+
+下一仍需先核实internal HCI type162/event及Controller encryption/hash/key生产者
+与future callback fence，再考虑secure recovery和handle复用；不能因本轮8条命令归零
+直接解除门禁。按scope16b2继续STOP负例/异常回收、正常参数实际安装和AUTO、发现/
+配对历史持久化、单向、安全负面/普通SLE、校准低时延和长测，原M0～M5未完成。

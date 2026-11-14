@@ -1187,3 +1187,10 @@ queue.txt；secure recovery、Controller/internal-event/hashfence及原M0～M5�
 | 2026-11-15参考级别 | WS63选择 | 实现 | 验证边界 |
 | --- | --- | --- | --- |
 | Hi3322静态资源退休与协议结果分层；非WS63身份或全恢复证明 | 在既有8+8票据上按START/REPLY/NEGATIVE/QUERY精确分类，保留原free/token/取消契约及secure-recovery禁用 | ws63_native_hci_security/owner/timer；security_hci_evidence instrumentation2/observer3 | raw/normalized/metadata及SM生产者由本机45函数ABI核查；四类模型与工具验证，候选实板尚未执行。query是boot-global，report generation不是逐命令身份；0类计数不充覆盖 |
+
+2026-11-15 6e56本机两角色实板接续（不升级Hi3322证据等级）：START2、positive
+REPLY2、boot QUERY4真实命令及timer安全退休，NEGATIVE/自然timeout未覆盖。1197
+正式PCM回调/消费，18尾帧正常排空；仍3补零/3原生错误、原总FAIL保留。只证明WS63
+选定正常路径资源专项，不证明Controller未来producer/hash/旧事件fence或安全恢复。
+Hi3322完成/回收分层仍持续参考，位号/ABI/ISO计数和时基均未直接套用。原始194SHA
+及实际源约3s/无校准E2E边界见security-command-queue.txt；完整M0～M5仍ACTIVE。

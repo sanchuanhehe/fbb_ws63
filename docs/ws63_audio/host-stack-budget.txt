@@ -1955,3 +1955,9 @@ unchanged. These are matched configuration deltas, not comparisons with320B.
 r1 audit was invoked before final manifest and exited FileNotFound; raw log
 retained, no safety result derived. r2 waited for completed build. Other bounds
 and static/heap/EM/task/code distinctions above remain unchanged.
+6e56 fresh-auth secure320 hardware, two role mappings: finite measured Host
+peak4004/8192B, overflow0. Other three endpoints peak3432B; do not attribute
+all variation to the added class statistics or treat any sample as a full bound.
+See security-hci-peer-hardware-20261115-r1/summary.json for per-endpoint actual
+source intervals (~3s) and logs. No high-stereo5ms, exception/IRQ/ROM/key-failure
+stack upper bound or long-run memory/leak proof is added.
