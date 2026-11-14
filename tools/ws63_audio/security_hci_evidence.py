@@ -95,15 +95,17 @@ def observe(data):
         checks['global_owners_quiet']=(q['command_pending']==q['timer_pending']==q['command_faults']==q['timer_faults']==0 and
             c['scope']=='selected-command-nodes-v2' and c.get('irq')==0 and
             0<=c['submitted']==c['retired']==c['removed']+c['cleared']<2**32 and c['pending']==c['faults']==0 and
-            0<c['owner'] and 0<c['high']<=8 and timer['pass'])
+            all(0<=c[k]<2**32 for k in COMMAND.split()) and
+            (0<c['owner'] and 0<c['high']<=8 if c['submitted'] else c['owner']==c['high']==0) and timer['pass'])
         if len(timer['rows'])==1:
             t=timer['rows'][0]
             checks['counters_within_totals']=(q['command_submitted']<=c['submitted'] and q['command_retired']<=c['retired'] and
                 q['timer_started']<=t['created'] and q['timer_create_failed']<=t['create_failed'] and
                 q['timer_finished']<=t['created']+t['create_failed'] and q['timer_timeout']<=t['executed'])
     snapshot=all(checks.values());command=bool(q and q['command_submitted']>0);armed=bool(q and q['timer_started']>0)
-    return dict(version=1,checks=checks,record=q,commands=c,timers=timer,parent=p,
+    return dict(version=2,checks=checks,record=q,commands=c,timers=timer,parent=p,
         retirement_snapshot_pass=snapshot,encryption_command_exercised=command,armed_timer_exercised=armed,
+        encryption_timeout_exercised=bool(q and q['timer_timeout']>0),
         observation_pass=snapshot and command and armed,status='OBSERVED' if snapshot and command and armed else
             'NOT_EXERCISED' if snapshot else 'FAIL_OR_MISSING',parent_fault=p.get('fault') if p else None,
         controller_producer_fence_proved=False,secure_recovery_proved=False,full_acceptance=False)
@@ -123,7 +125,7 @@ def campaign(path):
         if not boot or type(e.get('node')) is not int or boot['node']!=e['node'] or m['control_node']!=e['node']:
             raise ValueError('wrong or ambiguous actual PCM boot node')
         boards[sn]=observe(data);inputs[sn]=dict(raw_sha256=hashlib.sha256(raw).hexdigest(),selected_sha256=hashlib.sha256(data).hexdigest())
-    return dict(version=1,scope=__doc__,boards=boards,inputs=inputs,observation_pass=len(boards)==2 and
+    return dict(version=2,scope=__doc__,boards=boards,inputs=inputs,observation_pass=len(boards)==2 and
         all(x['observation_pass'] for x in boards.values()),full_acceptance=False)
 
 

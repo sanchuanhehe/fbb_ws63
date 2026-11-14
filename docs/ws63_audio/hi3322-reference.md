@@ -1176,3 +1176,10 @@ Hi3322/Hi3372的ISO completed-packet计数不能用作本次HCI控制命令结�
 没有据此证明WS63的Controller/hash/internal-event生产者停止，secure recovery
 限制保持。原16b2范围/高stereo5ms目标及全部未修订M0～M5门槛保留，详
 security-command-queue.txt，原始本机对象见abi-security-hci-owner-20261115-r1。
+
+2026-11-15 bf1e本机硬件接续：两物理板G角色各真实119c03命令1/退休1、timer2/
+退休2，T该类0仍未覆盖；1203正式PCM回调/消费、原整体FAIL保留。
+Hi3322资源退休≠协议/应用结果的分层继续采用，不把其位号、ISO完成计数或时基
+套给本机HCI。WS63静态新增1c05/1c06/1c07入口40函数见abi-security-hci-peer，
+只作为下一适配依据，不是T实际执行证明或Hi3322硬件结论。详security-command-
+queue.txt；secure recovery、Controller/internal-event/hashfence及原M0～M5仍未完成。

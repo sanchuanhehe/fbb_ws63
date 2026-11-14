@@ -52,6 +52,15 @@ class SecurityHci(unittest.TestCase):
         self.assertTrue(q['retirement_snapshot_pass']);self.assertFalse(q['observation_pass']);self.assertEqual(q['status'],'NOT_EXERCISED')
         q=observe(capture(timer_started=0,timer_finished=0));self.assertFalse(q['observation_pass']);self.assertTrue(q['encryption_command_exercised'])
 
+    def test_no_global_command_has_no_owner_but_is_still_unexercised(self):
+        raw=capture(command_submitted=0,command_retired=0,timer_started=0,timer_finished=0)
+        for old,new in [(b'submitted=3',b'submitted=0'),(b'retired=3',b'retired=0'),(b'removed=3',b'removed=0'),
+            (b'high=2',b'high=0'),(b'owner=15',b'owner=0'),(b'created=2',b'created=0'),(b'deleted=2',b'deleted=0')]:raw=raw.replace(old,new)
+        q=observe(raw);self.assertEqual(q['version'],2);self.assertTrue(q['retirement_snapshot_pass'],q)
+        self.assertEqual(q['status'],'NOT_EXERCISED');self.assertFalse(q['observation_pass']);self.assertFalse(q['encryption_timeout_exercised'])
+        self.assertFalse(observe(raw.replace(b'owner=0',b'owner=15',1))['retirement_snapshot_pass'])
+        self.assertFalse(observe(raw.replace(b'high=0',b'high=1',1))['retirement_snapshot_pass'])
+
     def test_missing_duplicate_wrong_parent_and_unbalanced_fail(self):
         good=capture()
         for key,val in [('version',0),('generation',8),('command_retired',0),('command_pending',1),('timer_pending',1),

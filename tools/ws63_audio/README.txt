@@ -10,6 +10,11 @@ saved UART/reset offsets; output: JSON/exit0 only when encryption command AND
 armed timer are actually observed and safely retired. Zero is NOT_EXERCISED.
 Nonzero parent faults remain; this is not authentication/PCM/Controller fence
 or secure-recovery acceptance. Secure+recovery CLI restriction remains.
+Observer output2 treats a wholly empty selected-command ledger as a balanced
+snapshot only with owner0/high0; it remains NOT_EXERCISED and exit1. Real G
+coverage does not turn a T zero counter into coverage. Natural timeout execution
+is separately reported; timer start/cancellation alone cannot prove that path.
+Old output1/overall FAILs remain saved; no image change for this classification.
 The SDK --parent-fresh-pair test removes the designated peer binding through
 normal security APIs and may persist that removal. build_audio builds only;
 serial_flash.py writes/resets and control_campaign.py resets/runs it ONLY when

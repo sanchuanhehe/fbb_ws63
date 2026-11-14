@@ -333,3 +333,85 @@ ISO/EMPTY四份严格true；保留各自结果，不以软件等价冒充新硬�
 本候选软件封存：artifacts/ws63-audio/security-hci-software-20261115-r1/index.json
 核验11105项SHA；源码提交号见同目录release-binding.json。模型/961工具/12SDK/
 原失败/ABI/静态栈与RAM分开保存，尚无本候选新硬件结果，不升级原安全/PCM结论。
+
+2026-11-15 bf1e2690 fresh-parent hardware, explicit partial coverage
+---------------------------------------------------------------
+Two authorized app flashes/held-reset captures completed: control-security-hci-
+g301-20261115-r1 and g305 counterpart, identical bf1e2690 C inputs, physical
+boards exchange G/T. Both fresh-pair observers prove designated-peer removal
+callback/native-table absence, initial auth0/encryption0, real pair/auth callbacks
+and confirmed protected parent. Child installation/readback/live guards and
+retirement pass. These prove neither NV durability after power failure nor
+complete cipher/MIC/replay or application-profile certification.
+
+Actual selected command: each physical board AS G has submitted1/retired1,
+timer_started2/finished2, create_failed0/timeout0/pending0/faults0. Two timer
+starts can belong to one command (normal native restart/extended response); do
+not call them two transmitted commands or retransmissions. This observes
+successful kernel start and safe cancellation/retirement, NOT natural timeout
+execution. The original HCI response result/air outcome is not inferred from
+retirement. T has all this class's counters0 in both trials. No T-side
+119c03/timer coverage is claimed, and T unselected work is NOT fenced by0.
+
+Original HCI observation1/global gates FAIL, and both original control-result
+FAILs are preserved. Observer1 wrongly required owner>0/high>0 even when global
+selected-command submitted0. Classification2 permits ONLY exact empty counts
+with owner0/high0, quiet state and balanced timer ledger; an inconsistent owner
+still fails. New zero-global fixture and all962 tools pass. Both rereviews remain
+observation_pass=false: G OBSERVED, T NOT_EXERCISED. The correction changes the
+reason, never fabricates T coverage or a passing combined/security verdict.
+Original security-hci-independent-r1.json and receipt.validation_gate=false are
+unchanged; r2 JSONs are additional evidence. Firmware/capture contract remains1,
+observer output version2. No firmware rebuild or device rerun for classification.
+
+Formal protected-configuration PCM callbacks1203, actual digital consumption1203,
+bad/duplicate/ISR/zero/after-callback cancellation/expiry0.19 formal tail frames
+drain normally. The app validates every received frame; original independent
+callback-digest/count checks pass. TX1213 safely retired UNCONFIRMED, not air ACK.
+Versioned component custody1213 offered/freed=6 STOP blocked+1207 copied/returned;
+4 service-stopped then1203 formal, aggregate closure only. Legacy RX_NATIVE
+descriptors/released have different domains and must not replace this ledger.
+Raw native error0, pools/borrows0/credit2 and native IOB/event fences pass.
+Observed Host peak3432/8192B, overflow0; not all IRQ/ROM/error-path upper bound.
+
+Actual source first→last: G2989797/2989887us; G first→source_closed2999767/
+2999828us. T first→last3050185/3059691us; first→source_closed3068169/3071619us.
+Each capture45s is an observation window, not45s continuous PCM. The profile
+is16k/LE16/mono320B10ms/60ms, not48k24stereo5ms or the low-latency target.
+All1203 receive timing samples remain LOCAL/unverified; local receive→consume
+figures cannot establish cross-device/E2E100ms or30ms. No logic-analyzer
+calibration, >=99.9% steady-state/long-run, full ordinary SLE, codec/HAL or
+secure-incarnation recovery result is added.
+
+Firmware source bf1e2690c53d067ffed73f538277fc4b7c075cd4. Build manifests:
+ build-security-hci-secure320-node1-20261115-r3, sign.bin SHA256
+ fa59298f6281845baec65a4eb547aa31e6d46384824643afccf8bc1bd60cd996
+ build-security-hci-secure320-node2-20261115-r3, sign.bin SHA256
+ 253039fea4b3b231534a09c24a3023914f66b30376d846a02ec655c4376ae257
+Raw ELF/map/UART/flash/reset commands, original and independent results:
+ artifacts/ws63-audio/security-hci-hardware-20261115-r1/index.json (191SHA);
+ custody-supplement.json and final observer/docs separately indexed in appendix.
+Read-only reproduction:
+ python3 tools/ws63_audio/security_hci_evidence.py artifacts/ws63-audio/control-security-hci-g301-20261115-r1
+ python3 tools/ws63_audio/security_hci_evidence.py artifacts/ws63-audio/control-security-hci-g305-20261115-r1
+Both intentionally exit1 while T remains unexercised. Verify saved files with
+ verify_evidence.py index artifacts/ws63-audio/security-hci-hardware-20261115-r1/index.json
+Device-writing/reset argv are retained in each receipt.flash/capture.command;
+rebuild/flash only using fresh output names and the original safe-boundary checks.
+No WS63 capture/build process is left running; do not reset just for documentation.
+
+Next concrete missing boundaries (static, not observed on T in this run):
+abi-security-hci-peer-20261115-r1 expands the same exact pinned libs to40 bodies.
+ gle_sm_cmd_encrypt_param_req_reply→gle_aa_encrypt_param_req_reply:
+   raw a0/node+4=0x1c05; a2/node+20=0x11c05, AA offsets+0x5a/+0x60/+0x6e.
+ negative_reply analog: raw0x1c06, metadata0x11c06, offsets+0x12/+0x1c/+0x2a.
+ read_support_crypto_algo: raw0x1c07, metadata0x11c07, offsets+0xe/+0x14/+0x24.
+All reach cmd_send_proc; upper SM queue already selects their consumers, but
+current HCI owner/timer selects none of these. Existing library functionality
+is not missing solely because the adapter does not observe it. Before extending
+ownership verify all callers/task context, native success/error/timeout/free,
+per-parent vs global commands and cancellation identity. Do not blindly copy
+119c03 flags or claim these commands actually ran from T's zero119c03 count.
+Then fence internal type162/event callbacks, Controller encryption/hash/key
+producers and parent/handle reuse; only after those proofs consider removing
+the secure-recovery restriction. Goal and all original M0–M5 gates stay ACTIVE.
