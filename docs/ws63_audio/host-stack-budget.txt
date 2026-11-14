@@ -1,3 +1,9 @@
+2026-11-15 d759新实板MEDIA两种G/T：4板端各阶段最高3464/8192B，overflow0，
+含新RX custody、phase和两次STOP；不是ROM/IRQ/context/异常/安全全路径上界。
+RXPD/副本全归还，但G305首段实际1个STOP尾帧过期，整轮仍FAIL；不能以资源或栈
+通过代替媒体通过。证据rx-custody-media-hardware-20261115-r1，源码/固件SHA在
+release-binding/flash metadata。8KiB/7KiB工程余量不变，RX custody静态增144B。
+
 2026-11-15 RX custody软件：固定增加144B(72原生+72退休task)，不加任务/PCM池/
 credit/Controller EM配置。MEDIA SRAM输入181473/RW181445/非SRAM代码只读290974B，
 timed167769/167741/251142、EMPTY102326/102298/168344、所选320112354/112326/

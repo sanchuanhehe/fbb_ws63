@@ -84,3 +84,48 @@ artifacts/ws63-audio/rx-custody-software-20261115-r1；release-binding关联本�
 正式回调、STOP／再START／RELEASE和资源。任何失败先保留并安全退出；不调缓存、
 r1、2ms、credit或时隙来过关。慢sink／取消／故障恢复、逐帧补零、普通SLE、安全、
 第三方／长测、全参数／AUTO及高带宽低时延仍未完成。
+
+
+## d759两种G/T实板（2026-11-15；整体未通过）
+
+软件封存commit d759e676后，无活动进程；沿原授权只烧录应用/nRESET。两轮依次
+control-rx-custody-media-g301/g305-20261115-r1。每轮45秒观察，实际8段source
+first→last跨度2991022/2990493/3019767/3069566/2991164/2990501/3010676/3029099us。
+不是45s持续PCM。来源代码、9个构建和raw/hash见软件release-binding、各flash
+metadata及本节硬件索引。未碰r40/ROM/原Flash，未调缓存/r1/2ms/credit/无线时隙。
+
+| 项目 | 本轮真实结果 | 结论边界 |
+| --- | --- | --- |
+| actual map／phase | 两角色first8/完整witness链/实际readback及2笔更新均通过 | 非全参数／AUTO／高stereo5ms |
+| RXPD | offered=freed2363，其中copied2353、blocked10；无invalid/full/quarantine | 是owned consumer内描述符；不覆盖原厂空帧／错误ISR集合 |
+| 固定副本 | published=retired2353，取消0；4板端used/borrowed/active0，bind/unbind各1 | 不是对端应用／空口结果 |
+| 正式应用／数字sink | 2324正式，2323消费，内容错/重复/ISR0；另1public invalid | 缺帧/过期不能由bad0掩盖 |
+| 补零／原生raw错 | 67次补零、33raw RX错误 | 不是逐帧对应，不命名空口丢包/CRC/MIC/flush |
+| TX | 2395原生退休UNCONFIRMED，21公开过期、1failed，与2417提交闭合 | 不伪作ACK/发送成功 |
+| STOP尾 | 8窗口30个eligible，29消费、1过期；取消0 | 7窗口成功、1实际FAIL，不能平均掩盖 |
+| Host栈 | 四板端阶段观测最高3464/8192、overflow0 | 有限水位，非IRQ/ROM/context/全路径界 |
+
+G301/T305的新STOP版本3、实际RX custody、phase/map/资源专项通过，旧
+original_restart的1s/320B结果仍false；整轮原control FAIL保留。G305/T301则
+STOP版本3正确拒绝，源/END fault0并未覆盖尾部异常；未继续新320B回归。
+
+具体失败：G305首段generation1/token5正常DRAIN，eligible5、consumed4、expired1、
+tail_result=-8；native_quiet1、通道保持associated1，再START复用、最终RELEASE。
+accepted6394513us、drain deadline6494486us、native TX retired6451053us、tail_done
+6451123us，末次消费6429686us／原due6429396us。整个STOP完成早于100ms保护期限，
+不能将该过期误称2秒保护超时或native资源未退休。首段CYCLE_RX显示consumer
+skipped1和expire_after1，末消费至tail_done相隔21437us；与播放游标追赶相符，
+尚非该帧直接分支证据。sink_poll既能因序号追赶也能因rx_past_deadline丢帧，
+现有日志没有这次过期的序号/原计划due/决策now/原因，不能直接归因打印或IRQ。
+
+下一从上述实际分支补固定容量失败记录，保存会话/seq、原绝对播放轴、missed、
+到达/参考时间质量及决定原因，任务退休后输出，关联现有deadline arm/wait/Host
+阶段。先观察再修复有证据支持的等待；不能延长播放预算、按到达重排时间轴、
+改r1/2ms或扩大PCM池/credit来掩盖。正常drain与故障即时取消继续分别验收。
+
+101个不可变输入及复现driver在artifacts/ws63-audio/rx-custody-media-hardware-
+20261115-r1/summary.json/index.json；每轮driver和正式control_campaign／map／
+media_update／stop_tail命令保留。SOURCE运行时长来自CYCLE_SOURCE实际生成完成；
+单板延时不当E2E，未测LA，未校准跨板时钟。个别max/短测不能当最坏保证。
+没有改写任何旧FAIL，本轮也不算99.9%／低时延／安全／恢复／普通SLE／第三方／
+长测验收。当前goal ACTIVE，高48k24双声道双向加密、正常全参数/AUTO均未完成。

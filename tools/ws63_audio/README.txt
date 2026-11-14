@@ -5454,3 +5454,15 @@ Old released-minus-queued arithmetic is never new proof without native row.
 Host538/539,940 tool tests,9 SDKs are software only; current hardware absent.
 Builds do not flash/reset; authorized serial_flash/control_campaign are separate.
 All changed default images require new HIL; no AUTO/high target/M0-M5 closure.
+
+
+2026-11-15 d759 actual MEDIA role swap: native RXPD/copy version1 closes on
+both G/T mappings (2363 frees,2353 fixed-copy returns,10 paused PDs); all
+borrowed/used/active bindings zero. High-format STOP v3 passes first mapping
+and correctly FAILs G305 stream1:5 eligible/4 consumed/1 expired. Original
+control and old restart verdicts unchanged. Full8 windows30/29/1;2324 formal
+versus2323 consumed,67 zeros,33 raw errors and1 public invalid are separate.
+See rx-custody-media-hardware-20261115-r1 (101 inputs), source/firmware hashes
+and actual short source spans. No new320 run after failure; next capture the
+actual tail-expiry decision/absolute axis and wait/arm evidence, then repair.
+No deadline/cache/credit waiver, E2E/AUTO/high-target/M0-M5 acceptance.
