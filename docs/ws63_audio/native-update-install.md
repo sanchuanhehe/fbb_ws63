@@ -974,3 +974,62 @@ RX身份路径560B。selected320为112210/RW112182B、OPEN2832/RX560B；timed144
 任务栈、动态峰值、EM；所选调用路径不是完整IRQ/ROM/异常/加密栈峰值证明。
 两默认ISO部署包/完整ELF与raw54不同，原equivalence=false保留，必须实板回归。
 此软件封存hardware_execution=false；无320B实际PCM或流中切换结果，不冒充验收。
+
+
+### 936cac3b两角色硬件验证（2026-11-14，非完整验收）
+
+先只读核对宿主机实际进程及串口，未发现活动WS63实验。使用既有J-Link301/305
+烧录/nRESET授权；不碰Hub或其他板。来源936cac3b466dff81aae95a7c7e4802a747090b71，
+源355文件与模型/SDK/当前Git逐一匹配。顺序为EMPTY G301、EMPTY G305、selected320
+G301、selected320 G305；每次仅在前轮已终态且资源安全退休的边界进入下一步。
+每窗45s，原控制综合结果均FAIL，原JSON/门槛未改。
+
+两EMPTY：4笔配对phase+125us/返回事务、8次本地实际安装/readback和新目标END，
+map/first-eight、normal事件与资源退休及update专项通过。两端接受的全局origin
+G301/T305为34→73，交换角色为31→68；实际commit2→3通过了新channel/core原点
+一致检查，尚不是调试器独立采集该字段。原生安装/资源proof和完整56B接受wire
+留档。两端正常SERVICE_CHANNEL_RETIRED fault0/native、TX、RX、associated、
+队列/TXPD/buffer与三held归零，原0x1e ACK或对端终止，父LLCP_END0/1/0。
+本轮重取计数按日志原值，不把此前8396正向分支重复列成新触发；EMPTY无媒体。
+
+两正式selected-peer回归：16kHz/LE16/mono/320B/10ms、60ms对照，明文，各端两次
+START，在STOP保留路径后再次START，最终RELEASE。实际严格既有能力查询、选中AP
+配置/值重读、提交前准备及任务应用回调证据通过。总815产生、814提交；G301轮
+T305有1次公开NO_CREDIT，拒绝后有界本地快照credits0/tx_used2，但不是原生槽位
+原子根因证明。798入native RX队列，790正式交付且790消费；bad/duplicate/ISR
+callback均0。36正式已交付STOP尾帧全消费，cancel/expire均0。每个接收端尾帧
+迟消费的本地最大值合计最大9239us，只是实际sink-due，不能称校准源到消费时延。
+
+814→790差额24仅计数闭合为16 native TX到RX入队UNKNOWN、8服务STOP本地拦截。
+4原生错误未逐一对应，不命名CRC/MIC/flush或无线丢包。另有5次补零，本轮默认
+入口不具逐次补零全链关联，不能写成逐帧结案。公开RX无迟到/满队列拒收、取消或
+过期，native无overflow/invalid/stale/missing-done；这些不代替完整质量/同步验收。
+814 TX安全退休、credit归还，结果全UNCONFIRMED；不能据正式RX将其改为空口OK。
+public池/原生队列/TXPD/buffer、native/Host/父连接/SSAP/HCI资源最后各按实际
+账本归零，free2；没有强制清零或重置后伪装退休。原始端点/队列/credit/周期
+CYCLE_SOURCE/RX/STOP、SDK retired与stack行均留在独立review。
+
+8段源首末实际生成跨度（us）：[989712,989704]、[1030087,1020328]、[989677,
+989743]、[1030020,1029722]；产生帧数分别[100,100]、[104,103]、[100,100]、
+[104,104]。这是首末生成间隔，未把观察窗口当持续媒体时长，也不把首末间隔当
+整个源生命周期的精确时长。仅有限短测；无1h/24h、99.9%或最坏上界证明。每板
+所录Host阶段峰值3400/8192、overflow0；不是全部IRQ/ROM/安全/异常路径的界。
+
+原FAIL另账：control的固定对称服务/属性次数/句柄、单START完成/旧trace窗口、
+输出顺序与TX确认等检查仍假，原具体字段按板保留。当前声明selected-peer和prepare
+v1，使用原有严格peer_session_evidence对实际查询/PCM配置/AP读回独立核查；没有
+修改原验收器来令当轮PASS。不能称第三方互通、普通SLE完整回归或PCM整体通过。
+
+封存：radio-origin-empty-hardware-20261114-r2（96文件）、radio-origin-pcm-hardware-
+20261114-r3（123文件），合并radio-origin-hardware-20261114-r1/index.json（387
+文件）均SHA校验通过；包含完整/选定UART、reset及实际flash元数据、sign来源、
+原综合FAIL、独立结果、全部运行命令和分析脚本。初版review误用PCM boot选择空
+ISO、旧对称fixture与Python/JSON tuple差异的分析拒绝也保留，最终复用既有最新
+compatibility驱动规范化并执行完整资源对账，不改固件或原实验。上述目录保存
+source936cac3b和本结论文档提交的release-binding。
+
+两个已执行路径须分开：EMPTY验证实际更新后锚点提交；PCM验证初始锚点0的正式
+收发/STOP复用。**尚未执行运行PCM同时更新**，也未支持待切换前后的旧RX队列/
+TX收集/持续credit EEQ fence。不能组合两项成功而宣称该路径通过。下一沿现有
+planner与接受事务落实这条组合链，不再以空ISO重复替代目标。高带宽/低时延、
+全参数/AUTO、加密/负面/恢复/普通SLE/第三方/耐久和M0～M5继续ACTIVE未完成。

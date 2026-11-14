@@ -1,3 +1,24 @@
+2026-11-14 936cac3b锚点交接与正式320B10ms两角色实板终态（goal ACTIVE）
+四个45s观察窗口已终态，未中断其他实验。两EMPTY各2笔真实phase事务，合计
+4笔双端/8本地实际program+readback+目标END/安全资源交接；两端origin分别
+34→73、31→68，commit均2→3，新channel锚点比较真实经过。首事件map/后续
+事件/退休专项通过；EMPTY源PCM时长0，不当流中媒体更新。
+两selected-peer PCM窗口各两端两段流，共8段实际首末生成跨度989677～1030087us，
+不是45s持续PCM。815产生/814提交（1公开NO_CREDIT）/798native入队/790正式
+应用交付且790消费，bad/duplicate/ISR callback0，5补零；已正式交付尾帧36/36
+消费，无尾部取消/过期。24提交到正式差额仅计数分账16队前UNKNOWN+8服务STOP
+拦截，4native错误另账，未逐帧对应或命名为空口丢包。814 TX安全退休/归还，
+全部空口UNCONFIRMED；public/native池/队列与SDK Host/父连接资源最终归零，
+每板2credit恢复。Host水位3400/8192，非全路径界；尾帧本地最大迟消费9239us，
+非跨端E2E。原四份control总FAIL及固定fixture/单START等旧检查失败全部保留。
+严格现有selected-peer能力查询/AP读回/START复用与资源专项分列，不修改旧门槛，
+不据此写成普通SLE全回归或第三方通过。387文件SHA在radio-origin-hardware-
+20261114-r1，源码936cac3b与结论文档commit另存release-binding。
+流中更新仍OFF；下一将现有锚点原点用于旧/新RX已接受时间线与在途TX目标选择，
+并用真实旧EEQ prefix退休闭合持续credit所有权；不复用EMPTY全局暂停/RXepoch
+递增。全参数真实安装/业务AUTO、高目标/低时延、STOP负面/恢复/安全/发现历史/
+普通SLE/第三方/长测及M0～M5全部未完要求继续，不重复已完成的空ISO根因实验。
+
 2026-11-14 运行媒体接入步1：连续身份与已接受无线锚点（goal ACTIVE）
 基准54f99cbe7，原目标重取两角色专项及所有历史FAIL保留。发现并修正运行流接入
 的算术缺口：更新wire.instant后，RX身份与TX收集仍从全局组0累加。现在每频道

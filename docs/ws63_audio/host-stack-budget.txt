@@ -1811,3 +1811,8 @@ stack-*-20261114-r1/audit.json。新的identify_at/collect_*_origin入口已按�
 纳入路径，若经旧wrapper调用保留其frame；未知/间接/ROM仍未知，不机械加全部
 顺序分支。以上非全栈峰值/整机RAM/动态峰值/Controller EM保证。本步尚无硬件
 水位；原8KiB及7KiB工程余量门槛和未覆盖异常/安全路径继续保留。
+
+936cac3b随后两角色selected320实际短测：四板次所有已录Host阶段size8192、
+peak3400、overflow0（详radio-origin-pcm-hardware-20261114-r3/summary.json），
+同一固件两角色EMPTY也正常退休。仅8个约1s源段及所录阶段；不把有限水位当
+全路径最坏界，不覆盖新增完整参数更新/加密高配置/异常/IRQ/ROM预算。
