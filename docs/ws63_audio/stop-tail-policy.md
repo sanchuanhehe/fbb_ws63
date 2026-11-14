@@ -1,5 +1,50 @@
 # STOP、接收尾帧与 RELEASE（语义版本1）
 
+## 2026-11-15 ecb417d8 两角色实板：本轮正常STOP专项通过
+
+软件源ecb417d8（观测先以aa96b65a提交）；随后仅只读工具7ec60366补拒绝游离
+HOST/TIMER，945工具测试通过，四轮真实STOP JSON逐字典完全不变。旧d759实际
+G305尾帧5/4/1 FAIL保留，不补造旧seq或宣称全部旧21ms等待根因已经证明。
+
+沿原应用分区/nRESET授权，按MEDIA G305→G301、selected320 G301→G305顺序，
+每轮先核对上轮真实map和资源退休。未调整PCM、缓存/r1/2ms/credit/时隙。四轮
+原control-result仍全部FAIL；以下为独立专项，不能覆盖原控制失败或M0～M5。
+
+| 实际配置 / 两角色合计 | 正式回调 / 数字消费 | STOP尾帧 | 其他结果 |
+| --- | --- | --- | --- |
+| MEDIA隔离48kHz/24bit/mono，1440B/10ms，加密，保持60ms | 2330 / 2330；内容/重复/ISR错误0 | 8窗口35/35消费，过期/取消0 | 2419产生/提交，67补零，31原生raw RX错误；2393 TX安全退休UNCONFIRMED+25公开过期+1failed |
+| 所选peer回归16kHz/16bit/mono，320B/10ms | 796 / 796；内容/重复/ISR错误0 | 8窗口37/37消费，过期/取消0 | 816产生/提交，补零0、raw RX错误0；816 TX退休UNCONFIRMED |
+
+16个STOP窗口72个正式尾帧均沿原计划轴消费，首STOP保留关联并再次START，最终
+RELEASE。各本地所选能力交接/CRC/窗口、实际map和资源专项通过；MEDIA两笔实际
+phase更新继续通过，不是全参数/AUTO。全部新STOP_FAILURE版本1均seen0/overflow0，
+表示本轮没有触发所记录失败分支，不能冒充硬件上已测到的失败时刻Host/IRQ原因。
+故障/CANCEL/超时/慢消费者/远端复位/恢复等硬件矩阵仍未在此轮执行完。
+
+MEDIA八段首末生成跨度2.990022～3.060240s，首次生成至源关闭2.999189～3.077914s；
+320八段分别0.989632～1.050000s、0.999534～1.068167s。45s是每轮观察窗口；
+不是持续45s PCM，也不是每角色1h/24h。未作逻辑分析仪/跨端校准/时延上界验证。
+不把补零或TX资源退休算交付；全部TX空口状态仍UNCONFIRMED。所列raw错误不命名
+CRC/MIC/flush/空口丢包；提交差额含启停边界等，尚未逐帧归因，不作稳态无线丢包率。
+
+RXPD总offered=freed3179，其中copied=copy_retired3156、blocked23。8个板端boot
+绑定/解绑各1，最终used/borrowed/active0，公共池/2个credit/EEQ/原生资源均安全退休。
+这仍是两本资源账，非空口ACK/逐SDU重复释放证明。实际RX_PUBLIC补充记录均无公开
+invalid/state/late拒绝；更早的周期/服务拒收仍须分别追踪，不能由此归零。
+Host有限峰MEDIA3636/8192、320为3400/8192，overflow0；非IRQ/ROM/全异常路径上界。
+
+复现命令与所有5固件hash在stop-wake-software-20261115-r1/release-binding.json；
+每轮driver.py/flash metadata/campaign/原始UART与独立工具JSON均保存。硬件汇总
+`artifacts/ws63-audio/stop-wake-hardware-20261115-r1/`索引195项；public-rx.json补充
+原汇总误查可选RX_LEDGER的null，实际固件RX_PUBLIC行完整保留。只读工具补充在
+stop-failure-orphan-review-20261115-r1，文档副本及补充证据另有documentation-index。
+
+当前仅关闭“已有播放轴正常STOP专用唤醒被取消/peer不续设”这一软件缺陷及本轮有限
+专项；仍保持scope16b2c50d、高stereo5ms/双向加密低时延/AUTO与未修订M0～M5未完成。
+下一先核对重预缓冲ready但have_playout0的STOP唤醒，并扩展CANCEL/超时/故障安全
+回收和受控恢复；之后继续持续PCM、逐帧补零/Host迟到、安全、普通SLE、发现/历史、
+正常全参数与AUTO/第三方/长测。不以本轮72帧尾部或bad0替代交付率/校准时延门槛。
+
 ## 2026-11-15 STOP sink 唤醒保留（后续独立修复）
 
 观测先以aa96b65a提交，未修改媒体策略。随后核对正常调用顺序：audio_control

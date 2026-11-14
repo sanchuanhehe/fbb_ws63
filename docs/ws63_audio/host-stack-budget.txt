@@ -1,3 +1,11 @@
+2026-11-15 ecb four finite hardware windows
+MEDIA role-swapped finite Host peaks3636/8192, selected320 peaks3400/8192,
+overflow0. Source spans about3s/1s per stream, not45s or long-run coverage.
+Normal STOP72/72 tail and final resource/custody observations pass; raw whole
+control FAILs preserved. Not IRQ/ROM/all-security/fault WCET or stack bound.
+Hardware index195 inputs: stop-wake-hardware-20261115-r1. Software unchanged
+SRAM and own frames above/below remain separately scoped. Goal still ACTIVE.
+
 2026-11-15 STOP sink wake software repair (aa96 base)
 Five current affected PCM SDKs /364 source inputs;538/539 host ASan+UBSan,
 945 tools. Prior four non-PCM ISO SDKs remain earlier software controls only.

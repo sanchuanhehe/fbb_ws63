@@ -1,3 +1,16 @@
+2026-11-15 ecb实板STOP专项/320B角色交换（goal ACTIVE）
+四轮MEDIA G305/G301与selected320 G301/G305终态，map/实际phase或所选peer交接/
+STOP再START/RELEASE和资源专项通过；原四份control总FAIL仍保留。16窗口72尾帧
+全消费、取消/过期0，既有轴唤醒取消/peer不续设缺陷的本轮有限验证通过。MEDIA
+2330正式=消费、67补零、31raw错误；320为796=消费、0补零/原生错，均bad/dup/
+ISR0。TX为2393+816 UNCONFIRMED、25过期、1failed，不伪报空口ACK。3179PD释放/
+3156副本返回/23blocked分账；各credit/池/EEQ最终安全退休。Host有限峰3636/3400，
+非IRQ/ROM上界。源各约3s或1s，45s仅观察窗，无校准E2E/99.9/SLE全回归或长测。
+索引stop-wake-hardware-20261115-r1(195项)，详stop-tail-policy.md；7ec只读工具
+拒绝游离metadata且四轮JSON不变。下一重预缓冲无既有轴的STOP wake、负面回收/
+恢复，再持续PCM/安全/普通SLE/发现历史/正常参数AUTO。高stereo5ms及scope16b2/
+所有未修订M0～M5保持；历史FAIL与未知原因继续，不宣称全部旧等待根因已结案。
+
 2026-11-15 STOP sink专用唤醒修复（goal ACTIVE，硬件另验）
 aa96b65a先提交实际失败证据。新red模型在3个after_source变体复现：已设置的
 STOP sink绝对wake被源停止分支取消。首个修复候选又暴露peer STOP的WAIT_STOP/
