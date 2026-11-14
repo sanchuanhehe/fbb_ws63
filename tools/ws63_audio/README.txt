@@ -5285,3 +5285,11 @@ internal versioned diagnostics, not vendor bits, RF outcomes or timing bounds.
 Positive v5 records must match the actual native installation; missing/stale
 rows fail completeness. Failure diagnostics never change the original trial
 verdict. Legacy v1-v4 retained. See native-update-install.md for stage/bit names.
+
+Empty-update PROGRESS v6 retains the first supported pre-publication cursor
+rejection and retry count, plus first/final ORIGINAL deadlines. The same
+read-only empty_update_evidence.py CLI (Python3/stdlib, campaign input, JSON
+stdout; no device action) requires exact0x120 forward cursor evidence and a
+frozen target/deadline for a positive retried job. Count0 has zero first-record
+values. Only the first rejection and count are stored, not an exhaustive retry
+timeline. Legacy v1-v5 and all original failure gates remain separate.

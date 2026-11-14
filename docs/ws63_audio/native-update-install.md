@@ -696,3 +696,49 @@ parent故障通知及PARENT_RETIRED均在。parent_count使用data.count('PARENT
 仅允许已证无publication的正常主cursor前进；不能对全部STALE一律重试，不能
 带着retained1覆盖旧future，不能改父map/phase/安全门槛或延时掩盖。新策略仍需
 单独模型、构建、原错误对照和两角色硬件验证；完整M0～M5继续未完成。
+
+## 2026-11-14 已证cursor竞争的原事务重取快照（接续1fc9f60b）
+
+软件候选只处理实板取证的窄分支：原period-arm stage9/result STALE/retained0、
+publication7/future首次比较stage3、seen1/mismatch恰为0x120；period/duration/
+fine/processed/pending保持一致，主event向前不足半圈，tick增量精确等于event
+增量×旧period且处于原1s算术域，协议目标仍在未来。它不是泛化STALE容错；
+processed变化、其他身份/几何/细相位变化、guard后变化、后退或不相干tick、
+任何可能publication都保留原错误/安全取消。无新增Controller读取或空口成功
+推断，也不把primary提前准备当已完成媒体事件。
+
+原primitive仍返回STALE，原WAIT保留该调用结果。只有上述分支，外层原core
+readback暂回BUSY：不创建新事务/代次、不重发IND、不释放再偷换租约、不覆盖
+pending、不移动last_old/目标/期限、不新增wait循环。下次正常Host poll重新
+执行TX/RX静止、真实END checkpoint、实际主快照、目标/map时间线、父预算/
+身份/安全及原精确publication全部复核。native guard/比较/读回代码未放宽。
+若错过目标或期限，按原失败清理，不能选择一个更晚事件冒充旧事务。
+
+首次允许重取快照时冻结请求period/tick/event/fine/deadline和私有实际主node/
+configuration/environment/task身份；后续刷新必须完全保持它们。新的map/time
+合法性仍由原真实guard和完整reservation检查负责。尤其不能用新的本地r1/相位
+来抵消迟到。STOP/父死亡/安全变化仍通过原owner否定/取消及真实资源退休处理；
+retained1从不走本重取分支。
+
+每job固定保存首个合格拒绝的完整值和有界计数，末次原调用仍保留。progress v6
+增加RETRY和首条RETRY_ATTEMPT/CURSOR，记录最终/首次原deadline；未重取时首
+记录全部未观察/零。任务退休输出，不逐帧打印/增加PCM池。多次重取只保留首条
+和总数，不声称逐次完整时间线；计数饱和明确故障/观测无效。独立工具逐项核对
+资格和首末请求/期限一致；原whole-control、map、资源及安装门禁不被计数替代，
+历史v1～v5及FAIL仍按原语义保留。
+
+定向模型覆盖双角色、event16/coarse30回绕、同目标再次完整发布/安装/退休、
+连续两次竞争、目标fine或node身份变化拒绝、非合格六类错误不重试、retained1
+必须等待真实模型END/destroy才能释放、取消和原期限超时。开发测试发现setup
+未清全局programmed使上场verified残留，已修正夹具隔离；此前断言/受限ptrace
+调试日志保留，未把它冒充实板内存破坏，也未改生产安全退休检查。新策略尚需
+完整冻结模型/构建/两角色硬件及原错对照；不因此声称历史无细分G失败结案。
+
+最终527/528真实池ASan+UBSan、909工具、四SDK/355同源输入及3497文件索引
+通过，cursor-retry-software-20261114-r2/{review,index,verification,release-binding}
+保存命令、源/ELF/map/sign、工具与模型失败对照。两个默认ISO部署包及完整
+ELF/ALLOC布局确与8872相同；审计初版驱动错误比较同一路径，随后封存脚本
+预设严格ELF应false，均排除并保留，最终r2独立旧/新路径及实际结果才入门禁。
+新增400B固定元数据，音频静态SRAM102174/RW102146B，非SRAM代码/只读
+167377B；OPEN所选2848B不当全栈/IRQ/EM/整机RAM界。新策略尚未实板，不
+扩大为全参数/PCM/AUTO能力；下一安全退休边界的同源两角色结果另行报告。

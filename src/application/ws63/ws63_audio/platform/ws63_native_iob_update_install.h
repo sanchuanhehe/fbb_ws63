@@ -27,7 +27,8 @@ typedef struct {
     ws63_iob_identity_receipt ended[2];
     ws63_parent_guard_trace parent[2]; /* last original guard call in each phase */
     ws63_open_map_status map_control;
-    ws63_period_attempt attempt;
+    ws63_period_attempt attempt,first_cursor_retry;
+    uint32_t cursor_retries;
     audio_result map_result;
     uint8_t map_observed;
     uint64_t armed_us;
@@ -56,6 +57,10 @@ typedef struct {
     uint32_t *rx_epoch; /* same serialized service owner, borrowed through cleanup */
     uint64_t deadline_us;
     uint32_t sequence,old_revision,new_revision,progress_sequence;
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+    uintptr_t retry_environment,retry_node,retry_configuration;
+    uint32_t retry_task;
+#endif
     uint8_t bound,rx_held,tx_held,schedule_held,published,cancelling,epoch_advanced,retired;
 } ws63_iob_update_install;
 

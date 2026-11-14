@@ -189,6 +189,32 @@ static audio_result install_arm(void *p,const audio_iob_update_preparation *prep
     }
     m->select.busy=0;return r;
 }
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+/* Only the actual original pre-guard comparison, with unchanged identities,
+ * period/geometry/fine/pending and a coherent forward primary cursor. This is
+ * NOT a retry grant for generic STALE, actual media results or publication. */
+static int install_cursor_retry(const ws63_period_attempt *a)
+{
+    const ws63_schedule_attempt *s=&a->scheduler;const ws63_schedule_cursor *x=&s->expected,*y=&s->current;
+    if(a->observed!=1 || a->stage!=9 || a->result!=AUDIO_E_STALE || a->retained ||
+       s->publication_stage!=7 || s->stage!=3 || s->result!=AUDIO_E_STALE || s->seen!=1 || s->mismatch!=0x120u ||
+       !x->period || x->period!=y->period || x->duration8_us!=y->duration8_us || x->duration12_us!=y->duration12_us ||
+       x->fine!=y->fine || x->processed_event!=y->processed_event || x->pending || y->pending ||
+       a->last_old_group==UINT64_MAX || a->completed_groups>a->last_old_group ||
+       a->request.event!=(uint16_t)(a->last_old_group+1u))return 0;
+    uint16_t advance=(uint16_t)(y->event-x->event),remaining=(uint16_t)(a->request.event-y->event);
+    uint64_t ticks=(uint64_t)advance*x->period;
+    uint32_t target=(a->request.tick-y->tick)&AUDIO_RADIO_MASK;
+    return advance && advance<0x8000u && ticks<=AUDIO_RADIO_PROJECTION_MAX_TICKS &&
+        ((y->tick-x->tick)&AUDIO_RADIO_MASK)==ticks && remaining && remaining<0x8000u &&
+        target && target<=AUDIO_RADIO_PROJECTION_MAX_TICKS;
+}
+static int install_same_target(const ws63_native_schedule_request *a,const ws63_native_schedule_request *b)
+{
+    return a->period==b->period && a->tick==b->tick && a->event==b->event && a->fine==b->fine &&
+        a->deadline_us==b->deadline_us;
+}
+#endif
 static audio_result install_target(ws63_iob_update_install *m)
 {
     ws63_iob_schedule_position pos;audio_result r=ws63_iob_update_position(&m->select,&pos);
@@ -207,6 +233,13 @@ static audio_result install_target(ws63_iob_update_install *m)
     m->request=(ws63_native_schedule_request){.period=m->plan.config.group_ticks,
         .tick=(m->view.tick+(uint32_t)ticks)&AUDIO_RADIO_MASK,.fine=m->view.fine,
         .event=(uint16_t)first_new,.deadline_us=m->deadline_us};
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+    /* Rebuild all admissions from the fresh primary cursor, but never slide
+     * the already agreed local target or extend its original deadline. */
+    if(m->progress.cursor_retries && (!install_same_target(&m->request,&m->progress.first_cursor_retry.request) ||
+       m->view.environment!=m->retry_environment || m->view.node!=m->retry_node ||
+       m->view.configuration!=m->retry_configuration || m->view.task_id!=m->retry_task))return AUDIO_E_STALE;
+#endif
     return ws63_native_llcp_first_map(m->select.channel->acb,m->select.generation,
         /* Match the REAL reservation used by the native START map hook:
          * START-125us through reservation+125us, including coarse wrap. */
@@ -245,6 +278,21 @@ static audio_result install_progress(ws63_iob_update_install *m)
 #endif
         r=install_observe(m,WS63_UPDATE_PUBLISH,entered,r);
         if(retained)m->published=1;
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+        if(!retained && r==AUDIO_E_STALE && install_cursor_retry(&m->progress.attempt)) {
+            if(m->progress.cursor_retries==UINT32_MAX){m->progress.saturated=1;return AUDIO_E_RESOURCE;}
+            if(!m->progress.cursor_retries) {
+                m->progress.first_cursor_retry=m->progress.attempt;
+                m->retry_environment=m->view.environment;m->retry_node=m->view.node;
+                m->retry_configuration=m->view.configuration;m->retry_task=m->view.task_id;
+            }
+            ++m->progress.cursor_retries;
+            /* Keep the SAME owner, leases, wire/last_old/target and deadline.
+             * Next ordinary Host poll redoes quiet/checkpoint/refresh/target,
+             * actual map/parent/budget/crypto guards and exact publication. */
+            return AUDIO_E_BUSY;
+        }
+#endif
         if(r!=AUDIO_OK)return r;
         return AUDIO_E_BUSY;
     }

@@ -20,6 +20,7 @@ PROGRESS='version index sequence armed_us native_checkpoint guard0 result0 guard
 ARBITER='version index sequence observed result parent scope procedure serial held ended deferred restores fault started_us deadline_us released_us queued_held saturated irq'.split()
 ATTEMPT='version index sequence observed stage result retained groups last_old request_period request_tick request_event request_fine publication future future_result mismatch seen irq'.split()
 CURSOR='version index sequence side period tick duration8 duration12 event fine processed pending pending_period pending_tick pending_event pending_fine irq'.split()
+RETRY='version index sequence count deadline_us first_deadline_us irq'.split()
 END='version index sequence phase parent installation lease next event normal captured_us irq'.split()
 PARENT='version index sequence phase observed step result sampled_us parent acb head effective tail tail_effective approved settled truncated first_head first_revision first_effective selected selected_effective local fine span remote remote_fine ref connection_fsm map_fsm expected selected_map irq'.split()
 WAIT='version index sequence step first_us last_us calls busy result irq'.split()
@@ -41,22 +42,54 @@ def rows(data,tag,fields,strings=()):
     return result
 
 
+def attempt_valid(q,v,group):
+    if v['version']!=1 or v['irq'] or v['index']!=q['index'] or v['sequence']!=q['sequence']:return False
+    if [c['side'] for c in group]!=[0,1]:return False
+    for c in group:
+        if c['version']!=1 or c['irq'] or c['sequence']!=q['sequence'] or c['pending'] not in (0,1):return False
+        if not(0<=c['tick']<=MASK and 0<=c['event']<65536 and 0<=c['processed']<65536 and 0<=c['fine']<125):return False
+        if c['pending'] and not(0<c['pending_period']<=65535 and 0<=c['pending_tick']<=MASK and 0<=c['pending_event']<65536 and (0<=c['pending_fine']<125 or c['pending_fine']==65535)):return False
+    if v['observed']==0:
+        if any(v[k] for k in ATTEMPT if k not in ('version','index','sequence')):return False
+        if any(c[k] for c in group for k in CURSOR if k not in ('version','index','sequence','side')):return False
+    elif v['observed']==1:
+        if not(1<=v['stage']<=10 and v['retained'] in (0,1) and 0<=v['publication']<=7 and
+               0<=v['future']<=14 and 0<=v['mismatch']<65536 and 0<=v['seen']<=7 and
+               0<=v['request_tick']<2**32 and 0<=v['request_fine']<65536 and 0<=v['request_event']<65536):return False
+        if not v['future'] and (v['seen'] or v['mismatch']):return False
+    else:return False
+    return True
+
+
+def cursor_retry_supported(a,before,after):
+    advance=(after['event']-before['event'])&65535
+    remaining=(a['request_event']-after['event'])&65535
+    ticks=advance*before['period'];target=(a['request_tick']-after['tick'])&MASK
+    return (a['observed']==1 and a['stage']==9 and a['result']==-7 and not a['retained'] and
+        a['publication']==7 and a['future']==3 and a['future_result']==-7 and a['seen']==1 and a['mismatch']==0x120 and
+        0<before['period']==after['period'] and
+        all(before[k]==after[k] for k in ('duration8','duration12','fine','processed')) and not before['pending'] and not after['pending'] and
+        a['groups']<=a['last_old']<2**64-1 and a['request_event']==(a['last_old']+1)&65535 and
+        0<advance<32768 and ticks<=8000 and ((after['tick']-before['tick'])&MASK)==ticks and
+        0<remaining<32768 and 0<target<=8000)
+
+
 def progress(data):
     """Separate diagnostic validity; absence/overflow never explains a failure.
 
     first/last span wall time across retries, not CPU cost or a clock bound.
     This diagnostic does not change the original installation verdict.
     """
-    out=dict(available=b'[AUDIOCTRL] IOB_UPDATE_PROGRESS ' in data or b'[AUDIOCTRL] IOB_UPDATE_WAIT ' in data or b'[AUDIOCTRL] IOB_UPDATE_PARENT ' in data or b'[AUDIOCTRL] IOB_UPDATE_END ' in data or b'[AUDIOCTRL] IOB_UPDATE_MAP_ARBITER ' in data or b'[AUDIOCTRL] IOB_UPDATE_ATTEMPT ' in data or b'[AUDIOCTRL] IOB_UPDATE_CURSOR ' in data,
+    out=dict(available=b'[AUDIOCTRL] IOB_UPDATE_PROGRESS ' in data or b'[AUDIOCTRL] IOB_UPDATE_WAIT ' in data or b'[AUDIOCTRL] IOB_UPDATE_PARENT ' in data or b'[AUDIOCTRL] IOB_UPDATE_END ' in data or b'[AUDIOCTRL] IOB_UPDATE_MAP_ARBITER ' in data or b'[AUDIOCTRL] IOB_UPDATE_ATTEMPT ' in data or b'[AUDIOCTRL] IOB_UPDATE_CURSOR ' in data or b'[AUDIOCTRL] IOB_UPDATE_RETRY ' in data,
              complete=False,scope='local Host waits and native checkpoints only')
     try:
-        p=rows(data,'IOB_UPDATE_PROGRESS',PROGRESS);w=rows(data,'IOB_UPDATE_WAIT',WAIT);parents=rows(data,'IOB_UPDATE_PARENT',PARENT,('expected','selected_map'));ends=rows(data,'IOB_UPDATE_END',END);arbiters=rows(data,'IOB_UPDATE_MAP_ARBITER',ARBITER);attempts=rows(data,'IOB_UPDATE_ATTEMPT',ATTEMPT);cursors=rows(data,'IOB_UPDATE_CURSOR',CURSOR)
-        out.update(available=bool(p or w or parents or ends or arbiters or attempts or cursors),records=p,waits=w,parent=parents,ended=ends,arbiters=arbiters,attempts=attempts,cursors=cursors)
-        if not p and not w and not parents and not ends and not arbiters and not attempts and not cursors:return out
+        p=rows(data,'IOB_UPDATE_PROGRESS',PROGRESS);w=rows(data,'IOB_UPDATE_WAIT',WAIT);parents=rows(data,'IOB_UPDATE_PARENT',PARENT,('expected','selected_map'));ends=rows(data,'IOB_UPDATE_END',END);arbiters=rows(data,'IOB_UPDATE_MAP_ARBITER',ARBITER);attempts=rows(data,'IOB_UPDATE_ATTEMPT',ATTEMPT);cursors=rows(data,'IOB_UPDATE_CURSOR',CURSOR);retries=rows(data,'IOB_UPDATE_RETRY',RETRY);first_attempts=rows(data,'IOB_UPDATE_RETRY_ATTEMPT',ATTEMPT);first_cursors=rows(data,'IOB_UPDATE_RETRY_CURSOR',CURSOR)
+        out.update(available=bool(p or w or parents or ends or arbiters or attempts or cursors or retries or first_attempts or first_cursors),records=p,waits=w,parent=parents,ended=ends,arbiters=arbiters,attempts=attempts,cursors=cursors,retries=retries,first_attempts=first_attempts,first_cursors=first_cursors)
+        if not p and not w and not parents and not ends and not arbiters and not attempts and not cursors and not retries and not first_attempts and not first_cursors:return out
         if not 1<=len(p)<=2 or [v['index'] for v in p]!=list(range(len(p))):return out
         if len(w)!=10*len(p):return out
         for q in p:
-            if not(q['version'] in (1,2,3,4,5) and q['irq']==q['saturated']==0 and q['sequence']>0 and
+            if not(q['version'] in (1,2,3,4,5,6) and q['irq']==q['saturated']==0 and q['sequence']>0 and
                    0<=q['native_checkpoint']<=15 and 0<=q['guard0']<=6 and 0<=q['guard1']<=6):return out
             group=[v for v in w if v['index']==q['index']]
             if [v['step'] for v in group]!=list(range(10)):return out
@@ -112,22 +145,17 @@ def progress(data):
         observed=[q for q in p if q['version']>=5]
         if len(attempts)!=len(observed) or len(cursors)!=2*len(observed):return out
         for q,v in zip(observed,attempts):
-            if v['version']!=1 or v['irq'] or v['index']!=q['index'] or v['sequence']!=q['sequence']:return out
             group=[c for c in cursors if c['index']==q['index']]
-            if [c['side'] for c in group]!=[0,1]:return out
-            for c in group:
-                if c['version']!=1 or c['irq'] or c['sequence']!=q['sequence'] or c['pending'] not in (0,1):return out
-                if not(0<=c['tick']<=MASK and 0<=c['event']<65536 and 0<=c['processed']<65536 and 0<=c['fine']<125):return out
-                if c['pending'] and not(0<c['pending_period']<=65535 and 0<=c['pending_tick']<=MASK and 0<=c['pending_event']<65536 and (0<=c['pending_fine']<125 or c['pending_fine']==65535)):return out
-            if v['observed']==0:
-                if any(v[k] for k in ATTEMPT if k not in ('version','index','sequence')):return out
-                if any(c[k] for c in group for k in CURSOR if k not in ('version','index','sequence','side')):return out
-            elif v['observed']==1:
-                if not(1<=v['stage']<=10 and v['retained'] in (0,1) and 0<=v['publication']<=7 and
-                       0<=v['future']<=14 and 0<=v['mismatch']<65536 and 0<=v['seen']<=7 and
-                       0<=v['request_tick']<2**32 and 0<=v['request_fine']<65536 and 0<=v['request_event']<65536):return out
-                if not v['future'] and (v['seen'] or v['mismatch']):return out
-            else:return out
+            if not attempt_valid(q,v,group):return out
+        retry_expected=[q for q in p if q['version']>=6]
+        if len(retries)!=len(retry_expected) or len(first_attempts)!=len(retry_expected) or len(first_cursors)!=2*len(retry_expected):return out
+        for q,v,a in zip(retry_expected,retries,first_attempts):
+            group=[c for c in first_cursors if c['index']==q['index']]
+            if v['version']!=1 or v['irq'] or v['index']!=q['index'] or v['sequence']!=q['sequence'] or not 0<=v['count']<2**32:return out
+            if not attempt_valid(q,a,group):return out
+            if not v['count']:
+                if a['observed'] or v['first_deadline_us']:return out
+            elif not(cursor_retry_supported(a,*group) and 0<v['deadline_us']==v['first_deadline_us']<2**64):return out
         out['complete']=True
     except (ValueError,TypeError,UnicodeError) as error:out['error']=str(error)
     return out
@@ -237,6 +265,15 @@ def board(data,identity,open_wire):
                     before['pending']==0 and after['pending']==1 and after['pending_event']==at['request_event'] and
                     after['pending_tick']==at['request_tick'] and after['pending_fine']==at['request_fine'] and after['pending_period']==at['request_period'] and
                     all(before[k]==after[k] for k in ('period','tick','duration8','duration12','event','fine','processed')))
+        if d['available'] and d['complete']:
+            for z,q in zip(d['records'],a):
+                if z['version']<6 or not q['applied']:continue
+                retry=[x for x in d['retries'] if x['index']==q['index']][0]
+                at=[x for x in d['attempts'] if x['index']==q['index']][0]
+                d['complete'] &= q['completed_us']<retry['deadline_us']
+                if retry['count']:
+                    first=[x for x in d['first_attempts'] if x['index']==q['index']][0]
+                    d['complete'] &= all(first[k]==at[k] for k in ('last_old','request_period','request_tick','request_event','request_fine'))
         out['observation_pass']=out['installation_observation_pass'] and (not out['progress']['available'] or out['progress']['complete'])
     except (ValueError,KeyError,TypeError,UnicodeError) as error:out['error']=str(error)
     return out

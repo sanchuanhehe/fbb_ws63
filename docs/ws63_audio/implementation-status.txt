@@ -1,3 +1,19 @@
+2026-11-14 已证无publication游标竞争的原目标重取软件完成（goal ACTIVE）
+依据1fc9f60b真实T301/mismatch0x120，EMPTY调用方只在原首次比较的合格正常主
+游标前进且retained0时，保留事务/原目标/lease/deadline，下一正常Host poll完整
+重取/复核。原native仍返回STALE，身份/细相位/几何变化、guard后变化、retained1
+均不重试；冻结私有主调度身份与目标，错过原期限/目标照常失败。无新等待循环、
+队列、PCM池或门槛变更；v6固定首拒绝和计数，可对照未触发轮次。
+527/528真实池ASan+UBSan模型、909工具、四SDK/355输入和3497文件索引通过，
+cursor-retry-software-20261114-r2。两默认ISO raw/sign/app和完整ELF/运行布局
+与8872全一致（明确对比不同构建路径）；首个驱动误作自比较及封存脚本预设严格
+ELF必须false均被排除并保留日志，未作为通过证据。音频静态SRAM102174/
+RW102146B，较8872新增400B固定元数据；非SRAM代码/只读167377B，OPEN所选
+2848B仍非全栈/IRQ/整机RAM/EM上界。模型中还修正上场programmed残留的夹具
+隔离，保留旧断言而不改生产退休门槛。新策略未实板；下一同源两角色正常更新
+与旧错对照，触发/未触发分报，不以软件通过称旧STALE已全部解决。高配置/流中
+PCM轴/全参数/AUTO、STOP/安全/恢复/发现历史/M5仍未完成，scope16b2c50d不变。
+
 2026-11-14 8872两角色原生更新判别终态（goal ACTIVE，STALE根因已分项取证）
 G301/T305：两笔正常更新均实际program/map-readback/applied及新事件RX观察，
 map/事件退休/update专项均true，原综合control仍FAIL。核对旧工具固定LLCP

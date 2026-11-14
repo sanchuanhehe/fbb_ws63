@@ -1,6 +1,6 @@
 import copy
 import unittest
-from empty_update_evidence import board,pair,HEADER,APPLIED,NATIVE,WIRE,decode_indication,progress,PROGRESS,WAIT,PARENT,END,ARBITER,ATTEMPT,CURSOR
+from empty_update_evidence import board,pair,HEADER,APPLIED,NATIVE,WIRE,decode_indication,progress,PROGRESS,WAIT,PARENT,END,ARBITER,ATTEMPT,CURSOR,RETRY
 from test_parameter_evidence import packets,trace
 from pcm_profile import expected_wire
 
@@ -56,6 +56,23 @@ def map_fixture(role):
         if not role:q.update(observed=1,parent=1,scope=1,procedure=i+2,serial=i+2,ended=1,
             deferred=1,restores=1,started_us=100+1000*i,deadline_us=5000+1000*i,released_us=980+1000*i)
         data+=('[AUDIOCTRL] IOB_UPDATE_MAP_ARBITER '+' '.join(f'{k}={q[k]}' for k in ARBITER)+'\r\n').encode()
+    return data,identity,wire
+
+
+def attempt_fixture(role):
+    data,identity,wire=map_fixture(role)
+    data=data.replace(b'IOB_UPDATE_PROGRESS version=4',b'IOB_UPDATE_PROGRESS version=5')
+    emit=lambda tag,fields,q:('[AUDIOCTRL] '+tag+' '+' '.join(f'{k}={q[k]}' for k in fields)+'\r\n').encode()
+    for i,last in enumerate((20,45)):
+        q=dict(version=1,index=i,sequence=i+1,observed=1,stage=10,result=0,retained=1,groups=last-1,last_old=last,
+            request_period=80,request_tick=2000+2000*i,request_event=last+1,request_fine=0,
+            publication=7,future=14,future_result=0,mismatch=0,seen=7,irq=0)
+        data+=emit('IOB_UPDATE_ATTEMPT',ATTEMPT,q)
+        for side in (0,1):
+            c=dict(version=1,index=i,sequence=i+1,side=side,period=80,tick=1000+2000*i,duration8=5750,duration12=5750,
+                event=last-1,fine=0,processed=last-2,pending=side,pending_period=80 if side else 0,
+                pending_tick=q['request_tick'] if side else 0,pending_event=last+1 if side else 0,pending_fine=0,irq=0)
+            data+=emit('IOB_UPDATE_CURSOR',CURSOR,c)
     return data,identity,wire
 
 
@@ -161,29 +178,46 @@ class EmptyUpdates(unittest.TestCase):
             self.assertFalse(board(data.replace(a,b,1),identity,wire)['observation_pass'])
 
     def test_version5_original_publication_diagnostics_do_not_relax_installation(self):
-        def sample(role):
-            data,identity,wire=map_fixture(role)
-            data=data.replace(b'IOB_UPDATE_PROGRESS version=4',b'IOB_UPDATE_PROGRESS version=5')
-            emit=lambda tag,fields,q:('[AUDIOCTRL] '+tag+' '+' '.join(f'{k}={q[k]}' for k in fields)+'\r\n').encode()
-            for i,last in enumerate((20,45)):
-                q=dict(version=1,index=i,sequence=i+1,observed=1,stage=10,result=0,retained=1,groups=last-1,last_old=last,
-                    request_period=80,request_tick=2000+2000*i,request_event=last+1,request_fine=0,
-                    publication=7,future=14,future_result=0,mismatch=0,seen=7,irq=0)
-                data+=emit('IOB_UPDATE_ATTEMPT',ATTEMPT,q)
-                for side in (0,1):
-                    c=dict(version=1,index=i,sequence=i+1,side=side,period=80,tick=1000+2000*i,duration8=5750,duration12=5750,
-                        event=last-1,fine=0,processed=last-2,pending=side,pending_period=80 if side else 0,
-                        pending_tick=q['request_tick'] if side else 0,pending_event=last+1 if side else 0,pending_fine=0,irq=0)
-                    data+=emit('IOB_UPDATE_CURSOR',CURSOR,c)
-            return data,identity,wire
-        for role in (0,1):self.assertTrue(board(*sample(role))['observation_pass'])
-        data,identity,wire=sample(0)
+        for role in (0,1):self.assertTrue(board(*attempt_fixture(role))['observation_pass'])
+        data,identity,wire=attempt_fixture(0)
         for a,b in ((b'IOB_UPDATE_ATTEMPT',b'MISSING_ATTEMPT'),(b'IOB_UPDATE_CURSOR',b'MISSING_CURSOR'),
                     (b'observed=1 stage=10',b'observed=1 stage=9'),(b'mismatch=0 seen=7',b'mismatch=256 seen=7'),
                     (b'mismatch=0 seen=7',b'mismatch=0 seen=3'),(b'request_event=21',b'request_event=22'),
                     (b'pending=1 pending_period=80',b'pending=1 pending_period=160')):
             self.assertFalse(board(data.replace(a,b,1),identity,wire)['observation_pass'])
         self.assertFalse(board(data.replace(b' configured=1',b' configured=0',1),identity,wire)['observation_pass'])
+
+    def test_version6_frozen_target_cursor_retry_is_bounded_and_proven(self):
+        def sample(role,retried):
+            data,identity,wire=attempt_fixture(role)
+            data=data.replace(b'IOB_UPDATE_PROGRESS version=5',b'IOB_UPDATE_PROGRESS version=6')
+            emit=lambda tag,fields,q:('[AUDIOCTRL] '+tag+' '+' '.join(f'{k}={q[k]}' for k in fields)+'\r\n').encode()
+            for i,last in enumerate((20,45)):
+                r=dict(version=1,index=i,sequence=i+1,count=int(retried),deadline_us=5000+1000*i,first_deadline_us=5000+1000*i if retried else 0,irq=0)
+                data+=emit('IOB_UPDATE_RETRY',RETRY,r)
+                at={k:0 for k in ATTEMPT};at.update(version=1,index=i,sequence=i+1)
+                if retried:at.update(observed=1,stage=9,result=-7,groups=last-6,last_old=last,request_period=80,
+                    request_tick=2000+2000*i,request_event=last+1,publication=7,future=3,future_result=-7,mismatch=288,seen=1)
+                data+=emit('IOB_UPDATE_RETRY_ATTEMPT',ATTEMPT,at)
+                for side in (0,1):
+                    c={k:0 for k in CURSOR};c.update(version=1,index=i,sequence=i+1,side=side)
+                    if retried:c.update(period=80,tick=680+2000*i+side*160,duration8=5750,duration12=5750,event=last-5+side*2,processed=last-6)
+                    data+=emit('IOB_UPDATE_RETRY_CURSOR',CURSOR,c)
+            return data,identity,wire
+        for role in (0,1):
+            for retried in (False,True):self.assertTrue(board(*sample(role,retried))['observation_pass'])
+        data,identity,wire=sample(0,True)
+        for a,b in ((b'count=1 deadline_us=5000',b'count=0 deadline_us=5000'),
+                    (b'first_deadline_us=5000',b'first_deadline_us=5001'),
+                    (b'mismatch=288 seen=1',b'mismatch=289 seen=1'),
+                    (b'result=-7 retained=0',b'result=-7 retained=1'),
+                    (b'IOB_UPDATE_RETRY_ATTEMPT',b'MISSING_RETRY_ATTEMPT'),
+                    (b'IOB_UPDATE_RETRY_CURSOR',b'MISSING_RETRY_CURSOR')):
+            self.assertFalse(board(data.replace(a,b,1),identity,wire)['observation_pass'])
+        # Changing only the frozen first target cannot be hidden by a valid final install.
+        first=data.index(b'IOB_UPDATE_RETRY_ATTEMPT')
+        changed=data[:first]+data[first:].replace(b'request_tick=2000',b'request_tick=2001',1)
+        self.assertFalse(board(changed,identity,wire)['observation_pass'])
 
     def test_indication_exact_length_reserved_and_30bit(self):
         for raw in ('','00'*8,'10'+'00'*8,'000000000000400000'):
