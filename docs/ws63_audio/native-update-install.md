@@ -824,3 +824,64 @@ retained/STOP/期限约束。软件通过、构建、真正硬件触发分别报
 app和完整ELF/ALLOC布局均同2997，未重跑相同部署兼容。新增策略无静态RAM增量：
 音频SRAM102174/RW102146B，代码/只读非SRAM167491B；OPEN所选2848B仍非
 全栈/IRQ/ROM/EM或全系统内存上界。新策略未实板，不把模型当真实RF或PCM交付。
+
+## 2026-11-14 8396新策略实际触发及两角色专项
+
+control-raw54-positive-g301/g305-20261114-r1均终态，每轮45s完整观察、无PCM
+源，软件source83965a8d；两端各两笔native configured/verified/map_verified/
+applied均1，origin/rx_epoch按实际成功交接递进，目标后normal END及新事件
+valid计数上升。两角色map/first-eight、event-fence/退休和update独立专项true。
+4笔配对phase事务/8次本地实际安装，不扩大为full parameters/流中PCM/AUTO。
+
+G301首笔确触发count2，同一scope/procedure/lease/原deadline；固定首拒绝是
+period-arm9/publication7/future3/result STALE、retained0、seen1、mismatch
+1312=0x520：primary event16/tick51780→18/51940、period80、raw54 13→14，
+原扩展program cursor groups15，fine/geometry/pending/身份不变。此后完整重取
+所有原admission，最终publication stage10/future14、seen7/mismatch0、retained1。
+首末last_old30、request event31/tick52981/fine0/period80与deadline8107943
+完全一致；最终实际目标program/map读回和normal END/资源交接才提交revision。
+因此不是把旧STALE改成成功，也没有平移目标/延长期限或重复发布future。
+
+计数2只锁存首条，第二次拒绝的具体子类型/独立时刻未逐条保留，明确未知；不因
+源码限定就把它写成第二条0x520实板证据。G305和其他job count0，不声称各个
+分支都独立实板触发。纯raw54/pure-primary当前模型覆盖与历史FAIL保留，新正向
+直接执行证明是上述组合路径。每方向全参数切换/安全/M5仍需以后完整矩阵。
+
+每端正常SERVICE_CHANNEL_RETIRED fault/owner_fault0、native/TX/RX/associated/
+queues/used/TXPD/buffers0、三个update held0，原终止ACK或对端终止真实记录在。
+parent随后LLCP_END close0/destroyed1/queued0。新独立对账逐opcode/方向统计
+实际LLCP事件：G为OPEN1、参数REQ ACK3/参数RSP RX3、IND ACK2/REQ RX1，
+T为反方向；末尾唯一父故障/销毁通知。实际submit/receive为G6/4、T4/6，两轮都
+一致。它证明Host没有因重取另发IND或新事务，不是无线控制PDU零重传证明。
+
+原综合control继续FAIL：旧工具按单OPEN统计，并把四条IOB_UPDATE_PARENT
+计入PARENT子串；既有失败JSON未覆盖。上面逐opcode/方向、terminal及安装/
+map/资源证据单列，不以改变旧计数门槛代替协议修复。初版实验review误把header
+列表当dict而拒绝，脚本/日志保留为工具开发，不是生产失败。
+
+111文件SHA索引raw54-hardware-20261114-r2/{review,index,verification}.json包含
+源sign/ELF与实际flash、原/选UART、全部旧FAIL关联、独立时序/资源对账；source
+和本结论文档commit在release-binding。两窗实际PCM源时长0，端到端数字消费/
+模拟输出/吞吐/加密/长期均未测，不给空ISO有效PDU冠以正式PCM应用交付。
+
+### 后续接入边界（继续完整goal，不能继续缩成EMPTY诊断）
+
+此阶段已验证正常0x25/26的真实phase更新入口。下一先审查运行PCM的所有者和
+绝对轴，再落地持续流中的phase-only更新作为组合接入步：
+- 当前ws63_service_update内部resource guard、install_shape和TX STOP-kind
+  drain仅证明EMPTY，不能直接删media_enabled拒绝或假装运行流资源静止。
+- 发布future可持有旧EEQ引用；真正改共享native配置前仍需旧prefix真实退休，
+  queued/accepted PCM与credit必须有各自归属。不能为了等待约160ms切换而
+  无区别暂停数据/ source，导致有界池积压并将失败掩盖为正常更新。
+- radio revision、RX装配epoch和公开stream generation不同。EMPTY当前成功
+  后RX epoch+1不能直接套给有旧已交付/抖动帧的运行流；须逐项核查实际RX
+  队列/周期交付/公开callback/sink的序号和旧新radio参考映射。
+- 格式/SDU周期不变的phase步应保持源SDU序号和绝对播放轴，不重置会话、
+  不按arrival再加缓存；标准reference_us仍为映射源生成时刻。参数换挡后
+  旧事件不得污染新revision，STOP/断链/取消仍能按原deadline安全收尾。
+
+上述首步不是最终业务AUTO或全参数更新的替代。后续还必须把完整PHY/几何/
+PDU/SDU周期/安全/重组预算与正常参数事务、实际program/readback、流中fence
+和同一业务planner结果贯通。320B10ms、60ms对照及高带宽低时延新目标同时保留；
+全部正式接收成功仍来自任务应用回调。M0～M5、安全/恢复/普通SLE/第三方/长测、
+STOP/发现历史未完项继续ACTIVE。

@@ -109,6 +109,26 @@ PCM双向对讲不等于电话业务，仍需可靠双向音频、流状态、�
 
 执行顺序与证据门禁
 ------------------
+2026-11-14 8396两角色原目标重取实板阶段通过专项（goal ACTIVE，非PCM验收）
+两角色各45s空ISO观察均终态：map/first-eight、事件/原生退休、update专项均true，
+4笔配对phase更新、8次本地实际program/map-readback/origin交接及新事件接收观察。
+G301首笔确有count2重取，固定首拒绝为原首次比较STALE/retained0/mismatch0x520：
+primary event16→18、tick51780→51940(+160=2×80)，raw54 13→14且groups15。
+最终原target event31/tick52981/fine0/period80、last_old30及deadline8107943全
+不变，随后原publication/program/readback及完整资源交接通过。仅保留首条与计数，
+不声称第二次重取子类型/时刻已逐次取证。G305及其余job未触发，分别保留。
+原综合control计数/parent子串门禁仍FAIL，未改旧结果；独立逐opcode+方向对账
+LLCP事件与实际LLCP_END一致：G提交6/接收4、T4/6，原关闭/销毁/队列为0/1/0，
+说明重取未另发Host IND/新事务，不宣称没有底层正常控制PDU重传。两端正常
+SERVICE_CHANNEL_RETIRED fault0、原终止ACK或对端终止、TXPD/buffer/RX/三held
+归零，父随后正常销毁。111文件SHA在raw54-hardware-20261114-r2；raw54软件
+8396与本结论文档commit另存release-binding，旧0x120/0x400/未分项FAIL保留。
+两窗无PCM源，源PCM时长0；不是高配置/流中更新/全参数/AUTO/安全/时延/M5通过。
+本隔离接入阶段不再无界重复；下一直接审查并实施运行PCM下的旧新资源/SDU/
+绝对播放轴衔接，不可仅删除EMPTY guard、用STOP-kind暂停160ms或重置RX代次
+冒充完整更新。保留phase-only作为回归入口，再补真正几何/PHY/SDU参数安装和
+业务初选/运行切换。STOP/发现历史/安全/恢复/高目标及M0～M5所有未完项继续。
+
 2026-11-14 原生raw54/primary准备竞争的统一重取软件完成（goal ACTIVE）
 接续eb442b73实板0x400与原0x120证据，重新核对原ROM/ELF哈希及cfg54条件写入/
 program_eeq调用链。仅EMPTY原首次比较/retained0时，允许算术一致的主准备前进，
