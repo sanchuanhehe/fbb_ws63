@@ -1,3 +1,10 @@
+2026-11-14 新空ISO入口首轮OPEN失败保留：门禁要求sync.active，但其事件/RX
+写入仅PCM编译，空ISO不能完成标签。已接真实START/CANCEL及合法RX监督，未删
+门槛/延时期限；520/521模型、902工具、十SDK/355输入及7621文件软件封存通过，
+新候选尚未实板。八默认部署及ELF严格相同，复用3acd六轮兼容；旧FAIL/故障
+重烧边界分别记录，见native-update-install.md、empty-watch-software-20261114-r1。
+实际0x25/26/PCM轴/全参数/AUTO及原高目标/安全/恢复/M5继续未完，goal ACTIVE。
+
 2026-11-14 3acd9703默认六入口兼容终态：空ISO/基本SSAP两角色原PASS；
 所选PCM两角色797正式/消费、35尾帧、818安全退休专项通过，原总FAIL/UNCONFIRMED
 保留。21差额仅13队前UNKNOWN+8服务STOP计数分账，2native错另账；8段约1s源，

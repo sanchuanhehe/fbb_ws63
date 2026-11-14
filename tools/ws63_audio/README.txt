@@ -5217,3 +5217,12 @@ control result independently, and always reports PCM/AUTO/full acceptance false.
 The receiver span stays role-specific; this is not cross-clock latency analysis.
 test_empty_update_evidence uses synthetic fixtures and seven counterexample
 families, not hardware logs or a standard test-system claim.
+
+Empty update supervision wiring: the opt-in profile now compiles the SAME real
+START/CANCEL watch advancement and valid RX observation as PCM, without enabling
+PCM queues or forcing active. The label gate still requires actual supervision.
+The new empty_iso_actual_event_rx_supervision_model exercises this non-PCM
+configuration; compiled link checks require both producers. A failed original
+OPEN is retained in empty-watch-open-failure-20261114-r1, not native update proof.
+Default eight images remain strictly equal; enabled branches need new hardware
+testing. Build/model tools still do not flash/reset.

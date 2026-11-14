@@ -821,7 +821,7 @@ static void radio_supervision(void)
             local_us+=20000;
             tracking_apply(task,1000+i*160,20,(uint16_t)i,0);
             assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_OK);
-#ifdef WS63_AUDIO_PCM_SESSION
+#if defined(WS63_AUDIO_PCM_SESSION) || defined(WS63_AUDIO_IOB_UPDATE_EMPTY)
             assert(h.sync_closed==i && h.sync_missing==i && h.sync_lost==(i==32));
 #else
             assert(!h.sync_closed && !h.sync_missing && !h.sync_lost);
@@ -831,7 +831,7 @@ static void radio_supervision(void)
         assert(ws63_native_iob_sync_track(e,32,6120,999)==AUDIO_OK);
         assert(ws63_native_iob_sync_track(e,32,999999,65)==AUDIO_OK);
         assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_OK);
-#ifdef WS63_AUDIO_PCM_SESSION
+#if defined(WS63_AUDIO_PCM_SESSION) || defined(WS63_AUDIO_IOB_UPDATE_EMPTY)
         assert(h.sync_missing==32 && h.sync_lost && h.sync_invalid==3);
         ws63_iob_sync_status status;
         assert(ws63_native_iob_sync_status(task,9,&status)==AUDIO_OK && status.generation==9 &&
@@ -841,7 +841,7 @@ static void radio_supervision(void)
 #endif
         assert(ws63_native_iob_sync_track(e,32,6120,65)==AUDIO_OK);
         assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_OK && !h.sync_lost && !h.sync_missing);
-#ifdef WS63_AUDIO_PCM_SESSION
+#if defined(WS63_AUDIO_PCM_SESSION) || defined(WS63_AUDIO_IOB_UPDATE_EMPTY)
         assert(h.sync_recovered==1 && h.sync_losses==1);
 #endif
         for(unsigned i=33;i<=65;i++) {
@@ -849,7 +849,7 @@ static void radio_supervision(void)
         }
         local_us+=999999;tracking_apply(task,11560,20,66,0);
         ++local_us;
-#ifdef WS63_AUDIO_PCM_SESSION
+#if defined(WS63_AUDIO_PCM_SESSION) || defined(WS63_AUDIO_IOB_UPDATE_EMPTY)
         tracking_apply(task,11720,20,67,-1);
         ws63_iob_map_status m;assert(ws63_native_iob_map_status(task,9,&m)==AUDIO_OK);
         assert(m.fault==AUDIO_E_TIMEOUT && map_faults==1 && active[task] && lm[task]);
@@ -874,7 +874,7 @@ static void radio_supervision(void)
     ws63_iob_rx_phase_stats h;uint32_t tick=(AUDIO_RADIO_MASK-15u+32u*160u)&AUDIO_RADIO_MASK;
     assert(ws63_native_iob_sync_track(environments[task],16,(tick-1u)&AUDIO_RADIO_MASK,0)==AUDIO_OK);
     assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_OK && !h.sync_missing && !h.sync_lost);
-#ifdef WS63_AUDIO_PCM_SESSION
+#if defined(WS63_AUDIO_PCM_SESSION) || defined(WS63_AUDIO_IOB_UPDATE_EMPTY)
     assert(h.sync_losses==1 && h.sync_recovered==1 && !h.sync_invalid);
 #endif
     stop(task);
@@ -894,7 +894,7 @@ static void radio_cancel_supervision(void)
             assert(rd16(e+150)==(uint16_t)(65520+i) && rd32(e+152)==1000+i*160);
             assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_OK);
             assert(h.counter_cancels==i && h.counter_low==i+1);
-#ifdef WS63_AUDIO_PCM_SESSION
+#if defined(WS63_AUDIO_PCM_SESSION) || defined(WS63_AUDIO_IOB_UPDATE_EMPTY)
             assert(h.sync_closed==i && h.sync_missing==i && h.sync_lost==(i==32));
 #endif
         }
@@ -902,12 +902,12 @@ static void radio_cancel_supervision(void)
          * or queue a clock correction for an obsolete reservation. */
         assert(ws63_native_iob_sync_track(e,65520,1000,65)==AUDIO_OK);
         assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_OK && !h.track_pending);
-#ifdef WS63_AUDIO_PCM_SESSION
+#if defined(WS63_AUDIO_PCM_SESSION) || defined(WS63_AUDIO_IOB_UPDATE_EMPTY)
         assert(h.sync_lost && !h.sync_recovered && h.sync_invalid==1);
 #endif
         local_us+=1000000;wr16(info+8,17);wr32(info,6280);
         in_irq=1;
-#ifdef WS63_AUDIO_PCM_SESSION
+#if defined(WS63_AUDIO_PCM_SESSION) || defined(WS63_AUDIO_IOB_UPDATE_EMPTY)
         assert(evt_task_gle_iob_cancel_cbk(&task,info)==-1);
 #else
         assert(evt_task_gle_iob_cancel_cbk(&task,info)==0);
@@ -916,7 +916,7 @@ static void radio_cancel_supervision(void)
         assert(cancel_calls==calls+33 && rd16(e+150)==17 && rd32(e+152)==6280);
         assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_OK && h.counter_cancels==33 &&
             h.counter_low==34 && !h.counter_fault && active[task] && lm[task]);
-#ifdef WS63_AUDIO_PCM_SESSION
+#if defined(WS63_AUDIO_PCM_SESSION) || defined(WS63_AUDIO_IOB_UPDATE_EMPTY)
         assert(h.sync_expired && map_faults==1);
 #else
         assert(!h.sync_expired && !map_faults);
@@ -931,7 +931,7 @@ static void radio_cancel_supervision(void)
         in_irq=1;assert(evt_task_gle_iob_cancel_cbk(&task,info)==0);in_irq=0;
         tracking_apply(task,6440,20,34,0);
         assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_OK && !h.sync_expired && !map_faults);
-#ifdef WS63_AUDIO_PCM_SESSION
+#if defined(WS63_AUDIO_PCM_SESSION) || defined(WS63_AUDIO_IOB_UPDATE_EMPTY)
         assert(h.sync_closed==32 && h.sync_missing==32 && h.sync_lost);
 #endif
         assert(h.counter_starts==34 && h.counter_cancels==1);stop(task);

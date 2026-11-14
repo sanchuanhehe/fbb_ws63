@@ -19,7 +19,7 @@ def linked(assembly):
             n=pending.pop()
             if n in seen:continue
             seen.add(n);new=calls(n);edges.update(new)
-            pending.extend(x for x in new if x in bodies and x.startswith(('install_','update_')))
+            pending.extend(x for x in new if x in bodies and x.startswith(('install_','update_','sync_advance')))
         return edges
     requirements={
         'ws63_service_channel_poll':{'ws63_service_update_poll'},
@@ -34,6 +34,8 @@ def linked(assembly):
         'install_publication_guard':{'ws63_native_llcp_update_guard','audio_radio_unproject','audio_iob_parent_measure'},
         'install_retired':{'ws63_native_iob_schedule_release','ws63_native_iob_rx_drain_quiescent',
             'ws63_native_iob_rx_epoch','ws63_native_iob_rx_drain_end','ws63_native_tx_drain_end'},
+        'evt_task_gle_iob_process_rx_desc_isr':{'ws63_native_iob_sync_track'},
+        'evt_task_gle_iob_start_cbk':{'audio_sync_watch_event'},
     }
     checks={name:required<=reachable(name) for name,required in requirements.items()}
     if not all(checks.values()):raise ValueError('empty ISO update instruction routes missing: '+repr(checks))

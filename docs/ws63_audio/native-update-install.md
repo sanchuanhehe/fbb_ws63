@@ -111,3 +111,38 @@ SHA、实际复现命令和所有失败在artifacts/ws63-audio/update-empty-comp
 七项合成反例及全部902工具通过，默认OFF旧兼容被正确拒绝为正向更新证据。
 新观察器不是硬件通过，也不把NULL描述符观察当正式PCM。最终源码/工具提交及
 硬件索引在本地Git和release-binding分别绑定，原895工具软件索引不被改写。
+
+## 2026-11-14 首次启用失败与监督编译接线修复
+
+3acd9703/工具0b650018首次G301/T305启用入口失败，原capture为
+control-update-empty-positive-g301-20261114-r1，原control/map/update观察仍FAIL。
+两端尚未SERVICE_CHANNEL_READY，未绑定更新owner、未发0x25/26，不能归因native
+安装失败或空口问题。T在OPEN stage9原2s期限超时，父清理使G随后STATE故障。
+
+直接源码/ELF证据：parameter_validate必须sync.active；config安装清零sync_watch，
+但START/CANCEL推进及有效RX观察只在PCM_SESSION编译。该空ISO ELF没有event/
+observe写入函数，故active门槛一直不成立，标签没有发出。旧3acd实际config源与
+新非PCM正例夹具独立编译，在sync_closed断言确定失败，原失败保存在
+empty-watch-regression-20261114-r1；是本机配置接线反例，不是RF仿真证明。
+
+修复仅扩展既有真实监督分支到默认OFF的IOB_UPDATE_EMPTY：原START/CANCEL事件
+推进同一watch，只有通过原生状态、父连接/停止及时间窗检查的RX才观察；仍由
+同一sync_track执行原有T跟踪，UPDATE scheduler lease仍阻止跟踪竞争。没有手动
+置active、删标签门槛、启用PCM数据队列、放宽32事件/1s失步策略或延长2s请求。
+新增非PCM native配置模型覆盖真实监督激活、失步/恢复、旧RX、CANCEL超时、停止
+后冻结及代次，原PCM与普通空ISO行为保留。指令审计要求实际START→watch event、
+描述符→sync_track，不能只检查getter存在。该修复不保证下一层安装已正确。
+
+最终520/521 ASan+UBSan模型、902工具和十SDK同355输入；7621文件软件索引见
+empty-watch-software-20261114-r1，完整固件SHA及命令在review/receipt，源码提交
+号在提交后release-binding。空ISO组件SRAM98590/RW98562B不变，非SRAM代码/只读
+159222B、OPEN所选静态路径2848B；不是完整堆/栈/EM或IRQ水位保证。两份新启用
+候选尚未实板；八默认raw/sign/app及完整ALLOC/BSS/PT_LOAD严格比较均true，复用
+3acd六轮默认兼容，不重跑，也不借其3400B水位证明新监督/安装分支。
+
+旧失败后两端实际FAULT_RETIRED记录native_retired1、native/TX/RX/关联/队列/
+TXPD/buffer/parent_alive全部0，无异常/越界，采集已终态，更新资源从未取得。
+独立只读证据在empty-watch-open-failure-20261114-r1。原receipt.boundary_safe和
+validation_gate继续false；另列“已授权故障重烧边界”，不改写为普通STOP/RELEASE/
+SDK退休通过。下一只按此边界重烧修复候选再测，不能把复位当作本轮资源正常完成。
+PCM组合fence/绝对轴、真实全参数/AUTO、安全/恢复/第三方/高目标/M5仍未完成。

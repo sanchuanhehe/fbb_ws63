@@ -1,3 +1,9 @@
+2026-11-14 空ISO监督接线软件：实际START/CANCEL和合法RX监督只在新EMPTY
+入口补编译，组件SRAM98590/RW98562B不变、非SRAM代码只读159222B，OPEN2848B
+非峰值。520/521模型/902工具/十SDK及7621索引见empty-watch-software-20261114-r1。
+八默认部署/完整ELF严格相同，复用六轮旧水位；新监督/安装分支未实测，不借用
+3400B作通过。原8KiB/7KiB工程门槛与ROM/IRQ/context等未知边界保留。
+
 2026-11-14 3acd默认兼容实板：所选PCM四板端64阶段样本最高3400/8192B、
 overflow0；不覆盖尚未armed的新安装guard/ISR、全部ROM/异常/安全路径。281硬件
 证据索引见update-empty-compat-hardware-20261114-r1，797帧/35尾帧不令原FAIL通过。

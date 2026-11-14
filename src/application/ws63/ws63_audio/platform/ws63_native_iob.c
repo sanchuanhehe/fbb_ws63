@@ -533,7 +533,7 @@ void evt_task_gle_iob_process_rx_desc_isr(void *env,uint8_t index,uint16_t event
         if(!b->fault && child_live(b) && parent_live(b) && (status&0x8000u) &&
            !(status&0x3b3fu) && !((const uint8_t *)env)[265]) {
             ++stats.valid_frames;
-#ifdef WS63_AUDIO_PCM_SESSION
+#if defined(WS63_AUDIO_PCM_SESSION) || defined(WS63_AUDIO_IOB_UPDATE_EMPTY)
             if(!b->stop_requested) {
                 audio_result tr=ws63_native_iob_sync_track(env,event_count,
                     u16(pd+18)|((uint32_t)(u16(pd+20)&0x3fffu)<<16),(uint16_t)(u16(pd+16)&0x3ffu));
