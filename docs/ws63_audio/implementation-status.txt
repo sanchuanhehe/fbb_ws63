@@ -1,3 +1,14 @@
+2026-11-15 STOP sink专用唤醒修复（goal ACTIVE，硬件另验）
+aa96b65a先提交实际失败证据。新red模型在3个after_source变体复现：已设置的
+STOP sink绝对wake被源停止分支取消。首个修复候选又暴露peer STOP的WAIT_STOP/
+pending0不续设后续sink，原FAIL保留；最终候选把WAIT_STOP续设移到pending外，
+after_source和tail due都复用原绝对sink helper，无轴/CANCEL仍取消，不延长任何
+播放/排空期限，不生成新PCM、不改缓存/r1/2ms/credit/slot。完整538/539双池
+ASan+UBSan通过，5个受影响PCM SDK单列；此前4个非PCM ISO仅沿用软件对照。
+这解释一个实际取消机制，不证明旧21ms全部根因；下一同配置MEDIA角色交换和
+最新320B正式回调/STOP/再START/RELEASE。软件/开发失败及SHA见stop-wake-software-
+20261115-r1；详stop-tail-policy.md。高stereo5ms/AUTO与全部未修订M0～M5仍未完成。
+
 2026-11-15 STOP实际失败决策证据（软件接续，goal ACTIVE）
 05fa/d759原G305首段尾帧5/4/1失败保留；新增私有first STOP failure版本1，实际
 cursor/deadline/drain-limit/消费返回分支记录generation/token/seq/原绝对轴和时间。

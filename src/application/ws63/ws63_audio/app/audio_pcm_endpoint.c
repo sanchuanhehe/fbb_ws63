@@ -403,9 +403,12 @@ static __attribute__((noinline)) audio_result arm_pending_start_receive(void)
     return r;
 }
 #endif
+static audio_result arm_stop_deadline(unsigned *cancelled);
 static __attribute__((noinline)) audio_result arm_stream_deadline(uint64_t source_due)
 {
-    if(audio_get_state(endpoint.context)!=AUDIO_STREAMING)return ws63_native_deadline_cancel();
+    audio_state state=audio_get_state(endpoint.context);
+    if(state==AUDIO_STOPPING)return arm_stop_deadline(NULL);
+    if(state!=AUDIO_STREAMING)return ws63_native_deadline_cancel();
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
     uint64_t receive_due=0;
     audio_result receive=audio_ws63_host_next_receive(endpoint.tx.generation,&receive_due);
@@ -420,12 +423,16 @@ static __attribute__((noinline)) audio_result arm_stream_deadline(uint64_t sourc
 #endif
     return ws63_native_deadline_at(endpoint.tx.generation,source_due);
 }
-static audio_result arm_stop_deadline(void)
+static audio_result arm_stop_deadline(unsigned *cancelled)
 {
+    if(cancelled)*cancelled=0;
     if(audio_get_state(endpoint.context)!=AUDIO_STOPPING)return AUDIO_OK;
     uint64_t due=0;
     audio_result r=audio_backend_next_playout(endpoint.context,endpoint.tx.generation,&due);
-    if(r==AUDIO_E_BUSY)return ws63_native_deadline_cancel();
+    if(r==AUDIO_E_BUSY) {
+        r=ws63_native_deadline_cancel();if(r==AUDIO_OK && cancelled)*cancelled=1;
+        return r;
+    }
     if(r!=AUDIO_OK)return r;
     /* The source timer is now exclusively a wake for the existing sink axis.
      * No source generation/submission or relative-delay loop during drain. */
@@ -453,7 +460,7 @@ static audio_result source_stop_gate(void)
 {
     source_run_closed(2); /* peer STOP observed; not its remote request time */
     ++endpoint.source_stop_gates;endpoint.phase=WAIT_STOP;
-    audio_result r=arm_stop_deadline();
+    audio_result r=arm_stop_deadline(NULL);
     if(r!=AUDIO_OK)endpoint.fault=r;
     return endpoint.fault;
 }
@@ -1598,11 +1605,13 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
         (void)audio_backend_fault(endpoint.context,AUDIO_E_TIMEOUT);
         return endpoint.fault; /* retain core/native objects until real retirement */
     }
+    /* A peer STOP also enters WAIT_STOP, without our local pending request.
+     * Every owner turn must retain the next sink wake until its tail is done. */
+    if(endpoint.phase==WAIT_STOP) {
+        audio_result r=arm_stop_deadline(NULL);if(r!=AUDIO_OK)endpoint.fault=r;
+        return endpoint.fault;
+    }
     if(endpoint.pending) {
-        if(endpoint.phase==WAIT_STOP) {
-            audio_result r=arm_stop_deadline();if(r!=AUDIO_OK)endpoint.fault=r;
-            return endpoint.fault;
-        }
 #ifdef WS63_AUDIO_PCM_PENDING_START_RX
         if(endpoint.phase==START) {
             audio_result r=arm_pending_start_receive();
@@ -1807,7 +1816,7 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
     if(r==AUDIO_OK) {
         endpoint.pending=1;if(op==AUDIO_STOP) {
             endpoint.phase=WAIT_STOP;
-            audio_result armed=arm_stop_deadline();if(armed!=AUDIO_OK)endpoint.fault=armed;
+            audio_result armed=arm_stop_deadline(NULL);if(armed!=AUDIO_OK)endpoint.fault=armed;
         }
 #if WS63_AUDIO_PCM_MULTI_CYCLES
         if(op==AUDIO_START && completed_cycles<PCM_CYCLE_LIMIT) {
@@ -1917,8 +1926,8 @@ static __attribute__((noinline)) audio_result endpoint_due_pass(pcm_due_stats *s
 #endif
     if(r==AUDIO_OK && endpoint.fault)r=endpoint.fault;
 #if !WS63_AUDIO_PCM_DUE_ENTRY
-    /* Tail: callbacks may request STOP or change state. arm_stream_deadline cancels
-     * outside STREAMING; never re-run source generation or spin to catch up. */
+    /* Callbacks may request STOP. Preserve the retained sink wake during drain;
+     * other inactive states cancel. Never regenerate PCM or spin to catch up. */
     if(r==AUDIO_OK && !endpoint.fault)r=arm_stream_deadline(
         endpoint.origin+(uint64_t)endpoint.next*endpoint.format.interval_us);
 #endif
@@ -1968,6 +1977,14 @@ audio_result audio_pcm_endpoint_service_after_source(void)
             r=arm_pending_start_receive();
         } else
 #endif
+        if(!endpoint.fault && audio_get_state(endpoint.context)==AUDIO_STOPPING) {
+            /* The regular endpoint pass may just have armed the STOP tail.
+             * Source inactivity is not timer inactivity: retain the same
+             * absolute sink target (including application-requested DRAIN).
+             * No axis/CANCEL still cancels; errors retain the normal fault. */
+            unsigned cancelled=0;r=arm_stop_deadline(&cancelled);
+            if(r==AUDIO_OK && cancelled)++endpoint.after_cancels;
+        } else
         if(endpoint.phase!=STREAM || endpoint.stop_requested ||
            audio_get_state(endpoint.context)!=AUDIO_STREAMING) {
             r=ws63_native_deadline_cancel();if(r==AUDIO_OK)++endpoint.after_cancels;

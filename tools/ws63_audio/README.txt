@@ -5482,3 +5482,14 @@ duplicate, malformed, overflow or inconsistent samples cannot pass the new
 observation. The actual same-format hardware reproduction is a separate step.
 Run: PYTHONPATH=tools/ws63_audio python3 -m unittest test_stop_tail_evidence
 Models/builds do not access devices. See docs/ws63_audio/stop-tail-policy.md.
+
+
+STOP sink wake repair (after aa96b65a observation milestone):
+The real core/endpoint model reproduces cancellation after STOP arm and the
+peer WAIT_STOP/pending0 failure to rearm. The fix keeps the same absolute sink
+timer through after_source and every WAIT_STOP turn; empty/CANCEL still cancels.
+No source generation, queue/credit/cache/r1/deadline change. Failed red/partial
+candidates retained separately. Full host538/539 pass is software, no timer IRQ
+latency/RF proof. Five affected PCM SDKs plus old four non-PCM software controls
+are reported separately. See stop-tail-policy.md; fresh two-board acceptance
+must retain the new actual-failure rows and all original policy/PCM verdicts.

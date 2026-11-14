@@ -1,5 +1,35 @@
 # STOP、接收尾帧与 RELEASE（语义版本1）
 
+## 2026-11-15 STOP sink 唤醒保留（后续独立修复）
+
+观测先以aa96b65a提交，未修改媒体策略。随后核对正常调用顺序：audio_control
+在同一Host turn执行endpoint_poll→flush→after_source。WAIT_STOP的前者按已有
+next_playout设置绝对定时器，后者却因phase!=STREAM取消，是真实源码缺陷。
+新回归使用实际core和endpoint，先正式交付尾帧，再严格执行该顺序；修复前3个
+宿主变体after/before/control均在“应仍有同一due”的断言失败（stop-wake-red-20261115-r1）。
+这证明唤醒被取消，不能单独把旧21ms墙钟完全归因于此或排除其他Host/IRQ等待。
+
+修复仅让健康STOPPING的after_source调用原arm_stop_deadline，保留既有sink绝对
+目标；tail版due_pass在回调接受STOP后也改用同一helper。没有新source生成、RX
+准入、相对等待、额外排空时间或旧帧补放。原timer同generation/same due幂等保留；
+无有效轴/完成/显式CANCEL仍按原路径取消，失败仍上报而不伪称定时器已停止。
+after_cancels只在实际取消成功时累计，after_rearms仍表示原流供给路径，未把STOP
+保留动作改报新的PCM供给。STOP仍保留数据通道，最终资源条件与RELEASE不变。
+
+模型覆盖SDU65535→0尾部、连续两次原计划消费、再次after_source保留后续due、正常
+应用停止、无轴/空尾/立即取消及arm失败；旧入口、任务/回调防重入、未完成native
+资源保持等现有回归继续。首个局部修复仍在两个池的3个变体失败：peer STOP进入WAIT_STOP而pending0，
+原poll只为pending1续设，初次sink机会后仍可失去下一wake。现将WAIT_STOP续设移到
+pending分支外；无新媒体、无重建轴。首个候选源码/538及539项中的3项FAIL及9个
+SDK编译成功分别保留，不把构建成功写成该候选软件通过。最终r2完整538/539双池
+ASan+UBSan模型通过。5个受影响PCM SDK、工具与预算审计、精确命令、原始开发
+失败和SHA收于stop-wake-software-20261115-r1，源码commit另写release-binding；
+4个非PCM ISO仍引用aa96软件对照，不冒充本次5个之外的新编译覆盖。硬件另列。
+未解决/未证明：所有STOP负面/重获同步边界、Host迟到/IRQ原因、native RX错误、
+逐帧补零、TX空口结果、校准E2E、AUTO/安全/SLE/第三方和长测。重预缓冲但尚未
+建立have_playout的唤醒需要单独审查，不由本次已有播放轴修复冒充覆盖。
+所有原FAIL与高目标、scope16b2c50d及M0～M5门槛继续，goal ACTIVE。
+
 ## 2026-11-15 实际尾帧失败的只读决策记录（软件里程碑）
 
 基准05fa38c64，范围契约16b2c50d继续有效，goal ACTIVE。d759两角色实板的

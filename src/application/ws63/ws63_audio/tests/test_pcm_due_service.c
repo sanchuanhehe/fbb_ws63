@@ -65,8 +65,50 @@ static void setup(void)
     channel_result=core_result=AUDIO_OK;init(1);
     next_result=AUDIO_OK;receive_due=clock_us;
 }
+#ifdef WS63_AUDIO_PCM_DUE_AFTER_SOURCE
+static void retained_stop_sink_wake(void)
+{
+    /* Same real endpoint_poll -> after_source order as audio_control. Formal
+     * copies still owe consumption, so STOP must retain the absolute sink
+     * wake even when source/receive-due service correctly does no more work. */
+    setup();next_result=AUDIO_E_BUSY;inject(0,65535,0);inject(1,0,0);
+    uint64_t first=core.next_playout;uint32_t generation=core.generation;
+    unsigned submitted=endpoint.submitted;
+    assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK);
+    assert(audio_pcm_endpoint_poll()==0 && endpoint.phase==WAIT_STOP && !endpoint.pending && deadline_active && deadline_due==first);
+    assert(audio_pcm_endpoint_service_after_source()==AUDIO_OK && deadline_active && deadline_due==first);
+    assert(endpoint.submitted==submitted && !channel_calls && !core_calls && !endpoint.after_cancels);
+    clock_us=first;assert(audio_poll(&core)==AUDIO_OK && core.state==AUDIO_STOPPING && endpoint.consumed==1);
+    assert(audio_pcm_endpoint_poll()==0 && deadline_due==first+10000);
+    assert(audio_pcm_endpoint_service_after_source()==AUDIO_OK && deadline_active && deadline_due==first+10000);
+    clock_us=deadline_due;assert(audio_poll(&core)==AUDIO_OK && core.state==AUDIO_READY && endpoint.consumed==2);
+    assert(core.stop_status.consumed==2 && !core.stop_status.expired && !core.stop_status.cancel_after &&
+        !core.stats.zero_filled && core.stats.credits==2 && core.stop_status.generation==generation);
+    assert(audio_pcm_endpoint_service_after_source()==AUDIO_OK && !deadline_active);
+
+    /* Application stop closes the producer too; its normal DRAIN wake is not
+     * overridden by stop_requested. A failed arm is not accepted as success. */
+    setup();next_result=AUDIO_E_BUSY;inject(0,10,0);first=core.next_playout;
+    assert(audio_pcm_endpoint_request_stop(clock_us)==AUDIO_OK);
+    assert(audio_pcm_endpoint_poll()==0 && core.state==AUDIO_STOPPING && deadline_due==first);
+    assert(audio_pcm_endpoint_service_after_source()==AUDIO_OK && deadline_active && deadline_due==first);
+    deadline_at_result=AUDIO_E_RESOURCE;
+    assert(audio_pcm_endpoint_service_after_source()==AUDIO_E_RESOURCE && endpoint.fault==AUDIO_E_RESOURCE);
+
+    /* Immediate policy and absent media clocks still cancel; this does not
+     * keep arbitrary source timers alive or create a new tail axis. */
+    setup();next_result=AUDIO_E_BUSY;inject(0,10,0);
+    assert(audio_request_stop(&core,AUDIO_STOP_CANCEL)==AUDIO_OK);
+    assert(audio_pcm_endpoint_poll()==0 && !deadline_active);
+    assert(audio_pcm_endpoint_service_after_source()==AUDIO_OK && !deadline_active);
+    assert(audio_poll(&core)==AUDIO_OK && core.stop_status.cancel_after==1 && !core.stop_status.consumed);
+}
+#endif
 int main(void)
 {
+#ifdef WS63_AUDIO_PCM_DUE_AFTER_SOURCE
+    retained_stop_sink_wake();
+#endif
     setup();unsigned submissions=endpoint.submitted;uint32_t next=endpoint.next;
     unsigned arms_before=deadline_at_calls;
     recurse=inject_in_channel=1;

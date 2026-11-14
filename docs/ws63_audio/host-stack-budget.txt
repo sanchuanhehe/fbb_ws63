@@ -1,3 +1,15 @@
+2026-11-15 STOP sink wake software repair (aa96 base)
+Five current affected PCM SDKs /364 source inputs;538/539 host ASan+UBSan,
+945 tools. Prior four non-PCM ISO SDKs remain earlier software controls only.
+SRAM/RW unchanged from aa96: MEDIA183697/183669,timed169993/169965,
+selected320112994/112966B. Code/RO293597/253765/204842B respectively (+64/64/8).
+Own .su/ELF frames agree: arm_stop_deadline32,arm_stream_deadline32,
+pcm_endpoint_poll_owned128,after_source48B; no full peak/context/IRQ/ROM bound.
+Selected OPEN remains2880/2880/2832. No task/queue/PCM pool/credit enlargement;
+old HIL watermarks not new firmware evidence. Strict five PCM image equivalence
+false, fresh hardware needed. Red cancellation and partial peer-rearm FAILs
+retained separately. stop-wake-software-20261115-r1 pins inputs/commands/hashes.
+
 2026-11-15 first actual STOP failure evidence software (05fa base)
 Nine SDKs /364 identical component inputs; host538/539 ASan+UBSan,945 tools.
 Selected SRAM/RW/codeRO bytes: MEDIA183697/183669/293533, timed169993/169965/
