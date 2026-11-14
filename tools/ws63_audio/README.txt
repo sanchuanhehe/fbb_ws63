@@ -5258,3 +5258,11 @@ not queried by the original short circuit, not idle. Missing/malformed/stale v2
 rows fail diagnostic completeness; v1 historical UART stays separately valid.
 Python3/stdlib, JSON stdout, no flash/reset/device writes. Details and internal
 stage meanings: docs/ws63_audio/native-update-install.md.
+
+Empty-update PROGRESS v3 adds IOB_UPDATE_END phase0/1 identity metadata. These
+are actual original normal-END counter floors, NOT current Controller quiet,
+TX/RX media outcomes or release permission. Newer live references may exist.
+The observer requires the same parent/installation/lease and a target-after-END
+receipt for positive v3 application. Legacy v1/v2 parsing stays separate; use
+archived/source-matching instruction audits for old firmware. Same read-only
+Python3 CLI, JSON stdout, no device operations or new dependencies.

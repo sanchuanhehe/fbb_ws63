@@ -431,3 +431,52 @@ commit另存release-binding。原G BUSY/T guardSTALE、T错过目标历史结果
 安装/旧引用/安全/父map等检查不删除；快照不能当TX退休或resource release许可。
 这会同时改善安装前/后的Host空隙依赖，不增加lead/超时、队列或credit。父map
 有限仲裁仍单独保留，不因本轮G guard通过而删除该工作。
+
+## 2026-11-14 调度intent与原始END身份回执（接续53eff018）
+
+针对本轮T身份等待，先改变所有权顺序而不削弱旧接口：TX/RX drain后先claim
+同一个调度pending-slot token，再等正常END回执。claim只适用于已经周期锁定的
+子链；已知T纠偏pending必须逐字段匹配原先记录的周期/event/tick/fine，允许它
+沿原生START自然消费，未知pending/初始acquisition/错误父/资源状态仍拒绝。
+持有期间原机制抑制新的T纠偏，保留RX监督；refresh及真正publication仍使用原
+严格live/pending/安全/时间/租约检查，没有清pending、覆盖旧future或延长期限。
+
+真实native normal END调用返回后，只有原EEQ检查已证明全部当次引用完成、
+active0、低16 event等于该扩展组、原计数/安全状态有效及RX39位双读稳定时，才
+将TX/RX身份和完整next_group复制到固定每slot记录，绑定parent generation/
+installation/lease sequence及本地捕获时刻。late/skipped/CANCEL/错误native
+返回不能生成normal END证明。没有申请堆、打印、任务应用回调、强制取消或
+新定时循环。过去回执可在后续事件活跃时读取，但当前cursor、EEQ一致性、安全/
+生命周期仍必须有效；新租约清旧回执，代次/取消/超时保持原有故障清理。
+
+重要语义：旧update_identity_read仍是严格当前live静止读取，条件不改。新
+update_checkpoint是“已证明过去normal END的计数下界”，不是读取当下Controller
+静止，不是应用收帧、TX空口结果或释放新EEQ引用许可。安装前用持有之后的回执；
+安装后必须取得next_group>=last_old+2的真实回执，即包含首个新事件normal END。
+实际目标START/原生program/map/39位计数读回及旧EEQ释放检查全部保留，成功退休
+才更新origin/wire/plan。若没有足够normal END证明，继续BUSY/原期限失败，不能
+退回任意双读或把旧回执当新完成。last_old接近uint64溢出提前拒绝。
+
+固定progress增加两份32B元信息，v3任务退休输出IOB_UPDATE_END；normal0全部0
+代表未取得，不能解释成计数0或成功。独立工具对v3要求前/后各一行，核对原租约/
+父/installation、event回绕、目标后END和捕获/编程/完成时序；v1/v2原记录保留，
+原判据与FAIL不改。原生回调和源码真实END→计数锁存→Host读取的指令路径有审计，
+不是仅有helper或影子计算。旧固件分析需使用对应提交/归档工具，不把新后端
+指令要求强加给旧镜像以伪造旧结果。
+
+新增模型在真实组件Controller边界执行：active期间旧live API BUSY而过去回执
+可读；目标后回执未到则BUSY；已知pending自然消费、未知pending拒绝且无副作用；
+旧lease、上下文、超时、损坏cursor拒绝且不改输出；late/skipped/native错误不
+生成回执。65538次模型事件跨低16及coarse30回绕，保留RX监督和计数连续性；
+它不等于自然硬件长测。安装前后真实最终门槛、取消及资源模型继续执行。
+
+开发初版提取helper漏slot索引导致编译拒绝，随后新模型漏链接原scheduler/EEQ
+源，未执行不算通过；日志保留end-receipt-focus-20261114-r1。初始r1全模型/构建
+保留为历史，最终r2增加当前cursor与计数下界复核后另行验证，不混用源码。
+最终525/526真实池ASan+UBSan模型、906工具、四相关SDK/355同源输入、6791索引
+通过；完整SHA/命令/源码commit见end-receipt-software-20261114-r2/{review,index,
+verification,release-binding}.json。两默认ISO部署包/ALLOC运行布局同c85，严格
+完整ELF仍false；该隔离新逻辑尚未实板。静态音频SRAM100806/RW100778B，比c85
++384B，非SRAM代码/只读163095B；OPEN所选2848B，不是全栈峰值/整机RAM/EM或
+IRQ开销保证。没有修改标准wire、PCM、r1、2ms、缓存、credit或无线时隙/lead。
+下一在安全退休边界实测；父map有限仲裁仍未完成，不因本轮G guard通过删除。

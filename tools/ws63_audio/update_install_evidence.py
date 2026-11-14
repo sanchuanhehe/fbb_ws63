@@ -19,7 +19,7 @@ def linked(assembly):
             n=pending.pop()
             if n in seen:continue
             seen.add(n);new=calls(n);edges.update(new)
-            pending.extend(x for x in new if x in bodies and x.startswith(('install_','update_','sync_advance','parent_guard')))
+            pending.extend(x for x in new if x in bodies and x.startswith(('install_','update_','sync_advance','parent_guard','end_receipt')))
         return edges
     requirements={
         'ws63_service_channel_poll':{'ws63_service_update_poll'},
@@ -29,12 +29,14 @@ def linked(assembly):
             'ws63_native_iob_rx_phase_read'},
         'ws63_service_update_event':{'ws63_native_llcp_delivery','ws63_native_iob_update_control_event'},
         'install_arm':{'ws63_native_tx_drain_begin','ws63_native_iob_rx_drain_begin'},
-        'install_readback':{'ws63_native_iob_schedule_reserve','ws63_native_iob_schedule_refresh',
-            'ws63_native_iob_period_arm','ws63_native_iob_period_read','ws63_native_iob_update_identity_read'},
+        'install_readback':{'ws63_native_iob_schedule_claim','ws63_native_iob_schedule_refresh',
+            'ws63_native_iob_period_arm','ws63_native_iob_period_read','ws63_native_iob_update_checkpoint'},
         'install_publication_guard':{'ws63_native_llcp_update_guard_observe','audio_radio_unproject','audio_iob_parent_measure'},
         'ws63_native_llcp_update_guard_observe':{'lm_gle_acb_fsm_find_srv','ws63_native_llcp_event_map','ws63_native_llcp_first_map_check'},
         'install_retired':{'ws63_native_iob_schedule_release','ws63_native_iob_rx_drain_quiescent',
             'ws63_native_iob_rx_epoch','ws63_native_iob_rx_drain_end','ws63_native_tx_drain_end'},
+        'ws63_native_iob_event_leave':{'ws63_native_event_complete','end_receipt_capture'},
+        'end_receipt_capture':{'ws63_native_event_check'},
         'evt_task_gle_iob_process_rx_desc_isr':{'ws63_native_iob_sync_track'},
         'evt_task_gle_iob_start_cbk':{'audio_sync_watch_event'},
         'audio_service_session_media_quiescent':{'ws63_service_update_report','ws63_service_channel_parameter_trace_report'},

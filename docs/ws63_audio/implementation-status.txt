@@ -790,3 +790,11 @@ readback及origin/revision/RXepoch交接；T身份API19次BUSY后错过目标，
 parent-guard-hardware-20261114-r1；实际故障退休资源归零，原总门禁仍false。
 接续实现有限调度intent及真实END身份锁存，保留严格live接口和全部目标检查，
 不靠增大lead或等待期限；旧父map竞态仍未修复。详native-update-install.md。
+
+53eff后接续调度intent及normal-END身份回执：先持有pending-slot所有权，已知旧T
+纠偏自然消费，旧live API仍严格；原始normal END且完整EEQ/active0/稳定39位计数
+才锁存过去下界，安装后还需首新事件的normal END。新回执不授权释放新引用，
+当前cursor/安全/代次/原期限/真正program/map读回等仍复核。最终525/526真实池
+模型、906工具、四SDK/355源、6791索引通过，静态SRAM+384B、OPEN2848非峰值。
+新逻辑未烧录，详end-receipt-software-20261114-r2及native-update-install.md。
+旧T19BUSY和父map竞态、STOP尾调度、完整PCM/AUTO/高目标/M0～M5继续未完成。

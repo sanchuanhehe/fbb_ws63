@@ -1462,6 +1462,101 @@ static void schedule_lease_model(void)
     ws63_native_schedule_view frozen=view;
     assert(ws63_native_iob_schedule_refresh(&token,&frozen)==AUDIO_E_STATE && frozen.environment==view.environment && frozen.event==view.event);
 }
+#ifdef WS63_AUDIO_END_RECEIPT_TEST
+static void receipt_end(uint16_t task,uint16_t event)
+{
+    uint8_t info[12]={0};wr16(info+8,event);in_irq=1;
+    assert(evt_task_gle_iob_evt_cbk(environments[task],info)==0);in_irq=0;
+}
+static void end_receipt_model(void)
+{
+    local_us=1000000;uint16_t task=tracking_setup_native(1000,20,0,1,1);lease_raw(task);
+    uint32_t installation=lease_installation(task);ws63_iob_schedule_lease token;
+    ws63_native_schedule_view view;ws63_iob_update_identity value,untouched;
+    ws63_iob_identity_receipt receipt,receipt_canary;
+    memset(&untouched,0x63,sizeof(untouched));memset(&receipt_canary,0x73,sizeof(receipt_canary));
+    value=untouched;receipt=receipt_canary;
+    assert(ws63_native_iob_schedule_claim(task,9,installation,1500000,&token,&view)==AUDIO_OK);
+    assert(ws63_native_iob_update_checkpoint(&token,1,&value,&receipt)==AUDIO_E_BUSY);
+    assert(!memcmp(&value,&untouched,sizeof(value)) && !memcmp(&receipt,&receipt_canary,sizeof(receipt)));
+    assert(ws63_native_iob_update_identity_read(task,9,installation,&value)==AUDIO_E_BUSY);
+    local_us+=500;receipt_end(task,0);
+    assert(ws63_native_iob_update_checkpoint(&token,1,&value,&receipt)==AUDIO_OK && receipt.normal &&
+        receipt.next_group==1 && receipt.event==0 && receipt.sequence==token.sequence && receipt.captured_us==local_us);
+    ws63_iob_update_identity stable=value;
+    environments[task][49]=2;
+    assert(ws63_native_iob_update_checkpoint(&token,1,&value,&receipt)==AUDIO_E_DATA && !memcmp(&value,&stable,sizeof(value)));
+    environments[task][49]=1;
+    tracking_apply(task,1160,20,1,0); /* new active reference, past receipt remains exact */
+    assert(ws63_native_iob_update_identity_read(task,9,installation,&value)==AUDIO_E_BUSY);
+    assert(ws63_native_iob_update_checkpoint(&token,1,&value,&receipt)==AUDIO_OK && !memcmp(&value,&stable,sizeof(value)));
+    assert(ws63_native_iob_update_checkpoint(&token,2,&value,&receipt)==AUDIO_E_BUSY);
+    unsigned publications=scheduler_publications;
+    assert(ws63_native_iob_sync_track(environments[task],1,1160,60)==AUDIO_OK && scheduler_publications==publications);
+    local_us+=500;receipt_end(task,1);
+    assert(ws63_native_iob_update_checkpoint(&token,2,&value,&receipt)==AUDIO_OK && receipt.next_group==2);
+    ws63_iob_schedule_lease old=token;++old.sequence;
+    assert(ws63_native_iob_update_checkpoint(&old,1,&value,&receipt)==AUDIO_E_STALE);
+    task_id=16;assert(ws63_native_iob_update_checkpoint(&token,1,&value,&receipt)==AUDIO_E_CONTEXT);task_id=15;
+    in_irq=1;assert(ws63_native_iob_update_checkpoint(&token,1,&value,&receipt)==AUDIO_E_CONTEXT);in_irq=0;
+    local_us=1500000;assert(ws63_native_iob_update_checkpoint(&token,1,&value,&receipt)==AUDIO_E_TIMEOUT);local_us=1001000;
+    assert(ws63_native_iob_schedule_release(&token)==AUDIO_OK);
+    assert(ws63_native_iob_update_checkpoint(&token,1,&value,&receipt)==AUDIO_E_STALE);
+    assert(ws63_native_iob_schedule_claim(task,9,installation,1500000,&token,&view)==AUDIO_OK && token.sequence==2);
+    assert(ws63_native_iob_update_checkpoint(&token,1,&value,&receipt)==AUDIO_E_BUSY); /* no previous lease receipt */
+    tracking_apply(task,1320,20,2,0);local_us+=100;receipt_end(task,2);
+    assert(ws63_native_iob_update_checkpoint(&token,3,&value,&receipt)==AUDIO_OK);
+    assert(ws63_native_iob_schedule_release(&token)==AUDIO_OK);stop(task);
+
+    /* Late/skipped/native failures do not manufacture a normal-END receipt. */
+    for(unsigned bad=0;bad<3;bad++) {
+        local_us=1000000;task=tracking_setup_native(1000,20,0,1,1);lease_raw(task);installation=lease_installation(task);
+        assert(ws63_native_iob_schedule_claim(task,9,installation,1500000,&token,&view)==AUDIO_OK);
+        uint8_t info[12]={0};in_irq=1;
+        if(bad==0)assert(evt_task_gle_iob_late_cbk(environments[task],info)==0);
+        else if(bad==1)assert(evt_task_gle_iob_sket_cbk(environments[task],info)==0);
+        else {eeq_result=-7;assert(evt_task_gle_iob_evt_cbk(environments[task],info)==-7);eeq_result=0;}
+        in_irq=0;
+        assert(ws63_native_iob_update_checkpoint(&token,1,&value,&receipt)==(bad==2?AUDIO_E_DATA:AUDIO_E_BUSY));
+        assert(ws63_native_iob_schedule_release(&token)==AUDIO_OK);stop(task);
+    }
+
+    /* Expanded END identities survive low16 and coarse30 wrap. This is a
+     * Controller-boundary model with a bounded local clock, not elapsed RF time. */
+    local_us=1000000;uint32_t origin=AUDIO_RADIO_MASK-1000u;
+    task=tracking_setup_native(origin,20,0,1,1);lease_raw(task);installation=lease_installation(task);
+    assert(ws63_native_iob_schedule_claim(task,9,installation,1500000,&token,&view)==AUDIO_OK);
+    for(uint32_t group=0;group<65538u;group++) {
+        uint32_t tick=(origin+group*160u)&AUDIO_RADIO_MASK;
+        if(group)tracking_apply(task,tick,20,(uint16_t)group,0);
+        assert(ws63_native_iob_sync_track(environments[task],(uint16_t)group,tick,65)==AUDIO_OK);
+        receipt_end(task,(uint16_t)group);
+        assert(ws63_native_iob_update_checkpoint(&token,(uint64_t)group+1u,&value,&receipt)==AUDIO_OK &&
+            receipt.next_group==(uint64_t)group+1u && receipt.event==(uint16_t)group);
+    }
+    assert(ws63_native_iob_schedule_release(&token)==AUDIO_OK);stop(task);
+
+    /* Existing normal T correction may consume its exact pending tuple; claim
+     * suppresses only NEW corrections. Unknown pending is never overwritten. */
+    local_us=1000000;task=tracking_setup_native(1000,20,0,1,1);lease_raw(task);installation=lease_installation(task);
+    scheduler_probe=1;assert(ws63_native_iob_sync_track(environments[task],0,1000,60)==AUDIO_OK);
+    uint8_t *c=scheduler_config[task],*n=scheduler_nodes[task];assert(c[70]==1);
+    ws63_iob_schedule_lease canary;memset(&canary,0x63,sizeof(canary));token=canary;
+    assert(ws63_native_iob_schedule_reserve(task,9,installation,1500000,&token,&view)==AUDIO_E_BUSY);
+    c[64]^=4;assert(ws63_native_iob_schedule_claim(task,9,installation,1500000,&token,&view)==AUDIO_E_BUSY && !memcmp(&token,&canary,sizeof(token)));c[64]^=4;
+    assert(ws63_native_iob_schedule_claim(task,9,installation,1500000,&token,&view)==AUDIO_OK && view.pending);
+    assert(ws63_native_iob_schedule_refresh(&token,&view)==AUDIO_E_BUSY);
+    receipt_end(task,0);tracking_apply(task,1160,20,1,0);receipt_end(task,1);
+    uint32_t tick=rd32(c+64);uint16_t fine=rd16(c+68),event=rd16(c+56);
+    c[70]=0;wr32(n+12,tick);wr16(n+24,event);wr16(n+26,fine);
+    tracking_apply(task,tick,fine,event,0);local_us+=100;receipt_end(task,event);
+    assert(ws63_native_iob_schedule_refresh(&token,&view)==AUDIO_OK && !view.pending);
+    assert(ws63_native_iob_update_checkpoint(&token,3,&value,&receipt)==AUDIO_OK && receipt.next_group==3);
+    assert(scheduler_publications==1); /* claim did not produce a future */
+    assert(ws63_native_iob_schedule_release(&token)==AUDIO_OK);stop(task);
+}
+#endif
+
 #ifdef WS63_AUDIO_PERIOD_INSTALL_TEST
 static const char *period_mode;
 static uint16_t period_task;
@@ -1728,6 +1823,9 @@ static void event_reference_model(void)
 int main(int argc,char **argv)
 {
     (void)argc;(void)argv;
+#ifdef WS63_AUDIO_END_RECEIPT_TEST
+    end_receipt_model();return 0;
+#endif
 #ifdef WS63_AUDIO_PERIOD_INSTALL_TEST
     period_model(argc>1?argv[1]:"normal");return 0;
 #endif

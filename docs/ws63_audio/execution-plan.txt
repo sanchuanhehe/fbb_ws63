@@ -3830,3 +3830,8 @@ native-update-install.md及initial-plan-software-20261114-r2；仍待真实更�
 G BUSY/T STALE，未安装、未交换更新角色、未新增PCM结果。实际资源静止但原总
 门禁仍FAIL。接续固定见证确定guard内部返回点，再有限仲裁正常更新与父map；
 不靠关AFH/换缓存/改lead规避。见native-update-install.md及hardware-r1索引。
+
+53eff硬件显示G单端真实0x26应用而T在身份读取19BUSY后过期。接续已实现有限
+调度intent+原始normal END计数回执的软件候选，保留旧live/目标/时间/资源门槛，
+不延长lead/超时。软件模型/构建通过仅证明对应边界，下一同源两板验证；父map
+仲裁仍保留，当前PCM/自动切换/安全/恢复及完整M0～M5范围与验收不缩小。

@@ -1,6 +1,6 @@
 import copy
 import unittest
-from empty_update_evidence import board,pair,HEADER,APPLIED,NATIVE,WIRE,decode_indication,progress,PROGRESS,WAIT,PARENT
+from empty_update_evidence import board,pair,HEADER,APPLIED,NATIVE,WIRE,decode_indication,progress,PROGRESS,WAIT,PARENT,END
 from test_parameter_evidence import packets,trace
 from pcm_profile import expected_wire
 
@@ -111,6 +111,29 @@ class EmptyUpdates(unittest.TestCase):
                     (b'phase=1 observed=1',b'phase=1 observed=0'),(b'expected=0000',b'expected=zz00')):
             self.assertFalse(progress(raw.replace(a,b))['complete'])
         self.assertFalse(progress(raw.replace(b'IOB_UPDATE_PARENT',b'MISSING_PARENT',1))['complete'])
+
+    def test_version3_requires_actual_end_receipt_after_programming(self):
+        data,identity,wire=fixture(0)
+        emit=lambda tag,fields,q:('[AUDIOCTRL] '+tag+' '+' '.join(f'{k}={q[k]}' for k in fields)+'\r\n').encode()
+        for i,last in enumerate((20,45)):
+            q=dict(zip(PROGRESS,(3,i,i+1,10,15,6,0,6,0,0,0)))
+            data+=emit('IOB_UPDATE_PROGRESS',PROGRESS,q)
+            for phase in (0,1):
+                q={k:0 for k in PARENT};q.update(version=1,index=i,sequence=i+1,phase=phase,observed=1,
+                    step=13,sampled_us=11+phase,parent=1,head=1,first_head=1,selected=1,first_revision=1,
+                    expected='00'*10,selected_map='00'*10)
+                data+=emit('IOB_UPDATE_PARENT',PARENT,q)
+                q=dict(zip(END,(1,i,i+1,phase,1,2,i+1,last-1 if not phase else last+2,
+                    last-2 if not phase else last+1,1,(800 if not phase else 950)+1000*i,0)))
+                data+=emit('IOB_UPDATE_END',END,q)
+            for step in range(10):data+=emit('IOB_UPDATE_WAIT',WAIT,dict(zip(WAIT,(1,i,i+1,step,0,0,0,0,0,0))))
+        self.assertTrue(board(data,identity,wire)['observation_pass'])
+        for a,b in ((b'normal=1 captured_us=950',b'normal=1 captured_us=899'),
+                    (b'next=22 event=21',b'next=21 event=20'),
+                    (b'normal=1 captured_us=800',b'normal=1 captured_us=960'),
+                    (b'phase=1 parent=1 installation=2 lease=1',b'phase=1 parent=1 installation=2 lease=2'),
+                    (b'IOB_UPDATE_END',b'MISSING_END')):
+            self.assertFalse(board(data.replace(a,b,1),identity,wire)['observation_pass'])
 
     def test_indication_exact_length_reserved_and_30bit(self):
         for raw in ('','00'*8,'10'+'00'*8,'000000000000400000'):

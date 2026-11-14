@@ -146,6 +146,26 @@ void ws63_native_iob_event_leave(const ws63_iob_event_token *,int native_result)
 typedef struct { uint32_t generation,installation,sequence;uint16_t handle; } ws63_iob_schedule_lease;
 audio_result ws63_native_iob_schedule_reserve(uint16_t,uint32_t,uint32_t,uint64_t deadline_us,
     ws63_iob_schedule_lease *,ws63_native_schedule_view *);
+/* EMPTY-update cooperative intent: claims the same sole pending-slot owner
+ * before waiting for an EEQ gap. Only an already acquired periodic child is
+ * eligible; a known existing T correction may finish, never be overwritten.
+ * Strict refresh/publication gates still wait for its actual consumption.
+ * No callback/current-counter reset or Controller publication occurs here. */
+audio_result ws63_native_iob_schedule_claim(uint16_t,uint32_t,uint32_t,uint64_t deadline_us,
+    ws63_iob_schedule_lease *,ws63_native_schedule_view *);
+/* Actual original normal END identity receipt. This is a past stable counter
+ * floor, NOT proof the Controller is quiet at Host read time, TX retirement,
+ * or permission to release any new EEQ reference. Bound to this exact lease.
+ * minimum_next_group allows target-END proof on the after side. Both outputs
+ * remain unchanged on error; the strict live identity API above is unchanged. */
+typedef struct {
+    uint64_t next_group,captured_us;
+    uint32_t generation,installation,sequence;
+    uint16_t event;
+    uint8_t normal;
+} ws63_iob_identity_receipt;
+audio_result ws63_native_iob_update_checkpoint(const ws63_iob_schedule_lease *,uint64_t minimum_next_group,
+    ws63_iob_update_identity *,ws63_iob_identity_receipt *);
 /* Refresh the primary snapshot through the held generation/installation and
  * live-env fence, rather than dereferencing a possibly retired borrowed env.
  * Readback only; after publication pending0 still does not prove application.

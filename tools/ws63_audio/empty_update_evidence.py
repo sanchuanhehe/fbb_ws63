@@ -17,6 +17,7 @@ APPLIED='version parent epoch role index sequence tag result applied parent_clos
 NATIVE='version index handle installation lease last_old event tick fine old_period new_period programmed_us published configured verified fault packet_before packet_after tx_before tx_after rx_before rx_after map_revision effective map_verified span_us map irq'.split()
 WIRE='version index label old new indication irq'.split()
 PROGRESS='version index sequence armed_us native_checkpoint guard0 result0 guard1 result1 saturated irq'.split()
+END='version index sequence phase parent installation lease next event normal captured_us irq'.split()
 PARENT='version index sequence phase observed step result sampled_us parent acb head effective tail tail_effective approved settled truncated first_head first_revision first_effective selected selected_effective local fine span remote remote_fine ref connection_fsm map_fsm expected selected_map irq'.split()
 WAIT='version index sequence step first_us last_us calls busy result irq'.split()
 MASK=(1<<30)-1
@@ -43,16 +44,16 @@ def progress(data):
     first/last span wall time across retries, not CPU cost or a clock bound.
     This diagnostic does not change the original installation verdict.
     """
-    out=dict(available=b'[AUDIOCTRL] IOB_UPDATE_PROGRESS ' in data or b'[AUDIOCTRL] IOB_UPDATE_WAIT ' in data or b'[AUDIOCTRL] IOB_UPDATE_PARENT ' in data,
+    out=dict(available=b'[AUDIOCTRL] IOB_UPDATE_PROGRESS ' in data or b'[AUDIOCTRL] IOB_UPDATE_WAIT ' in data or b'[AUDIOCTRL] IOB_UPDATE_PARENT ' in data or b'[AUDIOCTRL] IOB_UPDATE_END ' in data,
              complete=False,scope='local Host waits and native checkpoints only')
     try:
-        p=rows(data,'IOB_UPDATE_PROGRESS',PROGRESS);w=rows(data,'IOB_UPDATE_WAIT',WAIT);parents=rows(data,'IOB_UPDATE_PARENT',PARENT,('expected','selected_map'))
-        out.update(available=bool(p or w or parents),records=p,waits=w,parent=parents)
-        if not p and not w and not parents:return out
+        p=rows(data,'IOB_UPDATE_PROGRESS',PROGRESS);w=rows(data,'IOB_UPDATE_WAIT',WAIT);parents=rows(data,'IOB_UPDATE_PARENT',PARENT,('expected','selected_map'));ends=rows(data,'IOB_UPDATE_END',END)
+        out.update(available=bool(p or w or parents or ends),records=p,waits=w,parent=parents,ended=ends)
+        if not p and not w and not parents and not ends:return out
         if not 1<=len(p)<=2 or [v['index'] for v in p]!=list(range(len(p))):return out
         if len(w)!=10*len(p):return out
         for q in p:
-            if not(q['version'] in (1,2) and q['irq']==q['saturated']==0 and q['sequence']>0 and
+            if not(q['version'] in (1,2,3) and q['irq']==q['saturated']==0 and q['sequence']>0 and
                    0<=q['native_checkpoint']<=15 and 0<=q['guard0']<=6 and 0<=q['guard1']<=6):return out
             group=[v for v in w if v['index']==q['index']]
             if [v['step'] for v in group]!=list(range(10)):return out
@@ -61,7 +62,7 @@ def progress(data):
                        0<=v['busy']<=v['calls']<2**32 and
                        ((v['calls']==0 and v['first_us']==v['last_us']==v['busy']==v['result']==0) or
                         (v['calls']>0 and 0<v['first_us']<=v['last_us']<2**64))):return out
-        new=[q for q in p if q['version']==2]
+        new=[q for q in p if q['version']>=2]
         if len(parents)!=2*len(new):return out
         for q in new:
             group=[v for v in parents if v['index']==q['index']]
@@ -82,6 +83,19 @@ def progress(data):
                     if outer==4 and v['result']!=result:return out
                     if outer>4 and (v['step']!=13 or v['result']):return out
                 elif v['observed']:return out
+        newest=[q for q in p if q['version']==3]
+        if len(ends)!=2*len(newest):return out
+        for q in newest:
+            group=[v for v in ends if v['index']==q['index']]
+            if [v['phase'] for v in group]!=[0,1]:return out
+            for v in group:
+                if v['version']!=1 or v['irq'] or v['sequence']!=q['sequence']:return out
+                if v['normal']==0:
+                    if any(v[k] for k in ('parent','installation','lease','next','event','captured_us')):return out
+                elif v['normal']==1:
+                    if not(v['parent']>0 and v['installation']>0 and v['lease']>0 and 0<v['next']<2**64 and
+                           v['event']==(v['next']-1)&65535 and q['armed_us']<=v['captured_us']<2**64):return out
+                else:return out
         out['complete']=True
     except (ValueError,TypeError,UnicodeError) as error:out['error']=str(error)
     return out
@@ -158,6 +172,14 @@ def board(data,identity,open_wire):
                 (not q['applied'] or 0<z['armed_us']<=q['completed_us']) and
                 (not v['verified'] or (z['native_checkpoint']==15 and z['guard1']==6 and z['result1']==0))
                 for z,q,v in zip(d['records'],a,n)))
+        if d['available'] and d['complete']:
+            for z,q,v in zip(d['records'],a,n):
+                if z['version']<3 or not q['applied']:continue
+                ended=[x for x in d['ended'] if x['index']==q['index']]
+                d['complete'] &= (all(x['normal']==1 and x['parent']==q['parent'] and x['installation']==v['installation'] and
+                    x['lease']==v['lease'] for x in ended) and ended[0]['next']<=v['last_old'] and
+                    ended[1]['next']>=v['last_old']+2 and ended[0]['captured_us']<=ended[1]['captured_us'] and
+                    v['programmed_us']<=ended[1]['captured_us']<=q['completed_us'])
         out['observation_pass']=out['installation_observation_pass'] and (not out['progress']['available'] or out['progress']['complete'])
     except (ValueError,KeyError,TypeError,UnicodeError) as error:out['error']=str(error)
     return out

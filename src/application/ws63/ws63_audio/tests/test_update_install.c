@@ -130,6 +130,19 @@ audio_result ws63_native_iob_schedule_reserve(uint16_t h,uint32_t g,uint32_t ins
     if(blocked_step==WS63_UPDATE_RESERVE)return AUDIO_E_BUSY;
     *t=(ws63_iob_schedule_lease){.generation=9,.installation=3,.sequence=++schedule_sequence,.handle=4};*v=view;schedule_held=1;return AUDIO_OK;
 }
+audio_result ws63_native_iob_schedule_claim(uint16_t h,uint32_t g,uint32_t installation,uint64_t deadline,
+    ws63_iob_schedule_lease *t,ws63_native_schedule_view *v)
+{ return ws63_native_iob_schedule_reserve(h,g,installation,deadline,t,v); }
+audio_result ws63_native_iob_update_checkpoint(const ws63_iob_schedule_lease *t,uint64_t minimum,
+    ws63_iob_update_identity *out,ws63_iob_identity_receipt *proof)
+{
+    assert(schedule_held && t->sequence==schedule_sequence);
+    if(blocked_step==WS63_UPDATE_IDENTITY || cursor.next_group<minimum)return AUDIO_E_BUSY;
+    *out=(ws63_iob_update_identity){.position=cursor,.rx_base=rx_base,.group_ticks=80};
+    *proof=(ws63_iob_identity_receipt){.generation=9,.installation=3,.sequence=t->sequence,
+        .next_group=cursor.next_group,.captured_us=now,.event=(uint16_t)(cursor.next_group-1u),.normal=1};
+    return AUDIO_OK;
+}
 audio_result ws63_native_iob_schedule_refresh(const ws63_iob_schedule_lease *t,ws63_native_schedule_view *v)
 { assert(schedule_held && t->sequence==schedule_sequence);*v=view;return blocked_step==WS63_UPDATE_REFRESH?AUDIO_E_BUSY:AUDIO_OK; }
 audio_result ws63_native_iob_period_arm(const ws63_iob_schedule_lease *t,const ws63_native_schedule_view *v,
@@ -274,6 +287,7 @@ static void waits(void)
         const ws63_update_wait_record *v=&m.progress.wait[step];
         assert(v->calls==2 && v->busy==2 && v->result==AUDIO_E_BUSY && v->last_us-v->first_us>=700);
         assert(!published && !m.core.applied);
+        if(step==WS63_UPDATE_IDENTITY)assert(schedule_held);
         blocked_step=-1;
         assert(audio_iob_update_cancel(&m.core,AUDIO_E_CANCELLED)==AUDIO_OK);poll_busy();
         assert(audio_iob_update_poll(&m.core,++now,1)==AUDIO_OK && !rx_held && !tx_held && !schedule_held);

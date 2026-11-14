@@ -213,8 +213,13 @@ audio_result ws63_service_update_report(ws63_service_channel *s)
             v->before.position.tx_counter,v->after.position.tx_counter,v->before.rx_base,v->after.rx_base,n->map_revision,n->map_effective,n->map_verified,v->map.span_us);
         update_bytes(n->sed_map,10);osal_printk(" irq=0\r\n");
         const ws63_update_progress *d=&v->progress;
-        osal_printk("[AUDIOCTRL] IOB_UPDATE_PROGRESS version=2 index=%u sequence=%u armed_us=%llu native_checkpoint=%u guard0=%u result0=%d guard1=%u result1=%d saturated=%u irq=0\r\n",
+        osal_printk("[AUDIOCTRL] IOB_UPDATE_PROGRESS version=3 index=%u sequence=%u armed_us=%llu native_checkpoint=%u guard0=%u result0=%d guard1=%u result1=%d saturated=%u irq=0\r\n",
             i,v->result.sequence,d->armed_us,n->checkpoint,d->guard_checkpoint[0],d->guard_result[0],d->guard_checkpoint[1],d->guard_result[1],d->saturated);
+        for(unsigned phase=0;phase<2;phase++) {
+            const ws63_iob_identity_receipt *e=&d->ended[phase];
+            osal_printk("[AUDIOCTRL] IOB_UPDATE_END version=1 index=%u sequence=%u phase=%u parent=%u installation=%u lease=%u next=%llu event=%u normal=%u captured_us=%llu irq=0\r\n",
+                i,v->result.sequence,phase,e->generation,e->installation,e->sequence,e->next_group,e->event,e->normal,e->captured_us);
+        }
         for(unsigned phase=0;phase<2;phase++) {
             const ws63_parent_guard_trace *g=&d->parent[phase];
             osal_printk("[AUDIOCTRL] IOB_UPDATE_PARENT version=1 index=%u sequence=%u phase=%u observed=%u step=%u result=%d sampled_us=%llu parent=%u acb=%u head=%u effective=%u tail=%u tail_effective=%u approved=%u settled=%u truncated=%u first_head=%u first_revision=%u first_effective=%u selected=%u selected_effective=%u local=%u fine=%u span=%u remote=%u remote_fine=%u ref=%u connection_fsm=%u map_fsm=%u expected=",
