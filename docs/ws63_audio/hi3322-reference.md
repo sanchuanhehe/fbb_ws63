@@ -1,3 +1,16 @@
+2026-11-14 原生周期更新落实增量（e5c90795，非参考芯片硬件结果）：
+
+| 证据及性质 | WS63选择/实现 | 当前验证与未知 |
+|---|---|---|
+| 既有Hi3322静态H1/H2/H6：codec帧长、SDU周期、Host组字段分别配置，表值/单位需按各层转换；不证明其运行切换或播放算法 | 不改当前320B/10ms或播放缓存；先在本机真实START实现私有period-only基础，不能用构造SED替代活跃更新。实现ws63_native_iob_config的period_arm/install/programmed/read | e5c90795 r6 513/514模型、883工具、八SDK同源通过。模型160↔320粗tick为20↔40ms，只验证native周期控制，不声明PCM支持这些档位；guard/媒体fence、完整0x25/26注册及AUTO未完 |
+| 本机直接反汇编：init_sed清196B且init_link重置多处状态；future tuple可提前消费；native START才推进原counter | 仅在扩展target START、旧EEQ前缀与真实guard后写env+100，保持PID/CRC/PHY/cipher/39bit进度，原程序后实际读回；不移植Hi3322/3372偏移 | 具体函数偏移/库ROM pin及7699文件证据见native-period-program.md。pending=0、CPU configured、native verified、空口结果、正式PCM消费分开；新底层正向硬件更新未执行 |
+
+本轮未修改PCM载荷、时隙几何、r1、2ms、接收缓存或credit。e5c90795默认兼容六轮
+已终态：空ISO/基本SSAP两角色原判据通过，PCM专项799正式/消费、39尾帧及818安全
+退休通过，原总FAIL/19差额/UNCONFIRMED保留；新period未armed，前者不证明实际更新。
+证据native-period-hardware-20261114-r1与native-period-program.md。原H表与全部历史
+FAIL继续保留；本轮也不是Hi3322/3372硬件、自适应或播放算法验收。
+
 2026-11-14 发现参考增量：已重新提取Hi3322/Hi3372的ssf_announce_config对象，
 确认type7/length4/0605/0606及LE写入；静态证据/精确库pin、标准图3/表89及WS63
 D0～D3工程对照见[device-discovery.md](device-discovery.md)。没有参考设备或第三方

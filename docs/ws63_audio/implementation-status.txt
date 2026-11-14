@@ -1,3 +1,13 @@
+2026-11-14 e5c90795默认入口实板兼容六轮已终态（goal ACTIVE，非实际周期更新）
+空ISO及基本SSAP两角色原control PASS；所选320B/10ms正式799/消费799、39尾帧
+全部排空、818 TX安全退休/credit2与最终资源0、map/EEQ及端点交接专项通过。
+内容/重复/ISR回调/补零/native错0；仍TX818 UNCONFIRMED、原两轮control FAIL。
+19差额=11入队前UNKNOWN+8服务层STOP仅计数闭合，未逐帧归因，不命名无线丢包。
+8段源first→last0.990～1.060s，45s仅观察；64条Host阶段水位最高3400/8192B，
+非全栈界。281文件索引见native-period-hardware-20261114-r1与native-period-program.md。
+period API未注册/armed，实际0x25/26全参数/媒体fence/SDU轴/AUTO仍未完，全部
+高目标/安全/恢复/普通SLE完整矩阵/校准时延和M5门槛继续保留。下方为软件快照。
+
 2026-11-14 原生周期更新软件小里程碑（goal ACTIVE，未注册正式更新owner）
 真实target START、旧EEQ前缀、保持安全/packet身份的period-only CPU更新和原native
 程序后读回已实现；pending提前清零不算生效。r6 ASan+UBSan513/514、工具883、八SDK

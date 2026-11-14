@@ -111,6 +111,10 @@ ROM/IRQ/context/native链表与完整WCET另审计。顺序或互斥分支不能
 
 ## 下一步与不可冒领的边界
 
+软件提交为e5c90795b5d8f1c8a1fdf946df02a3eabc42fab6，release-binding.json核对
+350组件输入与Git blob逐字节一致，不改写旧构建manifest的dirty/base标记。
+以下为原软件门禁计划；其默认兼容实板结果见下一节，新周期正向硬件仍未执行。
+
 先提交本软件小里程碑，再在安全边界检查改变过的共享START/退休路径：两种G/T空ISO
 严格首事件map/EEQ，随后两种G/T正式所选320B10ms/重START/STOP/最终退休；普通
 SSAP独立回归。上述默认固件不arm新period作业，即使通过也只是兼容性证据。
@@ -120,3 +124,43 @@ SSAP独立回归。上述默认固件不arm新period作业，即使通过也只�
 和退役。再接业务自动初选/运行切换。不能把本周期私有primitive用作假成功封装。
 原STOP异常/恢复、通用发现/配对历史、单向/应用角色、安全、补零归因、校准时延、
 普通SLE完整矩阵、高目标和长测仍未完成；不因本轮软件通过降低任何原门槛。
+
+## e5c90795默认入口硬件兼容：六轮已终态
+
+2026-11-14，顺序为空ISO G301/T305、G305/T301，所选peer PCM两种G/T，最后基本
+SSAP两种G/T。每轮均先完成真实STOP/RELEASE/断开和对应退休门禁，才进行下一次
+应用分区烧录/nRESET；没有中断活动实验。没有启用period_arm，没有恒OK guard，
+没有新周期正向设备结果。两板最后停在已正常结束的SSAP G305/T301，非活动PCM。
+
+| 实际入口与范围 | 两种G/T结果 | 仍未证明 |
+|---|---|---|
+| 空ISO，原控制+严格首事件map+EEQ | 各1轮，原control PASS；首事件身份、首八live map、完整预留不跨切换点及实际退休通过 | 非新period执行，非重复10轮/角色或所有map竞态覆盖 |
+| 所选peer320B/10ms、60ms缓存、明文；每端两次START | 各1轮，配置前实际重读/配置后AP读回、正式媒体、map/EEQ、同通道重START、正常STOP/最终退休专项通过；两轮原总FAIL保留 | 原17项/板失败逐项保留；不是质量、校准E2E、安全或连续45s验收 |
+| 基本固定对端SSAP/普通SLE控制 | 各1轮，原control PASS及正常退出；无PCM | 非完整扫描/并发/安全恢复普通SLE矩阵或第三方 |
+
+八段源的实际first→last为989605～1059618us，约0.990～1.060s；每轮45s只为观察
+窗口。818生成/提交且无源拒绝，807原生RX入队，799正式应用交付/实际消费，即
+255680B有效PCM；内容错误、重复、ISR应用回调、补零、原生错误描述符及public
+准入拒绝/过期/取消均0。不能从本次短窗口零计数推导稳定最坏界或长测通过。
+
+差额按层保留：19=11个TX到RX入队UNKNOWN缺口+8个服务层STOP取消。这是汇总
+计数闭合，尚未逐帧一一对应，不能将11或19命名为空口丢包；0补零也不能证明
+所有生成帧交付。已正式交付尾帧39/39按原绝对sink轴排空，未过期/取消；尾帧
+消费减原due的本地最大9955us，不是源生成→消费E2E或物理误差上界。
+
+818 TX均安全returned/collected，仍818 UNCONFIRMED，不据RX正确或描述符退休
+改为空口成功。每端最终free/credit=2，queued/inflight/done、public TX/RX、native
+RX、TXPD和buffer归零，SDK/SSAP/HCI/LLCP退休专项通过。没有借“配置清零”代替
+真实退休。四板端64条Host阶段记录最高均3400/8192B、overflow0；不是全部IRQ/
+ROM/context/安全/异常或新period guard分支的完整栈界。
+
+证据为artifacts/ws63-audio/native-period-hardware-20261114-r1/：summary.json、
+六轮receipt/UART/reset/flash元数据、原control-result和逐专项独立重放，281文件
+SHA索引与verification.json通过。source/ELF/map/signed固件及八组完整SHA继续由
+native-period-software-20261114-r1/review.json和release-binding.json绑定到e5c90795。
+原FAIL不重写，分析副本明确full_acceptance=false。重现使用既有serial_flash.py与
+control_campaign.py，确切全部参数在各receipt/driver.py；不需要新固件开关。
+
+新增底层正向仍必须先接正常协议owner、完整fence/时间轴/实际读回与取消，才安排
+设备测试；本轮不是绕过它们的许可。高目标、单向/应用角色、通用连接/配对历史、
+真实AUTO、安全、异常恢复、逐帧归因、校准时延、普通SLE全矩阵和M5长测继续未完。

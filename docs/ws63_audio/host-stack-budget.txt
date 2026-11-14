@@ -1,3 +1,9 @@
+2026-11-14 e5c90795默认入口有限实板：所选PCM四板端64条阶段记录，最高均
+3400/8192B、overflow0；只涵盖本轮正常配置/OPEN/START/STOP/reSTART/RELEASE。
+新period正向未armed，不能把该水位用于period_install/guard或全部IRQ/ROM/context/
+安全异常路径。六轮终态及281文件硬件索引见native-period-hardware-20261114-r1；
+799正式消费/39尾帧不令原FAIL或完整内存预算通过。下方同源软件静态数字仍分账。
+
 2026-11-14 原生period-only软件r6：iso/普通PCM/所选peer/SSAP组件SRAM输入段
 90798/105886/112170/61956B；代码只读非SRAM132233/191243/202631/70281B另账。
 新2个控制记录合计224B，非PCM池；普通/所选OPEN2816/2832B，非媒体无OPEN。

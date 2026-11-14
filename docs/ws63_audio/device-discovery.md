@@ -1,3 +1,16 @@
+## 2026-11-14 e5c90795共享原生路径兼容增量
+
+D2b2c发现/配置实现未变；新原生period-only hooks默认未armed，完整0x25/26 owner
+尚未注册。两角色所选320B10ms入口的实际媒体/配置前重读/配置后AP读回、map/EEQ、
+同通道reSTART/STOP/最终退休复验通过：799正式交付/消费、39/39已交付尾帧排空、
+818 TX安全退休/credit2，内容/重复/ISR回调/补零/原生错0。仍原两轮总FAIL和全部
+TX UNCONFIRMED；19差额仅汇总分为11入队前UNKNOWN+8服务层STOP，不是逐帧结案。
+8段源实际0.990～1.060s，45s是观察窗口；Host64阶段最高3400/8192B非完整上界。
+另空ISO/基本SSAP两角色原判据通过。281文件SHA索引和固件绑定见
+native-period-hardware-20261114-r1及[native-period-program.md](native-period-program.md)。
+这是同一固定ACB/应用角色/真实对称AP布局的兼容检查，不新增发现/能力/安全或
+第三方支持，也不能算实际无线更新/AUTO。下方f2b98f0a结果按原固件范围保留。
+
 ## 2026-11-14 D2b2c：配置前真实重读，两种G/T有限实板结果
 
 固件f2b98f0a2358d5bf2bdd623c7c3d7bda17afed32，使用下方软件节两个所选签名镜像
