@@ -1,5 +1,20 @@
 # STOP、接收尾帧与 RELEASE（语义版本1）
 
+## 2026-11-15 CANCEL scope 与 BOOT 声明隔离（保留原FAIL）
+
+08327235首轮G301/T305正常结束，map/Native退休/peer交接通过；G两段分别取消6/7
+个已正式回调尾帧，T每段消费3个，无过期。但新scope也打印restart=1，旧严格广告
+检查要求选中BOOT仅有一处该声明，故两端advertised=false，原tail/stage/control
+FAIL保留。不是CANCEL引擎或无线失败，也不能删除该检查后追认本轮通过。
+
+新构建pcm_stop_cancel_version=2 / STOP_CANCEL_SCOPE version2改用streams=2，不
+污染BOOT的restart=1。停止调用、PCM、时钟/期限/缓存/credit/无线及所有校验门槛
+不变。工具按显式版本选择字段，旧1保留旧判据/FAIL，新2拒绝旧字段/未知/重复声明。
+真实endpoint打印唯一性模型在旧source red复现，539/540双池、949工具通过；六份
+旧JSON（含本轮FAIL与旧尾帧FAIL）全部保持。仅重建两个受影响CANCEL SDK，默认
+关闭路径未再重编或追认旧实板。失败50项SHA见stop-cancel-scope-failure-20261115-r1；
+新软件/red/固件/命令另见stop-cancel-scope-software-20261115-r1，硬件仍须新轮。
+
 ## 2026-11-15 显式本地 CANCEL 与对端 DRAIN 复用入口（软件，goal ACTIVE）
 
 基准a02347f4，无活动WS63实验，原有无关改动保留。正常DRAIN已有实板；CANCEL/

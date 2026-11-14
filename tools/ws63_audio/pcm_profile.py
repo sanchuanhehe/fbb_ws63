@@ -235,7 +235,7 @@ def campaign_profile(expected,peer_reset=False):
         retirement[0] and not media_update[0]):
         raise ValueError('matching typed post-retirement media witness requires running media phase experiment')
     stop_cancel=[b.get('pcm_stop_cancel_version',0) for b in expected.values()]
-    if (any(type(v) is not int or v not in (0,1) for v in stop_cancel) or len(set(stop_cancel))!=1 or
+    if (any(type(v) is not int or v not in (0,1,2) for v in stop_cancel) or len(set(stop_cancel))!=1 or
         stop_cancel[0] and (media_update[0] or empty_update[0] or peer_reset or not all(
             b.get('pcm_session_audit') is True and b.get('pcm_restart_experiment') is True and
             not b.get('pcm_recovery_experiment') and not b.get('pcm_reconfigure_experiment') for b in expected.values()))):

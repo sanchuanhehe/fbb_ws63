@@ -35,6 +35,7 @@ static long task_id=15;
 static uint32_t attached_parent=1;
 static unsigned rearm_calls,reenter,report_count,retired_lines,reported_reject_rows;
 static unsigned event_lines;
+static unsigned restart_declarations;
 static audio_result report_flush_result=AUDIO_OK;
 static unsigned report_flush_calls;
 #ifdef WS63_AUDIO_PCM_DEFAULT_ZERO_TRACE
@@ -105,6 +106,7 @@ int osal_printk(const char *f,...) {
     char line[1024];va_list args;va_start(args,f);
     int n=vsnprintf(line,sizeof(line),f,args);va_end(args);
     assert(n>=0 && (unsigned)n<sizeof(line));
+    for(const char *p=line;(p=strstr(p,"restart=1"))!=NULL;p+=9)++restart_declarations;
     if(strstr(line,"[AUDIOPCM] REPORT_CAPTURE ") || strstr(line,"[AUDIOPCM] REPORT_EMIT_BEGIN ") ||
        strstr(line,"[AUDIOPCM] REPORT_EMIT_END ")) {
         const char *version=strstr(line," version=");unsigned value=0;
@@ -188,6 +190,7 @@ audio_result audio_ws63_host_collect_retired(uint32_t generation,audio_source_cr
 static void init_for_parent(unsigned node,uint32_t parent)
 {
     memset(&endpoint,0,sizeof(endpoint));clock_us=TEST_PCM_INITIAL_CLOCK_US;transmissions=held=irq=stream_prints=hold_control=event_lines=0;
+    restart_declarations=0;
     collect_requests=collect_stops=0;collect_error=AUDIO_OK;
     reported_trace_origin=0;
 #if WS63_AUDIO_PCM_RECONFIGURE

@@ -51,6 +51,11 @@ class RetainedStopEvidence(unittest.TestCase):
         tails=cycle_tails(cancelled,windows)
         self.assertTrue(tails['observation_pass'])
         self.assertTrue(cancel_observation(marker+cancelled,1,tails)['observation_pass'])
+        current=marker.replace(b'version=1',b'version=2').replace(b'restart=1',b'streams=2')
+        self.assertTrue(cancel_observation(current+cancelled,1,tails,2)['observation_pass'])
+        self.assertFalse(cancel_observation(current+cancelled,1,tails,1)['observation_pass'])
+        self.assertFalse(cancel_observation(marker+cancelled,1,tails,2)['observation_pass'])
+        with self.assertRaises(ValueError):cancel_observation(current+cancelled,1,tails,True)
         for raw in (cancelled,marker+marker+cancelled,marker.replace(b'node=1',b'node=2')+cancelled,
                     marker.replace(b'local_policy=1',b'local_policy=0')+cancelled):
             self.assertFalse(cancel_observation(raw,1,tails)['observation_pass'])

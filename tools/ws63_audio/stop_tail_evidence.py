@@ -225,14 +225,17 @@ def timed_tail_observation(data,expected,manifest):
         original_restart=restart_observation(data,expected['node']),observation_pass=all(checks.values()),full_acceptance=False)
 
 
-def cancel_observation(data,node,tails):
+def cancel_observation(data,node,tails,mode_version=1):
     """Explicit local policy exercise; does not reinterpret any missing mode."""
     if type(node) is not int or node not in (1,2):raise ValueError('typed endpoint node required')
-    q=_row(data,'STOP_CANCEL_SCOPE','version node local_policy peer_policy restart irq','PCM')
+    if type(mode_version) is not int or mode_version not in (1,2):raise ValueError('typed local CANCEL revision required')
+    count='streams' if mode_version==2 else 'restart'
+    fields=f'version node local_policy peer_policy {count} irq'
+    q=_row(data,'STOP_CANCEL_SCOPE',fields,'PCM')
     wanted=1 if node==1 else 0
-    checks=dict(explicit_scope=bool(q and set(q)==set('version node local_policy peer_policy restart irq scope'.split()) and
-        q['version']==1 and q['node']==node and q['local_policy']==wanted and q['peer_policy']==q['irq']==0 and
-        q['restart']==1 and q['scope']=='local-initiator-only'),
+    checks=dict(explicit_scope=bool(q and set(q)==set(fields.split())|{'scope'} and
+        q['version']==mode_version and q['node']==node and q['local_policy']==wanted and q['peer_policy']==q['irq']==0 and
+        q[count]==(2 if mode_version==2 else 1) and q['scope']=='local-initiator-only'),
         actual_policy=False,nonempty_tail_exercised=False)
     records=[x['record'] for x in tails.get('cycles',[])]
     if len(records)==2 and all(records):
@@ -251,7 +254,7 @@ def campaign(path):
         build=Path(expected['build'])/'manifest.json'
         manifest=json.loads(build.read_text())
         cancel=expected.get('pcm_stop_cancel_version',0)
-        if (type(cancel) is not int or cancel not in (0,1) or
+        if (type(cancel) is not int or cancel not in (0,1,2) or
             type(manifest.get('pcm_stop_cancel_version',0)) is not int or
             manifest.get('pcm_stop_cancel_version',0)!=cancel):
             raise ValueError('typed matching local CANCEL mode required')
@@ -338,7 +341,7 @@ def campaign(path):
             raise ValueError('unexpected cycle tail records in single-stream capture')
         if cancel:
             if not restart:raise ValueError('CANCEL mode requires two actual stream windows')
-            proof=cancel_observation(data,expected['node'],boards[serial]['restart']['tails'])
+            proof=cancel_observation(data,expected['node'],boards[serial]['restart']['tails'],cancel)
             boards[serial]['cancel_mode']=proof
             boards[serial]['checks']['explicit_local_stop_policy']=proof['observation_pass']
             boards[serial]['observation_pass'] &= proof['observation_pass']

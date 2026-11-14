@@ -1374,7 +1374,7 @@ def main():
         raise RuntimeError('linked running PCM phase experiment mismatch')
     if (b'IOB_UPDATE_MEDIA_PREFIX version=3 ' in raw.read_bytes())!=a.iob_media_update:
         raise RuntimeError('linked post-retirement media witness revision mismatch')
-    if (b'STOP_CANCEL_SCOPE version=1 ' in raw.read_bytes())!=a.pcm_stop_cancel:
+    if (b'STOP_CANCEL_SCOPE version=2 ' in raw.read_bytes())!=a.pcm_stop_cancel:
         raise RuntimeError('linked local CANCEL exercise mismatch')
     if (b'ZERO_SCOPE version=1 ' in raw.read_bytes())!=(a.pcm_zero_trace or a.pcm_default_zero_trace):
         raise RuntimeError('linked zero trace selection mismatch')
@@ -1811,7 +1811,7 @@ def main():
         'pcm_session_audit':media_session,
         'pcm_stop_admission_version':2 if a.pcm_session else 0,
         'pcm_stop_tail_version':1 if a.pcm_session else 0,
-        'pcm_stop_cancel_version':int(a.pcm_stop_cancel),
+        'pcm_stop_cancel_version':2*int(a.pcm_stop_cancel),
         'pcm_stop_failure_version':1 if a.pcm_session else 0,
         'pcm_tx_counter_window_audit':media_session,
         'pcm_tx_origin_audit':media_session,

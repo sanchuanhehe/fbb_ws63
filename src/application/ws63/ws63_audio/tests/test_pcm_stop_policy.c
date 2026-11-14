@@ -42,6 +42,7 @@ int main(void)
 {
     for(unsigned node=1;node<=2;node++) {
         memset(cycles,0,sizeof(cycles));completed_cycles=0;init(node);
+        assert(restart_declarations==1); /* real BOOT advertisement stays unique */
         cycle_policy(node,0);cycle_policy(node,1);
         if(node==1)assert(audio_pcm_endpoint_poll()==0);
         else assert(audio_request(&core,AUDIO_RELEASE,NULL)==AUDIO_OK);

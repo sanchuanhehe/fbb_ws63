@@ -5569,3 +5569,10 @@ and both real nonempty tail policies. Read-only stop_tail_evidence.py CAMPAIGN
 writes JSON to stdout and never operates devices. It preserves original normal
 checks/reports; cancellation is not successful consumption or radio loss. See
 stop-tail-policy.md / stop-cancel-software-20261115-r1 for commands/hash/limits.
+
+CANCEL scope revision2: --pcm-stop-cancel now emits typed build/capture2 and
+STOP_CANCEL_SCOPE version2/streams=2. The old version1 repeated restart=1 and
+correctly failed the original BOOT uniqueness check; that source/capture/FAIL
+remain. No observer relaxation or stopping behavior change. Only the new
+explicit2 uses the isolated field; versions0/1 retain their old verdicts.
+See stop-cancel-scope-software-20261115-r1 and stop-tail-policy.md.

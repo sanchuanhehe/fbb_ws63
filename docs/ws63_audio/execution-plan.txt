@@ -1,3 +1,12 @@
+2026-11-15 CANCEL scope隔离软件与原FAIL（goal ACTIVE）
+08327235首轮G301实际CANCEL13尾帧、T排空6帧，map/退休/交接正常；原stage仍FAIL，
+原因是新日志重复restart=1声明。保留原FAIL及旧严格检查，新typed cancel2/scope2
+改用streams=2，不改停止行为/PCM/缓存/r1/2ms/credit/无线。旧source实际red复现，
+539/540双池、949工具通过，六旧报告JSON完全未变；只重建两个CANCEL固件。见
+stop-tail-policy.md及stop-cancel-scope-software-20261115-r1；新实板角色交换待验。
+慢sink/超时、故障恢复、安全producer fence、全参数AUTO/发现历史、高stereo5ms/
+低时延及全部未修订M0～M5继续未完成，不扩大支持能力或声明认证。
+
 2026-11-15 本地CANCEL STOP/START复用软件（goal ACTIVE）
 基准a02347f4，沿用scope16b2。新增显式--pcm-stop-cancel正常复用入口：仅node1主动
 STOP走已有public CANCEL，node2 peer STOP仍DRAIN，标准报文/PCM/缓存/r1/2ms/credit/
