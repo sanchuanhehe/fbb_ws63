@@ -5395,3 +5395,24 @@ Existing read-only CLI above reproduces this FAIL; source-to-sink E2E, AUTO,
 all formats/security/long runs/third-party remain unverified. Source/firmware
 SHA and all original receipts retained. Do not run role swap by bypassing the
 failed whole-map gate; add bounded per-selected-map witnesses first.
+
+
+2026-11-14 MEDIA selected-parent witness version1:
+No new CLI or dependency. build_audio.py --iob-media-update emits typed
+service_channel_selected_parent_version=1, default0; capture copies it via
+pcm_profile.coordinator_revisions. Same bounded8 map-change records, one
+snapshot/transition per actual selection (not every PCM frame), fixed1904B
+metadata, working timeline4 and PCM pools/credit unchanged. Records are
+retired task output only. First+selected+working-tail union must be complete,
+contiguous, approved/settled and consistent with actual selected/live event
+readbacks and whole half-open reservation. Missing/error/wrong identity or
+overflow remains FAIL; old captures without version cannot use this proof.
+channel_map_evidence.py and media_update_evidence.py CAMPAIGN are read-only
+Python3/stdlib JSON stdout (exit1 if incomplete), never flash/reset/change
+thresholds or upgrade legacy FAIL. The media reader also verifies matching
+typed build/capture version and actual selected getter/report/IRQ routes in
+the linked ELF. Instruction edges are static evidence, not live execution.
+538/539 host models,928 tools and9 SDKs pass; new selected-witness hardware
+not yet run. Source, immutable manifests, stack and strict default image
+comparison: selected-parent-software-20261114-r1. No AUTO/full PCM/long-run
+acceptance. Stop/cancel/recovery/security and high stereo5ms remain open.

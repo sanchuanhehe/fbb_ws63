@@ -80,6 +80,12 @@ class MediaUpdate(unittest.TestCase):
             iob_media_update_phase_version=1,iob_parameter_exchange_version=1,iob_parameter_runtime_owner_version=1,
             iob_parameter_trace_version=1)
         self.assertEqual(campaign_profile({'a':p,'b':dict(p)}),(10000,1440,False))
+        witness=dict(p,service_channel_selected_parent_version=1,service_channel_first_parent_version=1,
+            service_channel_map_binding_version=1,service_channel_live_map_version=1)
+        self.assertEqual(campaign_profile({'a':witness,'b':dict(witness)}),(10000,1440,False))
+        for key,value in (('service_channel_selected_parent_version',True),('service_channel_selected_parent_version',0),
+                          ('service_channel_first_parent_version',0)):
+            with self.assertRaises(ValueError):campaign_profile({'a':witness,'b':dict(witness,**{key:value})})
         for key,value in [('iob_media_update_phase_version',True),('iob_media_update_phase_version',0),
                           ('pcm_session_audit',False),('pcm_source_jobs_audit',False),('iob_update_empty_phase_version',1)]:
             with self.subTest(key=key,value=value),self.assertRaises(ValueError):campaign_profile({'a':p,'b':dict(p,**{key:value})})

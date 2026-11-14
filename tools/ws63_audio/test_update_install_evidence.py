@@ -6,7 +6,7 @@ from update_install_evidence import linked
 from pcm_profile import campaign_profile
 
 
-def fixture(media=False):
+def fixture(media=False,selected_parent=False):
     edges={
         'ws63_service_channel_poll':['ws63_service_update_poll'],
         'ws63_service_channel_event':['ws63_service_update_event'],
@@ -52,6 +52,11 @@ def fixture(media=False):
             'update_receive':['ws63_service_update_delivered'],
             'update_empty_guard':['audio_get_state','audio_backend_generation'],
         })
+    if selected_parent:
+        edges['evt_task_gle_iob_start_cbk'].append('ws63_native_llcp_map_witness')
+        edges.update({'map_report':['selected_parent_report'],
+            'selected_parent_report':['ws63_native_iob_selected_parent_read'],
+            'ws63_native_iob_selected_parent_read':['osal_in_interrupt','__wrap_osal_irq_lock','__wrap_osal_irq_restore']})
     result=''
     for i,(name,targets) in enumerate(edges.items()):
         address=0x1000+i*0x100;result+=f'{address:08x} <{name}>:\n'
@@ -61,6 +66,13 @@ def fixture(media=False):
 
 
 class UpdateLink(unittest.TestCase):
+    def test_selected_parent_real_outlet_and_task_getter_are_not_legacy_inference(self):
+        self.assertTrue(all(linked(fixture(True,True),media=True,selected_parent=True)['checks'].values()))
+        with self.assertRaises(ValueError):linked(fixture(True),media=True,selected_parent=True)
+        with self.assertRaises(ValueError):linked(fixture(True,True),selected_parent=True)
+        for name in ('ws63_native_llcp_map_witness','selected_parent_report','ws63_native_iob_selected_parent_read','__wrap_osal_irq_lock'):
+            with self.assertRaises(ValueError):linked(fixture(True,True).replace(' <'+name+'>',' <inactive_decoy>'),media=True,selected_parent=True)
+
     def test_running_media_routes_and_no_decoy_submit(self):
         x=linked(fixture(True),media=True);self.assertEqual(x['profile'],'media')
         self.assertTrue(all(x['checks'].values()));self.assertFalse(x['full_acceptance'])

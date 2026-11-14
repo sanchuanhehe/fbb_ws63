@@ -34,6 +34,29 @@ static __attribute__((noinline)) audio_result first_parent_report(const ws63_nat
         proof.transition.settled,old,next);
     return r;
 }
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+static __attribute__((noinline)) audio_result selected_parent_report(const ws63_native_channel *c,
+    uint32_t installation,unsigned index)
+{
+    /* Same serialized retired task owner as the first-event workspace.
+     * A missing/error witness is printed as such, never re-read from live LM. */
+    static ws63_iob_first_parent proof;
+    ws63_iob_map_trace header={0};memset(&proof,0,sizeof(proof));
+    audio_result r=ws63_native_iob_selected_parent_read(c->handle,c->generation,installation,index,&header,&proof);
+    if(r==AUDIO_OK && (header.generation!=c->generation || header.installation!=installation))r=AUDIO_E_STALE;
+    if(r==AUDIO_OK)r=proof.result;
+    const ws63_native_map_snapshot *m=&proof.snapshot;
+    char old[21],next[21];hex(m->old_map,10,old);hex(m->new_map,10,next);
+    if(r==AUDIO_OK && (!proof.captured || m->generation!=c->generation ||
+        m->revision!=proof.transition.revision || m->instant!=proof.transition.instant ||
+        memcmp(m->old_map,proof.transition.old_map,10) || memcmp(m->new_map,proof.transition.new_map,10)))r=AUDIO_E_DATA;
+    osal_printk("[AUDIOCTRL] SELECTED_PARENT_MAP version=1 parent=%u child=%u role=%u handle=%u installation=%u index=%u result=%d revision=%u effective=%u queued=%u refreshed=%u pre=%u applied=%u acked=%u late=%u failed=%u approved=%u settled=%u old=%s new=%s irq=0\r\n",
+        c->generation,c->epoch,c->parent.reference.role,c->handle,installation,index,r,m->revision,m->instant,
+        m->queued,m->refreshed,m->pre,m->effective,m->acked,m->late,m->failed,m->approved,
+        proof.transition.settled,old,next);
+    return r;
+}
+#endif
 audio_result audio_channel_map_capture(const ws63_native_channel *c,audio_channel_parent_snapshot *out)
 {
     if(!c || !out)return AUDIO_E_ARGUMENT;
@@ -187,6 +210,12 @@ static audio_result map_report(const ws63_native_channel *c,int historical,const
     for(unsigned i=0;i<h.used && i<WS63_IOB_MAP_CHANGE_CAPACITY && r==AUDIO_OK;i++) {
         r=channel_map_row(c,"BEFORE_TRANSITION_MAP",WS63_IOB_MAP_BEFORE_CHANGE,i);
         if(r==AUDIO_OK)r=channel_map_row(c,"TRANSITION_MAP",WS63_IOB_MAP_CHANGE,i);
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+        /* Keep emitting actual event rows after a witness failure. The first
+         * failed proof remains the report result, not a truncated success. */
+        audio_result witness=selected_parent_report(c,h.installation,i);
+        if(parent==AUDIO_OK)parent=witness;
+#endif
     }
     return r==AUDIO_OK?parent:r;
 }

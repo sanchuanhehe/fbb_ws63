@@ -2693,6 +2693,28 @@ endforeach()
 add_test(NAME retained_initial_open_plan_identity COMMAND test_native_channel_initial)
 add_test(NAME initial_and_current_plan_report_identity COMMAND test_channel_map_initial)
 
+# Actual MEDIA event-selector capture and retired task outlet. Working parent
+# history/native radio are modeled; no retrospective reconstruction from LM.
+add_executable(test_media_map_witness tests/test_native_config.c platform/ws63_native_iob_config.c
+    platform/ws63_native_iob_update.c platform/ws63_native_scheduler.c platform/ws63_native_event_fence.c)
+add_executable(test_media_map_report tests/test_channel_map_report.c app/audio_channel_map_report.c)
+foreach(target IN ITEMS test_media_map_witness test_media_map_report)
+    target_include_directories(${target} PRIVATE include core platform app tests/native_stubs)
+    target_compile_definitions(${target} PRIVATE WS63_AUDIO_IOB_MEDIA_UPDATE=1 WS63_AUDIO_LLCP=1
+        WS63_AUDIO_NATIVE_TEST=1 WS63_AUDIO_PCM_SESSION=1 WS63_AUDIO_IOB_PARAMETERS=1)
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+    if(AUDIO_SANITIZERS)
+        target_compile_options(${target} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(${target} PRIVATE -fsanitize=address,undefined)
+    endif()
+endforeach()
+target_link_libraries(test_media_map_witness PRIVATE ws63_audio_core)
+target_compile_definitions(test_media_map_report PRIVATE ${pcm1440_definitions} WS63_AUDIO_PCM_SERVICE_TIMING=1
+    WS63_AUDIO_PCM_1440_FIRST_MARGIN_TICKS=1)
+target_link_libraries(test_media_map_report PRIVATE ws63_audio_service_timing_test_core)
+add_test(NAME media_selected_parent_witness_retention_model COMMAND test_media_map_witness)
+add_test(NAME media_selected_parent_retired_report_model COMMAND test_media_map_report)
+
 add_executable(test_native_end_receipt tests/test_native_config.c platform/ws63_native_iob_config.c platform/ws63_native_iob_update.c platform/ws63_native_scheduler.c platform/ws63_native_event_fence.c)
 target_include_directories(test_native_end_receipt PRIVATE include core platform tests/native_stubs)
 target_compile_definitions(test_native_end_receipt PRIVATE WS63_AUDIO_NATIVE_TEST=1 WS63_AUDIO_LLCP=1 WS63_AUDIO_IOB_UPDATE_EMPTY=1 WS63_AUDIO_SCHEDULER_LEASE_TEST=1 WS63_AUDIO_END_RECEIPT_TEST=1)

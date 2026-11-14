@@ -10,7 +10,7 @@ EVENT_PROFILES.update({f'first{n}':(f'ws63-pcm-psk4m-mcs10-v10-first{n}-margin-d
 
 
 COORDINATOR_REVISIONS=('pcm_start_commit_version','pcm_start_budget_version','pcm_cold_control_version','pcm_pending_start_rx_version','pcm_start_hold_version','pcm_auth_budget_version','pcm_core_scan_version')
-TRANSPORT_REVISIONS=('native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_initial_map_version','pcm_retired_report_version')
+TRANSPORT_REVISIONS=('native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','pcm_retired_report_version')
 def zero_trace_policy(build):
     v=build.get('pcm_zero_trace_version',0)
     default=build.get('pcm_default_zero_trace_version',0)
@@ -271,6 +271,11 @@ def campaign_profile(expected,peer_reset=False):
         raise ValueError('OPEN admission observations require the configured channel owner')
     if any(b.get('service_channel_first_parent_version',0) and b.get('service_channel_map_binding_version')!=1 for b in expected.values()):
         raise ValueError('first-parent witnesses require the first-event map binding')
+    if any(b.get('service_channel_selected_parent_version',0) and
+        (type(b.get('iob_media_update_phase_version')) is not int or b['iob_media_update_phase_version']!=1 or
+         type(b.get('service_channel_first_parent_version')) is not int or b['service_channel_first_parent_version']!=1)
+        for b in expected.values()):
+        raise ValueError('selected-parent witnesses require explicit MEDIA phase and first-parent evidence')
     if any(b.get('service_channel_initial_map_version',0) and (b.get('service_channel_audit') is not True or
         b.get('service_channel_map_binding_version')!=1 or b.get('service_channel_open_map_arbiter_version')!=2) for b in expected.values()):
         raise ValueError('initial-map preparation requires the configured owner and first-event/map arbitration fences')

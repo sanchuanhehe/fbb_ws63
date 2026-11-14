@@ -42,10 +42,20 @@ audio_result ws63_native_iob_first_parent_read(uint16_t h,uint32_t g,ws63_iob_ma
     *p=(ws63_iob_first_parent){.captured=1,.snapshot={.generation=g,.revision=1,.instant=900,.approved=1,.late=1},
         .transition={.revision=1,.instant=900,.approved=1,.settled=1}};return AUDIO_OK;
 }
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+audio_result ws63_native_iob_selected_parent_read(uint16_t h,uint32_t g,uint32_t install,unsigned index,
+    ws63_iob_map_trace *header,ws63_iob_first_parent *p)
+{
+    assert(install==3 && !index);return ws63_native_iob_first_parent_read(h,g,header,p);
+}
+#endif
 audio_result ws63_native_iob_map_trace_read(uint16_t h,uint32_t g,unsigned kind,unsigned i,
     ws63_iob_map_trace *s,ws63_iob_event_observation *o)
 {
     assert(h==1 && g==9);*s=(ws63_iob_map_trace){.generation=g,.installation=3};
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+    s->changes=s->used=1;
+#endif
     if(o){*o=(ws63_iob_event_observation){.ordinal=kind==WS63_IOB_MAP_CURRENT?9:i+1,
         .local_tick=1000,.remote_tick=999,.fine=145,.remote_fine=20,.reference_sequence=10,.span_us=6000,
         .revision=1,.instant=900,.map_before_native=1,.map_after_native=1,.lm_after_native=1};o->sed_map[0]=o->live_map[0]=3;}
@@ -67,7 +77,7 @@ int main(void)
     assert(audio_iob_wire_decode(AUDIO_IOB_ESTABLISH,wire,sizeof(wire),&c.wire)==AUDIO_OK);
     c.plan.config.first_map=(ws63_first_map){.generation=9,.valid=1,.head_revision=1,.revision=1,.instant=900,.local_begin={999,20},.span_us=6000};
     c.plan.config.reservation_ticks=46;c.plan.config.sed_map[0]=5;
-#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
     c.initial_plan.wire=c.wire;c.initial_plan.installation=3;c.initial_plan.reservation_ticks=46;
     c.initial_plan.sed_map[0]=5;c.initial_plan.captured=1;
 #endif
@@ -78,11 +88,14 @@ int main(void)
     assert(audio_channel_map_report(&c)==AUDIO_OK);
     assert(strstr(output,"CHANNEL_MAP_SCOPE version=1 parent=9 child=7 role=0 handle=1 installation=3 result=0"));
     assert(strstr(output,"FIRST_PARENT_MAP version=1 parent=9 child=7 role=0 handle=1 installation=3 result=0 revision=1 effective=900"));
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+    assert(strstr(output,"SELECTED_PARENT_MAP version=1 parent=9 child=7 role=0 handle=1 installation=3 index=0 result=0 revision=1 effective=900"));
+#endif
     assert(strstr(output,"PLAN_MAP version=1 parent=9 child=7 role=0 handle=1 installation=3 anchor=48820 group=80 reservation=5750 map=05"));
     assert(strstr(output,"FIRST_MAP_BIND version=1 parent=9 child=7 role=0 handle=1 installation=3 valid=1 bound_parent=9 acb=0 head=1 revision=1 effective=900 begin=999 begin_fine=20"));
     assert(strstr(output,"FIRST_EVENT_MAP version=1") && strstr(output,"STARTUP_EVENT_MAP version=1") && strstr(output,"CURRENT_MAP version=1"));
     assert(strstr(output,"local=1000 local_fine=145 begin=999 begin_fine=20") && strstr(output,"selected=03000000000000000000 live=03000000000000000000 irq=0"));
-#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
     used=0;output[0]=0;++c.wire.instant;c.plan.config.sed_map[0]=9;c.plan.config.reservation_ticks=47;
     assert(audio_channel_map_report(&c)==AUDIO_OK);
     assert(strstr(output,"PLAN_MAP version=1 parent=9 child=7 role=0 handle=1 installation=3 anchor=48820 group=80 reservation=5750 map=05"));

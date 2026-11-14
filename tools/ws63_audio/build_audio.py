@@ -1496,7 +1496,8 @@ def main():
     (out/'linked.asm').write_text(disassembly)
     if a.iob_update_empty or a.iob_media_update:
         from update_install_evidence import linked as linked_update_install
-        (out/'update-install-link-audit.json').write_text(json.dumps(linked_update_install(disassembly,media=a.iob_media_update),indent=2)+'\n')
+        (out/'update-install-link-audit.json').write_text(json.dumps(linked_update_install(disassembly,
+            media=a.iob_media_update,selected_parent=a.iob_media_update),indent=2)+'\n')
     if a.pcm_session and not a.peer_discovery:
         pool=1440 if a.pcm_1440_pool else 640
         marker=f'pcm_pool_max_sdu={pool}'.encode()
@@ -1764,6 +1765,7 @@ def main():
         'service_channel_clock_retry_version':1 if a.service_channel else 0,
         'service_channel_open_admission_version':1 if a.service_channel else 0,
         'service_channel_first_parent_version':1 if a.service_channel else 0,
+        'service_channel_selected_parent_version':int(a.iob_media_update),
         'service_channel_initial_map_version':1 if a.service_channel else 0,
         'pcm_retired_report_version':(3 if a.pcm_baseline_journal else 2) if a.pcm_session and not a.pcm_cold_control else 0,
         'pcm_baseline_journal_version':1 if a.pcm_baseline_journal else 0,

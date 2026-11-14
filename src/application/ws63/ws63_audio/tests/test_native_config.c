@@ -413,12 +413,20 @@ static void map_trace_boundaries(void)
         memset(selected.sed_map,0xff,10);selected.sed_map[0]=(uint8_t)(0x80u|n);selected.sed_map[9]=15;
         wr32(info,(expected_begin+1u)&AUDIO_RADIO_MASK);wr16(info+10,20);
         wr16(info+8,(uint16_t)(n*environments[task][49]));in_irq=1;
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+        witness_result=n==2?AUDIO_E_STALE:AUDIO_OK;
+#endif
         assert(evt_task_gle_iob_start_cbk(&task,info)==0);
         assert(ws63_native_iob_map_trace_read(task,9,0,0,&h,&row)==AUDIO_E_CONTEXT);
         in_irq=0;
     }
     assert(ws63_native_iob_map_trace_read(task,9,0,0,&h,&row)==AUDIO_OK);
-    assert(witness_calls==1 && ws63_native_iob_first_parent_read(task,9,&h,&first)==AUDIO_OK &&
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+    assert(witness_calls==9); /* first +8 bounded changes, not every event */
+#else
+    assert(witness_calls==1);
+#endif
+    assert(ws63_native_iob_first_parent_read(task,9,&h,&first)==AUDIO_OK &&
         first.captured && first.result==AUDIO_OK && first.snapshot.revision==1 && first.transition.revision==1);
     ws63_iob_first_parent accepted=first;
     in_irq=1;assert(ws63_native_iob_first_parent_read(task,9,&h,&first)==AUDIO_E_CONTEXT);in_irq=0;
@@ -431,11 +439,34 @@ static void map_trace_boundaries(void)
     assert(ws63_native_iob_map_trace_read(task,9,WS63_IOB_MAP_BEFORE_CHANGE,7,&h,&row)==AUDIO_OK && row.ordinal==8);
     assert(ws63_native_iob_map_trace_read(task,9,WS63_IOB_MAP_CHANGE,7,&h,&row)==AUDIO_OK && row.ordinal==9);
     uint32_t installation=h.installation;
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+    ws63_iob_first_parent selected_proof=first_canary;
+    assert(ws63_native_iob_selected_parent_read(task,9,installation,0,&h,&selected_proof)==AUDIO_OK &&
+        selected_proof.captured && selected_proof.result==AUDIO_OK && selected_proof.snapshot.revision==2);
+    assert(ws63_native_iob_selected_parent_read(task,9,installation,1,&h,&selected_proof)==AUDIO_OK &&
+        selected_proof.captured && selected_proof.result==AUDIO_E_STALE && !selected_proof.snapshot.revision);
+    selected_proof=first_canary;
+    assert(ws63_native_iob_selected_parent_read(task,10,installation,0,&h,&selected_proof)==AUDIO_E_STATE &&
+        !memcmp(&selected_proof,&first_canary,sizeof(selected_proof)));
+    assert(ws63_native_iob_selected_parent_read(task,9,installation+1u,0,&h,&selected_proof)==AUDIO_E_STALE &&
+        !memcmp(&selected_proof,&first_canary,sizeof(selected_proof)));
+    in_irq=1;
+    assert(ws63_native_iob_selected_parent_read(task,9,installation,0,&h,&selected_proof)==AUDIO_E_CONTEXT &&
+        !memcmp(&selected_proof,&first_canary,sizeof(selected_proof)));in_irq=0;
+    assert(ws63_native_iob_selected_parent_read(task,9,installation,8,&h,&selected_proof)==AUDIO_E_ARGUMENT);
+#else
+    assert(ws63_native_iob_selected_parent_read(task,9,installation,0,&h,&first)==AUDIO_E_UNSUPPORTED &&
+        !memcmp(&first,&accepted,sizeof(first)));
+#endif
     stop(task);assert(ws63_native_iob_map_trace_read(task,9,0,0,&h,&row)==AUDIO_OK && row.ordinal==12);
     assert(ws63_native_iob_first_parent_read(task,9,&h,&first)==AUDIO_OK && !memcmp(&first,&accepted,sizeof(first)));
     reset();assert(ws63_native_iob_start_configured(input,&requested,&build)==AUDIO_OK);
     assert(ws63_native_iob_map_trace_read(build.handle,9,0,0,&h,NULL)==AUDIO_OK && h.installation!=installation && !h.changes && !h.used);
     assert(ws63_native_iob_map_trace_read(build.handle,9,0,0,&h,&row)==AUDIO_E_ARGUMENT);
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+    assert(ws63_native_iob_selected_parent_read(build.handle,9,installation,0,&h,&selected_proof)==AUDIO_E_STALE);
+    assert(ws63_native_iob_selected_parent_read(build.handle,9,h.installation,0,&h,&selected_proof)==AUDIO_E_BUSY);
+#endif
     first=first_canary;assert(ws63_native_iob_first_parent_read(build.handle,9,&h,&first)==AUDIO_E_BUSY &&
         !memcmp(&first,&first_canary,sizeof(first)));
     stop(build.handle);expected_begin=999;expected_fine=20;

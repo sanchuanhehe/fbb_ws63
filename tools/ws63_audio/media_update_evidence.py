@@ -64,7 +64,12 @@ def campaign(path):
             type(m.get('iob_media_update_phase_version')) is not int or m.get('iob_media_update_phase_version')!=1 or
             type(m.get('iob_update_empty_phase_version')) is not int or m.get('iob_update_empty_phase_version')!=0 or
             m.get('pcm_session_audit') is not True):raise ValueError('explicit verified running-media update builds required')
-        linked((build/'linked.asm').read_text(),media=True)
+        version=m.get('service_channel_selected_parent_version',0)
+        if (type(version) is not int or version not in (0,1) or
+            type(expected.get('service_channel_selected_parent_version',0)) is not int or
+            expected.get('service_channel_selected_parent_version',0)!=version):
+            raise ValueError('typed matching selected-parent witness version required')
+        linked((build/'linked.asm').read_text(),media=True,selected_parent=bool(version))
         data,proof=selected_uart(path,serial,expected);selection[serial]=proof
         if (proof['uart_sha256']!=maps['inputs'][serial]['raw_sha256'] or
             hashlib.sha256(data).hexdigest()!=maps['inputs'][serial]['selected_sha256']):raise ValueError('UART changed between reviews')

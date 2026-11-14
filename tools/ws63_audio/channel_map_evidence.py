@@ -14,6 +14,7 @@ EVENT='version parent child role handle installation sample ordinal local local_
 BIND='version parent child role handle installation valid bound_parent acb head revision effective begin begin_fine remote remote_fine span ref age'.split()
 PARENT_HEADER='version parent child role handle installation result latest count truncated'.split()
 PARENT_ROW='version parent child role handle installation result revision effective queued refreshed pre applied acked late failed approved settled'.split()
+SELECTED_PARENT_ROW=PARENT_ROW[:6]+['index']+PARENT_ROW[6:]
 IDENTITY='parent child role handle installation'.split()
 ARBITER='version parent child role handle installation result generation scope procedure serial held ended deferred restores fault started_us deadline_us released_us irq'.split()
 ENTRY='version parent child role handle installation generation scope serial calls held_calls irq_calls other_owner existing unavailable map_queued_held parent_table parent_state owner_tid caller_tid first_held_tid reason first_reason saturated irq'.split()
@@ -187,6 +188,56 @@ def first_parent_evidence(expected,rows,shape_ok,identity,parent,history,first,e
             merged[e['revision']]['approved']==merged[e['revision']]['settled']==1 and
             native_sed_map(bytes.fromhex(merged[e['revision']]['new'])).hex()==e['selected']==e['live'] for e in events))
     return bool(valid),union
+
+
+def selected_parent_evidence(expected,rows,shape_ok,identity,parent,history,pinned,changes,events):
+    """New MEDIA-only version, not a repair of legacy capture history.
+
+    Retain actual selection witnesses plus first-event pin and working tail.
+    Require a complete contiguous union, approved/settled selected revisions,
+    matching readbacks and the entire event reservation between transitions.
+    The8 change cap is unchanged; missing/overflow remains FAIL elsewhere.
+    """
+    version=expected.get('service_channel_selected_parent_version',0)
+    if type(version) is not int or version not in (0,1) or not shape_ok:return False,history
+    if not version:return not rows,history
+    if (type(expected.get('iob_media_update_phase_version')) is not int or expected['iob_media_update_phase_version']!=1 or
+        type(expected.get('service_channel_first_parent_version')) is not int or expected['service_channel_first_parent_version']!=1 or
+        expected.get('service_channel_map_binding_version')!=1 or len(pinned)!=1 or not events or
+        not 0<=len(rows)==len(changes)<=8):return False,history
+    from analyze_control import native_sed_map
+    first=events[0];pin=pinned[0]
+    if (pin['revision']!=first['revision'] or pin['effective']!=first['effective'] or
+        [r['index'] for r in rows]!=list(range(len(rows))) or
+        parent['result']!=0 or not 0<parent['count']==len(history)<=4 or
+        parent['count']!=min(parent['latest'],4) or parent['truncated']!=int(parent['latest']>4) or
+        [r['revision'] for r in history]!=list(range(parent['latest']-parent['count']+1,parent['latest']+1))):return False,history
+    def protocol(s):
+        raw=bytes.fromhex(s)
+        return not(raw[0]&1 or raw[2]&0x40 or raw[9]&0xc0) and int.from_bytes(raw,'little').bit_count()>=2
+    merged={}
+    for r in pinned+rows+history:
+        if (r['version']!=1 or any(r[k]!=identity[k] for k in IDENTITY) or r['result']!=0 or r['failed']!=0 or
+            r['approved'] not in (0,1) or r['settled'] not in (0,1) or not protocol(r['old']) or not protocol(r['new'])):return False,history
+        prior=merged.get(r['revision'])
+        if prior and any(r[k]!=prior[k] for k in ('effective','old','new','approved','settled')):return False,history
+        merged[r['revision']]=r
+    union=sorted(merged.values(),key=lambda r:r['revision'])
+    if (not 0<len(union)==parent['latest']<=13 or [r['revision'] for r in union]!=list(range(1,parent['latest']+1)) or
+        any(r['approved']!=1 or r['settled']!=1 for r in union[:-1]) or
+        any(a['new']!=b['old'] or _delta(b['effective'],a['effective'])<=0 for a,b in zip(union,union[1:]))):return False,union
+    for proof,event in zip(rows,changes):
+        if (proof['revision']!=event['revision'] or proof['effective']!=event['effective'] or
+            proof['approved']!=1 or proof['settled']!=1):return False,union
+    for event in events:
+        proof=merged.get(event['revision'])
+        if not proof:return False,union
+        start=_delta(event['remote'],proof['effective'])*125+event['remote_fine']
+        next_proof=merged.get(proof['revision']+1)
+        if (proof['effective']!=event['effective'] or proof['approved']!=1 or proof['settled']!=1 or start<0 or
+            native_sed_map(bytes.fromhex(proof['new'])).hex()!=event['selected'] or event['selected']!=event['live'] or
+            next_proof and start+event['span']>_delta(next_proof['effective'],proof['effective'])*125):return False,union
+    return True,union
 
 
 def clock_retry(data,expected,identity):
@@ -364,6 +415,7 @@ def board(data,expected):
     ph,phvalid=_rows(data,'CHANNEL_PARENT_MAP_SCOPE',PARENT_HEADER)
     pr,prvalid=_rows(data,'PARENT_MAP_TRANSITION',PARENT_ROW,(('old',20),('new',20)))
     pinned,pinvalid=_rows(data,'FIRST_PARENT_MAP',PARENT_ROW,(('old',20),('new',20)))
+    selected,svalid=_rows(data,'SELECTED_PARENT_MAP',SELECTED_PARENT_ROW,(('old',20),('new',20)))
     parse_ok &= phvalid and prvalid
     bound,bvalid=_rows(data,'FIRST_MAP_BIND',BIND,(('map',20),))
     parse_ok &= bvalid
@@ -451,6 +503,15 @@ def board(data,expected):
             checks['parent_history_complete_at_retirement']=checks['first_parent_witness']
             result['parent_history_semantics']='declared first-event witness plus unchanged working tail; complete contiguous union required'
             result['parent_transitions']=evidence_transitions
+    if 'service_channel_selected_parent_version' in expected or selected or not svalid:
+        ok,selected_union=selected_parent_evidence(expected,selected,svalid and pinvalid,h,parent,pr,pinned,changes,all_rows)
+        result['selected_parent_witnesses']=selected
+        checks['selected_parent_witness']=ok
+        if type(expected.get('service_channel_selected_parent_version')) is int and expected['service_channel_selected_parent_version']==1:
+            result['first_parent_without_selected_witness']=checks.get('first_parent_witness',False)
+            checks['first_parent_witness']=checks['parent_history_complete_at_retirement']=ok
+            evidence_transitions=selected_union;result['parent_transitions']=selected_union
+            result['parent_history_semantics']='declared actual selected-map witnesses plus first pin and working tail; complete contiguous union and full event spans required'
     checks['first_map_binding']=(type(binding) is int and binding in (0,1) and (not bound if binding==0 else len(bound)==1))
     if binding==1 and len(bound)==1:
         lease=bound[0]
@@ -576,7 +637,7 @@ def matrix(receipts,per_role=10,observer_reviews=()):
                 flash_ok &= (all(type(v) is int and v==0 for v in (f['exit'],fm['flash_exit'],fm['reset_exit'])) and fm.get('timed_out',False) is False and
                     fm['serial']==sn and fm['entry']=='ws63-audio' and digest==f['image']==fm['image_sha256']==manifest['files']['ws63-audio-sign.bin']['sha256'])
                 flash_ok &= (type(e['node']) is int and type(manifest['control_node']) is int and e['node']==manifest['control_node'] and
-                    all(type(e.get(k,0)) is type(manifest.get(k,0)) and e.get(k,0)==manifest.get(k,0) for k in ('pcm_session_audit','service_channel_audit','service_channel_live_map_version','service_channel_map_binding_version','service_channel_clock_retry_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_initial_map_version','pcm_retired_report_version','acquisition_normalization_version','native_rx_drain_version')))
+                    all(type(e.get(k,0)) is type(manifest.get(k,0)) and e.get(k,0)==manifest.get(k,0) for k in ('pcm_session_audit','service_channel_audit','service_channel_live_map_version','service_channel_map_binding_version','service_channel_clock_retry_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','pcm_retired_report_version','acquisition_normalization_version','native_rx_drain_version')))
                 role=boards[sn]['header']['role'] if boards[sn]['header'] else None
                 if role in (0,1):images[str(role)]=digest
                 input_hashes[sn]=dict(uart=x['inputs'][sn]['raw_sha256'],selected=x['inputs'][sn]['selected_sha256'],

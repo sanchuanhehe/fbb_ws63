@@ -348,6 +348,13 @@ typedef struct {
     uint8_t captured;
 } ws63_iob_first_parent;
 audio_result ws63_native_iob_first_parent_read(uint16_t,uint32_t,ws63_iob_map_trace *,ws63_iob_first_parent *);
+/* MEDIA-only observation: one witness for each kept CHANGE row, captured at
+ * that actual selection, before the working parent history can age it out.
+ * Uses the existing8-change capacity/overflow. Installation is mandatory;
+ * task getter leaves outputs unchanged on error, including absent/evicted
+ * rows, wrong owner or IRQ context. No admission or resource authority. */
+audio_result ws63_native_iob_selected_parent_read(uint16_t,uint32_t,uint32_t,unsigned,
+    ws63_iob_map_trace *,ws63_iob_first_parent *);
 /* Bounded phase evidence only. Never changes scheduling or trusts an errored
  * RX timestamp. First4 descriptors then every32nd, at most16 records per owner.
  * Task reads one row at a time; no large shared-Host stack snapshot.

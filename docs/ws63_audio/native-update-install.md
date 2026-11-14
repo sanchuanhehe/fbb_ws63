@@ -1396,3 +1396,63 @@ artifacts/ws63-audio/media-phase-hardware-review-20261114-r1/summary.json/index.
 端到端时延。软件536/537模型、9SDK/364同源仅ac7软件结果。本轮未覆盖MEDIA角色
 交换、全参数/AUTO、STOP故障/慢sink、恢复、安全负例、历史持久化、第三方/全
 普通SLE、99.9%及1h/24h/耐久。goal保持ACTIVE而非完成或暂停。
+
+
+## 实际选图witness补齐（2026-11-14，软件阶段；实板待复验）
+
+基准57967493，开始核对无活动硬件/构建、原有无关改动保留。ac7首轮FAIL与所有
+UART/原判据不改。不是重做16b2c50d范围契约；当前goal仍为单对单无压缩PCM，
+高stereo5ms双向加密/AUTO及M0～M5继续未完成。
+
+仅MEDIA opt-in：每次actual native START选择不同revision/effective/map、通过原
+map admission/readback-before-program检查后，立即用已有LLCP map_witness复制
+snapshot+transition到原8个change记录对应的固定槽。首次仍用原独立first witness。
+每个proof112B，2个owner×8槽1792B，加退休任务工作区112B，共1904B；不增加
+工作timeline4项、PCM队列/credit，不改变map选择、wire、无线时隙、播放/缓存/r1
+或2ms门槛。witness失败只记录真实result，不拿当前寄存器重建，也不改变协议
+结果；第9次以后沿原change overflow继续明确FAIL。不是小时级完整记录方案。
+
+新selected_parent_read要求handle/generation/installation/index，禁止IRQ输出/读出，
+错误不修改调用方对象，退休后保留至slot重用。记录与实际change index关联，
+包括原有parent/child/role/installation和event的remote/span。任务序列化的既有退休
+出口打印SELECTED_PARENT_MAP；不在ISR printk或执行应用逻辑。ISR仅已有IRQ锁内
+做bounded4+4历史查找/元数据复制，没有新任务/等待；其WCET仍未证明。
+
+显式manifest/capture service_channel_selected_parent_version=1仅MEDIA，其他0。
+旧first-parent及完整历史判据原样保留。新读者先保存旧判据结果，再要求first pin+
+每个actual change proof+4项工作尾部构成完整连续revision1..latest，重复部分的
+instant/old/new/approved/settled必须一致。每个实际选中revision必须批准且settled，
+与相同event的selected/live读回吻合，完整half-open span处于该生效点及下一切换
+点之间。每条记录的typed版本/身份/编号/顺序/shape/结果均检查，缺失或overflow
+不自动降级。旧ac7没有该版本和记录，依然FAIL，不能追认其缺失transition。
+
+最终ASan+UBSan模型640B538/538、1440B539/539、928工具通过。定向生产源模型
+覆盖实际capture/保持/error/8项overflow/错误代次或安装/IRQ/slot重用，退休任务
+输出；Python覆盖两角色、缺记录/重复/冲突/未批准/未settled、错误生效时刻、
+完整span边界和30bit回绕，整板日志shape与声明必须一致。边界native/ROM/map
+供应仍是模型，不是实板结果。
+
+9SDK/364组件输入一致并通过，actual MEDIA两个ELF再次独立审计：真实START调用
+map_witness、retired map_report→selected_parent_report→任务getter及原生产IRQ
+wrapper；只按实际指令，不认字符串/decoy。首版新审计误以为直接调用osal_irq_*
+而拒绝实际__wrap_osal_irq_*，已按真实生产wrapper纠正，原诊断保留。SDK构建
+中旧审计结果不覆盖，另存独立selected-parent-link-r1.json。不是硬件执行证明。
+
+静态MEDIA SRAM输入181329/RW181301B、非SRAM代码只读290229B，相对ac7增加
+1904B元数据/800B代码只读；timed167625/167597/250397B、EMPTY102182/102154/
+167617B不变。所选OPEN仍2880/2848B；非整机RAM/动态/栈/EM预算。实际ELF自身帧：
+START208、map_witness64、getter48、retired输出192B，与真实compiler .su一致，
+不是嵌套/IRQ/ROM/context峰值。共享Host8KiB/7KiB工程余量不变，本新路径尚无实板。
+
+7默认回归烧录bin/sign/pkg及allocated ELF段/执行布局完全相同，但ELF PT_LOAD
+bytes严格比较仍不同；equivalent=false保留，不借旧硬件覆盖新source路径。新
+MEDIA只完成软件，不宣称已补齐实板证据。模型、SDK、raw开发失败、审计、SHA和
+不可变文档副本见artifacts/ws63-audio/selected-parent-software-20261114-r1，source
+commit及9固件hash另以release-binding关联。构建/主机测试本身不操作设备。
+
+重现沿用test_host.py NEW --sanitize --temporary-build（1440加--pool-1440），
+unittest discover及build_audio.py --iob-media-update原argv（见builds receipt）。
+新增观察读者同原channel_map_evidence/media_update_evidence命令，不烧录/复位。
+下一封存软件后先复核新MEDIA首轮，证据完整及实际资源退休后再交换角色；不因
+本步修复放宽真实交付/消费、丢帧/补零/Host迟到、TX UNCONFIRMED或校准时延门槛。
+STOP故障/取消/恢复、安全、发现历史持久化、普通SLE、第三方、长测及高目标继续。

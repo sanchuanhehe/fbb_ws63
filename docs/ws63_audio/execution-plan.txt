@@ -1,3 +1,18 @@
+2026-11-14 MEDIA实际选图witness软件（goal ACTIVE，实板未通过）
+基准57967493，保留ac7首轮全部FAIL。MEDIA在实际选中changed map时复制既有LLCP
+witness，与原8个change槽绑定；固定新增1904B元数据，无新PCM池/credit/工作timeline。
+新typed selected-parent版本仅MEDIA；严格合并first+各实际change+工作tail，要求
+连续revision、批准/生效、真实selected/live、完整reservation边界；缺记录/overflow
+继续FAIL，旧版本不追认。只退休后任务输出，ISR仅bounded复制、不printk/应用。
+538/539双池ASan+UBSan模型、928工具、9SDK/364同源输入通过。新MEDIA静态SRAM
+181329/RW181301B、代码只读290229B；START208/getter48/witness64/report192B自身
+帧非整体峰值。默认7个bin/sign/pkg及allocated ELF布局相同，PT_LOAD严格不等价
+保留；旧实板不升级为本新路径通过。selected-parent-software-20261114-r1保存
+软件及开发失败/审计/固件SHA，native-update-install.md记依据与限制。
+下一安全边界运行新MEDIA判别，完整证据/退休前不盲目换角色；缓存/r1/2ms/时隙
+不变。scope16b2c50d、STOP负面/恢复、安全/发现历史/正常全参数/AUTO及高目标、
+M0～M5仍未完成；本步不是通用能力发布或完成声明。
+
 2026-11-14 ac7同源回归与首轮运行媒体phase实板（goal ACTIVE，原FAIL保留）
 固件源码ac7f96e62，范围契约16b2c50d未改变。开始核对无活动实验，仅原有无关修改；
 4轮EMPTY/所选320B、两G/T角色专项生命周期/STOP尾帧/退休检查通过，原control

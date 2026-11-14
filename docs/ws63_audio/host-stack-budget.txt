@@ -1,3 +1,10 @@
+2026-11-14 selected-parent软件：MEDIA固定元数据增1904B(2×8×112原生proof+
+112退休task工作区)，SRAM输入181329/RW181301B、非SRAM代码只读290229B；默认
+timed/EMPTY分账不变。新增getter48/retired输出192，实际START208/LLCP witness64B
+自身帧(.su与ELF一致)，并非最大嵌套/IRQ/ROM/context界。8KiB/7KiB工程门槛保留，
+本新MEDIA分支未实板，不移用ac7的3464B作新路径通过。原始失败/未知边界保留。
+538/539主机模型、928工具及9SDK/364同源输入；详native-update-install.md。
+
 2026-11-14 ac7新实板有限水位：4轮默认EMPTY/所选320B回归无栈overflow，所选PCM
 四板端最高3400/8192B；首轮MEDIA G301/T305含2笔实际更新最高3464/8192B、overflow0。
 7KiB阶段工程余量检查满足，不是IRQ/ROM/context/安全/异常完整峰值或WCET上界。
