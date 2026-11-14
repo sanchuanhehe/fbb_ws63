@@ -40,6 +40,17 @@ typedef struct {
     audio_iob_wire wire;
     ws63_iob_parent parent;
     ws63_native_iob_start_plan plan;
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+    /* Actual retained initial OPEN plan, distinct from mutable runtime plan.
+     * No full plan duplicate; original first_map proof is preserved separately
+     * by update retirement. Cleared only by commit_open for a new epoch. */
+    struct {
+        audio_iob_wire wire;
+        uint32_t installation;
+        uint16_t reservation_ticks;
+        uint8_t sed_map[10],captured;
+    } initial_plan;
+#endif
     ws63_native_iob_build build;
     ws63_native_iob_observation observation;
     ws63_channel_preflight preflight;

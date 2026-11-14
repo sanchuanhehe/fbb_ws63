@@ -45,6 +45,16 @@ def rejected():
 BINDING=dict(service_channel_audit=True,service_channel_live_map_version=1,service_channel_map_binding_version=1)
 
 class Evidence(unittest.TestCase):
+    def test_current_plan_cannot_replace_initial_open_evidence(self):
+        raw=evidence()
+        current=(f'[AUDIOCTRL] CURRENT_PLAN_MAP version=1 parent=1 child=1 role=0 handle=3 installation=9 '
+                 f'anchor=48821 group=80 reservation=5750 map={OTHER} wire={WIRE} irq=0\n').encode()
+        self.assertEqual(obs(raw)['observation_complete'],obs(raw+current)['observation_complete'])
+        missing=raw.replace(b'[AUDIOCTRL] PLAN_MAP ',b'[AUDIOCTRL] MISSING_PLAN_MAP ')
+        self.assertFalse(obs(missing+current)['observation_complete'])
+        bad=raw.replace(b'[AUDIOCTRL] FIRST_EVENT_MAP ',b'[AUDIOCTRL] MISSING_FIRST_EVENT_MAP ')
+        self.assertFalse(obs(bad+current)['observation_complete'])
+
     def test_publication_clock_retry_evidence_never_supplies_live_map(self):
         from channel_map_evidence import clock_retry
         expected=dict(BINDING,service_channel_clock_retry_version=1)

@@ -142,7 +142,18 @@ static audio_result ws63_native_channel_work(ws63_native_channel *c,uint64_t now
              * and require a new protocol transaction rather than reinstall. */
             return failed(c,r==AUDIO_E_BUSY?AUDIO_E_STATE:r);
         }
-        if(c->build.retained || r==AUDIO_OK) { c->owned=1;c->handle=c->build.handle; }
+        if(c->build.retained || r==AUDIO_OK) {
+            c->owned=1;c->handle=c->build.handle;
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+            /* start_into has completed the real translated/map-bound plan.
+             * No freeze on a pre-publication retry; no live-map substitution. */
+            c->initial_plan.wire=c->wire;
+            c->initial_plan.installation=c->build.map_installation;
+            c->initial_plan.reservation_ticks=c->plan.config.reservation_ticks;
+            memcpy(c->initial_plan.sed_map,c->plan.config.sed_map,10);
+            c->initial_plan.captured=1;
+#endif
+        }
         if(r!=AUDIO_OK)return failed(c,r);
         c->state=WS63_CHANNEL_ACQUIRING;
     }

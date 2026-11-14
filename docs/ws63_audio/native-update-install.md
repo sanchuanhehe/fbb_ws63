@@ -269,3 +269,46 @@ empty_update_evidence.py，完整参数在receipt/result。两个模型命令分
 不改工具判据、不写成完整ELF等价true；仅声明上面明确成立的部署/运行段一致，
 不借旧默认水位或PCM结果证明本隔离新分支。未烧录、未更新硬件FAIL，无0x25/26
 成功安装/PCM/AUTO新验收。首次OPEN/current plan历史身份修复后才安排下一实板。
+
+## 2026-11-14 首次OPEN与运行plan独立留存
+
+接续a1355a9d：原安装成功出口会更新c->wire/plan，旧退休报告随后把新plan输出为
+PLAN_MAP，却配上首次OPEN的FIRST_EVENT_MAP/first_map证明。该静态缺口会混淆
+历史身份，不能靠重命名READY、移动时间目标或放宽初图检查消除。
+
+现在仅隔离EMPTY配置在实际start_into返回成功/retained时，把当时已完成的协商
+wire、plan SED图、reservation及map installation复制到该native channel自己的
+initial_plan。没有完整plan第二副本/共享无保护static，初始快照为196B（ELF
+DWARF）；随commit_open新epoch清零，构造前BUSY/STALE/CLOCK重试不采快照。
+取得真实底层引用后失败仍保存当时构造身份；它不是成功安装/RF/PCM证明。
+
+运行期更新仍依原readback/退休流程修改current wire/plan，并保留原first_map；
+新的初始快照不会被更新、STOP或取消重写。退休/故障报告PLAN_MAP从初始快照读，
+CURRENT_PLAN_MAP另报当前计划；实际live map仍为既有FIRST_EVENT_MAP/CURRENT_MAP
+读回。快照缺失或installation不符直接STALE，不回退到当前plan。版本1 PLAN_MAP
+原“首次OPEN计划”含义及原wire/首事件/span/readback门槛不变，不把计划当实装。
+
+主机新增两模型：实际native channel经历ready→计划变更→关闭→新epoch、构造前
+BUSY以及retained失败；实际report在当前wire/map变化后输出原初图及独立当前图，
+缺快照/错安装不输出首事件。既有模型继续覆盖取消/迟到/资源退休。Python增加
+反例保证CURRENT_PLAN_MAP不能补齐缺失PLAN_MAP或首事件，原FAIL不自动通过。
+
+初版新report target漏声明IOB_PARAMETERS，被编译保护拒绝，未执行的测试如实
+保留；补齐模型的真实labels/LLCP配置。初版通用指针重构还改变了默认部署包，
+虽两模型通过也不算兼容通过：initial-plan-equivalence-20261114-r1的false全部
+保留；随后把新增报告逻辑放回编译开关内，默认实现/部署包恢复。修正后模型与
+四SDK分别以-r2保存，不用第一版结果冒充最终来源。
+
+完整软件证据及源码commit/固件SHA/全部命令见
+artifacts/ws63-audio/initial-plan-software-20261114-r2/{review,index,verification,
+release-binding}.json。当前无新硬件完成结论。下一只在故障退休已确认、没有其他
+活动实验时用同源候选做一次正常空ISO更新判别；保留G BUSY/T STALE，先核查新
+检查点/等待及安全退休，再决定修复。不能把该隔离phase实验当流中全参数、PCM
+或AUTO，全部M0～M5/高带宽低时延/安全/恢复/长测原边界继续。
+
+该历史身份候选最终524/524默认与525/525真实1440B ASan+UBSan模型、904工具和四
+SDK（默认空ISO/启用更新各两板）通过，355同源输入。两默认空ISO的部署包/ALLOC
+执行布局已恢复与a135一致，严格完整ELF仍false；没有为其他默认入口补写本阶段
+构建结果或重复原硬件验证。新启用分支尚未实板，源码提交在release-binding。
+静态音频SRAM99798B/RW99770B，较a135增加200B；非SRAM代码/只读160735B，所选
+OPEN路径2848B，仍非全栈峰值/整机RAM或ISR开销界。没有稳态堆申请或新的媒体池。

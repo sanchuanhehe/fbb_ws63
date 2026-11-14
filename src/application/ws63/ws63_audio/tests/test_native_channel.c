@@ -63,7 +63,7 @@ audio_result ws63_native_iob_start_into(const audio_iob_wire *w,const ws63_iob_p
     if(translated!=AUDIO_OK){*out=(ws63_native_iob_build){.handle=UINT16_MAX};return translated;}
     assert(w->first_sdu==320 && p->acb==1);++starts;
     *out=(ws63_native_iob_build){.handle=3,.generation=11,.admission=start_result,.retained=(uint8_t)retain,.crypto_consumed=(uint8_t)crypto_consumed,
-        .publication=publication,.installed=(uint8_t)installed,.scheduler_called=(uint8_t)scheduled,.native_status=native_status,
+        .map_installation=4,.publication=publication,.installed=(uint8_t)installed,.scheduler_called=(uint8_t)scheduled,.native_status=native_status,
         .precheck={.result=construction_precheck}};
     if(construction_time<0)now-=(uint64_t)-construction_time;else now+=(uint64_t)construction_time;
     if(precheck_mapping_change)out->precheck=(ws63_iob_reference_precheck){.result=AUDIO_E_STALE,
@@ -167,8 +167,28 @@ static void configured_resource_wait_cases(void)
     reset(&c);open_ready(&c);live=0;reap_result=AUDIO_E_STALE;
     assert(ws63_native_channel_poll(&c)==AUDIO_E_STALE && c.owned && !c.native_retired && !unbinds);
 }
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+static void initial_plan_history(void)
+{
+    ws63_native_channel c;reset(&c);wire.instant=80;open_ready(&c);
+    assert(c.initial_plan.captured && c.initial_plan.installation==4 && c.initial_plan.wire.instant==80);
+    c.wire.instant=160;c.plan.config.sed_map[0]=0x3e;c.plan.config.reservation_ticks=50;
+    assert(ws63_native_channel_poll(&c)==AUDIO_OK);
+    assert(c.initial_plan.wire.instant==80 && !c.initial_plan.sed_map[0] && !c.initial_plan.reservation_ticks);
+    assert(ws63_native_channel_close(&c,1,0x16,1)==AUDIO_OK);live=0;
+    assert(ws63_native_channel_poll(&c)==AUDIO_OK && c.state==WS63_CHANNEL_CLOSED && c.initial_plan.captured);
+    assert(ws63_native_channel_open(&c,2,&wire,&parent)==AUDIO_OK && !c.initial_plan.captured);
+    start_result=AUDIO_E_BUSY;assert(ws63_native_channel_poll(&c)==AUDIO_E_BUSY && !c.initial_plan.captured);
+    start_result=AUDIO_E_DATA;retain=1;
+    assert(ws63_native_channel_poll(&c)==AUDIO_E_DATA && c.initial_plan.captured && c.initial_plan.installation==4);
+    wire.instant=0; /* restore the deliberately minimal native-boundary fixture */
+}
+#endif
 int main(void)
 {
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+    initial_plan_history();
+#endif
     configured_resource_wait_cases();
     clock_retry_cases();
     ws63_native_channel c;reset(&c);

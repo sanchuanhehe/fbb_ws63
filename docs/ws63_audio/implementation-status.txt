@@ -760,3 +760,10 @@ schedule_read可返回BUSY”的候选推断：该函数无BUSY出口，隐藏�
 update-wait-software-20261114-r2；r1误名1440实际640已纠正并保留。静态组件SRAM
 +1008B、OPEN2848B非峰值；八默认部署包/ALLOC布局相同但完整ELF严格false保留，
 新隔离分支未烧录。源码commit以软件release-binding为准，不等于硬件安装通过。
+
+a135后另修首次OPEN历史身份：EMPTY在真实start_into成功/retained后留存196B
+初始wire/plan图/预留/installation，运行期更新不覆盖；新epoch清除。PLAN_MAP
+仍是初始，CURRENT_PLAN_MAP另报当前计划，live SED仍独立读回；缺快照/错安装
+不得回退或放宽原首事件检查。两新模型和Python反例验证，最终软件/构建/哈希见
+initial-plan-software-20261114-r2。首版模型编译缺flag及默认包变动false均保留，
+修正默认实现后另存r2；尚未新增硬件安装/PCM/AUTO通过，goal保持ACTIVE。

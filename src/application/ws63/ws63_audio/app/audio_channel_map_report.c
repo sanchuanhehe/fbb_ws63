@@ -150,10 +150,24 @@ static audio_result map_report(const ws63_native_channel *c,int historical,const
         arb.map_queued_held,arb.request_event,arb.request_destination,arb.parent_table,arb.parent_state,arb.owner_tid,arb.caller_tid,
         arb.first_held_tid,arb.last_reason,arb.first_held_reason,arb.saturated);
     uint8_t wire[56];size_t n=0;char plan[21],encoded[113];
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+    if(!c->initial_plan.captured || c->initial_plan.installation!=h.installation)return AUDIO_E_STALE;
+    const audio_iob_wire *initial=&c->initial_plan.wire;
+    r=audio_iob_wire_encode(AUDIO_IOB_ESTABLISH,initial,wire,sizeof(wire),&n);
+    if(r!=AUDIO_OK || n!=56)return AUDIO_E_DATA;
+    hex(c->initial_plan.sed_map,10,plan);hex(wire,56,encoded);
+    osal_printk("[AUDIOCTRL] PLAN_MAP version=1 parent=%u child=%u role=%u handle=%u installation=%u anchor=%u group=%u reservation=%u map=%s wire=%s irq=0\r\n",
+        c->generation,c->epoch,c->parent.reference.role,c->handle,h.installation,initial->instant,
+        initial->group_interval,(unsigned)c->initial_plan.reservation_ticks*125u,plan,encoded);
+#endif
     r=audio_iob_wire_encode(AUDIO_IOB_ESTABLISH,&c->wire,wire,sizeof(wire),&n);
     if(r!=AUDIO_OK || n!=56)return AUDIO_E_DATA;
     hex(c->plan.config.sed_map,10,plan);hex(wire,56,encoded);
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+    osal_printk("[AUDIOCTRL] CURRENT_PLAN_MAP version=1 parent=%u child=%u role=%u handle=%u installation=%u anchor=%u group=%u reservation=%u map=%s wire=%s irq=0\r\n",
+#else
     osal_printk("[AUDIOCTRL] PLAN_MAP version=1 parent=%u child=%u role=%u handle=%u installation=%u anchor=%u group=%u reservation=%u map=%s wire=%s irq=0\r\n",
+#endif
         c->generation,c->epoch,c->parent.reference.role,c->handle,h.installation,c->wire.instant,
         c->wire.group_interval,(unsigned)c->plan.config.reservation_ticks*125u,plan,encoded);
     const ws63_first_map *f=&c->plan.config.first_map;char bound_map[21];hex(f->sed_map,10,bound_map);

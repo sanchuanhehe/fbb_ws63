@@ -3821,7 +3821,7 @@ map/EEQ/安全退休及最终credit2闭合，不等于尾帧/无线质量/M5通�
 STOP播放机会等待原因仍未知，优先补判别；不改缓存/r1/2ms/credit/无线参数。
 
 更新安装排障接续（a07后）：先以有界Host等待/START/guard检查点定位真实BUSY与
-T quiet延后；不调lead/cache/r1/2ms/credit/时隙。随后独立保留首次OPEN plan并
-区分current plan，避免成功更新反而污染原首事件验收。新等待观测不是AUTO或
+T quiet延后；不调lead/cache/r1/2ms/credit/时隙。首次OPEN plan独立留存/区分current plan的软件修复已接续，详
+native-update-install.md及initial-plan-software-20261114-r2；仍待真实更新验证。新等待观测不是AUTO或
 安装通过；未取得真实两角色安装/退休及PCM证据的边界继续未完成，范围16b2c50d
 不变，STOP尾调度优先项和标准发现/配对历史等不因该诊断删除。

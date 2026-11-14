@@ -5244,3 +5244,9 @@ rows make the new diagnostic observation incomplete. Original installation
 checks and legacy UART remain independently reported; adding diagnostics never
 makes a failed installation pass. Guard checkpoints are internal policy, not
 Controller bit definitions. Source enum/version details: native-update-install.md.
+
+Opt-in update firmware retains the real initial OPEN wire/plan snapshot on its
+native channel owner. PLAN_MAP stays initial; CURRENT_PLAN_MAP is a distinct
+runtime PLAN snapshot, not actual live SED readback (CURRENT_MAP is the latter).
+The existing anchored first-map analyzer does not substitute CURRENT_PLAN_MAP
+for missing/wrong initial evidence. Same CLI, no new device/tool dependency.

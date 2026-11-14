@@ -67,6 +67,10 @@ int main(void)
     assert(audio_iob_wire_decode(AUDIO_IOB_ESTABLISH,wire,sizeof(wire),&c.wire)==AUDIO_OK);
     c.plan.config.first_map=(ws63_first_map){.generation=9,.valid=1,.head_revision=1,.revision=1,.instant=900,.local_begin={999,20},.span_us=6000};
     c.plan.config.reservation_ticks=46;c.plan.config.sed_map[0]=5;
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+    c.initial_plan.wire=c.wire;c.initial_plan.installation=3;c.initial_plan.reservation_ticks=46;
+    c.initial_plan.sed_map[0]=5;c.initial_plan.captured=1;
+#endif
     c.clock_retry=(ws63_channel_clock_retry){.count=2,.first_us=100,.last_us=120,.deadline_us=1500,
         .handle=1,.reference=88,.stage=3,.native_status=-1,.result=AUDIO_E_TIMEOUT};
     assert(audio_channel_clock_retry_report(&c)==AUDIO_OK);
@@ -78,6 +82,17 @@ int main(void)
     assert(strstr(output,"FIRST_MAP_BIND version=1 parent=9 child=7 role=0 handle=1 installation=3 valid=1 bound_parent=9 acb=0 head=1 revision=1 effective=900 begin=999 begin_fine=20"));
     assert(strstr(output,"FIRST_EVENT_MAP version=1") && strstr(output,"STARTUP_EVENT_MAP version=1") && strstr(output,"CURRENT_MAP version=1"));
     assert(strstr(output,"local=1000 local_fine=145 begin=999 begin_fine=20") && strstr(output,"selected=03000000000000000000 live=03000000000000000000 irq=0"));
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+    used=0;output[0]=0;++c.wire.instant;c.plan.config.sed_map[0]=9;c.plan.config.reservation_ticks=47;
+    assert(audio_channel_map_report(&c)==AUDIO_OK);
+    assert(strstr(output,"PLAN_MAP version=1 parent=9 child=7 role=0 handle=1 installation=3 anchor=48820 group=80 reservation=5750 map=05"));
+    assert(strstr(output,"CURRENT_PLAN_MAP version=1 parent=9 child=7 role=0 handle=1 installation=3 anchor=48821 group=80 reservation=5875 map=09"));
+    used=0;output[0]=0;c.initial_plan.captured=0;
+    assert(audio_channel_map_report(&c)==AUDIO_E_STALE && !strstr(output,"FIRST_EVENT_MAP "));
+    used=0;output[0]=0;c.initial_plan.captured=1;c.initial_plan.installation=2;
+    assert(audio_channel_map_report(&c)==AUDIO_E_STALE && !strstr(output,"FIRST_EVENT_MAP "));
+    c.initial_plan.installation=3;--c.wire.instant;c.plan.config.sed_map[0]=5;c.plan.config.reservation_ticks=46;
+#endif
     used=0;output[0]=0;c.build.map_installation=2;
     assert(audio_channel_map_report(&c)==AUDIO_E_STALE && !strstr(output,"FIRST_EVENT_MAP "));
     used=0;output[0]=0;c.build.map_installation=3;c.state=WS63_CHANNEL_FAULTED;c.fault=AUDIO_E_STALE;
