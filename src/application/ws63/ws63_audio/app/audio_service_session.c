@@ -2103,6 +2103,16 @@ audio_result audio_service_session_media_quiescent(uint32_t generation)
         phy_report_once();
 #endif
     }
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+    /* FAULTED is deliberately distinct from normal CLOSED. Retain and emit
+     * the update/label failure evidence at this same truly quiet outlet too. */
+    if(reported_fault_retired && ws63_service_update_quiet(&channel)) {
+        (void)ws63_service_update_report(&channel);
+#ifdef WS63_AUDIO_IOB_RETIRED_TRACE
+        (void)ws63_service_channel_parameter_trace_report(&channel);
+#endif
+    }
+#endif
     return AUDIO_OK;
 }
 #ifdef WS63_AUDIO_PCM_1440_SESSION

@@ -36,6 +36,7 @@ def linked(assembly):
             'ws63_native_iob_rx_epoch','ws63_native_iob_rx_drain_end','ws63_native_tx_drain_end'},
         'evt_task_gle_iob_process_rx_desc_isr':{'ws63_native_iob_sync_track'},
         'evt_task_gle_iob_start_cbk':{'audio_sync_watch_event'},
+        'audio_service_session_media_quiescent':{'ws63_service_update_report','ws63_service_channel_parameter_trace_report'},
     }
     checks={name:required<=reachable(name) for name,required in requirements.items()}
     if not all(checks.values()):raise ValueError('empty ISO update instruction routes missing: '+repr(checks))

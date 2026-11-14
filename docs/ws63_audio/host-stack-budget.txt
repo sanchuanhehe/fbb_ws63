@@ -1,3 +1,8 @@
+2026-11-14 update-prefix软件：完整map前缀/冷故障输出候选静态SRAM98590/
+RW98562B、非SRAM代码只读159296B，OPEN2848B非峰值。520/521模型、902工具、十SDK/
+355输入及7628索引通过；八默认完整ELF严格相同复用旧有限水位。新候选未烧录，
+不把后验元数据halt/read当作新IRQ或Host峰值测试。详native-update-install.md。
+
 2026-11-14 空ISO监督接线软件：实际START/CANCEL和合法RX监督只在新EMPTY
 入口补编译，组件SRAM98590/RW98562B不变、非SRAM代码只读159222B，OPEN2848B
 非峰值。520/521模型/902工具/十SDK及7621索引见empty-watch-software-20261114-r1。

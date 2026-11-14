@@ -161,7 +161,9 @@ static audio_result install_target(ws63_iob_update_install *m)
         .tick=(m->view.tick+(uint32_t)ticks)&AUDIO_RADIO_MASK,.fine=m->view.fine,
         .event=(uint16_t)first_new,.deadline_us=m->deadline_us};
     return ws63_native_llcp_first_map(m->select.channel->acb,m->select.generation,
-        (audio_radio_instant){m->request.tick,m->request.fine},
+        /* Match the REAL reservation used by the native START map hook:
+         * START-125us through reservation+125us, including coarse wrap. */
+        (audio_radio_instant){(m->request.tick-1u)&AUDIO_RADIO_MASK,m->request.fine},
         (uint32_t)m->plan.config.reservation_ticks*125u+250u,&m->first);
 }
 static audio_result install_progress(ws63_iob_update_install *m)
@@ -223,6 +225,12 @@ static audio_result install_cancel(void *p,uint32_t revision)
     if(revision!=m->new_revision)r=AUDIO_E_STALE;
     else {
         m->cancelling=1;
+        /* A native fault can invalidate live() before Host readback runs.
+         * Preserve the exact retained status before releasing its lease; a
+         * fault snapshot is not a successful install or a cleanup permission. */
+        if(m->published && m->schedule_held) {
+            (void)ws63_native_iob_period_read(&m->lease,&m->programmed);
+        }
         if(m->published) {
             r=ws63_native_channel_close(m->select.channel,m->select.epoch,0x13,1);
             if(r==AUDIO_E_BUSY)r=AUDIO_OK;

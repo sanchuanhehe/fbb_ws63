@@ -1,3 +1,13 @@
+2026-11-14 实际IND仍FAIL：11ab两端READY/tag0及tag1交换，G收到0x26原生ACK，
+但目标event32最终PERIOD检查BUSY，T quiet cursor33/view36已晚于目标，未verified。
+只读元数据确认两端更新/core/control/资源已故障退休，G UART缺失来自故障输出口。
+保留原FAIL和UNKNOWN，未执行第二笔0x25或交换角色；不能计PCM/AUTO通过。
+新候选统一map预检为原生START-125us完整预留并补退休故障记录，520/521模型、902
+工具、十SDK/355输入和7628文件索引通过，尚未烧录；八默认完整镜像相同复用旧
+六轮兼容。详native-update-install.md、update-prefix-software-20261114-r1。
+下一先取Host/END/原生列表/guard子阶段与map过程证据及保留OPEN历史身份，不先改
+lead/r1/2ms/缓存/credit/时隙。全部范围/高目标/M0～M5继续ACTIVE未完成。
+
 2026-11-14 新空ISO入口首轮OPEN失败保留：门禁要求sync.active，但其事件/RX
 写入仅PCM编译，空ISO不能完成标签。已接真实START/CANCEL及合法RX监督，未删
 门槛/延时期限；520/521模型、902工具、十SDK/355输入及7621文件软件封存通过，

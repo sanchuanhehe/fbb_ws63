@@ -5226,3 +5226,11 @@ configuration; compiled link checks require both producers. A failed original
 OPEN is retained in empty-watch-open-failure-20261114-r1, not native update proof.
 Default eight images remain strictly equal; enabled branches need new hardware
 testing. Build/model tools still do not flash/reset.
+
+The update installer previews the exact native guarded reservation beginning
+one125us tick BEFORE requested START (including wrap), without changing the
+START tuple. Map-prefix boundary models must remain BUSY/no publication. On
+cancel it preserves the retained period status; the truly quiet FAULTED outlet
+also reports the fixed update/label records. These are not fault-to-success
+conversions. The11ab real IND trial failed final application and is retained;
+new prefix/fault-output firmware still needs hardware validation.

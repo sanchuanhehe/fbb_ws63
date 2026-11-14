@@ -146,3 +146,57 @@ TXPD/buffer/parent_alive全部0，无异常/越界，采集已终态，更新资
 validation_gate继续false；另列“已授权故障重烧边界”，不改写为普通STOP/RELEASE/
 SDK退休通过。下一只按此边界重烧修复候选再测，不能把复位当作本轮资源正常完成。
 PCM组合fence/绝对轴、真实全参数/AUTO、安全/恢复/第三方/高目标/M5仍未完成。
+
+## 2026-11-14 真实IND失败、完整预留前缀与故障输出补齐
+
+11ab1448修复监督后，G301/T305这轮两端实际READY，初始tag0、运行tag1均完成正常
+52B交换；G收到0x26原生ACK，T收到9B IND(tag1,instant50900,offset81)。仍未完成
+安装验收：G在event32/local50981的PERIOD最终检查BUSY(-4)，未取得verified；T
+返回STALE(-7)。原control/map/update均FAIL，第二笔T发0x25及交换角色未执行。
+不将ACK、future发布或一次NULL RX当作Controller安装、应用PCM或AUTO完成。
+
+真实失败索引：empty-watch-phase-failure-20261114-r1（原capture为
+control-empty-watch-positive-g301-20261114-r1）。采集结束后按授权仅短暂halt/read/
+resume两板，不复位/烧录/写内存，读取固定4128B更新owner。原始内存、匹配ELF SHA、
+地址/命令/日志及类型解码在empty-watch-fault-memory-20261114-r1。为GDB打包的
+ELF core只是只读内存容器，没有CPU寄存器，不是崩溃转储或新的无线测量。
+
+已直接确认：两端core.active/finished0、结果已take、rx/tx/scheduler held0、控制
+owned0、retired1且applied0；现场FAULT_RETIRED的native/父连接/TXPD/buffer/关联/
+队列均0。故障重烧边界成立，但原receipt.boundary_safe/validation_gate仍false，
+不把它改写为普通STOP/RELEASE或M0～M5成功。G的记录保留在内存used1，但FAULTED
+输出入口没有调用更新/标签报告，故UART缺失不等于后台从未清理。
+
+T保存的quiet identity.next_group=33，scheduler view.event=36，已晚于协议首新组32；
+它没有发布本地future。为何等待到此时仍需逐阶段见证，不能直接归因纯CPU或无线。
+G同时出现未来父map revision3/effective51440 queued/ACKed但未settled；该切换点
+在目标后，不能仅凭接近认定BUSY必定来自map FSM。还需区分内部guard、原生列表
+读和Host/END/跟踪等待；不删map_pending或增加固定延时让该轮通过。
+
+另有可独立复现的静态区间不一致：install_target原先从request.START选map，而
+原生START hook明确从START-1粗tick、span=reservation+250us选map。预检遗漏了
+前125us。现统一使用同一完整区间，保留原请求/无线tuple不变；使用真实audio_map_
+select的G/T跨边界模型必须BUSY且不发布，正常tuple/回绕模型保持。该修正不解释
+本轮G BUSY或T目标过期，也不宣称标准物理时钟误差为125us。
+
+同时在取消释放租约前有界复制原生period状态；在真正静止的FAULTED输出口补发
+原有固定更新/标签记录，仍不把FAULTED改CLOSED，既有原始FAIL和缺证据结果不改。
+新增指令审计要求该故障输出路由，所有打印在任务退休阶段，ISR不打印。
+
+当前前缀/输出候选：520/521 ASan+UBSan模型、902工具、十SDK同355输入通过，7628
+文件索引在update-prefix-software-20261114-r1；完整固件SHA/命令见review/receipt，
+提交后release-binding绑定源码。八默认部署文件和完整ELF严格与3acd相同，不重复
+烧录六轮默认兼容；新候选未烧录。空ISO静态音频SRAM98590/RW98562B，代码只读
+非SRAM159296B、OPEN2848B非峰值；不借旧3400B水位覆盖新分支。
+
+更正一项证据脚本问题：早期empty-watch-open-failure-r1误把nm symbols.txt按
+readelf FUNC格式筛选。保留原r1；r2改查实际t/T/w/W及clone，独立确认旧空ISO确无
+watch写入函数，并有旧源反例和新实板READY佐证。该更正不改写任何旧硬件FAIL。
+
+下一安全边界优先：有界保存控制ACK→drain/quiet identity→scheduler reserve→目标
+START各等待及PERIOD子检查，确认实际原生列表可见性、END/Host唤醒相位和map
+procedure。未取证前不改lead20、r1、2ms、缓存、credit或时隙；不随机重复挑成功。
+还要分清首次OPEN plan与更新后current plan：成功更新会改c->wire/plan，原MAP
+报告读取这两者，必须保留历史身份再验首事件，不能以新快照覆盖或放宽原检查。
+随后按正常协议修复并先本映射、再交换角色。当前goal ACTIVE，0x25/26真实安装、
+PCM轴/流中全参数/AUTO、安全/恢复/高目标/普通SLE完整矩阵/第三方/长测仍未完成。
