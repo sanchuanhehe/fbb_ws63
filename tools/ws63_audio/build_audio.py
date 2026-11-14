@@ -602,7 +602,7 @@ def discovery_radio_link(assembly):
     return dict(scope='compiled SDK radio/copy/codec call edges; not runtime/PCM/interop acceptance',checks=checks)
 
 
-def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False,secure=False,service_timing=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,cold_control=False,pending_start=False,start_hold=False,hold_selected=False,pending_tail=False):
+def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False,secure=False,service_timing=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,cold_control=False,pending_start=False,start_hold=False,hold_selected=False,pending_tail=False,*,media_update=False):
     """Require boot, public API and owning Host-worker call edges, not just symbols."""
     edges={
         'boot_selects_policy':('audio_task','audio_ws63_init_policy'),
@@ -697,6 +697,12 @@ def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,pla
         'deadline_uses_native_start':('ws63_native_deadline_at','uapi_timer_start'),
         'deadline_cancels_native_timer':('ws63_native_deadline_cancel','uapi_timer_stop'),
     }
+    if type(media_update) is not bool:raise ValueError('typed media-update call audit required')
+    if media_update:
+        edges['channel_preserves_source_origin']=('ws63_service_channel_submit_origin','ws63_service_update_submit')
+        edges['media_preserves_source_origin']=('ws63_service_update_submit','ws63_service_timing_submit')
+        edges['media_cutover_preserves_source_origin']=('ws63_service_update_submit','ws63_service_timing_submit_cutover')
+        edges['media_cutover_uses_same_submit']=('ws63_service_timing_submit_cutover','ws63_service_timing_submit')
     if clock_capture:
         edges['task_clock_uses_bounded_latch']=('ws63_native_llcp_task_clock_observed','ws63_native_clock_latch_observed')
         edges['ordinary_task_clock_uses_same_capture']=('ws63_native_llcp_task_clock','ws63_native_llcp_task_clock_observed')
@@ -869,6 +875,7 @@ def main():
     p.add_argument('--service-channel',action='store_true',help='with --service-config: one-end initiated configured native OPEN/RELEASE; excludes diagnostic IOB/PCM exercise')
     p.add_argument('--iob-parameters',action='store_true',help='with --service-channel: OPEN and independently owned runtime label exchange; no native update/AUTO claim')
     p.add_argument('--iob-update-empty',action='store_true',help='default-OFF empty ISO only: real normal0x25/26 phase+125us/return installation; no PCM/AUTO capability')
+    p.add_argument('--iob-media-update',action='store_true',help='isolated running timed PCM: two normal phase-only updates, old-prefix retirement and continuous epochs; not full parameters/AUTO')
     p.add_argument('--iob-runtime-exercise',action='store_true',help='default-OFF two-stream G runtime label request/take during PCM; current geometry only, not ISO update/AUTO')
     p.add_argument('--iob-retired-trace',action='store_true',help='default-OFF fixed raw parameter/terminal trace, printed only after cold retirement; requires parameters and cold-control')
     p.add_argument('--iob-parameter-timing',action='store_true',help='default-OFF bounded packet/scope/validation wall timing; requires runtime exercise and cold-control retirement reporting')
@@ -957,6 +964,12 @@ def main():
     p.add_argument('--pcm-service-timing',action='store_true',help='isolated conditional A8ms/R6ms complete-SDU group collection and task r1 delivery; no calibrated clock/AUTO claim')
     p.add_argument('--pcm-wrong-key-role',type=int,choices=(0,1),help='negative secure test: flip one child-key bit at installation on G0 or T1 only; parent key unchanged')
     a=p.parse_args()
+    if a.iob_media_update:
+        if not (a.service_channel and a.pcm_session and a.pcm_service_timing and a.pcm_source_budget and a.pcm_source_jobs) or any((
+            a.iob_update_empty,a.iob_runtime_exercise,a.device_discovery,a.peer_discovery,a.peer_session,a.map_update,
+            a.live_map_update,a.iob_parent_loss,a.pcm_recovery,a.parent_auth_after_pcm,a.pcm_gpio_trace,a.pcm_playout_tracking)):
+            p.error('--iob-media-update requires formal timed PCM/source budget/jobs and excludes EMPTY/other active experiments')
+        a.iob_parameters=a.iob_retired_trace=True
     if a.iob_update_empty:
         if not a.service_channel or any((a.pcm_session,a.iob_establish,a.pcm_pdu,
             a.device_discovery,a.peer_discovery,a.peer_session,a.iob_runtime_exercise,a.iob_parent_loss,
@@ -996,7 +1009,7 @@ def main():
     if a.iob_parameters and not a.service_channel:p.error('--iob-parameters requires --service-channel')
     if a.iob_runtime_exercise and not (a.iob_parameters and a.pcm_session):p.error('--iob-runtime-exercise requires --iob-parameters and --pcm-session')
     if a.pcm_receive_cache_ms is not None and not (a.pcm_timed_restart and a.pcm_receive_budget and a.iob_retired_trace and not a.pcm_playout_tracking):p.error('--pcm-receive-cache-ms requires timed restart, receive budget, retired trace and excludes arrival tracking')
-    if a.iob_retired_trace and not (a.iob_parameters and (a.pcm_cold_control or a.iob_update_empty)):p.error('--iob-retired-trace requires labels and cold-control or empty-update retirement')
+    if a.iob_retired_trace and not (a.iob_parameters and (a.pcm_cold_control or a.iob_update_empty or a.iob_media_update)):p.error('--iob-retired-trace requires labels and a cold/EMPTY/media retirement outlet')
     if a.iob_parameter_timing and not (a.iob_runtime_exercise and a.pcm_cold_control):p.error('--iob-parameter-timing requires --iob-runtime-exercise and --pcm-cold-control')
     if a.pcm_zero_trace and not (a.pcm_rx_admission_trace and a.pcm_receive_budget and a.pcm_cold_control and a.pcm_timed_restart):p.error('--pcm-zero-trace requires timed same-entry RX, receive budget and retired reporting')
     if a.pcm_default_zero_trace and (not a.pcm_session or not a.service_channel or a.pcm_duration_ms!=3000 or
@@ -1205,6 +1218,7 @@ def main():
     env['WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE']=str(int(a.pcm_controller_clock_use))
     env['WS63_AUDIO_IOB_PARAMETERS']=str(int(a.iob_parameters))
     env['WS63_AUDIO_IOB_UPDATE_EMPTY']=str(int(a.iob_update_empty))
+    env['WS63_AUDIO_IOB_MEDIA_UPDATE']=str(int(a.iob_media_update))
     env['WS63_AUDIO_IOB_RUNTIME_EXERCISE']=str(int(a.iob_runtime_exercise))
     env['WS63_AUDIO_PCM_RECEIVE_CACHE_MS']=str(a.pcm_receive_cache_ms or 0)
     env['WS63_AUDIO_IOB_RETIRED_TRACE']=str(int(a.iob_retired_trace))
@@ -1348,6 +1362,8 @@ def main():
         raise RuntimeError('linked runtime parameter exercise selection mismatch')
     if (b'IOB_UPDATE_EMPTY version=1 ' in raw.read_bytes())!=a.iob_update_empty:
         raise RuntimeError('linked empty ISO installation experiment mismatch')
+    if (b'IOB_UPDATE_MEDIA version=1 ' in raw.read_bytes())!=a.iob_media_update:
+        raise RuntimeError('linked running PCM phase experiment mismatch')
     if (b'ZERO_SCOPE version=1 ' in raw.read_bytes())!=(a.pcm_zero_trace or a.pcm_default_zero_trace):
         raise RuntimeError('linked zero trace selection mismatch')
     if (b'ZERO_DEFAULT_SCOPE version=1 ' in raw.read_bytes())!=a.pcm_default_zero_trace:
@@ -1478,9 +1494,9 @@ def main():
         from pcm_session_evidence import linked_rx_status
         (out/'rx-status-link-audit.json').write_text(json.dumps(linked_rx_status(disassembly,out),indent=2)+'\n')
     (out/'linked.asm').write_text(disassembly)
-    if a.iob_update_empty:
+    if a.iob_update_empty or a.iob_media_update:
         from update_install_evidence import linked as linked_update_install
-        (out/'update-install-link-audit.json').write_text(json.dumps(linked_update_install(disassembly),indent=2)+'\n')
+        (out/'update-install-link-audit.json').write_text(json.dumps(linked_update_install(disassembly,media=a.iob_media_update),indent=2)+'\n')
     if a.pcm_session and not a.peer_discovery:
         pool=1440 if a.pcm_1440_pool else 640
         marker=f'pcm_pool_max_sdu={pool}'.encode()
@@ -1517,7 +1533,7 @@ def main():
         from service_timing_evidence import linked_service_timing,linked_deferred_reporting
         from wake_budget_evidence import linked_wake_budget
         from audit_radio_math import linked_math,linked_periodic_math
-        (out/'service-timing-link-audit.json').write_text(json.dumps(linked_service_timing(disassembly,a.pcm_source_budget,True,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,radio_anchor=True),indent=2)+'\n')
+        (out/'service-timing-link-audit.json').write_text(json.dumps(linked_service_timing(disassembly,a.pcm_source_budget,True,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,radio_anchor=True,media_update=a.iob_media_update),indent=2)+'\n')
         from service_timing_evidence import linked_tx_flush
         (out/'tx-flush-link-audit.json').write_text(json.dumps(linked_tx_flush(disassembly,out,a.pcm_tx_only_flush),indent=2)+'\n')
         if a.pcm_late_complete:
@@ -1640,7 +1656,7 @@ def main():
         (out/'receive-admission-link-audit.json').write_text(json.dumps(linked_receive_admission(disassembly,out,a.pcm_due_priority,revision=2,cold_control=a.pcm_cold_control),indent=2)+'\n')
         (out/'rx-notification-link-audit.json').write_text(json.dumps(linked_rx_notification(disassembly),indent=2)+'\n')
         if not a.device_discovery and not a.peer_discovery:
-            (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,a.pcm_cold_control,a.pcm_pending_start_rx,bool(a.pcm_start_hold_node),a.pcm_start_hold_node==a.control_node,a.pcm_due_after_source),indent=2)+'\n')
+            (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,a.pcm_cold_control,a.pcm_pending_start_rx,bool(a.pcm_start_hold_node),a.pcm_start_hold_node==a.control_node,a.pcm_due_after_source,media_update=a.iob_media_update),indent=2)+'\n')
         if a.pcm_baseline_journal:
             (out/'baseline-journal-link-audit.json').write_text(json.dumps(baseline_journal_link(disassembly),indent=2)+'\n')
         (out/'owned-hci-timer-link-audit.json').write_text(json.dumps(owned_timer_edges(disassembly,nm,(out/(prefix+'.map')).read_text()),indent=2)+'\n')
@@ -1735,6 +1751,7 @@ def main():
         'radio_business_review_version':(4 if a.pcm_receive_budget else 3) if a.service_channel else 0,
         'iob_parameter_exchange_version':1 if a.iob_parameters else 0,
         'iob_update_empty_phase_version':int(a.iob_update_empty),
+        'iob_media_update_phase_version':int(a.iob_media_update),
         'iob_parameter_runtime_owner_version':1 if a.iob_parameters else 0,
         'iob_parameter_runtime_exercise_version':1 if a.iob_runtime_exercise else 0,
         'pcm_zero_trace_version':2 if a.pcm_default_zero_trace else int(a.pcm_zero_trace),

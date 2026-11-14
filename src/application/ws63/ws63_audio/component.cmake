@@ -822,7 +822,7 @@ if("$ENV{WS63_AUDIO_PCM_1440_WIDE_EVENT}" STREQUAL "1")
 endif()
 if("$ENV{WS63_AUDIO_IOB_RETIRED_TRACE}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_IOB_PARAMETERS}" STREQUAL "1" OR
-       (NOT "$ENV{WS63_AUDIO_PCM_COLD_CONTROL}" STREQUAL "1" AND NOT "$ENV{WS63_AUDIO_IOB_UPDATE_EMPTY}" STREQUAL "1"))
+       (NOT "$ENV{WS63_AUDIO_PCM_COLD_CONTROL}" STREQUAL "1" AND NOT "$ENV{WS63_AUDIO_IOB_UPDATE_EMPTY}" STREQUAL "1" AND NOT "$ENV{WS63_AUDIO_IOB_MEDIA_UPDATE}" STREQUAL "1"))
         message(FATAL_ERROR "Retired parameter trace requires label owner and cold reports")
     endif()
     foreach(audio_source IN LISTS SOURCES)
@@ -941,6 +941,21 @@ if("$ENV{WS63_AUDIO_IOB_UPDATE_EMPTY}" STREQUAL "1")
     foreach(audio_source IN LISTS SOURCES)
         if(audio_source MATCHES "/ws63_audio/.*\\.c$")
             set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_IOB_UPDATE_EMPTY=1)
+        endif()
+    endforeach()
+endif()
+if("$ENV{WS63_AUDIO_IOB_MEDIA_UPDATE}" STREQUAL "1")
+    if("$ENV{WS63_AUDIO_IOB_UPDATE_EMPTY}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_IOB_PARAMETERS}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_SERVICE_CHANNEL}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_SESSION}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_SERVICE_TIMING}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_IOB_RETIRED_TRACE}" STREQUAL "1")
+        message(FATAL_ERROR "Media phase update requires formal timed PCM/labels/retired trace and excludes EMPTY")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_IOB_MEDIA_UPDATE=1)
         endif()
     endforeach()
 endif()

@@ -1,5 +1,6 @@
 #ifndef WS63_NATIVE_IOB_H
 #define WS63_NATIVE_IOB_H
+#include "ws63_iob_update_profile.h"
 #include <stdint.h>
 #include "ws63_audio.h"
 #if defined(WS63_AUDIO_PCM_RX_ADMISSION_TRACE) && !defined(WS63_AUDIO_PCM_1440_SESSION)

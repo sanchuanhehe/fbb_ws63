@@ -471,7 +471,7 @@ def runtime_time_observation(data,parent,generation):
         exercised=exercised,observation_pass=bool(exercised and s['clock_errors']==c['invalid']==0),full_acceptance=False)
 
 
-def linked_service_timing(assembly,source_budget=False,projected_context=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,radio_anchor=False):
+def linked_service_timing(assembly,source_budget=False,projected_context=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,radio_anchor=False,*,media_update=False):
     bodies={}
     for address,name,code in re.findall(r'^([0-9a-f]+) <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S):
         bodies.setdefault(name,[]).append((address,code))
@@ -495,8 +495,14 @@ def linked_service_timing(assembly,source_budget=False,projected_context=False,r
         'wake_receive_query':'arm_stream_deadline audio_ws63_host_next_receive',
         'wake_absolute_timer':'arm_stream_deadline ws63_native_deadline_at',
         'query_owned_pool':'ws63_service_channel_next_delivery audio_periodic_next_delivery'}
-    if any(type(v) is not bool for v in (source_budget,projected_context,receive_budget,clock_capture,clock_deadline,clock_provider,late_complete,radio_anchor)):
+    if any(type(v) is not bool for v in (source_budget,projected_context,receive_budget,clock_capture,clock_deadline,clock_provider,late_complete,radio_anchor,media_update)):
         raise ValueError('explicit source budget/projection selections required')
+    if media_update:
+        required['owned_submit']='ws63_service_channel_submit_origin ws63_service_update_submit'
+        required.update(media_base='ws63_service_update_submit ws63_service_timing_submit',
+            media_cutover='ws63_service_update_submit ws63_service_timing_submit_cutover',
+            media_same_submit='ws63_service_timing_submit_cutover ws63_service_timing_submit',
+            media_selection='ws63_service_timing_submit audio_iob_collect_select_cutover')
     if clock_deadline and not clock_capture:raise ValueError('deadline audit requires owned capture path')
     if clock_capture:required.update(
         actual_clock='ws63_service_timing_submit ws63_native_llcp_task_clock_observed',

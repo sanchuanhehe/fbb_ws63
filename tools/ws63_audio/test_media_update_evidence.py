@@ -1,0 +1,70 @@
+import re
+import unittest
+from media_update_evidence import board,PREFIX
+from empty_update_evidence import pair
+from test_empty_update_evidence import retry_fixture
+from test_service_timing_evidence import selected_build
+from pcm_profile import campaign_profile,service_timing_policy
+
+
+def fixture(role):
+    data,identity,wire=retry_fixture(role,False,processed=True)
+    data=data.replace(b'IOB_UPDATE_EMPTY ',b'IOB_UPDATE_MEDIA ').replace(b'empty-ISO-phase-only',b'running-PCM-phase-only')
+    data=data.replace(b'rx_epoch=2 ',b'rx_epoch=1 ')
+    for i,last in enumerate((20,45)):
+        p={k:0 for k in PREFIX};p.update(version=1,index=i,generation=21,rx_epoch=1,cookie=25,
+            through=last,wire=last+1,native_next=last+2,native_tx=last+2,old_collected=1,later_inflight=1,rx_later=2,
+            tx_before=5+i*20,tx_after=20+i*20,rx_before=5+i*20,rx_after=20+i*20,formal_group=last+1,formal_us=1050+1000*i)
+        data+=('[AUDIOCTRL] IOB_UPDATE_MEDIA_PREFIX '+' '.join(f'{k}={p[k]}' for k in PREFIX)+'\r\n').encode()
+    return data,identity,wire
+
+
+def observe(value):
+    data,identity,wire=value;return board(data,identity,wire,sdu=320,reservation_us=5750 if identity['role']==0 else 6250)
+
+
+class MediaUpdate(unittest.TestCase):
+    def test_explicit_real_prefix_semantics(self):
+        a,b=observe(fixture(0)),observe(fixture(1));self.assertTrue(pair({'a':a,'b':b}))
+        self.assertFalse(a['pcm_acceptance']);self.assertFalse(a['auto_acceptance'])
+        self.assertTrue(a['progress']['complete']);self.assertEqual(a['prefix'][1]['rx_epoch'],1)
+
+    def test_no_empty_header_reinterpretation(self):
+        data,identity,wire=retry_fixture(0,False,processed=True)
+        self.assertFalse(observe((data,identity,wire))['observation_pass'])
+
+    def test_old_reference_and_counter_failures(self):
+        data,identity,wire=fixture(0)
+        for old,new in [(b'old_done=0',b'old_done=1'),(b'rx_old=0',b'rx_old=1'),
+                        (b'old_collected=1',b'old_collected=0'),(b'native_tx=22',b'native_tx=23'),
+                        (b'formal_group=21',b'formal_group=20'),(b'formal_us=1050',b'formal_us=850'),
+                        (b'tx_after=20',b'tx_after=5'),(b'rx_after=20',b'rx_after=5')]:
+            with self.subTest(old=old):self.assertFalse(observe((data.replace(old,new,1),identity,wire))['observation_pass'])
+
+    def test_generation_epoch_cookie_and_overflow_are_not_optional(self):
+        data,identity,wire=fixture(1)
+        for old,new in [(b'cookie=25 through=45',b'cookie=26 through=45'),
+                        (b'generation=21 rx_epoch=1 cookie=25 through=45',b'generation=22 rx_epoch=1 cookie=25 through=45'),
+                        (b'rx_epoch=1 cookie=25 through=45',b'rx_epoch=2 cookie=25 through=45'),
+                        (b'rx_later=2',b'rx_later=13'),(b'later_inflight=1',b'later_inflight=3')]:
+            with self.subTest(old=old):self.assertFalse(observe((data.replace(old,new,1),identity,wire))['observation_pass'])
+        self.assertFalse(observe((data+re.search(rb'^\[AUDIOCTRL\] IOB_UPDATE_MEDIA_PREFIX .*\r\n',data,re.M)[0],identity,wire))['observation_pass'])
+
+    def test_size_and_reservation_are_actual_inputs(self):
+        data,identity,wire=fixture(0)
+        self.assertFalse(board(data,identity,wire,sdu=1440,reservation_us=5750)['observation_pass'])
+        self.assertFalse(board(data,identity,wire,sdu=320,reservation_us=6000)['observation_pass'])
+        with self.assertRaises(ValueError):board(data,identity,wire,sdu=320,reservation_us=None)
+
+    def test_capture_profile_is_paired_typed_and_media_only(self):
+        p=dict(selected_build(),service_channel_audit=True,pcm_source_budget_experiment=True,pcm_source_jobs_audit=True,
+            pcm_wake_budget_audit=True,pcm_service_timing_policy=service_timing_policy(True),
+            iob_media_update_phase_version=1,iob_parameter_exchange_version=1,iob_parameter_runtime_owner_version=1,
+            iob_parameter_trace_version=1)
+        self.assertEqual(campaign_profile({'a':p,'b':dict(p)}),(10000,1440,False))
+        for key,value in [('iob_media_update_phase_version',True),('iob_media_update_phase_version',0),
+                          ('pcm_session_audit',False),('pcm_source_jobs_audit',False),('iob_update_empty_phase_version',1)]:
+            with self.subTest(key=key,value=value),self.assertRaises(ValueError):campaign_profile({'a':p,'b':dict(p,**{key:value})})
+
+
+if __name__=='__main__':unittest.main()

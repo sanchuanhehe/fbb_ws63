@@ -1,6 +1,7 @@
 #include "ws63_service_channel.h"
-#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
 #include "soc_osal.h"
+#include "ws63_audio_backend.h"
 #include "tcxo.h"
 #include <string.h>
 
@@ -13,9 +14,24 @@ static audio_result update_empty_guard(void *user,unsigned phase)
        !s->owner || !s->owner->active || s->owner->generation!=s->generation)return AUDIO_E_STATE;
     if(s->working || s->owner->queued || s->owner->inflight || s->parent_update_pending ||
        s->parameters.active || s->parameters.finished)return AUDIO_E_BUSY;
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+    if(s->owner->associated!=3 || !s->media_enabled || !s->media_context || !s->receiving || !s->transmitting ||
+       !s->stream_generation || !s->tx_open || !s->rx.initialized || !s->rx.timed ||
+       s->local_receive_closed || s->radio_lost || s->tx_drain_held || s->rx_drain_held)return AUDIO_E_STATE;
+    /* Production core locks use the same bounded IRQ exclusion. These reads
+     * execute no application callback, wait or clock. In particular detect
+     * STOP acceptance before its asynchronous service dispatch. */
+    unsigned key=osal_irq_lock();
+    int live=audio_get_state(s->media_context)==AUDIO_STREAMING &&
+        audio_backend_generation(s->media_context)==s->stream_generation;
+    osal_irq_restore(key);if(!live)return AUDIO_E_STATE;
+    if(s->update.install.bound && (s->stream_generation!=s->update.install.media_generation ||
+       s->rx_epoch!=s->update.install.media_epoch))return AUDIO_E_STALE;
+#else
     if(s->owner->associated!=3 || s->media_enabled || s->media_context || s->receiving ||
        s->transmitting || s->stream_generation || !s->tx_open || !s->rx.initialized ||
        s->rx.stats.used || s->rx.busy || s->tx_drain_held || s->rx_drain_held)return AUDIO_E_STATE;
+#endif
     return AUDIO_OK;
 }
 static audio_result update_bad(ws63_service_channel *s,audio_result r)
@@ -55,6 +71,13 @@ static audio_result update_finished(ws63_service_channel *s)
     v->before=m->before;v->after=m->after;v->completed_us=uapi_tcxo_get_us();
     v->origin=m->core.origin_group;v->rx_epoch=s->rx_epoch;
     v->rx_held=m->rx_held;v->tx_held=m->tx_held;v->schedule_held=m->schedule_held;
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+    v->tx_prefix=m->media_tx;v->rx_prefix=m->media_rx;
+    v->native_next=m->media_position.next_group;v->native_tx=m->media_position.tx_counter;
+    v->source_generation=m->media_generation;v->media_epoch=m->media_epoch;
+    v->tx_before=u->tx_before;v->rx_before=u->rx_before;
+    v->tx_after=s->timing.tx_accepted;v->rx_after=s->rx.stats.delivered;
+#endif
     memcpy(v->label,s->parameters.labels[m->core.tag].bytes,52);
     /* Initial accepted OPEN remains s->wire; subsequent old update_bytes are the
      * previous actual canonical readback, never reconstructed from T time. */
@@ -78,6 +101,11 @@ static audio_result update_progress(ws63_service_channel *s,int cancelling)
     if(cancelling && o->active)(void)audio_iob_update_cancel(o,s->fault?s->fault:AUDIO_E_CANCELLED);
     if(cancelling)u->deferred.valid=0; /* value-only ingress, no native ownership */
     if(o->active) {
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+        if(u->sampled_sequence!=o->sequence) {
+            u->sampled_sequence=o->sequence;u->tx_before=s->timing.tx_accepted;u->rx_before=s->rx.stats.delivered;
+        }
+#endif
         audio_result r=audio_iob_update_poll(o,uapi_tcxo_get_us(),!cancelling);
         if(o->needs_parent_close || u->install.select.needs_parent_close)s->needs_parent_close=1;
         if(r!=AUDIO_OK && r!=AUDIO_E_BUSY)return update_bad(s,r);
@@ -97,10 +125,20 @@ audio_result ws63_service_update_poll(ws63_service_channel *s,int cancelling)
     if(u->fault)return u->fault;
     uint64_t now=uapi_tcxo_get_us();if(!now || now>UINT64_MAX-2000000u)return update_bad(s,AUDIO_E_DATA);
     if(!m->bound) {
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+        /* Wait for real supply/formal receive, not an arbitrary delay. */
+        if(!s->media_context || audio_get_state(s->media_context)!=AUDIO_STREAMING ||
+           !s->timing.tx_accepted || !s->rx.stats.delivered)return AUDIO_OK;
+#endif
         audio_result r=update_empty_guard(s,0);if(r==AUDIO_E_BUSY)return AUDIO_OK;
         if(r!=AUDIO_OK)return update_bad(s,r);
         const ws63_iob_update_window w={2,20,48};
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+        r=ws63_native_iob_update_install_bind_media(m,&s->native,&s->parameters,&w,update_empty_guard,s,&s->rx_epoch,s->stream_generation);
+        if(r==AUDIO_E_BUSY)return AUDIO_OK;
+#else
         r=ws63_native_iob_update_install_bind(m,&s->native,&s->parameters,&w,update_empty_guard,s,&s->rx_epoch);
+#endif
         if(r!=AUDIO_OK)return update_bad(s,r);
         for(unsigned i=0;i<AUDIO_IOB_LABEL_COUNT;i++)if(s->parameters.labels[i].valid)u->seen_tags|=1u<<i;
         u->deadline_us=now+2000000u;m->select.phase_ticks=1;
@@ -133,6 +171,11 @@ audio_result ws63_service_update_poll(ws63_service_channel *s,int cancelling)
         ws63_service_update_record *v=&u->record[u->used-1u];uint32_t valid=0;
         r=update_radio_read(s,&valid);if(r!=AUDIO_OK)return update_bad(s,r);
         if(valid<=v->valid_before)return AUDIO_OK;
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+        if(!u->formal_valid || u->formal_generation!=v->source_generation || u->formal_epoch!=v->media_epoch ||
+           u->formal_group<v->origin)return AUDIO_OK;
+        v->formal_group=u->formal_group;v->formal_us=u->formal_us;
+#endif
         v->valid_after=valid;v->radio_us=now;u->radio_wait=0;
         if(u->used==2){u->done=1;return AUDIO_OK;}
         u->deadline_us=now+2000000u;
@@ -215,10 +258,22 @@ audio_result ws63_service_update_report(ws63_service_channel *s)
     if(osal_in_interrupt() || s->task!=osal_get_current_tid())return AUDIO_E_CONTEXT;
     ws63_service_update *u=&s->update;if(u->reported)return AUDIO_OK;
     if(s->native.owned || s->tx_open || s->rx.initialized || s->working || !ws63_service_update_quiet(s))return AUDIO_E_BUSY;
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+    osal_printk("[AUDIOCTRL] IOB_UPDATE_MEDIA version=1 parent=%u epoch=%u role=%u used=%u done=%u fault=%d deferred=%u overflow=%u irq=0 scope=running-PCM-phase-only\r\n",
+#else
     osal_printk("[AUDIOCTRL] IOB_UPDATE_EMPTY version=1 parent=%u epoch=%u role=%u used=%u done=%u fault=%d deferred=%u overflow=%u irq=0 scope=empty-ISO-phase-only\r\n",
+#endif
         s->generation,s->native.epoch,s->role,u->used,u->done,u->fault,u->deferred_count,u->overflow);
     for(unsigned i=0;i<u->used;i++) {
         const ws63_service_update_record *v=&u->record[i];const ws63_iob_period_status *n=&v->native;
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+        osal_printk("[AUDIOCTRL] IOB_UPDATE_MEDIA_PREFIX version=1 index=%u generation=%u rx_epoch=%u cookie=%u through=%llu wire=%llu native_next=%llu native_tx=%llu old_queued=%u old_inflight=%u old_done=%u old_collected=%u later_queued=%u later_inflight=%u later_done=%u rx_old=%u rx_later=%u tx_before=%u tx_after=%u rx_before=%u rx_after=%u formal_group=%llu formal_us=%llu irq=0\r\n",
+            i,v->source_generation,v->media_epoch,v->rx_prefix.cookie,v->tx_prefix.through_wire_counter,
+            v->tx_prefix.current_wire_counter,v->native_next,v->native_tx,v->tx_prefix.old_queued,v->tx_prefix.old_inflight,v->tx_prefix.old_done,
+            v->tx_prefix.old_collected,v->tx_prefix.later_queued,v->tx_prefix.later_inflight,v->tx_prefix.later_done,
+            v->rx_prefix.old_copies,v->rx_prefix.later_copies,v->tx_before,v->tx_after,v->rx_before,v->rx_after,
+            v->formal_group,v->formal_us);
+#endif
         osal_printk("[AUDIOCTRL] IOB_UPDATE_APPLIED version=1 parent=%u epoch=%u role=%u index=%u sequence=%u tag=%u result=%d applied=%u parent_close=%u old_revision=%u new_revision=%u committed=%u origin=%llu rx_epoch=%u completed_us=%llu radio_us=%llu valid_before=%u valid_after=%u rx_held=%u tx_held=%u schedule_held=%u irq=0\r\n",
             s->generation,s->native.epoch,s->role,i,v->result.sequence,v->result.tag,v->result.result,v->result.applied,v->result.needs_parent_close,
             v->result.old_revision,v->result.new_revision,v->result.committed_revision,v->origin,v->rx_epoch,v->completed_us,v->radio_us,v->valid_before,v->valid_after,v->rx_held,v->tx_held,v->schedule_held);
@@ -262,4 +317,35 @@ audio_result ws63_service_update_report(ws63_service_channel *s)
     }
     u->reported=1;return AUDIO_OK;
 }
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+audio_result ws63_service_update_submit(ws63_service_channel *s,uint32_t generation,uint32_t ticket,
+    const uint8_t *pcm,uint16_t length,uint64_t generated,uint64_t deadline)
+{
+    ws63_iob_update_install *m=&s->update.install;
+    if(m->bound) {
+        if(m->core.active && (generation!=m->media_generation || s->rx_epoch!=m->media_epoch))return AUDIO_E_STALE;
+        audio_iob_collect_cutover t;audio_result r=ws63_native_iob_update_timeline(m,&t);
+        if(r!=AUDIO_OK)return r;
+        if(t.new_origin>t.old_origin)return ws63_service_timing_submit_cutover(&s->timing,s->acb,s->native.handle,
+            s->generation,&t,s->role?0u:1u,generation,ticket,pcm,length,generated,deadline);
+    }
+    return ws63_service_timing_submit(&s->timing,s->acb,s->native.handle,s->generation,&s->native.wire,
+        s->role?0u:1u,s->native.origin_group,generation,ticket,pcm,length,generated,deadline);
+}
+void ws63_service_update_delivered(ws63_service_channel *s,audio_stream_handle h,const uint8_t *pcm,const audio_rx_info *info)
+{
+    if(!info || !pcm || info->status!=AUDIO_RX_VALID || h.generation!=s->stream_generation || !s->rx.busy)return;
+    /* Actual lent fixed-slot identity: never unwrap a16bit sequence by
+     * proximity or inspect a private header in standard PCM. */
+    for(unsigned i=0;i<AUDIO_RX_SLOTS;i++) {
+        const audio_periodic_slot *p=&s->rx.slots[i];
+        if(pcm==p->bytes && !p->active && (uint16_t)p->group==info->sequence) {
+            ws63_service_update *u=&s->update;u->formal_group=p->group;u->formal_us=uapi_tcxo_get_us();
+            u->formal_generation=h.generation;u->formal_epoch=s->rx_epoch;u->formal_valid=1;return;
+        }
+    }
+    ++s->update.overflow;
+}
+#endif
+
 #endif

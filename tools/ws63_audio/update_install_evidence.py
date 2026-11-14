@@ -4,7 +4,7 @@ import re
 from stack_audit import instructions
 
 
-def linked(assembly):
+def linked(assembly,*,media=False):
     bodies={}
     for m in re.finditer(r'^[0-9a-f]+ <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S):
         bodies.setdefault(m[1],[]).append(m[2])
@@ -19,7 +19,8 @@ def linked(assembly):
             n=pending.pop()
             if n in seen:continue
             seen.add(n);new=calls(n);edges.update(new)
-            pending.extend(x for x in new if x in bodies and x.startswith(('install_','update_','sync_advance','parent_guard','end_receipt','submit','period_arm_owned','schedule_publish_owned','future_owned','__wrap_evt_sched_update_acl_param_with_instant')))
+            pending.extend(x for x in new if x in bodies and (x.startswith(('install_','update_','sync_advance','parent_guard','end_receipt','submit','period_arm_owned','schedule_publish_owned','future_owned','__wrap_evt_sched_update_acl_param_with_instant')) or
+                media and x in ('ws63_native_iob_update_install_bind_media','ws63_service_update_submit','ws63_service_timing_submit_cutover','ws63_service_timing_submit')))
         return edges
     requirements={
         'ws63_service_channel_poll':{'ws63_service_update_poll'},
@@ -46,6 +47,24 @@ def linked(assembly):
         'evt_task_gle_iob_start_cbk':{'audio_sync_watch_event'},
         'audio_service_session_media_quiescent':{'ws63_service_update_report','ws63_service_channel_parameter_trace_report'},
     }
+    if media:
+        requirements['ws63_service_update_poll'].remove('ws63_native_iob_update_install_bind')
+        requirements['ws63_service_update_poll'].add('ws63_native_iob_update_install_bind_media')
+        requirements.update({
+            'install_arm':{'ws63_native_iob_schedule_claim','install_media_prefix'},
+            'install_media_prefix':{'ws63_iob_update_position','ws63_native_tx_prefix_read','ws63_native_iob_rx_prefix_read'},
+            'ws63_native_tx_prefix_read':{'ws63_native_tx_current_group','list_head','list_size','security_ok'},
+            'ws63_native_iob_rx_prefix_read':{'osal_in_interrupt','rx_owner','rx_healthy'},
+            'install_retired':{'install_media_prefix','ws63_native_iob_schedule_release','ws63_native_iob_update_map_retire'},
+            'receive_identity':{'ws63_native_iob_update_rx_axis','audio_iob_periodic_identify_at'},
+            'ws63_native_iob_update_rx_axis':{'ws63_native_iob_update_timeline','ws63_native_iob_period_read'},
+            'ws63_service_channel_submit_origin':{'ws63_service_update_submit','ws63_service_timing_submit_cutover'},
+            'ws63_service_timing_submit':{'audio_iob_collect_select_cutover','ws63_native_tx_submit_window'},
+            'audio_iob_collect_select_cutover':{'audio_iob_collect_at_cutover'},
+            'update_receive':{'ws63_service_update_delivered'},
+            'update_empty_guard':{'audio_get_state','audio_backend_generation'},
+        })
     checks={name:required<=reachable(name) for name,required in requirements.items()}
     if not all(checks.values()):raise ValueError('empty ISO update instruction routes missing: '+repr(checks))
-    return dict(scope=__doc__,checks=checks,full_acceptance=False,hardware_execution=False)
+    return dict(scope='Compiled running PCM phase/prefix/timeline routing only; no execution or AUTO proof' if media else __doc__,
+                profile='media' if media else 'empty',checks=checks,full_acceptance=False,hardware_execution=False)

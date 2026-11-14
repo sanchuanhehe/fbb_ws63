@@ -1633,7 +1633,7 @@ static void retired_detail_report(void)
     }
 #endif
     radio_review_report(); /* child/media retired; no per-frame printing */
-#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
     audio_result update=ws63_service_update_report(&channel);
     if(update!=AUDIO_OK)osal_printk("[AUDIOCTRL] IOB_UPDATE_REPORT_UNAVAILABLE version=1 result=%d irq=0\r\n",update);
 #endif
@@ -1970,6 +1970,9 @@ audio_result audio_service_session_pcm_next_delivery(uint32_t generation,uint64_
 }
 audio_result audio_service_session_pcm_source_origin(uint32_t generation,uint64_t *origin,uint64_t *producer)
 {
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+    if(channel.update.install.core.active)return AUDIO_E_BUSY;
+#endif
     if(osal_in_interrupt() || channel.task!=osal_get_current_tid() || channel.busy)return AUDIO_E_CONTEXT;
     if(generation!=channel.stream_generation)return AUDIO_E_STALE;
     if(!channel.bound || !channel.ready || !channel.transmitting || channel.fault || channel.closing ||
@@ -2103,7 +2106,7 @@ audio_result audio_service_session_media_quiescent(uint32_t generation)
         phy_report_once();
 #endif
     }
-#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
     /* FAULTED is deliberately distinct from normal CLOSED. Retain and emit
      * the update/label failure evidence at this same truly quiet outlet too. */
     if(reported_fault_retired && ws63_service_update_quiet(&channel)) {

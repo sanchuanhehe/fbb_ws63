@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Read-only running PCM phase/old-prefix observations; not full PCM/AUTO acceptance."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+from empty_update_evidence import board as common_board,pair,rows
+from channel_map_evidence import campaign as map_campaign
+from event_fence_evidence import campaign as fence_campaign
+from pcm_profile import campaign_profile,selected
+from update_install_evidence import linked
+from verify_evidence import verify
+
+PREFIX=('version index generation rx_epoch cookie through wire native_next native_tx old_queued old_inflight old_done '
+        'old_collected later_queued later_inflight later_done rx_old rx_later tx_before tx_after rx_before rx_after '
+        'formal_group formal_us irq').split()
+
+
+def board(data,identity,open_wire,*,sdu,reservation_us):
+    result=common_board(data,identity,open_wire,media=True,sdu=sdu,reservation_us=reservation_us)
+    checks=result['checks'];checks['media_prefix_and_supply']=False
+    try:
+        p=rows(data,'IOB_UPDATE_MEDIA_PREFIX',PREFIX);result['prefix']=p
+        checks['media_prefix_and_supply']=(len(p)==2 and [x['index'] for x in p]==[0,1] and
+            len({x['generation'] for x in p})==len({x['rx_epoch'] for x in p})==len({x['cookie'] for x in p})==1 and
+            all(x['version']==1 and x['irq']==0 and 0<x['generation']<2**32 and 0<x['cookie']<2**32 and
+                0<x['rx_epoch']==q['rx_epoch']<2**32 and x['through']==n['last_old'] and
+                x['through']<x['wire']<2**39 and x['native_next']==x['native_tx']==x['wire']+1 and
+                x['old_queued']==x['old_inflight']==x['old_done']==x['rx_old']==0 and x['old_collected']==1 and
+                0<=x['later_queued']+x['later_inflight']+x['later_done']<=2 and
+                all(x[k]>=0 for k in ('later_queued','later_inflight','later_done')) and 0<=x['rx_later']<=12 and
+                0<=x['tx_before']<x['tx_after']<2**32 and 0<=x['rx_before']<x['rx_after']<2**32 and
+                q['origin']<=x['formal_group']<2**39 and 0<n['programmed_us']<=x['formal_us']<=q['radio_us']
+                for x,q,n in zip(p,result['applied'],result['native'])))
+    except (ValueError,KeyError,TypeError) as error:result['media_error']=str(error)
+    result['observation_pass']=bool(result['observation_pass'] and checks['media_prefix_and_supply'])
+    result['pcm_acceptance']=result['auto_acceptance']=False
+    return result
+
+
+def campaign(path):
+    path=Path(path);meta=json.loads((path/'campaign.json').read_text());campaign_profile(meta['expected_boards'])
+    maps=map_campaign(path);fences=fence_campaign(path);boards={}
+    for serial,expected in meta['expected_boards'].items():
+        build=Path(expected['build']);m=json.loads((build/'manifest.json').read_text())
+        if (not verify(build/'manifest.json','build')['pass'] or
+            type(expected.get('iob_media_update_phase_version')) is not int or expected['iob_media_update_phase_version']!=1 or
+            type(m.get('iob_media_update_phase_version')) is not int or m.get('iob_media_update_phase_version')!=1 or
+            type(m.get('iob_update_empty_phase_version')) is not int or m.get('iob_update_empty_phase_version')!=0 or
+            m.get('pcm_session_audit') is not True):raise ValueError('explicit verified running-media update builds required')
+        linked((build/'linked.asm').read_text(),media=True)
+        raw=(path/(serial+'.uart.bin')).read_bytes();data=raw[meta.get('reset_offsets',{}).get(serial,0):]
+        begin=data.find(b'[AUDIOCTRL] BOOT ');data=data[begin:] if begin>=0 else b''
+        if (hashlib.sha256(raw).hexdigest()!=maps['inputs'][serial]['raw_sha256'] or
+            hashlib.sha256(data).hexdigest()!=maps['inputs'][serial]['selected_sha256']):raise ValueError('UART changed between reviews')
+        identity=maps['boards'][serial]['header'];plan=maps['boards'][serial]['plan']
+        opened=re.findall(rb'SERVICE_CHANNEL_READY [^\r\n]* wire=([0-9a-f]{112}) map=',data)
+        if not identity or not plan or len(opened)!=1:raise ValueError('actual owner/plan and unique OPEN required')
+        boards[serial]=board(data,identity,opened[0].decode(),sdu=selected(m)[1],reservation_us=plan['reservation'])
+    paired=pair(boards)
+    return dict(scope=__doc__,source=str(path.resolve()),inputs=maps['inputs'],boards=boards,
+        original_control_pass=maps['original_control_pass'],initial_live_map=maps['pair']['observation_pass'],
+        final_native_retirement=fences['observation_pass'],pair_phase_and_map_match=paired,
+        observation_pass=maps['pair']['observation_pass'] and fences['observation_pass'] and paired,
+        full_acceptance=False,pcm_acceptance=False,auto_acceptance=False)
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('campaign',type=Path);args=parser.parse_args()
+    try:result=campaign(args.campaign)
+    except (OSError,ValueError,KeyError,TypeError) as error:result=dict(observation_pass=False,error=str(error),full_acceptance=False)
+    print(json.dumps(result,indent=2));return 0 if result['observation_pass'] else 1
+
+
+if __name__=='__main__':raise SystemExit(main())

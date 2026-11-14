@@ -456,6 +456,18 @@ class ServiceTiming(unittest.TestCase):
         raw='\n'.join(f'{addresses[n]:08x} <{n}>:\n'+''.join(f' {addresses[n]+4*i:x}: 000000ef jal ra,{addresses[t]:x} <{t}>\n' for i,(c,t) in enumerate(pairs) if c==n)+' 0: 00008067 ret\n' for n in names)
         self.assertTrue(all(linked_service_timing(raw)['checks'].values()))
         self.assertTrue(all(linked_service_timing(raw,True)['checks'].values()))
+        media_pairs=[(c,'ws63_service_update_submit' if c=='ws63_service_channel_submit_origin' else t) for c,t in pairs]
+        media_pairs += [('ws63_service_update_submit','ws63_service_timing_submit'),
+            ('ws63_service_update_submit','ws63_service_timing_submit_cutover'),
+            ('ws63_service_timing_submit_cutover','ws63_service_timing_submit'),
+            ('ws63_service_timing_submit','audio_iob_collect_select_cutover')]
+        media_names=list(dict.fromkeys(n for p in media_pairs for n in p));media_addresses={n:0x1000+i*0x100 for i,n in enumerate(media_names)}
+        media_raw='\n'.join(f'{media_addresses[n]:08x} <{n}>:\n'+''.join(f' {media_addresses[n]+4*i:x}: 000000ef jal ra,{media_addresses[t]:x} <{t}>\n' for i,(c,t) in enumerate(media_pairs) if c==n)+' 0: 00008067 ret\n' for n in media_names)
+        self.assertTrue(all(linked_service_timing(media_raw,True,media_update=True)['checks'].values()))
+        with self.assertRaises(ValueError):linked_service_timing(media_raw,True)
+        with self.assertRaises(ValueError):linked_service_timing(raw,True,media_update=True)
+        with self.assertRaises(ValueError):linked_service_timing(media_raw,True,media_update=1)
+
         projected=raw.replace('audio_periodic_push_timed','audio_periodic_push_projected')
         with self.assertRaises(ValueError):linked_service_timing(projected,True,True)
         # A real bounded wrapper->core edge is also required, not just a symbol.

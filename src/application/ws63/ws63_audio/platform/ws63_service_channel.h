@@ -41,9 +41,12 @@ typedef struct {
     uint8_t tag,accepted;
 } ws63_parameter_result;
 #endif
-#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
-#if !defined(WS63_AUDIO_IOB_PARAMETERS) || defined(WS63_AUDIO_PCM_SESSION)
+#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
+#if !defined(WS63_AUDIO_IOB_PARAMETERS) || (defined(WS63_AUDIO_IOB_UPDATE_EMPTY) && defined(WS63_AUDIO_PCM_SESSION))
 #error Empty ISO phase installation requires labels and forbids PCM sessions
+#endif
+#if defined(WS63_AUDIO_IOB_MEDIA_UPDATE) && !defined(WS63_AUDIO_PCM_SERVICE_TIMING)
+#error Media phase installation requires the formal timed PCM service
 #endif
 #include "ws63_service_update.h"
 #endif
@@ -259,7 +262,7 @@ typedef struct ws63_service_channel {
     } receive_admission;
     audio_as_channel_request work;
     audio_iob_wire wire;
-#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
     ws63_service_update update;
 #endif
 #ifdef WS63_AUDIO_IOB_PARAMETERS

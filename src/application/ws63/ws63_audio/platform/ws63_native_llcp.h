@@ -1,5 +1,6 @@
 #ifndef WS63_NATIVE_LLCP_H
 #define WS63_NATIVE_LLCP_H
+#include "ws63_iob_update_profile.h"
 #include "audio_iob_wire.h"
 #include "audio_radio_time.h"
 #include "ws63_native_map.h"

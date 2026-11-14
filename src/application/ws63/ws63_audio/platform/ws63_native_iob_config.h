@@ -1,5 +1,6 @@
 #ifndef WS63_NATIVE_IOB_CONFIG_H
 #define WS63_NATIVE_IOB_CONFIG_H
+#include "ws63_iob_update_profile.h"
 #include "ws63_rx_status.h"
 #include "ws63_audio.h"
 #include "ws63_native_map.h"
@@ -237,7 +238,7 @@ typedef struct {
     audio_result result;
     uint8_t observed,stage,retained;
 } ws63_period_attempt;
-#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
 /* Same original checks/result; fixed owned values only. No retry policy. */
 audio_result ws63_native_iob_period_arm_observe(const ws63_iob_schedule_lease *,
     const ws63_native_schedule_view *,const ws63_native_schedule_request *,uint64_t,

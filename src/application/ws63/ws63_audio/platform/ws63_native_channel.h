@@ -1,5 +1,6 @@
 #ifndef WS63_NATIVE_CHANNEL_H
 #define WS63_NATIVE_CHANNEL_H
+#include "ws63_iob_update_profile.h"
 #include "ws63_native_iob_start.h"
 #include "ws63_native_iob.h"
 
@@ -44,7 +45,7 @@ typedef struct {
     audio_iob_wire wire;
     ws63_iob_parent parent;
     ws63_native_iob_start_plan plan;
-#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
     /* Actual retained initial OPEN plan, distinct from mutable runtime plan.
      * No full plan duplicate; original first_map proof is preserved separately
      * by update retirement. Cleared only by commit_open for a new epoch. */

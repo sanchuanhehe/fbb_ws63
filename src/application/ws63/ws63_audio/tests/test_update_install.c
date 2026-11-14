@@ -27,12 +27,15 @@ static ws63_iob_period_status programmed;
 static ws63_open_map_status map_model;
 static ws63_iob_period_guard program_guard;
 static void *program_user;
+#ifdef WS63_TEST_MEDIA_INSTALL
+static unsigned media_test,old_tx_pending,old_rx_pending,later_copies;
+#endif
 static uint64_t now=1000000,rx_base;
 static uint32_t epoch,rx_sequence,schedule_sequence;
 static unsigned role,irq,rx_held,tx_held,schedule_held,published,queue_pending,native_destroyed,end_seen,close_calls,program_calls,guard_calls[2];
 static unsigned resource_bad,map_bad,translate_bad,guard_mutation,prefix_boundary;
 static int blocked_step=-1;
-#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
 static unsigned cursor_races,cursor_damage,cursor_kind;
 #endif
 static long task=15;
@@ -152,13 +155,17 @@ audio_result ws63_native_iob_schedule_refresh(const ws63_iob_schedule_lease *t,w
 audio_result ws63_native_iob_period_arm(const ws63_iob_schedule_lease *t,const ws63_native_schedule_view *v,
     const ws63_native_schedule_request *r,uint64_t last,ws63_iob_period_guard guard,void *user,uint8_t *retained)
 {
-    assert(schedule_held && t->sequence==schedule_sequence && v->event==view.event && !published && rx_held);
+    assert(schedule_held && t->sequence==schedule_sequence && v->event==view.event && !published && (rx_held
+#ifdef WS63_TEST_MEDIA_INSTALL
+ || media_test
+#endif
+ ));
     irq=1;audio_result result=guard(user,0);irq=0;if(result!=AUDIO_OK)return result;
     request=*r;program_guard=guard;program_user=user;published=1;*retained=1;
     programmed=(ws63_iob_period_status){.generation=9,.installation=3,.sequence=t->sequence,.handle=4,.published=1,
         .last_old_group=last,.old_period=80,.new_period=80,.local_tick=r->tick,.event=r->event,.fine=r->fine};return AUDIO_OK;
 }
-#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
 audio_result ws63_native_iob_period_arm_observe(const ws63_iob_schedule_lease *t,const ws63_native_schedule_view *v,
     const ws63_native_schedule_request *r,uint64_t last,ws63_iob_period_guard guard,void *user,uint8_t *retained,
     ws63_period_attempt *trace)
@@ -209,7 +216,7 @@ audio_result ws63_native_iob_update_send(void *p,uint16_t op,const audio_iob_wir
     ws63_native_iob_update *s=p;assert(s==&m.select && !s->control_owned && op==(!role?0x26:0x25) && deadline>now && w->tag==m.core.tag);
     s->control_sequence=sequence;s->control_opcode=op;s->control_owned=1;s->control_acked=0;
     s->control_token=(ws63_llcp_tx_token){9,7,sequence,sequence};
-#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
     if(!role){s->map_owned=1;map_model=(ws63_open_map_status){.generation=9,.scope=7,.procedure=sequence,
         .serial=sequence,.started_us=now,.deadline_us=deadline,.held=1};}
 #endif
@@ -248,7 +255,7 @@ static void setup(unsigned side,uint64_t next)
     memset(&service,0,sizeof(service));
 #endif
     memset(&m,0,sizeof(m));memset(&map_model,0,sizeof(map_model));memset(&programmed,0,sizeof(programmed));memset(&label_owner,0,sizeof(label_owner));role=side;irq=0;task=15;now=1000000;
-#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
     cursor_races=cursor_damage=0;cursor_kind=0x120;
 #endif
     epoch=rx_sequence=schedule_sequence=0;rx_held=tx_held=schedule_held=published=queue_pending=native_destroyed=end_seen=close_calls=program_calls=0;
@@ -265,6 +272,12 @@ static void setup(unsigned side,uint64_t next)
         .tick=(uint32_t)(20u+next*80u+(side?499u:0u))&AUDIO_RADIO_MASK,.duration8_us=side?6250:5750,.duration12_us=side?6250:5750,.processed_event=(uint16_t)(next-1u)};
     label_owner.bound=1;label_owner.generation=9;label_owner.epoch=7;label_owner.role=(uint8_t)side;label(4);label(5);
     const ws63_iob_update_window window={1,8,32};
+#ifdef WS63_TEST_MEDIA_INSTALL
+    if(media_test) {
+        epoch=1;
+        assert(ws63_native_iob_update_install_bind_media(&m,&channel,&label_owner,&window,resources,&channel,&epoch,21)==AUDIO_OK);
+    } else
+#endif
     assert(ws63_native_iob_update_install_bind(&m,&channel,&label_owner,&window,resources,&channel,&epoch)==AUDIO_OK);
 }
 static void poll_busy(void)
@@ -297,7 +310,11 @@ static void start(unsigned tag,int phase)
             .update_offset=(uint32_t)(80+phase)};
         ++now;assert(audio_iob_update_on_event(&m.core,9,7,0,AUDIO_UPDATE_RX,0x26,&ind,now,now+1000000u)==AUDIO_OK);poll_busy();
     }
-    poll_busy();assert(m.core.armed && rx_held && !published);
+    poll_busy();assert(m.core.armed && !published && (rx_held
+#ifdef WS63_TEST_MEDIA_INSTALL
+        || media_test
+#endif
+    ));
 }
 static void native_finish(void)
 {
@@ -344,7 +361,7 @@ static void cancellations(void)
     poll_busy();poll_busy();assert(m.select.control_owned && !m.core.armed);
     assert(audio_iob_update_on_event(&m.core,9,7,m.core.sequence,AUDIO_UPDATE_TX_ACK,0x26,NULL,++now,m.core.deadline_us)==AUDIO_OK);
     m.select.control_acked=1;
-#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
     assert(m.select.map_owned);
 #endif
     assert(audio_iob_update_cancel(&m.core,AUDIO_E_CANCELLED)==AUDIO_OK);
@@ -376,7 +393,7 @@ static void waits(void)
         assert(v->calls==2 && v->busy==2); /* quiet cleanup does not overwrite wait cause */
     }
 }
-#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
 static void cursor_snapshot_retry(void)
 {
     const uint64_t starts[]={10,65530,UINT64_C(13421768)};
@@ -450,6 +467,9 @@ static void map_prefix(void)
 #ifndef WS63_TEST_UPDATE_FRONTEND
 int main(void)
 {
+#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
+    cursor_snapshot_retry();
+#endif
     const uint64_t starts[]={10,65530,UINT64_C(13421768)};
     for(unsigned side=0;side<2;side++)for(unsigned i=0;i<3;i++)normal(side,starts[i]);
     cancellations();waits();map_prefix();
@@ -494,6 +514,10 @@ audio_result ws63_native_iob_update_control_event(ws63_native_iob_update *sel,au
     assert(sel==&m.select && o==&m.core && g==9 && e==WS63_LLCP_RX && r==AUDIO_OK);
     return audio_iob_update_on_event(o,g,7,0,AUDIO_UPDATE_RX,op,w,time,deadline);
 }
+#ifdef WS63_TEST_MEDIA_FRONTEND
+static void media_frontend_setup(void);
+static void media_frontend_frame(void);
+#endif
 static void frontend_setup(unsigned side)
 {
     setup(side,10);memset(&m,0,sizeof(m));
@@ -502,6 +526,9 @@ static void frontend_setup(unsigned side)
     service.bound=service.ready=service.tx_open=service.rx.initialized=1;service.task=15;service.wire=original();
     label_owner.labels[5].valid=0;radio_valid=10;delivery_reads=prints=0;
     delivery=(ws63_llcp_delivery){.token.generation=9};
+#ifdef WS63_TEST_MEDIA_FRONTEND
+    media_frontend_setup();
+#endif
 }
 static void incoming(uint16_t op,unsigned tag,int phase)
 {
@@ -527,7 +554,12 @@ static void frontend_normal(unsigned side)
         }
         if(side && m.core.sent && m.core.tx_opcode==0x25 && !m.core.received)incoming(0x26,m.core.tag,-1);
         if(published && !programmed.verified && !programmed.fault)native_finish();
-        if(service.update.radio_wait)++radio_valid;
+        if(service.update.radio_wait) {
+#ifdef WS63_TEST_MEDIA_FRONTEND
+            media_frontend_frame();
+#endif
+            ++radio_valid;
+        }
         if(service.update.used==1 && !m.core.active && m.retired)published=0;
     }
     assert(service.update.done && service.update.used==2 && !service.update.fault && !service.update.overflow);

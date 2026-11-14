@@ -80,7 +80,7 @@ static struct {
     uint32_t sequence;
     uint8_t held,published,quiet,publishing,end_seen,intent;
 } schedule_leases[2];
-#if defined(WS63_AUDIO_IOB_UPDATE_EMPTY) || defined(WS63_AUDIO_END_RECEIPT_TEST)
+#if defined(WS63_AUDIO_IOB_UPDATE_ENABLED) || defined(WS63_AUDIO_END_RECEIPT_TEST)
 #define WS63_END_RECEIPT_ENABLED 1
 static struct {
     ws63_iob_update_identity identity;
@@ -263,7 +263,7 @@ static audio_result counter_finish(binding *b,unsigned kind)
     if(kind==1)++h->counter_starts;else ++h->counter_cancels;
     counter_step[i].kind=0;return AUDIO_OK;
 }
-#if defined(WS63_AUDIO_PCM_SESSION) || defined(WS63_AUDIO_IOB_UPDATE_EMPTY)
+#if defined(WS63_AUDIO_PCM_SESSION) || defined(WS63_AUDIO_IOB_UPDATE_ENABLED)
 static audio_result sync_advance(binding *b,const uint8_t *info)
 {
     /* Stop/fault/parent ownership lives in the formal native binding. Keep
@@ -304,7 +304,7 @@ int evt_task_gle_iob_cancel_cbk(void *task,const void *info)
             ws63_native_iob_fail(b->handle,b->config.generation,p->fault);
         }
     }
-#if defined(WS63_AUDIO_PCM_SESSION) || defined(WS63_AUDIO_IOB_UPDATE_EMPTY)
+#if defined(WS63_AUDIO_PCM_SESSION) || defined(WS63_AUDIO_IOB_UPDATE_ENABLED)
     audio_result sync_result=tracked?sync_advance(b,info):AUDIO_OK;
 #endif
     osal_irq_restore(k);
@@ -316,7 +316,7 @@ int evt_task_gle_iob_cancel_cbk(void *task,const void *info)
        map_trace[b-slots].header.installation==installation) {
         if(counter_finish(b,2)!=AUDIO_OK)result=-1;
         group_finish(b,result,2,task);
-#if defined(WS63_AUDIO_PCM_SESSION) || defined(WS63_AUDIO_IOB_UPDATE_EMPTY)
+#if defined(WS63_AUDIO_PCM_SESSION) || defined(WS63_AUDIO_IOB_UPDATE_ENABLED)
         /* CANCEL copies info+8 and advances env164 even when supervision
          * expires. Preserve that native work and its counter carry first. */
         if(sync_result!=AUDIO_OK && !b->map_status.fault) {
@@ -361,7 +361,7 @@ static __attribute__((noinline)) audio_result period_fields(binding *b,uint32_t 
         v.duration8_us==(uint32_t)b->config.reservation_ticks*125u &&
         v.duration12_us==v.duration8_us && period_identity(b)?AUDIO_OK:AUDIO_E_DATA;
 }
-#if defined(WS63_AUDIO_IOB_UPDATE_EMPTY) || defined(WS63_AUDIO_PERIOD_INSTALL_TEST)
+#if defined(WS63_AUDIO_IOB_UPDATE_ENABLED) || defined(WS63_AUDIO_PERIOD_INSTALL_TEST)
 #define PERIOD_CHECKPOINT(p, step) ((p)->checkpoint=(uint8_t)(step))
 #else
 #define PERIOD_CHECKPOINT(p, step) ((void)0)
@@ -820,7 +820,7 @@ audio_result ws63_native_iob_sync_acquired(void *env)
  * stop state. This owns the native scheduler boundary, not the application.
  * Same future-instant ABI as first-lock acquisition, with unchanged80us window.
  * No new source origin, buffer, credit or application callback here. */
-#if defined(WS63_AUDIO_LLCP) && (defined(WS63_AUDIO_PCM_SESSION) || defined(WS63_AUDIO_IOB_UPDATE_EMPTY))
+#if defined(WS63_AUDIO_LLCP) && (defined(WS63_AUDIO_PCM_SESSION) || defined(WS63_AUDIO_IOB_UPDATE_ENABLED))
 static int sync_in_reservation(const binding *b,uint32_t coarse,uint16_t raw)
 {
     if(raw>125 || coarse>AUDIO_RADIO_MASK)return 0;
@@ -837,7 +837,7 @@ audio_result ws63_native_iob_sync_track(void *env,uint16_t event,uint32_t coarse
 {
 #ifdef WS63_AUDIO_LLCP
     unsigned k=osal_irq_lock();binding *b=owned(env);audio_result r=AUDIO_OK;
-#if defined(WS63_AUDIO_PCM_SESSION) || defined(WS63_AUDIO_IOB_UPDATE_EMPTY)
+#if defined(WS63_AUDIO_PCM_SESSION) || defined(WS63_AUDIO_IOB_UPDATE_ENABLED)
     if(b && !b->map_status.fault && b->config.follow_parent && b->have_schedule &&
        !(get32((const uint8_t *)env+80)&1u) && ws63_native_iob_tx_live(b->handle,b->config.generation)) {
         /* Caller has checked native CRC/MIC/done, parent ownership and stop.
@@ -986,7 +986,7 @@ int evt_task_gle_iob_start_cbk(void *task,const void *event_info)
                 r=AUDIO_E_STATE;start_fault_record(b,info,WS63_START_OWNER,r,0);
             }
             uint16_t counter=get16(info+8);
-#if defined(WS63_AUDIO_PCM_SESSION) || defined(WS63_AUDIO_IOB_UPDATE_EMPTY)
+#if defined(WS63_AUDIO_PCM_SESSION) || defined(WS63_AUDIO_IOB_UPDATE_ENABLED)
             if(r==AUDIO_OK) {
                 r=sync_advance(b,info);
                 if(r!=AUDIO_OK)start_fault_record(b,info,WS63_START_SYNC,r,0);
@@ -1588,7 +1588,7 @@ audio_result ws63_native_iob_schedule_refresh(const ws63_iob_schedule_lease *tok
     return AUDIO_E_UNSUPPORTED;
 #endif
 }
-#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
 #define PUB_STAGE(n) do {if(trace)trace->publication_stage=(n);} while(0)
 static audio_result schedule_publish_owned(const ws63_iob_schedule_lease *token,
     const ws63_native_schedule_view *expected,const ws63_native_schedule_request *request,
@@ -1622,7 +1622,7 @@ audio_result ws63_native_iob_schedule_publish(const ws63_iob_schedule_lease *tok
         uint8_t published=0;lease_guard_context context={b,token,guard,user};
         schedule_leases[b-slots].publishing=1;
         PUB_STAGE(7);
-#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
         if(trace)r=ws63_native_schedule_future_observe(b->env,expected,request,schedule_guard,&context,&published,trace);
         else
 #endif
@@ -1635,7 +1635,7 @@ audio_result ws63_native_iob_schedule_publish(const ws63_iob_schedule_lease *tok
     (void)user;return AUDIO_E_UNSUPPORTED;
 #endif
 }
-#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
 audio_result ws63_native_iob_schedule_publish(const ws63_iob_schedule_lease *token,
     const ws63_native_schedule_view *view,const ws63_native_schedule_request *request,
     ws63_native_schedule_guard guard,void *user,uint8_t *retained)
@@ -1654,7 +1654,7 @@ static audio_result period_publish_guard(void *user)
     return r;
 }
 #endif
-#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
 #define ARM_STAGE(n) do {if(trace)trace->stage=(n);} while(0)
 static audio_result period_arm_owned(const ws63_iob_schedule_lease *token,
     const ws63_native_schedule_view *view,const ws63_native_schedule_request *request,uint64_t last,
@@ -1672,7 +1672,7 @@ audio_result ws63_native_iob_period_arm(const ws63_iob_schedule_lease *token,
     unsigned key=osal_irq_lock();audio_result r;binding *b=lease_find(token,&r);
     if(r!=AUDIO_OK){osal_irq_restore(key);return r;}
     unsigned i=(unsigned)(b-slots);ws63_iob_period_status *p=&period_program[i].status;
-#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
     if(trace) {
         if(!lease_output(b,trace,sizeof(*trace)) || lease_overlap(trace,sizeof(*trace),token,sizeof(*token)) ||
            lease_overlap(trace,sizeof(*trace),view,sizeof(*view)) || lease_overlap(trace,sizeof(*trace),request,sizeof(*request)) ||
@@ -1711,7 +1711,7 @@ audio_result ws63_native_iob_period_arm(const ws63_iob_schedule_lease *token,
         period_program[i].node=view->node;period_program[i].configuration=view->configuration;
         uint8_t published=0;
         ARM_STAGE(9);
-#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
         if(trace)r=schedule_publish_owned(token,view,request,period_publish_guard,b,&published,&trace->scheduler);
         else
 #endif
@@ -1724,7 +1724,7 @@ audio_result ws63_native_iob_period_arm(const ws63_iob_schedule_lease *token,
             }
         } else memset(&period_program[i],0,sizeof(period_program[i]));
     }
-#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
     if(trace){trace->result=r;trace->retained=(uint8_t)(schedule_leases[i].published!=0);if(r==AUDIO_OK)trace->stage=10;}
 #endif
     osal_irq_restore(key);return r;
@@ -1732,7 +1732,7 @@ audio_result ws63_native_iob_period_arm(const ws63_iob_schedule_lease *token,
     (void)user;return AUDIO_E_UNSUPPORTED;
 #endif
 }
-#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
 audio_result ws63_native_iob_period_arm(const ws63_iob_schedule_lease *token,
     const ws63_native_schedule_view *view,const ws63_native_schedule_request *request,uint64_t last,
     ws63_iob_period_guard guard,void *user,uint8_t *retained)

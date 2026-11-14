@@ -1211,3 +1211,95 @@ hash由release-binding关联。旧资料和错误名称r1不混入最终通过�
 完整shape/父连接map/资源租约/安全epoch/STOP取消及迟到事件检查均须保留。组合
 链未完成前不开放应用或业务AUTO，不做伪成功。STOP负面/恢复、标准发现/历史持久
 绑定、安全/普通SLE/第三方/长测、高48k24双声道双向加密/低时延及M0～M5仍未完成。
+
+## 运行媒体接入步4：正式所有者、安装屏障与独立媒体入口（2026-11-14，软件阶段）
+
+基准11ead47bb6ebef5559b0d223f66b770fa04c98e3。开始只有原有无关修改，宿主机进程
+清单无活动实验；本节首先封存软件，不把后续硬件结果提前记为通过。此前936的
+有限实板/原FAIL及16b2c50d单对单无压缩范围契约保留，M0～M5仍ACTIVE未完成。
+
+### 真实接线及不变量
+
+- 新WS63_AUDIO_IOB_MEDIA_UPDATE与EMPTY互斥；私有profile头仅派生共同ENABLED，
+  不为媒体定义EMPTY。共用原LLCP/标签/ACK token/map仲裁/原生0x25/26调度、
+  目标不动的cursor重取和真实readback，没有第二个协议处理者或私有wire字段。
+- install_bind_media固定source generation、RX epoch及RX binding cookie。只允许
+  原PCM/PHY/几何/G/A/R等不变的phase-only。每次Host prefix检查在同一IRQ排除
+  区间读取真实native position和TX/RX快照：要求当前构造零原点BN1/FT1下
+  native tx_counter==next_group==SED wire+1，打印各域原值。其他偏置/BN/版本
+  不据此泛化，未知返回UNSUPPORTED/错误，不将descriptor或SDU序号直接代用。
+- MEDIA arm保留真实scheduler lease，不开始TX STOP drain或RX UPDATE drain，不
+  暂停供给、取消后续帧、改credit或递增RX epoch。native START仍先核对旧EEQ、
+  父连接/完整map预留、精确目标、crypto及资源guard，再原生写入/调用/读回；
+  旧PD仍由原池持有，几何不变时不要求Host在ISR同步take它们。
+- readback必须有实际目标START/map验证和目标normal END；随后TX旧QUEUED/
+  INFLIGHT/DONE全经Host收回、RX旧copy/借用tail为0才可提交。新PD/RX可继续
+  存在。最终再复查三种边界，释放调度及map租约，再共同发布wire/origin/plan。
+  失败沿原取消/父清理，资源可能被引用时继续持有；没有强制清零、超时成功或
+  把安全退休当空口ACK。部分取消可能关闭ISO并进入故障，不能算正常STOP复用。
+- 正式service submit调用所属owner，再用上一阶段的两时间线收集入口；未接受
+  IND的REQ/提案不是新axis，未真正published+armed的新目标不装载。实际RX先
+  选旧/新axis，新组额外读取实际native verified/configured/map及完整lease/目标
+  身份，避免只依赖上次Host poll的缓存。全局SDU、source reference_us和绝对播放
+  轴不重置；SOURCE重新定原点在active更新期间返回BUSY。
+- 正式periodic接收包装器先执行原consumer，再从这次借用的固定slot地址匹配
+  full64-bit group，保存有限标量。没有通过16bit序号近邻展开或PCM私有头猜组。
+  第二笔事务必须等新origin后的正式callback完成，不能只依赖empty/native RX。
+  应用CRC/实际数字消费/交付率仍由原独立PCM工具验收，不由该计数替代。
+- 最终native START资源guard检查公开core状态/代次，能看到尚未派发服务STOP的
+  AUDIO_STOPPING。生产core lock已核对为同一IRQ锁；只做有界状态读取，不执行
+  应用逻辑、等待或打印。正常源/工作/周期回调仍在Host任务上下文。
+
+### 隔离构建、审计和未完成边界
+
+build_audio.py增加显式--iob-media-update，只接受现有checked/align4/secure1440B
+/first1 timed service、source budget/jobs，排除EMPTY、主动旧runtime exercise、
+恢复/发现/map/GPIO混合实验；强制标签与固定retired trace。当前为48kHz/24bit/
+单声道、1440B/10ms的隔离候选，不是48k24双声道5ms高目标完成，不替代320B基线，
+不加入公共能力声明。每boot仅2笔正常phase(+125us、回退)事务，不称业务AUTO或
+全PHY/周期/SDU切换。缓存、r1、2ms门槛、队列、credit、无线预算都沿用原候选。
+
+输出仅在媒体/native资源退休后：IOB_UPDATE_MEDIA与MEDIA_PREFIX独立于EMPTY，
+保留实际SED/native counter、旧/后续资源、同一epoch/cookie、供给/交付前后计数
+及正式callback full group。新media_update_evidence.py复用严格wire/标签/ACK/
+目标/map/END证明，并额外核对前缀、连续代次和正式新group。旧EMPTY默认规则
+不改，历史FAIL不升级；该工具即使专项true也明确pcm_acceptance/auto/full=false。
+
+最终主机536/536(640B)、537/537(显式1440B) ASan+UBSan，364组件输入SHA一致；
+918工具测试通过。实际installer/frontend模型覆盖两角色、两笔正常事务、原EMPTY
+回归、新PD/copy仍存在、旧DONE未take/旧borrower未返回、错误map readback、代次
+变化、native START前STOP、故障取消后真实END及销毁再交还lease。模型的Controller/
+EM/原生调用/consumer边界明确受控，不算实板。正式SDK为7回归入口+2MEDIA，
+node1已验证r6复用、node2与其余7条见media-phase-builds-20261114-r1 receipt；
+初始r1～r5失败原样保留。新private控制identity曾与安全栈同名导致ELF审计拒绝，
+已改为update_control_identity，未放宽符号唯一性。新call链审计通过显式media
+版本，旧直连审计不改；不能把同名LLCP submit当正式音频submit。
+
+实际音频组件SRAM输入：MEDIA179425B/RW179397B/非SRAM代码只读289429B，
+同源default timed167625/167597/250397B，增11800B固定控制/租约/有界观测，PCM池
+和2credit不增加；EMPTY102182/102154/167617B。所选OPEN仍2880/2848B。这不是
+整机RAM，未包含完整vendor/heap峰值/共享栈/Controller EM/IRQ。新caller的真实
+嵌套和间接资源guard须另测；compiler自身frame不当整体峰值或WCET。7默认镜像
+严格比较全部非等价，旧936实板不改标为新源版本通过；后续按实际候选复测。
+
+原始软件/失败/源码/固件/工具/JUnit及SHA在media-phase-software-20261114-r1；
+source commit、9个固件hash由release-binding关联。重现：test_host.py NEW --sanitize
+--temporary-build，1440B另加--pool-1440；unittest discover -s tools/ws63_audio -p
+ 'test_*.py'；SDK具体argv见receipt及node1r6 manifest。构建不烧录/复位。
+
+下一在软件封存后做两板试验：先回归当前普通/EMPTY/320B入口的真实生命周期及
+退休，再试MEDIA首轮；若失败保留现场，安全退休后排障，不盲目换角色。正常
+更新/旧事件/取消、应用CRC与正式回调、TX take/credit、RX/native/public资源、
+软件STOP/再START等分别报告。任何短测不替代安全负面、校准E2E、99.9%、恢复/
+SLE/第三方、长测及全部高目标；业务自动初选/运行切换仍未完成。
+
+补充栈证据：增量SDK只为实际重编译对象保留.su，未生成的报告明确UNKNOWN，非0。
+media-phase-active-frames-20261114-r2列出实际ELF入口帧与缺失原报告；另按末个
+真实MEDIA SDK compile_commands单独重编8生产对象补.su，见media-phase-rv32-
+frames-20261114-r1，非替换已链接固件。资源guard32、update poll80、submit128、
+正式callback包装32、RX identity272、install_prefix48、install_guard128、readback192B
+均自身帧，真实嵌套/ROM/IRQ/间接边界不机械合计为完整峰值。
+证据维护纠正：上步rx-cutover-software索引曾列入4个工作区docs路径；本步合法维护
+后当前路径校验会失配。旧索引和结果不改，单独用11ead47b提交的对应Git blob验证
+原SHA，原始artifact保持逐文件校验。本步改存不可变docs副本再索引，避免后续文档
+维护破坏旧证据路径。该纠正不升级任何协议/硬件FAIL。

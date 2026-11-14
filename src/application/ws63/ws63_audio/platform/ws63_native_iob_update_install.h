@@ -2,6 +2,9 @@
 #define WS63_NATIVE_IOB_UPDATE_INSTALL_H
 #include "ws63_native_iob_update.h"
 #include "ws63_native_tx.h"
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+#include "audio_iob_collect.h"
+#endif
 
 /* First native execution profile: unchanged PCM/PHY/geometry/period and a
  * normally negotiated phase change. Mandatory internal resource guard must
@@ -57,7 +60,16 @@ typedef struct {
     uint32_t *rx_epoch; /* same serialized service owner, borrowed through cleanup */
     uint64_t deadline_us;
     uint32_t sequence,old_revision,new_revision,progress_sequence;
-#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+    /* Fixed owner workspace, not another media pool. Cookie pins RX copies;
+     * source generation and RX epoch stay unchanged during this cutover. */
+    ws63_iob_schedule_position media_position;
+    ws63_native_tx_prefix media_tx;
+    ws63_native_rx_prefix media_rx;
+    uint32_t media_generation,media_epoch;
+    uint8_t media;
+#endif
+#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
     uintptr_t retry_environment,retry_node,retry_configuration;
     uint32_t retry_task;
 #endif
@@ -70,4 +82,19 @@ typedef struct {
  * No production caller may use this profile while PCM/media is enabled. */
 audio_result ws63_native_iob_update_install_bind(ws63_iob_update_install *,ws63_native_channel *,
     audio_iob_labels *,const ws63_iob_update_window *,ws63_iob_empty_guard,void *,uint32_t *rx_epoch);
+/* Distinct continuously supplied BN1/FT1 phase-only profile. No global drain
+ * or epoch change. guard must check the live media owner even in native START
+ * context. Successful retirement also requires actual old EEQ END/readback,
+ * old TX Host-take and RX copy/borrower prefixes, never these snapshots alone.
+ * Default build returns UNSUPPORTED; no private header grants capability. */
+audio_result ws63_native_iob_update_install_bind_media(ws63_iob_update_install *,ws63_native_channel *,
+    audio_iob_labels *,const ws63_iob_update_window *,ws63_iob_empty_guard,void *,uint32_t *rx_epoch,uint32_t source_generation);
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+/* Serialized Host-only accepted views; no caller may retain them past a Host
+ * call or mutate them. TX readiness is actual native publication, while RX
+ * new-group identity requires a fresh verified native readback. */
+audio_result ws63_native_iob_update_timeline(ws63_iob_update_install *,audio_iob_collect_cutover *);
+audio_result ws63_native_iob_update_rx_axis(ws63_iob_update_install *,uint64_t counter,
+    const audio_iob_wire **,uint64_t *origin);
+#endif
 #endif

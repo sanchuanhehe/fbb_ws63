@@ -144,7 +144,7 @@ static audio_result ws63_native_channel_work(ws63_native_channel *c,uint64_t now
         }
         if(c->build.retained || r==AUDIO_OK) {
             c->owned=1;c->handle=c->build.handle;
-#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
             /* start_into has completed the real translated/map-bound plan.
              * No freeze on a pre-publication retry; no live-map substitution. */
             c->initial_plan.wire=c->wire;

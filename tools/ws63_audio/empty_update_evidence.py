@@ -179,12 +179,14 @@ def decode_indication(text):
     return dict(tag=b[0],set_id=b[1],group_id=b[2],instant=instant,offset=int.from_bytes(b[7:9],'little'))
 
 
-def board(data,identity,open_wire):
+def board(data,identity,open_wire,*,media=False,sdu=320,reservation_us=None):
+    if type(media) is not bool or (media and (type(sdu) is not int or sdu not in (320,1440) or
+        type(reservation_us) is not int or reservation_us<=0)):raise ValueError('explicit media size/reservation required')
     checks=dict(complete_records=False,exact_owner=False,normal_labels=False,
         actual_target_readback=False,phase_wire_consistent=False,retired_then_new_rx=False,output_after_retirement=False)
     out=dict(checks=checks,observation_pass=False,full_acceptance=False,progress=progress(data))
     try:
-        h=rows(data,'IOB_UPDATE_EMPTY',HEADER,('scope',));a=rows(data,'IOB_UPDATE_APPLIED',APPLIED)
+        h=rows(data,'IOB_UPDATE_MEDIA' if media else 'IOB_UPDATE_EMPTY',HEADER,('scope',));a=rows(data,'IOB_UPDATE_APPLIED',APPLIED)
         n=rows(data,'IOB_UPDATE_NATIVE',NATIVE,('map',));w=rows(data,'IOB_UPDATE_WIRE',WIRE,('label','old','new','indication'))
         out.update(header=h,applied=a,native=n,wire=w)
         checks['complete_records']=(len(h)==1 and len(a)==len(n)==len(w)==2 and
@@ -194,9 +196,9 @@ def board(data,identity,open_wire):
         h=h[0]
         retired=list(re.finditer(rb'^\[AUDIOCTRL\] SERVICE_CHANNEL_RETIRED generation='+str(identity['parent']).encode()+
             rb' fault=0 owner_fault=0 native=0 tx=0 rx=0 associated=0 queued=0 inflight=0 term_queued=\d+ term_ack=\d+ term_rx=\d+ term_failed=0 rx_used=0 txpd=0 buffers=0 irq=0\r?$',data,re.M))
-        outputs=[m.start() for m in re.finditer(rb'^\[AUDIOCTRL\] IOB_UPDATE_(?:EMPTY|APPLIED|NATIVE|WIRE) ',data,re.M)]
+        outputs=[m.start() for m in re.finditer(rb'^\[AUDIOCTRL\] IOB_UPDATE_(?:EMPTY|MEDIA|MEDIA_PREFIX|APPLIED|NATIVE|WIRE) ',data,re.M)]
         checks['output_after_retirement']=len(retired)==1 and bool(outputs) and min(outputs)>retired[0].end()
-        checks['exact_owner']=(h['scope']=='empty-ISO-phase-only' and h['used']==2 and h['done']==1 and
+        checks['exact_owner']=(h['scope']==('running-PCM-phase-only' if media else 'empty-ISO-phase-only') and h['used']==2 and h['done']==1 and
             h['fault']==h['overflow']==0 and 0<=h['deferred']<2**32 and
             all(q['parent']==identity['parent'] and q['epoch']==identity['child'] and q['role']==identity['role'] for q in [h]+a) and
             all(q['handle']==identity['handle'] and q['installation']==identity['installation'] for q in n))
@@ -214,7 +216,7 @@ def board(data,identity,open_wire):
             0<=z['packet_before']<=z['packet_after']<=z['tx_after']<2**39 and
             0<=z['tx_before']<=z['tx_after'] and 0<=z['rx_before']<=z['rx_after']<2**39 and
             z['map_revision']>0 and 0<=z['effective']<=MASK and re.fullmatch('[0-9a-f]{20}',z['map']) is not None and
-            z['span_us']==(6000 if identity['role']==0 else 6500)
+            z['span_us']==(reservation_us+250 if media and type(reservation_us) is int else 6000 if identity['role']==0 else 6500)
             for i,(q,z) in enumerate(zip(a,n)))
         origin=0;old_hex=open_wire;wire_ok=True
         for i,(q,z,v) in enumerate(zip(a,n,w)):
@@ -223,7 +225,7 @@ def board(data,identity,open_wire):
             parameter.pop('tag')
             wire_ok &= (v['old']==old_hex and canon==parameter and
                 {k:t for k,t in old.items() if k!='instant'}=={k:t for k,t in new.items() if k!='instant'} and
-                new['first_sdu']==new['second_sdu']==320 and new['first_period_us']==new['second_period_us']==10000 and
+                new['first_sdu']==new['second_sdu']==sdu and new['first_period_us']==new['second_period_us']==10000 and
                 ind['tag']==q['tag'] and ind['set_id']==old['set_id'] and ind['group_id']==old['group_id'] and
                 ind['offset']==(81 if i==0 else 79) and z['last_old']>=origin and
                 ind['instant']==(old['instant']+(z['last_old']-origin)*80)&MASK and new['instant']==(ind['instant']+ind['offset'])&MASK)
@@ -231,7 +233,7 @@ def board(data,identity,open_wire):
         checks['phase_wire_consistent']=bool(wire_ok)
         checks['retired_then_new_rx']=(all(q['rx_held']==q['tx_held']==q['schedule_held']==0 and
             0<q['completed_us']<=q['radio_us']<2**64 and 0<=q['valid_before']<q['valid_after']<2**32 for q in a) and
-            a[1]['rx_epoch']==a[0]['rx_epoch']+1 and a[1]['completed_us']>a[0]['radio_us'] and
+            a[1]['rx_epoch']==a[0]['rx_epoch']+(0 if media else 1) and a[1]['completed_us']>a[0]['radio_us'] and
             a[1]['origin']>a[0]['origin'] and n[1]['tx_before']>=n[0]['tx_after'] and n[1]['rx_before']>=n[0]['rx_after'])
         out['installation_observation_pass']=all(checks.values())
         d=out['progress']

@@ -6,7 +6,7 @@ from update_install_evidence import linked
 from pcm_profile import campaign_profile
 
 
-def fixture():
+def fixture(media=False):
     edges={
         'ws63_service_channel_poll':['ws63_service_update_poll'],
         'ws63_service_channel_event':['ws63_service_update_event'],
@@ -34,6 +34,24 @@ def fixture():
         'evt_task_gle_iob_process_rx_desc_isr':['ws63_native_iob_sync_track'],
         'evt_task_gle_iob_start_cbk':['audio_sync_watch_event'],
         'audio_service_session_media_quiescent':['ws63_service_update_report','ws63_service_channel_parameter_trace_report']}
+    if media:
+        edges['ws63_service_update_poll']=[x if x!='ws63_native_iob_update_install_bind' else 'ws63_native_iob_update_install_bind_media' for x in edges['ws63_service_update_poll']]
+        edges.update({
+            'install_arm':['ws63_native_iob_schedule_claim','install_media_prefix'],
+            'install_media_prefix':['ws63_iob_update_position','ws63_native_tx_prefix_read','ws63_native_iob_rx_prefix_read'],
+            'ws63_native_tx_prefix_read':['ws63_native_tx_current_group','list_head','list_size','security_ok'],
+            'ws63_native_iob_rx_prefix_read':['osal_in_interrupt','rx_owner','rx_healthy'],
+            'install_retired':['install_media_prefix','ws63_native_iob_schedule_release','ws63_native_iob_update_map_retire'],
+            'receive_identity':['ws63_native_iob_update_rx_axis','audio_iob_periodic_identify_at'],
+            'ws63_native_iob_update_rx_axis':['ws63_native_iob_update_timeline','ws63_native_iob_period_read'],
+            'ws63_service_channel_submit_origin':['ws63_service_update_submit'],
+            'ws63_service_update_submit':['ws63_service_timing_submit_cutover'],
+            'ws63_service_timing_submit_cutover':['ws63_service_timing_submit'],
+            'ws63_service_timing_submit':['audio_iob_collect_select_cutover','ws63_native_tx_submit_window'],
+            'audio_iob_collect_select_cutover':['audio_iob_collect_at_cutover'],
+            'update_receive':['ws63_service_update_delivered'],
+            'update_empty_guard':['audio_get_state','audio_backend_generation'],
+        })
     result=''
     for i,(name,targets) in enumerate(edges.items()):
         address=0x1000+i*0x100;result+=f'{address:08x} <{name}>:\n'
@@ -43,6 +61,20 @@ def fixture():
 
 
 class UpdateLink(unittest.TestCase):
+    def test_running_media_routes_and_no_decoy_submit(self):
+        x=linked(fixture(True),media=True);self.assertEqual(x['profile'],'media')
+        self.assertTrue(all(x['checks'].values()));self.assertFalse(x['full_acceptance'])
+        for target in ('ws63_native_tx_prefix_read','ws63_native_iob_rx_prefix_read','ws63_native_iob_period_read',
+                       'ws63_service_update_delivered','ws63_service_update_submit','audio_get_state'):
+            with self.subTest(target=target),self.assertRaises(ValueError):
+                linked(fixture(True).replace(' <'+target+'>',' <shadow_only>'),media=True)
+
+    def test_media_build_requires_its_actual_profile(self):
+        for args in ([],['--service-channel','--pcm-session'],['--iob-update-empty']):
+            p=subprocess.run([sys.executable,str(Path(__file__).with_name('build_audio.py')),
+                'media-update-rejected-fixture','--iob-media-update',*args],capture_output=True,text=True)
+            self.assertEqual(p.returncode,2);self.assertIn('--iob-media-update requires',p.stderr)
+
     def test_actual_instruction_edges_only(self):
         x=linked(fixture());self.assertTrue(all(x['checks'].values()))
         self.assertFalse(x['hardware_execution']);self.assertFalse(x['full_acceptance'])

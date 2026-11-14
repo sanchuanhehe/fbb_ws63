@@ -1,3 +1,12 @@
+2026-11-14 MEDIA正式接入软件：原生/服务控制增加固定owner和2笔观测，组件SRAM
+输入179425/RW179397B、非SRAM代码只读289429B，相对同源timed增11800B，PCM池/
+credit不增加；default timed167625/167597/250397，EMPTY102182/102154/167617B。
+所选OPEN分别2880/2848B。不含整体vendor/heap峰值/EM/共享任务栈/IRQ；不能把
+静态输入当整机预算。实际caller/IRQ guardcompiler帧在media-phase-active-frames-
+20261114-r1.json，间接/ROM/context和完整最坏值仍未知，8KiB/7KiB工程门槛保留。
+536/537模型、918工具、9SDK/364同源输入；本软件阶段无硬件，不借旧3400B水位
+作新增MEDIA路径通过。见native-update-install.md及media-phase-software-20261114-r1。
+
 2026-11-14 RX前缀/双轴收集软件：默认EMPTY SRAM输入102182/RW102154B，非SRAM
 代码只读167617B/所选OPEN2848B；timed1440为167625/167597/250397B、OPEN2880B，
 均与9d相同，非整体RAM/任务/动态/Controller EM预算。开启MEDIA的生产RV32对象

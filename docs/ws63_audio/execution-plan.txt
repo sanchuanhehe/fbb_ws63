@@ -1,3 +1,19 @@
+2026-11-14 运行媒体接入步4软件：正式owner与非EMPTY安装（goal ACTIVE）
+基准11ead47b，无活动实验/未覆盖原有修改。新增MEDIA独立入口，共用真实LLCP/
+ACK/map/scheduler，保留EMPTY对照；正式TX/RX已选所属old/pending/current轴，
+新RX读实际verified/map/lease。MEDIA arm不暂停，不拿全局TX/RX drain或递增
+RXepoch；旧EEQ真实END+旧TX Host take+旧RX borrower联合退休，新PD/copy可继续。
+最终START guard能看到公开STOP先于服务派发；失败安全取消，不能伪报STOP复用。
+新正式callback旁路从实际借用slot得full group，不猜16bit序号/载荷，2笔phase
+更新等新group正式callback后再继续。显式--iob-media-update目前仅隔离secure
+48k24mono1440B/10ms(+125us再回退)，非全参数/AUTO/高stereo5ms验收，不改基线
+缓存/r1/2ms/credit/预算。536/537真实池ASan+UBSan模型、918工具、9SDK/364来源
+通过；native/consumer边界仍是模型，硬件本软件阶段未执行。MEDIA SRAM输入
+179425/RW179397B(比同源timed增11800B固定控制记录)，OPEN2880B非峰值/整机RAM。
+七默认镜像不等价，需新实板回归；原FAIL/源936证据保留。软件包media-phase-
+software-20261114-r1与release-binding保存源码提交及固件SHA。下一回归及首轮
+MEDIA硬件判别，失败先保留和安全退休。16b2c50d范围/高目标/M0～M5仍ACTIVE。
+
 2026-11-14 运行媒体接入步3：RX旧前缀与双时间线收集软件（goal ACTIVE）
 基准9d2448f3，无活动实验/设备操作，无关改动保留。RX查询扫描固定FIFO元数据，
 按SED域/epoch/cookie核对旧copy及借用tail，允许后续/其他owner继续；是快照，

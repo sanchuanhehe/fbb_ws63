@@ -1,5 +1,6 @@
 #ifndef WS63_NATIVE_SCHEDULER_H
 #define WS63_NATIVE_SCHEDULER_H
+#include "ws63_iob_update_profile.h"
 #include "ws63_audio.h"
 #include <stdint.h>
 
@@ -41,7 +42,7 @@ typedef struct {
     audio_result result;
     uint8_t publication_stage,stage,seen;
 } ws63_schedule_attempt;
-#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
 /* Same original publication/result; observer must be owned nonoverlapping
  * storage. Not an application callback and does not grant retry permission. */
 audio_result ws63_native_schedule_future_observe(void *,const ws63_native_schedule_view *,

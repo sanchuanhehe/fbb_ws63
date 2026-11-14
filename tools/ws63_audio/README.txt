@@ -5350,3 +5350,30 @@ remain unchanged. Neither an empty RX prefix nor a calculator/submit model
 proves native old-EEQ retirement, accepted LLCP installation, streaming AUTO,
 air success, physical clock calibration or hardware PCM delivery. See
 native-update-install.md before connecting the new private entry to its owner.
+
+Running media phase-only experiment (isolated, not business AUTO)
+---------------------------------------------------------------
+Append --iob-media-update to the existing checked secure1440B/10ms/first1
+service-timing/source-budget/source-jobs build_audio.py profile. It forces
+normal label ownership and retired parameter tracing, excludes EMPTY and
+mixed active fixtures. Default remains OFF. Python3/local SDK/compiler are
+required. This command builds only; flashing/nRESET and capture are separate
+explicit serial_flash.py/control_campaign.py operations on the authorized pair.
+Exact final profiles/argv and failures: media-phase-builds-20261114-r1 receipt
+plus build-media-update-node1-20261114-r6 manifest. Source/ELF/map/sign/hash and
+raw logs stay under artifacts. The profile remains mono48k24/1440B/10ms,
+not the high stereo5ms target and not an advertised general PCM capability.
+
+media_update_evidence.py CAMPAIGN (Python3/stdlib) is READ ONLY; JSON stdout,
+exit0 for its phase/prefix/formal-new-group observation only. It checks typed
+builds, original UART hashes, normal labels/0x25/26, actual target/map/END,
+exact SED/native counter namespaces, old Host-taken TX/RX borrower retirement,
+continuous generation/epoch/cookie and full group from the real lent callback
+slot. It reuses the old EMPTY verifier with an explicit distinct media profile;
+old EMPTY verdicts/rules remain unchanged. It never writes/flashes/resets and
+always reports pcm_acceptance/auto_acceptance/full_acceptance false. Use the
+existing PCM/STOP/resource tools separately; native valid RX and safe TX take
+are not application delivery/air ACK. No observer modifies the PCM payload,
+clock, cache, thresholds, slots or credit. 536/537 host models and918 tools are
+software evidence only. Production START guard, IRQ/ROM/context stack and
+actual source duration, data integrity, retirement and recovery still need HIL.

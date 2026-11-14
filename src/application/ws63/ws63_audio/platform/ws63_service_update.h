@@ -15,6 +15,12 @@ typedef struct {
     uint32_t rx_epoch,valid_before,valid_after;
     uint8_t label[52],old_wire[56],new_wire[56],indication[9],indication_length;
     uint8_t rx_held,tx_held,schedule_held;
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+    ws63_native_tx_prefix tx_prefix;
+    ws63_native_rx_prefix rx_prefix;
+    uint64_t formal_group,formal_us,native_next,native_tx;
+    uint32_t source_generation,media_epoch,tx_before,tx_after,rx_before,rx_after;
+#endif
 } ws63_service_update_record;
 typedef struct {
     ws63_iob_update_install install;
@@ -32,6 +38,11 @@ typedef struct {
     uint32_t label_sequence,seen_tags,deferred_count,overflow;
     audio_result fault;
     uint8_t used,radio_wait,label_pending,request_pending,reported,done;
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+    uint64_t formal_group,formal_us;
+    uint32_t formal_generation,formal_epoch,sampled_sequence,tx_before,rx_before;
+    uint8_t formal_valid;
+#endif
 } ws63_service_update;
 struct ws63_service_channel;
 audio_result ws63_service_update_poll(struct ws63_service_channel *,int cancelling);
@@ -39,4 +50,11 @@ audio_result ws63_service_update_event(struct ws63_service_channel *,uint32_t,ws
     uint16_t,const audio_iob_wire *,audio_result);
 audio_result ws63_service_update_report(struct ws63_service_channel *);
 int ws63_service_update_quiet(const struct ws63_service_channel *);
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+audio_result ws63_service_update_submit(struct ws63_service_channel *,uint32_t,uint32_t,
+    const uint8_t *,uint16_t,uint64_t,uint64_t);
+/* Task-only after the real formal consumer returns; full group is obtained
+ * from its borrowed owned periodic slot, never inferred from PCM bytes. */
+void ws63_service_update_delivered(struct ws63_service_channel *,audio_stream_handle,const uint8_t *,const audio_rx_info *);
+#endif
 #endif

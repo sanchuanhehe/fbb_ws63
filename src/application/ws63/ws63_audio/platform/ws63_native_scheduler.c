@@ -2,7 +2,7 @@
 #include "audio_radio_time.h"
 #include "soc_osal.h"
 #include "tcxo.h"
-#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
 #include <string.h>
 #endif
 
@@ -74,7 +74,7 @@ audio_result ws63_native_schedule_read(void *environment,ws63_native_schedule_vi
     if(r==AUDIO_OK)*out=v;
     osal_irq_restore(k);return r;
 }
-#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
 static ws63_schedule_cursor cursor(const ws63_native_schedule_view *v)
 {
     return (ws63_schedule_cursor){.period=v->period,.tick=v->tick,.duration8_us=v->duration8_us,
@@ -114,7 +114,7 @@ audio_result ws63_native_schedule_future(void *environment,const ws63_native_sch
     if(!request->period || request->period>AUDIO_RADIO_PROJECTION_MAX_TICKS ||
        request->tick>AUDIO_RADIO_MASK || request->fine>=125 || !request->deadline_us)return AUDIO_E_ARGUMENT;
     unsigned k=osal_irq_lock();ws63_native_schedule_view current;audio_result r=read_locked(environment,&current);
-#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
     if(trace) {
         if(r!=AUDIO_OK) {osal_irq_restore(k);return r;}
         if(overlaps(trace,sizeof(*trace),(const void *)current.node,32) ||
@@ -168,7 +168,7 @@ audio_result ws63_native_schedule_future(void *environment,const ws63_native_sch
     osal_irq_restore(k);return r;
 }
 
-#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
 audio_result ws63_native_schedule_future(void *env,const ws63_native_schedule_view *expected,
     const ws63_native_schedule_request *request,ws63_native_schedule_guard guard,void *user,uint8_t *retained)
 { return future_owned(env,expected,request,guard,user,retained,NULL,NULL); }
