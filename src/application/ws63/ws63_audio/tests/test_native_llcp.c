@@ -721,15 +721,33 @@ static void map_records(void)
     unsigned guard_reads=radio_reads,guard_writes=radio_writes;
     irq=1;tid=99; /* Host lookup stub asserts !irq: this must be Controller-only. */
     assert(ws63_native_llcp_update_guard(&update_parent,&first,&checked)==AUDIO_OK);
+    ws63_parent_guard_trace diagnostic;
+    assert(ws63_native_llcp_update_guard_observe(&update_parent,&first,&checked,&diagnostic)==AUDIO_OK);
+    assert(diagnostic.observed && diagnostic.step==WS63_PARENT_GUARD_PASSED && !diagnostic.result &&
+        !diagnostic.connection_fsm && !diagnostic.map_fsm && diagnostic.head_revision==first.head_revision &&
+        diagnostic.selected_revision==first.revision && diagnostic.span_us==125 && diagnostic.sampled_us==clock_us);
+    assert(!memcmp(diagnostic.expected_map,diagnostic.selected_map,10));
     param_pending[0]=1;checked=reference_canary;
-    assert(ws63_native_llcp_update_guard(&update_parent,&first,&checked)==AUDIO_E_BUSY && !memcmp(&checked,&reference_canary,sizeof(checked)));param_pending[0]=0;
-    map_pending=1;assert(ws63_native_llcp_update_guard(&update_parent,&first,&checked)==AUDIO_E_BUSY);map_pending=0;
-    put16(env[0]+70,501);assert(ws63_native_llcp_update_guard(&update_parent,&first,&checked)==AUDIO_E_STALE);put16(env[0]+70,500);
+    assert(ws63_native_llcp_update_guard(&update_parent,&first,&checked)==AUDIO_E_BUSY && !memcmp(&checked,&reference_canary,sizeof(checked)));assert(ws63_native_llcp_update_guard_observe(&update_parent,&first,&checked,&diagnostic)==AUDIO_E_BUSY);
+    assert(diagnostic.step==WS63_PARENT_GUARD_CONNECTION && diagnostic.connection_fsm==1 && diagnostic.map_fsm==2);
+    param_pending[0]=0;
+    map_pending=1;assert(ws63_native_llcp_update_guard(&update_parent,&first,&checked)==AUDIO_E_BUSY);
+    assert(ws63_native_llcp_update_guard_observe(&update_parent,&first,&checked,&diagnostic)==AUDIO_E_BUSY);
+    assert(diagnostic.step==WS63_PARENT_GUARD_MAP_FSM && diagnostic.connection_fsm==0 && diagnostic.map_fsm==1);map_pending=0;
+    put16(env[0]+70,501);assert(ws63_native_llcp_update_guard(&update_parent,&first,&checked)==AUDIO_E_STALE);assert(ws63_native_llcp_update_guard_observe(&update_parent,&first,&checked,&diagnostic)==AUDIO_E_STALE && diagnostic.step==WS63_PARENT_GUARD_FIELDS);
+    put16(env[0]+70,500);
     lm[0][69]^=1;assert(ws63_native_llcp_update_guard(&update_parent,&first,&checked)==AUDIO_E_STALE);lm[0][69]^=1;
     parent_sed[2]^=0x100;assert(ws63_native_llcp_update_guard(&update_parent,&first,&checked)==AUDIO_E_SECURITY);parent_sed[2]^=0x100;
     ws63_first_map wrong=first;++wrong.revision;
     assert(ws63_native_llcp_update_guard(&update_parent,&wrong,&checked)==AUDIO_E_STALE);
-    present[0]=0;assert(ws63_native_llcp_update_guard(&update_parent,&first,&checked)==AUDIO_E_STATE);present[0]=1;
+    assert(ws63_native_llcp_update_guard_observe(&update_parent,&wrong,&checked,&diagnostic)==AUDIO_E_STALE && diagnostic.step==WS63_PARENT_GUARD_FIRST_MAP);
+    assert(diagnostic.selected_revision==first.revision && diagnostic.first_revision==wrong.revision);
+    wrong=first;++wrong.head_revision;
+    assert(ws63_native_llcp_update_guard_observe(&update_parent,&wrong,&checked,&diagnostic)==AUDIO_E_STALE && diagnostic.step==WS63_PARENT_GUARD_FIRST_MAP);
+    assert(diagnostic.head_revision!=diagnostic.first_head && diagnostic.selected_revision==diagnostic.first_revision);
+    present[0]=0;assert(ws63_native_llcp_update_guard(&update_parent,&first,&checked)==AUDIO_E_STATE);assert(ws63_native_llcp_update_guard_observe(&update_parent,&first,&checked,&diagnostic)==AUDIO_E_STATE && diagnostic.step==WS63_PARENT_GUARD_LIVE);
+    present[0]=1;
+    assert(ws63_native_llcp_update_guard_observe(NULL,&first,&checked,&diagnostic)==AUDIO_E_ARGUMENT && diagnostic.step==WS63_PARENT_GUARD_ARGUMENT);
     assert(!memcmp(&checked,&reference_canary,sizeof(checked)) && radio_reads==guard_reads && radio_writes==guard_writes);
     tid=15;irq=0;
     ws63_event_map actual={.revision=first.revision,.instant=first.instant};memcpy(actual.sed_map,first.sed_map,10);

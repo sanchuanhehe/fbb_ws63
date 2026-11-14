@@ -213,8 +213,17 @@ audio_result ws63_service_update_report(ws63_service_channel *s)
             v->before.position.tx_counter,v->after.position.tx_counter,v->before.rx_base,v->after.rx_base,n->map_revision,n->map_effective,n->map_verified,v->map.span_us);
         update_bytes(n->sed_map,10);osal_printk(" irq=0\r\n");
         const ws63_update_progress *d=&v->progress;
-        osal_printk("[AUDIOCTRL] IOB_UPDATE_PROGRESS version=1 index=%u sequence=%u armed_us=%llu native_checkpoint=%u guard0=%u result0=%d guard1=%u result1=%d saturated=%u irq=0\r\n",
+        osal_printk("[AUDIOCTRL] IOB_UPDATE_PROGRESS version=2 index=%u sequence=%u armed_us=%llu native_checkpoint=%u guard0=%u result0=%d guard1=%u result1=%d saturated=%u irq=0\r\n",
             i,v->result.sequence,d->armed_us,n->checkpoint,d->guard_checkpoint[0],d->guard_result[0],d->guard_checkpoint[1],d->guard_result[1],d->saturated);
+        for(unsigned phase=0;phase<2;phase++) {
+            const ws63_parent_guard_trace *g=&d->parent[phase];
+            osal_printk("[AUDIOCTRL] IOB_UPDATE_PARENT version=1 index=%u sequence=%u phase=%u observed=%u step=%u result=%d sampled_us=%llu parent=%u acb=%u head=%u effective=%u tail=%u tail_effective=%u approved=%u settled=%u truncated=%u first_head=%u first_revision=%u first_effective=%u selected=%u selected_effective=%u local=%u fine=%u span=%u remote=%u remote_fine=%u ref=%u connection_fsm=%u map_fsm=%u expected=",
+                i,v->result.sequence,phase,g->observed,g->step,g->result,g->sampled_us,g->generation,g->acb,
+                g->head_revision,g->head_instant,g->tail_revision,g->tail_instant,g->approved,g->settled,g->truncated,
+                g->first_head,g->first_revision,g->first_instant,g->selected_revision,g->selected_instant,
+                g->local_tick,g->local_fine,g->span_us,g->remote_tick,g->remote_fine,g->reference,g->connection_fsm,g->map_fsm);
+            update_bytes(g->expected_map,10);osal_printk(" selected_map=");update_bytes(g->selected_map,10);osal_printk(" irq=0\r\n");
+        }
         for(unsigned step=0;step<WS63_UPDATE_WAIT_COUNT;step++) {
             const ws63_update_wait_record *t=&d->wait[step];
             osal_printk("[AUDIOCTRL] IOB_UPDATE_WAIT version=1 index=%u sequence=%u step=%u first_us=%llu last_us=%llu calls=%u busy=%u result=%d irq=0\r\n",

@@ -361,3 +361,38 @@ artifacts/ws63-audio/initial-plan-hardware-20261114-r1/{review,index,verificatio
 约束。不得永久禁用分类、固定全图、放松revision/map_pending/原身份条件，或
 增加固定等待/lead/cache/credit来绕过。新旧运行时间轴和真正流中PCM/AUTO仍须
 继续完成；STOP尾调度、D1/D2/历史、安全/恢复/SLE/第三方/高目标/M5不删不降。
+
+## 2026-11-14 父guard分项见证（接续011da159，尚未实板）
+
+不修改父身份/容量/安全/map准入政策，在原ws63_native_llcp_update_guard后加入
+共用的可选内部值记录入口。原接口继续同一检查；observe入口仅把本次原始检查
+点、结果、本地采样时刻、真实/预期父map头、tail、所选map及引用复制到调用者
+所有的固定对象。失败时参考时间输出保持不变；记录对象不得与输入/输出重叠。
+没有Controller指针、密钥、应用回调、分配或等待，仍在原IRQ生命周期排他内检查。
+
+原顺序编号：1参数、2Controller live、3代次/角色身份、4父实际字段、5原支持
+限制、6连接FSM0x49、7map FSM0x4b、8EM范围、9保护字段、10真实参考时间、
+11完整事件map选择、12原first_map_check、13通过。FSM值0/1为原查询结果，2为
+原短路路径尚未查询；不为观测补做额外FSM查询。first_map_check内部仍包含
+first_map_ready及头/所选map比较，step12不能在缺少字段时自动叫作头版本变化。
+
+两阶段各104B最后调用快照留在既有progress，随本请求代次复位、退休后复制到
+原两条完成记录；不是无限日志或另一媒体队列。PROGRESS version2保持旧字段，
+增发两条IOB_UPDATE_PARENT（phase0发布、phase1目标START）任务退休输出；未到
+该检查的对象observed0，其余0，不能当作通过。协议wire与PCM/时间/缓存/credit/
+lead/时隙没有改变。version1历史诊断仍独立可解析；version2缺行、错代次、
+错阶段/结果或非法FSM值不算诊断完整，不用补记录让旧FAIL通过。
+
+主机直接运行原LLCP/模型Controller边界，覆盖两种FSM BUSY、父字段变化、所选
+map不匹配、头变化但所选map不变、父死亡/错误参数，验证失败不写参考输出及
+没有radio latch读写。原安装/前端模型使用显式Controller模型，不包装成RF成功。
+指令审计要求observe确实到达原FSM、事件map及first-map检查，不只看符号存在。
+
+最终524/525真实池ASan+UBSan模型、905工具、四相关SDK/355同源输入通过；3478
+文件软件证据见parent-guard-software-20261114-r1/{review,index,verification,
+release-binding}.json，命令/源commit/固件SHA在其中。两默认空ISO部署包及ALLOC
+运行布局同a959；严格完整ELF/PT_LOAD比较仍false，未改工具。新分支未实板。
+静态音频SRAM100422/RW100394B，比a959+624B；非SRAM代码/只读161705B，OPEN
+所选静态路径2848B，不是整机RAM/峰值栈/EM/IRQ时间上界。真实测量开销尚未证明。
+下一先按已证故障退休边界做一次G301/T305判别；依原门禁决定后续修复，不盲目
+重复挑成功，不固定全图或禁用正常自适应，不把诊断齐全当安装/PCM/AUTO通过。

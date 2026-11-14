@@ -17,6 +17,7 @@ APPLIED='version parent epoch role index sequence tag result applied parent_clos
 NATIVE='version index handle installation lease last_old event tick fine old_period new_period programmed_us published configured verified fault packet_before packet_after tx_before tx_after rx_before rx_after map_revision effective map_verified span_us map irq'.split()
 WIRE='version index label old new indication irq'.split()
 PROGRESS='version index sequence armed_us native_checkpoint guard0 result0 guard1 result1 saturated irq'.split()
+PARENT='version index sequence phase observed step result sampled_us parent acb head effective tail tail_effective approved settled truncated first_head first_revision first_effective selected selected_effective local fine span remote remote_fine ref connection_fsm map_fsm expected selected_map irq'.split()
 WAIT='version index sequence step first_us last_us calls busy result irq'.split()
 MASK=(1<<30)-1
 
@@ -42,16 +43,16 @@ def progress(data):
     first/last span wall time across retries, not CPU cost or a clock bound.
     This diagnostic does not change the original installation verdict.
     """
-    out=dict(available=b'[AUDIOCTRL] IOB_UPDATE_PROGRESS ' in data or b'[AUDIOCTRL] IOB_UPDATE_WAIT ' in data,
+    out=dict(available=b'[AUDIOCTRL] IOB_UPDATE_PROGRESS ' in data or b'[AUDIOCTRL] IOB_UPDATE_WAIT ' in data or b'[AUDIOCTRL] IOB_UPDATE_PARENT ' in data,
              complete=False,scope='local Host waits and native checkpoints only')
     try:
-        p=rows(data,'IOB_UPDATE_PROGRESS',PROGRESS);w=rows(data,'IOB_UPDATE_WAIT',WAIT)
-        out.update(available=bool(p or w),records=p,waits=w)
-        if not p and not w:return out
+        p=rows(data,'IOB_UPDATE_PROGRESS',PROGRESS);w=rows(data,'IOB_UPDATE_WAIT',WAIT);parents=rows(data,'IOB_UPDATE_PARENT',PARENT,('expected','selected_map'))
+        out.update(available=bool(p or w or parents),records=p,waits=w,parent=parents)
+        if not p and not w and not parents:return out
         if not 1<=len(p)<=2 or [v['index'] for v in p]!=list(range(len(p))):return out
         if len(w)!=10*len(p):return out
         for q in p:
-            if not(q['version']==1 and q['irq']==q['saturated']==0 and q['sequence']>0 and
+            if not(q['version'] in (1,2) and q['irq']==q['saturated']==0 and q['sequence']>0 and
                    0<=q['native_checkpoint']<=15 and 0<=q['guard0']<=6 and 0<=q['guard1']<=6):return out
             group=[v for v in w if v['index']==q['index']]
             if [v['step'] for v in group]!=list(range(10)):return out
@@ -60,6 +61,27 @@ def progress(data):
                        0<=v['busy']<=v['calls']<2**32 and
                        ((v['calls']==0 and v['first_us']==v['last_us']==v['busy']==v['result']==0) or
                         (v['calls']>0 and 0<v['first_us']<=v['last_us']<2**64))):return out
+        new=[q for q in p if q['version']==2]
+        if len(parents)!=2*len(new):return out
+        for q in new:
+            group=[v for v in parents if v['index']==q['index']]
+            if [v['phase'] for v in group]!=[0,1]:return out
+            for v in group:
+                if v['version']!=1 or v['irq'] or v['sequence']!=q['sequence']:return out
+                if v['observed']==0:
+                    if any(v[k] for k in PARENT if k not in ('version','index','sequence','phase','expected','selected_map')):return out
+                    if v['expected']!='00'*10 or v['selected_map']!='00'*10:return out
+                elif v['observed']==1:
+                    if not(1<=v['step']<=13 and 0<v['sampled_us']<2**64 and
+                           v['connection_fsm'] in (0,1,2) and v['map_fsm'] in (0,1,2) and
+                           all(re.fullmatch('[0-9a-f]{20}',v[k]) for k in ('expected','selected_map'))):return out
+                else:return out
+                outer=q['guard'+str(v['phase'])];result=q['result'+str(v['phase'])]
+                if outer>=4:
+                    if v['observed']!=1:return out
+                    if outer==4 and v['result']!=result:return out
+                    if outer>4 and (v['step']!=13 or v['result']):return out
+                elif v['observed']:return out
         out['complete']=True
     except (ValueError,TypeError,UnicodeError) as error:out['error']=str(error)
     return out

@@ -157,6 +157,28 @@ audio_result ws63_native_llcp_parent_validate(const ws63_iob_parent *parent,
  * is copied only on success. Does NOT acquire a scheduler/Host resource lease. */
 audio_result ws63_native_llcp_update_guard(const ws63_iob_parent *,
     const ws63_first_map *,audio_radio_reference *current);
+/* Internal value-only observation of the SAME guard. Caller owns a distinct
+ * trace object through this synchronous call (no overlap with inputs/current).
+ * Failed current output remains untouched; trace records the original return.
+ * FSM booleans are2 until the original short-circuit query actually executes.
+ * Not an authorization, native ABI definition or an application callback. */
+enum { WS63_PARENT_GUARD_ARGUMENT=1, WS63_PARENT_GUARD_LIVE, WS63_PARENT_GUARD_IDENTITY,
+    WS63_PARENT_GUARD_FIELDS, WS63_PARENT_GUARD_CAPABILITY, WS63_PARENT_GUARD_CONNECTION,
+    WS63_PARENT_GUARD_MAP_FSM, WS63_PARENT_GUARD_EM, WS63_PARENT_GUARD_SECURITY,
+    WS63_PARENT_GUARD_REFERENCE, WS63_PARENT_GUARD_EVENT_MAP, WS63_PARENT_GUARD_FIRST_MAP,
+    WS63_PARENT_GUARD_PASSED };
+typedef struct {
+    uint64_t sampled_us;
+    uint32_t generation,head_revision,head_instant,tail_revision,tail_instant;
+    uint32_t first_head,first_revision,first_instant,selected_revision,selected_instant;
+    uint32_t local_tick,span_us,remote_tick,reference;
+    audio_result result;
+    uint16_t acb,local_fine,remote_fine;
+    uint8_t observed,step,connection_fsm,map_fsm,approved,settled,truncated;
+    uint8_t expected_map[10],selected_map[10];
+} ws63_parent_guard_trace;
+audio_result ws63_native_llcp_update_guard_observe(const ws63_iob_parent *,
+    const ws63_first_map *,audio_radio_reference *current,ws63_parent_guard_trace *);
 /* Controller-side identity gate; IRQ-safe, no Host lookup or callback. Used
  * only after a Host-owned bind. False is NOT proof native TX was reclaimed. */
 int ws63_native_llcp_parent_alive(uint16_t acb,uint32_t generation);

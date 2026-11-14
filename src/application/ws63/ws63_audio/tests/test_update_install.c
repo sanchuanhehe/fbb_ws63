@@ -93,6 +93,15 @@ audio_result ws63_native_llcp_update_guard(const ws63_iob_parent *p,const ws63_f
     if(map_bad)return AUDIO_E_STALE;
     *r=parent.reference;return AUDIO_OK;
 }
+audio_result ws63_native_llcp_update_guard_observe(const ws63_iob_parent *p,const ws63_first_map *f,
+    audio_radio_reference *r,ws63_parent_guard_trace *d)
+{
+    audio_result result=ws63_native_llcp_update_guard(p,f,r);
+    *d=(ws63_parent_guard_trace){.observed=1,.step=(uint8_t)(result?WS63_PARENT_GUARD_FIRST_MAP:WS63_PARENT_GUARD_PASSED),
+        .sampled_us=now,.generation=9,.head_revision=1,.head_instant=0,.tail_revision=1,
+        .first_head=1,.first_revision=1,.selected_revision=1,.span_us=f->span_us,.result=result};
+    return result;
+}
 audio_result ws63_native_iob_rx_drain_begin(uint16_t h,uint32_t g,unsigned kind,ws63_native_rx_drain *t)
 {
     assert(h==4 && g==9 && kind==WS63_RX_DRAIN_UPDATE && !rx_held);

@@ -5250,3 +5250,11 @@ native channel owner. PLAN_MAP stays initial; CURRENT_PLAN_MAP is a distinct
 runtime PLAN snapshot, not actual live SED readback (CURRENT_MAP is the latter).
 The existing anchored first-map analyzer does not substitute CURRENT_PLAN_MAP
 for missing/wrong initial evidence. Same CLI, no new device/tool dependency.
+
+Empty-update PROGRESS v2 adds two fixed IOB_UPDATE_PARENT rows (publication and
+actual START). The same empty_update_evidence.py command decodes the original
+parent guard subcheck, current/expected map head and selected map. FSM2 means
+not queried by the original short circuit, not idle. Missing/malformed/stale v2
+rows fail diagnostic completeness; v1 historical UART stays separately valid.
+Python3/stdlib, JSON stdout, no flash/reset/device writes. Details and internal
+stage meanings: docs/ws63_audio/native-update-install.md.

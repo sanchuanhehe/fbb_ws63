@@ -127,7 +127,7 @@ static audio_result install_publication_guard(void *p,unsigned phase)
        o->prepared.effective_tick!=m->prepared.effective_tick ||
        memcmp(&o->prepared.establish,&m->prepared.establish,sizeof(audio_iob_wire))))r=AUDIO_E_STALE;
     audio_radio_reference reference;
-    if(r==AUDIO_OK){m->progress.guard_checkpoint[phase]=4;r=ws63_native_llcp_update_guard(&m->parent,&m->first,&reference);}
+    if(r==AUDIO_OK){m->progress.guard_checkpoint[phase]=4;r=ws63_native_llcp_update_guard_observe(&m->parent,&m->first,&reference,&m->progress.parent[phase]);}
     if(r==AUDIO_OK){m->progress.guard_checkpoint[phase]=5;r=install_actual_parent_budget(m,&reference);}
     if(r==AUDIO_OK)m->progress.guard_checkpoint[phase]=6;
     m->progress.guard_result[phase]=r;

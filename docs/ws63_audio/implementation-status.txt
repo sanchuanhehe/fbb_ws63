@@ -776,3 +776,10 @@ event34均在父连接/map guard失败（G BUSY -4、T STALE -7），不是新�
 不改为正常RELEASE通过。62文件独立索引initial-plan-hardware-20261114-r1。
 未继续角色交换/第二笔0x25/PCM，先补父guard内部身份/FSM及有限map仲裁，保留
 STOP尾调度、D1/D2、配对历史、高配置加密PCM/AUTO及全部M0～M5未完成项。
+
+011da后父guard分项软件：同一原检查的可选104B值记录，区分live/身份/父字段/
+连接FSM/map FSM/安全/时间/map选择/first-map检查，保留预期与真实map头及所选图。
+PROGRESS v2两阶段固定记录，任务退休输出；原谓词/返回/标准wire不变。最终
+524/525真实池模型、905工具、四SDK/355源及3478索引通过，静态SRAM+624B，
+OPEN2848B非峰值；两默认ISO部署包/ALLOC同a959、完整ELF严格false。详native-
+update-install.md及parent-guard-software-20261114-r1；未新增硬件通过或修复结论。

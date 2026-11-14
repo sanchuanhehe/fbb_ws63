@@ -1,6 +1,6 @@
 import copy
 import unittest
-from empty_update_evidence import board,pair,HEADER,APPLIED,NATIVE,WIRE,decode_indication,progress,PROGRESS,WAIT
+from empty_update_evidence import board,pair,HEADER,APPLIED,NATIVE,WIRE,decode_indication,progress,PROGRESS,WAIT,PARENT
 from test_parameter_evidence import packets,trace
 from pcm_profile import expected_wire
 
@@ -93,6 +93,24 @@ class EmptyUpdates(unittest.TestCase):
         self.assertFalse(bad['observation_pass'])
         # No new success by adding diagnostics to an invalid installation.
         self.assertFalse(board(data.replace(b'verified=1',b'verified=0')+raw,identity,wire)['observation_pass'])
+
+    def test_version2_parent_guard_witness_requires_both_owned_phases(self):
+        emit=lambda tag,fields,q:('[AUDIOCTRL] '+tag+' '+' '.join(f'{k}={q[k]}' for k in fields)+'\r\n').encode()
+        q=dict(zip(PROGRESS,(2,0,1,10,4,6,0,4,-7,0,0)))
+        raw=emit('IOB_UPDATE_PROGRESS',PROGRESS,q)
+        for phase in (0,1):
+            v={k:0 for k in PARENT};v.update(version=1,index=0,sequence=1,phase=phase,observed=1,
+                step=13 if not phase else 12,result=0 if not phase else -7,sampled_us=11+phase,
+                parent=1,head=1+phase,first_head=1,selected=1,first_revision=1,
+                expected='00'*10,selected_map='00'*10)
+            raw+=emit('IOB_UPDATE_PARENT',PARENT,v)
+        for step in range(10):raw+=emit('IOB_UPDATE_WAIT',WAIT,dict(zip(WAIT,(1,0,1,step,0,0,0,0,0,0))))
+        self.assertTrue(progress(raw)['complete'])
+        for a,b in ((b'phase=1',b'phase=0'),(b'connection_fsm=0',b'connection_fsm=3'),
+                    (b'step=12',b'step=14'),(b'guard1=4',b'guard1=6'),
+                    (b'phase=1 observed=1',b'phase=1 observed=0'),(b'expected=0000',b'expected=zz00')):
+            self.assertFalse(progress(raw.replace(a,b))['complete'])
+        self.assertFalse(progress(raw.replace(b'IOB_UPDATE_PARENT',b'MISSING_PARENT',1))['complete'])
 
     def test_indication_exact_length_reserved_and_30bit(self):
         for raw in ('','00'*8,'10'+'00'*8,'000000000000400000'):

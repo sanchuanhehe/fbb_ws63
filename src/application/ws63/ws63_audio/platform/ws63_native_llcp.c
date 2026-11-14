@@ -951,38 +951,97 @@ audio_result ws63_native_llcp_first_map_check(uint16_t acb,uint32_t generation,
        map->instant!=first->instant || memcmp(map->sed_map,first->sed_map,10)))r=AUDIO_E_STALE;
     osal_irq_restore(k);return r;
 }
-audio_result ws63_native_llcp_update_guard(const ws63_iob_parent *p,
-    const ws63_first_map *first,audio_radio_reference *out)
+static void parent_guard_step(ws63_parent_guard_trace *d,unsigned step)
+{ if(d)d->step=(uint8_t)step; }
+static audio_result parent_guard(const ws63_iob_parent *p,const ws63_first_map *first,
+    audio_radio_reference *out,ws63_parent_guard_trace *d)
 {
+    if(d){memset(d,0,sizeof(*d));d->observed=1;d->connection_fsm=d->map_fsm=2;
+        d->step=WS63_PARENT_GUARD_ARGUMENT;d->result=AUDIO_E_ARGUMENT;}
     if(!p || !first || !out || !p->reference.generation || !first->valid || !first->span_us)
         return AUDIO_E_ARGUMENT;
     unsigned k=osal_irq_lock();binding *b=find(p->acb);audio_result r=AUDIO_OK;
+    if(d) {
+        d->sampled_us=uapi_tcxo_get_us();d->acb=p->acb;
+        d->first_head=first->head_revision;d->first_revision=first->revision;d->first_instant=first->instant;
+        d->local_tick=first->local_begin.coarse;d->local_fine=first->local_begin.fine_us;d->span_us=first->span_us;
+        memcpy(d->expected_map,first->sed_map,10);
+    }
+    parent_guard_step(d,WS63_PARENT_GUARD_LIVE);
     if(!controller_live(b))r=AUDIO_E_STATE;
-    else if(b->generation!=p->reference.generation || b->role!=p->reference.role ||
-        first->generation!=b->generation || first->acb!=p->acb)r=AUDIO_E_STALE;
     else {
-        const uint8_t *e=b->env,*lm=b->lm;
-        if(lm[52]!=b->role || lm[68]!=p->address_type || memcmp(b->peer,p->peer,6) ||
-           memcmp(lm+69,p->peer,6) || u32(e+84)!=p->reference.interval_ticks ||
-           u16(lm+56)!=p->reference.interval_ticks || u16(e+70)!=p->timeout_native ||
-           u32(e+88)!=p->duration_88_ticks || u32(e+92)!=p->duration_92_ticks)r=AUDIO_E_STALE;
-        else if(e[53] || e[54] || e[59]!=1)r=AUDIO_E_UNSUPPORTED;
-        else if(lm_gle_acb_fsm_find_srv(b->lm,0x490000u|b->acb) ||
-                lm_gle_acb_fsm_find_srv(b->lm,0x4b0000u|b->acb))r=AUDIO_E_BUSY;
-        uint32_t offset=(uint32_t)g_em_comm_sed_offset+196u*b->acb;
-        if(r==AUDIO_OK && ((offset&1u) || offset>g_em_size || g_em_size-offset<196u))r=AUDIO_E_STATE;
-        if(r==AUDIO_OK) {
-            const volatile uint16_t *s=(const volatile uint16_t *)(EM_BASE+offset);
-            if((s[2]&0x0f00u)!=p->protection)r=AUDIO_E_SECURITY;
+        if(d) {
+            d->generation=b->generation;d->head_revision=b->map.revision;d->head_instant=b->map.instant;
+            d->approved=b->map.approved;d->truncated=b->timeline.truncated;
+            if(b->timeline.count) {
+                const audio_map_transition *tail=&b->timeline.entries[b->timeline.count-1u];
+                d->tail_revision=tail->revision;d->tail_instant=tail->instant;d->settled=tail->settled;
+            }
+        }
+        parent_guard_step(d,WS63_PARENT_GUARD_IDENTITY);
+        if(b->generation!=p->reference.generation || b->role!=p->reference.role ||
+           first->generation!=b->generation || first->acb!=p->acb)r=AUDIO_E_STALE;
+        else {
+            const uint8_t *v=b->env,*lm=b->lm;
+            parent_guard_step(d,WS63_PARENT_GUARD_FIELDS);
+            if(lm[52]!=b->role || lm[68]!=p->address_type || memcmp(b->peer,p->peer,6) ||
+               memcmp(lm+69,p->peer,6) || u32(v+84)!=p->reference.interval_ticks ||
+               u16(lm+56)!=p->reference.interval_ticks || u16(v+70)!=p->timeout_native ||
+               u32(v+88)!=p->duration_88_ticks || u32(v+92)!=p->duration_92_ticks)r=AUDIO_E_STALE;
+            if(r==AUDIO_OK) {
+                parent_guard_step(d,WS63_PARENT_GUARD_CAPABILITY);
+                if(v[53] || v[54] || v[59]!=1)r=AUDIO_E_UNSUPPORTED;
+            }
+            if(r==AUDIO_OK) {
+                parent_guard_step(d,WS63_PARENT_GUARD_CONNECTION);
+                int busy=lm_gle_acb_fsm_find_srv(b->lm,0x490000u|b->acb)!=NULL;
+                if(d)d->connection_fsm=(uint8_t)busy;
+                if(busy)r=AUDIO_E_BUSY;
+            }
+            if(r==AUDIO_OK) {
+                parent_guard_step(d,WS63_PARENT_GUARD_MAP_FSM);
+                int busy=lm_gle_acb_fsm_find_srv(b->lm,0x4b0000u|b->acb)!=NULL;
+                if(d)d->map_fsm=(uint8_t)busy;
+                if(busy)r=AUDIO_E_BUSY;
+            }
+            uint32_t offset=(uint32_t)g_em_comm_sed_offset+196u*b->acb;
+            if(r==AUDIO_OK) {
+                parent_guard_step(d,WS63_PARENT_GUARD_EM);
+                if((offset&1u) || offset>g_em_size || g_em_size-offset<196u)r=AUDIO_E_STATE;
+            }
+            if(r==AUDIO_OK) {
+                parent_guard_step(d,WS63_PARENT_GUARD_SECURITY);
+                const volatile uint16_t *sed=(const volatile uint16_t *)(EM_BASE+offset);
+                if((sed[2]&0x0f00u)!=p->protection)r=AUDIO_E_SECURITY;
+            }
         }
     }
     audio_radio_reference reference;ws63_event_map map;
-    if(r==AUDIO_OK)r=reference_locked(b,&reference);
-    if(r==AUDIO_OK)r=ws63_native_llcp_event_map(p->acb,b->generation,first->local_begin,first->span_us,&map);
-    if(r==AUDIO_OK)r=ws63_native_llcp_first_map_check(p->acb,b->generation,first,&map);
-    if(r==AUDIO_OK)*out=reference;
+    if(r==AUDIO_OK){parent_guard_step(d,WS63_PARENT_GUARD_REFERENCE);r=reference_locked(b,&reference);}
+    if(r==AUDIO_OK) {
+        parent_guard_step(d,WS63_PARENT_GUARD_EVENT_MAP);
+        r=ws63_native_llcp_event_map(p->acb,b->generation,first->local_begin,first->span_us,&map);
+        if(r==AUDIO_OK && d) {
+            d->selected_revision=map.revision;d->selected_instant=map.instant;
+            d->remote_tick=map.remote_begin.coarse;d->remote_fine=map.remote_begin.fine_us;d->reference=map.reference_sequence;
+            memcpy(d->selected_map,map.sed_map,10);
+        }
+    }
+    if(r==AUDIO_OK){parent_guard_step(d,WS63_PARENT_GUARD_FIRST_MAP);r=ws63_native_llcp_first_map_check(p->acb,b->generation,first,&map);}
+    if(r==AUDIO_OK){*out=reference;parent_guard_step(d,WS63_PARENT_GUARD_PASSED);}
+    if(d)d->result=r;
     osal_irq_restore(k);return r;
 }
+audio_result ws63_native_llcp_update_guard(const ws63_iob_parent *p,
+    const ws63_first_map *first,audio_radio_reference *out)
+{ return parent_guard(p,first,out,NULL); }
+audio_result ws63_native_llcp_update_guard_observe(const ws63_iob_parent *p,
+    const ws63_first_map *first,audio_radio_reference *out,ws63_parent_guard_trace *d)
+{
+    if(!d)return AUDIO_E_ARGUMENT;
+    return parent_guard(p,first,out,d);
+}
+
 audio_result ws63_native_llcp_map_revision(uint16_t acb,uint32_t generation,uint32_t revision,ws63_native_map_snapshot *out)
 {
     if(osal_in_interrupt()) return AUDIO_E_CONTEXT;
