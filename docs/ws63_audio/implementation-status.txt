@@ -1,3 +1,12 @@
+2026-11-14 原生周期更新软件小里程碑（goal ACTIVE，未注册正式更新owner）
+真实target START、旧EEQ前缀、保持安全/packet身份的period-only CPU更新和原native
+程序后读回已实现；pending提前清零不算生效。r6 ASan+UBSan513/514、工具883、八SDK
+和350输入同源/7699文件索引通过；224B固定控制记录，OPEN2816/2832B非完整峰值。
+r1 guard销毁后故障快照UBSan已修，保留原失败。没有新硬件结果，不继承f2b水位/
+788帧；0x25/26实际组合guard/媒体fence/全参数和SDU时间轴/正常注册/AUTO仍未完。
+先新默认hooks两角色空ISO/PCM及SSAP兼容，再接实际更新。详native-period-program.md；
+当前单对单PCM范围、高配置/安全/恢复/长测及原FAIL均保留。
+
 2026-11-14 范围契约修订1（当前goal ACTIVE，非完成）
 ==================================================
 D2b2c新候选f2b98f0a实板已完成两种G/T各1轮：客户端每笔CONFIGURE前真实106f+

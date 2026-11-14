@@ -408,6 +408,20 @@ def channel_resource_link(disassembly):
 
 
 
+def period_program_link(disassembly):
+    pairs=(('evt_task_gle_iob_start_cbk','period_install'),
+           ('evt_task_gle_iob_start_cbk','period_programmed'),
+           ('period_install','ws63_native_schedule_read'),
+           ('period_install','ws63_native_event_check'),
+           ('period_install','ws63_native_iob_tx_live'),
+           ('period_programmed','period_fields'),
+           ('period_fields','ws63_native_schedule_read'))
+    checks={a+'->'+b:cold_control_call_witness(disassembly,a,b) for a,b in pairs}
+    if not all(checks.values()):raise RuntimeError('Native period execution hooks missing: '+repr(checks))
+    return dict(scope='actual linked private target-program/readback/fence calls only; no armed instance or standard update/AUTO acceptance',
+        selected=True,checks=checks,protocol_owner_registered=False,hardware_acceptance=False)
+
+
 def audit_config_link(disassembly,rx_event_observation=False,lease_gate=True,channel_selected=False):
     if type(rx_event_observation) is not bool:raise ValueError('explicit RX event audit selection required')
     def body(name):
@@ -445,6 +459,7 @@ def audit_config_link(disassembly,rx_event_observation=False,lease_gate=True,cha
         start.find('<evt_task_gle_iob_judge_flush>')<start.find('<evt_task_gle_iob_prog_tx>'))
     if not all(checks.values()): raise RuntimeError('IOB configuration call-site audit failed: '+repr(checks))
     return {'scope':'static native call sites only; no successful normal ISO establishment', 'checks':checks,
+            'period_program':period_program_link(disassembly) if channel_selected else {'selected':False},
             'schedule_end':schedule_end_link(disassembly,lease_gate),
             'channel_resources':channel_resource_link(disassembly) if channel_selected else {'selected':False}}
 

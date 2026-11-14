@@ -5133,3 +5133,28 @@ authentication, atomic remote reservation or calibrated E2E acceptance. Read-onl
 replay never changes old FAIL reports. Tests: test_service_peer_session and
 formal_configure_readback_gate models; test_peer_session_evidence,
 test_pcm_profile. All raw output remains in artifacts/ws63-audio/.
+
+Private native period programmer (not registered0x25/0x26)
+---------------------------------------------------------
+The shared native config overlay now has a guarded period-only future backend:
+exact expanded target START, old EEQ fence, preserved PID/CRC/PHY/cipher/packet
+identity, actual native metadata readback, and scheduler-only live lease release.
+It does not initialize/reset SED/link state, acquire media fences or advertise a
+radio mode. The production update owner/planner is NOT wired to this backend;
+there is no new hardware experiment flag or application-success stub.
+
+Inputs remain the actual owned scheduler lease/view, native125us request tuple,
+last old expanded ordinal and a retained internal guard context. No application
+callbacks may be passed as guards. Full SSAP/LLCP acceptance, peer-time mapping,
+TX/RX/reassembly/public lifetime and source/playout transitions are required
+before a future full installer may register it. Default no-job START takes a
+scalar fast branch; no native list walk/new queues/logging on that path.
+
+Use test_host.py NEW --sanitize --temporary-build (and --pool-1440) for models;
+new native_period_effective_program_* tests use modeled Controller boundaries,
+not RF or standards acceptance. build_audio.py existing entries still only
+build; config-link-audit.json includes real instruction call edges for the
+private hooks and explicitly reports no protocol owner registration. Tools and
+models require Python3/local CMake+compiler; SDK builds require local toolchain.
+No devices are flashed/reset unless the existing separate authorized flash and
+capture commands are explicitly run. Raw files/ELF/map/tests stay in artifacts.

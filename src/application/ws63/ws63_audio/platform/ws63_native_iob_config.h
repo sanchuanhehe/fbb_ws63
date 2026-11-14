@@ -148,11 +148,12 @@ audio_result ws63_native_iob_schedule_publish(const ws63_iob_schedule_lease *,
     const ws63_native_schedule_view *,const ws63_native_schedule_request *,
     ws63_native_schedule_guard,void *,uint8_t *retained);
 /* Unpublished holds release without changing Controller state. Published
- * holds currently require a witnessed original end with active byte7 clear,
+ * holds require a witnessed original end with active byte7 clear,
  * actual successful native destruction/deinit AND event/LM absence: pending0,
  * destruction alone or elapsed time never grants release. A later
- * full installer must add the live old-reference/event/configuration fence
- * before enabling runtime updates. This is NOT whole-ISO quiescence. */
+ * period-only installer below additionally allows live release after its
+ * actual target START/readback and old EEQ fence. This retires the scheduler
+ * publication only, NOT TX/RX/public owners or a whole0x25/26 update. */
 audio_result ws63_native_iob_schedule_release(const ws63_iob_schedule_lease *);
 typedef struct {
     uint64_t deadline_us;
@@ -164,6 +165,34 @@ typedef struct {
  * promotion. raw presence may refer to a reused handle and stays conservative.
  * Failure leaves output unchanged. It is not a full ISO retirement report. */
 audio_result ws63_native_iob_schedule_status(const ws63_iob_schedule_lease *,ws63_iob_schedule_status *);
+/* PRIVATE period-only native installation step for the future full0x25/26
+ * backend. SAME PHY/geometry/quotas/PID/CRC/crypto, no init_sed/init_link/reset.
+ * request.event is low16(last_old_group+1), and tick/fine is the exact native
+ * local START identity already projected/admitted by the owning transaction.
+ * Mandatory internal guard runs under IRQ exclusion both at publication(0)
+ * and target programming(1): bounded owner/peer/security/map/resource checks,
+ * NO application callbacks, allocation or waits. Its user must remain owned
+ * until lease release/real native retirement. This primitive does not acquire
+ * TX/RX/reassembly/public fences, derive peer time or authorize an ISO update.
+ * The full backend MUST hold those fences and accepted transaction identity.
+ * retained remains1 after any possible publication, including failure.
+ * Not registered to audio_iob_update_ops; no PCM/AUTO capability is implied. */
+typedef audio_result (*ws63_iob_period_guard)(void *,unsigned phase);
+typedef struct {
+    uint64_t last_old_group,packet_before,packet_after,programmed_us;
+    uint32_t generation,installation,sequence,old_period,new_period,local_tick;
+    audio_result fault;
+    uint16_t handle,event,fine;
+    uint8_t published,writing,configured,verified;
+} ws63_iob_period_status;
+audio_result ws63_native_iob_period_arm(const ws63_iob_schedule_lease *,
+    const ws63_native_schedule_view *,const ws63_native_schedule_request *,uint64_t last_old_group,
+    ws63_iob_period_guard,void *,uint8_t *retained);
+/* Actual target START + unchanged native task/config + native period/packet
+ * readback, not pending0/elapsed time/air success. verified means that original
+ * programmer completed, NOT that an SDU or RF event succeeded. Faults remain
+ * inspectable; failed identity/context/argument reads leave out unchanged. */
+audio_result ws63_native_iob_period_read(const ws63_iob_schedule_lease *,ws63_iob_period_status *);
 /* Called before the original native acquisition producer. BUSY means defer
  * that producer while a T lease is held, no app callback or descriptor free. */
 audio_result ws63_native_iob_schedule_acquire_gate(void *env);
@@ -273,7 +302,7 @@ enum {
     WS63_START_EVENT_MAP=1, WS63_START_OWNER=2, WS63_START_SYNC=3,
     WS63_START_TRACK_APPLY=4, WS63_START_EVENT_STEP=5, WS63_START_COARSE_PHASE=6,
     WS63_START_MAP_INSTALL=7, WS63_START_COUNTER=8, WS63_START_INPUT=9, WS63_START_SECURITY=10,
-    WS63_START_FIRST_MAP=11,WS63_START_POST_MAP=12
+    WS63_START_FIRST_MAP=11,WS63_START_POST_MAP=12,WS63_START_PERIOD=13
 };
 typedef struct {
     uint32_t stage;

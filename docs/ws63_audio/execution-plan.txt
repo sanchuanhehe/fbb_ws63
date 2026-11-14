@@ -85,6 +85,14 @@ PCM双向对讲不等于电话业务，仍需可靠双向音频、流状态、�
 
 执行顺序与证据门禁
 ------------------
+原生更新接续软件小步：私有period-only backend在真实扩展START和旧EEQ前缀边界
+写CPU period，保留packet/PID/CRC/PHY/cipher并在原native程序后读回；不调用会
+重置SED/link的初始化。513/514模型、883工具、八SDK/350同源输入与7699文件索引
+通过，组件新增224B控制元数据。原0x25/26 owner尚未注册，媒体fence/SDU时间轴/
+全参数安装/AUTO未完，无新支持能力；详native-period-program.md。先本地提交，
+再两角色空ISO/所选320B10ms和普通SSAP兼容检查，不用恒OK guard实板试更新；
+默认hooks兼容通过也不能计实际更新成功。不改r1/2ms/缓存/credit/载荷或高目标。
+
 D2b2c新固件f2b98f0a已完成G301/T305、G305/T301各1轮：客户端配置前真实106f+
 8属性重读与配置后AP读回通过；788正式/消费、36/36尾帧排空、814 TX安全退休及
 最终池0/credit2、map/EEQ/SDK退休专项通过，仍6补零/8native错和UNCONFIRMED，

@@ -57,6 +57,7 @@ alignas(4) uint8_t g_es_env[64];
 static alignas(4) uint8_t scheduler_nodes[8][32],scheduler_config[8][72];
 static int scheduler_probe,scheduler_corrupt,destroy_result;
 static unsigned scheduler_publications;
+static uint64_t scheduler_read_advance;
 void native_evt_task_gle_iob_end_process(void *env)
 {
     /* Model original scheduler deletion/stop report, not radio confirmation. */
@@ -69,6 +70,7 @@ int es_elt_cmp_task_id(const void *a,const void *b)
 void *list_locate(void *head,int (*compare)(const void *,const void *),const void *id)
 {
     assert(irq && head==g_es_env+32 && compare==es_elt_cmp_task_id);
+    if(scheduler_read_advance)local_us=scheduler_read_advance;
     for(unsigned i=1;i<8;i++)if(active[i] && compare(scheduler_nodes[i],id))return scheduler_nodes[i];
     return NULL;
 }
@@ -350,6 +352,7 @@ static void reset(void)
     guard_calls=0;guard_pre=guard_post=AUDIO_OK;
     event_result=event_corrupt_map=0;counter_corrupt=0;formal_live=1;first_check_result=AUDIO_OK;first_checks=0;
     scheduler_probe=scheduler_corrupt=destroy_result=0;scheduler_publications=0;
+    scheduler_read_advance=0;
     eeq_model=eeq_result=eeq_bad_count=0;eeq_calls=0;
     memset(scheduler_nodes,0,sizeof(scheduler_nodes));memset(scheduler_config,0,sizeof(scheduler_config));
     witness_calls=0;witness_result=AUDIO_OK;
@@ -1458,6 +1461,174 @@ static void schedule_lease_model(void)
     ws63_native_schedule_view frozen=view;
     assert(ws63_native_iob_schedule_refresh(&token,&frozen)==AUDIO_E_STATE && frozen.environment==view.environment && frozen.event==view.event);
 }
+#ifdef WS63_AUDIO_PERIOD_INSTALL_TEST
+static const char *period_mode;
+static uint16_t period_task;
+static ws63_iob_schedule_lease period_token;
+static unsigned period_guards[2];
+static audio_result period_check(void *user,unsigned phase)
+{
+    assert(user==&period_task && irq && phase<2);++period_guards[phase];
+    assert(ws63_native_iob_schedule_release(&period_token)==AUDIO_E_CONTEXT);
+    if(phase==1) {
+        if(!strcmp(period_mode,"guard"))return AUDIO_E_SECURITY;
+        if(!strcmp(period_mode,"expire"))local_us=1500000;
+        if(!strcmp(period_mode,"clockback"))local_us=999999;
+        if(!strcmp(period_mode,"read-expire"))scheduler_read_advance=1500000;
+        if(!strcmp(period_mode,"read-clockback"))scheduler_read_advance=999999;
+        if(!strcmp(period_mode,"parent-loss"))formal_live=0;
+        if(!strcmp(period_mode,"stop"))wr32(environments[period_task]+80,1);
+        if(!strcmp(period_mode,"nonce"))wr16(environments[period_task]+164,0);
+        if(!strcmp(period_mode,"pid"))sed(period_task)[3]^=1;
+        if(!strcmp(period_mode,"cipher"))sed(period_task)[2]|=0x400;
+        if(!strcmp(period_mode,"step"))environments[period_task][49]=2;
+        if(!strcmp(period_mode,"destroy"))assert(evt_task_gle_iob_destory(period_task)==0);
+        if(!strcmp(period_mode,"bad-period"))wr32(scheduler_config[period_task]+4,321);
+    }
+    return AUDIO_OK;
+}
+static void period_end(uint16_t event)
+{
+    uint8_t info[12]={0};wr16(info+8,event);in_irq=1;
+    assert(evt_task_gle_iob_evt_cbk(environments[period_task],info)==0);in_irq=0;
+}
+static void period_consume(const ws63_native_schedule_request *r)
+{
+    uint8_t *c=scheduler_config[period_task],*n=scheduler_nodes[period_task];
+    c[70]=0;wr32(c+4,r->period);wr16(n+24,r->event);wr16(n+26,r->fine);wr32(n+12,r->tick);
+}
+static void period_wrap(const char *mode)
+{
+    period_mode=mode;ws63_native_schedule_view view;uint64_t last=3;uint32_t tick=239;
+    if(!strcmp(mode,"wrap16")) {
+        lease_setup(&period_task,&period_token,&view);period_end(0);
+        for(uint32_t i=1;i<65536u;i++) {
+            uint8_t info[12]={0};wr16(info+8,(uint16_t)i);in_irq=1;
+            assert(evt_task_gle_iob_cancel_cbk(environments[period_task],info)==0);in_irq=0;
+        }
+        last=65538;tick=1480;
+    } else {
+        local_us=1000000;period_task=tracking_setup_native(AUDIO_RADIO_MASK-400u,20,0,1,1);lease_raw(period_task);
+        wr32(scheduler_nodes[period_task]+12,AUDIO_RADIO_MASK-80u);
+        assert(ws63_native_iob_schedule_reserve(period_task,9,lease_installation(period_task),1500000,&period_token,&view)==AUDIO_OK);
+        period_end(0);
+    }
+    period_guards[0]=period_guards[1]=0;scheduler_probe=1;
+    ws63_native_schedule_request request={.period=320,.tick=tick,.event=(uint16_t)(last+1u),.fine=20,.deadline_us=1500000};uint8_t retained=0;
+    assert(ws63_native_iob_period_arm(&period_token,&view,&request,last,period_check,&period_task,&retained)==AUDIO_OK && retained);
+    if(!strcmp(mode,"wrap16")) {
+        for(uint32_t i=65536;i<=65538;i++) {
+            uint8_t info[12]={0};wr16(info+8,(uint16_t)i);in_irq=1;
+            assert(evt_task_gle_iob_cancel_cbk(environments[period_task],info)==0);in_irq=0;
+        }
+    } else for(uint16_t i=1;i<=3;i++) {
+        tracking_apply(period_task,(AUDIO_RADIO_MASK-400u+(uint32_t)i*160u)&AUDIO_RADIO_MASK,20,i,0);period_end(i);
+    }
+    period_consume(&request);tracking_apply(period_task,tick,20,request.event,0);
+    ws63_iob_period_status status;
+    assert(ws63_native_iob_period_read(&period_token,&status)==AUDIO_OK && status.verified && !status.fault &&
+        status.last_old_group==last && status.event==(uint16_t)(last+1u) && status.packet_before==last+1u &&
+        status.packet_after==status.packet_before && native_base(environments[period_task])==last+2u);
+    assert(ws63_native_iob_schedule_release(&period_token)==AUDIO_OK);period_end(request.event);
+    tracking_apply(period_task,(tick+320u)&AUDIO_RADIO_MASK,20,(uint16_t)(request.event+1u),0);period_end((uint16_t)(request.event+1u));
+    stop(period_task);
+}
+static void period_model(const char *mode)
+{
+    if(!strcmp(mode,"wrap16") || !strcmp(mode,"wrap30")) {period_wrap(mode);return;}
+    period_mode=mode;ws63_native_schedule_view view;
+    lease_setup(&period_task,&period_token,&view);period_guards[0]=period_guards[1]=0;
+    ws63_native_schedule_request request={.period=320,.tick=1640,.event=4,.fine=20,.deadline_us=1500000};
+    uint8_t retained=0;scheduler_probe=1;ws63_iob_period_status status,untouched;
+    memset(&untouched,0x63,sizeof(untouched));status=untouched;
+    ws63_iob_schedule_lease old=period_token;++old.installation;
+    assert(ws63_native_iob_period_read(&old,&status)==AUDIO_E_STALE && !memcmp(&status,&untouched,sizeof(status)));
+    assert(ws63_native_iob_period_arm(&old,&view,&request,3,period_check,&period_task,&retained)==AUDIO_E_STALE && !retained);
+    if(!strcmp(mode,"noop"))request.period=160;
+    if(!strcmp(mode,"wrong-event"))request.event=5;
+    if(!strcmp(mode,"publish-error"))sync_result=2;
+    if(!strcmp(mode,"publish-corrupt"))scheduler_corrupt=1;
+    audio_result armed=ws63_native_iob_period_arm(&period_token,&view,&request,3,period_check,&period_task,&retained);
+    if(!strcmp(mode,"noop") || !strcmp(mode,"wrong-event")) {
+        assert(armed==(!strcmp(mode,"noop")?AUDIO_E_UNSUPPORTED:AUDIO_E_STALE) && !retained && !scheduler_publications);
+        assert(ws63_native_iob_schedule_release(&period_token)==AUDIO_OK);stop(period_task);return;
+    }
+    assert(retained && scheduler_publications==1 && period_guards[0]==1);
+    if(!strcmp(mode,"publish-error") || !strcmp(mode,"publish-corrupt")) {
+        assert(armed==(!strcmp(mode,"publish-error")?AUDIO_E_RESOURCE:AUDIO_E_DATA));
+        assert(ws63_native_iob_period_read(&period_token,&status)==AUDIO_OK && status.fault==armed && !status.verified);
+        period_end(0);goto cleanup;
+    }
+    assert(armed==AUDIO_OK && rd32(environments[period_task]+100)==160);
+    assert(ws63_native_iob_period_read(&period_token,&status)==AUDIO_OK && status.published && !status.configured && !status.verified);
+    /* Duplicate publication cannot create another native owner. */
+    retained=0;assert(ws63_native_iob_period_arm(&period_token,&view,&request,3,period_check,&period_task,&retained)==AUDIO_E_STATE && retained && scheduler_publications==1);
+    period_end(0);
+    for(uint16_t event=1;event<=3;event++) {
+        tracking_apply(period_task,1000u+(uint32_t)event*160u,20,event,0);
+        if(event<3 || strcmp(mode,"old-ref"))period_end(event);
+    }
+    /* Primary consumption/pending0 is deliberately earlier than target START.
+     * It must neither publish the new CPU config nor release this lease. */
+    period_consume(&request);
+    assert(ws63_native_iob_period_read(&period_token,&status)==AUDIO_OK && !status.configured && !status.verified);
+    assert(ws63_native_iob_schedule_release(&period_token)==AUDIO_E_BUSY);
+    assert(rd32(environments[period_task]+100)==160);
+    if(!strcmp(mode,"pending"))scheduler_config[period_task][70]=1;
+    if(!strcmp(mode,"wrong-time"))++request.tick;
+    if(!strcmp(mode,"native-error"))event_result=-7;
+    if(!strcmp(mode,"cancel")) {
+        uint8_t info[12]={0};wr32(info,request.tick);wr16(info+8,4);wr16(info+10,20);in_irq=1;
+        assert(evt_task_gle_iob_cancel_cbk(environments[period_task],info)==0);in_irq=0;
+        assert(ws63_native_iob_period_read(&period_token,&status)==AUDIO_OK && status.fault==AUDIO_E_CANCELLED && !status.verified);
+        goto cleanup;
+    }
+    unsigned before=event_starts;
+    int good=!strcmp(mode,"normal") || !strcmp(mode,"repeat");
+    tracking_apply(period_task,request.tick,20,4,good?0:!strcmp(mode,"native-error")?-7:-1);
+    assert(event_starts==before+(unsigned)(good || !strcmp(mode,"native-error")));
+    assert(ws63_native_iob_period_read(&period_token,&status)==AUDIO_OK);
+    if(!good) {
+        assert(status.fault && !status.verified);
+        assert(status.configured==(unsigned)!strcmp(mode,"native-error"));
+        if(!strcmp(mode,"old-ref"))period_end(3);
+        if(!strcmp(mode,"native-error")) {event_result=0;period_end(4);}
+        goto cleanup;
+    }
+    assert(status.configured && status.verified && !status.fault && status.old_period==160 && status.new_period==320);
+    assert(status.event==4 && status.local_tick==1640 && status.fine==20 && status.packet_before==4 && status.packet_after==4);
+    assert(rd32(environments[period_task]+100)==320 && native_base(environments[period_task])==5);
+    assert(period_guards[1]==1);
+    in_irq=1;assert(ws63_native_iob_period_read(&period_token,&status)==AUDIO_E_CONTEXT);in_irq=0;
+    task_id=16;assert(ws63_native_iob_period_read(&period_token,&status)==AUDIO_E_CONTEXT);task_id=15;
+    assert(ws63_native_iob_schedule_release(&period_token)==AUDIO_OK); /* new EEQ may remain */
+    assert(ws63_native_iob_period_read(&period_token,&status)==AUDIO_OK && status.verified);
+    assert(ws63_native_iob_schedule_acquire_gate(environments[period_task])==AUDIO_OK);period_end(4);
+    tracking_apply(period_task,1960,20,5,0);period_end(5);
+    if(!strcmp(mode,"repeat")) {
+        wr16(scheduler_nodes[period_task]+24,6);wr32(scheduler_nodes[period_task]+12,2280);
+        assert(ws63_native_iob_schedule_reserve(period_task,9,period_token.installation,1500000,&period_token,&view)==AUDIO_OK && period_token.sequence==2);
+        request=(ws63_native_schedule_request){.period=160,.tick=2600,.event=7,.fine=20,.deadline_us=1500000};retained=0;
+        assert(ws63_native_iob_period_arm(&period_token,&view,&request,6,period_check,&period_task,&retained)==AUDIO_OK && retained);
+        tracking_apply(period_task,2280,20,6,0);period_end(6);period_consume(&request);
+        tracking_apply(period_task,2600,20,7,0);
+        assert(ws63_native_iob_period_read(&period_token,&status)==AUDIO_OK && status.verified && status.packet_before==7 && status.packet_after==7);
+        assert(rd32(environments[period_task]+100)==160 && native_base(environments[period_task])==8);
+        assert(ws63_native_iob_schedule_release(&period_token)==AUDIO_OK);period_end(7);
+        tracking_apply(period_task,2760,20,8,0);period_end(8);
+    }
+    stop(period_task);return;
+cleanup:
+    if(!active[period_task]) { /* guard destroyed it; absence alone is not END */
+        lm[period_task]=0;assert(ws63_native_iob_schedule_release(&period_token)==AUDIO_E_BUSY);return;
+    }
+    /* Failure is NOT a live release. Require actual native END/destroy and
+     * both environments absent; no forced counter/pending/ownership clear. */
+    evt_task_gle_iob_end_process(environments[period_task]);assert(evt_task_gle_iob_destory(period_task)==0);lm[period_task]=0;
+    assert(ws63_native_iob_schedule_release(&period_token)==AUDIO_OK);
+    assert(ws63_native_iob_period_read(&period_token,&status)==AUDIO_OK && status.fault && !status.verified);
+}
+#endif
 #endif
 #ifdef WS63_AUDIO_EVENT_FENCE_TEST
 static ws63_native_iob_build event_reference_setup(void)
@@ -1532,8 +1703,12 @@ static void event_reference_model(void)
     }
 }
 #endif
-int main(void)
+int main(int argc,char **argv)
 {
+    (void)argc;(void)argv;
+#ifdef WS63_AUDIO_PERIOD_INSTALL_TEST
+    period_model(argc>1?argv[1]:"normal");return 0;
+#endif
 #ifdef WS63_AUDIO_EVENT_FENCE_TEST
     event_reference_model();
     return 0;

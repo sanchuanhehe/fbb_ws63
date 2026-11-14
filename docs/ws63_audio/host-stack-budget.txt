@@ -1,3 +1,12 @@
+2026-11-14 原生period-only软件r6：iso/普通PCM/所选peer/SSAP组件SRAM输入段
+90798/105886/112170/61956B；代码只读非SRAM132233/191243/202631/70281B另账。
+新2个控制记录合计224B，非PCM池；普通/所选OPEN2816/2832B，非媒体无OPEN。
+链接入口START208、period_install144、fields96、identity32、programmed32B；guard
+未知间接边界，arm/read尚未注册，不能把GC缺失算0B或相加顺序函数作峰值。
+513/514模型/883工具/八SDK与350输入一致；新硬件未测，不借f2b最高3540B。
+详native-period-program.md、native-period-stack-{iso,pcm320,selected,ssap}-20261114-r1。
+共享Host8KiB/阶段<=7KiB策略不变；厂商/IRQ/ROM/context/堆/任务栈/EM另账。
+
 2026-11-14 f2b98f0a配置前重校验两角色有限实板：四板端正常配置/OPEN/START/
 运行/STOP/RELEASE阶段水位最高3400/3540/3400/3400B，Host8192B、overflow0，64
 条阶段样本；不是ROM/IRQ/context/异常/安全/恢复全路径上界。静态SRAM111946B/
