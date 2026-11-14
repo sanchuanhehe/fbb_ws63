@@ -1,6 +1,6 @@
 import copy
 import unittest
-from empty_update_evidence import board,pair,HEADER,APPLIED,NATIVE,WIRE,decode_indication
+from empty_update_evidence import board,pair,HEADER,APPLIED,NATIVE,WIRE,decode_indication,progress,PROGRESS,WAIT
 from test_parameter_evidence import packets,trace
 from pcm_profile import expected_wire
 
@@ -63,6 +63,36 @@ class EmptyUpdates(unittest.TestCase):
             changed=copy.deepcopy(b);changed['native'][0][key]=value
             self.assertFalse(pair({0:a,1:changed}))
         self.assertFalse(pair({0:a}));b['observation_pass']=False;self.assertFalse(pair({0:a,1:b}))
+
+    def test_bounded_wait_diagnostics_are_separate_from_acceptance(self):
+        emit=lambda tag,fields,q:('[AUDIOCTRL] '+tag+' '+' '.join(f'{k}={q[k]}' for k in fields)+'\r\n').encode()
+        p=dict(zip(PROGRESS,(1,0,1,10,4,6,0,4,-4,0,0)))
+        raw=emit('IOB_UPDATE_PROGRESS',PROGRESS,p)
+        for step in range(10):
+            q=dict(zip(WAIT,(1,0,1,step,11,20,3,2,-4,0)))
+            raw+=emit('IOB_UPDATE_WAIT',WAIT,q)
+        self.assertTrue(progress(raw)['complete'])
+        self.assertEqual(progress(raw)['records'][0]['native_checkpoint'],4)
+        self.assertFalse(progress(b'')['available'])
+        for a,b in ((b'saturated=0',b'saturated=1'),(b'first_us=11',b'first_us=21'),
+                    (b'busy=2',b'busy=4'),(b'step=9',b'step=8'),(b'guard1=4',b'guard1=7')):
+            self.assertFalse(progress(raw.replace(a,b))['complete'])
+        data,identity,wire=fixture(0)
+        self.assertFalse(board(data+raw,identity,wire)['observation_pass']) # guard failure contradicts verified
+        # Generate matching two-job diagnostics for the real positive fixture.
+        good=b''
+        for i in range(2):
+            v=dict(p,index=i,sequence=i+1,native_checkpoint=15,guard1=6,result1=0)
+            good+=emit('IOB_UPDATE_PROGRESS',PROGRESS,v)
+            for step in range(10):
+                v=dict(zip(WAIT,(1,i,i+1,step,11,20,3,2,-4,0)))
+                good+=emit('IOB_UPDATE_WAIT',WAIT,v)
+        self.assertTrue(board(data+good,identity,wire)['observation_pass'])
+        bad=board(data+good.replace(b'saturated=0',b'saturated=1'),identity,wire)
+        self.assertTrue(bad['installation_observation_pass'])
+        self.assertFalse(bad['observation_pass'])
+        # No new success by adding diagnostics to an invalid installation.
+        self.assertFalse(board(data.replace(b'verified=1',b'verified=0')+raw,identity,wire)['observation_pass'])
 
     def test_indication_exact_length_reserved_and_30bit(self):
         for raw in ('','00'*8,'10'+'00'*8,'000000000000400000'):

@@ -16,6 +16,8 @@ HEADER='version parent epoch role used done fault deferred overflow irq scope'.s
 APPLIED='version parent epoch role index sequence tag result applied parent_close old_revision new_revision committed origin rx_epoch completed_us radio_us valid_before valid_after rx_held tx_held schedule_held irq'.split()
 NATIVE='version index handle installation lease last_old event tick fine old_period new_period programmed_us published configured verified fault packet_before packet_after tx_before tx_after rx_before rx_after map_revision effective map_verified span_us map irq'.split()
 WIRE='version index label old new indication irq'.split()
+PROGRESS='version index sequence armed_us native_checkpoint guard0 result0 guard1 result1 saturated irq'.split()
+WAIT='version index sequence step first_us last_us calls busy result irq'.split()
 MASK=(1<<30)-1
 
 
@@ -34,6 +36,35 @@ def rows(data,tag,fields,strings=()):
     return result
 
 
+def progress(data):
+    """Separate diagnostic validity; absence/overflow never explains a failure.
+
+    first/last span wall time across retries, not CPU cost or a clock bound.
+    This diagnostic does not change the original installation verdict.
+    """
+    out=dict(available=b'[AUDIOCTRL] IOB_UPDATE_PROGRESS ' in data or b'[AUDIOCTRL] IOB_UPDATE_WAIT ' in data,
+             complete=False,scope='local Host waits and native checkpoints only')
+    try:
+        p=rows(data,'IOB_UPDATE_PROGRESS',PROGRESS);w=rows(data,'IOB_UPDATE_WAIT',WAIT)
+        out.update(available=bool(p or w),records=p,waits=w)
+        if not p and not w:return out
+        if not 1<=len(p)<=2 or [v['index'] for v in p]!=list(range(len(p))):return out
+        if len(w)!=10*len(p):return out
+        for q in p:
+            if not(q['version']==1 and q['irq']==q['saturated']==0 and q['sequence']>0 and
+                   0<=q['native_checkpoint']<=15 and 0<=q['guard0']<=6 and 0<=q['guard1']<=6):return out
+            group=[v for v in w if v['index']==q['index']]
+            if [v['step'] for v in group]!=list(range(10)):return out
+            for v in group:
+                if not(v['version']==1 and v['irq']==0 and v['sequence']==q['sequence'] and
+                       0<=v['busy']<=v['calls']<2**32 and
+                       ((v['calls']==0 and v['first_us']==v['last_us']==v['busy']==v['result']==0) or
+                        (v['calls']>0 and 0<v['first_us']<=v['last_us']<2**64))):return out
+        out['complete']=True
+    except (ValueError,TypeError,UnicodeError) as error:out['error']=str(error)
+    return out
+
+
 def decode_indication(text):
     if not re.fullmatch('[0-9a-f]{18}',text):raise ValueError('exact9B IND required')
     b=bytes.fromhex(text)
@@ -46,7 +77,7 @@ def decode_indication(text):
 def board(data,identity,open_wire):
     checks=dict(complete_records=False,exact_owner=False,normal_labels=False,
         actual_target_readback=False,phase_wire_consistent=False,retired_then_new_rx=False,output_after_retirement=False)
-    out=dict(checks=checks,observation_pass=False,full_acceptance=False)
+    out=dict(checks=checks,observation_pass=False,full_acceptance=False,progress=progress(data))
     try:
         h=rows(data,'IOB_UPDATE_EMPTY',HEADER,('scope',));a=rows(data,'IOB_UPDATE_APPLIED',APPLIED)
         n=rows(data,'IOB_UPDATE_NATIVE',NATIVE,('map',));w=rows(data,'IOB_UPDATE_WIRE',WIRE,('label','old','new','indication'))
@@ -97,7 +128,15 @@ def board(data,identity,open_wire):
             0<q['completed_us']<=q['radio_us']<2**64 and 0<=q['valid_before']<q['valid_after']<2**32 for q in a) and
             a[1]['rx_epoch']==a[0]['rx_epoch']+1 and a[1]['completed_us']>a[0]['radio_us'] and
             a[1]['origin']>a[0]['origin'] and n[1]['tx_before']>=n[0]['tx_after'] and n[1]['rx_before']>=n[0]['rx_after'])
-        out['observation_pass']=all(checks.values())
+        out['installation_observation_pass']=all(checks.values())
+        d=out['progress']
+        if d['available'] and d['complete']:
+            d['complete']=(len(d['records'])==len(a) and all(
+                z['index']==q['index'] and z['sequence']==q['sequence'] and
+                (not q['applied'] or 0<z['armed_us']<=q['completed_us']) and
+                (not v['verified'] or (z['native_checkpoint']==15 and z['guard1']==6 and z['result1']==0))
+                for z,q,v in zip(d['records'],a,n)))
+        out['observation_pass']=out['installation_observation_pass'] and (not out['progress']['available'] or out['progress']['complete'])
     except (ValueError,KeyError,TypeError,UnicodeError) as error:out['error']=str(error)
     return out
 

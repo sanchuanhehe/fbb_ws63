@@ -51,7 +51,7 @@ static audio_result update_finished(ws63_service_channel *s)
         if(r!=AUDIO_OK)return update_bad(s,r);
     }
     ws63_service_update_record *v=&u->record[u->used];
-    memset(v,0,sizeof(*v));v->native=m->programmed;v->map=m->first;
+    memset(v,0,sizeof(*v));v->native=m->programmed;v->map=m->first;v->progress=m->progress;
     v->before=m->before;v->after=m->after;v->completed_us=uapi_tcxo_get_us();
     v->origin=m->core.origin_group;v->rx_epoch=s->rx_epoch;
     v->rx_held=m->rx_held;v->tx_held=m->tx_held;v->schedule_held=m->schedule_held;
@@ -212,6 +212,14 @@ audio_result ws63_service_update_report(ws63_service_channel *s)
             i,n->handle,n->installation,n->sequence,n->last_old_group,n->event,n->local_tick,n->fine,n->old_period,n->new_period,n->programmed_us,n->published,n->configured,n->verified,n->fault,n->packet_before,n->packet_after,
             v->before.position.tx_counter,v->after.position.tx_counter,v->before.rx_base,v->after.rx_base,n->map_revision,n->map_effective,n->map_verified,v->map.span_us);
         update_bytes(n->sed_map,10);osal_printk(" irq=0\r\n");
+        const ws63_update_progress *d=&v->progress;
+        osal_printk("[AUDIOCTRL] IOB_UPDATE_PROGRESS version=1 index=%u sequence=%u armed_us=%llu native_checkpoint=%u guard0=%u result0=%d guard1=%u result1=%d saturated=%u irq=0\r\n",
+            i,v->result.sequence,d->armed_us,n->checkpoint,d->guard_checkpoint[0],d->guard_result[0],d->guard_checkpoint[1],d->guard_result[1],d->saturated);
+        for(unsigned step=0;step<WS63_UPDATE_WAIT_COUNT;step++) {
+            const ws63_update_wait_record *t=&d->wait[step];
+            osal_printk("[AUDIOCTRL] IOB_UPDATE_WAIT version=1 index=%u sequence=%u step=%u first_us=%llu last_us=%llu calls=%u busy=%u result=%d irq=0\r\n",
+                i,v->result.sequence,step,t->first_us,t->last_us,t->calls,t->busy,t->result);
+        }
         osal_printk("[AUDIOCTRL] IOB_UPDATE_WIRE version=1 index=%u label=",i);update_bytes(v->label,52);
         osal_printk(" old=");update_bytes(v->old_wire,56);osal_printk(" new=");update_bytes(v->new_wire,56);
         osal_printk(" indication=");update_bytes(v->indication,v->indication_length);osal_printk(" irq=0\r\n");

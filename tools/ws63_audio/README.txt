@@ -5234,3 +5234,13 @@ cancel it preserves the retained period status; the truly quiet FAULTED outlet
 also reports the fixed update/label records. These are not fault-to-success
 conversions. The11ab real IND trial failed final application and is retained;
 new prefix/fault-output firmware still needs hardware validation.
+
+Empty-update wait evidence (same empty_update_evidence.py CAMPAIGN command,
+Python3/stdlib, read-only; JSON stdout, no flashing/reset/device writes): new
+IOB_UPDATE_PROGRESS/WAIT rows describe ten fixed Host boundaries and the native
+period checkpoint. first_us/last_us span retries/waits, NOT CPU time or a worst
+case. Two fixed completed-job records; saturated counters or malformed/missing
+rows make the new diagnostic observation incomplete. Original installation
+checks and legacy UART remain independently reported; adding diagnostics never
+makes a failed installation pass. Guard checkpoints are internal policy, not
+Controller bit definitions. Source enum/version details: native-update-install.md.

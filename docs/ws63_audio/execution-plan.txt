@@ -3819,3 +3819,9 @@ TX/EEQ及资源，最后基本SSAP；原生错误/credit/补零未知与全目�
 map/EEQ/安全退休及最终credit2闭合，不等于尾帧/无线质量/M5通过。8份独立JSON
 只读重放一致，详stop-tail-policy.md及stop-tail-restart-results-20261114-r1。
 STOP播放机会等待原因仍未知，优先补判别；不改缓存/r1/2ms/credit/无线参数。
+
+更新安装排障接续（a07后）：先以有界Host等待/START/guard检查点定位真实BUSY与
+T quiet延后；不调lead/cache/r1/2ms/credit/时隙。随后独立保留首次OPEN plan并
+区分current plan，避免成功更新反而污染原首事件验收。新等待观测不是AUTO或
+安装通过；未取得真实两角色安装/退休及PCM证据的边界继续未完成，范围16b2c50d
+不变，STOP尾调度优先项和标准发现/配对历史等不因该诊断删除。

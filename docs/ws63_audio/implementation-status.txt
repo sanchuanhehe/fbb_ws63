@@ -748,3 +748,15 @@ SRAM ISO/PCM/high+8B，SSAP0。工具--stop-once按真实正常AP2方法事务�
 map/EEQ/安全退休及最终credit2闭合，不等于尾帧/无线质量/M5通过。8份独立JSON
 只读重放一致，详stop-tail-policy.md及stop-tail-restart-results-20261114-r1。
 STOP播放机会等待原因仍未知，优先补判别；不改缓存/r1/2ms/credit/无线参数。
+
+接续a07的独立软件候选：参数更新增加十个固定Host等待记录、两阶段内部guard
+和实际START检查点，退休后输出，既有谓词/结果不变。源码及反例纠正了“原生
+schedule_read可返回BUSY”的候选推断：该函数无BUSY出口，隐藏节点为STATE；
+旧G BUSY应优先核查guard，T目标STALE等待原因仍未定。非硬件完成声明，详细
+语义/原失败在native-update-install.md；首次OPEN/current plan分报尚未修复。
+原范围16b2c50d、STOP尾调度、D1/D2、当前/后续/延期矩阵及所有高目标/安全/
+恢复/普通SLE/M5门槛保留，goal ACTIVE。软件验证终态另补，不写成实板通过。
+上述等待候选最终522/523真实池模型、903工具、十SDK/355源输入通过，软件索引见
+update-wait-software-20261114-r2；r1误名1440实际640已纠正并保留。静态组件SRAM
++1008B、OPEN2848B非峰值；八默认部署包/ALLOC布局相同但完整ELF严格false保留，
+新隔离分支未烧录。源码commit以软件release-binding为准，不等于硬件安装通过。

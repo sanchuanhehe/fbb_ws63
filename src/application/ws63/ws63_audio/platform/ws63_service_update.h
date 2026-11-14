@@ -8,6 +8,7 @@
 typedef struct {
     audio_iob_update_result result;
     ws63_iob_period_status native;
+    ws63_update_progress progress;
     ws63_iob_update_identity before,after;
     ws63_first_map map;
     uint64_t completed_us,radio_us,origin;

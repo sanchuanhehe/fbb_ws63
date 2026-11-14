@@ -351,6 +351,11 @@ static __attribute__((noinline)) audio_result period_fields(binding *b,uint32_t 
         v.duration8_us==(uint32_t)b->config.reservation_ticks*125u &&
         v.duration12_us==v.duration8_us && period_identity(b)?AUDIO_OK:AUDIO_E_DATA;
 }
+#if defined(WS63_AUDIO_IOB_UPDATE_EMPTY) || defined(WS63_AUDIO_PERIOD_INSTALL_TEST)
+#define PERIOD_CHECKPOINT(p, step) ((p)->checkpoint=(uint8_t)(step))
+#else
+#define PERIOD_CHECKPOINT(p, step) ((void)0)
+#endif
 static __attribute__((noinline)) audio_result period_install(binding *b,const uint8_t *info,int *installed)
 {
     unsigned i=(unsigned)(b-slots);ws63_iob_period_status *p=&period_program[i].status;
@@ -359,6 +364,7 @@ static __attribute__((noinline)) audio_result period_install(binding *b,const ui
     if(p->fault)return p->fault;
     if(!info || b->groups_completed>p->last_old_group+1u)return p->fault=AUDIO_E_STALE;
     if(b->groups_completed<=p->last_old_group)return AUDIO_OK;
+    PERIOD_CHECKPOINT(p,WS63_PERIOD_IDENTITY);
     const ws63_native_schedule_request *r=&period_program[i].request;
     if(p->writing || p->configured || !schedule_leases[i].held ||
        schedule_leases[i].sequence!=p->sequence || !schedule_leases[i].published ||
@@ -368,17 +374,21 @@ static __attribute__((noinline)) audio_result period_install(binding *b,const ui
     if(b->failed || b->map_status.fault || (get32(b->env+80)&1u) ||
        !ws63_native_iob_tx_live(b->handle,b->config.generation))return p->fault=AUDIO_E_STATE;
     if(!period_identity(b))return p->fault=AUDIO_E_DATA;
+    PERIOD_CHECKPOINT(p,WS63_PERIOD_OLD_EEQ);
     audio_result result=ws63_native_event_check(&event_fences[i],p->last_old_group,b->env[7]);
     if(result!=AUDIO_OK)return p->fault=result==AUDIO_E_BUSY?AUDIO_E_STATE:result;
+    PERIOD_CHECKPOINT(p,WS63_PERIOD_CLOCK);
     uint64_t now=uapi_tcxo_get_us();
     if(!now || now<schedule_leases[i].created_us)return p->fault=AUDIO_E_DATA;
     if(now>=r->deadline_us)return p->fault=AUDIO_E_TIMEOUT;
     uint64_t packet=((uint64_t)get32(b->env+232)<<16)|get16(b->env+164);
     if(get32(b->env+236) || get32(b->env+232)>=0x800000u)return p->fault=AUDIO_E_DATA;
+    PERIOD_CHECKPOINT(p,WS63_PERIOD_GUARD);
     p->writing=1;result=period_program[i].guard(period_program[i].user,1);p->writing=0;
     if(result!=AUDIO_OK)return p->fault=result;
     /* Guard may reenter native lifetime work; never borrow a destroyed/reused
      * environment or let it silently mutate the cursor/old-reference fence. */
+    PERIOD_CHECKPOINT(p,WS63_PERIOD_POST_GUARD);
     if(owned(b->env)!=b || !schedule_leases[i].held || schedule_leases[i].sequence!=p->sequence ||
        b->groups_completed!=p->last_old_group+1u || get32(b->env+100)!=p->old_period ||
        b->config.group_ticks!=p->old_period)return p->fault=AUDIO_E_STALE;
@@ -387,7 +397,9 @@ static __attribute__((noinline)) audio_result period_install(binding *b,const ui
     if(!period_identity(b))return p->fault=AUDIO_E_DATA;
     if(get32(b->env+236) || (((uint64_t)get32(b->env+232)<<16)|get16(b->env+164))!=packet)
         return p->fault=AUDIO_E_STALE;
+    PERIOD_CHECKPOINT(p,WS63_PERIOD_CRYPTO);
     result=crypto_live(b);if(result!=AUDIO_OK)return p->fault=result;
+    PERIOD_CHECKPOINT(p,WS63_PERIOD_POST_EEQ);
     result=ws63_native_event_check(&event_fences[i],p->last_old_group,b->env[7]);
     if(result!=AUDIO_OK)return p->fault=AUDIO_E_STATE;
     now=uapi_tcxo_get_us();
@@ -396,8 +408,10 @@ static __attribute__((noinline)) audio_result period_install(binding *b,const ui
     /* Read actual primary metadata AFTER the caller's final guard. Only the
      * native pending producer may have installed its new period; CPU env still
      * has the old value until this exact event boundary. */
+    PERIOD_CHECKPOINT(p,WS63_PERIOD_SCHEDULE_READ);
     ws63_native_schedule_view v;result=ws63_native_schedule_read(b->env,&v);
     if(result!=AUDIO_OK)return p->fault=result;
+    PERIOD_CHECKPOINT(p,WS63_PERIOD_LAYOUT);
     if(v.node!=period_program[i].node || v.configuration!=period_program[i].configuration ||
        v.pending || v.period!=r->period ||
        v.duration8_us!=(uint32_t)b->config.reservation_ticks*125u ||
@@ -408,11 +422,13 @@ static __attribute__((noinline)) audio_result period_install(binding *b,const ui
     now=ready;
     p->packet_before=((uint64_t)get32(b->env+232)<<16)|get16(b->env+164);
     if(get32(b->env+236) || get32(b->env+232)>=0x800000u)return p->fault=AUDIO_E_DATA;
+    PERIOD_CHECKPOINT(p,WS63_PERIOD_WRITE);
     put32(b->env+100,r->period);b->config.group_ticks=(uint16_t)r->period;
     rx_phase[i].stats.group_ticks=r->period;
     p->packet_after=((uint64_t)get32(b->env+232)<<16)|get16(b->env+164);
     p->local_tick=get32(info);p->event=get16(info+8);p->fine=(uint16_t)(get16(info+10)%125u);
     p->programmed_us=now;p->configured=1;*installed=1;
+    PERIOD_CHECKPOINT(p,WS63_PERIOD_FIELDS);
     if(p->packet_after!=p->packet_before || period_fields(b,r->period)!=AUDIO_OK)return p->fault=AUDIO_E_DATA;
     return AUDIO_OK;
 }
@@ -420,18 +436,21 @@ static __attribute__((noinline)) audio_result period_programmed(binding *b,const
 {
     unsigned i=(unsigned)(b-slots);ws63_iob_period_status *p=&period_program[i].status;
     if(!p->published || !p->configured || p->verified || p->fault)return p->fault;
+    PERIOD_CHECKPOINT(p,WS63_PERIOD_NATIVE_RETURN);
     if(!info || get16(info+8)!=p->event || b->groups_completed!=p->last_old_group+2u || result ||
        b->map_status.fault || rx_phase[i].stats.counter_fault)return p->fault=AUDIO_E_DATA;
+    PERIOD_CHECKPOINT(p,WS63_PERIOD_NATIVE_FIELDS);
     audio_result r=period_fields(b,p->new_period);if(r!=AUDIO_OK)return p->fault=r;
     uint64_t next=((uint64_t)get32(b->env+232)<<16)|get16(b->env+164);
     if(get32(b->env+236) || next!=p->packet_after+1u)return p->fault=AUDIO_E_DATA;
+    PERIOD_CHECKPOINT(p,WS63_PERIOD_MAP);
     const ws63_iob_event_observation *map=&map_trace[i].current;
     if(map->event!=p->event || map->local_tick!=p->local_tick || map->fine%125u!=p->fine ||
        !map->map_before_native || !map->map_after_native || !map->lm_after_native || map->native_result ||
        memcmp(map->sed_map,map->live_map,10))return p->fault=AUDIO_E_DATA;
     p->map_revision=map->revision;p->map_effective=map->instant;
     memcpy(p->sed_map,map->live_map,10);p->map_verified=1;
-    p->verified=1;return AUDIO_OK;
+    p->verified=1;PERIOD_CHECKPOINT(p,WS63_PERIOD_VERIFIED);return AUDIO_OK;
 }
 #endif
 audio_result ws63_native_iob_sync_status(uint16_t handle,uint32_t generation,ws63_iob_sync_status *out)

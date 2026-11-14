@@ -190,6 +190,16 @@ audio_result ws63_native_iob_schedule_status(const ws63_iob_schedule_lease *,ws6
  * retained remains1 after any possible publication, including failure.
  * Not registered to audio_iob_update_ops; no PCM/AUTO capability is implied. */
 typedef audio_result (*ws63_iob_period_guard)(void *,unsigned phase);
+/* Diagnostic checkpoint, not a vendor status/air result. Scalar writes only
+ * in the isolated empty-update build (and its explicit native model). */
+typedef enum {
+    WS63_PERIOD_UNOBSERVED, WS63_PERIOD_IDENTITY, WS63_PERIOD_OLD_EEQ,
+    WS63_PERIOD_CLOCK, WS63_PERIOD_GUARD, WS63_PERIOD_POST_GUARD,
+    WS63_PERIOD_CRYPTO, WS63_PERIOD_POST_EEQ, WS63_PERIOD_SCHEDULE_READ,
+    WS63_PERIOD_LAYOUT, WS63_PERIOD_WRITE, WS63_PERIOD_FIELDS,
+    WS63_PERIOD_NATIVE_RETURN, WS63_PERIOD_NATIVE_FIELDS, WS63_PERIOD_MAP,
+    WS63_PERIOD_VERIFIED
+} ws63_iob_period_checkpoint;
 typedef struct {
     uint64_t last_old_group,packet_before,packet_after,programmed_us;
     uint32_t generation,installation,sequence,old_period,new_period,local_tick;
@@ -198,6 +208,7 @@ typedef struct {
     audio_result fault;
     uint16_t handle,event,fine;
     uint8_t published,writing,configured,verified;
+    uint8_t checkpoint; /* 0 when this build has no diagnostic writer */
 } ws63_iob_period_status;
 audio_result ws63_native_iob_period_arm(const ws63_iob_schedule_lease *,
     const ws63_native_schedule_view *,const ws63_native_schedule_request *,uint64_t last_old_group,

@@ -200,3 +200,72 @@ procedure。未取证前不改lead20、r1、2ms、缓存、credit或时隙；不
 报告读取这两者，必须保留历史身份再验首事件，不能以新快照覆盖或放宽原检查。
 随后按正常协议修复并先本映射、再交换角色。当前goal ACTIVE，0x25/26真实安装、
 PCM轴/流中全参数/AUTO、安全/恢复/高目标/普通SLE完整矩阵/第三方/长测仍未完成。
+
+## 2026-11-14 等待与最终检查的有界判别（软件候选）
+
+在a07be3f2安全边界接续，无活动构建/采集或自有未提交；原.gitignore/.agents/
+openspec及tools/iso_probe未跟踪文件保留。没有复位、烧录或新硬件结论；旧11ab
+G BUSY/T STALE、FAULT_RETIRED及此前全部FAIL继续有效。
+
+新增诊断不修改原控制/准入谓词或顺序：
+- 同一update owner记录十个固定Host边界：0 TX quiet、1 RX quiet、2原生完整身份、
+  3 scheduler reserve、4 refresh、5目标/map选择、6原生future发布、7 period状态读取、
+  8更新后身份、9控制quiet。每项first_us为首次进入、last_us为末次返回，calls/
+  busy为饱和计数、result为末次API返回。未执行项全部0；READBACK的API OK仅说明
+  读到了状态，必须另看configured/verified/fault。它不是安装完成通知。
+- progress_sequence仅在新core请求代次清零，取消/重试不清除旧等待；armed_us是
+  arm取得TX租约前的本地观测，不等于原生ACK时刻。控制quiet含正常ACK退休和取消
+  清理，不能由该值推断逐包空口结果。first→last包括多次调用之间调度/IRQ等待，
+  不是纯CPU或最坏界；尚无实际END→Host唤醒完整时序，继续UNKNOWN。
+- 原生period状态checkpoint只在默认OFF的EMPTY和显式原生模型写入：1身份、2旧
+  EEQ、3时钟/计数、4内部guard、5guard后复核、6安全、7再次EEQ/时钟、8实际主
+  调度列表读取、9布局、10写入、11字段回读、12原生返回、13原生字段、14实际map、
+  15verified。0为未观察，不能推断已进入START。仅固定标量赋值，不打印/分配/等待。
+- guard0/guard1分别保存发布/实际START最后一次检查：1事务身份、2资源、3资源后
+  身份、4父身份/时钟/map、5父占用预算、6通过，另保留原结果。尚未将父map FSM
+  内部各分支拆开，checkpoint4失败仍须后续核查，不能直接叫作AFH故障。
+- 两笔完成/失败记录复制这些值，保持现有quiet退休输出口；IOB_UPDATE_PROGRESS/
+  WAIT输出始终Host任务上下文，活动流无打印/额外PCM队列。计数饱和显式标记，
+  独立工具拒绝完整观测；没有逐事件无限日志或覆盖首失败。未到完成出口仍缺证。
+
+源码复核纠正先前候选假设：ws63_native_scheduler.c的read_locked/read当前返回
+ARGUMENT/UNSUPPORTED/STATE/STALE/DATA/OK，没有BUSY出口。模型隐藏真实列表节点
+得到STATE；不能继续把旧G BUSY直接解释为列表不可见。period_install旧EEQ的BUSY
+亦映射STATE，内部guard是应优先定位的BUSY来源，但旧UART没有checkpoint，仍不
+给旧轮具体根因盖章。guard-busy和list-hidden反例保持不同原返回/检查点，均不写
+配置、不进入原生程序；列表可见性与实际环境状态仍须硬件证明。
+
+早期焦点构建因新waits未接到一模型入口被-Werror拒绝；第二轮新list-hidden断言
+误期待BUSY，被真实scheduler实现驳回，已修正测试期待为STATE，没有修改生产
+返回值。原失败日志留update-wait-focus-20261114-r1。取消/静止后各租约仍归零。
+正式全模型、十SDK、工具与内存审计结果在下文最终证据补记，不能预写硬件通过。
+
+保留单独已知报告缺口：成功更新会修改c->wire/plan；首次PLAN_MAP必须独立冻结
+原OPEN身份并与current plan分报。该项尚未修复；本诊断候选即使未来安装成功，
+仍须先通过原首图严格检查，不能混用新plan与原FIRST_EVENT_MAP。此后继续正常
+安装/实际更新、流中PCM时间轴/fence及AUTO，不缩小完整M0～M5或高目标。
+
+最终软件证据：默认522/522、真实1440B配置523/523（ASan+UBSan，LSan因运行环境
+限制关闭）、903工具、十SDK与355同源输入通过。结果及全部命令/固件SHA/源码绑定
+见artifacts/ws63-audio/update-wait-software-20261114-r2/{review,index,verification,
+release-binding}.json；正式复现工具仍为test_host.py、build_audio.py、stack_audit.py、
+empty_update_evidence.py，完整参数在receipt/result。两个模型命令分别是：
+`python3 tools/ws63_audio/test_host.py NAME --sanitize --temporary-build`
+与额外`--pool-1440`；构建/分析命令不操作设备。所有固件均未在新分支实板执行。
+
+执行更正：早期名为host-update-wait-pool1440-20261114-r1的命令遗漏--pool-1440，
+元数据明确为640B/522项；先前口头523项结论撤回。首次软件封存断言拒绝该记录，
+保留软件r1/failure.json及原模型。真实1440B以-r2明确加开关重跑，容量和JUnit
+523均独立核查；不把目录名称当配置证据，不覆盖原记录。
+
+新空ISO组件输入SRAM99598B/RW99570B、非SRAM代码/只读160320B，较a07 SRAM
++1008B。DWARF直接核对新旧period_status均88B，checkpoint位于86，未增加该对象
+大小；新增progress每份336B，当前owner及两份记录有界持有。所选OPEN静态路径
+2848B不变，均不是全栈峰值/IRQ开销、全机RAM、动态峰值、Controller EM或WCET。
+新诊断时钟读取和标量保存的实际开销/水位尚未实板测量。
+
+八默认部署raw/sign/app包及全部ALLOC段/BSS地址大小、执行布局相同，保留3acd
+六轮实际部署结果，避免重复同一镜像。严格完整ELF比较为false（PT_LOAD载荷不同），
+不改工具判据、不写成完整ELF等价true；仅声明上面明确成立的部署/运行段一致，
+不借旧默认水位或PCM结果证明本隔离新分支。未烧录、未更新硬件FAIL，无0x25/26
+成功安装/PCM/AUTO新验收。首次OPEN/current plan历史身份修复后才安排下一实板。

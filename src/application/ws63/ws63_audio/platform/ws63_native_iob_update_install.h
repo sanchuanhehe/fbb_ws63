@@ -11,6 +11,25 @@
  * No application callback may be supplied. phase0 publication,1 actual START;
  * other calls pass0 on the Host. Bounded, no waits/allocation/printing. */
 typedef audio_result (*ws63_iob_empty_guard)(void *,unsigned);
+typedef enum {
+    WS63_UPDATE_TX_QUIET, WS63_UPDATE_RX_QUIET, WS63_UPDATE_IDENTITY,
+    WS63_UPDATE_RESERVE, WS63_UPDATE_REFRESH, WS63_UPDATE_TARGET,
+    WS63_UPDATE_PUBLISH, WS63_UPDATE_READBACK, WS63_UPDATE_AFTER_IDENTITY,
+    WS63_UPDATE_CONTROL_QUIET, WS63_UPDATE_WAIT_COUNT
+} ws63_update_wait_step;
+typedef struct {
+    uint64_t first_us,last_us; /* first entry / last return, NOT CPU duration */
+    uint32_t calls,busy;
+    audio_result result;
+} ws63_update_wait_record;
+typedef struct {
+    ws63_update_wait_record wait[WS63_UPDATE_WAIT_COUNT];
+    uint64_t armed_us;
+    /* 1 identity,2 resources,3 post-resource identity,4 parent/map,
+     * 5 parent budget,6 passed. One retained last call per phase0/1. */
+    uint8_t guard_checkpoint[2],saturated;
+    audio_result guard_result[2];
+} ws63_update_progress;
 typedef struct {
     ws63_native_iob_update select; /* ops.user points to this initial member */
     audio_iob_update_owner core;
@@ -25,11 +44,12 @@ typedef struct {
     ws63_first_map first;
     ws63_iob_update_identity before,after;
     ws63_iob_period_status programmed;
+    ws63_update_progress progress; /* fixed evidence, reset only for a new retained job */
     ws63_iob_empty_guard resource_guard;
     void *resource_user;
     uint32_t *rx_epoch; /* same serialized service owner, borrowed through cleanup */
     uint64_t deadline_us;
-    uint32_t sequence,old_revision,new_revision;
+    uint32_t sequence,old_revision,new_revision,progress_sequence;
     uint8_t bound,rx_held,tx_held,schedule_held,published,cancelling,epoch_advanced,retired;
 } ws63_iob_update_install;
 

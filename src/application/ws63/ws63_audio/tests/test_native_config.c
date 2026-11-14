@@ -55,7 +55,7 @@ static uint32_t sync_update[4];static int sync_result;
  * Existing tracking tests keep their original native-call fixture behavior. */
 alignas(4) uint8_t g_es_env[64];
 static alignas(4) uint8_t scheduler_nodes[8][32],scheduler_config[8][72];
-static int scheduler_probe,scheduler_corrupt,destroy_result;
+static int scheduler_probe,scheduler_corrupt,destroy_result,scheduler_hidden;
 static unsigned scheduler_publications;
 static uint64_t scheduler_read_advance;
 void native_evt_task_gle_iob_end_process(void *env)
@@ -71,6 +71,7 @@ void *list_locate(void *head,int (*compare)(const void *,const void *),const voi
 {
     assert(irq && head==g_es_env+32 && compare==es_elt_cmp_task_id);
     if(scheduler_read_advance)local_us=scheduler_read_advance;
+    if(scheduler_hidden)return NULL;
     for(unsigned i=1;i<8;i++)if(active[i] && compare(scheduler_nodes[i],id))return scheduler_nodes[i];
     return NULL;
 }
@@ -351,7 +352,7 @@ static void reset(void)
     memset(input,0x5a,sizeof(input));
     guard_calls=0;guard_pre=guard_post=AUDIO_OK;
     event_result=event_corrupt_map=0;counter_corrupt=0;formal_live=1;first_check_result=AUDIO_OK;first_checks=0;
-    scheduler_probe=scheduler_corrupt=destroy_result=0;scheduler_publications=0;
+    scheduler_probe=scheduler_corrupt=destroy_result=scheduler_hidden=0;scheduler_publications=0;
     scheduler_read_advance=0;
     eeq_model=eeq_result=eeq_bad_count=0;eeq_calls=0;
     memset(scheduler_nodes,0,sizeof(scheduler_nodes));memset(scheduler_config,0,sizeof(scheduler_config));
@@ -1472,6 +1473,8 @@ static audio_result period_check(void *user,unsigned phase)
     assert(ws63_native_iob_schedule_release(&period_token)==AUDIO_E_CONTEXT);
     if(phase==1) {
         if(!strcmp(period_mode,"guard"))return AUDIO_E_SECURITY;
+        if(!strcmp(period_mode,"guard-busy"))return AUDIO_E_BUSY;
+        if(!strcmp(period_mode,"list-hidden"))scheduler_hidden=1;
         if(!strcmp(period_mode,"expire"))local_us=1500000;
         if(!strcmp(period_mode,"clockback"))local_us=999999;
         if(!strcmp(period_mode,"read-expire"))scheduler_read_advance=1500000;
@@ -1591,11 +1594,17 @@ static void period_model(const char *mode)
     assert(ws63_native_iob_period_read(&period_token,&status)==AUDIO_OK);
     if(!good) {
         assert(status.fault && !status.verified);
+        if(!strcmp(mode,"guard-busy") || !strcmp(mode,"list-hidden")) {
+            assert(status.fault==(!strcmp(mode,"guard-busy")?AUDIO_E_BUSY:AUDIO_E_STATE) && !status.configured);
+            assert(status.checkpoint==(!strcmp(mode,"guard-busy")?WS63_PERIOD_GUARD:WS63_PERIOD_SCHEDULE_READ));
+            scheduler_hidden=0; /* only modeled visibility, not native destruction */
+        }
         assert(status.configured==(unsigned)!strcmp(mode,"native-error"));
         if(!strcmp(mode,"old-ref"))period_end(3);
         if(!strcmp(mode,"native-error")) {event_result=0;period_end(4);}
         goto cleanup;
     }
+    assert(status.checkpoint==WS63_PERIOD_VERIFIED);
     assert(status.configured && status.verified && !status.fault && status.old_period==160 && status.new_period==request.period);
     assert(status.event==4 && status.local_tick==request.tick && status.fine==20 && status.packet_before==4 && status.packet_after==4);
     assert(rd32(environments[period_task]+100)==request.period && native_base(environments[period_task])==5);

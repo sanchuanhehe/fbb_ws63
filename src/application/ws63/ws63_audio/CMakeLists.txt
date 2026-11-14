@@ -2574,7 +2574,7 @@ if(AUDIO_SANITIZERS)
     target_compile_options(test_native_period_install PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
     target_link_options(test_native_period_install PRIVATE -fsanitize=address,undefined)
 endif()
-foreach(mode normal repeat phase wrap16 wrap30 noop wrong-event publish-error publish-corrupt old-ref pending wrong-time guard expire clockback read-expire read-clockback parent-loss stop nonce pid cipher step destroy bad-period native-error cancel)
+foreach(mode normal repeat phase wrap16 wrap30 noop wrong-event publish-error publish-corrupt old-ref pending wrong-time guard guard-busy list-hidden expire clockback read-expire read-clockback parent-loss stop nonce pid cipher step destroy bad-period native-error cancel)
     add_test(NAME native_period_effective_program_${mode} COMMAND test_native_period_install ${mode})
 endforeach()
 
