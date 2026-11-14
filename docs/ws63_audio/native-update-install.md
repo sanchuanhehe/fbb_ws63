@@ -396,3 +396,38 @@ release-binding}.json，命令/源commit/固件SHA在其中。两默认空ISO部
 所选静态路径2848B，不是整机RAM/峰值栈/EM/IRQ时间上界。真实测量开销尚未证明。
 下一先按已证故障退休边界做一次G301/T305判别；依原门禁决定后续修复，不盲目
 重复挑成功，不固定全图或禁用正常自适应，不把诊断齐全当安装/PCM/AUTO通过。
+
+## 2026-11-14 c85实板：G单端安装、T身份等待19次BUSY
+
+一次同源G301/T305空ISO根因轮已终态，原capture为control-parent-guard-positive-
+g301-20261114-r1（45s仅观察窗口，无PCM source）。两端实际READY/正常标签/IND，
+本轮没有复现旧父guard错误：G两阶段均step13通过，head/first_head/selected均2，
+原连接及map FSM查询均0。不能据此宣布旧map竞态修复，或用重试成功覆盖旧FAIL。
+
+G取得真实event32/local50821 period/native/map/计数读回：published/configured/
+verified1，packet_before=packet_after32，原生函数返回及SED/LM回读通过，Host随后
+applied1、committed revision2、origin32、RX epoch1并释放三租约。它是真实**单端**
+0x26安装/版本交接证据，尚无退休后新有效RX：valid_after0，未满足本轮双端验收。
+
+T完整身份API调用20次，前19次BUSY，约190605us（本地首调用进入到末次返回，
+含调度/IRQ，非CPU耗时）。TX/RX drain均已静止，但scheduler lease直到身份API
+成功后才申请；随后目标选择STALE，未发布future，两个父guard对象observed0。
+T因此未安装，不能把G单端native成功或同一全信道图当作双端正常更新成功。
+原身份接口内部position/EEQ/RX计数哪个条件BUSY尚缺逐项记录，不把19次全部
+命名为无线错误或单一tracking原因。T失败后正常终止/父清理使G之后STATE，原
+G event32安装记录仍保留，不反向抹成“从未安装”。第二笔T0x25、角色交换和PCM
+没有执行。两板三held及FAULT_RETIRED的native/父/TXPD/buffer/队列等归零，
+原control/map/update/pair门禁false，不改写为正常RELEASE通过。
+
+58文件SHA索引及同源sign/flash、原UART、选定UART、独立progress v2见
+parent-guard-hardware-20261114-r1/{review,index,verification}.json；source及文档
+commit另存release-binding。原G BUSY/T guardSTALE、T错过目标历史结果全部保留。
+
+接续实施：当前“先等待Host恰好落入完整静止空隙，再持有调度槽”的顺序可能
+长期重复等待；单纯交换两调用仍可能错过END空隙。实现有明确代次/租约身份的
+调度intent，允许已知旧tracking pending按原生路径自然消费、禁止新纠偏竞争；
+只在真实原始normal END且完整EEQ证明成立时锁存计数身份，Host取得的是已证明
+过去事件的快照，而非声称当前Controller静止。保留旧live身份API严格语义，目标
+安装/旧引用/安全/父map等检查不删除；快照不能当TX退休或resource release许可。
+这会同时改善安装前/后的Host空隙依赖，不增加lead/超时、队列或credit。父map
+有限仲裁仍单独保留，不因本轮G guard通过而删除该工作。

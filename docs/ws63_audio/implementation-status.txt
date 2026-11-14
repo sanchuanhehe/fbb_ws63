@@ -783,3 +783,10 @@ PROGRESS v2两阶段固定记录，任务退休输出；原谓词/返回/标准w
 524/525真实池模型、905工具、四SDK/355源及3478索引通过，静态SRAM+624B，
 OPEN2848B非峰值；两默认ISO部署包/ALLOC同a959、完整ELF严格false。详native-
 update-install.md及parent-guard-software-20261114-r1；未新增硬件通过或修复结论。
+
+c85一次实际G301/T305空ISO仍FAIL：G两阶段父guard通过并真实native/map/计数
+readback及origin/revision/RXepoch交接；T身份API19次BUSY后错过目标，未发布，
+所以没有双端更新/新有效RX/第二笔0x25/交换或PCM通过。58文件硬件索引
+parent-guard-hardware-20261114-r1；实际故障退休资源归零，原总门禁仍false。
+接续实现有限调度intent及真实END身份锁存，保留严格live接口和全部目标检查，
+不靠增大lead或等待期限；旧父map竞态仍未修复。详native-update-install.md。
