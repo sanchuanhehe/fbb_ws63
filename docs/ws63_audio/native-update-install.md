@@ -564,3 +564,36 @@ update-map-software-20261114-r3的10090文件SHA索引独立验证通过。r1/r2
 非SRAM代码/只读164677B。所选OPEN2848B不是整体峰值或IRQ/ROM/EM预算。
 本阶段仅软件，不把旧default实板或本模型当新有限仲裁成功。下步同源候选G301
 空ISO；通过后交换角色，保留全部失败，完整更新/PCM/AUTO/M0～M5仍未完成。
+
+## 2026-11-14 da64首笔实际更新/恢复producer，第二笔仍FAIL
+
+control-update-map-positive-g301-20261114-r1，G301/T305，45s完整观察，无PCM源。
+同源sign镜像/烧录metadata均核对。首笔两端normal IND/ACK、programmed/verified/
+applied均1、origin33/rx_epoch1，event33、period80、map revision2/effective44320
+及SED字节相同；两端目标后normal END，valid_before35→after36。G仲裁deferred1/
+restores1、held0/ended1/fault0/queued_held0，release严格在目标后END及资源交接
+之后、completed之前、原deadline内。两个阶段原parent guard均通过、head2且
+connection/map FSM0。说明本轮有限仲裁真实延后并恢复原分类请求，首笔不是只
+编码/请求接受/影子计算。但它仍是单笔专项观察，不改写整轮门禁。
+
+恢复后父map正常前进，第二笔T正常REQ/收到IND。G等待identity2次/1BUSY、
+取得END55/next56，refresh与target成功，period-arm/publish(step6)返回STALE，
+尚未进入原publication parent guard(observed0)，未发布future。T本地发布，
+publication guard通过head3/settled1，但之后STATE，configured/verified0。
+目前只能证明拒绝在G原生前置/调度发布边界，具体是哪个原谓词未知；不能凭旧
+map故障、计数或任务墙钟猜定新原因。下一安全边界补有界原始子阶段，不先加
+lead/延时或删检查。未尝试第二角色或PCM，不能掩盖这一重复更新失败。
+
+两板最终SERVICE_CHANNEL_FAULT_RETIRED均native_retired1，其native/tx/rx/
+associated/queued/inflight/rx_used/TXPD/buffers/txqueued/inflight/done/parent_alive
+及三个update held均0；G第二map租约ended2表示父死亡收尾，不是正常restore成功。
+无异常/SP错误日志。原control/map/event/update与pair结果仍false，boundary_safe/
+validation_gate不改。独立authorized_fault_reset_boundary仅为后续授权诊断复位
+的实际资源证明，不等于正常STOP/RELEASE成功或原验收通过。
+
+58文件索引update-map-hardware-20261114-r1/{review,index,verification}.json包含
+本轮原/选UART、实际本轮flash metadata及sign/ELF、原独立FAIL。与source da64及
+文档commit的关联另存release-binding。旧9216失败review的58文件索引不改，新增
+release-binding补收实际end-receipt flash证据10文件；旧driver误索引上一轮flash
+目录不冒充新轮次烧录证据，原receipt/sign对照本身仍匹配。主机、SDK、硬件分账；
+未执行PCM/高配置/加密/恢复/时延/M5，goal ACTIVE。

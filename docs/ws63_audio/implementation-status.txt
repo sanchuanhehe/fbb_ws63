@@ -1,3 +1,18 @@
+2026-11-14 da64有限仲裁实板首轮终态（goal ACTIVE，整轮仍FAIL）
+G301/T305、同源EMPTY、45s观察且无PCM源：首笔G发起更新两端实际event33
+configured/verified/applied及map读回成功，period80、map revision2/effective44320/
+SED字节相同，均取得目标后normal END并观察新事件有效RX。G新分类请求deferred1/
+restores1，原子发布到目标保持原guard/head2，交接后恢复。仅该单笔专项直接观察，
+不是原map/event/control/update整轮通过或PCM/AUTO通过。
+第二笔T发起正常REQ后，G在period-arm/publish返回STALE，原parent guard未进入、
+future未发布；T发布后STATE且未configured/verified。尚未知G的具体原生前置谓词，
+不能直接再归因map或EEQ；下一补有界原始拒绝子阶段，保留所有保护，不调缓存/
+r1/2ms/credit/lead/时隙。两板actual FAULT_RETIRED及三个held归零，原四门禁
+继续FAIL。没有执行角色交换/PCM/全参数/AUTO。58文件SHA及源码/固件/烧录/原
+UART/独立结果见update-map-hardware-20261114-r1，release-binding另存source da64
+及本阶段文档提交。范围16b2c50d、STOP后续及全部M0～M5继续未完成；不重复已
+通过默认兼容或把首笔进展扩大成完整实际更新通过。
+
 2026-11-14 有限UPDATE父map producer仲裁软件完成（goal ACTIVE，实板待验证）
 接续b1299523的真实G mapFSM/T frozen-head竞态：仅EMPTY隔离入口在正常G IND
 发布的原子边界取得独立精确token map租约，等待已有procedure正常settled，只
