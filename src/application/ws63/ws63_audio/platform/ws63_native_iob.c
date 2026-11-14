@@ -71,6 +71,9 @@ typedef struct {
 static binding links[2];
 static ws63_native_rx queue[AUDIO_RX_SLOTS];
 static ws63_native_stats stats;
+static ws63_native_rx_custody custody;
+static void custody_count(uint32_t *value)
+{ if(*value!=UINT32_MAX)++*value;else custody.saturated=1; }
 #ifdef WS63_AUDIO_PCM_1440_SESSION
 static ws63_native_rx_flow rx_flow;
 static struct {
@@ -463,6 +466,7 @@ audio_result ws63_native_iob_bind(uint16_t iob,uint16_t acb,uint32_t id,uint32_t
         if (!links[i].active) {
             links[i]=(binding){.env=env,.lm=lm_comm_get_desc_env(iob),.parent_env=evt_task_comm_env_get(acb),
                 .generation=gen,.logical_id=id,.cookie=++next_cookie,.rx_task=osal_get_current_tid(),.iob=iob,.acb=acb,.active=1};
+            custody_count(&custody.binds);
             osal_irq_restore(k); return AUDIO_OK;
         }
     }
@@ -480,7 +484,8 @@ audio_result ws63_native_iob_bind_rx(uint16_t iob,uint32_t gen)
     for (unsigned i=0;i<2;i++) {
         if (!links[i].active) {
             links[i]=(binding){.env=env,.lm=lm_comm_get_desc_env(iob),.generation=gen,
-                .cookie=++next_cookie,.rx_task=osal_get_current_tid(),.iob=iob,.acb=UINT16_MAX,.active=1};osal_irq_restore(k);return AUDIO_OK;
+                .cookie=++next_cookie,.rx_task=osal_get_current_tid(),.iob=iob,.acb=UINT16_MAX,.active=1};
+            custody_count(&custody.binds);osal_irq_restore(k);return AUDIO_OK;
         }
     }
     osal_irq_restore(k); return AUDIO_E_RESOURCE;
@@ -499,7 +504,7 @@ audio_result ws63_native_iob_unbind(uint16_t handle)
     if (evt_task_comm_env_get(handle) || lm_comm_get_desc_env(handle) || polling || stats.used || b->terminating || b->rx_held) {
         osal_irq_restore(k); return AUDIO_E_BUSY;
     }
-    b->active=0; osal_irq_restore(k); return AUDIO_OK;
+    b->active=0;custody_count(&custody.unbinds);osal_irq_restore(k);return AUDIO_OK;
 }
 
 audio_result ws63_native_iob_stop(uint16_t iob,uint32_t generation,uint8_t reason,int signal_peer)
@@ -616,25 +621,30 @@ void evt_task_gle_iob_connection_established(void *env,uint8_t index)
 
 /* IRQ lock held. Copy before release. Invalid descriptor/buffer indexes are
  * quarantined: handing them to the ROM free-list would corrupt its allocator. */
+static void release_rx_descriptor(uint8_t index)
+{
+    em_free_gle_rx_desc(index);++stats.released;custody_count(&custody.freed);
+}
 static void receive_descriptor(binding *b, uint8_t index, uint16_t requested, int check_length,
                                uint16_t event_count,int event_known)
 {
+    custody_count(&custody.offered);
     uint32_t offset=g_em_gle_rx_desc_offset+72u*index;
     if (index>=g_em_gle_rx_desc_count || offset>g_em_size || g_em_size-offset<72) {
-        stats.invalid++; stats.quarantined++; return;
+        stats.invalid++; stats.quarantined++;custody_count(&custody.quarantined);return;
     }
     const volatile uint8_t *pd=(const volatile uint8_t *)(EM_BASE+offset);
     uint16_t status=u16(pd+2);
     if (!(status&0x8000) || pd[34]>=g_em_comm_rx_buff_count) {
-        stats.invalid++; stats.quarantined++; return;
+        stats.invalid++; stats.quarantined++;custody_count(&custody.quarantined);return;
     }
     /* The FSM may outlive its original native environment. Validate ownership
      * before consulting length/environment, but still release a valid owned PD. */
     if(b->rx_paused) {
-        ++stats.rx_paused_descriptors;em_free_gle_rx_desc(index);++stats.released;return;
+        ++stats.rx_paused_descriptors;custody_count(&custody.blocked);release_rx_descriptor(index);return;
     }
     if(b->stop_requested || !child_live(b) || !parent_live(b)) {
-        ++stats.stale_rx;em_free_gle_rx_desc(index);++stats.released;return;
+        ++stats.stale_rx;custody_count(&custody.stale);release_rx_descriptor(index);return;
     }
     uint16_t length=evt_task_gle_get_rx_length(b->iob,index);
     unsigned published=0;
@@ -642,8 +652,8 @@ static void receive_descriptor(binding *b, uint8_t index, uint16_t requested, in
     const uint8_t *env=b->env;
     if ((status&0x3b3f) || env[265] || !length || length>AUDIO_MAX_SDU ||
         length>g_em_comm_rx_buff_size || data_offset>g_em_size || length>g_em_size-data_offset ||
-        (check_length && requested!=length)) { stats.invalid++; }
-    else if (stats.used==AUDIO_RX_SLOTS) { stats.overflow++; }
+        (check_length && requested!=length)) { stats.invalid++;custody_count(&custody.invalid); }
+    else if (stats.used==AUDIO_RX_SLOTS) { stats.overflow++;custody_count(&custody.full); }
     else {
         ws63_native_rx *record=&queue[head];
         record->metadata_valid=0;record->native_base=0;record->native_event=0;
@@ -668,7 +678,7 @@ static void receive_descriptor(binding *b, uint8_t index, uint16_t requested, in
          * synchronous and complete before freeing the descriptor; no borrowed
          * EM pointer or partially copied record reaches the Host task. */
         if(memcpy_s(record->payload,sizeof(record->payload),(const void *)data,length)!=0) {
-            ++stats.invalid;em_free_gle_rx_desc(index);++stats.released;return;
+            ++stats.invalid;custody_count(&custody.invalid);release_rx_descriptor(index);return;
         }
 #else
         for (uint16_t i=0;i<length;i++) { record->payload[i]=data[i]; }
@@ -695,14 +705,14 @@ static void receive_descriptor(binding *b, uint8_t index, uint16_t requested, in
         record->dequeued_us=0;
         record->enqueue_before_us=uapi_tcxo_get_us();
 #endif
-        head=(uint16_t)((head+1u)%AUDIO_RX_SLOTS); stats.used++; stats.queued++;
+        head=(uint16_t)((head+1u)%AUDIO_RX_SLOTS); stats.used++; stats.queued++;custody_count(&custody.copied);
 #if defined(WS63_AUDIO_PCM_RX_ADMISSION_TRACE) || defined(WS63_AUDIO_PCM_ZERO_TRACE)
         record->enqueue_after_us=uapi_tcxo_get_us();
 #endif
         if (stats.used>stats.high_water) { stats.high_water=stats.used; }
         published=1;
     }
-    em_free_gle_rx_desc(index); stats.released++;
+    release_rx_descriptor(index);
     /* Storage and descriptor ownership are settled before making the Host
      * runnable. The existing one-waiter event is bounded and coalesces; all
      * enqueue and formal PCM/application work remain on the owning task. */
@@ -812,11 +822,14 @@ audio_result ws63_native_iob_poll_budget(unsigned maximum)
         r->dequeued_us=uapi_tcxo_get_us();
 #endif
 #endif
+        custody.borrowed=(uint32_t)(deliver!=0);
         osal_irq_restore(k);
         if(deliver) callback(r,callback_user);
         k=osal_irq_lock(); tail=(uint16_t)((tail+1u)%AUDIO_RX_SLOTS); stats.used--;
+        custody.borrowed=0;custody_count(&custody.copy_retired);
         if(deliver) ++stats.delivered;
         else {
+            custody_count(&custody.copy_cancelled);
             ++stats.stale_rx;
             if(b && b->generation==r->generation && b->rx_paused)++stats.rx_paused_copies;
         }
@@ -828,6 +841,17 @@ audio_result ws63_native_iob_poll(void)
 { return ws63_native_iob_poll_budget(AUDIO_RX_SLOTS); }
 void ws63_native_iob_stats(ws63_native_stats *out)
 { if (out) { unsigned int k=osal_irq_lock(); *out=stats; osal_irq_restore(k); } }
+audio_result ws63_native_iob_rx_custody_read(ws63_native_rx_custody *out)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!out)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();audio_result result=AUDIO_E_STATE;
+    if(initialized) {
+        *out=custody;out->queued=stats.queued;out->delivered=stats.delivered;out->used=stats.used;
+        out->active_bindings=(uint32_t)links[0].active+(uint32_t)links[1].active;result=AUDIO_OK;
+    }
+    osal_irq_restore(k);return result;
+}
 
 void lm_gle_send_llcp_iob_terminate_ind(uint16_t iob,uint8_t reason)
 {

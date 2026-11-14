@@ -69,6 +69,44 @@ def cycle_tails(data,windows):
     return dict(version=1,checks=checks,cycles=rows,observation_pass=all(checks.values()),full_acceptance=False)
 
 
+def timed_tail_observation(data,expected,manifest):
+    """Explicit new high-format contract; old baseline1s/320B checks unchanged.
+
+    Reuse the actual typed native observer, including normal wire, independent
+    CRCs, original time windows and new RXPD/copy custody. Never reinterpret a
+    legacy capture that lacks the declared native row. This is NOT PCM quality.
+    """
+    from pcm_restart_evidence import timed_restart_observation,restart_observation
+    required={'pcm_timed_restart_version':1,'pcm_cycle_time_version':2,'native_rx_custody_version':1,
+        'pcm_receive_budget_version':1,'native_rx_drain_version':1}
+    if any(type(q.get(k)) is not int or q[k]!=v for q in (expected,manifest) for k,v in required.items()):
+        raise ValueError('typed matching timed1440B/custody1 STOP contract required')
+    if (type(expected.get('node')) is not int or expected['node'] not in (1,2) or
+        type(manifest.get('control_node')) is not int or manifest['control_node']!=expected['node'] or
+        any(q.get(k) is not True for q in (expected,manifest) for k in
+            ('pcm_session_audit','pcm_restart_experiment','pcm_secure_experiment','pcm_service_timing_experiment')) or
+        expected.get('pcm_format')!=manifest.get('pcm_format')):
+        raise ValueError('actual paired high PCM format/node required')
+    timed=timed_restart_observation(data,expected['node'],manifest['pcm_format'],
+        start_budget_version=manifest.get('pcm_start_budget_version',0),cold_control_version=manifest.get('pcm_cold_control_version',0),
+        pending_start_version=manifest.get('pcm_pending_start_rx_version',0),start_hold_version=manifest.get('pcm_start_hold_version',0),
+        start_hold_node=manifest.get('pcm_start_hold_node'),start_hold_us=manifest.get('pcm_start_hold_us',0),native_custody_version=1)
+    tails=cycle_tails(data,timed['timing']['records']['CYCLE_TIME']);end=timed['endpoint']
+    child=timed['child_install'];parents=timed['records']['CYCLE_NATIVE']
+    checks={'typed_normal_wire_and_owned_windows':timed['observation_pass'],
+        'actual_format_callback_witnesses':timed['selected_pcm_witnesses'],
+        'actual_child_installation':bool(child['observation_pass'] and len(parents)==2 and
+            all(p['parent']==child['records']['child']['generation'] for p in parents)),
+        'both_stop_tails':tails['observation_pass'],
+        'formal_callbacks_without_content_duplicate_fault':bool(end and end['received']>0 and
+            end['fault']==end['bad']==end['duplicate']==end['irq']==0),
+        'explicit_native_custody':bool(timed['rx_balance'].get('native_custody') and
+            timed['rx_balance']['native_custody']['observation_pass'])}
+    return dict(version=3,scope='typed1440B STOP/START custody and tail observations, NOT PCM quality/E2E/M5',
+        checks=checks,timing=timed['timing'],tails=tails,endpoint=end,typed_timed=timed,
+        original_restart=restart_observation(data,expected['node']),observation_pass=all(checks.values()),full_acceptance=False)
+
+
 def campaign(path):
     path=Path(path);meta=json.loads((path/'campaign.json').read_text());boards={}
     scope2=bool(meta['expected_boards']) and all(e.get('pcm_restart_experiment') is True for e in meta['expected_boards'].values())
@@ -89,6 +127,22 @@ def campaign(path):
         restart=expected.get('pcm_restart_experiment',False)
         if type(restart) is not bool or manifest.get('pcm_restart_experiment',False) is not restart:
             raise ValueError('typed matching restart mode required')
+        custody=expected.get('native_rx_custody_version',0)
+        if (type(custody) is not int or custody not in (0,1) or
+            type(manifest.get('native_rx_custody_version',0)) is not int or
+            manifest.get('native_rx_custody_version',0)!=custody):
+            raise ValueError('typed matching native RX custody revision required')
+        if custody:
+            from rx_custody_evidence import observe
+            parent=_row(data,'SERVICE_CHANNEL_RETIRED','generation','CTRL')
+            proof=observe(data,custody,parent['generation']) if parent else None
+            boards[serial]['native_custody']=proof
+            boards[serial]['checks']['native_descriptor_and_copy_retirement']=bool(proof and proof['observation_pass'])
+            boards[serial]['observation_pass'] &= boards[serial]['checks']['native_descriptor_and_copy_retirement']
+        if restart and expected.get('pcm_timed_restart_version')==1 and custody:
+            boards[serial]['restart']=timed_tail_observation(data,expected,manifest)
+            boards[serial]['observation_pass'] &= boards[serial]['restart']['observation_pass']
+            continue
         if restart:
             from pcm_restart_evidence import cycle_time_observation,restart_observation,cycle_sample_observation
             if (type(expected.get('pcm_cycle_time_version')) is not int or type(manifest.get('pcm_cycle_time_version')) is not int or

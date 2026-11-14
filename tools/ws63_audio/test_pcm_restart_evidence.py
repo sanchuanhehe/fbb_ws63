@@ -187,6 +187,18 @@ def timed_trace(node):
 
 class TimedRestartEvidence(unittest.TestCase):
     fmt=dict(sample_rate_hz=48000,interval_us=10000,sdu_bytes=1440,bits=24,channels=1,signed_samples=1,little_endian=1)
+    def test_new_actual_native_custody_is_required_for_distinct_PD_copy_counts(self):
+        from test_rx_custody_evidence import fixture
+        data=timed_trace(1).replace(b'queued=24 delivered=24 released=24',b'queued=24 delivered=24 released=28')
+        self.assertFalse(timed_restart_observation(data,1,self.fmt)['observation_pass'])
+        self.assertFalse(timed_restart_observation(data,1,self.fmt,native_custody_version=1)['observation_pass'])
+        rows=fixture().splitlines(True);data+=rows[0]+rows[2]
+        current=timed_restart_observation(data,1,self.fmt,native_custody_version=1)
+        self.assertTrue(current['observation_pass'],current['errors'])
+        self.assertEqual(current['rx_balance']['native_custody']['record']['blocked'],4)
+        self.assertFalse(timed_restart_observation(data,1,self.fmt)['observation_pass'])
+        self.assertFalse(timed_restart_observation(data.replace(b'copy_retired=24',b'copy_retired=23'),1,self.fmt,native_custody_version=1)['observation_pass'])
+        with self.assertRaises(ValueError):timed_restart_observation(data,1,self.fmt,native_custody_version=True)
     def test_distinct_air_unknown_formal_content_and_expiry(self):
         for node in (1,2):
             r=timed_restart_observation(timed_trace(node),node,self.fmt)

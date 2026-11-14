@@ -1531,3 +1531,9 @@ artifacts/ws63-audio/selected-parent-hardware-review-20261115-r1/summary.json/in
 软件538/539模型、928工具、9SDK不重复当硬件证明。下一在此安全边界补STOP格式
 观测与描述符/副本独立退休契约/测试，再完成角色交换和最新320B回归；不绕过
 当前失败开启长测或AUTO。全部M0～M5及高目标保持未完成。
+
+
+2026-11-15 后续STOP／RXPD与副本退休软件：新增实际RX_CUSTODY版本1和高格式
+STOP观测版本3，旧FAIL不改。538/539模型、940工具、9SDK软件通过；144B元数据，
+无PCM队列/credit/时隙变化，尚无新实板。精确定义、各分账和复现命令见
+[rx-custody.md](rx-custody.md)，不以该软件小里程碑关闭goal或放宽任何M0～M5要求。

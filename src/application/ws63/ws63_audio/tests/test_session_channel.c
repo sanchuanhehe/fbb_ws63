@@ -178,6 +178,10 @@ audio_result ws63_native_ssap_call(uint16_t l,uint16_t h,int command,const uint8
     return transport_result;
 }
 void ws63_native_iob_stats(ws63_native_stats *out) { memset(out,0,sizeof(*out));out->used=(uint16_t)native_rx_used; }
+/* Native custody is an external boundary in these session/request models.
+ * Real FIFO/descriptor/callback retirement is tested in test_native.c. */
+audio_result ws63_native_iob_rx_custody_read(ws63_native_rx_custody *out)
+{ (void)out;return AUDIO_E_UNSUPPORTED; }
 audio_result ws63_native_iob_rx_status_read(uint16_t h,uint32_t g,
     ws63_rx_status_summary *out,unsigned index,ws63_rx_status_bin *bin)
 {

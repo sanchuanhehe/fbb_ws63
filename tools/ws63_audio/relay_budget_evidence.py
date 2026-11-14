@@ -417,10 +417,12 @@ def linked_before_source(assembly,build=None):
 
 def linked_rx_notification(assembly):
     from stack_audit import instructions
-    def actual_callee(code,name):
+    def actual_callee(code,name,*,repeated=False):
         calls=[arg for _,op,arg in code if op in ('jal','jal16','j','j16','call','tail') and re.search(r'<'+re.escape(name)+r'>$',arg)]
-        if len(calls)!=1:raise ValueError('one actual callee required: '+name)
-        m=re.search(r'(?:^|,)([0-9a-f]+) <',calls[0]);address=m[1] if m else ''
+        if not calls or not repeated and len(calls)!=1:raise ValueError('one actual callee required: '+name)
+        targets={m[1] for arg in calls for m in [re.search(r'(?:^|,)([0-9a-f]+) <',arg)] if m}
+        if len(targets)!=1:raise ValueError('ambiguous actual callee address: '+name)
+        address=targets.pop()
         definitions=re.findall(r'^0*'+address+r' <'+re.escape(name)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S)
         if len(definitions)!=1:raise ValueError('selected callee not found: '+name)
         return instructions(definitions[0])
@@ -429,6 +431,31 @@ def linked_rx_notification(assembly):
     # actual target address, never pick the first same-name static function.
     common=actual_callee(notify,'notify');signal=actual_callee(common,'signal_locked')
     publish=_sites(receive,'ws63_native_work_notify_receive');release=_sites(receive,'em_free_gle_rx_desc');outlines=[]
+    named=_sites(receive,'release_rx_descriptor')
+    if named:
+        helper=actual_callee(receive,'release_rx_descriptor',repeated=True)
+        frees=_sites(helper,'em_free_gle_rx_desc')
+        # The production counter wrapper unconditionally frees the RXPD before
+        # its diagnostic increments. Do not turn an arbitrary helper, branch,
+        # indirect call, early return or decoy free into an ownership barrier.
+        prefix=[(op,arg) for address,op,arg in helper if frees and address<frees[0]]
+        control=('jal','jal16','jalr','j','j16','call','tail','ret','popret','jr')
+        if len(frees)!=1 or any(op.startswith('b') or op in control for op,arg in prefix):
+            raise ValueError('RX free helper has an unproven path before actual free')
+        release+=named
+        # High-SDU GCC may share mv a0,sN; tail release_rx_descriptor in the
+        # MIDDLE of this function, protected from ordinary fallthrough by a
+        # preceding unconditional exit. Treat only its real ra callers as
+        # logical frees; the generic CFG resumes directly after an internal jal.
+        for site in named:
+            i=next(i for i,row in enumerate(receive) if row[0]==site)
+            if (i>=2 and receive[i][1] in ('j','j16','tail') and receive[i-1][1]=='mv' and
+                re.fullmatch(r'a0,s\d+',receive[i-1][2]) and receive[i-2][1] in ('j','j16','ret','popret')):
+                target=receive[i-1][0]
+                callers=[a for a,op,arg in receive if op in ('jal','jal16') and
+                    re.fullmatch(r'ra,'+format(target,'x')+r' <receive_descriptor\+0x[0-9a-f]+>',arg)]
+                if callers:
+                    release+=callers;outlines.append(dict(target=target,release=site,callers=callers,helper='release_rx_descriptor'))
     # GCC shares descriptor free through a two-instruction local trampoline:
     # mv a0,sN; tail em_free_gle_rx_desc. Count actual ra callers as barriers,
     # because the generic intraprocedural CFG deliberately resumes after jal.

@@ -316,7 +316,7 @@ def start_hold_observation(data,node,windows,starts,pending,revision,held_node,d
         scope='controlled task completion delay after real protocol readiness; no original quality/RF/physical timing pass',full_acceptance=False)
 
 
-def timed_restart_observation(data,node,pcm_format,*,start_budget_version=0,cold_control_version=0,pending_start_version=0,start_hold_version=0,start_hold_node=None,start_hold_us=0):
+def timed_restart_observation(data,node,pcm_format,*,start_budget_version=0,cold_control_version=0,pending_start_version=0,start_hold_version=0,start_hold_node=None,start_hold_us=0,native_custody_version=0):
     """Explicit v1 secure1440B fixture; independent ledgers, NOT M3/M4/M5.
     Format is caller's paired build input, never inferred from UART payloads.
     Legacy quality verdicts and original local cutoff misses stay unchanged.
@@ -437,7 +437,7 @@ def timed_restart_observation(data,node,pcm_format,*,start_budget_version=0,cold
         errors.append('per-stream accepted TX does not match final native total')
     if tx and len(records['CYCLE_NATIVE'])==2 and tx['generation']!=records['CYCLE_NATIVE'][0]['parent']:
         errors.append('final TX parent differs from STOP snapshots')
-    rx_balance=timed_restart_rx_balance(data,records,timing['streams'])
+    rx_balance=timed_restart_rx_balance(data,records,timing['streams'],native_custody_version=native_custody_version)
     if not rx_balance['observation_pass']:errors.append('native queue/Host/periodic/public retirement scope mismatch')
     return dict(version=1,node=node,pcm_format=expected,scope='two secure timed streams: normal-wire, original identity and owned-resource observations only',
         observation_pass=not errors,errors=errors,timing=timing,records=records,periodic_deltas=deltas,
@@ -484,12 +484,14 @@ def start_budget_observation(data,windows):
         observation_pass=not errors,errors=errors,records=rows,metrics=metrics,physical_bound_verified=False,full_acceptance=False)
 
 
-def timed_restart_rx_balance(data,records,streams):
+def timed_restart_rx_balance(data,records,streams,*,native_custody_version=0):
     """One-PDU, archived parent ledger. Descriptor errors are NOT SDU losses.
     Explicit unknown for unsupported malformed/duplicate fragment paths; never
     equate old fragment accepted counters with successful API returns there.
     """
     from secure_pcm_evidence import _row
+    if type(native_custody_version) is not int or native_custody_version not in (0,1):
+        raise ValueError('typed native RX custody revision required')
     specs={'RX_NATIVE':'queued delivered released used',
         'RX_SERVICE':'seen foreign prestart stopped faulted stale invalid pushed push_failed',
         'RX_PERIODIC':'fragments accepted delivered expired cancelled used',
@@ -499,7 +501,7 @@ def timed_restart_rx_balance(data,records,streams):
     radio=_row(data,'RX_RADIO_DELIVERY','dropped irq','PCM')
     checks={'rows':all(rows.values()),'stopped_snapshots':all(len(records[k])==2 for k in ('CYCLE_TRANSPORT','CYCLE_PERIODIC')),
         'radio_row':b'[AUDIOPCM] RX_RADIO_DELIVERY ' not in data or bool(radio)}
-    balance={}
+    balance={};custody=None
     if all(checks.values()):
         n,s,p,u=(rows[k] for k in ('RX_NATIVE','RX_SERVICE','RX_PERIODIC_TOTAL','RX_PUBLIC'))
         c=records['CYCLE_PERIODIC'][-1];t=records['CYCLE_TRANSPORT'][-1];dropped=radio['dropped'] if radio else 0
@@ -508,6 +510,14 @@ def timed_restart_rx_balance(data,records,streams):
         checks['one_pdu_archived']=rows['RX_PERIODIC']['fragments']==1 and p['active']==0
         checks['latest_epoch_is_subset']=all(rows['RX_PERIODIC'][k]<=p[k] for k in ('accepted','delivered','expired','cancelled'))
         checks['native_queue']=n['queued']==n['delivered']==n['released']==s['seen']
+        if native_custody_version:
+            from rx_custody_evidence import observe
+            parents=records.get('CYCLE_NATIVE',[])
+            if len(parents)==2 and parents[0]['parent']==parents[1]['parent']:
+                custody=observe(data,native_custody_version,parents[0]['parent'])
+            checks['native_queue']=bool(custody and custody['observation_pass'] and n['delivered']==s['seen'])
+        elif b'[AUDIOPCM] RX_CUSTODY ' in data:
+            checks['undeclared_native_custody']=False
         gates=sum(s[k] for k in ('foreign','prestart','stopped','faulted','stale','invalid'))+dropped
         checks['service_partition']=s['seen']==gates+s['pushed']+s['push_failed']
         checks['push_api_partition']=s['pushed']+s['push_failed']==c['push_attempts'] and s['pushed']==c['push_accepted']
@@ -526,8 +536,10 @@ def timed_restart_rx_balance(data,records,streams):
             timely_private_valid=c['dispatch_valid'],host_dispatch_late=c['dispatch_late'],late_retained=kept,
             private_unusable=c['dispatches']-p['delivered'],public_ingress=u['ingress'],public_valid=u['delivered'],
             sink_selected=u['consumed'],cancel_after_callback=u['cancel_after'])
-    return dict(scope='one-PDU queued records and SDU custody, parent totals versus per-stream deltas; no pre-queue/RF loss claim',
+    result=dict(scope='one-PDU queued records and SDU custody, parent totals versus per-stream deltas; no pre-queue/RF loss claim',
         observation_pass=all(checks.values()),checks=checks,rows=rows,balance=balance,full_acceptance=False)
+    if native_custody_version:result.update(native_custody_version=native_custody_version,native_custody=custody)
+    return result
 
 
 def timed_restart_pair(observations):
@@ -599,7 +611,7 @@ if __name__=='__main__':
         if build.get('pcm_timed_restart_version')!=1 or args.expected_cycles!=2 or args.node is None:
             parser.error('timed-native requires version1, two cycles and explicit node')
         result=timed_restart_observation(args.uart.read_bytes(),args.node,build['pcm_format'],
-            start_budget_version=build.get('pcm_start_budget_version',0),cold_control_version=build.get('pcm_cold_control_version',0),pending_start_version=build.get('pcm_pending_start_rx_version',0),start_hold_version=build.get('pcm_start_hold_version',0),start_hold_node=build.get('pcm_start_hold_node'),start_hold_us=build.get('pcm_start_hold_us',0))
+            start_budget_version=build.get('pcm_start_budget_version',0),cold_control_version=build.get('pcm_cold_control_version',0),pending_start_version=build.get('pcm_pending_start_rx_version',0),start_hold_version=build.get('pcm_start_hold_version',0),start_hold_node=build.get('pcm_start_hold_node'),start_hold_us=build.get('pcm_start_hold_us',0),native_custody_version=build.get('native_rx_custody_version',0))
     else:result=cycle_time_observation(args.uart.read_bytes(),args.expected_cycles,receive_budget=args.receive_budget,semantics_version=args.cycle_semantics)
     if args.peer_observation:
         if not args.timed_native_build:parser.error('peer aggregation requires an explicit timed-native build')

@@ -70,4 +70,48 @@ class RetainedStopEvidence(unittest.TestCase):
             self.assertFalse(board(record(**q))['observation_pass'])
 
 
+class TimedCustodyTail(unittest.TestCase):
+    @staticmethod
+    def fixture(node=1):
+        from test_pcm_restart_evidence import timed_trace
+        from test_rx_custody_evidence import fixture
+        from test_secure_pcm_evidence import child_trace
+        fmt=dict(sample_rate_hz=48000,interval_us=10000,sdu_bytes=1440,bits=24,channels=1,signed_samples=1,little_endian=1)
+        data=timed_trace(node)+child_trace(node-1)
+        data+=fixture(offered=24,freed=24,blocked=0).splitlines(True)[0]
+        data+=b'[AUDIOPCM] RX_DRAIN_NATIVE version=1 blocked_descriptors=0 discarded_copies=0 scope=component-lifetime-not-air irq=0\n'
+        a=record(accepted_us=1100000,deadline_us=1200000,tx_retired_us=1120000,tail_done_us=1160000,
+            consume_us=1159999,consume_due_us=1159998,completed_us=1160001,associated=1,released_us=0,restarted_us=1999950)
+        z=record(generation=2,token=7,accepted_us=2100000,deadline_us=2200000,tx_retired_us=2120000,tail_done_us=2160000,
+            consume_us=2159999,consume_due_us=2159998,completed_us=2160001,associated=0,released_us=2180000)
+        data+=a.replace(b'] STOP_TAIL ',b'] CYCLE_STOP_TAIL ')+z.replace(b'] STOP_TAIL ',b'] CYCLE_STOP_TAIL ')+z
+        expected=dict(node=node,pcm_format=fmt,pcm_timed_restart_version=1,pcm_cycle_time_version=2,native_rx_custody_version=1,
+            pcm_receive_budget_version=1,native_rx_drain_version=1,pcm_session_audit=True,pcm_restart_experiment=True,
+            pcm_secure_experiment=True,pcm_service_timing_experiment=True)
+        manifest=dict(expected,control_node=node)
+        return data,expected,manifest
+
+    def test_high_format_uses_its_real_crc_windows_and_native_custody(self):
+        from stop_tail_evidence import timed_tail_observation
+        for node in (1,2):
+            d,e,m=self.fixture(node);q=timed_tail_observation(d,e,m)
+            self.assertTrue(q['observation_pass'],q['checks']);self.assertEqual(q['version'],3)
+            self.assertFalse(q['original_restart']['pass']);self.assertFalse(q['full_acceptance'])
+
+    def test_missing_custody_wrong_format_late_stop_and_bad_crc_keep_failure(self):
+        from stop_tail_evidence import timed_tail_observation
+        d,e,m=self.fixture()
+        sample=next(l for l in d.splitlines(True) if b'CYCLE_SAMPLE ' in l)
+        import re
+        for bad in (d.replace(b'[AUDIOPCM] RX_CUSTODY ',b'[AUDIOPCM] MISSING_CUSTODY '),
+                    d.replace(sample,re.sub(rb'crc=[0-9a-f]{8}',b'crc=00000000',sample)),
+                    d.replace(b'borrowed=0',b'borrowed=1'),d.replace(b'eligible=2',b'eligible=3'),
+                    d.replace(b'parent_protection=3840',b'parent_protection=0'),d.replace(b'fault=0 submitted',b'fault=-8 submitted')):
+            self.assertFalse(timed_tail_observation(bad,e,m)['observation_pass'])
+        for key,value in (('native_rx_custody_version',0),('pcm_timed_restart_version',True),('native_rx_drain_version',0)):
+            with self.assertRaises(ValueError):timed_tail_observation(d,dict(e,**{key:value}),m)
+        with self.assertRaises(ValueError):timed_tail_observation(d,e,dict(m,control_node=True))
+        with self.assertRaises(ValueError):timed_tail_observation(d,dict(e,pcm_format=dict(e['pcm_format'],bits=16)),m)
+
+
 if __name__=='__main__':unittest.main()

@@ -1414,6 +1414,17 @@ static __attribute__((noinline)) void rx_status_report(void)
             i,bin.signature,bin.count,osal_in_interrupt());
     }
 }
+static __attribute__((noinline)) void rx_custody_report(void)
+{
+    /* Serialized retirement outlet only. Fixed task workspace, never a media
+     * queue or a per-frame print. Counts are component lifetime, not SDUs. */
+    static ws63_native_rx_custody q;
+    audio_result r=ws63_native_iob_rx_custody_read(&q);
+    osal_printk("[AUDIOPCM] RX_CUSTODY version=1 parent=%u result=%d offered=%u freed=%u copied=%u blocked=%u stale=%u invalid=%u full=%u quarantined=%u copy_retired=%u copy_cancelled=%u binds=%u unbinds=%u saturated=%u queued=%u delivered=%u used=%u borrowed=%u active_bindings=%u scope=component-lifetime irq=%d\r\n",
+        channel.generation,r,q.offered,q.freed,q.copied,q.blocked,q.stale,q.invalid,q.full,q.quarantined,
+        q.copy_retired,q.copy_cancelled,q.binds,q.unbinds,q.saturated,q.queued,q.delivered,q.used,q.borrowed,
+        q.active_bindings,osal_in_interrupt());
+}
 static __attribute__((noinline)) void tx_ledger_report(void)
 {
     /* After native close, once per channel. Read the owner-held snapshot, not
@@ -1494,6 +1505,7 @@ static __attribute__((noinline)) void tx_ledger_report(void)
         channel.rx_drains_started,channel.rx_drains_ended,channel.rx_drain_held,channel.rx.initialized,channel.rx.stats.used);
     osal_printk("[AUDIOPCM] RX_DRAIN_NATIVE version=1 blocked_descriptors=%u discarded_copies=%u scope=component-lifetime-not-air irq=0\r\n",
         rx.rx_paused_descriptors,rx.rx_paused_copies);
+    rx_custody_report();
 #ifdef WS63_AUDIO_PCM_1440_SESSION
     static ws63_native_rx_flow flow;audio_result flow_result=ws63_native_iob_rx_flow_read(&flow);
     osal_printk("[AUDIOPCM] RX_FLOW result=%d polls=%u busy=%u descriptors=%u queued=%u dequeued=%u admitted=%u stale=%u saturated=%u generation=%u handle=%u event=%u length=%u first_stale_gate=%u last_gate=%u scope=component-lifetime-not-app irq=0\r\n",

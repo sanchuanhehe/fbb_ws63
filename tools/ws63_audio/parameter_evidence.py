@@ -624,7 +624,7 @@ def main():
                 raise ValueError('explicit diagnostic phase selection differs from paired build')
             result['phase_build_inputs'][str(path/'manifest.json')]=hashlib.sha256((path/'manifest.json').read_bytes()).hexdigest()
             cycle=timed_restart_observation(data,node,m['pcm_format'],start_budget_version=m['pcm_start_budget_version'],
-                cold_control_version=m['pcm_cold_control_version'],pending_start_version=m['pcm_pending_start_rx_version'])
+                cold_control_version=m['pcm_cold_control_version'],pending_start_version=m['pcm_pending_start_rx_version'],native_custody_version=m.get('native_rx_custody_version',0))
             parent=result['retired_trace'][side].get('generation')
             try:
                 failures=review(data,m,parent)

@@ -293,6 +293,22 @@ class RelayBudget(unittest.TestCase):
         with self.assertRaises(ValueError):linked_rx_notification(outlined.replace('mv a0,s1','mv a1,s1'))
         # Same-name SDK statics must not substitute for the actual target.
         self.assertTrue(all(linked_rx_notification(outlined+'900 <notify>:\n 900: 00000000 jal ra,800 <osal_printk>\n')['checks'].values()))
+        helper=raw.replace('jal ra,800 <em_free_gle_rx_desc>','jal ra,900 <release_rx_descriptor>')
+        helper+='900 <release_rx_descriptor>:\n 900: 00000000 push {ra,s0},-16\n 904: 00000000 jal ra,800 <em_free_gle_rx_desc>\n 908: 00000000 popret {ra,s0},16\n'
+        self.assertTrue(all(linked_rx_notification(helper)['checks'].values()))
+        for old,new in (('900: 00000000 push {ra,s0},-16','900: 00000000 beqz a0,908 <release_rx_descriptor+0x8>'),
+                        ('904: 00000000 jal ra,800 <em_free_gle_rx_desc>','904: 00008067 ret')):
+            with self.assertRaises(ValueError):linked_rx_notification(helper.replace(old,new))
+        middle=('100 <receive_descriptor>:\n'
+            ' 100: 00000000 jal ra,120 <receive_descriptor+0x20>\n'
+            ' 104: 00000000 jal ra,200 <ws63_native_work_notify_receive>\n'
+            ' 108: 00000000 j 130 <receive_descriptor+0x30>\n'
+            ' 120: 00000000 mv a0,s1\n'
+            ' 124: 00000000 j 900 <release_rx_descriptor>\n'
+            ' 130: 00008067 ret\n\n')+helper[helper.index('200 <ws63_native_work_notify_receive>'):]
+        self.assertEqual(len(linked_rx_notification(middle)['release_outlines']),1)
+        with self.assertRaises(ValueError):linked_rx_notification(middle.replace('mv a0,s1','mv a1,s1'))
+        with self.assertRaises(ValueError):linked_rx_notification(middle.replace('100: 00000000 jal ra,120 <receive_descriptor+0x20>','100: 00000000 nop'))
 
     def test_due_pass_scope_and_unexercised_counter(self):
         raw=line('DUE_SERVICE',generation=19,checks=100,runs=3,busy=0,errors=0,max_us=250,irq=0).encode()

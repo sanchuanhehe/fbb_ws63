@@ -1,3 +1,11 @@
+2026-11-15 RX custody软件：固定增加144B(72原生+72退休task)，不加任务/PCM池/
+credit/Controller EM配置。MEDIA SRAM输入181473/RW181445/非SRAM代码只读290974B，
+timed167769/167741/251142、EMPTY102326/102298/168344、所选320112354/112326/
+203524B；均非整机RAM/动态/完整栈预算。OPEN选中路径2880/2848/2832B非峰值。
+getter16/retired输出160/RXPD释放16/consume128/worker80B自身frame与真实.su核对，
+不机械当嵌套/IRQ/ROM/context上界。538/539模型、940工具、9SDK/364同源输入。
+新路径无实板水位，旧3636不移用；原8KiB/7KiB工程门槛、失败及未知边界保留。
+
 2026-11-15 新9ad MEDIA单轮有限实板：G301 Host峰3636/8192B，T3053464/8192B，
 无overflow，含2笔actual更新及选图witness。未证明IRQ/ROM/context/异常/安全最坏
 边界；7KiB工程门槛不是上界。source9ad52a5c及固件SHA/原始阶段行在selected-parent-

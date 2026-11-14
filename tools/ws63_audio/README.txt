@@ -5438,3 +5438,19 @@ selected-parent-hardware-review-20261115-r1 (62 indexed inputs).1114 formal
 callbacks/consumption,84 zeros,63 raw RX errors,1 public invalid stay separate;
 no air-loss/CRC/MIC/flush or calibrated E2E claim. No hardware process running
 at this checkpoint. Goal/scope/high target and all unmodified M0-M5 remain.
+
+
+RX custody v1 / high-format STOP (2026-11-15):
+rx_custody_evidence.py is a shared Python3/stdlib READ-ONLY module, used by
+existing PCM/STOP/failure/parameter/zero observers; no device entry point.
+The actual native RXPD and fixed-copy ledger adds144B fixed metadata, no
+queue/credit/reset. Native getter/report/free routes and free-before-notify
+are instruction-audited. See docs/ws63_audio/rx-custody.md for equations,
+raw scopes, saturation/unknown limits, commands and9 SDK profiles.
+stop_tail_evidence.py CAMPAIGN keeps legacy v2 unchanged; explicit new
+1440B timed/custody builds use v3 with real format CRC/windows/child/native
+proofs, preserve original_restart FAIL and always full_acceptance=false.
+Old released-minus-queued arithmetic is never new proof without native row.
+Host538/539,940 tool tests,9 SDKs are software only; current hardware absent.
+Builds do not flash/reset; authorized serial_flash/control_campaign are separate.
+All changed default images require new HIL; no AUTO/high target/M0-M5 closure.

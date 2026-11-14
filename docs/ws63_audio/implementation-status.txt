@@ -1,3 +1,16 @@
+2026-11-15 RXPD/固定副本账本与高格式STOP软件（goal ACTIVE）
+基准03c4058e，核对无活动实验，无关改动保留。新增原生实际RX_CUSTODY版本1，
+分别记录PD offered/free/拒收/隔离及副本发布/回调返回/取消/借用/绑定；task原子
+snapshot，饱和失败不改媒体，无reset，无新增队列/credit，144B静态元数据。
+STOP高格式版本3复用现有1440B真实CRC/窗口/线上状态与actual child，旧1s/320B
+规则及旧FAIL保留；新版本须实际新行和完整两本账，不对旧差额作算术豁免。
+538/539双池ASan+UBSan、940工具、9SDK/364同源输入通过。原生模型缺桩及helper/
+中段trampoline审计失败保留，已准确复核实际free支配唤醒；6成功构建复用。
+软件及SHA见rx-custody-software-20261115-r1，契约/边界详rx-custody.md；本步未烧录。
+所有默认镜像严格非等价，不移用旧硬件；下一MEDIA角色互换和最新320B STOP/正式
+回调/资源回归。不变缓存/r1/2ms/时隙。scope16b2c50d、高目标及全部未修订M0～M5
+保持未完成，不把安全退休当空口ACK或应用交付。
+
 2026-11-15 9ad选图witness首轮实板：map/phase专项通过，整轮仍FAIL
 G301/T305新MEDIA actual first8+6次变图及连续1～8witness闭合，无溢出，原工作
 history4不变；两笔phase新origin44/80、正式新group见证、旧前缀退休通过，保持

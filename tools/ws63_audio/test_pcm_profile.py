@@ -15,6 +15,12 @@ from test_parent_update_evidence import capture
 
 
 class CycleTimeProfile(unittest.TestCase):
+    def test_native_custody_is_paired_typed_and_formal_channel_only(self):
+        p=dict(pcm_session_audit=True,service_channel_audit=True,native_rx_drain_version=1,native_rx_custody_version=1)
+        self.assertEqual(campaign_profile({'a':p,'b':dict(p)}),(10000,320,False))
+        for key,value in (('native_rx_custody_version',True),('native_rx_custody_version',0),
+                          ('native_rx_drain_version',True),('service_channel_audit',False),('pcm_session_audit',False)):
+            with self.assertRaises(ValueError):campaign_profile({'a':p,'b':dict(p,**{key:value})})
     def test_selected_peer_session_requires_paired_formal_media_and_never_downgrades_to_query(self):
         p=dict(peer_session_version=1,pcm_session_audit=True,service_channel_audit=True,
             pcm_period_us=10000,pcm_sdu_bytes=320,pcm_20ms_experiment=False,

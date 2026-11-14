@@ -50,6 +50,19 @@ typedef struct {
      * includes empty/native frames; copies are already in the owned FIFO. */
     uint32_t rx_paused_descriptors,rx_paused_copies;
 } ws63_native_stats;
+/* Component-lifetime observation, independent of radio/SDU/application counts.
+ * offered counts calls to the owned descriptor consumer (not empty/error ISR
+ * observations). freed counts actual RXPD frees. copied counts FIFO publish;
+ * copy_retired counts worker returns, including cancelled copies. used
+ * includes the borrowed tail, borrowed is0/1. No reset/ownership authority.
+ * Task-only atomic snapshot, retained after unbind; errors leave out intact.
+ * Counters saturate and invalidate proof without changing data processing. */
+typedef struct {
+    uint32_t offered,freed,copied,blocked,stale,invalid,full,quarantined;
+    uint32_t copy_retired,copy_cancelled,binds,unbinds,saturated;
+    uint32_t queued,delivered,used,borrowed,active_bindings;
+} ws63_native_rx_custody;
+audio_result ws63_native_iob_rx_custody_read(ws63_native_rx_custody *out);
 /* Diagnostic lifetime aggregate across owned bindings, not application RX or
  * RF timestamps. Enabled only in the explicit1440B session candidate. Gate is
  * the FIRST failed check in the existing lazy callback-admission predicate. */

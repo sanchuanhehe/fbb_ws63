@@ -1498,6 +1498,9 @@ def main():
         from update_install_evidence import linked as linked_update_install
         (out/'update-install-link-audit.json').write_text(json.dumps(linked_update_install(disassembly,
             media=a.iob_media_update,selected_parent=a.iob_media_update),indent=2)+'\n')
+    if a.pcm_session and a.service_channel:
+        from rx_custody_evidence import linked as linked_rx_custody
+        (out/'rx-custody-link-audit.json').write_text(json.dumps(linked_rx_custody(disassembly),indent=2)+'\n')
     if a.pcm_session and not a.peer_discovery:
         pool=1440 if a.pcm_1440_pool else 640
         marker=f'pcm_pool_max_sdu={pool}'.encode()
@@ -1748,6 +1751,7 @@ def main():
         'pcm_session_context':a.pcm_session,
         'native_tx_drain_version':1 if a.service_channel else 0,
         'native_rx_drain_version':1 if a.service_channel else 0,
+        'native_rx_custody_version':int(a.pcm_session and a.service_channel),
         'acquisition_normalization_version':2 if a.service_channel else 0,
         'radio_business_review_version':(4 if a.pcm_receive_budget else 3) if a.service_channel else 0,
         'iob_parameter_exchange_version':1 if a.iob_parameters else 0,
