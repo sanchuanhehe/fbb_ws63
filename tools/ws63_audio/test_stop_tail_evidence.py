@@ -183,6 +183,11 @@ class ActualFailureEvidence(unittest.TestCase):
         for bad in (d+z,d.replace(a.replace(b'] STOP_FAILURE ',b'] CYCLE_STOP_FAILURE '),b''),
                     d.replace(z,z.replace(b'token=7',b'token=8')),d.replace(z,b'')):
             self.assertFalse(failure_observation(bad,restart=True)['evidence_complete'])
+        # Metadata belonging to no recorded STOP must not be silently dropped
+        # while constructing the per-cycle view, even if the two tails pass.
+        for tag in ('CYCLE_STOP_FAILURE_HOST','CYCLE_STOP_FAILURE_TIMER'):
+            orphan=(f'[AUDIOPCM] {tag} version=1 generation=3 token=9 result=0 irq=0\n').encode()
+            self.assertFalse(failure_observation(d+orphan,restart=True)['evidence_complete'])
 
 
 if __name__=='__main__':unittest.main()

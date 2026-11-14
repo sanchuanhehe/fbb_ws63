@@ -5493,3 +5493,12 @@ candidates retained separately. Full host538/539 pass is software, no timer IRQ
 latency/RF proof. Five affected PCM SDKs plus old four non-PCM software controls
 are reported separately. See stop-tail-policy.md; fresh two-board acceptance
 must retain the new actual-failure rows and all original policy/PCM verdicts.
+
+STOP failure metadata guard (2026-11-15, read-only Python3):
+Cycle assembly now rejects every unconsumed HOST/TIMER row, including malformed
+or foreign generation/token rows. It cannot drop an orphan while constructing
+an apparently clean per-STOP view. A new negative fixture first fails against
+the old observer, then passes with the guard;945 tool tests pass. The four real
+ecb STOP campaign JSONs remain identical, including original whole FAILs. No
+firmware/threshold/PCM or device operation. Evidence: stop-failure-orphan-review-
+20261115-r1; normal stop_tail_evidence.py CAMPAIGN CLI unchanged.

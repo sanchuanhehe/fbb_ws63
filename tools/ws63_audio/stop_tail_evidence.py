@@ -115,17 +115,19 @@ def failure_observation(data,*,restart=False,require_host=False):
     names=('CYCLE_STOP_TAIL','CYCLE_STOP_FAILURE','CYCLE_STOP_FAILURE_HOST','CYCLE_STOP_FAILURE_TIMER')
     rows={n:re.findall(rb'^\[AUDIOPCM\] '+n.encode()+rb' [^\r\n]+\r?$',data,re.M) for n in names}
     # Attach metadata by historical generation/token, never nearest timestamps.
-    combined=[]
+    combined=[];matched_meta={n:0 for n in names[2:]}
     for i,line in enumerate(rows['CYCLE_STOP_FAILURE']):
         identity=_row(line,'CYCLE_STOP_FAILURE',FAILURE_FIELDS,'PCM')
         selected=[line]+rows['CYCLE_STOP_TAIL'][i:i+1]
         if identity:
             for tag,fields in ((names[2],HOST_FIELDS),(names[3],TIMER_FIELDS)):
-                selected += [x for x in rows[tag] if (lambda m: m and
+                matching=[x for x in rows[tag] if (lambda m: m and
                     (m['generation'],m['token'])==(identity['generation'],identity['token']))(_row(x,tag,fields,'PCM'))]
+                selected+=matching;matched_meta[tag]+=len(matching)
         combined.append(stop_failure(b'\n'.join(selected),tag='CYCLE_STOP_FAILURE',tail_tag='CYCLE_STOP_TAIL',require_host=require_host))
     complete=(len(combined)==len(rows['CYCLE_STOP_TAIL'])==2 and
         all(len(rows[n])==data.count(('[AUDIOPCM] '+n+' ').encode()) for n in names) and
+        all(matched_meta[n]==len(rows[n]) for n in names[2:]) and
         all(c['evidence_complete'] for c in combined) and last['evidence_complete'] and
         combined[-1]['record']==last['record'])
     return dict(version=1,cycles=combined,last=last,evidence_complete=complete,full_acceptance=False)
