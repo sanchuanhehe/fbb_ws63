@@ -6,6 +6,13 @@
 #include "../platform/ws63_native_security_queue.c"
 static unsigned locks,irq,runs,freed,mode,nqueued,last_event;
 static long tid=10;
+/* This legacy SM-only fixture never posts internal HCI events. */
+static int hci_instance;
+void *hci_fsminst=&hci_instance;
+void fsm_free(void *i,uint32_t e,void *a) {(void)i;(void)e;(void)a;assert(0);}
+void hci_tl_gle_recv_event_proc(void *i,uint32_t e,void *a) {(void)i;(void)e;(void)a;assert(0);}
+void __real_fsm_event_func_internal(void *i,ws63_security_event r,ws63_security_event c,void *a,uint32_t f)
+{(void)i;(void)r;(void)c;(void)a;(void)f;assert(0);}
 static int instance;
 void *g_gle_fsminst=&instance;
 typedef struct { void *i,*a;ws63_security_event run,drop; } queued;

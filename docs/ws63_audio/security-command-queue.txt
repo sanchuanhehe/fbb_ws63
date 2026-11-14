@@ -546,3 +546,75 @@ zero3逐帧套配为2条无线丢包。该账本是计数闭合，不是逐帧�
 与future callback fence，再考虑secure recovery和handle复用；不能因本轮8条命令归零
 直接解除门禁。按scope16b2继续STOP负例/异常回收、正常参数实际安装和AUTO、发现/
 配对历史持久化、单向、安全负面/普通SLE、校准低时延和长测，原M0～M5未完成。
+
+2026-11-15 internal type162 envelope custody candidate1 (software first)
+--------------------------------------------------------------------
+从c181a592安全退休边界接续，无WS63构建/捕获在跑；外部GTTE reenumerate不动。
+本步补一个真实资源缺口，不宣称Controller/future producer fence或解除secure recovery。
+本机ABI扩至49函数，abi-hci-event-20261115-r1：Host/Common/Controller原SHA未变。
+
+直接指令证据：gle_hci_tl_recv_data_buff类型162分支(+0x54..+0xe2)分配12B信封，
++0存opaque transport，+4为复制载荷指针，+8为end；原生size/offset16bit限制单次
+copy span。+0xd2 run=hci_tl_gle_recv_event_proc，+0x124 cleanup=fsm_free，flag1，
++0xda调用internal FSM。Common fsm_event_func_internal把20B节点加入内部动态链表；
+它不是外部20槽ring，不能把20说成原生internal容量。schedule_loop先取内部链表，
++0x6c..7c在Host调consumer/cleanup，节点在返回后+0xd2..da由原生释放。cleanup
+路径fsm_q_buf_cleanup(+0x30..38)可传NULL实例/event204，再释放原生节点。
+
+关键取消差异：Common fsm_free只把a2传btos_free，释放信封，不递归释放其+4数据。
+Host hci_tl_gle_recv_event_proc在+0x1a..2a的NULL实例分支先释放+4，再释放信封。
+因此用原fsm_free作该双层信封取消，会留下内层数据（静态调用证据；模型复现，
+没有假称已在硬件触发原取消泄漏）。候选调用原生NULL分支完成两层回收，不自行
+解析/释放密钥或重做协议处理；非NULL正常派发仍走原生handler。
+
+实现：复用ws63_native_security_queue的同一20票据和serial，used1外部SM、used2
+内部HCI事件；无新票据数组、原生队列/PCM池/credit增长，ticket结构大小未变。
+security_claim共用容量/token分配。finish区分kind、不可变token、当前FSM实例及
+唯一Host consumer；producer-return、callback-return都结束后才退票。取消与满表
+合法拒绝用hci_event_dispose→原生handler(NULL)，不在IRQ锁内/ISR释放或执行应用。
+仅接受已核查run/cleanup/flag/instance及12B信封边界；不读事件载荷/密钥内容，
+数据合法性仍交原handler。非法ABI/IRQ/上下文、陈旧或跨kind token保持sticky失败；
+不猜测free、不强制清零，可能仍被引用的资源保留，禁止称已安全退休。
+
+原SM/get_stats计数域不改，event单独boot累计；shared quiescence包含两者pending/
+fault/consumer，父鉴权门禁仍一次尝试。SDK仅PARENT_AUTH加internal wrapper，其他
+internal consumer原样转发，非AUTH不链接本wrapper。build/capture新增独立typed
+security_hci_event_version1，既有四class owner2和旧报告保持；退休任务输出唯一
+SECURITY_HCI_EVENT_RETIRED。generation是报告snapshot，不是逐event的parent绑定。
+新hci_event_evidence.py检查typed build/audit、实际held-reset boot、完整有界账本、
+SM共同静止及非零执行；cancel覆盖另报。0只为NOT_EXERCISED，不证未来生产者停止。
+共用compiled_evidence.py精确FUNC/直接指令工具，旧HCI四轮重放JSON完全一致（两
+legacy FAIL、两normal-role专项true），没有升级原control总FAIL。
+
+模型采用生产gate，原FSM/事件/free为mock：显式12B RV32编码，正常、inline1000次、
+递归交给SM、20共享SM+event容量/拒绝、NULL取消204/221/1释放双层、旧token/地址
+复用、坏flag/instance/IRQ/envelope、consumer迁移等。547/548 ASan+UBSan、976工具
+通过；早期547模型候选尚未加最新FSM复核，保留r1，最终r2/1440r1才匹配当前源码。
+一次capture字典字段修改的草稿语法错误被py_compile阻止，修正后测试/构建，未操作
+设备。SDK六AUTH上下文与一明文回归顺序执行，完成后另记，不提前声称硬件通过。
+
+只读复现：
+ python3 tools/ws63_audio/audit_service_abi.py NEW_ABI --security-hci
+ python3 tools/ws63_audio/test_host.py NEW --sanitize --temporary-build [--pool-1440]
+ PYTHONPATH=tools/ws63_audio python3 -m unittest test_hci_event_evidence test_security_hci_evidence
+ python3 tools/ws63_audio/hci_event_evidence.py CAPTURE_DIR
+测试/提取/构建无设备操作；观测器输入既有UART/构建清单，stdout JSON/exit0仅已
+执行事件的资源专项。全Controller hash/key、来源截止/未来事件、父handle复用、
+安全负例/NV持久化、高stereo5ms、校准E2E/质量/长测及原M0～M5仍未完成。
+
+软件最终547/548模型；7/7 SDK成功（secure320双节点、postauth320、timed1440、MEDIA
+双节点，共6 AUTH上下文；另selected320明文在AUTH后构建，严格ELF/ALLOC/部署镜像
+均与6e56对照一致）。不是重新执行全普通SLE。组件SRAM仅event_stats增加40B，原sq
+报告快照复用；secure320/MEDIA所选OPEN2864/2880B不变，详host-stack-budget。
+新common FUNC工具对四旧HCI捕获重放JSON完全未变，旧总FAIL均保留。
+独立observer新增同一Host consumer交叉检查：red fixture先复现原observer漏检，
+随后修正，最终977工具通过；不修改固件。原976结果与red都保留。该只读observe
+策略在SDK完成后强化，linked函数/已构建C源码/参数不变；各SDK保存其实际工具副本，
+最终observer另由软件源码commit绑定，不能把不同工具源码冒称同一SHA。
+软件清单/精确SDK入口CMake、原ELF/map/模型/工具/反汇编/重放及静态预算随后封存
+到hci-event-software-20261115-r1，构建不等于硬件。候选尚未烧录，下一只正常一次
+新鲜配对、双向320B和两角色验证；取消/满表/迟到/异常路径暂只有模型，硬件未覆盖。
+候选软件封存hci-event-software-20261115-r1/index.json：6630项SHA核验；同目录
+release-binding.json补提交绑定。新SDK入口CMake逐构建SHA与保存副本相符。普通
+selected320严格ELF/ALLOC/bin/sign/pkg全等价，仅一次构建回归，不冒充两角色SLE
+硬件。下一授权两板新固件正常一次性配对/PCM，事件cancel及overflow暂不作实板声明。

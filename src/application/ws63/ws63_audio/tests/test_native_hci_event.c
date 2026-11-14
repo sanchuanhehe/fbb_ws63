@@ -1,0 +1,147 @@
+/* Actual production shared metadata gate; native event/FSM/free are models.
+ * Twelve-byte RV32 envelope is encoded explicitly, no host-pointer ABI guess. */
+#include <assert.h>
+#include <stdlib.h>
+#include <stdio.h>
+#include <string.h>
+#include "../platform/ws63_native_security_queue.c"
+static unsigned locks,irq,mode,queued_count,ran,disposed,envelopes,data_freed,forwards;
+static long tid=10;
+static int sm_instance,hci_instance;
+void *g_gle_fsminst=&sm_instance,*hci_fsminst=&hci_instance;
+typedef struct {void *i,*a;ws63_security_event run,drop;} queued;
+static queued queue[64];
+static struct {uint8_t *envelope,*data;} allocations[64];
+static unsigned sm_payload[32];
+unsigned osal_irq_lock(void) {return locks++;}
+void osal_irq_restore(unsigned k) {assert(locks==k+1);locks=k;}
+int osal_in_interrupt(void) {return (int)irq;}
+long osal_get_current_tid(void) {return tid;}
+static void put32(uint8_t *p,uint32_t v)
+{for(unsigned n=0;n<4;n++)p[n]=(uint8_t)(v>>(n*8));}
+static void *new_event(unsigned slot)
+{
+    assert(slot<64 && !allocations[slot].envelope && !allocations[slot].data);
+    uint8_t *p=malloc(12),*d=malloc(17);assert(p && d);
+    allocations[slot].envelope=p;allocations[slot].data=d;
+    put32(p,0x63000000u+slot);put32(p+4,0x1000u+slot*32u);put32(p+8,0x1000u+slot*32u+17u);
+    return p;
+}
+static unsigned owner(void *arg)
+{
+    for(unsigned n=0;n<64;n++)if(allocations[n].envelope==arg)return n;
+    assert(0);return 0;
+}
+void fsm_free(void *i,uint32_t e,void *a)
+{
+    (void)e;assert(!i && !irq && !locks);
+    unsigned n=owner(a);free(a);allocations[n].envelope=NULL;++envelopes;
+}
+void gle_fsm_free_arg(void *i,uint32_t e,void *a)
+{(void)e;assert(!i && !locks && !irq);if(a) {assert(!*(unsigned *)a);++*(unsigned *)a;}}
+static void sm_consume(void *i,uint32_t e,void *a)
+{assert(i==g_gle_fsminst && !irq && !locks);(void)e;if(a) {assert(!*(unsigned *)a);++*(unsigned *)a;}}
+#define HANDLER(name) void name(void *i,uint32_t e,void *a) {sm_consume(i,e,a);}
+HANDLER(gle_sm_pairing_start_core) HANDLER(gle_sm_pairing_remove_core)
+HANDLER(gle_sm_pairing_remove_all_core) HANDLER(gle_sm_set_all_unpaired_core)
+HANDLER(gle_sm_recover_key_core) HANDLER(gle_sm_cmd_enable_encryption)
+HANDLER(gle_sm_cmd_encrypt_param_req_reply) HANDLER(gle_sm_cmd_encrypt_param_req_negative_reply)
+HANDLER(gle_sm_cmd_read_support_crypto_algo) HANDLER(gle_sm_timer_rtx)
+#undef HANDLER
+void hci_tl_gle_recv_event_proc(void *i,uint32_t e,void *arg)
+{
+    assert(!locks && !irq && (i==hci_fsminst || !i));
+    assert(ws63_native_security_queue_quiescent()!=AUDIO_OK);
+    unsigned n=owner(arg);assert(allocations[n].data);
+    if(i)++ran;else {++disposed;assert(e==1 || e==204 || e==221);}
+    if(i && mode==3) {
+        mode=0;assert(ws63_native_security_queue_post(g_gle_fsminst,gle_sm_pairing_start_core,gle_fsm_free_arg,&sm_payload[31],1));
+    }
+    free(allocations[n].data);allocations[n].data=NULL;++data_freed;
+    free(arg);allocations[n].envelope=NULL;++envelopes;
+}
+void __real_fsm_event_func_external(void *i,ws63_security_event fn,ws63_security_event drop,void *arg,uint32_t flag)
+{assert(!locks && flag==1 && queued_count<64);queue[queued_count++]=(queued){i,arg,fn,drop};}
+void __real_fsm_event_func_internal(void *i,ws63_security_event fn,ws63_security_event drop,void *arg,uint32_t flag)
+{
+    assert(!locks);
+    if(fn!=hci_event_execute) {++forwards;assert(arg==(void *)(uintptr_t)0xdead);return;}
+    assert(flag==1 && queued_count<64);queue[queued_count++]=(queued){i,arg,fn,drop};
+    if(mode==1 || mode==2) {
+        if(mode==1)fn(i,1,arg);else drop(NULL,221,arg);
+        assert(event_stats.pending==1 && ws63_native_security_queue_quiescent()!=AUDIO_OK);
+    }
+}
+static void post(unsigned n)
+{__wrap_fsm_event_func_internal(hci_fsminst,hci_tl_gle_recv_event_proc,fsm_free,new_event(n),1);}
+static void dispatch(unsigned n,int cancel,uint32_t event)
+{queued q=queue[n];if(cancel)q.drop(NULL,event,q.a);else q.run(q.i,event,q.a);}
+static void reset_model(void)
+{
+    /* Test-only cleanup of quarantined fixtures, not an operational reset API. */
+    assert(!locks);
+    for(unsigned n=0;n<64;n++) {free(allocations[n].envelope);free(allocations[n].data);}
+    memset(allocations,0,sizeof(allocations));memset(tickets,0,sizeof(tickets));
+    memset(&stats,0,sizeof(stats));memset(&event_stats,0,sizeof(event_stats));
+    memset(sm_payload,0,sizeof(sm_payload));memset(queue,0,sizeof(queue));
+    serial=irq=mode=queued_count=ran=disposed=envelopes=data_freed=forwards=0;tid=10;
+    g_gle_fsminst=&sm_instance;hci_fsminst=&hci_instance;
+}
+int main(void)
+{
+    reset_model();post(0);
+    assert(stats.pending==0 && event_stats.pending==1 && ws63_native_security_queue_quiescent()==AUDIO_E_BUSY);
+    dispatch(0,0,1);assert(ran==1 && envelopes==data_freed && !event_stats.pending);
+    assert(ws63_native_security_queue_quiescent()==AUDIO_OK);
+    for(unsigned m=1;m<=2;m++) {reset_model();mode=m;post(0);assert(!event_stats.pending && envelopes==1 && data_freed==1);}
+    reset_model();mode=1;
+    for(unsigned n=0;n<1000;n++) {queued_count=0;post(0);}
+    assert(event_stats.executed==1000 && !event_stats.pending && envelopes==data_freed && !event_stats.failures);
+    for(unsigned event=0;event<3;event++) {
+        reset_model();post(0);dispatch(0,1,event==0?204u:event==1?221u:1u);
+        assert(!ran && disposed==1 && event_stats.cancelled==1 && !event_stats.pending && envelopes==data_freed);
+    }
+    reset_model();post(0);mode=3;dispatch(0,0,1);assert(stats.pending==1 && !event_stats.pending);
+    dispatch(1,0,1);assert(sm_payload[31]==1 && ws63_native_security_queue_quiescent()==AUDIO_OK);
+    reset_model();post(0);queued old=queue[0];dispatch(0,0,1);post(0);
+    old.run(old.i,1,old.a);assert(ran==1 && event_stats.pending==1 && event_stats.stale==1);
+    dispatch(1,1,221);assert(disposed==1 && envelopes==data_freed && !event_stats.pending);
+    assert(ws63_native_security_queue_quiescent()==AUDIO_E_RESOURCE);
+    reset_model();
+    for(unsigned n=0;n<10;n++) {
+        assert(ws63_native_security_queue_post(g_gle_fsminst,gle_sm_pairing_start_core,gle_fsm_free_arg,&sm_payload[n],1));post(n);
+    }
+    assert(stats.pending==10 && event_stats.pending==10);post(20);
+    assert(queued_count==20 && disposed==1 && event_stats.rejected==1);
+    for(unsigned n=0;n<20;n++)dispatch(n,1,204);
+    assert(!stats.pending && !event_stats.pending && envelopes==11 && data_freed==11);
+    reset_model();serial=TOKEN_MAX;post(0);assert(event_stats.rejected==1 && disposed==1 && !queued_count && !event_stats.pending);
+    for(unsigned bad=0;bad<8;bad++) {
+        reset_model();void *a=bad==3?NULL:new_event(0);irq=bad==0;
+        if(bad==4)put32((uint8_t *)a+4,0);
+        if(bad==5)put32((uint8_t *)a+8,1);
+        if(bad==6)put32((uint8_t *)a+8,0x11000u);
+        __wrap_fsm_event_func_internal(bad==1?NULL:hci_fsminst,hci_tl_gle_recv_event_proc,bad==2?gle_fsm_free_arg:fsm_free,a,bad==7?0u:1u);
+        irq=0;assert(event_stats.failures==1 && event_stats.pending==1 && !queued_count && !envelopes);
+        assert(ws63_native_security_queue_quiescent()==AUDIO_E_RESOURCE);
+    }
+    reset_model();post(0);dispatch(0,0,1);post(1);tid=20;dispatch(1,0,1);
+    assert(ran==1 && event_stats.pending==1 && event_stats.failures==1);tid=10;
+    assert(ws63_native_security_queue_quiescent()==AUDIO_E_RESOURCE);
+    reset_model();post(0);irq=1;dispatch(0,0,1);irq=0;
+    assert(!ran && event_stats.pending==1 && event_stats.failures==1);
+    reset_model();post(0);queue[0].run(NULL,1,queue[0].a);assert(!ran && event_stats.pending==1 && event_stats.failures==1);
+    reset_model();post(0);hci_fsminst=&sm_instance;dispatch(0,0,1);
+    assert(!ran && event_stats.pending==1 && event_stats.failures==1);
+    reset_model();post(0);tid=20;assert(ws63_native_security_queue_post(g_gle_fsminst,gle_sm_pairing_start_core,gle_fsm_free_arg,&sm_payload[0],1));
+    tid=30;dispatch(0,0,1);dispatch(1,0,1);
+    assert(event_stats.producer_tid==10 && event_stats.consumer_tid==stats.consumer_tid && stats.consumer_tid==30);
+    reset_model();__wrap_fsm_event_func_internal(hci_fsminst,gle_sm_pairing_start_core,NULL,(void *)(uintptr_t)0xdead,0);
+    assert(forwards==1 && !event_stats.pending && !event_stats.submitted);
+    reset_model();
+    /* Baseline fsm_free alone demonstrably leaves the nested modeled payload. */
+    void *a=new_event(0);fsm_free(NULL,204,a);assert(envelopes==1 && !data_freed && allocations[0].data);
+    reset_model();ws63_native_security_queue_stats out;ws63_native_hci_event_get_stats(&out);
+    assert(!memcmp(&out,&event_stats,sizeof(out)) && !locks);
+    puts("actual shared20 HCI event gate: run/cancel nested ownership, reentry, late tokens, bounds MODEL; no Controller fence");return 0;
+}

@@ -1,4 +1,15 @@
-2026-11-15最新实板接续（goal ACTIVE，scope16b2未缩减）
+2026-11-15最新软件接续（goal ACTIVE，scope16b2不变）
+从c181安全边界补type162内部HCI事件交接：原12B信封+载荷取消走原生NULL分支，
+复用现有20个SM元数据票据，无新PCM池/credit/无线/缓存变化。547/548双池模型、
+977工具、7SDK通过；49函数本机ABI、四旧HCI结果完全相同、明文部署/严格ELF等价。
+新事件boot累计统计+40B组件SRAM，secure320/MEDIA所选OPEN2864/2880不变。
+此为软件候选，尚无本候选硬件；source/manifest绑定见hci-event-software-20261115-r1
+及security-command-queue.txt。下一两板交换角色正常新鲜配对/320B资源观测，继续
+禁止secure recovery：零pending不证Controller/hash/future生产者或handle复用安全。
+所有高stereo5ms/低时延/AUTO、发现历史、单向、全安全/普通SLE/第三方/长测和
+未修订M0～M5仍未完成，下方6e56实板及原FAIL历史保留。
+
+2026-11-15 6e56实板接续（历史保留，goal ACTIVE）
 软件6e56bf5f：546/547双池ASan+UBSan、969工具、12SDK、45函数ABI及9364SHA。
 新鲜配对/加密配置320B两板交换角色：START2/REPLY2/QUERY4命令及timer安全退休，
 normal-role HCI专项通过；NEGATIVE和自然timeout未实板覆盖，不能称全安全/fence。

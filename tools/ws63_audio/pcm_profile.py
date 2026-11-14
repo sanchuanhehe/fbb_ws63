@@ -218,6 +218,10 @@ def campaign_profile(expected,peer_reset=False):
         len(set(security_hci))!=1 or security_hci[0] and not all(b.get('pcm_session_audit') is True and
             (b.get('pcm_secure_experiment') is True or b.get('parent_auth_after_pcm_experiment') is True)
             for b in expected.values())):raise ValueError('paired typed encryption HCI owner requires actual parent authentication profile')
+    events=[b.get('security_hci_event_version',0) for b in expected.values()]
+    if (len(events)!=2 or any(type(v) is not int or v not in (0,1) for v in events) or
+        len(set(events))!=1 or events[0] and security_hci!=[2,2]):
+        raise ValueError('paired typed internal HCI event custody requires four-class parent-auth ownership')
     empty_update=[b.get('iob_update_empty_phase_version',0) for b in expected.values()]
     if (len(empty_update)!=2 or any(type(v) is not int or v not in (0,1) for v in empty_update) or
         len(set(empty_update))!=1 or empty_update[0] and (peer_reset or not all(

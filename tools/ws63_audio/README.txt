@@ -5664,3 +5664,28 @@ Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_security_hci_evidenc
 Host actual custody and timer fixtures: test_host.py NEW --sanitize
 --temporary-build [--pool-1440]. All outputs go to artifacts; no devices.
 See docs/ws63_audio/security-command-queue.txt for pinned ABI/unknowns/results.
+
+Internal HCI event envelope custody (parent-auth only, instrumentation1)
+----------------------------------------------------------------------
+Purpose: track the pinned type162 handoff through the original internal FSM,
+consumer and nested payload/envelope retirement. Shares the existing20 SM
+metadata tickets; does not add native/PCM queues or credits. Normal dispatch
+stays native; valid cancellation uses the audited native NULL-instance branch
+because plain fsm_free frees only the outer envelope. No key/PCM inspection.
+
+Python3/local SDK: build_audio.py parent-auth profiles enable the gate; builds
+and host models do not operate devices. Read-only:
+ python3 tools/ws63_audio/hci_event_evidence.py CAPTURE_DIR
+Input: typed matched event1/owner2 manifests, compiled audit, held-reset UART.
+Output: JSON/stdout; exit0 is nonzero event execution and resource custody only.
+Missing/zero/cancel-only coverage does not prove execution. Header generation
+is a boot-stat snapshot, not per-event parent binding. No future/Controller
+producer fence, secure recovery, air result, E2E or M0-M5 acceptance inferred.
+Legacy HCI captures retain their original verdicts. Model/test dependencies:
+ test_host.py NEW --sanitize --temporary-build [--pool-1440]
+ PYTHONPATH=tools/ws63_audio python3 -m unittest test_hci_event_evidence
+compiled_evidence.py shares exact FUNC-range and direct-instruction evidence
+with the existing HCI audit. See security-command-queue.txt for original ABI,
+source/firmware/log bindings and limitations. Flash/reset remain separate
+serial_flash.py/control_campaign.py actions under the existing authorization;
+this observer never flashes/resets. Parent-auth+recovery stays prohibited.

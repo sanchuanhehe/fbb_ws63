@@ -122,6 +122,7 @@ SECURITY_HCI_FUNCTIONS = (
     'gle_dm_secu_link_find_by_handle', 'gle_sm_link_release',
 )
 SECURITY_HCI_COMMON = LIFECYCLE_COMMON + (
+    'fsm_free','fsm_q_buf_cleanup','fsm_q_buf_done','fsm_inst_free',
     'fsm_event_func_internal', 'fsm_q_buf_read',
     'timer_add_lite', 'timer_del_lite', 'timer_expire_lite', 'timer_expire_in_sch_lite',
 )

@@ -8,7 +8,7 @@ import re
 from secure_pcm_evidence import _row
 from pcm_observation_evidence import hci_timer_observation
 from pcm_session_evidence import pcm_boot_epoch
-from stack_audit import instructions
+from compiled_evidence import Functions,edge,literal
 from verify_evidence import verify
 from empty_update_evidence import rows
 
@@ -23,29 +23,7 @@ CLASS2='version generation class raw opcode submitted retired started create_fai
 
 def linked(assembly,symbols,version=1):
     """Exact FUNC boundaries/literals and direct edges, not a whole CFG proof."""
-    parsed=instructions(assembly)
-    def code(name,part=False):
-        matches=[]
-        for line in symbols.splitlines():
-            p=line.split()
-            if len(p)==4 and p[2] in ('T','t') and (p[3]==name or part and p[3].startswith(name+'.')):
-                matches.append((int(p[0],16),int(p[1],16),p[3]))
-        if len(matches)!=1:raise ValueError('missing/ambiguous security FUNC '+name)
-        start,size,label=matches[0]
-        body=[x for x in parsed if start<=x[0]<start+size]
-        if not size or not body:raise ValueError('empty security FUNC '+label)
-        return body
-    def edge(body,name):return any(op in ('jal','jal16','call','tail','j','j16') and
-        re.search(r'<'+re.escape(name)+r'>$' ,arg) for _,op,arg in body)
-    def literal(body,value,register=None):
-        for _,op,arg in body:
-            if op not in ('li','l.li'):continue
-            fields=arg.split(',')
-            if len(fields)!=2 or register and fields[0]!=register:continue
-            try:
-                if int(fields[1],0)==value:return True
-            except ValueError:pass
-        return False
+    code=Functions(assembly,symbols).code
     def timeout_comparison(body):
         if literal(body,0x1c03):return True
         # RV32 compiler can compare opcode+(-0x1c03)==0 instead of loading

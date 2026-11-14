@@ -1194,3 +1194,7 @@ REPLY2、boot QUERY4真实命令及timer安全退休，NEGATIVE/自然timeout未
 选定正常路径资源专项，不证明Controller未来producer/hash/旧事件fence或安全恢复。
 Hi3322完成/回收分层仍持续参考，位号/ABI/ISO计数和时基均未直接套用。原始194SHA
 及实际源约3s/无校准E2E边界见security-command-queue.txt；完整M0～M5仍ACTIVE。
+
+| 2026-11-15 reference → local evidence | WS63 implementation choice | Implementation | Coverage boundary |
+| --- | --- | --- | --- |
+| Hi3322 copied-message/task/free layering remains an engineering reference; actual12B envelope/cancel ABI comes from pinned WS6349-function audit | Share20 SM metadata tickets with internal type162, retire only after producer and consumer/cancel return; use native NULL handler to release both copy and envelope | ws63_native_security_queue.c, hci_event_evidence.py, AUTH-only SDK wrap | 547/548 models,976 tools; software candidate, no new hardware yet. No Hi3322 offset/timer copied, no Controller/future callback fence or secure recovery claim |

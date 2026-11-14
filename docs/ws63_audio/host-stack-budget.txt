@@ -1961,3 +1961,19 @@ all variation to the added class statistics or treat any sample as a full bound.
 See security-hci-peer-hardware-20261115-r1/summary.json for per-endpoint actual
 source intervals (~3s) and logs. No high-stereo5ms, exception/IRQ/ROM/key-failure
 stack upper bound or long-run memory/leak proof is added.
+
+2026-11-15 internal HCI event candidate1 (software, no hardware peak yet)
+-------------------------------------------------------------------
+Reuse the original20 security metadata tickets, unchanged sizeof(ticket) and
+native/PCM capacities. New event_stats40B; the retirement report reuses sq, so
+no second report snapshot. Matched secure320 component SRAM110979→111019B,
+RW110951→110991B; MEDIA184097→184137B, RW184069→184109B (+40 each). Selected
+OPEN2864/2880B unchanged. These are component input sums only, exclude vendor
+RAM/dynamic internal FSM nodes/EM/stacks/alignment; code/RO is separate.
+Own ELF frames: security_finish48, external SM post48, parent_auth_retired64
+unchanged; new internal gate32, shared claim48, native-NULL disposal0. Claim
+returns before native enqueue: do not add sequential calls as simultaneous.
+The extra control paths need explicit review with original queue/native32B
+consumer, allocator/ROM/context/IRQ costs; no whole-program peak bound.
+Evidence stack-hci-event-{secure320,media}-20261115-r1. 8KiB/7KiB engineering
+margin stays, not proof of all security/error/exception paths or long-run RAM.
