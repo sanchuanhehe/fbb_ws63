@@ -1,3 +1,18 @@
+2026-11-15 参数更新退休后正式交付见证（goal ACTIVE）
+范围契约16b2c50d继续：单对单无压缩PCM，不复制完整电话/耳机/Dongle；高stereo5ms/
+双向加密及低时延AUTO目标不变。b427新320B两角色794正式=消费、0补零、36/36尾帧；
+MEDIA G3051169正式=消费、26补零、16/16尾帧，原control全部FAIL，MEDIA phase另FAIL。
+源码/真实记录明确：poll入口时间可早于退休completed，历史新group正式callback又可
+早于退休；不能把它当作退休后继续交付。新隔离owner在commit/take+计数基线后清旧
+formal标志并保存barrier，等待随后真实任务callback，progress/readback后取新TCXO且
+重查原deadline。typed retirement1/prefix2校验顺序，不升级旧记录、放宽门槛或改变
+无线/缓存/r1/2ms/credit。原FAIL/初次未复现/实际red与所有原始数据保留。
+538/539双池ASan+UBSan模型与946工具通过；四受影响EMPTY/MEDIA SDK单列，默认
+其他固件不重复编译/不冒称本轮同源实板。详native-update-install.md与phase-retirement-
+software-20261115-r1。下一同配置EMPTY/MEDIA两角色，安全退休且新证据通过后继续
+STOP负面/恢复/正常参数/AUTO/发现历史。真实radio恢复→STOP、99.9%/校准E2E、
+安全恢复/普通SLE/第三方与长测仍未通过；下游HCI证据857facde仅静态，未解除保护。
+
 2026-11-15 恢复播放目标的实际timer选择（goal ACTIVE，硬件另验）
 78b基准复核：“ready但have0”未由当前正常入口发布，不再作为已证实故障。
 真实缺口是ready恢复目标落在旧静音tick间，旧query漏选更早目标；10/20ms实际

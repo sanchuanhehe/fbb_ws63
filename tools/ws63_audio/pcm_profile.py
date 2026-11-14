@@ -230,6 +230,10 @@ def campaign_profile(expected,peer_reset=False):
             b.get('iob_parameter_trace_version')==1 and not b.get('iob_parameter_runtime_exercise_version')
             for b in expected.values()))):
         raise ValueError('matching typed running media phase experiment requires formal timed PCM/labels/source/retired trace')
+    retirement=[b.get('iob_media_retirement_version',0) for b in expected.values()]
+    if (any(type(v) is not int or v not in (0,1) for v in retirement) or len(set(retirement))!=1 or
+        retirement[0] and not media_update[0]):
+        raise ValueError('matching typed post-retirement media witness requires running media phase experiment')
     peer_session=[b.get('peer_session_version',0) for b in expected.values()]
     peer_format=dict(sample_rate_hz=16000,interval_us=10000,sdu_bytes=320,bits=16,channels=1,signed_samples=1,little_endian=1)
     if (len(peer_session)!=2 or any(type(v) is not int or v not in (0,1) for v in peer_session) or

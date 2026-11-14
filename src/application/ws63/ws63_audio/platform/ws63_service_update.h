@@ -18,7 +18,7 @@ typedef struct {
 #ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
     ws63_native_tx_prefix tx_prefix;
     ws63_native_rx_prefix rx_prefix;
-    uint64_t formal_group,formal_us,native_next,native_tx;
+    uint64_t formal_group,formal_us,native_next,native_tx,barrier_us;
     uint32_t source_generation,media_epoch,tx_before,tx_after,rx_before,rx_after;
 #endif
 } ws63_service_update_record;

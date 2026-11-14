@@ -18,15 +18,57 @@ static void media_frontend_setup(void)
     service.stream_generation=21;service.rx_epoch=1;service.rx.timed=1;
     service.timing.tx_accepted=service.rx.stats.delivered=5;
 }
-static void media_frontend_frame(void)
+static void media_frontend_group(uint64_t group)
 {
-    ws63_service_update_record *v=&service.update.record[service.update.used-1u];
-    audio_periodic_slot *p=&service.rx.slots[0];p->group=v->origin;p->active=0;service.rx.busy=1;
+    audio_periodic_slot *p=&service.rx.slots[0];p->group=group;p->active=0;service.rx.busy=1;
     audio_rx_info info={.sequence=(uint16_t)p->group,.length=320,.status=AUDIO_RX_VALID};
     /* Controlled completed-consumer boundary; real callback routing has its
      * independent actual service model and final firmware link audit. */
     ws63_service_update_delivered(&service,(audio_stream_handle){21,2},p->bytes,&info);
     service.rx.busy=0;++service.timing.tx_accepted;++service.rx.stats.delivered;
+}
+static void media_frontend_frame(void)
+{ media_frontend_group(service.update.record[service.update.used-1u].origin); }
+static void first_retired(void)
+{
+    frontend_setup(0);radio_read_delay=release_delay=0;
+    for(unsigned n=0;n<100 && !service.update.radio_wait;n++) {
+        assert(ws63_service_update_poll(&service,0)==AUDIO_OK);
+        if(m.core.sent && !m.core.acked) {
+            assert(audio_iob_update_on_event(&m.core,9,7,m.core.sequence,AUDIO_UPDATE_TX_ACK,
+                m.core.tx_opcode,NULL,now,m.core.deadline_us)==AUDIO_OK);
+            m.select.control_acked=1;
+        }
+        if(published && !programmed.verified) {
+            media_frontend_group(programmed.last_old_group+1u);native_finish();
+        }
+    }
+    assert(service.update.used==1 && service.update.radio_wait && !service.update.formal_valid);
+    assert(ws63_service_update_quiet(&service) && !m.core.active && !m.core.finished);
+}
+static void retirement_boundaries(void)
+{
+    first_retired();ws63_service_update_record *v=&service.update.record[0];
+    assert(now==v->completed_us && now==v->barrier_us);
+    /* Same-us pre-barrier callbacks were discarded; a subsequent actual
+     * borrowed consumer at that same timestamp is accepted, without delaying
+     * the media or sliding either timeline. */
+    ++radio_valid;assert(ws63_service_update_poll(&service,0)==AUDIO_OK && service.update.radio_wait);
+    media_frontend_frame();assert(service.update.formal_us==v->barrier_us);
+    assert(ws63_service_update_poll(&service,0)==AUDIO_OK && !service.update.radio_wait);
+    assert(v->formal_us==v->barrier_us && v->radio_us==v->formal_us);
+    first_retired();media_frontend_frame();++radio_valid;
+    uint64_t deadline=service.update.deadline_us;
+    /* A read entered before the deadline but completed at it cannot publish
+     * continuation or roll a new two-second budget forward. */
+    radio_read_delay=deadline-now;
+    assert(ws63_service_update_poll(&service,0)==AUDIO_E_TIMEOUT);
+    assert(service.update.radio_wait && !service.update.done && !service.update.record[0].radio_us);
+    assert(service.update.deadline_us==deadline && service.needs_parent_close && ws63_service_update_quiet(&service));
+    first_retired();media_frontend_frame();++radio_valid;
+    now=v->completed_us-1u;
+    assert(ws63_service_update_poll(&service,0)==AUDIO_E_DATA && service.needs_parent_close);
+    assert(!service.update.record[0].radio_us && ws63_service_update_quiet(&service));
 }
 audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint16_t h,uint32_t g,
     const audio_iob_wire *w,unsigned first,uint64_t origin,uint32_t stream,uint32_t ticket,
@@ -49,6 +91,7 @@ int main(void)
 {
     media_test=1;old_tx_pending=old_rx_pending=later_copies=0;
     for(unsigned side=0;side<2;side++)frontend_normal(side);
+    retirement_boundaries();
     deferred_ingress();
     frontend_setup(0);assert(ws63_service_update_poll(&service,0)==AUDIO_OK && m.bound);
     for(unsigned n=0;n<30 && !m.core.armed;n++) {

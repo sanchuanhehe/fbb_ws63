@@ -47,6 +47,23 @@ class MediaUpdate(unittest.TestCase):
         self.assertFalse(a['pcm_acceptance']);self.assertFalse(a['auto_acceptance'])
         self.assertTrue(a['progress']['complete']);self.assertEqual(a['prefix'][1]['rx_epoch'],1)
 
+    def test_post_retirement_witness_is_versioned_and_not_backdated(self):
+        data,identity,wire=fixture(0)
+        data=re.sub(rb'(IOB_UPDATE_MEDIA_PREFIX )version=1',rb'\g<1>version=2',data)
+        data=data.replace(b'formal_us=1050 irq=',b'formal_us=1050 barrier_us=1000 irq=')
+        data=data.replace(b'formal_us=2050 irq=',b'formal_us=2050 barrier_us=2000 irq=')
+        def read(raw):return board(raw,identity,wire,sdu=320,reservation_us=5750,retirement_version=1)
+        self.assertTrue(read(data)['observation_pass'])
+        self.assertFalse(observe((data,identity,wire))['observation_pass'])
+        self.assertFalse(read(fixture(0)[0])['observation_pass'])
+        for old,new in [(b'barrier_us=1000',b'barrier_us=999'),
+                        (b'barrier_us=1000',b'barrier_us=1051'),
+                        (b'formal_us=1050',b'formal_us=999'),
+                        (b'formal_us=1050',b'formal_us=1101')]:
+            with self.subTest(old=old,new=new):self.assertFalse(read(data.replace(old,new,1))['observation_pass'])
+        self.assertTrue(read(data.replace(b'formal_us=1050',b'formal_us=1000',1))['observation_pass'])
+        with self.assertRaises(ValueError):board(data,identity,wire,sdu=320,reservation_us=5750,retirement_version=True)
+
     def test_no_empty_header_reinterpretation(self):
         data,identity,wire=retry_fixture(0,False,processed=True)
         self.assertFalse(observe((data,identity,wire))['observation_pass'])
@@ -80,6 +97,10 @@ class MediaUpdate(unittest.TestCase):
             iob_media_update_phase_version=1,iob_parameter_exchange_version=1,iob_parameter_runtime_owner_version=1,
             iob_parameter_trace_version=1)
         self.assertEqual(campaign_profile({'a':p,'b':dict(p)}),(10000,1440,False))
+        retirement=dict(p,iob_media_retirement_version=1)
+        self.assertEqual(campaign_profile({'a':retirement,'b':dict(retirement)}),(10000,1440,False))
+        for value in (True,0,2):
+            with self.assertRaises(ValueError):campaign_profile({'a':retirement,'b':dict(retirement,iob_media_retirement_version=value)})
         witness=dict(p,service_channel_selected_parent_version=1,service_channel_first_parent_version=1,
             service_channel_map_binding_version=1,service_channel_live_map_version=1)
         self.assertEqual(campaign_profile({'a':witness,'b':dict(witness)}),(10000,1440,False))

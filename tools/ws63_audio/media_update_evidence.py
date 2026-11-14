@@ -32,14 +32,16 @@ def selected_uart(path,serial,expected):
     return campaign_boot_epoch(path/(serial+'.uart.bin'),path/'campaign.json',expected['node']-1)
 
 
-def board(data,identity,open_wire,*,sdu,reservation_us):
+def board(data,identity,open_wire,*,sdu,reservation_us,retirement_version=0):
+    if type(retirement_version) is not int or retirement_version not in (0,1):
+        raise ValueError('typed post-retirement witness version required')
     result=common_board(data,identity,open_wire,media=True,sdu=sdu,reservation_us=reservation_us)
     checks=result['checks'];checks['media_prefix_and_supply']=False
     try:
-        p=rows(data,'IOB_UPDATE_MEDIA_PREFIX',PREFIX);result['prefix']=p
+        p=rows(data,'IOB_UPDATE_MEDIA_PREFIX',PREFIX+(['barrier_us'] if retirement_version else []));result['prefix']=p
         checks['media_prefix_and_supply']=(len(p)==2 and [x['index'] for x in p]==[0,1] and
             len({x['generation'] for x in p})==len({x['rx_epoch'] for x in p})==len({x['cookie'] for x in p})==1 and
-            all(x['version']==1 and x['irq']==0 and 0<x['generation']<2**32 and 0<x['cookie']<2**32 and
+            all(x['version']==(2 if retirement_version else 1) and x['irq']==0 and 0<x['generation']<2**32 and 0<x['cookie']<2**32 and
                 0<x['rx_epoch']==q['rx_epoch']<2**32 and x['through']==n['last_old'] and
                 x['through']<x['wire']<2**39 and x['native_next']==x['native_tx']==x['wire']+1 and
                 x['old_queued']==x['old_inflight']==x['old_done']==x['rx_old']==0 and x['old_collected']==1 and
@@ -48,8 +50,14 @@ def board(data,identity,open_wire,*,sdu,reservation_us):
                 0<=x['tx_before']<x['tx_after']<2**32 and 0<=x['rx_before']<x['rx_after']<2**32 and
                 q['origin']<=x['formal_group']<2**39 and 0<n['programmed_us']<=x['formal_us']<=q['radio_us']
                 for x,q,n in zip(p,result['applied'],result['native'])))
+        if retirement_version:
+            checks['post_retirement_formal_witness']=(len(p)==2 and all(
+                0<q['completed_us']<=x['barrier_us']<=x['formal_us']<=q['radio_us']<2**64
+                for x,q in zip(p,result['applied'])))
     except (ValueError,KeyError,TypeError) as error:result['media_error']=str(error)
-    result['observation_pass']=bool(result['observation_pass'] and checks['media_prefix_and_supply'])
+    result['retirement_version']=retirement_version
+    result['observation_pass']=bool(result['observation_pass'] and checks['media_prefix_and_supply'] and
+        (not retirement_version or checks.get('post_retirement_formal_witness',False)))
     result['pcm_acceptance']=result['auto_acceptance']=False
     return result
 
@@ -69,6 +77,11 @@ def campaign(path):
             type(expected.get('service_channel_selected_parent_version',0)) is not int or
             expected.get('service_channel_selected_parent_version',0)!=version):
             raise ValueError('typed matching selected-parent witness version required')
+        retirement=m.get('iob_media_retirement_version',0)
+        if (type(retirement) is not int or retirement not in (0,1) or
+            type(expected.get('iob_media_retirement_version',0)) is not int or
+            expected.get('iob_media_retirement_version',0)!=retirement):
+            raise ValueError('typed matching post-retirement media witness version required')
         linked((build/'linked.asm').read_text(),media=True,selected_parent=bool(version))
         data,proof=selected_uart(path,serial,expected);selection[serial]=proof
         if (proof['uart_sha256']!=maps['inputs'][serial]['raw_sha256'] or
@@ -76,7 +89,7 @@ def campaign(path):
         identity=maps['boards'][serial]['header'];plan=maps['boards'][serial]['plan']
         opened=re.findall(rb'SERVICE_CHANNEL_READY [^\r\n]* wire=([0-9a-f]{112}) map=',data)
         if not identity or not plan or len(opened)!=1:raise ValueError('actual owner/plan and unique OPEN required')
-        boards[serial]=board(data,identity,opened[0].decode(),sdu=selected(m)[1],reservation_us=plan['reservation'])
+        boards[serial]=board(data,identity,opened[0].decode(),sdu=selected(m)[1],reservation_us=plan['reservation'],retirement_version=retirement)
     paired=pair(boards)
     return dict(scope=__doc__,source=str(path.resolve()),inputs=maps['inputs'],boards=boards,
         selection=selection,original_control_pass=maps['original_control_pass'],initial_live_map=maps['pair']['observation_pass'],

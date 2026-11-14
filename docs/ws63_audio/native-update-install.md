@@ -1537,3 +1537,40 @@ artifacts/ws63-audio/selected-parent-hardware-review-20261115-r1/summary.json/in
 STOP观测版本3，旧FAIL不改。538/539模型、940工具、9SDK软件通过；144B元数据，
 无PCM队列/credit/时隙变化，尚无新实板。精确定义、各分账和复现命令见
 [rx-custody.md](rx-custody.md)，不以该软件小里程碑关闭goal或放宽任何M0～M5要求。
+
+
+## 2026-11-15 退休后继续交付的见证边界（goal ACTIVE）
+
+b427d434 的新轮 MEDIA G305/T301 保留原 control/phase FAIL；不继续盲跑相反角色。
+`control-rebuffer-wake-media-g305-20261115-r1/update-independent-r1.json` 中 G 第二笔
+completed_us=4206482，radio_us=4205424（倒退1058us）；formal_us=4204076。
+第一笔 G 和第一笔 T 的 formal 也早于 completed。实际安装/readback/map/旧前缀退休
+和STOP尾帧专项通过不能代替“退休后正式回调”的证据。源码直接机制：poll入口的
+now 被用于较晚的 radio_us；update_finished 未清除已有 formal_valid，新group的
+历史回调可通过origin检查。这不证明RF或原生安装失败，也不能删掉原时序检查。
+三轮原始证据及独立计数封存 rebuffer-wake-hardware-20261115-r1/index.json（144项）；
+selected320两角色794正式=消费、0补零、36/36尾帧；MEDIA1169正式=消费、26补零、
+16/16尾帧，均原control FAIL。源各约1s/3s，45s只是观察窗；非质量/校准E2E或
+真实radio恢复→STOP验收。MEDIA G301未执行；不得写成两角色新phase通过。
+
+修复只影响默认关闭的EMPTY/MEDIA phase试验owner：progress/readback后重读TCXO，
+重查原绝对deadline，禁止入口时间倒记；超时不延长。MEDIA在commit/take及native
+valid baseline后清除旧formal标志，记录barrier_us。必须等随后真实任务消费者返回、
+代次/epoch一致且完整group>=新origin，才发表continuation。清标志还区分同1us内的
+先后调用，不能只比较时间。tx_after/rx_after仍是退休时快照，不改称新callback时刻。
+不改标准0x25/26、PCM内容、播放轴、r1/2ms、缓存、credit或无线几何，也不增加队列。
+
+新构建/捕获显式 iob_media_retirement_version=1，MEDIA_PREFIX version=2增加
+barrier_us；要求 completed<=barrier<=formal<=radio、原valid增长/holds0/实际readback/
+map/前缀/双边wire条件同时成立。旧version0观察器路径及旧FAIL保留，不给旧firmware
+补新字段或追认“退休后交付”。未知版本、bool伪整数、双端版本不同或记录缺失拒绝。
+
+模型分别覆盖退休前真实借用slot返回、新回调前必须等待、同us先后、progress内部耗时、
+过期readback不能续预算、时钟倒退、两角色/两笔更新和原取消路径。原时序模型不能
+复现的第一尝试（538通过）同样保留，不冒充red；新clock-red EMPTY真实owner失败
+于radio_us>=completed_us，新stale-red MEDIA失败于旧见证仍有效。所有均为native/
+consumer边界受控的主机模型，不是硬件协商。软件目录 phase-retirement-software-
+20261115-r1将列出最终模型、四个受影响SDK、栈/静态内存及原始开发失败。
+当前安全重连还缺下游HCI/Controller/internal event完整producer fence，见
+security-command-queue.txt；不解除secure+recovery保护。全参数/AUTO、M0～M5、
+高stereo5ms/校准低时延、安全负例/普通SLE/发现历史/长测均继续未完成。

@@ -1364,6 +1364,8 @@ def main():
         raise RuntimeError('linked empty ISO installation experiment mismatch')
     if (b'IOB_UPDATE_MEDIA version=1 ' in raw.read_bytes())!=a.iob_media_update:
         raise RuntimeError('linked running PCM phase experiment mismatch')
+    if (b'IOB_UPDATE_MEDIA_PREFIX version=2 ' in raw.read_bytes())!=a.iob_media_update:
+        raise RuntimeError('linked post-retirement media witness revision mismatch')
     if (b'ZERO_SCOPE version=1 ' in raw.read_bytes())!=(a.pcm_zero_trace or a.pcm_default_zero_trace):
         raise RuntimeError('linked zero trace selection mismatch')
     if (b'ZERO_DEFAULT_SCOPE version=1 ' in raw.read_bytes())!=a.pcm_default_zero_trace:
@@ -1757,6 +1759,7 @@ def main():
         'iob_parameter_exchange_version':1 if a.iob_parameters else 0,
         'iob_update_empty_phase_version':int(a.iob_update_empty),
         'iob_media_update_phase_version':int(a.iob_media_update),
+        'iob_media_retirement_version':int(a.iob_media_update),
         'iob_parameter_runtime_owner_version':1 if a.iob_parameters else 0,
         'iob_parameter_runtime_exercise_version':1 if a.iob_runtime_exercise else 0,
         'pcm_zero_trace_version':2 if a.pcm_default_zero_trace else int(a.pcm_zero_trace),

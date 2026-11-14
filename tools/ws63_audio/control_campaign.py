@@ -196,6 +196,7 @@ def main():
                       'iob_parameter_exchange_version':m.get('iob_parameter_exchange_version',0),
                       'iob_update_empty_phase_version':m.get('iob_update_empty_phase_version',0),
                       'iob_media_update_phase_version':m.get('iob_media_update_phase_version',0),
+                      'iob_media_retirement_version':m.get('iob_media_retirement_version',0),
                       'iob_parameter_runtime_owner_version':m.get('iob_parameter_runtime_owner_version',0),
                       'iob_parameter_runtime_exercise_version':m.get('iob_parameter_runtime_exercise_version',0),
                       'iob_diagnostic_phase_version':m.get('iob_diagnostic_phase_version',0),

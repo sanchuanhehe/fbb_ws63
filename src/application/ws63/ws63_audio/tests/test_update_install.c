@@ -31,6 +31,7 @@ static void *program_user;
 static unsigned media_test,old_tx_pending,old_rx_pending,later_copies;
 #endif
 static uint64_t now=1000000,rx_base;
+static uint64_t release_delay;
 static uint32_t epoch,rx_sequence,schedule_sequence;
 static unsigned role,irq,rx_held,tx_held,schedule_held,published,queue_pending,native_destroyed,end_seen,close_calls,program_calls,guard_calls[2];
 static unsigned resource_bad,map_bad,translate_bad,guard_mutation,prefix_boundary;
@@ -207,7 +208,7 @@ audio_result ws63_native_iob_schedule_release(const ws63_iob_schedule_lease *t)
 {
     assert(schedule_held && t->sequence==schedule_sequence);
     if(published && (!programmed.verified || programmed.fault) && !(native_destroyed && end_seen))return AUDIO_E_BUSY;
-    schedule_held=0;return AUDIO_OK;
+    schedule_held=0;now+=release_delay;return AUDIO_OK;
 }
 audio_result ws63_native_channel_close(ws63_native_channel *c,uint32_t e,uint8_t reason,int signal)
 { assert(c==&channel && e==7 && reason==0x13 && signal==1);close_calls++;c->stop_requested=1;return AUDIO_OK; }
@@ -259,7 +260,7 @@ static void setup(unsigned side,uint64_t next)
     cursor_races=cursor_damage=0;cursor_kind=0x120;
 #endif
     epoch=rx_sequence=schedule_sequence=0;rx_held=tx_held=schedule_held=published=queue_pending=native_destroyed=end_seen=close_calls=program_calls=0;
-    resource_bad=map_bad=translate_bad=guard_mutation=prefix_boundary=0;blocked_step=-1;memset(guard_calls,0,sizeof(guard_calls));
+    resource_bad=map_bad=translate_bad=guard_mutation=prefix_boundary=0;release_delay=0;blocked_step=-1;memset(guard_calls,0,sizeof(guard_calls));
     channel=(ws63_native_channel){.state=WS63_CHANNEL_LINK_READY,.task=15,.generation=9,.epoch=7,.acb=1,.handle=4,.owned=1,.wire=original()};
     channel.build.map_installation=3;channel.plan.config=(ws63_native_iob_config){.generation=9,.group_ticks=80,.reservation_ticks=(uint16_t)(side?50:46),
         .first_offset_ticks=23,.event_ticks=46,.role=(uint8_t)side,.parent_acb=1};
@@ -485,13 +486,22 @@ int main(void)
 }
 #else
 static uint32_t radio_valid;
+static uint64_t radio_read_delay;
+static unsigned radio_read_pulse;
 static ws63_llcp_delivery delivery;
 static unsigned delivery_reads,prints;
 int osal_printk(const char *format,...){(void)format;++prints;return 0;}
 audio_result ws63_native_llcp_delivery(uint16_t acb,uint32_t generation,ws63_llcp_delivery *out)
 { assert(acb==1 && generation==9 && !irq);++delivery_reads;*out=delivery;return AUDIO_OK; }
 audio_result ws63_native_iob_rx_phase_read(uint16_t h,uint32_t g,ws63_iob_rx_phase_stats *out,unsigned index,ws63_iob_rx_phase *row)
-{ assert(h==4 && g==9 && !index && !row && !irq);*out=(ws63_iob_rx_phase_stats){.generation=9,.descriptors=radio_valid};return AUDIO_OK; }
+{
+    assert(h==4 && g==9 && !index && !row && !irq);
+    /* Wall time can advance inside real progress/readback work, not only
+     * between polls. A function-entry timestamp is not a later receipt. */
+    now+=radio_read_delay;
+    if(radio_read_pulse && service.update.radio_wait)++radio_valid;
+    *out=(ws63_iob_rx_phase_stats){.generation=9,.descriptors=radio_valid};return AUDIO_OK;
+}
 /* Transport/public parameter boundaries are MODELS. The real label and native
  * ACK producer-token modules have separate tests; these do not claim RF. */
 audio_result ws63_service_channel_parameters_request(ws63_service_channel *s,uint32_t g,uint32_t e,const audio_iob_wire *w,uint32_t *seq)
@@ -517,6 +527,7 @@ audio_result ws63_native_iob_update_control_event(ws63_native_iob_update *sel,au
 #ifdef WS63_TEST_MEDIA_FRONTEND
 static void media_frontend_setup(void);
 static void media_frontend_frame(void);
+static void media_frontend_group(uint64_t group);
 #endif
 static void frontend_setup(unsigned side)
 {
@@ -524,7 +535,8 @@ static void frontend_setup(unsigned side)
     service_owner=(audio_as_owner){.generation=9,.active=1,.associated=3};
     service.owner=&service_owner;service.generation=9;service.acb=1;service.role=(uint8_t)side;
     service.bound=service.ready=service.tx_open=service.rx.initialized=1;service.task=15;service.wire=original();
-    label_owner.labels[5].valid=0;radio_valid=10;delivery_reads=prints=0;
+    label_owner.labels[5].valid=0;radio_valid=10;radio_read_delay=1058;release_delay=1058;
+    radio_read_pulse=1;delivery_reads=prints=0;
     delivery=(ws63_llcp_delivery){.token.generation=9};
 #ifdef WS63_TEST_MEDIA_FRONTEND
     media_frontend_setup();
@@ -541,6 +553,9 @@ static void incoming(uint16_t op,unsigned tag,int phase)
 static void frontend_normal(unsigned side)
 {
     frontend_setup(side);
+#ifdef WS63_TEST_MEDIA_FRONTEND
+    unsigned witnesses=0;
+#endif
     assert(ws63_service_update_poll(&service,0)==AUDIO_OK && m.bound);
     for(unsigned steps=0;steps<150 && !service.update.done;steps++) {
         ++now;
@@ -553,9 +568,24 @@ static void frontend_normal(unsigned side)
             m.select.control_acked=1;
         }
         if(side && m.core.sent && m.core.tx_opcode==0x25 && !m.core.received)incoming(0x26,m.core.tag,-1);
-        if(published && !programmed.verified && !programmed.fault)native_finish();
+        if(published && !programmed.verified && !programmed.fault) {
+#ifdef WS63_TEST_MEDIA_FRONTEND
+            /* A genuine new-group consumer may return BEFORE old-prefix and
+             * control retirement. It cannot witness later continuation. */
+            media_frontend_group(programmed.last_old_group+1u);
+#endif
+            native_finish();
+        }
         if(service.update.radio_wait) {
 #ifdef WS63_TEST_MEDIA_FRONTEND
+            if(witnesses<service.update.used) {
+                uint64_t deadline=service.update.deadline_us;
+                ++radio_valid;
+                assert(ws63_service_update_poll(&service,0)==AUDIO_OK);
+                assert(service.update.radio_wait && !service.update.done && !service.update.formal_valid);
+                assert(service.update.deadline_us==deadline); /* no timeout sliding */
+                ++witnesses;
+            }
             media_frontend_frame();
 #endif
             ++radio_valid;
@@ -568,6 +598,9 @@ static void frontend_normal(unsigned side)
     for(unsigned i=0;i<2;i++) {
         const ws63_service_update_record *v=&service.update.record[i];audio_iob_wire a,b,ind;
         assert(v->result.applied && !v->result.result && v->valid_after>v->valid_before && v->radio_us>=v->completed_us);
+#ifdef WS63_TEST_MEDIA_FRONTEND
+        assert(v->completed_us<=v->barrier_us && v->barrier_us<=v->formal_us && v->formal_us<=v->radio_us);
+#endif
         assert(audio_iob_wire_decode(0x22,v->old_wire,56,&a)==AUDIO_OK && audio_iob_wire_decode(0x22,v->new_wire,56,&b)==AUDIO_OK);
         assert(audio_iob_wire_decode(0x26,v->indication,9,&ind)==AUDIO_OK && ind.update_offset==(i?79u:81u));
         assert(a.group_interval==80 && b.group_interval==80 && a.first_sdu==b.first_sdu && a.instant!=b.instant);

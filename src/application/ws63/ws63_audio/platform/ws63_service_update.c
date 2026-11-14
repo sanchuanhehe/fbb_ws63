@@ -92,6 +92,14 @@ static audio_result update_finished(ws63_service_channel *s)
     if(v->result.result!=AUDIO_OK || !v->result.applied || v->result.needs_parent_close)
         return update_bad(s,v->result.result?v->result.result:AUDIO_E_STATE);
     r=update_radio_read(s,&v->valid_before);if(r!=AUDIO_OK)return update_bad(s,r);
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+    /* One Host owner, after commit/take and the valid-counter baseline. A
+     * previously returned new-group consumer is not post-retirement proof.
+     * Clearing validity also disambiguates callbacks in the same TCXO us. */
+    u->formal_valid=0;v->barrier_us=uapi_tcxo_get_us();
+    if(v->barrier_us<v->completed_us || v->barrier_us>UINT64_MAX-2000000u)
+        return update_bad(s,AUDIO_E_DATA);
+#endif
     u->radio_wait=1;return AUDIO_OK;
 }
 static audio_result update_progress(ws63_service_channel *s,int cancelling)
@@ -166,14 +174,24 @@ audio_result ws63_service_update_poll(ws63_service_channel *s,int cancelling)
         u->deferred.valid=0;
     }
     audio_result r=update_progress(s,0);if(r!=AUDIO_OK)return r;
+    /* Progress can complete much later than this poll's entry (including
+     * preemption). Never backdate a later receipt or extend an expired job. */
+    now=uapi_tcxo_get_us();
+    if(!now || now>UINT64_MAX-2000000u)return update_bad(s,AUDIO_E_DATA);
+    if(now>=u->deadline_us)return update_bad(s,AUDIO_E_TIMEOUT);
     if(m->core.active || m->core.finished)return AUDIO_OK;
     if(u->radio_wait) {
         ws63_service_update_record *v=&u->record[u->used-1u];uint32_t valid=0;
         r=update_radio_read(s,&valid);if(r!=AUDIO_OK)return update_bad(s,r);
+        now=uapi_tcxo_get_us();
+        if(!now || now>UINT64_MAX-2000000u)return update_bad(s,AUDIO_E_DATA);
+        if(now<v->completed_us)return update_bad(s,AUDIO_E_DATA);
+        if(now>=u->deadline_us)return update_bad(s,AUDIO_E_TIMEOUT);
         if(valid<=v->valid_before)return AUDIO_OK;
 #ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
         if(!u->formal_valid || u->formal_generation!=v->source_generation || u->formal_epoch!=v->media_epoch ||
-           u->formal_group<v->origin)return AUDIO_OK;
+           u->formal_group<v->origin || u->formal_us<v->barrier_us)return AUDIO_OK;
+        if(u->formal_us>now)return update_bad(s,AUDIO_E_DATA);
         v->formal_group=u->formal_group;v->formal_us=u->formal_us;
 #endif
         v->valid_after=valid;v->radio_us=now;u->radio_wait=0;
@@ -267,12 +285,12 @@ audio_result ws63_service_update_report(ws63_service_channel *s)
     for(unsigned i=0;i<u->used;i++) {
         const ws63_service_update_record *v=&u->record[i];const ws63_iob_period_status *n=&v->native;
 #ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
-        osal_printk("[AUDIOCTRL] IOB_UPDATE_MEDIA_PREFIX version=1 index=%u generation=%u rx_epoch=%u cookie=%u through=%llu wire=%llu native_next=%llu native_tx=%llu old_queued=%u old_inflight=%u old_done=%u old_collected=%u later_queued=%u later_inflight=%u later_done=%u rx_old=%u rx_later=%u tx_before=%u tx_after=%u rx_before=%u rx_after=%u formal_group=%llu formal_us=%llu irq=0\r\n",
+        osal_printk("[AUDIOCTRL] IOB_UPDATE_MEDIA_PREFIX version=2 index=%u generation=%u rx_epoch=%u cookie=%u through=%llu wire=%llu native_next=%llu native_tx=%llu old_queued=%u old_inflight=%u old_done=%u old_collected=%u later_queued=%u later_inflight=%u later_done=%u rx_old=%u rx_later=%u tx_before=%u tx_after=%u rx_before=%u rx_after=%u formal_group=%llu formal_us=%llu barrier_us=%llu irq=0\r\n",
             i,v->source_generation,v->media_epoch,v->rx_prefix.cookie,v->tx_prefix.through_wire_counter,
             v->tx_prefix.current_wire_counter,v->native_next,v->native_tx,v->tx_prefix.old_queued,v->tx_prefix.old_inflight,v->tx_prefix.old_done,
             v->tx_prefix.old_collected,v->tx_prefix.later_queued,v->tx_prefix.later_inflight,v->tx_prefix.later_done,
             v->rx_prefix.old_copies,v->rx_prefix.later_copies,v->tx_before,v->tx_after,v->rx_before,v->rx_after,
-            v->formal_group,v->formal_us);
+            v->formal_group,v->formal_us,v->barrier_us);
 #endif
         osal_printk("[AUDIOCTRL] IOB_UPDATE_APPLIED version=1 parent=%u epoch=%u role=%u index=%u sequence=%u tag=%u result=%d applied=%u parent_close=%u old_revision=%u new_revision=%u committed=%u origin=%llu rx_epoch=%u completed_us=%llu radio_us=%llu valid_before=%u valid_after=%u rx_held=%u tx_held=%u schedule_held=%u irq=0\r\n",
             s->generation,s->native.epoch,s->role,i,v->result.sequence,v->result.tag,v->result.result,v->result.applied,v->result.needs_parent_close,

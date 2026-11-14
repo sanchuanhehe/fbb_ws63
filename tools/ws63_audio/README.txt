@@ -5388,6 +5388,19 @@ clock, cache, thresholds, slots or credit. 536/537 host models and918 tools are
 software evidence only. Production START guard, IRQ/ROM/context stack and
 actual source duration, data integrity, retirement and recovery still need HIL.
 
+2026-11-15 post-retirement witness revision:
+New --iob-media-update builds/captures carry typed
+iob_media_retirement_version=1 and MEDIA_PREFIX version2/barrier_us. The owner
+discards pre-retirement formal witnesses (even if the group is already new),
+waits for a subsequent actual borrowed consumer, and timestamps the receipt
+after progress/readback. Original absolute timeouts remain. The read-only tool
+requires completed<=barrier<=formal<=radio plus every existing phase/map/prefix
+check. Legacy version0 inputs keep the old verdicts; they do not gain this new
+guarantee. Do not add a version field to old captures. Missing/mismatched/bool
+versions or missing records fail. No added PCM pool/task or changed payload,
+cache/r1/threshold/credit/radio geometry. See native-update-install.md and
+phase-retirement-software-20261115-r1 for red/green models/build evidence.
+
 
 2026-11-14 running-media reader correction / actual first pilot:
 media_update_evidence.py uses the same campaign_boot_epoch as map/resource/
