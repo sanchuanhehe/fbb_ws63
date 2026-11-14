@@ -27,6 +27,27 @@ typedef audio_result (*ws63_native_schedule_guard)(void *);
  * IRQ/task safe only under the caller's live environment ownership. Failure
  * leaves output unchanged. No physical timestamp/calibration guarantee. */
 audio_result ws63_native_schedule_read(void *environment,ws63_native_schedule_view *);
+/* Fixed diagnostic values from ORIGINAL reads, not a new read/clock bound.
+ * mismatch bits: environment,node,configuration,task,period,tick,duration8,
+ * duration12,event,fine,processed,pending,pending_event/period/tick/fine. */
+typedef struct {
+    uint32_t period,tick,duration8_us,duration12_us,pending_period,pending_tick;
+    uint16_t event,fine,processed_event,pending_event,pending_fine;
+    uint8_t pending;
+} ws63_schedule_cursor;
+typedef struct {
+    ws63_schedule_cursor expected,current;
+    uint32_t mismatch;
+    audio_result result;
+    uint8_t publication_stage,stage,seen;
+} ws63_schedule_attempt;
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+/* Same original publication/result; observer must be owned nonoverlapping
+ * storage. Not an application callback and does not grant retry permission. */
+audio_result ws63_native_schedule_future_observe(void *,const ws63_native_schedule_view *,
+    const ws63_native_schedule_request *,ws63_native_schedule_guard,void *,uint8_t *,ws63_schedule_attempt *);
+#endif
+
 /* Compare the exact previously observed primary task/config/cursor, reject
  * existing pending, require a future16-bit event and30-bit/125us target (1s
  * arithmetic horizon). Never enter native immediate/late/reschedule branches.

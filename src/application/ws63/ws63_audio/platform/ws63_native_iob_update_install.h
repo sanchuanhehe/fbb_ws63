@@ -27,6 +27,7 @@ typedef struct {
     ws63_iob_identity_receipt ended[2];
     ws63_parent_guard_trace parent[2]; /* last original guard call in each phase */
     ws63_open_map_status map_control;
+    ws63_period_attempt attempt;
     audio_result map_result;
     uint8_t map_observed;
     uint64_t armed_us;

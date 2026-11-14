@@ -5276,3 +5276,12 @@ stale, saturated, bypassed, held or unrestored records cannot qualify a positive
 v4 installation. Legacy v1-v3 logs retain their original semantics. Build tools
 only build this default-OFF EMPTY profile; device campaigns still flash/reset
 only via their explicit existing commands. Details: native-update-install.md.
+
+Empty-update PROGRESS v5 adds ATTEMPT plus expected/current CURSOR value rows
+from the original period/scheduler checks and reads. The same Python3/stdlib
+empty_update_evidence.py CAMPAIGN command emits read-only JSON; it does not
+flash/reset/write devices or grant retry permission. stage/seen/mismatch are
+internal versioned diagnostics, not vendor bits, RF outcomes or timing bounds.
+Positive v5 records must match the actual native installation; missing/stale
+rows fail completeness. Failure diagnostics never change the original trial
+verdict. Legacy v1-v4 retained. See native-update-install.md for stage/bit names.

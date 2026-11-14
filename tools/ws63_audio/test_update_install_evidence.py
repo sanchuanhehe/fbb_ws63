@@ -16,9 +16,15 @@ def fixture():
         'install_arm':['ws63_native_tx_drain_begin','ws63_native_iob_rx_drain_begin'],
         'install_readback':['install_progress'],
         'install_progress':['ws63_native_iob_schedule_claim','ws63_native_iob_schedule_refresh',
-            'ws63_native_iob_period_arm','ws63_native_iob_period_read','ws63_native_iob_update_checkpoint'],
+            'ws63_native_iob_period_arm_observe','ws63_native_iob_period_read','ws63_native_iob_update_checkpoint'],
         'ws63_native_llcp_update_guard_observe':{'lm_gle_acb_fsm_find_srv','ws63_native_llcp_event_map','ws63_native_llcp_first_map_check'},
         'install_publication_guard':['ws63_native_llcp_update_guard_observe','audio_radio_unproject','audio_iob_parent_measure'],
+        'ws63_native_iob_period_arm_observe':['period_arm_owned'],
+        'period_arm_owned':['schedule_publish_owned'],
+        'schedule_publish_owned':['ws63_native_schedule_future_observe'],
+        'ws63_native_schedule_future_observe':['future_owned'],
+        'future_owned':['__wrap_evt_sched_update_acl_param_with_instant'],
+        '__wrap_evt_sched_update_acl_param_with_instant':['evt_sched_update_acl_param_with_instant'],
         'ws63_native_iob_update_map_retire':['ws63_native_llcp_update_map_release'],
         'ws63_native_llcp_send_update_owned':['first_map_ready','fsm_send_msg'],
         'install_retired':['ws63_native_iob_update_map_retire','ws63_native_llcp_update_map_read','ws63_native_iob_schedule_release','ws63_native_iob_rx_drain_quiescent',
@@ -42,16 +48,18 @@ class UpdateLink(unittest.TestCase):
         self.assertFalse(x['hardware_execution']);self.assertFalse(x['full_acceptance'])
 
     def test_missing_or_wrong_function_edge_fails(self):
-        for old,new in [(' <ws63_native_iob_period_arm>',' <not_armed>'),
+        for old,new in [(' <ws63_native_iob_period_arm_observe>',' <not_armed>'),
             (' <ws63_native_llcp_delivery>',' <cached_delivery>'),
             (' <audio_sync_watch_event>',' <inactive_watch>'),
             (' <ws63_native_iob_sync_track>',' <unobserved_watch>'),
-            (' <ws63_native_iob_rx_epoch>',' <reset_without_epoch>')]:
+            (' <ws63_native_iob_rx_epoch>',' <reset_without_epoch>'),
+            (' <ws63_native_schedule_future_observe>',' <unobserved_future>'),
+            (' <evt_sched_update_acl_param_with_instant>',' <shadow_only>')]:
             with self.subTest(old=old),self.assertRaises(ValueError):linked(fixture().replace(old,new))
 
     def test_data_and_decoy_do_not_count(self):
-        x=fixture().replace('jal ra,9999 <ws63_native_iob_period_arm>', '.word 9999 <ws63_native_iob_period_arm>')
-        x+='0000ffff <decoy>:\n ffff: 123456ef jal ra,9999 <ws63_native_iob_period_arm>\n'
+        x=fixture().replace('jal ra,9999 <ws63_native_iob_period_arm_observe>', '.word 9999 <ws63_native_iob_period_arm_observe>')
+        x+='0000ffff <decoy>:\n ffff: 123456ef jal ra,9999 <ws63_native_iob_period_arm_observe>\n'
         with self.assertRaises(ValueError):linked(x)
 
     def test_duplicate_function_is_ambiguous(self):

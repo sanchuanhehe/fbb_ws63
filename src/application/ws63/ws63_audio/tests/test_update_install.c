@@ -155,6 +155,16 @@ audio_result ws63_native_iob_period_arm(const ws63_iob_schedule_lease *t,const w
     programmed=(ws63_iob_period_status){.generation=9,.installation=3,.sequence=t->sequence,.handle=4,.published=1,
         .last_old_group=last,.old_period=80,.new_period=80,.local_tick=r->tick,.event=r->event,.fine=r->fine};return AUDIO_OK;
 }
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+audio_result ws63_native_iob_period_arm_observe(const ws63_iob_schedule_lease *t,const ws63_native_schedule_view *v,
+    const ws63_native_schedule_request *r,uint64_t last,ws63_iob_period_guard guard,void *user,uint8_t *retained,
+    ws63_period_attempt *trace)
+{
+    memset(trace,0,sizeof(*trace));trace->observed=1;trace->last_old_group=last;trace->request=*r;
+    audio_result result=ws63_native_iob_period_arm(t,v,r,last,guard,user,retained);
+    trace->result=result;trace->retained=*retained;trace->stage=(uint8_t)(result==AUDIO_OK?10:9);return result;
+}
+#endif
 audio_result ws63_native_iob_period_read(const ws63_iob_schedule_lease *t,ws63_iob_period_status *p)
 { assert(t->sequence==schedule_sequence && published);*p=programmed;return AUDIO_OK; }
 audio_result ws63_native_iob_schedule_release(const ws63_iob_schedule_lease *t)

@@ -18,6 +18,8 @@ NATIVE='version index handle installation lease last_old event tick fine old_per
 WIRE='version index label old new indication irq'.split()
 PROGRESS='version index sequence armed_us native_checkpoint guard0 result0 guard1 result1 saturated irq'.split()
 ARBITER='version index sequence observed result parent scope procedure serial held ended deferred restores fault started_us deadline_us released_us queued_held saturated irq'.split()
+ATTEMPT='version index sequence observed stage result retained groups last_old request_period request_tick request_event request_fine publication future future_result mismatch seen irq'.split()
+CURSOR='version index sequence side period tick duration8 duration12 event fine processed pending pending_period pending_tick pending_event pending_fine irq'.split()
 END='version index sequence phase parent installation lease next event normal captured_us irq'.split()
 PARENT='version index sequence phase observed step result sampled_us parent acb head effective tail tail_effective approved settled truncated first_head first_revision first_effective selected selected_effective local fine span remote remote_fine ref connection_fsm map_fsm expected selected_map irq'.split()
 WAIT='version index sequence step first_us last_us calls busy result irq'.split()
@@ -45,16 +47,16 @@ def progress(data):
     first/last span wall time across retries, not CPU cost or a clock bound.
     This diagnostic does not change the original installation verdict.
     """
-    out=dict(available=b'[AUDIOCTRL] IOB_UPDATE_PROGRESS ' in data or b'[AUDIOCTRL] IOB_UPDATE_WAIT ' in data or b'[AUDIOCTRL] IOB_UPDATE_PARENT ' in data or b'[AUDIOCTRL] IOB_UPDATE_END ' in data or b'[AUDIOCTRL] IOB_UPDATE_MAP_ARBITER ' in data,
+    out=dict(available=b'[AUDIOCTRL] IOB_UPDATE_PROGRESS ' in data or b'[AUDIOCTRL] IOB_UPDATE_WAIT ' in data or b'[AUDIOCTRL] IOB_UPDATE_PARENT ' in data or b'[AUDIOCTRL] IOB_UPDATE_END ' in data or b'[AUDIOCTRL] IOB_UPDATE_MAP_ARBITER ' in data or b'[AUDIOCTRL] IOB_UPDATE_ATTEMPT ' in data or b'[AUDIOCTRL] IOB_UPDATE_CURSOR ' in data,
              complete=False,scope='local Host waits and native checkpoints only')
     try:
-        p=rows(data,'IOB_UPDATE_PROGRESS',PROGRESS);w=rows(data,'IOB_UPDATE_WAIT',WAIT);parents=rows(data,'IOB_UPDATE_PARENT',PARENT,('expected','selected_map'));ends=rows(data,'IOB_UPDATE_END',END);arbiters=rows(data,'IOB_UPDATE_MAP_ARBITER',ARBITER)
-        out.update(available=bool(p or w or parents or ends or arbiters),records=p,waits=w,parent=parents,ended=ends,arbiters=arbiters)
-        if not p and not w and not parents and not ends and not arbiters:return out
+        p=rows(data,'IOB_UPDATE_PROGRESS',PROGRESS);w=rows(data,'IOB_UPDATE_WAIT',WAIT);parents=rows(data,'IOB_UPDATE_PARENT',PARENT,('expected','selected_map'));ends=rows(data,'IOB_UPDATE_END',END);arbiters=rows(data,'IOB_UPDATE_MAP_ARBITER',ARBITER);attempts=rows(data,'IOB_UPDATE_ATTEMPT',ATTEMPT);cursors=rows(data,'IOB_UPDATE_CURSOR',CURSOR)
+        out.update(available=bool(p or w or parents or ends or arbiters or attempts or cursors),records=p,waits=w,parent=parents,ended=ends,arbiters=arbiters,attempts=attempts,cursors=cursors)
+        if not p and not w and not parents and not ends and not arbiters and not attempts and not cursors:return out
         if not 1<=len(p)<=2 or [v['index'] for v in p]!=list(range(len(p))):return out
         if len(w)!=10*len(p):return out
         for q in p:
-            if not(q['version'] in (1,2,3,4) and q['irq']==q['saturated']==0 and q['sequence']>0 and
+            if not(q['version'] in (1,2,3,4,5) and q['irq']==q['saturated']==0 and q['sequence']>0 and
                    0<=q['native_checkpoint']<=15 and 0<=q['guard0']<=6 and 0<=q['guard1']<=6):return out
             group=[v for v in w if v['index']==q['index']]
             if [v['step'] for v in group]!=list(range(10)):return out
@@ -97,7 +99,7 @@ def progress(data):
                     if not(v['parent']>0 and v['installation']>0 and v['lease']>0 and 0<v['next']<2**64 and
                            v['event']==(v['next']-1)&65535 and q['armed_us']<=v['captured_us']<2**64):return out
                 else:return out
-        arbiters_expected=[q for q in p if q['version']==4]
+        arbiters_expected=[q for q in p if q['version']>=4]
         if len(arbiters)!=len(arbiters_expected):return out
         for q,v in zip(arbiters_expected,arbiters):
             if v['version']!=1 or v['irq'] or v['index']!=q['index'] or v['sequence']!=q['sequence'] or v['saturated']:return out
@@ -106,6 +108,25 @@ def progress(data):
             elif v['observed']==1:
                 if v['result'] or not(v['parent']>0 and v['scope']>0 and v['procedure']>0 and v['serial']>0):return out
                 if v['held'] not in (0,1) or v['ended'] not in (0,1,2) or not(0<=v['deferred']<2**32 and 0<=v['restores']<=1):return out
+            else:return out
+        observed=[q for q in p if q['version']>=5]
+        if len(attempts)!=len(observed) or len(cursors)!=2*len(observed):return out
+        for q,v in zip(observed,attempts):
+            if v['version']!=1 or v['irq'] or v['index']!=q['index'] or v['sequence']!=q['sequence']:return out
+            group=[c for c in cursors if c['index']==q['index']]
+            if [c['side'] for c in group]!=[0,1]:return out
+            for c in group:
+                if c['version']!=1 or c['irq'] or c['sequence']!=q['sequence'] or c['pending'] not in (0,1):return out
+                if not(0<=c['tick']<=MASK and 0<=c['event']<65536 and 0<=c['processed']<65536 and 0<=c['fine']<125):return out
+                if c['pending'] and not(0<c['pending_period']<=65535 and 0<=c['pending_tick']<=MASK and 0<=c['pending_event']<65536 and (0<=c['pending_fine']<125 or c['pending_fine']==65535)):return out
+            if v['observed']==0:
+                if any(v[k] for k in ATTEMPT if k not in ('version','index','sequence')):return out
+                if any(c[k] for c in group for k in CURSOR if k not in ('version','index','sequence','side')):return out
+            elif v['observed']==1:
+                if not(1<=v['stage']<=10 and v['retained'] in (0,1) and 0<=v['publication']<=7 and
+                       0<=v['future']<=14 and 0<=v['mismatch']<65536 and 0<=v['seen']<=7 and
+                       0<=v['request_tick']<2**32 and 0<=v['request_fine']<65536 and 0<=v['request_event']<65536):return out
+                if not v['future'] and (v['seen'] or v['mismatch']):return out
             else:return out
         out['complete']=True
     except (ValueError,TypeError,UnicodeError) as error:out['error']=str(error)
@@ -204,6 +225,18 @@ def board(data,identity,open_wire):
                         arb['restores']==int(arb['deferred']>0) and
                         0<arb['started_us']<=v['programmed_us']<=ended[1]['captured_us']<=arb['released_us']<=q['completed_us'] and
                         arb['released_us']<arb['deadline_us'])
+        if d['available'] and d['complete']:
+            for z,q,v in zip(d['records'],a,n):
+                if z['version']<5 or not q['applied']:continue
+                at=[x for x in d['attempts'] if x['index']==q['index']][0]
+                before,after=[x for x in d['cursors'] if x['index']==q['index']]
+                d['complete'] &= (at['observed']==1 and at['stage']==10 and at['result']==0 and at['retained']==1 and
+                    at['publication']==7 and at['future']==14 and at['future_result']==0 and at['mismatch']==0 and at['seen']==7 and
+                    at['last_old']==v['last_old'] and at['groups']<=at['last_old'] and
+                    at['request_event']==v['event'] and at['request_tick']==v['tick'] and at['request_fine']==v['fine'] and at['request_period']==v['new_period'] and
+                    before['pending']==0 and after['pending']==1 and after['pending_event']==at['request_event'] and
+                    after['pending_tick']==at['request_tick'] and after['pending_fine']==at['request_fine'] and after['pending_period']==at['request_period'] and
+                    all(before[k]==after[k] for k in ('period','tick','duration8','duration12','event','fine','processed')))
         out['observation_pass']=out['installation_observation_pass'] and (not out['progress']['available'] or out['progress']['complete'])
     except (ValueError,KeyError,TypeError,UnicodeError) as error:out['error']=str(error)
     return out

@@ -1,3 +1,16 @@
+2026-11-14 原生发布前拒绝观测软件完成（goal ACTIVE，未改变失败策略）
+接续1b5a68a2第二笔STALE：EMPTY入口只给原period-arm/lease/scheduler比较及
+原native读回附加固定attempt/cursor值，分辨原首次/guard后比较，未新增硬件
+读取/时钟采样、重试或延长原期限。v5退休输出严格绑定原job及实际安装；旧
+v1～v4/原FAIL保留。527/528真实池ASan+UBSan模型、908工具、四SDK/355输入及
+5426文件SHA索引通过，软件证据publish-trace-software-20261114-r2。初轮真实
+ROM wrapper未纳入指令遍历使审计拒绝，已核对直接跳转并补严格链/反例，旧拒绝
+保留；组件未因该工具修正变化，不重复已通过同源主机模型。默认两ISO部署包/
+ALLOC布局同da64，完整ELF严格仍false。静态音频SRAM101774/RW101746B，比da64
++384B，非SRAM代码/只读166603B；OPEN所选2848B仍不是完整栈/IRQ/整机RAM/EM
+上界。下一先同源G301隔离判别，不能因观测时序扰动未复现就称STALE已修复。
+原高目标、STOP后续、实际全参数/流中PCM轴/AUTO、安全/恢复/发现历史/M5仍未完。
+
 2026-11-14 da64有限仲裁实板首轮终态（goal ACTIVE，整轮仍FAIL）
 G301/T305、同源EMPTY、45s观察且无PCM源：首笔G发起更新两端实际event33
 configured/verified/applied及map读回成功，period80、map revision2/effective44320/

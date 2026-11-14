@@ -1647,7 +1647,27 @@ static void period_model(const char *mode)
     if(!strcmp(mode,"wrong-event"))request.event=5;
     if(!strcmp(mode,"publish-error"))sync_result=2;
     if(!strcmp(mode,"publish-corrupt"))scheduler_corrupt=1;
-    audio_result armed=ws63_native_iob_period_arm(&period_token,&view,&request,3,period_check,&period_task,&retained);
+    audio_result armed;
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+    if(!strcmp(mode,"observer")) {
+        ws63_period_attempt attempt,canary;memset(&canary,0x63,sizeof(canary));attempt=canary;
+        assert(ws63_native_iob_period_arm_observe(&old,&view,&request,3,period_check,&period_task,&retained,&attempt)==AUDIO_E_STALE &&
+            !memcmp(&attempt,&canary,sizeof(attempt)) && !retained && !scheduler_publications);
+        ++request.event;
+        assert(ws63_native_iob_period_arm_observe(&period_token,&view,&request,3,period_check,&period_task,&retained,&attempt)==AUDIO_E_STALE &&
+            attempt.observed && attempt.stage==6 && attempt.result==AUDIO_E_STALE && !attempt.scheduler.stage && !retained && !scheduler_publications);
+        --request.event;
+        uint16_t processed=rd16(scheduler_config[period_task]+54);wr16(scheduler_config[period_task]+54,(uint16_t)(processed+1u));
+        assert(ws63_native_iob_period_arm_observe(&period_token,&view,&request,3,period_check,&period_task,&retained,&attempt)==AUDIO_E_STALE &&
+            attempt.stage==9 && attempt.scheduler.publication_stage==7 && attempt.scheduler.stage==3 &&
+            attempt.scheduler.mismatch==(1u<<10) && !attempt.retained && !retained && !scheduler_publications);
+        wr16(scheduler_config[period_task]+54,processed);
+        armed=ws63_native_iob_period_arm_observe(&period_token,&view,&request,3,period_check,&period_task,&retained,&attempt);
+        assert(armed==AUDIO_OK && attempt.stage==10 && attempt.retained && attempt.scheduler.stage==14 &&
+            attempt.scheduler.seen==7 && !attempt.scheduler.mismatch && attempt.completed_groups==1 && attempt.last_old_group==3);
+    } else
+#endif
+    armed=ws63_native_iob_period_arm(&period_token,&view,&request,3,period_check,&period_task,&retained);
     if(!strcmp(mode,"noop") || !strcmp(mode,"wrong-event")) {
         assert(armed==(!strcmp(mode,"noop")?AUDIO_E_UNSUPPORTED:AUDIO_E_STALE) && !retained && !scheduler_publications);
         assert(ws63_native_iob_schedule_release(&period_token)==AUDIO_OK);stop(period_task);return;
@@ -1683,7 +1703,7 @@ static void period_model(const char *mode)
         goto cleanup;
     }
     unsigned before=event_starts;
-    int good=!strcmp(mode,"normal") || !strcmp(mode,"repeat") || !strcmp(mode,"phase");
+    int good=!strcmp(mode,"normal") || !strcmp(mode,"repeat") || !strcmp(mode,"phase") || !strcmp(mode,"observer");
     tracking_apply(period_task,request.tick,20,4,good?0:!strcmp(mode,"native-error")?-7:-1);
     assert(event_starts==before+(unsigned)(good || !strcmp(mode,"native-error")));
     assert(ws63_native_iob_period_read(&period_token,&status)==AUDIO_OK);

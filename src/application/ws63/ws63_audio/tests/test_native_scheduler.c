@@ -145,4 +145,36 @@ static void wrap(void)
         assert(publish(&v,&r,&held)==AUDIO_OK && held && published==1);
     }
 }
-int main(void) { success_and_early_consumption();failures();read_and_identity();wrap();return 0; }
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+static void observed_original_predicates(void)
+{
+    ws63_native_schedule_view v=setup();ws63_native_schedule_request r=request();uint8_t held=0;
+    ws63_schedule_attempt trace={0},canary;
+    w16(node+24,101);w32(node+12,1080);w16(config+54,99);
+    assert(ws63_native_schedule_future_observe(env,&v,&r,guard,env,&held,&trace)==AUDIO_E_STALE);
+    assert(trace.stage==3 && trace.result==AUDIO_E_STALE && trace.seen==1 &&
+        trace.mismatch==((1u<<5)|(1u<<8)|(1u<<10)) && trace.expected.event==100 &&
+        trace.current.event==101 && trace.expected.tick==1000 && trace.current.tick==1080 && !held && !published && !guard_calls);
+    v=setup();guard_move=1;
+    assert(ws63_native_schedule_future_observe(env,&v,&r,guard,env,&held,&trace)==AUDIO_E_STALE &&
+        trace.stage==10 && trace.seen==3 && trace.mismatch==(1u<<8) && !held && !published && guard_calls==1);
+    v=setup();native_error=1;
+    assert(ws63_native_schedule_future_observe(env,&v,&r,guard,env,&held,&trace)==AUDIO_E_RESOURCE &&
+        trace.stage==12 && trace.seen==3 && held && published==1);
+    v=setup();held=0;
+    assert(ws63_native_schedule_future_observe(env,&v,&r,guard,env,&held,&trace)==AUDIO_OK &&
+        trace.stage==14 && trace.seen==7 && !trace.mismatch && held && trace.current.pending &&
+        trace.current.pending_event==r.event && trace.current.pending_tick==r.tick);
+    v=setup();held=0;memset(&canary,0x63,sizeof(canary));trace=canary;absent=1;
+    assert(ws63_native_schedule_future_observe(env,&v,&r,guard,env,&held,&trace)==AUDIO_E_STATE &&
+        !memcmp(&trace,&canary,sizeof(trace)) && !held && !published);
+    v=setup();uint8_t saved[72];memcpy(saved,config,72);
+    assert(ws63_native_schedule_future_observe(env,&v,&r,guard,env,&held,(ws63_schedule_attempt *)(void *)config)==AUDIO_E_ARGUMENT &&
+        !memcmp(saved,config,72) && !published);
+}
+#endif
+int main(void) {
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+    observed_original_predicates();
+#endif
+ success_and_early_consumption();failures();read_and_identity();wrap();return 0; }

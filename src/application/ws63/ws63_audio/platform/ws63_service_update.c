@@ -213,8 +213,19 @@ audio_result ws63_service_update_report(ws63_service_channel *s)
             v->before.position.tx_counter,v->after.position.tx_counter,v->before.rx_base,v->after.rx_base,n->map_revision,n->map_effective,n->map_verified,v->map.span_us);
         update_bytes(n->sed_map,10);osal_printk(" irq=0\r\n");
         const ws63_update_progress *d=&v->progress;
-        osal_printk("[AUDIOCTRL] IOB_UPDATE_PROGRESS version=4 index=%u sequence=%u armed_us=%llu native_checkpoint=%u guard0=%u result0=%d guard1=%u result1=%d saturated=%u irq=0\r\n",
+        osal_printk("[AUDIOCTRL] IOB_UPDATE_PROGRESS version=5 index=%u sequence=%u armed_us=%llu native_checkpoint=%u guard0=%u result0=%d guard1=%u result1=%d saturated=%u irq=0\r\n",
             i,v->result.sequence,d->armed_us,n->checkpoint,d->guard_checkpoint[0],d->guard_result[0],d->guard_checkpoint[1],d->guard_result[1],d->saturated);
+        const ws63_period_attempt *attempt=&d->attempt;const ws63_schedule_attempt *sched=&attempt->scheduler;
+        osal_printk("[AUDIOCTRL] IOB_UPDATE_ATTEMPT version=1 index=%u sequence=%u observed=%u stage=%u result=%d retained=%u groups=%llu last_old=%llu request_period=%u request_tick=%u request_event=%u request_fine=%u publication=%u future=%u future_result=%d mismatch=%u seen=%u irq=0\r\n",
+            i,v->result.sequence,attempt->observed,attempt->stage,attempt->result,attempt->retained,
+            attempt->completed_groups,attempt->last_old_group,attempt->request.period,attempt->request.tick,
+            attempt->request.event,attempt->request.fine,sched->publication_stage,sched->stage,sched->result,sched->mismatch,sched->seen);
+        for(unsigned side=0;side<2;side++) {
+            const ws63_schedule_cursor *c=side?&sched->current:&sched->expected;
+            osal_printk("[AUDIOCTRL] IOB_UPDATE_CURSOR version=1 index=%u sequence=%u side=%u period=%u tick=%u duration8=%u duration12=%u event=%u fine=%u processed=%u pending=%u pending_period=%u pending_tick=%u pending_event=%u pending_fine=%u irq=0\r\n",
+                i,v->result.sequence,side,c->period,c->tick,c->duration8_us,c->duration12_us,c->event,c->fine,c->processed_event,
+                c->pending,c->pending_period,c->pending_tick,c->pending_event,c->pending_fine);
+        }
         const ws63_open_map_status *arb=&d->map_control;
         osal_printk("[AUDIOCTRL] IOB_UPDATE_MAP_ARBITER version=1 index=%u sequence=%u observed=%u result=%d parent=%u scope=%u procedure=%u serial=%u held=%u ended=%u deferred=%u restores=%u fault=%d started_us=%llu deadline_us=%llu released_us=%llu queued_held=%u saturated=%u irq=0\r\n",
             i,v->result.sequence,d->map_observed,d->map_result,arb->generation,arb->scope,arb->procedure,arb->serial,

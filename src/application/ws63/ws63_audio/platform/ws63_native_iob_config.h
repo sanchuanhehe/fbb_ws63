@@ -230,6 +230,19 @@ typedef struct {
     uint8_t published,writing,configured,verified;
     uint8_t checkpoint; /* 0 when this build has no diagnostic writer */
 } ws63_iob_period_status;
+typedef struct {
+    ws63_schedule_attempt scheduler;
+    ws63_native_schedule_request request;
+    uint64_t completed_groups,last_old_group;
+    audio_result result;
+    uint8_t observed,stage,retained;
+} ws63_period_attempt;
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+/* Same original checks/result; fixed owned values only. No retry policy. */
+audio_result ws63_native_iob_period_arm_observe(const ws63_iob_schedule_lease *,
+    const ws63_native_schedule_view *,const ws63_native_schedule_request *,uint64_t,
+    ws63_iob_period_guard,void *,uint8_t *,ws63_period_attempt *);
+#endif
 audio_result ws63_native_iob_period_arm(const ws63_iob_schedule_lease *,
     const ws63_native_schedule_view *,const ws63_native_schedule_request *,uint64_t last_old_group,
     ws63_iob_period_guard,void *,uint8_t *retained);

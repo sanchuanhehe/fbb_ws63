@@ -597,3 +597,61 @@ validation_gate不改。独立authorized_fault_reset_boundary仅为后续授权�
 release-binding补收实际end-receipt flash证据10文件；旧driver误索引上一轮flash
 目录不冒充新轮次烧录证据，原receipt/sign对照本身仍匹配。主机、SDK、硬件分账；
 未执行PCM/高配置/加密/恢复/时延/M5，goal ACTIVE。
+
+## 2026-11-14 原生发布前拒绝子阶段（接续1b5a68a2，观测修改）
+
+当前只证明da64第二笔G在period-arm/publish返回STALE、未进入parent guard或
+发布future。refresh到target跨越约0.6ms只是本地墙钟关联；未证明原生cursor
+已在其间正常前进。保留失败策略，不把全部STALE改BUSY，不延长deadline/lead、
+不移动目标，不绕过map/身份/时间检查。增加的记录只服务于原判断根因判别。
+
+仅EMPTY构建的新observe入口复用同一函数体/原始read_locked、原lease_live、
+原guard和native publication，无新Controller读取/TCXO采样/任务/队列。固定
+attempt归属于原job进度对象，失败也保留，不能被清空的period_program状态
+抹掉。原期望与原函数读到的实际cursor为值拷贝，不输出指针/密钥。输出只在原
+任务退休出口；IRQ/原生回调无printk、应用逻辑或堆申请。普通构建保留原入口，
+本观测不授予重试、重置或释放权限；retained1后原安全取消/退休规则不变。
+
+原period-arm阶段（observed1才有意义）：
+1输出排除；2重入；3本租约已发布；4lease_live；5原period identity；
+6last_old/低16 event/已完成组界；7period/布局；8无变化拒绝；9调度publication；
+10本次原调用OK。lease查找、上下文或非法输出未得到可安全记录对象时，保持
+observed0/旧值契约，由外层原WAIT结果报告失败，不虚构细分原因。
+
+调度publication阶段：1查找租约；2retained排除；3publication重入；4已发布；
+5lease_live；6原deadline一致；7调用原future函数。future阶段：2原首次读取；
+3原首次精确比较；4输出排除；5pending；6未来event/tick范围；7原首次TCXO；
+8原guard；9原guard后读取；10第二次精确比较；11原deadline；12native调用；
+13原native后读回；14本次原调用OK。stage是内部诊断，不是厂商状态位。首次
+原读取不可用/输出冲突时future保持未观察，不新增读取填补证据。
+
+cursor mismatch低16位按顺序为：environment、node、configuration、task、
+period、tick、duration8、duration12、event、fine、processed_event、pending、
+pending_event、pending_period、pending_tick、pending_fine。比较值仅来自原
+函数已读快照；seen位1/2/4对应原首次/guard后/native后读取。末次current可为
+native正确安装的pending tuple；成功的mismatch0相对于原期望staged tuple，
+不能将pending1解释为实际事件已执行。请求event/tick/period/fine另存，不能
+用本地tick跨端直接相减。observed0或stage0是缺证据，不是检查通过。
+
+progress v5要求每job一条IOB_UPDATE_ATTEMPT和两条IOB_UPDATE_CURSOR。与
+v4仲裁、v3 END及v2 parent行同时绑定index/sequence。正向安装必须是原观察
+stage10、publication7/future14、seen7、mismatch0、retained1，并将请求与实际
+native安装身份对齐。失败可以完整记录但绝不因此变通过。v1～v4旧数据/FAIL
+继续按对应语义解析；源码指令审计必须跟随observe→原owned函数→native真正
+入口，数据字/旁路decoy不能计调用。没有修改原whole-trial门禁。
+
+新增真实模型区分period event错误与future游标比较错误，验证两个精确比较
+位置、发布前retained0/原生后retained1、错误/消失/输出冲突、成功正常目标
+执行及原生退休。首次新增目标构建需CMake重新生成；开发夹具遗漏将observer
+归为正常目标导致assert，已修正夹具判别，未改生产检查；旧日志单列保留。
+软件/SDK/实板分账；若新硬件只因时序扰动未复现，不能反推旧STALE已修复。
+
+最终527/528真实池ASan+UBSan、908工具、四SDK/355输入及5426文件SHA索引通过。
+publish-trace-software-20261114-r2封存命令/源/ELF/map/sign/工具/原失败审计与最终
+调用链；source/docs commit另存release-binding。原vendor调用实际经
+__wrap_evt_sched_update_acl_param_with_instant(0x14cbe8)直接跳原0x14e1fa，
+初轮SDK在指令审计处拒绝，已补精确wrapper遍历及错误目标反例，未删native要求。
+组件源码不变，原同源模型保留；工具/SDK另跑最终r2，不复用失败构建判通过。
+静态音频SRAM101774/RW101746B(较da64+384)，代码/只读非SRAM166603B；
+OPEN所选2848B不是全调用峰值、EM或IRQ预算。两默认ISO raw/sign/app及ALLOC
+运行布局同da64，完整ELF严格false仍保留。尚未实板；原策略/全部门禁未放宽。

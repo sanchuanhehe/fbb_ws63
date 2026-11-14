@@ -2,6 +2,9 @@
 #include "audio_radio_time.h"
 #include "soc_osal.h"
 #include "tcxo.h"
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+#include <string.h>
+#endif
 
 extern uint8_t g_es_env[];
 extern int es_elt_cmp_task_id(const void *,const void *);
@@ -71,8 +74,38 @@ audio_result ws63_native_schedule_read(void *environment,ws63_native_schedule_vi
     if(r==AUDIO_OK)*out=v;
     osal_irq_restore(k);return r;
 }
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+static ws63_schedule_cursor cursor(const ws63_native_schedule_view *v)
+{
+    return (ws63_schedule_cursor){.period=v->period,.tick=v->tick,.duration8_us=v->duration8_us,
+        .duration12_us=v->duration12_us,.pending_period=v->pending_period,.pending_tick=v->pending_tick,
+        .event=v->event,.fine=v->fine,.processed_event=v->processed_event,
+        .pending_event=v->pending_event,.pending_fine=v->pending_fine,.pending=v->pending};
+}
+static uint32_t difference(const ws63_native_schedule_view *a,const ws63_native_schedule_view *b)
+{
+    return ((uint32_t)(a->environment!=b->environment)<<0)|((uint32_t)(a->node!=b->node)<<1)|
+        ((uint32_t)(a->configuration!=b->configuration)<<2)|((uint32_t)(a->task_id!=b->task_id)<<3)|
+        ((uint32_t)(a->period!=b->period)<<4)|((uint32_t)(a->tick!=b->tick)<<5)|
+        ((uint32_t)(a->duration8_us!=b->duration8_us)<<6)|((uint32_t)(a->duration12_us!=b->duration12_us)<<7)|
+        ((uint32_t)(a->event!=b->event)<<8)|((uint32_t)(a->fine!=b->fine)<<9)|
+        ((uint32_t)(a->processed_event!=b->processed_event)<<10)|((uint32_t)(a->pending!=b->pending)<<11)|
+        ((uint32_t)(a->pending_event!=b->pending_event)<<12)|((uint32_t)(a->pending_period!=b->pending_period)<<13)|
+        ((uint32_t)(a->pending_tick!=b->pending_tick)<<14)|((uint32_t)(a->pending_fine!=b->pending_fine)<<15);
+}
+#define S_STAGE(n) do {if(trace)trace->stage=(n);} while(0)
+#define S_READ(bit) do {if(trace && r==AUDIO_OK){trace->current=cursor(&current);trace->seen|=(bit);}} while(0)
+#define S_DIFF(v) do {if(trace)trace->mismatch=difference(&current,(v));} while(0)
+static audio_result future_owned(void *environment,const ws63_native_schedule_view *expected,
+    const ws63_native_schedule_request *request,ws63_native_schedule_guard guard,void *user,uint8_t *retained,
+    ws63_schedule_attempt *trace,uint8_t *observed)
+#else
+#define S_STAGE(n) ((void)0)
+#define S_READ(bit) ((void)0)
+#define S_DIFF(v) ((void)0)
 audio_result ws63_native_schedule_future(void *environment,const ws63_native_schedule_view *expected,
     const ws63_native_schedule_request *request,ws63_native_schedule_guard guard,void *user,uint8_t *retained)
+#endif
 {
     if(!environment || !expected || !request || !guard || !retained ||
        overlaps(retained,1,environment,368) || overlaps(retained,1,expected,sizeof(*expected)) ||
@@ -81,40 +114,79 @@ audio_result ws63_native_schedule_future(void *environment,const ws63_native_sch
     if(!request->period || request->period>AUDIO_RADIO_PROJECTION_MAX_TICKS ||
        request->tick>AUDIO_RADIO_MASK || request->fine>=125 || !request->deadline_us)return AUDIO_E_ARGUMENT;
     unsigned k=osal_irq_lock();ws63_native_schedule_view current;audio_result r=read_locked(environment,&current);
-    if(r==AUDIO_OK && !same(&current,expected))r=AUDIO_E_STALE;
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+    if(trace) {
+        if(r!=AUDIO_OK) {osal_irq_restore(k);return r;}
+        if(overlaps(trace,sizeof(*trace),(const void *)current.node,32) ||
+           overlaps(trace,sizeof(*trace),(const void *)current.configuration,72)) {osal_irq_restore(k);return AUDIO_E_ARGUMENT;}
+        uint8_t outer=trace->publication_stage;memset(trace,0,sizeof(*trace));trace->publication_stage=outer;
+        trace->expected=cursor(expected);*observed=1;
+    }
+#endif
+    S_STAGE(2);S_READ(1);
+    if(r==AUDIO_OK) {S_STAGE(3);S_DIFF(expected);if(!same(&current,expected))r=AUDIO_E_STALE;}
+    if(r==AUDIO_OK)S_STAGE(4);
     if(r==AUDIO_OK && (overlaps(retained,1,(const void *)current.node,32) ||
        overlaps(retained,1,(const void *)current.configuration,72)))r=AUDIO_E_ARGUMENT;
+    if(r==AUDIO_OK)S_STAGE(5);
     if(r==AUDIO_OK && current.pending)r=AUDIO_E_BUSY;
     if(r==AUDIO_OK) {
+        S_STAGE(6);
         uint16_t events=(uint16_t)(request->event-current.event);
         uint32_t ticks=(request->tick-current.tick)&AUDIO_RADIO_MASK;
         if(!events || events>=0x8000u || !ticks || ticks>AUDIO_RADIO_PROJECTION_MAX_TICKS)r=AUDIO_E_STALE;
     }
     uint64_t before=0;
-    if(r==AUDIO_OK) { before=uapi_tcxo_get_us();if(!before)r=AUDIO_E_DATA; }
-    if(r==AUDIO_OK)r=guard(user);
+    if(r==AUDIO_OK) {S_STAGE(7);before=uapi_tcxo_get_us();if(!before)r=AUDIO_E_DATA;}
+    if(r==AUDIO_OK) {S_STAGE(8);r=guard(user);}
     if(r==AUDIO_OK) {
-        r=read_locked(environment,&current);
-        if(r==AUDIO_OK && !same(&current,expected))r=AUDIO_E_STALE;
+        S_STAGE(9);r=read_locked(environment,&current);S_READ(2);
+        if(r==AUDIO_OK) {S_STAGE(10);S_DIFF(expected);if(!same(&current,expected))r=AUDIO_E_STALE;}
     }
     if(r==AUDIO_OK) {
+        S_STAGE(11);
         uint64_t now=uapi_tcxo_get_us();
         if(!now || now<before)r=AUDIO_E_DATA;
         else if(now>=request->deadline_us)r=AUDIO_E_TIMEOUT;
         else if(request->deadline_us-now>2000000u)r=AUDIO_E_ARGUMENT;
     }
     if(r==AUDIO_OK) {
+        S_STAGE(12);
         uint32_t words[4]={current.task_id,request->period,request->tick,
             (uint32_t)request->fine|((uint32_t)request->event<<16)};
         *retained=1; /* Nothing below may grant retry/free permission. */
         if(evt_sched_update_acl_param_with_instant(words))r=AUDIO_E_RESOURCE;
         else {
-            r=read_locked(environment,&current);
+            S_STAGE(13);r=read_locked(environment,&current);S_READ(4);
             ws63_native_schedule_view staged=*expected;staged.pending=1;
             staged.pending_period=request->period;staged.pending_tick=request->tick;
             staged.pending_event=request->event;staged.pending_fine=request->fine;
+            if(r==AUDIO_OK)S_DIFF(&staged);
             if(r!=AUDIO_OK || !same(&current,&staged))r=AUDIO_E_DATA;
         }
     }
     osal_irq_restore(k);return r;
 }
+
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+audio_result ws63_native_schedule_future(void *env,const ws63_native_schedule_view *expected,
+    const ws63_native_schedule_request *request,ws63_native_schedule_guard guard,void *user,uint8_t *retained)
+{ return future_owned(env,expected,request,guard,user,retained,NULL,NULL); }
+audio_result ws63_native_schedule_future_observe(void *env,const ws63_native_schedule_view *expected,
+    const ws63_native_schedule_request *request,ws63_native_schedule_guard guard,void *user,uint8_t *retained,
+    ws63_schedule_attempt *trace)
+{
+    if(!trace || !env || !expected || !request || !retained ||
+       overlaps(trace,sizeof(*trace),env,368) || overlaps(trace,sizeof(*trace),expected,sizeof(*expected)) ||
+       overlaps(trace,sizeof(*trace),request,sizeof(*request)) || overlaps(trace,sizeof(*trace),retained,1) ||
+       overlaps(trace,sizeof(*trace),(const void *)expected->node,32) ||
+       overlaps(trace,sizeof(*trace),(const void *)expected->configuration,72))return AUDIO_E_ARGUMENT;
+    /* No observer writes until the ORIGINAL read has validated both live
+     * output exclusions; unavailable/invalid reads leave trace unchanged. */
+    uint8_t observed=0;audio_result r=future_owned(env,expected,request,guard,user,retained,trace,&observed);
+    if(observed){trace->result=r;if(r==AUDIO_OK)trace->stage=14;}return r;
+}
+#endif
+#undef S_STAGE
+#undef S_READ
+#undef S_DIFF

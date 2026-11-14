@@ -236,7 +236,13 @@ static audio_result install_progress(ws63_iob_update_install *m)
         entered=uapi_tcxo_get_us();r=install_target(m);
         r=install_observe(m,WS63_UPDATE_TARGET,entered,r);if(r!=AUDIO_OK)return r;
         uint8_t retained=0;
-        entered=uapi_tcxo_get_us();r=ws63_native_iob_period_arm(&m->lease,&m->view,&m->request,m->prepared.last_old_group,install_publication_guard,m,&retained);
+        entered=uapi_tcxo_get_us();
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+        r=ws63_native_iob_period_arm_observe(&m->lease,&m->view,&m->request,m->prepared.last_old_group,
+            install_publication_guard,m,&retained,&m->progress.attempt);
+#else
+        r=ws63_native_iob_period_arm(&m->lease,&m->view,&m->request,m->prepared.last_old_group,install_publication_guard,m,&retained);
+#endif
         r=install_observe(m,WS63_UPDATE_PUBLISH,entered,r);
         if(retained)m->published=1;
         if(r!=AUDIO_OK)return r;

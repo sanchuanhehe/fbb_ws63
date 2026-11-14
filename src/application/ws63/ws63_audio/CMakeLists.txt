@@ -2546,7 +2546,7 @@ add_test(NAME retired_channel_map_report_model COMMAND test_channel_map_report)
 
 add_executable(test_native_scheduler tests/test_native_scheduler.c platform/ws63_native_scheduler.c)
 target_include_directories(test_native_scheduler PRIVATE include core platform tests/native_stubs)
-target_compile_definitions(test_native_scheduler PRIVATE WS63_AUDIO_NATIVE_TEST=1)
+target_compile_definitions(test_native_scheduler PRIVATE WS63_AUDIO_NATIVE_TEST=1 WS63_AUDIO_IOB_UPDATE_EMPTY=1)
 target_compile_options(test_native_scheduler PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
 if(AUDIO_SANITIZERS)
     target_compile_options(test_native_scheduler PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
@@ -2680,3 +2680,17 @@ if(AUDIO_SANITIZERS)
     target_link_options(test_native_update_map PRIVATE -fsanitize=address,undefined)
 endif()
 add_test(NAME native_update_finite_map_arbitration COMMAND test_native_update_map)
+
+# Exact original pre-publication rejection stages, no retry/drop-policy change.
+add_executable(test_native_period_observer tests/test_native_config.c platform/ws63_native_iob_config.c
+    platform/ws63_native_iob_update.c platform/ws63_native_scheduler.c platform/ws63_native_event_fence.c)
+target_include_directories(test_native_period_observer PRIVATE include core platform tests/native_stubs)
+target_compile_definitions(test_native_period_observer PRIVATE WS63_AUDIO_NATIVE_TEST=1 WS63_AUDIO_LLCP=1
+    WS63_AUDIO_IOB_UPDATE_EMPTY=1 WS63_AUDIO_SCHEDULER_LEASE_TEST=1 WS63_AUDIO_PERIOD_INSTALL_TEST=1)
+target_link_libraries(test_native_period_observer PRIVATE ws63_audio_core)
+target_compile_options(test_native_period_observer PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_native_period_observer PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_native_period_observer PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME native_period_original_rejection_observer COMMAND test_native_period_observer observer)
