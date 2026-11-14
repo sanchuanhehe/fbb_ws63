@@ -61,17 +61,26 @@ def attempt_valid(q,v,group):
     return True
 
 
-def cursor_retry_supported(a,before,after):
+def cursor_retry_supported(a,before,after,version=6):
     advance=(after['event']-before['event'])&65535
+    processed=(after['processed']-before['processed'])&65535
     remaining=(a['request_event']-after['event'])&65535
     ticks=advance*before['period'];target=(a['request_tick']-after['tick'])&MASK
-    return (a['observed']==1 and a['stage']==9 and a['result']==-7 and not a['retained'] and
-        a['publication']==7 and a['future']==3 and a['future_result']==-7 and a['seen']==1 and a['mismatch']==0x120 and
-        0<before['period']==after['period'] and
-        all(before[k]==after[k] for k in ('duration8','duration12','fine','processed')) and not before['pending'] and not after['pending'] and
-        a['groups']<=a['last_old']<2**64-1 and a['request_event']==(a['last_old']+1)&65535 and
-        0<advance<32768 and ticks<=8000 and ((after['tick']-before['tick'])&MASK)==ticks and
-        0<remaining<32768 and 0<target<=8000)
+    common=(a['observed']==1 and a['stage']==9 and a['result']==-7 and not a['retained'] and
+        a['publication']==7 and a['future']==3 and a['future_result']==-7 and a['seen']==1 and
+        0<before['period']==after['period'] and all(before[k]==after[k] for k in ('duration8','duration12','fine')) and
+        not before['pending'] and not after['pending'] and a['groups']<=a['last_old']<2**64-1 and
+        a['request_event']==(a['last_old']+1)&65535 and 0<remaining<32768 and 0<target<=8000)
+    if not common:return False
+    if version<7:return a['mismatch']==0x120 and not processed and 0<advance<32768 and ticks<=8000 and ((after['tick']-before['tick'])&MASK)==ticks
+    if not a['mismatch'] or a['mismatch']&~0x520:return False
+    if a['mismatch']&0x120:
+        if a['mismatch']&0x120!=0x120 or not 0<advance<32768 or ticks>8000 or ((after['tick']-before['tick'])&MASK)!=ticks:return False
+    elif advance or after['tick']!=before['tick']:return False
+    if a['mismatch']&0x400:
+        if not(0<processed<32768 and a['groups']>0 and after['processed']==(a['groups']-1)&65535 and processed<=a['groups']-1):return False
+    elif processed:return False
+    return True
 
 
 def progress(data):
@@ -89,7 +98,7 @@ def progress(data):
         if not 1<=len(p)<=2 or [v['index'] for v in p]!=list(range(len(p))):return out
         if len(w)!=10*len(p):return out
         for q in p:
-            if not(q['version'] in (1,2,3,4,5,6) and q['irq']==q['saturated']==0 and q['sequence']>0 and
+            if not(q['version'] in (1,2,3,4,5,6,7) and q['irq']==q['saturated']==0 and q['sequence']>0 and
                    0<=q['native_checkpoint']<=15 and 0<=q['guard0']<=6 and 0<=q['guard1']<=6):return out
             group=[v for v in w if v['index']==q['index']]
             if [v['step'] for v in group]!=list(range(10)):return out
@@ -155,7 +164,7 @@ def progress(data):
             if not attempt_valid(q,a,group):return out
             if not v['count']:
                 if a['observed'] or v['first_deadline_us']:return out
-            elif not(cursor_retry_supported(a,*group) and 0<v['deadline_us']==v['first_deadline_us']<2**64):return out
+            elif not(cursor_retry_supported(a,*group,version=q['version']) and 0<v['deadline_us']==v['first_deadline_us']<2**64):return out
         out['complete']=True
     except (ValueError,TypeError,UnicodeError) as error:out['error']=str(error)
     return out

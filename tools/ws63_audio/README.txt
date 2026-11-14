@@ -5293,3 +5293,11 @@ stdout; no device action) requires exact0x120 forward cursor evidence and a
 frozen target/deadline for a positive retried job. Count0 has zero first-record
 values. Only the first rejection and count are stored, not an exhaustive retry
 timeline. Legacy v1-v5 and all original failure gates remain separate.
+
+Empty-update PROGRESS v7 keeps the fixed v6 rows but additionally qualifies
+raw cfg54 preparation bookkeeping only when it advances forward to the owning
+extended native PROGRAM cursor (not RF/END). Primary cursor advancement still
+needs exact old-period arithmetic; identities/geometry/fine/pending and frozen
+target/deadline remain strict. Same read-only Python3/stdlib CLI, campaign input
+and JSON output, no device writes. v6 retains its old0x120-only policy; old FAIL
+is not upgraded. First-record/count is not a complete per-retry timeline.

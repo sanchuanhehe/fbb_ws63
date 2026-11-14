@@ -783,3 +783,44 @@ sign/ELF与raw54参考。source2997和本阶段文档commit另存release-binding
 任何STALE重试。已完成的普通两角色观察不重做成长期前置，随后继续流中PCM
 fence与绝对轴、全参数实际program/readback/AUTO，以及STOP、安全、恢复、
 发现历史及高配置/M5未完成项。本轮不提前发布任何新PCM能力。
+
+## 2026-11-14 raw54记账竞争：同事务重取候选（接续eb442b73）
+
+依据真实0x400字段差异，以及重新校验SHA的本机ROM139ed6..139eec/原program_eeq
+调用链，保留原first exact compare返回STALE。仅在已证明retained0、原首次
+比较(stage3/seen1)、身份/period/geometry/fine/pending不变、原目标仍未来时，
+由原调用方延后到下一Host poll重新完成全部admission。
+
+将允许变化的准备字段统一处理，而非删除same()的比较字段：
+- primary event/tick若前进，两个差异位必须成对，模16向前不足半圈，tick增量
+  恰为旧period×event增量并位于原1s算术域；不变时两值必须都不变。
+- raw54若前进，必须模16向前不足半圈，其新值等于本组件扩展原生编程游标
+  groups-1的低16位，且旧值可以无负数地映射到同一个扩展历史。初始哨兵、
+  后退、半圈歧义、跳到本机未编程组、groups0均拒绝。
+- 两者可同时正常前进；其他差异位一概拒绝，不能因此接受node/configuration/
+  task、PHY/period/几何、fine、安全或pending变化。
+
+这里groups字段沿用旧C名completed_groups，但其来源是group_finish在原
+START/CANCEL程序成功返回后的扩展编程cursor，**不是RF完成/normal END**。
+raw54的锚定只用于原native准备状态一致性，不授予TX/RX/EEQ释放许可。现有真实
+normal END回执与目标后原EEQ/TX/RX/资源退休证明继续独立执行。
+
+相同冻结target/原deadline、私有node/config/environment/task身份、唯一控制
+owner/map租约及原资源/crypto/parent/map/reservation检查全部保留。没有多建
+事务、重发IND、移动r1/目标、清pending、延长lead/期限或扩大队列。未取得对应
+证据时继续原错误；guard后变化及retained1不走此分支。统一数学约束还覆盖
+primary与raw54同时变化，但它是本机受控实现策略，不宣称标准容差或WCET界。
+
+progress v7使用原v6固定首拒绝/计数格式（不新增池或逐次日志），独立解析器
+仅对v7采用新规则；v6仍只接受原0x120策略，历史FAIL不重算为通过。只保存首条
+和计数，不能宣称逐次完整时间线。主机模型覆盖单独raw54/组合准备前进、双角色、
+SN16/coarse30回绕、同一冻结目标的真实组件发布/安装/退休；反例覆盖后退、
+跳到编程游标之前/之后的错误锚点、groups0、启动哨兵及已有身份/fine/guard后/
+retained/STOP/期限约束。软件通过、构建、真正硬件触发分别报告。
+
+最终527/528真实池ASan+UBSan模型、910工具、四SDK/355输入及3486文件SHA索引
+通过。raw54-software-20261114-r1/{review,index,verification,release-binding}.json
+记录精确源、命令、ELF/map/sign、工具/模型及原生ABI输入。默认两ISO raw/sign/
+app和完整ELF/ALLOC布局均同2997，未重跑相同部署兼容。新增策略无静态RAM增量：
+音频SRAM102174/RW102146B，代码/只读非SRAM167491B；OPEN所选2848B仍非
+全栈/IRQ/ROM/EM或全系统内存上界。新策略未实板，不把模型当真实RF或PCM交付。

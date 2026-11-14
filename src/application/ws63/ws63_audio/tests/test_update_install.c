@@ -33,7 +33,7 @@ static unsigned role,irq,rx_held,tx_held,schedule_held,published,queue_pending,n
 static unsigned resource_bad,map_bad,translate_bad,guard_mutation,prefix_boundary;
 static int blocked_step=-1;
 #ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
-static unsigned cursor_races,cursor_damage;
+static unsigned cursor_races,cursor_damage,cursor_kind;
 #endif
 static long task=15;
 int osal_in_interrupt(void) { return (int)irq; }
@@ -167,18 +167,27 @@ audio_result ws63_native_iob_period_arm_observe(const ws63_iob_schedule_lease *t
     trace->completed_groups=cursor.next_group;
     if(cursor_races) {
         --cursor_races;trace->stage=9;trace->result=AUDIO_E_STALE;
-        ws63_schedule_attempt *a=&trace->scheduler;a->publication_stage=7;a->stage=3;a->seen=1;a->mismatch=0x120;
+        ws63_schedule_attempt *a=&trace->scheduler;a->publication_stage=7;a->stage=3;a->seen=1;a->mismatch=cursor_kind;
         a->result=AUDIO_E_STALE;
         a->expected=(ws63_schedule_cursor){.period=v->period,.tick=v->tick,.event=v->event,.fine=v->fine,
             .duration8_us=v->duration8_us,.duration12_us=v->duration12_us,.processed_event=v->processed_event};
-        view.tick=(view.tick+2u*view.period)&AUDIO_RADIO_MASK;view.event=(uint16_t)(view.event+2u);
+        if(cursor_kind&0x120u){view.tick=(view.tick+2u*view.period)&AUDIO_RADIO_MASK;view.event=(uint16_t)(view.event+2u);}
+        if(cursor_kind&0x400u) {
+            ++view.processed_event;++cursor.next_group;cursor.next_event=(uint16_t)cursor.next_group;
+            ++cursor.tx_counter;++rx_base;trace->completed_groups=cursor.next_group;
+        }
         a->current=a->expected;a->current.tick=view.tick;a->current.event=view.event;
+        a->current.processed_event=view.processed_event;
         if(cursor_damage==1)a->mismatch|=2u; /* node identity changed */
         if(cursor_damage==2){++a->current.fine;a->mismatch|=1u<<9;}
         if(cursor_damage==3)a->stage=10; /* after guard is not the proven race */
         if(cursor_damage==4)++a->current.tick; /* inconsistent primary advance */
         if(cursor_damage==5){trace->retained=1;*retained=1;published=1;}
         if(cursor_damage==6){a->current.event=(uint16_t)(a->expected.event-1u);a->current.tick=(a->expected.tick-a->expected.period)&AUDIO_RADIO_MASK;}
+        if(cursor_damage==7)a->current.processed_event=(uint16_t)(a->expected.processed_event-1u);
+        if(cursor_damage==8)++a->current.processed_event; /* ahead of our program cursor */
+        if(cursor_damage==9)trace->completed_groups=0;
+        if(cursor_damage==10){a->expected.processed_event=65535;a->current.processed_event=0;trace->completed_groups=1;}
         return AUDIO_E_STALE;
     }
     audio_result result=ws63_native_iob_period_arm(t,v,r,last,guard,user,retained);
@@ -240,7 +249,7 @@ static void setup(unsigned side,uint64_t next)
 #endif
     memset(&m,0,sizeof(m));memset(&map_model,0,sizeof(map_model));memset(&programmed,0,sizeof(programmed));memset(&label_owner,0,sizeof(label_owner));role=side;irq=0;task=15;now=1000000;
 #ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
-    cursor_races=cursor_damage=0;
+    cursor_races=cursor_damage=0;cursor_kind=0x120;
 #endif
     epoch=rx_sequence=schedule_sequence=0;rx_held=tx_held=schedule_held=published=queue_pending=native_destroyed=end_seen=close_calls=program_calls=0;
     resource_bad=map_bad=translate_bad=guard_mutation=prefix_boundary=0;blocked_step=-1;memset(guard_calls,0,sizeof(guard_calls));
@@ -253,7 +262,7 @@ static void setup(unsigned side,uint64_t next)
             .local_tick=(uint32_t)(next*80u+(side?500u:0u))&AUDIO_RADIO_MASK,.observed_us=now}};
     cursor=(ws63_iob_schedule_position){.next_group=next,.tx_counter=next,.generation=9,.installation=3,.handle=4,.parent_acb=1,.role=(uint8_t)side,.next_event=(uint16_t)next};
     rx_base=next;view=(ws63_native_schedule_view){.node=0x2000,.configuration=0x3000,.period=80,.event=(uint16_t)next,.fine=(uint16_t)(side?85:0),
-        .tick=(uint32_t)(20u+next*80u+(side?499u:0u))&AUDIO_RADIO_MASK,.duration8_us=side?6250:5750,.duration12_us=side?6250:5750};
+        .tick=(uint32_t)(20u+next*80u+(side?499u:0u))&AUDIO_RADIO_MASK,.duration8_us=side?6250:5750,.duration12_us=side?6250:5750,.processed_event=(uint16_t)(next-1u)};
     label_owner.bound=1;label_owner.generation=9;label_owner.epoch=7;label_owner.role=(uint8_t)side;label(4);label(5);
     const ws63_iob_update_window window={1,8,32};
     assert(ws63_native_iob_update_install_bind(&m,&channel,&label_owner,&window,resources,&channel,&epoch)==AUDIO_OK);
@@ -395,6 +404,23 @@ static void cursor_snapshot_retry(void)
     poll_busy();assert(published && request.tick==m.progress.first_cursor_retry.request.tick &&
         request.event==m.progress.first_cursor_retry.request.event);
     native_finish();poll_busy();assert(audio_iob_update_poll(&m.core,++now,1)==AUDIO_OK);
+    /* Pinned raw54 bookkeeping, alone and combined with primary advance.
+     * Anchor to extended native PROGRAM progress, never an RF/END outcome. */
+    const uint64_t raw_starts[]={10,65530,65536,UINT64_C(13421768)};
+    for(unsigned side=0;side<2;side++)for(unsigned kind=0;kind<2;kind++)for(unsigned n=0;n<4;n++) {
+        setup(side,raw_starts[n]);view.event=(uint16_t)(view.event+2u);view.tick=(view.tick+160u)&AUDIO_RADIO_MASK;
+        start(4,1);cursor_kind=kind?0x520:0x400;cursor_races=1;uint64_t deadline=m.core.deadline_us;
+        poll_busy();assert(!published && m.progress.cursor_retries==1 && !m.core.negative);
+        ws63_native_schedule_request frozen=m.progress.first_cursor_retry.request;
+        assert(m.progress.first_cursor_retry.scheduler.mismatch==cursor_kind);
+        poll_busy();assert(published && request.tick==frozen.tick && request.event==frozen.event && request.deadline_us==deadline);
+        native_finish();poll_busy();assert(audio_iob_update_poll(&m.core,++now,1)==AUDIO_OK && !rx_held && !tx_held && !schedule_held);
+    }
+    for(unsigned damage=7;damage<=10;damage++) {
+        setup(1,10);start(4,1);cursor_kind=0x400;cursor_races=1;cursor_damage=damage;poll_busy();
+        assert(m.core.negative && !m.progress.cursor_retries && !published);
+        poll_busy();assert(audio_iob_update_poll(&m.core,++now,1)==AUDIO_OK && !rx_held && !tx_held && !schedule_held);
+    }
     /* A later refresh must never slide the original target. */
     setup(1,10);start(4,1);cursor_races=1;poll_busy();++view.fine;poll_busy();
     assert(m.core.negative && !published && m.core.result==AUDIO_E_STALE && m.progress.cursor_retries==1);

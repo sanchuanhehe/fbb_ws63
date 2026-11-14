@@ -190,24 +190,38 @@ static audio_result install_arm(void *p,const audio_iob_update_preparation *prep
     m->select.busy=0;return r;
 }
 #ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
-/* Only the actual original pre-guard comparison, with unchanged identities,
- * period/geometry/fine/pending and a coherent forward primary cursor. This is
- * NOT a retry grant for generic STALE, actual media results or publication. */
+/* Original first comparison only. Read-only primary preparation and raw54
+ * can advance between refresh and publication. Neither is an RF/END result.
+ * Identities/geometry/fine/pending must remain exact. Native still returns
+ * STALE; the caller repeats ALL admissions at the same target/deadline. */
 static int install_cursor_retry(const ws63_period_attempt *a)
 {
     const ws63_schedule_attempt *s=&a->scheduler;const ws63_schedule_cursor *x=&s->expected,*y=&s->current;
     if(a->observed!=1 || a->stage!=9 || a->result!=AUDIO_E_STALE || a->retained ||
-       s->publication_stage!=7 || s->stage!=3 || s->result!=AUDIO_E_STALE || s->seen!=1 || s->mismatch!=0x120u ||
+       s->publication_stage!=7 || s->stage!=3 || s->result!=AUDIO_E_STALE || s->seen!=1 ||
+       !s->mismatch || (s->mismatch&~0x520u) ||
        !x->period || x->period!=y->period || x->duration8_us!=y->duration8_us || x->duration12_us!=y->duration12_us ||
-       x->fine!=y->fine || x->processed_event!=y->processed_event || x->pending || y->pending ||
+       x->fine!=y->fine || x->pending || y->pending ||
        a->last_old_group==UINT64_MAX || a->completed_groups>a->last_old_group ||
        a->request.event!=(uint16_t)(a->last_old_group+1u))return 0;
     uint16_t advance=(uint16_t)(y->event-x->event),remaining=(uint16_t)(a->request.event-y->event);
+    uint16_t processed=(uint16_t)(y->processed_event-x->processed_event);
     uint64_t ticks=(uint64_t)advance*x->period;
     uint32_t target=(a->request.tick-y->tick)&AUDIO_RADIO_MASK;
-    return advance && advance<0x8000u && ticks<=AUDIO_RADIO_PROJECTION_MAX_TICKS &&
-        ((y->tick-x->tick)&AUDIO_RADIO_MASK)==ticks && remaining && remaining<0x8000u &&
-        target && target<=AUDIO_RADIO_PROJECTION_MAX_TICKS;
+    if(s->mismatch&0x120u) {
+        if((s->mismatch&0x120u)!=0x120u || !advance || advance>=0x8000u ||
+           ticks>AUDIO_RADIO_PROJECTION_MAX_TICKS || ((y->tick-x->tick)&AUDIO_RADIO_MASK)!=ticks)return 0;
+    } else if(advance || y->tick!=x->tick)return 0;
+    if(s->mismatch&0x400u) {
+        /* Pinned es_set_processed_sn writes a prepared node SN into cfg54.
+         * Anchor its modulo16 value to OUR full native program cursor. No
+         * backward/half-range/startup sentinel or unrelated progress accepted.
+         * completed_groups here counts START/CANCEL programming, not RF END. */
+        if(!processed || processed>=0x8000u || !a->completed_groups ||
+           y->processed_event!=(uint16_t)(a->completed_groups-1u) ||
+           processed>a->completed_groups-1u)return 0;
+    } else if(processed)return 0;
+    return remaining && remaining<0x8000u && target && target<=AUDIO_RADIO_PROJECTION_MAX_TICKS;
 }
 static int install_same_target(const ws63_native_schedule_request *a,const ws63_native_schedule_request *b)
 {

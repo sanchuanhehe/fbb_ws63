@@ -227,7 +227,7 @@ audio_result ws63_service_update_report(ws63_service_channel *s)
             v->before.position.tx_counter,v->after.position.tx_counter,v->before.rx_base,v->after.rx_base,n->map_revision,n->map_effective,n->map_verified,v->map.span_us);
         update_bytes(n->sed_map,10);osal_printk(" irq=0\r\n");
         const ws63_update_progress *d=&v->progress;
-        osal_printk("[AUDIOCTRL] IOB_UPDATE_PROGRESS version=6 index=%u sequence=%u armed_us=%llu native_checkpoint=%u guard0=%u result0=%d guard1=%u result1=%d saturated=%u irq=0\r\n",
+        osal_printk("[AUDIOCTRL] IOB_UPDATE_PROGRESS version=7 index=%u sequence=%u armed_us=%llu native_checkpoint=%u guard0=%u result0=%d guard1=%u result1=%d saturated=%u irq=0\r\n",
             i,v->result.sequence,d->armed_us,n->checkpoint,d->guard_checkpoint[0],d->guard_result[0],d->guard_checkpoint[1],d->guard_result[1],d->saturated);
         update_attempt_report(i,v->result.sequence,&d->attempt,0);
         osal_printk("[AUDIOCTRL] IOB_UPDATE_RETRY version=1 index=%u sequence=%u count=%u deadline_us=%llu first_deadline_us=%llu irq=0\r\n",
