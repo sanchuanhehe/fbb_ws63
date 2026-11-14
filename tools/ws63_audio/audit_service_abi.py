@@ -103,6 +103,27 @@ SECURITY_COMMON = LIFECYCLE_COMMON + (
     'fsm_q_buf_read','fsm_inst_free','timer_add_lite','timer_restart_lite',
     'timer_del_lite','timer_del_free_lite','timer_expire_lite','timer_expire_in_sch_lite',
 )
+# Downstream of the already-owned external SM queue: an encryption request
+# hands an HCI command node to a different FSM. Static evidence only; this
+# selection does not add a runtime owner or certify secure incarnation reuse.
+SECURITY_HCI_FUNCTIONS = (
+    'gle_sm_enable_encryption', 'gle_sm_cmd_enable_encryption',
+    'gle_aa_enable_encryption', 'pack_hci_gle_par', 'gle_hci_cmd_send_proc',
+    'gle_hci_command_send', 'gle_hci_command_remove', 'gle_hci_command_clear',
+    'gle_hci_command_rtx', 'gle_hci_cmd_send_proc_cbk',
+    'gle_hci_tl_recv_data_buff', 'hci_tl_gle_recv_event_proc',
+    'gle_aa_encrypt_change_cbk', 'gle_sm_encrypt_change_cbk',
+    'btsrv_sle_encrypt_complete_cbk', 'btsrv_handle_sle_connection_msg',
+    'gle_dm_secu_link_find_by_handle', 'gle_sm_link_release',
+)
+SECURITY_HCI_COMMON = LIFECYCLE_COMMON + (
+    'fsm_event_func_internal', 'fsm_q_buf_read',
+    'timer_add_lite', 'timer_del_lite', 'timer_expire_lite', 'timer_expire_in_sch_lite',
+)
+SECURITY_HCI_CONTROLLER = (
+    'lm_gle_acb_encryption_cleanup', 'lm_gle_acb_send_encryption_change_evt',
+    'lm_gle_acb_fsm_find_srv', 'lm_gle_acb_fsm_delete_srv',
+)
 SECURITY_CONTROLLER = (
     'encrypt_init_ext','encrypt_init_sm3',
     'encrypt_set_hash_task','encrypt_set_sm3_task','encrypt_start_sm3','encrypt_execute_sm3',
@@ -169,10 +190,11 @@ def main():
     selection.add_argument('--lifecycle', action='store_true', help='audit queued receive ownership, dispatch and link destruction before reconnect')
     selection.add_argument('--reconnect', action='store_true', help='audit connection reports, disconnect ordering, HCI/TM queues and receive ownership')
     selection.add_argument('--security', action='store_true', help='audit pairing/authentication/encryption notifications and IOB crypto consumers; no key or device access')
+    selection.add_argument('--security-hci', action='store_true', help='audit downstream encryption HCI command/event lifetimes; static only, no key/device access or secure recovery claim')
     selection.add_argument('--parameters', action='store_true', help='audit parent interval request/completion ownership and EM capacity selection; no device access')
     args = parser.parse_args()
-    need_common = args.lifecycle or args.reconnect or args.security or args.parameters
-    need_controller = args.reconnect or args.security or args.parameters
+    need_common = args.lifecycle or args.reconnect or args.security or args.security_hci or args.parameters
+    need_controller = args.reconnect or args.security or args.security_hci or args.parameters
     if Path(args.name).name != args.name or args.name in ('.', '..'):
         parser.error('fresh single directory name required')
     if hashlib.sha256(HOST_LIB.read_bytes()).hexdigest() != HOST_PIN:
@@ -194,16 +216,16 @@ def main():
     symbols = run('nm', '-A', HOST_LIB).decode()
     (out/'host-symbols.txt').write_text(symbols)
     records = {}
-    functions = PARAMETER_FUNCTIONS if args.parameters else SECURITY_FUNCTIONS if args.security else RECONNECT_FUNCTIONS if args.reconnect else LIFECYCLE_FUNCTIONS if args.lifecycle else EVENT_FUNCTIONS if args.events else FUNCTIONS
+    functions = PARAMETER_FUNCTIONS if args.parameters else SECURITY_HCI_FUNCTIONS if args.security_hci else SECURITY_FUNCTIONS if args.security else RECONNECT_FUNCTIONS if args.reconnect else LIFECYCLE_FUNCTIONS if args.lifecycle else EVENT_FUNCTIONS if args.events else FUNCTIONS
     libraries = [(HOST_LIB, symbols, functions)]
     if need_common:
         common_symbols = run('nm', '-A', COMMON_LIB).decode()
         (out/'common-symbols.txt').write_text(common_symbols)
-        libraries.append((COMMON_LIB, common_symbols, SECURITY_COMMON if args.security else RECONNECT_COMMON if args.reconnect else LIFECYCLE_COMMON))
+        libraries.append((COMMON_LIB, common_symbols, SECURITY_HCI_COMMON if args.security_hci else SECURITY_COMMON if args.security else RECONNECT_COMMON if args.reconnect else LIFECYCLE_COMMON))
     if need_controller:
         controller_symbols = run('nm', '-A', LIB).decode()
         (out/'controller-symbols.txt').write_text(controller_symbols)
-        libraries.append((LIB, controller_symbols, PARAMETER_CONTROLLER if args.parameters else SECURITY_CONTROLLER if args.security else RECONNECT_CONTROLLER))
+        libraries.append((LIB, controller_symbols, PARAMETER_CONTROLLER if args.parameters else SECURITY_HCI_CONTROLLER if args.security_hci else SECURITY_CONTROLLER if args.security else RECONNECT_CONTROLLER))
     for library, listing, names in libraries:
         for function in names:
             owners = re.findall(r'^[^\n]*\.a:([^:]+):[0-9a-f]+ [Tt] '+re.escape(function)+r'$', listing, re.M)
@@ -213,7 +235,7 @@ def main():
             if not obj.exists():
                 obj.write_bytes(run('ar', 'p', library, owners[0]))
                 (out/(obj.name+'.asm')).write_bytes(run('objdump', '-dr', obj))
-                if args.security or args.parameters:
+                if args.security or args.security_hci or args.parameters:
                     # Dispatch tables live in data sections: -dr alone does not
                     # identify which case a message number actually selects.
                     (out/(obj.name+'.relocations.txt')).write_bytes(run('objdump', '-r', obj))
@@ -226,7 +248,7 @@ def main():
     (out/'manifest.json').write_text(json.dumps({
         'repository':repository_state(), 'host_sha256':HOST_PIN, 'functions':records,
         'driver_sha256':hashlib.sha256((out/'driver.py').read_bytes()).hexdigest(),
-        'selection':'parameters' if args.parameters else 'security' if args.security else 'reconnect' if args.reconnect else 'lifecycle' if args.lifecycle else 'events' if args.events else 'properties',
+        'selection':'parameters' if args.parameters else 'security-hci' if args.security_hci else 'security' if args.security else 'reconnect' if args.reconnect else 'lifecycle' if args.lifecycle else 'events' if args.events else 'properties',
         'host_path':str(HOST_LIB), 'commands':commands,
         'common_library':{'path':str(COMMON_LIB),'sha256':COMMON_PIN} if need_common else None,
         'controller_library':{'path':str(LIB),'sha256':PIN} if need_controller else None,

@@ -86,6 +86,47 @@ audio_control reports bounded metadata once at adapter retirement:
  SECURITY_COMMAND_QUEUE_RETIRED ... scope=selected-external-SM-not-timers
 Counts mean command callbacks returned, NOT successful authentication or PCM TX.
 
+2026-11-15 downstream encryption HCI audit (static, goal ACTIVE)
+----------------------------------------------------------------
+New evidence: artifacts/ws63-audio/abi-security-hci-retirement-20261115-r1/.
+Reproduce: python3 tools/ws63_audio/audit_service_abi.py NEW --security-hci
+32 unique function sections, original object/relocation files and commands are
+retained; manifest pins Host b7f381bef8098e6acdd881c040a7c391afc8b7010c5bcafb6bc43be6a6279fc0,
+common c81835b9afd169ce619e09626478714a627ee82efa609035345829adf1a835e5,
+Controller 017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f.
+This does not change runtime code or remove the secure+recovery build guard.
+
+Direct local object evidence (offsets are relative to each function section):
+- gle_sm_enable_encryption queues gle_sm_cmd_enable_encryption with native
+  cleanup; that consumer calls gle_aa_enable_encryption and frees its SM arg.
+- gle_aa_enable_encryption +0x54/+0x5e passes 0x11c03/0x119c03 to
+  pack_hci_gle_par at +0x64, then calls gle_hci_cmd_send_proc at +0x72.
+- pack_hci_gle_par preserves a0 in s1 and stores it at node+4 at +0x42.
+  Therefore raw command identity 0x119c03 follows from this WS63 implementation,
+  not a Hi3322 field or a command-name guess. Do not log its key payload.
+- lm_gle_acb_encryption_cleanup sends a change event (+0x26), deletes the
+  selected service (+0x32), then restores deferred FSM work (+0x48).
+  Cleanup existence alone does not fence every later event producer.
+
+Source comparison: ws63_native_hci_owner currently selects raw node identities
+0xff9807/0x1808/0x409; ws63_native_hci_timer selects 0x1807/0x1808/0x409.
+The encryption command is outside those selected sets. The existing generic
+completion wrapper already calls the owner adapter; it need not be duplicated.
+HCI RX ownership currently covers external ACB and parameter ingress, while the
+native type162 event path posts internal FSM work. Existing selected SM timers,
+external command tickets and connection notices remain necessary and in place.
+
+Inference / next work: SM command retirement cannot prove retirement of its
+downstream HCI command, Controller procedure, internal event or key/hash work.
+An additional precise command/timer owner and a verified event/producer fence
+are needed before enabling secure incarnation reuse. No real stale event,
+exploit, resource leak, negative-security pass or recovery success is proved by
+this selection. Keep secure recovery disabled pending those separate proofs.
+This audit is not a prerequisite for the current isolated STOP/phase diagnosis.
+No firmware or hardware test was run for this static selection. Extraction and
+independent hash verification are retained in verification.json and index.json;
+the subsequent release-binding.json records the local source commit.
+
 Validation and reproducibility
 ------------------------------
  python3 tools/ws63_audio/test_host.py NEW --sanitize

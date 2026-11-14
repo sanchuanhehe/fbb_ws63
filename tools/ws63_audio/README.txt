@@ -411,6 +411,16 @@ Ownership models:python3 tools/ws63_audio/test_host.py NEW --sanitize.
 Neither tool flashes. Selected SM timer ownership is now implemented; see
 docs/ws63_audio/security-timer-ownership.txt for scope and untested hardware limits.
 
+Downstream encryption HCI lifetime audit (read-only)
+--------------------------------------------------
+python3 tools/ws63_audio/audit_service_abi.py NEW --security-hci
+Requires the pinned SDK archives and bundled RISC-V nm/ar/objdump (same as the
+other ABI selections). Writes artifacts/ws63-audio/NEW with 32 function extracts,
+objects, relocations, library/driver hashes and extraction commands. Fresh names
+only. No device access, flashing, reset, key reads or runtime changes. This is
+static evidence for the outstanding secure-recovery producer fence, not proof
+that HCI/event/hash producers are quiet. See security-command-queue.txt.
+
 Selected native security command queue checks
 --------------------------------------------
 parent_auth_evidence.linked_security_queue(nm, disassembly) is called by
