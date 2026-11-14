@@ -97,7 +97,7 @@ int main(void)
             capture(restart_owner.generation,role,(tick-32u)&AUDIO_RADIO_MASK);
             uint64_t origin=0,producer=0;
             assert(ws63_service_timing_origin(&restart_channel.timing,0,3,restart_owner.generation,
-                &restart_channel.native.wire,role?0u:1u,&origin,&producer)==AUDIO_OK);
+                &restart_channel.native.wire,role?0u:1u,restart_channel.native.origin_group,&origin,&producer)==AUDIO_OK);
             assert(restart_channel.timing.source_generation==expected_generation &&
                 restart_channel.timing.origin.stream_generation==expected_generation && restart_channel.timing.origin.choice.counter==group+1u);
             if(cycle) {

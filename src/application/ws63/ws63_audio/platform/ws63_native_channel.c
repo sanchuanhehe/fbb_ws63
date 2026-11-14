@@ -23,7 +23,7 @@ static __attribute__((noinline)) void commit_open(ws63_native_channel *c,uint32_
 {
     *c=(ws63_native_channel){.crypto_epoch=plan->config.crypto_epoch,.state=WS63_CHANNEL_OPENING,.task=osal_get_current_tid(),
         .generation=p->reference.generation,.epoch=epoch,.acb=p->acb,.handle=UINT16_MAX,
-        .deadline_us=now+1500000u,.wire=*w,.parent=*p,.plan=*plan};
+        .deadline_us=now+1500000u,.origin_group=0,.wire=*w,.parent=*p,.plan=*plan};
 }
 static audio_result open_owned(ws63_native_channel *c,uint32_t epoch,const audio_iob_wire *w,const ws63_iob_parent *p,uint32_t crypto_epoch)
 {

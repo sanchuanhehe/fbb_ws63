@@ -36,7 +36,7 @@ audio_result ws63_iob_update_position(ws63_native_iob_update *m,ws63_iob_schedul
 audio_result ws63_iob_update_live(ws63_native_iob_update *m,const audio_iob_wire *current,
     uint32_t revision,ws63_iob_schedule_position *position)
 {
-    if(revision!=m->revision)return AUDIO_E_STALE;
+    if(revision!=m->revision || m->channel->origin_group!=m->origin_group)return AUDIO_E_STALE;
     audio_result r=ws63_iob_update_position(m,position);if(r!=AUDIO_OK)return r;
     uint8_t bytes[56];r=wire(current,bytes);
     if(r==AUDIO_OK && memcmp(bytes,m->accepted,56))r=AUDIO_E_STALE;
@@ -53,6 +53,9 @@ audio_result ws63_native_iob_update_select_bind(ws63_native_iob_update *m,
     if(overlaps(m,sizeof(*m),c,sizeof(*c)) || overlaps(m,sizeof(*m),window,sizeof(*window)))return AUDIO_E_ARGUMENT;
     if(!window->minimum || window->minimum>window->lead || window->lead>window->last || window->last>64)
         return AUDIO_E_ARGUMENT;
+    /* Binding creates revision1 from the initial OPEN. Rebinding to an
+     * already updated wire would lose its accepted revision/history. */
+    if(c->origin_group)return AUDIO_E_STALE;
     if(c->wire.slot!=4)return AUDIO_E_UNSUPPORTED;
     if(!c->wire.group_interval || c->wire.group_interval!=c->plan.config.group_ticks ||
        (uint32_t)(window->last+1u)*c->wire.group_interval>AUDIO_RADIO_PROJECTION_MAX_TICKS)
@@ -191,6 +194,7 @@ audio_result ws63_native_iob_update_commit(ws63_native_iob_update *m,const audio
     if(r==AUDIO_OK && memcmp(accepted,b->establish,56))r=AUDIO_E_DATA;
     if(r==AUDIO_OK)r=wire(&o->prepared.establish,checked);
     if(r==AUDIO_OK && memcmp(accepted,checked,56))r=AUDIO_E_DATA;
+    if(r==AUDIO_OK && m->channel->origin_group!=o->origin_group)r=AUDIO_E_STALE;
     if(r==AUDIO_OK)r=wire(&m->channel->wire,checked);
     if(r==AUDIO_OK && memcmp(accepted,checked,56))r=AUDIO_E_STALE;
     if(r==AUDIO_OK)r=wire(&m->channel->plan.plan.negotiated,checked);

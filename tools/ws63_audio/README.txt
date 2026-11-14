@@ -5301,3 +5301,17 @@ needs exact old-period arithmetic; identities/geometry/fine/pending and frozen
 target/deadline remain strict. Same read-only Python3/stdlib CLI, campaign input
 and JSON output, no device writes. v6 retains its old0x120-only policy; old FAIL
 is not upgraded. First-record/count is not a complete per-retry timeline.
+
+Radio anchor version1 (build_audio.py): accepted wire.instant names the native
+channel's explicit GLOBAL origin_group, not necessarily group0 after a real
+update. Source/collect/RX identities stay continuous. Existing link/math/stack
+checks follow the actual *_origin / identify_at bodies; selected stack paths
+include real legacy wrapper frames when called. Historical API audits default
+to the old entry names; version1 is explicit in new build audits. Python3,
+standard-library plus existing SDK/compiler dependencies; normal build_audio
+commands and JSON/link/stack artifacts are unchanged. These audit operations
+build/read files only; they do not flash, reset or modify devices. EMPTY stays
+EMPTY; no running-media/AUTO capability or calibrated clock claim is added.
+The deferred-report instruction audit permits only the exact early-return
+normal_output_held call when its finite, forward-only body reads bounded owned
+BSS with no stores/calls/MMIO. Other pre-gate work remains a hard failure.

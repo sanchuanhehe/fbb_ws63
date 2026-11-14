@@ -309,6 +309,26 @@ def clock_path(rows,path):
     return result
 
 
+def radio_anchor_path(rows,path):
+    """Follow actual direct calls to the explicit anchor API; retain wrappers.
+
+    New function presence alone cannot replace a historical call edge. If an
+    old zero-origin wrapper actually calls the new body, include both frames.
+    Missing/indirect edges remain unknown in path_evidence.
+    """
+    lookup={r['name']:r for r in rows};result=[]
+    aliases={n:n+suffix for n,suffix in (
+        ('audio_iob_collect_at','_origin'),('audio_iob_collect_select','_origin'),
+        ('audio_iob_collect_next_receive','_origin'),('audio_iob_periodic_identify','_at'))}
+    def calls(c,t):return any(e['symbol']==t for e in lookup.get(c,{}).get('edges',[]))
+    for name in path:
+        new=aliases.get(name)
+        if new and result and calls(result[-1],new):result.append(new)
+        elif new and calls(name,new):result.extend((name,new))
+        else:result.append(name)
+    return result
+
+
 def service_timing_paths(rows,source_budget=False,clock_provider=False):
     """Each sequential clock/collection/publication frontier stays separate."""
     paths={
@@ -338,7 +358,7 @@ def service_timing_paths(rows,source_budget=False,clock_provider=False):
             'controller_observe','ws63_native_llcp_controller_clock']
         paths['rx_timed_capture']=['rx','receive_identity','ws63_service_timing_project',
             'controller_observe','ws63_native_llcp_controller_clock']
-    return {name:path_evidence(rows,clock_path(rows,path)) for name,path in paths.items()}
+    return {name:path_evidence(rows,clock_path(rows,radio_anchor_path(rows,path))) for name,path in paths.items()}
 
 
 def audit(build, out):
@@ -482,7 +502,7 @@ def audit(build, out):
         # callback, but sequentially. Unknown native/indirect dispatch remains
         # excluded; do not add these branches to form a fictitious peak.
         timing=['ws63_service_timing_project'] if 'ws63_service_timing_project' in available else []
-        report['rx_identity_paths']={name:path_evidence(rows,clock_path(rows,path)) for name,path in {
+        report['rx_identity_paths']={name:path_evidence(rows,clock_path(rows,radio_anchor_path(rows,path))) for name,path in {
             'periodic_identity':['rx','receive_identity','audio_iob_periodic_identify','audio_iob_periodic_measure'],
             'radio_projection':['rx','receive_identity','ws63_native_llcp_event_time','audio_radio_unproject'],
             'deferred_report':['radio_report_if_quiet','rx_identity_report'],

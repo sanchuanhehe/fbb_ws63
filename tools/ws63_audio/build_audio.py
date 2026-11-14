@@ -668,7 +668,7 @@ def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,pla
         'task_clock_uses_bounded_latch':('ws63_native_llcp_task_clock','ws63_native_clock_latch'),
         'publication_reuses_bounded_latch':('native_start_admit','ws63_native_clock_latch'),
         'rx_uses_owned_counter_identity':('rx','receive_identity'),
-        'rx_derives_group_from_accepted_profile':('receive_identity','audio_iob_periodic_identify'),
+        'rx_derives_group_from_accepted_profile':('receive_identity','audio_iob_periodic_identify_at'),
         'rx_projects_actual_radio_observation':('receive_identity','ws63_native_llcp_event_time'),
         'rx_captures_actual_task_bracket':('ws63_service_timing_project' if service_timing else 'receive_identity','ws63_native_llcp_task_clock'),
         'rx_converts_protocol_target_window':('ws63_service_timing_project' if service_timing else 'receive_identity','audio_radio_task_project'),
@@ -1517,7 +1517,7 @@ def main():
         from service_timing_evidence import linked_service_timing,linked_deferred_reporting
         from wake_budget_evidence import linked_wake_budget
         from audit_radio_math import linked_math,linked_periodic_math
-        (out/'service-timing-link-audit.json').write_text(json.dumps(linked_service_timing(disassembly,a.pcm_source_budget,True,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete),indent=2)+'\n')
+        (out/'service-timing-link-audit.json').write_text(json.dumps(linked_service_timing(disassembly,a.pcm_source_budget,True,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,radio_anchor=True),indent=2)+'\n')
         from service_timing_evidence import linked_tx_flush
         (out/'tx-flush-link-audit.json').write_text(json.dumps(linked_tx_flush(disassembly,out,a.pcm_tx_only_flush),indent=2)+'\n')
         if a.pcm_late_complete:
@@ -1573,8 +1573,8 @@ def main():
         if a.pcm_submit_drain:
             from relay_budget_evidence import linked_submit_drain
             (out/'submit-drain-link-audit.json').write_text(json.dumps(linked_submit_drain(disassembly,out),indent=2)+'\n')
-        (out/'radio-math-link-audit.json').write_text(json.dumps(linked_math(disassembly),indent=2)+'\n')
-        (out/'periodic-identity-math-link-audit.json').write_text(json.dumps(linked_periodic_math(disassembly,out),indent=2)+'\n')
+        (out/'radio-math-link-audit.json').write_text(json.dumps(linked_math(disassembly,radio_anchor=True),indent=2)+'\n')
+        (out/'periodic-identity-math-link-audit.json').write_text(json.dumps(linked_periodic_math(disassembly,out,radio_anchor=True),indent=2)+'\n')
     if a.device_discovery:
         (out/'discovery-radio-link-audit.json').write_text(json.dumps(discovery_radio_link(disassembly),indent=2)+'\n')
     if dynamic_peer:
@@ -1780,6 +1780,7 @@ def main():
         'pcm_source_credit_audit':media_session,
         'pcm_radio_task_clock_audit':media_session,
         'pcm_rx_identity_audit':media_session,
+        'iob_radio_anchor_version':1 if a.service_channel else 0,
         'pcm_rx_task_window_audit':media_session,
         'pcm_tx_acceptance_audit':media_session,
         'pcm_tx_checked_copy_experiment':a.pcm_tx_checked_copy,

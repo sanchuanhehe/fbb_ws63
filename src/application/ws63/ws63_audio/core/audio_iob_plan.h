@@ -35,6 +35,13 @@ typedef struct {
  * No allocation/device/reference lookup, callback, admission or proof bits. */
 audio_result audio_iob_periodic_identify(const audio_iob_wire *,unsigned first,
     uint64_t origin,uint64_t base,uint8_t ordinal,audio_iob_periodic_identity *);
+/* origin remains the PDU counter origin. group_origin is the GLOBAL group
+ * named by this wire.instant after an actual radio update; only radio times
+ * subtract it. Counter/group/SDU identity is continuous. Before that anchor
+ * returns STALE, without guessing a previous wire. No stream epoch reset or
+ * support for changing aggregation/fragment geometry is implied. */
+audio_result audio_iob_periodic_identify_at(const audio_iob_wire *,unsigned first,
+    uint64_t origin,uint64_t group_origin,uint64_t base,uint8_t ordinal,audio_iob_periodic_identity *);
 
 /* Standard fields normalized for a local single-member, periodic, unicast
  * Controller adapter. All times below are us, never native packed bitfields.

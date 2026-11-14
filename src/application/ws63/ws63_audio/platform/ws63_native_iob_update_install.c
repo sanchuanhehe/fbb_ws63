@@ -392,7 +392,8 @@ static audio_result install_retired(void *p,uint32_t revision)
     if(r==AUDIO_OK && !m->cancelling) {
         ws63_native_channel *c=m->select.channel;
         m->plan.config.first_map=c->plan.config.first_map; /* original construction proof */
-        c->wire=m->prepared.establish;c->plan=m->plan;c->parent=m->parent;
+        c->wire=m->prepared.establish;c->origin_group=m->prepared.last_old_group+1u;
+        c->plan=m->plan;c->parent=m->parent;
     }
     if(r==AUDIO_OK){m->retired=1;m->published=0;}
     m->select.busy=0;return r;

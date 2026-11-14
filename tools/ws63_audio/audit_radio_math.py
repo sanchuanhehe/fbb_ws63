@@ -78,7 +78,7 @@ def abi_source(contract):
         '};*n=sizeof(v)/sizeof(v[0]);return v;}\n')
 
 
-def linked_math(assembly):
+def linked_math(assembly,radio_anchor=False):
     """Actual selected RV32 divide/zero-branch witnesses, not a cycle bound."""
     def body(name):
         m=re.findall(r'^([0-9a-f]+) <'+re.escape(name)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S)
@@ -86,7 +86,8 @@ def linked_math(assembly):
         return instructions(m[0][1])
     def divides(code):
         return [(i,a,arg) for i,(a,op,arg) in enumerate(code) if op in ('jal','jal16','j','j16','call','tail') and re.search(r'<[^>]*(?:div|mod)di3>',arg)]
-    unproject=body('audio_radio_unproject');collect=body('audio_iob_collect_at');task=body('audio_radio_task_project')
+    if type(radio_anchor) is not bool:raise ValueError('explicit radio anchor selection required')
+    unproject=body('audio_radio_unproject');collect=body('audio_iob_collect_at_origin' if radio_anchor else 'audio_iob_collect_at');task=body('audio_radio_task_project')
     division=divides(task);zero=[];addresses={a:i for i,(a,_,_) in enumerate(task)}
     if len(division)==1:
         call_index,call_address,_=division[0]
@@ -115,12 +116,13 @@ def linked_math(assembly):
         checks=checks,zero_rate_witness=zero[0],full_acceptance=False)
 
 
-def linked_periodic_math(assembly,build):
+def linked_periodic_math(assembly,build,radio_anchor=False):
     """Exact FUNC/BN1 branch witness, not a cycle/Host response bound."""
     from kernel_context_evidence import image_layout,selected_functions
-    selected=selected_functions(image_layout(build),assembly,
-        ('audio_iob_periodic_identify','receive_identity'))
-    code=selected['audio_iob_periodic_identify']['instructions']
+    if type(radio_anchor) is not bool:raise ValueError('explicit radio anchor selection required')
+    identity='audio_iob_periodic_identify_at' if radio_anchor else 'audio_iob_periodic_identify'
+    selected=selected_functions(image_layout(build),assembly,(identity,'receive_identity'))
+    code=selected[identity]['instructions']
     if not code or len({a for a,_,_ in code})!=len(code):raise ValueError('unique actual identity instructions required')
     addresses={a:i for i,(a,_,_) in enumerate(code)};entry=code[0][0]
     wide=[a for a,op,arg in code if op in ('jal','jal16','j','j16','call','tail') and
@@ -148,7 +150,19 @@ def linked_periodic_math(assembly,build):
             prefix=code[max(0,addresses[a]-4):addresses[a]]
             moves=[j for j,(_,p,x) in enumerate(prefix) if (p,x)==('mv','a2,'+register)]
             zeros=[j for j,(_,p,x) in enumerate(prefix) if (p,x)==('li','a3,0')]
-            if len(moves)!=1 or len(zeros)!=1 or any(p not in ('mv','li') for _,p,_ in prefix[min(moves+zeros):]):arguments=False
+            if not moves and not zeros and prefix:
+                # GCC can share the four argument moves in one intra-FUNC
+                # leaf thunk. Verify its actual bounded body and exact target;
+                # symbol presence or an arbitrary pre-call JAL is insufficient.
+                _,op,arg=prefix[-1];m=re.fullmatch(r'(?:ra,)?([0-9a-f]+) <[^>]+>',arg)
+                target=int(m[1],16) if m else -1;start=addresses.get(target)
+                thunk=code[start:start+5] if start is not None else []
+                arguments=arguments and bool(op in ('jal','jal16','call') and len(thunk)==5 and
+                    thunk[0][1:]==('mv','a2,'+register) and thunk[1][1:]==('li','a3,0') and
+                    thunk[2][1]=='mv' and re.fullmatch(r'a0,\w+',thunk[2][2]) and
+                    thunk[3][1]=='mv' and re.fullmatch(r'a1,\w+',thunk[3][2]) and thunk[4][1]=='ret' and
+                    register not in ('a0','a1','a2','a3'))
+            elif len(moves)!=1 or len(zeros)!=1 or any(p not in ('mv','li') for _,p,_ in prefix[min(moves+zeros):]):arguments=False
             elif any(x.split(',')[0] in ('a2','a3') and j not in (moves[0],zeros[0]) for j,(_,_,x) in enumerate(prefix)):arguments=False
         if arguments:branches.append(dict(branch=at,register=register,budget_argument=pointers[0][0],
             required_pdus_load=loads[0],fast=target,wide_fallthrough=fall,wide_calls=wide))
@@ -160,7 +174,7 @@ def linked_periodic_math(assembly,build):
         rem=[a for a,o,x in code if o=='remu' and x.split(',')[-1]==reg]
         if len(div)==len(rem)==1 and all(not _reachable(code,entry,a,{load}) and unchanged(load,a,reg) for a in div+rem):
             normalize.append(dict(load=load,register=reg,divide=div[0],remainder=rem[0]))
-    checks=dict(actual_receive_calls_identity=len(_sites(selected['receive_identity']['instructions'],'audio_iob_periodic_identify'))==1,
+    checks=dict(actual_receive_calls_identity=len(_sites(selected['receive_identity']['instructions'],identity))==1,
         bn1_bypasses_both_wide_calls=len(branches)==1,normalization_has_dominated_u32_divrem125=len(normalize)==1)
     if not all(checks.values()):raise ValueError('periodic identity selected math witness failed: '+repr(checks))
     return dict(scope='selected actual ELF FUNC/call/argument/branch instructions; sources and independent ABI/equivalence required; not full CFG, CPU/WCET or physical clock proof',

@@ -95,7 +95,7 @@ static audio_iob_update_owner completed(uint64_t last,uint32_t period)
         .tx_identity_before=last+100u,.tx_identity_after=last+101u,.rx_identity_before=last+1000u,.rx_identity_after=last+1001u};
     size_t bytes=0;assert(audio_iob_wire_encode(AUDIO_IOB_ESTABLISH,&o.current,o.observed.establish,56,&bytes)==AUDIO_OK);
     o.tx_identity_floor=last+101u;o.rx_identity_floor=last+1001u;
-    channel.wire=o.current;channel.plan.config.group_ticks=(uint16_t)period;
+    channel.origin_group=o.origin_group;channel.wire=o.current;channel.plan.config.group_ticks=(uint16_t)period;
     channel.plan.plan.negotiated=o.current;channel.plan.plan.generation=9;channel.plan.plan.group_ticks=(uint16_t)period;
     positions[0].next_group=positions[1].next_group=last+2u;
     positions[0].next_event=positions[1].next_event=(uint16_t)(last+2u);
@@ -127,7 +127,7 @@ static void commits(void)
     unsolicited.sent=unsolicited.acked=0;unsolicited.tx_opcode=0;
     selector.control_sequence=0;selector.control_acked=0;selector.control_opcode=0;
     assert(ws63_native_iob_update_commit(&selector,&unsolicited)==AUDIO_OK);
-    for(unsigned mutation_kind=0;mutation_kind<30;mutation_kind++) {
+    for(unsigned mutation_kind=0;mutation_kind<31;mutation_kind++) {
         setup(0,100);bind();audio_iob_update_owner o=completed(108,160);
         audio_result expected=AUDIO_E_DATA;
         switch(mutation_kind) {
@@ -160,7 +160,8 @@ static void commits(void)
         case 26:o.sequence++;expected=AUDIO_E_STALE;break;
         case 27:selector.control_acked=0;expected=AUDIO_E_STALE;break;
         case 28:selector.control_opcode=0x25;expected=AUDIO_E_STALE;break;
-        default:o.needs_parent_close=1;expected=AUDIO_E_STATE;break;
+        case 29:o.needs_parent_close=1;expected=AUDIO_E_STATE;break;
+        default:channel.origin_group++;expected=AUDIO_E_STALE;break;
         }
         ws63_native_iob_update before=selector;
         assert(ws63_native_iob_update_commit(&selector,&o)==expected && !memcmp(&selector,&before,sizeof(selector)));
@@ -215,6 +216,7 @@ int main(int argc,char **argv)
     audio_iob_wire out;uint64_t n=0;
     assert(ws63_native_iob_update_choose(&selector,&channel.wire,1,7,&out,&n)==AUDIO_OK && n==108);
     setup(0,100);bind();channel.wire.first_sdu=319;reject_choose(AUDIO_E_STALE);
+    setup(0,100);bind();channel.origin_group=33;reject_choose(AUDIO_E_STALE);
     setup(0,100);bind();channel.plan.config.group_ticks=160;reject_choose(AUDIO_E_STALE);
     setup(0,100);bind();assert(ws63_native_iob_update_choose(&selector,&channel.wire,2,7,&out,&n)==AUDIO_E_STALE);
     setup(0,100);bind();assert(ws63_native_iob_update_choose(&selector,&channel.wire,1,16,&out,&n)==AUDIO_E_ARGUMENT);
@@ -231,6 +233,7 @@ int main(int argc,char **argv)
     }
     setup(0,1);bind();const ws63_iob_update_window w={1,8,32};
     assert(ws63_native_iob_update_select_bind(&selector,&channel,&w)==AUDIO_E_BUSY);
+    setup(0,1);channel.origin_group=33;assert(ws63_native_iob_update_select_bind(&selector,&channel,&w)==AUDIO_E_STALE && !selector.bound);
     setup(0,1);channel.wire.slot=3;assert(ws63_native_iob_update_select_bind(&selector,&channel,&w)==AUDIO_E_UNSUPPORTED);
     setup(0,1);channel.state=WS63_CHANNEL_STOPPING;assert(ws63_native_iob_update_select_bind(&selector,&channel,&w)==AUDIO_E_STATE && !selector.bound);
     setup(0,1);read_result=AUDIO_E_BUSY;assert(ws63_native_iob_update_select_bind(&selector,&channel,&w)==AUDIO_E_BUSY && !selector.bound);

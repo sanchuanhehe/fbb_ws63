@@ -46,7 +46,7 @@ int main(void)
     for(unsigned first=0;first<2;first++) {
         memset(&s,0,sizeof(s));s.source_generation=19;
         unsigned old=legacy_reads,pub=publications;
-        assert(ws63_service_timing_submit(&s,2,3,7,&wire,first,19,55,data,1440,now-100,now+100000)==AUDIO_OK);
+        assert(ws63_service_timing_submit(&s,2,3,7,&wire,first,0,19,55,data,1440,now-100,now+100000)==AUDIO_OK);
         assert(legacy_reads==old && publications==pub+1 && installed.counter==5 &&
             installed.after_us==998000 && installed.through_us==1002869);
         assert(s.tx_used==1 && s.tx[0].clock.before_us<now-100 && s.tx[0].controller.sequence==3 &&
@@ -58,7 +58,7 @@ int main(void)
         pub=publications;
         for(unsigned i=0;i<4;i++) {
             query_result=failures[i];
-            assert(ws63_service_timing_submit(&s,2,3,7,&wire,first,19,56+i,data,1440,now-100,now+100000)==query_result);
+            assert(ws63_service_timing_submit(&s,2,3,7,&wire,first,0,19,56+i,data,1440,now-100,now+100000)==query_result);
             assert(ws63_service_timing_project(&s,2,7,(audio_radio_instant){1400,0})==query_result);
             assert(!memcmp(&saved,&s.clock,sizeof(saved)) && !memcmp(&projected,&s.projected,sizeof(projected)));
             assert(s.rejection[i].stage==WS63_REJECT_CLOCK && s.rejection[i].flags==1 &&
@@ -68,20 +68,20 @@ int main(void)
         assert(legacy_reads==old && publications==pub);
         query_result=AUDIO_OK;unsigned q=queries;
         group_result=AUDIO_E_STALE;
-        assert(ws63_service_timing_submit(&s,2,3,7,&wire,first,19,60,data,1440,now-100,now+100000)==AUDIO_E_STALE && queries==q);
+        assert(ws63_service_timing_submit(&s,2,3,7,&wire,first,0,19,60,data,1440,now-100,now+100000)==AUDIO_E_STALE && queries==q);
         group_result=AUDIO_OK;
         now=sample.after_us+15000;
         assert(ws63_service_timing_project(&s,2,7,(audio_radio_instant){1400,0})==AUDIO_OK);
         ++now;assert(ws63_service_timing_project(&s,2,7,(audio_radio_instant){1400,0})==AUDIO_E_STALE);
         now=1000000;publish_result=AUDIO_E_NO_CREDIT;
-        assert(ws63_service_timing_submit(&s,2,3,7,&wire,first,19,61,data,1440,now-100,now+100000)==AUDIO_E_NO_CREDIT);
+        assert(ws63_service_timing_submit(&s,2,3,7,&wire,first,0,19,61,data,1440,now-100,now+100000)==AUDIO_E_NO_CREDIT);
         publish_result=AUDIO_OK;
         assert(s.tx[0].controller.sequence==3 && s.tx[0].controller.reason==WS63_CC_OK); /* held by value */
         s.busy=1;q=queries;
         assert(ws63_service_timing_project(&s,2,7,(audio_radio_instant){1400,0})==AUDIO_E_CONTEXT && queries==q);
         s.busy=0;
         uint64_t origin=0,producer=0;
-        assert(ws63_service_timing_origin(&s,2,3,7,&wire,first,&origin,&producer)==AUDIO_OK && legacy_reads==old+1);
+        assert(ws63_service_timing_origin(&s,2,3,7,&wire,first,0,&origin,&producer)==AUDIO_OK && legacy_reads==old+1);
     }
     puts("Controller provider MODEL: async timestamps, no data-plane Host latch/fallback, old origin, rejection and credit semantics preserved");
     return 0;

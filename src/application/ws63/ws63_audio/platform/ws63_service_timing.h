@@ -91,8 +91,8 @@ typedef struct {
 } ws63_service_timing;
 audio_result ws63_service_timing_project(ws63_service_timing *,uint16_t acb,uint32_t generation,audio_radio_instant);
 audio_result ws63_service_timing_submit(ws63_service_timing *,uint16_t acb,uint16_t handle,
-    uint32_t generation,const audio_iob_wire *,unsigned first,uint32_t stream,uint32_t ticket,
+    uint32_t generation,const audio_iob_wire *,unsigned first,uint64_t group_origin,uint32_t stream,uint32_t ticket,
     const uint8_t *,uint16_t,uint64_t generated,uint64_t deadline);
 audio_result ws63_service_timing_origin(ws63_service_timing *,uint16_t acb,uint16_t handle,
-    uint32_t generation,const audio_iob_wire *,unsigned first,uint64_t *,uint64_t *);
+    uint32_t generation,const audio_iob_wire *,unsigned first,uint64_t group_origin,uint64_t *,uint64_t *);
 #endif

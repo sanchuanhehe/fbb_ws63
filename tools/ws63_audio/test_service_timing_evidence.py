@@ -369,6 +369,19 @@ class ServiceTiming(unittest.TestCase):
             ('1000 <audio_service_session_media_quiescent>','1000 <fake>'),
             ('100 <raw_report_once>\n00000600','100 <tx_raw_report>\n00000600')]:
             with self.assertRaises(ValueError):linked_deferred_reporting(raw.replace(old,new),symbols)
+        guarded=raw
+        for name,base in [('raw_report_once',0x100),('ledger_report_once',0x200),('radio_report_if_quiet',0x300)]:
+            guarded=guarded.replace(f'{base:08x} <{name}>:\n',
+                f'{base-8:08x} <{name}>:\n {base-8:x}: 000000ef jal ra,800 <normal_output_held>\n'
+                f' {base-4:x}: 00000000 bnez a0,{base+16:x} <{name}+0x18>\n')
+        guarded+='00000800 <normal_output_held>:\n 800: 00000000 l.li a5,0xa20000\n 804: 00000000 lbu a0,0(a5)\n 808: 00008067 ret\n'
+        owned=symbols+'00a20000 00000100 b channel\n00a20100 00000100 b owner\n00a20200 00000001 b normal_reports_released\n'
+        self.assertTrue(all(linked_deferred_reporting(guarded,owned)['checks'].values()))
+        for old,new in [('jal ra,800','jal ra,804'),('bnez a0','beqz a0'),('lbu a0,0','sb a0,0'),
+            ('lbu a0,0(a5)','lbu a0,65536(a5)'),('0xa20000','0x44000000'),
+            ('808: 00008067 ret','806: 000000ef jal ra,1000 <osal_printk>\n 808: 00008067 ret')]:
+            with self.assertRaises(ValueError):linked_deferred_reporting(guarded.replace(old,new),owned)
+        with self.assertRaises(ValueError):linked_deferred_reporting(guarded,symbols)
         for bad in ('',symbols+symbols,symbols.replace('00000001','00000004')):
             with self.assertRaises(ValueError):linked_deferred_reporting(raw,bad)
 
@@ -452,6 +465,13 @@ class ServiceTiming(unittest.TestCase):
         projected+='\n000ff000 <push_timed>:\n ff000: 00008067 ret\n'
         self.assertTrue(all(linked_service_timing(projected,True,True)['checks'].values()))
         with self.assertRaises(ValueError):linked_service_timing(projected,True)
+        anchored=raw
+        for name in ('audio_iob_collect_select','audio_iob_collect_at','audio_iob_collect_next_receive'):
+            anchored=anchored.replace(name,name+'_origin')
+        self.assertTrue(all(linked_service_timing(anchored,True,radio_anchor=True)['checks'].values()))
+        with self.assertRaises(ValueError):linked_service_timing(anchored,True)
+        with self.assertRaises(ValueError):linked_service_timing(raw,True,radio_anchor=True)
+        with self.assertRaises(ValueError):linked_service_timing(anchored,True,radio_anchor=1)
         for name in ('plan_source_phase','audio_iob_source_phase_measure','audio_iob_collect_next_receive'):
             with self.assertRaises(ValueError):linked_service_timing(raw.replace('<'+name+'>','<fake>'),True)
         for old,new in (('jal ra,','jalr ra,'),('<audio_iob_collect_select>','<audio_iob_collect_select+0x4>'),

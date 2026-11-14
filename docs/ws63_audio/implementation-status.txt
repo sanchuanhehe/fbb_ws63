@@ -1,3 +1,20 @@
+2026-11-14 运行媒体接入步1：连续身份与已接受无线锚点（goal ACTIVE）
+基准54f99cbe7，原目标重取两角色专项及所有历史FAIL保留。发现并修正运行流接入
+的算术缺口：更新wire.instant后，RX身份与TX收集仍从全局组0累加。现在每频道
+保存已接受group_origin，只有实际readback/目标END/资源安全退休后与wire/plan
+共同提交。无线时间按(global_group-origin)*G计算；PDU原点/全局SDU/公开stream
+及RX epoch不重置，源reference_us/绝对播放轴不变。实际RX/TX/源相位均接入；
+旧帧早于锚点STALE且不会用新wire猜测。EMPTY guard保持，尚未开放运行PCM更新。
+527/528真实池ASan+UBSan模型、910工具和7个SDK入口/355同源输入通过；包括
+两ISO、两EMPTY、两正式selected320和一个隔离定时1440编译。旧冷日志审计与
+编译器局部参数leaf形状导致两次链接审计拒绝已原样保留，仅补严格实际指令
+证明后重建通过，未改运行策略。6790文件索引见radio-origin-software-20261114-r1。
+两默认ISO镜像不再字节等价，不复用旧实板为新候选通过；本软件包硬件未执行。
+下一先验证新锚点实际交接/正式320B10ms回归；再衔接旧/新RX timeline、切换点
+在途TX收集与可持续credit的EEQ fence，不能直接删EMPTY门禁、停供160ms或重置
+RX代次冒充流中切换。全参数/AUTO、高配置/低时延及M0～M5、STOP/安全/恢复/
+发现历史/普通SLE/第三方和长测仍未完成。详native-update-install.md及封存review。
+
 2026-11-14 8396两角色原目标重取实板阶段通过专项（goal ACTIVE，非PCM验收）
 两角色各45s空ISO观察均终态：map/first-eight、事件/原生退休、update专项均true，
 4笔配对phase更新、8次本地实际program/map-readback/origin交接及新事件接收观察。

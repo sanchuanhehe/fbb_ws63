@@ -1797,3 +1797,17 @@ transaction latch adds8B SRAM input in ISO/PCM/high;SSAP delta0. No RAM/stack/
 IRQ/WCET claim from the scalar change. Opt-in protocol-count tooling848 tests
 separate from earlier845; rx-stop-once-software-review-r2 is final software,
 prior3 failing service-model variants retained. New hardware not yet measured.
+
+
+2026-11-14 无线锚点组号接入（基准54f99cbe7，软件证据）
+----------------------------------------------------
+radio-origin-software-20261114-r1封存七SDK/两完整池模型。每个现有channel新增
+uint64 origin_group（8B），未增加PCM池/任务/堆或回调ISR逻辑。EMPTY SRAM输入
+102182、RW102154B，比raw54各+8；code/readonly非SRAM167617B。实际选定OPEN
+2848B，与上一EMPTY相同；RX身份选定链560B。selected320 SRAM112210/RW112182、
+code/readonly202797、OPEN2832/RX560；timed1440 SRAM167625/RW167597、非SRAM
+250397、OPEN2880/RX576。原始map/ELF/逐FUNC frame及指令边在三份radio-origin-
+stack-*-20261114-r1/audit.json。新的identify_at/collect_*_origin入口已按真实调用
+纳入路径，若经旧wrapper调用保留其frame；未知/间接/ROM仍未知，不机械加全部
+顺序分支。以上非全栈峰值/整机RAM/动态峰值/Controller EM保证。本步尚无硬件
+水位；原8KiB及7KiB工程余量门槛和未覆盖异常/安全路径继续保留。

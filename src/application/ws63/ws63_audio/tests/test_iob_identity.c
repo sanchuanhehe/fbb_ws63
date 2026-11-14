@@ -31,9 +31,51 @@ static void encoded_maxima(void)
         }
     }
 }
+/* Accepted radio anchor moves while global identities and PDU origin do not.
+ * Generic geometry is arithmetic only, not a new executable native mode. */
+static void updated_anchor(void)
+{
+    const uint64_t anchors[]={0,33,68,65535,65536,UINT64_C(0x100000001),(UINT64_C(1)<<39)-4u};
+    for(unsigned first=0;first<2;first++)for(unsigned n=1;n<=3;n++) {
+        audio_iob_wire w={.instant=AUDIO_RADIO_MASK-79u,.group_interval=80u*n,
+            .first_sdu=32,.second_sdu=32,.first_pdu=32,.second_pdu=32,
+            .first_period_us=10000,.second_period_us=10000,.first_new_packets=n,.second_new_packets=n,
+            .first_flush=2,.second_flush=2,.anchor_delay_us=8001,.reference_delay_us=6000};
+        for(unsigned a=0;a<sizeof(anchors)/sizeof(anchors[0]);a++) {
+            uint64_t anchor=anchors[a],g=anchor+2u,origin=17,base=origin+g*n;
+            if(base+n>=(UINT64_C(1)<<39))continue;
+            for(uint8_t ordinal=0;ordinal<n;ordinal++) {
+                audio_iob_periodic_identity id;
+                assert(audio_iob_periodic_identify_at(&w,first,origin,anchor,base,ordinal,&id)==AUDIO_OK);
+                uint64_t start=(uint64_t)w.instant+2u*w.group_interval;
+                uint64_t delay=8001u+w.group_interval*125u+(uint64_t)ordinal*10000u;
+                assert(id.group==g && id.counter==base+ordinal && id.sdu==g*n+ordinal &&
+                    id.group_start.coarse==(start&AUDIO_RADIO_MASK) &&
+                    id.delivery.coarse==((start+delay/125u)&AUDIO_RADIO_MASK) && id.delivery.fine_us==delay%125u);
+                if(!anchor) {
+                    audio_iob_periodic_identity initial;
+                    assert(audio_iob_periodic_identify(&w,first,origin,base,ordinal,&initial)==AUDIO_OK &&
+                        !memcmp(&initial,&id,sizeof(id)));
+                }
+            }
+            audio_iob_periodic_identity id,saved;memset(&saved,0xa5,sizeof(saved));id=saved;
+            if(anchor)assert(audio_iob_periodic_identify_at(&w,first,origin,anchor,origin+(anchor-1u)*n,0,&id)==AUDIO_E_STALE &&
+                !memcmp(&id,&saved,sizeof(id)));
+            assert(audio_iob_periodic_identify_at(&w,first,origin,UINT64_C(1)<<39,base,0,&id)==AUDIO_E_ARGUMENT &&
+                !memcmp(&id,&saved,sizeof(id)));
+        }
+    }
+    /* Last valid39bit counter and both low16 event/30bit radio wrap. */
+    audio_iob_wire w={.instant=AUDIO_RADIO_MASK-79u,.group_interval=80,.first_sdu=1,.first_pdu=1,
+        .first_period_us=10000,.first_new_packets=1,.first_flush=1};
+    audio_iob_periodic_identity id;
+    uint64_t end=(UINT64_C(1)<<39)-1u;
+    assert(audio_iob_periodic_identify_at(&w,1,0,end-1u,end,0,&id)==AUDIO_OK &&
+        id.counter==end && id.group==end && id.sdu==end && id.group_start.coarse==0);
+}
 int main(void)
 {
-    encoded_maxima();
+    encoded_maxima();updated_anchor();
     unsigned count=0;
     for(unsigned n=1;n<=5;n++)for(unsigned fragments=1;fragments<=3;fragments++)
         for(unsigned direction=0;direction<2;direction++)for(unsigned ft=1;ft<=3;ft++) {

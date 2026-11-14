@@ -154,8 +154,9 @@ static __attribute__((noinline)) audio_result receive_identity(ws63_service_chan
     ws63_rx_identity_observation *o=&s->rx_identity;identity_count(o,&o->seen);
     /* Normal native installation still admits only BN1/FT1. Its zero-origin
      * SED batch count is distinct from the post-increment TX software count.
-     * Never reset the origin at START or infer it from the first PCM payload. */
-    audio_result result=audio_iob_periodic_identify(&s->native.wire,s->role?1u:0u,0,
+     * Never reset the PDU origin at START or infer it from the first PCM.
+     * Radio anchor origin advances only with a verified accepted update. */
+    audio_result result=audio_iob_periodic_identify_at(&s->native.wire,s->role?1u:0u,0,s->native.origin_group,
         r->native_base,(uint8_t)((r->air_control>>3)&31u),id);
     if(result!=AUDIO_OK){identity_count(o,&o->invalid);return result;}
     identity_count(o,&o->derived);
@@ -888,14 +889,14 @@ static audio_result submit(ws63_service_channel *s,uint32_t generation,uint32_t 
 #ifdef WS63_AUDIO_PCM_ZERO_TRACE
     s->timing.zero_last.generation=0;
     audio_result result=ws63_service_timing_submit(&s->timing,s->acb,s->native.handle,s->generation,&s->native.wire,
-        s->role?0u:1u,generation,ticket,p,n,generated,deadline);
+        s->role?0u:1u,s->native.origin_group,generation,ticket,p,n,generated,deadline);
     if(s->timing.zero_last.generation==generation && s->timing.zero_last.ticket==ticket)
         audio_zero_tx_window(s->media_context,generation,ticket,s->timing.zero_last.counter,
             s->timing.zero_last.flags,s->timing.zero_last.stage,result);
     return result;
 #else
     return ws63_service_timing_submit(&s->timing,s->acb,s->native.handle,s->generation,&s->native.wire,
-        s->role?0u:1u,generation,ticket,p,n,generated,deadline);
+        s->role?0u:1u,s->native.origin_group,generation,ticket,p,n,generated,deadline);
 #endif
 #else
     return known?ws63_native_tx_submit_origin(s->native.handle,s->generation,ticket,p,n,generation,generated,deadline):

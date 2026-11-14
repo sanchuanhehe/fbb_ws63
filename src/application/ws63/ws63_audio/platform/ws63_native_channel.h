@@ -37,6 +37,10 @@ typedef struct {
     uint8_t needs_parent_close,polling;
     uint64_t deadline_us;
     audio_result fault;
+    /* GLOBAL native group named by wire.instant. Initial OPEN zero; advanced
+     * together with the accepted wire only after verified update retirement.
+     * This is neither a PDU counter origin nor an RX/PCM session epoch. */
+    uint64_t origin_group;
     audio_iob_wire wire;
     ws63_iob_parent parent;
     ws63_native_iob_start_plan plan;

@@ -28,4 +28,19 @@ audio_result audio_iob_collect_select(const audio_iob_wire *,unsigned first,
 audio_result audio_iob_collect_next_receive(const audio_iob_wire *,unsigned first,
     const audio_radio_task_sample *,uint32_t generation,uint64_t now_us,
     const audio_radio_task_limits *,const audio_iob_collect_window *,audio_radio_task_window *);
+/* After an actual update, wire.instant names group_origin. All counters in
+ * choices/publication remain GLOBAL; only radio projection subtracts origin.
+ * Old/queued counters before this anchor are STALE: caller must select their
+ * retained accepted timeline, never project them onto the new wire. The same
+ * origin must accompany at/select/next_receive. No pending-cutover selection,
+ * stream generation reset or new native capability is provided here. */
+audio_result audio_iob_collect_at_origin(const audio_iob_wire *,unsigned first,uint64_t group_origin,
+    const audio_radio_task_sample *,uint32_t generation,uint64_t now_us,
+    const audio_radio_task_limits *,uint64_t counter,uint32_t setup_us,audio_iob_collect_window *);
+audio_result audio_iob_collect_select_origin(const audio_iob_wire *,unsigned first,uint64_t group_origin,
+    const audio_radio_task_sample *,uint32_t generation,uint64_t now_us,
+    const audio_radio_task_limits *,uint64_t current_counter,uint32_t setup_us,audio_iob_collect_window *);
+audio_result audio_iob_collect_next_receive_origin(const audio_iob_wire *,unsigned first,uint64_t group_origin,
+    const audio_radio_task_sample *,uint32_t generation,uint64_t now_us,
+    const audio_radio_task_limits *,const audio_iob_collect_window *,audio_radio_task_window *);
 #endif

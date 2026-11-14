@@ -313,7 +313,8 @@ static void normal(unsigned side,uint64_t next)
     setup(side,next);
     for(unsigned round=0;round<2;round++) {
         if(round){published=0;memset(&programmed,0,sizeof(programmed));}
-        start(4u+round,round?-1:1);poll_busy();assert(published && !m.core.applied);
+        uint64_t old_origin=channel.origin_group;
+        start(4u+round,round?-1:1);poll_busy();assert(published && !m.core.applied && channel.origin_group==old_origin);
         assert(m.first.local_begin.coarse==((request.tick-1u)&AUDIO_RADIO_MASK) && m.first.local_begin.fine_us==request.fine);
         uint32_t nominal=(uint32_t)(20u+(m.prepared.last_old_group+1u)*80u)&AUDIO_RADIO_MASK;
         assert(request.event==(uint16_t)(m.prepared.last_old_group+1u));
@@ -321,8 +322,9 @@ static void normal(unsigned side,uint64_t next)
         else assert(request.tick==((nominal+(round?499u:500u))&AUDIO_RADIO_MASK) && request.fine==85);
         /* A consumer clearing its pending slot before START is insufficient. */
         poll_busy();assert(!m.core.applied && schedule_held && rx_held);
-        native_finish();poll_busy();assert(m.core.applied && rx_held);
+        native_finish();poll_busy();assert(m.core.applied && rx_held && channel.origin_group==old_origin);
         assert(audio_iob_update_poll(&m.core,++now,1)==AUDIO_OK && !rx_held && !tx_held && !schedule_held && epoch==round+1u);
+        assert(channel.origin_group==m.prepared.last_old_group+1u && channel.origin_group==m.core.origin_group);
         audio_result adopted=ws63_native_iob_update_commit(&m.select,&m.core);
         if(adopted)fprintf(stderr,"adopt=%d role=%u round=%u parent=%u counter=%llu\n",adopted,side,round,channel.plan.config.parent_acb,(unsigned long long)cursor.tx_counter);
         assert(adopted==AUDIO_OK);
@@ -350,7 +352,7 @@ static void cancellations(void)
         audio_result r=audio_iob_update_poll(&m.core,++now,1);assert(r==AUDIO_OK || r==AUDIO_E_BUSY);
     }
     assert(!m.core.active && m.core.finished && !m.select.map_owned && !m.select.control_owned &&
-        !rx_held && !tx_held && !schedule_held && !published);
+        !rx_held && !tx_held && !schedule_held && !published && !channel.origin_group);
 
     setup(0,10);start(4,1);queue_pending=1;poll_busy();assert(!published);
     assert(audio_iob_update_cancel(&m.core,AUDIO_E_CANCELLED)==AUDIO_OK);poll_busy();poll_busy();assert(rx_held && !m.core.finished && !close_calls);
@@ -358,7 +360,7 @@ static void cancellations(void)
     setup(0,10);start(4,1);poll_busy();assert(published);
     assert(audio_iob_update_cancel(&m.core,AUDIO_E_CANCELLED)==AUDIO_OK);poll_busy();poll_busy();assert(close_calls==1 && rx_held && schedule_held);
     native_destroyed=1;poll_busy();assert(rx_held && schedule_held);end_seen=1;
-    assert(audio_iob_update_poll(&m.core,++now,1)==AUDIO_OK && !rx_held && !schedule_held && m.core.origin_group==0);
+    assert(audio_iob_update_poll(&m.core,++now,1)==AUDIO_OK && !rx_held && !schedule_held && m.core.origin_group==0 && !channel.origin_group);
 }
 static void waits(void)
 {

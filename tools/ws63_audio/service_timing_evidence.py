@@ -471,7 +471,7 @@ def runtime_time_observation(data,parent,generation):
         exercised=exercised,observation_pass=bool(exercised and s['clock_errors']==c['invalid']==0),full_acceptance=False)
 
 
-def linked_service_timing(assembly,source_budget=False,projected_context=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False):
+def linked_service_timing(assembly,source_budget=False,projected_context=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,radio_anchor=False):
     bodies={}
     for address,name,code in re.findall(r'^([0-9a-f]+) <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S):
         bodies.setdefault(name,[]).append((address,code))
@@ -495,7 +495,7 @@ def linked_service_timing(assembly,source_budget=False,projected_context=False,r
         'wake_receive_query':'arm_stream_deadline audio_ws63_host_next_receive',
         'wake_absolute_timer':'arm_stream_deadline ws63_native_deadline_at',
         'query_owned_pool':'ws63_service_channel_next_delivery audio_periodic_next_delivery'}
-    if any(type(v) is not bool for v in (source_budget,projected_context,receive_budget,clock_capture,clock_deadline,clock_provider,late_complete)):
+    if any(type(v) is not bool for v in (source_budget,projected_context,receive_budget,clock_capture,clock_deadline,clock_provider,late_complete,radio_anchor)):
         raise ValueError('explicit source budget/projection selections required')
     if clock_deadline and not clock_capture:raise ValueError('deadline audit requires owned capture path')
     if clock_capture:required.update(
@@ -523,6 +523,11 @@ def linked_service_timing(assembly,source_budget=False,projected_context=False,r
         rx_actual_clock='ws63_service_timing_project controller_observe',
         native_clock_copy='controller_observe ws63_native_llcp_controller_clock',
         retained_origin_clock='ws63_service_timing_origin ws63_native_llcp_task_clock')
+    if radio_anchor:
+        names={'audio_iob_collect_select':'audio_iob_collect_select_origin',
+            'audio_iob_collect_at':'audio_iob_collect_at_origin',
+            'audio_iob_collect_next_receive':'audio_iob_collect_next_receive_origin'}
+        required={k:' '.join(names.get(n,n) for n in v.split()) for k,v in required.items()}
     checks={k:edge(*v.split()) for k,v in required.items()}
     rom_edges={}
     if clock_deadline:
@@ -550,6 +555,45 @@ def linked_deferred_reporting(assembly,symbols):
     def calls(code,target):
         return [a for a,op,arg in instructions(code) if op in ('jal','jal16','j','j16','call','tail') and
             re.search(r'<'+re.escape(target)+r'>$',arg)]
+    def bounded_read_guard():
+        # The current normal-output hold is a finite read of owned BSS. Do
+        # not permit arbitrary pre-gate calls, MMIO, stores or backward jumps.
+        regions=[]
+        for n in ('channel','owner','normal_reports_released'):
+            found=re.findall(r'^([0-9a-f]+) ([0-9a-f]+) [bB] '+n+r'$',symbols,re.M)
+            # Other translation units have static owner POINTERS with this
+            # name. Select the unique aggregate, never their pointed memory.
+            if n=='owner':found=[v for v in found if int(v[1],16)>4]
+            if len(found)!=1:return False
+            start,size=(int(v,16) for v in found[0])
+            if not size or not 0xa00000<=start<start+size<=0xa80000:return False
+            regions.append((start,start+size))
+        code=instructions(body('normal_output_held'));registers={};loads=0
+        if not 1<len(code)<=64 or code[-1][1]!='ret':return False
+        for at,op,arg in code[:-1]:
+            parts=arg.split(',')
+            if op in ('l.li','lui','li'):
+                if len(parts)!=2 or parts[0] in ('ra','sp','gp'):return False
+                try:value=int(parts[1],0)
+                except ValueError:return False
+                registers[parts[0]]=value*4096 if op=='lui' else value
+            elif op=='add':
+                if len(parts)!=3 or parts[0] in ('ra','sp','gp') or any(registers.get(v) is None for v in parts[1:]):return False
+                registers[parts[0]]=registers[parts[1]]+registers[parts[2]]
+            elif op in ('lb','lbu'):
+                m=re.fullmatch(r'(\w+),(-?\d+)\((\w+)\)(?: #.*)?',arg)
+                if not m or m[1] in ('ra','sp','gp') or registers.get(m[3]) is None:return False
+                address=registers[m[3]]+int(m[2])
+                if not any(lo<=address<hi for lo,hi in regions):return False
+                registers[m[1]]=None;loads+=1
+            elif op in ('beqz','bnez'):
+                m=re.fullmatch(r'\w+,([0-9a-f]+) <[^>]+>',arg)
+                if not m or int(m[1],16)!=code[-1][0] or at>=code[-1][0]:return False
+            elif op=='seqz':
+                if len(parts)!=2 or parts[0] in ('ra','sp','gp'):return False
+                registers[parts[0]]=None
+            else:return False
+        return bool(loads)
     checks={};guards={}
     for name in ('raw_report_once','radio_report_if_quiet','ledger_report_once'):
         code=instructions(body(name));ok=False
@@ -560,9 +604,18 @@ def linked_deferred_reporting(assembly,symbols):
             at,branch,operand=code[i+2];cold=re.fullmatch(r'(\w+),([0-9a-f]+) <[^>]+>',operand)
             if load!='lbu' or not value or branch!='beqz' or not cold or value[1]!=cold[1]:continue
             target=next((x for x in code if x[0]==int(cold[2],16)),None)
-            ok=bool(target and target[1] in ('ret','popret') and
-                not any(x[1] in ('jal','jal16','call','jalr') for x in code[:i+3]))
-            guards[name]=dict(gate=gate,branch=at,cold_return=target[0] if target else None)
+            prior=[(j,x) for j,x in enumerate(code[:i]) if x[1] in ('jal','jal16','call','jalr','j','j16','tail')]
+            read_guard=False
+            if len(prior)==1:
+                j,call=prior[0];m=re.fullmatch(r'(?:ra,)?([0-9a-f]+) <normal_output_held>',call[2])
+                entries=re.findall(r'^([0-9a-f]+) <normal_output_held>:',assembly,re.M)
+                read_guard=bool(m and len(entries)==1 and int(m[1],16)==int(entries[0],16) and
+                    j+1<i and code[j+1][1]=='bnez' and target and
+                    re.fullmatch(r'a0,'+format(target[0],'x')+r' <[^>]+>',code[j+1][2]) and
+                    j+2==i and all(x[1]=='push' for x in code[:j]) and bounded_read_guard())
+            ok=bool(target and target[1] in ('ret','popret') and (not prior or read_guard))
+            guards[name]=dict(gate=gate,branch=at,cold_return=target[0] if target else None,
+                bounded_normal_read_guard=read_guard)
         checks[name+'_cold_returns_before_work']=ok
     final=body('audio_service_session_rx_events_report');code=instructions(final)
     setters=[]

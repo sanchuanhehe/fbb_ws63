@@ -1976,7 +1976,7 @@ audio_result audio_service_session_pcm_source_origin(uint32_t generation,uint64_
        channel.working || channel.owner->queued)return AUDIO_E_STATE;
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
     return ws63_service_timing_origin(&channel.timing,channel.acb,channel.native.handle,channel.generation,
-        &channel.native.wire,channel.role?0u:1u,origin,producer);
+        &channel.native.wire,channel.role?0u:1u,channel.native.origin_group,origin,producer);
 #else
     uint32_t period=channel.role?channel.native.wire.second_period_us:channel.native.wire.first_period_us;
     return ws63_native_tx_source_origin(channel.native.handle,channel.generation,period,origin,producer);

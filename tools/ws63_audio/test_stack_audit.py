@@ -152,6 +152,24 @@ class StackAuditTest(unittest.TestCase):
         self.assertEqual(paths['tx_collection_projection']['selected_path_reservation'],96)
         self.assertEqual(paths['tx_collection_capture']['selected_path_reservation'],64)
         self.assertIn('error',service_timing_paths([r for r in rows if r['name']!=names[12]])['rx_timed_capture'])
+        # Same frame/edge math, but actual callers select explicit origin APIs.
+        aliases={n:n+'_origin' for n in names[2:4]}
+        anchored=[dict(r,name=aliases.get(r['name'],r['name']),
+            edges=[dict(e,symbol=aliases.get(e['symbol'],e['symbol'])) for e in r['edges']]) for r in rows]
+        revised=service_timing_paths(anchored)
+        self.assertTrue(all(p['all_edges_present'] for p in revised.values()))
+        self.assertEqual(revised['tx_collection_projection']['selected_path_reservation'],96)
+        # A real wrapper adds its own frame; it is not silently elided.
+        old=names[2];target=aliases[old];wrapper=0x2000
+        wrapper_code=[(wrapper,'push','{ra},-16'),(wrapper+2,'jal',f'ra,{addresses[old]:x} <{target}>')]
+        anchored.append(analyze_function(dict(name=old,address=wrapper,size=64),wrapper_code,set(addresses.values())|{wrapper}))
+        legacy=[dict(r,edges=[dict(e,symbol=old,target=wrapper) if e['symbol']==target else e for e in r['edges']])
+            if r['name']==names[1] else r for r in anchored]
+        result=service_timing_paths(legacy)['tx_collection_projection']
+        self.assertEqual([f['name'] for f in result['functions']][2:4],[old,target])
+        self.assertTrue(result['all_edges_present'])
+        self.assertEqual(result['selected_path_reservation'],112)
+
     def test_acceptance_follows_actual_clone_addresses_not_name_prefix_alone(self):
         names=[('ws63_service_channel_submit_origin',0x100,16),('ws63_native_tx_submit_origin',0x200,16),
             ('ws63_tx_submit_owned.isra.1',0x300,64),('ws63_tx_publish_queued.isra.0',0x400,0),

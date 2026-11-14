@@ -885,3 +885,92 @@ PDU/SDU周期/安全/重组预算与正常参数事务、实际program/readback�
 和同一业务planner结果贯通。320B10ms、60ms对照及高带宽低时延新目标同时保留；
 全部正式接收成功仍来自任务应用回调。M0～M5、安全/恢复/普通SLE/第三方/长测、
 STOP/发现历史未完项继续ACTIVE。
+
+## 运行媒体接入步1：无线锚点组号与连续SDU身份（2026-11-14）
+
+基准54f99cbe7818ca67b3c7cdb76c17953cf0ddf500。开始仅原有.gitignore、.agents/、
+openspec/和20个iso_probe未跟踪文件，无活动构建/设备采集。本步不重新开展已完成
+的原目标重取根因实验，保留raw54两角色专项和原综合FAIL；goal仍ACTIVE。
+
+直接源码证据：原install_retired在实际安装/readback、目标END及安全资源交接后
+将prepared.establish复制到channel.wire；selector/core已有origin_group，但channel
+及媒体计算没有对应字段。receive_identity把连续native_base交给旧identify，TX
+收集/源相位使用旧collect_at/select。两者均以wire.instant对应全局组0计算。因此
+若直接开放运行流，更新后的instant会再次加上所有旧组数。这是可复现的算术缺口，
+不是既有硬件失帧、Host迟到或TX UNCONFIRMED的已证根因。
+
+时间契约：
+- counter_origin是PDU计数原点；本机BN1/FT1正常安装沿用0，不能在START/首PCM重置。
+- group_origin是本次已接受wire.instant对应的全局组号；初始OPEN为0，成功更新为
+  last_old_group+1。radio revision、RX装配epoch、公开PCM generation三者不等同。
+- 全局group/SDU/39bit counter保持原值。仅无线时间使用
+  instant + (global_group - group_origin) * group_interval（coarse30bit模运算）。
+- 举例初始instant1000、period80，last_old32、offset81：新instant3641对应group33；
+  group35从3800变为3801，不能计算为3641+35*80=6441，后者额外330ms。
+- 标准A/R/FT、协议目标和源reference_us的含义不变。此处不是物理时钟校准，也
+  不允许逐帧arrival+缓存、重启源序号或移动播放轴来补偿无线更新。
+
+实现位置与提交语义：
+
+| 位置 | 行为 | 证据/边界 |
+|---|---|---|
+| core/audio_iob_plan.c identify_at | 独立PDU原点和radio组锚点；只对无线时间减锚点 | 旧identify包装为锚点0，保留9720原向量及编码最大值 |
+| core/audio_iob_collect.c *_origin | 同一锚点贯穿收集窗口、全局publication counter和反向r1预算 | 原3组搜索、strict opening、原截止和时钟条件投影不变 |
+| platform/ws63_native_channel | 每个现有序列化owner保存一个uint64锚点，OPEN明确0 | 不新增全局共享scratch/堆/PCM池/任务/clock读取 |
+| native_iob_update_install install_retired | 仅actual readback/目标END及资源退休成功后，与wire/plan一并提交新锚点 | pending、readback完成但尚未退休及取消不得提前发布 |
+| native_iob_update select/live/commit | 初始binding拒绝已更新锚点；live与selector一致；commit核对实际channel与core锚点 | 不偷偷重建revision1或覆盖旧事务 |
+| service_channel receive_identity/submit、service_timing、audio_service_session | 实际RX、TX收集和START源相位入口传递同一accepted锚点 | 正式任务callback、原native counter/SDU/stream generation/RX epoch保持 |
+| build_audio及link/stack/math审计工具 | 新构建iob_radio_anchor_version=1；实际call证据选择显式origin入口 | 历史默认0入口及旧FAIL不升级；选定栈路径保留实际wrapper帧 |
+
+模型覆盖连续两次锚点、两个方向、16/30bit回绕与39bit末端、非零PDU原点、全局
+SDU不归零、收集/反向r1预算、旧锚点之前STALE/失败输出不变、提交与实际任务
+RX callback（同一stream generation和RX epoch），以及取消/未退休时旧锚点不变。
+通用N/分片算术只是模型；本机接入仍BN1/FT1，未声明新的native多SDU能力。
+
+### 本步不开放运行流切换
+
+EMPTY准入和RX/TX原有安全fence全部保留。此算法对早于新锚点的counter明确
+STALE，不猜旧wire；EMPTY保证无此媒体积压，但运行流尚须保留旧接受timeline以
+解释切换前已入native RX队列的帧。未来目标之前的TX收集窗口也须选择旧/新
+接受边界，不能把旧period计算出的next_opening无条件跨越phase切换。
+
+运行流还必须以真实旧EEQ prefix退休为界，保持可安全持续供给的TX credit所有权；
+不能照搬EMPTY的STOP-kind drain在等待目标期间全局停供，也不能直接套用成功后
+RX epoch+1清除旧装配帧。公开已交付/抖动帧已有独立绝对时间，不随radio锚点重排。
+本步只是这一真实组合接入的必要修复，不能算PCM流中更新、全参数或业务AUTO通过。
+源码/模型/SDK和以后两板结果分列；原320B10ms回归与48k24双声道加密/低时延目标、
+STOP/发现历史/安全/恢复/普通SLE/第三方及M0～M5均保持未完成要求。
+
+### 本步软件验证与重现
+
+640B/1440B两份完整ASan+UBSan模型527/527、528/528，真实--pool-1440独立构建；
+各355文件SHA与七份SDK来源完全一致。工具910项通过。正式命令：
+
+```sh
+python3 tools/ws63_audio/test_host.py host-radio-origin-20261114-r1 --sanitize --temporary-build
+python3 tools/ws63_audio/test_host.py host-radio-origin-pool1440-20261114-r1 --sanitize --temporary-build --pool-1440
+python3 -m unittest discover -s tools/ws63_audio -p 'test_*.py'
+```
+
+SDK完整命令见radio-origin-builds-20261114-r1/receipt.json中前六条和
+radio-origin-timed-build-20261114-r3/receipt.json。两ISO、两EMPTY、两selected320及
+一timed1440入口成功，实际ELF的RX identify_at、收集*_origin、BN1绕过64bit除法、
+保留通用分支和周期125us归一化都有选定指令证据。旧冷日志检查拒绝新增于既有
+源码的normal_output_held读取；审计现在仅允许实参地址匹配、无store/call/MMIO、
+有界BSS读取且forward-only提前return。编译器对两处通用除法打包参数提取同一
+FUNC内四move+ret leaf；审计核实真实target/body和a2=BN、a3=0，不以存在符号
+或任意调用替代。对应两次SDK审计拒绝/开发工具测试日志完整保留，未覆盖成PASS。
+
+原SDK签名/ELF/map/汇编、模型source/JUnit、原拒绝和最终日志、独立审计及工具
+快照在radio-origin-software-20261114-r1的6790文件SHA index，verification通过。
+source commit/固件SHA通过同目录release-binding关联。source模型成功后临时
+build已删除；焦点开发日志（含fixture/未构建目标及LSan ptrace限制的拒绝）保留，
+不当作硬件失败或最终完整模型失败。最终模型统一显式detect_leaks=0边界不变。
+
+EMPTY音频静态SRAM输入102182B、RW102154B，较raw54各+8B；所选OPEN2848B、
+RX身份路径560B。selected320为112210/RW112182B、OPEN2832/RX560B；timed1440
+为167625/RW167597B、OPEN2880/RX576B。对应代码/只读非SRAM167617/202797/
+250397B单列，不把它们算进RAM。输入段求和不含全部对齐、厂商Host/Controller、
+任务栈、动态峰值、EM；所选调用路径不是完整IRQ/ROM/异常/加密栈峰值证明。
+两默认ISO部署包/完整ELF与raw54不同，原equivalence=false保留，必须实板回归。
+此软件封存hardware_execution=false；无320B实际PCM或流中切换结果，不冒充验收。

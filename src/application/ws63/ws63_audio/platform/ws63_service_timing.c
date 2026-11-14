@@ -37,11 +37,11 @@ static __attribute__((noinline)) void controller_observe(ws63_service_timing *s,
 /* Declared experiment inputs, NOT measured worst-case guarantees. Evaluate
  * against actual accepted collection/RX windows instead of prescribing a new
  * fixed phase. No AIRTIME/SERVICE/clock proof or advertised mode is added. */
-static __attribute__((noinline)) audio_result plan_source_phase(ws63_service_timing *s,const audio_iob_wire *w,unsigned first,
+static __attribute__((noinline)) audio_result plan_source_phase(ws63_service_timing *s,const audio_iob_wire *w,unsigned first,uint64_t group_origin,
     uint32_t generation,uint64_t now)
 {
     ++s->source_phase_checks;
-    audio_result r=audio_iob_collect_next_receive(w,first,&s->clock,generation,now,&limits,&s->choice,&s->source_rx);
+    audio_result r=audio_iob_collect_next_receive_origin(w,first,group_origin,&s->clock,generation,now,&limits,&s->choice,&s->source_rx);
     if(r==AUDIO_OK) {
         audio_iob_source_phase_request request={.opening_latest_us=s->choice.after_us,
             .cutoff_us=s->choice.through_us,.rx_earliest_us=s->source_rx.earliest_us,
@@ -85,7 +85,7 @@ audio_result ws63_service_timing_project(ws63_service_timing *s,uint16_t acb,uin
     s->busy=0;return r;
 }
 audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint16_t handle,
-    uint32_t generation,const audio_iob_wire *w,unsigned first,uint32_t stream,uint32_t ticket,
+    uint32_t generation,const audio_iob_wire *w,unsigned first,uint64_t group_origin,uint32_t stream,uint32_t ticket,
     const uint8_t *data,uint16_t n,uint64_t generated,uint64_t deadline)
 {
     if(!s || !w)return AUDIO_E_ARGUMENT;
@@ -140,7 +140,7 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
     uint64_t observed=uapi_tcxo_get_us();
     if(r==AUDIO_OK) {
         stage=WS63_REJECT_SELECT;
-        r=audio_iob_collect_select(w,first,&s->clock,generation,observed,&limits,current.counter,1000u,&s->choice);
+        r=audio_iob_collect_select_origin(w,first,group_origin,&s->clock,generation,observed,&limits,current.counter,1000u,&s->choice);
         if(r==AUDIO_OK)flags|=4u;
     }
     if(r==AUDIO_OK) {
@@ -190,7 +190,7 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
     s->busy=0;return r;
 }
 audio_result ws63_service_timing_origin(ws63_service_timing *s,uint16_t acb,uint16_t handle,
-    uint32_t generation,const audio_iob_wire *w,unsigned first,uint64_t *origin,uint64_t *producer)
+    uint32_t generation,const audio_iob_wire *w,unsigned first,uint64_t group_origin,uint64_t *origin,uint64_t *producer)
 {
     if(!s || !w || !origin || !producer)return AUDIO_E_ARGUMENT;
     if(s->busy)return AUDIO_E_CONTEXT;
@@ -206,10 +206,10 @@ audio_result ws63_service_timing_origin(ws63_service_timing *s,uint16_t acb,uint
     /* Native head may already name the upcoming radio group. Select by the
      * projected absolute due time, not by assuming head+1 is always future. */
     if(r==AUDIO_OK)for(unsigned i=0;i<=2;i++) {
-        r=audio_iob_collect_at(w,first,&s->clock,generation,now,&limits,current.counter+i,1000u,&s->choice);
+        r=audio_iob_collect_at_origin(w,first,group_origin,&s->clock,generation,now,&limits,current.counter+i,1000u,&s->choice);
         if(r!=AUDIO_OK)break;
 #ifdef WS63_AUDIO_PCM_SOURCE_BUDGET
-        r=plan_source_phase(s,w,first,generation,now);if(r!=AUDIO_OK)break;
+        r=plan_source_phase(s,w,first,group_origin,generation,now);if(r!=AUDIO_OK)break;
         uint64_t due=s->source_trial.source_due_us;
 #else
         if(s->choice.after_us>UINT64_MAX-2000u){r=AUDIO_E_DATA;break;}

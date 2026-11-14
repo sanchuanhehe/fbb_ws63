@@ -31,10 +31,11 @@ audio_result audio_iob_periodic_measure(const audio_iob_wire *w,unsigned first,
     *out=p;return AUDIO_OK;
 }
 
-audio_result audio_iob_periodic_identify(const audio_iob_wire *w,unsigned first,
-    uint64_t origin,uint64_t base,uint8_t ordinal,audio_iob_periodic_identity *out)
+audio_result audio_iob_periodic_identify_at(const audio_iob_wire *w,unsigned first,
+    uint64_t origin,uint64_t group_origin,uint64_t base,uint8_t ordinal,audio_iob_periodic_identity *out)
 {
-    if(!w || !out || first>1 || origin>=(UINT64_C(1)<<39) || base>=(UINT64_C(1)<<39))
+    if(!w || !out || first>1 || origin>=(UINT64_C(1)<<39) ||
+       group_origin>=(UINT64_C(1)<<39) || base>=(UINT64_C(1)<<39))
         return AUDIO_E_ARGUMENT;
     audio_iob_periodic_budget b;audio_result r=audio_iob_periodic_measure(w,first,&b);
     if(r!=AUDIO_OK)return r;
@@ -51,6 +52,7 @@ audio_result audio_iob_periodic_identify(const audio_iob_wire *w,unsigned first,
         if(relative%bn)return AUDIO_E_DATA;
         group=relative/bn;
     }
+    if(group<group_origin)return AUDIO_E_STALE;
     if(base>((UINT64_C(1)<<39)-1u)-(bn-1u))return AUDIO_E_DATA;
     audio_iob_periodic_identity id={.counter=base+ordinal,.group=group,.ordinal=ordinal};
     id.sdu_in_group=(uint8_t)(ordinal/b.pdus_per_sdu);id.fragment=(uint8_t)(ordinal%b.pdus_per_sdu);
@@ -59,12 +61,18 @@ audio_result audio_iob_periodic_identify(const audio_iob_wire *w,unsigned first,
      * is identical to the original full-width product, even for39-bit groups.
      * Encoded maxima bound delay by0xffffff+254*65535*125+14*0xfffff
      * =2112193515, so its125us normalization also fits uint32 exactly. */
-    uint32_t start=w->instant+(uint32_t)id.group*w->group_interval;
+    /* A successful radio update changes the anchor, not counter/group/SDU
+     * identities. The new instant names group_origin, not group zero. */
+    uint32_t start=w->instant+(uint32_t)(id.group-group_origin)*w->group_interval;
     uint32_t delay=b.delivery_offset_us+id.sdu_in_group*(first?w->first_period_us:w->second_period_us);
     id.group_start=(audio_radio_instant){(uint32_t)(start&AUDIO_RADIO_MASK),0};
     id.delivery=(audio_radio_instant){(uint32_t)((start+delay/125u)&AUDIO_RADIO_MASK),(uint16_t)(delay%125u)};
     *out=id;return AUDIO_OK;
 }
+
+audio_result audio_iob_periodic_identify(const audio_iob_wire *w,unsigned first,
+    uint64_t origin,uint64_t base,uint8_t ordinal,audio_iob_periodic_identity *out)
+{ return audio_iob_periodic_identify_at(w,first,origin,0,base,ordinal,out); }
 
 static audio_result direction(const audio_iob_wire *w,int first,const audio_iob_limits *lim,
                               audio_iob_direction *d)
