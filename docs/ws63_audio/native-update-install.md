@@ -1033,3 +1033,92 @@ source936cac3b和本结论文档提交的release-binding。
 TX收集/持续credit EEQ fence。不能组合两项成功而宣称该路径通过。下一沿现有
 planner与接受事务落实这条组合链，不再以空ISO重复替代目标。高带宽/低时延、
 全参数/AUTO、加密/负面/恢复/普通SLE/第三方/耐久和M0～M5继续ACTIVE未完成。
+
+## 运行媒体接入步2：TX旧前缀账本快照（2026-11-14，软件/对象证据）
+
+基准42e88ab55688979f7546330885904e7309acb014；开始仅原有无关改动，无活动宿主机
+WS63构建/采集/烧录。上一阶段936cac3b/42e88ab5的实板及原FAIL全部保留，不重复
+以相同固件运行EMPTY来代替流中协议接入。本步不烧录/复位设备。
+
+现有install_validate/arm/progress要求TX paused且全部FREE，随后持有STOP-kind
+全局drain及RX UPDATE drain，退休后RX epoch+1。这只能证明EMPTY。若直接开放
+PCM，会在约160ms目标等待期间停供并令池积压；不能仅删media_enabled门禁。
+
+新增private ws63_native_tx_prefix_read用于继续运行时的**瞬时资源账本**：
+- 入参through_wire_counter明确为原SED/PDU域，不能把descriptor_base、扩展
+  START/CANCEL组号或应用SDU序号直接传入。当前BN1中descriptor=wire+1；
+  相应原生日志/完整group mapping仍由上层接受事务和安装身份提供。
+- 同一构造任务、父generation/handle、有效source generation与live/security检查；
+  只接收有完整collection上下界和接受时间证据的BN1/FT1定组模式。FIFO或仅group
+  而没有有界collection的模式明确拒绝，不将其假定为正式SDU窗口。
+- 全部IRQ排除期间扫描现有2槽，分别统计旧/后续QUEUED、INFLIGHT、DONE和FREE。
+  INFLIGHT须与其不可变target及实际packet/wire身份一致。原生待发送240列表必须
+  空；已编程252列表的count/head/next必须精确对应这两个自有INFLIGHT节点。
+  遇未知指针先拒绝、不解引用，重复/循环/数量不符拒绝；遍历至多2次。
+- old_collected仅在实际SED base已经越过through且所有旧QUEUED/INFLIGHT/DONE
+  已由Host take后为1，允许后续INFLIGHT仍存在。原生回调将旧槽置DONE尚不归还
+  credit，不能因其TX UNCONFIRMED而阻止正常take，也不能把take当作空口OK。
+- 不暂停、不取消、申请/释放资源，不变更计数/组quota/credit，不提交Controller
+  参数，不执行应用回调。所有失败输出不变；成功只是有效快照，绝不是独占lease、
+  防止未来准入的barrier、EEQ/RX退休、对端交付或安装许可。
+
+源码在platform/ws63_native_tx.[ch]；新test_native_tx_prefix.c复用原有EM/分配/
+producer/回收/take模型。模型原生next链接通过测试边界表示：RV32 next在+0占4B，
+64bit主机指针若写同一node会覆盖+4 index，测试不能伪称真实内存ABI执行。
+生产代码读取的是自有真实node+0；原库prog_tx_node对env+252调用list_insert_back，
+prog_hci_data遍历next+0；保存ROM list_head0x13471e读取head+0，list_size0x134726
+读取+8。重新ar提取对象与原abi-native-tx-r1完全匹配，控制器库017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f
+与ROM22d92fbba1a7a7333a6fc4a8e1f38b791c06ec3b495e5dc8734bfb44575f39db均重新SHA校验。完整对象/四函数反汇编/ROM片段/命令在
+abi-tx-prefix-list-20261114-r1；这是布局证据，不证明所有运行路径安全或无线结果。
+
+开启后的真实模型展示：旧组99、后续100两个PD同时INFLIGHT；旧PD回调DONE时
+old_collected仍0，Host take后为1且后续PD仍INFLIGHT；新101继续提交和编程，
+后续2个PD仍可并存，分配次数/暂停/全局drain/取消均不增加。另覆盖旧组相等尚未
+越界、非有界提交、source/任务/IRQ/代次错误、未知/重复/cyclic原生链、39bit边界、
+安全变化、STOP取消、关闭及失败输出不变。不是RF/原生EEQ/实际0x25/26安装模型。
+
+### 未注册状态、编译开关与验证范围
+
+该边界只在WS63_AUDIO_IOB_MEDIA_UPDATE或native模型编译，默认实现返回
+AUDIO_E_UNSUPPORTED且输出/池不变；没有注册生产caller，没有广播/能力声明或
+流中更新入口。默认负面分支单独测试。保持原EMPTY安装器、原pause/drain及所有
+协议/资源/父map/安全门禁，不修改缓存、r1、2ms、时隙或credit。
+
+完整最终模型为529/529（640B）、530/530（真实1440B），ASan+UBSan；356来源
+SHA与七SDK一致。原910工具测试通过。host-tx-prefix-20261114-r2及对应pool1440
+目录保留source/JUnit/命令，temporary成功build已删除。r1是加独立开关前的开发
+候选，528/529模型、七SDK及其非等价检查保留，不混入最终来源验证。
+
+tx-prefix-builds-20261114-r2为两默认ISO、两EMPTY、两selected320及一timed1440
+SDK。七入口构建/原严格链接审计通过，所有与936候选的精确镜像/allocated ELF
+比较仍false，tx-prefix-audits-20261114-r3原值保留；不为了报告干净而覆盖结果，也
+不把同大小/BSS不增解释为镜像等价。本轮不将旧936实板移作新候选通过证据。
+
+另从最终timed1440 SDK的真实compile_commands条目，以相同include/宏/ABI选项
+显式增加WS63_AUDIO_IOB_MEDIA_UPDATE=1编译单个RV32对象：生产分支（非NATIVE_TEST）
+通过，保留101实际依赖及生成配置、命令、对象、反汇编、compiler .su。prefix_read
+自身176B（static），非整体调用链/IRQ/ROM或WCET界。该对象不是已链接/注册的
+固件，更不是硬件验证；见tx-prefix-rv32-object-20261114-r1。当前默认构建此API
+未被应用调用，未因接口存在宣称流中资源所有权已完成。
+
+### 接续真实组合链
+
+本快照只能是现有正常协商/安装所有者的一项输入。下一必须保存接受过的旧/新/
+待生效时间线，使旧RX队列和目标前后TX收集各选所属配置；在同一generation、
+installation、安全epoch、LLCP/原生调度租约下核对实际old EEQ END。对于原资源
+不释放、几何不变的phase更新，应区分旧native引用与仍待Host take的完成记录，
+不能在native START中同步等应用/Host回收或要求后续PD也全空。最终提交和STOP/
+取消仍须对账旧资源，不能把本快照单独当成已退休。后续全PHY/SDU/几何更新
+另需真实预算/资源过渡，不从phase-only模式推导支持。RX epoch、公开stream代次
+和绝对播放轴保持各自语义。上述组合链与业务AUTO、高格式/低时延、安全/恢复/
+普通SLE/第三方/长测及M0～M5全部继续未完成。
+
+
+本步最终封存为tx-prefix-software-20261114-r1，11068文件SHA index/verification通过，
+source commit与7份firmware SHA、独立production-object SHA由release-binding关联。
+复现模型：test_host.py host-tx-prefix-20261114-r2 --sanitize --temporary-build；真实
+1440B加--pool-1440，输出名host-tx-prefix-pool1440-20261114-r2。SDK七完整命令见
+相应builds-r2/receipt.json；显式对象的argv/cwd、101依赖及编译生成配置与su保留，
+读库/ROM命令见abi-tx-prefix-list-20261114-r1/manifest.json。初版未注册函数候选、
+非等价结果、焦点构建修正及只读审计脚本Path拼接错误均保留，不算硬件失败。
+此软件里程碑不是运行媒体更新验收，不缩减完整goal。

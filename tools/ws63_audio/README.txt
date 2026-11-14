@@ -5315,3 +5315,14 @@ EMPTY; no running-media/AUTO capability or calibrated clock claim is added.
 The deferred-report instruction audit permits only the exact early-return
 normal_output_held call when its finite, forward-only body reads bounded owned
 BSS with no stores/calls/MMIO. Other pre-gate work remains a hard failure.
+
+The complete test_host.py suite now includes native_tx_continuous_prefix_active
+and _stub. The former executes the real two-slot producer/retirement/Host-take
+code with bounded native-list models; the latter proves the unregistered
+media-update query is unsupported without pool/output changes. Same Python3,
+CMake/compiler/sanitizer dependencies and source/JUnit artifacts; no device
+operation. This is not a running PCM update or an EEQ/RX fence proof. The private
+C header documents the SED counter namespace, no-lease snapshot semantics and
+WS63_AUDIO_IOB_MEDIA_UPDATE build guard. Explicit RV32 feature-object commands,
+headers and stack-use output are retained separately from deployable SDK and
+hardware evidence; no new production capability is advertised.

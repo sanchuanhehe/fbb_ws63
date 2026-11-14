@@ -1816,3 +1816,17 @@ stack-*-20261114-r1/audit.json。新的identify_at/collect_*_origin入口已按�
 peak3400、overflow0（详radio-origin-pcm-hardware-20261114-r3/summary.json），
 同一固件两角色EMPTY也正常退休。仅8个约1s源段及所录阶段；不把有限水位当
 全路径最坏界，不覆盖新增完整参数更新/加密高配置/异常/IRQ/ROM预算。
+
+
+2026-11-14 TX旧前缀只读账本（软件，未注册/未烧录）
+------------------------------------------------
+最终tx-prefix-software-20261114-r1：不增生产持久state/队列/池。默认该private
+入口返回UNSUPPORTED；开启WS63_AUDIO_IOB_MEDIA_UPDATE的生产RV32单对象用真实
+timed1440编译条目和101个依赖生成，compiler su自身frame176B static。只在task
+上下文执行、扫描2槽/至多2原生next，无应用ISR callback。该值不含所有caller/
+callee/OSAL/ROM/IRQ或异常开销，不当峰值或时限保证。模型显式64bit主机链接
+替身不冒充RV32 node布局实测。默认七SDK仍非镜像等价，无旧硬件水位迁移。
+EMPTY SRAM输入102182/RW102154/非SRAM代码只读167617B、OPEN所选2848B；
+timed1440为167625/RW167597/非SRAM250397B、OPEN2880B，与对应936输入段求和
+相同，但不把相同大小当字节等价/整机RAM或全栈保证。仍须组合新旧EEQ/RX/
+media时间线并做新候选实板水位；原8KiB/7KiB工程余量及全部未知边界保留。

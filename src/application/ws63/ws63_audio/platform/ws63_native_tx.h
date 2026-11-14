@@ -143,6 +143,33 @@ typedef struct { uint64_t counter,producer_us;uint32_t group_ticks; } ws63_nativ
 /* Task-owned read-only actual native group, never an incrementing allocator.
  * It may advance before submission; target enforcement handles that race. */
 audio_result ws63_native_tx_current_group(uint16_t,uint32_t,ws63_native_tx_group_reference *);
+/* PRIVATE WS63_AUDIO_IOB_MEDIA_UPDATE backend; default builds return
+ * UNSUPPORTED without output. No production caller/streaming update capability
+ * is registered until the RX timeline and final installation owner are ready.
+ * Read-only, bounded old-prefix accounting while the producer keeps running.
+ * through_wire_counter is in the ORIGINAL SED/PDU domain, NOT descriptor base,
+ * native START/CANCEL ordinal or application SDU sequence. Caller must bind its
+ * mapping to the accepted schedule/installation; this query cannot derive it.
+ * Require bounded BN1/FT1 collection for every occupied slot and the exact
+ * source generation. Verify the actual native programmed list contains exactly
+ * our INFLIGHT nodes; unknown/cyclic/unmatched references fail without output.
+ * OK means a valid snapshot, NOT a lease, mutation, quiescence or install grant.
+ * old_collected additionally needs actual SED base past the boundary and every
+ * old QUEUED/INFLIGHT/DONE record taken by Host. Newer references may remain.
+ * No submit gate, descriptor/pool/credit/counter change, allocation or callbacks.
+ * Join with actual old EEQ END, accepted timeline, live security/resource and
+ * final native publication guards; don't use alone to release/change anything.
+ * All errors leave out unchanged; out must not overlap native/owned storage. */
+typedef struct {
+    uint64_t through_wire_counter,current_wire_counter,captured_us;
+    uint32_t generation,source_generation;
+    uint16_t handle;
+    uint8_t old_queued,old_inflight,old_done,later_queued,later_inflight,later_done;
+    uint8_t free,old_collected;
+} ws63_native_tx_prefix;
+audio_result ws63_native_tx_prefix_read(uint16_t,uint32_t,uint32_t source_generation,
+    uint64_t through_wire_counter,ws63_native_tx_prefix *);
+
 audio_result ws63_native_tx_take(uint16_t handle,uint32_t generation,ws63_native_tx_result *out);
 /* STOP keeps the associated IOB and its fixed pool alive. pause atomically
  * rejects new submissions and cancels QUEUED copies, never INFLIGHT nodes.

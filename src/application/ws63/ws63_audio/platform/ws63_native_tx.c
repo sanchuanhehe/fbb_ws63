@@ -49,6 +49,10 @@ extern void evt_task_gle_iob_prog_tx_node(void *,void *);
 extern uint64_t evt_task_gle_iob_cal_basecnt(uint8_t,uint8_t,void *);
 extern uint64_t evt_task_gle_iob_get_base(uint16_t,unsigned);
 extern uint32_t list_size(const void *);
+extern void *list_head(const void *);
+#ifdef WS63_AUDIO_NATIVE_TEST
+extern void *ws63_native_tx_test_list_next(const void *);
+#endif
 enum { FREE,QUEUED,INFLIGHT,DONE };
 typedef struct {
     uint8_t *node,*aux,*buffer;
@@ -511,6 +515,79 @@ audio_result ws63_native_tx_current_group(uint16_t h,uint32_t gen,ws63_native_tx
     }
     osal_irq_restore(k);return r;
 }
+#if defined(WS63_AUDIO_IOB_MEDIA_UPDATE) || (defined(WS63_AUDIO_NATIVE_TEST) && !defined(WS63_TX_PREFIX_STUB_TEST))
+/* Inspect at most the two owned entries. Before following any next pointer,
+ * match it to an actual INFLIGHT allocation; unknown memory is never read. */
+static audio_result prefix_native_list(uint8_t inflight)
+{
+    if(list_size(path.env+240))return AUDIO_E_STATE;
+    uint32_t count=list_size(path.env+252);
+    if(count>WS63_TX_CREDITS || count!=inflight)return AUDIO_E_DATA;
+    void *node=list_head(path.env+252);uint8_t seen=0;
+    for(unsigned n=0;n<count;n++) {
+        unsigned i=0;
+        for(;i<WS63_TX_CREDITS;i++)if(path.slots[i].node==node && path.slots[i].state==INFLIGHT)break;
+        if(i==WS63_TX_CREDITS || (seen&(1u<<i)))return AUDIO_E_DATA;
+        seen=(uint8_t)(seen|(1u<<i));
+#ifdef WS63_AUDIO_NATIVE_TEST
+        /* RV32 node.next occupies4B; host pointers are8B and would alias its
+         * index at+4. The test supplies only this link access, not ownership. */
+        node=ws63_native_tx_test_list_next(node);
+#else
+        node=pointer((const uint8_t *)node);
+#endif
+    }
+    return node?AUDIO_E_DATA:AUDIO_OK;
+}
+audio_result ws63_native_tx_prefix_read(uint16_t h,uint32_t gen,uint32_t source,
+    uint64_t through,ws63_native_tx_prefix *out)
+{
+    if(!out || !source || through>=(UINT64_C(1)<<39)-1u)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();audio_result r=access(h,gen);
+    if(r==AUDIO_OK && !drain_output(out,sizeof(*out)))r=AUDIO_E_ARGUMENT;
+    if(r==AUDIO_OK && (!live() || path.paused))r=AUDIO_E_STATE;
+    if(r==AUDIO_OK && path.drain_held)r=AUDIO_E_BUSY;
+    if(r==AUDIO_OK && !security_ok(path.env,h,gen))r=AUDIO_E_SECURITY;
+    if(r==AUDIO_OK && path.scheduling!=2)r=AUDIO_E_UNSUPPORTED;
+    ws63_native_tx_group_reference current;
+    if(r==AUDIO_OK)r=ws63_native_tx_current_group(h,gen,&current);
+    ws63_native_tx_prefix v={.generation=gen,.source_generation=source,.handle=h,.through_wire_counter=through};
+    uint8_t inflight=0;
+    if(r==AUDIO_OK && path.have_counter && current.counter<path.wire_base)r=AUDIO_E_STALE;
+    for(unsigned i=0;r==AUDIO_OK && i<WS63_TX_CREDITS;i++) {
+        const slot *s=&path.slots[i];const ws63_native_tx_result *p=&s->result;
+        if(s->state==FREE){++v.free;continue;}
+        if(s->state>DONE || p->generation!=gen || p->source_generation!=source){r=AUDIO_E_STALE;break;}
+        if(!p->targeted || !p->collection_valid || !p->accepted_valid || !p->generated_valid ||
+           p->target_wire_counter>=(UINT64_C(1)<<39)-1u ||
+           p->collect_after_us>=p->collect_through_us || p->collect_through_us>p->deadline_us){r=AUDIO_E_UNSUPPORTED;break;}
+        if(s->state==INFLIGHT) {
+            if(p->wire_counter!=p->target_wire_counter || p->packet_counter!=p->wire_counter+1u ||
+               p->wire_counter>current.counter){r=AUDIO_E_DATA;break;}
+            ++inflight;
+        }
+        int old=p->target_wire_counter<=through;
+        if(s->state==QUEUED){if(old)++v.old_queued;else ++v.later_queued;}
+        else if(s->state==INFLIGHT){if(old)++v.old_inflight;else ++v.later_inflight;}
+        else {if(old)++v.old_done;else ++v.later_done;}
+    }
+    if(r==AUDIO_OK)r=prefix_native_list(inflight);
+    if(r==AUDIO_OK) {
+        v.current_wire_counter=current.counter;v.captured_us=uapi_tcxo_get_us();
+        if(!v.captured_us || v.captured_us<current.producer_us)r=AUDIO_E_DATA;
+        else {
+            v.old_collected=(uint8_t)(current.counter>through && !v.old_queued && !v.old_inflight && !v.old_done);
+            *out=v;
+        }
+    }
+    osal_irq_restore(k);return r;
+}
+#else
+/* No unfinished non-empty update backend is registered in default builds. */
+audio_result ws63_native_tx_prefix_read(uint16_t h,uint32_t gen,uint32_t source,
+    uint64_t through,ws63_native_tx_prefix *out)
+{ (void)h;(void)gen;(void)source;(void)through;(void)out;return AUDIO_E_UNSUPPORTED; }
+#endif
 /* IRQ-serialized private FT1/step1 window. Native START installs the SED base
  * before incrementing env164; update_dataid subsequently uses the post-increment
  * software base. Preserve that distinction instead of treating cal_basecnt as

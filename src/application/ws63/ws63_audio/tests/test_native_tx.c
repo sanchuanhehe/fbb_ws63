@@ -54,7 +54,35 @@ void ws63_native_iob_fail(uint16_t h,uint32_t g,audio_result r)
 void *evt_task_comm_env_get(uint16_t h) { return h==1 && present && lookup_mode!=3?(lookup_mode==1?nodes[0]:env):NULL; }
 void *lm_comm_get_desc_env(uint16_t h) { return h==1 && present && lookup_mode!=2?(lookup_mode==4?aux[0]:lm):NULL; }
 int encrypt_is_tx_mic_en(uint16_t h) { assert(h==1);return (int)mic; }
-uint32_t list_size(const void *q) { assert(q==env+240 || q==env+252);return legacy_queue; }
+#ifdef WS63_TX_PREFIX_TEST
+static void *model_prog[2],*model_tail;
+static unsigned model_count,model_count_extra;
+#endif
+uint32_t list_size(const void *q)
+{
+    assert(q==env+240 || q==env+252);
+#ifdef WS63_TX_PREFIX_TEST
+    if(q==env+252)return model_count+model_count_extra;
+#endif
+    return legacy_queue;
+}
+void *list_head(const void *q)
+{
+    assert(depth && q==env+252);
+#ifdef WS63_TX_PREFIX_TEST
+    return model_count?model_prog[0]:model_tail;
+#else
+    return NULL;
+#endif
+}
+void *ws63_native_tx_test_list_next(const void *node)
+{
+    assert(depth);
+#ifdef WS63_TX_PREFIX_TEST
+    for(unsigned i=0;i<model_count;i++)if(model_prog[i]==node)return i+1u<model_count?model_prog[i+1u]:model_tail;
+#endif
+    (void)node;assert(0);return NULL;
+}
 void *em_alloc_txpd(uint32_t size)
 {
     assert(!irq && !depth && size==32);++alloc_calls;
@@ -103,6 +131,9 @@ uint64_t evt_task_gle_iob_cal_basecnt(uint8_t flush,uint8_t count,void *e)
 void evt_task_gle_iob_prog_tx_node(void *e,void *node)
 {
     assert(irq && depth && e==env);last_node=node;++programs;
+#ifdef WS63_TX_PREFIX_TEST
+    assert(model_count<2);model_prog[model_count++]=node;
+#endif
     uint16_t index=u16((uint8_t *)node+4);assert(index<2 && u16(aux[index]+4)==programmed_length);
     void *buf;memcpy(&buf,aux[index]+24,sizeof(buf));assert(buf==buffers[index]);
     assert(ws63_test_em[u16(buffers[index]+4)]==0x63);
@@ -123,6 +154,10 @@ static void native_profile(unsigned count)
 static void returned(uint16_t status8,uint16_t status10)
 {
     unsigned i=u16((uint8_t *)last_node+4);p16(ws63_test_em+64+28*i+8,status8);p16(ws63_test_em+64+28*i+10,status10);
+#ifdef WS63_TX_PREFIX_TEST
+    unsigned at=0;for(;at<model_count;at++)if(model_prog[at]==last_node)break;
+    assert(at<model_count);for(;at+1u<model_count;at++)model_prog[at]=model_prog[at+1u];--model_count;
+#endif
     irq=1;assert(evt_task_gle_iob_tx_node_free(last_node)==0);irq=0;
 }
 static void retired_close(void)
