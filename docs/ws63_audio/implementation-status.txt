@@ -1,3 +1,12 @@
+2026-11-15 本地CANCEL STOP/START复用软件（goal ACTIVE）
+基准a02347f4，沿用scope16b2。新增显式--pcm-stop-cancel正常复用入口：仅node1主动
+STOP走已有public CANCEL，node2 peer STOP仍DRAIN，标准报文/PCM/缓存/r1/2ms/credit/
+无线参数不变。typed build/capture/scope和两段实际非空tail必须一致；取消不算消费。
+539/540双池ASan+UBSan、949工具、两CANCEL和一默认SDK通过；五旧报告含原FAIL逐
+字段未变。详stop-tail-policy.md与stop-cancel-software-20261115-r1。下一两板交换角色
+实测CANCEL、同通道再次START和最终回收；慢sink/超时/故障恢复、安全producer fence、
+全参数AUTO/发现历史、高stereo5ms/低时延及全部未修订M0～M5仍未完成。
+
 2026-11-15 应用返回见证实板两角色专项（goal ACTIVE，整体仍未通过）
 源码171c4385；G305/T301与G301/T305新retirement2/prefix3实际见证、native phase
 安装/readback/map、STOP再START/RELEASE及池/credit安全退休专项通过。2334正式=

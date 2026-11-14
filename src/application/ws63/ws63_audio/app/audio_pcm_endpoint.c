@@ -30,6 +30,12 @@
 #ifndef WS63_AUDIO_PCM_RECONFIGURE
 #define WS63_AUDIO_PCM_RECONFIGURE 0
 #endif
+#ifndef WS63_AUDIO_PCM_STOP_CANCEL
+#define WS63_AUDIO_PCM_STOP_CANCEL 0
+#endif
+#if WS63_AUDIO_PCM_STOP_CANCEL && (!WS63_AUDIO_PCM_RESTART || WS63_AUDIO_PCM_RECONFIGURE)
+#error "Explicit local CANCEL exercise requires normal STOP/START reuse"
+#endif
 #if WS63_AUDIO_PCM_RESTART && WS63_AUDIO_PCM_RECONFIGURE
 #error "Select STOP/START or normal reconfiguration, not both"
 #endif
@@ -944,6 +950,10 @@ audio_result audio_pcm_endpoint_init_format(audio_context *context,unsigned node
         AUDIO_POOL_PROFILE,AUDIO_TX_SLOTS,AUDIO_RX_SLOTS,AUDIO_PCM_CAP_PROFILE);
     osal_printk("[AUDIOPCM] BOOT %s node=%u bytes=%u period_us=%u " AUDIO_RECEIVE_CACHE_BOOT " duration_us=%llu security=" PCM_SECURITY_LABEL " time=LOCAL stack_phases=1 fault_deadline=1 rx_phase=1 rx_error=1 rx_status=1 rx_track=1 start_fault=1 tx_residency=1 deferred_trace=1 trace_origin=start rx_ledger=1 restart=%u %s %s %s\r\n",
         ws63_audio_pcm_session_id,node,format->sdu_bytes,format->interval_us,(unsigned long long)SOURCE_DURATION_US,WS63_AUDIO_PCM_RESTART,duration_marker,source_policy_marker,playout_policy_marker);
+#if WS63_AUDIO_PCM_STOP_CANCEL
+    osal_printk("[AUDIOPCM] STOP_CANCEL_SCOPE version=1 node=%u local_policy=%u peer_policy=0 restart=1 scope=local-initiator-only irq=0\r\n",
+        node,node==1?1u:0u);
+#endif
 #ifdef WS63_AUDIO_PCM_RECEIVE_CACHE_MS
     osal_printk("[AUDIOPCM] RECEIVE_CACHE_PROFILE version=1 buffer_ms=%u source=build-profile irq=0\r\n",AUDIO_RECEIVE_CACHE_MS);
 #endif
@@ -1812,7 +1822,11 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
         audio_result stack=ws63_host_stack_checkpoint((unsigned)op,0);
         if(stack!=AUDIO_OK) { endpoint.fault=stack;return stack; }
     }
-    audio_result r=audio_request(endpoint.context,op,op==AUDIO_CONFIGURE?&endpoint.format:NULL);
+    audio_result r=
+#if WS63_AUDIO_PCM_STOP_CANCEL
+        op==AUDIO_STOP?audio_request_stop(endpoint.context,AUDIO_STOP_CANCEL):
+#endif
+        audio_request(endpoint.context,op,op==AUDIO_CONFIGURE?&endpoint.format:NULL);
     if(r==AUDIO_OK) {
         endpoint.pending=1;if(op==AUDIO_STOP) {
             endpoint.phase=WAIT_STOP;

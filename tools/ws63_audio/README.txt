@@ -5555,3 +5555,17 @@ requires the actual compiled query edge; legacy versions do not inherit it.
 See native-update-install.md; phase-app-return-software-20261115-r1 retains
 red/green models, build hashes and limits. No change to standard PCM/LLCP,
 cache/r1/deadline/credit/radio. This read-only observer never operates devices.
+
+Explicit local CANCEL STOP/START exercise (default OFF)
+------------------------------------------------------
+Append --pcm-stop-cancel to a normal build_audio.py --pcm-session --pcm-restart
+profile. Python3/local SDK required. Builds firmware/artifacts only, no devices.
+The local initiating endpoint uses the existing public CANCEL API; peer STOP
+keeps DRAIN. Recovery/reconfiguration/media-update fixtures are rejected. No
+wire, PCM, cache/r1/credit/timer/radio change. Flash/nRESET are separate explicit
+serial_flash.py/control_campaign.py commands under the existing authorization.
+Build/capture pcm_stop_cancel_version1 must match the unique STOP_CANCEL_SCOPE
+and both real nonempty tail policies. Read-only stop_tail_evidence.py CAMPAIGN
+writes JSON to stdout and never operates devices. It preserves original normal
+checks/reports; cancellation is not successful consumption or radio loss. See
+stop-tail-policy.md / stop-cancel-software-20261115-r1 for commands/hash/limits.

@@ -225,6 +225,24 @@ def timed_tail_observation(data,expected,manifest):
         original_restart=restart_observation(data,expected['node']),observation_pass=all(checks.values()),full_acceptance=False)
 
 
+def cancel_observation(data,node,tails):
+    """Explicit local policy exercise; does not reinterpret any missing mode."""
+    if type(node) is not int or node not in (1,2):raise ValueError('typed endpoint node required')
+    q=_row(data,'STOP_CANCEL_SCOPE','version node local_policy peer_policy restart irq','PCM')
+    wanted=1 if node==1 else 0
+    checks=dict(explicit_scope=bool(q and set(q)==set('version node local_policy peer_policy restart irq scope'.split()) and
+        q['version']==1 and q['node']==node and q['local_policy']==wanted and q['peer_policy']==q['irq']==0 and
+        q['restart']==1 and q['scope']=='local-initiator-only'),
+        actual_policy=False,nonempty_tail_exercised=False)
+    records=[x['record'] for x in tails.get('cycles',[])]
+    if len(records)==2 and all(records):
+        checks['actual_policy']=all(x['policy']==wanted for x in records)
+        checks['nonempty_tail_exercised']=all(x['eligible']>0 and
+            (not wanted or x['cancel_after']==x['eligible'] and x['consumed']==x['expired']==0 and x['result']==-9)
+            for x in records)
+    return dict(version=1,checks=checks,record=q,observation_pass=all(checks.values()),full_acceptance=False)
+
+
 def campaign(path):
     path=Path(path);meta=json.loads((path/'campaign.json').read_text());boards={}
     scope2=bool(meta['expected_boards']) and all(e.get('pcm_restart_experiment') is True for e in meta['expected_boards'].values())
@@ -232,6 +250,11 @@ def campaign(path):
     for serial,expected in meta['expected_boards'].items():
         build=Path(expected['build'])/'manifest.json'
         manifest=json.loads(build.read_text())
+        cancel=expected.get('pcm_stop_cancel_version',0)
+        if (type(cancel) is not int or cancel not in (0,1) or
+            type(manifest.get('pcm_stop_cancel_version',0)) is not int or
+            manifest.get('pcm_stop_cancel_version',0)!=cancel):
+            raise ValueError('typed matching local CANCEL mode required')
         if (not verify(build,'build')['pass'] or type(expected.get('pcm_stop_tail_version')) is not int or
             expected['pcm_stop_tail_version']!=1 or type(manifest.get('pcm_stop_tail_version')) is not int or
             manifest['pcm_stop_tail_version']!=1):
@@ -270,8 +293,7 @@ def campaign(path):
         if restart and expected.get('pcm_timed_restart_version')==1 and custody:
             boards[serial]['restart']=timed_tail_observation(data,expected,manifest)
             boards[serial]['observation_pass'] &= boards[serial]['restart']['observation_pass']
-            continue
-        if restart:
+        elif restart:
             from pcm_restart_evidence import cycle_time_observation,restart_observation,cycle_sample_observation
             if (type(expected.get('pcm_cycle_time_version')) is not int or type(manifest.get('pcm_cycle_time_version')) is not int or
                 expected['pcm_cycle_time_version']!=2 or manifest['pcm_cycle_time_version']!=2):
@@ -314,6 +336,14 @@ def campaign(path):
             boards[serial]['observation_pass'] &= boards[serial]['restart']['observation_pass']
         elif b'[AUDIOPCM] CYCLE_STOP_TAIL ' in data:
             raise ValueError('unexpected cycle tail records in single-stream capture')
+        if cancel:
+            if not restart:raise ValueError('CANCEL mode requires two actual stream windows')
+            proof=cancel_observation(data,expected['node'],boards[serial]['restart']['tails'])
+            boards[serial]['cancel_mode']=proof
+            boards[serial]['checks']['explicit_local_stop_policy']=proof['observation_pass']
+            boards[serial]['observation_pass'] &= proof['observation_pass']
+        elif b'[AUDIOPCM] STOP_CANCEL_SCOPE ' in data:
+            raise ValueError('undeclared local CANCEL scope')
     return dict(scope=__doc__,source=str(path.resolve()),native=native,boards=boards,
         original_control_pass=native['original_control_pass'],
         observation_pass=len(boards)==2 and native['observation_pass'] and all(q['observation_pass'] for q in boards.values()),

@@ -234,6 +234,12 @@ def campaign_profile(expected,peer_reset=False):
     if (any(type(v) is not int or v not in (0,1,2) for v in retirement) or len(set(retirement))!=1 or
         retirement[0] and not media_update[0]):
         raise ValueError('matching typed post-retirement media witness requires running media phase experiment')
+    stop_cancel=[b.get('pcm_stop_cancel_version',0) for b in expected.values()]
+    if (any(type(v) is not int or v not in (0,1) for v in stop_cancel) or len(set(stop_cancel))!=1 or
+        stop_cancel[0] and (media_update[0] or empty_update[0] or peer_reset or not all(
+            b.get('pcm_session_audit') is True and b.get('pcm_restart_experiment') is True and
+            not b.get('pcm_recovery_experiment') and not b.get('pcm_reconfigure_experiment') for b in expected.values()))):
+        raise ValueError('matching typed local CANCEL mode requires normal two-stream PCM reuse')
     peer_session=[b.get('peer_session_version',0) for b in expected.values()]
     peer_format=dict(sample_rate_hz=16000,interval_us=10000,sdu_bytes=320,bits=16,channels=1,signed_samples=1,little_endian=1)
     if (len(peer_session)!=2 or any(type(v) is not int or v not in (0,1) for v in peer_session) or

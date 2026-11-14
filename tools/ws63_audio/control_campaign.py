@@ -159,6 +159,7 @@ def main():
                       'native_tx_drain_version':m.get('native_tx_drain_version',0),
                       'native_rx_drain_version':m.get('native_rx_drain_version',0),
                       'pcm_stop_tail_version':m.get('pcm_stop_tail_version',0),
+                      'pcm_stop_cancel_version':m.get('pcm_stop_cancel_version',0),
                       'pcm_stop_failure_version':m.get('pcm_stop_failure_version',0),
                       'pcm_baseline_journal_version':m.get('pcm_baseline_journal_version',0),
                       'device_discovery_radio_version':m.get('device_discovery_radio_version',0),

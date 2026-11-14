@@ -1,5 +1,33 @@
 # STOP、接收尾帧与 RELEASE（语义版本1）
 
+## 2026-11-15 显式本地 CANCEL 与对端 DRAIN 复用入口（软件，goal ACTIVE）
+
+基准a02347f4，无活动WS63实验，原有无关改动保留。正常DRAIN已有实板；CANCEL/
+慢sink/超时仍欠实板。本步先复用正式audio_request_stop(..., AUDIO_STOP_CANCEL)，
+仅改变现有端点node1主动STOP的本地策略；node2被动peer STOP仍默认DRAIN。不是
+标准报文新增字段，不强制对端丢弃，不创建新通道，不解除secure-recovery保护。
+
+build_audio.py既有正常--pcm-session --pcm-restart配置可显式追加
+--pcm-stop-cancel。只构建，不烧录/复位。版本pcm_stop_cancel_version=1须在两端
+build/capture一致，BOOT的STOP_CANCEL_SCOPE明确node及local/peer策略；最终两段
+STOP_TAIL必须实际匹配。新compiled-call审计要求端点调用真实public CANCEL API。
+恢复/重配置/运行媒体参数更新及其他故障夹具不可混用，不改变PCM/缓存/r1/2ms/
+credit/无线时隙或原100ms/2s限时。普通构建不选此开关，原DRAIN不变。
+
+stop_tail_evidence.py复用原policy0/1、资源和同通道再START规则，另要求显式CANCEL
+scope与两段实际非空tail。node1每段eligible>0，全部计cancel_after、consumed/expired0、
+result=CANCELLED；node2每段非空且原DRAIN要求通过。仅空队列/请求接受/改计数不算
+取消行为验收。被取消的正式交付帧不算消费或无线丢失，保留原control/PCM质量结果。
+没有显式开关的旧捕获不获得这项新保证；错误/缺失/重复scope及bool版本拒绝。
+
+真实core+现有endpoint模型执行两段源、CANCEL/peerDRAIN、STOP→START→RELEASE、
+公开旧代次拒绝及池/credit恢复；native/peer/时钟仍受控，不是RF。539/540两池
+ASan+UBSan、949工具、两CANCEL和一默认SDK通过；首版新模型字段名错误的构建失败
+保留。五旧报告（含d759尾帧FAIL）整个JSON逐字典复核不变。软件/精确命令/固件SHA
+封存stop-cancel-software-20261115-r1，后续release-binding绑定提交；实板另验。
+高stereo5ms/AUTO、安全、慢sink/超时、异常恢复、普通SLE/第三方/长测与M0～M5
+继续未完成。本步不是扩大已发布PCM配置或结束goal。
+
 ## 2026-11-15 恢复播放目标与旧静音节拍之间的唤醒
 
 基准78b123143，先核对无活动实验、未提交内容仅原有无关文件。上一阶段的待查

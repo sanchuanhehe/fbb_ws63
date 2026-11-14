@@ -1,5 +1,9 @@
 import unittest
-from stop_tail_evidence import board,cycle_tails
+from stop_tail_evidence import board,cycle_tails,cancel_observation
+from pcm_profile import campaign_profile
+from pathlib import Path
+import subprocess
+import sys
 
 
 def record(**changes):
@@ -40,6 +44,34 @@ def two_tails():
 
 
 class RetainedStopEvidence(unittest.TestCase):
+    def test_cancel_mode_needs_explicit_request_and_real_nonempty_cancellation(self):
+        data,windows=two_tails()
+        marker=b'[AUDIOPCM] STOP_CANCEL_SCOPE version=1 node=1 local_policy=1 peer_policy=0 restart=1 scope=local-initiator-only irq=0\r\n'
+        cancelled=data.replace(b'policy=0 ',b'policy=1 ').replace(b'consumed=2 ',b'consumed=0 ').replace(b'cancel_after=0 ',b'cancel_after=2 ').replace(b'result=0 ',b'result=-9 ')
+        tails=cycle_tails(cancelled,windows)
+        self.assertTrue(tails['observation_pass'])
+        self.assertTrue(cancel_observation(marker+cancelled,1,tails)['observation_pass'])
+        for raw in (cancelled,marker+marker+cancelled,marker.replace(b'node=1',b'node=2')+cancelled,
+                    marker.replace(b'local_policy=1',b'local_policy=0')+cancelled):
+            self.assertFalse(cancel_observation(raw,1,tails)['observation_pass'])
+        self.assertFalse(cancel_observation(marker+data,1,cycle_tails(data,windows))['observation_pass'])
+        empty=cancelled.replace(b'eligible=2 ',b'eligible=0 ').replace(b'cancel_after=2 ',b'cancel_after=0 ')
+        self.assertFalse(cancel_observation(marker+empty,1,cycle_tails(empty,windows))['observation_pass'])
+        peer=marker.replace(b'node=1 local_policy=1',b'node=2 local_policy=0')
+        self.assertTrue(cancel_observation(peer+data,2,cycle_tails(data,windows))['observation_pass'])
+        with self.assertRaises(ValueError):cancel_observation(marker+data,True,tails)
+
+    def test_cancel_capture_is_typed_paired_and_cannot_enable_recovery(self):
+        p=dict(pcm_stop_cancel_version=1,pcm_session_audit=True,pcm_restart_experiment=True)
+        self.assertEqual(campaign_profile({'a':p,'b':dict(p)}),(10000,320,False))
+        for key,value in [('pcm_stop_cancel_version',True),('pcm_stop_cancel_version',0),
+                          ('pcm_restart_experiment',False),('pcm_recovery_experiment',True)]:
+            with self.assertRaises(ValueError):campaign_profile({'a':p,'b':dict(p,**{key:value})})
+        driver=Path(__file__).with_name('build_audio.py')
+        for args in ([],['--service-channel','--pcm-session']):
+            result=subprocess.run([sys.executable,str(driver),'rejected-cancel-fixture','--pcm-stop-cancel',*args],capture_output=True,text=True)
+            self.assertEqual(result.returncode,2);self.assertIn('--pcm-stop-cancel requires',result.stderr)
+
     def test_first_retains_then_final_releases(self):
         data,windows=two_tails();q=cycle_tails(data,windows)
         self.assertTrue(q['observation_pass'],q);self.assertFalse(q['full_acceptance'])

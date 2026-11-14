@@ -602,7 +602,7 @@ def discovery_radio_link(assembly):
     return dict(scope='compiled SDK radio/copy/codec call edges; not runtime/PCM/interop acceptance',checks=checks)
 
 
-def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False,secure=False,service_timing=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,cold_control=False,pending_start=False,start_hold=False,hold_selected=False,pending_tail=False,*,media_update=False):
+def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False,secure=False,service_timing=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,cold_control=False,pending_start=False,start_hold=False,hold_selected=False,pending_tail=False,*,media_update=False,stop_cancel=False):
     """Require boot, public API and owning Host-worker call edges, not just symbols."""
     edges={
         'boot_selects_policy':('audio_task','audio_ws63_init_policy'),
@@ -697,6 +697,8 @@ def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,pla
         'deadline_uses_native_start':('ws63_native_deadline_at','uapi_timer_start'),
         'deadline_cancels_native_timer':('ws63_native_deadline_cancel','uapi_timer_stop'),
     }
+    if type(stop_cancel) is not bool:raise ValueError('typed local CANCEL call audit required')
+    if stop_cancel:edges['endpoint_requests_public_cancel']=('pcm_endpoint_poll_owned','audio_request_stop')
     if type(media_update) is not bool:raise ValueError('typed media-update call audit required')
     if media_update:
         edges['media_witness_checks_application_return']=('ws63_service_update_delivered','audio_backend_rx_returned')
@@ -943,6 +945,7 @@ def main():
     p.add_argument('--pcm-period-switch',action='store_true',help='with --pcm-reconfigure: experimental10/20/10ms normal configuration on one parent; not hardware acceptance')
     p.add_argument('--pcm-reconfigure',action='store_true',help='two same-format10ms streams separated by normal READY CONFIGURE and passive parent retention; experimental')
     p.add_argument('--pcm-restart',action='store_true',help='with --pcm-session: two 1s streams separated by real STOP/START, no intermediate reset')
+    p.add_argument('--pcm-stop-cancel',action='store_true',help='explicit normal restart exercise: local initiating endpoint uses public CANCEL; peer STOP keeps DRAIN, no protocol field or recovery override')
     p.add_argument('--pcm-timed-restart',action='store_true',help='version1: explicit secure service-timing restart with per-stream STOP observations; normal protocol, no recovery/reconfiguration support')
     p.add_argument('--pcm-auth-budget',action='store_true',help='secure PCM only: bounded AUTH IRQ envelope/stage observations, no safety or deadline changes')
     p.add_argument('--pcm-core-scan',action='store_true',help='isolated comparison: scan up to4 idle slot states per lock; original per-slot work and callback fences remain')
@@ -1101,6 +1104,9 @@ def main():
         p.error('--pcm-period-switch requires normal PCM reconfiguration and excludes fixed20ms')
     if a.pcm_period_switch and a.pcm_duration_ms is not None and a.pcm_duration_ms%20:
         p.error('period-switch per-stream duration must be divisible by20ms')
+    if a.pcm_stop_cancel and (not a.pcm_session or not a.pcm_restart or a.pcm_recovery or a.pcm_reconfigure or
+        a.pcm_period_switch or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node or a.iob_media_update):
+        p.error('--pcm-stop-cancel requires isolated normal PCM STOP/START and excludes recovery/parameter-update/fault fixtures')
     if a.pcm_reconfigure and (not a.pcm_session or a.pcm_restart or a.pcm_recovery or a.pcm_20ms_experiment or a.initial_parent_interval_us==20000 or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node or a.hci_fragment_probe):
         p.error('--pcm-reconfigure requires baseline10ms PCM and excludes recovery/other fixtures')
     if a.iob_open_lead_events is not None and not (a.service_channel and a.pcm_session):p.error('--iob-open-lead-events requires service-channel PCM')
@@ -1244,6 +1250,7 @@ def main():
     env['WS63_AUDIO_PCM_FAIL_NODE']=str(a.pcm_fail_node or 0)
     env['WS63_AUDIO_PCM_FAIL_AFTER']=str(a.pcm_fail_after if a.pcm_fail_after is not None else -1)
     env['WS63_AUDIO_PCM_RESTART']=str(int(a.pcm_restart))
+    env['WS63_AUDIO_PCM_STOP_CANCEL']=str(int(a.pcm_stop_cancel))
     env['WS63_AUDIO_PCM_TIMED_RESTART']=str(int(a.pcm_timed_restart))
     env['WS63_AUDIO_PCM_AUTH_BUDGET']=str(int(a.pcm_auth_budget))
     env['WS63_AUDIO_PCM_CORE_SCAN']=str(int(a.pcm_core_scan))
@@ -1367,6 +1374,8 @@ def main():
         raise RuntimeError('linked running PCM phase experiment mismatch')
     if (b'IOB_UPDATE_MEDIA_PREFIX version=3 ' in raw.read_bytes())!=a.iob_media_update:
         raise RuntimeError('linked post-retirement media witness revision mismatch')
+    if (b'STOP_CANCEL_SCOPE version=1 ' in raw.read_bytes())!=a.pcm_stop_cancel:
+        raise RuntimeError('linked local CANCEL exercise mismatch')
     if (b'ZERO_SCOPE version=1 ' in raw.read_bytes())!=(a.pcm_zero_trace or a.pcm_default_zero_trace):
         raise RuntimeError('linked zero trace selection mismatch')
     if (b'ZERO_DEFAULT_SCOPE version=1 ' in raw.read_bytes())!=a.pcm_default_zero_trace:
@@ -1663,7 +1672,7 @@ def main():
         (out/'receive-admission-link-audit.json').write_text(json.dumps(linked_receive_admission(disassembly,out,a.pcm_due_priority,revision=2,cold_control=a.pcm_cold_control),indent=2)+'\n')
         (out/'rx-notification-link-audit.json').write_text(json.dumps(linked_rx_notification(disassembly),indent=2)+'\n')
         if not a.device_discovery and not a.peer_discovery:
-            (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,a.pcm_cold_control,a.pcm_pending_start_rx,bool(a.pcm_start_hold_node),a.pcm_start_hold_node==a.control_node,a.pcm_due_after_source,media_update=a.iob_media_update),indent=2)+'\n')
+            (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,a.pcm_cold_control,a.pcm_pending_start_rx,bool(a.pcm_start_hold_node),a.pcm_start_hold_node==a.control_node,a.pcm_due_after_source,media_update=a.iob_media_update,stop_cancel=a.pcm_stop_cancel),indent=2)+'\n')
         if a.pcm_baseline_journal:
             (out/'baseline-journal-link-audit.json').write_text(json.dumps(baseline_journal_link(disassembly),indent=2)+'\n')
         (out/'owned-hci-timer-link-audit.json').write_text(json.dumps(owned_timer_edges(disassembly,nm,(out/(prefix+'.map')).read_text()),indent=2)+'\n')
@@ -1802,6 +1811,7 @@ def main():
         'pcm_session_audit':media_session,
         'pcm_stop_admission_version':2 if a.pcm_session else 0,
         'pcm_stop_tail_version':1 if a.pcm_session else 0,
+        'pcm_stop_cancel_version':int(a.pcm_stop_cancel),
         'pcm_stop_failure_version':1 if a.pcm_session else 0,
         'pcm_tx_counter_window_audit':media_session,
         'pcm_tx_origin_audit':media_session,
