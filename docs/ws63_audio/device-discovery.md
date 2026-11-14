@@ -1,3 +1,12 @@
+## 2026-11-15 范围与当前安全边界
+
+16b2c50d的单对单无压缩PCM范围矩阵继续有效，当前goal仍ACTIVE。ac7四轮
+EMPTY/所选320B真实回归已保存，9ad新增MEDIA选图witness仅G301/T305一轮专项
+闭合；整轮仍FAIL、未角色交换，不新增发现/配对历史持久化/第三方能力声明。
+STOP正常尾帧与故障取消仍分开验收；最新证据和纠正说明见
+[native-update-install.md](native-update-install.md)。高stereo5ms双向加密/AUTO及
+未修订M0～M5不缩减；D0/D1/D2已完成项不重做，通用候选连接/安全历史仍待完成。
+
 2026-11-14 3acd默认入口兼容复验：所选peer两种G/T实际重读、媒体/AP交接、
 正式797/消费797及35尾帧专项通过；原总FAIL、818 TX UNCONFIRMED、13队前UNKNOWN
 及8服务STOP计数差额、2native错保留。无新通用连接/配对/持久化/第三方或D1/D2

@@ -5416,3 +5416,25 @@ the linked ELF. Instruction edges are static evidence, not live execution.
 not yet run. Source, immutable manifests, stack and strict default image
 comparison: selected-parent-software-20261114-r1. No AUTO/full PCM/long-run
 acceptance. Stop/cancel/recovery/security and high stereo5ms remain open.
+
+
+2026-11-15 selected-parent first actual MEDIA pilot:
+Source9ad52a5c G301/T305 map and phase observers pass with actual captured
+revision2..7 witnesses, first pin1 and working tail5..8. Original whole
+control/tail/gate FAIL remains; no MEDIA role swap yet. Typed1440B CRC/windows
+use the existing pcm_restart_evidence.py --timed-native-build CLI and selected
+PCM-boot inputs/manifest, not the baseline1s/320B cycle_sample checker.
+Both content witnesses pass; G typed RX ledger still FAIL: released575 counts
+freed RXPDs, queued571 counts copied records, and the retired RX_DRAIN_NATIVE
+blocked_descriptors4 is separately recorded. Source receive_descriptor paused
+path frees a PD without queueing. Existing strict native_queue verdict stays
+false pending a versioned descriptor/copy custody contract and tests; no
+numeric waiver or firmware change was made to pass this trial. Current tail
+records alone account16/16 consumed, not entire restart/PCM acceptance.
+The ac7 first-pilot narrative overclaimed nested restart checks based on top
+level tail checks; source docs explicitly correct it and preserve raw FAILs.
+Read-only evidence, commands, selections/hashes and actual finite source spans:
+selected-parent-hardware-review-20261115-r1 (62 indexed inputs).1114 formal
+callbacks/consumption,84 zeros,63 raw RX errors,1 public invalid stay separate;
+no air-loss/CRC/MIC/flush or calibrated E2E claim. No hardware process running
+at this checkpoint. Goal/scope/high target and all unmodified M0-M5 remain.

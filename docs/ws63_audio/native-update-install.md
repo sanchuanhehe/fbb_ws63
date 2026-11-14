@@ -1352,8 +1352,10 @@ returned=Host collected，全部UNCONFIRMED；另17公开TX expired及1failed，
 签名，不命名CRC/MIC/flush/空口丢包；service停止/准入拒收/UNKNOWN仍待逐帧关联。
 四段实际生成first→last为2990926/2990884/2999527/3049195us；不是45秒持续PCM。
 
-两端局部event_fence/资源/STOP tail/restart checks全部真，最终fault/owner_fault/
-native/TX/RX/associated/queue/inflight/RXused/TXPD/buffers均0，credit2。Host最高
+【2026-11-15纠正】两端顶层event_fence/drain/单条STOP tail checks真，不能概括为
+restart checks全部真：旧tail工具的内嵌1s/320B重启检查在两端均false，原始文件
+一直保留FAIL。此前57967493文字过度概括，不修改原结果；详后续复核节。最终
+fault/owner_fault/native/TX/RX/associated/queue/inflight/RXused/TXPD/buffers均0，credit2。Host最高
 3464/8192、overflow0，仅有限实测。原receipt boundary_safe=false保留，其全局
 map依赖未通过；另报告local_resource_retirement_observed，不悄悄覆盖旧结果。
 
@@ -1456,3 +1458,76 @@ unittest discover及build_audio.py --iob-media-update原argv（见builds receipt
 下一封存软件后先复核新MEDIA首轮，证据完整及实际资源退休后再交换角色；不因
 本步修复放宽真实交付/消费、丢帧/补零/Host迟到、TX UNCONFIRMED或校准时延门槛。
 STOP故障/取消/恢复、安全、发现历史持久化、普通SLE、第三方、长测及高目标继续。
+
+
+## 9ad新选图witness首轮实板与STOP证据边界（2026-11-15）
+
+范围16b2c50d不变，goal仍ACTIVE。9ad52a5c软件封存、无其他活动进程后，沿用
+授权运行control-selected-parent-g301-20261114-r1（跨午夜结束，保留起始目录名）。
+G301/T305各新MEDIA签名镜像仅应用分区烧录/nRESET；没有改缓存/r1/2ms/credit/
+无线预算或打断其他实验。前轮整体FAIL仍保留；允许本次诊断重烧的依据单独登记
+为原capture已结束且局部native/public/EEQ/队列资源退休，不升级旧boundary或质量。
+
+本轮实际新增map观测通过：first8及6个变图真实selected/live一致，首pin1+实际
+SELECTED_PARENT_MAP revision2～7+工作尾5～8形成完整1～8连续链，所有选中图的
+approved/settled、完整reservation、生效边界、原生读回、相同事件身份及无overflow
+均满足新显式版本。两个旧first-only检查仍false并单列保留。工作timeline仍4项且
+truncated1，没有扩大或禁用自适应。仅这一轮新MEDIA角色映射的证据，不是全部
+10×角色矩阵、所有模式或无线无损证明；未执行新MEDIA角色交换。
+
+两笔actual正常phase更新及旧前缀退休专项通过：new origin44/80、through43/79，
+检查时SED wire45/81与native next/tx46/82；实际正式回调第一笔两端group44，第二笔
+G group81/T group80（不强行声称两端该次回调是同一帧），均为新配置实际交付。
+source generation/RX epoch/cookie1不变，T新INFLIGHT1继续存在；没有停供清空后续
+帧才能切换。map/event/drain/media专项true，原control整体FAIL，原receipt中tail/
+validation_gate=false保持不变，boundary_safe=true只表明该轮实际资源可安全退出。
+
+实际4段source first→last跨度2991140/2990716/3029202/3059322us，45秒是观察窗口。
+1211产生/提交，1114正式有效回调=数字消费（G559/T555），84补零，正式内容错/
+重复/ISR回调0；另G有1次public invalid拒收，不能被bad0掩盖。1191原生接受/退休/
+Host回收全部UNCONFIRMED，20公开TX expired，failed0。63原生RX错误保留raw名称。
+两板最终native/TX/RX/关联/队列/inflight/RXused/TXPD/buffer均0、credit2，Host
+有限峰G3636/T3464B、overflow0，不是所有IRQ/ROM/异常/安全路径上界或校准E2E。
+
+STOP真实尾帧16/16按原绝对播放轴消费，正常策略无尾取消/过期，首STOP保持通道、
+再START，最终RELEASE。这里仅报告实际尾记录及有界正式CRC见证，不将旧重启
+观察器失败改成通过。对原ac7的tail-independent-r1重新只读核对，内嵌advertised/
+time_bounds/two_owned_time_windows/callback_witnesses_v2四项两端本来就false：
+stop_tail_evidence.campaign将1s/320B固定夹具用于3s/1440B。57967493曾只看顶层
+board checks而写“restart全真”，该文字错误在上节明确纠正；原FAIL/UART/SHA/
+summary文件不覆盖。不能再将那个顶层局部checks作为整个嵌套验收通过。
+
+本轮复用已有pcm_restart_evidence.py --timed-native-build（不是新写验收器），按
+冻结manifest的48k24mono1440B/10ms/实际source窗口独立复核。两端selected PCM
+CRC见证及有界时间窗口有效；T305专项true，G301仍false，唯一剩余检查为
+native_queue：RX_NATIVE queued=delivered=571，而released=575。
+
+本机源码直接证据：platform/ws63_native_iob.c receive_descriptor()的released是
+已释放RXPD描述符计数；rx_paused分支先free descriptor、released++而不入队。
+该轮G的RX_DRAIN_NATIVE blocked_descriptors=4、discarded_copies=0，invalid/
+stale/overflow=0，故575-571=4；T released=queued=555且blocked0。这解释当前
+计数差，不能将released称固定副本回收数，也不能未经新版本边界测试就把旧
+native_queue=false改成true。后续应将RXPD与固定副本的所有权账本分开，覆盖
+STOP阻止入队、取消copy、无效/隔离PD、队列满及未知分支；未知保留FAIL/UNKNOWN。
+现阶段不因该解释而宣布资源验收完成或已修复全部STOP/恢复。
+
+1211→1114的97差额仅汇总分类：20发送过期、65原生TX接受到对端RX入队前UNKNOWN、
+4服务STOP、5Host准入失败、2周期取消、1public invalid。该计数闭合不是逐帧映射，
+84补零也尚未逐次结案；UNKNOWN不命名为空口丢失，raw错误不命名CRC/MIC/flush。
+不凭两次不同环境短测数值比较推断新元数据使质量改善/恶化。未测外部LA或校准
+两端时钟，receiver-local期限偏差不是E2E；高stereo5ms/≤30ms、99.9%、安全负例/
+恢复/普通SLE/发现历史持久化/第三方/长测仍未通过。
+
+独立输出/固件/hash/flash/UART/原FAIL及纠正说明封存在
+artifacts/ws63-audio/selected-parent-hardware-review-20261115-r1/summary.json/index.json。
+新typed重分析的输入选段与raw SHA另存capture/timed-independent-r1，命令清单可重现：
+
+    python3 tools/ws63_audio/channel_map_evidence.py artifacts/ws63-audio/control-selected-parent-g301-20261114-r1
+    python3 tools/ws63_audio/media_update_evidence.py artifacts/ws63-audio/control-selected-parent-g301-20261114-r1
+    python3 tools/ws63_audio/stop_tail_evidence.py artifacts/ws63-audio/control-selected-parent-g301-20261114-r1
+    python3 tools/ws63_audio/pcm_restart_evidence.py SELECTED_UART --expected-cycles 2 --timed-native-build BUILD/manifest.json --node 1
+
+均为只读；raw control和旧tail仍FAIL，G typed ledger仍FAIL。source固件9ad52a5c，
+软件538/539模型、928工具、9SDK不重复当硬件证明。下一在此安全边界补STOP格式
+观测与描述符/副本独立退休契约/测试，再完成角色交换和最新320B回归；不绕过
+当前失败开启长测或AUTO。全部M0～M5及高目标保持未完成。

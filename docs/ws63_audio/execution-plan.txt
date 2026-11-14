@@ -1,3 +1,18 @@
+2026-11-15 9ad选图witness首轮实板：map/phase专项通过，整轮仍FAIL
+G301/T305新MEDIA actual first8+6次变图及连续1～8witness闭合，无溢出，原工作
+history4不变；两笔phase新origin44/80、正式新group见证、旧前缀退休通过，保持
+代次/供给/epoch，不是AUTO/全参数或高stereo5ms完成。原control/tail/总gate FAIL
+保留；未交换MEDIA角色。1211实际产生/提交，1114正式回调=消费，84补零，1191
+native TX安全退休UNCONFIRMED+20公开发送过期。63raw RX错误、5Host准入、1公开
+invalid拒收分别保留，不因bad0掩盖。4段源各约2.99～3.06s，不是45s持续PCM。
+尾帧16/16消费、通道再START/RELEASE和本地资源清空；Host有限峰3636/8192B非上界。
+纠正57967493对ac7“restart全真”的过度概括：原tail内嵌1s/320B检查一直false，
+本次按现有1440B工具复核CRC/时间有效，T通过，G仍有RX descriptor释放575与
+入队副本571的语义检查FAIL；另有blocked_descriptors4直接计数，不能改旧结果。
+详native-update-install.md及selected-parent-hardware-review-20261115-r1。
+下一先分开STOP高格式观测/RXPD与副本退休并测试，再角色交换/320B，不调缓存/
+r1/2ms/credit/时隙。scope16b2c50d与全部未修订M0～M5保持，goal ACTIVE未完成。
+
 2026-11-14 MEDIA实际选图witness软件（goal ACTIVE，实板未通过）
 基准57967493，保留ac7首轮全部FAIL。MEDIA在实际选中changed map时复制既有LLCP
 witness，与原8个change槽绑定；固定新增1904B元数据，无新PCM池/credit/工作timeline。

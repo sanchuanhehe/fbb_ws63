@@ -1,3 +1,8 @@
+2026-11-15 新9ad MEDIA单轮有限实板：G301 Host峰3636/8192B，T3053464/8192B，
+无overflow，含2笔actual更新及选图witness。未证明IRQ/ROM/context/异常/安全最坏
+边界；7KiB工程门槛不是上界。source9ad52a5c及固件SHA/原始阶段行在selected-parent-
+hardware-review-20261115-r1，整轮仍FAIL(见STOP/计数说明)，不能以水位通过替代质量。
+
 2026-11-14 selected-parent软件：MEDIA固定元数据增1904B(2×8×112原生proof+
 112退休task工作区)，SRAM输入181329/RW181301B、非SRAM代码只读290229B；默认
 timed/EMPTY分账不变。新增getter48/retired输出192，实际START208/LLCP witness64B
