@@ -5158,3 +5158,23 @@ private hooks and explicitly reports no protocol owner registration. Tools and
 models require Python3/local CMake+compiler; SDK builds require local toolchain.
 No devices are flashed/reset unless the existing separate authorized flash and
 capture commands are explicitly run. Raw files/ELF/map/tests stay in artifacts.
+
+Continuous update origin and image comparison
+--------------------------------------------
+The update owner/selector keep the global native event ordinal; current.instant
+belongs to an explicit origin_group. A completed-owner handoff is metadata only,
+not an installer or enabled0x25/0x26/AUTO path. Host tests include independent
+literal multi-update times, both initiators, stale events and incomplete cleanup.
+Use the existing sanitized test_host.py commands; no device mutation occurs.
+
+firmware_equivalence.py OLD_BUILD NEW_BUILD is read-only Python3/stdlib. Inputs:
+raw/sign/app packages and RV32 little-endian ELF. JSON stdout includes hashes,
+allocated sections (including NOBITS/BSS), entry/ABI/load layout and PT_LOAD bytes.
+Exit0 requires ALL strict checks equal; debug-only metadata can be ignored only
+when outside allocated/load bytes. A load containing changed ELF-header file
+pointers still returns false, even with identical flash packages. It neither
+validates source coverage nor grants hardware/protocol acceptance. Verify the
+build manifests separately with verify_evidence.py build before using the result.
+test_firmware_equivalence covers altered BSS, entry, instructions, memory sizes,
+packages, malformed files and header differences inside loads. Output belongs in
+artifacts/ws63-audio/. The tool never flashes, resets, loads an ELF or edits files.

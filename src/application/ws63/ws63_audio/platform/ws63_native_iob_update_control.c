@@ -25,7 +25,7 @@ audio_result ws63_native_iob_update_send(void *user,uint16_t op,const audio_iob_
     if(r==AUDIO_OK && sequence<=m->control_sequence)r=AUDIO_E_STALE;
     if(r==AUDIO_OK && (w->set_id!=m->channel->wire.set_id || w->group_id!=m->channel->wire.group_id))r=AUDIO_E_STALE;
     ws63_iob_schedule_position position;
-    if(r==AUDIO_OK)r=ws63_iob_update_live(m,&m->channel->wire,1,&position);
+    if(r==AUDIO_OK)r=ws63_iob_update_live(m,&m->channel->wire,m->revision,&position);
     ws63_llcp_tx_token token;
     if(r==AUDIO_OK)r=ws63_native_llcp_send_update_owned(m->channel->acb,m->generation,m->epoch,
         op,w,deadline,publish_guard,m,&token);

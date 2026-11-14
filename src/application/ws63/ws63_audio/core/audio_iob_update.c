@@ -1,10 +1,11 @@
 #include "audio_iob_update.h"
 #include "audio_radio_time.h"
 
-audio_result audio_iob_update_prepare(const audio_iob_wire *old,uint64_t ordinal,
+audio_result audio_iob_update_prepare_at(const audio_iob_wire *old,uint64_t origin,uint64_t ordinal,
     uint16_t op,const audio_iob_wire *parameters,const audio_iob_wire *update,audio_iob_update_preparation *out)
 {
     if(!old || !parameters || !update || !out)return AUDIO_E_ARGUMENT;
+    if(ordinal<origin || ordinal==UINT64_MAX)return AUDIO_E_ARGUMENT;
     if(op!=AUDIO_IOB_PARAMETERS_REQ && op!=AUDIO_IOB_PARAMETERS_RSP)return AUDIO_E_UNSUPPORTED;
     uint8_t bytes[AUDIO_IOB_WIRE_MAX];size_t written=0;
     if(audio_iob_wire_encode(AUDIO_IOB_ESTABLISH,old,bytes,sizeof(bytes),&written)!=AUDIO_OK ||
@@ -22,8 +23,9 @@ audio_result audio_iob_update_prepare(const audio_iob_wire *old,uint64_t ordinal
     if(old->events>1 && old->event_interval<exchange)return AUDIO_E_DATA;
     uint32_t occupied=(old->events-1u)*old->event_interval+exchange;
     if(occupied>old->group_interval || update->update_offset<occupied)return AUDIO_E_DATA;
-    if(ordinal>(UINT64_MAX-old->instant)/old->group_interval)return AUDIO_E_ARGUMENT;
-    uint32_t last=(uint32_t)((old->instant+ordinal*old->group_interval)&AUDIO_RADIO_MASK);
+    uint64_t relative=ordinal-origin;
+    if(relative>(UINT64_MAX-old->instant)/old->group_interval)return AUDIO_E_ARGUMENT;
+    uint32_t last=(uint32_t)((old->instant+relative*old->group_interval)&AUDIO_RADIO_MASK);
     if(update->instant!=last)return AUDIO_E_STALE;
     uint32_t effective=(last+update->update_offset)&AUDIO_RADIO_MASK;
     audio_iob_wire candidate=*parameters;
@@ -39,3 +41,6 @@ audio_result audio_iob_update_prepare(const audio_iob_wire *old,uint64_t ordinal
     out->old_occupied_ticks=occupied;out->idle_ticks=update->update_offset-occupied;
     return AUDIO_OK;
 }
+audio_result audio_iob_update_prepare(const audio_iob_wire *old,uint64_t ordinal,
+    uint16_t op,const audio_iob_wire *parameters,const audio_iob_wire *update,audio_iob_update_preparation *out)
+{ return audio_iob_update_prepare_at(old,0,ordinal,op,parameters,update,out); }

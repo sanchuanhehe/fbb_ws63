@@ -3,8 +3,9 @@
 #include "audio_iob_wire.h"
 
 /* Standard7.3.2.41: instant is the LAST OLD group's start, not the new start.
- * Old slot4=125us only. The expanded ordinal belongs to the exact current
- * schedule incarnation; never derive it by dividing a wrapped clock distance.
+ * Old slot4=125us only. Expanded ordinals belong to the exact native
+ * installation; each schedule has an explicit origin within it. Never derive
+ * an ordinal by dividing a wrapped clock distance or reset it on update.
  * No label registry, peer acceptance, fresh clock, lease or installation is
  * inferred. Caller serializes immutable inputs and owns their provenance. */
 typedef struct {
@@ -30,4 +31,11 @@ typedef struct {
 audio_result audio_iob_update_prepare(const audio_iob_wire *current,uint64_t last_old_group,
     uint16_t parameter_opcode,const audio_iob_wire *actual_parameters,const audio_iob_wire *indication,
     audio_iob_update_preparation *out);
+/* Same calculation after an actual update. current.instant belongs to the
+ * GLOBAL native origin_group, not necessarily group0. Expanded event/EEQ and
+ * packet identities never restart when the accepted schedule changes. The
+ * legacy entry above is exactly origin0; neither function grants execution. */
+audio_result audio_iob_update_prepare_at(const audio_iob_wire *current,uint64_t origin_group,
+    uint64_t last_old_group,uint16_t parameter_opcode,const audio_iob_wire *actual_parameters,
+    const audio_iob_wire *indication,audio_iob_update_preparation *out);
 #endif

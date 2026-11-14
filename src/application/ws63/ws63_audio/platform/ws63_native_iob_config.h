@@ -94,7 +94,8 @@ audio_result ws63_native_iob_secure(uint16_t handle,uint32_t generation);
  * Exact construction installation + parent generation and constructing Host
  * task required. BUSY before first completion/during callback, STATE after
  * retirement/stop, STALE on identity mismatch; failures leave out unchanged.
- * Initial schedule only: no live update/revision/readback is claimed here. */
+ * The ordinal never resets on update. This cursor alone neither identifies a
+ * schedule's origin/revision nor proves live configuration/readback. */
 typedef struct {
     uint64_t next_group,tx_counter;
     uint32_t generation,installation,crypto_epoch;

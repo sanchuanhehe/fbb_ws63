@@ -1,5 +1,12 @@
 # 0x25/0x26更新事务所有者：软件层，原生端尚未接入
 
+2026-11-14连续更新修正：current.instant必须配合全局origin_group；仅在实际读回和
+退休完成后推进，choose/resolve/send及成功owner→selector交接不再固定revision1。
+独立反例及516/517模型、889工具、八SDK/350输入与6650文件索引见
+[iob-update-origin.md](iob-update-origin.md)。八份app部署/ALLOC布局同e5c90795，
+普通PCM两份严格ELF头指针差异保留，未重烧；新分支未链接/未实板执行，完整
+arm/readback/媒体fence/时间轴和生产0x25/26/AUTO仍未完成。下方早期模型不覆盖此修正。
+
 2026-11-14接续说明：下方2026-11-07/08为历史快照，producer token/ACK及OPEN控制
 租约已有ea9ddaa9及后续证据，不能据旧段落判定仍全缺。当前新增私有period-only
 真实START程序/实际后读回和scheduler-only lease退出，见native-period-program.md。

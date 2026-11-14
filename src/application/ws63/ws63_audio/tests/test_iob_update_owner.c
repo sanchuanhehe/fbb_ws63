@@ -32,16 +32,18 @@ static audio_result choose(void *u,const audio_iob_wire *old,uint32_t revision,u
 {
     device *d=u;guarded(d);assert(revision==d->owner->revision);
     if(d->choose_result!=AUDIO_OK)return d->choose_result;
+    if(d->ordinal<d->owner->origin_group)return AUDIO_E_STALE;
     *ordinal=d->ordinal;*w=(audio_iob_wire){.set_id=old->set_id,.group_id=old->group_id,
-        .tag=tag+d->bad_tag,.instant=(uint32_t)((old->instant+d->ordinal*old->group_interval)&AUDIO_RADIO_MASK),.update_offset=80};
+        .tag=tag+d->bad_tag,.instant=(uint32_t)((old->instant+(d->ordinal-d->owner->origin_group)*old->group_interval)&AUDIO_RADIO_MASK),.update_offset=old->group_interval};
     return AUDIO_OK;
 }
 static audio_result resolve(void *u,const audio_iob_wire *old,uint32_t revision,const audio_iob_wire *w,uint64_t *ordinal)
 {
     device *d=u;guarded(d);assert(revision==d->owner->revision);
     if(d->resolve_result!=AUDIO_OK)return d->resolve_result;
+    if(d->ordinal<d->owner->origin_group)return AUDIO_E_STALE;
     *ordinal=d->ordinal;
-    return w->instant==(uint32_t)((old->instant+d->ordinal*old->group_interval)&AUDIO_RADIO_MASK)?AUDIO_OK:AUDIO_E_STALE;
+    return w->instant==(uint32_t)((old->instant+(d->ordinal-d->owner->origin_group)*old->group_interval)&AUDIO_RADIO_MASK)?AUDIO_OK:AUDIO_E_STALE;
 }
 static audio_result validate(void *u,const audio_iob_update_preparation *p,uint32_t revision,uint64_t deadline)
 {
@@ -138,10 +140,10 @@ static void arm_g(fixture *f)
 static void complete(audio_iob_update_owner *m,device *d,uint64_t now)
 {
     audio_iob_update_result out={0};assert(audio_iob_update_take(m,1,7,&out)==AUDIO_E_BUSY);
-    d->ready=1;tick(m,now);assert(m->applied && m->revision==3);
-    tick(m,now+1);assert(m->revision==3); /* readback is not retirement */
+    d->ready=1;tick(m,now);assert(m->applied && m->revision==3 && m->origin_group==0);
+    tick(m,now+1);assert(m->revision==3 && m->origin_group==0); /* readback is not retirement */
     d->retired=AUDIO_OK;assert(poll_at(m,now+2,1)==AUDIO_OK);
-    assert(m->revision==4 && m->current.instant==340 && m->current.first_max_time==16);
+    assert(m->revision==4 && m->origin_group==3 && m->current.instant==340 && m->current.first_max_time==16);
     assert(audio_iob_update_take(m,1,7,&out)==AUDIO_OK && out.result==AUDIO_OK && out.applied &&
         out.old_revision==3 && out.new_revision==4 && out.committed_revision==4 && !out.needs_parent_close);
     assert(audio_iob_update_take(m,1,7,&out)==AUDIO_E_BUSY);
@@ -295,7 +297,8 @@ static void consecutive_identity_floor(void)
         /* Both label owners are still valid for the same ISO; the peer need
          * not be installed to exercise this local serialized-owner model. */
         define_tag(&f,5,2000);
-        f.dg.ready=0;f.dg.retired=AUDIO_E_BUSY;
+        f.dg.ready=0;f.dg.retired=AUDIO_E_BUSY;f.dg.ordinal=5;
+        assert(f.g.origin_group==3);
         if(!bad){f.dg.tx_base=f.g.tx_identity_floor;f.dg.rx_base=f.g.rx_identity_floor;}
         assert(audio_iob_update_request(&f.g,1,7,5,3000,9000)==AUDIO_OK);
         tick(&f.g,3001);tick(&f.g,3002);
@@ -310,8 +313,57 @@ static void consecutive_identity_floor(void)
         }
     }
 }
-int main(void)
+static void consecutive_origins(void)
 {
+    static fixture f;
+    for(unsigned initiator=0;initiator<2;initiator++) {
+        setup(&f);publish(&f);
+        assert(audio_iob_update_on_event(&f.t,1,7,0,AUDIO_UPDATE_RX,0x26,&f.dg.packet,1000,9000)==AUDIO_OK);
+        tick(&f.t,1001);tick(&f.t,1002);ack(&f.g,&f.dg,1003);tick(&f.g,1004);
+        complete(&f.g,&f.dg,1005);complete(&f.t,&f.dt,1003);
+        const uint64_t ordinals[]={5,9,13},origins[]={6,10,14};
+        const uint32_t effective[]={580,1220,1540},periods[]={160,80,160};
+        for(unsigned k=0;k<3;k++) {
+            uint64_t base=2000u+k*1000u;uint8_t tag=(uint8_t)(5u+k);
+            f.old.group_interval=periods[k];f.old.first_period_us=f.old.second_period_us=periods[k]*125u;
+            define_tag(&f,tag,base-100u);
+            device *ds[]={&f.dg,&f.dt};audio_iob_update_owner *owners[]={&f.g,&f.t};
+            for(unsigned j=0;j<2;j++) {
+                ds[j]->ordinal=ordinals[k];ds[j]->ready=0;ds[j]->retired=AUDIO_E_BUSY;
+                ds[j]->tx_base=owners[j]->tx_identity_floor;ds[j]->rx_base=owners[j]->rx_identity_floor;
+            }
+            if(initiator) {
+                assert(audio_iob_update_request(&f.t,1,7,tag,base,9000)==AUDIO_OK);tick(&f.t,base+1u);
+                assert(audio_iob_update_on_event(&f.g,1,7,0,AUDIO_UPDATE_RX,0x25,&f.dt.packet,base+2u,9000)==AUDIO_OK);
+            } else assert(audio_iob_update_request(&f.g,1,7,tag,base,9000)==AUDIO_OK);
+            tick(&f.g,base+3u);tick(&f.g,base+4u);
+            assert(f.dg.packet.instant==effective[k]-f.g.current.group_interval);
+            assert(audio_iob_update_on_event(&f.t,1,7,0,AUDIO_UPDATE_RX,0x26,&f.dg.packet,base+5u,9000)==AUDIO_OK);
+            tick(&f.t,base+6u);
+            if(initiator)ack(&f.t,&f.dt,base+7u);
+            tick(&f.t,base+8u);ack(&f.g,&f.dg,base+5u);tick(&f.g,base+6u);
+            for(unsigned j=0;j<2;j++) {
+                uint64_t old_origin=owners[j]->origin_group;
+                assert(ds[j]->plan.last_old_group==ordinals[k] && ds[j]->plan.effective_tick==effective[k]);
+                ds[j]->ready=1;tick(owners[j],base+10u);assert(owners[j]->origin_group==old_origin);
+                tick(owners[j],base+11u);assert(owners[j]->origin_group==old_origin);
+                ds[j]->retired=AUDIO_OK;assert(poll_at(owners[j],base+12u,1)==AUDIO_OK);
+                assert(owners[j]->origin_group==origins[k] && owners[j]->current.instant==effective[k] &&
+                    owners[j]->current.group_interval==periods[k] && owners[j]->revision==5u+k);
+                audio_iob_update_result result;
+                assert(audio_iob_update_take(owners[j],1,7,&result)==AUDIO_OK && result.result==AUDIO_OK && result.applied);
+            }
+        }
+        /* A delayed indication from before this origin is not a new valid
+         * schedule; neither retirement nor a stale label restarts ordinals. */
+        f.dt.ordinal=2;audio_iob_wire late={.set_id=2,.group_id=3,.tag=4,.instant=260,.update_offset=80};
+        assert(audio_iob_update_on_event(&f.t,1,7,0,AUDIO_UPDATE_RX,0x26,&late,6000,9000)==AUDIO_OK);
+        tick(&f.t,6001);assert(f.t.negative && f.t.needs_parent_close && f.t.origin_group==14);
+    }
+}
+int main(int argc,char **argv)
+{
+    if(argc==2 && !strcmp(argv[1],"origin")) {consecutive_origins();return 0;}assert(argc==1);
     g_initiated();t_requested();cancellation();arm_failures();invalid_readback();timeout_and_reject();bad_events();wrap_and_admission();preflight_wall_crosses_deadline();consecutive_identity_floor();
     puts("IOB0x25/26 asynchronous update owner: PASS (modeled backend; no native install)");return 0;
 }

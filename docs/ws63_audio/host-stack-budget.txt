@@ -1,3 +1,11 @@
+2026-11-14 update-origin软件：选定SDK实际SRAM112170/RW112142B、非SRAM代码只读
+202631B、OPEN2832B不变；八组默认ALLOC/NOBITS/BSS布局与e5c90795相同。新增origin/
+selector字段尚未实例化，不能说完整后端无成本。新函数未链接，不以GC缺失记0栈。
+最终SSAP SDK真实RV32 pre-GC对象入口：commit432、choose128、resolve160、send128、
+prepare_at304、owner poll112B；对象调用仍需重定位解析，不是已链接路径或可机械
+相加的峰值。516/517模型/889工具/八SDK，未重烧；旧水位不覆盖新分支。详情见
+iob-update-origin.md、update-origin-{object-stack,stack-selected}-20261114-r1。
+
 2026-11-14 e5c90795默认入口有限实板：所选PCM四板端64条阶段记录，最高均
 3400/8192B、overflow0；只涵盖本轮正常配置/OPEN/START/STOP/reSTART/RELEASE。
 新period正向未armed，不能把该水位用于period_install/guard或全部IRQ/ROM/context/

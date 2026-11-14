@@ -133,5 +133,33 @@ static void updates(void)
     assert(audio_iob_update_prepare(&old,0,AUDIO_IOB_PARAMETERS_REQ,&p,NULL,&out)==AUDIO_E_ARGUMENT);
     assert(audio_iob_update_prepare(&old,0,AUDIO_IOB_PARAMETERS_REQ,&p,&u,NULL)==AUDIO_E_ARGUMENT);
 }
-int main(void)
-{ parameters();updates();puts("IOB actual parameter counts and update preparation: PASS (host only)");return 0; }
+static void origins(void)
+{
+    const uint64_t starts[]={3,65537,(UINT64_C(1)<<30)+27,UINT64_MAX-32u};
+    for(unsigned i=0;i<sizeof(starts)/sizeof(starts[0]);i++) {
+        audio_iob_wire old=current(),p=old,u={.set_id=2,.group_id=3,.tag=7,.instant=220,.update_offset=160};
+        old.instant=AUDIO_RADIO_MASK-99u;old.group_interval=160;p.tag=7;p.group_interval=80;
+        audio_iob_update_preparation out,before;memset(&before,0xa5,sizeof(before));out=before;
+        assert(audio_iob_update_prepare_at(&old,starts[i],starts[i]+2u,AUDIO_IOB_PARAMETERS_REQ,&p,&u,&out)==AUDIO_OK);
+        /* Literal independent arithmetic: new-origin1073741724 +2*160 wraps
+         * to220, then offset160 reaches380, regardless of GLOBAL ordinal. */
+        assert(out.last_old_tick==220 && out.effective_tick==380 && out.establish.instant==380 &&
+            out.last_old_group==starts[i]+2u && out.establish.group_interval==80);
+        out=before;
+        assert(audio_iob_update_prepare_at(&old,starts[i],starts[i]-1u,AUDIO_IOB_PARAMETERS_REQ,&p,&u,&out)==AUDIO_E_ARGUMENT && !memcmp(&out,&before,sizeof(out)));
+        assert(audio_iob_update_prepare_at(&old,starts[i],UINT64_MAX,AUDIO_IOB_PARAMETERS_REQ,&p,&u,&out)==AUDIO_E_ARGUMENT && !memcmp(&out,&before,sizeof(out)));
+        /* The old origin0 interpretation is not silently accepted. */
+        audio_result r=audio_iob_update_prepare(&old,starts[i]+2u,AUDIO_IOB_PARAMETERS_REQ,&p,&u,&out);
+        assert((r==AUDIO_E_STALE || r==AUDIO_E_ARGUMENT) && !memcmp(&out,&before,sizeof(out)));
+    }
+    audio_iob_wire old=current(),p=old,u={.set_id=2,.group_id=3,.tag=7,.instant=260,.update_offset=80};p.tag=7;
+    audio_iob_update_preparation a,b;
+    assert(audio_iob_update_prepare(&old,2,AUDIO_IOB_PARAMETERS_REQ,&p,&u,&a)==AUDIO_OK);
+    assert(audio_iob_update_prepare_at(&old,0,2,AUDIO_IOB_PARAMETERS_REQ,&p,&u,&b)==AUDIO_OK);
+    assert(a.last_old_group==b.last_old_group && a.effective_tick==b.effective_tick && !memcmp(&a.establish,&b.establish,sizeof(a.establish)));
+}
+int main(int argc,char **argv)
+{
+    if(argc==2 && !strcmp(argv[1],"origin"))origins();else {assert(argc==1);parameters();updates();}
+    puts("IOB actual parameter counts and update preparation: PASS (host only)");return 0;
+}

@@ -1,3 +1,11 @@
+2026-11-14 连续更新origin/成功owner交接软件修正（goal ACTIVE）
+修复首次更新后新instant被再次加完整全局ordinal的错误；owner退休前不推进origin，
+selector按当前revision/origin选择，send不固定revision1。516/517模型、889工具、
+八SDK/350同源输入和6650文件索引通过，见iob-update-origin.md。新分支未在默认
+ELF链接，未烧录/实板执行；八组app/raw/sign及ALLOC/BSS/执行布局相同，复用e5
+六入口原兼容证据；普通PCM两份严格ELF头指针差异保留false。完整0x25/26后端/
+媒体fence/SDU时间轴/AUTO、高目标、安全/恢复/时延/长测均未完，下方为历史实测。
+
 2026-11-14 e5c90795默认入口实板兼容六轮已终态（goal ACTIVE，非实际周期更新）
 空ISO及基本SSAP两角色原control PASS；所选320B/10ms正式799/消费799、39尾帧
 全部排空、818 TX安全退休/credit2与最终资源0、map/EEQ及端点交接专项通过。

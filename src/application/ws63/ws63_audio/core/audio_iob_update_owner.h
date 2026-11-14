@@ -51,7 +51,9 @@ typedef struct {
     audio_iob_update_readback observed;
     audio_iob_labels *labels;
     audio_iob_update_ops ops;
-    uint64_t deadline_us,last_us,tx_identity_floor,rx_identity_floor;
+    /* current.instant is the start of GLOBAL origin_group; commit advances
+     * it only after actual readback AND old-reference retirement succeed. */
+    uint64_t deadline_us,last_us,tx_identity_floor,rx_identity_floor,origin_group;
     uint32_t generation,iso_epoch,revision,crypto_epoch,sequence,procedure_revision;
     audio_result result;
     uint8_t bound,busy,role,active,finished,poisoned,needs_parent_close,tag;

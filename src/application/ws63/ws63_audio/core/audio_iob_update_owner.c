@@ -151,7 +151,7 @@ static audio_result prepare(audio_iob_update_owner *m)
     else r=m->ops.resolve(m->ops.user,&m->current,m->revision,&m->indication,&ordinal);
     m->busy=0;if(r!=AUDIO_OK)return r;
     if(m->indication.tag!=m->tag)return AUDIO_E_DATA;
-    r=audio_iob_update_prepare(&m->current,ordinal,AUDIO_IOB_PARAMETERS_REQ,&m->scratch,&m->indication,&m->prepared);
+    r=audio_iob_update_prepare_at(&m->current,m->origin_group,ordinal,AUDIO_IOB_PARAMETERS_REQ,&m->scratch,&m->indication,&m->prepared);
     if(r!=AUDIO_OK)return r;
     m->busy=1;r=m->ops.validate(m->ops.user,&m->prepared,m->revision,m->deadline_us);m->busy=0;
     if(r==AUDIO_OK)m->prepared_valid=1;
@@ -238,7 +238,8 @@ audio_result audio_iob_update_poll(audio_iob_update_owner *m,uint64_t now,int re
     m->busy=1;r=m->ops.retired(m->ops.user,m->revision+1u);m->busy=0;
     if(r==AUDIO_OK)r=refresh(m);
     if(r!=AUDIO_OK){if(!retry(r))failure(m,r);return AUDIO_E_BUSY;}
-    m->current=m->prepared.establish;++m->revision;m->active=0;m->finished=1;return AUDIO_OK;
+    m->current=m->prepared.establish;m->origin_group=m->prepared.last_old_group+1u;
+    ++m->revision;m->active=0;m->finished=1;return AUDIO_OK;
 }
 audio_result audio_iob_update_take(audio_iob_update_owner *m,uint32_t gen,uint32_t epoch,audio_iob_update_result *out)
 {

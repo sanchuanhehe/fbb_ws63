@@ -85,6 +85,14 @@ PCM双向对讲不等于电话业务，仍需可靠双向音频、流状态、�
 
 执行顺序与证据门禁
 ------------------
+连续更新软件修正：current.instant对应全局origin_group，成功readback+退休后才
+改origin=last_old+1；修复第二次更新重复累加全局序号的缺口，selector支持已完成
+owner的版本交接，原控制token/身份/取消不重置。516/517模型、889工具、八SDK及
+350输入/6650索引通过；见iob-update-origin.md。新函数在默认镜像被GC，未实板
+执行；八app/sign/raw和ALLOC/BSS布局同e5，只复用原六入口兼容，不重烧。普通
+PCM两份严格ELF load头指针差异仍false，不改判据。完整更新父map/time/安全/
+TX/RX/重组/public fence与SDU时间轴、实际0x25/26/AUTO及M0～M5原未完项继续。
+
 e5c90795默认兼容六轮已终态：空ISO/基本SSAP两种G/T原判据通过；所选320B10ms
 两角色正式799交付/消费、39/39尾帧排空、818 TX安全退休/credit2及map/EEQ/SDK
 退休专项通过，仍TX全部UNCONFIRMED、两轮原总FAIL。19个提交→正式差额仅汇总

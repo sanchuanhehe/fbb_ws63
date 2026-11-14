@@ -15,6 +15,8 @@ typedef struct {
     ws63_native_channel *channel; /* borrowed until actual channel retirement */
     ws63_iob_update_window window;
     uint32_t generation,epoch,installation,crypto_epoch;
+    uint32_t revision;
+    uint64_t origin_group;
     long task;
     uint8_t accepted[56],bound,busy;
     ws63_llcp_tx_token control_token;
@@ -23,11 +25,20 @@ typedef struct {
     uint8_t control_owned,control_acked,needs_parent_close;
 } ws63_native_iob_update;
 
-/* Single initial schedule only (revision1). Zero-init storage; no rebind of a
- * borrowed live channel. No update owner may advertise/install with just this
+/* Bind the initial schedule at native group0/revision1. Zero-init storage;
+ * no rebind of a borrowed live channel. No owner may advertise/install with this
  * partial backend: arm/readback/old-reference retirement are not provided. */
 audio_result ws63_native_iob_update_select_bind(ws63_native_iob_update *,
     ws63_native_channel *,const ws63_iob_update_window *);
+/* Adopt ONLY a completed successful update owner's unconsumed result, AFTER
+ * the full backend has actually installed/read back/retired and committed the
+ * channel's wire + full plan. This helper performs no install, native release,
+ * application callback or protocol success; it synchronizes this selector's
+ * revision/origin/immutable bytes for the NEXT update without resetting global
+ * event, EEQ, SDU or nonce identities. Old pending ACK/failed/partial/active
+ * updates cannot advance it. Call before update_take clears finished; failures
+ * leave all inputs/selector unchanged and must not be hidden by rebind. */
+audio_result ws63_native_iob_update_commit(ws63_native_iob_update *,const audio_iob_update_owner *);
 /* Exact audio_iob_update_ops choose/resolve signatures. Host task only, no
  * application callbacks/ISR/allocation. Outputs unchanged on any failure and
  * must not overlap inputs, owner storage or each other. Candidate instant is

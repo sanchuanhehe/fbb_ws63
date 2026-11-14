@@ -1,5 +1,9 @@
 # 原生周期更新：私有生效边界，尚未注册正常更新事务
 
+2026-11-14后续软件：连续参数起点/全局ordinal及成功owner→selector交接已修正，
+详[iob-update-origin.md](iob-update-origin.md)。默认部署镜像及ALLOC布局同本页e5
+六轮入口，未重复烧录，不扩展本页硬件证明范围。实际完整更新后端仍未注册。
+
 2026-11-14，基于01f0fd3d/f2b98f0a之后的同源软件小里程碑。当前goal ACTIVE，
 范围仍为execution-plan.txt的单对单无压缩PCM终端与高带宽低时延目标。不是增加
 产品限制，也不是0x25/0x26、AUTO或M0～M5完成声明。
