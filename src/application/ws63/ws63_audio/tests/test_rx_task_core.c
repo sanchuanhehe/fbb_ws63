@@ -2,11 +2,47 @@
 #define main retained_core_models
 #include "test_audio.c"
 #undef main
+#include "receive_budget_fixture.h"
 static fixture task;
 static uint8_t pcm[320];
+static void witness_receive(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_info *i)
+{
+    fixture *f=u;
+    assert(audio_backend_rx_returned(&f->core,h,i)==AUDIO_E_BUSY);
+    received(u,h,p,i); /* actual application callback, still borrowed */
+    assert(audio_backend_rx_returned(&f->core,h,i)==AUDIO_E_BUSY);
+}
+static void formal_receipt(void)
+{
+    init(&task,2);start(&task,10000);audio_stream_handle h=rx_handle(&task);
+    task.core.callbacks.receive=witness_receive;
+    audio_rx_info info=frame_info(65535,task.time-10u,task.time);
+    assert(audio_backend_receive(&task.core,h,pcm,&info)==AUDIO_OK);
+    assert(audio_backend_rx_returned(&task.core,h,&info)==AUDIO_E_BUSY && !task.received);
+    assert(audio_backend_poll_rx(&task.core,h.generation)==AUDIO_OK && task.received==1);
+    audio_stats before=task.core.stats;
+    assert(audio_backend_rx_returned(&task.core,h,&info)==AUDIO_OK);
+    assert(!memcmp(&before,&task.core.stats,sizeof(before))); /* read-only */
+    audio_rx_info wrong=info;++wrong.delivery.complete_after_us;
+    assert(audio_backend_rx_returned(&task.core,h,&wrong)==AUDIO_E_BUSY);
+    wrong=info;++wrong.delivery.projection.schedule_epoch;
+    assert(audio_backend_rx_returned(&task.core,h,&wrong)==AUDIO_E_BUSY);
+    assert(audio_backend_rx_returned(&task.core,(audio_stream_handle){h.generation+1u,2},&info)==AUDIO_E_STALE);
+    task.irq=1;assert(audio_backend_rx_returned(&task.core,h,&info)==AUDIO_E_CONTEXT);task.irq=0;
+    task.time=task.core.next_playout;
+    assert(audio_poll(&task.core)==AUDIO_OK && task.consumed==1);
+    assert(audio_backend_rx_returned(&task.core,h,&info)==AUDIO_E_BUSY); /* no history */
+    info=frame_info(0,task.time-10u,task.time);
+    assert(audio_backend_receive(&task.core,h,pcm,&info)==AUDIO_OK);
+    assert(audio_backend_poll_rx(&task.core,h.generation)==AUDIO_OK && task.received==2);
+    assert(audio_backend_rx_returned(&task.core,h,&info)==AUDIO_OK);
+    op(&task,AUDIO_STOP,NULL);
+    assert(audio_backend_rx_returned(&task.core,h,&info)==AUDIO_E_STALE);
+}
 int main(void)
 {
     assert(retained_core_models()==0);
+    formal_receipt();
     init(&task,2);start(&task,10000);audio_stream_handle h=rx_handle(&task);
     uint32_t ticket=0;audio_stream_handle txh={h.generation,1};
     assert(audio_submit(&task.core,txh,pcm,sizeof(pcm),task.time,&ticket)==AUDIO_OK);

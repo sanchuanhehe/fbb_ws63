@@ -1,3 +1,15 @@
+2026-11-15 正式应用返回见证接续（goal ACTIVE，边界纠正）
+c3的Host-return可包含拒收或延后派发，不能逐帧证明应用callback；旧表述收窄，不
+升级旧结果。两角色EMPTY实际map/phase/退休专项通过，原control FAIL；MEDIA在
+烧录前HOLD。新候选查询既有core已正式回调返回的state2槽，核对timed身份，再由
+当前periodic借用slot给full group；不以入队、总计数或16bit邻近序号猜正式交付。
+无新缓存/队列/元数据池，formal_us为查询后的上界观察时刻，非精确callback或sink。
+新retirement2/prefix3单列应用返回保证，旧0/1判据保留；详native-update-install.md。
+538/539双池ASan+UBSan模型、947工具、两MEDIA和一默认320B对照SDK通过。getter
+32B自身帧，无新增静态池；默认刷写镜像相同但严格ELF等价false，非新实板证明。
+下一同配置MEDIA两角色，未知和原FAIL保持。单对单无压缩范围16b2/
+高stereo5ms加密与AUTO、校准低时延及全部未修订M0～M5继续未完成。
+
 2026-11-15 参数更新退休后正式交付见证（goal ACTIVE）
 范围契约16b2c50d继续：单对单无压缩PCM，不复制完整电话/耳机/Dongle；高stereo5ms/
 双向加密及低时延AUTO目标不变。b427新320B两角色794正式=消费、0补零、36/36尾帧；

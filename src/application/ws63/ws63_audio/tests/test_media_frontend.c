@@ -6,14 +6,20 @@
 #undef main
 #include "media_install_stubs.h"
 #include "audio_internal.h"
+#include "receive_budget_fixture.h"
 static audio_context context;
 static unsigned submit_views;
 static uintptr_t core_lock(void *u) { (void)u;return 0; }
 static void core_unlock(void *u,uintptr_t key) { (void)u;(void)key; }
+static int core_isr(void *u) { (void)u;return (int)irq; }
+static void modeled_receive(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_info *i)
+{ (void)u;(void)h;(void)p;(void)i; }
 static void media_frontend_setup(void)
 {
     context=(audio_context){.state=AUDIO_STREAMING,.generation=21};
     context.backend.lock=core_lock;context.backend.unlock=core_unlock;
+    context.backend.in_isr=core_isr;
+    context.callbacks.receive=modeled_receive;
     service.media_context=&context;service.media_enabled=service.receiving=service.transmitting=1;
     service.stream_generation=21;service.rx_epoch=1;service.rx.timed=1;
     service.timing.tx_accepted=service.rx.stats.delivered=5;
@@ -21,10 +27,16 @@ static void media_frontend_setup(void)
 static void media_frontend_group(uint64_t group)
 {
     audio_periodic_slot *p=&service.rx.slots[0];p->group=group;p->active=0;service.rx.busy=1;
-    audio_rx_info info={.sequence=(uint16_t)p->group,.length=320,.status=AUDIO_RX_VALID};
+    audio_rx_info info=frame_info((uint16_t)p->group,now-10u,now);
     /* Controlled completed-consumer boundary; real callback routing has its
      * independent actual service model and final firmware link audit. */
+    context.rx[0]=(audio_rx_slot){.state=1,.info=info};
+    service.update.formal_valid=0;
     ws63_service_update_delivered(&service,(audio_stream_handle){21,2},p->bytes,&info);
+    assert(!service.update.formal_valid); /* Host/core acceptance is not return */
+    context.rx[0].state=2; /* completed consumer is an explicit MODEL boundary */
+    ws63_service_update_delivered(&service,(audio_stream_handle){21,2},p->bytes,&info);
+    assert(service.update.formal_valid);
     service.rx.busy=0;++service.timing.tx_accepted;++service.rx.stats.delivered;
 }
 static void media_frontend_frame(void)

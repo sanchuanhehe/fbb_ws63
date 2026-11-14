@@ -285,7 +285,7 @@ audio_result ws63_service_update_report(ws63_service_channel *s)
     for(unsigned i=0;i<u->used;i++) {
         const ws63_service_update_record *v=&u->record[i];const ws63_iob_period_status *n=&v->native;
 #ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
-        osal_printk("[AUDIOCTRL] IOB_UPDATE_MEDIA_PREFIX version=2 index=%u generation=%u rx_epoch=%u cookie=%u through=%llu wire=%llu native_next=%llu native_tx=%llu old_queued=%u old_inflight=%u old_done=%u old_collected=%u later_queued=%u later_inflight=%u later_done=%u rx_old=%u rx_later=%u tx_before=%u tx_after=%u rx_before=%u rx_after=%u formal_group=%llu formal_us=%llu barrier_us=%llu irq=0\r\n",
+        osal_printk("[AUDIOCTRL] IOB_UPDATE_MEDIA_PREFIX version=3 index=%u generation=%u rx_epoch=%u cookie=%u through=%llu wire=%llu native_next=%llu native_tx=%llu old_queued=%u old_inflight=%u old_done=%u old_collected=%u later_queued=%u later_inflight=%u later_done=%u rx_old=%u rx_later=%u tx_before=%u tx_after=%u rx_before=%u rx_after=%u formal_group=%llu formal_us=%llu barrier_us=%llu irq=0\r\n",
             i,v->source_generation,v->media_epoch,v->rx_prefix.cookie,v->tx_prefix.through_wire_counter,
             v->tx_prefix.current_wire_counter,v->native_next,v->native_tx,v->tx_prefix.old_queued,v->tx_prefix.old_inflight,v->tx_prefix.old_done,
             v->tx_prefix.old_collected,v->tx_prefix.later_queued,v->tx_prefix.later_inflight,v->tx_prefix.later_done,
@@ -353,6 +353,9 @@ audio_result ws63_service_update_submit(ws63_service_channel *s,uint32_t generat
 void ws63_service_update_delivered(ws63_service_channel *s,audio_stream_handle h,const uint8_t *pcm,const audio_rx_info *info)
 {
     if(!info || !pcm || info->status!=AUDIO_RX_VALID || h.generation!=s->stream_generation || !s->rx.busy)return;
+    /* received() may reject ingress or defer formal RX. A Host callback return
+     * alone is not evidence that this exact application consumer has run. */
+    if(!s->media_context || audio_backend_rx_returned(s->media_context,h,info)!=AUDIO_OK)return;
     /* Actual lent fixed-slot identity: never unwrap a16bit sequence by
      * proximity or inspect a private header in standard PCM. */
     for(unsigned i=0;i<AUDIO_RX_SLOTS;i++) {

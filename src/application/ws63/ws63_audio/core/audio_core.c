@@ -884,6 +884,34 @@ audio_result audio_backend_poll_rx(audio_context *c,uint32_t generation)
 }
 #endif
 
+audio_result audio_backend_rx_returned(audio_context *c,audio_stream_handle h,const audio_rx_info *info)
+{
+    if(!c || !info || h.id!=2)return AUDIO_E_ARGUMENT;
+    if(isr(c))return AUDIO_E_CONTEXT;
+    const audio_rx_delivery *d=&info->delivery;
+    if(info->status!=AUDIO_RX_VALID || !d->completion_valid || !d->complete_before_us ||
+       d->complete_after_us<d->complete_before_us ||
+       (d->version!=AUDIO_RX_RECEIVE_BUDGET_VERSION && d->version!=AUDIO_RX_LATE_COMPLETE_VERSION))return AUDIO_E_DATA;
+    uintptr_t k=lock(c);
+    if(h.generation!=c->generation){unlock(c,k);return AUDIO_E_STALE;}
+    if(!c->callbacks.receive){unlock(c,k);return AUDIO_E_STATE;}
+    for(unsigned i=0;i<AUDIO_RX_SLOTS;i++) {
+        const audio_rx_slot *s=&c->rx[i];const audio_rx_info *q=&s->info;const audio_rx_delivery *e=&q->delivery;
+        /* state2 is published only after the registered application callback
+         * returns. Absolute completion stamps distinguish sequence wrap/reuse;
+         * the caller still owns the original full native group separately. */
+        if(s->state==2 && q->sequence==info->sequence && q->length==info->length && q->status==info->status &&
+           q->time_quality==info->time_quality && q->reference_us==info->reference_us && q->time_error_us==info->time_error_us &&
+           e->version==d->version && e->completion_valid==d->completion_valid &&
+           e->complete_before_us==d->complete_before_us && e->complete_after_us==d->complete_after_us &&
+           e->target_us==d->target_us && e->deadline_us==d->deadline_us &&
+           e->projection.schedule_epoch==d->projection.schedule_epoch && e->projection.mapping_sequence==d->projection.mapping_sequence) {
+            unlock(c,k);return AUDIO_OK;
+        }
+    }
+    unlock(c,k);return AUDIO_E_BUSY;
+}
+
 static void sink_poll(audio_context *c)
 {
     static const uint8_t silence[AUDIO_MAX_SDU] = {0};

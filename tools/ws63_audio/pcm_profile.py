@@ -231,7 +231,7 @@ def campaign_profile(expected,peer_reset=False):
             for b in expected.values()))):
         raise ValueError('matching typed running media phase experiment requires formal timed PCM/labels/source/retired trace')
     retirement=[b.get('iob_media_retirement_version',0) for b in expected.values()]
-    if (any(type(v) is not int or v not in (0,1) for v in retirement) or len(set(retirement))!=1 or
+    if (any(type(v) is not int or v not in (0,1,2) for v in retirement) or len(set(retirement))!=1 or
         retirement[0] and not media_update[0]):
         raise ValueError('matching typed post-retirement media witness requires running media phase experiment')
     peer_session=[b.get('peer_session_version',0) for b in expected.values()]
@@ -412,7 +412,7 @@ def campaign_profile(expected,peer_reset=False):
             b.get('pcm_rx_task_dispatch_version')==1 for b in expected.values())):
         raise ValueError('matching typed TX-only flush requires secure source/post-phase/task-RX owners')
     retirement=[b.get('pcm_late_retirement_version',0) for b in expected.values()]
-    if (any(type(v) is not int or v not in (0,1) for v in retirement) or len(set(retirement))!=1 or
+    if (any(type(v) is not int or v not in (0,1,2) for v in retirement) or len(set(retirement))!=1 or
         retirement[0] and late[0]!=1):
         raise ValueError('matching typed late retirement requires the enabled paired late policy')
     distribution=[b.get('pcm_delivery_distribution_version',0) for b in expected.values()]

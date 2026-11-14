@@ -145,6 +145,13 @@ audio_result audio_backend_receive(audio_context *ctx, audio_stream_handle strea
  * remains forbidden. Normal full poll must still follow in the owning task. */
 audio_result audio_backend_poll_rx(audio_context *,uint32_t generation);
 #endif
+/* Owner-task snapshot, no callbacks/clock/state change. OK only while an exact
+ * timed SDU still occupies a formally delivered slot AFTER the application
+ * callback returned. BUSY includes merely admitted, borrowed, cancelled and
+ * already consumed frames; this is not a durable history or sink receipt.
+ * Match generation, sequence AND completion/projection identity, never unwrap
+ * a16bit sequence or infer application delivery from ingress acceptance. */
+audio_result audio_backend_rx_returned(audio_context *,audio_stream_handle,const audio_rx_info *);
 /* Latch a real asynchronous backend failure. Worker emits the fault; native
  * borrowed buffers remain retained until actual completion/quiescence. */
 audio_result audio_backend_fault(audio_context *ctx,audio_result reason);

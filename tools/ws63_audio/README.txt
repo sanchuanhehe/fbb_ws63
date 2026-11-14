@@ -5540,3 +5540,18 @@ Model success is not RF re-sync,E2E,640B hardware capability or M0-M5 success.
 SDKs do not flash/reset. Authorized hardware tools are invoked separately;
 software evidence rebuffer-wake-software-20261115-r1; source contract and limits
 in docs/ws63_audio/stop-tail-policy.md.
+
+2026-11-15 application-return boundary correction:
+retirement_version1/prefix2 established only a Host-return barrier; its old
+verdicts remain, with application_return_witness=false. New MEDIA builds use
+iob_media_retirement_version=2 / PREFIX version3. The existing core delivered
+slot must match the exact timed SDU AFTER application return, and the current
+periodic borrowed slot supplies the full group. Merely queued, borrowed,
+rejected, cancelled, consumed or stale frames cannot grant a witness. This is
+a read-only bounded query of the existing pool, not a new history/PCM queue.
+formal_us is the observation upper bound AFTER return proof, not a precise
+callback timestamp, sink time or E2E latency. media_update_evidence.py also
+requires the actual compiled query edge; legacy versions do not inherit it.
+See native-update-install.md; phase-app-return-software-20261115-r1 retains
+red/green models, build hashes and limits. No change to standard PCM/LLCP,
+cache/r1/deadline/credit/radio. This read-only observer never operates devices.

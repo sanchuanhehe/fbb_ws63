@@ -4,9 +4,11 @@ import re
 from stack_audit import instructions
 
 
-def linked(assembly,*,media=False,selected_parent=False):
+def linked(assembly,*,media=False,selected_parent=False,application_return=False):
     if type(selected_parent) is not bool or selected_parent and not media:
         raise ValueError('selected parent routing requires explicit MEDIA profile')
+    if type(application_return) is not bool or application_return and not media:
+        raise ValueError('application return routing requires explicit MEDIA profile')
     bodies={}
     for m in re.finditer(r'^[0-9a-f]+ <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S):
         bodies.setdefault(m[1],[]).append(m[2])
@@ -73,8 +75,11 @@ def linked(assembly,*,media=False,selected_parent=False):
             'selected_parent_report':{'ws63_native_iob_selected_parent_read'},
             'ws63_native_iob_selected_parent_read':{'osal_in_interrupt','__wrap_osal_irq_lock','__wrap_osal_irq_restore'},
         })
+    if application_return:
+        requirements['ws63_service_update_delivered']={'audio_backend_rx_returned'}
     checks={name:required<=reachable(name) for name,required in requirements.items()}
     if not all(checks.values()):raise ValueError('empty ISO update instruction routes missing: '+repr(checks))
     return dict(scope='Compiled running PCM phase/prefix/timeline routing only; no execution or AUTO proof' if media else __doc__,
                 profile='media' if media else 'empty',selected_parent_version=int(selected_parent),
+                application_return_version=int(application_return),
                 checks=checks,full_acceptance=False,hardware_execution=False)

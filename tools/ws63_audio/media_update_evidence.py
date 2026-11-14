@@ -33,7 +33,7 @@ def selected_uart(path,serial,expected):
 
 
 def board(data,identity,open_wire,*,sdu,reservation_us,retirement_version=0):
-    if type(retirement_version) is not int or retirement_version not in (0,1):
+    if type(retirement_version) is not int or retirement_version not in (0,1,2):
         raise ValueError('typed post-retirement witness version required')
     result=common_board(data,identity,open_wire,media=True,sdu=sdu,reservation_us=reservation_us)
     checks=result['checks'];checks['media_prefix_and_supply']=False
@@ -41,7 +41,7 @@ def board(data,identity,open_wire,*,sdu,reservation_us,retirement_version=0):
         p=rows(data,'IOB_UPDATE_MEDIA_PREFIX',PREFIX+(['barrier_us'] if retirement_version else []));result['prefix']=p
         checks['media_prefix_and_supply']=(len(p)==2 and [x['index'] for x in p]==[0,1] and
             len({x['generation'] for x in p})==len({x['rx_epoch'] for x in p})==len({x['cookie'] for x in p})==1 and
-            all(x['version']==(2 if retirement_version else 1) and x['irq']==0 and 0<x['generation']<2**32 and 0<x['cookie']<2**32 and
+            all(x['version']==(retirement_version+1) and x['irq']==0 and 0<x['generation']<2**32 and 0<x['cookie']<2**32 and
                 0<x['rx_epoch']==q['rx_epoch']<2**32 and x['through']==n['last_old'] and
                 x['through']<x['wire']<2**39 and x['native_next']==x['native_tx']==x['wire']+1 and
                 x['old_queued']==x['old_inflight']==x['old_done']==x['rx_old']==0 and x['old_collected']==1 and
@@ -56,8 +56,10 @@ def board(data,identity,open_wire,*,sdu,reservation_us,retirement_version=0):
                 for x,q in zip(p,result['applied'])))
     except (ValueError,KeyError,TypeError) as error:result['media_error']=str(error)
     result['retirement_version']=retirement_version
+    result['application_return_witness_available']=retirement_version==2
     result['observation_pass']=bool(result['observation_pass'] and checks['media_prefix_and_supply'] and
         (not retirement_version or checks.get('post_retirement_formal_witness',False)))
+    result['application_return_witness']=retirement_version==2 and result['observation_pass']
     result['pcm_acceptance']=result['auto_acceptance']=False
     return result
 
@@ -78,11 +80,11 @@ def campaign(path):
             expected.get('service_channel_selected_parent_version',0)!=version):
             raise ValueError('typed matching selected-parent witness version required')
         retirement=m.get('iob_media_retirement_version',0)
-        if (type(retirement) is not int or retirement not in (0,1) or
+        if (type(retirement) is not int or retirement not in (0,1,2) or
             type(expected.get('iob_media_retirement_version',0)) is not int or
             expected.get('iob_media_retirement_version',0)!=retirement):
             raise ValueError('typed matching post-retirement media witness version required')
-        linked((build/'linked.asm').read_text(),media=True,selected_parent=bool(version))
+        linked((build/'linked.asm').read_text(),media=True,selected_parent=bool(version),application_return=retirement==2)
         data,proof=selected_uart(path,serial,expected);selection[serial]=proof
         if (proof['uart_sha256']!=maps['inputs'][serial]['raw_sha256'] or
             hashlib.sha256(data).hexdigest()!=maps['inputs'][serial]['selected_sha256']):raise ValueError('UART changed between reviews')

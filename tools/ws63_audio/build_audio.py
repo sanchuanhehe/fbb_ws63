@@ -699,6 +699,7 @@ def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,pla
     }
     if type(media_update) is not bool:raise ValueError('typed media-update call audit required')
     if media_update:
+        edges['media_witness_checks_application_return']=('ws63_service_update_delivered','audio_backend_rx_returned')
         edges['channel_preserves_source_origin']=('ws63_service_channel_submit_origin','ws63_service_update_submit')
         edges['media_preserves_source_origin']=('ws63_service_update_submit','ws63_service_timing_submit')
         edges['media_cutover_preserves_source_origin']=('ws63_service_update_submit','ws63_service_timing_submit_cutover')
@@ -1364,7 +1365,7 @@ def main():
         raise RuntimeError('linked empty ISO installation experiment mismatch')
     if (b'IOB_UPDATE_MEDIA version=1 ' in raw.read_bytes())!=a.iob_media_update:
         raise RuntimeError('linked running PCM phase experiment mismatch')
-    if (b'IOB_UPDATE_MEDIA_PREFIX version=2 ' in raw.read_bytes())!=a.iob_media_update:
+    if (b'IOB_UPDATE_MEDIA_PREFIX version=3 ' in raw.read_bytes())!=a.iob_media_update:
         raise RuntimeError('linked post-retirement media witness revision mismatch')
     if (b'ZERO_SCOPE version=1 ' in raw.read_bytes())!=(a.pcm_zero_trace or a.pcm_default_zero_trace):
         raise RuntimeError('linked zero trace selection mismatch')
@@ -1759,7 +1760,7 @@ def main():
         'iob_parameter_exchange_version':1 if a.iob_parameters else 0,
         'iob_update_empty_phase_version':int(a.iob_update_empty),
         'iob_media_update_phase_version':int(a.iob_media_update),
-        'iob_media_retirement_version':int(a.iob_media_update),
+        'iob_media_retirement_version':2*int(a.iob_media_update),
         'iob_parameter_runtime_owner_version':1 if a.iob_parameters else 0,
         'iob_parameter_runtime_exercise_version':1 if a.iob_runtime_exercise else 0,
         'pcm_zero_trace_version':2 if a.pcm_default_zero_trace else int(a.pcm_zero_trace),

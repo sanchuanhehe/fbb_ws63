@@ -1574,3 +1574,35 @@ consumer边界受控的主机模型，不是硬件协商。软件目录 phase-re
 当前安全重连还缺下游HCI/Controller/internal event完整producer fence，见
 security-command-queue.txt；不解除secure+recovery保护。全参数/AUTO、M0～M5、
 高stereo5ms/校准低时延、安全负例/普通SLE/发现历史/长测均继续未完成。
+
+
+### 后续边界纠正：Host-return 不等于 application-return
+
+c3c8e641 的时间刷新/退休屏障软件有效，但上节“随后真实任务消费者”表述过强。
+新源码复核：ws63_service_channel.update_receive 调用的实际 consumer 是
+app/audio_session_backend.c::received，它先 audio_backend_receive，再有条件执行
+session_rx_task_dispatch。准入可拒绝，或polling/活动操作/安全/peer STOP可使正式
+派发延后；返回本身不能证明同一帧应用callback已执行。这一静态缺口是原有hook
+就存在的问题。c3空ISO两角色实际map/安装/退休通过，原control FAIL保留；MEDIA
+在下一安全边界、任何烧录前HOLD，未执行。不能将其旧formal_us解释成已证明的
+应用返回，也不修改b427/ecb原始结果或追认旧记录的新保证。
+
+新候选复用core既有RX槽：audio_backend_rx_returned只读扫描固定12槽，要求真实
+state2（rx_poll在已注册应用callback返回后发布），核对generation/id、sequence和
+绝对软件完整时间/映射代次等身份。仅入队、尚在callback借用、STOP取消、已消费、
+旧代次均不能授予见证；不保存新历史、不新增PCM/元数据池。消费者不在当前周期
+借用窗口内完成时可以继续等待/超时，不能用总计数或邻近16bit序号猜成功。
+只有当前实际periodic借用slot的full group与该core返回身份同时成立，hook才保留
+formal记录。完整group仍来自原owner，不从PCM字节或16bit序号展开。
+
+formal_us是返回见证查询后的本地上界时刻，不是准确callback入口/返回时刻，也
+不是sink消费或端到端延迟。新iob_media_retirement_version=2 / PREFIX version3
+具有此返回检查，build linked-call审计要求真实getter调用；version0/1保留各自旧
+判据但application_return_witness=false，不获得新的保证。实际应用内容正确/消费
+仍由独立正式端点工具验收。缓存/r1/2ms/credit/时隙及原绝对deadline保持。
+
+模型分开：真实core执行应用callback，验证入队/借用BUSY→返回OK→消费/取消拒绝、
+序号回绕/代次/ISR/错完成时间/映射身份及只读性；MEDIA有限driver的消费者仍是
+明确受控边界，补入队不能触发witness。旧c3 Host hook在新模型red复现，初版模型
+缺ISR stub及旧代次预期错误的开发失败保留，不归为硬件失败。软件、三构建及SHA
+另见phase-app-return-software-20261115-r1；未烧录前不宣称此修复实板通过。

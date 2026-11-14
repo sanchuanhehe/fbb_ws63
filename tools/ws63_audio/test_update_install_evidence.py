@@ -66,6 +66,17 @@ def fixture(media=False,selected_parent=False):
 
 
 class UpdateLink(unittest.TestCase):
+    def test_application_return_is_a_real_compiled_edge_and_version(self):
+        legacy=fixture(True)
+        with self.assertRaises(ValueError):linked(legacy,media=True,application_return=True)
+        actual=legacy+'00009000 <ws63_service_update_delivered>:\n 9000: 123456ef jal ra,9999 <audio_backend_rx_returned>\n\n'
+        self.assertEqual(linked(actual,media=True,application_return=True)['application_return_version'],1)
+        for text in (actual.replace(' <audio_backend_rx_returned>',' <wrong_getter>'),
+                     actual+actual[actual.index('00009000'):]):
+            with self.assertRaises(ValueError):linked(text,media=True,application_return=True)
+        with self.assertRaises(ValueError):linked(actual,application_return=True)
+        with self.assertRaises(ValueError):linked(actual,media=True,application_return=1)
+
     def test_selected_parent_real_outlet_and_task_getter_are_not_legacy_inference(self):
         self.assertTrue(all(linked(fixture(True,True),media=True,selected_parent=True)['checks'].values()))
         with self.assertRaises(ValueError):linked(fixture(True),media=True,selected_parent=True)
