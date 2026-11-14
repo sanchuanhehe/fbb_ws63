@@ -1,3 +1,17 @@
+2026-11-15 CANCEL/DRAIN 两角色实板专项（goal ACTIVE，非整体验收）
+源码3e61b1f6，明文320B/10ms/60ms基线；两个物理板分别主动CANCEL，四窗口取消25
+个已正式交付尾帧；peer DRAIN四窗口消费12尾帧，均expire0。同native通道再START、
+最终RELEASE和资源专项通过，原control总FAIL及083日志冲突FAIL均保留。798正式=
+773消费+25本地取消；zero/bad/dup/ISR0。TX818安全退休UNCONFIRMED，不伪报ACK。
+RXPD818全释放=8 STOP阻止复制+810返回副本；后者12 service-stopped+798正式交付，
+仅计数闭合不声称逐帧或丢包率。CANCEL尾清空后另等52.041～52.892ms到后端安全
+确认（含协议等待，非硬件精确释放或纯CPU耗时），
+STOP完成不提前；credit最终2，池/借用/原生资源归零。8段实际源约1s，45s仅观察窗；
+Host有限峰3972/8192B，非完整上界；无校准E2E/99.9%/长测声明。99项原始索引与
+2项补充计数见stop-cancel-scope-hardware-20261115-r1，详stop-tail-policy.md。
+下一慢sink/尾帧超时/安全回收，再故障恢复与security producer fence、全参数AUTO/
+发现历史及高stereo5ms目标。scope16b2c50d和全部未修订M0～M5保持，goal未完成。
+
 2026-11-15 CANCEL scope隔离软件与原FAIL（goal ACTIVE）
 08327235首轮G301实际CANCEL13尾帧、T排空6帧，map/退休/交接正常；原stage仍FAIL，
 原因是新日志重复restart=1声明。保留原FAIL及旧严格检查，新typed cancel2/scope2

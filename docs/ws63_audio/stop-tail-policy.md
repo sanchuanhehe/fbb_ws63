@@ -1,5 +1,53 @@
 # STOP、接收尾帧与 RELEASE（语义版本1）
 
+## 2026-11-15 scope2 两角色实板：CANCEL 与 DRAIN 分账
+
+源码3e61b1f6，control-stop-cancel-scope-g301/g305-20261115-r1均终态：正常发现/
+所选peer交接、首事件live map、本地主动CANCEL、对端DRAIN、同一IOB再次START、
+最终RELEASE与资源专项通过。两份原control总FAIL继续保留，083首轮FAIL未重写。
+本轮仅明文16k16mono320B/10ms、60ms基线，不是安全/高格式CANCEL或全STOP负面验收。
+
+| 本地策略 | 实际窗口 | eligible | 消费 | 正式交付后取消 | 过期 |
+|---|---:|---:|---:|---:|---:|
+| node1主动CANCEL（两物理板分别作为G） | 4 | 25 | 0 | 25 | 0 |
+| node2 peer STOP默认DRAIN | 4 | 12 | 12 | 0 | 0 |
+
+818提交，TX818安全退休均UNCONFIRMED，expired/cancelled/failed0，不伪报空口ACK。
+798正式应用交付=773实际消费+25本地取消；zero/bad/duplicate/ISR均0。818 RXPD全部
+释放，8个STOP-paused PD未入副本；810副本全部返回，其中12个由RX_SERVICE stopped
+门槛拒绝，余798进入周期/公开正式回调。故本轮接收侧计数为818=8+12+798，798=773+25；
+这是计数闭合，不是TX/RX每序号配对或全局丢包率证明。尤其原生descriptors含非载荷
+观测，不与SDU混算；所有UNKNOWN/历史缺口不因本轮闭合而追认。
+
+CANCEL的尾帧清空后仍等后端安全确认：四窗口tx_retired_us在tail_done后52.041～
+52.892ms，STOP completed不早于该确认；本地复制缓冲取消不提前归还底层credit。
+tx_retired_us是后端STOP完成后的安全确认上界，包含对端协议等待，不是硬件精确
+释放时刻、纯CPU耗时或空口ACK。
+DRAIN窗口则native已quiet，等原轴消费完后再完成。第一STOP后associated=1、同一
+native实例再次START；最后RELEASE后各used/borrowed/active/EEQ归零，credit恢复2。
+
+8段生成跨度first→last=989416～1059858us，first→source_closed=999306～1067922us；
+各capture45s只是观察窗。Host有限峰3972/8192B（7KiB工程门槛内），不是IRQ/ROM/
+安全异常的完整上界；没有LA或跨端时钟校准，不判E2E/99.9%/长测通过。
+
+原始UART/固件hash/flash及独立报告：stop-cancel-scope-hardware-20261115-r1/
+summary.json/index.json（99项）；accounting-supplement.json及accounting-index.json
+单列RX_SERVICE/periodic/public三层计数（2项）。软件539/540模型、949工具、两个新
+SDK另列stop-cancel-scope-software-20261115-r1（2614项）。源码3e61b1f6，后续文档
+提交号与哈希由release-binding记录；083旧首轮失败另有50项索引，原报告保持。
+
+复现只读分析（不会烧录/复位）：
+    python3 tools/ws63_audio/stop_tail_evidence.py artifacts/ws63-audio/control-stop-cancel-scope-g301-20261115-r1
+    python3 tools/ws63_audio/stop_tail_evidence.py artifacts/ws63-audio/control-stop-cancel-scope-g305-20261115-r1
+另复用channel_map_evidence.py、peer_session_evidence.py、event_fence_evidence.py和
+ tx_drain_evidence.py --stop-once --stop-scope-v2；逐条argv在各receipt中。烧录/nRESET
+仍是单独显式操作，原始命令及设备/image校验在flash metadata，不靠调试器改变协议。
+
+该小里程碑完成“非空CANCEL+peer DRAIN+再次START/RELEASE”的有限实板要求。下一
+优先慢sink/尾帧超时与安全回收（原100ms/2s不改），然后断链/远端复位/恢复、安全
+producer fence、全参数/AUTO/发现历史和高stereo5ms/低时延、全普通SLE/第三方/长测。
+不把零填充或取消当成功消费；未覆盖项及所有M0～M5原门槛继续未完成，goal ACTIVE。
+
 ## 2026-11-15 CANCEL scope 与 BOOT 声明隔离（保留原FAIL）
 
 08327235首轮G301/T305正常结束，map/Native退休/peer交接通过；G两段分别取消6/7
