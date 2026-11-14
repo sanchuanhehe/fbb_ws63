@@ -112,9 +112,12 @@ audio_result ws63_native_iob_update_choose(void *user,const audio_iob_wire *curr
     if(r==AUDIO_OK)r=range(m,current,&p,&first,&last);
     if(r==AUDIO_OK) { selected=p.next_group+m->window.lead;r=tick(current,m->origin_group,selected,&instant); }
     if(r==AUDIO_OK)r=final_position(m,current,revision,&p,selected);
+    int32_t offset=(int32_t)current->group_interval+m->phase_ticks;
+    if(r==AUDIO_OK && (offset<=0 || offset>65535 ||
+       (uint32_t)m->window.last*current->group_interval+(uint32_t)offset>AUDIO_RADIO_PROJECTION_MAX_TICKS))r=AUDIO_E_UNSUPPORTED;
     if(r==AUDIO_OK) {
         *out=(audio_iob_wire){.set_id=current->set_id,.group_id=current->group_id,.tag=tag,
-            .instant=instant,.update_offset=current->group_interval};
+            .instant=instant,.update_offset=(uint32_t)offset};
         *ordinal=selected;
     }
     m->busy=0;return r;

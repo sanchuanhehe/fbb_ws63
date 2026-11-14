@@ -1,0 +1,221 @@
+#include "ws63_service_channel.h"
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+#include "soc_osal.h"
+#include "tcxo.h"
+#include <string.h>
+
+/* Internal resource policy only; also called under IRQ exclusion at native
+ * START. No Host lookups, application callbacks, printing or waits here. */
+static audio_result update_empty_guard(void *user,unsigned phase)
+{
+    const ws63_service_channel *s=user;(void)phase;
+    if(!s->bound || !s->ready || s->fault || s->closing || s->needs_parent_close ||
+       !s->owner || !s->owner->active || s->owner->generation!=s->generation)return AUDIO_E_STATE;
+    if(s->working || s->owner->queued || s->owner->inflight || s->parent_update_pending ||
+       s->parameters.active || s->parameters.finished)return AUDIO_E_BUSY;
+    if(s->owner->associated!=3 || s->media_enabled || s->media_context || s->receiving ||
+       s->transmitting || s->stream_generation || !s->tx_open || !s->rx.initialized ||
+       s->rx.stats.used || s->rx.busy || s->tx_drain_held || s->rx_drain_held)return AUDIO_E_STATE;
+    return AUDIO_OK;
+}
+static audio_result update_bad(ws63_service_channel *s,audio_result r)
+{
+    ws63_service_update *u=&s->update;
+    if(!u->fault)u->fault=r;
+    if(u->install.core.active)(void)audio_iob_update_cancel(&u->install.core,r);
+    s->needs_parent_close=1;return r;
+}
+int ws63_service_update_quiet(const ws63_service_channel *s)
+{
+    const ws63_service_update *u=&s->update;const ws63_iob_update_install *m=&u->install;
+    return !m->core.active && !m->core.finished && !m->select.control_owned &&
+        !m->rx_held && !m->tx_held && !m->schedule_held && !m->published && !u->deferred.valid;
+}
+static audio_result update_radio_read(ws63_service_channel *s,uint32_t *valid)
+{
+    ws63_service_update *u=&s->update;
+    audio_result r=ws63_native_iob_rx_phase_read(s->native.handle,s->generation,&u->radio,0,NULL);
+    if(r!=AUDIO_OK)return r;
+    if(u->radio.generation!=s->generation || u->radio.saturated ||
+       u->radio.errors>u->radio.descriptors)return AUDIO_E_DATA;
+    *valid=u->radio.descriptors-u->radio.errors;return AUDIO_OK;
+}
+static audio_result update_finished(ws63_service_channel *s)
+{
+    ws63_service_update *u=&s->update;ws63_iob_update_install *m=&u->install;
+    if(u->used>=2){++u->overflow;return update_bad(s,AUDIO_E_RESOURCE);}
+    audio_result r=AUDIO_OK;
+    if(m->core.result==AUDIO_OK && m->core.applied) {
+        r=ws63_native_iob_update_commit(&m->select,&m->core);
+        if(r==AUDIO_E_BUSY)return r;
+        if(r!=AUDIO_OK)return update_bad(s,r);
+    }
+    ws63_service_update_record *v=&u->record[u->used];
+    memset(v,0,sizeof(*v));v->native=m->programmed;v->map=m->first;
+    v->before=m->before;v->after=m->after;v->completed_us=uapi_tcxo_get_us();
+    v->origin=m->core.origin_group;v->rx_epoch=s->rx_epoch;
+    v->rx_held=m->rx_held;v->tx_held=m->tx_held;v->schedule_held=m->schedule_held;
+    memcpy(v->label,s->parameters.labels[m->core.tag].bytes,52);
+    /* Initial accepted OPEN remains s->wire; subsequent old update_bytes are the
+     * previous actual canonical readback, never reconstructed from T time. */
+    if(u->used)memcpy(v->old_wire,u->record[u->used-1u].new_wire,56);
+    else {size_t n=0;r=audio_iob_wire_encode(AUDIO_IOB_ESTABLISH,&s->wire,v->old_wire,56,&n);if(r!=AUDIO_OK || n!=56)return update_bad(s,AUDIO_E_DATA);}
+    memcpy(v->new_wire,m->core.observed.establish,56);
+    size_t n=0;r=audio_iob_wire_encode(AUDIO_IOB_UPDATE_IND,&m->core.indication,v->indication,9,&n);
+    if(r==AUDIO_OK && n==9)v->indication_length=(uint8_t)n;
+    r=audio_iob_update_take(&m->core,s->generation,s->native.epoch,&v->result);
+    if(r!=AUDIO_OK)return update_bad(s,r);
+    ++u->used;u->seen_tags|=1u<<v->result.tag;u->request_pending=0;
+    if(v->result.result!=AUDIO_OK || !v->result.applied || v->result.needs_parent_close)
+        return update_bad(s,v->result.result?v->result.result:AUDIO_E_STATE);
+    r=update_radio_read(s,&v->valid_before);if(r!=AUDIO_OK)return update_bad(s,r);
+    u->radio_wait=1;return AUDIO_OK;
+}
+static audio_result update_progress(ws63_service_channel *s,int cancelling)
+{
+    ws63_service_update *u=&s->update;audio_iob_update_owner *o=&u->install.core;
+    if(!u->install.bound)return AUDIO_OK;
+    if(cancelling && o->active)(void)audio_iob_update_cancel(o,s->fault?s->fault:AUDIO_E_CANCELLED);
+    if(cancelling)u->deferred.valid=0; /* value-only ingress, no native ownership */
+    if(o->active) {
+        audio_result r=audio_iob_update_poll(o,uapi_tcxo_get_us(),!cancelling);
+        if(o->needs_parent_close || u->install.select.needs_parent_close)s->needs_parent_close=1;
+        if(r!=AUDIO_OK && r!=AUDIO_E_BUSY)return update_bad(s,r);
+    }
+    if(o->finished) {
+        /* Failure is retained too, but never try to adopt its revision. */
+        audio_result r=update_finished(s);if(r!=AUDIO_OK && r!=AUDIO_E_BUSY)return r;
+    }
+    return AUDIO_OK;
+}
+audio_result ws63_service_update_poll(ws63_service_channel *s,int cancelling)
+{
+    if(!s || osal_in_interrupt() || s->task!=osal_get_current_tid())return AUDIO_E_CONTEXT;
+    ws63_service_update *u=&s->update;ws63_iob_update_install *m=&u->install;
+    if(cancelling)return update_progress(s,1);
+    if(!s->ready || s->working)return AUDIO_OK;
+    if(u->fault)return u->fault;
+    uint64_t now=uapi_tcxo_get_us();if(!now || now>UINT64_MAX-2000000u)return update_bad(s,AUDIO_E_DATA);
+    if(!m->bound) {
+        audio_result r=update_empty_guard(s,0);if(r==AUDIO_E_BUSY)return AUDIO_OK;
+        if(r!=AUDIO_OK)return update_bad(s,r);
+        const ws63_iob_update_window w={2,20,48};
+        r=ws63_native_iob_update_install_bind(m,&s->native,&s->parameters,&w,update_empty_guard,s,&s->rx_epoch);
+        if(r!=AUDIO_OK)return update_bad(s,r);
+        for(unsigned i=0;i<AUDIO_IOB_LABEL_COUNT;i++)if(s->parameters.labels[i].valid)u->seen_tags|=1u<<i;
+        u->deadline_us=now+2000000u;m->select.phase_ticks=1;
+    }
+    if(u->done)return AUDIO_OK;
+    if(now>=u->deadline_us)return update_bad(s,AUDIO_E_TIMEOUT);
+    if(u->label_pending && !s->parameters.active && !s->parameters.finished) {
+        ws63_parameter_result result;
+        audio_result r=ws63_service_channel_parameters_take(s,s->generation,u->label_sequence,&result);
+        if(r!=AUDIO_E_BUSY) {
+            if(r!=AUDIO_OK || result.result!=AUDIO_OK || !result.accepted)return update_bad(s,r?r:result.result?result.result:AUDIO_E_DATA);
+            u->label_pending=0;u->request_pending=1;
+        }
+    }
+    if(u->deferred.valid && !s->parameters.active && !s->parameters.finished &&
+       (u->deferred.opcode!=AUDIO_IOB_PARAMETERS_REQ || (!m->core.active && !m->core.finished))) {
+        if(u->deferred.generation!=s->generation || u->deferred.epoch!=s->native.epoch ||
+           now>=u->deferred.deadline_us)return update_bad(s,AUDIO_E_STALE);
+        audio_result r=u->deferred.opcode==AUDIO_IOB_PARAMETERS_REQ?
+            ws63_service_channel_event(s,u->deferred.generation,WS63_LLCP_RX,u->deferred.opcode,&u->deferred.wire,AUDIO_OK):
+            audio_iob_update_on_event(&m->core,u->deferred.generation,u->deferred.epoch,0,
+                AUDIO_UPDATE_RX,u->deferred.opcode,&u->deferred.wire,now,u->deferred.deadline_us);
+        if(r==AUDIO_E_BUSY)return AUDIO_OK;
+        if(r!=AUDIO_OK)return update_bad(s,r);
+        u->deferred.valid=0;
+    }
+    audio_result r=update_progress(s,0);if(r!=AUDIO_OK)return r;
+    if(m->core.active || m->core.finished)return AUDIO_OK;
+    if(u->radio_wait) {
+        ws63_service_update_record *v=&u->record[u->used-1u];uint32_t valid=0;
+        r=update_radio_read(s,&valid);if(r!=AUDIO_OK)return update_bad(s,r);
+        if(valid<=v->valid_before)return AUDIO_OK;
+        v->valid_after=valid;v->radio_us=now;u->radio_wait=0;
+        if(u->used==2){u->done=1;return AUDIO_OK;}
+        u->deadline_us=now+2000000u;
+    }
+    if(s->parameters.active || s->parameters.finished)return AUDIO_OK;
+    if(u->label_pending)return AUDIO_OK;
+    if(!s->role && !u->request_pending) {
+        unsigned tag=0;while(tag<AUDIO_IOB_LABEL_COUNT && (u->seen_tags&(1u<<tag)))++tag;
+        if(tag==AUDIO_IOB_LABEL_COUNT)return update_bad(s,AUDIO_E_RESOURCE);
+        /* Freeze policy before publishing label2: T may send REQ immediately
+         * after its real response ACK, before this Host takes the receipt. */
+        m->select.phase_ticks=(int16_t)(u->used?-1:1);
+        u->label_trial=s->native.wire;u->label_trial.tag=tag;
+        r=ws63_service_channel_parameters_request(s,s->generation,s->native.epoch,&u->label_trial,&u->label_sequence);
+        if(r==AUDIO_E_BUSY || r==AUDIO_E_NO_CREDIT)return AUDIO_OK;
+        if(r!=AUDIO_OK)return update_bad(s,r);
+        u->label_pending=1;return AUDIO_OK;
+    }
+    /* Trial1 G-IND, trial2 T-REQ -> G-IND. No new wire or fixed delay. */
+    if((!s->role && !u->used && u->request_pending) || (s->role && u->used==1)) {
+        unsigned tag=0;while(tag<AUDIO_IOB_LABEL_COUNT &&
+            ((u->seen_tags&(1u<<tag)) || !s->parameters.labels[tag].valid ||
+             s->parameters.labels[tag].epoch!=s->native.epoch))++tag;
+        if(tag==AUDIO_IOB_LABEL_COUNT)return AUDIO_OK;
+        r=audio_iob_update_request(&m->core,s->generation,s->native.epoch,(uint8_t)tag,now,u->deadline_us);
+        if(r!=AUDIO_OK)return update_bad(s,r);
+        u->request_pending=1;
+    }
+    return AUDIO_OK;
+}
+audio_result ws63_service_update_event(ws63_service_channel *s,uint32_t generation,ws63_llcp_event event,
+    uint16_t op,const audio_iob_wire *w,audio_result result)
+{
+    ws63_service_update *u=&s->update;uint64_t now=uapi_tcxo_get_us();
+    if(generation!=s->generation)return AUDIO_E_STALE;
+    /* This finite driver owns exactly two jobs. Do not accept a third RX
+     * that done would otherwise leave unpolled until the later RELEASE. */
+    if(event==WS63_LLCP_RX && (u->done || u->fault || s->closing || s->fault))return update_bad(s,AUDIO_E_STATE);
+    if(!now || now>UINT64_MAX-2000000u)return update_bad(s,AUDIO_E_DATA);
+    if(event==WS63_LLCP_RX && (s->parameters.active || s->parameters.finished || !u->install.bound || op==AUDIO_IOB_PARAMETERS_REQ)) {
+        ws63_llcp_delivery d;audio_result r=ws63_native_llcp_delivery(s->acb,generation,&d);
+        if(r!=AUDIO_OK || result!=AUDIO_OK || !w || d.opcode!=op || d.token.generation!=generation ||
+           d.association!=WS63_LLCP_ASSOC_NONE || d.owned || d.token.scope || d.token.procedure || d.token.serial)
+            return update_bad(s,r?r:AUDIO_E_STALE);
+        if(u->deferred.valid) {
+            const audio_iob_wire *a=&u->deferred.wire;
+            if(u->deferred.opcode==op && a->set_id==w->set_id && a->group_id==w->group_id &&
+               a->tag==w->tag && a->instant==w->instant && a->update_offset==w->update_offset)return AUDIO_OK;
+            ++u->overflow;return update_bad(s,AUDIO_E_RESOURCE);
+        }
+        u->deferred.wire=*w;u->deferred.opcode=op;u->deferred.generation=generation;
+        u->deferred.epoch=s->native.epoch;u->deferred.received_us=now;u->deferred.deadline_us=now+2000000u;
+        u->deferred.valid=1;++u->deferred_count;return AUDIO_OK;
+    }
+    if(!u->install.bound)return update_bad(s,AUDIO_E_STATE);
+    uint64_t deadline=u->install.core.active?u->install.core.deadline_us:u->deadline_us;
+    audio_result r=ws63_native_iob_update_control_event(&u->install.select,&u->install.core,generation,
+        event,op,w,result,now,deadline);
+    if(r==AUDIO_E_STALE)return r;
+    return r==AUDIO_OK || r==AUDIO_E_BUSY?r:update_bad(s,r);
+}
+static void update_bytes(const uint8_t *p,unsigned n)
+{ for(unsigned i=0;i<n;i++)osal_printk("%02x",p[i]); }
+audio_result ws63_service_update_report(ws63_service_channel *s)
+{
+    if(osal_in_interrupt() || s->task!=osal_get_current_tid())return AUDIO_E_CONTEXT;
+    ws63_service_update *u=&s->update;if(u->reported)return AUDIO_OK;
+    if(s->native.owned || s->tx_open || s->rx.initialized || s->working || !ws63_service_update_quiet(s))return AUDIO_E_BUSY;
+    osal_printk("[AUDIOCTRL] IOB_UPDATE_EMPTY version=1 parent=%u epoch=%u role=%u used=%u done=%u fault=%d deferred=%u overflow=%u irq=0 scope=empty-ISO-phase-only\r\n",
+        s->generation,s->native.epoch,s->role,u->used,u->done,u->fault,u->deferred_count,u->overflow);
+    for(unsigned i=0;i<u->used;i++) {
+        const ws63_service_update_record *v=&u->record[i];const ws63_iob_period_status *n=&v->native;
+        osal_printk("[AUDIOCTRL] IOB_UPDATE_APPLIED version=1 parent=%u epoch=%u role=%u index=%u sequence=%u tag=%u result=%d applied=%u parent_close=%u old_revision=%u new_revision=%u committed=%u origin=%llu rx_epoch=%u completed_us=%llu radio_us=%llu valid_before=%u valid_after=%u rx_held=%u tx_held=%u schedule_held=%u irq=0\r\n",
+            s->generation,s->native.epoch,s->role,i,v->result.sequence,v->result.tag,v->result.result,v->result.applied,v->result.needs_parent_close,
+            v->result.old_revision,v->result.new_revision,v->result.committed_revision,v->origin,v->rx_epoch,v->completed_us,v->radio_us,v->valid_before,v->valid_after,v->rx_held,v->tx_held,v->schedule_held);
+        osal_printk("[AUDIOCTRL] IOB_UPDATE_NATIVE version=1 index=%u handle=%u installation=%u lease=%u last_old=%llu event=%u tick=%u fine=%u old_period=%u new_period=%u programmed_us=%llu published=%u configured=%u verified=%u fault=%d packet_before=%llu packet_after=%llu tx_before=%llu tx_after=%llu rx_before=%llu rx_after=%llu map_revision=%u effective=%u map_verified=%u span_us=%u map=",
+            i,n->handle,n->installation,n->sequence,n->last_old_group,n->event,n->local_tick,n->fine,n->old_period,n->new_period,n->programmed_us,n->published,n->configured,n->verified,n->fault,n->packet_before,n->packet_after,
+            v->before.position.tx_counter,v->after.position.tx_counter,v->before.rx_base,v->after.rx_base,n->map_revision,n->map_effective,n->map_verified,v->map.span_us);
+        update_bytes(n->sed_map,10);osal_printk(" irq=0\r\n");
+        osal_printk("[AUDIOCTRL] IOB_UPDATE_WIRE version=1 index=%u label=",i);update_bytes(v->label,52);
+        osal_printk(" old=");update_bytes(v->old_wire,56);osal_printk(" new=");update_bytes(v->new_wire,56);
+        osal_printk(" indication=");update_bytes(v->indication,v->indication_length);osal_printk(" irq=0\r\n");
+    }
+    u->reported=1;return AUDIO_OK;
+}
+#endif

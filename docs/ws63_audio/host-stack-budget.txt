@@ -1,3 +1,13 @@
+2026-11-14 空ISO更新接入软件：十SDK/355输入、519/520模型及895工具通过，
+8490文件索引见update-empty-software-20261114-r1。默认所选音频SRAM输入112202/
+RW112174B、代码只读非SRAM202755B，比b2静态SRAM增32B控制元数据；空ISO更新
+候选98590/98562/157900B，功能不同不作两者差额。默认PCM池/credit未增。
+OPEN所选路径2832B、空ISO2848B非峰值。新真实链接帧：install guard112、parent
+ guard144、identity112、arm48、readback176、retired16、service poll80/event96、
+channel bind96B；guard未知间接调用、ROM/IRQ/context仍独立。完整plan/快照/记录
+放有所有者的静态工作区，bind改小callback复制+原地清零，不引入巨型aggregate临时。
+新入口尚未实板执行，不继承旧3400B水位；8KiB/<=7KiB策略不变，详native-update-install.md。
+
 2026-11-14 update-origin软件：选定SDK实际SRAM112170/RW112142B、非SRAM代码只读
 202631B、OPEN2832B不变；八组默认ALLOC/NOBITS/BSS布局与e5c90795相同。新增origin/
 selector字段尚未实例化，不能说完整后端无成本。新函数未链接，不以GC缺失记0栈。

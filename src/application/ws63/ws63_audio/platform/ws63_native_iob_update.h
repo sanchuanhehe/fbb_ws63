@@ -17,6 +17,7 @@ typedef struct {
     uint32_t generation,epoch,installation,crypto_epoch;
     uint32_t revision;
     uint64_t origin_group;
+    int16_t phase_ticks; /* owning policy, frozen while a transaction is active */
     long task;
     uint8_t accepted[56],bound,busy;
     ws63_llcp_tx_token control_token;

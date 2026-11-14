@@ -1,3 +1,11 @@
+2026-11-14 空ISO正常更新安装接续（goal ACTIVE，非PCM/AUTO完成）
+范围16b2c50d在b2a0a0d7复核，三份范围文档及原M4延期登记已存在，不重复重建。
+当前默认OFF空ISOphase-only0x25/26入口接入原唯一LLCP owner；实际父/map/资源
+guard、TX/RX/scheduler租约、目标START/map读回与安全退休交接已有实现。
+519/520模型及895工具通过，十SDK/355输入及8490文件软件封存通过；尚无新硬件通过。参数标签/
+REQ/IND未改标准线上格式，320B10ms及PHY/几何不变；流中PCM组合fence/绝对轴、
+全参数安装/AUTO、安全/恢复/校准时延/高目标/长测仍未完，详native-update-install.md。
+
 2026-11-14 连续更新origin/成功owner交接软件修正（goal ACTIVE）
 修复首次更新后新instant被再次加完整全局ordinal的错误；owner退休前不推进origin，
 selector按当前revision/origin选择，send不固定revision1。516/517模型、889工具、

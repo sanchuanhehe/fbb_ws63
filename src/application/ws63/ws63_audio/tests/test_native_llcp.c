@@ -716,6 +716,22 @@ static void map_records(void)
     ws63_first_map first,first_canary;memset(&first_canary,0xa5,sizeof(first_canary));first=first_canary;
     assert(ws63_native_llcp_first_map(1,1,(audio_radio_instant){900,0},125,&first)==AUDIO_OK &&
         first.valid && first.generation==1 && first.head_revision==1 && first.revision==1 && first.instant==900 && first.span_us==125);
+    ws63_iob_parent update_parent;assert(ws63_native_llcp_parent(1,1,&update_parent)==AUDIO_OK);
+    audio_radio_reference checked,reference_canary;memset(&reference_canary,0xa5,sizeof(reference_canary));checked=reference_canary;
+    unsigned guard_reads=radio_reads,guard_writes=radio_writes;
+    irq=1;tid=99; /* Host lookup stub asserts !irq: this must be Controller-only. */
+    assert(ws63_native_llcp_update_guard(&update_parent,&first,&checked)==AUDIO_OK);
+    param_pending[0]=1;checked=reference_canary;
+    assert(ws63_native_llcp_update_guard(&update_parent,&first,&checked)==AUDIO_E_BUSY && !memcmp(&checked,&reference_canary,sizeof(checked)));param_pending[0]=0;
+    map_pending=1;assert(ws63_native_llcp_update_guard(&update_parent,&first,&checked)==AUDIO_E_BUSY);map_pending=0;
+    put16(env[0]+70,501);assert(ws63_native_llcp_update_guard(&update_parent,&first,&checked)==AUDIO_E_STALE);put16(env[0]+70,500);
+    lm[0][69]^=1;assert(ws63_native_llcp_update_guard(&update_parent,&first,&checked)==AUDIO_E_STALE);lm[0][69]^=1;
+    parent_sed[2]^=0x100;assert(ws63_native_llcp_update_guard(&update_parent,&first,&checked)==AUDIO_E_SECURITY);parent_sed[2]^=0x100;
+    ws63_first_map wrong=first;++wrong.revision;
+    assert(ws63_native_llcp_update_guard(&update_parent,&wrong,&checked)==AUDIO_E_STALE);
+    present[0]=0;assert(ws63_native_llcp_update_guard(&update_parent,&first,&checked)==AUDIO_E_STATE);present[0]=1;
+    assert(!memcmp(&checked,&reference_canary,sizeof(checked)) && radio_reads==guard_reads && radio_writes==guard_writes);
+    tid=15;irq=0;
     ws63_event_map actual={.revision=first.revision,.instant=first.instant};memcpy(actual.sed_map,first.sed_map,10);
     ws63_native_map_snapshot witness,witness_canary;audio_map_transition witnessed;
     memset(&witness_canary,0xa5,sizeof(witness_canary));witness=witness_canary;witnessed=unchanged;

@@ -5178,3 +5178,29 @@ build manifests separately with verify_evidence.py build before using the result
 test_firmware_equivalence covers altered BSS, entry, instructions, memory sizes,
 packages, malformed files and header differences inside loads. Output belongs in
 artifacts/ws63-audio/. The tool never flashes, resets, loads an ELF or edits files.
+
+Empty-ISO normal update integration (default OFF)
+------------------------------------------------
+build_audio.py NEW --control-node 1 --service-db --service-properties
+  --service-config --service-channel --iob-update-empty
+Build node2 separately. This Python3/local SDK command BUILDS ONLY; it never
+flashes/resets. Requires the existing toolchain, parameter label/control owner.
+It rejects PCM/discovery/recovery/map experiment combinations. Inputs are the
+accepted unchanged320B/10ms/PHY/geometry profile and normal52B labels. Two real
+0x25/0x26 jobs request phase+125us then return, not a new period or AUTO capability.
+The backend holds actual TX/RX/scheduler leases and verifies target START/map/
+packet state before retirement. Reports are fixed2 value records emitted after
+retirement; no active PCM queue/logging is added. Default builds keep it off.
+
+update_install_evidence.py is a read-only instruction-link helper imported by
+the build driver; it needs only Python3 and the existing stack_audit parser.
+Input: actual linked RV objdump. Output: update-install-link-audit.json, requiring
+real owning entry/guard/drain/install/readback/retirement edges. Missing or
+ambiguous relevant functions/data/decoy calls fail; unrelated vendor duplicate
+names are not treated as owner identities. This is compiled routing evidence,
+not runtime/native/RF/PCM acceptance. test_update_install_evidence covers these
+boundaries. Use sanitized test_host.py for the actual owner/installer models;
+control/PHY/RX boundaries remain explicitly simulated. Outputs/firmware/logs
+stay in artifacts/ws63-audio/. Hardware still uses the separate authorized
+flash/capture tools and strict retirement checks. Details and uncompleted media
+fences/timelines/AUTO are in docs/ws63_audio/native-update-install.md.

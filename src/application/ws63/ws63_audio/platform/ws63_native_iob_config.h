@@ -104,6 +104,17 @@ typedef struct {
 } ws63_iob_schedule_position;
 audio_result ws63_native_iob_schedule_position(uint16_t handle,uint32_t generation,
     uint32_t installation,ws63_iob_schedule_position *out);
+/* Task-only, actual quiet-gap snapshot for update readback. All programmed EEQ
+ * receipts must have ended, not merely the last START. RX is the native39-bit
+ * SED base70/72/74 (bit7 excluded), TX is the owned extended native counter.
+ * These different identities are NOT SDU delivery or RF success. No resets,
+ * pool release or event cancellation; BUSY until the exact gap is observed. */
+typedef struct {
+    ws63_iob_schedule_position position;
+    uint64_t rx_base;
+    uint16_t group_ticks;
+} ws63_iob_update_identity;
+audio_result ws63_native_iob_update_identity_read(uint16_t,uint32_t,uint32_t,ws63_iob_update_identity *);
 
 /* EEQ-only OLD reference fence. Successful START is not END. Query requires
  * actual original END/LATE/SKET/CANCEL receipts through the expanded ordinal,
@@ -182,6 +193,8 @@ typedef audio_result (*ws63_iob_period_guard)(void *,unsigned phase);
 typedef struct {
     uint64_t last_old_group,packet_before,packet_after,programmed_us;
     uint32_t generation,installation,sequence,old_period,new_period,local_tick;
+    uint32_t map_revision,map_effective;
+    uint8_t sed_map[10],map_verified;
     audio_result fault;
     uint16_t handle,event,fine;
     uint8_t published,writing,configured,verified;

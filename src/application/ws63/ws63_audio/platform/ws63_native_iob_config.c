@@ -425,6 +425,12 @@ static __attribute__((noinline)) audio_result period_programmed(binding *b,const
     audio_result r=period_fields(b,p->new_period);if(r!=AUDIO_OK)return p->fault=r;
     uint64_t next=((uint64_t)get32(b->env+232)<<16)|get16(b->env+164);
     if(get32(b->env+236) || next!=p->packet_after+1u)return p->fault=AUDIO_E_DATA;
+    const ws63_iob_event_observation *map=&map_trace[i].current;
+    if(map->event!=p->event || map->local_tick!=p->local_tick || map->fine%125u!=p->fine ||
+       !map->map_before_native || !map->map_after_native || !map->lm_after_native || map->native_result ||
+       memcmp(map->sed_map,map->live_map,10))return p->fault=AUDIO_E_DATA;
+    p->map_revision=map->revision;p->map_effective=map->instant;
+    memcpy(p->sed_map,map->live_map,10);p->map_verified=1;
     p->verified=1;return AUDIO_OK;
 }
 #endif
@@ -1313,6 +1319,38 @@ static audio_result schedule_guard(void *user)
     return r;
 }
 #endif
+audio_result ws63_native_iob_update_identity_read(uint16_t handle,uint32_t generation,
+    uint32_t installation,ws63_iob_update_identity *out)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!generation || !installation || !out)return AUDIO_E_ARGUMENT;
+#ifdef WS63_AUDIO_LLCP
+    unsigned k=osal_irq_lock();audio_result r=AUDIO_E_STALE;
+    for(unsigned i=0;i<2;i++) {
+        binding *b=&slots[i];if(b->handle!=handle || b->config.generation!=generation ||
+           map_trace[i].header.installation!=installation)continue;
+        if(!lease_output(b,out,sizeof(*out))){r=AUDIO_E_ARGUMENT;break;}
+        ws63_iob_update_identity value={0};
+        r=ws63_native_iob_schedule_position(handle,generation,installation,&value.position);
+        if(r==AUDIO_OK)r=ws63_native_event_check(&event_fences[i],value.position.next_group-1u,b->env[7]);
+        const volatile uint16_t *s=r==AUDIO_OK?sed(handle):NULL;
+        if(r==AUDIO_OK && !s)r=AUDIO_E_STATE;
+        if(r==AUDIO_OK) {
+            /* Same native39-bit packing as get_base(receive=1), stable only
+             * after all original EEQ receipts. A second bounded read rejects
+             * unexpected changes without guessing an extended RX identity. */
+            uint64_t first=((uint64_t)(s[37]&127u)<<32)|((uint64_t)s[36]<<16)|s[35];
+            uint64_t second=((uint64_t)(s[37]&127u)<<32)|((uint64_t)s[36]<<16)|s[35];
+            if(first!=second)r=AUDIO_E_BUSY;
+            else {value.rx_base=first;value.group_ticks=b->config.group_ticks;*out=value;}
+        }
+        break;
+    }
+    osal_irq_restore(k);return r;
+#else
+    (void)handle;return AUDIO_E_UNSUPPORTED;
+#endif
+}
 audio_result ws63_native_iob_schedule_acquire_gate(void *env)
 {
 #ifdef WS63_AUDIO_LLCP
@@ -1451,8 +1489,11 @@ audio_result ws63_native_iob_period_arm(const ws63_iob_schedule_lease *token,
     if(r==AUDIO_OK && (request->event!=(uint16_t)(last+1u) || last<b->groups_completed ||
        last+1u-b->groups_completed>=0x8000u))r=AUDIO_E_STALE;
     if(r==AUDIO_OK && (!request->period || request->period>UINT16_MAX ||
-       request->period==b->config.group_ticks || request->period<b->config.reservation_ticks ||
+       request->period<b->config.reservation_ticks ||
        get32(b->env+100)!=b->config.group_ticks || view->period!=b->config.group_ticks))r=AUDIO_E_UNSUPPORTED;
+    if(r==AUDIO_OK && request->period==b->config.group_ticks &&
+       request->tick==((view->tick+(uint32_t)(uint16_t)(request->event-view->event)*view->period)&AUDIO_RADIO_MASK) &&
+       request->fine==view->fine)r=AUDIO_E_UNSUPPORTED; /* no phase or period change */
     if(r==AUDIO_OK) {
         memset(&period_program[i],0,sizeof(period_program[i]));
         period_program[i].status=(ws63_iob_period_status){.generation=token->generation,.installation=token->installation,

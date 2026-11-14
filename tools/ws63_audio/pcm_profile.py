@@ -213,6 +213,14 @@ def paired_peer_discovery(expected):
     return True
 
 def campaign_profile(expected,peer_reset=False):
+    empty_update=[b.get('iob_update_empty_phase_version',0) for b in expected.values()]
+    if (len(empty_update)!=2 or any(type(v) is not int or v not in (0,1) for v in empty_update) or
+        len(set(empty_update))!=1 or empty_update[0] and (peer_reset or not all(
+            b.get('service_channel_audit') is True and b.get('pcm_session_audit') is not True and
+            b.get('iob_parameter_exchange_version')==1 and b.get('iob_parameter_trace_version')==1 and
+            not b.get('device_discovery_version') and not b.get('peer_discovery_version') and
+            not b.get('iob_parameter_runtime_exercise_version') for b in expected.values()))):
+        raise ValueError('matching typed empty-ISO phase experiment requires channel/labels/retired trace and forbids PCM/recovery/discovery')
     peer_session=[b.get('peer_session_version',0) for b in expected.values()]
     peer_format=dict(sample_rate_hz=16000,interval_us=10000,sdu_bytes=320,bits=16,channels=1,signed_samples=1,little_endian=1)
     if (len(peer_session)!=2 or any(type(v) is not int or v not in (0,1) for v in peer_session) or
@@ -402,7 +410,7 @@ def campaign_profile(expected,peer_reset=False):
         raise ValueError('matching typed runtime label exercise requires owner and PCM session')
     parameter_trace=[b.get('iob_parameter_trace_version',0) for b in expected.values()]
     if (any(type(v) is not int or v not in (0,1) for v in parameter_trace) or len(set(parameter_trace))!=1 or
-        parameter_trace[0] and (parameters[0]!=1 or not all(type(b.get('pcm_cold_control_version')) is int and
+        parameter_trace[0] and (parameters[0]!=1 or not empty_update[0] and not all(type(b.get('pcm_cold_control_version')) is int and
             b['pcm_cold_control_version'] in (1,2) for b in expected.values()))):
         raise ValueError('matching typed retired parameter trace requires label owner and cold reports')
     retired_render=[b.get('pcm_retired_render_version',0) for b in expected.values()]

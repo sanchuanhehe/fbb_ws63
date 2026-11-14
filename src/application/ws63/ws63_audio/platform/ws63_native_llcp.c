@@ -951,6 +951,38 @@ audio_result ws63_native_llcp_first_map_check(uint16_t acb,uint32_t generation,
        map->instant!=first->instant || memcmp(map->sed_map,first->sed_map,10)))r=AUDIO_E_STALE;
     osal_irq_restore(k);return r;
 }
+audio_result ws63_native_llcp_update_guard(const ws63_iob_parent *p,
+    const ws63_first_map *first,audio_radio_reference *out)
+{
+    if(!p || !first || !out || !p->reference.generation || !first->valid || !first->span_us)
+        return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();binding *b=find(p->acb);audio_result r=AUDIO_OK;
+    if(!controller_live(b))r=AUDIO_E_STATE;
+    else if(b->generation!=p->reference.generation || b->role!=p->reference.role ||
+        first->generation!=b->generation || first->acb!=p->acb)r=AUDIO_E_STALE;
+    else {
+        const uint8_t *e=b->env,*lm=b->lm;
+        if(lm[52]!=b->role || lm[68]!=p->address_type || memcmp(b->peer,p->peer,6) ||
+           memcmp(lm+69,p->peer,6) || u32(e+84)!=p->reference.interval_ticks ||
+           u16(lm+56)!=p->reference.interval_ticks || u16(e+70)!=p->timeout_native ||
+           u32(e+88)!=p->duration_88_ticks || u32(e+92)!=p->duration_92_ticks)r=AUDIO_E_STALE;
+        else if(e[53] || e[54] || e[59]!=1)r=AUDIO_E_UNSUPPORTED;
+        else if(lm_gle_acb_fsm_find_srv(b->lm,0x490000u|b->acb) ||
+                lm_gle_acb_fsm_find_srv(b->lm,0x4b0000u|b->acb))r=AUDIO_E_BUSY;
+        uint32_t offset=(uint32_t)g_em_comm_sed_offset+196u*b->acb;
+        if(r==AUDIO_OK && ((offset&1u) || offset>g_em_size || g_em_size-offset<196u))r=AUDIO_E_STATE;
+        if(r==AUDIO_OK) {
+            const volatile uint16_t *s=(const volatile uint16_t *)(EM_BASE+offset);
+            if((s[2]&0x0f00u)!=p->protection)r=AUDIO_E_SECURITY;
+        }
+    }
+    audio_radio_reference reference;ws63_event_map map;
+    if(r==AUDIO_OK)r=reference_locked(b,&reference);
+    if(r==AUDIO_OK)r=ws63_native_llcp_event_map(p->acb,b->generation,first->local_begin,first->span_us,&map);
+    if(r==AUDIO_OK)r=ws63_native_llcp_first_map_check(p->acb,b->generation,first,&map);
+    if(r==AUDIO_OK)*out=reference;
+    osal_irq_restore(k);return r;
+}
 audio_result ws63_native_llcp_map_revision(uint16_t acb,uint32_t generation,uint32_t revision,ws63_native_map_snapshot *out)
 {
     if(osal_in_interrupt()) return AUDIO_E_CONTEXT;

@@ -1,0 +1,92 @@
+# 空 ISO 正常参数更新的安装接入
+
+2026-11-14，基于 b2a0a0d7。单对单、无压缩 PCM 终端 goal 保持 ACTIVE。
+最新范围矩阵已在16b2c50d提交并持续维护于execution-plan.txt，不重复重建goal；
+原FAIL、STOP尾帧过期、UNKNOWN及TX UNCONFIRMED保留。开始无活动构建/采集，
+继续原未提交实现，不覆盖原.gitignore、.agents/、openspec/及20个iso_probe文件。
+
+## 实际接入范围
+
+新增默认关闭 `--iob-update-empty`，仅正式服务的空ISO，禁止PCM、发现、恢复及
+map分类实验混用。沿用同一SSAP服务、52B参数标签、0x25/0x26及native LLCP回调，
+不增加私有报文、调试器参数注入或恒成功guard。
+
+第一笔由G发0x26，offset81；第二笔由T发0x25、G回复0x26，offset79。
+原组周期80×125us、SDU320B/10ms、PHY/双向几何不变：实际native相位先移125us
+再返回。这不是改变SDU周期、扩容、运行AUTO或完整业务参数更新。10→20ms而BN
+仍1不能承载原10ms业务，改变几何还需正常调度时长更新，不能借period-only原语
+冒充。PCM状态下仍明确拒绝，旧320B回归入口保留。
+
+## 实现与资源契约
+
+| 边界 | 实现 | 证据及限制 |
+|---|---|---|
+| 父连接最终复核 | ws63_native_llcp_update_guard | Controller身份/PHY/timeout/占用/安全、conn/map FSM、fresh reference及完整map区间；ISR不查询Host。不是父资源租约或物理时钟误差界 |
+| 空媒体策略 | ws63_service_update内部guard | 通道关联、TX暂停且2个credit真实空闲、RX装配为空，无公共媒体/方法队列/父更新。空ISO已有TX池和RX装配器，不能误判为未分配；不是应用回调 |
+| 实际安装 | ws63_native_iob_update_install | 同一core owner、TX独占drain、RX UPDATE drain和真实scheduler lease；用actual primary view扩展event/fine推导目标，保留T当前收敛相位，不套初始500us捕获提前量 |
+| 发布及target START | period_arm和原native programmer | 两处IRQ有界guard、完整实际预留重新做父占用/map验证；目标tuple、旧EEQ前缀、packet/cipher连续性及原程序后读回。pending清零不是完成 |
+| 目标map读回 | period_status固定元数据 | 保存目标事件真实revision/effective/SED、native前后/LM一致性，不拿后来CURRENT_MAP充当目标证据；本轮所选SDK增加32B控制SRAM，不是PCM队列 |
+| 数据身份 | update_identity_read | 必须所有旧EEQ及目标事件结束；双读SED39bit RX base及已有TX counter，不伪造逐SDU成功或重置nonce |
+| 成功交接 | retired→selector_commit→take | 等真实旧引用静止，推进RX epoch、恢复RX而TX保持暂停；完整wire/plan/parent先提交，再交接revision/origin；不重绑旧事件/ACK |
+| 失败取消 | native close/END/destroy和drain | 发布后不能重试或强清资源，租约等实际END/销毁/静止；控制歧义要求父清理，安全退休不代表空口成功 |
+| 后续RX观察 | 原生RX phase计数 | 成功core及目标END后先记valid基数，再等新valid增加；仅空ISO合法描述符观察，不是PCM应用交付、加密验证或校准RF时刻 |
+
+控制事务可能早于上一Host回执被take。仅一个固定容量RX暂存槽，在原回调检查实际
+delivery provenance（无scope/procedure/serial、无owned ACK），复制wire、代次、
+收到时刻及原绝对期限。任务后续不再查询失效的回调身份，重复不延期，冲突明确
+overflow/fault。ACK/reject由原producer token立即匹配，不暂存/合成。下一标签REQ
+早到也延后至安全交接，不能丢弃已收到的REQ或用固定睡眠规避竞态。
+
+仅2份固定退休记录：52B标签、旧/新56B canonical、9B IND、目标/时间/map、原生
+身份、代次、结果、资源持有和后续RX观察。满则显式overflow；输出在资源退休后的
+原任务入口，ISR/活动流不打印。实验TX STOP-kind只是保持已有paused池的资源
+租约，不发送标准STOP；关联通道仍由正式RELEASE撤销。
+
+## 验证分账
+
+主机默认519/519、真正1440B池520/520通过ASan+UBSan。实际installer/core/selector
+覆盖两角色、两次相位、T主动REQ、16bit/30bit回绕、目标未执行不算完成、真实静止
+前持有、发布前后取消及guard重入篡改。frontend联合模型控制/PHY/RX边界明确模拟，
+验证owner接线/有界记录/延后RX/原deadline，不宣称本机RSP/ACK或无线更新通过。
+LeakSanitizer因ptrace限制关闭，ASan/UBSan保持开启；一次直接ctest遗漏该环境的
+LSan限制输出保留，不将其解释为无泄漏证明。
+
+工具895项通过，其中6项新link/隔离配置边界。update_install_evidence.linked检查真实call/
+jump指令，只追本模块、相关函数必须唯一；数据/别处decoy不能补边。r2 SDK驱动
+因无关重复strtox被拒的原记录保留，修正仅限定函数范围，相关歧义负例仍失败。
+指令接线不等于运行或间接回调全路径证明。最终十份SDK同355输入构建及manifest通过，
+不追认旧e5兼容为新安装器通过。默认元数据/初始化路径改变后必须比较新镜像和
+做适用兼容回归；新空ISO两角色先看实际协商、目标读回、后续RX及最终资源。
+
+证据在artifacts/ws63-audio/host-update-empty-20261114-r2、
+host-update-empty-pool1440-20261114-r2、update-empty-builds-20261114-r2及
+各build-update-empty-*；原始输出/固件与最终软件封存索引分开，不覆盖旧失败。
+
+## 复现及未完成
+
+```sh
+python3 tools/ws63_audio/test_host.py NEW --sanitize --temporary-build
+python3 tools/ws63_audio/test_host.py NEW_BIG --sanitize --temporary-build --pool-1440
+python3 -m unittest discover -s tools/ws63_audio
+python3 tools/ws63_audio/build_audio.py NEW_BUILD --control-node 1 --service-db --service-properties --service-config --service-channel --iob-update-empty
+```
+
+node2独立同源构建。上述仅模型/构建，不烧录/复位。实板沿用授权和严格退休门禁。
+未调r1、2ms、缓存、credit或PCM字节。流中PCM组合fence、native/重组/public/
+source/sink绝对轴、全参数安装、业务AUTO、高目标负载、校准端到端、安全/恢复、
+普通SLE完整矩阵、第三方和M5长测/循环仍未完成；范围延期项不恢复，全部原门槛
+继续有效。此小步不能替代WS63 PCM终端交付。
+
+最终软件封存：artifacts/ws63-audio/update-empty-software-20261114-r1，
+review.json列出十份raw/sign/app SHA、355输入及命令来源；index.json的8490文件
+已由verify_evidence独立核验。源码提交号在提交后的release-binding.json绑定，
+不把构建时带dirty的基准HEAD冒充完整源码版本。最终模型均为上述r2，大池确为1440。
+r1完整模型/SDK先行快照保留；r2仅补“完成后第三笔RX不能接受后无人轮询”的边界。
+
+选定默认PCM组件SRAM输入112202/RW112174B，非SRAM代码/只读202755B；相对b2
+静态SRAM增32B。空ISO更新候选分别98590/98562/157900B，不能与不同功能的默认
+PCM作内存差额。仅音频源对应已分配输入段，不含对齐、厂商Host/Controller、堆、
+共享Host8KiB/其他栈或Controller EM。空ISO/所选PCM OPEN路径2848/2832B，非峰值。
+真实链接入口帧：guard112、parent guard144、identity112、arm48、readback176、
+retired16、service poll80/event96、channel bind96B；间接guard/ROM/IRQ/context未知
+边界仍显式保留，不机械相加。8KiB/<=7KiB阶段工程门槛不变，尚无这些分支实板水位。

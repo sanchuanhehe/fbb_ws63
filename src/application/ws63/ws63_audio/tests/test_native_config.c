@@ -1545,6 +1545,7 @@ static void period_model(const char *mode)
     assert(ws63_native_iob_period_read(&old,&status)==AUDIO_E_STALE && !memcmp(&status,&untouched,sizeof(status)));
     assert(ws63_native_iob_period_arm(&old,&view,&request,3,period_check,&period_task,&retained)==AUDIO_E_STALE && !retained);
     if(!strcmp(mode,"noop"))request.period=160;
+    if(!strcmp(mode,"phase")){request.period=160;++request.tick;}
     if(!strcmp(mode,"wrong-event"))request.event=5;
     if(!strcmp(mode,"publish-error"))sync_result=2;
     if(!strcmp(mode,"publish-corrupt"))scheduler_corrupt=1;
@@ -1584,7 +1585,7 @@ static void period_model(const char *mode)
         goto cleanup;
     }
     unsigned before=event_starts;
-    int good=!strcmp(mode,"normal") || !strcmp(mode,"repeat");
+    int good=!strcmp(mode,"normal") || !strcmp(mode,"repeat") || !strcmp(mode,"phase");
     tracking_apply(period_task,request.tick,20,4,good?0:!strcmp(mode,"native-error")?-7:-1);
     assert(event_starts==before+(unsigned)(good || !strcmp(mode,"native-error")));
     assert(ws63_native_iob_period_read(&period_token,&status)==AUDIO_OK);
@@ -1595,15 +1596,27 @@ static void period_model(const char *mode)
         if(!strcmp(mode,"native-error")) {event_result=0;period_end(4);}
         goto cleanup;
     }
-    assert(status.configured && status.verified && !status.fault && status.old_period==160 && status.new_period==320);
-    assert(status.event==4 && status.local_tick==1640 && status.fine==20 && status.packet_before==4 && status.packet_after==4);
-    assert(rd32(environments[period_task]+100)==320 && native_base(environments[period_task])==5);
+    assert(status.configured && status.verified && !status.fault && status.old_period==160 && status.new_period==request.period);
+    assert(status.event==4 && status.local_tick==request.tick && status.fine==20 && status.packet_before==4 && status.packet_after==4);
+    assert(rd32(environments[period_task]+100)==request.period && native_base(environments[period_task])==5);
     assert(period_guards[1]==1);
     in_irq=1;assert(ws63_native_iob_period_read(&period_token,&status)==AUDIO_E_CONTEXT);in_irq=0;
     task_id=16;assert(ws63_native_iob_period_read(&period_token,&status)==AUDIO_E_CONTEXT);task_id=15;
     assert(ws63_native_iob_schedule_release(&period_token)==AUDIO_OK); /* new EEQ may remain */
     assert(ws63_native_iob_period_read(&period_token,&status)==AUDIO_OK && status.verified);
     assert(ws63_native_iob_schedule_acquire_gate(environments[period_task])==AUDIO_OK);period_end(4);
+    if(!strcmp(mode,"phase")) {
+        ws63_iob_update_identity identity,canary;memset(&canary,0x63,sizeof(canary));identity=canary;
+        volatile uint16_t *s=(volatile uint16_t *)(ws63_test_em+g_em_comm_sed_offset+196u*period_task);
+        s[35]=0x1234;s[36]=0x5678;s[37]=0x93;
+        assert(ws63_native_iob_update_identity_read(period_task,9,period_token.installation,&identity)==AUDIO_OK &&
+            identity.position.next_group==5 && identity.position.tx_counter==5 && identity.group_ticks==160 && identity.rx_base==UINT64_C(0x1356781234));
+        identity=canary;
+        assert(ws63_native_iob_update_identity_read(period_task,10,period_token.installation,&identity)==AUDIO_E_STALE && !memcmp(&identity,&canary,sizeof(identity)));
+        tracking_apply(period_task,1801,20,5,0);
+        assert(ws63_native_iob_update_identity_read(period_task,9,period_token.installation,&identity)==AUDIO_E_BUSY && !memcmp(&identity,&canary,sizeof(identity)));
+        period_end(5);stop(period_task);return;
+    }
     tracking_apply(period_task,1960,20,5,0);period_end(5);
     if(!strcmp(mode,"repeat")) {
         wr16(scheduler_nodes[period_task]+24,6);wr32(scheduler_nodes[period_task]+12,2280);

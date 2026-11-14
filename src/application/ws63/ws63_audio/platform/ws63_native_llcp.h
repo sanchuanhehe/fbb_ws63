@@ -2,6 +2,7 @@
 #define WS63_NATIVE_LLCP_H
 #include "audio_iob_wire.h"
 #include "audio_radio_time.h"
+#include "ws63_native_map.h"
 /* V2.2.0 control transport, NOT ISO establishment. Bind on the Host task after
  * normal ACB connection. Upper lifecycle owns admission/instant/procedure rules.
  * Generation must strictly increase across this module's successful binds.
@@ -149,6 +150,13 @@ audio_result ws63_native_llcp_parent(uint16_t acb,uint32_t generation,
  * the final constructor must validate inside its own publication boundary. */
 audio_result ws63_native_llcp_parent_validate(const ws63_iob_parent *parent,
     audio_radio_reference *current);
+/* Internal Controller-side recheck for an already owned future update. IRQ
+ * safe: no Host lookup/pointer, clock latch, allocation or app callback. It
+ * checks immutable parent fields/security plus absence of interval/map FSMs,
+ * then the approved/settled complete target map identity. A fresh reference
+ * is copied only on success. Does NOT acquire a scheduler/Host resource lease. */
+audio_result ws63_native_llcp_update_guard(const ws63_iob_parent *,
+    const ws63_first_map *,audio_radio_reference *current);
 /* Controller-side identity gate; IRQ-safe, no Host lookup or callback. Used
  * only after a Host-owned bind. False is NOT proof native TX was reclaimed. */
 int ws63_native_llcp_parent_alive(uint16_t acb,uint32_t generation);

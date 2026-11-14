@@ -767,6 +767,10 @@ PCM调用审计正确发现radio-only入口没有固定peer prebind watch。这�
 
 ## 2026-11-14 PCM终端范围修订1
 
+2026-11-14在b2a0a0d7再次复核：本范围已由16b2c50d提交，接续D1/D2及配对/历史
+管理，不重复实现D0/已完成有限实板。当前正常无线更新的默认OFF空ISO安装接入
+见native-update-install.md；没有扩展广播PCM能力、替代高目标或赋予第三方通过。
+
 当前goal仍ACTIVE；完整范围/角色/证据/阶段/验收矩阵及原M4延期理由保存在
 [execution-plan.txt](execution-plan.txt)首节，状态见[implementation-status.txt](implementation-status.txt)。
 本D0继续复用，不重复实现或验证；D1/D2是当前单对单PCM终端必做，非可选互通装饰。

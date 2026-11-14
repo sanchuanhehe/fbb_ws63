@@ -85,6 +85,14 @@ PCM双向对讲不等于电话业务，仍需可靠双向音频、流状态、�
 
 执行顺序与证据门禁
 ------------------
+范围16b2c50d在b2a0a0d7再次核对：当前/后续/延期矩阵及全部门槛继续有效，
+不重复提交已完成范围合同。接续默认OFF空ISO0x25/26安装入口：真实内部父连接/
+map/资源guard、TX/RX/scheduler租约、目标START和map读回、成功origin交接及
+安全取消；两笔phase+125us/返回，保持320B10ms/PHY/几何。519/520模型及895
+工具通过，十SDK/355同源输入与8490文件软件索引通过，尚无该入口实板结果。详native-update-install.md。
+PCM/流中时间轴及完整fence、全参数实际更新/AUTO继续未完；空ISO步骤不替代
+高带宽双向加密/低时延或M0～M5，不改r1/2ms/缓存/credit，不重复旧兼容验收。
+
 连续更新软件修正：current.instant对应全局origin_group，成功readback+退休后才
 改origin=last_old+1；修复第二次更新重复累加全局序号的缺口，selector支持已完成
 owner的版本交接，原控制token/身份/取消不重置。516/517模型、889工具、八SDK及

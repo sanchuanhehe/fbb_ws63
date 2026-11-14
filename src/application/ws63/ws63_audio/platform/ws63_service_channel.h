@@ -41,6 +41,12 @@ typedef struct {
     uint8_t tag,accepted;
 } ws63_parameter_result;
 #endif
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+#if !defined(WS63_AUDIO_IOB_PARAMETERS) || defined(WS63_AUDIO_PCM_SESSION)
+#error Empty ISO phase installation requires labels and forbids PCM sessions
+#endif
+#include "ws63_service_update.h"
+#endif
 #ifdef WS63_AUDIO_IOB_PARAMETER_TIMING
 #ifndef WS63_AUDIO_IOB_PARAMETERS
 #error Parameter timing requires the owning label service
@@ -203,7 +209,7 @@ typedef struct {
     uint8_t last_stage,have_first,have_terminal,reported;
 } ws63_open_admission_trace;
 _Static_assert(sizeof(ws63_open_admission_trace)<=512,"bounded OPEN diagnostic storage");
-typedef struct {
+typedef struct ws63_service_channel {
     audio_as_owner *owner;
     /* Manager identity retained to parent retirement; pending blocks OPEN.
      * Rebind cannot erase the identity, even after APPLIED. Unbind remains
@@ -253,6 +259,9 @@ typedef struct {
     } receive_admission;
     audio_as_channel_request work;
     audio_iob_wire wire;
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+    ws63_service_update update;
+#endif
 #ifdef WS63_AUDIO_IOB_PARAMETERS
     audio_iob_labels parameters;
     ws63_iob_parent parameter_parent;

@@ -43,6 +43,8 @@ list(APPEND SOURCES
     ${WS63_AUDIO_DIR}/platform/ws63_native_iob_config.c
     ${WS63_AUDIO_DIR}/platform/ws63_native_iob_update.c
     ${WS63_AUDIO_DIR}/platform/ws63_native_iob_update_control.c
+    ${WS63_AUDIO_DIR}/platform/ws63_native_iob_update_install.c
+    ${WS63_AUDIO_DIR}/platform/ws63_service_update.c
     ${WS63_AUDIO_DIR}/platform/ws63_native_scheduler.c
     ${WS63_AUDIO_DIR}/platform/ws63_native_event_fence.c
     ${WS63_AUDIO_DIR}/platform/ws63_native_iob_start.c
@@ -818,7 +820,8 @@ if("$ENV{WS63_AUDIO_PCM_1440_WIDE_EVENT}" STREQUAL "1")
     endforeach()
 endif()
 if("$ENV{WS63_AUDIO_IOB_RETIRED_TRACE}" STREQUAL "1")
-    if(NOT "$ENV{WS63_AUDIO_IOB_PARAMETERS}" STREQUAL "1" OR NOT "$ENV{WS63_AUDIO_PCM_COLD_CONTROL}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_IOB_PARAMETERS}" STREQUAL "1" OR
+       (NOT "$ENV{WS63_AUDIO_PCM_COLD_CONTROL}" STREQUAL "1" AND NOT "$ENV{WS63_AUDIO_IOB_UPDATE_EMPTY}" STREQUAL "1"))
         message(FATAL_ERROR "Retired parameter trace requires label owner and cold reports")
     endif()
     foreach(audio_source IN LISTS SOURCES)
@@ -926,6 +929,17 @@ if("$ENV{WS63_AUDIO_IOB_PARAMETERS}" STREQUAL "1")
     foreach(audio_source IN LISTS SOURCES)
         if(audio_source MATCHES "/ws63_audio/.*\\.c$")
             set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_IOB_PARAMETERS=1)
+        endif()
+    endforeach()
+endif()
+if("$ENV{WS63_AUDIO_IOB_UPDATE_EMPTY}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_IOB_PARAMETERS}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_SERVICE_CHANNEL}" STREQUAL "1" OR "$ENV{WS63_AUDIO_PCM_SESSION}" STREQUAL "1")
+        message(FATAL_ERROR "Empty ISO phase update requires label/channel ownership and forbids PCM")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_IOB_UPDATE_EMPTY=1)
         endif()
     endforeach()
 endif()

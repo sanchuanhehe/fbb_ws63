@@ -727,6 +727,9 @@ audio_result ws63_service_channel_parameters_request(ws63_service_channel *s,uin
     if(gen!=s->generation || epoch!=s->native.epoch)return AUDIO_E_STALE;
     if(!w || !sequence)return AUDIO_E_ARGUMENT;
     if(s->role || !s->ready || s->fault || s->closing || s->parameters.poisoned)return AUDIO_E_STATE;
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+    if(s->update.install.core.active || s->update.install.core.finished)return AUDIO_E_BUSY;
+#endif
     if(s->working || s->owner->queued || s->owner->inflight || s->parent_update_pending ||
        s->parameter_result_pending || s->parameter_origin!=PARAMETER_NONE)return AUDIO_E_BUSY;
     uint64_t now=uapi_tcxo_get_us();if(!now || now>UINT64_MAX-2000000u)return AUDIO_E_DATA;
@@ -757,8 +760,11 @@ audio_result ws63_service_channel_bind(ws63_service_channel *s,audio_as_owner *o
         audio_result r=ws63_native_iob_init(rx,s);if(r!=AUDIO_OK)return r;
         s->io_registered=1;
     }
-    *s=(ws63_service_channel){.owner=owner,.callbacks=*cb,.task=osal_get_current_tid(),
-        .generation=owner->generation,.acb=acb,.role=role,.logical_id=id,.bound=1,.io_registered=1};
+    /* Preserve a caller's callback alias before clearing the inactive owner.
+     * Avoid a full aggregate temporary when optional control workspaces grow. */
+    audio_callbacks callbacks=*cb;
+    memset(s,0,sizeof(*s));s->owner=owner;s->callbacks=callbacks;s->task=osal_get_current_tid();
+    s->generation=owner->generation;s->acb=acb;s->role=role;s->logical_id=id;s->bound=s->io_registered=1;
 #ifdef WS63_AUDIO_IOB_PARAMETERS
     audio_iob_label_ops ops={s,parameter_validate,parameter_send,parameter_quiet};
     audio_result prepared=audio_iob_labels_bind(&s->parameters,s->generation,role,&ops);
@@ -1054,6 +1060,18 @@ audio_result ws63_service_channel_event(ws63_service_channel *s,uint32_t gen,ws6
 {
     if(!context(s))return AUDIO_E_CONTEXT;
     if(gen!=s->generation)return AUDIO_E_STALE;
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+    if(event==WS63_LLCP_RX && opcode==AUDIO_IOB_PARAMETERS_REQ &&
+       (s->update.install.core.active || s->update.install.core.finished)) {
+        audio_result r=ws63_service_update_event(s,gen,event,opcode,w,result);
+        return r==AUDIO_OK || r==AUDIO_E_BUSY?r:fail(s,r);
+    }
+    if(opcode==AUDIO_IOB_UPDATE_REQ || opcode==AUDIO_IOB_UPDATE_IND ||
+       (event==WS63_LLCP_FAULT && s->update.install.core.active)) {
+        audio_result r=ws63_service_update_event(s,gen,event,opcode,w,result);
+        return r==AUDIO_E_STALE?AUDIO_OK:(r==AUDIO_OK || r==AUDIO_E_BUSY)?r:fail(s,r);
+    }
+#endif
 #ifdef WS63_AUDIO_IOB_PARAMETERS
     if(opcode==AUDIO_IOB_PARAMETERS_REQ || opcode==AUDIO_IOB_PARAMETERS_RSP ||
        (event==WS63_LLCP_TX_ACK && opcode==3 && s->parameters.active && s->parameters.tx_opcode==3)) {
@@ -1065,12 +1083,24 @@ audio_result ws63_service_channel_event(ws63_service_channel *s,uint32_t gen,ws6
         int opening=s->working && s->work.opcode==AUDIO_AS_OPEN;
         int starting=!s->parameters.active && e==AUDIO_LABEL_RX && opcode==AUDIO_IOB_PARAMETERS_REQ;
         if(starting) {
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+            if(s->update.install.core.active || s->update.install.core.finished)return AUDIO_E_BUSY;
+#endif
             /* Fence before accepting, including a STOP/RELEASE not yet taken.
              * Existing ACK/quiet retirement still routes while closing. */
             if(s->closing || s->fault || (!opening && (!s->ready || s->working ||
                s->owner->queued || s->owner->inflight || s->parent_update_pending)))return AUDIO_E_BUSY;
             if(!now || now>UINT64_MAX-2000000u)return fail(s,AUDIO_E_DATA);
             deadline=opening?s->deadline_us:now+2000000u;
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+            /* A label received while the preceding update was retiring was
+             * copied with original callback provenance; never renew its clock. */
+            if(s->update.deferred.valid && s->update.deferred.opcode==opcode) {
+                if(s->update.deferred.generation!=gen || s->update.deferred.epoch!=s->native.epoch ||
+                   now>=s->update.deferred.deadline_us)return fail(s,AUDIO_E_TIMEOUT);
+                deadline=s->update.deferred.deadline_us;
+            }
+#endif
         }
         audio_result r=audio_iob_labels_event(&s->parameters,gen,e,opcode,w,now,deadline);
         if(r==AUDIO_OK && starting && s->parameters.active)
@@ -1139,6 +1169,13 @@ static audio_result retire(ws63_service_channel *s)
         if(r!=AUDIO_OK && r!=AUDIO_E_BUSY && !s->fault)(void)fail(s,r);
         if(s->native.needs_parent_close)s->needs_parent_close=1;
     }
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+    /* Native END/destruction above progresses even while the update retains
+     * its scheduler/TX/RX leases. Release them before ordinary path teardown. */
+    audio_result updated=ws63_service_update_poll(s,1);
+    if(updated!=AUDIO_OK && updated!=AUDIO_E_BUSY && !s->fault)(void)fail(s,updated);
+    if(!ws63_service_update_quiet(s))return AUDIO_E_BUSY;
+#endif
     if(s->rx_drain_held) {
         if(s->rx.initialized) {
             audio_result r=rx_stop(s);if(r!=AUDIO_OK)return r==AUDIO_E_BUSY?r:fail(s,r);
@@ -1542,7 +1579,14 @@ static __attribute__((noinline)) audio_result work(ws63_service_channel *s)
 audio_result ws63_service_channel_poll(ws63_service_channel *s)
 {
     if(!context(s) || s->busy)return AUDIO_E_CONTEXT;
-    s->busy=1;audio_result r=work(s);s->busy=0;return r;
+    s->busy=1;audio_result r=work(s);s->busy=0;
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+    if((r==AUDIO_OK || r==AUDIO_E_BUSY) && s->ready && !s->closing) {
+        audio_result updated=ws63_service_update_poll(s,0);
+        if(updated!=AUDIO_OK && updated!=AUDIO_E_BUSY)return fail(s,updated);
+    }
+#endif
+    return r;
 }
 #ifdef WS63_AUDIO_PCM_RX_ENTRY
 static void rx_entry_count(ws63_service_channel *s,uint32_t *value)
@@ -1715,6 +1759,9 @@ static __attribute__((noinline)) audio_result channel_due_checkpoint(ws63_servic
 audio_result ws63_service_channel_unbind(ws63_service_channel *s)
 {
     if(!context(s) || s->busy)return AUDIO_E_CONTEXT;
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+    if(!ws63_service_update_quiet(s))return AUDIO_E_BUSY;
+#endif
 #ifdef WS63_AUDIO_IOB_PARAMETERS
     if(s->parameters.active)return AUDIO_E_BUSY;
 #endif

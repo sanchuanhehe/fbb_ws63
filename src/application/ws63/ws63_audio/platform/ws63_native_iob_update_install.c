@@ -1,0 +1,282 @@
+#include "ws63_native_iob_update_install.h"
+#include "ws63_native_iob_update_internal.h"
+#include "audio_iob_budget.h"
+#include "audio_ws63_profile.h"
+#include "soc_osal.h"
+#include "tcxo.h"
+#include <stddef.h>
+#include <string.h>
+
+_Static_assert(offsetof(ws63_iob_update_install,select)==0,"update control owner user identity");
+static ws63_iob_update_install *install_instance(void *p) { return p; }
+static audio_result install_live(ws63_iob_update_install *m)
+{
+    ws63_native_iob_update *s=&m->select;ws63_native_channel *c=s->channel;
+    if(!m->bound || !s->bound || !c)return AUDIO_E_STATE;
+    if(c->generation!=s->generation || c->epoch!=s->epoch || c->task!=s->task ||
+       c->build.map_installation!=s->installation || c->crypto_epoch!=s->crypto_epoch)return AUDIO_E_STALE;
+    if(c->state!=WS63_CHANNEL_LINK_READY || !c->owned || c->native_retired || c->stop_requested ||
+       c->fault || c->needs_parent_close || m->cancelling)return AUDIO_E_STATE;
+    return m->resource_guard(m->resource_user,0);
+}
+static audio_result install_clock_read(void *p,uint64_t *out)
+{
+    ws63_iob_update_install *m=install_instance(p);audio_result r=ws63_iob_update_enter(&m->select);
+    if(r!=AUDIO_OK)return r;
+    r=install_live(m);uint64_t now=uapi_tcxo_get_us();
+    if(r==AUDIO_OK && !now)r=AUDIO_E_DATA;
+    if(r==AUDIO_OK)*out=now;
+    m->select.busy=0;return r;
+}
+static audio_result install_shape(ws63_iob_update_install *m,const audio_iob_update_preparation *p)
+{
+    audio_iob_wire w=p->establish;w.instant=m->select.channel->wire.instant;
+    uint8_t bytes[56];size_t n=0;audio_result r=audio_iob_wire_encode(AUDIO_IOB_ESTABLISH,&w,bytes,56,&n);
+    if(r!=AUDIO_OK || n!=56)return AUDIO_E_DATA;
+    return memcmp(bytes,m->select.accepted,56)?AUDIO_E_UNSUPPORTED:AUDIO_OK;
+}
+static audio_result install_tx_idle(ws63_iob_update_install *m)
+{
+    ws63_native_tx_capacity c;
+    audio_result r=ws63_native_tx_capacity_get(m->select.channel->handle,m->select.generation,&c);
+    if(r!=AUDIO_OK)return r;
+    if(!c.paused)return AUDIO_E_STATE;
+    if(c.free!=WS63_TX_CREDITS || c.queued || c.inflight || c.done)return AUDIO_E_BUSY;
+    return AUDIO_OK;
+}
+static audio_result install_validate(void *p,const audio_iob_update_preparation *prepared,uint32_t revision,uint64_t deadline)
+{
+    ws63_iob_update_install *m=install_instance(p);audio_result r=ws63_iob_update_enter(&m->select);
+    if(r!=AUDIO_OK)return r;
+    r=install_live(m);
+    if(r==AUDIO_OK && revision!=m->select.revision)r=AUDIO_E_STALE;
+    if(r==AUDIO_OK)r=install_shape(m,prepared);
+    if(r==AUDIO_OK)r=install_tx_idle(m);
+    if(r==AUDIO_OK && (*m->rx_epoch==UINT32_MAX ||
+       (uint32_t)(m->select.window.last+1u)*prepared->establish.group_interval>AUDIO_RADIO_PROJECTION_MAX_TICKS))r=AUDIO_E_UNSUPPORTED;
+    if(r==AUDIO_OK)r=ws63_native_llcp_parent(m->select.channel->acb,m->select.generation,&m->parent);
+    if(r==AUDIO_OK && m->parent.map_pending)r=AUDIO_E_BUSY;
+    uint64_t now=uapi_tcxo_get_us();
+    if(r==AUDIO_OK && (!now || now>=deadline))r=now?AUDIO_E_TIMEOUT:AUDIO_E_DATA;
+    if(r==AUDIO_OK)r=ws63_native_iob_translate_owned(&prepared->establish,&m->parent,now,m->select.crypto_epoch,&m->plan);
+    if(r==AUDIO_OK && (m->plan.config.reservation_ticks!=m->select.channel->plan.config.reservation_ticks ||
+       m->plan.config.first_offset_ticks!=m->select.channel->plan.config.first_offset_ticks ||
+       m->plan.config.event_ticks!=m->select.channel->plan.config.event_ticks ||
+       m->plan.config.phy_profile!=m->select.channel->plan.config.phy_profile))r=AUDIO_E_UNSUPPORTED;
+    m->select.busy=0;return r;
+}
+/* Guards use actual native local placement, not the constructor's initial
+ * T500us acquisition advance or an application clock guessed from UART. */
+static audio_result install_actual_parent_budget(ws63_iob_update_install *m,const audio_radio_reference *r)
+{
+    audio_radio_instant remote;
+    audio_result mapped=audio_radio_unproject(r,m->select.generation,uapi_tcxo_get_us(),m->first.local_begin,&remote);
+    if(mapped!=AUDIO_OK)return mapped;
+    uint32_t raw=(remote.coarse-r->remote_tick)&AUDIO_RADIO_MASK;
+    int32_t delta=raw<(1u<<29)?(int32_t)raw:-(int32_t)((1u<<30)-raw);
+    if(delta>(int32_t)AUDIO_RADIO_PROJECTION_MAX_TICKS || delta<-(int32_t)AUDIO_RADIO_PROJECTION_MAX_TICKS)return AUDIO_E_STALE;
+    int32_t us=delta*125+(int32_t)remote.fine_us;
+    int32_t period=(int32_t)r->interval_ticks*125;
+    if(period<=0)return AUDIO_E_DATA;
+    int32_t phase=us%period;if(phase<0)phase+=period;
+    uint32_t busy=m->parent.duration_88_ticks>m->parent.duration_92_ticks?m->parent.duration_88_ticks:m->parent.duration_92_ticks;
+    audio_iob_parent_window w={.group_ticks=m->plan.config.group_ticks,.parent_ticks=(uint16_t)r->interval_ticks,
+        .parent_busy_ticks=(uint16_t)busy,.phase_us=(uint32_t)phase,.occupied_us=m->first.span_us,
+        .before_us=AUDIO_WS63_GUARD_BEFORE_US,.after_us=AUDIO_WS63_GUARD_AFTER_US};
+    audio_iob_parent_budget result;return audio_iob_parent_measure(&w,&result);
+}
+static audio_result install_publication_guard(void *p,unsigned phase)
+{
+    ws63_iob_update_install *m=install_instance(p);ws63_native_iob_update *s=&m->select;
+    const audio_iob_update_owner *o=&m->core;const ws63_native_channel *c=s->channel;
+    if(!m->bound || !o->active || o->negative || o->poisoned || o->needs_parent_close || m->cancelling ||
+       o->sequence!=m->sequence || o->revision!=m->old_revision ||
+       o->generation!=s->generation || o->iso_epoch!=s->epoch || c->stop_requested || c->fault ||
+       c->generation!=s->generation || c->epoch!=s->epoch || c->build.map_installation!=s->installation ||
+       c->crypto_epoch!=s->crypto_epoch || !m->rx_held || !m->tx_held || !m->schedule_held)return AUDIO_E_STALE;
+    if(phase && !o->armed)return AUDIO_E_STATE;
+    audio_result r=m->resource_guard(m->resource_user,phase);
+    if(r==AUDIO_OK && (!o->active || o->negative || o->poisoned || m->cancelling ||
+       o->sequence!=m->sequence || o->revision!=m->old_revision ||
+       o->prepared.last_old_group!=m->prepared.last_old_group ||
+       o->prepared.effective_tick!=m->prepared.effective_tick ||
+       memcmp(&o->prepared.establish,&m->prepared.establish,sizeof(audio_iob_wire))))r=AUDIO_E_STALE;
+    audio_radio_reference reference;
+    if(r==AUDIO_OK)r=ws63_native_llcp_update_guard(&m->parent,&m->first,&reference);
+    if(r==AUDIO_OK)r=install_actual_parent_budget(m,&reference);
+    return r;
+}
+static audio_result install_arm(void *p,const audio_iob_update_preparation *prepared,uint32_t old_revision,
+    uint32_t new_revision,uint64_t deadline,uint8_t *retained)
+{
+    ws63_iob_update_install *m=install_instance(p);audio_result r=ws63_iob_update_enter(&m->select);
+    if(r!=AUDIO_OK)return r;
+    r=install_live(m);
+    if(r==AUDIO_OK && (m->rx_held || m->tx_held || m->schedule_held || m->published))r=AUDIO_E_BUSY;
+    if(r==AUDIO_OK && (old_revision!=m->select.revision || new_revision!=old_revision+1u))r=AUDIO_E_STALE;
+    if(r==AUDIO_OK)r=install_shape(m,prepared);
+    uint64_t now=uapi_tcxo_get_us();
+    if(r==AUDIO_OK && (!now || now>=deadline))r=now?AUDIO_E_TIMEOUT:AUDIO_E_DATA;
+    if(r==AUDIO_OK)r=install_tx_idle(m);
+    /* Resource STOP-kind preserves the pre-existing paused data path. It is
+     * not an SSAP STOP, native termination or channel release. */
+    if(r==AUDIO_OK)r=ws63_native_tx_drain_begin(m->select.channel->handle,m->select.generation,WS63_TX_DRAIN_STOP,&m->tx);
+    if(r==AUDIO_OK){m->tx_held=1;*retained=1;}
+    if(r==AUDIO_OK)r=ws63_native_iob_rx_drain_begin(m->select.channel->handle,m->select.generation,WS63_RX_DRAIN_UPDATE,&m->rx);
+    if(m->tx_held) {
+        m->deadline_us=deadline;m->old_revision=old_revision;m->new_revision=new_revision;
+        m->sequence=m->core.sequence;m->prepared=*prepared;
+        /* A new job may fail before publication. Never expose the previous
+         * job's verified install_readback as evidence for this retained TX lease. */
+        memset(&m->programmed,0,sizeof(m->programmed));
+        memset(&m->before,0,sizeof(m->before));memset(&m->after,0,sizeof(m->after));
+        memset(&m->first,0,sizeof(m->first));memset(&m->view,0,sizeof(m->view));
+        memset(&m->request,0,sizeof(m->request));
+        m->epoch_advanced=m->retired=m->cancelling=0;
+    }
+    if(r==AUDIO_OK) {
+        m->rx_held=1;*retained=1;m->prepared=*prepared;m->deadline_us=deadline;
+        m->old_revision=old_revision;m->new_revision=new_revision;m->sequence=m->core.sequence;
+        m->epoch_advanced=m->retired=m->cancelling=0;
+        if(m->rx.epoch!=*m->rx_epoch || m->rx.epoch==UINT32_MAX)r=AUDIO_E_STALE;
+    }
+    m->select.busy=0;return r;
+}
+static audio_result install_target(ws63_iob_update_install *m)
+{
+    ws63_iob_schedule_position pos;audio_result r=ws63_iob_update_position(&m->select,&pos);
+    if(r!=AUDIO_OK)return r;
+    uint16_t raw=(uint16_t)(m->view.event-pos.next_event);
+    int32_t delta=raw<0x8000u?(int32_t)raw:(int32_t)raw-65536;
+    if(delta<0 && pos.next_group<(uint64_t)(-delta))return AUDIO_E_STALE;
+    if(delta>=0 && pos.next_group>UINT64_MAX-(uint32_t)delta)return AUDIO_E_DATA;
+    uint64_t view_group=delta<0?pos.next_group-(uint32_t)(-delta):pos.next_group+(uint32_t)delta;
+    uint64_t first_new=m->prepared.last_old_group+1u;
+    if(first_new<=pos.next_group || view_group>first_new || first_new-view_group>=0x8000u)return AUDIO_E_STALE;
+    uint32_t old_period=m->select.channel->wire.group_interval;
+    int64_t ticks=(int64_t)(first_new-view_group)*old_period+
+        (int64_t)m->core.indication.update_offset-old_period;
+    if(ticks<=0 || ticks>AUDIO_RADIO_PROJECTION_MAX_TICKS)return AUDIO_E_STALE;
+    m->request=(ws63_native_schedule_request){.period=m->plan.config.group_ticks,
+        .tick=(m->view.tick+(uint32_t)ticks)&AUDIO_RADIO_MASK,.fine=m->view.fine,
+        .event=(uint16_t)first_new,.deadline_us=m->deadline_us};
+    return ws63_native_llcp_first_map(m->select.channel->acb,m->select.generation,
+        (audio_radio_instant){m->request.tick,m->request.fine},
+        (uint32_t)m->plan.config.reservation_ticks*125u+250u,&m->first);
+}
+static audio_result install_progress(ws63_iob_update_install *m)
+{
+    audio_result r=install_live(m);if(r!=AUDIO_OK)return r;
+    uint64_t now=uapi_tcxo_get_us();if(!now || now>=m->deadline_us)return now?AUDIO_E_TIMEOUT:AUDIO_E_DATA;
+    if(!m->published) {
+        r=ws63_native_tx_drain_quiescent(&m->tx);if(r!=AUDIO_OK)return r;
+        r=ws63_native_iob_rx_drain_quiescent(&m->rx);if(r!=AUDIO_OK)return r;
+        if(!m->schedule_held) {
+            r=ws63_native_iob_update_identity_read(m->select.channel->handle,m->select.generation,m->select.installation,&m->before);
+            if(r!=AUDIO_OK)return r;
+            r=ws63_native_iob_schedule_reserve(m->select.channel->handle,m->select.generation,m->select.installation,
+                m->deadline_us,&m->lease,&m->view);
+            if(r!=AUDIO_OK)return r;
+            m->schedule_held=1;
+        }
+        r=ws63_native_iob_schedule_refresh(&m->lease,&m->view);if(r!=AUDIO_OK)return r;
+        r=install_target(m);if(r!=AUDIO_OK)return r;
+        uint8_t retained=0;
+        r=ws63_native_iob_period_arm(&m->lease,&m->view,&m->request,m->prepared.last_old_group,install_publication_guard,m,&retained);
+        if(retained)m->published=1;
+        if(r!=AUDIO_OK)return r;
+        return AUDIO_E_BUSY;
+    }
+    r=ws63_native_iob_period_read(&m->lease,&m->programmed);if(r!=AUDIO_OK)return r;
+    if(m->programmed.fault)return m->programmed.fault;
+    if(!m->programmed.verified)return AUDIO_E_BUSY;
+    if(!m->programmed.map_verified || m->programmed.map_revision!=m->first.revision ||
+       m->programmed.map_effective!=m->first.instant || memcmp(m->programmed.sed_map,m->first.sed_map,10))return AUDIO_E_DATA;
+    if(m->programmed.local_tick!=m->request.tick || m->programmed.fine!=m->request.fine ||
+       m->programmed.event!=m->request.event || m->programmed.new_period!=m->plan.config.group_ticks)return AUDIO_E_DATA;
+    r=ws63_native_iob_update_identity_read(m->select.channel->handle,m->select.generation,m->select.installation,&m->after);
+    if(r!=AUDIO_OK)return r;
+    if(m->after.group_ticks!=m->plan.config.group_ticks || m->after.position.tx_counter<m->before.position.tx_counter ||
+       m->after.rx_base<m->before.rx_base)return AUDIO_E_DATA;
+    return AUDIO_OK;
+}
+static audio_result install_readback(void *p,audio_iob_update_readback *out)
+{
+    ws63_iob_update_install *m=install_instance(p);audio_result r=ws63_iob_update_enter(&m->select);
+    if(r!=AUDIO_OK)return r;
+    r=install_progress(m);
+    if(r==AUDIO_OK) {
+        audio_iob_update_readback b={.generation=m->select.generation,.iso_epoch=m->select.epoch,
+            .old_revision=m->old_revision,.new_revision=m->new_revision,.effective_tick=m->prepared.effective_tick,
+            .crypto_epoch=m->select.crypto_epoch,.last_old_group=m->prepared.last_old_group,
+            .tx_identity_before=m->before.position.tx_counter,.tx_identity_after=m->after.position.tx_counter,
+            .rx_identity_before=m->before.rx_base,.rx_identity_after=m->after.rx_base};
+        size_t n=0;r=audio_iob_wire_encode(AUDIO_IOB_ESTABLISH,&m->prepared.establish,b.establish,56,&n);
+        if(r==AUDIO_OK && n==56)*out=b;else r=AUDIO_E_DATA;
+    }
+    m->select.busy=0;return r;
+}
+static audio_result install_cancel(void *p,uint32_t revision)
+{
+    ws63_iob_update_install *m=install_instance(p);audio_result r=ws63_iob_update_enter(&m->select);
+    if(r!=AUDIO_OK)return r;
+    if(revision!=m->new_revision)r=AUDIO_E_STALE;
+    else {
+        m->cancelling=1;
+        if(m->published) {
+            r=ws63_native_channel_close(m->select.channel,m->select.epoch,0x13,1);
+            if(r==AUDIO_E_BUSY)r=AUDIO_OK;
+        }
+    }
+    m->select.busy=0;return r;
+}
+static audio_result install_retired(void *p,uint32_t revision)
+{
+    ws63_iob_update_install *m=install_instance(p);audio_result r=ws63_iob_update_enter(&m->select);
+    if(r!=AUDIO_OK)return r;
+    if(revision!=m->new_revision)r=AUDIO_E_STALE;
+    if(r==AUDIO_OK && m->retired){m->select.busy=0;return AUDIO_OK;}
+    if(r==AUDIO_OK && m->rx_held)r=ws63_native_iob_rx_drain_quiescent(&m->rx);
+    if(r==AUDIO_OK && m->tx_held)r=ws63_native_tx_drain_quiescent(&m->tx);
+    if(r==AUDIO_OK && m->schedule_held) {
+        r=ws63_native_iob_schedule_release(&m->lease);
+        if(r==AUDIO_OK)m->schedule_held=0;
+    }
+    if(r==AUDIO_OK && !m->cancelling)r=install_live(m);
+    if(r==AUDIO_OK && m->rx_held && !m->cancelling && !m->epoch_advanced) {
+        r=ws63_native_iob_rx_epoch(m->select.channel->handle,m->select.generation,m->rx.epoch+1u);
+        if(r==AUDIO_OK)m->epoch_advanced=1;
+    }
+    if(r==AUDIO_OK && m->rx_held) {
+        r=ws63_native_iob_rx_drain_end(&m->rx,!m->cancelling);
+        if(r==AUDIO_OK){m->rx_held=0;if(!m->cancelling)*m->rx_epoch=m->rx.epoch+1u;}
+    }
+    if(r==AUDIO_OK && m->tx_held) {
+        r=ws63_native_tx_drain_end(&m->tx,0);
+        if(r==AUDIO_OK)m->tx_held=0;
+    }
+    if(r==AUDIO_OK && !m->cancelling) {
+        ws63_native_channel *c=m->select.channel;
+        m->plan.config.first_map=c->plan.config.first_map; /* original construction proof */
+        c->wire=m->prepared.establish;c->plan=m->plan;c->parent=m->parent;
+    }
+    if(r==AUDIO_OK){m->retired=1;m->published=0;}
+    m->select.busy=0;return r;
+}
+audio_result ws63_native_iob_update_install_bind(ws63_iob_update_install *m,ws63_native_channel *c,
+    audio_iob_labels *labels,const ws63_iob_update_window *window,ws63_iob_empty_guard guard,void *user,uint32_t *epoch)
+{
+    if(!m || !c || !labels || !window || !guard || !epoch)return AUDIO_E_ARGUMENT;
+    if(osal_in_interrupt() || c->task!=osal_get_current_tid())return AUDIO_E_CONTEXT;
+    if(m->bound || m->core.bound || m->select.bound)return AUDIO_E_BUSY;
+    audio_result r=guard(user,0);if(r!=AUDIO_OK)return r;
+    r=ws63_native_iob_update_select_bind(&m->select,c,window);if(r!=AUDIO_OK)return r;
+    m->resource_guard=guard;m->resource_user=user;m->rx_epoch=epoch;m->bound=1;
+    audio_iob_update_ops ops={.user=&m->select,.clock=install_clock_read,
+        .choose=ws63_native_iob_update_choose,.resolve=ws63_native_iob_update_resolve,.validate=install_validate,
+        .send=ws63_native_iob_update_send,.control_quiet=ws63_native_iob_update_control_quiet,
+        .arm=install_arm,.readback=install_readback,.cancel=install_cancel,.retired=install_retired};
+    r=audio_iob_update_bind(&m->core,labels,&c->wire,1,c->crypto_epoch,&ops);
+    if(r!=AUDIO_OK)memset(m,0,sizeof(*m)); /* no resources/callbacks acquired by bind */
+    return r;
+}

@@ -1,0 +1,70 @@
+import unittest
+import subprocess
+import sys
+from pathlib import Path
+from update_install_evidence import linked
+from pcm_profile import campaign_profile
+
+
+def fixture():
+    edges={
+        'ws63_service_channel_poll':['ws63_service_update_poll'],
+        'ws63_service_channel_event':['ws63_service_update_event'],
+        'ws63_service_update_poll':['ws63_native_iob_update_install_bind','audio_iob_update_poll','audio_iob_update_request',
+            'ws63_native_iob_update_commit','audio_iob_update_take','ws63_native_iob_rx_phase_read'],
+        'ws63_service_update_event':['ws63_native_llcp_delivery','ws63_native_iob_update_control_event'],
+        'install_arm':['ws63_native_tx_drain_begin','ws63_native_iob_rx_drain_begin'],
+        'install_readback':['install_progress'],
+        'install_progress':['ws63_native_iob_schedule_reserve','ws63_native_iob_schedule_refresh',
+            'ws63_native_iob_period_arm','ws63_native_iob_period_read','ws63_native_iob_update_identity_read'],
+        'install_publication_guard':['ws63_native_llcp_update_guard','audio_radio_unproject','audio_iob_parent_measure'],
+        'install_retired':['ws63_native_iob_schedule_release','ws63_native_iob_rx_drain_quiescent',
+            'ws63_native_iob_rx_epoch','ws63_native_iob_rx_drain_end','ws63_native_tx_drain_end']}
+    result=''
+    for i,(name,targets) in enumerate(edges.items()):
+        address=0x1000+i*0x100;result+=f'{address:08x} <{name}>:\n'
+        for j,t in enumerate(targets):result+=f' {address+4*j:x}: 123456ef jal ra,9999 <{t}>\n'
+        result+='\n'
+    return result
+
+
+class UpdateLink(unittest.TestCase):
+    def test_actual_instruction_edges_only(self):
+        x=linked(fixture());self.assertTrue(all(x['checks'].values()))
+        self.assertFalse(x['hardware_execution']);self.assertFalse(x['full_acceptance'])
+
+    def test_missing_or_wrong_function_edge_fails(self):
+        for old,new in [(' <ws63_native_iob_period_arm>',' <not_armed>'),
+            (' <ws63_native_llcp_delivery>',' <cached_delivery>'),
+            (' <ws63_native_iob_rx_epoch>',' <reset_without_epoch>')]:
+            with self.subTest(old=old),self.assertRaises(ValueError):linked(fixture().replace(old,new))
+
+    def test_data_and_decoy_do_not_count(self):
+        x=fixture().replace('jal ra,9999 <ws63_native_iob_period_arm>', '.word 9999 <ws63_native_iob_period_arm>')
+        x+='0000ffff <decoy>:\n ffff: 123456ef jal ra,9999 <ws63_native_iob_period_arm>\n'
+        with self.assertRaises(ValueError):linked(x)
+
+    def test_duplicate_function_is_ambiguous(self):
+        with self.assertRaises(ValueError):linked(fixture()+'0000ffff <install_arm>:\n ffff: 00008067 ret\n')
+
+    def test_build_rejects_media_or_missing_owner_before_sdk(self):
+        driver=Path(__file__).with_name('build_audio.py')
+        for args in ([],['--service-channel','--pcm-session'],['--service-channel','--iob-establish'],
+                     ['--service-channel','--device-discovery'],['--service-channel','--map-update']):
+            with self.subTest(args=args):
+                p=subprocess.run([sys.executable,str(driver),'update-empty-rejected-fixture',
+                    '--iob-update-empty',*args],capture_output=True,text=True)
+                self.assertEqual(p.returncode,2);self.assertIn('--iob-update-empty requires',p.stderr)
+
+    def test_capture_profile_is_explicit_and_not_pcm(self):
+        a=dict(service_channel_audit=True,pcm_session_audit=False,iob_parameter_exchange_version=1,
+            iob_parameter_runtime_owner_version=1,iob_parameter_trace_version=1,iob_update_empty_phase_version=1)
+        self.assertEqual(campaign_profile({'a':a,'b':dict(a)}),(10000,320,False))
+        for key,value in [('iob_update_empty_phase_version',True),('iob_update_empty_phase_version',0),
+            ('pcm_session_audit',True),('iob_parameter_trace_version',0),('iob_parameter_exchange_version',0)]:
+            with self.subTest(key=key,value=value),self.assertRaises(ValueError):
+                campaign_profile({'a':a,'b':dict(a,**{key:value})})
+        with self.assertRaises(ValueError):campaign_profile({'a':a,'b':a},peer_reset=True)
+
+
+if __name__=='__main__':unittest.main()

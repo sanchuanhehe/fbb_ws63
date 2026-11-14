@@ -1633,6 +1633,10 @@ static void retired_detail_report(void)
     }
 #endif
     radio_review_report(); /* child/media retired; no per-frame printing */
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+    audio_result update=ws63_service_update_report(&channel);
+    if(update!=AUDIO_OK)osal_printk("[AUDIOCTRL] IOB_UPDATE_REPORT_UNAVAILABLE version=1 result=%d irq=0\r\n",update);
+#endif
 #ifdef WS63_AUDIO_IOB_RETIRED_TRACE
     audio_result trace=ws63_service_channel_parameter_trace_report(&channel);
     if(trace!=AUDIO_OK)osal_printk("[AUDIOCTRL] IOB_PARAMETER_TRACE_UNAVAILABLE version=1 generation=%u result=%d irq=0\r\n",
@@ -1738,7 +1742,12 @@ int audio_service_session_needs_parent_close(void)
 #endif
     return channel.bound && channel.needs_parent_close;
 }
-int audio_service_session_channel_ready(void) { return channel.bound && channel.ready && owner.associated==3; }
+int audio_service_session_channel_ready(void) {
+#ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
+    if(!channel.update.done || channel.update.fault || channel.update.overflow)return 0;
+#endif
+    return channel.bound && channel.ready && owner.associated==3;
+}
 int audio_service_session_channel_retired(void)
 {
     return channel.bound && was_ready && reported_retired &&

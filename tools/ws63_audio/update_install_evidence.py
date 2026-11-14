@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""Compiled empty-ISO update routing only; not execution, RF, PCM or AUTO proof."""
+import re
+from stack_audit import instructions
+
+
+def linked(assembly):
+    bodies={}
+    for m in re.finditer(r'^[0-9a-f]+ <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S):
+        bodies.setdefault(m[1],[]).append(m[2])
+    def calls(name):
+        if name not in bodies:raise ValueError('missing update function '+name)
+        if len(bodies[name])!=1:raise ValueError('ambiguous update audit function '+name)
+        return {m[1] for _,op,args in instructions(bodies[name][0]) if op in ('j','j16','jal','jal16','jalr')
+                for m in [re.search(r'<([^>]+)>$',args)] if m}
+    def reachable(name):
+        pending=[name];seen=set();edges=set()
+        while pending:
+            n=pending.pop()
+            if n in seen:continue
+            seen.add(n);new=calls(n);edges.update(new)
+            pending.extend(x for x in new if x in bodies and x.startswith(('install_','update_')))
+        return edges
+    requirements={
+        'ws63_service_channel_poll':{'ws63_service_update_poll'},
+        'ws63_service_channel_event':{'ws63_service_update_event'},
+        'ws63_service_update_poll':{'ws63_native_iob_update_install_bind','audio_iob_update_poll',
+            'audio_iob_update_request','ws63_native_iob_update_commit','audio_iob_update_take',
+            'ws63_native_iob_rx_phase_read'},
+        'ws63_service_update_event':{'ws63_native_llcp_delivery','ws63_native_iob_update_control_event'},
+        'install_arm':{'ws63_native_tx_drain_begin','ws63_native_iob_rx_drain_begin'},
+        'install_readback':{'ws63_native_iob_schedule_reserve','ws63_native_iob_schedule_refresh',
+            'ws63_native_iob_period_arm','ws63_native_iob_period_read','ws63_native_iob_update_identity_read'},
+        'install_publication_guard':{'ws63_native_llcp_update_guard','audio_radio_unproject','audio_iob_parent_measure'},
+        'install_retired':{'ws63_native_iob_schedule_release','ws63_native_iob_rx_drain_quiescent',
+            'ws63_native_iob_rx_epoch','ws63_native_iob_rx_drain_end','ws63_native_tx_drain_end'},
+    }
+    checks={name:required<=reachable(name) for name,required in requirements.items()}
+    if not all(checks.values()):raise ValueError('empty ISO update instruction routes missing: '+repr(checks))
+    return dict(scope=__doc__,checks=checks,full_acceptance=False,hardware_execution=False)
