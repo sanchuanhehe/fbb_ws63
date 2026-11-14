@@ -242,3 +242,94 @@ Next:owned armed-SM-timer cancellation/queued expiry, parent generation fencing,
 then secure reuse/recovery. No role exchange, successful PCM delivery, fresh
 pairing, automatic recovery, calibrated E2E, ordinary-SLE suite or long-run test
 is added by this short negative round. M0–M5 remains ACTIVE and incomplete.
+
+2026-11-15 downstream encryption command/timer implementation (candidate)
+------------------------------------------------------------------------
+Goal remains ACTIVE, scope16b2c50d and high stereo/low-latency/AUTO requirements
+unchanged. STOP c8da/3fad finite normal and controlled results remain separate.
+This step strengthens a necessary downstream owner; it does NOT enable secure
+recovery or certify all future security producers. One-attempt parent-auth and
+CLI rejection of secure+recovery remain, with a new explicit rejection test.
+
+Independent evidence: current Host b7f381bef8098e6acdd881c040a7c391afc8b7010c5bcafb6bc43be6a6279fc0,
+Common c81835b9afd169ce619e09626478714a627ee82efa609035345829adf1a835e5, Controller
+017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f all rehashed equal.
+Old abi-security-hci-retirement-20261115-r1 index82SHA unchanged. Expanded
+abi-security-hci-owner-20261115-r1 adds internal command-send/check-send bodies:
+- gle_aa_enable_encryption+0x5e loads a0=0x119c03; pack_hci_gle_par+0x42 stores
+  that preserved a0 to node+4. a2=0x11c03 (+0x54) goes to node+20: not another
+  raw command identity. No general opcode or Hi3322-bit extrapolation.
+- gle_hci_cmd_send_proc+0x70 directly calls command_send before returning to
+  the owning SM consumer. command_send posts internal FSM work. Ownership is
+  registered BEFORE that producer, and survives inline completion until its
+  return. Once SM retires, the queued HCI node remains pending.
+- gle_hci_internal_command_send+0x4..0x12 loads node+4, masks0x7fff and stores
+  the normalized halfword to node+8. check_send+0x6e..0x74 copies that value to
+  the four-byte timeout payload+2; +0x92 calls timer_add_lite, publishes node+28
+  afterwards. Thus timer opcode0x1c03 is a separate verified boundary.
+
+Implementation: existing8 metadata command tickets and8 timer tickets retained.
+Only parent-auth builds additionally select exact raw0x119c03 and timer0x1c03.
+No node allocator, PCM pool, credit, data-plane deadline, queue size or native
+command payload changes. Command ticket used2 tags this class without growing
+tickets. Counters retire only after original remove/clear/free returns and
+producer sending is clear; callbacks alone cannot retire storage. Existing
+unique live-node/serial timer claim and old-token rejection are reused. Timer
+start/failure/finished/timeout counters retain creation and queued cancellation
+semantics, no original opcode-only timeout search is restored. Kernel deletion
+failure still retains uncertainty and forbids a clean quiescent claim.
+
+Conditional internal stats add command8B and timer16B plus their copied report
+snapshots (predicted secure SRAM+48B; actual linked audit to follow, not a whole
+RAM budget). Non-auth layout unchanged. Post-PCM auth source recipe must also
+define PARENT_AUTH on owner.c, matching timer/control consumers; newly added
+explicit post-auth SDK checks this ABI. No runtime reinitialization/reset of
+security metadata is introduced.
+
+Retirement-only HCI_COMMANDS scope becomes selected-command-nodes-v2 in auth
+builds; ordinary non-auth string stays historical. New SECURITY_HCI_RETIRED1
+contains boot-cumulative class counters, parent observation generation and
+global selected-owner quiet state; no key, IV, address or payload bytes. It is
+not per-command parent identity or proof of Controller/async event retirement.
+Build/capture security_hci_owner_version1 must match. New read-only
+security_hci_evidence.py distinguishes a balanced snapshot from actually
+exercised encryption command AND armed timer. All-zero is NOT_EXERCISED, never
+a positive pass. Nonzero parent faults remain visible and cannot be normalized
+into successful authentication or PCM. Future HCI replies, type162 internal
+events, Controller hash/key operations and callback-generation fences remain
+separate mandatory work before encrypted reuse/recovery.
+
+543/544 host models pass, ASan+UBSan: actual SM queue/command owner with fake
+native FIFO, queued-not-listed clear,1000 inline completion cycles, normal
+remove/clear, exact selected raw ID vs metadata/bare opcode, and actual timer
+owner with old kernel tokens, timeout/cancel/restart, failed create/delete and
+serial reuse. These sequential models are not all schedules or real hardware.
+First host-r1 failure checked counters after the test reset; retain it and the
+corrected-r2 result. Final r3/pool1440-r2 snapshots include the post-auth recipe
+correction; earlier passing snapshots are not relabelled as identical inputs.
+
+Build attempts: secure320 r1 CLI correctly rejected align4 without required
+layout-capture; r2 compiled image then failed new static literal audit. RV32
+actually uses opcode+(-0x1c03)==0 via LUI/ADDI/add/seqz. The corrected observer
+reconstructs bounded constants, rejects intervening register clobber/wrong
+offset/wrong seqz, uses exact ELF FUNC ranges and no data-region calls. Read-only
+r2 re-audit passes but does not turn its incomplete build into a release.
+Both original failures remain. Remaining builds continue with corrected argv
+and audit; no currently running build is killed. No candidate hardware result
+is claimed at this point. Raw evidence in artifacts/ws63-audio/security-hci-*
+and abi-security-hci-owner-20261115-r1; final source binding/results separately.
+
+2026-11-15软件终态：543/544 ASan+UBSan、961工具、12SDK通过（9普通/ISO/高格式
+回归、2新鲜配对secure320、1post-PCM auth ABI）；实际源码/构建绑定随后封存。
+两已完成普通构建成功复用，CLI和编译器审计拒绝保留。固定配置MEDIA对比组件
+SRAM183905→183953B，正好+48B（命令/定时器及各自退休副本24+24），不是完整
+平台预算；其OPEN2880B、send32B、timer_finish48B、retire_pcm_watch48B自身帧
+不变。secure320单周期OPEN2864B，不能跨配置机械比较或当全调用链峰值。
+六非auth部署bin/sign/pkg与ALLOC相同：selected320两份严格ELF/PT_LOAD仍false，
+ISO/EMPTY四份严格true；保留各自结果，不以软件等价冒充新硬件。安全恢复限制
+未解除，后续只运行正常一次性新鲜配对/加密PCM，验证实际非零命令及timer资源
+退休；不预报超时/取消硬件覆盖或Controller全生产者fence通过。
+
+本候选软件封存：artifacts/ws63-audio/security-hci-software-20261115-r1/index.json
+核验11105项SHA；源码提交号见同目录release-binding.json。模型/961工具/12SDK/
+原失败/ABI/静态栈与RAM分开保存，尚无本候选新硬件结果，不升级原安全/PCM结论。

@@ -109,6 +109,7 @@ SECURITY_COMMON = LIFECYCLE_COMMON + (
 SECURITY_HCI_FUNCTIONS = (
     'gle_sm_enable_encryption', 'gle_sm_cmd_enable_encryption',
     'gle_aa_enable_encryption', 'pack_hci_gle_par', 'gle_hci_cmd_send_proc',
+    'gle_hci_internal_command_send','gle_hci_command_check_send',
     'gle_hci_command_send', 'gle_hci_command_remove', 'gle_hci_command_clear',
     'gle_hci_command_rtx', 'gle_hci_cmd_send_proc_cbk',
     'gle_hci_tl_recv_data_buff', 'hci_tl_gle_recv_event_proc',

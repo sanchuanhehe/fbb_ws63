@@ -1,3 +1,23 @@
+Encryption HCI command/timer custody (parent-auth profiles only)
+--------------------------------------------------------------
+Python3 + local SDK. build_audio.py automatically compiles exact raw119c03/
+normalized1c03 tracking in parent-auth builds; no new device command or queue.
+security-hci-link-audit.json checks bounded FUNC call/literal sites, including
+RV32 negative-offset compare and register clobbers; models test actual custody.
+Matched build/capture security_hci_owner_version1 is required by read-only
+python3 tools/ws63_audio/security_hci_evidence.py CAPTURE. Input: verified builds,
+saved UART/reset offsets; output: JSON/exit0 only when encryption command AND
+armed timer are actually observed and safely retired. Zero is NOT_EXERCISED.
+Nonzero parent faults remain; this is not authentication/PCM/Controller fence
+or secure-recovery acceptance. Secure+recovery CLI restriction remains.
+The SDK --parent-fresh-pair test removes the designated peer binding through
+normal security APIs and may persist that removal. build_audio builds only;
+serial_flash.py writes/resets and control_campaign.py resets/runs it ONLY when
+separately invoked under device authorization. No keys/IV/payload logging added.
+Tests: test_host.py NEW --sanitize --temporary-build [--pool-1440]; unittest
+discover -s tools/ws63_audio -p test_security_hci_evidence.py. Exact libraries,
+evidence/failures and remaining producers: docs/ws63_audio/security-command-queue.txt.
+
 Controlled STOP slow consumer and complete tail dispositions (default OFF)
 ------------------------------------------------------------------------
 Python3 + local SDK: add --pcm-stop-sink-node 1 (or2) to the normal paired

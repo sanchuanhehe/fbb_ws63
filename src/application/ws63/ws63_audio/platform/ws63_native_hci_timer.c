@@ -41,7 +41,11 @@ static int timer_selected(ws63_hci_timer_event fn,const void *arg)
 {
     if(fn!=gle_hci_command_rtx)return 0;
     uint16_t op=opcode_of(arg);
-    return (op==0x1807u || op==0x1808u || op==0x409u);
+    return (op==0x1807u || op==0x1808u || op==0x409u
+#ifdef WS63_AUDIO_PARENT_AUTH
+        || op==WS63_HCI_ENCRYPT_OPCODE
+#endif
+        );
 }
 static int host_context(void)
 {
@@ -65,7 +69,12 @@ static timer_ticket *by_handle(void *handle)
 static void timer_release(timer_ticket *t)
 {
     if(t->used && !t->argument && !t->kernel && !t->creating && !t->queued &&
-       !t->sending && !t->executing && !t->deleting && !t->callbacks) { t->used=0;--timer_stats.pending; }
+       !t->sending && !t->executing && !t->deleting && !t->callbacks) {
+#ifdef WS63_AUDIO_PARENT_AUTH
+        if(t->opcode==WS63_HCI_ENCRYPT_OPCODE)++timer_stats.encryption_finished;
+#endif
+        t->used=0;--timer_stats.pending;
+    }
 }
 static int delete_kernel(timer_ticket *t)
 {
@@ -103,7 +112,11 @@ static void timer_finish(void *instance,uint32_t event,void *argument,int cancel
         if(response) {
             ((uint8_t *)node)[8]=0xee;((uint8_t *)node)[9]=0;
             gle_hci_command_remove(node,response,6,258);
-            k=osal_irq_lock();++timer_stats.executed;osal_irq_restore(k);
+            k=osal_irq_lock();++timer_stats.executed;
+#ifdef WS63_AUDIO_PARENT_AUTH
+            if(t->opcode==WS63_HCI_ENCRYPT_OPCODE)++timer_stats.encryption_timeout;
+#endif
+            osal_irq_restore(k);
         } else { k=osal_irq_lock();++timer_stats.failures;osal_irq_restore(k); }
     }
     /* Normal remove calls our delete first; cancellation and stale expiry
@@ -165,6 +178,12 @@ static void *timer_add_owned(void *instance,uint32_t ms,uint32_t event,void *arg
     k=osal_irq_lock();t->creating=0;
     if(started==osOK)++timer_stats.created;
     else { ++timer_stats.create_failed;t->armed=0;t->failed_create=1;handle=NULL; }
+#ifdef WS63_AUDIO_PARENT_AUTH
+    if(t->opcode==WS63_HCI_ENCRYPT_OPCODE) {
+        if(started==osOK)++timer_stats.encryption_started;
+        else ++timer_stats.encryption_create_failed;
+    }
+#endif
     osal_irq_restore(k);return handle; /* NULL preserves original queued fallback */
 }
 void *__wrap_timer_add_lite(void *i,uint32_t ms,uint32_t event,ws63_hci_timer_event fn,

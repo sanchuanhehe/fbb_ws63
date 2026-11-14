@@ -15,7 +15,7 @@ extern void native_gle_hci_command_clear(void);
 typedef struct {
     void *node;
     uint32_t serial;
-    uint8_t used,sending,retired,clear_level;
+    uint8_t used,sending,retired,clear_level; /* used:0 free,1 control,2 encryption */
 } command_ticket;
 static command_ticket commands[COMMAND_SLOTS];
 static ws63_native_hci_owner_stats stats;
@@ -39,6 +39,9 @@ static int context(void)
 static void release(command_ticket *t)
 {
     if(t->retired && !t->sending) {
+#ifdef WS63_AUDIO_PARENT_AUTH
+        if(t->used==2)++stats.encryption_retired;
+#endif
         t->node=NULL;t->used=0;--stats.pending;++stats.retired;
     }
 }
@@ -47,7 +50,11 @@ void gle_hci_command_send(void *node)
     /* Native callers supply an allocated40B command node. Null/unrelated
      * traffic preserves native handling, without reading an invented payload. */
     uint32_t op=node?u32((const uint8_t *)node+4):0;
-    if(op!=0xff9807u && op!=0x1808u && op!=0x409u) {
+    if(op!=0xff9807u && op!=0x1808u && op!=0x409u
+#ifdef WS63_AUDIO_PARENT_AUTH
+       && op!=WS63_HCI_ENCRYPT_RAW
+#endif
+       ) {
         native_gle_hci_command_send(node);return;
     }
     unsigned k=osal_irq_lock();
@@ -65,6 +72,9 @@ void gle_hci_command_send(void *node)
         ++stats.faults;osal_irq_restore(k);return; /* retain uncertain native allocation */
     }
     *t=(command_ticket){.node=node,.serial=++next_serial,.used=1,.sending=1};
+#ifdef WS63_AUDIO_PARENT_AUTH
+    if(op==WS63_HCI_ENCRYPT_RAW) {t->used=2;++stats.encryption_submitted;}
+#endif
     ++stats.submitted;++stats.pending;if(stats.pending>stats.high)stats.high=stats.pending;
     osal_irq_restore(k);
     native_gle_hci_command_send(node);

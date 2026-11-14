@@ -1,3 +1,10 @@
+2026-11-15当前接续索引（goal ACTIVE；以下旧日期条目是历史记录）
+STOP有限普通回归与受控慢消费已按3fad5890封存，原总FAIL/质量限制保留。当前
+安全下游命令/定时器所有权软件候选543/544模型、961工具、12SDK通过，原失败
+及11105SHA见security-command-queue.txt；下一一次性正常新鲜配对实测，仍禁止
+secure recovery。Controller/internal-event/hash生产者及完整M0～M5、scope16b2/
+高stereo5ms/加密/低时延/AUTO/发现历史/长测均未完成，不重复STOP已过短测。
+
 2026-11-15 CANCEL/DRAIN 两角色实板专项（goal ACTIVE，非整体验收）
 源码3e61b1f6，明文320B/10ms/60ms基线；两个物理板分别主动CANCEL，四窗口取消25
 个已正式交付尾帧；peer DRAIN四窗口消费12尾帧，均expire0。同native通道再START、
@@ -1271,3 +1278,27 @@ ELF/PT_LOAD false完整保留；这不是新硬件执行。静态SRAM/OPEN与前
 无线质量、ACK或M5完成。99SHA硬件索引stop-trace-key-hardware-20261115-r1，
 实际源时长/固件哈希/命令/限制见stop-tail-policy.md。node2慢回调/2s操作FAULT/
 安全恢复与原全部M0～M5未覆盖项继续推进，单对单范围和高stereo加密/AUTO目标不改。
+
+2026-11-15接续3fad：安全恢复所需的下游加密HCI节点/定时器所有权候选，精确
+119c03→1c03，本机库哈希及新增两函数独立复核。原SM退休前下交HCI的重叠、
+入队/完成/原free后退休、旧timer token及失败保留有实际生产代码模型543/544
+覆盖；不增加PCM队列/credit，不改时限。新增非空命令及实际armed-timer判据，
+0计数NOT_EXERCISED；post-PCM auth编译标志ABI同步。secure recovery禁止及
+一次性parent guard不解除，Controller/internal-event/hash生产者仍待补齐。
+首版测试reset后检查失效、CLI缺依赖、RV32负常量审计拒绝原记录保留，详
+security-command-queue.txt。软件构建/实际硬件结果另列，M0～M5继续ACTIVE。
+
+2026-11-15软件终态：543/544 ASan+UBSan、961工具、12SDK通过（9普通/ISO/高格式
+回归、2新鲜配对secure320、1post-PCM auth ABI）；实际源码/构建绑定随后封存。
+两已完成普通构建成功复用，CLI和编译器审计拒绝保留。固定配置MEDIA对比组件
+SRAM183905→183953B，正好+48B（命令/定时器及各自退休副本24+24），不是完整
+平台预算；其OPEN2880B、send32B、timer_finish48B、retire_pcm_watch48B自身帧
+不变。secure320单周期OPEN2864B，不能跨配置机械比较或当全调用链峰值。
+六非auth部署bin/sign/pkg与ALLOC相同：selected320两份严格ELF/PT_LOAD仍false，
+ISO/EMPTY四份严格true；保留各自结果，不以软件等价冒充新硬件。安全恢复限制
+未解除，后续只运行正常一次性新鲜配对/加密PCM，验证实际非零命令及timer资源
+退休；不预报超时/取消硬件覆盖或Controller全生产者fence通过。
+
+本候选软件封存：artifacts/ws63-audio/security-hci-software-20261115-r1/index.json
+核验11105项SHA；源码提交号见同目录release-binding.json。模型/961工具/12SDK/
+原失败/ABI/静态栈与RAM分开保存，尚无本候选新硬件结果，不升级原安全/PCM结论。

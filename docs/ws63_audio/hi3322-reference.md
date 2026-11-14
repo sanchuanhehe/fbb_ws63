@@ -1165,3 +1165,14 @@ set_param空返回与update_sed初始化写入来自pinned WS63实际对象，�
 控制租约释放与TX quiescent分开；不把Hi3322 HCI completed-packet语义套给WS63控制
 报文或IOB SDU。peer拒绝因标准报文无本地事务号只记候选，保持未知。实现/主机409/410
 模型/实际ELF调用边见llcp-tx-identity.md；两板0x25/26/原生安装/安全连续性仍未证明。
+
+2026-11-15持续参考：
+
+| 参考证据等级 | WS63设计选择 | 实现位置 | 当前证据/边界 |
+| --- | --- | --- | --- |
+| Hi3322静态完成/回收及异步事件分层，不证明WS63 ABI或Controller已静止 | 原SM交接后新增精确加密HCI命令/定时器所有权；回调≠原free完成，命令退休≠加密成功 | platform/ws63_native_hci_owner.c、ws63_native_hci_timer.c；security_hci_evidence.py | 本机Host/Common/Controller哈希复核；119c03→1c03来自WS63字段/指令，非复制Hi3322位号。543/544模型；新硬件尚未执行 |
+
+Hi3322/Hi3372的ISO completed-packet计数不能用作本次HCI控制命令结果判据。
+没有据此证明WS63的Controller/hash/internal-event生产者停止，secure recovery
+限制保持。原16b2范围/高stereo5ms目标及全部未修订M0～M5门槛保留，详
+security-command-queue.txt，原始本机对象见abi-security-hci-owner-20261115-r1。

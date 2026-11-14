@@ -15,6 +15,17 @@ static unsigned live[2]={1,1};static uint32_t serials[2]={1,2};static unsigned c
 static struct { unsigned used;osTimerFunc_t fn;void *arg; } kernel_slots[8];
 static struct { void *instance,*arg;ws63_hci_timer_event run,cleanup; } queue[32];
 static unsigned queue_count;
+#ifdef WS63_HCI_ENCRYPTION_TEST
+#define MODEL_OPCODE WS63_HCI_ENCRYPT_OPCODE
+int ws63_native_sm_timer_add(void *i,uint32_t m,uint32_t e,ws63_hci_timer_event f,void *a,uint32_t v,void **out)
+{(void)i;(void)m;(void)e;(void)f;(void)a;(void)v;(void)out;return 0;}
+int ws63_native_sm_timer_restart(void *old,void *i,uint32_t m,uint32_t e,ws63_hci_timer_event f,void *a,uint32_t v,void **out)
+{(void)old;return ws63_native_sm_timer_add(i,m,e,f,a,v,out);}
+int ws63_native_sm_timer_delete(void *p,int *d) {(void)p;(void)d;return 0;}
+int ws63_native_sm_timer_dispose(void **p) {(void)p;return 0;}
+#else
+#define MODEL_OPCODE 0x1807u
+#endif
 unsigned osal_irq_lock(void) { return depth++; }
 void osal_irq_restore(unsigned k) { assert(depth==k+1);depth=k; }
 int osal_in_interrupt(void) { return (int)irq; }
@@ -22,7 +33,7 @@ long osal_get_current_tid(void) { return tid; }
 uint32_t LOS_MS2Tick(uint32_t ms) { return ms/10; }
 audio_result ws63_native_hci_owner_timer_claim(uint16_t op,void **node,uint32_t *s)
 {
-    assert(op==0x1807 || op==0x1808 || op==0x409);
+    assert(op==MODEL_OPCODE || op==0x1808 || op==0x409);
     if(!live[claim_node])return AUDIO_E_STATE;
     *node=node_bytes[claim_node];*s=serials[claim_node];return AUDIO_OK;
 }
@@ -34,7 +45,7 @@ int ws63_native_hci_owner_timer_current(void *node,uint32_t s,uint16_t op)
 }
 static void *payload(void)
 {
-    uint8_t *p=calloc(1,4);assert(p);p[2]=7;p[3]=0x18;++allocations;return p;
+    uint8_t *p=calloc(1,4);assert(p);p[2]=(uint8_t)MODEL_OPCODE;p[3]=(uint8_t)(MODEL_OPCODE>>8);++allocations;return p;
 }
 void btos_free(void *p) { assert(!depth && p);++frees;free(p); }
 void gle_fsm_free_arg(void *i,uint32_t e,void *p) { (void)i;assert(e==221);btos_free(p); }
@@ -104,6 +115,9 @@ int main(void)
     void *captured=kernel_slots[0].arg;osTimerFunc_t captured_fn=kernel_slots[0].fn;
     __wrap_timer_del_free_lite(&owned);
     assert(!owned && allocations==frees && !timer_stats.pending && !pass_del_free);
+#ifdef WS63_HCI_ENCRYPTION_TEST
+    assert(timer_stats.encryption_started==timer_stats.encryption_finished && timer_stats.encryption_started==1);
+#endif
     owned=arm(payload());captured_fn(captured);
     assert(!queue_count && timer_stats.stale==1 && timer_stats.pending==1);
     __wrap_timer_del_free_lite(&owned);assert(!owned && allocations==frees);
@@ -179,6 +193,9 @@ int main(void)
     reset();new_fail=queue_inline=1;p=payload();assert(!arm(p));
     assert(ws63_native_hci_timer_fallback(g_gle_fsminst,gle_hci_command_rtx,gle_fsm_free_arg,p,1));
     assert(removes==1 && allocations==frees && !timer_stats.pending);
+#ifdef WS63_HCI_ENCRYPTION_TEST
+    assert(timer_stats.encryption_create_failed==1 && timer_stats.encryption_finished==1 && timer_stats.encryption_timeout==1);
+#endif
     reset();char tiny=0;assert(__wrap_timer_add_lite(NULL,1,2,NULL,&tiny,"other",0)==(void *)1);
     assert(!ws63_native_hci_timer_fallback(NULL,NULL,NULL,&tiny,0));assert(pass_add);
     puts("owned HCI timer generation/cancel/fallback models PASS; not hardware");return 0;

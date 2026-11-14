@@ -250,12 +250,22 @@ static audio_result retire_pcm_watch(void)
         osal_printk("[AUDIOCTRL] PARAMETER_QUEUE_RETIRED queued=%u executed=%u discarded=%u cancelled=%u rejected=%u pending=%u high=%u invalid=%u context_errors=%u scope=host-request-only irq=0\r\n",
             h.queued,h.executed,h.discarded,h.cancelled,h.rejected,h.pending,h.high,h.invalid,h.context_errors);
         static ws63_native_hci_owner_stats commands;ws63_native_hci_owner_get_stats(&commands);
+#ifdef WS63_AUDIO_PARENT_AUTH
+        osal_printk("[AUDIOCTRL] HCI_COMMANDS_RETIRED submitted=%u retired=%u removed=%u cleared=%u pending=%u high=%u faults=%u owner=%ld scope=selected-command-nodes-v2 irq=0\r\n",
+#else
         osal_printk("[AUDIOCTRL] HCI_COMMANDS_RETIRED submitted=%u retired=%u removed=%u cleared=%u pending=%u high=%u faults=%u owner=%ld scope=parameter-classification-nodes irq=0\r\n",
+#endif
             commands.submitted,commands.retired,commands.removed,commands.cleared,commands.pending,commands.high,commands.faults,commands.owner_tid);
         static ws63_native_hci_timer_stats timers;ws63_native_hci_timer_get_stats(&timers);
         osal_printk("[AUDIOCTRL] HCI_TIMERS_RETIRED created=%u create_failed=%u queued=%u executed=%u cancelled=%u deleted=%u stale=%u failures=%u pending=%u high=%u owner=%ld scope=selected-command-timers irq=0\r\n",
             timers.created,timers.create_failed,timers.queued,timers.executed,timers.cancelled,timers.deleted,
             timers.stale,timers.failures,timers.pending,timers.high,timers.owner_tid);
+#ifdef WS63_AUDIO_PARENT_AUTH
+        osal_printk("[AUDIOCTRL] SECURITY_HCI_RETIRED version=1 generation=%u command_submitted=%u command_retired=%u timer_started=%u timer_create_failed=%u timer_finished=%u timer_timeout=%u command_pending=%u timer_pending=%u command_faults=%u timer_faults=%u scope=encryption-command-not-controller-fence irq=0\r\n",
+            generation,commands.encryption_submitted,commands.encryption_retired,timers.encryption_started,
+            timers.encryption_create_failed,timers.encryption_finished,timers.encryption_timeout,
+            commands.pending,timers.pending,commands.faults,timers.failures);
+#endif
 #ifdef WS63_AUDIO_HCI_FRAGMENT_PROBE
         r=ws63_native_hci_fragment_probe_report();
 #endif

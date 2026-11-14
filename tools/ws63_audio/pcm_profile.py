@@ -213,6 +213,11 @@ def paired_peer_discovery(expected):
     return True
 
 def campaign_profile(expected,peer_reset=False):
+    security_hci=[b.get('security_hci_owner_version',0) for b in expected.values()]
+    if (len(security_hci)!=2 or any(type(v) is not int or v not in (0,1) for v in security_hci) or
+        len(set(security_hci))!=1 or security_hci[0] and not all(b.get('pcm_session_audit') is True and
+            (b.get('pcm_secure_experiment') is True or b.get('parent_auth_after_pcm_experiment') is True)
+            for b in expected.values())):raise ValueError('paired typed encryption HCI owner requires actual parent authentication profile')
     empty_update=[b.get('iob_update_empty_phase_version',0) for b in expected.values()]
     if (len(empty_update)!=2 or any(type(v) is not int or v not in (0,1) for v in empty_update) or
         len(set(empty_update))!=1 or empty_update[0] and (peer_reset or not all(
