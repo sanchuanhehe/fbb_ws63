@@ -1813,6 +1813,30 @@ audio_result audio_service_session_reports_ready(uint32_t generation)
     (void)generation;return AUDIO_E_UNSUPPORTED;
 #endif
 }
+audio_result audio_service_session_fault_reports_ready(uint32_t generation)
+{
+#if defined(WS63_AUDIO_PCM_SESSION) && !defined(WS63_AUDIO_PCM_COLD_CONTROL)
+    if(osal_in_interrupt() || channel.task!=osal_get_current_tid() || channel.busy ||
+       channel.native.polling || channel.rx.busy)return AUDIO_E_CONTEXT;
+    if(!generation || owner.generation!=generation || channel.generation!=generation ||
+       channel.native.generation!=generation || parent_session.generation!=generation ||
+       !channel.native.epoch || report_channel_epoch!=channel.native.epoch)return AUDIO_E_STALE;
+    if(!channel.media_enabled || channel.native.state!=WS63_CHANNEL_FAULTED ||
+       !channel.native.native_retired)return AUDIO_E_STATE;
+    if(!parent_session.retired || deferred.active || follow.epoch || follow.waiting || peer.pending)
+        return AUDIO_E_BUSY;
+    audio_result r=audio_service_session_media_quiescent(generation);
+    if(r==AUDIO_OK)r=ws63_native_ssap_quiescent(recovery_lcid,generation);
+    /* The normal reports_ready() intentionally needs retained LLCP history.
+     * Fault teardown already closed it. Require the distinct closed-binding
+     * and native-peer absence gates, never turn missing history into normal OK. */
+    if(r==AUDIO_OK)r=ws63_native_llcp_quiescent(channel.acb,generation);
+    if(r==AUDIO_OK)r=ws63_native_llcp_peer_quiescent(channel.native.parent.peer,generation);
+    return r;
+#else
+    (void)generation;return AUDIO_E_UNSUPPORTED;
+#endif
+}
 audio_result audio_service_session_reports_flush(uint32_t generation)
 {
 #if defined(WS63_AUDIO_PCM_SESSION) && !defined(WS63_AUDIO_PCM_COLD_CONTROL)

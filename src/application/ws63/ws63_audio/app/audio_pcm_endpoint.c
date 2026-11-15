@@ -1602,7 +1602,7 @@ audio_result audio_pcm_endpoint_fault_source_flush(uint32_t retired_parent_gener
     if(retired_parent_generation!=endpoint.parent_generation)return AUDIO_E_STALE;
     if(endpoint.phase!=PARKED || audio_get_state(endpoint.context)!=AUDIO_DISCONNECTED)return AUDIO_E_STATE;
     r=ws63_native_deadline_quiescent();if(r!=AUDIO_OK)return r;
-    r=audio_service_session_reports_ready(retired_parent_generation);if(r!=AUDIO_OK)return r;
+    r=audio_service_session_fault_reports_ready(retired_parent_generation);if(r!=AUDIO_OK)return r;
     unsigned found=0;endpoint.busy=1;
     for(unsigned i=0;i<retired_reports.used;i++) {
         const pcm_endpoint_state *e=&retired_reports.slots[i].endpoint;

@@ -45,6 +45,8 @@ static audio_result fault_source_parent_ready;
 audio_result audio_service_session_reports_ready(uint32_t parent)
 { assert(parent==endpoint.parent_generation);return fault_source_parent_ready; }
 #endif
+audio_result audio_service_session_fault_reports_ready(uint32_t parent)
+{ assert(parent==endpoint.parent_generation);return fault_source_parent_ready; }
 #ifdef WS63_AUDIO_PCM_DEFAULT_ZERO_TRACE
 static unsigned default_zero_lines;
 #endif

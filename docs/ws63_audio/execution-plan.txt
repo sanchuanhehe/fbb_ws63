@@ -1,3 +1,12 @@
+2026-11-15 故障冷门禁修正软件接续（goal ACTIVE，scope16b2）
+033首轮197 TX资源退休通过但FAULT_SOURCE_RUN缺失，声明元数据FAIL保留；直接源码
+和事后非秘密状态确认：normal门禁需dead LLCP历史，fault outlet已close清除绑定。
+另设exact FAULTED/native-retired/parent-retired+真实pool/SSAP/closed-LLCP/peer静止门禁，
+普通报告门禁不放宽；真实service反例补齐。745/746模型、1120工具、4SDK通过；新
+门禁32B/输出128B、OPEN2864/parent112不变，writable增量0，非完整上界。
+证据fault-source-gate-failure/software-20261115-r1及secure-pcm-entry.txt；候选未实板，
+下一新gkey两角色+正常320B，原FAIL/NOT_RECORDED及安全复用guard不变。
+
 2026-11-15 故障源时间元数据软件接续（goal ACTIVE，scope16b2）
 复用既有值快照，PARKED/真实rearm后经timer+媒体+父退休及AUTH helper门禁，输出幂等
 FAULT_SOURCE_RUN v1；正常完整报告/协议/恢复guard不改。记录实际首末生成完成与首次

@@ -43,6 +43,10 @@ static unsigned fault_retirement_reports,native_rx_used;
 static audio_result phase_result=AUDIO_E_STATE;
 static char last_radio[256];
 static audio_result ssap_quiet=AUDIO_E_BUSY,llcp_quiet=AUDIO_E_BUSY;
+static audio_result peer_report_quiet=AUDIO_OK;
+audio_result ws63_native_llcp_peer_quiescent(const uint8_t address[6],uint32_t generation)
+{ assert(address==channel.native.parent.peer && generation==owner.generation && !irq && tid==15);
+  return parent_alive?AUDIO_E_BUSY:peer_report_quiet; }
 audio_result audio_channel_map_fault_report(const ws63_native_channel *c,audio_result r,const ws63_iob_rx_phase_stats *p)
 { assert(c==&channel.native && !irq && tid==15 && !parent_alive && !owner.active && !channel.bound);
   assert(!native_rx_used && !retained_tx_stats.reserved_txpd && !retained_tx_stats.reserved_buffers);
@@ -846,6 +850,27 @@ int main(void)
     assert(channel.fault==AUDIO_E_TIMEOUT && !audio_service_session_channel_retired());
     assert(audio_service_session_media_quiescent(1)==AUDIO_OK && fault_retirement_reports==fault_before+1);
     assert(fault_map_reports==fault_maps_before+1);
+#if defined(WS63_AUDIO_PCM_SESSION) && !defined(WS63_AUDIO_PCM_COLD_CONTROL)
+    /* Hardware counterexample: fault close removed the LLCP binding. Normal
+     * output must still reject it; only this exact closed/fault outlet applies. */
+    parent_session.generation=1;parent_session.retired=1;
+    channel.native.generation=1;
+    llcp_quiet=ssap_quiet=AUDIO_OK;parent_report_quiet=AUDIO_E_STATE;
+    assert(audio_service_session_reports_ready(1)==AUDIO_E_STATE);
+    assert(audio_service_session_fault_reports_ready(1)==AUDIO_OK);
+    assert(audio_service_session_fault_reports_ready(2)==AUDIO_E_STALE);
+    parent_session.retired=0;assert(audio_service_session_fault_reports_ready(1)==AUDIO_E_BUSY);parent_session.retired=1;
+    channel.native.native_retired=0;assert(audio_service_session_fault_reports_ready(1)==AUDIO_E_STATE);channel.native.native_retired=1;
+    channel.native.state=WS63_CHANNEL_CLOSED;assert(audio_service_session_fault_reports_ready(1)==AUDIO_E_STATE);channel.native.state=WS63_CHANNEL_FAULTED;
+    retained_tx_stats.reserved_buffers=1;assert(audio_service_session_fault_reports_ready(1)==AUDIO_E_BUSY);retained_tx_stats.reserved_buffers=0;
+    llcp_quiet=AUDIO_E_BUSY;assert(audio_service_session_fault_reports_ready(1)==AUDIO_E_BUSY);llcp_quiet=AUDIO_OK;
+    ssap_quiet=AUDIO_E_BUSY;assert(audio_service_session_fault_reports_ready(1)==AUDIO_E_BUSY);ssap_quiet=AUDIO_OK;
+    peer_report_quiet=AUDIO_E_BUSY;assert(audio_service_session_fault_reports_ready(1)==AUDIO_E_BUSY);peer_report_quiet=AUDIO_OK;
+    irq=1;assert(audio_service_session_fault_reports_ready(1)==AUDIO_E_CONTEXT);irq=0;
+    tid=16;assert(audio_service_session_fault_reports_ready(1)==AUDIO_E_CONTEXT);tid=15;
+    assert(audio_service_session_fault_reports_ready(1)==AUDIO_OK && channel.fault==AUDIO_E_TIMEOUT);
+    llcp_quiet=ssap_quiet=parent_report_quiet=AUDIO_E_BUSY;
+#endif
     parent_alive=1;
     assert(audio_service_session_quiescent(2)==AUDIO_E_STALE);
     assert(audio_service_session_security_quiescent(1)==AUDIO_OK);

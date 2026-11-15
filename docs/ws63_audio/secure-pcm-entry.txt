@@ -806,3 +806,38 @@ index SHA d964279df14e213e349031c2801e354ee89890682d4c355dd267aeaed5aa32a4；
 再正常320B两角色回归，不以旧固件替代新HEAD。完整冷报告仍保留等待后续正常会话，
 不在活动流打印。之后继续Host mp_* scratch/旧SMP/代次隔离等真实安全回连边界。
 当前新候选未实板，goal ACTIVE；原高stereo5ms低时延目标和M0～M5不放宽。
+
+2026-11-15 首轮缺记录实板与正常/故障冷门禁分离（修复候选尚未实板）
+033bf4f6的G301/T305负例实际785前一矩阵之外的197 TX已尝试并安全退休，但声明的
+FAULT_SOURCE_RUN缺失；两端source observation保持FAIL，原始control仍FAIL。
+独立未改的fault-exit-v1基础资源检查通过，许可后续诊断重烧不代表元数据里程碑通过。
+证据：control-fault-source-gkey-g301-20261115-r1，missing-source-resource-review-r1；
+fault-source-gate-failure-20261115-r1/index.json共52文件，SHA
+02d56bb6df0beb004f241b7f6d2a5def44f7ff3d05d523f01d69932e343a08d6。
+
+直接源码：正常reports_ready→ws63_native_llcp_parent_retired要求find(acb)仍有active
+的dead历史绑定；故障retire_failed_control此前close已memset该绑定。quiescent要求
+恰好相反：没有绑定、evt/LM/HCI RX静止才OK。两者不能混用。首版endpoint的单独stub
+未覆盖这个生命周期差异；新增真实service集成反例，保留正常门禁E_STATE不变。
+在原实验结束且端点已parked后，GDB只读ELF取得精确字段地址；运行中OpenOCD读因
+priv寄存器限制失败，随后对G301短暂停核读取这些非秘密元数据后resume，没有复位、
+调用函数或读取key/PCM。PARKED9、callback/busy0、parent1、归档used1/emitted0、
+channel/native/report epoch均1、media_enabled1、bound/owner_active0、AUTH RETIRED5。
+这是事后状态+直接源码证据，不是每次返回点的完整指令追踪。
+
+修复另设audio_service_session_fault_reports_ready：相同Host上下文、channel/owner/
+parent/native generation及epoch、FAULTED/native_retired、parent_session已退休；
+原media真实池静止、SSAP静止、LLCP真正关闭、保存的准确peer在原生Host和HCI均消失。
+不放宽普通reports_ready、不猜missing binding为正常退休、不强清资源、不允许新会话。
+FAULT_SOURCE_RUN格式与版本1保持；新门禁只决定冷观测，错误不改变协议故障结果。
+
+745/746 ASan+UBSan模型、1120工具、4SDK（secure320/gkey各两节点）通过。service反例
+覆盖正常门禁仍拒绝closed binding、故障门禁允许exact retired状态，并逐项拒绝父未退、
+原生未退/正常CLOSED、残留buffer、LLCP/SSAP/peer BUSY、旧代次、IRQ/错误任务。
+双ELF门禁帧32B、元数据输出128B、parent报告112B、OPEN2864B；较033候选writable
+SRAM输入增量0、非SRAM code/rodata各+226B。非全程序/动态/异常上下文峰值界。
+软件证据fault-source-gate-software-20261115-r1，4007项SHA
+71a72857617e541b218888a0b364fc7623ae1762180899e301776767a27bdae3。
+下一用新候选重测两角色，不以原软件绿灯或独立资源静止替代缺记录的实板FAIL。
+FAULT_SOURCE_RUN emitted_us为printf前任务TCXO采样，不是UART物理边沿；两个本地
+跨度均不是跨端E2E。当前goal ACTIVE，安全恢复guard及未修订M0～M5保持。
