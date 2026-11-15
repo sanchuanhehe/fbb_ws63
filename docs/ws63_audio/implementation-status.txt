@@ -1837,3 +1837,9 @@ RX错误0。1210 TX仍UNCONFIRMED，两轮原总FAIL及七项False不改。9个�
 软件6412SHA、硬件214SHA及原失败/命令/身份/实际源时长见native-update-install.md。
 只是错误接受修复，完整参数切换/AUTO、持续质量、校准E2E、安全恢复/高目标/
 普通SLE/第三方及M0～M5仍未完成；目前G305/T301正常释放，无活动实验。
+
+2026-11-16 TX拒绝前沿候选：旧265个expired中部分已证为本地收集窗口而非SDU绝对
+deadline；first4拒绝无选窗完成点，不能指认native复制慢。候选复用四槽增加该task
+时间、独立version1及omitted输出，原返回/窗口/所有权不变；只读工具精确关联。
+789/790双池ASan+UBSan及1171工具通过；SDK/两板结果待独立记录，当前不宣称供给/
+PCM质量已改善。geometry/AUTO、头生成、持续质量和未修订M0～M5继续未完成。

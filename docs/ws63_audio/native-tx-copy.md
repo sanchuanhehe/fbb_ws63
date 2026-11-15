@@ -143,3 +143,56 @@ T主动TERM收到ACK、G收到TERM，fault/owner_fault0。不是仅父断链强�
 结论：补上了有本机ABI依据、实际执行且更短的TX供给复制路径；尚未补齐真实SDU收集、
 A/R/r1、跨组FT资源证明、生产业务planner及正常运行切换，第二轮失帧也未解决。
 下一步仍沿上节顺序推进，不把参考排表或本轮优化当成完整预算验收。
+
+## 2026-11-16：拒绝阶段与真实复制区间须分开
+
+承接18244fd5的固定四轮，当前没有活动设备实验。软件修复94a7的相位准入不等于
+持续PCM成功：两MEDIA方向共265个公开TX_OUTCOME.expired，不是265次已证SDU
+绝对期限到期。保留原2041有效消费/333补零/24native错误及全部总FAIL。
+
+旧UART直接证据（control-update-scope-media-g301/g305-20261116-r1）：
+最后source_generation=2的SERVICE_REJECT_SCOPE分别记录G301 select6/publish40、
+G305 select21/publish36（另clock1/stale1）。这不是两个周期的累计265统计。
+其中G301 ticket317：observed6889797、immutable through6890892、finished6892012，
+SDU deadline6986294；G305 ticket310：observed6979975、through6981136、finished
+6982497，SDU deadline7076490。它们都是公开deadline尚远时在本地收集/发布路径
+返回TIMEOUT，不能命名为空口丢包或native flush。这里只对这些实际ticket作判断。
+
+同一轮成功接受的有限G305样本copy_begin→accepted约120～127us；与历史d4ec3f5d
+98～107us都是包含检查/时钟/发布的区间，不是纯memcpy或完整关IRQ峰值。失败的
+observed→finished约1～2ms包含选窗、调用前等待、native前置有效性/安全检查及
+复制；不能凭该跨度认定复制本身变慢。旧日志没有选窗结束点，原因仍未闭合。
+
+复用既有ws63_service_timing_rejection[4]，新增selected_us：task时钟在原immutable
+选窗函数返回后、native submit之前读取。原observed/finished/窗口/结果保持不变；
+未到选窗时为0。每次进入选窗多一次TCXO读，包含抢占的wall区间，不保证CPU成本。
+该时间不参与准入，不重试、不换SDU/group、不移动r1、cache或deadline，不扩池/
+credit，不添加IOB数据入口。Controller不持有这份元数据，不在ISR执行应用逻辑。
+
+既有退休后service_rejection_point输出独立SERVICE_REJECT_FRONTIER version1，
+旧SERVICE_REJECT行保持格式与语义；SERVICE_TX_FRONTIER_SCOPE显式列出samples和
+omitted。当前记录只有最后一个source generation的前4个拒绝，omitted>0即不能
+逐次结案。manifest/campaign pcm_tx_frontier_version=1仅timed PCM；构建核对真实
+字符串存在，不能只靠API或元数据声明。没有拒绝时可校验空账，仍NOT_EXERCISED。
+
+正式只读工具复用service_timing_evidence.py的新tx-frontier模式：
+ python3 tools/ws63_audio/service_timing_evidence.py tx-frontier SELECTED_UART --parent PARENT_GENERATION --generation SOURCE_GENERATION
+输入应为campaign选定的单次boot UART，必须与实际父/源代次匹配；结果输出stdout
+含输入SHA，不烧录/复位/改设备。按同slot/generation/ticket连接两记录，拒绝重复、
+缺失、倒序时钟和不闭合omitted。WINDOW_PASSED_BEFORE_NATIVE只表示调用前已过
+本地窗口；NATIVE_INTERVAL_CROSSED_WINDOW包含前置检查/等待/复制，不能叫纯copy；
+选择失败没有成功target时保留COLLECTION_SELECTION_TIMEOUT，不猜目标counter。
+绝对SDU deadline在返回时已到单列；这些都是软件区间归因，不是无线结果或M0～M5。
+
+实际C模型保留所有原四阶段返回/flags/不可变窗口，补selected到达条件；工具独立
+字面向量覆盖native前过窗、native区间跨窗、仍窗内TIMEOUT未知、绝对deadline、
+早期未选窗、错误身份/时钟/缺条/重复及省略计数。软件/SDK/实板分别记录，硬件
+尚未执行前不把本观测说成根因修复或供给改善。
+
+本候选软件终态：789/790双池ASan+UBSan、1171工具、4SDK通过，404组件输入逐项
+一致；默认secure320两节点bin/sign与94a7/97ed已执行版本相同。MEDIA静态输入
+185952B（RW185924B），同配置+32B元数据；submit自身192B、冷输出96B，OPEN选定
+2880B保持，不是全栈/IRQ/ROM/动态/EM上界。软件胶囊tx-frontier-software-20261116-r1
+含4049项SHA，index b017de936d1b9e41a3792d9f6f6be90a98f0eb7537b26455a9bb29aa58b7de98。
+首次归档器tuple/list拼接错误在创建index前失败，原driver/log保留；修复仅拼接，
+相同review逐字节核对后冻结，不重做设备操作或改变测试。新源码尚未两板执行。

@@ -4846,3 +4846,10 @@ plan/business/资源review链增加显式COMPLETE_PDU或SINGLE_SDU存储契约�
 当前两板G305/T301为94a7 MEDIA、已安全释放，无活动实验。下一原owner完整几何
 正常切换/读回接AUTO与持续供给质量分别推进；安全恢复/高目标/普通SLE/第三方/
 长测及M0～M5不关闭，不把临时phase-only边界当成最终功能范围。
+
+2026-11-16 18244接续：先分清新MEDIA的265公开过期与本地collection cutoff。旧G端
+source2有select6/21、publish40/36，不能将observed→finished的1～2ms称为纯复制，
+也不能将333补零全部归为空口丢失。复用原四拒绝槽补选窗完成task时间及omitted，
+原窗口/结果/PCM/cache/r1/credit/时隙保持；软件/SDK后提交，再固定MEDIA两角色
+各一次，仅判别等待位置，不预称优化成功。详native-tx-copy.md；完整geometry/
+AUTO、安全恢复、高stereo5ms低时延及全部原M0～M5门槛仍ACTIVE。

@@ -137,7 +137,7 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
 #endif
         if(r!=AUDIO_OK)++s->clock_errors;else flags|=2u;
     }
-    uint64_t observed=uapi_tcxo_get_us();
+    uint64_t observed=uapi_tcxo_get_us(),selected=0;
     if(r==AUDIO_OK) {
         stage=WS63_REJECT_SELECT;
 #ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
@@ -145,6 +145,10 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
         else
 #endif
         r=audio_iob_collect_select_origin(w,first,group_origin,&s->clock,generation,observed,&limits,current.counter,1000u,&s->choice);
+        /* Keep the immutable target and original result. This single task
+         * clock read distinguishes selection/Host waiting from the interval
+         * inside native submission; it does not retry or move a window. */
+        selected=uapi_tcxo_get_us();
         if(r==AUDIO_OK)flags|=4u;
     }
     if(r==AUDIO_OK) {
@@ -174,7 +178,7 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
         if(s->rejection_used<4) {
             ws63_service_timing_rejection *p=&s->rejection[s->rejection_used++];
             p->source_generation=stream;p->ticket=ticket;p->generated_us=generated;p->deadline_us=deadline;
-            p->observed_us=observed;p->finished_us=uapi_tcxo_get_us();p->result=r;p->raw_result=raw_result;
+            p->observed_us=observed;p->selected_us=selected;p->finished_us=uapi_tcxo_get_us();p->result=r;p->raw_result=raw_result;
             p->stage=(uint8_t)stage;p->flags=(uint8_t)flags;
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
             p->controller=stage>=WS63_REJECT_CLOCK?s->controller:(ws63_service_controller_clock){0};

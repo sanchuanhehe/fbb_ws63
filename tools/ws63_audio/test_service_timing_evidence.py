@@ -629,4 +629,59 @@ class ServiceDuration(unittest.TestCase):
             with self.assertRaises(ValueError):campaign_profile({'a':bad,'b':dict(bad)})
 
 
+
+class TxFrontier(unittest.TestCase):
+    @staticmethod
+    def fixture():
+        def line(tag,**f):return ('[AUDIOPCM] '+tag+' '+' '.join(f'{k}={v}' for k,v in f.items())+'\n').encode()
+        raw=line('SERVICE_TX_FRONTIER_SCOPE',version=1,generation=7,source_generation=19,rejected=6,samples=4,omitted=2,capacity=4,scope='task-wall-not-copy-or-RF',irq=0)
+        for i,(stage,observed,selected,finished,through) in enumerate(((2,1100,1120,1130,0),(3,1900,2000,2200,2100),(3,3000,3200,3210,3100),(3,3900,4000,4050,4100))):
+            raw+=line('SERVICE_REJECT',slot=i,generation=7,source_generation=19,ticket=100+i,stage=stage,flags=3 if stage==2 else 7,result=-8,raw_result=-8,current=50+i,group_ticks=80,observed_us=observed,finished_us=finished,generated_us=1000,deadline_us=100000,target=0 if stage==2 else 51+i,after_us=0 if stage==2 else 1500,through_us=through,irq=0)
+            raw+=line('SERVICE_REJECT_FRONTIER',version=1,slot=i,generation=7,source_generation=19,ticket=100+i,selected_us=selected,irq=0)
+        return raw
+
+    def test_distinguishes_selected_window_and_native_intervals_not_cpu(self):
+        from service_timing_evidence import tx_frontier_observation
+        q=tx_frontier_observation(self.fixture(),7,19)
+        self.assertTrue(q['observation_pass'],q);self.assertFalse(q['all_rejections_recorded']);self.assertTrue(q['exercised'])
+        self.assertEqual([s['classification'] for s in q['samples']],['COLLECTION_SELECTION_TIMEOUT','NATIVE_INTERVAL_CROSSED_WINDOW','WINDOW_PASSED_BEFORE_NATIVE','NATIVE_TIMEOUT_BEFORE_WINDOW_END_UNKNOWN'])
+        self.assertEqual(q['samples'][1]['selection_wall_us'],100);self.assertEqual(q['samples'][1]['native_interval_wall_us'],200)
+        self.assertFalse(q['full_acceptance']);self.assertFalse(q['physical_bound_verified'])
+
+    def test_missing_duplicate_identity_clock_and_omitted_counter_fail(self):
+        from service_timing_evidence import tx_frontier_observation
+        x=self.fixture()
+        bad=[x.replace(b'omitted=2',b'omitted=0'),x.replace(b'selected_us=2000',b'selected_us=1800'),
+             x.replace(b'selected_us=2000',b'selected_us=2300'),x.replace(b'ticket=101 selected_us',b'ticket=102 selected_us'),
+             x.replace(b'capacity=4',b'capacity=8'),x.replace(b'samples=4',b'samples=5'),
+             x.replace(b'flags=3',b'flags=0'),x.replace(b'task-wall-not-copy-or-RF',b'copy-CPU-time'),
+             x.replace(b'through_us=2100',b'through_us=-1')]
+        bad+=[x+b'[AUDIOPCM] SERVICE_REJECT_FRONTIER version=1 slot=0 generation=7 source_generation=19 ticket=100 selected_us=1120 irq=0\n']
+        bad+=[x.replace(x.splitlines(keepends=True)[2],b'')]
+        for raw in bad:self.assertFalse(tx_frontier_observation(raw,7,19)['observation_pass'])
+
+    def test_empty_scope_is_not_exercised_and_legacy_is_not_upgraded(self):
+        from service_timing_evidence import tx_frontier_observation
+        raw=b'[AUDIOPCM] SERVICE_TX_FRONTIER_SCOPE version=1 generation=7 source_generation=19 rejected=0 samples=0 omitted=0 capacity=4 scope=task-wall-not-copy-or-RF irq=0\n'
+        q=tx_frontier_observation(raw,7,19);self.assertTrue(q['observation_pass']);self.assertFalse(q['exercised'])
+        self.assertFalse(tx_frontier_observation(b'',7,19)['observation_pass'])
+        with self.assertRaises(ValueError):tx_frontier_observation(raw,True,19)
+
+    def test_sdu_deadline_is_separate_and_clock_stage_was_not_selected(self):
+        from service_timing_evidence import tx_frontier_observation
+        raw=self.fixture().replace(b'finished_us=4050',b'finished_us=100001')
+        q=tx_frontier_observation(raw,7,19);self.assertTrue(q['observation_pass']);self.assertEqual(q['samples'][-1]['classification'],'SOFTWARE_DEADLINE_REACHED_AT_RETURN')
+        raw=self.fixture().replace(b'stage=2 flags=3',b'stage=1 flags=1').replace(b'selected_us=1120',b'selected_us=0')
+        q=tx_frontier_observation(raw,7,19);self.assertTrue(q['observation_pass']);self.assertIsNone(q['samples'][0]['selection_wall_us'])
+        self.assertFalse(tx_frontier_observation(raw.replace(b'selected_us=0',b'selected_us=1120'),7,19)['observation_pass'])
+
+    def test_cli_versioned_raw_observation_has_no_device_actions(self):
+        from service_timing_evidence import main
+        with tempfile.TemporaryDirectory() as td:
+            p=Path(td)/'selected.uart.bin';p.write_bytes(self.fixture())
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                code=main(['tx-frontier',str(p),'--parent','7','--generation','19'])
+            q=json.loads(out.getvalue());self.assertEqual(code,0);self.assertTrue(q['observation_pass'])
+            self.assertIn('input_sha256',q)
+
 if __name__=='__main__':unittest.main()

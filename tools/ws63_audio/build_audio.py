@@ -1333,6 +1333,8 @@ def main():
     if not a.repair_probe and b'ws63-iso-probe-fedora-' in raw.read_bytes(): raise RuntimeError('probe linked into formal audio entry')
     if a.control_node and f'ws63-audio-control-node-{a.control_node}'.encode() not in raw.read_bytes():
         raise RuntimeError('missing expected control-node marker')
+    if (b'SERVICE_TX_FRONTIER_SCOPE version=1' in raw.read_bytes())!=a.pcm_service_timing:
+        raise RuntimeError('timed-TX frontier metadata/compiled record mismatch')
     if (b'PEER_DISCOVERY_BUILD version=1 only=1' in raw.read_bytes())!=a.peer_discovery:
         raise RuntimeError('Peer capability discovery scope/build mismatch')
     if (b'PEER_SESSION_BUILD version=1' in raw.read_bytes())!=a.peer_session:
@@ -1932,6 +1934,7 @@ def main():
         'pcm_rx_notification_audit':media_session,
         'pcm_wake_budget_audit':a.pcm_service_timing,
         'pcm_service_timing_policy':(service_timing_policy(a.pcm_source_budget) if a.pcm_service_timing else None),
+        'pcm_tx_frontier_version':int(a.pcm_service_timing),
         'parent_auth_after_pcm_experiment':a.parent_auth_after_pcm,
         'parent_auth_ssap_recheck':a.parent_auth_after_pcm,
         'parent_auth_existing_key':parent_auth,

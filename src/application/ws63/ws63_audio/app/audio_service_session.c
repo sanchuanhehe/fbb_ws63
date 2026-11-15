@@ -1136,6 +1136,10 @@ static __attribute__((noinline)) void service_rejection_point(unsigned slot,cons
         (unsigned long long)p->current,p->group_ticks,(unsigned long long)p->observed_us,
         (unsigned long long)p->finished_us,(unsigned long long)p->generated_us,(unsigned long long)p->deadline_us,
         (unsigned long long)p->target,(unsigned long long)p->after_us,(unsigned long long)p->through_us);
+    /* Separate versioned record preserves the historical SERVICE_REJECT ABI.
+     * Only this existing fixed four-entry ledger is used, at retirement. */
+    osal_printk("[AUDIOPCM] SERVICE_REJECT_FRONTIER version=1 slot=%u generation=%u source_generation=%u ticket=%u selected_us=%llu irq=0\r\n",
+        slot,channel.generation,p->source_generation,p->ticket,(unsigned long long)p->selected_us);
 #ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
     if(p->stage==WS63_REJECT_CLOCK) {
         const ws63_task_clock_capture *c=&p->clock_capture;
@@ -1396,6 +1400,9 @@ static __attribute__((noinline)) void service_timing_report(void)
         t->reject_code[0],t->reject_code[1],t->reject_code[2],t->reject_code[3],t->reject_code[4],t->reject_code[5],
         t->reject_code[6],t->reject_code[7],t->reject_code[8],t->reject_code[9],t->reject_code[10],t->reject_code[11],
         t->reject_code[WS63_REJECT_OTHER],t->reject_code[WS63_REJECT_CLOCK_SAMPLE],t->rejection_used);
+    osal_printk("[AUDIOPCM] SERVICE_TX_FRONTIER_SCOPE version=1 generation=%u source_generation=%u rejected=%u samples=%u omitted=%u capacity=4 scope=task-wall-not-copy-or-RF irq=0\r\n",
+        channel.generation,t->source_generation,t->tx_rejected,t->rejection_used,
+        t->tx_rejected>=t->rejection_used?t->tx_rejected-t->rejection_used:0);
     for(unsigned i=0;i<t->rejection_used;i++)service_rejection_point(i,&t->rejection[i]);
 #ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
     osal_printk("[AUDIOPCM] SERVICE_CLOCK_POLICY version=2 parent=%u generation=%u calls=%u continued=%u completed=%u usable=%u timed=%u invalid=%u limited=%u readout_busy=%u samples=%u capacity=4 acquisition_us=1000 initial_polls=256 hard_polls=4096 irq=0\r\n",

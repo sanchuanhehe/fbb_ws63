@@ -195,6 +195,7 @@ int main(void)
             assert(s.timing.reject_stage[i]==1 && s.timing.rejection[i].stage==i && s.timing.rejection[i].ticket==i+2);
             assert(s.timing.rejection[i].flags==(i==0?0u:i==1?1u:i==2?3u:7u));
             assert(s.timing.rejection[i].finished_us>=s.timing.rejection[i].observed_us);
+            assert(s.timing.rejection[i].selected_us==(i>=2?s.timing.rejection[i].observed_us:0));
         }
         assert(s.timing.reject_code[WS63_REJECT_EXPIRED]==1 && s.timing.reject_code[WS63_REJECT_CREDIT]==1);
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE

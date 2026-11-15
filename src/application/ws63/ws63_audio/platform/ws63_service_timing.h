@@ -34,7 +34,10 @@ enum { WS63_REJECT_BUSY=0,WS63_REJECT_CREDIT,WS63_REJECT_QUEUE,WS63_REJECT_STATE
     WS63_REJECT_OTHER,WS63_REJECT_CLOCK_SAMPLE,WS63_REJECT_CODES };
 typedef struct {
     audio_radio_task_sample clock;
-    uint64_t current,observed_us,finished_us,generated_us,deadline_us,target,after_us,through_us;
+    uint64_t current,observed_us,selected_us,finished_us,generated_us,deadline_us,target,after_us,through_us;
+    /* Task wall-clock AFTER selection, before native submit. Diagnostic only:
+     * zero means selection was not reached. Not CPU time, copy time or a new
+     * collection target. Never retained by Controller or used for admission. */
     uint32_t ticket,source_generation,group_ticks;
     audio_result result,raw_result; /* acquisition result and published class distinct */
     uint8_t stage,flags; /*1 actual group,2 actual clock,4 successful immutable choice */

@@ -6233,3 +6233,26 @@ full AUTO. Do not call that immediate API in an active stream from this report.
 See native-update-install.md for evidence, remaining implementation and exact
 software/hardware coverage. Existing build_audio builds only; board tools keep
 their explicitly selected flash/nRESET effects and retirement guards.
+
+Timed TX rejection frontier (version1; read-only)
+-----------------------------------------------
+Reuse the four SERVICE_REJECT records. SERVICE_REJECT_FRONTIER adds one task
+clock after immutable collection selection, before native submission. The
+SERVICE_TX_FRONTIER_SCOPE reports the exact final source generation, recorded
+samples and omitted rejections. No new PCM queue/credit or send entry. New
+build/capture metadata pcm_tx_frontier_version is1 only for timed PCM; compiled
+record presence is checked. Legacy SERVICE_REJECT lines keep their old ABI.
+
+ python3 tools/ws63_audio/service_timing_evidence.py tx-frontier SELECTED_UART \
+   --parent PARENT_GENERATION --generation SOURCE_GENERATION
+
+Uses Python3 and saved UART only, outputs JSON with SHA to stdout; no device,
+flash/reset or input mutation. Select a single boot from the campaign first.
+Joins the exact slot/generation/ticket. Missing/duplicate/invalid clocks and
+omitted-count inconsistencies fail. An empty ledger is NOT_EXERCISED. Omitted
+samples remain explicit, so observation_pass never means all rejections are
+attributed. Classification separates selection timeout, window already passed
+before native, native interval crossing window and unknown timeout; intervals
+include preemption/waits/checks and are NOT pure copy/CPU or calibrated timing.
+It neither changes old capture results nor proves RF loss, TX ACK, application
+delivery/consumption, AUTO or PCM quality. See native-tx-copy.md for evidence.

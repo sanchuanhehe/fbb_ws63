@@ -877,19 +877,83 @@ def delivery_distribution_observation(data,parent,generation):
         physical_bound_verified=False,full_acceptance=False)
 
 
+def tx_frontier_observation(data,parent,generation):
+    """Four existing rejected tickets only; never all TX, copy CPU or RF loss."""
+    if any(type(v) is not int or not 0<v<2**32 for v in (parent,generation)):
+        raise ValueError('explicit parent and source generation required')
+    scope_fields='version generation source_generation rejected samples omitted capacity irq'.split()
+    base_fields=('slot generation source_generation ticket stage flags result raw_result current group_ticks '
+                 'observed_us finished_us generated_us deadline_us target after_us through_us irq').split()
+    extra_fields='version slot generation source_generation ticket selected_us irq'.split()
+    scope=_row(data,'SERVICE_TX_FRONTIER_SCOPE',' '.join(scope_fields),'PCM')
+    errors=[];joined=[]
+    def rows(tag,fields):
+        prefix=b'[AUDIOPCM] '+tag.encode()+b' '
+        found=re.findall(rb'^'+re.escape(prefix)+rb'([^\r\n]*)\r?$',data,re.M);out=[]
+        if len(found)!=data.count(prefix):raise ValueError('malformed '+tag)
+        for line in found:
+            pairs=[x.split('=',1) for x in line.decode('ascii').split()]
+            if len(pairs)!=len(fields) or len({k for k,v in pairs})!=len(fields) or {k for k,v in pairs}!=set(fields):
+                raise ValueError('wrong/duplicate '+tag+' fields')
+            q={k:int(v) for k,v in pairs}
+            if any(not -(2**31)<=v<2**64 for v in q.values()):raise ValueError('out of range '+tag)
+            if any(v<0 for k,v in q.items() if k not in ('result','raw_result')):raise ValueError('negative unsigned '+tag)
+            out.append(q)
+        return out
+    try:
+        base=rows('SERVICE_REJECT',base_fields);extra=rows('SERVICE_REJECT_FRONTIER',extra_fields)
+        if not scope or scope.get('scope')!='task-wall-not-copy-or-RF' or any(scope[k]!=v for k,v in
+            dict(version=1,generation=parent,source_generation=generation,capacity=4,irq=0).items()):
+            raise ValueError('missing/wrong frontier scope')
+        if not 0<=scope['samples']<=4 or not 0<=scope['omitted']<2**32 or not 0<=scope['rejected']<2**32 or scope['samples']+scope['omitted']!=scope['rejected']:
+            raise ValueError('sample/omitted counts do not close')
+        if len(base)!=scope['samples'] or len(extra)!=scope['samples']:raise ValueError('missing/repeated frontier tickets')
+        if [q['slot'] for q in base]!=list(range(len(base))) or [q['slot'] for q in extra]!=list(range(len(extra))):
+            raise ValueError('ambiguous/reordered sample slots')
+        if len({q['ticket'] for q in base})!=len(base):raise ValueError('repeated ticket')
+        for a,e in zip(base,extra):
+            if any(a[k]!=e[k] for k in ('slot','generation','source_generation','ticket')) or e['version']!=1 or e['irq'] or a['irq'] or a['generation']!=parent or a['source_generation']!=generation or not 0<a['ticket']<2**32:
+                raise ValueError('frontier identity mismatch')
+            if a['stage'] not in (0,1,2,3) or a['result']>=0 or a['raw_result']>=0 or not 0<a['observed_us']<=a['finished_us']:
+                raise ValueError('invalid stage/result/clock')
+            if a['stage']>=2:
+                if not a['observed_us']<=e['selected_us']<=a['finished_us']:raise ValueError('invalid selection frontier clock')
+                if a['stage']==2 and a['flags']!=3:raise ValueError('selection has no group/clock')
+            elif e['selected_us']:raise ValueError('selection not reached but timestamp present')
+            if a['stage']==3 and (a['flags']!=7 or not 0<a['after_us']<a['through_us']<=a['deadline_us']):
+                raise ValueError('publication has no immutable window')
+            c='OTHER_REJECTION'
+            if a['result']==-8:
+                if a['finished_us']>=a['deadline_us']:c='SOFTWARE_DEADLINE_REACHED_AT_RETURN'
+                elif a['stage']==2:c='COLLECTION_SELECTION_TIMEOUT'
+                elif a['stage']==3:
+                    c='WINDOW_PASSED_BEFORE_NATIVE' if e['selected_us']>a['through_us'] else (
+                      'NATIVE_INTERVAL_CROSSED_WINDOW' if a['finished_us']>a['through_us'] else 'NATIVE_TIMEOUT_BEFORE_WINDOW_END_UNKNOWN')
+                else:c='TIMEOUT_ORIGIN_UNKNOWN'
+            joined.append(dict(rejection=a,frontier=e,classification=c,
+                selection_wall_us=e['selected_us']-a['observed_us'] if a['stage']>=2 else None,
+                native_interval_wall_us=a['finished_us']-e['selected_us'] if a['stage']==3 else None))
+    except (ValueError,UnicodeError,KeyError) as error:errors.append(str(error))
+    return dict(scope='bounded rejected tickets, local task wall intervals; no pure copy/CPU, calibrated clock, air-loss or quality proof',
+        observation_pass=not errors,scope_record=scope,samples=joined,errors=errors,
+        all_rejections_recorded=not errors and scope['omitted']==0,exercised=bool(joined),
+        full_acceptance=False,physical_bound_verified=False)
+
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description="Read-only local periodic/receive-budget witnesses; never full PCM acceptance")
-    parser.add_argument("mode",choices=("receive-budget","periodic-causes","runtime-time","receive-admission","delivery-distribution"))
+    parser.add_argument("mode",choices=("receive-budget","periodic-causes","runtime-time","receive-admission","delivery-distribution","tx-frontier"))
     parser.add_argument("uart",type=Path)
     parser.add_argument("--parent",type=int,required=True)
     parser.add_argument("--generation",type=int)
     parser.add_argument("--period-us",type=int,choices=(10000,20000),default=10000)
     parser.add_argument("--late-complete",action="store_true",help="explicit v2 cause/v3 receive policy; not quality acceptance")
     args=parser.parse_args(argv)
-    if args.mode in ("receive-budget","runtime-time","delivery-distribution") and args.generation is None:parser.error("--generation required for time observations")
+    if args.mode in ("receive-budget","runtime-time","delivery-distribution","tx-frontier") and args.generation is None:parser.error("--generation required for time observations")
     try:
         raw=args.uart.read_bytes()
-        if args.mode=="receive-budget":result=receive_budget_observation(raw,args.parent,args.generation,args.period_us,args.late_complete)
+        if args.mode=="tx-frontier":result=tx_frontier_observation(raw,args.parent,args.generation)
+        elif args.mode=="receive-budget":result=receive_budget_observation(raw,args.parent,args.generation,args.period_us,args.late_complete)
         elif args.mode=="runtime-time":result=runtime_time_observation(raw,args.parent,args.generation)
         elif args.mode=="receive-admission":result=receive_admission_observation(raw,args.parent)
         elif args.mode=="delivery-distribution":result=delivery_distribution_observation(raw,args.parent,args.generation)
