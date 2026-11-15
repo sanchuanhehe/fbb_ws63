@@ -707,3 +707,17 @@ race returnsBUSY, no fabricated CONNECTED or discarded native gate.550/551
 ASan+UBSan,1001 tools and3SDKs pass, no new hardware yet. See peer-cache-retirement.md
 and never-connected-software capsule. Native failure cause/blocker, Controller
 engine/task/message/future fencing, secure recovery and full M0-M5 remain open.
+
+2026-11-15 eb537b6e physical never-CONNECTED failure, both boards
+-----------------------------------------------------------
+G301 andG305 each executed the real connect API after a hardware breakpoint
+and peer-held-reset stimulus. Real connFFFF failure retained, followed by
+acquired0 partial/pre-watch/notification/HCI retirement without later G reset.
+This is failure cleanup, NOT an automatic/secure recovery or PCM source trial.
+All fixture setup failures and oldca4b G UNKNOWN remain. Two separate normal
+secure320 role trials:1203 formal=consume,20 tails DRAIN,1zero/1raw native error,
+original overallFAIL retained;1214 safe TX allUNCONFIRMED, pools/borrow0/FREE2.
+No calibrated timing, quality or long-run pass.270 rawSHA+8appendix and current
+550/551/1010/3SDK sources are split in peer-cache-retirement.md. Next Controller
+engine/task/message/future-producer fencing and other early-failure/cancel/
+real recovery paths; secure recovery remains prohibited, M0-M5 unfinished.

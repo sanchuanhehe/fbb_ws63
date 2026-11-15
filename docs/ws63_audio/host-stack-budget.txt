@@ -2042,3 +2042,10 @@ No added static state/pools/tasks. Matched secure320 component SRAM/RW111207/
 code/RO206349→206491B is input-section accounting, not total image size.
 Evidence stack-never-connected-20261115-r1.550/551 models and3SDKs remain separate
 from hardware peaks, actual early-parent cleanup, leak and recovery acceptance.
+
+eb537b6e two-role normal hardware finite Host max3604/8192B,overflow0,
+source~3s per endpoint. Physical preconnect negatives sampled1880/8192B only,
+not authentication/media/error/IRQ/ROM upper bounds. New helper has no added
+static objects and keeps the software accounting above; actual small cleanup
+coverage is not whole heap, dynamic peak or long-run leak proof. See
+never-connected-hardware-20261115-r1/summary.json and raw270SHA index.

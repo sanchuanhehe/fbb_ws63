@@ -1,4 +1,17 @@
-2026-11-15 never-CONNECTED属性退休修复（goal ACTIVE，软件候选）
+2026-11-15 never-CONNECTED两板实测与正常回归（goal ACTIVE，非整体验收）
+固件eb537b6e/工具a0c226b7：两物理板各作G，在真实连接API硬件断点后保持对端
+复位，真实connFFFF/DISCONNECTED/失败之后均完成acquired0 partial退休，通知/HCI/
+pre-watch归零；无伪造回调、无失败后G复位补判。两次早期夹具设置失败及原ca4b
+G UNKNOWN仍保留。此为受控失败清理，不是软件或安全自动恢复。
+当前固件另完成正常G305/T301、G301/T305：1203正式=消费，20尾帧全DRAIN；内容/
+重复/ISR0，但1补零、1原生RX错误和两轮原总FAIL保留，TX1214全UNCONFIRMED。
+池/borrow0、native TX FREE2，302选定HCI节点实际free返回。源约3s、45s仅观察窗，
+无校准E2E/99.9%/长测声明。270硬件SHA+8附录及3342软件SHA、550/551模型/
+1010工具/3SDK分账，详peer-cache-retirement.md。下一继续Controller任务/引擎/
+后续消息/未来来源与代次隔离；同步拒绝/取消/完整恢复仍未覆盖，secure recovery
+仍禁止。scope16b2、高stereo5ms/低时延AUTO及全部未修订M0～M5不放宽。
+
+2026-11-15 never-CONNECTED软件阶段快照（历史保留）
 ca4b保留的G301建链失败尚非唯一根因结案。实际旧C+新模型复现：没有CONNECTED
 缓存的代次无法通过retire_unbound。现在仅connFFFF/旧inactive缓存且正确pre-watch/
 Host已静止才保留失败代次；无伪造CONNECTED、无跳过native/队列/peer门禁。检查期

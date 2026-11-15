@@ -264,3 +264,76 @@ prehost_failure_evidence.py核查真实失败/清理、触发顺序及候选最�
 软件证据。G301原始数据control-never-connected-g301-20261115-r1/r2/r3和三个设置
 清理回执均保留；prehost-fixture-tools-20261115-r1封存工具/首个负例及提交后绑定。
 下一物理板交换同负例，然后正常PCM回归；所有未修订M0～M5继续未完成。
+
+## 2026-11-15：两板真实未连接失败清理及正常PCM回归
+
+固件eb537b6e（软件3342SHA，550/551模型、1001工具及3SDK），正式夹具/观察器
+提交a0c226b7（1010工具，首个负例/原设置失败49SHA）独立分账。控制及PCM格式、
+缓存/r1/2ms/credit/无线参数没有改动，高目标/范围16b2和原M0～M5保持未完成。
+
+### 真实负例：只验失败清理，不验PCM/自动恢复
+
+- G301：control-never-connected-g301-20261115-r3，原先工作夹具的原始数据；
+  G305：control-never-connected-g305-20261115-r1，使用提交后的正式工具。
+- 两端作G时均真实停在sle_connect_remote_device入口0x0037124c；T已正常广播，
+  保持T的nRESET之后，检查G仍在该PC，移除硬件断点并让G执行原生请求。之后没有
+  G复位，没有修改内部环境/参数或伪造SDK回调。独立观察器核对完整命令/PC顺序、
+  持续peer复位、图像/UART哈希及唯一真实新BOOT。调试停核是故障刺激，不是时延
+  或正常建链性能测试，也没有用此方法完成正常协议协商。
+- 两个G都报告conn65535/state2/reason0及prehost_parent_down stage4；失败保留，
+  随后PARTIAL_CONTROL_RETIRED gen1/connFFFF/acquired0/pcm_attached0/irq0。
+  各连接通知1提交/1完成，选定HCI query命令1提交/1退休、timer1创建/1删除；
+  pre-watch/TM/通知/HCI各pending/fault归零。全部是实际任务输出，不是API接受。
+- 此案例没有鉴权、ISO或PCM源/正式回调，不能计入PCM交付率或100次自动恢复。
+  所有断点、复位和OpenOCD进程均已释放。故障阶段Host仅采到1880/8192B，非完整
+  异常路径上界。原ca4b现场G缺证据仍是UNKNOWN；新测试只验证同类输入/清理分支，
+  不能证明旧现场唯一阻塞点或最初连接失败的全部原因。
+- 两次早期设置失败及清理/观察器首版irq字段拒绝均保留，见上一节。它们属于
+  工具设置/解析结果，不当作WS63协议缺陷，也不删掉以只展示成功轮次。
+
+### 正常320B/10ms/60ms加密配置回归
+
+实际固件节点1签名镜像SHA256：
+`12eddccc044b6bff00fc3bab27b4cf796d4b9b4e7a9c31e563da77ce760976c5`；
+节点2：`c29bed065125e95662ed13e61e3c7438b00fd788d9ccbaf2726464f0c70f223e`。
+
+control-never-connected-pcm-g305/g301-20261115-r1均终态，G305轮复用先前已验证
+的同一对已烧录镜像，明确记录复用receipt而非伪造一次新烧录；随后G301交换镜像。
+两轮都通过真实鉴权/child安装、首事件map、原生事件、HCI/node、STOP/释放与资源
+专项检查。两份原control-result仍FAIL，不用专项通过替代整体判据。
+
+- 正式任务应用回调1203=数字消费1203；20/20已交付尾帧全DRAIN，取消/过期0，
+  内容/重复/ISR回调错误0。G305本地有1补零和1原生RX错误；不能因计数相同就逐帧
+  关联，也不命名为空口丢包、CRC/MIC或flush。补零不算成功接收或消费的有效PCM。
+- 1214提交全部安全退休UNCONFIRMED，非空口ACK。RX1213 offered=freed=6 STOP
+  blocked+1207 copied/returned；1207=4 service-stopped+1203 formal。与TX差1仍
+  UNKNOWN；这里只是计数分账，不把原生/播放事件强行一一对应。
+- 所有公开/native池和borrow归零，原生TX FREE2、queued/inflight/done0。302选定
+  HCI原生FSM节点allocated=issued=真实free返回；pending/fault0，事件全执行。
+  这不是Controller派生任务/所有未来消息或异常cancel/OOM的证明。
+- 源first→last / first→closed（同板us）：G3012989851/2999756，T3053059601/
+  3069604；G3052989699/2999951，T3013059582/3070267。实际源约3s，每轮45s仅为
+  观察窗。正常Host有限峰3604/8192B、overflow0，非完整IRQ/ROM/安全失败峰值。
+- 没有外部/跨端时钟校准，不判E2E30ms/旧100ms、99.9%、1h/24h、1000启停/
+  100恢复/1000切换通过；本轮单START，不增加同通道再次START覆盖。正常原FAIL、
+  源策略/旧观察器契约和实际数据缺口继续保留。没有普通SLE全矩阵/第三方声明。
+
+证据`never-connected-hardware-20261115-r1`：index270SHA保存两负例、两正常轮、
+所有设置失败/清理、flash/reset/debug命令、原UART、固件出处和独立结果；appendix
+8项保存精确FREE2及提交文档快照，release-binding区分eb固件、a0工具及结果提交。
+当前目标仍ACTIVE。同步connect API拒绝、无发现结果、主动取消和自动重连等其他
+失败阶段尚需独立验证；Controller task/engine/owner通知及future producer fence仍
+未闭合，secure+recovery门禁不解除。高stereo5ms/加密/低时延/AUTO、发现历史/单向、
+完整安全/普通SLE/第三方/长测及原未修订M0～M5继续实施。
+
+只读复核（不复位/停核/烧录）：
+
+```sh
+python3 tools/ws63_audio/prehost_failure_evidence.py artifacts/ws63-audio/control-never-connected-g301-20261115-r3
+python3 tools/ws63_audio/prehost_failure_evidence.py artifacts/ws63-audio/control-never-connected-g305-20261115-r1
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/never-connected-hardware-20261115-r1/index.json
+```
+
+只清理本任务已停止的old-red模型/tmp构建1145047050B，CMakeCache确认其归属于
+该red源快照；源/日志/JUnit和原FAIL保留，清理receipt已入硬件索引，不修改原result
+在结束时的build_retained历史。没有删除/提交其他任务文件以制造干净工作区。
