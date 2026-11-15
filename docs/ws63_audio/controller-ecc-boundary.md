@@ -167,3 +167,8 @@ verified0，未执行外部LA校准E2E、1h/24h、1000启停/100恢复、完整�
 smp_ecdh_dh_key_reserv/mp_*。详sle-host-crypto-reference.md及102函数/7项静态复核。
 Controller144/129计数0不代表SLE未执行ECDH；不得硬调Controller填计数，也不作为
 所有SLE工作长期前置。原ECC NOT_EXERCISED、Host内部释放/旧代次未证及恢复guard保持。
+
+2026-11-15 错误child key四组合：八端实际init/bind，但ECC submissions/done仍0，
+NOT_EXERCISED。其空快照/借用静止检查只是故障退休的一道边界，不是算法或实际
+144/129内核free证据。RAM/AES各8真实kernel free、消息56、worker8分别报告。
+保留安全恢复guard；详secure-pcm-entry.txt与security-fault-hardware-20261115-r1。

@@ -1,3 +1,15 @@
+2026-11-15 child-only错误密钥四组合实板接续（goal ACTIVE，scope16b2不变）
+7b27fa35组件/42b91010观察器；gkey/tkey×两G/T映射四轮/八端，785 TX提交/装载/退休/
+收集闭合，正式RX/消费0，804原生错误不命名MIC/CRC/flush。fault-exit-v1与资源静止
+通过，原正常control/map仍FAIL保留。最终池/借用0、credit2/native FREE2、parent gone、
+private cleared，RAM/AES真实kernel各8、消息56/node592/worker8/KDF8，ECC0未执行。
+有限Host最大3604/8192/overflow0，非完整上界。SOURCE_RUN故障路径未输出，实际源时长
+NOT_RECORDED；3000ms配置与45s观察都不是实测持续时长。没有校准E2E/长测/恢复通过。
+4SDK/17focused/1114工具分账；详secure-pcm-entry.txt和security-fault-hardware-20261115-r1。
+下一补有界故障时间出口及Host scratch/旧消息/代次屏障，再安全回连；guard保持。
+STOP/逐帧补零/发现历史/单向/实际更新AUTO/高stereo5ms低时延/安全/SLE/第三方/长测
+与未修订M0～M5不放宽，不改PCM载荷/缓存/r1/2ms/credit/时隙。
+
 2026-11-15 SLE Host/Controller ECC边界澄清（goal ACTIVE，scope16b2）
 本机SLE使用Host global key缓存、dhkey_check→smp_ecdh_dh_key_reserv→mp_*，与Controller
 144/129队列分开。扩展现有ABI提取器，4库SHA/102函数/7指定调用点及1109工具测试通过；

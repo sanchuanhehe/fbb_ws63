@@ -681,3 +681,78 @@ focused-r1.log和/tmp/ws63-security-fault-tools-r1.log（随本里程碑封存ar
 安全恢复guard与一次鉴权限制不解除：Host scratch内部、future来源/旧SMP/原生代次重用
 未全部证明。继续原安全/恢复、STOP/逐帧补零/发现历史/实际无线更新AUTO/高配置低时延/
 普通SLE/第三方/长测与未修订M0～M5；当前goal ACTIVE，不以该支线代替工程交付。
+
+2026-11-15 当前child-only错误密钥四组合实板（负例退休，不是正常PCM验收）
+源码：7b27fa357e7110fd887a1010f9c2d6e9bd4c0e38（组件与2eb53b6d一致）；观察器42b91010。
+工作流文件独立提交9f4f6cda，无固件变化。固件只增加现有--pcm-wrong-key-role 0/1；
+320B/10ms/duplex/encrypted、ready-gate、parent fresh pair、3000ms配置及所有缓存/r1/
+2ms/credit/时隙与前轮正常对照相同。实际只翻选中child角色密钥一位，parent不改。
+四个SDK均成功（build-only记录security-fault-builds-20261115-r1）；17focused/1114工具
+测试是42b91010软件结果，未新增C修改，所以未重复主机协议模型；不能将其算硬件。
+
+证据根：artifacts/ws63-audio/security-fault-hardware-20261115-r1/summary.json，3286项SHA
+index.json = 294ab115997d7ef791bb61e4dfab9a786c4ca5a3f690fc7ab19b8d6bbfd8f4ef。
+原始目录命名control-security-fault-{gkey,tkey}-g{301,305}-20261115-r1；每轮保存
+campaign/UART/reset日志、原control-result、fault-exit-independent-r1、fault-retirement-
+review-r1、未改判据的map-independent-r1、两个driver及单独receipt；flash-*保存实际
+烧录/复位回执。index包含四候选固件、map/ELF、源码快照、构建日志及独立校验。
+
+错误角色 | G/T板号 | TX programmed G/T | RX错误描述符G/T | Host有限峰值G/T
+gkey | 23121301/23121305 | 99/98 | 105/99 | 3432/3432 B
+gkey | 23121305/23121301 | 98/98 | 103/98 | 3432/3432 B
+tkey | 23121301/23121305 | 98/98 | 100/98 | 3432/3432 B
+tkey | 23121305/23121301 | 98/98 | 98/103 | 3432/3604 B
+
+八端均：显式注入身份吻合、parent正常鉴权/protection=0xf00、实际TX>0/native错误>0，
+正式received/bad/duplicate/consumed0，native载荷queued/delivered0；fault-exit-v1通过，
+正常exit及原始control-result均FAIL。不能将这份负例判据写成PCM成功/M4通过。
+785 submitted=programmed=returned=collected，最终native FREE2、credit2、TXPD/buffer/
+RX/public池/借用0；SERVICE_CHANNEL_FAULT_RETIRED→FAULT_CONTROL_RETIRED→REARM_POOLS
+→REARM_RETIRED顺序有效，parent_alive0，端点parked且故障保留，private-copy cleared1。
+原始END/STATS在故障摘要捕获时仍有tx_used1/credit1、部分完成未通知；最终安全状态
+以其后的REARM_POOLS/REARM_RETIRED及原生ledger为准。不能混同快照时刻、删掉早期
+快照或把END的tx_error直接解释为空口失败。安全退休/credit不证明对端收到。
+
+复用原observe(data)独立核查实际资源：RAM kernel0=8、AES kernel0=8、消息真实kernel
+free56、HCI原生node free592、worker delete/free8、匹配父KDF admit/callback各8；
+pending/fault计数静止，parent auth保留负fault和notification_error0。Controller ECC
+真实绑定8次但submissions/done0，全NOT_EXERCISED；不是ECC算法/144及129真实释放证明。
+Host栈有限峰值3604/8192，overflow0（其余七端3432），低于本轮工程7KiB门槛；不是
+全部异常、安全、加密路径上界，也不消除之前4004/3812波动。无APP异常/SP error。
+
+804是错误描述符数，不是785个SDU逐包对应；不命名CRC/MIC/flush，也不据此证明重放
+或隔离MIC破坏。所有正常map观察器保持FAIL/UNKNOWN：首事件身份/live map与plan对比
+各轮为true，个体readback和span检查true、没有观察到跨map边界，首8记录存在且overflow0，
+但fault终态/非正常退休及缺少正常RELEASE后的冷报告使完整观测未通过；不得据局部
+字段将其改为正常建链通过，或把本轮所有RX错误唯一归因于密钥。
+
+实际源时长缺口：3000ms只是配置，45s是观察窗口。故障约在99次提交附近发生，但
+本轮SOURCE_RUN/CYCLE_SOURCE没有输出；RETIRED_REPORT_CAPTURE stored1/held1/dropped0
+仅证明本地留了值副本，不证明冷报告已发出。当前reports_flush拒绝fault且此guard构建
+不会进入后续正常会话，因此不能从现有UART恢复准确首/末生成时刻。本轮实际连续源
+时长标为NOT_RECORDED，不把次数×10ms或观察时间作为测得时长；后续补有界故障元数据
+出口，保留这些原始缺口。没有校准E2E、持续PCM交付率或长测声明。
+
+重现（会烧录/复位的入口单独列出；只对既有授权301/305）：
+  python3 tools/ws63_audio/build_audio.py NEW --control-node 1 --service-db --service-properties --service-config --service-channel --pcm-session --startup-policy ready-gate --iob-open-lead-events 20 --parent-timeout-ms 5000 --pcm-secure --parent-fresh-pair --pcm-layout-capture --pcm-tx-align4 --pcm-duration-ms 3000 --pcm-wrong-key-role 0
+  node2使用--control-node 2；T侧故障将两份build的--pcm-wrong-key-role改1，其余不变。
+  /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/iso_probe/serial_flash.py SERIAL BUILD NEW_FLASH_DIR --entry ws63-audio --baud 460800
+  /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/control_campaign.py NEW_CAPTURE --node1-build G_BUILD --node2-build T_BUILD --client-serial G_SERIAL --seconds 45 --full-window
+只读复核：
+  python3 tools/ws63_audio/secure_pcm_evidence.py RUN/SERIAL.uart.bin --role ROLE --target-role TARGET --fault-exit --campaign RUN/campaign.json
+  python3 tools/ws63_audio/channel_map_evidence.py RUN
+  PYTHONPATH=tools/ws63_audio python3 -c 'from verify_evidence import verify; print(verify("artifacts/ws63-audio/security-fault-hardware-20261115-r1/index.json","index"))'
+实板编排/进一步同一记录的typed原语、编译见证和静止核查由上述证据目录driver.py、
+ws63-security-fault-hardware.py、ws63-security-fault-review.py精确保留；实验/tmp副本不入Git。
+
+四个signed image SHA256（固件文件/manifest在build-security-fault-*目录）：
+build-security-fault-gkey-node1-20261115-r1 1eae9374c062f84fab583b484b83e8682ea993e1202963da3dc56507f43a842e
+build-security-fault-gkey-node2-20261115-r1 0ec5791ba35cb15642cf6091515dd648070fa6c6e1abb780a4dc08f1dec0e67c
+build-security-fault-tkey-node1-20261115-r1 7c9a6cb0ae432a5805df3100a99ae60c5125d36a6b97159f61b551311561dfc7
+build-security-fault-tkey-node2-20261115-r1 2d04bd3c943553d25222418e05ab173ff9b956f7ccee2717c4a0ddf5354c115c
+
+下一步：补fault路径的有限源时间/报告可用性，再继续Host mp_* scratch/旧SMP/future
+来源/原生代次屏障与正常协议安全回连；一次鉴权guard不解除，不把Controller队列填
+计数作为长期阻塞。STOP正常DRAIN与即时取消、逐帧补零、发现/历史设备、单向组合、
+实际参数安装/读回AUTO、高stereo5ms低时延、安全负面/恢复、普通SLE/第三方/长测和
+未修订M0～M5全部保持未完成。四轮最终设备停在故障parked，并未自动恢复或播放。
