@@ -1,3 +1,11 @@
+2026-11-15 SLE Host/Controller ECC边界澄清（goal ACTIVE，scope16b2）
+本机SLE使用Host global key缓存、dhkey_check→smp_ecdh_dh_key_reserv→mp_*，与Controller
+144/129队列分开。扩展现有ABI提取器，4库SHA/102函数/7指定调用点及1109工具测试通过；
+静态参考而非算法/内核free/硬件通过，Controller0不解释成SLE没有ECDH，不硬调填计数。
+保留Controller门禁，但不把填该队列作为所有SLE协议工作长期前置；Host mp_*内部释放/
+旧SMP/代次重用仍需闭合，安全回连guard不解除。下一当前child-only错误密钥与故障退休
+回归，再继续原协议/AUTO/高目标/发现历史/恢复/M0～M5。详sle-host-crypto-reference.md。
+
 2026-11-15 2eb53b6d ECC边界两角色实板接续（goal ACTIVE，scope16b2）
 四端ECC真实init/bind各1，共4574空快照；submissions/done0、全部NOT_EXERCISED，非空
 callback借用/144与129实际kernel/算法仍未实板，不开放安全恢复或旧代次重用。

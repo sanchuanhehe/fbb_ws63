@@ -160,3 +160,10 @@ verified0，未执行外部LA校准E2E、1h/24h、1000启停/100恢复、完整�
 
 阶段水位草稿纠正：初稿误沿用旧轮phase1的3076，本轮独立所选UART实际为2664，提交前
 已按stack-phase-appendix修正文字；原草稿生成器封存在附录，纠正记录另存，不改原数据。
+
+## SLE Host边界澄清
+
+已沿本机调用点确认SLE generate_pub_pri_keys使用Host缓存，dhkey_check调用Host
+smp_ecdh_dh_key_reserv/mp_*。详sle-host-crypto-reference.md及102函数/7项静态复核。
+Controller144/129计数0不代表SLE未执行ECDH；不得硬调Controller填计数，也不作为
+所有SLE工作长期前置。原ECC NOT_EXERCISED、Host内部释放/旧代次未证及恢复guard保持。

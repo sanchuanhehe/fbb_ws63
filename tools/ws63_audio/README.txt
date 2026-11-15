@@ -5949,3 +5949,12 @@ ecc_boundary_evidence.py CAPTURE_DIRECTORY
   No device/flash/reset. Test_ecc_boundary has33 native model scenarios, three
   AES lifecycle debt models; test_ecc_boundary_evidence tests strict evidence.
   ABI/scope/current limits: docs/ws63_audio/controller-ecc-boundary.md.
+
+SLE Host crypto reference (read-only extension to audit_service_abi --security)
+  Same Python3/bundled-binutils extraction, now also pins libbt_host.a and
+  extracts Host ECDH reserve/cache functions with the existing GLE/common/
+  Controller references. Fresh artifacts/NAME records exact function owners,
+  relocations, hashes and argv. No device, flash/reset or runtime key access.
+  Controller144/129 zero counts do not measure SLE Host ECDH. Neither static
+  call sites nor void mp_var_free return prove algorithm/kernel/recovery.
+  Interpretation/evidence: docs/ws63_audio/sle-host-crypto-reference.md.

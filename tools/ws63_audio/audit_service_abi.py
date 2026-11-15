@@ -96,7 +96,14 @@ SECURITY_FUNCTIONS = (
     'gle_sm_timer_link_restart','gle_sm_timer_repeated_attempts','gle_sm_timer_rtx',
     'gle_dm_secu_link_remove_node','gle_dm_secu_link_add_tail','gle_dm_secu_link_remove_all',
     'gle_sm_done','gle_sm_cleanup',
-    'gle_sm_link_key_generate',
+    'gle_sm_link_key_generate','gle_sm_generate_pub_pri_keys','gle_sm_dhkey_check','gle_sm_dhkey_confirm_code_key_generate',
+)
+BT_HOST_LIB = ROOT/'src/protocol/bt/host/bt/ws63-liteos-app/libbt_host.a'
+BT_HOST_PIN = 'a3d5ae2b862c35a86c9e66d61ee1637fa2be816688ac0b6a4d9e11946e52ec30'
+SECURITY_BT_FUNCTIONS = (
+    'smp_ecdh_public_key_reserv','smp_ecdh_dh_key_reserv',
+    'smp_ecdh_global_public_key_calc','smp_ecdh_ecc_calc_check',
+    'smp_ecdh_get_global_private_key','smp_ecdh_get_global_public_key',
 )
 SECURITY_COMMON = LIFECYCLE_COMMON + (
     'bt_sync_smp_keys_from_global_to_file',
@@ -210,6 +217,8 @@ def main():
         raise RuntimeError('Common FSM ABI changed; re-audit queue ownership')
     if need_controller and hashlib.sha256(LIB.read_bytes()).hexdigest() != PIN:
         raise RuntimeError('Controller transport ABI changed; re-audit receive provenance')
+    if args.security and hashlib.sha256(BT_HOST_LIB.read_bytes()).hexdigest() != BT_HOST_PIN:
+        raise RuntimeError('Shared Host SMP ABI changed; do not substitute Controller ECC evidence')
     out = ROOT/'artifacts/ws63-audio'/args.name
     out.mkdir(parents=True, exist_ok=False)
     (out/'driver.py').write_bytes(Path(__file__).read_bytes())
@@ -233,6 +242,10 @@ def main():
         controller_symbols = run('nm', '-A', LIB).decode()
         (out/'controller-symbols.txt').write_text(controller_symbols)
         libraries.append((LIB, controller_symbols, PARAMETER_CONTROLLER if args.parameters else SECURITY_HCI_CONTROLLER if args.security_hci else SECURITY_CONTROLLER if args.security else RECONNECT_CONTROLLER))
+    if args.security:
+        bt_symbols=run('nm','-A',BT_HOST_LIB).decode()
+        (out/'bt-host-symbols.txt').write_text(bt_symbols)
+        libraries.append((BT_HOST_LIB,bt_symbols,SECURITY_BT_FUNCTIONS))
     for library, listing, names in libraries:
         for function in names:
             owners = re.findall(r'^[^\n]*\.a:([^:]+):[0-9a-f]+ [Tt] '+re.escape(function)+r'$', listing, re.M)
@@ -259,6 +272,7 @@ def main():
         'host_path':str(HOST_LIB), 'commands':commands,
         'common_library':{'path':str(COMMON_LIB),'sha256':COMMON_PIN} if need_common else None,
         'controller_library':{'path':str(LIB),'sha256':PIN} if need_controller else None,
+        'bt_host_library':{'path':str(BT_HOST_LIB),'sha256':BT_HOST_PIN} if args.security else None,
         'objects':{f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in out.glob('*.obj')},
         'relocations':{f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in out.glob('*.relocations.txt')},
         'scope':'static original native ABI evidence only; no service discovery or method/event RF pass',
