@@ -2027,3 +2027,9 @@ message (21B native allocation) remain, no extra pool/credit or steady heap
 allocation. Different publication order does not prove global dynamic peak
 or concurrent lifetime safety. Evidence stack-crypto-publish-20261115-r2;
 548/549 models and3SDKs, no new hardware watermark/long-run budget yet.
+
+2c2c86c3 hardware normal two-role finite Host peak3432/8192B,overflow0,
+source~3s. This excludes the first failed pre-auth attempt's missing retirement
+and is not a full secure/error/IRQ/ROM bound. First failure is retained, not a
+successful recovery or heap plateau proof. No hardware allocation-failure or
+active-engine cancellation coverage added; see crypto-publish-hardware summary.

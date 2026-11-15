@@ -1231,3 +1231,9 @@ M0～M5不缩减。证据hci-node-recycle-hardware-20261115-r1，不新增Hi3322
 | 2026-11-15 evidence → WS63 repair | Implementation | Verification / remaining boundary |
 | --- | --- | --- |
 | Hi3322 resource/result separation remains reference. WS63 ROM AES already allocates message before publishing; WS63 RAM hash original order can free a linked object on message allocation failure | AUTH-only ws63_native_crypto_publish.c preserves native80B/1B/tag/callback, obtains message before list publication; weak pinned alias covers both original callers | Minimal old-order red plus actual-source failure model548/549,1001 tool tests,3SDKs; default strict image equivalence. No native-binary/hardware OOM, cancel/engine/future fence, secure recovery or Hi3322 hardware claim |
+
+2c2c86c3 WS63 publication repair hardware follow-up:3 attempts, one pre-auth
+parent failure with G retirementUNKNOWN, explicit physical-reset retry and two
+completed role trials.1204 formal/consume,21 tails and302 HCI node frees;
+original FAILs retained. This does not prove actual RAM/OOM/cancel/engine/future
+retirement or add Hi3322 hardware evidence. See child-crypto-observation.txt.

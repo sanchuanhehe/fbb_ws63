@@ -400,3 +400,72 @@ stack evidence. release-binding subsequently binds implementation commit.
 Candidate not yet flashed; normal320B roles next. Cancel, active engine,
 post-callback owner-message retirement, old-tag reuse and future producer
 closure remain required; one-attempt/secure+recovery prohibition is intact.
+
+2026-11-15 publication-order candidate:3 actual hardware attempts
+---------------------------------------------------------------
+Firmware source2c2c86c399d957a0fbd0323dafa48bf51c98bc50, exact software capsule2890SHA. Build secure320
+node1 sign e23a2f9f2eb3ac308b99ea9988a5f352b8ba5c062e51bfe94c1813d2e98afd00
+node2 sign d3f6c12ae8e1418affc72f599da589b4bc3ba20f325861cda42a9801f6889fb4.
+
+Keep ALL attempts:
+1. control-crypto-publish-g301-20261115-r1 FAILED before parent authentication/
+   PCM. G callback conn65535/disconnected/reason0 and prehost_parent_down
+   stage4; T connected then SSAP info status2/disconnect reason28/stage5.
+   T PARTIAL_CONTROL_RETIRED acquired0; G has NO full retirement record, so
+   G is UNKNOWN, not quiet. No PCM source/callback result. Cause of parent
+   establishment failure unknown, not attributed to new hash source by phase
+   correlation. No actual invocation counter proves that source was unused.
+2. Same exact candidate/config G301 repeated once asr2 using explicit physical
+   reset (verified flash/reset and held-reset/unique-boot), NOT software recovery.
+   Prior boundary_safe=false remains; driver explicitly records unknown prior
+   retirement and experimental physical reset requirement. Normal gates pass.
+3. Only afterr2 normal resources retired: G305/T301 r1 role swap. Normal gates
+   pass. Each45s observation, one intended3s stream per end. All three original
+   control-result FAILs remain, candidate_all_attempts_pass=false. Never rename
+   this3-attempt result a wholly passing hardware candidate or100 recovery proof.
+
+The two completed PCM trials have1204 formal task callbacks=1204 digital sink
+consumes,21 eligible tail frames drained, cancellation/expiry0. Content errors,
+duplicates, ISR application calls, zero-fill and raw native RX errors0 in these
+two trials. No causal performance improvement follows from a finite comparison.
+TX1213 safe retirements are all UNCONFIRMED, not air ACKs. RX custody1213 offered
+=freed=5 STOP-blocked+1208 copied/returned;1208=4 service-stopped+1204 formal.
+Counter closure is not per-frame/air-result proof. Final public/native pools,
+borrows0, native TX FREE2 and queued/inflight/done0. Strict map/native event/
+retirement, normal fresh-parent/child and HCI/node ownership observations pass.
+Selected HCI nodes302 actual native frees, allocation_failed/pending/fault0;
+events302 executed, class/node peak2 not shared metadata peak. START2/REPLY2/
+QUERY4 and timers normal; NEGATIVE/natural timeout remain unexercised.
+
+Actual same-board source first→last / first→closed, us:
+ G3012989861/2999713;T3053059673/3068244;
+ G3052989566/2999475;T3013049648/3058330.
+Host finite peak3432/8192B, overflow0. LOCAL clock and no external calibration:
+no E2E30ms/old100ms,99.9%,1h/24h or dynamic/security/SLE acceptance. Normal
+operation does not exercise message-allocation failure, prove the new RAM
+branch was used, prove ROM AES cancellation, or establish a future-producer
+fence. Secure recovery and one-attempt guard unchanged. No hardware OOM test.
+
+Failure follow-up (read-only hypothesis, NOT a completed cause attribution):
+If a peer never obtained CONNECTED, properties remains inactive with an older
+(or zero) generation. Its disconnect is correctly rejected as STALE, while
+retire_unbound still insists on matching current cache generation/conn. That
+can prevent a never-acquired attempt from ever retiring. This is a concrete
+missing model/semantic branch to test next; no actual per-stage return code
+was retained in the G failure, and earlier queue/peer fences may also block.
+Do not delete those fences or invent CONNECTED/cache state to make it retire.
+Do not turn the first failure into a successful software-recovery result.
+
+Evidence:crypto-publish-hardware-20261115-r1/index.json259SHA includes failed
+r1 and both PCM trials, flash/reset arguments, source/firmware hashes, all raw
+UART and independent outputs. summary explicitly has3 attempts,2 completed
+PCM trials and failed_trials; appendix9 adds FREE2 and committed docs snapshot.
+Software548/549 ASan+UBSan,1001 tools and3SDKs are separate. Full M0-M5,
+scope16b2/high-stereo5ms/low-latency/AUTO/discovery/history/one-way/security/
+SLE/third-party/long-run requirements remain incomplete. No new Hi3322 result.
+
+Read-only reproduction:
+ python3 tools/ws63_audio/hci_event_evidence.py artifacts/ws63-audio/control-crypto-publish-g301-20261115-r2
+ python3 tools/ws63_audio/hci_event_evidence.py artifacts/ws63-audio/control-crypto-publish-g305-20261115-r1
+ python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/crypto-publish-hardware-20261115-r1/index.json
+These exits concern normal selected ownership only, never overall acceptance.

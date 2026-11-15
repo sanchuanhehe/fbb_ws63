@@ -1,4 +1,17 @@
-2026-11-15 Controller RAM派生任务发布顺序修复（goal ACTIVE，软件候选）
+2026-11-15 Controller发布顺序修复硬件接续（goal ACTIVE，非整体验收）
+2c2c86c3候选共3次尝试：首轮G301在鉴权/PCM前父连接失败，T partial退休acquired0，
+G退休缺证据UNKNOWN，原FAIL保留；明确物理复位后同配置G301重试及G305角色交换
+正常资源专项通过，不能计为软件恢复或只挑两轮宣称候选全通过。
+两个PCM轮正式1204=消费1204，21尾帧全DRAIN，内容/重复/补零/原生RX错误/ISR0；
+TX1213安全退休全UNCONFIRMED，302选定HCI node真实free返回、pending/fault0，池/
+borrow0、native TX FREE2。源约3s、45s仅观察窗，无校准E2E/99.9%/长测结论。
+259硬件SHA与9项附录、2890软件SHA及548/549模型/1001工具/3SDK分账，详
+child-crypto-observation.txt。新RAM函数实际分支/OOM、并发cancel/engine、future
+producer仍未实板证明；secure recovery继续禁止。下一补never-CONNECTED失败退休
+模型/原因观测与Controller全生命周期；scope16b2、高stereo5ms/低时延AUTO及未修订
+M0～M5全保留，首轮建链失败不归因于已修复的队列分配顺序。
+
+2026-11-15 Controller发布顺序软件阶段快照（历史保留）
 接续a7bb静态证据，在认证构建替换原RAM hash提交：同80B任务及1B消息，先取得
 消息再入原队列，失败仅free私有对象。原tag/callback/字节布局/算法不变，不加池/
 credit/队列，原库和ROM不改。原顺序的最小转录模型触发linked-free断言；新生产C

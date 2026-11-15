@@ -889,3 +889,20 @@ OOM execution. Default flash+strict ELF equivalence passes; finite/static
 budget excludes full native/heap/IRQ/ROM. See child-crypto-observation.txt and
 crypto-publish-software-20261115-r1. Full Controller lifecycle/future fence
 and secure recovery remain open; normal1459 results and original FAILs kept.
+
+2026-11-15 2c2c86c3 hardware,3 attempts retained
+--------------------------------------------
+Two completed normal fresh-auth secure320 roles:1204 formal=consume,21 tails
+DRAIN, content/duplicate/zero/raw-native-error/ISR0; TX1213 all safe retired
+UNCONFIRMED.302 selected native node frees, pending/fault0; pools/borrow0 and
+native FREE2. Actual source~3s,45s only capture, no calibrated E2E/quality/long
+run. First G301r1 failed pre-auth parent establishment, G partial retirement
+UNKNOWN; T acquired0 partial retirement observed. Explicit physical-reset
+same-role retryr2 then safe role swap do NOT convert failure into software
+recovery. All original control FAILs and first failure retained, candidate
+all-attempts passfalse. Raw259SHA+9appendix, software2890SHA and548/549/1001/
+3SDK split in child-crypto-observation.txt. Actual RAM branch/OOM/cancel/engine/
+Controller future messages remain unproved; secure recovery stays forbidden.
+Next add never-CONNECTED failure retirement model and bounded blocker evidence,
+then continue full Controller service/task/message/generation ownership. No
+cache/r1/2ms/credit/radio change or expansion of high-stereo/AUTO capability.
