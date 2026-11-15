@@ -22,6 +22,7 @@
 #include "ws63_native_crypto_tasks.h"
 #include "ws63_native_aes_quiet.h"
 #include "ws63_native_aes_tasks.h"
+#include "ws63_native_crypto_messages.h"
 #include "ws63_native_security_queue.h"
 #include "ws63_native_sm_timer.h"
 static ws63_parent_auth parent_auth;
@@ -649,7 +650,7 @@ static __attribute__((noinline)) void auth_budget_report(void)
     }
 }
 #endif
-static audio_result parent_auth_retired(void)
+static __attribute__((noinline,noclone)) audio_result parent_auth_retired(void)
 {
     if(parent_auth.state==WS63_AUTH_IDLE)return AUDIO_OK;
     audio_result r=ws63_parent_auth_retire(&parent_auth);
@@ -689,6 +690,11 @@ static audio_result parent_auth_retired(void)
             parent_auth.generation,at.requested,at.allocated,at.allocation_failed,at.published,at.completed,at.cancelled,
             at.abandoned,at.freed,at.pending,at.producing,at.high,at.callbacks,at.irq_calls,at.empty_irqs,
             at.cancel_requests,at.deferred,at.init_calls,at.binds,at.resets,at.deinits,at.rejected,at.faults,at.serial,at.bound,at.owner_tid);
+        static ws63_native_crypto_messages_stats cm;ws63_native_crypto_messages_get_stats(&cm);
+        osal_printk("[AUDIOCTRL] SECURITY_CRYPTO_MESSAGES_RETIRED version=1 generation=%u enrolled=%u redispatched=%u handlers=%u exceptions=%u framework_free=%u freed=%u retained=%u free_failed=%u rejected=%u faults=%u pending=%u high=%u serial=%u dispatch_calls=%u dispatching=%u freeing=%u queue=%u selected=%u scans=%u scan_incomplete=%u last_free=%u owner=%ld capacity=20 scope=boot-native-dispatch-and-kernel-free-not-future-fence irq=0\r\n",
+            parent_auth.generation,cm.enrolled,cm.redispatched,cm.handlers,cm.exceptions,cm.framework_free,cm.freed,
+            cm.retained,cm.free_failed,cm.rejected,cm.faults,cm.pending,cm.high,cm.serial,cm.dispatch_calls,
+            cm.dispatching,cm.freeing,cm.queue_count,cm.queue_selected,cm.scans,cm.scan_incomplete,cm.last_free,cm.owner_tid);
         static ws63_native_aes_quiet_stats aes;ws63_native_aes_quiet_get_stats(&aes);
         osal_printk("[AUDIOCTRL] SECURITY_AES_NATIVE_SNAPSHOT version=2 generation=%u checks=%u quiet=%u busy=%u invalid=%u uninitialized=%u context_errors=%u faults=%u max_queued=%u queue=%u state=%u callback_bound=%u table_bound=%u scope=queue-state-and-tasks-not-engine-or-message-fence irq=0\r\n",
             parent_auth.generation,aes.checks,aes.quiet,aes.busy,aes.invalid,aes.uninitialized,aes.context_errors,

@@ -312,7 +312,7 @@ def linked_worker_ownership(assembly,symbols):
     def scheduler_edge(name,address,target):
         return (edge(destroy,name) or edge(destroy,'__wrap_'+name) and
             trampoline('__wrap_'+name,address,name)) and edge(f.code(name),target)
-    deleted=site(destroy,'LOS_TaskDelete');freed=site(destroy,'LOS_MemFree')
+    deleted=site(destroy,'LOS_TaskDelete');freed=site(destroy,'__wrap_LOS_MemFree' if any(n=='__wrap_LOS_MemFree' for _,_,n in f.symbols) else 'LOS_MemFree')
     backing=re.findall(r'^[0-9a-f]+ ([0-9a-f]+) [Bb] g_taskCBArray$',symbols,re.M)
     checks=dict(
         strong_create_destroy=all(bool(re.search(r'^[0-9a-f]+ [0-9a-f]+ T '+n+r'$',symbols,re.M))
@@ -521,14 +521,14 @@ def _aes_message_one(body):
     return False
 
 
-def linked_aes_tasks(assembly,symbols):
+def linked_aes_tasks(assembly,symbols,*,message_custody=False):
     f=Functions(assembly,symbols);code=f.code
     ctor=code('ws63_native_aes_submit');irq=code('ws63_native_aes_irq');proxy=code('ws63_native_aes_callback_proxy')
     init=code('__wrap_encrypt_init');cancel=code('ws63_native_aes_tasks_cancel')
     free=code('aes_task_free',part=True)
     def sites(body,name):return [a for a,o,v in body if edge([(a,o,v)],name)]
     calls=sites(irq,'encrypt_done_aes');retire=sites(irq,'aes_retired')
-    thread=code('bt_thread_handle');boot=sites(thread,'bt_init');dispatch=sites(thread,'fsm_common_msg_process')
+    thread=code('bt_thread_handle');boot=sites(thread,'bt_init');dispatch=sites(thread,'__wrap_fsm_common_msg_process' if message_custody else 'fsm_common_msg_process')
     checks=dict(
         strong_source_entries=all(bool(re.search(r'^[0-9a-f]+ [0-9a-f]+ T '+n+r'$',symbols,re.M)) for n in
             ('__wrap_encrypt_init','__wrap_encrypt_reset','__wrap_encrypt_deinit','ws63_native_aes_submit',
@@ -598,7 +598,7 @@ def audit(out,rom,elf):
     linked_custody=linked_retirement(linked,symbols)
     tasks=linked_task_ownership(linked,symbols) if task_custody else None
     aes=linked_aes_quiet(linked,symbols) if aes_gate else None
-    owned=linked_aes_tasks(linked,symbols) if aes_owned else None
+    owned=linked_aes_tasks(linked,symbols,message_custody=bool(re.search(r'^[0-9a-f]+ [0-9a-f]+ T __wrap_fsm_common_msg_process$',symbols,re.M))) if aes_owned else None
     table=dispatch_table(elf.read_bytes(),symbols);(out/'derive-table.bin').write_bytes(bytes.fromhex(table['bytes']))
     (out/'driver.py').write_bytes(Path(__file__).read_bytes())
     result=dict(scope='pinned static KDF/task/message custody boundaries only; not producer fencing or hardware acceptance',

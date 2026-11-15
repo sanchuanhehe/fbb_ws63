@@ -241,6 +241,10 @@ def campaign_profile(expected,peer_reset=False):
     if (len(aes_tasks)!=2 or any(type(v) is not int or v not in (0,1) for v in aes_tasks) or
         len(set(aes_tasks))!=1 or (aes_tasks[0]==1)!=(aes==[2,2])):
         raise ValueError('native AES task custody requires paired snapshot2')
+    crypto_messages=[b.get('crypto_message_custody_version',0) for b in expected.values()]
+    if (len(crypto_messages)!=2 or any(type(v) is not int or v not in (0,1) for v in crypto_messages) or
+        len(set(crypto_messages))!=1 or crypto_messages[0] and aes_tasks!=[1,1]):
+        raise ValueError('Controller message custody requires paired AES64 task ownership')
     empty_update=[b.get('iob_update_empty_phase_version',0) for b in expected.values()]
     if (len(empty_update)!=2 or any(type(v) is not int or v not in (0,1) for v in empty_update) or
         len(set(empty_update))!=1 or empty_update[0] and (peer_reset or not all(

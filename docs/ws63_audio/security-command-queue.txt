@@ -982,3 +982,7 @@ secure recovery与单次鉴权保护不解除。正式1181=消费、18尾帧DRAI
 Controller dts_free可经14cec8/osal_kfree到LOS_MemFree，尚未改该层；下步核对消息头/
 DTS前缀、转发保留、真实内核free结果及token，不能用callback返回替代。
 详controller-aes-boundary.md、aes-tasks-hardware-20261115-r1；未修订M0～M5保持ACTIVE。
+
+2026-11-15 消息层接续：见controller-message-custody.md。AES/RAM任务完成之后的
+owner/self消息现在按原生派发及真实内核free对账；并非future producer或旧代次屏障。
+673/674模型、1074工具、3SDK及静态见证通过，当前新候选尚未实板；原FAIL和goal未完成。

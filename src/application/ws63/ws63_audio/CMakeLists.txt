@@ -2874,6 +2874,23 @@ if(AUDIO_SANITIZERS)
 endif()
 add_test(NAME controller_hash_publication_before_native_ownership COMMAND test_crypto_publish)
 
+add_executable(test_crypto_messages tests/test_crypto_messages.c platform/ws63_native_crypto_messages.c)
+target_compile_definitions(test_crypto_messages PRIVATE WS63_AUDIO_NATIVE_TEST=1)
+target_include_directories(test_crypto_messages PRIVATE include platform tests/native_stubs)
+target_compile_options(test_crypto_messages PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_crypto_messages PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_crypto_messages PRIVATE -fsanitize=address,undefined)
+endif()
+foreach(message_case normal unselected queued-before-dispatch noncrypto-queue-is-not-future-fence
+        null-handler result-one result-two exception-retain free-in-handler-one free-in-handler-two
+        double-free-result-zero freed-negative-result freed-exception-result negative-exception unknown-result-exception missing-table-exception
+        retained-forward address-handoff kernel-free-failure capacity wrong-owner isr-dispatch
+        reentrant-dispatch isr-query allocator-mode-changed wrong-free-pool allocator-query-sticky
+        debug-prefix queue-count-mismatch queue-tail-mismatch queue-cycle unrelated-kernel-result)
+    add_test(NAME controller_crypto_message_${message_case} COMMAND test_crypto_messages ${message_case})
+endforeach()
+
 add_executable(test_aes_tasks tests/test_aes_tasks.c platform/ws63_native_aes_tasks.c
     platform/ws63_native_aes_quiet.c platform/ws63_native_crypto_tasks.c platform/ws63_native_crypto_publish.c)
 target_compile_definitions(test_aes_tasks PRIVATE WS63_AUDIO_NATIVE_TEST=1 WS63_AUDIO_AES_TASK_CUSTODY=1)

@@ -5877,3 +5877,22 @@ Tests: test_aes_tasks composes actual RAM/AES/queue production C with native
 heap/IRQ/FSM models; test_aes_tasks_link tests compiled witnesses/versions.
 Use existing host/unittest/audit commands. Details and open boundaries:
  docs/ws63_audio/controller-aes-boundary.md (AES64 task section).
+
+Controller crypto messages (AUTH-only; no future/recovery claim)
+Production ws63_native_crypto_messages follows native FIFO and callback results;
+20 metadata tickets are not a message/PCM pool. LOS_MemFree interception keeps
+actual return status and address handoff; uncertain/failed objects are quarantined.
+audit_crypto_messages.py NAME --rom PINNED_ROM --elf CANDIDATE_ELF
+  Python3 + bundled RISC-V objdump/nm; reads pinned library/ROM/OSAL/kernel source
+  and ELF; writes a fresh artifacts/ws63-audio/NAME with commands, bounded ROM,
+  exact FUNC witnesses, source hashes and static result. Does not flash/reset or
+  change devices. Use build_audio.py's normal AUTH configuration, not an alternate
+  build entry. Default non-AUTH image remains unchanged. Tests: test_crypto_messages
+  (production C + native models), test_crypto_messages_link, test_crypto_message_evidence.
+crypto_message_evidence.py CAPTURE_DIRECTORY
+  Read-only Python3, reuses verified build/HCI/worker campaign and boot selection;
+  requires typed message1,14 compiled witnesses, one complete post-retirement row
+  per board. Outputs JSON to stdout; no flash/reset/device mutation. Empty lifecycle
+  is NOT_EXERCISED, failure is nonzero exit. Reports boot custody, NOT per-message
+  parent identity, future-source closure, encryption correctness or secure recovery.
+  Firmware/raw UART/waves/output remain artifacts/, tool and tests stay in Git.

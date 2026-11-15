@@ -2098,3 +2098,11 @@ heap预算；无新任务/PCM池/credit。641/642模型、1059工具、3SDK及�
 源约3s，18尾帧DRAIN；19补零/15native错/4拒绝及原总FAIL保留。375B新增writable
 输入/OPEN2864/报告112的软件预算不变，641/642模型、1059工具、3SDK分账。
 见controller-aes-boundary.md及aes-tasks-hardware-20261115-r1，继续未完成全栈预算。
+
+2026-11-15 Controller message custody software: source6056 baseline, final candidate
+build-crypto-messages-secure320-node1-20261115-r4. Component allocated SRAM input
+111863 ->112273 (+410), writable111835 ->112245; cold report TCM+88, total selected
+writable input +498B, excludes alignment/kernel/vendor/heap/stacks/EM. Selected OPEN
+2864, parent_auth_retired112 unchanged; native dispatcher/enroll/deliver/free/gate
+entry32 each, retire0; NOT sum/peak/ROM/IRQ bound. Model673/674, tools1074,3SDK;
+no new hardware yet. Exact audit and failure corrections:controller-message-custody.md.

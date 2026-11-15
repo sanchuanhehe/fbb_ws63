@@ -137,3 +137,7 @@ RAM80和OS worker各4个正常生命周期，pending/fault0；302选定HCI内部
 后续接入线索已核对：ROM dts_free的底层路径经固定14cec8 `__wrap_osal_kfree` 到实际RAM `osal_kfree`；`src/kernel/osal/src/liteos/osal_addr.c` 的osal_kfree调用LOS_MemFree并丢弃返回值。为消息actual-free/失败追踪提供了比“回调返回”更强的候选接入点；当前尚未修改OSAL或内核，也未验证所有free分支。应继续核对20B消息头、可选DTS调试前缀、转发/保留分支、不可变token/同址复用和真实内核结果，不能猜偏移或把旁路观察写成所有权完成。
 
 安全恢复与单次鉴权保护仍保留。engine迟到IRQ/owner-self消息/未来producer/旧代次、STOP后续/补零根因、发现历史/单向、正常无线更新/AUTO、高stereo5ms/30ms、完整安全/SLE/第三方/长测及全部未修订M0～M5继续未完成。本轮不改PCM、r1、2ms、缓存、credit、无线参数或验收门槛。
+
+2026-11-15 消息层接续：见controller-message-custody.md。AES/RAM任务完成之后的
+owner/self消息现在按原生派发及真实内核free对账；并非future producer或旧代次屏障。
+673/674模型、1074工具、3SDK及静态见证通过，当前新候选尚未实板；原FAIL和goal未完成。
