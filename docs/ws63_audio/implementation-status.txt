@@ -1,3 +1,12 @@
+2026-11-16 GLE前置空间/IOB契约首个审计里程碑（goal ACTIVE，scope16b2）
+入口d986126eb；当前secure+layout显式align4与恢复保护保持。V2.2.0同步头bit0
+为周期0/非周期1，分段bits2:1，11位长度不含后续SDU序号/24bit微秒偏移；
+厂测P-2的00 02不是已鉴定同步头。工具对真实Controller新增15项构造见证，
+确认IOB直接EM偏移/L+MIC4，正常HCI与owned经同一构造器；尚未证明漏头或
+硬件头生成者。详tx-alignment-evidence.txt及tx-buffer-contract-20261116-r1。
+无生产代码/SDK构建/新硬件变化；真实C+原构造器组合、合法前置捕获和固定次数
+实板对照仍未完成，不借静态分析关闭M0～M5或改变原FAIL/高目标/安全恢复门禁。
+
 2026-11-16 04c12f470 Host MP回执两角色实板（goal ACTIVE，scope16b2）
 G301/T305与G305/T301、320B/10ms双向加密/正常fresh pair，两轮MP/资源/map/事件/尾帧
 独立门禁通过。四端MP各2、共8分配=真实LOS0=原生返回后退休，prefix0、fault/pending0；

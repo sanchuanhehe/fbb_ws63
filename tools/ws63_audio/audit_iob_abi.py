@@ -480,6 +480,63 @@ def initial_map_reference(out,rom):
       outputs={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in out.iterdir() if p.is_file()})
     (out/'result.json').write_text(json.dumps(result,indent=2)+'\n');print(out)
 
+def iob_tx_buffer_contract(fill, program, allocate, publish):
+    """Positive witnesses in Controller017a; NOT an RF/header-owner decoder.
+
+    Inputs are complete, separately extracted object sections. Offsets are
+    section-relative, never addresses borrowed from a reference-chip image.
+    A matching result does not authorize writing a header into EM headroom.
+    """
+    from stack_audit import instructions
+    def at(text, address, operation, operands):
+        return (address, operation, operands) in instructions(text)
+    def call(text, address, target):
+        return bool(re.search(r'^\s*'+format(address, 'x')+
+            r': R_RISCV_CALL\s+'+re.escape(target)+r'\s*$', text, re.M))
+    checks = {
+        'node_reference_copied_without_rewind_or_shift': all(at(fill, *x) for x in (
+            (0x36, 'lw', 'a5,24(s1)'), (0x38, 'lhu', 'a5,4(a5)'),
+            (0x3a, 'sh', 'a5,4(s0)'))),
+        'payload_length_from_aux4': at(fill, 0x3c, 'lhu', 's2,4(s1)'),
+        'mic_query_then_add4': call(fill, 0x48, 'encrypt_is_tx_mic_en') and
+            at(fill, 0x54, 'addi', 's2,s2,4'),
+        'descriptor_length_is_11bit': at(fill, 0x60, 'andi', 's2,s2,2047') and
+            at(fill, 0x74, 'sh', 's2,24(s0)'),
+        'flush_low16_is_separate_from_payload': at(fill, 0x7c, 'lw', 'a5,8(s1)') and
+            at(fill, 0x84, 'sh', 'a5,22(s0)'),
+        'sed168_and_env264_select_pd18': at(fill, 0x86, 'lhu', 'a5,168(s4)') and
+            at(fill, 0x94, 'lbu', 'a4,264(s3)') and at(fill, 0xa2, 'sb', 'a5,18(s0)'),
+        'dataid_is_delegated': call(fill, 0xa8, 'evt_task_gle_iob_update_dataid'),
+        'hci_length22_reaches_allocator': at(program, 0x5c, 'lhu', 'a2,22(s1)') and
+            call(program, 0x62, 'evt_task_gle_iob_tx_node_alloc'),
+        'allocator_length_arg_reaches_aux4': at(allocate, 8, 'mv', 's2,a2') and
+            at(allocate, 0x2a, 'sh', 's2,4(a5)'),
+        'hci_buffer28_reaches_aux24': at(program, 0x70, 'lw', 'a5,28(s1)') and
+            at(program, 0x78, 'sw', 'a5,24(s0)'),
+        'hci_flags_are_copied_separately': at(program, 0x7a, 'lw', 'a5,20(s1)') and
+            at(program, 0x80, 'srli', 'a5,a5,0xb') and
+            at(program, 0x86, 'andi', 'a5,a5,6') and at(program, 0x8a, 'sb', 'a5,3(s0)'),
+        'hci_publish_then_wrapper_free': call(program, 0xc6, 'evt_task_gle_iob_prog_tx_node') and
+            call(program, 0xd0, 'dts_free'),
+        'native_publish_uses_same_constructor': call(publish, 0xa, 'evt_task_gle_iob_fill_txpd'),
+    }
+    # The exact store/call set narrows the claim to this function. Other
+    # producers, callees, SED interpretation and silicon framing remain open.
+    checks['fill_store_set_is_descriptor_and_stack_only'] = [
+        (a, op, arg) for a, op, arg in instructions(fill) if op in ('sb', 'sh', 'sw')
+    ] == [(0x34,'sh','a5,2(s0)'), (0x3a,'sh','a5,4(s0)'),
+          (0x46,'sw','a1,12(sp)'), (0x66,'sh','a5,2(s0)'),
+          (0x74,'sh','s2,24(s0)'), (0x7a,'sh','a5,26(s0)'),
+          (0x84,'sh','a5,22(s0)'), (0xa2,'sb','a5,18(s0)')]
+    checks['fill_call_set_is_mic_and_dataid_only'] = re.findall(
+        r'R_RISCV_CALL\s+(\S+)', fill) == ['encrypt_is_tx_mic_en', 'evt_task_gle_iob_update_dataid']
+    if not all(checks.values()):
+        raise ValueError('IOB TX buffer witness changed: '+repr(checks))
+    return dict(version=1, checks=checks, header_owner_proven=False,
+        physical_fetch_mechanism_proven=False, hardware_validation=False,
+        scope='Pinned software construction only; no standard header insertion, RF decode, or MIC/CRC hardware proof')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('name', help='new artifacts/ws63-audio subdirectory')
@@ -724,6 +781,10 @@ def main():
         'archive_external_start_callers': callers,
         'native_0x22_action_calls': setup_calls,
         'startup_consumers':startup_functions,
+        'tx_buffer_contract':iob_tx_buffer_contract(*(
+            (out/(fn+'.asm')).read_text() for fn in (
+                'evt_task_gle_iob_fill_txpd','evt_task_gle_iob_prog_hci_data',
+                'evt_task_gle_iob_tx_node_alloc','evt_task_gle_iob_prog_tx_node'))),
         'native_iob_states':original_states,'native_iob_state_events':original_events,
         'tx_findings':{
             'scope':'manual pinned ABI interpretation, not peer delivery or standard Host ISO acceptance',

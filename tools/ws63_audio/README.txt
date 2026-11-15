@@ -1,3 +1,16 @@
+IOB buffer contract audit (read-only)
+-----------------------------------
+Dependencies: Python3, repository RISC-V binutils, hash-pinned Controller/Host;
+optional saved ROM and linked ELF. No USB, flash, reset or device mutations.
+python3 tools/ws63_audio/audit_iob_abi.py NEW --rom SAVED_ROM --layout-elf ELF
+Input: immutable local binaries. Output: new artifacts/ws63-audio/NEW with exact
+members/disassembly/hashes and result.json.tx_buffer_contract version1. Fifteen
+positive construction witnesses check address/length/MIC/flags/publication;
+header owner and silicon fetch mechanism stay unproven. No standard head is
+injected and no captured P-2 bytes are automatically classified as a frame.
+Tests: python3 -m unittest discover -s tools/ws63_audio -p test_iob_tx_buffer_contract.py
+Contract/known limitations: docs/ws63_audio/tx-alignment-evidence.txt,2026-11-16.
+
 Current security HCI contract: parent-auth builds use instrumentation2 and
 observer3, described at the end of this README. Four exact command classes
 reuse the existing ticket pools; normal G START / T REPLY coverage is separate

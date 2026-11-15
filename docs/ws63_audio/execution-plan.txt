@@ -4766,3 +4766,12 @@ native RX错误0；TX1210全部安全退休UNCONFIRMED。原控制总FAIL和7项
 提交b5fff8bd与固件139dc2c1分开。下一接续Controller派生任务/AES引擎/保留消息
 和service来源截止的真正屏障，安全恢复及一次auth门禁仍保留；不重复本轮。
 16b2c50d单对单无压缩范围、高stereo加密/低时延/AUTO及原M0～M5仍ACTIVE。
+
+2026-11-16 接续：GLE前置2B/IOB封装与地址契约纳入既有PCM整改。
+先固定V2.2.0同步头语义及当前native输入/PD长度、EM地址见证，不将ACB预留位
+套到同步头；保留align4/rollback/退休后恢复。第一里程碑为真实archive审计及
+docs，不改生产封装/载荷/时序。下一组合执行实际adapter与固定身份构造器，
+然后复用layout捕获合法P前字节及最终PD/SED/同次发送身份，按原授权固定次数
+对照。头由谁生成未明时不写推测头，不通过skip2/改期望值掩盖错误。
+详tx-alignment-evidence.txt；最新既有两角色硬件d986126eb保留，M0～M5 ACTIVE。
+原scope16b2/高stereo加密/低时延/AUTO及独立安全恢复/普通SLE/长测优先级不变。
