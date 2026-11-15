@@ -6118,3 +6118,22 @@ reference artifacts (same as schedule audit). Output only a NEW artifacts dir.
 No device access/build/mutation of reference SDKs. H=2/5 mode mapping stays
 unproven. Details, budget/ownership contract and verification limits live in
 docs/ws63_audio/tx-alignment-evidence.txt; artifacts contain commands/hashes.
+
+Completed first-envelope pair analysis (read-only, no device actions):
+  python3 tools/ws63_audio/pcm_session_evidence.py --tx-envelope CAPTURE_DIR
+Rechecks existing common OPEN/first-event/live-map evidence, selects the one
+recorded reset boot, pairs the first native TX and peer RX by base+ordinal
+(the actual receive_identity extraction), and checks full320B samples. It does
+not equate native and RX epochs or search for a conveniently matching payload.
+If first counters do not match, result stays UNKNOWN rather than pairing the
+next packet. A captured prefix followed by truncated PCM is a content FAILURE,
+even when observation_pass=true (valid observation, not PCM success).
+Optional formal SAMPLE matching is separate: same receiver public-context
+generation (its TX/RX handles share the core context generation), adapter16-bit
+sequence and full-buffer CRC after callback validation. This is not decoding
+the standard SDU number, and is restricted to this single-stream/no-restart
+fixture; native/peer generations and RX epochs are not substituted. First sink
+per-frame consumption is not proved by aggregate counts. CLI exit0 certifies
+the bounded observation, never original control or M0-M5 acceptance. Inputs:
+campaign.json, control-result.json, two saved UARTs; JSON to stdout. Redirect
+to a NEW analysis file in artifacts. No firmware modification or device I/O.

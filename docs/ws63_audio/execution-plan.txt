@@ -4791,3 +4791,11 @@ PD、SED布局（密钥/IV不读不打印）、原时间括号，退休后任务
 与原总FAIL；缺失/错误链头的观测独立失败。先模型/SDK/静态预算并提交，再按
 固定次数同配置两角色硬件验证；头生成未知不长期阻塞独立STOP/安全/恢复/AUTO。
 不改载荷/cache/r1/2ms/credit/时隙，完整M0～M5与高stereo低时延目标继续ACTIVE。
+
+2026-11-16 后继：上述fc639e1d四轮矩阵按预定次数结束。P-2直接字节和最终
+PD/SED读回、same event/map+counter配对闭合了本次地址判别，未闭合头生成。
+B1199有效回调/内容消费、A错位复现；旧总FAIL/4补零/UNCONFIRMED及其他边界
+均保留。输入/post观测有限开销与实际源时长单列，不代替时延/长测。后继离线
+工具不修改设备，详情/证据见tx-alignment-evidence.txt/envelope-hardware胶囊。
+本项不作为其他主线长期前置；正式构建对齐准入、真实PHY开销与planner、
+正常更新AUTO、安全恢复和原M0～M5/高目标继续按既有优先级推进，goal ACTIVE。

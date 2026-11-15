@@ -1,3 +1,16 @@
+2026-11-16 fc639e1d封装/地址四轮实板对照（goal ACTIVE，scope16b2）
+预定A301/B301/A305/B305无追加重试全部终态，actual32KiB/1532B块。A P72e6的
+P-2直接捕获4800，四方向同counter RX=该2B+TX前318B；B P72e8四方向320B完整
+一致并关联首个正式SAMPLE。保留align4，仍不证明DMA低位/完整头生成或H2/H5模式。
+B1199正式有效=内容正确数字消费，bad/重复/IRQ0；4补零/1拒绝/3native错仍独立。
+A1177 callback坏+1177 sink坏，不能合称2354独立包；有效交付/消费0。四轮2414TX
+全部安全退休UNCONFIRMED/credit归还，末池/借用/queue/bind0；原四总FAIL与全部
+False保留，安全复用guard不解除。实际源完成跨度2.989707～3.049619s，45s只是
+观察；无sink首帧逐帧时间或校准E2E/长测。输入/post复制26～32/59～65us仅有限
+墙钟。详tx-alignment-evidence.txt和envelope-hardware-20261116-r1；后继仅离线关联
+和docs，1155项工具测试通过，不冒充新固件或QEMU。头生成/PHY开销/正式非诊断对齐准入/单向/真实
+更新AUTO/高stereo低时延/恢复/SLE/第三方/长测与未修订M0～M5继续未完成。
+
 2026-11-16 同步封装责任链/实际安装观测软件接续（goal ACTIVE，scope16b2）
 接续36a568b6：原3322/3372完整段和filler/caller/PD指令已核实并接回原提取器，
 H2/H5模式仍UNKNOWN。新默认OFF首TX观测核对owned块/合法prefix/完整PD和原厂

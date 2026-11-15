@@ -1,7 +1,7 @@
 import re
 import unittest
 from unittest.mock import patch
-from pcm_session_evidence import native_tx_envelope_observation as check,linked_tx_envelope
+from pcm_session_evidence import native_tx_envelope_observation as check,linked_tx_envelope,native_tx_envelope_pair
 from test_native_layout_evidence import fixture as layout_fixture
 from pcm_profile import campaign_profile
 
@@ -102,6 +102,53 @@ class EnvelopeEvidence(unittest.TestCase):
                      start+outline[:-1]+[(0x220,'jr','ra')],start+outline[:2]+[(0x208,'sw','a1,0(sp)')]+outline[3:],
                      start+outline[:4]+[(0x210,'jal','ra,600 <unproven_other_programmer>')]+outline[5:]):
             with self.assertRaises(ValueError):run(code)
+
+    def test_native_pair_uses_counter_owner_and_common_event_map(self):
+        import tempfile,json
+        from pathlib import Path
+        raw=[fixture(1),fixture(2).replace(b'role=0',b'role=1',1)]
+        def run(values,map_ok=True):
+            with tempfile.TemporaryDirectory() as tmp:
+                p=Path(tmp);expected={}
+                for node,data in enumerate(values,1):
+                    serial=str(node);(p/(serial+'.uart.bin')).write_bytes(data)
+                    expected[serial]=dict(node=node,pcm_tx_envelope_version=1,pcm_secure_experiment=True)
+                (p/'campaign.json').write_text(json.dumps(dict(expected_boards=expected)))
+                (p/'control-result.json').write_text(json.dumps({'pass':False,'boards':{'1':dict(checks={}), '2':dict(checks={})}}))
+                def selected(file,*args):return file.read_bytes(),dict(has_failure_or_exception=False)
+                with patch('channel_map_evidence.campaign',return_value=dict(pair=dict(observation_pass=map_ok))), \
+                     patch('secure_pcm_evidence.campaign_boot_epoch',side_effect=selected):
+                    return native_tx_envelope_pair(p)
+        result=run(raw);self.assertTrue(result['observation_pass']);self.assertTrue(result['both_native_pcm_match'])
+        self.assertFalse(result['full_acceptance']);self.assertFalse(result['original_control_pass'])
+        self.assertTrue(all(not r['formal_delivery_proven'] for r in result['directions']))
+        import zlib
+        with_samples=[]
+        for node,data in enumerate(raw,1):
+            base=0x8002 if node==1 else 0x1001
+            pcm=b''.join((base+i).to_bytes(2,'little') for i in range(160))
+            with_samples.append(data+(f'[AUDIOPCM] SAMPLE seq=14 frame=0 bytes=320 crc={zlib.crc32(pcm):08x} quality=0 capture_us=200 generation=1 irq=0\n').encode())
+        self.assertTrue(run(with_samples)['both_first_formal_callbacks_matched'])
+        for bad in (with_samples[1].replace(b'capture_us=200 generation=1',b'capture_us=200 generation=2'),
+                    with_samples[1].replace(b'SAMPLE seq=14',b'SAMPLE seq=15'),
+                    re.sub(rb'(SAMPLE seq=14 [^\n]* crc=)[0-9a-f]{8}',rb'\g<1>00000000',with_samples[1]),
+                    with_samples[1].replace(b'quality=0 capture_us=200',b'quality=0 capture_us=0')):
+            self.assertFalse(run([with_samples[0],bad])['both_first_formal_callbacks_matched'])
+        mismatch=re.sub(rb'(PCM_LAYOUT kind=1 [^\n]* counter=)14',rb'\g<1>15',raw[1])
+        changed_generation=raw[1].replace(b'kind=1 generation=1',b'kind=1 generation=2')
+        for bad in (mismatch,changed_generation,raw[1].replace(b'role=1',b'role=0',1)):
+            self.assertFalse(run([raw[0],bad])['observation_pass'])
+        self.assertFalse(run(raw,map_ok=False)['observation_pass'])
+        # Actual pixel/byte equality cannot replace the counter identity above.
+        source=bytes.fromhex(re.search(rb'TX_ENVELOPE_DATA kind=3 offset=0 hex=([0-9a-f]+)',raw[0])[1].decode())
+        base=0x1001;pcm=b''.join((base+i).to_bytes(2,'little') for i in range(160))
+        assert source==pcm[:8]+pcm[-8:]
+        shifted=b'\xa5\xa5'+pcm[:-2]+bytes(8) # exactly the selected sender's last2 prefix bytes
+        def replace(match):
+            offset=int(match[1]);return (f'[AUDIOPCM] PCM_LAYOUT_DATA kind=1 offset={offset} hex={shifted[offset:offset+min(32,len(shifted)-offset)].hex()} irq=0').encode()
+        changed=re.sub(rb'\[AUDIOPCM\] PCM_LAYOUT_DATA kind=1 offset=(\d+) hex=[0-9a-f]+ irq=0',replace,raw[1])
+        result=run([raw[0],changed]);self.assertTrue(result['observation_pass']);self.assertFalse(result['both_native_pcm_match'])
+        self.assertEqual(result['directions'][0]['classification'],'OWNED_PREFIX2_PLUS_TRUNCATED_PCM')
 
 
 if __name__=='__main__':unittest.main()

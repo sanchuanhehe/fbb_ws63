@@ -968,6 +968,85 @@ def linked_tx_envelope(assembly,build):
         scope='Actual ELF FUNC call sites plus selected local branch/native-return barrier and exact9-instruction outline; not whole-program CFG/atomic hardware/RF proof',full_acceptance=False)
 
 
+def native_tx_envelope_pair(path):
+    """Read-only, first native TX/RX pairing within ONE normal single stream.
+
+    Recheck common OPEN/event/map identity with the existing map observer.
+    Match native base+PDU ordinal, never compare native epoch to RX epoch or
+    guess by adjacent captures/content. A valid observation can prove BAD PCM.
+    Neither counter matching nor native-buffer equality proves app delivery.
+    A separate match to the endpoint's post-validation SAMPLE can certify its
+    first formal callback only; sink per-frame timing remains unrecorded here.
+    """
+    import hashlib,json
+    from pathlib import Path
+    from channel_map_evidence import campaign as map_campaign
+    from secure_pcm_evidence import campaign_boot_epoch
+    path=Path(path);manifest=json.loads((path/'campaign.json').read_text())
+    original=json.loads((path/'control-result.json').read_text());expected=manifest['expected_boards']
+    if len(expected)!=2 or {x.get('node') for x in expected.values()}!={1,2}:raise ValueError('two typed PCM nodes required')
+    maps=map_campaign(path);boards={};selected={}
+    for serial,e in expected.items():
+        if (type(e['node']) is not int or type(e.get('pcm_tx_envelope_version')) is not int or
+            e['pcm_tx_envelope_version']!=1 or e.get('pcm_secure_experiment') is not True or
+            any(e.get(k) for k in ('pcm_restart_experiment','pcm_period_switch_experiment','pcm_recovery_experiment','pcm_1440_session_experiment'))):
+            raise ValueError('first-envelope pairing requires the supported single secure <=640B stream')
+        data,selection=campaign_boot_epoch(path/(serial+'.uart.bin'),path/'campaign.json',e['node']-1)
+        selected[serial]=data
+        envelope=native_tx_envelope_observation(data,e['node'],1);layout=native_layout_observation(data,e['node'])
+        boards[serial]=dict(node=e['node'],selection=selection,envelope=envelope,layout=layout,
+            original_checks=original['boards'][serial]['checks'])
+    checks=dict(common_open_event_map=maps['pair']['observation_pass'],
+        both_owned_snapshots=all(x['envelope']['observation_pass'] for x in boards.values()),
+        clean_selected_boots=all(not x['selection']['has_failure_or_exception'] for x in boards.values()))
+    roles=[x['envelope'].get('owner',{}).get('role') for x in boards.values()]
+    checks['opposite_native_roles']=set(roles)=={0,1}
+    directions=[];serials=list(boards)
+    for sender,receiver in ((serials[0],serials[1]),(serials[1],serials[0])):
+        a=boards[sender];b=boards[receiver];tx=next((x for x in a['layout']['records'] if x['kind']==0),None)
+        rx=next((x for x in b['layout']['records'] if x['kind']==1),None)
+        row=dict(sender=sender,receiver=receiver,classification='UNKNOWN',paired=False,formal_delivery_proven=False)
+        if tx and rx and all(checks.values()):
+            # Exactly the receive_identity() native extraction, NOT header B0.
+            ordinal=(rx['control']>>3)&31;counter=rx['counter']+ordinal
+            rx_owner=b['envelope']['owner'];owner=a['envelope']['owner']
+            pair_ok=(tx['counter']==counter<2**39 and ordinal==tx['control']&31==0 and
+                rx['generation']==rx_owner['generation'] and rx['handle']==rx_owner['handle'] and
+                tx['length']==rx['length']==owner['length'])
+            row.update(tx_generation=tx['generation'],tx_source_generation=owner['source_generation'],
+                tx_ticket=tx['ticket'],tx_counter=tx['counter'],rx_generation=rx['generation'],
+                rx_epoch=rx['epoch'],rx_base=rx['counter'],rx_ordinal=ordinal,rx_event=rx['event'],paired=pair_ok)
+            if pair_ok:
+                length=tx['length'];sent=bytes.fromhex(tx['bytes_hex'])[:length];got=bytes.fromhex(rx['bytes_hex'])[:length]
+                prefix=bytes.fromhex(a['envelope']['captures']['1']);plain=got==sent
+                shifted=len(prefix)>=2 and got==prefix[-2:]+sent[:-2]
+                row.update(classification='PURE_PCM_MATCH' if plain else 'OWNED_PREFIX2_PLUS_TRUNCATED_PCM' if shifted else 'CONTENT_MISMATCH',
+                    native_pcm_match=plain,prefix2_plus_truncated_match=shifted,owned_prefix_hex=prefix.hex(),
+                    sent_sha256=hashlib.sha256(sent).hexdigest(),received_sha256=hashlib.sha256(got).hexdigest(),bytes=length)
+                # This endpoint's SAMPLE is emitted only after the task RX
+                # callback's complete pattern validation. Its sequence is the
+                # adapter's public16-bit counter, NOT a decoded wire SDU byte.
+                # Public TX/RX share this endpoint context generation; compare
+                # with the RECEIVER's public source-generation, not native/RX
+                # epochs or the peer's independent generation numbers.
+                rows=re.findall(rb'^\[AUDIOPCM\] SAMPLE seq=(\d+) frame=(\d+) bytes=(\d+) crc=([0-9a-f]{8}) quality=(\d+) capture_us=(\d+) generation=(\d+) irq=0\r?$',selected[receiver],re.M)
+                matches=[dict(sequence=int(s),frame=int(f),length=int(n),crc=int(c,16),quality=int(q),captured_us=int(u),generation=int(g))
+                    for s,f,n,c,q,u,g in rows if int(s)==(counter&65535) and int(n)==length and
+                    int(c,16)==zlib.crc32(got) and int(g)==rx_owner['source_generation'] and int(u)>0]
+                row['formal_delivery_proven']=bool(plain and counter<65536 and len(matches)==1 and
+                    len(rows)==selected[receiver].count(b'[AUDIOPCM] SAMPLE '))
+                row['formal_callback_sample']=matches[0] if row['formal_delivery_proven'] else None
+                row['sink_per_frame_proven']=False
+        directions.append(row)
+    checks['both_first_captures_paired']=all(x['paired'] for x in directions)
+    return dict(version=1,scope='First native-buffer correlation plus separately matched first formal callback digest; an observation may prove FAILURE; no whole-stream/playout/air acceptance',
+        source=str(path.resolve()),checks=checks,observation_pass=all(checks.values()),
+        both_native_pcm_match=all(x.get('native_pcm_match',False) for x in directions),directions=directions,
+        both_first_formal_callbacks_matched=all(x['formal_delivery_proven'] for x in directions),
+        original_control_pass=original['pass'],map_pair=maps['pair'],boards=boards,
+        header_owner_proven=False,physical_fetch_mechanism_proven=False,full_acceptance=False)
+
+
 def linked_rx_status(assembly,build):
     """Selected exact call edges; not complete CFG/IRQ cost or RF semantics."""
     from kernel_context_evidence import image_layout,selected_functions,_sites
@@ -1027,3 +1106,16 @@ def rx_status_observation(data,version,generation=None,handle=None):
         checks=checks,header=h,bins=bins,error_bits_lower_bound=bits,
         observation_consistent=consistent,distribution_complete=bool(consistent and not h['overflow'] and not h['saturated']),
         full_acceptance=False)
+
+
+if __name__=='__main__':
+    import argparse,json
+    from pathlib import Path
+    parser=argparse.ArgumentParser(description='Read-only native TX envelope correlation; never full PCM acceptance')
+    parser.add_argument('--tx-envelope',type=Path,required=True,help='completed single-stream campaign directory')
+    args=parser.parse_args()
+    try:report=native_tx_envelope_pair(args.tx_envelope)
+    except (OSError,ValueError,KeyError,TypeError,IndexError) as error:
+        report=dict(error=str(error),observation_pass=False,full_acceptance=False)
+    print(json.dumps(report,indent=2))
+    raise SystemExit(0 if report['observation_pass'] else 1)

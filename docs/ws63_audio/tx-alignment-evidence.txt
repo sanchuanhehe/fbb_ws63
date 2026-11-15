@@ -479,3 +479,102 @@ SOURCE_RUN记录读，不将45秒写成连续PCM。每轮正常新鲜配对/一�
 屏蔽密钥/IV，布局孔洞明确标注，不将其零值当实测寄存器内容。
 该矩阵是有限封装/地址判别，不是>=99.9%、校准E2E、持续PCM、恢复、普通SLE、
 第三方、高格式/低时延/AUTO或M0～M5完成。原始298/300和其他故障均不被覆盖。
+
+2026-11-16 四轮预定地址对照实板终态（固件fc639e1d）
+------------------------------------------------
+软件提交fc639e1da9dfc268478aae0f7e87b46a059796f2；原定A301/B301/A305/B305四轮
+全部完成，无追加重试/选样。每轮均正常fresh-pair、320B/10ms/双向加密、45秒
+观察；实际源首/末生成完成跨度2.989707～3.049619秒，不是45秒持续PCM。
+最终设备为G305(node1)/T301(node2)的B/align4固件，正常STOP/RELEASE后静止。
+本轮没有逻辑分析仪或ES8311测试，没有改PCM/期望、r1、缓存、2ms、credit/时隙。
+
+  变体/G板    正式内容正确回调/内容正确数字消费（G端,T端）   补零(G,T)  原总结果
+  A/G301      0/0,0/0                                      11,5       FAIL
+  B/G301      299/299,299/299                               3,1        FAIL
+  A/G305      0/0,0/0                                      6,3        FAIL
+  B/G305      301/301,300/300                               0,0        FAIL
+
+A有1177次正式RX内容校验失败及1177次sink内容校验失败；旧bad合计2354是两处
+校验次数，不是2354个独立无线包。其1177次实际消费均为错误内容，绝不计有效消费。
+A/B分别1204/1210次native提交全部program/return/take闭合、真实退休后归还credit，
+全部仍为TX_UNCONFIRMED；A应用内容失败不妨碍已安全退休资源回收，B应用成功
+也不把它们改成ACK。所有末态credit2/FREE2、TX/RX池/借用/队列/绑定0、原TXPD/
+buffer退休检查通过；原Host MP/消息/任务/worker回执各按既有门禁核查，不升级
+为所有Controller生产者、安全恢复或再次鉴权可安全复用的完整证明。
+
+实际布局与同包证据
+------------------
+八端均实际EM=32768B、GLE stride=1532B、块B=29412(0x72e4)。A原/现P均29414
+(0x72e6)，容量1530，合法前缀B..P为48 00。B原P29414、现P29416(0x72e8)，
+容量1528，合法前缀为48 00 0a 00。没有向前置区写标记，未读前一块。
+八份完整TXPD均在原厂START之后仍为该P、PD24低11位324；RX原始长度字段也均324，
+原厂RX长度接口返回320。这个4B差值符合已核实MIC路径，仍不定位完整PHY剥头层。对应SED22前/后均
+指向同一owned PD，复制与安装读回geometry/owner/ticket/counter一致。
+
+先重新核对相同56B OPEN、child首事件/live-map和方向身份，再按实际native
+RX ordinal=(air_control>>3)&31、base+ordinal与对端TXcounter配对；当前BN1且
+ordinal0，保留RX epoch原值而不与native epoch直接比较。四轮八个方向全部
+第一样本可唯一配对，没有按相邻采样或只按内容寻找另一个包。
+A四个方向的完整320B RX均逐字节等于已捕获的P-2两字节48 00加对端TX前318B；
+尾2B不在该RX320B内。B四个方向完整320B RX均与对应TX320B逐字节相同。
+B四方向的首个正式应用SAMPLE亦按本地public context generation、适配器序号
+及全帧CRC独立关联，均通过。SAMPLE在received_inner完成身份/状态/长度/逐字节
+pattern校验后才记录；public TX/RX共用ctx generation，依据audio_get_streams。
+这不是解码到空口SDU字段，更不把peer/native/RX epoch当成相同代次。
+
+本轮首次直接保存了P-2；较旧实验只有“48 00形状吻合”的边界现已缩小为
+同次实际字节吻合。它支持当前路径从更早起点取数的工作假设，仍不能排除
+post-START之后的其他Controller写者/内部取数阶段，也不能宣称DMA普遍丢低
+两位或AES算法要求align4。48 00和0a 00均不被鉴定为有效同步帧头。
+当前证据不支持在owned PCM前补软件头，保留原厂构造分工、align4与原P恢复。
+头的实际生成者/类型索引/完整封装模式/参考H2-H5对应关系仍UNKNOWN。
+
+软件观测复制括号的有限墙钟：输入26～32us，post-START59～65us（每boot仅一
+样本）；不是纯CPU/WCET或全流干扰上界。SED[38,62)未读取，零孔洞明确声明。
+仅本机native长度L+MIC得到实际读回；不能据此把完整PHY预算改成324，也不
+证明模型+7字段全在某个内存块。跨层真实PHY开销仍待闭合，未擅改planner。
+
+残留失败与验收边界
+------------------
+B合计1199次有效正式回调及1199次内容正确数字消费；仍4补零、1次无credit
+提交拒绝和3个原生错误描述符。A另有25补零、7次提交拒绝和21个原生错误。
+这些计数各自保存，未把原生错误/UNKNOWN/补零逐一对应，不能推为无线丢包。
+B四端callback/sink内容错误、重复和ISR应用回调均0；本轮只是有限样本。
+每轮原control总FAIL保留；A各端原9项False，B各端原7项False（TX success、
+ordering/deferred trace/RX ownership、configured radio、secure acceptance implemented、
+source policy）。没有删检查或将独立观察pass替代原总结果。B仍有legacy ordering
+失败，各层独立资源对账可检查，但不因此宣称该旧问题已全部解决。
+
+sink首帧没有独立逐帧消费时间记录；报告的是正式回调样本及总内容消费数，
+不是把native snapshot当作正式上交，也不把总数闭合当成每一帧的消费关联。
+SAMPLE time quality=0，未进行外部LA或跨端时钟校准；local_max_us是接收侧本地
+时延，不能当源生成→消费的E2E，更不能判100ms或新版30ms指标通过。
+本轮不是连续长测/恢复/普通SLE/第三方或高格式/AUTO验收；历史298/300、
+UNCONFIRMED、安全恢复guard和未修订M0～M5均保留。对齐开关目前仍只在明确
+构建启用，并非所有默认/非诊断模式都已宣称经过该修复验证。
+
+证据与复现
+----------
+artifacts/ws63-audio/envelope-hardware-20261116-r1：预先矩阵、冻结driver、analysis.json、
+命令/SHA索引及提交绑定；各control-envelope-{A,B}-g{301,305}-20261116-r1内保存
+原UART/control-result、独立map/资源/安全回执、完整非秘密PD/SED和native-envelope-pair-sealed.json（原先派生文件另保留）。
+原先简化配对的paired-native-capture-r1.json也保留；正式工具重新按正确RX ordinal
+位及共同event/map身份核对，结论相同，不覆盖原简化记录。
+
+python3 tools/ws63_audio/pcm_session_evidence.py --tx-envelope COMPLETED_CAPTURE
+为已版本控制的只读配对入口。observation_pass表示证据一致，A可返回这种pass
+同时明确native PCM失败；full_acceptance始终false，原control FAIL不改。
+新反例覆盖counter/owner/map不匹配、移除SAMPLE、错误公共代次/序号/CRC/时间，
+不以相邻包或匹配字节替代身份。硬件固件为fc639e1d，后继仅增离线关联/说明，
+不宣称新SDK或再次QEMU；后继工具测试与源码绑定在本胶囊单列。
+下一按原优先级推进正式构建的对齐/封装准入契约、真实开销与业务planner安装
+一致性，同时接续独立协议/AUTO/安全恢复/高目标/普通SLE/长测；不把完整参考
+芯片逆向作为长期阻塞，不为“闭合”而注入猜测头或移动时间/容量门槛。
+
+后继离线关联工具1155/1155测试通过，四份新CLI分析独立重放一致；仅新增
+分析/测试/README及docs，无新SDK构建、模型数据面改动或额外设备执行。
+硬件胶囊的最终索引/发布绑定记录分析源码提交与实际固件fc639e1d的区别。
+
+对照的“仅align4不同”指构建/业务参数；每轮正常fresh-pair产生的instant、安全
+epoch和父map可以不同，不是逐事件完全相同的RF重放。没有用21对3个原生错误
+或25对4个补零的差异，宣称对齐改善了空口丢包率或完成逐帧归因。

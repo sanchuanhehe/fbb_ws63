@@ -1249,3 +1249,12 @@ parent failure with G retirementUNKNOWN, explicit physical-reset retry and two
 completed role trials.1204 formal/consume,21 tails and302 HCI node frees;
 original FAILs retained. This does not prove actual RAM/OOM/cancel/engine/future
 retirement or add Hi3322 hardware evidence. See child-crypto-observation.txt.
+
+2026-11-16 参考封装机制的WS63实板落实（固件fc639e1d）：保留纯PCM/单一原厂
+构造层，新增实际安装快照及共同event/map/counter关联，四轮地址对照已执行。
+A四方向直接捕获P-2=4800并在相同包RX重现前缀+318B；B四方向320B匹配且首
+正式回调SAMPLE独立一致，合计1199有效交付/内容消费。Hi参考H2/H5及>>2没有
+移植，WS63头生成仍UNKNOWN；不据此改PD长度/PHY+7或注入头。B仍4补零/3
+native错和全部原FAIL，2414总TX安全退休都UNCONFIRMED。参考中“回收与结果
+分离”在真实对照中保持，非Hi芯片硬件成功或WS63完整协议/时延/恢复/AUTO/
+M0～M5通过。细表、有限开销/实际源时长、误差和剩余边界见tx-alignment-evidence.txt。
