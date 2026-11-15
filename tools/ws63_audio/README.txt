@@ -5998,3 +5998,11 @@ Tests: python3 -m unittest discover -s tools/ws63_audio -p 'test*.py'
 Host models: python3 tools/ws63_audio/test_host.py NEW --sanitize --temporary-build
 Add --pool-1440 for storage-ABI models; those are not RF acceptance. SDK build,
 flash/reset commands and interpretation are in docs/ws63_audio/secure-pcm-entry.txt.
+
+Fault metadata readiness correction: normal reports_ready keeps dead LLCP
+history, whereas the fault outlet requires actual closed LLCP and peer absence
+through audio_service_session_fault_reports_ready. The old missing-row run
+remains FAIL. Two role mappings now have real version1 source rows and safe
+fault retirement; normal320B regression retains its original aggregate FAILs
+and four unpaired zero/native-error counts. Evidence and reproduction:
+docs/ws63_audio/secure-pcm-entry.txt, 2026-11-16 entry. No secure-reuse waiver.

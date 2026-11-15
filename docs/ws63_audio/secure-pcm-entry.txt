@@ -808,7 +808,7 @@ index SHA d964279df14e213e349031c2801e354ee89890682d4c355dd267aeaed5aa32a4；
 当前新候选未实板，goal ACTIVE；原高stereo5ms低时延目标和M0～M5不放宽。
 
 2026-11-15 首轮缺记录实板与正常/故障冷门禁分离（修复候选尚未实板）
-033bf4f6的G301/T305负例实际785前一矩阵之外的197 TX已尝试并安全退休，但声明的
+033bf4f6的G301/T305负例在前次785矩阵之外新增197 TX，已尝试并安全退休，但声明的
 FAULT_SOURCE_RUN缺失；两端source observation保持FAIL，原始control仍FAIL。
 独立未改的fault-exit-v1基础资源检查通过，许可后续诊断重烧不代表元数据里程碑通过。
 证据：control-fault-source-gkey-g301-20261115-r1，missing-source-resource-review-r1；
@@ -841,3 +841,72 @@ SRAM输入增量0、非SRAM code/rodata各+226B。非全程序/动态/异常上�
 下一用新候选重测两角色，不以原软件绿灯或独立资源静止替代缺记录的实板FAIL。
 FAULT_SOURCE_RUN emitted_us为printf前任务TCXO采样，不是UART物理边沿；两个本地
 跨度均不是跨端E2E。当前goal ACTIVE，安全恢复guard及未修订M0～M5保持。
+
+2026-11-16 6bfbe92b两角色元数据负例及正常PCM实板（仅阶段成果，goal ACTIVE）
+源码6bfbe92b，033首轮缺记录FAIL及旧785轮NOT_RECORDED保持不变。软件745/746模型、
+1120工具、4SDK见fault-source-gate-software-20261115-r1，主机/构建不混作硬件验收。
+新负例两轮在15日启动、保留control-fault-source-gate-gkey-g{301,305}-20261115-r1原名；
+正常两轮control-fault-source-gate-pcm-g{301,305}-20261116-r1。没有打断、重启或重命名
+已运行实验。每轮保存45s完整观察窗口，下面明确区分实际源时间。
+
+负例：只对G child key翻位、parent不改；两G/T映射、四端394 TX programmed=returned
+=collected，400错误描述符不命名MIC/CRC/flush。正式received/consumed0，原正常总
+FAIL保留。四端声明version1源记录各唯一一条、源period10000/父/会话/代次一致，
+clock_errors/drop0，元数据在真实fault rearm和parent-auth退休之后输出；未输出完整
+retained report，不以它伪造正常RELEASE。旧资源契约及所有typed原生资源快照通过。
+最终native/TXPD/buffer/队列/public/借用0、credit2/FREE2、parent gone、private-copy
+cleared，故障保留且endpoint parked。Controller ECC0仍NOT_EXERCISED。
+
+负例本地源时间（首末为生成完成后的TCXO，闭点为任务首次观察source-close）：
+G板/T板 | 实际板/应用node | generated | last-first us | close-first us
+G301/T305 | 23121301/1 | 99 | 979871 | 1020922
+G301/T305 | 23121305/2 | 98 | 969101 | 1018369
+G305/T301 | 23121305/1 | 98 | 969488 | 1018966
+G305/T301 | 23121301/2 | 99 | 978887 | 1019808
+以上不是45s、3000ms配置或生成CPU时长，亦非跨端E2E。emitted_us是printf前任务采样，
+不等于UART物理边沿。T-key注入的新元数据版本本轮未测，旧ab105的T-key结果不冒充
+当前版本通过；隔离MIC破坏、重放、关闭后拒绝/原生代次重用/安全回连均未完成。
+
+正常对照：16kHz/LE16/mono、320B/10ms、duplex encrypted，原60ms缓存/r1/2ms门槛、
+credit/无线时隙均不变；正式任务回调计数和内容digest检查通过，各端irq/bad/dupe0。
+正常输出没有FAULT_SOURCE_RUN，不为补观测制造故障。
+角色 | 实际板/node | 正式callback=消费 | 补零 | native错 | DRAIN尾帧 | 源last-first/close-first us
+G301/T305 | 23121301/1 | 301 | 1 | 1 | 7 | 2989703/2999654
+G301/T305 | 23121305/2 | 300 | 0 | 0 | 4 | 3049574/3058754
+G305/T301 | 23121305/1 | 298 | 3 | 3 | 6 | 2989962/2999932
+G305/T301 | 23121301/2 | 300 | 0 | 0 | 4 | 3039914/3057711
+两端map首事件/运行记录、event fence、TX退休、STOP-tail独立检查通过，21已正式
+交付尾帧全部在原轴消费，cancel_before/after/expired0。RELEASE后native/TXPD/buffer/
+RX/public/borrow0、credit2/FREE2；本轮只证明尾帧排空，STOP保留通道/再次START及1000
+循环仍未获本轮证明。
+TX1211全部UNCONFIRMED，既不强改成功也不等同对端交付失败。两轮原control-result
+及每端七项False保持：pcm_tx_success/pcm_ordering/pcm_deferred_trace/pcm_rx_ownership/
+configured_radio_profile/secure_pcm_acceptance_implemented/pcm_source_policy。
+
+计数：1211 TX对应1207 native offered/freed；1207=blocked4+copied1203，copy-retired
+1203=service-stopped4+正式1199。剩余4未到offered，与4次补零和4错误描述符只是计数
+并列，未按代次/序号/时刻逐次对应，不能写成4次空口丢失或补零逐帧结案。native
+错误不命名CRC/MIC/flush。补零不算有效接收，不因正常对照有少量内容正确帧就过门槛。
+RAM/AES真实kernel各4、原生消息28/node302/worker4/KDF4退休，pending/fault0；ECC
+4次bind/4802空快照、submissions0未执行。不是其他来源/future/旧SMP/引擎全fence。
+有限Host已记录峰值四端3432/8192、overflow0；负例相同。新增冷printf之后未另加
+水位采样，不能将该有限峰值写成新出口或所有路径完整上界。静态32B gate/128B输出、
+OPEN2864/parent112与writable增量0分别报告。保持原7KiB工程余量策略与历史4004/3812。
+
+原始证据根artifacts/ws63-audio/fault-source-gate-hardware-20261116-r1：
+  negative-summary.json / negative-index.json（394负例及逐板真实源时间）
+  normal-summary.json / normal-index.json（1199正式回调及上述四端正常结果）
+  combined-index.json（两份原始索引、完整原UART/回执及本次附录）
+  release-binding.json（源码6bfbe92b、结果提交、各索引SHA）
+negative-index SHA 37626cd6e99905f21e9788ab64e41bf5f1b21c08a8450f96f6c1f90e4c58ea2a
+normal-index SHA c8996b5b907ac52fbba6adc828fb91774c19e180929200a0ae7fce0ced62b7e5
+复现仍使用已有build_audio.py的各build manifest精确argv、serial_flash.py、control_campaign.py
+和secure_pcm_evidence.py --fault-exit --campaign；相应normal/negative编排及独立review
+driver已封存，成功是正式应用接口与独立静止判据，不是API提交接受或调试器注入。
+构建/刷写/复位入口会操作已授权301/305；分析和索引验证均不操作设备。
+
+本轮没有逻辑分析仪校准E2E，verified0/本地时间不能作跨板时延；没有>=99.9%/小时/
+24h/完整SLE/第三方/安全恢复通过声明。最终两板正常会话已RELEASE且空闲，不是自动
+恢复；一次鉴权/安全重用guard保持。下一继续Host mp_* scratch/旧SMP/代次边界与
+正式安全回连；停止重启、逐帧补零、发现历史、单向、实际参数更新AUTO、高stereo5ms
+低时延目标及M0～M5的安全、资源、恢复和长测保持未完成，不让元数据支线替代工程。

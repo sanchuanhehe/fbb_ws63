@@ -1,3 +1,14 @@
+2026-11-16 6bfbe92b故障源元数据与正常320B两角色实板接续（goal ACTIVE）
+G-key负例两映射394 TX退休/credit闭合、正式RX0，四端真实源跨度/close点完整；新
+T-key元数据未测。033首轮缺记录FAIL、旧785轮NOT_RECORDED保留，不改原判据。
+同源码正常两角色1199正式=消费、21尾帧全DRAIN、内容/重复/IRQ/拒绝0；4补零/4native
+错误未逐帧归因，两原总FAIL/七False和TX1211全UNCONFIRMED保留。最终池/借用0、
+credit2/FREE2、native/TXPD/buffer0，RAM/AES各4真实kernel0、消息28/node302/worker4。
+ECC0未执行。正常实际源跨度2.9897～3.0496s、45s仅观察，无校准E2E/长测/恢复通过。
+有限Host3432/8192，无新冷输出后的完整水位界。详secure-pcm-entry.txt与fault-source-
+gate-hardware-20261116-r1。软件745/746/1120/4SDK分账，安全复用guard不解除；继续
+Host scratch/旧SMP/代次门禁、恢复及未修订M0～M5/高stereo低时延，非goal完成。
+
 2026-11-15 故障冷门禁修正软件接续（goal ACTIVE，scope16b2）
 033首轮197 TX资源退休通过但FAULT_SOURCE_RUN缺失，声明元数据FAIL保留；直接源码
 和事后非秘密状态确认：normal门禁需dead LLCP历史，fault outlet已close清除绑定。
