@@ -37,7 +37,7 @@
 这里的内核成功是allocation资源证据；不是空口ACK、对端PCM交付、全引擎静止或future/gen屏障。
 对其他crypto callback、未入队生产者、旧消息/句柄重用、ECC及整个reset/terminate流程仍需补齐。
 
-## 软件验证（提交时尚未实板）
+## 软件验证（软件提交时尚未实板，实板接续见下节）
 
 - `crypto-task-heap-host-20261115-r4` **709/709**、pool1440 **710/710**，ASan+UBSan；既有ptrace
   限制下LSan关闭。20个新增模型：共享回执/两种前缀、内核失败隔离、漏过钩子、不可信end、
@@ -79,3 +79,50 @@ python3 tools/ws63_audio/task_heap_evidence.py artifacts/ws63-audio/FRESH_CAPTUR
 旧消息/ECC/引擎/代次重用才开放安全恢复。96d旧1199正式/20尾帧/1补零/2native错及原总FAIL/
 TX UNCONFIRMED不挪作新候选结果。STOP/补零逐帧、发现历史/单向、实际更新AUTO、高stereo
 双向加密5ms/校准30ms、安全/SLE/第三方、长测及全部未修订M0～M5继续未完成。
+
+
+## fa126a0e 两角色实板接续
+
+源码/观察器 `fa126a0e2b65041829ba6c88b094d0cb51a21c10`，同一r2候选依次G301/T305、
+G305/T301，各正常新鲜配对/nRESET，320B/10ms、原缓存/r1/2ms/credit/无线不变。
+
+| 角色／板 | RAM调用／返回0／最终freed | AES调用／返回0／最终freed | AES IRQ free | 正式RX=消费 | STOP尾帧DRAIN |
+|---|---|---|---:|---:|---:|
+| G301 | 1=1=1 | 1=1=1 | 1 | 299 | 6 |
+| T305 | 1=1=1 | 1=1=1 | 1 | 300 | 4 |
+| G305 | 1=1=1 | 1=1=1 | 1 | 302 | 7 |
+| T301 | 1=1=1 | 1=1=1 | 1 | 300 | 4 |
+
+- **RAM4、AES4**真实内核调用均返回0，与最终任务freed及outer loan退出计数相符；
+  失败/阻止/最后错误码/pending/fault均0。RAM不在ISR、AES均ISR，符合本机原生亲和性。
+  这是本候选任务级内核成功证据，不追认96d及更早的void返回结果。
+- 释放失败、漏钩子、提前free、模式变化、token/end异常及强制同址复用**尚未实板覆盖**；
+  当前仅模型验证，不能把普通0结果说成内核错误出口或异常回收全通过。
+- 消息层28次实际kernel成功、worker4次实际删除/free、HCI节点302退休。四端父KDF各1次
+  匹配admit/callback/close/retire，仍非所有来源/generation或rebind证明，恢复guard保持。
+- **1201正式回调=1201实际数字消费**，内容错误/重复/ISR应用回调0；21个已交付尾帧全部DRAIN，
+  cancel/expire0。本轮补零/原生RX错误/提交拒绝均0。两轮**原总FAIL及七项False**全部保留，
+  TX1209全UNCONFIRMED，未修改旧验收器。
+- offered=freed1209、copied=copy_retired1205、paused blocked4；service1205=stopped4+
+  pushed1201；公开池/borrow0、credit2、native FREE2、最终native/txpd/buffer/associated/
+  实际queued0。8帧未正式交付在本轮计数对应blocked4+stopped4，这是计数闭合，仍不等于
+  每帧原因逐一关联，不能从无原生错误推导99.9%或无空口丢失。
+- 源first→last/first→closed：G3012989565/2999487µs、T3053020000/3038164µs、
+  G3052989722/2999621µs、T3013049698/3061636µs。**约3s源运行，45s只为观察窗**。
+- 四端有限Host水位3432/8192、overflow0；96d T305的3812历史记录保留，不能用本轮较低
+  水位证明其根因修复，亦不作完整安全/IRQ/内核/异常路径栈上界。
+- verified0，未校准E2E/外部LA、持续1h/24h、1000启停/100恢复、普通SLE完整回归、第三方、
+  高stereo/低时延/AUTO及完整M4/M5未通过。短测较旧轮干净不构成因果或稳态性能保证。
+
+原始捕获 `control-crypto-task-heap-pcm-g{301,305}-20261115-r1/` 保留UART/原总FAIL/每项独立
+观察及烧录记录。`crypto-task-heap-hardware-20261115-r1/summary.json` 保存完整端点/源时长。
+硬件index118项，SHA-256 `ad4892e41b6d6ac51d1cfe36238974943d1c417dc201e4eecfd69d34c1ee0298`；
+附录、阶段水位复核另存index，不改软件5154SHA及旧失败；固件SHA同上。
+资源附录11项index SHA-256 `554bc5792f3d23e8ce8649cd1e5b21bf1efdb3f304ab80951752fdb71c0bdf3c`；
+阶段水位7项index SHA-256 `f3d8d41229fc54a5dd4b935c2ad2356e2e6eaa17192c21e82176439b256c68da`。
+后者独立解析四份所选boot全部HOST_STACK_PHASE并校验单调水位/原UART哈希，仅代表观测点。
+
+本问题的“普通任务实际kernel成功后才退休”已获有限实测；接下来继续其他Host/Controller
+生产者、旧消息/原生服务、ECC/引擎与代次重用屏障，再正常安全回连。STOP/补零逐帧、
+发现历史/单向、真实无线更新AUTO、高stereo双向加密5ms/校准30ms、安全/SLE/第三方及
+全部未修订M0～M5继续未完成，不以本次正常短测作为整体工程完成。

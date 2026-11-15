@@ -157,3 +157,8 @@ M0～M5仍未完成，不以物理reset当软件恢复、不以本scope退休宣
 原LOS钩子的RAM/AES路由，真实kernel0+outer loan结束才退票；失败/漏钩子隔离。
 709/710模型、1096工具、3SDK通过，新候选未实板，旧dts_free返回记录不追认为kernel0。
 其他来源/旧消息/代次/引擎/ECC及恢复继续未完成，guard不解除。
+
+2026-11-15 fa126a0e两角色：RAM/AES各4真实kernel0与最终task loan退休相符，非旧void
+记录追认；失败/漏钩子/借用/模式/同址复用仍仅模型。1201正式=消费、21尾帧DRAIN，
+本轮补零/native错/拒绝0，但原两总FAIL/七False及TX UNCONFIRMED保留。约3s源/45s
+观察，无校准E2E/长测/完整恢复；详controller-task-heap.md，goal与guard保持。
