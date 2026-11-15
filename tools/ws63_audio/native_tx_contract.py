@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+"""Compose actual TX owner C with original RV32 TXPD instructions in QEMU.
+
+No board, USB, network, flashing or reset. The explicit QEMU/probe inputs are
+local research dependencies, frozen/hashed separately from audio source.
+This executes construction, not a modem, cipher or complete Controller.
+"""
+import argparse
+from collections import Counter
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from prepare_overlay import LIB, PIN, ROOT, TOOL
+from provenance import repository_state
+
+VENDOR = ('evt_task_gle_iob_init_txpd', 'evt_task_gle_iob_prog_tx_node',
+          'evt_task_gle_iob_fill_txpd', 'evt_task_gle_iob_update_dataid')
+OVERRIDDEN = ('evt_task_gle_iob_prog_hci_data', 'evt_task_gle_iob_tx_node_free',
+              'evt_task_gle_iob_cal_basecnt', 'evt_task_gle_iob_get_base',
+              'evt_task_gle_iob_config_tx_flush_time')
+CASES = [(n, 0) for n in (0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19)] + [(9, i) for i in range(1, 5)]
+
+
+def sha(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def symbol_table(elf):
+    return {p[2]: int(p[0], 16) for row in subprocess.check_output(
+        [TOOL/'riscv32-linux-musl-nm', '--defined-only', elf], text=True).splitlines()
+        if len(p := row.split()) == 3}
+
+
+def layout_check(symbols):
+    for name in VENDOR:
+        if not 0xa70000 <= symbols[name] < 0xa78000:
+            raise ValueError('original constructor outside vendor bank: '+name)
+    for name in ('ws63_contract_run', 'ws63_native_tx_open', 'ws63_native_tx_submit',
+                 'evt_task_gle_iob_prog_hci_data'):
+        if not 0xa60000 <= symbols[name] < 0xa68000:
+            raise ValueError('actual owner outside C bank: '+name)
+    if symbols['ws63_test_em'] != 0x49010000:
+        raise ValueError('owner/native EM bases differ')
+
+
+def build(out, profile, commands):
+    source = out/'source'
+    base = out/profile; base.mkdir()
+    def run(cmd):
+        commands.append(list(map(str, cmd)))
+        (out/'commands.json').write_text(json.dumps(commands, indent=2)+'\n')
+        p = subprocess.run(cmd, capture_output=True, text=True)
+        with (base/'build.log').open('a') as log:log.write(p.stdout+p.stderr)
+        if p.returncode:raise RuntimeError(profile+' build failed; see build.log')
+        return p.stdout
+    member = subprocess.check_output([TOOL/'riscv32-linux-musl-ar', 'p', LIB, 'evt_task_gle_iob.c.obj'])
+    vendor = base/'vendor.o';vendor.write_bytes(member)
+    run([TOOL/'riscv32-linux-musl-objcopy', *('--weaken-symbol='+n for n in OVERRIDDEN), vendor])
+    sections = {}
+    for name in VENDOR:
+        # Symbol weakening changes no constructor instructions. Relocations
+        # remain for the normal linker to bind to declared fixture policies.
+        original = base/'original.o';original.write_bytes(member)
+        blobs = []
+        for obj in (original, vendor):
+            dest = base/(obj.stem+'-'+name+'.bin')
+            run([TOOL/'riscv32-linux-musl-objcopy','-O','binary','-j','.text.'+name,obj,dest])
+            blobs.append(dest.read_bytes())
+        if not blobs[0] or blobs[0] != blobs[1]:raise ValueError('modified original section: '+name)
+        sections[name] = hashlib.sha256(blobs[0]).hexdigest()
+    flags = ['-march=rv32imafc', '-mabi=ilp32f', '-msmall-data-limit=0', '-Os', '-g', '-fno-common',
+             '-ffunction-sections', '-fdata-sections', '-ffreestanding', '-fno-builtin',
+             '-fno-pic', '-fno-pie', '-DWS63_AUDIO_NATIVE_TEST=1', '-DWS63_AUDIO_PCM_LAYOUT_CAPTURE=1']
+    if profile != 'plain':flags += ['-DWS63_AUDIO_PCM_SECURE=1']
+    if profile == 'secure-aligned':flags += ['-DWS63_AUDIO_PCM_TX_ALIGN4=1']
+    flags += ['-I'+str(source/d) for d in ('include','core','platform','tests/native_stubs')]
+    objects = []
+    for src in ('platform/ws63_native_tx.c', 'tests/test_native_tx_contract_rv32.c'):
+        obj = base/(Path(src).stem+'.o');objects.append(obj)
+        run([TOOL/'riscv32-linux-musl-gcc',*flags,'-c',source/src,'-o',obj])
+    elf = base/'contract.elf'
+    run([TOOL/'riscv32-linux-musl-gcc',*flags,'-nostdlib','-static','-no-pie',
+         '-Wl,--gc-sections,--no-relax,-T,'+str(out/'native_tx_contract.ld')+',-Map,'+str(base/'contract.map'),
+         *objects,vendor,'-lgcc','-o',elf])
+    symbols = symbol_table(elf);layout_check(symbols)
+    (base/'linked.asm').write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-d',elf]))
+    (base/'identity.json').write_text(json.dumps(dict(elf_sha256=sha(elf),
+        original_member_sha256=hashlib.sha256(member).hexdigest(),
+        unmodified_constructor_sections=sections, fixture_replacements=list(OVERRIDDEN),
+        vendor_entries={n:hex(symbols[n]) for n in VENDOR}),indent=2)+'\n')
+    return elf, symbols
+
+
+def registers(g):
+    raw = bytes.fromhex(g.request('g'))
+    return [int.from_bytes(raw[i:i+4], 'little') for i in range(0,132,4)]
+
+
+def run_case(elf, symbols, qemu, kind, arg, out, RSP, memory_access):
+    row = dict(kind=kind, arg=arg, passed=False, native_entries=[], em_accesses=[])
+    by_pc = {symbols[n]:n for n in VENDOR}
+    with tempfile.TemporaryDirectory(prefix='ws63-tx-rv32-',dir='/tmp') as tmp:
+        sock = Path(tmp)/'gdb'
+        cmd = [str(qemu),'-M','ws63','-S','-display','none','-monitor','none','-serial','null',
+               '-kernel',str(elf),'-device','ws63-sle-research',
+               '-gdb',f'unix:{sock},server=on,wait=off','-icount','shift=2']
+        row['command']=cmd
+        with (out/f'case-{kind}-{arg}.stderr').open('w') as log:
+            proc = subprocess.Popen(cmd,stdout=log,stderr=log,env=dict(os.environ,WS63_SLE_STRICT_ROM='1'))
+            g = None
+            try:
+                g = RSP(sock)
+                raw = bytearray.fromhex(g.request('g'))
+                for i, value in {1:0xa7ff00,2:0xa7f000,3:0,10:kind,11:arg,32:symbols['ws63_contract_run']}.items():
+                    raw[i*4:i*4+4] = value.to_bytes(4,'little')
+                if g.request('G'+raw.hex())!='OK':raise ValueError('register setup rejected')
+                roots = [symbols[n] for n in (VENDOR[0],VENDOR[1],'ws63_contract_done')]
+                for pc in roots:
+                    if g.request(f'Z0,{pc:x},2')!='OK':raise ValueError('breakpoint rejected')
+                for _ in range(20):
+                    g.request('c');regs = registers(g);pc = regs[32]
+                    if pc==symbols['ws63_contract_done']:break
+                    if pc not in roots:raise ValueError('unexpected stop: '+hex(pc))
+                    through=regs[1]
+                    for _ in range(2000):
+                        regs = registers(g);pc = regs[32]
+                        if pc==through:break
+                        if pc in by_pc:row['native_entries'].append(dict(name=by_pc[pc],pc=hex(pc)))
+                        access = memory_access(g.read(pc),regs)
+                        event = None
+                        if access and 0x49010000 <= access[2] < 0x49011000:
+                            op,width,address,reg = access
+                            value = regs[reg]&((1<<(width*8))-1) if op=='W' else g.read(address,width)
+                            event=dict(pc=hex(pc),op=op,width=width,address=address,value=value)
+                            row['em_accesses'].append(event)
+                        g.request('s')
+                        if event and event['op']=='W' and g.read(event['address'],event['width'])!=event['value']:
+                            raise ValueError('store readback differs')
+                    else:raise ValueError('constructor instruction budget exceeded')
+                else:raise ValueError('fixture stop budget exceeded')
+                for name in ('status','line','offset','raw','length','captures','restores'):
+                    row[name]=g.read(symbols['ws63_contract_'+name])
+                row['pd_before']=g.read(symbols['ws63_contract_before'],28).to_bytes(28,'little').hex()
+                row['pd_after']=g.read(symbols['ws63_contract_pd'],28).to_bytes(28,'little').hex()
+                length=row['length']
+                if length>320:raise ValueError('invalid fixture capture extent')
+                row['pcm']=g.read(symbols['ws63_contract_payload'],length).to_bytes(length,'little').hex() if length else ''
+                if kind in (11,18,19):
+                    row['overlap_submit_result']=g.read(symbols['ws63_contract_submit_result'])
+                    row['overlap_unchanged']=g.read(symbols['ws63_contract_unchanged'])
+                    for phase in ('before','after'):
+                        row['overlap_'+phase]=g.read(symbols['ws63_contract_overlap_'+phase],322).to_bytes(322,'little').hex()
+                row['passed']=row['status']==1
+            except Exception as error:row['error']=repr(error)
+            finally:
+                if g:g.sock.close()
+                proc.terminate();proc.wait(timeout=5)
+    (out/f'case-{kind}-{arg}.json').write_text(json.dumps(row,indent=2)+'\n')
+    return row
+
+
+def independent_review(row, profile):
+    if not row['passed'] or row['status']!=1 or row['line']!=0:return False
+    if row['kind'] in (11,18,19) and (row['overlap_submit_result']!=0xffffffff or
+       row['overlap_unchanged']!=1 or row['overlap_before']!=row['overlap_after']):return False
+    counts=Counter(x['name'] for x in row['native_entries'])
+    if row['captures']:
+        if set(counts)!=set(VENDOR) or any(not 0xa70000<=int(x['pc'],16)<0xa78000 for x in row['native_entries']):return False
+        if not all(counts[n]==row['captures'] for n in VENDOR):return False
+        n=row['length'];pd=bytes.fromhex(row['pd_after'])
+        expected_pd=bytearray.fromhex(row['pd_before'])
+        if len(pd)!=28 or len(expected_pd)!=28 or not 1<=n<=320:return False
+        expected_pd[0:2]=bytes(2);expected_pd[8:12]=bytes(4)
+        expected_pd[2:4]=(int.from_bytes(expected_pd[2:4],'little')&0xc000).to_bytes(2,'little')
+        expected_pd[4:6]=row['offset'].to_bytes(2,'little')
+        expected_pd[18]=(expected_pd[18]&0xc0)|2  # explicit fixture SED168=0x800
+        expected_pd[22:24]=bytes(2)  # fixture flush callback leaves aux8 zero
+        length=n+(0 if profile=='plain' else 4)
+        expected_pd[24:26]=((int.from_bytes(expected_pd[24:26],'little')&0xf800)|length).to_bytes(2,'little')
+        expected_pd[26:28]=(int.from_bytes(expected_pd[26:28],'little')&0xf000).to_bytes(2,'little')
+        if pd!=expected_pd or row['raw']!=length:return False
+        seed=0x63fbb831;expected=bytearray()
+        for _ in range(n):seed=(seed*1664525+1013904223)&0xffffffff;expected.append(seed>>24)
+        if bytes.fromhex(row['pcm'])!=expected:return False
+        if profile=='secure-aligned' and row['offset']%4:return False
+        # Original constructors may write descriptors and queue RAM only.
+        # No CPU store in the actual constructor slice may fill an EM header.
+        if any(x['op']=='W' and not 0x49010040<=x['address']<0x49010078 for x in row['em_accesses']):return False
+        if row['kind']==6 and not any(x['op']=='W' and x['address']==0x49010040 and
+            x['width']==2 and x['value']==92 for x in row['em_accesses']):return False
+    elif counts:return False
+    return True
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('name');p.add_argument('--qemu',required=True,type=Path)
+    p.add_argument('--probe-dir',required=True,type=Path)
+    p.add_argument('--profiles',nargs='+',choices=('plain','secure','secure-aligned'),default=['plain','secure','secure-aligned'])
+    a=p.parse_args()
+    if len(set(a.profiles))!=len(a.profiles):p.error('duplicate profiles')
+    if Path(a.name).name!=a.name or a.name in ('.','..'):p.error('new artifact directory name required')
+    qemu=a.qemu.resolve()
+    if not qemu.is_file() or b'WS63 strict ROM: illegal instruction' not in qemu.read_bytes():
+        p.error('explicit local WS63 strict-ROM QEMU required')
+    if sha(LIB)!=PIN:p.error('Controller archive identity changed')
+    deps=['ws63_sle_vendor_probe.py','ws63_iob_txpd_probe.py','ws63_iob_overlay.py']
+    if not all((a.probe_dir/n).is_file() for n in deps):p.error('local RSP/instruction observer dependency missing')
+    out=ROOT/'artifacts/ws63-audio'/a.name;out.mkdir(exist_ok=False,parents=True)
+    source=ROOT/'src/application/ws63/ws63_audio';shutil.copytree(source,out/'source')
+    shutil.copy2(__file__,out/'driver.py')
+    shutil.copy2(ROOT/'tools/ws63_audio/configs/native_tx_contract.ld',out/'native_tx_contract.ld')
+    support=out/'probe-support';support.mkdir()
+    for name in deps:shutil.copy2(a.probe_dir/name,support/name)
+    sys.path.insert(0,str(support))
+    from ws63_sle_vendor_probe import RSP
+    from ws63_iob_txpd_probe import memory_access
+    provenance=dict(repository=repository_state(),qemu=dict(path=str(qemu),sha256=sha(qemu)),
+        controller=dict(path=str(LIB),sha256=PIN),probe_dependencies={n:sha(support/n) for n in deps},
+        sources={str(x.relative_to(out)):sha(x) for x in (out/'source').rglob('*') if x.is_file()})
+    (out/'inputs.json').write_text(json.dumps(provenance,indent=2)+'\n')
+    commands=[];rows=[]
+    try:
+        for profile in a.profiles:
+            elf,symbols=build(out,profile,commands)
+            for kind,arg in CASES:
+                row=run_case(elf,symbols,qemu,kind,arg,out/profile,RSP,memory_access)
+                row.update(profile=profile,independent_pass=independent_review(row,profile));rows.append(row)
+                print(profile,kind,arg,row['passed'],row['independent_pass'],flush=True)
+    except Exception as error:
+        (out/'failure.json').write_text(json.dumps(dict(error=repr(error)),indent=2)+'\n');raise
+    passed=bool(rows) and all(r['passed'] and r['independent_pass'] for r in rows)
+    report=dict(passed=passed,hardware_validation=False,header_owner_proven=False,
+        scope='Actual C owner and original RV32 constructors; allocator, clock, MIC query, lists and retirement fixtures; no cipher, scheduler, RF or board lifetime proof',
+        expected_cases=len(a.profiles)*len(CASES),completed_cases=len(rows),cases=rows)
+    (out/'result.json').write_text(json.dumps(report,indent=2)+'\n')
+    return 0 if passed else 1
+
+
+if __name__=='__main__':raise SystemExit(main())

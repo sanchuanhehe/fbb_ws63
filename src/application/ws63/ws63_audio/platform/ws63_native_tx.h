@@ -111,7 +111,9 @@ audio_result ws63_native_tx_start_at(uint16_t handle,uint32_t generation,uint64_
 audio_result ws63_native_tx_source_origin(uint16_t handle,uint32_t generation,
     uint32_t period_us,uint64_t *origin_us,uint64_t *producer_us);
 /* Task-only copy-on-submit. Rejection retains no caller buffer; OK consumes
- * one credit until a real native return/cancellation is collected in task. */
+ * one credit until a real native return/cancellation is collected in task.
+ * Source must be caller-owned storage outside Controller EM. EM aliases are
+ * rejected before copying, including overlap and other/in-flight blocks. */
 audio_result ws63_native_tx_submit(uint16_t handle,uint32_t generation,uint32_t ticket,
     const uint8_t *data,uint16_t length,uint64_t deadline_us);
 /* Exact sideband source identity, copied with the owned PDU. Does not alter

@@ -1,3 +1,11 @@
+2026-11-16 IOB真实构造组合与EM提交源所有权（goal ACTIVE，scope16b2）
+真实C+原Controller四个构造入口最终QEMU69/69（不是手写PD桩）；原始重叠源
+在3配置接受并破坏内容的FAIL保留。复制前新增EM源拒绝，无发布/credit债务，
+align4/恢复及有效PCM不变。769/770模型、1148工具及4SDK通过；组件可写静态
+分配/所选OPEN无增量，无新设备操作。详tx-alignment-evidence.txt及
+tx-contract-software-20261116-r1；头生成/RF错位机制、真实前置捕获、硬件回归
+与独立安全恢复/高目标/AUTO/长测未完成，未解除一次auth门禁或关闭goal。
+
 2026-11-16 GLE前置空间/IOB契约首个审计里程碑（goal ACTIVE，scope16b2）
 入口d986126eb；当前secure+layout显式align4与恢复保护保持。V2.2.0同步头bit0
 为周期0/非周期1，分段bits2:1，11位长度不含后续SDU序号/24bit微秒偏移；

@@ -11,6 +11,26 @@ injected and no captured P-2 bytes are automatically classified as a frame.
 Tests: python3 -m unittest discover -s tools/ws63_audio -p test_iob_tx_buffer_contract.py
 Contract/known limitations: docs/ws63_audio/tx-alignment-evidence.txt,2026-11-16.
 
+Actual C / original TXPD composition (QEMU only)
+----------------------------------------------
+Python3, local SDK RV32 binutils/compiler, a local WS63 strict-ROM QEMU and its
+probe scripts (ws63_sle_vendor_probe.py, ws63_iob_txpd_probe.py,
+ws63_iob_overlay.py). Explicit inputs; no download or external worktree writes.
+python3 tools/ws63_audio/native_tx_contract.py NEW --qemu LOCAL_QEMU --probe-dir LOCAL_SCRIPTS
+Output: new artifacts/ws63-audio/NEW containing source snapshot, commands,
+three ELF/map/disassemblies, original member/unchanged section hashes, per-case
+register-entry/EM-access evidence, and result.json. No board flash/reset/USB.
+The69 cases execute actual ws63_native_tx.c and original init/fill/prog/dataid
+in RV32. Allocator, clock, MIC query, native list and retirement are fixtures;
+no cipher, modem, hardware timing or full lifecycle acceptance. Plain, secure
+and secure+align4 cover1/319/320B, capacity/MIC, aliases, rejection, two credits,
+descriptor chaining, queued expiry, pause/hold/retirement/restoration and resume.
+The EM array is explicitly placed at0x49010000 only by configs/native_tx_contract.ld;
+NEVER use that linker script or probe C for a board image. The driver freezes
+probe dependencies under artifacts; the research inputs remain read-only.
+Tests: test_native_tx_contract.py; actual QEMU execution is a separate command.
+Original unaligned constructor execution does not make unaligned RF safe.
+
 Current security HCI contract: parent-auth builds use instrumentation2 and
 observer3, described at the end of this README. Four exact command classes
 reuse the existing ticket pools; normal G START / T REPLY coverage is separate

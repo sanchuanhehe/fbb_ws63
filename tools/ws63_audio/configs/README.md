@@ -134,3 +134,6 @@ metadata/cache experiments, not declared new capabilities or acceptance.
 Use the JSON build example above with the variant name. Existing authorized
 flash/capture tools modify/reset devices; build and `zero_trace_evidence.py`
 are device-free. See tools README for per-zero inputs, outputs and limits.
+`native_tx_contract.ld` 是 `native_tx_contract.py` 的隔离 QEMU 链接配置，
+用于实际 C 发送适配与固定原厂构造器组合。它将测试 EM 放在 `0x49010000`，
+不是板端固件链接脚本，不能用于烧录。命令和依赖见上一级 `README.txt`。

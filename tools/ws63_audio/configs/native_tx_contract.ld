@@ -1,0 +1,16 @@
+/* Isolated QEMU composition only. NEVER a board memory layout. */
+OUTPUT_ARCH(riscv)
+ENTRY(ws63_contract_run)
+SECTIONS {
+    .vendor 0x00a70000 : { *vendor.o(.text .text.*) }
+    .text 0x00a60000 : { *(.text .text.*) }
+    .rodata : { *(.rodata .rodata.* .srodata .srodata.*) }
+    .data : { *(.data .data.* .sdata .sdata.*) }
+    .em 0x49010000 (NOLOAD) : { *(.bss.ws63_test_em) }
+    .bss 0x00a68000 (NOLOAD) : { *(.bss .bss.* .sbss .sbss.* COMMON) }
+    /DISCARD/ : { *(.eh_frame .comment) }
+}
+ASSERT(SIZEOF(.vendor)>0 && ADDR(.vendor)+SIZEOF(.vendor)<0xa78000,"Vendor code test bank")
+ASSERT(ADDR(.data)+SIZEOF(.data)<0xa68000,"Fixture code test bank")
+ASSERT(ADDR(.bss)+SIZEOF(.bss)<0xa70000,"Fixture RAM test bank")
+ASSERT(SIZEOF(.em)==4096,"Actual owner test EM size")

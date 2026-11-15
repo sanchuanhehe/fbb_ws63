@@ -53,6 +53,7 @@ static void clean(void)
 int main(void)
 {
     native_profile(1);mic=1;g_em_gle_tx_buff_data_size=330;
+    reject_em_sources();
     for(corruption=1;corruption<=3;corruption++) {
         assert(ws63_native_tx_open(1,11,320)==AUDIO_E_DATA);clean();
     }

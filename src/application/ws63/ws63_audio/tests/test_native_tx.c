@@ -661,9 +661,30 @@ static void checked_copy_cases(void)
     assert(ws63_native_tx_submit(1,11,1,data,320,600000)==AUDIO_OK);retired_close();
 }
 #endif
+static void reject_em_sources(void)
+{
+    native_profile(1);live=present=1;clock_us=1000;
+    assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
+    unsigned offset=u16(buffers[0]+4);
+    static uint8_t saved[sizeof(ws63_test_em)];memcpy(saved,ws63_test_em,sizeof(saved));
+    const uint8_t *sources[]={ws63_test_em+offset-1,ws63_test_em+offset,
+        ws63_test_em+offset+1,ws63_test_em+u16(buffers[1]+4),
+        ws63_test_em+64,ws63_test_em+sizeof(ws63_test_em)-1};
+    for(unsigned i=0;i<sizeof(sources)/sizeof(sources[0]);i++) {
+        assert(ws63_native_tx_submit(1,11,1,sources[i],320,100000)==AUDIO_E_ARGUMENT);
+        assert(!memcmp(saved,ws63_test_em,sizeof(saved)));
+        ws63_native_tx_stats s;ws63_native_tx_stats_get(&s);
+        assert(s.free==2 && !s.queued && !s.inflight && !s.submitted && !s.programmed && s.reject_copy==i+1u);
+    }
+    uint8_t data[320];memset(data,0x63,sizeof(data));
+    assert(ws63_native_tx_submit(1,11,1,data,320,100000)==AUDIO_OK);
+    assert(ws63_native_tx_pause(1,11)==AUDIO_OK);
+    ws63_native_tx_result r;assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.result==AUDIO_E_CANCELLED);
+    retired_close();live=present=1;
+}
 int main(void)
 {
-    native_profile(1);source_phase();source_phase_20ms();counter=100;
+    native_profile(1);reject_em_sources();source_phase();source_phase_20ms();counter=100;
     for(unsigned fail=1;fail<=4;fail++) {
         alloc_calls=0;failed_at=fail;
         assert(ws63_native_tx_open(1,11,320)==AUDIO_E_NO_CREDIT);

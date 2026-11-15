@@ -223,6 +223,90 @@ artifacts/ws63-audio/abi-iob-tx-contract-20261116-r1。命令/哈希/测试及�
 不做生产封装修改；不改变cache/r1/2ms/credit/slot。298/300、TX UNCONFIRMED、
 恢复/安全/普通SLE/高目标及长期稳定性继续独立验收，当前goal不关闭。
 
+2026-11-16 第二小里程碑：实际C与原厂构造器组合、EM源别名修复
+================================================================
+入口054b3446244a5a5487788ae2054bc26c55e6823d。上一小节未完成的组合执行，
+现已在软件层补齐；头生成者/硅取数/RF机制仍未知，禁止把本节升级成空口通过。
+
+执行边界及身份
+--------------
+正式工具tools/ws63_audio/native_tx_contract.py，探针tests/test_native_tx_contract_rv32.c，
+隔离链接脚本tools/ws63_audio/configs/native_tx_contract.ld。后两者不进入板端
+component或普通host目标。工具冻结实际ws63_native_tx.c及输入，使用本机原厂
+RV32编译器/ilp32f ABI；Controller仍为017a773c...f6ddc7f。
+在原对象副本中仅弱化五个明确夹具替代入口，原init_txpd/prog_tx_node/fill_txpd/
+update_dataid的四个section二进制逐字节不变。真正链接/执行这些原始指令，
+记录其PC和EM读写，不再用fixture_program_node手工写预期PD冒充原构造器。
+
+QEMU是本机研究目录已有二进制，显式作为输入，工具不改其源码或研究产物；
+RSP/指令观察器三个依赖在artifacts冻结并记SHA。实际C探针与原厂构造器分别
+放0xa60000、0xa70000测试区，检查所有根入口及EM符号恰为0x49010000。
+分配器、MIC查询、时钟、counter、链表和退休事件仍是夹具，没有执行AES、
+调制器、空口、原厂完整Host调度/重传或真实资源释放。原构造器处理未对齐P
+在模型中成功不代表硬件未对齐发送可用；没有删除既有align4。
+
+已证缺陷与最小修复
+------------------
+修复前r4三个配置（plain/secure/secure-aligned），51场景中48通过、3个相同
+EM重叠源场景失败。source=P-1，目的P，长度320；真实C提交返回0/接受，原
+9870dd37eecd...变成98989898...，所存322B前后字节不同。故障发生在适配器
+复制阶段、尚未进入原厂构造器；这是直接软件反例，非推断DMA低位或加密要求。
+
+ws63_tx_copy_payload现先拒绝任何与Controller EM范围交叠的提交源，返回
+AUDIO_E_ARGUMENT，再进行原有owned容量/当前EM界限及复制；不以memmove采纳
+内部EM资源，也不接管另一在途块。该native输入契约固定为调用方拥有且位于
+EM之外的存储，适用于全部submit_*入口和两种复制后端。失败仅增加既有拒绝
+统计，不复制、不发布、无新ticket/credit债务。有效RAM PCM路径不加字节，
+节点地址、MIC/容量、原生退休、偏移恢复与释放条件均保留。
+
+本缺陷不证明历史音频使用了EM作为输入，当前正式调用者来自RAM固定池；
+因此不是48 00错位的已证根因，也不是298/300、UNCONFIRMED或安全恢复的修复。
+头仍由谁生成未闭合，不向P-2写推测头，不增加RX skip2，不改变7B空口预算。
+
+验证及实际覆盖
+--------------
+最终tx-constructor-composition-20261116-r7：3配置各23场景=69/69；实际构造26个
+PDU，每个四个原厂入口均被观察，完整28B PD与独立计算逐字节比较、PCM与固定
+LCG种子0x63fbb831逐字节比较。原始访问序列确认所观测构造器只有PD写入，
+没有CPU写EM前置头；该有限指令切片不证明硬件不生成头。
+覆盖1/319/320B、超长拒绝、2 credit耗尽/归还、双在途PD链接、4步分配失败、
+容量/MIC、提交前到期、排队过期、暂停取消、在途保持不强制free、真实C返回
+后take/关闭、恢复原P及再次resume。9个EM源场景（3配置各前一字节/另一块/PD）
+均ARG拒绝且捕获字节不变。ISR提交和非本地flush=1配置明确拒绝；该组合没有
+证明多片或非周期数据面的支持/拒绝流程。
+330/326等stride是合成边界夹具，不是新确认的真实EM配置。不是标准SSAP STOP/
+RELEASE、实际cipher或多片数据面的完成声明。
+
+769/769默认池与770/770较大池ASan+UBSan模型通过；现有host测试新增六类EM源
+拒绝、全EM不变及无credit债务检查，checked-copy和align4模型也执行这些检查。
+工具1148/1148通过，包括完整PD/PCM每字节篡改、错PC、缺执行、EM头写入及
+错误拒绝反例。四SDK构建通过：secure320 node1/2、plain320 node1、原有timed1440
+node1候选；后者保留原参数/门禁，不把构建当新格式支持或硬件恢复通过。
+双secure320静态所选OPEN2864B、copy自身入口帧0；主SRAM输入112802B，其中
+可写112774B；含TCM的组件可写输入113472B，均与前版相同。无新增静态PCM池。
+这些数排除厂商整体、动态资源、任务栈及Controller EM，不是完整RAM/栈上界。
+69场景执行字节循环复制后端；checked-copy后端由ASan/UBSan夹具和SDK构建覆盖，
+本轮没有把ROM memcpy_s或真实EM总线执行算入组合结果。
+
+失败也保留：r1软/硬浮点ABI和common段链接拒绝；r2无Unix socket权限未执行；
+r3/r4原始重叠FAIL；r5/r6中间组合结果及最终r7各自身份，互不覆盖。
+预算查询首版漏掉.isra.0符号时未生成结果，随后按唯一前缀匹配核对。
+
+重现与证据
+----------
+python3 tools/ws63_audio/native_tx_contract.py NEW \
+  --qemu artifacts/ws63-sle-registers-research-20261028/qemu/build/qemu-system-riscv32 \
+  --probe-dir artifacts/ws63-sle-registers-research-20261028/qemu/worktree/scripts
+python3 tools/ws63_audio/test_host.py NEW --sanitize --temporary-build [--pool-1440]
+python3 -m unittest discover -s tools/ws63_audio -p 'test*.py'
+
+最终软件胶囊tx-contract-software-20261116-r1含全部命令、源码/ELF/固件哈希、
+预算、原始失败、69场景及索引/提交绑定。四SDK完整source快照保留各自冻结
+时刻；未编译的QEMU探针后续加强不冒称SDK重新构建，实际生产编译输入单独
+按SHA核对。没有本候选新烧录/复位/硬件PCM结果；固件构建不代表设备已使用。
+接续需有界P前字节及完整PD/SED/同次发送身份，再固定次数原/候选对照。现有
+两角色实板d986126eb、align4与全部原FAIL均保留，M0～M5仍ACTIVE。
+
 本次验证与归档
 --------------
 正式审计命令退出0；Python语法检查通过；传入缺少em_offset_calc的有效目标

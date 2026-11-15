@@ -359,6 +359,11 @@ static void reject_count(uint32_t *value)
  * Independent owned-capacity/current-EM checks precede either copy backend. */
 static __attribute__((noinline)) audio_result ws63_tx_copy_payload(slot *s,const uint8_t *data,uint16_t len)
 {
+    /* Input is caller-owned storage, never a borrow of Controller EM. Even
+     * an owned destination/source overlap corrupts a forward copy, and another
+     * EM block can still be referenced by the Controller. Reject before any
+     * copy/publication; do not "fix" this by moving or adopting EM buffers. */
+    if(overlaps(data,len,(const void *)EM_BASE,g_em_size))return AUDIO_E_ARGUMENT;
     if(len>s->capacity || s->offset>g_em_size || g_em_size-s->offset<len)return AUDIO_E_DATA;
 #ifdef WS63_AUDIO_PCM_TX_CHECKED_COPY
     return memcpy_s((void *)(EM_BASE+s->offset),len,data,len)==0?AUDIO_OK:AUDIO_E_DATA;
