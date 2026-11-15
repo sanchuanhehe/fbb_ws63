@@ -1,3 +1,11 @@
+2026-11-16 当前接续：owned-TX存储策略v1（候选，硬件待验证）
+========================================================
+最新源码默认在本组件独占块内align4；不再由PCM_TX_ALIGN4或layout捕获决定。
+仅显式TX_UNALIGNED_PROBE可退回旧地址，并受secure/envelope/fresh-pair诊断构建
+约束。它不是同步帧格式枚举，也不是新增支持能力；旧诊断flag及历史证据仍保留。
+下文旧“只有诊断构建启用”描述属于其各自已标明的旧提交，未回写历史结果。
+当前候选尚未实板；软件范围、复现和后续正式构建矩阵见文末本轮小里程碑。
+
 WS63 IOB TX 两字节错位：静态证据、已测边界与判别计划
 ==================================================
 2026-11-03；持续属于M4/PCM排障，M0～M5 ACTIVE。此记录不扩大公开能力。
@@ -578,3 +586,78 @@ python3 tools/ws63_audio/pcm_session_evidence.py --tx-envelope COMPLETED_CAPTURE
 对照的“仅align4不同”指构建/业务参数；每轮正常fresh-pair产生的instant、安全
 epoch和父map可以不同，不是逐事件完全相同的RF重放。没有用21对3个原生错误
 或25对4个补零的差异，宣称对齐改善了空口丢包率或完成逐帧归因。
+
+2026-11-16 正式owned-TX地址契约软件接续（入口d50490b3）
+----------------------------------------------------
+前一四轮实板已证明当前加密320B路径的旧地址可造成内容损坏，但正式secure
+构建未要求legacy align/layout参数，仍可能走P=B+2。这是本次直接修复的配置
+不一致。新默认在同一owned块内向前align4，mic/容量/原P恢复/失败回滚/真实
+退休和credit条件均沿用。此策略也用于明文owned存储；这是本组件的保守内存
+契约，不把它写成芯片所有帧模式或AES算法的通用对齐要求。明文RF需独立验证。
+
+ws63_native_tx.h统一声明WS63_TX_STORAGE_ALIGNMENT和allocator headroom2；
+ws63_native_tx_open/release_resources按该策略执行。内存前置总占用通常4B是
+原allocator的2B加前移delta2，不是4B协议头；纯PCM320、PD L+MIC、PHY模型+7
+的单位和责任层不变，没有向前置区写头或加入RX skip2。普通ACB/IMB/原厂路径
+不改，只处理本音频会话预留的节点；未拥有的native队列继续走原委托。
+
+--pcm-tx-align4保留为旧诊断入口的显式别名，已非正确收发的必要条件。
+新增--pcm-tx-unaligned-probe仅供同类反例重现：必须fresh secure baseline +
+layout/envelope、不得与legacy align或high session混用。CMake与C头另设保护；
+NATIVE_TEST仅在独立夹具允许此负面策略，不能按未定义开关偶然落回坏地址。
+旧构建的pcm_tx_align4_experiment不能推断新固件实际地址策略。新增typed
+pcm_tx_storage_version/alignment/probe，BOOT独立PCM_TX_STORAGE记录，分析器
+在新版本强制核对，旧版本原判断不动；新marker+旧metadata缺失明确失败。
+声明不代替PD读回或应用交付，更不作为逐包空口结果。
+
+主机夹具和实际构造执行
+--------------------
+常规native模型不再依赖alignment诊断宏，默认测试plain/secure实际owner代码。
+ROM式相邻块初始P=B+2保留；合成640B容量夹具stride从642改644以容纳前移，
+精确小/边界用例仍拒绝不足的stride，释放检查必须收到原allocator地址。
+首轮4项失败为第二个块的旧1156地址预期，改为独立确认当前1160后原复制时序
+断言仍保留；不是删除内容/时限检查。默认788项和1440池789项ASan+UBSan通过。
+
+native_tx_contract工具的profile_contract_version=2：plain与secure按正式默认
+编译，不启用组件layout hook，在producer返回后由只读观察夹具取仍owned的
+PD/载荷；secure-unaligned-probe才启用旧捕获入口。不能将此夹具叫应用回调。
+allocator/时钟/MIC查询/list/退休仍为夹具，原init/prog/fill/update_dataid四段
+指令依旧逐字节不改、真实执行；没有执行cipher、真实MAC调度/ACK或硬件free。
+沿用固定种子0x63fbb831和完整PD/载荷独立比较。新1440B及双相邻1440B在途
+用例将fixture SED移到3616..3812以避免虚构的EM布局重叠；两个1532B TX块位于
+512..3576，与PD/SED均分离。原ADC/Controller EM布局没有被这些fixture常量修改。
+新用例检查两个大载荷/空隙、descriptor link、credit耗尽、退休和恢复原P。
+320B、MIC0/4、容量、EM源拒绝、过期、取消及在途BUSY保护继续覆盖。
+
+组合首轮实际C全部成功，但旧独立检查器上限320拒绝新增1440；原FAIL保留。
+后继检查器对每种case严格核对精确长度、捕获次数和固定夹具地址，并新增
+截断/错地址反例，不是放宽到任意大包。含/不含组件hook的中间执行分账保存。
+这些组合和软件构建不宣称1440B已通过RF、加密或新版高格式/低时延目标。
+
+软件构建和下一硬件边界
+--------------------
+九个SDK：正式secure320与plain320各两节点（无layout/envelope/legacy align）、
+legacy和显式unaligned诊断各node1、原timed1440候选node1、普通SLE控制两节点。
+普通SLE首次错误沿用PCM ready-gate被CLI拒绝，保留日志，后续恢复该非PCM入口
+原默认legacy-delay，不修改PCM启动策略。所有构建的实际生产输入另按SHA绑定。
+formal plain主SRAM输入107570B（可写107542）、selected OPEN2816B；secure分别
+111409B（可写111381）/OPEN2864B。plain与同参数d504前构建静态内存/所选栈
+相同；secure无捕获与旧诊断构建不能当作等配置内存比较。两类TX open自身48B、
+producer80B，非完整Host/IRQ/ROM峰值或整机预算，没有新增PCM池或动态队列。
+
+先封存源码/软件并本地提交，之后固定四轮：secure G301、secure G305、plain
+G301、plain G305；均320B/10ms、3秒配置源/45秒观察，正式回调/内容/消费/资源
+分别核查。再普通SLE控制两角色回归；不新增绕过安全复用guard的鉴权/恢复。
+前轮资源不安全则不继续自动操作。普通SLE为当前服务/配置夹具，非完整SLE
+全部功能或第三方互通。新的正式模式结果不得套用前一诊断固件1199帧成绩。
+原FC四轮FAIL、298/300、UNCONFIRMED、UNKNOWN/补零、头生成/PHY实际开销、
+STOP/恢复/单向/安全/发现历史/自动更新/高目标/普通SLE完整矩阵/长测和M0～M5
+仍独立未完成。默认地址策略不重新定义标准帧格式，也不改r1/2ms/缓存/时隙。
+
+本轮封存结果：788/788与789/789 ASan+UBSan；工具1161/1161；最终实际C＋
+原厂构造器75/75（35份PD构造）；九SDK构建及216个运行期C/H输入逐SHA核对。
+主机模型封存后仅未被主机编译的RV32组合夹具更新，独立记录该差异；不是将
+后改源码冒称原模型输入完全相同。软件证据胶囊：
+artifacts/ws63-audio/storage-policy-software-20261116-r1/index.json，含原FAIL、
+构建清单、预算审计、QEMU各次记录及当前源码快照；release-binding.json在本地
+提交后关联提交号与索引哈希。全部是软件阶段，不替代以下待执行实板矩阵。

@@ -4,7 +4,8 @@
 #include <string.h>
 uint8_t ws63_test_em[4096];
 uint32_t g_em_size=sizeof(ws63_test_em);
-uint16_t g_em_comm_txpd_desc_offset=64,g_em_gle_tx_buff_data_size=642;
+uint16_t g_em_comm_txpd_desc_offset=64,g_em_gle_tx_buff_data_size=644,g_em_gle_tx_buff_data_offset=512;
+static uint16_t allocated_original[2];
 static uint8_t env[368],lm[128],nodes[2][32],aux[2][32],buffers[2][8];
 static unsigned depth,irq,live=1,present=1,mic,allocated[2],buffer_used[2],alloc_calls,free_calls,buf_free_calls;
 static unsigned security_loss_at;
@@ -104,7 +105,8 @@ void *em_alloc_gle_pri_tx_buff(void)
     for(unsigned n=0;n<2;n++)if(!buffer_used[n]) {
         buffer_used[n]=1;
         /* Match ROM: adjacent allocation blocks, two bytes of headroom. */
-        p16(buffers[n]+4,(uint16_t)(512+n*g_em_gle_tx_buff_data_size+2));
+        allocated_original[n]=(uint16_t)(g_em_gle_tx_buff_data_offset+n*g_em_gle_tx_buff_data_size+2u);
+        p16(buffers[n]+4,allocated_original[n]);
         buffers[n][6]=(uint8_t)n;buffers[n][7]=1;return buffers[n];
     }
     assert(0);return NULL;
@@ -118,7 +120,10 @@ void em_free_txpd(void *p)
 void em_free_gle_pri_tx_buff(void *p)
 {
     assert(!irq && !depth);
-    for(unsigned n=0;n<2;n++)if(p==buffers[n]) { assert(buffer_used[n]);buffer_used[n]=0;++buf_free_calls;return; }
+    for(unsigned n=0;n<2;n++)if(p==buffers[n]) {
+        assert(buffer_used[n] && u16(buffers[n]+4)==allocated_original[n]);
+        buffer_used[n]=0;++buf_free_calls;return;
+    }
     assert(0);
 }
 void evt_task_gle_iob_init_txpd(uint16_t i) { assert(irq && depth && i<2);memset(ws63_test_em+64+28*i,0,28); }
@@ -576,19 +581,20 @@ static void unaccepted(audio_result expected,uint64_t deadline)
 static void acceptance_boundaries(void)
 {
     live=present=1;clock_us=1000;assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
-    memset(ws63_test_em+514,0x11,320);
+    unsigned offset=u16(buffers[0]+4);assert(offset==516);
+    memset(ws63_test_em+offset,0x11,320);
     clocks(1000,0,0,1,0);unaccepted(AUDIO_E_TIMEOUT,1000);
-    assert(ws63_test_em[514]==0x11); /* rejected before copy */
-    clocks(1000,2000,0,2,514);unaccepted(AUDIO_E_TIMEOUT,2000);
-    clocks(1000,1100,2000,3,514);unaccepted(AUDIO_E_TIMEOUT,2000); /* tentative QUEUED aborted */
+    assert(ws63_test_em[offset]==0x11); /* rejected before copy */
+    clocks(1000,2000,0,2,offset);unaccepted(AUDIO_E_TIMEOUT,2000);
+    clocks(1000,1100,2000,3,offset);unaccepted(AUDIO_E_TIMEOUT,2000); /* tentative QUEUED aborted */
     clocks(0,0,0,1,0);unaccepted(AUDIO_E_DATA,2000);
-    clocks(1000,999,0,2,514);unaccepted(AUDIO_E_DATA,2000);
-    clocks(1000,1100,1099,3,514);unaccepted(AUDIO_E_DATA,2000);
-    clocks(1000,1100,0,3,514);unaccepted(AUDIO_E_DATA,2000);
+    clocks(1000,999,0,2,offset);unaccepted(AUDIO_E_DATA,2000);
+    clocks(1000,1100,1099,3,offset);unaccepted(AUDIO_E_DATA,2000);
+    clocks(1000,1100,0,3,offset);unaccepted(AUDIO_E_DATA,2000);
     ws63_native_tx_stats s;ws63_native_tx_stats_get(&s);
     assert(s.reject_expired_before_copy==1 && s.reject_expired_after_copy==2 && s.reject_clock==4 && !s.reject_saturated);
     uint8_t data[320];memset(data,0x63,sizeof(data));
-    clocks(1000,1500,1999,3,514);
+    clocks(1000,1500,1999,3,offset);
     assert(ws63_native_tx_submit_origin(1,11,42,data,320,99,900,2000)==AUDIO_OK);
     assert(clock_cursor==3);clock_count=copy_check_offset=0;
     assert(ws63_native_tx_pause(1,11)==AUDIO_OK);
@@ -597,7 +603,8 @@ static void acceptance_boundaries(void)
         r.copy_begin_us==1000 && r.submitted_us==1500 && r.accepted_us==1999 && r.deadline_us==2000);
     assert(ws63_native_tx_resume(1,11)==AUDIO_OK);
     clock_us=3000;assert(ws63_native_tx_submit_origin(1,11,50,data,320,99,2900,10000)==AUDIO_OK);
-    clocks(4000,10000,0,2,1156);
+    unsigned second_offset=u16(buffers[1]+4);assert(second_offset==1160);
+    clocks(4000,10000,0,2,second_offset);
     assert(ws63_native_tx_submit_origin(1,11,51,data,320,99,3900,10000)==AUDIO_E_TIMEOUT);
     assert(clock_cursor==2);clock_count=copy_check_offset=0;
     ws63_native_tx_stats_get(&s);assert(s.submitted==2 && s.queued==1 && s.free==1 && s.reject_expired_after_copy==3);
@@ -693,7 +700,7 @@ int main(void)
     failed_at=0;retire_at=4;alloc_calls=0;
     assert(ws63_native_tx_open(1,11,320)==AUDIO_E_STALE);live=1;retire_at=0;
     mic=1;assert(ws63_native_tx_open(1,11,320)==AUDIO_E_SECURITY);mic=0;
-    g_em_gle_tx_buff_data_size=319;assert(ws63_native_tx_open(1,11,320)==AUDIO_E_UNSUPPORTED);g_em_gle_tx_buff_data_size=642;
+    g_em_gle_tx_buff_data_size=319;assert(ws63_native_tx_open(1,11,320)==AUDIO_E_UNSUPPORTED);g_em_gle_tx_buff_data_size=644;
     legacy_queue=1;assert(ws63_native_tx_open(1,11,320)==AUDIO_E_BUSY);legacy_queue=0;
     assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
     ws63_native_tx_stats resources;ws63_native_tx_stats_get(&resources);

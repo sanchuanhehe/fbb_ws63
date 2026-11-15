@@ -490,6 +490,23 @@ if("$ENV{WS63_AUDIO_PCM_LAYOUT_CAPTURE}" STREQUAL "1")
 endif()
 
 # Bounded post-program input/descriptor observation, never a framing change.
+if("$ENV{WS63_AUDIO_PCM_TX_UNALIGNED_PROBE}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_PCM_SECURE}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_LAYOUT_CAPTURE}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_TX_ENVELOPE}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PARENT_FRESH_PAIR}" STREQUAL "1" OR
+       "$ENV{WS63_AUDIO_PCM_TX_ALIGN4}" STREQUAL "1" OR
+       "$ENV{WS63_AUDIO_PCM_1440_SESSION}" STREQUAL "1")
+        message(FATAL_ERROR "Unaligned TX is an isolated fresh secure baseline envelope counterexample")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_TX_UNALIGNED_PROBE=1)
+        endif()
+    endforeach()
+endif()
+
+# Bounded post-program input/descriptor observation, never a framing change.
 if("$ENV{WS63_AUDIO_PCM_TX_ENVELOPE}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_PCM_LAYOUT_CAPTURE}" STREQUAL "1" OR
        NOT "$ENV{WS63_AUDIO_PCM_SECURE}" STREQUAL "1" OR

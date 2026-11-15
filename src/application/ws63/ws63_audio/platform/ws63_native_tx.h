@@ -11,6 +11,26 @@
  * Live native retirements currently report TX_UNCONFIRMED for every raw bit
  * combination; this backend does not advertise certified per-SDU TX outcomes. */
 #define WS63_TX_CREDITS 2u
+/* Owned storage policy, not a claim about every hardware fetch mode. The
+ * pinned allocator returns block+2; keep that headroom, align forward INSIDE
+ * the same block, and restore the original node before its actual free.
+ * Normal PCM must not depend on a diagnostic capture flag for correct data.
+ * Retain the old explicit ALIGN4 flag as an alias, not the policy selector. */
+#if defined(WS63_AUDIO_PCM_TX_UNALIGNED_PROBE)
+#if defined(WS63_AUDIO_PCM_TX_ALIGN4)
+#error Conflicting owned-TX storage policies
+#endif
+#if !defined(WS63_AUDIO_NATIVE_TEST) && (!defined(WS63_AUDIO_PCM_SECURE) || !defined(WS63_AUDIO_PCM_LAYOUT_CAPTURE) || !defined(WS63_AUDIO_PCM_TX_ENVELOPE))
+#error Unaligned TX is an isolated secure envelope counterexample only
+#endif
+#define WS63_TX_STORAGE_ALIGNMENT 1u
+#define WS63_TX_STORAGE_BOOT "PCM_TX_STORAGE version=1 alignment=1 allocator_headroom=2 restore=0 probe=1"
+#else
+#define WS63_TX_STORAGE_ALIGNMENT 4u
+#define WS63_TX_STORAGE_BOOT "PCM_TX_STORAGE version=1 alignment=4 allocator_headroom=2 restore=1 probe=0"
+#endif
+#define WS63_TX_STORAGE_VERSION 1u
+#define WS63_TX_ALLOCATOR_HEADROOM 2u
 #ifdef WS63_AUDIO_PCM_TX_ENVELOPE
 /* Diagnostic only, called AFTER the original START programmer, while the exact
  * native installation is still owned. Bounded first-TX copy; never schedules,

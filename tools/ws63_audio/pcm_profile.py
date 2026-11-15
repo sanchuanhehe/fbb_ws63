@@ -11,6 +11,24 @@ EVENT_PROFILES.update({f'first{n}':(f'ws63-pcm-psk4m-mcs10-v10-first{n}-margin-d
 
 COORDINATOR_REVISIONS=('pcm_start_commit_version','pcm_start_budget_version','pcm_cold_control_version','pcm_pending_start_rx_version','pcm_start_hold_version','pcm_auth_budget_version','pcm_core_scan_version')
 TRANSPORT_REVISIONS=('native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','native_rx_custody_version','pcm_retired_report_version','pcm_fault_source_version')
+def tx_storage_policy(build):
+    """Versioned owned storage, distinct from the retained ALIGN4 test alias."""
+    version=build.get('pcm_tx_storage_version',0);alignment=build.get('pcm_tx_storage_alignment',0)
+    probe=build.get('pcm_tx_unaligned_probe',False)
+    if type(version) is not int or version not in (0,1) or type(alignment) is not int or type(probe) is not bool:
+        raise ValueError('typed owned-TX storage policy required')
+    if not version:
+        if alignment or probe:raise ValueError('legacy storage metadata cannot claim a new policy')
+        return version,alignment,probe
+    if alignment!=(1 if probe else 4) or build.get('pcm_session_audit') is not True:
+        raise ValueError('owned-TX storage policy requires matching PCM entry')
+    if probe and (any(build.get(k) is not True for k in
+        ('pcm_secure_experiment','pcm_layout_capture_experiment','parent_fresh_pair_experiment')) or
+        type(build.get('pcm_tx_envelope_version')) is not int or build['pcm_tx_envelope_version']!=1 or
+        build.get('pcm_tx_align4_experiment') or build.get('pcm_1440_session_experiment')):
+        raise ValueError('unaligned storage is a fresh secure envelope counterexample only')
+    return version,alignment,probe
+
 def zero_trace_policy(build):
     v=build.get('pcm_zero_trace_version',0)
     default=build.get('pcm_default_zero_trace_version',0)
@@ -213,6 +231,8 @@ def paired_peer_discovery(expected):
     return True
 
 def campaign_profile(expected,peer_reset=False):
+    policies=[tx_storage_policy(b) for b in expected.values()]
+    if len(policies)!=2 or policies[0]!=policies[1]:raise ValueError('matching owned-TX storage policies required')
     security_hci=[b.get('security_hci_owner_version',0) for b in expected.values()]
     if (len(security_hci)!=2 or any(type(v) is not int or v not in (0,1,2) for v in security_hci) or
         len(set(security_hci))!=1 or security_hci[0] and not all(b.get('pcm_session_audit') is True and

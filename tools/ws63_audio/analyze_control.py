@@ -387,6 +387,10 @@ def analyze(out, *, result_path=None, write_result=True):
             if expected.get('pcm_duration_explicit'):
                 boards[sn]['duration_observation']=duration_observation(pcm_raw,expected['node'],expected.get('pcm_duration_ms'),period_us)
             boards[sn]['tx_credit_observation']=tx_credit_checks(pcm_raw)
+            if expected.get('pcm_tx_storage_version',0) or b'[AUDIOPCM] PCM_TX_STORAGE ' in pcm_raw:
+                from pcm_session_evidence import native_tx_storage_observation
+                boards[sn]['tx_storage_observation']=native_tx_storage_observation(pcm_raw,expected)
+                checks['pcm_owned_tx_storage']=boards[sn]['tx_storage_observation']['observation_pass']
             if b'[AUDIOPCM] CONSUMPTION ' in pcm_raw:
                 from pcm_observation_evidence import consumption_observation
                 boards[sn]['consumption_observation']=consumption_observation(pcm_raw)

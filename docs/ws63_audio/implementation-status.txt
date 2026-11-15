@@ -1,3 +1,13 @@
+2026-11-16 正式owned-TX地址策略候选（入口d50490b3，goal ACTIVE）
+默认块内align4不再依赖layout/legacy flag；仅显式fresh secure envelope probe可
+退回旧地址。共享头/容量/原P恢复/rollback/retire/credit保留，新typed存储版本与
+BOOT/分析检查区分旧别名；无软件猜测头或skip2，不动PCM/r1/缓存/无线参数。
+默认788/大池789模型与九SDK软件范围见tx-alignment-evidence.txt；正式模式和
+普通SLE硬件尚待本候选提交后执行，不能沿用旧诊断1199帧。实际C/原构造器
+组合已补1440及相邻大块，正式配置关闭组件捕获hook，夹具边界及初始检查器
+320上限FAIL均保留；不是实际cipher/RF/完整协议通过。高格式/低时延/AUTO与
+未修订M0～M5保持，安全复用guard不解除。
+
 2026-11-16 fc639e1d封装/地址四轮实板对照（goal ACTIVE，scope16b2）
 预定A301/B301/A305/B305无追加重试全部终态，actual32KiB/1532B块。A P72e6的
 P-2直接捕获4800，四方向同counter RX=该2B+TX前318B；B P72e8四方向320B完整

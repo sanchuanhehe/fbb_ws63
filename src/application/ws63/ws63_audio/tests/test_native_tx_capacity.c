@@ -34,12 +34,19 @@ int main(void)
 #endif
     };
     for(unsigned i=0;i<sizeof(sizes)/sizeof(sizes[0]);i++) {
-        uint16_t size=sizes[i],minimum=(uint16_t)(size+AUDIO_WS63_MIC_BYTES+2u);
-        for(unsigned stride=0;stride<minimum;stride++) {
+        uint16_t size=sizes[i],unshifted=(uint16_t)(size+AUDIO_WS63_MIC_BYTES+2u);
+        /* Independent boundary vectors for block0 at512 and block1 at512+S:
+         * size1 needs S5/plain or9/MIC; multiples of4 need L+MIC+4. */
+        uint16_t minimum=(uint16_t)(size+AUDIO_WS63_MIC_BYTES+4u);
+        for(unsigned stride=0;stride<unshifted;stride++) {
             g_em_gle_tx_buff_data_size=(uint16_t)stride;
             unsigned calls=alloc_calls;
             assert(ws63_native_tx_open(1,11,size)==AUDIO_E_UNSUPPORTED);
             assert(alloc_calls==calls);clean();
+        }
+        for(unsigned stride=unshifted;stride<minimum;stride++) {
+            g_em_gle_tx_buff_data_size=(uint16_t)stride;
+            assert(ws63_native_tx_open(1,11,size)==AUDIO_E_UNSUPPORTED);clean();
         }
         g_em_gle_tx_buff_data_size=minimum;
         assert(ws63_native_tx_open(1,11,size)==AUDIO_OK);
@@ -50,14 +57,14 @@ int main(void)
         uint8_t data[AUDIO_MAX_SDU];memset(data,0x63,sizeof(data));
         memset(ws63_test_em+512,0xa5,2u*minimum);
         assert(ws63_native_tx_submit(1,11,1,data,size,10000)==AUDIO_OK);
-        assert(!memcmp(ws63_test_em+514,data,size));
-        assert(ws63_test_em[512]==0xa5 && ws63_test_em[513]==0xa5);
+        assert(u16(buffers[0]+4)==516 && !memcmp(ws63_test_em+516,data,size));
+        for(unsigned j=512;j<516;j++)assert(ws63_test_em[j]==0xa5);
         for(unsigned j=512u+minimum;j<512u+2u*minimum;j++)assert(ws63_test_em[j]==0xa5);
         retired_close();clean();live=present=1;
     }
     /* EM's outer bound is independent of the per-block bound. */
-    g_em_gle_tx_buff_data_size=(uint16_t)(322u+AUDIO_WS63_MIC_BYTES);
-    g_em_size=514u+320u+AUDIO_WS63_MIC_BYTES-1u;
+    g_em_gle_tx_buff_data_size=(uint16_t)(324u+AUDIO_WS63_MIC_BYTES);
+    g_em_size=516u+320u+AUDIO_WS63_MIC_BYTES-1u;
     assert(ws63_native_tx_open(1,11,320)==AUDIO_E_DATA);clean();g_em_size=sizeof(ws63_test_em);
     assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
     uint8_t data[320];memset(data,0x63,sizeof(data));

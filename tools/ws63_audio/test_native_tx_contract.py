@@ -20,6 +20,35 @@ def normal():
 class TxCompositionEvidence(unittest.TestCase):
     def test_complete_known_descriptor_and_payload(self):
         self.assertTrue(independent_review(normal(),'secure-aligned'))
+        self.assertTrue(independent_review(normal(),'secure'))
+
+    def test_large_payload_has_its_own_exact_length_and_default_alignment(self):
+        row=normal();row.update(kind=20,length=1440,raw=1444)
+        pd=bytearray.fromhex(row['pd_after']);pd[24:26]=(0xa000|1444).to_bytes(2,'little');row['pd_after']=pd.hex()
+        seed=0x63fbb831;pcm=bytearray()
+        for _ in range(1440):seed=(seed*1664525+1013904223)&0xffffffff;pcm.append(seed>>24)
+        row['pcm']=pcm.hex();self.assertTrue(independent_review(row,'secure'))
+        for index in (0,319,320,1439):
+            bad=copy.deepcopy(row);data=bytearray(pcm);data[index]^=1;bad['pcm']=data.hex()
+            self.assertFalse(independent_review(bad,'secure'))
+        bad=copy.deepcopy(row);bad['length']=1439;self.assertFalse(independent_review(bad,'secure'))
+        bad=copy.deepcopy(row);bad['offset']=520;self.assertFalse(independent_review(bad,'secure'))
+        self.assertFalse(independent_review(row,'unrecognized-mode'))
+
+    def test_two_large_inflight_nodes_require_second_block_and_real_link(self):
+        row=normal();row.update(kind=21,length=1440,raw=1444,offset=2048,captures=2)
+        pd=bytearray.fromhex(row['pd_after']);pd[4:6]=(2048).to_bytes(2,'little')
+        pd[24:26]=(0xa000|1444).to_bytes(2,'little');row['pd_after']=pd.hex()
+        seed=0x63fbb831;pcm=bytearray()
+        for _ in range(1440):seed=(seed*1664525+1013904223)&0xffffffff;pcm.append(seed>>24)
+        row['pcm']=pcm.hex();row['native_entries']*=2
+        row['em_accesses'].append(dict(op='W',address=0x49010040,width=2,value=92))
+        self.assertTrue(independent_review(row,'secure'))
+        for field,value in (('captures',1),('offset',516),('length',320)):
+            bad=copy.deepcopy(row);bad[field]=value;self.assertFalse(independent_review(bad,'secure'))
+        for value in (0,64):
+            bad=copy.deepcopy(row);bad['em_accesses'][-1]['value']=value
+            self.assertFalse(independent_review(bad,'secure'))
 
     def test_each_descriptor_byte_and_each_payload_byte_is_checked(self):
         for key in ('pd_after','pcm'):

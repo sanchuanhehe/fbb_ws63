@@ -971,6 +971,7 @@ def main():
     p.add_argument('--pcm-layout-capture',action='store_true',help='secure test only: one bounded raw TX/RX PCM buffer sample per boot, emitted after retirement')
     p.add_argument('--pcm-tx-envelope',action='store_true',help='secure <=640B layout test: bounded first-TX owned block/PD and post-original-START SED; no header injection')
     p.add_argument('--pcm-tx-align4',action='store_true',help='secure layout experiment: align owned TX storage forward to4 bytes, restore allocator metadata after retirement')
+    p.add_argument('--pcm-tx-unaligned-probe',action='store_true',help='isolated secure envelope counterexample ONLY: bypass default owned align4; not a supported PCM storage policy')
     p.add_argument('--pcm-tx-checked-copy',action='store_true',help='isolated secure aligned1440B candidate: native checked EM copy, unchanged IRQ ownership/deadlines')
     p.add_argument('--pcm-service-timing',action='store_true',help='isolated conditional A8ms/R6ms complete-SDU group collection and task r1 delivery; no calibrated clock/AUTO claim')
     p.add_argument('--pcm-wrong-key-role',type=int,choices=(0,1),help='negative secure test: flip one child-key bit at installation on G0 or T1 only; parent key unchanged')
@@ -1043,6 +1044,9 @@ def main():
     if a.pcm_psk4m and (not a.pcm_secure or not a.pcm_tx_align4):p.error('--pcm-psk4m requires secure aligned PCM comparison entry')
     if a.pcm_wrong_key_role is not None and not a.pcm_tx_align4:p.error('--pcm-wrong-key-role requires --pcm-tx-align4')
     if a.pcm_tx_align4 and not a.pcm_layout_capture:p.error('--pcm-tx-align4 requires --pcm-layout-capture')
+    if a.pcm_tx_unaligned_probe and (not a.pcm_secure or not a.pcm_layout_capture or not a.pcm_tx_envelope or
+        not a.parent_fresh_pair or not a.pcm_session or a.pcm_tx_align4 or a.pcm_1440_session):
+        p.error('--pcm-tx-unaligned-probe requires fresh secure baseline envelope capture and excludes the legacy align flag/high session')
     if a.pcm_tx_envelope and (not a.pcm_layout_capture or not a.pcm_session or a.pcm_1440_session):
         p.error('--pcm-tx-envelope requires secure <=640B PCM layout session;1440B capture is not implemented')
     if a.pcm_tx_checked_copy and not (a.pcm_session and a.pcm_secure and a.pcm_tx_align4 and a.pcm_1440_session):
@@ -1214,6 +1218,7 @@ def main():
     env['WS63_AUDIO_PCM_LAYOUT_CAPTURE']=str(int(a.pcm_layout_capture))
     env['WS63_AUDIO_PCM_TX_ENVELOPE']=str(int(a.pcm_tx_envelope))
     env['WS63_AUDIO_PCM_TX_ALIGN4']=str(int(a.pcm_tx_align4))
+    env['WS63_AUDIO_PCM_TX_UNALIGNED_PROBE']=str(int(a.pcm_tx_unaligned_probe))
     env['WS63_AUDIO_PCM_TX_CHECKED_COPY']=str(int(a.pcm_tx_checked_copy))
     env['WS63_AUDIO_PCM_SERVICE_TIMING']=str(int(a.pcm_service_timing))
     env['WS63_AUDIO_PCM_SOURCE_BUDGET']=str(int(a.pcm_source_budget))
@@ -1368,6 +1373,12 @@ def main():
         raise RuntimeError('linked PCM wrong-key policy mismatch')
     if (b'PCM_TX_ALIGN_SCOPE alignment=4' in raw.read_bytes())!=a.pcm_tx_align4:
         raise RuntimeError('linked PCM TX alignment policy mismatch')
+    storage_line=(b'PCM_TX_STORAGE version=1 alignment=1 allocator_headroom=2 restore=0 probe=1' if a.pcm_tx_unaligned_probe else
+                  b'PCM_TX_STORAGE version=1 alignment=4 allocator_headroom=2 restore=1 probe=0')
+    if a.pcm_session:
+        if raw.read_bytes().count(storage_line)!=1 or raw.read_bytes().count(b'PCM_TX_STORAGE version=1')!=1:
+            raise RuntimeError('linked owned-TX storage contract mismatch')
+    elif b'PCM_TX_STORAGE version=1' in raw.read_bytes():raise RuntimeError('PCM storage policy leaked into a non-PCM entry')
     if (b'GPIO_TRACE version=1' in raw.read_bytes())!=a.pcm_gpio_trace:
         raise RuntimeError('GPIO trace marker/build selection mismatch')
     if (b'PCM_LAYOUT_SCOPE version=1' in raw.read_bytes())!=a.pcm_layout_capture:
@@ -1943,6 +1954,9 @@ def main():
         'pcm_tx_envelope_version':int(a.pcm_tx_envelope),
         'pcm_gpio_trace_experiment':a.pcm_gpio_trace,
         'pcm_tx_align4_experiment':a.pcm_tx_align4,
+        'pcm_tx_storage_version':int(a.pcm_session),
+        'pcm_tx_storage_alignment':(1 if a.pcm_tx_unaligned_probe else 4) if a.pcm_session else 0,
+        'pcm_tx_unaligned_probe':a.pcm_tx_unaligned_probe,
         'pcm_wrong_key_role':a.pcm_wrong_key_role,
         'parent_auth_native_material':parent_auth,
         'crypto_worker_custody_version':int(parent_auth),

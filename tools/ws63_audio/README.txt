@@ -6137,3 +6137,31 @@ per-frame consumption is not proved by aggregate counts. CLI exit0 certifies
 the bounded observation, never original control or M0-M5 acceptance. Inputs:
 campaign.json, control-result.json, two saved UARTs; JSON to stdout. Redirect
 to a NEW analysis file in artifacts. No firmware modification or device I/O.
+
+Owned-TX storage policy v1 (2026-11-16)
+------------------------------------
+Normal component-owned TX now aligns forward to4 INSIDE each reserved block,
+checks remaining payload+MIC capacity, and restores the allocator's original
+block+2 node only on safe rollback/retired close. No header is inserted. This
+is a component memory policy, not universal silicon/AES/PHY certification.
+Formal build_audio.py PCM entries need NO layout/legacy-align flag for it.
+The old --pcm-tx-align4 capture entry is retained as an explicit alias. Only
+--pcm-tx-unaligned-probe selects the bad-address counterexample, requiring
+fresh secure baseline envelope/layout and excluding legacy align/high session.
+Build commands do not flash/reset. Existing serial_flash/control_campaign do.
+
+Manifests/expected captures carry typed pcm_tx_storage_version/alignment/probe;
+BOOT PCM_TX_STORAGE reports the selected policy, and analyze_control checks it
+without changing old version0 results. This declaration is not a PD/RF/app
+success. New normal entries have alignment4, no probe and may omit all captures.
+
+native_tx_contract.py uses profile_contract_version2: default plain/secure now
+compile actual owner WITHOUT component capture hooks. A post-producer-return
+read-only fixture observes the still-owned node/PD/payload. Legacy alias/probe
+uses the component hook. The original four vendor constructor sections remain
+unchanged and executed. Allocator/MIC query/time/list/retire are still fixtures.
+The1440B and dual1440B cases reserve nonoverlapping model EM; they are not a new
+board EM configuration or proof of cipher, fragmentation, MAC airtime or RF.
+Keep old frozen drivers for old profile meanings. Each case's exact length,
+number of captures and fixed model node address are independently checked.
+See docs/ws63_audio/tx-alignment-evidence.txt for source/budget/failure evidence.

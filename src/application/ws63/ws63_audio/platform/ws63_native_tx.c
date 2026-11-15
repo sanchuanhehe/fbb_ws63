@@ -36,14 +36,8 @@ extern uint16_t g_em_comm_txpd_desc_offset,g_em_gle_tx_buff_data_size;
 #error TX envelope capture requires the secure native PCM layout entry
 #endif
 extern uint16_t g_em_comm_sed_offset;
-#ifndef WS63_AUDIO_PCM_TX_ALIGN4
-extern uint16_t g_em_gle_tx_buff_data_offset;
 #endif
-#endif
-#ifdef WS63_AUDIO_PCM_TX_ALIGN4
-#if !defined(WS63_AUDIO_PCM_SECURE) || !defined(WS63_AUDIO_PCM_LAYOUT_CAPTURE)
-#error TX alignment experiment requires secure layout capture
-#endif
+#if WS63_TX_STORAGE_ALIGNMENT==4u || defined(WS63_AUDIO_PCM_TX_ENVELOPE)
 extern uint16_t g_em_gle_tx_buff_data_offset;
 #endif
 extern void *evt_task_comm_env_get(uint16_t),*lm_comm_get_desc_env(uint16_t);
@@ -66,7 +60,7 @@ enum { FREE,QUEUED,INFLIGHT,DONE };
 typedef struct {
     uint8_t *node,*aux,*buffer;
     uint16_t offset,index,capacity;
-#ifdef WS63_AUDIO_PCM_TX_ALIGN4
+#if WS63_TX_STORAGE_ALIGNMENT==4u
     uint16_t original_offset;
     uint8_t offset_changed;
 #endif
@@ -125,7 +119,7 @@ static int live(void)
 #ifdef WS63_AUDIO_PCM_TX_ENVELOPE
 static uint16_t original_offset(const slot *s)
 {
-#ifdef WS63_AUDIO_PCM_TX_ALIGN4
+#if WS63_TX_STORAGE_ALIGNMENT==4u
     return s->original_offset;
 #else
     return s->offset;
@@ -307,7 +301,7 @@ static void release_resources(void)
     for(unsigned n=0;n<WS63_TX_CREDITS;n++) {
         slot *s=&path.slots[n];
         if(s->buffer) {
-#ifdef WS63_AUDIO_PCM_TX_ALIGN4
+#if WS63_TX_STORAGE_ALIGNMENT==4u
             /* Only open rollback or fully retired close can reach here. The
              * allocator receives its original node layout, never a new block. */
             if(s->offset_changed)put16(s->buffer+4,s->original_offset);
@@ -337,7 +331,7 @@ audio_result ws63_native_tx_open(uint16_t h,uint32_t gen,uint16_t maximum)
      * Preserve this headroom; no cipher-address/alignment assumption here. */
     uint32_t required=(uint32_t)maximum+AUDIO_WS63_MIC_BYTES;
     uint16_t stride=g_em_gle_tx_buff_data_size;
-    if(required+2u>stride || required>2047) { osal_irq_restore(k);return AUDIO_E_UNSUPPORTED; }
+    if(required+WS63_TX_ALLOCATOR_HEADROOM>stride || required>2047) { osal_irq_restore(k);return AUDIO_E_UNSUPPORTED; }
     memset(&path,0,sizeof(path));path.preparing=1;path.env=e;path.lm=lm;
     path.handle=h;path.generation=gen;path.maximum=maximum;path.owner=osal_get_current_tid();
     path.new_packets=e[353];
@@ -351,14 +345,14 @@ audio_result ws63_native_tx_open(uint16_t h,uint32_t gen,uint16_t maximum)
         s->buffer=em_alloc_gle_pri_tx_buff();
         if(!s->buffer) { r=AUDIO_E_NO_CREDIT;break; }
         s->offset=u16(s->buffer+4);
-        s->capacity=(uint16_t)(stride-2u);
+        s->capacity=(uint16_t)(stride-WS63_TX_ALLOCATOR_HEADROOM);
         if(s->offset>g_em_size || g_em_size-s->offset<required) { r=AUDIO_E_DATA;break; }
-#ifdef WS63_AUDIO_PCM_TX_ALIGN4
-        /* Controlled experiment, not an inferred hardware requirement. Move
-         * forward within the owned block; never consume its preceding bytes.
-         * Validate pinned ROM layout before temporarily changing node+4. */
+#if WS63_TX_STORAGE_ALIGNMENT==4u
+        /* Component storage contract, independent of capture/security flags.
+         * Never consume preceding bytes or infer a new header. Validate the
+         * pinned ROM layout before temporarily changing the owned node+4. */
         uint32_t block=(uint32_t)g_em_gle_tx_buff_data_offset+(uint32_t)s->buffer[6]*stride;
-        if((s->buffer[7]&7u)!=1 || block+2u!=s->offset ||
+        if((s->buffer[7]&7u)!=1 || block+WS63_TX_ALLOCATOR_HEADROOM!=s->offset ||
            block>g_em_size || g_em_size-block<stride) { r=AUDIO_E_DATA;break; }
         uint16_t delta=(uint16_t)((4u-(s->offset&3u))&3u);
         if(required+delta>s->capacity || (uint32_t)s->offset+delta>UINT16_MAX) {

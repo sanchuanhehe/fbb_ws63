@@ -17,7 +17,9 @@ int main(void)
     assert(ws63_native_tx_open(1,11,320)==AUDIO_E_UNSUPPORTED);
     g_em_gle_tx_buff_data_size=325;
     assert(ws63_native_tx_open(1,11,320)==AUDIO_E_UNSUPPORTED);
-    g_em_gle_tx_buff_data_size=326;security_loss_at=4;alloc_calls=0;
+    g_em_gle_tx_buff_data_size=326;
+    assert(ws63_native_tx_open(1,11,320)==AUDIO_E_UNSUPPORTED);
+    g_em_gle_tx_buff_data_size=328;security_loss_at=4;alloc_calls=0;
     assert(ws63_native_tx_open(1,11,320)==AUDIO_E_SECURITY);
     for(unsigned i=0;i<2;i++)assert(!allocated[i] && !buffer_used[i]);
     mic=1;security_loss_at=0;

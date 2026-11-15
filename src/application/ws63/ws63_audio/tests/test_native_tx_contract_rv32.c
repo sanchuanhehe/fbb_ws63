@@ -7,21 +7,23 @@
 #define evt_task_gle_iob_init_txpd unused_model_init_txpd
 #define em_alloc_gle_pri_tx_buff fixture_buffer_alloc
 #define em_free_gle_pri_tx_buff fixture_buffer_free
+#define program fixture_program
 #include "test_native_tx.c"
 #undef main
 #undef evt_task_gle_iob_prog_tx_node
 #undef evt_task_gle_iob_init_txpd
 #undef em_alloc_gle_pri_tx_buff
 #undef em_free_gle_pri_tx_buff
+#undef program
 #include "ws63_pcm_layout.h"
 
-uint16_t g_em_comm_sed_offset=1220,g_em_gle_tx_buff_data_offset=512;
+uint16_t g_em_comm_sed_offset=3420; /* SED3616..3812, outside BOTH1532B TX blocks */
 volatile uint32_t ws63_contract_status,ws63_contract_line,ws63_contract_case;
 volatile uint32_t ws63_contract_offset,ws63_contract_raw,ws63_contract_length;
 volatile uint32_t ws63_contract_captures,ws63_contract_restores;
 volatile uint32_t ws63_contract_submit_result,ws63_contract_unchanged;
 uint8_t ws63_contract_overlap_before[322],ws63_contract_overlap_after[322];
-uint8_t ws63_contract_payload[320],ws63_contract_pd[28],ws63_contract_before[28];
+uint8_t ws63_contract_payload[1440],ws63_contract_pd[28],ws63_contract_before[28];
 static uint16_t originals[2];
 
 __attribute__((noinline,noreturn)) void ws63_contract_done(void)
@@ -56,11 +58,30 @@ void list_insert_back(void *q,void *node)
 void ws63_pcm_layout_capture(unsigned kind,const ws63_pcm_layout_meta *m,
     const volatile uint8_t *data,size_t available)
 {
-    assert(kind==WS63_LAYOUT_TX && m && m->length<=320 && available>=m->length);
+    assert(kind==WS63_LAYOUT_TX && m && m->length<=1440 && available>=m->length);
     ++ws63_contract_captures;ws63_contract_offset=m->buffer_offset;
     ws63_contract_raw=m->raw_length;ws63_contract_length=m->length;
     for(unsigned i=0;i<m->length;i++)ws63_contract_payload[i]=data[i];
     memcpy(ws63_contract_pd,ws63_test_em+64+28u*m->index,28);
+}
+static void program(void)
+{
+    unsigned before=programs;fixture_program();
+#ifndef WS63_AUDIO_PCM_LAYOUT_CAPTURE
+    /* Formal owner is compiled WITHOUT diagnostic hooks. Observe only after
+     * its producer has returned, from the still-owned node published by the
+     * real original constructor. No descriptor/PCM write or second sender. */
+    if(programs!=before) {
+        assert(programs==before+1 && last_node);
+        uint16_t index=u16((const uint8_t *)last_node+4),offset=u16(buffers[index]+4);
+        const uint8_t *pd=ws63_test_em+64+28u*index;
+        ws63_pcm_layout_meta m={.index=index,.length=u16(aux[index]+4),.buffer_offset=offset,
+            .raw_length=(uint16_t)(u16(pd+24)&0x7ffu)};
+        ws63_pcm_layout_capture(WS63_LAYOUT_TX,&m,ws63_test_em+offset,g_em_size-offset);
+    }
+#else
+    (void)before;
+#endif
 }
 static void clean(void)
 {
@@ -93,23 +114,23 @@ void ws63_contract_run(unsigned kind,unsigned arg)
 #ifdef WS63_AUDIO_PCM_SECURE
     mic=1;
 #endif
-    g_em_gle_tx_buff_data_size=330;
+    g_em_gle_tx_buff_data_size=(uint16_t)(kind>=20?1532:330);
     memset(ws63_test_em,0xa5,sizeof(ws63_test_em));
     p16(ws63_test_em+g_em_comm_sed_offset+196+168,0x800);
-    uint8_t data[320];pattern(data,sizeof(data));
+    uint8_t data[1440];pattern(data,sizeof(data));
     if(kind==9){failed_at=arg;assert(arg>=1 && arg<=4);assert(ws63_native_tx_open(1,11,320)==AUDIO_E_NO_CREDIT);clean();goto done;}
     if(kind==10){
         g_em_gle_tx_buff_data_size=321;assert(ws63_native_tx_open(1,11,320)==AUDIO_E_UNSUPPORTED);clean();goto done;
     }
     if(kind==16){
         g_em_gle_tx_buff_data_size=326;
-#ifdef WS63_AUDIO_PCM_TX_ALIGN4
+#if WS63_TX_STORAGE_ALIGNMENT==4u && defined(WS63_AUDIO_PCM_SECURE)
         assert(ws63_native_tx_open(1,11,320)==AUDIO_E_UNSUPPORTED);clean();goto done;
 #endif
     }
     if(kind==17){g_em_size=832;assert(ws63_native_tx_open(1,11,320)==AUDIO_E_DATA);clean();goto done;}
     if(kind==14){env[351]=2;assert(ws63_native_tx_open(1,11,320)==AUDIO_E_UNSUPPORTED);clean();goto done;}
-    assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
+    assert(ws63_native_tx_open(1,11,(uint16_t)(kind>=20?1440:320))==AUDIO_OK);
     unsigned offset=u16(buffers[0]+4);ws63_contract_offset=offset;
     memcpy(ws63_contract_before,ws63_test_em+64,28);
     if(kind==11 || kind==18 || kind==19){
@@ -131,14 +152,14 @@ void ws63_contract_run(unsigned kind,unsigned arg)
         for(unsigned i=0;i<320;i++)assert(ws63_test_em[offset+i]==0xa5);
         no_credit_debt(0,0);goto close;
     }
-    unsigned length=kind==0?1u:kind==1?319u:320u;
+    unsigned length=kind>=20?1440u:kind==0?1u:kind==1?319u:320u;
     assert(ws63_native_tx_submit(1,11,1,data,(uint16_t)length,10000)==AUDIO_OK);
     assert(!memcmp(data,ws63_test_em+offset,length));
     for(unsigned i=512;i<offset;i++)assert(ws63_test_em[i]==0xa5);
-    for(unsigned i=offset+length;i<842;i++)assert(ws63_test_em[i]==0xa5);
-    if(kind==6){
-        assert(ws63_native_tx_submit(1,11,2,data,320,10000)==AUDIO_OK);
-        assert(ws63_native_tx_submit(1,11,3,data,320,10000)==AUDIO_E_NO_CREDIT);
+    for(unsigned i=offset+length;i<512u+g_em_gle_tx_buff_data_size;i++)assert(ws63_test_em[i]==0xa5);
+    if(kind==6 || kind==21){
+        assert(ws63_native_tx_submit(1,11,2,data,(uint16_t)length,10000)==AUDIO_OK);
+        assert(ws63_native_tx_submit(1,11,3,data,(uint16_t)length,10000)==AUDIO_E_NO_CREDIT);
         no_credit_debt(2,0);
     }
     if(kind==5){assert(ws63_native_tx_pause(1,11)==AUDIO_OK);complete();goto close;}
@@ -154,14 +175,20 @@ void ws63_contract_run(unsigned kind,unsigned arg)
     assert(u16(ws63_test_em+64+4)==offset && u16(ws63_test_em+64+24)%2048u==length+mic*4u);
     assert(!memcmp(data,ws63_contract_payload,length));
     for(unsigned i=512;i<offset;i++)assert(ws63_test_em[i]==0xa5);
-    for(unsigned i=offset+length;i<842;i++)assert(ws63_test_em[i]==0xa5);
+    for(unsigned i=offset+length;i<512u+g_em_gle_tx_buff_data_size;i++)assert(ws63_test_em[i]==0xa5);
     if(kind==7){
         unsigned frees=buf_free_calls;assert(ws63_native_tx_pause(1,11)==AUDIO_OK);
         live=present=0;assert(ws63_native_tx_close(1,11)==AUDIO_E_BUSY);
         assert(frees==buf_free_calls && u16(buffers[0]+4)==offset);
     }
-    if(kind==6){
+    if(kind==6 || kind==21){
         program();assert(model_count==2 && u16(ws63_test_em+64)==92);
+        if(kind==21) {
+            unsigned a=u16(buffers[0]+4),b=u16(buffers[1]+4);
+            assert(!memcmp(data,ws63_test_em+a,1440) && !memcmp(data,ws63_test_em+b,1440));
+            for(unsigned i=512;i<512+3064;i++)
+                if((i<a || i>=a+1440u) && (i<b || i>=b+1440u))assert(ws63_test_em[i]==0xa5);
+        }
         complete();no_credit_debt(2,2);goto close;
     }
     complete();no_credit_debt(1,1);

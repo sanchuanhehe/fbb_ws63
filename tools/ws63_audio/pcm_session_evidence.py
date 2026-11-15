@@ -854,6 +854,19 @@ def native_layout_observation(data,node):
             'complete':valid,'records':records,'full_acceptance':False}
 
 
+def native_tx_storage_observation(data,build):
+    from pcm_profile import tx_storage_policy
+    try:version,alignment,probe=tx_storage_policy(build)
+    except ValueError as error:return dict(observation_pass=False,error=str(error),full_acceptance=False)
+    present=b'[AUDIOPCM] PCM_TX_STORAGE ' in data
+    if not version:return dict(version=0,observation_pass=not present,full_acceptance=False)
+    rows=re.findall(rb'^\[AUDIOPCM\] PCM_TX_STORAGE version=1 alignment=([14]) allocator_headroom=2 restore=([01]) probe=([01]) irq=0\r?$',data,re.M)
+    good=(len(rows)==data.count(b'[AUDIOPCM] PCM_TX_STORAGE ')==1 and
+        tuple(map(int,rows[0]))==(alignment,0 if probe else 1,int(probe)))
+    return dict(version=version,alignment=alignment,probe=probe,observation_pass=good,
+        scope='Compiled owned-storage policy only; not descriptor readback, frame layout, RF or app acceptance',full_acceptance=False)
+
+
 def native_tx_envelope_observation(data,node,version):
     """Native boundary evidence, never decodes prefix bytes as a wire header.
 

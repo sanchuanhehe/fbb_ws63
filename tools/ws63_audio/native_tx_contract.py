@@ -24,7 +24,8 @@ VENDOR = ('evt_task_gle_iob_init_txpd', 'evt_task_gle_iob_prog_tx_node',
 OVERRIDDEN = ('evt_task_gle_iob_prog_hci_data', 'evt_task_gle_iob_tx_node_free',
               'evt_task_gle_iob_cal_basecnt', 'evt_task_gle_iob_get_base',
               'evt_task_gle_iob_config_tx_flush_time')
-CASES = [(n, 0) for n in (0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19)] + [(9, i) for i in range(1, 5)]
+CASES = [(n, 0) for n in (0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21)] + [(9, i) for i in range(1, 5)]
+PROFILES=('plain','secure','secure-aligned','plain-unaligned-probe','secure-unaligned-probe')
 
 
 def sha(path):
@@ -76,9 +77,12 @@ def build(out, profile, commands):
         sections[name] = hashlib.sha256(blobs[0]).hexdigest()
     flags = ['-march=rv32imafc', '-mabi=ilp32f', '-msmall-data-limit=0', '-Os', '-g', '-fno-common',
              '-ffunction-sections', '-fdata-sections', '-ffreestanding', '-fno-builtin',
-             '-fno-pic', '-fno-pie', '-DWS63_AUDIO_NATIVE_TEST=1', '-DWS63_AUDIO_PCM_LAYOUT_CAPTURE=1']
-    if profile != 'plain':flags += ['-DWS63_AUDIO_PCM_SECURE=1']
+             '-fno-pic', '-fno-pie', '-DWS63_AUDIO_NATIVE_TEST=1',
+             '-DWS63_AUDIO_PCM_1440_POOL=1']
+    if not profile.startswith('plain'):flags += ['-DWS63_AUDIO_PCM_SECURE=1']
     if profile == 'secure-aligned':flags += ['-DWS63_AUDIO_PCM_TX_ALIGN4=1']
+    if profile.endswith('-unaligned-probe'):flags += ['-DWS63_AUDIO_PCM_TX_UNALIGNED_PROBE=1']
+    if profile=='secure-aligned' or profile.endswith('-unaligned-probe'):flags += ['-DWS63_AUDIO_PCM_LAYOUT_CAPTURE=1']
     flags += ['-I'+str(source/d) for d in ('include','core','platform','tests/native_stubs')]
     objects = []
     for src in ('platform/ws63_native_tx.c', 'tests/test_native_tx_contract_rv32.c'):
@@ -149,7 +153,7 @@ def run_case(elf, symbols, qemu, kind, arg, out, RSP, memory_access):
                 row['pd_before']=g.read(symbols['ws63_contract_before'],28).to_bytes(28,'little').hex()
                 row['pd_after']=g.read(symbols['ws63_contract_pd'],28).to_bytes(28,'little').hex()
                 length=row['length']
-                if length>320:raise ValueError('invalid fixture capture extent')
+                if length>1440:raise ValueError('invalid fixture capture extent')
                 row['pcm']=g.read(symbols['ws63_contract_payload'],length).to_bytes(length,'little').hex() if length else ''
                 if kind in (11,18,19):
                     row['overlap_submit_result']=g.read(symbols['ws63_contract_submit_result'])
@@ -166,7 +170,12 @@ def run_case(elf, symbols, qemu, kind, arg, out, RSP, memory_access):
 
 
 def independent_review(row, profile):
+    if profile not in PROFILES:return False
     if not row['passed'] or row['status']!=1 or row['line']!=0:return False
+    expected_captures=2 if row['kind'] in (6,13,21) else 1 if row['kind'] in (0,1,2,7,20) else 0
+    if row['kind']==16:
+        expected_captures=0 if not profile.startswith('plain') and not profile.endswith('-unaligned-probe') else 1
+    if row['captures']!=expected_captures:return False
     if row['kind'] in (11,18,19) and (row['overlap_submit_result']!=0xffffffff or
        row['overlap_unchanged']!=1 or row['overlap_before']!=row['overlap_after']):return False
     counts=Counter(x['name'] for x in row['native_entries'])
@@ -175,24 +184,27 @@ def independent_review(row, profile):
         if not all(counts[n]==row['captures'] for n in VENDOR):return False
         n=row['length'];pd=bytes.fromhex(row['pd_after'])
         expected_pd=bytearray.fromhex(row['pd_before'])
-        if len(pd)!=28 or len(expected_pd)!=28 or not 1<=n<=320:return False
+        expected_n={0:1,1:319,20:1440,21:1440}.get(row['kind'],320)
+        original=2046 if row['kind']==21 else 844 if row['kind']==6 else 514  # fixed fixture blocks, last captured node
+        expected_offset=original if profile.endswith('-unaligned-probe') else (original+3)&~3
+        if len(pd)!=28 or len(expected_pd)!=28 or n!=expected_n or row['offset']!=expected_offset:return False
         expected_pd[0:2]=bytes(2);expected_pd[8:12]=bytes(4)
         expected_pd[2:4]=(int.from_bytes(expected_pd[2:4],'little')&0xc000).to_bytes(2,'little')
         expected_pd[4:6]=row['offset'].to_bytes(2,'little')
         expected_pd[18]=(expected_pd[18]&0xc0)|2  # explicit fixture SED168=0x800
         expected_pd[22:24]=bytes(2)  # fixture flush callback leaves aux8 zero
-        length=n+(0 if profile=='plain' else 4)
+        length=n+(0 if profile.startswith('plain') else 4)
         expected_pd[24:26]=((int.from_bytes(expected_pd[24:26],'little')&0xf800)|length).to_bytes(2,'little')
         expected_pd[26:28]=(int.from_bytes(expected_pd[26:28],'little')&0xf000).to_bytes(2,'little')
         if pd!=expected_pd or row['raw']!=length:return False
         seed=0x63fbb831;expected=bytearray()
         for _ in range(n):seed=(seed*1664525+1013904223)&0xffffffff;expected.append(seed>>24)
         if bytes.fromhex(row['pcm'])!=expected:return False
-        if profile=='secure-aligned' and row['offset']%4:return False
+        if not profile.endswith('-unaligned-probe') and row['offset']%4:return False
         # Original constructors may write descriptors and queue RAM only.
         # No CPU store in the actual constructor slice may fill an EM header.
         if any(x['op']=='W' and not 0x49010040<=x['address']<0x49010078 for x in row['em_accesses']):return False
-        if row['kind']==6 and not any(x['op']=='W' and x['address']==0x49010040 and
+        if row['kind'] in (6,21) and not any(x['op']=='W' and x['address']==0x49010040 and
             x['width']==2 and x['value']==92 for x in row['em_accesses']):return False
     elif counts:return False
     return True
@@ -202,7 +214,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('name');p.add_argument('--qemu',required=True,type=Path)
     p.add_argument('--probe-dir',required=True,type=Path)
-    p.add_argument('--profiles',nargs='+',choices=('plain','secure','secure-aligned'),default=['plain','secure','secure-aligned'])
+    p.add_argument('--profiles',nargs='+',choices=PROFILES,default=['plain','secure','secure-unaligned-probe'])
     a=p.parse_args()
     if len(set(a.profiles))!=len(a.profiles):p.error('duplicate profiles')
     if Path(a.name).name!=a.name or a.name in ('.','..'):p.error('new artifact directory name required')
@@ -221,7 +233,10 @@ def main():
     sys.path.insert(0,str(support))
     from ws63_sle_vendor_probe import RSP
     from ws63_iob_txpd_probe import memory_access
-    provenance=dict(repository=repository_state(),qemu=dict(path=str(qemu),sha256=sha(qemu)),
+    provenance=dict(repository=repository_state(),profile_contract_version=2,owned_storage_version=1,
+        profiles={n:dict(mic_bytes=0 if n.startswith('plain') else 4,alignment=1 if n.endswith('-unaligned-probe') else 4,
+            capture='component-layout-hook' if n=='secure-aligned' or n.endswith('-unaligned-probe') else 'post-producer-return-fixture-no-component-hooks') for n in a.profiles},
+        qemu=dict(path=str(qemu),sha256=sha(qemu)),
         controller=dict(path=str(LIB),sha256=PIN),probe_dependencies={n:sha(support/n) for n in deps},
         sources={str(x.relative_to(out)):sha(x) for x in (out/'source').rglob('*') if x.is_file()})
     (out/'inputs.json').write_text(json.dumps(provenance,indent=2)+'\n')

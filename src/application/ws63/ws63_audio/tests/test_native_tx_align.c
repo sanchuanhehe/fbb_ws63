@@ -11,7 +11,6 @@
 #include "ws63_pcm_layout.h"
 #include <stdarg.h>
 #include <stdlib.h>
-uint16_t g_em_gle_tx_buff_data_offset=512;
 static uint16_t original[2];
 static unsigned corruption;
 static char output[4096];
@@ -26,7 +25,7 @@ void *em_alloc_gle_pri_tx_buff(void)
     if(corruption==1)p[7]=0;
     if(corruption==2)++original[n];
     if(corruption==3)++p[6];
-    p16(p+4,original[n]);return p;
+    p16(p+4,original[n]);allocated_original[n]=original[n];return p;
 }
 void em_free_gle_pri_tx_buff(void *p)
 {
