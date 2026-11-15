@@ -248,6 +248,7 @@ def main():
                       'parent_auth_ssap_recheck':m.get('parent_auth_ssap_recheck',False),
                       'parent_auth_existing_key':m.get('parent_auth_existing_key',False),
                       'parent_fresh_pair_experiment':m.get('parent_fresh_pair_experiment',False),
+                      'security_hci_node_version':m.get('security_hci_node_version',0),
                       'security_hci_event_version':m.get('security_hci_event_version',0),
                       'security_hci_owner_version':m.get('security_hci_owner_version',0),
                       'parent_auth_native_material':m.get('parent_auth_native_material',False),

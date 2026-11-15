@@ -1,6 +1,7 @@
 #include "ws63_native_security_queue.h"
 #include "soc_osal.h"
 #include <stddef.h>
+#include <string.h>
 #define SLOTS 20u
 #define TOKEN_MAX (UINT32_MAX >> 5)
 extern void *g_gle_fsminst;
@@ -28,9 +29,15 @@ typedef struct {
     void *instance,*argument;
     ws63_security_event run,cleanup;
     uint32_t token;
-    uint8_t used,sending,executing,finished;
+    void *node;long node_tid;
+    uint8_t used,sending,executing,life;
 } ticket;
+enum { FINISHED=1u,NODE_ISSUED=2u,NODE_FREEING=4u };
 static ticket tickets[SLOTS];
+static ws63_native_security_node_stats nodes;
+extern void *btos_new(uint32_t);
+extern void *__real__list_s_node_new(uint32_t);
+static int node_valid(const ticket *);
 static ws63_native_security_queue_stats stats,event_stats;
 extern void *hci_fsminst;
 extern void fsm_free(void *,uint32_t,void *);
@@ -66,7 +73,7 @@ static ticket *security_find(uintptr_t token)
 }
 static void security_release(ticket *t)
 {
-    if(t->finished && !t->sending && !t->executing) {
+    if((t->life&FINISHED) && !t->sending && !t->executing && !t->node) {
         t->argument=NULL;t->run=t->cleanup=NULL;t->instance=NULL;--queue_stats(t->used)->pending;t->used=0;
     }
 }
@@ -74,7 +81,7 @@ static void security_finish(void *instance,uint32_t event,void *arg,int cancel,u
 {
     unsigned k=osal_irq_lock();ticket *t=security_find((uintptr_t)arg);
     ws63_native_security_queue_stats *st=queue_stats(kind),*other=queue_stats(kind==1?2:1);
-    if(!t || t->used!=kind || t->finished || t->executing) {
+    if(!t || t->used!=kind || (t->life&FINISHED) || t->executing) {
         ++st->stale;++st->failures;osal_irq_restore(k);return;
     }
     if(osal_in_interrupt() || (!cancel && (instance!=t->instance ||
@@ -95,7 +102,7 @@ static void security_finish(void *instance,uint32_t event,void *arg,int cancel,u
      * A handler can preempt its producer or synchronously post another command. */
     if(kind==2 && cancel)hci_event_dispose(event,payload);
     else fn(instance,event,payload);
-    k=osal_irq_lock();t->executing=0;t->finished=1;
+    k=osal_irq_lock();t->executing=0;t->life|=FINISHED;
     if(cancel)++st->cancelled;else ++st->executed;
     security_release(t);osal_irq_restore(k);
 }
@@ -138,6 +145,40 @@ int ws63_native_security_queue_post(void *i,ws63_security_event run,ws63_securit
     __real_fsm_event_func_external(i,security_execute,security_cancel,(void *)token,flag);
     k=osal_irq_lock();t->sending=0;security_release(t);osal_irq_restore(k);return 1;
 }
+/* Pinned list allocator returns data+4 after an unchecked btos_new(size+4).
+ * Own one24B native-format node before irreversible native enqueue; handle OOM
+ * before calling that helper. The same native allocator/free and list ABI stay.
+ * No extra allocation: selected _list_s_node_new consumes this reservation. */
+static __attribute__((noinline)) int hci_node_prepare(ticket *t)
+{
+    long tid=osal_get_current_tid();
+    if(tid<=0) {unsigned k=osal_irq_lock();++nodes.faults;++event_stats.failures;osal_irq_restore(k);return 0;}
+    void *raw=btos_new(24u);
+    if(raw)memset(raw,0,24u);
+    unsigned k=osal_irq_lock();
+    if(!raw) {
+        ++nodes.allocation_failed;++event_stats.rejected;++event_stats.failures;
+        osal_irq_restore(k);return 0;
+    }
+    t->node=(uint8_t *)raw+4;t->node_tid=tid;
+    ++nodes.allocated;++nodes.pending;if(nodes.pending>nodes.high)nodes.high=nodes.pending;
+    osal_irq_restore(k);return 1;
+}
+void *__wrap__list_s_node_new(uint32_t size)
+{
+    unsigned k=osal_irq_lock();ticket *match=NULL;unsigned count=0;
+    if(size==20u && !osal_in_interrupt())
+        for(unsigned n=0;n<SLOTS;n++) {
+            ticket *t=&tickets[n];
+            if(t->used==2 && t->sending && t->node && !(t->life&NODE_ISSUED) && t->node_tid==osal_get_current_tid()) {match=t;++count;}
+        }
+    if(count==1) {
+        match->life|=NODE_ISSUED;++nodes.issued;void *node=match->node;
+        osal_irq_restore(k);return node;
+    }
+    if(count>1) {++nodes.faults;++event_stats.failures;}
+    osal_irq_restore(k);return __real__list_s_node_new(size);
+}
 void __wrap_fsm_event_func_internal(void *i,ws63_security_event run,ws63_security_event cleanup,void *arg,uint32_t flag)
 {
     if(run!=hci_tl_gle_recv_event_proc) {
@@ -157,17 +198,26 @@ void __wrap_fsm_event_func_internal(void *i,ws63_security_event run,ws63_securit
     long tid=osal_get_current_tid();
     if(!event_stats.producer_tid)event_stats.producer_tid=tid;
     else if(event_stats.producer_tid!=tid)event_stats.producer_tid=-1;
-    ++event_stats.submitted;uintptr_t token=t->token;osal_irq_restore(k);
+    osal_irq_restore(k);
+    if(!hci_node_prepare(t)) {
+        hci_event_dispose(221,arg);k=osal_irq_lock();t->life|=FINISHED;t->sending=0;
+        security_release(t);osal_irq_restore(k);return;
+    }
+    k=osal_irq_lock();++event_stats.submitted;uintptr_t token=t->token;osal_irq_restore(k);
     __real_fsm_event_func_internal(i,hci_event_execute,hci_event_cancel,(void *)token,flag);
-    k=osal_irq_lock();t->sending=0;security_release(t);osal_irq_restore(k);
+    k=osal_irq_lock();
+    if(!(t->life&NODE_ISSUED) || (t->node && !(t->life&NODE_FREEING) && !node_valid(t))) {
+        ++nodes.faults;++event_stats.failures;
+    }
+    t->sending=0;security_release(t);osal_irq_restore(k);
 }
 audio_result ws63_native_security_queue_quiescent(void)
 {
     unsigned k=osal_irq_lock();audio_result r=AUDIO_OK;
     if(osal_in_interrupt() || (stats.consumer_tid && stats.consumer_tid!=osal_get_current_tid()) ||
        (event_stats.consumer_tid && event_stats.consumer_tid!=osal_get_current_tid()))r=AUDIO_E_CONTEXT;
-    else if(stats.failures || event_stats.failures)r=AUDIO_E_RESOURCE;
-    else if(stats.pending || event_stats.pending)r=AUDIO_E_BUSY;
+    else if(stats.failures || event_stats.failures || nodes.faults)r=AUDIO_E_RESOURCE;
+    else if(stats.pending || event_stats.pending || nodes.pending)r=AUDIO_E_BUSY;
     osal_irq_restore(k);return r;
 }
 void ws63_native_security_queue_get_stats(ws63_native_security_queue_stats *out)
@@ -179,4 +229,41 @@ void ws63_native_hci_event_get_stats(ws63_native_security_queue_stats *out)
 {
     if(!out)return;
     unsigned k=osal_irq_lock();*out=event_stats;osal_irq_restore(k);
+}
+
+static int node_valid(const ticket *t)
+{
+    const uint8_t *p=t->node;
+    return p && event_u32(p)==(uint32_t)(uintptr_t)t->instance && event_u32(p+4)==t->token &&
+        event_u32(p+8)==(uint32_t)(uintptr_t)hci_event_execute &&
+        event_u32(p+12)==(uint32_t)(uintptr_t)hci_event_cancel && p[16]==1;
+}
+/* Only compare addresses of our own live reservations. No arbitrary heap scan
+ * or dereference of a retired/freed node. Token pins metadata across real free. */
+int ws63_native_security_node_free_begin(void *raw,uint32_t *token)
+{
+    unsigned k=osal_irq_lock();ticket *t=NULL;
+    if(raw && nodes.pending)for(unsigned n=0;n<SLOTS;n++)
+        if(tickets[n].used==2 && tickets[n].node && (uint8_t *)tickets[n].node-4==raw) {t=&tickets[n];break;}
+    if(!t) {osal_irq_restore(k);return 0;}
+    if(!token || osal_in_interrupt() || !(t->life&FINISHED) || !(t->life&NODE_ISSUED) ||
+       (t->life&NODE_FREEING) || t->executing || !node_valid(t)) {
+        ++nodes.faults;++event_stats.failures;osal_irq_restore(k);return -1;
+    }
+    t->life|=NODE_FREEING;*token=t->token;osal_irq_restore(k);return 1;
+}
+void ws63_native_security_node_free_end(uint32_t token)
+{
+    unsigned k=osal_irq_lock();ticket *t=security_find(token);
+    if(!t || t->used!=2 || osal_in_interrupt() || !(t->life&NODE_FREEING) || !t->node) {
+        ++nodes.faults;++event_stats.failures;osal_irq_restore(k);return;
+    }
+    /* Original free has RETURNED. Do not read t->node's former storage. */
+    t->node=NULL;t->life&=(uint8_t)~NODE_FREEING;++nodes.freed;--nodes.pending;
+    security_release(t);osal_irq_restore(k);
+}
+void ws63_native_security_node_get_stats(ws63_native_security_node_stats *out)
+{
+    if(!out)return;
+    unsigned k=osal_irq_lock();*out=nodes;osal_irq_restore(k);
 }

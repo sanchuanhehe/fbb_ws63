@@ -222,6 +222,9 @@ def campaign_profile(expected,peer_reset=False):
     if (len(events)!=2 or any(type(v) is not int or v not in (0,1) for v in events) or
         len(set(events))!=1 or events[0] and security_hci!=[2,2]):
         raise ValueError('paired typed internal HCI event custody requires four-class parent-auth ownership')
+    nodes=[b.get('security_hci_node_version',0) for b in expected.values()]
+    if (len(nodes)!=2 or any(type(v) is not int or v not in (0,1) for v in nodes) or
+        len(set(nodes))!=1 or nodes[0] and events!=[1,1]):raise ValueError('native node custody requires paired internal event ownership')
     empty_update=[b.get('iob_update_empty_phase_version',0) for b in expected.values()]
     if (len(empty_update)!=2 or any(type(v) is not int or v not in (0,1) for v in empty_update) or
         len(set(empty_update))!=1 or empty_update[0] and (peer_reset or not all(

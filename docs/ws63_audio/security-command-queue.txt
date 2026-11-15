@@ -676,3 +676,77 @@ summary.json（各方向时长及账本）。软件6630SHA与硬件分别保存�
 exit0仅信封执行/资源观察专项；烧录/nRESET另见receipt.flash/capture.command。
 继续scope16b2及未修订M0～M5、高stereo5ms/低时延/AUTO、发现与历史持久化、单向、
 安全/异常恢复/普通SLE/第三方/长测，goal仍ACTIVE，保留全部历史FAIL与未覆盖边界。
+
+2026-11-15 selected native FSM node ownership candidate1 (software)
+-----------------------------------------------------------------
+从11d5325e安全边界接续，旧实验/GTTE服务不动。复用已有49函数证据，新加Common
+_list_s_node_new、list_s_add_tail/remove_head，共52函数，abi-hci-node-20261115-r1。
+真实原厂_list_s_node_new把size+4交btos_new、清零后返回raw+4；原FSM请求size20，
+所以实际24B含4B本地链表前缀。这不是标准空口头。原helper没有检查分配结果，若
+底层返回NULL，静态上会形成地址4；未做硬件OOM注入，不假称已重现该崩溃。
+
+先用实际共享gate/native模型复现：callback已返回、外层mock node尚未free，旧
+event pending却为0；host-hci-node-red-r1保存FAIL（其余546组通过）。修复候选在
+队列调用前用同一原厂btos_new取得24B原生格式节点，先检查NULL再清零，不调用
+原unchecked helper处理这个选定节点。__wrap__list_s_node_new仅对同任务、同一
+未发布HCI票据、size20提供该预留节点；原native internal入队/顺序/字段写入保持。
+非选定分配走原helper。没有第二次节点分配、没有新增原生/PCM队列或credit。
+
+已有20票据加node指针/producer tid及life位，仍共享SM/事件容量；原生写回的FSM
+实例、不可变token、run/cancel指针和flag需与预留身份完全匹配。Native producer或
+consumer抢先返回都不能早退票；必须同时满足信封callback完成、producer返回及
+精确原生node free返回。ws63_native_free.c统一free入口，只比较已登记的活节点
+地址；其他free直接原样转发，不扫描/解引用任意堆。已登记node需callback完成、
+合法字段、未重复free且非ISR；真实btos_free返回后以不可变token结束node引用，
+不得再读释放的内存。提前/错误free、绑定矛盾、旧token保持故障，不能强制清零。
+
+节点分配失败在入队前用原生NULL handler取消双层信封，明确rejected/failure和
+allocation_failed，不把API接受当最终成功；这些恢复/故障目前只有模型，安全恢复
+禁用不变。队列满/serial耗尽沿用旧安全取消。原片段probe的观察逻辑移为单一free
+入口调用的hook，正常ENTRY与probe各自保留；AUTH+probe仍被原CLI组合门禁拒绝。
+曾尝试构建该组合得到预期exit2，未创建固件/操作设备；不解除门禁，也不推断硬件
+不能同时做加密和片段验证。新增负例固化这一限制。
+
+新增typed build/capture security_hci_node_version1，需要既有event1/owner2。
+SECURITY_HCI_NODE_RETIRED单独记allocated/issued/freed/alloc_failed/pending/high/
+faults；报告复用原40B union，不加大局部快照。observe输出2只对显式node1要求
+真实node账本，旧event1/owner2及legacy报告完全重放不变。库的普通SM计数域不改。
+
+SDK首轮r1在旧timer审计拒绝：free被包装后旧审计仍要求直接btos_free。保留原FAIL
+及ELF，显式free_gate审计逐级验证包装和原始free；不允许任选目标。另两个原生
+清理函数在当前ELF被discard，node审计需精确map零地址、非零size、pinned common
+fsm对象及Discarded范围证明，单独列DISCARDED_INPUT_SECTION；不算其运行覆盖。
+正常schedule_loop/fsm_q_buf_done仍需实在的free入口。原生节点free返回必须在
+metadata end之前，不能以晚一轮Host观测代替。当前原ELF独立审计重读成功，原拒绝
+不覆盖。新fixture也保留过无关SM表无free边时错误预期拒绝的FAIL，后按实际边测试。
+
+最终547/548 ASan+UBSan模型、985工具；8 SDK（6正常AUTH上下文、明文selected320、
+明文fragment probe）各自成功，原CLI拒绝不是第9个成功SDK。初期green模型r1因
+错误context及阻止提前free产生两条独立错误而非旧fixture期待的一条失败，保留；
+最终r2/1440r1匹配同一当前C源码。8旧观察JSON逐字段相同，原control总FAIL保留。
+NODE模型覆盖原生24B字节编码、callback后仍BUSY、实际free返回前仍持有、inline
+1000次、跨producer tid、NULL取消、allocation failure、错绑定/提前free/旧token、
+unrelated allocator/free；native FSM/free为模型，不是硬件cancel/OOM证明。
+
+所选secure320组件SRAM111019→111207B、RW110991→111179；MEDIA184137→184325B、
+RW184109→184297，均+188B（票据160、node stats28，复用报告）。PCM池/credit不变。
+OPEN2864/2880B不变，free/prepare各自32B、parent_auth_retired64B、security_finish
+48B；不能机械相加顺序调用或当完整栈上界。见stack-hci-node-*及host-stack-budget。
+明文bin/sign/pkg/ALLOC/strict ELF全等价；不冒充普通SLE完整硬件回归。
+
+下一边界保持明确：Controller的80B任务是dts_malloc/dts_free，不是本次btos_free。
+复核旧abi-crypto-future-producers证据，encrypt_done_sm3在callback之后还发0xb004f，
+再出队/dts_free；ROM KDF另有入口。旧硬件material.algorithm1是最终CCMCTR输入，
+不能单凭该字段认定选了某个KDF/SM3分支。没有调用全局encrypt_clear_sm3_tasks，
+没有声称本次覆盖Controller任务/后续消息/未来producer，secure recovery继续禁止。
+
+只读复现：test_host.py NEW --sanitize --temporary-build [--pool-1440]；
+ PYTHONPATH=tools/ws63_audio python3 -m unittest test_hci_event_evidence test_timer_audit
+ python3 tools/ws63_audio/hci_event_evidence.py CAPTURE_DIR
+build/test/ABI工具不操作设备。原始来源/模型/SDK/重放/失败/栈/RAM将封存为
+hci-node-software-20261115-r1；候选尚无新硬件结果，仍需两板正常角色交换和正式PCM。
+全部scope16b2、高stereo5ms/低时延/AUTO及未修订M0～M5门槛继续未完成。
+软件封存hci-node-software-20261115-r1/index.json核验14339项SHA，包含原red/模型
+fixture失败、原SDK审计拒绝、CLI组合拒绝、最终547/548模型/985工具/8SDK及各自
+输入。release-binding.json绑定随后本地源码commit；无新硬件结果，不把软件通过
+写成原生node实际退休或M0～M5通过。

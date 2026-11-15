@@ -6,6 +6,8 @@
 #include "../platform/ws63_native_security_queue.c"
 static unsigned locks,irq,runs,freed,mode,nqueued,last_event;
 static long tid=10;
+void *btos_new(uint32_t n) {(void)n;assert(0);return NULL;}
+void *__real__list_s_node_new(uint32_t n) {(void)n;assert(0);return NULL;}
 /* This legacy SM-only fixture never posts internal HCI events. */
 static int hci_instance;
 void *hci_fsminst=&hci_instance;

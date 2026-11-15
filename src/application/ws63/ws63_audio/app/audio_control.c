@@ -658,12 +658,17 @@ static audio_result parent_auth_retired(void)
         static ws63_native_sm_timer_stats st;ws63_native_sm_timer_get_stats(&st);
         osal_printk("[AUDIOCTRL] SECURITY_TIMER_RETIRED generation=%u created=%u create_failed=%u queued=%u executed=%u cancelled=%u deleted=%u stale=%u failures=%u pending=%u high=%u freed=%u owner=%ld scope=owned-SM-timers-not-full-generation irq=0\r\n",
             parent_auth.generation,st.created,st.create_failed,st.queued,st.executed,st.cancelled,st.deleted,st.stale,st.failures,st.pending,st.high,st.freed,st.owner_tid);
-        static ws63_native_security_queue_stats sq;ws63_native_security_queue_get_stats(&sq);
+        static union {ws63_native_security_queue_stats queue;ws63_native_security_node_stats node;} report;
+        ws63_native_security_queue_stats *sq=&report.queue;ws63_native_security_queue_get_stats(sq);
         osal_printk("[AUDIOCTRL] SECURITY_COMMAND_QUEUE_RETIRED generation=%u submitted=%u executed=%u cancelled=%u rejected=%u pending=%u high=%u failures=%u stale=%u producer=%ld consumer=%ld scope=selected-external-SM-not-timers irq=0\r\n",
-            parent_auth.generation,sq.submitted,sq.executed,sq.cancelled,sq.rejected,sq.pending,sq.high,sq.failures,sq.stale,sq.producer_tid,sq.consumer_tid);
-        ws63_native_hci_event_get_stats(&sq);
+            parent_auth.generation,sq->submitted,sq->executed,sq->cancelled,sq->rejected,sq->pending,sq->high,sq->failures,sq->stale,sq->producer_tid,sq->consumer_tid);
+        ws63_native_hci_event_get_stats(sq);
         osal_printk("[AUDIOCTRL] SECURITY_HCI_EVENT_RETIRED version=1 generation=%u submitted=%u executed=%u cancelled=%u rejected=%u pending=%u high=%u failures=%u stale=%u producer=%ld consumer=%ld capacity=20 scope=boot-internal-event-custody-not-producer-fence irq=0\r\n",
-            parent_auth.generation,sq.submitted,sq.executed,sq.cancelled,sq.rejected,sq.pending,sq.high,sq.failures,sq.stale,sq.producer_tid,sq.consumer_tid);
+            parent_auth.generation,sq->submitted,sq->executed,sq->cancelled,sq->rejected,sq->pending,sq->high,sq->failures,sq->stale,sq->producer_tid,sq->consumer_tid);
+        ws63_native_security_node_get_stats(&report.node);
+        osal_printk("[AUDIOCTRL] SECURITY_HCI_NODE_RETIRED version=1 generation=%u allocated=%u issued=%u freed=%u allocation_failed=%u pending=%u high=%u faults=%u capacity=20 scope=selected-native-node-free-return-not-future-fence irq=0\r\n",
+            parent_auth.generation,report.node.allocated,report.node.issued,report.node.freed,report.node.allocation_failed,
+            report.node.pending,report.node.high,report.node.faults);
         osal_printk("[AUDIOCTRL] PARENT_MATERIAL_RETIRED generation=%u fault=%d cleared=%u scope=private-copy-only irq=0\r\n",
             parent_auth.generation,parent_auth.material.fault,(unsigned)ws63_parent_crypto_cleared(&parent_auth.material));
         osal_printk("[AUDIOCTRL] PARENT_AUTH_RETIRED generation=%u fault=%d notification_error=%u scope=adapter-not-full-SM irq=0\r\n",

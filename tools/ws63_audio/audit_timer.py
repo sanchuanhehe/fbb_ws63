@@ -200,13 +200,22 @@ for _caller in ('gle_sm_pairing_req','gle_sm_pairing_start_core','gle_sm_pairing
     SM_EDGES[_caller] = ('__wrap_gle_sm_timer_link_restart',)
 
 
-def owned_timer_edges(assembly, symbols, link_map):
-    return _owned_timer_edges(assembly,symbols,link_map,OWNED_EDGES,
+def _free_gate_edges(expected,free_gate):
+    if type(free_gate) is not bool:raise ValueError('typed native free gate required')
+    if not free_gate:return expected
+    result={name:tuple('__wrap_btos_free' if target=='btos_free' else target for target in targets)
+            for name,targets in expected.items()}
+    result['__wrap_btos_free']=('btos_free',)
+    return result
+
+
+def owned_timer_edges(assembly, symbols, link_map,free_gate=False):
+    return _owned_timer_edges(assembly,symbols,link_map,_free_gate_edges(OWNED_EDGES,free_gate),
         (('timer_add_owned','a0','timer_expired'),('timer_enqueue','a1','timer_execute'),('timer_enqueue','a2','timer_cancel')))
 
 
-def sm_timer_edges(assembly, symbols, link_map):
-    return _owned_timer_edges(assembly,symbols,link_map,SM_EDGES,
+def sm_timer_edges(assembly, symbols, link_map,free_gate=False):
+    return _owned_timer_edges(assembly,symbols,link_map,_free_gate_edges(SM_EDGES,free_gate),
         (('ws63_native_sm_timer_add.part','a0','sm_expired'),('sm_enqueue','a1','sm_execute'),('sm_enqueue','a2','sm_cancel')))
 
 

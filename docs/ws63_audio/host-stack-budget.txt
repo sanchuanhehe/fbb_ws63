@@ -1983,3 +1983,16 @@ CPU/IRQ worst case. Event metadata peak2 per endpoint is NOT a measured shared
 SM+event total or the native dynamic list's bound. Native enclosing list nodes
 are freed by original scheduler after our callback; no all-native-node/free or
 heap high-water/long-run leak proof is added. See hci-event-hardware summary.
+
+2026-11-15 selected native FSM node witness (software only)
+--------------------------------------------------------
+Same20 tickets, RV32 ticket24→32B (+160 total), node statistics28B. Retirement
+uses a union bounded by the former40B report. Matched secure320 SRAM/RW111207/
+111179 vs111019/110991; MEDIA184325/184297 vs184137/184109 (+188). No PCM pool,
+credit or node allocation size growth; one native24B node reserved before
+publication replaces the native allocator's later24B allocation. Native list
+capacity is not proven to be20;20 remains this component metadata bound.
+Selected OPEN2864/2880B unchanged. Own free/prepare32B, parent_auth_retired64B,
+security_finish48B; original allocator/ROM/IRQ/context remain separate. Audit
+stack-hci-node-{secure320,media}-20261115-r1. No new hardware watermark, heap
+peak/long-run leak, all-controller-node or overall RAM bound is claimed yet.

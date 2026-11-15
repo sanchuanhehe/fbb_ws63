@@ -43,6 +43,14 @@ class SecurityHci(unittest.TestCase):
         self.assertEqual(p.returncode,2);self.assertIn('parent authentication requires single baseline PCM',p.stderr)
         self.assertFalse((root/'artifacts/ws63-audio'/name).exists())
 
+    def test_auth_fragment_fixture_combination_stays_rejected(self):
+        root=Path(__file__).resolve().parents[2];name='invalid-node-auth-fragment-test'
+        p=subprocess.run([sys.executable,str(root/'tools/ws63_audio/build_audio.py'),name,'--control-node','1',
+            '--service-db','--service-properties','--service-config','--service-channel','--pcm-session',
+            '--pcm-secure','--hci-fragment-probe'],capture_output=True,text=True)
+        self.assertEqual(p.returncode,2);self.assertIn('parent authentication requires single baseline PCM',p.stderr)
+        self.assertFalse((root/'artifacts/ws63-audio'/name).exists())
+
     def test_nonvacuous_scope_and_preserved_parent_failure(self):
         q=observe(capture());self.assertTrue(q['observation_pass'],q);self.assertEqual(q['parent_fault'],-9)
         self.assertFalse(q['controller_producer_fence_proved']);self.assertFalse(q['secure_recovery_proved']);self.assertFalse(q['full_acceptance'])

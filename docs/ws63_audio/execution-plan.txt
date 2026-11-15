@@ -1,4 +1,16 @@
-2026-11-15最新实板接续（goal ACTIVE，scope16b2不变）
+2026-11-15最新软件接续（goal ACTIVE，scope16b2不变）
+选定HCI事件的原生FSM节点需真实free返回后才退票；预先检查同一24B分配，原native
+queue继续消费，20票据容量不增。旧实现callback后提前静止已由red模型复现并保留。
+最终547/548模型、985工具、8 SDK通过；明文strict ELF/部署全等价，8旧观察JSON
+不变。AUTH+fragment组合仍由原CLI拒绝，不算第9个SDK。组件SRAM+188B，OPEN
+2864/2880不变，非整机/IRQ/ROM上界。详security-command-queue.txt及软件封存
+hci-node-software-20261115-r1（提交后绑定）。当前候选尚无新硬件，下一两板正常
+新鲜配对/320B角色交换，原FAIL全部保留。Controller80B任务使用dts_free而非本次
+btos_free，ROM KDF/未来消息/handle重用仍未证明；secure recovery仍禁止。
+高stereo5ms/低时延/AUTO、发现历史、单向、完整安全/恢复/普通SLE/第三方/长测和
+未修订M0～M5保持未完成。下方6e40实板及各旧结论保留各自范围。
+
+2026-11-15 6e40实板接续（历史保留，goal ACTIVE）
 6e40c04b共享20元数据票据跟踪type162复制载荷/信封：两板交换角色302事件全执行
 退休，事件类有限峰2，pending/fault/stale0；取消/满表/迟到硬件未覆盖，不能把该
 观察当成外层原生FSM节点free或Controller/hash/future producer fence。安全恢复

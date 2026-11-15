@@ -93,4 +93,77 @@ class HciEvent(unittest.TestCase):
         with self.assertRaises(ValueError):campaign_profile({'a':dict(p,security_hci_owner_version=1),'b':dict(p,security_hci_owner_version=1)})
 
 
+from hci_event_evidence import observe_nodes,linked_nodes,node_audit_valid,NODE_CHECKS
+
+
+def node_capture(**change):
+    q=dict(version=1,generation=7,allocated=4,issued=4,freed=4,allocation_failed=0,pending=0,
+        high=2,faults=0,capacity=20,scope='selected-native-node-free-return-not-future-fence',irq=0);q.update(change)
+    raw=capture();before,after=raw.rsplit(b'[AUDIOCTRL] PARENT_AUTH_RETIRED ',1)
+    return before+line('SECURITY_HCI_NODE_RETIRED',**q)+b'[AUDIOCTRL] PARENT_AUTH_RETIRED '+after
+
+
+class HciNode(unittest.TestCase):
+    def test_actual_free_is_distinct_from_callback_and_future_fence(self):
+        q=observe_nodes(node_capture());self.assertTrue(q['observation_pass'],q)
+        self.assertFalse(q['all_native_queues_fenced']);self.assertFalse(q['controller_producer_fence_proved'])
+        self.assertFalse(q['secure_recovery_proved']);self.assertFalse(q['full_acceptance'])
+        for k,v in [('freed',3),('issued',3),('allocated',5),('pending',1),('faults',1),('allocation_failed',1),
+            ('generation',8),('version',0),('capacity',21),('high',0),('high',3),('irq',1),('allocated',2**32)]:
+            self.assertFalse(observe_nodes(node_capture(**{k:v}))['observation_pass'],(k,v))
+
+    def test_node_missing_duplicate_or_wrong_order_fail(self):
+        raw=node_capture();node=raw.splitlines(keepends=True)[2]
+        self.assertIn(b'SECURITY_HCI_NODE_RETIRED ',node)
+        self.assertFalse(observe_nodes(raw+node)['observation_pass']);self.assertFalse(observe_nodes(capture())['observation_pass'])
+        self.assertFalse(observe_nodes(raw.replace(node,b'')+node)['observation_pass'])
+        with self.assertRaises(ValueError):observe_nodes(raw.replace(b'issued=4',b'issued=4 extra=1'))
+
+    def test_compiled_native_free_order_and_exact_edges(self):
+        names=['__wrap_fsm_event_func_internal','hci_node_prepare','btos_new','fsm_event_func_internal',
+            '__wrap__list_s_node_new','_list_s_node_new','schedule_loop','fsm_q_buf_cleanup','fsm_q_buf_done',
+            'fsm_inst_free','__wrap_btos_free','ws63_native_security_node_free_begin','btos_free',
+            'ws63_native_security_node_free_end','parent_auth_retired','ws63_native_security_node_get_stats']
+        addr={n:0x100+i*0x100 for i,n in enumerate(names)}
+        call=lambda n:f'jal ra,{addr[n]:x} <{n}>'
+        bodies={n:['ret'] for n in names}
+        bodies.update(__wrap_fsm_event_func_internal=[call('hci_node_prepare')],hci_node_prepare=['li a0,24',call('btos_new')],
+            fsm_event_func_internal=['li a0,20',call('__wrap__list_s_node_new')],__wrap__list_s_node_new=[call('_list_s_node_new')],
+            __wrap_btos_free=[call('ws63_native_security_node_free_begin'),call('btos_free'),call('ws63_native_security_node_free_end')],
+            parent_auth_retired=[call('ws63_native_security_node_get_stats')])
+        for name in ('schedule_loop','fsm_q_buf_cleanup','fsm_q_buf_done','fsm_inst_free'):bodies[name]=[call('__wrap_btos_free')]
+        asm='';nm=''
+        for name,body in bodies.items():
+            a=addr[name];nm+=f'{a:08x} 00000080 T {name}\n';asm+=f'\n{a:08x} <{name}>:\n'
+            for i,insn in enumerate(body):asm+=f' {a+4*i:x}: 12345678 {insn}\n'
+        self.assertTrue(node_audit_valid(linked_nodes(asm,nm)))
+        discarded_nm='\n'.join(row for row in nm.splitlines() if not row.endswith(' fsm_q_buf_cleanup'))
+        proof='Discarded input sections\n .text.fsm_q_buf_cleanup\n                0x00000000 0x5c /tmp/libbg_common.a(fsm.c.obj)\nMemory Configuration\n'
+        with self.assertRaises(ValueError):linked_nodes(asm,discarded_nm)
+        q=linked_nodes(asm,discarded_nm,proof)
+        self.assertEqual(q['optional_exits']['fsm_q_buf_cleanup'],'DISCARDED_INPUT_SECTION')
+        for bad in (proof.replace('fsm.c.obj','other.obj'),proof.replace('0x00000000','0x1000'),proof.replace('0x5c','0x0'),proof.replace('Memory Configuration',' .text.fsm_q_buf_cleanup\n 0x0 0x5c /tmp/libbg_common.a(fsm.c.obj)\nMemory Configuration')):
+            with self.assertRaises(ValueError):linked_nodes(asm,discarded_nm,bad)
+        for old,new in [('li a0,24','li a0,20'),('li a0,20','li a1,20'),
+            ('<__wrap_btos_free>','<btos_free>'),('<ws63_native_security_node_free_end>','<btos_free>')]:
+            with self.assertRaises(ValueError):linked_nodes(asm.replace(old,new,1),nm)
+        call1=call('btos_free');call2=call('ws63_native_security_node_free_end')
+        bad=asm.replace(call1,'PLACEHOLDER').replace(call2,call1).replace('PLACEHOLDER',call2)
+        with self.assertRaises(ValueError):linked_nodes(bad,nm)
+
+    def test_node_audit_is_typed_nonvacuous(self):
+        self.assertFalse(node_audit_valid(dict(version=1,checks={})))
+        self.assertFalse(node_audit_valid(dict(version=True,checks=dict.fromkeys(NODE_CHECKS,True))))
+        self.assertFalse(node_audit_valid(dict(version=1,checks=dict.fromkeys(NODE_CHECKS,1))))
+
+    def test_node_contract_requires_internal_event_contract(self):
+        p=dict(pcm_session_audit=True,pcm_secure_experiment=True,security_hci_owner_version=2,
+            security_hci_event_version=1,security_hci_node_version=1)
+        self.assertEqual(campaign_profile({'a':p,'b':dict(p)}),(10000,320,False))
+        for v in (0,True,'1',None,2):
+            with self.assertRaises(ValueError):campaign_profile({'a':p,'b':dict(p,security_hci_node_version=v)})
+        q=dict(p,security_hci_event_version=0)
+        with self.assertRaises(ValueError):campaign_profile({'a':q,'b':dict(q)})
+
+
 if __name__=='__main__':unittest.main()

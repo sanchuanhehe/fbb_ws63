@@ -1,4 +1,5 @@
 #include "ws63_native_hci_rx.h"
+#include "ws63_native_free.h"
 #include "soc_osal.h"
 #include "ws63_native_hci_timer.h"
 #include <stddef.h>
@@ -40,7 +41,6 @@ static ws63_native_hci_rx_stats stats;
 static ws63_native_hci_rx_stats parameter_queue_stats;
 #ifdef WS63_AUDIO_HCI_FRAGMENT_PROBE
 extern void *btos_new(uint32_t);
-extern void __real_btos_free(void *);
 extern void *gle_device_link_get_by_handle(uint16_t);
 extern uint32_t gle_hci_acb_data_recv(void *,void *,uint32_t);
 static struct {
@@ -48,7 +48,7 @@ static struct {
     uint32_t attempted,retained,payload_free,node_free,during_remove;
     unsigned clearing;
 } probe;
-void __wrap_btos_free(void *p)
+void ws63_native_hci_fragment_free_observe(void *p)
 {
     unsigned key=osal_irq_lock();
     if(p && p==probe.payload) {
@@ -59,7 +59,7 @@ void __wrap_btos_free(void *p)
         ++probe.node_free;probe.node=NULL;
         if(probe.clearing)++probe.during_remove;
     }
-    osal_irq_restore(key);__real_btos_free(p);
+    osal_irq_restore(key);
 }
 #endif
 static uint16_t u16(const uint8_t *p) { return (uint16_t)(p[0]|((uint16_t)p[1]<<8)); }

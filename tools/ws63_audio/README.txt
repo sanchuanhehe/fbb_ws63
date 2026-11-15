@@ -5689,3 +5689,23 @@ with the existing HCI audit. See security-command-queue.txt for original ABI,
 source/firmware/log bindings and limitations. Flash/reset remain separate
 serial_flash.py/control_campaign.py actions under the existing authorization;
 this observer never flashes/resets. Parent-auth+recovery stays prohibited.
+
+Selected native FSM node retirement (parent-auth, node instrumentation1)
+-----------------------------------------------------------------------
+Shares existing20 metadata tickets. One checked24B native-format reservation
+is consumed by the original internal queue; original free RETURN releases its
+identity. No new PCM queue/credit or private wire fields. No key payload read.
+Python3/local SDK; build_audio.py builds only, never flashes/resets. Existing
+parent-auth/probe combination restriction remains: each entry separately tested.
+Read-only hci_event_evidence.py CAPTURE_DIR emits output2 for matching node1,
+event1,owner2 manifests/audits/UART, otherwise retains legacy output1. Requires
+actual node allocation/issue/free counts, exact boot/identity and bounded
+retirement; zero/missing is not execution coverage. all-native/future/Controller
+fence and secure recovery remain false. Cancellation/OOM hardware is separate.
+Timer link audits use explicit free_gate to verify wrapper→original release;
+discarded exits need precise map proof and are not runtime coverage. Reproduce:
+ PYTHONPATH=tools/ws63_audio python3 -m unittest test_hci_event_evidence test_timer_audit
+ test_host.py NEW --sanitize --temporary-build [--pool-1440]
+Raw outputs/artifacts, read-only JSON stdout, ABI/hash/limits in security-command-
+queue.txt. Flash/nRESET remain separate authorized serial_flash/control_campaign
+operations; this observer never operates devices or revises original verdicts.

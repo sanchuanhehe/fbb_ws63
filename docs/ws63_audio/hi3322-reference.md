@@ -1205,3 +1205,7 @@ callback之后由dispatcher另行free，本步未钩其free，不宣称整个内
 Controller/hash生产者fence。1202正式回调/消费、19尾帧排空；补零1/原生错误1和
 原control总FAIL保留。Hi3322复制/回收分层只作参考，真实ABI来自本机49函数。
 证据hci-event-hardware-20261115-r1（199SHA）；secure recovery/完整M0～M5未完成。
+
+| 2026-11-15 reference → WS63 evidence | Choice | Implementation | Verification boundary |
+| --- | --- | --- | --- |
+| Hi3322 callback/completion does not establish storage retirement; WS63 Common52-function ABI supplies exact20B payload+4B prefix/free order | Reserve the same native24B node before publication, retain immutable ticket until exact original free returns; shared20 metadata, no PCM/credit growth | ws63_native_security_queue.c / ws63_native_free.c / explicit node1 evidence | 547/548 models,985 tools,8SDK software; original timer-audit refusal/red/fixture failures retained. No new hardware yet; Controller dts_free/ROM KDF/future producers remain separate, secure recovery disabled |

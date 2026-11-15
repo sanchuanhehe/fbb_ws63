@@ -1338,6 +1338,8 @@ def main():
         raise RuntimeError('Parent existing-key entry contract presence mismatch')
     if (b'SECURITY_FRESH_PAIR enabled=1' in raw.read_bytes())!=a.parent_fresh_pair:
         raise RuntimeError('Fresh pairing fixture presence mismatch')
+    if (b'SECURITY_HCI_NODE_RETIRED version=1' in raw.read_bytes())!=parent_auth:
+        raise RuntimeError('Compiled native HCI node ownership scope mismatch')
     if (b'SECURITY_HCI_EVENT_RETIRED version=1' in raw.read_bytes())!=parent_auth:
         raise RuntimeError('Compiled internal HCI event ownership scope mismatch')
     if (b'SECURITY_HCI_RETIRED version=2' in raw.read_bytes())!=parent_auth:
@@ -1684,7 +1686,7 @@ def main():
             'real peer reads/selection only; not media or generic connection acceptance','checks':checks},indent=2)+'\n')
         # These ownership contracts also apply without a media endpoint. Keep
         # the actual native queue/producer/timer proofs, not PCM acceptance.
-        (out/'owned-hci-timer-link-audit.json').write_text(json.dumps(owned_timer_edges(disassembly,nm,(out/(prefix+'.map')).read_text()),indent=2)+'\n')
+        (out/'owned-hci-timer-link-audit.json').write_text(json.dumps(owned_timer_edges(disassembly,nm,(out/(prefix+'.map')).read_text(),free_gate=parent_auth or a.hci_fragment_probe),indent=2)+'\n')
         (out/'connection-link-audit.json').write_text(json.dumps(audit_connection_link(nm,disassembly),indent=2)+'\n')
         (out/'hci-rx-link-audit.json').write_text(json.dumps(audit_hci_rx_link(nm,disassembly),indent=2)+'\n')
     if a.pcm_session and not a.peer_discovery:
@@ -1696,7 +1698,7 @@ def main():
             (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,a.pcm_cold_control,a.pcm_pending_start_rx,bool(a.pcm_start_hold_node),a.pcm_start_hold_node==a.control_node,a.pcm_due_after_source,media_update=a.iob_media_update,stop_cancel=a.pcm_stop_cancel,stop_slow=bool(a.pcm_stop_sink_node)),indent=2)+'\n')
         if a.pcm_baseline_journal:
             (out/'baseline-journal-link-audit.json').write_text(json.dumps(baseline_journal_link(disassembly),indent=2)+'\n')
-        (out/'owned-hci-timer-link-audit.json').write_text(json.dumps(owned_timer_edges(disassembly,nm,(out/(prefix+'.map')).read_text()),indent=2)+'\n')
+        (out/'owned-hci-timer-link-audit.json').write_text(json.dumps(owned_timer_edges(disassembly,nm,(out/(prefix+'.map')).read_text(),free_gate=parent_auth or a.hci_fragment_probe),indent=2)+'\n')
         if a.pcm_recovery:(out/'recovery-link-audit.json').write_text(json.dumps(audit_recovery_link(disassembly,bool(a.pcm_stop_node)),indent=2)+'\n')
         (out/'acquisition-probe-link-audit.json').write_text(json.dumps(audit_acquisition_probe_link(disassembly,a.pcm_fail_node==a.control_node),indent=2)+'\n')
         if a.pcm_stop_node:(out/'preinit-stop-link-audit.json').write_text(json.dumps(audit_stop_probe_link(disassembly,a.control_node==a.pcm_stop_node),indent=2)+'\n')
@@ -1728,8 +1730,9 @@ def main():
     if not a.repair_probe:
         (out/'host-link-audit.json').write_text(json.dumps(audit_host_link(nm,disassembly,bool(a.control_node)),indent=2)+'\n')
         if parent_auth:
-            from hci_event_evidence import linked as hci_event_link
-            (out/'hci-event-link-audit.json').write_text(json.dumps(hci_event_link(disassembly,nm),indent=2)+'\n')
+            from hci_event_evidence import linked as hci_event_link, linked_nodes as hci_node_link
+            (out/'hci-event-link-audit.json').write_text(json.dumps(hci_event_link(disassembly,nm,nodes=True),indent=2)+'\n')
+            (out/'hci-node-link-audit.json').write_text(json.dumps(hci_node_link(disassembly,nm,(out/(prefix+'.map')).read_text()),indent=2)+'\n')
             from security_hci_evidence import linked as security_hci_link
             (out/'security-hci-link-audit.json').write_text(json.dumps(security_hci_link(disassembly,nm,version=2),indent=2)+'\n')
         (out/'llcp-link-audit.json').write_text(json.dumps(audit_llcp_link(disassembly,secure=a.pcm_secure,build=out,workspace=a.service_channel),indent=2)+'\n')
@@ -1743,7 +1746,7 @@ def main():
             'verified_native_airtime_adapter':False,'normal_iso_ready':False},indent=2)+'\n')
     if parent_auth:
         from audit_timer import sm_timer_edges
-        (out/'owned-sm-timer-link-audit.json').write_text(json.dumps(sm_timer_edges(disassembly,nm,(out/(prefix+'.map')).read_text()),indent=2)+'\n')
+        (out/'owned-sm-timer-link-audit.json').write_text(json.dumps(sm_timer_edges(disassembly,nm,(out/(prefix+'.map')).read_text(),free_gate=True),indent=2)+'\n')
         from parent_auth_evidence import linked_auth, linked_iso_install, linked_secure_pcm, linked_security_queue
         (out/'security-queue-link-audit.json').write_text(json.dumps(linked_security_queue(nm,disassembly),indent=2)+'\n')
         (out/'parent-auth-link-audit.json').write_text(json.dumps(linked_auth(disassembly,ssap_recheck=a.parent_auth_after_pcm,material=True,before_media=a.pcm_secure,auth_budget=a.pcm_auth_budget),indent=2)+'\n')
@@ -1881,6 +1884,7 @@ def main():
         'parent_fresh_pair_experiment':a.parent_fresh_pair,
         'security_hci_owner_version':2 if parent_auth else 0,
         'security_hci_event_version':int(parent_auth),
+        'security_hci_node_version':int(parent_auth),
         'pcm_secure_experiment':a.pcm_secure,
         'pcm_crypto_identity_cache_version':1 if a.pcm_crypto_identity_cache else 0,
         'pcm_psk4m_experiment':a.pcm_psk4m,

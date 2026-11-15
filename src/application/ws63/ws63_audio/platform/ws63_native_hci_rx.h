@@ -26,6 +26,7 @@ void ws63_native_hci_rx_get_stats(ws63_native_hci_rx_stats *out);
  * Shared quiescence above includes both queues. No interval activation claim. */
 void ws63_native_parameter_queue_get_stats(ws63_native_hci_rx_stats *out);
 #ifdef WS63_AUDIO_HCI_FRAGMENT_PROBE
+void ws63_native_hci_fragment_free_observe(void *);
 /* Diagnostic-only native reassembly retention, never a PCM/RF receive path. */
 audio_result ws63_native_hci_fragment_probe(uint16_t acb);
 audio_result ws63_native_hci_fragment_probe_report(void);

@@ -127,4 +127,22 @@ class SmTimerEdges(unittest.TestCase):
                     nm.replace(split_row,''),nm.replace('.part.6','.part.extra')):
             with self.assertRaises(ValueError):sm_timer_edges(asm,bad,maps)
 
+class FreeGateEdges(unittest.TestCase):
+    def test_exact_gate_preserves_original_release(self):
+        from audit_timer import _free_gate_edges
+        for table,audit in ((OWNED_EDGES,owned_timer_edges),(SM_EDGES,sm_timer_edges)):
+            asm,nm,maps,_=OwnedTimerEdges().fixture(_free_gate_edges(table,True))
+            q=audit(asm,nm,maps,free_gate=True)
+            self.assertIn('__wrap_btos_free',q['functions'])
+            self.assertIn('btos_free',q['functions']['__wrap_btos_free']['edges'])
+            with self.assertRaises(ValueError):audit(asm.replace('<btos_free>','<unverified_free>'),nm,maps,free_gate=True)
+            if any('btos_free' in targets for targets in table.values()):
+                with self.assertRaises(ValueError):audit(asm.replace('<__wrap_btos_free>','<btos_free>'),nm,maps,free_gate=True)
+                with self.assertRaises(ValueError):audit(asm,nm,maps,free_gate=False)
+
+    def test_free_gate_requires_boolean_selection(self):
+        from audit_timer import _free_gate_edges
+        for value in (1,'1',None):
+            with self.assertRaises(ValueError):_free_gate_edges(OWNED_EDGES,value)
+
 if __name__=='__main__':unittest.main()
