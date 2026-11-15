@@ -4492,3 +4492,10 @@ ISO/EMPTY四份严格true；保留各自结果，不以软件等价冒充新硬�
 本候选软件封存：artifacts/ws63-audio/security-hci-software-20261115-r1/index.json
 核验11105项SHA；源码提交号见同目录release-binding.json。模型/961工具/12SDK/
 原失败/ABI/静态栈与RAM分开保存，尚无本候选新硬件结果，不升级原安全/PCM结论。
+
+2026-11-15安全恢复后续边界：Controller异步触发/worker/引擎/消息审计已补齐静态
+见证，26定向/1021工具测试及两份现有secure320 ELF绑定通过；不是生产恢复实现。
+triggered0、队列空或callback返回均不足以证明旧代次静止。下一需接续service来源
+截止、实际worker/AES引擎和任务/保留消息释放、旧tag复用的完整屏障；安全重连及
+一次auth门禁不解除。详child-crypto-observation.txt；无新构建/烧录/硬件通过。
+16b2c50d范围、高stereo加密/低时延/AUTO及全部未修订M0～M5继续ACTIVE。

@@ -906,3 +906,17 @@ Controller future messages remain unproved; secure recovery stays forbidden.
 Next add never-CONNECTED failure retirement model and bounded blocker evidence,
 then continue full Controller service/task/message/generation ownership. No
 cache/r1/2ms/credit/radio change or expansion of high-stereo/AUTO capability.
+
+2026-11-15 Controller retirement audit continuation (static only)
+-------------------------------------------------------------
+Current source8ad80c50; reuse eb537b6e firmware and completed never-connected/
+normal hardware rather than repeat. New exact witnesses distinguish DM0xb0098
+queued trigger→separate worker→delete-needed→later task destroy, plus AES engine
+and post-callback0xb004f owner message. Trigger flag clears BEFORE execution;
+native tag cancel has no active+60 read in its pinned range; dispatcher1/2
+bypasses its normal free and the current popped message is absent from queue.
+These are static boundaries, NOT a proven native cancellation race, safe OS
+join or complete producer fence. Do not substitute zero flags/queue/callback
+or global clear for retirement.26 targeted/1021 tool tests and both savedELF/
+ROM audits pass; no new C-model/SDK/hardware result or secure recovery enabled.
+Exact addresses, scope, hashes/commands and capsule in child-crypto-observation.

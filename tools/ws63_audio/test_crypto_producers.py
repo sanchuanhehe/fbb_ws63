@@ -10,19 +10,24 @@ import audit_crypto_producers as audit
 from test_firmware_equivalence import image
 
 
+def archive_fixture(functions):
+    if hashlib.sha256(audit.LIB.read_bytes()).hexdigest()!=audit.PIN:
+        raise ValueError('requires pinned Controller SDK, never skip an ABI change')
+    parts={}
+    with tempfile.TemporaryDirectory() as tmp:
+        objects={}
+        for obj,_ in functions.values():
+            if obj in objects:continue
+            p=Path(tmp)/obj;p.write_bytes(subprocess.check_output([audit.TOOL/'riscv32-linux-musl-ar','p',audit.LIB,obj]));objects[obj]=p
+        for key,(obj,name) in functions.items():
+            parts[key]=subprocess.check_output([audit.TOOL/'riscv32-linux-musl-objdump','-dr','--section=.text.'+name,objects[obj]],text=True)
+    return parts
+
+
 class Archive(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        if hashlib.sha256(audit.LIB.read_bytes()).hexdigest()!=audit.PIN:
-            raise ValueError('requires pinned Controller SDK, never skip an ABI change')
-        cls.parts={}
-        with tempfile.TemporaryDirectory() as tmp:
-            objects={}
-            for obj,_ in audit.FUNCTIONS.values():
-                if obj in objects:continue
-                p=Path(tmp)/obj;p.write_bytes(subprocess.check_output([audit.TOOL/'riscv32-linux-musl-ar','p',audit.LIB,obj]));objects[obj]=p
-            for key,(obj,name) in audit.FUNCTIONS.items():
-                cls.parts[key]=subprocess.check_output([audit.TOOL/'riscv32-linux-musl-objdump','-dr','--section=.text.'+name,objects[obj]],text=True)
+        cls.parts=archive_fixture(audit.FUNCTIONS)
 
     def changed(self,key,old,new):
         self.assertIn(old,self.parts[key]);parts=dict(self.parts);parts[key]=parts[key].replace(old,new)
@@ -96,6 +101,133 @@ class Rom(unittest.TestCase):
         for extra in ('\n138d32: 00000013 nop\n','\n138d62: 00000013 nop\n'):
             parts=rom_fixture();parts['derive']+=extra
             with self.assertRaises(ValueError):audit.rom_contract(parts)
+
+
+def retirement_rom_fixture():
+    # Explicit instruction witnesses only. Never a scheduler/engine simulation.
+    rows={
+      'engine_trigger':[(0x136474,'l.li','a2,0xb0098'),(0x13647a,'l.li','a1,0x5ffff'),(0x136480,'l.li','a0,0x39ffff'),(0x136486,'jal','ra,0x13f7f6'),(0x13648a,'li','a0,0')],
+      'engine_select':[(0x138df4,'lbu','a5,1845(a4)'),(0x138df8,'beqz','a5,0x138e0a'),(0x138e00,'lw','a5,16(a5)'),(0x138e02,'sb','zero,1845(a4)'),(0x138e06,'beqz','a5,0x138e14'),(0x138e08,'jr','a5')],
+      'engine_create':[(0x13637c,'l.li','s1,0x1825a0'),(0x136382,'lbu','s0,0(s1)'),(0x136384,'bnez','s0,0x1363ce'),(0x136396,'l.li','a1,0x14c9d8'),(0x1363a2,'jal','ra,0x14cb30'),(0x1363a6,'l.li','a5,0x18259c'),(0x1363ac,'sw','a0,0(a5)'),(0x1363c4,'sb','a5,0(s1)')],
+      'engine_need_delete':[(0x1363d0,'l.li','a4,0x1825a1'),(0x1363d6,'li','a5,1'),(0x1363d8,'sb','a5,0(a4)')],
+      'engine_check_delete':[(0x1363e4,'lbu','a5,0(s0)'),(0x1363e6,'beqz','a5,0x136402'),(0x1363ee,'lw','a0,0(s1)'),(0x1363f0,'jal','ra,0x14cb38'),(0x1363fc,'sb','a5,0(s0)'),(0x1363fe,'sb','a5,0(a4)'),(0x136400,'sw','a5,0(s1)')],
+      'aes_start':[(0x13885c,'jal','ra,0x13471e'),(0x138862,'sb','a5,60(a0)'),(0x1388d0,'ori','a5,a5,1'),(0x1388d4,'sw','a5,672(s0)'),(0x1388d8,'li','a5,1'),(0x1388dc,'popret','{ra,s0},16')],
+    }
+    parts=rom_fixture()
+    for key,(lo,_) in audit.RETIRE_ROM_FUNCTIONS.items():
+        if rows[key][0][0]!=lo:rows[key].insert(0,(lo,'nop',''))
+        parts[key]='\n'.join(f'{a:x}: 00000013 {op}\t{arg}' for a,op,arg in rows[key])+'\n'
+    parts['dispatch']+='\n'.join(f'{a:x}: 00000013 {op}\t{arg}' for a,op,arg in (
+        (0x13f522,'jal','ra,0x134790'),(0x13f528,'jal','ra,0x14caf8'),
+        (0x13f54a,'beqz','a0,0x13f55a'),(0x13f54c,'bltz','a0,0x13f538'),
+        (0x13f550,'bgei','a0,3,0x13f538'),(0x13f558,'j','0x13f520')))+'\n'
+    parts['process']+='\n'.join(f'{a:x}: 00000013 {op}\t{arg}' for a,op,arg in (
+        (0x138c42,'sb','a0,0(s0)'),(0x138c5e,'j','0x138c42')))+'\n'
+    return parts
+
+
+class Retirement(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.archive=archive_fixture(audit.RETIRE_FUNCTIONS)
+
+    def rejected(self,key,old,new,*,archive=False):
+        a=dict(self.archive);r=retirement_rom_fixture();parts=a if archive else r
+        self.assertIn(old,parts[key]);parts[key]=parts[key].replace(old,new)
+        with self.assertRaises(ValueError):audit.retirement_contract(a,r)
+
+    def test_actual_archive_with_explicit_rom_fixture_has_no_fence_claim(self):
+        result=audit.retirement_contract(self.archive,retirement_rom_fixture())
+        self.assertEqual(len(result['checks']),13)
+        for k in ('hardware_execution','secure_recovery_proved','full_acceptance'):
+            self.assertFalse(result[k])
+
+    def test_async_trigger_and_owner_cannot_be_replaced_by_inline_or_crypto_owner(self):
+        for key,old,new in (('engine_trigger','a2,0xb0098','a2,0xb004f'),
+            ('engine_trigger','a1,0x5ffff','a1,0x39ffff'),
+            ('engine_create','a1,0x14c9d8','a1,0x138df0'),
+            ('engine_create','a5,0x18259c','a5,0x1825a0'),
+            ('aes_start','a5,60(a0)','a5,52(a0)')):
+            with self.subTest(key=key):self.rejected(key,old,new)
+
+    def test_worker_return_trigger_clear_and_delete_are_distinct_boundaries(self):
+        for key,old,new in (('engine_select','sb\tzero,1845(a4)','sb\tzero,1844(a4)'),
+            ('engine_select','a5,16(a5)','a5,20(a5)'),
+            ('engine_need_delete','a4,0x1825a1','a4,0x18259c'),
+            ('engine_check_delete','ra,0x14cb38','ra,0x136706')):
+            with self.subTest(key=key):self.rejected(key,old,new)
+        self.rejected('worker','R_RISCV_CALL\tdts_btc_crypto_task_need_delete',
+            'R_RISCV_CALL\tdts_btc_crypto_task_chk_del',archive=True)
+        self.rejected('start_sm3','sb\ts0,60(a0)','sb\ts0,52(a0)',archive=True)
+
+    def test_cancel_active_read_and_allocator_are_not_silently_accepted(self):
+        self.rejected('cancel','ra,0x136706','ra,0x13f5d6')
+        parts=retirement_rom_fixture();parts['cancel']+='138de4: 00000013 lbu a4,60(a0)\n'
+        with self.assertRaises(ValueError):audit.retirement_contract(self.archive,parts)
+
+    def test_dispatch_retained_1_2_and_popped_active_message_are_preserved(self):
+        for old,new in (('beqz\ta0,0x13f55a','bnez\ta0,0x13f55a'),
+            ('a0,3,0x13f538','a0,2,0x13f538'),('ra,0x134790','ra,0x13471e'),
+            ('j\t0x13f520','j\t0x13f55a')):
+            self.rejected('dispatch',old,new)
+
+    def test_state_write_must_follow_done_and_next_start(self):
+        self.rejected('process','j\t0x138c42','j\t0x138c46')
+        self.rejected('process','sb\ta0,0(s0)','sb\tzero,0(s0)')
+
+    def test_global_clear_is_not_a_tag_scoped_safe_cancel(self):
+        self.rejected('clear_sm3','R_RISCV_CALL\tfsm_list_free',
+            'R_RISCV_CALL\tencrypt_cancel_key_deriv_algo_tasks',archive=True)
+
+    def test_duplicate_wrong_section_or_adjacent_rom_region_is_rejected(self):
+        self.rejected('worker','Disassembly of section .text.bt_crypto_thread_handle:',
+            'Disassembly of section .rodata.bt_crypto_thread_handle:',archive=True)
+        for extra in ('\n1363dc: 00000013 nop\n','\n136404: 00000013 nop\n'):
+            r=retirement_rom_fixture();r['engine_check_delete']+=extra
+            with self.assertRaises(ValueError):audit.retirement_contract(self.archive,r)
+
+
+def retirement_link_fixture():
+    rows={
+        'bt_crypto_thread_handle':(0x320000,['jal <encrypt_execute_task>',
+            'jal <dts_btc_crypto_task_need_delete>','j <dts_thread_set_sem>']),
+        '__wrap_bt_crypto_thread_handle':(0x14c9d8,['j <bt_crypto_thread_handle>']),
+        'dm_co_encrypt_execute_task_act':(0x320100,['jal <dts_btc_crypto_task_create>']),
+        '__wrap_dts_task_create':(0x14cb30,['j <dts_task_create>']),
+        '__wrap_dts_task_destroy':(0x14cb38,['j <dts_task_destroy>']),
+        'dts_task_create':(0x320200,['jal <osal_kthread_create>']),
+        'dts_task_destroy':(0x320300,['li a1,0','j <osal_kthread_destroy>']),
+    }
+    asm=[];nm=[]
+    for name,(addr,body) in rows.items():
+        nm.append(f'{addr:08x} {len(body)*4:08x} T {name}')
+        asm.append(f'{addr:x} <{name}>:')
+        asm.extend(f' {addr+4*i:x}: 00000013 {text}' for i,text in enumerate(body))
+    return '\n'.join(asm)+'\n','\n'.join(nm)+'\n'
+
+
+class RetirementLinked(unittest.TestCase):
+    def test_explicit_saved_elf_contract_has_no_live_claim(self):
+        result=audit.linked_retirement(*retirement_link_fixture())
+        self.assertEqual(len(result['checks']),7)
+        self.assertFalse(result['hardware_execution']);self.assertFalse(result['secure_recovery_proved'])
+
+    def test_wrong_trampoline_missing_edge_order_or_owner_rejected(self):
+        asm,nm=retirement_link_fixture()
+        for text,names in ((asm,nm.replace('0014c9d8','0014c9dc')),
+            (asm,nm+nm),
+            (asm.replace('j <bt_crypto_thread_handle>','j <other_worker>'),nm),
+            (asm.replace('320000: 00000013 jal <encrypt_execute_task>',
+                         '320000: 00000013 jal <dts_btc_crypto_task_need_delete>').replace(
+                         '320004: 00000013 jal <dts_btc_crypto_task_need_delete>',
+                         '320004: 00000013 jal <encrypt_execute_task>'),nm),
+            (asm.replace('li a1,0','li a1,1'),nm)):
+            with self.assertRaises(ValueError):audit.linked_retirement(text,names)
+
+    def test_adjacent_nonfunction_data_cannot_supply_native_destroy(self):
+        asm,nm=retirement_link_fixture();asm=asm.replace('j <osal_kthread_destroy>','nop')
+        asm+='320308 <data>:\n 320308: 00000013 j <osal_kthread_destroy>\n'
+        with self.assertRaises(ValueError):audit.linked_retirement(asm,nm)
 
 
 def table_fixture():

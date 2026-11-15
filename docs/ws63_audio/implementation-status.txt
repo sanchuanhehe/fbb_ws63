@@ -1462,3 +1462,10 @@ ISO/EMPTY四份严格true；保留各自结果，不以软件等价冒充新硬�
 本候选软件封存：artifacts/ws63-audio/security-hci-software-20261115-r1/index.json
 核验11105项SHA；源码提交号见同目录release-binding.json。模型/961工具/12SDK/
 原失败/ABI/静态栈与RAM分开保存，尚无本候选新硬件结果，不升级原安全/PCM结论。
+
+2026-11-15 Controller退休边界审计：26定向及1021工具测试、两份既有secure320 ELF/
+本机ROM静态见证通过，无新固件/实板验收。已分清异步DM触发、worker执行前清标志、
+删除请求、native任务free及dispatcher非零结果所有权；队列/标志0不充当整代退休。
+下一补实际service/worker/AES引擎/保留消息/旧tag复用的生产屏障，安全恢复门禁
+继续保留。详child-crypto-observation.txt及controller-retirement-software索引；
+当前scope16b2c50d、高stereo加密/低时延/AUTO、STOP/发现历史及M0～M5仍未完成。

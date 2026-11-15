@@ -33,6 +33,25 @@ ROM_FUNCTIONS={
     'enqueue':(0x13f780,0x13f7b6),
     'dispatch':(0x13f510,0x13f562),
 }
+RETIRE_FUNCTIONS={
+    'start_sm3':('enc_kd_sm3_ram.c.obj','encrypt_start_sm3'),
+    'clear_sm3':('enc_kd_sm3_ram.c.obj','encrypt_clear_sm3_tasks'),
+    'worker':('bt_thread.c.obj','bt_crypto_thread_handle'),
+    'create_act':('dm_co_ram.c.obj','dm_co_encrypt_execute_task_act'),
+}
+RETIRE_ROM_FUNCTIONS={
+    'engine_trigger':(0x136472,0x13648e),
+    'engine_select':(0x138df0,0x138e16),
+    'engine_create':(0x13637a,0x1363d0),
+    'engine_need_delete':(0x1363d0,0x1363dc),
+    'engine_check_delete':(0x1363dc,0x136404),
+    'aes_start':(0x138848,0x1388ee),
+}
+RETIRE_LINKED=(
+    'bt_crypto_thread_handle','__wrap_bt_crypto_thread_handle',
+    'dm_co_encrypt_execute_task_act','__wrap_dts_task_create',
+    '__wrap_dts_task_destroy','dts_task_create','dts_task_destroy',
+)
 
 
 def _ins(text,address,op,args):
@@ -45,14 +64,18 @@ def _call(text,address,target):
             re.escape(target)+r'\s*$',text,re.M))==1)
 
 
-def archive_contract(parts):
-    for key,(_,name) in FUNCTIONS.items():
+def _archive_ranges(parts,functions):
+    for key,(_,name) in functions.items():
         text=parts[key]
         if (text.count('Disassembly of section .text.'+name+':')!=1 or
                 len(re.findall(r'^00000000 <'+re.escape(name)+r'>:$',text,re.M))!=1):
             raise ValueError('exact original Controller function required: '+name)
         code=instructions(text)
         if len({a for a,_,_ in code})!=len(code):raise ValueError('duplicate archive instruction address')
+
+
+def archive_contract(parts):
+    _archive_ranges(parts,FUNCTIONS)
     def i(key,a,op,arg):return _ins(parts[key],a,op,arg)
     def c(key,a,target):return _call(parts[key],a,target)
     checks={
@@ -85,12 +108,16 @@ def archive_contract(parts):
     return checks
 
 
-def rom_contract(parts):
-    for key,(lo,hi) in ROM_FUNCTIONS.items():
+def _rom_ranges(parts,functions):
+    for key,(lo,hi) in functions.items():
         code=instructions(parts[key]);addresses=[a for a,_,_ in code]
         if (not code or addresses[0]!=lo or len(set(addresses))!=len(addresses) or
                 any(not lo<=a<hi for a in addresses)):
             raise ValueError('exact bounded ROM function required: '+key)
+
+
+def rom_contract(parts):
+    _rom_ranges(parts,ROM_FUNCTIONS)
     def all_i(key,rows):return all(_ins(parts[key],*r) for r in rows)
     checks={
         'derive_dispatch_is_table8_stride24':all_i('derive',(
@@ -134,6 +161,79 @@ def rom_contract(parts):
     return checks
 
 
+def retirement_contract(archive,rom):
+    """Positive instruction witnesses, not a native all-path/retirement proof.
+
+    In particular, the absence of a +60 load in cancel is restricted to the
+    pinned function/range. It does not establish that cancellation races a
+    worker in an actual execution, or that the caller lacks other barriers.
+    """
+    _archive_ranges(archive,RETIRE_FUNCTIONS)
+    _rom_ranges(rom,{**RETIRE_ROM_FUNCTIONS,
+        'cancel':ROM_FUNCTIONS['cancel'],'dispatch':ROM_FUNCTIONS['dispatch'],
+        'process':ROM_FUNCTIONS['process']})
+    def a(key,addr,op,args):return _ins(archive[key],addr,op,args)
+    def c(key,addr,target):return _call(archive[key],addr,target)
+    def r(key,rows):return all(_ins(rom[key],*row) for row in rows)
+    checks={
+        'ram_start_marks_head_active_before_async_trigger':
+            c('start_sm3',0x26,'list_head') and a('start_sm3',0x30,'sb','s0,60(a0)') and
+            c('start_sm3',0x34,'dts_trigger_crypto_engine') and
+            a('start_sm3',0x3c,'beqz','a0,54 <.L11>') and
+            a('start_sm3',0x5a,'sb','s0,0(a5)'),
+        'trigger_posts_to_separate_dm_owner_not_inline_execute':r('engine_trigger',(
+            (0x136474,'l.li','a2,0xb0098'),(0x13647a,'l.li','a1,0x5ffff'),
+            (0x136480,'l.li','a0,0x39ffff'),(0x136486,'jal','ra,0x13f7f6'),
+            (0x13648a,'li','a0,0'))),
+        'dm_action_requests_native_task_creation':c('create_act',2,'dts_btc_crypto_task_create') and
+            a('create_act',0xa,'li','a0,0'),
+        'task_creation_has_global_exist_handle_and_wrapped_worker':r('engine_create',(
+            (0x13637c,'l.li','s1,0x1825a0'),(0x136382,'lbu','s0,0(s1)'),
+            (0x136384,'bnez','s0,0x1363ce'),(0x136396,'l.li','a1,0x14c9d8'),
+            (0x1363a2,'jal','ra,0x14cb30'),(0x1363a6,'l.li','a5,0x18259c'),
+            (0x1363ac,'sw','a0,0(a5)'),(0x1363c4,'sb','a5,0(s1)'))),
+        'worker_executes_then_requests_delete_then_wakes_controller':
+            c('worker',2,'encrypt_execute_task') and c('worker',0xa,'dts_btc_crypto_task_need_delete') and
+            bool(re.search(r'^\s*14: R_RISCV_CALL\s+dts_thread_set_sem\s*$',archive['worker'],re.M)),
+        'triggered_flag_cleared_before_indirect_worker_execute':r('engine_select',(
+            (0x138df4,'lbu','a5,1845(a4)'),(0x138df8,'beqz','a5,0x138e0a'),
+            (0x138e00,'lw','a5,16(a5)'),(0x138e02,'sb','zero,1845(a4)'),
+            (0x138e06,'beqz','a5,0x138e14'),(0x138e08,'jr','a5'))),
+        'delete_request_sets_global_flag_not_per_parent_completion':r('engine_need_delete',(
+            (0x1363d0,'l.li','a4,0x1825a1'),(0x1363d6,'li','a5,1'),
+            (0x1363d8,'sb','a5,0(a4)'))),
+        'delete_check_calls_destroy_then_clears_handle_and_flags':r('engine_check_delete',(
+            (0x1363e4,'lbu','a5,0(s0)'),(0x1363e6,'beqz','a5,0x136402'),
+            (0x1363ee,'lw','a0,0(s1)'),(0x1363f0,'jal','ra,0x14cb38'),
+            (0x1363fc,'sb','a5,0(s0)'),(0x1363fe,'sb','a5,0(a4)'),
+            (0x136400,'sw','a5,0(s1)'))),
+        'aes_start_marks_active_and_programs_engine_before_return':r('aes_start',(
+            (0x13885c,'jal','ra,0x13471e'),(0x138862,'sb','a5,60(a0)'),
+            (0x1388d0,'ori','a5,a5,1'),(0x1388d4,'sw','a5,672(s0)'),
+            (0x1388d8,'li','a5,1'),(0x1388dc,'popret','{ra,s0},16'))),
+        'cancel_has_tag_free_branch_without_active_field_read':r('cancel',(
+            (0x138dda,'lw','a5,52(a0)'),(0x138dde,'bne','a5,s2,0x138de8'),
+            (0x138de2,'jal','ra,0x136706'))) and not any(
+                op in ('lb','lbu','lh','lhu','lw') and re.search(r',60\([^)]+\)$',args)
+                for _,op,args in instructions(rom['cancel'])),
+        'dispatcher_pops_before_handler_and_frees_only_zero_result':r('dispatch',(
+            (0x13f522,'jal','ra,0x134790'),(0x13f528,'jal','ra,0x14caf8'),
+            (0x13f548,'jalr','a5'),(0x13f54a,'beqz','a0,0x13f55a'),
+            (0x13f54c,'bltz','a0,0x13f538'),(0x13f550,'bgei','a0,3,0x13f538'),
+            (0x13f558,'j','0x13f520'),(0x13f55c,'jal','ra,0x136706'))),
+        'normal_state_write_is_after_done_and_next_start':r('process',(
+            (0x138c42,'sb','a0,0(s0)'),(0x138c54,'lw','s1,12(a5)'),
+            (0x138c56,'lw','a5,20(a5)'),(0x138c5a,'jalr','a5'),
+            (0x138c5c,'jalr','s1'),(0x138c5e,'j','0x138c42'))),
+        'global_ram_clear_resets_state_trigger_and_frees_list':
+            a('clear_sm3',0xe,'sb','zero,0(a5)') and
+            a('clear_sm3',0x1c,'sb','zero,0(a5)') and c('clear_sm3',0x20,'fsm_list_free'),
+    }
+    if not all(checks.values()):raise ValueError('Controller retirement witness changed: '+repr(checks))
+    return dict(scope='exact pinned task/engine/message instructions; not complete CFG or concurrency execution',
+        checks=checks,hardware_execution=False,secure_recovery_proved=False,full_acceptance=False)
+
+
 def dispatch_table(elf,symbols):
     def addr(name):
         rows=re.findall(r'^([0-9a-f]+)(?: [0-9a-f]+)? [ADRTt] '+re.escape(name)+r'$',symbols,re.M)
@@ -151,6 +251,31 @@ def dispatch_table(elf,symbols):
         records.append(dict(algorithm_index=n,fields=dict(zip(('state','queue','submit','start','execute','done'),actual)),symbols=row))
     return dict(scope='saved ELF initial table data, not live selection or a runtime pointer snapshot',
         address=table,bytes=data.hex(),entries=records,full_acceptance=False)
+
+
+def linked_retirement(assembly,symbols):
+    """Resolve the ROM-called RAM trampolines in the exact saved ELF."""
+    f=Functions(assembly,symbols)
+    def trampoline(name,address,target):
+        found=re.findall(r'^([0-9a-f]+)(?: [0-9a-f]+)? T '+re.escape(name)+r'$',symbols,re.M)
+        if len(found)!=1 or int(found[0],16)!=address:return False
+        return edge([i for i in f.insns if address<=i[0]<address+8],target)
+    worker=f.code('bt_crypto_thread_handle')
+    names=('encrypt_execute_task','dts_btc_crypto_task_need_delete','dts_thread_set_sem')
+    sites=[[a for a,op,arg in worker if edge([(a,op,arg)],name)] for name in names]
+    checks=dict(
+        rom_worker_trampoline=trampoline('__wrap_bt_crypto_thread_handle',0x14c9d8,'bt_crypto_thread_handle'),
+        worker_execute_delete_wake_order=all(len(s)==1 for s in sites) and
+            [s[0] for s in sites]==sorted(s[0] for s in sites),
+        dm_action_native_create=edge(f.code('dm_co_encrypt_execute_task_act'),'dts_btc_crypto_task_create'),
+        rom_create_trampoline=trampoline('__wrap_dts_task_create',0x14cb30,'dts_task_create'),
+        rom_destroy_trampoline=trampoline('__wrap_dts_task_destroy',0x14cb38,'dts_task_destroy'),
+        platform_create=edge(f.code('dts_task_create'),'osal_kthread_create'),
+        platform_destroy=edge(f.code('dts_task_destroy'),'osal_kthread_destroy') and
+            literal(f.code('dts_task_destroy'),0,'a1'))
+    if not all(checks.values()):raise ValueError('saved ELF crypto worker binding changed: '+repr(checks))
+    return dict(scope='exact saved ELF FUNC/trampoline targets, not runtime task identity or OS destroy-return proof',
+        checks=checks,hardware_execution=False,secure_recovery_proved=False,full_acceptance=False)
 
 
 def linked_publish(assembly,symbols):
@@ -184,29 +309,39 @@ def audit(out,rom,elf):
         command=[str(TOOL/('riscv32-linux-musl-'+tool)),*map(str,args)];commands.append(command)
         return subprocess.check_output(command)
     parts={};objects={}
-    for key,(obj,fn) in FUNCTIONS.items():
+    for key,(obj,fn) in {**FUNCTIONS,**RETIRE_FUNCTIONS}.items():
         if obj not in objects:
             p=out/obj;p.write_bytes(run('ar','p',LIB,obj));objects[obj]=p
             (out/(obj+'.relocations')).write_bytes(run('objdump','-r',p))
         text=run('objdump','-dr','--section=.text.'+fn,objects[obj]).decode()
         (out/(fn+'.asm')).write_text(text);parts[key]=text
-    archive=archive_contract(parts);parts={}
-    for key,(lo,hi) in ROM_FUNCTIONS.items():
+    archive_parts=parts;archive=archive_contract(parts);parts={}
+    for key,(lo,hi) in {**ROM_FUNCTIONS,**RETIRE_ROM_FUNCTIONS}.items():
         parts[key]=run('objdump','-D','-b','binary','-m','riscv:rv32','--adjust-vma=0x100000',
             f'--start-address={lo}',f'--stop-address={hi}',rom).decode()
         (out/(key+'.rom.asm')).write_text(parts[key]);(out/(key+'.rom.bin')).write_bytes(rom_data[lo-0x100000:hi-0x100000])
-    native=rom_contract(parts);symbols=run('nm','-n','-S',elf).decode();(out/'symbols.txt').write_text(symbols)
+    native=rom_contract(parts);retirement=retirement_contract(archive_parts,parts)
+    symbols=run('nm','-n','-S',elf).decode();(out/'symbols.txt').write_text(symbols)
+    linked='\n'.join(run('objdump','-d','--disassemble='+name,elf).decode() for name in RETIRE_LINKED)
+    (out/'retirement-linked.asm').write_text(linked)
+    linked_custody=linked_retirement(linked,symbols)
     table=dispatch_table(elf.read_bytes(),symbols);(out/'derive-table.bin').write_bytes(bytes.fromhex(table['bytes']))
     (out/'driver.py').write_bytes(Path(__file__).read_bytes())
     result=dict(scope='pinned static KDF/task/message custody boundaries only; not producer fencing or hardware acceptance',
-        repository=repository_state(),commands=commands,archive_checks=archive,rom_checks=native,dispatch_table=table,
+        repository=repository_state(),commands=commands,archive_checks=archive,rom_checks=native,
+        retirement=retirement,linked_retirement=linked_custody,dispatch_table=table,
         inputs={str(p.resolve()):hashlib.sha256(p.read_bytes()).hexdigest() for p in (LIB,rom,elf,TOOL/'riscv32-linux-musl-objdump',TOOL/'riscv32-linux-musl-nm')},
         conclusions=['ROM derivation dispatch index1 initially selects AES64B; RAM hash tasks use80B',
             'native service deletion has tag-scoped cancellation across two derivation queues',
             'owner completion and crypto self kick may share0xb004f but have different destinations/payloads',
-            'callback return precedes owner-message retirement and native task free'],
+            'callback return precedes owner-message retirement and native task free',
+            'SM3 trigger posts0xb0098 to DM before a separate native worker is created',
+            'triggered flag is cleared before worker execute; zero is not a worker-return fence',
+            'dispatch handler result1/2 does not take the normal native message-free branch'],
         unknown=['live chosen derivation branch and runtime table changes','active task cancellation vs concurrent callback/engine work',
-            'per-generation future-producer closure and native service/message retirement','RAM message-allocation failure global recovery'],
+            'per-generation future-producer closure and native service/message retirement',
+            'global clear/cancel versus active engine and retained message ownership',
+            'RAM message-allocation failure global recovery'],
         hardware_execution=False,secure_recovery_proved=False,full_acceptance=False,
         outputs={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in out.iterdir() if p.is_file()})
     (out/'result.json').write_text(json.dumps(result,indent=2)+'\n');return result
@@ -218,6 +353,7 @@ def main():
     try:r=audit(ROOT/'artifacts/ws63-audio'/a.name,a.rom,a.elf)
     except (OSError,ValueError,struct.error,subprocess.CalledProcessError) as e:p.error(str(e))
     print(json.dumps(dict(archive_checks=len(r['archive_checks']),rom_checks=len(r['rom_checks']),
+        retirement_checks=len(r['retirement']['checks']),
         result=str(ROOT/'artifacts/ws63-audio'/a.name/'result.json'),secure_recovery_proved=False)));return 0
 
 

@@ -469,3 +469,86 @@ Read-only reproduction:
  python3 tools/ws63_audio/hci_event_evidence.py artifacts/ws63-audio/control-crypto-publish-g305-20261115-r1
  python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/crypto-publish-hardware-20261115-r1/index.json
 These exits concern normal selected ownership only, never overall acceptance.
+
+2026-11-15 Controller retirement: async worker and message boundary audit
+-----------------------------------------------------------------------
+Base8ad80c50; scope16b2c50d remains one-pair uncompressed PCM, goal ACTIVE.
+No active build/capture was found before this read-only milestone; foreign
+.gitignore/.agents/openspec/iso_probe entries untouched. No component/firmware,
+radio/cache/r1/2ms/credit, guard, reset or device state change in this milestone.
+Earlier550/551 models,3SDK and eb537b6e two negative/two normal hardware results
+are reused; none is rerun or promoted to Controller recovery acceptance.
+
+Pinned original Controller017a773c... and ROM22d92fbb... hashes are rechecked
+by audit_crypto_producers.py, not inferred from filenames. Its new retirement
+contract extracts four original archive members/ten functions and fourteen
+bounded ROM ranges in total, plus seven selected saved-ELF functions/trampolines.
+Archive9, baseROM9, retirement13, savedELF7 checks each pass for both saved
+eb537b6e secure320 ELFs. These are static positive instruction witnesses, not
+all-path CFG, actual task/cancel execution, live KDF selection or a producer fence.
+
+Direct evidence -> design implication -> implementation/remaining proof:
+- encrypt_start_sm3 original+0x30 marks head+60 active; +0x34 calls ROM136472.
+  ROM136474..136486 sends event0xb0098 from39ffff to5ffff via basic message.
+  dm_co_encrypt_execute_task_act requests native task creation. This is another
+  queued debt before the separate worker, not synchronous hash execution.
+- ROM13637a..1363ce uses global exist1825a0, handle18259c and worker trampoline
+  14c9d8. Current savedELF resolves that trampoline to bt_crypto_thread_handle,
+  which calls encrypt_execute_task, then requests delete, then wakes Controller.
+  ROM138df4..138e08 clears g_sm3_triggered182735 BEFORE indirect execute.
+  Therefore triggered0 alone is not a worker-return or generation-retired fence.
+- ROM1363d0..1363da only sets delete-needed1825a1. ROM1363dc..136402 later calls
+  wrapped task destroy and clears handle/exist/delete flags. SavedELF resolves
+  destroy to osal_kthread_destroy(handle,0). OS destroy semantics/return, all
+  worker interleavings and native task allocation/deletion failure remain to
+  prove; do not equate flag/handle zero to successful joined retirement.
+- ROM AES start138848..1388ec marks head+60 and programs the engine before
+  returning1. Its asynchronous engine/interrupt/done lifecycle is separate
+  from RAM worker and still required; no single RAM flag covers both KDF rows.
+- Tag cancel138d8c..138dee compares+52 and frees matches; no load of+60 exists
+  in this exact pinned function. Native callers may have additional ordering.
+  This does NOT establish an actual UAF/race or authorize a replacement global
+  cancel. RAM global clear resets state/trigger and frees the whole SM3 list;
+  its existence invalidates treating state0 alone as universal proof of idle.
+- Dispatcher13f510..13f560 pops a message under exclusion, then calls a handler
+  with it absent from the global queue. Handler result0 reaches dts_free;
+  1/2 bypass THIS free, while invalid results take the exception path. A handler
+  can have its own ownership actions; retained/saved/exception paths need
+  individual audits. Thus empty queue does not imply no current/retained message,
+  and handler return is not equivalent to outer native free returning.
+- ROM encrypt_process calls done then start-next and only afterwards stores
+  start's result into state. Earlier0xb004f callback→owner-notify→pop/free proof
+  remains. State, queue, callback, worker, engine and message are separate debts.
+
+Implementation: reuse audit_crypto_producers.py/compiled_evidence.py; exact
+function/range parsing rejects adjacent data and duplicate addresses. Eight
+new retirement and three savedELF counterexample test groups cover wrong
+event/destination/offset/active-read/worker order/trampoline, retained-result
+threshold, native allocator and adjacent data.26 targeted tests and1021 complete
+tool tests pass. Synthetic instruction/ELF fixtures test readers only; actual
+ROM/ELF extraction is the separate two-CLI audit. No Host-C test or SDK rebuild
+is needed/claimed for this Python/docs change; no hardware or third-party run.
+
+Evidence:
+ artifacts/ws63-audio/abi-controller-retirement-node{1,2}-20261115-r2/result.json
+ artifacts/ws63-audio/controller-retirement-tests-20261115-r2.log
+ artifacts/ws63-audio/controller-retirement-all-tools-20261115-r1.log
+ artifacts/ws63-audio/controller-retirement-software-20261115-r1/index.json
+The capsule binds tool/docs source and input/result hashes; release-binding.json
+records the local source commit. Preliminary r1 audits lacked savedELF bindings
+and remain preliminary, not final proofs. Exploratory review ranges extending
+past function ends contain adjacent code/data: preserved, NOT used as witnesses.
+Selected sign hashes remain12eddccc... (node1)/c29bed06... (node2), not new builds.
+
+Read-only reproduction:
+ python3 tools/ws63_audio/audit_crypto_producers.py FRESH_NAME --rom artifacts/ws63-rom/20261027-222151/ws63_23121301_rom_0x00100000_0x4c000.bin --elf artifacts/ws63-audio/build-never-connected-secure320-node1-20261115-r1/ws63-audio.elf
+Repeat with node2 ELF and another fresh name. Run test_crypto_producers or the
+complete unittest discover command from tools README; no device operation.
+
+Next production work must fence source/service closure, async trigger/worker,
+AES engine/interrupt, native task free and owner/retained messages against old
+parent tag/handle reuse, including cancel/OOM/late events. A global queue-empty
+snapshot, fixed delay, callback-only ticket or global clear is insufficient.
+Until proven, secure+recovery and one-parent-auth-attempt guards stay intact.
+All original failures, STOP/discovery/history/AUTO/high-stereo/calibrated delay/
+security/SLE/third-party/M5 unfinished requirements remain; no scope reduction.

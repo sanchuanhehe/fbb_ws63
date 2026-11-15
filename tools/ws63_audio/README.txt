@@ -5722,9 +5722,11 @@ Controller derivation/task/message ABI audit (read-only)
 Python3 and the local SDK binutils; inputs are the pinned original Controller
 archive, saved ROM and an actual saved ELF. No flash/reset/device access:
  python3 tools/ws63_audio/audit_crypto_producers.py NEW --rom artifacts/ws63-rom/20261027-222151/ws63_23121301_rom_0x00100000_0x4c000.bin --elf artifacts/ws63-audio/build-hci-node-recycle-secure320-node1-20261115-r1/ws63-audio.elf
-NEW must not exist under artifacts/ws63-audio. Output: two extracted members,
-six exact functions/relocations, eight bounded ROM functions/bytes, actual
-initial KDF table/symbols and result.json with commands/input/output SHA256.
+NEW must not exist under artifacts/ws63-audio. Output: four extracted members,
+ten exact functions/relocations, fourteen bounded ROM functions/bytes, seven
+selected saved-ELF functions/trampolines, actual initial KDF table/symbols and
+result.json with commands/input/output SHA256. Nine archive, nine ROM,
+thirteen retirement and seven saved-ELF binding witnesses are separate.
 It fails on changed pinned inputs, missing instruction/layout or ambiguous/
 non-file-backed table. The saved table is not a live pointer/branch observation.
 No key or IV values are read.0xb004f owner notifications and self kicks are
@@ -5735,6 +5737,13 @@ original FAILs remain independent. Tests (no devices):
 Native archive tests use pinned SDK; ROM/table fixtures test the reader, while
 the CLI checks actual saved ROM/ELF. Full reproduction and remaining work:
 docs/ws63_audio/child-crypto-observation.txt and security-command-queue.txt.
+Retirement witnesses distinguish the DM0xb0098 trigger, separate worker,
+triggered-flag clear before execute, later deletion request, native task free,
+owner0xb004f message and dispatcher result0 versus1/2. An empty list, zero
+trigger flag or callback return is not a whole-lifecycle proof. The tag cancel
+has no active+60 load in the pinned range; this is not an executed cancellation
+race. Global SM3 clear is not an authorized per-parent cancellation mechanism.
+Saved-ELF target checks do not prove OS task destruction or a live KDF branch.
 
 AUTH-only Controller RAM hash publication repair
 ------------------------------------------------
