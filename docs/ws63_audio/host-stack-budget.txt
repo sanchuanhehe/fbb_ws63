@@ -2092,3 +2092,9 @@ free32/retire16/quiet16，报告112/OPEN所选2864不变。未计原生callback/
 上下文，不是完整IRQ峰值。新writable静态输入375B（SRAM275+TCM100），非全机/EM/
 heap预算；无新任务/PCM池/credit。641/642模型、1059工具、3SDK及静态ABI分账，
 当前候选尚未实板。详controller-aes-boundary.md与aes-tasks-software-20261115-r1。
+
+2026-11-15 5c1196a8实板：四端各1次正常AES64 IRQ/proxy/free-return，未实测IRQ
+栈水位；不能以Host四端有限3432/8192、overflow0替代IRQ/Controller/异常路径上界。
+源约3s，18尾帧DRAIN；19补零/15native错/4拒绝及原总FAIL保留。375B新增writable
+输入/OPEN2864/报告112的软件预算不变，641/642模型、1059工具、3SDK分账。
+见controller-aes-boundary.md及aes-tasks-hardware-20261115-r1，继续未完成全栈预算。

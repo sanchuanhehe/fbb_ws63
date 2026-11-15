@@ -110,3 +110,30 @@ RAM80任务四端各实际request/allocate/publish/callback/complete/原dts_free
 最终sign SHA-256：node1 `1a7cf1c7b196fe1e713fb9a38c7ff07489cdba183371fa5c98309856b0c1b00c`；node2 `652c69862ddcad52bc2ce60cc5c6381a98f76de0338217e45aa0e65016b54c02`。软件封存 `artifacts/ws63-audio/aes-tasks-software-20261115-r1/index.json`，release-binding绑定提交。复现仍用上节正式工具，ABI入口换 `abi-aes-tasks-node{1,2}-20261115-r3`/对应ELF；构建精确argv、源码快照、map/固件/原失败哈希保存在封存中。
 
 下一先两角色320B正常回归及真实binding读回；若AES64计数仍零，明确未执行，并安排通过可信Controller任务入口的隔离非空请求/已知数据验证，不由Host线程硬调构造器或伪造IRQ/完成。随后继续消息actual-free、未来来源/代次屏障与安全恢复。STOP/补零根因、发现历史/单向、实际无线更新/AUTO、高stereo5ms/30ms、完整安全/SLE/第三方/长测和未修订M0～M5仍未完成。
+
+## 5c1196a8 两角色实板：非空AES64正常生命周期
+
+软件来源 `5c1196a81ce8fe355f8085b2c1cad7d2c1df36cc`，最终r3 secure320两份固件。先G301/T305、再G305/T301，四端重新烧录/nRESET，两个新鲜配对及正式320B回调运行窗口；四次flash/reset exit0。首轮map/事件/资源终态之后才交换，未干扰其他设备。物理复位不算软件恢复。
+
+| 映射 | G正式/消费 | T正式/消费 | 补零G/T | 原生RX错误G/T | 提交拒绝G/T | 已交付STOP尾帧G/T |
+|---|---:|---:|---:|---:|---:|---:|
+| G301/T305 | 298/298 | 300/300 | 1/0 | 1/0 | 0/0 | 6/6、3/3 |
+| G305/T301 | 287/287 | 296/296 | 14/4 | 10/4 | 0/4 | 6/6、3/3 |
+
+四个端点各 `requested=allocated=published=completed=freed=callbacks=irq_calls=1`，init_calls/binds/bound1、owner6/high1，pending/producing/fault/rejected/empty_irqs/取消/OOM0。运行期source constructor与IRQ绑定读回一致，真实原生完成函数经过proxy后返回，捕获了**4个非空AES64正常生命周期**。reset/deinit计数0，活动取消、OOM、强制同址复用和生命周期失败仍仅模型覆盖，不因正常生命周期通过而宣称已实板。
+
+queue快照2合计4240次均quiet、max_queued0；与4次非空任务计数同时存在，证明单纯轮询空快照不足以判断是否执行过AES。没有该任务的起止时间，本轮不能从计数推导其时长、周期或时延。统计为boot-global，generation只关联这次采样，不证明具体音频parent或某种配对算法是唯一发起者；也不证明全部AES功能、已知答案或认证。
+
+RAM80和OS worker各4个正常生命周期，pending/fault0；302选定HCI内部事件和302 native FSM node完成其现有退休证据，START2/REPLY2/QUERY4正常，NEGATIVE及自然timeout未实板。**AES/RAM任务退休仍不能替代owner/self消息实际释放或未来来源关闭。** 已经观察到正常AES64，无需额外诊断请求仅为证明它是否执行；下一优先继续消息/未来来源及安全恢复，算法向量及异常分支另行验证。
+
+1181正式=实际消费，内容/重复/ISR应用回调错误0，18个已交付STOP尾帧全DRAIN、取消/过期0。1206提交全部安全退休，仍1206 **UNCONFIRMED**，不改成空口成功。组件RX offered=freed1191，copied=copy_retired1185、paused blocked6；service seen1185=stopped4+pushed1181。公开TX/RX池0、credit2；原生TX FREE2/queued/inflight/done0、RX used/borrowed0，最终SERVICE_CHANNEL_RETIRED native/tx/rx/associated/queued/inflight/rx_used/txpd/buffers及fault均0。
+
+19次补零、15个原生错误描述符、4次提交拒绝及TX提交→native offered差额15分别保留，没有逐帧关联，不以数字闭合命名无线丢包、CRC、MIC、flush或AES故障。两轮原control-result仍FAIL，四端同七项False：pcm_tx_success、pcm_ordering、pcm_deferred_trace、pcm_rx_ownership、configured_radio_profile、secure_pcm_acceptance_implemented、pcm_source_policy。此前多个候选的第二轮较差仍受角色/顺序/时间/环境混杂，不能据此认定板号、无线角色或本修复导致。
+
+实际源first→last / first→closed（µs）：G301 2989556/2999594，T305 3030022/3048216，G305 2990024/2999643，T301 3050076/3068288。约3秒源，45秒为观察窗；Host有限peak各3432/8192、overflow0，不是IRQ/全路径界。STATS verified0/unverified1181，无校准E2E、99.9%稳态、1h/24h、1000cycles/100recoveries、完整SLE/第三方或高stereo/AUTO通过。
+
+证据 `artifacts/ws63-audio/aes-tasks-hardware-20261115-r1/`：112项主SHA、资源/时间质量及文档附录，release-binding绑定结果提交；原始两轮 `control-aes-tasks-pcm-g{301,305}-20261115-r1/` 保留原FAIL。软件641/642模型、1059工具、3SDK及7669项软件SHA分别记录。
+
+后续接入线索已核对：ROM dts_free的底层路径经固定14cec8 `__wrap_osal_kfree` 到实际RAM `osal_kfree`；`src/kernel/osal/src/liteos/osal_addr.c` 的osal_kfree调用LOS_MemFree并丢弃返回值。为消息actual-free/失败追踪提供了比“回调返回”更强的候选接入点；当前尚未修改OSAL或内核，也未验证所有free分支。应继续核对20B消息头、可选DTS调试前缀、转发/保留分支、不可变token/同址复用和真实内核结果，不能猜偏移或把旁路观察写成所有权完成。
+
+安全恢复与单次鉴权保护仍保留。engine迟到IRQ/owner-self消息/未来producer/旧代次、STOP后续/补零根因、发现历史/单向、正常无线更新/AUTO、高stereo5ms/30ms、完整安全/SLE/第三方/长测及全部未修订M0～M5继续未完成。本轮不改PCM、r1、2ms、缓存、credit、无线参数或验收门槛。

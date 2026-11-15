@@ -1,3 +1,15 @@
+2026-11-15 5c1196a8 AES64非空实板接续（goal ACTIVE，scope16b2）
+两角色当前固件四端各真实AES64提交/IRQ callback/原完成函数free返回1次，init/bind1、
+pending/fault0；RAM80/worker各4次，所选HCI/native node302退休。4240空queue快照
+仍max0，不能用轮询空判断AES未执行；这是boot累计，非特定parent/算法或时长证明。
+正式1181=消费，18尾帧全DRAIN；19补零/15native错/4拒绝及两原总FAIL保留，TX1206全
+UNCONFIRMED，未逐帧归因。池/borrow0、credit2、native FREE2/Txpd/buffer0，Host有限
+3432/8192无溢出，约3s实际源/45s观察，未校准E2E或长测。活动cancel/reset/deinit/
+OOM硬件仍未覆盖；secure recovery禁止，消息/engine/未来来源及旧代次未全fence。
+详controller-aes-boundary.md及aes-tasks-hardware-20261115-r1。下一核对Controller
+owner/self消息真正free和LOS_MemFree路径，保持STOP/补零/发现历史/单向/真实更新AUTO/
+高stereo5ms30ms/安全/普通SLE/第三方/长测及全部未修订M0～M5未完成。
+
 2026-11-15 AES64任务所有权软件接续（goal ACTIVE，scope16b2）
 基准bb12：正常Controller初始化内绑定AES64 source constructor和event13包装，保留
 原生算法/ISR callback时机及原完整完成函数；登记producer到callback/原函数free

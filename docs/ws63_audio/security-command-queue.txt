@@ -973,3 +973,12 @@ IRQ时机及原done函数，producer/callback/真实原函数free返回独立计
 静态见证通过，当前新候选未实板。源375B新增writable输入，不扩PCM队列/credit。
 安全恢复仍禁止，owner/self消息free/engine迟到IRQ/未来来源和旧代次未全fence；
 详controller-aes-boundary.md及aes-tasks-software-20261115-r1。原FAIL和高目标不变。
+
+2026-11-15 5c1196a8实板：两角色四端AES64各1个真实非空生命周期、IRQ callback/
+原done free返回，pending/fault0，RAM80/worker各4个；4240空快照不等于AES没执行。
+任务/原生owner-self消息/engine/未来来源继续分账，reset/deinit/cancel/OOM实板未测，
+secure recovery与单次鉴权保护不解除。正式1181=消费、18尾帧DRAIN；19补零/15原生错/
+4拒绝、TX1206全UNCONFIRMED及两原总FAIL保留，非校准时延/完整安全/SLE/长测。
+Controller dts_free可经14cec8/osal_kfree到LOS_MemFree，尚未改该层；下步核对消息头/
+DTS前缀、转发保留、真实内核free结果及token，不能用callback返回替代。
+详controller-aes-boundary.md、aes-tasks-hardware-20261115-r1；未修订M0～M5保持ACTIVE。
