@@ -2136,3 +2136,9 @@ fa126a0e HIL two role mappings: finite Host3432/8192 all four, overflow0;
 about3s actual source,45s capture only. Prior96d T3053812 history remains and
 is not explained by lower current snapshots. No whole-path/kernel/IRQ bound.
 Task kernel0+outer retirement4 RAM/4 AES observed; negative paths remain models.
+
+ECC boundary candidate (pre-HIL): selected OPEN2864/report112 unchanged. New
+submit32/done16/init_ext16/snapshot32/gates16/binding0 entry; get_stats entry0
+with a later conditional16 push. SRAM input112714,writable112686 (+81); TCM
+stats80,selected writable delta161B,not whole RAM/heap/EM/alignment or IRQ peak.
+745/746 models,1109 tools,3SDK,5archive/7ROM/12linked witnesses; no new HIL.

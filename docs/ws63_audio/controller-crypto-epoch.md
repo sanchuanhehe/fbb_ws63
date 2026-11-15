@@ -162,3 +162,8 @@ M0～M5仍未完成，不以物理reset当软件恢复、不以本scope退休宣
 记录追认；失败/漏钩子/借用/模式/同址复用仍仅模型。1201正式=消费、21尾帧DRAIN，
 本轮补零/native错/拒绝0，但原两总FAIL/七False及TX UNCONFIRMED保留。约3s源/45s
 观察，无校准E2E/长测/完整恢复；详controller-task-heap.md，goal与guard保持。
+
+2026-11-15 ECC借用边界接续：见controller-ecc-boundary.md。父seal/退休与epoch增加原生
+ECC producing/completing、queue/state/scratch门禁，原144/129布局/算法保持；745/746模型、
+1109工具/3SDK，新候选未实板。原生void返回不是ECC真实内核释放，future/旧代次和安全
+回连仍未完成。原FAIL/范围16b2/高目标/全部未修订M0～M5保持。

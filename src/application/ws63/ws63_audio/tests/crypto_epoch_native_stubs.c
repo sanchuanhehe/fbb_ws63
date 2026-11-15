@@ -21,3 +21,6 @@ __attribute__((weak)) int ws63_aes_task_heap_claim(void *pool,void *p,ws63_crypt
 {(void)pool;(void)p;(void)out;return 0;}
 __attribute__((weak)) int ws63_aes_task_heap_finish(ws63_crypto_task_token t,void *p,uint32_t result)
 {(void)t;(void)p;(void)result;assert(0);return 0;}
+
+__attribute__((weak)) audio_result ws63_native_ecc_quiescent(void) {return AUDIO_OK;}
+__attribute__((weak)) audio_result ws63_native_ecc_lifecycle_ready(int cold) {(void)cold;return AUDIO_OK;}

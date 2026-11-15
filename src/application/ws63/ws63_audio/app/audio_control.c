@@ -25,6 +25,7 @@
 #include "ws63_native_crypto_messages.h"
 #include "ws63_native_crypto_epoch.h"
 #include "ws63_native_task_heap.h"
+#include "ws63_native_ecc_boundary.h"
 #include "ws63_native_security_queue.h"
 #include "ws63_native_sm_timer.h"
 static ws63_parent_auth parent_auth;
@@ -696,6 +697,11 @@ static __attribute__((noinline,noclone)) audio_result parent_auth_retired(void)
         osal_printk("[AUDIOCTRL] SECURITY_CRYPTO_TASK_HEAP_RETIRED version=1 generation=%u ram_calls=%u ram_freed=%u ram_failed=%u ram_blocked=%u ram_irq=%u ram_last=%u aes_calls=%u aes_freed=%u aes_failed=%u aes_blocked=%u aes_irq=%u aes_last=%u pending=%u faults=%u scope=boot-task-kernel-return-and-native-loans-not-future-fence irq=0\r\n",
             parent_auth.generation,th.ram.calls,th.ram.freed,th.ram.failed,th.ram.blocked,th.ram.irq,th.ram.last_result,
             th.aes.calls,th.aes.freed,th.aes.failed,th.aes.blocked,th.aes.irq,th.aes.last_result,th.pending,th.faults);
+        static ws63_native_ecc_boundary_stats eb;ws63_native_ecc_boundary_get_stats(&eb);
+        osal_printk("[AUDIOCTRL] SECURITY_ECC_BOUNDARY_RETIRED version=1 generation=%u init_calls=%u binds=%u submissions=%u submit_returns=%u done_calls=%u done_returns=%u producing=%u completing=%u checks=%u quiet=%u busy=%u context_errors=%u faults=%u max_queued=%u queue=%u state=%u scratch=%u bound=%u table_bound=%u owner=%ld scope=native-ECC-loans-and-snapshot-not-kernel-or-future-fence irq=0\r\n",
+            generation,eb.init_calls,eb.binds,eb.submissions,eb.submit_returns,eb.done_calls,eb.done_returns,
+            eb.producing,eb.completing,eb.checks,eb.quiet,eb.busy,eb.context_errors,eb.faults,eb.max_queued,
+            eb.queue_count,eb.state,eb.scratch,eb.bound,eb.table_bound,eb.owner_tid);
         static ws63_native_crypto_epoch_stats ce;ws63_native_crypto_epoch_get_stats(&ce);
         osal_printk("[AUDIOCTRL] SECURITY_CRYPTO_EPOCH_RETIRED version=1 generation=%u acb=%u phase=%u binds=%u closed=%u retired=%u admitted=%u unscoped=%u foreign=%u denied=%u callbacks=%u callback_blocked=%u faults=%u owner=%ld scope=parent-KDF-admission-not-full-native-generation-fence irq=0\r\n",
             ce.generation,ce.acb,ce.phase,ce.binds,ce.closed,ce.retired,ce.admitted,ce.unscoped,ce.foreign,ce.denied,

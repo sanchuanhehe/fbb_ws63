@@ -5,7 +5,7 @@
 static unsigned locks,irq;
 static long tid=15;
 static int alive=1;
-static audio_result ram,aes,queue,worker,messages,heap;
+static audio_result ram,aes,queue,worker,messages,heap,ecc;
 void lm_gle_acb_retrieve_sk(const void *p,uint32_t n,uint32_t tag)
 {(void)p;(void)n;(void)tag;assert(0);}
 unsigned osal_irq_lock(void) {return locks++;}
@@ -19,6 +19,7 @@ audio_result ws63_native_aes_quiescent(void) {return queue;}
 audio_result ws63_native_crypto_worker_quiescent(void) {return worker;}
 audio_result ws63_native_crypto_messages_quiescent(void) {return messages;}
 audio_result ws63_native_task_heap_quiescent(void) {return heap;}
+audio_result ws63_native_ecc_quiescent(void) {return ecc;}
 static ws63_native_crypto_epoch_stats snapshot(void)
 {ws63_native_crypto_epoch_stats s;ws63_native_crypto_epoch_get_stats(&s);return s;}
 static audio_result admit(uint32_t tag,uint32_t *gen)
@@ -66,8 +67,8 @@ int main(int argc,char **argv)
     assert(!ws63_crypto_epoch_callback(0x500003,9));
     assert(admit(0x500003,&gen)==AUDIO_E_CANCELLED && !gen && snapshot().denied==1);
     if(!strcmp(name,"retire-debts")) {
-        audio_result *gates[]={&ram,&aes,&queue,&worker,&messages,&heap};
-        for(unsigned n=0;n<6;n++) {
+        audio_result *gates[]={&ram,&aes,&queue,&worker,&messages,&heap,&ecc};
+        for(unsigned n=0;n<7;n++) {
             *gates[n]=AUDIO_E_BUSY;assert(ws63_crypto_epoch_retire(3,9)==AUDIO_E_BUSY && snapshot().phase==2);
             *gates[n]=AUDIO_E_RESOURCE;assert(ws63_crypto_epoch_retire(3,9)==AUDIO_E_RESOURCE && snapshot().phase==2);
             *gates[n]=AUDIO_OK;

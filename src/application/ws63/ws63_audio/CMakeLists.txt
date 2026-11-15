@@ -2928,7 +2928,7 @@ endif()
 foreach(aes_task_case normal allocation-failure message-failure cancel-private-alloc cancel-private-message
         cancel-queued cancel-active cancel-callback mixed-callback-cancel callback-next completion-before-producer
         address-handoff idle-lifecycle self-kick-failure capacity wrong-owner isr-submission overlap-init busy-reset
-        other-worker-reset reentrant-irq callback-reset binding-changed bad-init cold-cancel
+        other-worker-reset ecc-busy-init ecc-busy-reset ecc-fault-deinit reentrant-irq callback-reset binding-changed bad-init cold-cancel
         binding-query-sticky deinit-binding-sticky binding-mode-sticky
         heap-kernel-failure heap-unobserved-free heap-callback-free heap-mode-before-free
         epoch-normal epoch-close-private epoch-close-active epoch-ram-private epoch-ram-active epoch-late-both)
@@ -2979,4 +2979,21 @@ foreach(worker_case normal already-gone ordinary create-failure isr-create creat
         delete-failure free-failure wrong-entry wrong-id system-task joinable-task self wrong-owner
         isr-destroy free-reentrant missing-delete-request)
     add_test(NAME controller_crypto_worker_${worker_case} COMMAND test_crypto_worker ${worker_case})
+endforeach()
+
+add_executable(test_ecc_boundary tests/test_ecc_boundary.c platform/ws63_native_ecc_boundary.c)
+target_compile_definitions(test_ecc_boundary PRIVATE WS63_AUDIO_NATIVE_TEST=1)
+target_include_directories(test_ecc_boundary PRIVATE include platform tests/native_stubs)
+target_compile_options(test_ecc_boundary PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_ecc_boundary PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_ecc_boundary PRIVATE -fsanitize=address,undefined)
+endif()
+foreach(ecc_case normal private-submit pop-before-callback callback-next init-preempt
+        scratch-with-empty-queue state-with-empty-queue multiple-no-arbitrary-cap context-query repeat-init
+        native-void-no-allocation-proof empty-done bad-init wrong-context-init wrong-owner-submit
+        isr-submit wrong-owner-done reentrant-submit reentrant-done init-in-submit init-in-done
+        wrong-table-0 wrong-table-1 wrong-table-2 wrong-table-3 wrong-table-4 wrong-table-5
+        state-invalid empty-dangling-head nonempty-no-tail single-different-tail multiple-same-tail unaligned-scratch)
+    add_test(NAME controller_ecc_boundary_${ecc_case} COMMAND test_ecc_boundary ${ecc_case})
 endforeach()

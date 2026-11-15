@@ -5932,3 +5932,20 @@ task_heap_evidence.py CAPTURE_DIRECTORY
   Tests: test_task_heap, eight composed RAM/AES heap-* cases, adjacent message
   free counterexample; test_task_heap_link/test_task_heap_evidence. Normal original
   verdicts and data/radio/cache/credit remain unchanged; recovery stays guarded.
+
+Native ECC constructor/completion boundary (AUTH-only, ecc_boundary1)
+ws63_native_ecc_boundary preserves original144B constructor,129B scratch and
+RAM execution. Holds bounded call loans before private work and pop/callback,
+checks native table/queue/state/scratch without reading keys or payloads.
+Not allocator receipts, algorithm results, future sources or recovery proof.
+audit_ecc_boundary.py NAME --elf CANDIDATE_ELF --rom ROM_BACKUP
+  Python3 + bundled RISC-V binutils; pinned archive/ROM and actual ELF inputs.
+  Fresh artifacts/ws63-audio/NAME contains function-only asm,JSON,commands,SHA.
+  No device/flash/reset; debug constant region is excluded from FUNC evidence.
+ecc_boundary_evidence.py CAPTURE_DIRECTORY
+  Read-only strict paired ecc_boundary1/task_heap1 audit and boot rows; JSON
+  stdout/nonzero for missing or failing evidence. Zero loans=NOT_EXERCISED;
+  even observed loans do not establish ECC allocation/free or known answers.
+  No device/flash/reset. Test_ecc_boundary has33 native model scenarios, three
+  AES lifecycle debt models; test_ecc_boundary_evidence tests strict evidence.
+  ABI/scope/current limits: docs/ws63_audio/controller-ecc-boundary.md.

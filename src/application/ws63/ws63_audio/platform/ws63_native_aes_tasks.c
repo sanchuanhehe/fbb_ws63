@@ -3,6 +3,7 @@
 #include "ws63_native_crypto_worker.h"
 #include "ws63_native_crypto_epoch.h"
 #include "ws63_native_task_heap.h"
+#include "ws63_native_ecc_boundary.h"
 #include "soc_osal.h"
 #include <stddef.h>
 #include <string.h>
@@ -76,7 +77,7 @@ static int aes_other_owned_idle(void)
 void __wrap_encrypt_init(void)
 {
     unsigned k=osal_irq_lock();
-    if(osal_in_interrupt() || osal_get_current_tid()<0 || changing || stats.bound || stats.faults || !aes_idle() || !aes_other_owned_idle()) {
+    if(osal_in_interrupt() || osal_get_current_tid()<0 || changing || stats.bound || stats.faults || !aes_idle() || !aes_other_owned_idle() || ws63_native_ecc_lifecycle_ready(1)!=AUDIO_OK) {
         aes_fault();osal_irq_restore(k);return;
     }
     changing=1;aes_bump(&stats.init_calls);osal_irq_restore(k);
@@ -94,7 +95,7 @@ void __wrap_encrypt_init(void)
 static void aes_lifecycle(int deinit)
 {
     unsigned k=osal_irq_lock();
-    if(!aes_owner() || changing || stats.faults || !stats.bound || !aes_idle() || !aes_bindings() || !aes_other_owned_idle()) {
+    if(!aes_owner() || changing || stats.faults || !stats.bound || !aes_idle() || !aes_bindings() || !aes_other_owned_idle() || ws63_native_ecc_lifecycle_ready(0)!=AUDIO_OK) {
         aes_fault();osal_irq_restore(k);return;
     }
     changing=1;osal_irq_restore(k);

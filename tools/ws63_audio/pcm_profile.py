@@ -253,6 +253,10 @@ def campaign_profile(expected,peer_reset=False):
     if (len(task_heap)!=2 or any(type(v) is not int or v not in (0,1) for v in task_heap) or
         len(set(task_heap))!=1 or task_heap[0] and crypto_epochs!=[1,1]):
         raise ValueError('actual RAM/AES kernel-free custody requires paired parent KDF epoch')
+    ecc_boundary=[b.get('crypto_ecc_boundary_version',0) for b in expected.values()]
+    if (len(ecc_boundary)!=2 or any(type(v) is not int or v not in (0,1) for v in ecc_boundary) or
+        len(set(ecc_boundary))!=1 or ecc_boundary[0] and task_heap!=[1,1]):
+        raise ValueError('ECC loan boundary requires paired task heap custody')
     empty_update=[b.get('iob_update_empty_phase_version',0) for b in expected.values()]
     if (len(empty_update)!=2 or any(type(v) is not int or v not in (0,1) for v in empty_update) or
         len(set(empty_update))!=1 or empty_update[0] and (peer_reset or not all(

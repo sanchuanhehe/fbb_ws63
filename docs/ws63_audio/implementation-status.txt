@@ -1,3 +1,15 @@
+2026-11-15 ECC原生借用与快照软件接续（goal ACTIVE，scope16b2不变）
+接续12479ebe：本机ECC独立144B请求/129B scratch，done先pop后callback。AUTH原init_ext
+核对实际表后仅绑定constructor/done借用包装；原RAM start/execute/算法/FIFO/上下文保持。
+父seal/退休/epoch及global reset/deinit检查producing/completing、queue/state/scratch。
+不是ECC真实kernel free、算法或future/旧代次证明，不开放安全回连或移除一次鉴权guard。
+745/746 ASan+UBSan模型、1109工具、3SDK；双ELF5原库/7ROM/12链接见证，默认七项等价。
+writable输入+161B（SRAM81/TCM80），OPEN2864/退休报告112不变，非全机/动态/峰值界。
+当前新候选未实板，先原320B两角色确认绑定/借用，0为NOT_EXERCISED；原12479实板/FAIL/
+TX UNCONFIRMED保留。详controller-ecc-boundary.md与ecc-boundary-software-20261115-r1。
+下一144/129实际kernel/消息/其他来源及代次重用，再安全回连；STOP/补零/发现历史/单向/
+实际更新AUTO/高stereo5ms30ms/完整安全/SLE/第三方/长测及未修订M0～M5不放宽。
+
 2026-11-15 fa126a0e任务真实内核释放实板接续（goal ACTIVE，scope16b2）
 原320B两角色四端各RAM1/AES1真实kernel0，合计4+4与最终任务freed/outer loan相符，
 AES均ISR、RAM均任务，pending/fault0；负面/同址复用仍仅模型，恢复guard保持。

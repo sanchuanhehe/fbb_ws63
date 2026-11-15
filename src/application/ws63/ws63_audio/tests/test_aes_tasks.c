@@ -27,7 +27,9 @@ static unsigned original_inits,original_resets,original_deinits,real_cancels,kic
 static uint8_t input[16],*reuse;
 static uint32_t tag=0x5000001u;
 static long tid=6;
-static audio_result worker=AUDIO_OK;
+static audio_result worker=AUDIO_OK,ecc=AUDIO_OK;
+audio_result ws63_native_ecc_quiescent(void) {return ecc;}
+audio_result ws63_native_ecc_lifecycle_ready(int cold) {(void)cold;return ecc;}
 extern int ws63_test_crypto_parent_alive;
 static unsigned parent_callback,close_epoch_alloc,close_epoch_message;
 static unsigned epoch_owner_messages;
@@ -195,6 +197,7 @@ int main(int argc,char **argv)
     memset(input,0xa5,sizeof(input));
     if(!strcmp(mode,"cold-cancel")) {__wrap_encrypt_cancel_key_deriv_algo_tasks(tag);assert(real_cancels==1);return 0;}
     if(!strcmp(mode,"bad-init")) {bad_init=1;__wrap_encrypt_init();assert(!snapshot().bound);goto failed;}
+    if(!strcmp(mode,"ecc-busy-init")) {ecc=AUDIO_E_BUSY;__wrap_encrypt_init();assert(!original_inits);goto failed;}
     __wrap_encrypt_init();assert(snapshot().bound && ws63_native_aes_tasks_binding_mode()==1);quiet(0);
     if(!strncmp(mode,"heap-",5)) {
         if(!strcmp(mode,"heap-kernel-failure"))heap_fail=1;
@@ -276,6 +279,8 @@ int main(int argc,char **argv)
         else if(!strcmp(mode,"isr-submission")) {irq=1;submit(tag);irq=0;assert(!count);}
         else if(!strcmp(mode,"overlap-init")) {__wrap_encrypt_init();assert(original_inits==1);}
         else if(!strcmp(mode,"busy-reset")) {submit(tag);__wrap_encrypt_reset();assert(!original_resets && !actual_free);}
+        else if(!strcmp(mode,"ecc-busy-reset")) {ecc=AUDIO_E_BUSY;__wrap_encrypt_reset();assert(!original_resets);}
+        else if(!strcmp(mode,"ecc-fault-deinit")) {ecc=AUDIO_E_RESOURCE;__wrap_encrypt_deinit();assert(!original_deinits);}
         else if(!strcmp(mode,"other-worker-reset")) {worker=AUDIO_E_BUSY;__wrap_encrypt_reset();assert(!original_resets);}
         else if(!strcmp(mode,"reentrant-irq") || !strcmp(mode,"callback-reset")) {
             callback_mode=!strcmp(mode,"reentrant-irq")?3u:4u;submit(tag);finish();assert(actual_free==1 && !original_resets);
