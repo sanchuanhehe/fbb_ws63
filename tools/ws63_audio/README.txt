@@ -5961,6 +5961,30 @@ SLE Host crypto reference (read-only extension to audit_service_abi --security)
   call sites nor void mp_var_free return prove algorithm/kernel/recovery.
   Interpretation/evidence: docs/ws63_audio/sle-host-crypto-reference.md.
 
+Host MP ROM / installed ELF / postprocessed BIN reference (2026-11-16)
+  Reuses audit_service_abi.py; requires Python3 stdlib, pinned four SDK archives,
+  bundled RISC-V binutils, the saved ROM and exact candidate ELF. Optional BIN
+  must be the matching postprocessed application image, not a signed package.
+  python3 tools/ws63_audio/audit_service_abi.py FRESH --security \
+    --rom ROM_BACKUP --layout-elf CANDIDATE_ELF [--image-bin APPLICATION_BIN]
+  Writes fresh artifacts/ws63-audio/FRESH:109 function extracts, owners/sections,
+  relocations, commands/hashes, bounded ROM asm, two file-backed ELF veneers,
+  selected linked routes/callers, metadata addresses and host-mp-reference.json.
+  Exact .patch.text.on.flash is allowed only for mp_seckey_patch. All extracts
+  remain unique FUNC/range bounded; ELF veneers beyond the saved ROM are not ROM.
+  Optional BIN validates current Version1 long-patch tables and decodes the
+  configured jump at its original ROM PC. An ELF zero template is not live state.
+  No keys/scratch contents, device I/O, flashing or resets; no algorithm, actual
+  kernel-free receipt, exhaustive caller/future-generation or recovery claim.
+  PYTHONPATH=tools/ws63_audio python3 -m unittest test_audit_service_abi
+  Boundary/negative fixtures cover ROM limits, changed witnesses, sized callers,
+  signed patch jumps, truncation, wrong schemas/targets and malformed tables.
+  Ordinary --events extraction is retained as a separate regression selection.
+  See sle-host-crypto-reference.md for exact commands, input/output hashes and
+  the separately archived, post-RELEASE halt/read/resume diagnostic snapshots.
+  Their all-192-comparator literal mismatch remains FAIL; matching slot51 is
+  narrower readback evidence and does not prove patch execution or crypto.
+
 Wrong-child-key recorded fault boot (2026-11-15; offline only)
 -----------------------------------------------------------
 python3 tools/ws63_audio/secure_pcm_evidence.py artifacts/ws63-audio/RUN/23121301.uart.bin --role 0 --target-role 0 --fault-exit --campaign artifacts/ws63-audio/RUN/campaign.json

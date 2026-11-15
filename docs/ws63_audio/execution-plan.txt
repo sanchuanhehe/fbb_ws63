@@ -1,3 +1,14 @@
+2026-11-16 Host MP工作区及实际补丁映射参考（goal ACTIVE，scope16b2）
+接续2f74ee40：本机ROM请求2368B、派生视图+1472/+2240；free只清base，void不证明kernel
+成功。安装ELF 0x14ce50/58非保存ROM，实际路由为BTOS→osal→LOS，统计前缀0/4B而非DTS
+0/12B。复用ABI工具，双节点各109函数、8ROM/2veneer/7route；9focused/1129工具通过。
+无新C模型/SDK构建/PCM运行/烧录/复位，仅正常RELEASE后非秘密元数据halt/read/resume。
+两板配置slot51/跳转/veneer匹配；全192项literal仍FAIL（尾140项读0x100000，BIN为0），
+含义未知，不归一化为通过。base0/cache2只是空闲快照，非实际free/算法/安全恢复证明。
+证据host-mp-reference-20261116-r1及sle-host-crypto-reference.md；下一Host MP owner/真实
+kernel receipt/旧SMP与代次边界，安全复用guard保持。STOP/补零/实际更新AUTO/发现历史/
+高stereo5ms30ms/安全恢复/SLE/第三方/长测和未修订M0～M5仍未完成，历史FAIL不改。
+
 2026-11-16 6bfbe92b故障源元数据与正常320B两角色实板接续（goal ACTIVE）
 G-key负例两映射394 TX退休/credit闭合、正式RX0，四端真实源跨度/close点完整；新
 T-key元数据未测。033首轮缺记录FAIL、旧785轮NOT_RECORDED保留，不改原判据。

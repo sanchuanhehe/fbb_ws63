@@ -4,8 +4,14 @@ import argparse
 import hashlib
 import json
 import re
+import struct
 import subprocess
+from bisect import bisect_right
 from pathlib import Path
+from audit_timer import ROM_PIN
+from compiled_evidence import Functions,edge
+from firmware_equivalence import allocated_bytes
+from stack_audit import instructions
 from prepare_overlay import COMMON_LIB, COMMON_PIN, HOST_LIB, HOST_PIN, LIB, PIN, ROOT, TOOL
 from provenance import repository_state
 
@@ -104,11 +110,13 @@ SECURITY_BT_FUNCTIONS = (
     'smp_ecdh_public_key_reserv','smp_ecdh_dh_key_reserv',
     'smp_ecdh_global_public_key_calc','smp_ecdh_ecc_calc_check',
     'smp_ecdh_get_global_private_key','smp_ecdh_get_global_public_key',
+    'smp_ecdh_public_key_generate','smp_ecdh_get_dh_key','btos_new','btos_free',
 )
 SECURITY_COMMON = LIFECYCLE_COMMON + (
     'bt_sync_smp_keys_from_global_to_file',
     'fsm_q_buf_read','fsm_inst_free','timer_add_lite','timer_restart_lite',
     'timer_del_lite','timer_del_free_lite','timer_expire_lite','timer_expire_in_sch_lite',
+    'mem_news','mem_frees','mp_seckey_patch',
 )
 # Downstream of the already-owned external SM queue: an encryption request
 # hands an HCI command node to a different FSM. Static evidence only; this
@@ -196,6 +204,172 @@ PARAMETER_CONTROLLER = (
 )
 
 
+HOST_MP_ROM_RANGES={'init':(0x14a158,0x14a188),'free':(0x14a188,0x14a19c),
+    'public_rom':(0x14a20c,0x14a248)}
+HOST_MP_LINKED=('smp_ecdh_public_key_reserv','smp_ecdh_dh_key_reserv',
+    'smp_ecdh_global_public_key_calc','smp_ecdh_ecc_calc_check','gle_sm_dhkey_check',
+    'mem_news','mem_frees','btos_new','btos_free','__wrap_btos_free',
+    'osal_vmalloc','osal_vfree','osal_kfree','__wrap_LOS_MemFree','ws63_native_task_heap_free','mp_seckey_patch')
+
+
+def bounded_rom_slice(data,lo,hi):
+    if type(lo) is not int or type(hi) is not int or not 0x100000<=lo<hi<=0x100000+len(data):
+        raise ValueError('saved ROM range outside the actual dump; ELF veneers are not ROM bytes')
+    return data[lo-0x100000:hi-0x100000]
+
+
+def host_mp_rom_contract(parts):
+    code={name:{a:(op,arg) for a,op,arg in instructions(parts[name])} for name in HOST_MP_ROM_RANGES}
+    for name,(lo,hi) in HOST_MP_ROM_RANGES.items():
+        if not code[name] or min(code[name])!=lo or max(code[name])>=hi:raise ValueError('wrong ROM function range')
+    def i(name,a,op,arg):return code[name].get(a)==(op,arg)
+    checks=dict(
+        allocates2368=i('init',0x14a15a,'lui','s0,0x1') and i('init',0x14a15c,'addi','a0,s0,-1728'),
+        uses_installed_alloc_veneer=i('init',0x14a160,'jal','ra,0x14ce58'),
+        publishes_base=i('init',0x14a164,'l.li','a5,0x182880') and i('init',0x14a16a,'sw','a0,0(a5)'),
+        projection_offset1472=i('init',0x14a170,'addi','a5,a0,1472') and i('init',0x14a174,'l.li','a4,0x182884') and i('init',0x14a17a,'sw','a5,0(a4)'),
+        affine_offset2240=i('init',0x14a16c,'addi','s0,s0,-1856') and i('init',0x14a17c,'add','a0,a0,s0') and i('init',0x14a17e,'l.li','a5,0x18287c') and i('init',0x14a184,'sw','a0,0(a5)'),
+        free_uses_base_and_installed_veneer=i('free',0x14a18a,'l.li','s0,0x182880') and i('free',0x14a190,'lw','a0,0(s0)') and i('free',0x14a192,'jal','ra,0x14ce50'),
+        clears_base_after_void_free=i('free',0x14a196,'sw','zero,0(s0)') and i('free',0x14a19a,'popret','{ra,s0},16'),
+        rom_public_helper_calls_rom_init=i('public_rom',0x14a218,'jal','ra,0x14a158') and i('public_rom',0x14a22a,'j','0x14a188'))
+    if not all(checks.values()):raise ValueError('Host MP ROM witnesses changed: '+repr(checks))
+    return checks
+
+
+def indexed_callers(f,targets):
+    """One instruction pass; only sized T/t ranges, never data/zero-size aliases.
+
+    Direct ELF calls are references, not a proof of absence of ROM or indirect
+    callers. Avoid scanning the entire instruction list for every function.
+    """
+    groups={}
+    for start,size,name in f.symbols:
+        if size:groups.setdefault(start,[]).append((size,name))
+    starts=sorted(groups);out=[]
+    pattern=re.compile(r'<('+ '|'.join(map(re.escape,sorted(targets))) +r')>$')
+    for at,op,arg in f.insns:
+        if op not in ('jal','jal16','j','j16','call','tail'):continue
+        match=pattern.search(arg)
+        if not match:continue
+        ix=bisect_right(starts,at)-1
+        owners=[name for size,name in groups[starts[ix]] if at<starts[ix]+size] if ix>=0 else []
+        if not owners:continue # executable padding/data is not a proved caller
+        out.append(dict(address=at,target=match[1],caller_candidates=owners,boundary='sized ELF FUNC'))
+    return out
+
+
+def decode_patch_jump(original,words):
+    """SDK Version1 AUIPC x6 / JALR x0,x6 sequence, at the original PC."""
+    if type(original) is not int or not 0<=original<2**32 or original&1 or len(words)!=2:
+        raise ValueError('aligned original PC and two patch words required')
+    a,b=words
+    if any(type(v) is not int or not 0<=v<2**32 for v in words) or a&0xfff!=0x317 or b&0xfffff!=0x30067:
+        raise ValueError('unsupported patch jump encoding')
+    upper=a&0xfffff000;upper=upper if upper<2**31 else upper-2**32
+    lower=b>>20;lower=lower if lower<0x800 else lower-0x1000
+    return (original+upper+lower)&0xfffffffe
+
+
+def host_mp_image_patch(data,cfg,symbols):
+    """Postprocessed BIN patch tables; an ELF zero template is not live state."""
+    values={}
+    for line in cfg.splitlines():
+        if '=' in line and not line.lstrip().startswith('#'):
+            k,v=line.split('=',1);values[k.strip()]=v.strip()
+    required={'Device_Code_Version':'Version1','Patch_Cpu_Core':'APPLICATION','Table_Max_Size':'8','Table_Reg_Size':'8','TABLE_REG_CONUT':'194'}
+    if any(values.get(k)!=v for k,v in required.items()):raise ValueError('current WS63 Version1 long-patch table required')
+    base=int(values['Patch_TBL_Run_Address'],16);offset=int(values['Patch_TBL_Address'],16)-int(values['Patch_File_Address'],16)
+    if (base!=symbols['patch_remap']['address'] or symbols['patch_remap']['size']!=194*8 or
+        symbols['patch_cmp']['address']!=base+194*8 or symbols['patch_cmp']['size']!=197*4):
+        raise ValueError('ELF patch table identities/layout changed')
+    def read(off,n):
+        if off<0 or n<=0 or off+n>len(data):raise ValueError('patch bytes outside application BIN')
+        return data[off:off+n]
+    table=struct.unpack('<197I',read(offset+194*8,197*4))
+    if table[0]!=0 or table[1]!=base or not 0<table[2]<=192 or any(table[3+table[2]:]):
+        raise ValueError('malformed comparator header/count/padding')
+    active=table[3:3+table[2]]
+    if any(not v&1 for v in active) or len({v&~1 for v in active})!=len(active):raise ValueError('disabled/duplicate patch comparison')
+    for name in ('mp_var_init','mp_var_free'):
+        if any(v&~1==symbols[name]['address'] for v in active):raise ValueError('Host MP allocator functions patched: re-audit ROM path')
+    matches=[i for i,v in enumerate(active) if v&~1==symbols['mp_seckey']['address']]
+    if len(matches)!=1:raise ValueError('configured secret-key patch missing/ambiguous in application BIN')
+    slot=matches[0];encoded=read(offset+16+slot*8,8);words=struct.unpack('<2I',encoded)
+    target=decode_patch_jump(active[slot]&~1,words)
+    if target!=symbols['mp_seckey_patch']['address']:raise ValueError('BIN secret-key patch target differs from exact ELF symbol')
+    return dict(scope='configured postprocessed application BIN mapping, not execution or live FPB proof',
+        slot=slot,comparator_word=active[slot],original_address=active[slot]&~1,target_address=target,
+        comparator_register_address=0xe0000010+4*slot,remap_address=base+16+slot*8,encoded_words=list(words),
+        remap_base=base,expected_comparator_words=list(table[3:195]),expected_control_low5=7,
+        allocator_init_free_patched=False,live_readback_proved=False,algorithm_proved=False)
+
+
+def host_mp_reference(out,rom,elf,run,image=None):
+    data=rom.read_bytes()
+    if hashlib.sha256(data).hexdigest()!=ROM_PIN:raise ValueError('pinned saved ROM required')
+    elf_data=elf.read_bytes();nm=run('nm','-n','-S',elf).decode();asm=run('objdump','-d',elf).decode()
+    (out/'host-mp.symbols.txt').write_text(nm);f=Functions(asm,nm);parts={}
+    for name,(lo,hi) in HOST_MP_ROM_RANGES.items():
+        bounded_rom_slice(data,lo,hi)
+        text=run('objdump','-D','-b','binary','-m','riscv:rv32','--adjust-vma=0x100000',
+            f'--start-address={lo}',f'--stop-address={hi}',rom).decode();parts[name]=text
+        p=out/('host-mp-'+name+'.rom.asm');p.write_text(text)
+    checks=host_mp_rom_contract(parts)
+    symbols={}
+    for line in nm.splitlines():
+        q=line.split()
+        if len(q) in (3,4):symbols[q[-1]]=dict(address=int(q[0],16),size=int(q[1],16) if len(q)==4 else None,kind=q[-2])
+    for name,address in (('s_pubkey_mpint_par',0x182880),('s_pubkey_proj_par',0x182884),('s_pubkey_affine_par',0x18287c)):
+        if symbols.get(name,{}).get('address')!=address:raise ValueError('MP metadata symbol changed')
+    veneer_checks={}
+    for name,address,target in (('free',0x14ce50,'mem_frees'),('new',0x14ce58,'mem_news')):
+        if symbols.get('__wrap_mem_'+('frees' if name=='free' else 'news'),{}).get('address')!=address:
+            raise ValueError('installed allocator veneer identity changed')
+        raw=allocated_bytes(elf_data,address,4);p=out/('host-mp-'+name+'.veneer.bin');p.write_bytes(raw)
+        text=run('objdump','-D','-b','binary','-m','riscv:rv32',f'--adjust-vma={address}',p).decode()
+        p=out/('host-mp-'+name+'.veneer.asm');p.write_text(text)
+        body=instructions(text);target_address=symbols[target]['address']
+        ok=len(body)==1 and body[0][0]==address and body[0][1] in ('j','j16') and int(body[0][2],16)==target_address
+        if not ok:raise ValueError('installed MP allocator veneer no longer jumps to exact linked target')
+        veneer_checks[name]=True
+    linked={}
+    for name in HOST_MP_LINKED:
+        body=f.code(name);(out/('host-mp-'+name+'.linked.json')).write_text(json.dumps(body,indent=2)+'\n');linked[name]=body
+    route_checks=dict(
+        public_reserve_calls_mp=all(edge(linked['smp_ecdh_public_key_reserv'],n) for n in ('mp_var_init','mp_seckey','mp_pubkey','mp_var_free')),
+        dh_reserve_calls_mp=all(edge(linked['smp_ecdh_dh_key_reserv'],n) for n in ('mp_var_init','mp_dhkey','mp_var_free')),
+        sle_dh_uses_shared_host=edge(linked['gle_sm_dhkey_check'],'smp_ecdh_dh_key_reserv'),
+        alloc_uses_btos=edge(linked['mem_news'],'btos_new') and edge(linked['btos_new'],'osal_vmalloc') and edge(linked['osal_vmalloc'],'LOS_MemAlloc'),
+        free_uses_owned_btos=edge(linked['mem_frees'],'__wrap_btos_free') and edge(linked['__wrap_btos_free'],'btos_free'),
+        btos_reaches_kernel=edge(linked['btos_free'],'osal_vfree') and edge(linked['osal_vfree'],'osal_kfree') and
+            edge(linked['osal_kfree'],'__wrap_LOS_MemFree'),
+        unclaimed_free_preserves_kernel_route=edge(linked['__wrap_LOS_MemFree'],'ws63_native_task_heap_free') and edge(linked['ws63_native_task_heap_free'],'LOS_MemFree'))
+    if not all(route_checks.values()):raise ValueError('linked Host MP memory route changed: '+repr(route_checks))
+    callers=indexed_callers(f,{'mp_var_init','mp_var_free','smp_ecdh_public_key_reserv','smp_ecdh_dh_key_reserv',
+        'smp_ecdh_global_public_key_calc','smp_ecdh_ecc_calc_check','mp_seckey_patch'})
+    metadata={k:symbols[k] for k in ('s_pubkey_mpint_par','s_pubkey_proj_par','s_pubkey_affine_par',
+        'g_ecdh_ecc_calc_state','g_bth_global_heap_statistic_enable')}
+    image_patch=None
+    if image:
+        cfg=ROOT/'src/build/config/target_config/ws63/patch_config/ws63-liteos-app.cfg'
+        image_patch=host_mp_image_patch(image.read_bytes(),cfg.read_text(),symbols)
+        image_patch.update(image_path=str(image),image_sha256=hashlib.sha256(image.read_bytes()).hexdigest(),
+            config_path=str(cfg),config_sha256=hashlib.sha256(cfg.read_bytes()).hexdigest(),
+            generator_sha256=hashlib.sha256((ROOT/'src/build/script/patch/patch_riscv.py').read_bytes()).hexdigest(),
+            runtime_init_source_sha256=hashlib.sha256((ROOT/'src/application/ws63/ws63_liteos_application/main.c').read_bytes()).hexdigest(),
+            patch_driver_source_sha256=hashlib.sha256((ROOT/'src/drivers/chips/ws63/arch/riscv/riscv31/flash_patch.c').read_bytes()).hexdigest(),
+            elf_cmp_template_zero=not any(allocated_bytes(elf_data,symbols['patch_cmp']['address'],symbols['patch_cmp']['size'])))
+        (out/'host-mp-patch.cfg').write_bytes(cfg.read_bytes())
+    result=dict(scope='pinned ROM scratch layout, exact installed ELF veneers and selected memory routes; no keys/device access, kernel-free receipt or full caller/future-generation proof',
+        rom=dict(path=str(rom),sha256=ROM_PIN,ranges=HOST_MP_ROM_RANGES),elf=dict(path=str(elf),sha256=hashlib.sha256(elf_data).hexdigest()),
+        scratch_request_bytes=2368,view_offsets=dict(proj=1472,affine=2240),rom_checks=checks,veneer_checks=veneer_checks,
+        linked_checks=route_checks,symbol_metadata=metadata,elf_direct_callers=callers,image_patch_reference=image_patch,
+        indirect_and_rom_callers_exhaustive=False,rom_public_helper_bypasses_elf_mp_wrapping=True,
+        outputs={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in out.iterdir() if p.name.startswith('host-mp')},
+        actual_kernel_free_proved=False,private_or_live_scratch_read=False,secure_recovery_proved=False,hardware_execution=False,full_acceptance=False)
+    (out/'host-mp-reference.json').write_text(json.dumps(result,indent=2)+'\n');return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('name', help='fresh artifacts/ws63-audio directory')
@@ -206,7 +380,12 @@ def main():
     selection.add_argument('--security', action='store_true', help='audit pairing/authentication/encryption notifications and IOB crypto consumers; no key or device access')
     selection.add_argument('--security-hci', action='store_true', help='audit downstream encryption HCI command/event lifetimes; static only, no key/device access or secure recovery claim')
     selection.add_argument('--parameters', action='store_true', help='audit parent interval request/completion ownership and EM capacity selection; no device access')
+    parser.add_argument('--rom',type=Path,help='security only: pinned saved ROM for Host MP scratch functions; requires --layout-elf')
+    parser.add_argument('--layout-elf',type=Path,help='security only: exact candidate allocator veneers and memory routes; requires --rom')
+    parser.add_argument('--image-bin',type=Path,help='optional postprocessed application BIN: identify Host MP hardware-patch configuration, not runtime execution')
     args = parser.parse_args()
+    if bool(args.rom)!=bool(args.layout_elf) or (args.rom and not args.security) or (args.image_bin and not args.rom):
+        parser.error('Host MP reference requires --security, --rom and --layout-elf together')
     need_common = args.lifecycle or args.reconnect or args.security or args.security_hci or args.parameters
     need_controller = args.reconnect or args.security or args.security_hci or args.parameters
     if Path(args.name).name != args.name or args.name in ('.', '..'):
@@ -260,11 +439,17 @@ def main():
                     # identify which case a message number actually selects.
                     (out/(obj.name+'.relocations.txt')).write_bytes(run('objdump', '-r', obj))
             table = run('objdump', '-t', obj).decode()
-            if not any(line.startswith('00000000') and '.text.'+function in line and line.endswith(' '+function) for line in table.splitlines()):
+            section='.patch.text.on.flash' if function=='mp_seckey_patch' else '.text.'+function
+            definitions=[line.split() for line in table.splitlines() if line.endswith(' '+function) and ' F ' in line]
+            if (len(definitions)!=1 or definitions[0][0]!='00000000' or definitions[0][-3]!=section or
+                int(definitions[0][-2],16)<=0):
                 raise RuntimeError('Function section/offset changed: '+function)
+            size=int(definitions[0][-2],16)
             evidence = out/(function+'.asm')
-            evidence.write_bytes(run('objdump', '-dr', '-j', '.text.'+function, obj))
-            records[function] = {'library':str(library), 'object':obj.name, 'sha256':hashlib.sha256(evidence.read_bytes()).hexdigest()}
+            evidence.write_bytes(run('objdump', '-dr', '-j', section,'--start-address=0',f'--stop-address={size}', obj))
+            records[function] = {'library':str(library), 'object':obj.name,'section':section,'size':size,
+                'sha256':hashlib.sha256(evidence.read_bytes()).hexdigest()}
+    mp_reference=host_mp_reference(out,args.rom,args.layout_elf,run,args.image_bin) if args.rom else None
     (out/'manifest.json').write_text(json.dumps({
         'repository':repository_state(), 'host_sha256':HOST_PIN, 'functions':records,
         'driver_sha256':hashlib.sha256((out/'driver.py').read_bytes()).hexdigest(),
@@ -273,6 +458,7 @@ def main():
         'common_library':{'path':str(COMMON_LIB),'sha256':COMMON_PIN} if need_common else None,
         'controller_library':{'path':str(LIB),'sha256':PIN} if need_controller else None,
         'bt_host_library':{'path':str(BT_HOST_LIB),'sha256':BT_HOST_PIN} if args.security else None,
+        'host_mp_reference':mp_reference,
         'objects':{f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in out.glob('*.obj')},
         'relocations':{f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in out.glob('*.relocations.txt')},
         'scope':'static original native ABI evidence only; no service discovery or method/event RF pass',
