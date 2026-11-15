@@ -1,8 +1,72 @@
 import unittest
 import json
+import hashlib
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from secure_pcm_evidence import wrong_key_observation, wrong_key_fault_exit_observation,child_install_observation,campaign_child_epoch
+from secure_pcm_evidence import campaign_fault_epoch
+
+
+class FaultBootSelection(unittest.TestCase):
+    def fixture(self,d):
+        build=d/'build';build.mkdir();image=build/'ws63-audio-sign.bin';image.write_bytes(b'synthetic-no-firmware')
+        sha=hashlib.sha256(image.read_bytes()).hexdigest()
+        declaration=dict(control_node=1,pcm_secure_experiment=True,pcm_wrong_key_role=0,
+            files={'ws63-audio-sign.bin':{'sha256':sha}})
+        (build/'manifest.json').write_text(json.dumps(declaration))
+        uart=d/'23121301.uart.bin';campaign=d/'campaign.json'
+        boot=b'[AUDIOPCM] BOOT test node=1\n[AUDIOCTRL] BOOT ws63-audio-control-node-1 scope=test\n'
+        old=b'[AUDIOCTRL] FAIL stale-before-reset\n'
+        actual=boot+b'[AUDIOCTRL] FAIL where=fixture code=0x1 stage=8\n'
+        uart.write_bytes(old+actual)
+        expected=dict(node=1,pcm_session_audit=True,build=str(build),pcm_secure_experiment=True,
+            pcm_wrong_key_role=0,image_sha256=sha)
+        campaign.write_text(json.dumps(dict(expected_boards={'23121301':expected},reset_offsets={'23121301':len(old)})))
+        return uart,campaign,build,actual
+
+    def test_explicit_fault_boot_keeps_fail_and_ignores_only_proven_old_prefix(self):
+        with TemporaryDirectory() as tmp:
+            uart,campaign,_,actual=self.fixture(Path(tmp));data,meta=campaign_fault_epoch(uart,campaign,0,0)
+            self.assertEqual(data,actual);self.assertTrue(meta['has_failure_or_exception'])
+            self.assertTrue(meta['reset_window_exception_absent']);self.assertEqual(meta['target_role'],0)
+            with self.assertRaises(ValueError):campaign_child_epoch(uart,campaign,0)
+
+    def test_exception_before_or_after_boot_remains_a_failure(self):
+        for marker in (b'APP|exception:',b'SP error!'):
+            for before in (True,False):
+                with TemporaryDirectory() as tmp:
+                    uart,campaign,_,actual=self.fixture(Path(tmp));q=json.loads(campaign.read_text())
+                    offset=q['reset_offsets']['23121301'];old=uart.read_bytes()[:offset]
+                    uart.write_bytes(old+(marker+b'\n'+actual if before else actual+marker+b'\n'))
+                    _,meta=campaign_fault_epoch(uart,campaign,0,0)
+                    self.assertFalse(meta['reset_window_exception_absent'])
+
+    def test_wrong_target_nonsecure_or_untyped_capture_rejected(self):
+        with TemporaryDirectory() as tmp:
+            uart,campaign,_,_=self.fixture(Path(tmp));original=json.loads(campaign.read_text())
+            for key,value in (('pcm_wrong_key_role',1),('pcm_wrong_key_role',True),('pcm_secure_experiment',False)):
+                q=json.loads(json.dumps(original));q['expected_boards']['23121301'][key]=value;campaign.write_text(json.dumps(q))
+                with self.assertRaises(ValueError):campaign_fault_epoch(uart,campaign,0,0)
+            campaign.write_text(json.dumps(original))
+            for target in (True,2,None):
+                with self.assertRaises(ValueError):campaign_fault_epoch(uart,campaign,0,target)
+
+    def test_mismatched_or_changed_build_image_rejected(self):
+        with TemporaryDirectory() as tmp:
+            uart,campaign,build,_=self.fixture(Path(tmp));manifest=build/'manifest.json';q=json.loads(manifest.read_text())
+            for key,value in (('pcm_wrong_key_role',1),('control_node',2),('pcm_secure_experiment',False)):
+                bad=dict(q,**{key:value});manifest.write_text(json.dumps(bad))
+                with self.assertRaises(ValueError):campaign_fault_epoch(uart,campaign,0,0)
+            manifest.write_text(json.dumps(q));(build/'ws63-audio-sign.bin').write_bytes(b'changed')
+            with self.assertRaises(ValueError):campaign_fault_epoch(uart,campaign,0,0)
+
+    def test_new_ambiguous_boot_and_unrecorded_reset_rejected(self):
+        with TemporaryDirectory() as tmp:
+            uart,campaign,_,actual=self.fixture(Path(tmp));uart.write_bytes(uart.read_bytes()+actual)
+            with self.assertRaises(ValueError):campaign_fault_epoch(uart,campaign,0,0)
+            uart.write_bytes(actual);q=json.loads(campaign.read_text());q['reset_offsets']['23121301']=True
+            campaign.write_text(json.dumps(q))
+            with self.assertRaises(ValueError):campaign_fault_epoch(uart,campaign,0,0)
 
 
 def child_trace(role):

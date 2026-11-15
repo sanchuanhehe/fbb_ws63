@@ -3071,7 +3071,9 @@ one PCM/control boot, matching node/role and no failure/exception in reset windo
 never picks the last of several boots. JSON includes raw/campaign/selected SHA256
 and offsets. Keep full UART and earlier observer/control results; write a separate
 output for the selected observation. Without --campaign the complete input must
-satisfy uniqueness. Wrong-key modes do not accept this option. MATERIAL_READY
+satisfy uniqueness. Explicit wrong-key --fault-exit accepts this option only
+with verified matching encrypted fault-build/capture declarations; normal
+wrong-key mode still rejects it. MATERIAL_READY
 precedes AUTH_CONFIRMED in audio_control.c stage11; tests enforce that source
 order. This correction does not waive any PCM/security/M0-M5 acceptance gate.
 
@@ -5958,3 +5960,18 @@ SLE Host crypto reference (read-only extension to audit_service_abi --security)
   Controller144/129 zero counts do not measure SLE Host ECDH. Neither static
   call sites nor void mp_var_free return prove algorithm/kernel/recovery.
   Interpretation/evidence: docs/ws63_audio/sle-host-crypto-reference.md.
+
+Wrong-child-key recorded fault boot (2026-11-15; offline only)
+-----------------------------------------------------------
+python3 tools/ws63_audio/secure_pcm_evidence.py artifacts/ws63-audio/RUN/23121301.uart.bin --role 0 --target-role 0 --fault-exit --campaign artifacts/ws63-audio/RUN/campaign.json
+Role0/1 means actual G/T; target-role selects the existing one-bit child-key
+fixture, not the serial. Requires the declared signed build and all manifest
+files to match SHA, typed secure/target/node declarations, recorded reset and
+one unique PCM/control boot. Keeps FAIL visible. Exceptions anywhere after
+the reset, including before BOOT, fail the separate selection check. The
+existing fault-exit-v1, normal-exit and successful-child predicates are unchanged.
+No flash, reset, device access or original-result rewriting. This selects
+evidence; it does not prove that PCM reached the wrong-key data path. Missing
+actual TX/RX rejection remains a failed/unexercised data-negative observation.
+Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_secure_pcm_evidence
+Inputs/outputs and limits: docs/ws63_audio/secure-pcm-entry.txt, 2026-11-15 entry.

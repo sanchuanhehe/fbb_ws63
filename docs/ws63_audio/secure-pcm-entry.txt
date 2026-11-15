@@ -660,3 +660,24 @@ artifacts/ws63-audio/fault-retirement-hardware-evidence-20261103-r1。
 新鉴权代次及自动重连。已有审计security-abi.txt明确指出共享FSM不能全局销毁，
 link_release的timer_del_lite返回参数所有权及已排队timer_rtx须继续独立验证；
 不得把adapter/private-copy退休升级为整个SM退休。M0～M5其余门槛不变。
+
+2026-11-15 错误child key负例的记录复位选择（软件里程碑，未运行新实板）
+接续7b27fa35：SLE Host mp_*与Controller144/129 ECC队列不同，不为填计数制造原生请求。
+当前四个gkey/tkey×node1/node2候选均由7b27fa35组件源码构建成功；只对选中G/T的child
+安装密钥翻一位，parent原鉴权、PCM320B/10ms、缓存/r1/2ms/credit/无线参数均保持。
+构建记录artifacts/ws63-audio/security-fault-builds-20261115-r1/receipt.json；此时为构建结果，
+不是拒收、故障退休、MIC位解释、重放或恢复验收。
+
+现有campaign_child_epoch拒绝FAIL，不能拿它选择预期失败负例。为显式--fault-exit增加
+wrong-child-key-fault-reset-v1选择：核对build实际SHA、secure/target/node/image、录得的
+reset边界及唯一BOOT；保留FAIL，reset以后即使BOOT以前发生异常也拒绝。正常child和
+原fault-exit-v1判据保持不变，原始control-result不重写。输入命令见工具README。
+新增5个测试覆盖陈旧前缀、唯一boot、target/node/secure不符、bool冒充、image篡改及
+BOOT前后异常；focused17/17、全工具1114/1114通过，日志/tmp/ws63-security-fault-tools-
+focused-r1.log和/tmp/ws63-security-fault-tools-r1.log（随本里程碑封存artifacts）。无C修改，
+未将工具通过写成硬件通过。后续先G301/T305一轮，检查真实TX/RX及安全退休，再决定
+角色交换；若ready-gate已在媒体前拒绝，只算该控制路径，数据负例保持未执行/失败。
+
+安全恢复guard与一次鉴权限制不解除：Host scratch内部、future来源/旧SMP/原生代次重用
+未全部证明。继续原安全/恢复、STOP/逐帧补零/发现历史/实际无线更新AUTO/高配置低时延/
+普通SLE/第三方/长测与未修订M0～M5；当前goal ACTIVE，不以该支线代替工程交付。

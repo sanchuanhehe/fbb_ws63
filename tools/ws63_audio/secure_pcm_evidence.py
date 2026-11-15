@@ -168,23 +168,52 @@ def campaign_child_epoch(uart,campaign,role):
     return data,provenance
 
 
+def campaign_fault_epoch(uart,campaign,role,target_role):
+    """Explicit wrong-child-key fault boot; FAIL stays visible, exceptions fail.
+
+    Select only the recorded reset/unique boot. This does not reinterpret the
+    existing normal or fault-exit predicates, nor accept a generic failed run.
+    """
+    from verify_evidence import verify
+    if type(target_role) is not int or target_role not in (0,1):raise ValueError('target must be G0/T1')
+    data,provenance=campaign_boot_epoch(uart,campaign,role)
+    metadata=json.loads(Path(campaign).read_text());expected=metadata['expected_boards'][provenance['serial']]
+    build=Path(expected['build']);manifest=build/'manifest.json';m=json.loads(manifest.read_text())
+    if (not verify(manifest,'build')['pass'] or type(m.get('control_node')) is not int or m['control_node']!=role+1 or
+        any(type(q.get('pcm_wrong_key_role')) is not int or q['pcm_wrong_key_role']!=target_role or
+            q.get('pcm_secure_experiment') is not True for q in (expected,m)) or
+        expected.get('image_sha256')!=m['files']['ws63-audio-sign.bin']['sha256']):
+        raise ValueError('verified matching wrong-child-key build and capture required')
+    reset=Path(uart).read_bytes()[provenance['reset_offset']:]
+    provenance.update(selection_contract='wrong-child-key-fault-reset-v1',target_role=target_role,
+        build_manifest_sha256=hashlib.sha256(manifest.read_bytes()).hexdigest(),
+        reset_window_exception_absent=not any(t in reset for t in (b'APP|exception:',b'SP error!')))
+    return data,provenance
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('uart',type=Path)
     p.add_argument('--fault-exit',action='store_true',help='separate strict fault retirement contract; keeps normal-exit verdict')
     p.add_argument('--child-install',action='store_true',help='normal child installation/guard/retirement observation only')
-    p.add_argument('--campaign',type=Path,help='child-install only: select unique boot using sibling campaign.json reset offset')
+    p.add_argument('--campaign',type=Path,help='child-install or explicit wrong-key fault-exit: verify build and recorded reset/unique boot')
     p.add_argument('--role',type=int,choices=(0,1),required=True)
     p.add_argument('--target-role',type=int,choices=(0,1));a=p.parse_args()
     if a.child_install and (a.fault_exit or a.target_role is not None):p.error('child-install excludes wrong-key options')
     if not a.child_install and a.target_role is None:p.error('wrong-key observation requires --target-role')
-    if a.campaign and not a.child_install:p.error('campaign selection requires child-install')
+    if a.campaign and not (a.child_install or a.fault_exit):p.error('campaign selection requires child-install or explicit fault-exit')
     provenance=None
     try:
-        if a.campaign:data,provenance=campaign_child_epoch(a.uart,a.campaign,a.role)
+        if a.campaign:
+            data,provenance=(campaign_child_epoch(a.uart,a.campaign,a.role) if a.child_install else
+                campaign_fault_epoch(a.uart,a.campaign,a.role,a.target_role))
         else:data=a.uart.read_bytes()
     except (OSError,ValueError) as error:p.error(str(error))
     result=child_install_observation(data,a.role) if a.child_install else (wrong_key_fault_exit_observation if a.fault_exit else wrong_key_observation)(data,a.role,a.target_role)
-    if provenance:result['selection']=provenance
+    if provenance:
+        result['selection']=provenance
+        if a.fault_exit:
+            result['selection_checks']={'reset_window_exception_absent':provenance['reset_window_exception_absent']}
+            result['observation_pass'] &= all(result['selection_checks'].values())
     print(json.dumps(result,indent=2));return 0 if result['observation_pass'] else 1
 
 
