@@ -67,7 +67,7 @@ PCM队列、credit或业务头。
 - 所选OPEN2864B、报告112B及AES submit64B不变；RAM begin64、epoch bind/admit32、
   close/retire48、current/callback16B入口。不能机械叠加所有函数，也不是ROM/IRQ/内核峰值上界。
 
-软件提交时本候选尚未实板。049aa的1186正式=消费、19尾帧、15补零/14native错/4拒绝及
+软件提交时尚未实板，后续实测见下节。049aa的1186正式=消费、19尾帧、15补零/14native错/4拒绝及
 原总FAIL/TX UNCONFIRMED保留为旧来源，不挪作本候选结果。
 
 ## 证据与重现
@@ -98,3 +98,57 @@ STOP/补零逐帧、发现历史/单向、真实无线更新/AUTO、高48k24ster
 0bec文档曾把“冷报告TCM”和“初始化stats SRAM”写反。旧message模块实际：.data.stats88
 在.data_tcm；audio_control .bss.cm88在SRAM；metadata320+mode2+报告88共SRAM410，TCM88，
 总selected writable **498B未变**。本轮按map纠正文字并保留本说明，不更改旧输入段和原始数据。
+
+
+## 8c5d8af4 两角色实板接续
+
+源码/观察器 `8c5d8af452b0e4f3a4cb2a5a5dbd0371621da892`，同一r2候选依次G301/T305、
+G305/T301，新鲜烧录/nRESET、正常配对与原320B/10ms加密配置；45s是观察窗。
+
+| 角色／板 | 匹配父KDF admitted=callbacks | bind/close/retire | 正式RX=实际消费 | 补零 | native RX错误 | STOP尾帧DRAIN |
+|---|---:|---|---:|---:|---:|---:|
+| G301 | 1 | 1/1/1 | 298 | 0 | 1 | 6 |
+| T305 | 1 | 1/1/1 | 299 | 1 | 1 | 3 |
+| G305 | 1 | 1/1/1 | 302 | 0 | 0 | 7 |
+| T301 | 1 | 1/1/1 | 300 | 0 | 0 | 4 |
+
+四端均parent generation1/acb0、Host owner15、phase3、fault/unscoped/foreign/denied/
+callback_blocked0。这证明**四个真实匹配父KDF的普通代次生命周期**，不证明关闭后请求
+已在硬件拒绝；后者及私有期/活动期取消、旧回调、rebind仍仅模型或未执行。
+
+**不要扩大unscoped0的含义。** 它只统计pre-arm的精确父KDF，其他callback原样保留、
+不归属本父代次。RAM/AES各观察4个普通任务，但本轮每端父KDF只有1个，未逐任务记录kind，
+不能称RAM和AES两分支均已硬件验证本代次保护，更不能称所有加密任务/生产者已有generation。
+
+- 消息层28 enrolled/framework_free/真实内核free，pending/fault0；HCI节点302实际free。
+  RAM/AES各4个普通task完成／dts_free返回，worker4个实际删除/free；**前两者仍缺任务级
+  LOS_MemFree结果关联**，不能把其freed字段写成8次已核实内核释放成功。
+- 正式**1199=消费1199**，内容错误/重复/ISR回调0；20个尾帧全部DRAIN，无尾帧取消/过期。
+  仍**1补零、2原生错误**，原总FAIL两轮、七项False均保留；TX1210全UNCONFIRMED。
+  原生位未核实，不称CRC/MIC/flush；补零和计数差未逐SDU结案，不称空口丢包。
+- offered=freed1208、copied=copy_retired1203、paused blocked5；service1203=stopped4+
+  pushed1199；TX减native入队2仅为计数差。公开池/borrow0、credit2，native FREE2，最终
+  native/TXPD/buffer/associated/实际queued0，正常终止计数与ACK记录保留。
+- 每端源first→last/first→closed：G3012989665/2999767µs、T3053030030/3048214µs、
+  G3052989784/2999525µs、T3013049629/3058516µs；约3s，不是45s持续源运行。
+- 有限Host水位T305 **3812/8192**，另外三端3432/8192，全部overflow0。T305在phase2
+  （AUDIO_ENABLE/OPEN）完成后首次记录3812，之前phase0为1880、phase1完成3076；
+  父鉴权已先于phase0完成。本轮静态OPEN2864、AES submit64及报告112未变，不能把单轮
+  增量直接归因KDF门禁、某函数自身帧或IRQ；实际指令/上下文峰值尚未定位。保留原波动证据，
+  仍满足当前8KiB/≤7KiB工程门槛，不是所有安全/异常/ISR路径的上界。
+- verified0、未校准E2E/外部LA、未执行≥99.9%长测/完整安全/SLE/第三方或高stereo/AUTO。
+  少量错误较旧轮下降不构成调度、无线或本改动的因果证明；没有交替AB或统计保证。
+
+原始捕获 `control-crypto-epoch-pcm-g{301,305}-20261115-r1/`，含原总结果、UART及每项独立
+观察；`crypto-epoch-hardware-20261115-r1/summary.json`保存全部端点/源时长/失败/边界。
+硬件index116项，SHA-256 `0d784959c3b295fe0ec0c584af994ce38d14a6640333f202b759ac8152c74ba2`，
+追加资源/时延未校准/阶段水位复核单独index，不改原软件4270SHA和旧FAIL。固件SHA同上。
+资源附录11项index SHA-256 `7e2ef5c7151b7f6c6bdfc2eb83854c8003dc8e6f6cc614f64a37d38b527ac9e2`；
+阶段水位7项index SHA-256 `bcb6d06267ed3aa1385919ca817bd6eb19f10de38d0e2e818dad0871c1f044af`。
+后者独立解析每个已选boot的所有HOST_STACK_PHASE，校验字段/单调水位/阶段及原UART
+SHA，保留首个达到最大水位的记录；不把有限最大值当全路径上界或具体指令的归因。
+
+下一优先补RAM/AES任务真正内核释放及失败保留，再继续其他Host/Controller入口、旧消息/
+引擎/ECC及代次重用屏障，之后才开放安全回连。STOP/补零逐帧、发现历史/单向、真实无线
+更新/AUTO、高stereo5ms双向加密/校准30ms、完整安全/恢复/SLE/第三方、长测与全部未修订
+M0～M5仍未完成，不以物理reset当软件恢复、不以本scope退休宣称完整generation隔离。

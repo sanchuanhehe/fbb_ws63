@@ -91,3 +91,8 @@ version1不变，不混入AES计数。详controller-aes-boundary.md末节；仅�
 保存generation并在发布/回调检查，父已退出后关闭精确KDF入口，tombstone不重开；
 689/690模型、1085工具、3SDK分账，当前候选未实板，不解除安全恢复guard。RAM/AES
 的void dts_free返回仍不是内核成功证明，消息层28次结果不能替代任务层，后续补齐。
+
+2026-11-15 8c5d8af4两角色：四个匹配父KDF普通代次admit/callback/close/retire完成，
+非关闭拒绝/旧代次重用或其他callback来源证明；guard继续禁止恢复。消息28真实内核free，
+RAM/AES各4仅dts_free返回，后续补任务级LOS结果。1199正式=消费、20尾帧DRAIN，1补零/
+2native错、原总FAIL/TX UNCONFIRMED保留；详controller-crypto-epoch.md。

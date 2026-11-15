@@ -1,3 +1,15 @@
+2026-11-15 8c5d8af4父KDF代次实板接续（goal ACTIVE，scope16b2）
+原320B两角色四端各1个匹配父KDF真实admit/callback、bind/close/retire1，Host15/phase3/
+fault0；不是关闭后拒绝/rebind硬件证明，其他callback不在unscoped计数中。消息28真实
+内核free、HCI node302；RAM/AES各4仅到dts_free返回，仍补任务级内核结果，guard不解除。
+1199正式=消费、20尾帧全DRAIN；1补零/2native错、原两总FAIL及TX1210全UNCONFIRMED保留。
+池/borrow0、credit2、native FREE2/TXPD/buffer0。约3s源/45s观察；T305 Host3812首次在
+phase2 ENABLE/OPEN后，另三端3432，8192/overflow0，不归因单函数或IRQ、不称完整上界。
+详controller-crypto-epoch.md及crypto-epoch-hardware-20261115-r1的116SHA/独立附录；
+软件689/690/1085/3SDK分账。下一任务内核释放/其他来源与代次重用，安全自动恢复继续禁用；
+STOP/补零/发现历史/单向/真实更新AUTO/高stereo5ms30ms/完整安全/SLE/第三方/长测及
+所有未修订M0～M5未完成，无校准E2E/≥99.9%或全通过声明。
+
 2026-11-15 父KDF入口代次软件接续（goal ACTIVE，scope16b2）
 接续049aa：按本机精确callback与0x00500000|acb识别父KDF，RAM/AES票据登记generation；
 分配期及callback复核，父已退出后先关闭入口，再等任务/消息/record静止后清private。

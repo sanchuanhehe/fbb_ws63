@@ -2118,3 +2118,10 @@ OPEN2864/report112/AES submit64 unchanged; RAM begin64, bind/admit32, close/reti
 current/callback16 entry bytes. No whole-ROM/IRQ/kernel/exception peak claim.
 Earlier message group498 total unchanged; only initialized stats/cold report
 section description corrected from map. See controller-crypto-epoch.md.
+
+8c5d8af4 HIL two role mappings: T305 finite Host3812/8192 after phase2
+AUDIO_ENABLE/OPEN completion, prior phase0 peak1880 and phase1 complete3076;
+auth confirmed before phase0. Other three endpoints3432, overflow0. Static
+selected OPEN2864/AES submit64/report112 unchanged. Do not infer KDF/IRQ/function
+cause or a full bound from this finite high-water difference. Preserve raw
+HOST_STACK_PHASE. Source about3s/endpoint,45s capture only; all M0-M5 still open.
