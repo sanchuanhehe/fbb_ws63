@@ -65,6 +65,15 @@ static void derivation(void)
     assert(out.service.direction[0].sdus==2 && out.service.direction[0].batch_payload_bytes==2880 &&
         out.service.direction[0].max_ready_to_consume_us==15700 && out.service.direction[1].new_pdus==2);
     assert(w.service.direction[0].new_event[0]==0 && w.service.direction[0].new_event[1]==1);
+    /* Tight native storage is1440+MIC, not the1451B PHY model extent.
+     * All airtime, events, service and parent budgets stay unchanged. */
+    r.limits.buffer_layout=AUDIO_IOB_BUFFER_SINGLE_SDU;r.limits.buffer_bytes=1444;
+    assert(audio_iob_business_measure(&r,&w,&out,&e)==AUDIO_OK && out.frame_us[0]==1404 &&
+        out.wire.first_max_time==14 && out.wire.second_max_time==13);
+    r.limits.buffer_bytes=1443;rejected(&r,AUDIO_E_UNSUPPORTED,AUDIO_BUSINESS_BUDGET_CAPACITY);
+    r.limits.buffer_bytes=1444;r.limits.buffer_layout=2;
+    rejected(&r,AUDIO_E_ARGUMENT,AUDIO_BUSINESS_BUDGET_PROFILE);
+    r=request(&q,&p,&mode);
     /* Business demand changes the result without a named PCM preset. Cached
      * derived demand and stale template SDU/slot values are not authoritative. */
     b.direction[0].period[0].sdu_bytes=7;p.first_sdu=77;p.first_period_us=1;
@@ -87,6 +96,8 @@ static void derivation(void)
     b.normalized=c;q.period_index[0]=q.period_index[1]=1;r.first_direction=0;
     assert(audio_iob_business_measure(&r,&w,&out,NULL)==AUDIO_OK && out.wire.first_sdu==2880 &&
         out.service.direction[0].sdus==1 && out.service.direction[0].fragments==2 && out.wire.events==2);
+    r.limits.buffer_layout=AUDIO_IOB_BUFFER_SINGLE_SDU;
+    rejected(&r,AUDIO_E_UNSUPPORTED,AUDIO_BUSINESS_BUDGET_STORAGE);
 }
 static void completion_origin(void)
 {

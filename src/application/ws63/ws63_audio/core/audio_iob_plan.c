@@ -3,6 +3,17 @@
 #include "audio_iob_budget.h"
 #include <string.h>
 
+audio_result audio_iob_buffer_measure(uint32_t sdu,uint32_t pdu,uint8_t mic,
+    uint8_t layout,uint16_t *out)
+{
+    if(!out || !sdu || sdu>4095 || !pdu || pdu>2047 ||
+       (mic!=0 && mic!=4) || layout>AUDIO_IOB_BUFFER_SINGLE_SDU)return AUDIO_E_ARGUMENT;
+    if(pdu+mic>2047)return AUDIO_E_UNSUPPORTED;
+    if(layout==AUDIO_IOB_BUFFER_SINGLE_SDU && sdu>pdu)return AUDIO_E_UNSUPPORTED;
+    *out=(uint16_t)((layout==AUDIO_IOB_BUFFER_SINGLE_SDU?sdu:pdu)+mic);
+    return AUDIO_OK;
+}
+
 audio_result audio_iob_periodic_measure(const audio_iob_wire *w,unsigned first,
     audio_iob_periodic_budget *out)
 {
@@ -81,7 +92,10 @@ static audio_result direction(const audio_iob_wire *w,int first,const audio_iob_
     uint32_t sdu=VALUE(sdu),pdu=VALUE(pdu),frame=VALUE(frame),bw=VALUE(bw),pilot=VALUE(pilot);
     uint32_t crc=VALUE(crc_type),feedback=VALUE(feedback),storage=pdu+lim->mic_bytes;
     if(!sdu || !pdu || !VALUE(period_us)) return AUDIO_E_DATA;
-    if(sdu>lim->max_sdu || pdu>lim->max_pdu || storage>lim->buffer_bytes || storage>2047 ||
+    uint16_t buffer=0;
+    audio_result measured=audio_iob_buffer_measure(sdu,pdu,lim->mic_bytes,lim->buffer_layout,&buffer);
+    if(measured!=AUDIO_OK)return measured;
+    if(sdu>lim->max_sdu || pdu>lim->max_pdu || buffer>lim->buffer_bytes ||
        !(lim->frame_mask&(UINT32_C(1)<<frame)) || !(lim->bandwidth_mask&(1u<<bw)) ||
        !(lim->pilot_mask&(1u<<pilot)) || !(lim->crc_mask&(1u<<crc))) return AUDIO_E_UNSUPPORTED;
     /* Other feedback values encode multicast, not this unicast profile. */
@@ -93,7 +107,7 @@ static audio_result direction(const audio_iob_wire *w,int first,const audio_iob_
     d->following_gap_us=first?w->intra_us:w->inter_us;
     if(d->max_offset_us<=d->following_gap_us) return AUDIO_E_DATA;
     d->max_frame_us=d->max_offset_us-d->following_gap_us;
-    d->sdu_max=(uint16_t)sdu;d->pdu_max=(uint16_t)pdu;d->storage_bytes=(uint16_t)storage;
+    d->sdu_max=(uint16_t)sdu;d->pdu_max=(uint16_t)pdu;d->storage_bytes=(uint16_t)storage;d->buffer_bytes=buffer;
     d->frame=(uint8_t)frame;d->bandwidth=(uint8_t)bw;d->pilot=(uint8_t)pilot;
     d->crc_type=(uint8_t)crc;d->feedback=(uint8_t)feedback;
     d->new_packets=(uint8_t)VALUE(new_packets);d->flush_groups=(uint8_t)VALUE(flush);
@@ -122,7 +136,7 @@ audio_result audio_iob_plan_build(const audio_iob_wire *ind,uint8_t role,
     if(!lim->max_sdu || lim->max_sdu>AUDIO_MAX_SDU || !lim->max_pdu || lim->max_pdu>2047 ||
        !lim->buffer_bytes || !lim->frame_mask || !lim->bandwidth_mask || (lim->bandwidth_mask&~7u) ||
        !lim->pilot_mask || (lim->pilot_mask&~15u) || !lim->crc_mask || (lim->crc_mask&~3u) ||
-       (lim->mic_bytes!=0 && lim->mic_bytes!=4)) return AUDIO_E_ARGUMENT;
+       (lim->mic_bytes!=0 && lim->mic_bytes!=4) || lim->buffer_layout>AUDIO_IOB_BUFFER_SINGLE_SDU) return AUDIO_E_ARGUMENT;
     if(!lim->airtime) return AUDIO_E_UNSUPPORTED;
     if(!w->group_interval || !w->event_interval || !w->events) return AUDIO_E_DATA;
     if(w->slot!=4 || w->first_adaptation || w->second_adaptation)

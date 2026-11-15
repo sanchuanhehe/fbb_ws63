@@ -721,3 +721,64 @@ TX drain/STOP tail/security专项只读工具，精确命令与临时编排脚�
 未来producer fence限制。下一接续实际封装/PHY预算与既有planner、正常更新安装
 读回/AUTO及独立Host迟到/UNKNOWN/恢复/发现历史/高目标/长测，不因头生成未知
 停住主线；不把+7模型或3322/3372的H2/H5当成已证WS63内存头/地址单位。
+
+2026-11-16 长度／原生存储预算接续（入口ab06917d，软件阶段）
+------------------------------------------------------
+独立核对本机SLE V2.2.0：PDF页326（印刷320）周期链接态图，325/327/328相关
+字段、§6.5.3.2.1的分段公式（PDF56），以及同步建链字段表。标准有效长度不含
+MIC/CRC；类型索引受控制/数据复用配置约束，周期SDU编号独立于两字节分段头。
+这些标准版面仍不证明WS63的头生成者/复用配置或“最大PDU”与各私有长度的一一
+映射。因此本轮不改56B wire的327/1447、不将H2/H5写入头、不改变+7的证据等级。
+页图/摘录/来源SHA保存在length-budget-contract-20261116-r1；原PDF只读。
+
+已证实的软件不一致：audio_iob_plan和audio_iob_business将模型PHY的PDU+MIC
+直接与limits.buffer_bytes比较；review_business却给后者传真实owned块内可用
+容量。两者不同单位：现已实测native aux/PD是L+MIC，PHY模型仍包括独立协议
+字段。不能据此减少airtime，也不应把模型头开销虚构成占用owned PCM缓冲。
+
+同一个audio_iob_buffer_measure实现两种显式契约：
+  COMPLETE_PDU=0：原通用/历史模型，输入缓冲包含完整PDU，容量核对PDU+MIC；
+  SINGLE_SDU=1：本机已证单SDU原生输入，容量核对SDU+MIC；SDU>PDU时拒绝，
+                不猜多片封装/分片后地址布局。完整PHY数据仍是PDU+MIC。
+默认0保持原模型；native translation与当前Host reviewer明确选择1。limits和
+方向结构中存储/PHY字段有单位注释；plan方向分别保存storage_bytes（PHY模型）
+及buffer_bytes（实际输入契约）。wire、周期身份、slot/airtime/父窗口/资源租约/
+安全/时钟/播放证明门禁不变，真实申请前仍复核EM几何与容量，未缓存旧运行资源。
+
+在当前单片模式例：
+  业务L     MIC    native输入/PD    PHY模型数据    CRC/完整编码/反馈/间隔
+  320       0      320             327            继续由原airtime/slots核算
+  320       4      324             331            同上
+  1440      4      1444            1451           PSK4M原模型仍1404us
+例如1444B原生容量应满足第三行的存储条件，但绝不能把1451B PHY改成1444B。
+少1B仍拒绝；buffer_layout未知拒绝；native多片映射返回STORAGE/ADMIT_NATIVE，
+与临时credit不足的RESOURCE分开。支持模式、PCM格式和可执行/自动切换能力未扩大。
+
+观测复用radio_review_report的media退休后任务出口，每条冻结review只有一条
+RADIO_BUFFER_CONTRACT v1，报告两方向accepted SDU导出的native字节、完整PHY模型
+字节、MIC、实际capacity及layout，header_owner_known=0。它不是新物理PD读回，
+第二方向也不是远端EM容量证明。无ISR输出、逐帧日志、额外PCM池、credit或任务。
+radio_buffer_contract_version与paired manifest显式绑定；新元数据缺日志、错长度/
+容量/模式、重复记录均失败。旧元数据不接受新解释，历史结果不回写。
+
+业务独立分析器分别重算native容量与原完整PHY/父窗口/服务预算，仍保持UNKNOWN
+的safe-retirement/时钟/响应上界及execute=0。actual ELF链接检查要求plan、business
+和冷报告实际调用同一核算函数，不能只有同名符号。原6d08 UART按旧契约离线重放
+通过，仅预算观察，不将其当本轮新实板或PHY安装通过。
+
+模型最终788/788、1440池789/789 ASan+UBSan；工具1163/1163；六SDK（secure/plain
+320各两节点、原timed1440候选node1、普通SLE控制node1）通过。首轮编译窄化警告、
+日志scope类型错误、临时比较脚本缺依赖/错误入口均留档，未降低warning或验收。
+新正反例包括1/319/320/640/1440、MIC0/4、精确容量±1、输出零副作用、非法模式、
+不支持分片、角色/不对称业务及原PHY槽/父/期限/租约门禁，未把模型当硬件。
+
+current C/原构造夹具重新编译后，plain/secure/unaligned probe的所有分配ELF段
+地址/大小/属性/内容均与storage-policy-constructor-r4逐字节相同，因此复用其
+75场景35PD实际执行记录；本轮没有新增QEMU执行。分配器、MIC查询、时钟/list/
+退休仍是夹具，未补成实际cipher/RF。native_tx.c/h和原厂四构造器本轮未改。
+secure静态SRAM输入111409B、可写111381B、selected OPEN2864B与6d08相同；
+helper自身0B、冷报告48B，不是完整ROM/IRQ/其他路径峰值或整机预算。
+软件索引和release-binding关联提交/构建/源码输入；下一预定secure320两角色
+各一轮3s源/45s观察，检查新长度记录、正式回调、map、STOP/安全退休及credit。
+未改变PCM/r1/缓存/2ms/credit/slot，不以本里程碑关闭封装生成、真实PHY模型与
+安装闭环、原UNKNOWN/迟到/安全恢复/高格式低时延/AUTO或完整M0～M5。

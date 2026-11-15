@@ -4814,3 +4814,9 @@ secure12补零/11native错误/2拒绝及4PCM原总FAIL保留；SLE仅服务/配�
 正式owned-TX地址策略已有自己的RF应用证据，不再套用旧diag1199。详TX记录。
 头生成/实际PHY开销与业务planner闭环、正常更新安装/读回/AUTO及原独立问题
 继续当前优先级，不扩大支持模式、不变更r1/缓存/credit/时隙；goal仍ACTIVE。
+
+2026-11-16 ab069接续：当前预算把model PHY PDU+MIC与owned输入容量混用。沿原
+plan/business/资源review链增加显式COMPLETE_PDU或SINGLE_SDU存储契约；本机
+采用已证L+MIC输入，完整PHY模型不变；未知分片映射明确拒绝。复用冷报告/独立
+重算，不另建planner或IOB入口。软件/SDK后先本地提交，再固定两角色secure320
+核对新长度记录与原正式回调/清理；头生成/实际PHY闭环和AUTO等门槛均未关闭。

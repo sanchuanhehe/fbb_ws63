@@ -1267,3 +1267,7 @@ M0～M5通过。细表、有限开销/实际源时长、误差和剩余边界见
 新增Hi3322/3372硬件结论。WS63头生成和完整PHY+7模型仍未闭合；默认对齐不是
 AES/所有硬件模式通用ABI。正式无捕获结果、此前诊断PD/SED及组合夹具各分账；
 没有用参考H2/H5注入头、skip2或改PCM/时隙/缓存。范围见tx-alignment-evidence.txt。
+
+| 2026-11-16 参考机制 → 当前WS63缺陷 | 实现选择 | 证据与边界 |
+| --- | --- | --- |
+| 3322/3372的业务/封装/长度/地址/PD分层提示须分开核算；WS63原native已证L+MIC，模型PDU+MIC却被同一buffer容量比较 | audio_iob_buffer_measure共享COMPLETE_PDU/SINGLE_SDU契约接plan/business/native translation；不改56B wire/PHY完整时间、不移植H或>>2；未知分片映射拒绝 | 788/789模型、1163工具、6SDK；全部75场景既有执行镜像的分配段重新编译一致，未计新QEMU。新实板尚待执行，冷记录不是PD/RF读回或AUTO授权 |

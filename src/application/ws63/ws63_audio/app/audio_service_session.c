@@ -1255,6 +1255,18 @@ static __attribute__((noinline)) void radio_rx_lease_report(unsigned slot,unsign
     radio_rx_pool_report(slot,candidate,1,p->periodic_capacity,p->periodic_unavailable,&b->periodic);
     radio_rx_pool_report(slot,candidate,2,p->public_capacity,p->public_unavailable,&b->public_rx);
 }
+static __attribute__((noinline)) void radio_buffer_report(unsigned slot,const ws63_radio_review_input *in)
+{
+    uint16_t first=0,second=0;
+    audio_result r=audio_iob_buffer_measure(in->accepted.first_sdu,in->accepted.first_pdu,
+        in->limits.mic_bytes,in->limits.buffer_layout,&first);
+    if(r==AUDIO_OK)r=audio_iob_buffer_measure(in->accepted.second_sdu,in->accepted.second_pdu,
+        in->limits.mic_bytes,in->limits.buffer_layout,&second);
+    osal_printk("[AUDIOCTRL] RADIO_BUFFER_CONTRACT version=1 slot=%u layout=%u result=%d mic=%u phy0=%u native0=%u phy1=%u native1=%u capacity=%u header_owner_known=0 scope=lengths-not-framing-or-airtime-proof irq=0\r\n",
+        slot,in->limits.buffer_layout,r,in->limits.mic_bytes,
+        in->accepted.first_pdu+in->limits.mic_bytes,first,
+        in->accepted.second_pdu+in->limits.mic_bytes,second,in->limits.buffer_bytes);
+}
 static __attribute__((noinline)) void radio_review_report(void)
 {
     const ws63_radio_planner *p=&channel.radio_planner;
@@ -1291,6 +1303,7 @@ static __attribute__((noinline)) void radio_review_report(void)
             r->anchor_us,r->reference_us,in->source[0].submit_us,in->source[0].host_us,in->source[0].clock_error_us,in->security_ready,
             in->limits.max_sdu,in->limits.max_pdu,in->limits.mic_bytes,in->parent.parent_ticks,in->parent.parent_busy_ticks,in->parent.before_us,
             in->parent.after_us,in->source[0].ready_phase_us,in->source[0].jitter_us,in->source[0].producer_cutoff_us);
+        radio_buffer_report(slot,in); /* frozen owner input, after media retirement */
         for(unsigned i=0;i<r->count;i++) {
             const audio_radio_candidate_report *c=&r->decisions[i];
             if(!c->candidate_id || c->candidate_id>WS63_RADIO_ROWS)continue;

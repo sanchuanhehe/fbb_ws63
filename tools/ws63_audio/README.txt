@@ -6165,3 +6165,30 @@ board EM configuration or proof of cipher, fragmentation, MAC airtime or RF.
 Keep old frozen drivers for old profile meanings. Each case's exact length,
 number of captures and fixed model node address are independently checked.
 See docs/ws63_audio/tx-alignment-evidence.txt for source/budget/failure evidence.
+
+Native input length accounting (radio_buffer_contract_version=1)
+---------------------------------------------------------------
+The existing plan/business/native adapter now distinguishes model PHY-data
+PDU+MIC from the proven single-SDU native input SDU+MIC. The default generic
+buffer contract remains COMPLETE_PDU; the WS63 adapter explicitly selects
+SINGLE_SDU and rejects an unimplemented fragmented input mapping. This never
+subtracts bytes from the PHY airtime oracle or installs a header.
+
+build_audio.py records the typed subrevision; control_campaign.py copies it.
+The frozen task-only RADIO_BUFFER_CONTRACT record is emitted after retirement,
+one per review, with actual local usable capacity and separately calculated
+native/PHY extents. No new per-frame capture, ISR callback, pool or task.
+
+business_review_evidence.py (existing read-only --phy workflow) requires the
+matching declaration, recomputes capacity independently and keeps all timing,
+lease, native/peer/proof gates. Old manifests retain the original semantics;
+a marker with missing/old metadata cannot upgrade a report. The linked build
+check verifies actual calls to the shared audio_iob_buffer_measure function.
+
+Tests: test_iob_plan/test_iob_airtime/test_iob_business/test_radio_planner in the
+host model suite and test_business_review_evidence.py cover exact capacity,
+unchanged full airtime, mode refusal, pairing and malformed/missing records.
+The analyzer does not operate hardware. build_audio.py builds only;
+control_campaign.py still resets/captures the explicitly selected authorized
+pair. These observations do not prove header generation, physical RF overhead,
+end-to-end latency, a resource lease, automatic selection/switching or M0-M5.

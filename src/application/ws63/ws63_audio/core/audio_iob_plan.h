@@ -53,7 +53,10 @@ typedef struct {
      * following gap and slot alignment. max_frame_us=offset-gap is the
      * conservative PHY frame budget, never the encoded offset itself. */
     uint32_t max_offset_us, following_gap_us;
-    uint16_t sdu_max, pdu_max, storage_bytes;
+    /* storage_bytes is the complete model PHY-data extent (PDU + MIC),
+     * not necessarily the bytes residing in the Controller's input buffer.
+     * buffer_bytes follows the explicitly selected input-buffer contract. */
+    uint16_t sdu_max, pdu_max, storage_bytes, buffer_bytes;
     uint8_t frame, bandwidth, pilot, crc_type, feedback, new_packets, flush_groups;
     audio_iob_periodic_budget periodic;
 } audio_iob_direction;
@@ -79,11 +82,24 @@ typedef struct {
  * bounded and return UNSUPPORTED for unverified combinations. A nominal bit
  * rate division is not a valid oracle. No allocation/scheduling in this call. */
 typedef audio_result (*audio_iob_airtime)(void *user,const audio_iob_direction *,uint32_t *required_us);
+enum {
+    AUDIO_IOB_BUFFER_COMPLETE_PDU=0,
+    /* Proven adapter boundary: one complete business SDU per native input.
+     * This neither generates headers nor subtracts them from PHY airtime.
+     * Fragmented inputs require their own mapping; never infer one here. */
+    AUDIO_IOB_BUFFER_SINGLE_SDU=1
+};
+/* Pure length accounting, no encoding/MMIO/allocation. The selected PDU is
+ * still the exact negotiated/model value; this does not determine its header
+ * generator. Failure leaves output unchanged, including unsupported mappings. */
+audio_result audio_iob_buffer_measure(uint32_t sdu,uint32_t pdu,uint8_t mic,
+    uint8_t layout,uint16_t *buffer_bytes);
 typedef struct {
     void *user; audio_iob_airtime airtime;
     uint16_t max_sdu, max_pdu, buffer_bytes, frame_mask;
     uint8_t bandwidth_mask, pilot_mask, crc_mask, mic_bytes;
     uint32_t parent_reserved_us, guard_us;
+    uint8_t buffer_layout; /* default COMPLETE_PDU; native adapter opts in */
 } audio_iob_limits;
 
 /* Compile only ESTABLISH IND parameters, never raw REQ/RSP (+1 conventions

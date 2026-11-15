@@ -231,6 +231,10 @@ def paired_peer_discovery(expected):
     return True
 
 def campaign_profile(expected,peer_reset=False):
+    buffers=[b.get('radio_buffer_contract_version',0) for b in expected.values()]
+    if (len(buffers)!=2 or any(type(v) is not int or v not in (0,1) for v in buffers) or len(set(buffers))!=1 or
+        buffers[0] and not all(b.get('service_channel_audit') is True for b in expected.values())):
+        raise ValueError('matching explicit native buffer contracts required')
     policies=[tx_storage_policy(b) for b in expected.values()]
     if len(policies)!=2 or policies[0]!=policies[1]:raise ValueError('matching owned-TX storage policies required')
     security_hci=[b.get('security_hci_owner_version',0) for b in expected.values()]

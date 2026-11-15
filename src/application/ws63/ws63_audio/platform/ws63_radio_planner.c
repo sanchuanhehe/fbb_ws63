@@ -5,6 +5,7 @@ static audio_admit_reason rejected(audio_result r,audio_iob_business_stage stage
 {
     if(r==AUDIO_E_RESOURCE)return AUDIO_ADMIT_RESOURCE;
     if(r==AUDIO_E_BUSY)return AUDIO_ADMIT_UNKNOWN;
+    if(stage==AUDIO_BUSINESS_BUDGET_STORAGE)return AUDIO_ADMIT_NATIVE;
     if(stage==AUDIO_BUSINESS_BUDGET_SERVICE)return AUDIO_ADMIT_DEADLINE;
     if(r==AUDIO_E_STALE)return AUDIO_ADMIT_STALE;
     if(r==AUDIO_E_ARGUMENT || r==AUDIO_E_DATA)return AUDIO_ADMIT_MALFORMED;

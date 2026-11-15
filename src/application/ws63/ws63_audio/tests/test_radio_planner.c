@@ -72,6 +72,22 @@ int main(void)
     setup(0);input.available_pdus[0]=0;run();
     for(unsigned row=0;row<WS63_RADIO_ROWS;row++)if(state.records[0].rows[row].calls)
         assert(!state.records[0].rows[row].feasible && state.records[0].rows[row].model_result!=AUDIO_OK);
+    /* Proven single-SDU native storage differs from the complete PHY model.
+     * Tight input memory must not remove protocol/MIC airtime or grant AUTO. */
+    for(unsigned role=0;role<2;role++) {
+        setup(role);input.limits.buffer_layout=AUDIO_IOB_BUFFER_SINGLE_SDU;
+#ifdef WS63_AUDIO_PCM_PSK4M
+        input.limits.buffer_bytes=1444;const unsigned row=1,frame_us=1404;
+#else
+        input.limits.buffer_bytes=324;const unsigned row=0,frame_us=2754;
+#endif
+        run();assert(state.records[0].rows[row].feasible &&
+            state.records[0].rows[row].frame_us[0]==frame_us && !state.records[0].execution_authorized);
+        setup(role);input.limits.buffer_layout=AUDIO_IOB_BUFFER_SINGLE_SDU;
+        input.limits.buffer_bytes=(uint16_t)(input.accepted.first_sdu+3u);run();
+        assert(!state.records[0].rows[row].feasible &&
+            state.records[0].rows[row].error.stage==AUDIO_BUSINESS_BUDGET_CAPACITY);
+    }
     setup(0);assert(ws63_radio_planner_review(&state,&input,&business)==AUDIO_OK);
     assert(ws63_radio_planner_finish(&state,8,1,10500,1)==AUDIO_E_STALE && state.busy);
     assert(ws63_radio_planner_finish(&state,7,1,110001,1)==AUDIO_E_STALE && !state.busy && !state.records[0].fresh);
@@ -133,6 +149,11 @@ int main(void)
     assert(r->feasible==1 && r->quote.sdu_bytes[0]==320 && r->quote.sdu_bytes[1]==1440 &&
         state.budget.wire.first_sdu==1440 && state.budget.wire.second_sdu==320 && r->decision==AUDIO_ADMIT_PEER);
     setup(0);input.limits.buffer_bytes=1450;run();assert(!state.records[0].rows[1].feasible);
+    setup(0);input.limits.buffer_layout=AUDIO_IOB_BUFFER_SINGLE_SDU;
+    for(unsigned d=0;d<2;d++)business.direction[d].channels=2; /*2880B/10ms*/
+    run();r=&state.records[0].rows[1];
+    assert(!r->feasible && r->error.stage==AUDIO_BUSINESS_BUDGET_STORAGE &&
+        r->decision==AUDIO_ADMIT_NATIVE && !state.records[0].execution_authorized);
 #endif
     setup(0);business.schema_version=AUDIO_BUSINESS_RECEIVE_VERSION;
     for(unsigned d=0;d<2;d++)business.direction[d].playout_origin=AUDIO_PLAYOUT_FROM_COMPLETION;

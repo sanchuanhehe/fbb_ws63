@@ -106,6 +106,30 @@ static void periodic_measurement(void)
 }
 int main(void)
 {
+    /* Exact lengths, no header write or PHY reduction. This arithmetic also
+     * covers1440B without granting the ordinary640B build a larger SDU. */
+    const uint32_t lengths[]={1,319,320,640,1440};
+    for(unsigned i=0;i<sizeof(lengths)/sizeof(lengths[0]);i++)for(unsigned mic=0;mic<=4;mic+=4) {
+        uint16_t n=0;uint32_t size=lengths[i];
+        assert(audio_iob_buffer_measure(size,size+7u,(uint8_t)mic,AUDIO_IOB_BUFFER_COMPLETE_PDU,&n)==AUDIO_OK && n==size+7u+mic);
+        assert(audio_iob_buffer_measure(size,size+7u,(uint8_t)mic,AUDIO_IOB_BUFFER_SINGLE_SDU,&n)==AUDIO_OK && n==size+mic);
+    }
+    for(unsigned which=0;which<8;which++) {
+        uint16_t n=0xa55a;uint32_t size=320,pdu=327;uint8_t mic=4,layout=1;
+        audio_result expected=AUDIO_E_ARGUMENT;
+        switch(which) {
+        case 0:size=0;break;
+        case 1:size=4096;break;
+        case 2:pdu=0;break;
+        case 3:pdu=UINT32_MAX;break;
+        case 4:mic=3;break;
+        case 5:layout=2;break;
+        case 6:pdu=319;expected=AUDIO_E_UNSUPPORTED;break;
+        default:pdu=2047;expected=AUDIO_E_UNSUPPORTED;break;
+        }
+        assert(audio_iob_buffer_measure(size,pdu,mic,layout,&n)==expected && n==0xa55a);
+    }
+    assert(audio_iob_buffer_measure(320,327,0,1,NULL)==AUDIO_E_ARGUMENT);
     periodic_measurement();
     oracle o;reset(&o);audio_iob_limits lim=limits(&o);audio_iob_wire w=wire();
     audio_radio_reference r=reference();audio_iob_plan p;

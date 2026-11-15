@@ -47,6 +47,24 @@ int main(void)
         .first_feedback=26,.second_feedback=7};
     audio_iob_plan p;
     assert(audio_iob_plan_build(&w,0,&ref,1,1000,&lim,&p)==AUDIO_OK && p.occupied_us==5750);
+    /* Native input holds320B, while the SAME PHY model still accounts327B.
+     * An exact native buffer must not shrink the airtime or move the wire. */
+    audio_iob_wire retained_wire=w;
+    lim.buffer_layout=AUDIO_IOB_BUFFER_SINGLE_SDU;lim.buffer_bytes=320;
+    assert(audio_iob_plan_build(&w,0,&ref,1,1000,&lim,&p)==AUDIO_OK &&
+        p.tx.storage_bytes==327 && p.tx.buffer_bytes==320 && p.occupied_us==5750 &&
+        !memcmp(&w,&retained_wire,sizeof(w)));
+    lim.mic_bytes=4;lim.buffer_bytes=324;w.first_max_time=w.second_max_time=24;w.event_interval=48;
+    assert(audio_iob_plan_build(&w,0,&ref,1,1000,&lim,&p)==AUDIO_OK &&
+        p.tx.storage_bytes==331 && p.rx.buffer_bytes==324 && p.occupied_us==6000);
+    audio_iob_plan canary;memset(&canary,0xa5,sizeof(canary));p=canary;--lim.buffer_bytes;
+    assert(audio_iob_plan_build(&w,0,&ref,1,1000,&lim,&p)==AUDIO_E_UNSUPPORTED &&
+        !memcmp(&p,&canary,sizeof(p)));
+    lim.buffer_bytes=324;lim.buffer_layout=2;
+    assert(audio_iob_plan_build(&w,0,&ref,1,1000,&lim,&p)==AUDIO_E_ARGUMENT &&
+        !memcmp(&p,&canary,sizeof(p)));
+    /* Keep the original full-PDU storage test/offset vectors unchanged. */
+    w=retained_wire;lim.buffer_layout=AUDIO_IOB_BUFFER_COMPLETE_PDU;lim.buffer_bytes=651;lim.mic_bytes=0;
     w.first_max_time=22;assert(audio_iob_plan_build(&w,0,&ref,1,1000,&lim,&p)==AUDIO_E_UNSUPPORTED);
     w.first_max_time=w.second_max_time=44;w.group_interval=160;w.event_interval=88;
     w.first_period_us=w.second_period_us=20000;w.first_sdu=w.second_sdu=640;w.first_pdu=w.second_pdu=647;

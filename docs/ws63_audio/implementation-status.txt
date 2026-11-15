@@ -1,3 +1,11 @@
+2026-11-16 长度/存储预算软件接续（入口ab06917d，goal ACTIVE）
+共享核算区分完整PHY模型PDU+MIC与本机单SDU原生L+MIC，接plan/business/native及
+冷报告；不减PHY开销、不改wire/PCM/缓存/r1/credit/时隙。未知多片映射明确拒绝，
+新typed子版本保持旧分析语义。788/789模型、1163工具、6SDK通过，实际75场景
+构造镜像分配段重编一致，复用原执行、不记新QEMU。新候选未实板；先提交软件，
+再两角色secure320正式回调/map/安全退休与新长度记录。详TX契约文末；原FAIL、
+头生成/真实PHY安装/AUTO/高stereo低时延/安全恢复/长测和完整M0～M5均未关闭。
+
 2026-11-16 6d08df49正式owned-TX路径实板接续（goal ACTIVE，scope16b2）
 默认align4保留容量/MIC/原P恢复/EM源拒绝/真实退休，显式负probe隔离；没有猜测头。
 788/789模型、1161工具、实际C+原构造器75/75（35PD）、9SDK软件已提交6d08。

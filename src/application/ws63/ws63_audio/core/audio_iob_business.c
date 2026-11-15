@@ -20,6 +20,7 @@ audio_result audio_iob_business_measure(const audio_iob_business_request *r,
     if(!q->candidate->id || !q->candidate->version || !lim->airtime ||
        !lim->max_sdu || lim->max_sdu>4095 || !lim->max_pdu || lim->max_pdu>2047 ||
        !lim->buffer_bytes || (lim->mic_bytes!=0 && lim->mic_bytes!=4) ||
+       lim->buffer_layout>AUDIO_IOB_BUFFER_SINGLE_SDU ||
        !r->max_events || !r->profile->events || r->profile->events>r->max_events)
         return reject(error,AUDIO_BUSINESS_BUDGET_PROFILE,0,AUDIO_E_ARGUMENT);
     unsigned mhz=q->candidate->bandwidth_mhz;
@@ -59,8 +60,11 @@ audio_result audio_iob_business_measure(const audio_iob_business_request *r,
         uint32_t pilot=d?w->wire.second_pilot:w->wire.first_pilot,crc=d?w->wire.second_crc_type:w->wire.first_crc_type;
         uint32_t feedback=d?w->wire.second_feedback:w->wire.first_feedback;
         uint32_t cap=d?w->wire.second_new_packets:w->wire.first_new_packets;
-        if(p->sdu_bytes>lim->max_sdu || pdu>lim->max_pdu || pdu+lim->mic_bytes>lim->buffer_bytes ||
-           pdu+lim->mic_bytes>2047 || !(lim->frame_mask&(1u<<frame)) ||
+        uint16_t buffer=0;
+        result=audio_iob_buffer_measure(p->sdu_bytes,pdu,lim->mic_bytes,lim->buffer_layout,&buffer);
+        if(result!=AUDIO_OK)return reject(error,AUDIO_BUSINESS_BUDGET_STORAGE,d,result);
+        if(p->sdu_bytes>lim->max_sdu || pdu>lim->max_pdu || buffer>lim->buffer_bytes ||
+           !(lim->frame_mask&(1u<<frame)) ||
            !(lim->bandwidth_mask&(1u<<bw)) || (1u<<bw)!=mhz ||
            !(lim->pilot_mask&(1u<<pilot)) || !(lim->crc_mask&(1u<<crc)) ||
            (d?(feedback!=6 && feedback!=7):(feedback!=0 && feedback!=26)) ||
@@ -69,7 +73,8 @@ audio_result audio_iob_business_measure(const audio_iob_business_request *r,
         if(periodic.required_new_pdus>r->available_new_pdus[d] ||
            periodic.sdus_per_group>r->available_sdu_slots[d])
             return reject(error,AUDIO_BUSINESS_BUDGET_RESOURCES,d,AUDIO_E_RESOURCE);
-        audio_iob_direction phy={.pdu_max=(uint16_t)pdu,.storage_bytes=(uint16_t)(pdu+lim->mic_bytes),
+        audio_iob_direction phy={.sdu_max=(uint16_t)p->sdu_bytes,.pdu_max=(uint16_t)pdu,
+            .storage_bytes=(uint16_t)(pdu+lim->mic_bytes),.buffer_bytes=buffer,
             .frame=(uint8_t)frame,.bandwidth=(uint8_t)bw,.pilot=(uint8_t)pilot,
             .crc_type=(uint8_t)crc,.feedback=(uint8_t)feedback};
         result=lim->airtime(lim->user,&phy,&w->service.frame_us[d]);

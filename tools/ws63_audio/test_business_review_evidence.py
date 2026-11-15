@@ -56,6 +56,39 @@ def lease_fixture(role,version):
 
 
 class BusinessReview(unittest.TestCase):
+    def test_native_buffer_contract_preserves_full_phy_and_old_semantics(self):
+        for role in (0,1):
+            raw,wire=lease_fixture(role,3)
+            raw=raw.replace(b'buffer=1528',b'buffer=1444')
+            declaration=line('RADIO_BUFFER_CONTRACT',version=1,slot=0,layout=1,result=0,mic=4,
+                phy0=1451,native0=1444,phy1=1451,native1=1444,capacity=1444,
+                header_owner_known=0,scope='lengths-not-framing-or-airtime-proof',irq=0).encode()
+            self.assertFalse(business_review_observation(raw,7,role,wire,version=3)['observation_pass'])
+            r=business_review_observation(raw+declaration,7,role,wire,version=3,buffer_version=1)
+            self.assertTrue(r['observation_pass'],r)
+            self.assertEqual(r['samples'][1]['recomputed']['frame0_us'],1404)
+            self.assertFalse(r['execution_authorized']);self.assertFalse(r['physical_bound_verified'])
+            self.assertFalse(business_review_observation(raw+declaration,7,role,wire,version=3)['observation_pass'])
+            self.assertFalse(business_review_observation(raw,7,role,wire,version=3,buffer_version=1)['observation_pass'])
+            for before,after in ((b'layout=1',b'layout=0'),(b'native0=1444',b'native0=1440'),
+                (b'phy1=1451',b'phy1=1444'),(b'header_owner_known=0',b'header_owner_known=1'),
+                (b'capacity=1444',b'capacity=1443'),(b'result=0',b'result=-11')):
+                bad=raw+declaration.replace(before,after)
+                self.assertFalse(business_review_observation(bad,7,role,wire,version=3,buffer_version=1)['observation_pass'])
+            self.assertFalse(business_review_observation(raw+declaration*2,7,role,wire,version=3,buffer_version=1)['observation_pass'])
+
+    def test_buffer_revision_and_independent_capacity_boundary(self):
+        _,wire,r,b,_=fixture(0);r['buffer']=1444;w=decode_wire(wire.hex())
+        self.assertIsNone(calculate(w,r,b,2))
+        q=calculate(w,r,b,2,buffer_layout=1)
+        self.assertEqual((q['frame0_us'],q['first'],q['second']),(1404,14,13))
+        r['buffer']=1443;self.assertIsNone(calculate(w,r,b,2,buffer_layout=1))
+        base=dict(selected_build(),service_channel_audit=True,radio_buffer_contract_version=1)
+        self.assertEqual(campaign_profile({'a':base,'b':base}),(10000,1440,False))
+        for value in (True,0,2,'1'):
+            with self.assertRaises(ValueError):campaign_profile({'a':base,'b':dict(base,radio_buffer_contract_version=value)})
+        with self.assertRaises(ValueError):campaign_profile({'a':dict(base,service_channel_audit=False),'b':dict(base,service_channel_audit=False)})
+
     def test_v4_completion_origin_keeps_unspecified_response_unknown(self):
         for role in (0,1):
             raw,wire=lease_fixture(role,3);raw=raw.replace(b'version=3 parent=',b'version=4 parent=')
@@ -172,6 +205,15 @@ class BusinessReview(unittest.TestCase):
                     assembly.replace('1f0: 8082 ret','1f0: 00000000 jal ra,800 <malloc>',3),
                     assembly.replace('<audio_iob_tx_lease_measure>\n','<missing>\n',1)):
             with self.assertRaises(ValueError):linked_business_review(bad)
+        edges['radio_review_report'].append('radio_buffer_report')
+        edges['radio_buffer_report']=['audio_iob_buffer_measure']*2
+        edges['audio_iob_business_measure']=['audio_iob_buffer_measure']
+        edges['audio_iob_plan_build']=['audio_iob_buffer_measure'];edges['audio_iob_buffer_measure']=[]
+        assembly=''.join(fn(n,c) for n,c in edges.items())
+        self.assertTrue(all(linked_business_review(assembly,buffer_version=1)['checks'].values()))
+        for caller in ('radio_buffer_report','audio_iob_business_measure','audio_iob_plan_build'):
+            bad=edges.copy();bad[caller]=[]
+            with self.assertRaises(ValueError):linked_business_review(''.join(fn(n,c) for n,c in bad.items()),buffer_version=1)
 
     def test_v2_requires_unknown_cross_group_bounds_not_zero_time_success(self):
         for role in (0,1):

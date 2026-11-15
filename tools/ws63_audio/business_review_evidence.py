@@ -10,14 +10,16 @@ from secure_pcm_evidence import _row
 from wake_budget_evidence import _body, _sites, logical_tail_sites
 
 
-def linked_business_review(assembly,build=None,version=2):
+def linked_business_review(assembly,build=None,version=2,buffer_version=0):
     if type(version) is not int or version not in (2,3,4):raise ValueError('explicit link review version')
+    if type(buffer_version) is not int or buffer_version not in (0,1):raise ValueError('explicit buffer review version')
     names = ('work_open', 'review_business', 'ws63_native_tx_capacity_get',
              'ws63_radio_planner_review', 'audio_radio_review', 'evaluate',
              'ws63_radio_candidate_query', 'audio_iob_business_measure',
              'ws63_radio_planner_finish', 'radio_review_report', 'radio_review_wire',
              'audio_iob_tx_lease_measure', 'audio_iob_resource_measure', 'radio_lease_report')
     if version>=3:names+=('audio_iob_rx_lease_measure','radio_rx_lease_report','radio_rx_pool_report')
+    if buffer_version:names+=('audio_iob_buffer_measure','radio_buffer_report','audio_iob_plan_build')
     selected=None
     if build is not None:
         from kernel_context_evidence import image_layout,selected_functions
@@ -57,6 +59,12 @@ def linked_business_review(assembly,build=None,version=2):
     if version>=3:pure+=('audio_iob_rx_lease_measure',)
     checks['selected_budget_bodies_no_install_alloc_print_enqueue'] = all(
         not forbidden.search(arg) for name in pure for _, _, arg in bodies[name])
+    if buffer_version:
+        checks.update(plan_buffer_contract=edge('audio_iob_plan_build','audio_iob_buffer_measure'),
+            business_buffer_contract=edge('audio_iob_business_measure','audio_iob_buffer_measure'),
+            frozen_buffer_report=edge('radio_review_report','radio_buffer_report'),
+            measured_buffer_report=edge('radio_buffer_report','audio_iob_buffer_measure'),
+            buffer_measure_no_install_alloc_print_enqueue=not any(forbidden.search(arg) for _,_,arg in bodies['audio_iob_buffer_measure']))
     if not all(checks.values()):
         raise ValueError('business review link witness failed: ' + repr(checks))
     return dict(scope='selected ELF call edges and bounded local tail thunks; indirect planner dispatch is covered by C models, not proven here',
@@ -111,13 +119,14 @@ def frame_us(kind, storage):
     return psk_airtime((storage, 0, 10, 2, 2))[-1] if kind == 2 else 10+32+40+storage*8+24
 
 
-def calculate(wire, resource, business, candidate):
+def calculate(wire, resource, business, candidate,buffer_layout=0):
     """Conditional arithmetic only; cannot attest bounds, leases or peer support.
 
     v1 runtime observation supports the owner's one requested period/direction.
     No table of old13/23/46 slot constants is used in candidate calculations.
     """
     try:
+        if type(buffer_layout) is not int or buffer_layout not in (0,1):raise ValueError('buffer layout')
         first = resource['first_direction']; group = resource['group']*125
         if candidate not in (1,2) or first not in (0,1) or group <= 0:
             raise ValueError('candidate/direction/group')
@@ -140,7 +149,10 @@ def calculate(wire, resource, business, candidate):
                 raise ValueError('accepted offset below complete airtime')
             margins.append(margin); pdu=min(size+old_pdu-old_sdu,resource['max_pdu'])
             count=group//period; fragment=(size+pdu-1)//pdu
-            if not 0<size<=resource['max_sdu'] or not 0<pdu<=2047 or pdu+resource['mic']>resource['buffer']:
+            if buffer_layout==1 and size>pdu:raise ValueError('unsupported native fragmented input mapping')
+            required=(size if buffer_layout==1 else pdu)+resource['mic']
+            if (not 0<size<=resource['max_sdu'] or not 0<pdu<=2047 or
+                pdu+resource['mic']>2047 or required>resource['buffer']):
                 raise ValueError('SDU/PDU/buffer')
             if b['security'] and resource['mic'] != 4:
                 raise ValueError('MIC capacity')
@@ -245,12 +257,15 @@ def rx_lease_observation(record,pools,candidate,resource):
         arrival_bound_verified=False,complete_snapshot_verified=False,execution_authorized=False)
 
 
-def business_review_observation(data, parent, role, accepted_wire=None,version=None):
+def business_review_observation(data, parent, role, accepted_wire=None,version=None,buffer_version=0):
     checks={}; errors=[]; samples=[]; scope=None
     try:
         scope_rows=ctrl_rows(data,'RADIO_REVIEW_SCOPE','version parent reviews samples omitted unavailable input_error busy max_us bounds_verified execute irq')
         if len(scope_rows)!=1:raise ValueError('one review scope required')
         scope=scope_rows[0]
+        if type(buffer_version) is not int or buffer_version not in (0,1):raise ValueError('typed buffer contract version')
+        buffers=ctrl_rows(data,'RADIO_BUFFER_CONTRACT','version slot layout result mic phy0 native0 phy1 native1 capacity header_owner_known irq')
+        if not buffer_version and buffers:raise ValueError('legacy metadata cannot reinterpret native buffer bytes')
         checks['bounded_host_owner']=scope['version'] in (1,2,3,4) and (version is None or scope['version']==version) and scope['parent']==parent and 0<scope['samples']<=4 and (
             scope['reviews']==scope['samples']+scope['omitted'] and scope['samples']==min(4,scope['reviews']) and
             scope['unavailable']==scope['input_error']==scope['busy']==scope['bounds_verified']==scope['execute']==scope['irq']==0)
@@ -283,6 +298,8 @@ def business_review_observation(data, parent, role, accepted_wire=None,version=N
             [(v['slot'],v['candidate'],v['layer']) for v in rx_pools]!=[(v['slot'],v['candidate'],d) for v in rows for d in range(3)]):
             raise ValueError('missing/duplicate/out-of-order RX lease or layer records')
         n=scope['samples']
+        if buffer_version and [q['slot'] for q in buffers]!=list(range(n)):
+            raise ValueError('missing/duplicate/out-of-order buffer contract')
         checks['unique_frozen_records']=all([v['slot'] for v in group]==list(range(n)) for group in (records,inputs,wires)) and len(businesses)==2*n and len(rows)==sum(v['candidates'] for v in records)
         if not checks['unique_frozen_records']:raise ValueError('missing/duplicate/out-of-order review records')
         previous=0;max_time=0
@@ -294,6 +311,16 @@ def business_review_observation(data, parent, role, accepted_wire=None,version=N
                 raise ValueError('stale/unowned/authorized review')
             previous=r['epoch'];max_time=max(max_time,r['end_us']-r['start_us'])
             wire=decode_wire(w['wire'])
+            if buffer_version:
+                q=buffers[slot]
+                expected_buffer=dict(version=1,slot=slot,layout=1,result=0,mic=resource['mic'],
+                    phy0=wire['first_pdu']+resource['mic'],native0=wire['first_sdu']+resource['mic'],
+                    phy1=wire['second_pdu']+resource['mic'],native1=wire['second_sdu']+resource['mic'],
+                    capacity=resource['buffer'],header_owner_known=0,scope='lengths-not-framing-or-airtime-proof',irq=0)
+                if (q!=expected_buffer or resource['mic'] not in (0,4) or any(
+                    wire[p+'sdu']>wire[p+'pdu'] or q['phy'+str(i)]>2047
+                    for i,p in enumerate(('first_','second_')))):
+                    raise ValueError('native and PHY lengths require distinct exact accounting')
             if slot==0 and accepted_wire is not None and bytes.fromhex(w['wire'])!=accepted_wire:
                 raise ValueError('first review differs from accepted transaction')
             if resource['first_direction']!=role or resource['advance']!=(4 if role else 0) or resource['irq']:
@@ -325,7 +352,7 @@ def business_review_observation(data, parent, role, accepted_wire=None,version=N
                 if not c['calls']:
                     if c['feasible'] or c['model']==0:raise ValueError('unevaluated candidate reported feasible')
                     continue
-                expected=calculate(wire,resource,b,c['candidate'])
+                expected=calculate(wire,resource,b,c['candidate'],1 if buffer_version else 0)
                 timing=None
                 if scope['version']==4:
                     timing=next(v for v in timing_results if v['slot']==slot and v['candidate']==c['candidate'])
@@ -366,6 +393,7 @@ def business_review_observation(data, parent, role, accepted_wire=None,version=N
         checks['independent_full_budget']=True
         if scope['version'] in (2,3,4):checks['explicit_unknown_cross_group_bounds']=True
         if scope['version']>=3:checks['three_rx_layers_keep_unknown_bounds']=True
+        if buffer_version:checks['explicit_native_vs_phy_buffer_contract']=True
     except (ValueError,KeyError,TypeError,OverflowError) as error:
         errors.append(str(error))
     return dict(scope='Host shadow review from actual configured PCM/live reserved capacities; declared bounds and ideal clock only',
@@ -393,7 +421,8 @@ def main():
             if observed['provenance']!=provenance or observed['register_observation_pass'] is not True:
                 raise ValueError('PHY evidence owner/readback mismatch')
             parent=observed['child']['records']['child']['generation']
-            boards[serial]=dict(business_review_observation(data,parent,role,bytes.fromhex(observed['wire']),version),provenance=provenance)
+            boards[serial]=dict(business_review_observation(data,parent,role,bytes.fromhex(observed['wire']),version,
+                buffer_version=build.get('radio_buffer_contract_version',0)),provenance=provenance)
         result=dict(campaign_sha256=digest,phy_sha256=hashlib.sha256(args.phy.read_bytes()).hexdigest(),
             tool_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),boards=boards,
             observation_pass=all(b['observation_pass'] for b in boards.values()),full_acceptance=False)

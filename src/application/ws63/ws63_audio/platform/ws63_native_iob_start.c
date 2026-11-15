@@ -43,7 +43,8 @@ audio_result ws63_native_iob_translate_owned(const audio_iob_wire *w,const ws63_
     /* Generic/diagnostic native capacity stays distinct from the service profile.
      * Formal service proposals are selected and matched by audio_ws63_profile. */
     audio_iob_limits limits={.airtime=audio_ws63_radio_airtime,.max_sdu=AUDIO_MAX_SDU,
-        .max_pdu=AUDIO_MAX_SDU+7u,.buffer_bytes=AUDIO_MAX_SDU+7u+AUDIO_WS63_MIC_BYTES,.mic_bytes=AUDIO_WS63_MIC_BYTES,
+        .max_pdu=AUDIO_MAX_SDU+7u,.buffer_bytes=AUDIO_MAX_SDU+AUDIO_WS63_MIC_BYTES,.mic_bytes=AUDIO_WS63_MIC_BYTES,
+        .buffer_layout=AUDIO_IOB_BUFFER_SINGLE_SDU,
         .frame_mask=AUDIO_WS63_RADIO_FRAME_MASK,.bandwidth_mask=AUDIO_WS63_RADIO_BW_MASK,
         .pilot_mask=AUDIO_WS63_RADIO_PILOT_MASK,.crc_mask=1,.parent_reserved_us=parent_ticks*125u,
         .guard_us=AUDIO_WS63_GUARD_BEFORE_US+AUDIO_WS63_GUARD_AFTER_US};
