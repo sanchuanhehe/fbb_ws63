@@ -1,3 +1,14 @@
+2026-11-16 97edfeca长度/存储预算两角色实板接续（goal ACTIVE）
+各端native324/PHY模型331/可用容量1528的冻结记录，与同wire/map/boot独立重算
+通过；1192正式有效回调/内容消费、bad/重复/ISR0，20STOP尾帧全排空，1207TX
+全UNCONFIRMED安全退休/credit归还。10补零/7native错误/3拒绝及两原总FAIL保留。
+实际源完成跨度约2.990～3.040s，45s只观察；不是高格式/时延/长测或PHY头实测。
+只读--map接通普通GFSK复现，重新核对map/双方UART；1164工具测试，原--phy与
+历史语义保留。软件97ed主机788/789、工具1163、6SDK及旧75构造执行复用分账。
+详TX契约/length-budget-{contract,hardware}-20261116-r1；最终已装G305/T301，
+正常停止释放、无活动媒体。真实封装/PHY/AUTO/高stereo5ms低时延/安全恢复/
+Host迟到/UNKNOWN/发现历史/完整SLE/长测及M0～M5仍未完成。
+
 2026-11-16 长度/存储预算软件接续（入口ab06917d，goal ACTIVE）
 共享核算区分完整PHY模型PDU+MIC与本机单SDU原生L+MIC，接plan/business/native及
 冷报告；不减PHY开销、不改wire/PCM/缓存/r1/credit/时隙。未知多片映射明确拒绝，

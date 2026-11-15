@@ -401,13 +401,53 @@ def business_review_observation(data, parent, role, accepted_wire=None,version=N
         samples=samples,errors=errors,execution_authorized=False,physical_bound_verified=False,full_acceptance=False)
 
 
+def map_review(run,map_path):
+    """Normal GFSK review from independently rechecked map/wire identity.
+
+    This is deliberately NOT the PSK PHY-register path: a map witness does
+    not verify actual airtime or the generator of any protocol header.
+    """
+    from channel_map_evidence import campaign as map_campaign
+    from pcm_profile import campaign_profile
+    from secure_pcm_evidence import campaign_boot_epoch
+    run=Path(run);map_path=Path(map_path);campaign=run/'campaign.json'
+    manifest=json.loads(campaign.read_text());expected=manifest['expected_boards'];campaign_profile(expected)
+    saved=json.loads(map_path.read_text());actual=map_campaign(run)
+    if saved!=actual or actual['pair']['observation_pass'] is not True or set(actual['boards'])!=set(expected):
+        raise ValueError('map evidence must exactly match independent UART/wire recomputation')
+    boards={}
+    for serial,build in expected.items():
+        role=build['node']-1;uart=run/(serial+'.uart.bin')
+        data,selection=campaign_boot_epoch(uart,campaign,role)
+        identity=actual['boards'][serial]['header'];plan=actual['boards'][serial]['plan'];inputs=actual['inputs'][serial]
+        if (selection['has_failure_or_exception'] or identity['role']!=role or
+            hashlib.sha256(uart.read_bytes()).hexdigest()!=inputs['raw_sha256'] or
+            hashlib.sha256(data).hexdigest()!=inputs['selected_sha256']):
+            raise ValueError('budget and map need the same clean boot/parent/role/UART')
+        boards[serial]=dict(business_review_observation(data,identity['parent'],role,bytes.fromhex(plan['wire']),
+            version=build['radio_business_review_version'],buffer_version=build.get('radio_buffer_contract_version',0)),
+            provenance=selection)
+    return dict(input_kind='first-event-map-and-frozen-wire-not-PHY-readback',
+        campaign_sha256=hashlib.sha256(campaign.read_bytes()).hexdigest(),
+        map_sha256=hashlib.sha256(map_path.read_bytes()).hexdigest(),map_recomputed_match=True,
+        tool_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),boards=boards,
+        observation_pass=all(b['observation_pass'] for b in boards.values()),
+        physical_bound_verified=False,execution_authorized=False,full_acceptance=False)
+
+
 def main():
     from pcm_profile import campaign_profile
     from secure_pcm_evidence import campaign_child_epoch
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('run',type=Path);parser.add_argument('--phy',type=Path,required=True)
+    parser.add_argument('run',type=Path)
+    source=parser.add_mutually_exclusive_group(required=True)
+    source.add_argument('--phy',type=Path,help='existing explicit PSK native PHY-register evidence')
+    source.add_argument('--map',type=Path,help='normal GFSK/PCM first-event map and frozen wire; NOT PHY proof')
     args=parser.parse_args()
     try:
+        if args.map is not None:
+            result=map_review(args.run,args.map)
+            print(json.dumps(result,indent=2));return 0 if result['observation_pass'] else 1
         campaign=args.run/'campaign.json';manifest=json.loads(campaign.read_text());expected=manifest['expected_boards']
         campaign_profile(expected);phy=json.loads(args.phy.read_text())
         digest=hashlib.sha256(campaign.read_bytes()).hexdigest()

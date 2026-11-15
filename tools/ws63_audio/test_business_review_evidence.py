@@ -1,7 +1,7 @@
 """Synthetic counterexamples; these fixtures are not hardware evidence."""
 import unittest
 from wake_budget_evidence import logical_tail_sites
-from business_review_evidence import business_review_observation, calculate, decode_wire, linked_business_review
+from business_review_evidence import business_review_observation, calculate, decode_wire, linked_business_review, map_review
 from pcm_profile import expected_wire, campaign_profile
 from test_service_timing_evidence import selected_build
 
@@ -56,6 +56,36 @@ def lease_fixture(role,version):
 
 
 class BusinessReview(unittest.TestCase):
+    def test_map_cli_path_rechecks_same_uart_wire_and_keeps_phy_unknown(self):
+        import hashlib,json,tempfile,copy
+        from pathlib import Path
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory(prefix='ws63-buffer-observer-') as tmp:
+            root=Path(tmp);expected={};maps=dict(pair=dict(observation_pass=True),boards={},inputs={});data={}
+            for role,sn in enumerate(('23121301','23121305')):
+                raw,wire=lease_fixture(role,3)
+                raw+=line('RADIO_BUFFER_CONTRACT',version=1,slot=0,layout=1,result=0,mic=4,
+                    phy0=1451,native0=1444,phy1=1451,native1=1444,capacity=1528,
+                    header_owner_known=0,scope='lengths-not-framing-or-airtime-proof',irq=0).encode()
+                data[sn]=raw;(root/(sn+'.uart.bin')).write_bytes(raw)
+                expected[sn]=dict(selected_build(),node=role+1,service_channel_audit=True,
+                    radio_business_review_version=3,radio_buffer_contract_version=1)
+                maps['boards'][sn]=dict(header=dict(parent=7,role=role),plan=dict(wire=wire.hex()))
+                h=hashlib.sha256(raw).hexdigest();maps['inputs'][sn]=dict(raw_sha256=h,selected_sha256=h)
+            (root/'campaign.json').write_text(json.dumps(dict(expected_boards=expected)))
+            target=root/'map.json';target.write_text(json.dumps(maps))
+            def boot(uart,campaign,role):return data[uart.name.removesuffix('.uart.bin')],dict(has_failure_or_exception=False)
+            with patch('channel_map_evidence.campaign',return_value=maps),patch('secure_pcm_evidence.campaign_boot_epoch',side_effect=boot):
+                q=map_review(root,target);self.assertTrue(q['observation_pass'],q)
+                self.assertFalse(q['physical_bound_verified']);self.assertFalse(q['execution_authorized'])
+                forged=copy.deepcopy(maps);forged['pair']['observation_pass']=False;target.write_text(json.dumps(forged))
+                with self.assertRaises(ValueError):map_review(root,target)
+                target.write_text(json.dumps(maps));(root/'23121301.uart.bin').write_bytes(data['23121301']+b'x')
+                with self.assertRaises(ValueError):map_review(root,target)
+                (root/'23121301.uart.bin').write_bytes(data['23121301'])
+                data['23121301']=data['23121301']+b'x' # selected boot differs even if raw hash still matches
+                with self.assertRaises(ValueError):map_review(root,target)
+
     def test_native_buffer_contract_preserves_full_phy_and_old_semantics(self):
         for role in (0,1):
             raw,wire=lease_fixture(role,3)

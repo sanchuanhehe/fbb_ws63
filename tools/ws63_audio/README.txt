@@ -6179,7 +6179,7 @@ The frozen task-only RADIO_BUFFER_CONTRACT record is emitted after retirement,
 one per review, with actual local usable capacity and separately calculated
 native/PHY extents. No new per-frame capture, ISR callback, pool or task.
 
-business_review_evidence.py (existing read-only --phy workflow) requires the
+business_review_evidence.py (read-only --phy or --map workflow) requires the
 matching declaration, recomputes capacity independently and keeps all timing,
 lease, native/peer/proof gates. Old manifests retain the original semantics;
 a marker with missing/old metadata cannot upgrade a report. The linked build
@@ -6192,3 +6192,14 @@ The analyzer does not operate hardware. build_audio.py builds only;
 control_campaign.py still resets/captures the explicitly selected authorized
 pair. These observations do not prove header generation, physical RF overhead,
 end-to-end latency, a resource lease, automatic selection/switching or M0-M5.
+
+Normal PCM map-bound replay (no device access):
+  python3 tools/ws63_audio/channel_map_evidence.py COMPLETED_CAPTURE > /tmp/ws63-map.json
+  python3 tools/ws63_audio/business_review_evidence.py COMPLETED_CAPTURE --map /tmp/ws63-map.json
+
+--map independently reruns the complete map observer, requires exactly the same
+saved map result and clean selected UART hashes/role/wire, and then checks the
+frozen business/buffer records. It is usable for normal GFSK captures. It is
+NOT a substitute PHY-register/airtime witness; physical_bound_verified and
+execution_authorized stay false. The historical --phy path still requires its
+explicit PSK candidate PHY evidence and retains its previous output semantics.

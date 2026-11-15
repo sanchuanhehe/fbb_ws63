@@ -4820,3 +4820,10 @@ plan/business/资源review链增加显式COMPLETE_PDU或SINGLE_SDU存储契约�
 采用已证L+MIC输入，完整PHY模型不变；未知分片映射明确拒绝。复用冷报告/独立
 重算，不另建planner或IOB入口。软件/SDK后先本地提交，再固定两角色secure320
 核对新长度记录与原正式回调/清理；头生成/实际PHY闭环和AUTO等门槛均未关闭。
+
+2026-11-16 97ed两角色矩阵已结束：native324/PHY模型331与容量1528各自记录、
+同wire/map/boot独立重算通过；1192有效/消费、20尾帧排空、1207UNCONFIRMED退休。
+10补零/7native错误/3拒绝、原两总FAIL与未知PHY/头生成均保留。只读--map工具
+接通普通GFSK预算复现（不替代PHY证据），1164工具测试；无新C/SDK编译声明。
+当前无活动实验；下一原业务planner实际更新/安装读回/AUTO及独立协议/恢复/
+高目标/长测按既有优先级继续，不把SINGLE_SDU边界误作整个分片目标已完成。

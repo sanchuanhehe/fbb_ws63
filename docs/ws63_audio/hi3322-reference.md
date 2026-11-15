@@ -1271,3 +1271,10 @@ AES/所有硬件模式通用ABI。正式无捕获结果、此前诊断PD/SED及�
 | 2026-11-16 参考机制 → 当前WS63缺陷 | 实现选择 | 证据与边界 |
 | --- | --- | --- |
 | 3322/3372的业务/封装/长度/地址/PD分层提示须分开核算；WS63原native已证L+MIC，模型PDU+MIC却被同一buffer容量比较 | audio_iob_buffer_measure共享COMPLETE_PDU/SINGLE_SDU契约接plan/business/native translation；不改56B wire/PHY完整时间、不移植H或>>2；未知分片映射拒绝 | 788/789模型、1163工具、6SDK；全部75场景既有执行镜像的分配段重新编译一致，未计新QEMU。新实板尚待执行，冷记录不是PD/RF读回或AUTO授权 |
+
+97edfeca本机两角色接续：新冻结记录明确native324/PHY模型331/可用容量1528，
+与同一wire/map/boot关联后独立重算通过；1192正式回调/内容消费、20尾帧全排空，
+1207TX安全退休仍全UNCONFIRMED。10补零/7native错/3拒绝及两原总FAIL保留，不将
+参考的长度分层推成WS63头生成闭合或传输改善。普通GFSK新增只读--map重放入口，
+独立重算map/双方UART，工具1164通过；原PSK --phy边界不变。详TX契约/length-budget
+胶囊。没有新增Hi芯片硬件结果，也没有新高格式/AUTO/安全恢复/M0～M5通过声明。

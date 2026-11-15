@@ -782,3 +782,58 @@ helper自身0B、冷报告48B，不是完整ROM/IRQ/其他路径峰值或整机�
 各一轮3s源/45s观察，检查新长度记录、正式回调、map、STOP/安全退休及credit。
 未改变PCM/r1/缓存/2ms/credit/slot，不以本里程碑关闭封装生成、真实PHY模型与
 安装闭环、原UNKNOWN/迟到/安全恢复/高格式低时延/AUTO或完整M0～M5。
+
+2026-11-16 长度／原生存储契约实板后继（固件97edfeca）
+-------------------------------------------------
+按预定两轮：secure G301/T305、G305/T301，无追加重试。正式320B/10ms、3s源，
+无layout/envelope/legacy align；cache/r1/2ms/credit/无线时隙均不改。实际源生成
+完成跨度2.989703～3.039992s；45s仍仅观察窗。
+
+每端均取得一条冻结的RADIO_BUFFER_CONTRACT v1：layout1、MIC4，native0/1均324、
+PHY model0/1均331、local capacity1528、header_owner_known0、IRQ0。独立重算对应
+同一first-event map、56B wire及clean boot，原所有未知租约/时钟/响应证明保留。
+这是实际记录/选择/预算单位一致性，不是新物理TXPD/SED或头生成/PHY airtime证明。
+既有native构造指令/快照和本轮记录分账，没有把+7模型改写成实测EM头。
+
+G映射   本板  TX提交  正式有效回调/内容消费  补零  拒绝  native错误
+301     301   300     301/301               0     0     0
+301     305   305     300/300               0     0     0
+305     305   300     294/294               7     0     4
+305     301   302     297/297               3     3     3
+合计1192有效回调=内容正确数字消费，bad/重复/ISR回调0；20帧正常STOP尾帧全排空，
+cancel_after/expire_after0，service层另有4帧stopped，不能计为正式消费。
+1207 native TX全部安全退休并take，结果全UNCONFIRMED；credit2/FREE2，公开池/
+借用/队列/绑定/TXPD/buffer最终归零。map/event/TX/RX drain/尾帧及既有AUTH资源
+专项门禁通过，不解除一次鉴权/安全复用guard，也不证明全Controller未来producer
+屏障。首轮无补零、次轮10补零的差别不能归因本次长度单位修复或当作稳定性改善。
+3拒绝+7native错误与10补零至多是计数关联，未逐帧证明；UNKNOWN不命名空口丢失。
+两轮原control总FAIL、每端七项False及原准入/源策略/ordering判据完整保留。
+旧6d08、fc四轮、298/300等历史不回写；没有端到端校准或LA、长测/高格式验收。
+
+软件提交97edfeca；软件6886条SHA索引：
+e4bf7bcadaa3942b575ebcd4691d9bfcfc5d523f2a5d9f3a47f4abd24fa7887c。
+主机788/789、工具1163、六SDK及构造执行复用的验证边界仍见前节，不因本轮
+实板正常输出而升级为负面容量/多片/真实MIC查询/原生超时均已实测。
+本轮没有再次实板测试plain、普通SLE、高1440或恢复；plain/SLE的6d08历史独立。
+
+原始捕获：control-length-secure-g{301,305}-20261116-r1。
+胶囊length-budget-hardware-20261116-r1保留矩阵/driver/analysis、UART SHA、签名
+固件/flash metadata、全部原FAIL及独立map/预算/退休/安全输出。分析说明提交与
+实际固件97ed分开绑定。最终已装G305/node1、T301/node2，正常STOP/RELEASE后静止，
+没有活动媒体实验。
+
+正式只读工具接续：business_review_evidence.py新增--map，与原PSK专用--phy互斥。
+--map对已有map结果重新运行channel_map_evidence并逐项相等比较，再校验两端
+原始/选定UART SHA、同一clean boot/parent/role/wire与typed buffer记录；不依赖
+临时脚本调用内部API。结果明确physical_bound_verified与execution_authorized均为false，不能把
+map身份替代PHY读回；原--phy输出和旧buffer元数据语义不改。
+两份真实UART用新CLI独立重放通过。工具1164/1164；新增合成反例仍是模型，
+首轮双后缀文件名夹具错误保留，修正夹具后通过，不是改设备数据/源期望或门槛。
+
+python3 tools/ws63_audio/channel_map_evidence.py COMPLETED_CAPTURE > /tmp/ws63-map.json
+python3 tools/ws63_audio/business_review_evidence.py COMPLETED_CAPTURE --map /tmp/ws63-map.json
+
+下一继续真实PHY/头生成与已批准业务planner正常协商、安装/读回/AUTO闭环，以及
+独立Host迟到/补零归因/安全恢复/发现历史/高stereo5ms低时延/完整SLE/长测。当前
+SINGLE_SDU拒绝未知多片映射是实际能力边界，不意味着目标分片/高格式已经完成。
+完整goal保持ACTIVE，未以本里程碑替代原M0～M5或16b2范围/验收。
