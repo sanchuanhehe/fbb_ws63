@@ -3,6 +3,9 @@
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
+#include "ws63_native_crypto_tasks.h"
+/* Task-custody APIs are stubs in this publication-order fixture. Production
+ * custody, cancel and callback/free paths have their own composed C tests. */
 
 typedef void (*hash_callback)(const void *,uint32_t,uint32_t);
 void encrypt_set_hash_task(uint32_t,const void *,const void *,uint32_t,hash_callback);
@@ -22,6 +25,19 @@ void dts_free(void *p)
     for(unsigned n=0;n<count;n++)assert(queue[n]!=p); /* a linked free is unsafe */
     ++freed;free(p);
 }
+audio_result ws63_crypto_task_begin(uint32_t tag,ws63_crypto_task_token *out)
+{assert(tag && out && !locked);*out=(ws63_crypto_task_token){0,1};return AUDIO_OK;}
+audio_result ws63_crypto_task_attach(ws63_crypto_task_token id,void *p)
+{assert(id.serial==1 && p && !locked);return AUDIO_OK;}
+audio_result ws63_crypto_task_publish(ws63_crypto_task_token id)
+{assert(id.serial==1 && locked);return AUDIO_OK;}
+void ws63_crypto_task_private_free(ws63_crypto_task_token id,void *p)
+{assert(id.serial==1 && !locked);dts_free(p);}
+void ws63_crypto_task_allocation_failed(ws63_crypto_task_token id)
+{assert(id.serial==1 && !locked);}
+void ws63_crypto_task_producer_end(ws63_crypto_task_token id)
+{assert(id.serial==1 && !locked);}
+void fsm_msg_buf_free(void *p) {assert(!locked && p);free(p);++msg_freed;}
 void *fsm_msg_alloc(uint32_t size)
 {assert(size==1 && !locked);if(fail_message)return NULL;++msg_allocated;return malloc(size);}
 void dts_disable_int(void) {assert(!locked);locked=1;}

@@ -245,7 +245,8 @@ def prepare(out, standard_llcp=False, native_config=False, parent_crypto=False,r
         aliases.setdefault('lm_gle_acb_srv_enc.c.obj',[]).append('lm_gle_acb_set_iv')
         # Same-member set_sm3_task calls must reach the checked source
         #publication order too; --wrap alone cannot replace that local edge.
-        aliases.setdefault('enc_kd_sm3_ram.c.obj',[]).append('encrypt_set_hash_task')
+        aliases.setdefault('enc_kd_sm3_ram.c.obj',[]).extend([
+            'encrypt_set_hash_task','encrypt_done_sm3','encrypt_clear_sm3_tasks'])
         # ROM's fixed create/destroy trampolines resolve these RAM definitions.
         # Preserve ordinary tasks under native aliases; only the crypto entry
         # uses checked handle custody and delete-before-free ordering.

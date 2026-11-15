@@ -19,6 +19,7 @@
 #ifdef WS63_AUDIO_PARENT_AUTH
 #include "ws63_parent_auth.h"
 #include "ws63_native_crypto_worker.h"
+#include "ws63_native_crypto_tasks.h"
 #include "ws63_native_security_queue.h"
 #include "ws63_native_sm_timer.h"
 static ws63_parent_auth parent_auth;
@@ -675,6 +676,12 @@ static audio_result parent_auth_retired(void)
             parent_auth.generation,worker.requested,worker.allocated,worker.create_failed,worker.deleted,
             worker.already_gone,worker.freed,worker.pending,worker.faults,worker.rejected,
             worker.last_delete,worker.last_free,worker.serial,worker.owner_tid);
+        static ws63_native_crypto_tasks_stats tasks;ws63_native_crypto_tasks_get_stats(&tasks);
+        osal_printk("[AUDIOCTRL] SECURITY_CRYPTO_TASKS_RETIRED version=1 generation=%u requested=%u allocated=%u published=%u completed=%u cancelled=%u abandoned=%u freed=%u allocation_failed=%u pending=%u high=%u producing=%u callbacks=%u notifications=%u cancel_requests=%u deferred=%u rejected=%u faults=%u serial=%u producer=%ld consumer=%ld queue=%u state=%u triggered=%u capacity=8 scope=boot-RAM80-task-not-AES-or-message-fence irq=0\r\n",
+            parent_auth.generation,tasks.requested,tasks.allocated,tasks.published,tasks.completed,tasks.cancelled,
+            tasks.abandoned,tasks.freed,tasks.allocation_failed,tasks.pending,tasks.high,tasks.producing,tasks.callbacks,
+            tasks.notifications,tasks.cancel_requests,tasks.deferred,tasks.rejected,tasks.faults,tasks.serial,
+            tasks.producer_tid,tasks.consumer_tid,tasks.queue_count,tasks.state,tasks.triggered);
         osal_printk("[AUDIOCTRL] PARENT_MATERIAL_RETIRED generation=%u fault=%d cleared=%u scope=private-copy-only irq=0\r\n",
             parent_auth.generation,parent_auth.material.fault,(unsigned)ws63_parent_crypto_cleared(&parent_auth.material));
         osal_printk("[AUDIOCTRL] PARENT_AUTH_RETIRED generation=%u fault=%d notification_error=%u scope=adapter-not-full-SM irq=0\r\n",

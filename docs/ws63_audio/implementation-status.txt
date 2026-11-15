@@ -1,3 +1,16 @@
+2026-11-15 RAM派生任务所有权软件接续（goal ACTIVE，scope16b2不变）
+范围契约16b2c50d及三份指定文档已落实，不重复重建goal或范围提交；原M4延期理由
+和高48k24stereo/加密/5ms/30ms/AUTO、所有未修订M0～M5继续有效。无活动实验，
+接续5ef7aa5f未完安全回收：RAM80B任务先登记生产者，取消活动任务等待完成及callback/
+原dts_free返回，禁止仅以队列空清除private material。八元数据票据不是新PCM队列/
+credit；默认固件bin/sign/pkg及严格ALLOC/PT_LOAD等价。593/594 ASan+UBSan、1045
+工具、3 SDK和两个ELF/ROM静态见证通过，原模型/编译/审计拒绝保留；当前候选未实板。
+组件新增writable静态输入313B（SRAM221+TCM92），OPEN所选2864不变，非全机/峰值界。
+详controller-ram-task-custody.md及crypto-ram-tasks-software-20261115-r1封存。RAM
+零计数必须NOT_EXERCISED；下一正常320B两角色，再继续AES/引擎/消息/未来生产者及
+代次屏障，secure recovery和单次鉴权限制仍保留。STOP/发现历史/无线更新/全部高目标/
+安全/恢复/普通SLE/第三方/长测未通过项继续未完成，不改缓存/r1/2ms/credit/时隙。
+
 2026-11-15 never-CONNECTED两板实测与正常回归（goal ACTIVE，非整体验收）
 固件eb537b6e/工具a0c226b7：两物理板各作G，在真实连接API硬件断点后保持对端
 复位，真实connFFFF/DISCONNECTED/失败之后均完成acquired0 partial退休，通知/HCI/

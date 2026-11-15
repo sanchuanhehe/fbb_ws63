@@ -2866,12 +2866,29 @@ add_test(NAME native_hci_internal_event_custody_and_cancel COMMAND test_native_h
 
 add_executable(test_crypto_publish tests/test_crypto_publish.c platform/ws63_native_crypto_publish.c)
 target_compile_definitions(test_crypto_publish PRIVATE WS63_AUDIO_NATIVE_TEST=1)
+target_include_directories(test_crypto_publish PRIVATE include platform)
 target_compile_options(test_crypto_publish PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
 if(AUDIO_SANITIZERS)
     target_compile_options(test_crypto_publish PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
     target_link_options(test_crypto_publish PRIVATE -fsanitize=address,undefined)
 endif()
 add_test(NAME controller_hash_publication_before_native_ownership COMMAND test_crypto_publish)
+
+add_executable(test_crypto_tasks tests/test_crypto_tasks.c platform/ws63_native_crypto_publish.c platform/ws63_native_crypto_tasks.c)
+target_compile_definitions(test_crypto_tasks PRIVATE WS63_AUDIO_NATIVE_TEST=1)
+target_include_directories(test_crypto_tasks PRIVATE include platform tests/native_stubs)
+target_compile_options(test_crypto_tasks PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_crypto_tasks PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_crypto_tasks PRIVATE -fsanitize=address,undefined)
+endif()
+foreach(task_case normal algorithm1 allocation-failure message-failure cancel-private-alloc
+        cancel-private-message cancel-queued-order cancel-active aes-isolation cancel-in-callback
+        submit-in-callback consumer-before-producer-return free-address-handoff idle-clear
+        empty-done inactive-done state-and-trigger capacity isr-producer wrong-consumer
+        isr-consumer callback-reentrant-done callback-clear busy-clear unknown-head stale-token)
+    add_test(NAME controller_crypto_ram_task_${task_case} COMMAND test_crypto_tasks ${task_case})
+endforeach()
 
 add_executable(test_crypto_worker tests/test_crypto_worker.c platform/ws63_native_crypto_worker.c)
 target_compile_definitions(test_crypto_worker PRIVATE WS63_AUDIO_NATIVE_TEST=1)

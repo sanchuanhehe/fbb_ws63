@@ -5823,3 +5823,21 @@ worker version; campaign_profile rejects mixed/unsupported pairs before devices.
 Tests: test_crypto_worker_evidence (synthetic readers), existing hci/control
 tests and legacy replay. Never counts this as worker computation, native KDF/
 AES/message/future closure, software recovery or PCM delivery.
+
+Controller RAM80 task custody (AUTH-only, software milestone)
+The existing publisher now registers a producer before allocation; the fixed8
+metadata tickets span task publication, callback return, actual dts_free return
+and producer return. Active/callback cancellation is deferred. It does not fence
+AES64, engine work, native owner-message dispatch or future producers. Secure
+recovery remains prohibited. No PCM pool/credit/radio/cache/threshold changes.
+Builds require crypto-tasks-link-audit.json12 witnesses, retirement presence and
+crypto_task_custody_version1. audit_crypto_producers.py additionally extracts
+six pinned queue/private-message ROM functions and the actual strong source
+bindings. The CLI is read-only; no device programming/reset or key output.
+Run models/tools with the documented test_host.py and unittest commands above;
+test_crypto_tasks composes production publisher/custody with native lifecycle
+models. test_crypto_tasks_link checks positive and counterexample witnesses.
+Artifacts retain source snapshots, ELF/map, original refusals and audit JSON.
+Details/commands/limits: docs/ws63_audio/controller-ram-task-custody.md.
+Zero RAM allocations are NOT_EXERCISED, even when an ECC worker ran. A quiet
+boot-global row is neither per-generation ownership nor a safe-reconnect fence.

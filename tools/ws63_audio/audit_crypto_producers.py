@@ -55,6 +55,14 @@ RETIRE_LINKED=(
 WORKER_LINKED=('native_dts_task_create','native_dts_task_destroy','ws63_crypto_worker_identity',
     'ws63_native_crypto_worker_quiescent','parent_auth_queues','LOS_TaskDelete','LOS_CurTaskIDGet','OsTaskEntry',
     'osal_kthread_lock','osal_kthread_unlock','__wrap_osal_kthread_lock','__wrap_osal_kthread_unlock','osal_kthread_create')
+TASK_LINKED=('encrypt_set_hash_task','encrypt_done_sm3','encrypt_clear_sm3_tasks',
+    '__wrap_encrypt_cancel_key_deriv_algo_tasks','lm_gle_del_enc_change_srv_fsm_act',
+    'lm_gle_acb_set_sk_hash_task','encrypt_set_sm3_task','free_owned',
+    'ws63_crypto_task_private_free','ws63_native_crypto_tasks_quiescent',
+    '__wrap_osal_irq_lock','__wrap_osal_irq_restore')
+TASK_ROM_FUNCTIONS={'queue_head':(0x13471e,0x134722),'queue_tail':(0x134722,0x134726),
+    'queue_size':(0x134726,0x13472a),'queue_init':(0x13472a,0x134734),
+    'private_message_alloc':(0x13f5c4,0x13f5d6),'private_message_free':(0x13f5d6,0x13f5dc)}
 
 
 def _ins(text,address,op,args):
@@ -347,18 +355,83 @@ def linked_publish(assembly,symbols):
         return [a for a,op,arg in body if op in ('jal','jal16','j','j16','call','tail') and
             re.search(r'<'+re.escape(name)+r'>$' ,arg)]
     order=[sites(n) for n in ('dts_malloc','fsm_msg_alloc','list_insert_back','fsm_send_msg')]
+    custody=bool(re.search(r'^[0-9a-f]+ [0-9a-f]+ T ws63_native_crypto_tasks_quiescent$',symbols,re.M))
     checks=dict(strong_exact_source_symbol=bool(re.search(r'^[0-9a-f]+ [0-9a-f]+ T encrypt_set_hash_task$',symbols,re.M)),
         original_selector_to_source=edge(code('lm_gle_acb_set_sk_hash_task'),'encrypt_set_hash_task'),
         original_adapter_to_source=edge(code('encrypt_set_sm3_task'),'encrypt_set_hash_task'),
         native_alloc80=literal(body,80,'a0'),message_alloc1=literal(body,1,'a0'),
         allocation_precedes_publication=all(len(x)==1 for x in order) and [x[0] for x in order]==sorted(x[0] for x in order),
-        private_failure_native_free=edge(body,'dts_free'),
+        private_failure_native_free=edge(body,'ws63_crypto_task_private_free' if custody else 'dts_free'),
         original_secure_copy=edge(body,'memcpy_s'),
         native_queue_exclusion=edge(body,'__wrap_dts_disable_int') and edge(body,'__wrap_dts_enable_int'),
         no_original_publish_fallback=not edge(body,'native_encrypt_set_hash_task'))
+    if custody:
+        begin=sites('ws63_crypto_task_begin');attach=sites('ws63_crypto_task_attach');commit=sites('ws63_crypto_task_publish')
+        checks.update(producer_registered_before_allocation=len(begin)==len(attach)==len(commit)==1 and
+            bool(order[0]) and bool(order[2]) and begin[0]<order[0][0]<attach[0]<commit[0]<order[2][0],
+            producer_return=edge(body,'ws63_crypto_task_producer_end'),
+            allocation_failure=edge(body,'ws63_crypto_task_allocation_failed'),
+            unpublished_message_return=edge(body,'fsm_msg_buf_free'))
     if not all(checks.values()):raise ValueError('Controller publication link changed: '+repr(checks))
     return dict(scope='exact source binding/call sites, not all-path CFG, OOM hardware, cancel or producer fence',
         checks=checks,full_acceptance=False)
+
+
+def linked_task_ownership(assembly,symbols):
+    """Compiled bindings/order witnesses for RAM80 custody, not a CFG fence."""
+    f=Functions(assembly,symbols);code=f.code
+    done=code('encrypt_done_sm3');cancel=code('__wrap_encrypt_cancel_key_deriv_algo_tasks')
+    clear=code('encrypt_clear_sm3_tasks');free=code('free_owned',part=True)
+    def sites(body,name):return [a for a,o,v in body if edge([(a,o,v)],name)]
+    def has(body,op,args):return any(o==op and re.fullmatch(args,v) for _,o,v in body)
+    def word_at(offset):
+        return has(done,'lw',rf'\w+,{offset}\(\w+\)') or all(
+            has(done,'lbu',rf'\w+,{offset+n}\(\w+\)') for n in range(4))
+    def irq_edge(name,address):
+        wrapped='__wrap_'+name
+        rows=re.findall(r'^([0-9a-f]+)(?: [0-9a-f]+)? T '+wrapped+r'$',symbols,re.M)
+        return edge(done,name) or edge(done,wrapped) and len(rows)==1 and int(rows[0],16)==address and edge(
+            [i for i in f.insns if address<=i[0]<address+8],name)
+    notify=sites(done,'fsm_send_basic_msg');pop=sites(done,'list_pop')
+    checks=dict(
+        strong_source_bindings=all(bool(re.search(r'^[0-9a-f]+ [0-9a-f]+ T '+n+r'$',symbols,re.M)) for n in
+            ('encrypt_set_hash_task','encrypt_done_sm3','encrypt_clear_sm3_tasks','__wrap_encrypt_cancel_key_deriv_algo_tasks')),
+        native_service_uses_cancel_wrapper=edge(code('lm_gle_del_enc_change_srv_fsm_act'),'__wrap_encrypt_cancel_key_deriv_algo_tasks'),
+        cancel_preserves_native_aes=edge(cancel,'encrypt_cancel_key_deriv_algo_tasks') and
+            edge(cancel,'list_init') and edge(cancel,'list_pop') and edge(cancel,'list_insert_back'),
+        cancel_checks_active60=has(cancel,'lbu',r'\w+,60\(\w+\)'),
+        done_native_layout=word_at(52) and word_at(56) and
+            has(done,'lbu',r'\w+,60\(\w+\)') and has(done,'lbu',r'\w+,61\(\w+\)'),
+        done_original_result_and_owner_message=edge(done,'memcpy_s') and literal(done,32) and
+            literal(done,0x39ffff) and literal(done,0xb004f) and len(notify)==len(pop)==1 and notify[0]<pop[0],
+        callback_is_indirect_in_task_context=any(o=='jalr' for _,o,v in done) and
+            irq_edge('osal_irq_restore',0x14ceb8) and irq_edge('osal_irq_lock',0x14cea8),
+        callback_then_actual_free=edge(done,'free_owned') and edge(free,'dts_free'),
+        private_failure_uses_same_free=edge(code('ws63_crypto_task_private_free'),'free_owned'),
+        original_idle_clear_only=edge(clear,'native_encrypt_clear_sm3_tasks') and not edge(clear,'fsm_list_free'),
+        auth_retirement_gate=edge(code('parent_auth_queues'),'ws63_native_crypto_tasks_quiescent'),
+        bounded_no_new_payload_allocator=not any(edge(code(n),a) for n in
+            ('encrypt_done_sm3','__wrap_encrypt_cancel_key_deriv_algo_tasks','encrypt_clear_sm3_tasks') for a in
+            ('dts_malloc','malloc','LOS_MemAlloc')),
+    )
+    if not all(checks.values()):raise ValueError('compiled RAM task custody changed: '+repr(checks))
+    return dict(version=1,scope='pinned RAM80 producer/callback/free-return witnesses; branch models separate; not AES engine, owner-message or future-producer fence',
+        checks=checks,hardware_execution=False,secure_recovery_proved=False,full_acceptance=False)
+
+
+def task_rom_contract(parts):
+    _rom_ranges(parts,TASK_ROM_FUNCTIONS)
+    rows={
+        'queue_head':((0x13471e,'lw','a0,0(a0)'),),
+        'queue_tail':((0x134722,'lw','a0,4(a0)'),),
+        'queue_size':((0x134726,'lw','a0,8(a0)'),),
+        'queue_init':((0x13472c,'sw','a5,0(a0)'),(0x13472e,'sw','a5,4(a0)'),(0x134730,'sw','a5,8(a0)')),
+        'private_message_alloc':((0x13f5c6,'addi','a0,a0,20'),(0x13f5c8,'jal','ra,0x1366fc'),(0x13f5ce,'addi','a0,a0,20')),
+        'private_message_free':((0x13f5d6,'addi','a0,a0,-20'),(0x13f5d8,'j','0x136706')),
+    }
+    checks={k:all(_ins(parts[k],*r) for r in required) for k,required in rows.items()}
+    if not all(checks.values()):raise ValueError('pinned RAM task queue/message layout changed: '+repr(checks))
+    return checks
 
 
 def audit(out,rom,elf):
@@ -378,22 +451,26 @@ def audit(out,rom,elf):
         text=run('objdump','-dr','--section=.text.'+fn,objects[obj]).decode()
         (out/(fn+'.asm')).write_text(text);parts[key]=text
     archive_parts=parts;archive=archive_contract(parts);parts={}
-    for key,(lo,hi) in {**ROM_FUNCTIONS,**RETIRE_ROM_FUNCTIONS}.items():
+    for key,(lo,hi) in {**ROM_FUNCTIONS,**RETIRE_ROM_FUNCTIONS,**TASK_ROM_FUNCTIONS}.items():
         parts[key]=run('objdump','-D','-b','binary','-m','riscv:rv32','--adjust-vma=0x100000',
             f'--start-address={lo}',f'--stop-address={hi}',rom).decode()
         (out/(key+'.rom.asm')).write_text(parts[key]);(out/(key+'.rom.bin')).write_bytes(rom_data[lo-0x100000:hi-0x100000])
-    native=rom_contract(parts);retirement=retirement_contract(archive_parts,parts)
+    native=rom_contract(parts);retirement=retirement_contract(archive_parts,parts);task_rom=task_rom_contract(parts)
     symbols=run('nm','-n','-S',elf).decode();(out/'symbols.txt').write_text(symbols)
     selected=RETIRE_LINKED+(WORKER_LINKED if re.search(
         r'^[0-9a-f]+ [0-9a-f]+ T ws63_native_crypto_worker_quiescent$',symbols,re.M) else ())
+    task_custody=bool(re.search(r'^[0-9a-f]+ [0-9a-f]+ T ws63_native_crypto_tasks_quiescent$',symbols,re.M))
+    if task_custody:selected+=TASK_LINKED
     linked='\n'.join(run('objdump','-d','--disassemble='+name,elf).decode() for name in selected)
     (out/'retirement-linked.asm').write_text(linked)
     linked_custody=linked_retirement(linked,symbols)
+    tasks=linked_task_ownership(linked,symbols) if task_custody else None
     table=dispatch_table(elf.read_bytes(),symbols);(out/'derive-table.bin').write_bytes(bytes.fromhex(table['bytes']))
     (out/'driver.py').write_bytes(Path(__file__).read_bytes())
     result=dict(scope='pinned static KDF/task/message custody boundaries only; not producer fencing or hardware acceptance',
         repository=repository_state(),commands=commands,archive_checks=archive,rom_checks=native,
         retirement=retirement,linked_retirement=linked_custody,dispatch_table=table,
+        ram_queue_message_checks=task_rom,linked_ram_task_custody=tasks,
         inputs={str(p.resolve()):hashlib.sha256(p.read_bytes()).hexdigest() for p in (LIB,rom,elf,TOOL/'riscv32-linux-musl-objdump',TOOL/'riscv32-linux-musl-nm')},
         conclusions=['ROM derivation dispatch index1 initially selects AES64B; RAM hash tasks use80B',
             'native service deletion has tag-scoped cancellation across two derivation queues',

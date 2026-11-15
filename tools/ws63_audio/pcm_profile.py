@@ -229,6 +229,10 @@ def campaign_profile(expected,peer_reset=False):
     if (len(workers)!=2 or any(type(v) is not int or v not in (0,1) for v in workers) or
         len(set(workers))!=1 or workers[0] and nodes!=[1,1]):
         raise ValueError('crypto worker custody requires paired typed native-node parent-auth ownership')
+    tasks=[b.get('crypto_task_custody_version',0) for b in expected.values()]
+    if (len(tasks)!=2 or any(type(v) is not int or v not in (0,1) for v in tasks) or
+        len(set(tasks))!=1 or tasks[0] and workers!=[1,1]):
+        raise ValueError('RAM crypto task custody requires paired checked crypto workers')
     empty_update=[b.get('iob_update_empty_phase_version',0) for b in expected.values()]
     if (len(empty_update)!=2 or any(type(v) is not int or v not in (0,1) for v in empty_update) or
         len(set(empty_update))!=1 or empty_update[0] and (peer_reset or not all(
