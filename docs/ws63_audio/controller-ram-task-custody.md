@@ -81,3 +81,8 @@ python3 tools/ws63_audio/audit_crypto_producers.py FRESH_ABI --rom artifacts/ws6
 STATS均verified0，unverified合计1191；rx_late/duplicate/reordered/overflow0。native RX到消费的本地最大值只可解释本地段，不能当源生成到消费E2E；本轮无外部同帧时钟校准、99.9%稳态、1h/24h、1000cycles、100recoveries、完整普通SLE/第三方、MIC/重放或高stereo/AUTO验收。
 
 证据：`artifacts/ws63-audio/crypto-ram-tasks-hardware-20261115-r1/summary.json`、`index.json`及`appendix-index.json`，绑定本地结果提交；两轮分别为 `control-crypto-ram-tasks-pcm-g{301,305}-20261115-r1/`，软件封存/原始FAIL不改。继续补AES/engine/消息实际退休及未来来源/代次隔离，secure recovery及单次鉴权限制仍在。全部scope16b2、STOP后续、发现历史/单向、真实更新/AUTO、高stereo5ms/30ms及未修订M0～M5仍未完成。
+
+2026-11-15 AES64源码接续：RAM tag cancel现在转交受控AES adapter，两个原队列均
+隔离后才走原ROM取消；已验证native AES callback内跨RAM取消模型。RAM报告/契约
+version1不变，不混入AES计数。详controller-aes-boundary.md末节；仅模型/构建，
+未把旧e70正常RAM硬件证据改成新AES非空或完整message/future fence。

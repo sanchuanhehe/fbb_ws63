@@ -2,6 +2,9 @@
 #include "ws63_native_crypto_tasks.h"
 #include "soc_osal.h"
 #include <stddef.h>
+#ifdef WS63_AUDIO_AES_TASK_CUSTODY
+#include "ws63_native_aes_tasks.h"
+#endif
 #ifndef WS63_AUDIO_NATIVE_TEST
 #include "los_config.h"
 #ifdef LOSCFG_KERNEL_SMP
@@ -30,10 +33,19 @@ audio_result ws63_native_aes_quiescent(void)
         stats.queue_count=g_aes_queue.count;stats.state=g_aes_state;
         if(stats.queue_count>stats.max_queued)stats.max_queued=stats.queue_count;
         uint32_t callback=g_ble_isr_process_tbl[13];
+#ifdef WS63_AUDIO_AES_TASK_CUSTODY
+        int mode=ws63_native_aes_tasks_binding_mode();
+        stats.callback_bound=mode && callback==(uint32_t)(mode==1?(uintptr_t)ws63_native_aes_irq:(uintptr_t)encrypt_done_aes);
+#else
         stats.callback_bound=callback==(uint32_t)(uintptr_t)encrypt_done_aes;
+#endif
         stats.table_bound=g_encrypt_key_deriv_tab[6]==(uint32_t)(uintptr_t)&g_aes_state &&
             g_encrypt_key_deriv_tab[7]==(uint32_t)(uintptr_t)&g_aes_queue &&
+#ifdef WS63_AUDIO_AES_TASK_CUSTODY
+            mode && g_encrypt_key_deriv_tab[8]==(uint32_t)(mode==1?(uintptr_t)ws63_native_aes_submit:(uintptr_t)encrypt_set_aes_task) &&
+#else
             g_encrypt_key_deriv_tab[8]==(uint32_t)(uintptr_t)encrypt_set_aes_task &&
+#endif
             g_encrypt_key_deriv_tab[9]==(uint32_t)(uintptr_t)encrypt_start_aes &&
             !g_encrypt_key_deriv_tab[10] && !g_encrypt_key_deriv_tab[11];
         if(!callback) {bump(&stats.uninitialized);bump(&stats.busy);}

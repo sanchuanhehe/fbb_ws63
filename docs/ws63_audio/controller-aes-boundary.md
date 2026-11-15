@@ -82,3 +82,31 @@ RAM80任务四端各实际request/allocate/publish/callback/complete/原dts_free
 实际源first→last / first→closed（µs）：G301 2989749/2999716，T305 3050098/3067622，G305 2989732/2999820，T301 3059588/3071516；约3秒源，45秒为观察窗。Host有限peak各3432/8192、overflow0，非完整峰值；STATS verified0/unverified1187，无校准E2E、按期限99.9%、长测或高配置/第三方通过。局部RX→消费时长不当作两端源生成→消费时延。
 
 证据 `artifacts/ws63-audio/aes-quiet-hardware-20261115-r1/`：110项SHA主索引、资源/时间质量及文档附录，release-binding绑定结果提交。两轮原始数据在 `control-aes-quiet-pcm-g{301,305}-20261115-r1/`。此前软件613/614模型、1052工具、3SDK/静态ABI仍分账；本次没有新C改动，不重跑无关模型。下一继续private producer/真正引擎与消息退休/未来来源和代次隔离，保持secure recovery保护；补零根因、STOP后续、发现历史/单向、正常无线更新/AUTO、高stereo5ms/30ms、安全/普通SLE/第三方和全部未修订M0～M5继续未完成。
+
+## AES64 任务所有权源码接续（软件阶段，基准bb12c767）
+
+2026-11-15继续实现，不把此前3915空快照升级为非空执行证据。新增 `ws63_native_aes_tasks.[ch]`，仅AUTH构建：
+
+1. 在真实 `bt_thread_handle → bt_init → encrypt_init` 入口包装原初始化，先执行原初始化，再检查空队列/state及原生表/ISR身份；中断排除内安装source constructor和event13包装，实际读回确认。派生表start/execute/done、原算法、EM读写和IRQ dispatch不改。原始ELF的表仍是原始指针，运行期安装须由新版本日志/读回证明。
+2. AES64分配前登记固定8个元数据票据。原64B节点、两个16B输入、tag+52、callback+56、active+60、1B self消息及native队列不变；callback字段改为受控proxy，原callback保存在票据。不是新增PCM池、credit或通用连接能力，也不把它当原生队列容量。先取消息再入队，OOM/取消只释放自己的私有对象。
+3. 保留原生callback的ISR时机，proxy只做有界身份/借用检查后调用原生callback；不增加应用或PCM逻辑。原16B结果仍借用至callback返回。IRQ包装调用原 `encrypt_done_aes`，它继续执行原owner消息、pop/free和self kick。只有整个原函数返回后，才凭不可变slot/serial退休；不以callback返回宣布free完成。free前的地址查询权与borrow分开，同址新任务不会被旧地址退休。
+4. RAM按tag取消转交本AES适配；两原队列均临时隔离后才调用原ROM取消。未活动节点可释放，活动/借用节点仅标记并等待原完成；幸存顺序不变。已取消任务不再调用尚未执行的原callback，但原函数仍会发owner消息，**消息并未因此退休**。AES原生callback内的跨RAM取消被明确识别，公开应用回调仍只走原Host任务链路。
+5. 包装原 `encrypt_reset/deinit`，有本类/RAM/worker所有权或绑定异常则拒绝原清理并锁存故障；空闲时执行原函数并复核。deinit后恢复原指针并记录已知空闲模式，再init可建立新绑定。它不是整个bt_reset/terminate的入口屏障：原调用者此前可能已做MAC/EM清理，ECC/消息/未来来源仍未全审完，不能据此放开安全恢复。
+6. 父鉴权增加AES task debt门禁，再查queue/state。原有SLE/Host/RAM/worker门禁保留。原生状态1即使队列已空仍BUSY；self kick分配失败也不伪造state0。未知节点、错owner、重入IRQ、绑定异常/序号耗尽锁存fault，不强制释放有歧义资源。
+7. 退休入口一次任务日志 `SECURITY_AES_TASKS_RETIRED version=1`，仅boot计数/owner/绑定状态，不输出key、结果或地址；空请求数仍是NOT_EXERCISED。queue快照升级version2，typed `crypto_aes_task_custody_version=1`必须与`crypto_aes_quiet_version=2`成对，旧version1保留原意义；不混合固件或追认旧结果。
+
+全生命周期仍不等于整个安全fence：未证明owner/self消息已经actual-free、引擎不会有迟到IRQ、未来producer已关闭或旧tag/handle绝不复用。全局API是void ABI，内部拒绝表现为fault/后续超时，不伪报协议成功。secure recovery和单次鉴权保护继续保留。
+
+最终软件验证：`aes-tasks-host-20261115-r5` **641/641**，`aes-tasks-pool1440-host-20261115-r5` **642/642**，ASan+UBSan，原ptrace限制关闭LSan。28组新增生产C组合模型包含1000轮正常、64B/消息OOM、private/queued/active/回调取消、跨RAM取消、callback提交、完成先于producer返回、同址复用、reset/deinit、self kick失败及错误绑定/owner/IRQ。原生算法/分配器/IRQ/FSM是模型，没有计算或执行原RISC-V AES。**1059项工具测试**通过，新增编译/版本反例；原20项queue模型和既有RAM/worker/Host回归均保留。
+
+故障与纠正原样保存：r1 SDK被GCC误导缩进检查拒绝，已拆开if/goto；r2拒绝原因是审计把可重定位的20B平台 `isr_reg_list`错当固定地址，现从唯一ELF B符号取址并核对两条引用。固定ROM callback表180194/派生表1802e8仍严格固定。编译器将已检查的PRIVATE=1留在callee-saved寄存器作1B分配参数；审计核对该明确分支/不被改写的寄存器路径，错误值/布局/越界标签均拒绝，不是看到任意常数1就接受。
+
+另有三份生产C红模型复现绑定异常后“恢复指针便再次OK”的问题，位于 `aes-tasks-binding-red-20261115-r1/`：三个进程预期断言abort，非硬件异常。已在quiescent和binding-mode查询锁存故障；新模型确认恢复指针仍RESOURCE。初期r1～r4模型快照、原拒绝/中间ELF与最终r5分开，不覆盖历史。
+
+最终 `build-aes-tasks-secure320-node{1,2}-20261115-r3`、`build-aes-tasks-selected320-node1-20261115-r3` **3 SDK通过**；AUTH强制20项AES所有权/真实调用者见证、14项queue/IRQ见证、遥测presence及所有旧安全审计。两个最终ELF/ROM独立审计通过；默认bin/sign/pkg、ALLOC/PT_LOAD七项与9099对照严格相同。当前候选尚未实板，不用bb12结果代替本候选，更不把空AES快照计为任务执行。
+
+同配置组件SRAM输入111588→111863B、writable111560→111835B，增加275B（元数据160+borrow/状态/token15+报告100）；另TCM stats100B，共新增可写静态输入375B。非全机RAM、heap、EM或对齐预算。OPEN所选2864B、报告112B不变；新自身入口submit64、IRQ32、proxy32、init16、lifecycle32、task free32、retire16、quiet16，不含原生callback、ROM、IRQ/内核及上下文。IRQ峰值和非空AES64水位尚未实测。
+
+最终sign SHA-256：node1 `1a7cf1c7b196fe1e713fb9a38c7ff07489cdba183371fa5c98309856b0c1b00c`；node2 `652c69862ddcad52bc2ce60cc5c6381a98f76de0338217e45aa0e65016b54c02`。软件封存 `artifacts/ws63-audio/aes-tasks-software-20261115-r1/index.json`，release-binding绑定提交。复现仍用上节正式工具，ABI入口换 `abi-aes-tasks-node{1,2}-20261115-r3`/对应ELF；构建精确argv、源码快照、map/固件/原失败哈希保存在封存中。
+
+下一先两角色320B正常回归及真实binding读回；若AES64计数仍零，明确未执行，并安排通过可信Controller任务入口的隔离非空请求/已知数据验证，不由Host线程硬调构造器或伪造IRQ/完成。随后继续消息actual-free、未来来源/代次屏障与安全恢复。STOP/补零根因、发现历史/单向、实际无线更新/AUTO、高stereo5ms/30ms、完整安全/SLE/第三方/长测和未修订M0～M5仍未完成。

@@ -21,6 +21,7 @@
 #include "ws63_native_crypto_worker.h"
 #include "ws63_native_crypto_tasks.h"
 #include "ws63_native_aes_quiet.h"
+#include "ws63_native_aes_tasks.h"
 #include "ws63_native_security_queue.h"
 #include "ws63_native_sm_timer.h"
 static ws63_parent_auth parent_auth;
@@ -683,8 +684,13 @@ static audio_result parent_auth_retired(void)
             tasks.abandoned,tasks.freed,tasks.allocation_failed,tasks.pending,tasks.high,tasks.producing,tasks.callbacks,
             tasks.notifications,tasks.cancel_requests,tasks.deferred,tasks.rejected,tasks.faults,tasks.serial,
             tasks.producer_tid,tasks.consumer_tid,tasks.queue_count,tasks.state,tasks.triggered);
+        static ws63_native_aes_tasks_stats at;ws63_native_aes_tasks_get_stats(&at);
+        osal_printk("[AUDIOCTRL] SECURITY_AES_TASKS_RETIRED version=1 generation=%u requested=%u allocated=%u allocation_failed=%u published=%u completed=%u cancelled=%u abandoned=%u freed=%u pending=%u producing=%u high=%u callbacks=%u irq_calls=%u empty_irqs=%u cancel_requests=%u deferred=%u init_calls=%u binds=%u resets=%u deinits=%u rejected=%u faults=%u serial=%u bound=%u owner=%ld scope=boot-AES64-task-not-message-or-future-fence irq=0\r\n",
+            parent_auth.generation,at.requested,at.allocated,at.allocation_failed,at.published,at.completed,at.cancelled,
+            at.abandoned,at.freed,at.pending,at.producing,at.high,at.callbacks,at.irq_calls,at.empty_irqs,
+            at.cancel_requests,at.deferred,at.init_calls,at.binds,at.resets,at.deinits,at.rejected,at.faults,at.serial,at.bound,at.owner_tid);
         static ws63_native_aes_quiet_stats aes;ws63_native_aes_quiet_get_stats(&aes);
-        osal_printk("[AUDIOCTRL] SECURITY_AES_NATIVE_SNAPSHOT version=1 generation=%u checks=%u quiet=%u busy=%u invalid=%u uninitialized=%u context_errors=%u faults=%u max_queued=%u queue=%u state=%u callback_bound=%u table_bound=%u scope=queue-state-only-not-producer-or-engine-fence irq=0\r\n",
+        osal_printk("[AUDIOCTRL] SECURITY_AES_NATIVE_SNAPSHOT version=2 generation=%u checks=%u quiet=%u busy=%u invalid=%u uninitialized=%u context_errors=%u faults=%u max_queued=%u queue=%u state=%u callback_bound=%u table_bound=%u scope=queue-state-and-tasks-not-engine-or-message-fence irq=0\r\n",
             parent_auth.generation,aes.checks,aes.quiet,aes.busy,aes.invalid,aes.uninitialized,aes.context_errors,
             aes.faults,aes.max_queued,aes.queue_count,aes.state,aes.callback_bound,aes.table_bound);
         osal_printk("[AUDIOCTRL] PARENT_MATERIAL_RETIRED generation=%u fault=%d cleared=%u scope=private-copy-only irq=0\r\n",

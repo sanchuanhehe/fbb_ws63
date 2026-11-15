@@ -1,3 +1,16 @@
+2026-11-15 AES64任务所有权软件接续（goal ACTIVE，scope16b2）
+基准bb12：正常Controller初始化内绑定AES64 source constructor和event13包装，保留
+原生算法/ISR callback时机及原完整完成函数；登记producer到callback/原函数free
+返回的票据，活动取消延期，reset/deinit有债务拒绝，父材料不提前清除。secure
+recovery仍禁止：engine/owner-self消息/未来来源及旧代次并未全部fence。
+641/642双池ASan+UBSan、1059工具、3SDK、两ELF/ROM的20所有权/调用者+14queue/IRQ
+见证通过；默认部署/ALLOC/PT_LOAD等价。修复绑定异常后查询不锁存fault的红模型，
+保留三次预期abort与早期编译/审计拒绝。writable输入+375B（SRAM275+TCM100），
+OPEN2864/报告112不变，非IRQ/整机上界。当前候选未实板，详controller-aes-boundary.md
+与aes-tasks-software-20261115-r1。下一正常320B两角色；AES64零计数须NOT_EXERCISED，
+再补可信Controller非空请求、消息/未来来源/恢复及全部STOP/发现历史/无线AUTO/高
+stereo5ms30ms/安全/普通SLE/第三方/长测，未修订M0～M5仍未完成。
+
 2026-11-15 9099原生AES门禁实板接续（goal ACTIVE，scope16b2）
 9099f635新鲜配对/320B两角色完成；3915次AES只读快照全部queue/state0、原表及
 ISR callback匹配，未观察非空AES，不能称engine或future fence。RAM和worker各4次

@@ -13,7 +13,8 @@ extern ws63_crypto_queue g_sm3_queue;
 extern uint8_t g_sm3_state,g_sm3_triggered;
 extern void *list_head(void *),*list_pop(void *);
 extern void list_init(void *),list_insert_back(void *,void *),dts_free(void *);
-extern void __real_encrypt_cancel_key_deriv_algo_tasks(uint32_t);
+extern void ws63_native_aes_tasks_cancel(uint32_t);
+extern int ws63_native_aes_in_native_callback(void);
 extern void native_encrypt_clear_sm3_tasks(void);
 extern int fsm_send_basic_msg(uint32_t,uint32_t,uint32_t);
 extern int memcpy_s(void *,size_t,const void *,size_t);
@@ -175,7 +176,7 @@ void __wrap_encrypt_cancel_key_deriv_algo_tasks(uint32_t tag)
     if(mutating) {fault();osal_irq_restore(k);return;}
     int matched=0;
     for(unsigned i=0;i<TASK_SLOTS;i++)if(tasks[i].phase && tasks[i].phase<FREEING && tasks[i].tag==tag)matched=1;
-    if((matched || g_sm3_queue.count) && !consumer()) {osal_irq_restore(k);return;}
+    if((matched || g_sm3_queue.count) && !ws63_native_aes_in_native_callback() && !consumer()) {osal_irq_restore(k);return;}
     mutating=1;
     for(unsigned i=0;i<TASK_SLOTS;i++) {
         ticket *t=&tasks[i];
@@ -195,11 +196,11 @@ void __wrap_encrypt_cancel_key_deriv_algo_tasks(uint32_t tag)
             else list_insert_back(&g_sm3_queue,p); /* active/callback retains original head/order */
         }
     }
-    /* Preserve native AES cancellation without letting ROM free a deferred
+    /* The AES adapter preserves native cancellation without freeing a deferred
      * RAM80B task. Single-core IRQ exclusion spans this empty-view window;
      * original cancel only touches native lists/allocator, not callbacks. */
     ws63_crypto_queue saved=g_sm3_queue;list_init(&g_sm3_queue);
-    __real_encrypt_cancel_key_deriv_algo_tasks(tag);
+    ws63_native_aes_tasks_cancel(tag);
     g_sm3_queue=saved;mutating=0;osal_irq_restore(k);
 }
 void encrypt_clear_sm3_tasks(void)

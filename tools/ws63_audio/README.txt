@@ -5858,3 +5858,22 @@ artifacts/ws63-audio. test_aes_quiet composes production C with native memory
 models; test_aes_quiet_link includes binding, IRQ-chain and version negatives.
 Details, known private-allocation gap, commands and limits:
  docs/ws63_audio/controller-aes-boundary.md.
+
+AES64 native task custody (AUTH-only, snapshot2 + task1)
+The source constructor and event13 wrapper bind after actual Controller crypto
+init, with pinned preconditions/readback. Original AES algorithm, ISR/native
+callback affinity, result/tag ABI and native completion function remain. Fixed8
+metadata tickets span private producer through callback and native free return.
+RAM/AES cancellation isolates both queues; active borrows defer. No media pool,
+credit, radio, timing or extra task. Secure recovery remains prohibited until
+engine/message/future-source and generation boundaries are actually closed.
+SDK requires crypto-aes-tasks-link-audit.json20 witnesses, snapshot2, task1
+presence; campaign rejects mixed/invalid pairs before touching devices.
+Read-only audit_crypto_producers handles both old snapshot1 and new bindings;
+platform IRQ storage uses exact relocatable ELF B20 symbol, ROM tables stay
+pinned. The1B message witness also recognizes the exact checked PRIVATE1
+callee-saved register reuse; this is not general CFG proof. No device writes.
+Tests: test_aes_tasks composes actual RAM/AES/queue production C with native
+heap/IRQ/FSM models; test_aes_tasks_link tests compiled witnesses/versions.
+Use existing host/unittest/audit commands. Details and open boundaries:
+ docs/ws63_audio/controller-aes-boundary.md (AES64 task section).

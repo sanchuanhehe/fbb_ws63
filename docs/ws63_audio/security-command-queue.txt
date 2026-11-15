@@ -965,3 +965,11 @@ self消息或future fence。安全恢复/单次鉴权保护仍在。两角色391
 613/614模型、1052工具、3SDK和真实约3s源分别记录，非校准时延/长测/完整SLE。
 见controller-aes-boundary.md、aes-quiet-{software,hardware}-20261115-r1；继续补
 实际producer/引擎/原生消息free/未来来源及旧代次，全部未修订M0～M5和高目标保留。
+
+2026-11-15 AES64任务接续：受控初始化绑定constructor/ISR包装，保留原callback
+IRQ时机及原done函数，producer/callback/真实原函数free返回独立计数。RAM取消
+转交AES隔离，不释放活动借用；父鉴权增加task debt。queue快照2+AES task1配对，
+旧快照1不追认。641/642模型、1059工具、3SDK、20实际调用者/所有权及14IRQ/queue
+静态见证通过，当前新候选未实板。源375B新增writable输入，不扩PCM队列/credit。
+安全恢复仍禁止，owner/self消息free/engine迟到IRQ/未来来源和旧代次未全fence；
+详controller-aes-boundary.md及aes-tasks-software-20261115-r1。原FAIL和高目标不变。

@@ -24,6 +24,7 @@ unsigned osal_irq_lock(void) {return locks++;}
 void osal_irq_restore(unsigned key) {assert(locks==key+1);locks=key;}
 int osal_in_interrupt(void) {return (int)irq;}
 long osal_get_current_tid(void) {return tid;}
+int ws63_native_aes_in_native_callback(void) {return 0;}
 static block *lookup(void *p)
 {for(unsigned n=block_count;n;n--)if(blocks[n-1].live && blocks[n-1].p==p)return &blocks[n-1];assert(0);return NULL;}
 void *list_head(void *q) {return ((ws63_crypto_queue *)q)->first;}
@@ -103,7 +104,7 @@ int fsm_send_basic_msg(uint32_t from,uint32_t to,uint32_t event)
     ws63_native_crypto_tasks_stats s=snapshot();assert(s.pending && s.callbacks>owner_messages);
     assert(ws63_native_crypto_tasks_quiescent()!=(audio_result)AUDIO_OK);++owner_messages;return 0;
 }
-void __real_encrypt_cancel_key_deriv_algo_tasks(uint32_t tag)
+void ws63_native_aes_tasks_cancel(uint32_t tag)
 {
     assert(locks && !g_sm3_queue.first && !g_sm3_queue.last && !g_sm3_queue.count);++rom_cancels;
     assert(ws63_native_crypto_tasks_quiescent()!=AUDIO_OK);

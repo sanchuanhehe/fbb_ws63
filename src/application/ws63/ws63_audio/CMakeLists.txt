@@ -2874,6 +2874,23 @@ if(AUDIO_SANITIZERS)
 endif()
 add_test(NAME controller_hash_publication_before_native_ownership COMMAND test_crypto_publish)
 
+add_executable(test_aes_tasks tests/test_aes_tasks.c platform/ws63_native_aes_tasks.c
+    platform/ws63_native_aes_quiet.c platform/ws63_native_crypto_tasks.c platform/ws63_native_crypto_publish.c)
+target_compile_definitions(test_aes_tasks PRIVATE WS63_AUDIO_NATIVE_TEST=1 WS63_AUDIO_AES_TASK_CUSTODY=1)
+target_include_directories(test_aes_tasks PRIVATE include platform tests/native_stubs)
+target_compile_options(test_aes_tasks PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_aes_tasks PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_aes_tasks PRIVATE -fsanitize=address,undefined)
+endif()
+foreach(aes_task_case normal allocation-failure message-failure cancel-private-alloc cancel-private-message
+        cancel-queued cancel-active cancel-callback mixed-callback-cancel callback-next completion-before-producer
+        address-handoff idle-lifecycle self-kick-failure capacity wrong-owner isr-submission overlap-init busy-reset
+        other-worker-reset reentrant-irq callback-reset binding-changed bad-init cold-cancel
+        binding-query-sticky deinit-binding-sticky binding-mode-sticky)
+    add_test(NAME controller_aes_task_${aes_task_case} COMMAND test_aes_tasks ${aes_task_case})
+endforeach()
+
 add_executable(test_aes_quiet tests/test_aes_quiet.c platform/ws63_native_aes_quiet.c)
 target_compile_definitions(test_aes_quiet PRIVATE WS63_AUDIO_NATIVE_TEST=1)
 target_include_directories(test_aes_quiet PRIVATE include platform tests/native_stubs)

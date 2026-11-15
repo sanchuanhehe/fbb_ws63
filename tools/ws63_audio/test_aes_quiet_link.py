@@ -21,11 +21,18 @@ def fixture():
         asm.extend(f' {addr+4*i:x}: 00000013 {r}' for i,r in enumerate(rows))
     nm+=['00182718 A g_aes_queue','00182724 A g_aes_state',
         '00180194 00000064 D g_ble_isr_process_tbl','001802e8 00000030 D g_encrypt_key_deriv_tab',
-        '00138758 A encrypt_done_aes','001387d0 A encrypt_set_aes_task','00138848 A encrypt_start_aes']
+        '00138758 A encrypt_done_aes','001387d0 A encrypt_set_aes_task','00138848 A encrypt_start_aes',
+        '00183790 00000014 B isr_reg_list']
     return '\n'.join(asm)+'\n','\n'.join(nm)+'\n'
 
 
 class Link(unittest.TestCase):
+    def test_platform_irq_storage_is_relocated_but_rom_callback_table_is_fixed(self):
+        asm,nm=fixture();moved=asm.replace('0x183790','0x1837f8');names=nm.replace('00183790','001837f8')
+        self.assertTrue(a.linked_aes_quiet(moved,names)['checks']['native_irq_indirect_entry'])
+        for text,syms in [(moved,nm),(asm,names),(moved,names.replace('00000014 B isr_reg_list','00000018 B isr_reg_list'))]:
+            with self.assertRaises(ValueError):a.linked_aes_quiet(text,syms)
+
     def test_positive_scope_is_a_snapshot_not_fence(self):
         r=a.linked_aes_quiet(*fixture());self.assertEqual(len(r['checks']),14)
         self.assertFalse(r['hardware_execution']);self.assertFalse(r['secure_recovery_proved'])
