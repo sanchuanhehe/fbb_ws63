@@ -1,6 +1,6 @@
 # WS63 原生 AES 队列、ISR 与退休边界
 
-2026-11-15，核对基准 `b4750405`。沿用 `16b2c50d` 的单对单无压缩PCM范围与全部未修订M0～M5门槛，goal **ACTIVE**。RAM80任务已完成e70正常非空实板路径；本节处理另一个尚未完成的AES64分支，不将二者混为同一引擎或所有权。
+2026-11-15，核对基准 `b4750405`。沿用 `16b2c50d` 的单对单无压缩PCM范围与全部未修订M0～M5门槛，goal **ACTIVE**。软件阶段记录保留，后续实板见末节。RAM80任务已完成e70正常非空实板路径；本节处理另一个尚未完成的AES64分支，不将二者混为同一引擎或所有权。
 
 ## 已核对的直接证据
 
@@ -61,3 +61,24 @@ python3 tools/ws63_audio/audit_crypto_producers.py FRESH_ABI --rom artifacts/ws6
 3. 跟踪owner/self原生FSM消息到真正free及结果1/2的保留分支；补未来来源关闭、旧代次/tag/handle隔离后，才开展安全软件重连/恢复。
 
 不以这条安全支线永久替代STOP/补零归因、持续PCM、安全负面、普通SLE、正常无线更新/AUTO、通用发现/历史/单向、高stereo5ms/30ms及长测。所有未完成项和原FAIL继续有效；本轮不改PCM载荷、缓存、r1、2ms、credit、时隙或验收门槛。
+
+## 9099f635 两角色实板接续（原总FAIL保留）
+
+软件来源 `9099f635bf90c2369b262a9b40af6455f4f3efac`，候选为本节三个r1 SDK中的两个secure320；先G301/T305，再G305/T301，两轮四端均重新烧录/nRESET、新鲜配对。四次flash/reset exit0，首轮正常map/事件/资源终态后才交换；这是物理复位后的两次正常运行，不是软件或安全恢复。
+
+| 映射 | G正式/消费 | T正式/消费 | 补零G/T | 原生RX错误G/T | 提交拒绝G/T | 已交付STOP尾帧G/T |
+|---|---:|---:|---:|---:|---:|---:|
+| G301/T305 | 301/301 | 300/300 | 0/0 | 0/0 | 0/0 | 6/6、3/3 |
+| G305/T301 | 291/291 | 295/295 | 11/5 | 9/5 | 0/3 | 7/7、3/3 |
+
+AES新门禁实际checks为1006/945/999/965，合计3915，quiet全部相同；四端callback_bound/table_bound1，最终queue/state及busy/invalid/uninitialized/context_errors/fault0、max_queued0。只证明当前固件执行了只读检查并看到了合法空快照，**未观察到AES64非空队列、活动取消或引擎完成**，不能说AES全部没运行或已经退休。每代采样generation与RAM/worker记录一致，raw与编译绑定/固件哈希可追踪。
+
+RAM80任务四端各实际request/allocate/publish/callback/complete/原dts_free返回1次、pending/fault0；OS worker各创建/删除/释放1；302个选定内部HCI事件及302个native FSM node真正free返回，pending/fault0。START2、REPLY2、QUERY4正常，NEGATIVE和自然timeout仍未实板覆盖。不能用这些非空类替代AES执行或owner/self/future消息fence。
+
+1187正式=实际消费，内容/重复/ISR回调错误0；19个已交付STOP尾帧均DRAIN，取消/过期0。1210 TX提交均安全退休 **UNCONFIRMED**，无伪报空口成功；每端仍只一次START。组件RX offered=freed1197、copied=copy_retired1191、paused blocked6；service seen1191=stopped4+pushed1187。公开池0、credit2，原生TX FREE2且queued/inflight/done0，RX used/borrowed0；最终SERVICE_CHANNEL_RETIRED native/tx/rx/associated/queued/inflight/rx_used/txpd/buffers及fault均0。
+
+第二轮16补零、14原生错误、3提交拒绝以及成功TX提交→native offered差额13分别记录，没有逐帧关联，不以数值闭合命名无线丢包、CRC/MIC/flush或AES故障。b475也出现第二轮较差，但角色、顺序、时间及无线环境未解耦，不能据此判定板号或G/T根因。两个新原control-result仍FAIL，四端仍同七项False：pcm_tx_success、pcm_ordering、pcm_deferred_trace、pcm_rx_ownership、configured_radio_profile、secure_pcm_acceptance_implemented、pcm_source_policy；旧报告不覆盖。
+
+实际源first→last / first→closed（µs）：G301 2989749/2999716，T305 3050098/3067622，G305 2989732/2999820，T301 3059588/3071516；约3秒源，45秒为观察窗。Host有限peak各3432/8192、overflow0，非完整峰值；STATS verified0/unverified1187，无校准E2E、按期限99.9%、长测或高配置/第三方通过。局部RX→消费时长不当作两端源生成→消费时延。
+
+证据 `artifacts/ws63-audio/aes-quiet-hardware-20261115-r1/`：110项SHA主索引、资源/时间质量及文档附录，release-binding绑定结果提交。两轮原始数据在 `control-aes-quiet-pcm-g{301,305}-20261115-r1/`。此前软件613/614模型、1052工具、3SDK/静态ABI仍分账；本次没有新C改动，不重跑无关模型。下一继续private producer/真正引擎与消息退休/未来来源和代次隔离，保持secure recovery保护；补零根因、STOP后续、发现历史/单向、正常无线更新/AUTO、高stereo5ms/30ms、安全/普通SLE/第三方和全部未修订M0～M5继续未完成。

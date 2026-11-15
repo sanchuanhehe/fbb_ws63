@@ -1,3 +1,14 @@
+2026-11-15 9099原生AES门禁实板接续（goal ACTIVE，scope16b2）
+9099f635新鲜配对/320B两角色完成；3915次AES只读快照全部queue/state0、原表及
+ISR callback匹配，未观察非空AES，不能称engine或future fence。RAM和worker各4次
+真实正常生命周期，HCI/native node302退休。正式1187=消费、19尾帧全DRAIN；第二轮
+16补零/14native错/3拒绝及两轮原总FAIL、TX1210全UNCONFIRMED均保留，未逐帧归因。
+池/borrow0、credit2、native FREE2及TXPD/buffer0，有限Host3432/8192无溢出；每端
+约3s源，45s仅观察窗，无校准E2E/99.9%/长测或完整安全/SLE证明。
+详controller-aes-boundary.md及aes-quiet-hardware-20261115-r1。下一private producer/
+引擎/原生消息及未来来源/代次屏障，secure recovery继续禁止；STOP/补零/发现历史/
+单向/真实更新AUTO/高stereo5ms30ms及全部未修订M0～M5未完。
+
 2026-11-15 原生AES队列门禁软件接续（goal ACTIVE，scope16b2）
 核对b475：AES64完成由event13 ISR表调用，派生表AES done为0，不能照搬RAM task完成。
 新增只读原生queue/state及固定callback/table身份门禁，阻止活动AES时seal/retire，

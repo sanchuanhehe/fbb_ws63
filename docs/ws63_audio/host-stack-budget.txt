@@ -2079,3 +2079,10 @@ cancel/OOM、AES/engine/native heap/间接callback/IRQ及未来消息，不是�
 组件writable输入+313B=SRAM221+TCM92，无新任务栈/PCM池/credit；非全机RAM预算。
 静态、模型、SDK与硬件分别见controller-ram-task-custody.md和两份软件/硬件封存；
 保留原4KiB溢出失败与所有旧有限水位，不以本次3432宣称最大或安全恢复通过。
+
+2026-11-15 原生AES只读门禁9099：自身entry16/get_stats0，报告112/OPEN2864不变；
+SRAM+96B，无新任务栈/heap/PCM池/credit。当前320B两角色四端有限Host3432/8192、
+overflow0，实际每端约3s，不覆盖非空AES、活动cancel、引擎、ROM/IRQ/未来消息。
+613/614模型、1052工具、3SDK/静态ABI与新实板分别记录；3915空快照不是完整fence。
+详controller-aes-boundary.md / aes-quiet-{software,hardware}-20261115-r1；旧4KiB
+溢出及所有失败不改，不以有限水位宣称完整峰值或安全恢复通过。

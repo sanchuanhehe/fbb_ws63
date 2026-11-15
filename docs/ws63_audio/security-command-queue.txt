@@ -956,3 +956,12 @@ TX1210均UNCONFIRMED，不代表ACK或对端交付。源每端约3s，非长测/
 下一AES/消息/engine/未来来源与代次隔离，不删除单次鉴权和secure+recovery保护。
 完整所有权/原生ABI/资源/复现/哈希见controller-ram-task-custody.md及
 artifacts/ws63-audio/crypto-ram-tasks-{software,hardware}-20261115-r1/。
+
+2026-11-15 9099原生AES门禁：固定ROM/ELF证明AES64 event13走ISR callback，派生
+表done0；新增只读queue/state及绑定门禁，不把它称private producer/engine/owner/
+self消息或future fence。安全恢复/单次鉴权保护仍在。两角色3915次合法空快照，
+未观察非空AES；RAM/worker各4次、所选HCI/node302真实正常生命周期。正式1187=
+消费、19尾帧排空，但16补零/14native错/3拒绝及两原总FAIL保留，TX1210仍UNCONFIRMED。
+613/614模型、1052工具、3SDK和真实约3s源分别记录，非校准时延/长测/完整SLE。
+见controller-aes-boundary.md、aes-quiet-{software,hardware}-20261115-r1；继续补
+实际producer/引擎/原生消息free/未来来源及旧代次，全部未修订M0～M5和高目标保留。
