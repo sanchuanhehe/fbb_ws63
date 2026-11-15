@@ -1842,6 +1842,7 @@ def main():
         'service_channel_selected_parent_version':int(a.iob_media_update),
         'service_channel_initial_map_version':1 if a.service_channel else 0,
         'pcm_retired_report_version':(3 if a.pcm_baseline_journal else 2) if a.pcm_session and not a.pcm_cold_control else 0,
+        'pcm_fault_source_version':1 if a.pcm_session and not a.pcm_cold_control else 0,
         'pcm_baseline_journal_version':1 if a.pcm_baseline_journal else 0,
         'device_discovery_radio_version':1 if a.device_discovery else 0,
         'device_discovery_only':a.device_discovery,

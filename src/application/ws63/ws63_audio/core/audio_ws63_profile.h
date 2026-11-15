@@ -11,6 +11,13 @@
 #else
 #define AUDIO_WS63_RETIRED_REPORT_VERSION 2u
 #endif
+/* Small fault metadata only; the full retained report still requires normal
+ * DONE. Cold-control has a separate journal/retirement policy. */
+#ifdef WS63_AUDIO_PCM_COLD_CONTROL
+#define AUDIO_WS63_FAULT_SOURCE_VERSION 0u
+#else
+#define AUDIO_WS63_FAULT_SOURCE_VERSION 1u
+#endif
 #if defined(WS63_AUDIO_PCM_SOURCE_BUDGET) && !defined(WS63_AUDIO_PCM_SERVICE_TIMING)
 #error "Source budget placement requires the isolated conditional service timing path"
 #endif

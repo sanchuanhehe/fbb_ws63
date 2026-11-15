@@ -308,6 +308,7 @@ static struct {
         ws63_native_deadline_stats deadline;
         uint64_t captured;
         audio_state state;
+        unsigned source_emitted;
     } slots[PCM_REPORT_CAPACITY];
     unsigned used,dropped;
 } retired_reports;
@@ -1493,6 +1494,7 @@ static void report(void)
             retired_reports.slots[slot].deadline=d;
             retired_reports.slots[slot].captured=captured;
             retired_reports.slots[slot].state=state;
+            retired_reports.slots[slot].source_emitted=0;
         } else if(retired_reports.dropped!=UINT32_MAX)++retired_reports.dropped;
         /* Failure and pool summary remain immediate and immutable. Heavy data
          * is explicitly namespaced when emitted later, never a new delivery. */
@@ -1591,6 +1593,36 @@ audio_result audio_pcm_endpoint_reports_flush(void)
 #endif
     return AUDIO_OK;
 }
+audio_result audio_pcm_endpoint_fault_source_flush(uint32_t retired_parent_generation)
+{
+#if AUDIO_WS63_FAULT_SOURCE_VERSION
+    audio_result r=owner_context();if(r!=AUDIO_OK)return r;
+    if(endpoint.busy || endpoint.callback_depth)return AUDIO_E_CONTEXT;
+    if(!retired_parent_generation)return AUDIO_E_ARGUMENT;
+    if(retired_parent_generation!=endpoint.parent_generation)return AUDIO_E_STALE;
+    if(endpoint.phase!=PARKED || audio_get_state(endpoint.context)!=AUDIO_DISCONNECTED)return AUDIO_E_STATE;
+    r=ws63_native_deadline_quiescent();if(r!=AUDIO_OK)return r;
+    r=audio_service_session_reports_ready(retired_parent_generation);if(r!=AUDIO_OK)return r;
+    unsigned found=0;endpoint.busy=1;
+    for(unsigned i=0;i<retired_reports.used;i++) {
+        const pcm_endpoint_state *e=&retired_reports.slots[i].endpoint;
+        if(e->parent_generation!=retired_parent_generation || !e->fault)continue;
+        found=1;if(retired_reports.slots[i].source_emitted)continue;
+        const pcm_source_run *s=&e->source_run;
+        uint64_t emitted=uapi_tcxo_get_us();
+        osal_printk("[AUDIOPCM] FAULT_SOURCE_RUN version=1 parent=%u session=%u generation=%u period_us=%u fault=%d generated=%u first_index=%u last_index=%u first_us=%llu last_us=%llu stop_observed_us=%llu stop_kind=%u clock_errors=%u captured_us=%llu emitted_us=%llu slot=%u capacity=%u dropped=%u scope=frozen-local-generation-completion-not-observation-window irq=0\r\n",
+            e->parent_generation,e->session,s->generation,e->format.interval_us,e->fault,s->generated,
+            s->first_index,s->last_index,(unsigned long long)s->first_us,(unsigned long long)s->last_us,
+            (unsigned long long)s->stop_observed_us,s->stop_kind,s->clock_errors,
+            (unsigned long long)retired_reports.slots[i].captured,(unsigned long long)emitted,
+            i,PCM_REPORT_CAPACITY,retired_reports.dropped);
+        retired_reports.slots[i].source_emitted=1;
+    }
+    endpoint.busy=0;return found?AUDIO_OK:AUDIO_E_STATE;
+#else
+    (void)retired_parent_generation;return AUDIO_E_UNSUPPORTED;
+#endif
+}
 audio_result audio_pcm_endpoint_fault_snapshot(audio_stats *out)
 {
     if(!out)return AUDIO_E_ARGUMENT;
@@ -1612,6 +1644,7 @@ audio_result audio_pcm_endpoint_rearm(uint32_t retired_parent_generation)
     if(r!=AUDIO_OK) { endpoint.busy=0;return r; }
     /* Preserve the original failure report before the core clears its latch.
      * A later successful retirement is a separate record, never a changed END. */
+    source_run_closed(4); /* first task-observed source close, not a remote time */
     report();
     r=audio_ws63_host_rearm(retired_parent_generation);
     if(r!=AUDIO_OK) { endpoint.busy=0;return r; }

@@ -1,3 +1,12 @@
+2026-11-15 故障源时间元数据软件接续（goal ACTIVE，scope16b2）
+复用既有值快照，PARKED/真实rearm后经timer+媒体+父退休及AUTH helper门禁，输出幂等
+FAULT_SOURCE_RUN v1；正常完整报告/协议/恢复guard不改。记录实际首末生成完成与首次
+本地观察到关闭，独立period/代次/溢出/顺序核查；旧785轮NOT_RECORDED不回填。
+745/746 ASan+UBSan、1120工具、5SDK通过；新函数128B、OPEN2864/parent报告112不变，
+writable SRAM输入增量0，非全机/峰值界。详secure-pcm-entry.txt与fault-source-software-
+20261115-r2。新固件未实板，下一gkey两角色及正常320B回归，再Host scratch/旧代次门禁；
+STOP/逐帧补零/发现历史/实际更新AUTO/高stereo低时延/安全恢复/SLE/第三方/长测不放宽。
+
 2026-11-15 child-only错误密钥四组合实板接续（goal ACTIVE，scope16b2不变）
 7b27fa35组件/42b91010观察器；gkey/tkey×两G/T映射四轮/八端，785 TX提交/装载/退休/
 收集闭合，正式RX/消费0，804原生错误不命名MIC/CRC/flush。fault-exit-v1与资源静止

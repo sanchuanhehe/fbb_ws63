@@ -164,6 +164,7 @@ def main():
                       'pcm_stop_slow_node':m.get('pcm_stop_slow_node',0),
                       'pcm_stop_slow_us':m.get('pcm_stop_slow_us',0),
                       'pcm_stop_failure_version':m.get('pcm_stop_failure_version',0),
+                      'pcm_fault_source_version':m.get('pcm_fault_source_version',0),
                       'pcm_baseline_journal_version':m.get('pcm_baseline_journal_version',0),
                       'device_discovery_radio_version':m.get('device_discovery_radio_version',0),
                       'device_discovery_only':m.get('device_discovery_only',False),

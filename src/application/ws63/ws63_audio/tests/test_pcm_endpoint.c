@@ -39,6 +39,12 @@ static unsigned event_lines;
 static unsigned restart_declarations;
 static audio_result report_flush_result=AUDIO_OK;
 static unsigned report_flush_calls;
+static unsigned fault_source_lines;
+static audio_result fault_source_parent_ready;
+#ifndef WS63_AUDIO_PCM_BASELINE_JOURNAL
+audio_result audio_service_session_reports_ready(uint32_t parent)
+{ assert(parent==endpoint.parent_generation);return fault_source_parent_ready; }
+#endif
 #ifdef WS63_AUDIO_PCM_DEFAULT_ZERO_TRACE
 static unsigned default_zero_lines;
 #endif
@@ -158,6 +164,15 @@ int osal_printk(const char *f,...) {
     if(strstr(line,"[AUDIOPCM] EVENT "))++event_lines;
     if(strstr(line,"[AUDIOPCM] SOURCE_REJECT slot="))++reported_reject_rows;
     if(strstr(line,"[AUDIOPCM_RETIRED]"))++retired_lines;
+#if AUDIO_WS63_FAULT_SOURCE_VERSION
+    if(strstr(line,"[AUDIOPCM] FAULT_SOURCE_RUN ")) {
+        ++fault_source_lines;
+        assert(endpoint.phase==PARKED && !irq && !endpoint.callback_depth && !deadline_active &&
+            core.state==AUDIO_DISCONNECTED && fault_source_parent_ready==AUDIO_OK);
+        assert(retired_reports.slots[0].endpoint.source_run.generated==1 &&
+            retired_reports.slots[0].endpoint.source_run.stop_kind==4);
+    }
+#endif
     if(reenter) { unsigned before=rearm_calls;assert(audio_pcm_endpoint_rearm(1)==AUDIO_E_CONTEXT);assert(rearm_calls==before); }
     if(endpoint.phase==STREAM && !endpoint.trace_end)++stream_prints;return 0;
 }
@@ -210,6 +225,7 @@ static void init_for_parent(unsigned node,uint32_t parent)
 #endif
     deadline_active=deadline_stuck=deadline_at_calls=rearm_calls=reenter=report_count=retired_lines=reported_reject_rows=0;
     report_flush_result=AUDIO_OK;report_flush_calls=0;
+    fault_source_lines=0;fault_source_parent_ready=AUDIO_E_BUSY;
 #if !WS63_AUDIO_PCM_MULTI_CYCLES || !defined(WS63_AUDIO_PCM_COLD_CONTROL)
     memset(&retired_reports,0,sizeof(retired_reports));
 #endif
@@ -463,6 +479,23 @@ static void fault_rearm_endpoint(unsigned node)
     for(unsigned i=0;i<10;i++) { clock_us+=10000;assert(audio_pcm_endpoint_poll()==0);assert(audio_poll(&core)==AUDIO_OK); }
     assert(transmissions==old_transmissions && !deadline_active && core.state==AUDIO_DISCONNECTED);
     assert(audio_pcm_endpoint_rearm(1)==AUDIO_E_STATE);
+#if AUDIO_WS63_FAULT_SOURCE_VERSION
+    pcm_source_run frozen=retired_reports.slots[0].endpoint.source_run;
+    assert(frozen.generated==1 && frozen.stop_kind==4 && !frozen.clock_errors &&
+        frozen.stop_observed_us>=frozen.last_us && !retired_reports.slots[0].source_emitted);
+    assert(audio_pcm_endpoint_fault_source_flush(0)==AUDIO_E_ARGUMENT);
+    assert(audio_pcm_endpoint_fault_source_flush(2)==AUDIO_E_STALE);
+    irq=1;assert(audio_pcm_endpoint_fault_source_flush(1)==AUDIO_E_CONTEXT);irq=0;
+    task_id=42;assert(audio_pcm_endpoint_fault_source_flush(1)==AUDIO_E_CONTEXT);task_id=15;
+    endpoint.callback_depth=1;assert(audio_pcm_endpoint_fault_source_flush(1)==AUDIO_E_CONTEXT);endpoint.callback_depth=0;
+    timer_quiet=AUDIO_E_BUSY;assert(audio_pcm_endpoint_fault_source_flush(1)==AUDIO_E_BUSY);timer_quiet=AUDIO_OK;
+    assert(audio_pcm_endpoint_fault_source_flush(1)==AUDIO_E_BUSY && !fault_source_lines);
+    fault_source_parent_ready=AUDIO_OK;
+    assert(audio_pcm_endpoint_fault_source_flush(1)==AUDIO_OK && fault_source_lines==1);
+    assert(audio_pcm_endpoint_fault_source_flush(1)==AUDIO_OK && fault_source_lines==1);
+    assert(retired_reports.used==1 && !memcmp(&frozen,&retired_reports.slots[0].endpoint.source_run,sizeof(frozen)));
+    assert(audio_pcm_endpoint_reports_flush()==AUDIO_E_STATE); /* no full report or new session */
+#endif
     assert(audio_pcm_endpoint_resume(1)==AUDIO_E_STALE);
     assert(audio_pcm_endpoint_resume(2)==AUDIO_E_STALE); /* no fresh attachment */
     attached_parent=2;task_id=42;assert(audio_pcm_endpoint_resume(2)==AUDIO_E_CONTEXT);task_id=15;

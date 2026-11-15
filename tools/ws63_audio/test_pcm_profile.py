@@ -15,6 +15,15 @@ from test_parent_update_evidence import capture
 
 
 class CycleTimeProfile(unittest.TestCase):
+    def test_fault_source_metadata_requires_paired_default_formal_owner(self):
+        p=dict(pcm_session_audit=True,service_channel_audit=True,pcm_fault_source_version=1)
+        self.assertEqual(campaign_profile({'a':p,'b':dict(p)}),(10000,320,False))
+        for value in (0,True,2,'1',None):
+            with self.assertRaises(ValueError):campaign_profile({'a':p,'b':dict(p,pcm_fault_source_version=value)})
+        for key,value in (('pcm_session_audit',False),('service_channel_audit',False),('pcm_cold_control_version',1)):
+            bad=dict(p,**{key:value})
+            with self.assertRaises(ValueError):campaign_profile({'a':bad,'b':dict(bad)})
+
     def test_native_custody_is_paired_typed_and_formal_channel_only(self):
         p=dict(pcm_session_audit=True,service_channel_audit=True,native_rx_drain_version=1,native_rx_custody_version=1)
         self.assertEqual(campaign_profile({'a':p,'b':dict(p)}),(10000,320,False))

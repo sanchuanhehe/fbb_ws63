@@ -74,5 +74,9 @@ audio_result audio_pcm_endpoint_fault_snapshot(audio_stats *out);
  * requires actual parent/control teardown, then emits frozen normal values once.
  * Old fault metadata stays under AUDIOPCM_RETIRED. No ownership or admission. */
 audio_result audio_pcm_endpoint_reports_flush(void);
+/* Owning Host, parked after real rearm, media/timer and parent retirement.
+ * Emit at most one source-time metadata row per retained fault snapshot; never
+ * emit the full report, release storage or authorize a new session. */
+audio_result audio_pcm_endpoint_fault_source_flush(uint32_t retired_parent_generation);
 uint32_t audio_pcm_endpoint_received_frames(uint32_t parent_generation);
 #endif

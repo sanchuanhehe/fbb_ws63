@@ -112,6 +112,52 @@ def wrong_key_fault_exit_observation(data,role,target_role):
             'records':{**normal['records'],'fault_retired':retired,'control':control,'pools':pools,'rearm':rearm}}
 
 
+def fault_source_observation(data,expected_period_us=None):
+    """Frozen local generation times only, never observed-window or E2E time."""
+    fields=('version parent session generation period_us fault generated first_index last_index first_us last_us '
+        'stop_observed_us stop_kind clock_errors captured_us emitted_us slot capacity dropped irq')
+    q=_row(data,'FAULT_SOURCE_RUN',fields,'PCM')
+    capture=_row(data,'RETIRED_REPORT_CAPTURE','session parent captured_us stored held dropped irq','PCM')
+    rearm=_row(data,'REARM_RETIRED','session parent fault core_generation tx_used rx_used credits irq','PCM')
+    parent=_row(data,'PARENT_AUTH_RETIRED','generation fault notification_error irq','CTRL')
+    end=_row(data,'END','node fault submitted irq','PCM')
+    checks=dict(typed_complete=False,bounded_record=False,same_retired_owner=False,
+        source_counts=False,local_clock_order=False,after_safe_retirement=False)
+    if q and capture and rearm and parent and end:
+        checks['typed_complete']=(set(q)==set(fields.split())|{'scope'} and q['version']==1 and
+            q['scope']=='frozen-local-generation-completion-not-observation-window' and
+            all(0<=q[k]<2**32 for k in ('parent','session','generation','period_us','generated','first_index','last_index',
+                'stop_kind','clock_errors','slot','capacity','dropped','irq')) and
+            all(0<=q[k]<2**64 for k in ('first_us','last_us','stop_observed_us','captured_us','emitted_us')))
+        checks['bounded_record']=(q['capacity'] in (1,2) and 0<=q['slot']<capture['held']<=q['capacity'] and
+            q['dropped']==capture['dropped']==0 and capture['stored']==1)
+        checks['same_retired_owner']=(0<q['parent']==capture['parent']==rearm['parent']==parent['generation']<2**32 and
+            0<q['session']==capture['session']==rearm['session'] and q['fault']==rearm['fault']==end['fault']<0 and
+            q['captured_us']==capture['captured_us'] and rearm.get('state')=='parked' and
+            rearm['credits']==2 and rearm['tx_used']==rearm['rx_used']==rearm['irq']==parent['irq']==end['irq']==0 and
+            parent['fault']<0 and parent['notification_error']==0)
+        count=q['generated']
+        checks['source_counts']=(count>=end['submitted']>=0 and
+            (0<q['generation']<rearm['core_generation'] and q['first_index']<=q['last_index'] and
+                q['last_index']-q['first_index']+1>=count if count else
+                q['generation']<rearm['core_generation'] and q['first_index']==q['last_index']==q['first_us']==q['last_us']==0))
+        checks['local_clock_order']=(q['period_us']>0 and (expected_period_us is None or
+            type(expected_period_us) is int and q['period_us']==expected_period_us) and
+            q['clock_errors']==q['irq']==0 and 1<=q['stop_kind']<=5 and
+            0<q['stop_observed_us']<=q['captured_us']<=q['emitted_us'] and
+            (0<q['first_us']<=q['last_us']<=q['stop_observed_us'] if count else True))
+        tags=(b'RETIRED_REPORT_CAPTURE ',b'REARM_RETIRED ',b'PARENT_AUTH_RETIRED ',b'FAULT_SOURCE_RUN ')
+        positions=[data.find(t) for t in tags]
+        checks['after_safe_retirement']=all(n>=0 for n in positions) and positions==sorted(set(positions))
+    passed=all(checks.values());exercised=bool(q and q['generated'])
+    return dict(scope='local post-generator first/last completion and first observed close; not source CPU, nominal run, radio/E2E or full acceptance',
+        record=q,checks=checks,observation_pass=passed,source_exercised=exercised,
+        completion_span_us=q['last_us']-q['first_us'] if passed and exercised else None,
+        first_completion_to_close_us=q['stop_observed_us']-q['first_us'] if passed and exercised else None,
+        status='OBSERVED_LOCAL_SOURCE_TIMES' if passed and exercised else 'NOT_EXERCISED' if passed else 'FAIL_OR_MISSING',
+        calibrated_e2e_proved=False,full_acceptance=False)
+
+
 def campaign_boot_epoch(uart, campaign, role, *, entry='pcm'):
     """Recorded reset/unique boot only; failure flag is NOT protocol acceptance."""
     from pcm_session_evidence import pcm_boot_epoch
@@ -179,6 +225,12 @@ def campaign_fault_epoch(uart,campaign,role,target_role):
     data,provenance=campaign_boot_epoch(uart,campaign,role)
     metadata=json.loads(Path(campaign).read_text());expected=metadata['expected_boards'][provenance['serial']]
     build=Path(expected['build']);manifest=build/'manifest.json';m=json.loads(manifest.read_text())
+    source_versions=[q.get('pcm_fault_source_version',0) for q in (expected,m)]
+    if any(type(v) is not int or v not in (0,1) for v in source_versions) or len(set(source_versions))!=1:
+        raise ValueError('matching typed fault-source metadata revision required')
+    source_periods=[q.get('pcm_period_us') for q in (expected,m)]
+    if source_versions[0] and (any(type(v) is not int or v<=0 for v in source_periods) or len(set(source_periods))!=1):
+        raise ValueError('matching actual source period required')
     if (not verify(manifest,'build')['pass'] or type(m.get('control_node')) is not int or m['control_node']!=role+1 or
         any(type(q.get('pcm_wrong_key_role')) is not int or q['pcm_wrong_key_role']!=target_role or
             q.get('pcm_secure_experiment') is not True for q in (expected,m)) or
@@ -186,6 +238,8 @@ def campaign_fault_epoch(uart,campaign,role,target_role):
         raise ValueError('verified matching wrong-child-key build and capture required')
     reset=Path(uart).read_bytes()[provenance['reset_offset']:]
     provenance.update(selection_contract='wrong-child-key-fault-reset-v1',target_role=target_role,
+        fault_source_version=source_versions[0],
+        fault_source_period_us=source_periods[0] if source_versions[0] else None,
         build_manifest_sha256=hashlib.sha256(manifest.read_bytes()).hexdigest(),
         reset_window_exception_absent=not any(t in reset for t in (b'APP|exception:',b'SP error!')))
     return data,provenance
@@ -213,6 +267,9 @@ def main():
         result['selection']=provenance
         if a.fault_exit:
             result['selection_checks']={'reset_window_exception_absent':provenance['reset_window_exception_absent']}
+            if provenance['fault_source_version']==1:
+                result['fault_source']=fault_source_observation(data,provenance['fault_source_period_us'])
+                result['selection_checks']['declared_fault_source_complete']=result['fault_source']['observation_pass']
             result['observation_pass'] &= all(result['selection_checks'].values())
     print(json.dumps(result,indent=2));return 0 if result['observation_pass'] else 1
 

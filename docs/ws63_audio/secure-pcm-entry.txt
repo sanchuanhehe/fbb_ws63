@@ -756,3 +756,53 @@ build-security-fault-tkey-node2-20261115-r1 2d04bd3c943553d25222418e05ab173ff9b9
 计数作为长期阻塞。STOP正常DRAIN与即时取消、逐帧补零、发现/历史设备、单向组合、
 实际参数安装/读回AUTO、高stereo5ms低时延、安全负面/恢复、普通SLE/第三方/长测和
 未修订M0～M5全部保持未完成。四轮最终设备停在故障parked，并未自动恢复或播放。
+
+2026-11-15 FAULT_SOURCE_RUN v1软件接续（实板仍待验证，不回填旧785轮时长）
+接续ab1056e2。复用既有retired_reports值快照，每槽仅加source_emitted标记；不分配新
+PCM池/任务/队列，不释放快照。正常reports_flush的DONE/无fault门禁不变。
+新增audio_pcm_endpoint_fault_source_flush(parent)：Host owner、无callback/busy、匹配父
+generation、endpoint PARKED且core DISCONNECTED、deadline quiet及原reports_ready的
+实际媒体/SSAP/父连接退休均满足才输出；AUTH主调用点还须parent_auth_retired返回OK。
+只写一条FAULT_SOURCE_RUN/旧fault槽，后续调用幂等，不运行应用回调、修改协议结果或
+解除恢复guard。cold-control返回UNSUPPORTED，沿用它的独立日志策略。
+
+记录独立保存parent/session/stream generation/period/fault、generated、首末index、
+首末生成完成TCXO、首次本任务观察到source-close、capture/emission、槽/capacity/drop。
+rearm在首次未记关闭时补source_run_closed(4)，不覆盖先前STOP等关闭时刻；这些是
+本地任务观察点，post-generator TCXO可含抢占，不是纯生成CPU或远端停源时刻。
+独立工具报告last-first completion跨度和stop_observed-first跨度；不添加一个周期、
+不按帧数推持续时长、不将3000ms配置/45s观察当实测，也不称校准E2E。零生成返回
+NOT_EXERCISED及null时长，绝不作为数据负例执行。
+
+build/campaign配对声明pcm_fault_source_version=1。secure_pcm_evidence既有--fault-exit
+--campaign命令在新声明下强制核对新增记录、typed版本/实际周期、同代次/session、
+时间顺序/边界/溢出以及rearm→parent auth retirement→输出顺序。旧version0谓词和
+原FAIL保持，不能用一个字段返回成功规避新声明缺证据。依赖/命令见tools README。
+
+745/746 ASan+UBSan主机模型、1120工具测试、5SDK（secure320两节点、gkey两节点、
+selected320 peer/restart）通过。主机在原rearm集成用例中测试IRQ/错误任务/回调重入、
+定时器/父连接BUSY、零/旧代次、重复输出、值副本不变及仍不能输出完整报告。独立
+解析器覆盖缺失/重复、错误身份、前置输出、时间逆序、计数/溢出、未执行及版本混配。
+首次新增工具测试有fixture局部变量错置，修正后全套通过，失败日志保留。
+
+双ELF直接call证据：owner_context→core state→deadline quiet→reports_ready→print，
+AUTH控制调用点保留parent_auth_retired条件；这是选定指令/调用点核查，不是全CFG证明。
+新输出函数入口128B、parent报告112B、OPEN选定路径2864B；SRAM输入段/可写部分增量0，
+非SRAM code/rodata输入段节点1+665B/节点2+657B。标记使用原槽尾对齐空间，不是
+全机静态/动态/栈/Controller EM峰值上界。保留ROM/间接调用及上下文开销未知项。
+
+本次不声称镜像字节等价：最初将encrypted单会话与plaintext peer/restart两种不同配置
+交给equivalence工具，七项均False；原JSON和配置保留，不能当成匹配配置的回归判据。
+新默认正式PCM也包含有意新增的fault观测代码。后续用同配置正常两板回归验证行为。
+首次静态汇总错引不存在的旧node2审计目录，已用旧已存ELF生成新只读审计再完成r2；
+部分r1和异常日志保留，不涉及固件失败或设备操作。
+
+软件证据：artifacts/ws63-audio/fault-source-software-20261115-r2/review.json，4731项
+index SHA d964279df14e213e349031c2801e354ee89890682d4c355dd267aeaed5aa32a4；
+包含主机源码/JUnit/日志、五固件/ELF/map/实际源码/构建及栈审计。release-binding在
+本地小里程碑提交后关联源码；原ab105实板、旧FAIL和NOT_RECORDED均不改写。
+
+下一当前gkey两板交换角色，必须从实际FAULT_SOURCE_RUN得到时间及最终资源对账；
+再正常320B两角色回归，不以旧固件替代新HEAD。完整冷报告仍保留等待后续正常会话，
+不在活动流打印。之后继续Host mp_* scratch/旧SMP/代次隔离等真实安全回连边界。
+当前新候选未实板，goal ACTIVE；原高stereo5ms低时延目标和M0～M5不放宽。

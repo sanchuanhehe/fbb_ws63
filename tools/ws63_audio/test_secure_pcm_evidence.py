@@ -4,7 +4,7 @@ import hashlib
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from secure_pcm_evidence import wrong_key_observation, wrong_key_fault_exit_observation,child_install_observation,campaign_child_epoch
-from secure_pcm_evidence import campaign_fault_epoch
+from secure_pcm_evidence import campaign_fault_epoch,fault_source_observation
 
 
 class FaultBootSelection(unittest.TestCase):
@@ -67,6 +67,21 @@ class FaultBootSelection(unittest.TestCase):
             uart.write_bytes(actual);q=json.loads(campaign.read_text());q['reset_offsets']['23121301']=True
             campaign.write_text(json.dumps(q))
             with self.assertRaises(ValueError):campaign_fault_epoch(uart,campaign,0,0)
+
+    def test_fault_source_version_is_typed_and_bound_to_both_inputs(self):
+        with TemporaryDirectory() as tmp:
+            uart,campaign,build,_=self.fixture(Path(tmp));m=build/'manifest.json'
+            original=json.loads(m.read_text());capture=json.loads(campaign.read_text())
+            for left,right in ((1,0),(0,1),(True,1),(1,True),(2,2),('1','1')):
+                a=json.loads(json.dumps(capture));a['expected_boards']['23121301']['pcm_fault_source_version']=left
+                campaign.write_text(json.dumps(a));m.write_text(json.dumps(dict(original,pcm_fault_source_version=right)))
+                with self.assertRaises(ValueError):campaign_fault_epoch(uart,campaign,0,0)
+            a['expected_boards']['23121301'].update(pcm_fault_source_version=1,pcm_period_us=10000);campaign.write_text(json.dumps(a))
+            m.write_text(json.dumps(dict(original,pcm_fault_source_version=1,pcm_period_us=10000)))
+            self.assertEqual(campaign_fault_epoch(uart,campaign,0,0)[1]['fault_source_version'],1)
+            for period in (None,True,20000):
+                m.write_text(json.dumps(dict(original,pcm_fault_source_version=1,pcm_period_us=period)))
+                with self.assertRaises(ValueError):campaign_fault_epoch(uart,campaign,0,0)
 
 
 def child_trace(role):
@@ -209,6 +224,48 @@ def fault_trace(role=0,target=0):
         b'[AUDIOCTRL] FAULT_CONTROL_RETIRED generation=7 state=faulted irq=0\n'
         b'[AUDIOPCM] REARM_POOLS parent=7 tx_used=0 rx_used=0 credits=2 native_rx=0 txpd=0 buffers=0 queued=0 inflight=0 completed=0 irq=0\n'
         b'[AUDIOPCM] REARM_RETIRED session=1 parent=7 fault=-8 tx_used=0 rx_used=0 credits=2 core_generation=2 state=parked irq=0\n')
+
+
+class FaultSourceEvidence(unittest.TestCase):
+    def fixture(self):
+        raw=fault_trace()
+        capture=b'[AUDIOPCM] RETIRED_REPORT_CAPTURE session=1 parent=7 captured_us=1350000 stored=1 held=1 dropped=0 irq=0\n'
+        at=raw.index(b'[AUDIOPCM] REARM_RETIRED ');raw=raw[:at]+capture+raw[at:]
+        return raw+(b'[AUDIOCTRL] PARENT_AUTH_RETIRED generation=7 fault=-9 notification_error=0 scope=adapter-not-full-SM irq=0\n'
+            b'[AUDIOPCM] FAULT_SOURCE_RUN version=1 parent=7 session=1 generation=1 period_us=10000 fault=-8 generated=30 first_index=0 last_index=29 first_us=1000000 last_us=1290000 stop_observed_us=1300000 stop_kind=4 clock_errors=0 captured_us=1350000 emitted_us=1400000 slot=0 capacity=2 dropped=0 scope=frozen-local-generation-completion-not-observation-window irq=0\n')
+
+    def test_local_source_times_are_distinct_from_observation_and_e2e(self):
+        q=fault_source_observation(self.fixture());self.assertTrue(q['observation_pass'])
+        self.assertEqual(q['completion_span_us'],290000);self.assertEqual(q['first_completion_to_close_us'],300000)
+        self.assertFalse(q['full_acceptance']);self.assertFalse(q['calibrated_e2e_proved'])
+        self.assertTrue(fault_source_observation(self.fixture(),10000)['observation_pass'])
+        self.assertFalse(fault_source_observation(self.fixture(),20000)['observation_pass'])
+
+    def test_no_source_has_no_duration_claim(self):
+        raw=self.fixture().replace(b'submitted=30',b'submitted=0').replace(b'generated=30',b'generated=0').replace(
+            b'last_index=29',b'last_index=0').replace(b'first_us=1000000 last_us=1290000',b'first_us=0 last_us=0')
+        q=fault_source_observation(raw);self.assertTrue(q['observation_pass']);self.assertEqual(q['status'],'NOT_EXERCISED')
+        self.assertIsNone(q['completion_span_us']);self.assertIsNone(q['first_completion_to_close_us'])
+
+    def test_bad_owner_overflow_times_count_and_scope_are_rejected(self):
+        raw=self.fixture()
+        for old,new in ((b'FAULT_SOURCE_RUN version=1',b'FAULT_SOURCE_RUN version=2'),(b'session=1 generation=1',b'session=2 generation=1'),
+            (b'generation=1 period_us',b'generation=2 period_us'),(b'first_index=0 last_index=29',b'first_index=3 last_index=2'),
+            (b'generated=30',b'generated=29'),(b'last_us=1290000',b'last_us=999999'),(b'first_us=1000000',b'first_us=0'),
+            (b'stop_observed_us=1300000',b'stop_observed_us=1289999'),(b'emitted_us=1400000',b'emitted_us=1349999'),
+            (b'clock_errors=0',b'clock_errors=1'),(b'slot=0',b'slot=2'),(b'dropped=0',b'dropped=1'),
+            (b'capacity=2',b'capacity=3'),(b'stop_kind=4',b'stop_kind=0'),(b'period_us=10000',b'period_us=0'),
+            (b'frozen-local-generation-completion-not-observation-window',b'observation-window')):
+            with self.subTest(old=old):self.assertFalse(fault_source_observation(raw.replace(old,new))['observation_pass'])
+
+    def test_missing_duplicate_and_early_records_do_not_pass(self):
+        raw=self.fixture();lines=raw.splitlines(keepends=True)
+        for tag in (b'FAULT_SOURCE_RUN ',b'RETIRED_REPORT_CAPTURE ',b'REARM_RETIRED ',b'PARENT_AUTH_RETIRED ',b'END '):
+            line=next(x for x in lines if tag in x)
+            self.assertFalse(fault_source_observation(raw.replace(line,b''))['observation_pass'])
+            self.assertFalse(fault_source_observation(raw+line)['observation_pass'])
+        lines[-1],lines[-2]=lines[-2],lines[-1]
+        self.assertFalse(fault_source_observation(b''.join(lines))['observation_pass'])
 
 
 class FaultExitEvidence(unittest.TestCase):

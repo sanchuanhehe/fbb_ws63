@@ -1344,9 +1344,12 @@ void ws63_audio_control_poll(void *unused)
     fail_prehost_parent_down(down,connected);
     if(stage==99 && down && !connected) {
         retire_failed_control(conn);
+        if(fault_control_retired) {
 #ifdef WS63_AUDIO_PARENT_AUTH
-        if(fault_control_retired)(void)parent_auth_retired();
+            if(parent_auth_retired()==AUDIO_OK)
 #endif
+                (void)audio_pcm_endpoint_fault_source_flush(generation);
+        }
     }
 #ifdef WS63_AUDIO_PCM_RECOVERY
     if(stop_requested && reconnect.phase!=AUDIO_RECONNECT_CANCELLED) {

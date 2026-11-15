@@ -5975,3 +5975,26 @@ evidence; it does not prove that PCM reached the wrong-key data path. Missing
 actual TX/RX rejection remains a failed/unexercised data-negative observation.
 Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_secure_pcm_evidence
 Inputs/outputs and limits: docs/ws63_audio/secure-pcm-entry.txt, 2026-11-15 entry.
+
+Fault source-time metadata (2026-11-15; default formal PCM owner only)
+-------------------------------------------------------------------
+The build/campaign declares paired typed pcm_fault_source_version=1 outside
+cold-control. It emits at most one FAULT_SOURCE_RUN per existing retained fault
+snapshot after parked rearm, actual media/timer and parent retirement; encrypted
+control additionally waits for parent_auth_retired(). No new PCM pool, task,
+queue, credit, ownership release, full-report bypass or recovery admission.
+
+Use the existing read-only wrong-key command with --fault-exit --campaign.
+When build+capture declare version1, secure_pcm_evidence.py also requires this
+record and matching PCM period; historical version0 predicates stay unchanged.
+The JSON fault_source member reports local first-to-last generation completion
+and first-completion-to-observed-close spans. Neither is the 45s observation
+window, configured duration, source CPU time or calibrated end-to-end latency.
+Zero generated frames are NOT_EXERCISED with null duration, never a data pass.
+Missing/duplicate/overflow, wrong parent/session, bad times or early output fail
+this observation. It never edits original UART/control verdicts or any device.
+
+Tests: python3 -m unittest discover -s tools/ws63_audio -p 'test*.py'
+Host models: python3 tools/ws63_audio/test_host.py NEW --sanitize --temporary-build
+Add --pool-1440 for storage-ABI models; those are not RF acceptance. SDK build,
+flash/reset commands and interpretation are in docs/ws63_audio/secure-pcm-entry.txt.

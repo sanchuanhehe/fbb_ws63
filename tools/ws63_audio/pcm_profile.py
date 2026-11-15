@@ -10,7 +10,7 @@ EVENT_PROFILES.update({f'first{n}':(f'ws63-pcm-psk4m-mcs10-v10-first{n}-margin-d
 
 
 COORDINATOR_REVISIONS=('pcm_start_commit_version','pcm_start_budget_version','pcm_cold_control_version','pcm_pending_start_rx_version','pcm_start_hold_version','pcm_auth_budget_version','pcm_core_scan_version')
-TRANSPORT_REVISIONS=('native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','native_rx_custody_version','pcm_retired_report_version')
+TRANSPORT_REVISIONS=('native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','native_rx_custody_version','pcm_retired_report_version','pcm_fault_source_version')
 def zero_trace_policy(build):
     v=build.get('pcm_zero_trace_version',0)
     default=build.get('pcm_default_zero_trace_version',0)
@@ -344,6 +344,9 @@ def campaign_profile(expected,peer_reset=False):
     if any(b.get('pcm_retired_report_version',0) and (b.get('pcm_session_audit') is not True or
         b.get('service_channel_audit') is not True or b.get('pcm_cold_control_version',0)!=0) for b in expected.values()):
         raise ValueError('retired report policy requires the default formal PCM owner, outside cold-control')
+    if any(b.get('pcm_fault_source_version',0) and (b.get('pcm_session_audit') is not True or
+        b.get('service_channel_audit') is not True or b.get('pcm_cold_control_version',0)!=0) for b in expected.values()):
+        raise ValueError('fault source metadata requires the default formal PCM/channel owner')
     if any(b.get('pcm_retired_report_version')==3 and
         (type(b.get('pcm_baseline_journal_version')) is not int or b['pcm_baseline_journal_version']!=1 or
          b.get('pcm_restart_experiment') is not True) for b in expected.values()):
