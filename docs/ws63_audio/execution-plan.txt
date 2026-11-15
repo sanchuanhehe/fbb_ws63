@@ -4806,3 +4806,11 @@ B1199有效回调/内容消费、A错位复现；旧总FAIL/4补零/UNCONFIRMED�
 角色交换及普通SLE控制两角色。无diag参数的路径必须获得自己的回调证据，
 不套旧诊断成绩；剩余PHY封装、业务planner实际安装/AUTO、安全恢复/高目标/
 长测继续既有优先级和原验收。详tx-alignment-evidence.txt；goal ACTIVE。
+
+2026-11-16 6d08正式模式里程碑接续：上述四轮PCM与两轮SLE矩阵已执行，未新增
+选择性重试；SLE一次编排SIGTERM按独立UNKNOWN留档后接续未开始的唯一采集。
+secure1191/plain1197正式内容消费、39尾帧排空、2416UNCONFIRMED安全退休，
+secure12补零/11native错误/2拒绝及4PCM原总FAIL保留；SLE仅服务/配置两角色PASS。
+正式owned-TX地址策略已有自己的RF应用证据，不再套用旧diag1199。详TX记录。
+头生成/实际PHY开销与业务planner闭环、正常更新安装/读回/AUTO及原独立问题
+继续当前优先级，不扩大支持模式、不变更r1/缓存/credit/时隙；goal仍ACTIVE。

@@ -1,10 +1,10 @@
-2026-11-16 当前接续：owned-TX存储策略v1（候选，硬件待验证）
-========================================================
-最新源码默认在本组件独占块内align4；不再由PCM_TX_ALIGN4或layout捕获决定。
-仅显式TX_UNALIGNED_PROBE可退回旧地址，并受secure/envelope/fresh-pair诊断构建
-约束。它不是同步帧格式枚举，也不是新增支持能力；旧诊断flag及历史证据仍保留。
-下文旧“只有诊断构建启用”描述属于其各自已标明的旧提交，未回写历史结果。
-当前候选尚未实板；软件范围、复现和后续正式构建矩阵见文末本轮小里程碑。
+2026-11-16 当前接续：owned-TX存储策略v1，正式短测已执行（goal ACTIVE）
+======================================================================
+固件6d08df49默认块内align4，不依赖legacy/layout；正式secure/plain两角色各两轮
+2388有效回调/内容消费，内容/重复/ISR错误0；SLE服务/配置两角色回归通过。
+secure仍12补零/11native错误/2拒绝，4轮PCM原总FAIL保留；不宣称完整协议或高目标
+通过。下文旧诊断flag及“待硬件”描述属于各自旧提交/软件阶段，未回写历史结果。
+最新软件范围、实板矩阵、驱动中断与未完成项见文末；完整M0～M5仍未完成。
 
 WS63 IOB TX 两字节错位：静态证据、已测边界与判别计划
 ==================================================
@@ -625,7 +625,7 @@ allocator/时钟/MIC查询/list/退休仍为夹具，原init/prog/fill/update_da
 指令依旧逐字节不改、真实执行；没有执行cipher、真实MAC调度/ACK或硬件free。
 沿用固定种子0x63fbb831和完整PD/载荷独立比较。新1440B及双相邻1440B在途
 用例将fixture SED移到3616..3812以避免虚构的EM布局重叠；两个1532B TX块位于
-512..3576，与PD/SED均分离。原ADC/Controller EM布局没有被这些fixture常量修改。
+512..3576，与PD/SED均分离。实板Controller EM布局没有被这些fixture常量修改。
 新用例检查两个大载荷/空隙、descriptor link、credit耗尽、退休和恢复原P。
 320B、MIC0/4、容量、EM源拒绝、过期、取消及在途BUSY保护继续覆盖。
 
@@ -661,3 +661,63 @@ STOP/恢复/单向/安全/发现历史/自动更新/高目标/普通SLE完整矩
 artifacts/ws63-audio/storage-policy-software-20261116-r1/index.json，含原FAIL、
 构建清单、预算审计、QEMU各次记录及当前源码快照；release-binding.json在本地
 提交后关联提交号与索引哈希。全部是软件阶段，不替代以下待执行实板矩阵。
+
+2026-11-16 owned-TX正式路径实板验证（固件6d08df49）
+---------------------------------------------------
+预先固定4轮、无选择性重试：secure G301/G305、plain G301/G305；均用本次正式
+PCM构建，不开layout/envelope/legacy align，320B/10ms、3s配置源、45s观察窗。
+实际SOURCE_RUN生成完成跨度2.989653～3.049604s，不能写成45s持续PCM。
+
+模式/G     板号    提交  正式有效回调/实际内容消费  补零  提交拒绝  native错误
+secure301  301     300   292/292                   9     0         8
+secure301  305     303   297/297                   3     2         3
+secure305  305     300   302/302                   0     0         0
+secure305  301     306   300/300                   0     0         0
+plain301   301     300   299/299                   0     0         0
+plain301   305     304   300/300                   0     0         0
+plain305   305     300   298/298                   0     0         0
+plain305   301     303   300/300                   0     0         0
+
+八端内容错误/重复/ISR应用回调均0。加密1191、明文1197个正式有效回调，合计
+2388次内容正确的数字消费；不是把native快照或补零算交付。首次正式SAMPLE的
+CRC与既有pattern验证保留，回调逐帧内容校验与sink总数分账，不声称每一sink帧
+都有外部时刻关联。39个STOP后已交付尾帧按原绝对轴排空，尾帧取消/过期均0；
+另有4轮各G端2个service stopped帧，属于正式回调之前的状态处置，非尾帧消费。
+提交/接收总数的差额含停止边界与未知缺口，不计算成未经逐帧核实的无线丢包率。
+12补零、11native错误与2提交拒绝尚未逐帧一一关联，不命名CRC/MIC/flush。
+
+2416个native TX均安全退休/take；公开TX结果全部UNCONFIRMED，不能以内容正确
+改成TX success。每端credit2/FREE2，TX/RX/借用/队列/绑定最终归零；map首事件
+与event/STOP drain/tail独立观察通过，未删除原configured/ordering等检查。
+secure两角色原7项False/端，plain原5项False/端，4轮原control总FAIL全部保留；
+没有通过放宽原判据、扩大队列、改PCM或移动r1/门槛取得通过。
+主机栈实测secure3432B、plain3384B（8192B任务），是有限路径水位，非完整峰值。
+
+正式图像的独立BOOT只证明storage策略选择正确。没有启用诊断捕获，故本轮不
+声称取得新的物理TXPD/SED/前置字节读回；原厂构造组合35PD、上一fc安装快照与
+本轮正式回调分别保存。EM源重叠拒绝及真实MIC/空口header生成仍各按已覆盖层
+报告：本轮正常RAM源没有实际注入EM重叠，未把模型负面场景充作硬件覆盖。
+也没有验证高1440B、非周期、多片、自动初选/切换或跨端时间误差；本地接收时延
+不是源生成到消费。旧298/300、UNKNOWN、历史FAIL和secure-recovery guard均保留。
+
+原始输出：control-storage-{secure,plain}-g{301,305}-20261116-r1。
+胶囊：artifacts/ws63-audio/storage-policy-hardware-20261116-r1；analysis.json保存
+每端SOURCE_RUN/回调/消费/TX credit/原生状态/尾帧/原False检查及UART SHA，
+predeclared-matrix.json保存固定次数/角色；各回执及flash metadata关联固件哈希。
+复现仍使用build_audio.py、serial_flash.py、control_campaign.py及既有map/event/
+TX drain/STOP tail/security专项只读工具，精确命令与临时编排脚本封存在胶囊。
+
+普通SLE后继（同源6d08df49）：两角色原control PASS，10个配置事务/10次访问点
+读回、服务事件、非法方法与IOB预期拒绝、断链及LLCP/缓存清理均通过；不含PCM。
+第一角色临时driver在两次flash已成功后、capture启动前以143退出，原因UNKNOWN；
+原收据/元数据与中断快照保留，核对无活动进程后只接续原定唯一capture，没有
+追加flash或选择性重试。不能用最终PASS掩盖该编排中断。第二角色完整正常。
+最终板上为SLE node1=305/node2=301，协议已断开退休，无活动PCM实验。
+
+软件提交6d08df49的索引10798 SHA条目，index SHA256：
+5b7c14044681b949e0dee9fa089ba3eaedb3b1e3076f2e270fd71c29e38ce9ef。
+后继硬件胶囊index/release-binding另绑定分析/说明提交与实际固件6d08，避免将
+文档提交当作新烧录。normal-drain/credit专项通过不解除secure-recovery或全Controller
+未来producer fence限制。下一接续实际封装/PHY预算与既有planner、正常更新安装
+读回/AUTO及独立Host迟到/UNKNOWN/恢复/发现历史/高目标/长测，不因头生成未知
+停住主线；不把+7模型或3322/3372的H2/H5当成已证WS63内存头/地址单位。

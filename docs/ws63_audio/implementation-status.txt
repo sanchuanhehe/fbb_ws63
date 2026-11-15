@@ -1,3 +1,16 @@
+2026-11-16 6d08df49正式owned-TX路径实板接续（goal ACTIVE，scope16b2）
+默认align4保留容量/MIC/原P恢复/EM源拒绝/真实退休，显式负probe隔离；没有猜测头。
+788/789模型、1161工具、实际C+原构造器75/75（35PD）、9SDK软件已提交6d08。
+正式无layout/envelope/legacy flag四轮：secure1191/plain1197正式有效=内容消费，
+bad/重复/ISR0、39STOP尾帧排空、2416TX安全退休全UNCONFIRMED/credit归还。
+secure仍12补零/2拒绝/11native错误；原4总FAIL/旧False保留，不充M0～M5通过。
+SLE服务/配置两角色原PASS；第一临时driver在成功flash后/采集前143退出，保留
+UNKNOWN中断证据，仅接续原定唯一采集、无额外flash。不是完整SLE/第三方结果。
+实际源完成跨度约2.990～3.050s，45s仅观察；无新物理PD/SED或校准E2E/LA。
+详tx-alignment-evidence.txt和storage-policy-{software,hardware}-20261116-r1；
+真实封装/PHY预算、Host迟到/UNKNOWN、正常更新AUTO、安全恢复/高格式低时延/
+发现历史/完整SLE/长测均未完成。最终板上为已断开的SLE夹具，无活动PCM。
+
 2026-11-16 正式owned-TX地址策略候选（入口d50490b3，goal ACTIVE）
 默认块内align4不再依赖layout/legacy flag；仅显式fresh secure envelope probe可
 退回旧地址。共享头/容量/原P恢复/rollback/retire/credit保留，新typed存储版本与

@@ -1258,3 +1258,12 @@ A四方向直接捕获P-2=4800并在相同包RX重现前缀+318B；B四方向320
 native错和全部原FAIL，2414总TX安全退休都UNCONFIRMED。参考中“回收与结果
 分离”在真实对照中保持，非Hi芯片硬件成功或WS63完整协议/时延/恢复/AUTO/
 M0～M5通过。细表、有限开销/实际源时长、误差和剩余边界见tx-alignment-evidence.txt。
+
+| 2026-11-16 reference → WS63 actual implementation | Choice / location | Actual result / unresolved boundary |
+| --- | --- | --- |
+| 3322/3372完整长度/起点/PD责任链的参考，不能据H2/H5推模式或移植>>2；WS63 fc对照证明旧P=B+2内容错位 | 在既有ws63_native_tx.h/c将owned块内align4/原P恢复设为正式默认，消除diag flag决定正确性的第一处不一致；build/profile/BOOT/analysis同一typed存储契约，保留EM源拒绝与安全退休 | 6d08：788/789模型、1161工具、实际C+原4构造器75场景35PD、9SDK；正式无捕获四轮2388有效回调/内容消费、39尾帧排空，2416TX全UNCONFIRMED安全退休；12补零/11native错误/2拒绝和4原总FAIL不改。SLE仅两角色服务/配置PASS，driver中断另记UNKNOWN |
+
+本次将参考的“完整契约、单一责任及结果/资源分离”落实到正式路径和验收，不
+新增Hi3322/3372硬件结论。WS63头生成和完整PHY+7模型仍未闭合；默认对齐不是
+AES/所有硬件模式通用ABI。正式无捕获结果、此前诊断PD/SED及组合夹具各分账；
+没有用参考H2/H5注入头、skip2或改PCM/时隙/缓存。范围见tx-alignment-evidence.txt。
