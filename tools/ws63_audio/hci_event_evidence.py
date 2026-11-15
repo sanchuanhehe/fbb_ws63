@@ -75,6 +75,12 @@ def observe(data):
 
 
 NODE_FIELDS='version generation allocated issued freed allocation_failed pending high faults capacity irq'
+WORKER_FIELDS=('version generation requested allocated create_failed deleted already_gone freed pending faults '
+    'rejected last_delete last_free serial owner irq').split()
+WORKER_CHECKS=('strong_create_destroy exact_rom_trampolines native_alias_fallbacks sized_native_platform_aliases '
+    'native_constructor_detached identity_before_delete_free scheduler_exclusion no_old_void_destroy_for_selected_delete '
+    'auth_queue_gate original_kernel_globals actual_task_backing_stride native_worker_globals original_kernel_stride '
+    'original_kernel_state_flags original_kernel_identity selected_identity_layout bounded_identity_no_kernel_info_or_allocation').split()
 NODE_CHECKS=('selected_prepare native_allocator24 native_queue_requests20 native_queue_consumes_owned '
     'other_nodes_preserved scheduler_free cleanup_path_accounted shutdown_free instance_path_accounted free_begin '
     'original_free free_end free_return_order reports_node').split()
@@ -140,13 +146,55 @@ def observe_nodes(data):
         controller_producer_fence_proved=False,secure_recovery_proved=False,full_acceptance=False)
 
 
-def campaign(path):
+def worker_audit_valid(q):
+    return (type(q.get('version')) is int and q['version']==1 and isinstance(q.get('checks'),dict) and
+        set(q['checks'])==set(WORKER_CHECKS) and all(v is True for v in q['checks'].values()) and
+        q.get('hardware_execution') is False and q.get('secure_recovery_proved') is False and
+        q.get('full_acceptance') is False)
+
+
+def observe_worker(data):
+    records=rows(data,'SECURITY_CRYPTO_WORKER_RETIRED',WORKER_FIELDS+['scope'],('scope',))
+    parents=rows(data,'PARENT_AUTH_RETIRED','generation fault notification_error scope irq'.split(),('scope',))
+    q=records[0] if len(records)==1 else None;p=parents[0] if len(parents)==1 else None
+    checks=dict(typed_complete=False,parent_snapshot=False,retirement_order=False,balanced=False,
+        quiet=False,owner=False,last_result=False)
+    if q and p:
+        checks['typed_complete']=(q['version']==1 and q['irq']==0 and
+            q['scope']=='boot-worker-handle-not-engine-or-future-fence' and
+            all(type(q[k]) is int and 0<=q[k]<2**32 for k in WORKER_FIELDS if k!='owner'))
+        checks['parent_snapshot']=(0<q['generation']==p['generation']<2**32 and p['irq']==0 and
+            p['scope']=='adapter-not-full-SM')
+        checks['retirement_order']=(data.find(b'[AUDIOCTRL] SECURITY_CRYPTO_WORKER_RETIRED ')<
+            data.find(b'[AUDIOCTRL] PARENT_AUTH_RETIRED '))
+        checks['balanced']=(q['requested']==q['allocated']+q['create_failed']==q['serial'] and
+            q['allocated']==q['deleted']+q['already_gone']==q['freed'])
+        checks['quiet']=q['pending']==q['faults']==q['rejected']==q['last_free']==0
+        checks['owner']=(0<=q['owner']<2**31 if q['requested'] else q['owner']==-1)
+        expected={0,0x0200020a} if q['deleted'] and q['already_gone'] else (
+            {0x0200020a} if q['already_gone'] else {0})
+        checks['last_result']=q['last_delete'] in expected
+    snapshot=all(checks.values());exercised=bool(q and q['freed']>0)
+    return dict(version=1,record=q,parent=p,checks=checks,retirement_snapshot_pass=snapshot,
+        observation_pass=snapshot and exercised,handle_retirement_exercised=exercised,
+        status='OBSERVED' if snapshot and exercised else 'NOT_EXERCISED' if snapshot else 'FAIL_OR_MISSING',
+        delete_failure_exercised=False,free_failure_exercised=False,
+        per_worker_parent_identity_proved=False,controller_producer_fence_proved=False,
+        secure_recovery_proved=False,full_acceptance=False)
+
+
+def campaign(path,crypto_worker=False):
+    if type(crypto_worker) is not bool:raise ValueError('typed explicit worker observation required')
     path=Path(path);meta=json.loads((path/'campaign.json').read_text());boards={};inputs={}
     if len(meta['expected_boards'])!=2:raise ValueError('two actual boards required')
     contracts=[e.get('security_hci_node_version',0) for e in meta['expected_boards'].values()]
     if any(type(v) is not int or v not in (0,1) for v in contracts) or len(set(contracts))!=1:
         raise ValueError('paired typed native node ownership required')
     node_contract=contracts[0];nodes=[]
+    if crypto_worker:
+        if node_contract!=1 or any(type(e.get('crypto_worker_custody_version')) is not int or
+            e['crypto_worker_custody_version']!=1 for e in meta['expected_boards'].values()):
+            raise ValueError('explicit paired worker1/native-node1 capture contract required')
     for sn,e in meta['expected_boards'].items():
         build=Path(e['build']);m=json.loads((build/'manifest.json').read_text())
         for src in (e,m):
@@ -161,6 +209,11 @@ def campaign(path):
             n=json.loads((build/'hci-node-link-audit.json').read_text())
             if not node_audit_valid(n) or a.get('node_gate_version')!=1:raise ValueError('missing compiled native node1 audit')
         if not compiled_valid(a):raise ValueError('missing compiled internal-event audit1')
+        if crypto_worker:
+            if type(m.get('crypto_worker_custody_version')) is not int or m['crypto_worker_custody_version']!=1:
+                raise ValueError('matched compiled crypto-worker1 contract required')
+            if not worker_audit_valid(json.loads((build/'crypto-worker-link-audit.json').read_text())):
+                raise ValueError('missing complete compiled worker1 audit')
         if type(e.get('node')) is not int or e['node'] not in (1,2) or m['control_node']!=e['node']:raise ValueError('typed actual PCM node required')
         nodes.append(e['node']);raw=(path/(sn+'.uart.bin')).read_bytes()
         data,selection=campaign_boot_epoch(path/(sn+'.uart.bin'),path/'campaign.json',e['node']-1)
@@ -169,15 +222,25 @@ def campaign(path):
         if not q['checks']['reset_window_clean']:q['status']='FAIL_OR_MISSING'
         if node_contract:
             q['native_nodes']=observe_nodes(data);q['observation_pass'] &= q['native_nodes']['observation_pass']
+        if crypto_worker:
+            w=observe_worker(data);w['checks']['reset_window_clean']=q['checks']['reset_window_clean']
+            w['retirement_snapshot_pass'] &= w['checks']['reset_window_clean']
+            w['observation_pass'] &= w['checks']['reset_window_clean']
+            if not w['checks']['reset_window_clean']:w['status']='FAIL_OR_MISSING'
+            q['crypto_worker']=w;q['observation_pass'] &= w['observation_pass']
         q['selection']=selection;boards[sn]=q
         inputs[sn]=dict(raw_sha256=hashlib.sha256(raw).hexdigest(),selected_sha256=hashlib.sha256(data).hexdigest())
     if sorted(nodes)!=[1,2]:raise ValueError('distinct G0/T1 node identities required')
-    return dict(version=2 if node_contract else 1,scope=__doc__,boards=boards,inputs=inputs,observation_pass=all(q['observation_pass'] for q in boards.values()),full_acceptance=False)
+    result=dict(version=2 if node_contract else 1,scope=__doc__,boards=boards,inputs=inputs,observation_pass=all(q['observation_pass'] for q in boards.values()),full_acceptance=False)
+    if crypto_worker:result['crypto_worker_observation_version']=1
+    return result
 
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('campaign',type=Path);a=p.parse_args()
-    try:q=campaign(a.campaign)
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('campaign',type=Path)
+    p.add_argument('--crypto-worker',action='store_true',help='also require compiled worker1 and nonempty balanced worker retirement on both boards')
+    a=p.parse_args()
+    try:q=campaign(a.campaign,a.crypto_worker)
     except (ValueError,OSError,KeyError,TypeError) as e:q=dict(observation_pass=False,error=str(e),full_acceptance=False)
     print(json.dumps(q,indent=2));return 0 if q['observation_pass'] else 1
 

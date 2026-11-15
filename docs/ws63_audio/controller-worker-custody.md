@@ -64,3 +64,11 @@ python3 tools/ws63_audio/audit_crypto_producers.py FRESH_ABI --rom artifacts/ws6
 冻结提交后进行两角色新鲜配对／加密320B，独立验证非空worker回收、正式PCM、尾帧和既有HCI／credit／map／资源门禁。删除失败、地址复用抢占、OOM及取消尚无硬件证据。
 
 本轮仅补OS worker句柄，不补完80B／64B派生任务、AES引擎／中断、Controller保留消息、service来源截止及旧tag／handle代次屏障。安全恢复仍禁用。原失败、STOP、发现／历史绑定、AUTO、高格式、校准时延、安全、普通SLE、第三方和M5长测继续未完成。
+
+## 独立观测器接续，硬件执行前
+
+生产源码已冻结为 `139dc2c111a83fc6e802d9fbcc90806ec2bc3f5b`。复用 `hci_event_evidence.py CAPTURE --crypto-worker`，不新增固件开关、任务或队列。采集复制manifest的typed worker1，profile在设备操作前拒绝混配；独立读取器要求build／capture版本相同及17项完整编译见证。
+
+静止快照与非空执行分开：requested=allocated+create_failed=serial，allocated=deleted+already_gone=freed，pending／fault／rejected／free错误为0；按类别校验最后delete原始返回值、owner、同parent退休顺序及干净复位窗口。freed=0只能为NOT_EXERCISED。保留parent原fault，不将资源专项当作鉴权、PCM、KDF计算或恢复成功。
+
+9组新读取器模型、30项相关定向及1037项完整工具测试通过。旧eb537b6e两角色HCI报告逐字段重放相同，旧capture开启worker选项均明确拒绝。模型、日志、工具及旧结果对照位于 `artifacts/ws63-audio/crypto-worker-observer-20261115-r1/` 索引。未重复Host-C模型／SDK，无新硬件结果。软件候选及全部原失败继续保留；下一步在安全边界烧录139dc2c1最终固件，执行正常fresh-auth／加密320B角色交换。

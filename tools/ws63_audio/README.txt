@@ -5810,3 +5810,16 @@ Existing audit_crypto_producers.py also handles checked worker ELFs. No device
 actions in these commands. One task-context SECURITY_CRYPTO_WORKER_RETIRED v1
 record reports bounded counts/results; zeros are NOT_EXERCISED. Details:
 docs/ws63_audio/controller-worker-custody.md (commands, hashes, failures, bounds).
+
+Read-only nonempty worker observation:
+ python3 tools/ws63_audio/hci_event_evidence.py CAPTURE --crypto-worker
+Requires matching typed worker1 in capture/build, all17 compiled witnesses,
+unique complete quiet retirement counts, same-parent snapshot/order and clean
+reset window. Allocated=deleted+already_gone=freed must be nonzero; zero or
+creation-failure-only snapshots are NOT_EXERCISED. Unknown/malformed/overflow/
+fault/debt does not pass. No key, address or live device reads. Default invocation
+keeps the legacy JSON contract. control_campaign copies the manifest's typed
+worker version; campaign_profile rejects mixed/unsupported pairs before devices.
+Tests: test_crypto_worker_evidence (synthetic readers), existing hci/control
+tests and legacy replay. Never counts this as worker computation, native KDF/
+AES/message/future closure, software recovery or PCM delivery.
