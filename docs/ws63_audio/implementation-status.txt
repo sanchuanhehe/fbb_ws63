@@ -1,3 +1,14 @@
+2026-11-15 e70 RAM任务实板接续（goal ACTIVE，原总FAIL保留）
+e70d8722同一候选新鲜配对/320B两角色完成：四端RAM各实际提交/回调/原dts_free
+返回1次，pending/fault0；worker各1次、302所选HCI及native node退休。活动cancel/
+OOM/引擎/AES/未来消息仍未实板证明，secure recovery禁止，非完整安全或恢复。
+正式1191=消费，20尾帧全DRAIN；但第二轮13补零/11native错/4提交拒绝，TX1210全
+UNCONFIRMED，七项旧False和两轮总FAIL均保留。池/borrow0、credit2、TX FREE2，
+最终native/TXPD/buffer0；计数闭合不是逐SDU归因。源每端约3s、45s仅观察窗，
+Host有限峰3432/8192、overflow0，无校准E2E/99.9%/长测。详controller-ram-task-custody.md
+及crypto-ram-tasks-hardware-20261115-r1。下一AES/engine/消息/未来来源/代次屏障；
+范围16b2、高stereo5ms/30ms/AUTO、STOP/发现历史/单向及全部未修订M0～M5未完。
+
 2026-11-15 RAM派生任务所有权软件接续（goal ACTIVE，scope16b2不变）
 范围契约16b2c50d及三份指定文档已落实，不重复重建goal或范围提交；原M4延期理由
 和高48k24stereo/加密/5ms/30ms/AUTO、所有未修订M0～M5继续有效。无活动实验，

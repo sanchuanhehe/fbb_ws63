@@ -2071,3 +2071,11 @@ is inferred. Software OPEN2864B/SRAM+64B/TCM+52B budget remains separate.
 Exact sources, signed hashes, actual~3s source spans and108rawSHA index are
 in controller-worker-custody.md and crypto-worker-hardware-20261115-r1.
 No calibrated E2E/heap-peak/full RAM/long-run claim. Original failures retained.
+
+2026-11-15 RAM任务e70接续：新增自身入口submit48/done80/cancel48/free32/quiet16，
+parent退休报告112（旧64）；所选OPEN2864未变。默认部署和ALLOC/PT_LOAD等价。
+两角色当前320B四端有限Host peak3432/8192、overflow0，实际每端约3s；不覆盖活动
+cancel/OOM、AES/engine/native heap/间接callback/IRQ及未来消息，不是完整峰值界。
+组件writable输入+313B=SRAM221+TCM92，无新任务栈/PCM池/credit；非全机RAM预算。
+静态、模型、SDK与硬件分别见controller-ram-task-custody.md和两份软件/硬件封存；
+保留原4KiB溢出失败与所有旧有限水位，不以本次3432宣称最大或安全恢复通过。

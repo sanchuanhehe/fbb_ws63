@@ -945,3 +945,14 @@ Full per-role counts, original seven False gates, local timing/unverified1201,
 finite Host peak4004/8192B and108rawSHA are in controller-worker-custody.md.
 No delete/free failure,already_gone,OOM,cancel,full KDF/AES/Controller messages/
 future producers,secure recovery or M0-M5 acceptance established. Guards stay.
+
+2026-11-15 e70 RAM80任务所有权接续（scope16b2，goal ACTIVE）：新增producer/callback/
+原dts_free返回元数据门禁，活动取消延后，不把Host pending0等同Controller静止。
+593/594双池模型、1045工具、3SDK/两个ROM-ELF静态审计分账。两角色正常四端各1个
+RAM任务实际完成/释放返回，OS worker各1个、HCI/node302；未覆盖真实取消/OOM/
+AES/engine/owner-message退休及future producer，secure recovery仍禁止。
+正式1191=消费、20尾帧全DRAIN；13补零、11原生错、4提交拒绝及两原总FAIL保留；
+TX1210均UNCONFIRMED，不代表ACK或对端交付。源每端约3s，非长测/校准E2E/完整SLE。
+下一AES/消息/engine/未来来源与代次隔离，不删除单次鉴权和secure+recovery保护。
+完整所有权/原生ABI/资源/复现/哈希见controller-ram-task-custody.md及
+artifacts/ws63-audio/crypto-ram-tasks-{software,hardware}-20261115-r1/。

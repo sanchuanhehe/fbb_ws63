@@ -1,6 +1,6 @@
 # WS63 RAM80B 派生任务所有权（软件阶段）
 
-2026-11-15，接续 `5ef7aa5f`。本阶段沿用范围契约 `16b2c50d`，goal **ACTIVE**。独立范围契约及原 M4 延期理由已提交，不重复建立或将延期记为完成。下面是原生 RAM hash 分支的软件修复；AES64B、引擎、消息及未来生产者仍需接续，安全自动恢复继续禁止。
+2026-11-15，接续 `5ef7aa5f`。本阶段沿用范围契约 `16b2c50d`，goal **ACTIVE**。独立范围契约及原 M4 延期理由已提交，不重复建立或将延期记为完成。软件阶段原记录保留，后续实板见末节。下面是原生 RAM hash 分支的软件修复；AES64B、引擎、消息及未来生产者仍需接续，安全自动恢复继续禁止。
 
 ## 本机证据与边界
 
@@ -56,3 +56,28 @@ python3 tools/ws63_audio/audit_crypto_producers.py FRESH_ABI --rom artifacts/ws6
 软件封存入口 `artifacts/ws63-audio/crypto-ram-tasks-software-20261115-r1/index.json`，release-binding绑定本地提交；含完整构建命令、源快照、SDK入口、固件/ELF/map哈希、原失败和独立检查。正式工具不烧录/复位，硬件接续另记。
 
 下一步在安全边界进行当前320B两角色正常回归，RAM未实际运行如实记NOT_EXERCISED；再补AES任务、引擎、原生owner/self消息真正退休及未来生产者/旧代次屏障。不能仅删除secure+recovery拒绝或单次鉴权保护。STOP负面/复用、发现历史/单向、实际无线更新/AUTO、高stereo5ms/30ms、校准、完整安全/SLE/第三方/长测及全部未修订M0～M5继续未完成；本阶段未改PCM、r1、2ms、缓存、credit、时隙或验收门槛。
+
+## e70d8722 两角色实板接续（原总FAIL保留）
+
+2026-11-15，软件来源 `e70d8722771b3e9918bf3b86ae8eca69635d3c58`；同一最终r3候选先G301/T305、再G305/T301，每轮两端重新烧录、nRESET，重新新鲜配对；首轮严格map/事件/资源退休之后才交换。四次flash/reset exit0，原始UART、命令和driver保存，不将物理复位写成软件恢复。未操作GTTE、WS73E、音频HAL或逻辑分析仪。
+
+| 映射 | G正式/消费 | T正式/消费 | 补零G/T | 原生RX错误G/T | 提交拒绝G/T | 已交付尾帧排空G/T |
+|---|---:|---:|---:|---:|---:|---:|
+| G301/T305 | 302/302 | 300/300 | 0/0 | 0/0 | 0/0 | 7/7、3/3 |
+| G305/T301 | 293/293 | 296/296 | 9/4 | 6/5 | 0/4 | 7/7、3/3 |
+
+四个端点均实际 `requested=allocated=published=completed=freed=1`，callback1、owner通知调用1，producer/consumer均6、high1；pending/producing/queue/state/trigger/rejected/fault0。独立boot行与实际强绑定ELF/固件一致，证明新RAM任务的正常提交、callback及原dts_free返回被执行；不能把它写成算法正确性、全部KDF路径、取消/OOM/同址抢占的硬件证明。上述非空路径不再记NOT_EXERCISED。取消/abandon计数均0，故障边界仍只有主机模型。
+
+四次OS worker也各实际创建/内核删除/句柄释放1，pending/fault0。302个所选HCI内部事件实际执行、302个原生node actual-free-return，pending/fault0；START2、REPLY2、QUERY4命令与timer完成，NEGATIVE及自然timeout本轮未覆盖。worker、RAM80任务、HCI信封、原生FSM节点及未来消息分别计数，不能互相替代。
+
+1210个提交全安全退休，TX仍1210 **UNCONFIRMED**；不会改成空口成功。正式1191=实际消费1191，内容/重复/ISR回调错误0；20个已交付STOP尾帧全DRAIN，取消/过期0。单轮仅一次START；没有新增安全复用START、取消STOP或恢复验收。20帧实际消费不代表已证明校准后按时/E2E通过。
+
+组件RX offered=freed1201，其中copied=copy_retired1195、paused blocked6；service seen1195=stopped4+pushed1191。公开TX/RX池0、credit2，原生TX FREE2/queued/inflight/done0，RX used/borrowed0；四端最终SERVICE_CHANNEL_RETIRED的native/tx/rx/associated/queued/inflight/rx_used/txpd/buffers及fault均0。上述为资源与计数闭合，不是逐SDU丢失归因。
+
+第二轮的13次补零、11个原生错误描述符、4次提交拒绝及提交→native offered差额9均独立保留；没有逐次同帧证据，不能相加/互相对应为无线损失，原生位不命名CRC/MIC/flush。第一轮零补零也不是交付率或长期稳定性证明。两个原control-result均为FAIL，各端仍有七个False：pcm_tx_success、pcm_ordering、pcm_deferred_trace、pcm_rx_ownership、configured_radio_profile、secure_pcm_acceptance_implemented、pcm_source_policy。不能说整体只因UNCONFIRMED失败，或仅修订验收器得到PASS。
+
+实际源运行（first→last / first→closed，µs）：G301 2989771/2999945，T305 3059603/3069866，G305 2989802/2999720，T301 3059623/3071181。每端约3秒源，45秒是捕获观察窗。Host有限peak各3432/8192、overflow0，只是该路径有限观测，非全路径上界；旧栈溢出/原失败记录仍保留。
+
+STATS均verified0，unverified合计1191；rx_late/duplicate/reordered/overflow0。native RX到消费的本地最大值只可解释本地段，不能当源生成到消费E2E；本轮无外部同帧时钟校准、99.9%稳态、1h/24h、1000cycles、100recoveries、完整普通SLE/第三方、MIC/重放或高stereo/AUTO验收。
+
+证据：`artifacts/ws63-audio/crypto-ram-tasks-hardware-20261115-r1/summary.json`、`index.json`及`appendix-index.json`，绑定本地结果提交；两轮分别为 `control-crypto-ram-tasks-pcm-g{301,305}-20261115-r1/`，软件封存/原始FAIL不改。继续补AES/engine/消息实际退休及未来来源/代次隔离，secure recovery及单次鉴权限制仍在。全部scope16b2、STOP后续、发现历史/单向、真实更新/AUTO、高stereo5ms/30ms及未修订M0～M5仍未完成。
