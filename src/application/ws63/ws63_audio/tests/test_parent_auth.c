@@ -46,6 +46,7 @@ audio_result ws63_native_crypto_tasks_quiescent(void) { return crypto_tasks; }
 audio_result ws63_native_aes_quiescent(void) { return aes_queue; }
 audio_result ws63_native_aes_tasks_quiescent(void) { return aes_tasks; }
 audio_result ws63_native_crypto_messages_quiescent(void) { return crypto_messages; }
+audio_result ws63_native_task_heap_quiescent(void) {return AUDIO_OK;}
 audio_result ws63_crypto_epoch_bind(uint16_t h,uint32_t g) {assert(h==3 && g==9);return AUDIO_OK;}
 audio_result ws63_crypto_epoch_close(uint16_t h,uint32_t g) {assert(h==3 && g==9 && parent_gone==AUDIO_OK && peer_gone==AUDIO_OK);return AUDIO_OK;}
 audio_result ws63_crypto_epoch_retire(uint16_t h,uint32_t g) {assert(h==3 && g==9 && !record_present);return AUDIO_OK;}

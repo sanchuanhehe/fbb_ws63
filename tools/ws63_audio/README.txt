@@ -5914,3 +5914,21 @@ crypto_epoch_evidence.py CAPTURE_DIRECTORY
   generation fence, secure recovery, PCM or M0-M5. Synthetic fixtures remain
   test_crypto_epoch_link/test_crypto_epoch_evidence; production-C models in
   test_crypto_epoch and six composed test_aes_tasks epoch-* cases.
+
+RAM/AES actual kernel-free custody (AUTH-only, task_heap1)
+ws63_native_task_heap shares layout/receipt/routing logic; receipt lives in each
+existing task ticket. Kernel0 plus outer loans is required to retire; unknown/
+failed frees stay pending/fault. Message hook routes only exact allocation bases.
+audit_task_heap.py NAME --elf CANDIDATE_ELF
+  Python3 + bundled RISC-V binutils; reads ELF and writes fresh artifacts/
+  ws63-audio/NAME with exact FUNC witnesses/commands/hashes. No devices modified.
+  Reuse audit_crypto_messages for pinned ROM/backend/pool evidence. In-FUNC
+  move-only tail-thunk recognition is bounded, not a CFG/all-path proof.
+task_heap_evidence.py CAPTURE_DIRECTORY
+  Read-only Python3, verifies paired task_heap1/build/epoch/message/HCI/worker and
+  selected boot rows, compares kernel counts with final RAM/AES loan retirement;
+  JSON stdout, nonzero for failure or NOT_EXERCISED. No flashing/reset/device I/O.
+  Does not certify negative kernel paths, future producers, generations or PCM.
+  Tests: test_task_heap, eight composed RAM/AES heap-* cases, adjacent message
+  free counterexample; test_task_heap_link/test_task_heap_evidence. Normal original
+  verdicts and data/radio/cache/credit remain unchanged; recovery stays guarded.

@@ -1348,6 +1348,8 @@ def main():
         raise RuntimeError('Compiled Controller RAM task custody mismatch')
     if (b'SECURITY_AES_NATIVE_SNAPSHOT version=2' in raw.read_bytes())!=parent_auth:
         raise RuntimeError('Compiled native AES queue/state gate mismatch')
+    if (b'SECURITY_CRYPTO_TASK_HEAP_RETIRED version=1' in raw.read_bytes())!=parent_auth:
+        raise RuntimeError('Compiled RAM/AES actual kernel-free custody mismatch')
     if (b'SECURITY_CRYPTO_EPOCH_RETIRED version=1' in raw.read_bytes())!=parent_auth:
         raise RuntimeError('Compiled parent KDF epoch gate mismatch')
     if (b'SECURITY_CRYPTO_MESSAGES_RETIRED version=1' in raw.read_bytes())!=parent_auth:
@@ -1767,6 +1769,8 @@ def main():
         (out/'crypto-messages-link-audit.json').write_text(json.dumps(linked_crypto_messages(disassembly,nm),indent=2)+'\n')
         from audit_crypto_epoch import linked as linked_crypto_epoch
         (out/'crypto-parent-epoch-link-audit.json').write_text(json.dumps(linked_crypto_epoch(disassembly,nm),indent=2)+'\n')
+        from audit_task_heap import linked as linked_task_heap
+        (out/'crypto-task-heap-link-audit.json').write_text(json.dumps(linked_task_heap(disassembly,nm),indent=2)+'\n')
         from audit_timer import sm_timer_edges
         (out/'owned-sm-timer-link-audit.json').write_text(json.dumps(sm_timer_edges(disassembly,nm,(out/(prefix+'.map')).read_text(),free_gate=True),indent=2)+'\n')
         from parent_auth_evidence import linked_auth, linked_iso_install, linked_secure_pcm, linked_security_queue
@@ -1930,6 +1934,7 @@ def main():
         'crypto_aes_task_custody_version':int(parent_auth),
         'crypto_message_custody_version':int(parent_auth),
         'crypto_parent_epoch_version':int(parent_auth),
+        'crypto_task_heap_custody_version':int(parent_auth),
         'pcm_playout_tracking_experiment':a.pcm_playout_tracking,
         'pcm_receive_budget_version':1 if a.pcm_receive_budget else 0,
         'pcm_late_complete_version':1 if a.pcm_late_complete else 0,

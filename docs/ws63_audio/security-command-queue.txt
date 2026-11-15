@@ -1001,3 +1001,8 @@ AES/RAM/worker各4真实正常生命周期，非future/旧代次或安全恢复�
 非关闭拒绝/旧代次重用或其他callback来源证明；guard继续禁止恢复。消息28真实内核free，
 RAM/AES各4仅dts_free返回，后续补任务级LOS结果。1199正式=消费、20尾帧DRAIN，1补零/
 2native错、原总FAIL/TX UNCONFIRMED保留；详controller-crypto-epoch.md。
+
+2026-11-15 任务内核释放软件接续：见controller-task-heap.md。新增per-ticket回执及
+原LOS钩子的RAM/AES路由，真实kernel0+outer loan结束才退票；失败/漏钩子隔离。
+709/710模型、1096工具、3SDK通过，新候选未实板，旧dts_free返回记录不追认为kernel0。
+其他来源/旧消息/代次/引擎/ECC及恢复继续未完成，guard不解除。

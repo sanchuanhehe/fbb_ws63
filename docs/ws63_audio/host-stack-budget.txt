@@ -2125,3 +2125,9 @@ auth confirmed before phase0. Other three endpoints3432, overflow0. Static
 selected OPEN2864/AES submit64/report112 unchanged. Do not infer KDF/IRQ/function
 cause or a full bound from this finite high-water difference. Preserve raw
 HOST_STACK_PHASE. Source about3s/endpoint,45s capture only; all M0-M5 still open.
+
+2026-11-15 task-kernel software (base96d): SRAM112393->112633,writable112365->
+112605,+240 (receipts128/shared stats56/cold report56),TCM delta0. No new payload
+pool/credit/heap/task. Selected OPEN2864/report112 unchanged; RAM/AES free32,
+AES IRQ32,owner claims48,shared router48 entries. Not complete peak/IRQ/kernel/
+ROM or full-machine memory budget.709/710 models,1096 tools,3SDK; no new HIL yet.

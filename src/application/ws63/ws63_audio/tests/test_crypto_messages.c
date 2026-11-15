@@ -18,6 +18,7 @@ static uint32_t count;
 static unsigned locks,irq,kernel_calls,kernel_frees,handler_calls,exception_calls;
 static unsigned mode,no_table,no_handler,free_failure,free_reuse,free_after_zero;
 static long tid=6;
+static void *unrelated_address;
 static ws63_native_crypto_messages_stats snapshot(void)
 {ws63_native_crypto_messages_stats s;ws63_native_crypto_messages_get_stats(&s);return s;}
 unsigned osal_irq_lock(void) {return locks++;}
@@ -53,7 +54,8 @@ static void *new_message(int selected)
 uint32_t __real_LOS_MemFree(void *pool,void *p)
 {
     assert(pool==m_aucSysMem0);++kernel_calls;
-    if(free_after_zero) {assert(p==NULL);return 0x12345678u;} /* unselected passthrough */
+    if(free_after_zero) {assert(p==NULL);return 0x12345678u;}
+    if(unrelated_address && p==unrelated_address)return 0x76543210u; /* unselected passthrough */
     allocation *b=NULL;
     for(unsigned n=allocated;n;n--)if(allocations[n-1].live && allocations[n-1].base==p){b=&allocations[n-1];break;}
     assert(b && !b->next && head!=b->raw);
@@ -71,6 +73,7 @@ uint32_t __real_LOS_MemFree(void *pool,void *p)
     if(mode!=20)assert(snapshot().pending && snapshot().freeing==1);
     return 0;
 }
+uint32_t ws63_native_task_heap_free(void *pool,void *p) {return __real_LOS_MemFree(pool,p);}
 void dts_free(void *p)
 {
     assert(!locks && p);unsigned prefix=(g_macro_cfg_flags&0x1000u)?12u:0u;
@@ -131,6 +134,11 @@ int main(int argc,char **argv)
     } else if(!strcmp(name,"noncrypto-queue-is-not-future-fence")) {
         mode=20;new_message(0);assert(ws63_native_crypto_messages_quiescent()==AUDIO_OK);
         __wrap_fsm_common_msg_process();quiet(1);
+    } else if(!strcmp(name,"adjacent-unrelated-free")) {
+        mode=1;void *p=new_message(1);__wrap_fsm_common_msg_process();
+        unrelated_address=(void *)((uintptr_t)p-12u);
+        assert(__wrap_LOS_MemFree(m_aucSysMem0,unrelated_address)==0x76543210u && !snapshot().faults && snapshot().pending==1);
+        unrelated_address=NULL;dts_free(p);quiet(1);
     } else if(!strcmp(name,"null-handler")) {
         no_handler=1;new_message(1);__wrap_fsm_common_msg_process();quiet(1);assert(!handler_calls);
     } else if(!strcmp(name,"result-one") || !strcmp(name,"result-two") || !strcmp(name,"exception-retain")) {

@@ -39,7 +39,8 @@ def linked(assembly,symbols):
         aes_publish_recheck=edge(code('ws63_native_aes_submit'),'ws63_crypto_epoch_current'),
         aes_callback_guard=edge(code('ws63_native_aes_callback_proxy'),'ws63_crypto_epoch_callback'),
         retirement_rechecks_owned_work=all(edge(retire,n) for n in ('ws63_native_crypto_tasks_quiescent',
-            'ws63_native_aes_tasks_quiescent','ws63_native_aes_quiescent','ws63_native_crypto_worker_quiescent','ws63_native_crypto_messages_quiescent')),
+            'ws63_native_aes_tasks_quiescent','ws63_native_aes_quiescent','ws63_native_crypto_worker_quiescent','ws63_native_crypto_messages_quiescent')+
+            (('ws63_native_task_heap_quiescent',) if any(n=='ws63_native_task_heap_quiescent' for _,_,n in f.symbols) else ())),
         report_after_retirement=edge(code('parent_auth_retired'),'ws63_native_crypto_epoch_get_stats'),
         no_new_allocator_task_or_output=not any(edge(body,n) for body in (admit,bind,close,retire,
             code('ws63_crypto_epoch_current'),code('ws63_crypto_epoch_callback')) for n in

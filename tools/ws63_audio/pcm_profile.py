@@ -249,6 +249,10 @@ def campaign_profile(expected,peer_reset=False):
     if (len(crypto_epochs)!=2 or any(type(v) is not int or v not in (0,1) for v in crypto_epochs) or
         len(set(crypto_epochs))!=1 or crypto_epochs[0] and crypto_messages!=[1,1]):
         raise ValueError('parent KDF epoch requires paired Controller message custody')
+    task_heap=[b.get('crypto_task_heap_custody_version',0) for b in expected.values()]
+    if (len(task_heap)!=2 or any(type(v) is not int or v not in (0,1) for v in task_heap) or
+        len(set(task_heap))!=1 or task_heap[0] and crypto_epochs!=[1,1]):
+        raise ValueError('actual RAM/AES kernel-free custody requires paired parent KDF epoch')
     empty_update=[b.get('iob_update_empty_phase_version',0) for b in expected.values()]
     if (len(empty_update)!=2 or any(type(v) is not int or v not in (0,1) for v in empty_update) or
         len(set(empty_update))!=1 or empty_update[0] and (peer_reset or not all(

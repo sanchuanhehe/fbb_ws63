@@ -4,6 +4,9 @@
 #include "ws63_native_aes_quiet.h"
 #include "ws63_native_crypto_tasks.h"
 #include "ws63_native_crypto_epoch.h"
+#include "ws63_native_task_heap.h"
+extern uint8_t *m_aucSysMem0;
+extern uint32_t g_macro_cfg_flags;
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,7 +23,7 @@ typedef struct {void *p,*next;unsigned size,live;} block;
 static block blocks[1100];static unsigned count,locks,irq;
 static unsigned alloc_fail,msg_fail,bad_init,cancel_alloc,cancel_message,early_irq,free_reenter;
 static unsigned callbacks,actual_free,owner_messages,self_messages,msg_live,callback_mode;
-static unsigned original_inits,original_resets,original_deinits,real_cancels,kick_oom;
+static unsigned original_inits,original_resets,original_deinits,real_cancels,kick_oom,heap_fail,heap_bypass;
 static uint8_t input[16],*reuse;
 static uint32_t tag=0x5000001u;
 static long tid=6;
@@ -95,18 +98,22 @@ void *dts_malloc(uint32_t size)
     void *p=reuse?reuse:malloc(size);reuse=NULL;assert(p);memset(p,0,size);
     blocks[count++]=(block){.p=p,.size=size,.live=1};return p;
 }
-void dts_free(void *p)
+uint32_t __real_LOS_MemFree(void *pool,void *p)
 {
+    assert(pool==m_aucSysMem0);
     block *b=lookup(p);assert(!b->next);
     for(void *v=g_aes_queue.first;v;v=lookup(v)->next)assert(v!=p);
     for(void *v=g_sm3_queue.first;v;v=lookup(v)->next)assert(v!=p);
     if(b->size==64) {ws63_native_aes_tasks_stats s=snapshot();assert(s.pending && s.allocated>s.freed);}
+    if(heap_fail)return 0x3344;
     b->live=0;++actual_free;
     if(free_reenter) {
         free_reenter=0;reuse=p;unsigned held=locks,was_irq=irq;locks=irq=0;
         submit(tag+1u);locks=held;irq=was_irq;assert(!reuse);
     } else free(p);
+    return 0;
 }
+void dts_free(void *p) {if(heap_bypass)(void)__real_LOS_MemFree(m_aucSysMem0,p);else (void)ws63_native_task_heap_free(m_aucSysMem0,p);}
 void *fsm_msg_alloc(uint32_t n)
 {
     assert(n==1 && !locks);
@@ -170,6 +177,7 @@ static void cb(const void *p,uint32_t size,uint32_t owner)
     else if(callback_mode==2)submit(owner+1u);
     else if(callback_mode==3)ws63_native_aes_irq(NULL,0);
     else if(callback_mode==4)__wrap_encrypt_reset();
+    else if(callback_mode==5)assert(ws63_native_task_heap_free(m_aucSysMem0,head)==UINT32_MAX);
     assert(lookup(head)->live && g_aes_queue.first==head);
 }
 static void ram_cb(const void *p,uint32_t n,uint32_t t) {(void)p;(void)n;(void)t;assert(0);}
@@ -188,7 +196,22 @@ int main(int argc,char **argv)
     if(!strcmp(mode,"cold-cancel")) {__wrap_encrypt_cancel_key_deriv_algo_tasks(tag);assert(real_cancels==1);return 0;}
     if(!strcmp(mode,"bad-init")) {bad_init=1;__wrap_encrypt_init();assert(!snapshot().bound);goto failed;}
     __wrap_encrypt_init();assert(snapshot().bound && ws63_native_aes_tasks_binding_mode()==1);quiet(0);
-    if(!strncmp(mode,"epoch-",6)) {
+    if(!strncmp(mode,"heap-",5)) {
+        if(!strcmp(mode,"heap-kernel-failure"))heap_fail=1;
+        else if(!strcmp(mode,"heap-unobserved-free"))heap_bypass=1;
+        else if(!strcmp(mode,"heap-callback-free"))callback_mode=5;
+        else assert(!strcmp(mode,"heap-mode-before-free"));
+        submit(tag);void *p=g_aes_queue.first;
+        if(!strcmp(mode,"heap-mode-before-free"))g_macro_cfg_flags=0x1000u;
+        finish();s=snapshot();assert(s.pending==1 && s.faults && !s.freed && !s.completed && !locks);
+        assert(actual_free==(heap_bypass?1u:0u));
+        if(heap_fail) {
+            ws63_native_task_heap_stats h;ws63_native_task_heap_get_stats(&h);
+            assert(h.aes.calls==1 && h.aes.failed==1 && !h.aes.freed && h.aes.last_result==0x3344 && h.aes.irq==1);
+            assert(ws63_native_task_heap_free(m_aucSysMem0,p)==UINT32_MAX);
+        }
+        assert(ws63_native_aes_tasks_quiescent()==AUDIO_E_RESOURCE);return 0;
+    } else if(!strncmp(mode,"epoch-",6)) {
         tag=0x500003;parent_callback=1;epoch_open_model();
         if(!strcmp(mode,"epoch-normal")) {submit(tag);finish();assert(callbacks==1);epoch_close_model();quiet(1);}
         else if(!strcmp(mode,"epoch-close-private")) {

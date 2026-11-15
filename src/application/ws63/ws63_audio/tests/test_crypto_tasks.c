@@ -1,6 +1,9 @@
 /* Production RAM task adapter + publisher. Native heap, IRQ, callbacks and
  * intrusive lists are models; this does not execute crypto or certify RF. */
 #include "ws63_native_crypto_tasks.h"
+#include "ws63_native_task_heap.h"
+extern uint8_t *m_aucSysMem0;
+extern uint32_t g_macro_cfg_flags;
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,7 +21,7 @@ static unsigned cancel_alloc,cancel_msg,early_done,free_reenter,callback_mode;
 static uint32_t expected_tag=0x5000001u,expected_length=32;
 static long tid=6;
 static uint8_t input[16],*reuse;
-static unsigned aes_live;
+static unsigned aes_live,heap_fail,heap_bypass;
 static uint32_t aes_tag;
 unsigned osal_irq_lock(void) {return locks++;}
 void osal_irq_restore(unsigned key) {assert(locks==key+1);locks=key;}
@@ -62,12 +65,14 @@ void *dts_malloc(uint32_t size)
     void *p=reuse?reuse:malloc(size);reuse=NULL;assert(p);memset(p,0,size);
     blocks[block_count++]=(block){.p=p,.live=1};return p;
 }
-void dts_free(void *p)
+uint32_t __real_LOS_MemFree(void *pool,void *p)
 {
+    assert(pool==m_aucSysMem0);
     block *b=lookup(p);assert(p && !b->next);
     for(void *v=g_sm3_queue.first;v;v=lookup(v)->next)assert(v!=p);
     ws63_native_crypto_tasks_stats s=snapshot();assert(s.pending && s.allocated>s.freed);
     assert(ws63_native_crypto_tasks_quiescent()!=AUDIO_OK);
+    if(heap_fail)return 0x3344;
     b->live=0;++actual_frees;
     if(free_reenter) {
         /* Forced address handoff model, not evidence that this preemption
@@ -76,7 +81,9 @@ void dts_free(void *p)
         unsigned held=locks;locks=0;submit(expected_tag+1u,0);locks=held;
         assert(!reuse && lookup(p)->live);
     } else free(p);
+    return 0;
 }
+void dts_free(void *p) {if(heap_bypass)(void)__real_LOS_MemFree(m_aucSysMem0,p);else (void)ws63_native_task_heap_free(m_aucSysMem0,p);}
 void *fsm_msg_alloc(uint32_t size)
 {
     assert(size==1 && !locks);
@@ -122,6 +129,7 @@ static void callback(const void *data,uint32_t len,uint32_t tag)
     else if(callback_mode==2)submit(tag+1u,0);
     else if(callback_mode==3)encrypt_done_sm3();
     else if(callback_mode==4)encrypt_clear_sm3_tasks();
+    else if(callback_mode==5)assert(ws63_native_task_heap_free(m_aucSysMem0,borrowed)==UINT32_MAX);
     assert(lookup(borrowed)->live && g_sm3_queue.first==borrowed);
 }
 callback_fn ws63_test_crypto_callback(uint32_t value)
@@ -138,7 +146,22 @@ int main(int argc,char **argv)
 {
     assert(argc==2);const char *mode=argv[1];ws63_native_crypto_tasks_stats s;
     memset(input,0xa5,sizeof(input));assert(ws63_native_crypto_tasks_quiescent()==AUDIO_OK);
-    if(!strcmp(mode,"normal") || !strcmp(mode,"algorithm1")) {
+    if(!strncmp(mode,"heap-",5)) {
+        if(!strcmp(mode,"heap-kernel-failure"))heap_fail=1;
+        else if(!strcmp(mode,"heap-unobserved-free"))heap_bypass=1;
+        else if(!strcmp(mode,"heap-callback-free"))callback_mode=5;
+        else assert(!strcmp(mode,"heap-mode-before-free"));
+        submit(expected_tag,0);void *p=g_sm3_queue.first;
+        if(!strcmp(mode,"heap-mode-before-free"))g_macro_cfg_flags=0x1000u;
+        finish();s=snapshot();assert(s.pending==1 && s.faults && !s.freed && !s.completed && !locks);
+        assert(actual_frees==(heap_bypass?1u:0u));
+        if(heap_fail) {
+            ws63_native_task_heap_stats h;ws63_native_task_heap_get_stats(&h);
+            assert(h.ram.calls==1 && h.ram.failed==1 && !h.ram.freed && h.ram.last_result==0x3344);
+            assert(ws63_native_task_heap_free(m_aucSysMem0,p)==UINT32_MAX);
+        }
+        assert(ws63_native_crypto_tasks_quiescent()==AUDIO_E_RESOURCE);return 0;
+    } else if(!strcmp(mode,"normal") || !strcmp(mode,"algorithm1")) {
         unsigned alg=!strcmp(mode,"algorithm1");expected_length=alg?16u:32u;
         for(unsigned n=0;n<1000;n++) {submit(expected_tag,alg);finish();quiet(n+1u);}
         s=snapshot();assert(s.completed==1000 && s.callbacks==1000 && s.notifications==1000 && s.high==1);

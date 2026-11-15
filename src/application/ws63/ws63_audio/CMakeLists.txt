@@ -2883,12 +2883,24 @@ if(AUDIO_SANITIZERS)
     target_link_options(test_crypto_messages PRIVATE -fsanitize=address,undefined)
 endif()
 foreach(message_case normal unselected queued-before-dispatch noncrypto-queue-is-not-future-fence
-        null-handler result-one result-two exception-retain free-in-handler-one free-in-handler-two
+        null-handler adjacent-unrelated-free result-one result-two exception-retain free-in-handler-one free-in-handler-two
         double-free-result-zero freed-negative-result freed-exception-result negative-exception unknown-result-exception missing-table-exception
         retained-forward address-handoff kernel-free-failure capacity wrong-owner isr-dispatch
         reentrant-dispatch isr-query allocator-mode-changed wrong-free-pool allocator-query-sticky
         debug-prefix queue-count-mismatch queue-tail-mismatch queue-cycle unrelated-kernel-result)
     add_test(NAME controller_crypto_message_${message_case} COMMAND test_crypto_messages ${message_case})
+endforeach()
+
+add_executable(test_task_heap tests/test_task_heap.c platform/ws63_native_task_heap.c)
+target_include_directories(test_task_heap PRIVATE include platform tests/native_stubs)
+target_compile_options(test_task_heap PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_task_heap PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_task_heap PRIVATE -fsanitize=address,undefined)
+endif()
+foreach(heap_case normal debug-prefix unrelated-result adjacent-is-not-owned mode-change-before-native
+        unexpected-native-free wrong-pool borrow-still-active kernel-failure missing-owner-end address-handoff)
+    add_test(NAME controller_task_heap_${heap_case} COMMAND test_task_heap ${heap_case})
 endforeach()
 
 add_executable(test_crypto_epoch tests/test_crypto_epoch.c platform/ws63_native_crypto_epoch.c)
@@ -2904,7 +2916,7 @@ foreach(epoch_case normal prearm-unscoped-not-rebound bad-tag invalid-bind forei
 endforeach()
 
 add_executable(test_aes_tasks tests/test_aes_tasks.c platform/ws63_native_aes_tasks.c
-    platform/ws63_native_crypto_epoch.c tests/crypto_epoch_native_stubs.c
+    platform/ws63_native_crypto_epoch.c platform/ws63_native_task_heap.c tests/crypto_epoch_native_stubs.c
     platform/ws63_native_aes_quiet.c platform/ws63_native_crypto_tasks.c platform/ws63_native_crypto_publish.c)
 target_compile_definitions(test_aes_tasks PRIVATE WS63_AUDIO_NATIVE_TEST=1 WS63_AUDIO_AES_TASK_CUSTODY=1)
 target_include_directories(test_aes_tasks PRIVATE include platform tests/native_stubs)
@@ -2918,6 +2930,7 @@ foreach(aes_task_case normal allocation-failure message-failure cancel-private-a
         address-handoff idle-lifecycle self-kick-failure capacity wrong-owner isr-submission overlap-init busy-reset
         other-worker-reset reentrant-irq callback-reset binding-changed bad-init cold-cancel
         binding-query-sticky deinit-binding-sticky binding-mode-sticky
+        heap-kernel-failure heap-unobserved-free heap-callback-free heap-mode-before-free
         epoch-normal epoch-close-private epoch-close-active epoch-ram-private epoch-ram-active epoch-late-both)
     add_test(NAME controller_aes_task_${aes_task_case} COMMAND test_aes_tasks ${aes_task_case})
 endforeach()
@@ -2937,7 +2950,7 @@ foreach(aes_case normal queue-engine-transitions multiple-no-arbitrary-cap unini
     add_test(NAME controller_aes_native_queue_${aes_case} COMMAND test_aes_quiet ${aes_case})
 endforeach()
 
-add_executable(test_crypto_tasks tests/test_crypto_tasks.c platform/ws63_native_crypto_publish.c platform/ws63_native_crypto_tasks.c platform/ws63_native_crypto_epoch.c tests/crypto_epoch_native_stubs.c)
+add_executable(test_crypto_tasks tests/test_crypto_tasks.c platform/ws63_native_crypto_publish.c platform/ws63_native_crypto_tasks.c platform/ws63_native_crypto_epoch.c platform/ws63_native_task_heap.c tests/crypto_epoch_native_stubs.c)
 target_compile_definitions(test_crypto_tasks PRIVATE WS63_AUDIO_NATIVE_TEST=1)
 target_include_directories(test_crypto_tasks PRIVATE include platform tests/native_stubs)
 target_compile_options(test_crypto_tasks PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
@@ -2946,7 +2959,8 @@ if(AUDIO_SANITIZERS)
     target_link_options(test_crypto_tasks PRIVATE -fsanitize=address,undefined)
 endif()
 foreach(task_case normal algorithm1 allocation-failure message-failure cancel-private-alloc
-        cancel-private-message cancel-queued-order cancel-active aes-isolation cancel-in-callback
+        cancel-private-message cancel-queued-order cancel-active heap-kernel-failure heap-unobserved-free heap-callback-free heap-mode-before-free
+        aes-isolation cancel-in-callback
         submit-in-callback consumer-before-producer-return free-address-handoff idle-clear
         empty-done inactive-done state-and-trigger capacity isr-producer wrong-consumer
         isr-consumer callback-reentrant-done callback-clear busy-clear unknown-head stale-token)

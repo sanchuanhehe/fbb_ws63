@@ -1,5 +1,6 @@
 #include "ws63_native_crypto_tasks.h"
 #include "ws63_native_crypto_epoch.h"
+#include "ws63_native_task_heap.h"
 #include "soc_osal.h"
 #include <stddef.h>
 #include <string.h>
@@ -26,7 +27,7 @@ extern crypto_callback ws63_test_crypto_callback(uint32_t);
 #define TASK_SLOTS 8u /* metadata/admission bound, not a larger native queue */
 enum {PRIVATE=1,QUEUED,COMPLETING,FREEING,FREED};
 enum {COMPLETE=1,CANCEL,ABANDON};
-typedef struct {void *task;uint32_t tag,serial,generation;uint8_t phase,producer,cancel,outcome;} ticket;
+typedef struct {void *task;uint32_t tag,serial,generation;uint8_t phase,producer,cancel,outcome;ws63_task_heap_receipt heap;} ticket;
 static ticket tasks[TASK_SLOTS];
 static uint8_t mutating;
 static ws63_native_crypto_tasks_stats stats={.producer_tid=-1,.consumer_tid=-1};
@@ -85,7 +86,8 @@ audio_result ws63_crypto_task_attach(ws63_crypto_task_token id,void *task)
 {
     unsigned k=osal_irq_lock();ticket *t=token(id);audio_result r=AUDIO_E_RESOURCE;
     if(t && t->phase==PRIVATE && !t->task && task && !find(task)) {
-        t->task=task;bump(&stats.allocated);r=AUDIO_OK;
+        t->task=task;bump(&stats.allocated);
+        if(ws63_task_heap_attach(&t->heap,task))r=AUDIO_OK;else fault();
     } else fault();
     osal_irq_restore(k);return r;
 }
@@ -105,14 +107,34 @@ static void free_owned(ticket *t,unsigned outcome)
 {
     ws63_crypto_task_token id={(uint32_t)(t-tasks),t->serial};void *p=t->task;
     t->phase=FREEING;t->task=NULL;t->outcome=(uint8_t)outcome;
+    if(!ws63_task_heap_prepare(&t->heap)){fault();return;}
     /* Caller holds IRQ exclusion for list mutation/cancel. A completion/private
      * caller may also hold it; native dts_free supports nested native exclusion. */
     dts_free(p);
     t=token(id);
     if(!t || t->phase!=FREEING)return;
+    if(!ws63_task_heap_ok(&t->heap)){fault();return;}
     t->phase=FREED;bump(&stats.freed);
     bump(outcome==COMPLETE?&stats.completed:outcome==CANCEL?&stats.cancelled:&stats.abandoned);
     release(t);
+}
+int ws63_crypto_task_heap_claim(void *pool,void *p,ws63_crypto_task_token *out)
+{
+    for(unsigned i=0;i<TASK_SLOTS;i++) {
+        ticket *t=&tasks[i];if(!t->phase || !ws63_task_heap_match(&t->heap,p))continue;
+        int r=ws63_task_heap_claim(&t->heap,pool,p,t->phase==FREEING);
+        if(r==1)*out=(ws63_crypto_task_token){i,t->serial};else fault();
+        return r;
+    }
+    return 0;
+}
+int ws63_crypto_task_heap_finish(ws63_crypto_task_token id,void *p,uint32_t result)
+{
+    ticket *t=token(id);
+    if(!t || t->phase!=FREEING){fault();return 0;}
+    int valid=ws63_task_heap_finish(&t->heap,p,result);
+    if(!valid || result)fault();
+    return valid;
 }
 void ws63_crypto_task_private_free(ws63_crypto_task_token id,void *task)
 {

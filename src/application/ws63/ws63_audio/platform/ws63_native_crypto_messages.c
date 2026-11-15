@@ -1,4 +1,5 @@
 #include "ws63_native_crypto_messages.h"
+#include "ws63_native_task_heap.h"
 #include "soc_osal.h"
 #include <stddef.h>
 #include <stdint.h>
@@ -94,7 +95,8 @@ static __attribute__((noinline)) message_ticket *crypto_message_enroll(void *p)
     if(stats.pending>stats.high)stats.high=stats.pending;
     return t;
 }
-/* Every unselected allocation preserves the original kernel call and result.
+/* Non-message allocations route through task custody, or preserve the original
+ * kernel call/result when neither owner recognizes the exact allocation.
  * For selected messages, surrender address identity before the actual free;
  * pending and immutable ticket/serial survive allocator reuse and callbacks. */
 uint32_t __wrap_LOS_MemFree(void *pool,void *p)
@@ -106,9 +108,9 @@ uint32_t __wrap_LOS_MemFree(void *pool,void *p)
             crypto_message_fault();osal_irq_restore(k);return UINT32_MAX;
         }
         if(v->phase!=MESSAGE_LIVE)continue;
-        if(p==v->base || p==v->raw || p==(uint8_t *)v->raw-12) {t=v;break;}
+        if(p==v->base) {t=v;break;}
     }
-    if(!t){osal_irq_restore(k);return __real_LOS_MemFree(pool,p);}
+    if(!t){osal_irq_restore(k);return ws63_native_task_heap_free(pool,p);}
     if(pool!=m_aucSysMem0 || p!=t->base || crypto_message_prefix()!=t->prefix) {
         crypto_message_fault();(void)crypto_message_bump(&stats.rejected);
         osal_irq_restore(k);return UINT32_MAX; /* uncertain allocation retained */

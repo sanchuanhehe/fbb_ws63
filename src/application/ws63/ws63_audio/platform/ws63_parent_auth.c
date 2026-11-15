@@ -10,6 +10,7 @@
 #include "ws63_native_aes_tasks.h"
 #include "ws63_native_crypto_messages.h"
 #include "ws63_native_crypto_epoch.h"
+#include "ws63_native_task_heap.h"
 #include "audio_service_session.h"
 #include "soc_osal.h"
 #include <string.h>
@@ -107,6 +108,7 @@ static __attribute__((noinline)) audio_result parent_auth_queues(uint16_t acb)
     if(r==AUDIO_OK)r=ws63_native_aes_tasks_quiescent();
     if(r==AUDIO_OK)r=ws63_native_aes_quiescent();
     if(r==AUDIO_OK)r=ws63_native_crypto_messages_quiescent();
+    if(r==AUDIO_OK)r=ws63_native_task_heap_quiescent();
     return r;
 }
 /* Caller holds IRQ exclusion across identity snapshot and native predicates. */

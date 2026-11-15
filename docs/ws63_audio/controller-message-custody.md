@@ -149,3 +149,8 @@ node2 `a82bf053b7160e25578514b3da29051c13b38d378fbb71fd6eafe1fa75a30142`。
 2026-11-15 父KDF入口代次接续见controller-crypto-epoch.md。当前完成精确callback/tag的
 代次登记和关闭tombstone；非全native future/gen屏障，不开放rebind/安全恢复。另按map
 纠正上一软件记录的stats/冷报告段位置，410+88=498B总额不变，原数据保留。
+
+2026-11-15 任务内核释放软件接续：见controller-task-heap.md。新增per-ticket回执及
+原LOS钩子的RAM/AES路由，真实kernel0+outer loan结束才退票；失败/漏钩子隔离。
+709/710模型、1096工具、3SDK通过，新候选未实板，旧dts_free返回记录不追认为kernel0。
+其他来源/旧消息/代次/引擎/ECC及恢复继续未完成，guard不解除。

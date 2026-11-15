@@ -2,6 +2,7 @@
 #include "ws63_native_crypto_tasks.h"
 #include "ws63_native_crypto_worker.h"
 #include "ws63_native_crypto_epoch.h"
+#include "ws63_native_task_heap.h"
 #include "soc_osal.h"
 #include <stddef.h>
 #include <string.h>
@@ -26,7 +27,7 @@ extern int fsm_send_msg(uint32_t,uint32_t,uint32_t,void *);
 #define AES_SLOTS 8u /* custody metadata/admission, not PCM or native payload storage */
 enum {PRIVATE=1,QUEUED,COMPLETING,FREEING,FREED};
 enum {COMPLETE=1,CANCEL,ABANDON};
-typedef struct {void *task;callback_fn callback;uint32_t tag,serial,generation;uint8_t phase,producer,cancel;} ticket;
+typedef struct {void *task;callback_fn callback;uint32_t tag,serial,generation;uint8_t phase,producer,cancel;ws63_task_heap_receipt heap;} ticket;
 static ticket tasks[AES_SLOTS];
 static ws63_native_aes_tasks_stats stats={.owner_tid=-1};
 static uint8_t changing,irq_active;
@@ -117,8 +118,30 @@ static void aes_retired(ticket *t,unsigned outcome)
 static void aes_task_free(ticket *t,unsigned outcome)
 {
     ws63_crypto_task_token id={(uint32_t)(t-tasks),t->serial};void *p=t->task;
-    t->task=NULL;t->phase=FREEING;dts_free(p);t=aes_token(id);
-    if(t && t->phase==FREEING)aes_retired(t,outcome);else aes_fault();
+    t->task=NULL;t->phase=FREEING;
+    if(!ws63_task_heap_prepare(&t->heap)){aes_fault();return;}
+    dts_free(p);t=aes_token(id);
+    if(t && t->phase==FREEING && ws63_task_heap_ok(&t->heap))aes_retired(t,outcome);else aes_fault();
+}
+int ws63_aes_task_heap_claim(void *pool,void *p,ws63_crypto_task_token *out)
+{
+    for(unsigned i=0;i<AES_SLOTS;i++) {
+        ticket *t=&tasks[i];if(!t->phase || !ws63_task_heap_match(&t->heap,p))continue;
+        int permitted=t->phase==FREEING || (t->phase==COMPLETING && irq_active && callback_seen && !borrow &&
+            completion.slot==i && completion.serial==t->serial);
+        int r=ws63_task_heap_claim(&t->heap,pool,p,permitted);
+        if(r==1)*out=(ws63_crypto_task_token){i,t->serial};else aes_fault();
+        return r;
+    }
+    return 0;
+}
+int ws63_aes_task_heap_finish(ws63_crypto_task_token id,void *p,uint32_t result)
+{
+    ticket *t=aes_token(id);
+    if(!t || (t->phase!=FREEING && t->phase!=COMPLETING)){aes_fault();return 0;}
+    int valid=ws63_task_heap_finish(&t->heap,p,result);
+    if(!valid || result)aes_fault();
+    return valid;
 }
 void ws63_native_aes_callback_proxy(const void *data,uint32_t length,uint32_t tag)
 {
@@ -154,7 +177,9 @@ void ws63_native_aes_submit(const void *first,const void *second,uint32_t tag,ca
     if(!t || t->phase!=PRIVATE) {aes_fault();osal_irq_restore(k);return;}
     if(!p) {aes_bump(&stats.allocation_failed);t->phase=FREED;goto end;}
     if(aes_find(p) || borrow==p) {aes_fault();goto end;}
-    t->task=p;aes_bump(&stats.allocated);osal_irq_restore(k);
+    t->task=p;aes_bump(&stats.allocated);
+    if(!ws63_task_heap_attach(&t->heap,p)){aes_fault();goto end;}
+    osal_irq_restore(k);
     (void)memcpy_s(p+4,16u,first,16u);(void)memcpy_s(p+20,16u,second,16u);
     aes_put(p+52,tag);aes_put(p+56,(uint32_t)(uintptr_t)ws63_native_aes_callback_proxy);p[60]=0;
     message=fsm_msg_alloc(1u);k=osal_irq_lock();t=aes_token(id);
@@ -186,12 +211,13 @@ void ws63_native_aes_irq(void *descriptor,uint32_t clock)
     if(!t || t->phase!=QUEUED || t->tag!=aes_word(p+52) || aes_word(p+56)!=(uint32_t)(uintptr_t)ws63_native_aes_callback_proxy) {
         aes_fault();osal_irq_restore(k);return;
     }
+    if(!ws63_task_heap_prepare(&t->heap)){aes_fault();osal_irq_restore(k);return;}
     completion=(ws63_crypto_task_token){(uint32_t)(t-tasks),t->serial};
     t->task=NULL;t->phase=COMPLETING;borrow=p;callback_seen=0;irq_active=1;osal_irq_restore(k);
     encrypt_done_aes(); /* pinned callback -> owner message -> pop/free -> self kick */
     k=osal_irq_lock();t=aes_token(completion);
-    if(!t || t->phase!=COMPLETING || !callback_seen || borrow)aes_fault();
-    else aes_retired(t,t->cancel?CANCEL:COMPLETE); /* native free has actually returned */
+    if(!t || t->phase!=COMPLETING || !callback_seen || borrow || !ws63_task_heap_ok(&t->heap))aes_fault();
+    else aes_retired(t,t->cancel?CANCEL:COMPLETE); /* actual kernel success AND native return */
     irq_active=0;completion=(ws63_crypto_task_token){0,0};osal_irq_restore(k);
 }
 void ws63_native_aes_tasks_cancel(uint32_t tag)

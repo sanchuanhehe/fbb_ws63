@@ -1,3 +1,14 @@
+2026-11-15 RAM/AES真实内核释放软件接续（goal ACTIVE，scope16b2）
+接续96d：原8+8任务票据加回执，原LOS钩子按精确base路由并移交地址身份，按token
+回写真实结果；kernel0且native函数/callback/producer全部静止才退任务票据。失败/
+未观察/提前free保留pending和fault，不清零或重试。消息相邻地址误认领一并修正。
+709/710 ASan+UBSan、1096工具、3SDK、双ELF16任务及13ROM/14后端见证；默认严格
+等价，SRAM+240/TCM0、OPEN2864/报告112不变，非全机/峰值界。详controller-task-heap.md
+及crypto-task-heap-software-20261115-r1；新候选未实板。下一正常320B两角色真实kernel
+结果，错误分支仅模型；其他来源/消息/ECC/引擎/代次重用仍未全fence，恢复guard保持。
+原FAIL和STOP/补零/发现历史/单向/实际更新AUTO/高stereo5ms30ms/安全/SLE/第三方/
+长测及未修订M0～M5未完成，不改缓存/r1/2ms/credit/无线或验收门槛。
+
 2026-11-15 8c5d8af4父KDF代次实板接续（goal ACTIVE，scope16b2）
 原320B两角色四端各1个匹配父KDF真实admit/callback、bind/close/retire1，Host15/phase3/
 fault0；不是关闭后拒绝/rebind硬件证明，其他callback不在unscoped计数中。消息28真实

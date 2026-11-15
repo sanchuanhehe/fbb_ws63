@@ -4,6 +4,7 @@
 #include "ws63_native_aes_quiet.h"
 #include "ws63_native_crypto_worker.h"
 #include "ws63_native_crypto_messages.h"
+#include "ws63_native_task_heap.h"
 #include "soc_osal.h"
 #include <stddef.h>
 extern void lm_gle_acb_retrieve_sk(const void *,uint32_t,uint32_t);
@@ -96,6 +97,7 @@ audio_result ws63_crypto_epoch_retire(uint16_t acb,uint32_t generation)
         if(r==AUDIO_OK)r=ws63_native_aes_quiescent();
         if(r==AUDIO_OK)r=ws63_native_crypto_worker_quiescent();
         if(r==AUDIO_OK)r=ws63_native_crypto_messages_quiescent();
+        if(r==AUDIO_OK)r=ws63_native_task_heap_quiescent();
         if(r==AUDIO_OK){stats.phase=EPOCH_RETIRED;if(!epoch_bump(&stats.retired))r=AUDIO_E_RESOURCE;}
     }
     osal_irq_restore(k);return r;
