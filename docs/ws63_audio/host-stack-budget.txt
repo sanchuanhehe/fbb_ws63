@@ -2006,3 +2006,12 @@ Address-handoff follow-up secure320 current candidate: component SRAM/RW
 end16, security_finish48B. Only the secure320 pair rebuilt for this fix;
 872 high/probe budgets remain872, not new-source acceptance. Evidence
 stack-hci-node-recycle-20261115-r1. No new hardware watermark or full bound yet.
+
+1459c813 address-handoff normal two-role secure320 hardware: finite Host peak
+3432/8192B, overflow0; source~3s and45s observation only. Same selected node
+statistics302 actual frees, class peak2 do not establish shared metadata/heap
+peak or allocator-reuse preemption coverage. Current two builds retain111207/
+111179B component SRAM/RW and2864B selected OPEN;872 MEDIA/probe audits keep
+872 provenance. No full IRQ/ROM/error-path bound, long-run leak or recovery
+proof. Evidence hci-node-recycle-hardware-20261115-r1 summary/index208SHA;
+software547/548 models,985 tools and2SDK are separate from these hardware data.

@@ -1215,3 +1215,11 @@ Controller/hash生产者fence。1202正式回调/消费、19尾帧排空；补�
 采用，实际24B前缀/字段/free来自本机52函数。此结论不覆盖所有原生队列、取消/
 地址回收抢占、Controller dts_free/ROM KDF及未来消息。208SHA见hci-node-hardware；
 完整goal、secure recovery、高stereo5ms/低时延/AUTO均未完成，未新增Hi3322硬件结论。
+
+| 2026-11-15 reference / local evidence | WS63 choice | Implementation | Result and boundary |
+| --- | --- | --- | --- |
+| Hi3322 completion/storage separation remains reference; actual address lifetime derives from WS63 native allocator plus forced-reuse model, not Hi3322 offsets | Transfer address at native free entry, retain FREEING/token/pending until actual original free returns; never keep dangling address as a new-object identity | ws63_native_security_queue.c / ws63_native_free.c, source1459c813 | 547/548 models,985 tools,current2SDK; two-role normal hardware302 selected actual frees,pending/fault0. Forced reuse/cancel/OOM model-only; no Controller dts_free/ROM KDF/future-producer fence |
+
+1459正常本机1200正式PCM回调/消费、20尾帧排空；3补零/2原生RX错误及原两轮总FAIL
+保留。实际源约3s，无校准E2E/交付率/长测/安全恢复声明；高stereo5ms/AUTO及原
+M0～M5不缩减。证据hci-node-recycle-hardware-20261115-r1，不新增Hi3322硬件结论。

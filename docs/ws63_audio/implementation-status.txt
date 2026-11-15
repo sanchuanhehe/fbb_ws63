@@ -1,4 +1,17 @@
-2026-11-15最新软件修复（goal ACTIVE，scope16b2不变）
+2026-11-15 1459地址移交修复实板接续（goal ACTIVE，scope16b2不变）
+范围契约16b2c50d已落地，不重建goal或重复D0/D1/STOP已做验证。1459c813正常新鲜
+配对/加密配置320B两角色专项均安全退休：302选定原生node真实free返回，pending/
+fault0；1200正式PCM回调=消费，20尾帧全DRAIN。仍3补零/2原生RX错误、两轮原总
+FAIL及TX1211全UNCONFIRMED；约3s实际源、45s仅观察窗，无校准E2E/交付率/长测声明。
+本次不证明free与metadata间强制同址复用/cancel/OOM在实板触发：这些仅547/548
+ASan+UBSan模型；985工具、当前2 SDK与872历史8 SDK分账。完整记录/208SHA见
+security-command-queue.txt及hci-node-recycle-hardware-20261115-r1。原FAIL均保留。
+下一Controller dts_free/ROM KDF/未来消息及旧handle代次隔离；secure recovery继续
+禁止。高48k24stereo5ms双向加密/低时延/AUTO、通用发现/配对历史/单向、完整安全/
+恢复/普通SLE/第三方/长测及所有未修订M0～M5仍未完成。本轮不改缓存/r1/2ms/credit/
+无线，不因正常节点资源专项通过而扩展能力声明。
+
+2026-11-15 1459软件阶段快照（历史保留，硬件见上方）
 872正常实板/ff8ab报告保留。新增模型复现free返回后metadata end未恢复，同址新
 cancel被旧地址误拦；修复在begin移交地址，保留FREEING/token/pending至真实free
 返回，NULL指针不等于静止。547/548模型、985工具、当前secure320双节点2SDK通过；

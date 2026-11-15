@@ -815,3 +815,52 @@ source已重验高档/diagnostic配置。元数据布局/池/credit/无线/缓�
 该修复独立软件封存hci-node-recycle-software-20261115-r1/index.json：8677项SHA，
 含原red及当前模型/SDK2/工具/栈结果；release-binding.json随后绑定源码commit。
 当前硬件仍是872旧正常通过记录，不作本修复的运行证明。
+
+2026-11-15 1459c813 address-handoff fix: actual normal-role hardware
+-----------------------------------------------------------------
+源1459c81384557b3eee53aa6f8e8088327b16195f，control-hci-node-recycle-g301/g305-
+20261115-r1各一次；前轮终态和资源安全边界通过后才交换角色，无其他实验被中断。
+候选是本次secure320两节点的实际源码/manifest/SDK入口哈希，软件8677SHA匹配。
+两个原始control-result仍FAIL（各端pcm_tx_success/ordering/deferred_trace/
+rx_ownership/configured_radio_profile/secure_pcm_acceptance_implemented/
+source_policy失败均保留），独立专项不得覆盖原结论。
+
+四端76/75/76/75个选定原生节点，302 allocated=issued=actual-free-return；pending/
+allocation_failed/fault0；302信封全执行，cancel/reject/stale0；事件/节点类有限峰2，
+非共享20总峰。START2、positive REPLY2、boot QUERY4及对应timer资源正常归还；
+NEGATIVE/自然timeout未覆盖。该正常回归证明1459实际运行时节点账本仍闭合，不
+证明同址复用抢占、OOM、NULL取消、被discard的清理出口或Controller/future fence。
+547/548模型覆盖强制同址复用，不能用正常实板零计数替代。安全恢复仍禁止。
+
+正式任务回调1200=数字消费1200，20已交付尾帧全部DRAIN、cancel/expire0；内容/
+重复/ISR应用回调0；仍3补零、2原生RX错误（本轮第二角色），未逐帧归因。TX1211
+安全退休全UNCONFIRMED，非air ACK。组件RX1209 offered=freed=5 STOP blocked+
+1204 copied/returned；副本1204=4 service-stopped+1200 formal。相对TX差2仍UNKNOWN，
+不是无线丢包或CRC/MIC结论。最终公开池/borrow归零，原生TX FREE2、queued/inflight/
+done0；严格map、事件/原生退休、HCI/node、尾帧及fresh-child专项通过。
+
+源first→last / first→closed（同板us）：
+ G3012989740/2999699；T3053040560/3052532；
+ G3052989751/2999761；T3013059596/3070450。
+45s为每轮观察窗、实际源仅约3s；无跨端/LA校准，不判数字E2E30ms或旧100ms、
+99.9%或持续运行通过。Host有限峰3432/8192B、overflow0，非IRQ/ROM/安全异常上界。
+当前总计恰与872两轮相同不代表复用日志或改善质量：四份原UART及选定epoch SHA
+均与872对应记录不同，源时刻、当前固件及flash/reset记录独立，原始两批全部保留。
+
+当前build-hci-node-recycle-secure320-node{1,2}-20261115-r1 sign.bin SHA256：
+ node1 c9b8020dae43c9afc5e9c04c38abd57a3a0c75050fc57d689350e8031a2955fd
+ node2 b94193bd310d2f11b68343f073947d24ef7940554ed9b23204257ee8e9b3f82d
+原始UART、flash/reset argv、固件出处、独立map/events/drain/tail/fresh-child/HCI/node、
+source时长及旧FAIL见hci-node-recycle-hardware-20261115-r1/index.json（208SHA）、
+summary.json；appendix-index另存本地文档快照和精确FREE2证据。提交后release-binding
+区分固件源码1459与本报告commit。当前软件547/548模型、985工具、2SDK另列于
+hci-node-recycle-software；872的8SDK不能充作1459的高配置/fragment重验。
+
+只读复现（不烧录/复位）：
+ python3 tools/ws63_audio/hci_event_evidence.py artifacts/ws63-audio/control-hci-node-recycle-g301-20261115-r1
+ python3 tools/ws63_audio/hci_event_evidence.py artifacts/ws63-audio/control-hci-node-recycle-g305-20261115-r1
+ python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/hci-node-recycle-hardware-20261115-r1/index.json
+后续继续Controller dts_free/ROM KDF/完成后0xb004f消息与未来producer身份；不调用
+全局encrypt_clear_sm3_tasks来清单个父连接，不凭Host pending0解除安全复用限制。
+单对单无压缩范围16b2不变，高stereo5ms/双向加密/低时延/AUTO、发现历史/单向、
+全安全/恢复/普通SLE/第三方及1h/24h、1000启停/100恢复/1000切换仍未完成。
