@@ -1,0 +1,63 @@
+# WS63 原生 AES 队列、ISR 与退休边界
+
+2026-11-15，核对基准 `b4750405`。沿用 `16b2c50d` 的单对单无压缩PCM范围与全部未修订M0～M5门槛，goal **ACTIVE**。RAM80任务已完成e70正常非空实板路径；本节处理另一个尚未完成的AES64分支，不将二者混为同一引擎或所有权。
+
+## 已核对的直接证据
+
+Controller SHA-256 `017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f`；ROM `22d92fbba1a7a7333a6fc4a8e1f38b791c06ec3b495e5dc8734bfb44575f39db`。原库、ROM和原备份不改。
+
+| 位置 | 实际行为及边界 |
+|---|---|
+| 已保存ELF `g_encrypt_key_deriv_tab` 1802e8、两行各24B | AES行state182724、queue182718、submit1387d0、start138848，execute和done均0。不能把RAM行done替换办法直接用于AES |
+| ROM `encrypt_init_aes` 1388ee..138920 | 清state、init队列；以event13将callback138758注册到 `ble_isr_cb_register`13417e |
+| ROM13417e..13418a | callback表180194，按event×4写入。实际表100B，event13在范围内 |
+| 已保存ELF `bt_init` → dts_ble_int_func_reg → isr_reg_list183790 | 真实ble_isr函数作为BLE中断入口注册；dts_ble_intc_init向OS IRQ注册dts_osal_ble_isr，后者间接调用该入口 |
+| 已保存ELF `ble_isr` | 从原生ISR队列解析event，查180194表后间接调用；并非Host工作任务中的普通音频回调 |
+| ROM `encrypt_done_aes`138758..1387ce | active+60时，从EM复制16B到task+36，调用+56 callback(tag+52)，发owner b004f，pop/dts_free；之后另发payload1的self b004f。正常callback、任务free、self消息和后续state更新分离 |
+| ROM `encrypt_process`138c20..138c86 | self b004f的AES行done为0，继续调用start，最后写state。queue已空但state1仍需等待，不得仅凭queue0宣布静止 |
+| ROM `encrypt_clear_aes_tasks`138922..138940 | 在原中断排除内state清零、fsm_list_free整个队列；未在这段中见引擎停止/ISR静止证明，不能当按parent安全取消 |
+
+以上是精确边界的正向指令见证，不是全ROM调用图或运行时AES已执行证明。原生内部callback的IRQ路径也不能等同于公开PCM应用回调；公开应用契约仍为任务上下文。通用ROM线性反汇编 `abi-aes-task-boundary-20261115-r1/rom-search.asm` 仅作定位索引，数据区候选不计为函数或调用证据。
+
+## 本小里程碑实现
+
+新增 `platform/ws63_native_aes_quiet.[ch]`，只加入现有parent-auth构建：
+
+- 在已有parent_auth_queues门禁中补原生AES队列和state检查，用于确认/密封及退休；BUSY/RESOURCE时不清除原private material。原Host/RAM/worker/安全/媒体/peer门禁全部保留。
+- 单核、任务上下文、中断排除内读取12B队列头、state、原生派生表AES行和event13 callback。只读，不遍历节点、不解引用载荷、不访问引擎MMIO、不更换回调或原生函数。
+- count/first/last结构不一致、未对齐指针、state非0/1或原生绑定改变时sticky RESOURCE。未初始化callback0是BUSY，不是静止；错误任务/ISR调用返回CONTEXT。计数饱和不能变成成功。
+- 仅queue空、state0且所有版本绑定一致时返回该快照的OK。原生队列不加任意8项上限；本模块没有任务、队列、heap、credit或定时器。
+- 仅在现有退休输出入口记录一次 `SECURITY_AES_NATIVE_SNAPSHOT version=1`，scope为 `queue-state-only-not-producer-or-engine-fence`；不输出指针、key、结果，不在ISR或活动PCM逐帧打印。统计为boot累计，generation只是采样关联。
+- SDK强制14项编译见证和遥测presence，typed `crypto_aes_quiet_version=1`；campaign保存版本并在操作设备前拒绝混合/非法版本。旧双端未声明版本仍走原模式，不追认旧结果含新门禁。
+
+**该门禁不是完整AES退休屏障。** 原生分配尚未入队的private producer无法被queue/state表示；尚未证明引擎没有后续IRQ、owner/self消息已free、未来来源已关闭或旧tag/handle不会复用。测试明确保留“private producer存在但此快照OK”的反例；不会把这项有限检查改称full fence。安全恢复及单次鉴权保护仍禁止解除。
+
+## 软件验证与预算
+
+- `aes-quiet-host-20261115-r1` **613/613**、`aes-quiet-pool1440-host-20261115-r1` **614/614**，ASan+UBSan；原ptrace限制下LSan关闭。20组新增模型覆盖queue/state顺序、uninitialized、ISR/无任务、原表/回调身份改变、队列异常、sticky fault及上述private-gap反例。原生内存/调度为模型，不执行AES或IRQ。
+- 父鉴权模型验证AES BUSY/RESOURCE时private material不变。**1052项工具测试**通过；新增7组编译/ROM/版本反例，定向41项通过。相邻数据、弱/重复FUNC、错误原生地址/表大小及丢失IRQ链路见证均拒绝。
+- `build-aes-quiet-secure320-node{1,2}-20261115-r1` 及 `build-aes-quiet-selected320-node1-20261115-r1` **3个SDK**通过；两个最终ELF/ROM独立审计含新增14项链接/IRQ链及3项ROM边界见证。不是硬件AES活跃/取消证明。
+- 默认对照与e70 selected320的bin/sign/pkg及ALLOC/PT_LOAD七项严格等价；不是新增普通SLE硬件验收。
+- 组件SRAM输入111492→111588、writable111464→111560B，新增96B（stats48+报告48），无新增任务栈/heap/payload池；不是全机预算。所选OPEN2864B不变，新gate自身入口16B，报告112B不变，get_stats0B；ROM/内核/IRQ/间接调用未建立完整上界。
+- 新候选尚未实板。b475的两角色1191正式/消费、20尾帧、13补零/11native错误/4拒绝及原总FAIL按历史保留，不能移作本候选结果。
+
+最终sign SHA-256：node1 `8d3e603fe2544116c2753f80462b9333d3c072c633eded6ddbf50a04b078d034`；node2 `cc114aaa574d69e919021b35c1d5f735068e68196581711a097528d9bb31a8c6`。
+
+软件证据 `artifacts/ws63-audio/aes-quiet-software-20261115-r1/index.json`，release-binding绑定本地提交；保存源码快照、构建入口、全部命令、ELF/map/固件及哈希。静态边界 `abi-aes-quiet-node{1,2}-20261115-r1/`，完整source/model/SDK/hash与实际硬件结果分账。
+
+```sh
+python3 tools/ws63_audio/test_host.py FRESH --sanitize --temporary-build
+# 另加 --pool-1440
+python3 -m unittest discover -s tools/ws63_audio
+python3 tools/ws63_audio/audit_crypto_producers.py FRESH_ABI --rom artifacts/ws63-rom/20261027-222151/ws63_23121301_rom_0x00100000_0x4c000.bin --elf artifacts/ws63-audio/build-aes-quiet-secure320-node1-20261115-r1/ws63-audio.elf
+```
+
+## 下一实施边界
+
+先同配置320B两角色正常回归，确认运行时原生表/回调绑定和资源结果；空快照只证明采样门禁，不称AES64非空路径验收。之后继续：
+
+1. 为AES64提交前的private producer登记所有权；核查初始化/重置真正安装入口及所有回调消费者。若采用Controller任务完成路径，必须保留ISR对EM结果的有界复制、原self消息推进与state顺序，不能在RAM行的做法上机械增加一个done指针。
+2. 核对完整的活动取消、引擎/ISR停止引用与实际任务free返回。原全局clear或返回值0不能替代这一证明；有歧义资源保留并报告故障。
+3. 跟踪owner/self原生FSM消息到真正free及结果1/2的保留分支；补未来来源关闭、旧代次/tag/handle隔离后，才开展安全软件重连/恢复。
+
+不以这条安全支线永久替代STOP/补零归因、持续PCM、安全负面、普通SLE、正常无线更新/AUTO、通用发现/历史/单向、高stereo5ms/30ms及长测。所有未完成项和原FAIL继续有效；本轮不改PCM载荷、缓存、r1、2ms、credit、时隙或验收门槛。

@@ -1,3 +1,14 @@
+2026-11-15 原生AES队列门禁软件接续（goal ACTIVE，scope16b2）
+核对b475：AES64完成由event13 ISR表调用，派生表AES done为0，不能照搬RAM task完成。
+新增只读原生queue/state及固定callback/table身份门禁，阻止活动AES时seal/retire，
+保留private材料；不改native ISR/算法/队列/引擎或PCM参数。613/614双池ASan+UBSan、
+1052工具、3SDK、两ELF/ROM的14链接/IRQ链+3ROM见证通过；默认部署/ALLOC/PT_LOAD
+等价，SRAM+96B、OPEN2864不变。当前候选未实板，详controller-aes-boundary.md及
+软件封存aes-quiet-software-20261115-r1。测试明确保留private producer未入队时该
+快照仍OK的限制，非engine/message/future fence，不解除secure recovery或单次鉴权
+保护。下一同配置320B两角色，再继续AES所有权/引擎/原生消息及未来来源；STOP/
+发现历史/单向/真实更新AUTO/高stereo5ms30ms及全部未修订M0～M5仍未完成。
+
 2026-11-15 e70 RAM任务实板接续（goal ACTIVE，原总FAIL保留）
 e70d8722同一候选新鲜配对/320B两角色完成：四端RAM各实际提交/回调/原dts_free
 返回1次，pending/fault0；worker各1次、302所选HCI及native node退休。活动cancel/

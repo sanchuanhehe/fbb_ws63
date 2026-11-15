@@ -233,6 +233,10 @@ def campaign_profile(expected,peer_reset=False):
     if (len(tasks)!=2 or any(type(v) is not int or v not in (0,1) for v in tasks) or
         len(set(tasks))!=1 or tasks[0] and workers!=[1,1]):
         raise ValueError('RAM crypto task custody requires paired checked crypto workers')
+    aes=[b.get('crypto_aes_quiet_version',0) for b in expected.values()]
+    if (len(aes)!=2 or any(type(v) is not int or v not in (0,1) for v in aes) or
+        len(set(aes))!=1 or aes[0] and tasks!=[1,1]):
+        raise ValueError('native AES queue gate requires paired RAM task custody')
     empty_update=[b.get('iob_update_empty_phase_version',0) for b in expected.values()]
     if (len(empty_update)!=2 or any(type(v) is not int or v not in (0,1) for v in empty_update) or
         len(set(empty_update))!=1 or empty_update[0] and (peer_reset or not all(

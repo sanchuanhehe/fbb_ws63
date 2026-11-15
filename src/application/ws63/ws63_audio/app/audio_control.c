@@ -20,6 +20,7 @@
 #include "ws63_parent_auth.h"
 #include "ws63_native_crypto_worker.h"
 #include "ws63_native_crypto_tasks.h"
+#include "ws63_native_aes_quiet.h"
 #include "ws63_native_security_queue.h"
 #include "ws63_native_sm_timer.h"
 static ws63_parent_auth parent_auth;
@@ -682,6 +683,10 @@ static audio_result parent_auth_retired(void)
             tasks.abandoned,tasks.freed,tasks.allocation_failed,tasks.pending,tasks.high,tasks.producing,tasks.callbacks,
             tasks.notifications,tasks.cancel_requests,tasks.deferred,tasks.rejected,tasks.faults,tasks.serial,
             tasks.producer_tid,tasks.consumer_tid,tasks.queue_count,tasks.state,tasks.triggered);
+        static ws63_native_aes_quiet_stats aes;ws63_native_aes_quiet_get_stats(&aes);
+        osal_printk("[AUDIOCTRL] SECURITY_AES_NATIVE_SNAPSHOT version=1 generation=%u checks=%u quiet=%u busy=%u invalid=%u uninitialized=%u context_errors=%u faults=%u max_queued=%u queue=%u state=%u callback_bound=%u table_bound=%u scope=queue-state-only-not-producer-or-engine-fence irq=0\r\n",
+            parent_auth.generation,aes.checks,aes.quiet,aes.busy,aes.invalid,aes.uninitialized,aes.context_errors,
+            aes.faults,aes.max_queued,aes.queue_count,aes.state,aes.callback_bound,aes.table_bound);
         osal_printk("[AUDIOCTRL] PARENT_MATERIAL_RETIRED generation=%u fault=%d cleared=%u scope=private-copy-only irq=0\r\n",
             parent_auth.generation,parent_auth.material.fault,(unsigned)ws63_parent_crypto_cleared(&parent_auth.material));
         osal_printk("[AUDIOCTRL] PARENT_AUTH_RETIRED generation=%u fault=%d notification_error=%u scope=adapter-not-full-SM irq=0\r\n",

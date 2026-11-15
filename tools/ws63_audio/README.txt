@@ -5841,3 +5841,20 @@ Artifacts retain source snapshots, ELF/map, original refusals and audit JSON.
 Details/commands/limits: docs/ws63_audio/controller-ram-task-custody.md.
 Zero RAM allocations are NOT_EXERCISED, even when an ECC worker ran. A quiet
 boot-global row is neither per-generation ownership nor a safe-reconnect fence.
+
+Native AES queue/state gate (AUTH-only, not an engine/producer fence)
+ws63_native_aes_quiet reads the original queue/state and pinned AES/ISR bindings
+under single-core IRQ exclusion in task context. It adds no payload storage,
+heap, task, credit, radio changes or algorithm execution. The finite snapshot
+is deliberately not a full future-producer/callback/engine/message fence.
+SDKs require crypto-aes-quiet-link-audit.json14 witnesses and retirement
+snapshot presence. crypto_aes_quiet_version1 is typed/paired before devices;
+old manifests preserve their old mode. No secure recovery guard is removed.
+audit_crypto_producers.py now also extracts three exact AES init/global-clear/
+ISR-registration ROM functions and verifies the actual saved-ELF IRQ path.
+This audit only reads files, never programs/resets devices or observes keys.
+Use existing test_host.py/unittest/audit CLI commands; outputs remain under
+artifacts/ws63-audio. test_aes_quiet composes production C with native memory
+models; test_aes_quiet_link includes binding, IRQ-chain and version negatives.
+Details, known private-allocation gap, commands and limits:
+ docs/ws63_audio/controller-aes-boundary.md.

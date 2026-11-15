@@ -2874,6 +2874,21 @@ if(AUDIO_SANITIZERS)
 endif()
 add_test(NAME controller_hash_publication_before_native_ownership COMMAND test_crypto_publish)
 
+add_executable(test_aes_quiet tests/test_aes_quiet.c platform/ws63_native_aes_quiet.c)
+target_compile_definitions(test_aes_quiet PRIVATE WS63_AUDIO_NATIVE_TEST=1)
+target_include_directories(test_aes_quiet PRIVATE include platform tests/native_stubs)
+target_compile_options(test_aes_quiet PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_aes_quiet PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_aes_quiet PRIVATE -fsanitize=address,undefined)
+endif()
+foreach(aes_case normal queue-engine-transitions multiple-no-arbitrary-cap uninitialized isr no-task
+        private-gap-is-not-a-fence wrong-callback wrong-state-pointer wrong-queue-pointer wrong-submit
+        wrong-start nonzero-execute nonzero-done state-invalid empty-dangling-head nonempty-no-tail
+        single-different-tail multiple-same-tail unaligned-head)
+    add_test(NAME controller_aes_native_queue_${aes_case} COMMAND test_aes_quiet ${aes_case})
+endforeach()
+
 add_executable(test_crypto_tasks tests/test_crypto_tasks.c platform/ws63_native_crypto_publish.c platform/ws63_native_crypto_tasks.c)
 target_compile_definitions(test_crypto_tasks PRIVATE WS63_AUDIO_NATIVE_TEST=1)
 target_include_directories(test_crypto_tasks PRIVATE include platform tests/native_stubs)

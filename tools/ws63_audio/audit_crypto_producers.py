@@ -63,6 +63,8 @@ TASK_LINKED=('encrypt_set_hash_task','encrypt_done_sm3','encrypt_clear_sm3_tasks
 TASK_ROM_FUNCTIONS={'queue_head':(0x13471e,0x134722),'queue_tail':(0x134722,0x134726),
     'queue_size':(0x134726,0x13472a),'queue_init':(0x13472a,0x134734),
     'private_message_alloc':(0x13f5c4,0x13f5d6),'private_message_free':(0x13f5d6,0x13f5dc)}
+AES_BOUNDARY_ROM_FUNCTIONS={'aes_init':(0x1388ee,0x138922),'aes_clear':(0x138922,0x138942),
+    'isr_register':(0x13417e,0x13418c)}
 
 
 def _ins(text,address,op,args):
@@ -434,6 +436,60 @@ def task_rom_contract(parts):
     return checks
 
 
+def aes_boundary_contract(parts):
+    _rom_ranges(parts,AES_BOUNDARY_ROM_FUNCTIONS)
+    rows={
+        'aes_init':((0x1388f0,'l.li','a5,0x182724'),(0x1388f6,'l.li','a0,0x182718'),
+            (0x1388fc,'sb','zero,0(a5)'),(0x138900,'jal','ra,0x13472a'),
+            (0x138910,'l.li','a1,0x138758'),(0x13891a,'li','a0,13'),(0x13891e,'j','0x13417e')),
+        'aes_clear':((0x138924,'jal','ra,0x14caf0'),(0x138928,'l.li','a5,0x182724'),
+            (0x13892e,'l.li','a0,0x182718'),(0x138934,'sb','zero,0(a5)'),
+            (0x138938,'jal','ra,0x13f5dc'),(0x13893e,'j','0x14caf8')),
+        'isr_register':((0x13417e,'l.li','a5,0x180194'),(0x134184,'addshf','a0,a5,a0,sll,2'),
+            (0x134188,'sw','a1,0(a0)')),
+    }
+    checks={k:all(_ins(parts[k],*r) for r in required) for k,required in rows.items()}
+    if not all(checks.values()):raise ValueError('pinned AES ISR/clear boundary changed: '+repr(checks))
+    return checks
+
+
+def linked_aes_quiet(assembly,symbols):
+    f=Functions(assembly,symbols);gate=f.code('ws63_native_aes_quiescent')
+    ble=f.code('ble_isr');irq_entry=f.code('dts_osal_ble_isr');irq_init=f.code('dts_ble_intc_init')
+    def symbol(name,address,size=None):
+        rows=re.findall(r'^([0-9a-f]+)(?: ([0-9a-f]+))? [AD] '+name+r'$',symbols,re.M)
+        return len(rows)==1 and int(rows[0][0],16)==address and (size is None or rows[0][1] and int(rows[0][1],16)==size)
+    def irq(name,address):
+        return edge(gate,name) or (edge(gate,'__wrap_'+name) and symbol_wrapper(name,address))
+    def symbol_wrapper(name,address):
+        rows=re.findall(r'^([0-9a-f]+)(?: [0-9a-f]+)? T __wrap_'+name+r'$',symbols,re.M)
+        return len(rows)==1 and int(rows[0],16)==address and edge([i for i in f.insns if address<=i[0]<address+8],name)
+    checks=dict(
+        strong_gate=bool(re.search(r'^[0-9a-f]+ [0-9a-f]+ T ws63_native_aes_quiescent$',symbols,re.M)),
+        original_queue_state=symbol('g_aes_queue',0x182718) and symbol('g_aes_state',0x182724),
+        original_tables=symbol('g_ble_isr_process_tbl',0x180194,100) and symbol('g_encrypt_key_deriv_tab',0x1802e8,48),
+        original_function_addresses=all(symbol(n,a) for n,a in (
+            ('encrypt_done_aes',0x138758),('encrypt_set_aes_task',0x1387d0),('encrypt_start_aes',0x138848))),
+        actual_binding_comparisons=all(literal(gate,v) for v in (0x138758,0x1387d0,0x138848)),
+        task_context=edge(gate,'osal_in_interrupt') and edge(gate,'osal_get_current_tid'),
+        snapshot_irq_exclusion=irq('osal_irq_lock',0x14cea8) and irq('osal_irq_restore',0x14ceb8),
+        parent_gate=edge(f.code('parent_auth_queues'),'ws63_native_aes_quiescent'),
+        no_algorithm_or_indirect_execution=not any(o=='jalr' for _,o,v in gate) and not any(edge(gate,n) for n in
+            ('encrypt_start_aes','encrypt_done_aes','encrypt_set_aes_task','dts_malloc','dts_free','osal_printk')),
+        native_irq_handler_registered=f.pointer(irq_init,'dts_osal_ble_isr','a1') and
+            (edge(irq_init,'osal_irq_request') or edge(irq_init,'__wrap_osal_irq_request')),
+        native_irq_indirect_entry=literal(irq_entry,0x183790) and any(o=='jalr' for _,o,v in irq_entry),
+        native_irq_callback_storage=literal(f.code('dts_ble_int_func_reg'),0x183790) and
+            any(o=='sw' and re.fullmatch(r'a0,0\(\w+\)',v) for _,o,v in f.code('dts_ble_int_func_reg')),
+        boot_installs_actual_ble_isr=f.pointer(f.code('bt_init'),'ble_isr','a0') and edge(f.code('bt_init'),'dts_ble_int_func_reg'),
+        native_ble_isr_dispatches_table=literal(ble,0x180194) and any(o=='jalr' for _,o,v in ble) and
+            any(o=='andi' and re.fullmatch(r'\w+,\w+,63',v) for _,o,v in ble),
+    )
+    if not all(checks.values()):raise ValueError('compiled native AES queue gate changed: '+repr(checks))
+    return dict(version=1,checks=checks,scope='native AES queue/state snapshot and pinned bindings only; not private producer, engine, callback/message or future-source fence',
+        hardware_execution=False,secure_recovery_proved=False,full_acceptance=False)
+
+
 def audit(out,rom,elf):
     rom_data=rom.read_bytes()
     if len(rom_data)!=0x4c000 or hashlib.sha256(rom_data).hexdigest()!=ROM_PIN:
@@ -451,26 +507,31 @@ def audit(out,rom,elf):
         text=run('objdump','-dr','--section=.text.'+fn,objects[obj]).decode()
         (out/(fn+'.asm')).write_text(text);parts[key]=text
     archive_parts=parts;archive=archive_contract(parts);parts={}
-    for key,(lo,hi) in {**ROM_FUNCTIONS,**RETIRE_ROM_FUNCTIONS,**TASK_ROM_FUNCTIONS}.items():
+    for key,(lo,hi) in {**ROM_FUNCTIONS,**RETIRE_ROM_FUNCTIONS,**TASK_ROM_FUNCTIONS,**AES_BOUNDARY_ROM_FUNCTIONS}.items():
         parts[key]=run('objdump','-D','-b','binary','-m','riscv:rv32','--adjust-vma=0x100000',
             f'--start-address={lo}',f'--stop-address={hi}',rom).decode()
         (out/(key+'.rom.asm')).write_text(parts[key]);(out/(key+'.rom.bin')).write_bytes(rom_data[lo-0x100000:hi-0x100000])
     native=rom_contract(parts);retirement=retirement_contract(archive_parts,parts);task_rom=task_rom_contract(parts)
+    aes_boundary=aes_boundary_contract(parts)
     symbols=run('nm','-n','-S',elf).decode();(out/'symbols.txt').write_text(symbols)
     selected=RETIRE_LINKED+(WORKER_LINKED if re.search(
         r'^[0-9a-f]+ [0-9a-f]+ T ws63_native_crypto_worker_quiescent$',symbols,re.M) else ())
     task_custody=bool(re.search(r'^[0-9a-f]+ [0-9a-f]+ T ws63_native_crypto_tasks_quiescent$',symbols,re.M))
     if task_custody:selected+=TASK_LINKED
+    aes_gate=bool(re.search(r'^[0-9a-f]+ [0-9a-f]+ T ws63_native_aes_quiescent$',symbols,re.M))
+    if aes_gate:selected+=('ws63_native_aes_quiescent','ble_isr','dts_osal_ble_isr','dts_ble_intc_init','dts_ble_int_func_reg','bt_init')
     linked='\n'.join(run('objdump','-d','--disassemble='+name,elf).decode() for name in selected)
     (out/'retirement-linked.asm').write_text(linked)
     linked_custody=linked_retirement(linked,symbols)
     tasks=linked_task_ownership(linked,symbols) if task_custody else None
+    aes=linked_aes_quiet(linked,symbols) if aes_gate else None
     table=dispatch_table(elf.read_bytes(),symbols);(out/'derive-table.bin').write_bytes(bytes.fromhex(table['bytes']))
     (out/'driver.py').write_bytes(Path(__file__).read_bytes())
     result=dict(scope='pinned static KDF/task/message custody boundaries only; not producer fencing or hardware acceptance',
         repository=repository_state(),commands=commands,archive_checks=archive,rom_checks=native,
         retirement=retirement,linked_retirement=linked_custody,dispatch_table=table,
         ram_queue_message_checks=task_rom,linked_ram_task_custody=tasks,
+        aes_boundary_checks=aes_boundary,linked_aes_quiet=aes,
         inputs={str(p.resolve()):hashlib.sha256(p.read_bytes()).hexdigest() for p in (LIB,rom,elf,TOOL/'riscv32-linux-musl-objdump',TOOL/'riscv32-linux-musl-nm')},
         conclusions=['ROM derivation dispatch index1 initially selects AES64B; RAM hash tasks use80B',
             'native service deletion has tag-scoped cancellation across two derivation queues',
