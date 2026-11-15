@@ -73,7 +73,7 @@ static ticket *security_find(uintptr_t token)
 }
 static void security_release(ticket *t)
 {
-    if((t->life&FINISHED) && !t->sending && !t->executing && !t->node) {
+    if((t->life&FINISHED) && !t->sending && !t->executing && !t->node && !(t->life&NODE_FREEING)) {
         t->argument=NULL;t->run=t->cleanup=NULL;t->instance=NULL;--queue_stats(t->used)->pending;t->used=0;
     }
 }
@@ -250,15 +250,19 @@ int ws63_native_security_node_free_begin(void *raw,uint32_t *token)
        (t->life&NODE_FREEING) || t->executing || !node_valid(t)) {
         ++nodes.faults;++event_stats.failures;osal_irq_restore(k);return -1;
     }
-    t->life|=NODE_FREEING;*token=t->token;osal_irq_restore(k);return 1;
+    /* Transfer the address to the native allocator NOW. Its storage may be
+     * reused before this task resumes from free; the immutable token, not a
+     * dangling address, keeps the retirement debt until free_end. */
+    t->life|=NODE_FREEING;t->node=NULL;*token=t->token;osal_irq_restore(k);return 1;
 }
 void ws63_native_security_node_free_end(uint32_t token)
 {
     unsigned k=osal_irq_lock();ticket *t=security_find(token);
-    if(!t || t->used!=2 || osal_in_interrupt() || !(t->life&NODE_FREEING) || !t->node) {
+    if(!t || t->used!=2 || osal_in_interrupt() || !(t->life&NODE_FREEING) || t->node) {
         ++nodes.faults;++event_stats.failures;osal_irq_restore(k);return;
     }
-    /* Original free has RETURNED. Do not read t->node's former storage. */
+    /* Original free has RETURNED. Address was handed off at begin; never
+     * inspect it again, even if another allocation now occupies that address. */
     t->node=NULL;t->life&=(uint8_t)~NODE_FREEING;++nodes.freed;--nodes.pending;
     security_release(t);osal_irq_restore(k);
 }

@@ -1,4 +1,14 @@
-2026-11-15最新实板接续（goal ACTIVE，scope16b2不变）
+2026-11-15最新软件修复（goal ACTIVE，scope16b2不变）
+872正常实板/ff8ab报告保留。新增模型复现free返回后metadata end未恢复，同址新
+cancel被旧地址误拦；修复在begin移交地址，保留FREEING/token/pending至真实free
+返回，NULL指针不等于静止。547/548模型、985工具、当前secure320双节点2SDK通过；
+872的8配置仍是旧来源，最新候选硬件未执行。见security-command-queue.txt及
+hci-node-recycle-software-20261115-r1。无PCM/credit/无线/缓存/r1/2ms变化。
+下一正常320B两角色回归，再继续Controller dts_free/ROM KDF/未来消息及安全重连；
+全部未修订M0～M5、高stereo5ms/低时延/AUTO、发现历史/单向、安全/普通SLE/长测
+仍未完成。不能把本步的正常或模型资源证据写成整体验收。
+
+2026-11-15 872实板接续（历史保留，goal ACTIVE）
 87218732两角色正常运行：选定原生FSM节点302 allocated=issued=actual-free-return，
 pending/fault0；信封302全执行，正常资源专项通过。取消/OOM/原生discarded exits/
 地址复用抢占和Controller dts_free/ROM KDF/未来消息仍未硬件证明；安全恢复仍禁止。

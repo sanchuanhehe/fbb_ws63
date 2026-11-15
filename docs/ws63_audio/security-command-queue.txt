@@ -791,3 +791,27 @@ HCI及node结果见hci-node-hardware-20261115-r1/index.json（208SHA）/summary.
 各exit0仅正常选定node资源专项，不是全部Host/Controller fence或PCM工程验收。
 当前无本阶段构建/设备捕获留跑；不为写文档重置设备。下一补free实际返回与metadata
 end间地址复用/取消的模型边界，再继续Controller任务/后续消息和安全重连接入。
+
+2026-11-15 follow-up: free-address handoff before metadata end (software)
+--------------------------------------------------------------------
+两轮872实板已正常退休后扩充模型，不打断设备。强制原始free已经返回但旧ticket的
+free_end尚未恢复；另一producer tid20得到同地址的新节点，执行合法cancel。872
+以旧FREEING地址先匹配，误拒新节点free；host-hci-node-recycle-red-r1复现，546组
+仍通过，原FAIL保留。这是模型证明的合法重用误拦，不是已观察的硬件故障。
+
+修复把地址在free_begin即交给原生allocator（t.node=NULL），但保持NODE_FREEING、
+不可变token、node pending和event pending。security_release明确禁止FREEING退票；
+只有原始free返回后的free_end才清退休债。地址变NULL不是资源释放，不放宽静止
+判据。于是新受管节点和普通未跟踪分配在该地址可正常归还，旧end只处理旧token，
+不再看任何已释放/重用内存。private raw pointer不作为持久身份；旧/重复end token
+仍拒绝，提前free仍按已拥有节点检查。已经移交allocator后的非法裸指针重复free
+属于原生allocator契约，本gate不是全堆重复free检测器，不能保留悬空地址来猜身份。
+
+547/548 ASan+UBSan含受管cancel及无关分配重用两种新模型，985工具通过；当前源码
+只新构建secure320双节点，2SDK通过。872的8配置继续保留872来源，不能冒称当前
+source已重验高档/diagnostic配置。元数据布局/池/credit/无线/缓存/r1/2ms不变，
+仪器字段node1/event1/owner2含义和旧JSON不变。最新候选硬件尚未执行；需再次正式
+320B角色交换，地址复用抢占本身仍仅模型，Controller/ROM KDF/未来消息未证明。
+该修复独立软件封存hci-node-recycle-software-20261115-r1/index.json：8677项SHA，
+含原red及当前模型/SDK2/工具/栈结果；release-binding.json随后绑定源码commit。
+当前硬件仍是872旧正常通过记录，不作本修复的运行证明。

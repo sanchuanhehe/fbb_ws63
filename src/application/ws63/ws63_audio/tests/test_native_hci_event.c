@@ -15,12 +15,13 @@ static queued queue[64];
 static struct {uint8_t *envelope,*data;} allocations[64];
 static unsigned sm_payload[32];
 static void *native_allocations[64];
-static unsigned allocation_fail,hold_node_free,native_frees,inspect_free,wrong_binding;
+static unsigned allocation_fail,hold_node_free,native_frees,inspect_free,wrong_binding,force_recycle;
+static void *recycled_raw;
 void *btos_new(uint32_t n)
 {
     assert(!locks && !irq && n==24);
     if(allocation_fail)return NULL;
-    void *p=malloc(n);assert(p);
+    void *p=recycled_raw?recycled_raw:malloc(n);recycled_raw=NULL;assert(p);
     for(unsigned j=0;j<64;j++)if(!native_allocations[j]) {native_allocations[j]=p;return p;}
     assert(0);return NULL;
 }
@@ -31,7 +32,8 @@ void __real_btos_free(void *p)
     assert(!locks && !irq);
     for(unsigned j=0;j<64;j++)if(native_allocations[j]==p) {
         if(inspect_free)assert(nodes.pending>0 && event_stats.pending>0 && ws63_native_security_queue_quiescent()!=AUDIO_OK);
-        free(p);native_allocations[j]=NULL;++native_frees;return;
+        if(force_recycle) {assert(!recycled_raw);recycled_raw=p;}else free(p);
+        native_allocations[j]=NULL;++native_frees;return;
     }
     assert(0);
 }
@@ -117,6 +119,7 @@ static void reset_model(void)
     assert(!locks);
     for(unsigned n=0;n<64;n++) {free(allocations[n].envelope);free(allocations[n].data);}
     for(unsigned n=0;n<64;n++) {free(native_allocations[n]);native_allocations[n]=NULL;}
+    free(recycled_raw);recycled_raw=NULL;force_recycle=0;
     memset(&nodes,0,sizeof(nodes));allocation_fail=hold_node_free=native_frees=wrong_binding=0;inspect_free=1;
     memset(allocations,0,sizeof(allocations));memset(tickets,0,sizeof(tickets));
     memset(&stats,0,sizeof(stats));memset(&event_stats,0,sizeof(event_stats));
@@ -201,6 +204,25 @@ int main(void)
     tid=30;dispatch(0,0,1);dispatch(1,0,1);assert(nodes.freed==2 && !nodes.pending && event_stats.producer_tid==-1 && ws63_native_security_queue_quiescent()==AUDIO_OK);
     reset_model();inspect_free=0;void *other=__wrap__list_s_node_new(20);assert(other && !nodes.allocated);
     __wrap_btos_free((uint8_t *)other-4);assert(native_frees==1 && !nodes.faults);
+    reset_model();hold_node_free=1;post(0);dispatch(0,0,1);
+    raw=(uint8_t *)queue[0].native_node-4;uint32_t old_token=0,new_token=0;
+    assert(ws63_native_security_node_free_begin(raw,&old_token)==1);
+    force_recycle=1;__real_btos_free(raw);force_recycle=0; /* native free returned, old metadata not resumed */
+    tid=20;post(0);assert(queue[1].native_node==queue[0].native_node && nodes.pending==2);
+    dispatch(1,1,204);assert(ws63_native_security_node_free_begin(raw,&new_token)==1 && new_token!=old_token);
+    __real_btos_free(raw);ws63_native_security_node_free_end(new_token);
+    assert(nodes.pending==1 && event_stats.pending==1);
+    ws63_native_security_node_free_end(old_token);tid=10;
+    assert(!nodes.pending && !event_stats.pending && nodes.freed==2 && !nodes.faults && !event_stats.failures);
+    assert(ws63_native_security_queue_quiescent()==AUDIO_OK);
+    reset_model();hold_node_free=1;post(0);dispatch(0,0,1);
+    raw=(uint8_t *)queue[0].native_node-4;old_token=0;
+    assert(ws63_native_security_node_free_begin(raw,&old_token)==1);
+    force_recycle=1;__real_btos_free(raw);force_recycle=0;
+    tid=20;other=btos_new(24);assert(other==raw);__wrap_btos_free(other);
+    assert(nodes.pending==1 && event_stats.pending==1 && !nodes.faults && !event_stats.failures);
+    ws63_native_security_node_free_end(old_token);tid=10;
+    assert(!nodes.pending && !event_stats.pending && nodes.freed==1 && native_frees==2 && ws63_native_security_queue_quiescent()==AUDIO_OK);
     reset_model();ws63_native_security_queue_stats out;ws63_native_hci_event_get_stats(&out);
     assert(!memcmp(&out,&event_stats,sizeof(out)) && !locks);
     puts("actual shared20 HCI event gate: run/cancel nested ownership, reentry, late tokens, bounds MODEL; no Controller fence");return 0;

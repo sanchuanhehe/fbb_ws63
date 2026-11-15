@@ -5709,3 +5709,10 @@ discarded exits need precise map proof and are not runtime coverage. Reproduce:
 Raw outputs/artifacts, read-only JSON stdout, ABI/hash/limits in security-command-
 queue.txt. Flash/nRESET remain separate authorized serial_flash/control_campaign
 operations; this observer never operates devices or revises original verdicts.
+
+Node-address handoff refinement: begin transfers the pointer to native free;
+NODE_FREEING/token/pending remain until original free returns and end runs.
+NULL pointer alone is not quiet. This avoids claiming a recycled address as the
+old node and preserves unrelated frees. Immutable end-token checks remain;
+this is not an all-heap raw-pointer double-free detector. See the retained
+red/green recycle models and source-specific results in security-command-queue.

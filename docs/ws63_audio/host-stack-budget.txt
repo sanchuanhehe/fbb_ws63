@@ -2001,3 +2001,8 @@ overflow0; source~3s. Node/event-class peak2 is not combined metadata/queue
 capacity proof. No long-run heap, all-controller-node, cancellation/OOM or
 IRQ/ROM upper bound is added; actual free return counters302 are distinct
 from callback-return-only history. See hci-node-hardware summary/index208SHA.
+Address-handoff follow-up secure320 current candidate: component SRAM/RW
+111207/111179B and selected OPEN2864B unchanged. Own global free32, begin32,
+end16, security_finish48B. Only the secure320 pair rebuilt for this fix;
+872 high/probe budgets remain872, not new-source acceptance. Evidence
+stack-hci-node-recycle-20261115-r1. No new hardware watermark or full bound yet.
