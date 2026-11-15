@@ -1,3 +1,13 @@
+2026-11-15 never-CONNECTED属性退休修复（goal ACTIVE，软件候选）
+ca4b保留的G301建链失败尚非唯一根因结案。实际旧C+新模型复现：没有CONNECTED
+缓存的代次无法通过retire_unbound。现在仅connFFFF/旧inactive缓存且正确pre-watch/
+Host已静止才保留失败代次；无伪造CONNECTED、无跳过native/队列/peer门禁。检查期
+有事件入队返回BUSY，先处理；旧/回绕代次不复活，本地服务/故障保留。
+550/551 ASan+UBSan、1001工具、2secure320+1默认SDK通过，静态SRAM/OPEN不增；
+当前未新增硬件，不追认原G退休成功。详peer-cache-retirement.md。下一隔离真实
+建链失败/正常回归并继续Controller生命周期；物理复位非软件恢复，secure recovery
+仍禁止，scope16b2/高stereo5ms/低时延AUTO及未修订M0～M5保持未完成。
+
 2026-11-15 Controller发布顺序修复硬件接续（goal ACTIVE，非整体验收）
 2c2c86c3候选共3次尝试：首轮G301在鉴权/PCM前父连接失败，T partial退休acquired0，
 G退休缺证据UNKNOWN，原FAIL保留；明确物理复位后同配置G301重试及G305角色交换

@@ -185,3 +185,54 @@ counter differs, so cross-peer generation equality cannot be assumed for future
 recovery content validation. Preserve the existing restart comparison and define
 the recovery test pattern/session evidence explicitly; do not add private PCM
 headers or accept stale payload to make the run pass.
+
+## 2026-11-15：没有取得 CONNECTED 的失败尝试
+
+ca4b876b保留的`control-crypto-publish-g301-20261115-r1`中，G只报告
+`conn=65535/DISCONNECTED`和`prehost_parent_down`，没有完整退休记录；T的
+`acquired=0`退休已观察。该原FAIL/G UNKNOWN保持，不能用后续物理复位补判软件
+清理成功，也不能单靠静态分支认定它是现场唯一阻塞点。
+
+实际旧C的新测试复现了独立必失败分支：properties只有真实CONNECTED时才建立
+代次；没有CONNECTED的DISCONNECTED返回STALE且不虚构缓存，这是正确的。
+但旧retire_unbound始终要求当前缓存代次/conn匹配，导致这种失败尝试无法退休。
+`host-never-connected-red-20261115-r1`保存旧源码和新增测试：550组中4组失败，
+包括2个原生命周期夹具扩展和2个新边界用例，均指向这一缺口；不是4种现场故障。
+
+修复在现有`audio_service_properties_retire_unbound()`内接入一个小helper：
+
+- 仅接受未分配连接号FFFF、严格更新的generation及inactive旧缓存。旧缓存只能
+  是初始状态或已完成退休；真实active/bound/connected路径继续走原精确校验。
+- 必须先通过正确peer、generation、Host任务的原生SSAP pre-watch quiet。
+  调用者仍先检查通知/HCI、native peer不存在及已取得资源，不跳过任何门禁。
+- 回到IRQ排除区重新检查active/generation、poll、请求、读取及连接事件队列；
+  检查期间若有事件入队，返回BUSY且不发布半成品代次。Host先处理真实事件。
+- 只有完整成功才在现有字段记录失败generation、connFFFF及Host任务，清除已退休
+  旧LCID/bound标记；不调用CONNECT回调、不建链、不分配资源或发响应。本地服务
+  句柄、注册错误及历史计数保留。无新池、credit、任务或观察队列。
+- 同代次退休幂等；旧/迟到CONNECTED和回绕代次不能复活，真正下一次建立仍要求
+  更大generation。此前正常已绑定缓存的重复退休和上下文/安全检查不变。
+
+实际生产C模型覆盖：首个未连接失败、正确/错误peer和代次、错误任务/ISR、quiet
+BUSY、quiet检查中CONNECTED入队不丢事件、不提前保留失败代次、既有活动缓存
+不能被覆盖、以前bound缓存退休后新未连接失败、幂等/迟到和UINT32_MAX边界、保留
+本地注册故障。native quiet和通知队列为模型，不能充当硬件连接/原生队列验收。
+
+验证：550/551组ASan+UBSan（两种池），1001工具测试，当前2secure320与1默认SDK
+通过；原red保留。组件SRAM/RW111207/111179B、所选OPEN2864B不变，新helper32B。
+这些是组件/所选路径，不是完整RAM/IRQ/ROM/错误路径上界或实测峰值。未重验高
+stereo/加密大负载/普通SLE全矩阵或长测，也未解除secure+recovery门禁。
+
+证据：`never-connected-software-20261115-r1`保存源码、原red、模型/工具、3SDK、
+map/ELF/最终链接及静态预算和提交后绑定。当前为软件候选，原G硬件UNKNOWN仍在。
+只读/构建复现，不烧录/复位：
+
+```sh
+python3 tools/ws63_audio/test_host.py NEW --sanitize --temporary-build
+# 第二种存储ABI增加 --pool-1440
+PYTHONPATH=tools/ws63_audio python3 -m unittest discover -s tools/ws63_audio -p 'test_*.py'
+```
+
+后续隔离的真实建链失败测试需有明确触发及原生DISCONNECTED/完整资源退休证据，
+不能伪造SDK回调或以物理复位代替。正常PCM、源实际时长、时延校准、安全和完整
+M0～M5验收继续独立；不得将软件门禁通过写成原现场已全部解释。

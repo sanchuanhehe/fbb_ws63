@@ -23,6 +23,7 @@ static audio_result quiet=AUDIO_E_BUSY,catalog_result=AUDIO_OK;
 static int reenter;
 static const uint8_t peer_address[6]={1,2,3,4,5,6};
 static audio_result watch_quiet=AUDIO_E_BUSY;
+static unsigned watch_checks,watch_inject_connected;
 static const uint16_t ids[]={0x1015,0x1016,0x1019,0x101a,0x1077,0x101f,0x1020,0x1078,0x1063,0x106f};
 unsigned osal_irq_lock(void) { return depth++; }
 void osal_irq_restore(unsigned k) { assert(depth==k+1);depth=k; }
@@ -50,7 +51,16 @@ audio_result ws63_native_ssap_discover(uint16_t lcid,uint8_t type,uint16_t first
 audio_result ws63_native_ssap_quiescent(uint16_t lcid,uint32_t generation)
 { assert(lcid==7 && generation==epoch && !irq && tid==15 && !depth);return quiet; }
 audio_result ws63_native_ssap_watch_quiescent(const uint8_t peer[6],uint32_t generation)
-{ assert(!irq && tid==15 && !depth);return generation!=epoch || memcmp(peer,peer_address,6)?AUDIO_E_STALE:watch_quiet; }
+{
+    assert(!irq && !depth);++watch_checks;
+    if(tid!=15)return AUDIO_E_CONTEXT;
+    if(generation!=epoch || memcmp(peer,peer_address,6))return AUDIO_E_STALE;
+    if(watch_inject_connected) {
+        watch_inject_connected=0;
+        assert(audio_service_properties_post_connection(4,1,epoch)==AUDIO_OK);
+    }
+    return watch_quiet;
+}
 const char *audio_service_session_name(void) { return "PCM model"; }
 uint8_t audio_service_session_media(void) { return 1; }
 audio_result audio_service_session_ap(uint8_t ap,uint8_t *p,size_t capacity,size_t *n)
@@ -139,10 +149,58 @@ static audio_result commission(void)
     assert(0);
     return AUDIO_E_DATA;
 }
+static int never_connected(int race)
+{
+    /* Real property module, native pre-watch modeled. No invented CONNECTED
+     *state or native cleanup. A failed attempt's conn_id is unassignedFFFF. */
+    assert(audio_service_properties_post_connection(UINT16_MAX,0,epoch)==AUDIO_OK);
+    assert(audio_service_properties_connections_poll()==AUDIO_OK);
+    assert(audio_service_properties_retire_unbound(99,epoch,peer_address)==AUDIO_E_STALE);
+    assert(audio_service_properties_retire_unbound(UINT16_MAX,0,peer_address)==AUDIO_E_ARGUMENT);
+    assert(audio_service_properties_retire_unbound(UINT16_MAX,epoch,NULL)==AUDIO_E_ARGUMENT);
+    assert(audio_service_properties_retire_unbound(UINT16_MAX,epoch,peer_address)==AUDIO_E_BUSY);
+    watch_quiet=AUDIO_OK;
+    if(race) {
+        watch_inject_connected=1;
+        assert(audio_service_properties_retire_unbound(UINT16_MAX,epoch,peer_address)==AUDIO_E_BUSY);
+        assert(audio_service_properties_connections_poll()==AUDIO_OK);
+        assert(audio_service_properties_connection(4,1,epoch)==AUDIO_OK);
+        assert(audio_service_properties_retire_unbound(UINT16_MAX,epoch,peer_address)==AUDIO_E_STALE);
+        assert(audio_service_properties_connection(4,0,epoch)==AUDIO_OK);
+        assert(audio_service_properties_retire_unbound(4,epoch,peer_address)==AUDIO_OK);
+        return 0;
+    }
+    irq=1;assert(audio_service_properties_retire_unbound(UINT16_MAX,epoch,peer_address)==AUDIO_E_CONTEXT);irq=0;
+    tid=42;assert(audio_service_properties_retire_unbound(UINT16_MAX,epoch,peer_address)==AUDIO_E_CONTEXT);tid=15;
+    uint8_t foreign[6]={6,5,4,3,2,1};
+    assert(audio_service_properties_retire_unbound(UINT16_MAX,epoch,foreign)==AUDIO_E_STALE);
+    assert(audio_service_properties_retire_unbound(UINT16_MAX,epoch,peer_address)==AUDIO_OK);
+    assert(audio_service_properties_retire_unbound(UINT16_MAX,epoch,peer_address)==AUDIO_OK);
+    assert(watch_checks>=4 && !read_count && !responses && !registrations && !discovery_count);
+    assert(audio_service_properties_connection(4,1,epoch)==AUDIO_E_STALE);
+    assert(audio_service_properties_peer(1,4)==AUDIO_E_STATE);
+    ++epoch;assert(audio_service_properties_connection(4,1,epoch)==AUDIO_OK);
+    assert(audio_service_properties_bind(4,7,epoch)==AUDIO_OK);
+    assert(audio_service_properties_retire_unbound(UINT16_MAX,epoch,peer_address)==AUDIO_E_STALE);
+    assert(audio_service_properties_connection(4,0,epoch)==AUDIO_OK);quiet=AUDIO_OK;
+    assert(audio_service_properties_retire(4,7,epoch)==AUDIO_OK);
+    ++epoch;watch_quiet=AUDIO_E_BUSY;
+    assert(audio_service_properties_retire_unbound(UINT16_MAX,epoch,peer_address)==AUDIO_E_BUSY);
+    watch_quiet=AUDIO_OK;
+    assert(audio_service_properties_retire_unbound(UINT16_MAX,epoch,peer_address)==AUDIO_OK);
+    assert(audio_service_properties_connection(4,1,epoch)==AUDIO_E_STALE);
+    epoch=UINT32_MAX;
+    assert(audio_service_properties_retire_unbound(UINT16_MAX,epoch,peer_address)==AUDIO_OK);
+    assert(audio_service_properties_retire_unbound(UINT16_MAX,1,peer_address)==AUDIO_E_STALE);
+    assert(audio_service_properties_connection(4,1,1)==AUDIO_E_STALE);
+    assert(!depth);return 0;
+}
 int main(int argc,char **argv)
 {
     if(argc==2) {
-        if(!strcmp(argv[1],"superset"))capability_variant=1;
+        if(!strcmp(argv[1],"never-connected"))return never_connected(0);
+        else if(!strcmp(argv[1],"never-connected-race"))return never_connected(1);
+        else if(!strcmp(argv[1],"superset"))capability_variant=1;
         else if(!strcmp(argv[1],"too-small"))capability_variant=2;
         else if(!strcmp(argv[1],"truncated"))capability_variant=3;
         else if(!strcmp(argv[1],"no-pcm"))capability_variant=4;
@@ -252,5 +310,8 @@ int main(int argc,char **argv)
     assert(audio_service_properties_connection(4,0,epoch)==AUDIO_OK);
     assert(audio_service_properties_retire_unbound(4,epoch,peer_address)==AUDIO_E_STATE);
     assert(audio_service_properties_retire(4,7,epoch)==AUDIO_OK);
+    ++epoch;
+    assert(audio_service_properties_retire_unbound(UINT16_MAX,epoch,peer_address)==AUDIO_OK);
+    assert(audio_service_properties_ready(1)==AUDIO_E_DATA); /* local fault kept */
     assert(!depth);puts("service cache retirement and rediscovery model passed; no hardware claim");return 0;
 }

@@ -201,11 +201,35 @@ audio_result audio_service_properties_retire(uint16_t conn,uint16_t lcid,uint32_
 #endif
     return retire_cache();
 }
+static __attribute__((noinline)) audio_result retire_never_connected(uint16_t conn,
+    uint32_t generation,const uint8_t peer[6])
+{
+    /* The SDK can terminate an attempt with unassigned connFFFF and no
+     *CONNECTED cache. Do not invent that cache or erase a different epoch.
+     *An inactive older cache is either initial state or already retired. */
+    if(conn!=UINT16_MAX || properties.active || generation<=properties.generation)return AUDIO_E_STALE;
+    audio_result r=ws63_native_ssap_watch_quiescent(peer,generation);
+    if(r!=AUDIO_OK)return r; /* proves exact pre-watch and its Host owner */
+    unsigned k=osal_irq_lock();
+    /* A notification may have arrived while native quiet was checked. The
+     *Host must process it first; failure must not publish a half tombstone. */
+    if(properties.active || generation<=properties.generation || properties.polling ||
+       properties.count || properties.reading || connections.count)r=AUDIO_E_BUSY;
+    else {
+        r=retire_cache();
+        if(r==AUDIO_OK) {
+            properties.generation=generation;properties.conn=UINT16_MAX;
+            properties.task=osal_get_current_tid();properties.bound=0;properties.lcid=0;
+        }
+    }
+    osal_irq_restore(k);return r;
+}
 audio_result audio_service_properties_retire_unbound(uint16_t conn,uint32_t generation,const uint8_t peer[6])
 {
     if(osal_in_interrupt() || (properties.generation && osal_get_current_tid()!=properties.task) || properties.polling)return AUDIO_E_CONTEXT;
     if(!peer || !generation)return AUDIO_E_ARGUMENT;
-    if(properties.generation!=generation || properties.conn!=conn)return AUDIO_E_STALE;
+    if(properties.generation!=generation || properties.conn!=conn)
+        return retire_never_connected(conn,generation,peer);
     if(properties.bound)return AUDIO_E_STATE;
     if(properties.connected)return AUDIO_E_BUSY;
     audio_result r=ws63_native_ssap_watch_quiescent(peer,generation);if(r!=AUDIO_OK)return r;

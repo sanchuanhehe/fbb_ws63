@@ -2033,3 +2033,12 @@ source~3s. This excludes the first failed pre-auth attempt's missing retirement
 and is not a full secure/error/IRQ/ROM bound. First failure is retained, not a
 successful recovery or heap plateau proof. No hardware allocation-failure or
 active-engine cancellation coverage added; see crypto-publish-hardware summary.
+
+2026-11-15 never-CONNECTED property retirement candidate (software)
+----------------------------------------------------------------
+No added static state/pools/tasks. Matched secure320 component SRAM/RW111207/
+111179B and selected OPEN2864B unchanged. New helper32B, public unbound retire
+32B, not a full simultaneously retained path or native/IRQ/ROM bound. Component
+code/RO206349→206491B is input-section accounting, not total image size.
+Evidence stack-never-connected-20261115-r1.550/551 models and3SDKs remain separate
+from hardware peaks, actual early-parent cleanup, leak and recovery acceptance.

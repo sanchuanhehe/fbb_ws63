@@ -696,3 +696,14 @@ Directed T-side media starvation (2026-11-02; same production513f4d5f)
     python3 tools/ws63_audio/pcm_recovery_evidence.py artifacts/ws63-audio/control-pcm-media-loss-server-20261102-r1 --media-loss --output /tmp/media-loss-server-review.json
   No peer-ready clock origin, calibrated E2E, secure PCM, physical role-swapped
   loss campaign, repeated-fault or full SLE/long-test acceptance established.
+
+2026-11-15 never-CONNECTED cleanup software follow-up
+--------------------------------------------------
+The ca4b G301 early parent failure still has UNKNOWN G retirement; no reset is
+counted as software recovery. Actual old property code/new tests reproduce a
+missing cache-generation branch. Only connFFFF/inactive older cache/exact quiet
+pre-watch and Host may publish a failed-generation tombstone; pending transition
+race returnsBUSY, no fabricated CONNECTED or discarded native gate.550/551
+ASan+UBSan,1001 tools and3SDKs pass, no new hardware yet. See peer-cache-retirement.md
+and never-connected-software capsule. Native failure cause/blocker, Controller
+engine/task/message/future fencing, secure recovery and full M0-M5 remain open.
