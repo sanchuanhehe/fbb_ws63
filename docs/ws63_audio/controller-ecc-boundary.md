@@ -99,3 +99,64 @@ python3 tools/ws63_audio/ecc_boundary_evidence.py CAPTURE_DIRECTORY
 ```
 
 sign SHA-256：node1 `2855d22a30625e70324b88b7a3cb77f9376dee53f5bb4ee23fb15afa0ed33373`；node2 `a98a4c9a87e62a8790a77d3586718f040f595085145303bfd9a28715c487296d`。
+
+## 2eb53b6d 两角色实板接续：ECC绑定与空快照
+
+源码/观察器 `2eb53b6dc941cb6c4c199da3325db2e6814d5fbc`，同一r1候选正常新鲜配对/nRESET，先G301/T305再G305/T301。
+原320B/10ms与缓存/r1/2ms/credit/无线不变，不注入恢复或改配对算法。
+
+| 角色／板 | ECC bind | submit／done | 正式RX=消费 | STOP尾帧排空 | 有限Host水位 |
+|---|---:|---|---:|---:|---:|
+| G301 | 1 | 0／0 | 302 | 7 | 3432／8192 |
+| T305 | 1 | 0／0 | 300 | 4 | 4004／8192 |
+| G305 | 1 | 0／0 | 299 | 6 | 3432／8192 |
+| T301 | 1 | 0／0 | 300 | 4 | 3432／8192 |
+
+- 四端实际init_ext绑定、表指针读回各1；共4574次有效任务快照，queue/state/scratch与
+  producing/completing/fault均0。**ECC submissions=done=0，全部NOT_EXERCISED**。
+  只能确认原生表接入及空快照门禁没有阻断本正常流程，不能宣称ECC非空借用/算法、
+  活动取消、144/129内核free或安全回连已验证；更不能解释成WS63硬件不支持ECC。
+- RAM/AES各4真实kernel0及outer loan退出、消息28实际kernel free、worker4删除/free、
+  HCI节点302退休。四端父KDF各1匹配admit/callback/close/retire；仍非所有来源/代次。
+- **1201正式回调=1201数字消费**，内容/重复/ISR应用回调0；21个已交付STOP尾帧全DRAIN，
+  取消/过期0。本轮补零/native RX错误/提交拒绝0，但两轮**原总FAIL与七False**保留：
+  pcm_tx_success、pcm_ordering、pcm_deferred_trace、pcm_rx_ownership、configured_radio_profile、
+  secure_pcm_acceptance_implemented、pcm_source_policy。TX1209全部UNCONFIRMED，未改旧判据。
+- RX offered=freed1209、copied=copy_retired1205、paused blocked4；service seen1205=
+  stopped4+pushed1201。8帧未正式交付在计数上对应blocked4+stopped4，仍非逐帧归因，
+  不能命名无线丢包或以本轮无native错宣称99.9%。21尾帧已包含在1201中，不重复相加。
+- 公开池/borrow0、credit2、native FREE2、queued/inflight/done0，最终native/TXPD/buffer/
+  associated/实际queued及fault0。历史term_queued为累计计数，另与ACK/RX方向核对，
+  不把它误当当前待发送；不把配置清除当完整厂商协议栈资源清空。
+- 首轮临时驱动的旧validation_gate列表漏含ECC项，独立review另强制ecc_boundary的真实
+  报告通过，才允许次轮；次轮列表已补齐。首轮receipt和捕获中的原driver保留，未追改
+  原gate字段、旧FAIL或标准协议结果；ECC结论来自正式独立观察器及实际记录。
+
+源first→last/first→closed（µs）：G301 2990019/2999863、T305 3049717/3067875、G305 2989679/2999614、T301 3020048/3037869。
+**实际源约3s，45s仅观察窗**；不是45s持续双向PCM。
+
+
+T305本轮首次在phase2 ENABLE/OPEN完成点记录4004，之前phase1完成2664；其余3432。
+本轮静态OPEN2864/报告112未变，本入口ECC提交计数为0；没有具体指令、IRQ/抢占或交替AB证据，
+不能将4004归因ECC算法、某函数自身帧或断言根因已解决。原96d3812等历史波动保留。
+全部8192栈/overflow0，满足当前≤7168B工程门槛，不构成所有路径/上下文的完整上界。
+
+verified0，未执行外部LA校准E2E、1h/24h、1000启停/100恢复、完整普通SLE或第三方。
+高stereo双向加密5ms/校准30ms、真实无线更新AUTO、安全/恢复及未修订M0～M5保持未完成。
+硬件配对仍用原正常算法；所查公开sle_connection_manager只给pair请求/回调和算法结果
+类型，未找到可直接指定ECC交换算法的公开入口。需继续查Host正常协商路径/本机能力，
+不得从Host硬调Controller构造器、伪造IRQ或完成来填非空覆盖。
+
+原始捕获 `control-ecc-boundary-pcm-g{301,305}-20261115-r1/` 保留UART/原总FAIL/独立观察与
+烧录记录；`ecc-boundary-hardware-20261115-r1/summary.json`含全部端点/源时长/计数。
+
+主硬件index120项，SHA-256 `19e0cf43e493578f9e2012820979778191d5e428e42b8854c11a29d46c3a268d`；阶段水位7项index SHA-256 `7a215761522f134d48e74f6d84799ab068af5b440c7e157732fa0d8e6e97cef6`。
+资源及source-binding附录另存，不修改软件3648SHA和任何历史失败；固件SHA同上。
+
+
+本阶段只实测了新边界的绑定与空快照，非空借用仅模型。下一沿正常协议核查ECC能力/
+非空入口、144/129真实内核结果及其他消息/旧代次，再受控开放安全回连；不以此支线
+替代STOP/补零逐帧、发现历史/单向、无线AUTO、高目标和完整M0～M5，goal仍ACTIVE。
+
+阶段水位草稿纠正：初稿误沿用旧轮phase1的3076，本轮独立所选UART实际为2664，提交前
+已按stack-phase-appendix修正文字；原草稿生成器封存在附录，纠正记录另存，不改原数据。

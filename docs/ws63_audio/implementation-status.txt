@@ -1,3 +1,15 @@
+2026-11-15 2eb53b6d ECC边界两角色实板接续（goal ACTIVE，scope16b2）
+四端ECC真实init/bind各1，共4574空快照；submissions/done0、全部NOT_EXERCISED，非空
+callback借用/144与129实际kernel/算法仍未实板，不开放安全恢复或旧代次重用。
+1201正式=数字消费、21已交付尾帧全DRAIN，补零/native错/拒绝0；两原总FAIL/七False及
+TX1209全UNCONFIRMED保留。RX1209=4blocked+4stopped+1201仅计数闭合，非逐帧归因。
+RAM/AES各4真实kernel0、消息28/worker4/HCI302退休；池/borrow0、credit2、native FREE2，
+最终native/TXPD/buffer/实际queued0。约3s源/45s观察，无校准E2E/≥99.9%/长测声明。
+T305 Host4004首次phase2完成点、其余3432，8192/overflow0；不归因ECC算法（未提交）或
+某帧/IRQ，保留旧3812波动。详controller-ecc-boundary.md与ecc-boundary-hardware-20261115-r1。
+下一正常协议ECC入口/144与129实际kernel/其他来源及代次重用，再安全回连；STOP/补零/
+发现历史/单向/真实更新AUTO/高stereo5ms30ms/安全/SLE/第三方/长测和未修订M0～M5不变。
+
 2026-11-15 ECC原生借用与快照软件接续（goal ACTIVE，scope16b2不变）
 接续12479ebe：本机ECC独立144B请求/129B scratch，done先pop后callback。AUTH原init_ext
 核对实际表后仅绑定constructor/done借用包装；原RAM start/execute/算法/FIFO/上下文保持。

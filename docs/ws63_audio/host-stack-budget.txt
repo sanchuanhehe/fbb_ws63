@@ -2142,3 +2142,9 @@ submit32/done16/init_ext16/snapshot32/gates16/binding0 entry; get_stats entry0
 with a later conditional16 push. SRAM input112714,writable112686 (+81); TCM
 stats80,selected writable delta161B,not whole RAM/heap/EM/alignment or IRQ peak.
 745/746 models,1109 tools,3SDK,5archive/7ROM/12linked witnesses; no new HIL.
+
+2eb53b6d HIL: G3013432/T3054004/G3053432/T3013432 (8192,overflow0). T305 first
+4004 at phase2 ENABLE/OPEN completion, prior phase1 completion2664. ECC bind
+observed but submit/done0; no ECC algorithm or one-function/IRQ causal claim.
+Keep historical3812. About3s source/45s capture,not full safety/path stack bound.
+Native ECC active callback/129/144 kernel paths remain unexercised on devices.

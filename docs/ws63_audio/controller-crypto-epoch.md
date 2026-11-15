@@ -167,3 +167,8 @@ M0～M5仍未完成，不以物理reset当软件恢复、不以本scope退休宣
 ECC producing/completing、queue/state/scratch门禁，原144/129布局/算法保持；745/746模型、
 1109工具/3SDK，新候选未实板。原生void返回不是ECC真实内核释放，future/旧代次和安全
 回连仍未完成。原FAIL/范围16b2/高目标/全部未修订M0～M5保持。
+
+2026-11-15 2eb53b6d两角色：ECC实际bind各1/4574空快照，无ECC submit/done，明确
+NOT_EXERCISED；父KDF四次正常代次退休与RAM/AES各4真实kernel0保持，不能替ECC证明。
+1201正式/消费、21尾帧、补零/native错/拒绝0；两总FAIL/TX UNCONFIRMED保留，T305有限
+Host4004无溢出，不是算法/单函数归因。详controller-ecc-boundary.md，恢复guard保持。
