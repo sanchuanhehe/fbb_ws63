@@ -4827,3 +4827,13 @@ plan/business/资源review链增加显式COMPLETE_PDU或SINGLE_SDU存储契约�
 接通普通GFSK预算复现（不替代PHY证据），1164工具测试；无新C/SDK编译声明。
 当前无活动实验；下一原业务planner实际更新/安装读回/AUTO及独立协议/恢复/
 高目标/长测按既有优先级继续，不把SINGLE_SDU边界误作整个分片目标已完成。
+
+
+2026-11-16 b300后继：不重复171c4385已执行的MEDIA phase-only安装。当前优先补
+0x23参数准入与实际0x26安装范围不一致：同一canonical56B phase判据用于服务
+预览与安装，旧cache含instant完整身份继续独立核对。实际C red复现原错误发布；
+新两端请求/被动拒绝及全部编码位边界测试保留异步语义。此为临时实际执行边界，
+不缩减完整参数/AUTO、高48k24stereo5ms加密低时延目标或原M0～M5门槛。
+复用原ABI工具已定位原厂立即full geometry更新入口及period/duration字段；下一
+须组合旧EEQ/新START边界、父map/安全/资源和实际readback后再开放更多形状，
+不私写字段、不仅改准入。软件/SDK/硬件各自分账，详native-update-install.md。

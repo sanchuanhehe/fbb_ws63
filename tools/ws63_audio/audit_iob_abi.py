@@ -168,6 +168,30 @@ def acquisition_timing_contract(connection,parser,end,rx):
     return checks
 
 
+def schedule_geometry_contract(task,update,check,wrapper):
+    """Selected real native field/call witnesses, never a safe-use license."""
+    from stack_audit import instructions
+    def at(text,address,op,arg):return (address,op,arg) in instructions(text)
+    def call(text,name):
+        return any(op in ('jal','jal16') and re.fullmatch(r'(?:ra,)?[0-9a-f]+ <'+re.escape(name)+r'>',arg)
+                   for _,op,arg in instructions(text))
+    checks={
+        'actual_native_lookup_and_validation':call(task,'list_locate') and call(task,'es_check_param'),
+        'actual_full_update_and_duration_recompute':call(task,'es_update_elt_by_param') and call(task,'es_dur_compute'),
+        'full_update_needs_nonzero_duration12_16':all(at(check,a,op,arg) for a,op,arg in (
+            (0x139cec,'lw','a5,12(a0)'),(0x139cf0,'lw','a0,16(a0)'),(0x139cf2,'snez','a0,a0'))),
+        'rom_parameter_to_primary_fields':all(at(update,a,op,arg) for a,op,arg in (
+            (0x139de0,'lw','a3,8(s1)'),(0x139de2,'lw','a5,8(s0)'),(0x139dea,'sw','a5,4(a3)'),
+            (0x139dec,'lw','a4,12(s0)'),(0x139dee,'sw','a4,8(a3)'),
+            (0x139df0,'lw','a5,16(s0)'),(0x139df2,'sw','a5,12(a3)'),
+            (0x139df4,'lw','a2,20(s0)'),(0x139df6,'sw','a2,16(a3)'))),
+        'comm_wrapper_propagates_failure':call(wrapper,'evt_sched_update_task') and
+            any(op=='li' and arg=='a0,-1' for _,op,arg in instructions(wrapper)),
+    }
+    if not all(checks.values()):raise ValueError('native full-geometry instruction witness changed: '+repr(checks))
+    return checks
+
+
 def schedule_future_reference(args,out):
     pin='22d92fbba1a7a7333a6fc4a8e1f38b791c06ec3b495e5dc8734bfb44575f39db'
     rom=args.rom.read_bytes()
@@ -205,10 +229,31 @@ def schedule_future_reference(args,out):
         value=run('objdump','-dr','--section=.text.evt_task_gle_iob_'+name,obj)
         (out/('acquisition-'+name+'.asm')).write_bytes(value);acquisition.append(value.decode())
     acquisition_checks=acquisition_timing_contract(*acquisition)
+    # Separate immediate full-parameter path; the established four-word
+    # with-instant path alone carries no duration8/duration12 update.
+    geometry=[]
+    for name in ('evt_sched_update_task','evt_task_comm_task_update'):
+        value=run('objdump','-d','--disassemble='+name,args.layout_elf)
+        if ('<'+name+'>:').encode() not in value:raise ValueError('missing geometry function: '+name)
+        (out/(name+'.asm')).write_bytes(value);geometry.append(value.decode())
+    for name,begin,end in (('geometry-update',0x139dd4,0x139e24),('geometry-check',0x139cec,0x139cfc)):
+        value=run('objdump','-D','-b','binary','-m','riscv:rv32','--adjust-vma=0x100000',
+            f'--start-address={begin}',f'--stop-address={end}',args.rom)
+        (out/(name+'-rom.asm')).write_bytes(value);geometry.append(value.decode())
+    (out/'geometry-create-original.asm').write_bytes(run('objdump','-dr',
+        '--section=.text.evt_task_gle_iob_create_es_task',obj))
+    geometry_checks=schedule_geometry_contract(geometry[0],geometry[2],geometry[3],geometry[1])
     (out/'audit_iob_abi.py').write_bytes(Path(__file__).read_bytes())
     result=dict(scope='native future tuple production/readback/early consumption only; no live ISO update or event application proof',
         repository=repository_state(),commands=commands,checks=checks,event_retirement_checks=event_checks,
         acquisition_timing_checks=acquisition_checks,
+        geometry_path=dict(checks=geometry_checks,immediate_entry='evt_task_comm_task_update',
+            primary_fields={'argument8':'configuration4 period','argument12':'configuration8 duration',
+                            'argument16':'configuration12 duration','argument20':'configuration16 raw'},
+            safe_at_effective_event_proven=False,
+            unknown=['full argument initialization and priorities','duration recomputation/log cost',
+                     'first-new START/old EEQ exclusion','live parent/map/resource guards',
+                     'nonce/cursor continuity and installed radio fields']),
         acquisition_limits='raw fine0 yields native fine125 arithmetically; not endpoint tolerance, failure attribution, future execution or physical calibration',
         inputs={str(LIB):PIN,str(args.rom.resolve()):pin,str(args.layout_elf.resolve()):hashlib.sha256(args.layout_elf.read_bytes()).hexdigest()},
         unknown=['actual effective media event','full configuration installation','old references/nonce continuity','tracking arbitration','public service/AUTO'],

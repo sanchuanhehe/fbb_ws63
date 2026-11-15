@@ -99,10 +99,13 @@ static audio_result install_clock_read(void *p,uint64_t *out)
 static audio_result install_shape(ws63_iob_update_install *m,const audio_iob_update_preparation *p)
 {
     if(p->last_old_group>=UINT64_MAX-1u)return AUDIO_E_UNSUPPORTED;
-    audio_iob_wire w=p->establish;w.instant=m->select.channel->wire.instant;
-    uint8_t bytes[56];size_t n=0;audio_result r=audio_iob_wire_encode(AUDIO_IOB_ESTABLISH,&w,bytes,56,&n);
+    uint8_t bytes[56];size_t n=0;
+    audio_result r=audio_iob_wire_encode(AUDIO_IOB_ESTABLISH,&m->select.channel->wire,bytes,56,&n);
     if(r!=AUDIO_OK || n!=56)return AUDIO_E_DATA;
-    return memcmp(bytes,m->select.accepted,56)?AUDIO_E_UNSUPPORTED:AUDIO_OK;
+    /* Preserve the complete old cache identity, INCLUDING old instant. The
+     * shared scope predicate only ignores the candidate's new instant. */
+    if(memcmp(bytes,m->select.accepted,56))return AUDIO_E_STALE;
+    return audio_iob_update_phase_match(m->select.accepted,&p->establish);
 }
 static audio_result install_tx_idle(ws63_iob_update_install *m)
 {

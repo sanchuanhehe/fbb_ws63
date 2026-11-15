@@ -2238,7 +2238,7 @@ if(AUDIO_SANITIZERS)
     target_link_options(test_service_parameters PRIVATE -fsanitize=address,undefined)
 endif()
 add_test(NAME service_open_parameter_exchange COMMAND test_service_parameters)
-foreach(scenario peer requester timeout stop reject exercise exercise-stop exercise-retry)
+foreach(scenario peer requester timeout stop reject scope exercise exercise-stop exercise-retry)
     add_test(NAME service_runtime_parameters_${scenario} COMMAND test_service_parameters ${scenario})
 endforeach()
 add_executable(test_service_parameter_timing tests/test_service_parameters.c platform/ws63_service_channel.c

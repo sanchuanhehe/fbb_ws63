@@ -160,6 +160,20 @@ static void origins(void)
 }
 int main(int argc,char **argv)
 {
+    audio_iob_wire candidate=current(),saved=candidate;uint8_t accepted[56],before[56];size_t length=0;
+    assert(audio_iob_wire_encode(AUDIO_IOB_ESTABLISH,&candidate,accepted,sizeof(accepted),&length)==AUDIO_OK && length==56);
+    memcpy(before,accepted,56);candidate.instant^=0x3fffffffu;candidate.tag=13;
+    assert(audio_iob_update_phase_match(accepted,&candidate)==AUDIO_OK && !memcmp(accepted,before,56));
+    candidate=saved;
+    for(unsigned byte=0;byte<56;byte++)for(unsigned bit=0;bit<8;bit++) {
+        uint8_t changed[56];memcpy(changed,accepted,56);changed[byte]^=(uint8_t)(1u<<bit);
+        assert(audio_iob_update_phase_match(changed,&candidate)==((byte>=2 && byte<6)?AUDIO_OK:AUDIO_E_UNSUPPORTED));
+        assert(!memcmp(&candidate,&saved,sizeof(saved)));
+    }
+    candidate.first_frame=16;
+    assert(audio_iob_update_phase_match(accepted,&candidate)==AUDIO_E_DATA);
+    assert(audio_iob_update_phase_match(NULL,&saved)==AUDIO_E_ARGUMENT &&
+        audio_iob_update_phase_match(accepted,NULL)==AUDIO_E_ARGUMENT);
     if(argc==2 && !strcmp(argv[1],"origin"))origins();else {assert(argc==1);parameters();updates();}
     puts("IOB actual parameter counts and update preparation: PASS (host only)");return 0;
 }

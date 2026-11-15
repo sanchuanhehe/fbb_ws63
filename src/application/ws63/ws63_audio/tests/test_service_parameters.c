@@ -496,6 +496,43 @@ static void trace_overflow(void)
     method(&o,4,0);assert(ws63_service_channel_poll(&s)==AUDIO_OK);release_channel(&s,&o);
 }
 #endif
+static void runtime_execution_scope(void)
+{
+    static ws63_service_channel s;audio_as_owner o;
+    for(unsigned side=0;side<2;side++)for(unsigned change=0;change<3;change++) {
+        uint32_t gen=110u+side*3u+change;
+        ready_channel(&s,&o,(uint8_t)side,gen);
+        audio_iob_wire proposal=s.native.wire;proposal.tag=4;
+        /* Standard encodable, identical traffic, but outside the actual
+         * phase-only installer. The translation stub intentionally accepts
+         * these shapes so the real service validator must enforce its scope. */
+        if(change==0){++proposal.first_max_time;++proposal.event_interval;}
+        if(change==1){++proposal.second_max_time;++proposal.event_interval;}
+        if(change==2){proposal.first_frame=proposal.second_frame=1;}
+        unsigned before=sends;audio_iob_wire installed=s.native.wire;
+        if(!side) {
+            uint32_t sequence=0;ws63_parameter_result result;
+            assert(ws63_service_channel_parameters_request(&s,gen,s.native.epoch,&proposal,&sequence)==AUDIO_OK);
+            assert(ws63_service_channel_poll(&s)==AUDIO_OK);
+            if(parameter_pending || sends!=before)fprintf(stderr,"scope RED change=%u published=%d sends=%u previous=%u\n",change,parameter_pending,sends,before);
+            assert(!parameter_pending && sends==before && !s.parameters.labels[4].valid);
+            /* Rejection is asynchronous too: the next normal Host pass
+             * retires the unsent negative transaction before take(). */
+            assert(ws63_service_channel_poll(&s)==AUDIO_OK);
+            assert(ws63_service_channel_parameters_take(&s,gen,sequence,&result)==AUDIO_OK &&
+                result.result==AUDIO_E_UNSUPPORTED && !result.accepted);
+        } else {
+            audio_iob_wire request=request_raw(&proposal,4);
+            assert(ws63_service_channel_event(&s,gen,WS63_LLCP_RX,0x23,&request,AUDIO_OK)==AUDIO_OK);
+            assert(ws63_service_channel_poll(&s)==AUDIO_OK && parameter_pending &&
+                parameter_opcode==3 && !s.parameters.labels[4].valid);
+            ack_parameter(&s);assert(ws63_service_channel_poll(&s)==AUDIO_OK);
+        }
+        assert(!s.fault && !s.needs_parent_close && s.ready &&
+            !memcmp(&s.native.wire,&installed,sizeof(installed)));
+        release_channel(&s,&o);
+    }
+}
 int main(int argc,char **argv)
 {
     if(argc==1){success();interrupted();deadline_during_validation();}
@@ -504,6 +541,7 @@ int main(int argc,char **argv)
     else if(!strcmp(argv[1],"timeout"))runtime_timeout();
     else if(!strcmp(argv[1],"stop"))runtime_stop();
     else if(!strcmp(argv[1],"reject"))runtime_reject();
+    else if(!strcmp(argv[1],"scope"))runtime_execution_scope();
     else if(!strcmp(argv[1],"exercise"))exercise();
     else if(!strcmp(argv[1],"exercise-stop"))exercise_stop();
     else if(!strcmp(argv[1],"exercise-retry"))exercise_retry();

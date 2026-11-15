@@ -6203,3 +6203,33 @@ frozen business/buffer records. It is usable for normal GFSK captures. It is
 NOT a substitute PHY-register/airtime witness; physical_bound_verified and
 execution_authorized stay false. The historical --phy path still requires its
 explicit PSK candidate PHY evidence and retains its previous output semantics.
+
+
+Parameter acceptance versus actual update scope (2026-11-16)
+-----------------------------------------------------------
+Current phase-only execution uses the shared core
+ audio_iob_update_phase_match predicate at service label preview and final
+native installation. Unknown shapes return UNSUPPORTED before label
+publication; live resource/map/security checks remain separate. This is the
+current execution boundary, not final AUTO capability or standard legality.
+The original complete accepted wire identity, including old instant, is still
+checked separately. test_iob_update exercises every encoded bit; actual
+service-parameter scope tests exercise local and passive peer rejection with
+explicit native translation/transport fixtures. Host tests never operate boards.
+
+Read-only full-geometry ABI reference (no flash/reset):
+ python3 tools/ws63_audio/audit_iob_abi.py NEW --schedule-future-only \
+   --rom SAVED_PINNED_WS63_ROM --layout-elf SAVED_WS63_AUDIO_ELF
+Existing pinned tools/library/ROM and cross-objdump are required. Outputs are
+new artifacts/ws63-audio/NEW: original objects, function disassembly, commands,
+hashes, and result.json. geometry_path separately witnesses the immediate
+full update API and period/duration field moves; the four-word with-instant
+path does not carry those durations. The original archive constructor is
+extracted separately from the component's same-name wrapper. Real instruction
+columns are required; substituted data/calls/fields fail tests. It does NOT
+prove safe invocation at an effective event, complete argument initialization,
+priority/timing cost, old EEQ exclusion, radio/nonce/map/security continuity or
+full AUTO. Do not call that immediate API in an active stream from this report.
+See native-update-install.md for evidence, remaining implementation and exact
+software/hardware coverage. Existing build_audio builds only; board tools keep
+their explicitly selected flash/nRESET effects and retirement guards.

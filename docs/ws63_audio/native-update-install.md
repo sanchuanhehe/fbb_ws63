@@ -1655,3 +1655,67 @@ flash/control原始驱动明确会烧录应用分区/nRESET，完整argv和已�
 下一仍按范围16b2的数字PCM优先级：STOP负面/超时/慢sink/远端故障、恢复和安全
 producer fence，正常全参数更新/自动初选/运行切换、通用发现和历史设备持久化、
 单向实际consumer，以及全M0～M5质量/校准时延/普通SLE/第三方/长测。未知保持未完成。
+
+
+### 2026-11-16：参数标签准入必须匹配当前实际安装能力
+
+承接b300ef41，先复核既有实现：171c4385已在两角色MEDIA执行正常0x25/0x26，
+包含实际安装/readback、old EEQ、map/prefix退休及core应用返回见证。不能再把它
+列为“仅编码/未执行”。但它保持周期、PCM、PHY、槽形不变，只改变相位；这不等于
+完整参数更新或AUTO。原2334有效消费/50补零、全部总FAIL与UNCONFIRMED结果保留。
+
+新实际C反例：仅将first_max_time和event_interval各增加1个125us槽，旧服务
+parameter_validate在通用native预览通过后仍发布0x23标签；当前install_shape却只
+允许除instant外完全相同的56B参数。这是配置接受与执行边界不一致，不是容量暂缺。
+red使用实际service C，native translation/transport明确为夹具，日志显示
+published=1/sends从2变3；不是两板或标准非法参数证明。原red和一次新测试误把
+异步负面结果当成立即可take的开发失败均留在artifacts，不修改生产异步契约。
+
+当前修复：core/audio_iob_update.c::audio_iob_update_phase_match为唯一、无副作用的
+当前phase-only范围判据。canonical ESTABLISH56B中仅新instant的bytes2..5可变，
+其余全部比较；tag/非IND字段不伪装为安装字段。service在接受/发布参数标签之前
+调用，native安装器再次调用；未知形状明确UNSUPPORTED，而map pending等真实
+运行期条件继续单独BUSY。当前旧wire还须完整编码后等于owner冻结accepted缓存，
+包含旧instant，变化返回STALE；不能因为candidate忽略新instant而丢失旧事务身份。
+原parent、security epoch、资源、map、最后旧组/新组时刻与退休复核均保留。
+本次不改无线时隙、r1、2ms门槛、缓存、credit、PCM内容或正式应用判据。
+
+这是消除错误接受的当前实现边界，**不是永久缩小全参数/AUTO目标**。协议合法、
+本机当前支持、运行资源可用及实际安装完成仍为四层。默认无参数诊断的320B不增
+能力声明；不将UNSUPPORTED重命名为标准非法，也不把新负面模型写成运行切换通过。
+
+后续完整几何更新已有可追踪的原厂入口，不以“预编译”停止推进：
+audit_iob_abi.py --schedule-future-only新增独立geometry_path证据。绑定本机
+libbgtp.a SHA017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f、
+ROM SHA22d92fbba1a7a7333a6fc4a8e1f38b791c06ec3b495e5dc8734bfb44575f39db，
+旧97ed secure320 ELF仅用于可复现原生符号/指令提取，不冒称新固件执行。
+- 已有with-instant4word路径只带task/period/tick/event+fine，不带两个duration。
+- evt_task_comm_task_update→evt_sched_update_task先实际list_locate/es_check_param，
+  后调用ROM es_update_elt_by_param并es_dur_compute；wrapper失败返回-1。
+- ROM0x139DD4..0x139E24：参数+8/+12/+16/+20分别写primary configuration
+  +4/+8/+12/+16；0x139CEC检查+12/+16非零。字段是此版本静态见证，不套参考芯片。
+- 原archive create_es_task单独提取，避免把同名音频wrapper当成原厂constructor。
+- 此API立即生效；完整参数初始化/priority、duration重算与日志代价、旧EEQ/新START
+  排斥、父map/安全/租约、nonce/cursor及radio字段更新均尚未闭合。安全生效点
+  safe_at_effective_event_proven=false，不将这些偏移直接用于生产私写。
+
+下一在原selector/installer/period owner中补正常协商目标的完整更新事务、原生
+调用与readback，保持唯一owner和失败资源义务，再将同一业务预算接回AUTO。
+不能仅放宽本判据或改本地r1冒充通用切换。Hi3322/3372完整封装/预算契约、头部
+生成未知、SINGLE_SDU分片边界及高stereo低时延目标继续独立推进，M0～M5 ACTIVE。
+
+本候选软件终态：789/789（640B）与790/790（1440B真实池）ASan+UBSan通过；
+LeakSanitizer按已有ptrace限制关闭，不声明泄漏全面证明。1166工具测试通过。
+六个SDK为secure320/EMPTY/MEDIA各node1/2，404组件输入逐项与两模型/当前源相同。
+EMPTY/MEDIA ELF中parameter_validate和install_shape确实调用同一个phase_match，
+保留真实原生安装链，不用名称出现代替call边。所选自身帧分别176/80/80B，
+install_validate32B；不机械相加顺序预览和运行期安装，也不当成全部栈峰值。
+默认secure320静态SRAM输入111409B（可写111381B）、OPEN选定2864B；
+EMPTY102646B（可写102618B）、OPEN2848B；MEDIA185920B（可写185892B）、OPEN2880B。
+这些不含厂商全栈、动态峰值、任务栈/IRQ/EM，不与旧171配置直接作增量归因。
+默认secure320两节点bin/sign与已实板97ed完全相同，元数据/ELF分别保存，不能
+将这次软件审计说成重新执行了默认硬件。软件胶囊update-scope-software-20261116-r1
+保存red/初次异步测试失败/最终模型/构建/ABI/栈/精确SHA及复现命令；源码提交号
+由提交后release-binding绑定。新候选尚未运行两板，下一固定EMPTY→MEDIA每种
+两角色各一次，前轮资源/首事件map/更新门禁不通过则停止后续设备操作，无选择性
+重试；MEDIA为既有隔离mono1440B/10ms，不能替代320B或高stereo5ms目标。

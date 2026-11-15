@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 import uuid
-from audit_iob_abi import update_reference_contract, schedule_position_contract, schedule_domain_contract, schedule_future_contract,event_retirement_contract,acquisition_timing_contract
+from audit_iob_abi import update_reference_contract, schedule_position_contract, schedule_domain_contract, schedule_future_contract,event_retirement_contract,acquisition_timing_contract,schedule_geometry_contract
 from build_audio import schedule_end_link,channel_resource_link,native_event_fence_link
 from rx_event_evidence import linked_rx_events
 
@@ -20,6 +20,31 @@ def fixture():
 
 
 class UpdateAbi(unittest.TestCase):
+    @staticmethod
+    def geometry_fixture():
+        def rows(values):return '\n'.join(f'{a:x}: 00000013 {op} {arg}' for a,op,arg in values)
+        task=rows([(i*4,'jal','ra,100 <'+name+'>') for i,name in enumerate(
+            ('list_locate','es_check_param','es_update_elt_by_param','es_dur_compute'))])
+        update=rows([(a,op,arg) for a,op,arg in (
+            (0x139de0,'lw','a3,8(s1)'),(0x139de2,'lw','a5,8(s0)'),(0x139dea,'sw','a5,4(a3)'),
+            (0x139dec,'lw','a4,12(s0)'),(0x139dee,'sw','a4,8(a3)'),
+            (0x139df0,'lw','a5,16(s0)'),(0x139df2,'sw','a5,12(a3)'),
+            (0x139df4,'lw','a2,20(s0)'),(0x139df6,'sw','a2,16(a3)'))])
+        check=rows([(0x139cec,'lw','a5,12(a0)'),(0x139cf0,'lw','a0,16(a0)'),(0x139cf2,'snez','a0,a0')])
+        wrapper=rows([(0,'jal','ra,100 <evt_sched_update_task>'),(4,'li','a0,-1')])
+        return [task,update,check,wrapper]
+
+    def test_full_geometry_native_witness_is_separate_from_future_tuple(self):
+        self.assertTrue(all(schedule_geometry_contract(*self.geometry_fixture()).values()))
+
+    def test_geometry_field_call_or_data_substitution_rejected(self):
+        for index,before,after in ((0,'es_dur_compute','different'),(0,'es_check_param','different'),
+            (0,'jal ra,100 <es_dur_compute>','.word ra,100 <es_dur_compute>'),
+            (1,'a4,8(a3)','a4,4(a3)'),(1,'lw a5,16(s0)','.word a5,16(s0)'),
+            (2,'12(a0)','8(a0)'),(3,'a0,-1','a0,0')):
+            values=self.geometry_fixture();values[index]=values[index].replace(before,after)
+            with self.assertRaises(ValueError):schedule_geometry_contract(*values)
+
     def test_exact_pinned_witnesses(self):
         self.assertTrue(all(update_reference_contract(*fixture()).values()))
 

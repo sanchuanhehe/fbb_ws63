@@ -1,6 +1,16 @@
 #include "audio_iob_update.h"
 #include "audio_radio_time.h"
 
+audio_result audio_iob_update_phase_match(const uint8_t accepted[56],const audio_iob_wire *candidate)
+{
+    if(!accepted || !candidate)return AUDIO_E_ARGUMENT;
+    uint8_t encoded[56];size_t length=0;
+    if(audio_iob_wire_encode(AUDIO_IOB_ESTABLISH,candidate,encoded,sizeof(encoded),&length)!=AUDIO_OK || length!=56)
+        return AUDIO_E_DATA;
+    for(unsigned i=0;i<56;i++)if((i<2 || i>=6) && encoded[i]!=accepted[i])return AUDIO_E_UNSUPPORTED;
+    return AUDIO_OK;
+}
+
 audio_result audio_iob_update_prepare_at(const audio_iob_wire *old,uint64_t origin,uint64_t ordinal,
     uint16_t op,const audio_iob_wire *parameters,const audio_iob_wire *update,audio_iob_update_preparation *out)
 {

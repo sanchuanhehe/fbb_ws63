@@ -1820,3 +1820,12 @@ RX错误0。1210 TX仍UNCONFIRMED，两轮原总FAIL及七项False不改。9个�
 每源约3s，Host有限峰4004/8192B。详controller-worker-custody.md及108rawSHA
 索引。删除失败/旧代次/KDF/AES/Controller消息/未来来源/安全恢复/高目标/AUTO/
 普通SLE/第三方/长测仍未完成，goal ACTIVE；本轮已完成范围不再标为待执行。
+
+
+2026-11-16更新范围核对：171c4385正常0x25/0x26 MEDIA phase已实际两角色执行，
+原有限通过/质量FAIL仍有效；全参数及AUTO继续未完成。新red用实际service C证明
+不同槽形曾被0x23错误接受而安装器不支持；候选共享phase范围判据提前拒绝，并
+保留完整旧instant/cache身份、live parent/security/map/资源复核。生产不新增
+发送入口、不改PCM/时隙/cache/r1/credit。原厂完整立即geometry API静态入口已
+找到，安全生效/全部字段/重算开销未知，不作为已执行更新能力。模型、构建及
+后续硬件单列native-update-install.md；终端范围16b2与M0～M5保持ACTIVE。

@@ -1,6 +1,13 @@
 #ifndef AUDIO_IOB_UPDATE_H
 #define AUDIO_IOB_UPDATE_H
 #include "audio_iob_wire.h"
+/* Explicit scope of the CURRENT phase-only installer, not standard legality
+ * or final AUTO capability. accepted is the owner's immutable canonical56B
+ * ESTABLISH cache. Compare every encoded parameter except its32bit instant
+ * (bytes2..5 after set/group IDs). Tag/non-IND fields are not install fields.
+ * No mutation/publication/reservation; the caller MUST separately recheck
+ * current-cache identity, real timing, parent, security and resources. */
+audio_result audio_iob_update_phase_match(const uint8_t accepted[56],const audio_iob_wire *candidate);
 
 /* Standard7.3.2.41: instant is the LAST OLD group's start, not the new start.
  * Old slot4=125us only. Expanded ordinals belong to the exact native

@@ -9,6 +9,7 @@
 #include "ws63_schedule_trace.h"
 #endif
 #include "audio_ws63_profile.h"
+#include "audio_iob_update.h"
 #ifdef WS63_AUDIO_PCM_SECURE
 #include "ws63_parent_crypto.h"
 #endif
@@ -586,12 +587,19 @@ static __attribute__((noinline)) audio_result parameter_validate(void *user,cons
     if(!context(s) || s->closing || s->fault || s->native.state!=WS63_CHANNEL_LINK_READY ||
        s->parameters.epoch!=s->native.epoch)return AUDIO_E_STATE;
     /* A radio label cannot silently reconfigure PCM or change lane/security
-     * identities. Different legal geometry/PHY still uses the full adapter. */
+     * identities. The present native update installer is phase-only; reject
+     * a broader shape before accepting/publishing its label, not at0x26. */
     if(w->set_id!=old->set_id || w->group_id!=old->group_id || w->first_id!=old->first_id ||
        w->second_id!=old->second_id || w->receiver_order!=old->receiver_order ||
        w->first_sdu!=old->first_sdu || w->second_sdu!=old->second_sdu ||
        w->first_period_us!=old->first_period_us || w->second_period_us!=old->second_period_us)
         return AUDIO_E_UNSUPPORTED;
+    s->parameter_trial=*w;s->parameter_trial.slot=old->slot;
+    uint8_t accepted[56];size_t length=0;
+    if(audio_iob_wire_encode(AUDIO_IOB_ESTABLISH,old,accepted,sizeof(accepted),&length)!=AUDIO_OK || length!=56)
+        return AUDIO_E_DATA;
+    audio_result scope=audio_iob_update_phase_match(accepted,&s->parameter_trial);
+    if(scope!=AUDIO_OK)return scope;
     if(s->parent_update_pending)return AUDIO_E_BUSY;
     ws63_iob_sync_status sync;audio_result r=ws63_native_iob_sync_status(s->native.handle,s->generation,&sync);
     if(r!=AUDIO_OK)return r;
@@ -604,7 +612,6 @@ static __attribute__((noinline)) audio_result parameter_validate(void *user,cons
     if(p->reference.role!=s->role || s->native.plan.phase_us%125u)return AUDIO_E_STALE;
     /* Preview placement only: no scheduler, reservation, nonce or clock latch.
      * The future real UPDATE must compute its own last-old-group instant. */
-    s->parameter_trial=*w;s->parameter_trial.slot=old->slot;
     s->parameter_trial.instant=(p->reference.remote_tick+20u*p->reference.interval_ticks+
         s->native.plan.phase_us/125u)&AUDIO_RADIO_MASK;
 #ifdef WS63_AUDIO_PCM_SECURE
