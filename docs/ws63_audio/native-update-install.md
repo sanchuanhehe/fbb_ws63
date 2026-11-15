@@ -1719,3 +1719,56 @@ EMPTY102646B（可写102618B）、OPEN2848B；MEDIA185920B（可写185892B）、
 由提交后release-binding绑定。新候选尚未运行两板，下一固定EMPTY→MEDIA每种
 两角色各一次，前轮资源/首事件map/更新门禁不通过则停止后续设备操作，无选择性
 重试；MEDIA为既有隔离mono1440B/10ms，不能替代320B或高stereo5ms目标。
+
+### 94a7c932 固定四轮实板终态：专项通过，PCM质量未通过
+
+update-scope硬件计划在首轮前冻结：EMPTY G301/T305、EMPTY G305/T301、MEDIA
+G301/T305、MEDIA G305/T301，各一次，无额外重试。四轮均正常STOP/RELEASE并通过
+首事件/运行map、native事件/资源安全退休以及各自phase安装观察。每板两笔更新，
+共16条本地applied记录；EMPTY和MEDIA各8条，不把两端记录算成16次独立双端事务。
+MEDIA还通过现有逐帧core application-return见证、fresh parent/child及HCI事件/
+crypto message/epoch/task-heap/ECC的限定观察。不是完整安全、恢复或第三方互通。
+当前最终设备是G305/node1、T301/node2的94a7MEDIA固件，已正常释放，无活动实验。
+
+原四份control总FAIL不改，专项pass绝不等于PCM达标。MEDIA仍是既有隔离
+1440B/10ms加密单声道配置，不代替320B/10ms基线，也不是高stereo5ms目标。
+两轮合计：2410提交=2137原生安全退休UNCONFIRMED+265公开过期+8失败；不把
+归还credit当作空口ACK。2041正式内容正确回调=2041数字消费，bad/duplicate/ISR0。
+333补零、24原生错误分别保留，不能据总计将每次补零归为空口丢失，尚未逐帧关联。
+29/29 eligible STOP尾帧沿原绝对轴消费，expire/cancel0；RXPD2114 offered=freed，
+2103副本=retired，另11blocked，全部最终借用/队列/池/credit门禁安全。
+
+逐板（G/T为无线角色，不替换应用角色）：
+- G301：600提交，555有效消费/33补零；483UNCONFIRMED/115expired/2failed，raw RX错误10。
+- T305：602提交，471有效消费/124补零；597UNCONFIRMED/5expired，raw RX错误6。
+- G305：600提交，562有效消费/32补零；460UNCONFIRMED/136expired/4failed，raw RX错误5。
+- T301：608提交，453有效消费/144补零；597UNCONFIRMED/9expired/2failed，raw RX错误3。
+G角色公开过期115/136、T角色5/9是继续排查持续供给/控制停顿的角色相关线索，
+不是新predicate、无线错误或某块板的根因证明。与旧171不是单因素A/B；不能将
+差额自动归因本次修复，也不能用本专项通过掩盖显著的持续PCM质量问题。
+
+8段实际源first→last为2989927～3059640us，first→source_closed为
+3000102～3077219us；45s仅观察窗。有限Host栈峰4052/8192B，低于当前7KiB工程
+门槛，不是全异常/加密/ROM/IRQ峰值上界。没有LA或校准跨板E2E，本次正式回调
+内容与本地sink消费不能证明端到端30ms/100ms、99.9%或长期稳定性。
+
+原始固件/命令/精确SHA由软件index及release-binding绑定；四轮UART、选定启动、
+独立安装/map/事件/尾帧/安全观察和资源账封存：
+artifacts/ws63-audio/update-scope-hardware-20261116-r1/index.json（214项），
+SHA f8f05c046457326c680781e5058918fc90ae03d14b200078318582e6939c0b45。
+summary.json保留逐板/逐源/逐更新身份和时间，不仅汇总。归档器首轮混用相对和
+绝对路径导致索引前拒绝，原driver/失败日志保留；修复仅统一路径，同一summary
+逐字节一致后核验214SHA，未重复设备操作、未改UART或任何判据。
+
+只读复现（不烧录/复位；完整flash/nRESET命令已在各receipt/campaign保存）：
+ python3 tools/ws63_audio/empty_update_evidence.py artifacts/ws63-audio/control-update-scope-update-empty-g301-20261116-r1
+ python3 tools/ws63_audio/empty_update_evidence.py artifacts/ws63-audio/control-update-scope-update-empty-g305-20261116-r1
+ python3 tools/ws63_audio/media_update_evidence.py artifacts/ws63-audio/control-update-scope-media-g301-20261116-r1
+ python3 tools/ws63_audio/media_update_evidence.py artifacts/ws63-audio/control-update-scope-media-g305-20261116-r1
+ python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/update-scope-hardware-20261116-r1/index.json
+
+当前修复只关闭“支持范围错误接受”，不关闭完整geometry/PHY/period安装与AUTO。
+后续仍应复用原业务预算和native owner，补即时full API的安全生效事务及实际读回，
+同时独立追踪本轮G供给过期、UNKNOWN/补零/Host迟到；不改r1/cache/credit兜底。
+安全恢复producer fence、封装头生成/物理开销、单向服务、发现/绑定持久化、
+普通SLE完整回归/第三方、高目标和M5全部原门槛继续未完成，goal保持ACTIVE。

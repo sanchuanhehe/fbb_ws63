@@ -1829,3 +1829,11 @@ RX错误0。1210 TX仍UNCONFIRMED，两轮原总FAIL及七项False不改。9个�
 发送入口、不改PCM/时隙/cache/r1/credit。原厂完整立即geometry API静态入口已
 找到，安全生效/全部字段/重算开销未知，不作为已执行更新能力。模型、构建及
 后续硬件单列native-update-install.md；终端范围16b2与M0～M5保持ACTIVE。
+
+2026-11-16 94a7c932共享phase准入修复：789/790双池ASan+UBSan、1166工具及
+6SDK通过；四轮EMPTY/MEDIA交换角色正向安装/map/应用返回/退休观察已结束。
+2041正式=消费/bad/duplicate/ISR0、29尾帧排空；333补零、265公开TX过期、8失败、
+24native错误、所有原control FAIL仍保留。2137原生退休UNCONFIRMED不改名为ACK。
+软件6412SHA、硬件214SHA及原失败/命令/身份/实际源时长见native-update-install.md。
+只是错误接受修复，完整参数切换/AUTO、持续质量、校准E2E、安全恢复/高目标/
+普通SLE/第三方及M0～M5仍未完成；目前G305/T301正常释放，无活动实验。
