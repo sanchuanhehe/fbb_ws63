@@ -10,6 +10,7 @@
 #undef evt_task_gle_iob_prog_tx_node
 #include "ws63_pcm_layout.h"
 #include <stdarg.h>
+#include <stdlib.h>
 uint16_t g_em_gle_tx_buff_data_offset=512;
 static uint16_t original[2];
 static unsigned corruption;
@@ -37,6 +38,11 @@ void evt_task_gle_iob_prog_tx_node(void *e,void *p)
     unsigned n=u16((uint8_t *)p+4);uint16_t off=u16(buffers[n]+4);
     assert(!(off&3u) && off>=original[n] && off-original[n]<=3);
     fixture_program_node(e,p);p16(ws63_test_em+64+28*n+4,off);
+#ifdef WS63_TX_ENVELOPE_TEST
+    /* This host fixture models length explicitly; only native_tx_contract.py
+     * executes the original constructor. Never relabel this as native code. */
+    p16(ws63_test_em+64+28*n+24,(uint16_t)(u16(aux[n]+4)+(mic?4u:0u)));
+#endif
 }
 int osal_printk(const char *fmt,...)
 {
@@ -50,6 +56,7 @@ static void clean(void)
     ws63_native_tx_stats s;ws63_native_tx_stats_get(&s);
     assert(!s.reserved_txpd && !s.reserved_buffers);
 }
+#ifndef WS63_TX_ENVELOPE_TEST
 int main(void)
 {
     native_profile(1);mic=1;g_em_gle_tx_buff_data_size=330;
@@ -129,3 +136,26 @@ int main(void)
     assert(strstr(output,"offset=516 pd_offset=516"));
     puts("TX align4 ownership/rollback/capacity: models only, not RF or cipher proof");return 0;
 }
+#else
+uint16_t g_em_comm_sed_offset=1852; /* handle1 -> owned fixture SED2048 */
+int main(int argc,char **argv)
+{
+    assert(argc==2);unsigned mode=(unsigned)strtoul(argv[1],NULL,10);
+    native_profile(1);mic=1;g_em_gle_tx_buff_data_size=330;
+    assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
+    uint8_t data[320];memset(data,0x63,sizeof(data));
+    assert(ws63_native_tx_submit(1,11,1,data,320,10000)==AUDIO_OK);program();
+    p16(ws63_test_em+2048+22,mode==3?92:64);
+    ws63_native_tx_observe_installed(env,12,88,0); /* old generation cannot seal */
+    if(mode==1)returned(0,0);
+    if(mode==2)++buffers[0][4];
+    irq=1;ws63_native_tx_observe_installed(env,11,17,0);irq=0;
+    if(mode==2)--buffers[0][4];
+    if(mode!=1)returned(0,0);
+    ws63_native_tx_result r;assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK);
+    retired_close();clean();ws63_pcm_layout_report();
+    assert(strstr(output,mode==1?"installed=1 reason=1":mode==2?"installed=1 reason=2":"installed=1 reason=0"));
+    assert(strstr(output,"PCM_TX_ALIGN_SCOPE alignment=4"));
+    puts(output);return 0;
+}
+#endif

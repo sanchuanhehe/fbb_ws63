@@ -4781,3 +4781,13 @@ docs，不改生产封装/载荷/时序。下一组合执行实际adapter与固�
 不再把此组合项列为“仅桩函数”；保留其allocator/MIC/时钟/退休夹具边界。
 下一接续合法前置字节/完整PD及SED捕获和固定次数硬件对照，当前无新设备结果。
 不是漏头/RF根因已定位；有效业务PCM、align4/恢复和原全部M0～M5门槛保持。
+
+2026-11-16 接续36a568b6：参考3322/3372完整封装链纳入既有TX整改，不另起计划。
+固定镜像/主段及filler→长度+H→地址回退→PD>>2由原audit_radio_reference复核；
+H2/H5模式不猜。纯PCM/PD L+MIC/PHY模型+7各自含义与TX→RX责任表见
+tx-alignment-evidence.txt第三小里程碑，不因参考分析开放新模式或更改预算常量。
+新增默认OFF的首TX输入和post-original-START有界读回：同票据/owner、合法前缀、
+PD、SED布局（密钥/IV不读不打印）、原时间括号，退休后任务出口。保持旧layout
+与原总FAIL；缺失/错误链头的观测独立失败。先模型/SDK/静态预算并提交，再按
+固定次数同配置两角色硬件验证；头生成未知不长期阻塞独立STOP/安全/恢复/AUTO。
+不改载荷/cache/r1/2ms/credit/时隙，完整M0～M5与高stereo低时延目标继续ACTIVE。

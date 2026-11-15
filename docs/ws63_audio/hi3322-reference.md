@@ -1232,6 +1232,18 @@ M0～M5不缩减。证据hci-node-recycle-hardware-20261115-r1，不新增Hi3322
 | --- | --- | --- |
 | Hi3322 resource/result separation remains reference. WS63 ROM AES already allocates message before publishing; WS63 RAM hash original order can free a linked object on message allocation failure | AUTH-only ws63_native_crypto_publish.c preserves native80B/1B/tag/callback, obtains message before list publication; weak pinned alias covers both original callers | Minimal old-order red plus actual-source failure model548/549,1001 tool tests,3SDKs; default strict image equivalence. No native-binary/hardware OOM, cancel/engine/future fence, secure recovery or Hi3322 hardware claim |
 
+2026-11-16 同步封装参考接入（接续36a568b6，goal仍ACTIVE）：
+
+| 直接证据 / 未证明项 | WS63工程选择 | 实现及验收位置 |
+| --- | --- | --- |
+| 固定3322 `2f8226b9…`、3372 headset `79ff4ed4…` 镜像及完整主段重新匹配；filler/caller/PD范围内实际存在长度+H、目的P+offset-H、PD地址>>2 | 借鉴单一封装责任及完整长度/地址流程；不移植字段偏移/地址单位，不将H2/H5映射为周期/非周期 | 复用 `audit_radio_reference.py --schedule` 的固定身份/完整区间/指令锚点；原始结果 `envelope-radio-reference-20261116-r1/result.json` |
+| H5还操作其他字段；标准两字节头不含后续SDU编号/24bit时间偏移；尚未闭合参考库模式选择与标准版本 | 保留当前WS63 purePCM入口、align4及真实退休，不注入推测头/skip2；当前非周期/额外分片能力不得因静态编码存在而开放 | `tx-alignment-evidence.txt` 第三小里程碑维护TX→RX责任表、模型+7与native L+MIC的差异、既有planner/periodic/播放轴接入 |
+| 本机原厂prog_tx_node之后仍由START程序设置SED22，早期layout不是最终安装证据 | 仅新隔离诊断开关下有界保留首TX构造快照和post-original-START读回，同一owner/票据/几何；SED密钥/IV区域不读不打印 | `ws63_native_tx.c` / `ws63_native_iob_config.c` / `ws63_pcm_layout.c`；分析器独立检查数据完整性、PD长度、同布局载荷、SED22及缺证据，不能替代正式应用交付或RF成功 |
+
+本节不新增Hi3322/Hi3372硬件结果。WS63头的实际生成层、标准模式映射、完整
+airtime安装一致性、真正多片/非周期、AUTO与高格式/低时延及M0～M5未完成；
+原错误和安全恢复guard不变。软件构建与实板结果在原TX说明后续分账记录。
+
 2c2c86c3 WS63 publication repair hardware follow-up:3 attempts, one pre-auth
 parent failure with G retirementUNKNOWN, explicit physical-reset retry and two
 completed role trials.1204 formal/consume,21 tails and302 HCI node frees;

@@ -307,6 +307,125 @@ python3 -m unittest discover -s tools/ws63_audio -p 'test*.py'
 接续需有界P前字节及完整PD/SED/同次发送身份，再固定次数原/候选对照。现有
 两角色实板d986126eb、align4与全部原FAIL均保留，M0～M5仍ACTIVE。
 
+2026-11-16 第三小里程碑：发送封装的单一责任边界与实际安装观测
+================================================================
+接续36a568b68b57618a621fc0bdc1ce831daef5abd6，不另建发送入口或重做69场景。
+当前goal继续ACTIVE；本节不替代16b2c50d的高stereo双向加密/低时延/AUTO或
+M0～M5。头生成者尚未闭合时，先补能判别的边界，其他独立协议工作不长期等待。
+
+统一接口契约（标准、已见指令和未知项分列）
+----------------------------------------
+  边界                 当前事实/所有者                         能力/证据限制
+  应用→公开池          纯业务PCM，L=320；复制后归组件          不预填IOB/IB头；失败不接管
+  公开池→native TX     RAM固定池源；owned EM另复制L             36a拒绝一切EM源，保护与对齐无关
+  协商适配             QoS/wire adaptation=0；单播已连接IOB    周期适配；不是PHY frame枚举
+  原生装载             env351=1、new=1的正式基线；aux flags0   通用多SDU/多片/非周期不能据此开放
+  类型索引             标准§7.3.3.1按配置决定携带              当前软件没有写索引，实际生成层UNKNOWN
+  PDU/组身份           原厂update_dataid写PD2低5位，basecounter  39bit域+ordinal映射，不能当全局SDU号
+  分段/长度头          标准B0/1格式见前节；owned aux flags0    WS63 fill不写PCM前置头；实际生成层UNKNOWN
+  SDU编号/时间偏移     标准在两字节头之后的独立字段            本机由哪层编码/解析仍需观测，不臆造H
+  PD长度               原构造器aux4=L，MIC查询开启时+4          PD24低11位；不是完整PHY长度
+  完整PHY长度          当前周期模型PDU=L+7，再加实际MIC        +7是选定标准布局预算，非已观测7B内存头
+  CRC/编码/反馈        airtime oracle独立追加CRC、完整PHY编码  不写PCM CRC；反馈/间隔/重试归slot模型
+  EM/地址              CPU=0x49010000+EM字节偏移              本机PD4直接偏移；参考芯片>>2不可移植
+  前置/容量            原P=B+2；align4块内前移，扣delta        容量含MIC，退出恢复原P；不触前一块
+  RX→Host              get_rx_offset/length后复制，返回借用缓冲 不加skip2；未证明硬件在哪一步剥头
+  Host→周期交付        group/counter→fragment/SDU→绝对delivery  正式任务回调，原生入队不是成功交付
+  播放                 session/SDU绝对时间轴、期限、补零原因   不逐帧arrival+B；不同板时钟不直接相减
+
+当前标准模型支持的分片计算不等于当前硬件通路已经支持所有分片。正式配置
+准入仍复用audio_ws63_profile、audio_iob_plan/periodic_measure和native admission：
+不支持的适配、额外SDU/nonce/机会组合不因头字段可以编码而成为支持能力。
+真实收发包保留source_generation/ticket/native generation/counter；通过现有TX/RX
+ledger与周期身份关联。组内SDU字段不能直接替代跨组序号，换代/回绕/更新继续
+经过已有periodic identify/reassembly/epoch屏障，未完成的实际分片互通仍未完成。
+
+预算接入规则
+------------
+沿用audio_iob_airtime→slots/exchange→audio_iob_service/business→resource leases
+→ws63_radio_planner→正常协商/安装/读回的现有链，不另造时隙计算器。
+本轮不把PD324改成331，也不把+7改成参考库H=2或5。实际封装与预算的差额
+仍是待闭合边界，不能把提交长度/PD长度/PHY长度混成一个值。
+后续判明真实模式后，须在这条链的同一长度契约修正类型索引、链接态字段、
+分段头、SDU/时间信息、MIC、CRC及编码开销，并复核每片、双向反馈、重试、
+Host/clock/playout预算；不是机械按裸速率或L线性缩放。此前可执行准入和
+实际安装/自动更新的未完成边界不因本轮静态或组合成功而移除。
+320B/10ms/60ms对照保持；r1、本地2ms、credit、池、无线时隙和期望PCM均未改。
+
+参考芯片固定身份和完整调用契约
+------------------------------
+audit_radio_reference.py --schedule扩展原有提取，不新增重复逆向工具。
+Hi3322 signed SHA2f8226b9a9cc39e3282d312a9fc525f845b993c982e6e92cc507ad0f5b73b2da；
+段7 VMA[0x4a98,0x6bc00)，文件偏移0x34f8，完整匹配旧segment7.bin（7c0f2cec...）。
+Hi3372 headset signed SHA79ff4ed49216167ebc3ed79be738004da9b9b5824d6796fdb44f132a368bad36；
+段7 VMA[0x24000,0x7da10)，文件偏移0x7540，由当前11项段表load-0x9020d000换算，
+完整段SHA051fb2e8da115b0c7612423267a1ad656fdd770cdd68269c187dcccdb4938801。
+另外两个microphone镜像哈希c970f914.../588818a1...不能代替这个地址身份。
+
+  芯片    函数半开区间                     已核实的数据流
+  3322    filler[215da,216fa)               H来自byte0x79b60，分支比较2/5
+          caller[216fa,21826)               长度=(输入26-偏移34)+H→aux4；P+偏移-H
+          descriptor[22322,22430)           217d8调用filler；PD=(GLE+4+aux8-H)>>2
+  3372    filler[3ba78,3bb5c)               H来自byte0x10c01，分支比较2/5
+          helper[3bb5c,3bb70)               从aux flags抽取参数，非独立头模式证明
+          caller[3bb70,3bc80)               相应长度+H→aux4，P+偏移-H→填头目的
+          descriptor[3c3f8,3c4fc)           3bc3a调用filler；PD=(GLE+4+aux8-H)>>2
+
+提取保留完整filler/caller/descriptor区间、入口/返回和关键实指令见证；描述符
+函数另按实际MIC查询增加4。H=5分支还操作其他字段，不能仅见5就命名为
+2B长度头+3B时间偏移；H模式选择调用者、完整布局和版本语义未闭合。
+对WS63借鉴的是“输入→单一封装→长度→地址→PD→RX”的责任边界及完整预算，
+不是其偏移、枚举、位号或地址单位。没有把其他芯片的反汇编当本机RF验收。
+原始只读复核在envelope-reference-probe-20261116-r1，正式版本受控提取在
+envelope-radio-reference-20261116-r1；输入/输出SHA、工具身份和命令均在result.json。
+
+新诊断观测的实际接入
+------------------
+显式--pcm-tx-envelope，仅secure+layout+PCM且<=640B；默认、明文及1440B候选不启用。
+旧PCM_LAYOUT v1不改，新TX_ENVELOPE v1与manifest typed revision独立；两端必须
+相同版本。仍只选择每boot第一个成功装载的TX，不是全流捕获。后续票据不在
+采样集合，overflow=0表示无采样队列；首目标无效/缺后阶段不换一个成功票据。
+
+  owned copy/原厂prog_tx_node返回
+       ├─ 旧PCM_LAYOUT TX（完整L+最多8B，未改）
+       └─ TX_ENVELOPE输入快照：node8、块B/stride/P原与现/容量、合法prefix、
+          PD28、PCM首尾8+8、生成/底层接受/装载/复制括号、owner/ticket/counter
+  原厂START继续执行tx_prog_update_sed，才设置SED22 TX链头
+       └─ 现有START包装在original返回后，复核同owner/gen/INFLIGHT/几何
+          再复制PD28、prefix、首尾及SED196布局；SED22前后分别读取
+  native真实退休→Host take→安全停止/资源静止→既有任务报告入口打印
+
+不跟随PD地址读取；所有地址由owned allocator和固定表计算，范围、互不重叠、
+node type、容量及原P关系先校验。前缀从max(B,P-8)开始，绝不读前一块。
+IRQ阶段仅有界复制，后阶段约束同票据且原生资源仍被引用时才读；如果已退休、
+geometry变化或缺回调，保留reason1/2/3或缺证据，不改变协议结果、不强行读/free。
+没有格式化、堆分配或应用回调。TCXO记录复制括号，仍需实际评估诊断开销。
+
+SED并非全字段原样导出：已核实ROM setter138f5a写SED38..53密钥，138f1e写
+54..61 IV；捕获循环不读取[38,62)，对应24B写零并在scope明确声明redaction。
+其余偏移保持196B布局，不能将这24个零解释成实际安装值。不打印密钥的旧契约
+保留。SED22前/后相同只证明这次软件读回选择，非原子DMA快照或完整空口头。
+
+分析及验收
+----------
+pcm_session_evidence.native_tx_envelope_observation按typed revision核对全部分块、
+合法geometry、同PCM_LAYOUT owner/ticket/counter、PD地址和L+MIC、SED22、首尾
+与prefix一致性、redaction及时间括号。不会尝试把prefix的48 00或00 02解析为
+已经确认的同步头；header_owner_proven和full_acceptance始终false。
+完整但不一致、缺失/截断/重复/错地址/错长度/错代次/错误链头均单独失败。
+原正式回调/按时消费/STOP/UNKNOWN/资源退休/TX_UNCONFIRMED判据不变。
+实际ELF FUNC范围另核对START→原厂返回→owner读回的调用边界，支持编译器
+经过严格9指令识别的callee-saved-link outline，不按反汇编地址大小冒充执行顺序。
+未知outline/旁路必须失败；该选定局部分支见证仍非全程序CFG或WCET证明。
+
+复现：
+  python3 tools/ws63_audio/audit_radio_reference.py NEW --schedule
+  python3 tools/ws63_audio/build_audio.py NEW [原secure320完整参数] --pcm-tx-envelope
+  python3 tools/ws63_audio/test_host.py NEW --sanitize --temporary-build [--pool-1440]
+  python3 -m unittest discover -s tools/ws63_audio -p 'test*.py'
+  # 将同boot原始UART交给native_tx_envelope_observation(data,node,manifest_revision)，
+  # 与native_layout_observation及既有正式PCM分析并列；不得用本观察覆盖原FAIL。
+
 本次验证与归档
 --------------
 正式审计命令退出0；Python语法检查通过；传入缺少em_offset_calc的有效目标
@@ -315,3 +434,48 @@ python3 -m unittest discover -s tools/ws63_audio -p 'test*.py'
 artifacts/ws63-audio/tx-alignment-audit-evidence-20261103-r1（含提交后commit.json）。
 上述候选ELF SHA256：
 51cebf735e4650c30caa81b0ba9eaf65038221a3bc2c92a4c49a79872390f295
+
+2026-11-16 第三里程碑软件终态与预先固定的硬件判别
+--------------------------------------------------
+最终默认788/788、1440池789/789 ASan+UBSan（含新增19个观测用例），1154工具
+测试及6SDK构建通过：aligned secure320两个节点、plain320/timed1440各node1，
+另两个unaligned secure320隔离对照节点。19个C用例覆盖原/对齐合法起点、块/PD/
+SED交叠/界限、容量、错误type、丢阶段、同代次/错代次、已退休、元数据变化和
+错误SED链头；原厂构造器在这些Host模型中仍是桩，不与36a的真实69组合混称。
+最终八份实际C输出独立解析：正常两ABI各1通过，资源已退休/元数据变化缺证据
+各失败，完整但错误SED链头各失败；没有将错误夹具调成接受。
+已有QEMU69/69及3份原EM源破坏FAIL复用，不宣称新运行或实际cipher/ROM free。
+
+双secure320主SRAM输入113234B（可写113206B），可写增量432B；所选OPEN2864B
+不变。producer入口160B（前128），post observer48B，begin32B、installed16B，
+退休后report96B（前80）；不把这些自身帧相加当完整IRQ/Host峰值或最坏延迟。
+默认OFF的plain320/timed1440 bin及签名bin与36a版本相同，ELF字节不同照实保存。
+源码/构建/模型/原失败/静态预算/工具与完整SHA索引在envelope-software-20261116-r4。
+六构建编译到的core/platform/app/include C/H与当前提交逐项绑定；aligned四构建
+冻结后只改了未编入SDK的Host测试/CMake用例和离线分析工具，不伪报全部快照相同。
+
+中间失败保留：r1编译依赖过严、r2 GCC signed/unsigned比较、r3编译成功但审计
+错误按代码地址比较先后，拒绝GCC共享尾部outline。后者只增强严格9指令/局部
+屏障识别和旁路反例，不改媒体程序。独立解析先遇到CTest通过日志1024B截断，
+随后识别旧Host PD桩的长度0；扩大保存阈值到16384B，并仅在新测试桩显式模拟
+原已知L+MIC长度。两次独立FAIL保留。名为pool1440-r1的首次命令漏了pool参数，
+实际为640池，绝不按目录名计为大池；后续r2～r5命令/容量均显式保存。
+
+下一硬件矩阵在本软件提交/证据绑定后执行，预先固定4轮，不以重试挑成功：
+  1 A/unaligned，G301/T305
+  2 B/align4，G301/T305
+  3 A/unaligned，G305/T301
+  4 B/align4，G305/T301
+两种均同源码、secure/layout/envelope、320B/10ms、3秒配置源、45秒观察窗，
+仅诊断构建的align4开关不同；现有修复代码/恢复保护始终保留。实际源时长从
+SOURCE_RUN记录读，不将45秒写成连续PCM。每轮正常新鲜配对/一次鉴权；安全
+复用guard不解除。首轮以前一已退休回执为安全边界，后轮须前轮资源/父map安全；
+若边界不安全，停止后续自动操作，保留原FAIL/未知，不擅自强清资源。
+原PCM内容/长度、时隙、r1、2ms、缓存、credit不变；预期A可能重现错位，仍按
+原正式回调验收失败，不改oracle。B不因首快照一致就获得整体PCM通过。
+每轮保存候选ELF/BIN/SHA、实际OPEN/PD/SED、合法prefix、正式callback/consume/
+资源、原始UART和独立结果。prefix与对端同次RX须按既有owner/counter/周期身份
+关联；对不上就UNKNOWN，不能仅按相邻采样或看见48 00认定来源。只读原SED已
+屏蔽密钥/IV，布局孔洞明确标注，不将其零值当实测寄存器内容。
+该矩阵是有限封装/地址判别，不是>=99.9%、校准E2E、持续PCM、恢复、普通SLE、
+第三方、高格式/低时延/AUTO或M0～M5完成。原始298/300和其他故障均不被覆盖。

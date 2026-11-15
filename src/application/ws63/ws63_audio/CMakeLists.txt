@@ -1941,6 +1941,30 @@ if(AUDIO_SANITIZERS)
 endif()
 add_test(NAME native_tx_align4_experiment COMMAND test_native_tx_align)
 
+# Same real owner hooks, bounded first-TX diagnostic only; no device/MMIO.
+foreach(envelope_kind unit native)
+    set(target test_pcm_envelope_${envelope_kind})
+    if(envelope_kind STREQUAL "unit")
+        add_executable(${target} tests/test_pcm_envelope.c platform/ws63_pcm_layout.c)
+        set(envelope_cases 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14)
+    else()
+        add_executable(${target} tests/test_native_tx_align.c platform/ws63_native_tx.c platform/ws63_pcm_layout.c)
+        target_compile_definitions(${target} PRIVATE WS63_TX_ENVELOPE_TEST=1)
+        set(envelope_cases 0 1 2 3)
+    endif()
+    target_include_directories(${target} PRIVATE include core platform tests/native_stubs)
+    target_compile_definitions(${target} PRIVATE WS63_AUDIO_NATIVE_TEST=1 WS63_AUDIO_PCM_LAYOUT_CAPTURE=1
+        WS63_AUDIO_LLCP=1 WS63_AUDIO_PCM_TX_ENVELOPE=1 WS63_AUDIO_PCM_SECURE=1 WS63_AUDIO_PCM_TX_ALIGN4=1)
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+    if(AUDIO_SANITIZERS)
+        target_compile_options(${target} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(${target} PRIVATE -fsanitize=address,undefined)
+    endif()
+    foreach(envelope_case IN LISTS envelope_cases)
+        add_test(NAME pcm_envelope_${envelope_kind}_${envelope_case} COMMAND ${target} ${envelope_case})
+    endforeach()
+endforeach()
+
 # Same ownership/deadline models with the checked EM-copy candidate. The model
 # stub exercises failure/partial writes; actual ROM and EM require device tests.
 foreach(copy_mode ownership aligned)

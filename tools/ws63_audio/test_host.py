@@ -39,7 +39,8 @@ def main():
                '-DAUDIO_DAY_MODEL='+('ON' if a.day_model else 'OFF'),
                '-DAUDIO_POOL_1440='+('ON' if a.pool_1440 else 'OFF')],
               ['cmake','--build',str(build),'-j4'],
-              ['ctest','--test-dir',str(build),'--output-on-failure','--output-junit',str(out/'tests.xml')]]
+              ['ctest','--test-dir',str(build),'--output-on-failure','--test-output-size-passed','16384',
+               '--output-junit',str(out/'tests.xml')]]
     results=[]
     for i,cmd in enumerate(commands):
         proc=subprocess.run(cmd,env=env,capture_output=True,text=True)

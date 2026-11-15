@@ -31,6 +31,15 @@ _Static_assert(sizeof(void *)==4,"Pinned TX ABI requires RV32");
 #endif
 extern uint32_t g_em_size;
 extern uint16_t g_em_comm_txpd_desc_offset,g_em_gle_tx_buff_data_size;
+#ifdef WS63_AUDIO_PCM_TX_ENVELOPE
+#if !defined(WS63_AUDIO_PCM_SECURE) || !defined(WS63_AUDIO_PCM_LAYOUT_CAPTURE)
+#error TX envelope capture requires the secure native PCM layout entry
+#endif
+extern uint16_t g_em_comm_sed_offset;
+#ifndef WS63_AUDIO_PCM_TX_ALIGN4
+extern uint16_t g_em_gle_tx_buff_data_offset;
+#endif
+#endif
 #ifdef WS63_AUDIO_PCM_TX_ALIGN4
 #if !defined(WS63_AUDIO_PCM_SECURE) || !defined(WS63_AUDIO_PCM_LAYOUT_CAPTURE)
 #error TX alignment experiment requires secure layout capture
@@ -113,6 +122,57 @@ static int live(void)
     return path.active && evt_task_comm_env_get(path.handle)==path.env &&
         lm_comm_get_desc_env(path.handle)==path.lm && ws63_native_iob_tx_live(path.handle,path.generation);
 }
+#ifdef WS63_AUDIO_PCM_TX_ENVELOPE
+static uint16_t original_offset(const slot *s)
+{
+#ifdef WS63_AUDIO_PCM_TX_ALIGN4
+    return s->original_offset;
+#else
+    return s->offset;
+#endif
+}
+static void envelope_begin(slot *s,uint32_t pd)
+{
+    if(!ws63_pcm_envelope_wanted())return;
+    uint32_t block=(uint32_t)g_em_gle_tx_buff_data_offset+(uint32_t)s->buffer[6]*g_em_gle_tx_buff_data_size;
+    uint32_t sed=(uint32_t)g_em_comm_sed_offset+196u*path.handle;
+    ws63_pcm_envelope_meta m={.generation=path.generation,.source_generation=s->result.source_generation,
+        .ticket=s->result.ticket,.counter=s->result.wire_counter,.length=s->result.length,
+        .handle=path.handle,.index=s->index,.em_size=g_em_size,.block=(uint16_t)block,
+        .stride=g_em_gle_tx_buff_data_size,.original=original_offset(s),.offset=s->offset,
+        .capacity=s->capacity,.pd=(uint16_t)pd,.sed=(uint16_t)sed,.role=path.env[42],
+        .env264=path.env[264],.env265=path.env[265],.new_packets=path.new_packets,
+        .generated_us=s->result.generated_us,.accepted_us=s->result.accepted_us,
+        .programmed_us=s->result.programmed_us};
+    /* Narrowing failures become missing diagnostic evidence, never EM reads. */
+    if(block>UINT16_MAX || sed>UINT16_MAX || pd>UINT16_MAX)m.stride=0;
+    ws63_pcm_envelope_begin(&m,(const volatile uint8_t *)EM_BASE,s->buffer,uapi_tcxo_get_us());
+}
+void ws63_native_tx_observe_installed(void *env,uint32_t generation,uint16_t callback_event,int result)
+{
+    unsigned k=osal_irq_lock();uint32_t ticket=0;
+    if(!path.active || path.env!=env || path.generation!=generation || !live() ||
+       !ws63_pcm_envelope_pending(path.handle,generation,&ticket)) { osal_irq_restore(k);return; }
+    slot *s=NULL;
+    for(unsigned i=0;i<WS63_TX_CREDITS;i++)if(path.slots[i].result.ticket==ticket)s=&path.slots[i];
+    unsigned reason=0;
+    if(!s || s->state!=INFLIGHT)reason=1;
+    else if(!s->buffer)reason=2;
+    else {
+        uint32_t block=(uint32_t)g_em_gle_tx_buff_data_offset+(uint32_t)s->buffer[6]*g_em_gle_tx_buff_data_size;
+        uint32_t pd=(uint32_t)g_em_comm_txpd_desc_offset+28u*s->index;
+        uint32_t sed=(uint32_t)g_em_comm_sed_offset+196u*path.handle;
+        if(u16(s->buffer+4)!=s->offset || (s->buffer[7]&7u)!=1u ||
+           block+2u!=original_offset(s) || block>g_em_size || g_em_size-block<g_em_gle_tx_buff_data_size ||
+           pd>g_em_size || g_em_size-pd<28u || sed>g_em_size || g_em_size-sed<196u ||
+           !ws63_pcm_envelope_bounds(g_em_size,block,g_em_gle_tx_buff_data_size,original_offset(s),
+               s->offset,s->capacity,pd,sed))reason=2;
+    }
+    ws63_pcm_envelope_installed(reason,(const volatile uint8_t *)EM_BASE,callback_event,
+        u16(path.env+148),result,uapi_tcxo_get_us());
+    osal_irq_restore(k);
+}
+#endif
 static audio_result access(uint16_t h,uint32_t gen)
 {
     if(osal_in_interrupt() || (path.active && path.owner!=osal_get_current_tid())) return AUDIO_E_CONTEXT;
@@ -704,6 +764,9 @@ void evt_task_gle_iob_prog_hci_data(void *env)
             s->result.wire_counter=evt_task_gle_iob_get_base(path.handle,0)+s->result.wire_sequence;
             s->result.native_event=u16(path.env+148);
             s->result.programmed_us=uapi_tcxo_get_us();
+#ifdef WS63_AUDIO_PCM_TX_ENVELOPE
+            envelope_begin(s,(uint32_t)g_em_comm_txpd_desc_offset+28u*s->index);
+#endif
             ++programmed;
             if(s->result.wire_sequence!=ordinal || s->result.wire_counter!=expected_wire) {
                 ++path.stats.counter_faults;

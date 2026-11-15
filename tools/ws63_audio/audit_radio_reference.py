@@ -195,10 +195,12 @@ def schedule_reference(out):
             save(name.replace('/', '-'), read(DEFAULT_REFERENCE/name))
         images = (('hi3322', HS/'tools/pkg/bin/3322/bt_signed.bin', CONTROLLER_SHA, DEFAULT_TOOLS,
                    0x34f8, 0x4a98, 0x6bc00,
-                   ((0x4e2b0, 0x4e6f4), (0x4e6f4, 0x4e9c0))),
+                   ((0x4e2b0, 0x4e6f4), (0x4e6f4, 0x4e9c0),
+                    (0x215da,0x21826),(0x22322,0x22430))),
                   ('hi3372', HI3372_CONTROLLER, HI3372_CONTROLLER_PIN, HI3372_TOOLS,
                    0x7540, 0x24000, 0x7da10,
-                   ((0x52500, 0x528f0), (0x528f0, 0x52bc0))))
+                   ((0x52500, 0x528f0), (0x528f0, 0x52bc0),
+                    (0x3ba78,0x3bc80),(0x3c3f8,0x3c4fc))))
         report['images'] = {}
         for label, path, expected, tools, offset, start, end, spans in images:
             data = read(path)
@@ -228,11 +230,21 @@ def schedule_reference(out):
         anchors = {'hi3322': {0x4e324:'lh a0, 10(a0)',0x4e328:'slli a1, a0, 1',
             0x4e32c:'sh a1, 68(s2)',0x4e3ae:'c.push',0x4e3c0:'addi a0, a0, 125',
             0x4e3da:'addi a0, a0, 125',0x4e4bc:'jal ra, 0xc16b6',
-            0x4e4e6:'jal ra, 0x4e3ae',0x4e510:'jal zero, 0x4e4d2'},
+            0x4e4e6:'jal ra, 0x4e3ae',0x4e510:'jal zero, 0x4e4d2',
+            0x215da:'c.push',0x215ec:'beqi a4, 5',0x215f0:'bnei a4, 2',
+            0x216f8:'c.popret',0x216fa:'c.push',0x217bc:'add a3, a2, a4',
+            0x217c0:'sh a3, 4(s1)',0x217ce:'sub a0, a0, a4',
+            0x217d8:'jal ra, 0x215da',0x22322:'c.push',0x22372:'sub a1, a1, a5',
+            0x22374:'srli a1, a1, 2',0x22376:'sh a1, 4(s1)',0x2242e:'c.popret'},
             'hi3372':{0x52598:'lh a0, 10(s1)',0x525a8:'slli a2, a0, 1',
             0x525b8:'sh a2, 68(s0)',0x52602:'c.push',0x52612:'addi a0, a0, 125',
             0x5262c:'addi a0, a0, 125',0x526f6:'jal ra, 0xaede0',
-            0x52ab6:'lhu a2, 10(s5)',0x52aba:'slli a2, a2, 1',0x52abc:'sw a2, 72(a1)'}}
+            0x52ab6:'lhu a2, 10(s5)',0x52aba:'slli a2, a2, 1',0x52abc:'sw a2, 72(a1)',
+            0x3ba78:'c.push',0x3ba86:'beqi a1, 5',0x3ba8a:'bnei a1, 2',
+            0x3bb5a:'c.popret',0x3bb70:'c.push',0x3bc1e:'add a3, a2, a4',
+            0x3bc26:'sh a3, 4(s0)',0x3bc34:'sub a0, a0, a4',
+            0x3bc3a:'jal ra, 0x3ba78',0x3c3f8:'c.push',0x3c448:'sub a0, a0, a5',
+            0x3c44a:'srli a0, a0, 2',0x3c44c:'sh a0, 4(s0)',0x3c4fa:'c.popret'}}
         report['instruction_anchors']={}
         for label, expected in anchors.items():
             decoded={}
@@ -244,6 +256,13 @@ def schedule_reference(out):
                 if not decoded.get(a,'').startswith(instruction):
                     raise ValueError(f'{label} decoder/VMA anchor mismatch at {a:#x}: {decoded.get(a)}')
             report['instruction_anchors'][label]={hex(a):decoded[a] for a in expected}
+        report['sync_envelope_reference']=dict(version=1,
+            scope='Pinned instructions/parameter flow only, not WS63 ABI, wire-mode identification or RF proof',
+            hi3322=dict(header_function=[0x215da,0x216fa],caller=[0x216fa,0x21826],
+                descriptor_function=[0x22322,0x22430],configured_h_byte=0x79b60),
+            hi3372=dict(header_function=[0x3ba78,0x3bb5c],helper=[0x3bb5c,0x3bb70],
+                caller=[0x3bb70,0x3bc80],descriptor_function=[0x3c3f8,0x3c4fc],configured_h_byte=0x10c01),
+            h2_h5_mode_mapping_proven=False,hardware_validation=False,full_acceptance=False)
         save('static-tables.json',(json.dumps(schedule_tables(out),indent=2)+'\n').encode())
         save('hi3372-bt_rom.sym', read(HI/'build/config/target_config/socmn2/bt_rom.sym'))
         standards = ROOT.parent.parent/'opensparklink/sparklink-standards/10_接入层'

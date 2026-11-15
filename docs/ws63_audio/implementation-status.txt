@@ -1,3 +1,17 @@
+2026-11-16 同步封装责任链/实际安装观测软件接续（goal ACTIVE，scope16b2）
+接续36a568b6：原3322/3372完整段和filler/caller/PD指令已核实并接回原提取器，
+H2/H5模式仍UNKNOWN。新默认OFF首TX观测核对owned块/合法prefix/完整PD和原厂
+START之后的SED22及非秘密布局；不填猜测头、不skip2，不改PCM/缓存/r1/2ms/credit。
+788/789 ASan+UBSan模型、1154工具、6SDK通过；真实C模型输出独立接受正常项、
+拒绝旧代次/几何变化/错误SED链头。组合69/69复用36a原结果，不冒充新QEMU执行。
+secure320静态可写+432B，OPEN2864B不变；producer自身128→160B、观测48B、post
+复制16B，均非完整栈/时延界。默认plain320/timed1440应用及签名BIN相同、ELF不同。
+原依赖/符号比较/outline审计拒绝、CTest截断和PD长度桩缺项均保留。详
+ tx-alignment-evidence.txt及envelope-software-20261116-r4。本软件阶段尚未实板；
+下一固定四轮地址对照（两角色），正式回调/消费/资源与TX状态分别报告。实际头
+生成/模式、跨层PHY开销闭合、298/300/UNKNOWN/补零/安全恢复/高目标/AUTO/长测
+仍未完成；不解除一次auth门禁，不关闭goal。
+
 2026-11-16 IOB真实构造组合与EM提交源所有权（goal ACTIVE，scope16b2）
 真实C+原Controller四个构造入口最终QEMU69/69（不是手写PD桩）；原始重叠源
 在3配置接受并破坏内容的FAIL保留。复制前新增EM源拒绝，无发布/credit债务，

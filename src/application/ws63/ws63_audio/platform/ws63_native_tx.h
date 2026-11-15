@@ -11,6 +11,12 @@
  * Live native retirements currently report TX_UNCONFIRMED for every raw bit
  * combination; this backend does not advertise certified per-SDU TX outcomes. */
 #define WS63_TX_CREDITS 2u
+#ifdef WS63_AUDIO_PCM_TX_ENVELOPE
+/* Diagnostic only, called AFTER the original START programmer, while the exact
+ * native installation is still owned. Bounded first-TX copy; never schedules,
+ * frees, prints, follows a PD address, or changes a protocol result. */
+void ws63_native_tx_observe_installed(void *env,uint32_t generation,uint16_t callback_event,int native_result);
+#endif
 typedef struct {
     uint32_t generation,ticket;
     uint64_t packet_counter;

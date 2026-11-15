@@ -539,6 +539,10 @@ def campaign_profile(expected,peer_reset=False):
     if any(type(v) is not bool for v in fresh) or fresh[0]!=fresh[1] or (fresh[0] and not all(security)):
         raise ValueError('matching explicit secure fresh-pairing fixtures required')
     capture=[b.get('pcm_layout_capture_experiment',False) for b in expected.values()]
+    envelope=[b.get('pcm_tx_envelope_version',0) for b in expected.values()]
+    if (any(type(v) is not int or v not in (0,1) for v in envelope) or envelope[0]!=envelope[1] or
+        envelope[0] and not all(capture)):
+        raise ValueError('matching typed TX envelope revision requires paired layout captures')
     align=[b.get('pcm_tx_align4_experiment',False) for b in expected.values()]
     wrong=[b.get('pcm_wrong_key_role') for b in expected.values()]
     if any(v is not None and (type(v) is not int or v not in (0,1)) for v in wrong) or wrong[0]!=wrong[1] or (wrong[0] is not None and not all(align)):

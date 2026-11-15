@@ -8,6 +8,9 @@
 #include "soc_osal.h"
 #include "tcxo.h"
 #include <string.h>
+#ifdef WS63_AUDIO_PCM_TX_ENVELOPE
+#include "ws63_native_tx.h"
+#endif
 #ifdef WS63_AUDIO_PARENT_AUTH
 #include "ws63_parent_crypto.h"
 #endif
@@ -1115,6 +1118,12 @@ int evt_task_gle_iob_start_cbk(void *task,const void *event_info)
 #endif
     int result=native_evt_task_gle_iob_start_cbk(task,event_info);
 #ifdef WS63_AUDIO_LLCP
+#ifdef WS63_AUDIO_PCM_TX_ENVELOPE
+    k=osal_irq_lock();
+    if(b && owned(env)==b && event_info)
+        ws63_native_tx_observe_installed(env,b->config.generation,get16((const uint8_t *)event_info+8),result);
+    osal_irq_restore(k);
+#endif
     k=osal_irq_lock();
     if(b && owned(env)==b && b->config.phy_profile && !observe_phy(b)) {
         b->failed=1;b->map_status.fault=AUDIO_E_DATA;

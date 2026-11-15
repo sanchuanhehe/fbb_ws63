@@ -18,4 +18,29 @@ void ws63_pcm_layout_capture(unsigned kind,const ws63_pcm_layout_meta *,
  * No CRC/format interpretation in ISR; bytes after length are raw observations,
  * not known-valid PCM/MIC. There is deliberately no reset/rearm API. */
 void ws63_pcm_layout_report(void);
+#ifdef WS63_AUDIO_PCM_TX_ENVELOPE
+/* One first-TX record per boot. These are native input/installed snapshots,
+ * NOT decoded standard headers, an atomic hardware image, or an air result.
+ * Callers hold the exact TX resource owner across each bounded copy. */
+typedef struct {
+    uint64_t counter,generated_us,accepted_us,programmed_us;
+    uint32_t generation,source_generation,ticket,em_size;
+    uint16_t handle,index,block,stride,original,offset,capacity,pd,sed,length;
+    uint8_t role,env264,env265,new_packets;
+} ws63_pcm_envelope_meta;
+int ws63_pcm_envelope_wanted(void);
+/* Invalid geometry is retained as an observation fault, never a media fault.
+ * em is the validated whole Controller EM extent, node is owned RAM (8B).
+ * No address in a descriptor is followed. */
+void ws63_pcm_envelope_begin(const ws63_pcm_envelope_meta *,const volatile uint8_t *em,
+    const uint8_t *node,uint64_t now);
+int ws63_pcm_envelope_pending(uint16_t handle,uint32_t generation,uint32_t *ticket);
+int ws63_pcm_envelope_bounds(uint32_t em_size,uint32_t block,uint16_t stride,
+    uint16_t original,uint16_t offset,uint16_t capacity,uint32_t pd,uint32_t sed);
+/* terminal reason:0=copy after original START;1=owner no longer in flight;
+ *2=resource metadata changed. Missing/failed evidence never certifies framing.
+ * owner supplies the same validated whole EM; no pointer survives the call. */
+void ws63_pcm_envelope_installed(unsigned reason,const volatile uint8_t *em,
+    uint16_t callback_event,uint16_t env_event,int native_result,uint64_t begin);
+#endif
 #endif

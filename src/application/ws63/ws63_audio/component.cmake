@@ -489,6 +489,21 @@ if("$ENV{WS63_AUDIO_PCM_LAYOUT_CAPTURE}" STREQUAL "1")
     endforeach()
 endif()
 
+# Bounded post-program input/descriptor observation, never a framing change.
+if("$ENV{WS63_AUDIO_PCM_TX_ENVELOPE}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_PCM_LAYOUT_CAPTURE}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_SECURE}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_SESSION}" STREQUAL "1" OR
+       "$ENV{WS63_AUDIO_PCM_1440_SESSION}" STREQUAL "1")
+        message(FATAL_ERROR "TX envelope requires secure <=640B PCM layout session")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_TX_ENVELOPE=1)
+        endif()
+    endforeach()
+endif()
+
 # Explicit address-layout counterexample experiment, never default behavior.
 if("$ENV{WS63_AUDIO_PCM_TX_ALIGN4}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_PCM_LAYOUT_CAPTURE}" STREQUAL "1" OR NOT "$ENV{WS63_AUDIO_PCM_SECURE}" STREQUAL "1")

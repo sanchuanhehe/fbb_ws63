@@ -854,6 +854,120 @@ def native_layout_observation(data,node):
             'complete':valid,'records':records,'full_acceptance':False}
 
 
+def native_tx_envelope_observation(data,node,version):
+    """Native boundary evidence, never decodes prefix bytes as a wire header.
+
+    Reuses the untouched layout record for the SAME ticket/owner and PCM bytes.
+    Post-START is a bounded software readback, not an atomic DMA/air snapshot.
+    Missing/truncated/wrong-head evidence fails independently of formal PCM.
+    """
+    if type(version) is not int or version not in (0,1):raise ValueError('typed TX envelope revision required')
+    if type(node) is not int or node not in (1,2):raise ValueError('node must be1/2')
+    present=b'[AUDIOPCM] TX_ENVELOPE_' in data
+    result=dict(version=version,full_acceptance=False,header_owner_proven=False,
+        physical_fetch_mechanism_proven=False,scope='First owned TX input and post-original-START readback only; no air result')
+    if not version:return dict(result,evidence_complete=not present,observation_pass=not present)
+    def row(tag,fields):
+        fields=fields.split();prefix=b'[AUDIOPCM] TX_ENVELOPE_'+tag.encode()+b' '
+        matches=re.findall(rb'^'+re.escape(prefix)+b' '.join(f.encode()+rb'=(-?\d+)' for f in fields)+rb' irq=0\r?$',data,re.M)
+        if len(matches)!=data.count(prefix) or len(matches)!=1:return None
+        return dict(zip(fields,map(int,matches[0])))
+    scope=row('SCOPE','version capacity first_tx used valid installed reason overflow sed_redact_begin sed_redact_end')
+    owner=row('OWNER','generation source_generation ticket handle index counter length role env264 env265 new_packets')
+    memory=row('MEMORY','em_size block stride original offset capacity pd sed prefix')
+    timing=row('TIME','generated accepted programmed begin end installed_begin installed_end callback_event env_event native_result head_before head_after')
+    chunks=list(re.finditer(rb'^\[AUDIOPCM\] TX_ENVELOPE_DATA kind=(\d+) offset=(\d+) hex=((?:[0-9a-f]{2}){1,32}) irq=0\r?$',data,re.M))
+    complete=(scope==dict(version=1,capacity=1,first_tx=1,used=1,valid=1,installed=1,reason=0,overflow=0,sed_redact_begin=38,sed_redact_end=62) and
+        all(x is not None for x in (owner,memory,timing)) and len(chunks)==data.count(b'[AUDIOPCM] TX_ENVELOPE_DATA ') and
+        data.count(b'[AUDIOPCM] TX_ENVELOPE_')==4+len(chunks))
+    if not complete:return dict(result,evidence_complete=False,observation_pass=False,scope_record=scope,owner=owner,memory=memory,timing=timing)
+    lengths={0:8,1:memory['prefix'],2:28,3:16,4:memory['prefix'],5:28,6:16,7:196}
+    raw={};seen=[]
+    markers=[data.find(b'[AUDIOPCM] TX_ENVELOPE_'+tag+b' ') for tag in (b'SCOPE',b'OWNER',b'MEMORY',b'TIME')]
+    if markers!=sorted(markers) or any(c.start()<data.find(b'\n',markers[-1]) for c in chunks):complete=False
+    for kind,length in lengths.items():
+        cursor=0;parts=[]
+        if not 0<length<=196:complete=False
+        for c in chunks:
+            if int(c[1])!=kind:continue
+            payload=bytes.fromhex(c[3].decode());seen.append(kind)
+            if int(c[2])!=cursor or len(payload)!=min(32,length-cursor):complete=False
+            cursor+=len(payload);parts.append(payload)
+        if cursor!=length:complete=False
+        raw[kind]=b''.join(parts)
+    if any(int(c[1]) not in lengths for c in chunks) or seen!=[int(c[1]) for c in chunks]:complete=False
+    m=memory;o=owner;t=timing;checks={}
+    checks['geometry']=(0<m['em_size']<=65536 and m['stride']>=6 and
+        0<=m['block']<=m['em_size']-m['stride'] and m['original']==m['block']+2 and
+        0<=m['offset']-m['original']<=3 and m['capacity']==m['block']+m['stride']-m['offset'] and
+        1<=o['length']<=640 and o['length']+4<=m['capacity'] and m['prefix']==min(8,m['offset']-m['block']) and
+        0<=m['pd']<=m['em_size']-28 and 0<=m['sed']<=m['em_size']-196 and
+        all(a+n<=b or b+k<=a for a,n,b,k in ((m['pd'],28,m['sed'],196),
+            (m['pd'],28,m['block'],m['stride']),(m['sed'],196,m['block'],m['stride']))))
+    checks['owner']=(0<o['generation']<2**32 and 0<o['ticket']<2**32 and 0<=o['source_generation']<2**32 and
+        0<=o['counter']<2**39 and 0<=o['handle']<65536 and o['role'] in (0,1) and
+        o['env264']==o['env265']==0 and o['new_packets']==1)
+    checks['time_brackets']=(0<t['accepted']<=t['programmed']<=t['begin']<=t['end']<=t['installed_begin']<=t['installed_end'] and
+        (0<t['generated']<=t['accepted'] if o['source_generation'] else t['generated']==0) and
+        0<=t['callback_event']<65536 and 0<=t['env_event']<65536 and t['native_result']==0)
+    checks['same_installed_head']=(t['head_before']==t['head_after']==m['pd'])
+    layout=native_layout_observation(data,node);tx=[r for r in layout['records'] if r['kind']==0]
+    checks['same_layout_owner']=(layout['complete'] and len(tx)==1 and all(tx[0][key]==o[key] for key in
+        ('generation','ticket','handle','index','length','counter')) and tx[0]['offset']==m['offset'] and tx[0]['pd_offset']==m['offset'])
+    def word(p,off):return int.from_bytes(p[off:off+2],'little')
+    if complete:
+        checks['node_offset']=(word(raw[0],4)==m['offset'] and raw[0][7]&7==1)
+        checks['pd_payload_length']=(word(raw[2],4)==word(raw[5],4)==m['offset'] and
+            word(raw[2],24)&2047==word(raw[5],24)&2047==o['length']+4)
+        checks['sed_head']=(word(raw[7],22)==m['pd'])
+        checks['sed_redaction']=(raw[7][38:62]==bytes(24))
+        checks['unchanged_prefix']=(raw[1]==raw[4])
+        if checks['same_layout_owner']:
+            pcm=bytes.fromhex(tx[0]['bytes_hex'])[:o['length']];edge=min(8,len(pcm))
+            expected=pcm[:edge]+bytes(8-edge)+pcm[-edge:]+bytes(8-edge)
+            checks['same_payload_edges']=(raw[3]==raw[6]==expected)
+        else:checks['same_payload_edges']=False
+    return dict(result,evidence_complete=bool(complete),observation_pass=bool(complete and all(checks.values())),
+        checks=checks,scope_record=scope,owner=o,memory=m,timing=t,
+        captures={str(k):v.hex() for k,v in raw.items()},layout_complete=layout['complete'])
+
+
+def linked_tx_envelope(assembly,build):
+    """ELF-sized sites plus a bounded native-return barrier, not full CFG proof."""
+    from kernel_context_evidence import image_layout,selected_functions,_sites
+    from wake_budget_evidence import _reachable
+    layout=image_layout(build)
+    names=('evt_task_gle_iob_start_cbk','ws63_native_tx_observe_installed')
+    fs=selected_functions(layout,assembly,names)
+    start=fs[names[0]]['instructions'];observe=fs[names[1]]['instructions']
+    native=_sites(start,'native_evt_task_gle_iob_start_cbk')
+    readback=_sites(start,names[1])
+    logical=set(native);outlines=[];positions={a:i for i,(a,_,_) in enumerate(start)}
+    # GCC may move restore/native/lock into a shared, non-RA-link outline at
+    # the END of this same FUNC. Recognize only its exact nine instructions;
+    # its two external OSAL calls preserve the callee-saved link register.
+    # Arbitrary local thunks, stores, branches or indirect calls fail closed.
+    for at,op,arg in start:
+        if len(native)!=1:continue
+        m=re.fullmatch(r'(s(?:[0-9]|10|11)),([0-9a-f]+) <[^>]+>',arg)
+        if op!='jal' or not m or int(m[2],16) not in positions:continue
+        body=start[positions[int(m[2],16)]:positions[int(m[2],16)]+9]
+        expected=['mv','jal16','mv','mv','jal','mv','jal16','mv','jr']
+        if ([x[1] for x in body]!=expected or body[-1][2]!=m[1] or
+            not _sites(body,'__wrap_osal_irq_restore') or not _sites(body,'__wrap_osal_irq_lock') or
+            _sites(body,'native_evt_task_gle_iob_start_cbk')!=native or
+            any(x[2].split(',')[0] in ('sp','ra',m[1]) for x in body if x[1]=='mv')):continue
+        logical.discard(native[0]);logical.add(at);outlines.append(dict(call=at,entry=body[0][0],return_pc=body[-1][0],link=m[1]))
+    checks=dict(post_original_start=(len(native)==len(readback)==1 and bool(logical) and
+        _reachable(start,start[0][0],readback[0],set()) and
+        not _reachable(start,start[0][0],readback[0],logical)))
+    for name in ('ws63_pcm_envelope_pending','ws63_pcm_envelope_bounds','ws63_pcm_envelope_installed'):
+        checks['owner->'+name]=bool(_sites(observe,name))
+    if not all(checks.values()):raise ValueError('missing TX envelope call witness: '+repr(checks))
+    return dict(version=1,elf_sha256=layout['elf_sha256'],checks=checks,functions=fs,native_sites=sorted(logical),outlines=outlines,
+        scope='Actual ELF FUNC call sites plus selected local branch/native-return barrier and exact9-instruction outline; not whole-program CFG/atomic hardware/RF proof',full_acceptance=False)
+
+
 def linked_rx_status(assembly,build):
     """Selected exact call edges; not complete CFG/IRQ cost or RF semantics."""
     from kernel_context_evidence import image_layout,selected_functions,_sites

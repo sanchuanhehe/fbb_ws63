@@ -43,6 +43,10 @@ class RadioReferenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='ws63-schedule-test-') as tmp:
             out=Path(tmp)/'out';report=audit.schedule_reference(out)
             self.assertTrue(report['passed'],report['errors'])
+            self.assertFalse(report['sync_envelope_reference']['h2_h5_mode_mapping_proven'])
+            self.assertEqual(report['sync_envelope_reference']['hi3372']['configured_h_byte'],0x10c01)
+            for label,address in (('hi3322','0x217d8'),('hi3372','0x3bc3a')):
+                self.assertIn(address,report['instruction_anchors'][label])
             tables=json.loads((out/'static-tables.json').read_text())
             self.assertEqual([v['group_us'] for v in tables['groups'].values()],
                              [20000,20000,10000,5000,10000])

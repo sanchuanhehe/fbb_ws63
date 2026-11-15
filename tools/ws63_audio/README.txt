@@ -6084,3 +6084,37 @@ python3 tools/ws63_audio/task_heap_evidence.py CAPTURE
 Tests: test_host.py NEW --sanitize --temporary-build [--pool-1440];
   PYTHONPATH=tools/ws63_audio python3 -m unittest test_audit_service_abi test_task_heap_evidence
 Inputs, limits, failure records and commands: docs/ws63_audio/sle-host-crypto-reference.md.
+
+2026-11-16 First-TX envelope boundary (diagnostic, default OFF)
+----------------------------------------------------------
+build_audio.py --pcm-tx-envelope requires the existing secure <=640B PCM layout
+entry. It adds a single per-boot owned-input and post-original-START snapshot,
+not a new sender/header/queue. Build-only command; no device reset or flash.
+Keep the original secure320 command and append only this flag. Paired campaign
+manifest revisions must match. Legacy PCM_LAYOUT v1 and PCM acceptance remain
+unchanged. Output after retirement: TX_ENVELOPE_SCOPE/OWNER/MEMORY/TIME/DATA.
+SED offsets[38,62) are NOT read and are emitted as an explicitly marked zero
+hole (key/IV); all other bytes retain the196B layout. No secret-key logging.
+
+Offline checker (no probe/UART writes; reads raw saved UART and typed manifest):
+  PYTHONPATH=tools/ws63_audio python3 - <<'PYCODE'
+  import json
+  from pathlib import Path
+  from pcm_session_evidence import native_tx_envelope_observation
+  # Replace saved.uart.bin, node1/2, and revision with the recorded manifest.
+  print(json.dumps(native_tx_envelope_observation(Path('saved.uart.bin').read_bytes(),1,1),indent=2))
+  PYCODE
+Checks bounded geometry, SAME legacy-layout ticket/owner/counter, PCM edges,
+PD byte offset and L+MIC, installed SED22, immutable prefix, copy brackets and
+redaction. Missing/changed/malformed evidence fails; header_owner_proven and
+full_acceptance stay false. No prefix-as-header decoding and no PCM repair.
+The new SDK link audit uses actual ELF FUNC ranges and an exact9-instruction
+GCC native-return outline recognizer, rejecting a bypass or unknown outline.
+
+Reuse audit_radio_reference.py NEW --schedule for pinned3322/3372 signed-image
+and complete main-segment identity, filler/caller/descriptor spans and decoder
+anchors. Dependencies: existing local signed binaries, LLVM tools and retained
+reference artifacts (same as schedule audit). Output only a NEW artifacts dir.
+No device access/build/mutation of reference SDKs. H=2/5 mode mapping stays
+unproven. Details, budget/ownership contract and verification limits live in
+docs/ws63_audio/tx-alignment-evidence.txt; artifacts contain commands/hashes.

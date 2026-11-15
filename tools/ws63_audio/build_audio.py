@@ -969,6 +969,7 @@ def main():
     p.add_argument('--pcm-source-stall',action='store_true',help='with --pcm-pdu: skip source generation in one10ms interval; test-only')
     p.add_argument('--pcm-gpio-trace',action='store_true',help='explicit single3s baseline: sparse task GPIO08 generation/consume markers and fixed identity ledger')
     p.add_argument('--pcm-layout-capture',action='store_true',help='secure test only: one bounded raw TX/RX PCM buffer sample per boot, emitted after retirement')
+    p.add_argument('--pcm-tx-envelope',action='store_true',help='secure <=640B layout test: bounded first-TX owned block/PD and post-original-START SED; no header injection')
     p.add_argument('--pcm-tx-align4',action='store_true',help='secure layout experiment: align owned TX storage forward to4 bytes, restore allocator metadata after retirement')
     p.add_argument('--pcm-tx-checked-copy',action='store_true',help='isolated secure aligned1440B candidate: native checked EM copy, unchanged IRQ ownership/deadlines')
     p.add_argument('--pcm-service-timing',action='store_true',help='isolated conditional A8ms/R6ms complete-SDU group collection and task r1 delivery; no calibrated clock/AUTO claim')
@@ -1042,6 +1043,8 @@ def main():
     if a.pcm_psk4m and (not a.pcm_secure or not a.pcm_tx_align4):p.error('--pcm-psk4m requires secure aligned PCM comparison entry')
     if a.pcm_wrong_key_role is not None and not a.pcm_tx_align4:p.error('--pcm-wrong-key-role requires --pcm-tx-align4')
     if a.pcm_tx_align4 and not a.pcm_layout_capture:p.error('--pcm-tx-align4 requires --pcm-layout-capture')
+    if a.pcm_tx_envelope and (not a.pcm_layout_capture or not a.pcm_session or a.pcm_1440_session):
+        p.error('--pcm-tx-envelope requires secure <=640B PCM layout session;1440B capture is not implemented')
     if a.pcm_tx_checked_copy and not (a.pcm_session and a.pcm_secure and a.pcm_tx_align4 and a.pcm_1440_session):
         p.error('--pcm-tx-checked-copy requires explicit secure aligned1440B PCM session')
     if a.pcm_service_timing and (not a.pcm_tx_checked_copy or a.pcm_1440_event_margin!='first1' or
@@ -1209,6 +1212,7 @@ def main():
     env['WS63_AUDIO_PCM_1440_FIRST_MARGIN_TICKS']=str(a.pcm_1440_first_margin_ticks or 0)
     env['WS63_AUDIO_PCM_GPIO_TRACE']=str(int(a.pcm_gpio_trace))
     env['WS63_AUDIO_PCM_LAYOUT_CAPTURE']=str(int(a.pcm_layout_capture))
+    env['WS63_AUDIO_PCM_TX_ENVELOPE']=str(int(a.pcm_tx_envelope))
     env['WS63_AUDIO_PCM_TX_ALIGN4']=str(int(a.pcm_tx_align4))
     env['WS63_AUDIO_PCM_TX_CHECKED_COPY']=str(int(a.pcm_tx_checked_copy))
     env['WS63_AUDIO_PCM_SERVICE_TIMING']=str(int(a.pcm_service_timing))
@@ -1368,6 +1372,8 @@ def main():
         raise RuntimeError('GPIO trace marker/build selection mismatch')
     if (b'PCM_LAYOUT_SCOPE version=1' in raw.read_bytes())!=a.pcm_layout_capture:
         raise RuntimeError('linked PCM layout capture policy mismatch')
+    if (b'TX_ENVELOPE_SCOPE version=1' in raw.read_bytes())!=a.pcm_tx_envelope:
+        raise RuntimeError('linked PCM TX envelope capture policy mismatch')
     rx_status_image=rx_status_image_contract(raw.read_bytes(),pcm_session=a.pcm_session,service_channel=a.service_channel)
     if (b'HOST_HISTORY version=1 points=' in raw.read_bytes())!=a.pcm_host_history:
         raise RuntimeError('linked Host history declaration mismatch')
@@ -1706,6 +1712,9 @@ def main():
         (out/'connection-link-audit.json').write_text(json.dumps(audit_connection_link(nm,disassembly),indent=2)+'\n')
         (out/'hci-rx-link-audit.json').write_text(json.dumps(audit_hci_rx_link(nm,disassembly),indent=2)+'\n')
     if a.pcm_session and not a.peer_discovery:
+        if a.pcm_tx_envelope:
+            from pcm_session_evidence import linked_tx_envelope
+            (out/'tx-envelope-link-audit.json').write_text(json.dumps(linked_tx_envelope(disassembly,out),indent=2)+'\n')
         from relay_budget_evidence import linked_rx_notification
         from service_timing_evidence import linked_receive_admission
         (out/'receive-admission-link-audit.json').write_text(json.dumps(linked_receive_admission(disassembly,out,a.pcm_due_priority,revision=2,cold_control=a.pcm_cold_control),indent=2)+'\n')
@@ -1931,6 +1940,7 @@ def main():
         'pcm_native_radio_timing_observation':a.pcm_1440_session,
         'pcm_pool_capacity_bytes':1440 if a.pcm_1440_pool else 640,
         'pcm_layout_capture_experiment':a.pcm_layout_capture,
+        'pcm_tx_envelope_version':int(a.pcm_tx_envelope),
         'pcm_gpio_trace_experiment':a.pcm_gpio_trace,
         'pcm_tx_align4_experiment':a.pcm_tx_align4,
         'pcm_wrong_key_role':a.pcm_wrong_key_role,
