@@ -1223,3 +1223,7 @@ Controller/hash生产者fence。1202正式回调/消费、19尾帧排空；补�
 1459正常本机1200正式PCM回调/消费、20尾帧排空；3补零/2原生RX错误及原两轮总FAIL
 保留。实际源约3s，无校准E2E/交付率/长测/安全恢复声明；高stereo5ms/AUTO及原
 M0～M5不缩减。证据hci-node-recycle-hardware-20261115-r1，不新增Hi3322硬件结论。
+
+| 2026-11-15 reference → exact WS63 ABI | Choice / implementation | Validation boundary |
+| --- | --- | --- |
+| Hi3322 asynchronous completion/storage separation is reference only; WS63 ROM dispatch/table and native tag cancel now independently audited | audit_crypto_producers.py distinguishes RAM80B/ROM AES64B, owner notification vs self kick by destination/payload and task/message free order; reuse strict ELF reader | 998 tool tests and both saved1459 ELF initial tables; no live branch, cancel/engine/future fence, secure recovery or Hi3322 hardware claim. Details child-crypto-observation.txt |

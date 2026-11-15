@@ -5716,3 +5716,22 @@ NULL pointer alone is not quiet. This avoids claiming a recycled address as the
 old node and preserves unrelated frees. Immutable end-token checks remain;
 this is not an all-heap raw-pointer double-free detector. See the retained
 red/green recycle models and source-specific results in security-command-queue.
+
+Controller derivation/task/message ABI audit (read-only)
+------------------------------------------------------
+Python3 and the local SDK binutils; inputs are the pinned original Controller
+archive, saved ROM and an actual saved ELF. No flash/reset/device access:
+ python3 tools/ws63_audio/audit_crypto_producers.py NEW --rom artifacts/ws63-rom/20261027-222151/ws63_23121301_rom_0x00100000_0x4c000.bin --elf artifacts/ws63-audio/build-hci-node-recycle-secure320-node1-20261115-r1/ws63-audio.elf
+NEW must not exist under artifacts/ws63-audio. Output: two extracted members,
+six exact functions/relocations, eight bounded ROM functions/bytes, actual
+initial KDF table/symbols and result.json with commands/input/output SHA256.
+It fails on changed pinned inputs, missing instruction/layout or ambiguous/
+non-file-backed table. The saved table is not a live pointer/branch observation.
+No key or IV values are read.0xb004f owner notifications and self kicks are
+separate; zero counters/API return do not prove task/message/engine retirement.
+This tool does not authorize secure recovery. Existing hardware results and
+original FAILs remain independent. Tests (no devices):
+ PYTHONPATH=tools/ws63_audio python3 -m unittest test_crypto_producers test_firmware_equivalence
+Native archive tests use pinned SDK; ROM/table fixtures test the reader, while
+the CLI checks actual saved ROM/ELF. Full reproduction and remaining work:
+docs/ws63_audio/child-crypto-observation.txt and security-command-queue.txt.

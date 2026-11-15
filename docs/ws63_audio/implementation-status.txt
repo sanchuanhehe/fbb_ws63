@@ -1,3 +1,13 @@
+2026-11-15 Controller KDF/消息边界静态接续（goal ACTIVE）
+92e13两角色正常资源结果保留，当前无在途实验。新audit_crypto_producers复核原库、
+ROM及1459双节点ELF：算法1派生表指向AES64B；RAM hash另为80B。原厂已有按完整
+服务tag取消两条派生队列的入口；callback后还有owner通知、task free和原生消息
+退休，不能以pending0或取消API接受放行安全重连。两类0xb004f按destination/payload
+区分，详child-crypto-observation.txt。998工具测试通过，未改C/重建/操作硬件；
+当前active分支、并发取消/旧代次及future producer仍未知，secure recovery禁止。
+下一优先修复RAM消息分配失败时“先入队再free”的发布顺序，并继续两分支所有权；
+不调用全局clear、不仅凭callback宣布退休。scope16b2/高目标/未修订M0～M5不变。
+
 2026-11-15 1459地址移交修复实板接续（goal ACTIVE，scope16b2不变）
 范围契约16b2c50d已落地，不重建goal或重复D0/D1/STOP已做验证。1459c813正常新鲜
 配对/加密配置320B两角色专项均安全退休：302选定原生node真实free返回，pending/

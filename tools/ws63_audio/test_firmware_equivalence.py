@@ -3,7 +3,7 @@ import tempfile
 from pathlib import Path
 import unittest
 
-from firmware_equivalence import compare,elf_image,FILES
+from firmware_equivalence import compare,elf_image,allocated_bytes,FILES
 
 
 def image(*,bss=32,entry=0x1000,debug=b'old',text=b'code',load_memory=64):
@@ -21,6 +21,16 @@ def image(*,bss=32,entry=0x1000,debug=b'old',text=b'code',load_memory=64):
 
 
 class Equivalence(unittest.TestCase):
+    def test_allocated_bytes_ignore_debug_and_reject_bss_or_ambiguous_ranges(self):
+        self.assertEqual(allocated_bytes(image(),0x1000,4),b'code')
+        for address,size in ((0xa00000,4),(0x1001,4),(-1,1),(0x1000,0),
+                             (0x1000,True),(2**32-1,2)):
+            with self.subTest(address=address,size=size),self.assertRaises(ValueError):
+                allocated_bytes(image(),address,size)
+        raw=bytearray(image())
+        struct.pack_into('<10I',raw,256+3*40,12,1,2,0x1000,160,4,0,0,1,0)
+        with self.assertRaises(ValueError):allocated_bytes(bytes(raw),0x1000,4)
+
     def test_debug_only_difference_is_not_a_runtime_difference(self):
         self.assertEqual(elf_image(image()),elf_image(image(debug=b'new debug')))
 

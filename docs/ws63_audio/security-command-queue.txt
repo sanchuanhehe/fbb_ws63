@@ -864,3 +864,15 @@ hci-node-recycle-software；872的8SDK不能充作1459的高配置/fragment重�
 全局encrypt_clear_sm3_tasks来清单个父连接，不凭Host pending0解除安全复用限制。
 单对单无压缩范围16b2不变，高stereo5ms/双向加密/低时延/AUTO、发现历史/单向、
 全安全/恢复/普通SLE/第三方及1h/24h、1000启停/100恢复/1000切换仍未完成。
+
+2026-11-15 Controller boundary correction (static, no firmware changes)
+-------------------------------------------------------------------
+New scoped audit and exact table/ROM evidence are in child-crypto-observation.txt.
+ROM KDF dispatch index1 initially targets AES64B, not RAM80B; final child cipher
+algorithm does not identify the active KDF path. Native service deletion already
+calls tag-scoped cancel; do not invent a global clear substitute.0xb004f owner
+notification and crypto self kick have different destinations and payloads.
+Callback, task free and notification-handler return are separate debts.998 tool
+checks pass; no new Host-C model, SDK, reset or hardware acceptance. Next repair
+RAM publication-before-message-allocation failure and retain both-branch/old-tag/
+future producer audit. Secure recovery restriction and original FAILs remain.

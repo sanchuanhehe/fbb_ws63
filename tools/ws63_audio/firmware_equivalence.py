@@ -52,6 +52,27 @@ def elf_image(data):
                 sections=sections,loads=loads)
 
 
+def allocated_bytes(data,address,size):
+    """One uniquely file-backed RV32 allocated range, never debug/NOBITS data.
+
+    This describes the saved ELF, not the device's current writable contents.
+    Reuse the strict image validator before examining section file offsets.
+    """
+    elf_image(data)
+    if (type(address) is not int or type(size) is not int or address<0 or
+            size<=0 or address+size>2**32):
+        raise ValueError('invalid allocated ELF range')
+    shoff=struct.unpack_from('<I',data,32)[0]
+    stride,count=struct.unpack_from('<HH',data,46)
+    found=[]
+    for i in range(count):
+        _,kind,flags,start,offset,length,*_=struct.unpack_from('<10I',data,shoff+i*stride)
+        if kind==1 and flags&2 and start<=address and address+size<=start+length:
+            found.append(_slice(data,offset+address-start,size))
+    if len(found)!=1:raise ValueError('allocated range not uniquely file-backed')
+    return found[0]
+
+
 def compare(before,after):
     before,after=Path(before),Path(after);checks={};inputs={}
     for name in (*FILES,'ws63-audio.elf'):

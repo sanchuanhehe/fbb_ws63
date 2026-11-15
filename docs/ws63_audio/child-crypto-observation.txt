@@ -275,3 +275,68 @@ recovery dependencies, with no secure reuse gate removed.
 Reproduce:python3 tools/ws63_audio/audit_iob_abi.py NEW --rom
 artifacts/ws63-rom/20261027-222151/ws63_23121301_rom_0x00100000_0x4c000.bin
 and python3 tools/ws63_audio/audit_service_abi.py NEW --security.
+
+2026-11-15 exact Controller derivation dispatch and message destinations
+---------------------------------------------------------------------
+Source base92e13a56; no component C, wire, firmware build or device operation
+changed. Reuse the pinned Controller/ROM and actual1459 secure320 ELF pair.
+Formal read-only audit_crypto_producers.py now extracts only two archive
+members/six functions and eight exact ROM function ranges. It checks9 archive
+and9 ROM witnesses and reads the unique allocated initial KDF table bytes
+from each ELF (never debug data or disassembled table bytes).
+
+New direct evidence:
+- ROM138d32 indexes g_encrypt_key_deriv_tab1802e8 at24B stride, submit+8.
+  Both saved ELF tables have index0 g_sm3_queue/set_sm3/start/execute/done;
+  index1 g_aes_queue/encrypt_set_aes_task1387d0/start138848, execute/done0.
+  This is INITIAL SAVED-ELF data, not actual runtime branch/table readback.
+  lm_gle_acb_set_sk_hash_task tests inputa1 and context byte2 to choose RAM
+  hash or ROM dispatch; final CCMCTR algorithm1 cannot select which was used.
+- lm_gle_del_enc_change_srv_fsm_act reads message+4, calls native ROM
+  encrypt_cancel_key_deriv_algo_tasks138d8c. ROM iterates two queue pointers,
+  compares task+52 with supplied full tag and frees matches, requeues others.
+  A tag-scoped native cancel DOES exist; absence of a completed cancel/engine/
+  callback/message fence is distinct from absence of an API. Do not replace
+  it with global encrypt_clear_sm3_tasks or treat API return as full recovery.
+- RAM encrypt_set_hash_task allocates80B, publishes to list, then allocates
+ 1B message. Its visible allocation-failure branch frees the task after it
+  was linked; no in-function unlink is visible. Static risk retained; no
+  real OOM/heap corruption reproduced. ROM AES allocates64B, checks the1B
+  message allocation BEFORE queue publication. This is a useful native
+  publication-order reference, not proof of unrelated ROM error-path safety.
+- SM3 done callback+54 precedes owner notification+64, queue pop+78 and native
+  dts_free+84. ROM AES13878e similarly calls back, then sends owner notification
+ 13879e, pops/frees1387a4/a8; separately posts a1B self kick at1387ca.
+- fsm_send_msg_without_log records source at message+8,destination+12,event+4;
+  fsm_common_msg_process finds the destination from+12 and only frees its
+  message after the handler returns on the normal release path. SM3/AES
+  owner notification0xb004f goes FROM39ffff TO task+52 tag (normally50xxxx).
+  SM3 execute/self kick0xb004f goes TO39ffff with payload byte0; AES self
+  kick goes TO39ffff with byte1. Same opcode is NOT same owner/payload. The
+ 20B basic notification has no algorithm byte, so must not be interpreted
+  as the21B crypto self message. No whole-FSM CFG/free-on-all-results proof.
+
+WS63 choices/next implementation:
+Keep one-attempt parent authentication and secure+recovery restriction. Track
+future resource work by immutable submission/parent generation, plus callback,
+actual native task retirement and addressed native message lifetime; original
+callback/tag ABI must remain for owner notification. Source-level RAM enqueue
+order needs a failure model before repair. Live branch, table rewrites, engine
+work during cancel, post-callback message retirement, old service/tag reuse and
+future-producer closure remain open. Host node302 and no pending counters do
+not prove these separate Controller boundaries. No key/IV/payload dump added.
+
+Evidence/validation:
+ artifacts/ws63-audio/abi-controller-crypto-node{1,2}-20261115-r2/result.json
+ stores exact commands, hashes, object relocations, ROM bytes and table bytes;
+ source firmware1459, not a new candidate or new hardware test.
+ crypto-producer-tests-20261115-r2.log:19 targeted tests; all-tools-r1:998 PASS.
+ Initial r1 includes one audit omission (missing1B allocation literal witness)
+ and one synthetic ELF fixture overwritten by its own debug bytes; both FAIL
+ records retained. Fix validates literal and corrects ONLY that synthetic
+ fixture. Actual ELF pair passes the final audit, no original data modified.
+ No Host-C model/SDK rebuild was required or newly claimed for Python-only
+ work. The prior547/548/2SDK and hardware1200/302 remain1459 evidence.
+ Source/tests/README/docs are committed, raw outputs stay ignored artifacts;
+ controller-crypto-software-20261115-r1 index and release-binding bind this
+ audit milestone. Full M0-M5/scope16b2/high-stereo5ms/AUTO remain incomplete.
