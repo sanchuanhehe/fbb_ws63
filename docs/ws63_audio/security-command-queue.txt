@@ -986,3 +986,8 @@ DTS前缀、转发保留、真实内核free结果及token，不能用callback返
 2026-11-15 消息层接续：见controller-message-custody.md。AES/RAM任务完成之后的
 owner/self消息现在按原生派发及真实内核free对账；并非future producer或旧代次屏障。
 673/674模型、1074工具、3SDK及静态见证通过，当前新候选尚未实板；原FAIL和goal未完成。
+
+2026-11-15 0bec0eac两角色实板：28条原生crypto消息实际内核free，四端pending/fault0；
+AES/RAM/worker各4真实正常生命周期，非future/旧代次或安全恢复。1186正式=消费、19尾帧
+全DRAIN；15补零/14native错/4拒绝、原总FAIL和TX1207全UNCONFIRMED保留。约3s源、
+45s仅观察窗。详controller-message-custody.md及crypto-messages-hardware-20261115-r1。

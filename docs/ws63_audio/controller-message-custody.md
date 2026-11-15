@@ -64,7 +64,7 @@ LiteOS bestfit los_memory.c pin `3b258b0be66244954f3f6f2a774677fa61db966f68c0d38
 - r1候选SDK因报告被编译器拆分为part.9而审计拒绝；固定报告noinline/noclone后正常。
   r1/r2/r3候选、旧工具负例及旧失败不删除；r3→r4为收紧后端传参静态见证的最终构建。
 
-当前软件候选尚未实板。6056的四端正常AES64各1次、正式1181=消费、18尾帧全DRAIN，以及
+软件提交时尚未实板，后续实测见下节。6056的四端正常AES64各1次、正式1181=消费、18尾帧全DRAIN，以及
 19补零/15native错/4拒绝、两轮原总FAIL、TX1206全UNCONFIRMED仍属于旧固件，不能移作本候选结果。
 
 ## 证据、重现及下一安全边界
@@ -87,3 +87,61 @@ NOT_EXERCISED，不能当通用消息隔离通过。之后继续未来producer�
 不以本安全支线长期替代既定数字协议/STOP/补零/发现/历史/单向/实际更新与AUTO、安全负面、
 普通SLE/第三方/长测。高48k24stereo双向加密、5ms/1440B、校准数字E2E≤30ms及全部未修订
 M0～M5仍未完成；320B只是回归，TX安全退休不等于ACK/对端交付，UNKNOWN不命名为空口丢失。
+
+
+## 0bec0eac 两角色实板接续（完整goal仍未完成）
+
+源码/观察器均 `0bec0eac34cfd4f754db578226eddc4c8dee1a2c`；同一r4候选依次
+G301/T305、G305/T301，各新鲜烧录/nRESET和正常配对，45s为**观察窗**，不是持续PCM时长。
+未改PCM/缓存/r1/2ms/credit/无线参数、未移除secure recovery或单次鉴权保护。
+原总判据两轮均FAIL，七项False全部保存，没有通过改验收器追认PCM全通过。
+
+| 角色／板 | 实际消息enrolled=framework_free=内核freed | 正式RX=消费 | 补零 | native RX错误 | 提交拒绝 | STOP尾帧排空 |
+|---|---:|---:|---:|---:|---:|---:|
+| G301 | 7 | 290 | 9 | 8 | 0 | 4 |
+| T305 | 7 | 294 | 6 | 6 | 4 | 4 |
+| G305 | 7 | 302 | 0 | 0 | 0 | 7 |
+| T301 | 7 | 300 | 0 | 0 | 0 | 4 |
+
+- **28条真实非空原生crypto消息**，四端各owner6/high1，handler均正常框架free，
+  pending/dispatching/freeing/free_failed/rejected/fault、末次queue/selected和last_free均0。
+  4333次有界扫描未发生scan_incomplete。此为boot累计、按源/目的服务筛选的消息，
+  没有逐opcode/父代次记录，不称每种owner/self/DM路径全部覆盖。
+- 转发、返回1/2保留、自free、异常、满表、实际内核free失败、mode变化、取消/并发/旧代次
+  **本轮均未实板覆盖**；这些仅有模型/静态证据。相应retained/redispatched/exceptions为0，
+  不把0写成这些分支已硬件通过。future producer/engine/所有消息与旧代次屏障仍未闭合。
+- RAM80/AES64/OS worker各4次正常真实生命周期，均pending/fault0；原生HCI节点302实际
+  free返回，信封302执行/退休。AES4333快照仍全空、max0，但AES任务票据记录实际4次IRQ/
+  callback/free：空轮询不是没有AES，也不是引擎时长证明。
+- **1186正式应用回调=1186实际数字消费**，内容错误/重复/ISR应用回调0；19个已交付尾帧
+  全DRAIN，尾帧cancel_before/cancel_after/expired0。不是取消尾帧伪报消费，也不覆盖远端
+  STOP/慢sink/超时等全部启停边界。
+- **15补零、14原生错误、4提交拒绝**保留；计数不能逐帧归因，UNKNOWN不命名空口丢失，
+  未核实的原生错误位不命名CRC/MIC/flush。首组失败更多、第二组无补零的有限顺序短测，
+  不足以判断板号/角色、环境或本次消息插桩为因果。无交替AB根因结论。
+- TX1207全部安全退休、全部 **UNCONFIRMED**；native FREE2、q/inflight/done0，公开池/borrow0、
+  credit2，最终native/TXPD/buffer/associated归零。安全退休和归还额度不等于空口ACK或对端交付。
+- RX offered=freed1194，copied=copy_retired1190、paused blocked4；service1190=stopped4+
+  pushed1186。TX减native入队13仅为计数差，不写成13个空口丢包或补零逐次结案。
+- 实际源first→last/first→closed：G3012989680/2999839µs、T3053040002/3058280µs、
+  G3052989589/2999620µs、T3013049910/3068368µs；每端约3s，不能拿45s窗口计算持续运行。
+  有限Host水位3432/8192、overflow0，不是Controller/IRQ/全安全路径最坏栈上界。
+  校准E2E/外部LA未执行、verified0，不报告30ms/99.9%/长测通过。
+
+最终sign SHA-256：node1 `1fb984bd8ccb970cda44fb013a69d420f381fb79d212700d9684bd5fac845a15`；
+node2 `a82bf053b7160e25578514b3da29051c13b38d378fbb71fd6eafe1fa75a30142`。
+
+`control-crypto-messages-pcm-g{301,305}-20261115-r1/` 保留原UART/总FAIL/七False、每端
+正式回调/资源/map/STOP和原生消息独立结果；`crypto-messages-hardware-20261115-r1/summary.json`
+保存全部端点、源时长与未完成边界。硬件index114项，SHA-256
+`0db1a9da968c5630e972c26b7f91aee99fb622ef454f94a3d970b11c3b187133`；额外附录单独index，
+含复现driver、源码/固件绑定和独立复核命令。不覆盖软件10374SHA或旧失败。
+附录14项index SHA-256 `2d67f1e58fffe5a106280f308d8dc53fd8dbeb80f0148470109232026462f412`。
+附录前两次只读自检因文本scope/旧字段名及累计term_queued误作当前队列而拒绝；按源码
+区分实际queued0与历史terminate计数后，另要求正常(term_queued,term_ack,term_rx)为
+(0,0,1)/(1,1,0)、term_failed0。保留两次脚本/原因，不改原总判定或设备状态。
+
+下一步只将“普通非空消息正常释放”记为有限实测进展，继续未来来源关闭及旧代次隔离，再
+进行安全软件恢复；不将物理复位当软件恢复，不提前解除guard。STOP/补零逐帧、发现/历史/
+单向、真实0x25/0x26更新与AUTO、高stereo双向加密5ms/30ms、安全负面、普通SLE、第三方、
+1h/24h、1000启停/100恢复和全部未修订M0～M5继续未完成。scope16b2只调整产品业务范围。

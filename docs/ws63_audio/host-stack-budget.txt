@@ -2106,3 +2106,7 @@ writable input +498B, excludes alignment/kernel/vendor/heap/stacks/EM. Selected 
 2864, parent_auth_retired112 unchanged; native dispatcher/enroll/deliver/free/gate
 entry32 each, retire0; NOT sum/peak/ROM/IRQ bound. Model673/674, tools1074,3SDK;
 no new hardware yet. Exact audit and failure corrections:controller-message-custody.md.
+
+0bec0eac HIL addition: both physical role mappings finite Host high3432/8192,
+overflow0, source about3s each,45s only capture. Does NOT bound native Controller,
+IRQ, kernel, encryption/error paths. No calibrated latency/full acceptance claim.

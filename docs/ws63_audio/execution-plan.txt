@@ -1,3 +1,14 @@
+2026-11-15 0bec0eac消息实际释放实板接续（goal ACTIVE，scope16b2）
+同一r4候选正常320B两角色完成：四端原生crypto消息各7条，共28 enrolled/framework
+free/真实内核free，pending/fault0；RAM/AES/worker各4次、HCI原生节点302退休。
+保留/转发/异常/取消/内核错误和future/旧代次仍未硬件证明，secure recovery继续禁止。
+1186正式=消费、19尾帧全DRAIN；15补零/14native错/4拒绝、TX1207全UNCONFIRMED和两轮
+原总FAIL保留，未逐帧归因。池/borrow0、credit2、native FREE2/TXPD/buffer0，约3s源/
+45s观察窗；有限Host3432/8192无溢出，无校准E2E/99.9%/长测。详controller-message-
+custody.md及crypto-messages-hardware-20261115-r1的114SHA与独立附录，软件673/674/
+1074/3SDK分账。下一future/代次屏障，不以支线代替STOP/补零/发现历史/单向/真实无线
+更新AUTO/高stereo5ms30ms/完整安全/恢复/普通SLE/第三方/长测及未修订M0～M5。
+
 2026-11-15 Controller消息实际释放软件接续（goal ACTIVE，scope16b2）
 接续6056：AUTH原生crypto source/destination消息在native pop前登记，handler返回1/2
 不当free；条件内核free wrapper实际返回成功且handler静止后退票，保留原FIFO/IRQ/
