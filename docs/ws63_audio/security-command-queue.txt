@@ -750,3 +750,44 @@ hci-node-software-20261115-r1；候选尚无新硬件结果，仍需两板正常
 fixture失败、原SDK审计拒绝、CLI组合拒绝、最终547/548模型/985工具/8SDK及各自
 输入。release-binding.json绑定随后本地源码commit；无新硬件结果，不把软件通过
 写成原生node实际退休或M0～M5通过。
+
+2026-11-15 87218732 normal hardware, selected node free-return witness
+------------------------------------------------------------------
+固件源87218732466c82b942a2e8111ac7d40f1e7aef04，control-hci-node-g301/g305-
+20261115-r1各一次正常新鲜配对/320B10ms60ms加密配置PCM，交换两物理板G/T。新
+event observer2/node1核对实际held-reset boot、compiled live free及discarded边界。
+四端节点76/75/76/75，302 allocated=issued=freed；allocation_failed/pending/faults0。
+事件302全执行，cancel/reject/stale0，事件/节点类有限峰2，非共享20总峰测量。
+这证明选定节点的真实原始free返回已发生，超过旧6e40仅信封callback的证据范围；
+不升级旧报告。正常G START2、T REPLY2、QUERY4及timer归还保留，NEGATIVE/自然timeout
+仍未覆盖。丢弃的cleanup/instance exits不能写硬件执行通过；cancel/OOM/坏绑定及
+地址回收期间抢占只有模型/待扩充，Controller dts_free/ROM KDF/未来生产者仍未完成。
+
+1200正式任务回调=数字消费1200，20尾帧全DRAIN、cancel/expire0、bad/dup/ISR0；
+另3补零、2原生错误，全在G305/T301轮。不得按数量或较旧结果变化归因为无线丢包、
+CRC/MIC或认定性能改进。原control总FAIL两轮保持。TX1211安全退休全UNCONFIRMED，
+非air ACK；源accepted1211，拒绝0。组件RX1209 offered/freed=5 STOP blocked+1204
+copied/returned；副本1204=4 service-stopped+1200 formal。相对TX的差2仍UNKNOWN，
+仅计数闭合，不是逐帧补零归因。最终public/native池和borrow0、原生TX FREE2且
+queued/inflight/done0，map/event/所有权专项通过。单START，不增加再次START覆盖。
+
+源first→last / first→closed（同板us）：
+ G3012989580/2999521；T3053040468/3052397；
+ G3052989622/2999526；T3013059629/3068620。
+实际源约3s，每轮45s仅观察窗。无跨端校准或LA测量，本地时延不能判E2E100ms/30ms；
+Host有限峰3432/8192、overflow0，不是完整IRQ/ROM/异常栈上界。未新增持续交付率/
+1h/24h、1000启停/100恢复、AUTO、高stereo5ms、安全负面/NV持久化、普通SLE完整
+回归/第三方或认证。原M0～M5和scope16b2仍ACTIVE；secure recovery禁止不变。
+
+build-hci-node-secure320-node{1,2}-20261115-r2 sign.bin SHA256：
+ node1 fe0d7d6b0132e678b07782910623332c67d3cd93d167129f26d23cc6a43aedd6
+ node2 9a884b66ddfb26bd7ecb565ff7984fb007d3f122781a6e8ce633cb996390516e
+原UART、ELF/map出处、flash/reset argv、原FAIL、独立map/events/drain/tail/fresh-child/
+HCI及node结果见hci-node-hardware-20261115-r1/index.json（208SHA）/summary.json。
+软件14339SHA和547/548模型、985工具、8SDK单列，不能混作硬件。只读复现：
+ python3 tools/ws63_audio/hci_event_evidence.py artifacts/ws63-audio/control-hci-node-g301-20261115-r1
+ python3 tools/ws63_audio/hci_event_evidence.py artifacts/ws63-audio/control-hci-node-g305-20261115-r1
+ python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/hci-node-hardware-20261115-r1/index.json
+各exit0仅正常选定node资源专项，不是全部Host/Controller fence或PCM工程验收。
+当前无本阶段构建/设备捕获留跑；不为写文档重置设备。下一补free实际返回与metadata
+end间地址复用/取消的模型边界，再继续Controller任务/后续消息和安全重连接入。

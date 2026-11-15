@@ -1209,3 +1209,9 @@ Controller/hash生产者fence。1202正式回调/消费、19尾帧排空；补�
 | 2026-11-15 reference → WS63 evidence | Choice | Implementation | Verification boundary |
 | --- | --- | --- | --- |
 | Hi3322 callback/completion does not establish storage retirement; WS63 Common52-function ABI supplies exact20B payload+4B prefix/free order | Reserve the same native24B node before publication, retain immutable ticket until exact original free returns; shared20 metadata, no PCM/credit growth | ws63_native_security_queue.c / ws63_native_free.c / explicit node1 evidence | 547/548 models,985 tools,8SDK software; original timer-audit refusal/red/fixture failures retained. No new hardware yet; Controller dts_free/ROM KDF/future producers remain separate, secure recovery disabled |
+
+2026-11-15 872本机正常实板：302选定原生FSM节点实际free返回，1200正式PCM回调/
+消费、20尾帧排空；仍3补零/2原生错误及原总FAIL。Hi3322回调≠存储释放分层继续
+采用，实际24B前缀/字段/free来自本机52函数。此结论不覆盖所有原生队列、取消/
+地址回收抢占、Controller dts_free/ROM KDF及未来消息。208SHA见hci-node-hardware；
+完整goal、secure recovery、高stereo5ms/低时延/AUTO均未完成，未新增Hi3322硬件结论。

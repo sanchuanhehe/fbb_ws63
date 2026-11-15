@@ -1,4 +1,16 @@
-2026-11-15最新软件接续（goal ACTIVE，scope16b2不变）
+2026-11-15最新实板接续（goal ACTIVE，scope16b2不变）
+87218732两角色正常运行：选定原生FSM节点302 allocated=issued=actual-free-return，
+pending/fault0；信封302全执行，正常资源专项通过。取消/OOM/原生discarded exits/
+地址复用抢占和Controller dts_free/ROM KDF/未来消息仍未硬件证明；安全恢复仍禁止。
+1200正式PCM回调=消费，20尾帧全DRAIN；内容/重复/ISR0，但3补零、2原生错误、
+原总FAIL保留，TX1211全UNCONFIRMED。池/borrow0、native TX FREE2，约3s实际源、
+45s观察窗，无校准E2E/99.9%/长测声明。硬件208SHA与软件14339SHA、547/548模型/
+985工具/8SDK分列，见security-command-queue.txt / hci-node-hardware-20261115-r1。
+下一补free-return到metadata-end的复用/取消边界及Controller/future producer隔离。
+高stereo5ms/低时延/AUTO、发现历史/单向、全安全/恢复/普通SLE/第三方/长测及
+未修订M0～M5仍未完成。下方软件候选/旧实板保留原验证范围和FAIL。
+
+2026-11-15 872软件接续（历史保留，goal ACTIVE）
 选定HCI事件的原生FSM节点需真实free返回后才退票；预先检查同一24B分配，原native
 queue继续消费，20票据容量不增。旧实现callback后提前静止已由red模型复现并保留。
 最终547/548模型、985工具、8 SDK通过；明文strict ELF/部署全等价，8旧观察JSON
