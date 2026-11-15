@@ -5755,3 +5755,33 @@ remaining Controller cancellation/engine/message work are in
  docs/ws63_audio/child-crypto-observation.txt.
 No hardware OOM injection performed; serial_flash.py/control_campaign.py only
 write/reset/run devices when separately invoked under existing authorization.
+
+Real never-CONNECTED fault fixture (intrusive, explicit capture only)
+-----------------------------------------------------------------
+Dependencies: Python3 (capture uses local pyserial venv), pinned SDK/binutils,
+local hs-openocd and the authorized J-Links. First flash the paired node1/node2
+images through the existing separately authorized serial_flash.py flow; this
+capture DOES NOT FLASH. Inputs: verified software capsule, its two secure320
+builds/current component source and correct physical role mapping.
+ /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/prehost_failure_campaign.py NEW --client 23121301 --software artifacts/ws63-audio/never-connected-software-20261115-r1
+Client is node1/G; use23121305 only after swapping the installed node images.
+It resets/halts devices, installs a temporary HARDWARE breakpoint at the real
+sle_connect_remote_device entry, then holds peer nRESET while the client makes
+a real native request. No synthetic callback, parameter write or private wire.
+Boot-ready/re-examine separates Debug Module recovery from breakpoint setup.
+Both OpenOCD servers bind localhost only; commands and owned process exits are
+saved, timed-out RPC channels are not reused for presumed cleanup. Bounded
+operations512;45s observation after actual resume, not PCM source duration.
+Output under ignored artifacts: raw UART, reset offsets, full RPC/PC/command
+proof and server logs. Capture exit0 means completed window and known fixture
+cleanup, NOT successful native cleanup or PCM. Failures preserve all data;
+do not start another reset while a recorded debugger process is still live.
+Separate READ-ONLY acceptance (no pyserial/device connection):
+ python3 tools/ws63_audio/prehost_failure_evidence.py artifacts/ws63-audio/NEW
+It requires the actual breakpoint/peer-reset/resume order, no later client
+reset, verified images/UART, unique fresh boot, real connFFFF failure followed
+by partial/pre-watch/notification/HCI retirement. Missing/UNKNOWN/queued debt
+fails. controlled_cleanup_pass is never PCM, automatic/secure recovery or M5.
+Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_prehost_failure_evidence
+Actual C model variants are in test_service_cache, invoked by test_host.py.
+Details/limits/initial tool failures: docs/ws63_audio/peer-cache-retirement.md.

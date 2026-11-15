@@ -236,3 +236,31 @@ PYTHONPATH=tools/ws63_audio python3 -m unittest discover -s tools/ws63_audio -p 
 后续隔离的真实建链失败测试需有明确触发及原生DISCONNECTED/完整资源退休证据，
 不能伪造SDK回调或以物理复位代替。正常PCM、源实际时长、时延校准、安全和完整
 M0～M5验收继续独立；不得将软件门禁通过写成原现场已全部解释。
+
+### 2026-11-15：真实未连接负例夹具与首个实板观察
+
+复用同一eb537b6e固件和原生连接API，外部调试器仅作为故障刺激：G启动就绪后
+重新检查DM，在真实`sle_connect_remote_device`入口设置硬件断点；T先正常广播，
+G命中断点后再保持T的nRESET，移除断点并让G执行真实请求。没有改参数、写内部
+环境或伪造回调。所有命令、PC、复位顺序及结束进程均保存；不是普通建链性能测量。
+
+G301r3已实际命中0x0037124c并在T保持复位后报告真实connFFFF/DISCONNECTED、
+prehost_parent_down stage4。该失败保持，随后PARTIAL_CONTROL_RETIRED gen1/connFFFF/
+acquired0/pcm_attached0；pre-watch、TM、通知及选定HCI命令/定时器退休记录完整，
+无后续G复位。它证明本候选一个同类失败分支完成清理，不追认原ca4b场景的UNKNOWN，
+也不证明最初连接失败原因、Controller全部未来生产者或软件/安全自动恢复。
+没有PCM SOURCE_RUN/正式交付，因此不能记成PCM或时延测试通过。角色交换仍待做。
+
+此前两次夹具设置失败均保留：r1误把OpenOCD echo的空Tcl返回当失败；r2在复位后
+立即HALT遇到DM恢复窗口，且超时RPC可能错配清理回执。已明确释放复位并确认G
+运行；后续分开复位/观察真实READY/重新examine，capture输出通过Tcl capture取回，
+超时通道不再复用。一次清理尝试读取运行中PC被拒绝也保留，不是WS63应用异常。
+独立观察器首版遗漏通知记录irq字段而拒绝解析；原FAIL保留，修正为严格实际字段。
+工具错误不能冒充板端功能失败，也不能删掉作为只有成功轮次的矩阵。
+
+正式工具prehost_failure_campaign.py执行这些明确的侵入动作但不烧录；read-only
+prehost_failure_evidence.py核查真实失败/清理、触发顺序及候选最终helper调用。
+9项反例测试、1010项完整工具测试通过。无C或新SDK变化，550/551/3SDK仍是eb的
+软件证据。G301原始数据control-never-connected-g301-20261115-r1/r2/r3和三个设置
+清理回执均保留；prehost-fixture-tools-20261115-r1封存工具/首个负例及提交后绑定。
+下一物理板交换同负例，然后正常PCM回归；所有未修订M0～M5继续未完成。
