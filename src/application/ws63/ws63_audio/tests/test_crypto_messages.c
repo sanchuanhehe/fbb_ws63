@@ -51,6 +51,8 @@ static void *new_message(int selected)
     allocations[allocated++]=(allocation){.raw=p,.base=base,.live=1,.prefix=prefix};
     word(p,4,0xb004fu);word(p,8,selected?0x39ffffu:5u);word(p,12,7u);enqueue(p);return p;
 }
+uint32_t ws63_native_host_mp_kernel_free(void *pool,void *p,int *handled)
+{(void)pool;(void)p;*handled=0;return 0;}
 uint32_t __real_LOS_MemFree(void *pool,void *p)
 {
     assert(pool==m_aucSysMem0);++kernel_calls;

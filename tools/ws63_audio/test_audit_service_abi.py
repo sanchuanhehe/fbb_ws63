@@ -2,7 +2,7 @@
 from types import SimpleNamespace
 import struct
 import unittest
-from audit_service_abi import bounded_rom_slice,host_mp_rom_contract,indexed_callers,decode_patch_jump,host_mp_image_patch
+from audit_service_abi import host_mp_linked,HOST_MP_CUSTODY_CHECKS,bounded_rom_slice,host_mp_rom_contract,indexed_callers,decode_patch_jump,host_mp_image_patch
 
 
 def rom_parts():
@@ -100,6 +100,54 @@ class HostMpImagePatch(unittest.TestCase):
             with self.assertRaises(ValueError):host_mp_image_patch(data,cfg.replace(old,new),symbols)
         bad={k:dict(v) for k,v in symbols.items()};bad['patch_cmp']['address']+=4
         with self.assertRaises(ValueError):host_mp_image_patch(data,cfg,bad)
+
+
+
+
+def custody_fixture():
+    code={
+      '__wrap_mp_var_init':['jal <mp_var_init>'],'__wrap_mp_var_free':['jal <mp_var_free>'],
+      'ws63_native_host_mp_kernel_free':['jal <LOS_MemFree>'],
+      'ws63_native_host_mp_quiescent':['ret'],'ws63_native_host_mp_get_stats':['ret'],
+      'smp_ecdh_public_key_reserv':['jal <__wrap_mp_var_init>','j <__wrap_mp_var_free>'],
+      'smp_ecdh_dh_key_reserv':['jal <__wrap_mp_var_init>','j <__wrap_mp_var_free>'],
+      '__wrap_LOS_MemFree':['jal <ws63_native_host_mp_kernel_free>'],
+      'parent_auth_queues':['jal <ws63_native_host_mp_quiescent>'],
+      'ws63_crypto_epoch_retire':['jal <ws63_native_host_mp_quiescent>'],
+      '__wrap_encrypt_init':['jal <ws63_native_host_mp_quiescent>'],
+      'aes_lifecycle':['jal <ws63_native_host_mp_quiescent>'],
+      'parent_auth_retired':['jal <ws63_native_host_mp_get_stats>']}
+    asm=[];nm=[]
+    for i,(name,rows) in enumerate(code.items()):
+        a=0x320000+0x100*i;nm.append(f'{a:08x} {len(rows)*4:08x} T {name}')
+        asm.extend(f'{a+4*j:08x}: 00000013 {v}' for j,v in enumerate(rows))
+    for name,a in (('mp_var_init',0x14a158),('mp_var_free',0x14a188),('s_pubkey_mpint_par',0x182880),
+                   ('s_pubkey_proj_par',0x182884),('s_pubkey_affine_par',0x18287c)):
+        nm.append(f'{a:08x} A {name}')
+    nm+=['00a10000 00000001 B g_ecdh_ecc_calc_state','00a10004 00000004 B g_bth_global_heap_statistic_enable']
+    return '\n'.join(asm)+'\n','\n'.join(nm)+'\n'
+
+
+class HostMpCustodyLink(unittest.TestCase):
+    def test_selected_entry_kernel_gates_not_full_ROM_fence(self):
+        q=host_mp_linked(*custody_fixture());self.assertEqual(set(q['checks']),set(HOST_MP_CUSTODY_CHECKS))
+        self.assertTrue(all(q['checks'].values()));self.assertFalse(q['hardware_execution']);self.assertFalse(q['secure_recovery_proved'])
+
+    def test_removed_wrapping_kernel_or_gate_is_rejected(self):
+        asm,nm=custody_fixture()
+        for name in ('__wrap_mp_var_init','__wrap_mp_var_free','mp_var_init','mp_var_free',
+                     'ws63_native_host_mp_kernel_free','LOS_MemFree','ws63_native_host_mp_quiescent','ws63_native_host_mp_get_stats'):
+            with self.subTest(name=name),self.assertRaises(ValueError):
+                host_mp_linked(asm.replace('<'+name+'>','<unrelated>'),nm)
+        for bad in (nm.replace('00182880','00182884'),nm.replace('0014a158','0014a15a'),
+                    nm.replace('T __wrap_mp_var_init','W __wrap_mp_var_init'),nm+nm):
+            with self.assertRaises(ValueError):host_mp_linked(asm,bad)
+
+    def test_data_outside_FUNC_is_not_a_missing_kernel_or_gate(self):
+        asm,nm=custody_fixture()
+        for name in ('LOS_MemFree','ws63_native_host_mp_quiescent'):
+            bad=asm.replace('<'+name+'>','<unrelated>')+f'00400000: 00000013 jal <{name}>\n'
+            with self.assertRaises(ValueError):host_mp_linked(bad,nm)
 
 
 if __name__=='__main__':unittest.main()

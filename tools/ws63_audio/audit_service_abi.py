@@ -211,6 +211,40 @@ HOST_MP_LINKED=('smp_ecdh_public_key_reserv','smp_ecdh_dh_key_reserv',
     'mem_news','mem_frees','btos_new','btos_free','__wrap_btos_free',
     'osal_vmalloc','osal_vfree','osal_kfree','__wrap_LOS_MemFree','ws63_native_task_heap_free','mp_seckey_patch')
 
+HOST_MP_CUSTODY_CHECKS=('strong_entries known_host_init_free_wrapped original_ROM_preserved '
+    'exact_native_metadata real_kernel_route parent_gate epoch_gate lifecycle_gate retired_report no_new_payload_pool_task_or_output').split()
+
+
+def host_mp_linked(assembly,symbols):
+    """Selected compiled boundary witnesses; ROM-internal calls are not wrapped."""
+    f=Functions(assembly,symbols);code=f.code
+    def sym(name,address=None,size=None):
+        found=re.findall(r'^([0-9a-f]+)(?: ([0-9a-f]+))? ([A-Za-z]) '+re.escape(name)+r'$',symbols,re.M)
+        return len(found)==1 and (address is None or int(found[0][0],16)==address) and (size is None or bool(found[0][1]) and int(found[0][1],16)==size)
+    init=code('__wrap_mp_var_init');free=code('__wrap_mp_var_free');kernel=code('ws63_native_host_mp_kernel_free')
+    def lifecycle(n):
+        b=code(n,part=True)
+        return edge(b,'ws63_native_host_mp_quiescent') or (edge(b,'aes_other_owned_idle') and
+            edge(code('aes_other_owned_idle'),'ws63_native_host_mp_quiescent'))
+    entries=('__wrap_mp_var_init','__wrap_mp_var_free','ws63_native_host_mp_kernel_free','ws63_native_host_mp_quiescent','ws63_native_host_mp_get_stats')
+    checks=dict(
+        strong_entries=all(bool(re.search(r'^[0-9a-f]+ [0-9a-f]+ T '+n+r'$',symbols,re.M)) for n in entries),
+        known_host_init_free_wrapped=all(all(edge(code(n),v) for v in ('__wrap_mp_var_init','__wrap_mp_var_free')) and
+            not any(edge(code(n),v) for v in ('mp_var_init','mp_var_free')) for n in ('smp_ecdh_public_key_reserv','smp_ecdh_dh_key_reserv')),
+        original_ROM_preserved=edge(init,'mp_var_init') and edge(free,'mp_var_free') and sym('mp_var_init',0x14a158) and sym('mp_var_free',0x14a188),
+        exact_native_metadata=all(sym(n,a) for n,a in (('s_pubkey_mpint_par',0x182880),('s_pubkey_proj_par',0x182884),('s_pubkey_affine_par',0x18287c))) and
+            sym('g_ecdh_ecc_calc_state',size=1) and sym('g_bth_global_heap_statistic_enable',size=4),
+        real_kernel_route=edge(code('__wrap_LOS_MemFree'),'ws63_native_host_mp_kernel_free') and edge(kernel,'LOS_MemFree') and not edge(kernel,'__wrap_LOS_MemFree'),
+        parent_gate=edge(code('parent_auth_queues'),'ws63_native_host_mp_quiescent'),
+        epoch_gate=edge(code('ws63_crypto_epoch_retire'),'ws63_native_host_mp_quiescent'),
+        lifecycle_gate=all(lifecycle(n) for n in ('__wrap_encrypt_init','aes_lifecycle')),
+        retired_report=edge(code('parent_auth_retired'),'ws63_native_host_mp_get_stats'),
+        no_new_payload_pool_task_or_output=not any(edge(b,n) for b in (init,free,kernel,code('ws63_native_host_mp_quiescent')) for n in
+            ('LOS_MemAlloc','dts_malloc','fsm_msg_alloc','osal_kthread_create','osal_printk','audio_pcm_submit')))
+    if set(checks)!=set(HOST_MP_CUSTODY_CHECKS) or not all(checks.values()):raise ValueError('compiled Host MP custody changed: '+repr(checks))
+    return dict(version=1,checks=checks,scope='selected ELF init/free loans and exact kernel route; not all ROM/indirect/future callers, algorithm or generation fence',
+        hardware_execution=False,secure_recovery_proved=False,full_acceptance=False)
+
 
 def bounded_rom_slice(data,lo,hi):
     if type(lo) is not int or type(hi) is not int or not 0x100000<=lo<hi<=0x100000+len(data):
@@ -335,9 +369,11 @@ def host_mp_reference(out,rom,elf,run,image=None):
     linked={}
     for name in HOST_MP_LINKED:
         body=f.code(name);(out/('host-mp-'+name+'.linked.json')).write_text(json.dumps(body,indent=2)+'\n');linked[name]=body
+    custody=host_mp_linked(asm,nm) if '__wrap_mp_var_init' in symbols else None
+    wrapped=lambda n:'__wrap_'+n if custody and n in ('mp_var_init','mp_var_free') else n
     route_checks=dict(
-        public_reserve_calls_mp=all(edge(linked['smp_ecdh_public_key_reserv'],n) for n in ('mp_var_init','mp_seckey','mp_pubkey','mp_var_free')),
-        dh_reserve_calls_mp=all(edge(linked['smp_ecdh_dh_key_reserv'],n) for n in ('mp_var_init','mp_dhkey','mp_var_free')),
+        public_reserve_calls_mp=all(edge(linked['smp_ecdh_public_key_reserv'],wrapped(n)) for n in ('mp_var_init','mp_seckey','mp_pubkey','mp_var_free')),
+        dh_reserve_calls_mp=all(edge(linked['smp_ecdh_dh_key_reserv'],wrapped(n)) for n in ('mp_var_init','mp_dhkey','mp_var_free')),
         sle_dh_uses_shared_host=edge(linked['gle_sm_dhkey_check'],'smp_ecdh_dh_key_reserv'),
         alloc_uses_btos=edge(linked['mem_news'],'btos_new') and edge(linked['btos_new'],'osal_vmalloc') and edge(linked['osal_vmalloc'],'LOS_MemAlloc'),
         free_uses_owned_btos=edge(linked['mem_frees'],'__wrap_btos_free') and edge(linked['__wrap_btos_free'],'btos_free'),
@@ -346,7 +382,7 @@ def host_mp_reference(out,rom,elf,run,image=None):
         unclaimed_free_preserves_kernel_route=edge(linked['__wrap_LOS_MemFree'],'ws63_native_task_heap_free') and edge(linked['ws63_native_task_heap_free'],'LOS_MemFree'))
     if not all(route_checks.values()):raise ValueError('linked Host MP memory route changed: '+repr(route_checks))
     callers=indexed_callers(f,{'mp_var_init','mp_var_free','smp_ecdh_public_key_reserv','smp_ecdh_dh_key_reserv',
-        'smp_ecdh_global_public_key_calc','smp_ecdh_ecc_calc_check','mp_seckey_patch'})
+        'smp_ecdh_global_public_key_calc','smp_ecdh_ecc_calc_check','mp_seckey_patch','__wrap_mp_var_init','__wrap_mp_var_free'})
     metadata={k:symbols[k] for k in ('s_pubkey_mpint_par','s_pubkey_proj_par','s_pubkey_affine_par',
         'g_ecdh_ecc_calc_state','g_bth_global_heap_statistic_enable')}
     image_patch=None
@@ -363,7 +399,7 @@ def host_mp_reference(out,rom,elf,run,image=None):
     result=dict(scope='pinned ROM scratch layout, exact installed ELF veneers and selected memory routes; no keys/device access, kernel-free receipt or full caller/future-generation proof',
         rom=dict(path=str(rom),sha256=ROM_PIN,ranges=HOST_MP_ROM_RANGES),elf=dict(path=str(elf),sha256=hashlib.sha256(elf_data).hexdigest()),
         scratch_request_bytes=2368,view_offsets=dict(proj=1472,affine=2240),rom_checks=checks,veneer_checks=veneer_checks,
-        linked_checks=route_checks,symbol_metadata=metadata,elf_direct_callers=callers,image_patch_reference=image_patch,
+        linked_checks=route_checks,symbol_metadata=metadata,elf_direct_callers=callers,image_patch_reference=image_patch,custody_reference=custody,
         indirect_and_rom_callers_exhaustive=False,rom_public_helper_bypasses_elf_mp_wrapping=True,
         outputs={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in out.iterdir() if p.name.startswith('host-mp')},
         actual_kernel_free_proved=False,private_or_live_scratch_read=False,secure_recovery_proved=False,hardware_execution=False,full_acceptance=False)

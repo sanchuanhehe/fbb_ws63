@@ -24,3 +24,5 @@ __attribute__((weak)) int ws63_aes_task_heap_finish(ws63_crypto_task_token t,voi
 
 __attribute__((weak)) audio_result ws63_native_ecc_quiescent(void) {return AUDIO_OK;}
 __attribute__((weak)) audio_result ws63_native_ecc_lifecycle_ready(int cold) {(void)cold;return AUDIO_OK;}
+
+__attribute__((weak)) audio_result ws63_native_host_mp_quiescent(void) {return AUDIO_OK;}

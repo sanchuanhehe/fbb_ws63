@@ -4,6 +4,7 @@
 #include "ws63_native_crypto_epoch.h"
 #include "ws63_native_task_heap.h"
 #include "ws63_native_ecc_boundary.h"
+#include "ws63_native_host_mp.h"
 #include "soc_osal.h"
 #include <stddef.h>
 #include <string.h>
@@ -73,7 +74,8 @@ static int aes_idle(void)
 static int aes_owner(void)
 {return !osal_in_interrupt() && osal_get_current_tid()>=0 && osal_get_current_tid()==stats.owner_tid;}
 static int aes_other_owned_idle(void)
-{return ws63_native_crypto_tasks_quiescent()==AUDIO_OK && ws63_native_crypto_worker_quiescent()==AUDIO_OK;}
+{return ws63_native_crypto_tasks_quiescent()==AUDIO_OK && ws63_native_crypto_worker_quiescent()==AUDIO_OK &&
+    ws63_native_host_mp_quiescent()==AUDIO_OK;}
 void __wrap_encrypt_init(void)
 {
     unsigned k=osal_irq_lock();

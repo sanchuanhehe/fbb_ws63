@@ -139,3 +139,66 @@ release-binding记录本地工具提交、固件源码及输入ELF/BIN哈希。�
 当前一次鉴权/安全复用guard继续保持，不能据本轮解除。Controller ECC零队列保持
 NOT_EXERCISED。STOP复用、逐帧补零、实际参数更新/AUTO、发现历史、高stereo低时延、
 安全恢复、普通SLE、第三方与长测仍按goal继续；本轮没有修改其门槛或历史FAIL。
+
+## Host MP借用与内核回执候选（2026-11-16）
+
+接续36e5c71e3的静态审计，AUTH构建增加`platform/ws63_native_host_mp.[ch]`。
+本机只有一份ROM全局工作区，适配器用IRQ保护的单个元数据所有者记录，不新增scratch、
+PCM池或任务。`__wrap_mp_var_init`在原ROM分配前持有计算借用，返回后核对实际base、
+两个视图及分配前后的BTOS 0/4B策略；`__wrap_mp_var_free`保持借用至原ROM返回。
+同一任务完成一笔计算后可以由其他任务开始下一笔；并非永久绑定首个计算线程。
+
+现有`__wrap_LOS_MemFree`先处理原消息所有者，再让Host MP识别其精确原生分配。
+只在匹配系统池、当前任务、预期释放阶段和分配策略时调用真实LOS；不猜相邻分配。
+调用内核前交出可用地址，保留串号和在途身份核对返回，只有真实结果0及ROM free返回、
+base清零均成立才退休。内核失败保留隔离地址和未退休借用，不重试、不把void当成功。
+没有读取密钥、工作区内容或BTOS头部。RAM/AES原路由与计数分开保留。
+
+父鉴权/退休、KDF epoch退休及encrypt init/reset/deinit复核接入MP门禁。全局cache状态1
+仅表示仍在计算而BUSY，0/2与工作区静止分别检查，不赋予父会话代次含义。
+已确认的Host public/DH reserve必须实际调用两个包装入口，构建后在精确FUNC内检查；
+ROM内部直接调用仍绕过ELF wrap，未证明全体未来调用者隔离。一次鉴权与安全复用guard
+继续保持，未开放安全自动恢复。
+
+原native init/free是void。若init重入、ISR/错误线程或工作区形状不可信，直接返回会使
+后续原生算法访问缺失或他人的scratch，因此候选采用`osal_panic`终止这个不安全路径。
+这与正常有界错误事件、可恢复协议故障分开，是本实现尚未具备优雅恢复的边界。
+原生free的内核失败则留下sticky故障和借用，由正常门禁阻止退休；不强清资源。
+不能将这些模型中的拒绝描述成硬件恢复通过。
+
+资源静止后的任务出口增加`SECURITY_HOST_MP_RETIRED version=1`，只含计数、阶段、
+策略和任务号。记录上的parent generation用于关联报告，不是逐次MP计算的父身份凭证。
+构建/capture声明`crypto_host_mp_version=1`；现有`task_heap_evidence.py`严格核对声明、
+链接证据、唯一记录、内核/原生两层计数和冷输出顺序。旧version0不追加新要求；声明1
+却缺记录/证据仍失败。全零只记NOT_EXERCISED，不称实际kernel free或算法通过。
+本轮同时修正该工具main退出码，证据缺失现返回1；不修改原UART或历史判据结果。
+
+软件验证：24个原生借用/前缀/内核失败反例；完整ASan+UBSan模型769/770通过，25项
+工具focused及1139工具全套通过。首轮两个模型因重复测试桩链接失败，保留r1，修正后
+使用新r2目录；这不是设备故障或硬件通过。两角色正常secure320与G-key负例共4个SDK
+构建、10项各自compiled custody检查、两份各109函数的ROM/ELF/BIN复核均通过。
+模型中的1000次地址复用/任务交接不是M5实板1000次启停。
+
+两节点入口栈分别为init32/free32/kernel48/quiescent16B；OPEN选定路径2864、退休输出
+112B保持。不是全调用链或异常峰值上界。组件已分配可写输入段比6bf候选增加164B，
+其中.data_tcm76B、主SRAM的.plat_bss_flash88B，含冷报告静态快照；不含对齐、堆、
+任务栈、厂商和Controller EM。既有stack_audit的non-SRAM汇总包含TCM，不能直接把它
+解释为代码/ROM；本轮独立复核按W标志及输出段分账，原输出不覆盖。
+
+复现示例（只构建，不写设备）：
+```sh
+python3 tools/ws63_audio/build_audio.py FRESH --control-node 1 --service-db \
+  --service-properties --service-config --service-channel --pcm-session \
+  --startup-policy ready-gate --iob-open-lead-events 20 --parent-timeout-ms 5000 \
+  --pcm-secure --parent-fresh-pair --pcm-layout-capture --pcm-tx-align4 --pcm-duration-ms 3000
+python3 tools/ws63_audio/test_host.py FRESH --sanitize --temporary-build
+# 再用新FRESH目录加--pool-1440；工具命令见上。
+```
+完整4份SDK argv在`host-mp-custody-builds-20261116-r1/receipt.json`，ELF/BIN/sign哈希、
+两节点内存分账及调用帧在`host-mp-custody-software-20261116-r1/review.json`。
+该目录index SHA-256 `97876154b2860305db66488e54e8f57ad017e160ec247539abb8ae327e7baf5a`，
+5269文件逐一复核无差异；release-binding绑定本地源码提交。实板尚未执行，本轮没有
+kernel硬件回执、算法、安全复用、校准E2E或完整普通SLE回归通过。
+
+M0～M5、高stereo低时延、
+STOP复用、补零归因、正常更新/AUTO、发现历史、安全恢复、SLE、第三方及长测仍未完成。

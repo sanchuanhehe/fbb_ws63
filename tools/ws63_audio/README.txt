@@ -6030,3 +6030,24 @@ remains FAIL. Two role mappings now have real version1 source rows and safe
 fault retirement; normal320B regression retains its original aggregate FAILs
 and four unpaired zero/native-error counts. Evidence and reproduction:
 docs/ws63_audio/secure-pcm-entry.txt, 2026-11-16 entry. No secure-reuse waiver.
+
+Host MP custody1 (AUTH builds; kernel receipt, not recovery acceptance)
+--------------------------------------------------------------------
+The original ROM init/free and math stay in use. One IRQ-protected metadata
+loan covers the shared2368B scratch; no new payload pool/task. Unsupported
+void-init reentry/ISR/wrong owner fails fatally rather than returning apparent
+success; failed kernel free retains a sticky loan. ROM-internal/future callers
+and per-calculation parent generations remain unproved; secure reuse is guarded.
+
+build_audio.py declares crypto_host_mp_version1 and saves host-mp-link-audit.json
+using audit_service_abi.host_mp_linked, pinned ROM identities and sized FUNC
+checks. Build only; does not flash/reset. Existing control_campaign.py copies
+the typed version and, when separately invoked, resets/captures authorized boards.
+python3 tools/ws63_audio/task_heap_evidence.py CAPTURE
+  Python3 stdlib, saved verified build/capture+UART. Read-only JSON output and
+  exit1 for missing/failed/NOT_EXERCISED evidence; no device writes/reset. Version1
+  adds exact Host MP counters/loan/real kernel and cold-order checks; version0
+  retains prior RAM/AES checks. It never declares algorithm/recovery/PCM success.
+Tests: test_host.py NEW --sanitize --temporary-build [--pool-1440];
+  PYTHONPATH=tools/ws63_audio python3 -m unittest test_audit_service_abi test_task_heap_evidence
+Inputs, limits, failure records and commands: docs/ws63_audio/sle-host-crypto-reference.md.

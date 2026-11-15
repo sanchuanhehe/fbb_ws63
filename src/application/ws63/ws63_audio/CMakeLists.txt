@@ -2997,3 +2997,18 @@ foreach(ecc_case normal private-submit pop-before-callback callback-next init-pr
         state-invalid empty-dangling-head nonempty-no-tail single-different-tail multiple-same-tail unaligned-scratch)
     add_test(NAME controller_ecc_boundary_${ecc_case} COMMAND test_ecc_boundary ${ecc_case})
 endforeach()
+
+add_executable(test_host_mp tests/test_host_mp.c platform/ws63_native_host_mp.c)
+target_compile_definitions(test_host_mp PRIVATE WS63_AUDIO_NATIVE_TEST=1)
+target_include_directories(test_host_mp PRIVATE include platform tests/native_stubs)
+target_compile_options(test_host_mp PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_host_mp PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_host_mp PRIVATE -fsanitize=address,undefined)
+endif()
+foreach(mp_case normal prefix-four flag-two-no-prefix cache-wait unwrapped-metadata invalid-cache isr-query
+        reentrant-init bad-view null-allocation prefix-change-init wrong-owner isr-init isr-free
+        prefix-change-before-free unrelated-free kernel-failure bypass-kernel wrong-pool
+        prefix-change-free wrong-kernel-pointer kernel-reentry isr-kernel repeat-and-task-handoff)
+    add_test(NAME host_mp_${mp_case} COMMAND test_host_mp ${mp_case})
+endforeach()

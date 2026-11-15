@@ -26,6 +26,7 @@
 #include "ws63_native_crypto_epoch.h"
 #include "ws63_native_task_heap.h"
 #include "ws63_native_ecc_boundary.h"
+#include "ws63_native_host_mp.h"
 #include "ws63_native_security_queue.h"
 #include "ws63_native_sm_timer.h"
 static ws63_parent_auth parent_auth;
@@ -697,6 +698,11 @@ static __attribute__((noinline,noclone)) audio_result parent_auth_retired(void)
         osal_printk("[AUDIOCTRL] SECURITY_CRYPTO_TASK_HEAP_RETIRED version=1 generation=%u ram_calls=%u ram_freed=%u ram_failed=%u ram_blocked=%u ram_irq=%u ram_last=%u aes_calls=%u aes_freed=%u aes_failed=%u aes_blocked=%u aes_irq=%u aes_last=%u pending=%u faults=%u scope=boot-task-kernel-return-and-native-loans-not-future-fence irq=0\r\n",
             parent_auth.generation,th.ram.calls,th.ram.freed,th.ram.failed,th.ram.blocked,th.ram.irq,th.ram.last_result,
             th.aes.calls,th.aes.freed,th.aes.failed,th.aes.blocked,th.aes.irq,th.aes.last_result,th.pending,th.faults);
+        static ws63_native_host_mp_stats mp;ws63_native_host_mp_get_stats(&mp);
+        osal_printk("[AUDIOCTRL] SECURITY_HOST_MP_RETIRED version=1 generation=%u init_calls=%u init_returns=%u free_calls=%u free_returns=%u allocated=%u retired=%u kernel_calls=%u kernel_freed=%u kernel_failed=%u last_kernel=%u pending=%u checks=%u busy=%u faults=%u serial=%u phase=%u prefix=%u cache_state=%u owner=%ld scope=boot-Host-MP-kernel-return-not-ROM-or-future-fence irq=0\r\n",
+            generation,mp.init_calls,mp.init_returns,mp.free_calls,mp.free_returns,mp.allocated,mp.retired,
+            mp.kernel_calls,mp.kernel_freed,mp.kernel_failed,mp.last_kernel,mp.pending,mp.checks,mp.busy,
+            mp.faults,mp.serial,mp.phase,mp.prefix,mp.cache_state,mp.owner_tid);
         static ws63_native_ecc_boundary_stats eb;ws63_native_ecc_boundary_get_stats(&eb);
         osal_printk("[AUDIOCTRL] SECURITY_ECC_BOUNDARY_RETIRED version=1 generation=%u init_calls=%u binds=%u submissions=%u submit_returns=%u done_calls=%u done_returns=%u producing=%u completing=%u checks=%u quiet=%u busy=%u context_errors=%u faults=%u max_queued=%u queue=%u state=%u scratch=%u bound=%u table_bound=%u owner=%ld scope=native-ECC-loans-and-snapshot-not-kernel-or-future-fence irq=0\r\n",
             generation,eb.init_calls,eb.binds,eb.submissions,eb.submit_returns,eb.done_calls,eb.done_returns,

@@ -1,3 +1,10 @@
+2026-11-16 Host MP候选：两个SDK的init/free入口32B、kernel48B、quiet16B，
+parent_auth_retired112B和OPEN选定路径2864B保持；原生ROM、内核、panic/context未知，
+不是全峰值保证。可写输入新增164B，TCM.data_tcm76+主SRAM.plat_bss_flash88分账；
+现有non-SRAM汇总含TCM，不能当纯代码/ROM。完整W段差值、帧/边及哈希在
+host-mp-custody-software-20261116-r1/review.json及stack-host-mp-node1/2-20261116-r1。
+模型/构建通过，实板栈水位尚未测。保留既有检测与8KiB/7KiB工程门槛及旧失败。
+
 2026-11-15 restored-target timer query (78b base, software only)
 Nine current SDKs /364 same component inputs;538/539 ASan+UBSan host models,
 945 tools. Reuse successful five PCM SDKs,append four common-core ISO builds.

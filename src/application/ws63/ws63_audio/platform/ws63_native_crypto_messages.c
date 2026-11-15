@@ -1,4 +1,5 @@
 #include "ws63_native_crypto_messages.h"
+#include "ws63_native_host_mp.h"
 #include "ws63_native_task_heap.h"
 #include "soc_osal.h"
 #include <stddef.h>
@@ -110,7 +111,11 @@ uint32_t __wrap_LOS_MemFree(void *pool,void *p)
         if(v->phase!=MESSAGE_LIVE)continue;
         if(p==v->base) {t=v;break;}
     }
-    if(!t){osal_irq_restore(k);return ws63_native_task_heap_free(pool,p);}
+    if(!t){
+        osal_irq_restore(k);int handled=0;
+        uint32_t result=ws63_native_host_mp_kernel_free(pool,p,&handled);
+        return handled?result:ws63_native_task_heap_free(pool,p);
+    }
     if(pool!=m_aucSysMem0 || p!=t->base || crypto_message_prefix()!=t->prefix) {
         crypto_message_fault();(void)crypto_message_bump(&stats.rejected);
         osal_irq_restore(k);return UINT32_MAX; /* uncertain allocation retained */

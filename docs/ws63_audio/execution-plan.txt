@@ -1,3 +1,15 @@
+2026-11-16 Host MP工作区借用/内核回执软件候选（goal ACTIVE，scope16b2）
+接续36e5：AUTH包装原ROM init/free，持有单个IRQ保护的2368B工作区借用，按实际BTOS
+0/4B策略核对精确kernel地址、真实LOS结果及native返回后才退休；失败隔离，不强清。
+父鉴权/epoch/engine生命周期接门禁；不安全void init采用fatal，不称优雅恢复；ROM内部/
+旧SMP/未来producer及逐计算代次仍未全封闭，一次鉴权/安全复用guard保持。
+24native反例、769/770 ASan+UBSan、25focused/1139工具、4AUTH SDK和两109函数ABI通过。
+r1重复测试桩链接FAIL保留。init/free32、kernel48、quiet16B，OPEN2864/输出112保持，
+非完整峰值；新增可写输入164B=TCM76+主SRAM88，不含堆/栈/厂商/EM。实板未执行。
+证据host-mp-custody-software-20261116-r1、sle-host-crypto-reference.md；下一两角色正式
+320B/10ms加密PCM及G-key退休验证；原FAIL、TX UNCONFIRMED/补零/STOP/AUTO/高目标/
+发现历史/安全恢复/SLE/第三方/长测及未修订M0～M5不变，非goal完成。
+
 2026-11-16 Host MP工作区及实际补丁映射参考（goal ACTIVE，scope16b2）
 接续2f74ee40：本机ROM请求2368B、派生视图+1472/+2240；free只清base，void不证明kernel
 成功。安装ELF 0x14ce50/58非保存ROM，实际路由为BTOS→osal→LOS，统计前缀0/4B而非DTS
