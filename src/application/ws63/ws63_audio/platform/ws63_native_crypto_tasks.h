@@ -12,7 +12,7 @@ typedef struct {
     long producer_tid,consumer_tid;
     uint32_t queue_count,state,triggered;
 } ws63_native_crypto_tasks_stats;
-audio_result ws63_crypto_task_begin(uint32_t,ws63_crypto_task_token *);
+audio_result ws63_crypto_task_begin(uint32_t,uintptr_t,ws63_crypto_task_token *);
 audio_result ws63_crypto_task_attach(ws63_crypto_task_token,void *);
 audio_result ws63_crypto_task_publish(ws63_crypto_task_token);
 void ws63_crypto_task_private_free(ws63_crypto_task_token,void *);

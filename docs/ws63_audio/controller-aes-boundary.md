@@ -146,3 +146,8 @@ owner/self消息现在按原生派发及真实内核free对账；并非future pr
 AES/RAM/worker各4真实正常生命周期，非future/旧代次或安全恢复。1186正式=消费、19尾帧
 全DRAIN；15补零/14native错/4拒绝、原总FAIL和TX1207全UNCONFIRMED保留。约3s源、
 45s仅观察窗。详controller-message-custody.md及crypto-messages-hardware-20261115-r1。
+
+2026-11-15 父KDF入口代次软件接续：见controller-crypto-epoch.md。RAM/AES私有票据
+保存generation并在发布/回调检查，父已退出后关闭精确KDF入口，tombstone不重开；
+689/690模型、1085工具、3SDK分账，当前候选未实板，不解除安全恢复guard。RAM/AES
+的void dts_free返回仍不是内核成功证明，消息层28次结果不能替代任务层，后续补齐。

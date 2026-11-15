@@ -3,6 +3,7 @@
 #include "ws63_native_aes_tasks.h"
 #include "ws63_native_aes_quiet.h"
 #include "ws63_native_crypto_tasks.h"
+#include "ws63_native_crypto_epoch.h"
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,6 +25,32 @@ static uint8_t input[16],*reuse;
 static uint32_t tag=0x5000001u;
 static long tid=6;
 static audio_result worker=AUDIO_OK;
+extern int ws63_test_crypto_parent_alive;
+static unsigned parent_callback,close_epoch_alloc,close_epoch_message;
+static unsigned epoch_owner_messages;
+audio_result ws63_native_crypto_messages_quiescent(void)
+{return epoch_owner_messages?AUDIO_E_BUSY:AUDIO_OK;}
+static void cb(const void *,uint32_t,uint32_t);
+void lm_gle_acb_retrieve_sk(const void *p,uint32_t n,uint32_t owner) {cb(p,n,owner);}
+void encrypt_done_sm3(void);
+static void epoch_open_model(void)
+{
+    long old=tid;tid=15;assert(ws63_crypto_epoch_bind(3,9)==AUDIO_OK);tid=old;
+}
+static void epoch_close_model(void)
+{
+    long old=tid;tid=15;ws63_test_crypto_parent_alive=0;
+    assert(ws63_crypto_epoch_close(3,9)==AUDIO_OK);tid=old;
+}
+static void epoch_retire_model(void)
+{
+    long old=tid;tid=15;
+    if(epoch_owner_messages) {
+        assert(ws63_crypto_epoch_retire(3,9)==AUDIO_E_BUSY);
+        epoch_owner_messages=0; /* separately modeled native owner-message free */
+    }
+    assert(ws63_crypto_epoch_retire(3,9)==AUDIO_OK);tid=old;
+}
 unsigned osal_irq_lock(void) {return locks++;}
 void osal_irq_restore(unsigned k) {assert(locks==k+1);locks=k;}
 int osal_in_interrupt(void) {return (int)irq;}
@@ -58,6 +85,7 @@ static void finish(void)
 void *dts_malloc(uint32_t size)
 {
     assert((size==64 || size==80) && !locks && count<1100);
+    if(close_epoch_alloc) {close_epoch_alloc=0;epoch_close_model();}
     if(size==64) {
         ws63_native_aes_tasks_stats s=snapshot();assert(s.producing && s.pending);
         assert(ws63_native_aes_tasks_quiescent()!=AUDIO_OK);
@@ -82,6 +110,7 @@ void dts_free(void *p)
 void *fsm_msg_alloc(uint32_t n)
 {
     assert(n==1 && !locks);
+    if(close_epoch_message) {close_epoch_message=0;epoch_close_model();}
     if(cancel_message) {cancel_message=0;__wrap_encrypt_cancel_key_deriv_algo_tasks(tag);}
     if(msg_fail)return NULL;
     void *p=malloc(1);assert(p);++msg_live;return p;
@@ -126,6 +155,7 @@ void encrypt_done_aes(void)
         assert(stored==(uint32_t)(uintptr_t)ws63_native_aes_callback_proxy);
         ws63_native_aes_callback_proxy(p+36,16,owner);
         ++owner_messages; /* native owner message still happens after cancel */
+        if(parent_callback)++epoch_owner_messages;
         assert(list_pop(&g_aes_queue)==p);dts_free(p);
     }
     if(!kick_oom)++self_messages;
@@ -144,7 +174,7 @@ static void cb(const void *p,uint32_t size,uint32_t owner)
 }
 static void ram_cb(const void *p,uint32_t n,uint32_t t) {(void)p;(void)n;(void)t;assert(0);}
 callback_fn ws63_test_crypto_callback(uint32_t n) {(void)n;return ram_cb;}
-static void submit(uint32_t t) {ws63_native_aes_submit(input,input,t,cb);}
+static void submit(uint32_t t) {ws63_native_aes_submit(input,input,t,parent_callback?lm_gle_acb_retrieve_sk:cb);}
 static void quiet(unsigned expected)
 {
     ws63_native_aes_tasks_stats s=snapshot();assert(!locks && !msg_live && !s.pending && !s.producing && !s.faults);
@@ -158,7 +188,34 @@ int main(int argc,char **argv)
     if(!strcmp(mode,"cold-cancel")) {__wrap_encrypt_cancel_key_deriv_algo_tasks(tag);assert(real_cancels==1);return 0;}
     if(!strcmp(mode,"bad-init")) {bad_init=1;__wrap_encrypt_init();assert(!snapshot().bound);goto failed;}
     __wrap_encrypt_init();assert(snapshot().bound && ws63_native_aes_tasks_binding_mode()==1);quiet(0);
-    if(!strcmp(mode,"normal")) {
+    if(!strncmp(mode,"epoch-",6)) {
+        tag=0x500003;parent_callback=1;epoch_open_model();
+        if(!strcmp(mode,"epoch-normal")) {submit(tag);finish();assert(callbacks==1);epoch_close_model();quiet(1);}
+        else if(!strcmp(mode,"epoch-close-private")) {
+            close_epoch_alloc=1;submit(tag);quiet(1);assert(snapshot().cancelled==1 && !callbacks && !snapshot().published);
+        } else if(!strcmp(mode,"epoch-close-active")) {
+            submit(tag);g_aes_state=1;((uint8_t *)g_aes_queue.first)[60]=1;epoch_close_model();finish();quiet(1);
+            assert(!callbacks && snapshot().cancelled==1 && owner_messages==1);
+        } else if(!strcmp(mode,"epoch-ram-private")) {
+            close_epoch_message=1;encrypt_set_hash_task(0,input,input,tag,lm_gle_acb_retrieve_sk);quiet(1);
+            ws63_native_crypto_tasks_stats ram;ws63_native_crypto_tasks_get_stats(&ram);
+            assert(ram.cancelled==1 && !ram.published && !ram.pending && !ram.notifications && !ram.faults);
+        } else if(!strcmp(mode,"epoch-ram-active")) {
+            encrypt_set_hash_task(0,input,input,tag,lm_gle_acb_retrieve_sk);epoch_close_model();
+            ((uint8_t *)g_sm3_queue.first)[60]=1;g_sm3_state=1;encrypt_done_sm3();
+            assert(ws63_crypto_epoch_retire(3,9)==AUDIO_E_CONTEXT); /* Controller is not Host owner */
+            g_sm3_state=0; /* separate native FSM self-processing, not an adapter write */
+            quiet(1);ws63_native_crypto_tasks_stats ram;ws63_native_crypto_tasks_get_stats(&ram);
+            assert(ram.cancelled==1 && !ram.callbacks && !ram.notifications && !ram.pending && !ram.faults);
+        } else if(!strcmp(mode,"epoch-late-both")) {epoch_close_model();quiet(0);}
+        else assert(0);
+        epoch_retire_model();unsigned before=actual_free;
+        submit(tag);encrypt_set_hash_task(0,input,input,tag,lm_gle_acb_retrieve_sk);
+        quiet(before);assert(snapshot().rejected==1 && !snapshot().faults);
+        ws63_native_crypto_epoch_stats e;ws63_native_crypto_epoch_get_stats(&e);
+        assert(e.phase==3 && e.binds==1 && e.closed==1 && e.retired==1 && e.denied==2 && !e.faults && !e.unscoped);
+        return 0;
+    } else if(!strcmp(mode,"normal")) {
         for(unsigned i=0;i<1000;i++) {submit(tag);finish();quiet(i+1u);}
         s=snapshot();assert(s.completed==1000 && s.callbacks==1000 && s.irq_calls==1000 && s.high==1);
     } else if(!strcmp(mode,"allocation-failure")) {

@@ -2101,7 +2101,7 @@ heap预算；无新任务/PCM池/credit。641/642模型、1059工具、3SDK及�
 
 2026-11-15 Controller message custody software: source6056 baseline, final candidate
 build-crypto-messages-secure320-node1-20261115-r4. Component allocated SRAM input
-111863 ->112273 (+410), writable111835 ->112245; cold report TCM+88, total selected
+111863 ->112273 (+410), writable111835 ->112245; initialized stats TCM+88 (cold report is SRAM), total selected
 writable input +498B, excludes alignment/kernel/vendor/heap/stacks/EM. Selected OPEN
 2864, parent_auth_retired112 unchanged; native dispatcher/enroll/deliver/free/gate
 entry32 each, retire0; NOT sum/peak/ROM/IRQ bound. Model673/674, tools1074,3SDK;
@@ -2110,3 +2110,11 @@ no new hardware yet. Exact audit and failure corrections:controller-message-cust
 0bec0eac HIL addition: both physical role mappings finite Host high3432/8192,
 overflow0, source about3s each,45s only capture. Does NOT bound native Controller,
 IRQ, kernel, encryption/error paths. No calibrated latency/full acceptance claim.
+
+2026-11-15 parent KDF epoch software (base049aa): SRAM112273->112393,
+writable112245->112365, +120B (two ticket generation fields64 + cold report56),
+initialized epoch stats TCM+56; total selected writable input +176, not full RAM.
+OPEN2864/report112/AES submit64 unchanged; RAM begin64, bind/admit32, close/retire48,
+current/callback16 entry bytes. No whole-ROM/IRQ/kernel/exception peak claim.
+Earlier message group498 total unchanged; only initialized stats/cold report
+section description corrected from map. See controller-crypto-epoch.md.

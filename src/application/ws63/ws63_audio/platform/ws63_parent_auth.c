@@ -9,6 +9,7 @@
 #include "ws63_native_aes_quiet.h"
 #include "ws63_native_aes_tasks.h"
 #include "ws63_native_crypto_messages.h"
+#include "ws63_native_crypto_epoch.h"
 #include "audio_service_session.h"
 #include "soc_osal.h"
 #include <string.h>
@@ -135,6 +136,11 @@ audio_result ws63_parent_auth_arm(ws63_parent_auth *a,uint16_t conn,uint16_t acb
      * encryption/protection still cannot enter the plaintext PCM experiment. */
     if(r==AUDIO_OK && (a->encrypted || a->protection))r=AUDIO_E_SECURITY;
     if(r==AUDIO_OK)r=ws63_parent_crypto_bind(&a->material,acb,gen);
+    if(r==AUDIO_OK) {
+        r=ws63_crypto_epoch_bind(acb,gen);
+        if(r==AUDIO_OK)a->crypto_scope_bound=1;
+        else (void)fail(a,r); /* private owner already bound: cleanup is mandatory */
+    }
     if(r==AUDIO_OK) {
         a->initial_authenticated=a->authenticated;a->state=WS63_AUTH_ARMED;
     }
@@ -284,8 +290,10 @@ audio_result ws63_parent_auth_retire(ws63_parent_auth *a)
             audio_service_session_media_quiescent(a->generation);
         if(r==AUDIO_OK)r=ws63_native_llcp_quiescent(a->acb,a->generation);
         if(r==AUDIO_OK)r=ws63_native_llcp_peer_quiescent(a->peer.addr,a->generation);
+        if(r==AUDIO_OK && a->crypto_scope_bound)r=ws63_crypto_epoch_close(a->acb,a->generation);
         if(r==AUDIO_OK)r=parent_auth_queues(a->acb);
         if(r==AUDIO_OK && gle_dm_secu_link_find_by_handle(a->acb))r=AUDIO_E_BUSY;
+        if(r==AUDIO_OK && a->crypto_scope_bound)r=ws63_crypto_epoch_retire(a->acb,a->generation);
         if(r==AUDIO_OK) {
             if(a->material.fault && !a->fault)a->fault=a->material.fault;
             r=ws63_parent_crypto_retire(&a->material);

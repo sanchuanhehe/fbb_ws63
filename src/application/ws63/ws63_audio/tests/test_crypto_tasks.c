@@ -208,9 +208,9 @@ int main(int argc,char **argv)
             __wrap_encrypt_cancel_key_deriv_algo_tasks(expected_tag);assert(!actual_frees && g_sm3_queue.first==p);
         } else if(!strcmp(mode,"stale-token")) {
             ws63_crypto_task_token old,current;
-            assert(ws63_crypto_task_begin(expected_tag,&old)==AUDIO_OK);
+            assert(ws63_crypto_task_begin(expected_tag,0,&old)==AUDIO_OK);
             ws63_crypto_task_allocation_failed(old);ws63_crypto_task_producer_end(old);
-            assert(ws63_crypto_task_begin(expected_tag,&current)==AUDIO_OK && current.serial!=old.serial);
+            assert(ws63_crypto_task_begin(expected_tag,0,&current)==AUDIO_OK && current.serial!=old.serial);
             ws63_crypto_task_producer_end(old);s=snapshot();assert(s.pending==1 && s.producing==1);
         } else assert(0);
         s=snapshot();assert(s.faults && ws63_native_crypto_tasks_quiescent()==AUDIO_E_RESOURCE);

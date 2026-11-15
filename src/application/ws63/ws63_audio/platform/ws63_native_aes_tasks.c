@@ -1,6 +1,7 @@
 #include "ws63_native_aes_tasks.h"
 #include "ws63_native_crypto_tasks.h"
 #include "ws63_native_crypto_worker.h"
+#include "ws63_native_crypto_epoch.h"
 #include "soc_osal.h"
 #include <stddef.h>
 #include <string.h>
@@ -25,7 +26,7 @@ extern int fsm_send_msg(uint32_t,uint32_t,uint32_t,void *);
 #define AES_SLOTS 8u /* custody metadata/admission, not PCM or native payload storage */
 enum {PRIVATE=1,QUEUED,COMPLETING,FREEING,FREED};
 enum {COMPLETE=1,CANCEL,ABANDON};
-typedef struct {void *task;callback_fn callback;uint32_t tag,serial;uint8_t phase,producer,cancel;} ticket;
+typedef struct {void *task;callback_fn callback;uint32_t tag,serial,generation;uint8_t phase,producer,cancel;} ticket;
 static ticket tasks[AES_SLOTS];
 static ws63_native_aes_tasks_stats stats={.owner_tid=-1};
 static uint8_t changing,irq_active;
@@ -126,6 +127,7 @@ void ws63_native_aes_callback_proxy(const void *data,uint32_t length,uint32_t ta
         t->tag!=tag || length!=16u || data!=(uint8_t *)borrow+36 || !osal_in_interrupt())aes_fault();
     else {
         callback_seen=1;
+        if(!t->cancel && !ws63_crypto_epoch_callback(t->tag,t->generation))t->cancel=1;
         if(!t->cancel) {cb=t->callback;aes_bump(&stats.callbacks);}
     }
     osal_irq_restore(k);
@@ -140,7 +142,11 @@ void ws63_native_aes_submit(const void *first,const void *second,uint32_t tag,ca
         changing || !stats.bound || stats.faults || !cb || !aes_bindings() || stats.serial==UINT32_MAX)aes_fault();
     else for(unsigned i=0;i<AES_SLOTS;i++)if(!tasks[i].phase){t=&tasks[i];break;}
     if(!t) {aes_bump(&stats.rejected);aes_fault();osal_irq_restore(k);return;}
-    *t=(ticket){.tag=tag,.callback=cb,.serial=++stats.serial,.phase=PRIVATE,.producer=1};
+    uint32_t generation=0;audio_result admitted=ws63_crypto_epoch_admit(tag,(uintptr_t)cb,&generation);
+    if(admitted!=AUDIO_OK) {
+        aes_bump(&stats.rejected);if(admitted!=AUDIO_E_CANCELLED)aes_fault();osal_irq_restore(k);return;
+    }
+    *t=(ticket){.tag=tag,.callback=cb,.serial=++stats.serial,.generation=generation,.phase=PRIVATE,.producer=1};
     id=(ws63_crypto_task_token){(uint32_t)(t-tasks),t->serial};
     aes_bump(&stats.pending);aes_bump(&stats.producing);if(stats.pending>stats.high)stats.high=stats.pending;
     osal_irq_restore(k);
@@ -153,6 +159,7 @@ void ws63_native_aes_submit(const void *first,const void *second,uint32_t tag,ca
     aes_put(p+52,tag);aes_put(p+56,(uint32_t)(uintptr_t)ws63_native_aes_callback_proxy);p[60]=0;
     message=fsm_msg_alloc(1u);k=osal_irq_lock();t=aes_token(id);
     if(!t || t->phase!=PRIVATE) {aes_fault();osal_irq_restore(k);return;}
+    if(!ws63_crypto_epoch_current(t->tag,t->generation))t->cancel=1;
     if(!message || t->cancel || changing || stats.faults || !aes_bindings()) {
         if(message) {osal_irq_restore(k);fsm_msg_buf_free(message);k=osal_irq_lock();t=aes_token(id);}
         if(t)aes_task_free(t,t->cancel?CANCEL:ABANDON);

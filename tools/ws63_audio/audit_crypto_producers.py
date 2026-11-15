@@ -498,13 +498,18 @@ def linked_aes_quiet(assembly,symbols):
         hardware_execution=False,secure_recovery_proved=False,full_acceptance=False)
 
 
-def _aes_message_one(body):
+def _aes_message_one(body,phase_offset=16):
     """Selected compiler witness: PRIVATE==1 in a saved register used for
     msg_alloc. This is not a general dataflow/dominance or all-path proof."""
-    if literal(body,1,'a0'):return True
     calls=[i for i,x in enumerate(body) if edge([x],'fsm_msg_alloc')]
     if len(calls)!=1 or not calls[0]:return False
-    call=calls[0];_,op,args=body[call-1]
+    call=calls[0];argument=call-1
+    # GCC may schedule only stores between argument setup and the call.
+    # Calls/branches/arithmetic/register writes are deliberately not skipped.
+    while argument>=max(0,call-8) and body[argument][1] in ('sb','sh','sw'):argument-=1
+    if argument<max(0,call-8):return False
+    _,op,args=body[argument]
+    if op in ('li','l.li') and args=='a0,1':return True
     move=re.fullmatch(r'a0,(s\d+)',args) if op=='mv' else None
     if not move:return False
     reg=move[1];addresses={v[0] for v in body}
@@ -513,7 +518,7 @@ def _aes_message_one(body):
         if not branch or not i:continue
         target=int(branch[1],16)
         if not addr<target<body[call][0] or target not in addresses:continue
-        if body[i-1][1]!='lbu' or not re.fullmatch(re.escape(reg)+r',16\(\w+\)',body[i-1][2]):continue
+        if body[i-1][1]!='lbu' or not re.fullmatch(re.escape(reg)+','+str(phase_offset)+r'\(\w+\)',body[i-1][2]):continue
         block=[(o,v) for a,o,v in body if target<=a<body[call][0]]
         if any((v.startswith(reg+',') and not o.startswith('b') and o not in ('sb','sh','sw')) or
                 o.startswith('pop') and re.search(r'\b'+re.escape(reg)+r'\b',v) for o,v in block):continue
@@ -541,7 +546,7 @@ def linked_aes_tasks(assembly,symbols,*,message_custody=False):
         init_binds_real_constructor=f.pointer(init,'ws63_native_aes_submit',None),
         init_binds_real_irq=f.pointer(init,'ws63_native_aes_irq',None),
         original_alloc64=literal(ctor,64,'a0') and edge(ctor,'dts_malloc'),
-        original_message1=_aes_message_one(ctor) and edge(ctor,'fsm_msg_alloc'),
+        original_message1=_aes_message_one(ctor,20 if any(n=='ws63_crypto_epoch_admit' for _,_,n in f.symbols) else 16) and edge(ctor,'fsm_msg_alloc'),
         original_copy_queue_send=all(edge(ctor,n) for n in ('memcpy_s','list_insert_back','fsm_send_msg')),
         private_message_cleanup=edge(ctor,'fsm_msg_buf_free'),
         proxy_pointer_installed=f.pointer(ctor,'ws63_native_aes_callback_proxy',None),

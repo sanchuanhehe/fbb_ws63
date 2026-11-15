@@ -41,7 +41,7 @@ typedef struct {
     ws63_parent_auth_state state;
     uint8_t issuing,initiator,auth_seen,pair_seen,notification_error;
     uint8_t crypto_algo,key_deriv_algo,integr_chk_ind,is_bond;
-    uint8_t authenticated,encrypted,initial_authenticated,before_media;
+    uint8_t authenticated,encrypted,initial_authenticated,before_media,crypto_scope_bound;
 #ifdef WS63_AUDIO_PCM_AUTH_BUDGET
     ws63_auth_budget budget; /* same retained parent owner, not a payload pool */
 #endif

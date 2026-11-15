@@ -256,6 +256,7 @@ def main():
                       'crypto_aes_quiet_version':m.get('crypto_aes_quiet_version',0),
                       'crypto_aes_task_custody_version':m.get('crypto_aes_task_custody_version',0),
                       'crypto_message_custody_version':m.get('crypto_message_custody_version',0),
+                      'crypto_parent_epoch_version':m.get('crypto_parent_epoch_version',0),
                       'parent_auth_native_material':m.get('parent_auth_native_material',False),
                       'pcm_playout_tracking_experiment':m.get('pcm_playout_tracking_experiment',False),
                       'pcm_receive_budget_version':m.get('pcm_receive_budget_version',0),

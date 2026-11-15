@@ -57,7 +57,7 @@ LiteOS bestfit los_memory.c pin `3b258b0be66244954f3f6f2a774677fa61db966f68c0d38
 - `build-crypto-messages-secure320-node{1,2}-20261115-r4` 和默认selected320-node1-r4 **3SDK**；
   AUTH要求14项新编译见证；两个最终ELF独立13项ROM+14项链接审计，包含原系统池传参。
   默认bin/sign/pkg及完整ALLOC/PT_LOAD与6056默认对照严格等价。不是普通SLE新实板回归。
-- 组件SRAM输入111863→112273B，writable111835→112245B，**+410B**；冷报告TCM另+88B，
+- 组件SRAM输入111863→112273B，writable111835→112245B，**+410B**；带初值stats的TCM另+88B（冷报告计入SRAM），
   writable输入合计+498B，不含对齐、任务栈、动态堆、Controller EM或完整厂商栈。不是整机RAM预算。
 - 所选OPEN入口累计2864B、退休报告112B不变；新dispatch/enroll/deliver/free/gate各入口32B，
   retire0B。不是整个IRQ、ROM/内核/间接调用或安全路径峰值上界。
@@ -145,3 +145,7 @@ node2 `a82bf053b7160e25578514b3da29051c13b38d378fbb71fd6eafe1fa75a30142`。
 进行安全软件恢复；不将物理复位当软件恢复，不提前解除guard。STOP/补零逐帧、发现/历史/
 单向、真实0x25/0x26更新与AUTO、高stereo双向加密5ms/30ms、安全负面、普通SLE、第三方、
 1h/24h、1000启停/100恢复和全部未修订M0～M5继续未完成。scope16b2只调整产品业务范围。
+
+2026-11-15 父KDF入口代次接续见controller-crypto-epoch.md。当前完成精确callback/tag的
+代次登记和关闭tombstone；非全native future/gen屏障，不开放rebind/安全恢复。另按map
+纠正上一软件记录的stats/冷报告段位置，410+88=498B总额不变，原数据保留。

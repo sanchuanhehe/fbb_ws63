@@ -23,6 +23,7 @@
 #include "ws63_native_aes_quiet.h"
 #include "ws63_native_aes_tasks.h"
 #include "ws63_native_crypto_messages.h"
+#include "ws63_native_crypto_epoch.h"
 #include "ws63_native_security_queue.h"
 #include "ws63_native_sm_timer.h"
 static ws63_parent_auth parent_auth;
@@ -690,6 +691,10 @@ static __attribute__((noinline,noclone)) audio_result parent_auth_retired(void)
             parent_auth.generation,at.requested,at.allocated,at.allocation_failed,at.published,at.completed,at.cancelled,
             at.abandoned,at.freed,at.pending,at.producing,at.high,at.callbacks,at.irq_calls,at.empty_irqs,
             at.cancel_requests,at.deferred,at.init_calls,at.binds,at.resets,at.deinits,at.rejected,at.faults,at.serial,at.bound,at.owner_tid);
+        static ws63_native_crypto_epoch_stats ce;ws63_native_crypto_epoch_get_stats(&ce);
+        osal_printk("[AUDIOCTRL] SECURITY_CRYPTO_EPOCH_RETIRED version=1 generation=%u acb=%u phase=%u binds=%u closed=%u retired=%u admitted=%u unscoped=%u foreign=%u denied=%u callbacks=%u callback_blocked=%u faults=%u owner=%ld scope=parent-KDF-admission-not-full-native-generation-fence irq=0\r\n",
+            ce.generation,ce.acb,ce.phase,ce.binds,ce.closed,ce.retired,ce.admitted,ce.unscoped,ce.foreign,ce.denied,
+            ce.callbacks,ce.callback_blocked,ce.faults,ce.owner_tid);
         static ws63_native_crypto_messages_stats cm;ws63_native_crypto_messages_get_stats(&cm);
         osal_printk("[AUDIOCTRL] SECURITY_CRYPTO_MESSAGES_RETIRED version=1 generation=%u enrolled=%u redispatched=%u handlers=%u exceptions=%u framework_free=%u freed=%u retained=%u free_failed=%u rejected=%u faults=%u pending=%u high=%u serial=%u dispatch_calls=%u dispatching=%u freeing=%u queue=%u selected=%u scans=%u scan_incomplete=%u last_free=%u owner=%ld capacity=20 scope=boot-native-dispatch-and-kernel-free-not-future-fence irq=0\r\n",
             parent_auth.generation,cm.enrolled,cm.redispatched,cm.handlers,cm.exceptions,cm.framework_free,cm.freed,

@@ -1,3 +1,14 @@
+2026-11-15 父KDF入口代次软件接续（goal ACTIVE，scope16b2）
+接续049aa：按本机精确callback与0x00500000|acb识别父KDF，RAM/AES票据登记generation；
+分配期及callback复核，父已退出后先关闭入口，再等任务/消息/record静止后清private。
+prearm/foreign不追认代次，retired保留tombstone；不开放rebind或安全自动恢复。
+689/690 ASan+UBSan、1085工具、3SDK及双ELF14新/5原库见证，默认严格图像等价；
+SRAM+120、TCM+56，总selected writable+176，OPEN2864/报告112不变，非全机/峰值界。
+新候选尚未实板。详controller-crypto-epoch.md及crypto-epoch-software-20261115-r1。
+下一正常320B两角色；任务dts_free的真实内核结果、其他来源/消息/引擎/ECC/代次仍未全
+fence，原FAIL与STOP/补零/发现历史/单向/实际更新AUTO/高stereo5ms30ms/安全/恢复/
+普通SLE/第三方/长测及未修订M0～M5未完成，不改缓存/r1/2ms/credit/无线。
+
 2026-11-15 0bec0eac消息实际释放实板接续（goal ACTIVE，scope16b2）
 同一r4候选正常320B两角色完成：四端原生crypto消息各7条，共28 enrolled/framework
 free/真实内核free，pending/fault0；RAM/AES/worker各4次、HCI原生节点302退休。

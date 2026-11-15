@@ -1,4 +1,5 @@
 #include "ws63_native_crypto_tasks.h"
+#include "ws63_native_crypto_epoch.h"
 #include "soc_osal.h"
 #include <stddef.h>
 #include <string.h>
@@ -25,7 +26,7 @@ extern crypto_callback ws63_test_crypto_callback(uint32_t);
 #define TASK_SLOTS 8u /* metadata/admission bound, not a larger native queue */
 enum {PRIVATE=1,QUEUED,COMPLETING,FREEING,FREED};
 enum {COMPLETE=1,CANCEL,ABANDON};
-typedef struct {void *task;uint32_t tag,serial;uint8_t phase,producer,cancel,outcome;} ticket;
+typedef struct {void *task;uint32_t tag,serial,generation;uint8_t phase,producer,cancel,outcome;} ticket;
 static ticket tasks[TASK_SLOTS];
 static uint8_t mutating;
 static ws63_native_crypto_tasks_stats stats={.producer_tid=-1,.consumer_tid=-1};
@@ -58,21 +59,23 @@ static int consumer(void)
     }
     stats.consumer_tid=tid;return 1;
 }
-audio_result ws63_crypto_task_begin(uint32_t tag,ws63_crypto_task_token *out)
+audio_result ws63_crypto_task_begin(uint32_t tag,uintptr_t callback,ws63_crypto_task_token *out)
 {
     if(!out)return AUDIO_E_ARGUMENT;
     unsigned k=osal_irq_lock();audio_result r=AUDIO_OK;ticket *t=NULL;
     bump(&stats.requested);
     if(osal_in_interrupt() || osal_get_current_tid()<0)r=AUDIO_E_CONTEXT;
     else if(stats.faults || mutating || stats.serial==UINT32_MAX)r=AUDIO_E_RESOURCE;
-    else for(unsigned i=0;i<TASK_SLOTS;i++)if(!tasks[i].phase){t=&tasks[i];break;}
+    uint32_t generation=0;
+    if(r==AUDIO_OK)r=ws63_crypto_epoch_admit(tag,callback,&generation);
+    if(r==AUDIO_OK)for(unsigned i=0;i<TASK_SLOTS;i++)if(!tasks[i].phase){t=&tasks[i];break;}
     if(r==AUDIO_OK && !t)r=AUDIO_E_RESOURCE;
-    if(r!=AUDIO_OK) {fault();bump(&stats.rejected);}
+    if(r!=AUDIO_OK) {if(r!=AUDIO_E_CANCELLED)fault();bump(&stats.rejected);}
     else {
         long tid=osal_get_current_tid();
         if(stats.producer_tid==-1)stats.producer_tid=tid;
         else if(stats.producer_tid!=tid)stats.producer_tid=-2;
-        *t=(ticket){.tag=tag,.serial=++stats.serial,.phase=PRIVATE,.producer=1};
+        *t=(ticket){.tag=tag,.serial=++stats.serial,.generation=generation,.phase=PRIVATE,.producer=1};
         bump(&stats.pending);bump(&stats.producing);if(stats.pending>stats.high)stats.high=stats.pending;
         *out=(ws63_crypto_task_token){(uint32_t)(t-tasks),t->serial};
     }
@@ -90,6 +93,7 @@ audio_result ws63_crypto_task_publish(ws63_crypto_task_token id)
 {
     unsigned k=osal_irq_lock();ticket *t=token(id);audio_result r=AUDIO_E_RESOURCE;
     if(t && t->phase==PRIVATE && t->task && !mutating && !stats.faults) {
+        if(!ws63_crypto_epoch_current(t->tag,t->generation))t->cancel=1;
         if(t->cancel)r=AUDIO_E_CANCELLED;
         else {t->phase=QUEUED;bump(&stats.published);r=AUDIO_OK;}
     }
@@ -143,6 +147,7 @@ void encrypt_done_sm3(void)
     ws63_crypto_task_token id={(uint32_t)(t-tasks),t->serial};t->phase=COMPLETING;
     uint32_t tag=t->tag;unsigned length=p[61]?16u:32u;
     crypto_callback cb=NULL;int notify=0;
+    if(!t->cancel && !ws63_crypto_epoch_callback(t->tag,t->generation))t->cancel=1;
     if(!t->cancel) {
 #ifdef WS63_AUDIO_NATIVE_TEST
         cb=ws63_test_crypto_callback(word(p+56));

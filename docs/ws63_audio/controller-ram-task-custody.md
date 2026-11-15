@@ -86,3 +86,8 @@ STATS均verified0，unverified合计1191；rx_late/duplicate/reordered/overflow0
 隔离后才走原ROM取消；已验证native AES callback内跨RAM取消模型。RAM报告/契约
 version1不变，不混入AES计数。详controller-aes-boundary.md末节；仅模型/构建，
 未把旧e70正常RAM硬件证据改成新AES非空或完整message/future fence。
+
+2026-11-15 父KDF入口代次软件接续：见controller-crypto-epoch.md。RAM/AES私有票据
+保存generation并在发布/回调检查，父已退出后关闭精确KDF入口，tombstone不重开；
+689/690模型、1085工具、3SDK分账，当前候选未实板，不解除安全恢复guard。RAM/AES
+的void dts_free返回仍不是内核成功证明，消息层28次结果不能替代任务层，后续补齐。

@@ -24,7 +24,7 @@ void encrypt_set_hash_task(uint32_t algorithm,const void *first,const void *seco
     uint32_t tag,hash_callback callback)
 {
     ws63_crypto_task_token token;
-    if(ws63_crypto_task_begin(tag,&token)!=AUDIO_OK)return;
+    if(ws63_crypto_task_begin(tag,(uintptr_t)callback,&token)!=AUDIO_OK)return;
     uint8_t *task=dts_malloc(80u);
     if(!task) {
         ws63_crypto_task_allocation_failed(token);ws63_crypto_task_producer_end(token);return;

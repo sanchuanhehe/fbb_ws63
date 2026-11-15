@@ -2891,7 +2891,20 @@ foreach(message_case normal unselected queued-before-dispatch noncrypto-queue-is
     add_test(NAME controller_crypto_message_${message_case} COMMAND test_crypto_messages ${message_case})
 endforeach()
 
+add_executable(test_crypto_epoch tests/test_crypto_epoch.c platform/ws63_native_crypto_epoch.c)
+target_include_directories(test_crypto_epoch PRIVATE include platform tests/native_stubs)
+target_compile_options(test_crypto_epoch PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_crypto_epoch PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_crypto_epoch PRIVATE -fsanitize=address,undefined)
+endif()
+foreach(epoch_case normal prearm-unscoped-not-rebound bad-tag invalid-bind foreign-and-other-callback
+        stale-callback wrong-owner retire-debts closed-admission no-reopen)
+    add_test(NAME parent_crypto_epoch_${epoch_case} COMMAND test_crypto_epoch ${epoch_case})
+endforeach()
+
 add_executable(test_aes_tasks tests/test_aes_tasks.c platform/ws63_native_aes_tasks.c
+    platform/ws63_native_crypto_epoch.c tests/crypto_epoch_native_stubs.c
     platform/ws63_native_aes_quiet.c platform/ws63_native_crypto_tasks.c platform/ws63_native_crypto_publish.c)
 target_compile_definitions(test_aes_tasks PRIVATE WS63_AUDIO_NATIVE_TEST=1 WS63_AUDIO_AES_TASK_CUSTODY=1)
 target_include_directories(test_aes_tasks PRIVATE include platform tests/native_stubs)
@@ -2904,7 +2917,8 @@ foreach(aes_task_case normal allocation-failure message-failure cancel-private-a
         cancel-queued cancel-active cancel-callback mixed-callback-cancel callback-next completion-before-producer
         address-handoff idle-lifecycle self-kick-failure capacity wrong-owner isr-submission overlap-init busy-reset
         other-worker-reset reentrant-irq callback-reset binding-changed bad-init cold-cancel
-        binding-query-sticky deinit-binding-sticky binding-mode-sticky)
+        binding-query-sticky deinit-binding-sticky binding-mode-sticky
+        epoch-normal epoch-close-private epoch-close-active epoch-ram-private epoch-ram-active epoch-late-both)
     add_test(NAME controller_aes_task_${aes_task_case} COMMAND test_aes_tasks ${aes_task_case})
 endforeach()
 
@@ -2923,7 +2937,7 @@ foreach(aes_case normal queue-engine-transitions multiple-no-arbitrary-cap unini
     add_test(NAME controller_aes_native_queue_${aes_case} COMMAND test_aes_quiet ${aes_case})
 endforeach()
 
-add_executable(test_crypto_tasks tests/test_crypto_tasks.c platform/ws63_native_crypto_publish.c platform/ws63_native_crypto_tasks.c)
+add_executable(test_crypto_tasks tests/test_crypto_tasks.c platform/ws63_native_crypto_publish.c platform/ws63_native_crypto_tasks.c platform/ws63_native_crypto_epoch.c tests/crypto_epoch_native_stubs.c)
 target_compile_definitions(test_crypto_tasks PRIVATE WS63_AUDIO_NATIVE_TEST=1)
 target_include_directories(test_crypto_tasks PRIVATE include platform tests/native_stubs)
 target_compile_options(test_crypto_tasks PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)

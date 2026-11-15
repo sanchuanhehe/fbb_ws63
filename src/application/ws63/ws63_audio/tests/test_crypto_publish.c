@@ -25,8 +25,8 @@ void dts_free(void *p)
     for(unsigned n=0;n<count;n++)assert(queue[n]!=p); /* a linked free is unsafe */
     ++freed;free(p);
 }
-audio_result ws63_crypto_task_begin(uint32_t tag,ws63_crypto_task_token *out)
-{assert(tag && out && !locked);*out=(ws63_crypto_task_token){0,1};return AUDIO_OK;}
+audio_result ws63_crypto_task_begin(uint32_t tag,uintptr_t callback,ws63_crypto_task_token *out)
+{assert(tag && callback && out && !locked);*out=(ws63_crypto_task_token){0,1};return AUDIO_OK;}
 audio_result ws63_crypto_task_attach(ws63_crypto_task_token id,void *p)
 {assert(id.serial==1 && p && !locked);return AUDIO_OK;}
 audio_result ws63_crypto_task_publish(ws63_crypto_task_token id)

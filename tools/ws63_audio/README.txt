@@ -5896,3 +5896,21 @@ crypto_message_evidence.py CAPTURE_DIRECTORY
   is NOT_EXERCISED, failure is nonzero exit. Reports boot custody, NOT per-message
   parent identity, future-source closure, encryption correctness or secure recovery.
   Firmware/raw UART/waves/output remain artifacts/, tool and tests stay in Git.
+
+Parent KDF epoch admission (AUTH-only; persistent closure, not native reuse)
+ws63_native_crypto_epoch binds the private parent's acb/generation/Host owner;
+exact native callback+tag gets ticket generation. Publication/callback recheck,
+close after parent gone and known custody gates before retire. No extra media
+pool/task/credit. Retired tombstone cannot reopen; recovery guard is unchanged.
+audit_crypto_epoch.py NAME --elf CANDIDATE_ELF
+  Python3 + bundled RISC-V binutils, reads pinned Controller archive and ELF;
+  fresh artifacts/ws63-audio/NAME stores exact original owner/callback evidence,
+  compiled FUNC witnesses, commands/hashes. No flashing/reset/device mutation.
+crypto_epoch_evidence.py CAPTURE_DIRECTORY
+  Read-only Python3; verified message/HCI/worker/build and selected boot epoch,
+  requires paired crypto_parent_epoch_version1 and14 compiled witnesses. JSON
+  stdout/nonzero on incomplete/failed/unexercised normal parent KDF lifetime.
+  Does not prove closed-request hardware rejection, rebind, full producer or
+  generation fence, secure recovery, PCM or M0-M5. Synthetic fixtures remain
+  test_crypto_epoch_link/test_crypto_epoch_evidence; production-C models in
+  test_crypto_epoch and six composed test_aes_tasks epoch-* cases.
