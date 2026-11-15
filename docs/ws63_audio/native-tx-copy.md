@@ -196,3 +196,56 @@ omitted。当前记录只有最后一个source generation的前4个拒绝，omit
 含4049项SHA，index b017de936d1b9e41a3792d9f6f6be90a98f0eb7537b26455a9bb29aa58b7de98。
 首次归档器tuple/list拼接错误在创建index前失败，原driver/log保留；修复仅拼接，
 相同review逐字节核对后冻结，不重做设备操作或改变测试。新源码尚未两板执行。
+
+## 41f69f7a 两角色判别终态：定位软件窗口，未完成因果闭环
+
+预先冻结的两轮：control-tx-frontier-media-g301/g305-20261116-r1，各一次，无重试。
+同一既有加密48k24mono1440B/10ms候选，未改PHY/槽、cache/r1/2ms/credit或载荷。
+额外一次任务时钟读存在开销，不能称为零扰动，或据非交替短测判改善/回退根因。
+两端同manifest版本1、正常更新安装/map、application-return、STOP/DRAIN、native
+退休及限定安全观察门禁通过；原两control总FAIL全部保留，整体PCM质量继续失败。
+
+本机源generation2的实际拒绝记录：
+- G301：106拒绝，仅保留4、omitted102；两次SELECT timeout；ticket315的
+  observed6859808→selected6861644（1836us），原through6860889，进入native前
+  已晚755us，native区间117us。该条不能归咎实际复制；墙钟仍包含IRQ/抢占。
+  ticket320 observed6910604→selected6910688（84us），through6910898，finished
+  6911757，native区间1069us跨窗；尚不能区分调用前抢占、native检查和实际复制。
+- T305：该代次拒绝0，空账有效但EXERCISED=false，不假称覆盖非空拒绝。
+- G305：81拒绝，4记录、omitted77；两次SELECT timeout、两次其他拒绝。
+- T301：2拒绝均记录，一次SELECT timeout、一次其他拒绝。
+10条样本=5 SELECT timeout+1进入native前过窗+1 native区间跨窗+3其他；省略179条。
+第一源周期以及省略项没有获得本时间点，不能把这10条推广为393过期或446补零
+的一一因果。无成功target的SELECT失败不猜counter；OTHER仍查原始stage/result。
+旧94a7没有该时间点，新工具对它明确NOT_RECORDED/FAIL，不追认历史结果。
+
+两轮累计2412提交=1990原生安全退休UNCONFIRMED+393公开expired+29failed；
+1937内容正确正式回调=1937数字消费，bad/duplicate/ISR0。446补零、6native RX错误
+独立报告，UNKNOWN不命名CRC/MIC/空口丢失。28/28 eligible尾帧按原轴DRAIN，
+expire/cancel0；RXPD1986 offered=freed，1974副本=retired，12blocked，最终公开/
+原生资源和credit门禁均安全。此处没有逐帧统计闭合或99.9%交付率通过声明。
+8段first→last2989887～3039636us、first→source_closed3000160～3056811us；45s
+只是各轮观察窗。有限Host峰4052/8192B、overflow0，非完整WCET/IRQ/安全路径证明。
+无LA、未校准跨板E2E，不判定高stereo5ms或20/30/100ms目标通过。
+
+软件提交41f69f7a783174184a1c62411e330613d03746a5，MEDIA签名输入：
+node1 2ef96e35975d9d972e91351640691577cbc11c190adc580ef9961357bd4a2726；
+node2 c2e99fa64bc2c0527791593677e2450e52ca85b42caac1b69011fc546cad8348。
+这是工具刷写输入及完成证据，不冒充Flash独立读回。每轮命令/复位窗口及精确
+源/固件/UART SHA在receipt/campaign和tx-frontier-software-20261116-r1中保存。
+硬件胶囊tx-frontier-hardware-20261116-r1/index.json核验128项，SHA
+6ca3adea62265feabc108f67a8edd5f5621055ede8a0e21a47ab12d7a9b645f3；summary.json
+含逐板/逐周期/逐ticket原记录、明确省略与原FAIL，未过滤失败样本。
+
+只读复现：
+ python3 tools/ws63_audio/service_timing_evidence.py tx-frontier artifacts/ws63-audio/control-tx-frontier-media-g301-20261116-r1/23121301.tx-frontier-selected.uart.bin --parent 1 --generation 2
+ python3 tools/ws63_audio/service_timing_evidence.py tx-frontier artifacts/ws63-audio/control-tx-frontier-media-g305-20261116-r1/23121305.tx-frontier-selected.uart.bin --parent 1 --generation 2
+ python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/tx-frontier-hardware-20261116-r1/index.json
+其他两端同命令替换各自selected文件，空账/省略语义不变。以上不烧录/复位。
+当前G305=node1/T301=node2为本候选，正常RELEASE、无活动实验。
+
+下一在既有native接受观测中分清IRQ前等待、IRQ内有效性/安全检查与复制，保留
+单一TX owner、严格前后窗口、align4/容量/MIC/EM重叠拒绝、失败零发布和实际退休。
+只有证据支持后才优化；不凭成功copy的有限120us推断失败分支相同，也不把本
+观察变成AUTO/完整参数更新、安全恢复及其他M0～M5的长期前置阻塞。原高目标与
+全部原验收继续ACTIVE，供给/Host/未知无线错误分别追踪，不加credit或挪r1兜底。

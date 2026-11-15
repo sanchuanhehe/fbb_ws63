@@ -4853,3 +4853,11 @@ source2有select6/21、publish40/36，不能将observed→finished的1～2ms称�
 原窗口/结果/PCM/cache/r1/credit/时隙保持；软件/SDK后提交，再固定MEDIA两角色
 各一次，仅判别等待位置，不预称优化成功。详native-tx-copy.md；完整geometry/
 AUTO、安全恢复、高stereo5ms低时延及全部原M0～M5门槛仍ACTIVE。
+
+2026-11-16 41f69f7a两角色判别完成：10条拒绝样本定位到SELECT、native前过窗和
+native区间跨窗，179省略+首代未记录仍UNKNOWN，不把全部393 expired/446补零
+归因复制或空口。1937正式=消费、28尾帧DRAIN、1990UNCONFIRMED退休，原两总FAIL
+保留；实际约3s×8段，45s是观察，非高目标/质量/E2E通过。128SHA封存及逐ticket
+见native-tx-copy.md。下一既有native接受区间拆IRQ前等待/内部复核/复制，再按证据
+优化，并接业务预算；full geometry/AUTO/安全恢复/高目标/M0～M5继续，不扩大窗口。
+当前G305/T301正常RELEASE、无活动实验，避免重复执行已完成的两轮。
