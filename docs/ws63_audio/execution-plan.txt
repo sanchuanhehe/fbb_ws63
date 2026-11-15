@@ -4507,3 +4507,13 @@ ELF/ROM静态审计通过，未新增本候选实板结果。原调度trampoline
 worker与原有PCM/资源门禁；继续补派生任务/AES引擎/后续消息和来源截止，安全
 恢复与一次auth门禁不解除。详controller-worker-custody.md。16b2c50d范围、高
 stereo加密/低时延/AUTO及全部未修订M0～M5仍ACTIVE，不以320B取代高目标。
+
+2026-11-15 139dc2c1候选两角色已执行：G301/T305及G305/T301，四样本worker各
+实际分配/内核删除/free1，pending/fault0；独立非空worker及原有HCI/map/资源/
+尾帧/正式回调样本门禁通过。1201正式=消费、20尾帧全DRAIN，补零/bad/duplicate/
+native RX错误0；TX1210全部安全退休UNCONFIRMED。原控制总FAIL和7项False保留，
+不冒充99.9%/时延/恢复/普通SLE/第三方或长测。每源约3秒，45秒只是采集。
+108项原始证据及逐板时间/计数/签名哈希见controller-worker-custody.md，工具
+提交b5fff8bd与固件139dc2c1分开。下一接续Controller派生任务/AES引擎/保留消息
+和service来源截止的真正屏障，安全恢复及一次auth门禁仍保留；不重复本轮。
+16b2c50d单对单无压缩范围、高stereo加密/低时延/AUTO及原M0～M5仍ACTIVE。

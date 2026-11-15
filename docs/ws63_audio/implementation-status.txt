@@ -1476,3 +1476,12 @@ ROM审计通过；默认镜像bin/sign/pkg/ALLOC/PT_LOAD等价。本候选尚无
 原审计拒绝与中间版本留存。新SRAM64B另加可写TCM52B，不混作完整RAM预算；
 详controller-worker-custody.md。下一正常fresh-auth/PCM两角色；80B/64B派生任务、
 AES/Controller消息/future屏障、安全恢复及原完整M0～M5继续未完成。
+
+2026-11-15 139dc2c1正常fresh-auth/加密320B两角色硬件已终态：非空worker
+句柄共4分配=删除=free、fault/pending0；302选定Host节点原free返回，公开/
+原生池0及FREE2。1201正式回调=数字消费，20尾帧排空，zero/bad/duplicate/native
+RX错误0。1210 TX仍UNCONFIRMED，两轮原总FAIL及七项False不改。9个正式回调前
+阶段计数可闭合，未逐帧归因；verified0/unverified1201，未校准端到端。
+每源约3s，Host有限峰4004/8192B。详controller-worker-custody.md及108rawSHA
+索引。删除失败/旧代次/KDF/AES/Controller消息/未来来源/安全恢复/高目标/AUTO/
+普通SLE/第三方/长测仍未完成，goal ACTIVE；本轮已完成范围不再标为待执行。

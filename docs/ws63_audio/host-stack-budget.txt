@@ -2061,3 +2061,13 @@ so that field is not a pure code/RO account. No whole-RAM/heap-peak proof or
 new task/stack. Details and exact evidence:controller-worker-custody.md;
 stack-crypto-worker-node1-20261115-r2/audit.json. Models/build/static only,
 no candidate hardware watermarks or M5 pass. Prior budgets/FAILs preserved.
+
+2026-11-15 139dc2c1 hardware finite Host observations (two role mappings)
+------------------------------------------------------------------------
+G301/T305:3432/4004B;G305/T301:3432/3432B, each8192B stack and overflow0.
+These four finite samples satisfy the <=7168B engineering margin only; no
+Controller-worker stack/whole call-chain/all-fault bound or root-cause delta
+is inferred. Software OPEN2864B/SRAM+64B/TCM+52B budget remains separate.
+Exact sources, signed hashes, actual~3s source spans and108rawSHA index are
+in controller-worker-custody.md and crypto-worker-hardware-20261115-r1.
+No calibrated E2E/heap-peak/full RAM/long-run claim. Original failures retained.

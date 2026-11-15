@@ -930,3 +930,18 @@ KDF-task/AES-engine/message/future closure.567/568 ASan+UBSan,1028 tools,3finalS
 and2saved-ELF/ROM audits pass; no new hardware. See controller-worker-custody.md
 for exact contracts,17 linked witnesses, original refusals and signed hashes.
 Zero counts are not nonempty coverage; secure recovery remains prohibited.
+
+2026-11-15 139dc2c1 actual normal worker handles, two role mappings
+----------------------------------------------------------------
+Observerb5fff8bd, G301/T305 thenG305/T301, exact r4 secure320 images. Four
+physical endpoint samples each allocate/delete/free1, pending/fault/rejected0,
+owner6,last delete/free0. The nonempty worker-handle observer and old HCI/map/
+EEQ/drain/tail/fresh-child/sample gates pass; original control totals remainFAIL.
+1201formal=consume,20tails DRAIN,zero/bad/duplicate/nativeRX-error0;1210safe TX
+allUNCONFIRMED.302selected native Host node actual frees, all public/native
+pools0/FREE2.5paused+4service-stopped explain only aggregate count closure;
+not per-frame causality/RF reliability. Each source~3s;45s is capture only.
+Full per-role counts, original seven False gates, local timing/unverified1201,
+finite Host peak4004/8192B and108rawSHA are in controller-worker-custody.md.
+No delete/free failure,already_gone,OOM,cancel,full KDF/AES/Controller messages/
+future producers,secure recovery or M0-M5 acceptance established. Guards stay.

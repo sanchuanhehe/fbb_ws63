@@ -1,6 +1,6 @@
 # WS63 Controller crypto-worker 句柄所有权
 
-2026-11-15，基准 `3a80dfbd1`。goal 仍为 ACTIVE，沿用 `16b2c50d` 范围及全部未修订 M0～M5 门槛。本阶段是生产代码、主机模型、SDK 与静态证据，**尚无本候选硬件结果**。
+2026-11-15，软件基准 `3a80dfbd1`。goal 仍为 ACTIVE，沿用 `16b2c50d` 范围及全部未修订 M0～M5 门槛。软件阶段的模型／SDK证据与后续两角色实板结果分别记录；最新硬件结论见末节。
 
 ## 直接证据与实现选择
 
@@ -72,3 +72,50 @@ python3 tools/ws63_audio/audit_crypto_producers.py FRESH_ABI --rom artifacts/ws6
 静止快照与非空执行分开：requested=allocated+create_failed=serial，allocated=deleted+already_gone=freed，pending／fault／rejected／free错误为0；按类别校验最后delete原始返回值、owner、同parent退休顺序及干净复位窗口。freed=0只能为NOT_EXERCISED。保留parent原fault，不将资源专项当作鉴权、PCM、KDF计算或恢复成功。
 
 9组新读取器模型、30项相关定向及1037项完整工具测试通过。旧eb537b6e两角色HCI报告逐字段重放相同，旧capture开启worker选项均明确拒绝。模型、日志、工具及旧结果对照位于 `artifacts/ws63-audio/crypto-worker-observer-20261115-r1/` 索引。未重复Host-C模型／SDK，无新硬件结果。软件候选及全部原失败继续保留；下一步在安全边界烧录139dc2c1最终固件，执行正常fresh-auth／加密320B角色交换。
+
+## 139dc2c1 两角色硬件结果
+
+固件源码 `139dc2c111a83fc6e802d9fbcc90806ec2bc3f5b`，独立观测器 `b5fff8bd543b16d621270f3a8dd57d416c47304a`。使用上述r4两份sign哈希，先G301／T305，再在资源退休后交换为G305／T301；每轮实际烧录、nRESET及新鲜启动均有receipt。没有把物理复位当成软件恢复。
+
+| 采集目录（artifacts/ws63-audio/） | 本地板／角色 | 本地TX提交 | 从对端正式RX＝数字消费 | 正常STOP尾帧排空 |
+|---|---|---:|---:|---:|
+| control-crypto-worker-pcm-g301-20261115-r1 | 23121301／G | 300 | 299 | 6/6 |
+| 同轮 | 23121305／T | 304 | 300 | 3/3 |
+| control-crypto-worker-pcm-g305-20261115-r1 | 23121305／G | 300 | 302 | 7/7 |
+| 同轮 | 23121301／T | 306 | 300 | 4/4 |
+
+本地TX和本地RX来自相反方向，不能将同一行直接相除作为交付率。每端一个START，无本候选secure retained-channel reSTART或恢复测试。两轮原控制总结果均保持 **FAIL**；七项原False为 `pcm_tx_success`、`pcm_ordering`、`pcm_deferred_trace`、`pcm_rx_ownership`、`configured_radio_profile`、`secure_pcm_acceptance_implemented`、`pcm_source_policy`。本专项没有删除、覆盖或重新解释这些总门槛，也不把全部False都归因于UNCONFIRMED。
+
+专项真实结果：
+
+- 四个板端样本各 requested=allocated=deleted=freed=1，create_failed／already_gone／pending／faults／rejected=0，last_delete／last_free=0，Controller owner=6。实际非空句柄回收已观察；不是KDF分支或计算执行证明。already_gone、删除／free失败、OOM、地址复用抢占及取消仍只在模型中覆盖。
+- 正式任务回调1201，数字消费1201；应用逐帧检查未报bad／duplicate／ISR，独立样本CRC通过。补零0，原生RX错误描述符0；有限短测不能据此证明稳态零丢包或>=99.9%按期限交付。
+- 已正式交付的20个STOP尾帧全部DRAIN，cancel_before／cancel_after／expired=0。RX custody offered=freed=1210，copied=copy_retired=1205，paused blocked=5；service seen1205=stopped4+pushed1201。只能说明这些阶段计数闭合，**未完成逐SDU的一一对应归因**，不能称9帧空口丢失或据此证明空口零丢失。
+- TX1210全部安全退休并归还资源，结果仍为UNCONFIRMED；confirmed／expired／cancelled／failed均0。最终原生FREE2、queued／inflight／done=0，公开池、RX副本／borrow为0。资源回收不证明空口ACK。
+- 302个选定Host HCI内部事件全部执行，302个native节点分配＝issued＝原free返回，pending／fault／allocation_failed=0；各类有限high2，不是共享队列最坏容量证明。START2、positive REPLY2、QUERY4实际完成；NEGATIVE和自然超时未执行。
+- 首8/live map、事件身份／EEQ、native TX/RX drain、每STOP一次RX、尾帧、fresh-pair／child安装及正式回调样本专项均通过。不是正式0x25／0x26全参数更新、AUTO或普通SLE完整回归。
+- Host有限峰值4004/8192B，无overflow，低于本阶段7KiB工程门槛；不是Controller栈、所有异常路径或全调用链上界。
+- 公开统计rx_late／rx_duplicate／rx_reordered／rx_overflow均0，tx_used／rx_used为0、credit2；verified0、unverified1201，时间质量未校准。原ordering等总判据仍False，不能用这些局部计数替代其完整要求。
+
+实际源运行时长，单位us，均在各自同板TCXO内计算（first→last生成完成／first→源关闭）：
+
+```text
+G301 2989631 / 2999538      T305 3029881 / 3037928
+G305 2989746 / 2999561      T301 3049546 / 3061348
+```
+
+45秒只是采集窗口，实际各源约3秒。未采逻辑分析仪、未校准两端时钟，未判断30ms或旧100ms端到端指标；没有用接收本地时间冒充跨端时延。高stereo／低时延／AUTO、1h／24h、1000启停、100恢复、完整安全／SLE／第三方结果均未新增。
+
+硬件封存 `artifacts/ws63-audio/crypto-worker-hardware-20261115-r1/index.json` 验证108项原始SHA，包含四份flash/reset、两轮UART、原control FAIL、所有独立结果、driver及软件／工具提交绑定。`summary.json` 保存逐板统计、原False列表、raw／selected SHA和本地源时间；附录另保存文档与资源池证据。没有隐藏失败样本，未修改原payload／r1／缓存／credit／时隙或任何总判据。
+
+只读复核可运行：
+
+```sh
+python3 tools/ws63_audio/hci_event_evidence.py artifacts/ws63-audio/control-crypto-worker-pcm-g301-20261115-r1 --crypto-worker
+python3 tools/ws63_audio/hci_event_evidence.py artifacts/ws63-audio/control-crypto-worker-pcm-g305-20261115-r1 --crypto-worker
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/crypto-worker-hardware-20261115-r1/index.json
+```
+
+复现设备操作使用既有 `serial_flash.py SERIAL BUILD FRESH_OUTPUT --entry ws63-audio --baud 460800`，按表分配node1给G、node2给T；完整绝对路径／命令／哈希保存在每轮receipt。随后执行 `control_campaign.py FRESH_CAPTURE --node1-build BUILD1 --node2-build BUILD2 --client-serial G_SERIAL --seconds 45 --full-window`。这些命令会烧录或复位，两板旧资源不明时须先保留证据，不能将重置记作恢复。
+
+下一步继续Controller派生任务／AES引擎／保留消息及service未来来源的真正退休屏障。当前只证明正常四个非空worker句柄回收，安全恢复仍禁用，M0～M5继续未完成。
