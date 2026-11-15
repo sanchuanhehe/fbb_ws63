@@ -1,3 +1,23 @@
+2026-11-16 04c12f470 Host MP回执两角色实板（goal ACTIVE，scope16b2）
+G301/T305与G305/T301、320B/10ms双向加密/正常fresh pair，两轮MP/资源/map/事件/尾帧
+独立门禁通过。四端MP各2、共8分配=真实LOS0=原生返回后退休，prefix0、fault/pending0；
+4B前缀/失败/fatal仅模型，ROM内部/旧SMP/未来来源/逐计算代次仍未全封闭，guard保持。
+1196正式=消费、内容/重复/IRQ0；7补零，2无credit拒绝+5native入队UNKNOWN仅计数闭合，
+未逐帧归因；原生错5不命名MIC/CRC，原两总FAIL/七False及TX1209全UNCONFIRMED保留。
+21已交付尾帧全DRAIN，池/borrow0、credit2/FREE2、TXPD/buffer0；RAM/AES各4真实kernel，
+msg28/node302/worker4退休，ECC0未执行。源2.989917～3.049805s，45s为观察，非长测。
+Host有限checkpoint3432/8192/overflow0，晚于checkpoint的MP冷输出未纳入新峰值。
+详sle-host-crypto-reference.md、secure-pcm-entry.txt及host-mp-custody-hardware-20261116-r1。
+下一G-key候选故障/旧SMP与代次边界，再安全回连及原协议/STOP/补零/发现历史/AUTO/
+高目标/SLE/第三方/长测；无校准E2E/99.9%或M0～M5完成声明，不改载荷/无线/缓存门槛。
+
+复现及原始证据：两个control-host-mp-pcm-g301/g305-20261116-r1；各-receipt.json保存
+精确烧录/reset/capture命令。软件04c12f470/host-mp-custody-software-20261116-r1绑定4SDK
+ELF/BIN/sign哈希；两轮独立重算及原UART SHA在host-mp-custody-hardware-20261116-r1。
+combined-index 87a95f48788d27acd9d03f7438bd1be1f12fd79db11fe0370b2e9f0cd2e4831f。
+1211生成→1209提交（2credit拒绝）→1204offered/freed→blocked4+copied1200→stopped4+
+1196正式/消费；仅计数链，不是7次补零的一一归因。不得以局部资源回执代替应用交付。
+
 正常鉴权前置与加密PCM候选接入（M4未验收）
 ==========================================
 2026-11-03；基线18818ffc3563d34a9f19e7d0c0aa5475c25baae7。

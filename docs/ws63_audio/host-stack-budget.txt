@@ -1,3 +1,8 @@
+2026-11-16 04c12f470两映射四端有限Host checkpoint均3432/8192、overflow0；
+新Host MP冷输出位于这些checkpoint之后，未测其后的完整峰值，也未测panic/失败路径。
+静态init/free32、kernel48、quiet16B及OPEN2864/report112继续为选定证据，非全调用链界。
+详sle-host-crypto-reference.md与host-mp-custody-hardware-20261116-r1，不因短测放宽门槛。
+
 2026-11-16 Host MP候选：两个SDK的init/free入口32B、kernel48B、quiet16B，
 parent_auth_retired112B和OPEN选定路径2864B保持；原生ROM、内核、panic/context未知，
 不是全峰值保证。可写输入新增164B，TCM.data_tcm76+主SRAM.plat_bss_flash88分账；

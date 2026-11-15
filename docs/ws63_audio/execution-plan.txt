@@ -1,3 +1,16 @@
+2026-11-16 04c12f470 Host MP回执两角色实板（goal ACTIVE，scope16b2）
+G301/T305与G305/T301、320B/10ms双向加密/正常fresh pair，两轮MP/资源/map/事件/尾帧
+独立门禁通过。四端MP各2、共8分配=真实LOS0=原生返回后退休，prefix0、fault/pending0；
+4B前缀/失败/fatal仅模型，ROM内部/旧SMP/未来来源/逐计算代次仍未全封闭，guard保持。
+1196正式=消费、内容/重复/IRQ0；7补零，2无credit拒绝+5native入队UNKNOWN仅计数闭合，
+未逐帧归因；原生错5不命名MIC/CRC，原两总FAIL/七False及TX1209全UNCONFIRMED保留。
+21已交付尾帧全DRAIN，池/borrow0、credit2/FREE2、TXPD/buffer0；RAM/AES各4真实kernel，
+msg28/node302/worker4退休，ECC0未执行。源2.989917～3.049805s，45s为观察，非长测。
+Host有限checkpoint3432/8192/overflow0，晚于checkpoint的MP冷输出未纳入新峰值。
+详sle-host-crypto-reference.md、secure-pcm-entry.txt及host-mp-custody-hardware-20261116-r1。
+下一G-key候选故障/旧SMP与代次边界，再安全回连及原协议/STOP/补零/发现历史/AUTO/
+高目标/SLE/第三方/长测；无校准E2E/99.9%或M0～M5完成声明，不改载荷/无线/缓存门槛。
+
 2026-11-16 Host MP工作区借用/内核回执软件候选（goal ACTIVE，scope16b2）
 接续36e5：AUTH包装原ROM init/free，持有单个IRQ保护的2368B工作区借用，按实际BTOS
 0/4B策略核对精确kernel地址、真实LOS结果及native返回后才退休；失败隔离，不强清。

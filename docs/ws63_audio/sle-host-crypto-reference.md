@@ -177,7 +177,7 @@ ROM内部直接调用仍绕过ELF wrap，未证明全体未来调用者隔离。
 工具focused及1139工具全套通过。首轮两个模型因重复测试桩链接失败，保留r1，修正后
 使用新r2目录；这不是设备故障或硬件通过。两角色正常secure320与G-key负例共4个SDK
 构建、10项各自compiled custody检查、两份各109函数的ROM/ELF/BIN复核均通过。
-模型中的1000次地址复用/任务交接不是M5实板1000次启停。
+模型中的1000次顺序地址复用/计算任务交接不是M5实板1000次启停。
 
 两节点入口栈分别为init32/free32/kernel48/quiescent16B；OPEN选定路径2864、退休输出
 112B保持。不是全调用链或异常峰值上界。组件已分配可写输入段比6bf候选增加164B，
@@ -202,3 +202,51 @@ kernel硬件回执、算法、安全复用、校准E2E或完整普通SLE回归�
 
 M0～M5、高stereo低时延、
 STOP复用、补零归因、正常更新/AUTO、发现历史、安全恢复、SLE、第三方及长测仍未完成。
+
+### 04c12f470 两角色实板接续（2026-11-16）
+
+已按前述同一配置完成`control-host-mp-pcm-g301-20261116-r1`与`...g305...`，
+每轮均烧录精确signed候选、nRESET建新boot、正常fresh pair，再运行双向320B/10ms。
+没有改缓存、r1、2ms门槛、credit或无线时隙。两轮资源/map/事件/STOP尾帧、Host MP
+及原RAM/AES/message/worker独立门禁通过；原normal control总结果仍FAIL，不覆盖。
+
+| 实际G/T映射 | 正式应用有效PCM／数字消费 G,T | 补零 G,T | Host MP分配＝真实kernel成功＝native返回后退休 G,T |
+|---|---|---|---|
+| G301/T305 | 302,300／302,300 | 0,0 | 2,2 |
+| G305/T301 | 296,298／296,298 | 5,2 | 2,2 |
+
+四端合计8个MP计算的原生借用均退休，kernel_failed/pending/faults=0，现场prefix均0、
+cache_state2、最后计算owner15。证明的是已包装Host工作区的真实成功释放与原生返回，
+不是逐计算parent generation、ROM内部全覆盖、算法known-answer、缓存私钥清除或安全
+自动恢复。4B统计前缀、kernel失败和fatal错误路径仅有模型，尚未实板。
+
+合计1211个源帧、1209次接受，1196次正式有效交付＝数字消费；内容错误、重复、ISR
+回调为0。T301有2次无credit拒绝（expired/full/state/busy均0），5帧native TX到RX入队
+计数UNKNOWN缺口，原生错误描述符5，补零7。`7=2+5`只是总计数闭合，没有逐帧对应，
+不得据此将补零全部结案或将UNKNOWN命名为空口/MIC/CRC错误。
+1204次native offered均freed，其中blocked4/copied1200；1200份copy均退休，stopped4＋
+正式1196。21个已交付STOP尾帧按DRAIN全部消费；不能外推为通道复用/重START或1000轮。
+TX1209均UNCONFIRMED，结果未改成ACK成功，资源/credit仍独立对账。
+
+四端资源最终pool/borrow/queued0、credit2/native FREE2、TXPD/buffer0。原RAM/AES各4次
+真实kernel成功，消息28、原生HCI node302、worker4退休，Controller ECC仍0未执行。
+两轮原总FAIL各保留七个False：pcm_tx_success/pcm_ordering/pcm_deferred_trace/
+pcm_rx_ownership/configured_radio_profile/secure_pcm_acceptance_implemented/pcm_source_policy。
+没有按新MP局部成功放宽它们。
+
+实际源first-to-last跨度2.989917～3.049805秒，45秒是观察窗口；没有校准E2E、99.9%、
+小时/24小时长测或完整SLE回归声明。四端有限Host checkpoint均3432/8192、overflow0；
+MP冷输出在该checkpoint之后，不构成含新printf/panic/全部加密异常路径的峰值证明。
+
+原始UART、flash/reset命令和SHA、原FAIL、独立门禁及顺序/源时间保存在
+`artifacts/ws63-audio/host-mp-custody-hardware-20261116-r1/normal-summary.json`；
+计数补充为`source-rejection-supplement.json`。128文件combined-index SHA-256
+`87a95f48788d27acd9d03f7438bd1be1f12fd79db11fe0370b2e9f0cd2e4831f`；
+release-binding关联实现04c12f470与本地结果提交，完整源码/固件哈希仍在软件capsule。
+复现flash和control argv见每轮`-receipt.json`；离线可直接运行
+`python3 tools/ws63_audio/task_heap_evidence.py artifacts/ws63-audio/control-host-mp-pcm-g301-20261116-r1`，
+另一映射改g305。该命令不访问设备，保留原control FAIL，不能当M0～M5整体通过。
+
+新候选G-key故障路径虽已构建，本轮未烧录；下一接续错误密钥退出及旧SMP/未来调用者/
+代次安全边界。停止重启、逐帧补零、正常更新/AUTO、高stereo低时延及剩余协议工作
+继续保留，安全复用guard不解除。本里程碑只补实际Host MP回收证据，不关闭goal。
