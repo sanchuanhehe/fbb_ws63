@@ -2049,3 +2049,15 @@ not authentication/media/error/IRQ/ROM upper bounds. New helper has no added
 static objects and keeps the software accounting above; actual small cleanup
 coverage is not whole heap, dynamic peak or long-run leak proof. See
 never-connected-hardware-20261115-r1/summary.json and raw270SHA index.
+
+2026-11-15 checked Controller worker handle (final secure320 node1r4)
+-----------------------------------------------------------------
+Selected OPEN2864B unchanged; own create48/destroy32/identity16/quiescent16B,
+parent retirement64B. Native kernel/ROM/IRQ/indirect/context not summed as a
+whole-path bound. Component SRAM111207->111271B, writable111179->111243B:64B
+new owner/report; separately52B initialized writableTCM stats,116B total new
+writable static objects. Existing code_or_readonly_non_sram includesdata_tcm,
+so that field is not a pure code/RO account. No whole-RAM/heap-peak proof or
+new task/stack. Details and exact evidence:controller-worker-custody.md;
+stack-crypto-worker-node1-20261115-r2/audit.json. Models/build/static only,
+no candidate hardware watermarks or M5 pass. Prior budgets/FAILs preserved.

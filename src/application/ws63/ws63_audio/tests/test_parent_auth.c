@@ -9,7 +9,7 @@ static long tid=10;
 static int alive=1;
 static audio_result empty_media;
 static unsigned empty_checks;
-static audio_result media,rx,commands,notifications,snapshot,parent_gone,peer_gone,security_commands,security_timers;
+static audio_result media,rx,commands,notifications,snapshot,parent_gone,peer_gone,security_commands,security_timers,crypto_workers;
 static errcode_t api;
 static ws63_iob_parent parent;
 static sle_addr_t peer={.type=0,.addr={2,0x63,0,0,0,2}};
@@ -41,6 +41,7 @@ audio_result ws63_native_sm_timer_quiescent(void) { return security_timers; }
 audio_result ws63_native_security_queue_quiescent(void) { return security_commands; }
 audio_result ws63_native_hci_owner_quiescent(void) { return commands; }
 audio_result ws63_native_connection_quiescent(void) { return notifications; }
+audio_result ws63_native_crypto_worker_quiescent(void) { return crypto_workers; }
 int ws63_native_llcp_parent_alive(uint16_t h,uint32_t gen) { assert(h==3 && gen==9);return alive; }
 audio_result ws63_native_llcp_quiescent(uint16_t h,uint32_t gen) { assert(h==3 && gen==9);return parent_gone; }
 audio_result ws63_native_llcp_peer_quiescent(const uint8_t *p,uint32_t gen)
@@ -72,7 +73,7 @@ static void reset(void)
     if(a.material.bound) {
         tid=10;irq=0;
         if(a.state!=WS63_AUTH_FAILED) (void)ws63_parent_auth_cancel(&a);
-        media=empty_media=rx=commands=notifications=security_commands=security_timers=parent_gone=peer_gone=AUDIO_OK;record_present=0;
+        media=empty_media=rx=commands=notifications=security_commands=security_timers=crypto_workers=parent_gone=peer_gone=AUDIO_OK;record_present=0;
         assert(ws63_parent_auth_retire(&a)==AUDIO_OK);
     }
     assert(!locks);memset(&a,0,sizeof(a));memset(&parent,0,sizeof(parent));
@@ -80,7 +81,7 @@ static void reset(void)
     memset(&info,0,sizeof(info));memset(info.link_key,0xa7,sizeof(info.link_key));
     info.crypto_algo=1;info.key_deriv_algo=2;info.integr_chk_ind=1;info.is_bond=0;
     locks=irq=submits=inline_events=auth=encrypted=0;tid=10;alive=1;record_present=1;
-    media=empty_media=rx=commands=notifications=security_commands=security_timers=snapshot=AUDIO_OK;api=0;empty_checks=0;
+    media=empty_media=rx=commands=notifications=security_commands=security_timers=crypto_workers=snapshot=AUDIO_OK;api=0;empty_checks=0;
     parent_gone=peer_gone=AUDIO_E_BUSY;
 }
 static void arm(void)
@@ -118,7 +119,11 @@ static void retire(void)
     security_timers=AUDIO_OK;commands=AUDIO_E_BUSY;
     assert(ws63_parent_auth_retire(&a)==AUDIO_E_BUSY);
     commands=AUDIO_OK;rx=AUDIO_E_BUSY;assert(ws63_parent_auth_retire(&a)==AUDIO_E_BUSY);
-    rx=AUDIO_OK;media=AUDIO_E_BUSY;assert(ws63_parent_auth_retire(&a)==AUDIO_E_BUSY);
+    rx=AUDIO_OK;crypto_workers=AUDIO_E_BUSY;
+    assert(ws63_parent_auth_retire(&a)==AUDIO_E_BUSY && !memcmp(&held,&a.material,sizeof(held)));
+    crypto_workers=AUDIO_E_RESOURCE;
+    assert(ws63_parent_auth_retire(&a)==AUDIO_E_RESOURCE && !memcmp(&held,&a.material,sizeof(held)));
+    crypto_workers=AUDIO_OK;media=AUDIO_E_BUSY;assert(ws63_parent_auth_retire(&a)==AUDIO_E_BUSY);
     media=AUDIO_OK;assert(ws63_parent_auth_retire(&a)==AUDIO_OK && a.state==WS63_AUTH_RETIRED);
     for(unsigned i=0;i<sizeof(a.material.session_key);i++)assert(!a.material.session_key[i]);
     for(unsigned i=0;i<sizeof(a.material.iv_basis);i++)assert(!a.material.iv_basis[i]);

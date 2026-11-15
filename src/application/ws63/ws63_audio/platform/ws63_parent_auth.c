@@ -4,6 +4,7 @@
 #include "ws63_native_security_queue.h"
 #include "ws63_native_sm_timer.h"
 #include "ws63_native_connection.h"
+#include "ws63_native_crypto_worker.h"
 #include "audio_service_session.h"
 #include "soc_osal.h"
 #include <string.h>
@@ -96,6 +97,7 @@ static __attribute__((noinline)) audio_result parent_auth_queues(uint16_t acb)
     if(r==AUDIO_OK)r=ws63_native_sm_timer_quiescent();
     if(r==AUDIO_OK)r=ws63_native_hci_owner_quiescent();
     if(r==AUDIO_OK)r=ws63_native_hci_rx_quiescent(acb);
+    if(r==AUDIO_OK)r=ws63_native_crypto_worker_quiescent();
     return r;
 }
 /* Caller holds IRQ exclusion across identity snapshot and native predicates. */

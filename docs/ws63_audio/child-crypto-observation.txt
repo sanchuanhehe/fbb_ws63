@@ -552,3 +552,16 @@ snapshot, fixed delay, callback-only ticket or global clear is insufficient.
 Until proven, secure+recovery and one-parent-auth-attempt guards stay intact.
 All original failures, STOP/discovery/history/AUTO/high-stereo/calibrated delay/
 security/SLE/third-party/M5 unfinished requirements remain; no scope reduction.
+
+2026-11-15 checked OS worker-handle production follow-up
+-------------------------------------------------------
+The native void destroy path frees its4B OSAL handle before kernel deletion.
+An AUTH-only owner now checks actual identity/delete/storage-free results and
+gates parent_auth_queues, independently of ROM global-zeroing. This is not the
+80B hash-task or64B AES-task allocator. Final567/568 ASan+UBSan,1028 tools,3SDK
+and two saved-ELF/ROM audits pass; no candidate hardware. Original trampoline
+audit refusal, zero-sized-alias rejection and intermediates retained. SRAM64B
+and initialized writableTCM52B are separate. See controller-worker-custody.md
+for contracts,17 compiled witnesses, hashes, reproduction and evidence capsule.
+Next frozen fresh-auth/PCM roles; full engine/task/message/future fencing and
+secure recovery/high-stereo/AUTO/M0-M5 remain incomplete, original guards intact.

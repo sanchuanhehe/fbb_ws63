@@ -52,6 +52,9 @@ RETIRE_LINKED=(
     'dm_co_encrypt_execute_task_act','__wrap_dts_task_create',
     '__wrap_dts_task_destroy','dts_task_create','dts_task_destroy',
 )
+WORKER_LINKED=('native_dts_task_create','native_dts_task_destroy','ws63_crypto_worker_identity',
+    'ws63_native_crypto_worker_quiescent','parent_auth_queues','LOS_TaskDelete','LOS_CurTaskIDGet','OsTaskEntry',
+    'osal_kthread_lock','osal_kthread_unlock','__wrap_osal_kthread_lock','__wrap_osal_kthread_unlock','osal_kthread_create')
 
 
 def _ins(text,address,op,args):
@@ -263,6 +266,8 @@ def linked_retirement(assembly,symbols):
     worker=f.code('bt_crypto_thread_handle')
     names=('encrypt_execute_task','dts_btc_crypto_task_need_delete','dts_thread_set_sem')
     sites=[[a for a,op,arg in worker if edge([(a,op,arg)],name)] for name in names]
+    checked=bool(re.search(r'^[0-9a-f]+ [0-9a-f]+ T ws63_native_crypto_worker_quiescent$',symbols,re.M))
+    platform_prefix='native_' if checked else ''
     checks=dict(
         rom_worker_trampoline=trampoline('__wrap_bt_crypto_thread_handle',0x14c9d8,'bt_crypto_thread_handle'),
         worker_execute_delete_wake_order=all(len(s)==1 for s in sites) and
@@ -270,12 +275,69 @@ def linked_retirement(assembly,symbols):
         dm_action_native_create=edge(f.code('dm_co_encrypt_execute_task_act'),'dts_btc_crypto_task_create'),
         rom_create_trampoline=trampoline('__wrap_dts_task_create',0x14cb30,'dts_task_create'),
         rom_destroy_trampoline=trampoline('__wrap_dts_task_destroy',0x14cb38,'dts_task_destroy'),
-        platform_create=edge(f.code('dts_task_create'),'osal_kthread_create'),
-        platform_destroy=edge(f.code('dts_task_destroy'),'osal_kthread_destroy') and
-            literal(f.code('dts_task_destroy'),0,'a1'))
+        platform_create=edge(f.code(platform_prefix+'dts_task_create'),'osal_kthread_create'),
+        platform_destroy=edge(f.code(platform_prefix+'dts_task_destroy'),'osal_kthread_destroy') and
+            literal(f.code(platform_prefix+'dts_task_destroy'),0,'a1'))
     if not all(checks.values()):raise ValueError('saved ELF crypto worker binding changed: '+repr(checks))
+    ownership=linked_worker_ownership(assembly,symbols) if checked else None
     return dict(scope='exact saved ELF FUNC/trampoline targets, not runtime task identity or OS destroy-return proof',
-        checks=checks,hardware_execution=False,secure_recovery_proved=False,full_acceptance=False)
+        checks=checks,checked_worker_custody=ownership,
+        hardware_execution=False,secure_recovery_proved=False,full_acceptance=False)
+
+
+def linked_worker_ownership(assembly,symbols):
+    """Mandatory AUTH-build binding/layout witnesses; models check branches."""
+    f=Functions(assembly,symbols);create=f.code('dts_task_create');destroy=f.code('dts_task_destroy')
+    identity=f.code('ws63_crypto_worker_identity');kernel=f.code('LOS_TaskDelete')
+    def has(body,op,args):return any(o==op and re.fullmatch(args,a) for _,o,a in body)
+    def site(body,name):return [a for a,o,v in body if edge([(a,o,v)],name)]
+    def symbol(name,size=None,address=None):
+        rows=re.findall(r'^([0-9a-f]+)(?: ([0-9a-f]+))? [ABDTb] '+re.escape(name)+r'$',symbols,re.M)
+        return len(rows)==1 and (size is None or rows[0][1] and int(rows[0][1],16)==size) and (
+            address is None or int(rows[0][0],16)==address)
+    def trampoline(name,address,target):
+        rows=re.findall(r'^([0-9a-f]+)(?: [0-9a-f]+)? T '+re.escape(name)+r'$',symbols,re.M)
+        return len(rows)==1 and int(rows[0],16)==address and edge(
+            [i for i in f.insns if address<=i[0]<address+8],target)
+    def scheduler_edge(name,address,target):
+        return (edge(destroy,name) or edge(destroy,'__wrap_'+name) and
+            trampoline('__wrap_'+name,address,name)) and edge(f.code(name),target)
+    deleted=site(destroy,'LOS_TaskDelete');freed=site(destroy,'LOS_MemFree')
+    backing=re.findall(r'^[0-9a-f]+ ([0-9a-f]+) [Bb] g_taskCBArray$',symbols,re.M)
+    checks=dict(
+        strong_create_destroy=all(bool(re.search(r'^[0-9a-f]+ [0-9a-f]+ T '+n+r'$',symbols,re.M))
+            for n in ('dts_task_create','dts_task_destroy')),
+        exact_rom_trampolines=trampoline('__wrap_dts_task_create',0x14cb30,'dts_task_create') and
+            trampoline('__wrap_dts_task_destroy',0x14cb38,'dts_task_destroy'),
+        native_alias_fallbacks=edge(create,'native_dts_task_create') and edge(destroy,'native_dts_task_destroy'),
+        sized_native_platform_aliases=edge(f.code('native_dts_task_create'),'osal_kthread_create') and
+            edge(f.code('native_dts_task_destroy'),'osal_kthread_destroy') and
+            literal(f.code('native_dts_task_destroy'),0,'a1'),
+        native_constructor_detached=literal(f.code('osal_kthread_create'),256) and
+            edge(f.code('osal_kthread_create'),'LOS_TaskCreate'),
+        identity_before_delete_free=edge(destroy,'ws63_crypto_worker_identity') and
+            len(deleted)==len(freed)==1 and site(destroy,'ws63_crypto_worker_identity')[0]<deleted[0]<freed[0],
+        scheduler_exclusion=scheduler_edge('osal_kthread_lock',0x14ced8,'LOS_TaskLock') and
+            scheduler_edge('osal_kthread_unlock',0x14cee0,'LOS_TaskUnlock'),
+        no_old_void_destroy_for_selected_delete=not edge(destroy,'osal_kthread_destroy'),
+        auth_queue_gate=edge(f.code('parent_auth_queues'),'ws63_native_crypto_worker_quiescent'),
+        original_kernel_globals=all(symbol(n,4) for n in ('g_osTaskCBArray','g_taskMaxNum','m_aucSysMem0')),
+        actual_task_backing_stride=len(backing)==1 and 0<int(backing[0],16)<=128*108 and int(backing[0],16)%108==0,
+        native_worker_globals=symbol('g_btc_crypto_task',address=0x18259c) and
+            symbol('g_btc_crypto_task_exist',address=0x1825a0) and
+            symbol('g_btc_crypto_task_need_delete',address=0x1825a1),
+        original_kernel_stride=literal(kernel,108),
+        original_kernel_state_flags=has(kernel,'lhu',r'\w+,4\(\w+\)') and has(kernel,'lw',r'\w+,8\(\w+\)'),
+        original_kernel_identity=has(f.code('LOS_CurTaskIDGet'),'lw',r'\w+,20\(\w+\)') and
+            has(f.code('OsTaskEntry'),'lw',r'\w+,24\(\w+\)'),
+        selected_identity_layout=has(identity,'lw',r'\w+,20\(\w+\)') and has(identity,'lw',r'\w+,24\(\w+\)') and
+            has(identity,'lhu',r'\w+,4\(\w+\)') and has(identity,'lw',r'\w+,8\(\w+\)'),
+        bounded_identity_no_kernel_info_or_allocation=not any(o=='jalr' or re.search(
+            r'<[^>]*(?:alloc|print|TaskInfo|MemFree|TaskDelete)[^>]*>',v) for _,o,v in identity),
+    )
+    if not all(checks.values()):raise ValueError('compiled crypto-worker custody changed: '+repr(checks))
+    return dict(scope='selected source FUNC/call order and pinned kernel witnesses only; models check branches, not full CFG or future producers',
+        checks=checks,version=1,hardware_execution=False,secure_recovery_proved=False,full_acceptance=False)
 
 
 def linked_publish(assembly,symbols):
@@ -322,7 +384,9 @@ def audit(out,rom,elf):
         (out/(key+'.rom.asm')).write_text(parts[key]);(out/(key+'.rom.bin')).write_bytes(rom_data[lo-0x100000:hi-0x100000])
     native=rom_contract(parts);retirement=retirement_contract(archive_parts,parts)
     symbols=run('nm','-n','-S',elf).decode();(out/'symbols.txt').write_text(symbols)
-    linked='\n'.join(run('objdump','-d','--disassemble='+name,elf).decode() for name in RETIRE_LINKED)
+    selected=RETIRE_LINKED+(WORKER_LINKED if re.search(
+        r'^[0-9a-f]+ [0-9a-f]+ T ws63_native_crypto_worker_quiescent$',symbols,re.M) else ())
+    linked='\n'.join(run('objdump','-d','--disassemble='+name,elf).decode() for name in selected)
     (out/'retirement-linked.asm').write_text(linked)
     linked_custody=linked_retirement(linked,symbols)
     table=dispatch_table(elf.read_bytes(),symbols);(out/'derive-table.bin').write_bytes(bytes.fromhex(table['bytes']))

@@ -1469,3 +1469,10 @@ ISO/EMPTY四份严格true；保留各自结果，不以软件等价冒充新硬�
 下一补实际service/worker/AES引擎/保留消息/旧tag复用的生产屏障，安全恢复门禁
 继续保留。详child-crypto-observation.txt及controller-retirement-software索引；
 当前scope16b2c50d、高stereo加密/低时延/AUTO、STOP/发现历史及M0～M5仍未完成。
+
+2026-11-15 checked Controller crypto-worker handle：生产创建/删除/free结果门禁
+及独立失败保留已实现。最终567/568 ASan+UBSan、1028工具、3SDK和两份保存ELF/
+ROM审计通过；默认镜像bin/sign/pkg/ALLOC/PT_LOAD等价。本候选尚无新硬件结果。
+原审计拒绝与中间版本留存。新SRAM64B另加可写TCM52B，不混作完整RAM预算；
+详controller-worker-custody.md。下一正常fresh-auth/PCM两角色；80B/64B派生任务、
+AES/Controller消息/future屏障、安全恢复及原完整M0～M5继续未完成。

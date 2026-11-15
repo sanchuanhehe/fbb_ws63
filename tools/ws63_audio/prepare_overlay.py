@@ -246,6 +246,10 @@ def prepare(out, standard_llcp=False, native_config=False, parent_crypto=False,r
         # Same-member set_sm3_task calls must reach the checked source
         #publication order too; --wrap alone cannot replace that local edge.
         aliases.setdefault('enc_kd_sm3_ram.c.obj',[]).append('encrypt_set_hash_task')
+        # ROM's fixed create/destroy trampolines resolve these RAM definitions.
+        # Preserve ordinary tasks under native aliases; only the crypto entry
+        # uses checked handle custody and delete-before-free ordering.
+        aliases.setdefault('dts_task.c.obj',[]).extend(['dts_task_create','dts_task_destroy'])
     for name, names in aliases.items():
         obj=out/name
         # May already include the ACK repair above: extract from OVERLAY.
@@ -255,9 +259,20 @@ def prepare(out, standard_llcp=False, native_config=False, parent_crypto=False,r
             if not any(line.startswith('00000000') and '.text.'+symbol in line and
                        line.endswith(' '+symbol) for line in table.splitlines()):
                 raise RuntimeError('Native alias section/offset changed: '+symbol)
-            subprocess.run([TOOL/'riscv32-linux-musl-objcopy',
-                '--add-symbol=native_'+symbol+'=.text.'+symbol+':0,global,function',
-                '--weaken-symbol='+symbol,obj],check=True)
+            if name=='dts_task.c.obj' and symbol in ('dts_task_create','dts_task_destroy'):
+                # Preserve the original FUNC st_size for bounded final-ELF
+                # audits. Adding an alias normally yields size0. No same-member
+                # reference may be renamed into a path bypassing the new gate.
+                rel=subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-r',obj],text=True)
+                if re.search(r'^\s*[0-9a-f]+ R_RISCV_\S+\s+'+re.escape(symbol)+r'(?:\s|$)',rel,re.M):
+                    raise RuntimeError('Cannot rename referenced native worker function: '+symbol)
+                subprocess.run([TOOL/'riscv32-linux-musl-objcopy',
+                    '--redefine-sym='+symbol+'=native_'+symbol,
+                    '--add-symbol='+symbol+'=.text.'+symbol+':0,weak,function',obj],check=True)
+            else:
+                subprocess.run([TOOL/'riscv32-linux-musl-objcopy',
+                    '--add-symbol=native_'+symbol+'=.text.'+symbol+':0,global,function',
+                    '--weaken-symbol='+symbol,obj],check=True)
         if standard_llcp and name=='lm_gle_acb_srv_map.c.obj':
             # Rebind only this archive member's single request comparison.
             # No global memcmp replacement, code-byte patch or changed filter.

@@ -920,3 +920,13 @@ join or complete producer fence. Do not substitute zero flags/queue/callback
 or global clear for retirement.26 targeted/1021 tool tests and both savedELF/
 ROM audits pass; no new C-model/SDK/hardware result or secure recovery enabled.
 Exact addresses, scope, hashes/commands and capsule in child-crypto-observation.
+
+2026-11-15 Controller worker-handle production boundary
+-----------------------------------------------------
+Checked original crypto-entry create/delete/free now gates parent_auth_queues.
+Kernel failure retains independent handle/fault despite ROM clearing globals;
+ordinary dts tasks stay native. Boot-global worker class, NOT per-parent,80B
+KDF-task/AES-engine/message/future closure.567/568 ASan+UBSan,1028 tools,3finalSDK
+and2saved-ELF/ROM audits pass; no new hardware. See controller-worker-custody.md
+for exact contracts,17 linked witnesses, original refusals and signed hashes.
+Zero counts are not nonempty coverage; secure recovery remains prohibited.

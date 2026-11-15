@@ -18,6 +18,7 @@
 #include "ws63_native_connection.h"
 #ifdef WS63_AUDIO_PARENT_AUTH
 #include "ws63_parent_auth.h"
+#include "ws63_native_crypto_worker.h"
 #include "ws63_native_security_queue.h"
 #include "ws63_native_sm_timer.h"
 static ws63_parent_auth parent_auth;
@@ -669,6 +670,11 @@ static audio_result parent_auth_retired(void)
         osal_printk("[AUDIOCTRL] SECURITY_HCI_NODE_RETIRED version=1 generation=%u allocated=%u issued=%u freed=%u allocation_failed=%u pending=%u high=%u faults=%u capacity=20 scope=selected-native-node-free-return-not-future-fence irq=0\r\n",
             parent_auth.generation,report.node.allocated,report.node.issued,report.node.freed,report.node.allocation_failed,
             report.node.pending,report.node.high,report.node.faults);
+        static ws63_native_crypto_worker_stats worker;ws63_native_crypto_worker_get_stats(&worker);
+        osal_printk("[AUDIOCTRL] SECURITY_CRYPTO_WORKER_RETIRED version=1 generation=%u requested=%u allocated=%u create_failed=%u deleted=%u already_gone=%u freed=%u pending=%u faults=%u rejected=%u last_delete=%u last_free=%u serial=%u owner=%ld scope=boot-worker-handle-not-engine-or-future-fence irq=0\r\n",
+            parent_auth.generation,worker.requested,worker.allocated,worker.create_failed,worker.deleted,
+            worker.already_gone,worker.freed,worker.pending,worker.faults,worker.rejected,
+            worker.last_delete,worker.last_free,worker.serial,worker.owner_tid);
         osal_printk("[AUDIOCTRL] PARENT_MATERIAL_RETIRED generation=%u fault=%d cleared=%u scope=private-copy-only irq=0\r\n",
             parent_auth.generation,parent_auth.material.fault,(unsigned)ws63_parent_crypto_cleared(&parent_auth.material));
         osal_printk("[AUDIOCTRL] PARENT_AUTH_RETIRED generation=%u fault=%d notification_error=%u scope=adapter-not-full-SM irq=0\r\n",

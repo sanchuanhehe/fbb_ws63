@@ -2872,3 +2872,17 @@ if(AUDIO_SANITIZERS)
     target_link_options(test_crypto_publish PRIVATE -fsanitize=address,undefined)
 endif()
 add_test(NAME controller_hash_publication_before_native_ownership COMMAND test_crypto_publish)
+
+add_executable(test_crypto_worker tests/test_crypto_worker.c platform/ws63_native_crypto_worker.c)
+target_compile_definitions(test_crypto_worker PRIVATE WS63_AUDIO_NATIVE_TEST=1)
+target_include_directories(test_crypto_worker PRIVATE include platform tests/native_stubs)
+target_compile_options(test_crypto_worker PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_crypto_worker PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_crypto_worker PRIVATE -fsanitize=address,undefined)
+endif()
+foreach(worker_case normal already-gone ordinary create-failure isr-create create-reentrant
+        delete-failure free-failure wrong-entry wrong-id system-task joinable-task self wrong-owner
+        isr-destroy free-reentrant missing-delete-request)
+    add_test(NAME controller_crypto_worker_${worker_case} COMMAND test_crypto_worker ${worker_case})
+endforeach()

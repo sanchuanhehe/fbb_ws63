@@ -4499,3 +4499,11 @@ triggered0、队列空或callback返回均不足以证明旧代次静止。下�
 截止、实际worker/AES引擎和任务/保留消息释放、旧tag复用的完整屏障；安全重连及
 一次auth门禁不解除。详child-crypto-observation.txt；无新构建/烧录/硬件通过。
 16b2c50d范围、高stereo加密/低时延/AUTO及全部未修订M0～M5继续ACTIVE。
+
+2026-11-15 Controller worker句柄候选已接入真实父鉴权退休门禁：先核对TCB与内核
+删除，再free；ROM清零不抹除失败义务。567/568模型、1028工具、3最终SDK及两份
+ELF/ROM静态审计通过，未新增本候选实板结果。原调度trampoline审计拒绝、alias
+无长度拒绝和中间候选保留。下一冻结提交后正常新鲜鉴权/320B交换角色验证非空
+worker与原有PCM/资源门禁；继续补派生任务/AES引擎/后续消息和来源截止，安全
+恢复与一次auth门禁不解除。详controller-worker-custody.md。16b2c50d范围、高
+stereo加密/低时延/AUTO及全部未修订M0～M5仍ACTIVE，不以320B取代高目标。

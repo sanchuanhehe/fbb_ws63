@@ -5794,3 +5794,19 @@ fails. controlled_cleanup_pass is never PCM, automatic/secure recovery or M5.
 Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_prehost_failure_evidence
 Actual C model variants are in test_service_cache, invoked by test_host.py.
 Details/limits/initial tool failures: docs/ws63_audio/peer-cache-retirement.md.
+
+Controller crypto-worker handle custody (AUTH-only production)
+------------------------------------------------------------
+Checked create/destroy use the original one-worker constructor. Ordinary tasks
+keep native behavior; no added task/queue/heap allocation. Native kernel delete
+(or checked UNUSED) precedes handle storage-free; faults retain independent
+debt even after ROM clears globals. parent_auth_queues includes this class,
+without enabling secure recovery or certifying future producers/AES/KDF work.
+Each auth SDK must pass crypto-worker-link-audit.json17 witnesses and presence
+checks. Original aliases preserve FUNC sizes; same-member bypasses reject.
+Read-only models: test_host.py NEW --sanitize --temporary-build [--pool-1440].
+PYTHONPATH=tools/ws63_audio python3 -m unittest test_crypto_worker_link test_crypto_producers
+Existing audit_crypto_producers.py also handles checked worker ELFs. No device
+actions in these commands. One task-context SECURITY_CRYPTO_WORKER_RETIRED v1
+record reports bounded counts/results; zeros are NOT_EXERCISED. Details:
+docs/ws63_audio/controller-worker-custody.md (commands, hashes, failures, bounds).
