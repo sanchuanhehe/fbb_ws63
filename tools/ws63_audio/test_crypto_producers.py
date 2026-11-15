@@ -126,4 +126,38 @@ class Table(unittest.TestCase):
                 audit.dispatch_table(data,names)
 
 
+def linked_fixture():
+    functions={
+      'encrypt_set_hash_task':['li a0,80','jal <dts_malloc>','li a0,1','jal <fsm_msg_alloc>',
+        'jal <memcpy_s>','jal <__wrap_dts_disable_int>','jal <list_insert_back>',
+        'jal <__wrap_dts_enable_int>','jal <fsm_send_msg>','jal <dts_free>'],
+      'lm_gle_acb_set_sk_hash_task':['jal <encrypt_set_hash_task>'],
+      'encrypt_set_sm3_task':['j <encrypt_set_hash_task>']}
+    assembly=[];symbols=[]
+    for i,(name,rows) in enumerate(functions.items()):
+        base=0x1000+i*0x100;symbols.append(f'{base:08x} {len(rows)*4:08x} T {name}')
+        assembly.append(f'{base:08x} <{name}>:')
+        assembly.extend(f' {base+4*n:x}: 00000013 {row}' for n,row in enumerate(rows))
+    return '\n'.join(assembly)+'\n','\n'.join(symbols)+'\n'
+
+
+class Linked(unittest.TestCase):
+    def test_explicit_source_order_contract(self):
+        asm,nm=linked_fixture();q=audit.linked_publish(asm,nm)
+        self.assertEqual(len(q['checks']),10);self.assertFalse(q['full_acceptance'])
+
+    def test_old_order_wrong_target_or_weak_source_rejected(self):
+        asm,nm=linked_fixture()
+        bad=asm.replace('jal <fsm_msg_alloc>','jal <list_insert_back>').replace(
+            '1018: 00000013 jal <list_insert_back>','1018: 00000013 jal <fsm_msg_alloc>')
+        for text,names in ((bad,nm),(asm.replace('<encrypt_set_hash_task>','<native_encrypt_set_hash_task>'),nm),
+                           (asm,nm.replace(' T encrypt_set_hash_task',' W encrypt_set_hash_task'))):
+            with self.assertRaises(ValueError):audit.linked_publish(text,names)
+
+    def test_adjacent_data_does_not_supply_missing_free(self):
+        asm,nm=linked_fixture();asm=asm.replace('1024: 00000013 jal <dts_free>','1024: 00000013 nop')
+        asm+='2000 <not_a_function>:\n 2000: 00000013 jal <dts_free>\n'
+        with self.assertRaises(ValueError):audit.linked_publish(asm,nm)
+
+
 if __name__=='__main__':unittest.main()

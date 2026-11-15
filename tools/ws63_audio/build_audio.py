@@ -1745,6 +1745,8 @@ def main():
             'symbol':plan,'scope':'typed plan compiler linked; no native scheduler installation or RF validation',
             'verified_native_airtime_adapter':False,'normal_iso_ready':False},indent=2)+'\n')
     if parent_auth:
+        from audit_crypto_producers import linked_publish
+        (out/'crypto-publish-link-audit.json').write_text(json.dumps(linked_publish(disassembly,nm),indent=2)+'\n')
         from audit_timer import sm_timer_edges
         (out/'owned-sm-timer-link-audit.json').write_text(json.dumps(sm_timer_edges(disassembly,nm,(out/(prefix+'.map')).read_text(),free_gate=True),indent=2)+'\n')
         from parent_auth_evidence import linked_auth, linked_iso_install, linked_secure_pcm, linked_security_queue

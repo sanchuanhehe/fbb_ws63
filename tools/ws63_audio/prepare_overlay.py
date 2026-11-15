@@ -243,6 +243,9 @@ def prepare(out, standard_llcp=False, native_config=False, parent_crypto=False,r
     if event_aliases:aliases.setdefault('evt_task_gle_iob.c.obj',[]).extend(event_aliases)
     if parent_crypto:
         aliases.setdefault('lm_gle_acb_srv_enc.c.obj',[]).append('lm_gle_acb_set_iv')
+        # Same-member set_sm3_task calls must reach the checked source
+        #publication order too; --wrap alone cannot replace that local edge.
+        aliases.setdefault('enc_kd_sm3_ram.c.obj',[]).append('encrypt_set_hash_task')
     for name, names in aliases.items():
         obj=out/name
         # May already include the ACK repair above: extract from OVERLAY.

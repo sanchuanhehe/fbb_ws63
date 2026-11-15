@@ -9,6 +9,7 @@ import struct
 import subprocess
 
 from audit_timer import ROM_PIN
+from compiled_evidence import Functions,edge,literal
 from firmware_equivalence import allocated_bytes
 from prepare_overlay import LIB,PIN,ROOT,TOOL
 from provenance import repository_state
@@ -150,6 +151,27 @@ def dispatch_table(elf,symbols):
         records.append(dict(algorithm_index=n,fields=dict(zip(('state','queue','submit','start','execute','done'),actual)),symbols=row))
     return dict(scope='saved ELF initial table data, not live selection or a runtime pointer snapshot',
         address=table,bytes=data.hex(),entries=records,full_acceptance=False)
+
+
+def linked_publish(assembly,symbols):
+    """Selected compiled publication edges; models validate the failure branch."""
+    f=Functions(assembly,symbols);code=f.code;body=code('encrypt_set_hash_task')
+    def sites(name):
+        return [a for a,op,arg in body if op in ('jal','jal16','j','j16','call','tail') and
+            re.search(r'<'+re.escape(name)+r'>$' ,arg)]
+    order=[sites(n) for n in ('dts_malloc','fsm_msg_alloc','list_insert_back','fsm_send_msg')]
+    checks=dict(strong_exact_source_symbol=bool(re.search(r'^[0-9a-f]+ [0-9a-f]+ T encrypt_set_hash_task$',symbols,re.M)),
+        original_selector_to_source=edge(code('lm_gle_acb_set_sk_hash_task'),'encrypt_set_hash_task'),
+        original_adapter_to_source=edge(code('encrypt_set_sm3_task'),'encrypt_set_hash_task'),
+        native_alloc80=literal(body,80,'a0'),message_alloc1=literal(body,1,'a0'),
+        allocation_precedes_publication=all(len(x)==1 for x in order) and [x[0] for x in order]==sorted(x[0] for x in order),
+        private_failure_native_free=edge(body,'dts_free'),
+        original_secure_copy=edge(body,'memcpy_s'),
+        native_queue_exclusion=edge(body,'__wrap_dts_disable_int') and edge(body,'__wrap_dts_enable_int'),
+        no_original_publish_fallback=not edge(body,'native_encrypt_set_hash_task'))
+    if not all(checks.values()):raise ValueError('Controller publication link changed: '+repr(checks))
+    return dict(scope='exact source binding/call sites, not all-path CFG, OOM hardware, cancel or producer fence',
+        checks=checks,full_acceptance=False)
 
 
 def audit(out,rom,elf):

@@ -1227,3 +1227,7 @@ M0～M5不缩减。证据hci-node-recycle-hardware-20261115-r1，不新增Hi3322
 | 2026-11-15 reference → exact WS63 ABI | Choice / implementation | Validation boundary |
 | --- | --- | --- |
 | Hi3322 asynchronous completion/storage separation is reference only; WS63 ROM dispatch/table and native tag cancel now independently audited | audit_crypto_producers.py distinguishes RAM80B/ROM AES64B, owner notification vs self kick by destination/payload and task/message free order; reuse strict ELF reader | 998 tool tests and both saved1459 ELF initial tables; no live branch, cancel/engine/future fence, secure recovery or Hi3322 hardware claim. Details child-crypto-observation.txt |
+
+| 2026-11-15 evidence → WS63 repair | Implementation | Verification / remaining boundary |
+| --- | --- | --- |
+| Hi3322 resource/result separation remains reference. WS63 ROM AES already allocates message before publishing; WS63 RAM hash original order can free a linked object on message allocation failure | AUTH-only ws63_native_crypto_publish.c preserves native80B/1B/tag/callback, obtains message before list publication; weak pinned alias covers both original callers | Minimal old-order red plus actual-source failure model548/549,1001 tool tests,3SDKs; default strict image equivalence. No native-binary/hardware OOM, cancel/engine/future fence, secure recovery or Hi3322 hardware claim |

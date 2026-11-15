@@ -876,3 +876,16 @@ Callback, task free and notification-handler return are separate debts.998 tool
 checks pass; no new Host-C model, SDK, reset or hardware acceptance. Next repair
 RAM publication-before-message-allocation failure and retain both-branch/old-tag/
 future producer audit. Secure recovery restriction and original FAILs remain.
+
+2026-11-15 RAM hash unpublished-allocation cleanup (software only)
+---------------------------------------------------------------
+Source replacement is AUTH-only and preserves native80B/1B/tag/callback/list/
+sender ABI. Message allocation now precedes publication; only unpublished
+failure storage is freed. Both original RAM callers bind to strong source;
+compiled audit required in build_audio. No ROM patch or extra pool/credit.
+548/549 ASan+UBSan models,1001 tools and3SDKs pass; current candidate hardware
+not yet run. Old-order red is a minimal transcription, NOT hardware/RISC-V
+OOM execution. Default flash+strict ELF equivalence passes; finite/static
+budget excludes full native/heap/IRQ/ROM. See child-crypto-observation.txt and
+crypto-publish-software-20261115-r1. Full Controller lifecycle/future fence
+and secure recovery remain open; normal1459 results and original FAILs kept.

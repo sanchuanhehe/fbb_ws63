@@ -340,3 +340,63 @@ Evidence/validation:
  Source/tests/README/docs are committed, raw outputs stay ignored artifacts;
  controller-crypto-software-20261115-r1 index and release-binding bind this
  audit milestone. Full M0-M5/scope16b2/high-stereo5ms/AUTO remain incomplete.
+
+2026-11-15 RAM hash publication failure repair (software candidate)
+-----------------------------------------------------------------
+Audited source basea7bb0edd. Only parent-auth contexts add the new source
+platform/ws63_native_crypto_publish.c. Pinned weak overlay redirects both
+lm_gle_acb_set_sk_hash_task and the same-member encrypt_set_sm3_task to the
+strong replacement; --wrap alone would not cover that local call. Original
+archive/ROM unchanged; final FUNC bounded call/strong-symbol audit is required
+by build_audio for every parent-auth candidate. Default/non-auth unchanged.
+
+Keep original80B allocation,16B inputs,+52 tag,+56 callback,+60 active/+61
+algorithm and1B self-message byte0. Secure copy order/arguments and native
+list/FSM destination39ffff,event0xb004d are unchanged. Only publication moves:
+allocate/copy task → allocate message → if failed free PRIVATE task → set byte0
+→ IRQ-excluded native list insertion → native send with non-NULL payload.
+Pinned send enqueues before optional printing; its valid-payload path does
+not allocate or fail subsequently. No speculative rollback of a published
+node. Native Controller retains all cancel/completion/task/message ownership.
+No extra metadata/PCM queue, callback interception, key logging or allocation.
+Failure remains the native void submission boundary and existing upper timeout;
+no new success/failure result or secure-recovery capability is manufactured.
+ROM AES path remains original and is NOT claimed to be repaired by this change.
+
+Meaningful model boundaries:
+- An explicit --native-order-red mode transcribes only the original linked
+  allocation-failure order, then rejects freeing its still-linked task. This
+  is NOT execution of the original RISC-V object/ROM and no hardware OOM.
+- Actual new C tested for task allocation failure, message allocation failure
+  before publication, untouched unrelated queued owner, correct two-owner FIFO
+  byte images/tag/callback, no application callback during submit and1000
+  failure→success cycles with exact frees. Host checks RV32 encoded pointer
+  bytes against known callback; original native consumer/engine is a model.
+  Invalid public buffers, concurrent native cancel/engine, reentrancy, all
+  global consumers and future producer lifetime remain outside this test.
+- Final link checks real selected FUNC ranges, allocation/message-before-list
+  order, both native callers, native allocator/free/exclusion/sender and secure
+  copy. It is not a complete CFG or hardware failure-path/engine proof.
+
+548/549 ASan+UBSan models and1001 tool tests pass; new crypto_publish target
+adds one group to each prior547/548 suite. LSan disabled under ptrace as before.
+Standalone firstgreen attempt failed ONLY due LSan ptrace restriction; original
+log retained, r2 uses the established detect_leaks=0 setting. Native-order red
+still aborts, new C green passes. First stack-audit invocation had an invalid
+relative output path; raw rejection retained and corrected r2 is real audit.
+
+SDK build-crypto-publish-secure320-node{1,2}-20261115-r1 and selected320-node1-r1
+pass. The default/selected image matches saved872 plain fixture bin/sign/pkg,
+allocated sections/PT_LOAD and strictELF equivalence; this is not full SLE
+hardware regression. No current MEDIA/highstereo/probe SDK or hardware result
+is implied. Component SRAM/RW111207/111179 unchanged, selected OPEN2864B and
+own hash frame32B unchanged; component code/RO206175→206349 excludes vendor
+code (old native124B section is discarded), not a whole-image growth metric.
+No heap peak, IRQ/ROM/full-path budget or long-run proof. Fixed pools unchanged.
+
+crypto-publish-software-20261115-r1 index records source snapshots, original
+red/LSan/path-rejection logs, new models,3SDKs, final audits/equivalence and
+stack evidence. release-binding subsequently binds implementation commit.
+Candidate not yet flashed; normal320B roles next. Cancel, active engine,
+post-callback owner-message retirement, old-tag reuse and future producer
+closure remain required; one-attempt/secure+recovery prohibition is intact.

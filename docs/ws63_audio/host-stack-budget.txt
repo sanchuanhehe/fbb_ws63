@@ -2015,3 +2015,15 @@ peak or allocator-reuse preemption coverage. Current two builds retain111207/
 872 provenance. No full IRQ/ROM/error-path bound, long-run leak or recovery
 proof. Evidence hci-node-recycle-hardware-20261115-r1 summary/index208SHA;
 software547/548 models,985 tools and2SDK are separate from these hardware data.
+
+2026-11-15 RAM hash publication-order source candidate (not hardware)
+-----------------------------------------------------------------
+Matched secure320 component SRAM/RW111207/111179B unchanged; selected OPEN
+2864B unchanged. New own hash frame32B equals old native32B entry reservation;
+this is not a full path/ROM/IRQ/engine bound. Component code/RO206175→206349B
+counts the new174B source and excludes the old vendor124B discarded section,
+so is not a whole-image code delta. One original80B task plus one original1B
+message (21B native allocation) remain, no extra pool/credit or steady heap
+allocation. Different publication order does not prove global dynamic peak
+or concurrent lifetime safety. Evidence stack-crypto-publish-20261115-r2;
+548/549 models and3SDKs, no new hardware watermark/long-run budget yet.

@@ -1,3 +1,13 @@
+2026-11-15 Controller RAM派生任务发布顺序修复（goal ACTIVE，软件候选）
+接续a7bb静态证据，在认证构建替换原RAM hash提交：同80B任务及1B消息，先取得
+消息再入原队列，失败仅free私有对象。原tag/callback/字节布局/算法不变，不加池/
+credit/队列，原库和ROM不改。原顺序的最小转录模型触发linked-free断言；新生产C
+故障注入、双owner及1000轮模型通过，不能写成实际RISC-V/硬件OOM复现。
+548/549 ASan+UBSan、1001工具、2 secure320+1默认SDK通过；默认bin/sign/pkg及
+严格ELF全等价，组件SRAM/OPEN不增。当前候选尚无硬件，不升级1459旧记录。
+下一正常两角色320B回归，继续Controller callback/task/message/future所有权与
+secure recovery；旧FAIL/范围16b2/高stereo5ms/低时延AUTO及未修订M0～M5保留。
+
 2026-11-15 Controller KDF/消息边界静态接续（goal ACTIVE）
 92e13两角色正常资源结果保留，当前无在途实验。新audit_crypto_producers复核原库、
 ROM及1459双节点ELF：算法1派生表指向AES64B；RAM hash另为80B。原厂已有按完整

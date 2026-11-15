@@ -5735,3 +5735,23 @@ original FAILs remain independent. Tests (no devices):
 Native archive tests use pinned SDK; ROM/table fixtures test the reader, while
 the CLI checks actual saved ROM/ELF. Full reproduction and remaining work:
 docs/ws63_audio/child-crypto-observation.txt and security-command-queue.txt.
+
+AUTH-only Controller RAM hash publication repair
+------------------------------------------------
+Ordinary build_audio.py --pcm-secure / --parent-auth-after-pcm contexts include
+ws63_native_crypto_publish.c through a hash-pinned weak Controller overlay.
+Default/non-auth image stays unchanged. Build only, no device writes/resets.
+crypto-publish-link-audit.json requires both real RAM callers to reach the
+strong replacement and the selected allocation/message/list/send order.
+No new CLI capability, queue, native task format or secure recovery is added.
+Host reproduction, no hardware:
+ python3 tools/ws63_audio/test_host.py NEW --sanitize --temporary-build
+Add --pool-1440 for storage-ABI models. test_crypto_publish uses actual new C;
+its --native-order-red mode intentionally aborts on a minimal transcription
+of the original enqueue/failure order, not the native RISC-V binary. Raw red,
+LSan-environment failure and stack-output-path rejection are retained, not
+hardware faults. Detailed contracts, commands, actual3SDK boundaries and
+remaining Controller cancellation/engine/message work are in
+ docs/ws63_audio/child-crypto-observation.txt.
+No hardware OOM injection performed; serial_flash.py/control_campaign.py only
+write/reset/run devices when separately invoked under existing authorization.
