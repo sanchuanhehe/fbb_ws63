@@ -2180,3 +2180,15 @@ first private-health check; neither complete getter CPU/WCET nor an E2E metric.
 8 source spans0.989679..1.099914s, not45s sustained load. Keep historical4004/
 3812 and8KiB/7KiB margin; no complete ISR/ROM/exception/cold-output bound.
 Artifacts: retained-restart-hardware-20261117-r1; no new static/model/build run.
+
+
+2026-11-17 opaque native pair software: no new production static owner/pool/
+credit/task/heap; source memory input same across four matched SDK profiles:
+SRAM111163/111163/172232/106902B; writable111135/111135/172204/106874B. Not
+whole-machine RAM (excludes vendor/dynamic/stacks/EM/alignment). Native producer
+entry80 baseline,128 timed1440 and single-submit96 unchanged. Pair object-only
+96B is GC'd from current SDK images; not a board entry/runtime watermark. QEMU
+pair96/secure producer112/framed push96/timed poll128 are selected entries, not
+whole call chain/IRQ/ROM/WCET. Keep8KiB/7KiB strategy and prior watermarks.
+950/951 models,1219 tools,4SDK,138QEMU/109PD, no new board measurements.
+Details native-pair-link-review-20261117-r3 and sync-frame-contract.md.

@@ -1303,3 +1303,16 @@ AES/所有硬件模式通用ABI。正式无捕获结果、此前诊断PD/SED及�
 复核子链路及private crypto健康。Hi3322既有STOP与data-path remove/release分离只
 是语义参考，不证明WS63安全复用或尾PCM策略。WS63实际C反例/修复、counter连续性
 模型、四SDK及未完成边界见secure-pcm-entry.txt；无新增Hi芯片或WS63硬件验收。
+
+
+2026-11-17 WS63 implementation cross-reference (no new reference-chip evidence):
+The previously pinned Hi3322/3372 complete data flow (business SDU -> header/
+length/address -> descriptor -> retirement) motivates explicit ownership of ALL
+fragments before completing one SDU. WS63 now has same-owner opaque native
+submit_pair, atomic two-copy acceptance and whole-quota gating; actual C/Vendor
+constructor tests plus codec/reassembly/core/sink composition. Source location:
+platform/ws63_native_tx.c; tests/test_native_tx_pair.c and test_iob_pair_pipeline.c.
+950/951 models,138QEMU cases/109PD; no board pair caller, no header/SDU/AES/RF
+claim. Hi H2/H5/offsets/units not transplanted; current WS63 framing producer and
+formal collection/aggregation remain unclosed. See sync-frame-contract.md for
+independent evidence, fixtures, failures, budgets and actual boundaries.

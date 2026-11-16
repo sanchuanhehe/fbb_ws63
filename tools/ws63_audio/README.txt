@@ -6540,3 +6540,23 @@ retired and21 STOP-boundary differences are count evidence, not standard SDU/RF
 proof. One zero has no cumulative TX->offered loss and remains UNKNOWN. Reader
 commands above are read-only; capture-driver re-execution DOES flash/reset the
 selected301/305 under established authorization and quiet-boundary checks.
+
+
+Native same-owner pair software (2026-11-17): native_tx_contract.py NEW
+--case-set periodic-pair --profiles plain secure --qemu LOCAL_QEMU
+--probe-dir LOCAL_SCRIPTS executes28 two-input cases and32 actual unmodified
+original PD constructions. Core codec/reassembly and native queue are real C;
+transport, native get_base/cal/flush/list/allocator/clock/MIC query/return are
+fixtures. It does not flash/reset/open USB or prove standard RF framing. Old
+ownership/periodic-body/prefix-marker sets remain regression entrances.
+New local dependency: installed cc_riscv32_musl_fp/lib/gcc/riscv32-linux-musl/
+7.3.0/libgcc.a (ilp32f) for64bit integer helpers; copied/hashed per profile,
+strict linker ABI checks retained. Never substitute soft-float or suppress ABI
+errors. Exact commands, source/ELF/runtime/vendor/probe hashes, raw cases and
+independent byte/PD review are in artifacts. No SDK binary is added to Git.
+Host test_native_tx_pair covers acceptance/credit/clock/copy/cancel/mode edges;
+test_iob_pair_pipeline composes full SDU -> actual pair owner -> framed assembly
+-> formal core RX/sink with explicit control/transport/constructor fixtures.
+Tests/builds are device-free. New pair API is NOT a selected board mode, and
+receiver head ownership/SDU identity, full collection and aggregation still need
+real adapter integration. See sync-frame-contract.md/native-pair-software-20261117-r1.

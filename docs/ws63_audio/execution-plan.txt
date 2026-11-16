@@ -5024,3 +5024,15 @@ false保留；水位3448/8192非全界，untimed/LOCAL不验r1/2ms/校准E2E或�
 原统计作用域误用失败保留。证据retained-restart-hardware-20261117-r1/135索引，
 详secure-pcm-entry.txt。本轮无新主机/SDK/QEMU；标准封装/SDU实际接入、周期交付/
 逐帧补零、恢复/安全/SLE/发现/AUTO/既定高格式低时延/长测仍未完成，goal ACTIVE。
+
+
+2026-11-17 接续84692d88：同一native owner新增opaque两PDU原子接受，为完整SDU
+分段接入补齐accept边界；两credit/原池/align4/MIC/EM源保护不变，失败无发布/credit
+债（私有FREE EM可能已复制）。跨STOP保留模式，部分quota不跨组拼pair，真实两次
+take后才能完成公开SDU。当前板端没有caller，标准头/collection/聚合接入未闭合。
+950/951 ASan+UBSan、1219工具、四SDK；138 QEMU场景/109原厂PD。正式core/sink4次
+仅host组合，QEMU重组8次为低层回调，不混作无线验收。原夹具8/924、ABI库链接及
+独立掩码12项失败均保留，未放宽门槛。无新生产静态池；producer80/timed128、single
+96B入口不变，pair96B为object/测试入口，非完整上界。详sync-frame-contract.md及
+native-pair-software-20261117-r1。无新硬件/原d1两板静止；标准完整数据面/周期交付/
+恢复/安全/SLE/发现/AUTO/既定高格式低时延与长测等M0～M5继续ACTIVE。

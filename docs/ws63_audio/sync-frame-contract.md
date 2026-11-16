@@ -611,3 +611,102 @@ DRAIN，825安全退休全UNCONFIRMED。新增四边界记录是本地身份/计
 独立计数，原总FAIL全部保留。无E310改接或音频RF、无新QEMU/标准模式打开；纯PCM、
 align4、MIC预算、EM重叠拒绝和安全退休保持。完整封装责任接口继续核查，暂不写
 猜测P−2/P−3或RX skip2。详secure-pcm-entry.txt及retained-restart-hardware-20261117-r1。
+
+
+## 完整SDU多片接入的原子接受基础（2026-11-17，继84692d88）
+
+本里程碑补齐已确定的软件所有权缺口：现有单PDU提交只对一次复制/发布负责，不能
+把两次独立调用当成一个完整SDU的原子接受。复用同一个`ws63_native_tx` owner、
+两块EM、两张TXPD和两个credit，新增私有`ws63_native_tx_submit_pair()`。这不是
+第二套HCI/IOB sender，不负责生成标准头，也不把BN2写成可用的板端音频能力。
+现有320B及timed1440调用入口没有改用它，标准头责任门禁仍保持。
+
+```text
+完整业务SDU（公开池仍唯一拥有）
+ → 既有shape/SDU encoder：标准首/末适配体（仅边界已知的组合测试）
+ → 同一个native owner的两PDU原子接受
+ → 原producer/原厂构造器/各自PD和EM引用
+ → 两次真实owner return + Host take
+ → 上层才能结束一个SDU（本轮合并者仍为明确测试适配器）
+
+构造后的两body（测试transport）→ 实际拆头/编号/分段校验
+ → 原固定池完整重组 → 任务回调 → 正式core回调 → 数字sink
+```
+
+一次调用只接受恰好两份**不带解释的native输入**，要求原生BN2/FT1、两个槽均FREE、
+唯一ticket、同一source generation/generated/deadline、有效owner/安全/容量。先检查
+整个向量、全部地址/长度及资源，再在单核IRQ排除下复制/发布；最终时钟不倒退且
+未到期限才同时提交两个计数/order。失败不发布任何PDU，不产生ticket/完成/credit
+债；复制或最终检查失败可能留下FREE私有EM字节，不能谎称整个EM逐字节未变。
+容量/非法指针/EM或私有Controller RAM别名等提前拒绝则完全不触碰EM。没有释放原
+地址、强清在途引用或把失败改成成功；MIC/align4/块界/源重叠保护仍使用原实现。
+
+原生接受、实际program、资源退休、空口结果及对端交付继续分账。两片可因运行期
+期限/安全变化而只program一片；这不撤销已经接受的另一片或伪造完整SDU成功。
+每份DONE必须由Host take后才FREE，公开SDU/credit不能因第一份退休提前完成。
+新模式与原FIFO/group-bound在一个open内互斥，STOP/START不重置；取消后某组只用过
+部分quota时，新pair等待后续完整quota，避免一个pair消费两个不同组的余量。
+这仍不是完整的标准collection窗口/指定group提交、重传或SDU结果聚合实现。
+未来标准adapter必须证明这些条件和实际framing模式后才接入；原生只支持最多两份，
+不能据codec的15片语法上限增加native容量。
+
+实测的软件单位契约：320B纯PCM，以160B有效数据固定两片，标准body分别为
+`02 05 00 + DATA[0:160]`、`06 05 00 + DATA[160:320]`；各163B，N只计160B业务数据。
+测试owned body起点516/2048均align4，PCM视图在519/2051，不向P−2/P−3填值。
+原厂构造器TXPD长度plain163、MIC查询开启167；不是完整PHY长度或实际AES/MIC执行。
+两body合计326B/有MIC查询时PD长度合计334B，不机械替换planner的+7等既有开销。
+MODE仍未获硬件证明，配置/能力/airtime/AUTO不得据此开放多片能力。
+
+验证分开报告：
+
+| 验证 | 本次范围及结果 | 仍为夹具或未执行 |
+|---|---|---|
+| 实际native C两PDU接受 | 新增58个plain/secure/checked模型；满槽、非法第二输入、时钟/复制/发布失败、第二片部分复制失败、取消/在途持有/两次take、部分组及FIFO模式隔离 | 分配器、时钟、原生构造/退休与安全 |
+| 单条完整C组合 | plain/secure×两角色数据，共4次正式RX回调及4次正确数字消费；完整320SDU→实际编码→pair owner复制/producer→逆序拆头重组→正式core/sink；第一次take不释放公开SDU，第二次才一次tx_done；投递前原EM已可安全复用 | 构造器、transport、native return和正常控制完成，SDU完成合并适配器 |
+| 原厂RV32组合 | `periodic-pair`28/28、32次原厂PD；同VM两片/链表/数据id、真实codec及重组8次低层回调，含取消、deadline、STOP/START、BN1拒绝，SED168=0/0x800两种既有控制输入 | allocator/clock/MIC查询/get_base/cal_base/flush/list/return，未执行RXPD/硬件调度/密码/应用sink |
+| 旧RV32回归 | ownership50/50(23PD)、periodic-body40/40(38PD)、prefix20/20(16PD) | 原范围不升级 |
+| 最终主机 | 默认950/950，大池951/951，ASan+UBSan | 非板端/长测 |
+| Python工具 | 1219项（focused14）；双PDU逐字节、构造入口/EM访问、长度和退休缺证据均拒绝 | 不操作设备 |
+| SDK | secure320 node1/2、timed1440 node1、plain restart node1四构建通过 | 新pair API被GC，当前板端未启用；新固件未烧录 |
+
+138个最终QEMU场景共109次原厂PD构造，不把4个正式core回调与8个QEMU低层回调
+相加成无线成功。原厂4个section与017a archive逐字节同一；实际执行了编解码/
+重组/native及原构造器指令，非全Controller仿真。参考Hi3322/Hi3372的完整数据流，
+没有移植H2/H5、枚举、单位或位号。标准字段、原生输入与资源语义各自保持边界。
+
+首次模型8/924 FAIL是拒绝测试未恢复其故意损坏的输入、却再次期待成功，保留原
+记录；仅修正夹具，保护没有放宽。首个QEMU链接FAIL是所选默认libgcc为soft-float，
+与原厂ilp32f不匹配；改用本机匹配的`cc_riscv32_musl_fp/.../libgcc.a`，SHA
+`fb3e3ff06604f9d5f6bd2a30d41d80f99e748c931f18655e1046bc4080261694`，严格linker ABI
+检查保留，没有no-warn-mismatch或改厂商flags。下一轮28个C断言全过但独立审计
+12个FAIL，是把`0xa5a5 & 0xc000`算成0xa000；实际为0x8000。已复核原fill的
+0xcfff/0xf000掩码及dataid低5位写入，修正算术并重新执行，旧FAIL不改写。
+
+SDK链接/栈/内存：四profile中pair函数未被引用、未链接，新标准framing没有暗中
+启用。原producer入口保持baseline80B、timed1440为128B；原single-submit96B；
+pair编译器报告96B但这是未链接object的入口，不是板端实际栈水位。QEMU执行中
+pair96B/secure producer112B、push_framed96B/poll_timed128B，均非完整峰值。
+四SDK音频SRAM输入（含只读，非整机RAM）分别111163/111163/172232/106902B，
+可写111135/111135/172204/106874B，与各自旧配置完全相同，无新生产静态owner/
+PCM池/credit/任务/堆。8KiB/7KiB工程余量不变，未取得新硬件水位/延迟界。
+
+四SDK的219项板端输入与最终源码一致。两个secure320冻结全树时尚未加入最后FIFO
+回归用例，只有host CMakeLists/test_native_tx_pair.c与最终host树不同，已明确列出；
+不将其说成全树逐字节一致。完整415源项的最终模型、所有ELF/hash/命令/原失败在
+`native-pair-software-20261117-r1/`，详细核查在`native-pair-link-review-20261117-r3`。
+release-binding在提交后记录真实源码commit，保留84692d88+dirty的构建时身份。
+
+复现（根目录，不接触设备）：
+```sh
+python3 tools/ws63_audio/test_host.py NEW --sanitize --temporary-build
+python3 tools/ws63_audio/test_host.py NEW_POOL --sanitize --temporary-build --pool-1440
+python3 -m unittest discover -s tools/ws63_audio -p 'test_*.py'
+python3 tools/ws63_audio/native_tx_contract.py NEW_RV32 --case-set periodic-pair \
+  --profiles plain secure \
+  --qemu artifacts/ws63-sle-registers-research-20261028/qemu/build/qemu-system-riscv32 \
+  --probe-dir artifacts/ws63-sle-registers-research-20261028/qemu/worktree/scripts
+```
+旧组合用同工具的ownership/periodic-body/prefix-marker；SDK准确argv见各manifest。
+本轮无板端烧录/复位/RF；板仍为d1e36fec/G305/T301正常静止。完整标准framing责任、
+collection/SDU结果聚合在实际adapter的接入、周期交付/绝对播放/逐帧补零、加密恢复/
+SLE/发现/实际AUTO/高格式低时延及M0～M5继续未完成，不以软件组合关闭goal。

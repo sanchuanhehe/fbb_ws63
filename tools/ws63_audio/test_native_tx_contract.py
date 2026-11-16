@@ -18,6 +18,42 @@ def normal():
 
 
 class TxCompositionEvidence(unittest.TestCase):
+    def pair(self):
+        row=normal();row.update(kind=42,arg=0,native_input_contract_version=2,sed168=0,
+            captures=2,restores=2,offset=2048,raw=167,pair_values=[0,1,2,2,2,2,0,0])
+        row['native_entries']*=2;source=bytes.fromhex(row['pcm']);bodies=[];pds=[]
+        for n in range(2):
+            bodies.append((bytes.fromhex('020500' if not n else '060500')+source[n*160:(n+1)*160]).hex())
+            p=bytearray(b'\xa5'*28);p[0:2]=(92 if not n else 0).to_bytes(2,'little')
+            p[2:4]=(0x8000+n).to_bytes(2,'little');p[4:6]=(516 if not n else 2048).to_bytes(2,'little')
+            p[8:12]=bytes(4);p[18]=0x80;p[22:24]=bytes(2);p[24:26]=(0xa0a7).to_bytes(2,'little');p[26:28]=bytes.fromhex('00a0')
+            pds.append(p.hex())
+        row.update(pair_body=bodies,pair_pd=pds,pcm=bodies[1],em_accesses=[dict(op='W',address=0x49010040),dict(op='W',address=0x4901005c)])
+        row.update(length=163,pd_after=pds[1])
+        return row
+
+    def test_pair_checks_both_fragments_and_actual_constructor_execution(self):
+        row=self.pair();self.assertTrue(independent_review(row,'secure'))
+        for key in ('pair_body','pair_pd'):
+            for n in range(2):
+                for at in range(len(bytes.fromhex(row[key][n]))):
+                    bad=copy.deepcopy(row);data=bytearray.fromhex(bad[key][n]);data[at]^=1;bad[key][n]=data.hex()
+                    self.assertFalse(independent_review(bad,'secure'),(key,n,at))
+        for key in ('native_entries','em_accesses'):
+            bad=copy.deepcopy(row);bad[key]=[];self.assertFalse(independent_review(bad,'secure'))
+        for key,value in (('length',160),('offset',2046),('raw',163),('pd_after',bytes(28).hex())):
+            bad=copy.deepcopy(row);bad[key]=value;self.assertFalse(independent_review(bad,'secure'),key)
+        self.assertFalse(independent_review(row,'secure-aligned'))
+
+    def test_pair_requires_complete_retirement_no_credit_debt_and_typed_counts(self):
+        row=self.pair()
+        for n in range(8):
+            bad=copy.deepcopy(row);bad['pair_values'][n]+=1
+            self.assertFalse(independent_review(bad,'secure'),n)
+        for key in ('status','line','captures','restores','sed168','arg'):
+            bad=copy.deepcopy(row);bad[key]=False
+            self.assertFalse(independent_review(bad,'secure'),key)
+        bad=copy.deepcopy(row);bad['pair_values'][0]=False;self.assertFalse(independent_review(bad,'secure'))
     def test_prefix_canary_lifecycle_and_original_constructors_independently_checked(self):
         for n in range(10):
             row=normal();row.update(kind=32+n,arg=0,native_input_contract_version=2,

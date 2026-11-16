@@ -189,6 +189,27 @@ audio_result ws63_native_tx_submit(uint16_t handle,uint32_t generation,uint32_t 
  * PCM bytes, assign a collection window, or treat submit time as generation. */
 audio_result ws63_native_tx_submit_origin(uint16_t handle,uint32_t generation,uint32_t ticket,
     const uint8_t *,uint16_t,uint32_t source_generation,uint64_t generated_us,uint64_t deadline_us);
+typedef struct {
+    const uint8_t *data;
+    uint32_t ticket;
+    uint16_t length;
+} ws63_native_tx_input;
+/* PRIVATE two-PDU atomic acceptance into THIS owner, not a second sender.
+ * Requires BN2/FT1, both reserved credits FREE and a common source generation,
+ * generation-complete time and deadline. Inputs are opaque native bytes: this
+ * does not choose a framing mode or encode/authorize a standard SDU. No heap,
+ * extra credit, source borrowing after return or application callback.
+ * OK accepts BOTH; rejection publishes neither and creates no ticket/order/
+ * completion/credit debt. Copied bytes may remain in unpublished private EM.
+ * This mode cannot mix with single FIFO/group-bound submits during one open,
+ * including STOP/START. A pair waits for a whole unused native group quota;
+ * per-PDU deadline/security faults can still prevent actual transmission.
+ * Caller must collect BOTH real retirements before completing/releasing its
+ * one SDU and must separately prove collection, framing, scheduling and RX.
+ * No board/protocol caller is enabled by adding this primitive. */
+audio_result ws63_native_tx_submit_pair(uint16_t handle,uint32_t generation,
+    const ws63_native_tx_input input[WS63_TX_CREDITS],uint32_t source_generation,
+    uint64_t generated_us,uint64_t deadline_us);
 /* PRIVATE execution primitive for a future standard SDU collector. The caller
  * must derive this exact wire counter from the accepted instant, verified
  * counter origin and complete-SDU collection window; this API does not do that

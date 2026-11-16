@@ -69,7 +69,7 @@ typedef struct {
     ws63_native_tx_result result;
 } slot;
 static struct {
-    uint8_t active,preparing,paused,scheduling; /*0 none,1 FIFO,2 group-bound */
+    uint8_t active,preparing,paused,scheduling; /*0 none,1 FIFO,2 group-bound,3 pair */
     uint8_t *env,*lm;
     uint16_t handle,maximum;
     uint32_t generation;
@@ -699,6 +699,82 @@ audio_result ws63_native_tx_submit_origin(uint16_t h,uint32_t gen,uint32_t ticke
     if(!source_generation)return AUDIO_E_ARGUMENT;
     return ws63_tx_submit_owned(h,gen,ticket,p,n,source_generation,generated,deadline,NULL);
 }
+audio_result ws63_native_tx_submit_pair(uint16_t h,uint32_t gen,
+    const ws63_native_tx_input input[WS63_TX_CREDITS],uint32_t source,uint64_t generated,uint64_t deadline)
+{
+    if(!input || !source || generated>=deadline ||
+       sizeof(*input)*WS63_TX_CREDITS>UINTPTR_MAX-(uintptr_t)input)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();audio_result r=access(h,gen);
+    if(r==AUDIO_OK && (!live() || path.paused))r=AUDIO_E_STATE;
+    if(r==AUDIO_OK && path.new_packets!=WS63_TX_CREDITS)r=AUDIO_E_UNSUPPORTED;
+    if(r==AUDIO_OK && path.scheduling && path.scheduling!=3)r=AUDIO_E_STATE;
+    if(r==AUDIO_OK && !security_ok(path.env,h,gen))r=AUDIO_E_SECURITY;
+    if(r==AUDIO_OK && (path.env[351]!=1 || path.env[353]!=WS63_TX_CREDITS ||
+       path.env[49]!=1 || u16(path.env+346)<WS63_TX_CREDITS))r=AUDIO_E_STALE;
+    if(r==AUDIO_OK && (!drain_output(input,sizeof(*input)*WS63_TX_CREDITS) ||
+       overlaps(input,sizeof(*input)*WS63_TX_CREDITS,(const void *)EM_BASE,g_em_size)))r=AUDIO_E_ARGUMENT;
+    if(r==AUDIO_OK && (path.order>UINT64_MAX-WS63_TX_CREDITS ||
+       path.stats.submitted>UINT32_MAX-WS63_TX_CREDITS))r=AUDIO_E_RESOURCE;
+    for(unsigned n=0;r==AUDIO_OK && n<WS63_TX_CREDITS;n++) {
+        const ws63_native_tx_input *p=&input[n];const slot *s=&path.slots[n];
+        if(!p->ticket || !p->data || !p->length || p->length>path.maximum ||
+           p->length>UINTPTR_MAX-(uintptr_t)p->data ||
+           !drain_output(p->data,p->length) || overlaps(p->data,p->length,(const void *)EM_BASE,g_em_size))
+            r=AUDIO_E_ARGUMENT;
+        else if(s->state!=FREE)r=AUDIO_E_NO_CREDIT;
+        else if(p->length>s->capacity || s->offset>g_em_size || p->length>g_em_size-s->offset)r=AUDIO_E_DATA;
+    }
+    if(r==AUDIO_OK && input[0].ticket==input[1].ticket)r=AUDIO_E_ARGUMENT;
+    uint64_t began=0,copied[WS63_TX_CREDITS]={0},accepted=0;
+    if(r==AUDIO_OK) {
+        began=uapi_tcxo_get_us();
+        if(!began){reject_count(&path.stats.reject_clock);r=AUDIO_E_DATA;}
+        else if(generated>began)r=AUDIO_E_ARGUMENT;
+        else if(deadline<=began || deadline<=path.not_before) {
+            reject_count(&path.stats.reject_expired_before_copy);r=AUDIO_E_TIMEOUT;
+        }
+    }
+    for(unsigned n=0;r==AUDIO_OK && n<WS63_TX_CREDITS;n++) {
+        r=ws63_tx_copy_payload(&path.slots[n],input[n].data,input[n].length);
+        if(r!=AUDIO_OK){reject_count(&path.stats.reject_copy);break;}
+        copied[n]=uapi_tcxo_get_us();
+        if(!copied[n] || copied[n]<(n?copied[n-1u]:began)) {
+            reject_count(&path.stats.reject_clock);r=AUDIO_E_DATA;
+        } else if(copied[n]>=deadline) {
+            reject_count(&path.stats.reject_expired_after_copy);r=AUDIO_E_TIMEOUT;
+        }
+    }
+    if(r==AUDIO_OK && !live())r=AUDIO_E_STALE;
+    if(r==AUDIO_OK && !security_ok(path.env,h,gen))r=AUDIO_E_SECURITY;
+    if(r==AUDIO_OK && (path.env[351]!=1 || path.env[353]!=WS63_TX_CREDITS ||
+       path.env[49]!=1 || u16(path.env+346)<WS63_TX_CREDITS))r=AUDIO_E_STALE;
+    if(r==AUDIO_OK) {
+        for(unsigned n=0;n<WS63_TX_CREDITS;n++) {
+            slot *s=&path.slots[n];
+            s->result=(ws63_native_tx_result){.generation=gen,.ticket=input[n].ticket,.length=input[n].length,
+                .source_generation=source,.generated_us=generated,.generated_valid=1,.deadline_us=deadline,
+                .copy_begin_us=n?copied[n-1u]:began,.submitted_us=copied[n]};
+            s->deadline=deadline;s->order=path.order+n+1u;ws63_tx_publish_queued(s);
+        }
+        accepted=uapi_tcxo_get_us();
+        if(!accepted || accepted<copied[WS63_TX_CREDITS-1u]) {
+            reject_count(&path.stats.reject_clock);r=AUDIO_E_DATA;
+        } else if(accepted>=deadline) {
+            reject_count(&path.stats.reject_expired_after_copy);r=AUDIO_E_TIMEOUT;
+        }
+        if(r!=AUDIO_OK) {
+            /* Both tentative publications are still invisible to the native
+             * producer under this single IRQ exclusion. No INFLIGHT rollback. */
+            for(unsigned n=0;n<WS63_TX_CREDITS;n++)path.slots[n].state=FREE;
+        } else {
+            for(unsigned n=0;n<WS63_TX_CREDITS;n++) {
+                path.slots[n].result.accepted_us=accepted;path.slots[n].result.accepted_valid=1;
+            }
+            path.order+=WS63_TX_CREDITS;path.stats.submitted+=WS63_TX_CREDITS;path.scheduling=3;
+        }
+    }
+    osal_irq_restore(k);return r;
+}
 audio_result ws63_native_tx_submit_group(uint16_t h,uint32_t gen,uint32_t ticket,const uint8_t *p,uint16_t n,
     uint32_t source_generation,uint64_t generated,uint64_t deadline,uint64_t target)
 {
@@ -880,6 +956,14 @@ void evt_task_gle_iob_prog_hci_data(void *env)
                 ++path.stats.counter_faults;
                 ws63_native_iob_fail(path.handle,path.generation,admitted);cancel_pending();
                 ws63_native_work_notify();break;
+            }
+            /* A fresh pair cannot use the tail of a partly used group after
+             * STOP/cancel. Keep both queued for the next full quota instead
+             * of splitting their intended single-group load across groups.
+             * This is not atomic RF transmission or SDU service admission. */
+            if(path.scheduling==3 && path.counter_used &&
+               path.slots[0].state==QUEUED && path.slots[1].state==QUEUED) {
+                ++path.stats.group_quota_waits;break;
             }
             if(s->result.targeted) {
                 /* counter_window validates the real group/nonce domain first.
