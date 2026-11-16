@@ -446,3 +446,52 @@ A为已冻结7d5原版，B为本次共享计算，均native-frontier ON；每方
 保留control原FAIL。分别比较选窗区间、源post/flush、正式内容/消费/补零/native错误、
 安全退休/credit与资源。没有外部LA或跨端校准时不得给E2E结论。全部旧UNKNOWN、
 UNCONFIRMED、恢复/普通SLE/高格式低时延/AUTO/长期M0～M5均未关闭。
+
+
+### 431db689 八轮实际对照终态：未证明收益，正式路径撤回
+
+8轮按预定顺序全部执行，无追加重试。A=7d5原版，B=431共享投影；两者均native
+frontier ON，同48k/LE24/mono1440B/10ms加密MEDIA、原cache/r1/window/credit/PHY。
+这不是320B回归或高stereo5ms验收。每端两段源：A首末2.990167～3.058613s，
+B2.989976～3.069792s；首帧至关闭另见source_runs，45s只是观察。没有LA/跨端校准。
+
+| trial | 版本/G | G公开提交 | G本地过期 | T正式有效/消费 | T补零 |
+|---|---|---:|---:|---:|---:|
+|1|A/301|600|44|547|51|
+|2|B/301|600|152|435|164|
+|3|A/305|600|119|468|131|
+|4|B/305|600|169|421|179|
+|5|B/301|600|73|517|83|
+|6|A/301|600|69|518|77|
+|7|B/305|600|131|448|150|
+|8|A/305|600|132|446|148|
+
+合计A公开4818、正式=消费4277、补零485、expired382、failed37、native raw错误49；
+B公开4847、正式=消费4138、补零658、expired547、failed38、native raw错误44。
+T源STOP边界使总公开数不同，不把观察窗/aggregate比例当稳态交付率。过期与raw错误
+不是同一互斥射频归因；不能因B raw错误较少宣称无线改善。选中拒绝样本有省略，
+first4 source-post也不是全部帧或CPU取样，未据此给因果或最坏上界。
+
+8轮map、phase实际安装/readback、正式应用返回见证、STOP DRAIN、RELEASE及原
+AUTH资源专项观察门禁通过，8个原control总FAIL保留。共9665公开=8661安全退休
+UNCONFIRMED+929expired+75failed；8415正式有效=实际消费、bad/重复/ISR0；1143补零
+不是成功。123/123正常STOP尾帧DRAIN、过期/取消0。RXPD8584 offered=freed、8538
+copied=retired、46 blocked，最终公开池/loan/RX队列/TXPD/buffer归零、credit/FREE2。
+有限Host最高4052/8192、overflow0，非全部cold/IRQ/ROM或安全异常峰值。
+
+结论是**没有稳定收益，且有额外临时栈/实现复杂度，不采用该优化作为正式路径**。
+恢复4个组件文件为b72原内容，整个405输入与7d5已构建/模型/本次A真机镜像逐字节
+一致；不是回写431或删除其证据。build审计回到原单点模式，保留新共享模式审计
+用于复核历史B。未新增rollback SDK/主机模型/硬件运行：以精确405输入身份复用
+已执行A和原790/791模型，工具1178项另重跑通过，不能写成又测了新固件。
+最终板上G305/T301为第8轮A（7d5）、正常资源静止；没有为软件恢复额外复位。
+
+原始8轮固件/flash/UART/observer/driver均在shared-projection-hardware-20261116-r1：
+481项SHA索引a0bf778d65fd5db51e781433e28b774f393410273588bfd0e51548b12467243f；
+budget附录3项57145eff9c37fae312dfac5697df06bcb6f446fd4b1ead8052e6d94bfa17c7cb。
+软件4295项索引75361c340f141e7f3dc82098e2998aaf071e89f6a98002d8b81dead20d4ae181。
+source-identity在shared-projection-disposition-20261116-r1明确restore/复用范围。
+原431提交与完整C/测试/SDK保留，可以复现B；不通过扩大缓存/窗口、加credit或
+修改验收器使其通过。下一Host工作以真实准备/提交前等待为重点，不重试这项
+已无收益的微优化。用户新增标准同步封装/SDU正式路径优先在本安全边界接续，
+保留align4/EM保护；不能把头生成UNKNOWN或本次失败当永久阻塞或完整goal完成。

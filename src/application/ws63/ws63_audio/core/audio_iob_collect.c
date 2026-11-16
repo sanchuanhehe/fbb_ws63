@@ -23,13 +23,14 @@ audio_result audio_iob_collect_at_origin(const audio_iob_wire *w,unsigned first,
     if(counter<group_origin)return AUDIO_E_STALE;
     audio_iob_collect_window v={.counter=counter,
         .group_start={(uint32_t)((w->instant+(counter-group_origin)*w->group_interval)&AUDIO_RADIO_MASK),0}};
-    audio_radio_instant opening=shift(v.group_start,-(int32_t)b.source_span_us);
-    uint32_t period=first?w->first_period_us:w->second_period_us;
-    const audio_radio_instant targets[3]={v.group_start,opening,shift(opening,(int32_t)period)};
-    audio_radio_task_window projected[3];
-    r=audio_radio_task_project3(sample,generation,now,targets,limits,projected);
+    r=audio_radio_task_project(sample,generation,now,v.group_start,limits,&v.group);
     if(r!=AUDIO_OK)return r;
-    v.group=projected[0];v.opening=projected[1];v.next_opening=projected[2];
+    audio_radio_instant opening=shift(v.group_start,-(int32_t)b.source_span_us);
+    r=audio_radio_task_project(sample,generation,now,opening,limits,&v.opening);
+    if(r!=AUDIO_OK)return r;
+    uint32_t period=first?w->first_period_us:w->second_period_us;
+    r=audio_radio_task_project(sample,generation,now,shift(opening,(int32_t)period),limits,&v.next_opening);
+    if(r!=AUDIO_OK)return r;
     if(v.group.earliest_us<setup)return AUDIO_E_DATA;
     v.after_us=v.opening.latest_us;
     v.through_us=v.group.earliest_us-setup;

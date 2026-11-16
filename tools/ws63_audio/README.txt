@@ -6293,3 +6293,7 @@ worker→unproject各实际调用边和原非零rate除法/零rate旁路，不�
 stack_audit.py BUILD artifacts/ws63-audio/NEW 沿真实direct边纳入project3/worker及
 MEDIA update/cutover入口，各同时驻留分支分开，缺边/边深度未知继续UNKNOWN。
 模型、静态、构建不等于硬件提速或Host上界。原命令/依赖/输出和设备修改边界不变。
+
+431db689共享投影候选8轮未证明收益，正式C已恢复原单点；build默认审计也回原模式。
+shared_projection=True仍用于审计该历史B ELF，不能将其套到当前A源码/镜像。
+405组件输入精确复用7d5，软件/硬件/撤回证据见native-tx-copy.md末节和artifacts。

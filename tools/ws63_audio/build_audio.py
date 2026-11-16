@@ -1669,7 +1669,7 @@ def main():
         if a.pcm_submit_drain:
             from relay_budget_evidence import linked_submit_drain
             (out/'submit-drain-link-audit.json').write_text(json.dumps(linked_submit_drain(disassembly,out),indent=2)+'\n')
-        (out/'radio-math-link-audit.json').write_text(json.dumps(linked_math(disassembly,radio_anchor=True,shared_projection=True),indent=2)+'\n')
+        (out/'radio-math-link-audit.json').write_text(json.dumps(linked_math(disassembly,radio_anchor=True),indent=2)+'\n')
         (out/'periodic-identity-math-link-audit.json').write_text(json.dumps(linked_periodic_math(disassembly,out,radio_anchor=True),indent=2)+'\n')
     if a.device_discovery:
         (out/'discovery-radio-link-audit.json').write_text(json.dumps(discovery_radio_link(disassembly),indent=2)+'\n')
