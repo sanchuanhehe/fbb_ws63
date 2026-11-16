@@ -2046,3 +2046,12 @@ GC，未在板上启用分段，不能说正式无线标准SDU已接通；无新
 责任、RX标准身份和pair板端路径仍未开放，不因聚合接入宣称标准无线通过。两角色
 正常retained回归计划已冻结、尚未执行；历史FAIL/UNKNOWN/UNCONFIRMED及其它M0～M5
 均保留。详sync-frame-contract.md/sdu-retirement-software-20261117-r1。
+
+2026-11-17 软件5ce94fe0已做固定两角色正常STOP/START/RELEASE实板回归。正式接收
+并消费800帧、错误/重复/补零/ISR0，39尾帧全DRAIN，817 TX全UNCONFIRMED安全退休，
+credit/池/PD/buffer/RX最终回收。17正式前差额为计数闭合9 native暂停+8Host stopped，
+非逐帧证明。原两FAIL及四端12/11/12/11 false未修改；独立本阶段门槛通过不等于
+完整协议。实际源0.989608～1.040052s/段，untimed/LOCAL不测校准E2E；水位3448/8192
+只是有限样本。证据sdu-retirement-hardware-20261117-r1/secure-pcm-entry.txt。
+板端标准pair/封装责任/RX身份及其它M0～M5仍ACTIVE；当前两板5ce94fe0 G305/T301媒体
+停止、RELEASE完成，RF保持接309未动。

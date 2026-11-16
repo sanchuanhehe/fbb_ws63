@@ -875,3 +875,13 @@ release-binding记录真实commit。预先冻结的硬件计划为两角色各�
 45s仅观察；不含RF改接或309操作，必须先满足上一轮真实STOP/RELEASE安全边界。
 本软件小里程碑尚无新硬件结果。头责任/RX标准身份/实际pair提交、校准时延、逐帧补零、
 高格式低时延/AUTO、安全恢复/SLE/第三方/长测及M0～M5继续ACTIVE。
+
+2026-11-17 上述软件提交5ce94fe0后的固定两角色实板回归已完成：仍是原opaque单PDU
+320B/10ms加密路径，验证新增生产SDU映射/STOP复用/RELEASE，不证明板端标准两片封装。
+正式回调且消费800帧，内容错误/重复/补零/ISR回调0，39尾帧全DRAIN；817 TX安全退休
+全部UNCONFIRMED，最终池/PD/buffer/RX归零、credit2。17差额在计数上=9 native暂停+
+8Host stopped，TX→offered缺口0，未作逐帧对应或空口无损声明。原两control FAIL及
+四端12/11/12/11 false保留，独立本阶段门槛通过；源实际0.989608～1.040052s/段，45s
+只是观察。水位3448/8192有限，不证明全路径上界。untimed/LOCAL不验r1/2ms/校准E2E。
+硬件133项索引sdu-retirement-hardware-20261117-r1，详secure-pcm-entry.txt。
+未改RF/309，未启用板端pair；标准封装/RX身份及其它M0～M5继续ACTIVE。

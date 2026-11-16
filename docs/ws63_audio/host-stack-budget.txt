@@ -2215,3 +2215,9 @@ DWARF：SDK audio_result1B/ledger92B，QEMU4B/100B；channel25888→25976，组�
 106962B。并非整机/动态峰值/Controller EM。独立脚本按host100B假设失败保留，纠正
 依据为真实类型与channel符号大小，不改验收门槛。8KiB/7KiB余量保留，无新硬件水位。
 证据sdu-retirement-types-20261117-r1、sdu-retirement-link-review-20261117-r2及software capsule。
+
+2026-11-17 5ce94fe0生产SDU映射，两角色/四端有限正常启停实测水位均3448/8192B，
+当前512B；未触发栈异常且低于7KiB工程门槛。此峰值可能由其他调用阶段主导，不能据
+“与旧峰值相同”忽略新增submit144/prepare64/collect32及completion224B入口，也不
+是故障/安全/异常路径的完整上界。实际源仅每段0.989608～1.040052s，45s观察不算
+持续源。sdu-retirement-hardware-20261117-r1/secure-pcm-entry.txt保留原始记录。

@@ -1120,3 +1120,50 @@ python3 tools/ws63_audio/retained_restart_evidence.py artifacts/ws63-audio/contr
 属于软件阶段。完整标准封装/分段/SDU身份与native实际接入仍未闭合，保持align4、
 纯PCM和责任门禁，不写猜测P−2/P−3、不开RX skip2。后续继续该软件接口核查与标准
 数据面/周期交付/逐帧补零，再安全恢复/SLE/实际AUTO/既定高格式低时延/长测等M0～M5。
+
+2026-11-17 SDU完成映射生产单PDU回归（源码5ce94fe04c3321cb9c7357d2cc170b78ed1485cc）
+--------------------------------------------------------------------------------
+软件先冻结/提交，固定两轮，无重试：G301/T305、G305/T301；两端均正常START/DRAIN-STOP
+再START，保留同一父/child/crypto/资源身份，最后RELEASE。纯320B/10ms、60ms缓存、
+原align4/信用/无线参数不变；不是板端标准body/多PDU模式试验。每段计划1000ms，45s
+仅观察，8段源的实际首至末生成跨度0.989608～1.040052s，不是45s持续PCM。
+
+签名固件SHA256（node角色镜像随交换分配，不是固定绑定板号）：
+node1 12df3184e11dda22827797002464cf39f63ca6f4c649eed996f7ba6e046f4c68
+node2 298a402e583043a28bdad62a5839297c8fc4269e6f66638a61b047fcafa3c584
+构建：build-sdu-retirement-secure320-node{1,2}-20261117-r2，烧录metadata与source/ELF/
+map/hash/实际命令都保留；仅原授权应用分区/nRESET，没有Hub/E310/309操作。
+
+方向                                  提交  正式回调/消费  补零  native暂停 Host stopped
+G301轮 305→301                         210   202/202         0       4          4
+G301轮 301→305                         200   200/200         0       0          0
+G305轮 301→305                         207   198/198         0       5          4
+G305轮 305→301                         200   200/200         0       0          0
+合计817 TX安全退休，公开SDU完成817次，全部UNCONFIRMED，未改为空口成功；native错误0，
+提交拒绝/跳过0。正式有效内容800帧、实际消费800、错误/重复/补零/ISR应用回调均0。
+39帧已正式交付的STOP尾帧全DRAIN消费，无取消/过期。四端最终公开池used0/credit2，
+native TXPD/buffer/RX队列归零；retained身份/资源/计数连续及map/event/drain检查通过。
+新增SDU元数据quiet是实际STOP/再绑定/RELEASE调用链门槛；这里未额外读出其RAM快照。
+
+RX custody817=817 freed=9 blocked+808 copied，808 copied/copy_retired=808 Host seen，
+808=8 Host stopped+800正式回调/消费。四方向TX→RX offered计数缺口均0；17帧差额
+按计数闭合为9 native暂停+8Host stopped，不是逐SDU一一对应，也不据此称所有空口
+无丢包。当前0次补零不撤销旧UNKNOWN/旧补零未逐帧结案问题。旧16字节/r40/宽窗口、
+此前298/300、其它native错误、TX字段未知和安全恢复失败继续保留。
+
+两轮原control-result仍FAIL；四端旧checks false分别12/11/12/11，原判据未放宽。
+独立本阶段retained/正常启停/清理门槛通过不等于M4/M5或完整协议通过。本配置为
+untimed/LOCAL，不测物理r1/2ms协议容差或校准E2E；不能用接收本地延迟替代生成→消费。
+Host有限水位各3448/8192B，低于7KiB工程门槛，不是所有异常/安全路径上界。
+
+证据根sdu-retirement-hardware-20261117-r1：133项SHA索引，SHA256
+9f1e7c441c4e22dcae6164f527d7914634217d83dcd4d7e9e3fb21295ce4dd2a。
+summary.json、8段源记录、选定UART、原始控制结果/全部false、逐端/角色proof、flash
+metadata及plan/capture-driver均可核验。软件13540项索引另见sdu-retirement-software-
+20261117-r1，硬件前已冻结计划/源码提交绑定；格式空行修订单独绑定，不改实验结果。
+只读复核（无设备操作）：
+python3 tools/ws63_audio/retained_restart_evidence.py artifacts/ws63-audio/control-sdu-retirement-g301-20261117-r1
+python3 tools/ws63_audio/retained_restart_evidence.py artifacts/ws63-audio/control-sdu-retirement-g305-20261117-r1
+烧录/采集的准确argv在各receipt与flash metadata。重现设备试验须使用源码5ce94fe0的
+独立checkout、重新冻结新输出标识和安全前置边界；现有输出防重复，不能直接改写重跑。
+本轮结束板上仍为该候选G305/T301，媒体停止并完成RELEASE；未改E310 RX2接309。

@@ -5062,3 +5062,11 @@ pair-window-link-review-20261117-r1及pair-window-software-20261117-r1。
 详sync-frame-contract.md、sdu-retirement-software-20261117-r1。软件先提交；预先冻结
 两角色320B/10ms retained STOP/START短回归计划，不改缓存/r1/2ms/credit/无线参数，
 不接E310/309，不以计划或构建冒充硬件结果。其余既定高格式低时延与M0～M5保持未完成。
+
+2026-11-17 5ce94fe0后的两轮生产单PDU回归已完成，无重试。正式回调/消费800，
+错误/重复/补零/ISR0，39尾帧排空；817 TX全UNCONFIRMED且安全退休，最终credit2/
+公开池和native资源归零。17正式前差额按计数为9 native暂停+8Host stopped，未逐帧
+结案。原两FAIL与四端12/11/12/11 false保留；独立本阶段启停/retained/map/drain
+门槛通过。实际源每段约0.99～1.04s，45s仅观察；非r1/校准E2E/质量/长测验收。
+证据sdu-retirement-hardware-20261117-r1（133项），详secure-pcm-entry.txt。标准头/
+RX标准身份/实际pair接入及其它M0～M5继续未完成；本轮没有改接E310或操作309。
