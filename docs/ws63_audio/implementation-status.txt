@@ -1941,3 +1941,10 @@ sender或生产模式，原空口header owner与标准SDU身份仍false。初次
 OPEN2864/2880仅选定路径。原首轮夹具FAIL及非等价镜像复核保留。无新硬件/正式交付/
 RF；标准封装责任/SDU实际字段、native多片/预算/AUTO/高目标/安全恢复/SLE/长测仍未
 完成，goal ACTIVE。详sync-frame-contract.md与native-input-software-20261116-r1。
+
+2026-11-16 500c6ee9后继软件：原checked RXPD pre-free的8条固定原始身份记录与严格
+独立解析器已实现，只在现有RX-envelope诊断开启；480B，无新PCM队列/载荷/门槛/
+credit。827/828模型、1206工具、4SDK；OFF39ALLOC/bin/sign与500c相同，ON两node
+capture32B/receive_descriptor208B帧。word14/控制字/counter的数值关系不等于标准
+组/SDU证明。首轮函数同名与非ALLOC debug比较拒绝保留。软件提交前无新硬件/RF，
+后继固定两角色各一轮；详sync-frame-contract.md。标准数据面与原M0～M5继续ACTIVE。

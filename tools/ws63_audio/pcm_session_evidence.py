@@ -1011,6 +1011,66 @@ def native_rx_envelope_observation(data,node,version):
         captures={str(k):v.hex() for k,v in captures.items()},layout_complete=layout['complete'])
 
 
+def native_rx_identity_observation(data,node,version):
+    """Checked RXPD word14 across selected native events; no wire semantics.
+
+    First row is bound to the independently checked first RX envelope. A
+    numerical match to a native counter is covariance, NOT a decoded standard
+    group, SDU ordinal or hardware header-owner proof.
+    """
+    if type(version) is not int or version not in (0,1):raise ValueError('typed raw RX identity revision required')
+    if type(node) is not int or node not in (1,2):raise ValueError('node must be1/2')
+    prefix=b'[AUDIOPCM] RXPD_IDENTITY_'
+    result=dict(version=version,selected=bool(version),scope='raw checked RXPD word14/native metadata, first epoch and selected events only',
+        header_owner_proven=False,standard_sdu_identity_proven=False,full_acceptance=False)
+    if not version:return dict(result,evidence_complete=False,window_complete=False,
+        observation_pass=prefix not in data,status='NOT_SELECTED')
+    def parse(tag,fields):
+        fields=fields.split();key=prefix+tag.encode()+b' '
+        found=re.findall(rb'^'+re.escape(key)+b' '.join(k.encode()+rb'=(-?\d+)' for k in fields)+rb' irq=0\r?$',data,re.M)
+        return [dict(zip(fields,map(int,x))) for x in found] if len(found)==data.count(key) else []
+    scopes=parse('SCOPE','version capacity used seen filtered duplicate foreign invalid overflow saturated first_checked range_begin range_end raw_only')
+    rows=parse('ROW','slot generation epoch handle index counter event sed_group control length raw status word14 role valid')
+    stamps=parse('STAMP','slot begin end')
+    h=scopes[0] if len(scopes)==1 else None
+    complete=bool(h and h['version']==1 and h['capacity']==8 and h['first_checked']==1 and
+        h['range_begin']==253 and h['range_end']==258 and h['raw_only']==1 and
+        1<=h['used']<=8 and len(rows)==len(stamps)==h['used'] and data.count(prefix)==1+2*h['used'])
+    if not complete:return dict(result,evidence_complete=False,window_complete=False,observation_pass=False,
+        scope_record=h,rows=rows,stamps=stamps)
+    first=rows[0];identity=('generation','epoch','handle','role')
+    checks=dict(counts=all(0<=h[k]<2**32 for k in ('seen','filtered','duplicate','foreign','invalid','overflow')) and
+        h['invalid']==h['overflow']==h['saturated']==0 and
+        h['seen']==h['used']+h['filtered']+h['duplicate']+h['foreign'],
+        slots=[v['slot'] for v in rows]==list(range(h['used']))==[v['slot'] for v in stamps],
+        rows=all(0<q['generation']<2**32 and 0<q['epoch']<2**32 and 0<=q['counter']<2**39 and
+            0<=q['handle']<65536 and 0<=q['index']<256 and 0<=q['event']<65536 and
+            0<=q['sed_group']<65536 and 0<=q['control']<65536 and 0<=q['word14']<65536 and
+            1<=q['length']<=640 and q['raw']==q['length']+4 and 0<=q['status']<65536 and
+            q['status']&0x8000!=0 and q['status']&0x3b3f==0 and q['role'] in (0,1) and q['valid']==1 and
+            all(q[k]==first[k] for k in identity) for q in rows),
+        time=all(0<t['begin']<=t['end']<2**64 for t in stamps) and
+            all(a['end']<=b['begin'] for a,b in zip(stamps,stamps[1:])),
+        selected_events=all(253<=q['event']<=258 for q in rows[1:]),
+        unique=len({(q['event'],q['counter'],q['control']) for q in rows})==len(rows))
+    line_order=re.findall(rb'^\[AUDIOPCM\] RXPD_IDENTITY_(SCOPE|ROW|STAMP) ',data,re.M)
+    checks['line_order']=line_order==[b'SCOPE']+[x for _ in rows for x in (b'ROW',b'STAMP')]
+    paired=native_rx_envelope_observation(data,node,1)
+    o=paired.get('owner');timing=paired.get('timing');raw=paired.get('captures',{}).get('0','')
+    checks['same_first_checked_rx']=bool(paired['observation_pass'] and o and timing and
+        all(first[k]==o[k] for k in ('generation','epoch','handle','index','counter','event','sed_group','control','length','raw','status','role'))
+        and first['word14']==int.from_bytes(bytes.fromhex(raw)[14:16],'little') and stamps[0]['end']<=timing['begin'])
+    window=[q for q in rows if 253<=q['event']<=258]
+    window_complete=sorted(q['event'] for q in window)==list(range(253,259))
+    relation={}
+    if window_complete:
+        for target,bits in (('event',16),('event',8),('sed_group',16),('sed_group',8)):
+            relation['word14_equals_'+target+str(bits)]=all(q['word14']==(q[target]&((1<<bits)-1)) for q in window)
+    return dict(result,evidence_complete=True,window_complete=window_complete,checks=checks,
+        scope_record=h,rows=rows,stamps=stamps,raw_covariance=relation,
+        observation_pass=bool(window_complete and all(checks.values())))
+
+
 def native_rx_envelope_campaign(path):
     import json
     from pathlib import Path
@@ -1021,11 +1081,13 @@ def native_rx_envelope_campaign(path):
     for serial,e in expected.items():
         if e.get('pcm_rx_envelope_version')!=1:raise ValueError('explicit paired RX envelope capture required')
         data,selection=campaign_boot_epoch(path/(serial+'.uart.bin'),path/'campaign.json',e['node']-1)
-        boards[serial]=dict(selection=selection,observation=native_rx_envelope_observation(data,e['node'],1))
+        boards[serial]=dict(selection=selection,observation=native_rx_envelope_observation(data,e['node'],1),
+            identity=native_rx_identity_observation(data,e['node'],e.get('pcm_rx_identity_version',0)))
     tx=native_tx_envelope_pair(path)
     return dict(scope='paired raw Controller boundaries; existing PCM correlation reported separately, not a standard SDU/air proof',
         boards=boards,tx_pair=tx,observation_pass=bool(tx['observation_pass'] and
-            all(x['observation']['observation_pass'] and not x['selection']['has_failure_or_exception'] for x in boards.values())),
+            all(x['observation']['observation_pass'] and x['identity']['observation_pass'] and
+                not x['selection']['has_failure_or_exception'] for x in boards.values())),
         header_owner_proven=False,standard_sdu_identity_proven=False,full_acceptance=False)
 
 
@@ -1035,7 +1097,7 @@ def linked_rx_envelope(assembly,build):
     from wake_budget_evidence import _reachable
     layout=image_layout(build)
     names=('receive_descriptor','release_rx_descriptor','ws63_pcm_rx_envelope_capture',
-        'ws63_pcm_layout_report','rx_envelope_report')
+        'ws63_pcm_layout_report','rx_envelope_report','ws63_pcm_rx_identity_capture','rx_pd_identity_report')
     fs=selected_functions(layout,assembly,names);code=fs['receive_descriptor']['instructions']
     capture=_sites(code,'ws63_pcm_rx_envelope_capture');payload=_sites(code,'ws63_pcm_layout_capture')
     frees=_sites(code,'release_rx_descriptor');entry=code[0][0];outlined=[]
@@ -1051,17 +1113,25 @@ def linked_rx_envelope(assembly,build):
             if operation in ('jal','jal16') and re.fullmatch(r'(?:ra,)?'+format(start,'x')+r' <receive_descriptor\+0x[0-9a-f]+>',arguments):
                 outlined.append(dict(call=call,start=start,tail=at))
     actual_frees=frees+[x['call'] for x in outlined]
+    identity=_sites(code,'ws63_pcm_rx_identity_capture')
     checks=dict(one_owned_capture=len(capture)==1,one_existing_payload_capture=len(payload)==1,
         same_checked_payload_before_capture=False,capture_can_reach_free=False,
         actual_free=bool(_sites(fs['release_rx_descriptor']['instructions'],'em_free_gle_rx_desc')),
         retired_report=bool(_sites(fs['ws63_pcm_layout_report']['instructions'],'rx_envelope_report')),
+        one_identity_capture=len(identity)==1,identity_after_checked_copy=False,identity_can_reach_free=False,
+        retired_identity_report=bool(_sites(fs['ws63_pcm_layout_report']['instructions'],'rx_pd_identity_report')),
+        identity_has_no_direct_print_alloc_app=not any(re.search(r'<[^>]*(?:printk|printf|alloc|fsm_|audio_(?:backend|submit|poll))[^>]*>',arg)
+            for _,op,arg in fs['ws63_pcm_rx_identity_capture']['instructions'] if op in ('jal','jal16','call','tail','j','j16')),
         capture_has_no_direct_print_alloc_app=not any(re.search(r'<[^>]*(?:printk|printf|alloc|fsm_|audio_(?:backend|submit|poll))[^>]*>',arg)
             for _,op,arg in fs['ws63_pcm_rx_envelope_capture']['instructions'] if op in ('jal','jal16','call','tail','j','j16')))
     if len(capture)==len(payload)==1:
         checks['same_checked_payload_before_capture']=payload[0]<capture[0] and not _reachable(code,entry,capture[0],{payload[0]})
         checks['capture_can_reach_free']=any(_reachable(code,capture[0],f,set()) for f in actual_frees)
+    if len(identity)==len(payload)==1:
+        checks['identity_after_checked_copy']=payload[0]<identity[0] and not _reachable(code,entry,identity[0],{payload[0]})
+        checks['identity_can_reach_free']=any(_reachable(code,identity[0],f,set()) for f in actual_frees)
     if not all(checks.values()):raise ValueError('RX envelope selected call witness failed: '+repr(checks))
-    return dict(version=1,checks=checks,functions=fs,release_thunks=outlined,elf_sha256=layout['elf_sha256'],
+    return dict(version=2,checks=checks,functions=fs,release_thunks=outlined,elf_sha256=layout['elf_sha256'],
         scope='Exact selected FUNC/call sites only; not all CFG/DMA writers, key read proof, IRQ cost or standard header ownership',full_acceptance=False)
 
 

@@ -1398,6 +1398,8 @@ def main():
         raise RuntimeError('linked PCM TX envelope capture policy mismatch')
     if (b'RX_ENVELOPE_SCOPE version=1' in raw.read_bytes())!=a.pcm_rx_envelope:
         raise RuntimeError('linked PCM RX envelope capture policy mismatch')
+    if (b'RXPD_IDENTITY_SCOPE version=1' in raw.read_bytes())!=a.pcm_rx_envelope:
+        raise RuntimeError('linked raw RX identity capture policy mismatch')
     rx_status_image=rx_status_image_contract(raw.read_bytes(),pcm_session=a.pcm_session,service_channel=a.service_channel)
     if (b'HOST_HISTORY version=1 points=' in raw.read_bytes())!=a.pcm_host_history:
         raise RuntimeError('linked Host history declaration mismatch')
@@ -1975,6 +1977,7 @@ def main():
         'pcm_layout_capture_experiment':a.pcm_layout_capture,
         'pcm_tx_envelope_version':int(a.pcm_tx_envelope),
         'pcm_rx_envelope_version':int(a.pcm_rx_envelope),
+        'pcm_rx_identity_version':int(a.pcm_rx_envelope),
         'pcm_gpio_trace_experiment':a.pcm_gpio_trace,
         'pcm_tx_align4_experiment':a.pcm_tx_align4,
         'pcm_tx_storage_version':int(a.pcm_session),

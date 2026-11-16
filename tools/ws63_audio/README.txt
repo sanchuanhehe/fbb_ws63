@@ -6439,3 +6439,23 @@ capacity.maximum_sdu retains its internal legacy name but counts INPUT bytes;
 buffer_bytes is actual available space and may exceed the requested minimum.
 Host capacity models now include public-pool+3 opaque input, both-block alignment
 and preallocation width/MIC rejects. No implicit prepend or second sender.
+
+Raw RXPD identity window (explicit --pcm-rx-envelope only; default OFF)
+-------------------------------------------------------------------
+No new entry/task/pool/credit or on-wire field. Same build/campaign commands,
+plus manifest pcm_rx_identity_version1. The checked pre-free RXPD feeds a
+480B per-boot scalar recorder: first checked copy and native events253..258,
+capacity8, no rearm. Foreign epochs, filtering, duplicate, invalid, overflow and
+saturation are explicit. RXPD word14 is UNCLASSIFIED, not a standard group/SDU.
+Retired output uses RXPD_IDENTITY_* (distinct from existing RX_IDENTITY_*).
+python3 tools/ws63_audio/pcm_session_evidence.py --rx-envelope CAMPAIGN
+reports same-first-RX binding, complete window and raw covariance separately;
+missing required records fail observation, never get replaced by a later boot.
+Legacy metadata0 remains NOT_SELECTED and does not acquire window coverage.
+The selected link audit version2 checks capture/copy/free and retired output
+edges. Tests: test_pcm_rx_envelope_evidence.py, actual C/model cases30..37.
+Dependencies are the existing compiler/Python/UART evidence tools. No hardware
+operation occurs in the analyzer or unit tests; build_audio builds only.
+control_campaign/serial_flash still reset/flash ONLY when explicitly executed
+under the existing hardware workflow. See sync-frame-contract.md for budgets,
+first rejected build/debug-section comparison and remaining ownership gap.

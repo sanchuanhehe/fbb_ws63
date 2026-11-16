@@ -342,3 +342,53 @@ TX对象1020B，均与对应旧profile相同。它们排除对齐填充、厂商
 该修复只关闭“公开业务池上限错误充当native字节上限”，不是标准封装、逐PDU退休
 汇总或完整预算完成。头责任/实际标准字段、正式native分片与周期交付、持续PCM、
 安全恢复、全geometry/AUTO、高格式低时延、SLE/第三方/长测及原M0～M5继续ACTIVE。
+
+## 自然跨界的原始RXPD身份观察（500c6ee9后继，软件里程碑）
+
+继续核查真实身份来源，未把data-ID或局部counter重命名为标准SDU。此前四份首RXPD
+中+14字值与native event相同，只有首包不够确定字段宽度/来源。因此在已有显式
+`--pcm-rx-envelope` 诊断下，复用原已校验并复制载荷、尚未free的RXPD，新增
+`ws63_pcm_rx_identity_capture()`：只保留首个checked copy及native event253..258，
+最多8条标量记录/boot；没有reset/rearm。全部数值按字面保存：parent generation、
+stream epoch、handle、角色、native base、native event、SED76、control、长度/状态、
+**原始word14**及本机TCXO采样括号。word14没有已证明的标准字段名称。
+
+记录只在第一套generation/epoch/handle/role下采集；其他代次单独计foreign，不替换
+缺失窗口。选择窗口外计filtered，完全相同event/base/control计duplicate，记录满
+计overflow，非法metadata、容量/指针范围、描述符不一致或时钟倒退计invalid。
+这些观测不改变接收结果或应用计数；未完整采到各事件不能宣称跨界观察通过。只读
+caller-owned72B RXPD中的少量标量，不追描述符中的地址、不复制第二份PCM、不新建
+队列/credit/任务、不在ISR输出或运行应用逻辑。新增数据不含SED key/IV。
+
+用独立`RXPD_IDENTITY_SCOPE/ROW/STAMP`冷输出，避免与原正式接收统计的
+`RX_IDENTITY_TIME/PROFILE`冲突。静态冷函数名`rx_pd_identity_report`也与原统计函数
+分开；首次开启构建因同名函数的严格选择被拒绝，保留原FAIL后修正命名，没有放宽
+唯一FUNC或capture/free校验。打印沿原媒体退休后的layout出口，仅一次。
+
+工具metadata `pcm_rx_identity_version=1` 随现有RX-envelope选项开启；默认0。两端
+必须同revision且有成对RX/TX envelope。原历史manifest缺字段按0：只保留原首包
+观察范围，不补称已有跨界证据。`native_rx_identity_observation()`首先严格核对
+schema、行序/槽序、代次/字宽/状态、采样时钟及计数，再把第一条记录绑定到同boot
+原首RXPD/SED/PCM快照；需要253..258各一次、无overflow/invalid/saturation。数值
+与native event16/low8或SED76的相同只输出`raw_covariance`，无论是否相同，
+header owner、标准SDU身份和完整验收都保持false。未知word14值本身不是媒体错误。
+
+软件验证：827/827默认、828/828大池ASan+UBSan；1206工具测试；实际C记录器输出
+经独立Python parser核对，覆盖full16/low8两种合成值、缺样、重复/乱序、旧代次、
+容量、overflow、坏时钟、错误首包/长度/状态和退休后封存。合成变化只验证记录与
+分类，不是WS63硬件行为。四SDK通过：默认OFF secure320/MEDIA两control各39个
+ALLOC段类型/地址/大小/内容及bin/sign与500c6ee9镜像相同；ON两个node的409组件输入
+与最终模型逐SHA相同，实际capture在原checked payload之后且能到达原free，冷输出
+只从退休report调用。默认OFF无新函数/对象或ISR开销。
+
+ON增加480B静态标量记录。两个node的receive_descriptor入口帧208B（与原RX-envelope
+相同）、新capture32B、冷report64B、layout_report96B；保留ROM/间接/IRQ未知边界，
+不是完整峰值/WCET证明。新capture只在选中行读取两次时钟；活动流不逐帧printk。
+首次镜像复核误要求非ALLOC debug段也相同，已保留失败并按实际39个ALLOC及bin/sign
+完成严格字节比较；没有把源码行号变化当作运行镜像变化。
+
+软件证据在`rx-identity-software-20261116-r1`，含原/最终模型、构建/拒绝、所有源码、
+工具、固件哈希、链接/静态开销及独立校验。软件提交前未烧录/复位或运行硬件。
+后继只做预先固定两角色各一轮secure320/10ms、3秒实际源/45秒观察，沿原授权和边界
+检查，不因缺样追加重试。不改PCM/r1/2ms/cache/credit/无线时隙，不改E310 RX2仍接
+23121309的物理状态。这一观察仍不是标准封装或正式SDU字段接入的完成声明。

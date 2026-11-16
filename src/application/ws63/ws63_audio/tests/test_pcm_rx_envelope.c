@@ -5,7 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-static uint8_t em[4096];static char text[8192];static size_t used;
+static uint8_t em[4096];static char text[16384];static size_t used;
 static unsigned irq,depth,prints;static uint64_t clock_us=100;
 unsigned osal_irq_lock(void){return depth++;}
 void osal_irq_restore(unsigned k){assert(depth==k+1);depth=k;}
@@ -18,6 +18,62 @@ int osal_printk(const char *fmt,...)
     assert(n>=0 && (size_t)n<sizeof(text)-used);used+=(size_t)n;return n;
 }
 static void put16(unsigned at,uint16_t value){em[at]=(uint8_t)value;em[at+1]=(uint8_t)(value>>8);}
+static void identity_mode(unsigned mode,ws63_pcm_rx_envelope_meta *m)
+{
+    assert(mode>=30 && mode<=37);irq=1;
+    put16(78,99);
+    if(mode==32) {
+        ws63_pcm_rx_identity_capture(&m->layout,17,0,0,em+64,72);
+        uint64_t saved=m->layout.counter;m->layout.counter=UINT64_C(1)<<39;
+        ws63_pcm_rx_identity_capture(&m->layout,17,0,1,em+64,72);m->layout.counter=saved;
+        ws63_pcm_rx_identity_capture(&m->layout,17,0,1,em+64,71);
+        ws63_pcm_rx_identity_capture(&m->layout,17,0,1,NULL,72);
+        ws63_pcm_rx_identity_capture(&m->layout,17,0,1,(const volatile uint8_t *)(UINTPTR_MAX-1u),72);
+        ws63_pcm_rx_identity_capture(NULL,17,0,1,em+64,72);
+    }
+    if(mode==34)clock_us=0;
+    if(mode==36)put16(66,0x8001);
+    ws63_pcm_rx_identity_capture(&m->layout,17,0,1,em+64,72);
+    if(mode==30 || mode==37) {
+        ws63_pcm_layout_capture(WS63_LAYOUT_RX,&m->layout,em+512,m->buffer_size);
+        ws63_pcm_rx_envelope_capture(m,em);
+    }
+    if(mode==30 || mode==37) {
+        m->layout.event=252;ws63_pcm_rx_identity_capture(&m->layout,252,0,1,em+64,72);
+        for(unsigned n=253;n<=258;n++) {
+            m->layout.event=(uint16_t)n;m->layout.counter=n;
+            put16(78,(uint16_t)(mode==37?n&255u:n));
+            ws63_pcm_rx_identity_capture(&m->layout,(uint16_t)n,0,1,em+64,72);
+            if(n==253)ws63_pcm_rx_identity_capture(&m->layout,(uint16_t)n,0,1,em+64,72);
+        }
+    }
+    if(mode==31)for(unsigned n=0;n<9;n++) {
+        m->layout.event=253;m->layout.counter=n;m->layout.control=(uint16_t)(0x8328u^(n<<3));
+        put16(68,m->layout.control);ws63_pcm_rx_identity_capture(&m->layout,253,0,1,em+64,72);
+    }
+    if(mode==35)for(unsigned n=0;n<4;n++) {
+        ws63_pcm_layout_meta other=m->layout;
+        if(n==0)++other.epoch;
+        if(n==1)++other.generation;
+        if(n==2)++other.handle;
+        ws63_pcm_rx_identity_capture(&other,17,(uint8_t)(n==3),1,em+64,72);
+    }
+    assert(!prints);memset(em,0xff,sizeof(em)); /* no borrowed descriptor survives */
+    ws63_pcm_layout_report();assert(!prints);irq=0;ws63_pcm_layout_report();
+    assert(strstr(text,"RXPD_IDENTITY_SCOPE version=1 capacity=8"));
+    assert(strstr(text,"word14=99"));
+    if(mode==30 || mode==37) {
+        assert(strstr(text,"used=7 seen=9 filtered=1 duplicate=1 foreign=0 invalid=0 overflow=0"));
+        assert(strstr(text,mode==37?"word14=0 role=0 valid=1":"word14=256 role=0 valid=1"));
+    }
+    if(mode==31)assert(strstr(text,"used=8 seen=10 filtered=0 duplicate=0 foreign=0 invalid=0 overflow=2"));
+    if(mode==32)assert(strstr(text,"used=1 seen=7 filtered=0 duplicate=0 foreign=0 invalid=6 overflow=0"));
+    if(mode==34 || mode==36)assert(strstr(text,"used=1 seen=1 filtered=0 duplicate=0 foreign=0 invalid=1 overflow=0"));
+    if(mode==35)assert(strstr(text,"used=1 seen=5 filtered=0 duplicate=0 foreign=4 invalid=0 overflow=0"));
+    unsigned before=prints;irq=1;ws63_pcm_rx_identity_capture(NULL,0,0,0,NULL,0);
+    irq=0;ws63_pcm_layout_report();assert(before==prints);
+    puts(text);puts("Raw RX identity capture PASS; no standard field or hardware proof");
+}
 int main(int argc,char **argv)
 {
     assert(argc==2);unsigned mode=(unsigned)strtoul(argv[1],NULL,10);
@@ -25,13 +81,14 @@ int main(int argc,char **argv)
         .buffer_offset=512,.pd_buffer_offset=2,.raw_length=324,.length=320,.status=0x8000,
         .control=0x8328,.event=17,.counter=UINT64_C(0x123456789)},
         .em_size=4096,.pd=64,.sed=2048,.buffer_size=400,.sed_group=17,.role=0,.metadata_valid=1};
-    if(mode>=20) {
+    if(mode>=20 && mode<30) {
         const uint16_t lengths[]={1,319,320,640};assert(mode<24);
         m.layout.length=lengths[mode-20];m.layout.raw_length=(uint16_t)(m.layout.length+4u);
         m.buffer_size=700;m.role=(uint8_t)(mode&1u);
     }
     memset(em,0x63,sizeof(em));put16(66,0x8000);put16(68,0x8328);
     put16(90,(uint16_t)(m.layout.raw_length<<5));em[98]=2;
+    if(mode>=30){identity_mode(mode,&m);return 0;}
     irq=1;assert(ws63_pcm_rx_envelope_wanted());
     if(mode!=1)ws63_pcm_layout_capture(WS63_LAYOUT_RX,&m.layout,em+512,m.buffer_size);
     if(mode==2)m.pd=4090;

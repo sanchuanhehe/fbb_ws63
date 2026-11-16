@@ -701,6 +701,7 @@ static void receive_descriptor(binding *b, uint8_t index, uint16_t requested, in
         if(available>g_em_comm_rx_buff_size)available=g_em_comm_rx_buff_size;
         ws63_pcm_layout_capture(WS63_LAYOUT_RX,&m,data,available);
 #ifdef WS63_AUDIO_PCM_RX_ENVELOPE
+        ws63_pcm_rx_identity_capture(&m,record->group_counter,env[42],record->metadata_valid,pd,72u);
         /* Snapshot the SAME checked first PCM copy while its owned RXPD is
          * still valid. No guessed header bytes, pointer chasing or RX skip. */
         if(ws63_pcm_rx_envelope_wanted()) {

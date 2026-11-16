@@ -59,5 +59,12 @@ typedef struct {
 } ws63_pcm_rx_envelope_meta;
 int ws63_pcm_rx_envelope_wanted(void);
 void ws63_pcm_rx_envelope_capture(const ws63_pcm_rx_envelope_meta *,const volatile uint8_t *em);
+/* Raw identity audit, same explicit RX-envelope build and checked RXPD owner.
+ * First checked copy plus native events253..258, at most8 scalar records per
+ * boot. Word14 is deliberately UNCLASSIFIED; no standard group/SDU claim.
+ * pd is exactly the caller-owned descriptor, not an address loaded from it.
+ * No retained pointer, PCM copy, print, allocation or media decision. */
+void ws63_pcm_rx_identity_capture(const ws63_pcm_layout_meta *,uint16_t sed_group,
+    uint8_t role,uint8_t metadata_valid,const volatile uint8_t *pd,size_t available);
 #endif
 #endif

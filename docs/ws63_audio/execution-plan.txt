@@ -4952,3 +4952,9 @@ body→323/327PD，align4/容量/MIC-query/取消/持有/退休/恢复原地址�
 无隐式加头。819/820模型、1203工具、40QEMU/38PD、2SDK通过；native帧48B与音频
 SRAM不变，OPEN2864/2880非完整peak。详sync-frame-contract.md；原生标准头owner仍
 未证明，未切换封装入口/烧录/复位/RF。原FAIL/UNCONFIRMED/高目标与M0～M5保留。
+
+2026-11-16 500c6ee9后继：同一RX-envelope诊断增加480B/8条原始RXPD身份窗口，首包
+及native event253..258，退休冷输出RXPD_IDENTITY_*；word14仅数值观察，不命名标准
+组/SDU。827/828模型、1206工具、4SDK通过；OFF39ALLOC/bin/sign同500c，ON调用顺序/
+32B capture帧核对。详sync-frame-contract.md；先软件封存提交，再固定两角色各一轮
+secure320/10ms/3s源45s观察，不缺样重试。新标准封装及整个M0～M5仍未完成。

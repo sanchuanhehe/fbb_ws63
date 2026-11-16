@@ -137,6 +137,66 @@ static struct {
 } rx_envelope;
 static uint16_t rx_word(const volatile uint8_t *p)
 { return (uint16_t)(p[0]|((uint16_t)p[1]<<8)); }
+typedef struct {
+    uint64_t counter,begin_us,end_us;
+    uint32_t generation,epoch;
+    uint16_t handle,index,event,sed_group,control,length,raw_length,status,word14;
+    uint8_t role,valid;
+} rx_identity_record;
+static struct {
+    rx_identity_record rows[8];
+    uint32_t seen,filtered,duplicate,foreign,invalid,overflow;
+    uint8_t used,saturated;
+} rx_identity;
+static void rx_identity_count(uint32_t *p)
+{ if(*p!=UINT32_MAX)++*p;else rx_identity.saturated=1; }
+__attribute__((noinline)) void ws63_pcm_rx_identity_capture(const ws63_pcm_layout_meta *m,
+    uint16_t sed_group,uint8_t role,uint8_t known,const volatile uint8_t *pd,size_t available)
+{
+    if(sealed)return;
+    rx_identity_count(&rx_identity.seen);
+    if(!m || !pd || available<72 || (uintptr_t)pd>UINTPTR_MAX-72u || !m->generation || !m->epoch ||
+       !m->length || m->length>640 || m->counter>=(UINT64_C(1)<<39) || role>1 || known!=1) {
+        rx_identity_count(&rx_identity.invalid);return;
+    }
+    const rx_identity_record *first=&rx_identity.rows[0];
+    if(rx_identity.used && (m->generation!=first->generation || m->epoch!=first->epoch ||
+       m->handle!=first->handle || role!=first->role)) { rx_identity_count(&rx_identity.foreign);return; }
+    if(rx_identity.used && (m->event<253u || m->event>258u)) {
+        rx_identity_count(&rx_identity.filtered);return;
+    }
+    for(unsigned i=0;i<rx_identity.used;i++) {
+        const rx_identity_record *r=&rx_identity.rows[i];
+        if(r->event==m->event && r->counter==m->counter && r->control==m->control) {
+            rx_identity_count(&rx_identity.duplicate);return;
+        }
+    }
+    if(rx_identity.used==8u){rx_identity_count(&rx_identity.overflow);return;}
+    rx_identity_record *r=&rx_identity.rows[rx_identity.used++];
+    r->counter=m->counter;r->generation=m->generation;r->epoch=m->epoch;
+    r->handle=m->handle;r->index=m->index;r->event=m->event;r->sed_group=sed_group;
+    r->control=m->control;r->length=m->length;r->raw_length=m->raw_length;r->status=m->status;r->role=role;
+    r->begin_us=uapi_tcxo_get_us();r->word14=rx_word(pd+14u);
+    unsigned matches=rx_word(pd+2u)==m->status && rx_word(pd+4u)==m->control &&
+        (rx_word(pd+26u)>>5)==m->raw_length && pd[34]==m->pd_buffer_offset;
+    r->end_us=uapi_tcxo_get_us();
+    r->valid=(uint8_t)(matches && rx_word(pd+2u)==m->status && r->begin_us && r->end_us>=r->begin_us);
+    if(!r->valid)rx_identity_count(&rx_identity.invalid);
+}
+static __attribute__((noinline)) void rx_pd_identity_report(void)
+{
+    osal_printk("[AUDIOPCM] RXPD_IDENTITY_SCOPE version=1 capacity=8 used=%u seen=%u filtered=%u duplicate=%u foreign=%u invalid=%u overflow=%u saturated=%u first_checked=1 range_begin=253 range_end=258 raw_only=1 irq=0\r\n",
+        rx_identity.used,rx_identity.seen,rx_identity.filtered,rx_identity.duplicate,rx_identity.foreign,
+        rx_identity.invalid,rx_identity.overflow,rx_identity.saturated);
+    for(unsigned i=0;i<rx_identity.used;i++) {
+        const rx_identity_record *r=&rx_identity.rows[i];
+        osal_printk("[AUDIOPCM] RXPD_IDENTITY_ROW slot=%u generation=%u epoch=%u handle=%u index=%u counter=%llu event=%u sed_group=%u control=%u length=%u raw=%u status=%u word14=%u role=%u valid=%u irq=0\r\n",
+            i,r->generation,r->epoch,r->handle,r->index,(unsigned long long)r->counter,r->event,r->sed_group,
+            r->control,r->length,r->raw_length,r->status,r->word14,r->role,r->valid);
+        osal_printk("[AUDIOPCM] RXPD_IDENTITY_STAMP slot=%u begin=%llu end=%llu irq=0\r\n",
+            i,(unsigned long long)r->begin_us,(unsigned long long)r->end_us);
+    }
+}
 static int rx_disjoint(uint32_t a,uint32_t an,uint32_t b,uint32_t bn)
 { return a>=b+bn || b>=a+an; }
 int ws63_pcm_rx_envelope_wanted(void) { return !sealed && !rx_envelope.used; }
@@ -235,6 +295,7 @@ void ws63_pcm_layout_report(void)
 #endif
 #ifdef WS63_AUDIO_PCM_RX_ENVELOPE
     rx_envelope_report();
+    rx_pd_identity_report();
 #endif
 #ifdef WS63_AUDIO_PCM_WRONG_KEY_ROLE
     osal_printk("[AUDIOPCM] PCM_KEY_FAULT_SCOPE target_role=%u installs=%u child_only=1 experiment=1 irq=0\r\n",
