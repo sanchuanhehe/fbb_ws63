@@ -88,6 +88,8 @@ class FramingCpuContract(unittest.TestCase):
         for key,old,new in (
             ('rx_content','a0,a1,255','a0,a1,127'),
             ('rx_content','R_RISCV_CALL\tem_free_gle_rx_desc','R_RISCV_CALL\tother_free'),
+            ('rx_iob','a5,265(a0)','a5,264(a0)'),
+            ('rx_iob','R_RISCV_CALL\tevt_task_gle_iob_send_mic_failure_terminate','R_RISCV_CALL\tunproved_framing'),
             ('rx_length','s0,26(a1)','s0,24(a1)'),('rx_length','s0,s0,0x5','s0,s0,0x3'),
             ('rx_length','s0,s0,-4','s0,s0,-2'),
             ('iso_alloc','a0,a1','a0,zero'),

@@ -589,6 +589,7 @@ FRAMING_SECTIONS = {
     'allocate': (False, 'evt_task_gle_iob.c.obj', 'evt_task_gle_iob_tx_node_alloc'),
     'publish': (False, 'evt_task_gle_iob.c.obj', 'evt_task_gle_iob_prog_tx_node'),
     'rx_content': (False, 'evt_task_gle_iob.c.obj', 'evt_task_gle_iob_process_rx_content_isr'),
+    'rx_iob': (False, 'evt_task_gle_iob.c.obj', 'evt_task_gle_iob_recv_iob_data'),
     'rx_length': (False, 'evt_task_gle_comm.c.obj', 'evt_task_gle_get_rx_length'),
     'iso_alloc': (False, 'hci_bt.c.obj', 'hci_iso_data_alloc'),
     'rx_forward': (False, 'pub_if.c.obj', 'hci_gle_rx_icb_data'),
@@ -618,6 +619,11 @@ def framing_cpu_contract(parts):
         original_rx_content_only_releases_descriptor=(
             instructions(parts['rx_content']) == [(0,'andi','a0,a1,255'),(4,'auipc','t1,0x0'),(8,'jr','t1')]
             and calls('rx_content') == ['em_free_gle_rx_desc']),
+        iob_rx265_nonzero_routes_to_mic_failure_terminate=(
+            at('rx_iob',0x10,'lbu','a5,265(a0)') and at('rx_iob',0x14,'beqz','a5,2e <.L53>')
+            and at('rx_iob',0x16,'lbu','a0,24(s0)') and at('rx_iob',0x32,'addi','a1,a1,4')
+            and at('rx_iob',0x3e,'li','a0,2') and calls('rx_iob') == ['evt_task_comm_env_get',
+                'em_free_gle_rx_desc','evt_task_gle_iob_send_mic_failure_terminate','hci_gle_rx_icb_data']),
         rx_length_is_pd26_shift5_then_optional_mic4=(
             at('rx_length',0x14,'lhu','s0,26(a1)') and at('rx_length',0x16,'srli','s0,s0,0x5')
             and at('rx_length',0x26,'addi','s0,s0,-4') and not stores('rx_length')

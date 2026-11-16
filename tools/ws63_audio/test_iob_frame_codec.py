@@ -20,6 +20,15 @@ class Frame(C.Structure):
               ('segment',BYTE),('sdu_in_group',BYTE)]
 
 
+class Geometry(C.Structure):
+    _fields_=[('max_sdu_bytes',C.c_uint16),('max_fragment_data_bytes',C.c_uint16)]
+
+
+class Shape(C.Structure):
+    _fields_=[('data_offset',C.c_uint16),('data_capacity',C.c_uint16),
+              ('body_capacity',C.c_uint16),('fragments',BYTE),('segment',BYTE)]
+
+
 class PeriodicBodyCodec(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -35,6 +44,11 @@ class PeriodicBodyCodec(unittest.TestCase):
         cls.lib.audio_iob_periodic_frame_decode.argtypes=[C.POINTER(BYTE),C.c_size_t,C.POINTER(Frame)]
         cls.lib.audio_iob_periodic_frame_encode.restype=C.c_int
         cls.lib.audio_iob_periodic_frame_decode.restype=C.c_int
+        cls.lib.audio_iob_periodic_shape_get.argtypes=[C.POINTER(Geometry),C.c_uint,C.POINTER(Shape)]
+        cls.lib.audio_iob_periodic_shape_get.restype=C.c_int
+        cls.lib.audio_iob_periodic_sdu_encode.argtypes=[C.POINTER(Geometry),BYTE,C.c_uint,
+            C.POINTER(BYTE),C.c_size_t,C.POINTER(BYTE),C.c_size_t,C.POINTER(C.c_size_t)]
+        cls.lib.audio_iob_periodic_sdu_encode.restype=C.c_int
 
     @classmethod
     def tearDownClass(cls):
@@ -99,6 +113,61 @@ class PeriodicBodyCodec(unittest.TestCase):
             self.assertEqual(self.lib.audio_iob_periodic_frame_encode(C.byref(f),dest,
                 len(dest),C.byref(written)),-1)
             self.assertEqual(bytes(dest),bytes([0xa5])*16);self.assertEqual(written.value,111)
+
+    def test_complete_sdu_uses_shared_shape_and_exact_business_offsets(self):
+        for maximum,ceiling in ((320,160),(640,240),(15,1),(4095,2047)):
+            g=Geometry(maximum,ceiling);count=(maximum+ceiling-1)//ceiling
+            for length in sorted({0,1,min(ceiling-1,maximum),min(ceiling,maximum),
+                                  min(ceiling+1,maximum),maximum-1,maximum}):
+                payload=bytes((i*17+0x63)%256 for i in range(length))
+                source=(BYTE*max(1,length)).from_buffer_copy(payload or b'\0')
+                for index in reversed(range(count)):
+                    offset=index*ceiling;limit=min(ceiling,maximum-offset)
+                    segment=0 if count==1 else 1 if index==0 else 3 if index==count-1 else 2
+                    shape=Shape()
+                    self.assertEqual(self.lib.audio_iob_periodic_shape_get(C.byref(g),index,C.byref(shape)),0)
+                    self.assertEqual((shape.data_offset,shape.data_capacity,shape.body_capacity,
+                        shape.fragments,shape.segment),(offset,limit,limit+3,count,segment))
+                    fragment=payload[offset:offset+limit];n=len(fragment)
+                    expected=bytes([(n%32)*8+segment*2,n//32,13])+fragment
+                    dest=(BYTE*2052)(*[0xa5]*2052);written=C.c_size_t(777)
+                    self.assertEqual(self.lib.audio_iob_periodic_sdu_encode(C.byref(g),13,index,
+                        source if length else None,length,dest,2050,C.byref(written)),0)
+                    self.assertEqual(written.value,len(expected));self.assertEqual(bytes(dest)[:len(expected)],expected)
+                    self.assertEqual(bytes(dest)[len(expected):],bytes([0xa5])*(2052-len(expected)))
+
+    def test_empty_tail_keeps_fixed_sdu_identity_and_fragment_count(self):
+        g=Geometry(640,240);source=(BYTE*1)(0x63)
+        for index,hexadecimal in enumerate(('0a000d63','04000d','06000d')):
+            dest=(BYTE*243)(*[0xa5]*243);written=C.c_size_t(777)
+            self.assertEqual(self.lib.audio_iob_periodic_sdu_encode(C.byref(g),13,index,
+                source,1,dest,243,C.byref(written)),0)
+            self.assertEqual(bytes(dest)[:written.value],bytes.fromhex(hexadecimal))
+
+    def test_unselected_source_tail_cannot_be_corrupted_by_an_earlier_pdu(self):
+        g=Geometry(640,240);source=(BYTE*640)(*[0x63]*640);before=bytes(source);written=C.c_size_t(777)
+        dest=C.cast(C.byref(source,400),C.POINTER(BYTE))
+        self.assertEqual(self.lib.audio_iob_periodic_sdu_encode(C.byref(g),0,0,
+            source,640,dest,243,C.byref(written)),-1)
+        self.assertEqual(bytes(source),before);self.assertEqual(written.value,777)
+        target=(BYTE*243)(*[0xa5]*243)
+        bad_written=C.cast(C.byref(source,400),C.POINTER(C.c_size_t))
+        self.assertEqual(self.lib.audio_iob_periodic_sdu_encode(C.byref(g),0,0,
+            source,640,target,243,bad_written),-1)
+        self.assertEqual(bytes(source),before);self.assertEqual(bytes(target),bytes([0xa5])*243)
+
+    def test_geometry_capacity_and_length_rejections_do_not_publish(self):
+        for maximum,ceiling,index,error in ((0,240,0,-1),(4096,240,0,-1),
+            (640,0,0,-1),(640,2048,0,-1),(640,240,3,-1),(640,1,0,-2)):
+            g=Geometry(maximum,ceiling);shape=Shape();C.memset(C.byref(shape),0x5a,C.sizeof(shape));before=bytes(shape)
+            self.assertEqual(self.lib.audio_iob_periodic_shape_get(C.byref(g),index,C.byref(shape)),error)
+            self.assertEqual(bytes(shape),before)
+        g=Geometry(640,240);source=(BYTE*641)(*[0x63]*641)
+        for length,capacity,error in ((640,242,-13),(641,243,-1)):
+            target=(BYTE*243)(*[0xa5]*243);written=C.c_size_t(777)
+            self.assertEqual(self.lib.audio_iob_periodic_sdu_encode(C.byref(g),0,0,
+                source,length,target,capacity,C.byref(written)),error)
+            self.assertEqual(bytes(target),bytes([0xa5])*243);self.assertEqual(written.value,777)
 
 
 if __name__=='__main__':unittest.main()

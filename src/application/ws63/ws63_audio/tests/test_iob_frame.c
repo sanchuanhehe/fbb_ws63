@@ -8,7 +8,7 @@
 #include "ws63_audio_periodic.h"
 #include <stdlib.h>
 
-static uint8_t data[2047],body[2050],before[2050];
+static uint8_t data[4095],body[2050],before[2050];
 static audio_periodic_rx receiver,saved;
 static fixture endpoint;
 static uint64_t now;
@@ -21,7 +21,7 @@ static audio_result task_clock(void *u,uint64_t *value)
 static void assembled(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_info *i)
 {
     (void)u;assert(h.id==2 && receiver.busy);++calls;last_info=*i;
-    if(i->status==AUDIO_RX_VALID){++valid;memcpy(last_bytes,p,i->length);}
+    if(i->status==AUDIO_RX_VALID){++valid;if(i->length)memcpy(last_bytes,p,i->length);}
     else if(i->status==AUDIO_RX_LOST)++lost;else ++invalid;
     assert(audio_periodic_push_framed(&receiver,h.generation,0,0,body,3,100,200,NULL)==AUDIO_E_CONTEXT);
     now+=slow_step;
@@ -188,6 +188,7 @@ static void pipeline(void)
         assert(audio_periodic_init_budgeted(&receiver,h,320,160,&cb,endpoint_clock,f,60000)==AUDIO_OK);
         audio_iob_wire w={.group_interval=160,.instant=100,.first_sdu=320,.first_pdu=160,
             .first_period_us=10000,.first_flush=1,.first_new_packets=4};
+        const audio_iob_periodic_geometry geometry={320,160};
         uint64_t origin=f->time;
         for(unsigned frame=0;frame<8;frame++) {
             uint64_t seq=65534u+frame;f->time=origin+frame*10000u;
@@ -202,8 +203,9 @@ static void pipeline(void)
                 assert(audio_iob_periodic_identify_at(&w,1,0,32767,base,(uint8_t)(counter%4u),&identity)==AUDIO_OK);
                 assert(identity.sdu==seq && identity.group==seq/2u && identity.fragment==fragment &&
                     identity.delivery.coarse==projection.protocol_tick);
-                size_t n=pack(fragment?AUDIO_IOB_SEG_LAST:AUDIO_IOB_SEG_FIRST,
-                    identity.sdu_in_group,160,data+fragment*160u);
+                size_t n=0;
+                assert(audio_iob_periodic_sdu_encode(&geometry,identity.sdu_in_group,fragment,
+                    data,320,body,sizeof(body),&n)==AUDIO_OK && n==163);
                 assert(audio_periodic_push_framed(&receiver,h.generation,identity.counter,
                     identity.sdu_in_group,body,n,due,due+2000u,&projection)==AUDIO_OK);
                 memset(body,0xa5,n);
@@ -224,9 +226,101 @@ static void pipeline(void)
     }
     puts("actual encode -> strip/identity -> existing reassembly -> formal core callback -> absolute digital sink PASS; transport/clock/backend remain fixtures, NOT WS63 air validation");
 }
+static void whole_sdu(void)
+{
+    unsigned sdus=0,pdus=0;
+    const audio_iob_periodic_geometry profiles[]={{320,320},{320,160},{640,240},{15,1},
+#ifdef WS63_AUDIO_PCM_1440_POOL
+        {1440,512},
+#endif
+    };
+    for(unsigned p=0;p<sizeof(profiles)/sizeof(profiles[0]);p++) {
+        const audio_iob_periodic_geometry *g=&profiles[p];audio_iob_periodic_shape first;
+        assert(audio_iob_periodic_shape_get(g,0,&first)==AUDIO_OK);
+        for(unsigned actual=0;actual<=g->max_sdu_bytes;actual++) {
+            for(unsigned i=0;i<actual;i++)data[i]=(uint8_t)(i*37u+actual);
+            open_assembly(g->max_sdu_bytes,g->max_fragment_data_bytes,7);
+            assert(receiver.fragments==first.fragments);
+            /* Each iteration starts from a COMPLETE SDU; no manually sliced
+             * fixture source, cursor, or inferred header enters the sender. */
+            for(unsigned reverse=first.fragments;reverse;reverse--) {
+                unsigned index=reverse-1u;audio_iob_periodic_shape shape;
+                assert(audio_iob_periodic_shape_get(g,index,&shape)==AUDIO_OK);
+                size_t n=0;
+                assert(audio_iob_periodic_sdu_encode(g,13,index,actual?data:NULL,actual,
+                    body,sizeof(body),&n)==AUDIO_OK && n<=shape.body_capacity);
+                audio_iob_periodic_frame view;
+                assert(audio_iob_periodic_frame_decode(body,n,&view)==AUDIO_OK && view.segment==shape.segment);
+                unsigned amount=actual>shape.data_offset?actual-shape.data_offset:0;
+                if(amount>shape.data_capacity)amount=shape.data_capacity;
+                assert(view.length==amount && view.sdu_in_group==13 && n==amount+3u);
+                if(amount)assert(!memcmp(view.data,data+shape.data_offset,amount));
+                uint64_t counter=17u*first.fragments+index;
+                assert(audio_periodic_push_framed(&receiver,7,counter,13,body,n,10000,12000,NULL)==AUDIO_OK);
+                ++pdus;
+                memset(body,0xa5,n);
+            }
+            assert(!calls && receiver.stats.used==1);now=10000;
+            assert(audio_periodic_poll_timed(&receiver)==AUDIO_OK && valid==1 && calls==1 &&
+                !lost && !invalid && last_info.sequence==17 && last_info.length==actual &&
+                !memcmp(last_bytes,data,actual) && !receiver.stats.used);
+            assert(audio_periodic_stop(&receiver)==AUDIO_OK);
+            ++sdus;
+        }
+    }
+    audio_iob_periodic_geometry g={640,240};audio_iob_periodic_shape shape,canary;
+    const uint16_t varying[]={0,1,239,240,241,480,639,640};
+    open_assembly(640,240,7);
+    for(unsigned sdu=0;sdu<sizeof(varying)/sizeof(varying[0]);sdu++) {
+        for(unsigned i=0;i<varying[sdu];i++)data[i]=(uint8_t)(sdu*19u+i);
+        uint64_t due=10000u+(uint64_t)sdu*10000u;
+        for(unsigned fragment=0;fragment<3;fragment++) {
+            size_t n=0;assert(audio_iob_periodic_sdu_encode(&g,(uint8_t)(sdu%2u),fragment,
+                data,varying[sdu],body,sizeof(body),&n)==AUDIO_OK);
+            assert(audio_periodic_push_framed(&receiver,7,sdu*3u+fragment,(uint8_t)(sdu%2u),
+                body,n,due,due+2000u,NULL)==AUDIO_OK);++pdus;
+        }
+        now=due;assert(audio_periodic_poll_timed(&receiver)==AUDIO_OK && valid==sdu+1u &&
+            last_info.sequence==sdu && last_info.length==varying[sdu] && !receiver.stats.used);
+        if(varying[sdu])assert(!memcmp(last_bytes,data,varying[sdu]));
+        ++sdus;
+    }
+    assert(audio_periodic_stop(&receiver)==AUDIO_OK);
+    memset(&canary,0x5a,sizeof(canary));size_t written=777;memset(body,0xa5,sizeof(body));
+    memcpy(before,body,sizeof(body));
+    for(unsigned mode=0;mode<6;mode++) {
+        audio_iob_periodic_geometry bad=g;unsigned index=0;audio_result expected=AUDIO_E_ARGUMENT;
+        if(mode==0)bad.max_sdu_bytes=0;
+        if(mode==1)bad.max_sdu_bytes=4096;
+        if(mode==2)bad.max_fragment_data_bytes=0;
+        if(mode==3)bad.max_fragment_data_bytes=2048;
+        if(mode==4)index=3;
+        if(mode==5){bad.max_fragment_data_bytes=1;expected=AUDIO_E_UNSUPPORTED;}
+        shape=canary;assert(audio_iob_periodic_shape_get(&bad,index,&shape)==expected && !memcmp(&shape,&canary,sizeof(shape)));
+        assert(audio_iob_periodic_sdu_encode(&bad,0,index,data,640,body,sizeof(body),&written)==expected);
+        assert(written==777 && !memcmp(body,before,sizeof(body)));
+    }
+    assert(audio_iob_periodic_sdu_encode(&g,32,0,data,640,body,sizeof(body),&written)==AUDIO_E_ARGUMENT);
+    assert(audio_iob_periodic_sdu_encode(&g,0,0,data,641,body,sizeof(body),&written)==AUDIO_E_ARGUMENT);
+    /* Destination overlaps ONLY an unselected tail, not this PDU's source.
+     * Reject the complete SDU alias before encoding even its3B head. */
+    memset(data,0x63,640);uint8_t source_before[640];memcpy(source_before,data,640);
+    assert(audio_iob_periodic_sdu_encode(&g,0,0,data,640,data+400,243,&written)==AUDIO_E_ARGUMENT);
+    assert(!memcmp(data,source_before,640) && written==777);
+    assert(audio_iob_periodic_sdu_encode(&g,0,0,data,640,body,sizeof(body),(size_t *)(void *)(data+400))==AUDIO_E_ARGUMENT);
+    assert(!memcmp(data,source_before,640) && !memcmp(body,before,sizeof(body)));
+    assert(audio_iob_periodic_sdu_encode(&g,0,0,data,640,(uint8_t *)(void *)&g,243,&written)==AUDIO_E_ARGUMENT);
+    assert(g.max_sdu_bytes==640 && g.max_fragment_data_bytes==240);
+    open_assembly(320,320,8);receiver.fragments=0;
+    size_t n=pack(0,0,320,data);saved=receiver;unsigned previous=reads;
+    assert(audio_periodic_push_framed(&receiver,8,0,0,body,n,10000,12000,NULL)==AUDIO_E_STATE);
+    assert(!memcmp(&saved,&receiver,sizeof(receiver)) && reads==previous);
+    printf("SDU_FRAGMENT_CASES sdus=%u pdus=%u variable_stream=8 whole_source_alias_rejected=1\n",sdus,pdus);
+    puts("complete SDU -> shared shape -> standard bodies -> existing reassembly: all0..max lengths, reverse order, empty padding,15-fragment ceiling and whole-source aliases PASS");
+}
 int main(int argc,char **argv)
 {
     assert(argc==2);unsigned mode=(unsigned)strtoul(argv[1],NULL,10);
-    if(mode==0)codec();else if(mode==1)assembly();else {assert(mode==2);pipeline();}
+    if(mode==0)codec();else if(mode==1)assembly();else if(mode==2)pipeline();else {assert(mode==3);whole_sdu();}
     return 0;
 }

@@ -1,6 +1,7 @@
 # 周期同步适配体与正式交付的 C 契约
 
-当前里程碑建立在 `9148d3d8` 和 `dd5edbb9` 的责任核查、两板首包证据之上。完整 goal
+当前里程碑接续 `19a1214c` 的周期适配体实现；`9148d3d8` 和 `dd5edbb9` 的责任核查、
+两板首包证据保持原结果。完整 goal
 仍为 ACTIVE。本节区分已实现的标准 C 数据链和尚未启用的 WS63 标准帧入口；不改变
 现有 320B/10ms、缓存、r1、2ms、credit、时隙或高格式低时延/AUTO目标。
 
@@ -9,7 +10,8 @@
 ```text
 纯业务 SDU（应用仍不填头）
   → 已知负责软件适配的 Controller adapter
-  → audio_iob_periodic_frame_encode
+  → audio_iob_periodic_sdu_encode（整SDU、固定几何、选定片号）
+  → 共用shape → audio_iob_periodic_frame_encode
        [ B0 | B1 | group-local SDU ordinal | N bytes of data ]
   → Controller / radio（本轮主机测试为明确的传输夹具）
   → 已核实提供完整适配体的 adapter
@@ -59,6 +61,35 @@
 非周期适配的时间偏移也不在这两个长度字节内，本实现不解析它。以上字段必须由已核实
 的责任层分别处理，不能直接把3字节头换成 native 长度的固定加数。
 
+## 完整 SDU 的分片准备（19a后继）
+
+`audio_iob_periodic_geometry` 的两个量明确为 **最大业务SDU字节数** 与 **每片最大业务
+数据字节数**，不直接接受单位未核定的native长度或完整PHY长度。共用
+`audio_iob_periodic_shape_get()` 推导固定片数、当前片业务偏移/容量、body容量和分段
+标志；TX准备和RX校验使用同一份结果，不再分别维护首/中/末条件。
+
+周期固定片数为ceil(最大SDU/每片数据上限)。实际SDU可以为0..配置最大值；某片的
+有效数据为该偏移之后尚存的数据，短SDU的后续片仍携带同一组内SDU编号和0长度。
+不因实际长度短而跳过既定PDU、重编号后续SDU或移动交付目标。这一固定片数与空
+SDU策略依据§6.5.3.2.1/.2；PDF56（印刷50）已渲染核对，保存在
+`periodic-sdu-standard-20261116-r1/`。本模块15片上限是当前有界实现限制，不是标准
+字段位宽或硬件能力结论。未实现任意变化的分片几何。
+
+例如最大640B、每片240B，实际SDU仅1B、组内编号13时，本实现产生三片：
+`0a 00 0d DATA`、`04 00 0d`、`06 00 0d`。三片均有标准适配体头；N分别1/0/0，
+不把空尾误作新SDU。原重组器仍负责完整、乱序、重复、冲突、缺片、期限和缓存。
+这些字节向量只证明边界已知时的C实现，不证明当前WS63空口采用该模式。
+
+整SDU以只读借用提供，编码每片之前检查 **整个实际SDU** 与输出/输出长度字段的
+重叠；即使输出只覆盖尚未选取的尾部，也零副作用拒绝。几何也不可被输出覆盖。
+无需新pool、队列或可变游标。准备成功只代表当前body已构造，不是提交、资源退休
+或空口成功；该模块不归还credit、不报告SDU发送完成。实际owner仍须维持整SDU
+所有权、逐PDU安全退休、聚合结果、取消/代次隔离及最终回收。
+
+最大body长度由当前片业务容量+3明确给出，不含MIC、CRC、可选类型索引及链接态
+前缀。将这些长度用于native/PHY/planner前仍须核定责任接口；没有把旧native
+L+MIC变成盲目的L+3+MIC。当前WS63入口依旧未启用，align4/EM源保护不变。
+
 ## 身份、重组及时间
 
 framed入口接收独立的会话 generation、扩展 PDU counter 和预期组内 SDU ordinal。
@@ -84,11 +115,11 @@ framed入口接收独立的会话 generation、扩展 PDU counter 和预期组�
 | 层次 | 本轮实际结果 | 边界 |
 |---|---|---|
 | codec实际 C | 262144组 N/分段/SDU字段组合；固定向量、精确长度、保留位、模式、别名及零副作用通过 | 不执行Controller/DMA/MIC |
-| 原周期重组实际 C | 1/2/3片、缺片、乱序、重复、冲突、错误编号、慢回调、满队列、r1边界、STOP及旧代次通过 | 固定几何；未声称通用变长分片 |
-| 正式core/应用/sink实际 C | 两种角色数据模式，各8个320B SDU；共16次正式回调及16次逐字节消费；组/序号回绕、输入复用和STOP/START/RELEASE通过 | Controller身份、传输、时钟和控制完成为主机夹具；未执行真实TX退休 |
-| 独立Python→实际C | gcc编译原codec后，ctypes使用手工标准向量验证；错误输入及输出原子性通过 | 无设备、无QEMU |
-| 完整主机回归 | 818/818与1440池819/819，ASan+UBSan | 不是物理源时长/硬件长测 |
-| 工具回归 | 1193项通过 | 不以工具pass改写原硬件FAIL |
+| 整SDU与原周期重组实际 C | 默认池1307 SDU/3150 PDU，大池2748 SDU/7473 PDU；全部0..最大长度、空尾、逆序、连续变长及整源重叠拒绝；原缺片/重复/冲突/慢回调/满队列/r1/代次继续通过 | 固定几何；未声称通用变长分片 |
+| 正式core/应用/sink实际 C | 整SDU经生产分片代码准备，两种角色数据模式各8个320B SDU；共16次正式回调及16次逐字节消费；组/序号回绕、输入复用和STOP/START/RELEASE通过 | Controller身份、传输、时钟和控制完成为主机夹具；未执行真实TX退休 |
+| 独立Python→实际C | gcc编译实际codec/整SDU准备，ctypes共8项测试；固定向量、完整SDU切片、空尾、几何、容量、整源重叠及原子性通过 | 无设备、无QEMU |
+| 完整主机回归 | 819/819与1440池820/820，ASan+UBSan | 不是物理源时长/硬件长测 |
+| 工具回归 | 1197项通过 | 不以工具pass改写原硬件FAIL |
 | SDK | secure320及原MEDIA控制各node1构建通过 | 409组件输入与最终模型一致；两个profile各39个ALLOC段地址/大小/内容及bin/sign与旧镜像相同，新入口未被引用 |
 | 本轮硬件/QEMU/RF | 未执行 | 原75场景35PD构造执行、dd5两角色结果分别保留，不升级其范围 |
 
@@ -99,13 +130,18 @@ framed入口接收独立的会话 generation、扩展 PDU counter 和预期组�
 
 ## Host上游核查的后继
 
-`audit_iob_abi.py --framing-only` 新增实际 `gle_hci_acl_data_send2tl`，现在11个固定
+`audit_iob_abi.py --framing-only` 保留实际 `gle_hci_acl_data_send2tl`，再接IOB接收consumer，现在12个固定
 Host/Controller section。该函数读取 ACB 数据长度/credit、构造HCI handle/PB和长度、
 复制业务片，再调用 `api_h2c_write`。这些 HCI 字段不是3字节同步适配体，不能把
 `gle_hci_sync_data_send` 当作现成标准ISO codec。
 
-新证据位于 `abi-periodic-body-input-20261116-r1/`，Host与Controller哈希仍与既有
+新证据位于 `abi-periodic-sdu-input-20261116-r2/`，Host与Controller哈希仍与既有
 版本一致；检查改变HCI长度位置、transport selector或ACB credit调用的反例均失败。
+选定IOB函数在env+265非零时先free RXPD，再调用MIC-failure terminate；这只证明
+该consumer的行为，不证明该字节所有生产者、物理MIC状态或其他用途，不能据它
+选择周期/非周期封装。ACB同偏移字段不能移植解释为IOB字段，env264/PD18也没有
+被命名为标准头长。r1观察键过度概括为“不是framing selector”，r2仅命名实际
+“非零路由MIC-failure terminate”事实；指令/调用检查未放宽，r1原报告保留。
 包外buffer/transport消费者、间接RX callback、硬件封装/剥离和实际SDU字段读回仍明确
 未闭合。仅扩大选定调用链的证据，不声称已穷举SDK或复制参考芯片ABI。
 
@@ -121,11 +157,11 @@ python3 tools/ws63_audio/audit_iob_abi.py NEW_ABI --framing-only \
   --layout-elf artifacts/ws63-audio/build-rx-envelope-secure320-node1-20261116-r2/ws63-audio.elf
 ```
 
-构建原命令见 `periodic-body-builds-20261116-r1/commands.json`；两控制profile未更改
-实际无线参数。最终主机结果为 `periodic-body-models-20261116-r3` 与
-`periodic-body-pool1440-20261116-r1`；早期通过版本保留，不冒充最终源验证。
+构建原命令见 `periodic-sdu-builds-20261116-r1/commands.json`；两控制profile未更改
+实际无线参数。最终主机结果为 `periodic-sdu-models-20261116-r2` 与
+`periodic-sdu-pool1440-20261116-r1`；早期通过版本保留，不冒充最终源验证。
 源码、独立向量测试、命令、日志、镜像/ALLOC比较与ABI证据统一封存于
-`periodic-body-software-20261116-r1`；提交号见其 `release-binding.json`。
+`periodic-sdu-software-20261116-r1`；提交号见其 `release-binding.json`。
 
 下一原生接入必须先明确：标准头及 SDU字段由谁生成、哪些外层已由硬件处理、接收
 在哪个边界得到字段。若采用软件适配，需在原唯一Controller owner同时处理实际帧
@@ -136,3 +172,9 @@ EM原地址前写值，不把纯PCM伪装成framed输入，不改wire、r1、缓
 本轮没有重解释既有PDU预算单位，也未机械替换旧+7；其与完整实际封装的统一仍是
 后续接入项。最终WS63正式标准身份/分段重组、真实PHY安装、AUTO、安全恢复、持续
 PCM、高格式低时延、普通SLE、第三方及M0～M5仍未完成。E310按用户选择保持接23121309。
+
+
+`19a1214c` 的原818/819、1193工具、两个控制SDK与16次正式core/sink记录仍保存在
+`periodic-body-software-20261116-r1`，本节后继没有改写历史。新增1307/2748数值是
+低层重组callback的主机测试用例数，包含0B SDU；不能充作板端应用有效PCM计数。
+正式core/sink仍单独为上述16次，身份/传输/时钟与控制完成仍为明确夹具。

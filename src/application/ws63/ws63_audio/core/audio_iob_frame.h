@@ -14,6 +14,7 @@
 enum { AUDIO_IOB_PERIODIC_BODY_HEAD=3, AUDIO_IOB_DATA_MAX=2047 };
 enum { AUDIO_IOB_SEG_COMPLETE=0, AUDIO_IOB_SEG_FIRST=1,
        AUDIO_IOB_SEG_MIDDLE=2, AUDIO_IOB_SEG_LAST=3 };
+enum { AUDIO_IOB_PERIODIC_FRAGMENT_LIMIT=15 };
 typedef struct {
     const uint8_t *data;
     uint16_t length;
@@ -29,4 +30,34 @@ audio_result audio_iob_periodic_frame_encode(const audio_iob_periodic_frame *,
     uint8_t *body,size_t capacity,size_t *written);
 audio_result audio_iob_periodic_frame_decode(const uint8_t *body,size_t length,
     audio_iob_periodic_frame *);
+
+/* Both dimensions count BUSINESS DATA bytes, not native input, HCI, PHY or
+ * wire fields with an unverified unit mapping. One fixed periodic SDU uses
+ * ceil(max_sdu_bytes/max_fragment_data_bytes) PDUs, including empty tail PDUs
+ * when actual SDU length is shorter. This is the existing periodic model's
+ * fixed geometry, not DLI fragmentation or arbitrary variable PDU geometry. */
+typedef struct {
+    uint16_t max_sdu_bytes,max_fragment_data_bytes;
+} audio_iob_periodic_geometry;
+typedef struct {
+    uint16_t data_offset,data_capacity,body_capacity;
+    uint8_t fragments,segment;
+} audio_iob_periodic_shape;
+/* Pure shared shape: TX and RX use the SAME segmentation rule. No Controller
+ * capacity/admission/airtime, scheduling or supported-mode assertion. A body
+ * capacity includes exactly the3B adaptation head, never an implicit MIC.
+ * Output unchanged on failure; cannot alias geometry. */
+audio_result audio_iob_periodic_shape_get(const audio_iob_periodic_geometry *,
+    unsigned fragment,audio_iob_periodic_shape *);
+/* Encode one selected PDU from a complete borrowed SDU (0..configured max).
+ * No queue, cursor, allocation or implicit submit; the existing owner keeps
+ * the SDU until all PDUs are safely handled. Valid geometry supplies the
+ * fixed fragment count, segmentation and source offset, never side logs.
+ * Even overlap with an UNSELECTED part of the SDU is rejected before writing,
+ * so encoding one PDU cannot corrupt the next. No EM/alignment assumption is
+ * introduced: a real backend must prove its buffer/layout/retirement contract.
+ * Output/written and the entire SDU/geometry unchanged on failure. */
+audio_result audio_iob_periodic_sdu_encode(const audio_iob_periodic_geometry *,
+    uint8_t sdu_in_group,unsigned fragment,const uint8_t *sdu,size_t length,
+    uint8_t *body,size_t capacity,size_t *written);
 #endif

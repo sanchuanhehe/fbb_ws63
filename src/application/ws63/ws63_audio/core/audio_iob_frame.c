@@ -40,3 +40,40 @@ audio_result audio_iob_periodic_frame_decode(const uint8_t *body,size_t size,
         .segment=(uint8_t)((body[0]>>1)&3u),.sdu_in_group=body[2]};
     return AUDIO_OK;
 }
+audio_result audio_iob_periodic_shape_get(const audio_iob_periodic_geometry *g,
+    unsigned fragment,audio_iob_periodic_shape *out)
+{
+    if(!g || !out || !g->max_sdu_bytes || g->max_sdu_bytes>4095 ||
+       !g->max_fragment_data_bytes || g->max_fragment_data_bytes>AUDIO_IOB_DATA_MAX ||
+       overlap(g,sizeof(*g),out,sizeof(*out)))return AUDIO_E_ARGUMENT;
+    unsigned count=((unsigned)g->max_sdu_bytes+g->max_fragment_data_bytes-1u)/g->max_fragment_data_bytes;
+    if(count>AUDIO_IOB_PERIODIC_FRAGMENT_LIMIT)return AUDIO_E_UNSUPPORTED;
+    if(fragment>=count)return AUDIO_E_ARGUMENT;
+    unsigned offset=fragment*g->max_fragment_data_bytes;
+    unsigned length=(unsigned)g->max_sdu_bytes-offset;
+    if(length>g->max_fragment_data_bytes)length=g->max_fragment_data_bytes;
+    unsigned segment=count==1?AUDIO_IOB_SEG_COMPLETE:!fragment?AUDIO_IOB_SEG_FIRST:
+        fragment+1u==count?AUDIO_IOB_SEG_LAST:AUDIO_IOB_SEG_MIDDLE;
+    *out=(audio_iob_periodic_shape){.data_offset=(uint16_t)offset,.data_capacity=(uint16_t)length,
+        .body_capacity=(uint16_t)(length+AUDIO_IOB_PERIODIC_BODY_HEAD),
+        .fragments=(uint8_t)count,.segment=(uint8_t)segment};
+    return AUDIO_OK;
+}
+audio_result audio_iob_periodic_sdu_encode(const audio_iob_periodic_geometry *g,
+    uint8_t ordinal,unsigned fragment,const uint8_t *sdu,size_t length,
+    uint8_t *body,size_t capacity,size_t *written)
+{
+    if(!g || !body || !written || (!sdu && length) || ordinal>31)return AUDIO_E_ARGUMENT;
+    audio_iob_periodic_shape shape;audio_result result=audio_iob_periodic_shape_get(g,fragment,&shape);
+    if(result!=AUDIO_OK)return result;
+    if(length>g->max_sdu_bytes)return AUDIO_E_ARGUMENT;
+    size_t amount=length>shape.data_offset?length-shape.data_offset:0;
+    if(amount>shape.data_capacity)amount=shape.data_capacity;
+    size_t size=amount+AUDIO_IOB_PERIODIC_BODY_HEAD;
+    if(overlap(sdu,length,body,size) || overlap(sdu,length,written,sizeof(*written)) ||
+       overlap(g,sizeof(*g),body,size) || overlap(g,sizeof(*g),written,sizeof(*written)))
+        return AUDIO_E_ARGUMENT;
+    const audio_iob_periodic_frame frame={.data=amount?sdu+shape.data_offset:NULL,
+        .length=(uint16_t)amount,.segment=shape.segment,.sdu_in_group=ordinal};
+    return audio_iob_periodic_frame_encode(&frame,body,capacity,written);
+}

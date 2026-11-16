@@ -2,6 +2,8 @@
 #include "audio_receive_clock.h"
 #include "audio_iob_frame.h"
 #include <string.h>
+_Static_assert(AUDIO_PERIODIC_FRAGMENTS==AUDIO_IOB_PERIODIC_FRAGMENT_LIMIT,
+    "standard body and existing assembler fragment ceilings differ");
 static void timing_failure(audio_periodic_rx *r,uint8_t kind,uint64_t group,
     uint64_t delivery,uint64_t deadline,uint64_t observed,uint16_t length,uint8_t status,
     const audio_delivery_projection *projection)
@@ -325,10 +327,13 @@ audio_result audio_periodic_push_framed(audio_periodic_rx *r,uint32_t generation
     audio_iob_periodic_frame frame;
     audio_result result=audio_iob_periodic_frame_decode(body,size,&frame);
     if(result!=AUDIO_OK)return result;
+    if(!r->fragments || r->fragments>AUDIO_PERIODIC_FRAGMENTS)return AUDIO_E_STATE;
     unsigned fragment=(unsigned)(counter%r->fragments);
-    unsigned segment=r->fragments==1?AUDIO_IOB_SEG_COMPLETE:!fragment?AUDIO_IOB_SEG_FIRST:
-        fragment+1u==r->fragments?AUDIO_IOB_SEG_LAST:AUDIO_IOB_SEG_MIDDLE;
-    if(frame.sdu_in_group!=sdu_in_group || frame.segment!=segment)return AUDIO_E_DATA;
+    const audio_iob_periodic_geometry geometry={r->max_sdu,r->max_pdu};
+    audio_iob_periodic_shape shape;
+    result=audio_iob_periodic_shape_get(&geometry,fragment,&shape);
+    if(result!=AUDIO_OK || shape.fragments!=r->fragments)return AUDIO_E_STATE;
+    if(frame.sdu_in_group!=sdu_in_group || frame.segment!=shape.segment)return AUDIO_E_DATA;
     /* No callback or copy until every wire identity check above passes.
      * Existing fixed-period assembly owns the only payload copy/duplicate
      * history/deadline. Never create a second reassembly pool here. */

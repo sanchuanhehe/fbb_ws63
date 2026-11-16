@@ -1909,3 +1909,13 @@ N/分段/组内SDU、严格拆头/身份校验后复用原重组池；正式core
 Host上游再查实际ACB打包/credit与HCI头，不能把sync API当ISO codec。真实原生头
 责任/字段读回、完整封装预算/多片接入仍未闭合，保留align4/EM/MIC/退休及全部原
 FAIL。详sync-frame-contract.md；高目标/全geometry/AUTO及原M0～M5继续ACTIVE。
+
+2026-11-16 19a后继：整业务SDU现在由实际C自动准备标准周期分片，TX/RX共享业务
+偏移/容量/片数/首中末shape；短SDU保留固定片数/SDU身份，空尾N0不跳号，拒绝
+输出覆盖整SDU的未选尾部。原正式core/sink管线改用该生产准备函数；无新队列/
+pool/credit/窗口/PCM/wire变化，native framed入口仍未启用。819/820双池ASan+
+UBSan、1197工具、2SDK控制通过，39 ALLOC段及bin/sign仍相同；本轮无硬件/QEMU。
+IOB265在选定consumer路由MIC-failure terminate，不当作适配模式，未推断全部
+生产者/硬件含义。详sync-frame-contract.md与periodic-sdu-software-20261116-r1。
+真实头生成/剥离、native接入/逐PDU退休汇总、完整预算、AUTO、安全恢复/高目标/
+SLE/长测及原M0～M5保持未完成；不把低层主机SDU用例数计为实板PCM交付。

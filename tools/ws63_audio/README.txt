@@ -6370,3 +6370,28 @@ packet callee's actual ACB length/credit, HCI handle/length and payload copy.
 New call/offset/selector counterexamples fail closed; hardware ownership and
 unexpanded consumers remain explicit. The previous ten-section audit is
 retained as historical evidence, not silently replaced.
+
+Complete periodic SDU preparation (software follow-up)
+----------------------------------------------------
+audio_iob_periodic_sdu_encode takes a COMPLETE borrowed SDU plus explicit
+business-byte geometry and selected fragment index. Shared shape supplies
+count/offset/capacity/segment for TX and RX. Fixed max geometry retains empty
+tail PDUs and SDU identity; no queue/cursor/credit, implicit native submit or
+second reassembly implementation. Rejects overlaps with the ENTIRE actual SDU,
+including an unselected tail. Body length excludes MIC/CRC/outer link fields.
+Native input is unchanged until its actual responsibility/layout is proved.
+
+Use the same test_host commands above. CTest now includes
+periodic_complete_sdu_fragment_and_reassemble, and the independent Python C
+vector test has8 methods. Final819/820 host suites include actual producer ->
+existing receiver plus original formal core/sink tests; transport/clock/native
+identity/control are fixtures. Counts1307/2748 are low-level model SDUs,
+including zero SDUs, not application PCM hardware reception. No board or QEMU
+execution occurs in these commands. Artifacts include immutable sources,
+commands, JUnit, logs, builds and image/layout comparison.
+
+--framing-only now retains12 sections. Exact IOB recv265 predicate/free/
+MIC-failure-call/normal-forward witnesses describe ONLY that consumer; no
+physical MIC identity, full producer map or adaptation selector is inferred.
+Original r1 overbroad observation key is retained in evidence; final r2 uses
+only the observed routing name. See sync-frame-contract.md for remaining gates.
