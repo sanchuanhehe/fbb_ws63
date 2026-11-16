@@ -967,7 +967,8 @@ framing责任、组身份、公开SDU额度、完整PHY/重传/Host/播放预算
 
 预算：SDK native输入v3为16B（v2为12B，均为私有调用结构）；QEMU也为16B。QEMU
 view12B、完整SDU请求64B；SDK未链接的类型不能凭缺省值补报。SDK object中直提176B、
-prefix-copy16B、pair-owner128B；QEMU实际FUNC对应192/0/128B、view64B。并非完整栈
+prefix-copy按四profile分别16/16/32/16B、pair-owner128B（timed1440启用checked-copy，
+不能笼统记16B）；QEMU实际FUNC对应192/0/128B、view64B。并非完整栈
 上界，未取得新硬件IRQ占用/水位/校准延迟。四SDK活动producer80/80/128/80、single96、
 completion224、原copy0/0/16/0B入口均与上一候选一致；SRAM输入111251/111251/172320/
 106990B、可写111223/111223/172292/106962B不变，不是整机RAM或动态/Controller EM。

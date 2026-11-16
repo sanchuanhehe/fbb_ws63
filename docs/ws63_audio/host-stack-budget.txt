@@ -2223,7 +2223,8 @@ DWARF：SDK audio_result1B/ledger92B，QEMU4B/100B；channel25888→25976，组�
 持续源。sdu-retirement-hardware-20261117-r1/secure-pcm-entry.txt保留原始记录。
 
 2026-11-17 完整SDU直提（base0faa4dc1）：无payload staging数组或新生产BSS。
-SDK object的service_tx_submit_periodic176B、copy_input16B、pair_owner128B，均须计入
+SDK object的service_tx_submit_periodic176B、copy_input按secure320-node1/node2、
+timed1440、plain-restart依次16/16/32/16B、pair_owner128B，均须计入
 未来实际caller链，不能因当前GC说成“无需栈”。QEMU实际192/0/128B，view64B；
 与SDK不同编译ISA/类型环境，不互换。活动SDK producer80/80/128/80、single96、
 completion224、原copy0/0/16/0入口不变；四SRAM输入111251/111251/172320/106990B，
