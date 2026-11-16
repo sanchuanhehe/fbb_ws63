@@ -6483,3 +6483,15 @@ are fixtures. Its artifacts contain input hashes, disassembly, each case,
 constructor EM accesses and independent prefix/payload/PD review. It never
 flashes, resets or opens USB. See sync-frame-contract.md for exact commands,
 ON/OFF image comparison, finite budgets and hardware/RF limits.
+
+
+2026-11-17 prefix canary hardware follow-up: fixed four-trial ABBA plan,
+raw/selected UART, pre-publication/constructed/START/retired/restored bytes,
+source/firmware identities and original FAIL in
+artifacts/ws63-audio/prefix-marker-hardware-20261117-r1/. Existing readers
+remain read-only. count-accounting.json is COUNT reconciliation only, not
+per-SDU zero/loss attribution; it keeps22 UNKNOWN/23 raw errors distinct.
+No standard-head ownership, RF or end-to-end timing acceptance is inferred.
+See sync-frame-contract.md for exact role order, finite source durations and
+capture-driver for reproduction; executing that driver DOES flash/reset only
+301/305 under the established hardware workflow. Do not run it as an analyzer.

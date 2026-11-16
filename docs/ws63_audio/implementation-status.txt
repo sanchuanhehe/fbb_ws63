@@ -1967,3 +1967,17 @@ OFF secure320/MEDIA各39ALLOC/bin/sign与c4相同；ON静态60B，open80/close48
 真实封装/SDU责任仍未闭合，不启用猜测头/RX skip2；纯PCM/align4/MIC/EM/退休不变。
 详sync-frame-contract.md、prefix-marker-software-20261117-r1；标准正式数据面、周期
 交付、恢复/安全/SLE/AUTO/既定高格式低时延/长测继续未完成，不放宽历史门槛。
+
+
+2026-11-17 b17fd794前置区四轮ABBA实板已终态：仅marker OFF/ON、各两角色，首前置/
+构造/START/退休/恢复完整；两个B轮8 owned块均恢复、fault0，首包320B与正式回调
+独立匹配。原字节50000a00/a8000a00/48000a00是发布前继承值，不把marker/旧值解码
+为标准头，不据快照证明期间绝不读取或自动封装；align4/责任门禁不解除。
+2374有效回调=消费、2412 TX安全退休全UNCONFIRMED、41尾帧DRAIN，最终资源归零。
+29补零仅计数29=7credit拒绝+22native TX→RX offered UNKNOWN；另16 STOP边界未交付，
+无逐SDU归因；23 native错不命名CRC/MIC/flush。四原FAIL/八端七false保持。
+实际源2.989356～3.049813s，非45s持续PCM；untimed/LOCAL，不验r1/2ms/校准E2E。
+补OFF node2 SDK与旧c4 bin/sign相同；前轮847/848模型/1212工具/四SDK不重复计为新测。
+详sync-frame-contract.md及prefix-marker-hardware-20261117-r1；当前A/G305/T301静止。
+完整标准body/SDU实际接入、周期交付、STOP/START/逐帧补零、发现历史、安全恢复/
+SLE/实际AUTO/高格式低时延/长测等M0～M5继续ACTIVE，不以局部判别完成关闭goal。

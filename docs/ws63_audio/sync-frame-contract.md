@@ -520,3 +520,81 @@ SDK每个`driver-command.json`保存准确构建命令；ON是原secure320/RX-en
 同次纯PCM正式回调。尚未执行，不把QEMU保留marker称为硬件头部生成者已确定；更
 不能仅凭标记消除298/300、UNKNOWN、补零、Host迟到、安全恢复或高目标失败。本项
 不新增长期前置阻塞，其余已可独立推进的协议工作保持M0～M5 ACTIVE。
+
+
+## 前置区四轮实板判别（2026-11-17，固件b17fd794）
+
+接续上节软件候选，而不是重复fc639旧unaligned/align4实验。fc639已直接捕获过旧
+P-2=4800并与同包RX错位匹配；本轮新增的是**发布前**的合法原字节、主动标记及退休
+恢复，仍全程保留align4。先补OFF node2 SDK，与c4 node2的bin/sign相同，源码411项
+对应b17提交；其余构建沿用已冻结软件胶囊。两板原实验已终态，无UART持有人；
+常驻WS73E进程和23121309不动。只操作授权301/305的应用区及各自nRESET。
+
+在首个设备操作前冻结4轮ABBA及driver SHA：A/G301、B/G301、B/G305、A/G305。
+A为原版，B仅开启owned-prefix marker；全部fresh pair、双向加密320B/10ms、60ms
+缓存，3秒源配置、45秒完整观察。不改载荷/长度、无线、r1/2ms、credit或验收器；
+无追加、无缺样重试。四轮均正常STOP/RELEASE、map/event及资源退休门禁通过。
+最终为A原版G305/T301，已正常静止；本轮未进行逻辑分析仪、外设或音频RF测量。
+
+B两轮四端的实际布局均：EM32768，stride1532，块29412/30944，原节点地址各块+2，
+实际发送起点各块+4（29416/30948），首PD为7900或7928、PD24长度324。slot0首次
+构造后及原厂START后前缀均d36ca55a；两个owned块退休前各为d36ca55a/2c935aa5，
+恢复后与发布前保存值逐字节相同。seeded/restored均3，faults均0。发布前原值为：
+
+| B轮/设备 | slot0原字节 | slot1原字节 |
+| --- | --- | --- |
+| G301/301 | 50000a00 | 48000a00 |
+| G301/305 | a8000a00 | 48000a00 |
+| G305/305 | 48000a00 | a8000a00 |
+| G305/301 | 48000a00 | a8000a00 |
+
+每轮均通过共同OPEN/首event/live-map、native base+当前PDU ordinal唯一配对同次首TX/
+RX，再逐字节验证320B并绑定首正式回调SAMPLE；不混用native/RX epoch或相邻包。
+B首包在标记可见时仍得到完整业务PCM，没有跳过两字节、修改期望或缩短业务载荷。
+这里8块是独占/恢复的覆盖数，不代表8个地址都逐次捕获了实际发送；完整首包关联
+仅覆盖各端slot0。slot1每次program、明文硬件标记、旧unaligned标记跟随、MIC失败/
+多片/多SDU/其他PHY仍未覆盖，不用QEMU夹具补成实板通过。
+
+
+**直接结论**：这些快照中的4800…等是分配器交出块时已有的字节；在本次aligned/
+secure320、env264/265=0的选定路径，不要求它们保持特定值才能交付首个320B PCM。
+原构造后/START后/退休采样未观察到marker被改写。标记及原字节均不是标准头。
+这不证明Controller/硬件从未读取或瞬时写回该区，也不证明空口没有自动生成/剥离
+标准字段。不能由此删除align4、全局宣称DMA低位规则，或直接在P-2/P-3填软件头。
+CPU前置区与真正空口封装仍分开；标准body/SDU字段责任门禁不解除。
+
+| 变体/G | 正式正确回调=数字消费(G,T) | 补零(G,T) | native错误(G,T) | 无credit拒绝(G,T) |
+| --- | --- | --- | --- | --- |
+| A/G301 | 290,298 | 9,2 | 8,2 | 0,2 |
+| B/G301 | 302,300 | 0,0 | 0,0 | 0,0 |
+| B/G305 | 292,295 | 9,5 | 5,5 | 0,4 |
+| A/G305 | 298,299 | 3,1 | 2,1 | 0,1 |
+
+共2412本地TX接受、2374有效任务回调/正确消费、内容错/重复/ISR回调0。2412全部
+安全退休+Host take，结果仍全UNCONFIRMED；不把sent0/tx_error当成空口全部失败。
+41个已正式交付尾帧全部按原轴DRAIN，尾帧取消/过期0。八端均credit2、公开池/借用/
+RX队列及原生PD/buffer退休平衡；有限安全回执通过，不宣称所有MIC/重放/恢复覆盖。
+
+计数链：2390份owned RX均free，8暂停未复制，2382复制均Host退休，再有8 Host
+stopped，2374正式消费。TX接受到native RX offered的差额22仍UNKNOWN，不命名为
+空口丢包。八方向的补零总数29在数值上等于7无credit拒绝+22UNKNOWN；另16次STOP
+边界未交付（8+8）独立记录。没有逐SDU身份关联，**不是29次补零逐帧归因完成**；
+23个原生错误描述符也没有被证明与22个缺口逐一对应，更不能命名CRC/MIC/flush。
+B/G301有限短测较好、交换角色仍有缺口；不据此宣称marker改善/恶化传输或99.9%通过。
+
+八源实际首/末生成跨度2.989356～3.049813秒；45秒不是持续PCM。所有构建均
+pcm_service_timing_experiment=false、receive_budget/deadline_policy版本0，所以不
+验收r1/2ms周期准入/派发；LOCAL时间不能给出校准E2E。Host8192B阶段采样峰值最大
+3892B，低于当前7KiB工程余量门槛，但不是冷输出后全调用链/异常/ROM/IRQ上界。
+
+四原control均FAIL，每端原七项false不改；无STOP/START复用、加密负面、完整SLE、
+外部校准或长测通过声明。当前软件body codec/重组C组合与真实WS63标准入口仍有
+责任缺口，不把此次前置区判别升级为正式标准SDU分段/拆头或M0～M5完成。
+
+证据：`prefix-marker-hardware-20261117-r1/`包含冻结计划/driver、8份selected UART、
+每轮固件/flash/capture身份、原FAIL和独立分析。原始1098项index SHA
+`631eed0e37f6620723aa8fd85288e538efbe5c96b292cc9fe505d32adb0da5ba`不重写；
+`count-accounting.json`及其driver、后继说明由post-review-index另行绑定原index。
+复现入口为胶囊plan/capture-driver与各build的driver-command，正常分析仍复用：
+`pcm_session_evidence.py --rx-envelope CAMPAIGN`。离线读取不烧录/复位；四轮执行命令
+已记录，原始证据可独立验SHA。release-binding分别注明实际固件b17与说明提交。

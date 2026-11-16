@@ -1032,3 +1032,15 @@ dd5两板FAIL、UNKNOWN/UNCONFIRMED及所有M0～M5未完成项保留。
 1443/1447，0/800原始SED控制两分支均逐字节检查，不命名头含义。40QEMU/38PD、
 819/820模型、1203工具、2SDK通过；旧v1拒绝及初次夹具FAIL保留。无新硬件/RF，标准
 封装责任未闭合。native帧48B/静态SRAM不增，非整镜像或全峰值证明；见sync-frame-contract.md。
+
+
+2026-11-17 b17fd794前置区新判别（不重复fc639的unaligned/align4四轮）：
+固定ABBA、两个角色，始终align4，仅OFF/ON独占2x4B marker。发布前合法原字节有
+50000a00/a8000a00/48000a00；B首构造/原START仍见d36ca55a，八块退休marker未变、
+原字节恢复fault0，首TX/RX/正式回调320B独立匹配。说明不依赖前置区特定旧值；
+不能证明硬件从未读取/瞬时写回或是否自动封装。fc639已捕获的P-2同次错位证据仍
+保留，不能回退为“从未采到P-2”，也不全局解释DMA低位。align4/恢复保护不撤销。
+2374有效回调/消费、41已交付尾帧DRAIN；29补零、7credit拒绝、22UNKNOWN缺口仅计数
+闭合，23native错误不逐帧对应。四原FAIL/UNCONFIRMED及标准头owner未知均保留。
+详sync-frame-contract.md最新节与prefix-marker-hardware-20261117-r1，未改body、
+PD+MIC长度/PHY预算、r1/缓存/credit或生产封装入口；无RF/校准E2E/长测通过声明。
