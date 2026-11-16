@@ -2081,3 +2081,13 @@ sequence，而非将native counter除片数；origin88/base98→SDU5，保留旧
 保留，不伪称423快照全等。SDK/最终主机423全源相同。SRAM+16B，新增条件预算已链接，
 正式BODY helper和几何RX身份仍GC；当前平台planner layout选择/正常协商未接，普通板
 仍opaque。无新硬件，候选retained回归待执行；其余M0～M5不变、goal ACTIVE。
+
+2026-11-17 layout候选16241f97两角色硬件回归：一轮有限门槛通过、一轮第二START后
+FAULT，整体FAIL。正常轮396回调/消费、405退休UNCONFIRMED、19尾DRAIN；故障轮200
+回调/消费、211提交、2补零未逐帧归因。原control两FAIL保留。Host有限峰3480/3652B，
+无新溢出标记，不是完整峰值。故障后局部PCM/PD/buffer/RX计数0、credit2、RAM/AES
+pending0，但正常退休/安全/map观察仍FAIL。两板当前16241f97 G305/T301 PARKED。
+HOST反例已复现source_origin查询后producer比入口now新1us导致DATA误拒；硬件缺
+查询括号，仍非唯一根因。本阶段只保存证据，未改app/烧录修复。优先源起始契约及
+首错误记录，再续平台布局/正常BODY。其余M0～M5不变，实际头/时延/恢复/安全/SLE/
+发现/AUTO/高目标/长测未完成，不以总596帧平均掩盖故障轮。详secure-pcm-entry.txt。

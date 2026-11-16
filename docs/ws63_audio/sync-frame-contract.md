@@ -1170,3 +1170,22 @@ CMake/CTest日志，释放1275155044B；原source/JUnit/result及cleanup receipt
 还需普通320B/10ms两角色retained回归，不能把旧800帧算作此候选验证。实际头责任、
 正常BODY/BN2协商/收发身份、标准周期交付和校准时延、逐帧补零、恢复/安全/SLE/
 发现/AUTO/高格式低时延/长测等M0～M5继续ACTIVE，原FAIL/UNKNOWN/UNCONFIRMED不改。
+
+## layout候选实板回归失败，保留起始时刻反例（2026-11-17）
+
+16241f97按冻结计划两轮普通opaque加密320B/10ms retained回归，未启用BODY/BN2。
+G301/T305有限门槛通过：396有效正式回调/消费、19尾帧DRAIN、405安全退休全UNCONFIRMED，
+池/PD/buffer/RX最终0/credit2；源实际0.989735～1.020242s/段。原control仍FAIL。
+G305/T301在第二START后失败：G本地pcm_endpoint DATA最先可见，后续父链/安全epoch
+清理；211提交/200回调消费、2补零、bad/duplicate0。G新源0帧、T新源5帧/39792us，
+第一段实际源时长未记录，不按观察窗口/计数推算。正常map/event/retained/security
+判据均FAIL，虽局部资源计数归零也不降级；原始首map一致不足以证明后续完整trace。
+末段stage10是安全guard，不能误作map故障根因。源时钟/PLL/PHY尚无新结论。
+
+实际端点C的HOST反例独立复现了合法producer在source_origin查询中推进1us、却被
+调用前旧now比较拒为DATA的缺口。它可能解释故障前新源未生成，但硬件没有查询括号，
+不能宣称唯一根因；其它DATA出口仍需排除。优先补source-start/首错误有界记录和新
+观察时刻校验，不能移动已接受SDU/r1或改缓存、credit/时隙规避。实板没有在失败后
+追加轮次/复位，两板当前16241f97 G305/T301 FAULT_ENDPOINT_PARKED。详情与反例路径
+见secure-pcm-entry.txt/layout-hardware-20261117-r1；普通回归FAIL不能写成标准头或
+完整音频通过。原软件1061/1062/1234/四SDK/92QEMU不重复计成本轮新结果，goal ACTIVE。

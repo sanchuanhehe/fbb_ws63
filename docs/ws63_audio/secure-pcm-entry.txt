@@ -1167,3 +1167,63 @@ python3 tools/ws63_audio/retained_restart_evidence.py artifacts/ws63-audio/contr
 烧录/采集的准确argv在各receipt与flash metadata。重现设备试验须使用源码5ce94fe0的
 独立checkout、重新冻结新输出标识和安全前置边界；现有输出防重复，不能直接改写重跑。
 本轮结束板上仍为该候选G305/T301，媒体停止并完成RELEASE；未改E310 RX2接309。
+
+2026-11-17 layout候选16241f97固定两角色retained实板回归：整体FAIL，不能发布为通过。
+计划layout-hardware-20261117-r1/plan.json在软件release-binding中先绑定，条件保持
+320B/10ms、60ms、两段各名义1000ms、45s观察，未改RF/E310/309或启用BODY。两次固定
+trial执行完即停止，无追加重试/故障后复位。旧capture模板先因220源码项计数失效
+在任何设备操作前退出；改为冻结审计221个C/H逐项全等后才执行，失败前置记录保留。
+
+G301/T305：有限本阶段门槛通过。405次接受/安全退休，TX_OUTCOME全UNCONFIRMED；
+396正式有效回调=实际数字消费，bad/duplicate/zero/ISR0。19个已交付尾帧全部DRAIN，
+同ISO/crypto/slot保持、再次START复用，最终RELEASE后PCM池/PD/buffer/RX0、credit2。
+405offered=5native暂停+400复制；400复制=4Host stopped+396正式消费。两方向accepted
+到offered的计数差0，不是逐SDU关联或无空口丢包证明。四段实际first→last生成分别
+989735/989745/1009858/1020242us，45s是观察窗口。Host栈峰3480/8192，有限样本。
+原全control FAIL、两端12/11 false全部保留；不是M4/M5或标准封装/质量/校准时延通过。
+
+G305/T301：第二次START后故障。G305本地最早FAIL为pcm_endpoint DATA(-11)，随后
+故障清理及父链断开；T301本地先记录Disconnected reason16（不套用其它协议枚举），
+再service_channel_event STATE(-3)。两端最后END为fault=-3。阶段/map/event/retained/
+security观察均保留FAIL；没有因局部清理计数归零改成通过。驱动在RAM80快照位置的
+assert触发，但RAM计数本身requested=allocated=completed=freed=1，pending/producing/
+queue/state/triggered/faults0；失败来自同一条件还要求“整轮无FAIL”。不能据该行归为
+RAM任务泄漏。无CPU异常/栈溢出标记，不能据缺少标记完全排除其它内存破坏。
+
+故障轮：211提交，200正式回调=消费、bad/duplicate0、zero2。G305当前generation2
+source generated0，没有虚构0us持续时长；T301当前generation2生成5帧，first→last
+39792us。第一段实际源时长未输出，不能按100帧/名义1秒或45s窗口补报。两个补零未
+逐帧归因，不能命名为空口丢包。完整TX_OUTCOME/public退休分项缺失；只报现有native
+ledger：G100 programmed/returned/collected、T111 submitted/collected=110 returned+
+1 cancelled。不得将全部211公共tx_error重命名成UNCONFIRMED或空口失败。
+
+故障清理的component snapshots显示两端native_retired1、native/tx/rx/associated/
+queued/inflight/rx_used/txpd/buffers/tx_queued/inflight/done0；各TX ledger free2、
+RX borrowed/used/active_bindings0，RAM/AES任务pending0。它们证明局部对账结果，不
+替代正常STOP/RELEASE、原失败门槛、完整Controller future-fence或自动恢复。末态两板
+source16241f97，G305/T301 FAULT_ENDPOINT_PARKED；没有再次操作它们。
+
+map原始核查：故障轮initial plan、首event身份和首event live map相同；完整live
+trace/first8及无fault条件不满足，map observation仍FAIL/UNKNOWN。末段start_fault
+stage10是SECURITY（不是EVENT_MAP），G=-9、T=-10，与父/安全epoch退休尾部一致；
+现有日志不足以把它当最初原因，禁止将本故障命名为首事件信道图不一致。
+
+独立软件线索（尚非硬件唯一根因）：app/audio_pcm_endpoint.c在STREAM对齐分支于
+source_origin调用前采now，调用后用producer>旧now判断DATA。实际native getter在
+自身IRQ锁内采新now并返回producer快照；IRQ在两个入口之间推进producer是合法的，
+没有API承诺producer必须早于调用方旧now。source-origin-entry-race-20261117-r1
+复用实际端点C/原主机backend，只在getter中模拟1us时钟/producer推进，打印
+before1000000/after1000001/producer1000001/due1005001，旧align_source断言失败。
+生产app源码与候选完全相同、只有测试夹具改动；这是HOST反例，不是实际IRQ执行或
+硬件该次失败的因果证明。故障轮没有该查询前/后/producer/due括号，亦可能从credit
+collect等其它DATA出口进入。优先补有界source-start/首错误证据，并以查询后新时刻
+校验；保留最初错误，不让后续父链清理覆盖。尚未在此阶段修改源码或烧录修复候选。
+
+原始证据layout-hardware-20261117-r1/summary.json、两control-layout-*目录及对应
+flash-layout-*；正常/失败/局部对账/软件反例分开，596总回调不能平均掩盖失败trial。
+561项索引SHA2ebcf2e1e62df4447418786d3455bdb985f1b55ff4e67fb6f6e38d5bcfaf0a48。
+plan在设备操作前有hash，capture-driver为执行后副本、两轮字节相同，没有补造预先
+封存声明。摘要初版scope重复键的TypeError和原分析脚本也保留，修正只加单独解释
+字段，没有改原record.scope。模型/四SDK/92QEMU仍是上一软件阶段的结果，本轮未重计。
+M0～M5、头责任/正常BODY/BN2/平台布局选择、周期交付/低时延/逐帧补零、安全恢复/
+SLE/发现/AUTO/高目标/长测均继续ACTIVE。现阶段优先修复第二START初始化时间契约。

@@ -2255,3 +2255,12 @@ identified128B；不得把顺序计算机械加成峰值。当前条件预算函
 layout=NULL/opaque，BODY正式helper与geometry-identify在SDK GC。尚无新实板水位/
 IRQ/安全全路径峰值。layout-link-review-20261117-r1、layout-types-20261117-r1记录
 真实ELF/源/配置和分账；标准布局图不能替代native容量/MIC/完整PHY及运行期资源复核。
+
+2026-11-17 source16241f97固定retained实板：G301/T305有限峰3480/8192B；交换角色
+故障轮G3053480、T3013652B，所有保存HOST_STACK_PHASE overflow=0，末局部current512B。
+这不是全安全/异常/加密路径上界。故障轮最早G305pcm_endpoint DATA；没有CPU异常/
+栈溢出标记，不能据此排除其它内存破坏，更不能把失败归为RAM耗尽。RAM80/AES64
+requested/allocated/completed/freed各1、pending0；驱动该处assert失败因同时要求
+整轮无FAIL标记，不是这些数值失衡。当前候选硬件回归整体FAIL，局部池/PD/buffer/
+credit对账不替代正常安全退休验收。原始数据layout-hardware-20261117-r1，源初始
+时刻比较HOST反例见source-origin-entry-race-20261117-r1，尚非硬件唯一根因。

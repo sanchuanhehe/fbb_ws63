@@ -5099,3 +5099,12 @@ layout-link-review-20261117-r1。平台ws63_radio_planner尚未选择layout：�
 需value-only版本布局贯穿候选、正常协商/读回，仍保留proof/native/资源/安全门禁。
 先固定新候选320B/10ms两角色retained回归，不能用旧结果替代；本轮未操作板/RF。
 M0～M5/实际BODY责任/周期交付/恢复/SLE/安全/AUTO/高目标/长测均继续ACTIVE。
+
+2026-11-17 16241f97已执行冻结两角色retained回归，整体FAIL。G301/T305有限局部门槛
+通过，G305/T301第二START后G端pcm_endpoint DATA，未追加轮次/复位。RAM/AES计数
+归零但正常安全/生命周期/map等判据仍FAIL；不要把后续stage10安全guard当首map根因。
+独立HOST反例证实source_origin查询中producer合法推进1us会被旧入口now误拒，尚无
+硬件查询括号唯一归因。下一小里程碑优先修正源初始对齐时间契约、补有界source-start
+及首错误证据，检查credit/其它DATA出口；不移动r1、缓存、credit/时隙。实际src/body
+模式仍opaque，头责任/正常BODY/BN2/平台layout选择等随后接续，不因参考分析替代本
+失败整改。证据secure-pcm-entry.txt/layout-hardware-20261117-r1，goal仍ACTIVE。
