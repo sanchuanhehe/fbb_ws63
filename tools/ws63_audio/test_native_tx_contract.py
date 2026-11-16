@@ -18,25 +18,29 @@ def normal():
 
 
 class TxCompositionEvidence(unittest.TestCase):
-    def periodic(self,kind,profile='secure'):
+    def periodic(self,kind,profile='secure',version=2,arg=0):
         row=normal();v=periodic_vector(kind)
-        captures=0 if kind in (28,29) or kind==27 and profile=='secure' else 2 if kind==31 else 1
-        row.update(kind=kind,arg=0,captures=captures,decoded=int(bool(captures)),
+        captures=0 if kind==29 or kind==28 and version==1 or kind==27 and profile=='secure' else 2 if kind==31 else 1
+        row.update(kind=kind,arg=arg,captures=captures,decoded=int(bool(captures)),native_input_contract_version=version,
+            sed168=0x800 if arg or version==1 else 0,
             sdu_length=v['sdu_length'],fragment=v['fragment'],ordinal=v['ordinal'],
             body_length=len(v['body']),encoded_body=v['body'].hex(),
-            restores=0 if kind==28 else 1 if kind==27 and profile=='secure' else 2)
+            restores=0 if kind==28 and version==1 else 1 if kind==27 and profile=='secure' else 2)
         row['native_entries']=row['native_entries']*captures
         row['pcm']=v['body'].hex();row['length']=len(v['body'])
         row['raw']=len(v['body'])+(4 if profile=='secure' else 0)
         pd=bytearray.fromhex(row['pd_after']);pd[24:26]=(0xa000|row['raw']).to_bytes(2,'little')
+        pd[18]=(pd[18]&0xc0)|(2 if arg or version==1 else 0)
         row['pd_after']=pd.hex()
         return row
 
     def test_periodic_body_cases_check_explicit_boundary_and_original_constructor(self):
         for profile in ('plain','secure'):
             for kind in range(22,32):
-                with self.subTest(profile=profile,kind=kind):
-                    self.assertTrue(independent_review(self.periodic(kind,profile),profile))
+                for arg in (0,1):
+                    with self.subTest(profile=profile,kind=kind,arg=arg):
+                        self.assertTrue(independent_review(self.periodic(kind,profile,arg=arg),profile))
+                self.assertTrue(independent_review(self.periodic(kind,profile,version=1),profile))
         self.assertEqual(periodic_vector(22)['body'][:3],bytes.fromhex('000a0d'))
         self.assertEqual(periodic_vector(26)['body'],bytes.fromhex('06001f'))
         self.assertEqual(len(periodic_vector(28)['body']),1443)
@@ -63,8 +67,20 @@ class TxCompositionEvidence(unittest.TestCase):
             with self.assertRaises(ValueError):periodic_vector(kind)
         for profile in ('secure-aligned','plain-unaligned-probe','secure-unaligned-probe'):
             self.assertFalse(independent_review(self.periodic(22),profile))
-        row=self.periodic(22);row['arg']=1
+        row=self.periodic(22);row['arg']=2
         self.assertFalse(independent_review(row,'secure'))
+
+    def test_input_contract_and_raw_control_are_versioned_without_rewriting_history(self):
+        for version in (None,0,3,True):
+            row=self.periodic(22);row['native_input_contract_version']=version
+            self.assertFalse(independent_review(row,'secure'))
+        old=self.periodic(28,version=1);self.assertEqual(old['captures'],0)
+        self.assertTrue(independent_review(old,'secure'))
+        new=self.periodic(28);self.assertEqual(new['captures'],1)
+        self.assertTrue(independent_review(new,'secure'))
+        for mutate in (lambda q:q.update(sed168=0x800),lambda q:q.update(native_input_contract_version=1)):
+            row=self.periodic(22);mutate(row)
+            self.assertFalse(independent_review(row,'secure'))
 
     def test_complete_known_descriptor_and_payload(self):
         self.assertTrue(independent_review(normal(),'secure-aligned'))

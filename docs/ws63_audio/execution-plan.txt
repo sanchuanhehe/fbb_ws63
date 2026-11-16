@@ -4946,3 +4946,9 @@ body→323/327PD，align4/容量/MIC-query/取消/持有/退休/恢复原地址�
 12选定/1202工具通过，无新SDK/QEMU/设备；header owner仍未证明。组合夹具SED168=800
 与dd5实际GFSK首包0须分开，不能把PD18低6位当头长。详sync-frame-contract.md。
 接续原唯一adapter与原生输入/业务长度边界修正，不扩大能力；原全部未完成项保留。
+
+2026-11-16 3a14f530后继：修复native memory owner将公开SDU池上限当作原生输入上限。
+私有输入v2按11bit+MIC/实际EM块/align4准入，public PCM能力/池/planner和wire不变，
+无隐式加头。819/820模型、1203工具、40QEMU/38PD、2SDK通过；native帧48B与音频
+SRAM不变，OPEN2864/2880非完整peak。详sync-frame-contract.md；原生标准头owner仍
+未证明，未切换封装入口/烧录/复位/RF。原FAIL/UNCONFIRMED/高目标与M0～M5保留。

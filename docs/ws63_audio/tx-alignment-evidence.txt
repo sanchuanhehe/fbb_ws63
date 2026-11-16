@@ -1025,3 +1025,10 @@ cancel/在途close持有/退休/credit/恢复原节点地址通过；不是硬�
 未修改生产C/H或SDK入口、未运行新两板实验。证据periodic-native-software-20261116-r1；
 完整布局/场景/夹具边界和接续门禁见sync-frame-contract.md最新节。原align4/EM保护、
 dd5两板FAIL、UNKNOWN/UNCONFIRMED及所有M0～M5未完成项保留。
+
+2026-11-16 3a14f530后继：原生内存输入v2移除公开PCM池大小对opaque native bytes的
+错误限制，仍保留11bit含MIC、headroom、两个实际块各自align4/容量、EM范围与全部
+安全/所有权/退休复核；无P−2/隐式加头/skip2。1440业务→1443测试body实际构造PD
+1443/1447，0/800原始SED控制两分支均逐字节检查，不命名头含义。40QEMU/38PD、
+819/820模型、1203工具、2SDK通过；旧v1拒绝及初次夹具FAIL保留。无新硬件/RF，标准
+封装责任未闭合。native帧48B/静态SRAM不增，非整镜像或全峰值证明；见sync-frame-contract.md。

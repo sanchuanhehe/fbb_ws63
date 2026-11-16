@@ -25,7 +25,7 @@ OVERRIDDEN = ('evt_task_gle_iob_prog_hci_data', 'evt_task_gle_iob_tx_node_free',
               'evt_task_gle_iob_cal_basecnt', 'evt_task_gle_iob_get_base',
               'evt_task_gle_iob_config_tx_flush_time')
 CASES = [(n, 0) for n in (0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21)] + [(9, i) for i in range(1, 5)]
-PERIODIC_CASES = [(n, 0) for n in range(22,32)]
+PERIODIC_CASES = [(n, arg) for n in range(22,32) for arg in (0,1)]
 PROFILES=('plain','secure','secure-aligned','plain-unaligned-probe','secure-unaligned-probe')
 
 
@@ -151,12 +151,14 @@ def run_case(elf, symbols, qemu, kind, arg, out, RSP, memory_access):
                 else:raise ValueError('fixture stop budget exceeded')
                 for name in ('status','line','offset','raw','length','captures','restores'):
                     row[name]=g.read(symbols['ws63_contract_'+name])
+                row['native_input_contract_version']=g.read(symbols['ws63_contract_input_version'])
                 row['pd_before']=g.read(symbols['ws63_contract_before'],28).to_bytes(28,'little').hex()
                 row['pd_after']=g.read(symbols['ws63_contract_pd'],28).to_bytes(28,'little').hex()
                 length=row['length']
-                if length>1440:raise ValueError('invalid fixture capture extent')
+                if length>1443:raise ValueError('invalid fixture capture extent')
                 row['pcm']=g.read(symbols['ws63_contract_payload'],length).to_bytes(length,'little').hex() if length else ''
                 if (kind,arg) in PERIODIC_CASES:
+                    row['sed168']=g.read(0x49010000+3420+196+168,2)
                     for field in ('sdu_length','body_length','fragment','ordinal','decoded'):
                         row[field]=g.read(symbols['ws63_contract_'+field])
                     if not 3<=row['body_length']<=1443:raise ValueError('invalid periodic body extent')
@@ -192,21 +194,25 @@ def periodic_vector(kind):
 
 def independent_review(row, profile):
     if profile not in PROFILES:return False
+    version=row.get('native_input_contract_version',1)
+    if type(version)!=int or version not in (1,2):return False
     periodic=(row.get('kind'),row.get('arg')) in PERIODIC_CASES
     if not periodic and (row.get('kind'),row.get('arg',0)) not in CASES:return False
     if periodic and profile not in ('plain','secure'):return False
+    if periodic and version==1 and row['arg']!=0:return False
     if not row['passed'] or row['status']!=1 or row['line']!=0:return False
     expected_captures=2 if row['kind'] in (6,13,21) else 1 if row['kind'] in (0,1,2,7,20) else 0
     if periodic:
         expected=periodic_vector(row['kind'])
         if any(row.get(k)!=expected[k] for k in ('sdu_length','fragment','ordinal')):return False
         if row.get('body_length')!=len(expected['body']) or row.get('encoded_body')!=expected['body'].hex():return False
-        expected_captures=0 if row['kind'] in (28,29) or row['kind']==27 and profile=='secure' else 2 if row['kind']==31 else 1
+        expected_captures=0 if row['kind']==29 or row['kind']==28 and version==1 or row['kind']==27 and profile=='secure' else 2 if row['kind']==31 else 1
         if row.get('decoded')!=int(bool(expected_captures)):return False
         # Secure330B block passes the initial stride check, then fails the
         # first owned block's align4 capacity check and restores THAT node.
-        expected_restores=0 if row['kind']==28 else 1 if row['kind']==27 and profile=='secure' else 2
+        expected_restores=0 if row['kind']==28 and version==1 else 1 if row['kind']==27 and profile=='secure' else 2
         if row.get('restores')!=expected_restores:return False
+        if version==2 and row.get('sed168')!=(0x800 if row['arg'] else 0):return False
     if row['kind']==16:
         expected_captures=0 if not profile.startswith('plain') and not profile.endswith('-unaligned-probe') else 1
     if row['captures']!=expected_captures:return False
@@ -226,7 +232,8 @@ def independent_review(row, profile):
         expected_pd[0:2]=bytes(2);expected_pd[8:12]=bytes(4)
         expected_pd[2:4]=(int.from_bytes(expected_pd[2:4],'little')&0xc000).to_bytes(2,'little')
         expected_pd[4:6]=row['offset'].to_bytes(2,'little')
-        expected_pd[18]=(expected_pd[18]&0xc0)|2  # explicit fixture SED168=0x800
+        raw_control=0 if periodic and version==2 and not row['arg'] else 2
+        expected_pd[18]=(expected_pd[18]&0xc0)|raw_control
         expected_pd[22:24]=bytes(2)  # fixture flush callback leaves aux8 zero
         length=n+(0 if profile.startswith('plain') else 4)
         expected_pd[24:26]=((int.from_bytes(expected_pd[24:26],'little')&0xf800)|length).to_bytes(2,'little')
@@ -275,7 +282,7 @@ def main():
     from ws63_sle_vendor_probe import RSP
     from ws63_iob_txpd_probe import memory_access
     cases=PERIODIC_CASES if a.case_set=='periodic-body' else CASES
-    provenance=dict(repository=repository_state(),profile_contract_version=2,owned_storage_version=1,
+    provenance=dict(repository=repository_state(),profile_contract_version=2,owned_storage_version=1,native_input_contract_version=2,
         case_set=a.case_set,input_contract='explicit periodic adaptation BODY test input' if a.case_set=='periodic-body' else 'opaque native input',
         profiles={n:dict(mic_bytes=0 if n.startswith('plain') else 4,alignment=1 if n.endswith('-unaligned-probe') else 4,
             capture='component-layout-hook' if n=='secure-aligned' or n.endswith('-unaligned-probe') else 'post-producer-return-fixture-no-component-hooks') for n in a.profiles},

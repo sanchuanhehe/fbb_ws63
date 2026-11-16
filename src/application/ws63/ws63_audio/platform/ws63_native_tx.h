@@ -11,6 +11,11 @@
  * Live native retirements currently report TX_UNCONFIRMED for every raw bit
  * combination; this backend does not advertise certified per-SDU TX outcomes. */
 #define WS63_TX_CREDITS 2u
+/* Raw native input bytes, NOT the public business-SDU pool/capability. The
+ * pinned TXPD length is11bits INCLUDING any Controller-added MIC. A caller
+ * must separately admit its negotiated traffic, framing and actual airtime. */
+#define WS63_TX_NATIVE_INPUT_VERSION 2u
+#define WS63_TX_DESCRIPTOR_LENGTH_MAX 2047u
 /* Owned storage policy, not a claim about every hardware fetch mode. The
  * pinned allocator returns block+2; keep that headroom, align forward INSIDE
  * the same block, and restore the original node before its actual free.
@@ -118,11 +123,18 @@ typedef struct {
 } ws63_native_tx_capacity;
 /* Owning task only, two-slot read-only snapshot of ACTUALLY reserved storage.
  * buffer_bytes is the minimum usable data region after address alignment and
- * includes any MIC space; maximum_sdu is this open path's payload limit.
+ * includes any MIC space; maximum_sdu is the legacy INTERNAL field name for
+ * this open path's native INPUT limit, not a public business-SDU capability.
  * No allocation, credit consumption, retirement or lease. DONE is owned until
  * take. Failure leaves output unchanged; not a cross-group resource proof. */
 audio_result ws63_native_tx_capacity_get(uint16_t,uint32_t,ws63_native_tx_capacity *);
-audio_result ws63_native_tx_open(uint16_t handle,uint32_t generation,uint16_t max_pdu);
+/* Reserve two bounded native blocks for max_input_bytes BEFORE an optional
+ * Controller MIC. This owner treats input as opaque; no header is added or
+ * inferred. Limits come from descriptor width, live EM block capacity and
+ * alignment, not AUDIO_MAX_SDU (the independent public PCM pool). Success is
+ * storage admission only: the sole caller must still validate the selected
+ * wire mode, SDU/PDU geometry, security, negotiated traffic and airtime. */
+audio_result ws63_native_tx_open(uint16_t handle,uint32_t generation,uint16_t max_input_bytes);
 /* Optional one-shot local eligibility gate, before any submit. Does not alter
  * negotiated radio anchors or create PCM; caller must submit already generated
  * data and retain/retry on NO_CREDIT. No programming before this TCXO time. */

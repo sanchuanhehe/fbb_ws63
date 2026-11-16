@@ -1934,3 +1934,10 @@ sender或生产模式，原空口header owner与标准SDU身份仍false。初次
 修正保留。QEMU原固定SED168=800与dd5 GFSK实物0不混用，不能据PD18猜头长。
 证据abi-periodic-mode/periodic-mode-review-20261116-r1，详sync-frame-contract.md。
 无新SDK/QEMU/硬件，现有板仍dd5静止；完整原生接入及M0～M5继续ACTIVE。
+
+2026-11-16 3a14f530后继：native原生输入v2与公开业务池分离，保留11bit/MIC/两块
+真实容量/align4/EM/安全代次/退休保护；未开放新PCM格式或软件头模式。819/820模型、
+1203工具、40QEMU/38PD、secure320与MEDIA各node1 SDK通过；48B native帧/SRAM不增，
+OPEN2864/2880仅选定路径。原首轮夹具FAIL及非等价镜像复核保留。无新硬件/正式交付/
+RF；标准封装责任/SDU实际字段、native多片/预算/AUTO/高目标/安全恢复/SLE/长测仍未
+完成，goal ACTIVE。详sync-frame-contract.md与native-input-software-20261116-r1。

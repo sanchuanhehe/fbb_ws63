@@ -28,7 +28,7 @@ static void clean(void)
 int main(void)
 {
     native_profile(1);mic=AUDIO_WS63_MIC_BYTES?1:0;
-    const uint16_t sizes[]={1,320,640
+    const uint16_t sizes[]={1,320,640,(uint16_t)(AUDIO_MAX_SDU+3u)
 #if AUDIO_MAX_SDU>640
         ,AUDIO_MAX_SDU
 #endif
@@ -38,6 +38,9 @@ int main(void)
         /* Independent boundary vectors for block0 at512 and block1 at512+S:
          * size1 needs S5/plain or9/MIC; multiples of4 need L+MIC+4. */
         uint16_t minimum=(uint16_t)(size+AUDIO_WS63_MIC_BYTES+4u);
+        /* When S mod4 is3, block1's +2 address needs3 padding bytes.
+         * The first block alone would fit one byte earlier; BOTH must fit. */
+        if((minimum&3u)==3u)++minimum;
         for(unsigned stride=0;stride<unshifted;stride++) {
             g_em_gle_tx_buff_data_size=(uint16_t)stride;
             unsigned calls=alloc_calls;
@@ -52,9 +55,10 @@ int main(void)
         assert(ws63_native_tx_open(1,11,size)==AUDIO_OK);
         ws63_native_tx_capacity capacity;
         assert(ws63_native_tx_capacity_get(1,11,&capacity)==AUDIO_OK &&
-            capacity.maximum_sdu==size && capacity.buffer_bytes==size+AUDIO_WS63_MIC_BYTES && capacity.free==2);
+            capacity.maximum_sdu==size && capacity.buffer_bytes==minimum-4u &&
+            capacity.buffer_bytes>=size+AUDIO_WS63_MIC_BYTES && capacity.free==2);
         /* Full PCM copy must not alter the next block or our two head bytes. */
-        uint8_t data[AUDIO_MAX_SDU];memset(data,0x63,sizeof(data));
+        uint8_t data[AUDIO_MAX_SDU+3u];memset(data,0x63,sizeof(data));
         memset(ws63_test_em+512,0xa5,2u*minimum);
         assert(ws63_native_tx_submit(1,11,1,data,size,10000)==AUDIO_OK);
         assert(u16(buffers[0]+4)==516 && !memcmp(ws63_test_em+516,data,size));
@@ -62,6 +66,21 @@ int main(void)
         for(unsigned j=512u+minimum;j<512u+2u*minimum;j++)assert(ws63_test_em[j]==0xa5);
         retired_close();clean();live=present=1;
     }
+    /* Raw input and public pool limits are independent; encoded-width and
+     * real block/MIC bounds are not. Impossible widths fail before allocation. */
+    unsigned calls=alloc_calls;
+    assert(ws63_native_tx_open(1,11,0)==AUDIO_E_ARGUMENT);
+    assert(ws63_native_tx_open(1,11,2048)==AUDIO_E_ARGUMENT);
+    assert(ws63_native_tx_open(1,11,UINT16_MAX)==AUDIO_E_ARGUMENT);
+    assert(alloc_calls==calls);clean();
+    g_em_gle_tx_buff_data_size=1532;
+    assert(ws63_native_tx_open(1,11,2047)==AUDIO_E_UNSUPPORTED);
+    assert(alloc_calls==calls);clean();
+#ifdef WS63_AUDIO_PCM_SECURE
+    g_em_gle_tx_buff_data_size=2052;
+    assert(ws63_native_tx_open(1,11,2044)==AUDIO_E_UNSUPPORTED);
+    assert(alloc_calls==calls);clean();
+#endif
     /* EM's outer bound is independent of the per-block bound. */
     g_em_gle_tx_buff_data_size=(uint16_t)(324u+AUDIO_WS63_MIC_BYTES);
     g_em_size=516u+320u+AUDIO_WS63_MIC_BYTES-1u;

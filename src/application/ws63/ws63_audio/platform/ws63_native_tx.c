@@ -321,7 +321,7 @@ static void release_resources(void)
 audio_result ws63_native_tx_open(uint16_t h,uint32_t gen,uint16_t maximum)
 {
     if(osal_in_interrupt()) return AUDIO_E_CONTEXT;
-    if(!gen || !maximum || maximum>AUDIO_MAX_SDU) return AUDIO_E_ARGUMENT;
+    if(!gen || !maximum || maximum>WS63_TX_DESCRIPTOR_LENGTH_MAX) return AUDIO_E_ARGUMENT;
     unsigned k=osal_irq_lock();
     if(path.active || path.preparing) { osal_irq_restore(k);return AUDIO_E_BUSY; }
     if(!ws63_native_iob_tx_live(h,gen)) { osal_irq_restore(k);return AUDIO_E_STATE; }
@@ -338,7 +338,7 @@ audio_result ws63_native_tx_open(uint16_t h,uint32_t gen,uint16_t maximum)
      * Preserve this headroom; no cipher-address/alignment assumption here. */
     uint32_t required=(uint32_t)maximum+AUDIO_WS63_MIC_BYTES;
     uint16_t stride=g_em_gle_tx_buff_data_size;
-    if(required+WS63_TX_ALLOCATOR_HEADROOM>stride || required>2047) { osal_irq_restore(k);return AUDIO_E_UNSUPPORTED; }
+    if(required+WS63_TX_ALLOCATOR_HEADROOM>stride || required>WS63_TX_DESCRIPTOR_LENGTH_MAX) { osal_irq_restore(k);return AUDIO_E_UNSUPPORTED; }
     memset(&path,0,sizeof(path));path.preparing=1;path.env=e;path.lm=lm;
     path.handle=h;path.generation=gen;path.maximum=maximum;path.owner=osal_get_current_tid();
     path.new_packets=e[353];

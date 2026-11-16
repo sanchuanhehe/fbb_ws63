@@ -24,7 +24,8 @@ volatile uint32_t ws63_contract_offset,ws63_contract_raw,ws63_contract_length;
 volatile uint32_t ws63_contract_captures,ws63_contract_restores;
 volatile uint32_t ws63_contract_submit_result,ws63_contract_unchanged;
 uint8_t ws63_contract_overlap_before[322],ws63_contract_overlap_after[322];
-uint8_t ws63_contract_payload[1440],ws63_contract_pd[28],ws63_contract_before[28];
+uint8_t ws63_contract_payload[1443],ws63_contract_pd[28],ws63_contract_before[28];
+volatile uint32_t ws63_contract_input_version;
 /* Software-composition inputs, NEVER an enabled WS63 wire-mode selection.
  * The test explicitly supplies an adaptation body as opaque native data.
  * A real backend must first prove whether silicon generates/strips that body. */
@@ -65,7 +66,7 @@ void list_insert_back(void *q,void *node)
 void ws63_pcm_layout_capture(unsigned kind,const ws63_pcm_layout_meta *m,
     const volatile uint8_t *data,size_t available)
 {
-    assert(kind==WS63_LAYOUT_TX && m && m->length<=1440 && available>=m->length);
+    assert(kind==WS63_LAYOUT_TX && m && m->length<=sizeof(ws63_contract_payload) && available>=m->length);
     ++ws63_contract_captures;ws63_contract_offset=m->buffer_offset;
     ws63_contract_raw=m->raw_length;ws63_contract_length=m->length;
     for(unsigned i=0;i<m->length;i++)ws63_contract_payload[i]=data[i];
@@ -127,12 +128,8 @@ static void periodic_composition(unsigned kind)
         length,periodic_body,sizeof(periodic_body),&written)==AUDIO_OK);
     ws63_contract_sdu_length=length;ws63_contract_body_length=(uint32_t)written;
     ws63_contract_fragment=fragment;ws63_contract_ordinal=ordinal;
-    /* Native maximum has a different unit: this experiment feeds a BODY,
-     * not PCM. Do not silently enlarge the public pool or its supported SDU. */
-    if(kind==28){
-        assert(written==1443 && ws63_native_tx_open(1,11,(uint16_t)written)==AUDIO_E_ARGUMENT);
-        clean();return;
-    }
+    /* Raw native input can exceed the PUBLIC business pool; actual block,
+     * align4 and MIC bounds still govern storage, not application support. */
     g_em_gle_tx_buff_data_size=(uint16_t)(kind==27?330:1532);
     audio_result opened=ws63_native_tx_open(1,11,(uint16_t)written);
     if(kind==27 && mic){assert(opened==AUDIO_E_UNSUPPORTED);clean();return;}
@@ -186,14 +183,18 @@ close:
  * by a debugger. arg carries allocation failure step or phase0..3. */
 void ws63_contract_run(unsigned kind,unsigned arg)
 {
-    ws63_contract_case=kind;native_profile(1);p16(env+40,1);
+    ws63_contract_case=kind;ws63_contract_input_version=WS63_TX_NATIVE_INPUT_VERSION;
+    native_profile(1);p16(env+40,1);
 #ifdef WS63_AUDIO_PCM_SECURE
     mic=1;
 #endif
     g_em_gle_tx_buff_data_size=(uint16_t)(kind>=20?1532:330);
     memset(ws63_test_em,0xa5,sizeof(ws63_test_em));
     p16(ws63_test_em+g_em_comm_sed_offset+196+168,0x800);
-    if(kind>=22 && kind<=31){periodic_composition(kind);goto done;}
+    if(kind>=22 && kind<=31){
+        assert(arg<=1);p16(ws63_test_em+g_em_comm_sed_offset+196+168,(uint16_t)(arg?0x800:0));
+        periodic_composition(kind);goto done;
+    }
     uint8_t data[1440];pattern(data,sizeof(data));
     if(kind==9){failed_at=arg;assert(arg>=1 && arg<=4);assert(ws63_native_tx_open(1,11,320)==AUDIO_E_NO_CREDIT);clean();goto done;}
     if(kind==10){

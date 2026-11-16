@@ -35,14 +35,18 @@ Original unaligned constructor execution does not make unaligned RF safe.
 Standard periodic BODY composition, explicitly NOT an enabled native mode:
 python3 tools/ws63_audio/native_tx_contract.py NEW --qemu LOCAL_QEMU --probe-dir LOCAL_SCRIPTS \
   --case-set periodic-body --profiles plain secure
-Ten cases per profile add the actual complete-SDU encoder/decoder to the SAME
+Twenty cases per profile add the actual complete-SDU encoder/decoder to the SAME
 owner and original constructors. Explicit test input is [B0,B1,SDU,N data],
 not pure PCM; no extra sender or production mode switch. Fixed independent
 heads/data slices check every byte, descriptor length and align4 start, MIC
 capacity, empty tails, cancel/hold/resume and original-address restoration.
 One selected fragment per fresh VM does NOT prove multi-PDU group installation.
-1440 business bytes encode to1443B, correctly rejected by the current1440 native
-API maximum; pools/credits are not enlarged. Output case_set, encoded_body,
+Input contract2 separates the native opaque-byte maximum from the public SDU
+pool:1440 business bytes encode to1443B, admitted in the1532B test block and
+constructed with plain/MIC-query lengths1443/1447. Historical contract1 rejected
+this at the old1440 API guard; saved reports keep that result. Pools/credits are
+not enlarged. New cases explicitly compare SED168=0 and0x800; PD18 follows the
+raw producer0/2, without assigning a header meaning. Output case_set, encoded_body,
 sdu_length/body_length, decoded and restores distinguish this from PCM/RF.
 The post-constructor bytes enter the actual decoder through a transport fixture;
 no RXPD, modem, MIC computation, formal application delivery or sink is executed
@@ -6425,3 +6429,13 @@ All exact witnesses have counterexamples; version2 still reports header owner,
 actual standard SDU identity and full acceptance false. No alternate HCI sender
 is installed. Limits, scope, initial counterexample corrections and output paths
 are maintained in docs/ws63_audio/sync-frame-contract.md.
+
+Native input contract2: ws63_native_tx_open takes raw INPUT bytes before any
+Controller MIC, independent of AUDIO_MAX_SDU. Descriptor width2047, live block/
+EM extent, allocator headroom, align4, MIC, generation/security, owner and actual
+retirement still apply. This is storage admission, not service/airtime/mode
+support. Public SSAP/PCM/configuration/planner gates are unchanged. Native
+capacity.maximum_sdu retains its internal legacy name but counts INPUT bytes;
+buffer_bytes is actual available space and may exceed the requested minimum.
+Host capacity models now include public-pool+3 opaque input, both-block alignment
+and preallocation width/MIC rejects. No implicit prepend or second sender.
