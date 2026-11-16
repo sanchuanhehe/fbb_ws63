@@ -25,8 +25,9 @@ OVERRIDDEN = ('evt_task_gle_iob_prog_hci_data', 'evt_task_gle_iob_tx_node_free',
               'evt_task_gle_iob_cal_basecnt', 'evt_task_gle_iob_get_base',
               'evt_task_gle_iob_config_tx_flush_time')
 CASES = [(n, 0) for n in (0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21)] + [(9, i) for i in range(1, 5)]
+PREFIX_CASES = [(n,0) for n in range(32,42)]
 PERIODIC_CASES = [(n, arg) for n in range(22,32) for arg in (0,1)]
-PROFILES=('plain','secure','secure-aligned','plain-unaligned-probe','secure-unaligned-probe')
+PROFILES=('plain','secure','secure-aligned','plain-unaligned-probe','secure-unaligned-probe','plain-prefix-marker','secure-prefix-marker')
 
 
 def sha(path):
@@ -80,6 +81,7 @@ def build(out, profile, commands):
              '-ffunction-sections', '-fdata-sections', '-ffreestanding', '-fno-builtin',
              '-fno-pic', '-fno-pie', '-DWS63_AUDIO_NATIVE_TEST=1',
              '-DWS63_AUDIO_PCM_1440_POOL=1']
+    if profile.endswith('-prefix-marker'):flags += ['-DWS63_AUDIO_PCM_TX_PREFIX_MARKER=1']
     if not profile.startswith('plain'):flags += ['-DWS63_AUDIO_PCM_SECURE=1']
     if profile == 'secure-aligned':flags += ['-DWS63_AUDIO_PCM_TX_ALIGN4=1']
     if profile.endswith('-unaligned-probe'):flags += ['-DWS63_AUDIO_PCM_TX_UNALIGNED_PROBE=1']
@@ -163,6 +165,11 @@ def run_case(elf, symbols, qemu, kind, arg, out, RSP, memory_access):
                         row[field]=g.read(symbols['ws63_contract_'+field])
                     if not 3<=row['body_length']<=1443:raise ValueError('invalid periodic body extent')
                     row['encoded_body']=g.read(symbols['periodic_body'],row['body_length']).to_bytes(row['body_length'],'little').hex()
+                if (kind,arg) in PREFIX_CASES:
+                    row['prefix']={n:g.read(symbols['ws63_contract_prefix_'+n]) for n in ('used','faults')}
+                    for key,symbol,size in (('snapshot','ws63_contract_prefix_snapshot',32),
+                        ('constructed','prefix_constructed',8),('initial','prefix_initial',8),('final','prefix_final',8)):
+                        row['prefix'][key]=g.read(symbols[symbol],size).to_bytes(size,'little').hex()
                 if kind in (11,18,19):
                     row['overlap_submit_result']=g.read(symbols['ws63_contract_submit_result'])
                     row['overlap_unchanged']=g.read(symbols['ws63_contract_unchanged'])
@@ -192,16 +199,32 @@ def periodic_vector(kind):
         body=bytes.fromhex(head)+source[start:start+amount])
 
 
+def prefix_review(row):
+    n=row['kind']-32;q=row.get('prefix',{})
+    initial=bytes(range(0x10,0x18)).hex();marker='d36ca55a2c935aa5'
+    used=int(n not in (2,7));snapshot=bytes.fromhex(initial+marker+marker+initial)
+    if n==4:snapshot=snapshot[:16]+b'\x7e'+snapshot[17:]
+    expected=dict(used=used,faults=int(n in (3,8,9)),initial=initial,final=initial,
+        snapshot=snapshot.hex() if used else bytes(32).hex(),
+        constructed=bytes(8).hex() if n in (1,2,7) else marker)
+    restores=1 if n==2 else 4 if n==6 else 2
+    return q==expected and row.get('restores')==restores
+
+
 def independent_review(row, profile):
     if profile not in PROFILES:return False
     version=row.get('native_input_contract_version',1)
     if type(version)!=int or version not in (1,2):return False
+    prefix=(row.get('kind'),row.get('arg')) in PREFIX_CASES
+    if prefix and (profile not in ('plain-prefix-marker','secure-prefix-marker') or not prefix_review(row)):return False
+    if not prefix and profile.endswith('-prefix-marker'):return False
     periodic=(row.get('kind'),row.get('arg')) in PERIODIC_CASES
-    if not periodic and (row.get('kind'),row.get('arg',0)) not in CASES:return False
+    if not prefix and not periodic and (row.get('kind'),row.get('arg',0)) not in CASES:return False
     if periodic and profile not in ('plain','secure'):return False
     if periodic and version==1 and row['arg']!=0:return False
     if not row['passed'] or row['status']!=1 or row['line']!=0:return False
     expected_captures=2 if row['kind'] in (6,13,21) else 1 if row['kind'] in (0,1,2,7,20) else 0
+    if prefix:expected_captures=2 if row['kind']==32 else 0 if row['kind'] in (33,34,39) else 1
     if periodic:
         expected=periodic_vector(row['kind'])
         if any(row.get(k)!=expected[k] for k in ('sdu_length','fragment','ordinal')):return False
@@ -226,7 +249,7 @@ def independent_review(row, profile):
         expected_pd=bytearray.fromhex(row['pd_before'])
         expected_n={0:1,1:319,20:1440,21:1440}.get(row['kind'],320)
         if periodic:expected_n=len(expected['body'])
-        original=2046 if row['kind']==21 else 844 if row['kind']==6 else 514  # fixed fixture blocks, last captured node
+        original=2046 if row['kind'] in (21,32) else 844 if row['kind']==6 else 514  # fixed fixture blocks, last captured node
         expected_offset=original if profile.endswith('-unaligned-probe') else (original+3)&~3
         if len(pd)!=28 or len(expected_pd)!=28 or n!=expected_n or row['offset']!=expected_offset:return False
         expected_pd[0:2]=bytes(2);expected_pd[8:12]=bytes(4)
@@ -259,10 +282,12 @@ def main():
     p.add_argument('name');p.add_argument('--qemu',required=True,type=Path)
     p.add_argument('--probe-dir',required=True,type=Path)
     p.add_argument('--profiles',nargs='+',choices=PROFILES,default=['plain','secure','secure-unaligned-probe'])
-    p.add_argument('--case-set',choices=('ownership','periodic-body'),default='ownership',
+    p.add_argument('--case-set',choices=('ownership','periodic-body','prefix-marker'),default='ownership',
         help='periodic-body composes actual SDU codec/native C/original constructor; test input only, NOT a proven WS63 wire mode')
     a=p.parse_args()
     if len(set(a.profiles))!=len(a.profiles):p.error('duplicate profiles')
+    if (any(n.endswith('-prefix-marker') for n in a.profiles) and a.case_set!='prefix-marker') or (a.case_set=='prefix-marker' and not all(n.endswith('-prefix-marker') for n in a.profiles)):
+        p.error('prefix-marker requires explicit plain-prefix-marker/secure-prefix-marker profiles only')
     if a.case_set=='periodic-body' and any(n not in ('plain','secure') for n in a.profiles):
         p.error('periodic-body requires explicit --profiles plain secure; no unaligned/capture variants')
     if Path(a.name).name!=a.name or a.name in ('.','..'):p.error('new artifact directory name required')
@@ -281,9 +306,10 @@ def main():
     sys.path.insert(0,str(support))
     from ws63_sle_vendor_probe import RSP
     from ws63_iob_txpd_probe import memory_access
-    cases=PERIODIC_CASES if a.case_set=='periodic-body' else CASES
+    cases=PERIODIC_CASES if a.case_set=='periodic-body' else PREFIX_CASES if a.case_set=='prefix-marker' else CASES
     provenance=dict(repository=repository_state(),profile_contract_version=2,owned_storage_version=1,native_input_contract_version=2,
-        case_set=a.case_set,input_contract='explicit periodic adaptation BODY test input' if a.case_set=='periodic-body' else 'opaque native input',
+        case_set=a.case_set,prefix_marker_version=int(a.case_set=='prefix-marker'),
+        input_contract='explicit periodic adaptation BODY test input' if a.case_set=='periodic-body' else 'opaque native input',
         profiles={n:dict(mic_bytes=0 if n.startswith('plain') else 4,alignment=1 if n.endswith('-unaligned-probe') else 4,
             capture='component-layout-hook' if n=='secure-aligned' or n.endswith('-unaligned-probe') else 'post-producer-return-fixture-no-component-hooks') for n in a.profiles},
         qemu=dict(path=str(qemu),sha256=sha(qemu)),

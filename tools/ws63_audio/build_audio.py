@@ -969,6 +969,7 @@ def main():
     p.add_argument('--pcm-source-stall',action='store_true',help='with --pcm-pdu: skip source generation in one10ms interval; test-only')
     p.add_argument('--pcm-gpio-trace',action='store_true',help='explicit single3s baseline: sparse task GPIO08 generation/consume markers and fixed identity ledger')
     p.add_argument('--pcm-layout-capture',action='store_true',help='secure test only: one bounded raw TX/RX PCM buffer sample per boot, emitted after retirement')
+    p.add_argument('--pcm-tx-prefix-marker',action='store_true',help='isolated fresh secure aligned envelope: seed/retire/restore owned four-byte prefixes once per boot; not a standard head')
     p.add_argument('--pcm-tx-envelope',action='store_true',help='secure <=640B layout test: bounded first-TX owned block/PD and post-original-START SED; no header injection')
     p.add_argument('--pcm-rx-envelope',action='store_true',help='paired envelope diagnostic: first checked RXPD and redacted SED before free, reusing the existing RX PCM capture')
     p.add_argument('--pcm-tx-align4',action='store_true',help='secure layout experiment: align owned TX storage forward to4 bytes, restore allocator metadata after retirement')
@@ -1053,6 +1054,9 @@ def main():
         p.error('--pcm-tx-unaligned-probe requires fresh secure baseline envelope capture and excludes the legacy align flag/high session')
     if a.pcm_tx_envelope and (not a.pcm_layout_capture or not a.pcm_session or a.pcm_1440_session):
         p.error('--pcm-tx-envelope requires secure <=640B PCM layout session;1440B capture is not implemented')
+    if a.pcm_tx_prefix_marker and (not a.pcm_secure or not a.pcm_tx_envelope or not a.parent_fresh_pair or
+        not a.pcm_session or a.pcm_1440_session or a.pcm_tx_unaligned_probe):
+        p.error('--pcm-tx-prefix-marker requires fresh secure aligned baseline envelope capture')
     if a.pcm_rx_envelope and not a.pcm_tx_envelope:p.error('--pcm-rx-envelope requires --pcm-tx-envelope')
     if a.pcm_tx_checked_copy and not (a.pcm_session and a.pcm_secure and a.pcm_tx_align4 and a.pcm_1440_session):
         p.error('--pcm-tx-checked-copy requires explicit secure aligned1440B PCM session')
@@ -1221,6 +1225,7 @@ def main():
     env['WS63_AUDIO_PCM_1440_FIRST_MARGIN_TICKS']=str(a.pcm_1440_first_margin_ticks or 0)
     env['WS63_AUDIO_PCM_GPIO_TRACE']=str(int(a.pcm_gpio_trace))
     env['WS63_AUDIO_PCM_LAYOUT_CAPTURE']=str(int(a.pcm_layout_capture))
+    env['WS63_AUDIO_PCM_TX_PREFIX_MARKER']=str(int(a.pcm_tx_prefix_marker))
     env['WS63_AUDIO_PCM_TX_ENVELOPE']=str(int(a.pcm_tx_envelope))
     env['WS63_AUDIO_PCM_RX_ENVELOPE']=str(int(a.pcm_rx_envelope))
     env['WS63_AUDIO_PCM_TX_ALIGN4']=str(int(a.pcm_tx_align4))
@@ -1396,6 +1401,8 @@ def main():
         raise RuntimeError('linked PCM layout capture policy mismatch')
     if (b'TX_ENVELOPE_SCOPE version=1' in raw.read_bytes())!=a.pcm_tx_envelope:
         raise RuntimeError('linked PCM TX envelope capture policy mismatch')
+    if (b'TX_PREFIX_SCOPE version=1' in raw.read_bytes())!=a.pcm_tx_prefix_marker:
+        raise RuntimeError('owned prefix marker flag/link mismatch')
     if (b'RX_ENVELOPE_SCOPE version=1' in raw.read_bytes())!=a.pcm_rx_envelope:
         raise RuntimeError('linked PCM RX envelope capture policy mismatch')
     if (b'RXPD_IDENTITY_SCOPE version=1' in raw.read_bytes())!=a.pcm_rx_envelope:
@@ -1975,6 +1982,7 @@ def main():
         'pcm_native_radio_timing_observation':a.pcm_1440_session,
         'pcm_pool_capacity_bytes':1440 if a.pcm_1440_pool else 640,
         'pcm_layout_capture_experiment':a.pcm_layout_capture,
+        'pcm_tx_prefix_marker_version':int(a.pcm_tx_prefix_marker),
         'pcm_tx_envelope_version':int(a.pcm_tx_envelope),
         'pcm_rx_envelope_version':int(a.pcm_rx_envelope),
         'pcm_rx_identity_version':int(a.pcm_rx_envelope),

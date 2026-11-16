@@ -32,6 +32,7 @@ static void *last_node;
 static unsigned completion_signals;
 static uint16_t programmed_status8;
 static uint16_t programmed_length=320;
+static uint8_t programmed_first=0x63;
 void ws63_native_work_notify(void) { assert(irq && depth);++completion_signals; }
 static uint16_t u16(const uint8_t *p) { return (uint16_t)(p[0]|((uint16_t)p[1]<<8)); }
 static void p16(uint8_t *p,uint16_t v) { p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8); }
@@ -141,7 +142,7 @@ void evt_task_gle_iob_prog_tx_node(void *e,void *node)
 #endif
     uint16_t index=u16((uint8_t *)node+4);assert(index<2 && u16(aux[index]+4)==programmed_length);
     void *buf;memcpy(&buf,aux[index]+24,sizeof(buf));assert(buf==buffers[index]);
-    assert(ws63_test_em[u16(buffers[index]+4)]==0x63);
+    assert(ws63_test_em[u16(buffers[index]+4)]==programmed_first);
     uint64_t assigned;memcpy(&assigned,aux[index]+16,sizeof(assigned));
     assert(assigned>=counter && assigned-counter<env[353]);
     p16(ws63_test_em+64+28*index+2,(uint16_t)(assigned-counter));

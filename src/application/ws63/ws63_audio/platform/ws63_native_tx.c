@@ -90,6 +90,9 @@ static struct {
 #endif
 } path;
 static uint32_t drain_serial;
+#ifdef WS63_AUDIO_PCM_TX_PREFIX_MARKER
+static ws63_native_prefix_trace prefix_trace;
+#endif
 #ifdef WS63_AUDIO_NATIVE_TEST
 /* Counter-wrap model injection; absent from every device build. */
 void ws63_native_tx_test_submitted_count(uint32_t value) { path.stats.submitted=value; }
@@ -102,6 +105,87 @@ static uint16_t u16(const volatile uint8_t *p) { return (uint16_t)(p[0]|((uint16
 static uint32_t u32(const uint8_t *p) { return u16(p)|((uint32_t)u16(p+2)<<16); }
 static void put16(uint8_t *p,uint16_t v) { p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8); }
 static void put32(uint8_t *p,uint32_t v) { put16(p,(uint16_t)v);put16(p+2,(uint16_t)(v>>16)); }
+#ifdef WS63_AUDIO_PCM_TX_PREFIX_MARKER
+static int prefix_geometry(unsigned n,uint32_t *block_out)
+{
+    const slot *s=&path.slots[n];
+    uint32_t stride=g_em_gle_tx_buff_data_size;
+    if(!s->node || !s->buffer || !s->offset_changed || u16(s->node+4)!=s->index ||
+       (s->buffer[7]&7u)!=1)return 0;
+    uint32_t block=(uint32_t)g_em_gle_tx_buff_data_offset+(uint32_t)s->buffer[6]*stride;
+    if(!stride || (stride&3u) || block>UINT16_MAX || block>g_em_size ||
+       stride>g_em_size-block || block+2u!=s->original_offset || block+4u!=s->offset ||
+       (s->offset&3u) || u16(s->buffer+4)!=s->offset ||
+       s->capacity!=stride-4u || (uint32_t)path.maximum+AUDIO_WS63_MIC_BYTES>s->capacity)return 0;
+    for(unsigned i=0;i<WS63_TX_CREDITS;i++) {
+        uint32_t pd=(uint32_t)g_em_comm_txpd_desc_offset+28u*path.slots[i].index;
+        if(block<pd+28u && pd<block+stride)return 0;
+    }
+    *block_out=block;return 1;
+}
+static audio_result prefix_seed(void)
+{
+    if(prefix_trace.used)return AUDIO_OK; /* never rearm, even after reopen */
+    uint32_t block[WS63_TX_CREDITS];
+    /* Validate BOTH allocations and live queues before the first EM write.
+     * This probe admits only the pinned four-byte owned headroom layout. */
+    for(unsigned n=0;n<WS63_TX_CREDITS;n++)if(!prefix_geometry(n,&block[n]))return AUDIO_E_DATA;
+    if(path.slots[0].buffer==path.slots[1].buffer || path.slots[0].node==path.slots[1].node ||
+       (block[0]<block[1]+g_em_gle_tx_buff_data_size && block[1]<block[0]+g_em_gle_tx_buff_data_size) ||
+       list_size(path.env+240) || list_size(path.env+252))return AUDIO_E_DATA;
+    prefix_trace.generation=path.generation;prefix_trace.handle=path.handle;
+    prefix_trace.em_size=g_em_size;prefix_trace.stride=g_em_gle_tx_buff_data_size;
+    for(unsigned n=0;n<WS63_TX_CREDITS;n++) {
+        volatile uint8_t *p=(volatile uint8_t *)(EM_BASE+block[n]);
+        prefix_trace.block[n]=(uint16_t)block[n];prefix_trace.offset[n]=path.slots[n].offset;
+        for(unsigned i=0;i<4;i++) {
+            static const uint8_t marker[4]={0xd3,0x6c,0xa5,0x5a};
+            prefix_trace.before[n][i]=p[i];
+            prefix_trace.marker[n][i]=(uint8_t)(marker[i]^(n?0xffu:0u));
+            p[i]=prefix_trace.marker[n][i];
+        }
+        prefix_trace.seeded|=(uint8_t)(1u<<n);
+    }
+    prefix_trace.used=1;return AUDIO_OK;
+}
+static audio_result prefix_restore(void)
+{
+    if(!prefix_trace.used || prefix_trace.restored==3u)return AUDIO_OK;
+    uint32_t block[WS63_TX_CREDITS];
+    int valid=prefix_trace.seeded==3u && prefix_trace.generation==path.generation &&
+        prefix_trace.handle==path.handle && prefix_trace.em_size==g_em_size &&
+        prefix_trace.stride==g_em_gle_tx_buff_data_size;
+    for(unsigned n=0;n<WS63_TX_CREDITS;n++)
+        if(!prefix_geometry(n,&block[n]) || block[n]!=prefix_trace.block[n] ||
+           path.slots[n].offset!=prefix_trace.offset[n])valid=0;
+    if(!valid) { if(prefix_trace.faults!=UINT32_MAX)++prefix_trace.faults;return AUDIO_E_DATA; }
+    /* Caller already proved absent env/LM and all slots FREE. A changed marker
+     * is evidence of a writer, not grounds to skip safe original restoration. */
+    for(unsigned n=0;n<WS63_TX_CREDITS;n++) {
+        volatile uint8_t *p=(volatile uint8_t *)(EM_BASE+block[n]);
+        for(unsigned i=0;i<4;i++) {
+            prefix_trace.retired[n][i]=p[i];p[i]=prefix_trace.before[n][i];
+            prefix_trace.after[n][i]=p[i];
+        }
+        int same=1;
+        for(unsigned i=0;i<4;i++)if(prefix_trace.after[n][i]!=prefix_trace.before[n][i])same=0;
+        if(same)prefix_trace.restored|=(uint8_t)(1u<<n);
+    }
+    if(prefix_trace.restored!=3u) {
+        if(prefix_trace.faults!=UINT32_MAX)++prefix_trace.faults;
+        return AUDIO_E_DATA;
+    }
+    return AUDIO_OK;
+}
+const ws63_native_prefix_trace *ws63_native_tx_prefix_retired(void)
+{
+    if(osal_in_interrupt())return NULL;
+    unsigned k=osal_irq_lock();
+    const ws63_native_prefix_trace *out=prefix_trace.used && prefix_trace.restored==3u &&
+        !path.active && !path.preparing?&prefix_trace:NULL;
+    osal_irq_restore(k);return out;
+}
+#endif
 static void *pointer(const uint8_t *p)
 {
 #ifdef WS63_AUDIO_NATIVE_TEST
@@ -375,6 +459,9 @@ audio_result ws63_native_tx_open(uint16_t h,uint32_t gen,uint16_t maximum)
     if(r==AUDIO_OK && !security_ok(e,h,gen))r=AUDIO_E_SECURITY;
     if(r==AUDIO_OK && (e[351]!=1 || e[353]!=path.new_packets ||
        e[49]!=1 || u16(e+346)<path.new_packets))r=AUDIO_E_STALE;
+#ifdef WS63_AUDIO_PCM_TX_PREFIX_MARKER
+    if(r==AUDIO_OK)r=prefix_seed();
+#endif
     if(r==AUDIO_OK) { path.active=1;path.preparing=0; }
     osal_irq_restore(k);
     if(r!=AUDIO_OK) { release_resources();k=osal_irq_lock();memset(&path,0,sizeof(path));osal_irq_restore(k); }
@@ -953,6 +1040,9 @@ audio_result ws63_native_tx_close(uint16_t h,uint32_t gen)
         cancel_pending();
         if(evt_task_comm_env_get(h) || lm_comm_get_desc_env(h)) r=AUDIO_E_BUSY;
         for(unsigned n=0;n<WS63_TX_CREDITS;n++) if(path.slots[n].state) r=AUDIO_E_BUSY;
+#ifdef WS63_AUDIO_PCM_TX_PREFIX_MARKER
+        if(r==AUDIO_OK)r=prefix_restore();
+#endif
         if(r==AUDIO_OK) { path.active=0;path.preparing=1; }
     }
     osal_irq_restore(k);

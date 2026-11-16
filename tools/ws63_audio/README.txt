@@ -6459,3 +6459,27 @@ operation occurs in the analyzer or unit tests; build_audio builds only.
 control_campaign/serial_flash still reset/flash ONLY when explicitly executed
 under the existing hardware workflow. See sync-frame-contract.md for budgets,
 first rejected build/debug-section comparison and remaining ownership gap.
+
+
+Owned-prefix canary (default OFF, software-verified 2026-11-17)
+`build_audio.py --pcm-tx-prefix-marker` requires the existing fresh secure
+aligned <=640B PCM TX-envelope entry; excludes unaligned/high-format captures.
+It BUILDS ONLY. The image can write two owned4B NONBUSINESS canaries before
+publication, then restore originals only after real retirement and Host take.
+This is NOT a standard head or normal PCM data-path option. No rearm per boot.
+Inputs: pinned SDK/Controller and build flags. Outputs: existing manifest/ELF/
+map/bin/sign plus cold TX_PREFIX_* rows when firmware is deliberately exercised.
+`tx_prefix_evidence.py` is a shared read-only analyzer, used by existing
+`pcm_session_evidence.py --rx-envelope CAMPAIGN` / `--tx-envelope CAMPAIGN`.
+It binds complete owner/geometry/restore rows to first actual TX_ENVELOPE;
+reports prefix changes separately and never names a head, MIC or air result.
+Missing selected evidence fails; legacy version0 stays unselected.
+Tests: native_prefix_marker_cases.h (host+RV32), test_tx_prefix_evidence.py,
+including actual C owner/cold reporter with explicit native fixtures.
+`native_tx_contract.py NEW --case-set prefix-marker --profiles plain-prefix-marker
+secure-prefix-marker --qemu LOCAL_QEMU --probe-dir LOCAL_SCRIPTS` executes actual
+C plus unchanged original constructors; allocator/clock/MIC/list/retirement
+are fixtures. Its artifacts contain input hashes, disassembly, each case,
+constructor EM accesses and independent prefix/payload/PD review. It never
+flashes, resets or opens USB. See sync-frame-contract.md for exact commands,
+ON/OFF image comparison, finite budgets and hardware/RF limits.

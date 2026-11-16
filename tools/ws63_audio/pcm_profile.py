@@ -567,6 +567,11 @@ def campaign_profile(expected,peer_reset=False):
     if (any(type(v) is not int or v not in (0,1) for v in envelope) or envelope[0]!=envelope[1] or
         envelope[0] and not all(capture)):
         raise ValueError('matching typed TX envelope revision requires paired layout captures')
+    prefix_marker=[b.get('pcm_tx_prefix_marker_version',0) for b in expected.values()]
+    if (any(type(v) is not int or v not in (0,1) for v in prefix_marker) or prefix_marker[0]!=prefix_marker[1] or
+        prefix_marker[0] and (envelope!=[1,1] or fresh!=[True,True] or not all(security) or
+            any(b.get('pcm_tx_unaligned_probe',False) for b in expected.values()))):
+        raise ValueError('matching typed prefix marker requires paired fresh secure aligned envelopes')
     rx_envelope=[b.get('pcm_rx_envelope_version',0) for b in expected.values()]
     if (any(type(v) is not int or v not in (0,1) for v in rx_envelope) or rx_envelope[0]!=rx_envelope[1] or
         rx_envelope[0] and envelope!=[1,1]):

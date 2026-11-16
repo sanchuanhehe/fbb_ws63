@@ -1956,3 +1956,14 @@ word14随完整native event253..258增长，不能当字面标准8位group/SDU�
 源2.989724～3.039943s，不是45s持续PCM；untimed/LOCAL，r1/2ms/校准E2E未验收。
 原始索引131项及post-review在rx-identity-hardware-20261116-r1。完整标准body/SDU
 接入、周期交付、AUTO/高目标/安全恢复/SLE/长测等M0～M5仍ACTIVE。
+
+
+2026-11-17 接续dbb31654：独占TX前置区marker软件里程碑，goal ACTIVE。
+默认OFF、fresh secure aligned <=640B envelope；两块各4B发布前保存/标记，真实退休
++Host take后几何复核/恢复/读回，失败保留资源，重开不重置。不是标准头/新增能力。
+847/848 ASan+UBSan、1212工具、20 actual-C/原厂RV32构造器用例、四SDK通过。
+OFF secure320/MEDIA各39ALLOC/bin/sign与c4相同；ON静态60B，open80/close48/冷输出
+48B选定栈，非完整峰值。原夹具FAIL保留。软件核查未烧录/复位，E310仍23121309。
+真实封装/SDU责任仍未闭合，不启用猜测头/RX skip2；纯PCM/align4/MIC/EM/退休不变。
+详sync-frame-contract.md、prefix-marker-software-20261117-r1；标准正式数据面、周期
+交付、恢复/安全/SLE/AUTO/既定高格式低时延/长测继续未完成，不放宽历史门槛。

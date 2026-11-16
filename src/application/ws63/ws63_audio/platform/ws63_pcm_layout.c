@@ -1,5 +1,8 @@
 #include "ws63_pcm_layout.h"
 #include "soc_osal.h"
+#ifdef WS63_AUDIO_PCM_TX_PREFIX_MARKER
+#include "ws63_native_tx.h"
+#endif
 #ifdef WS63_AUDIO_PCM_WRONG_KEY_ROLE
 #include "ws63_parent_crypto.h"
 #endif
@@ -284,6 +287,22 @@ void ws63_pcm_layout_capture(unsigned kind,const ws63_pcm_layout_meta *m,
     }
     osal_irq_restore(k);
 }
+#ifdef WS63_AUDIO_PCM_TX_PREFIX_MARKER
+static __attribute__((noinline)) void prefix_marker_report(void)
+{
+    const ws63_native_prefix_trace *p=ws63_native_tx_prefix_retired();
+    osal_printk("[AUDIOPCM] TX_PREFIX_SCOPE version=1 slots=2 bytes=4 per_boot=1 used=%u irq=0\r\n",p!=NULL);
+    if(!p)return;
+    osal_printk("[AUDIOPCM] TX_PREFIX_OWNER generation=%u handle=%u em_size=%u stride=%u seeded=%u restored=%u faults=%u irq=0\r\n",
+        p->generation,p->handle,p->em_size,p->stride,p->seeded,p->restored,p->faults);
+    for(unsigned n=0;n<WS63_TX_CREDITS;n++) {
+        osal_printk("[AUDIOPCM] TX_PREFIX_ROW slot=%u block=%u offset=%u irq=0\r\n",n,p->block[n],p->offset[n]);
+        const uint8_t *values[4]={p->before[n],p->marker[n],p->retired[n],p->after[n]};
+        for(unsigned k=0;k<4;k++)osal_printk("[AUDIOPCM] TX_PREFIX_BYTES slot=%u phase=%u hex=%02x%02x%02x%02x irq=0\r\n",
+            n,k,values[k][0],values[k][1],values[k][2],values[k][3]);
+    }
+}
+#endif
 void ws63_pcm_layout_report(void)
 {
     if(osal_in_interrupt())return;
@@ -292,6 +311,9 @@ void ws63_pcm_layout_report(void)
     sealed=1;osal_irq_restore(k);
 #ifdef WS63_AUDIO_PCM_TX_ENVELOPE
     envelope_report();
+#ifdef WS63_AUDIO_PCM_TX_PREFIX_MARKER
+    prefix_marker_report();
+#endif
 #endif
 #ifdef WS63_AUDIO_PCM_RX_ENVELOPE
     rx_envelope_report();

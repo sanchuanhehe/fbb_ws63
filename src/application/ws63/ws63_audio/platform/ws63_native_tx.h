@@ -36,6 +36,25 @@
 #endif
 #define WS63_TX_STORAGE_VERSION 1u
 #define WS63_TX_ALLOCATOR_HEADROOM 2u
+#ifdef WS63_AUDIO_PCM_TX_PREFIX_MARKER
+#if WS63_TX_STORAGE_ALIGNMENT!=4u || (!defined(WS63_AUDIO_NATIVE_TEST) && !defined(WS63_AUDIO_PCM_TX_ENVELOPE))
+#error Owned prefix marker requires aligned isolated TX envelope capture
+#endif
+/* Diagnostic canary in the two EXCLUSIVELY owned blocks, NOT a protocol head.
+ * Seed before publication; restore only after native retirement + Host take.
+ * One successful open per boot, no reset/rearm. No PCM/MIC or node metadata is
+ * included in these four bytes. Geometry uncertainty retains resources. */
+typedef struct {
+    uint32_t generation,em_size,faults;
+    uint16_t handle,stride,block[WS63_TX_CREDITS],offset[WS63_TX_CREDITS];
+    uint8_t used,seeded,restored;
+    uint8_t before[WS63_TX_CREDITS][4],marker[WS63_TX_CREDITS][4];
+    uint8_t retired[WS63_TX_CREDITS][4],after[WS63_TX_CREDITS][4];
+} ws63_native_prefix_trace;
+/* Task-only immutable scalar snapshot after quiescent close. NULL while the
+ * owner is active/preparing or before the first seed; no EM pointer escapes. */
+const ws63_native_prefix_trace *ws63_native_tx_prefix_retired(void);
+#endif
 #ifdef WS63_AUDIO_PCM_TX_ENVELOPE
 /* Diagnostic only, called AFTER the original START programmer, while the exact
  * native installation is still owned. Bounded first-TX copy; never schedules,

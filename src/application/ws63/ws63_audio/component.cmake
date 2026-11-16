@@ -490,6 +490,23 @@ if("$ENV{WS63_AUDIO_PCM_LAYOUT_CAPTURE}" STREQUAL "1")
     endforeach()
 endif()
 
+# Owned nonbusiness prefix canary, default OFF; never a standard head injection.
+if("$ENV{WS63_AUDIO_PCM_TX_PREFIX_MARKER}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_PCM_SECURE}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_TX_ENVELOPE}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PARENT_FRESH_PAIR}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_SESSION}" STREQUAL "1" OR
+       "$ENV{WS63_AUDIO_PCM_TX_UNALIGNED_PROBE}" STREQUAL "1" OR
+       "$ENV{WS63_AUDIO_PCM_1440_SESSION}" STREQUAL "1")
+        message(FATAL_ERROR "Owned prefix marker requires isolated fresh secure aligned baseline envelope")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_TX_PREFIX_MARKER=1)
+        endif()
+    endforeach()
+endif()
+
 # Bounded post-program input/descriptor observation, never a framing change.
 if("$ENV{WS63_AUDIO_PCM_TX_UNALIGNED_PROBE}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_PCM_SECURE}" STREQUAL "1" OR

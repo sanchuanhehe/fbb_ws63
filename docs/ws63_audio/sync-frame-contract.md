@@ -449,3 +449,74 @@ rx_late并不证明r1周期交付或2ms门槛通过；1202帧time quality均为L
 不覆盖原始结果。当前G305/T301已正常STOP/RELEASE并静止，仍运行c4d33483诊断镜像。
 下一标准接入要继续核实body责任/真实SDU字段，并恢复正常协议交付/预算验证；不能
 用该raw元数据代替标准拆头，也不能把本轮窄观察升级为M0～M5完成。
+
+
+## 独占前置区标记的软件里程碑（2026-11-17，接续dbb31654）
+
+用户维持E310 RX2接23121309，本轮只做软件核查，未烧录、复位或改接。当前实际入口
+仍提交纯PCM；已检查原厂构造器直接使用节点地址。CPU路径没有填标准周期body，
+但不能据此判定空口遗漏：Controller/硬件是否生成或剥头及真实SDU字段仍待闭合。
+旧48000a00快照取于构造后，不能当作发布前的直接证据。现有align4、EM源拒绝、
+原地址恢复、MIC容量、安全代次与真实退休不撤销；标准body编码器仍不自动接入原生。
+
+新增默认OFF的 `--pcm-tx-prefix-marker`，仅fresh secure、aligned、<=640B、现有
+TX-envelope隔离入口可构建；排除旧unaligned及1440实验。两个确切独占块各4字节，
+首次成功open一次性使用，停止/重开不重置观测。不是标准头，也不是PCM业务字段：
+
+```text
+RAM buffer node+4: 原 block+2 → 独占期间 block+4 → 安全释放前恢复 block+2
+EM owned block: [原保留区4B / 诊断marker] [纯PCM320B] [已预算的可选MIC空间] [...]
+                ^ block                  ^ P=block+4，最终TXPD仍指P
+slot0 marker = d3 6c a5 5a；slot1 marker = 2c 93 5a a5
+```
+
+`ws63_native_tx.c`是唯一写标记者。最后live/security复核、两个块及PD互斥/边界/类型/
+地址/stride/MIC/空原生队列全部验证后，在原IRQ锁内、`path.active`发布前保存并写入。
+不改变业务/原生长度，不写P-2猜测头。原厂构造后、原START后仍用现有envelope采样。
+close须无env/LM、无drain、所有slot FREE（包括Host take），再复核全部块身份，保存
+退休字节、恢复原4字节并读回，随后恢复节点原地址并交给原分配器。任一几何不符
+保留资源并报DATA，不清零强退；诊断字段不发credit、不改变UNCONFIRMED。
+
+冷出口 `TX_PREFIX_*`只输出已静止标量；无ISR打印/新队列/新增任务。每boot两块、
+每块before/marker/retired/after各4B；无重置重采接口。原envelope/原PCM判据保留。
+`tx_prefix_evidence.observation`检查typed版本、全记录/顺序、范围/互斥、会话/首构造
+绑定及恢复；退休字节改变单独报告。原envelope未改变前后字节的检查未放宽，缺证据
+或不安全恢复仍失败，不把标记变化解释为标准头。原始FAIL与新观测分开。
+
+软件验证与边界：
+- ASan+UBSan主机847/847，1440B池ABI848/848；工具1212项。两个块正常发送、排队
+  取消、分配失败、非法几何零EM副作用、旧代次/ISR、DONE未take、节点/stride/PD索引
+  破坏保留资源、修复夹具后重试、外部写者夹具及重开不重置均覆盖。
+- actual C + 原厂四个RV32构造器QEMU共20用例/16次PD捕获；两组plain/MIC-query
+  夹具均保留marker、原长度及完整320B模式，并恢复原前缀和node。原厂构造器指令
+  未改；分配器/时钟/MIC查询/列表/退休仍是夹具，不是AES、调度或RF证据。
+- 四SDK：secure320 OFF node1、MEDIA OFF node1，marker ON node1/node2。OFF两个
+  对照各39个ALLOC段(type/address/size/content)及bin/sign逐字节与c4构建相同。
+- ON新增静态输入prefix_trace=60B；选定函数入口栈open80、close48、geometry16、
+  冷report48、getter16、layout_report96B，与编译器.su交叉核对。不是完整Host峰值/
+  IRQ/ROM/WCET或全机RAM上界，本轮没有硬件栈水位。
+
+首轮主机FAIL来自旧构造夹具固定要求首字节0x63，与本轮伪随机输入不符；夹具改为
+显式期望首字节，新增用例仍逐字节验证320B。早期冷报告测试main重定义和局部生命周期
+测试错误地先撤销live造成CANCELLED亦保留，不改生产结果来满足测试。全部失败日志
+在软件证据索引中，没有改写首轮报告。
+
+复现（不访问设备）：
+```sh
+python3 tools/ws63_audio/test_host.py NEW --sanitize --temporary-build
+python3 tools/ws63_audio/test_host.py NEW1440 --sanitize --temporary-build --pool-1440
+python3 -m unittest discover -s tools/ws63_audio -p 'test_*.py'
+python3 tools/ws63_audio/native_tx_contract.py NEW_RV32 --case-set prefix-marker \
+  --profiles plain-prefix-marker secure-prefix-marker \
+  --qemu artifacts/ws63-sle-registers-research-20261028/qemu/build/qemu-system-riscv32 \
+  --probe-dir artifacts/ws63-sle-registers-research-20261028/qemu/worktree/scripts
+```
+SDK每个`driver-command.json`保存准确构建命令；ON是原secure320/RX-envelope参数再加
+`--pcm-tx-prefix-marker`。Python/QEMU仅本机执行；SDK命令只构建，不烧录/复位。
+证据：`prefix-marker-software-20261117-r1/index.json`绑定模型、四SDK、QEMU、链接/
+栈复核、正式工具/文档及原失败；`release-binding.json`在提交后记录实际源码commit。
+
+下一判别是安全边界下对两个已独占块关联before→构造→START→retired→restore以及
+同次纯PCM正式回调。尚未执行，不把QEMU保留marker称为硬件头部生成者已确定；更
+不能仅凭标记消除298/300、UNKNOWN、补零、Host迟到、安全恢复或高目标失败。本项
+不新增长期前置阻塞，其余已可独立推进的协议工作保持M0～M5 ACTIVE。

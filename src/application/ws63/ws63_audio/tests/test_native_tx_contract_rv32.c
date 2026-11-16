@@ -33,6 +33,10 @@ volatile uint32_t ws63_contract_sdu_length,ws63_contract_body_length;
 volatile uint32_t ws63_contract_fragment,ws63_contract_ordinal,ws63_contract_decoded;
 static uint8_t periodic_sdu[1440],periodic_body[1443];
 static uint16_t originals[2];
+#ifdef WS63_AUDIO_PCM_TX_PREFIX_MARKER
+volatile uint32_t ws63_contract_prefix_used,ws63_contract_prefix_faults;
+uint8_t ws63_contract_prefix_snapshot[32]; /* before/marker/retired/after,2x4 each */
+#endif
 
 __attribute__((noinline,noreturn)) void ws63_contract_done(void)
 { for(;;)__asm__ volatile ("nop"); }
@@ -179,6 +183,10 @@ static void periodic_composition(unsigned kind)
 close:
     retired_close();clean();assert(ws63_contract_restores==2 && !depth && !irq);
 }
+#ifdef WS63_AUDIO_PCM_TX_PREFIX_MARKER
+#define WS63_PREFIX_MARKER_RV32 1
+#include "native_prefix_marker_cases.h"
+#endif
 /* One case per fresh VM: immutable capture and static owner are never rearmed
  * by a debugger. arg carries allocation failure step or phase0..3. */
 void ws63_contract_run(unsigned kind,unsigned arg)
@@ -191,6 +199,21 @@ void ws63_contract_run(unsigned kind,unsigned arg)
     g_em_gle_tx_buff_data_size=(uint16_t)(kind>=20?1532:330);
     memset(ws63_test_em,0xa5,sizeof(ws63_test_em));
     p16(ws63_test_em+g_em_comm_sed_offset+196+168,0x800);
+#ifdef WS63_AUDIO_PCM_TX_PREFIX_MARKER
+    if(kind>=32 && kind<=41) {
+        memcpy(ws63_contract_before,ws63_test_em+64,28);
+        assert(!arg);prefix_case(kind-32);
+        const ws63_native_prefix_trace *t=ws63_native_tx_prefix_retired();
+        if(t) {
+            ws63_contract_prefix_used=1;ws63_contract_prefix_faults=t->faults;
+            memcpy(ws63_contract_prefix_snapshot,t->before,8);
+            memcpy(ws63_contract_prefix_snapshot+8,t->marker,8);
+            memcpy(ws63_contract_prefix_snapshot+16,t->retired,8);
+            memcpy(ws63_contract_prefix_snapshot+24,t->after,8);
+        }
+        goto done;
+    }
+#endif
     if(kind>=22 && kind<=31){
         assert(arg<=1);p16(ws63_test_em+g_em_comm_sed_offset+196+168,(uint16_t)(arg?0x800:0));
         periodic_composition(kind);goto done;

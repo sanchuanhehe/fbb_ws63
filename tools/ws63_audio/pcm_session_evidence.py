@@ -1197,10 +1197,13 @@ def native_tx_envelope_pair(path):
         data,selection=campaign_boot_epoch(path/(serial+'.uart.bin'),path/'campaign.json',e['node']-1)
         selected[serial]=data
         envelope=native_tx_envelope_observation(data,e['node'],1);layout=native_layout_observation(data,e['node'])
-        boards[serial]=dict(node=e['node'],selection=selection,envelope=envelope,layout=layout,
+        from tx_prefix_evidence import observation as prefix_observation
+        prefix=prefix_observation(data,e.get('pcm_tx_prefix_marker_version',0),envelope)
+        boards[serial]=dict(node=e['node'],selection=selection,envelope=envelope,layout=layout,prefix=prefix,
             original_checks=original['boards'][serial]['checks'])
     checks=dict(common_open_event_map=maps['pair']['observation_pass'],
         both_owned_snapshots=all(x['envelope']['observation_pass'] for x in boards.values()),
+        owned_prefix_observations=all(x['prefix']['observation_pass'] for x in boards.values()),
         clean_selected_boots=all(not x['selection']['has_failure_or_exception'] for x in boards.values()))
     roles=[x['envelope'].get('owner',{}).get('role') for x in boards.values()]
     checks['opposite_native_roles']=set(roles)=={0,1}

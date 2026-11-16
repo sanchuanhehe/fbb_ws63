@@ -4965,3 +4965,14 @@ secure320/10ms/3s源45s观察，不缺样重试。新标准封装及整个M0～M
 TX全UNCONFIRMED退休归还；计数8=4native-paused+4Host stopped，缺逐尾帧序号证明。
 20尾帧全DRAIN、资源归零，两原control FAIL/七false每板保留。untimed320、LOCAL时间
 不验收r1/2ms/E2E或长测。当前G305/T301 c4诊断静止；详sync-frame-contract.md。
+
+
+2026-11-17 接续dbb31654：独占TX前置区marker软件里程碑，goal ACTIVE。
+默认OFF、fresh secure aligned <=640B envelope；两块各4B发布前保存/标记，真实退休
++Host take后几何复核/恢复/读回，失败保留资源，重开不重置。不是标准头/新增能力。
+847/848 ASan+UBSan、1212工具、20 actual-C/原厂RV32构造器用例、四SDK通过。
+OFF secure320/MEDIA各39ALLOC/bin/sign与c4相同；ON静态60B，open80/close48/冷输出
+48B选定栈，非完整峰值。原夹具FAIL保留。软件核查未烧录/复位，E310仍23121309。
+真实封装/SDU责任仍未闭合，不启用猜测头/RX skip2；纯PCM/align4/MIC/EM/退休不变。
+详sync-frame-contract.md、prefix-marker-software-20261117-r1；标准正式数据面、周期
+交付、恢复/安全/SLE/AUTO/既定高格式低时延/长测继续未完成，不放宽历史门槛。

@@ -18,6 +18,25 @@ def normal():
 
 
 class TxCompositionEvidence(unittest.TestCase):
+    def test_prefix_canary_lifecycle_and_original_constructors_independently_checked(self):
+        for n in range(10):
+            row=normal();row.update(kind=32+n,arg=0,native_input_contract_version=2,
+                restores=1 if n==2 else 4 if n==6 else 2)
+            row['captures']=2 if n==0 else 0 if n in (1,2,7) else 1
+            row['native_entries']*=row['captures']
+            if n==0:
+                row['offset']=2048;pd=bytearray.fromhex(row['pd_after']);pd[4:6]=(2048).to_bytes(2,'little');row['pd_after']=pd.hex()
+            initial=bytes(range(0x10,0x18)).hex();marker='d36ca55a2c935aa5'
+            snapshot=bytes.fromhex(initial+marker+marker+initial)
+            if n==4:snapshot=snapshot[:16]+b'\x7e'+snapshot[17:]
+            row['prefix']=dict(used=int(n not in (2,7)),faults=int(n in (3,8,9)),initial=initial,final=initial,
+                snapshot=bytes(32).hex() if n in (2,7) else snapshot.hex(),constructed=bytes(8).hex() if n in (1,2,7) else marker)
+            self.assertTrue(independent_review(row,'secure-prefix-marker'),row)
+            self.assertFalse(independent_review(row,'secure'))
+            for key in row['prefix']:
+                bad=copy.deepcopy(row);bad['prefix'][key]=None
+                self.assertFalse(independent_review(bad,'secure-prefix-marker'),key)
+            bad=copy.deepcopy(row);bad['restores']+=1;self.assertFalse(independent_review(bad,'secure-prefix-marker'))
     def periodic(self,kind,profile='secure',version=2,arg=0):
         row=normal();v=periodic_vector(kind)
         captures=0 if kind==29 or kind==28 and version==1 or kind==27 and profile=='secure' else 2 if kind==31 else 1
