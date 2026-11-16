@@ -17,8 +17,9 @@ static unsigned app_received,app_consumed,app_sent,retirements;
 static unsigned use_window,direction_first;
 static uint64_t receipt_before,receipt_after,clock_origin;
 static audio_iob_pair_collect_window collection;
+static audio_iob_periodic_extent mapped;
 static const audio_iob_wire accepted_wire={.instant=1000,.group_interval=80,.first_period_us=10000,.second_period_us=10000,
-    .first_sdu=320,.second_sdu=320,.first_pdu=160,.second_pdu=160,.first_new_packets=2,.second_new_packets=2,
+    .first_sdu=320,.second_sdu=320,.first_pdu=167,.second_pdu=167,.first_new_packets=2,.second_new_packets=2,
     .first_flush=1,.second_flush=1,.anchor_delay_us=8000,.reference_delay_us=6000};
 static uintptr_t core_lock(void *u) { (void)u;return osal_irq_lock(); }
 static void core_unlock(void *u,uintptr_t key) { (void)u;osal_irq_restore((unsigned)key); }
@@ -33,7 +34,7 @@ static audio_result control(void *u,audio_operation op,uint32_t g,uint32_t token
 static audio_result transmit_sdu(void *u,uint32_t g,uint32_t ticket,const uint8_t *p,uint16_t n,uint64_t due)
 {
     (void)u;assert(!depth && !irq && n==320 && !memcmp(p,pcm,320));
-    const audio_iob_periodic_geometry geometry={320,160};
+    const audio_iob_periodic_geometry geometry=mapped.data;
     ws63_native_tx_input pair_input[2];
     for(unsigned fragment=0;use_window<2 && fragment<2;fragment++) {
         size_t written=0;
@@ -101,6 +102,15 @@ int main(int argc,char **argv)
     assert(argc==2 || argc==3);unsigned role=(unsigned)strtoul(argv[1],NULL,10);assert(role<2);
     use_window=argc==3?(unsigned)strtoul(argv[2],NULL,10):0;assert(use_window<=2);direction_first=1u-role;
     setup();clock_origin=use_window?1000000:1000;clock_us=clock_origin;
+    const audio_iob_periodic_layout layout={1,1,1,
+#ifdef WS63_AUDIO_PCM_SECURE
+        4
+#else
+        0
+#endif
+    };
+    assert(audio_iob_periodic_extent_get(320,(uint16_t)accepted_wire.first_pdu,&layout,&mapped)==AUDIO_OK &&
+        mapped.data.max_fragment_data_bytes==160 && mapped.body_bytes==163 && mapped.fragments==2);
     for(unsigned i=0;i<320;i++)pcm[i]=(uint8_t)(i*37u+role*91u+11u);
     const audio_backend backend={.capabilities=AUDIO_BACKEND_REQUIRED,.tx_credits=(uint8_t)(use_window==2?1:2),.lock=core_lock,
         .unlock=core_unlock,.in_isr=core_isr,.now_us=core_clock,.request=control,.transmit=transmit_sdu};
@@ -121,14 +131,15 @@ int main(int argc,char **argv)
     memset(bodies,0xa5,sizeof(bodies)); /* native owns both copies */
     produce_current_group();assert(stats().programmed==2 && stats().inflight==2);
     const audio_callbacks assembly_cb={.receive=receive_sdu};
-    assert(audio_periodic_init_timed(&rx,receive,320,160,&assembly_cb,rx_clock,NULL)==AUDIO_OK);
+    assert(audio_periodic_init_timed(&rx,receive,mapped.data.max_sdu_bytes,mapped.data.max_fragment_data_bytes,
+        &assembly_cb,rx_clock,NULL)==AUDIO_OK);
     for(unsigned reversed=0;reversed<2;reversed++) {
         unsigned fragment=1u-reversed;uint16_t offset=u16(buffers[fragment]+4);
         /* Fixture transport hands over the still-owned constructed bytes.
          * Expected identity is one SDU/group, BN2, actual native base98. */
         if(use_window==2) {
             audio_iob_periodic_identity identity;
-            assert(audio_iob_periodic_identify_at(&accepted_wire,direction_first,88,0,98,(uint8_t)fragment,&identity)==AUDIO_OK &&
+            assert(audio_iob_periodic_identify_geometry_at(&accepted_wire,direction_first,&mapped.data,88,0,98,(uint8_t)fragment,&identity)==AUDIO_OK &&
                 identity.sdu==5 && identity.fragment==fragment && identity.counter==98u+fragment);
             assert(audio_periodic_push_identified(&rx,receive.generation,&identity,
                 ws63_test_em+offset,163,clock_origin+10000,clock_origin+12000,NULL)==AUDIO_OK);

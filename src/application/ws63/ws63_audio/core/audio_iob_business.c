@@ -14,6 +14,12 @@ audio_result audio_iob_business_measure(const audio_iob_business_request *r,
        !r->query->snapshot || !r->profile || r->first_direction>1)
         return reject(error,AUDIO_BUSINESS_BUDGET_QUERY,0,AUDIO_E_ARGUMENT);
     const audio_radio_query *q=r->query;const audio_iob_limits *lim=&r->limits;
+    /* One unicast context cannot silently mix legacy quota and framed-length
+     * interpretations, or linked/nonlinked/type-index modes by direction. */
+    if((r->layout[0]!=NULL)!=(r->layout[1]!=NULL) || (r->layout[0] &&
+       (r->layout[0]->version!=r->layout[1]->version || r->layout[0]->linked!=r->layout[1]->linked ||
+        r->layout[0]->type_index!=r->layout[1]->type_index || r->layout[0]->mic_bytes!=r->layout[1]->mic_bytes)))
+        return reject(error,AUDIO_BUSINESS_BUDGET_PROFILE,0,AUDIO_E_UNSUPPORTED);
     /* Recompute selected business demand, never trust a stale cached SDU size. */
     audio_result result=audio_business_prepare(&q->business->normalized,&w->business,NULL);
     if(result!=AUDIO_OK)return reject(error,AUDIO_BUSINESS_BUDGET_QUERY,0,result);
@@ -52,10 +58,22 @@ audio_result audio_iob_business_measure(const audio_iob_business_request *r,
         const audio_business_period *p=&w->business.direction[logical].period[index];
         if(d){w->wire.second_sdu=p->sdu_bytes;w->wire.second_period_us=p->period_us;}
         else {w->wire.first_sdu=p->sdu_bytes;w->wire.first_period_us=p->period_us;}
-        audio_iob_periodic_budget periodic;
-        result=audio_iob_periodic_measure(&w->wire,d?0u:1u,&periodic);
-        if(result!=AUDIO_OK)return reject(error,AUDIO_BUSINESS_BUDGET_CAPACITY,d,result);
         uint32_t pdu=d?w->wire.second_pdu:w->wire.first_pdu;
+        audio_iob_periodic_extent extent;
+        if(r->layout[d]) {
+            if(p->sdu_bytes>4095u)return reject(error,AUDIO_BUSINESS_BUDGET_STORAGE,d,AUDIO_E_UNSUPPORTED);
+            if(lim->buffer_layout!=AUDIO_IOB_BUFFER_COMPLETE_PDU)
+                return reject(error,AUDIO_BUSINESS_BUDGET_STORAGE,d,AUDIO_E_UNSUPPORTED);
+            if(r->layout[d]->mic_bytes!=lim->mic_bytes)
+                return reject(error,AUDIO_BUSINESS_BUDGET_STORAGE,d,AUDIO_E_SECURITY);
+            result=audio_iob_periodic_extent_get((uint16_t)p->sdu_bytes,(uint16_t)pdu,r->layout[d],&extent);
+            if(result!=AUDIO_OK)return reject(error,AUDIO_BUSINESS_BUDGET_STORAGE,d,result);
+            w->data_geometry[d]=extent.data;w->service.geometry[d]=&w->data_geometry[d];
+        }
+        audio_iob_periodic_budget periodic;
+        result=r->layout[d]?audio_iob_periodic_measure_geometry(&w->wire,d?0u:1u,&extent.data,&periodic):
+            audio_iob_periodic_measure(&w->wire,d?0u:1u,&periodic);
+        if(result!=AUDIO_OK)return reject(error,AUDIO_BUSINESS_BUDGET_CAPACITY,d,result);
         uint32_t frame=d?w->wire.second_frame:w->wire.first_frame,bw=d?w->wire.second_bw:w->wire.first_bw;
         uint32_t pilot=d?w->wire.second_pilot:w->wire.first_pilot,crc=d?w->wire.second_crc_type:w->wire.first_crc_type;
         uint32_t feedback=d?w->wire.second_feedback:w->wire.first_feedback;
@@ -73,8 +91,9 @@ audio_result audio_iob_business_measure(const audio_iob_business_request *r,
         if(periodic.required_new_pdus>r->available_new_pdus[d] ||
            periodic.sdus_per_group>r->available_sdu_slots[d])
             return reject(error,AUDIO_BUSINESS_BUDGET_RESOURCES,d,AUDIO_E_RESOURCE);
-        audio_iob_direction phy={.sdu_max=(uint16_t)p->sdu_bytes,.pdu_max=(uint16_t)pdu,
-            .storage_bytes=(uint16_t)(pdu+lim->mic_bytes),.buffer_bytes=buffer,
+        audio_iob_direction phy={.sdu_max=(uint16_t)p->sdu_bytes,
+            .pdu_max=r->layout[d]?extent.pdu_bytes:(uint16_t)pdu,
+            .storage_bytes=r->layout[d]?extent.phy_data_bytes:(uint16_t)(pdu+lim->mic_bytes),.buffer_bytes=buffer,
             .frame=(uint8_t)frame,.bandwidth=(uint8_t)bw,.pilot=(uint8_t)pilot,
             .crc_type=(uint8_t)crc,.feedback=(uint8_t)feedback};
         result=lim->airtime(lim->user,&phy,&w->service.frame_us[d]);

@@ -1071,3 +1071,102 @@ fragment DATA的映射仍需实际模式核实，不得把新几何字段当作�
 BODY责任/接收身份来源、正常BN2安装、PHY预算、校准周期交付/低时延、补零逐帧归因、
 恢复/安全/SLE/发现/AUTO/高格式/长测等M0～M5继续ACTIVE。历史298/300、UNKNOWN、
 UNCONFIRMED和原FAIL不据此改变。冻结索引及提交绑定见rx-identity-software-20261117-r1。
+
+## 显式周期布局贯穿长度、身份、服务与租约（2026-11-17，接续a1ba6623）
+
+本轮读取本机SLE V2.2.0 §7.3.3.1/.3/.4，视觉复核PDF326/327页（印刷320/321）。
+PDF SHA2c610f62f369d330064e0cf562056d78991351647c8e62350b3ff7f6d9e7ebf7，路径及
+命令/提取文本/PNG保留于periodic-length-standard-20261117-r1。直接标准证据为：
+周期body包括分段/N两字节和SDU编号一字节；链接态另有PDU编号/事件组两字节；
+类型索引是否携带由复用配置决定。MIC/CRC不属于N。没有据此确认WS63私有输入边界。
+
+新增唯一`audio_iob_periodic_extent_get()`，显式layout v1={linked,type_index,MIC}。
+这里**调用者声明maximum_pdu是完整MAC PDU上限、另计MIC/CRC/PHY**；这是受控模型的
+输入契约，不是从WS63寄存器/私有H或字段同名推断的实际ABI，不改变旧quota语义。
+未证实该解释/生成者/接收剥头前，不得让普通板端选用。v1仅周期、每PDU一个body；
+未实现非周期、SDU聚合、不同私有头或自动封装模式。图中文字节编号/SDU位宽原差异
+保留，codec仍不解释未定bit5。
+
+```text
+SDU业务最大值 / 显式完整MAC PDU上限 / linked / type-index / MIC
+ → outer = 选中的类型索引2B + 选中的链接态PDU/事件组2B
+ → DATA quota = PDU上限 − outer − codec周期head3B
+ → 同一shape：片数、每片最大DATA/body（短SDU不虚构填满整个PDU上限）
+ → body=DATA+3；完整PDU=body+outer
+ → 候选BODY-native含MIC=body+MIC；PHY数据=PDU+MIC
+ → CRC、FEC/导频/帧型/反馈仍由原完整airtime oracle处理
+```
+
+例：320B SDU、完整PDU167B、linked+type-index、MIC4B，DATA quota160B，两片；每片
+最大body163B、BODY-native含MIC167B、完整PDU167B、PHY数据171B。plain对应163/167B。
+不能把数值相同的“含MIC描述符167”和“不含MIC完整PDU167”当成同一种长度。最终
+TXPD单位/地址/长度仍由原WS63 owner和原厂构造器处理，现有align4和原地址恢复不改。
+此处并未实际输出outer字节，也未证明WS63会添加它们；实际空口长度仍待独立闭合。
+
+接入位置：
+
+- 原codec shape/view不另建一套分片。完整SDU直提host/RV32 fixture从显式布局结果
+  取geometry，再送**同一**ws63_service_tx_submit_periodic/native owner/原厂PD。
+  RX identity也取这份geometry，经原identified入口/重组/core/sink，非旁路猜序号。
+- 新measure_geometry/identify_geometry_at把DATA quota与wire PDU分开；复用同一个
+  timing/identity工作逻辑，无大wire临时副本。原measure/identify接口保留历史quota
+  意义，普通BN1路径不隐式加减头。collect_pair也使用其已接受的同一业务geometry。
+- audio_iob_business_request显式layout[2]选择模型；两方向不能混用legacy/framed或
+  不同链接/类型索引模式。MIC须与limits一致，且要求现有COMPLETE_PDU存储策略；
+  不能把SINGLE_SDU原生纯SDU入口当作BODY入口。布局不明、模式/容量不支持均拒绝，
+  不先配置成功。业务格式重新计算后派生geometry，非缓存旧SDU值。
+- workspace拥有data_geometry[2]；service、TX租约、RX三池租约均引用它。丢失这个
+  绑定会返回DATA，不静默回退后接受不匹配service。复用workspace的legacy请求清除
+  geometry指针。现有retire/take/回调边界、独立资源池/占用/known/proof检查保留。
+- 完整PHY extent进入原GFSK/PSK oracle→slots→parent→逐SDU service，再进原跨组
+  TX/RX租约核算。N/MIC/CRC/编码/反馈不机械并成某个+常数，不新增credit或队列。
+  目前完整PDU存储策略对BODY实际缓冲仍可能多预留outer字节，属于保守模型，并非
+  已核实的精确EM容量；native实际buffer/MIC检查独立执行。
+
+固定边界反例：1440B SDU的完整PDU从1447变1446，linked+type布局DATA从1440变1439，
+两SDU/组需求从2变4；直接ceil(SDU/wire_PDU)仍错误得到2。新预算在CAPACITY阶段
+拒绝模板2机会，未移动时隙/时钟/缓存。另320B/PDU326对应DATA319、两片，而legacy
+quota算法为一片；旧资源消费者独立measure因丢失geometry返回DATA/DATA。冻结同一
+witness在新消费者上为OK/OK，lease数量来自两片，丢掉geometry仍拒绝。
+证据layout-resource-original-20261117-r1、layout-resource-fixed-20261117-r1；是主机
+模型的真实接口差异，不是已定位无线丢包或已完成资源实板验收。
+
+最终验证：
+
+- ASan+UBSan layout-models-20261117-r3 1061/1061、layout-pool1440-20261117-r1
+  1062/1062；布局全组合/容量边界、非对称SDU/PDU、别名/零副作用、未知版本、MIC/
+  存储模式/双向模式不一致、共享geometry、失败回滚及旧opaque回归通过。
+- 1234工具测试。layout-{direct-sdu,pair-window,periodic-pair}-20261117-r2共92场景、
+  96原厂PD、60本地SDU退休、24低层RX；direct新增显式framing_layout_version=1和
+  七项长度捕获，当前运行/独立审计缺失或改错即拒绝。四个host正式direct callback/
+  sink依然确认SDU5。时钟/控制/传输/分配/MIC查询/退休仍有夹具，无AES/modem/RF证明。
+- QEMU r2后仅resource.c和test_iob_business.c改动，它们未编译/链接/包含进该镜像；
+  独立核对实际编译C、包含的测试C、所有头及driver均与最终版本相同，复用92场景。
+  不把QEMU完整423源快照说成最终全等；最终主机/SDK423全源、222生产输入全等。
+- 四SDK build-layout-{secure320-node1,secure320-node2,timed1440-node1,
+  plain-restart-node1}-20261117-r2通过。extent/measure_geometry已链接于条件预算分支；
+  identify_geometry_at及正式BODY直提helper仍GC。**链接存在不等于普通固件执行BODY**。
+  当前ws63_radio_planner仍仅提交legacy opaque预算，没有选择layout或扩大能力/自动
+  安装；后继必须把版本布局纳入其value-only输入、候选生成/正常协商和安装读回，
+  保留执行proof0及normal native支持门禁，不能用影子计算冒充AUTO成功。
+
+内存/栈：SDK layout4B、extent16B；service/business请求148→156B，workspace696→712，
+planner10472→10488，channel25976→25992。四配置SRAM输入均净增16B（owned geometry
+和指针元数据），无载荷池/任务/credit增长：111267/111267/172336/107006B；可写
+111239/111239/172308/106978B，仍非整机RAM/动态/EM。活动函数frame business304→320、
+service400→400、TX lease144→144、RX lease192→208、旧identify144→144；producer
+80/80/128/80B不变。QEMU geometry-identify160、extent64、identified128B。它们不是
+完整调用链/IRQ/安全栈峰值；尚无新硬件水位。详layout-link-review-20261117-r1及
+layout-types-20261117-r1，不把字段类型大小当作兼容预编译调用者的证明。
+
+保留失败/中间候选：targeted r1过宽regex选中5个未构建target（19个已构建项通过）；
+models r1 1060/1061，因本轮重构把非法wire PDU长度由DATA改成ARGUMENT，现恢复原
+契约，不改测试迁就；models r2 1061通过但尚无资源交接修正。QEMU r1/r2、SDK r1
+均保存身份，不混称最终构建。仅删终态models-r1本任务临时build，先保存失败ELF/
+CMake/CTest日志，释放1275155044B；原source/JUnit/result及cleanup receipt不改。
+所有脚本/命令/失败及最终结果冻结于layout-software-20261117-r1。
+
+本轮无烧录/复位/RF。两板仍5ce94fe0 G305/T301停止且RELEASE；E310仍接309。新候选
+还需普通320B/10ms两角色retained回归，不能把旧800帧算作此候选验证。实际头责任、
+正常BODY/BN2协商/收发身份、标准周期交付和校准时延、逐帧补零、恢复/安全/SLE/
+发现/AUTO/高格式低时延/长测等M0～M5继续ACTIVE，原FAIL/UNKNOWN/UNCONFIRMED不改。

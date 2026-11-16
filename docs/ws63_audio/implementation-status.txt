@@ -2072,3 +2072,12 @@ sequence，而非将native counter除片数；origin88/base98→SDU5，保留旧
 本轮无烧录/复位。新增身份几何字段需要重编译，旧数学跨ABI严格拒绝；类型/栈/内存
 及失败说明见sync-frame-contract.md、rx-identity-link-review-20261117-r1。goal ACTIVE，
 历史FAIL/UNKNOWN/UNCONFIRMED、校准时延/恢复/安全/SLE/AUTO/高目标/长测均不放宽。
+
+2026-11-17 显式标准周期layout模型已有唯一长度/shape映射，DATA/body/PDU/MIC/PHY
+区分后接实际C直提、RX逻辑身份和service/TX/RX租约。旧quota未冒充完整PDU语义。
+1447→1446边界能在配置预算阶段拒绝少算片数；同一资源witness修复前DATA/DATA、
+修复后OK/OK，原缺失geometry检查保留。1061/1062 ASan+UBSan、1234工具、92 QEMU/
+96PD/60退休/24低层RX及四SDK；QEMU实际编译输入/全头相同，两个未编译文件差异明确
+保留，不伪称423快照全等。SDK/最终主机423全源相同。SRAM+16B，新增条件预算已链接，
+正式BODY helper和几何RX身份仍GC；当前平台planner layout选择/正常协商未接，普通板
+仍opaque。无新硬件，候选retained回归待执行；其余M0～M5不变、goal ACTIVE。

@@ -1351,3 +1351,11 @@ Hi3322/3372位号或H=2/H=5解释。origin88/base98对应逻辑SDU5，不能将n
 参考芯片或WS63空口验证。新增identity字段不沿用旧cross-call ABI，即使sizeof
 未变；未解决Controller头责任/正常BN2或RX身份来源。证据sync-frame-contract.md、
 rx-identity-link-review-20261117-r1；其它M0～M5不变，仍无设备/RF操作。
+
+2026-11-17 继续落实参考芯片的“封装/长度/发送起点/描述符分工”：本机标准布局显式
+建模后，唯一extent/shape结果进入WS63实际C BODY直提/原厂PD与RX身份，并用于业务
+预算及TX/RX租约。没有把参考H=2/5或地址>>2移植；outer是否由WS63生成/剥离仍未知。
+标准布局+MIC模型与实际原厂PD两类证据分开，QEMU不证明空口/AES。1447/1446边界及
+DATA319资源witness证明软件接口已纠正，非参考芯片或WS63硬件验收。详sync-frame-
+contract.md/layout-link-review-20261117-r1；正常协商/平台planner布局接入、实际头责任
+和其它M0～M5继续未完成，本轮未操作设备。

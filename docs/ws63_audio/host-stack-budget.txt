@@ -2244,3 +2244,14 @@ receive_identity272/272/256/272B、identify_at144、producer80/80/128/80、compl
 不以sizeof相同宣称兼容。QEMU pool1440 periodic_rx19512B，SDK结果枚举1B/QEMU4B。
 精确证据rx-identity-link-review-20261117-r1、rx-identity-types-20261117-r1；非完整
 栈峰值、整机RAM或动态/EM界。本轮无实板水位/时延测量，无新池/任务/credit。
+
+2026-11-17 显式周期布局与同geometry租约：SDK service/business request148→156B，
+workspace696→712、planner10472→10488、channel25976→25992；layout4、extent16B。
+四配置组件SRAM输入111267/111267/172336/107006、可写111239/111239/172308/106978B，
+各比rx-identity候选+16B，仅owned geometry/指针元数据，非载荷池/任务/credit。
+实际FUNC frame business304→320、service400不变、TX lease144不变、RX lease192→208、
+旧identify144不变，producer80/80/128/80不变。QEMU geometry-identify160、extent64、
+identified128B；不得把顺序计算机械加成峰值。当前条件预算函数已链接但普通固件仍
+layout=NULL/opaque，BODY正式helper与geometry-identify在SDK GC。尚无新实板水位/
+IRQ/安全全路径峰值。layout-link-review-20261117-r1、layout-types-20261117-r1记录
+真实ELF/源/配置和分账；标准布局图不能替代native容量/MIC/完整PHY及运行期资源复核。

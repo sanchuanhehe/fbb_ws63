@@ -190,6 +190,8 @@ def run_case(elf, symbols, qemu, kind, arg, out, RSP, memory_access):
                         row['pair_window']=[g.read(symbols['ws63_contract_pair_window']+i*8,8) for i in range(10)]
                     if (kind,arg) in DIRECT_CASES:
                         row['direct_contract_version']=1
+                        row['framing_layout_version']=1
+                        row['framing_layout']=[g.read(symbols['ws63_contract_layout']+i*2,2) for i in range(7)]
                         row['direct_values']=[g.read(symbols['ws63_contract_direct_values']+i*4) for i in range(2)]
                 if (kind,arg) in PREFIX_CASES:
                     row['prefix']={n:g.read(symbols['ws63_contract_prefix_'+n]) for n in ('used','faults')}
@@ -309,6 +311,12 @@ def direct_review(row,profile):
     values=row.get('direct_values')
     if not isinstance(values,list) or any(type(v) is not int for v in values) or values!=[1,1]:return False
     if row.get('retirement_join_version')!=1:return False
+    layout_version=row.get('framing_layout_version',0)
+    if type(layout_version) is not int or layout_version not in (0,1):return False
+    if layout_version:
+        mic=4 if profile=='secure' else 0
+        values=row.get('framing_layout')
+        if not isinstance(values,list) or any(type(v) is not int for v in values) or values!=[167,163,167,163+mic,167+mic,160,2]:return False
     mapped={58:42,59:49,60:43,61:46,62:44,63:45,64:47,65:43}
     # Reuse the independent exact body/PD/vendor/retirement oracle. The direct
     # source is a COMPLETE business SDU, not the old prebuilt-body array.
@@ -323,9 +331,11 @@ def direct_review(row,profile):
     return isinstance(window,list) and all(type(v) is int for v in window) and window==expected
 
 
-def independent_review(row, profile, *, rx_identity_required=False):
+def independent_review(row, profile, *, rx_identity_required=False, layout_required=False):
     if rx_identity_required and ((row.get('kind'),row.get('arg')) not in PAIR_CASES+PAIR_WINDOW_CASES+DIRECT_CASES or
             type(row.get('rx_identity_version')) is not int or row['rx_identity_version']!=1):return False
+    if layout_required and ((row.get('kind'),row.get('arg')) not in DIRECT_CASES or
+            type(row.get('framing_layout_version')) is not int or row['framing_layout_version']!=1):return False
     if profile not in PROFILES:return False
     version=row.get('native_input_contract_version',1)
     if type(version)!=int or version not in (1,2,3):return False
@@ -430,6 +440,7 @@ def main():
         retirement_join_version=int(a.case_set in ('periodic-pair','pair-window','direct-sdu')),
         rx_identity_version=int(a.case_set in ('periodic-pair','pair-window','direct-sdu')),
         direct_contract_version=int(a.case_set=='direct-sdu'),
+        framing_layout_version=int(a.case_set=='direct-sdu'),
         input_contract='complete business SDU; codec views/native prefix copy; not a board mode' if a.case_set=='direct-sdu' else 'explicit periodic adaptation BODY test input' if a.case_set in ('periodic-body','periodic-pair','pair-window') else 'opaque native input',
         profiles={n:dict(mic_bytes=0 if n.startswith('plain') else 4,alignment=1 if n.endswith('-unaligned-probe') else 4,
             capture='component-layout-hook' if n=='secure-aligned' or n.endswith('-unaligned-probe') else 'post-producer-return-fixture-no-component-hooks') for n in a.profiles},
@@ -445,7 +456,8 @@ def main():
             for kind,arg in cases:
                 row=run_case(elf,symbols,qemu,kind,arg,out/profile,RSP,memory_access)
                 row.update(profile=profile,independent_pass=independent_review(row,profile,
-                    rx_identity_required=a.case_set in ('periodic-pair','pair-window','direct-sdu')));rows.append(row)
+                    rx_identity_required=a.case_set in ('periodic-pair','pair-window','direct-sdu'),
+                    layout_required=a.case_set=='direct-sdu'));rows.append(row)
                 print(profile,kind,arg,row['passed'],row['independent_pass'],flush=True)
     except Exception as error:
         (out/'failure.json').write_text(json.dumps(dict(error=repr(error)),indent=2)+'\n');raise

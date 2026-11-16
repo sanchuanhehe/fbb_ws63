@@ -29,6 +29,11 @@ typedef struct {
     uint8_t available_new_pdus[2], available_sdu_slots[2]; /* radio order */
     uint16_t extra_ticks[2]; /* first/second radio order; separately justified */
     uint8_t first_direction, max_events;
+    /* Explicit complete-MAC-PDU layout model per RADIO direction, or NULL
+     * for unchanged legacy quota semantics. BODY models require the complete
+     * PDU buffer policy and MIC matching limits. Derives DATA geometry from
+     * this query's actual PCM SDU; does NOT select/prove a WS63 wire mode. */
+    const audio_iob_periodic_layout *layout[2];
 } audio_iob_business_request;
 typedef struct {
     audio_business_plan business;
@@ -37,6 +42,7 @@ typedef struct {
     audio_iob_slot_budget geometry;
     audio_iob_parent_budget parent;
     audio_iob_service_request service;
+    audio_iob_periodic_geometry data_geometry[2]; /* owned service inputs */
 } audio_iob_business_workspace;
 typedef struct {
     uint32_t business_revision, candidate_id, candidate_version;

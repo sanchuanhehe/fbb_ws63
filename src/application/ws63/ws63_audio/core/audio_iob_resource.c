@@ -51,7 +51,8 @@ audio_result audio_iob_tx_lease_measure(const audio_iob_service_request *r,
     const audio_iob_wire *w=r->wire;const audio_iob_service_direction *s=&service->direction[direction];
     const audio_iob_service_policy *policy=&r->direction[direction];
     audio_iob_periodic_budget periodic;
-    audio_result result=audio_iob_periodic_measure(w,direction?0u:1u,&periodic);
+    audio_result result=r->geometry[direction]?audio_iob_periodic_measure_geometry(w,direction?0u:1u,r->geometry[direction],&periodic):
+        audio_iob_periodic_measure(w,direction?0u:1u,&periodic);
     if(result!=AUDIO_OK)return result;
     if(!w->events || w->events>255 || !w->event_interval || w->event_interval>65535 ||
        w->first_max_time>511 || !r->frame_us[direction] ||
@@ -92,7 +93,8 @@ audio_result audio_iob_rx_lease_measure(const audio_iob_service_request *r,
     const audio_iob_wire *w=r->wire;const audio_iob_service_direction *s=&service->direction[direction];
     const audio_iob_service_policy *policy=&r->direction[direction];
     audio_iob_periodic_budget periodic;
-    audio_result result=audio_iob_periodic_measure(w,direction?0u:1u,&periodic);
+    audio_result result=r->geometry[direction]?audio_iob_periodic_measure_geometry(w,direction?0u:1u,r->geometry[direction],&periodic):
+        audio_iob_periodic_measure(w,direction?0u:1u,&periodic);
     if(result!=AUDIO_OK)return result;
     if(!w->events || w->events>AUDIO_IOB_LEASES || !w->event_interval || w->event_interval>65535 ||
        w->first_max_time>511 || !r->frame_us[direction] || !p->records_per_event ||

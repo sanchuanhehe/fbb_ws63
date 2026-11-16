@@ -1,5 +1,6 @@
 #include "audio_iob_business.h"
 #include "audio_iob_airtime.h"
+#include "audio_iob_resource.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -177,8 +178,66 @@ static void dump(void)
         putchar('\n');
     }
 }
+static void framed_layout(void)
+{
+    audio_business_contract c=contract();audio_business_plan b;
+    assert(audio_business_prepare(&c,&b,NULL)==AUDIO_OK);
+    audio_radio_candidate candidate={71,3,4,0};audio_radio_snapshot snapshot={1,2,3,100,200};
+    audio_radio_query q={.business=&b,.candidate=&candidate,.snapshot=&snapshot};
+    audio_iob_wire p=profile();audio_iob_psk2_mode mode={1,10};
+    audio_iob_business_request r=request(&q,&p,&mode);
+    const audio_iob_periodic_layout layout={1,1,1,4};r.layout[0]=r.layout[1]=&layout;
+    audio_iob_business_workspace w;audio_iob_business_budget out;
+    assert(audio_iob_business_measure(&r,&w,&out,NULL)==AUDIO_OK && out.frame_us[0]==1404 &&
+        out.frame_us[1]==1404 && w.data_geometry[0].max_fragment_data_bytes==1440 &&
+        out.service.direction[0].fragments==1 && out.service.direction[0].new_pdus==2 &&
+        w.service.geometry[0]==&w.data_geometry[0] && w.service.geometry[1]==&w.data_geometry[1]);
+    /* One byte below the full MAC limit crosses the DATA fragmentation
+     * boundary although ceil(SDU/wire_PDU) remains1. Reject BEFORE slots. */
+    p.first_pdu=1446;
+    rejected(&r,AUDIO_E_UNSUPPORTED,AUDIO_BUSINESS_BUDGET_CAPACITY);p.first_pdu=1447;
+    r.limits.buffer_layout=AUDIO_IOB_BUFFER_SINGLE_SDU;
+    rejected(&r,AUDIO_E_UNSUPPORTED,AUDIO_BUSINESS_BUDGET_STORAGE);
+    r.limits.buffer_layout=AUDIO_IOB_BUFFER_COMPLETE_PDU;
+    audio_iob_periodic_layout bad=layout;bad.mic_bytes=0;r.layout[0]=r.layout[1]=&bad;
+    rejected(&r,AUDIO_E_SECURITY,AUDIO_BUSINESS_BUDGET_STORAGE);
+    bad=layout;bad.version=2;rejected(&r,AUDIO_E_UNSUPPORTED,AUDIO_BUSINESS_BUDGET_STORAGE);
+    r.layout[0]=&layout;r.layout[1]=NULL;rejected(&r,AUDIO_E_UNSUPPORTED,AUDIO_BUSINESS_BUDGET_PROFILE);
+    r.layout[1]=&bad;rejected(&r,AUDIO_E_UNSUPPORTED,AUDIO_BUSINESS_BUDGET_PROFILE);
+    r.layout[0]=r.layout[1]=&layout;
+    for(unsigned d=0;d<2;d++)c.direction[d]=(audio_business_direction){.enabled=1,
+        .sample_rate_hz=16000,.valid_bits=16,.channels=1,.signed_samples=1,.little_endian=1,
+        .period_count=1,.period_us={10000},.preferred_period_us=10000,.deadline_us=30000,
+        .playout_target_us=1000,.burst_sdu_limit=1};
+    assert(audio_business_prepare(&c,&b,NULL)==AUDIO_OK);p.first_pdu=167;p.second_pdu=180;
+    assert(audio_iob_business_measure(&r,&w,&out,NULL)==AUDIO_OK && out.wire.first_sdu==320 &&
+        w.data_geometry[0].max_fragment_data_bytes==160 && w.data_geometry[1].max_fragment_data_bytes==173 &&
+        out.service.direction[0].fragments==2 && out.service.direction[1].fragments==2);
+    p.first_pdu=p.second_pdu=326;
+    assert(audio_iob_business_measure(&r,&w,&out,NULL)==AUDIO_OK && out.service.direction[0].fragments==2);
+    audio_iob_resource_request scratch;audio_iob_tx_lease_budget tx;audio_iob_rx_lease_budget rx;
+    const audio_iob_tx_lease_policy tp={.retire_us=100,.take_us=100,.callback_us=100,
+        .native_capacity=8,.public_capacity=8,.known=AUDIO_TX_LEASE_ALL};
+    const audio_iob_rx_lease_policy rp={.records_per_event=1,.native_hold_us=100,
+        .periodic_release_us=100,.public_hold_us=5000,.native_capacity=8,.periodic_capacity=12,
+        .public_capacity=12,.known=AUDIO_RX_LEASE_ALL};
+    assert(audio_iob_tx_lease_measure(&w.service,&out.service,0,&tp,&scratch,&tx)==AUDIO_OK && tx.native.peak_units>=2);
+    assert(audio_iob_rx_lease_measure(&w.service,&out.service,1,&rp,&scratch,&rx)==AUDIO_OK);
+    /* Removing the explicit DATA geometry is a mismatched service identity,
+     * not permission to silently reinterpret PDU326 as a DATA quota. */
+    w.service.geometry[0]=NULL;
+    assert(audio_iob_tx_lease_measure(&w.service,&out.service,0,&tp,&scratch,&tx)==AUDIO_E_DATA);
+    w.service.geometry[0]=&w.data_geometry[0];w.service.geometry[1]=NULL;
+    assert(audio_iob_rx_lease_measure(&w.service,&out.service,1,&rp,&scratch,&rx)==AUDIO_E_DATA);
+    /* Reusing an owner workspace in legacy mode must not retain pointers to
+     * previous framed geometry. Existing baseline policy stays unchanged. */
+    r.layout[0]=r.layout[1]=NULL;
+    assert(audio_iob_business_measure(&r,&w,&out,NULL)==AUDIO_OK && !w.service.geometry[0] && !w.service.geometry[1]);
+    puts("Declared complete-PDU layout -> DATA geometry -> airtime/slots/service: MODEL only, no native capability");
+}
 int main(int argc,char **argv)
 {
     if(argc==2 && !strcmp(argv[1],"--dump")){dump();return 0;}
+    if(argc==2 && !strcmp(argv[1],"--framed")){framed_layout();return 0;}
     derivation();completion_origin();failures();puts("Business-driven complete-frame/slot/parent/per-SDU MODEL budget PASS; no native/AUTO execution proof");return 0;
 }

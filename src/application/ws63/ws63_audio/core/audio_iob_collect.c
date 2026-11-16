@@ -118,9 +118,9 @@ audio_result audio_iob_collect_pair_at(const audio_iob_pair_collect_request *r,a
     audio_iob_periodic_shape shape;
     audio_result result=audio_iob_periodic_shape_get(&r->geometry,0,&shape);if(result!=AUDIO_OK)return result;
     if(r->geometry.max_sdu_bytes!=(r->first?w->first_sdu:w->second_sdu))return AUDIO_E_DATA;
-    result=audio_iob_periodic_measure(w,r->first,&b);if(result!=AUDIO_OK)return result;
-    /* measure supplies validated period/collection timing. Its legacy wire
-     * PDU quotient is NOT the codec's business-data geometry or PHY proof. */
+    result=audio_iob_periodic_measure_geometry(w,r->first,&r->geometry,&b);if(result!=AUDIO_OK)return result;
+    /* The SAME business geometry supplies demand and timing; wire PDU is
+     * still an independent limit, not a payload quota or PHY proof. */
     if(b.sdus_per_group!=1 || shape.fragments!=2 ||
        (r->first?w->first_new_packets:w->second_new_packets)!=2 ||
        (r->first?w->first_flush:w->second_flush)!=1 || w->instant>AUDIO_RADIO_MASK)return AUDIO_E_UNSUPPORTED;

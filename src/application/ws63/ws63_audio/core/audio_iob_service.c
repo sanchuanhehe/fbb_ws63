@@ -67,7 +67,8 @@ audio_result audio_iob_service_measure(const audio_iob_service_request *r,
     audio_iob_slot_request slots={.group_ticks=(uint16_t)w->group_interval,
         .event_ticks=(uint16_t)w->event_interval,.events=(uint8_t)w->events};
     for(unsigned d=0;d<2;d++) {
-        audio_result result=audio_iob_periodic_measure(w,d?0u:1u,&periodic[d]);
+        audio_result result=r->geometry[d]?audio_iob_periodic_measure_geometry(w,d?0u:1u,r->geometry[d],&periodic[d]):
+            audio_iob_periodic_measure(w,d?0u:1u,&periodic[d]);
         if(result!=AUDIO_OK)return reject(error,AUDIO_SERVICE_CAPACITY,d,0,result);
         slots.direction[d]=(audio_iob_slot_direction){.frame_us=r->frame_us[d],
             .gap_us=d?w->inter_us:w->intra_us,

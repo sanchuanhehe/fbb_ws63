@@ -41,6 +41,7 @@ uint64_t ws63_contract_pair_window[10];
 uint32_t ws63_contract_sdu_completed[3];
 uint32_t ws63_contract_direct_values[2];
 uint64_t ws63_contract_rx_identity[4]; /* base, PDU origin, logical SDU, callback sequence */
+uint16_t ws63_contract_layout[7]; /* explicit model extents; not board readback */
 static ws63_service_tx pair_tx_sdus;
 static uint32_t pair_public_ticket=99,pair_public_generation=21;
 static uint8_t pair_input_body[2][163];
@@ -97,12 +98,14 @@ static void pair_decode(uint64_t base)
     assert(audio_periodic_init_timed(&pair_receiver,(audio_stream_handle){21,2},320,160,
         &cb,pair_clock,NULL)==AUDIO_OK);
     const audio_iob_wire accepted={.instant=1000,.group_interval=80,.first_sdu=320,
-        .first_pdu=160,.first_period_us=10000,.first_new_packets=2,.first_flush=1};
+        .first_pdu=167,.first_period_us=10000,.first_new_packets=2,.first_flush=1};
+    const audio_iob_periodic_layout layout={1,1,1,0};audio_iob_periodic_extent mapped;
+    assert(audio_iob_periodic_extent_get(320,167,&layout,&mapped)==AUDIO_OK);
     ws63_contract_rx_identity[0]=base;ws63_contract_rx_identity[1]=88;
     for(unsigned reversed=0;reversed<2;reversed++) {
         unsigned n=1u-reversed;
         audio_iob_periodic_identity identity;
-        assert(audio_iob_periodic_identify_at(&accepted,1,88,0,base,(uint8_t)n,&identity)==AUDIO_OK);
+        assert(audio_iob_periodic_identify_geometry_at(&accepted,1,&mapped.data,88,0,base,(uint8_t)n,&identity)==AUDIO_OK);
         ws63_contract_rx_identity[2]=identity.sdu;
         assert(audio_periodic_push_identified(&pair_receiver,21,&identity,
             ws63_contract_pair_body[n],163,10000,12000,NULL)==AUDIO_OK);
@@ -132,7 +135,18 @@ static void direct_composition(unsigned kind)
     assert(ws63_native_tx_open(1,11,(uint16_t)(kind==59?162:163))==AUDIO_OK);
     memcpy(ws63_contract_before,ws63_test_em+64,28); /* real pre-construction capture */
     ws63_native_tx_pair_window w={.target={98,500,2000,1},.received_before_us=900,.received_after_us=950};
-    ws63_service_tx_sdu r={.geometry={320,160},.data=periodic_sdu,.window=&w,
+    const audio_iob_periodic_layout layout={1,1,1,
+#ifdef WS63_AUDIO_PCM_SECURE
+        4
+#else
+        0
+#endif
+    };audio_iob_periodic_extent mapped;
+    assert(audio_iob_periodic_extent_get(320,167,&layout,&mapped)==AUDIO_OK);
+    const uint16_t recorded[]={mapped.pdu_limit,mapped.body_bytes,mapped.pdu_bytes,
+        mapped.body_with_mic_bytes,mapped.phy_data_bytes,mapped.data.max_fragment_data_bytes,mapped.fragments};
+    memcpy(ws63_contract_layout,recorded,sizeof(recorded));
+    ws63_service_tx_sdu r={.geometry=mapped.data,.data=periodic_sdu,.window=&w,
         .generated_us=900,.deadline_us=10000,.parent=11,.generation=21,.ticket=99,.part_ticket={1,2},.handle=1,.length=320};
     if(kind==60)r.data=ws63_test_em+512;
     if(kind==61){for(unsigned n=0;n<4;n++)clock_values[n]=1000u+n;clock_count=4;clock_cursor=0;w.target.through_us=1002;}

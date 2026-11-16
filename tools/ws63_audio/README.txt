@@ -6641,3 +6641,20 @@ old padding: audit_radio_math.py MUST reject cross-calling its8fde50e6 reference
 until a separately verified version bridge exists. Named struct tags parse,
 member/prototype/result/macro checks remain exact; tests restore a historical
 header only inside an explicit fixture, never in source trees. No device action.
+
+Explicit periodic length layout (continued software contract)
+------------------------------------------------------------
+Same host driver and QEMU direct-sdu/pair-window/periodic-pair commands above.
+Host adds periodic_explicit_layout_length_contract and
+business_framed_lengths_and_fragment_demand; same codec, airtime, service and
+resource calculators. No device/reset/flash/RF. Declared layout v1 selects the
+complete-MAC-PDU model, linked/type-index/MIC; it is NOT inferred WS63 ABI.
+QEMU direct framing_layout_version1 captures PDU limit/body/PDU/body+MIC/PHY
+DATA/DATA quota/fragment count. independent_review(layout_required=True) must
+have all seven typed values, alongside strict rx_identity_required=True.
+Geometry identity/collect use the same DATA result, not SDU/wire-PDU division.
+Review may reuse an older QEMU image ONLY with an explicit exact compile/header
+input binding; uncompiled source differences must be listed, not ignored.
+Final software evidence layout-software-20261117-r1; docs/scope in
+sync-frame-contract.md. Current board profiles still opaque, platform planner
+layout selection and normal BODY negotiation/install remain unimplemented.

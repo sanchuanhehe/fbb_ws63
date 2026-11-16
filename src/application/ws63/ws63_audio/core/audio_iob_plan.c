@@ -14,8 +14,8 @@ audio_result audio_iob_buffer_measure(uint32_t sdu,uint32_t pdu,uint8_t mic,
     return AUDIO_OK;
 }
 
-audio_result audio_iob_periodic_measure(const audio_iob_wire *w,unsigned first,
-    audio_iob_periodic_budget *out)
+static inline __attribute__((always_inline)) audio_result periodic_measure(const audio_iob_wire *w,unsigned first,
+    uint32_t data_pdu,audio_iob_periodic_budget *out)
 {
     if(!w || !out || first>1)return AUDIO_E_ARGUMENT;
     uint32_t sdu=first?w->first_sdu:w->second_sdu;
@@ -23,12 +23,12 @@ audio_result audio_iob_periodic_measure(const audio_iob_wire *w,unsigned first,
     uint32_t period=first?w->first_period_us:w->second_period_us;
     uint32_t flush=first?w->first_flush:w->second_flush;
     if(!w->group_interval || w->group_interval>65535 || !sdu || sdu>4095 ||
-       !pdu || pdu>2047 || !period || period>0xfffff || !flush || flush>255 ||
+       !pdu || pdu>2047 || !data_pdu || data_pdu>2047 || !period || period>0xfffff || !flush || flush>255 ||
        w->anchor_delay_us>0xffffff || w->reference_delay_us>0xffffff)return AUDIO_E_DATA;
     if(first?w->first_adaptation:w->second_adaptation)return AUDIO_E_UNSUPPORTED;
     uint32_t group=w->group_interval*125u;
     if(group%period)return AUDIO_E_UNSUPPORTED;
-    uint32_t count=group/period,fragments=(sdu+pdu-1u)/pdu;
+    uint32_t count=group/period,fragments=(sdu+data_pdu-1u)/data_pdu;
     if(!count || count>15 || fragments>15 || count*fragments>15)return AUDIO_E_UNSUPPORTED;
     audio_iob_periodic_budget p={0};
     p.sdus_per_group=(uint8_t)count;p.pdus_per_sdu=(uint8_t)fragments;
@@ -42,16 +42,33 @@ audio_result audio_iob_periodic_measure(const audio_iob_wire *w,unsigned first,
     *out=p;return AUDIO_OK;
 }
 
-audio_result audio_iob_periodic_identify_at(const audio_iob_wire *w,unsigned first,
-    uint64_t origin,uint64_t group_origin,uint64_t base,uint8_t ordinal,audio_iob_periodic_identity *out)
+audio_result audio_iob_periodic_measure(const audio_iob_wire *w,unsigned first,
+    audio_iob_periodic_budget *out)
 {
-    if(!w || !out || first>1 || origin>=(UINT64_C(1)<<39) ||
-       group_origin>=(UINT64_C(1)<<39) || base>=(UINT64_C(1)<<39))
-        return AUDIO_E_ARGUMENT;
-    audio_iob_periodic_budget b;audio_result r=audio_iob_periodic_measure(w,first,&b);
-    if(r!=AUDIO_OK)return r;
+    if(!w || first>1)return AUDIO_E_ARGUMENT;
+    return periodic_measure(w,first,first?w->first_pdu:w->second_pdu,out);
+}
+static int axis_alias(const void *a,size_t an,const void *b,size_t bn)
+{
+    uintptr_t x=(uintptr_t)a,y=(uintptr_t)b;
+    return an>UINTPTR_MAX-x || bn>UINTPTR_MAX-y || (an && bn && x<y+bn && y<x+an);
+}
+audio_result audio_iob_periodic_measure_geometry(const audio_iob_wire *w,unsigned first,
+    const audio_iob_periodic_geometry *g,audio_iob_periodic_budget *out)
+{
+    if(!w || !g || !out || first>1 || axis_alias(w,sizeof(*w),out,sizeof(*out)) ||
+       axis_alias(g,sizeof(*g),out,sizeof(*out)))return AUDIO_E_ARGUMENT;
+    audio_iob_periodic_shape shape;
+    audio_result result=audio_iob_periodic_shape_get(g,0,&shape);if(result!=AUDIO_OK)return result;
+    if(g->max_sdu_bytes!=(first?w->first_sdu:w->second_sdu))return AUDIO_E_DATA;
+    return periodic_measure(w,first,g->max_fragment_data_bytes,out);
+}
+static inline __attribute__((always_inline)) audio_result periodic_identify(const audio_iob_wire *w,unsigned first,
+    uint64_t origin,uint64_t group_origin,uint64_t base,uint8_t ordinal,
+    const audio_iob_periodic_budget *b,audio_iob_periodic_identity *out)
+{
     uint32_t bn=first?w->first_new_packets:w->second_new_packets;
-    if(bn!=b.required_new_pdus)return AUDIO_E_UNSUPPORTED;
+    if(bn!=b->required_new_pdus)return AUDIO_E_UNSUPPORTED;
     if(w->instant>AUDIO_RADIO_MASK || ordinal>=bn)return AUDIO_E_DATA;
     if(base<origin)return AUDIO_E_STALE;
     uint64_t relative=base-origin;
@@ -66,9 +83,9 @@ audio_result audio_iob_periodic_identify_at(const audio_iob_wire *w,unsigned fir
     if(group<group_origin)return AUDIO_E_STALE;
     if(base>((UINT64_C(1)<<39)-1u)-(bn-1u))return AUDIO_E_DATA;
     audio_iob_periodic_identity id={.counter=base+ordinal,.group=group,.ordinal=ordinal,
-        .sdus_per_group=b.sdus_per_group,.pdus_per_sdu=b.pdus_per_sdu};
-    id.sdu_in_group=(uint8_t)(ordinal/b.pdus_per_sdu);id.fragment=(uint8_t)(ordinal%b.pdus_per_sdu);
-    id.sdu=id.group*b.sdus_per_group+id.sdu_in_group;
+        .sdus_per_group=b->sdus_per_group,.pdus_per_sdu=b->pdus_per_sdu};
+    id.sdu_in_group=(uint8_t)(ordinal/b->pdus_per_sdu);id.fragment=(uint8_t)(ordinal%b->pdus_per_sdu);
+    id.sdu=id.group*b->sdus_per_group+id.sdu_in_group;
     /* Only the low30 radio bits are used: unsigned32 wrap before that mask
      * is identical to the original full-width product, even for39-bit groups.
      * Encoded maxima bound delay by0xffffff+254*65535*125+14*0xfffff
@@ -76,12 +93,31 @@ audio_result audio_iob_periodic_identify_at(const audio_iob_wire *w,unsigned fir
     /* A successful radio update changes the anchor, not counter/group/SDU
      * identities. The new instant names group_origin, not group zero. */
     uint32_t start=w->instant+(uint32_t)(id.group-group_origin)*w->group_interval;
-    uint32_t delay=b.delivery_offset_us+id.sdu_in_group*(first?w->first_period_us:w->second_period_us);
+    uint32_t delay=b->delivery_offset_us+id.sdu_in_group*(first?w->first_period_us:w->second_period_us);
     id.group_start=(audio_radio_instant){(uint32_t)(start&AUDIO_RADIO_MASK),0};
     id.delivery=(audio_radio_instant){(uint32_t)((start+delay/125u)&AUDIO_RADIO_MASK),(uint16_t)(delay%125u)};
     *out=id;return AUDIO_OK;
 }
-
+audio_result audio_iob_periodic_identify_at(const audio_iob_wire *w,unsigned first,
+    uint64_t origin,uint64_t group_origin,uint64_t base,uint8_t ordinal,audio_iob_periodic_identity *out)
+{
+    if(!w || !out || first>1 || origin>=(UINT64_C(1)<<39) ||
+       group_origin>=(UINT64_C(1)<<39) || base>=(UINT64_C(1)<<39))return AUDIO_E_ARGUMENT;
+    audio_iob_periodic_budget b;audio_result result=audio_iob_periodic_measure(w,first,&b);
+    if(result!=AUDIO_OK)return result;
+    return periodic_identify(w,first,origin,group_origin,base,ordinal,&b,out);
+}
+audio_result audio_iob_periodic_identify_geometry_at(const audio_iob_wire *w,unsigned first,
+    const audio_iob_periodic_geometry *g,uint64_t origin,uint64_t group_origin,
+    uint64_t base,uint8_t ordinal,audio_iob_periodic_identity *out)
+{
+    if(!w || !g || !out || first>1 || origin>=(UINT64_C(1)<<39) ||
+       group_origin>=(UINT64_C(1)<<39) || base>=(UINT64_C(1)<<39) ||
+       axis_alias(w,sizeof(*w),out,sizeof(*out)) || axis_alias(g,sizeof(*g),out,sizeof(*out)))return AUDIO_E_ARGUMENT;
+    audio_iob_periodic_budget b;audio_result result=audio_iob_periodic_measure_geometry(w,first,g,&b);
+    if(result!=AUDIO_OK)return result;
+    return periodic_identify(w,first,origin,group_origin,base,ordinal,&b,out);
+}
 audio_result audio_iob_periodic_identify(const audio_iob_wire *w,unsigned first,
     uint64_t origin,uint64_t base,uint8_t ordinal,audio_iob_periodic_identity *out)
 { return audio_iob_periodic_identify_at(w,first,origin,0,base,ordinal,out); }

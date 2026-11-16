@@ -338,9 +338,59 @@ static void borrowed_views(void)
     assert(audio_iob_periodic_sdu_view(&g,0,0,data,640,(void *)(UINTPTR_MAX-1u))==AUDIO_E_ARGUMENT);
     assert(!memcmp(data,before,sizeof(before)));
 }
+static void layout_lengths(void)
+{
+    const uint16_t sdus[]={1,160,320,640,1440,4095};
+    const uint16_t pdus[]={3,4,6,7,8,160,163,166,167,320,326,327,647,1447,2043,2047};
+    audio_iob_periodic_extent canary,out;memset(&canary,0xa5,sizeof(canary));
+    for(unsigned link=0;link<2;link++)for(unsigned type=0;type<2;type++)for(unsigned secure=0;secure<2;secure++)
+     for(unsigned s=0;s<sizeof(sdus)/sizeof(sdus[0]);s++)for(unsigned p=0;p<sizeof(pdus)/sizeof(pdus[0]);p++) {
+        audio_iob_periodic_layout layout={1,(uint8_t)link,(uint8_t)type,(uint8_t)(secure?4:0)};
+        unsigned outer=link*2u+type*2u,head_bytes=outer+3u;out=canary;
+        audio_result expected=AUDIO_E_UNSUPPORTED;unsigned quota=0,fragments=0;
+        if(pdus[p]>head_bytes) {
+            quota=pdus[p]-head_bytes;fragments=(sdus[s]+quota-1u)/quota;
+            if(fragments<=15)expected=AUDIO_OK;
+        }
+        assert(audio_iob_periodic_extent_get(sdus[s],pdus[p],&layout,&out)==expected);
+        if(expected!=AUDIO_OK){assert(!memcmp(&out,&canary,sizeof(out)));continue;}
+        unsigned amount=sdus[s]<quota?sdus[s]:quota;
+        assert(out.data.max_sdu_bytes==sdus[s] && out.data.max_fragment_data_bytes==quota &&
+            out.fragments==fragments && out.outer_bytes==outer && out.body_bytes==amount+3u &&
+            out.pdu_limit==pdus[p] && out.pdu_bytes==amount+head_bytes &&
+            out.body_with_mic_bytes==amount+3u+layout.mic_bytes &&
+            out.phy_data_bytes==amount+head_bytes+layout.mic_bytes);
+    }
+    audio_iob_periodic_layout layout={1,1,1,4};
+    assert(audio_iob_periodic_extent_get(320,167,&layout,&out)==AUDIO_OK &&
+        out.data.max_fragment_data_bytes==160 && out.body_bytes==163 && out.body_with_mic_bytes==167 &&
+        out.pdu_bytes==167 && out.phy_data_bytes==171 && out.fragments==2);
+    assert(audio_iob_periodic_extent_get(320,326,&layout,&out)==AUDIO_OK &&
+        out.data.max_fragment_data_bytes==319 && out.fragments==2);
+    audio_iob_wire w={.instant=1000,.group_interval=80,.first_sdu=320,.first_pdu=326,
+        .first_period_us=10000,.first_new_packets=2,.first_flush=1};
+    audio_iob_periodic_budget old,mapped;
+    assert(audio_iob_periodic_measure(&w,1,&old)==AUDIO_OK && old.pdus_per_sdu==1);
+    assert(audio_iob_periodic_measure_geometry(&w,1,&out.data,&mapped)==AUDIO_OK && mapped.pdus_per_sdu==2);
+    audio_iob_periodic_identity id;
+    assert(audio_iob_periodic_identify_at(&w,1,88,0,98,0,&id)==AUDIO_E_UNSUPPORTED);
+    assert(audio_iob_periodic_identify_geometry_at(&w,1,&out.data,88,0,98,1,&id)==AUDIO_OK &&
+        id.sdu==5 && id.fragment==1 && id.pdus_per_sdu==2);
+    for(unsigned kind=0;kind<6;kind++) {
+        audio_iob_periodic_layout bad=layout;out=canary;audio_result expected=AUDIO_E_ARGUMENT;
+        if(kind==0)bad.version=2;if(kind==1)bad.linked=2;if(kind==2)bad.type_index=2;
+        if(kind==3)bad.mic_bytes=2;if(kind==4)bad.version=0;
+        if(kind==0 || kind==4)expected=AUDIO_E_UNSUPPORTED;
+        assert(audio_iob_periodic_extent_get(kind==5?0:320,167,&bad,&out)==expected && !memcmp(&out,&canary,sizeof(out)));
+    }
+    assert(audio_iob_periodic_extent_get(320,167,&layout,(void *)&layout)==AUDIO_E_ARGUMENT && layout.version==1);
+    assert(audio_iob_periodic_extent_get(320,167,&layout,(void *)(UINTPTR_MAX-1u))==AUDIO_E_ARGUMENT);
+    puts("Explicit standard periodic layout -> DATA/body/PDU/MIC extents; legacy quota kept separate, no hardware mode proof");
+}
 int main(int argc,char **argv)
 {
     assert(argc==2);unsigned mode=(unsigned)strtoul(argv[1],NULL,10);
-    if(mode==0)codec();else if(mode==1)assembly();else if(mode==2)pipeline();else if(mode==3)whole_sdu();else {assert(mode==4);borrowed_views();}
+    if(mode==0)codec();else if(mode==1)assembly();else if(mode==2)pipeline();else if(mode==3)whole_sdu();
+    else if(mode==4)borrowed_views();else {assert(mode==5);layout_lengths();}
     return 0;
 }

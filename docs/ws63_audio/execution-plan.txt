@@ -5089,3 +5089,13 @@ core/sink四场景序号5通过。1059/1060模型、1233工具、92 QEMU/96原�
 无新缓存/credit/时间策略，普通板端仍opaque且新入口GC；无设备操作。头责任/正常
 BN2与真实RX身份、预算/周期交付和其余M0～M5继续未完成。旧数学跨ABI审计严格拒绝
 新identity字段，不能据相同sizeof复用旧cross-call。详sync-frame-contract.md。
+
+2026-11-17 接续a1ba6623：显式周期布局长度模型→共用业务geometry→TX实际C/原厂
+构造器及RX身份→服务/双向租约已贯通软件链。保留旧opaque quota接口和正常模式；
+没有把标准位图推断成WS63自动封装ABI。1061/1062模型、1234工具、92 QEMU/96PD及
+四最终SDK；同一resource witness由DATA/DATA变OK/OK，掉geometry仍拒绝。静态SRAM
++16B元数据；business/RX lease frame各+16B，非完整峰值。证据sync-frame-contract.md/
+layout-link-review-20261117-r1。平台ws63_radio_planner尚未选择layout：下个软件边界
+需value-only版本布局贯穿候选、正常协商/读回，仍保留proof/native/资源/安全门禁。
+先固定新候选320B/10ms两角色retained回归，不能用旧结果替代；本轮未操作板/RF。
+M0～M5/实际BODY责任/周期交付/恢复/SLE/安全/AUTO/高目标/长测均继续ACTIVE。

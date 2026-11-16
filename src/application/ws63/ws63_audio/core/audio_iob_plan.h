@@ -2,6 +2,7 @@
 #define AUDIO_IOB_PLAN_H
 #include "audio_iob_wire.h"
 #include "audio_radio_time.h"
+#include "audio_iob_frame.h"
 
 /* Section6.5.3.2 periodic traffic arithmetic, NOT a radio service or latency
  * proof. Spans use the negotiated reference/anchor and discard-cycle values;
@@ -19,6 +20,13 @@ typedef struct {
  * Output unchanged on any failure; input/output must not overlap. */
 audio_result audio_iob_periodic_measure(const audio_iob_wire *,unsigned first,
     audio_iob_periodic_budget *);
+/* Explicit BUSINESS geometry for a proven/declared framed boundary. Wire PDU
+ * remains its independent negotiated/model length, NOT a DATA quota. Same
+ * period/FT/collection/delivery rules as legacy measure; SDU must match.
+ * Geometry can come from extent_get for an explicit complete-PDU model.
+ * Neither function supplies framing/native/PHY admission or proof flags. */
+audio_result audio_iob_periodic_measure_geometry(const audio_iob_wire *,unsigned first,
+    const audio_iob_periodic_geometry *,audio_iob_periodic_budget *);
 /* Explicit periodic batch-counter origin, NOT a timestamp/nonce guarantee.
  * base is the first PDU counter of the ORIGINAL collection group, relative to
  * caller-verified origin. Do not pass an unverified retransmission/flush head.
@@ -42,6 +50,9 @@ audio_result audio_iob_periodic_identify(const audio_iob_wire *,unsigned first,
  * support for changing aggregation/fragment geometry is implied. */
 audio_result audio_iob_periodic_identify_at(const audio_iob_wire *,unsigned first,
     uint64_t origin,uint64_t group_origin,uint64_t base,uint8_t ordinal,audio_iob_periodic_identity *);
+audio_result audio_iob_periodic_identify_geometry_at(const audio_iob_wire *,unsigned first,
+    const audio_iob_periodic_geometry *,uint64_t origin,uint64_t group_origin,
+    uint64_t base,uint8_t ordinal,audio_iob_periodic_identity *);
 
 /* Standard fields normalized for a local single-member, periodic, unicast
  * Controller adapter. All times below are us, never native packed bitfields.

@@ -120,6 +120,23 @@ class TxCompositionEvidence(unittest.TestCase):
         for values in ([0,1],[1,0],[True,1],[1,True],[]):
             bad=copy.deepcopy(row);bad['direct_values']=values;self.assertFalse(independent_review(bad,'secure'))
         bad=copy.deepcopy(row);bad['native_input_contract_version']=2;self.assertFalse(independent_review(bad,'secure'))
+
+    def test_direct_layout_distinguishes_data_body_descriptor_and_full_phy(self):
+        row=self.pair();row.update(kind=58,native_input_contract_version=3,retirement_join_version=1,
+            sdu_completed=[1,99,0xfffffff2],direct_contract_version=1,direct_values=[1,1],
+            pair_window=[98,500,2000,900,950,98,99,98,99,1000],framing_layout_version=1,
+            framing_layout=[167,163,167,167,171,160,2])
+        self.assertTrue(independent_review(row,'secure',layout_required=True))
+        for n in range(7):
+            for value in (False,row['framing_layout'][n]+1):
+                bad=copy.deepcopy(row);bad['framing_layout'][n]=value
+                self.assertFalse(independent_review(bad,'secure',layout_required=True),(n,value))
+        for field in ('framing_layout','framing_layout_version'):
+            bad=copy.deepcopy(row);del bad[field]
+            self.assertFalse(independent_review(bad,'secure',layout_required=True))
+        for version in (0,2,True):
+            bad=copy.deepcopy(row);bad['framing_layout_version']=version
+            self.assertFalse(independent_review(bad,'secure',layout_required=True))
     def test_prefix_canary_lifecycle_and_original_constructors_independently_checked(self):
         for n in range(10):
             row=normal();row.update(kind=32+n,arg=0,native_input_contract_version=2,

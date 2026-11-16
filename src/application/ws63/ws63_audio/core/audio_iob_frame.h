@@ -39,6 +39,27 @@ audio_result audio_iob_periodic_frame_decode(const uint8_t *body,size_t length,
 typedef struct {
     uint16_t max_sdu_bytes,max_fragment_data_bytes;
 } audio_iob_periodic_geometry;
+/* Explicit standard-layout MODEL: maximum_pdu counts the complete MAC PDU,
+ * including applicable type/link/adaptation fields, excluding MIC/CRC/PHY.
+ * This interpretation is selected by the caller, never inferred from a WS63
+ * register, a private H value or a legacy wire quota. Version1 is periodic
+ * only. linked and type_index select the standard's independent outer fields.
+ * It does not identify who generates/strips them or authorize a native mode. */
+typedef struct { uint8_t version,linked,type_index,mic_bytes; } audio_iob_periodic_layout;
+typedef struct {
+    audio_iob_periodic_geometry data;
+    uint16_t pdu_limit,body_bytes,pdu_bytes,body_with_mic_bytes,phy_data_bytes;
+    uint8_t outer_bytes,fragments;
+} audio_iob_periodic_extent;
+/* One shared shape/length result, no copy or allocation. body is exactly the
+ * codec's3B head+DATA. pdu adds ONLY selected type/link fields. body_with_mic
+ * is the candidate opaque BODY-native extent, not a universal descriptor ABI;
+ * phy_data adds MIC to the complete PDU, CRC/PHY coding remain airtime inputs.
+ * Maximum actual extent can be below the negotiated PDU limit for a short SDU.
+ * Output unchanged on rejection, including aliases. Native capacity, framing
+ * owner, parameter admission and full PHY limits are independent checks. */
+audio_result audio_iob_periodic_extent_get(uint16_t maximum_sdu,uint16_t maximum_pdu,
+    const audio_iob_periodic_layout *,audio_iob_periodic_extent *);
 /* Borrowed DATA slice plus exactly the standard adaptation head. No payload
  * staging/copy, EM/address preparation or native-mode assertion. Entire source
  * SDU must stay immutable through its eventual owned-copy submit. */

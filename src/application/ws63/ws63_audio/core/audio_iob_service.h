@@ -41,6 +41,11 @@ typedef struct {
     const audio_iob_wire *wire; /* ESTABLISH fields; immutable for the call */
     uint32_t frame_us[2]; /* complete conservative PHY times, not naked bitrate */
     audio_iob_service_policy direction[2]; /* first/second transmission order */
+    /* Optional explicit DATA geometry, e.g. from a versioned standard layout.
+     * NULL retains historical wire-quota arithmetic. Never mix that legacy
+     * interpretation with a complete-PDU model; frame_us must cover the SAME
+     * selected full PHY extent. Geometry/body owner is not proven here. */
+    const audio_iob_periodic_geometry *geometry[2];
 } audio_iob_service_request;
 typedef struct {
     int64_t ready_earliest_us, ready_latest_us, radio_end_us;
