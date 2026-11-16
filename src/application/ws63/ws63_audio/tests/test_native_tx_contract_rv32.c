@@ -17,6 +17,7 @@
 #undef program
 #include "ws63_pcm_layout.h"
 #include "audio_iob_frame.h"
+#include "audio_iob_plan.h"
 #include "ws63_audio_periodic.h"
 #include "ws63_service_tx.h"
 
@@ -39,6 +40,7 @@ uint32_t ws63_contract_pair_values[8];
 uint64_t ws63_contract_pair_window[10];
 uint32_t ws63_contract_sdu_completed[3];
 uint32_t ws63_contract_direct_values[2];
+uint64_t ws63_contract_rx_identity[4]; /* base, PDU origin, logical SDU, callback sequence */
 static ws63_service_tx pair_tx_sdus;
 static uint32_t pair_public_ticket=99,pair_public_generation=21;
 static uint8_t pair_input_body[2][163];
@@ -73,7 +75,9 @@ static audio_result pair_clock(void *u,uint64_t *out) { (void)u;*out=clock_us;re
 static void pair_receive(void *u,audio_stream_handle stream,const uint8_t *pcm,const audio_rx_info *info)
 {
     (void)u;assert(!irq && !depth && stream.generation==21 && stream.id==2 && pair_receiver.busy &&
-        info->status==AUDIO_RX_VALID && info->length==320 && !memcmp(pcm,periodic_sdu,320));++pair_received;
+        info->status==AUDIO_RX_VALID && info->length==320 && !memcmp(pcm,periodic_sdu,320) &&
+        info->sequence==(uint16_t)ws63_contract_rx_identity[2]);
+    ws63_contract_rx_identity[3]=info->sequence;++pair_received;
 }
 static void pair_program(void)
 {
@@ -92,9 +96,15 @@ static void pair_decode(uint64_t base)
     const audio_callbacks cb={.receive=pair_receive};
     assert(audio_periodic_init_timed(&pair_receiver,(audio_stream_handle){21,2},320,160,
         &cb,pair_clock,NULL)==AUDIO_OK);
+    const audio_iob_wire accepted={.instant=1000,.group_interval=80,.first_sdu=320,
+        .first_pdu=160,.first_period_us=10000,.first_new_packets=2,.first_flush=1};
+    ws63_contract_rx_identity[0]=base;ws63_contract_rx_identity[1]=88;
     for(unsigned reversed=0;reversed<2;reversed++) {
         unsigned n=1u-reversed;
-        assert(audio_periodic_push_framed(&pair_receiver,21,base+n,0,
+        audio_iob_periodic_identity identity;
+        assert(audio_iob_periodic_identify_at(&accepted,1,88,0,base,(uint8_t)n,&identity)==AUDIO_OK);
+        ws63_contract_rx_identity[2]=identity.sdu;
+        assert(audio_periodic_push_identified(&pair_receiver,21,&identity,
             ws63_contract_pair_body[n],163,10000,12000,NULL)==AUDIO_OK);
     }
     clock_us=10000;assert(audio_periodic_poll_timed(&pair_receiver)==AUDIO_OK && pair_received==1);

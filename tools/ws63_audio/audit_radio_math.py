@@ -42,7 +42,7 @@ def selected_abi(original,current):
             if len(matches)!=1:raise ValueError('one selected ABI declaration required: '+name)
             return re.sub(r'\s+',' ',matches[0]).strip()
         r={}
-        for name in ABI_TYPES:r[name]=one(r'typedef\s+struct\s*\{([^{}]*)\}\s*'+name+r'\s*;',name)
+        for name in ABI_TYPES:r[name]=one(r'typedef\s+struct(?:\s+\w+)?\s*\{([^{}]*)\}\s*'+name+r'\s*;',name)
         for short in ABI_FUNCTIONS:
             name='audio_'+short;r[name]=one(r'audio_result\s+'+name+r'\s*(\([^;{}]*\))\s*;',name)
         for name in ABI_CONSTANTS:r[name]=one(r'^#define[ \t]+'+name+r'[ \t]+([^\n]+)',name)

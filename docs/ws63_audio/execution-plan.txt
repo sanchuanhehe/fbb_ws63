@@ -5081,3 +5081,11 @@ RX标准身份/实际pair接入及其它M0～M5继续未完成；本轮没有改
 contract.md/direct-sdu-software-20261117-r1。未启用板端新模式/未烧录/RF未动。
 下一接入仍须先闭合本机实际header/RX责任与正常协商身份，再贯穿真实PHY预算和
 正式数据面；本软件边界不代替该证明，既定高格式低时延/AUTO和M0～M5保持未完成。
+
+2026-11-17 接续37ef1823：标准身份接入。非零PDU origin的分段组合路径曾把98/2
+当sequence49，正确已接受身份为SDU5；四反例保留。新identified入口用逻辑SDU与片
+位置复用原重组池，标准SDU/segment/N及projection目标校验后才入队，正式direct
+core/sink四场景序号5通过。1059/1060模型、1233工具、92 QEMU/96原厂PD及四SDK。
+无新缓存/credit/时间策略，普通板端仍opaque且新入口GC；无设备操作。头责任/正常
+BN2与真实RX身份、预算/周期交付和其余M0～M5继续未完成。旧数学跨ABI审计严格拒绝
+新identity字段，不能据相同sizeof复用旧cross-call。详sync-frame-contract.md。

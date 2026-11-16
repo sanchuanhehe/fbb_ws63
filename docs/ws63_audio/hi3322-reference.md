@@ -1342,3 +1342,12 @@ sync-frame-contract.md/sdu-retirement-software-20261117-r1。头责任/RX身份/
 1053/1054模型、202 RV32/173PD/60完成、1230工具、四SDK详sync-frame-contract.md/
 direct-sdu-software-20261117-r1；新helper未在板端启用，header/RX实际责任与PHY映射
 仍未闭合，不作Hi3322/3372硬件结论，不减少既有M0～M5/高格式低时延目标。
+
+2026-11-17 标准身份进入WS63已有重组器：参考芯片“封装/编号/描述符分工”继续指导
+接口拆分，但本次直接依据为本机periodic measure/identify及实际C反例，不新增
+Hi3322/3372位号或H=2/H=5解释。origin88/base98对应逻辑SDU5，不能将native计数/2
+得到49作为正式序号；新audio_periodic_push_identified复用同池，验证标准SDU字段
+与分片/身份几何并输出逻辑序号。四正式direct回调/sink及92 QEMU场景通过都不是
+参考芯片或WS63空口验证。新增identity字段不沿用旧cross-call ABI，即使sizeof
+未变；未解决Controller头责任/正常BN2或RX身份来源。证据sync-frame-contract.md、
+rx-identity-link-review-20261117-r1；其它M0～M5不变，仍无设备/RF操作。

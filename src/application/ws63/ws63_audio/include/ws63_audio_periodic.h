@@ -156,6 +156,21 @@ audio_result audio_periodic_push_projected(audio_periodic_rx *,uint32_t generati
 audio_result audio_periodic_push_framed(audio_periodic_rx *,uint32_t generation,
     uint64_t counter,uint8_t sdu_in_group,const uint8_t *body,size_t length,
     uint64_t delivery_us,uint64_t deadline_us,const audio_delivery_projection *);
+/* Canonical identity-bearing BODY entry. The backend derives id from the
+ * accepted wire, verified PDU/group origins and actual received packet, after
+ * parent/session/epoch/security checks. It must first prove the BODY boundary.
+ * Uses the standard group-local SDU field, segment and N; assembly/public
+ * sequence follow id.sdu, NOT id.counter/fragments. Logical identity remains
+ * continuous across accepted radio reanchors; a new stream resets history.
+ * Checks identity arithmetic and projected protocol target before any clock,
+ * copy or callback. This does not authenticate an arbitrary caller-supplied
+ * identity, prove a Controller mode or change the existing deadline policy.
+ * The low-level push_framed counter above is a LOGICAL assembly counter;
+ * never pass a native PDU counter without normalizing its verified origin. */
+struct audio_iob_periodic_identity;
+audio_result audio_periodic_push_identified(audio_periodic_rx *,uint32_t generation,
+    const struct audio_iob_periodic_identity *,const uint8_t *body,size_t length,
+    uint64_t delivery_us,uint64_t deadline_us,const audio_delivery_projection *);
 /* Earliest delivery first; fresh clock before EACH callback, including after
  * a slow callback. At most AUDIO_RX_SLOTS dispatches/call. Clock failure or
  * backwards observation retains all remaining slots and returns the error;

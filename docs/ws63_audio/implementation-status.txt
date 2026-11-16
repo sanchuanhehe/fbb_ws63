@@ -2064,3 +2064,11 @@ credit模型已核，不扩大普通固件能力。默认板端仍opaque单PDU�
 复位/RF。本机header/RX责任、正常BN2协商、PHY预算/实际收发和其它M0～M5仍ACTIVE。
 失败、类型/栈/内存及复现命令见sync-frame-contract.md/direct-sdu-software-20261117-r1；
 不将软件正式回调写成无线通过，不撤销5ce94fe0原总FAIL或历史UNKNOWN。
+
+2026-11-17 新identified接收入口已组合验证：实际标准SDU字段参与原重组与正式回调
+sequence，而非将native counter除片数；origin88/base98→SDU5，保留旧四反例FAIL。
+1059/1060 ASan+UBSan、1233工具、92 QEMU/96PD/60本地退休/24低层回调、四SDK，
+423源匹配。普通板端仍opaque，新入口GC；BODY生成/剥头与正常BN2/实际RX身份未闭合，
+本轮无烧录/复位。新增身份几何字段需要重编译，旧数学跨ABI严格拒绝；类型/栈/内存
+及失败说明见sync-frame-contract.md、rx-identity-link-review-20261117-r1。goal ACTIVE，
+历史FAIL/UNKNOWN/UNCONFIRMED、校准时延/恢复/安全/SLE/AUTO/高目标/长测均不放宽。

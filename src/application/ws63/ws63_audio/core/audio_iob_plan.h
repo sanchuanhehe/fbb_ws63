@@ -24,10 +24,10 @@ audio_result audio_iob_periodic_measure(const audio_iob_wire *,unsigned first,
  * caller-verified origin. Do not pass an unverified retransmission/flush head.
  * Current native caller is the audited zero-origin BN1/FT1 path only.
  * Wider periodic layouts here are arithmetic, not native capacity admission. */
-typedef struct {
+typedef struct audio_iob_periodic_identity {
     uint64_t counter,sdu,group;
     audio_radio_instant group_start,delivery;
-    uint8_t ordinal,sdu_in_group,fragment;
+    uint8_t ordinal,sdu_in_group,fragment,sdus_per_group,pdus_per_sdu;
 } audio_iob_periodic_identity;
 /* Requires BN exactly equal to the measured nonempty PDU demand. Validates
  *39bit counters, aligned group base and ordinal; output unchanged on failure.

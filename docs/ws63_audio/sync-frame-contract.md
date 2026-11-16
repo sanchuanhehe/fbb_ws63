@@ -989,3 +989,85 @@ r1的C断言完成，但旧before捕获未被引用而GC，32项证据FAIL；补
 本轮没有烧录/复位或新硬件结果，板仍5ce94fe0 G305/T301媒体RELEASE后的状态，E310
 仍接309。实际封装责任/RX标准身份/正常BN2协商及安装、PHY预算接入、校准时延、逐帧
 补零、安全恢复/普通SLE/发现/AUTO/高格式低时延/长测等M0～M5继续ACTIVE。
+
+## 标准SDU身份进入重组与正式序号（2026-11-17，接续37ef1823）
+
+本轮发现并复现一个**尚未在板端启用的分段组合路径**接口错误，不重命名历史无线
+缺口：原fixture将native PDU counter98/99直接传给低层framed入口，assembler除以2
+后把应用sequence置49；同一个已接受wire、PDU origin88、base98、BN2对应的逻辑SDU
+实际为5。`rx-identity-original-counter-20261117-r2`把正确序号5作为期望后，明/密×
+两角色四项全部FAIL，日志和源码保留。它不是旧板端BN1/零origin路径的故障证明。
+
+接入修正：
+
+```text
+已接受wire + 已验证PDU origin / group anchor + 实际base / PDU ordinal
+  → 原audio_iob_periodic_identify_at（同时输出sdus_per_group、pdus_per_sdu）
+  → audio_periodic_push_identified
+       检查同一身份的batch/逻辑SDU/分片算术、39bit边界、RX几何、投影协议目标
+       检查标准body里的SDU编号、segment、N/实际范围（复用原codec）
+       assembler_counter = identity.sdu × pdus_per_sdu + fragment
+  → 原audio_periodic_push_framed / 原固定池与deadline / poll
+  → 正式core应用回调sequence = low16(identity.sdu) → 原绝对数字sink
+```
+
+标准组内SDU编号、native PDU counter、逻辑SDU以及公开ticket不再在此路径混用。
+原assembler内部slot.group仍是逻辑SDU索引，不能据变量名把它解释成无线事件组。
+原生credit、SDU完成聚合、标准PCM内容、N/头/MIC/CRC及align4分工均未改。低层
+`push_framed`保留为历史/已规范化模型入口，counter明确是**逻辑组装轴**，不能直接
+传有独立origin的native counter。没有第二个重组池、发送入口、定时器或任务。
+
+`identity.sdus_per_group/pdus_per_sdu`来自已接受wire的现有measure，而非收到首包后
+拟合；新入口验证RX几何一致、sdu=group×count+组内编号、ordinal=组内编号×片数+
+fragment及PDU origin可为非负。标准头由唯一codec解码，非法/不匹配身份在读时钟、
+复制或回调前拒绝。带projection时必须与该身份的radio delivery tick/fine一致；
+这只是关联检查，不将条件投影升级为校准。NULL projection仍是LOCAL夹具时序，
+不能证明radio r1与任务due的物理映射。计时、r1准入/2ms cutoff、缓存/credit不改。
+
+这不是鉴权或正常建链的替代：调用者仍须证明BODY边界、已接受事务、父/child代次、
+安全epoch、原始group base和native ordinal，持有其不可变wire；重锚点只改变radio
+projection，逻辑身份持续。new stream才清理旧重组历史。当前wire PDU字段与业务
+fragment DATA的映射仍需实际模式核实，不得把新几何字段当作已证明的PHY/封装预算，
+也不把任意调用者传入的identity当安全凭据。普通板端仍BN1/FT1 opaque，未改为软件
+填头/拆头；正常BN2协商和Controller生成/剥头责任仍未闭合，本轮无设备操作。
+
+有效证据：
+
+- `rx-identity-models-20261117-r1`1059/1059、`rx-identity-pool1440-20261117-r1`
+  1060/1060，ASan+UBSan。六组新增边界覆盖4种非零/零PDU origin、聚合1..3、反序、
+  重复/缺片/超时、错身份/几何/头/投影及零副作用、30bit radio/16bit公开序号回绕、
+  39bit拒绝、接受后重锚点、r1前/恰好/之后、慢回调、STOP/新流旧事件。它们不扩大
+  native BN2或多SDU能力。完整SDU直提四个正式core/sink fixture现在确认序号5，
+  不再将98/2=49算成正确身份；其它旧低层模型/原始失败不重写。
+- 三组`rx-identity-{direct-sdu,pair-window,periodic-pair}-20261117-r1`共92/92场景、
+  96原厂PD、60本地SDU退休通知、24低层重组回调。新增实际C捕获base/origin/逻辑SDU/
+  回调sequence，确认98/88→5/5及100/88→6/6。新证据显式rx_identity_version=1，
+  当前执行必须携带该版本/完整字段，缺失、布尔伪整数及改回49/50均拒绝；旧报告仅
+  在显式历史默认范围按原语义复核。构造器未改，时钟/控制/传输/退休/MIC查询等仍
+  夹具，无AES/RXPD/modem、物理r1、真实标准空口或完整生命周期证明。
+- 1233工具测试；第一次全量1232有1 ERROR，原因是旧ABI解析器不识别命名struct。
+  支持合法tag语法后仍严格逐字段比对，新增几何字段使旧8fde50e6数学跨版本ABI审计
+  明确拒绝。单元测试的历史兼容声明只在独立fixture内恢复，不改生产/冻结头树，
+  不删除字段或降低比较。旧math cross-call须有单独版本安全bridge后才能复用，不能
+  因sizeof仍48B就把旧两字段的padding当成兼容语义；此项不是当前radio数学等价证明。
+- 四SDK`build-rx-identity-{secure320-node1,secure320-node2,timed1440-node1,
+  plain-restart-node1}-20261117-r1`通过，423组件源/222生产输入精确相同；新入口均
+  GC，不能写成板端已使用标准body。函数入口frame before/after一致：receive_identity
+  272/272/256/272B，identify_at144B，producer80/80/128/80B，completion224B。
+  新入口SDK object与QEMU实际FUNC均128B，QEMU原framed96B；顺序执行的identify144B
+  不机械叠加为同时驻留峰值。未来caller仍需完整调用链/IRQ/实板水位，非安全上界。
+- SRAM输入111251/111251/172320/106990B、可写111223/111223/172292/106962B不变。
+  DWARF前后SDK identity48B、RX身份sample264B、channel25976B、periodic_rx9912B；
+  QEMU1440池periodic_rx19512B，audio_result SDK1B/QEMU4B。身份字段占原padding但
+  声明契约已变化，组件调用者全部重编译；这些都不是整机/动态/Controller EM预算。
+  精确审计见rx-identity-link-review-20261117-r1、rx-identity-types-20261117-r1。
+
+原失败构建r1因默认ccache在只读home配置失败，r2改为显式/usr/bin/clang；它和四个
+序号FAIL、1232工具ERROR全部保留，不充作硬件失败。复现沿原test_host/SDK命令，
+新增host `periodic_standard_identity_[0-5]`；QEMU三case-set沿README固定原banks和
+输入依赖。无烧录/暂停/复位/RF，板仍5ce94fe0 G305/T301已RELEASE，E310仍接309。
+
+本项只闭合“已验证BODY软件边界下，标准身份→重组→正式序号”的接入错误。实际
+BODY责任/接收身份来源、正常BN2安装、PHY预算、校准周期交付/低时延、补零逐帧归因、
+恢复/安全/SLE/发现/AUTO/高格式/长测等M0～M5继续ACTIVE。历史298/300、UNKNOWN、
+UNCONFIRMED和原FAIL不据此改变。冻结索引及提交绑定见rx-identity-software-20261117-r1。

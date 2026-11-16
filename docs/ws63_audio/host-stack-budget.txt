@@ -2233,3 +2233,14 @@ completion224、原copy0/0/16/0入口不变；四SRAM输入111251/111251/172320/
 FUNC仍按各ELF核。新API/RV32 DWARF native_input16B，QEMU view12/request64B；SDK
 未链接类型不补猜。8KiB/7KiB工程门槛和全部旧栈失败保留，无新硬件水位/IRQ占用测量。
 证据direct-sdu-link-review-20261117-r2、direct-sdu-types-20261117-r1及software capsule。
+
+2026-11-17 标准SDU身份接入：SDK object的audio_periodic_push_identified128B，
+QEMU实际FUNC128B、原framed96B，identify_at144B为此前顺序计算，不能把所有函数
+机械相加。未来真实caller/IRQ水位尚未验证；当前四SDK新入口GC。现有活动入口
+receive_identity272/272/256/272B、identify_at144、producer80/80/128/80、completion
+224均与direct-SDU候选一致。SRAM输入111251/111251/172320/106990、可写111223/
+111223/172292/106962B不变；SDK identity48/sample264/channel25976/periodic_rx9912B
+前后相同。新几何字段占旧padding仍改变声明语义，旧数学cross-call ABI严格拒绝，
+不以sizeof相同宣称兼容。QEMU pool1440 periodic_rx19512B，SDK结果枚举1B/QEMU4B。
+精确证据rx-identity-link-review-20261117-r1、rx-identity-types-20261117-r1；非完整
+栈峰值、整机RAM或动态/EM界。本轮无实板水位/时延测量，无新池/任务/credit。

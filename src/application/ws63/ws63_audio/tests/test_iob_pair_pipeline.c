@@ -17,6 +17,9 @@ static unsigned app_received,app_consumed,app_sent,retirements;
 static unsigned use_window,direction_first;
 static uint64_t receipt_before,receipt_after,clock_origin;
 static audio_iob_pair_collect_window collection;
+static const audio_iob_wire accepted_wire={.instant=1000,.group_interval=80,.first_period_us=10000,.second_period_us=10000,
+    .first_sdu=320,.second_sdu=320,.first_pdu=160,.second_pdu=160,.first_new_packets=2,.second_new_packets=2,
+    .first_flush=1,.second_flush=1,.anchor_delay_us=8000,.reference_delay_us=6000};
 static uintptr_t core_lock(void *u) { (void)u;return osal_irq_lock(); }
 static void core_unlock(void *u,uintptr_t key) { (void)u;osal_irq_restore((unsigned)key); }
 static int core_isr(void *u) { (void)u;return (int)irq; }
@@ -45,13 +48,10 @@ static audio_result transmit_sdu(void *u,uint32_t g,uint32_t ticket,const uint8_
     if(use_window<2)assert(ws63_service_tx_prepare(&tx_sdus,&plan,&lease)==AUDIO_OK);
     audio_result result;
     if(use_window) {
-        const audio_iob_wire wire={.instant=1000,.group_interval=80,.first_period_us=10000,.second_period_us=10000,
-            .first_sdu=320,.second_sdu=320,.first_pdu=160,.second_pdu=160,.first_new_packets=2,.second_new_packets=2,
-            .first_flush=1,.second_flush=1,.anchor_delay_us=8000,.reference_delay_us=6000};
         const audio_radio_task_sample sample={.reference={.generation=11,.sequence=4,.remote_tick=1288,.local_tick=1288,
             .observed_us=989000,.interval_ticks=80},.remote={1288,0},.local_tick=1288,.before_us=989995,.after_us=989999};
         const audio_radio_task_limits limits={1000000,0,0,1};
-        const audio_iob_pair_collect_request request={.wire=&wire,.sample=&sample,.limits=&limits,.geometry=geometry,.group_origin=0,
+        const audio_iob_pair_collect_request request={.wire=&accepted_wire,.sample=&sample,.limits=&limits,.geometry=geometry,.group_origin=0,
             .first_pdu_origin=88,.group_counter=5,.received_before_us=receipt_before,.received_after_us=receipt_after,
             .now_us=clock_us,.generation=11,.setup_us=1000,.first=(uint8_t)direction_first};
         assert(audio_iob_collect_pair_at(&request,&collection)==AUDIO_OK && collection.first_pdu_counter==98 &&
@@ -77,12 +77,12 @@ static void receive_sdu(void *u,audio_stream_handle h,const uint8_t *p,const aud
 }
 static void app_rx(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_info *info)
 {
-    (void)u;assert(!depth && !irq && h.id==2 && info->length==320 && info->sequence==49 &&
+    (void)u;assert(!depth && !irq && h.id==2 && info->length==320 && info->sequence==(use_window==2?5:49) &&
         info->status==AUDIO_RX_VALID && !memcmp(p,pcm,320));++app_received;
 }
 static void app_sink(void *u,const uint8_t *p,uint16_t n,uint16_t seq,uint64_t due,int missing)
 {
-    (void)u;assert(!depth && !irq && !missing && n==320 && seq==49 && due<=clock_us &&
+    (void)u;assert(!depth && !irq && !missing && n==320 && seq==(use_window==2?5:49) && due<=clock_us &&
         !memcmp(p,pcm,320));++app_consumed;
 }
 static void app_tx(void *u,audio_stream_handle h,uint32_t ticket,audio_result result)
@@ -126,7 +126,13 @@ int main(int argc,char **argv)
         unsigned fragment=1u-reversed;uint16_t offset=u16(buffers[fragment]+4);
         /* Fixture transport hands over the still-owned constructed bytes.
          * Expected identity is one SDU/group, BN2, actual native base98. */
-        assert(audio_periodic_push_framed(&rx,receive.generation,98u+fragment,0,
+        if(use_window==2) {
+            audio_iob_periodic_identity identity;
+            assert(audio_iob_periodic_identify_at(&accepted_wire,direction_first,88,0,98,(uint8_t)fragment,&identity)==AUDIO_OK &&
+                identity.sdu==5 && identity.fragment==fragment && identity.counter==98u+fragment);
+            assert(audio_periodic_push_identified(&rx,receive.generation,&identity,
+                ws63_test_em+offset,163,clock_origin+10000,clock_origin+12000,NULL)==AUDIO_OK);
+        } else assert(audio_periodic_push_framed(&rx,receive.generation,98u+fragment,0,
             ws63_test_em+offset,163,clock_origin+10000,clock_origin+12000,NULL)==AUDIO_OK);
     }
     ws63_service_tx_completion done;

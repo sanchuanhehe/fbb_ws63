@@ -65,7 +65,8 @@ audio_result audio_iob_periodic_identify_at(const audio_iob_wire *w,unsigned fir
     }
     if(group<group_origin)return AUDIO_E_STALE;
     if(base>((UINT64_C(1)<<39)-1u)-(bn-1u))return AUDIO_E_DATA;
-    audio_iob_periodic_identity id={.counter=base+ordinal,.group=group,.ordinal=ordinal};
+    audio_iob_periodic_identity id={.counter=base+ordinal,.group=group,.ordinal=ordinal,
+        .sdus_per_group=b.sdus_per_group,.pdus_per_sdu=b.pdus_per_sdu};
     id.sdu_in_group=(uint8_t)(ordinal/b.pdus_per_sdu);id.fragment=(uint8_t)(ordinal%b.pdus_per_sdu);
     id.sdu=id.group*b.sdus_per_group+id.sdu_in_group;
     /* Only the low30 radio bits are used: unsigned32 wrap before that mask

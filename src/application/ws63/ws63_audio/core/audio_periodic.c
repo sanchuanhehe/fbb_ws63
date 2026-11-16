@@ -1,6 +1,7 @@
 #include "ws63_audio_periodic.h"
 #include "audio_receive_clock.h"
 #include "audio_iob_frame.h"
+#include "audio_iob_plan.h"
 #include <string.h>
 _Static_assert(AUDIO_PERIODIC_FRAGMENTS==AUDIO_IOB_PERIODIC_FRAGMENT_LIMIT,
     "standard body and existing assembler fragment ceilings differ");
@@ -338,6 +339,42 @@ audio_result audio_periodic_push_framed(audio_periodic_rx *r,uint32_t generation
      * Existing fixed-period assembly owns the only payload copy/duplicate
      * history/deadline. Never create a second reassembly pool here. */
     return push_timed(r,generation,counter,frame.data,frame.length,delivery,deadline,projection);
+}
+audio_result audio_periodic_push_identified(audio_periodic_rx *r,uint32_t generation,
+    const audio_iob_periodic_identity *id,const uint8_t *body,size_t size,
+    uint64_t delivery,uint64_t deadline,const audio_delivery_projection *projection)
+{
+    if(!r || !id)return AUDIO_E_ARGUMENT;
+    if(r->busy)return AUDIO_E_CONTEXT;
+    if(!r->initialized || !r->timed)return AUDIO_E_STATE;
+    if(generation!=r->stream.generation)return AUDIO_E_STALE;
+    uintptr_t p=(uintptr_t)id,owner=(uintptr_t)r;
+    if(sizeof(*id)>UINTPTR_MAX-p || sizeof(*r)>UINTPTR_MAX-owner ||
+       (p<owner+sizeof(*r) && owner<p+sizeof(*id)))return AUDIO_E_ARGUMENT;
+    if(!r->fragments || r->fragments>AUDIO_PERIODIC_FRAGMENTS ||
+       id->pdus_per_sdu!=r->fragments || !id->sdus_per_group ||
+       (unsigned)id->sdus_per_group*r->fragments>15u ||
+       id->fragment>=r->fragments || id->counter>=(UINT64_C(1)<<39) ||
+       id->sdu>=(UINT64_C(1)<<39) || id->group>=(UINT64_C(1)<<39) ||
+       id->sdu_in_group>=id->sdus_per_group || id->ordinal!=(unsigned)id->sdu_in_group*r->fragments+id->fragment ||
+       id->counter<id->ordinal || id->sdu<id->sdu_in_group ||
+       id->delivery.coarse>AUDIO_RADIO_MASK || id->delivery.fine_us>=125u)return AUDIO_E_DATA;
+    /* Validate the identity's own batch arithmetic before trusting its SDU
+     * axis. The accepted wire/parent/epoch and PDU origin are still supplied
+     * by the serialized backend, never learned from bytes or side logs. */
+    if(id->sdu!=id->group*id->sdus_per_group+id->sdu_in_group ||
+       id->counter-id->ordinal<id->group*id->sdus_per_group*r->fragments)
+        return AUDIO_E_DATA;
+    const uint64_t maximum=(UINT64_C(1)<<39)-1u;
+    if(id->sdu>(maximum-id->fragment)/r->fragments)return AUDIO_E_DATA;
+    if(projection && (projection->protocol_tick!=id->delivery.coarse ||
+       projection->protocol_fine_us!=id->delivery.fine_us))return AUDIO_E_DATA;
+    /* Native PDU counters include their independent origin. Assembly instead
+     * indexes the logical SDU and fragment. Dividing native counter directly
+     * would silently shift the public sequence, or split one SDU into slots. */
+    uint64_t assembled=id->sdu*r->fragments+id->fragment;
+    return audio_periodic_push_framed(r,generation,assembled,id->sdu_in_group,
+        body,size,delivery,deadline,projection);
 }
 audio_result audio_periodic_next_delivery(const audio_periodic_rx *r,uint64_t *out)
 {

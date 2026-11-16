@@ -55,6 +55,30 @@ class TxCompositionEvidence(unittest.TestCase):
             self.assertFalse(independent_review(bad,'secure'),key)
         bad=copy.deepcopy(row);bad['pair_values'][0]=False;self.assertFalse(independent_review(bad,'secure'))
 
+    def test_identified_receive_requires_logical_sdu_not_native_quotient(self):
+        row=self.pair();row.update(rx_identity_version=1,rx_identity=[98,88,5,5])
+        self.assertTrue(independent_review(row,'secure',rx_identity_required=True))
+        for field in ('rx_identity_version','rx_identity'):
+            bad=copy.deepcopy(row);del bad[field]
+            self.assertFalse(independent_review(bad,'secure',rx_identity_required=True),field)
+        for n in range(4):
+            for value in (False,row['rx_identity'][n]+1,49):
+                bad=copy.deepcopy(row);bad['rx_identity'][n]=value
+                self.assertFalse(independent_review(bad,'secure',rx_identity_required=True),(n,value))
+        for version in (0,True,2):
+            bad=copy.deepcopy(row);bad['rx_identity_version']=version
+            self.assertFalse(independent_review(bad,'secure',rx_identity_required=True))
+        legacy=self.pair();self.assertTrue(independent_review(legacy,'secure'))
+        self.assertFalse(independent_review(legacy,'secure',rx_identity_required=True))
+
+    def test_identified_receive_tracks_target_group_but_not_relabelled_packet(self):
+        row=self.pair();row.update(kind=50,pair_window=[100,500,2000,900,950,100,101,100,101,1000],
+            rx_identity_version=1,rx_identity=[100,88,6,6])
+        self.assertTrue(independent_review(row,'secure',rx_identity_required=True))
+        for identity in ([98,88,5,5],[100,88,5,6],[100,88,6,50],[],None):
+            bad=copy.deepcopy(row);bad['rx_identity']=identity
+            self.assertFalse(independent_review(bad,'secure',rx_identity_required=True))
+
     def test_pair_window_requires_frozen_receipt_target_and_actual_retirements(self):
         row=self.pair();row.update(kind=50,pair_window=[100,500,2000,900,950,100,101,100,101,1000])
         self.assertTrue(independent_review(row,'secure'))

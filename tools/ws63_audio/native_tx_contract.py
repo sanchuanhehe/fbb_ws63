@@ -95,7 +95,7 @@ def build(out, profile, commands,case_set='ownership'):
     flags += ['-I'+str(source/d) for d in ('include','core','platform','tests/native_stubs')]
     objects = []
     for src in ('platform/ws63_native_tx.c','platform/ws63_service_tx.c','platform/ws63_service_sdu.c', 'core/audio_iob_frame.c','core/audio_periodic.c',
-                'core/audio_distribution.c','core/audio_receive_clock.c','tests/test_native_tx_contract_rv32.c'):
+                'core/audio_iob_plan.c','core/audio_distribution.c','core/audio_receive_clock.c','tests/test_native_tx_contract_rv32.c'):
         obj = base/(Path(src).stem+'.o');objects.append(obj)
         run([TOOL/'riscv32-linux-musl-gcc',*flags,'-c',source/src,'-o',obj])
     elf = base/'contract.elf'
@@ -179,6 +179,8 @@ def run_case(elf, symbols, qemu, kind, arg, out, RSP, memory_access):
                     row['encoded_body']=g.read(symbols['periodic_body'],row['body_length']).to_bytes(row['body_length'],'little').hex()
                 if (kind,arg) in PAIR_CASES+PAIR_WINDOW_CASES+DIRECT_CASES:
                     row['retirement_join_version']=1
+                    row['rx_identity_version']=1
+                    row['rx_identity']=[g.read(symbols['ws63_contract_rx_identity']+i*8,8) for i in range(4)]
                     row['sdu_completed']=[g.read(symbols['ws63_contract_sdu_completed']+i*4) for i in range(3)]
                     row['sed168']=g.read(0x49010000+3420+196+168,2)
                     row['pair_values']=[g.read(symbols['ws63_contract_pair_values']+i*4) for i in range(8)]
@@ -250,6 +252,12 @@ def pair_review(row,profile):
     result={43:-1,46:-8,49:-2,52:-8,53:-8,56:-4,57:-8}.get(kind,0)&0xffffffff
     values=row.get('pair_values')
     if not isinstance(values,list) or any(type(v) is not int for v in values) or values!=[result,int(kind in (42,47,50,54)),accepted,programmed,accepted,2,0,0]:return False
+    identity_version=row.get('rx_identity_version',0)
+    if type(identity_version) is not int or identity_version not in (0,1):return False
+    if identity_version:
+        expected_identity=[100,88,6,6] if kind==50 else [98,88,5,5] if kind in (42,47,54) else [0,0,0,0]
+        identity=row.get('rx_identity')
+        if not isinstance(identity,list) or any(type(v) is not int for v in identity) or identity!=expected_identity:return False
     version=row.get('retirement_join_version',0)
     if type(version) is not int or version not in (0,1):return False
     if version:
@@ -315,7 +323,9 @@ def direct_review(row,profile):
     return isinstance(window,list) and all(type(v) is int for v in window) and window==expected
 
 
-def independent_review(row, profile):
+def independent_review(row, profile, *, rx_identity_required=False):
+    if rx_identity_required and ((row.get('kind'),row.get('arg')) not in PAIR_CASES+PAIR_WINDOW_CASES+DIRECT_CASES or
+            type(row.get('rx_identity_version')) is not int or row['rx_identity_version']!=1):return False
     if profile not in PROFILES:return False
     version=row.get('native_input_contract_version',1)
     if type(version)!=int or version not in (1,2,3):return False
@@ -418,6 +428,7 @@ def main():
         case_set=a.case_set,prefix_marker_version=int(a.case_set=='prefix-marker'),
         pair_window_contract_version=int(a.case_set=='pair-window'),
         retirement_join_version=int(a.case_set in ('periodic-pair','pair-window','direct-sdu')),
+        rx_identity_version=int(a.case_set in ('periodic-pair','pair-window','direct-sdu')),
         direct_contract_version=int(a.case_set=='direct-sdu'),
         input_contract='complete business SDU; codec views/native prefix copy; not a board mode' if a.case_set=='direct-sdu' else 'explicit periodic adaptation BODY test input' if a.case_set in ('periodic-body','periodic-pair','pair-window') else 'opaque native input',
         profiles={n:dict(mic_bytes=0 if n.startswith('plain') else 4,alignment=1 if n.endswith('-unaligned-probe') else 4,
@@ -433,7 +444,8 @@ def main():
             elf,symbols=build(out,profile,commands,a.case_set)
             for kind,arg in cases:
                 row=run_case(elf,symbols,qemu,kind,arg,out/profile,RSP,memory_access)
-                row.update(profile=profile,independent_pass=independent_review(row,profile));rows.append(row)
+                row.update(profile=profile,independent_pass=independent_review(row,profile,
+                    rx_identity_required=a.case_set in ('periodic-pair','pair-window','direct-sdu')));rows.append(row)
                 print(profile,kind,arg,row['passed'],row['independent_pass'],flush=True)
     except Exception as error:
         (out/'failure.json').write_text(json.dumps(dict(error=repr(error)),indent=2)+'\n');raise

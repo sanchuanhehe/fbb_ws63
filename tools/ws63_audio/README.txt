@@ -6623,3 +6623,21 @@ Normal board backend remains opaque/single-PDU with original credit count;
 future activation requires verified framing/RX ownership, actual normal radio
 admission and derived whole-SDU credits. See sync-frame-contract.md for scope,
 source identities, failures, stack/memory and reproduction commands.
+
+Standard SDU identity at the existing assembler (software evidence only)
+----------------------------------------------------------------------
+Host: test_host.py NEW --sanitize [--pool-1440] --temporary-build; six
+periodic_standard_identity_[0-5] cases plus four direct-SDU core/sink cases.
+QEMU: native_tx_contract.py NEW --qemu LOCAL --probe-dir LOCAL_SCRIPTS
+  --case-set direct-sdu --profiles plain secure
+Repeat with pair-window and periodic-pair for the retained contrasts. Same
+existing tool/dependencies, no flash/reset/USB/RF. Version1 rx_identity records
+native base/PDU origin/logical SDU/callback sequence:98/88/5/5,100/88/6/6.
+Current runs require full typed fields (no fallback); independent_review with
+rx_identity_required=True rechecks them. Default False is historical scope only.
+No new wire mode, header-owner, cipher or hardware counter/timing proof.
+New identity geometry changes selected internal declarations despite fitting
+old padding: audit_radio_math.py MUST reject cross-calling its8fde50e6 reference
+until a separately verified version bridge exists. Named struct tags parse,
+member/prototype/result/macro checks remain exact; tests restore a historical
+header only inside an explicit fixture, never in source trees. No device action.

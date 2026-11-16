@@ -3,12 +3,24 @@ from audit_radio_math import linked_math,linked_periodic_math,selected_abi,abi_s
 
 
 class RadioMathAudit(unittest.TestCase):
-    def test_selected_abi_is_exact_with_independent_header_families(self):
+    def test_selected_abi_rejects_current_identity_extension_and_checks_frozen_family(self):
         import subprocess
+        import re
         from pathlib import Path
         names=subprocess.check_output(['git','ls-tree','-r','--name-only',REFERENCE,'--',COMPONENT+'/include',COMPONENT+'/core'],cwd=ROOT,text=True).splitlines()
         original={n:subprocess.check_output(['git','show',REFERENCE+':'+n],cwd=ROOT,text=True) for n in names if n.endswith('.h')}
         current={str(p.relative_to(ROOT)):p.read_text() for folder in ('include','core') for p in (ROOT/COMPONENT/folder).glob('*.h')}
+        # New identity geometry is NOT reference-compatible merely because it
+        # may fit old padding. Production cross-calls must still fail closed.
+        with self.assertRaisesRegex(ValueError,'math ABI changed.*audio_iob_periodic_identity'):
+            selected_abi(original,current)
+        # The rest exercises the historical ABI oracle on an explicit TEST
+        # fixture, not a rewritten source tree or a current equivalence claim.
+        key=COMPONENT+'/core/audio_iob_plan.h'
+        declaration=r'typedef\s+struct(?:\s+\w+)?\s*\{[^{}]*\}\s*audio_iob_periodic_identity\s*;'
+        old=re.findall(declaration,original[key],re.S);self.assertEqual(len(old),1)
+        current=dict(current);current[key],count=re.subn(declaration,lambda _:old[0],current[key],flags=re.S)
+        self.assertEqual(count,1)
         contract=selected_abi(original,current)
         generated=abi_source(contract)
         self.assertEqual(generated.count('offsetof('),90)
@@ -28,6 +40,20 @@ class RadioMathAudit(unittest.TestCase):
             with self.assertRaises(ValueError):selected_abi(original,bad)
         bad=dict(current);bad[public]+='\ntypedef struct { uint32_t coarse; uint16_t fine_us; } audio_radio_instant;\n'
         with self.assertRaises(ValueError):selected_abi(original,bad)
+
+    def test_named_struct_tag_does_not_hide_selected_member_changes(self):
+        import subprocess
+        names=subprocess.check_output(['git','ls-tree','-r','--name-only',REFERENCE,'--',COMPONENT+'/include',COMPONENT+'/core'],cwd=ROOT,text=True).splitlines()
+        original={n:subprocess.check_output(['git','show',REFERENCE+':'+n],cwd=ROOT,text=True) for n in names if n.endswith('.h')}
+        key=COMPONENT+'/core/audio_iob_plan.h';named=dict(original)
+        named[key]=named[key].replace('typedef struct {\n    uint64_t counter,sdu,group;',
+            'typedef struct audio_iob_periodic_identity {\n    uint64_t counter,sdu,group;')
+        self.assertNotEqual(named[key],original[key])
+        self.assertEqual(selected_abi(original,original),selected_abi(original,named))
+        named[key]=named[key].replace('uint8_t ordinal,sdu_in_group,fragment;',
+            'uint8_t ordinal,sdu_in_group,fragment,sdus_per_group,pdus_per_sdu;')
+        with self.assertRaisesRegex(ValueError,'math ABI changed.*audio_iob_periodic_identity'):
+            selected_abi(original,named)
 
     @staticmethod
     def assembly():return '''00000100 <audio_radio_unproject>:
