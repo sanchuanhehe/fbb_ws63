@@ -227,6 +227,7 @@ def main():
                       'pcm_wake_budget_audit':m.get('pcm_wake_budget_audit',False),
                       'pcm_service_timing_policy':m.get('pcm_service_timing_policy'),
                       'pcm_tx_frontier_version':m.get('pcm_tx_frontier_version',0),
+                      'pcm_tx_native_frontier_version':m.get('pcm_tx_native_frontier_version',0),
                       'parent_auth_after_pcm_experiment':m.get('parent_auth_after_pcm_experiment',False),
                       'pcm_secure_experiment':m.get('pcm_secure_experiment',False),
                       'pcm_crypto_identity_cache_version':m.get('pcm_crypto_identity_cache_version',0),

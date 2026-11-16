@@ -4861,3 +4861,10 @@ native区间跨窗，179省略+首代未记录仍UNKNOWN，不把全部393 expir
 见native-tx-copy.md。下一既有native接受区间拆IRQ前等待/内部复核/复制，再按证据
 优化，并接业务预算；full geometry/AUTO/安全恢复/高目标/M0～M5继续，不扩大窗口。
 当前G305/T301正常RELEASE、无活动实验，避免重复执行已完成的两轮。
+
+2026-11-16 ab67109e接续：native接受链最近调用纯标量观测已在默认OFF隔离候选实现，
+仅MEDIA显式启用；三原时钟复用，额外锁前/锁内/恢复前3读，不改窗口/PCM/cache/
+r1/credit。exact owner/source/ticket读取到原四拒绝槽，新open隔离、serial耗尽不
+干预业务。790/791双池ASan+UBSan、1177工具、4SDK通过，关闭诊断的MEDIA/320B
+bin/sign不变。先冻结提交，再固定两角色各一次；不预判IRQ/复制根因，省略和未
+命中如实保留。详native-tx-copy.md；全参数/AUTO/安全恢复/高目标及M0～M5 ACTIVE。

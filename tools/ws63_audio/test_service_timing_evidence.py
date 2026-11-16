@@ -684,4 +684,63 @@ class TxFrontier(unittest.TestCase):
             q=json.loads(out.getvalue());self.assertEqual(code,0);self.assertTrue(q['observation_pass'])
             self.assertIn('input_sha256',q)
 
+
+class NativeTxFrontier(unittest.TestCase):
+    @staticmethod
+    def fixture(kind='irq'):
+        raw=TxFrontier.fixture()+b'[AUDIOCTRL] SERVICE_CHANNEL_READY generation=7 epoch=5 role=0 handle=1 associated=3\n'
+        for i in range(4):
+            n=dict(version=1,slot=i,generation=7,source_generation=19,ticket=100+i,read=0,
+                native_generation=7,native_source=19,native_ticket=100+i,handle=1,serial=i,
+                valid=1,flags=1,result=-8,enter_us=0,locked_us=0,eligible_us=0,copied_us=0,published_us=0,unlock_us=0,irq=0)
+            if i==0:
+                n.update(read=-4,native_generation=0,native_source=0,native_ticket=0,handle=0,serial=0,valid=0,flags=0,result=0)
+            elif i==1:
+                n.update(enter_us=2001,locked_us=2150,eligible_us=2160,unlock_us=2190)
+                if kind=='entry':n.update(enter_us=2150,locked_us=2160,eligible_us=2170)
+                if kind=='guard':n.update(locked_us=2010,eligible_us=2150)
+                if kind=='copy':n.update(locked_us=2010,eligible_us=2020,copied_us=2150,flags=3)
+                if kind=='publish':n.update(locked_us=2010,eligible_us=2020,copied_us=2030,published_us=2150,flags=7)
+            elif i==2:n.update(enter_us=3201,locked_us=3202,eligible_us=3203,unlock_us=3205)
+            else:n.update(enter_us=4001,locked_us=4002,eligible_us=4003,unlock_us=4040)
+            raw+=('[AUDIOPCM] SERVICE_REJECT_NATIVE '+' '.join(f'{k}={v}' for k,v in n.items())+'\n').encode()
+        return raw
+
+    def test_splits_actual_irq_guard_copy_publication_brackets(self):
+        from service_timing_evidence import tx_frontier_observation
+        expected={'entry':'WINDOW_PASSED_BY_ENTRY_OBSERVATION','irq':'WINDOW_PASSED_BY_LOCK_OBSERVATION','guard':'GUARD_INTERVAL_CROSSED_WINDOW',
+            'copy':'OWNED_COPY_INTERVAL_CROSSED_WINDOW','publish':'PUBLICATION_INTERVAL_CROSSED_WINDOW'}
+        for kind,cause in expected.items():
+            q=tx_frontier_observation(self.fixture(kind),7,19,native=True);self.assertTrue(q['observation_pass'],q)
+            self.assertEqual(q['samples'][0]['native_classification'],'NOT_SUBMITTED')
+            self.assertEqual(q['samples'][1]['native_classification'],cause)
+            self.assertEqual(q['samples'][2]['native_classification'],'WINDOW_PASSED_BEFORE_NATIVE')
+            self.assertEqual(q['samples'][3]['native_classification'],'NATIVE_TIMEOUT_ORIGIN_UNKNOWN')
+            self.assertEqual(q['samples'][1]['caller_to_entry_wall_us'],150 if kind=='entry' else 1)
+            self.assertFalse(q['all_rejections_recorded']);self.assertFalse(q['full_acceptance'])
+
+    def test_exact_owner_clock_reached_bits_result_and_serial_required(self):
+        from service_timing_evidence import tx_frontier_observation
+        raw=self.fixture()
+        for before,after in ((b'native_ticket=101',b'native_ticket=999'),(b'native_source=19',b'native_source=20'),
+            (b'read=0 native_generation',b'read=-7 native_generation'),(b'locked_us=2150',b'locked_us=1900'),
+            (b'unlock_us=2190',b'unlock_us=2300'),(b'serial=2',b'serial=1'),(b'valid=1',b'valid=0'),
+            (b'flags=1 result=-8',b'flags=9 result=-8'),(b'eligible_us=2160',b'eligible_us=0'),
+            (b'copied_us=0 published_us',b'copied_us=2165 published_us'),(b'handle=1 associated',b'handle=2 associated'),
+            (b'flags=0 result=0',b'flags=1 result=0')):
+            with self.subTest(before=before):self.assertFalse(tx_frontier_observation(raw.replace(before,after),7,19,native=True)['observation_pass'])
+        self.assertFalse(tx_frontier_observation(TxFrontier.fixture(),7,19,native=True)['observation_pass'])
+        with self.assertRaises(ValueError):tx_frontier_observation(raw,7,19,native=1)
+
+    def test_legacy_result_is_identical_when_native_observation_not_requested(self):
+        from service_timing_evidence import tx_frontier_observation
+        self.assertEqual(tx_frontier_observation(self.fixture(),7,19),tx_frontier_observation(TxFrontier.fixture(),7,19))
+
+    def test_build_flag_cannot_enable_on_ordinary_profiles(self):
+        import subprocess,sys
+        p=subprocess.run([sys.executable,str(Path(__file__).with_name('build_audio.py')),
+            'native-frontier-refused-fixture','--pcm-tx-native-frontier'],capture_output=True,text=True)
+        self.assertEqual(p.returncode,2);self.assertIn('requires isolated --iob-media-update',p.stderr)
+
+
 if __name__=='__main__':unittest.main()

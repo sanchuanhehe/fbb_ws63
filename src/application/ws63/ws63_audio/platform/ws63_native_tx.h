@@ -167,6 +167,22 @@ typedef struct {
  * caller's window. Errors leave FREE and no ticket/order/credit debt. */
 audio_result ws63_native_tx_submit_window(uint16_t,uint32_t,uint32_t,const uint8_t *,uint16_t,
     uint32_t,uint64_t generated_us,uint64_t deadline_us,const ws63_native_tx_window *);
+/* Diagnostic scalar copy only, never a resource/credit/acceptance receipt.
+ * enter precedes IRQ exclusion; locked is inside it. eligible/copied/published
+ * reuse the EXISTING acceptance clocks (including checks, not pure memcpy).
+ * flags1/2/4 name reached clocks;8 is successful publication, NOT air success.
+ * Only the last owning-task call is retained. Read immediately after submit;
+ * a later call/reused ticket replaces it. No Controller/caller pointers. */
+typedef struct {
+    uint32_t generation,source_generation,ticket,serial;
+    uint64_t enter_us,locked_us,eligible_us,copied_us,published_us,unlock_us;
+    audio_result result;
+    uint16_t handle;
+    uint8_t flags,valid;
+} ws63_native_tx_attempt;
+#ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
+audio_result ws63_native_tx_attempt_read(uint16_t,uint32_t,uint32_t,uint32_t,ws63_native_tx_attempt *);
+#endif
 typedef struct { uint64_t counter,producer_us;uint32_t group_ticks; } ws63_native_tx_group_reference;
 /* Task-owned read-only actual native group, never an incrementing allocator.
  * It may advance before submission; target enforcement handles that race. */

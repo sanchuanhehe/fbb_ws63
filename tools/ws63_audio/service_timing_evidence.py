@@ -877,10 +877,11 @@ def delivery_distribution_observation(data,parent,generation):
         physical_bound_verified=False,full_acceptance=False)
 
 
-def tx_frontier_observation(data,parent,generation):
+def tx_frontier_observation(data,parent,generation,*,native=False):
     """Four existing rejected tickets only; never all TX, copy CPU or RF loss."""
     if any(type(v) is not int or not 0<v<2**32 for v in (parent,generation)):
         raise ValueError('explicit parent and source generation required')
+    if type(native) is not bool:raise ValueError('explicit native observation flag required')
     scope_fields='version generation source_generation rejected samples omitted capacity irq'.split()
     base_fields=('slot generation source_generation ticket stage flags result raw_result current group_ticks '
                  'observed_us finished_us generated_us deadline_us target after_us through_us irq').split()
@@ -897,7 +898,7 @@ def tx_frontier_observation(data,parent,generation):
                 raise ValueError('wrong/duplicate '+tag+' fields')
             q={k:int(v) for k,v in pairs}
             if any(not -(2**31)<=v<2**64 for v in q.values()):raise ValueError('out of range '+tag)
-            if any(v<0 for k,v in q.items() if k not in ('result','raw_result')):raise ValueError('negative unsigned '+tag)
+            if any(v<0 for k,v in q.items() if k not in ('result','raw_result','read')):raise ValueError('negative unsigned '+tag)
             out.append(q)
         return out
     try:
@@ -933,6 +934,52 @@ def tx_frontier_observation(data,parent,generation):
             joined.append(dict(rejection=a,frontier=e,classification=c,
                 selection_wall_us=e['selected_us']-a['observed_us'] if a['stage']>=2 else None,
                 native_interval_wall_us=a['finished_us']-e['selected_us'] if a['stage']==3 else None))
+        if native:
+            native_fields=('version slot generation source_generation ticket read native_generation native_source native_ticket '
+                'handle serial valid flags result enter_us locked_us eligible_us copied_us published_us unlock_us irq').split()
+            actual=rows('SERVICE_REJECT_NATIVE',native_fields)
+            ready=re.findall(rb'^\[AUDIOCTRL\] SERVICE_CHANNEL_READY generation=(\d+) epoch=\d+ role=[01] handle=(\d+) ',data,re.M)
+            if len(ready)!=1 or int(ready[0][0])!=parent or int(ready[0][1])>=65535:
+                raise ValueError('unique matching native READY required')
+            if len(actual)!=len(joined):raise ValueError('missing/repeated native attempts')
+            serial=0
+            for sample,n in zip(joined,actual):
+                a,e=sample['rejection'],sample['frontier']
+                if any(n[k]!=a[k] for k in ('slot','generation','source_generation','ticket')) or n['version']!=1 or n['irq']:
+                    raise ValueError('native attempt caller identity mismatch')
+                fields=['native_generation','native_source','native_ticket','handle','serial','valid','flags','result',
+                    'enter_us','locked_us','eligible_us','copied_us','published_us','unlock_us']
+                sample['native']=n
+                if a['stage']!=3:
+                    if n['read']>=0 or any(n[k] for k in fields):raise ValueError('native attempt invented before publish stage')
+                    sample['native_classification']='NOT_SUBMITTED';continue
+                if n['read'] or n['valid']!=1 or not serial<n['serial']<2**32 or n['handle']!=int(ready[0][1]) or \
+                   n['native_generation']!=parent or n['native_source']!=generation or n['native_ticket']!=a['ticket'] or n['result']!=a['raw_result']:
+                    raise ValueError('native exact owner/ticket/result mismatch')
+                serial=n['serial']
+                if n['flags'] not in (0,1,3,7) or not e['selected_us']<=n['enter_us']<=n['locked_us']<=n['unlock_us']<=a['finished_us']:
+                    raise ValueError('invalid native IRQ bracket/flags')
+                previous=n['locked_us']
+                for bit,key in ((1,'eligible_us'),(2,'copied_us'),(4,'published_us')):
+                    if n['flags']&bit:
+                        if not previous<=n[key]<=n['unlock_us']:raise ValueError('invalid native reached clock')
+                        previous=n[key]
+                    elif n[key]:raise ValueError('unreached native clock present')
+                c='OTHER_NATIVE_REJECTION'
+                if n['result']==-8:
+                    points=[n[k] for k in ('eligible_us','copied_us','published_us') if n[k]]
+                    if any(t>=a['deadline_us'] for t in points):c='SDU_DEADLINE_REACHED_AT_ACCEPTANCE_CHECK'
+                    elif e['selected_us']>a['through_us']:c='WINDOW_PASSED_BEFORE_NATIVE'
+                    elif n['enter_us']>a['through_us']:c='WINDOW_PASSED_BY_ENTRY_OBSERVATION'
+                    elif n['locked_us']>a['through_us']:c='WINDOW_PASSED_BY_LOCK_OBSERVATION'
+                    elif n['eligible_us']>a['through_us']:c='GUARD_INTERVAL_CROSSED_WINDOW'
+                    elif n['copied_us']>a['through_us']:c='OWNED_COPY_INTERVAL_CROSSED_WINDOW'
+                    elif n['published_us']>a['through_us']:c='PUBLICATION_INTERVAL_CROSSED_WINDOW'
+                    else:c='NATIVE_TIMEOUT_ORIGIN_UNKNOWN'
+                sample.update(native_classification=c,caller_to_entry_wall_us=n['enter_us']-e['selected_us'],
+                    entry_to_locked_wall_us=n['locked_us']-n['enter_us'],locked_to_eligible_wall_us=n['eligible_us']-n['locked_us'] if n['flags']&1 else None,
+                    owned_copy_interval_us=n['copied_us']-n['eligible_us'] if n['flags']&2 else None,
+                    publication_interval_us=n['published_us']-n['copied_us'] if n['flags']&4 else None)
     except (ValueError,UnicodeError,KeyError) as error:errors.append(str(error))
     return dict(scope='bounded rejected tickets, local task wall intervals; no pure copy/CPU, calibrated clock, air-loss or quality proof',
         observation_pass=not errors,scope_record=scope,samples=joined,errors=errors,
@@ -947,12 +994,14 @@ def main(argv=None):
     parser.add_argument("--parent",type=int,required=True)
     parser.add_argument("--generation",type=int)
     parser.add_argument("--period-us",type=int,choices=(10000,20000),default=10000)
+    parser.add_argument("--native",action="store_true",help="tx-frontier only: require exact native task/IRQ bracket records")
     parser.add_argument("--late-complete",action="store_true",help="explicit v2 cause/v3 receive policy; not quality acceptance")
     args=parser.parse_args(argv)
+    if args.native and args.mode!="tx-frontier":parser.error("--native requires tx-frontier")
     if args.mode in ("receive-budget","runtime-time","delivery-distribution","tx-frontier") and args.generation is None:parser.error("--generation required for time observations")
     try:
         raw=args.uart.read_bytes()
-        if args.mode=="tx-frontier":result=tx_frontier_observation(raw,args.parent,args.generation)
+        if args.mode=="tx-frontier":result=tx_frontier_observation(raw,args.parent,args.generation,native=args.native)
         elif args.mode=="receive-budget":result=receive_budget_observation(raw,args.parent,args.generation,args.period_us,args.late_complete)
         elif args.mode=="runtime-time":result=runtime_time_observation(raw,args.parent,args.generation)
         elif args.mode=="receive-admission":result=receive_admission_observation(raw,args.parent)

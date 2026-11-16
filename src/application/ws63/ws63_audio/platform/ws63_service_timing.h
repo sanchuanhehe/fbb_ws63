@@ -41,6 +41,10 @@ typedef struct {
     uint32_t ticket,source_generation,group_ticks;
     audio_result result,raw_result; /* acquisition result and published class distinct */
     uint8_t stage,flags; /*1 actual group,2 actual clock,4 successful immutable choice */
+#ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
+    audio_result native_read;
+    ws63_native_tx_attempt native;
+#endif
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
     ws63_service_controller_clock controller;
 #endif

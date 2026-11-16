@@ -247,3 +247,34 @@ class CollectionPhase(unittest.TestCase):
             (b'source_generation=19 ticket=1',b'source_generation=7 ticket=1'),
             (b'new_packets=1 used=1',b'new_packets=2 used=1'),(b'bound_verified=0',b'bound_verified=1')):
             self.assertFalse(check(data.replace(old,new,1),7,19,2,0,wire,1440)['evidence_integrity_pass'],old)
+
+class NativeAttemptLink(unittest.TestCase):
+    @staticmethod
+    def fixture():
+        edges={'ws63_tx_submit_owned':['ws63_tx_attempt_clock','__wrap_osal_irq_lock','ws63_tx_attempt_clock','ws63_tx_attempt_start','ws63_tx_attempt_finish'],
+            'ws63_tx_attempt_clock':['uapi_tcxo_get_us'],'ws63_tx_attempt_finish':['uapi_tcxo_get_us'],
+            'ws63_tx_attempt_start':[],'ws63_service_timing_submit':['ws63_native_tx_attempt_read'],
+            'service_rejection_point':['service_native_rejection_point']}
+        result=''
+        for i,(name,targets) in enumerate(edges.items()):
+            address=0x1000+0x100*i;result+=f'{address:08x} <{name}>:\n'
+            for j,target in enumerate(targets):result+=f' {address+j*4:x}: 123456ef jal ra,9000 <{target}>\n'
+            result+='\n'
+        return result
+
+    def test_native_calls_bracket_irq_and_preserve_explicit_extra_clocks(self):
+        from tx_acceptance_evidence import linked_native_frontier
+        q=linked_native_frontier(self.fixture());self.assertTrue(all(q['checks'].values()));self.assertFalse(q['hardware_execution'])
+        self.assertEqual(q['clock_sites'],[0x1000,0x1008]);self.assertFalse(q['full_acceptance'])
+
+    def test_data_decoy_wrong_order_missing_and_duplicate_fail(self):
+        from tx_acceptance_evidence import linked_native_frontier
+        raw=self.fixture()
+        bad=[raw.replace('jal ra,9000 <ws63_tx_attempt_clock>','.word 9000 <ws63_tx_attempt_clock>',1),
+            raw.replace('<ws63_tx_attempt_finish>','<unrelated_finish>',1),
+            raw.replace('jal ra,9000 <uapi_tcxo_get_us>','jal ra,9000 <another_clock>'),
+            raw.replace('jal ra,9000 <ws63_native_tx_attempt_read>','jal ra,9000 <guessed_stats>'),
+            raw.replace('jal ra,9000 <__wrap_osal_irq_lock>','jal ra,9000 <no_lock>'),
+            raw+'00009000 <ws63_tx_attempt_start>:\n 9000: 00008067 ret\n']
+        for value in bad:
+            with self.assertRaises(ValueError):linked_native_frontier(value)

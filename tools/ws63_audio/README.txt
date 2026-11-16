@@ -6256,3 +6256,32 @@ before native, native interval crossing window and unknown timeout; intervals
 include preemption/waits/checks and are NOT pure copy/CPU or calibrated timing.
 It neither changes old capture results nor proves RF loss, TX ACK, application
 delivery/consumption, AUTO or PCM quality. See native-tx-copy.md for evidence.
+
+Native TX attempt bracket (isolated diagnostic, default OFF)
+-----------------------------------------------------------
+Add --pcm-tx-native-frontier to the existing explicit --iob-media-update
+profile only. The normal send entry, PCM/window/credit/retirement rules stay.
+No new task/PCM pool; one latest scalar native attempt is read by exact owner/
+parent/source/ticket and copied into the existing first-four rejection ledger.
+Three extra clocks perturb timing; neither zero overhead nor optimization is
+claimed. Existing source buffers never become a diagnostic loan. Flags denote
+reached acceptance clocks; tentative publication is not accepted or RF ACK.
+
+Read-only saved single-boot observation, requiring Python3:
+ python3 tools/ws63_audio/service_timing_evidence.py tx-frontier SELECTED_UART \
+   --parent P --generation S --native
+
+Outputs JSON/SHA; never flashes/resets/modifies inputs. Requires exact READY/
+caller/native identities, serial, return and monotonic reached clock brackets.
+Missing/alias/old fields or clocks fail; omitted samples remain incomplete.
+Without --native the old v1 result remains identical. unlock_us is a timestamp
+BEFORE restoring IRQ, not the restore instant. Entry/locked clocks bracket
+operations with clock/prologue uncertainty, not a measured IRQ duration. Copy
+interval includes checks/slot selection. See native-tx-copy.md for all points.
+
+build_audio.py verifies typed pcm_tx_native_frontier_version, compiled record,
+original three-clock acceptance audit and separate linked_native_frontier
+witness. Tests reuse the existing native owner fixture, explicitly not ROM/RF.
+Builder builds only; original serial_flash/control_campaign device effects and
+strict authorized retirement gates are unchanged. Do not infer full AUTO,
+PCM quality, calibrated E2E or M0-M5 from this diagnostic.

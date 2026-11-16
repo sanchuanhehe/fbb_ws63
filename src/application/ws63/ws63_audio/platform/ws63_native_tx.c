@@ -84,12 +84,19 @@ static struct {
     long owner;
     slot slots[WS63_TX_CREDITS];
     ws63_native_tx_stats stats;
+#ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
+    uint32_t attempt_serial;
+    ws63_native_tx_attempt attempt;
+#endif
 } path;
 static uint32_t drain_serial;
 #ifdef WS63_AUDIO_NATIVE_TEST
 /* Counter-wrap model injection; absent from every device build. */
 void ws63_native_tx_test_submitted_count(uint32_t value) { path.stats.submitted=value; }
 void ws63_native_tx_test_drain_sequence(uint32_t value) { drain_serial=value; }
+#ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
+void ws63_native_tx_test_attempt_serial(uint32_t value) { path.attempt_serial=value; }
+#endif
 #endif
 static uint16_t u16(const volatile uint8_t *p) { return (uint16_t)(p[0]|((uint16_t)p[1]<<8)); }
 static uint32_t u32(const uint8_t *p) { return u16(p)|((uint32_t)u16(p+2)<<16); }
@@ -434,11 +441,55 @@ static __attribute__((noinline)) void ws63_tx_publish_queued(slot *s)
     s->state=QUEUED;
     __asm__ volatile ("" ::: "memory");
 }
+#ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
+/* Three additional clocks in the isolated diagnostic only. Keep them explicit
+ * for linked-call auditing; the three original acceptance clocks are reused.
+ * Only start/finish mutate the scalar trace, with IRQ excluded and owner checked.
+ * Native ISR never reads/writes it and no references escape to Controller. */
+static __attribute__((noinline)) uint64_t ws63_tx_attempt_clock(void)
+{ return uapi_tcxo_get_us(); }
+static __attribute__((noinline)) uint32_t ws63_tx_attempt_start(uint16_t h,uint32_t g,uint32_t source,uint32_t ticket,uint64_t enter,uint64_t locked)
+{
+    if(path.attempt_serial==UINT32_MAX){path.attempt.valid=0;return 0;} /* no wrap/protocol effect */
+    uint32_t serial=++path.attempt_serial;
+    path.attempt=(ws63_native_tx_attempt){.generation=g,.source_generation=source,.ticket=ticket,
+        .serial=serial,.enter_us=enter,.locked_us=locked,.handle=h};return serial;
+}
+static __attribute__((noinline)) void ws63_tx_attempt_finish(uint32_t serial,audio_result result)
+{
+    if(!serial || path.attempt.serial!=serial)return;
+    path.attempt.unlock_us=uapi_tcxo_get_us();path.attempt.result=result;
+    if(result==AUDIO_OK)path.attempt.flags|=8u;
+    path.attempt.valid=1;
+}
+audio_result ws63_native_tx_attempt_read(uint16_t h,uint32_t g,uint32_t source,uint32_t ticket,ws63_native_tx_attempt *out)
+{
+    if(!out || !source || !ticket)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();audio_result r=access(h,g);
+    if(r==AUDIO_OK && (!drain_output(out,sizeof(*out)) ||
+       overlaps(out,sizeof(*out),(const void *)EM_BASE,g_em_size)))r=AUDIO_E_ARGUMENT;
+    if(r==AUDIO_OK && !path.attempt.valid)r=AUDIO_E_BUSY;
+    if(r==AUDIO_OK && (path.attempt.handle!=h || path.attempt.generation!=g ||
+       path.attempt.source_generation!=source || path.attempt.ticket!=ticket))r=AUDIO_E_STALE;
+    if(r==AUDIO_OK)*out=path.attempt;
+    osal_irq_restore(k);return r;
+}
+#endif
 static __attribute__((noinline)) audio_result ws63_tx_submit_owned(uint16_t h,uint32_t gen,uint32_t ticket,const uint8_t *data,uint16_t len,
     uint32_t source_generation,uint64_t generated,uint64_t deadline,const ws63_native_tx_window *window)
 {
     int targeted=window!=NULL;uint64_t target=window?window->counter:0;
-    unsigned k=osal_irq_lock();audio_result r=access(h,gen);slot *s=NULL;
+#ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
+    uint64_t entered=ws63_tx_attempt_clock();uint32_t attempt=0;
+#endif
+    unsigned k=osal_irq_lock();
+#ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
+    uint64_t locked=ws63_tx_attempt_clock();
+#endif
+    audio_result r=access(h,gen);slot *s=NULL;
+#ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
+    if(r==AUDIO_OK)attempt=ws63_tx_attempt_start(h,gen,source_generation,ticket,entered,locked);
+#endif
     if(r==AUDIO_OK && (!ticket || !data || !len || len>path.maximum)) r=AUDIO_E_ARGUMENT;
     if(r==AUDIO_OK && !live()) r=AUDIO_E_STATE;
     if(r==AUDIO_OK && path.paused)r=AUDIO_E_STATE;
@@ -455,6 +506,9 @@ static __attribute__((noinline)) audio_result ws63_tx_submit_owned(uint16_t h,ui
     uint64_t copy_begin=0;
     if(r==AUDIO_OK) {
         copy_begin=uapi_tcxo_get_us();
+#ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
+        if(attempt){path.attempt.eligible_us=copy_begin;path.attempt.flags|=1u;}
+#endif
         if(source_generation && !copy_begin){reject_count(&path.stats.reject_clock);r=AUDIO_E_DATA;}
         else if(source_generation && generated>copy_begin)r=AUDIO_E_ARGUMENT;
         else if(deadline<=copy_begin || deadline<=path.not_before) {
@@ -483,9 +537,15 @@ static __attribute__((noinline)) audio_result ws63_tx_submit_owned(uint16_t h,ui
         if(r!=AUDIO_OK) {
             reject_count(&path.stats.reject_copy);
             if(targeted)reject_count(&path.stats.target_rejected);
+#ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
+            ws63_tx_attempt_finish(attempt,r);
+#endif
             osal_irq_restore(k);return r; /* FREE; partial bytes never published */
         }
         uint64_t before=uapi_tcxo_get_us();
+#ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
+        if(attempt){path.attempt.copied_us=before;path.attempt.flags|=2u;}
+#endif
         if(before<copy_begin || (source_generation && !before)) {
             reject_count(&path.stats.reject_clock);r=AUDIO_E_DATA;
         } else if(before>=deadline) {
@@ -497,6 +557,9 @@ static __attribute__((noinline)) audio_result ws63_tx_submit_owned(uint16_t h,ui
         }
         if(r!=AUDIO_OK){
             if(targeted)reject_count(&path.stats.target_rejected);
+#ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
+            ws63_tx_attempt_finish(attempt,r);
+#endif
             osal_irq_restore(k);return r; /* slot is still FREE */
         }
         s->result=(ws63_native_tx_result){.generation=gen,.ticket=ticket,.length=len};
@@ -512,6 +575,9 @@ static __attribute__((noinline)) audio_result ws63_tx_submit_owned(uint16_t h,ui
         s->deadline=deadline;s->order=path.order+1u;
         ws63_tx_publish_queued(s);
         uint64_t after=uapi_tcxo_get_us();
+#ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
+        if(attempt){path.attempt.published_us=after;path.attempt.flags|=4u;}
+#endif
         if(after<before || (source_generation && !after)) {
             reject_count(&path.stats.reject_clock);r=AUDIO_E_DATA;
         } else if(after>=deadline) {
@@ -533,6 +599,9 @@ static __attribute__((noinline)) audio_result ws63_tx_submit_owned(uint16_t h,ui
         }
     }
     if(r!=AUDIO_OK && targeted)reject_count(&path.stats.target_rejected);
+#ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
+    ws63_tx_attempt_finish(attempt,r);
+#endif
     osal_irq_restore(k);return r;
 }
 audio_result ws63_native_tx_submit(uint16_t h,uint32_t gen,uint32_t ticket,const uint8_t *p,uint16_t n,uint64_t deadline)

@@ -1986,6 +1986,18 @@ foreach(copy_mode ownership aligned)
     add_test(NAME native_tx_checked_${copy_mode} COMMAND ${target})
 endforeach()
 
+# Actual native owner with the existing allocator/copy/clock fixtures.
+add_executable(test_native_tx_attempt tests/test_native_tx_attempt.c platform/ws63_native_tx.c)
+target_include_directories(test_native_tx_attempt PRIVATE include core platform tests/native_stubs)
+target_compile_definitions(test_native_tx_attempt PRIVATE WS63_AUDIO_NATIVE_TEST=1
+    WS63_AUDIO_PCM_TX_CHECKED_COPY=1 WS63_AUDIO_PCM_TX_NATIVE_FRONTIER=1)
+target_compile_options(test_native_tx_attempt PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_native_tx_attempt PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_native_tx_attempt PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME native_tx_attempt_owner_and_clocks COMMAND test_native_tx_attempt)
+
 # Negative-test injection copies only the child's key, before scheduling.
 foreach(wrong_role 0 1)
     set(target test_parent_wrong_key_${wrong_role})

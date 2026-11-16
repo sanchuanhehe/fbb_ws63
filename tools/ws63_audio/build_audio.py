@@ -973,9 +973,12 @@ def main():
     p.add_argument('--pcm-tx-align4',action='store_true',help='secure layout experiment: align owned TX storage forward to4 bytes, restore allocator metadata after retirement')
     p.add_argument('--pcm-tx-unaligned-probe',action='store_true',help='isolated secure envelope counterexample ONLY: bypass default owned align4; not a supported PCM storage policy')
     p.add_argument('--pcm-tx-checked-copy',action='store_true',help='isolated secure aligned1440B candidate: native checked EM copy, unchanged IRQ ownership/deadlines')
+    p.add_argument('--pcm-tx-native-frontier',action='store_true',help='isolated MEDIA diagnostic: last task TX attempt clocks across IRQ exclusion; no policy change')
     p.add_argument('--pcm-service-timing',action='store_true',help='isolated conditional A8ms/R6ms complete-SDU group collection and task r1 delivery; no calibrated clock/AUTO claim')
     p.add_argument('--pcm-wrong-key-role',type=int,choices=(0,1),help='negative secure test: flip one child-key bit at installation on G0 or T1 only; parent key unchanged')
     a=p.parse_args()
+    if a.pcm_tx_native_frontier and not a.iob_media_update:
+        p.error('--pcm-tx-native-frontier requires isolated --iob-media-update')
     if a.iob_media_update:
         if not (a.service_channel and a.pcm_session and a.pcm_service_timing and a.pcm_source_budget and a.pcm_source_jobs) or any((
             a.iob_update_empty,a.iob_runtime_exercise,a.device_discovery,a.peer_discovery,a.peer_session,a.map_update,
@@ -1220,6 +1223,7 @@ def main():
     env['WS63_AUDIO_PCM_TX_ALIGN4']=str(int(a.pcm_tx_align4))
     env['WS63_AUDIO_PCM_TX_UNALIGNED_PROBE']=str(int(a.pcm_tx_unaligned_probe))
     env['WS63_AUDIO_PCM_TX_CHECKED_COPY']=str(int(a.pcm_tx_checked_copy))
+    env['WS63_AUDIO_PCM_TX_NATIVE_FRONTIER']=str(int(a.pcm_tx_native_frontier))
     env['WS63_AUDIO_PCM_SERVICE_TIMING']=str(int(a.pcm_service_timing))
     env['WS63_AUDIO_PCM_SOURCE_BUDGET']=str(int(a.pcm_source_budget))
     env['WS63_AUDIO_PCM_SOURCE_JOBS']=str(int(a.pcm_source_jobs))
@@ -1335,6 +1339,8 @@ def main():
         raise RuntimeError('missing expected control-node marker')
     if (b'SERVICE_TX_FRONTIER_SCOPE version=1' in raw.read_bytes())!=a.pcm_service_timing:
         raise RuntimeError('timed-TX frontier metadata/compiled record mismatch')
+    if (b'SERVICE_REJECT_NATIVE version=1' in raw.read_bytes())!=a.pcm_tx_native_frontier:
+        raise RuntimeError('native TX frontier metadata/compiled record mismatch')
     if (b'PEER_DISCOVERY_BUILD version=1 only=1' in raw.read_bytes())!=a.peer_discovery:
         raise RuntimeError('Peer capability discovery scope/build mismatch')
     if (b'PEER_SESSION_BUILD version=1' in raw.read_bytes())!=a.peer_session:
@@ -1830,6 +1836,9 @@ def main():
         if a.pcm_tx_checked_copy:
             from tx_acceptance_evidence import linked_copy
             (out/'tx-copy-link-audit.json').write_text(json.dumps(linked_copy(disassembly),indent=2)+'\n')
+        if a.pcm_tx_native_frontier:
+            from tx_acceptance_evidence import linked_native_frontier
+            (out/'tx-native-frontier-link-audit.json').write_text(json.dumps(linked_native_frontier(disassembly),indent=2)+'\n')
         selected=a.pcm_media_loss_node==a.control_node
         present=' audio_media_loss_probe_drop' in nm
         if selected!=present:raise RuntimeError('Media loss diagnostic presence mismatch')
@@ -1935,6 +1944,7 @@ def main():
         'pcm_wake_budget_audit':a.pcm_service_timing,
         'pcm_service_timing_policy':(service_timing_policy(a.pcm_source_budget) if a.pcm_service_timing else None),
         'pcm_tx_frontier_version':int(a.pcm_service_timing),
+        'pcm_tx_native_frontier_version':int(a.pcm_tx_native_frontier),
         'parent_auth_after_pcm_experiment':a.parent_auth_after_pcm,
         'parent_auth_ssap_recheck':a.parent_auth_after_pcm,
         'parent_auth_existing_key':parent_auth,

@@ -180,6 +180,13 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
             p->source_generation=stream;p->ticket=ticket;p->generated_us=generated;p->deadline_us=deadline;
             p->observed_us=observed;p->selected_us=selected;p->finished_us=uapi_tcxo_get_us();p->result=r;p->raw_result=raw_result;
             p->stage=(uint8_t)stage;p->flags=(uint8_t)flags;
+#ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
+            /* Query the synchronous owning-task attempt BEFORE another submit.
+             * The finished boundary above excludes this diagnostic query. No
+             * native loan, pool/credit change or business-result replacement. */
+            p->native=(ws63_native_tx_attempt){0};p->native_read=AUDIO_E_STATE;
+            if(stage==WS63_REJECT_PUBLISH)p->native_read=ws63_native_tx_attempt_read(handle,generation,stream,ticket,&p->native);
+#endif
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
             p->controller=stage>=WS63_REJECT_CLOCK?s->controller:(ws63_service_controller_clock){0};
 #endif

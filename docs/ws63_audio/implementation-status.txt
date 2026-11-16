@@ -1850,3 +1850,9 @@ PCM质量已改善。geometry/AUTO、头生成、持续质量和未修订M0～M5
 保留。128SHA硬件胶囊，约3秒源段和45秒观察分开；详native-tx-copy.md。无校准
 E2E、质量或高目标通过；下一拆IRQ前/内部检查/复制等待并接同一业务预算，完整
 参数/AUTO、安全恢复和M0～M5保持ACTIVE。两板已正常释放，无活动实验。
+
+2026-11-16 native TX前沿候选：单owner最新纯时间记录和原四拒绝槽，默认OFF仅
+隔离MEDIA；不新增发送入口或资源/缓冲引用。三原接受检查保留，增加3个明确任务
+边界时钟；getter按h/parent/source/ticket拒绝stale/alias。790/791双池模型、1177工具、
+4SDK通过；普通MEDIA/320B镜像bin/sign相同。unlock_us为恢复IRQ前而非实际恢复，
+不把区间命名为已证IRQ或纯复制。硬件另记，PCM/全参数/AUTO及全部原M0～M5未完成。

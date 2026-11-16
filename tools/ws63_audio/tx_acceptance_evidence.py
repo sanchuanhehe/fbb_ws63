@@ -166,6 +166,33 @@ def linked_acceptance(assembly,entry='ws63_native_tx_submit_origin'):
         publication_store=stores[0],clock_witnesses=clocks,publication_site=points[0],full_acceptance=False)
 
 
+def linked_native_frontier(assembly):
+    """Selected real task/IRQ-observation call sites, not every CFG/ISR path."""
+    bodies={}
+    for m in re.finditer(r'^[0-9a-f]+ <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S):
+        bodies.setdefault(m[1],[]).append(m[2])
+    def body(prefix):
+        names=[n for n in bodies if n==prefix or n.startswith(prefix+'.')]
+        if len(names)!=1 or len(bodies[names[0]])!=1:raise ValueError('missing/ambiguous native frontier function '+prefix)
+        return instructions(bodies[names[0]][0])
+    def sites(code,prefix):
+        return [a for a,op,args in code if op in ('jal','jal16','j','j16','call','tail') and
+                re.search(r'<'+re.escape(prefix)+r'(?:\.[A-Za-z0-9_]+)*>$',args)]
+    submit=body('ws63_tx_submit_owned');clock=sites(submit,'ws63_tx_attempt_clock')
+    irq=sites(submit,'__wrap_osal_irq_lock') or sites(submit,'osal_irq_lock')
+    checks=dict(two_clocks_bracket_irq_call=len(clock)==2 and len(irq)==1 and clock[0]<irq[0]<clock[1],
+        owned_starts_exact_scalar_record=bool(sites(submit,'ws63_tx_attempt_start')),
+        owned_finishes_scalar_record=bool(sites(submit,'ws63_tx_attempt_finish')),
+        extra_clock_reads_tcxo=bool(sites(body('ws63_tx_attempt_clock'),'uapi_tcxo_get_us')),
+        finish_reads_tcxo=bool(sites(body('ws63_tx_attempt_finish'),'uapi_tcxo_get_us')),
+        start_has_no_clock=not sites(body('ws63_tx_attempt_start'),'uapi_tcxo_get_us'),
+        actual_service_reads_owned_attempt=bool(sites(body('ws63_service_timing_submit'),'ws63_native_tx_attempt_read')),
+        retirement_report_has_native_outlet=bool(sites(body('service_rejection_point'),'service_native_rejection_point')))
+    if not all(checks.values()):raise ValueError('native frontier instruction routes failed: '+repr(checks))
+    return dict(scope=linked_native_frontier.__doc__,checks=checks,clock_sites=clock,irq_site=irq,
+        full_acceptance=False,clock_accuracy_proven=False,hardware_execution=False)
+
+
 def acceptance_observation(data,generation,stream_generation,pcm_bytes):
     if (any(type(v) is not int or not 0<v<2**32 for v in (generation,stream_generation)) or
         type(pcm_bytes) is not int or pcm_bytes not in (320,640,1440)):

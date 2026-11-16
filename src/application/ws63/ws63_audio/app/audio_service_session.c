@@ -1129,6 +1129,16 @@ static __attribute__((noinline)) void service_clock_rescue_point(unsigned slot,c
     service_clock_continuation_point(1,slot,p->stream_generation,p->ticket,&c->continuation);
 }
 #endif
+#ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
+static __attribute__((noinline)) void service_native_rejection_point(unsigned slot,const ws63_service_timing_rejection *p)
+{
+    const ws63_native_tx_attempt *a=&p->native;
+    osal_printk("[AUDIOPCM] SERVICE_REJECT_NATIVE version=1 slot=%u generation=%u source_generation=%u ticket=%u read=%d native_generation=%u native_source=%u native_ticket=%u handle=%u serial=%u valid=%u flags=%u result=%d enter_us=%llu locked_us=%llu eligible_us=%llu copied_us=%llu published_us=%llu unlock_us=%llu irq=0\r\n",
+        slot,channel.generation,p->source_generation,p->ticket,p->native_read,a->generation,a->source_generation,a->ticket,a->handle,a->serial,a->valid,a->flags,a->result,
+        (unsigned long long)a->enter_us,(unsigned long long)a->locked_us,(unsigned long long)a->eligible_us,
+        (unsigned long long)a->copied_us,(unsigned long long)a->published_us,(unsigned long long)a->unlock_us);
+}
+#endif
 static __attribute__((noinline)) void service_rejection_point(unsigned slot,const ws63_service_timing_rejection *p)
 {
     osal_printk("[AUDIOPCM] SERVICE_REJECT slot=%u generation=%u source_generation=%u ticket=%u stage=%u flags=%u result=%d raw_result=%d current=%llu group_ticks=%u observed_us=%llu finished_us=%llu generated_us=%llu deadline_us=%llu target=%llu after_us=%llu through_us=%llu irq=0\r\n",
@@ -1140,6 +1150,9 @@ static __attribute__((noinline)) void service_rejection_point(unsigned slot,cons
      * Only this existing fixed four-entry ledger is used, at retirement. */
     osal_printk("[AUDIOPCM] SERVICE_REJECT_FRONTIER version=1 slot=%u generation=%u source_generation=%u ticket=%u selected_us=%llu irq=0\r\n",
         slot,channel.generation,p->source_generation,p->ticket,(unsigned long long)p->selected_us);
+#ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
+    service_native_rejection_point(slot,p);
+#endif
 #ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
     if(p->stage==WS63_REJECT_CLOCK) {
         const ws63_task_clock_capture *c=&p->clock_capture;

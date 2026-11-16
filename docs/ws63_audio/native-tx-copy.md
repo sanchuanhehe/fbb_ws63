@@ -249,3 +249,77 @@ node2 c2e99fa64bc2c0527791593677e2450e52ca85b42caac1b69011fc546cad8348。
 只有证据支持后才优化；不凭成功copy的有限120us推断失败分支相同，也不把本
 观察变成AUTO/完整参数更新、安全恢复及其他M0～M5的长期前置阻塞。原高目标与
 全部原验收继续ACTIVE，供给/Host/未知无线错误分别追踪，不加credit或挪r1兜底。
+
+## 2026-11-16：native IRQ 内外观测候选（不改接受策略）
+
+接续ab67109e，先核对HEAD/工作树：只有旧.gitignore和20个iso_probe未提交文件；
+上一两轮终态、两板已正常RELEASE。保留原1937有效消费/446补零/393公开expired/
+29failed及所有FAIL。不把此前native区间1069us解释为纯复制或已识别的IRQ。
+
+显式默认OFF --pcm-tx-native-frontier，仅允许既有隔离--iob-media-update配置。
+不新增submit入口，ws63_tx_submit_owned的三处原接受时钟、严格收集窗口、EM源
+重叠拒绝、align4/容量/MIC、发布失败回撤及真实退休/credit规则均不变。
+诊断增加三次本地TCXO读取；会扰动运行，不能声称零开销或将两轮当性能A/B。
+
+| 字段 | 精确软件边界及含义 |
+|---|---|
+| enter_us | 原native owner函数内、osal_irq_lock调用之前的观测；不是准确函数入口或IRQ开始 |
+| locked_us | osal_irq_lock返回后、access/live/security复核之前的观测；不等于锁的准确生效时刻 |
+| eligible_us | 复用原copy_begin：前置身份/安全/参数检查后、期限/窗口及两个FREE槽选择前 |
+| copied_us | 复用原before：owned复制成功返回后的观测，包含槽选择/复制检查/时钟开销，不是纯memcpy |
+| published_us | 复用原after：临时QUEUED存储后，最终期限/窗口复核前；不等于接受成功 |
+| unlock_us | finish内、IRQ恢复之前的观测；**不是实际开中断时刻**。其后仍有记录写入、函数返回及restore，恢复后的IRQ亦可能拖延service finished_us |
+
+enter→locked只括住调用/prologue、可能的抢占和锁操作/时钟开销；不能据此认定
+等待锁、某次IRQ或全部关IRQ时间。locked→eligible包含access/live/security及
+诊断初始化。eligible→copied含FREE槽/容量/重叠检查和复制；部分复制失败没有
+copied时钟，不能把0解释为“没有写EM”。原拒绝仍无接受/order/credit债务。
+所有时间为同板TCXO，未校准物理误差，不混用对端时钟或转成端到端时延。
+
+原native path内只有一份最近调用的72B纯标量记录及本open内单调serial，不保留
+资源/数据/Controller/调用方指针。仅正确owner/generation的task调用发布；ISR
+不修改。ws63_native_tx_attempt_read为只读查询，必须紧跟同次submit，用h/parent/
+source generation/ticket匹配；新调用覆盖、close/open清除，不能充当历史队列。
+getter拒绝旧代次/错误ticket/context和输出与path/native对象或整个EM重叠，失败
+输出不变。serial耗尽仅令观测不可用，不阻止或伪造业务接受。
+
+仅最初四条既有service拒绝槽追加native副本；stage未进入PUBLISH时不查询、不
+伪造记录。query本身在原finished_us之后，故该边界不包含元数据查询时间。
+退休后SERVICE_REJECT_NATIVE version1逐字段输出真实native身份、serial、原返回、
+flags和时间。flags1/2/4表示已到达eligible/copied/published时钟，8仅为native
+本地接受；负面记录不能携带8。valid仅指该元数据记录已完成，不证明时钟或无线。
+manifest/campaign pcm_tx_native_frontier_version=1声明并核对真实编译及调用路径；
+普通构建为0，原v1 SERVICE_REJECT/FRONTIER行和解析结果不升级、不改写。
+
+正式工具复用tx-frontier模式，显式--native才要求新增证据：
+ python3 tools/ws63_audio/service_timing_evidence.py tx-frontier SELECTED_UART --parent P --generation S --native
+必须唯一匹配READY、原拒绝身份、native身份/返回/递增serial、已达时钟及正向括号。
+它分别报告BY_ENTRY/BY_LOCK_OBSERVATION、GUARD_INTERVAL、OWNED_COPY_INTERVAL和
+PUBLICATION_INTERVAL过窗；这些是软件区间，名称不证明具体IRQ、CPU开销或RF丢失。
+默认不带--native保留旧报告。省略计数、未命中和无法解释的TIMEOUT仍单列。
+新linked_native_frontier实际解析FUNC/指令列，要求两观测call夹住IRQ call、其余
+时钟helper及service→getter/退休输出路径，数据/decoy/错误次序不能补证；这不是
+全CFG/ROM/所有中断路径的证明，也不替代实际资源和PCM回调检查。
+
+实际owner C新模型复用原allocator/list/security/copy/clock/retirement夹具，覆盖
+成功、复制前超窗、复制后超窗、临时发布回撤、部分复制失败、输入拒绝、输出alias、
+错误owner/代次、上次调用/新open、serial耗尽和诊断时钟倒退不改变原接受结果。
+不称夹具为ROM、EM总线或IRQ实际执行。首轮测试在group模式中误用FIFO提交而
+被原保护拒绝，只纠正测试；原失败留存。首次工具增加ENTRY向量后旧预期1us未
+同步改成150us，纠正独立字面预期，未放宽生产/验证条件。最终790/791双池
+ASan+UBSan、1177工具、4SDK通过；新实板未执行前不宣称native区间根因已闭合。
+
+候选静态分账：MEDIA诊断SRAM输入186352B（RW186324B），关闭诊断同配置185952B
+（RW185924B），增加400B固定元数据；不是PCM池/任务栈或全厂商RAM。所选OPEN仍
+2880B。自身帧native submit112/start48/finish16/getter32/冷输出96B，不机械累加
+顺序阶段，也未计全ROM/IRQ/上下文。secure320保持111409/111381B、OPEN2864B。
+两诊断ELF的实际clock call夹住IRQ call、service→getter和冷输出见证通过；原
+三接受clock与tentative QUEUED校验同时保留。旧QEMU/原构造器组合证据继续保留，
+本次新诊断不宣称又执行了QEMU、完整原生调度、真实MIC或总线模型。
+
+软件胶囊native-frontier-software-20261116-r1/index.json核验5786文件，SHA
+4acdbc63a1c4e543b8342579c8b53af72b3647a4630976b25979e89216bff13f；405组件输入
+与最终两模型、四SDK逐项相同。原开发失败/r2过渡结果/r3最终结果分别保留，
+提交后release-binding绑定源码，未将dirty构建的base HEAD冒充完整版本。
+下一仅预定两轮同配置角色交换，首轮门禁失败即不继续，无选择性重试。新native
+证据若未命中PUBLISH拒绝则保持NOT_EXERCISED，不扩大队列/改门槛获取成功。
