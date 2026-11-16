@@ -5012,3 +5012,15 @@ capture16、冷report112B，选定静态+422B，非整机/全调用链上界。�
 实际验证。详secure-pcm-entry.txt及retained-restart-software-20261117-r2。
 标准封装/SDU实际接入、周期交付、安全恢复/发现/SLE/AUTO/既定高格式低时延和
 长测等M0～M5继续未完成，不以本地记录或模型通过关goal。
+
+
+2026-11-17 d1e36fec两角色同ISO加密320B STOP/START固定实板：每轮两段约1s源、45s
+仅观察，正式回调/正确消费804，825 TX安全退休全UNCONFIRMED；38尾帧全DRAIN，
+STOP关联/再次START复用、最终RELEASE池/PD/buffer0/credit2。16完成记录无溢出，
+同父/child/crypto/槽，第二流counter连续；不是nonce或标准SDU/空口证明。
+21差额计数为13 native暂停+8Host stopped，native offered缺口0；唯一补零方向
+200TX/200offered/200正式，原因UNKNOWN，未逐帧结案。原两FAIL/四端12/11/12/11
+false保留；水位3448/8192非全界，untimed/LOCAL不验r1/2ms/校准E2E或长测。
+原统计作用域误用失败保留。证据retained-restart-hardware-20261117-r1/135索引，
+详secure-pcm-entry.txt。本轮无新主机/SDK/QEMU；标准封装/SDU实际接入、周期交付/
+逐帧补零、恢复/安全/SLE/发现/AUTO/既定高格式低时延/长测仍未完成，goal ACTIVE。

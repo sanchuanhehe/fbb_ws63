@@ -2171,3 +2171,12 @@ task/heap added. OFF entries absent. Frozen selected-functions/source/build
 review: retained-restart-link-review-20261117-r4; 888/889 models,1217 tools,5SDK,
 no new runtime watermark or hardware result at software commit. Keep8KiB/7KiB
 margin and historical4004/3812 peaks; never infer a new global safety bound.
+
+
+2026-11-17 d1e36fec retained secure320 restart HIL: two fixed role mappings,
+four finite Host checkpoints peak3448/8192, overflow0. Four START/STOP local
+brackets per board, max694us includes preemption/IRQ/waits and begins after
+first private-health check; neither complete getter CPU/WCET nor an E2E metric.
+8 source spans0.989679..1.099914s, not45s sustained load. Keep historical4004/
+3812 and8KiB/7KiB margin; no complete ISR/ROM/exception/cold-output bound.
+Artifacts: retained-restart-hardware-20261117-r1; no new static/model/build run.

@@ -1055,3 +1055,68 @@ python3 tools/ws63_audio/retained_restart_evidence.py artifacts/ws63-audio/CAMPA
 执行；保存全部失败。若STOP/RELEASE不能安全退休，停止后继轮，不强清资源。
 此时无新硬件结论；E310仍接309、未改接。完整标准body/SDU责任、周期交付、逐帧
 补零、恢复/安全/SLE/第三方/长测、AUTO及既定4MHz高格式低时延目标继续未完成。
+
+
+2026-11-17 d1e36fec 同ISO加密320B STOP/START：固定两角色实板（局部通过，goal ACTIVE）
+--------------------------------------------------------------------------------
+在上述软件候选提交后，依软件胶囊中预先冻结的计划，只执行G301/T305、G305/T301各
+一轮；每轮正常服务/鉴权/单次OPEN、两段START/DRAIN STOP、最终RELEASE，无追加
+挑样或重试。仅授权301/305应用分区/各自nRESET；E310/309、外设/逻辑分析仪均不动。
+两轮真实STOP/RELEASE后map/event/TX/RX/安全有限回执静止，随后才交换角色。
+源码身份d1e36fecff3fc0b92f0ce2b3a1e5532230b216dc；构建时0d69adcd+dirty原身份保留，
+其冻结组件与d1源码逐字节校验。精确ELF/sign及烧录输入hash在软件/硬件manifest和
+flash metadata中；不是Flash读回证明。最终G305/T301候选正常静止，无活动PCM。
+
+                       G301     T305     G305     T301
+本地TX接受/退休         200      217      200      208
+正式正确回调=实际消费   204      200      200      200
+补零                     0        1        0        0
+两段尾帧DRAIN           7+7      4+0      6+6      4+4
+原native错误             0        0        0        0
+无credit/其他提交拒绝    0        0        0        0
+
+合计825 TX安全退休/Host take，全UNCONFIRMED（sent0不是全部空口失败）；804正式
+任务回调/内容正确消费、257280有效业务字节；内容错/重复/乱序/ISR应用回调0。38个
+正式已交付尾帧全按原播放轴DRAIN，无取消/过期。STOP保持关联、第二次START不再
+OPEN/新建数据路径，最终RELEASE池/borrow/RX使用0、credit2、原生PD/buffer归零。
+这些是有限两轮的局部行为证据，不是1000次循环、安全认证或长期可靠性验收。
+
+四端各4条完成记录均完整、result0/overflow0。父代次1、native epoch1、crypto
+owner epoch1、ACB0/child1及各自两块PD/EM槽保持；公开流代次1→2、RX epoch1→2。
+四端wire base START/STOP/START/STOP依次为：
+G301 0/116/116/236；T305 0/119/119/244；G305 0/116/116/231；T301 0/119/119/234。
+每个已用descriptor base=wire+1；第二段继续增长，暂停间不重置。这是本地现有
+counter_window字段，不是标准SDU编号、nonce/密文或接收方已收的独立证明。
+16条本地时间括号最大694us，含中断/抢占/等待，仅覆盖首健康检查之后到第二检查
+结束；既非完整getter耗时/纯CPU，也非最坏响应上界。有限Host水位四端3448/8192、
+overflow0，不解释或覆盖历史4004/3812，不证明冷输出/IRQ/ROM/异常全路径上界。
+
+计数核对：825 owned RX均free，13在暂停时未复制，812复制均Host退休，再有8
+Host stopped，804正式消费。四方向native TX→RX offered计数差均0；825−804=21
+只在计数上闭合为13+8的STOP边界未交付，不是逐标准SDU结案，更不是21空口丢包。
+唯一补零发生在G301→T305（200 TX、200 offered、200正式/消费），没有累计缺口，
+不能用“发送拒绝+native UNKNOWN”公式强行分配原因；本轮没有逐次补零序号/时间
+证据，原因仍UNKNOWN，不把它计为成功消费或无线丢失。此前历史29/30等失败保留。
+
+原RX_PERIODIC为最后一次RX epoch的统计，CYCLE_RX为逐流公开核心计数，RX_SERVICE/
+CUSTODY/PUBLIC为组件累计。首轮汇总脚本误套单段等式、把最后epoch与总和比较，
+assert失败保留；修正只按真实作用域对账，不重写原UART/验收结果。
+两原control总FAIL及四端原12/11/12/11项false全部保留。新增独立门禁只判同ISO
+重启、两段正式回调内容见证、DRAIN和有限退休，不替代原完整协议/安全/质量门槛。
+
+每段配置1000ms；八源实际first→last生成跨度989679～1099914us，源STOP观察时刻
+另存，45s只是每轮观察窗。T按正常对端STOP执行，不能把观察窗或固定1s当作所有
+源的精确运行时长。全部untimed/LOCAL，receive_budget与deadline_policy版本0；
+无r1/2ms、周期准入偏差、外部校准E2E或<=30/20ms低时延/99.9%/1h/24h声明。
+
+证据：artifacts/ws63-audio/retained-restart-hardware-20261117-r1/，固定plan/capture
+-driver、两轮原始/四selected UART、全部原FAIL与独立结果、summary/复现driver，
+135项index SHA867096a7a5b4bde64a515702bd1a1522cb29b8d4e5240dc85b4eb1bd325dbbe6。
+软件冻结7299项index SHA9a6e166c020488c0554360d6f79c8e6b2303b27f249a80f40f577db5207cb8b1，
+release-binding注明固件d1及后续说明commit。现有只读工具复算：
+python3 tools/ws63_audio/retained_restart_evidence.py artifacts/ws63-audio/control-retained-restart-g301-20261117-r1
+python3 tools/ws63_audio/retained_restart_evidence.py artifacts/ws63-audio/control-retained-restart-g305-20261117-r1
+新轮只执行硬件/独立复核，无新主机/SDK/QEMU测试计数；此前888/889、1217、五SDK
+属于软件阶段。完整标准封装/分段/SDU身份与native实际接入仍未闭合，保持align4、
+纯PCM和责任门禁，不写猜测P−2/P−3、不开RX skip2。后续继续该软件接口核查与标准
+数据面/周期交付/逐帧补零，再安全恢复/SLE/实际AUTO/既定高格式低时延/长测等M0～M5。

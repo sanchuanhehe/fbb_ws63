@@ -598,3 +598,16 @@ pcm_service_timing_experiment=false、receive_budget/deadline_policy版本0，�
 复现入口为胶囊plan/capture-driver与各build的driver-command，正常分析仍复用：
 `pcm_session_evidence.py --rx-envelope CAMPAIGN`。离线读取不烧录/复位；四轮执行命令
 已记录，原始证据可独立验SHA。release-binding分别注明实际固件b17与说明提交。
+
+
+## 同ISO安全重启后继（2026-11-17，d1e36fec）
+
+两固定角色各两段320B/10ms PCM，正常STOP DRAIN保留ISO和crypto owner，再START
+继续原native counter/PD/EM资源；最终RELEASE归零。804正式正确回调/消费，38尾帧
+DRAIN，825安全退休全UNCONFIRMED。新增四边界记录是本地身份/计数器连续性证明，
+**没有**把它当作标准SDU号、nonce、线上头部或Controller自动封装证明。
+
+唯一补零方向累计200TX/200offered/200正式，原因仍UNKNOWN；21个STOP边界差额
+独立计数，原总FAIL全部保留。无E310改接或音频RF、无新QEMU/标准模式打开；纯PCM、
+align4、MIC预算、EM重叠拒绝和安全退休保持。完整封装责任接口继续核查，暂不写
+猜测P−2/P−3或RX skip2。详secure-pcm-entry.txt及retained-restart-hardware-20261117-r1。

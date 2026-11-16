@@ -6514,8 +6514,8 @@ child-security check or interpret released credit as confirmed transmission.
 
 
 Retained secure320 restart version1 (2026-11-17): build_audio with full service
-flags, --pcm-secure --parent-fresh-pair --pcm-restart --pcm-duration-ms1000
-(use separate argv: --pcm-duration-ms 1000), ready-gate and nodes1/2 enables
+flags, --pcm-secure --parent-fresh-pair --pcm-restart --pcm-duration-ms 1000,
+ready-gate and nodes1/2 enables
 two normal START/DRAIN-STOP streams on one ISO/crypto owner. Other reuse/fault/
 recovery modes remain guarded. Only four bounded task completion snapshots;
 reported after retirement, not per-frame logging, RF/header/nonce proof.
@@ -6529,3 +6529,14 @@ Build-time seven-edge linked audit is saved in retained-restart-link-audit.json.
 Tests/build commands above never flash/reset. Subsequent serial_flash and
 control_campaign do modify/reset only the explicitly selected authorized boards.
 Details, counts, budgets and remaining RF/standard-SDU gap: secure-pcm-entry.txt.
+
+
+2026-11-17 retained restart HIL: fixed G301/T305 then G305/T301, each two
+1000ms-configured sources,45s observation only. Raw/index/driver and independent
+reproduction in retained-restart-hardware-20261117-r1; original two FAIL kept.
+RX_PERIODIC is last RX epoch, CYCLE_RX per-stream, RX_SERVICE/CUSTODY/PUBLIC
+component cumulative. Do not equate these different scopes. Formal804/825 TX
+retired and21 STOP-boundary differences are count evidence, not standard SDU/RF
+proof. One zero has no cumulative TX->offered loss and remains UNKNOWN. Reader
+commands above are read-only; capture-driver re-execution DOES flash/reset the
+selected301/305 under established authorization and quiet-boundary checks.
