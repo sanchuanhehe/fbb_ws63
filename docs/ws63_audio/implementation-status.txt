@@ -1948,3 +1948,11 @@ credit。827/828模型、1206工具、4SDK；OFF39ALLOC/bin/sign与500c相同，
 capture32B/receive_descriptor208B帧。word14/控制字/counter的数值关系不等于标准
 组/SDU证明。首轮函数同名与非ALLOC debug比较拒绝保留。软件提交前无新硬件/RF，
 后继固定两角色各一轮；详sync-frame-contract.md。标准数据面与原M0～M5继续ACTIVE。
+
+2026-11-17 c4硬件：固定两轮均正常退休，28条窗口记录完整，无观测溢出/非法；raw
+word14随完整native event253..258增长，不能当字面标准8位group/SDU。实际1202正式
+回调/正确消费，0内容/重复/补零，1210TX全UNCONFIRMED安全退休，20尾帧DRAIN；8差额
+仅计数闭合为4暂停未复制+4Host stopped，尚非逐SDU结案。2原control FAIL原样保留。
+源2.989724～3.039943s，不是45s持续PCM；untimed/LOCAL，r1/2ms/校准E2E未验收。
+原始索引131项及post-review在rx-identity-hardware-20261116-r1。完整标准body/SDU
+接入、周期交付、AUTO/高目标/安全恢复/SLE/长测等M0～M5仍ACTIVE。

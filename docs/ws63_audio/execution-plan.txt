@@ -4958,3 +4958,10 @@ SRAM不变，OPEN2864/2880非完整peak。详sync-frame-contract.md；原生标�
 组/SDU。827/828模型、1206工具、4SDK通过；OFF39ALLOC/bin/sign同500c，ON调用顺序/
 32B capture帧核对。详sync-frame-contract.md；先软件封存提交，再固定两角色各一轮
 secure320/10ms/3s源45s观察，不缺样重试。新标准封装及整个M0～M5仍未完成。
+
+2026-11-17 c4d33483两轮硬件已终态，沿用20261116编号：G301/T305、G305/T301均完整
+28条首包/253..258元数据。word14跨界后为256..258，不是字面8位组字段；具体生产者/
+标准SDU仍未证明，不改正式identity。1202有效回调=消费，0内容错/重复/补零，1210
+TX全UNCONFIRMED退休归还；计数8=4native-paused+4Host stopped，缺逐尾帧序号证明。
+20尾帧全DRAIN、资源归零，两原control FAIL/七false每板保留。untimed320、LOCAL时间
+不验收r1/2ms/E2E或长测。当前G305/T301 c4诊断静止；详sync-frame-contract.md。

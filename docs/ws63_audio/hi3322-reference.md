@@ -1278,3 +1278,11 @@ AES/所有硬件模式通用ABI。正式无捕获结果、此前诊断PD/SED及�
 参考的长度分层推成WS63头生成闭合或传输改善。普通GFSK新增只读--map重放入口，
 独立重算map/双方UART，工具1164通过；原PSK --phy边界不变。详TX契约/length-budget
 胶囊。没有新增Hi芯片硬件结果，也没有新高格式/AUTO/安全恢复/M0～M5通过声明。
+
+| 2026-11-17 参考机制 → WS63责任核查 | 实现/观察 | 验证边界 |
+|---|---|---|
+| 3322/3372的PDU/group、适配body/SDU、head/地址/长度分层继续采用；H2/H5及私有PD单位不移植 | c4d33483复用现有RX-envelope，采首checked copy与native253..258的原始RXPD word14；只在既有Controller owner读取，固定480B，退休冷输出 | 827/828模型、1206工具、4SDK；两板角色交换28条实际记录中word14为完整253..258，排除字面8位组字段的用法，仍不证明头owner/标准SDU。1202正式内容消费与1210安全退休UNCONFIRMED分别报告；原control均FAIL |
+
+实际来源、布局/模式边界、计数差额、未校准时间和证据路径见sync-frame-contract.md
+最新节。不能用参考芯片的软件封装机制或本机raw covariance替代WS63标准字段读回；
+本次没有新增Hi3322/3372硬件结果，M0～M5、高格式低时延和AUTO门槛不变。
