@@ -353,7 +353,7 @@ def linked_iso_install(disassembly,build=None):
             'checks': checks, 'reaper_path':reaper,'full_acceptance': False}
 
 
-def linked_secure_pcm(disassembly,build=None):
+def linked_secure_pcm(disassembly,build=None,*,media_rebind=False):
     """Explicit experimental path; no inference from a profile name alone."""
     edges={
         'g_identity':('send_proposal','ws63_parent_crypto_reserve_iob'),
@@ -376,6 +376,11 @@ def linked_secure_pcm(disassembly,build=None):
         'public_poll_security':('audio_session_backend_poll','audio_service_session_security_ready'),
         'public_private_owner':('audio_service_session_security_ready','ws63_parent_crypto_ready'),
     }
+    if type(media_rebind) is not bool:raise ValueError('typed media rebind selection required')
+    if media_rebind:
+        edges.update(media_private_health=('media','ws63_native_iob_secure'),
+            media_retained_storage=('media','ws63_native_tx_quiescent'),
+            media_publication=('media','audio_as_owner_media_backend'))
     bodies=re.findall(r'^[0-9a-f]+ <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
     checks={label:sum(name==caller and '<'+callee+'>' in code for name,code in bodies)==1
             for label,(caller,callee) in edges.items()}
@@ -403,7 +408,8 @@ def linked_secure_pcm(disassembly,build=None):
         '<ws63_parent_update_begin>' not in prepare[0] and '<ws63_parent_crypto_ready>' in prepare[0])
     if not all(checks.values()):raise RuntimeError('Secure PCM path link audit failed: '+repr(checks))
     return {'scope':'real linked secure candidate path only; no RF/MIC/PCM acceptance',
-            'checks':checks,'channel_paths':paths,'workspace_constructor':workspace['pass_'],'full_acceptance':False}
+            'checks':checks,'channel_paths':paths,'workspace_constructor':workspace['pass_'],
+            'media_rebind_version':int(media_rebind),'full_acceptance':False}
 
 
 def linked_identity_cache(assembly,build):

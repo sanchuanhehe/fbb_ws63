@@ -142,6 +142,17 @@ class AuthEvidence(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             linked_iso_install(text+'00004000 <reap_crypto>:\n jal <ws63_parent_crypto_retire_iob>\n')
 
+    def test_retained_secure_rebind_profile_is_typed_and_does_not_relabel_legacy(self):
+        from pcm_profile import campaign_profile
+        b=dict(pcm_session_audit=True,pcm_secure_experiment=True,pcm_secure_rebind_version=1)
+        self.assertEqual(campaign_profile(dict(a=b,b=b)),(10000,320,False))
+        for v in (0,True,2,None):
+            with self.assertRaises(ValueError):campaign_profile(dict(a=b,b=dict(b,pcm_secure_rebind_version=v)))
+        plain=dict(b,pcm_secure_experiment=False)
+        with self.assertRaises(ValueError):campaign_profile(dict(a=plain,b=plain))
+        legacy=dict(pcm_session_audit=True,pcm_secure_experiment=True)
+        self.assertEqual(campaign_profile(dict(a=legacy,b=legacy)),(10000,320,False))
+
     def test_secure_candidate_requires_owned_path(self):
         bodies={
             'send_proposal':['ws63_parent_crypto_reserve_iob','ws63_native_iob_translate_owned'],
@@ -165,6 +176,15 @@ class AuthEvidence(unittest.TestCase):
         text=render(bodies)
         self.assertTrue(all(linked_secure_pcm(text)['checks'].values()))
         self.assertFalse(linked_secure_pcm(text)['full_acceptance'])
+        with self.assertRaises(RuntimeError):linked_secure_pcm(text,media_rebind=True)
+        rebound={**bodies,'media':['ws63_native_tx_quiescent','ws63_native_iob_secure','audio_as_owner_media_backend']}
+        self.assertEqual(linked_secure_pcm(render(rebound),media_rebind=True)['media_rebind_version'],1)
+        for callee in rebound['media']:
+            damaged={key:list(value) for key,value in rebound.items()};damaged['media'].remove(callee)
+            damaged['foreign']=[callee]
+            with self.assertRaises(RuntimeError):linked_secure_pcm(render(damaged),media_rebind=True)
+        for value in (1,None,'1'):
+            with self.assertRaises(ValueError):linked_secure_pcm(text,media_rebind=value)
         for caller,calls in bodies.items():
             for callee in calls:
                 changed={key:list(values) for key,values in bodies.items()}

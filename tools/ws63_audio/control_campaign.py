@@ -252,6 +252,7 @@ def main():
                       'pcm_tx_unaligned_probe':m.get('pcm_tx_unaligned_probe',False),
                       'pcm_layout_capture_experiment':m.get('pcm_layout_capture_experiment',False),
                       'pcm_tx_prefix_marker_version':m.get('pcm_tx_prefix_marker_version',0),
+                      'pcm_secure_rebind_version':m.get('pcm_secure_rebind_version',0),
                       'pcm_tx_envelope_version':m.get('pcm_tx_envelope_version',0),
                       'pcm_rx_envelope_version':m.get('pcm_rx_envelope_version',0),
                       'pcm_rx_identity_version':m.get('pcm_rx_identity_version',0),

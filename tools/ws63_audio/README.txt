@@ -6495,3 +6495,19 @@ No standard-head ownership, RF or end-to-end timing acceptance is inferred.
 See sync-frame-contract.md for exact role order, finite source durations and
 capture-driver for reproduction; executing that driver DOES flash/reset only
 301/305 under the established hardware workflow. Do not run it as an analyzer.
+
+
+Retained secure media rebinding (2026-11-17): current secure builds declare
+pcm_secure_rebind_version1 and build_audio requires the selected media->child
+health/storage/publication link edges. This is local admission-policy metadata,
+not a new wire mode or a full security certificate. campaign_profile requires
+matching typed policies; absent legacy metadata stays0, never relabels old FAIL.
+Tests: test_secure_media_rebind.c (actual service C with explicit native/crypto
+fixtures), secure backend normal restart and native TX counter continuation.
+Dependencies/commands are the existing test_host.py, unittest and build_audio
+workflows. These commands only test/build; no flashing or reset. Actual RF/AES,
+secure320 restart entry, recovery and hardware rebinding remain unverified.
+Evidence: artifacts/ws63-audio/secure-retained-rebind-software-20261117-r1/;
+see secure-pcm-entry.txt for the original red, fixture/quota failures, selected
+32B frames and exact scope. Do not use media-context idempotence as a fresh
+child-security check or interpret released credit as confirmed transmission.

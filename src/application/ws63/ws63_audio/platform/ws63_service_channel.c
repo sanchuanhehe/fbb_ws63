@@ -807,6 +807,22 @@ static __attribute__((noinline)) audio_result media(ws63_service_channel *s,uint
         audio_result quiet=ws63_native_tx_quiescent(s->native.handle,s->generation);
         if(quiet!=AUDIO_OK)return quiet;
     }
+#ifdef WS63_AUDIO_PCM_SECURE
+    /* A second media generation must reuse the retained, still-secure ISO;
+     * empty queues alone do not certify its live child/crypto identity. Do not
+     * publish new callbacks/generation before this check. Initial pre-OPEN
+     * binding has no child yet and retains the coordinator's parent guard. */
+    if(s->stream_generation || s->ready || s->tx_open || s->native.owned) {
+        if(!s->ready || !s->owner->associated ||
+           ((s->owner->associated&1u) && !s->tx_open) || !s->native.owned || !s->native.epoch ||
+           s->native.state!=WS63_CHANNEL_LINK_READY || s->native.native_retired ||
+           s->native.stop_requested)return AUDIO_E_STATE;
+        if(s->native.generation!=s->generation)return AUDIO_E_STALE;
+        if(!s->native.crypto_epoch)return AUDIO_E_SECURITY;
+        audio_result secure=ws63_native_iob_secure(s->native.handle,s->generation);
+        if(secure!=AUDIO_OK)return secure;
+    }
+#endif
     audio_result r=audio_as_owner_media_backend(s->owner,s->generation,1);
     if(r!=AUDIO_OK)return r;
     s->callbacks=*cb;s->stream_generation=generation;s->media_enabled=1;

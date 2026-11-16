@@ -1837,7 +1837,7 @@ def main():
         if a.pcm_crypto_identity_cache:
             from parent_auth_evidence import linked_identity_cache
             (out/'crypto-identity-cache-link-audit.json').write_text(json.dumps(linked_identity_cache(disassembly,out),indent=2)+'\n')
-        if a.pcm_secure:(out/'secure-pcm-link-audit.json').write_text(json.dumps(linked_secure_pcm(disassembly,out),indent=2)+'\n')
+        if a.pcm_secure:(out/'secure-pcm-link-audit.json').write_text(json.dumps(linked_secure_pcm(disassembly,out,media_rebind=True),indent=2)+'\n')
     # Produce the same loader/app package shape used by the authorized flasher,
     # while the candidate retains a distinct name and never rewrites backups.
     shutil.copy2(sdk/'output/ws63/acore/boot_bin/root_loaderboot_sign.bin',out/'loaderboot.bin')
@@ -1970,6 +1970,7 @@ def main():
         'security_hci_event_version':int(parent_auth),
         'security_hci_node_version':int(parent_auth),
         'pcm_secure_experiment':a.pcm_secure,
+        'pcm_secure_rebind_version':int(a.pcm_secure),
         'pcm_crypto_identity_cache_version':1 if a.pcm_crypto_identity_cache else 0,
         'pcm_psk4m_experiment':a.pcm_psk4m,
         'pcm_1440_pool_experiment':a.pcm_1440_pool,

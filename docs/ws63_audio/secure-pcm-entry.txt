@@ -930,3 +930,67 @@ driver已封存，成功是正式应用接口与独立静止判据，不是API�
 恢复；一次鉴权/安全重用guard保持。下一继续Host mp_* scratch/旧SMP/代次边界与
 正式安全回连；停止重启、逐帧补零、发现历史、单向、实际参数更新AUTO、高stereo5ms
 低时延目标及M0～M5的安全、资源、恢复和长测保持未完成，不让元数据支线替代工程。
+
+
+2026-11-17 保留ISO的安全媒体重绑定：发布前复核软件修复（接续506d55a4）
+-----------------------------------------------------------------
+本轮核查确认TX_UNCONFIRMED的安全退休/credit归还已独立实现，没有为改善统计而改
+发送结果或pcm_tx_success。发现真正缺口：platform/ws63_service_channel.c的media()
+在队列为空后，直接更新owner.media_enabled、callbacks和stream_generation；没有复核
+被保留的子ISO是否仍LINK_READY、是否已停止/退休及当前private crypto健康。
+原源码的实际C反例在模型中接受了子安全失效/陈旧代次，留下12例中8个预期失败；
+不宣称已在硬件诱发泄漏或坏密钥应用交付，其他START/TX/RX安全检查原先也仍存在。
+
+修复顺序：
+1. 保留原Host任务/非ISR、generation、工作/借用/RX池、DONE未take及TX静止检查。
+2. 对保留通道或已有media代次，确认READY、实际关联、native owned/epoch、LINK_READY、
+   无stop_requested/native_retired及相同parent generation；存在TX关联才要求TX路径。
+3. 非零crypto_epoch及ws63_native_iob_secure(handle,parent)复核成功后，才发布新回调和
+   stream_generation。失败原样返回，旧owner/回调/代次/队列/资源不变，不强清或回收。
+4. 初次pre-OPEN绑定还没有child，沿用既有父鉴权/后续原生安装复核，不伪造child就绪。
+   media_context的精确幂等no-op不重新发布，不把其返回OK视为新的security证明。
+
+这是该时点的复核，不是跨之后时间的安全租约；真正START、提交、RX与故障清理仍走
+原private-live检查，未解除完整SM/旧生产者/重新鉴权或安全恢复guard。没有新队列/
+任务/池/静态对象，不改变标准报文、PCM、r1/2ms/cache/credit、align4或UNCONFIRMED。
+
+实际C的软件验证：
+- 新service测试20模式×两G/T角色，覆盖正常/子health失效/父代次不符、已退休/停止/
+  非owned、epoch或crypto_epoch缺失、RX未清空、TX INFLIGHT/DONE、ISR/错任务、旧流、
+  初次无child及RX-only/TX-only关联门禁。后两者仅门禁模型，不是新单向硬件能力。
+  OPEN/translate/reserve在本测试是不应到达的失败桩；未模拟成功安装或密码运算。
+- 公开engine/platform/coordinator模型真实执行STOP保留associated，再次START时无新
+  CONFIGURE/OPEN，句柄generation前进；旧TX完成/旧RX不能污染新流，当前PCM经正式
+  任务回调及数字sink消费，credit恢复2，最后RELEASE。service/native仍是明确夹具。
+- 真实native TX owner C在同一父/crypto健康夹具下pause→quiescent→resume，新公开
+  source generation的packet/wire counter继续前进；安全失效时resume拒绝且保持paused/
+  计数器/资源。分配次数不增，完成仍UNCONFIRMED。这不证明AES nonce或空口安全。
+
+868/868默认池、869/869大池ASan+UBSan，以及1213工具测试通过。四SDK通过：
+secure320两个节点、明文320 peer/STOP重启、现有secure1440 timed-restart节点1。
+三secure构建的新链接门禁确认media内实际private-health/静止/发布调用，metadata
+pcm_secure_rebind_version=1；明文为0。配对分析严格区分typed版本，旧版缺字段保持0，
+不回写旧硬件结果。链接检查是选定调用边，行为顺序由实际C反例/模型验证，不声称
+静态CFG证明所有生命周期或所有密码路径。
+
+两个明文预处理配置（default及PCM-restart）原/新service C完全相同；普通明文SDK
+构建通过，未声称跨多个历史提交的完整固件也字节相同。选定目标入口media32B、
+media_context32B，与编译器.su一致；新增静态对象0，未重算整机RAM/完整Host峰值。
+
+保留失败：初次专用测试未使用helper及缺失reserve桩导致编译/NotRun，之后原实现
+12例实际8 FAIL；首轮全模型中旧secure构造桩未赋crypto_epoch，新门禁正确拒绝，
+随后发现3个held-RX测试手改READY但未提供完整STOP/retained-ISO状态。修正明确夹具，
+未放宽生产检查。另两构建因/tmp配额停止，不算代码FAIL/测试通过。仅清理本任务已
+终止且已保存source/log/JUnit的临时对象，cleanup回执保留原报告与路径，不改历史。
+
+证据：secure-rebind-red-20261117-r1保存原实现/反例/可执行文件及失败；最终模型、
+四SDK/link/stack和工具/文档绑定于secure-retained-rebind-software-20261117-r1/index。
+所有模型/构建源412项匹配；release-binding提交后记录实际commit，原precommit源码
+provenance不重写。当前板仍上一b17固件、G305/T301正常静止；本轮未烧录或复位。
+
+仍未完成：320B secure STOP/START构建入口目前仍被原策略限制（只准已有1440定时
+restart）；本补丁是放开该入口前的必要保护，不把模型当硬件复用通过。下一需有界
+记录每段同parent/child/crypto epoch、原生counter/资源，接入正常320B构建并冻结
+两角色验证，再继续既定周期交付/安全恢复/SLE等M0～M5；不复制新sender、不放宽
+缓存/r1/credit，也不以标准头责任未明作为其他独立工作的长期阻塞。完整标准body/
+SDU数据面、AUTO、高格式低时延、校准E2E、第三方和长测继续未完成，goal ACTIVE。

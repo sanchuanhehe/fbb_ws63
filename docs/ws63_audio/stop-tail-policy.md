@@ -681,3 +681,13 @@ capture.command及保存driver.py。重做须新输出目录、核对设备及�
 START后故障失效目前是实际core主机反例/修复，不能称已注入硬件故障。原补零
 逐帧归因、窗口/漂移/播放预算、0x25/26真实更新/AUTO、高配置立体声加密/低时延、
 发现/配对历史持久化、第三方及长测门槛继续未完成，范围16b2c50d和goal ACTIVE。
+
+
+2026-11-17 接续：保留ISO的加密媒体重绑定发布前门禁已补齐。旧队列为空不能独立
+证明child/crypto仍有效；media更换回调/代次前复核LINK_READY/owned/未退休/未停止、
+父代次及private crypto健康，失败保留旧状态。最初pre-OPEN仍走父鉴权，不要求尚未
+存在的child；TX路径按实际关联检查，不把RX-only门禁模型声明为单向硬件支持。
+20×2角色实际service C模型、公开core/native跨STOP→START与旧事件隔离、868/869
+ASan+UBSan、1213工具、四SDK通过；无新硬件，不解除secure320 restart/恢复限制。
+详细证据及失败/夹具边界见secure-pcm-entry.txt最新节。STOP仍保留通道，RELEASE才
+解除；原DRAIN/立即取消语义、历史尾帧FAIL及M0～M5/高格式低时延门槛均不变。

@@ -79,7 +79,13 @@ static void formal_fence(void)
     assert(channel.rx.stats.used==2 && !channel.local_receive_closed);
     assert(ws63_service_channel_poll_due(&channel,1)==AUDIO_E_BUSY && !callback_count);
     assert(channel.receive_admission.cancelled==2 && channel.rx_totals.cancelled==2 && !channel.rx.stats.used);
-    channel.receiving=0;formal.generation=2;formal.state=AUDIO_READY;
+    /* The preceding receive fence was not a completed STOP. Model BOTH the
+     * retained secure ISO and public/native retirement before READY/rebind;
+     * changing generation around a borrowed TX is not a STOP certificate. */
+    channel.receiving=0;channel.tx_open=1;tx_live=tx_paused=1;
+    owner.associated=3;channel.native.epoch=channel.native.crypto_epoch=4;
+    formal.tx[0].state=0;formal.stats.tx_used=0;formal.stats.credits=2;
+    formal.generation=2;formal.state=AUDIO_READY;
     assert(ws63_service_channel_media_context(&channel,2,&channel.callbacks,NULL)==AUDIO_E_ARGUMENT);
     assert(ws63_service_channel_media_context(&channel,3,&channel.callbacks,&formal)==AUDIO_E_STALE && channel.local_receive_closed);
     assert(ws63_service_channel_media_context(&channel,2,&channel.callbacks,&formal)==AUDIO_OK &&

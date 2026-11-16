@@ -1981,3 +1981,13 @@ OFF secure320/MEDIA各39ALLOC/bin/sign与c4相同；ON静态60B，open80/close48
 详sync-frame-contract.md及prefix-marker-hardware-20261117-r1；当前A/G305/T301静止。
 完整标准body/SDU实际接入、周期交付、STOP/START/逐帧补零、发现历史、安全恢复/
 SLE/实际AUTO/高格式低时延/长测等M0～M5继续ACTIVE，不以局部判别完成关闭goal。
+
+
+2026-11-17 保留ISO安全媒体重绑定软件修复：空队列后仍须复核native ready/owned/
+父代次/未退休或停止/非零crypto epoch与private健康，成功后才发布新callback/gen；
+失败零副作用。初次pre-OPEN保留父鉴权，TX条件按关联方向，未解除重新鉴权guard。
+868/869模型、1213工具、四SDK；原C实际反例8/12 FAIL、旧构造/held-RX夹具FAIL及
+/tmp配额失败全部保留，未改生产门禁迁就夹具。无新增静态对象，media/media_context
+目标入口各32B、非完整峰值；本轮未烧录/复位，板仍b17静止。详secure-pcm-entry.txt。
+secure320正常STOP/START入口尚未放开，后继同ISO/crypto/counter有界观测及两角色
+正式验证；标准body/SDU责任、周期交付、恢复/SLE/AUTO/高目标/长测等继续ACTIVE。

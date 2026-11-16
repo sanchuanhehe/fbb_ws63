@@ -48,7 +48,11 @@ audio_result ws63_native_deadline_snapshot(ws63_deadline_snapshot *out)
 }
 #endif
 audio_result ws63_native_channel_open_secure(ws63_native_channel *c,uint32_t e,const audio_iob_wire *w,const ws63_iob_parent *p)
-{ return ws63_native_channel_open(c,e,w,p); }
+{
+    audio_result r=ws63_native_channel_open(c,e,w,p);
+    if(r==AUDIO_OK)c->crypto_epoch=e; /* explicit secure-constructor fixture */
+    return r;
+}
 audio_result ws63_parent_crypto_reserve_iob(uint16_t acb,uint32_t gen,uint32_t epoch,uint32_t proposed,uint32_t *id)
 { assert(!acb && gen && epoch);*id=proposed?proposed:3;return AUDIO_OK; }
 audio_result ws63_native_iob_translate_owned(const audio_iob_wire *w,const ws63_iob_parent *p,uint64_t t,

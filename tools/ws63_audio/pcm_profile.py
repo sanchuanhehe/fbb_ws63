@@ -560,6 +560,10 @@ def campaign_profile(expected,peer_reset=False):
                       'pcm_fail_acquisition','hci_fragment_probe')) or any(b.get('pcm_wrong_key_role') is not None for b in expected.values())):
         raise ValueError('GPIO trace requires single3s baseline without fault/reuse fixtures')
     fresh=[b.get('parent_fresh_pair_experiment',False) for b in expected.values()]
+    rebind=[b.get('pcm_secure_rebind_version',0) for b in expected.values()]
+    if (any(type(v) is not int or v not in (0,1) for v in rebind) or rebind[0]!=rebind[1] or
+        rebind[0] and not all(security)):
+        raise ValueError('matching typed retained secure rebind policies require encrypted PCM')
     if any(type(v) is not bool for v in fresh) or fresh[0]!=fresh[1] or (fresh[0] and not all(security)):
         raise ValueError('matching explicit secure fresh-pairing fixtures required')
     capture=[b.get('pcm_layout_capture_experiment',False) for b in expected.values()]

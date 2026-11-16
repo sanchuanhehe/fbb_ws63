@@ -1297,3 +1297,9 @@ AES/所有硬件模式通用ABI。正式无捕获结果、此前诊断PD/SED及�
 
 本轮无Hi3322/3372硬件、无音频板RF、无校准E2E/高格式或长测验收。此有限判别
 不作为其他可独立推进的M0～M5工作的长期阻塞，原guard与未完成项继续保留。
+
+
+2026-11-17 STOP/RELEASE参考的WS63落点：保留同ISO重启时，新增媒体代次/回调发布前
+复核子链路及private crypto健康。Hi3322既有STOP与data-path remove/release分离只
+是语义参考，不证明WS63安全复用或尾PCM策略。WS63实际C反例/修复、counter连续性
+模型、四SDK及未完成边界见secure-pcm-entry.txt；无新增Hi芯片或WS63硬件验收。

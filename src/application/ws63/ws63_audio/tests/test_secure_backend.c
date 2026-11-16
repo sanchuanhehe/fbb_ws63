@@ -38,12 +38,35 @@ int main(int argc,char **argv)
     assert(context->stats.tx_used==1 && context->stats.credits==1);
     audio_rx_info info={.sequence=1,.status=AUDIO_RX_VALID,.length=TEST_PCM_BYTES,
         .reference_us=now,.time_quality=AUDIO_TIME_LOCAL};
-    if(!strcmp(mode,"normal") || !strcmp(mode,"cleanup")) {
+    if(!strcmp(mode,"normal") || !strcmp(mode,"cleanup") || !strcmp(mode,"restart")) {
         media.sent(media.user,h,ticket,AUDIO_E_TX_UNCONFIRMED);poll();
         assert(sent==1 && context->stats.tx_used==0 && context->stats.credits==2);
         request(AUDIO_STOP);
         if(!strcmp(mode,"cleanup"))security_result=AUDIO_E_SECURITY;
-        finish_stop();request(AUDIO_RELEASE);poll();
+        finish_stop();
+        if(!strcmp(mode,"restart")) {
+            unsigned opened=local_calls[AUDIO_AS_OPEN],configured=configuration_requests;
+            uint32_t old_generation=h.generation;
+            assert(context->generation>old_generation && observation.associated==3 && !aborts);
+            start(0);assert(audio_get_streams(context,&h,&rh)==AUDIO_OK && h.generation>old_generation);
+            unsigned stale=sent;
+            media.sent(media.user,(audio_stream_handle){old_generation,1},ticket,AUDIO_E_TX_UNCONFIRMED);
+            assert(sent==stale && !aborts && context->stats.tx_used==0 && context->stats.credits==2);
+            assert(audio_submit(context,h,pcm,sizeof(pcm),now,&ticket)==AUDIO_OK);
+            assert(audio_ws63_host_flush_submissions()==AUDIO_OK && native_submitted==2);
+            media.sent(media.user,h,ticket,AUDIO_E_TX_UNCONFIRMED);poll();
+            assert(sent==2 && !context->stats.tx_used && context->stats.credits==2 && context->stats.tx_unconfirmed==2);
+            unsigned before_rx=received,before_sink=consumed;
+            media.receive(media.user,(audio_stream_handle){old_generation,2},pcm,&info);
+            assert(received==before_rx && !context->stats.rx_used);
+            info.reference_us=now;
+            media.receive(media.user,rh,pcm,&info);poll();
+            assert(received==before_rx+1 && context->stats.rx_used==1);
+            now+=60000;poll();assert(consumed==before_sink+1 && !context->stats.rx_used);
+            assert(local_calls[AUDIO_AS_OPEN]==opened && configuration_requests==configured);
+            request(AUDIO_STOP);finish_stop();
+        }
+        request(AUDIO_RELEASE);poll();
         observation.ready=0;observation.associated=0;observation.retired=1;
         respond();assert(audio_get_state(context)==AUDIO_DISCONNECTED && !aborts);
     } else {

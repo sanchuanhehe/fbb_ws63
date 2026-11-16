@@ -29,6 +29,22 @@ int main(void)
     program();returned(0x80,0);ws63_native_tx_result r;
     assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.result==AUDIO_E_TX_UNCONFIRMED &&
         r.generated_valid && r.generated_us==1000 && r.source_generation==22);
+    /* Same retained ISO/crypto owner; new public stream does not allocate a
+     * fresh nonce/counter namespace. These are actual TX-owner transitions,
+     * while MIC query/private security and real retirement remain fixtures. */
+    uint64_t previous_packet=r.packet_counter,previous_wire=r.wire_counter;
+    unsigned allocations=alloc_calls,frees=buf_free_calls;
+    assert(ws63_native_tx_pause(1,11)==AUDIO_OK && ws63_native_tx_quiescent(1,11)==AUDIO_OK);
+    private_health=AUDIO_E_SECURITY;
+    assert(ws63_native_tx_resume(1,11)==AUDIO_E_SECURITY);
+    ws63_native_tx_stats paused;ws63_native_tx_stats_get(&paused);
+    assert(paused.paused && paused.descriptor_base==previous_packet && paused.wire_base==previous_wire && paused.counter_used==1);
+    private_health=AUDIO_OK;assert(ws63_native_tx_resume(1,11)==AUDIO_OK);
+    assert(ws63_native_tx_submit_origin(1,11,2,data,320,23,1000,10000)==AUDIO_OK);
+    program();returned(0,0);
+    assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.source_generation==23 &&
+        r.packet_counter>previous_packet && r.wire_counter>previous_wire && r.result==AUDIO_E_TX_UNCONFIRMED);
+    assert(alloc_calls==allocations && buf_free_calls==frees);
     assert(ws63_native_tx_submit(1,11,2,data,320,10000)==AUDIO_OK);
     private_health=AUDIO_E_SECURITY;program();
     assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.result==AUDIO_E_SECURITY && !r.raw_valid);

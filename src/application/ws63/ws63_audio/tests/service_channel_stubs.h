@@ -155,12 +155,13 @@ void ws63_native_iob_stats(ws63_native_stats *out) { memset(out,0,sizeof(*out));
 #endif
 #ifdef WS63_AUDIO_PCM_SECURE
 static audio_result secure_result;
+static unsigned model_child_secure_checks;
 audio_result ws63_native_iob_secure(uint16_t h,uint32_t generation)
 {
 #ifdef WS63_AUDIO_PCM_DUE_GUARD_TRACE
     now+=guard_delay[2];
 #endif
-    assert(h==3 && generation && !irq && tid==15);return secure_result;
+    assert(h==3 && generation && !irq && tid==15);++model_child_secure_checks;return secure_result;
 }
 #endif
 #ifndef WS63_TEST_PARAMETER_LLCP
@@ -373,7 +374,7 @@ static void setup(ws63_service_channel *s,audio_as_owner *o,uint8_t role,uint32_
     rx_task_result=AUDIO_E_BUSY;rx_task_calls=0;memset(&rx_task_sample,0,sizeof(rx_task_sample));
     test_return_count=test_return_cursor=0;
 #ifdef WS63_AUDIO_PCM_SECURE
-    secure_result=AUDIO_OK;
+    secure_result=AUDIO_OK;model_child_secure_checks=0;
 #endif
 #ifdef WS63_AUDIO_PCM_DUE_PRIORITY
     ordinary_delay=0;ordinary_polls=control_polls=0;test_terminal=0;test_terminal_result=AUDIO_OK;
