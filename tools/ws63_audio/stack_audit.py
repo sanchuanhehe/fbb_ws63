@@ -322,6 +322,14 @@ def radio_anchor_path(rows,path):
         ('audio_iob_collect_next_receive','_origin'),('audio_iob_periodic_identify','_at'))}
     def calls(c,t):return any(e['symbol']==t for e in lookup.get(c,{}).get('edges',[]))
     for name in path:
+        if name=='ws63_service_timing_submit' and result and not calls(result[-1],name) and \
+           calls(result[-1],'ws63_service_update_submit') and calls('ws63_service_update_submit',name):
+            result.append('ws63_service_update_submit')
+        if name=='audio_radio_task_project':
+            target='audio_radio_task_project3' if result and calls(result[-1],'audio_radio_task_project3') else name
+            result.append(target)
+            if calls(target,'task_project'):result.append('task_project')
+            continue
         new=aliases.get(name)
         if new and result and calls(result[-1],new):result.append(new)
         elif new and calls(name,new):result.extend((name,new))
@@ -353,6 +361,12 @@ def service_timing_paths(rows,source_budget=False,clock_provider=False):
             'audio_radio_task_project','audio_radio_unproject'],
         source_phase_periodic=['ws63_service_timing_origin','plan_source_phase','audio_iob_collect_next_receive',
             'audio_iob_periodic_measure'])
+    if any(r['name']=='ws63_service_update_submit' for r in rows):
+        # Distinct simultaneous frames for the accepted OLD/NEW cutover path;
+        # do not add it to the ordinary selection path as sequential work.
+        paths['tx_cutover_projection']=['ws63_service_channel_submit_origin','ws63_service_update_submit',
+            'ws63_service_timing_submit_cutover','ws63_service_timing_submit','audio_iob_collect_select_cutover',
+            'audio_iob_collect_at_cutover','audio_iob_collect_at','audio_radio_task_project','audio_radio_unproject']
     if clock_provider:
         paths['tx_collection_capture']=['ws63_service_channel_submit_origin','ws63_service_timing_submit',
             'controller_observe','ws63_native_llcp_controller_clock']

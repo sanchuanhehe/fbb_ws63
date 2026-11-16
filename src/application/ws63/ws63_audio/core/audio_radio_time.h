@@ -69,4 +69,11 @@ typedef struct {
  * calibration/proof bit or native admission. Inputs/output must not overlap. */
 audio_result audio_radio_task_project(const audio_radio_task_sample *,uint32_t generation,
     uint64_t now_us,audio_radio_instant target,const audio_radio_task_limits *,audio_radio_task_window *);
+/* Three endpoints of ONE immutable collection calculation. Same results and
+ * first error as three sequential single projections, with one sample/limits
+ * freshness and association check for the shared inputs. All outputs remain
+ * untouched on failure. No persisted projection, clock read or relaxed bound;
+ * inputs/output must not overlap. This is not a service/physical time proof. */
+audio_result audio_radio_task_project3(const audio_radio_task_sample *,uint32_t generation,
+    uint64_t now_us,const audio_radio_instant targets[3],const audio_radio_task_limits *,audio_radio_task_window out[3]);
 #endif

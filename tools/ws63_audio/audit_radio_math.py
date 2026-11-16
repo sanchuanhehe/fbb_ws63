@@ -78,7 +78,7 @@ def abi_source(contract):
         '};*n=sizeof(v)/sizeof(v[0]);return v;}\n')
 
 
-def linked_math(assembly,radio_anchor=False):
+def linked_math(assembly,radio_anchor=False,shared_projection=False):
     """Actual selected RV32 divide/zero-branch witnesses, not a cycle bound."""
     def body(name):
         m=re.findall(r'^([0-9a-f]+) <'+re.escape(name)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S)
@@ -87,7 +87,9 @@ def linked_math(assembly,radio_anchor=False):
     def divides(code):
         return [(i,a,arg) for i,(a,op,arg) in enumerate(code) if op in ('jal','jal16','j','j16','call','tail') and re.search(r'<[^>]*(?:div|mod)di3>',arg)]
     if type(radio_anchor) is not bool:raise ValueError('explicit radio anchor selection required')
-    unproject=body('audio_radio_unproject');collect=body('audio_iob_collect_at_origin' if radio_anchor else 'audio_iob_collect_at');task=body('audio_radio_task_project')
+    if type(shared_projection) is not bool:raise ValueError('explicit shared projection selection required')
+    unproject=body('audio_radio_unproject');collect=body('audio_iob_collect_at_origin' if radio_anchor else 'audio_iob_collect_at')
+    task=body('task_project' if shared_projection else 'audio_radio_task_project')
     division=divides(task);zero=[];addresses={a:i for i,(a,_,_) in enumerate(task)}
     if len(division)==1:
         call_index,call_address,_=division[0]
@@ -111,9 +113,16 @@ def linked_math(assembly,radio_anchor=False):
                 zero_block=z[0][0],division=call_address,continuation=int(jump[1],16)))
     checks={'unproject_no_software64_divide':not divides(unproject),'collection_no_software64_divide':not divides(collect),
         'nonzero_rate64_divide_retained':len(division)==1,'explicit_zero_rate_bypass':len(zero)==1}
+    if shared_projection:
+        checks.update(single_uses_shared_worker=len(_sites(body('audio_radio_task_project'),'task_project'))==1,
+            triple_uses_shared_worker=len(_sites(body('audio_radio_task_project3'),'task_project'))==1,
+            worker_unprojects_one_sample=len(_sites(task,'audio_radio_unproject'))==1,
+            collection_uses_triple=len(_sites(collect,'audio_radio_task_project3'))==1 and
+                not _sites(collect,'audio_radio_task_project'))
     if not all(checks.values()):raise ValueError('radio math link witness failed: '+repr(checks))
     return dict(scope='selected actual RV32 call and zero-branch witnesses only; NOT all-path cycles, oscillator error, RF or M0-M5 acceptance',
-        checks=checks,zero_rate_witness=zero[0],full_acceptance=False)
+        checks=checks,zero_rate_witness=zero[0],full_acceptance=False,
+        **({'shared_projection':True} if shared_projection else {}))
 
 
 def linked_periodic_math(assembly,build,radio_anchor=False):

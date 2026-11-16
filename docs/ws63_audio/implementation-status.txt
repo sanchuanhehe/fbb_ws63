@@ -1864,3 +1864,11 @@ raw RX错误和原FAIL保留；32尾帧全DRAIN、2167UNCONFIRMED及资源门禁
 131SHA硬件、3项source-budget附录/旧v1四UART逐字典重放见native-tx-copy.md。
 Host返回3ms声明多次超出，非纯生成预算；下一针对准备前段/flush/顺序做实际
 优化接planner，不扩大窗口。geometry/AUTO、安全恢复/高目标/M0～M5仍未完成。
+
+2026-11-16 b72c1c362接续：Host重复完整channel假设未成立，旧TX-only候选不重复。
+实际选窗同一冻结clock的3投影改为一次共有校验/反算，逐目标原边界、全成功发布；
+不是跨post缓存，不删除native现场安全/资源复核，不改任何窗口/PCM/r1/cache/credit。
+900000旧C等价、790/791 ASan+UBSan、1178工具及4SDK通过；有界栈增加单独核算，
+SRAM和OPEN不变。先冻结提交，再同条件8轮AB/角色对照；软件通过不算质量或WCET。
+详细契约/源码/命令/初次夹具失败/预算与待测范围见native-tx-copy.md最新节。原M0～M5、
+高48k24stereo5ms低时延、完整geometry/AUTO、安全恢复/SLE/长测仍ACTIVE。

@@ -394,3 +394,55 @@ credit门禁安全。源8段first→last2989952～3059056us、first→close29999
 业务planner；不再以新增一般观测或完整参考逆向阻塞协议实现。完整geometry正常
 生效事务/readback/AUTO、头部生成/真实PHY开销、安全恢复、单向/发现绑定、普通
 SLE/第三方及M0～M5/高stereo低时延原门槛均继续未完成，goal保持ACTIVE。
+
+
+## 2026-11-16：同一选窗调用的三目标投影去重（软件阶段）
+
+接续 b72c1c362，goal 仍 ACTIVE。没有把此前 7d5 的 106～109us 检查/复制样本
+解释成全部242次公开过期、280次补零的原因，也未改源格式/内容、r1、缓存、credit、
+预留或本地截止点。实查 `audio_ws63_host_poll` 仅作 session 协调和公开 core；不是
+再次执行完整 service channel。旧 TX-only flush 已有对照且仍默认 OFF，不重复启用。
+
+实际可去重的是 `audio_iob_collect_at_origin` 对同一只读 wire、同一已复制 clock、
+同一 now/parent generation 连续计算 group、opening、next_opening：旧三次单点投影
+各自验证 sample/reference 并 unproject。改为内部三目标投影，一次验证共有输入，逐个
+保留目标边界、非零漂移的向上取整、30bit回绕、误差扩展和原顺序首错误。仅调用内
+复用，不缓存跨 post/会话/map revision 的数据。三个结果全成功才发布；第二/第三点
+失败仍不修改调用方窗口。select 的 BUSY/TIMEOUT、new-origin/cutover、窗口不变。
+
+原生发送的 live owner/identity/security、collection/deadline、容量/MIC、align4、EM
+源重叠拒绝、失败回滚、原地址恢复和真实退休均未变。没有加入同步头或 RX skip，
+也没有以参考芯片 H=2/H=5 解释 WS63 实际头生成。封装责任未闭合和实际PHY开销
+继续原问题记录；本项不改变97ed区分 native输入324B/PHY模型331B的契约。
+
+验证与资源：
+- `shared-projection-equivalence-20261116-r1` 用正式 audit_radio_math 从 Git 固定
+  8fde50e6 取独立原始头/C，当前头/C另编译，900000比较零差异、失败输出不变。
+  它比较原有纯数学 API，不是新硬件/时钟校准或 QEMU/RF 测试。
+- 真实三目标 C 边界模型覆盖两角色、回绕、正/负/零 delta、0/非零 rate、每一点非法/
+  超距、第二/第三失败、陈旧样本与非法后续目标的首错误顺序及全输出不发布。
+  默认池790/790、大池791/791 ASan+UBSan；LSan沿用ptrace限制关闭。
+- 四 SDK：build-shared-projection-{media-control,secure320}-node1-20261116-r1 和
+  build-shared-projection-media-node{1,2}-20261116-r1。前两者关闭 native 诊断；不声称
+  与旧固件相同，本次纯数学实现也进入它们。MEDIA诊断配置与7d5一致。
+- 工具1178项；初次新增栈夹具因伪调用目标地址未对应符号地址而失败，修正夹具实际
+  地址后通过，未放宽实际边检查。初次栈CLI误用非artifacts输出被拒，输出均保留。
+- 实际ELF明确见 collect→project3→task_project→unproject；单点wrapper也必须进入
+  同一worker，保留0 rate跳过/非0 rate64位除法见证，不接受只有符号/间接调用。
+- MEDIA SRAM输入186352/RW186324B、关闭诊断MEDIA185952/185924、secure320
+  111409/111381均未增加；不含厂商、heap/EM、栈与对齐。OPEN所选2880/2864不变。
+  collect帧256→368B；project3新增112B；task_project64B；单点wrapper32B；unproject48B。
+  当前所选TX投影1152B、cutover投影1472B、source-origin736B；不是全部回调/ROM/IRQ峰值。
+  旧ELF部分边深度未知保留UNKNOWN，不由入口相加伪造旧峰值。
+
+现阶段仅证明重复验证已合并和模型结果一致，不能称毫秒等待已解决、纯CPU加速或可靠
+Host上界。保持原SOURCE_JOB3000us为已多次被实测超出的工程声明，不将callback总最大值
+机械充当生成预算；不给planner新增proof位或AUTO资格。源码/模型/4构建/审计与原始
+失败冻结于 `artifacts/ws63-audio/shared-projection-software-20261116-r1/`；提交绑定另存。
+
+软件先本地提交，再按同配置固定8轮交替/换角色 A301 B301 A305 B305 B301 A301 B305 A305。
+A为已冻结7d5原版，B为本次共享计算，均native-frontier ON；每方向两段约3s，45s仅观察。
+每轮必须正常map/参数实际生效、正式回调、STOP DRAIN/RELEASE和资源静止后才进入下一轮；
+保留control原FAIL。分别比较选窗区间、源post/flush、正式内容/消费/补零/native错误、
+安全退休/credit与资源。没有外部LA或跨端校准时不得给E2E结论。全部旧UNKNOWN、
+UNCONFIRMED、恢复/普通SLE/高格式低时延/AUTO/长期M0～M5均未关闭。

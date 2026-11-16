@@ -6285,3 +6285,11 @@ witness. Tests reuse the existing native owner fixture, explicitly not ROM/RF.
 Builder builds only; original serial_flash/control_campaign device effects and
 strict authorized retirement gates are unchanged. Do not infer full AUTO,
 PCM quality, calibrated E2E or M0-M5 from this diagnostic.
+
+2026-11-16 同一选窗三投影：audit_radio_math.py NEW 仍从固定8fde50e6独立取原C/头
+与当前C/头比较900000例；不访问/修改设备。build_audio实际ELF审计显式选择
+shared_projection=True，必须collect→project3→task_project以及single→task_project、
+worker→unproject各实际调用边和原非零rate除法/零rate旁路，不用符号存在替代。
+stack_audit.py BUILD artifacts/ws63-audio/NEW 沿真实direct边纳入project3/worker及
+MEDIA update/cutover入口，各同时驻留分支分开，缺边/边深度未知继续UNKNOWN。
+模型、静态、构建不等于硬件提速或Host上界。原命令/依赖/输出和设备修改边界不变。

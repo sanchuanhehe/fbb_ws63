@@ -4877,3 +4877,11 @@ Host返回3ms声明多次超出，不能将其最大值直接作生成预算。�
 提交顺序和有证重复工作，保持STOP/控制/安全/资源检查，不改cache/r1/credit或
 换简单PCM取得通过。131SHA+预算3项附录见native-tx-copy.md；全参数/AUTO及所有
 未修订M0～M5/高目标继续ACTIVE。两板G305/T301正常RELEASE，无活动实验。
+
+2026-11-16 b72c1c362接续：Host重复完整channel假设未成立，旧TX-only候选不重复。
+实际选窗同一冻结clock的3投影改为一次共有校验/反算，逐目标原边界、全成功发布；
+不是跨post缓存，不删除native现场安全/资源复核，不改任何窗口/PCM/r1/cache/credit。
+900000旧C等价、790/791 ASan+UBSan、1178工具及4SDK通过；有界栈增加单独核算，
+SRAM和OPEN不变。先冻结提交，再同条件8轮AB/角色对照；软件通过不算质量或WCET。
+详细契约/源码/命令/初次夹具失败/预算与待测范围见native-tx-copy.md最新节。原M0～M5、
+高48k24stereo5ms低时延、完整geometry/AUTO、安全恢复/SLE/长测仍ACTIVE。

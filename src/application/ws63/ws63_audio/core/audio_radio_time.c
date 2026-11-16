@@ -73,10 +73,14 @@ static int shifted(uint64_t base,int64_t delta,uint64_t *out)
     }
     return 1;
 }
-audio_result audio_radio_task_project(const audio_radio_task_sample *s,uint32_t generation,
-    uint64_t now,audio_radio_instant target,const audio_radio_task_limits *l,audio_radio_task_window *out)
+/* Private bounded multi-target worker. Inputs are one immutable capture and
+ * one now value, never a cache spanning task turns or reference revisions.
+ * The caller provides private scratch when more than one output is needed. */
+static __attribute__((noinline)) audio_result task_project(const audio_radio_task_sample *s,uint32_t generation,
+    uint64_t now,const audio_radio_instant *targets,unsigned count,const audio_radio_task_limits *l,audio_radio_task_window *out)
 {
-    if(!s || !l || !out || !generation || target.coarse>AUDIO_RADIO_MASK || target.fine_us>=125u ||
+    if(!s || !l || !out || !targets || !count || count>3 || !generation ||
+       targets[0].coarse>AUDIO_RADIO_MASK || targets[0].fine_us>=125u ||
        !l->max_distance_us || l->max_distance_us>1000000u || l->rate_error_ppm>1000000u ||
        l->association_error_us>0xffffffu || l->read_error_us>0xffffffu)return AUDIO_E_ARGUMENT;
     if(!s->before_us || s->after_us<s->before_us || s->after_us-s->before_us>1000u)return AUDIO_E_DATA;
@@ -86,21 +90,42 @@ audio_result audio_radio_task_project(const audio_radio_task_sample *s,uint32_t 
         (audio_radio_instant){s->local_tick,0},&mapped);
     if(result!=AUDIO_OK)return result;
     if(mapped.coarse!=s->remote.coarse || mapped.fine_us!=s->remote.fine_us)return AUDIO_E_DATA;
-    uint32_t distance=(target.coarse-mapped.coarse)&AUDIO_RADIO_MASK;
-    int64_t ticks=distance;if(distance>=UINT32_C(0x20000000))ticks-=(INT64_C(1)<<30);
-    int64_t delta=ticks*125+target.fine_us-mapped.fine_us;
-    uint64_t magnitude=(uint64_t)(delta<0?-delta:delta);
-    if(magnitude>l->max_distance_us)return AUDIO_E_ARGUMENT;
-    /* Include the unknown coarse phase in the relative-rate term, round
-     * upward, and retain both TCXO endpoints rather than a guessed midpoint. */
-    /* Zero is the explicit nominal model, not calibrated perfect clocks.
-     * Its expansion is identically zero; nonzero bounds retain ceil64 math. */
-    uint64_t rate=l->rate_error_ppm?
-        ((magnitude+125u)*l->rate_error_ppm+999999u)/1000000u:0;
-    uint64_t margin=rate+l->association_error_us+l->read_error_us;
-    uint64_t low,high;
-    if(!shifted(s->before_us,delta,&low) || !shifted(s->after_us,delta,&high) ||
-       low<125u+margin || margin>UINT64_MAX-high)return AUDIO_E_DATA;
-    audio_radio_task_window value={low-125u-margin,high+margin,delta,(uint32_t)margin};
-    *out=value;return AUDIO_OK;
+    for(unsigned i=0;i<count;i++) {
+        audio_radio_instant target=targets[i];
+        if(target.coarse>AUDIO_RADIO_MASK || target.fine_us>=125u)return AUDIO_E_ARGUMENT;
+        uint32_t distance=(target.coarse-mapped.coarse)&AUDIO_RADIO_MASK;
+        int64_t ticks=distance;if(distance>=UINT32_C(0x20000000))ticks-=(INT64_C(1)<<30);
+        int64_t delta=ticks*125+target.fine_us-mapped.fine_us;
+        uint64_t magnitude=(uint64_t)(delta<0?-delta:delta);
+        if(magnitude>l->max_distance_us)return AUDIO_E_ARGUMENT;
+        /* Include the unknown coarse phase in the relative-rate term, round
+         * upward, and retain both TCXO endpoints rather than a guessed midpoint. */
+        /* Zero is the explicit nominal model, not calibrated perfect clocks.
+         * Its expansion is identically zero; nonzero bounds retain ceil64 math. */
+        uint64_t rate=l->rate_error_ppm?
+            ((magnitude+125u)*l->rate_error_ppm+999999u)/1000000u:0;
+        uint64_t margin=rate+l->association_error_us+l->read_error_us;
+        uint64_t low,high;
+        if(!shifted(s->before_us,delta,&low) || !shifted(s->after_us,delta,&high) ||
+           low<125u+margin || margin>UINT64_MAX-high)return AUDIO_E_DATA;
+        audio_radio_task_window value={low-125u-margin,high+margin,delta,(uint32_t)margin};
+        out[i]=value;
+    }
+    return AUDIO_OK;
+}
+
+audio_result audio_radio_task_project(const audio_radio_task_sample *s,uint32_t generation,
+    uint64_t now,audio_radio_instant target,const audio_radio_task_limits *l,audio_radio_task_window *out)
+{ return task_project(s,generation,now,&target,1,l,out); }
+
+audio_result audio_radio_task_project3(const audio_radio_task_sample *s,uint32_t generation,
+    uint64_t now,const audio_radio_instant targets[3],const audio_radio_task_limits *l,audio_radio_task_window out[3])
+{
+    if(!out)return AUDIO_E_ARGUMENT;
+    audio_radio_task_window scratch[3];
+    audio_result r=task_project(s,generation,now,targets,3,l,scratch);
+    /* All-or-nothing, including a failing second or third target. No caller
+     * can publish a partially projected collection window. */
+    if(r==AUDIO_OK)for(unsigned i=0;i<3;i++)out[i]=scratch[i];
+    return r;
 }

@@ -152,6 +152,23 @@ class StackAuditTest(unittest.TestCase):
         self.assertEqual(paths['tx_collection_projection']['selected_path_reservation'],96)
         self.assertEqual(paths['tx_collection_capture']['selected_path_reservation'],64)
         self.assertIn('error',service_timing_paths([r for r in rows if r['name']!=names[12]])['rx_timed_capture'])
+        # New local three-target calculation has its own scratch/worker stack.
+        # Follow direct edges, never substitute merely present helper symbols.
+        expanded=dict(addresses,audio_radio_task_project3=0x8000,task_project=0x8100)
+        new_links=dict(links)
+        new_links[names[3]]=[names[4],'audio_radio_task_project3']
+        new_links.update(audio_radio_task_project3=['task_project'],task_project=['audio_radio_unproject'])
+        added=[]
+        for name,a in expanded.items():
+            frame=16 if name in addresses else 32
+            code=[(a,'push',f'{{ra}},-{frame}')]+[(a+2+i*4,'jal',f'ra,{expanded[t]:x} <{t}>')
+                for i,t in enumerate(new_links.get(name,[]))]
+            added.append(analyze_function(dict(name=name,address=a,size=64),code,set(expanded.values())))
+        projection=service_timing_paths(added)['tx_collection_projection']
+        self.assertTrue(projection['all_edges_present'])
+        self.assertEqual(projection['selected_path_reservation'],144)
+        damaged=[dict(r,edges=[] if r['name']=='task_project' else r['edges']) for r in added]
+        self.assertFalse(service_timing_paths(damaged)['tx_collection_projection']['all_edges_present'])
         # Same frame/edge math, but actual callers select explicit origin APIs.
         aliases={n:n+'_origin' for n in names[2:4]}
         anchored=[dict(r,name=aliases.get(r['name'],r['name']),

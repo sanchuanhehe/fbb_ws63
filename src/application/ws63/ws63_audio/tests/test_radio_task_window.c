@@ -25,6 +25,20 @@ static void rejected(const audio_radio_task_sample *s,uint32_t gen,uint64_t now,
     audio_radio_task_window out,saved;memset(&saved,0xa5,sizeof(saved));out=saved;
     assert(audio_radio_task_project(s,gen,now,target,l,&out)==result && !memcmp(&out,&saved,sizeof(out)));
 }
+static void triple(const audio_radio_task_sample *s,uint32_t gen,uint64_t now,
+    const audio_radio_instant targets[3],const audio_radio_task_limits *l)
+{
+    audio_radio_task_window expected[3],actual[3],saved[3];
+    memset(saved,0xa5,sizeof(saved));memcpy(actual,saved,sizeof(actual));
+    audio_result result=AUDIO_OK;
+    for(unsigned i=0;i<3 && result==AUDIO_OK;i++)
+        result=audio_radio_task_project(s,gen,now,targets[i],l,&expected[i]);
+    assert(audio_radio_task_project3(s,gen,now,targets,l,actual)==result);
+    if(result!=AUDIO_OK){assert(!memcmp(actual,saved,sizeof(actual)));return;}
+    for(unsigned i=0;i<3;i++)assert(actual[i].earliest_us==expected[i].earliest_us &&
+        actual[i].latest_us==expected[i].latest_us && actual[i].delta_us==expected[i].delta_us &&
+        actual[i].model_margin_us==expected[i].model_margin_us);
+}
 int main(void)
 {
     unsigned vectors=0;const uint32_t rates[]={0,1,500,20000,1000000};
@@ -35,6 +49,8 @@ int main(void)
             audio_radio_task_limits l={1000000,rates[rr],7,1};audio_radio_task_window w;
             assert(audio_radio_task_project(&s,7,s.after_us,point(s.remote,delta),&l,&w)==AUDIO_OK);
             assert(w.delta_us==delta && w.earliest_us<=w.latest_us);
+            const audio_radio_instant targets[3]={point(s.remote,delta),point(s.remote,-delta),s.remote};
+            triple(&s,7,s.after_us,targets,&l);
             /* Independent physical containment oracle. For every fractional
              * phase endpoint, both latch-time endpoints and +/-slope error,
              * retain rational microseconds rather than copy the C rounding.
@@ -81,6 +97,19 @@ int main(void)
     rejected(&bad,7,125,target,&l,AUDIO_E_DATA); /* low endpoint underflow */
     bad=s;bad.before_us=UINT64_MAX-1;bad.after_us=UINT64_MAX;bad.reference.observed_us=bad.before_us;
     rejected(&bad,7,UINT64_MAX,target,&l,AUDIO_E_DATA); /* upper expansion overflow */
+    /* Transactional failure at every endpoint, including stale samples with
+     * invalid LATER targets. Sequential first-error order must be retained. */
+    audio_radio_instant targets[3]={s.remote,point(s.remote,1000),point(s.remote,-1000)};
+    for(unsigned i=0;i<3;i++) {
+        audio_radio_instant original=targets[i];targets[i].fine_us=125;
+        triple(&s,7,s.after_us,targets,&l);triple(&s,8,s.after_us,targets,&l);
+        triple(&s,7,s.after_us+100001,targets,&l);targets[i]=point(s.remote,1000001);
+        triple(&s,7,s.after_us,targets,&l);targets[i]=original;
+    }
+    triple(&bad,7,UINT64_MAX,targets,&l);
+    triple(NULL,7,s.after_us,targets,&l);triple(&s,7,s.after_us,targets,NULL);
+    assert(audio_radio_task_project3(&s,7,s.after_us,NULL,&l,&w)==AUDIO_E_ARGUMENT);
+    assert(audio_radio_task_project3(&s,7,s.after_us,targets,&l,NULL)==AUDIO_E_ARGUMENT);
     assert(vectors==820);
     printf("Radio/task conditional window PASS:%u physical-containment vectors; no calibrated clock proof\n",vectors);
     return 0;

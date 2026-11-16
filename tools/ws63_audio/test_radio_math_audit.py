@@ -64,6 +64,24 @@ class RadioMathAudit(unittest.TestCase):
             with self.assertRaises(ValueError):linked_math(raw.replace(old,new))
         with self.assertRaises(ValueError):linked_math(raw+raw)
 
+    def test_shared_sample_worker_requires_actual_selected_edges(self):
+        raw=self.assembly().replace('audio_radio_task_project','task_project')
+        raw=raw.replace(' 200: 00008067 ret',' 200: 000000ef jal ra,600 <audio_radio_task_project3>')
+        raw=raw.replace(' 300: 00000000 mv s1,a6',' 2fc: 000000ef jal ra,100 <audio_radio_unproject>\n 300: 00000000 mv s1,a6')
+        raw+='''00000500 <audio_radio_task_project>:
+ 500: 000000ef jal ra,300 <task_project>
+00000600 <audio_radio_task_project3>:
+ 600: 000000ef jal ra,300 <task_project>
+'''
+        self.assertTrue(all(linked_math(raw,shared_projection=True)['checks'].values()))
+        with self.assertRaises(ValueError):linked_math(raw)
+        with self.assertRaises(ValueError):linked_math(raw,shared_projection=1)
+        for old,new in [(' 200: 000000ef jal ra,600',' 200: 00000000 jalr ra,600'),
+            (' 2fc: 000000ef jal ra,100',' 2fc: 00000000 jalr ra,100'),
+            (' 500: 000000ef jal ra,300',' 500: 00000000 jalr ra,300'),
+            (' 600: 000000ef jal ra,300',' 600: 00000000 jalr ra,300')]:
+            with self.assertRaises(ValueError):linked_math(raw.replace(old,new),shared_projection=True)
+
     def test_bn1_selected_cfg_and_full_width_fallback_arguments(self):
         from pathlib import Path
         from unittest.mock import patch
