@@ -95,6 +95,9 @@ class FramingCpuContract(unittest.TestCase):
             ('host_sync','a4,164','a4,163'),
             ('host_sync','R_RISCV_48_LLUI\tgle_hci_internal_data_send','R_RISCV_48_LLUI\tother_callback'),
             ('host_data','R_RISCV_CALL\tgle_hci_acl_data_send2tl','R_RISCV_CALL\tunknown_iso_path'),
+            ('host_packet','a1,45','a1,46'),
+            ('host_packet','s6,2(a0)','s6,4(a0)'),
+            ('host_packet','R_RISCV_CALL\tgle_tx_acb_num_sub','R_RISCV_CALL\tunknown_iso_credit'),
             ('rx_forward','a2,a0,20','a2,a0,22'),('rx_forward','jr\ta5','jr\ta4')):
             with self.subTest(key=key,old=old):
                 q=self.parts.copy();self.assertIn(old,q[key]);q[key]=q[key].replace(old,new,1)

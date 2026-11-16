@@ -1900,3 +1900,12 @@ RX错误分别保留；1201UNCONFIRMED安全退休、21尾帧全DRAIN、资源�
 头生成具体责任/标准SDU/真实分片仍未闭合，E310按用户选择暂不改接23121309。
 不盲填P−2/skip2，不把本轮观测当完整实现；下一接续软件责任核查与正式适配，
 高目标/完整geometry/AUTO、安全恢复/SLE/长测及原M0～M5继续ACTIVE。
+
+2026-11-16 9148后继：新增实际标准周期body codec及audio_periodic_push_framed，编码
+N/分段/组内SDU、严格拆头/身份校验后复用原重组池；正式core回调与数字sink C链
+已执行两角色数据模式/16 SDU、组/序号回绕、STOP/START/RELEASE。262144字段组合、
+818/819双池ASan+UBSan、1193工具通过。两个SDK控制profile各39个ALLOC段及bin/sign
+与原镜像相同，新入口未启用，不能写成WS63实板标准封装通过；本轮无硬件/QEMU。
+Host上游再查实际ACB打包/credit与HCI头，不能把sync API当ISO codec。真实原生头
+责任/字段读回、完整封装预算/多片接入仍未闭合，保留align4/EM/MIC/退休及全部原
+FAIL。详sync-frame-contract.md；高目标/全geometry/AUTO及原M0～M5继续ACTIVE。

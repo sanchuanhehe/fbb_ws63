@@ -6343,3 +6343,30 @@ beyond the shorter retained dump are NEVER disassembled from empty bytes.
 Header ownership/standard SDU/RF/full_acceptance remain false even when all
 selected witnesses match. See tx-alignment-evidence.txt for actual two-board
 observations and the outstanding standard-data-plane boundary.
+
+Standard periodic adaptation C (software milestone, no native activation)
+------------------------------------------------------------------------
+core/audio_iob_frame.c encodes/decodes only the3B periodic adaptation body head
+and N data bytes. audio_periodic_push_framed validates encoded SDU/segment and
+uses the SAME existing fixed reassembly pool and task poll. It is not an
+alternate IOB sender; native WS63 pure-PCM input is not automatically switched.
+No type/PDU/group prefix, MIC, CRC or clock is silently fabricated. Unknown
+aperiodic/SDU bit5 modes are rejected. See docs/ws63_audio/sync-frame-contract.md.
+
+ python3 tools/ws63_audio/test_host.py NEW --sanitize --temporary-build
+ python3 tools/ws63_audio/test_host.py NEW1440 --sanitize --temporary-build --pool-1440
+ python3 -m unittest discover -s tools/ws63_audio -p 'test_iob_frame_codec.py'
+
+Host tests require CMake/clang/ASan; the independent vector test uses Python3
+stdlib ctypes plus /usr/bin/gcc to compile the actual codec in a temporary
+directory. Fixed standard vectors, malformed fields, alias/capacity/transaction
+checks are independent of the C round-trip loop. Test_iob_frame C executes real
+codec/reassembly/core/application/digital sink, with explicit transport/clock/
+Controller identity/control fixtures. Outputs host logs/source/JUnit under
+artifacts; no board, USB, network, reset or flash. No native SDU/RF/M0-M5 claim.
+
+--framing-only now retains eleven selected sections, following the Host ACL
+packet callee's actual ACB length/credit, HCI handle/length and payload copy.
+New call/offset/selector counterexamples fail closed; hardware ownership and
+unexpanded consumers remain explicit. The previous ten-section audit is
+retained as historical evidence, not silently replaced.

@@ -594,6 +594,7 @@ FRAMING_SECTIONS = {
     'rx_forward': (False, 'pub_if.c.obj', 'hci_gle_rx_icb_data'),
     'host_sync': (True, 'gle_hci_ui.c.obj', 'gle_hci_sync_data_send'),
     'host_data': (True, 'gle_hci_data.c.obj', 'gle_hci_internal_data_send'),
+    'host_packet': (True, 'gle_hci_send_data.c.obj', 'gle_hci_acl_data_send2tl'),
 }
 
 
@@ -632,6 +633,14 @@ def framing_cpu_contract(parts):
             at('host_data',0x46,'li','a3,0')
             and calls('host_data') == ['btos_free','btos_free','gle_device_link_get_by_handle',
                 'gle_hci_acl_data_send2tl','gle_qos_list_add'] and not stores('host_data')),
+        selected_host_packet_uses_acb_credits_and_hci_copy=(
+            at('host_packet',0xce,'sh','s6,2(a0)') and at('host_packet',0x104,'sh','a5,0(a0)')
+            and at('host_packet',0x110,'sw','a0,4(s1)') and at('host_packet',0x116,'mv','a2,s4')
+            and at('host_packet',0x11e,'jalr','ra') and at('host_packet',0x154,'li','a1,45')
+            and calls('host_packet') == ['gle_tx_acb_data_len_get','fsm_msg_alloc','dts_malloc',
+                'memcpy_s','dts_free','fsm_msg_buf_free','log_event_print0','api_h2c_write',
+                'buff_res','log_event_print3','gle_tx_acb_num_sub',
+                'gle_qos_link_hci_buffer_data_num_add','dts_thread_set_sem','gle_tx_acb_data_num_get']),
         original_rx_forward_is_callback_not_header_parser=(
             at('rx_forward',0xa,'lw','a1,4(a0)') and at('rx_forward',0xc,'addi','a2,a0,20')
             and at('rx_forward',0x10,'li','a0,164') and at('rx_forward',0x14,'jr','a5')
@@ -640,7 +649,7 @@ def framing_cpu_contract(parts):
         raise ValueError('framing software boundary witness changed: '+repr(checks))
     return dict(version=1,checks=checks,tx=base,
         scope='selected pinned CPU functions only; omitted callees and indirect callbacks remain explicit',
-        unresolved=['Host ACL callee is not recursively certified as an ISO implementation',
+        unresolved=['buffer/transport consumers outside the selected Host packet function',
             'RX callback a5 consumer/lifetime', 'SED/Controller hardware header insertion or stripping',
             'standard SDU ordinal location in actual RX boundary'],
         header_owner_proven=False,standard_sdu_identity_proven=False,full_acceptance=False)

@@ -142,6 +142,20 @@ audio_result audio_periodic_push_timed(audio_periodic_rx *,uint32_t generation,
 audio_result audio_periodic_push_projected(audio_periodic_rx *,uint32_t generation,
     uint64_t counter,const uint8_t *,uint16_t length,uint64_t delivery_us,uint64_t deadline_us,
     const audio_delivery_projection *);
+/* PERIODIC standard adaptation body -> existing fixed-geometry assembly.
+ * Only a backend with a PROVEN full-body boundary may call this. Current WS63
+ * pure-PCM backend is NOT such a boundary and is not silently switched over.
+ * Input begins at the two-byte segmentation/N header plus SDU ordinal; outer
+ * linked PDU/group/type fields and MIC/CRC must already be independently handled.
+ * counter and expected group-local SDU ordinal come from verified packet/epoch
+ * identity, never side logs or payload patterns. Header segment must match the
+ * negotiated fixed fragment position. No extra pool; callback remains in poll.
+ * Decode/identity failures leave assembler and clock untouched; successful
+ * decode retains existing push/callback/drop accounting and timing policy.
+ * Does not enable aperiodic, variable fragment geometry or hardware modes. */
+audio_result audio_periodic_push_framed(audio_periodic_rx *,uint32_t generation,
+    uint64_t counter,uint8_t sdu_in_group,const uint8_t *body,size_t length,
+    uint64_t delivery_us,uint64_t deadline_us,const audio_delivery_projection *);
 /* Earliest delivery first; fresh clock before EACH callback, including after
  * a slow callback. At most AUDIO_RX_SLOTS dispatches/call. Clock failure or
  * backwards observation retains all remaining slots and returns the error;

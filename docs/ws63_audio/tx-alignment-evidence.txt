@@ -998,3 +998,12 @@ head/SDU/分片、实际起点与MIC/长度，再接periodic/绝对sink及同一
 或QEMU当空口标准性。历史298差额、UNKNOWN/迟到/补零、UNCONFIRMED、持续PCM、
 安全恢复、全geometry/AUTO、高stereo5ms低时延及所有未修订M0～M5保持未完成。
 当前板为G305/T301 dd5观测固件，已正常退休/RELEASE、无活动媒体实验。
+
+2026-11-16 9148后继：新增实际标准周期body codec及audio_periodic_push_framed，编码
+N/分段/组内SDU、严格拆头/身份校验后复用原重组池；正式core回调与数字sink C链
+已执行两角色数据模式/16 SDU、组/序号回绕、STOP/START/RELEASE。262144字段组合、
+818/819双池ASan+UBSan、1193工具通过。两个SDK控制profile各39个ALLOC段及bin/sign
+与原镜像相同，新入口未启用，不能写成WS63实板标准封装通过；本轮无硬件/QEMU。
+Host上游再查实际ACB打包/credit与HCI头，不能把sync API当ISO codec。真实原生头
+责任/字段读回、完整封装预算/多片接入仍未闭合，保留align4/EM/MIC/退休及全部原
+FAIL。详sync-frame-contract.md；高目标/全geometry/AUTO及原M0～M5继续ACTIVE。

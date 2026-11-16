@@ -1,5 +1,6 @@
 #include "ws63_audio_periodic.h"
 #include "audio_receive_clock.h"
+#include "audio_iob_frame.h"
 #include <string.h>
 static void timing_failure(audio_periodic_rx *r,uint8_t kind,uint64_t group,
     uint64_t delivery,uint64_t deadline,uint64_t observed,uint16_t length,uint8_t status,
@@ -304,6 +305,34 @@ audio_result audio_periodic_push_projected(audio_periodic_rx *r,uint32_t generat
 {
     if(!projection)return AUDIO_E_ARGUMENT;
     return push_timed(r,generation,counter,pdu,length,delivery,deadline,projection);
+}
+audio_result audio_periodic_push_framed(audio_periodic_rx *r,uint32_t generation,
+    uint64_t counter,uint8_t sdu_in_group,const uint8_t *body,size_t size,
+    uint64_t delivery,uint64_t deadline,const audio_delivery_projection *projection)
+{
+    if(!r || !body || sdu_in_group>31)return AUDIO_E_ARGUMENT;
+    if(r->busy)return AUDIO_E_CONTEXT;
+    if(!r->initialized || !r->timed)return AUDIO_E_STATE;
+    if(generation!=r->stream.generation)return AUDIO_E_STALE;
+    uintptr_t p=(uintptr_t)body,owner=(uintptr_t)r;
+    if(size>UINTPTR_MAX-p || sizeof(*r)>UINTPTR_MAX-owner ||
+       (p<owner+sizeof(*r) && owner<p+size))return AUDIO_E_ARGUMENT;
+    if(projection) {
+        uintptr_t q=(uintptr_t)projection;
+        if(sizeof(*projection)>UINTPTR_MAX-q ||
+           (q<owner+sizeof(*r) && owner<q+sizeof(*projection)))return AUDIO_E_ARGUMENT;
+    }
+    audio_iob_periodic_frame frame;
+    audio_result result=audio_iob_periodic_frame_decode(body,size,&frame);
+    if(result!=AUDIO_OK)return result;
+    unsigned fragment=(unsigned)(counter%r->fragments);
+    unsigned segment=r->fragments==1?AUDIO_IOB_SEG_COMPLETE:!fragment?AUDIO_IOB_SEG_FIRST:
+        fragment+1u==r->fragments?AUDIO_IOB_SEG_LAST:AUDIO_IOB_SEG_MIDDLE;
+    if(frame.sdu_in_group!=sdu_in_group || frame.segment!=segment)return AUDIO_E_DATA;
+    /* No callback or copy until every wire identity check above passes.
+     * Existing fixed-period assembly owns the only payload copy/duplicate
+     * history/deadline. Never create a second reassembly pool here. */
+    return push_timed(r,generation,counter,frame.data,frame.length,delivery,deadline,projection);
 }
 audio_result audio_periodic_next_delivery(const audio_periodic_rx *r,uint64_t *out)
 {
