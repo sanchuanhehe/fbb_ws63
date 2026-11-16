@@ -6413,3 +6413,15 @@ MIC-failure-call/normal-forward witnesses describe ONLY that consumer; no
 physical MIC identity, full producer map or adaptation selector is inferred.
 Original r1 overbroad observation key is retained in evidence; final r2 uses
 only the observed routing name. See sync-frame-contract.md for remaining gates.
+
+Framing audit version2 (5c11b3c1 successor) now retains20 selected sections.
+Same --framing-only command/ROM/ELF inputs; read-only, no device access.
+It adds original create/init/init_sed/update_sed, an ACB RX-header comparison,
+and the Controller-side HCI ICB input/allocator/no-op consumer. The HCI direction
+is Host -> Controller, NOT air RX. Raw env60/61 -> SED168/154 instructions are
+positive witnesses only; no hardware adaptation-mode or head-length enum is
+inferred. Original ACB software subtraction/read does not authorize IOB skip2.
+All exact witnesses have counterexamples; version2 still reports header owner,
+actual standard SDU identity and full acceptance false. No alternate HCI sender
+is installed. Limits, scope, initial counterexample corrections and output paths
+are maintained in docs/ws63_audio/sync-frame-contract.md.

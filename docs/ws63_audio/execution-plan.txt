@@ -4940,3 +4940,9 @@ body→323/327PD，align4/容量/MIC-query/取消/持有/退休/恢复原地址�
 尚未决定板端软/硬件封装责任，未切换生产入口/改PCM/r1/cache/credit，未新增SDK、
 硬件或RF；原模型/镜像/FAIL不重标。先继续原生配置和字段生产者核查，再实际标准
 身份/分段接入及统一预算；高格式低时延/AUTO、安全恢复/SLE/长测和M0～M5仍ACTIVE。
+
+2026-11-16 5c11b3c1后继：20-section framing审计version2确认原HCI ICB consumer仅ret，
+不能委托该入口完成封装/提交；create/init/SED生产者及ACB软件拆头逐指令纳入反例。
+12选定/1202工具通过，无新SDK/QEMU/设备；header owner仍未证明。组合夹具SED168=800
+与dd5实际GFSK首包0须分开，不能把PD18低6位当头长。详sync-frame-contract.md。
+接续原唯一adapter与原生输入/业务长度边界修正，不扩大能力；原全部未完成项保留。

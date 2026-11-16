@@ -596,6 +596,14 @@ FRAMING_SECTIONS = {
     'host_sync': (True, 'gle_hci_ui.c.obj', 'gle_hci_sync_data_send'),
     'host_data': (True, 'gle_hci_data.c.obj', 'gle_hci_internal_data_send'),
     'host_packet': (True, 'gle_hci_send_data.c.obj', 'gle_hci_acl_data_send2tl'),
+    'icb_input': (False, 'hci_if.c.obj', 'hci_if_gle_rx_iob'),
+    'icb_alloc': (False, 'hci_gle.c.obj', 'hci_icb_data_alloc'),
+    'icb_consumer': (False, 'hci_gle.c.obj', 'hci_gle_icb_received'),
+    'iob_create': (False, 'evt_task_gle_iob.c.obj', 'evt_task_gle_iob_create'),
+    'iob_init': (False, 'evt_task_gle_iob.c.obj', 'evt_task_gle_iob_init'),
+    'iob_init_sed': (False, 'evt_task_gle_iob.c.obj', 'evt_task_gle_iob_init_sed'),
+    'iob_update_sed': (False, 'evt_task_gle_iob.c.obj', 'evt_task_gle_iob_update_sed'),
+    'acb_rx_content': (False, 'evt_task_gle_acb_isr.c.obj', 'evt_task_gle_acb_process_rx_content_isr'),
 }
 
 
@@ -650,11 +658,58 @@ def framing_cpu_contract(parts):
         original_rx_forward_is_callback_not_header_parser=(
             at('rx_forward',0xa,'lw','a1,4(a0)') and at('rx_forward',0xc,'addi','a2,a0,20')
             and at('rx_forward',0x10,'li','a0,164') and at('rx_forward',0x14,'jr','a5')
-            and not stores('rx_forward') and calls('rx_forward') == []))
+            and not stores('rx_forward') and calls('rx_forward') == []),
+        hci_icb_input_copies_then_calls_selected_stub=(
+            at('icb_input',0xa,'lhu','a1,2(s0)') and at('icb_input',0x3c,'lhu','a3,2(s0)')
+            and at('icb_input',0x40,'lw','a2,4(s0)') and at('icb_input',0x42,'mv','a1,a3')
+            and at('icb_input',0x4c,'mv','a0,s0') and not stores('icb_input')
+            and calls('icb_input') == ['hci_icb_data_alloc','log_event_print0','dts_free',
+                'memcpy_s','hci_gle_icb_received']),
+        hci_icb_allocator_is_malloc_not_em_node=(
+            instructions(parts['icb_alloc']) == [(0,'mv','a0,a1'),(2,'auipc','t1,0x0'),(6,'jr','t1')]
+            and calls('icb_alloc') == ['dts_malloc']),
+        hci_icb_selected_consumer_is_noop=(
+            instructions(parts['icb_consumer']) == [(0,'ret','')] and calls('icb_consumer') == []),
+        iob_create_zeroes368_before_init_and_scheduler=(
+            at('iob_create',0x48,'li','a0,368') and at('iob_create',0x5a,'li','a3,368')
+            and at('iob_create',0x5e,'mv','a1,a3') and at('iob_create',0x60,'li','a2,0')
+            and all(re.search(r'^\s*'+format(a,'x')+r': R_RISCV_CALL\s+'+n+r'\s*$',parts['iob_create'],re.M)
+                for a,n in ((0x4c,'dts_malloc'),(0x62,'memset_s'),(0xb2,'evt_task_gle_iob_init'),
+                    (0xdc,'evt_task_gle_iob_create_es_task')))),
+        iob_init_copies_raw_phy_and_counter_inputs=(all(at('iob_init',*x) for x in (
+            (0x16,'lbu','a4,60(a1)'),(0x1e,'sb','a4,42(a0)'),
+            (0x3a,'lbu','a5,62(a1)'),(0x3e,'sb','a5,60(a0)'),
+            (0x42,'lbu','a5,63(a1)'),(0x46,'sb','a5,61(a0)'),
+            (0x86,'lbu','a5,66(s1)'),(0x90,'sb','a5,353(s0)'),
+            (0x94,'lbu','a5,67(s1)'),(0x9e,'sb','a5,354(s0)')))
+            and calls('iob_init') == ['memcpy','memcpy_s','pwr_ctrl_get_dft_tx_power_level',
+                'evt_task_gle_iob_init_sed','evt_task_gle_iob_init_reg']),
+        iob_init_sed_zeroes196_then_delegates=(
+            at('iob_init_sed',0xe,'li','a3,196') and at('iob_init_sed',0x18,'li','a2,0')
+            and at('iob_init_sed',0x1e,'mv','a1,a3')
+            and calls('iob_init_sed') == ['memset_s','evt_task_gle_iob_config_enc',
+                'evt_task_gle_iob_update_sed','evt_task_gle_iob_init_link_param']),
+        iob_update_raw_e60_e61_reaches_sed168_and154=(all(at('iob_update_sed',*x) for x in (
+            (0xa2,'lbu','a5,60(s1)'),(0xaa,'andi','a4,a5,3'),
+            (0xae,'lhu','a5,168(s0)'),
+            (0xb6,'orshf','a5,a5,a4,sll,10'),(0xba,'sh','a5,168(s0)'),
+            (0xbe,'lbu','a4,61(s1)'),(0xc6,'andi','a4,a4,3'),
+            (0xca,'orshf','a3,a3,a4,sll,13'),(0xce,'sh','a3,154(s0)')))
+            and calls('iob_update_sed') == ['evt_task_gle_iob_check_trx_format','evt_task_gle_iob_config_map']),
+        acb_rx_software_reads_segment_and_subtracts_two=(all(at('acb_rx_content',*x) for x in (
+            (0x56,'bgeui','a0,2,72 <.L38>'),(0xa0,'addi','s5,s5,-2'),
+            (0xb4,'lbu','a0,34(s3)'),(0xc2,'lbu','a5,0(a0)'),
+            (0xca,'srli','a5,a5,0x1'),(0xce,'andi','a5,a5,3'),
+            (0xd6,'sh','s5,2(s0)')))
+            and all('R_RISCV_CALL\t'+n in parts['acb_rx_content'] for n in
+                ('evt_task_gle_get_rx_length','em_get_rx_buff_offset','fsm_send_msg'))))
     if not all(checks.values()):
         raise ValueError('framing software boundary witness changed: '+repr(checks))
-    return dict(version=1,checks=checks,tx=base,
+    return dict(version=2,checks=checks,tx=base,
         scope='selected pinned CPU functions only; omitted callees and indirect callbacks remain explicit',
+        initialization_scope='positive producer/consumer instructions; not a transitive alias proof or hardware adaptation-mode identification',
+        hci_input_scope='Controller receives Host HCI ICB input, NOT air RX; selected consumer is ret, so this is not a complete alternate ISO sender',
+        acb_comparison_scope='ACB explicitly reads its own RX header; do not infer IOB hardware behavior or transfer equal-offset fields',
         unresolved=['buffer/transport consumers outside the selected Host packet function',
             'RX callback a5 consumer/lifetime', 'SED/Controller hardware header insertion or stripping',
             'standard SDU ordinal location in actual RX boundary'],

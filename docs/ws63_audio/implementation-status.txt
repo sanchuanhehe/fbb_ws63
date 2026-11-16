@@ -1927,3 +1927,10 @@ SLE/长测及原M0～M5保持未完成；不把低层主机SDU用例数计为实
 传输/分配/MIC-query/退休是夹具，不是native RX/正式回调/sink或RF。无新SDK/两板
 结果，生产入口未切换。详sync-frame-contract.md；真实头责任/标准字段/逐PDU退休
 汇总/统一预算、AUTO/高目标/安全恢复/SLE/长测与M0～M5均保持未完成。
+
+2026-11-16 5c11b3c1后继：原HCI ICB输入/真实malloc/ret consumer、env/SED初始化和
+ACB RX软件拆头纳入20-section framing version2；12项/1202工具通过。没有启用新
+sender或生产模式，原空口header owner与标准SDU身份仍false。初次反例两处失败及
+修正保留。QEMU原固定SED168=800与dd5 GFSK实物0不混用，不能据PD18猜头长。
+证据abi-periodic-mode/periodic-mode-review-20261116-r1，详sync-frame-contract.md。
+无新SDK/QEMU/硬件，现有板仍dd5静止；完整原生接入及M0～M5继续ACTIVE。

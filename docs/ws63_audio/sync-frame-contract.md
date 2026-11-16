@@ -237,3 +237,41 @@ H2/H5不移植为WS63枚举。E310保持用户指定的23121309接线，本轮�
 后继优先继续此具体配置/生产者追踪与有界实际字段读回；确认责任后才在原唯一owner
 接入标准body、长度/MIC/地址及RX拆头身份，并统一预算、正式交付与消费。现有纯PCM
 入口、align4/EM源拒绝、r1/cache/credit和安全保护保留，M0～M5仍ACTIVE。
+
+## 原生初始化与ICB入口核查（5c11b3c1后继）
+
+`audit_iob_abi.py --framing-only` 的version2保留20个独立原厂函数section及原ROM/ELF
+边界。新增直接指令事实，不能升级为硅片行为或完整间接alias证明：
+
+| 入口／位置 | 已确认事实 | 不可由此推断 |
+|---|---|---|
+| `hci_if_gle_rx_iob` +0xa/+0x3c/+0x40/+0x44/+0x4e | 读取HCI长度及输入指针，分配/复制，再调用ICB consumer | 不是空口RX拆头，也不是可直接复用的完整ISO sender |
+| `hci_icb_data_alloc` +0/+2 | 长度转给`dts_malloc`，不是EM节点分配器 | 不能把函数名ICB当作完整Controller排队 |
+| `hci_gle_icb_received` +0 | 唯一指令是`ret` | 原厂该入口未完成native提交/封装；不能把API进入当交付 |
+| `evt_task_gle_iob_create` +0x48/+0x62/+0xb2/+0xdc | 分配368B env、清零，先init，再create_es_task | 不证明后继全部写者或自动头策略 |
+| `...init` +0x3a..0x46 | 输入+62/+63复制到env+60/+61 | 不能把这些PHY编码改称周期/非周期模式 |
+| `...init_sed` +0xe/+0x24 | 196B SED清零，再委托config_enc/update_sed/init_link_param | 不能从清零推导所有硬件reset值 |
+| `...update_sed` +0xa2..0xce | env60低2位到SED168 bits11:10；env61低2位到SED154 bits14:13 | 不是已确认的同步适配头长或硬件封装选择 |
+| ACB `process_rx_content_isr` +0xa0/+0xc2/+0xca/+0xce | RX长度减2，读块首字节的bits2:1，装入HCI分段标志 | 仅证明ACB的软件拆头，不能照搬到IOB或做RX skip2 |
+
+目前WS63组件在原init_sed之前按已选PHY设置env60/61与env62/63，原初始化后再安装
+并核对PHY/安全/map。这个hook没有已确认的独立标准周期头配置，不得把PHY帧型与
+同步适配帧格式合并解释。dd5四份首TX记录的env264/265均0；它们的两个consumer仍
+只是PD18分支和MIC-failure终止分支，不能据零值或相同ACB偏移反向命名模式。
+
+此前QEMU composition的固定SED168=0x800，所以原厂PD18低6位为2；dd5实际GFSK首
+样本SED168为0、PD18低6位为0。旧组合通过没有覆盖这个实际控制值，更不能充作
+真实模式安装/空口头的验证。这是后继组合需要显式覆盖的控制输入差异，不改写旧
+20/20或75场景身份。最终body首地址/PCM地址仍分开，不因这两个控制值猜头长。
+
+所查Host同步入口走选定ACL打包、Controller ICB consumer是空实现、原生IOB fill
+不填标准body、原IOB RX内容仅free，这些事实共同排除了把封装委托给某个已有API
+的做法。**当前适配器仍缺少已启用的标准body/SDU处理**；尚未证明硬件是否额外插入
+或剥离，不能将“CPU未实现”写成“空口漏头已证实”。后继仍由现有Controller adapter
+唯一负责接入，不另起第二条HCI/IOB sender。
+
+12项选定审计测试和1202项完整工具测试通过；没有新生产代码、SDK、QEMU或设备运行。
+新证据`abi-periodic-mode-20261116-r1`与`periodic-mode-review-20261116-r1`保存命令、
+哈希、全部选定section及边界。初次反例暴露SED168读指令漏核，已增加该读指令检查；
+另一个反例替换到了更早的HCI元数据读，已精确限定真正的`lbu`头读取。原失败日志保留，
+未放宽检查。跨库同数值偏移、任意间接写者、硬件自动封装/剥头和标准字段读回仍未证明。

@@ -105,6 +105,46 @@ class FramingCpuContract(unittest.TestCase):
                 q=self.parts.copy();self.assertIn(old,q[key]);q[key]=q[key].replace(old,new,1)
                 with self.assertRaises(ValueError):framing_cpu_contract(q)
 
+    def test_hci_icb_stub_is_not_a_working_alternate_iso_sender(self):
+        q=framing_cpu_contract(self.parts)
+        self.assertEqual(q['version'],2)
+        for key in ('hci_icb_input_copies_then_calls_selected_stub',
+                    'hci_icb_allocator_is_malloc_not_em_node','hci_icb_selected_consumer_is_noop',
+                    'acb_rx_software_reads_segment_and_subtracts_two',
+                    'iob_create_zeroes368_before_init_and_scheduler',
+                    'iob_init_copies_raw_phy_and_counter_inputs',
+                    'iob_init_sed_zeroes196_then_delegates',
+                    'iob_update_raw_e60_e61_reaches_sed168_and154'):
+            self.assertTrue(q['checks'][key])
+        self.assertIn('NOT air RX',q['hci_input_scope'])
+        self.assertIn('not a transitive alias proof',q['initialization_scope'])
+        self.assertIn('do not infer IOB hardware',q['acb_comparison_scope'])
+        self.assertFalse(q['header_owner_proven'])
+
+    def test_raw_mode_producers_hci_input_and_acb_header_counterexamples(self):
+        for key,old,new in (
+            ('icb_input','a1,2(s0)','a1,4(s0)'),
+            ('icb_input','a2,4(s0)','a2,6(s0)'),
+            ('icb_input','R_RISCV_CALL\thci_gle_icb_received','R_RISCV_CALL\tinvented_sender'),
+            ('icb_alloc','a0,a1','a0,zero'),
+            ('icb_alloc','R_RISCV_CALL\tdts_malloc','R_RISCV_CALL\tem_node_alloc'),
+            ('icb_consumer','ret','nop'),
+            ('iob_create','a3,368','a3,264'),
+            ('iob_create','R_RISCV_CALL\tevt_task_gle_iob_init','R_RISCV_CALL\tunknown_mode'),
+            ('iob_init','a5,62(a1)','a5,64(a1)'),
+            ('iob_init','a5,60(a0)','a5,264(a0)'),
+            ('iob_init','a5,353(s0)','a5,351(s0)'),
+            ('iob_init_sed','a3,196','a3,192'),
+            ('iob_init_sed','R_RISCV_CALL\tevt_task_gle_iob_update_sed','R_RISCV_CALL\tunknown_framing'),
+            ('iob_update_sed','a5,60(s1)','a5,264(s1)'),
+            ('iob_update_sed','a5,a5,a4,sll,10','a5,a5,a4,sll,8'),
+            ('iob_update_sed','a5,168(s0)','a5,164(s0)'),
+            ('acb_rx_content','s5,s5,-2','s5,s5,-3'),
+            ('acb_rx_content','lbu\ta5,0(a0)','lbu\ta5,2(a0)'),
+            ('acb_rx_content','a5,a5,0x1','a5,a5,0x3')):
+            q=self.parts.copy();self.assertIn(old,q[key]);q[key]=q[key].replace(old,new,1)
+            with self.subTest(key=key,old=old),self.assertRaises(ValueError):framing_cpu_contract(q)
+
     def test_added_writer_callee_or_missing_part_cannot_silently_pass(self):
         for key in self.parts:
             q=self.parts.copy();del q[key]
