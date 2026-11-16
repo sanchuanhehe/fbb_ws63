@@ -1856,3 +1856,11 @@ E2E、质量或高目标通过；下一拆IRQ前/内部检查/复制等待并接
 边界时钟；getter按h/parent/source/ticket拒绝stale/alias。790/791双池模型、1177工具、
 4SDK通过；普通MEDIA/320B镜像bin/sign相同。unlock_us为恢复IRQ前而非实际恢复，
 不把区间命名为已证IRQ或纯复制。硬件另记，PCM/全参数/AUTO及全部原M0～M5未完成。
+
+2026-11-16 7d5f21a1 native观测实板两角色已完成：9样本含7条native精确时钟，
+69省略/首代缺证保持；5条106～109us检查/复制在剩余窗口不足时跨窗，入口前
+停顿亦实测，具体IRQ未证明。2112正式=消费、280补零、242公开过期/7失败及12
+raw RX错误和原FAIL保留；32尾帧全DRAIN、2167UNCONFIRMED及资源门禁安全。
+131SHA硬件、3项source-budget附录/旧v1四UART逐字典重放见native-tx-copy.md。
+Host返回3ms声明多次超出，非纯生成预算；下一针对准备前段/flush/顺序做实际
+优化接planner，不扩大窗口。geometry/AUTO、安全恢复/高目标/M0～M5仍未完成。

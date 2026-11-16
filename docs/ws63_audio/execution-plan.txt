@@ -4868,3 +4868,12 @@ r1/credit。exact owner/source/ticket读取到原四拒绝槽，新open隔离、
 干预业务。790/791双池ASan+UBSan、1177工具、4SDK通过，关闭诊断的MEDIA/320B
 bin/sign不变。先冻结提交，再固定两角色各一次；不预判IRQ/复制根因，省略和未
 命中如实保留。详native-tx-copy.md；全参数/AUTO/安全恢复/高目标及M0～M5 ACTIVE。
+
+2026-11-16 7d5f21a1两角色native判别已结束：9拒绝样本/69省略，7条native精确
+记录，5条以106～109us检查/复制跨窗，另有进入native前/入口观测前过窗。原
+242 expired/280补零不据此全归因；2112正式=消费、32尾帧DRAIN、2167UNCONFIRMED
+及原两control FAIL保持。已有source-post显示准备前段/flush的毫秒级区间，完整
+Host返回3ms声明多次超出，不能将其最大值直接作生成预算。下一优先Host准备/
+提交顺序和有证重复工作，保持STOP/控制/安全/资源检查，不改cache/r1/credit或
+换简单PCM取得通过。131SHA+预算3项附录见native-tx-copy.md；全参数/AUTO及所有
+未修订M0～M5/高目标继续ACTIVE。两板G305/T301正常RELEASE，无活动实验。

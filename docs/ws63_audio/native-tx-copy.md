@@ -323,3 +323,74 @@ ASan+UBSan、1177工具、4SDK通过；新实板未执行前不宣称native区�
 提交后release-binding绑定源码，未将dirty构建的base HEAD冒充完整版本。
 下一仅预定两轮同配置角色交换，首轮门禁失败即不继续，无选择性重试。新native
 证据若未命中PUBLISH拒绝则保持NOT_EXERCISED，不扩大队列/改门槛获取成功。
+
+## 7d5f21a1 两角色 native 判别终态及预算接续
+
+固定两轮control-native-frontier-media-g301/g305-20261116-r1正常结束，无额外重试。
+两端各两笔更新的原生安装/读回/map、application-return、STOP及资源退休和限定
+安全观察通过，所有原control总FAIL保留。此处仍是隔离48k24mono1440B/10ms，
+不替代320B/10ms或目标stereo5ms。额外时钟扰动及非交替短测不支持性能改善归因。
+
+源generation2的9个拒绝样本：7条PUBLISH调用有exact native记录，2条SELECT未
+下交；另69条明确omitted，第一源代次亦未获得本native时间点。分类为：
+- 1条进入native前已过窗；原严格门禁在eligible检查时拒绝，无copy完成时钟。
+- 1条在入口观测前跨窗（T305 ticket523，selected→enter751us、enter→locked1us、
+  locked→eligible69us）；不是已证明的某次IRQ或等待锁。
+- 5条在owned检查/复制区间跨窗：同ticket eligible→copied为106～109us，
+  flags3，未达到临时QUEUED存储（published0），因此没有native接受/credit债务。
+- 2条未进入native，不能伪造其时钟。BY_LOCK、GUARD及PUBLICATION过窗仅模型
+  覆盖，本轮未实际命中。T301该代次拒绝0，native为NOT_EXERCISED，不冒充覆盖。
+
+G301 ticket318：选窗墙钟1035us，selected6880672→enter6880699→locked6880701，
+原through6880902；eligible6880819，copied6880928，晚26us。ticket321检查/复制108us，
+晚15us。G305同类106～108us；其中ticket316选窗83us，但selected→enter1042us，
+随后guard121us、检查/复制107us仍跨窗。所有这些都是同板软件点，不比较未校准
+的两板时钟，也不能从成功/失败有限样本推定最坏复制或整个IRQ上界。
+证据关闭了这些具体样本的“毫秒级跨度都发生在复制内”的解释，尚未识别具体
+抢占/IRQ/原厂函数，也不将7条扩展为全部242 expired或280补零的逐帧归因。
+
+复用既有SOURCE_JOB/POST边界，按同parent/generation/post/index/ticket独立连接：
+G301首4条generation区间151～153us，source前段926～1300us、flush1104～1215us；
+G305首4条generation152～604us（含抢占）、source前段1685～2425us、flush656～2463us。
+T端source前段可能从due之前的Host入口开始，故不能把它全部算作可删除的迟到。
+所有都是墙钟，不能当纯CPU。G端最后代次的完整Host返回3ms声明分别289/300和
+299/300超出；T端88/301和61/307亦超出。Host返回覆盖更多后续工作，**不是纯
+生成或native接受预算**，不能机械把它的最大值填进source_work或当最坏时延。
+当前source_work3000/handoff500仍只是条件模型输入，不能以valid1宣称已满足
+真实准备/响应上界。优先沿现有Host phase处理准备前段与flush中的等待、重复
+工作及调度顺序；保留控制/STOP/安全/父map/资源复核，不缓存陈旧状态或挪窗口。
+本证据不支持优先改PCM内容、简化验证或把ramp生成器当作主要瓶颈。
+
+上述原生字段/归因/资源/正式应用原始数据封存native-frontier-hardware-20261116-r1：
+index.json131项SHA核验，SHA61495db24e7fd94a1f00a6b31c6cb33b76d71d4603b40c2b5ce94f1208eeb032。
+同目录budget-review.json复用既有rows/_row连接source边界，budget-index.json另核验
+3项（报告、固定分析驱动和原index），SHA0f36f937c9bb4ce526c555927ea5f86036e4a67407ce62bb736ca1ade836e03c。
+原index未修改；budget报告不将完整Host返回误作准备耗时，保留原始scope和每个
+同post时间。4份旧41f69f7a选定UART用ab67109e原工具源码重放，新工具默认模式
+逐字典完全相同；旧数据缺native时间仍不升级为新证据。重放源码/命令亦封存。
+
+两轮累计：2416提交=2167原生安全退休UNCONFIRMED+242公开expired+7failed；
+2112内容正确正式回调=2112数字消费，bad/duplicate/ISR0。280补零、12native错误
+独立保留，未知状态不命名CRC/MIC/空口丢失。32/32 eligible尾帧DRAIN、expire/
+cancel0；RXPD2157 offered=freed、2145副本=retired、12blocked，最终池/借用/队列/
+credit门禁安全。源8段first→last2989952～3059056us、first→close2999996～3076320us；
+45秒为观察窗。Host有限checkpoint3844/8192B不等于完整冷输出/ROM/IRQ峰值。
+无LA/校准E2E、99.9%/长测、全参数/AUTO或高目标通过声明。
+
+软件7d5f21a1304aea7014a6352a2996a06919d7de1c；签名输入node1
+8bb4b38982309fbf06143ede06c0cf6a184f9f9296e9b05e8734e854aebe359e，node2
+5f7e77cb59b459987f86179ed89df4abef70d59383cafb6e2c54d287ee2d4922。
+这些是刷写输入/工具完成证据，不是独立Flash回读。源/ELF/map/原UART/复位窗口/
+完整flash和capture命令由software/hardware release-binding、receipt与campaign保存。
+当前G305/node1、T301/node2为本候选，正常RELEASE，无本会话活动实验。
+
+只读复现（不烧录/复位）：
+ python3 tools/ws63_audio/service_timing_evidence.py tx-frontier artifacts/ws63-audio/control-native-frontier-media-g301-20261116-r1/23121301.tx-frontier-selected.uart.bin --parent 1 --generation 2 --native
+ python3 tools/ws63_audio/service_timing_evidence.py tx-frontier artifacts/ws63-audio/control-native-frontier-media-g305-20261116-r1/23121305.tx-frontier-selected.uart.bin --parent 1 --generation 2 --native
+ python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/native-frontier-hardware-20261116-r1/index.json
+ python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/native-frontier-hardware-20261116-r1/budget-index.json
+
+下一从上述已证阶段做有对照的Host准备/提交顺序优化，将实际阶段预算接回现有
+业务planner；不再以新增一般观测或完整参考逆向阻塞协议实现。完整geometry正常
+生效事务/readback/AUTO、头部生成/真实PHY开销、安全恢复、单向/发现绑定、普通
+SLE/第三方及M0～M5/高stereo低时延原门槛均继续未完成，goal保持ACTIVE。
