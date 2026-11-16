@@ -54,6 +54,26 @@ class TxCompositionEvidence(unittest.TestCase):
             bad=copy.deepcopy(row);bad[key]=False
             self.assertFalse(independent_review(bad,'secure'),key)
         bad=copy.deepcopy(row);bad['pair_values'][0]=False;self.assertFalse(independent_review(bad,'secure'))
+
+    def test_pair_window_requires_frozen_receipt_target_and_actual_retirements(self):
+        row=self.pair();row.update(kind=50,pair_window=[100,500,2000,900,950,100,101,100,101,1000])
+        self.assertTrue(independent_review(row,'secure'))
+        for n in range(10):
+            for changed in (row['pair_window'][n]+1,False):
+                bad=copy.deepcopy(row);bad['pair_window'][n]=changed
+                self.assertFalse(independent_review(bad,'secure'),(n,changed))
+        for change in (None,[],row['pair_window'][:-1],row['pair_window']+[0]):
+            bad=copy.deepcopy(row);bad['pair_window']=change;self.assertFalse(independent_review(bad,'secure'))
+        bad=copy.deepcopy(row);del bad['pair_window'];self.assertFalse(independent_review(bad,'secure'))
+
+    def test_pair_window_last_native_counter_is_not_a_group_or_descriptor_base(self):
+        row=self.pair();last=(1<<39)-4
+        row.update(kind=55,pair_window=[last,500,2000,900,950,last,last+1,last,last+1,1000])
+        row['pair_values'][1]=0
+        self.assertTrue(independent_review(row,'secure'))
+        for n in (0,5,6,7,8):
+            bad=copy.deepcopy(row);bad['pair_window'][n]+=2
+            self.assertFalse(independent_review(bad,'secure'),n)
     def test_prefix_canary_lifecycle_and_original_constructors_independently_checked(self):
         for n in range(10):
             row=normal();row.update(kind=32+n,arg=0,native_input_contract_version=2,

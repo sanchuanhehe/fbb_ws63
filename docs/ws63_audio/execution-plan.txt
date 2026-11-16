@@ -5036,3 +5036,17 @@ take后才能完成公开SDU。当前板端没有caller，标准头/collection/�
 96B入口不变，pair96B为object/测试入口，非完整上界。详sync-frame-contract.md及
 native-pair-software-20261117-r1。无新硬件/原d1两板静止；标准完整数据面/周期交付/
 恢复/安全/SLE/发现/AUTO/既定高格式低时延与长测等M0～M5继续ACTIVE。
+
+2026-11-17 接续f4ee45f9的组窗口接入：collect_pair显式接收业务几何、完整SDU接收
+区间、逻辑组及独立native首PDU锚点；晚Host不能按now重选组。新submit_pair_window
+复用同owner/两credit，双copy和发布后检查原cutoff，producer分别绑定两PDU目标，
+不改r1/缓存/2ms/无线配置。实际core→codec→native→拆头重组→正式回调/sink的host
+组合新增窗口链，传输/控制完成/SDU聚合仍为夹具，未开放板端模式或声称标准RF通过。
+998/999 ASan+UBSan、1221工具、170 QEMU/141原厂PD、四SDK通过；417全源精确匹配。
+无新生产静态池/队列/任务/credit，现有SDK栈入口和SRAM输入不变；新helper/collect
+仍须计入未来完整调用链。原3项非法测试时序FAIL保留，详sync-frame-contract.md、
+pair-window-link-review-20261117-r1及pair-window-software-20261117-r1。
+下一接入边界仍为实际adapter的完整SDU receipt、原生标准头/RX身份责任、两PDU结果
+聚合与正式周期交付；先证明接口再选择模式，不凭软件body往返启用双重封装。RF仍
+接309，本轮无设备操作。原硬件失败/补零UNKNOWN/UNCONFIRMED及M0～M5继续未完成；
+保留既定4MHz/48k24bit双声道双向加密/低时延/AUTO目标，不以320B回归取代。

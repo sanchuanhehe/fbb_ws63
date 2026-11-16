@@ -710,3 +710,93 @@ python3 tools/ws63_audio/native_tx_contract.py NEW_RV32 --case-set periodic-pair
 本轮无板端烧录/复位/RF；板仍为d1e36fec/G305/T301正常静止。完整标准framing责任、
 collection/SDU结果聚合在实际adapter的接入、周期交付/绝对播放/逐帧补零、加密恢复/
 SLE/发现/实际AUTO/高格式低时延及M0～M5继续未完成，不以软件组合关闭goal。
+
+## 两片SDU的接收时刻、组窗口与原生counter绑定（2026-11-17，接续f4ee45f9）
+
+本段为同一整改的小里程碑，不另建发送器或放开板端封装模式。对齐/EM源重叠、MIC
+容量、原地址恢复、真实退休/credit的保护保留；没有向P−2写同步头，没有RX skip2。
+E310仍接23121309，未接音频板；本轮软件证据不能关闭硬件自动封装/剥头责任。
+
+新增 `audio_iob_collect_pair_at()`：复用既有周期时间与条件时钟投影，但请求显式
+给出BUSINESS字节几何，调用TX/RX共用shape核验一SDU/两片、BN2/FT1。协商wire的
+PDU max仍用于既有wire/PHY预算，不能当作本codec的每片业务容量。时间模型不会证明
+body→native→PHY的长度映射/容量/责任层，也不会独自授权配置。其它几何保持拒绝。
+wire SDU必须等于业务几何最大值；测试改变wire PDU字节数而不改变业务分片/窗口，
+防止把这两种长度重新混在一起。
+
+```text
+完整SDU接收区间（所有者确定边界、会话和时钟域；不等于生成时刻）
+   → 指定逻辑组 + 已核实的组/原生counter锚点 + 条件时钟样本
+   → 该组唯一opening/cutoff（Host晚处理不得改选新组）
+   → 同一native owner原子接受两片（复制、发布后仍须在原窗口内）
+   → 第一/第二片分别绑定精确wire PDU counter
+   → 原厂构造器 → 两次真实退休/Host take → 上层才能聚合一次SDU完成
+```
+
+`wire.instant`对应`group_origin`；独立的`first_pdu_origin`是该锚点组的首个native
+wire PDU。目标为`first_pdu_origin + 2*(group_counter−group_origin)`，并不是把组编号
+直接乘2，也不是描述符base、nonce、公开ticket或跨会话音频序号。组和PDU锚点必须由
+正常接入层确认。支持显式重锚、30bit无线时间回绕；39bit native counter禁止回绕，
+最后允许首PDU为2^39−4，给两片wire及两个不同的descriptor counter都保留空间。
+尚未提供跨参数切换的双时间线选择，旧会话/旧锚点仍由原owner隔离，不猜新映射。
+
+时间契约：保存完整SDU的`received_before_us/received_after_us`，与后来的Host处理、
+native copy及accepted分开。整个接收区间须晚于保守opening；cutoff取组时刻投影下界
+减setup与下一opening下界中的较早者。Host当前时刻、两次copy完成及最终双发布确认
+均不得超过cutoff；软件到期时间仍独立检查。opening相等为BUSY，cutoff相等可接受，
+超过为TIMEOUT；不会更改r1、2ms门槛、缓存、credit或协商参数来消除拒绝。setup是本地
+工程预算，不是标准容差。offset-only/测试零漂移仍不是已校准物理误差上界。
+
+`ws63_native_tx_submit_pair_window()`复用既有两槽/两credit/单IRQ排他提交；窗口和
+输入不得别名owner/EM。晚复制/发布拒绝不创建ticket、完成或credit债，但未发布FREE
+EM中的复制字节可能已改变，不能宣称整块EM零写入。模式在同ISO STOP/START后保持，
+不能混用FIFO pair与绑定pair。producer比较当前组base加实际ordinal：未来目标等待，
+错过目标两片各自安全退休并报告，不移动到下一组。单片已下交后发生期限/安全故障
+仍可能只编程一片；原子接受不等于原子空口发送，底层停止引用前不得强制释放。
+
+接入仍有明确边界：本次没有在未核实模式下让正式板端发送标准body。正式native接口
+是实际生产C；host组合使用实际公开core/codec/native owner/重组/任务回调/sink，但
+传输、控制完成和SDU结果聚合仍是明确夹具。完整SDU接收区间在该测试中由公开复制调用
+前后采样给出，时钟是夹具；这不是WS63“接入层已接收完整SDU”边界的硬件证明。
+重组后的正式回调不替代空口标准SDU身份的取证；实际adapter的头责任、SDU结果聚合、
+RX原生身份和交付目标接入继续未完成。
+
+验证、准确输入身份、栈/内存与保留失败见本段后续结果及
+`artifacts/ws63-audio/pair-window-software-20261117-r1/`；源提交由提交后release-binding
+记录，不将构建时f4ee45f9+dirty冒充候选commit。
+
+本阶段结果（仅软件，固定条件；原始结果不回写）：
+
+- `pair-window-models-20261117-r4`：998/998；
+  `pair-window-pool1440-20261117-r2`：999/999；均ASan+UBSan，Lsan按原ptrace限制关闭。
+  覆盖严格opening/包含cutoff、旧接收时刻/晚Host不改组、30bit回绕、独立counter
+  锚点、最后39bit pair、几何/代次/别名、复制/发布越窗、未来/错过组、两次退休及
+  STOP/START/持有资源。实际公开core正式RX/sink每套8次，其中绑定组4次；不是无线。
+- 1221项工具测试通过；新增检查缺少/篡改receipt、两次target/wire/accepted等记录时
+  必须拒绝，不能只看C断言或“passed”。
+- 最终五组QEMU：`pair-window-{pair-window,periodic-pair,ownership,periodic-body,
+  prefix-marker}-20261117-r2`，170/170场景、141次原厂PD构造。新增窗口32场景/32PD；
+  与旧pair共16次底层重组回调，非正式core/板端回调。原厂init/fill/prog/dataid指令
+  未改；allocator、clock、MIC查询、cal/get_base/flush、list、传输及退休仍为夹具。
+  没有AES、RXPD、modem、空口标准头或硬件播放时钟证明。
+- 四SDK：`build-pair-window-{secure320-node1,secure320-node2,timed1440-node1,
+  plain-restart-node1}-20261117-r1`全部通过，逐一校验417源项与最终源码一致，ELF/
+  map/sign/命令/hash保留。新pair/collect API在这些板端profile没有caller，链接GC，
+  不能将SDK构建说成板端分段已经启用。
+- 相同配置对比f4ee45f9构建，producer入口80/80/128/80B、single submit96B不变；
+  音频静态SRAM输入111163/111163/172232/106902B，其中可写111135/111135/172204/
+  106874B，均不变。不是整机RAM、动态峰值或Controller EM总量。SDK object的pair
+  共同helper128B、FIFO wrapper32B、window wrapper16B、collect_pair256B须计入未来
+  实际调用链预算；QEMU window wrapper为尾跳转0B，helper128/producer112/push96/
+  poll128B。没有把这些入口相加冒充完整峰值，没有新硬件栈水位/IRQ占用测量。
+
+保留早期 `pair-window-models-20261117-r1` 的3项FAIL：测试先把接收时刻设到生成时刻
+之前，先命中ARGUMENT而非预期BUSY；改为合法生成/接收关系后检查opening边界，未
+删除生产时序检查。r2/r3中间PASS与最终r4均保留，旧FAIL未重新命名为PASS。所有
+独立核查在`pair-window-link-review-20261117-r1`，索引在software capsule。
+
+复现：沿用上节host/pool/unittest命令；RV32新增`--case-set pair-window --profiles
+plain secure`，其余QEMU参数相同；旧四组继续执行。四SDK准确argv见各driver-command。
+所有命令均不触碰设备。本轮未烧录/复位/暂停两板；既有d1e36fec硬件FAIL、唯一补零
+UNKNOWN、TX UNCONFIRMED与其它独立问题保留。源生成到消费的校准时延、4MHz高格式/
+低时延/AUTO、安全恢复、普通SLE、第三方和长测仍属ACTIVE M0～M5，未降低目标。

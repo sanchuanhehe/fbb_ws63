@@ -1,7 +1,7 @@
 #include "audio_iob_collect.h"
 static audio_radio_instant shift(audio_radio_instant t,int32_t us)
 {
-    /* Private callers below have N=1 and encoded24-bit reference /20-bit
+    /* Private callers below have one SDU/group and encoded24-bit reference /20-bit
      * period, so us+fine fits signed32. Normalize only this bounded offset;
      * no64-bit absolute clock modulo or division is needed. */
     int32_t delta=us+(int32_t)t.fine_us;
@@ -94,3 +94,53 @@ audio_result audio_iob_collect_next_receive(const audio_iob_wire *w,unsigned fir
     const audio_radio_task_sample *s,uint32_t generation,uint64_t now,
     const audio_radio_task_limits *l,const audio_iob_collect_window *choice,audio_radio_task_window *out)
 { return audio_iob_collect_next_receive_origin(w,first,0,s,generation,now,l,choice,out); }
+
+static int collect_alias(const void *a,size_t an,const void *b,size_t bn)
+{
+    uintptr_t x=(uintptr_t)a,y=(uintptr_t)b;
+    return an>UINTPTR_MAX-x || bn>UINTPTR_MAX-y || (x<y+bn && y<x+an);
+}
+audio_result audio_iob_collect_pair_at(const audio_iob_pair_collect_request *r,audio_iob_pair_collect_window *out)
+{
+    if(!r || !out || collect_alias(r,sizeof(*r),out,sizeof(*out)))return AUDIO_E_ARGUMENT;
+    if(!r->wire || !r->sample || !r->limits || r->first>1 || !r->setup_us || r->setup_us>10000u ||
+       collect_alias(r->wire,sizeof(*r->wire),out,sizeof(*out)) ||
+       collect_alias(r->sample,sizeof(*r->sample),out,sizeof(*out)) ||
+       collect_alias(r->limits,sizeof(*r->limits),out,sizeof(*out)) ||
+       r->group_origin>=(UINT64_C(1)<<39) || r->group_counter>=(UINT64_C(1)<<39) ||
+       (r->first_pdu_origin&1u) || r->first_pdu_origin>(UINT64_C(1)<<39)-4u ||
+       !r->received_before_us || r->received_after_us<r->received_before_us ||
+       r->received_after_us>r->now_us)return AUDIO_E_ARGUMENT;
+    if(r->group_counter<r->group_origin)return AUDIO_E_STALE;
+    uint64_t groups=r->group_counter-r->group_origin;
+    if(groups>((UINT64_C(1)<<39)-4u-r->first_pdu_origin)/2u)return AUDIO_E_DATA;
+    const audio_iob_wire *w=r->wire;audio_iob_periodic_budget b;
+    audio_iob_periodic_shape shape;
+    audio_result result=audio_iob_periodic_shape_get(&r->geometry,0,&shape);if(result!=AUDIO_OK)return result;
+    if(r->geometry.max_sdu_bytes!=(r->first?w->first_sdu:w->second_sdu))return AUDIO_E_DATA;
+    result=audio_iob_periodic_measure(w,r->first,&b);if(result!=AUDIO_OK)return result;
+    /* measure supplies validated period/collection timing. Its legacy wire
+     * PDU quotient is NOT the codec's business-data geometry or PHY proof. */
+    if(b.sdus_per_group!=1 || shape.fragments!=2 ||
+       (r->first?w->first_new_packets:w->second_new_packets)!=2 ||
+       (r->first?w->first_flush:w->second_flush)!=1 || w->instant>AUDIO_RADIO_MASK)return AUDIO_E_UNSUPPORTED;
+    audio_iob_pair_collect_window v={.first_pdu_counter=r->first_pdu_origin+groups*2u,
+        .received_before_us=r->received_before_us,.received_after_us=r->received_after_us};
+    v.group.counter=r->group_counter;
+    v.group.group_start=(audio_radio_instant){(uint32_t)((w->instant+groups*w->group_interval)&AUDIO_RADIO_MASK),0};
+    result=audio_radio_task_project(r->sample,r->generation,r->now_us,v.group.group_start,r->limits,&v.group.group);
+    if(result!=AUDIO_OK)return result;
+    audio_radio_instant opening=shift(v.group.group_start,-(int32_t)b.source_span_us);
+    result=audio_radio_task_project(r->sample,r->generation,r->now_us,opening,r->limits,&v.group.opening);
+    if(result!=AUDIO_OK)return result;
+    uint32_t period=r->first?w->first_period_us:w->second_period_us;
+    result=audio_radio_task_project(r->sample,r->generation,r->now_us,shift(opening,(int32_t)period),r->limits,&v.group.next_opening);
+    if(result!=AUDIO_OK)return result;
+    if(v.group.group.earliest_us<r->setup_us)return AUDIO_E_DATA;
+    v.group.after_us=v.group.opening.latest_us;v.group.through_us=v.group.group.earliest_us-r->setup_us;
+    if(v.group.next_opening.earliest_us<v.group.through_us)v.group.through_us=v.group.next_opening.earliest_us;
+    if(v.group.after_us>=v.group.through_us)return AUDIO_E_UNSUPPORTED;
+    if(r->received_before_us<=v.group.after_us)return AUDIO_E_BUSY;
+    if(r->received_after_us>v.group.next_opening.earliest_us || r->now_us>v.group.through_us)return AUDIO_E_TIMEOUT;
+    *out=v;return AUDIO_OK;
+}

@@ -35,12 +35,25 @@ volatile uint32_t ws63_contract_fragment,ws63_contract_ordinal,ws63_contract_dec
 static uint8_t periodic_sdu[1440],periodic_body[1443];
 uint8_t ws63_contract_pair_body[2][163],ws63_contract_pair_pd[2][28];
 uint32_t ws63_contract_pair_values[8];
+uint64_t ws63_contract_pair_window[10];
 static uint8_t pair_input_body[2][163];
 static audio_periodic_rx pair_receiver;
 static unsigned pair_received;
 static void pattern(uint8_t *,unsigned);
 static void no_credit_debt(unsigned,unsigned);
 static void complete(void);
+static void pair_window_complete(void)
+{
+    while(model_count){last_node=model_prog[0];returned(0,0);}
+    for(unsigned n=0;n<2;n++) {
+        ws63_native_tx_result r;assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK && r.ticket==n+1u &&
+            r.targeted && r.collection_valid && r.collect_after_us==ws63_contract_pair_window[1] &&
+            r.collect_through_us==ws63_contract_pair_window[2] &&
+            (r.result==AUDIO_E_TX_UNCONFIRMED || r.result==AUDIO_E_TIMEOUT));
+        ws63_contract_pair_window[5+n]=r.target_wire_counter;
+        ws63_contract_pair_window[7+n]=r.wire_counter;ws63_contract_pair_window[9]=r.accepted_us;
+    }
+}
 static void clean(void);
 static audio_result pair_clock(void *u,uint64_t *out) { (void)u;*out=clock_us;return AUDIO_OK; }
 static void pair_receive(void *u,audio_stream_handle stream,const uint8_t *pcm,const audio_rx_info *info)
@@ -62,6 +75,7 @@ static void pair_program(void)
 }
 static void pair_composition(unsigned kind)
 {
+    unsigned bound=kind>=50;
     native_profile(2);if(kind==49)native_profile(1);
     pattern(periodic_sdu,320);const audio_iob_periodic_geometry geometry={320,160};
     ws63_native_tx_input input[2];
@@ -73,20 +87,39 @@ static void pair_composition(unsigned kind)
     assert(ws63_native_tx_open(1,11,163)==AUDIO_OK);
     if(kind==43)input[1].length=164;
     if(kind==46){clock_values[0]=1000;clock_values[1]=1001;clock_values[2]=10000;clock_count=3;clock_cursor=0;}
-    audio_result r=ws63_native_tx_submit_pair(1,11,input,21,900,10000);
+    ws63_native_tx_pair_window window={.target={kind==50?100u:98u,500,2000,1},
+        .received_before_us=900,.received_after_us=950};
+    if(kind==52 || kind==53) {
+        for(unsigned n=0;n<4;n++)clock_values[n]=1000u+n;
+        clock_count=4;clock_cursor=0;window.target.through_us=kind==52?1000:1002;
+    }
+    if(kind==55){window.target.counter=(UINT64_C(1)<<39)-4u;counter=window.target.counter+2u;}
+    if(kind==56)window.target.after_us=900;
+    if(kind==57)clock_us=2500;
+    if(bound) {
+        ws63_contract_pair_window[0]=window.target.counter;ws63_contract_pair_window[1]=window.target.after_us;
+        ws63_contract_pair_window[2]=window.target.through_us;ws63_contract_pair_window[3]=window.received_before_us;
+        ws63_contract_pair_window[4]=window.received_after_us;
+    }
+    audio_result r=bound?ws63_native_tx_submit_pair_window(1,11,input,21,900,10000,&window):
+        ws63_native_tx_submit_pair(1,11,input,21,900,10000);
     ws63_contract_pair_values[0]=(uint32_t)r;clock_count=clock_cursor=0;
-    if(kind==43 || kind==46 || kind==49) {
-        assert(r==(kind==43?AUDIO_E_ARGUMENT:kind==46?AUDIO_E_TIMEOUT:AUDIO_E_UNSUPPORTED));
+    if(kind==43 || kind==46 || kind==49 || kind==52 || kind==53 || kind==56 || kind==57) {
+        assert(r==(kind==43?AUDIO_E_ARGUMENT:kind==49?AUDIO_E_UNSUPPORTED:kind==56?AUDIO_E_BUSY:AUDIO_E_TIMEOUT));
         no_credit_debt(0,0);
-        if(kind!=46)for(unsigned n=512;n<3576;n++)assert(ws63_test_em[n]==0xa5);
+        if(kind!=46 && kind!=52 && kind!=53)for(unsigned n=512;n<3576;n++)assert(ws63_test_em[n]==0xa5);
     } else {
         assert(r==AUDIO_OK);
-        if(kind==44) {
+        if(kind==51) {
+            counter=102;fixture_program();assert(!programs);pair_window_complete();no_credit_debt(2,0);
+        } else if(kind==44) {
             assert(ws63_native_tx_pause(1,11)==AUDIO_OK);complete();no_credit_debt(2,0);
         } else {
+            if(kind==50){fixture_program();assert(!programs);counter=102;}
             pair_program();
             for(unsigned n=0;n<2;n++)assert(!memcmp(ws63_contract_pair_body[n],pair_input_body[n],163));
-            if(kind==45) {
+            if(kind==55)pair_window_complete();
+            else if(kind==45) {
                 assert(ws63_native_tx_pause(1,11)==AUDIO_OK);live=present=0;
                 assert(ws63_native_tx_close(1,11)==AUDIO_E_BUSY);complete();
             } else {
@@ -95,19 +128,25 @@ static void pair_composition(unsigned kind)
                     &cb,pair_clock,NULL)==AUDIO_OK);
                 for(unsigned reversed=0;reversed<2;reversed++) {
                     unsigned n=1u-reversed;
-                    assert(audio_periodic_push_framed(&pair_receiver,21,98u+n,0,
+                    assert(audio_periodic_push_framed(&pair_receiver,21,(bound?window.target.counter:98u)+n,0,
                         ws63_contract_pair_body[n],163,10000,12000,NULL)==AUDIO_OK);
                 }
                 clock_us=10000;assert(audio_periodic_poll_timed(&pair_receiver)==AUDIO_OK && pair_received==1);
                 assert(audio_periodic_stop(&pair_receiver)==AUDIO_OK);clock_us=1000;
-                complete();
-                if(kind==47) {
+                if(bound)pair_window_complete();else complete();
+                if(kind==47 || kind==54) {
                     assert(ws63_native_tx_pause(1,11)==AUDIO_OK && ws63_native_tx_resume(1,11)==AUDIO_OK);
-                    assert(ws63_native_tx_submit_pair(1,11,input,22,900,10000)==AUDIO_OK);
-                    pair_program();complete();
+                    if(bound) {
+                        window.target.counter=100;counter=102;
+                        assert(ws63_native_tx_submit_pair_window(1,11,input,22,900,10000,&window)==AUDIO_OK);
+                        pair_program();pair_window_complete();
+                    } else {
+                        assert(ws63_native_tx_submit_pair(1,11,input,22,900,10000)==AUDIO_OK);
+                        pair_program();complete();
+                    }
                 }
             }
-            no_credit_debt(kind==47?4:2,kind==47?4:2);
+            no_credit_debt(kind==47 || kind==54?4:2,kind==47 || kind==54?4:2);
         }
     }
     ws63_native_tx_stats s;ws63_native_tx_stats_get(&s);
@@ -303,7 +342,7 @@ void ws63_contract_run(unsigned kind,unsigned arg)
         assert(arg<=1);p16(ws63_test_em+g_em_comm_sed_offset+196+168,(uint16_t)(arg?0x800:0));
         periodic_composition(kind);goto done;
     }
-    if((kind>=42 && kind<=47) || kind==49) {
+    if((kind>=42 && kind<=47) || kind==49 || (kind>=50 && kind<=57)) {
         assert(arg<=1);p16(ws63_test_em+g_em_comm_sed_offset+196+168,(uint16_t)(arg?0x800:0));
         pair_composition(kind);goto done;
     }

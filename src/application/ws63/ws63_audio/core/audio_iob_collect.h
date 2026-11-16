@@ -1,7 +1,9 @@
 #ifndef AUDIO_IOB_COLLECT_H
 #define AUDIO_IOB_COLLECT_H
 #include "audio_iob_plan.h"
-/* One complete SDU/PDU/group only. An explicit conditional clock model is not
+#include "audio_iob_frame.h"
+/* Immutable bounds for one group. The legacy functions use one SDU/PDU/group;
+ * pair_at below explicitly uses one SDU/two PDUs. A conditional clock model is not
  * calibration or RF/service admission. Full SDU acceptance must be checked
  * against these immutable bounds again AFTER owned copy/publication. */
 typedef struct {
@@ -28,6 +30,37 @@ audio_result audio_iob_collect_select(const audio_iob_wire *,unsigned first,
 audio_result audio_iob_collect_next_receive(const audio_iob_wire *,unsigned first,
     const audio_radio_task_sample *,uint32_t generation,uint64_t now_us,
     const audio_radio_task_limits *,const audio_iob_collect_window *,audio_radio_task_window *);
+/* One SDU/group, two fixed PDU fragments, BN2/FT1. Group ordinals and native
+ * PDU counters are DIFFERENT units. wire.instant names group_origin;
+ * first_pdu_origin is the independently verified FIRST wire PDU of that group,
+ * not a descriptor base, nonce, application sequence or guessed group*2.
+ * Receipt is a recorded complete-SDU access-layer bracket, not generation,
+ * later Host processing or native copy time. The owner must establish that
+ * boundary/epoch and the conditional clock assumptions before using this model.
+ * geometry counts BUSINESS bytes using the shared TX/RX shape. wire PDU max
+ * is not silently interpreted as that data quota: its native/PHY mapping,
+ * framing ownership/capacity and resource admission remain owner obligations.
+ * All request inputs immutable/disjoint from output for the serialized call. */
+typedef struct {
+    const audio_iob_wire *wire;
+    const audio_radio_task_sample *sample;
+    const audio_radio_task_limits *limits;
+    audio_iob_periodic_geometry geometry;
+    uint64_t group_origin,first_pdu_origin,group_counter;
+    uint64_t received_before_us,received_after_us,now_us;
+    uint32_t generation,setup_us;
+    uint8_t first;
+} audio_iob_pair_collect_request;
+typedef struct {
+    audio_iob_collect_window group; /* counter is the GROUP ordinal only */
+    uint64_t first_pdu_counter,received_before_us,received_after_us;
+} audio_iob_pair_collect_window;
+/* Computes/checks ONLY the requested group, never searches/reassigns on late
+ * Host work. Entire receipt bracket must be after the conservative opening;
+ * now must still fit the producer cutoff. Initial/reanchored mappings and
+ * 30bit radio wrap supported; native39bit counters never wrap. Output unchanged
+ * on failure. No clock read, heap, native admission, framing or proof flag. */
+audio_result audio_iob_collect_pair_at(const audio_iob_pair_collect_request *,audio_iob_pair_collect_window *);
 /* After an actual update, wire.instant names group_origin. All counters in
  * choices/publication remain GLOBAL; only radio projection subtracts origin.
  * Old/queued counters before this anchor are STALE: caller must select their

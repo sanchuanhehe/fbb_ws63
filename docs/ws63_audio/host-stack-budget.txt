@@ -2192,3 +2192,15 @@ pair96/secure producer112/framed push96/timed poll128 are selected entries, not
 whole call chain/IRQ/ROM/WCET. Keep8KiB/7KiB strategy and prior watermarks.
 950/951 models,1219 tools,4SDK,138QEMU/109PD, no new board measurements.
 Details native-pair-link-review-20261117-r3 and sync-frame-contract.md.
+
+2026-11-17 pair-window软件接续（base f4ee45f9）：四SDK与各自native-pair同配置比较，
+producer80/80/128/80、single-submit96B入口不变；所有新pair/collect符号在板端GC。
+object .su：pair共同helper128B、FIFO wrapper32B、window wrapper16B、collect_pair256B。
+这些未来调用层不能遗漏；不是“增加零栈”，也未证明全路径上界。QEMU实际FUNC+
+指令审计：window wrapper尾跳转0B/helper128/producer112/framed-push96/poll128B。
+不同编译配置不强行写成同一值。动态/IRQ上下文/ROM/间接调用/异常安全路径仍需预算。
+SRAM输入111163/111163/172232/106902B，可写111135/111135/172204/106874B，与匹配
+旧构建一致；不含完整厂商栈/动态峰值/栈/Controller EM，非总RAM。无新生产pool/queue/
+credit/task；两片复制的IRQ占用与实际接入调用链尚无硬件测量。8KiB/7KiB工程余量
+门槛及旧溢出记录保留，不以入口帧/短测冒充安全证明。四manifest、.su、map与实际
+FUNC审计：pair-window-link-review-20261117-r1，完整capsule pair-window-software-20261117-r1。

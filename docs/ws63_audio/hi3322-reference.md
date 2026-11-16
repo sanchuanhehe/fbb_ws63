@@ -1316,3 +1316,13 @@ platform/ws63_native_tx.c; tests/test_native_tx_pair.c and test_iob_pair_pipelin
 claim. Hi H2/H5/offsets/units not transplanted; current WS63 framing producer and
 formal collection/aggregation remain unclosed. See sync-frame-contract.md for
 independent evidence, fixtures, failures, budgets and actual boundaries.
+
+2026-11-17 WS63落实接续：在既有同owner双PDU接受上，增加完整SDU接收时刻与固定
+收集组/精确PDU counter绑定；实际C的双copy/发布都检查同一窗口，错过不改投新组。
+这采用参考芯片“准备、封装/长度、下交、回收分层”的工程边界，未复制其H=2/H=5、
+私有偏移、地址单位或定时常量。本轮没有新增Hi3322/3372镜像结论/硬件结果。
+BUSINESS几何用共同TX/RX shape，wire PDU max不直接解释成每片PCM数据；收集参考
+时间、native counter和全局音频序号分别管理。998/999主机、170 RV32组合/141原厂PD、
+1221工具及四SDK验证见sync-frame-contract.md/pair-window-software-20261117-r1。
+实际WS63头责任、RX标准身份、access-layer receipt及SDU聚合仍未闭合，不以模拟回调
+或两片安全退休替代空口/对端应用验收；高格式低时延与M0～M5继续未完成。

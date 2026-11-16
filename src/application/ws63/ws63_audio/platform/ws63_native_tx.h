@@ -65,7 +65,7 @@ typedef struct {
     uint32_t generation,ticket;
     uint64_t packet_counter;
     uint64_t wire_counter;
-    uint64_t target_wire_counter; /* Caller-bound collection group, if targeted. */
+    uint64_t target_wire_counter; /* Exact native wire PDU, NOT a group ordinal. */
     uint8_t targeted;
     uint64_t collect_after_us,collect_through_us;
     uint8_t collection_valid;
@@ -194,6 +194,20 @@ typedef struct {
     uint32_t ticket;
     uint16_t length;
 } ws63_native_tx_input;
+typedef struct {
+    uint64_t counter,after_us,through_us;
+    uint8_t bounded;
+} ws63_native_tx_window;
+/* One immutable received-complete SDU bracket in the SAME local-us domain.
+ * The owner must establish its actual access-layer boundary and accepted
+ * session/child/clock mapping; this value cannot manufacture that evidence.
+ * target.counter is the FIRST native wire PDU counter, not a group ordinal.
+ * BN2 requires an even start with room for both wire and descriptor counters.
+ * Whole receipt bracket and complete owned publication must fit the window. */
+typedef struct {
+    ws63_native_tx_window target;
+    uint64_t received_before_us,received_after_us;
+} ws63_native_tx_pair_window;
 /* PRIVATE two-PDU atomic acceptance into THIS owner, not a second sender.
  * Requires BN2/FT1, both reserved credits FREE and a common source generation,
  * generation-complete time and deadline. Inputs are opaque native bytes: this
@@ -210,6 +224,15 @@ typedef struct {
 audio_result ws63_native_tx_submit_pair(uint16_t handle,uint32_t generation,
     const ws63_native_tx_input input[WS63_TX_CREDITS],uint32_t source_generation,
     uint64_t generated_us,uint64_t deadline_us);
+/* Same owner/copy/retirement as pair, with an exact immutable target/window.
+ * This scheduling kind is fixed for the native open (cannot mix with FIFO
+ * pair/single or single group-bound). Both PDUs target counter/counter+1 in
+ * one group. Future targets wait; missed targets expire without programming,
+ * never silently retarget. No new pool, callback or framing capability.
+ * Inputs, including receipt/window, must remain immutable until return. */
+audio_result ws63_native_tx_submit_pair_window(uint16_t,uint32_t,
+    const ws63_native_tx_input input[WS63_TX_CREDITS],uint32_t,
+    uint64_t generated_us,uint64_t deadline_us,const ws63_native_tx_pair_window *);
 /* PRIVATE execution primitive for a future standard SDU collector. The caller
  * must derive this exact wire counter from the accepted instant, verified
  * counter origin and complete-SDU collection window; this API does not do that
@@ -222,10 +245,6 @@ audio_result ws63_native_tx_submit_pair(uint16_t handle,uint32_t generation,
 audio_result ws63_native_tx_submit_group(uint16_t handle,uint32_t generation,uint32_t ticket,
     const uint8_t *,uint16_t,uint32_t source_generation,uint64_t generated_us,uint64_t deadline_us,
     uint64_t target_wire_counter);
-typedef struct {
-    uint64_t counter,after_us,through_us;
-    uint8_t bounded;
-} ws63_native_tx_window;
 /* Exact local collection interval, checked after copy and after tentative
  * publication while IRQ excludes the producer. This does NOT calibrate the
  * caller's window. Errors leave FREE and no ticket/order/credit debt. */

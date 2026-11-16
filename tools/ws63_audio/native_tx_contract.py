@@ -28,6 +28,7 @@ CASES = [(n, 0) for n in (0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16,
 PREFIX_CASES = [(n,0) for n in range(32,42)]
 PERIODIC_CASES = [(n, arg) for n in range(22,32) for arg in (0,1)]
 PAIR_CASES = [(n,arg) for n in (*range(42,48),49) for arg in (0,1)]
+PAIR_WINDOW_CASES = [(n,arg) for n in range(50,58) for arg in (0,1)]
 PROFILES=('plain','secure','secure-aligned','plain-unaligned-probe','secure-unaligned-probe','plain-prefix-marker','secure-prefix-marker')
 RUNTIME=TOOL.parents[1]/'cc_riscv32_musl_fp/lib/gcc/riscv32-linux-musl/7.3.0/libgcc.a'
 
@@ -173,11 +174,13 @@ def run_case(elf, symbols, qemu, kind, arg, out, RSP, memory_access):
                         row[field]=g.read(symbols['ws63_contract_'+field])
                     if not 3<=row['body_length']<=1443:raise ValueError('invalid periodic body extent')
                     row['encoded_body']=g.read(symbols['periodic_body'],row['body_length']).to_bytes(row['body_length'],'little').hex()
-                if (kind,arg) in PAIR_CASES:
+                if (kind,arg) in PAIR_CASES+PAIR_WINDOW_CASES:
                     row['sed168']=g.read(0x49010000+3420+196+168,2)
                     row['pair_values']=[g.read(symbols['ws63_contract_pair_values']+i*4) for i in range(8)]
                     row['pair_body']=[g.read(symbols['ws63_contract_pair_body']+i*163,163).to_bytes(163,'little').hex() for i in range(2)]
                     row['pair_pd']=[g.read(symbols['ws63_contract_pair_pd']+i*28,28).to_bytes(28,'little').hex() for i in range(2)]
+                    if (kind,arg) in PAIR_WINDOW_CASES:
+                        row['pair_window']=[g.read(symbols['ws63_contract_pair_window']+i*8,8) for i in range(10)]
                 if (kind,arg) in PREFIX_CASES:
                     row['prefix']={n:g.read(symbols['ws63_contract_prefix_'+n]) for n in ('used','faults')}
                     for key,symbol,size in (('snapshot','ws63_contract_prefix_snapshot',32),
@@ -231,13 +234,22 @@ def pair_review(row,profile):
     """
     kind=row.get('kind');arg=row.get('arg')
     if any(type(row.get(k)) is not int for k in ('kind','arg','status','line','captures','restores','sed168')):return False
-    if (kind,arg) not in PAIR_CASES or profile not in ('plain','secure'):return False
+    bound=(kind,arg) in PAIR_WINDOW_CASES
+    if (kind,arg) not in PAIR_CASES+PAIR_WINDOW_CASES or profile not in ('plain','secure'):return False
     if row.get('native_input_contract_version')!=2 or row.get('status')!=1 or row.get('line')!=0 or row.get('passed') is not True:return False
-    programmed=4 if kind==47 else 2 if kind in (42,45) else 0
-    accepted=programmed or (2 if kind==44 else 0)
-    result={43:-1,46:-8,49:-2}.get(kind,0)&0xffffffff
+    programmed=4 if kind in (47,54) else 2 if kind in (42,45,50,55) else 0
+    accepted=programmed or (2 if kind in (44,51) else 0)
+    result={43:-1,46:-8,49:-2,52:-8,53:-8,56:-4,57:-8}.get(kind,0)&0xffffffff
     values=row.get('pair_values')
-    if not isinstance(values,list) or any(type(v) is not int for v in values) or values!=[result,int(kind in (42,47)),accepted,programmed,accepted,2,0,0]:return False
+    if not isinstance(values,list) or any(type(v) is not int for v in values) or values!=[result,int(kind in (42,47,50,54)),accepted,programmed,accepted,2,0,0]:return False
+    if bound:
+        initial=100 if kind==50 else (1<<39)-4 if kind==55 else 98
+        final=100 if kind==54 else initial
+        expected=[initial,900 if kind==56 else 500,1000 if kind==52 else 1002 if kind==53 else 2000,900,950,
+            final if accepted else 0,final+1 if accepted else 0,
+            final if programmed else 0,final+1 if programmed else 0,1000 if accepted else 0]
+        window=row.get('pair_window')
+        if not isinstance(window,list) or any(type(v) is not int for v in window) or window!=expected:return False
     if row.get('captures')!=programmed or row.get('restores')!=2 or row.get('sed168')!=(0x800 if arg else 0):return False
     entries=Counter(x['name'] for x in row.get('native_entries',[]))
     if programmed:
@@ -271,7 +283,7 @@ def independent_review(row, profile):
     if profile not in PROFILES:return False
     version=row.get('native_input_contract_version',1)
     if type(version)!=int or version not in (1,2):return False
-    if (row.get('kind'),row.get('arg')) in PAIR_CASES:return pair_review(row,profile)
+    if (row.get('kind'),row.get('arg')) in PAIR_CASES+PAIR_WINDOW_CASES:return pair_review(row,profile)
     prefix=(row.get('kind'),row.get('arg')) in PREFIX_CASES
     if prefix and (profile not in ('plain-prefix-marker','secure-prefix-marker') or not prefix_review(row)):return False
     if not prefix and profile.endswith('-prefix-marker'):return False
@@ -339,13 +351,13 @@ def main():
     p.add_argument('name');p.add_argument('--qemu',required=True,type=Path)
     p.add_argument('--probe-dir',required=True,type=Path)
     p.add_argument('--profiles',nargs='+',choices=PROFILES,default=['plain','secure','secure-unaligned-probe'])
-    p.add_argument('--case-set',choices=('ownership','periodic-body','periodic-pair','prefix-marker'),default='ownership',
+    p.add_argument('--case-set',choices=('ownership','periodic-body','periodic-pair','pair-window','prefix-marker'),default='ownership',
         help='periodic-body composes actual SDU codec/native C/original constructor; test input only, NOT a proven WS63 wire mode')
     a=p.parse_args()
     if len(set(a.profiles))!=len(a.profiles):p.error('duplicate profiles')
     if (any(n.endswith('-prefix-marker') for n in a.profiles) and a.case_set!='prefix-marker') or (a.case_set=='prefix-marker' and not all(n.endswith('-prefix-marker') for n in a.profiles)):
         p.error('prefix-marker requires explicit plain-prefix-marker/secure-prefix-marker profiles only')
-    if a.case_set in ('periodic-body','periodic-pair') and any(n not in ('plain','secure') for n in a.profiles):
+    if a.case_set in ('periodic-body','periodic-pair','pair-window') and any(n not in ('plain','secure') for n in a.profiles):
         p.error('periodic body/pair requires explicit --profiles plain secure; no unaligned/capture variants')
     if Path(a.name).name!=a.name or a.name in ('.','..'):p.error('new artifact directory name required')
     qemu=a.qemu.resolve()
@@ -364,10 +376,11 @@ def main():
     sys.path.insert(0,str(support))
     from ws63_sle_vendor_probe import RSP
     from ws63_iob_txpd_probe import memory_access
-    cases=PERIODIC_CASES if a.case_set=='periodic-body' else PAIR_CASES if a.case_set=='periodic-pair' else PREFIX_CASES if a.case_set=='prefix-marker' else CASES
+    cases=PERIODIC_CASES if a.case_set=='periodic-body' else PAIR_CASES if a.case_set=='periodic-pair' else PAIR_WINDOW_CASES if a.case_set=='pair-window' else PREFIX_CASES if a.case_set=='prefix-marker' else CASES
     provenance=dict(repository=repository_state(),profile_contract_version=2,owned_storage_version=1,native_input_contract_version=2,
         case_set=a.case_set,prefix_marker_version=int(a.case_set=='prefix-marker'),
-        input_contract='explicit periodic adaptation BODY test input' if a.case_set in ('periodic-body','periodic-pair') else 'opaque native input',
+        pair_window_contract_version=int(a.case_set=='pair-window'),
+        input_contract='explicit periodic adaptation BODY test input' if a.case_set in ('periodic-body','periodic-pair','pair-window') else 'opaque native input',
         profiles={n:dict(mic_bytes=0 if n.startswith('plain') else 4,alignment=1 if n.endswith('-unaligned-probe') else 4,
             capture='component-layout-hook' if n=='secure-aligned' or n.endswith('-unaligned-probe') else 'post-producer-return-fixture-no-component-hooks') for n in a.profiles},
         qemu=dict(path=str(qemu),sha256=sha(qemu)),

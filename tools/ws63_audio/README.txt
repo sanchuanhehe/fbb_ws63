@@ -6560,3 +6560,20 @@ test_iob_pair_pipeline composes full SDU -> actual pair owner -> framed assembly
 Tests/builds are device-free. New pair API is NOT a selected board mode, and
 receiver head ownership/SDU identity, full collection and aggregation still need
 real adapter integration. See sync-frame-contract.md/native-pair-software-20261117-r1.
+
+Bound pair collection software (2026-11-17): use the SAME native_tx_contract.py
+NEW --case-set pair-window --profiles plain secure --qemu LOCAL_QEMU
+--probe-dir LOCAL_SCRIPTS. Dependencies/device effects/output follow the above
+QEMU section: local RV32 compiler, matching ilp32f runtime, strict-ROM QEMU and
+probe scripts; no USB, flash or reset. Sixteen cases/profile (both SED168 fixture
+values) add future/missed exact PDU targets, copy/publication cutoff rejection,
+STOP/START, last39bit counter and immutable receipt. Version1 pair_window records
+requested target/opening/cutoff/receipt plus targets, wire counters and accepted
+clock from BOTH collected results; independent review rejects missing/changed
+fields, body bytes, PDs, constructor execution or retirement counts. No head
+owner, crypto algorithm, modem, calibrated timing or board capability is proved.
+Host test_iob_pair_collect uses explicit business geometry and independent
+logical-group/native-PDU anchors. test_native_tx_pair_window uses actual owner;
+test_iob_pair_pipeline adds delayed Host work -> fixed group window -> exact
+counter pair -> framed assembly -> formal core RX/sink, with clearly identified
+transport/control/clock/retirement/SDU-join fixtures. See sync-frame-contract.md.

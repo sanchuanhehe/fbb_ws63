@@ -2027,3 +2027,13 @@ take后才能完成公开SDU。当前板端没有caller，标准头/collection/�
 96B入口不变，pair96B为object/测试入口，非完整上界。详sync-frame-contract.md及
 native-pair-software-20261117-r1。无新硬件/原d1两板静止；标准完整数据面/周期交付/
 恢复/安全/SLE/发现/AUTO/既定高格式低时延与长测等M0～M5继续ACTIVE。
+
+2026-11-17 接续f4ee45f9：新增同owner绑定pair窗口，明确完整SDU receipt≠生成≠晚Host
+处理；组ordinal≠native PDU counter，显式双锚点。业务分片shape与wire/native/PHY长度
+分开；不改r1/2ms/缓存/credit/时隙，不选择未证实的软件填头模式。实际host正式链
+8次回调/消费每套、其中4次带窗口；传输/控制/SDU聚合仍夹具。998/999主机、1221工具、
+170 QEMU场景/141原厂PD、四SDK通过，417源项完全匹配；旧3项夹具FAIL保留。SDK新API
+GC，未在板上启用分段，不能说正式无线标准SDU已接通；无新硬件实验。栈/静态内存
+分账及已知边界详sync-frame-contract.md/pair-window-software-20261117-r1。
+实际adapter SDU结果聚合、封装/RX身份/receipt边界、周期交付和其它M0～M5继续ACTIVE；
+历史硬件FAIL/UNKNOWN/UNCONFIRMED、安全恢复/高格式低时延/AUTO/SLE/第三方/长测不变。
