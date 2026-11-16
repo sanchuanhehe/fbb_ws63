@@ -885,3 +885,106 @@ release-binding记录真实commit。预先冻结的硬件计划为两角色各�
 只是观察。水位3448/8192有限，不证明全路径上界。untimed/LOCAL不验r1/2ms/校准E2E。
 硬件133项索引sdu-retirement-hardware-20261117-r1，详secure-pcm-entry.txt。
 未改RF/309，未启用板端pair；标准封装/RX身份及其它M0～M5继续ACTIVE。
+
+## 完整SDU直提与前缀/数据同一所有权（2026-11-17，接续0faa4dc1）
+
+新增`ws63_service_tx_submit_periodic()`：实际生产C的Controller适配helper接收完整业务
+SDU、已接受的几何/身份和不可变收集窗口，经唯一codec视图→同一native pair入口→
+原厂构造器→同一SDU退休聚合。host正式core/周期重组/回调/sink已组合执行该helper，
+不再要求这一调用方先拼两份完整body。**普通板端profile仍选原opaque单PDU路径**，
+没有根据相同PCM前缀自动判模式，没有开启尚未核实的软件/硬件重复封装。
+
+实际C责任分界：
+
+```text
+公开PCM / 完整业务SDU（320B含义不变）
+  → audio_iob_periodic_sdu_view：共享shape + 唯一标准header生成
+       {head[3],借用DATA范围,N,配置最大DATA容量}
+  → ws63_service_tx_submit_periodic：元数据prepare、实际容量/上下文、组窗口
+  → 原ws63_native_tx_submit_pair_window：同两槽原子复制head再DATA、publish
+       → 原厂TXPD构造 / Controller MIC预算 → [实际空口责任仍待闭合]
+  → 测试传输边界 → 实际framed拆头/身份校验/重组/周期poll
+  → 正式core应用回调 → 绝对数字消费（测试时钟/控制/传输/返回仍是夹具）
+```
+
+`audio_iob_periodic_sdu_view()`不复制PCM，借用范围仅到当片实际N；短SDU的空尾片用
+NULL/0 DATA并保留固定分片和标准头。平铺encoder也复用同一view/header规则，避免
+两套位编码。N不含head/MIC/CRC。配置容量使用data_capacity+实际head大小，不能因
+当前1B/空SDU能放下就接受配置最大body放不下的native块。codec合法ordinal0..31；
+本helper的BN2/FT1、两片/一SDU每组仅支持ordinal0，1..31明确UNSUPPORTED、32以上
+ARGUMENT，不把组内编号当公开ticket、PDU counter或全局音频序号。其它几何仍拒绝。
+
+native私有输入契约升为v3：`length`仍为完整opaque native输入字节数（不含Controller
+MIC）；可选`prefix_length<=3`，data范围为length-prefix_length。prefix=0保留旧平铺
+语义；prefix非0时两者在同一IRQ排他提交里复制到原align4目的地。前缀只是有界存储
+组合，不是native自行解释SLE模式/头。所有本机C调用者已检索并更新；它不是原厂
+HCI/LLCP线上ABI变化，旧v1/v2证据仍按原版本解读。v2/v3私有结构布局不同，不得把
+旧预编译调用者与新实现混链；本组件实际调用者全部随候选重编译。
+
+本helper显式采用已核定标准**周期适配body的软件接口**：head=B0/B1/SDU字节，发送
+分工只在这一接口下成立。它未证明当前WS63硬件模式已经需要/自动生成/剥离该头。
+类型索引、链接态PDU/事件组前缀、CRC和完整PHY仍在原责任缺口内，不能用v3输入
+长度直接当空口长度，也不能把本实现3字节套成参考芯片H=2/H=5的解释。
+
+```text
+分配块：[ B ... ]，原node+4=P0=B+2，元数据在另外RAM
+对齐后node+4=P=align4(P0)
+显式BODY软件接口（尚未板端启用）：
+  P: [B0 B1 SDU][N字节业务数据][Controller MIC保留区（若适用）] ... 块尾
+  原厂TXPD+4=P（本机EM字节偏移），输入长度=N+3；MIC由原契约另计，CRC不在此复制
+  PCM在P+3，真实描述符起点P保持align4；没有写P−2/P−3或改变分配器前置空间
+安全退休/Host take/close后：恢复node+4=P0，再由原分配器释放
+```
+
+保持完整SDU、request/window及输入元数据的借用/别名约束，EM源一律拒绝。先检查两片
+全部参数/配置容量，再复制/发布；复制/发布越原窗口或安全失败时，两片都不被接受，
+元数据abort、无ticket/credit债，私有FREE EM可能已写入，不能宣称整块零写入。
+成功后原始SDU/request可复用，Controller只引用自己的两块；真实退休每片归还native
+credit，全部收齐才一次公开SDU完成。异常元数据腐败不能abort已接受资源，沿原安全
+故障/退休边界处理，不伪报清理。无新payload池/队列/任务/credit，ISR不执行应用逻辑。
+
+host直提fixture将公开整SDU额度设为2 native/2片=1，验证第一片take后native free1但
+整SDU额度仍0、第二片后恢复1。旧平铺对照和生产默认credit2保持原值。这只是正确的
+新边界模型，不是已完成板端backend能力/正常协商。将来启用前须让正常参数、真实
+framing责任、组身份、公开SDU额度、完整PHY/重传/Host/播放预算一致，不能只改开关。
+
+最终软件证据：
+
+- `direct-sdu-models-20261117-r4`1053/1053，`direct-sdu-pool1440-20261117-r1`1054/1054，
+  ASan+UBSan。13类×plain/secure/checked覆盖0/1/159/160/161/319/320B、空尾、配置
+  上限、别名/EM源、prefix长度/地址、复制/发布截止、安全/复制故障、取消、两次退休
+  及STOP/START。新增view模型逐长度核对独立标准字段。每套正式core回调/sink12次，
+  其中直提4次；不是两板/空口接收成功。
+- 1230项工具测试；缺失/篡改直提、窗口、SDU通知或旧契约混用必须拒绝。
+- 六组`direct-sdu-{direct-sdu,pair-window,periodic-pair,ownership,periodic-body,
+  prefix-marker}-20261117-r3`：202/202、173次原厂PD、60次本地SDU完成、24次低层
+  重组回调。其中新直提32场景/32PD/20完成/8低层回调，覆盖两SED168原始值及plain/
+  MIC查询两种预算。原厂四构造指令不改；分配/时钟/MIC查询/cal/get_base/flush/
+  list/控制/传输/返回仍有夹具，无AES、RXPD、modem或校准时序证明。未触碰RF/板。
+- 四SDK`build-direct-sdu-{secure320-node1,secure320-node2,timed1440-node1,
+  plain-restart-node1}-20261117-r1`通过，422全源/222生产输入匹配。直提helper和新
+  prefix-copy未被这些普通profile调用、链接GC；不能把构建通过写成板端标准分段已用。
+
+预算：SDK native输入v3为16B（v2为12B，均为私有调用结构）；QEMU也为16B。QEMU
+view12B、完整SDU请求64B；SDK未链接的类型不能凭缺省值补报。SDK object中直提176B、
+prefix-copy16B、pair-owner128B；QEMU实际FUNC对应192/0/128B、view64B。并非完整栈
+上界，未取得新硬件IRQ占用/水位/校准延迟。四SDK活动producer80/80/128/80、single96、
+completion224、原copy0/0/16/0B入口均与上一候选一致；SRAM输入111251/111251/172320/
+106990B、可写111223/111223/172292/106962B不变，不是整机RAM或动态/Controller EM。
+第二个secure构建ccache没有fresh直提.su，仅用同422源node1报告作补充，最终活动
+FUNC逐ELF另核。独立核查direct-sdu-link-review-20261117-r2，类型direct-sdu-types-20261117-r1。
+v2旧SDK/旧RV32 ELF的12B输入类型另复核于direct-sdu-previous-types-20261117-r1。
+
+早期失败保留：模型r2排队取消夹具错误地要求先take第二条，三项FAIL；修正为真实
+“返回任一DONE”的契约，逆序仍在其它场景测试，未放宽ticket/状态/聚合。直提QEMU
+r1的C断言完成，但旧before捕获未被引用而GC，32项证据FAIL；补真实预构造描述符
+捕获后重跑，没有填零降级。旧工具曾拒绝将新v3当未知版本，已显式扩展v3及负例；
+旧审计报告因ccache fresh .su假设失败也保留。仅清本任务终止的r2临时构建，释放
+1263414370B，源码/日志/JUnit与cleanup receipt不改。原始硬件FAIL/UNKNOWN都不重写。
+
+复现沿用host/pool/unittest，RV32新增`--case-set direct-sdu --profiles plain secure`，
+其余QEMU/probe参数见上节及README；旧五组保留。SDK准确argv在各driver-command。
+`direct-sdu-software-20261117-r1`保存全部失败/中间/最终来源和提交后release-binding。
+本轮没有烧录/复位或新硬件结果，板仍5ce94fe0 G305/T301媒体RELEASE后的状态，E310
+仍接309。实际封装责任/RX标准身份/正常BN2协商及安装、PHY预算接入、校准时延、逐帧
+补零、安全恢复/普通SLE/发现/AUTO/高格式低时延/长测等M0～M5继续ACTIVE。

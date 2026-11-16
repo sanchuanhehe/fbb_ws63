@@ -83,6 +83,19 @@ class TxCompositionEvidence(unittest.TestCase):
         bad=copy.deepcopy(row);del bad['sdu_completed'];self.assertFalse(independent_review(bad,'secure'))
         for version in (True,2):
             bad=copy.deepcopy(row);bad['retirement_join_version']=version;self.assertFalse(independent_review(bad,'secure'))
+
+    def test_direct_sdu_requires_views_quiet_exact_window_and_native_v3(self):
+        row=self.pair();row.update(kind=58,native_input_contract_version=3,retirement_join_version=1,
+            sdu_completed=[1,99,0xfffffff2],direct_contract_version=1,direct_values=[1,1],
+            pair_window=[98,500,2000,900,950,98,99,98,99,1000])
+        self.assertTrue(independent_review(row,'secure'))
+        for field in ('direct_contract_version','direct_values','pair_window','sdu_completed'):
+            bad=copy.deepcopy(row);del bad[field];self.assertFalse(independent_review(bad,'secure'),field)
+        for n in range(10):
+            bad=copy.deepcopy(row);bad['pair_window'][n]+=1;self.assertFalse(independent_review(bad,'secure'),n)
+        for values in ([0,1],[1,0],[True,1],[1,True],[]):
+            bad=copy.deepcopy(row);bad['direct_values']=values;self.assertFalse(independent_review(bad,'secure'))
+        bad=copy.deepcopy(row);bad['native_input_contract_version']=2;self.assertFalse(independent_review(bad,'secure'))
     def test_prefix_canary_lifecycle_and_original_constructors_independently_checked(self):
         for n in range(10):
             row=normal();row.update(kind=32+n,arg=0,native_input_contract_version=2,
@@ -155,13 +168,15 @@ class TxCompositionEvidence(unittest.TestCase):
         self.assertFalse(independent_review(row,'secure'))
 
     def test_input_contract_and_raw_control_are_versioned_without_rewriting_history(self):
-        for version in (None,0,3,True):
+        for version in (None,0,4,True):
             row=self.periodic(22);row['native_input_contract_version']=version
             self.assertFalse(independent_review(row,'secure'))
         old=self.periodic(28,version=1);self.assertEqual(old['captures'],0)
         self.assertTrue(independent_review(old,'secure'))
         new=self.periodic(28);self.assertEqual(new['captures'],1)
         self.assertTrue(independent_review(new,'secure'))
+        prefixed=copy.deepcopy(new);prefixed['native_input_contract_version']=3
+        self.assertTrue(independent_review(prefixed,'secure'))
         for mutate in (lambda q:q.update(sed168=0x800),lambda q:q.update(native_input_contract_version=1)):
             row=self.periodic(22);mutate(row)
             self.assertFalse(independent_review(row,'secure'))
@@ -228,6 +243,12 @@ class TxCompositionEvidence(unittest.TestCase):
         for name in symbols:
             bad=symbols.copy();bad[name]=0
             with self.subTest(name=name),self.assertRaises(ValueError):layout_check(bad)
+        direct=symbols.copy();del direct['ws63_native_tx_submit']
+        direct.update(ws63_native_tx_submit_pair_window=0xa60100,ws63_service_tx_submit_periodic=0xa60200)
+        layout_check(direct,'direct-sdu')
+        for name in ('ws63_native_tx_submit_pair_window','ws63_service_tx_submit_periodic'):
+            bad=direct.copy();bad[name]=0xa70000
+            with self.assertRaises(ValueError):layout_check(bad,'direct-sdu')
 
 
 if __name__=='__main__':unittest.main()

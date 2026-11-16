@@ -318,9 +318,29 @@ static void whole_sdu(void)
     printf("SDU_FRAGMENT_CASES sdus=%u pdus=%u variable_stream=8 whole_source_alias_rejected=1\n",sdus,pdus);
     puts("complete SDU -> shared shape -> standard bodies -> existing reassembly: all0..max lengths, reverse order, empty padding,15-fragment ceiling and whole-source aliases PASS");
 }
+static void borrowed_views(void)
+{
+    const audio_iob_periodic_geometry g={640,240};audio_iob_periodic_view v,canary;
+    memset(data,0x63,sizeof(data));memcpy(before,data,sizeof(before));
+    for(unsigned length=0;length<=640;length++)for(unsigned n=0;n<3;n++) {
+        assert(audio_iob_periodic_sdu_view(&g,13,n,length?data:NULL,length,&v)==AUDIO_OK);
+        unsigned start=n*240u,amount=length>start?length-start:0;if(amount>240)amount=240;
+        unsigned capacity=n==2?160u:240u,segment=n==0?2u:n==1?4u:6u;
+        assert(v.data==(amount?data+start:NULL) && v.length==amount && v.data_capacity==capacity &&
+            v.head[0]==(uint8_t)((amount%32u)*8u+segment) && v.head[1]==amount/32u && v.head[2]==13);
+    }
+    assert(!memcmp(data,before,sizeof(before)));memset(&canary,0xa5,sizeof(canary));v=canary;
+    assert(audio_iob_periodic_sdu_view(&g,32,0,data,640,&v)==AUDIO_E_ARGUMENT && !memcmp(&v,&canary,sizeof(v)));
+    assert(audio_iob_periodic_sdu_view(&g,0,3,data,640,&v)==AUDIO_E_ARGUMENT && !memcmp(&v,&canary,sizeof(v)));
+    assert(audio_iob_periodic_sdu_view(&g,0,0,data,641,&v)==AUDIO_E_ARGUMENT && !memcmp(&v,&canary,sizeof(v)));
+    assert(audio_iob_periodic_sdu_view(&g,0,0,data,640,(void *)(data+504))==AUDIO_E_ARGUMENT);
+    assert(audio_iob_periodic_sdu_view(&g,0,0,data,640,(void *)&g)==AUDIO_E_ARGUMENT);
+    assert(audio_iob_periodic_sdu_view(&g,0,0,data,640,(void *)(UINTPTR_MAX-1u))==AUDIO_E_ARGUMENT);
+    assert(!memcmp(data,before,sizeof(before)));
+}
 int main(int argc,char **argv)
 {
     assert(argc==2);unsigned mode=(unsigned)strtoul(argv[1],NULL,10);
-    if(mode==0)codec();else if(mode==1)assembly();else if(mode==2)pipeline();else {assert(mode==3);whole_sdu();}
+    if(mode==0)codec();else if(mode==1)assembly();else if(mode==2)pipeline();else if(mode==3)whole_sdu();else {assert(mode==4);borrowed_views();}
     return 0;
 }

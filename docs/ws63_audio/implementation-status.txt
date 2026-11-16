@@ -2055,3 +2055,12 @@ credit/池/PD/buffer/RX最终回收。17正式前差额为计数闭合9 native�
 只是有限样本。证据sdu-retirement-hardware-20261117-r1/secure-pcm-entry.txt。
 板端标准pair/封装责任/RX身份及其它M0～M5仍ACTIVE；当前两板5ce94fe0 G305/T301媒体
 停止、RELEASE完成，RF保持接309未动。
+
+2026-11-17 接续0faa4dc1：完整业务SDU→唯一标准视图→同owner原子prefix+DATA复制
+→原厂PD→原聚合的实际C链已组合执行；无整body暂存需求，保留align4/EM源/MIC/
+原地址恢复/失败不接受/真实退休保护。1053/1054模型、1230工具、202 RV32场景/
+173PD/60完成及四SDK，422全源精确匹配。新codec视图/配置max边界、ordinal0与整SDU
+credit模型已核，不扩大普通固件能力。默认板端仍opaque单PDU，新helper GC，未烧录/
+复位/RF。本机header/RX责任、正常BN2协商、PHY预算/实际收发和其它M0～M5仍ACTIVE。
+失败、类型/栈/内存及复现命令见sync-frame-contract.md/direct-sdu-software-20261117-r1；
+不将软件正式回调写成无线通过，不撤销5ce94fe0原总FAIL或历史UNKNOWN。

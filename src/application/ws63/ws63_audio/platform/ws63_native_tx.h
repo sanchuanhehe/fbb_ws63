@@ -14,7 +14,7 @@
 /* Raw native input bytes, NOT the public business-SDU pool/capability. The
  * pinned TXPD length is11bits INCLUDING any Controller-added MIC. A caller
  * must separately admit its negotiated traffic, framing and actual airtime. */
-#define WS63_TX_NATIVE_INPUT_VERSION 2u
+#define WS63_TX_NATIVE_INPUT_VERSION 3u
 #define WS63_TX_DESCRIPTOR_LENGTH_MAX 2047u
 /* Owned storage policy, not a claim about every hardware fetch mode. The
  * pinned allocator returns block+2; keep that headroom, align forward INSIDE
@@ -192,8 +192,15 @@ audio_result ws63_native_tx_submit_origin(uint16_t handle,uint32_t generation,ui
 typedef struct {
     const uint8_t *data;
     uint32_t ticket;
-    uint16_t length;
+    uint16_t length; /* TOTAL opaque input, prefix included; no Controller MIC */
+    uint8_t prefix_length;
+    uint8_t prefix[3]; /* optional bounded bytes, no inferred wire head/mode */
 } ws63_native_tx_input;
+/* prefix_length0 preserves the flat input contract. Otherwise data points to
+ * length-prefix_length bytes (NULL allowed only when that count is0). Prefix
+ * bytes precede data INSIDE the existing align4 destination, never at P-2.
+ * Both are copied by the same atomic pair submit; no borrowed pointers remain.
+ * This is storage composition only, not permission to duplicate hardware heads. */
 typedef struct {
     uint64_t counter,after_us,through_us;
     uint8_t bounded;

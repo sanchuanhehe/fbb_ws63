@@ -59,8 +59,8 @@ static void setup(void)
     mic=0;
 #endif
     memset(first,0x63,sizeof(first));memset(second,0x63,sizeof(second));
-    inputs[0]=(ws63_native_tx_input){first,101,sizeof(first)};
-    inputs[1]=(ws63_native_tx_input){second,102,sizeof(second)};
+    inputs[0]=(ws63_native_tx_input){.data=first,.ticket=101,.length=sizeof(first)};
+    inputs[1]=(ws63_native_tx_input){.data=second,.ticket=102,.length=sizeof(second)};
     assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
 }
 static audio_result pair(void)
@@ -117,7 +117,7 @@ static void rejection(unsigned mode)
     assert(pair()==expected);
     tid=15;irq=0;env[265]=0;native_profile(2);
     no_debt();assert(!memcmp(em_before,ws63_test_em,sizeof(em_before)));
-    inputs[1]=(ws63_native_tx_input){second,102,sizeof(second)};
+    inputs[1]=(ws63_native_tx_input){.data=second,.ticket=102,.length=sizeof(second)};
     if(mode==6)assert(ws63_native_tx_resume(1,11)==AUDIO_OK);
     clock_us=1000;assert(pair()==AUDIO_OK);assert(ws63_native_tx_pause(1,11)==AUDIO_OK);
     take(101,AUDIO_E_CANCELLED);take(102,AUDIO_E_CANCELLED);retired_close();

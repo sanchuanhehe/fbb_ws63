@@ -1,6 +1,7 @@
 #ifndef WS63_SERVICE_TX_H
 #define WS63_SERVICE_TX_H
 #include "ws63_native_tx.h"
+#include "audio_iob_frame.h"
 /* Host-task metadata only. No sender, payload pool, native credit or callback.
  * The channel serializes prepare -> native submit -> publish/abort, then feeds
  * each REAL native take here. A partial SDU does not hold its retired native
@@ -47,4 +48,25 @@ audio_result ws63_service_tx_abort(ws63_service_tx *,const ws63_service_tx_lease
  * duplicate native identities/lengths leave metadata and output unchanged. */
 audio_result ws63_service_tx_collected(ws63_service_tx *,const ws63_native_tx_result *,ws63_service_tx_completion *);
 audio_result ws63_service_tx_quiet(const ws63_service_tx *);
+/* Explicit periodic-BODY software boundary for a future verified adapter,
+ * not a board mode selector. The normal channel remains opaque/single PDU.
+ * Owner must admit the exact framing/length/PHY mapping, public SDU credits,
+ * group/native identity and immutable complete-SDU receipt window first.
+ * One SDU/group, BN2/FT1 only: sdu_in_group must be0; other legal codec ordinals
+ * are unsupported here. This helper uses views, native pair copy and SAME metadata
+ * join. No body staging/payload pool, application callback or retargeting. */
+typedef struct {
+    audio_iob_periodic_geometry geometry;
+    const uint8_t *data;
+    const ws63_native_tx_pair_window *window;
+    uint64_t generated_us,deadline_us;
+    uint32_t parent,generation,ticket,part_ticket[WS63_TX_CREDITS];
+    uint16_t handle,length; /* length is BUSINESS SDU bytes, not body/MIC/PHY */
+    uint8_t sdu_in_group;
+} ws63_service_tx_sdu;
+/* Task-only; source/request/window borrowed until return. Success owns both
+ * copies and metadata. Ordinary rejection owns neither; an unexpected metadata
+ * corruption after native acceptance is a fault with resources RETAINED, never
+ * aborted/cleared. Caller must use the existing safe fault/retirement path. */
+audio_result ws63_service_tx_submit_periodic(ws63_service_tx *,const ws63_service_tx_sdu *);
 #endif

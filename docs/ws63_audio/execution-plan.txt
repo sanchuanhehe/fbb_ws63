@@ -5070,3 +5070,14 @@ pair-window-link-review-20261117-r1及pair-window-software-20261117-r1。
 门槛通过。实际源每段约0.99～1.04s，45s仅观察；非r1/校准E2E/质量/长测验收。
 证据sdu-retirement-hardware-20261117-r1（133项），详secure-pcm-entry.txt。标准头/
 RX标准身份/实际pair接入及其它M0～M5继续未完成；本轮没有改接E310或操作309。
+
+2026-11-17 接续0faa4dc1：完整SDU直提生产C helper已补：共享codec生成借用DATA视图
+与标准周期head，同一native pair输入v3有界prefix复制，沿原窗口原子接受及原SDU
+退休聚合；不要求先暂存两份body，不写P−2，无新池/队列/任务/credit。配置最大body
+同实际容量核查，单SDU组仅ordinal0，codec较宽语法不当native能力。正式host core/
+重组/回调/sink每套12次（直提4），控制/传输等仍夹具；新backend额度1为2native/
+2片模型，生产默认2未改。1053/1054模型、1230工具、202 RV32/173PD/60完成、四SDK
+通过，422全源匹配。早期取消顺序/GC缺记录/旧版本/.su假设FAIL保留，详sync-frame-
+contract.md/direct-sdu-software-20261117-r1。未启用板端新模式/未烧录/RF未动。
+下一接入仍须先闭合本机实际header/RX责任与正常协商身份，再贯穿真实PHY预算和
+正式数据面；本软件边界不代替该证明，既定高格式低时延/AUTO和M0～M5保持未完成。

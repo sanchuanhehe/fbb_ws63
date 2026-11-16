@@ -505,6 +505,17 @@ static void reject_count(uint32_t *value)
  * (capacity=count), then frees its source and publishes the node. Retain this
  * synchronous copy and our IRQ/slot ownership; no early unlock or DMA lease.
  * Independent owned-capacity/current-EM checks precede either copy backend. */
+static inline audio_result ws63_tx_copy_bytes(uintptr_t destination,const uint8_t *data,uint16_t len)
+{
+    if(!len)return AUDIO_OK;
+#ifdef WS63_AUDIO_PCM_TX_CHECKED_COPY
+    return memcpy_s((void *)destination,len,data,len)==0?AUDIO_OK:AUDIO_E_DATA;
+#else
+    volatile uint8_t *dst=(volatile uint8_t *)destination;
+    for(unsigned n=0;n<len;n++)dst[n]=data[n];
+    return AUDIO_OK;
+#endif
+}
 static __attribute__((noinline)) audio_result ws63_tx_copy_payload(slot *s,const uint8_t *data,uint16_t len)
 {
     /* Input is caller-owned storage, never a borrow of Controller EM. Even
@@ -513,13 +524,18 @@ static __attribute__((noinline)) audio_result ws63_tx_copy_payload(slot *s,const
      * copy/publication; do not "fix" this by moving or adopting EM buffers. */
     if(overlaps(data,len,(const void *)EM_BASE,g_em_size))return AUDIO_E_ARGUMENT;
     if(len>s->capacity || s->offset>g_em_size || g_em_size-s->offset<len)return AUDIO_E_DATA;
-#ifdef WS63_AUDIO_PCM_TX_CHECKED_COPY
-    return memcpy_s((void *)(EM_BASE+s->offset),len,data,len)==0?AUDIO_OK:AUDIO_E_DATA;
-#else
-    volatile uint8_t *dst=(volatile uint8_t *)(EM_BASE+s->offset);
-    for(unsigned n=0;n<len;n++)dst[n]=data[n];
-    return AUDIO_OK;
-#endif
+    return ws63_tx_copy_bytes(EM_BASE+s->offset,data,len);
+}
+static __attribute__((noinline)) audio_result ws63_tx_copy_input(slot *s,const ws63_native_tx_input *p)
+{
+    if(p->prefix_length>sizeof(p->prefix) || p->prefix_length>p->length)return AUDIO_E_ARGUMENT;
+    if(!p->prefix_length)return ws63_tx_copy_payload(s,p->data,p->length);
+    uint16_t payload=(uint16_t)(p->length-p->prefix_length);
+    if((payload && overlaps(p->data,payload,(const void *)EM_BASE,g_em_size)) ||
+       p->length>s->capacity || s->offset>g_em_size || g_em_size-s->offset<p->length)return AUDIO_E_DATA;
+    audio_result r=ws63_tx_copy_bytes(EM_BASE+s->offset,p->prefix,p->prefix_length);
+    if(r==AUDIO_OK)r=ws63_tx_copy_bytes(EM_BASE+s->offset+p->prefix_length,p->data,payload);
+    return r;
 }
 /* Explicit audit boundary, callable only from the owned submit with IRQ held. */
 static __attribute__((noinline)) void ws63_tx_publish_queued(slot *s)
@@ -731,9 +747,10 @@ static __attribute__((noinline)) audio_result ws63_tx_submit_pair_owned(uint16_t
        path.stats.submitted>UINT32_MAX-WS63_TX_CREDITS))r=AUDIO_E_RESOURCE;
     for(unsigned n=0;r==AUDIO_OK && n<WS63_TX_CREDITS;n++) {
         const ws63_native_tx_input *p=&input[n];const slot *s=&path.slots[n];
-        if(!p->ticket || !p->data || !p->length || p->length>path.maximum ||
-           p->length>UINTPTR_MAX-(uintptr_t)p->data ||
-           !drain_output(p->data,p->length) || overlaps(p->data,p->length,(const void *)EM_BASE,g_em_size))
+        uint16_t payload=p->prefix_length<=p->length?(uint16_t)(p->length-p->prefix_length):0;
+        if(!p->ticket || !p->length || p->length>path.maximum || p->prefix_length>sizeof(p->prefix) ||
+           p->prefix_length>p->length || (payload && (!p->data || payload>UINTPTR_MAX-(uintptr_t)p->data ||
+           !drain_output(p->data,payload) || overlaps(p->data,payload,(const void *)EM_BASE,g_em_size))))
             r=AUDIO_E_ARGUMENT;
         else if(s->state!=FREE)r=AUDIO_E_NO_CREDIT;
         else if(p->length>s->capacity || s->offset>g_em_size || p->length>g_em_size-s->offset)r=AUDIO_E_DATA;
@@ -751,7 +768,7 @@ static __attribute__((noinline)) audio_result ws63_tx_submit_pair_owned(uint16_t
         if(r==AUDIO_OK && window && began>window->target.through_us)r=AUDIO_E_TIMEOUT;
     }
     for(unsigned n=0;r==AUDIO_OK && n<WS63_TX_CREDITS;n++) {
-        r=ws63_tx_copy_payload(&path.slots[n],input[n].data,input[n].length);
+        r=ws63_tx_copy_input(&path.slots[n],&input[n]);
         if(r!=AUDIO_OK){reject_count(&path.stats.reject_copy);break;}
         copied[n]=uapi_tcxo_get_us();
         if(!copied[n] || copied[n]<(n?copied[n-1u]:began)) {

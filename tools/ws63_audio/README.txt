@@ -6598,3 +6598,28 @@ All these tools are device-free; control_campaign/serial_flash are NOT and keep
 the existing authorized two-board safe-boundary requirements. Reproduce SDK
 flags from its manifest/driver-command; do not assume host enum/struct sizes
 match the pinned SDK ABI. See sync-frame-contract.md for known corrections.
+
+Complete business SDU composition (2026-11-17, no devices): the SAME
+native_tx_contract.py NEW --case-set direct-sdu --profiles plain secure
+--qemu LOCAL_QEMU --probe-dir LOCAL_SCRIPTS executes32 cases /32 original PDs
+and20 local SDU retirement notices. Actual ws63_service_tx_submit_periodic,
+shared codec borrowed views, native bounded prefix/DATA copy and join run in
+RV32; allocator/clock/MIC query/native lists/flush/control/transfer/return remain
+fixtures. Not RF, AES, RXPD, calibrated timing or a selected board framing mode.
+New native PRIVATE input v3: length includes optional prefix<=3; data spans the
+remainder. Prefix0 preserves flat semantics; no P-2 write or new native sender.
+Case JSON direct_contract_version/direct_values/pair_window and exact bodies,
+PDs/vendor execution/retirement are checked independently; missing captures
+fail, never silently substituted. Direct builds use their own root case family
+inside the SAME existing code-bank guard; all old case sets remain.
+Dependencies/outputs/effects follow the QEMU section above, including pinned
+ilp32f runtime and strict ABI checks. test_native_tx_contract.py checks evidence;
+host test_service_sdu (13 cases/three profiles), test_iob_frame borrowed-view
+case and test_iob_pair_pipeline direct mode execute the actual C path without
+body staging. Inputs are complete business SDUs, geometry and immutable window;
+output is owned native copies plus original SDU metadata, not application RX.
+Standard helper mode is one SDU/group, two fragments, BN2/FT1 and ordinal0 only.
+Normal board backend remains opaque/single-PDU with original credit count;
+future activation requires verified framing/RX ownership, actual normal radio
+admission and derived whole-SDU credits. See sync-frame-contract.md for scope,
+source identities, failures, stack/memory and reproduction commands.

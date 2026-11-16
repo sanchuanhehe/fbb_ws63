@@ -39,6 +39,17 @@ audio_result audio_iob_periodic_frame_decode(const uint8_t *body,size_t length,
 typedef struct {
     uint16_t max_sdu_bytes,max_fragment_data_bytes;
 } audio_iob_periodic_geometry;
+/* Borrowed DATA slice plus exactly the standard adaptation head. No payload
+ * staging/copy, EM/address preparation or native-mode assertion. Entire source
+ * SDU must stay immutable through its eventual owned-copy submit. */
+typedef struct {
+    const uint8_t *data;
+    uint16_t length; /* business DATA only; native body would add sizeof(head) */
+    uint16_t data_capacity; /* configured slice maximum, not current short N */
+    uint8_t head[AUDIO_IOB_PERIODIC_BODY_HEAD];
+} audio_iob_periodic_view;
+audio_result audio_iob_periodic_sdu_view(const audio_iob_periodic_geometry *,
+    uint8_t sdu_in_group,unsigned fragment,const uint8_t *sdu,size_t length,audio_iob_periodic_view *);
 typedef struct {
     uint16_t data_offset,data_capacity,body_capacity;
     uint8_t fragments,segment;

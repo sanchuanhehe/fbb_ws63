@@ -1334,3 +1334,11 @@ UNCONFIRMED不变。生产聚合已替换host链夹具，并与实际native C/�
 软件1009/1010模型、1229工具、170 RV32/141PD/40聚合及四SDK，边界与夹具纠正详
 sync-frame-contract.md/sdu-retirement-software-20261117-r1。头责任/RX身份/板端pair和
 其余M0～M5继续未完成；本段不增加参考芯片硬件结论。
+
+2026-11-17 落实接续：完整SDU在Controller适配helper经唯一标准codec视图形成head与
+借用DATA，再由同一native owner原子复制到已有align4块内，关联两次退休/一次SDU
+完成。没有机械移植H=2/H=5、右移地址单位或参考定时常量；标准body head3不据此
+解释参考芯片配置H，也没有向P−2填值。直接借鉴的是单一责任层、长度分层和所有权。
+1053/1054模型、202 RV32/173PD/60完成、1230工具、四SDK详sync-frame-contract.md/
+direct-sdu-software-20261117-r1；新helper未在板端启用，header/RX实际责任与PHY映射
+仍未闭合，不作Hi3322/3372硬件结论，不减少既有M0～M5/高格式低时延目标。

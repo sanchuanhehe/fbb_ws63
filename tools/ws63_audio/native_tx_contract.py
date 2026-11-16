@@ -29,6 +29,7 @@ PREFIX_CASES = [(n,0) for n in range(32,42)]
 PERIODIC_CASES = [(n, arg) for n in range(22,32) for arg in (0,1)]
 PAIR_CASES = [(n,arg) for n in (*range(42,48),49) for arg in (0,1)]
 PAIR_WINDOW_CASES = [(n,arg) for n in range(50,58) for arg in (0,1)]
+DIRECT_CASES = [(n,arg) for n in range(58,66) for arg in (0,1)]
 PROFILES=('plain','secure','secure-aligned','plain-unaligned-probe','secure-unaligned-probe','plain-prefix-marker','secure-prefix-marker')
 RUNTIME=TOOL.parents[1]/'cc_riscv32_musl_fp/lib/gcc/riscv32-linux-musl/7.3.0/libgcc.a'
 
@@ -43,19 +44,19 @@ def symbol_table(elf):
         if len(p := row.split()) == 3}
 
 
-def layout_check(symbols):
+def layout_check(symbols,case_set='ownership'):
     for name in VENDOR:
         if not 0xa70000 <= symbols[name] < 0xa78000:
             raise ValueError('original constructor outside vendor bank: '+name)
-    for name in ('ws63_contract_run', 'ws63_native_tx_open', 'ws63_native_tx_submit',
-                 'evt_task_gle_iob_prog_hci_data'):
+    api=('ws63_native_tx_submit_pair_window','ws63_service_tx_submit_periodic') if case_set=='direct-sdu' else ('ws63_native_tx_submit',)
+    for name in ('ws63_contract_run', 'ws63_native_tx_open', *api,'evt_task_gle_iob_prog_hci_data'):
         if not 0xa60000 <= symbols[name] < 0xa68000:
             raise ValueError('actual owner outside C bank: '+name)
     if symbols['ws63_test_em'] != 0x49010000:
         raise ValueError('owner/native EM bases differ')
 
 
-def build(out, profile, commands):
+def build(out, profile, commands,case_set='ownership'):
     source = out/'source'
     base = out/profile; base.mkdir()
     def run(cmd):
@@ -86,13 +87,14 @@ def build(out, profile, commands):
              '-fno-pic', '-fno-pie', '-DWS63_AUDIO_NATIVE_TEST=1',
              '-DWS63_AUDIO_PCM_1440_POOL=1']
     if profile.endswith('-prefix-marker'):flags += ['-DWS63_AUDIO_PCM_TX_PREFIX_MARKER=1']
+    if case_set=='direct-sdu':flags += ['-DWS63_TX_CONTRACT_DIRECT_SDU=1']
     if not profile.startswith('plain'):flags += ['-DWS63_AUDIO_PCM_SECURE=1']
     if profile == 'secure-aligned':flags += ['-DWS63_AUDIO_PCM_TX_ALIGN4=1']
     if profile.endswith('-unaligned-probe'):flags += ['-DWS63_AUDIO_PCM_TX_UNALIGNED_PROBE=1']
     if profile=='secure-aligned' or profile.endswith('-unaligned-probe'):flags += ['-DWS63_AUDIO_PCM_LAYOUT_CAPTURE=1']
     flags += ['-I'+str(source/d) for d in ('include','core','platform','tests/native_stubs')]
     objects = []
-    for src in ('platform/ws63_native_tx.c','platform/ws63_service_tx.c', 'core/audio_iob_frame.c','core/audio_periodic.c',
+    for src in ('platform/ws63_native_tx.c','platform/ws63_service_tx.c','platform/ws63_service_sdu.c', 'core/audio_iob_frame.c','core/audio_periodic.c',
                 'core/audio_distribution.c','core/audio_receive_clock.c','tests/test_native_tx_contract_rv32.c'):
         obj = base/(Path(src).stem+'.o');objects.append(obj)
         run([TOOL/'riscv32-linux-musl-gcc',*flags,'-c',source/src,'-o',obj])
@@ -104,7 +106,7 @@ def build(out, profile, commands):
     run([TOOL/'riscv32-linux-musl-gcc',*flags,'-nostdlib','-static','-no-pie',
          '-Wl,--gc-sections,--no-relax,-T,'+str(out/'native_tx_contract.ld')+',-Map,'+str(base/'contract.map'),
          *objects,vendor,runtime,'-o',elf])
-    symbols = symbol_table(elf);layout_check(symbols)
+    symbols = symbol_table(elf);layout_check(symbols,case_set)
     (base/'linked.asm').write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-d',elf]))
     (base/'identity.json').write_text(json.dumps(dict(elf_sha256=sha(elf),
         runtime_archive=dict(path=str(RUNTIME),sha256=sha(runtime),abi='ilp32f; strict linker checks retained'),
@@ -175,15 +177,18 @@ def run_case(elf, symbols, qemu, kind, arg, out, RSP, memory_access):
                         row[field]=g.read(symbols['ws63_contract_'+field])
                     if not 3<=row['body_length']<=1443:raise ValueError('invalid periodic body extent')
                     row['encoded_body']=g.read(symbols['periodic_body'],row['body_length']).to_bytes(row['body_length'],'little').hex()
-                if (kind,arg) in PAIR_CASES+PAIR_WINDOW_CASES:
+                if (kind,arg) in PAIR_CASES+PAIR_WINDOW_CASES+DIRECT_CASES:
                     row['retirement_join_version']=1
                     row['sdu_completed']=[g.read(symbols['ws63_contract_sdu_completed']+i*4) for i in range(3)]
                     row['sed168']=g.read(0x49010000+3420+196+168,2)
                     row['pair_values']=[g.read(symbols['ws63_contract_pair_values']+i*4) for i in range(8)]
                     row['pair_body']=[g.read(symbols['ws63_contract_pair_body']+i*163,163).to_bytes(163,'little').hex() for i in range(2)]
                     row['pair_pd']=[g.read(symbols['ws63_contract_pair_pd']+i*28,28).to_bytes(28,'little').hex() for i in range(2)]
-                    if (kind,arg) in PAIR_WINDOW_CASES:
+                    if (kind,arg) in PAIR_WINDOW_CASES+DIRECT_CASES:
                         row['pair_window']=[g.read(symbols['ws63_contract_pair_window']+i*8,8) for i in range(10)]
+                    if (kind,arg) in DIRECT_CASES:
+                        row['direct_contract_version']=1
+                        row['direct_values']=[g.read(symbols['ws63_contract_direct_values']+i*4) for i in range(2)]
                 if (kind,arg) in PREFIX_CASES:
                     row['prefix']={n:g.read(symbols['ws63_contract_prefix_'+n]) for n in ('used','faults')}
                     for key,symbol,size in (('snapshot','ws63_contract_prefix_snapshot',32),
@@ -239,7 +244,7 @@ def pair_review(row,profile):
     if any(type(row.get(k)) is not int for k in ('kind','arg','status','line','captures','restores','sed168')):return False
     bound=(kind,arg) in PAIR_WINDOW_CASES
     if (kind,arg) not in PAIR_CASES+PAIR_WINDOW_CASES or profile not in ('plain','secure'):return False
-    if row.get('native_input_contract_version')!=2 or row.get('status')!=1 or row.get('line')!=0 or row.get('passed') is not True:return False
+    if row.get('native_input_contract_version') not in (2,3) or row.get('status')!=1 or row.get('line')!=0 or row.get('passed') is not True:return False
     programmed=4 if kind in (47,54) else 2 if kind in (42,45,50,55) else 0
     accepted=programmed or (2 if kind in (44,51) else 0)
     result={43:-1,46:-8,49:-2,52:-8,53:-8,56:-4,57:-8}.get(kind,0)&0xffffffff
@@ -289,10 +294,32 @@ def pair_review(row,profile):
     return not any(x['op']=='W' and not 0x49010040<=x['address']<0x49010078 for x in row.get('em_accesses',[]))
 
 
+def direct_review(row,profile):
+    kind=row.get('kind');arg=row.get('arg')
+    if (kind,arg) not in DIRECT_CASES or row.get('native_input_contract_version')!=3:return False
+    if type(row.get('direct_contract_version')) is not int or row['direct_contract_version']!=1:return False
+    values=row.get('direct_values')
+    if not isinstance(values,list) or any(type(v) is not int for v in values) or values!=[1,1]:return False
+    if row.get('retirement_join_version')!=1:return False
+    mapped={58:42,59:49,60:43,61:46,62:44,63:45,64:47,65:43}
+    # Reuse the independent exact body/PD/vendor/retirement oracle. The direct
+    # source is a COMPLETE business SDU, not the old prebuilt-body array.
+    if not pair_review(dict(row,kind=mapped[kind]),profile):return False
+    target=100 if kind==64 else 98;after=10500 if kind==64 else 500
+    through=12000 if kind==64 else 1002 if kind==61 else 2000
+    received=[10900,10950] if kind==64 else [900,950]
+    accepted=kind in (58,62,63,64);programmed=kind in (58,63,64)
+    expected=[target,after,through,*received,target if accepted else 0,target+1 if accepted else 0,
+        target if programmed else 0,target+1 if programmed else 0,(11000 if kind==64 else 1000) if accepted else 0]
+    window=row.get('pair_window')
+    return isinstance(window,list) and all(type(v) is int for v in window) and window==expected
+
+
 def independent_review(row, profile):
     if profile not in PROFILES:return False
     version=row.get('native_input_contract_version',1)
-    if type(version)!=int or version not in (1,2):return False
+    if type(version)!=int or version not in (1,2,3):return False
+    if (row.get('kind'),row.get('arg')) in DIRECT_CASES:return direct_review(row,profile)
     if (row.get('kind'),row.get('arg')) in PAIR_CASES+PAIR_WINDOW_CASES:return pair_review(row,profile)
     prefix=(row.get('kind'),row.get('arg')) in PREFIX_CASES
     if prefix and (profile not in ('plain-prefix-marker','secure-prefix-marker') or not prefix_review(row)):return False
@@ -314,7 +341,7 @@ def independent_review(row, profile):
         # first owned block's align4 capacity check and restores THAT node.
         expected_restores=0 if row['kind']==28 and version==1 else 1 if row['kind']==27 and profile=='secure' else 2
         if row.get('restores')!=expected_restores:return False
-        if version==2 and row.get('sed168')!=(0x800 if row['arg'] else 0):return False
+        if version>=2 and row.get('sed168')!=(0x800 if row['arg'] else 0):return False
     if row['kind']==16:
         expected_captures=0 if not profile.startswith('plain') and not profile.endswith('-unaligned-probe') else 1
     if row['captures']!=expected_captures:return False
@@ -334,7 +361,7 @@ def independent_review(row, profile):
         expected_pd[0:2]=bytes(2);expected_pd[8:12]=bytes(4)
         expected_pd[2:4]=(int.from_bytes(expected_pd[2:4],'little')&0xc000).to_bytes(2,'little')
         expected_pd[4:6]=row['offset'].to_bytes(2,'little')
-        raw_control=0 if periodic and version==2 and not row['arg'] else 2
+        raw_control=0 if periodic and version>=2 and not row['arg'] else 2
         expected_pd[18]=(expected_pd[18]&0xc0)|raw_control
         expected_pd[22:24]=bytes(2)  # fixture flush callback leaves aux8 zero
         length=n+(0 if profile.startswith('plain') else 4)
@@ -361,13 +388,13 @@ def main():
     p.add_argument('name');p.add_argument('--qemu',required=True,type=Path)
     p.add_argument('--probe-dir',required=True,type=Path)
     p.add_argument('--profiles',nargs='+',choices=PROFILES,default=['plain','secure','secure-unaligned-probe'])
-    p.add_argument('--case-set',choices=('ownership','periodic-body','periodic-pair','pair-window','prefix-marker'),default='ownership',
+    p.add_argument('--case-set',choices=('ownership','periodic-body','periodic-pair','pair-window','prefix-marker','direct-sdu'),default='ownership',
         help='periodic-body composes actual SDU codec/native C/original constructor; test input only, NOT a proven WS63 wire mode')
     a=p.parse_args()
     if len(set(a.profiles))!=len(a.profiles):p.error('duplicate profiles')
     if (any(n.endswith('-prefix-marker') for n in a.profiles) and a.case_set!='prefix-marker') or (a.case_set=='prefix-marker' and not all(n.endswith('-prefix-marker') for n in a.profiles)):
         p.error('prefix-marker requires explicit plain-prefix-marker/secure-prefix-marker profiles only')
-    if a.case_set in ('periodic-body','periodic-pair','pair-window') and any(n not in ('plain','secure') for n in a.profiles):
+    if a.case_set in ('periodic-body','periodic-pair','pair-window','direct-sdu') and any(n not in ('plain','secure') for n in a.profiles):
         p.error('periodic body/pair requires explicit --profiles plain secure; no unaligned/capture variants')
     if Path(a.name).name!=a.name or a.name in ('.','..'):p.error('new artifact directory name required')
     qemu=a.qemu.resolve()
@@ -386,12 +413,13 @@ def main():
     sys.path.insert(0,str(support))
     from ws63_sle_vendor_probe import RSP
     from ws63_iob_txpd_probe import memory_access
-    cases=PERIODIC_CASES if a.case_set=='periodic-body' else PAIR_CASES if a.case_set=='periodic-pair' else PAIR_WINDOW_CASES if a.case_set=='pair-window' else PREFIX_CASES if a.case_set=='prefix-marker' else CASES
-    provenance=dict(repository=repository_state(),profile_contract_version=2,owned_storage_version=1,native_input_contract_version=2,
+    cases=PERIODIC_CASES if a.case_set=='periodic-body' else PAIR_CASES if a.case_set=='periodic-pair' else PAIR_WINDOW_CASES if a.case_set=='pair-window' else PREFIX_CASES if a.case_set=='prefix-marker' else DIRECT_CASES if a.case_set=='direct-sdu' else CASES
+    provenance=dict(repository=repository_state(),profile_contract_version=2,owned_storage_version=1,native_input_contract_version=3,
         case_set=a.case_set,prefix_marker_version=int(a.case_set=='prefix-marker'),
         pair_window_contract_version=int(a.case_set=='pair-window'),
-        retirement_join_version=int(a.case_set in ('periodic-pair','pair-window')),
-        input_contract='explicit periodic adaptation BODY test input' if a.case_set in ('periodic-body','periodic-pair','pair-window') else 'opaque native input',
+        retirement_join_version=int(a.case_set in ('periodic-pair','pair-window','direct-sdu')),
+        direct_contract_version=int(a.case_set=='direct-sdu'),
+        input_contract='complete business SDU; codec views/native prefix copy; not a board mode' if a.case_set=='direct-sdu' else 'explicit periodic adaptation BODY test input' if a.case_set in ('periodic-body','periodic-pair','pair-window') else 'opaque native input',
         profiles={n:dict(mic_bytes=0 if n.startswith('plain') else 4,alignment=1 if n.endswith('-unaligned-probe') else 4,
             capture='component-layout-hook' if n=='secure-aligned' or n.endswith('-unaligned-probe') else 'post-producer-return-fixture-no-component-hooks') for n in a.profiles},
         qemu=dict(path=str(qemu),sha256=sha(qemu)),
@@ -402,7 +430,7 @@ def main():
     commands=[];rows=[]
     try:
         for profile in a.profiles:
-            elf,symbols=build(out,profile,commands)
+            elf,symbols=build(out,profile,commands,a.case_set)
             for kind,arg in cases:
                 row=run_case(elf,symbols,qemu,kind,arg,out/profile,RSP,memory_access)
                 row.update(profile=profile,independent_pass=independent_review(row,profile));rows.append(row)

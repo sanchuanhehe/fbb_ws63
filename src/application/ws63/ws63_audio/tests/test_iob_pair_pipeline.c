@@ -32,17 +32,17 @@ static audio_result transmit_sdu(void *u,uint32_t g,uint32_t ticket,const uint8_
     (void)u;assert(!depth && !irq && n==320 && !memcmp(p,pcm,320));
     const audio_iob_periodic_geometry geometry={320,160};
     ws63_native_tx_input pair_input[2];
-    for(unsigned fragment=0;fragment<2;fragment++) {
+    for(unsigned fragment=0;use_window<2 && fragment<2;fragment++) {
         size_t written=0;
         assert(audio_iob_periodic_sdu_encode(&geometry,0,fragment,p,n,
             bodies[fragment],sizeof(bodies[fragment]),&written)==AUDIO_OK && written==163);
         assert(bodies[fragment][0]==(fragment?6:2) && bodies[fragment][1]==5 && !bodies[fragment][2]);
-        pair_input[fragment]=(ws63_native_tx_input){bodies[fragment],101u+fragment,(uint16_t)written};
+        pair_input[fragment]=(ws63_native_tx_input){.data=bodies[fragment],.ticket=101u+fragment,.length=(uint16_t)written};
     }
     uint64_t generated=0;assert(audio_backend_tx_origin(&core,g,ticket,&generated)==AUDIO_OK);
     const ws63_service_tx_plan plan={.parent=11,.generation=g,.ticket=ticket,.part={{101,163},{102,163}},.count=2};
     ws63_service_tx_lease lease;
-    assert(ws63_service_tx_prepare(&tx_sdus,&plan,&lease)==AUDIO_OK);
+    if(use_window<2)assert(ws63_service_tx_prepare(&tx_sdus,&plan,&lease)==AUDIO_OK);
     audio_result result;
     if(use_window) {
         const audio_iob_wire wire={.instant=1000,.group_interval=80,.first_period_us=10000,.second_period_us=10000,
@@ -59,10 +59,15 @@ static audio_result transmit_sdu(void *u,uint32_t g,uint32_t ticket,const uint8_
         const ws63_native_tx_pair_window window={.target={collection.first_pdu_counter,
             collection.group.after_us,collection.group.through_us,1},
             .received_before_us=collection.received_before_us,.received_after_us=collection.received_after_us};
-        result=ws63_native_tx_submit_pair_window(1,11,pair_input,g,generated,due,&window);
+        if(use_window==2) {
+            const ws63_service_tx_sdu sdu={.geometry=geometry,.data=p,.window=&window,
+                .generated_us=generated,.deadline_us=due,.parent=11,.generation=g,.ticket=ticket,
+                .part_ticket={101,102},.handle=1,.length=n,.sdu_in_group=0};
+            result=ws63_service_tx_submit_periodic(&tx_sdus,&sdu);
+        } else result=ws63_native_tx_submit_pair_window(1,11,pair_input,g,generated,due,&window);
     } else result=ws63_native_tx_submit_pair(1,11,pair_input,g,generated,due);
-    if(result==AUDIO_OK){assert(ws63_service_tx_publish(&tx_sdus,&lease)==AUDIO_OK);public_ticket=ticket;public_generation=g;}
-    else assert(ws63_service_tx_abort(&tx_sdus,&lease)==AUDIO_OK);
+    if(result==AUDIO_OK){if(use_window<2)assert(ws63_service_tx_publish(&tx_sdus,&lease)==AUDIO_OK);public_ticket=ticket;public_generation=g;}
+    else if(use_window<2)assert(ws63_service_tx_abort(&tx_sdus,&lease)==AUDIO_OK);
     return result;
 }
 static void receive_sdu(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_info *info)
@@ -94,10 +99,10 @@ static void operation(audio_operation op)
 int main(int argc,char **argv)
 {
     assert(argc==2 || argc==3);unsigned role=(unsigned)strtoul(argv[1],NULL,10);assert(role<2);
-    use_window=argc==3?(unsigned)strtoul(argv[2],NULL,10):0;assert(use_window<=1);direction_first=1u-role;
+    use_window=argc==3?(unsigned)strtoul(argv[2],NULL,10):0;assert(use_window<=2);direction_first=1u-role;
     setup();clock_origin=use_window?1000000:1000;clock_us=clock_origin;
     for(unsigned i=0;i<320;i++)pcm[i]=(uint8_t)(i*37u+role*91u+11u);
-    const audio_backend backend={.capabilities=AUDIO_BACKEND_REQUIRED,.tx_credits=2,.lock=core_lock,
+    const audio_backend backend={.capabilities=AUDIO_BACKEND_REQUIRED,.tx_credits=(uint8_t)(use_window==2?1:2),.lock=core_lock,
         .unlock=core_unlock,.in_isr=core_isr,.now_us=core_clock,.request=control,.transmit=transmit_sdu};
     const audio_callbacks callbacks={.receive=app_rx,.consume=app_sink,.sent=app_tx};
     assert(audio_core_init(&core,&backend,&callbacks)==AUDIO_OK);
@@ -105,7 +110,14 @@ int main(int argc,char **argv)
     audio_stream_handle tx,receive;assert(audio_get_streams(&core,&tx,&receive)==AUDIO_OK);
     uint32_t ticket=0;receipt_before=clock_us;assert(audio_submit(&core,tx,pcm,320,clock_us,&ticket)==AUDIO_OK);
     receipt_after=clock_us;if(use_window)clock_us+=500; /* Host waiting is NOT a new SDU receipt */
-    assert(audio_poll(&core)==AUDIO_OK && ticket==public_ticket && core.stats.tx_used==1 && core.stats.credits==1);
+    if(use_window==2)memset(bodies,0xa5,sizeof(bodies));
+    assert(audio_poll(&core)==AUDIO_OK && ticket==public_ticket && core.stats.tx_used==1 &&
+        core.stats.credits==backend.tx_credits-1u);
+    if(use_window==2) {
+        uint32_t rejected_ticket=0xa5;
+        assert(audio_submit(&core,tx,pcm,320,clock_origin,&rejected_ticket)==AUDIO_E_NO_CREDIT && rejected_ticket==0xa5);
+    }
+    if(use_window==2)for(unsigned n=0;n<sizeof(bodies);n++)assert(((uint8_t *)bodies)[n]==0xa5);
     memset(bodies,0xa5,sizeof(bodies)); /* native owns both copies */
     produce_current_group();assert(stats().programmed==2 && stats().inflight==2);
     const audio_callbacks assembly_cb={.receive=receive_sdu};
@@ -121,7 +133,8 @@ int main(int argc,char **argv)
     finish(1);ws63_native_tx_result b=take(102,AUDIO_E_TX_UNCONFIRMED);++retirements;
     assert(ws63_service_tx_collected(&tx_sdus,&b,&done)==AUDIO_OK && !done.ready &&
         ws63_service_tx_quiet(&tx_sdus)==AUDIO_E_BUSY && stats().free==1);
-    assert(core.stats.tx_used==1 && core.stats.credits==1 && !app_sent);
+    assert(core.stats.tx_used==1 && core.stats.credits==backend.tx_credits-1u && !app_sent);
+    if(use_window==2){uint32_t refused=0xa5;assert(audio_submit(&core,tx,pcm,320,clock_origin,&refused)==AUDIO_E_NO_CREDIT && refused==0xa5);}
     finish(0);ws63_native_tx_result a=take(101,AUDIO_E_TX_UNCONFIRMED);++retirements;
     assert(a.source_generation==public_generation && b.source_generation==public_generation &&
         a.wire_counter==98 && b.wire_counter==99 && stats().free==2);
@@ -138,7 +151,7 @@ int main(int argc,char **argv)
     for(unsigned i=0;i<2;i++)memset(ws63_test_em+u16(buffers[i]+4),0xa5,163);
     clock_us=clock_origin+10000;assert(audio_periodic_poll_timed(&rx)==AUDIO_OK && rx.stats.delivered==1);
     assert(audio_poll(&core)==AUDIO_OK && app_received==1 && app_sent==1 && !app_consumed &&
-        !core.stats.tx_used && core.stats.credits==2);
+        !core.stats.tx_used && core.stats.credits==backend.tx_credits);
     clock_us=clock_origin+70000;assert(audio_poll(&core)==AUDIO_OK && app_consumed==1 && !core.stats.rx_used);
     assert(audio_periodic_stop(&rx)==AUDIO_OK);operation(AUDIO_STOP);operation(AUDIO_RELEASE);
     retired_close();assert(!depth && !irq);return 0;

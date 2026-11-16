@@ -2221,3 +2221,14 @@ DWARF：SDK audio_result1B/ledger92B，QEMU4B/100B；channel25888→25976，组�
 “与旧峰值相同”忽略新增submit144/prepare64/collect32及completion224B入口，也不
 是故障/安全/异常路径的完整上界。实际源仅每段0.989608～1.040052s，45s观察不算
 持续源。sdu-retirement-hardware-20261117-r1/secure-pcm-entry.txt保留原始记录。
+
+2026-11-17 完整SDU直提（base0faa4dc1）：无payload staging数组或新生产BSS。
+SDK object的service_tx_submit_periodic176B、copy_input16B、pair_owner128B，均须计入
+未来实际caller链，不能因当前GC说成“无需栈”。QEMU实际192/0/128B，view64B；
+与SDK不同编译ISA/类型环境，不互换。活动SDK producer80/80/128/80、single96、
+completion224、原copy0/0/16/0入口不变；四SRAM输入111251/111251/172320/106990B，
+可写111223/111223/172292/106962B不变。不是完整峰值/整机RAM/Controller EM。
+二号secure ccache无fresh新helper .su，明确引用同422源一号object报告作补充，活动
+FUNC仍按各ELF核。新API/RV32 DWARF native_input16B，QEMU view12/request64B；SDK
+未链接类型不补猜。8KiB/7KiB工程门槛和全部旧栈失败保留，无新硬件水位/IRQ占用测量。
+证据direct-sdu-link-review-20261117-r2、direct-sdu-types-20261117-r1及software capsule。
