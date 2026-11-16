@@ -147,6 +147,18 @@ typedef struct {
  * No allocation, credit consumption, retirement or lease. DONE is owned until
  * take. Failure leaves output unchanged; not a cross-group resource proof. */
 audio_result ws63_native_tx_capacity_get(uint16_t,uint32_t,ws63_native_tx_capacity *);
+#if defined(WS63_AUDIO_PCM_RETAINED_RESTART) || defined(WS63_AUDIO_NATIVE_TEST)
+/* Local owned-resource checkpoint, NOT a security/air/SDU certificate.
+ * Counter bases are the last programmed group, not a current radio clock.
+ * No pointer or key escapes. Output unchanged on failure; owning task only. */
+typedef struct {
+    uint64_t descriptor_base,wire_base;
+    uint32_t generation,submitted,programmed,collected;
+    uint16_t handle,index[2],offset[2];
+    uint8_t paused,have_counter,counter_used,free,queued,inflight,done;
+} ws63_native_tx_checkpoint;
+audio_result ws63_native_tx_checkpoint_get(uint16_t,uint32_t,ws63_native_tx_checkpoint *);
+#endif
 /* Reserve two bounded native blocks for max_input_bytes BEFORE an optional
  * Controller MIC. This owner treats input as opaque; no header is added or
  * inferred. Limits come from descriptor width, live EM block capacity and

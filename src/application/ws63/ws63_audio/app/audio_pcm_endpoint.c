@@ -41,6 +41,11 @@
 #error "Select STOP/START or normal reconfiguration, not both"
 #endif
 #define WS63_AUDIO_PCM_MULTI_CYCLES (WS63_AUDIO_PCM_RESTART || WS63_AUDIO_PCM_RECONFIGURE)
+#ifdef WS63_AUDIO_PCM_RETAINED_RESTART
+#if !WS63_AUDIO_PCM_RESTART || !defined(WS63_AUDIO_PCM_SECURE) || defined(WS63_AUDIO_PCM_SERVICE_TIMING)
+#error Retained restart is the isolated secure baseline two-stream entry
+#endif
+#endif
 #ifdef WS63_AUDIO_PCM_PERIOD_SWITCH
 #if !WS63_AUDIO_PCM_RECONFIGURE
 #error "Period switch requires normal reconfiguration"
@@ -354,6 +359,11 @@ static struct {
     pcm_cycle_core core; /* explicit per-START/STOP delta, unlike old CYCLE */
     audio_stop_status stop_status;
     pcm_stop_failure stop_failure;
+#ifdef WS63_AUDIO_PCM_RETAINED_RESTART
+    ws63_retained_stream_observation retained[2];
+    audio_result retained_result[2];
+#endif
+
 #ifdef WS63_AUDIO_PCM_STOP_SLOW_NODE
     pcm_stop_trial stop_trial;
 #endif
@@ -376,6 +386,20 @@ static struct {
     struct { uint64_t captured;uint32_t frame,crc,generation;uint16_t sequence; } samples[4];
 } cycles[PCM_CYCLE_LIMIT];
 static unsigned completed_cycles;
+#ifdef WS63_AUDIO_PCM_RETAINED_RESTART
+static uint32_t retained_overflow;
+static uint8_t retained_seen[PCM_CYCLE_LIMIT];
+static __attribute__((noinline)) void retained_capture(unsigned point,uint32_t generation)
+{
+    if(point>1 || completed_cycles>=PCM_CYCLE_LIMIT || (retained_seen[completed_cycles]&(1u<<point))) {
+        if(retained_overflow!=UINT32_MAX)++retained_overflow;
+        return;
+    }
+    retained_seen[completed_cycles]|=(uint8_t)(1u<<point);
+    cycles[completed_cycles].retained_result[point]=audio_service_session_pcm_retained(generation,(int)point,
+        &cycles[completed_cycles].retained[point]);
+}
+#endif
 static audio_stats cycle_snapshot;
 #ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
 static void receive_budget_cycle_begin(void);
@@ -650,6 +674,9 @@ static void event_inner(const audio_event *e)
     case AUDIO_CONFIGURE:endpoint.phase=ENABLE;break;
     case AUDIO_ENABLE:endpoint.phase=START;break;
     case AUDIO_START:
+#ifdef WS63_AUDIO_PCM_RETAINED_RESTART
+        retained_capture(0,e->generation);
+#endif
 #ifdef WS63_AUDIO_PCM_STOP_SLOW_NODE
         memset(&endpoint.stop_trial,0,sizeof(endpoint.stop_trial));
 #endif
@@ -703,6 +730,9 @@ static void event_inner(const audio_event *e)
 #endif
         break;
     case AUDIO_STOP:
+#ifdef WS63_AUDIO_PCM_RETAINED_RESTART
+        retained_capture(1,endpoint.tx.generation);
+#endif
         source_run_closed(5); /* completion fallback if no earlier gate ran */
         endpoint.fault=ws63_native_deadline_cancel();
 #if WS63_AUDIO_PCM_MULTI_CYCLES
@@ -1198,6 +1228,26 @@ static __attribute__((noinline)) void report_cycle_time(const char *prefix,unsig
 {
     const pcm_source_run *r=&cycles[index].source_run;
     const pcm_cycle_core *c=&cycles[index].core;
+#ifdef WS63_AUDIO_PCM_RETAINED_RESTART
+    if(!index) {
+        unsigned seen=0;
+        for(unsigned i=0;i<PCM_CYCLE_LIMIT;i++)seen+=(retained_seen[i]&1u)+((retained_seen[i]>>1)&1u);
+        osal_printk("[%s] RETAINED_SCOPE version=1 capacity=4 seen=%u overflow=%u irq=0\r\n",prefix,seen,retained_overflow);
+    }
+    for(unsigned point=0;point<2;point++) {
+        const ws63_retained_stream_observation *v=&cycles[index].retained[point];
+        const ws63_native_tx_checkpoint *t=&v->tx;
+        osal_printk("[%s] RETAINED_ID version=1 index=%u point=%u result=%d parent=%u generation=%u native_epoch=%u crypto_epoch=%u rx_epoch=%u acb=%u handle=%u role=%u associated=%u streaming=%u receiving=%u transmitting=%u stopped=%u before_us=%llu after_us=%llu irq=0\r\n",
+            prefix,index,point,cycles[index].retained_result[point],v->parent,v->generation,v->native_epoch,
+            v->crypto_epoch,v->rx_epoch,v->acb,t->handle,v->role,v->associated,v->streaming,v->receiving,
+            v->transmitting,v->stopped,(unsigned long long)v->before_us,(unsigned long long)v->after_us);
+        osal_printk("[%s] RETAINED_TX version=1 index=%u point=%u generation=%u submitted=%u programmed=%u collected=%u descriptor=%llu wire=%llu have=%u used=%u paused=%u free=%u queued=%u inflight=%u done=%u index0=%u index1=%u offset0=%u offset1=%u irq=0\r\n",
+            prefix,index,point,t->generation,t->submitted,t->programmed,t->collected,
+            (unsigned long long)t->descriptor_base,(unsigned long long)t->wire_base,t->have_counter,
+            t->counter_used,t->paused,t->free,t->queued,t->inflight,t->done,
+            t->index[0],t->index[1],t->offset[0],t->offset[1]);
+    }
+#endif
 #ifdef WS63_AUDIO_PCM_COLD_CONTROL
     osal_printk("[%s] CYCLE_START_HANDLER version=1 index=%u parent=%u generation=%u entry_us=%llu stack_before_us=%llu stack_after_us=%llu origin_us=%llu return_us=%llu scope=task-callback-entry-stack-origin-return irq=0\r\n",
         prefix,index,cycles[index].parent,cycles[index].handler.generation,

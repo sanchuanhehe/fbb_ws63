@@ -46,6 +46,10 @@ audio_result audio_service_session_peer(uint8_t client,uint16_t connection);
 audio_result audio_service_session_release_local(const uint8_t *aps,uint8_t count);
 #ifdef WS63_AUDIO_SERVICE_CHANNEL
 #include "ws63_native_llcp.h"
+#ifdef WS63_AUDIO_PCM_RETAINED_RESTART
+#include "ws63_stream_observation.h"
+audio_result audio_service_session_pcm_retained(uint32_t,int,ws63_retained_stream_observation *);
+#endif
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
 #include "ws63_stream_observation.h"
 audio_result audio_service_session_pcm_stopped(uint32_t,ws63_stopped_stream_observation *);

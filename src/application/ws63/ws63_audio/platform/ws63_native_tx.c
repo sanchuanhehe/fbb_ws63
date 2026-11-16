@@ -1092,3 +1092,39 @@ audio_result ws63_native_tx_capacity_get(uint16_t h,uint32_t gen,ws63_native_tx_
     if(r==AUDIO_OK)*out=value;
     osal_irq_restore(k);return r;
 }
+#if defined(WS63_AUDIO_PCM_RETAINED_RESTART) || defined(WS63_AUDIO_NATIVE_TEST)
+audio_result ws63_native_tx_checkpoint_get(uint16_t h,uint32_t gen,ws63_native_tx_checkpoint *out)
+{
+    if(!out)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();audio_result r=access(h,gen);
+    if(r==AUDIO_OK && (!drain_output(out,sizeof(*out)) ||
+       overlaps(out,sizeof(*out),(const void *)EM_BASE,g_em_size)))r=AUDIO_E_ARGUMENT;
+    if(r==AUDIO_OK && !live())r=AUDIO_E_STATE;
+    ws63_native_tx_checkpoint value={.generation=path.generation,.handle=path.handle,
+        .descriptor_base=path.descriptor_base,.wire_base=path.wire_base,
+        .submitted=path.stats.submitted,.programmed=path.stats.programmed,.collected=path.stats.collected,
+        .paused=path.paused,.have_counter=path.have_counter,.counter_used=path.counter_used};
+    for(unsigned n=0;r==AUDIO_OK && n<WS63_TX_CREDITS;n++) {
+        const slot *s=&path.slots[n];
+        if(!s->node || !s->buffer || !s->capacity || s->state>DONE ||
+           u16(s->node+4)!=s->index || u16(s->buffer+4)!=s->offset ||
+           s->offset>g_em_size || s->capacity>g_em_size-s->offset) {r=AUDIO_E_DATA;break;}
+#if WS63_TX_STORAGE_ALIGNMENT==4u
+        uint32_t block=(uint32_t)g_em_gle_tx_buff_data_offset+
+            (uint32_t)s->buffer[6]*g_em_gle_tx_buff_data_size;
+        if((s->buffer[7]&7u)!=1 || block>g_em_size ||
+           g_em_gle_tx_buff_data_size>g_em_size-block || s->original_offset!=block+2u ||
+           s->offset<block || s->offset>block+g_em_gle_tx_buff_data_size ||
+           s->capacity!=block+g_em_gle_tx_buff_data_size-s->offset) {r=AUDIO_E_DATA;break;}
+#endif
+        value.index[n]=s->index;value.offset[n]=s->offset;
+        switch(s->state) {
+        case FREE:++value.free;break;case QUEUED:++value.queued;break;
+        case INFLIGHT:++value.inflight;break;case DONE:++value.done;break;
+        }
+    }
+    if(r==AUDIO_OK && (value.index[0]==value.index[1] || value.offset[0]==value.offset[1]))r=AUDIO_E_DATA;
+    if(r==AUDIO_OK)*out=value;
+    osal_irq_restore(k);return r;
+}
+#endif

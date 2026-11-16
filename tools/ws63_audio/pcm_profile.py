@@ -559,6 +559,15 @@ def campaign_profile(expected,peer_reset=False):
                       'pcm_period_switch_experiment','pcm_stop_test_node','pcm_media_loss_node',
                       'pcm_fail_acquisition','hci_fragment_probe')) or any(b.get('pcm_wrong_key_role') is not None for b in expected.values())):
         raise ValueError('GPIO trace requires single3s baseline without fault/reuse fixtures')
+    retained=[b.get('pcm_retained_restart_version',0) for b in expected.values()]
+    if (any(type(v) is not int or v not in (0,1) for v in retained) or retained[0]!=retained[1] or
+        retained[0] and not all(selected(b)==(10000,320,False) and b.get('pcm_secure_experiment') is True and b.get('pcm_restart_experiment') is True and
+            b.get('parent_fresh_pair_experiment') is True and b.get('pcm_secure_rebind_version')==1 and
+            b.get('pcm_duration_ms')==1000 and b.get('pcm_cycle_time_version')==2 and
+            not any(b.get(k) for k in ('pcm_service_timing_experiment','pcm_recovery_experiment',
+                'pcm_reconfigure_experiment','pcm_1440_session_experiment','pcm_psk4m_experiment'))
+            for b in expected.values())):
+        raise ValueError('matching typed retained restart requires fresh secure baseline1000ms normal two-stream reuse')
     fresh=[b.get('parent_fresh_pair_experiment',False) for b in expected.values()]
     rebind=[b.get('pcm_secure_rebind_version',0) for b in expected.values()]
     if (any(type(v) is not int or v not in (0,1) for v in rebind) or rebind[0]!=rebind[1] or
@@ -739,11 +748,11 @@ def campaign_profile(expected,peer_reset=False):
     if any(type(v) is not bool for v in security) or security[0]!=security[1]:
         raise ValueError('matching explicit PCM security profiles required')
     if security[0] and (profile[2] or peer_reset or
-        not timed_restart[0] and any(b.get('pcm_restart_experiment') for b in expected.values()) or any(b.get(k) for b in expected.values()
+        not (timed_restart[0] or retained[0]) and any(b.get('pcm_restart_experiment') for b in expected.values()) or any(b.get(k) for b in expected.values()
             for k in ('parent_auth_after_pcm_experiment','pcm_recovery_experiment',
                       'pcm_reconfigure_experiment','pcm_period_switch_experiment','pcm_stop_test_node',
                       'pcm_media_loss_node','pcm_fail_acquisition','hci_fragment_probe'))):
-        raise ValueError('secure candidate supports one10ms session without unimplemented fault/reuse modes')
+        raise ValueError('secure candidate requires a single10ms session or a versioned normal retained restart; fault/recovery reuse remains unsupported')
     reconfigure=[b.get('pcm_reconfigure_experiment',False) for b in expected.values()]
     if any(type(v) is not bool for v in reconfigure) or reconfigure[0]!=reconfigure[1]:
         raise ValueError('matching explicit reconfiguration modes required')
@@ -783,7 +792,8 @@ def capture_budget_ms(expected):
         raise ValueError('per-stream duration and explicit policy must match on both boards')
     switching=boards[0].get('pcm_period_switch_experiment',False)
     if switching and durations[0]%20:raise ValueError('period-switch duration must be divisible by20ms')
-    return durations[0]*(3 if switching else 2 if reconfigure or boards[0].get('pcm_timed_restart_version')==1 else 1)+15000
+    return durations[0]*(3 if switching else 2 if reconfigure or boards[0].get('pcm_timed_restart_version')==1 or
+        boards[0].get('pcm_retained_restart_version')==1 else 1)+15000
 
 
 def expected_wire(instant,period_us=10000,*,psk4m=False,logical_id=0x123456,pcm1440=False,wide_event=False,margin_mode=None,service_timing=False):

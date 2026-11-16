@@ -1014,6 +1014,14 @@ def main():
         a.pcm_baseline_journal,a.pcm_cold_control,a.iob_parameters,a.parent_fresh_pair,
         a.parent_auth_after_pcm,a.pcm_duration_ms is not None))):
         p.error('--device-discovery requires the baseline ready-gated service/Host owner and excludes PCM/security experiments')
+    a.pcm_retained_restart=bool(a.pcm_secure and a.pcm_restart and not a.pcm_timed_restart)
+    if a.pcm_retained_restart and (not a.parent_fresh_pair or a.pcm_duration_ms!=1000 or
+        a.startup_policy!='ready-gate' or not (a.control_node and a.service_channel and a.service_db and a.service_properties and a.service_config) or any((
+        a.pcm_psk4m,a.pcm_1440_pool,a.pcm_1440_session,a.pcm_service_timing,a.pcm_recovery,
+        a.pcm_reconfigure,a.pcm_period_switch,a.pcm_20ms_experiment,a.pcm_stop_cancel,
+        a.pcm_stop_sink_node,a.pcm_layout_capture,a.pcm_gpio_trace,a.iob_parameters,
+        a.iob_media_update,a.iob_runtime_exercise,a.parent_auth_after_pcm))):
+        p.error('secure baseline STOP/START requires fresh-pair ready-gate explicit1000ms, unchanged320B profile and no mixed experiment')
     if a.pcm_baseline_journal and not (a.pcm_session and a.pcm_restart and not any((
         a.pcm_cold_control,a.pcm_timed_restart,a.pcm_secure,a.pcm_reconfigure,a.pcm_period_switch,
         a.pcm_recovery,a.pcm_20ms_experiment,a.pcm_1440_session,a.pcm_psk4m,a.pcm_duration_ms is not None))):
@@ -1062,7 +1070,7 @@ def main():
         p.error('--pcm-tx-checked-copy requires explicit secure aligned1440B PCM session')
     if a.pcm_service_timing and (not a.pcm_tx_checked_copy or a.pcm_1440_event_margin!='first1' or
         a.pcm_wrong_key_role is not None or a.pcm_gpio_trace or a.pcm_recovery or
-        (a.pcm_restart and not a.pcm_timed_restart) or a.pcm_reconfigure or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node):
+        (a.pcm_restart and not (a.pcm_timed_restart or a.pcm_retained_restart)) or a.pcm_reconfigure or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node):
         p.error('--pcm-service-timing requires checked1440B/first-margin1, without fault/reuse/GPIO fixtures')
     if a.pcm_service_timing:
         try:service_duration_ms(dict(pcm_service_duration_version=1,pcm_duration_ms=a.pcm_duration_ms,
@@ -1120,7 +1128,7 @@ def main():
     if a.pcm_layout_capture and not a.pcm_secure:p.error('--pcm-layout-capture requires --pcm-secure')
     if a.pcm_secure and (a.parent_auth_after_pcm or a.initial_parent_interval_us==20000):
         p.error('--pcm-secure excludes post-PCM authentication and initial20ms parent')
-    if parent_auth and (not a.pcm_session or a.pcm_recovery or (a.pcm_restart and not a.pcm_timed_restart) or a.pcm_reconfigure or a.pcm_period_switch or a.pcm_20ms_experiment or a.hci_fragment_probe or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node):
+    if parent_auth and (not a.pcm_session or a.pcm_recovery or (a.pcm_restart and not (a.pcm_timed_restart or a.pcm_retained_restart)) or a.pcm_reconfigure or a.pcm_period_switch or a.pcm_20ms_experiment or a.hci_fragment_probe or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node):
         p.error('parent authentication requires single baseline PCM and excludes recovery/reconfiguration/fault fixtures')
     if a.pcm_period_switch and (not a.pcm_reconfigure or not a.pcm_session or a.pcm_20ms_experiment):
         p.error('--pcm-period-switch requires normal PCM reconfiguration and excludes fixed20ms')
@@ -1149,7 +1157,7 @@ def main():
     if a.pcm_duration_ms is not None:
         if not a.pcm_session or not 1000<=a.pcm_duration_ms<=86400000 or a.pcm_duration_ms%10:
             p.error('--pcm-duration-ms requires PCM and1000..86400000ms in10ms units')
-        if (a.pcm_restart and not a.pcm_timed_restart) or a.pcm_stop_node or a.pcm_fail_node or a.hci_fragment_probe:
+        if (a.pcm_restart and not (a.pcm_timed_restart or a.pcm_retained_restart)) or a.pcm_stop_node or a.pcm_fail_node or a.hci_fragment_probe:
             p.error('explicit duration excludes restart/stop/acquisition/fragment fixtures')
     if a.pcm_media_loss_node and (not a.pcm_recovery or a.pcm_restart or a.pcm_stop_node or a.pcm_fail_node or a.hci_fragment_probe or (a.pcm_duration_ms is not None and a.pcm_duration_ms<3000)):
         p.error('media loss requires recovery and>=3000ms duration; excludes restart/stop/acquisition/fragment fixtures')
@@ -1283,6 +1291,7 @@ def main():
     env['WS63_AUDIO_PCM_STOP_NODE']=str(a.pcm_stop_node or 0)
     env['WS63_AUDIO_PCM_FAIL_NODE']=str(a.pcm_fail_node or 0)
     env['WS63_AUDIO_PCM_FAIL_AFTER']=str(a.pcm_fail_after if a.pcm_fail_after is not None else -1)
+    env['WS63_AUDIO_PCM_RETAINED_RESTART']=str(int(a.pcm_retained_restart))
     env['WS63_AUDIO_PCM_RESTART']=str(int(a.pcm_restart))
     env['WS63_AUDIO_PCM_STOP_CANCEL']=str(int(a.pcm_stop_cancel))
     env['WS63_AUDIO_PCM_STOP_SLOW_NODE']=str(a.pcm_stop_sink_node or 0)
@@ -1401,6 +1410,8 @@ def main():
         raise RuntimeError('linked PCM layout capture policy mismatch')
     if (b'TX_ENVELOPE_SCOPE version=1' in raw.read_bytes())!=a.pcm_tx_envelope:
         raise RuntimeError('linked PCM TX envelope capture policy mismatch')
+    if (b'RETAINED_ID version=1' in raw.read_bytes())!=a.pcm_retained_restart:
+        raise RuntimeError('retained restart selection/link mismatch')
     if (b'TX_PREFIX_SCOPE version=1' in raw.read_bytes())!=a.pcm_tx_prefix_marker:
         raise RuntimeError('owned prefix marker flag/link mismatch')
     if (b'RX_ENVELOPE_SCOPE version=1' in raw.read_bytes())!=a.pcm_rx_envelope:
@@ -1567,6 +1578,9 @@ def main():
             if len(lines)!=1 or ' T ' not in lines[0] or int(lines[0].split()[1],16)<=12:
                 raise RuntimeError('new implementation not linked: '+name)
     disassembly=subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-d',out/(prefix+'.elf')],text=True)
+    if a.pcm_retained_restart:
+        from retained_restart_evidence import linked as linked_retained_restart
+        (out/'retained-restart-link-audit.json').write_text(json.dumps(linked_retained_restart(disassembly),indent=2)+'\n')
     if a.pcm_zero_trace or a.pcm_default_zero_trace:
         checks={f'{caller}->{callee}':cold_control_call_witness(disassembly,caller,callee)
             for caller,callee in (('audio_poll','audio_zero_decision_locked'),
@@ -1970,6 +1984,7 @@ def main():
         'security_hci_event_version':int(parent_auth),
         'security_hci_node_version':int(parent_auth),
         'pcm_secure_experiment':a.pcm_secure,
+        'pcm_retained_restart_version':int(a.pcm_retained_restart),
         'pcm_secure_rebind_version':int(a.pcm_secure),
         'pcm_crypto_identity_cache_version':1 if a.pcm_crypto_identity_cache else 0,
         'pcm_psk4m_experiment':a.pcm_psk4m,

@@ -6511,3 +6511,21 @@ Evidence: artifacts/ws63-audio/secure-retained-rebind-software-20261117-r1/;
 see secure-pcm-entry.txt for the original red, fixture/quota failures, selected
 32B frames and exact scope. Do not use media-context idempotence as a fresh
 child-security check or interpret released credit as confirmed transmission.
+
+
+Retained secure320 restart version1 (2026-11-17): build_audio with full service
+flags, --pcm-secure --parent-fresh-pair --pcm-restart --pcm-duration-ms1000
+(use separate argv: --pcm-duration-ms 1000), ready-gate and nodes1/2 enables
+two normal START/DRAIN-STOP streams on one ISO/crypto owner. Other reuse/fault/
+recovery modes remain guarded. Only four bounded task completion snapshots;
+reported after retirement, not per-frame logging, RF/header/nonce proof.
+retained_restart_evidence.py CAMPAIGN is read-only, standard-library Python,
+inputs campaign.json/verified builds/raw UART/control-result and existing map/
+STOP/timing/witness readers; JSON stdout and exit0 only for its stated scope.
+Original PCM/control FAIL remains separate, full_acceptance always false.
+It checks missing/duplicate/overflow/stale records, same ISO/resource identities,
+continued counters and both formal callback/DRAIN windows; no device access.
+Build-time seven-edge linked audit is saved in retained-restart-link-audit.json.
+Tests/build commands above never flash/reset. Subsequent serial_flash and
+control_campaign do modify/reset only the explicitly selected authorized boards.
+Details, counts, budgets and remaining RF/standard-SDU gap: secure-pcm-entry.txt.

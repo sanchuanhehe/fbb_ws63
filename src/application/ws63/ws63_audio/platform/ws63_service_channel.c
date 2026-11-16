@@ -872,6 +872,40 @@ audio_result ws63_service_channel_source_start(ws63_service_channel *s,uint32_t 
 #endif
     memset(s->tx_startup,0,sizeof(s->tx_startup));return AUDIO_OK;
 }
+#ifdef WS63_AUDIO_PCM_RETAINED_RESTART
+static int retained_alias(const void *a,size_t n,const void *b,size_t m)
+{ uintptr_t x=(uintptr_t)a,y=(uintptr_t)b;return x<=y?y-x<n:x-y<m; }
+audio_result ws63_service_channel_retained(ws63_service_channel *s,uint32_t generation,int stopped,
+    ws63_retained_stream_observation *out)
+{
+    if(!out || !generation || (stopped!=0 && stopped!=1))return AUDIO_E_ARGUMENT;
+    if(!context(s) || s->busy || s->rx.busy)return AUDIO_E_CONTEXT;
+    if(retained_alias(out,sizeof(*out),s,sizeof(*s)) ||
+       retained_alias(out,sizeof(*out),s->owner,sizeof(*s->owner)))return AUDIO_E_ARGUMENT;
+    if(generation!=s->stream_generation)return AUDIO_E_STALE;
+    if(s->fault || s->closing || !s->ready || !s->tx_open || !s->native.owned ||
+       s->native.native_retired || s->native.stop_requested ||
+       s->native.state!=WS63_CHANNEL_LINK_READY || s->native.generation!=s->generation ||
+       !s->native.epoch || !s->native.crypto_epoch)return AUDIO_E_STATE;
+    if(s->working || s->owner->queued || s->owner->inflight || s->owner->associated!=3)return AUDIO_E_BUSY;
+    if(stopped && (s->receiving || s->transmitting || s->owner->streaming ||
+        s->rx.initialized || s->rx_epoch_active || s->rx.stats.used))return AUDIO_E_BUSY;
+    if(!stopped && (!s->receiving || !s->transmitting || s->owner->streaming!=3))return AUDIO_E_BUSY;
+    audio_result r=ws63_native_iob_secure(s->native.handle,s->generation);if(r!=AUDIO_OK)return r;
+    ws63_retained_stream_observation value={.before_us=uapi_tcxo_get_us(),
+        .parent=s->generation,.generation=generation,.native_epoch=s->native.epoch,
+        .crypto_epoch=s->native.crypto_epoch,.rx_epoch=s->rx_epoch,.acb=s->acb,.role=s->role,
+        .associated=s->owner->associated,.streaming=s->owner->streaming,
+        .receiving=s->receiving,.transmitting=s->transmitting,.stopped=(uint8_t)stopped};
+    r=ws63_native_tx_checkpoint_get(s->native.handle,s->generation,&value.tx);if(r!=AUDIO_OK)return r;
+    if(stopped && (!value.tx.paused || value.tx.free!=WS63_TX_CREDITS || value.tx.queued ||
+       value.tx.inflight || value.tx.done || value.tx.submitted!=value.tx.collected))return AUDIO_E_BUSY;
+    r=ws63_native_iob_secure(s->native.handle,s->generation);if(r!=AUDIO_OK)return r;
+    value.after_us=uapi_tcxo_get_us();
+    if(!value.before_us || value.after_us<value.before_us)return AUDIO_E_DATA;
+    *out=value;return AUDIO_OK;
+}
+#endif
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
 audio_result ws63_service_channel_stopped(ws63_service_channel *s,uint32_t generation,
     ws63_stopped_stream_observation *out)

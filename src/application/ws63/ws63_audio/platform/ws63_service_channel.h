@@ -5,6 +5,9 @@
 #include "ws63_audio_periodic.h"
 #include "ws63_native_tx.h"
 #include "ws63_radio_planner.h"
+#ifdef WS63_AUDIO_PCM_RETAINED_RESTART
+#include "ws63_stream_observation.h"
+#endif
 #if defined(WS63_AUDIO_PCM_RX_ENTRY) && !defined(WS63_AUDIO_PCM_SERVICE_TIMING)
 #error RX entry admission requires the timed task-owned receiver
 #endif
@@ -390,6 +393,10 @@ audio_result ws63_service_channel_submit(ws63_service_channel *,uint32_t,uint32_
 audio_result ws63_service_channel_submit_origin(ws63_service_channel *,uint32_t,uint32_t,
     const uint8_t *,uint16_t,uint64_t generated_us,uint64_t deadline_us);
 audio_result ws63_service_channel_next_delivery(ws63_service_channel *,uint32_t,uint64_t *);
+#ifdef WS63_AUDIO_PCM_RETAINED_RESTART
+audio_result ws63_service_channel_retained(ws63_service_channel *,uint32_t,int,
+    ws63_retained_stream_observation *);
+#endif
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
 /* Owner task, after completed STOP and before next media bind/START. Same
  * stream only; output unchanged on failure. No retirement/resume side effect. */

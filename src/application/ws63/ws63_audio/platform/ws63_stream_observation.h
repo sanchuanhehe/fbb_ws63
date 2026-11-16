@@ -2,6 +2,17 @@
 #define WS63_STREAM_OBSERVATION_H
 #include "ws63_audio_periodic.h"
 #include "ws63_native_tx.h"
+#ifdef WS63_AUDIO_PCM_RETAINED_RESTART
+/* Two START/STOP boundaries only. Local identities, no material or addresses.
+ * This does not freeze the Controller or promise future crypto validity. */
+typedef struct {
+    ws63_native_tx_checkpoint tx;
+    uint64_t before_us,after_us;
+    uint32_t parent,generation,native_epoch,crypto_epoch,rx_epoch;
+    uint16_t acb;
+    uint8_t role,associated,streaming,receiving,transmitting,stopped;
+} ws63_retained_stream_observation;
+#endif
 /* Value-only STOP boundary. TX is paused/taken, assembler epochs archived;
  * native ISO/RX remains installed. This does NOT claim ISR/RF quiescence,
  * native descriptor release, a calibrated clock or a successful air outcome.

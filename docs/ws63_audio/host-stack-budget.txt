@@ -2160,3 +2160,14 @@ stats80,selected writable delta161B,not whole RAM/heap/EM/alignment or IRQ peak.
 observed but submit/done0; no ECC algorithm or one-function/IRQ causal claim.
 Keep historical3812. About3s source/45s capture,not full safety/path stack bound.
 Native ECC active callback/129/144 kernel paths remain unexercised on devices.
+
+
+2026-11-17 retained secure320 restart observer (base0d69adcd): selected RV32
+entry frames capture16/session0/service144/native checkpoint144/event32/retired
+report112/media32B, actual push+addi with compiler .su. Not whole stack/IRQ/ROM
+peak. Four static boundary records extend cycles1488->1904 (+416), seen2 and
+overflow4: selected symbols+422B excluding alignment, no payload pool/credit/
+task/heap added. OFF entries absent. Frozen selected-functions/source/build
+review: retained-restart-link-review-20261117-r4; 888/889 models,1217 tools,5SDK,
+no new runtime watermark or hardware result at software commit. Keep8KiB/7KiB
+margin and historical4004/3812 peaks; never infer a new global safety bound.

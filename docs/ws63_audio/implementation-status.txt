@@ -1991,3 +1991,15 @@ SLE/实际AUTO/高格式低时延/长测等M0～M5继续ACTIVE，不以局部判
 目标入口各32B、非完整峰值；本轮未烧录/复位，板仍b17静止。详secure-pcm-entry.txt。
 secure320正常STOP/START入口尚未放开，后继同ISO/crypto/counter有界观测及两角色
 正式验证；标准body/SDU责任、周期交付、恢复/SLE/AUTO/高目标/长测等继续ACTIVE。
+
+
+2026-11-17 接续0d69adcd：secure320正常同ISO STOP/START软件入口，goal ACTIVE。
+fresh/ready-gate/两段各1000ms隔离；保持media健康门禁与恢复限制。四条完成事件固定
+快照、容量/overflow、同父/child/crypto/槽身份与counter连续性，退休后输出；不是
+标准SDU/nonce/空口证明，不填猜测头、不改PCM/align4/MIC/credit/时间策略。
+888/889 ASan+UBSan、1217工具、五SDK，ON七处链接边；选定帧service/native各144、
+capture16、冷report112B，选定静态+422B，非整机/全调用链上界。旧guard失败/早期
+候选保留。尚无新硬件；后继固定两角色各一轮正常两段正式PCM/STOP/RELEASE，仍需
+实际验证。详secure-pcm-entry.txt及retained-restart-software-20261117-r2。
+标准封装/SDU实际接入、周期交付、安全恢复/发现/SLE/AUTO/既定高格式低时延和
+长测等M0～M5继续未完成，不以本地记录或模型通过关goal。

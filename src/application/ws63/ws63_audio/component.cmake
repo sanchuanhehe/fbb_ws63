@@ -318,6 +318,23 @@ if("$ENV{WS63_AUDIO_PCM_LATE_COMPLETE}" STREQUAL "1")
         endif()
     endforeach()
 endif()
+if("$ENV{WS63_AUDIO_PCM_RETAINED_RESTART}" STREQUAL "1")
+    foreach(requirement WS63_AUDIO_PCM_RESTART WS63_AUDIO_PCM_SECURE WS63_AUDIO_PARENT_FRESH_PAIR WS63_AUDIO_PCM_SESSION WS63_AUDIO_SERVICE_CHANNEL)
+        if(NOT "$ENV{${requirement}}" STREQUAL "1")
+            message(FATAL_ERROR "Retained baseline restart requires ${requirement}")
+        endif()
+    endforeach()
+    if(NOT "$ENV{WS63_AUDIO_PCM_DURATION_MS}" STREQUAL "1000" OR
+       "$ENV{WS63_AUDIO_PCM_SERVICE_TIMING}" STREQUAL "1" OR
+       "$ENV{WS63_AUDIO_PCM_1440_SESSION}" STREQUAL "1")
+        message(FATAL_ERROR "Retained restart is explicit1000ms baseline, not timed/high format")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_RETAINED_RESTART=1)
+        endif()
+    endforeach()
+endif()
 if("$ENV{WS63_AUDIO_PCM_TIMED_RESTART}" STREQUAL "1")
     foreach(requirement WS63_AUDIO_PCM_RESTART WS63_AUDIO_PCM_SERVICE_TIMING
             WS63_AUDIO_PCM_SECURE WS63_AUDIO_PCM_RECEIVE_BUDGET WS63_AUDIO_PCM_LATE_COMPLETE

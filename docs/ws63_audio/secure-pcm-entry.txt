@@ -994,3 +994,64 @@ restart）；本补丁是放开该入口前的必要保护，不把模型当硬�
 两角色验证，再继续既定周期交付/安全恢复/SLE等M0～M5；不复制新sender、不放宽
 缓存/r1/credit，也不以标准头责任未明作为其他独立工作的长期阻塞。完整标准body/
 SDU数据面、AUTO、高格式低时延、校准E2E、第三方和长测继续未完成，goal ACTIVE。
+
+
+2026-11-17 同ISO加密320B正常STOP/START：软件候选（继0d69adcd，未硬件验收）
+-----------------------------------------------------------------------
+本工作包承接已提交的media重绑定门禁，不重建计划，不解除重新鉴权/断链恢复门禁。
+仅开放fresh pair、ready-gate、320B/10ms、两段各1000ms的正常START→DRAIN STOP→
+START→DRAIN STOP→RELEASE隔离入口；一个OPEN/ISO/crypto owner贯穿两段。应用仍
+提交纯PCM，align4、MIC余量、EM重叠拒绝、原地址恢复与安全退休/credit契约保持。
+不增加标准线上字段，不启用猜测的同步头/skip2，不把native counter当标准SDU号。
+
+实际完成事件在Host任务取四条固定记录：每段START完成及STOP完成。记录包含父/
+公开流/原生/crypto/RX代次、ACB/IOB/角色、关联/流状态、本地时间括号、累计提交/
+program/collect、上次program的descriptor/wire counter base及两个自有PD/EM槽。
+私有安全健康在native快照前后检查，IRQ锁内至多检查两个槽；失败不覆盖输出，
+endpoint记录错误，不改变协议结果。START在源origin设定前采样；STOP在DRAIN完成、
+TX已退休/Host take后采样。绝非Controller冻结、nonce/密文证明或未来安全租约。
+固定容量4，重复/越界饱和计overflow；只在现有退休输出处打印。缺证据/溢出FAIL。
+
+独立读取器retained_restart_evidence.py复用原map、STOP scope2、正式回调内容见证和
+两段CYCLE_TIME，额外要求同一父/ISO/crypto及槽身份、STOP→START累计数和base不重置、
+第二段counter继续增长、STOP无借用/排队资源。旧control总结果和旧restart判据保留。
+两个本地快照不证明对端标准封装、组内SDU、密码算法、空口结果或端到端时延。
+节点地址/计数器不是密钥材料；wire/descriptor base含义见既有counter_window契约。
+
+软件：retained-restart-models-20261117-r2为888/888，pool1440-r1为889/889，均
+ASan+UBSan。原service C的20模式×G/T观测拒绝、原native C的暂停/恢复/槽损坏及
+counter延续；原分配器/时钟/crypto/退休仍有夹具，无新增QEMU或RF结果。
+1217工具测试通过。focused-r1旧“secure只允许单段”guard失败保留，修正只放行带
+typed retained_restart_version1的上述隔离域；工具minimum capture按两段计17s，
+45s仍只是观察窗。早期模型r1及SDK r2为前置候选，不替代最终源码版本。
+
+五SDK：build-retained-restart-secure320-node1/node2-20261117-r3、
+secure320-off-node1-r1、plain-control-node1-r1及plain-restart-node1-r1，后三者未链接新采样入口/字串。
+每个ON镜像七处实际调用边（event→capture→session→service→native checkpoint、
+service→private health、native→IRQ lock/restore）通过，不以literal存在替代。
+选定入口帧：capture16、session0、service144、native144、event32、冷report112、
+media32B；compiler .su与真实push/addi复核，非全调用链/IRQ/ROM峰值证明。
+选定静态对象：cycles1904对照1488，另overflow4/seen2，共增加422B（不含填充），
+无新增PCM池/credit/任务/堆；不是整机RAM预算。
+先前审计误选slow-sink对照、再假定enum/填充按Host布局，均拒绝并保留。RV32
+DWARF：observation104B，retained_result偏移840、tx_used844、samples856；明文
+同形对照tx_used632、samples648。cycles净增416，加独立6B为422，不能按主机
+sizeof或假定enum4B推算。8KiB/7KiB工程门槛保持。
+精确ELF/sign哈希、源输入、编译报告见retained-restart-link-review-20261117-r4/result.json；
+冻结源码/工具/文档/失败及最终构建见retained-restart-software-20261117-r2/index.json，
+本里程碑commit及索引SHA在release-binding.json，不篡改构建时dirty/base身份。
+
+复现（根目录，仅软件）：
+python3 tools/ws63_audio/test_host.py NEW --sanitize --temporary-build
+python3 tools/ws63_audio/test_host.py NEW_POOL --sanitize --temporary-build --pool-1440
+python3 -m unittest discover -s tools/ws63_audio -p 'test_*.py'
+python3 tools/ws63_audio/build_audio.py NEW --control-node N --service-db --service-properties --service-config --service-channel --pcm-session --startup-policy ready-gate --iob-open-lead-events 20 --parent-timeout-ms 5000 --pcm-duration-ms 1000 --pcm-secure --parent-fresh-pair --pcm-restart
+N=1/2。build不烧录/复位；去掉--pcm-restart为secure OFF构建。读取器命令：
+python3 tools/ws63_audio/retained_restart_evidence.py artifacts/ws63-audio/CAMPAIGN
+只读，依赖Python标准库、现有manifest/原始UART和其他正式读取器。
+
+后继在安全边界固定两轮：G301/T305、G305/T301；每轮两段约1s源/45s观察，不反复
+挑成功样本。先冻结提交，核对前轮静止回执和仅301/305设备再按既有烧录/复位授权
+执行；保存全部失败。若STOP/RELEASE不能安全退休，停止后继轮，不强清资源。
+此时无新硬件结论；E310仍接309、未改接。完整标准body/SDU责任、周期交付、逐帧
+补零、恢复/安全/SLE/第三方/长测、AUTO及既定4MHz高格式低时延目标继续未完成。
