@@ -25,6 +25,7 @@ OVERRIDDEN = ('evt_task_gle_iob_prog_hci_data', 'evt_task_gle_iob_tx_node_free',
               'evt_task_gle_iob_cal_basecnt', 'evt_task_gle_iob_get_base',
               'evt_task_gle_iob_config_tx_flush_time')
 CASES = [(n, 0) for n in (0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21)] + [(9, i) for i in range(1, 5)]
+PERIODIC_CASES = [(n, 0) for n in range(22,32)]
 PROFILES=('plain','secure','secure-aligned','plain-unaligned-probe','secure-unaligned-probe')
 
 
@@ -85,7 +86,7 @@ def build(out, profile, commands):
     if profile=='secure-aligned' or profile.endswith('-unaligned-probe'):flags += ['-DWS63_AUDIO_PCM_LAYOUT_CAPTURE=1']
     flags += ['-I'+str(source/d) for d in ('include','core','platform','tests/native_stubs')]
     objects = []
-    for src in ('platform/ws63_native_tx.c', 'tests/test_native_tx_contract_rv32.c'):
+    for src in ('platform/ws63_native_tx.c', 'core/audio_iob_frame.c', 'tests/test_native_tx_contract_rv32.c'):
         obj = base/(Path(src).stem+'.o');objects.append(obj)
         run([TOOL/'riscv32-linux-musl-gcc',*flags,'-c',source/src,'-o',obj])
     elf = base/'contract.elf'
@@ -155,6 +156,11 @@ def run_case(elf, symbols, qemu, kind, arg, out, RSP, memory_access):
                 length=row['length']
                 if length>1440:raise ValueError('invalid fixture capture extent')
                 row['pcm']=g.read(symbols['ws63_contract_payload'],length).to_bytes(length,'little').hex() if length else ''
+                if (kind,arg) in PERIODIC_CASES:
+                    for field in ('sdu_length','body_length','fragment','ordinal','decoded'):
+                        row[field]=g.read(symbols['ws63_contract_'+field])
+                    if not 3<=row['body_length']<=1443:raise ValueError('invalid periodic body extent')
+                    row['encoded_body']=g.read(symbols['periodic_body'],row['body_length']).to_bytes(row['body_length'],'little').hex()
                 if kind in (11,18,19):
                     row['overlap_submit_result']=g.read(symbols['ws63_contract_submit_result'])
                     row['overlap_unchanged']=g.read(symbols['ws63_contract_unchanged'])
@@ -169,10 +175,38 @@ def run_case(elf, symbols, qemu, kind, arg, out, RSP, memory_access):
     return row
 
 
+def periodic_vector(kind):
+    """Independent fixed standard heads and data slices, NOT C roundtrip."""
+    if kind not in range(22,32):raise ValueError('unknown periodic composition case')
+    length=1440 if kind==28 else 1 if kind==26 else 640 if kind in (23,24,25) else 320
+    fragment={23:0,24:1,25:2,26:2}.get(kind,0)
+    ordinal=31 if kind==26 else 7 if kind in (23,24,25) else 13
+    head={23:'820707',24:'840707',25:'060507',26:'06001f',28:'002d0d'}.get(kind,'000a0d')
+    start={24:240,25:480,26:480}.get(kind,0)
+    amount=240 if kind in (23,24) else 160 if kind==25 else 0 if kind==26 else length
+    seed=0x63fbb831;source=bytearray()
+    for _ in range(length):seed=(seed*1664525+1013904223)&0xffffffff;source.append(seed>>24)
+    return dict(sdu_length=length,fragment=fragment,ordinal=ordinal,
+        body=bytes.fromhex(head)+source[start:start+amount])
+
+
 def independent_review(row, profile):
     if profile not in PROFILES:return False
+    periodic=(row.get('kind'),row.get('arg')) in PERIODIC_CASES
+    if not periodic and (row.get('kind'),row.get('arg',0)) not in CASES:return False
+    if periodic and profile not in ('plain','secure'):return False
     if not row['passed'] or row['status']!=1 or row['line']!=0:return False
     expected_captures=2 if row['kind'] in (6,13,21) else 1 if row['kind'] in (0,1,2,7,20) else 0
+    if periodic:
+        expected=periodic_vector(row['kind'])
+        if any(row.get(k)!=expected[k] for k in ('sdu_length','fragment','ordinal')):return False
+        if row.get('body_length')!=len(expected['body']) or row.get('encoded_body')!=expected['body'].hex():return False
+        expected_captures=0 if row['kind'] in (28,29) or row['kind']==27 and profile=='secure' else 2 if row['kind']==31 else 1
+        if row.get('decoded')!=int(bool(expected_captures)):return False
+        # Secure330B block passes the initial stride check, then fails the
+        # first owned block's align4 capacity check and restores THAT node.
+        expected_restores=0 if row['kind']==28 else 1 if row['kind']==27 and profile=='secure' else 2
+        if row.get('restores')!=expected_restores:return False
     if row['kind']==16:
         expected_captures=0 if not profile.startswith('plain') and not profile.endswith('-unaligned-probe') else 1
     if row['captures']!=expected_captures:return False
@@ -185,6 +219,7 @@ def independent_review(row, profile):
         n=row['length'];pd=bytes.fromhex(row['pd_after'])
         expected_pd=bytearray.fromhex(row['pd_before'])
         expected_n={0:1,1:319,20:1440,21:1440}.get(row['kind'],320)
+        if periodic:expected_n=len(expected['body'])
         original=2046 if row['kind']==21 else 844 if row['kind']==6 else 514  # fixed fixture blocks, last captured node
         expected_offset=original if profile.endswith('-unaligned-probe') else (original+3)&~3
         if len(pd)!=28 or len(expected_pd)!=28 or n!=expected_n or row['offset']!=expected_offset:return False
@@ -197,9 +232,11 @@ def independent_review(row, profile):
         expected_pd[24:26]=((int.from_bytes(expected_pd[24:26],'little')&0xf800)|length).to_bytes(2,'little')
         expected_pd[26:28]=(int.from_bytes(expected_pd[26:28],'little')&0xf000).to_bytes(2,'little')
         if pd!=expected_pd or row['raw']!=length:return False
-        seed=0x63fbb831;expected=bytearray()
-        for _ in range(n):seed=(seed*1664525+1013904223)&0xffffffff;expected.append(seed>>24)
-        if bytes.fromhex(row['pcm'])!=expected:return False
+        if periodic:expected_input=expected['body']
+        else:
+            seed=0x63fbb831;expected_input=bytearray()
+            for _ in range(n):seed=(seed*1664525+1013904223)&0xffffffff;expected_input.append(seed>>24)
+        if bytes.fromhex(row['pcm'])!=expected_input:return False
         if not profile.endswith('-unaligned-probe') and row['offset']%4:return False
         # Original constructors may write descriptors and queue RAM only.
         # No CPU store in the actual constructor slice may fill an EM header.
@@ -215,8 +252,12 @@ def main():
     p.add_argument('name');p.add_argument('--qemu',required=True,type=Path)
     p.add_argument('--probe-dir',required=True,type=Path)
     p.add_argument('--profiles',nargs='+',choices=PROFILES,default=['plain','secure','secure-unaligned-probe'])
+    p.add_argument('--case-set',choices=('ownership','periodic-body'),default='ownership',
+        help='periodic-body composes actual SDU codec/native C/original constructor; test input only, NOT a proven WS63 wire mode')
     a=p.parse_args()
     if len(set(a.profiles))!=len(a.profiles):p.error('duplicate profiles')
+    if a.case_set=='periodic-body' and any(n not in ('plain','secure') for n in a.profiles):
+        p.error('periodic-body requires explicit --profiles plain secure; no unaligned/capture variants')
     if Path(a.name).name!=a.name or a.name in ('.','..'):p.error('new artifact directory name required')
     qemu=a.qemu.resolve()
     if not qemu.is_file() or b'WS63 strict ROM: illegal instruction' not in qemu.read_bytes():
@@ -233,7 +274,9 @@ def main():
     sys.path.insert(0,str(support))
     from ws63_sle_vendor_probe import RSP
     from ws63_iob_txpd_probe import memory_access
+    cases=PERIODIC_CASES if a.case_set=='periodic-body' else CASES
     provenance=dict(repository=repository_state(),profile_contract_version=2,owned_storage_version=1,
+        case_set=a.case_set,input_contract='explicit periodic adaptation BODY test input' if a.case_set=='periodic-body' else 'opaque native input',
         profiles={n:dict(mic_bytes=0 if n.startswith('plain') else 4,alignment=1 if n.endswith('-unaligned-probe') else 4,
             capture='component-layout-hook' if n=='secure-aligned' or n.endswith('-unaligned-probe') else 'post-producer-return-fixture-no-component-hooks') for n in a.profiles},
         qemu=dict(path=str(qemu),sha256=sha(qemu)),
@@ -244,7 +287,7 @@ def main():
     try:
         for profile in a.profiles:
             elf,symbols=build(out,profile,commands)
-            for kind,arg in CASES:
+            for kind,arg in cases:
                 row=run_case(elf,symbols,qemu,kind,arg,out/profile,RSP,memory_access)
                 row.update(profile=profile,independent_pass=independent_review(row,profile));rows.append(row)
                 print(profile,kind,arg,row['passed'],row['independent_pass'],flush=True)
@@ -253,7 +296,8 @@ def main():
     passed=bool(rows) and all(r['passed'] and r['independent_pass'] for r in rows)
     report=dict(passed=passed,hardware_validation=False,header_owner_proven=False,
         scope='Actual C owner and original RV32 constructors; allocator, clock, MIC query, lists and retirement fixtures; no cipher, scheduler, RF or board lifetime proof',
-        expected_cases=len(a.profiles)*len(CASES),completed_cases=len(rows),cases=rows)
+        case_set=a.case_set,standard_sdu_identity_on_wire_proven=False,
+        expected_cases=len(a.profiles)*len(cases),completed_cases=len(rows),cases=rows)
     (out/'result.json').write_text(json.dumps(report,indent=2)+'\n')
     return 0 if passed else 1
 

@@ -1,7 +1,7 @@
 """Fail-closed composition evidence; actual QEMU runs are separate evidence."""
 import copy
 import unittest
-from native_tx_contract import independent_review, layout_check, VENDOR
+from native_tx_contract import independent_review, layout_check, periodic_vector, VENDOR
 
 
 def normal():
@@ -18,6 +18,54 @@ def normal():
 
 
 class TxCompositionEvidence(unittest.TestCase):
+    def periodic(self,kind,profile='secure'):
+        row=normal();v=periodic_vector(kind)
+        captures=0 if kind in (28,29) or kind==27 and profile=='secure' else 2 if kind==31 else 1
+        row.update(kind=kind,arg=0,captures=captures,decoded=int(bool(captures)),
+            sdu_length=v['sdu_length'],fragment=v['fragment'],ordinal=v['ordinal'],
+            body_length=len(v['body']),encoded_body=v['body'].hex(),
+            restores=0 if kind==28 else 1 if kind==27 and profile=='secure' else 2)
+        row['native_entries']=row['native_entries']*captures
+        row['pcm']=v['body'].hex();row['length']=len(v['body'])
+        row['raw']=len(v['body'])+(4 if profile=='secure' else 0)
+        pd=bytearray.fromhex(row['pd_after']);pd[24:26]=(0xa000|row['raw']).to_bytes(2,'little')
+        row['pd_after']=pd.hex()
+        return row
+
+    def test_periodic_body_cases_check_explicit_boundary_and_original_constructor(self):
+        for profile in ('plain','secure'):
+            for kind in range(22,32):
+                with self.subTest(profile=profile,kind=kind):
+                    self.assertTrue(independent_review(self.periodic(kind,profile),profile))
+        self.assertEqual(periodic_vector(22)['body'][:3],bytes.fromhex('000a0d'))
+        self.assertEqual(periodic_vector(26)['body'],bytes.fromhex('06001f'))
+        self.assertEqual(len(periodic_vector(28)['body']),1443)
+
+    def test_periodic_each_byte_metadata_retirement_and_missing_execution_fail(self):
+        for kind in range(22,32):
+            row=self.periodic(kind)
+            for field in ('sdu_length','fragment','ordinal','body_length','decoded','restores'):
+                bad=copy.deepcopy(row);bad[field]+=1
+                with self.subTest(kind=kind,field=field):self.assertFalse(independent_review(bad,'secure'))
+            raw=bytes.fromhex(row['encoded_body'])
+            for index in range(len(raw)):
+                bad=copy.deepcopy(row);data=bytearray(raw);data[index]^=1;bad['encoded_body']=data.hex()
+                with self.subTest(kind=kind,byte=index):self.assertFalse(independent_review(bad,'secure'))
+            if row['captures']:
+                for field,value in (('native_entries',[]),('offset',514),('raw',320),('pcm','00')):
+                    bad=copy.deepcopy(row);bad[field]=value
+                    with self.subTest(kind=kind,field=field):self.assertFalse(independent_review(bad,'secure'))
+
+    def test_unknown_case_or_unaligned_periodic_profile_is_rejected(self):
+        for kind in (-1,32,100):
+            row=normal();row.update(kind=kind,captures=0,native_entries=[])
+            self.assertFalse(independent_review(row,'secure'))
+            with self.assertRaises(ValueError):periodic_vector(kind)
+        for profile in ('secure-aligned','plain-unaligned-probe','secure-unaligned-probe'):
+            self.assertFalse(independent_review(self.periodic(22),profile))
+        row=self.periodic(22);row['arg']=1
+        self.assertFalse(independent_review(row,'secure'))
+
     def test_complete_known_descriptor_and_payload(self):
         self.assertTrue(independent_review(normal(),'secure-aligned'))
         self.assertTrue(independent_review(normal(),'secure'))

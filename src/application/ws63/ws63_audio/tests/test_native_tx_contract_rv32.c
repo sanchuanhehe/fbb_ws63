@@ -16,6 +16,7 @@
 #undef em_free_gle_pri_tx_buff
 #undef program
 #include "ws63_pcm_layout.h"
+#include "audio_iob_frame.h"
 
 uint16_t g_em_comm_sed_offset=3420; /* SED3616..3812, outside BOTH1532B TX blocks */
 volatile uint32_t ws63_contract_status,ws63_contract_line,ws63_contract_case;
@@ -24,6 +25,12 @@ volatile uint32_t ws63_contract_captures,ws63_contract_restores;
 volatile uint32_t ws63_contract_submit_result,ws63_contract_unchanged;
 uint8_t ws63_contract_overlap_before[322],ws63_contract_overlap_after[322];
 uint8_t ws63_contract_payload[1440],ws63_contract_pd[28],ws63_contract_before[28];
+/* Software-composition inputs, NEVER an enabled WS63 wire-mode selection.
+ * The test explicitly supplies an adaptation body as opaque native data.
+ * A real backend must first prove whether silicon generates/strips that body. */
+volatile uint32_t ws63_contract_sdu_length,ws63_contract_body_length;
+volatile uint32_t ws63_contract_fragment,ws63_contract_ordinal,ws63_contract_decoded;
+static uint8_t periodic_sdu[1440],periodic_body[1443];
 static uint16_t originals[2];
 
 __attribute__((noinline,noreturn)) void ws63_contract_done(void)
@@ -106,6 +113,75 @@ static void no_credit_debt(unsigned accepted,unsigned programmed)
     ws63_native_tx_stats s;ws63_native_tx_stats_get(&s);
     assert(s.submitted==accepted && s.programmed==programmed && !s.invalid && !s.counter_faults);
 }
+static void periodic_composition(unsigned kind)
+{
+    audio_iob_periodic_geometry g={320,320};
+    unsigned fragment=0,ordinal=13,length=320;
+    if(kind>=23 && kind<=26){g=(audio_iob_periodic_geometry){640,240};
+        fragment=kind==23?0u:kind==24?1u:2u;ordinal=kind==26?31u:7u;
+        length=kind==26?1u:640u;}
+    if(kind==28){g=(audio_iob_periodic_geometry){1440,1440};length=1440;}
+    pattern(periodic_sdu,sizeof(periodic_sdu));
+    size_t written=0;
+    assert(audio_iob_periodic_sdu_encode(&g,(uint8_t)ordinal,fragment,periodic_sdu,
+        length,periodic_body,sizeof(periodic_body),&written)==AUDIO_OK);
+    ws63_contract_sdu_length=length;ws63_contract_body_length=(uint32_t)written;
+    ws63_contract_fragment=fragment;ws63_contract_ordinal=ordinal;
+    /* Native maximum has a different unit: this experiment feeds a BODY,
+     * not PCM. Do not silently enlarge the public pool or its supported SDU. */
+    if(kind==28){
+        assert(written==1443 && ws63_native_tx_open(1,11,(uint16_t)written)==AUDIO_E_ARGUMENT);
+        clean();return;
+    }
+    g_em_gle_tx_buff_data_size=(uint16_t)(kind==27?330:1532);
+    audio_result opened=ws63_native_tx_open(1,11,(uint16_t)written);
+    if(kind==27 && mic){assert(opened==AUDIO_E_UNSUPPORTED);clean();return;}
+    assert(opened==AUDIO_OK);
+    unsigned offset=u16(buffers[0]+4);
+    assert(!(offset&3u));ws63_contract_offset=offset;
+    memcpy(ws63_contract_before,ws63_test_em+64,28);
+    assert(ws63_native_tx_submit(1,11,1,periodic_body,(uint16_t)written,10000)==AUDIO_OK);
+    assert(!memcmp(periodic_body,ws63_test_em+offset,written));
+    /* No P-2 write: align the actual BODY start. The business view is +3,
+     * which is deliberately not the descriptor address. */
+    for(unsigned i=512;i<offset;i++)assert(ws63_test_em[i]==0xa5);
+    for(unsigned i=offset+(unsigned)written;i<512u+g_em_gle_tx_buff_data_size;i++)
+        assert(ws63_test_em[i]==0xa5);
+    if(kind==29){assert(ws63_native_tx_pause(1,11)==AUDIO_OK);complete();no_credit_debt(1,0);goto close;}
+    programmed_length=(uint16_t)written;program();
+    assert(programs==1 && ws63_contract_captures==1 && !errors);
+    assert(ws63_contract_offset==offset && ws63_contract_raw==written+mic*4u);
+    assert(u16(ws63_test_em+68)==offset &&
+        (u16(ws63_test_em+88)&0x7ffu)==written+mic*4u);
+    assert(!memcmp(periodic_body,ws63_contract_payload,written));
+    /* A fixture hands the still-owned native bytes to the actual decoder.
+     * No RF, RXPD, hardware stripping, reassembly or callback is simulated
+     * as successful here; those boundaries have independent test suites. */
+    audio_iob_periodic_frame view;
+    audio_iob_periodic_shape shape;
+    assert(audio_iob_periodic_shape_get(&g,fragment,&shape)==AUDIO_OK);
+    assert(audio_iob_periodic_frame_decode(ws63_contract_payload,written,&view)==AUDIO_OK);
+    assert(view.sdu_in_group==ordinal && view.segment==shape.segment &&
+        view.data==ws63_contract_payload+3 && view.length==written-3u);
+    assert(!memcmp(view.data,periodic_sdu+shape.data_offset,view.length));
+    ws63_contract_decoded=1;
+    if(kind==30){
+        unsigned frees=buf_free_calls;
+        assert(ws63_native_tx_pause(1,11)==AUDIO_OK);live=present=0;
+        assert(ws63_native_tx_close(1,11)==AUDIO_E_BUSY);
+        assert(frees==buf_free_calls && u16(buffers[0]+4)==offset);
+    }
+    complete();no_credit_debt(1,1);
+    if(kind==31){
+        assert(ws63_native_tx_pause(1,11)==AUDIO_OK);
+        assert(ws63_native_tx_quiescent(1,11)==AUDIO_OK);
+        assert(ws63_native_tx_resume(1,11)==AUDIO_OK);
+        assert(ws63_native_tx_submit(1,11,2,periodic_body,(uint16_t)written,10000)==AUDIO_OK);
+        program();complete();no_credit_debt(2,2);
+    }
+close:
+    retired_close();clean();assert(ws63_contract_restores==2 && !depth && !irq);
+}
 /* One case per fresh VM: immutable capture and static owner are never rearmed
  * by a debugger. arg carries allocation failure step or phase0..3. */
 void ws63_contract_run(unsigned kind,unsigned arg)
@@ -117,6 +193,7 @@ void ws63_contract_run(unsigned kind,unsigned arg)
     g_em_gle_tx_buff_data_size=(uint16_t)(kind>=20?1532:330);
     memset(ws63_test_em,0xa5,sizeof(ws63_test_em));
     p16(ws63_test_em+g_em_comm_sed_offset+196+168,0x800);
+    if(kind>=22 && kind<=31){periodic_composition(kind);goto done;}
     uint8_t data[1440];pattern(data,sizeof(data));
     if(kind==9){failed_at=arg;assert(arg>=1 && arg<=4);assert(ws63_native_tx_open(1,11,320)==AUDIO_E_NO_CREDIT);clean();goto done;}
     if(kind==10){

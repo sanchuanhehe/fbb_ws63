@@ -1017,3 +1017,11 @@ IOB265在选定consumer路由MIC-failure terminate，不当作适配模式，未
 生产者/硬件含义。详sync-frame-contract.md与periodic-sdu-software-20261116-r1。
 真实头生成/剥离、native接入/逐PDU退休汇总、完整预算、AUTO、安全恢复/高目标/
 SLE/长测及原M0～M5保持未完成；不把低层主机SDU用例数计为实板PCM交付。
+
+2026-11-16 ca722221后继：新完整SDU编码与实际TX C/原厂构造器组合20/20、17PD；
+旧ownership50/50、23PD；1200工具通过。头位于align4后的实际PD起点，无P−2回退；
+N、body、PD+MIC-query长度及块容量分开核对，1443B body超过1440 API上限拒绝。
+cancel/在途close持有/退休/credit/恢复原节点地址通过；不是硬件头生成/MIC/RF证明。
+未修改生产C/H或SDK入口、未运行新两板实验。证据periodic-native-software-20261116-r1；
+完整布局/场景/夹具边界和接续门禁见sync-frame-contract.md最新节。原align4/EM保护、
+dd5两板FAIL、UNKNOWN/UNCONFIRMED及所有M0～M5未完成项保留。

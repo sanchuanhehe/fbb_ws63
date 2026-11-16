@@ -20,8 +20,9 @@ python3 tools/ws63_audio/native_tx_contract.py NEW --qemu LOCAL_QEMU --probe-dir
 Output: new artifacts/ws63-audio/NEW containing source snapshot, commands,
 three ELF/map/disassemblies, original member/unchanged section hashes, per-case
 register-entry/EM-access evidence, and result.json. No board flash/reset/USB.
-The69 cases execute actual ws63_native_tx.c and original init/fill/prog/dataid
-in RV32. Allocator, clock, MIC query, native list and retirement are fixtures;
+The default ownership set has25 cases per profile (historical69/75-case runs
+keep their original source identities). It executes actual ws63_native_tx.c
+and original init/fill/prog/dataid in RV32. Allocator, clock, MIC query, native list and retirement are fixtures;
 no cipher, modem, hardware timing or full lifecycle acceptance. Plain, secure
 and secure+align4 cover1/319/320B, capacity/MIC, aliases, rejection, two credits,
 descriptor chaining, queued expiry, pause/hold/retirement/restoration and resume.
@@ -30,6 +31,23 @@ NEVER use that linker script or probe C for a board image. The driver freezes
 probe dependencies under artifacts; the research inputs remain read-only.
 Tests: test_native_tx_contract.py; actual QEMU execution is a separate command.
 Original unaligned constructor execution does not make unaligned RF safe.
+
+Standard periodic BODY composition, explicitly NOT an enabled native mode:
+python3 tools/ws63_audio/native_tx_contract.py NEW --qemu LOCAL_QEMU --probe-dir LOCAL_SCRIPTS \
+  --case-set periodic-body --profiles plain secure
+Ten cases per profile add the actual complete-SDU encoder/decoder to the SAME
+owner and original constructors. Explicit test input is [B0,B1,SDU,N data],
+not pure PCM; no extra sender or production mode switch. Fixed independent
+heads/data slices check every byte, descriptor length and align4 start, MIC
+capacity, empty tails, cancel/hold/resume and original-address restoration.
+One selected fragment per fresh VM does NOT prove multi-PDU group installation.
+1440 business bytes encode to1443B, correctly rejected by the current1440 native
+API maximum; pools/credits are not enlarged. Output case_set, encoded_body,
+sdu_length/body_length, decoded and restores distinguish this from PCM/RF.
+The post-constructor bytes enter the actual decoder through a transport fixture;
+no RXPD, modem, MIC computation, formal application delivery or sink is executed
+by this suite. See docs/ws63_audio/sync-frame-contract.md for the separate
+existing formal-core/sink tests and the still-open native header-owner boundary.
 
 Current security HCI contract: parent-auth builds use instrumentation2 and
 observer3, described at the end of this README. Four exact command classes

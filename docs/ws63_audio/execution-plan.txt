@@ -4932,3 +4932,11 @@ IOB265在选定consumer路由MIC-failure terminate，不当作适配模式，未
 生产者/硬件含义。详sync-frame-contract.md与periodic-sdu-software-20261116-r1。
 真实头生成/剥离、native接入/逐PDU退休汇总、完整预算、AUTO、安全恢复/高目标/
 SLE/长测及原M0～M5保持未完成；不把低层主机SDU用例数计为实板PCM交付。
+
+2026-11-16 ca722221后继：整SDU实际编码C接入同一native owner/原厂四构造器的隔离
+组合，20/20新场景17PD、50/50旧ownership23PD、1200工具通过。320业务→323测试
+body→323/327PD，align4/容量/MIC-query/取消/持有/退休/恢复原地址分别核对；1443
+超当前1440 API上限明确拒绝，不扩大pool。详sync-frame-contract.md最新节。
+尚未决定板端软/硬件封装责任，未切换生产入口/改PCM/r1/cache/credit，未新增SDK、
+硬件或RF；原模型/镜像/FAIL不重标。先继续原生配置和字段生产者核查，再实际标准
+身份/分段接入及统一预算；高格式低时延/AUTO、安全恢复/SLE/长测和M0～M5仍ACTIVE。

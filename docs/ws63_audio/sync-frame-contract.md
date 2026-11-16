@@ -1,6 +1,7 @@
 # 周期同步适配体与正式交付的 C 契约
 
-当前里程碑接续 `19a1214c` 的周期适配体实现；`9148d3d8` 和 `dd5edbb9` 的责任核查、
+当前里程碑接续 `ca722221` 的整SDU实现，补充实际C与原厂构造器的封装组合验证；
+`19a1214c` 的周期适配体、`9148d3d8` 和 `dd5edbb9` 的责任核查、
 两板首包证据保持原结果。完整 goal
 仍为 ACTIVE。本节区分已实现的标准 C 数据链和尚未启用的 WS63 标准帧入口；不改变
 现有 320B/10ms、缓存、r1、2ms、credit、时隙或高格式低时延/AUTO目标。
@@ -178,3 +179,61 @@ PCM、高格式低时延、普通SLE、第三方及M0～M5仍未完成。E310按
 `periodic-body-software-20261116-r1`，本节后继没有改写历史。新增1307/2748数值是
 低层重组callback的主机测试用例数，包含0B SDU；不能充作板端应用有效PCM计数。
 正式core/sink仍单独为上述16次，身份/传输/时钟与控制完成仍为明确夹具。
+
+## 整SDU、实际TX owner与原厂构造器组合（ca722221后继）
+
+复用 `native_tx_contract.py --case-set periodic-body --profiles plain secure`，
+同一隔离链接中执行实际 `audio_iob_frame.c`、`ws63_native_tx.c` 与017a版本原厂
+init/prog/fill/dataid四个函数，不新增生产发送入口。原厂四个代码section与archive
+逐字节相同，QEMU逐指令记录构造入口及EM访问，独立Python固定头/数据切片核对全部
+捕获body与28B TXPD。这比单独验证codec更进一步，但输入仍是**明确的测试适配体**，
+不是对WS63硬件责任已经作出选择。
+
+```text
+只读完整SDU → 实际SDU编码C → RAM中的标准周期body
+  → 实际native submit/owned align4复制 → 原厂TXPD构造/原列表发布
+  → 测试捕获的仍持有body → 实际decoder → 借用的纯业务视图
+  → 退休夹具 → 实际Host take/credit归还 → close/原节点地址恢复
+```
+
+| 测试输入 | body头／长度 | plain／MIC-query开启时TXPD长度 |
+|---|---|---|
+| 320B完整SDU，ordinal13 | `00 0a 0d`／323 | 323／327 |
+| 640B最大SDU，每片240B，ordinal7，首/中/末 | `82 07 07`/`84 07 07`/`06 05 07`；243/243/163 | 243/243/163；247/247/167 |
+| 实际1B，固定三片中的末片，ordinal31 | `06 00 1f`／3 | 3／7 |
+| 1440B完整SDU，ordinal13 | `00 2d 0d`／1443 | 当前native1440上限在OPEN明确ARGUMENT拒绝，无描述符 |
+
+这些是不同新VM中的选定片构造，不是实际一组内三片调度/自动分片；不会把640或1440
+配置编码成功写成可用能力。MIC查询为夹具，**没有执行AES/MIC或无线编码**。N仍只计
+业务数据；上述TXPD数也不是完整PHY长度，没有直接送进既有airtime/planner。
+
+测试EM块从512开始，原数据地址514，最终body地址516（4对齐），PCM视图在519。
+前四个合法字节保持A5，未向P−2写值；后继所有权仍指body起点，不把PCM起点塞进PD。
+构造器只写既定描述符/队列RAM，不填第二份头。该地址与此前实物0x72e8不同，不能
+跨证据替换。接收只对测试捕获body作真实C拆头；未执行native RXPD、正式回调或sink，
+不能把先前16次core/sink与本轮17PD相加写成一条已验收的端到端无线链。
+
+330B块边界对照中，plain的323B body通过；MIC-query开启时327B加align4后容量不足，
+OPEN返回UNSUPPORTED，已取的第一个节点恢复后释放。1443超API上限则分配前拒绝。
+两者是不同拒绝原因，未扩大pool、credit或EM块。已支持的queued取消、在途close返回
+BUSY并持有、真实owner take后复用、pause/resume、最终close均核对原地址恢复。
+
+实际结果：新periodic-body **20/20场景、17次原厂PD构造**；由于公共driver/探针修改，
+另跑旧ownership plain/secure **50/50场景、23次PD构造**。
+工具回归1200项通过。没有本轮新主机完整模型、SDK构建、板端/RF/长测；原819/820、
+SDK两个控制及dd5两板原FAIL保持原身份。生产C/H、component.cmake及SDK输入未修改，
+只有不链接到板端的测试探针、工具与文档变化；不能把QEMU ELF称作SDK固件。
+
+新证据：`periodic-native-contract-20261116-r1`、
+`periodic-native-ownership-regression-20261116-r1`，统一SHA索引和提交绑定在
+`periodic-native-software-20261116-r1`。工具依赖和完整复现命令见tools README。
+
+当前原生接入仍有具体未闭合接口：老WS63初始化/SED是否选择硬件封装/剥离，以及
+在哪个实际RX边界取得标准SDU字段。选定原厂create把368B env清零；init将传入配置
+的角色/PHY/计数等搬入env，init_sed再写SED。尚未在这条选定初始化中确认标准适配
+模式或头长入口；env264/265两个consumer不能代替这个证明。ACB同偏移和参考芯片
+H2/H5不移植为WS63枚举。E310保持用户指定的23121309接线，本轮不访问板或RF。
+
+后继优先继续此具体配置/生产者追踪与有界实际字段读回；确认责任后才在原唯一owner
+接入标准body、长度/MIC/地址及RX拆头身份，并统一预算、正式交付与消费。现有纯PCM
+入口、align4/EM源拒绝、r1/cache/credit和安全保护保留，M0～M5仍ACTIVE。
