@@ -507,6 +507,16 @@ if("$ENV{WS63_AUDIO_PCM_TX_UNALIGNED_PROBE}" STREQUAL "1")
 endif()
 
 # Bounded post-program input/descriptor observation, never a framing change.
+if("$ENV{WS63_AUDIO_PCM_RX_ENVELOPE}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_PCM_TX_ENVELOPE}" STREQUAL "1")
+        message(FATAL_ERROR "RX envelope requires the existing paired TX envelope diagnostic")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_RX_ENVELOPE=1)
+        endif()
+    endforeach()
+endif()
 if("$ENV{WS63_AUDIO_PCM_TX_ENVELOPE}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_PCM_LAYOUT_CAPTURE}" STREQUAL "1" OR
        NOT "$ENV{WS63_AUDIO_PCM_SECURE}" STREQUAL "1" OR

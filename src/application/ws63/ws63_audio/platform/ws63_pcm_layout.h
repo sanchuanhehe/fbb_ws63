@@ -43,4 +43,21 @@ int ws63_pcm_envelope_bounds(uint32_t em_size,uint32_t block,uint16_t stride,
 void ws63_pcm_envelope_installed(unsigned reason,const volatile uint8_t *em,
     uint16_t callback_event,uint16_t env_event,int native_result,uint64_t begin);
 #endif
+#ifdef WS63_AUDIO_PCM_RX_ENVELOPE
+#ifndef WS63_AUDIO_PCM_TX_ENVELOPE
+#error RX envelope requires the existing paired TX envelope diagnostic
+#endif
+/* Exactly the first checked RX copy already retained by PCM_LAYOUT. Capture
+ * before the original RXPD free, under the same owner/IRQ exclusion. No raw
+ * descriptor pointer is followed, no prefix before the RX block is read, and
+ * this metadata is NOT a decoded standard SDU identity. No reset/rearm. */
+typedef struct {
+    ws63_pcm_layout_meta layout;
+    uint32_t em_size,pd,sed;
+    uint16_t buffer_size,sed_group;
+    uint8_t role,metadata_valid,env264,env265;
+} ws63_pcm_rx_envelope_meta;
+int ws63_pcm_rx_envelope_wanted(void);
+void ws63_pcm_rx_envelope_capture(const ws63_pcm_rx_envelope_meta *,const volatile uint8_t *em);
+#endif
 #endif

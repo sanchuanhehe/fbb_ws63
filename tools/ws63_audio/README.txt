@@ -6297,3 +6297,27 @@ MEDIA update/cutover入口，各同时驻留分支分开，缺边/边深度未�
 431db689共享投影候选8轮未证明收益，正式C已恢复原单点；build默认审计也回原模式。
 shared_projection=True仍用于审计该历史B ELF，不能将其套到当前A源码/镜像。
 405组件输入精确复用7d5，软件/硬件/撤回证据见native-tx-copy.md末节和artifacts。
+
+First checked RX envelope (isolated diagnostic, default OFF)
+----------------------------------------------------------
+Build the existing secure320 first-TX profile with --pcm-layout-capture
+--pcm-tx-envelope --pcm-rx-envelope. Builder produces firmware only; it does
+not flash/reset. The existing serial_flash/control_campaign commands do affect
+devices and retain their prior authorization/retirement gates. Both manifests
+must carry typed pcm_rx_envelope_version=1. No extra media pool/task/credit.
+
+ python3 tools/ws63_audio/pcm_session_evidence.py --rx-envelope COMPLETED_CAPTURE
+
+Python3, saved paired campaign/UART only; JSON/SHA to stdout, no device access
+or input changes. It validates first RXPD72/redacted SED196 BEFORE free, the
+existing same-RX PCM sample, exact known fields/geometry/clock and paired TX
+content. It rejects missing/duplicate chunks, truncation, old owner, wrong
+profile and key-hole exposure. No header parsing/standard SDU/RF claim; unknown
+RXPD fields stay raw. SED key/IV [38,62) are never read into the record. First
+cohort only, overflow0 is not all-frame coverage. Invalid first capture is
+never replaced by a later one. All output uses existing post-retirement task
+report; ISR has bounded copies/clocks, no printing. No prefix before RX block
+is read. linked_rx_envelope audits selected actual ELF call edges, including
+only the exact two-instruction compiler-local release thunk; not a full DMA/
+IRQ proof. Tests execute actual capture C plus the existing ownership fixture;
+EM/clock/allocator/free are fixtures, not hardware. See tx-alignment-evidence.txt.

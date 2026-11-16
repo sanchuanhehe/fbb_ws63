@@ -7,6 +7,9 @@
 #endif
 #undef main
 #include <stdarg.h>
+#ifdef WS63_AUDIO_PCM_RX_ENVELOPE
+uint64_t uapi_tcxo_get_us(void){static uint64_t clock=100;return clock++;}
+#endif
 static char layout_log[4096];
 static size_t layout_used;
 int osal_printk(const char *fmt,...)
@@ -24,6 +27,10 @@ int main(void)
     assert(strstr(layout_log,"tx=1 rx=0") && strstr(layout_log,"PCM_LAYOUT kind=0"));
 #else
     assert(strstr(layout_log,"tx=0 rx=1") && strstr(layout_log,"PCM_LAYOUT kind=1"));
+#ifdef WS63_AUDIO_PCM_RX_ENVELOPE
+    assert(strstr(layout_log,"RX_ENVELOPE_SCOPE version=1 capacity=1 first_rx=1 used=1 valid=1 reason=0"));
+    assert(strstr(layout_log,"RX_ENVELOPE_DATA kind=0 offset=0") && strstr(layout_log,"RX_ENVELOPE_DATA kind=1 offset=192"));
+#endif
 #endif
     assert(strstr(layout_log,"PCM_LAYOUT_DATA kind="));return 0;
 }

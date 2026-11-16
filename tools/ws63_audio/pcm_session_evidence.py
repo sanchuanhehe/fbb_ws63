@@ -945,6 +945,126 @@ def native_tx_envelope_observation(data,node,version):
         captures={str(k):v.hex() for k,v in raw.items()},layout_complete=layout['complete'])
 
 
+def native_rx_envelope_observation(data,node,version):
+    """First RXPD/SED before free, paired to the existing owned PCM capture.
+
+    These are unclassified Controller fields, not a standard-header decoder.
+    No ticket, native base or byte-pattern inference certifies an on-air SDU.
+    """
+    if type(version) is not int or version not in (0,1):raise ValueError('typed RX envelope revision required')
+    if type(node) is not int or node not in (1,2):raise ValueError('node must be1/2')
+    import hashlib
+    result=dict(version=version,input_sha256=hashlib.sha256(data).hexdigest(),scope='First checked RX descriptor before free and redacted SED; no atomic DMA or decoded header claim',
+        full_acceptance=False,header_owner_proven=False,standard_sdu_identity_proven=False)
+    prefix=b'[AUDIOPCM] RX_ENVELOPE_';present=prefix in data
+    if not version:return dict(result,evidence_complete=not present,observation_pass=not present)
+    def row(tag,fields):
+        fields=fields.split();key=prefix+tag.encode()+b' '
+        matches=re.findall(rb'^'+re.escape(key)+b' '.join(f.encode()+rb'=(-?\d+)' for f in fields)+rb' irq=0\r?$',data,re.M)
+        if len(matches)!=1 or len(matches)!=data.count(key):return None
+        return dict(zip(fields,map(int,matches[0])))
+    scope=row('SCOPE','version capacity first_rx used valid reason overflow prefix sed_redact_begin sed_redact_end')
+    owner=row('OWNER','generation epoch handle index buffer counter length raw status control event sed_group role metadata_valid env264 env265')
+    memory=row('MEMORY','em_size pd sed offset buffer_size')
+    timing=row('TIME','begin end status_before status_after')
+    chunks=list(re.finditer(rb'^\[AUDIOPCM\] RX_ENVELOPE_DATA kind=(\d+) offset=(\d+) hex=((?:[0-9a-f]{2}){1,32}) irq=0\r?$',data,re.M))
+    complete=(scope==dict(version=1,capacity=1,first_rx=1,used=1,valid=1,reason=0,overflow=0,prefix=0,sed_redact_begin=38,sed_redact_end=62) and
+        all(x is not None for x in (owner,memory,timing)) and len(chunks)==data.count(prefix+b'DATA ') and data.count(prefix)==4+len(chunks))
+    if not complete:return dict(result,evidence_complete=False,observation_pass=False,scope_record=scope,owner=owner,memory=memory,timing=timing)
+    order=[data.find(prefix+tag+b' ') for tag in (b'SCOPE',b'OWNER',b'MEMORY',b'TIME')]
+    complete=order==sorted(order) and all(c.start()>order[-1] for c in chunks)
+    captures={};seen=[]
+    for kind,length in ((0,72),(1,196)):
+        cursor=0;parts=[]
+        for c in chunks:
+            if int(c[1])!=kind:continue
+            blob=bytes.fromhex(c[3].decode());seen.append(kind)
+            if int(c[2])!=cursor or len(blob)!=min(32,length-cursor):complete=False
+            cursor+=len(blob);parts.append(blob)
+        if cursor!=length:complete=False
+        captures[kind]=b''.join(parts)
+    if seen!=[int(c[1]) for c in chunks]:complete=False
+    o=owner;m=memory;t=timing
+    checks=dict(owner=0<o['generation']<2**32 and 0<o['epoch']<2**32 and 0<=o['counter']<2**39 and
+        0<=o['handle']<65536 and 0<=o['index']<256 and 0<=o['buffer']<256 and
+        0<=o['event']<65536 and 0<=o['sed_group']<65536 and o['role'] in (0,1) and
+        o['metadata_valid']==1 and o['env264']==o['env265']==0,
+        geometry=0<m['em_size']<=65536 and 0<m['buffer_size']<=65535 and
+        1<=o['length']<=min(640,m['buffer_size']) and 0<=m['offset']<=m['em_size']-m['buffer_size'] and
+        0<=m['pd']<=m['em_size']-72 and 0<=m['sed']<=m['em_size']-196 and
+        all(a+n<=b or b+k<=a for a,n,b,k in ((m['pd'],72,m['sed'],196),
+            (m['pd'],72,m['offset'],m['buffer_size']),(m['sed'],196,m['offset'],m['buffer_size']))),
+        time_bracket=0<t['begin']<=t['end'],native_secure_length=o['raw']==o['length']+4)
+    layout=native_layout_observation(data,node);rx=[x for x in layout['records'] if x['kind']==1]
+    keys={'generation':'generation','epoch':'epoch','handle':'handle','index':'index','counter':'counter',
+        'length':'length','raw':'raw','status':'status','control':'control','event':'event','buffer':'pd_offset'}
+    checks['same_first_rx']=bool(layout['complete'] and len(rx)==1 and
+        all(o[k]==rx[0][v] for k,v in keys.items()) and rx[0]['offset']==m['offset'])
+    if complete:
+        pd=captures[0];sed=captures[1];word=lambda p,i:int.from_bytes(p[i:i+2],'little')
+        checks['same_descriptor']=(word(pd,2)==o['status']==t['status_before']==t['status_after'] and
+            o['status']&0x8000!=0 and o['status']&0x3b3f==0 and word(pd,4)==o['control'] and
+            word(pd,26)>>5==o['raw'] and pd[34]==o['buffer'])
+        checks['redaction']=sed[38:62]==bytes(24)
+    return dict(result,evidence_complete=bool(complete),observation_pass=bool(complete and all(checks.values())),
+        checks=checks,scope_record=scope,owner=o,memory=m,timing=t,
+        captures={str(k):v.hex() for k,v in captures.items()},layout_complete=layout['complete'])
+
+
+def native_rx_envelope_campaign(path):
+    import json
+    from pathlib import Path
+    from secure_pcm_evidence import campaign_boot_epoch
+    from pcm_profile import campaign_profile
+    path=Path(path);manifest=json.loads((path/'campaign.json').read_text());expected=manifest['expected_boards']
+    campaign_profile(expected);boards={}
+    for serial,e in expected.items():
+        if e.get('pcm_rx_envelope_version')!=1:raise ValueError('explicit paired RX envelope capture required')
+        data,selection=campaign_boot_epoch(path/(serial+'.uart.bin'),path/'campaign.json',e['node']-1)
+        boards[serial]=dict(selection=selection,observation=native_rx_envelope_observation(data,e['node'],1))
+    tx=native_tx_envelope_pair(path)
+    return dict(scope='paired raw Controller boundaries; existing PCM correlation reported separately, not a standard SDU/air proof',
+        boards=boards,tx_pair=tx,observation_pass=bool(tx['observation_pass'] and
+            all(x['observation']['observation_pass'] and not x['selection']['has_failure_or_exception'] for x in boards.values())),
+        header_owner_proven=False,standard_sdu_identity_proven=False,full_acceptance=False)
+
+
+def linked_rx_envelope(assembly,build):
+    """Selected actual capture/free/report edges; not all DMA/IRQ paths."""
+    from kernel_context_evidence import image_layout,selected_functions,_sites
+    from wake_budget_evidence import _reachable
+    layout=image_layout(build)
+    names=('receive_descriptor','release_rx_descriptor','ws63_pcm_rx_envelope_capture',
+        'ws63_pcm_layout_report','rx_envelope_report')
+    fs=selected_functions(layout,assembly,names);code=fs['receive_descriptor']['instructions']
+    capture=_sites(code,'ws63_pcm_rx_envelope_capture');payload=_sites(code,'ws63_pcm_layout_capture')
+    frees=_sites(code,'release_rx_descriptor');entry=code[0][0];outlined=[]
+    # GCC may share exactly `mv a0,sN; j release_rx_descriptor` inside this
+    # FUNC. Calls into it execute the free even when its address is BEFORE
+    # the capture. Resolve only this two-instruction thunk, not arbitrary
+    # local calls or data, and use caller CFG reachability, not address order.
+    for i,(at,op,arg) in enumerate(code):
+        if at not in frees or i==0 or op not in ('j','j16'):continue
+        start,previous,operand=code[i-1]
+        if previous!='mv' or not re.fullmatch(r'a0,s(?:[0-9]|1[01])',operand):continue
+        for call,operation,arguments in code:
+            if operation in ('jal','jal16') and re.fullmatch(r'(?:ra,)?'+format(start,'x')+r' <receive_descriptor\+0x[0-9a-f]+>',arguments):
+                outlined.append(dict(call=call,start=start,tail=at))
+    actual_frees=frees+[x['call'] for x in outlined]
+    checks=dict(one_owned_capture=len(capture)==1,one_existing_payload_capture=len(payload)==1,
+        same_checked_payload_before_capture=False,capture_can_reach_free=False,
+        actual_free=bool(_sites(fs['release_rx_descriptor']['instructions'],'em_free_gle_rx_desc')),
+        retired_report=bool(_sites(fs['ws63_pcm_layout_report']['instructions'],'rx_envelope_report')),
+        capture_has_no_direct_print_alloc_app=not any(re.search(r'<[^>]*(?:printk|printf|alloc|fsm_|audio_(?:backend|submit|poll))[^>]*>',arg)
+            for _,op,arg in fs['ws63_pcm_rx_envelope_capture']['instructions'] if op in ('jal','jal16','call','tail','j','j16')))
+    if len(capture)==len(payload)==1:
+        checks['same_checked_payload_before_capture']=payload[0]<capture[0] and not _reachable(code,entry,capture[0],{payload[0]})
+        checks['capture_can_reach_free']=any(_reachable(code,capture[0],f,set()) for f in actual_frees)
+    if not all(checks.values()):raise ValueError('RX envelope selected call witness failed: '+repr(checks))
+    return dict(version=1,checks=checks,functions=fs,release_thunks=outlined,elf_sha256=layout['elf_sha256'],
+        scope='Exact selected FUNC/call sites only; not all CFG/DMA writers, key read proof, IRQ cost or standard header ownership',full_acceptance=False)
+
+
 def linked_tx_envelope(assembly,build):
     """ELF-sized sites plus a bounded native-return barrier, not full CFG proof."""
     from kernel_context_evidence import image_layout,selected_functions,_sites
@@ -1125,9 +1245,11 @@ if __name__=='__main__':
     import argparse,json
     from pathlib import Path
     parser=argparse.ArgumentParser(description='Read-only native TX envelope correlation; never full PCM acceptance')
-    parser.add_argument('--tx-envelope',type=Path,required=True,help='completed single-stream campaign directory')
+    group=parser.add_mutually_exclusive_group(required=True)
+    group.add_argument('--tx-envelope',type=Path,help='completed single-stream campaign directory')
+    group.add_argument('--rx-envelope',type=Path,help='completed paired TX/RX envelope diagnostic directory')
     args=parser.parse_args()
-    try:report=native_tx_envelope_pair(args.tx_envelope)
+    try:report=native_rx_envelope_campaign(args.rx_envelope) if args.rx_envelope else native_tx_envelope_pair(args.tx_envelope)
     except (OSError,ValueError,KeyError,TypeError,IndexError) as error:
         report=dict(error=str(error),observation_pass=False,full_acceptance=False)
     print(json.dumps(report,indent=2))

@@ -970,6 +970,7 @@ def main():
     p.add_argument('--pcm-gpio-trace',action='store_true',help='explicit single3s baseline: sparse task GPIO08 generation/consume markers and fixed identity ledger')
     p.add_argument('--pcm-layout-capture',action='store_true',help='secure test only: one bounded raw TX/RX PCM buffer sample per boot, emitted after retirement')
     p.add_argument('--pcm-tx-envelope',action='store_true',help='secure <=640B layout test: bounded first-TX owned block/PD and post-original-START SED; no header injection')
+    p.add_argument('--pcm-rx-envelope',action='store_true',help='paired envelope diagnostic: first checked RXPD and redacted SED before free, reusing the existing RX PCM capture')
     p.add_argument('--pcm-tx-align4',action='store_true',help='secure layout experiment: align owned TX storage forward to4 bytes, restore allocator metadata after retirement')
     p.add_argument('--pcm-tx-unaligned-probe',action='store_true',help='isolated secure envelope counterexample ONLY: bypass default owned align4; not a supported PCM storage policy')
     p.add_argument('--pcm-tx-checked-copy',action='store_true',help='isolated secure aligned1440B candidate: native checked EM copy, unchanged IRQ ownership/deadlines')
@@ -1052,6 +1053,7 @@ def main():
         p.error('--pcm-tx-unaligned-probe requires fresh secure baseline envelope capture and excludes the legacy align flag/high session')
     if a.pcm_tx_envelope and (not a.pcm_layout_capture or not a.pcm_session or a.pcm_1440_session):
         p.error('--pcm-tx-envelope requires secure <=640B PCM layout session;1440B capture is not implemented')
+    if a.pcm_rx_envelope and not a.pcm_tx_envelope:p.error('--pcm-rx-envelope requires --pcm-tx-envelope')
     if a.pcm_tx_checked_copy and not (a.pcm_session and a.pcm_secure and a.pcm_tx_align4 and a.pcm_1440_session):
         p.error('--pcm-tx-checked-copy requires explicit secure aligned1440B PCM session')
     if a.pcm_service_timing and (not a.pcm_tx_checked_copy or a.pcm_1440_event_margin!='first1' or
@@ -1220,6 +1222,7 @@ def main():
     env['WS63_AUDIO_PCM_GPIO_TRACE']=str(int(a.pcm_gpio_trace))
     env['WS63_AUDIO_PCM_LAYOUT_CAPTURE']=str(int(a.pcm_layout_capture))
     env['WS63_AUDIO_PCM_TX_ENVELOPE']=str(int(a.pcm_tx_envelope))
+    env['WS63_AUDIO_PCM_RX_ENVELOPE']=str(int(a.pcm_rx_envelope))
     env['WS63_AUDIO_PCM_TX_ALIGN4']=str(int(a.pcm_tx_align4))
     env['WS63_AUDIO_PCM_TX_UNALIGNED_PROBE']=str(int(a.pcm_tx_unaligned_probe))
     env['WS63_AUDIO_PCM_TX_CHECKED_COPY']=str(int(a.pcm_tx_checked_copy))
@@ -1393,6 +1396,8 @@ def main():
         raise RuntimeError('linked PCM layout capture policy mismatch')
     if (b'TX_ENVELOPE_SCOPE version=1' in raw.read_bytes())!=a.pcm_tx_envelope:
         raise RuntimeError('linked PCM TX envelope capture policy mismatch')
+    if (b'RX_ENVELOPE_SCOPE version=1' in raw.read_bytes())!=a.pcm_rx_envelope:
+        raise RuntimeError('linked PCM RX envelope capture policy mismatch')
     rx_status_image=rx_status_image_contract(raw.read_bytes(),pcm_session=a.pcm_session,service_channel=a.service_channel)
     if (b'HOST_HISTORY version=1 points=' in raw.read_bytes())!=a.pcm_host_history:
         raise RuntimeError('linked Host history declaration mismatch')
@@ -1734,6 +1739,9 @@ def main():
         if a.pcm_tx_envelope:
             from pcm_session_evidence import linked_tx_envelope
             (out/'tx-envelope-link-audit.json').write_text(json.dumps(linked_tx_envelope(disassembly,out),indent=2)+'\n')
+        if a.pcm_rx_envelope:
+            from pcm_session_evidence import linked_rx_envelope
+            (out/'rx-envelope-link-audit.json').write_text(json.dumps(linked_rx_envelope(disassembly,out),indent=2)+'\n')
         from relay_budget_evidence import linked_rx_notification
         from service_timing_evidence import linked_receive_admission
         (out/'receive-admission-link-audit.json').write_text(json.dumps(linked_receive_admission(disassembly,out,a.pcm_due_priority,revision=2,cold_control=a.pcm_cold_control),indent=2)+'\n')
@@ -1966,6 +1974,7 @@ def main():
         'pcm_pool_capacity_bytes':1440 if a.pcm_1440_pool else 640,
         'pcm_layout_capture_experiment':a.pcm_layout_capture,
         'pcm_tx_envelope_version':int(a.pcm_tx_envelope),
+        'pcm_rx_envelope_version':int(a.pcm_rx_envelope),
         'pcm_gpio_trace_experiment':a.pcm_gpio_trace,
         'pcm_tx_align4_experiment':a.pcm_tx_align4,
         'pcm_tx_storage_version':int(a.pcm_session),

@@ -128,6 +128,85 @@ static void envelope_report(void)
 }
 #endif
 
+#ifdef WS63_AUDIO_PCM_RX_ENVELOPE
+static struct {
+    ws63_pcm_rx_envelope_meta meta;
+    uint64_t begin_us,end_us;
+    uint16_t status_before,status_after;
+    uint8_t used,valid,reason,pd[72],sed[196];
+} rx_envelope;
+static uint16_t rx_word(const volatile uint8_t *p)
+{ return (uint16_t)(p[0]|((uint16_t)p[1]<<8)); }
+static int rx_disjoint(uint32_t a,uint32_t an,uint32_t b,uint32_t bn)
+{ return a>=b+bn || b>=a+an; }
+int ws63_pcm_rx_envelope_wanted(void) { return !sealed && !rx_envelope.used; }
+void ws63_pcm_rx_envelope_capture(const ws63_pcm_rx_envelope_meta *m,const volatile uint8_t *em)
+{
+    if(!ws63_pcm_rx_envelope_wanted())return;
+    rx_envelope.used=1;rx_envelope.begin_us=uapi_tcxo_get_us();
+    const sample *s=&samples[WS63_LAYOUT_RX];
+    if(!m || !em || !s->captured || !m->em_size || m->em_size>65536u ||
+       !m->buffer_size || m->pd>m->em_size || m->em_size-m->pd<72u ||
+       m->sed>m->em_size || m->em_size-m->sed<196u ||
+       m->layout.buffer_offset>m->em_size || m->em_size-m->layout.buffer_offset<m->buffer_size ||
+       !m->layout.length || m->layout.length>640u || m->layout.length>m->buffer_size ||
+       m->role>1u || m->metadata_valid>1u ||
+       !rx_disjoint(m->pd,72,m->sed,196) ||
+       !rx_disjoint(m->pd,72,m->layout.buffer_offset,m->buffer_size) ||
+       !rx_disjoint(m->sed,196,m->layout.buffer_offset,m->buffer_size)) {
+        rx_envelope.reason=1;return;
+    }
+    /* Reuse the already owned full payload sample, never a second PCM pool.
+     * Compare named fields, not padding, and never replace a missing first
+     * record with a later successful packet. */
+    const ws63_pcm_layout_meta *a=&s->meta,*b=&m->layout;
+    if(a->generation!=b->generation || a->epoch!=b->epoch || a->handle!=b->handle ||
+       a->index!=b->index || a->buffer_offset!=b->buffer_offset || a->pd_buffer_offset!=b->pd_buffer_offset ||
+       a->raw_length!=b->raw_length || a->length!=b->length || a->status!=b->status ||
+       a->control!=b->control || a->event!=b->event || a->counter!=b->counter) {
+        rx_envelope.reason=2;return;
+    }
+    rx_envelope.meta=*m;rx_envelope.status_before=rx_word(em+m->pd+2u);
+    if(rx_envelope.status_before!=b->status || em[m->pd+34u]!=b->pd_buffer_offset ||
+       rx_word(em+m->pd+4u)!=b->control || (rx_word(em+m->pd+26u)>>5)!=b->raw_length) {
+        rx_envelope.reason=3;return;
+    }
+    bytes(rx_envelope.pd,em+m->pd,72);
+    /* Same pinned key/IV hole as TX: do not read SED[38,62). */
+    for(unsigned i=0;i<196u;i++)rx_envelope.sed[i]=i>=38u && i<62u?0:em[m->sed+i];
+    rx_envelope.status_after=rx_word(em+m->pd+2u);
+    rx_envelope.end_us=uapi_tcxo_get_us();
+    if(rx_envelope.status_after!=rx_envelope.status_before)rx_envelope.reason=4;
+    else if(!rx_envelope.begin_us || rx_envelope.end_us<rx_envelope.begin_us)rx_envelope.reason=5;
+    else rx_envelope.valid=1;
+}
+static void rx_envelope_data(unsigned kind,const uint8_t *p,unsigned n)
+{
+    for(unsigned i=0;i<n;i+=32u) {
+        unsigned end=i+32u;if(end>n)end=n;
+        osal_printk("[AUDIOPCM] RX_ENVELOPE_DATA kind=%u offset=%u hex=",kind,i);
+        for(unsigned j=i;j<end;j++)osal_printk("%02x",p[j]);
+        osal_printk(" irq=0\r\n");
+    }
+}
+static __attribute__((noinline)) void rx_envelope_report(void)
+{
+    osal_printk("[AUDIOPCM] RX_ENVELOPE_SCOPE version=1 capacity=1 first_rx=1 used=%u valid=%u reason=%u overflow=0 prefix=0 sed_redact_begin=38 sed_redact_end=62 irq=0\r\n",
+        rx_envelope.used,rx_envelope.valid,rx_envelope.reason);
+    if(!rx_envelope.valid)return;
+    const ws63_pcm_rx_envelope_meta *m=&rx_envelope.meta;const ws63_pcm_layout_meta *p=&m->layout;
+    osal_printk("[AUDIOPCM] RX_ENVELOPE_OWNER generation=%u epoch=%u handle=%u index=%u buffer=%u counter=%llu length=%u raw=%u status=%u control=%u event=%u sed_group=%u role=%u metadata_valid=%u env264=%u env265=%u irq=0\r\n",
+        p->generation,p->epoch,p->handle,p->index,p->pd_buffer_offset,(unsigned long long)p->counter,p->length,p->raw_length,
+        p->status,p->control,p->event,m->sed_group,m->role,m->metadata_valid,m->env264,m->env265);
+    osal_printk("[AUDIOPCM] RX_ENVELOPE_MEMORY em_size=%u pd=%u sed=%u offset=%u buffer_size=%u irq=0\r\n",
+        m->em_size,m->pd,m->sed,p->buffer_offset,m->buffer_size);
+    osal_printk("[AUDIOPCM] RX_ENVELOPE_TIME begin=%llu end=%llu status_before=%u status_after=%u irq=0\r\n",
+        (unsigned long long)rx_envelope.begin_us,(unsigned long long)rx_envelope.end_us,
+        rx_envelope.status_before,rx_envelope.status_after);
+    rx_envelope_data(0,rx_envelope.pd,72);rx_envelope_data(1,rx_envelope.sed,196);
+}
+#endif
+
 void ws63_pcm_layout_capture(unsigned kind,const ws63_pcm_layout_meta *m,
     const volatile uint8_t *p,size_t available)
 {
@@ -153,6 +232,9 @@ void ws63_pcm_layout_report(void)
     sealed=1;osal_irq_restore(k);
 #ifdef WS63_AUDIO_PCM_TX_ENVELOPE
     envelope_report();
+#endif
+#ifdef WS63_AUDIO_PCM_RX_ENVELOPE
+    rx_envelope_report();
 #endif
 #ifdef WS63_AUDIO_PCM_WRONG_KEY_ROLE
     osal_printk("[AUDIOPCM] PCM_KEY_FAULT_SCOPE target_role=%u installs=%u child_only=1 experiment=1 irq=0\r\n",

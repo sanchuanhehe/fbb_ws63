@@ -700,6 +700,17 @@ static void receive_descriptor(binding *b, uint8_t index, uint16_t requested, in
         size_t available=g_em_size-data_offset;
         if(available>g_em_comm_rx_buff_size)available=g_em_comm_rx_buff_size;
         ws63_pcm_layout_capture(WS63_LAYOUT_RX,&m,data,available);
+#ifdef WS63_AUDIO_PCM_RX_ENVELOPE
+        /* Snapshot the SAME checked first PCM copy while its owned RXPD is
+         * still valid. No guessed header bytes, pointer chasing or RX skip. */
+        if(ws63_pcm_rx_envelope_wanted()) {
+            ws63_pcm_rx_envelope_meta envelope_meta={.layout=m,.em_size=g_em_size,
+                .pd=offset,.sed=sed_offset,.buffer_size=g_em_comm_rx_buff_size,
+                .sed_group=record->group_counter,.role=env[42],.metadata_valid=record->metadata_valid,
+                .env264=env[264],.env265=env[265]};
+            ws63_pcm_rx_envelope_capture(&envelope_meta,(const volatile uint8_t *)EM_BASE);
+        }
+#endif
 #endif
 #if defined(WS63_AUDIO_PCM_RX_ADMISSION_TRACE) || defined(WS63_AUDIO_PCM_ZERO_TRACE)
         record->dequeued_us=0;

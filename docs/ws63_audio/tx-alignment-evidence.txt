@@ -837,3 +837,86 @@ python3 tools/ws63_audio/business_review_evidence.py COMPLETED_CAPTURE --map /tm
 独立Host迟到/补零归因/安全恢复/发现历史/高stereo5ms低时延/完整SLE/长测。当前
 SINGLE_SDU拒绝未知多片映射是实际能力边界，不意味着目标分片/高格式已经完成。
 完整goal保持ACTIVE，未以本里程碑替代原M0～M5或16b2范围/验收。
+
+2026-11-16 标准同步封装接入：当前实际责任边界与首RX证据
+------------------------------------------------------
+承接a4906c7f，未改align4/EM源重叠/原地址恢复/安全退休、PCM长度、r1、2ms、
+缓存、credit、时隙或原FAIL。E310 RX2经用户确认仍接23121309，不能据其厂测RF
+推断本音频23121301/305的空口封装。当前goal仍ACTIVE，以下不是完整数据面完成。
+
+实际单片周期路径（当前支持：父ACB关联的linked IOB、BN=1/FT=1、组内一个SDU）：
+  应用纯320B PCM → public固定池 → Host周期窗口/credit → native owned EM
+       block+2为分配器原地址；对齐至4字节，容量为block尾−实际offset
+  → 原厂IOB四构造器 → TXPD4直接节点EM字节offset、PD24低11位L+MIC
+  → SED/native scheduler → 编码/安全/空口【自动封装生成者尚未闭合】
+  → RXPD72及RX block → bounded ISR复制 → owned RX队列/Host任务
+  → receive_identity → periodic完整单SDU → 正式任务回调 → 绝对数字播放轴。
+
+这里的软件入口是纯业务SDU，不是已有同步头的帧；实际C+四原厂构造器执行未见
+CPU向EM写同步头。env264=env265=0限制仍有效，不能将其命名为已证周期开关。
+原始wire及accepted周期服务模型选择周期交付，但硬件实际封装模式仍需读回解释。
+PD data-ID低5位与native base用于推导PDU/组身份；receive_identity尚未取得标准
+SDU字段，因此当前正式交付虽不靠日志驱动，也不等于已闭合标准SDU身份。
+模型SINGLE_SDU和当前组内SDU0不能替代标准重组/多SDU接入。未知模式/多片映射
+继续拒绝，能力不扩大。不能把软件未填头直接判为漏头，也不能宣布硬件自动生成。
+
+地址/长度账：CPU EM基址+字节offset；当前WS63 PD地址字段直接用offset，与参考
+芯片PD右移2不同。TXPD长度L+MIC，存储容量不含假定PHY头；完整PHY模型仍L+7+MIC，
+再由既有编码/CRC/反馈/间隔预算计算，+7不是实测内存头。320B PCM仍320业务字节，
+secure原生324，PHY模型331。尚未知的硬件新增/剥头不得记作已证标准airtime。
+RX evt_task_gle_get_rx_length读取RXPD26>>5，安全模式减4；ROM137f68的
+em_get_rx_buff_offset为base+index×stride，不自动+2。两个helper没有软件解析同步
+头/SDU编号；硬件此前是否处理仍需证据。禁止RX skip2或在P−2盲填。
+
+本机SLE V2.2.0 §7.3.3.3/.4（PDF325..329，打印319..323）：
+B0 bit0适配格式，bits2:1分段；N=(B0>>3)|((B1&0x3f)<<5)，B1高2位预留。
+N只计图中数据部分的有效信息，不把SDU编号/时间偏移、段长头、MIC或CRC算PCM。
+周期另有组内SDU编号；非周期适用首/整段另有24位us时间偏移。时间不在上述2B。
+linked格式另有PDU编号/事件组，类型索引仅在规定的控制/数据复用条件下携带。
+PDU/组内SDU不是全局音频序号：事件组8位回绕、编号作用域受组/会话约束。
+本地版本存在图表矛盾：PDU表5位但范围0..15；SDU表5位/0..31，图却画至bit5。
+已渲染核对，不能据图擅自启用第6位。本单SDU0不触及此边界，多SDU须先澄清。
+00 02按该2B字段仅能得N64，不是已证同步有效帧；帧格式位不同于PHY帧型。
+标准文件SHA 2c610f62f369d330064e0cf562056d78991351647c8e62350b3ff7f6d9e7ebf7。
+
+Hi3322/3372固定镜像及提取映射重新核对，manifest身份未变：3322 signed2f8226b9…、
+3372 headset79ff4ed4…；精确全SHA/范围/命令见envelope-radio-reference-20261116-r1
+及envelope-live-contract-20261116-r1/reference-recheck.json。3322的215da填头、
+217d8调用；3372的3ba78/3bc3a；两者按H回退、长度加H、PD地址右移2。H2/H5仍不
+直接映射本机周期/非周期。可借鉴唯一封装层、长度/地址一起转换，不能抄偏移枚举。
+ACB/IMB有P+fragment−2写异步头；WS63 IOB fill直接节点地址；厂测不同Controller/
+板号/生命周期，分别保留。这些差异不授权在本路径添加第二个封装层。
+
+本小里程碑新增默认OFF --pcm-rx-envelope（需原--pcm-tx-envelope）：在同一个首个
+已检查RX payload复制之后、free之前保存完整72B RXPD、196B SED脱敏副本，复用
+已有first-RX PCM样本，不读RX block之前字节、不新增PCM池/队列/任务。SED[38,62)
+密钥/IV甚至不读入记录。单boot容量1，不拿后包替换失败首包，缺证/旧身份/越界/
+长度状态变化均报告失败，绝不改变原收发结果。ISR/native只做有界复制和2次TCXO；
+资源退休后既有任务出口一次输出。不是原子DMA快照或零扰动测量。
+解析器--rx-envelope以typed paired version1、同boot、同first-RX、实际PD字段/
+长度/几何/脱敏/时钟和原TX同包内容关联检查，明确header_owner_proven=false和
+standard_sdu_identity_proven=false。未知PD位保留原始值，不能按猜测解析标准SDU。
+只记录首包，overflow=0不代表全帧覆盖。实际ELF验证payload→capture→free以及冷
+report；编译器内部2指令释放跳板按执行CFG识别，不按代码地址先后来判释放时序。
+
+实际验证分账：815/815(640池)、816/816(1440池) ASan+UBSan主机；1183工具通过。
+actual-c-unit.uart.txt来自真实C测试stdout，正式Python解析通过；EM/clock/allocator/
+free仍为夹具，不是ROM/MIC/DMA/RF。原75场景35PD构造执行记录本轮不重跑也不升级。
+SDK四个最终构建通过：defaultOFF secure320与MEDIA各node1、RXON secure320两node。
+OFF固件bin/sign与7d5历史对应镜像逐字节相同，production C/H与component.cmake一致；
+仅未使用的host CMake/测试边界案例在OFF快照后补充。ON r2全部406组件输入相同。
+首轮ON因审计器误把free地址先后当执行先后被拒，保留失败；修正审计/反例后新r2
+构建通过，未放宽媒体检查或删free。所有原失败/早期模型记录一并封存。
+
+当前SDK预算：ON组件SRAM输入113594B/可写113566B，OFF111409/111381；差2185B为
+整个layout+TX+RX诊断，不是RX单项。rx_envelope本体360B，原TX432B、samples1392B、
+sealed1B；其余差异来自其他诊断对象/编译布局，不能混作PCM池扩容。ON receive_descriptor
+208B、capture32B、cold report64B；OFF receive_descriptor80B。selected OPEN2864B不变。
+这不是ROM/IRQ/安全/故障完整峰值；硬件仍检查8KiB/7KiB工程门槛。
+
+软件胶囊rx-envelope-software-20261116-r1（源码提交见release-binding），包含标准/
+镜像复核、实际C解析、主机/工具、SDK/ELF/链接审计及预算。硬件预定只两轮secure
+320B/10ms角色交换，每轮3s源/45s观察；不追加挑成功样本，保留原control FAIL。
+最终目标仍为确认封装唯一责任、标准SDU拆头重组和planner真实字段闭环，不以
+本首RX观察完成声明替代协议实现。头生成未闭合时继续有针对性判别，其他独立
+迟到/补零/298差额/UNCONFIRMED/STOP/安全恢复/全geometry/AUTO/高目标及M0～M5不关闭。
