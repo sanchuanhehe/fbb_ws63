@@ -1890,3 +1890,13 @@ SDU线上身份核查，保留align4/EM/原生安全退休，不将UNKNOWN长期
 先提交软件，再固定secure320两角色各一次，同包TX/RX与正式回调/STOP/资源分账；
 E310仍接23121309，不算本音频RF。此观察不是标准封装完成；goal、原M0～M5、
 高48k24stereo5ms低时延及完整geometry/AUTO、安全恢复/SLE/长测继续ACTIVE。
+
+2026-11-16 dd5首RX证据两角色各一轮已结束：1176正式=消费、25补零、8拒绝、17raw
+RX错误分别保留；1201UNCONFIRMED安全退休、21尾帧全DRAIN、资源归零，原两总FAIL
+不回写。首TX/RX完整PD/脱敏SED同包关联成立，仍不是标准SDU身份或空口头证明。
+软件上游审计确认native HCI透传、原RX仅free、Host sync API走选定通用ACL；ROM
+外veneer按当次ELF解析，不能凭函数名委托封装。新增--framing-only及反例，1189
+工具通过，未重复主机/SDK/硬件。详tx-alignment-evidence.txt；132SHA硬件保留。
+头生成具体责任/标准SDU/真实分片仍未闭合，E310按用户选择暂不改接23121309。
+不盲填P−2/skip2，不把本轮观测当完整实现；下一接续软件责任核查与正式适配，
+高目标/完整geometry/AUTO、安全恢复/SLE/长测及原M0～M5继续ACTIVE。

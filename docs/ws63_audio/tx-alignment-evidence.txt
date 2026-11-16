@@ -920,3 +920,81 @@ sealed1B；其余差异来自其他诊断对象/编译布局，不能混作PCM�
 最终目标仍为确认封装唯一责任、标准SDU拆头重组和planner真实字段闭环，不以
 本首RX观察完成声明替代协议实现。头生成未闭合时继续有针对性判别，其他独立
 迟到/补零/298差额/UNCONFIRMED/STOP/安全恢复/全geometry/AUTO/高目标及M0～M5不关闭。
+
+2026-11-16 首RX封装边界实板与软件上游接续（固件dd5edbb9）
+----------------------------------------------------------
+预定两轮secure320B/10ms、G301/T305及G305/T301全部终态，无追加重试。每方向
+实际源首末完成跨度2.989633～3.049988s，45s仅观察窗。原两control总FAIL及每端
+七项旧False完整保留；不以新观测pass改写PCM质量、SDU标准性或安全完整性结论。
+
+G映射 本板    TX提交 正式回调=内容消费 补零 拒绝 raw RX错误 STOP尾帧排空
+301   301     300    296             3    0    2          6
+301   305     302    299             1    1    1          4
+305   305     300    288             14   0    7          7
+305   301     299    293             7    7    7          4
+合计1176正式有效回调=数字消费，bad/duplicate/ISR回调0。25补零、8公开拒绝与17
+raw RX错误尚无逐帧一一对应，不命名空口丢失；不能用计数相等推论因果。
+1201 TX全部安全退休并take，均UNCONFIRMED；credit/FREE2，公开池、借用、RX队列、
+TXPD及buffer正常清零。1184 RXPD offered=freed，1180 copied=retired、4 blocked；
+21尾帧全部DRAIN，无尾帧过期/取消。最大有限Host水位3620/8192，非完整栈上界。
+map/first-event/readback、STOP/RELEASE及原AUTH资源专项均通过；不证明全安全恢复。
+
+四端first-envelope都完整，首TX/RX与首正式回调的同包内容关联通过。实际EM32768，
+TX块B29412、stride1532、分配器原P29414、对齐业务起点29416、capacity1528；
+最终PD4为29416，PD24低11位324，业务仍320。RX块起点20192、size1532，RXPD26
+>>5=324，原helper扣MIC4得320，软件从该块起点复制完整PCM，无skip/改期望。
+完整RXPD72里未知位原样保留；control为0或256，native base/event/SED group的
+首记录分别15、15、14、17，不能据其相等声称取到了标准SDU字段。此证据缩小到
+“原生返回纯业务、没有软件拆头”，仍不能判定硅片是否自动封装/剥头。
+
+四端TX起点之前合法4B均48 00 0a 00，pre/post原厂START不变。不能挑其中的
+00 0a 00便判为N320/SDU0的真实同步头，也不能把48 00一律称作安全头；这是旧
+块内容/其他生产者尚未闭合的来源。当前构造器未写它们且PD指向对齐PCM；不以
+字节碰巧可解码证明帧起点，更不把P−3/P−2自动纳入发送长度。
+
+新增正式只读核查：audit_iob_abi.py --framing-only，复用原tx_buffer_contract，
+额外固定十个本机Host/Controller函数及ROM buffer helpers；可用--layout-elf
+绑定当次实际运行ELF中的allocator回调跳板。Controller017a…、Hostb7f381…及
+ROM22d92…原完整SHA已验证，精确命令/对象/重定位/指令保留在
+abi-sync-framing-input-20261116-r4；不是参考芯片地址套用或新QEMU执行。
+
+直接CPU证据：
+- 原prog_hci_data的HCI22长度进入aux4、HCI28节点进入aux24，flags另路复制，
+  继续使用原fill/prog；原填PD不改业务起点、不新增同步头。
+- evt_task_gle_get_rx_length只做PD26>>5及可选MIC−4，不解析SDU头；原厂
+  process_rx_content_isr仅free，本工程已有有界owned复制/任务回调补丁继续保留。
+- hci_iso_data_alloc是a0=a1后tail dts_malloc，绝不是空返回stub，也不负责填头。
+- gle_hci_sync_data_send排队event0xa4进入gle_hci_internal_data_send，选定分支
+  调用gle_hci_acl_data_send2tl/gle_qos_list_add。不能用sync函数名证明有完整ISO
+  分段/封装，也不能据这一分支断言SDK所有可能入口都不存在ISO。
+- 原hci_gle_rx_icb_data转发message+20到间接callback a5，没有拆头；间接消费者
+  仍属未展开边界，不能用该函数本身证明全Host解析。
+- ROM138308分配器调用14cxxx veneer；这些地址在旧4c000 dump之外，是本次ELF
+  的.rom_ram_cb_text回调。解析actual ELF可见free-list getter返回RAM a45d98，
+  IRQ函数正常写183918/18391c状态；ROM list_pop操作链表/节点元数据。未把它们
+  当业务头写入，也不扩张为任意指针alias/IRQ panic/硬件DMA完整证明。
+
+正式工具还保留首轮错误对象定位和r3零大小FUNC拒绝：三个跳板有零大小FUNC，
+原selected_functions正确拒绝猜其范围。现在仅对明确三地址、AX回调段和一条
+4B jump使用独立白名单，不把ff填充反汇编为函数/调用，也不推广到其他零大小符号。
+新反例覆盖长度/MIC/释放/转发目标/附加写入/漏段/错误ROM模式/veneer及段边界。
+最终1189工具测试通过；本次接续只改审计/文档，未新增固件或将先前815/816模型、
+四SDK结果冒充重跑。实际两板使用的406组件输入与dd5edbb9逐字节一致。
+
+软件6135条SHA索引6fefd8d832212a9095fdb457a313a405fa7a0bca196a9e2db1fefe0d2c3dead8；
+硬件132条SHA索引11140b8e294219a2171055a9157702464d015e2f56f97ec61ec7ace494c04a0e，
+见rx-envelope-{software,hardware}-20261116-r1。原始UART、selected单boot、完整PD/
+脱敏SED、固件/flash身份、脚本/独立分析及原FAIL均保留，头生成/SDU身份proof仍false。
+
+当前结论：已证明选定CPU原生路径与现有适配没有标准同步头/SDU编解码；尚未
+证明硅片是否代做，因此“空口漏头”还不能成立。正式链路能交付PCM，但标准SDU
+身份仍未真正接入，不能宣布完整标准适配或分片重组完成。不能以“输入buffer已有
+标准头”解释当前纯PCM实物，也不能再委托一个未经验证的sync API蒙混过去。
+下一实现入口应在现有Controller适配层单一负责，依明确的软/硬件分工同时更改
+head/SDU/分片、实际起点与MIC/长度，再接periodic/绝对sink及同一planner预算。
+当前未知只剩具体软/硬件责任接口及其标准字段读回，不是允许长期不做协议层。
+用户选择E310暂不改接，仍23121309；未执行音频RF，也未试写P−2或新增第二发送入口。
+下一继续现有软件/本机配置责任核查；RF具备条件后独立验证，不能把本轮内存样本
+或QEMU当空口标准性。历史298差额、UNKNOWN/迟到/补零、UNCONFIRMED、持续PCM、
+安全恢复、全geometry/AUTO、高stereo5ms低时延及所有未修订M0～M5保持未完成。
+当前板为G305/T301 dd5观测固件，已正常退休/RELEASE、无活动媒体实验。

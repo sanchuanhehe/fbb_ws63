@@ -6321,3 +6321,25 @@ is read. linked_rx_envelope audits selected actual ELF call edges, including
 only the exact two-instruction compiler-local release thunk; not a full DMA/
 IRQ proof. Tests execute actual capture C plus the existing ownership fixture;
 EM/clock/allocator/free are fixtures, not hardware. See tx-alignment-evidence.txt.
+
+Selected upstream framing responsibility audit
+---------------------------------------------
+ Python3 + local pinned RV32 binutils, Controller017a, Hostb7f381 and savedROM:
+ python3 tools/ws63_audio/audit_iob_abi.py NEW_NAME --framing-only \
+   --rom artifacts/ws63-rom/20261027-222151/ws63_23121301_rom_0x00100000_0x4c000.bin \
+   --layout-elf artifacts/ws63-audio/BUILD/ws63-audio.elf
+
+--layout-elf is optional and binds the three ROM-outside callback veneers to
+that actual ELF. Ten selected object sections plus relocation/call/store
+witnesses reuse the TX construction audit. Outputs a new artifacts/ws63-audio
+subdir with inputs/commands/objects/sections/ROM slices/linked callbacks and
+result.json. No devices, USB, network, flash, reset, QEMU or input mutation.
+A real ISO allocator is not a null stub; a sync-named API is not necessarily
+an ISO codec. Selected Host ACL callees/indirect RX callbacks and silicon
+framing remain explicit unknowns. Only three fixed zero-sized FUNC veneers
+are resolved as one 4-byte jump in the actual AX callback section; ff padding
+is not code and other zero-sized symbols are not guessed. ROM allocator calls
+beyond the shorter retained dump are NEVER disassembled from empty bytes.
+Header ownership/standard SDU/RF/full_acceptance remain false even when all
+selected witnesses match. See tx-alignment-evidence.txt for actual two-board
+observations and the outstanding standard-data-plane boundary.

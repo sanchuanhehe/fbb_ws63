@@ -582,6 +582,177 @@ def iob_tx_buffer_contract(fill, program, allocate, publish):
         scope='Pinned software construction only; no standard header insertion, RF decode, or MIC/CRC hardware proof')
 
 
+
+FRAMING_SECTIONS = {
+    'fill': (False, 'evt_task_gle_iob.c.obj', 'evt_task_gle_iob_fill_txpd'),
+    'program': (False, 'evt_task_gle_iob.c.obj', 'evt_task_gle_iob_prog_hci_data'),
+    'allocate': (False, 'evt_task_gle_iob.c.obj', 'evt_task_gle_iob_tx_node_alloc'),
+    'publish': (False, 'evt_task_gle_iob.c.obj', 'evt_task_gle_iob_prog_tx_node'),
+    'rx_content': (False, 'evt_task_gle_iob.c.obj', 'evt_task_gle_iob_process_rx_content_isr'),
+    'rx_length': (False, 'evt_task_gle_comm.c.obj', 'evt_task_gle_get_rx_length'),
+    'iso_alloc': (False, 'hci_bt.c.obj', 'hci_iso_data_alloc'),
+    'rx_forward': (False, 'pub_if.c.obj', 'hci_gle_rx_icb_data'),
+    'host_sync': (True, 'gle_hci_ui.c.obj', 'gle_hci_sync_data_send'),
+    'host_data': (True, 'gle_hci_data.c.obj', 'gle_hci_internal_data_send'),
+}
+
+
+def framing_cpu_contract(parts):
+    """Selected software boundaries, never a silicon framing conclusion.
+
+    In particular iso_alloc is a real allocator, not a null stub. The Host
+    sync name delegates to the generic ACL path; names do not prove ISO.
+    """
+    from stack_audit import instructions
+    if set(parts) != set(FRAMING_SECTIONS):
+        raise ValueError('complete framing section set required')
+    base = iob_tx_buffer_contract(*(parts[k] for k in ('fill','program','allocate','publish')))
+    def at(key, address, operation, operands):
+        return (address,operation,operands) in instructions(parts[key])
+    def calls(key):
+        return re.findall(r'R_RISCV_CALL\s+(\S+)', parts[key])
+    def stores(key):
+        return [(a,op,arg) for a,op,arg in instructions(parts[key]) if op in ('sb','sh','sw')]
+    checks = dict(
+        original_rx_content_only_releases_descriptor=(
+            instructions(parts['rx_content']) == [(0,'andi','a0,a1,255'),(4,'auipc','t1,0x0'),(8,'jr','t1')]
+            and calls('rx_content') == ['em_free_gle_rx_desc']),
+        rx_length_is_pd26_shift5_then_optional_mic4=(
+            at('rx_length',0x14,'lhu','s0,26(a1)') and at('rx_length',0x16,'srli','s0,s0,0x5')
+            and at('rx_length',0x26,'addi','s0,s0,-4') and not stores('rx_length')
+            and calls('rx_length') == ['encrypt_is_rx_mic_en']),
+        iso_allocator_delegates_length_to_malloc=(
+            instructions(parts['iso_alloc']) == [(0,'mv','a0,a1'),(2,'auipc','t1,0x0'),(6,'jr','t1')]
+            and calls('iso_alloc') == ['dts_malloc']),
+        host_sync_is_queued_a4_generic_data=(
+            at('host_sync',0xa,'li','a4,164') and not stores('host_sync')
+            and calls('host_sync') == ['fsm_event_func_internal']
+            and 'R_RISCV_48_LLUI\tgle_hci_internal_data_send' in parts['host_sync']),
+        selected_host_data_uses_acl_and_qos=(
+            at('host_data',0x46,'li','a3,0')
+            and calls('host_data') == ['btos_free','btos_free','gle_device_link_get_by_handle',
+                'gle_hci_acl_data_send2tl','gle_qos_list_add'] and not stores('host_data')),
+        original_rx_forward_is_callback_not_header_parser=(
+            at('rx_forward',0xa,'lw','a1,4(a0)') and at('rx_forward',0xc,'addi','a2,a0,20')
+            and at('rx_forward',0x10,'li','a0,164') and at('rx_forward',0x14,'jr','a5')
+            and not stores('rx_forward') and calls('rx_forward') == []))
+    if not all(checks.values()):
+        raise ValueError('framing software boundary witness changed: '+repr(checks))
+    return dict(version=1,checks=checks,tx=base,
+        scope='selected pinned CPU functions only; omitted callees and indirect callbacks remain explicit',
+        unresolved=['Host ACL callee is not recursively certified as an ISO implementation',
+            'RX callback a5 consumer/lifetime', 'SED/Controller hardware header insertion or stripping',
+            'standard SDU ordinal location in actual RX boundary'],
+        header_owner_proven=False,standard_sdu_identity_proven=False,full_acceptance=False)
+
+
+
+
+def framing_callback_veneers(symbol_text, sect, assembly):
+    """Only three fixed 4-byte linker veneers with zero-sized FUNC symbols.
+
+    Never extend zero-sized functions to the next symbol or include ff fill.
+    The ROM callback linker contract gives exactly one 32-bit jump here.
+    """
+    result={}
+    for name,address in (('__wrap_hw_em_get_gle_tx_buff_free_list',0x14cce0),
+                         ('__wrap_dts_disable_int',0x14caf0),('__wrap_dts_enable_int',0x14caf8)):
+        rows=[p for line in symbol_text.splitlines() if len(p:=line.split())>=8 and p[7]==name]
+        if len(rows)!=1:raise ValueError('one callback veneer symbol required: '+name)
+        p=rows[0];ss=[v for v in sect if v['index']==p[6] and v['name']=='.rom_ram_cb_text' and 'AX' in v['flags']]
+        if (p[3]!='FUNC' or int(p[2])!=0 or int(p[1],16)!=address or len(ss)!=1 or
+            not ss[0]['address']<=address<=ss[0]['address']+ss[0]['size']-4):
+            raise ValueError('fixed zero-sized callback veneer contract changed: '+name)
+        matches=re.findall(r'^\s*'+format(address,'x')+r':\s+([0-9a-f]{8})\s+(j16|j)\s+([^\n]+)$',assembly,re.M)
+        if len(matches)!=1:raise ValueError('one32bit callback jump required: '+name)
+        _,op,arg=matches[0]
+        result[name]=dict(address=address,size=4,declared_size=0,scope='fixed linker veneer, not inferred FUNC extent',
+            instructions=[(address,op,arg.split(' #')[0].strip())])
+    return result
+
+
+def framing_allocator_contract(fs):
+    """Resolve only this ELF's normal allocation callback boundary.
+
+    IRQ panic branches and all other writers are outside this witness.
+    Firmware veneers at14cxxx must not be read from the shorter ROM dump.
+    """
+    names=('hw_em_get_gle_tx_buff_free_list','dts_disable_int','dts_enable_int')
+    checks={}
+    for n in names:
+        wrap='__wrap_'+n;code=fs[wrap]['instructions']
+        checks[wrap]=(len(code)==1 and code[0][1] in ('j','j16') and
+            code[0][2]==format(fs[n]['address'],'x')+' <'+n+'>')
+    getter=fs[names[0]]['instructions'];checks['free_list_is_selected_ram_metadata']=(
+        [(op,arg) for _,op,arg in getter]==[('l.li','a0,0xa45d4c'),('addi','a0,a0,76'),('ret','')])
+    for n in names[1:]:
+        code=fs[n]['instructions']
+        writes=[(op,arg) for _,op,arg in code if op in ('sb','sh','sw')]
+        checks[n+'_writes_only_selected_irq_state']=(writes==
+            ([('sw','a5,0(a4)'),('sh','a5,0(a3)')] if n=='dts_disable_int' else [('sh','a5,0(a4)')]) and
+            any(op=='l.li' and arg.endswith(',0x18391c') for _,op,arg in code) and
+            any(op=='l.li' and arg.endswith(',0x183918') for _,op,arg in code))
+    if not all(checks.values()):raise ValueError('linked allocator callback witness changed: '+repr(checks))
+    return dict(checks=checks,metadata_list=0xa45d4c+76,
+        scope='selected actual ELF callback and normal metadata/IRQ writes only; not all runtime pointer aliases or panic paths',
+        header_owner_proven=False,full_acceptance=False)
+
+
+def framing_cpu_reference(args, out):
+    rom = args.rom.read_bytes()
+    rom_pin = '22d92fbba1a7a7333a6fc4a8e1f38b791c06ec3b495e5dc8734bfb44575f39db'
+    if len(rom) != 0x4c000 or hashlib.sha256(rom).hexdigest() != rom_pin:
+        raise ValueError('ROM identity changed; no framing output created')
+    if hashlib.sha256(HOST_LIB.read_bytes()).hexdigest() != HOST_PIN:
+        raise ValueError('Host identity changed; no framing output created')
+    out.mkdir(exist_ok=False);commands=[];objects={};parts={}
+    def run(tool,*argv):
+        cmd=[str(TOOL/('riscv32-linux-musl-'+tool)),*map(str,argv)];commands.append(cmd)
+        return subprocess.check_output(cmd)
+    for key,(host,name,fn) in FRAMING_SECTIONS.items():
+        identity=(host,name)
+        if identity not in objects:
+            obj=out/(('host-' if host else 'controller-')+name)
+            obj.write_bytes(run('ar','p',HOST_LIB if host else LIB,name));objects[identity]=obj
+            (out/(obj.name+'.symbols')).write_bytes(run('nm','-S',obj))
+        parts[key]=run('objdump','-dr','--section=.text.'+fn,objects[identity]).decode()
+        (out/(fn+'.asm')).write_text(parts[key])
+    proof=framing_cpu_contract(parts)
+    # Retain ROM evidence; these are not silently promoted to checked silicon
+    # or transitive allocator/list/IRQ proofs.
+    for name,lo,hi in [('rx_buffer_offset',0x137f68,0x137f84),
+                       ('tx_buffer_allocate',0x138308,0x138320)]:
+        (out/(name+'.rom.asm')).write_bytes(run('objdump','-D','-b','binary','-m','riscv:rv32',
+            '--adjust-vma=0x100000',f'--start-address={lo}',f'--stop-address={hi}',args.rom))
+    (out/'audit_iob_abi.py').write_bytes(Path(__file__).read_bytes())
+    linked=None
+    if args.layout_elf:
+        from kernel_context_evidence import image_layout,selected_functions
+        if args.layout_elf.name!='ws63-audio.elf':raise ValueError('actual ws63-audio.elf required')
+        layout=image_layout(args.layout_elf.parent)
+        assembly=run('objdump','-d',args.layout_elf).decode()
+        names=('__wrap_hw_em_get_gle_tx_buff_free_list','hw_em_get_gle_tx_buff_free_list',
+            '__wrap_dts_disable_int','dts_disable_int','__wrap_dts_enable_int','dts_enable_int')
+        fs=selected_functions(layout,assembly,[n for n in names if not n.startswith('__wrap_')])
+        fs.update(framing_callback_veneers(run('readelf','-sW',args.layout_elf).decode(),layout['sections'],assembly))
+        linked=framing_allocator_contract(fs)
+        linked['elf_sha256']=layout['elf_sha256'];linked['functions']=fs
+        (out/'allocator-linked.json').write_text(json.dumps(linked,indent=2)+'\n')
+        for fn in names:
+            (out/(fn+'.elf.asm')).write_bytes(run('objdump','-d','--disassemble='+fn,args.layout_elf))
+        # The callback veneers lie OUTSIDE the saved 0x4c000 ROM. Bind them
+        # to this actual ELF, never disassemble empty space as instructions.
+    result=dict(scope='software framing boundary audit; no device/QEMU/RF or formal PCM acceptance',
+        repository=repository_state(),commands=commands,proof=proof,linked_allocator=linked,
+        inputs={str(p.resolve()):hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in (LIB,HOST_LIB,args.rom,TOOL/'riscv32-linux-musl-objdump',*((args.layout_elf,) if args.layout_elf else ()))},
+        outputs={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in out.iterdir() if p.is_file()},
+        full_acceptance=False)
+    (out/'result.json').write_text(json.dumps(result,indent=2)+'\n')
+    print(json.dumps(dict(facts_match_pinned_baseline=True,header_owner_proven=False,
+        standard_sdu_identity_proven=False,result=str(out/'result.json')),indent=2))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('name', help='new artifacts/ws63-audio subdirectory')
@@ -596,9 +767,12 @@ def main():
     parser.add_argument('--schedule-future-only',action='store_true',help='actual scheduler future tuple producer/readback/early consumer; requires --rom/--layout-elf, no device access')
     parser.add_argument('--open-map-only',action='store_true',help='pinned map deferral and native saved-message ROM helpers; requires --rom, no device access')
     parser.add_argument('--initial-map-only',action='store_true',help='pinned no-op classifier and accepted-connection constructor witnesses; requires --rom, read-only')
+    parser.add_argument('--framing-only',action='store_true',help='selected pinned Host/HCI/IOB framing boundaries and ROM buffer helpers; requires --rom, no device access')
     args = parser.parse_args()
     if Path(args.name).name != args.name or args.name in ('.', '..'):
         parser.error('new directory name required')
+    if args.framing_only and (not args.rom or any((args.high_rate,args.clock_only,args.tx_copy_only,args.acb_object,args.update_only,args.schedule_position_only,args.schedule_future_only,args.open_map_only,args.initial_map_only))):
+        parser.error('--framing-only requires --rom and excludes other extraction modes')
     if args.schedule_future_only and (not args.rom or not args.layout_elf or any((args.high_rate,args.clock_only,args.tx_copy_only,args.update_only,args.open_map_only,args.initial_map_only,args.schedule_position_only,args.acb_object))):
         parser.error('--schedule-future-only requires --rom/--layout-elf and excludes other modes')
     if args.schedule_position_only and (not args.rom or not args.layout_elf or any((args.high_rate,args.clock_only,args.tx_copy_only,args.update_only,args.open_map_only,args.initial_map_only,args.acb_object))):
@@ -621,6 +795,8 @@ def main():
     if hashlib.sha256(LIB.read_bytes()).hexdigest() != PIN:
         raise RuntimeError('Controller changed; re-audit before interpreting tables')
     out = ROOT/'artifacts/ws63-audio'/args.name
+    if args.framing_only:
+        framing_cpu_reference(args,out);return
     if args.schedule_future_only:
         schedule_future_reference(args,out);return
     if args.schedule_position_only:
