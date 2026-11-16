@@ -5050,3 +5050,15 @@ pair-window-link-review-20261117-r1及pair-window-software-20261117-r1。
 聚合与正式周期交付；先证明接口再选择模式，不凭软件body往返启用双重封装。RF仍
 接309，本轮无设备操作。原硬件失败/补零UNKNOWN/UNCONFIRMED及M0～M5继续未完成；
 保留既定4MHz/48k24bit双声道双向加密/低时延/AUTO目标，不以320B回归取代。
+
+2026-11-17 接续a60afe57：生产service channel接入有界SDU→native PDU完成映射，
+单片路径也使用prepare/publish/abort及真实take；两片全部退休才一次公开SDU结果，
+每片native credit仍在take时立即归还。quiet纳入STOP/再绑定/START/RELEASE，未知身份
+不清表掩盖。实际pair host组合已用生产聚合，板端pair模式/封装责任仍未开放。
+1009/1010 ASan+UBSan、1229工具、170 RV32场景/141原厂PD/40次SDU聚合、四SDK通过。
+前一阶段QEMU clock_values第4项越界夹具问题已纠正、加强编译警告并全重跑；旧PASS
+不再单独作为该场景充分证据，原报告不改。前缀bank、旧调用审计、用户配额及预算
+假设失败均保留。SDK元数据类型92B，组件净增88B；完整栈/总RAM不据此通过。
+详sync-frame-contract.md、sdu-retirement-software-20261117-r1。软件先提交；预先冻结
+两角色320B/10ms retained STOP/START短回归计划，不改缓存/r1/2ms/credit/无线参数，
+不接E310/309，不以计划或构建冒充硬件结果。其余既定高格式低时延与M0～M5保持未完成。

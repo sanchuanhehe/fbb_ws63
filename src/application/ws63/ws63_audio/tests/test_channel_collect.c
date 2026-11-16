@@ -16,7 +16,13 @@ static void prepare(ws63_service_channel *s,audio_as_owner *o)
     s->stream_generation=s->tx_started_generation=9;s->media_enabled=s->tx_open=s->ready=1;
     s->native.handle=3;s->callbacks.sent=completed;s->callbacks.user=s;notifications=0;
     for(unsigned n=0;n<WS63_TX_CREDITS+1;n++)test_returns[n]=(ws63_native_tx_result){
-        .generation=2,.source_generation=9,.generated_valid=1,.ticket=n+1,.result=AUDIO_E_TX_UNCONFIRMED};
+        .generation=2,.source_generation=9,.generated_valid=1,.ticket=n+1,.length=320,.result=AUDIO_E_TX_UNCONFIRMED};
+    for(unsigned n=0;n<WS63_TX_CREDITS;n++) {
+        const ws63_service_tx_plan p={.parent=2,.generation=9,.ticket=n+1,.part={{n+1,320}},.count=1};
+        ws63_service_tx_lease lease;
+        assert(ws63_service_tx_prepare(&s->tx_sdus,&p,&lease)==AUDIO_OK &&
+            ws63_service_tx_publish(&s->tx_sdus,&lease)==AUDIO_OK);
+    }
 }
 int main(void)
 {
@@ -32,6 +38,22 @@ int main(void)
     assert(ws63_service_channel_collect_tx(&s,9,&count)==AUDIO_OK && count==2 && notifications==2);
     assert(test_return_count==1 && s.tx_startup_count==2 && !s.busy);
     assert(ws63_service_channel_unbind(&s)==AUDIO_E_BUSY); /* fixed pool still owned */
+    /* Same actual consumer, one accepted SDU/two native identities. Native
+     * takes are fixtures; the production map must delay only the SDU notice,
+     * never the first native take/credit. No board framing-mode assertion. */
+    test_return_count=test_return_cursor=0;notifications=0;
+    const ws63_service_tx_plan pair={.parent=2,.generation=9,.ticket=99,.part={{11,163},{12,163}},.count=2};
+    ws63_service_tx_lease lease;
+    assert(ws63_service_tx_prepare(&s.tx_sdus,&pair,&lease)==AUDIO_OK &&
+        ws63_service_tx_publish(&s.tx_sdus,&lease)==AUDIO_OK);
+    test_returns[0]=(ws63_native_tx_result){.generation=2,.source_generation=9,.generated_valid=1,
+        .ticket=12,.length=163,.result=AUDIO_E_TX_UNCONFIRMED};test_return_count=1;
+    assert(ws63_service_channel_collect_tx(&s,9,&count)==AUDIO_OK && count==1 && !notifications &&
+        ws63_service_tx_quiet(&s.tx_sdus)==AUDIO_E_BUSY);
+    test_returns[1]=(ws63_native_tx_result){.generation=2,.source_generation=9,.generated_valid=1,
+        .ticket=11,.length=163,.result=AUDIO_E_TX_UNCONFIRMED};test_return_count=1;
+    assert(ws63_service_channel_collect_tx(&s,9,&count)==AUDIO_OK && count==1 && notifications==1 &&
+        ws63_service_tx_quiet(&s.tx_sdus)==AUDIO_OK);
     prepare(&s,&o);test_returns[0].source_generation=8;test_return_count=1;
     assert(ws63_service_channel_collect_tx(&s,9,&count)==AUDIO_E_STALE && count==1 && !notifications &&
         s.fault==AUDIO_E_STALE && s.closing && !s.busy);

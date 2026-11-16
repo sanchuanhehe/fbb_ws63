@@ -2204,3 +2204,14 @@ SRAM输入111163/111163/172232/106902B，可写111135/111135/172204/106874B，�
 credit/task；两片复制的IRQ占用与实际接入调用链尚无硬件测量。8KiB/7KiB工程余量
 门槛及旧溢出记录保留，不以入口帧/短测冒充安全证明。四manifest、.su、map与实际
 FUNC审计：pair-window-link-review-20261117-r1，完整capsule pair-window-software-20261117-r1。
+
+2026-11-17 SDU完成映射（base a60afe57）：实际SDK FUNC的公开submit_origin80→48B，
+现在还调用其精确地址指向的owner submit144B，不能把wrapper变小误报成整链变小。
+prepare64B与native-submit96B为顺序分支，勿同时相加；tx_completions192→224B，
+collected32B。producer80/80/128/80B不变。ccache复用使部分最终构建没有fresh .su；
+只把同221生产源的既有报告作补充，最终ELF实际指令和类型另核，不推断完整峰值。
+DWARF：SDK audio_result1B/ledger92B，QEMU4B/100B；channel25888→25976，组件SRAM
+净增88B。四配置SRAM输入111251/111251/172320/106990B，可写111223/111223/172292/
+106962B。并非整机/动态峰值/Controller EM。独立脚本按host100B假设失败保留，纠正
+依据为真实类型与channel符号大小，不改验收门槛。8KiB/7KiB余量保留，无新硬件水位。
+证据sdu-retirement-types-20261117-r1、sdu-retirement-link-review-20261117-r2及software capsule。

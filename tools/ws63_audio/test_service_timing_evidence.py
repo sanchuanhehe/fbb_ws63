@@ -456,6 +456,17 @@ class ServiceTiming(unittest.TestCase):
         raw='\n'.join(f'{addresses[n]:08x} <{n}>:\n'+''.join(f' {addresses[n]+4*i:x}: 000000ef jal ra,{addresses[t]:x} <{t}>\n' for i,(c,t) in enumerate(pairs) if c==n)+' 0: 00008067 ret\n' for n in names)
         self.assertTrue(all(linked_service_timing(raw)['checks'].values()))
         self.assertTrue(all(linked_service_timing(raw,True)['checks'].values()))
+        # New builds must prove the addressed ownership wrapper/metadata path;
+        # selecting the new contract must not silently accept a legacy edge.
+        with self.assertRaises(ValueError):linked_service_timing(raw,retirement_join=True)
+        join_pairs=[('ws63_service_channel_submit_origin','submit')]+[(c,t) for c,t in pairs if c!='ws63_service_channel_submit_origin']
+        join_pairs += [('submit',n) for n in ('ws63_service_tx_prepare','ws63_service_tx_publish',
+            'ws63_service_tx_abort','ws63_service_timing_submit')]
+        join_names=list(dict.fromkeys(n for p in join_pairs for n in p));join_addresses={n:0x1000+i*0x100 for i,n in enumerate(join_names)}
+        join_raw='\n'.join(f'{join_addresses[n]:08x} <{n}>:\n'+''.join(f' {join_addresses[n]+4*i:x}: 000000ef jal ra,{join_addresses[t]:x} <{t}>\n' for i,(c,t) in enumerate(join_pairs) if c==n)+' 0: 00008067 ret\n' for n in join_names)
+        joined=linked_service_timing(join_raw,retirement_join=True)
+        self.assertTrue(joined['tx_sdu_map']['pass_']);self.assertEqual(joined['retirement_join_version'],1)
+        with self.assertRaises(ValueError):linked_service_timing(join_raw,retirement_join=1)
         media_pairs=[(c,'ws63_service_update_submit' if c=='ws63_service_channel_submit_origin' else t) for c,t in pairs]
         media_pairs += [('ws63_service_update_submit','ws63_service_timing_submit'),
             ('ws63_service_update_submit','ws63_service_timing_submit_cutover'),

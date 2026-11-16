@@ -1326,3 +1326,11 @@ BUSINESS几何用共同TX/RX shape，wire PDU max不直接解释成每片PCM数�
 1221工具及四SDK验证见sync-frame-contract.md/pair-window-software-20261117-r1。
 实际WS63头责任、RX标准身份、access-layer receipt及SDU聚合仍未闭合，不以模拟回调
 或两片安全退休替代空口/对端应用验收；高格式低时延与M0～M5继续未完成。
+
+2026-11-17 接续：将参考中“资源退休/credit与业务结果分离”落实到实际WS63 channel。
+单片也记录SDU→PDU身份，真实take立即回收原生credit；pair须全部退休才一次公开完成，
+UNCONFIRMED不变。生产聚合已替换host链夹具，并与实际native C/原厂构造器组合执行。
+这不是Hi3322/3372私有头/状态位/枚举移植，也不证明自动重传或对端应用交付。
+软件1009/1010模型、1229工具、170 RV32/141PD/40聚合及四SDK，边界与夹具纠正详
+sync-frame-contract.md/sdu-retirement-software-20261117-r1。头责任/RX身份/板端pair和
+其余M0～M5继续未完成；本段不增加参考芯片硬件结论。

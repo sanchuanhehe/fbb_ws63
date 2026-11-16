@@ -6,9 +6,11 @@
 #include "audio_internal.h"
 #include "audio_iob_frame.h"
 #include "audio_iob_collect.h"
+#include "ws63_service_tx.h"
 #include "ws63_audio_periodic.h"
 static audio_context core;
 static audio_periodic_rx rx;
+static ws63_service_tx tx_sdus;
 static uint8_t pcm[320],bodies[2][163];
 static uint32_t public_ticket,public_generation;
 static unsigned app_received,app_consumed,app_sent,retirements;
@@ -38,6 +40,9 @@ static audio_result transmit_sdu(void *u,uint32_t g,uint32_t ticket,const uint8_
         pair_input[fragment]=(ws63_native_tx_input){bodies[fragment],101u+fragment,(uint16_t)written};
     }
     uint64_t generated=0;assert(audio_backend_tx_origin(&core,g,ticket,&generated)==AUDIO_OK);
+    const ws63_service_tx_plan plan={.parent=11,.generation=g,.ticket=ticket,.part={{101,163},{102,163}},.count=2};
+    ws63_service_tx_lease lease;
+    assert(ws63_service_tx_prepare(&tx_sdus,&plan,&lease)==AUDIO_OK);
     audio_result result;
     if(use_window) {
         const audio_iob_wire wire={.instant=1000,.group_interval=80,.first_period_us=10000,.second_period_us=10000,
@@ -56,7 +61,8 @@ static audio_result transmit_sdu(void *u,uint32_t g,uint32_t ticket,const uint8_
             .received_before_us=collection.received_before_us,.received_after_us=collection.received_after_us};
         result=ws63_native_tx_submit_pair_window(1,11,pair_input,g,generated,due,&window);
     } else result=ws63_native_tx_submit_pair(1,11,pair_input,g,generated,due);
-    if(result==AUDIO_OK){public_ticket=ticket;public_generation=g;}
+    if(result==AUDIO_OK){assert(ws63_service_tx_publish(&tx_sdus,&lease)==AUDIO_OK);public_ticket=ticket;public_generation=g;}
+    else assert(ws63_service_tx_abort(&tx_sdus,&lease)==AUDIO_OK);
     return result;
 }
 static void receive_sdu(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_info *info)
@@ -111,7 +117,10 @@ int main(int argc,char **argv)
         assert(audio_periodic_push_framed(&rx,receive.generation,98u+fragment,0,
             ws63_test_em+offset,163,clock_origin+10000,clock_origin+12000,NULL)==AUDIO_OK);
     }
+    ws63_service_tx_completion done;
     finish(1);ws63_native_tx_result b=take(102,AUDIO_E_TX_UNCONFIRMED);++retirements;
+    assert(ws63_service_tx_collected(&tx_sdus,&b,&done)==AUDIO_OK && !done.ready &&
+        ws63_service_tx_quiet(&tx_sdus)==AUDIO_E_BUSY && stats().free==1);
     assert(core.stats.tx_used==1 && core.stats.credits==1 && !app_sent);
     finish(0);ws63_native_tx_result a=take(101,AUDIO_E_TX_UNCONFIRMED);++retirements;
     assert(a.source_generation==public_generation && b.source_generation==public_generation &&
@@ -120,9 +129,12 @@ int main(int argc,char **argv)
         b.target_wire_counter==collection.first_pdu_counter+1 && a.generated_us==clock_origin &&
         a.copy_begin_us==clock_origin+500 && a.accepted_us<=collection.group.through_us &&
         a.collect_after_us==collection.group.after_us && b.collect_through_us==collection.group.through_us);
-    /* Explicit test adapter joins both real take results; no false first-PDU
-     * public completion. Production multi-fragment routing is not enabled. */
-    assert(audio_backend_tx_done(&core,public_generation,public_ticket,AUDIO_E_TX_UNCONFIRMED)==AUDIO_OK);
+    /* Actual production metadata join, after BOTH native credits are free.
+     * This bridge/transport fixture still does not activate board framing. */
+    assert(ws63_service_tx_collected(&tx_sdus,&a,&done)==AUDIO_OK && done.ready &&
+        done.generation==public_generation && done.ticket==public_ticket &&
+        done.result==AUDIO_E_TX_UNCONFIRMED && ws63_service_tx_quiet(&tx_sdus)==AUDIO_OK);
+    assert(audio_backend_tx_done(&core,done.generation,done.ticket,done.result)==AUDIO_OK);
     for(unsigned i=0;i<2;i++)memset(ws63_test_em+u16(buffers[i]+4),0xa5,163);
     clock_us=clock_origin+10000;assert(audio_periodic_poll_timed(&rx)==AUDIO_OK && rx.stats.delivered==1);
     assert(audio_poll(&core)==AUDIO_OK && app_received==1 && app_sent==1 && !app_consumed &&

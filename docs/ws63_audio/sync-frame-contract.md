@@ -800,3 +800,78 @@ plain secure`，其余QEMU参数相同；旧四组继续执行。四SDK准确arg
 所有命令均不触碰设备。本轮未烧录/复位/暂停两板；既有d1e36fec硬件FAIL、唯一补零
 UNKNOWN、TX UNCONFIRMED与其它独立问题保留。源生成到消费的校准时延、4MHz高格式/
 低时延/AUTO、安全恢复、普通SLE、第三方和长测仍属ACTIVE M0～M5，未降低目标。
+
+## SDU完成聚合接入实际service channel（2026-11-17，接续a60afe57）
+
+原缺口：`tx_completions()`每take一个native PDU就向公开core报告一次SDU完成；一片
+模式成立，两片SDU不能照搬。现由channel持有`ws63_service_tx`固定元数据，正式单片
+路径也必须经过它；上节host pair pipeline中的结果聚合夹具已被这一生产C实现替换。
+没有第二套发送器、载荷池、队列、任务或credit，标准头责任未闭合前不启用板端pair。
+
+实际路径为：公开SDU ticket/generation → prepare元数据 → 原native submit → 成功
+publish/零接受失败abort → 每次真实native take立即归还原生credit → 校验记录 → 全部
+PDU收齐后一次公开SDU完成。记录区分native parent、公开流代次/ticket、各PDU ticket/
+原生输入长度；最多两个待完成PDU的账目。PREPARED不冒充已接受，ACTIVE不能abort。
+未收齐时仅保留元数据，已退休的native块/credit不为等第二片而扣留。STOP排空、再次
+media绑定/START、RELEASE和stopped观察增加元数据quiet检查，不能清表伪报完成。
+
+聚合与到达顺序无关：按PDU序选首个已知硬错误；没有硬错误但任一UNCONFIRMED则保留
+UNCONFIRMED，全部OK才得OK。这是本地结果摘要，不证明空口或对端交付。取消、期限和
+安全失败同样须收齐真正退休结果。未知ticket、错误parent/source generation、重复
+退休、错误长度/状态、旧lease均拒绝；元数据和输出失败原子不变。身份错误进入原故障
+清理，不能报告STOP成功或偷偷开启新代次；这不代表所有损坏状态的自动恢复已验收。
+
+当前正式板端仍是一SDU对应一个opaque native input，保持public ticket和320B业务
+长度。两片组合中输入是两个163B标准适配body，公开业务仍为320B；这些body与native/
+PHY长度的责任关系不能据本次组合就宣布已在板上验证。pair模式还须正确配置公开
+SDU额度、真实receipt/组/原生身份、封装责任和正常协商，不因聚合实现而开放能力。
+
+软件结果：
+
+- 最终`sdu-retirement-models-20261117-r4`1009/1009，
+  `sdu-retirement-pool1440-20261117-r2`1010/1010，ASan+UBSan。新11类模型含50组
+  结果/逆序排列、prepare失败/abort/旧lease、容量/别名、部分退休、错误代次/长度/
+  状态、quiet与新会话；实际channel消费者也验证逆序两take只通知一次及回调重入。
+  每套实际公开core/sink8次，传输、原生返回与控制完成仍为夹具，聚合本身已是生产C。
+- 1229项工具测试通过。SDK调用点审计按真实callee地址追踪至唯一owner，要求同一
+  owner有prepare/publish/abort；不能合并同名静态submit或引用未执行的数据注释。
+  新timing审计显式选择retirement_join=1；旧版本入口仅供历史证据，不自动降级。
+- 最终五组`sdu-retirement-{pair-window,periodic-pair,ownership,periodic-body,
+  prefix-marker}-20261117-r3`：170/170场景，141次原厂PD构造，40次
+  生产C的SDU退休聚合通知。原厂指令未改；时钟/分配/传输/返回/低层调度仍为夹具，
+  没有RXPD、AES或RF。新结果版本要求SDU通知次数、公开ticket和结果，缺证据即拒绝。
+- 四SDK通过：`build-sdu-retirement-secure320-node{1,2}-20261117-r2`、
+  `build-sdu-retirement-{timed1440-node1,plain-restart-node1}-20261117-r3`。221项
+  生产输入精确匹配；后两全420源匹配。前两比最终源仅差两个夹具文件
+  test_native_tx.c/test_native_tx_contract_rv32.c，逐项列出，不说全树相同。
+
+栈与内存：真实SDK ELF/DWARF中audio_result为1B、ledger为92B；QEMU/host的相应尺寸
+为4B/100B。不是互换的预算。channel对象25888→25976B，净增88B；四配置音频SRAM
+输入111251/111251/172320/106990B，可写111223/111223/172292/106962B，均净增88B。
+没有将其称为整机RAM/动态峰值/Controller EM。实际FUNC栈：公开submit_origin80→48B，
+增加其地址所指owner submit144B；prepare64B与后续native-submit96B顺序调用，不能
+机械并加。tx_completions192→224B，collected32B；producer80/80/128/80B不变。
+完整Host/IRQ/ROM/间接路径仍无上界证明，保留8KiB/7KiB门槛。ccache复用的配置没有
+fresh .su；使用同221生产源的早先编译报告作补充，并以最终ELF指令逐项核查，报告来源
+保留。独立核查：sdu-retirement-link-review-20261117-r2，类型：sdu-retirement-types-20261117-r1。
+
+纠正与保留失败：
+
+1. 发现上一阶段RV32夹具的clock_values只有3项，但窗口case52/53写第4项。此前
+   对这些QEMU场景的PASS不足以证明合法夹具，不能沿用作充分证据。现扩为有界8项，
+   并将array-bounds/aggressive-loop-optimizations警告视为构建失败，完整五组重跑。
+   这是测试代码，未进入板端；不据此撤销其它独立主机/硬件证据或改原始报告。
+2. 前缀配置曾超出夹具代码区，保留失败链接结果；现编译时隔离该配置根入口，仍
+   执行原10类前缀用例，未扩大代码bank或修改原厂库/ABI检查。
+3. SDK r1及timed r2被旧“必须直接调用”的审计拒绝，原FAIL保留；改为有元数据
+   约束的有界真实地址路径后通过，未删除gate。独立预算脚本最初误按host100B预期
+   SDK净增，失败后以ELF类型及channel对象大小纠正，未把未核实的数写成预算。
+4. pool r1遇/tmp用户配额（全局df有空闲不代表用户额度），原编译失败保留；仅清
+   两个本任务已终止失败构建，释放1511071699B，源码/日志/JUnit与cleanup receipt保留。
+
+复现沿用host/pool/unittest及五种native_tx_contract case-set；四SDK的准确argv见
+各driver-command。`sdu-retirement-software-20261117-r1`冻结全部失败/中间/最终来源，
+release-binding记录真实commit。预先冻结的硬件计划为两角色各一轮、每轮两段1s源，
+45s仅观察；不含RF改接或309操作，必须先满足上一轮真实STOP/RELEASE安全边界。
+本软件小里程碑尚无新硬件结果。头责任/RX标准身份/实际pair提交、校准时延、逐帧补零、
+高格式低时延/AUTO、安全恢复/SLE/第三方/长测及M0～M5继续ACTIVE。

@@ -26,7 +26,7 @@ int memcpy_s(void *dst,size_t capacity,const void *src,size_t count)
 #endif
 static long tid=15;
 static uint64_t clock_us=1000,counter=100;
-static uint64_t clock_values[3];
+static uint64_t clock_values[8]; /* publication/copy brackets may need four reads */
 static unsigned clock_count,clock_cursor,copy_check_offset;
 static void *last_node;
 static unsigned completion_signals;

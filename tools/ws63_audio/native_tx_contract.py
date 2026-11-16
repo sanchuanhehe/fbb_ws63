@@ -81,6 +81,7 @@ def build(out, profile, commands):
         if not blobs[0] or blobs[0] != blobs[1]:raise ValueError('modified original section: '+name)
         sections[name] = hashlib.sha256(blobs[0]).hexdigest()
     flags = ['-march=rv32imafc', '-mabi=ilp32f', '-msmall-data-limit=0', '-Os', '-g', '-fno-common',
+             '-Werror=array-bounds','-Werror=aggressive-loop-optimizations',
              '-ffunction-sections', '-fdata-sections', '-ffreestanding', '-fno-builtin',
              '-fno-pic', '-fno-pie', '-DWS63_AUDIO_NATIVE_TEST=1',
              '-DWS63_AUDIO_PCM_1440_POOL=1']
@@ -91,7 +92,7 @@ def build(out, profile, commands):
     if profile=='secure-aligned' or profile.endswith('-unaligned-probe'):flags += ['-DWS63_AUDIO_PCM_LAYOUT_CAPTURE=1']
     flags += ['-I'+str(source/d) for d in ('include','core','platform','tests/native_stubs')]
     objects = []
-    for src in ('platform/ws63_native_tx.c', 'core/audio_iob_frame.c','core/audio_periodic.c',
+    for src in ('platform/ws63_native_tx.c','platform/ws63_service_tx.c', 'core/audio_iob_frame.c','core/audio_periodic.c',
                 'core/audio_distribution.c','core/audio_receive_clock.c','tests/test_native_tx_contract_rv32.c'):
         obj = base/(Path(src).stem+'.o');objects.append(obj)
         run([TOOL/'riscv32-linux-musl-gcc',*flags,'-c',source/src,'-o',obj])
@@ -175,6 +176,8 @@ def run_case(elf, symbols, qemu, kind, arg, out, RSP, memory_access):
                     if not 3<=row['body_length']<=1443:raise ValueError('invalid periodic body extent')
                     row['encoded_body']=g.read(symbols['periodic_body'],row['body_length']).to_bytes(row['body_length'],'little').hex()
                 if (kind,arg) in PAIR_CASES+PAIR_WINDOW_CASES:
+                    row['retirement_join_version']=1
+                    row['sdu_completed']=[g.read(symbols['ws63_contract_sdu_completed']+i*4) for i in range(3)]
                     row['sed168']=g.read(0x49010000+3420+196+168,2)
                     row['pair_values']=[g.read(symbols['ws63_contract_pair_values']+i*4) for i in range(8)]
                     row['pair_body']=[g.read(symbols['ws63_contract_pair_body']+i*163,163).to_bytes(163,'little').hex() for i in range(2)]
@@ -242,6 +245,13 @@ def pair_review(row,profile):
     result={43:-1,46:-8,49:-2,52:-8,53:-8,56:-4,57:-8}.get(kind,0)&0xffffffff
     values=row.get('pair_values')
     if not isinstance(values,list) or any(type(v) is not int for v in values) or values!=[result,int(kind in (42,47,50,54)),accepted,programmed,accepted,2,0,0]:return False
+    version=row.get('retirement_join_version',0)
+    if type(version) is not int or version not in (0,1):return False
+    if version:
+        count=2 if kind in (47,54) else int(bool(accepted))
+        outcome=-9 if kind in (44,45) else -8 if kind==51 else -14 if accepted else 0
+        completed=row.get('sdu_completed')
+        if not isinstance(completed,list) or any(type(v) is not int for v in completed) or completed!=[count,100 if count==2 else 99 if count else 0,outcome&0xffffffff]:return False
     if bound:
         initial=100 if kind==50 else (1<<39)-4 if kind==55 else 98
         final=100 if kind==54 else initial
@@ -380,6 +390,7 @@ def main():
     provenance=dict(repository=repository_state(),profile_contract_version=2,owned_storage_version=1,native_input_contract_version=2,
         case_set=a.case_set,prefix_marker_version=int(a.case_set=='prefix-marker'),
         pair_window_contract_version=int(a.case_set=='pair-window'),
+        retirement_join_version=int(a.case_set in ('periodic-pair','pair-window')),
         input_contract='explicit periodic adaptation BODY test input' if a.case_set in ('periodic-body','periodic-pair','pair-window') else 'opaque native input',
         profiles={n:dict(mic_bytes=0 if n.startswith('plain') else 4,alignment=1 if n.endswith('-unaligned-probe') else 4,
             capture='component-layout-hook' if n=='secure-aligned' or n.endswith('-unaligned-probe') else 'post-producer-return-fixture-no-component-hooks') for n in a.profiles},

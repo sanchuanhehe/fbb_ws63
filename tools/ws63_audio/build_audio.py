@@ -13,6 +13,7 @@ import time
 import struct
 from prepare_overlay import prepare, prepare_host, ROOT, TOOL, REPAIRS
 from provenance import repository_state
+from service_tx_link import service_tx_submit_link
 from parent_timeout import verify_linked_timeout
 from parent_update_evidence import linked_initial_interval
 from commissioning import linked_policy, linked_open_lead
@@ -794,19 +795,24 @@ def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,pla
             'hold_real_completion':('start','finish'),
             'hold_queues_original_completion':('finish','audio_backend_complete')})
         if hold_selected:edges['hold_compact_timer_history']=('start_hold_gate','ws63_native_deadline_fire_read')
+    tx_sdu_map=service_tx_submit_link(disassembly,edges['channel_preserves_source_origin'][1])
     checks={}
     for label,(caller,callee) in edges.items():
         # GCC already splits the baseline report into report.part.N. Accept
         # only named source clones for these new edges, never arbitrary callers.
-        if label.startswith(('cold_','pending_','hold_')):
+        if label=='channel_preserves_source_origin':
+            checks[label]=tx_sdu_map['pass_']
+        elif label.startswith(('cold_','pending_','hold_')):
             checks[label]=cold_control_call_witness(disassembly,caller,callee)
         else:
             found=re.search(r'^[0-9a-f]+ <'+re.escape(caller)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
             checks[label]=bool(found and '<'+callee+'>' in found.group(1))
     wrapper=re.search(r'^[0-9a-f]+ <__wrap_create_thread>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
+    checks['retirement_routes_owned_sdu']=cold_control_call_witness(disassembly,'tx_completions','ws63_service_tx_collected')
+    checks['stop_waits_sdu_metadata']=cold_control_call_witness(disassembly,'tx_drain_finish','ws63_service_tx_quiet')
     checks['pcm_stack_8192']=bool(wrapper and re.search(r'lui\s+a3,0x2',wrapper.group(1)))
     if not all(checks.values()): raise RuntimeError('Public PCM call-site audit failed: '+repr(checks))
-    return {'scope':'boot/public API call edges only; no RF, security or PCM acceptance','checks':checks}
+    return {'scope':'boot/public API call edges only; no RF, security or PCM acceptance','checks':checks,'tx_sdu_map':tx_sdu_map}
 
 
 def media_loss_link_audit(disassembly):
@@ -1641,7 +1647,7 @@ def main():
         from service_timing_evidence import linked_service_timing,linked_deferred_reporting
         from wake_budget_evidence import linked_wake_budget
         from audit_radio_math import linked_math,linked_periodic_math
-        (out/'service-timing-link-audit.json').write_text(json.dumps(linked_service_timing(disassembly,a.pcm_source_budget,True,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,radio_anchor=True,media_update=a.iob_media_update),indent=2)+'\n')
+        (out/'service-timing-link-audit.json').write_text(json.dumps(linked_service_timing(disassembly,a.pcm_source_budget,True,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,radio_anchor=True,media_update=a.iob_media_update,retirement_join=True),indent=2)+'\n')
         from service_timing_evidence import linked_tx_flush
         (out/'tx-flush-link-audit.json').write_text(json.dumps(linked_tx_flush(disassembly,out,a.pcm_tx_only_flush),indent=2)+'\n')
         if a.pcm_late_complete:

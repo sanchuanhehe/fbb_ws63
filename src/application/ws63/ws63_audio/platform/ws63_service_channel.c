@@ -803,6 +803,7 @@ static __attribute__((noinline)) audio_result media(ws63_service_channel *s,uint
     /* Rebinding changes the generation used by TX callbacks. A DONE node is
      * still owned until Host take, even when the radio no longer references it. */
     if(s->rx.busy || s->rx.stats.used)return AUDIO_E_BUSY;
+    if(ws63_service_tx_quiet(&s->tx_sdus)!=AUDIO_OK)return AUDIO_E_BUSY;
     if(s->tx_open) {
         audio_result quiet=ws63_native_tx_quiescent(s->native.handle,s->generation);
         if(quiet!=AUDIO_OK)return quiet;
@@ -850,6 +851,7 @@ audio_result ws63_service_channel_source_start(ws63_service_channel *s,uint32_t 
     if(!s->media_enabled || !s->ready || s->fault || s->closing || s->transmitting ||
        generation<=s->tx_started_generation)return AUDIO_E_STATE;
     if(s->working || s->owner->queued || s->owner->inflight)return AUDIO_E_BUSY;
+    if(ws63_service_tx_quiet(&s->tx_sdus)!=AUDIO_OK)return AUDIO_E_BUSY;
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
     if(s->timing.busy)return AUDIO_E_CONTEXT;
 #endif
@@ -890,6 +892,7 @@ audio_result ws63_service_channel_retained(ws63_service_channel *s,uint32_t gene
     if(s->working || s->owner->queued || s->owner->inflight || s->owner->associated!=3)return AUDIO_E_BUSY;
     if(stopped && (s->receiving || s->transmitting || s->owner->streaming ||
         s->rx.initialized || s->rx_epoch_active || s->rx.stats.used))return AUDIO_E_BUSY;
+    if(stopped && ws63_service_tx_quiet(&s->tx_sdus)!=AUDIO_OK)return AUDIO_E_BUSY;
     if(!stopped && (!s->receiving || !s->transmitting || s->owner->streaming!=3))return AUDIO_E_BUSY;
     audio_result r=ws63_native_iob_secure(s->native.handle,s->generation);if(r!=AUDIO_OK)return r;
     ws63_retained_stream_observation value={.before_us=uapi_tcxo_get_us(),
@@ -917,7 +920,8 @@ audio_result ws63_service_channel_stopped(ws63_service_channel *s,uint32_t gener
     if(s->working || s->receiving || s->transmitting || s->owner->streaming ||
        s->owner->queued || s->owner->inflight || s->rx.initialized || s->rx_epoch_active || s->rx.stats.used)
         return AUDIO_E_BUSY;
-    audio_result r=ws63_native_tx_quiescent(s->native.handle,s->generation);
+    audio_result r=ws63_service_tx_quiet(&s->tx_sdus);if(r!=AUDIO_OK)return r;
+    r=ws63_native_tx_quiescent(s->native.handle,s->generation);
     if(r!=AUDIO_OK)return r;
     ws63_native_tx_capacity capacity;
     r=ws63_native_tx_capacity_get(s->native.handle,s->generation,&capacity);
@@ -941,13 +945,9 @@ audio_result ws63_service_channel_stopped(ws63_service_channel *s,uint32_t gener
     return AUDIO_OK;
 }
 #endif
-static audio_result submit(ws63_service_channel *s,uint32_t generation,uint32_t ticket,
+static audio_result submit_native(ws63_service_channel *s,uint32_t generation,uint32_t ticket,
     const uint8_t *p,uint16_t n,uint64_t generated,uint64_t deadline,int known)
 {
-    if(!context(s) || s->busy)return AUDIO_E_CONTEXT;
-    if(generation!=s->stream_generation)return AUDIO_E_STALE;
-    if(!s->ready || !s->transmitting || s->fault || s->closing || s->working || s->owner->queued)return AUDIO_E_STATE;
-    if(n!=tx_sdu(s))return AUDIO_E_ARGUMENT;
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
     if(!known)return AUDIO_E_UNSUPPORTED;
 #ifdef WS63_AUDIO_PCM_ZERO_TRACE
@@ -974,6 +974,26 @@ static audio_result submit(ws63_service_channel *s,uint32_t generation,uint32_t 
     return known?ws63_native_tx_submit_origin(s->native.handle,s->generation,ticket,p,n,generation,generated,deadline):
         ws63_native_tx_submit(s->native.handle,s->generation,ticket,p,n,deadline);
 #endif
+}
+static audio_result submit(ws63_service_channel *s,uint32_t generation,uint32_t ticket,
+    const uint8_t *p,uint16_t n,uint64_t generated,uint64_t deadline,int known)
+{
+    if(!context(s) || s->busy)return AUDIO_E_CONTEXT;
+    if(generation!=s->stream_generation)return AUDIO_E_STALE;
+    if(!s->ready || !s->transmitting || s->fault || s->closing || s->working || s->owner->queued)return AUDIO_E_STATE;
+    if(n!=tx_sdu(s))return AUDIO_E_ARGUMENT;
+    /* Current proven adapter mode remains one opaque native input per SDU.
+     * Reserve identity BEFORE native acceptance, then publish or abort only
+     * after its zero-accept failure boundary. Pair callers use the same map. */
+    const ws63_service_tx_plan plan={.parent=s->generation,.generation=generation,.ticket=ticket,
+        .part={{ticket,n}},.count=1};
+    ws63_service_tx_lease lease;
+    audio_result result=ws63_service_tx_prepare(&s->tx_sdus,&plan,&lease);
+    if(result!=AUDIO_OK)return result;
+    result=submit_native(s,generation,ticket,p,n,generated,deadline,known);
+    audio_result recorded=result==AUDIO_OK?ws63_service_tx_publish(&s->tx_sdus,&lease):
+        ws63_service_tx_abort(&s->tx_sdus,&lease);
+    return recorded==AUDIO_OK?result:fail(s,recorded);
 }
 #ifdef WS63_AUDIO_PCM_LATE_COMPLETE
 static __attribute__((noinline)) audio_result receive_late_window(void *user,audio_stream_handle stream,
@@ -1068,13 +1088,15 @@ static audio_result tx_completions(ws63_service_channel *s,uint16_t *collected)
         if(result.generation!=s->generation ||
            (result.generated_valid && result.source_generation!=s->stream_generation))
             return fail(s,AUDIO_E_STALE);
+        ws63_service_tx_completion done;
+        r=ws63_service_tx_collected(&s->tx_sdus,&result,&done);if(r!=AUDIO_OK)return fail(s,r);
 #ifdef WS63_AUDIO_PCM_GPIO_TRACE
         ws63_pcm_gpio_native(s->stream_generation,&result);
 #endif
         if(s->tx_started_generation && s->tx_startup_count<4)
             s->tx_startup[s->tx_startup_count++]=result;
-        if(s->media_enabled)s->callbacks.sent(s->callbacks.user,
-            (audio_stream_handle){s->stream_generation,1},result.ticket,result.result);
+        if(done.ready && s->media_enabled)s->callbacks.sent(s->callbacks.user,
+            (audio_stream_handle){done.generation,1},done.ticket,done.result);
     }
     return AUDIO_OK;
 }
@@ -1091,6 +1113,7 @@ static __attribute__((noinline)) audio_result tx_drain_finish(ws63_service_chann
 {
     audio_result r=tx_completions(s,NULL);if(r!=AUDIO_OK)return r;
     r=ws63_native_tx_drain_quiescent(&s->tx_drain);if(r!=AUDIO_OK)return r;
+    r=ws63_service_tx_quiet(&s->tx_sdus);if(r!=AUDIO_OK)return r;
     r=ws63_native_tx_drain_end(&s->tx_drain,0);
     if(r==AUDIO_OK)s->tx_drain_held=0;
     return r;
@@ -1276,6 +1299,7 @@ static audio_result retire(ws63_service_channel *s)
             if(drained!=AUDIO_OK)return drained==AUDIO_E_BUSY?drained:fail(s,drained);
         }
         ws63_native_tx_stats_get(&s->tx_final);
+        if(ws63_service_tx_quiet(&s->tx_sdus)!=AUDIO_OK)return AUDIO_E_BUSY;
         audio_result r=ws63_native_tx_close(s->native.handle,s->generation);
         if(r==AUDIO_E_BUSY)return AUDIO_E_BUSY;
         if(r!=AUDIO_OK)return fail(s,r);
@@ -1852,7 +1876,8 @@ audio_result ws63_service_channel_unbind(ws63_service_channel *s)
 #ifdef WS63_AUDIO_IOB_PARAMETERS
     if(s->parameters.active)return AUDIO_E_BUSY;
 #endif
-    if(s->working || s->open_control_held || s->rx_drain_held || s->native.owned || s->tx_open || s->rx.initialized || s->owner->associated || s->owner->queued || s->owner->inflight)return AUDIO_E_BUSY;
+    if(s->working || s->open_control_held || s->rx_drain_held || s->native.owned || s->tx_open || s->rx.initialized || s->owner->associated || s->owner->queued || s->owner->inflight ||
+       ws63_service_tx_quiet(&s->tx_sdus)!=AUDIO_OK)return AUDIO_E_BUSY;
     audio_result r=audio_as_owner_channel_backend(s->owner,s->generation,NULL,NULL);
     if(r==AUDIO_OK)s->bound=0;
     return r;

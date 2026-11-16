@@ -6577,3 +6577,24 @@ logical-group/native-PDU anchors. test_native_tx_pair_window uses actual owner;
 test_iob_pair_pipeline adds delayed Host work -> fixed group window -> exact
 counter pair -> framed assembly -> formal core RX/sink, with clearly identified
 transport/control/clock/retirement/SDU-join fixtures. See sync-frame-contract.md.
+
+SDU retirement join (2026-11-17): existing native_tx_contract.py pair/window
+sets now execute the production ws63_service_tx metadata join. Versioned output
+retirement_join_version=1/sdu_completed requires exactly one public-ticket/result
+notice after all PDU takes (two after the explicit restart), independently
+checked; it does not prove peer delivery or select a board framing mode. The
+clock fixture is now eight entries; bounds/loop-UB warnings are errors. Prefix
+builds compile only their root case family to retain the original code-bank
+limit; all ten prefix cases remain. Old artifacts without join_version retain
+their recorded scope, never upgraded to the new contract.
+service_tx_link.py is shared by build_audio and service_timing_evidence: bounded
+actual call target addresses resolve duplicate static submit names and require
+prepare/publish/abort on the owning path. Tests: test_service_tx_link.py,
+test_native_tx_contract.py, test_service_timing_evidence.py; no devices. Timing
+link retirement_join=True is explicit for new builds; False is historical only.
+The standard host commands also run test_service_tx, actual channel collection
+and composed pair/core RX/sink; only transfer/control/return remain fixtures.
+All these tools are device-free; control_campaign/serial_flash are NOT and keep
+the existing authorized two-board safe-boundary requirements. Reproduce SDK
+flags from its manifest/driver-command; do not assume host enum/struct sizes
+match the pinned SDK ABI. See sync-frame-contract.md for known corrections.

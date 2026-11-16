@@ -32,6 +32,7 @@ list(APPEND SOURCES
     ${WS63_AUDIO_DIR}/core/audio_iob_business.c
     ${WS63_AUDIO_DIR}/core/audio_iob_resource.c
     ${WS63_AUDIO_DIR}/core/audio_iob_collect.c
+    ${WS63_AUDIO_DIR}/platform/ws63_service_tx.c
     ${WS63_AUDIO_DIR}/core/audio_iob_collect_cutover.c
     ${WS63_AUDIO_DIR}/core/audio_iob_airtime.c
     ${WS63_AUDIO_DIR}/core/audio_ws63_profile.c

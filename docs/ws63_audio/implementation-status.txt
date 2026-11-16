@@ -2037,3 +2037,12 @@ GC，未在板上启用分段，不能说正式无线标准SDU已接通；无新
 分账及已知边界详sync-frame-contract.md/pair-window-software-20261117-r1。
 实际adapter SDU结果聚合、封装/RX身份/receipt边界、周期交付和其它M0～M5继续ACTIVE；
 历史硬件FAIL/UNKNOWN/UNCONFIRMED、安全恢复/高格式低时延/AUTO/SLE/第三方/长测不变。
+
+2026-11-17 接续a60afe57：补齐实际channel的SDU完成映射，默认单片生产路径已使用；
+两片生产聚合在host/RV32链验证，真实take归还credit后才按全部结果通知公开SDU。
+1009/1010模型、1229工具、170 QEMU/141PD/40聚合及四SDK通过。上一阶段QEMU时钟
+夹具数组越界已纠正并全重跑，旧报告保留且不作该场景充分证据；其它审计/bank/配额/
+预算失败保留。SDK类型92B、组件净增88B；没有新载荷池/队列/任务/credit。实际封装
+责任、RX标准身份和pair板端路径仍未开放，不因聚合接入宣称标准无线通过。两角色
+正常retained回归计划已冻结、尚未执行；历史FAIL/UNKNOWN/UNCONFIRMED及其它M0～M5
+均保留。详sync-frame-contract.md/sdu-retirement-software-20261117-r1。

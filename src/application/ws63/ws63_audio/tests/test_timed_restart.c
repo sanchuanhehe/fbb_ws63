@@ -149,7 +149,7 @@ int main(void)
             assert(ws63_service_channel_poll(&restart_channel)==AUDIO_E_BUSY && core.stats.tx_used==1 &&
                 core.stats.credits==1 && !restart_channel.rx.stats.used && !restart_channel.receiving);
             test_returns[0]=(ws63_native_tx_result){.generation=restart_owner.generation,.source_generation=expected_generation,
-                .ticket=ticket,.result=AUDIO_E_TX_UNCONFIRMED,.generated_valid=1};
+                .ticket=ticket,.length=test_sdu,.result=AUDIO_E_TX_UNCONFIRMED,.generated_valid=1};
             test_return_count=1;test_return_cursor=0;tx_inflight=0;
             assert(ws63_service_channel_poll(&restart_channel)==AUDIO_OK && !restart_channel.working && tx_paused);
             assert(audio_backend_complete(&core,pending_generation,pending_token,AUDIO_OK)==AUDIO_OK && audio_poll(&core)==AUDIO_OK);

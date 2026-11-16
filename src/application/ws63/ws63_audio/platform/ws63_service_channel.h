@@ -4,6 +4,7 @@
 #include "ws63_native_channel.h"
 #include "ws63_audio_periodic.h"
 #include "ws63_native_tx.h"
+#include "ws63_service_tx.h"
 #include "ws63_radio_planner.h"
 #ifdef WS63_AUDIO_PCM_RETAINED_RESTART
 #include "ws63_stream_observation.h"
@@ -286,6 +287,7 @@ typedef struct ws63_service_channel {
     /* Owner-task snapshot immediately before native close resets its counters.
      * Valid only after close succeeds; not a second resource owner. */
     ws63_native_tx_stats tx_final;
+    ws63_service_tx tx_sdus; /* accepted SDU -> actual native retirement map */
     uint8_t tx_final_valid;
     ws63_native_tx_drain tx_drain;
     uint8_t tx_drain_held;

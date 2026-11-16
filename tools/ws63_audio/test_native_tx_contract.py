@@ -74,6 +74,15 @@ class TxCompositionEvidence(unittest.TestCase):
         for n in (0,5,6,7,8):
             bad=copy.deepcopy(row);bad['pair_window'][n]+=2
             self.assertFalse(independent_review(bad,'secure'),n)
+
+    def test_versioned_sdu_completion_join_requires_one_notice_after_both_takes(self):
+        row=self.pair();row.update(retirement_join_version=1,sdu_completed=[1,99,0xfffffff2])
+        self.assertTrue(independent_review(row,'secure'))
+        for values in (None,[],[2,99,0xfffffff2],[1,1,0xfffffff2],[1,99,0],[True,99,0xfffffff2]):
+            bad=copy.deepcopy(row);bad['sdu_completed']=values;self.assertFalse(independent_review(bad,'secure'))
+        bad=copy.deepcopy(row);del bad['sdu_completed'];self.assertFalse(independent_review(bad,'secure'))
+        for version in (True,2):
+            bad=copy.deepcopy(row);bad['retirement_join_version']=version;self.assertFalse(independent_review(bad,'secure'))
     def test_prefix_canary_lifecycle_and_original_constructors_independently_checked(self):
         for n in range(10):
             row=normal();row.update(kind=32+n,arg=0,native_input_contract_version=2,

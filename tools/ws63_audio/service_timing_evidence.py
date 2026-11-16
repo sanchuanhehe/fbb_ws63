@@ -13,6 +13,7 @@ from rx_identity_evidence import conditional_task_window,rx_task_window_observat
 from tx_acceptance_evidence import acceptance_observation
 from pcm_observation_evidence import native_tx_counter_observation
 from stack_audit import instructions
+from service_tx_link import service_tx_submit_link
 
 
 def linked_receive_admission(assembly,build=None,priority=False,revision=1,cold_control=False):
@@ -471,7 +472,7 @@ def runtime_time_observation(data,parent,generation):
         exercised=exercised,observation_pass=bool(exercised and s['clock_errors']==c['invalid']==0),full_acceptance=False)
 
 
-def linked_service_timing(assembly,source_budget=False,projected_context=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,radio_anchor=False,*,media_update=False):
+def linked_service_timing(assembly,source_budget=False,projected_context=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,radio_anchor=False,*,media_update=False,retirement_join=False):
     bodies={}
     for address,name,code in re.findall(r'^([0-9a-f]+) <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S):
         bodies.setdefault(name,[]).append((address,code))
@@ -495,7 +496,7 @@ def linked_service_timing(assembly,source_budget=False,projected_context=False,r
         'wake_receive_query':'arm_stream_deadline audio_ws63_host_next_receive',
         'wake_absolute_timer':'arm_stream_deadline ws63_native_deadline_at',
         'query_owned_pool':'ws63_service_channel_next_delivery audio_periodic_next_delivery'}
-    if any(type(v) is not bool for v in (source_budget,projected_context,receive_budget,clock_capture,clock_deadline,clock_provider,late_complete,radio_anchor,media_update)):
+    if any(type(v) is not bool for v in (source_budget,projected_context,receive_budget,clock_capture,clock_deadline,clock_provider,late_complete,radio_anchor,media_update,retirement_join)):
         raise ValueError('explicit source budget/projection selections required')
     if media_update:
         required['owned_submit']='ws63_service_channel_submit_origin ws63_service_update_submit'
@@ -535,6 +536,8 @@ def linked_service_timing(assembly,source_budget=False,projected_context=False,r
             'audio_iob_collect_next_receive':'audio_iob_collect_next_receive_origin'}
         required={k:' '.join(names.get(n,n) for n in v.split()) for k,v in required.items()}
     checks={k:edge(*v.split()) for k,v in required.items()}
+    tx_sdu_map=service_tx_submit_link(assembly,required['owned_submit'].split()[1]) if retirement_join else None
+    if retirement_join:checks['owned_submit']=tx_sdu_map['pass_']
     rom_edges={}
     if clock_deadline:
         # Pinned WS63 acore.sym: absolute ROM target, no linked application FUNC
@@ -546,7 +549,8 @@ def linked_service_timing(assembly,source_budget=False,projected_context=False,r
         rom_edges['continuation_tcxo_rom_call']=[caller,'uapi_tcxo_get_us',0x10d34a]
     if not all(checks.values()):raise ValueError('service timing link audit failed: '+repr(checks))
     return dict(scope='actual function-boundary direct/tail call witnesses; NOT every CFG, indirect/ROM path, clock error or RF acceptance',
-        checks=checks,edges={k:v.split() for k,v in required.items()},rom_edges=rom_edges,full_acceptance=False)
+        checks=checks,edges={k:v.split() for k,v in required.items()},rom_edges=rom_edges,
+        retirement_join_version=int(retirement_join),tx_sdu_map=tx_sdu_map,full_acceptance=False)
 
 
 def linked_deferred_reporting(assembly,symbols):

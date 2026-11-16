@@ -295,7 +295,7 @@ audio_result ws63_native_tx_take(uint16_t h,uint32_t g,ws63_native_tx_result *ou
 #endif
     if(test_return_count){*out=test_returns[test_return_cursor++];--test_return_count;return AUDIO_OK;}
     if(!tx_done)return AUDIO_E_BUSY;
-    *out=(ws63_native_tx_result){.generation=g,.ticket=tx_ticket,.result=AUDIO_E_TIMEOUT};
+    *out=(ws63_native_tx_result){.generation=g,.ticket=tx_ticket,.length=test_sdu,.result=AUDIO_E_TIMEOUT};
     tx_done=tx_inflight=0;return AUDIO_OK;
 }
 audio_result ws63_native_tx_pause(uint16_t h,uint32_t g)
