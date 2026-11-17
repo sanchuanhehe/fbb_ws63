@@ -9,7 +9,7 @@ static int overlap(const void *a,size_t an,const void *b,size_t bn)
     uintptr_t x=(uintptr_t)a,y=(uintptr_t)b;
     return an>UINTPTR_MAX-x || bn>UINTPTR_MAX-y || (an && bn && x<y+bn && y<x+an);
 }
-static audio_result publish(void *user,const ws63_native_tx_pair_window *window)
+static audio_result publish_body_sdu(void *user,const ws63_native_tx_pair_window *window)
 {
     const publication *p=user;
     ws63_service_tx_sdu request=*p->request;request.window=window;
@@ -41,7 +41,7 @@ audio_result ws63_service_timing_submit_periodic(ws63_service_timing *s,uint16_t
        (first?w->first_new_packets:w->second_new_packets)!=1 || (first?w->first_flush:w->second_flush)!=1)
         return AUDIO_E_UNSUPPORTED;
     if(r->length>r->geometry.max_sdu_bytes)return AUDIO_E_ARGUMENT;
-    const publication p={owner,r};s->borrowed_publish=publish;s->borrowed_publish_user=(void *)&p;s->borrowed_receipt=&receipt;
+    const publication p={owner,r};s->borrowed_publish=publish_body_sdu;s->borrowed_publish_user=(void *)&p;s->borrowed_receipt=&receipt;
     result=ws63_service_timing_submit(s,acb,r->handle,r->parent,w,first,group_origin,
         r->generation,r->ticket,r->data,r->length,r->generated_us,r->deadline_us);
     s->borrowed_publish=NULL;s->borrowed_publish_user=NULL;s->borrowed_receipt=NULL;return result;

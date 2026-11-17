@@ -1,0 +1,78 @@
+/* Actual endpoint/core + actual source-origin planner; Controller/timer,
+ * backend transport/retirement and observation sampler remain fixtures. */
+#define main retained_endpoint_models
+#include "test_pcm_endpoint.c"
+#undef main
+#include "ws63_service_timing.h"
+#include "ws63_native_llcp.h"
+static ws63_service_timing source_timing;
+static audio_iob_wire source_wire;
+static unsigned source_scopes,source_marks,source_overruns;
+static uint64_t receive_due;
+audio_result audio_ws63_host_next_receive(uint32_t generation,uint64_t *out)
+{assert(generation==core.generation && out && !irq);if(!receive_due)return AUDIO_E_BUSY;*out=receive_due;return AUDIO_OK;}
+audio_result ws63_native_work_source_scope(uint32_t parent,uint32_t generation,uint32_t budget)
+{assert(parent==attached_parent && generation==core.generation && budget==3000 && !irq);++source_scopes;source_timing.source_generation=generation;return AUDIO_OK;}
+audio_result ws63_native_work_source_mark(uint32_t parent,uint32_t generation,uint32_t index,uint32_t ticket,
+    uint64_t due,uint64_t generated,audio_result result)
+{
+    assert(parent==attached_parent && generation==core.generation && generated>=due && !irq);
+    assert(result==AUDIO_OK && ticket && index+1u==endpoint.next);++source_marks;
+    if(generated-due>3000)++source_overruns;
+    return AUDIO_OK;
+}
+audio_result ws63_native_tx_current_group(uint16_t handle,uint32_t parent,ws63_native_tx_group_reference *out)
+{
+    assert(handle==3 && parent==attached_parent && out && clock_us>=1000000);
+    *out=(ws63_native_tx_group_reference){(clock_us-1000000u)/10000u+1u,clock_us-1u,80};return AUDIO_OK;
+}
+audio_result ws63_native_llcp_task_clock(uint16_t acb,uint32_t parent,audio_radio_task_sample *out)
+{
+    assert(!acb && parent==attached_parent && out && !irq);
+    uint32_t tick=(uint32_t)(clock_us/125u);
+    *out=(audio_radio_task_sample){.reference={.generation=parent,.sequence=1,.remote_tick=tick,.local_tick=tick,
+        .observed_us=clock_us,.interval_ticks=80},.local_tick=tick,.remote={tick,(uint16_t)(clock_us%125u)},
+        .before_us=clock_us,.after_us=clock_us};return AUDIO_OK;
+}
+audio_result ws63_native_tx_submit_window(uint16_t h,uint32_t p,uint32_t t,const uint8_t *d,uint16_t n,
+    uint32_t g,uint64_t generated,uint64_t deadline,const ws63_native_tx_window *w)
+{(void)h;(void)p;(void)t;(void)d;(void)n;(void)g;(void)generated;(void)deadline;(void)w;assert(0);return AUDIO_E_STATE;}
+static audio_result actual_origin(uint32_t generation,uint64_t *origin,uint64_t *producer)
+{
+    assert(generation==core.generation);
+    return ws63_service_timing_origin(&source_timing,0,3,attached_parent,&source_wire,endpoint.node==1,0,origin,producer);
+}
+int main(void)
+{
+    for(unsigned node=1;node<=2;node++) {
+        memset(&source_timing,0,sizeof(source_timing));receive_due=0;source_scopes=source_marks=source_overruns=0;
+        audio_as_configuration ap[2];ap[0]=(audio_as_configuration){.present=7,.format=audio_pcm_16k(10000),
+            .qos={.interval_us=10000,.maximum_sdu=320,.transport_ms=20,.buffer_ms=60,.set_id=1,.group_id=1}};
+        ap[1]=ap[0];assert(audio_ws63_pcm_proposal(ap,(uint8_t)(node-1u),0x123456,8000,&source_wire)==AUDIO_OK);
+        periodic_origin_hook=actual_origin;init(node);uint64_t origin=endpoint.origin;
+        assert(source_scopes==1 && source_timing.origin_valid && source_timing.source_budget.phase_us>=250 &&
+            source_timing.source_budget.source_end_us<=source_timing.choice.through_us &&
+            source_timing.source_budget.rx_ready_us<=source_timing.source_rx.earliest_us);
+        generation_delay=500;
+        for(unsigned frame=0;frame<6;frame++) {
+            clock_us=origin+frame*10000u;assert(audio_poll(&core)==AUDIO_OK);
+            assert(audio_pcm_endpoint_poll()==0 && audio_poll(&core)==AUDIO_OK && transmissions==frame+1u);
+            assert(endpoint.origin==origin && endpoint.source_run.last_us==origin+frame*10000u+500u);
+        }
+        assert(source_marks==6 && !source_overruns && !endpoint.skipped && !stream_prints);
+        for(unsigned i=0;i<4;i++)assert(endpoint.source_samples[i].scheduled==origin+i*10000u &&
+            endpoint.source_samples[i].generated==origin+i*10000u+500u && endpoint.source_samples[i].deadline==origin+i*10000u+100000u);
+        receive_due=clock_us+1000;assert(audio_pcm_endpoint_poll()==0 && deadline_due==receive_due && transmissions==6);receive_due=0;
+        clock_us=origin+85000;assert(audio_pcm_endpoint_poll()==0 && audio_poll(&core)==AUDIO_OK &&
+            endpoint.skipped==2 && endpoint.source_run.last_index==8 && endpoint.origin==origin && source_overruns==1);
+        assert(deadline_due==origin+90000); /* never actual-arrival+period */
+        assert(audio_pcm_endpoint_request_stop(clock_us)==AUDIO_OK && audio_pcm_endpoint_poll()==0 && poll_stop_tail()==AUDIO_OK);
+        assert(endpoint.phase==(node==1?RELEASE:WAIT_RELEASE));
+        if(node==1)assert(audio_pcm_endpoint_poll()==0);else assert(audio_request(&core,AUDIO_RELEASE,NULL)==AUDIO_OK);
+        assert(audio_poll(&core)==AUDIO_OK && audio_pcm_endpoint_poll()==1 && !deadline_active && !core.stats.tx_used && core.stats.credits==2);
+        assert(endpoint.source_run.stop_kind==3 && source_marks==7);
+        generation_delay=0;
+        printf("ACTUAL_PERIODIC_ENDPOINT node=%u source=7 skipped=2 observed_late_job=1 absolute_axis=1 retired_report=1; origin planner actual C, timer/transport/sampler fixtures, no RF proof\n",node);
+    }
+    return 0;
+}

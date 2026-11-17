@@ -133,6 +133,14 @@ enum { AUDIO_WS63_FRAME=1, AUDIO_WS63_BANDWIDTH=2, AUDIO_WS63_PILOT=2 };
 #else
 enum { AUDIO_WS63_FRAME=0, AUDIO_WS63_BANDWIDTH=0, AUDIO_WS63_PILOT=3 };
 #endif
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+#undef AUDIO_WS63_PROFILE_NAME
+#ifdef WS63_AUDIO_PCM_SECURE
+#define AUDIO_WS63_PROFILE_NAME "ws63-pcm-gfsk1m-body-periodic-v1-secure-experimental"
+#else
+#define AUDIO_WS63_PROFILE_NAME "ws63-pcm-gfsk1m-body-periodic-v1-plain-experimental"
+#endif
+#endif
 enum {
 #if defined(WS63_AUDIO_PCM_SERVICE_TIMING) && !defined(WS63_AUDIO_PCM_BODY_PERIODIC)
     AUDIO_WS63_SERVICE_ANCHOR_US=8000, AUDIO_WS63_SERVICE_REFERENCE_US=6000,

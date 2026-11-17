@@ -2423,3 +2423,13 @@ signed不变，无HIL/RF/刷板/复位。当前SDK仍BODY FIFO/LOCAL，新入口
   consumer最终软件验证1221/1222、工具1334、default SDK三构建通过且旧signed
   字节不变；新环境入口实际拒绝，无候选manifest。通道类型+2440B，未测新SDK
   峰值或硬件；详body-periodic-channel-software-20261118-r1/review.json。
+
+2026-11-18 周期BODY应用接入：真实endpoint调用既有source-origin planner、绝对
+生成与RX deadline；新增两node/两配置软件测试，跨周期跳过与静止输出有记录。
+显式--pcm-body-periodic可构建plain/secure候选，scope v3记录实际wire A/R；唯一
+同步publisher及冷报告调用另有链接见证。新硬件验收仍禁用，未进行新设备操作。
+软件/SDK/静态结果分账详sync-frame-contract.md及body-periodic-entry-software-
+20261118-r1/review.json。当前单SDU单PDU限制未扩大，RF唯一封装者/真实加密和两板
+正式周期交付未证明；原失败、M0～M5、高格式低时延/AUTO及goal ACTIVE均保持。
+  本轮实际验证：1223/1224主机、1341工具、5SDK；10次/池保留exe重放；三旧signed
+  未变。新候选静态SRAM/栈分账另列，非硬件峰值。plain首轮旧审计失败继续保留。

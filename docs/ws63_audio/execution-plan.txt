@@ -5434,3 +5434,12 @@ BODY定时收发/正式回调/sink组合，不改变已接受wire或板端参数
   consumer里程碑最终：主机1221/1222、工具1334通过；三default SDK与旧signed
   逐字节一致，环境变量新入口反例被SDK configure明确拒绝。RV32类型+2440B，
   仅通道工作区差额非总RAM/栈峰值。review.json保留证据，源码另按提交绑定。
+
+2026-11-18 e31b34d79接续：完成周期BODY应用源/报告和显式SDK构建入口。实际source
+origin规划仍走绝对轴、提前RX唤醒；新报告v3从协商wire取A/R，旧FIFO与1440入口保留。
+隔离候选仅320B/10ms/明确1s，非长测替代；通用硬件验收拒绝新版本，尚未刷板或RF。
+详sync-frame-contract.md“应用入口与可构建候选”和对应software/review.json。下一
+安全边界补新版本独立观测/判据，再协调原prehost故障与两板候选，不能自动复位补跑。
+唯一RF封装者/实际MIC/周期r1/校准时延/恢复/AUTO及完整M0～M5和高目标仍未完成。
+  应用候选最终：1223/1224主机、1341工具、5SDK通过；三旧signed未变，新两SDK
+  436组件输入一致。r2静态栈证据分账，不替代8KiB/7KiB硬件阶段门槛；无HIL/RF。

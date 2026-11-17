@@ -7173,3 +7173,25 @@ sync-frame-contract.md当日接入节及timed-body-bridge-software-20261118-r1/r
   和RELEASE；native执行translator及guard/constructor边界，不能称空口/加密通过。
   component.cmake仍拒绝WS63_AUDIO_PCM_BODY_PERIODIC=1；app/source/report与manifest
   尚未接好，禁止只改guard刷板。详sync-frame-contract.md当日consumer节。
+
+周期BODY显式应用/SDK入口（2026-11-18，候选非硬件验收）：
+  python3 tools/ws63_audio/build_audio.py NEW --control-node 1 --service-db \
+    --service-properties --service-config --service-channel --pcm-session \
+    --startup-policy ready-gate --iob-open-lead-events 20 --parent-timeout-ms 5000 \
+    --pcm-duration-ms 1000 --pcm-body-periodic
+  secure候选另加 --pcm-secure --parent-fresh-pair；若需要现有冷capture，三项
+  --pcm-layout-capture --pcm-tx-envelope --pcm-rx-envelope必须同时选，仅secure允许。
+  输入：固定本机SDK/库/ROM及现有组件；输出NEW下source/tools、ELF/map/固件、manifest
+  和静态链接审计。只构建，不访问USB、不烧录、复位或删除绑定；fresh-pair仅在未来
+  明确运行该固件时执行原厂配对流程，当前没有执行设备动作。
+  --pcm-body-periodic隐含原有timing/source-budget/jobs/receive-budget，严格1s/320B，
+  拒绝混合高格式/恢复/重启/参数更新。普通BODY、旧1440和SLE入口保留；非已支持能力。
+  service_timing_policy v3保存推导规则，实际A/R须从本次wire/新冷scope取得，不能猜8/6。
+  service_tx_link使用nm范围的split direct+callback literal见证，不称完整间接CFG。
+  新test_body_periodic_endpoint_plain|secure执行应用source-origin/绝对轴，后端为夹具；
+  test_host.py NEW --sanitize [--pool-1440]保存全部回归。Python unittest同原入口。
+  旧campaign_profile拒绝新候选版本，避免沿用旧硬件判据误通过。无两板/RF新结果；
+  依赖与真实命令/hash/失败及未知边界详sync-frame-contract.md当日节与software/review。
+  stack_audit.py BUILD NEW_OUTPUT按pcm_body_periodic_version选择新receipt路径，
+  同步borrow派发/回调publisher分别报告，不伪造直接边；selected reservation为空
+  时保持未知。仅分析ELF/map/manifest，无设备动作。旧r1审计保留，r2修订独立记录。

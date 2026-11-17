@@ -59,6 +59,26 @@ class StackAuditTest(unittest.TestCase):
         broken=[dict(r,edges=[]) if r['name']==names[2] else r for r in rows]
         self.assertFalse(path_evidence(broken,clock_path(broken,old))['all_edges_present'])
 
+    def test_body_periodic_stack_keeps_receipt_and_indirect_publisher_frontiers_separate(self):
+        path=['ws63_service_channel_submit_origin','body_submit','ws63_service_timing_submit_periodic',
+            'ws63_service_timing_submit','audio_iob_collect_assign_received_origin','audio_iob_collect_at_origin','audio_iob_periodic_measure']
+        pub=['publish_body_sdu','ws63_service_tx_submit_periodic','submit_periodic','ws63_native_tx_submit_input_window']
+        names=path+pub+['publish_periodic'];addresses={n:0x100+i*0x100 for i,n in enumerate(names)}
+        links={a:[b] for chain in (path,pub) for a,b in zip(chain,chain[1:])}
+        links['ws63_service_timing_submit'].append('publish_periodic')
+        rows=[]
+        for n in names:
+            a=addresses[n];code=[(a,'push','{ra},-16')]
+            code += [(a+2+i*4,'jal',f'ra,{addresses[t]:x} <{t}>') for i,t in enumerate(links.get(n,[]))]
+            rows.append(analyze_function(dict(name=n,address=a,size=64),code,set(addresses.values())))
+        result=service_timing_paths(rows,body_periodic=True)
+        for key,frames in (('tx_collection_arithmetic',7),('tx_borrow_dispatch',5),('tx_borrow_publisher',4)):
+            self.assertTrue(result[key]['all_edges_present']);self.assertEqual(result[key]['selected_path_reservation'],frames*16)
+        self.assertFalse(service_timing_paths(rows)['tx_collection_arithmetic'].get('all_edges_present',False))
+        bad=[dict(r,edges=[]) if r['name']=='ws63_service_timing_submit_periodic' else r for r in rows]
+        self.assertFalse(service_timing_paths(bad,body_periodic=True)['tx_borrow_dispatch']['all_edges_present'])
+        self.assertNotIn('publish_periodic',[f['name'] for f in result['tx_borrow_publisher']['functions']])
+
     def test_deadline_clock_tx_and_ordinary_paths_have_distinct_owner_calls(self):
         tx=['ws63_service_timing_submit','ws63_native_llcp_task_clock','ws63_native_clock_latch']
         names=tx+['ws63_native_llcp_task_clock_observed','ws63_native_clock_latch_observed',

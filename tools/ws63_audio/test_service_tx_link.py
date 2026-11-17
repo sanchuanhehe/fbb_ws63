@@ -36,6 +36,36 @@ class ServiceTxLink(unittest.TestCase):
         self.assertFalse(service_tx_submit_link(text.replace('body_submit','unknown'),
             'ws63_native_tx_submit_input_origin',body_transport=True)['pass_'])
         with self.assertRaises(ValueError):service_tx_submit_link(text,'unused',body_transport=1)
+    def test_periodic_body_requires_split_sized_owner_and_callback_witnesses(self):
+        rows=[(0x100,'ws63_service_channel_submit_origin',[(0x200,'body_submit')]),
+            (0x200,'body_submit',[(0x300,'ws63_service_timing_submit_periodic')]),
+            (0x300,'ws63_service_timing_submit_periodic',[(0x400,'ws63_service_timing_submit')]),
+            (0x400,'ws63_service_timing_submit',[(0x500,'publish_periodic')]),
+            (0x500,'publish_periodic',[]),
+            (0x600,'publish_body_sdu',[(0x700,'ws63_service_tx_submit_periodic')]),
+            (0x700,'ws63_service_tx_submit_periodic',[(0x800,'submit_periodic')]),
+            (0x800,'submit_periodic',[(0x900,'ws63_service_tx_prepare'),(0xa00,'ws63_service_tx_publish'),
+                (0xb00,'ws63_service_tx_abort'),(0xc00,'ws63_native_tx_submit_input_window')]),
+            (0x900,'ws63_service_tx_prepare',[]),(0xa00,'ws63_service_tx_publish',[]),
+            (0xb00,'ws63_service_tx_abort',[]),(0xc00,'ws63_native_tx_submit_input_window',[])]
+        text=''.join(function(*r) for r in rows).replace('  304: 8082 ret',
+            '  304: 00000000 l.li a5,0x600\n  30a: 8082 ret').replace('  500: 8082 ret',
+            '  500: 00000000 jalr a5\n  504: 8082 ret')
+        nm=''.join(f'{a:08x} 00000040 t {n}\n' for a,n,_ in rows)
+        def audit(t=text,n=nm):return service_tx_submit_link(t,'ws63_native_tx_submit_input_window',
+            body_transport=True,body_periodic=True,symbols=n)
+        r=audit();self.assertTrue(r['pass_']);self.assertTrue(r['indirect_dispatch']);self.assertFalse(r['full_acceptance'])
+        for old,new in [('l.li a5,0x600','l.li a5,0x604'),('jalr a5','ret'),
+            ('800: 000000ef jal ra,900 <ws63_service_tx_prepare>','800: 000000ef .word 900 <ws63_service_tx_prepare>'),
+            ('<ws63_service_timing_submit>','<unrelated>'),
+            ('<ws63_native_tx_submit_input_window>','<ws63_native_tx_submit_input_origin>')]:
+            with self.subTest(old=old):self.assertFalse(audit(text.replace(old,new))['pass_'])
+        # The call/pointer-looking instructions outside the exact FUNC size
+        # cannot make a truncated bridge acceptable.
+        self.assertFalse(audit(n=nm.replace('00000300 00000040','00000300 00000004'))['pass_'])
+        for kw in ({'body_transport':False,'symbols':nm},{'body_transport':True,'symbols':None}):
+            with self.assertRaises(ValueError):service_tx_submit_link(text,'ws63_native_tx_submit_input_window',body_periodic=True,**kw)
+
     def check(self,text):return service_tx_submit_link(text,'ws63_native_tx_submit_origin')
     def test_actual_target_wrapper_and_metadata_edges_required(self):
         result=self.check(image());self.assertTrue(result['pass_'])

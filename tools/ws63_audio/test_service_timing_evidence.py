@@ -385,6 +385,42 @@ class ServiceTiming(unittest.TestCase):
         for bad in ('',symbols+symbols,symbols.replace('00000001','00000004')):
             with self.assertRaises(ValueError):linked_deferred_reporting(raw,bad)
 
+    def test_periodic_body_deferred_reports_use_normal_retirement_gate(self):
+        raw=''
+        for name,base in [('raw_report_once',0x100),('ledger_report_once',0x200),('radio_report_if_quiet',0x300)]:
+            raw+=f'{base:08x} <{name}>:\n {base:x}: 00000000 l.li a5,0xa10000\n {base+4:x}: 00000000 lbu a5,0(a5)\n {base+8:x}: 00000000 beqz a5,{base+16:x} <{name}+0x10>\n {base+12:x}: 000000ef jal ra,1000 <output>\n {base+16:x}: 00008067 ret\n'
+        raw+='''00000400 <audio_service_session_reports_flush>:
+ 400: 000000ef jal ra,700 <audio_service_session_reports_ready>
+ 404: 00000000 bnez a0,430 <audio_service_session_reports_flush+0x30>
+ 408: 00000000 li a5,1
+ 40c: 00000000 l.li s0,0xa10000
+ 410: 00000000 sb a5,0(s0)
+ 414: 000000ef jal ra,100 <raw_report_once>
+ 418: 000000ef jal ra,300 <radio_report_if_quiet>
+ 41c: 000000ef jal ra,800 <retired_detail_report.part.5>
+ 430: 00008067 ret
+00000500 <audio_service_session_channel_poll>:
+ 500: 000000ef jal ra,100 <raw_report_once>
+00000600 <audio_pcm_endpoint_reports_flush>:
+ 600: 000000ef jal ra,400 <audio_service_session_reports_flush>
+00000700 <audio_service_session_reports_ready>:
+ 700: 000000ef jal ra,1000 <audio_service_session_media_quiescent>
+ 704: 000000ef jal ra,1000 <ws63_native_ssap_quiescent>
+ 708: 000000ef jal ra,1000 <ws63_native_llcp_parent_retired>
+00000800 <retired_detail_report.part.5>:
+ 800: 000000ef jal ra,200 <ledger_report_once>
+'''
+        symbols='00a10000 00000001 b timing_reports_released\n'
+        r=linked_deferred_reporting(raw,symbols,body_periodic=True)
+        self.assertTrue(all(r['checks'].values()));self.assertEqual(r['terminal'],'audio_service_session_reports_flush')
+        with self.assertRaises(ValueError):linked_deferred_reporting(raw,symbols)
+        for old,new in [('bnez a0,430','beqz a0,430'),('li a5,1','li a5,0'),
+            ('430: 00008067 ret','430: 000000ef jal ra,1000 <output>\n 434: 00008067 ret'),
+            ('<ws63_native_llcp_parent_retired>','<unrelated>'),('<ws63_native_ssap_quiescent>','<unrelated>'),
+            ('800: 000000ef jal ra,200 <ledger_report_once>','800: 000000ef jal ra,200 <unrelated>')]:
+            with self.subTest(old=old),self.assertRaises(ValueError):linked_deferred_reporting(raw.replace(old,new),symbols,body_periodic=True)
+        with self.assertRaises(ValueError):linked_deferred_reporting(raw,symbols,body_periodic=1)
+
     def test_failed_epoch_diagnostics_never_authorize_normal_lifetime(self):
         raw,wire=fixture()
         ready=f'[AUDIOCTRL] SERVICE_CHANNEL_READY generation=7 epoch=2 role=0 handle=3 irq=0 wire={wire.hex()}\n'.encode()

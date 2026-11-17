@@ -615,8 +615,9 @@ if("$ENV{WS63_AUDIO_PCM_TX_CHECKED_COPY}" STREQUAL "1")
 endif()
 
 if("$ENV{WS63_AUDIO_PCM_SERVICE_TIMING}" STREQUAL "1")
-    if(NOT "$ENV{WS63_AUDIO_PCM_TX_CHECKED_COPY}" STREQUAL "1" OR
-       NOT "$ENV{WS63_AUDIO_PCM_1440_SESSION}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_PCM_BODY_PERIODIC}" STREQUAL "1" AND
+       (NOT "$ENV{WS63_AUDIO_PCM_TX_CHECKED_COPY}" STREQUAL "1" OR
+        NOT "$ENV{WS63_AUDIO_PCM_1440_SESSION}" STREQUAL "1"))
         message(FATAL_ERROR "Service timing requires explicit checked1440B comparison")
     endif()
     foreach(audio_source IN LISTS SOURCES)
@@ -1121,7 +1122,26 @@ endif()
 # Explicit software BODY carried over the existing opaque native input. This
 # qualifier does not assert unique RF encapsulation or widen PCM capabilities.
 if("$ENV{WS63_AUDIO_PCM_BODY_PERIODIC}" STREQUAL "1")
-    message(FATAL_ERROR "Periodic BODY consumer is software-tested only; app/source/report and build manifest entry not enabled")
+    foreach(required WS63_AUDIO_PCM_BODY_TRANSPORT WS63_AUDIO_PCM_SERVICE_TIMING
+            WS63_AUDIO_PCM_SOURCE_BUDGET WS63_AUDIO_PCM_SOURCE_JOBS WS63_AUDIO_PCM_RECEIVE_BUDGET
+            WS63_AUDIO_PCM_SESSION WS63_AUDIO_SERVICE_CHANNEL WS63_AUDIO_SERVICE_PROPERTIES)
+        if(NOT "$ENV{${required}}" STREQUAL "1")
+            message(FATAL_ERROR "Periodic BODY requires ${required}")
+        endif()
+    endforeach()
+    foreach(excluded WS63_AUDIO_PCM_PSK4M WS63_AUDIO_PCM_1440_SESSION WS63_AUDIO_PCM_20MS_EXPERIMENT
+            WS63_AUDIO_PCM_PERIOD_SWITCH WS63_AUDIO_IOB_MEDIA_UPDATE WS63_AUDIO_PCM_RESTART
+            WS63_AUDIO_PCM_RECOVERY WS63_AUDIO_PCM_TX_PRESSURE WS63_AUDIO_PCM_LATE_COMPLETE)
+        if("$ENV{${excluded}}" STREQUAL "1")
+            message(FATAL_ERROR "Periodic BODY excludes ${excluded}")
+        endif()
+    endforeach()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS
+                WS63_AUDIO_PCM_BODY_PERIODIC=1 WS63_AUDIO_PCM_BODY_TRANSPORT=1)
+        endif()
+    endforeach()
 endif()
 if("$ENV{WS63_AUDIO_PCM_TX_PRESSURE}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_PCM_BODY_TRANSPORT}" STREQUAL "1" OR

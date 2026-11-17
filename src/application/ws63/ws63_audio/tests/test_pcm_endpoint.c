@@ -58,6 +58,10 @@ audio_result audio_service_session_reports_flush(uint32_t parent)
 }
 static audio_result source_origin_result;
 static unsigned source_origin_invalid;
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+/* Test-only clock/Controller seam; the application still calls its real Host API. */
+static audio_result (*periodic_origin_hook)(uint32_t,uint64_t *,uint64_t *);
+#endif
 static int64_t source_query_advance;
 static uint64_t source_query_tail;
 static unsigned source_query_calls,source_future_producer,source_zero_producer,source_past_origin;
@@ -82,6 +86,9 @@ audio_result audio_ws63_host_source_origin(uint32_t generation,uint64_t *origin,
 {
     assert(generation==core.generation && !osal_in_interrupt() && task_id==15);
     ++source_query_calls;
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+    if(periodic_origin_hook)return periodic_origin_hook(generation,origin,producer);
+#endif
     if(source_query_advance<0)clock_us-=(uint64_t)-source_query_advance;
     else clock_us+=(uint64_t)source_query_advance;
     if(source_origin_result) {clock_us+=source_query_tail;return source_origin_result;}

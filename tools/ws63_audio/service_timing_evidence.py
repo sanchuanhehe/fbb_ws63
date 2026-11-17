@@ -472,7 +472,7 @@ def runtime_time_observation(data,parent,generation):
         exercised=exercised,observation_pass=bool(exercised and s['clock_errors']==c['invalid']==0),full_acceptance=False)
 
 
-def linked_service_timing(assembly,source_budget=False,projected_context=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,radio_anchor=False,*,media_update=False,retirement_join=False,receipt=False):
+def linked_service_timing(assembly,source_budget=False,projected_context=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,radio_anchor=False,*,media_update=False,retirement_join=False,receipt=False,body_periodic=False,symbols=None):
     bodies={}
     for address,name,code in re.findall(r'^([0-9a-f]+) <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S):
         bodies.setdefault(name,[]).append((address,code))
@@ -496,7 +496,7 @@ def linked_service_timing(assembly,source_budget=False,projected_context=False,r
         'wake_receive_query':'arm_stream_deadline audio_ws63_host_next_receive',
         'wake_absolute_timer':'arm_stream_deadline ws63_native_deadline_at',
         'query_owned_pool':'ws63_service_channel_next_delivery audio_periodic_next_delivery'}
-    if any(type(v) is not bool for v in (source_budget,projected_context,receive_budget,clock_capture,clock_deadline,clock_provider,late_complete,radio_anchor,media_update,retirement_join,receipt)):
+    if any(type(v) is not bool for v in (source_budget,projected_context,receive_budget,clock_capture,clock_deadline,clock_provider,late_complete,radio_anchor,media_update,retirement_join,receipt,body_periodic)):
         raise ValueError('explicit source budget/projection selections required')
     if media_update:
         required['owned_submit']='ws63_service_channel_submit_origin ws63_service_update_submit'
@@ -542,8 +542,18 @@ def linked_service_timing(assembly,source_budget=False,projected_context=False,r
         if media_update:
             required['media_selection']='ws63_service_timing_submit audio_iob_collect_assign_received_cutover'
             required['receipt_uses_accepted_cutover']='audio_iob_collect_assign_received_cutover audio_iob_collect_at_cutover'
+    if body_periodic:
+        if not (source_budget and projected_context and receive_budget and radio_anchor and retirement_join and receipt) or media_update or late_complete:
+            raise ValueError('isolated periodic BODY owner selections required')
+        required.pop('bounded_native_publish')
+        required.pop('owned_projected_core')
+        required['owned_submit']='ws63_service_channel_submit_origin ws63_native_tx_submit_input_window'
+        required['owned_timed_push']='rx audio_periodic_push_identified'
+        required.update(body_timing_bridge='body_submit ws63_service_timing_submit_periodic',
+            same_body_timing='ws63_service_timing_submit_periodic ws63_service_timing_submit',
+            body_publisher='publish_body_sdu ws63_service_tx_submit_periodic')
     checks={k:edge(*v.split()) for k,v in required.items()}
-    tx_sdu_map=service_tx_submit_link(assembly,required['owned_submit'].split()[1]) if retirement_join else None
+    tx_sdu_map=service_tx_submit_link(assembly,required['owned_submit'].split()[1],body_transport=body_periodic,body_periodic=body_periodic,symbols=symbols) if retirement_join else None
     if retirement_join:checks['owned_submit']=tx_sdu_map['pass_']
     rom_edges={}
     if clock_deadline:
@@ -560,8 +570,9 @@ def linked_service_timing(assembly,source_budget=False,projected_context=False,r
         retirement_join_version=int(retirement_join),tx_sdu_map=tx_sdu_map,full_acceptance=False)
 
 
-def linked_deferred_reporting(assembly,symbols):
+def linked_deferred_reporting(assembly,symbols,*,body_periodic=False):
     """Exact cold-gate/terminal-call witnesses, not a complete CFG proof."""
+    if type(body_periodic) is not bool:raise ValueError('explicit periodic BODY selection required')
     matches=re.findall(r'^([0-9a-f]+) 0*1 [bB] timing_reports_released$',symbols,re.M)
     if len(matches)!=1:raise ValueError('one byte BSS report gate required')
     gate=int(matches[0],16)
@@ -634,24 +645,52 @@ def linked_deferred_reporting(assembly,symbols):
             guards[name]=dict(gate=gate,branch=at,cold_return=target[0] if target else None,
                 bounded_normal_read_guard=read_guard)
         checks[name+'_cold_returns_before_work']=ok
-    final=body('audio_service_session_rx_events_report');code=instructions(final)
+    terminal='audio_service_session_reports_flush' if body_periodic else 'audio_service_session_rx_events_report'
+    final=body(terminal);code=instructions(final)
     setters=[]
     for i,(a,op,arg) in enumerate(code):
         pointer=re.fullmatch(r'(\w+),0x([0-9a-f]+)',arg)
         if op!='l.li' or not pointer or int(pointer[2],16)!=gate:continue
         for j,(at,store,operand) in enumerate(code[i+1:],i+1):
             value=re.fullmatch(r'(\w+),0\('+pointer[1]+r'\)',operand)
-            if store=='sb' and value and any(p[1]=='li' and p[2]==value[1]+',1' for p in code[i+1:j]):setters.append(at)
-    quiet=calls(final,'audio_service_session_media_quiescent')
-    report_calls={n:calls(final,n) for n in ('raw_report_once','radio_report_if_quiet','ledger_report_once')}
+            if store=='sb' and value:
+                # GCC may materialize the shared constant before the gate
+                # pointer (normal flag and timing flag both receive one).
+                prior=code[max(0,i-4):j] if body_periodic else code[i+1:j]
+                definitions=[(k,p) for k,p in enumerate(prior) if p[2].split(',')[0]==value[1] and
+                    p[1] not in ('sb','sh','sw','beqz','bnez','beq','bne')]
+                if definitions and definitions[-1][1][1]=='li' and definitions[-1][1][2]==value[1]+',1' and not any(
+                    p[1] in ('jal','jal16','call','jalr') for p in prior[definitions[-1][0]+1:]):setters.append(at)
+    quiet=calls(final,'audio_service_session_reports_ready' if body_periodic else 'audio_service_session_media_quiescent')
+    if body_periodic:
+        details=re.findall(r'^[0-9a-f]+ <(retired_detail_report(?:\.part\.\d+)?)>:',assembly,re.M)
+        if len(details)!=1:raise ValueError('unique retired detail outlet required')
+        outlets=('raw_report_once','radio_report_if_quiet',details[0])
+        checks['retired_details_include_ledger']=bool(calls(body(details[0]),'ledger_report_once'))
+        ready=body('audio_service_session_reports_ready')
+        for target in ('audio_service_session_media_quiescent','ws63_native_ssap_quiescent','ws63_native_llcp_parent_retired'):
+            checks['normal_ready_'+target]=bool(calls(ready,target))
+        # Witness the actual nonzero-result branch to the final return before
+        # either release flag is stored, not merely the presence of a call.
+        qi=next((i for i,x in enumerate(code) if quiet and x[0]==quiet[0]),None)
+        after=code[qi+1:qi+4] if qi is not None else []
+        branches=[x for x in after if x[1]=='bnez' and x[2].startswith('a0,')]
+        destination=int(branches[0][2].split(',')[1].split()[0],16) if len(branches)==1 else -1
+        tail=[x for x in code if x[0]>=destination]
+        checks['normal_ready_failure_returns_before_release']=bool(setters and len(tail) in (1,2) and
+            tail[-1][1] in ('ret','popret') and all(x[1] in ('mv','ret','popret') for x in tail) and destination>setters[0])
+    else:outlets=('raw_report_once','radio_report_if_quiet','ledger_report_once')
+    report_calls={n:calls(final,n) for n in outlets}
     checks['terminal_release_after_quiet_before_reports']=(len(setters)==len(quiet)==1 and
         quiet[0]<setters[0] and all(len(v)==1 and setters[0]<v[0] for v in report_calls.values()))
     caller=body('audio_service_session_channel_poll')
     checks['no_unguarded_channel_dumps']=not calls(caller,'tx_raw_report') and not calls(caller,'tx_ledger_report')
-    checks['existing_security_retirement_terminal_hook']=bool(calls(body('parent_auth_retired'),'audio_service_session_rx_events_report'))
+    if body_periodic:
+        checks['endpoint_normal_retirement_terminal_hook']=bool(calls(body('audio_pcm_endpoint_reports_flush'),terminal))
+    else:checks['existing_security_retirement_terminal_hook']=bool(calls(body('parent_auth_retired'),'audio_service_session_rx_events_report'))
     if not all(checks.values()):raise ValueError('deferred report link witness failed: '+repr(checks))
     return dict(scope='cold byte gate and ordered actual terminal-call witnesses; no complete CFG, timing or hardware proof',
-        checks=checks,guards=guards,gate_setters=setters,full_acceptance=False)
+        checks=checks,guards=guards,gate_setters=setters,terminal=terminal,full_acceptance=False)
 
 
 FIELDS={

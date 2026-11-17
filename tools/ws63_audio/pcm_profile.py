@@ -10,7 +10,7 @@ EVENT_PROFILES.update({f'first{n}':(f'ws63-pcm-psk4m-mcs10-v10-first{n}-margin-d
 
 
 COORDINATOR_REVISIONS=('pcm_start_commit_version','pcm_start_budget_version','pcm_cold_control_version','pcm_pending_start_rx_version','pcm_start_hold_version','pcm_auth_budget_version','pcm_core_scan_version')
-TRANSPORT_REVISIONS=('native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','native_rx_custody_version','pcm_retired_report_version','pcm_fault_source_version')
+TRANSPORT_REVISIONS=('pcm_body_periodic_version','native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','native_rx_custody_version','pcm_retired_report_version','pcm_fault_source_version')
 def tx_storage_policy(build):
     """Versioned owned storage, distinct from the retained ALIGN4 test alias."""
     version=build.get('pcm_tx_storage_version',0);alignment=build.get('pcm_tx_storage_alignment',0)
@@ -97,8 +97,16 @@ def coordinator_revisions(manifest):
     return {**{key:manifest.get(key,0) for key in COORDINATOR_REVISIONS+TRANSPORT_REVISIONS},
         **{key:manifest.get(key,default) for key,default in (('pcm_start_hold_node',None),('pcm_start_hold_us',0),('pcm_start_hold_effective_us',0))}}
 
-def service_timing_policy(source_budget=False):
-    if type(source_budget) is not bool:raise ValueError('explicit source budget selection required')
+def service_timing_policy(source_budget=False,*,body_periodic=False):
+    if type(source_budget) is not bool or type(body_periodic) is not bool:raise ValueError('explicit timing selections required')
+    if body_periodic:
+        if not source_budget:raise ValueError('periodic BODY requires source phase budget')
+        return dict(version=3,anchor_mode='derived-at-open',reference_mode='minimum-A-then-source-window-R',
+            setup_us=1000,dispatch_grace_us=2000,physical_bound_verified=False,
+            source_phase_policy=dict(version=1,minimum_us=250,preferred_us=2000,quantum_us=125,source_job_us=3000,handoff_us=500),
+            body_policy=dict(version=1,interval_us=10000,sdu_bytes=320,body_bytes=323,
+                quantum_us=125,host_us=1000,clock_us=250,ready_phase_us=2625,ready_radius_us=2375,
+                reference_lt_period=True,buffer_origin='complete-SDU'))
     p=dict(version=2 if source_budget else 1,anchor_us=8000,reference_us=6000,
         setup_us=1000,dispatch_grace_us=2000,physical_bound_verified=False)
     if source_budget:p['source_phase_policy']=dict(version=1,minimum_us=250,preferred_us=2000,
@@ -121,9 +129,12 @@ def service_duration_ms(build):
     """
     revision=build.get('pcm_service_duration_version',0)
     duration=build.get('pcm_duration_ms',3000)
-    if type(revision) is not int or revision not in (0,1) or type(duration) is not int:
+    if type(revision) is not int or revision not in (0,1,2) or type(duration) is not int:
         raise ValueError('typed service source-duration revision and milliseconds required')
-    if revision==0:
+    if revision==2:
+        if type(build.get('pcm_body_periodic_version')) is not int or build['pcm_body_periodic_version']!=1 or duration!=1000 or build.get('pcm_duration_explicit') is not True:
+            raise ValueError('duration revision2 is the explicit1s periodic BODY candidate only')
+    elif revision==0:
         if duration!=3000:raise ValueError('legacy service timing requires3s source duration')
     elif build.get('pcm_duration_explicit') is not True or not 3000<=duration<=86400000 or duration%10:
         raise ValueError('service source duration requires explicit3000..86400000ms in10ms units')
@@ -233,6 +244,8 @@ def paired_peer_discovery(expected):
 def campaign_profile(expected,peer_reset=False):
     if any(type(b.get('pcm_tx_pressure_version',0)) is not int or b.get('pcm_tx_pressure_version',0)!=0
            for b in expected.values()):raise ValueError('TX pressure is an explicitly selected BODY observer only')
+    if any(type(b.get('pcm_body_periodic_version',0)) is not int or b.get('pcm_body_periodic_version',0)!=0 for b in expected.values()):
+        raise ValueError('periodic BODY candidate requires its own hardware evidence contract')
     for build in expected.values():
         version=build.get('pcm_body_transport_version',0)
         observation=build.get('pcm_body_observation_version',0)

@@ -2462,3 +2462,61 @@ WS63_AUDIO_PCM_BODY_PERIODIC=1按预期失败，无最终manifest，未扩大构
 Bare RV32编译新分支及类型布局见rv32-static；通道类型新增2440B，完整SRAM和
 深层Host峰值仍待新SDK候选验证。证据review.json与提交后的release-binding.json
 记录源码身份、命令、初始夹具错误及排除项；原失败、未完成边界和goal状态不变。
+
+### 2026-11-18 周期BODY的应用入口与可构建候选（接续e31b34d79）
+
+当前纯320B PCM经原公开提交、完整SDU receipt、收集窗口、标准周期BODY view、
+唯一native owned-copy入口，接到身份校验/完整重组、条件r1正式任务回调和数字sink。
+新增的不是第二套发送入口。消费仍按完整SDU起点加60ms的绝对轴；source reference
+仍为LOCAL/0，独立保存投影与complete时刻，不把r1或接收时刻塞入源生成字段。
+周期编号是组内身份，本配置每组1个SDU、ordinal=0；它与native group、父代次/
+流代次联合使用，不能冒充跨会话全局音频序号。通用分段模型已有边界测试，但本次
+可构建候选只允许320B/10ms/单SDU单PDU，未开放多片、非周期或高格式能力。
+
+应用继续使用已有绝对source origin与Host通知/绝对deadline，无新任务、PCM池或
+credit。新test_body_periodic_endpoint分别执行两个应用node，以真实source-origin
+planner生成6帧，接收deadline较早时先唤醒；人为跨周期等待后跳过2帧，原绝对轴不
+平移，记录1次超job预算，再正常停止、释放和冷报告。clock/timer/后端传输/退休及
+采样观测是夹具，secure目标也仅为MIC配置查询，不执行cipher或RF。
+
+SDK入口现在由build_audio.py --pcm-body-periodic显式启用，隐含原BODY、TIMING、
+SOURCE_BUDGET、SOURCE_JOBS、RECEIVE_BUDGET所有者。必须是完整服务栈、ready-gate、
+lead20/parent5000、明确1s源；拒绝restart/recovery/高格式/PSK4M/参数切换及其他注入。
+1s仅是新候选隔离构建范围，不是长测验收缩短；普通BODY与旧1440定时入口保留。
+组件CMake独立检查所有者和主要冲突，不能仅export一个变量绕过构建驱动。
+
+新PROFILE_NAME区分plain/secure periodic-v1。BODY_TRANSPORT version2、
+pcm_body_periodic_version1、duration revision2与SERVICE_TIMING_SCOPE version3显式
+区分旧FIFO/LOCAL和固定A8ms/R6ms报告；A/R从本次已协商wire读取，不填静态猜值。
+BODY_PERIODIC_POLICY保存共同的工程预算，physical_bound_verified始终为0。
+冷输出仍先要求媒体/控制/父连接退休，没有活动流逐帧打印。旧v1/v2报告不改写。
+当前通用硬件验收器明确拒绝新版本，不能因build manifest存在自动沿用旧判据通过。
+
+链接审计按实际nm FUNC范围复核两段直接路径：公开submit→定时桥接，以及唯一
+publish_body_sdu→SDU metadata prepare/publish/abort→native input_window。中间是
+有界同步借用callback，另检查实际安装常量、共用timing owner和jalr；这些见证不是
+完整间接调用数据流或运行期证明。旧构建的全直接路径检查仍保留。新冷报告检查
+实际reports_flush→reports_ready及媒体/SSAP/父退休调用、失败返回、gate置1后再报告，
+不强求仅旧1440构建存在的rx_events_report函数；该旧断言造成的首轮构建失败保留。
+
+本机standard BODY字段编码、align4、MIC容量、EM重叠拒绝、原节点地址恢复、真实
+退休/credit和UNCONFIRMED语义保持。没有对P−2写头、RX skip2或改PCM期望。头部在
+opaque native输入之外是否又由Controller/硬件生成/剥离仍缺同次音频RF证据；E310
+继续接309，用户选择不改接。可构建软件候选不等于唯一空口封装责任已闭合，更不
+等于加密MIC、两板周期r1、校准时延或标准符合性通过。
+
+证据入口：artifacts/ws63-audio/body-periodic-entry-software-20261118-r1/review.json。
+两storage ABI、SDK候选/旧构建、静态栈与保留失败分别记录于该review；提交身份另
+存release-binding.json。未刷板、复位、停核或RF改接，旧prehost故障/失败保留。
+高格式低时延、业务AUTO/正常更新、恢复/安全/SLE/长测和M0～M5继续ACTIVE未完成。
+
+该小里程碑最终软件结果：两storage ABI ASan/UBSan1223/1223、1224/1224；每池
+10次保留executable独立重放通过；工具1341通过（含新split-path/cold-gate/栈反例）。
+新增plain/secure SDK及三旧配置共5构建通过，组件436项输入逐hash一致。三旧signed
+仍与e31相同。候选signed SHA-256：plain
+9a12a499c7f4da1d6fee48b8e5020d27e3b92dd2d0ed6661715a5abbf03a40e3，secure
+61d13a94316d490434d91480453e55c56038f646ecbd6453d16d46446ea40657。
+旧冷输出检查导致的plain-r1失败及测试夹具初始失败保留，plain-r2才是完整构建通过。
+工具栈路径修订在这5次SDK之后执行，r2 stack audit单独绑定新工具；SDK内旧工具
+快照不改写。实际组件C输入未因此变化，不称整套工具hash完全相同。静态分账与
+未知栈边界见host-stack-budget.txt；硬件/RF/加密/时延及原全部未完成项保持。

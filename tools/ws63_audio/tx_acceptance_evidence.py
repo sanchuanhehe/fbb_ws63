@@ -134,10 +134,10 @@ def linked_acceptance(assembly,entry='ws63_native_tx_submit_origin'):
         if len(refs)!=1:raise ValueError('missing/ambiguous actual call target: '+prefix)
         return refs[0]
     if entry not in ('ws63_native_tx_submit_origin','ws63_native_tx_submit_window',
-                     'ws63_native_tx_submit_input_origin'):
+                     'ws63_native_tx_submit_input_origin','ws63_native_tx_submit_input_window'):
         raise ValueError('explicit native origin/window/input-origin entry required')
     route=[entry]
-    if entry=='ws63_native_tx_submit_input_origin':
+    if entry in ('ws63_native_tx_submit_input_origin','ws63_native_tx_submit_input_window'):
         # The BODY/FIFO entry freezes the owned prefix in exactly this helper.
         # Do not search arbitrary callers or fall back to the legacy entry.
         route.append(target(body(entry),'submit_input'))

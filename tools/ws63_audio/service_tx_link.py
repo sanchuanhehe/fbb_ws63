@@ -1,39 +1,75 @@
 """Address-resolved bounded submit/SDU-retirement link evidence; no devices."""
 import re
+from bisect import bisect_left
 
 
-def service_tx_submit_link(assembly,callee,*,body_transport=False):
-    """Bounded actual public -> owning wrapper -> native direct/tail calls.
-
-    Duplicate static 'submit' names are resolved by instruction TARGET ADDRESS,
-    never a union of same-name bodies. Only two named private layers may be
-    traversed; unknown/indirect/interior targets cannot establish this witness.
-    This is a linked call-site check, not argument/dataflow or runtime proof.
-    """
+def _graph(assembly,symbols=None):
     from stack_audit import instructions
-    if type(body_transport) is not bool:raise ValueError('explicit BODY transport link scope required')
+    if symbols is not None:
+        from compiled_evidence import Functions
+        sized=Functions(assembly,symbols)
+        addresses=[x[0] for x in sized.insns]
+        functions={start:(name,sized.insns[bisect_left(addresses,start):bisect_left(addresses,start+size)])
+                   for start,size,name in sized.symbols if size}
+    else:
+        functions={int(m[1],16):(m[2],instructions(m[3])) for m in re.finditer(
+            r'^([0-9a-f]+) <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S)}
+    return functions
+
+
+def _calls(functions,address):
+    targets=set()
+    for _,op,arg in functions[address][1]:
+        if op not in ('jal','jal16','j','j16','call','tail'):continue
+        m=re.search(r'\b([0-9a-f]+) <([^>]+)>$',arg)
+        if m and int(m[1],16) in functions and functions[int(m[1],16)][0]==m[2]:targets.add(int(m[1],16))
+    return targets
+
+
+def _path(functions,root,callee,allowed,limit,metadata):
     variant=lambda n:re.escape(n)+r'(?:\.(?:constprop|isra|part)\.\d+)*'
-    functions={int(m[1],16):(m[2],m[3]) for m in re.finditer(
-        r'^([0-9a-f]+) <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S)}
-    roots=[a for a,(n,_) in functions.items() if n=='ws63_service_channel_submit_origin']
-    def calls(address):
-        targets=set()
-        for _,op,arg in instructions(functions[address][1]):
-            if op not in ('jal','jal16','j','j16','call','tail'):continue
-            m=re.search(r'\b([0-9a-f]+) <([^>]+)>$',arg)
-            if m and int(m[1],16) in functions and functions[int(m[1],16)][0]==m[2]:targets.add(int(m[1],16))
-        return targets
-    required=('ws63_service_tx_prepare','ws63_service_tx_publish','ws63_service_tx_abort')
+    roots=[a for a,(n,_) in functions.items() if n==root]
+    required=('ws63_service_tx_prepare','ws63_service_tx_publish','ws63_service_tx_abort') if metadata else ()
     pending=[([roots[0]],None)] if len(roots)==1 else []
     while pending:
-        path,owner=pending.pop();current=path[-1];targets=calls(current)
+        path,owner=pending.pop();current=path[-1];targets=_calls(functions,current)
         if all(any(re.fullmatch(variant(n),functions[a][0]) for a in targets) for n in required):owner=current
         for address in sorted(targets):
             name=functions[address][0]
             if re.fullmatch(variant(callee),name) and owner is not None:
                 return dict(pass_=True,path=[dict(address=hex(a),name=functions[a][0]) for a in path+[address]],
                     owner=hex(owner),metadata=list(required),scope='named linked calls only; no dataflow/runtime/RF proof')
-            allowed=('submit','body_submit','ws63_service_tx_submit_periodic_fifo','submit_periodic') if body_transport else ('submit','submit_native')
-            if len(path)<(6 if body_transport else 3) and address not in path and any(re.fullmatch(variant(n),name) for n in allowed):
+            if len(path)<limit and address not in path and any(re.fullmatch(variant(n),name) for n in allowed):
                 pending.append((path+[address],owner))
     return dict(pass_=False,path=[],owner=None,metadata=list(required),scope='missing bounded owning submit path')
+
+
+def service_tx_submit_link(assembly,callee,*,body_transport=False,body_periodic=False,symbols=None):
+    """Address-resolved private paths. The periodic bridge is NOT all-direct.
+
+    Its bounded synchronous callback is separately witnessed by its installation
+    literal, exact sized callback/bridge sites and metadata-owner path. No claim
+    is made that this proves arbitrary indirect targets or argument dataflow.
+    """
+    if type(body_transport) is not bool or type(body_periodic) is not bool:raise ValueError('explicit BODY selections required')
+    functions=_graph(assembly,symbols)
+    if not body_periodic:
+        return _path(functions,'ws63_service_channel_submit_origin',callee,
+            ('submit','body_submit','ws63_service_tx_submit_periodic_fifo','submit_periodic') if body_transport else ('submit','submit_native'),
+            6 if body_transport else 3,True)
+    if not body_transport or callee!='ws63_native_tx_submit_input_window' or symbols is None:
+        raise ValueError('periodic BODY requires exact symbols and bounded input target')
+    from compiled_evidence import Functions,edge
+    sized=Functions(assembly,symbols)
+    outer=_path(functions,'ws63_service_channel_submit_origin','ws63_service_timing_submit_periodic',('submit','body_submit'),4,False)
+    publisher=_path(functions,'publish_body_sdu',callee,('ws63_service_tx_submit_periodic','submit_periodic'),4,True)
+    bridge=sized.code('ws63_service_timing_submit_periodic')
+    checks=dict(outer_path=outer['pass_'],publisher_path=publisher['pass_'],
+        same_timing_owner=edge(bridge,'ws63_service_timing_submit'),
+        publisher_installation_literal=sized.pointer(bridge,'publish_body_sdu',None),
+        bounded_borrow_dispatch=edge(sized.code('ws63_service_timing_submit'),'publish_periodic'),
+        indirect_dispatch_present=any(op=='jalr' for _,op,_ in sized.code('publish_periodic')))
+    return dict(pass_=all(checks.values()),path=outer['path'],owner=publisher['owner'],
+        metadata=publisher['metadata'],publisher_path=publisher['path'],checks=checks,
+        indirect_dispatch=True,full_acceptance=False,
+        scope='split sized direct paths plus synchronous callback installation literal; not full indirect/dataflow/runtime/RF proof')

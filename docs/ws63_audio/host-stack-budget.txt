@@ -2547,3 +2547,23 @@ bare探针2288→2304、clock offset0→16，不把该bare总尺寸冒充带全�
   不是未来app观测/任务栈/Controller EM/动态资源/完整固件SRAM总数。
   旧三SDK signed字节完全不变；新分支仅host执行、RV32编译，尚无新SDK画像/
   硬件水位。新固件入口开放前仍须完整预算及8KiB栈/7KiB工程余量阶段复核。
+
+2026-11-18 周期BODY应用候选的实际SDK分账（非硬件水位）
+  build-body-periodic-entry-plain-node1-20261118-r2 / secure-node1-20261118-r1，
+  stack-body-periodic-entry-{plain,secure}-20261118-r2。r1静态审计仍按旧直接timing
+  路径，保留其missing edge；r2按manifest选择真实BODY receipt/同步borrow两侧，
+  新反例测试不允许把不存在的直接边或legacy select当成新路径。
+  两候选组件已分配SRAM输入分别113825/118264B，可写113797/118236B，非SRAM
+  代码/只读输入217896/250738B（含TCM，非纯flash）。不含填充、完整厂商栈、EM、
+  任务栈和动态资源；plain/secure与旧capture档不同，不能将差额全归本次修改。
+  新workspace+2440B的类型证据保持；本次未增PCM池/credit/任务或逐帧堆分配。
+
+  实际SDK入口：periodic_timing实现288B、profile_timing192B、source_window112B、
+  timed BODY桥接144B、共用timing208B、publish_periodic64B、publish_body_sdu80B、
+  SDU owner192B、source origin144B。不是此前bare -Os尺寸，也不是单任务总峰值。
+  OPEN原wire分支selected reservation plain2864/secure2896B；单独收集算术分支
+  1024B、borrow派发前544B、callback publisher侧288B；顺序分支不能相加，间接
+  回调的两侧也不能靠符号存在拼成完整峰值。投影路径有真实调用但部分返回/栈状态
+  无法唯一求解，selected_path_reservation保留null，不拿entry_sum冒充确定峰值。
+  这些尚未计全Host分发、ROM、IRQ/异常及安全回调；8192B/7KiB仍为工程门槛，
+  本轮没有实板阶段水位或新栈安全通过声明。详software/review及两个r2 audit。

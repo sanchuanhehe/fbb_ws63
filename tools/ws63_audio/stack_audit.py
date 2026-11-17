@@ -337,7 +337,7 @@ def radio_anchor_path(rows,path):
     return result
 
 
-def service_timing_paths(rows,source_budget=False,clock_provider=False):
+def service_timing_paths(rows,source_budget=False,clock_provider=False,*,body_periodic=False):
     """Each sequential clock/collection/publication frontier stays separate."""
     paths={
         'tx_collection_arithmetic':['ws63_service_channel_submit_origin','ws63_service_timing_submit',
@@ -372,6 +372,20 @@ def service_timing_paths(rows,source_budget=False,clock_provider=False):
             'controller_observe','ws63_native_llcp_controller_clock']
         paths['rx_timed_capture']=['rx','receive_identity','ws63_service_timing_project',
             'controller_observe','ws63_native_llcp_controller_clock']
+    if body_periodic:
+        # Follow the actual complete-SDU receipt/borrow owner, not the retained
+        # legacy submit_window branch. Publication is an indirect callback;
+        # report its two sides separately, never invent a connecting edge.
+        prefix=['ws63_service_channel_submit_origin','body_submit','ws63_service_timing_submit_periodic','ws63_service_timing_submit']
+        paths['tx_collection_arithmetic']=prefix+['audio_iob_collect_assign_received_origin','audio_iob_collect_at_origin','audio_iob_periodic_measure']
+        paths['tx_collection_projection']=prefix+['audio_iob_collect_assign_received_origin','audio_iob_collect_at_origin','audio_radio_task_project','audio_radio_unproject']
+        paths['tx_collection_capture']=prefix+['ws63_native_llcp_task_clock','ws63_native_clock_latch']
+        paths['source_origin_projection']=['ws63_service_timing_origin','audio_iob_collect_at_origin','audio_radio_task_project','audio_radio_unproject']
+        paths['tx_borrow_dispatch']=prefix+['publish_periodic']
+        paths['tx_borrow_publisher']=['publish_body_sdu','ws63_service_tx_submit_periodic','submit_periodic','ws63_native_tx_submit_input_window']
+        if source_budget:
+            paths['source_phase_projection']=['ws63_service_timing_origin','plan_source_phase','audio_iob_collect_next_receive_origin','audio_radio_task_project','audio_radio_unproject']
+            paths['source_phase_periodic']=['ws63_service_timing_origin','plan_source_phase','audio_iob_collect_next_receive_origin','audio_iob_periodic_measure']
     return {name:path_evidence(rows,clock_path(rows,radio_anchor_path(rows,path))) for name,path in paths.items()}
 
 
@@ -524,7 +538,8 @@ def audit(build, out):
             'rx_target_conversion':['rx','receive_identity']+timing+['audio_radio_task_project','audio_radio_unproject'],
         }.items()}
     if 'ws63_service_timing_project' in available:
-        report['service_timing_paths']=service_timing_paths(rows,'plan_source_phase' in available,clock_provider)
+        report['service_timing_paths']=service_timing_paths(rows,'plan_source_phase' in available,clock_provider,
+            body_periodic=json.loads((build/'manifest.json').read_text()).get('pcm_body_periodic_version',0)==1)
     if 'ws63_native_llcp_controller_clock' in available:
         report['controller_clock_paths']={name:path_evidence(rows,path) for name,path in {
             'tx_observation':['ws63_service_channel_submit_origin','ws63_service_timing_submit',
