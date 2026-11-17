@@ -2,6 +2,7 @@
 #define WS63_SERVICE_TIMING_H
 #include "audio_iob_collect.h"
 #include "ws63_native_tx.h"
+#include "ws63_service_tx.h"
 #include "ws63_controller_clock.h"
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
 typedef struct {
@@ -64,6 +65,12 @@ typedef struct {
 /* One serialized channel owner, fixed workspace, no payload/reference owner.
  * Explicit conditional experimental policy, never a calibrated clock proof. */
 typedef struct {
+    /* Private synchronous adapter publication borrow. Only the timed SDU
+     * bridge sets these while calling submit; never an application callback,
+     * native reference, queued closure or second sender. Cleared before return. */
+    audio_result (*borrowed_publish)(void *,const ws63_native_tx_pair_window *);
+    void *borrowed_publish_user;
+    const audio_iob_sdu_receipt *borrowed_receipt;
     audio_radio_task_sample clock;
 #ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
     /* Borrowed only during submit_cutover; never retained across a Host call. */
@@ -108,6 +115,17 @@ audio_result ws63_service_timing_project(ws63_service_timing *,uint16_t acb,uint
 audio_result ws63_service_timing_submit(ws63_service_timing *,uint16_t acb,uint16_t handle,
     uint32_t generation,const audio_iob_wire *,unsigned first,uint64_t group_origin,uint32_t stream,uint32_t ticket,
     const uint8_t *,uint16_t,uint64_t generated,uint64_t deadline);
+/* Complete BUSINESS SDU -> same receipt/clock/immutable BN1 collection
+ * assignment -> existing standard BODY owned copy and retirement metadata.
+ * Task/serialized owner only. request.window MUST be NULL: never accept a
+ * caller-fitted target or fall back to FIFO. One SDU/PDU per group, FT1 only.
+ * geometry is an already-admitted DATA quota, not native/PHY length. Caller
+ * still owns wire/framing/native/security/resource admission; this does not
+ * enable a SDK mode, negotiate A/R or prove calibrated timing. All borrows end
+ * on return, even rejection. DATA after publication may retain native debt:
+ * owner must fault/retire; never reset metadata or assume zero acceptance. */
+audio_result ws63_service_timing_submit_periodic(ws63_service_timing *,uint16_t acb,
+    const audio_iob_wire *,unsigned first,uint64_t group_origin,ws63_service_tx *,const ws63_service_tx_sdu *);
 /* Private non-empty integration entry. Caller supplies accepted immutable
  * old/new views, not an arbitrary pending proposal. Does not enable/arm the
  * native update backend. Default build returns UNSUPPORTED. */

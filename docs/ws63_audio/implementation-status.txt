@@ -2392,3 +2392,16 @@ SOURCE_SETUP，测试副本R6ms再拒绝DELIVERY，A8ms/R6ms仅模型可行且ad
 执行。详sync-frame-contract.md当日节及body-periodic-gap-software-20261118-r1。后续用
 现有业务预算正常协商和bounded收集，再接timed身份入口；不删guard/挪r1/增cache或
 credit，不复制另一个固定A/R，整个goal及高目标/M0～M5继续ACTIVE未完成。
+
+
+2026-11-18 完整SDU timed BODY接入：新增原平台内的ws63_service_timing_submit_periodic，
+冻结adapter完整SDU receipt，复用原clock/collect_assign，再接原有界标准BODY view/
+native owned copy和SDU退休join。私有同步borrow在返回前归还，无新池/队列/credit。
+12项新场景覆盖两角色/MIC query、正常r1等待→正式core→completion预算sink、取消、
+整周期Host等待不重定向及输入/重入拒绝。ASan/UBSan1209/1210、工具1330、三SDK通过。
+新桥接只host执行和RV32静态编译；当前源下层原厂构造器/counter36项QEMU另行通过，
+不合称整条桥接已跑RV32。433源输入一致，timed workspace padded+16B，原BODY/SLE
+signed不变，无HIL/RF/刷板/复位。当前SDK仍BODY FIFO/LOCAL，新入口GC，未开放新能力。
+下一正常业务A/R选择与协商/安装后接到真实channel，不能删guard/改r1或另设固定档。
+详sync-frame-contract.md当日接入节和timed-body-bridge-software-20261118-r1/review.json。
+主goal及高格式低时延、同步/恢复/安全/普通SLE/AUTO/长测继续ACTIVE未完成。

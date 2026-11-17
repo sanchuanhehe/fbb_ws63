@@ -1,6 +1,6 @@
 # 周期同步适配体与正式交付的 C 契约
 
-最新接续位置：见文末 BODY/pressure、固定播放唤醒及冷记录完整性各节。以下前半部分
+最新接续位置：见文末 BODY/pressure、固定播放唤醒、冷记录完整性及完整SDU周期收集接入各节。以下前半部分
 按当时阶段保留：后来显式 BODY 候选已接入实际收发，普通固件仍为 opaque；软件布局
 和 silicon 头生成/剥离责任分别验收，不能把较早的“未启用”当作当前 BODY 状态。
 
@@ -2269,3 +2269,122 @@ ASAN_OPTIONS=detect_leaks=0 ctest --test-dir /tmp/NEW -R '^standard_body_actual_
 准入、读回、代次/退休及观测一起闭合后才开放构建。不能只改一个分支或把8/6ms复制
 成新baseline。RF独立头生产者证据、校准/漂移、STOP/恢复、安全、实际更新/AUTO、
 高格式低时延和原M0～M5门槛仍独立未完成。
+
+
+## 2026-11-18：完整 SDU 收集 → 标准 BODY → 周期交付的软件接入
+
+接续aafb2533的预算缺口审计。goal ACTIVE；E310仍23121309，本轮不操作两块板、
+不改接RF、不自动补跑旧prehost失败矩阵。320B/10ms/60ms对照、2ms本地交付门槛、
+align4、EM源拒绝、原节点地址恢复、MIC容量及安全退休/credit契约保持。
+
+### 实际实现位置和生命周期
+
+`platform/ws63_service_timing_submit_periodic()`（声明在ws63_service_timing.h，实现在
+ws63_service_timed_sdu.c）接收纯业务SDU及已由owner准入的wire/数据几何。它不协商
+A/R，不新增IOB队列、native credit、payload池或标准线上字段。内部次序为：
+
+```text
+纯完整SDU / parent与stream代次 / public与part ticket
+  → 参数/所有权/别名检查
+  → 冻结Controller adapter完整SDU receipt（几何/时钟/资源工作之前）
+  → 原ws63_service_timing_submit：原生group + 同一次clock capture
+  → 原assign_received_origin：以冻结receipt选择唯一group，随后复核load cutoff
+  → 原ws63_service_tx_submit_periodic：标准BODY view + 有界native owned copy
+  → 原native programmer / 安全退休take / SDU聚合完成 / public credit
+
+接收包 + native PDU/group身份（传输仍为声明夹具）
+  → 原标准拆头/SDU ordinal复核及完整重组
+  → 同一条件radio→task投影 / 原poll_timed等待r1
+  → audio_backend_receive → 正式任务应用回调 → 原绝对数字sink
+```
+
+新入口只支持当前一SDU/一PDU/组、BN1/FT1。拒绝外部预填window、非0组内SDU、
+多片/第二part ticket和cutover；不提前声明BN2或高格式能力。DATA quota仍由原shape/
+extent定义，不把native长度当PCM长度。320B经标准00 0a 00适配体成为323B；MIC、
+外层字段和完整PHY长度继续按原已选契约分账，没有P−2写头或RX skip2。
+
+同一个timing workspace临时借用3个私有指针：同步publisher、其栈上下文及冻结receipt。
+它们仅跨本次同步调用，不能排队或交给Controller；所有返回路径清除借用，busy及
+不完整borrow组合拒绝重入。publisher只执行原adapter复制/元数据发布，不是应用回调，
+入口拒绝ISR。原opaque提交继续走原native window入口。没有用全局static临时SDU或
+公共队列代替所有者。单一serialized Host owner约束不变，不能把busy当跨线程锁。
+
+提交成功只表示原native接管了副本。DATA若发生于发布后，仍可能保留native债务，
+owner必须进入原fault/退休流程；不能强清、重复abort、返回credit或重试。安全退休的
+UNCONFIRMED保持原义，取消/未下交超时与对端应用交付继续分账。
+
+### 当前真正启用的边界
+
+| 路径 | 当前状态 |
+|---|---|
+| 普通BODY SDK | 仍FIFO/LOCAL；本轮signed hash完全相同，既有对照保留 |
+| 新timed标准BODY接入 | 实际C已实现并在组合模型中调用；当前SDK中入口被GC，未声明新固件能力 |
+| 既有1440 timing SDK | 原opaque窗口路径通过回归；未自动转换成标准BODY |
+| 正常配置/协商/安装 | 仍需现有业务planner选择合法A/R、正常wire事务及实际生效/资源复核后接入 |
+| RF唯一封装责任、校准/漂移、真实双向持续传输 | 本轮未验证，继续未完成 |
+
+头文件/CLI/native A/R及PHY/父窗口限制均未删除。不能只开放BODY+timing宏、把旧
+8ms/6ms复制为新固定档或移动本地r1，就报告业务自动选参/正式时序完成。
+
+### 可执行证据和真实验证范围
+
+扩展原`test_iob_pair_pipeline`，增加plain/MIC4 query × 两G/T方向映射 × 正常/取消/
+过期12项CTest，复用原allocator、clock、transport和retirement夹具。并非加密算法、
+两Controller并发或硬件双向验收。
+
+- 正常：公开320B提交后人为等待500us，adapter receipt为1000500，与生成/公开接受
+  的1000000分开；选择group5。标准BODY经实际native owner C装载、取退休完成，RX
+  依据真实编码的组内SDU0及独立native身份导出SDU5，完整重组后等待条件r1。
+- 在r1前1us poll不交付；到条件r1后才正式回调。receive_budget以完整重组的本地
+  completion+60000为首播放点，明确不等于delivery+60000，防止重复缓存。source
+  reference_us保持0、time_quality为LOCAL，不伪造跨端校准或物理误差界。
+- 取消：编程前pause，经native安全take/SDU完成回收public credit，无RX或成功消费。
+- 过期：clock夹具等待整10ms后，原receipt仍固定group5并TIMEOUT；不改配group6，
+  native提交/复制0，记录发送侧过期，不计为空口丢包。
+- ISR/busy、外部window、多片、ordinal、别名、超长及part身份等静态错误，以及clock
+  BUSY/不完整borrow/获取时重入均验证拒绝与借用归还。既有底层容量、EM重叠、地址
+  恢复及停止/在途回收回归继续执行。新桥接没有覆盖任意分片/切换/故障全集。
+
+把新publisher故意改回FIFO（其余接入和PCM不变）的隔离对照，在实际退休结果缺少
+`targeted`身份处失败；不会因内容复制正确就通过周期契约。此为声明的FIFO策略对照，
+不是把完整旧固件重跑或修改验收器。原反例保留于timed-body-fifo-control-20261118-r1。
+首轮新夹具漏设native32bit group_ticks而被DATA拒绝，修正夹具后通过；另一次重入
+夹具误套到不持borrow的RX投影，修正其适用区间，原失败均保留，生产门槛未放宽。
+
+ASan+UBSan640/1440完整套件1209/1210、工具1330通过；两池各12新场景的保留exe
+独立重放通过。三SDK为普通BODY、既有timed1440、普通SLE，433组件输入逐hash一致。
+实际模型中的programmer/constructor是夹具，不能称执行了原厂指令。
+
+原拟复用的20261117 RV32证据发现native_tx.c已不相同，因此未据其关闭当前下层验证。
+用原`native_tx_contract.py`对冻结的当前C补跑36项single-sdu/native-counter组合，通过：
+原厂4个TXPD构造函数及2个counter函数执行原RV32指令，EM写入和完整PCM逐字节独立
+校验。allocator、clock、MIC query、retirement仍为夹具，无modem/cipher/RF。**新timing
+桥接本身没有在该QEMU套件执行**；仅另行编译/反汇编和编译器栈报告，不能合并成
+整条新链已执行RV32的结论。旧原始证据/新scope分账保留。
+
+源码/命令/hash/原始日志/JUnit/独立review：
+- artifacts/ws63-audio/timed-body-bridge-software-20261118-r1/review.json
+- host-timed-body-bridge-{640,1440}-20261118-r1/（source、result、retained）
+- timed-body-native-single-20261118-r1/（正式QEMU工具输出/当前源/原厂字节身份）
+- rv32-static/（新桥接只编译/反汇编，尺寸探针bare workspace2288→2304、clock offset0→16）
+
+复现用新目录名，全部仅软件执行或构建：
+```sh
+python3 tools/ws63_audio/test_host.py NEW --sanitize
+python3 tools/ws63_audio/test_host.py NEW --sanitize --pool-1440
+python3 -m unittest discover -s tools/ws63_audio
+python3 tools/ws63_audio/native_tx_contract.py NEW --qemu artifacts/ws63-sle-registers-research-20261028/qemu/build/qemu-system-riscv32 --probe-dir artifacts/ws63-audio/formal-core-single-regression-20261117-r1/probe-support --profiles plain secure --counter-functions native --case-set single-sdu
+# SDK精确argv见review及各manifest.driver_command；新桥接模式没有新增SDK开关。
+```
+
+下一仍需用同一预算贯穿正常参数选择/协商、安装、bounded TX与timed RX接入及观测。
+原RF边界、UNKNOWN缺口、补零逐帧归因、Host迟到、TX UNCONFIRMED、安全恢复、普通SLE、
+AUTO/高格式低时延、角色长测和M0～M5继续未完成，不能用本软件组合通过替代。
+
+最终证据索引timed-body-bridge-validation-20261118-r1/index.json共4599项SHA复核，索引
+SHA256 c81270762831bbabb9ea8317cbbc006b9316de738e68d9134e2287a2635d4dcd。
+同目录release-binding.json在本地提交后绑定433个组件blob。三份node1 SDK signed SHA：
+BODY ea8ca539b2f92d5407b7b9360981e6807e77299d3dbfd46a3b3e52fa5f16e215（保持）；
+timed1440 97afe114c51ae63d85884cf0b2ff2396ed23e3a104c4aeb9e400ea88f817d281；
+SLE b20d0b58c8d1205beabed6aee06d3dab4ef86aad07df34c5227f2faec49b6fb5（保持）。
+以上不是两板新HIL或本期完成声明；原未修订门槛和goal ACTIVE保持。

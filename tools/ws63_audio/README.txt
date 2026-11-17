@@ -7134,3 +7134,18 @@ task_heap_evidence按声明严格选择v1/v2字段与compiled见证；不能混�
 命令/全部argv、原生函数表及边界见docs/ws63_audio/sle-host-crypto-reference.md当日节和
 artifacts/ws63-audio/security-handle-software-20261118-r1/review.json。1197/1198模型、1330
 工具、3SDK为软件证据，无新硬件/RF/自动恢复验收。原HIL失败和E310接309状态保持。
+
+
+2026-11-18 完整SDU timed BODY接入回归
+复用test_host.py，无新工具/设备入口。test_iob_pair_pipeline_{plain,secure}的参数5/6/7
+分别为timed完整链/编程前取消/Host等整周期后不重定向；角色参数0/1。正式CTest名为
+ iob_timed_body_{pipeline,cancel,expired}_{plain,secure}_{0,1}
+实际C包括timing/codec/native owner/periodic/core/sink；programmer、时钟、传输、MIC
+query/退休是夹具。用--sanitize及--pool-1440两storage ABI验证，不扩展PCM能力。
+
+native_tx_contract.py现有--case-set single-sdu --counter-functions native --profiles plain
+secure验证下层原厂构造器/计数器，依赖已固定本地严格ROM QEMU、probe-support与RV32
+工具链。它不执行新timing桥接、不运行modem/cipher，不把其结果提升为整条链或RF。
+以上工具仅软件执行/构建，不烧录、复位、访问USB或改设备。输入/输出/完整argv见
+sync-frame-contract.md当日接入节及timed-body-bridge-software-20261118-r1/review.json。
+默认BODY仍LOCAL，新桥接没有SDK模式开关；现有时间/安全/native/资源guard继续保持。

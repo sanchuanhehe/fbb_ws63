@@ -84,18 +84,30 @@ audio_result ws63_service_timing_project(ws63_service_timing *s,uint16_t acb,uin
     if(r==AUDIO_OK)++s->rx_mapped;else ++s->clock_errors;
     s->busy=0;return r;
 }
+/* Keep the bounded body window off the legacy submit's shared Host frame.
+ * The bridge publisher copies into the SAME native-owned transport, not an
+ * application callback. receipt is frozen before any clock transaction. */
+static __attribute__((noinline)) audio_result publish_periodic(ws63_service_timing *s,const audio_iob_sdu_receipt *receipt)
+{
+    const ws63_native_tx_pair_window window={.target={s->choice.counter,s->choice.after_us,s->choice.through_us,1},
+        .received_before_us=receipt->before_us,.received_after_us=receipt->after_us};
+    return s->borrowed_publish(s->borrowed_publish_user,&window);
+}
 audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint16_t handle,
     uint32_t generation,const audio_iob_wire *w,unsigned first,uint64_t group_origin,uint32_t stream,uint32_t ticket,
     const uint8_t *data,uint16_t n,uint64_t generated,uint64_t deadline)
 {
     if(!s || !w)return AUDIO_E_ARGUMENT;
     if(s->busy)return AUDIO_E_CONTEXT;
+    if((s->borrowed_publish!=NULL)!=(s->borrowed_publish_user!=NULL) ||
+       (s->borrowed_publish!=NULL)!=(s->borrowed_receipt!=NULL))return AUDIO_E_CONTEXT;
     /* The complete, borrowed SDU is claimed at this adapter boundary BEFORE
      * clock acquisition. Public-pool acceptance and source generation are
      * different boundaries. No retry currently occurs after backend refusal. */
-    audio_iob_sdu_receipt receipt={.before_us=uapi_tcxo_get_us()};
+    audio_iob_sdu_receipt receipt;
+    if(s->borrowed_receipt)receipt=*s->borrowed_receipt;
+    else {receipt.before_us=uapi_tcxo_get_us();receipt.after_us=uapi_tcxo_get_us();}
     s->busy=1;++s->tx_attempts;
-    receipt.after_us=uapi_tcxo_get_us();
     unsigned stage=WS63_REJECT_GROUP,flags=0;
     unsigned assigned=0;
     ws63_native_tx_group_reference current={0};
@@ -166,7 +178,8 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
     if(r==AUDIO_OK) {
         stage=WS63_REJECT_PUBLISH;
         ws63_native_tx_window window={s->choice.counter,s->choice.after_us,s->choice.through_us,1};
-        r=ws63_native_tx_submit_window(handle,generation,ticket,data,n,stream,generated,deadline,&window);
+        r=s->borrowed_publish?publish_periodic(s,&receipt):
+            ws63_native_tx_submit_window(handle,generation,ticket,data,n,stream,generated,deadline,&window);
     }
     audio_result raw_result=r;
     /* Only this stage has exhausted a LOCAL acquisition budget. The SDU has

@@ -2499,3 +2499,18 @@ releasing32B保持；两统计各+16B、原冷union+16B，共+48B元数据，无
 parent_auth_retired112B，选定OPEN入口和2912B。原生lookup/IRQ/callback/清理重入与ROM
 边界尚非完整最坏峰值；共享Host8192B/7KiB工程门槛及检测保持，本轮无新硬件水位。
 详stack-security-handle-node1/node2-20261118-r1及software/review.json，不能用模型替代HIL。
+
+
+2026-11-18 完整SDU timed BODY桥接（入口aafb2533）：没有新payload池/credit/队列/任务。
+每timing workspace新增3个临时borrow指针，RV32原始12B，按8B对齐后sizeof增加16B；
+bare探针2288→2304、clock offset0→16，不把该bare总尺寸冒充带全部宏的实板context。
+当前timed1440 SDK组件SRAM输入174024/可写173996 B，nonSRAM282801B。对20261117
+参考差616B：control+40/security queue+560为先前两次SM修改，service_session+16才是
+本次workspace增加，逐object对账。普通BODY115602/可写115574B与signed hash保持；
+普通SLE signed也保持。以上不含整机厂商/动态/EM/任务栈及填充，nonSRAM含TCM。
+
+旧/新timed SDK的ws63_service_timing_submit入口208B相同，新增publish_periodic64B；
+独立RV32编译的新桥接entry144B、body publisher80B，当前SDK入口未引用被GC。原生
+间接publisher、ROM、上下文/IRQ/异常与callback下游尚无完整峰值上界，不能把跨构建
+的入口帧机械累加或宣称7KiB安全保证。Host8192B/7KiB工程门槛/检测不变，本轮没有
+新硬件水位。详stack-timed-body-bridge-{body,timed1440}-20261118-r1及software/rv32-static。
