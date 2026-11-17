@@ -5203,3 +5203,13 @@ RX skip2或把旧硬件成绩给新候选。现有320B/10ms基线及隔离候选
 M0～M5、安全/恢复/发现历史/校准时延/高格式低时延/AUTO/长测均按既定范围继续。
 统一索引received-sdu-software-20261117-r1/index.json，5840项，SHA256 1fccf96cbeb518d9e1b4b553a5b304851baa72710622617c447ed5cd10c1c9f7。
 软件验证、板端正式回调/消费和认证分别报告，原失败/UNKNOWN/UNCONFIRMED不改。
+
+2026-11-17 原厂计数源/Host ICB接续，source 8e6a3702d5469f894f8b42d27c18c01bd850d40f，goal ACTIVE。
+现有完整SDU单段/两片组合新增显式native counter来源：原cal_basecnt/get_base指令、
+输入/返回/PC可复核，standard BODY ordinal与PD低5位不等同。所选Host type164分支
+队列目标为ret stub，不存在可直接委托的Host SDU解析。保留原ISR owned队列/任务桥，
+不增加第二owner，不以stub名称或QEMU通过打开普通BODY。runtime生产输入全部不变。
+104组合/80PD、416计数调用、64边界执行（16种输入重复）、1270工具通过；无新HOST
+全套/SDK/HIL。本项不解决实际START/ES/EEQ推进、头自动生成/剥离或真实线上身份；
+继续具体mode/字段读回及正常协商安装，其他AUTO/安全恢复/高目标/长测不长期等待。
+索引native-counter-software-20261117-r1/index.json：3163项，SHA256 53e199998bb45109faaa3bf4dfead8c20be81c6461b813af40cc29e2fbeeb759。

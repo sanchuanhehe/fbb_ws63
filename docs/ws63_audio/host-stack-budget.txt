@@ -2357,3 +2357,11 @@ window shim32和channel submit48不变。新assign非GC，仅隔离定时profile
 无新硬件水位；入口和选定嵌套帧不能构成完整Host/ROM/IRQ/加密/异常上界，也不将原
 水位加16当新峰值。原schedule_loop8KiB/7KiB余量门槛继续有效，未硬件验收。
 统一索引received-sdu-software-20261117-r1/index.json，5840项，SHA256 1fccf96cbeb518d9e1b4b553a5b304851baa72710622617c447ed5cd10c1c9f7。
+
+2026-11-17 source 8e6a3702d5469f894f8b42d27c18c01bd850d40f：仅原厂计数测试/工具，runtime C/H/配置不变。
+当前426组件文件较87bfb072唯一差异是tests/test_native_tx_contract_rv32.c，该文件不在
+SDK component.cmake源列表。新边界局部数组只在隔离QEMU测试宏下，不能算Host任务帧。
+未新增SDK/静态RAM或板端水位测量，不把原173408B等数字写成本轮重测；原8KiB/7KiB
+工程余量门槛及ROM/IRQ/安全/异常完整上界缺口保持。104原C/函数组合与1270工具结果
+范围在native-counter-review-20261117-r2，不构成实际事件生命周期或完整峰值证明。
+证据索引native-counter-software-20261117-r1/index.json，3163项，SHA256 53e199998bb45109faaa3bf4dfead8c20be81c6461b813af40cc29e2fbeeb759。

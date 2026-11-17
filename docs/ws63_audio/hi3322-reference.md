@@ -1418,3 +1418,15 @@ source `87bfb07278bcc34dac96910450c4606d2ea866b5`。1100/1101主机、1267工具
 M0～M5目标继续；未将此改动当作298/300、UNKNOWN、补零、安全或长测的修复。
 统一证据`received-sdu-software-20261117-r1/index.json`：5840项，SHA256
 `1fccf96cbeb518d9e1b4b553a5b304851baa72710622617c447ed5cd10c1c9f7`。
+
+### 2026-11-17：参考机制落实到WS63原厂计数指令验证
+
+沿用既有Hi3322/Hi3372固定镜像的“封装、长度、描述符、SDU/事件身份分层”证据，
+没有移植私有H/偏移/单位。WS63新增原cal_basecnt/get_base实际RV32执行，单段与两片
+原C sender/codec/PD/拆头重组/退休组合复用；raw输入/返回/PC由独立oracle核对。
+同一BODY两片ordinal0/0、PD低5位0/1，证实本软件组合不能把两者混名；不命名未知
+硬件字段。Host type164所选ret stub也不能替代标准SDU解析/正式应用交付。
+104例/80PD、416 helper调用、64边界执行、1270工具；env/SED及外围仍夹具，无新
+SDK/HOST全套/HIL。真实头生成/剥离/线上身份仍未证，普通BODY/AUTO不因此启用。
+source `8e6a3702d5469f894f8b42d27c18c01bd850d40f`，证据`native-counter-software-20261117-r1/index.json`，
+3163项，SHA256 `53e199998bb45109faaa3bf4dfead8c20be81c6461b813af40cc29e2fbeeb759`。完整PCM/高格式低时延与M0～M5仍ACTIVE。

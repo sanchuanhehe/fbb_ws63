@@ -1599,3 +1599,7 @@ native-counter-review-20261117-r2。独立复核必须显式
 `counter_functions_required=True`，不得丢字段后退为legacy。silicon封装/剥头、真实
 线上SDU身份、完整标准数据面/正常更新/AUTO、安全恢复/同步/校准时延/高格式/长测等
 M0～M5继续未完成；本项证据不等于完整音频或标准互通通过。
+
+本阶段源码提交`8e6a3702d5469f894f8b42d27c18c01bd850d40f`；统一索引`native-counter-software-20261117-r1/index.json`
+验证3163项，SHA-256 `53e199998bb45109faaa3bf4dfead8c20be81c6461b813af40cc29e2fbeeb759`。release-binding绑定426组件源、唯一测试差异和无新
+SDK/HOST/HIL范围；文档冻结副本属于源码提交，后续计划/预算由独立文档提交绑定。

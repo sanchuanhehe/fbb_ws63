@@ -2183,3 +2183,14 @@ HOST1100/1101 ASan+UBSan、1267工具、四SDK；全部426组件输入一致。�
 received-sdu-software-20261117-r1/index.json：5840项，SHA256 1fccf96cbeb518d9e1b4b553a5b304851baa72710622617c447ed5cd10c1c9f7。
 原源码/固件/失败保留，E310仍309，最后已知301/305状态未重新物理读取。高目标及
 M0～M5仍ACTIVE；当前进展不能写成已完成标准空口封装、正式硬件交付或时延通过。
+
+2026-11-17 source 8e6a3702d5469f894f8b42d27c18c01bd850d40f：测试/审计小里程碑，生产协议未改。
+原计数夹具可显式替换为原厂cal_basecnt/get_base；实际C SDU→PD→拆头/重组组合中，
+标准ordinal[0,0]与PD低5[0,1]独立，禁止后者代替标准SDU。env/SED仍声明夹具，
+未证明实际事件/硬件头责任。Host原type164所选consumer仅ret，proof v3保留其边界。
+最终single36/pair32/默认control36，共104例/80PD，cal176/get240，64次边界执行；
+76本地SDU退休/40低层RX含对照及短空SDU，非40正式PCM。正式core/HIL新回调均0。
+1270工具通过；426组件源一致，仅RV32测试文件较87bfb072变化，其余425均相同；
+HOST全套/SDK未重跑，先前结果不升级。原审计器计数FAIL及旧allocator基线拒绝保留。
+全部标准头owner/真实身份/正常native更新AUTO/校准时延/安全恢复/高格式/长测仍未完成。
+统一索引native-counter-software-20261117-r1/index.json，3163项，SHA256 53e199998bb45109faaa3bf4dfead8c20be81c6461b813af40cc29e2fbeeb759。
