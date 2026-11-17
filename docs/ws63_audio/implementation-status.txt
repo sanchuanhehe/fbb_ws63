@@ -2328,3 +2328,14 @@ SDK生产输入与候选一致，唯一未编入固件duration测试driver后来
 旧/新hash另列，不误称全部快照相同。细节/范围/证据见stop-tail-policy.md 2026-11-18节。
 下一冻结候选两板角色对照；NO_CREDIT/冷日志/同步/r1/AUTO/安全/恢复/SLE/高目标及
 长测仍未完成，goal ACTIVE，不把本软件修复当成STOP或全音频硬件验收通过。
+
+
+2026-11-18 e9e7608c有限实板：预定8轮，实际3段媒体+第4轮legacy prehost失败中止，
+未自动重试/复位，后4轮未执行。新固定wake两角色各1轮：387正式=消费，20尾帧全DRAIN，
+内容/重复/尾帧过期0；仍补零10、拒绝credit2、native错误9，不是99.9%/同步/E2E或长测。
+legacy只完成G301一轮195正式=消费；G305一轮父链失败，T301曾connected后断开，
+G305 never-CONNECTED。两端局部HCI命令/定时器/queue清理有证据，未开始PCM/IOB。
+reset竞态仅假设，未证明；不改延时/夹具绕过故障，普通SLE/自动恢复仍未通过。
+完整矩阵仍未完成，保留全部FAIL/UNCONFIRMED；详stop-tail-policy.md当日HIL节。
+证据fixed-playout-wake-hardware-review-20261118-r1、hardware-validation索引177项。
+下一核查首连接和静止后恢复，再独立接续对照；主goal ACTIVE，M0～M5和新版目标不降级。

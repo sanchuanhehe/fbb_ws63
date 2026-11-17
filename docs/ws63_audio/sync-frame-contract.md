@@ -2105,3 +2105,11 @@ START、正式周期交付/同步预算、0x25/0x26真实安装/AUTO、安全/�
 本轮硬件证据索引tx-pressure-hardware-validation-20261117-r1/index.json，351项复核通过，
 SHA256 `550f813a6cfe8bfc54e005073a1f85690f2524bdc70e1681c6d1a24f79c200f9`。
 它绑定旧软件5024项索引/逐blob绑定；新只读校验器的提交身份由同目录review-binding.json记录。
+
+
+2026-11-18 e9e7608c普通固定轴wake：复用同一BODY/PCM/描述符合约，只将next_playout
+接入普通绝对唤醒，字段/长度/对齐/MIC/credit/头部责任声明不变。两角色新固件各1段
+正式387=消费，内容/重复0、20尾帧全消费；另有补零10/credit拒绝2/native错误9。
+三段媒体首TX/RX标准BODY观察通过，但未证RF唯一封装、物理时钟或r1期限。
+原计划8轮在第4轮旧固件prehost父链失败停止，后4未执行；不能写成完整对照通过。
+详stop-tail-policy.md 2026-11-18 HIL节与fixed-playout-wake-hardware-review-20261118-r1。

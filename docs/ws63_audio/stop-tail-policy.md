@@ -766,3 +766,63 @@ stack-fixed-playout-wake-node1-20261117-r1、node2-20261118-r1。准确argv/sign
 软件证据索引fixed-playout-wake-validation-20261118-r1/index.json共4206项，复核通过；
 SHA256 `b38d555511b5c1c4983333f61deab4c3b4c7eef6a16441a1838a1c3f653fb7b0`。
 提交后release-binding.json记录生产输入逐blob核对及唯一未编译测试快照差异。
+
+
+## 2026-11-18 e9e7608c 两板有限验证：矩阵在旧固件第4轮中止
+
+预定8轮而非事后挑样：legacy G301、fixed G305、fixed G301、legacy G305、fixed G301、
+legacy G305、legacy G301、fixed G305。legacy为f78c9fa3 BODY候选，fixed为
+ e9e7608cd2e88057eda00dc0dc378268ee796a9c 的普通source/playout min唤醒候选。
+两端320B/10ms、60ms、2credit、secure fresh-pair及相同无线配置；1000ms配置源、30s
+观察窗。沿用应用分区烧录/nRESET授权，无E310/LA/I²S或Hub操作。
+
+实际完成3段媒体窗口；第4轮旧固件父连接阶段FAIL，保护规则停止整个矩阵，无自动
+重试或额外复位，5～8未执行。不能把本次写为8轮通过或完整A/B实验：
+
+| 媒体分组 | 轮次 | 生成/提交/拒绝 | 正式交付/消费 | 补零 | native错误 | eligible尾帧/消费/过期 |
+|---|---:|---|---|---:|---:|---|
+| legacy G301 |1|206/205/1|195/195|7|7|11/11/0|
+| fixed 两角色各一次 |2|405/403/2|387/387|10|9|20/20/0|
+
+六个正常媒体端内容/重复/尾帧取消/消费cursor跳过均0，池归零、两credit恢复；
+24个抽样正式callback CRC独立复核。三段first-TX/RX BODY字节、ordinal/N/内容关联
+通过，仍不是唯一RF封装证明。新固件20个正式已交付尾帧全按原轴消费、两端各一角色，
+是有限正面证据，不证明历史调度等待全部解决。两组曝光不等、样本短，不能推断新固件
+降低丢包/NO_CREDIT或达到99.9%；所有原control aggregate仍false，TX608提交仍
+UNCONFIRMED，不改为空口ACK。native错误、STOP后RX及补零不做一一空口归因。
+源实际first→last989341..1049887us，不是30s持续PCM；无端间时钟直接相减或E2E认证。
+
+新固件4端计时器fired为214、109、198、124（合645），legacy两端108、110；
+配合version1声明、精确ELF调用和C模型支持“实际启用更早的播放wake”，不把数量当
+逐帧调度或响应上界。记录Host checkpoint最大3860/8192、overflow0，非峰值安全界。
+无缓存、r1/本地2ms、credit、PHY/时隙或内容校验放宽。
+
+第4轮：两端均legacy。G305仅CONNECTION id65535/state2/reason0，stage4的
+prehost_parent_down；T301先id0/state1，再id0/state2/raw reason28、INFO status0x2，
+stage5失败。不能把T称为never-CONNECTED，也不照搬Bluetooth的reason解释。
+两边均未附着PCM/创建IOB，无SOURCE_RUN/START；这是普通SLE启动失败，不是本轮
+PCM期限/播放错误。G305复用prehost_failure_evidence.observe的never-CONNECTED
+局部退休检查全通过；T保留其真实connected→disconnected路径，未套用错误的通过语义。
+
+两边PARTIAL_CONTROL_RETIRED acquired=pcm_attached=0、HCI queue pending0、command
+submitted=retired=1/pending=fault0、timer created=deleted=1/pending=failures0。
+这些是已观察的局部清理，不等于已证明整个Controller或自动安全重连。
+
+序列复位是待查线索，未定根因：reset命令的host/UART边界显示T的CONNECTED字节
+是在两条reset命令结束后才收集；USB/调度延迟及物理edge无界，无法确认旧对端在复位
+窗口中实际连接，也无法排除别的首次建链异常。未据猜测改夹具、加延时或重新跑成功样本。
+原FAIL/原始UART/上下文/过程边界保持。最终板端停在第4轮legacy候选的prehost故障后，
+没有新的活动PCM或IOB，也未额外装回新候选。
+
+证据：artifacts/ws63-audio/fixed-playout-wake-hardware-20261118-r1/matrix.json与driver，
+control-fixed-playout-wake-01..04-*、8份flash receipt。独立回放
+fixed-playout-wake-hardware-review-20261118-r1/result.json（只聚合3段）、prehost-failure.json
+分别记录正常媒体与第4轮真实失败；不在媒体分母中把未启动窗口当作收到0帧。
+硬件证据索引fixed-playout-wake-hardware-validation-20261118-r1/index.json共177项复核，
+SHA256 `bf87ff441eceb2fba72e975391f51151e229c3d508f6ef10ce76b106d69ece86`；绑定4206项
+软件索引及source commit，复现命令/固件SHA见各manifest/flash receipt。
+
+当前结论：普通固定轴唤醒缺口的软件修复及两角色有限数据面成立；整矩阵、首连接/
+自动恢复、STOP完整负面/长测、同步r1、校准时延、高格式、AUTO、安全/SLE/第三方与
+M0～M5仍未完成。下一核查首次连接失败及旧资源静止后的连接管理恢复，再以独立
+campaign接续角色/重复验证，不改写本次中止矩阵、不把问题转成新的长期前置阻塞。
