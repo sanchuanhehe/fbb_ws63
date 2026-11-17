@@ -231,6 +231,8 @@ def paired_peer_discovery(expected):
     return True
 
 def campaign_profile(expected,peer_reset=False):
+    if any(type(b.get('pcm_tx_pressure_version',0)) is not int or b.get('pcm_tx_pressure_version',0)!=0
+           for b in expected.values()):raise ValueError('TX pressure is an explicitly selected BODY observer only')
     for build in expected.values():
         version=build.get('pcm_body_transport_version',0)
         observation=build.get('pcm_body_observation_version',0)

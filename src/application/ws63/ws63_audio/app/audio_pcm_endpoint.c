@@ -260,6 +260,91 @@ static uint8_t endpoint_pcm[AUDIO_MAX_SDU];
  * never a callback. No automatic audio_stats copy on the shared Host stack. */
 static audio_stats endpoint_stats;
 static audio_stop_observation stop_report;
+#ifdef WS63_AUDIO_PCM_TX_PRESSURE
+/* One explicitly selected single-stream endpoint per boot. Not copied into
+ * pcm_endpoint_state/retired report arrays. No rearm/reset API; the owner and
+ * generations below prevent a new connection/callback reusing these records. */
+static struct {
+    audio_context *context;
+    long task;
+    uint32_t parent,generation,seen,used,overflow,invalid,saturated;
+    uint8_t reported;
+    struct {
+        uint64_t before_us,after_us;
+        uint32_t index;
+        audio_result core_result,native_result;
+        audio_tx_pressure core;
+        ws63_native_tx_pressure native;
+    } row[4];
+} pressure_trace;
+_Static_assert(sizeof(pressure_trace)<=2048,"one bounded metadata trace, not a PCM pool");
+static __attribute__((noinline)) void pressure_capture(uint32_t index)
+{
+    if(!endpoint.have_owner || endpoint.owner!=osal_get_current_tid() || osal_in_interrupt() ||
+       !endpoint.context || pressure_trace.reported)return;
+    if(pressure_trace.seen==UINT32_MAX){pressure_trace.saturated=1;return;}
+    ++pressure_trace.seen;
+    if(!pressure_trace.context) {
+        pressure_trace.context=endpoint.context;pressure_trace.task=endpoint.owner;
+        pressure_trace.parent=endpoint.parent_generation;pressure_trace.generation=endpoint.tx.generation;
+    }
+    if(pressure_trace.context!=endpoint.context || pressure_trace.task!=endpoint.owner ||
+       pressure_trace.parent!=endpoint.parent_generation || pressure_trace.generation!=endpoint.tx.generation) {
+        if(pressure_trace.invalid!=UINT32_MAX)++pressure_trace.invalid;else pressure_trace.saturated=1;
+        return;
+    }
+    if(pressure_trace.used==4){if(pressure_trace.overflow!=UINT32_MAX)++pressure_trace.overflow;else pressure_trace.saturated=1;return;}
+    unsigned at=pressure_trace.used++;pressure_trace.row[at].index=index;
+    /* One SW exclusion bracket; Controller descriptor words can still change
+     * in hardware. No poll, collect, callback, security mutation or wait. */
+    unsigned key=osal_irq_lock();pressure_trace.row[at].before_us=uapi_tcxo_get_us();
+    pressure_trace.row[at].core_result=audio_backend_tx_pressure(endpoint.context,endpoint.tx.generation,&pressure_trace.row[at].core);
+    pressure_trace.row[at].native_result=audio_service_session_pcm_pressure(endpoint.tx.generation,&pressure_trace.row[at].native);
+    pressure_trace.row[at].after_us=uapi_tcxo_get_us();osal_irq_restore(key);
+    if(pressure_trace.row[at].core_result!=AUDIO_OK || pressure_trace.row[at].native_result!=AUDIO_OK ||
+       !pressure_trace.row[at].before_us || pressure_trace.row[at].after_us<pressure_trace.row[at].before_us) {
+        if(pressure_trace.invalid!=UINT32_MAX)++pressure_trace.invalid;else pressure_trace.saturated=1;
+    }
+}
+void audio_pcm_endpoint_pressure_report(uint32_t parent,uint32_t generation)
+{
+    if(osal_in_interrupt() || !endpoint.have_owner || endpoint.owner!=osal_get_current_tid() ||
+       !parent || !generation || pressure_trace.reported)return;
+    /* The caller cannot turn an active snapshot into a retired certificate.
+     * Recheck both public and native quiescence at this cold outlet. */
+    if(endpoint.busy || endpoint.callback_depth || endpoint.phase!=DONE ||
+       endpoint.parent_generation!=parent || endpoint.tx.generation!=generation ||
+       audio_get_state(endpoint.context)!=AUDIO_DISCONNECTED ||
+       audio_service_session_media_quiescent(parent)!=AUDIO_OK ||
+       ws63_native_deadline_quiescent()!=AUDIO_OK)return;
+    audio_get_stats(endpoint.context,&endpoint_stats);
+    if(endpoint_stats.tx_used || endpoint_stats.rx_used || endpoint_stats.credits!=2)return;
+    if(pressure_trace.context && (pressure_trace.context!=endpoint.context || pressure_trace.task!=endpoint.owner ||
+       pressure_trace.parent!=parent || pressure_trace.generation!=generation))return;
+    pressure_trace.reported=1;
+    osal_printk("[AUDIOPCM] TX_PRESSURE_SCOPE version=1 parent=%u generation=%u capacity=4 seen=%u used=%u overflow=%u invalid=%u saturated=%u retired=1 irq=0\r\n",
+        parent,generation,pressure_trace.seen,pressure_trace.used,pressure_trace.overflow,pressure_trace.invalid,pressure_trace.saturated);
+    for(unsigned at=0;at<pressure_trace.used;at++) {
+        const audio_tx_pressure *c=&pressure_trace.row[at].core;
+        const ws63_native_tx_pressure *n=&pressure_trace.row[at].native;
+        osal_printk("[AUDIOPCM] TX_PRESSURE slot=%u index=%u parent=%u generation=%u before_us=%llu after_us=%llu core_result=%d native_result=%d credits=%u used=%u core_q=%u core_i=%u core_done=%u handle=%u native_parent=%u native_generation=%u paused=%u free=%u queued=%u inflight=%u done=%u submitted=%u programmed=%u returned=%u collected=%u irq=0\r\n",
+            at,pressure_trace.row[at].index,parent,generation,(unsigned long long)pressure_trace.row[at].before_us,
+            (unsigned long long)pressure_trace.row[at].after_us,pressure_trace.row[at].core_result,pressure_trace.row[at].native_result,
+            c->credits,c->used,c->queued,c->inflight,c->completed,n->handle,n->generation,n->source_generation,n->paused,
+            n->free,n->queued,n->inflight,n->done,n->submitted,n->programmed,n->returned,n->collected);
+        for(unsigned i=0;i<2;i++) {
+            const audio_tx_pressure_slot *p=&c->slot[i];const ws63_native_tx_pressure_slot *s=&n->slot[i];
+            osal_printk("[AUDIOPCM] TX_PRESSURE_CORE slot=%u row=%u state=%u ticket=%u generated_us=%llu submitted_us=%llu deadline_us=%llu irq=0\r\n",
+                at,i,p->state,p->ticket,(unsigned long long)p->generated_us,(unsigned long long)p->submitted_us,(unsigned long long)p->deadline_us);
+            osal_printk("[AUDIOPCM] TX_PRESSURE_NATIVE slot=%u row=%u state=%u ticket=%u generation=%u bytes=%u index=%u submitted_us=%llu programmed_us=%llu returned_us=%llu deadline_us=%llu wire=%llu pd_valid=%u pd=%u status8=%u status10=%u retired_valid=%u retired_result=%d retired_status_valid=%u retired_status8=%u retired_status10=%u irq=0\r\n",
+                at,i,s->state,s->ticket,s->source_generation,s->length,s->index,(unsigned long long)s->submitted_us,
+                (unsigned long long)s->programmed_us,(unsigned long long)s->returned_us,(unsigned long long)s->deadline_us,
+                (unsigned long long)s->wire_counter,s->descriptor_valid,s->descriptor,s->status8,s->status10,
+                s->retirement_valid,s->retirement_result,s->retired_status_valid,s->retired_status8,s->retired_status10);
+        }
+    }
+}
+#endif
 #ifdef WS63_AUDIO_PCM_STOP_SLOW_NODE
 static __attribute__((noinline)) void stop_trial_capture(void)
 {
@@ -316,6 +401,9 @@ static ws63_submit_drain_stats submit_report;
 #endif
 static void source_reject_record(uint32_t index,uint64_t generated,uint64_t attempted,audio_result result)
 {
+#ifdef WS63_AUDIO_PCM_TX_PRESSURE
+    if(result==AUDIO_E_NO_CREDIT)pressure_capture(index);
+#endif
     /* Observational only: keep the original result, source cadence and timers.
      * At most eight samples per endpoint lifetime, after rejected attempts.
      * Producer is a local preparation callback, NOT an air timestamp. The
@@ -1628,6 +1716,9 @@ audio_result audio_pcm_endpoint_reports_flush(void)
 #endif
 #ifndef WS63_AUDIO_PCM_COLD_CONTROL
     r=audio_service_session_reports_flush(endpoint.parent_generation);if(r!=AUDIO_OK)return r;
+#endif
+#ifdef WS63_AUDIO_PCM_TX_PRESSURE
+    audio_pcm_endpoint_pressure_report(endpoint.parent_generation,endpoint.tx.generation);
 #endif
 #ifdef WS63_AUDIO_PCM_ZERO_TRACE
     /* Core owns storage. Read one row at a time only after actual media quiet;

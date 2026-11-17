@@ -2290,3 +2290,16 @@ TX仍UNCONFIRMED；四BODY内容观察成立但8轮aggregate均FAIL，标准RF/�
 完整复核：body-capture-hardware-review-20261117-r1/result.json。统一索引3841项：
 body-capture-validation-20261117-r1/index.json，SHA256
 0a626df12389bb77b42689a604b568779f1c8b5ccb42cd4088d8e31c289e5f95。
+
+
+2026-11-17 NO_CREDIT软件观测小里程碑：在已有BODY收通证据上新增显式TX pressure v1，
+拒绝后只读公共/原生两个credit的状态、ticket、代次及本地时间括号，前4条固定容量；
+不重试、不推进完成，不改头/载荷/缓存/r1/2ms/credit/时隙，实际静止后才输出。
+原生DONE等待Host take与公共completion pending分开，原始PD位不冒充空口成功。
+源生成前原有零额度收集路径已存在；旧拒绝根因仍需两槽现场，未声称修复。
+ASan/UBSan640池1126、1440池1127、工具1302全过；pressure/BODY两节点4个SDK通过。
+新增trace1160B、独立于retired快照；默认BODY无该对象。静态审计不是硬件峰值界。
+细节/证据/命令见sync-frame-contract.md“NO_CREDIT双层资源驻留观测”及tools README。
+保留首个SDK链接审计FAIL与旧硬件FAIL；本软件阶段未重烧/复位或RF改接，尚无新HIL。
+下一按原优先级冻结候选、角色交换取证，再处理已证等待；之后继续BODY启停、标准
+周期交付、更新真实安装/AUTO、安全/恢复/SLE/高格式与长测。完整goal仍ACTIVE未完成。

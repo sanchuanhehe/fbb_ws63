@@ -99,6 +99,11 @@ audio_result audio_service_session_pcm_bind_context(uint32_t,const audio_callbac
 audio_result audio_service_session_pcm_source_origin(uint32_t stream_generation,
     uint64_t *origin_us,uint64_t *producer_us);
 audio_result audio_service_session_pcm_collect_tx(uint32_t stream_generation,uint16_t *collected);
+#ifdef WS63_AUDIO_PCM_TX_PRESSURE
+struct ws63_native_tx_pressure;
+/* Current source/parent owner only. Observation, never completion collection. */
+audio_result audio_service_session_pcm_pressure(uint32_t,struct ws63_native_tx_pressure *);
+#endif
 audio_result audio_service_session_pcm_next_delivery(uint32_t,uint64_t *);
 audio_result audio_service_session_pcm_submit(uint32_t stream_generation,uint32_t ticket,
     const uint8_t *,uint16_t,uint64_t deadline_us);

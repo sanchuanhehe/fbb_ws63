@@ -1966,3 +1966,76 @@ UART/reset/flash、body-capture-hardware-review-20261117-r1/result.json；源码
 SHA256 `0a626df12389bb77b42689a604b568779f1c8b5ccb42cd4088d8e31c289e5f95`，完整性校验通过。
 下一继续credit持续供给、BODY保留通道重启/旧代次隔离、正常r1/时钟预算、0x25/0x26
 真实安装/读回与AUTO，以及安全/恢复/普通SLE/长测/高格式低时延。完整M0～M5 ACTIVE。
+
+
+## NO_CREDIT 双层资源驻留观测（2026-11-17）
+
+承接已提交的两板 BODY 结果，本小里程碑不改变标准头、SDU身份、重组、周期交付、
+播放、时隙、缓存、credit数量或原TX结果契约。E310 RX2仍接23121309；按用户要求
+不改接，继续软件核查。软件BODY在当前opaque边界存活不能证明没有额外RF头。
+
+旧轮2/T301 index13/31的拒绝与ticket12证据保留。另独立核对最新实际源码：
+PCM生成前已经调用audio_ws63_host_collect_retired()；零credit时会尝试一次原生take，
+随后执行公共poll，再重新检查流状态。不能把“缺少任何完成收集”当成已证根因，也
+不能在拒绝后增加重试来隐藏统计。旧ticket12只能证明其中一槽尚在途，缺另一槽现场。
+
+新增可选pcm_tx_pressure_version=1，仅用于完整secure/fresh-pair BODY首包捕获构建：
+- audio_backend_tx_pressure()在当前STREAMING代次、非poll/ISR下只读公共8槽中的
+  最多2个占用，保留queued/backend-inflight/completion-pending及ticket、源生成/
+  提交/期限；核对credit+used及实际槽数，失败输出不变，拒绝core别名/地址回绕。
+- ws63_native_tx_pressure_get()只读当前父/源代次的两个原生槽；FREE全零、QUEUED、
+  INFLIGHT、DONE明确区分。DONE才表明软件已收到安全退休，仍等待Host take；完成
+  返回码仅在retired_valid时有效。PD+8/+10是可变原始字，不自动命名ACK/flush/超时。
+- 拒绝后、旧SOURCE_REJECT记录之前，在一个软件IRQ排他括号内分别查询上述所有者，
+  保存before/after本机时钟。硬件仍可改PD；这不是拒绝指令瞬间或硬件原子快照。
+  只记录前4次，overflow/invalid/saturated明确输出；不复制PCM、不分配堆、不收集
+  完成、不推进队列、不改拒绝结果、不增加Host任务。代次/所有者不符不覆盖旧记录。
+- 独立固定trace不进入pcm_endpoint_state/retired_reports，避免报告数组复制放大。
+  无重置/重用API。本期只接单流单启动诊断，不能拿它证明多连接/重启能力。
+  输出复用audio_pcm_endpoint_reports_flush()冷出口；函数内部再查DONE、公共
+  DISCONNECTED/零占用/credit2、原生media_quiescent、timer_quiescent及owner身份。
+  活动流或未退休调用不会打印retired=1。
+
+正式工具tx_pressure_evidence.py按同一父/源代次、SOURCE_REJECT.index和ticket关联：
+PUBLIC_QUEUED、PUBLIC_COMPLETION_PENDING、NATIVE_QUEUED、NATIVE_INFLIGHT、
+NATIVE_DONE_WAITING_HOST。缺失/冲突为UNKNOWN/不完整，不能由裸PD位替代退休。
+NO_CREDIT总数、4条容量、全部槽、时间括号、最终资源需对账；满记录或查询失败不通过
+观测。零拒绝只代表该轮无现场，不是根因修复。当前关联限已选择的每SDU单PDU baseline。
+BODY内容观察与pressure完整性分别报告，aggregate/空口/完整M0～M5仍不通过。
+
+实际C验证：新增native/core/endpoint三模型，使用真实所有者/公共引擎/endpoint代码。
+原生分配器/时钟、endpoint的native查询/调度仍为夹具；不是RF或硬件时延证明。
+覆盖两槽的排队→在途→DONE→take、公共完成待派发、位已置而仍在途、失败输出不变、
+别名/边界/旧代次/ISR/重入、4条溢出、查询失败、活动流禁输出和零事件冷报告。
+完整ASan+UBSan：640B池1126/1126，1440B池1127/1127；LSan因ptrace限制关闭，
+不声称完成泄漏动态验证。工具1302/1302。两个node的pressure版及原BODY对照版共4个
+SDK构建、原有链接检查及新增pressure指令调用检查通过；432个组件输入完全一致。
+
+第一次SDK ELF已经生成但新审计错误要求直接osal_irq_*及外层poll调用，结果FAIL保留：
+build-tx-pressure-pressure-node1-20261117-r1。核实实际为__wrap_osal_irq_*和
+pcm_endpoint_poll_owned()后，按真实调用链修正审计；使用nm函数长度切除后随字符串，
+未把数据反汇编当调用。原失败/纠正复核和r2四个构建均保留，没有将其追记为原构建通过。
+
+精确r2 ELF：pressure_trace=0x488=1160B；pressure版组件已分配SRAM输入段116162B，
+可写116134B；BODY对照115002/114974B。非SRAM分别node1/2为241960/242090B与
+239072/239202B，含TCM，不叫纯Flash。它们不含对齐、厂商栈、动态、任务栈、EM，
+不是整机RAM上界。新增trace无PCM池扩容；默认BODY没有pressure_trace。
+入口栈帧pressure_capture32B、core查询48B、session wrapper32B、native查询48B、
+冷report144B；core/native顺序执行不能机械叠加。共享Host栈维持8192B，7KiB工程
+门槛及原越界检测不变；这里没有新硬件水位或所有间接/ROM/异常路径峰值证明。
+
+复现：tools/ws63_audio/README.txt的Readonly TX pressure段；build的准确argv及sign/
+ELF哈希在各manifest/driver-command。原始模型、构建、审计位于artifacts/ws63-audio/：
+- tx-pressure-software-20261117-r1/review.json、frozen-inputs.json、tools-tests-r2.log；
+- host-tx-pressure-{640,1440}-20261117-r1/result.json、tests.xml、source/；
+- build-tx-pressure-{pressure,body}-node{1,2}-20261117-r2/；
+- stack-tx-pressure-node{1,2}-20261117-r1/audit.json。
+
+本软件提交尚无新硬件轮次，不宣称NO_CREDIT消失或判明两个现场的全部槽。下一安全
+边界使用冻结候选做预定次数角色交换；必须继续分开内容、正式交付、消费、补零、
+TX退休/credit、UNKNOWN和UNCONFIRMED，不能据观测修改r1/缓存/门槛。正常BODY
+保留通道再START、0x25/0x26真实安装/AUTO、安全/恢复/普通SLE/长期及高格式目标仍未完成。
+
+软件证据统一索引tx-pressure-validation-20261117-r1/index.json，5024项SHA全部复核；
+索引SHA256 `c2ef80296de840b1c2fe5aa9beae08ee58c8381df95c29687bd8a9c16b5b036f`。
+代码提交后由同目录release-binding.json将432个组件输入与该提交逐blob核对。

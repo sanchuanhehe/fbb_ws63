@@ -76,6 +76,21 @@ typedef struct {
     uint8_t active,clock_valid;
 } audio_stop_observation;
 audio_result audio_backend_stop_snapshot(audio_context *,audio_stop_observation *);
+/* Private read-only two-credit pressure diagnostic. No PCM pointers/callbacks,
+ * polling, retirement or reservation. One current STREAMING generation, outside
+ * a core poll; output cannot alias the core. More than two backend credits or
+ * pending copies is UNSUPPORTED. Failure leaves output unchanged. */
+typedef struct {
+    uint64_t generated_us,submitted_us,deadline_us;
+    uint32_t ticket;
+    uint8_t state; /*0 empty,1 queued,2 backend in-flight,3 completion pending */
+} audio_tx_pressure_slot;
+typedef struct {
+    uint32_t generation,credits,used;
+    uint8_t queued,inflight,completed;
+    audio_tx_pressure_slot slot[2];
+} audio_tx_pressure;
+audio_result audio_backend_tx_pressure(audio_context *,uint32_t,audio_tx_pressure *);
 /* Versioned local failure evidence, independent of public STOP status v1 and
  * standard STOP wire. One immutable first sample per accepted STOP; subsequent
  * decisions increment seen/overflow, never replace the first. No PCM pointers,

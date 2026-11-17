@@ -1288,6 +1288,53 @@ audio_result ws63_native_tx_capacity_get(uint16_t h,uint32_t gen,ws63_native_tx_
     if(r==AUDIO_OK)*out=value;
     osal_irq_restore(k);return r;
 }
+audio_result ws63_native_tx_pressure_get(uint16_t h,uint32_t gen,uint32_t source,ws63_native_tx_pressure *out)
+{
+    if(!out || !source || sizeof(*out)>UINTPTR_MAX-(uintptr_t)out)return AUDIO_E_ARGUMENT;
+    unsigned key=osal_irq_lock();audio_result r=access(h,gen);
+    if(r==AUDIO_OK && (!drain_output(out,sizeof(*out)) ||
+       overlaps(out,sizeof(*out),(const void *)EM_BASE,g_em_size)))r=AUDIO_E_ARGUMENT;
+    if(r==AUDIO_OK && !live())r=AUDIO_E_STATE;
+    if(r==AUDIO_OK && (!g_em_size || g_em_size>65536u))r=AUDIO_E_DATA;
+    /* Validate BOTH complete owned rows before touching caller storage. Never
+     * follow an address supplied by a descriptor, nor publish a partial view. */
+    for(unsigned i=0;r==AUDIO_OK && i<WS63_TX_CREDITS;i++) {
+        const slot *s=&path.slots[i];
+        uint32_t pd=(uint32_t)g_em_comm_txpd_desc_offset+28u*s->index;
+        if(!s->node || !s->buffer || s->state>DONE || u16(s->node+4)!=s->index ||
+           u16(s->buffer+4)!=s->offset || pd>g_em_size || g_em_size-pd<28u)r=AUDIO_E_DATA;
+        else if(s->state!=FREE && (s->result.generation!=gen || s->result.source_generation!=source))r=AUDIO_E_STALE;
+    }
+    if(r==AUDIO_OK) {
+        memset(out,0,sizeof(*out));out->generation=gen;out->source_generation=source;
+        out->handle=h;out->paused=path.paused;out->submitted=path.stats.submitted;
+        out->programmed=path.stats.programmed;out->returned=path.stats.returned;out->collected=path.stats.collected;
+        for(unsigned i=0;i<WS63_TX_CREDITS;i++) {
+            const slot *s=&path.slots[i];ws63_native_tx_pressure_slot *v=&out->slot[i];
+            switch(s->state) {
+            case FREE:++out->free;continue;
+            case QUEUED:++out->queued;break;
+            case INFLIGHT:++out->inflight;break;
+            case DONE:++out->done;break;
+            }
+            v->state=s->state;v->ticket=s->result.ticket;v->source_generation=s->result.source_generation;
+            v->length=s->result.length;v->index=s->index;v->submitted_us=s->result.submitted_us;
+            v->programmed_us=s->result.programmed_us;v->returned_us=s->result.returned_us;
+            v->deadline_us=s->result.deadline_us;v->wire_counter=s->result.wire_counter;
+            v->retirement_valid=(uint8_t)(s->state==DONE);
+            if(v->retirement_valid)v->retirement_result=s->result.result;
+            if(s->result.raw_valid) {
+                v->retired_status_valid=1;v->retired_status8=s->result.status8;v->retired_status10=s->result.status10;
+            }
+            if(s->result.programmed_us) {
+                v->descriptor=(uint16_t)((uint32_t)g_em_comm_txpd_desc_offset+28u*s->index);
+                const volatile uint8_t *pd=(const volatile uint8_t *)(EM_BASE+v->descriptor);
+                v->status8=u16(pd+8);v->status10=u16(pd+10);v->descriptor_valid=1;
+            }
+        }
+    }
+    osal_irq_restore(key);return r;
+}
 #if defined(WS63_AUDIO_PCM_RETAINED_RESTART) || defined(WS63_AUDIO_NATIVE_TEST)
 audio_result ws63_native_tx_checkpoint_get(uint16_t h,uint32_t gen,ws63_native_tx_checkpoint *out)
 {

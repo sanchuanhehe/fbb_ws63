@@ -185,6 +185,35 @@ audio_result audio_backend_stop_snapshot(audio_context *c,audio_stop_observation
         .clock_valid=(uint8_t)(c->last_stop.before_us>0 && c->last_stop.after_us>=c->last_stop.before_us)};
     unlock(c,k);return AUDIO_OK;
 }
+audio_result audio_backend_tx_pressure(audio_context *c,uint32_t generation,audio_tx_pressure *out)
+{
+    if(!c || !out || !generation)return AUDIO_E_ARGUMENT;
+    uintptr_t a=(uintptr_t)c,b=(uintptr_t)out;
+    if(sizeof(*c)>UINTPTR_MAX-a || sizeof(*out)>UINTPTR_MAX-b ||
+       (a<=b?b-a<sizeof(*c):a-b<sizeof(*out)))return AUDIO_E_ARGUMENT;
+    if(isr(c))return AUDIO_E_CONTEXT;
+    uintptr_t key=lock(c);audio_result r=AUDIO_OK;unsigned used=0;
+    if(c->polling)r=AUDIO_E_CONTEXT;
+    else if(c->generation!=generation)r=AUDIO_E_STALE;
+    else if(c->state!=AUDIO_STREAMING || c->pending || c->backend_fault)r=AUDIO_E_STATE;
+    else if(c->backend.tx_credits>2 || c->stats.tx_used>2)r=AUDIO_E_UNSUPPORTED;
+    for(unsigned i=0;r==AUDIO_OK && i<AUDIO_TX_SLOTS;i++)if(c->tx[i].state) {
+        if(c->tx[i].state>3 || c->tx[i].generation!=generation || !c->tx[i].ticket || ++used>2)r=AUDIO_E_DATA;
+    }
+    if(r==AUDIO_OK && (used!=c->stats.tx_used || c->stats.credits>c->backend.tx_credits ||
+       used+c->stats.credits!=c->backend.tx_credits))r=AUDIO_E_DATA;
+    if(r==AUDIO_OK) {
+        memset(out,0,sizeof(*out));out->generation=generation;out->credits=c->stats.credits;out->used=used;
+        unsigned at=0;
+        for(unsigned i=0;i<AUDIO_TX_SLOTS;i++)if(c->tx[i].state) {
+            const audio_tx_slot *s=&c->tx[i];audio_tx_pressure_slot *v=&out->slot[at++];
+            v->ticket=s->ticket;v->state=s->state;v->generated_us=s->generated_us;
+            v->submitted_us=s->submitted_us;v->deadline_us=s->deadline_us;
+            if(s->state==1)++out->queued;else if(s->state==2)++out->inflight;else ++out->completed;
+        }
+    }
+    unlock(c,key);return r;
+}
 audio_result audio_backend_start_snapshot(audio_context *c,uint32_t generation,uint32_t token,audio_start_snapshot *out)
 {
     if(!c || !out || !generation || !token)return AUDIO_E_ARGUMENT;

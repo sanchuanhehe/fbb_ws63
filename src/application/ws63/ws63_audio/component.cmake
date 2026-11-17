@@ -1119,6 +1119,21 @@ endif()
 
 # Explicit software BODY carried over the existing opaque native input. This
 # qualifier does not assert unique RF encapsulation or widen PCM capabilities.
+if("$ENV{WS63_AUDIO_PCM_TX_PRESSURE}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_PCM_BODY_TRANSPORT}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_SECURE}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PARENT_FRESH_PAIR}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_LAYOUT_CAPTURE}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_TX_ENVELOPE}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_RX_ENVELOPE}" STREQUAL "1")
+        message(FATAL_ERROR "TX pressure requires selected secure fresh-pair BODY/envelope capture")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_TX_PRESSURE=1)
+        endif()
+    endforeach()
+endif()
 if("$ENV{WS63_AUDIO_PCM_BODY_TRANSPORT}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_PCM_SESSION}" STREQUAL "1" OR
        NOT "$ENV{WS63_AUDIO_SERVICE_CHANNEL}" STREQUAL "1" OR

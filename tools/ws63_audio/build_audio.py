@@ -568,6 +568,48 @@ def cold_control_call_witness(assembly,caller,callee):
     return False
 
 
+def sized_function_assembly(assembly,nm):
+    """Keep declared function extents, never objdump-decoded following strings.
+
+    Unsized symbols remain target headings only, not caller-body evidence.
+    This is not CFG/indirect-call reachability analysis.
+    """
+    sizes={m[3]:int(m[2],16) for m in re.finditer(r'^([0-9a-f]+) ([0-9a-f]+) [TtWw] (\S+)$',nm,re.M)}
+    lines=[];end=0
+    for line in assembly.splitlines():
+        m=re.match(r'^([0-9a-f]+) <([^>]+)>:$',line)
+        if m:
+            end=int(m[1],16)+sizes.get(m[2],0);lines.append(line);continue
+        m=re.match(r'^\s*([0-9a-f]+):',line)
+        if m and int(m[1],16)<end:lines.append(line)
+    return '\n'.join(lines)+'\n'
+
+
+def audit_tx_pressure_link(assembly,nm):
+    """Defined direct/tail instruction edges only; not a timing/RF proof."""
+    assembly=sized_function_assembly(assembly,nm)
+    edges=(('pressure_capture','audio_backend_tx_pressure'),
+        ('pressure_capture','audio_service_session_pcm_pressure'),
+        ('pressure_capture','__wrap_osal_irq_lock'),('pressure_capture','__wrap_osal_irq_restore'),
+        ('audio_service_session_pcm_pressure','ws63_native_tx_pressure_get'),
+        ('audio_pcm_endpoint_reports_flush','audio_pcm_endpoint_pressure_report'),
+        ('audio_pcm_endpoint_pressure_report','audio_service_session_media_quiescent'),
+        ('audio_pcm_endpoint_pressure_report','ws63_native_deadline_quiescent'),
+        ('audio_pcm_endpoint_pressure_report','audio_get_stats'))
+    checks={a+'->'+b:cold_control_call_witness(assembly,a,b) for a,b in edges}
+    checks['actual_rejection_outlet']=(cold_control_call_witness(assembly,'audio_pcm_endpoint_poll','pressure_capture') or
+        (cold_control_call_witness(assembly,'audio_pcm_endpoint_poll','pcm_endpoint_poll_owned') and
+         cold_control_call_witness(assembly,'pcm_endpoint_poll_owned','pressure_capture')) or
+        (cold_control_call_witness(assembly,'audio_pcm_endpoint_poll','source_reject_record') and
+         cold_control_call_witness(assembly,'source_reject_record','pressure_capture')))
+    for caller in ('pressure_capture','audio_backend_tx_pressure','ws63_native_tx_pressure_get'):
+        for forbidden in ('osal_printk','audio_poll','audio_backend_tx_done','audio_service_session_pcm_collect_tx',
+                          'ws63_native_tx_take','ws63_native_tx_drain_take','ws63_native_tx_submit','ws63_native_tx_close'):
+            checks[caller+'!'+forbidden]=not cold_control_call_witness(assembly,caller,forbidden)
+    if not all(checks.values()):raise RuntimeError('TX pressure linked call contract failed: '+repr(checks))
+    return dict(scope='sized function instruction call sites; IRQ wrapper/runtime, indirect calls and temporal bounds remain separate; no RF outcome',checks=checks)
+
+
 def baseline_journal_link(assembly):
     """Baseline copy/output call sites; no timing or hardware inference."""
     edges=(('audio_pcm_endpoint_attach','ws63_control_journal_begin'),
@@ -1005,12 +1047,13 @@ def main():
     p.add_argument('--pcm-tx-native-frontier',action='store_true',help='isolated MEDIA diagnostic: last task TX attempt clocks across IRQ exclusion; no policy change')
     p.add_argument('--pcm-service-timing',action='store_true',help='isolated conditional A8ms/R6ms complete-SDU group collection and task r1 delivery; no calibrated clock/AUTO claim')
     p.add_argument('--pcm-body-transport',action='store_true',help='isolated baseline320B standard BODY over opaque native input; no RF header-owner/conformance claim')
+    p.add_argument('--pcm-tx-pressure',action='store_true',help='BODY capture only: four readonly NO_CREDIT snapshots; output after actual retirement, no submit retry')
     p.add_argument('--pcm-wrong-key-role',type=int,choices=(0,1),help='negative secure test: flip one child-key bit at installation on G0 or T1 only; parent key unchanged')
     a=p.parse_args()
     if a.pcm_body_transport:
         defaults=vars(p.parse_args([a.name]));allowed={'name','control_node','service_db','service_properties','service_config',
             'service_channel','pcm_session','startup_policy','iob_open_lead_events','parent_timeout_ms','pcm_duration_ms',
-            'pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope'}
+            'pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_tx_pressure'}
         body_capture=(a.pcm_layout_capture,a.pcm_tx_envelope,a.pcm_rx_envelope)
         if (a.control_node not in (1,2) or not all((a.service_db,a.service_properties,a.service_config,a.service_channel,a.pcm_session)) or
             a.startup_policy!='ready-gate' or a.iob_open_lead_events!=20 or a.parent_timeout_ms!=5000 or
@@ -1018,6 +1061,9 @@ def main():
             (any(body_capture) and (not all(body_capture) or not a.pcm_secure)) or
             any(value!=defaults[key] for key,value in vars(a).items() if key not in allowed)):
             p.error('--pcm-body-transport requires isolated ready-gated baseline services, 1000ms source, lead20/parent5000; secure requires fresh-pair, no mixed experiments')
+    if a.pcm_tx_pressure and not (a.pcm_body_transport and a.pcm_secure and a.parent_fresh_pair and
+            a.pcm_layout_capture and a.pcm_tx_envelope and a.pcm_rx_envelope):
+        p.error('--pcm-tx-pressure requires the complete secure BODY capture profile')
     if a.pcm_tx_native_frontier and not a.iob_media_update:
         p.error('--pcm-tx-native-frontier requires isolated --iob-media-update')
     if a.iob_media_update:
@@ -1283,6 +1329,7 @@ def main():
     env['WS63_AUDIO_PCM_TX_NATIVE_FRONTIER']=str(int(a.pcm_tx_native_frontier))
     env['WS63_AUDIO_PCM_SERVICE_TIMING']=str(int(a.pcm_service_timing))
     env['WS63_AUDIO_PCM_BODY_TRANSPORT']=str(int(a.pcm_body_transport))
+    env['WS63_AUDIO_PCM_TX_PRESSURE']=str(int(a.pcm_tx_pressure))
     env['WS63_AUDIO_PCM_SOURCE_BUDGET']=str(int(a.pcm_source_budget))
     env['WS63_AUDIO_PCM_SOURCE_JOBS']=str(int(a.pcm_source_jobs))
     env['WS63_AUDIO_PCM_POST_PHASES']=str(int(a.pcm_post_phases))
@@ -1453,6 +1500,8 @@ def main():
         raise RuntimeError('linked PCM layout capture policy mismatch')
     if (b'TX_ENVELOPE_SCOPE version=1' in raw.read_bytes())!=a.pcm_tx_envelope:
         raise RuntimeError('linked PCM TX envelope capture policy mismatch')
+    if (b'TX_PRESSURE_SCOPE version=1' in raw.read_bytes())!=a.pcm_tx_pressure:
+        raise RuntimeError('linked TX pressure selection mismatch')
     if (b'RETAINED_ID version=1' in raw.read_bytes())!=a.pcm_retained_restart:
         raise RuntimeError('retained restart selection/link mismatch')
     if (b'TX_PREFIX_SCOPE version=1' in raw.read_bytes())!=a.pcm_tx_prefix_marker:
@@ -1627,6 +1676,8 @@ def main():
             if len(lines)!=1 or ' T ' not in lines[0] or int(lines[0].split()[1],16)<=12:
                 raise RuntimeError('new implementation not linked: '+name)
     disassembly=subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-d',out/(prefix+'.elf')],text=True)
+    if a.pcm_tx_pressure:
+        (out/'tx-pressure-link-audit.json').write_text(json.dumps(audit_tx_pressure_link(disassembly,nm),indent=2)+'\n')
     if a.pcm_retained_restart:
         from retained_restart_evidence import linked as linked_retained_restart
         (out/'retained-restart-link-audit.json').write_text(json.dumps(linked_retained_restart(disassembly),indent=2)+'\n')
@@ -1967,6 +2018,7 @@ def main():
         'device_connect_version':1 if a.device_connect else 0,
         'pcm_body_transport_version':1 if a.pcm_body_transport else 0,
         'pcm_body_observation_version':int(a.pcm_body_transport and a.pcm_layout_capture and a.pcm_tx_envelope and a.pcm_rx_envelope),
+        'pcm_tx_pressure_version':int(a.pcm_tx_pressure),
         'peer_discovery_version':1 if a.peer_discovery else 0,
         'peer_discovery_only':a.peer_discovery,
         'peer_session_version':1 if a.peer_session else 0,

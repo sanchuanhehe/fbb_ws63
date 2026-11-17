@@ -2091,6 +2091,15 @@ audio_result audio_service_session_pcm_source_origin(uint32_t generation,uint64_
 audio_result audio_service_session_pcm_submit(uint32_t generation,uint32_t ticket,
     const uint8_t *p,uint16_t n,uint64_t deadline)
 { return ws63_service_channel_submit(&channel,generation,ticket,p,n,deadline); }
+#ifdef WS63_AUDIO_PCM_TX_PRESSURE
+audio_result audio_service_session_pcm_pressure(uint32_t generation,ws63_native_tx_pressure *out)
+{
+    if(osal_in_interrupt() || channel.task!=osal_get_current_tid() || channel.busy)return AUDIO_E_CONTEXT;
+    if(!channel.bound || !channel.ready || !channel.tx_open || !channel.transmitting || channel.closing || channel.fault)return AUDIO_E_STATE;
+    if(generation!=channel.stream_generation || generation!=channel.tx_started_generation)return AUDIO_E_STALE;
+    return ws63_native_tx_pressure_get(channel.native.handle,channel.generation,generation,out);
+}
+#endif
 audio_result audio_service_session_pcm_submit_origin(uint32_t generation,uint32_t ticket,
     const uint8_t *p,uint16_t n,uint64_t generated,uint64_t deadline)
 { return ws63_service_channel_submit_origin(&channel,generation,ticket,p,n,generated,deadline); }

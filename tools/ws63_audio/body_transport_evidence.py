@@ -19,7 +19,7 @@ from secure_pcm_evidence import _row, campaign_boot_epoch, child_install_observa
 from service_channel_evidence import native_channel_rows
 
 
-def capture_profile(expected):
+def capture_profile(expected, *, pressure=False):
     """Exact selected secure baseline, before ANY device/capture access.
 
     The shared helper checks ordinary control/resource/security consistency;
@@ -35,6 +35,8 @@ def capture_profile(expected):
     no=('pcm_service_timing_experiment','pcm_1440_session_experiment','pcm_psk4m_experiment',
         'pcm_restart_experiment','pcm_reconfigure_experiment','pcm_recovery_experiment','hci_fragment_probe')
     for b in expected.values():
+        v=b.get('pcm_tx_pressure_version',0) if isinstance(b,dict) else None
+        if type(v) is not int or v!=int(pressure):raise ValueError('explicit matching TX pressure capture required')
         if (not isinstance(b,dict) or b.get('pcm_startup')!='ready-gate' or
             any(type(b.get(k)) is not int or b[k]!=v for k,v in ints.items()) or
             any(b.get(k) is not True for k in yes) or any(b.get(k,False) is not False for k in no)):
@@ -158,12 +160,19 @@ def analyze_capture(folder):
     folder=Path(folder);manifest=json.loads((folder/'campaign.json').read_text());expected=manifest['expected_boards']
     version=manifest.get('body_transport_capture_version')
     if type(version) is not int or version!=1:raise ValueError('explicit BODY capture version1 required')
-    capture_profile(expected)
+    pressure=manifest.get('tx_pressure_capture_version',0)
+    if type(pressure) is not int or pressure not in (0,1):raise ValueError('typed pressure capture version required')
+    capture_profile(expected,pressure=bool(pressure))
     boards={}
     for serial,b in expected.items():
         try:
             data,provenance=campaign_boot_epoch(folder/(serial+'.uart.bin'),folder/'campaign.json',b['node']-1)
+            if not pressure and b'[AUDIOPCM] TX_PRESSURE' in data:
+                raise ValueError('unexpected TX pressure records in ordinary BODY capture')
             boards[serial]=dict(board_observation(data,b['node']),node=b['node'],provenance=provenance)
+            if pressure:
+                from tx_pressure_evidence import observation
+                boards[serial]['tx_pressure']=observation(data)
         except (ValueError,KeyError,OSError) as error:
             boards[serial]=dict(node=b['node'],observation_pass=False,error=str(error),full_acceptance=False)
     by_node={b['node']:b for b in boards.values()};pairs=[]
@@ -182,13 +191,14 @@ def analyze_capture(folder):
     return dict(scope='version1 standard BODY carried over native opaque input; bounded first-packet/formal-callback witnesses, not unique RF encapsulation or full PCM qualification',
         pass_scope='legacy aggregate remains unqualified; dedicated observations do not waive TX/status/timing/M0-M5 gates',
         transport_content_observed=all(b['observation_pass'] for b in boards.values()) and all(p['same_first_packet_witness'] and p['peer_source_accounting'] for p in pairs),
+        tx_pressure_observed=all(b.get('tx_pressure',{}).get('observation_complete',False) for b in boards.values()) if pressure else None,
         boards=boards,directions=pairs,header_owner_proven=False,standard_RF_proven=False,full_acceptance=False,**{'pass':False})
 
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('run',type=Path);a=p.parse_args()
     result=analyze_capture(a.run);print(json.dumps(result,indent=2))
-    return 0 if result['transport_content_observed'] else 1
+    return 0 if result['transport_content_observed'] and result['tx_pressure_observed'] is not False else 1
 
 
 if __name__=='__main__':raise SystemExit(main())

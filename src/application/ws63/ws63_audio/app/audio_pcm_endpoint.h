@@ -21,6 +21,10 @@
 #endif
 /* Explicit configurable plaintext experiment. No protocol bypass or RF acceptance. */
 const audio_callbacks *audio_pcm_endpoint_callbacks(void);
+#ifdef WS63_AUDIO_PCM_TX_PRESSURE
+/* Once, Host task after actual media retirement; no live log/reset API. */
+void audio_pcm_endpoint_pressure_report(uint32_t parent,uint32_t source_generation);
+#endif
 audio_result audio_pcm_endpoint_init(audio_context *context,unsigned node);
 /* Private endpoint configuration, not platform/radio capability admission.
  * Copied before attachment and retained through fault rearm. The explicit

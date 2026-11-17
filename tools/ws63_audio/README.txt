@@ -66,6 +66,32 @@ Add ALL --pcm-layout-capture --pcm-tx-envelope --pcm-rx-envelope to the secure
 existing first-TX/first-RX fixed captures and post-retirement task output; no
 new PCM queue, large per-frame print or firmware C implementation added.
 
+Readonly TX pressure version1 (same secure BODY capture only):
+Add --pcm-tx-pressure to BOTH complete BODY/envelope build commands. Add
+--tx-pressure-capture alongside --body-transport-capture to control_campaign.
+This does not retry frames, collect completions, change credits/cache/timing,
+or qualify RF. Four fixed metadata records per boot capture public/native slot
+owners/tickets/generations and raw PD words AFTER a NO_CREDIT return. A local
+before/after clock bracket measures sampling overhead; masked IRQs serialize
+software, not hardware descriptor updates. Record overflow/query failure is
+explicit and makes pressure observation incomplete. Output waits for actual
+media/public-pool/timer retirement; no active-stream print or extra PCM queue.
+The component adds <=2048B static trace only in this explicit build; no rearm
+or trace reset API. Normal BODY/opaque builds reject this capture version.
+
+python3 tools/ws63_audio/tx_pressure_evidence.py PATH_TO_UART
+Python3 stdlib plus sibling modules, read-only; JSON stdout, exit0 only for
+complete LOCAL observation (a zero-event run proves no rejection sample).
+Joins exact source index and ticket for this one-PDU baseline, reports public
+queued/completion-pending versus native queued/inflight/DONE-awaiting-Host.
+Raw bits never imply ACK/flush; retirement result is valid only with its flag.
+Missing/duplicate rows, ownership mismatch, overflow, bad brackets or unretired
+resources fail observation. BODY capture reports content separately and always
+keeps aggregate pass=false. No flash/reset from either evidence reader.
+Models: native_readonly_tx_pressure, core_readonly_tx_pressure and
+endpoint_bounded_tx_pressure; native owner/core/endpoint are real C, native
+allocator/clock and endpoint native-query/scheduler remain explicit fixtures.
+
 control_campaign.py NEW --node1-build BUILD1 --node2-build BUILD2 \
   --client-serial 23121301 --seconds 30 --full-window --body-transport-capture
 This command DOES nRESET/run/capture the already installed authorized pair;

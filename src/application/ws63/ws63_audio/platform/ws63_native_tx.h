@@ -147,6 +147,27 @@ typedef struct {
  * No allocation, credit consumption, retirement or lease. DONE is owned until
  * take. Failure leaves output unchanged; not a cross-group resource proof. */
 audio_result ws63_native_tx_capacity_get(uint16_t,uint32_t,ws63_native_tx_capacity *);
+/* PRIVATE bounded pressure observation, no lease/credit/retirement authority.
+ * SW states0 FREE,1 QUEUED,2 INFLIGHT,3 DONE. A DONE slot is safely retired but
+ * still owned until Host take; its result is not an air/application outcome.
+ * Current descriptor words may change in hardware even while IRQs are masked;
+ * they are raw observations, not ACK/CRC/MIC/flush classifications. FREE rows
+ * are zeroed, never expose stale tickets. Owning task/exact source generation
+ * only, no callbacks/MMIO writes/queue progress. Failure leaves output intact. */
+typedef struct {
+    uint64_t submitted_us,programmed_us,returned_us,deadline_us,wire_counter;
+    uint32_t ticket,source_generation;
+    uint16_t length,index,descriptor,status8,status10,retired_status8,retired_status10;
+    uint8_t state,descriptor_valid,retirement_valid,retired_status_valid;
+    audio_result retirement_result; /* meaningful only if retirement_valid */
+} ws63_native_tx_pressure_slot;
+typedef struct ws63_native_tx_pressure {
+    uint32_t generation,source_generation,submitted,programmed,returned,collected;
+    uint16_t handle;
+    uint8_t paused,free,queued,inflight,done;
+    ws63_native_tx_pressure_slot slot[WS63_TX_CREDITS];
+} ws63_native_tx_pressure;
+audio_result ws63_native_tx_pressure_get(uint16_t,uint32_t,uint32_t,ws63_native_tx_pressure *);
 #if defined(WS63_AUDIO_PCM_RETAINED_RESTART) || defined(WS63_AUDIO_NATIVE_TEST)
 /* Local owned-resource checkpoint, NOT a security/air/SDU certificate.
  * Counter bases are the last programmed group, not a current radio clock.

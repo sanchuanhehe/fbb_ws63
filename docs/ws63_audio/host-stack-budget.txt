@@ -2439,3 +2439,13 @@ opaque234127/234257、BODY239056/239186B。计入既有取证模块，不是无�
 各自安全退休，原地址恢复的free后内存不追读。原8KiB/7KiB策略/旧溢出记录保留。
 详body-capture-software-20261117-r1/memory-review.json及hardware-review结果；
 统一body-capture-validation-20261117-r1/index.json，3841项完整性验证通过。
+
+
+2026-11-17 TX pressure v1 r2软件候选：共享Host8192B不变。精确ELF函数入口帧：
+pressure_capture32、audio_backend_tx_pressure48、session_pcm_pressure32、native压力查询48、
+冷pressure_report144 B。core与native查询顺序执行；不是完整调用链/上下文/IRQ峰值。
+trace独立固定1160B，仅选择版增加，未塞入endpoint的多份retired快照。组件SRAM输入段
+pressure116162/可写116134，对照115002/114974 B，不含厂商栈/动态/EM/任务栈及填充。
+stack-tx-pressure-node{1,2}-20261117-r1/audit.json记录指令/编译器报告/未知调用与边界。
+软件ASan+UBSan640/1440模型1126/1127通过；当前没有此候选的新硬件水位，不将
+短测或入口帧和写作完整安全界。7KiB工程门槛及旧失败更正记录保留。
