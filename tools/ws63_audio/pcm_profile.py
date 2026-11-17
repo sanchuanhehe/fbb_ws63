@@ -233,8 +233,18 @@ def paired_peer_discovery(expected):
 def campaign_profile(expected,peer_reset=False):
     for build in expected.values():
         version=build.get('pcm_body_transport_version',0)
-        if type(version) is not int or version:
+        observation=build.get('pcm_body_observation_version',0)
+        if type(version) is not int or version or type(observation) is not int or observation:
             raise ValueError('BODY-over-opaque transport requires dedicated evidence; ordinary PCM campaign refuses this scope')
+    return _campaign_profile_common(expected,peer_reset)
+
+
+def _campaign_profile_common(expected,peer_reset=False):
+    """Shared control/capture constraints AFTER explicit transport selection.
+
+    Not an ordinary PCM acceptance escape hatch. The isolated BODY observer
+    validates its own exact version/configuration before using this helper.
+    """
     framing=[b.get('radio_frame_contract_version',0) for b in expected.values()]
     if (len(framing)!=2 or any(type(v) is not int or v not in (0,1) for v in framing) or len(set(framing))!=1 or
         framing[0] and not all(b.get('service_channel_audit') is True for b in expected.values())):

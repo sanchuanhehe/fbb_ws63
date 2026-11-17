@@ -1841,3 +1841,43 @@ line=0，但采集器读取关闭模式已GC标记时KeyError，整轮仍FAIL。
 0535e86bf03e0e4b0cdebba6b89e7ff40fc699626d15e1b20240f9721e4beaf8。
 release-binding验证全部429组件commit blob及对应模型/SDK/QEMU快照；原始失败与
 普通控制+6B差异一并保留。软件验证通过；无本轮硬件/RF或M0～M5完成声明。
+
+
+## 有版本的BODY取证入口（2026-11-17，接续58687dd0）
+
+复用现有layout/TX envelope/RX envelope：首TX保留合法块前置区、完整native输入、
+原构造及post-START TXPD/SED；首RX保留释放前RXPD/SED与完整队列输入。固定容量、
+原所有权校验及安全字段脱敏不改；退休后任务输出，无新增ISR打印、队列或C数据面。
+SDK显式BODY＋三个capture flag，必须secure/fresh-pair，才声明observation_version1。
+BODY transport_version1本身不证明取证完整；旧无capture候选不能冒充新入口。
+
+control_campaign新增--body-transport-capture，先严格核对两个build版本、320/10ms、
+1000ms、640池、60ms、ready-gate、lead20/parent5000、secure/fresh-pair及完整envelope。
+复用公共control/resource配置检查；普通campaign拒绝BODY的原入口不放开。原始manifest
+不清除BODY标记、不改写普通判据。专用analyzer报告aggregate pass=false及独立transport
+witness，不能将取证成功升级标准音频验收。新CLI由既有授权范围内的标准nRESET采集，
+不会烧录；烧录仍由原serial_flash.py明确执行。本轮未改标准wire、PCM、时隙/缓存/
+r1/2ms/credit、原生RX释放或应用回调。
+
+独立observer按已选模式从合法native输入起点解析标准三字节BODY（N仅业务字节），
+严格比对whole/periodic/ordinal0/length323、全部320B业务内容，核对最终TXPD与RXPD长度
+及所有者。它不将P-2旧前置区解码成同步头，不RX skip、不把native取数器猜成SDU。
+正式SAMPLE四条独立CRC、END/公开池/periodic totals/数字消费、原生安全退休credit及
+SOURCE_RUN实际生成首末时刻分报。首RX必须能与正式回调的序号/业务frame关联；两端
+immutable首TX/RX还须wire/counter/frame/BODY hash一致，缺证据不挑另一个样本充数。
+这只是本候选的first-packet关联，不证明所有空口SDU、校准时延或加密算法。
+legacy pcm_tx_success仍按tx_error==0显示；UNCONFIRMED不伪装成空口成功。
+
+软件验证：1294工具测试（新增7项为合成记录/前置准入测试，非HIL），四SDK构建/原
+链接审计通过，429组件输入均与3d16f108相同。没有修改生产C，未重复HOST/QEMU既有
+结果作为新结果。原focused-r1夹具字段/元数据校验失败保留；r4最终定向7/7。
+软件源码/SDK SHA见body-capture-software-20261117-r1/build-review.json。
+
+硬件冻结矩阵（执行前记录，未在本软件提交中宣称已执行）：按顺序
+ G301 opaque → G305 BODY → G301 BODY → G305 opaque →
+ G301 BODY → G305 opaque → G301 opaque → G305 BODY。
+每种角色/模式两轮，source配置1000ms，每轮30s全观察；真实source时长以SOURCE_RUN为准。
+只用23121301/305，E310仍309。普通opaque与BODY均启用相同已有envelope，其他无线/媒体
+参数相同。各轮保留flash receipt、held-reset、UART、完整分析，不以legacy aggregate
+FAIL或首包不匹配重写结果。若异常/资源未静止/设备占用，停止矩阵、保留剩余未执行，
+先调查，不自动重置掩盖失败。此矩阵仍不是正式周期交付、完整安全/恢复/SLE或长测。

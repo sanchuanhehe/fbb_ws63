@@ -60,6 +60,39 @@ clock calibration or air delay. No USB/flash/reset. Ordinary formal-sdu without
 this flag remains the original targeted/timed regression. Exact bytes and all
 28 descriptor bytes are independently checked in BOTH scopes.
 
+BODY capture version1 (isolated secure320 baseline; does NOT qualify a wire mode):
+Add ALL --pcm-layout-capture --pcm-tx-envelope --pcm-rx-envelope to the secure
+--pcm-body-transport build above; other mixed flags remain rejected. Reuses
+existing first-TX/first-RX fixed captures and post-retirement task output; no
+new PCM queue, large per-frame print or firmware C implementation added.
+
+control_campaign.py NEW --node1-build BUILD1 --node2-build BUILD2 \
+  --client-serial 23121301 --seconds 30 --full-window --body-transport-capture
+This command DOES nRESET/run/capture the already installed authorized pair;
+it does not flash. Requires Python3/pyserial, existing device mapping and local
+OpenOCD. Strict paired version/config checks occur BEFORE session/device/output
+access. It copies typed transport/observation revisions into campaign.json.
+Ordinary campaigns still reject BODY; this opt-in gets dedicated analysis and
+keeps aggregate pass=false. It cannot be used for fault injection/high formats.
+
+python3 tools/ws63_audio/body_transport_evidence.py RUN
+Read-only, Python stdlib and sibling evidence modules. Reuses held-reset/unique
+boot selection, native layout/TXPD/SED/RXPD envelopes and credit accounting.
+Independently checks header/N/SDU and all320 bytes, formal app CRC/counters and
+local sink/resource counters; source first/last completion times stay separate
+from capture length. Compares immutable first packets by full BODY hash, PCM
+frame index, native counter and accepted wire; no adjacent-pulse guess, prettier
+replacement packet or cross-board clock subtraction. Missing first-packet
+association stays a failed/unknown witness, even if later callbacks succeeded.
+Output JSON separates transport_content_observed from permanent full_acceptance,
+standard_RF_proven and header_owner_proven=false; CLI exit0 means ONLY the scoped
+content witness passed. The historical pcm_tx_success condition is reported as
+legacy_pcm_tx_success_gate; UNCONFIRMED is never changed to air success. No loss,
+latency/security/normal-PCM/M0-M5 gate is waived. Fixtures/models are not hardware.
+Tests: test_body_transport_evidence.py, test_body_transport_profile.py and the
+existing profile/control/layout/envelope tests. Board evidence additionally
+requires flash receipts and unmodified UART/reset logs, not just synthetic JSON.
+
 RV32 public PCM/core and original-constructor composition (software only):
 python3 tools/ws63_audio/native_tx_contract.py NEW --qemu LOCAL_QEMU --probe-dir LOCAL_SCRIPTS \
   --case-set formal-sdu --counter-functions native --profiles plain secure

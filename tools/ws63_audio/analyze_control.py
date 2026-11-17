@@ -92,6 +92,16 @@ def iob_reject_payload(instant, establish=False):
 
 def analyze(out, *, result_path=None, write_result=True):
     manifest=json.loads((out/'campaign.json').read_text()); boards={}
+    if manifest.get('body_transport_capture_version',0) or any(
+            b.get('pcm_body_transport_version',0) or b.get('pcm_body_observation_version',0)
+            for b in manifest['expected_boards'].values()):
+        # Keep ordinary PCM interpretation and its historical gates intact.
+        # The explicitly scoped observer reports BODY witnesses separately;
+        # aggregate/standard-RF acceptance always remains false here.
+        from body_transport_evidence import analyze_capture
+        result=analyze_capture(out)
+        if write_result:(result_path or out/'control-result.json').write_text(json.dumps(result,indent=2)+'\n')
+        return result
     if any(b.get('pcm_1440_session_experiment',False) for b in manifest['expected_boards'].values()):
         # The legacy aggregate embeds16bit capability/sample assumptions. Do
         # not run it on24bit frames, silently skip its gates, or lose the report

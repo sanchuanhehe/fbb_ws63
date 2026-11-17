@@ -1010,10 +1010,12 @@ def main():
     if a.pcm_body_transport:
         defaults=vars(p.parse_args([a.name]));allowed={'name','control_node','service_db','service_properties','service_config',
             'service_channel','pcm_session','startup_policy','iob_open_lead_events','parent_timeout_ms','pcm_duration_ms',
-            'pcm_body_transport','pcm_secure','parent_fresh_pair'}
+            'pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope'}
+        body_capture=(a.pcm_layout_capture,a.pcm_tx_envelope,a.pcm_rx_envelope)
         if (a.control_node not in (1,2) or not all((a.service_db,a.service_properties,a.service_config,a.service_channel,a.pcm_session)) or
             a.startup_policy!='ready-gate' or a.iob_open_lead_events!=20 or a.parent_timeout_ms!=5000 or
             a.pcm_duration_ms!=1000 or a.pcm_secure!=a.parent_fresh_pair or
+            (any(body_capture) and (not all(body_capture) or not a.pcm_secure)) or
             any(value!=defaults[key] for key,value in vars(a).items() if key not in allowed)):
             p.error('--pcm-body-transport requires isolated ready-gated baseline services, 1000ms source, lead20/parent5000; secure requires fresh-pair, no mixed experiments')
     if a.pcm_tx_native_frontier and not a.iob_media_update:
@@ -1964,6 +1966,7 @@ def main():
         'device_discovery_only':a.device_discovery and not a.device_connect,
         'device_connect_version':1 if a.device_connect else 0,
         'pcm_body_transport_version':1 if a.pcm_body_transport else 0,
+        'pcm_body_observation_version':int(a.pcm_body_transport and a.pcm_layout_capture and a.pcm_tx_envelope and a.pcm_rx_envelope),
         'peer_discovery_version':1 if a.peer_discovery else 0,
         'peer_discovery_only':a.peer_discovery,
         'peer_session_version':1 if a.peer_session else 0,

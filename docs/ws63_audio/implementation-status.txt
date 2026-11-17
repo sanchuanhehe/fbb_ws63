@@ -2261,3 +2261,14 @@ M0～M5及高格式低时延/AUTO保持未完成；代码/索引稍后绑定本�
 0535e86bf03e0e4b0cdebba6b89e7ff40fc699626d15e1b20240f9721e4beaf8。
 release-binding验证全部429组件commit blob及对应模型/SDK/QEMU快照；原始失败与
 普通控制+6B差异一并保留。软件验证通过；无本轮硬件/RF或M0～M5完成声明。
+
+
+2026-11-17 接续58687dd0：BODY捕获工具小里程碑，goal ACTIVE。
+复用已有首TX/RX固定取证，不改生产C/标准wire/业务320/时隙/cache/r1/credit；
+显式secure BODY＋layout/TX/RX envelope版本1，普通campaign仍拒绝。专用observer
+独立检查BODY全字节、同首包、正式callback/消费、SOURCE_RUN实时时长及安全退休；
+aggregate/标准RF/唯一head/M0～M5均不因此通过，TX UNCONFIRMED原义保留。
+1294工具、四SDK通过；429组件源同3d16f108，HOST/QEMU旧结果不算新执行。
+执行前已冻结8轮交替角色opaque/BODY矩阵，1000ms配置/30s观察，详sync-frame-contract。
+这份软件提交没有HIL完成声明；既有硬件授权沿用且E310仍309。不回写旧失败，
+若资源未静止或出现异常则先停矩阵调查。高格式低时延/AUTO及原M0～M5仍未完成。

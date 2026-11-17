@@ -18,6 +18,8 @@ class BodyTransportProfile(unittest.TestCase):
         bad=[['--pcm-body-transport'],base+['--pcm-restart'],base+['--pcm-service-timing'],
             base+['--pcm-psk4m'],base+['--pcm-secure'],base+['--parent-fresh-pair'],
             base+['--peer-session'],base+['--device-discovery'],base+['--pcm-tx-align4']]
+        bad += [base+['--pcm-layout-capture'],base+['--pcm-secure','--parent-fresh-pair','--pcm-tx-envelope'],
+                base+['--pcm-secure','--parent-fresh-pair','--pcm-layout-capture','--pcm-tx-envelope']]
         shorter=base.copy();shorter[shorter.index('--pcm-duration-ms')+1]='3000';bad.append(shorter)
         with tempfile.TemporaryDirectory() as folder,patch.object(build_audio,'ROOT',Path(folder)):
             for flags in bad:

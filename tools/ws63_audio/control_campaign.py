@@ -134,6 +134,7 @@ def main():
                    help='fault injection: nRESET the client so the server/T must retire its resources; no recovery success implied')
     p.add_argument('--seconds',type=int,default=100)
     p.add_argument('--full-window',action='store_true',help='retain requested observation duration after control FAIL/END; no device or verdict change')
+    p.add_argument('--body-transport-capture',action='store_true',help='explicit secure BODY-over-opaque envelope capture; dedicated observer only, aggregate remains unqualified')
     a=p.parse_args()
     if Path(a.name).name!=a.name or a.name in ('.','..'): p.error('new artifact directory name required')
     if not 15<=a.seconds<=90000: p.error('seconds15..90000 required')
@@ -174,6 +175,8 @@ def main():
                       'peer_prepare_version':m.get('peer_prepare_version',0),
                       'acquisition_normalization_version':m.get('acquisition_normalization_version',0),
                       'pcm_session_audit':m.get('pcm_session_audit',False),
+                      'pcm_body_transport_version':m.get('pcm_body_transport_version',0),
+                      'pcm_body_observation_version':m.get('pcm_body_observation_version',0),
                       'pcm_tx_counter_window_audit':m.get('pcm_tx_counter_window_audit',False),
                       'pcm_tx_origin_audit':m.get('pcm_tx_origin_audit',False),
                       'pcm_source_credit_audit':m.get('pcm_source_credit_audit',False),
@@ -323,9 +326,14 @@ def main():
                       'event_map_audit':m.get('event_map_audit',False),
                       'iob_parent_loss_audit':m.get('iob_parent_loss_audit',False),
                       **coordinator_revisions(m),'identity_scope':'expected installed image; not device readback'}
-    try:profile=campaign_profile(expected,peer_reset=fault_delay is not None)
+    try:
+        if a.body_transport_capture:
+            from body_transport_evidence import capture_profile
+            if fault_delay is not None:raise ValueError('BODY transport capture excludes fault injection')
+            profile=capture_profile(expected)
+        else:profile=campaign_profile(expected,peer_reset=fault_delay is not None)
     except ValueError as error:p.error(str(error))
-    try:minimum_capture=capture_budget_ms(expected)
+    try:minimum_capture=16000 if a.body_transport_capture else capture_budget_ms(expected)
     except ValueError as error:p.error(str(error))
     if a.seconds*1000<minimum_capture:p.error('capture must cover every stream plus15s setup/cleanup margin')
     try:
@@ -344,9 +352,11 @@ def main():
     out=ROOT/'artifacts/ws63-audio'/a.name; out.mkdir(parents=True,exist_ok=False)
     for name in ('parent_auth_evidence.py','pcm_profile.py','control_campaign.py','analyze_control.py','parent_update_evidence.py','parent_timeout.py','commissioning.py','startup.py','stack_audit.py','lifecycle_evidence.py','service_config_evidence.py','service_event_evidence.py','service_channel_evidence.py','pcm_session_evidence.py','pcm_restart_evidence.py','pcm_observation_evidence.py','pcm_recovery_evidence.py','map_evidence.py','syncword_reference.py','hardware_session.py','provenance.py'):
         shutil.copy2(Path(__file__).with_name(name),out/name)
+    if a.body_transport_capture:shutil.copy2(Path(__file__).with_name('body_transport_evidence.py'),out/'body_transport_evidence.py')
     manifest={'scope':'normal SLE/SSAP control with optional IOB lifecycle / periodic PCM PDU exercise; not full PCM service/M1/security acceptance',
               'repository':repository_state(),'expected_boards':expected,'reset_commands':[],'reset_offsets':{},'reset_events':[],
               'reset_boundary_version':1,'reset_boundaries':{},'requested_seconds_after_resets':a.seconds,
+              'body_transport_capture_version':int(a.body_transport_capture),
               'initial_parent_interval_us':initial_interval,'iob_open_lead_events':open_lead_profile,'parent_timeout_ms':timeout_profile,'pcm_commissioning':commissioning_policy,'acquisition_failure_probe':partial_fixture,'media_loss_probe':loss_fixture,'full_window_requested':a.full_window,'termination_reason':'observation_deadline'}
     if fault_delay is not None:
         manifest['fault_injection']={'kind':'peer_nreset','serial':fault_serial,'target_node':expected[fault_serial]['node'],'after_stream_ms':fault_delay,
