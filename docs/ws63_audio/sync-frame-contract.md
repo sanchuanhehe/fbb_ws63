@@ -1532,3 +1532,8 @@ received-sdu-review-20261117-r2。原策略负对照received-sdu-policy-negative
 credit；无本轮板端水位、完整调用链/ROM/IRQ/异常上界。沿用8KiB/7KiB工程门槛，不能
 把入口帧差直接变成安全栈峰值保证。未新增QEMU轮次；native_tx/service_tx及头文件未变，
 上一里程碑218例/181原厂PD保留为之前证据，不写成本轮重跑或硬件标准封装通过。
+
+本阶段源码提交`87bfb07278bcc34dac96910450c4606d2ea866b5`；统一索引`received-sdu-software-20261117-r1/index.json`
+验证5840项，SHA-256 `1fccf96cbeb518d9e1b4b553a5b304851baa72710622617c447ed5cd10c1c9f7`。release-binding保存426源及四SDK ELF/sign SHA，
+精确复现命令位于各run的driver/commands/driver-command.json。文档冻结副本属于源码
+提交时；随后本阶段预算/计划更新由独立文档提交绑定，不覆盖原失败或既有索引。

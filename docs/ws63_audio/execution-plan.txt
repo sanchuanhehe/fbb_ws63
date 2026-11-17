@@ -5190,3 +5190,16 @@ b6fe729a3656c9ff3265662961ac32d5b6100c86000fa4c696a9b071d82bc855。
 边界，以及accepted配置/窗口/资源/原生安装的一致事务。不能将public copy或迟到Host
 调用直接定义成标准接入层收帧，不按P−2/skip2猜头，不凭helper通过开放BODY/AUTO。
 本轮无设备/RF操作，既定4MHz/48k24bit双声道双向加密/低时延/AUTO与M0～M5未完成。
+
+2026-11-17 首次完整SDU适配层claim接续（source 87bfb07278bcc34dac96910450c4606d2ea866b5，goal ACTIVE）
+已完成：在现有SERVICE_TIMING入口冻结本地claim区间，复用collection投影按receipt
+分组；取时钟后的now仅查截止，不再把已有SDU移到后续组。accepted cutover同一语义，
+实际C旧策略反例FAIL保留，当前通过；固定success/rejection记录及独立工具已提交。
+本地claim不冒充标准接入层/硬件收到。公开池接受/源生成/native发布仍分别定义；
+NO_CREDIT当前结束该ticket，不存在隐式retry。两组HOST1100/1101、工具1267、四SDK，
+426源完全一致；无本轮设备/RF/QEMU执行，普通BODY/AUTO未启用。
+继续软件核实唯一头生成/剥离及真实线上SDU身份，再接普通标准数据面；不能P−2猜填、
+RX skip2或把旧硬件成绩给新候选。现有320B/10ms基线及隔离候选保留，不扩配置声明。
+M0～M5、安全/恢复/发现历史/校准时延/高格式低时延/AUTO/长测均按既定范围继续。
+统一索引received-sdu-software-20261117-r1/index.json，5840项，SHA256 1fccf96cbeb518d9e1b4b553a5b304851baa72710622617c447ed5cd10c1c9f7。
+软件验证、板端正式回调/消费和认证分别报告，原失败/UNKNOWN/UNCONFIRMED不改。

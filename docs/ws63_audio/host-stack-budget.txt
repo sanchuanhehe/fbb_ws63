@@ -2345,3 +2345,15 @@ frontier6时钟depth0,1,1,1,1,1，非frontier3次均1。负对照仅替换前序
 最终1099/1100主机、1259工具、四SDK与218原厂描述符组合按各范围分开；
 single-body-review-20261117-r2及统一single-body-software-20261117-r1/index.json：
 b6fe729a3656c9ff3265662961ac32d5b6100c86000fa4c696a9b071d82bc855。
+
+2026-11-17 首次claim改造，source 87bfb07278bcc34dac96910450c4606d2ea866b5。
+独立报告received-sdu-review-20261117-r2，四SDK与1100/1101主机源共426项完全匹配。
+timed1440组件静态SRAM/RW：173224/173196→173408/173380B（+184）；非SRAM+1255B，
+可能含TCM可写输入，不能全称ROM。增加的是原有有界记录元数据，不增加PCM池或任务。
+selected入口完整push/addi累计：timing submit192→208；旧select240/新assign240；
+at_origin256不变；静默退休rejection输出96→144；control_poll352、native/shared112、
+window shim32和channel submit48不变。新assign非GC，仅隔离定时profile实际链接。
+两secure320和plain控制的静态内存与上述相关入口不变，签名固件也逐字节不变。
+无新硬件水位；入口和选定嵌套帧不能构成完整Host/ROM/IRQ/加密/异常上界，也不将原
+水位加16当新峰值。原schedule_loop8KiB/7KiB余量门槛继续有效，未硬件验收。
+统一索引received-sdu-software-20261117-r1/index.json，5840项，SHA256 1fccf96cbeb518d9e1b4b553a5b304851baa72710622617c447ed5cd10c1c9f7。

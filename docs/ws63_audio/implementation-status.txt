@@ -2170,3 +2170,16 @@ STOP/RELEASE空闲（本轮未物理回读）。E310接309，本轮无烧录/复
 b6fe729a3656c9ff3265662961ac32d5b6100c86000fa4c696a9b071d82bc855。
 唯一hardware头责任、普通标准数据面/receipt/身份、真实安装AUTO、恢复/同步/安全/SLE/
 发现历史/校准时延/既定高格式与长测仍未完成，goal ACTIVE，历史FAIL/UNKNOWN保留。
+
+2026-11-17 完整SDU首次claim与组身份：source 87bfb07278bcc34dac96910450c4606d2ea866b5，未完成goal。
+实际定时路径已改：claim→current group→取时钟→按完整receipt分组→截止校验→原native。
+反例receipt1000000..1000001、observed1010000：旧选择6，新保留5/cutoff1002869并拒绝；
+实际C仅替换前序timing.c的旧策略FAIL、当前PASS，native/时钟边界仍夹具。未证明历史
+无线缺口的根因。标准封装责任/线上SDU身份与硬件receipt仍未知，不改PCM头或align4。
+HOST1100/1101 ASan+UBSan、1267工具、四SDK；全部426组件输入一致。无新QEMU/硬件。
+普通secure320两角色及plain-restart签名固件与c8dd逐字节相同；定时候选尚未烧录。
+定时静态SRAM+184B，submit入口+16B；无新pool/task/credit，无硬件水位或完整峰值界。
+证据received-sdu-review-20261117-r2、received-sdu-policy-negative-20261117-r1；统一
+received-sdu-software-20261117-r1/index.json：5840项，SHA256 1fccf96cbeb518d9e1b4b553a5b304851baa72710622617c447ed5cd10c1c9f7。
+原源码/固件/失败保留，E310仍309，最后已知301/305状态未重新物理读取。高目标及
+M0～M5仍ACTIVE；当前进展不能写成已完成标准空口封装、正式硬件交付或时延通过。

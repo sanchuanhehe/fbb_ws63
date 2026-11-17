@@ -1403,3 +1403,18 @@ N仍只DATA，ordinal0只当前单SDU/group；opaque默认与封装责任未知�
 没有复制参考库动态逐帧分配，也没加大队列/credit或移动r1。软退休仍UNCONFIRMED，
 与air/peer正式交付分开。silicon自动封装/剥头与真实receipt/线上身份尚未证实，普通
 模式不调用新helper；无新设备/RF或Hi3322实板结果，M0～M5/高格式低时延/AUTO不关闭。
+
+### 2026-11-17：完整SDU接入时间不可被Host等待改组
+
+| 证据性质 | 参考/WS63设计选择 | 实现与验证 |
+|---|---|---|
+| 已有Hi3322/Hi3372静态证据 | 编码帧、SDU提交、无线组与播放时刻分层；任务消息与完成不等于空口/播放成功 | 保留前述固定镜像身份，不据此推断WS63私有字段或物理时钟界 |
+| WS63实际源码与可执行反例 | 完整SDU首次adapter claim先于取时钟；后续工作不能改派到另组 | ws63_service_timing_submit + collect_assign_received_origin/cutover，复用原投影；旧实际C反例FAIL、当前PASS |
+| 工程契约与有界观测 | 本地claim不是public接受/生成/native发布；entry已晚与clock返回时已晚分别统计 | 原4+4记录、显式omitted、退休输出和独立复核，不加pool/task/credit、不逐帧打印 |
+| 未验证 | 标准接入层物理边界、silicon头自动生成/剥离、真实线上SDU身份与板端时延 | 无新RF/设备操作；不能由参考库H2/H5/地址右移或该软件反例宣布硬件标准链完成 |
+
+source `87bfb07278bcc34dac96910450c4606d2ea866b5`。1100/1101主机、1267工具、四SDK/426源匹配，
+未新增QEMU；旧218例/181原厂PD只保留为上一里程碑证据。真实协议/高格式低时延/AUTO/
+M0～M5目标继续；未将此改动当作298/300、UNKNOWN、补零、安全或长测的修复。
+统一证据`received-sdu-software-20261117-r1/index.json`：5840项，SHA256
+`1fccf96cbeb518d9e1b4b553a5b304851baa72710622617c447ed5cd10c1c9f7`。
