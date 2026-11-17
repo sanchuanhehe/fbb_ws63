@@ -57,7 +57,11 @@ enum { ACQUIRED_SSAP=1,ACQUIRED_CATALOG=2,ACQUIRED_PROPERTIES=4,
 static unsigned attempt_acquired;
 static unsigned fault_control_retired;
 static unsigned pcm_watch;
+#ifdef WS63_AUDIO_DEVICE_CONNECT
+static uint8_t pcm_peer[6]; /* published once from a fresh stopped-scan candidate */
+#else
 static const uint8_t pcm_peer[6]={2,0x63,0,0,0,3-WS63_AUDIO_CONTROL_NODE};
+#endif
 #endif
 #ifdef WS63_AUDIO_SERVICE_CONFIG
 #include "audio_service_session.h"
@@ -73,6 +77,19 @@ static uint32_t peer_ready_generation;
 #endif
 #ifdef WS63_AUDIO_DEVICE_DISCOVERY
 #include "ws63_device_discovery.h"
+#endif
+#ifdef WS63_AUDIO_DEVICE_CONNECT
+#if !defined(WS63_AUDIO_DEVICE_DISCOVERY) || !defined(WS63_AUDIO_PEER_DISCOVERY) || defined(WS63_AUDIO_PEER_SESSION) || WS63_AUDIO_CONTROL_NODE != 1
+#error Candidate connection requires the single-attempt control-node1 client and real peer discovery, without PCM configuration
+#endif
+static struct {
+    ws63_discovered_peer peer;
+    uint64_t request_us,callback_us;
+    uint32_t parameter_status,connect_status,callbacks;
+    audio_result error;
+    uint16_t parent;
+    uint8_t phase,parent_seen,parent_reported,parent_down;
+} device_connect;
 #endif
 #ifdef WS63_AUDIO_SERVICE_DB
 #include "audio_service_catalog.h"
@@ -562,6 +579,63 @@ static uint32_t protocol_error(errcode_t value)
 }
 static int check(errcode_t result,const char *where)
 { if(result) { fail(where,result); return 0; } return 1; }
+#ifdef WS63_AUDIO_DEVICE_CONNECT
+/* Same normal SDK connection path, one explicit request. Discovery is only a
+ * hint; normal SSAP lookup/real peer reads still follow, before any configure.
+ * A BUSY prebind/recheck retains the same target and original control deadline.
+ * Never select another peer, retry a rejected connect or reset callback epoch. */
+static __attribute__((noinline)) audio_result device_connect_request(void)
+{
+    audio_result r;
+    if(device_connect.phase>=4)return AUDIO_E_STATE;
+    if(!device_connect.phase) {
+        r=ws63_device_discovery_select(&device_connect.peer);if(r!=AUDIO_OK)return r;
+        if(device_connect.peer.generation!=generation)return AUDIO_E_STALE;
+        unsigned key=osal_irq_lock();memcpy(pcm_peer,device_connect.peer.address.addr,6);
+        device_connect.phase=1;osal_irq_restore(key);
+    } else {r=ws63_device_discovery_validate(&device_connect.peer);if(r!=AUDIO_OK)return r;}
+    if(device_connect.phase==1) {
+        sle_default_connect_param_t p={0};p.gt_negotiate=SLE_ANNOUNCE_ROLE_G_CAN_NEGO;p.initiate_phys=1;
+        p.min_interval=p.max_interval=PARENT_INITIAL_NATIVE;p.scan_interval=p.scan_window=400;p.timeout=PARENT_TIMEOUT_NATIVE;
+        device_connect.parameter_status=sle_default_connection_param_set(&p);
+        if(device_connect.parameter_status){device_connect.phase=5;return AUDIO_E_DATA;}
+        device_connect.phase=2;
+    }
+    if(device_connect.phase==2) {
+        r=ws63_native_ssap_watch_peer(pcm_peer,generation);if(r!=AUDIO_OK)return r;
+        unsigned key=osal_irq_lock();pcm_watch=1;device_connect.phase=3;osal_irq_restore(key);
+        osal_printk("[AUDIOCTRL] PREBIND_WATCH generation=%u irq=0\r\n",generation);
+    }
+    r=ws63_device_discovery_validate(&device_connect.peer);if(r!=AUDIO_OK)return r;
+    device_connect.request_us=uapi_tcxo_get_us();
+    device_connect.connect_status=sle_connect_remote_device(&device_connect.peer.address);
+    unsigned key=osal_irq_lock();device_connect.phase=(uint8_t)(device_connect.connect_status?5:4);osal_irq_restore(key);
+    osal_printk("[AUDIOCTRL] DEVICE_CONNECT_REQUEST version=1 generation=%u revision=%u index=%u type=%u address=%02x%02x%02x%02x%02x%02x selected_us=%llu announce_us=%llu response_us=%llu requested_us=%llu parameters=%u status=%u accepted=%u scope=candidate-not-authentication-or-PCM irq=0\r\n",
+        generation,device_connect.peer.revision,device_connect.peer.index,device_connect.peer.address.type,
+        pcm_peer[0],pcm_peer[1],pcm_peer[2],pcm_peer[3],pcm_peer[4],pcm_peer[5],
+        (unsigned long long)device_connect.peer.selected_us,(unsigned long long)device_connect.peer.announce_us,
+        (unsigned long long)device_connect.peer.response_us,(unsigned long long)device_connect.request_us,
+        device_connect.parameter_status,device_connect.connect_status,device_connect.connect_status==0);
+    return device_connect.connect_status?AUDIO_E_DATA:AUDIO_OK;
+}
+static __attribute__((noinline)) audio_result device_connect_parent(uint16_t id,const sle_addr_t *peer)
+{
+    unsigned key=osal_irq_lock();audio_result r=device_connect.error;
+    int current=device_connect.phase==4 && device_connect.parent_seen && !device_connect.parent_down &&
+        device_connect.parent==id && peer && peer->type==device_connect.peer.address.type &&
+        !memcmp(peer->addr,device_connect.peer.address.addr,6);
+    uint64_t callback_us=device_connect.callback_us;osal_irq_restore(key);
+    if(r!=AUDIO_OK)return r;
+    if(!current)return AUDIO_E_STALE;
+    if(!device_connect.parent_reported) {
+        device_connect.parent_reported=1;
+        osal_printk("[AUDIOCTRL] DEVICE_CONNECT_PARENT version=1 generation=%u revision=%u id=%u type=%u address=%02x%02x%02x%02x%02x%02x callback_us=%llu observed_us=%llu scope=actual-connection-callback-not-pairing irq=0\r\n",
+            generation,device_connect.peer.revision,id,peer->type,peer->addr[0],peer->addr[1],peer->addr[2],
+            peer->addr[3],peer->addr[4],peer->addr[5],(unsigned long long)callback_us,(unsigned long long)uapi_tcxo_get_us());
+    }
+    return AUDIO_OK;
+}
+#endif
 static void control_event_ready(void)
 {
 #ifdef WS63_AUDIO_PCM_SESSION
@@ -737,9 +811,32 @@ static __attribute__((noinline,noclone)) audio_result parent_auth_retired(void)
 static void connection(uint16_t id,const sle_addr_t *address,sle_acb_state_t state,sle_pair_state_t pair,sle_disc_reason_t reason)
 {
     (void)pair;
-#ifdef WS63_AUDIO_DEVICE_DISCOVERY
+#if defined(WS63_AUDIO_DEVICE_DISCOVERY) && !defined(WS63_AUDIO_DEVICE_CONNECT)
     if(state==SLE_ACB_STATE_CONNECTED) {
         ws63_device_discovery_connection_seen();control_event_ready();return;
+    }
+#endif
+#ifdef WS63_AUDIO_DEVICE_CONNECT
+    unsigned candidate_key=osal_irq_lock();
+    int intended=device_connect.phase>=3 && address && !address->type && !memcmp(address->addr,pcm_peer,6);
+    if(intended && state==SLE_ACB_STATE_CONNECTED) {
+        if(device_connect.parent_down || (device_connect.parent_seen && device_connect.parent!=id))device_connect.error=AUDIO_E_STALE;
+        else {
+            if(!device_connect.parent_seen)device_connect.callback_us=uapi_tcxo_get_us();
+            device_connect.parent_seen=1;device_connect.parent=id;
+        }
+        if(device_connect.callbacks!=UINT32_MAX)++device_connect.callbacks;else device_connect.error=AUDIO_E_RESOURCE;
+    }
+    if(intended && state==SLE_ACB_STATE_DISCONNECTED) {
+        if(device_connect.parent_seen && device_connect.parent!=id)device_connect.error=AUDIO_E_STALE;
+        else device_connect.parent_down=1;
+    }
+    int invalid_parent=device_connect.error!=AUDIO_OK;
+    osal_irq_restore(candidate_key);
+    if(invalid_parent || !intended) {
+        if(state==SLE_ACB_STATE_CONNECTED){ws63_device_discovery_connection_seen();control_event_ready();}
+        else if(invalid_parent)control_event_ready();
+        return;
     }
 #endif
 #ifdef WS63_AUDIO_PCM_SESSION
@@ -1196,6 +1293,9 @@ void ws63_audio_control_init(void)
     server_callbacks.start_service_cb=audio_service_catalog_started;
 #endif
     osal_printk("[AUDIOCTRL] BOOT %s scope=control-candidate-not-full-PCM-service\r\n",ws63_audio_control_id);
+#ifdef WS63_AUDIO_DEVICE_CONNECT
+    osal_printk("[AUDIOCTRL] DEVICE_CONNECT_BUILD version=1 one_campaign=1 client_only=1 scope=discovery-parent-capabilities-not-PCM-or-safe-reopen irq=0\r\n");
+#endif
 #ifdef WS63_AUDIO_PCM_RESPONSE_PRIORITY
     osal_printk("[AUDIOCTRL] RESPONSE_PRIORITY version=1 host=2 relay=3 scope=creation-candidate irq=0\r\n");
 #endif
@@ -1241,15 +1341,32 @@ void ws63_audio_control_poll(void *unused)
 {
 #ifdef WS63_AUDIO_DEVICE_DISCOVERY
     /* Single callback owner, real SDK radio operations. Keep draining copied
-     * events even after a fault; no PCM or connect request in this exercise. */
+     * events even after a fault. Only the explicit DEVICE_CONNECT mode may
+     * hand a retired scan candidate to the normal connection path; no PCM. */
     if(ws63_device_discovery_started()) {
         audio_result r=ws63_device_discovery_poll();
+#ifdef WS63_AUDIO_DEVICE_CONNECT
+        if(r==AUDIO_E_BUSY && stage!=99)return;
+        ws63_device_discovery_report();
+        if(r!=AUDIO_OK && r!=AUDIO_E_BUSY) {if(stage!=99)fail("device_discovery",(unsigned)r);}
+        if(stage!=99 && r==AUDIO_OK && device_connect.phase<4) {
+            r=device_connect_request();
+            if(r==AUDIO_E_BUSY)return;
+            if(r!=AUDIO_OK){fail("device_connect_request",(unsigned)r);return;}
+            stage=4;deadline=now()+60000;return;
+        }
+        unsigned candidate_key=osal_irq_lock();audio_result candidate_error=device_connect.error;osal_irq_restore(candidate_key);
+        if(candidate_error!=AUDIO_OK && stage!=99)fail("device_connect_parent",(unsigned)candidate_error);
+        /* Continue ordinary SSAP/peer capability and retirement work. Keep
+         * polling this SAME discovery owner to detect late unlabelled events. */
+#else
         if(r!=AUDIO_E_BUSY) {
             ws63_device_discovery_report();
             if(r!=AUDIO_OK && stage!=99)fail("device_discovery",(unsigned)r);
             else if(r==AUDIO_OK)stage=98;
         }
         return;
+#endif
     }
 #endif
     CONTROL_TIME(FIRST_POLL);
@@ -1291,7 +1408,10 @@ void ws63_audio_control_poll(void *unused)
     WS63_HOST_STAGE(WS63_STAGE_CLEANUP);audio_iob_lifecycle_cleanup();
 #endif
     unsigned k=osal_irq_lock();
-    unsigned enabled_done=mailbox.enable,peer_found=mailbox.found,seek_done=mailbox.seek_stopped;
+    unsigned enabled_done=mailbox.enable;
+#ifndef WS63_AUDIO_DEVICE_CONNECT
+    unsigned peer_found=mailbox.found,seek_done=mailbox.seek_stopped;
+#endif
     unsigned connected=mailbox.connected,info_done=mailbox.info,server_done=mailbox.server_info,discovery_done=mailbox.discovery,down=mailbox.down;
     errcode_t enable_status=mailbox.enable_status,info_status=mailbox.info_status,discovery_status=mailbox.discovery_status;
     uint16_t conn=mailbox.conn_id,mtu=mailbox.mtu; sle_addr_t peer=mailbox.peer;
@@ -1438,6 +1558,7 @@ void ws63_audio_control_poll(void *unused)
         else {stage=14;deadline=t+15000;}
         return;
 #endif
+#ifndef WS63_AUDIO_DEVICE_CONNECT
 #ifdef WS63_AUDIO_PCM_SESSION
         if(!pcm_watch) {
             audio_result watch=ws63_native_ssap_watch_peer(pcm_peer,generation);
@@ -1470,7 +1591,12 @@ void ws63_audio_control_poll(void *unused)
         p.min_interval=PARENT_INITIAL_NATIVE;p.max_interval=PARENT_INITIAL_NATIVE;p.scan_interval=400;p.scan_window=400;p.timeout=PARENT_TIMEOUT_NATIVE;
         if(!check(sle_default_connection_param_set(&p),"connect_parameters") || !check(sle_connect_remote_device(&peer),"connect")) return;
         stage=4;
+#endif
     } else if(stage==4 && connected) {
+#ifdef WS63_AUDIO_DEVICE_CONNECT
+        audio_result parent=device_connect_parent(conn,&peer);
+        if(parent!=AUDIO_OK){fail("device_connect_parent",(unsigned)parent);return;}
+#endif
         CONTROL_TIME(PARENT);
         ACQUISITION_PROBE(0);
         ssap_exchange_info_t parameters={.mtu_size=251,.version=0x0101};

@@ -54,7 +54,8 @@ def public_information(parts):
     result.update(services=sorted(partial),services_complete=complete is not None,name=(name or short or b'').hex())
     return result
 
-def board(data,node):
+def board(data,node,*,bridge=False):
+    if type(bridge) is not bool or (bridge and node!=1):raise ValueError("explicit single client discovery-bridge scope required")
     # DISC is a separate namespace; do not weaken the shared PCM/CTRL parser.
     def row(tag,fields):
         lines=re.findall(rb'^\[AUDIODISC\] '+tag.encode()+rb' ([^\r\n]+)\r?$',data,re.M)
@@ -71,15 +72,16 @@ def board(data,node):
     candidates=[]
     if not checks['complete_scope']:return dict(checks=checks,observation_pass=False,full_acceptance=False)
     adv=node==2
-    checks['native_async_retirement']=(set(q)==set(SCOPE) and q['version']==1 and 0<q['generation']<2**32 and
+    checks['native_async_retirement']=(set(q)==set(SCOPE) and q['version']==(2 if bridge else 1) and 0<q['generation']<2**32 and
         q['mode']==int(adv) and q['phase']==5 and q['fault']==q['terminated']==q['last_api']==q['configure_api']==q['native_status']==q['irq']==0 and
         q['starts']==q['enabled']==q['stops']==q['disabled']==1 and q['removes']==q['removed']==int(adv))
     checks['complete_bounded_observation']=(all(0<=q[k]<2**32 for k in SCOPE if k!='fault') and
         all(q[k]==0 for k in ('saturated','queued','report_drops','control_drops','ingress_invalid','capacity')) and
         (q['reports']>0 if not adv else q['reports']==0))
-    checks['no_connection_or_PCM']=(q['no_connect']==1 and q['connections']==0 and
-        not any(s in data for s in (b'[AUDIODISC] FAULT ',b'[AUDIODISC] LATE_FAULT ',b'[AUDIOCTRL] FAIL ',
-            b'[AUDIOCTRL] BOUND ',b'[AUDIOPCM] SOURCE_ORIGIN ',b'[AUDIOPCM] END ')))
+    forbidden=(b'[AUDIODISC] FAULT ',b'[AUDIODISC] LATE_FAULT ',b'[AUDIOCTRL] FAIL ',
+        b'[AUDIOPCM] SOURCE_ORIGIN ',b'[AUDIOPCM] END ')+( () if bridge else (b'[AUDIOCTRL] BOUND ',))
+    checks['no_connection_or_PCM']=(q['no_connect']==int(not bridge) and q['connections']==0 and
+        not any(s in data for s in forbidden))
     checks['clock_order']=(set(t)==set(TIMES+['scope','irq']) and t['scope']=='local-processing-and-ingress-not-RF' and t['irq']==0 and
         0<t['begin']<=t['active']<=t['stop']<=t['stopped']<=t['done']<2**64 and
         t['stop']-t['active']>=(6000000 if adv else 3000000) and
@@ -113,6 +115,72 @@ def board(data,node):
     return dict(checks=checks,scope=q,time=t,local=local,local_decoded=decoded,candidates=candidates,
         observation_pass=all(checks.values()),full_acceptance=False)
 
+
+def connection_board(data):
+    """Single supplied log; candidate -> real parent -> real capability reads.
+
+    No pairing/PCM/interop or reset/campaign provenance inferred from text.
+    """
+    from peer_discovery_evidence import board as peer_board
+    def one(tag,fields,strings):
+        marker=b'[AUDIOCTRL] '+tag.encode()+b' '
+        lines=re.findall(rb'^'+re.escape(marker)+rb'([^\r\n]+)\r?$',data,re.M)
+        if len(lines)!=1 or data.count(marker)!=1:raise ValueError('one complete '+tag+' required')
+        row={}
+        for token in lines[0].split():
+            match=re.fullmatch(rb'(\w+)=([^\s=]+)',token)
+            if not match:raise ValueError('invalid field '+tag)
+            key,value=match[1].decode(),match[2].decode()
+            if key in row:raise ValueError('duplicate field '+tag)
+            if key in fields:
+                if not re.fullmatch(r'0|[1-9]\d*',value):raise ValueError('unsigned integer '+tag)
+                row[key]=int(value)
+                if row[key]>=2**(64 if key.endswith('_us') else 32):raise ValueError('integer range '+tag)
+            else:row[key]=value
+        if set(row)!=set(fields)|set(strings):raise ValueError('exact fields '+tag)
+        if 'address' in row and not re.fullmatch(r'[0-9a-f]{12}',row['address']):raise ValueError('address '+tag)
+        return row
+    radio=board(data,1,bridge=True);capability=peer_board(data)
+    checks=dict(radio_retired=radio['observation_pass'],explicit_single_attempt=False,
+        exact_candidate=False,matching_actual_parent=False,normal_peer_capabilities=capability['observation_pass'],
+        no_media_configuration=not any(v in data for v in (b'PCM_CONFIG_BIND ',b'PCM_COMMISSION ',b'APP|exception:',b'SP error!')))
+    result=dict(scope='single client candidate/parent/capability observations; no pairing, PCM, interoperability or reset provenance',
+        observer_version=1,checks=checks,radio=radio,capability=capability,full_acceptance=False,pairing_proven=False,PCM_delivery_proven=False)
+    try:
+        build=one('DEVICE_CONNECT_BUILD','version one_campaign client_only irq'.split(),['scope'])
+        request=one('DEVICE_CONNECT_REQUEST',
+            'version generation revision index type selected_us announce_us response_us requested_us parameters status accepted irq'.split(),['address','scope'])
+        parent=one('DEVICE_CONNECT_PARENT','version generation revision id type callback_us observed_us irq'.split(),['address','scope'])
+        checks['explicit_single_attempt']=(build==dict(version=1,one_campaign=1,client_only=1,
+            scope='discovery-parent-capabilities-not-PCM-or-safe-reopen',irq=0) and request['version']==1 and
+            request['parameters']==request['status']==request['irq']==0 and request['accepted']==1 and
+            request['scope']=='candidate-not-authentication-or-PCM' and request['type']==0 and
+            0<request['announce_us']<=request['selected_us']<=request['requested_us']<2**64 and
+            request['requested_us']-request['announce_us']<2000000 and
+            (request['response_us']==0 or (0<request['response_us']<=request['selected_us'] and
+             request['requested_us']-request['response_us']<2000000)))
+        candidates=[c for c in radio.get('candidates',[]) if c['eligible'] and c['type']==0 and
+            c['address']!=radio.get('local',{}).get('address')]
+        ordered=sorted(candidates,key=lambda c:(-c['rssi'],bytes.fromhex(c['address'])))
+        selected=ordered[0] if ordered else None
+        checks['exact_candidate']=(selected is not None and request['generation']==radio['scope']['generation']==selected['generation'] and
+            request['revision']==selected['revision'] and request['index']==selected['index'] and request['address']==selected['address'] and
+            bool(request['response_us'])==bool(selected['response']) and
+            radio['time']['done']<=request['selected_us'] and
+            data.find(b'[AUDIODISC] SCOPE ')<data.find(b'DEVICE_CONNECT_REQUEST '))
+        checks['matching_actual_parent']=(parent['version']==1 and parent['irq']==0 and
+            parent['scope']=='actual-connection-callback-not-pairing' and
+            all(parent[k]==request[k] for k in ('generation','revision','type','address')) and
+            request['requested_us']<=parent['callback_us']<=parent['observed_us']<=capability.get('query',{}).get('begin_us',0) and
+            parent['id']<65536 and
+            parent['generation']==capability.get('query',{}).get('generation') and
+            parent['id']==capability.get('ranges',{}).get('conn') and
+            data.find(b'DEVICE_CONNECT_REQUEST ')<data.find(b'DEVICE_CONNECT_PARENT ')<data.find(b'PEER_DISCOVERY_READY '))
+        result.update(request=request,parent=parent,selected=selected)
+    except (ValueError,KeyError,TypeError,OverflowError) as error:result['error']=str(error)
+    result['observation_pass']=all(checks.values());return result
+
+
 def campaign(path):
     path=Path(path).resolve();meta=json.loads((path/'campaign.json').read_text());boards={};inputs={}
     if type(meta.get('reset_boundary_version')) is not int or meta['reset_boundary_version']!=1:
@@ -136,9 +204,14 @@ def campaign(path):
     return dict(scope=__doc__,observer_version=2,inputs=inputs,selection=selections,boards=boards,actual_advertisement_response_recognized=paired,
         observation_pass=len(boards)==2 and paired and all(b['observation_pass'] for b in boards.values()),full_acceptance=False)
 
-def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('capture',type=Path);a=p.parse_args()
-    try:r=campaign(a.capture)
+def main(argv=None):
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('capture',type=Path)
+    p.add_argument('--connection-uart',action='store_true',help='read one supplied client UART; no reset/campaign/hardware provenance inferred')
+    a=p.parse_args(argv)
+    try:
+        if a.connection_uart:
+            raw=a.capture.read_bytes();r=connection_board(raw);r.update(input=str(a.capture.resolve()),input_sha256=hashlib.sha256(raw).hexdigest(),provenance='supplied-file-no-reset-selection-proof')
+        else:r=campaign(a.capture)
     except (OSError,ValueError,KeyError,TypeError) as e:r=dict(error=str(e),observation_pass=False,full_acceptance=False)
     print(json.dumps(r,indent=2));return 0 if r['observation_pass'] else 1
 if __name__=='__main__':raise SystemExit(main())

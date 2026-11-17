@@ -94,7 +94,63 @@ static void cancellation(void)
     seek_off(0);clock_us++;assert(ws63_device_discovery_poll()==AUDIO_OK && discovery.owner.cancelled);
     assert(ws63_device_discovery_cancel()==AUDIO_E_STATE);
 }
+#ifdef WS63_AUDIO_DEVICE_CONNECT
+static void offered(const uint8_t address[6],uint8_t type,uint8_t rssi)
+{
+    uint8_t a[40],response[40];size_t al,rl;const audio_device_stream_types streams={1,1,1};
+    assert(audio_device_info_encode(&streams,(const uint8_t *)"OtherPCM",8,a,sizeof(a),&al,
+        response,sizeof(response),&rl)==AUDIO_OK);
+    sle_seek_result_info_t result={.event_type=3,.addr={.type=type},.rssi=rssi,
+        .data_length=(uint8_t)al,.data=a};memcpy(result.addr.addr,address,6);
+    irq=1;found(&result);irq=0;
+}
+static void selected_peer(void)
+{
+    reset();assert(ws63_device_discovery_begin(7,1,80,500)==AUDIO_OK);
+    assert(ws63_device_discovery_poll()==AUDIO_E_BUSY);seek_on(0);clock_us++;
+    assert(ws63_device_discovery_poll()==AUDIO_E_BUSY);
+    ws63_discovered_peer selected,saved;memset(&selected,0xa5,sizeof(selected));saved=selected;
+    assert(ws63_device_discovery_select(&selected)==AUDIO_E_STATE && !memcmp(&selected,&saved,sizeof(saved)));
+    clock_us=2999000;
+    const uint8_t lower[]={8,7,6,5,4,3},higher[]={8,7,6,5,4,4},foreign_type[]={9,7,6,5,4,3};
+    offered(higher,0,206);offered(lower,0,206);offered(foreign_type,1,250);
+    assert(ws63_device_discovery_poll()==AUDIO_E_BUSY);
+    clock_us=3001001;assert(ws63_device_discovery_poll()==AUDIO_E_BUSY && stop_calls==1);
+    seek_off(0);
+    assert(ws63_device_discovery_select(&selected)==AUDIO_E_STATE);
+    clock_us++;assert(ws63_device_discovery_poll()==AUDIO_OK);
+    assert(ws63_device_discovery_select(&selected)==AUDIO_OK && selected.generation==7 &&
+        selected.revision && selected.address.type==0 && !memcmp(selected.address.addr,lower,6) && selected.rssi==-50);
+    assert(ws63_device_discovery_validate(&selected)==AUDIO_OK);
+    tid=16;assert(ws63_device_discovery_validate(&selected)==AUDIO_E_CONTEXT);tid=15;
+    irq=1;assert(ws63_device_discovery_select(&saved)==AUDIO_E_CONTEXT);irq=0;
+    ws63_discovered_peer bad=selected;++bad.generation;
+    assert(ws63_device_discovery_validate(&bad)==AUDIO_E_STALE);
+    bad=selected;++bad.revision;assert(ws63_device_discovery_validate(&bad)==AUDIO_E_STALE);
+    bad=selected;++bad.announce_us;assert(ws63_device_discovery_validate(&bad)==AUDIO_E_STALE);
+    bad=selected;++bad.response_us;assert(ws63_device_discovery_validate(&bad)==AUDIO_E_STALE);
+    bad=selected;bad.address.addr[5]^=1;assert(ws63_device_discovery_validate(&bad)==AUDIO_E_STALE);
+    assert(ws63_device_discovery_select((ws63_discovered_peer *)&discovery)==AUDIO_E_ARGUMENT);
+    offered(lower,0,206);assert(ws63_device_discovery_validate(&selected)==AUDIO_E_BUSY);
+    clock_us++;assert(ws63_device_discovery_poll()==AUDIO_OK);
+    assert(ws63_device_discovery_validate(&selected)==AUDIO_OK);
+    clock_us+=AUDIO_DISCOVERY_TTL_US;
+    assert(ws63_device_discovery_validate(&selected)==AUDIO_E_STALE);
+    saved=selected;assert(ws63_device_discovery_select(&selected)==AUDIO_E_UNSUPPORTED && !memcmp(&selected,&saved,sizeof(saved)));
+    reset();assert(ws63_device_discovery_begin(8,1,80,500)==AUDIO_OK);
+    assert(ws63_device_discovery_poll()==AUDIO_E_BUSY);seek_on(0);clock_us++;
+    assert(ws63_device_discovery_poll()==AUDIO_E_BUSY);offered(lower,0,206);
+    clock_us++;assert(ws63_device_discovery_poll()==AUDIO_E_BUSY);
+    assert(ws63_device_discovery_cancel()==AUDIO_OK);clock_us++;
+    assert(ws63_device_discovery_poll()==AUDIO_E_BUSY);seek_off(0);clock_us++;
+    assert(ws63_device_discovery_poll()==AUDIO_OK && ws63_device_discovery_select(&selected)==AUDIO_E_STATE);
+}
+#endif
 int main(void)
 {
-    scan();announce();pressure();cancellation();puts("Real discovery adapter boundary models only; no radio/SSAP/PCM claim");return 0;
+    scan();announce();pressure();cancellation();
+#ifdef WS63_AUDIO_DEVICE_CONNECT
+    selected_peer();
+#endif
+    puts("Real discovery adapter boundary models only; no radio/SSAP/PCM claim");return 0;
 }

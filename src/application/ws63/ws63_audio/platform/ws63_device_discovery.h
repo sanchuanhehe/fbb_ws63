@@ -13,4 +13,19 @@ int ws63_device_discovery_started(void);
  * treated as successful radio-only teardown. No connect/pair request here. */
 void ws63_device_discovery_connection_seen(void);
 void ws63_device_discovery_report(void);
+#ifdef WS63_AUDIO_DEVICE_CONNECT
+/* One boot/campaign only. A local candidate hint, never pairing, PCM capability
+ * or permission to reuse unlabelled native callbacks. Selection requires the
+ * REAL seek-disable completion, an empty copied-event queue and fresh TLVs.
+ * Public-address candidates only for the pinned current native binding API. */
+typedef struct {
+    uint64_t selected_us,announce_us,response_us;
+    uint32_t generation,revision;
+    sle_addr_t address;
+    int16_t rssi;
+    uint8_t index;
+} ws63_discovered_peer;
+audio_result ws63_device_discovery_select(ws63_discovered_peer *);
+audio_result ws63_device_discovery_validate(const ws63_discovered_peer *);
+#endif
 #endif

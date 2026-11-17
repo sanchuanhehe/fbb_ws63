@@ -98,6 +98,15 @@ if("$ENV{WS63_AUDIO_CONTROL_NODE}" MATCHES "^[12]$")
         list(APPEND SOURCES ${WS63_AUDIO_DIR}/core/audio_device_info.c
             ${WS63_AUDIO_DIR}/core/audio_discovery.c ${WS63_AUDIO_DIR}/platform/ws63_device_discovery.c)
         list(APPEND AUDIO_CONTROL_DEFINITIONS WS63_AUDIO_DEVICE_DISCOVERY=1)
+        if("$ENV{WS63_AUDIO_DEVICE_CONNECT}" STREQUAL "1")
+            if(NOT "$ENV{WS63_AUDIO_PEER_DISCOVERY}" STREQUAL "1" OR
+               NOT "$ENV{WS63_AUDIO_CONTROL_NODE}" STREQUAL "1" OR "$ENV{WS63_AUDIO_PEER_SESSION}" STREQUAL "1")
+                message(FATAL_ERROR "Candidate connection requires one control-node1 client, real peer discovery, and no PCM configuration")
+            endif()
+            list(APPEND AUDIO_CONTROL_DEFINITIONS WS63_AUDIO_DEVICE_CONNECT=1)
+            set_property(SOURCE ${WS63_AUDIO_DIR}/platform/ws63_device_discovery.c
+                APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_DEVICE_CONNECT=1)
+        endif()
     endif()
     if(DEFINED ENV{WS63_AUDIO_INITIAL_PARENT_US} AND NOT "$ENV{WS63_AUDIO_INITIAL_PARENT_US}" STREQUAL "")
         if(NOT "$ENV{WS63_AUDIO_INITIAL_PARENT_US}" MATCHES "^(10000|20000)$")

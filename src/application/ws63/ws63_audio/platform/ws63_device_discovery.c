@@ -17,6 +17,9 @@ static struct {
     uint64_t first_callback_us,last_callback_us;
     discovery_message messages[8],work;
     audio_discovery_candidate candidate;
+#ifdef WS63_AUDIO_DEVICE_CONNECT
+    ws63_discovered_peer selected; /* value-only selection scratch, no second candidate pool */
+#endif
     uint8_t announce[28],response[AUDIO_DI_NAME_MAX+2];
     size_t announce_length,response_length;
     uint32_t last_api,configure_api;
@@ -74,6 +77,68 @@ audio_result ws63_device_discovery_cancel(void)
 }
 void ws63_device_discovery_connection_seen(void)
 {unsigned k=osal_irq_lock();inc(&discovery.connections);osal_irq_restore(k);}
+#ifdef WS63_AUDIO_DEVICE_CONNECT
+static audio_result selection_ready(void)
+{
+    if(!discovery.initialized)return AUDIO_E_STATE;
+    if(osal_in_interrupt() || discovery.task!=osal_get_current_tid() || discovery.busy)return AUDIO_E_CONTEXT;
+    if(discovery.owner.fault)return discovery.owner.fault;
+    if(discovery.owner.mode!=AUDIO_DISCOVERY_SEEK || discovery.owner.phase!=AUDIO_DISCOVERY_QUIET ||
+       !discovery.owner.done_us || discovery.owner.disabled!=1 || discovery.owner.cancelled)return AUDIO_E_STATE;
+    unsigned k=osal_irq_lock();
+    int pending=discovery.used!=0,failed=discovery.control_drops!=0 || discovery.connections!=0;
+    osal_irq_restore(k);
+    return failed?AUDIO_E_STATE:pending?AUDIO_E_BUSY:AUDIO_OK;
+}
+static int selected_alias(const void *p,size_t n)
+{
+    uintptr_t a=(uintptr_t)p,b=(uintptr_t)&discovery;
+    return n>UINTPTR_MAX-a || (a<b+sizeof(discovery) && b<a+n);
+}
+audio_result ws63_device_discovery_select(ws63_discovered_peer *out)
+{
+    if(!out || selected_alias(out,sizeof(*out)))return AUDIO_E_ARGUMENT;
+    audio_result r=selection_ready();if(r!=AUDIO_OK)return r;
+    uint64_t now=uapi_tcxo_get_us();int have=0;
+    for(unsigned i=0;i<AUDIO_DISCOVERY_CAPACITY;i++) {
+        r=audio_discovery_get(&discovery.owner,i,now,&discovery.candidate);
+        if(r==AUDIO_E_STATE || r==AUDIO_E_STALE)continue;
+        if(r!=AUDIO_OK)return r;
+        r=audio_discovery_select(&discovery.owner,i,discovery.candidate.generation,
+            discovery.candidate.revision,now,&discovery.candidate);
+        if(r==AUDIO_E_UNSUPPORTED || r==AUDIO_E_STALE)continue;
+        if(r!=AUDIO_OK)return r;
+        const audio_discovery_candidate *c=&discovery.candidate;
+        /* Current binding accepts public addresses. Not a standard prohibition
+         * on other address types, and a name alone never makes a candidate. */
+        if(c->address_type)continue;
+        const uint8_t self[6]={2,0x63,0,0,0,1};if(!memcmp(c->address,self,6))continue;
+        if(have && (c->rssi<discovery.selected.rssi || (c->rssi==discovery.selected.rssi &&
+            memcmp(c->address,discovery.selected.address.addr,6)>=0)))continue;
+        discovery.selected=(ws63_discovered_peer){.selected_us=now,.generation=c->generation,
+            .announce_us=c->announce_us,.response_us=c->response_length?c->response_us:0,
+            .revision=c->revision,.address={.type=0},.rssi=c->rssi,.index=(uint8_t)i};
+        memcpy(discovery.selected.address.addr,c->address,6);have=1;
+    }
+    r=selection_ready();if(r!=AUDIO_OK)return r;
+    if(!have)return AUDIO_E_UNSUPPORTED;
+    *out=discovery.selected;return AUDIO_OK;
+}
+audio_result ws63_device_discovery_validate(const ws63_discovered_peer *peer)
+{
+    if(!peer || selected_alias(peer,sizeof(*peer)))return AUDIO_E_ARGUMENT;
+    audio_result r=selection_ready();if(r!=AUDIO_OK)return r;
+    uint64_t now=uapi_tcxo_get_us();
+    if(!peer->selected_us || now<peer->selected_us || now-peer->selected_us>=AUDIO_DISCOVERY_TTL_US ||
+       peer->address.type)return AUDIO_E_STALE;
+    r=audio_discovery_select(&discovery.owner,peer->index,peer->generation,peer->revision,now,&discovery.candidate);
+    if(r!=AUDIO_OK)return r;
+    return discovery.candidate.announce_us==peer->announce_us &&
+        (discovery.candidate.response_length?discovery.candidate.response_us:0)==peer->response_us &&
+        discovery.candidate.address_type==peer->address.type &&
+        !memcmp(discovery.candidate.address,peer->address.addr,6)?AUDIO_OK:AUDIO_E_STALE;
+}
+#endif
 audio_result ws63_device_discovery_begin(uint32_t generation,unsigned node,uint16_t parent_interval,uint16_t parent_timeout)
 {
     if(osal_in_interrupt() || discovery.busy)return AUDIO_E_CONTEXT;
@@ -195,7 +260,14 @@ void ws63_device_discovery_report(void)
     discovery.emitted.first_us=discovery.first_callback_us;discovery.emitted.last_us=discovery.last_callback_us;
     osal_irq_restore(key);
     audio_discovery *d=&discovery.owner;
-    osal_printk("[AUDIODISC] SCOPE version=1 generation=%u mode=%u phase=%u fault=%d starts=%u enabled=%u stops=%u disabled=%u terminated=%u removes=%u removed=%u reports=%u partial=%u invalid=%u capacity=%u stale=%u updates=%u saturated=%u queued=%u report_drops=%u control_drops=%u ingress_invalid=%u irq_callbacks=%u connections=%u last_api=%u configure_api=%u native_status=%u no_connect=1 irq=0\r\n",
+#ifdef WS63_AUDIO_DEVICE_CONNECT
+#define DISCOVERY_VERSION "2"
+#define DISCOVERY_NO_CONNECT "0"
+#else
+#define DISCOVERY_VERSION "1"
+#define DISCOVERY_NO_CONNECT "1"
+#endif
+    osal_printk("[AUDIODISC] SCOPE version=" DISCOVERY_VERSION " generation=%u mode=%u phase=%u fault=%d starts=%u enabled=%u stops=%u disabled=%u terminated=%u removes=%u removed=%u reports=%u partial=%u invalid=%u capacity=%u stale=%u updates=%u saturated=%u queued=%u report_drops=%u control_drops=%u ingress_invalid=%u irq_callbacks=%u connections=%u last_api=%u configure_api=%u native_status=%u no_connect=" DISCOVERY_NO_CONNECT " irq=0\r\n",
         d->generation,d->mode,d->phase,d->fault,d->starts,d->enabled,d->stops,d->disabled,d->terminated,d->removes,d->removed,
         d->reports,d->partial,d->invalid,d->capacity,d->stale,d->updates,d->saturated,discovery.used,
         discovery.emitted.report_drops,discovery.emitted.control_drops,discovery.emitted.invalid,discovery.emitted.irq_callbacks,discovery.emitted.connections,discovery.last_api,discovery.configure_api,d->native_status);

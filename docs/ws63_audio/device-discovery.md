@@ -932,3 +932,66 @@ D2/历史绑定持久化等未完成项保持，不重复已完成D0或有限两
 空ISO参数更新硬件失败只缩小到父map guard；不等于通用发现、加密高格式PCM或
 第三方通过，不因此把电话/媒体库等延期业务重新放回当前前置。原M0～M5及最新
 高带宽低时延目标继续；最新源/硬件/故障退休说明见native-update-install.md。
+
+## D1b1：候选到正常连接及能力查询的软件接入（2026-11-17）
+
+接续当前 D0/D1a/D2 与 6ffec342e；这是通用发现的首个客户端交接实现，未完成 D1b。
+用户选择 E310 RX2 继续接23121309，本阶段只做软件/构建，未改接、烧录或复位。
+标准封装的唯一生成/剥离责任、真实线上SDU身份仍未闭合；当前普通PCM保持opaque，
+align4/MIC容量/EM源重叠/恢复原地址/安全退休不变，不能以本发现阶段替代正式数据面。
+
+显式 `--device-discovery --peer-discovery --device-connect` 只允许 control-node1 client，
+不允许 peer-session、媒体、安全或恢复实验混入。实际G/T仍由正常协商及既有原生绑定
+确认，不把应用client角色直接当无线G。PCM编译标志仅复用原Host/服务所有者构建上下文，
+本模式从未attach PCM，也不CONFIGURE/OPEN/START。旧固定对端和独立D1a入口保留。
+
+```text
+原8消息有界入口/4候选 → 真实seek disable处理 → 队列静止/无观测丢失
+  → 候选fresh检查/值快照 → 原默认连接参数 + 原peer watch
+  → 一次sle_connect_remote_device请求 → 同一地址/句柄实际连接回调
+  → 原SSAP数据库发现/真实能力读回/交集 → 原查询停止及父连接退休
+```
+
+- 本地选择策略是最高RSSI、相同时按地址字节排序；只接受当前绑定支持的公开地址，
+  排除自身地址。它是工程策略，不是标准配对算法、鉴权或codec判断。名称不是筛选条件。
+- 候选值快照含scan generation、advertisement revision、index、地址类型/字节、RSSI、
+  announce/response ingress时间及选择时间；无第二payload池。仅在真实停止、owner无fault、
+  队列空、无control drop/意外连接时取得。初选与SDK连接前再次验证相同身份和2s TTL；
+  announce/response时间也必须匹配。response缺失时为0，缺名字本身不拒绝合法候选。
+- 只发布一次目标，prebind BUSY保持原候选和控制deadline，不重选/重复参数设置；
+  SDK拒绝不自动再连接。连接接受不设置connected。回调仅有界复制身份/时间并唤醒原Host，
+  后续实际连接、SSAP读取及退休仍走原任务链。旧句柄、断链后重连或不同地址不能覆盖mailbox。
+- 意外连接/无token迟到事件使本次失败；不清空owner或提升代次假装安全复用。当前没有
+  通用incoming server、取消在途连接的新API、意外父连接完整退休证明、同栈安全重开、
+  pairing/history、鉴权回连或第三方结果。不能把一次正常请求/短测等同这些能力完成。
+- `DEVICE_CONNECT_REQUEST`分别记录候选源时间、选择/请求时间、参数/SDK结果；
+  `DEVICE_CONNECT_PARENT`记录实际callback与任务观察时间、原地址/revision/parent id。
+  advertisement revision与SSAP cache revision作用域不同，不能要求数值相同。
+- radio SCOPE v2只表述扫描阶段在连接前的退休/候选证据，v1仍是独立无连接D1a。
+  新 `--connection-uart` 复用radio及D2解码，严格检查三个新记录、顺序/时间/身份、
+  真实查询/交集及正常退休，不改旧campaign门禁。该输入是单份用户指定UART，保存SHA但
+  没有held-reset/campaign选择证明；所有full_acceptance/pairing/PCM结论保持false。
+
+实际C组合测试覆盖：未停止/有队列/取消/无候选/错误上下文、TTL/代次/地址/revision/
+源时间变化、output alias、失败不发布；真实新helper及connection回调覆盖API接受与
+回调分离、prebind BUSY、参数/连接拒绝、不重选及错误句柄隔离。原生radio、SSAP和
+完整control poll仍为模型边界，未因函数名相同宣称整条实际控制生命周期执行。
+工具合成日志测试包括十六进制地址前导零、独立revision、缺response、字段重复/损坏、
+时间/身份/查询失败和禁止媒体混入；实际SDK链接另检查候选路径存在且无固定connect回退。
+
+复现为无设备命令（各NEW必须全新目录）：
+
+```sh
+python3 tools/ws63_audio/test_host.py NEW --sanitize --temporary-build
+python3 tools/ws63_audio/test_host.py NEW1440 --sanitize --pool-1440 --temporary-build
+python3 -m unittest discover -s tools/ws63_audio -p 'test_*.py'
+python3 tools/ws63_audio/build_audio.py NEW_CLIENT --control-node 1 --service-db \
+  --service-properties --service-config --service-channel --pcm-session \
+  --startup-policy ready-gate --iob-open-lead-events 20 --parent-timeout-ms 5000 \
+  --device-discovery --peer-discovery --device-connect
+```
+
+这一步不新增硬件能力声明，不调整PCM/r1/缓存/credit/时隙。后续先完成客户端候选
+交接的实板及故障回收，再独立处理server接入/同栈rearm/配对持久化/正式PCM；当前
+标准封装、AUTO正常安装、安全恢复、校准时延、4MHz/48k24双声道双向加密低时延及
+M0～M5仍未完成。结果/固件/原失败、源码绑定及工具见device-connect-software证据索引。

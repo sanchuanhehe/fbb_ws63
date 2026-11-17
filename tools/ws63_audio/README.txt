@@ -147,6 +147,29 @@ Query/selection yields an owned hint, not permission to connect or accept PCM.
 See docs/ws63_audio/device-discovery.md; tests: test_discovery,
 test_device_discovery_platform and test_discovery_evidence.py.
 
+Candidate -> parent -> capability query (D1b1 software candidate)
+--------------------------------------------------------------
+Add --peer-discovery --device-connect to the above node1 build command only.
+Python3/local SDK required. Builds only: no flashing, reset or USB access.
+This explicit one-attempt client selects a fresh public-address candidate after
+the real seek-disable callback and an empty ingress queue, installs the existing
+peer watch, issues the normal SLE connection request, waits for the actual
+matching connection callback, then uses the existing real SSAP capability reads.
+It stops before CONFIGURE/OPEN/PCM. Name is not a filter or a codec claim.
+Default fixed-peer and isolated D1a entries remain separate. Generic incoming
+server connections, safe same-stack rearm, pairing/history and PCM are pending.
+
+python3 tools/ws63_audio/discovery_evidence.py SAVED_CLIENT_UART --connection-uart
+is read-only. It checks version2 radio retirement, exact selected address and
+advertisement revision/freshness, actual parent identity, independently decoded
+SSAP intersection and normal query retirement. Its input SHA is retained; this
+single-file command has NO verified reset/campaign provenance and cannot grant
+hardware/interop/PCM acceptance. Legacy discovery-only campaign checks remain
+strict version1; a mixed or missing evidence scope fails closed.
+Tests: test_device_discovery_selection, test_device_connect_control and
+test_device_connect_evidence.py. Device/SSAP boundaries in C models and all
+synthetic observer logs are fixtures, not physical execution evidence.
+
 Plain320B STOP control-output comparison
 ---------------------------------------
 build_audio.py NEW --control-node 1/2 --service-db --service-properties
