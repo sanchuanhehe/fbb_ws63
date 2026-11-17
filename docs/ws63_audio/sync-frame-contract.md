@@ -2210,3 +2210,62 @@ JUnit/所选ELF保留；已结束的对象目录清理另有回执，不改写�
 统一 `body-restart-validation-20261118-r1/index.json` 1374项SHA复核，索引SHA256
 `0678201b43c4b7c7c03b44a1b61dc2926c82132270338ab1da101c6d93925be5`；
 提交身份由同目录release-binding.json逐blob绑定，原M0～M5/高格式低时延/AUTO继续未完成。
+
+
+## 2026-11-18：BODY 与正式周期交付的实际接缝复核
+
+源码入口1035f894；RF RX2仍23121309，按用户要求继续软件核查，未改接/刷板/复位。
+已有align4、原地址恢复、EM源重叠保护、实际C+原厂构造器和BODY/再次START结果均保留。
+此节不以安全队列修复或LOCAL回调冒充完整标准周期交付，不关闭当前goal。
+
+| 最新实际入口 | 已核实行为 | 尚需接通的契约 |
+|---|---|---|
+| platform/ws63_service_channel.c:body_submit | 应用纯320B SDU，经原service_sdu标准3B view，调用submit_periodic_fifo | 仍无收集窗口target，不能声称按周期规则分配了SDU |
+| 同文件rx / receive_identity | 原生base/ordinal及会话epoch导出独立组/SDU，BODY入口拆头复核，调用push_identified_local | 当前完整后立即任务交付；没有r1等待，不属于timed成功 |
+| 同文件receive_init | BODY用同一原重组池；SERVICE_TIMING才初始化timed/budgeted | 两模式目前被头文件和CLI明确隔离 |
+| platform/ws63_service_channel.h及core/audio_ws63_profile.h | BODY禁止timing/update/high混合；timing限定secure1440/PSK4M | 不能只删guard或仅换RX API |
+| core/audio_ws63_profile及platform/ws63_native_iob_start | 普通BODY A/R=0；隔离timing固定8ms/6ms，native逐字段检查 | 后续应复用业务预算正常选参/协商，非另一个固定常数 |
+| core/audio_iob_plan.c:periodic_identify | 交付offset=A+(FT−1)G+s×period，BODY现FT1/1SDU故offset=0 | 条件投影不是精确物理r1，也不能重命名arrival为source参考时刻 |
+
+首个明确不一致在时间契约入口：当前BODY完整SDU被FIFO接纳，但未通过周期收集窗口
+分配身份；随后LOCAL正式回调绕过r1等待。这与两字节头的N/编号正确性、TXPD地址对齐
+及RF头生成者是独立问题。只改RX为timed会遇到模式冲突/准入迟到，不能据此证明原
+PCM内容、空口或同步失败，也不能通过挪动本地target/增缓存/改2ms/credit消除统计。
+
+本次仅扩展原test_body_service_channel.c，调用实际profile、标准extent、完整PHY airtime
+及原audio_iob_service_measure作组合判别，没有重建计算器或第二发送/接收入口：
+
+- 原实际320B/10ms、A=R=0 proposal，在显式假设的源/Host/clock预算下首先拒绝
+  SOURCE_SETUP；失败时结果对象逐字节不变。这里的预算数值是夹具，非实测上界。
+- 仅对测试内wire副本增加R=6ms，源准备可行后独立拒绝DELIVERY，说明无线完成/Host
+  到r1预算仍缺失。副本没有协商、提交或安装到Controller。
+- 再将测试副本A设8ms，原服务模型可行；真实adapter peer准入仍拒绝，恢复原wire后
+  仍接受A/R=0回归配置。这不是8ms/6ms最低值、产品修复、已支持能力或native安装证明。
+- 两种storage ABI（640/1440池）的同一实际C目标ASan+UBSan各1项通过，旧两角色/两
+  代组合仍8正式=8消费、4TX UNCONFIRMED、每角色1条native路径、补零/尾帧取消0。
+  Native/时钟/传输/退休仍为原声明夹具，没有本轮RF/硬件或正式r1结果。
+
+生产C/头/CMake与1035f894逐hash相同；只1个未编入SDK的测试源变化。因此复用该提交
+1197/1198完整套件、1330工具和3SDK记录，不把它们写成本次重新执行。新执行限于
+上述2个受影响目标及其独立exe重放。命令/源码/flags/JUnit/选定exe在
+artifacts/ws63-audio/body-periodic-gap-software-20261118-r1/review.json和两capacity目录。
+初次review未找到JUnit，是ctest把相对输出路径解析到build内；原XML随后原样复制，
+初次错误/草稿索引保留，未改判测试结果。复现时--output-junit使用绝对路径：
+
+```sh
+cmake -S src/application/ws63/ws63_audio -B /tmp/NEW -DCMAKE_C_COMPILER=/usr/bin/clang -DAUDIO_SANITIZERS=ON
+cmake --build /tmp/NEW --target test_body_service_channel -j4
+ASAN_OPTIONS=detect_leaks=0 ctest --test-dir /tmp/NEW -R '^standard_body_actual_service_channel_transport$' --verbose --output-junit /tmp/NEW-tests.xml
+# 1440池配置另加-DAUDIO_POOL_1440=ON；不表示1440B BODY能力。以上不操作设备。
+```
+
+最终索引body-periodic-gap-validation-20261118-r2/index.json共456项SHA复核，索引SHA256
+6775a26d561c52e4f113f5746c04ebbdc97f34d31909d3c5ba9c35072565bd8a；release-binding
+提交后绑定源码。r1仅为review未齐时的草稿完整性清单，不作为本阶段完整接受证据。
+
+下一实现顺序仍承接现有planner：先让完整SDU按正常协商后的A/R/G/FT及真实接收/Host
+预算分配收集窗口，再复用已有submit_periodic的bounded入口；接收由同一合法身份/
+条件投影调用push_identified的timed入口，poll交付后接原绝对sink。与原profile/native
+准入、读回、代次/退休及观测一起闭合后才开放构建。不能只改一个分支或把8/6ms复制
+成新baseline。RF独立头生产者证据、校准/漂移、STOP/恢复、安全、实际更新/AUTO、
+高格式低时延和原M0～M5门槛仍独立未完成。

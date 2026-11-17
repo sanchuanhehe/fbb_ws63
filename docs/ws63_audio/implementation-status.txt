@@ -2381,3 +2381,14 @@ E310仍309、未重刷/复位/停核；旧prehost故障/旧FAIL保留，不自�
 继续收敛SMP/HCI/cache来源与首连接/安全静止证据，在软件安全边界接续BODY标准周期
 交付；RF未知不阻塞独立软件工作。正常r1、高格式低时延/实际更新/AUTO、安全恢复、
 普通SLE与M0～M5仍未完成，goal ACTIVE，不把该局部修复当完整数据面或恢复完成。
+
+
+2026-11-18 BODY周期边界接续1035f894：实际BODY仍FIFO收集/LOCAL回调，非r1正式时序。
+头/CLI隔离与native A/R检查保留；仅换timed RX会留下TX收集/配置/时间预算冲突。
+原service-channel模型新增实际profile/extent/airtime/service预算对照：A/R0首先拒绝
+SOURCE_SETUP，测试副本R6ms再拒绝DELIVERY，A8ms/R6ms仅模型可行且adapter peer仍拒绝。
+2种storage ABI受影响目标重编/ASan/UBSan及独立重放通过，旧8正式=8消费/4UNCONFIRMED
+组合保持；仅1测试源变化，无新生产代码/SDK/HIL/RF。复用1035的完整回归和SDK，非新
+执行。详sync-frame-contract.md当日节及body-periodic-gap-software-20261118-r1。后续用
+现有业务预算正常协商和bounded收集，再接timed身份入口；不删guard/挪r1/增cache或
+credit，不复制另一个固定A/R，整个goal及高目标/M0～M5继续ACTIVE未完成。

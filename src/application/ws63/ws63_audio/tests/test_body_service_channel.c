@@ -2,6 +2,8 @@
  * clocks/transport/retirement are fixtures, never RF/negotiation evidence. */
 #include "service_channel_stubs.h"
 #include "audio_internal.h"
+#include "audio_ws63_profile.h"
+#include "audio_iob_service.h"
 static unsigned received_frames;
 static uint8_t pcm[320];
 int osal_printk(const char *format,...)
@@ -150,8 +152,58 @@ static void formal_restart(uint8_t role)
     assert(formal_core.stats.rx_delivered==4 && formal_core.stats.consumed==4 && formal_core.stats.tx_unconfirmed==2);
     printf("BODY_RESTART_MODEL role=%u generations=2 formal=4 consumed=4 unconfirmed=2 path_creations=1 zero=0 cancel_after=0 fixture_native=1 fixture_clock=1\n",role);
 }
+/* Audit the REAL current profile against the EXISTING standard service model.
+ * Policy times are explicit hypothetical budgets, NOT measured upper bounds.
+ * Copies with nonzero A/R are diagnostic model controls, never installed or
+ * presented as a supported native profile. No guard or wire change below. */
+static void body_periodic_budget_boundary(void)
+{
+    audio_as_configuration ap[2];
+    for(unsigned d=0;d<2;d++)ap[d]=(audio_as_configuration){.present=AUDIO_AS_CONFIGURED,
+        .format=audio_pcm_16k(10000),.qos={.interval_us=10000,.maximum_sdu=320,
+        .transport_ms=AUDIO_WS63_TRANSPORT_MS,.buffer_ms=AUDIO_WS63_BUFFER_MS,.set_id=2,.group_id=3}};
+    audio_iob_wire wire;
+    assert(audio_ws63_pcm_proposal(ap,0,3,4000,&wire)==AUDIO_OK &&
+        !wire.anchor_delay_us && !wire.reference_delay_us);
+    const audio_iob_wire baseline=wire;
+    const audio_iob_periodic_layout layout={1,1,1,AUDIO_WS63_MIC_BYTES};
+    audio_iob_periodic_extent extent;
+    assert(audio_iob_periodic_extent_get(320,(uint16_t)wire.first_pdu,&layout,&extent)==AUDIO_OK &&
+        extent.body_bytes==323 && extent.pdu_bytes==327 && extent.fragments==1);
+    audio_iob_service_request request={.wire=&wire,.geometry={&extent.data,&extent.data}};
+    for(unsigned d=0;d<2;d++) {
+        const audio_iob_direction direction={.frame=(uint8_t)(d?wire.second_frame:wire.first_frame),
+            .bandwidth=(uint8_t)(d?wire.second_bw:wire.first_bw),.pilot=(uint8_t)(d?wire.second_pilot:wire.first_pilot),
+            .crc_type=(uint8_t)(d?wire.second_crc_type:wire.first_crc_type),
+            .feedback=(uint8_t)(d?wire.second_feedback:wire.first_feedback),
+            .pdu_max=extent.pdu_bytes,.storage_bytes=extent.phy_data_bytes};
+        assert(audio_ws63_radio_airtime(NULL,&direction,&request.frame_us[d])==AUDIO_OK);
+        request.direction[d]=(audio_iob_service_policy){.first_ready_phase_us=250,.submit_bound_us=500,
+            .host_bound_us=500,.clock_error_us=100,.producer_cutoff_us=-1000,.new_event={0},.event_count=1,
+            .burst_sdu_limit=1,.deadline_us=100000,.playout_origin=AUDIO_PLAYOUT_FROM_COMPLETION,
+            .receive_buffer_us=60000,.delivery_response_us=1000,.consume_response_us=1000,
+            .timing_specified=AUDIO_SERVICE_RX_ALL};
+    }
+    static audio_iob_service_budget result,saved;memset(&result,0xa5,sizeof(result));saved=result;
+    audio_iob_service_error error;
+    assert(audio_iob_service_measure(&request,&result,&error)==AUDIO_E_TIMEOUT &&
+        error.reason==AUDIO_SERVICE_SOURCE_SETUP && !memcmp(&result,&saved,sizeof(result)));
+    /* Isolate the NEXT independent missing budget with ONLY R changed. */
+    wire.reference_delay_us=6000;
+    assert(audio_iob_service_measure(&request,&result,&error)==AUDIO_E_TIMEOUT &&
+        error.reason==AUDIO_SERVICE_DELIVERY && !memcmp(&result,&saved,sizeof(result)));
+    /* Complete A/R control proves the oracle isn't rejecting all BODY data.
+     * Its feasibility is only a model; adapter peer admission MUST still reject it. */
+    wire.anchor_delay_us=8000;
+    assert(audio_iob_service_measure(&request,&result,&error)==AUDIO_OK);
+    assert(!audio_ws63_pcm_peer_supported(ap,0,&wire));
+    wire=baseline;
+    assert(audio_ws63_pcm_peer_supported(ap,0,&wire) && !wire.anchor_delay_us && !wire.reference_delay_us);
+    puts("BODY_PERIODIC_BUDGET_MODEL baseline=SOURCE_SETUP reference-only=DELIVERY A8msR6ms=model-only adapter-peer-rejected=1 timing-bounds=fixture RF=unproved");
+}
 int main(void)
 {
+    body_periodic_budget_boundary();
     for(uint8_t role=0;role<2;role++) {
         static ws63_service_channel s;audio_as_owner owner;setup(&s,&owner,role,20u+role);
         unsigned before_opens=tx_opens;received_frames=0;
