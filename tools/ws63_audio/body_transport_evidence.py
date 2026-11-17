@@ -14,7 +14,7 @@ import zlib
 
 from pcm_profile import _campaign_profile_common
 from pcm_session_evidence import (native_layout_observation, native_tx_envelope_observation,
-    native_rx_envelope_observation, tx_credit_checks)
+    native_rx_envelope_observation, tx_credit_checks,playout_wake_observation)
 from secure_pcm_evidence import _row, campaign_boot_epoch, child_install_observation
 from service_channel_evidence import native_channel_rows
 
@@ -170,6 +170,10 @@ def analyze_capture(folder):
             if not pressure and b'[AUDIOPCM] TX_PRESSURE' in data:
                 raise ValueError('unexpected TX pressure records in ordinary BODY capture')
             boards[serial]=dict(board_observation(data,b['node']),node=b['node'],provenance=provenance)
+            wake=playout_wake_observation(data,b.get('pcm_playout_wake_version',0))
+            boards[serial]['playout_wake']=wake
+            boards[serial]['checks']['playout_wake_contract']=wake['observation_pass']
+            boards[serial]['observation_pass'] &= wake['observation_pass']
             if pressure:
                 from tx_pressure_evidence import observation
                 boards[serial]['tx_pressure']=observation(data)

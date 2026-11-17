@@ -2454,3 +2454,10 @@ stack-tx-pressure-node{1,2}-20261117-r1/audit.json记录指令/编译器报告/�
 2026-11-17 f78c9fa3的8轮HIL：16端最终Host checkpoint最大3496/8192，overflow0。
 pressure的8端均未出现NO_CREDIT，因此新采样非零分支没有硬件栈水位覆盖。不得把
 该记录当作整个Host/中断/异常/安全路径的峰值上界。原8KiB/7KiB工程余量规则不变。
+
+
+2026-11-18 普通固定轴source/playout min唤醒候选：arm_stream_deadline32、
+audio_backend_next_playout32B入口帧（两BODY精确ELF）。无新增静态对象，组件SRAM
+115002/可写114974 B不变；不含厂商/动态/EM/任务栈及填充，非总RAM。8KiB/7KiB
+工程门槛和原检测保持；没有此候选的新硬件峰值/间接调用或IRQ安全上界。
+详stack-fixed-playout-wake-node1-20261117-r1/node2-20261118-r1各audit.json。

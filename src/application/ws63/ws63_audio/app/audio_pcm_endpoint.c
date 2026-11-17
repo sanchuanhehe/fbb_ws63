@@ -603,12 +603,13 @@ static __attribute__((noinline)) audio_result arm_stream_deadline(uint64_t sourc
     if(receive==AUDIO_OK){if(receive_due<source_due)source_due=receive_due;}
     else if(receive!=AUDIO_E_BUSY)return receive;
 #endif
-#if defined(WS63_AUDIO_PCM_PLAYOUT_TRACKING) || defined(WS63_AUDIO_PCM_RECEIVE_BUDGET)
+    /* The fixed baseline has an absolute sink axis too. Its wake must not be
+     * quantized to the unrelated producer phase. Clock tracking/receive-budget
+     * policy stays independently selected; this only chooses an earlier wake. */
     uint64_t playout_due=0;
     audio_result r=audio_backend_next_playout(endpoint.context,endpoint.tx.generation,&playout_due);
     if(r==AUDIO_OK) { if(playout_due<source_due)source_due=playout_due; }
     else if(r!=AUDIO_E_BUSY)return r;
-#endif
     return ws63_native_deadline_at(endpoint.tx.generation,source_due);
 }
 static audio_result arm_stop_deadline(unsigned *cancelled)
@@ -1465,6 +1466,7 @@ static __attribute__((noinline)) void report_cycle_time(const char *prefix,unsig
 static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
     const ws63_native_deadline_stats *d,audio_state state,uint64_t captured,const char *prefix)
 {
+    osal_printk("[%s] PLAYOUT_WAKE version=1 source=1 playout=1 irq=0\r\n",prefix);
     if(e->stop_requested)
         osal_printk("[%s] APP_STOP_RESULT started_us=%llu finished_us=%llu submitted_at_request=%u submitted_final=%u state=%u fault=%d irq=0\r\n",prefix,
             (unsigned long long)(e->stop_due-2000000u),

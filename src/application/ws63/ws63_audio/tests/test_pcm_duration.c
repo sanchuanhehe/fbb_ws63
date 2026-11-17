@@ -11,6 +11,7 @@ static void duration_cycle(unsigned node)
     const unsigned frames=WS63_AUDIO_PCM_DURATION_MS/10u;
     for(unsigned i=0;i<frames;i++) {
         clock_us=endpoint.origin+(uint64_t)i*10000;
+        assert(audio_poll(&core)==AUDIO_OK); /* normal Host pass precedes producer */
         assert(audio_pcm_endpoint_poll()==0 && audio_poll(&core)==AUDIO_OK);
         inject(i,65000+i,0); /* Both ramp and standard16-bit SDU sequence wrap. */
         assert(!endpoint.bad && !endpoint.duplicates && !endpoint.fault);

@@ -247,6 +247,10 @@ def _campaign_profile_common(expected,peer_reset=False):
     Not an ordinary PCM acceptance escape hatch. The isolated BODY observer
     validates its own exact version/configuration before using this helper.
     """
+    wake=[b.get('pcm_playout_wake_version',0) for b in expected.values()]
+    if any(type(v) is not int or v not in (0,1) for v in wake) or len(set(wake))!=1 or \
+       any(v and b.get('pcm_session_audit') is not True for v,b in zip(wake,expected.values())):
+        raise ValueError('matching typed ordinary playout wake revisions required')
     framing=[b.get('radio_frame_contract_version',0) for b in expected.values()]
     if (len(framing)!=2 or any(type(v) is not int or v not in (0,1) for v in framing) or len(set(framing))!=1 or
         framing[0] and not all(b.get('service_channel_audit') is True for b in expected.values())):

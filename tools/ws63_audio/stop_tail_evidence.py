@@ -102,7 +102,14 @@ def stop_failure(data,*,tag='STOP_FAILURE',tail_tag='STOP_TAIL',require_host=Fal
                     parts['matched_fire_to_host_entry_us']=host['entered_us']-timer['fire_us']
     decision_proved=all(checks[k] for k in ('typed_record','stop_identity','decision_consistent'))
     if not decision_proved:classification='UNKNOWN'
+    at_accept=None
+    if decision_proved and q['seen'] and q['have_axis'] and q['due_valid']:
+        at_accept=dict(version=1,accepted_minus_frame_due_us=tail['accepted_us']-q['frame_due_us'],
+            first_decision_after_accept_us=q['decision_us']-tail['accepted_us'],
+            cursor_already_expired=(tail['accepted_us']>=q['frame_due_us']+q['period_us']) if q['reason']==1 else None,
+            scope='local axis at STOP acceptance; not a task/IRQ cause')
     return dict(version=1,checks=checks,record=q,tail=tail,host=host,timer=timer,first_decision_proved=decision_proved,
+        at_stop_accept=at_accept,
         classification=classification,completion_snapshot_same_host_post=same_post,
         last_firing_matches_original_axis=matching_timer,local_wall_time_parts=parts,
         evidence_complete=all(checks.values()),stop_policy_pass=board(data,tag=tail_tag)['observation_pass'],

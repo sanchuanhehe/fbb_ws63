@@ -791,8 +791,7 @@ def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,pla
         del edges['preparation_can_request_real_update']
         del edges['manager_dispatches_sdk_request']
         edges['preparation_requires_private_security']=('audio_service_session_parent_prepare','ws63_parent_crypto_ready')
-    if playout_tracking or receive_budget:
-        edges['deadline_reads_public_playout']=('arm_stream_deadline','audio_backend_next_playout')
+    edges['deadline_reads_public_playout']=('arm_stream_deadline','audio_backend_next_playout')
     if receive_budget:
         edges.update(receive_budget_validation=('audio_backend_receive','audio_receive_clock_check'),
             receive_budget_anchor=('audio_backend_receive','audio_receive_clock_begin'),
@@ -1502,6 +1501,8 @@ def main():
         raise RuntimeError('linked PCM TX envelope capture policy mismatch')
     if (b'TX_PRESSURE_SCOPE version=1' in raw.read_bytes())!=a.pcm_tx_pressure:
         raise RuntimeError('linked TX pressure selection mismatch')
+    if (b'PLAYOUT_WAKE version=1' in raw.read_bytes())!=a.pcm_session:
+        raise RuntimeError('linked ordinary source/playout wake selection mismatch')
     if (b'RETAINED_ID version=1' in raw.read_bytes())!=a.pcm_retained_restart:
         raise RuntimeError('retained restart selection/link mismatch')
     if (b'TX_PREFIX_SCOPE version=1' in raw.read_bytes())!=a.pcm_tx_prefix_marker:
@@ -2019,6 +2020,7 @@ def main():
         'pcm_body_transport_version':1 if a.pcm_body_transport else 0,
         'pcm_body_observation_version':int(a.pcm_body_transport and a.pcm_layout_capture and a.pcm_tx_envelope and a.pcm_rx_envelope),
         'pcm_tx_pressure_version':int(a.pcm_tx_pressure),
+        'pcm_playout_wake_version':int(a.pcm_session),
         'peer_discovery_version':1 if a.peer_discovery else 0,
         'peer_discovery_only':a.peer_discovery,
         'peer_session_version':1 if a.peer_session else 0,

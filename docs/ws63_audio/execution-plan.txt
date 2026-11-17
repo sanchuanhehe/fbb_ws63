@@ -5333,3 +5333,15 @@ ASan/UBSan640池1126、1440池1127、工具1302全过；pressure/BODY两节点4�
 细节见sync-frame-contract.md“TX pressure预定两板对照与未通过项”和hardware-review。
 下一优先STOP尾帧调度/期限，冷记录完整性独立处理；继续通道复用START、正式r1交付、
 更新实际安装/AUTO、安全/恢复/SLE/高格式/长测。未验证和失败保持未完成，goal ACTIVE。
+
+
+2026-11-18 普通PCM播放唤醒软件修复：复核旧轮5的STOP_FAILURE，seq109的due7611022，
+STOP接受7623880（已晚12858us），首次决定7624055（接受后175us）。该帧在进入DRAIN
+时已跨过原一帧期限；不是排空阶段额外等待的完整证明。旧STOP FAIL与原始日志保留。
+普通固定轴过去仅按source唤醒，复用已有next_playout取最早绝对wake；不启用tracking，
+不改axis/r1/缓存/2ms/credit/空口或期限。旧源码2红测复现，新固定10/20ms timer-driven
+模型过；超一帧Host等待仍过期。最终ASan/UBSan1128/1129、工具1308、3SDK通过。
+SDK生产输入与候选一致，唯一未编入固件duration测试driver后来按真实Host顺序修正，
+旧/新hash另列，不误称全部快照相同。细节/范围/证据见stop-tail-policy.md 2026-11-18节。
+下一冻结候选两板角色对照；NO_CREDIT/冷日志/同步/r1/AUTO/安全/恢复/SLE/高目标及
+长测仍未完成，goal ACTIVE，不把本软件修复当成STOP或全音频硬件验收通过。

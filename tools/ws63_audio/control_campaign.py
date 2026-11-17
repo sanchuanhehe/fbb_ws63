@@ -180,6 +180,7 @@ def main():
                       'pcm_body_transport_version':m.get('pcm_body_transport_version',0),
                       'pcm_body_observation_version':m.get('pcm_body_observation_version',0),
                       'pcm_tx_pressure_version':m.get('pcm_tx_pressure_version',0),
+                      'pcm_playout_wake_version':m.get('pcm_playout_wake_version',0),
                       'pcm_tx_counter_window_audit':m.get('pcm_tx_counter_window_audit',False),
                       'pcm_tx_origin_audit':m.get('pcm_tx_origin_audit',False),
                       'pcm_source_credit_audit':m.get('pcm_source_credit_audit',False),

@@ -1,6 +1,6 @@
 /* Actual core + endpoint + absolute source/playout timer selection. Only
  * backend, packet arrivals and timer latency are modeled; no RF acceptance. */
-#ifndef WS63_AUDIO_PCM_RECEIVE_BUDGET
+#if !defined(WS63_AUDIO_PCM_RECEIVE_BUDGET) && !defined(TEST_PCM_FIXED_WAKE)
 #define WS63_AUDIO_PCM_PLAYOUT_TRACKING 1
 #endif
 #define WS63_AUDIO_PCM_DURATION_MS 450000
@@ -14,7 +14,7 @@ static void cycle(unsigned node,int ppm)
     init(node);
 #ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
     core.backend.capabilities|=AUDIO_BACKEND_RECEIVE_BUDGET_EXPERIMENT;
-#else
+#elif defined(WS63_AUDIO_PCM_PLAYOUT_TRACKING)
     core.backend.capabilities|=AUDIO_BACKEND_PLAYOUT_TRACKING_EXPERIMENT;
 #endif
     const uint32_t period=core.format.interval_us;
@@ -200,13 +200,52 @@ static void callback_distribution_boundaries(void)
     assert(!core.stats.rx_used && core.stats.credits==2);
 }
 #endif
+#ifdef TEST_PCM_FIXED_WAKE
+static void fixed_phase_before_stop(uint64_t host_delay)
+{
+    init(1);uint64_t base=endpoint.origin;uint32_t period=core.format.interval_us;
+    unsigned frames=60000u/period;
+    assert(!(core.backend.capabilities&(AUDIO_BACKEND_PLAYOUT_TRACKING_EXPERIMENT|AUDIO_BACKEND_RECEIVE_BUDGET_EXPERIMENT)));
+    for(unsigned i=0;i<frames;i++) {
+        clock_us=base+1700u+(uint64_t)i*period;inject(i,65534u+i,0);
+        assert(audio_pcm_endpoint_poll()==AUDIO_OK && audio_poll(&core)==AUDIO_OK);
+    }
+    clock_us=base+60000;
+    assert(audio_poll(&core)==AUDIO_OK && audio_pcm_endpoint_poll()==AUDIO_OK && audio_poll(&core)==AUDIO_OK);
+    /* Follow the actual endpoint timer. No model-invented playout IRQ. The
+     * old source-only arm is base+60000+period; first sink target is61700. */
+    assert(deadline_due==base+61700 && !endpoint.consumed);
+    clock_us=deadline_due+host_delay;
+    assert(audio_poll(&core)==AUDIO_OK && audio_pcm_endpoint_poll()==AUDIO_OK);
+    unsigned expired=(unsigned)(host_delay/period);
+    assert(expired<=1 && core.stats.rx_expire_after==expired && endpoint.consumed==1);
+    assert(!endpoint.zero && !endpoint.bad && !endpoint.duplicates);
+    assert(audio_request_stop(&core,AUDIO_STOP_DRAIN)==AUDIO_OK && audio_pcm_endpoint_poll()==AUDIO_OK);
+    unsigned turns=0;
+    while(audio_get_state(&core)==AUDIO_STOPPING) {
+        assert(deadline_active && deadline_due>clock_us && ++turns<16);
+        clock_us=deadline_due+100;
+        assert(audio_poll(&core)==AUDIO_OK && audio_pcm_endpoint_poll()==AUDIO_OK);
+    }
+    assert(core.stop_status.eligible==frames-1u-expired && core.stop_status.consumed==frames-1u-expired &&
+        !core.stop_status.expired && core.stop_status.tail_result==AUDIO_OK);
+    assert(endpoint.received==frames && endpoint.consumed==frames-expired && !endpoint.zero);
+    assert(!core.stats.rx_used && core.stats.credits==2 && !deadline_active);
+}
+#endif
 int main(void)
 {
 #ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
     for(unsigned node=1;node<=2;node++)for(int had_axis=0;had_axis<2;had_axis++)
         for(int cancel=0;cancel<2;cancel++)restored_stop_wake(node,had_axis,cancel);
 #endif
+#ifdef TEST_PCM_FIXED_WAKE
+    fixed_phase_before_stop(7471); /* modeled Host wall-time; not a proven bound */
+    fixed_phase_before_stop(TEST_PCM_INTERVAL_US+1u); /* late still expires */
+    for(unsigned node=1;node<=2;node++)cycle(node,0); /* fixed clock has no drift follower */
+#else
     for(unsigned node=1;node<=2;node++)for(int ppm=-500;ppm<=500;ppm+=500)cycle(node,ppm);
+#endif
 #ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
     callback_distribution_boundaries();
 #endif

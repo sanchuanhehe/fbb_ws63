@@ -7027,3 +7027,31 @@ Do not edit an old campaign/control-result after strengthening the reader;
 retain its original verdict and write a separate offline review. No firmware
 change is implied by a stricter reader. Cold hex UART interleaving remains
 missing evidence; do not repair a line or select a later successful packet.
+
+
+Ordinary PCM absolute playout wake contract1 (no new RF configuration):
+New PCM builds declare pcm_playout_wake_version=1 and emit one cold
+PLAYOUT_WAKE version=1 source=1 playout=1 record per normal report. Reuses
+arm_stream_deadline/audio_backend_next_playout/native timer: min(next source,
+next absolute playout), plus existing delivery when that policy is selected.
+Does NOT enable the experimental arrival-phase/receive-budget follower, change
+r1/cache/consumer expiry, generate PCM on early sink wakes, or grow a queue.
+Historical version0 means undeclared legacy policy; inspect its pinned source
+and existing tracking flags, do not infer that every old build was source-only.
+A paired campaign rejects mixed/mistyped wake revisions before device access.
+Ordinary/BODY observers require the matching cold marker and retain old verdicts.
+
+Host regression reuses test_pcm_playout_wake.c at10/20ms with TEST_PCM_FIXED_WAKE:
+no tracking capability, real core/endpoint, actual selected timer drives events,
+modeled7471us Host wait, >one-period expiry, SDU wrap, DRAIN and resource checks;
+450s simulated fixed clocks per identity. This is not hardware time or drift
+support. Existing tracking/receive-budget +/-500ppm tests remain separate.
+Run test_host.py NEW --sanitize --temporary-build [--pool-1440]; no devices.
+Endpoint/duration fixtures now follow the actual normal Host-public pass before
+producer and post-submit flush; assertions and deadlines are not relaxed.
+
+stop_tail_evidence.stop_failure also returns at_stop_accept for validated first
+cursor decisions: signed acceptance minus fixed frame due and whether its
+one-period cursor deadline had ALREADY passed at STOP acceptance. Local axis
+facts do not establish which IRQ/task/control work caused the wait. The old
+STOP/expiry/zero/UNCONFIRMED verdicts remain; no deadline is moved to pass.

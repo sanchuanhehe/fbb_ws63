@@ -691,3 +691,78 @@ START后故障失效目前是实际core主机反例/修复，不能称已注入�
 ASan+UBSan、1213工具、四SDK通过；无新硬件，不解除secure320 restart/恢复限制。
 详细证据及失败/夹具边界见secure-pcm-entry.txt最新节。STOP仍保留通道，RELEASE才
 解除；原DRAIN/立即取消语义、历史尾帧FAIL及M0～M5/高格式低时延门槛均不变。
+
+
+## 2026-11-18 普通PCM播放唤醒接入：修正STOP前已逾期的归因
+
+承接3f9d89d8保留的轮5/T305失败，重新读取同一份原始UART的STOP_FAILURE，而非只看
+STOP_TAIL计数。独立复核确认first_decision_proved/evidence_complete=true、原STOP仍FAIL：
+
+| 本板TCXO事实 | us |
+|---|---:|
+| 前一次sink进入 |7608934|
+| 失败帧seq109的固定计划播放 |7611022|
+| STOP接受 |7623880|
+| 第一次core poll / 过期决定 |7623903 / 7624055|
+
+本地cursor的帧期限是原due+10000，不是STOP后的新期限。STOP接受比due晚12858us，
+已经越过一帧边界；第一次决定只在接受后175us。前次sink到决定15121us。该事实说明
+尾帧被计入DRAIN时已经逾期，不能把整段等待归给排空、误称无线丢包，或通过延长尾帧
+期限“修复”。stop_tail_evidence在旧分类之外增加at_stop_accept独立字段，保留原FAIL。
+它没有给出此前等待属于哪个任务/IRQ/控制步骤，也没有完整源端时间或E2E时延证据。
+
+实际源码的独立缺口：arm_stream_deadline只有PLAYOUT_TRACKING/RECEIVE_BUDGET实验
+才读取audio_backend_next_playout；本轮BODY固定播放轴也存在，却只用source绝对周期
+唤醒，源相位和播放相位不同就会增加可避免的等待。该缺口有直接C模型反例，不等同于
+证明它独自解释15121us墙钟。普通Host调度、不可抢占工作和RX/重组缺口继续独立排查。
+
+最小修复：普通PCM也复用已有next_playout查询，从source和现有绝对播放目标取min；
+原定时交付模式仍纳入已有receive目标。STOP仍走原arm_stop_deadline；无axis继续source，
+取消/FAULT/旧代次仍走原保护。仅增加早唤醒，早到的源任务不生成额外PCM；不移动播放轴、
+r1、2ms、缓存、100ms消费/STOP界、credit、PHY/时隙/标准SDU或安全策略。没有启用
+实验性漂移跟踪/接收预算，也没有新增队列/任务/PCM池。有限Host等待仍可能导致过期。
+
+新增pcm_playout_wake_version=1与冷PLAYOUT_WAKE version=1声明，用于绑定编译策略。
+0为历史无专用声明，不能据此推断所有旧固件都source-only（旧tracking模式已有min）。
+捕获器在I/O前核对两端同版本、准确复制构建字段；普通/BODY分析独立核查marker，
+拒绝缺失、重复、未知/错误类型、混合代次和静默降级。marker不是响应上界或时钟校准。
+
+验证：复用test_pcm_playout_wake，新增10/20ms固定轴模式，实际core/endpoint及其选中
+定时器驱动450s模拟，双身份、无漂移跟踪、序号回绕、丢失和DRAIN。先在旧源码上
+2/2红测复现source-only arm，再修复通过；建模7471us Host等待能消费，>一周期等待
+仍过期，绝不放宽原判据。原±500ppm tracking/receive-budget模型独立保留，不能说固定
+模式已支持漂移跟踪。传输/时钟/定时器仍是模型，不是450s或小时硬件运行。
+
+最初完整模型两项duration/hour按旧“先源、后public”驱动顺序断言source-only timer；
+按实际Host public→producer→flush顺序修正测试驱动，计数/期限断言不删不松。完整
+ASan+UBSan最终640池1128/1128、1440池1129/1129通过，工具1308/1308。LSan因ptrace
+限制关闭。保留旧红测、最初失败和/tmp配额导致的编译失败；按授权仅清理已结束的本任务
+临时对象，保留原源码/日志/JUnit、失败duration/hour二进制及cleanup receipt。
+
+SDK：新BODY node1/2和普通opaque PCM node1共3个SDK/原有链接检查通过，普通固定
+策略也要求实际arm_stream_deadline→audio_backend_next_playout→native timer边界。
+固件/C/头文件/配置与最终候选一致；SDK快照唯一差异是未编入固件的tests/test_pcm_duration.c
+在构建后补了上述Host驱动顺序，具体旧/新SHA写入review，不冒充全部432文件完全一致，
+不为无固件输入变化重复3次构建。最终模型432输入一致；提交后绑定所有生产输入。
+
+组件已分配SRAM输入115002B（可写114974B）不变；非SRAM BODY node1/2为239171/
+239301B，opaque node1为234242B，含TCM不是纯Flash。不是厂商/堆/EM/任务栈总预算。
+arm_stream_deadline32B、next_playout32B入口帧，原8KiB Host栈和7KiB工程门槛不变；
+不把静态帧或软件模型当作异常/安全/ROM/IRQ峰值界。本软件小里程碑尚无新HIL。
+
+证据根artifacts/ws63-audio：fixed-playout-wake-software-20261117-r1（red/、green-test.log、
+focused-test.log、original-failure-review.json、review.json及编译/cleanup证据）；
+host-fixed-playout-wake-640-20261118-r3、host-fixed-playout-wake-1440-20261118-r1；
+build-fixed-playout-wake-{body-node1,body-node2,opaque-node1}-20261117-r1；
+stack-fixed-playout-wake-node1-20261117-r1、node2-20261118-r1。准确argv/sign/ELF哈希
+见manifest，命令/依赖/非设备模型说明见tools README的ordinary wake段。
+
+下一安全边界对照既有f78源相位BODY与新固定轴wake候选，固定轮数/角色互换。继续分别
+统计正式交付、实际消费、补零、过期、STOP取消、TX退休/credit和UNKNOWN，不以没有
+一次STOP过期就宣布所有调度根因解决。冷hex记录完整性、NO_CREDIT真实现场、BODY
+保留通道再START、正式r1/同步预算、真实更新/AUTO、安全/恢复/SLE/高格式/长测仍未完成。
+原M0～M5和新版目标不降级，完整goal仍ACTIVE。
+
+软件证据索引fixed-playout-wake-validation-20261118-r1/index.json共4206项，复核通过；
+SHA256 `b38d555511b5c1c4983333f61deab4c3b4c7eef6a16441a1838a1c3f653fb7b0`。
+提交后release-binding.json记录生产输入逐blob核对及唯一未编译测试快照差异。

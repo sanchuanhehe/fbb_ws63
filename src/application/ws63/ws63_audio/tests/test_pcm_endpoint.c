@@ -288,6 +288,9 @@ static void full_lifecycle(unsigned node)
     init(node);
     for(unsigned i=0;i<300;i++) {
         clock_us=endpoint.origin+(uint64_t)i*10000;
+        /* Actual Host order: public worker before producer/timer selection,
+         * followed by the existing post-submit flush below. */
+        assert(audio_poll(&core)==AUDIO_OK);
         assert(audio_pcm_endpoint_poll()==0);assert(audio_poll(&core)==AUDIO_OK);inject(i,i,0);
     }
     assert(endpoint.submitted==300 && transmissions==300 && endpoint.sent==300);

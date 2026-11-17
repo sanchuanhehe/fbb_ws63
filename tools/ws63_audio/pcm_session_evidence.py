@@ -7,6 +7,18 @@ from service_config_evidence import vectors
 from service_channel_evidence import native_channel_rows,release_response_contract
 
 
+def playout_wake_observation(data,version=0):
+    """Declared local wake selection only; not a Host response/latency bound."""
+    from secure_pcm_evidence import _row
+    if type(version) is not int or version not in (0,1):raise ValueError('typed playout wake revision required')
+    marker=b'[AUDIOPCM] PLAYOUT_WAKE '
+    r=_row(data,'PLAYOUT_WAKE','version source playout irq','PCM')
+    passed=(not data.count(marker)) if version==0 else bool(r and set(r)=={'version','source','playout','irq'} and
+        r['version']==r['source']==r['playout']==1 and r['irq']==0)
+    return dict(configured_version=version,record=r,observation_pass=passed,
+        scope='local absolute source/playout wake selection; no drift/RF/timing guarantee',full_acceptance=False)
+
+
 def pcm_boot_epoch(raw):
     """One PCM boot preceding one control boot after the recorded reset offset.
 

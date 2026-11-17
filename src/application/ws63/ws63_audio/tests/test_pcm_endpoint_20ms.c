@@ -10,6 +10,7 @@ static void cycle(unsigned node)
     init(node);
     for(unsigned i=0;i<3000;i++) {
         clock_us=endpoint.origin+(uint64_t)i*20000;
+        assert(audio_poll(&core)==AUDIO_OK); /* Host pass before producer */
         assert(audio_pcm_endpoint_poll()==0 && audio_poll(&core)==AUDIO_OK);
         inject(i,65000+i,0);
         assert(!endpoint.bad && !endpoint.duplicates && !endpoint.fault);

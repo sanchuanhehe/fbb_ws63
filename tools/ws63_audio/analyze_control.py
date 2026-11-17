@@ -168,6 +168,8 @@ def analyze(out, *, result_path=None, write_result=True):
             timeout=timeout_observation(raw,expected['parent_timeout_ms'])
             checks['initial_parent_timeout_observed']=timeout['pass']
         if pcm_session:
+            from pcm_session_evidence import playout_wake_observation
+            checks['playout_wake_contract']=playout_wake_observation(pcm_raw,expected.get('pcm_playout_wake_version',0))['observation_pass']
             # Current explicit secure entry enforces REQUIRED; retain the
             # independent secure acceptance blocker below. A label alone is
             # never proof of authentication/MIC or valid PCM. Old candidates
