@@ -1216,3 +1216,16 @@ BODY模式。align4、容量/MIC/EM源拒绝、原地址恢复及安全退休/cr
 STOP/RELEASE空闲。无RF/E310改接或BODY激活，仍未闭合硅片头生成/剥离、线上标准
 身份与正式BODY责任；不存在P-2填头/skip2/改载荷绕过。本轮只推进实际基线链路，
 不替代原高格式低时延/AUTO及M0～M5验收。详secure-pcm-entry.txt/source-origin-evidence.txt。
+
+## 2026-11-17：接回真实调度字段的边界（source842084e4）
+
+原36B调度构造参数的捕获／租约读取及立即full geometry原语已实现；保留非geometry
+字段，只替换period及独立duration并读取原厂实际结果。18个实际C/原厂构造/API/ROM
+指令案例及四SDK通过；该原语不是未来生效事务，普通SDK中仍GC。它为“真实每片封装
+开销→业务预算→正常安装”补一个原厂入口，尚未完成整条业务执行链或AUTO。
+
+本次复核既有direct-SDU/window/pair共92例的9个执行C输入哈希完全一致，复用其软件
+分段、标准身份、重组及退休证据，不重跑、不计硬件通过。当前两板仍使用34568 opaque
+数据面，未改PCM起点、P-2、RX解析、载荷/长度、缓存、r1或credit。不能把新geometry
+CPU调用或QEMU解析标准SDU身份当作普通板端已经线上使用标准头。头生成/剥离责任、
+正式BODY模式及接入radio planner仍待关闭；继续软件判别，不依赖309 RF证据替代音频。

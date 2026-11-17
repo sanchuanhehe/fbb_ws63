@@ -2110,3 +2110,14 @@ credit采样跨拒收时尚未退休，另一槽/首段collector未完整记录�
 145+7分层索引与固件/原日志见source-origin-evidence.txt；无本轮新模型/构建/QEMU。
 标准BODY/SDU身份仍未在普通板端启用，校准时延/恢复/安全/SLE/发现/AUTO/高目标/长测
 等M0～M5仍未完成，goal ACTIVE。旧PARKED/失败证据保留为历史，非改判。
+
+2026-11-17 source842084e4：原始36B native scheduler参数已由现有IOB owner有界捕获，
+租约getter和独立立即geometry API已实现，保留原厂返回与非owner回退；调用后错误仍
+持有资源责任。HOST1061/1062、工具1241、四SDK、原厂构造/API/ROM指令18例通过。
+普通SDK仅capture入链，getter/full API仍GC，未启用normal full geometry/AUTO/BODY；
+真实生效事件与完整duration算法未验证，不能算硬件安装或标准PCM封装成功。复用92条
+逐字节相同输入的既有封装组合，不重复实验。SDK生产222输入一致、测试快照差异单列；
+capture固定SRAM+80B，无新PCM池/task/credit，峰值栈/IRQ/ROM边界仍未知。
+本轮无烧录/复位，设备仍34568 G305/T301 STOP/RELEASE空闲；E310仍接309。历史796
+回调消费及818退休仍只属于34568有限实验。新结果/失败/固件哈希与命令统一在
+geometry-native-software-20261117-r1，见native-update-install.md。M0～M5 goal ACTIVE。

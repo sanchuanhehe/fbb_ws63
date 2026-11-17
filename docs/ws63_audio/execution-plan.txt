@@ -5126,3 +5126,16 @@ credit现场一采样ticket在拒收后1.106ms才观察退休，retire→take458
 不要把第一段归咎于只记录第二段的SOURCE_CREDIT。继续正式封装/身份/周期交付及
 现有业务planner主线，同时保留供给/逐帧缺口，不增credit或缓存规避。高目标及M0～M5
 不变，见secure-pcm-entry.txt/source-origin-hardware-20261117-r1，goal ACTIVE。
+
+2026-11-17 source842084e4继续软件接入（E310 RX2仍接309，无设备操作）：
+复用原36B原厂调度参数，新增当前租约getter与private IMMEDIATE full geometry原语。
+原样保留优先级/raw flags，仅请求period和两个独立duration，并做fresh guard/readback；
+原厂调用后失败仍retained，禁止盲回滚/重试。现有phase-only真实更新保持原有限范围。
+最终1061/1062 HOST、1241工具、四SDK和18例原厂构造/API/ROM实际指令组合通过；
+92例原封装组合核对执行源一致后复用，没有重跑或计作RF。222生产源与SDK一致，测试
+快照差异单列。capture入候选增加80B固定SRAM；full API/getter普通SDK仍GC。
+下一边界继续同一预算贯穿封装/每片长度→service/business/radio→正常协商→真实事件
+屏障及安装读回，不把立即API挂上未来installer冒充完成。头生成者/线上标准SDU身份
+仍未闭合；软件可继续，不能借P-2/skip2/旁路ticket替代标准数据面。不改变当前缓存、
+r1、credit、时隙，不改旧FAIL。详native-update-install.md末节与geometry-native软件索引。
+原高格式/低时延、角色交换、正式消费、安全恢复/SLE/发现绑定/AUTO及M5保持未完成。

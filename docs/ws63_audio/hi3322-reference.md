@@ -1359,3 +1359,11 @@ rx-identity-link-review-20261117-r1；其它M0～M5不变，仍无设备/RF操�
 DATA319资源witness证明软件接口已纠正，非参考芯片或WS63硬件验收。详sync-frame-
 contract.md/layout-link-review-20261117-r1；正常协商/平台planner布局接入、实际头责任
 和其它M0～M5继续未完成，本轮未操作设备。
+
+2026-11-17 WS63实际采用边界（source842084e4）：
+将“独立周期/时长、完整参数、实际安装读回、失败回收”的参考原则落实为当前owner捕获
+原36B scheduler参数、租约getter及立即full geometry原语；字段由WS63原厂构造/API/ROM
+而非3322偏移推导。18例实际C+原厂指令通过，es_dur_compute/事件屏障仍为夹具；四SDK
+生产输入一致，但full API/getter普通SDK仍GC，未宣称未来切换/AUTO或无线通过。
+标准封装92例只复核执行输入未变并复用，不据此声明硅片头生成者或加密端到端通过。
+详native-update-install.md及geometry-native-software-20261117-r1；高目标及M0～M5未变。

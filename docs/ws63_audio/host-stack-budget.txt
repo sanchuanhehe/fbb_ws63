@@ -2283,3 +2283,17 @@ STATS两池used0/credit2、native free2与RX静止，不把局部快照扩大成
 fence。旧POOL tag缺失由单独STATS补充读取，原摘要/索引不改。source-origin-hardware-
 20261117-r1保留原始145项及补充7项，来源/固件见source-origin-evidence.txt；原M0～M5
 质量/时延/恢复/长测仍未通过，不把800帧以内短测当连续运行/内存无泄漏证明。
+
+2026-11-17 source842084e4 原36B native调度参数契约，纯软件：
+四SDK相对于34568源码候选音频组件已分配SRAM输入均+80B，来自两slot的template36B+
+seen及对齐各40B；无PCM池/任务/credit新增。按同一map分账，SRAM/W输入before→after：
+ secure320-node1/2 111667/111639 → 111747/111719 B；
+ timed1440-node1   172736/172708 → 172816/172788 B；
+ plain-restart    107406/107378 → 107486/107458 B。
+非SRAM输入各+134B，但该分类可能含TCM可写段，不叫纯ROM/代码或完整整机预算；动态
+峰值、厂商共享内存、Controller EM与任务栈另账。详geometry-native-link-review-r1。
+SDK .su与实际ELF：capture wrapper32B（旧原生入口16B）；尾部pop32后跳转原始start，
+不能将相继栈帧当同时驻留。getter48B、full geometry320B自身编译帧但普通SDK未链接。
+隔离QEMU实际geometry320/native comm-update16/sched-update32/ctor64/native start16B；
+ROM update自身16B及所有间接调用/IRQ/context/真实es_dur_compute仍不能算完整峰值。
+本轮没有硬件栈水位；34568有限3480..3684/8192不是这版上界。8KiB/7KiB工程余量不变。

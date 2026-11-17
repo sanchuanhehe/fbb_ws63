@@ -1772,3 +1772,108 @@ summary.json保留逐板/逐源/逐更新身份和时间，不仅汇总。归档
 同时独立追踪本轮G供给过期、UNKNOWN/补零/Host迟到；不改r1/cache/credit兜底。
 安全恢复producer fence、封装头生成/物理开销、单向服务、发现/绑定持久化、
 普通SLE完整回归/第三方、高目标和M5全部原门槛继续未完成，goal保持ACTIVE。
+
+## 2026-11-17：原始参数捕获与立即 geometry API（源码842084e4）
+
+这是正常0x25/0x26全几何生效事务的一个软件接入步骤。已有phase-only安装、读回和
+有限硬件结果保持原范围；本次没有重新把它们列为缺失，也没有启用全几何/AUTO。
+设备仍为source34568ba0 G305/T301正常STOP/RELEASE后空闲，E310 RX2仍接309。
+
+核对固定库发现，原IOB构造器不是仅传period/duration的六个word，而是完整36B参数。
+`evt_task_comm_task_start/update`属于`evt_task_fsm.c.obj`；full update通过
+`evt_sched_update_task`调用ROM检查及写入，立即改变主配置。它与已有future tuple的
+四word入口不同，不含一个可直接当作安全生效边界的未来事件安装保证。
+
+固定WS63版本的实际字段（不是标准线上格式，也不是跨芯片公开ABI）：
+
+| 参数偏移 | 原构造器来源／行为 | 本适配责任 |
+|---|---|---|
+| 0 | env+0 native task id | 原样保留及身份复核 |
+| 4 | prepared native参数+80 anchor | 原样保留；full更新不据此重置游标 |
+| 8 | env+100，125us ticks | 唯一请求修改的周期字段 |
+| 12／16 | env+108／+104乘125，us | 独立命名、独立请求与读回，不猜相等 |
+| 20／24 | 构造器清零的raw word／halfword | 保留实际捕获值并复核当前配置 |
+| 26 | prepared native参数+84 fine | 原样保留，不发明未来生效时刻 |
+| 28／29／30／31 | 0x83／角色相关flag／EE2／priority5 | 保留、版本核对；0x83不是同步头帧格式 |
+| 32..35 | 原构造器清零的raw flags | 原样保留，不从邻接RAM重建 |
+
+封装不借用PCM缓冲：原构造器的栈上36B参数 → 唯一已拥有IOB binding的固定36B副本
+及seen状态 → 当前Host租约只读getter → 栈上工作副本（只换8/12/16） → 原厂full API
+→ ROM主配置 → 独立实际读回。原音频DATA/头/MIC/TXPD契约没有变化。
+
+实际实现：`platform/ws63_native_iob_config.c`在原厂task_start入口有界捕获，恢复IRQ后
+以相同参数及原厂返回值转发；非本组件任务不建立新owner。重复／不合版本的捕获只让
+getter拒绝，不更改启动结果。getter要求当前租约、owner、generation/installation/
+sequence、存活及输出不重叠，失败不写输出。overlay只在normal LLCP+native_config启用
+该捕获；legacy诊断入口仍保持原函数。最终四SDK均检查实际constructor→ROM redirect
+→capture→原始start→ES insert及不递归边，不能只凭strong symbol存在下结论。
+
+`platform/ws63_native_scheduler.c::ws63_native_schedule_geometry`是PRIVATE IMMEDIATE
+原语：检查旧快照、pending、template/raw flags、时钟期限；在IRQ排斥下调用两次有界
+内部guard并重新读取。只替换period、duration8、duration12；原厂API返回后必须核对
+实际主几何、cursor、owner及输入未被改写。原厂会重置自己的优先级aging，不能用旧
+aging值当不可变字段。调用前拒绝没有原厂写入；一旦调用，retained=1，即使RESOURCE/
+DATA/STATE/TIMEOUT也不能盲目回滚、释放或重复安装。没有加public成功能力。
+当前125us时长对齐、非零/不超过period及2s deadline horizon属于适配器策略，不是对
+星闪标准或全部硬件模式的通用限制。guard必须由内部真实owner提供，不能执行应用逻辑。
+
+仍缺的是：正常协议接受事务 → 有效时刻的old EEQ/new START排斥与真实双方向预留 →
+full API → Controller/SED/nonce/Host/source/sink统一读回及旧资源退休。该原语不会凭空
+创建这个屏障；不能在ISR里直接调用它并把寄存器改变当作正常未来更新。原生duration
+重算、任务表遍历和IRQ/WCET仍有未知项。本次没有注册到normal installer/radio planner，
+普通SDK的full geometry函数及template getter仍被GC；仅原始参数捕获hook进入候选。
+
+验证及可复现证据：
+
+- HOST最终`geometry-native-models-20261117-r6`1061/1061、
+  `geometry-native-1440-models-20261117-r2`1062/1062，ASan+UBSan；424组件源相同。
+  覆盖fresh/pending/alias/context、输入及guard变化、原厂错误、后置读回、取消/超时
+  后保留责任；捕获getter的stale/输出不变、异常捕获、原始转发和非owner回退。
+- 工具1241项；`test_native_schedule_contract.py`对原始参数、执行路径、每个ROM写入、
+  重复/缺失写入及调用后资源责任做独立反例。不可仅以fixture status=1判通过。
+- `geometry-native-qemu-20261117-r9`固定18例（两种G/T×9种正常/故障）：实际scheduler C、
+  原厂构造器/start/update、evt_sched_update_task及ROM 0x139CEC/0x139DD4的原字节被执行。
+  保存构造参数、调用参数、9处ROM CFG store与前后72B配置。只做链接重定位，原厂执行
+  section字节未改；ROM地址及固定补丁目标保持。ilp32f严格ABI不关闭。
+- 此最小QEMU组合中，ES插入/列表、TCXO、IRQ/调用方屏障、priority查询/表及es_dur_compute
+  明确是夹具；其延迟/破坏也是注入，不是原厂真实耗时或算法。capture binding wrapper
+  由HOST和SDK实际调用边单独验证，不能说整个原生config/create在QEMU执行。没有调制器、
+  加密器、射频、真实未来事件或端到端PCM成功证明。
+- 四个`build-geometry-native-{secure320-node1,secure320-node2,timed1440-node1,
+  plain-restart-node1}-20261117-r1`构建及manifest校验通过。222生产输入与842084e4完全
+  一致；SDK中的`test_native_config.c`是测试继续完善前的快照，其差异单列，不能声称
+  全部424源逐字节一致。四SDK未烧录，不拿34568实板结果算本版通过。
+- 现有direct-SDU/window/pair三组共92条原厂TX/RX软件组合的9个实际执行C输入全部相同，
+  只做哈希复核并复用，未重复执行。它们仍不证明标准封装头的硅片生成者或板端BODY。
+
+中间失败原样保留：HOST入口命名shadow、pending夹具无效、测试变量同名；后加捕获
+测试未释放租约，后续用例被正确拒绝（修正测试释放，不放宽生产退休）。QEMU链接脚本、
+重复符号/错误soft-float incbin、固定helper被GC、沙箱Unix socket、断点继续/关闭句柄及
+捕获后故意改priority的独立校验错位分别保留；没有把这些重命名为硬件FAIL/通过。
+
+只读／纯软件复现（在工程根目录；不烧录、不复位）：
+
+```sh
+python3 tools/ws63_audio/test_host.py <新目录> --sanitize --temporary-build
+python3 tools/ws63_audio/test_host.py <另一新目录> --sanitize --pool-1440 --temporary-build
+PYTHONPATH=tools/ws63_audio python3 -m unittest discover -s tools/ws63_audio -p 'test_*.py'
+python3 tools/ws63_audio/native_schedule_contract.py <新QEMU目录> --qemu artifacts/ws63-sle-registers-research-20261028/qemu/build/qemu-system-riscv32 --probe-dir artifacts/ws63-sle-registers-research-20261028/qemu/worktree/scripts
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/geometry-native-software-20261117-r1/index.json
+```
+
+完整编译/链接/构建命令、库/ROM/固件SHA及初始3b089d13工作树身份在上述原始目录和
+`geometry-native-software-20261117-r1`索引／release-binding。原库PIN仍为017a773c…c7f，
+ROM PIN仍为22d92fbb…f39db；完整值保存在inputs.json。本提交只关闭“猜全量参数”接口
+缺口，不关闭正式封装、线上SDU身份、几何安全生效、AUTO或任何M0～M5硬件门槛。
+
+最终封存：`geometry-native-software-20261117-r1/index.json`共11520项逐项SHA核对通过，
+index SHA-256 `750da3bbb37653c1146bdda08242ce7aa7f0eb836901c8842d14a7d602e40e69`。
+源码提交完整身份`842084e4b0a64937e65a1c0fa31e2dabfe8b4f20`；以下是候选sign.bin的
+SHA-256（未烧录）。完整ELF/map/源码哈希在同目录release-binding及各build manifest。
+
+| SDK候选（20261117-r1） | ws63-audio-sign.bin SHA-256 |
+|---|---|
+| geometry-native-secure320-node1 | f682bef3e401813369f3137bc39045e511ca9ba8867eb75638b98ee5d65e9816 |
+| geometry-native-secure320-node2 | 5bdb1098a4851fe76dc13ba3dd8d1fdebbf9f978df8ad12dac703197c297dc8a |
+| geometry-native-timed1440-node1 | ec6cb9c35fbbc94e75789275b3c223177deea06fd424baaf592f68ca3f049e42 |
+| geometry-native-plain-restart-node1 | 7168e944972a0bab8a978ed83eafda19d478f892794c5a7ab1951e50598354e8 |
