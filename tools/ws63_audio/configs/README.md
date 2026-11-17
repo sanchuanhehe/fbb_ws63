@@ -137,3 +137,8 @@ are device-free. See tools README for per-zero inputs, outputs and limits.
 `native_tx_contract.ld` 是 `native_tx_contract.py` 的隔离 QEMU 链接配置，
 用于实际 C 发送适配与固定原厂构造器组合。它将测试 EM 放在 `0x49010000`，
 不是板端固件链接脚本，不能用于烧录。命令和依赖见上一级 `README.txt`。
+
+`native_schedule_contract.ld` 属于隔离的软件指令组合验证。原 ROM 检查／更新片段
+保留原地址和字节，以便执行其固定补丁调用；优先级、日志等函数是明确的夹具。
+C、原厂函数和测试 RAM 使用独立测试区，断言容量边界；不是板端链接布局，禁止
+烧录。使用方法、输入输出及局限见上一级 `README.txt` 的 native scheduler 条目。

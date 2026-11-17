@@ -172,6 +172,9 @@ audio_result ws63_native_iob_update_checkpoint(const ws63_iob_schedule_lease *,u
  * Readback only; after publication pending0 still does not prove application.
  * Does not extend the deadline or permit a second publication. */
 audio_result ws63_native_iob_schedule_refresh(const ws63_iob_schedule_lease *,ws63_native_schedule_view *);
+/* Read the exact original start argument only under the current owned lease.
+ * Capture is not a safe effective-event/full-update authorization. */
+audio_result ws63_native_iob_schedule_template_read(const ws63_iob_schedule_lease *,ws63_native_schedule_template *);
 /* Only a held lease may invoke the real future primitive. Mandatory caller
  * guard still checks full accepted transaction/map/parent/security/radio time.
  * request.deadline equals the original lease deadline; it cannot be extended.

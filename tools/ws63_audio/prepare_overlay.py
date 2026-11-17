@@ -182,6 +182,7 @@ def prepare_host(out):
 
 
 IOB_CONFIG_ALIASES = {
+    'evt_task_fsm.c.obj': ['evt_task_comm_task_start'],
     'evt_task_gle_iob.c.obj': [
         'evt_task_gle_iob_init_sed', 'evt_task_gle_iob_update_sed',
         'evt_task_gle_iob_init_link_param', 'evt_task_gle_iob_create_es_task', 'evt_task_gle_iob_start_cbk',
@@ -236,7 +237,9 @@ def prepare(out, standard_llcp=False, native_config=False, parent_crypto=False,r
     } if standard_llcp else {}
     aliases = {name:list(symbols) for name,symbols in llcp_aliases.items()}
     if native_config:
-        for name,symbols in IOB_CONFIG_ALIASES.items(): aliases.setdefault(name,[]).extend(symbols)
+        for name,symbols in IOB_CONFIG_ALIASES.items():
+            if name=='evt_task_fsm.c.obj' and not standard_llcp:continue
+            aliases.setdefault(name,[]).extend(symbols)
     event_aliases=[]
     if rx_event_observation:
         event_aliases=([] if native_config else ['evt_task_gle_iob_evt_cbk'])+['evt_task_gle_iob_rx_cbk','evt_task_gle_iob_isr_cbk']
@@ -304,7 +307,8 @@ def prepare(out, standard_llcp=False, native_config=False, parent_crypto=False,r
         'standard_llcp': standard_llcp, 'llcp_aliases': llcp_aliases,
         'initial_map_comparison':{'member':'lm_gle_acb_srv_map.c.obj','request_offset':0x112,
             'target':'ws63_initial_map_compare','scope':'opt-in first-parent preparation, native classification and constructor retained'} if standard_llcp else {},
-        'native_config': native_config, 'iob_config_aliases': IOB_CONFIG_ALIASES if native_config else {},
+        'native_config': native_config, 'iob_config_aliases': {name:symbols for name,symbols in IOB_CONFIG_ALIASES.items()
+            if name!='evt_task_fsm.c.obj' or standard_llcp} if native_config else {},
         'parent_crypto_iv_alias': parent_crypto,
         'rx_event_observation':rx_event_observation,'rx_event_aliases':event_aliases,
     }, indent=2)+'\n')

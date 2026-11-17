@@ -23,6 +23,31 @@ typedef struct {
 /* Internal, IRQ-excluded, bounded identity/security/lease/real-radio check.
  * No application code, allocation, wait, publication or reentry. */
 typedef audio_result (*ws63_native_schedule_guard)(void *);
+/* Exact36-byte argument supplied by the PINNED original IOB constructor to
+ * evt_task_comm_task_start. Keep all non-geometry fields, including priority
+ * profile and raw flags. It is not a public request or a future-time token. */
+typedef struct { _Alignas(4) uint8_t bytes[36]; } ws63_native_schedule_template;
+_Static_assert(sizeof(ws63_native_schedule_template)==36,"pinned native scheduler argument extent");
+typedef struct {
+    uint32_t period,duration8_us,duration12_us;
+    uint64_t deadline_us;
+} ws63_native_geometry_request;
+typedef audio_result (*ws63_native_geometry_guard)(void *,unsigned phase);
+/* PRIVATE IMMEDIATE full native update, NOT an effective-event installer.
+ * Caller must own the actual environment/lifetime and exclude old/new native
+ * events with a real scheduling/resource barrier. phase0/1 guards run under
+ * IRQ exclusion, no application callbacks, allocation, printing or waits.
+ * This helper does not create that barrier or authorize media/AUTO updates.
+ * Only period and two independently named microsecond duration fields change
+ * in the captured template; other fields are never reconstructed from guesses.
+ * Native may recompute durations and reset its priority-aging fields; OK needs
+ * exact geometry/identity readback, not just native return0. From the native
+ * call onward retained=1 even on failure; never blindly rollback/free/retry.
+ * Inputs must be immutable/nonoverlapping; retained initially0. No normal
+ * protocol, future event, radio-field, nonce or application success implied. */
+audio_result ws63_native_schedule_geometry(void *,const ws63_native_schedule_view *,
+    const ws63_native_schedule_template *,const ws63_native_geometry_request *,
+    ws63_native_geometry_guard,void *,uint8_t *retained);
 /* Read-only bounded local copy via the same actual task list/predicate as
  * native update. Native list traversal has no proven whole-system WCET bound.
  * IRQ/task safe only under the caller's live environment ownership. Failure

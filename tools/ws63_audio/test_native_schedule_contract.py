@@ -1,0 +1,69 @@
+"""Reject incomplete/mutated instruction-composition evidence; no devices."""
+import copy
+import json
+from pathlib import Path
+import unittest
+from native_schedule_contract import validate
+from prepare_overlay import IOB_CONFIG_ALIASES
+
+class ScheduleContractTest(unittest.TestCase):
+    @staticmethod
+    def row(kind=0,role=0):
+        raw=(0x2e0001).to_bytes(4,'little')+(1000).to_bytes(4,'little')+(160).to_bytes(4,'little')
+        raw+=(12750).to_bytes(4,'little')+(12500).to_bytes(4,'little')+bytes(6)+(20).to_bytes(2,'little')+bytes((0x83,role,2,5,0,0,0,0))
+        captured=bytearray(raw)
+        if kind==2:captured[31]=6
+        before=bytearray(72)
+        before[4:16]=(160).to_bytes(4,'little')+(12750).to_bytes(4,'little')+(12500).to_bytes(4,'little')
+        before[22]=role;before[23]=2;before[27]=2;before[30:33]=bytes((0x21,0x32,0x43));before[54]=98
+        entries=[dict(name=n,pc='0xa70000') for n in ('evt_task_gle_iob_create_es_task','evt_task_comm_task_start')]
+        entries[1]['argument']=raw.hex();after=bytearray(before);stores=[]
+        if kind not in (2,3):
+            entries += [dict(name=n,pc='0xa70100') for n in ('evt_task_comm_task_update','evt_sched_update_task')]
+            native=bytearray(raw);native[8:20]=(80).to_bytes(4,'little')+(6250).to_bytes(4,'little')+(6500).to_bytes(4,'little')
+            entries[2]['argument']=native.hex()
+            if kind!=4:
+                entries += [dict(name='es_check_param',pc='0x139cec'),dict(name='es_update_elt_by_param',pc='0x139dd4')]
+                after[4:16]=(80).to_bytes(4,'little')+(6251 if kind==6 else 6250).to_bytes(4,'little')+(6500).to_bytes(4,'little')
+                after[35]=0x43
+                stores=[dict(offset=o,width=w,value=v,pc=hex(0x139de0+i*2)) for i,(o,w,v) in enumerate(
+                    ((4,4,80),(8,4,6250),(12,4,6500),(16,4,0),(24,1,0),(25,1,0),(30,1,0x21),(31,1,0x32),(32,1,0x43)))]
+        return dict(kind=kind,role=role,status=1,line=0,retained=0 if kind in (2,3) else 1,inserted=1,
+            duration_calls=0 if kind in (2,3,4) else 1,guard_calls=0 if kind==2 else 1 if kind in (3,4) else 2,
+            entries=entries,before=before.hex(),after=after.hex(),captured_after=captured.hex(),rom_writes=stores)
+
+    def test_roles_and_declared_injections(self):
+        for kind in range(9):
+            for role in (0,1):self.assertTrue(validate(self.row(kind,role)),(kind,role))
+
+    def test_native_constructor_update_and_readback_are_independent(self):
+        for field in ('status','line','retained','inserted','duration_calls','guard_calls'):
+            row=self.row();row[field]+=1;self.assertFalse(validate(row),field)
+        for field in ('kind','role','status','retained'):
+            row=self.row();row[field]=bool(row[field]);self.assertFalse(validate(row),field)
+        for field in ('before','after','captured_after'):
+            row=self.row();row[field]='';self.assertFalse(validate(row),field)
+        row=self.row();row['after']=row['before'];self.assertFalse(validate(row))
+        for index in range(6):
+            row=self.row();del row['entries'][index];self.assertFalse(validate(row),index)
+        for index in (1,2):
+            for byte in range(36):
+                row=self.row();raw=bytearray.fromhex(row['entries'][index]['argument']);raw[byte]^=1
+                row['entries'][index]['argument']=raw.hex();self.assertFalse(validate(row),(index,byte))
+
+    def test_all_original_rom_writes_required_and_no_extras(self):
+        for i in range(9):
+            row=self.row();del row['rom_writes'][i];self.assertFalse(validate(row),i)
+            for key in ('offset','width','value'):
+                row=self.row();row['rom_writes'][i][key]+=1;self.assertFalse(validate(row),(i,key))
+            row=self.row();row['rom_writes'][i]['pc']='0xa60000';self.assertFalse(validate(row))
+        row=self.row();row['rom_writes'][1]=copy.deepcopy(row['rom_writes'][0]);self.assertFalse(validate(row))
+        for kind in (2,3,4):
+            row=self.row(kind);row['retained']^=1;self.assertFalse(validate(row))
+            row=self.row(kind);row['after']='01'+row['after'][2:];self.assertFalse(validate(row))
+
+    def test_overlay_capture_uses_original_fsm_member(self):
+        self.assertEqual(IOB_CONFIG_ALIASES['evt_task_fsm.c.obj'],['evt_task_comm_task_start'])
+        self.assertNotIn('evt_task_comm.c.obj',IOB_CONFIG_ALIASES)
+
+if __name__=='__main__':unittest.main()

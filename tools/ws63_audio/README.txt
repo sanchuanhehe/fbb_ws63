@@ -6675,3 +6675,24 @@ Initial source-query observation (version1)
     PYTHONPATH=tools/ws63_audio python3 -m unittest test_pcm_observation_evidence.SourceAlignmentObservationTests
   Keep source-origin-entry-race-20261117-r1 as the original failing same-witness
   comparison. The backend/clock in host endpoint tests are models, not IRQ/RF.
+
+Native scheduler argument / immediate-geometry software contract (2026-11-17)
+  python3 tools/ws63_audio/native_schedule_contract.py <new-artifact-name> \
+    --qemu artifacts/ws63-sle-registers-research-20261028/qemu/build/qemu-system-riscv32 \
+    --probe-dir artifacts/ws63-sle-registers-research-20261028/qemu/worktree/scripts
+Requires the existing strict-ROM local WS63 QEMU, pinned libbgtp.a and ROM,
+installed ilp32f compiler/runtime, and existing RSP/instruction observer files.
+Reuses native_tx_contract.py tool/runtime/ELF helpers; no second QEMU transport.
+Outputs frozen source/tools/commands, ELF/map/disassembly, raw36-byte arguments,
+ROM CFG stores and18 G/T/injected cases under ignored artifacts/ws63-audio/.
+It executes actual ws63_native_scheduler.c, original IOB constructor, task
+start/update and evt_sched_update_task, plus unchanged ROM check/update bytes.
+The audio binding's capture wrapper/getter is separately tested by HOST models
+and final SDK call-site audits; this minimal QEMU fixture does NOT execute that
+whole config wrapper. ES insertion/list, clock/IRQ/barrier, priorities and native
+es_dur_compute remain explicitly modeled. Check result.json scope and inputs.
+No USB/device access, flash, reset, RF, cipher, complete Controller scheduling,
+future-event safety or PCM acceptance. Full API is IMMEDIATE, not AUTO support.
+Run `PYTHONPATH=tools/ws63_audio python3 -m unittest test_native_schedule_contract`
+for independent evidence-detector negatives; use test_host.py for C ownership,
+stale/alias/context/failure handling. See docs/ws63_audio/native-update-install.md.

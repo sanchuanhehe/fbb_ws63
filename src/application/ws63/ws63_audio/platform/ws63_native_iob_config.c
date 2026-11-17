@@ -38,6 +38,9 @@ extern void native_evt_task_gle_iob_init_sed(void *env);
 extern void native_evt_task_gle_iob_init_link_param(void *env);
 extern void native_evt_task_gle_iob_update_sed(void *env);
 extern int native_evt_task_gle_iob_create_es_task(void *env, const void *parameters);
+#ifdef WS63_AUDIO_LLCP
+extern int native_evt_task_comm_task_start(void *,const void *);
+#endif
 extern int native_evt_task_gle_iob_destory(uint16_t id);
 extern void native_evt_task_gle_iob_env_deinit(void);
 extern int native_evt_task_gle_iob_start_cbk(void *,const void *);
@@ -73,6 +76,8 @@ typedef struct {
     long group_owner;
     audio_result group_fault;
     uint8_t group_pending;
+    ws63_native_schedule_template scheduler_template;
+    uint8_t scheduler_template_seen;
 } binding;
 static binding slots[2];
 static ws63_native_event_fence event_fences[2];
@@ -736,6 +741,27 @@ static int matches(binding *b)
         (s[31]&0x1fffu)==c->event_count && (s[45]>>8)==c->event_count;
 }
 
+#ifdef WS63_AUDIO_LLCP
+/* Capture exactly the original constructor's argument while its stack borrow
+ * is live. No reconstruction, scheduler writes, result changes or new owner.
+ * All unowned tasks retain the original entry unchanged. Duplicate/malformed
+ * captures only disable the later full-update API, never change native start. */
+int evt_task_comm_task_start(void *env,const void *parameters)
+{
+    unsigned key=osal_irq_lock();binding *b=owned(env);
+    if(b && b->scheduler_called) {
+        if(!b->scheduler_template_seen && parameters && !((uintptr_t)parameters&3u)) {
+            memcpy(b->scheduler_template.bytes,parameters,sizeof(b->scheduler_template.bytes));
+            b->scheduler_template_seen=1;
+            if(get32(b->scheduler_template.bytes)!=get32(b->env) ||
+               b->scheduler_template.bytes[28]!=0x83 || b->scheduler_template.bytes[30]!=2 ||
+               b->scheduler_template.bytes[31]!=5)b->scheduler_template_seen=2;
+        } else b->scheduler_template_seen=2;
+    }
+    osal_irq_restore(key);
+    return native_evt_task_comm_task_start(env,parameters);
+}
+#endif
 int evt_task_gle_iob_create_es_task(void *env, const void *parameters)
 {
     unsigned key=osal_irq_lock(); binding *b=owned(env);
@@ -1604,6 +1630,24 @@ audio_result ws63_native_iob_schedule_refresh(const ws63_iob_schedule_lease *tok
     if(r==AUDIO_OK)r=lease_live(b);
     if(r==AUDIO_OK)r=ws63_native_schedule_read(b->env,out);
     osal_irq_restore(k);return r;
+#else
+    return AUDIO_E_UNSUPPORTED;
+#endif
+}
+audio_result ws63_native_iob_schedule_template_read(const ws63_iob_schedule_lease *token,
+    ws63_native_schedule_template *out)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!token || !out || !token->generation || !token->installation || !token->sequence)return AUDIO_E_ARGUMENT;
+#ifdef WS63_AUDIO_LLCP
+    unsigned key=osal_irq_lock();audio_result result;binding *b=lease_find(token,&result);
+    if(result==AUDIO_OK && (!lease_output(b,out,sizeof(*out)) ||
+       lease_overlap(out,sizeof(*out),token,sizeof(*token))))result=AUDIO_E_ARGUMENT;
+    if(result==AUDIO_OK)result=lease_live(b);
+    if(result==AUDIO_OK && b->scheduler_template_seen!=1)result=AUDIO_E_DATA;
+    if(result==AUDIO_OK && get32(b->scheduler_template.bytes)!=get32(b->env))result=AUDIO_E_STALE;
+    if(result==AUDIO_OK)*out=b->scheduler_template;
+    osal_irq_restore(key);return result;
 #else
     return AUDIO_E_UNSUPPORTED;
 #endif

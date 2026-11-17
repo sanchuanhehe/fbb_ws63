@@ -439,14 +439,16 @@ def audit_config_link(disassembly,rx_event_observation=False,lease_gate=True,cha
         'before_scheduler_gate':('evt_task_gle_iob_create','evt_task_gle_iob_create_es_task'),
         'scheduler_behind_original':('native_evt_task_gle_iob_create_es_task','__wrap_evt_task_comm_task_start'),
         'scheduler_rom_redirect':('__wrap_evt_task_comm_task_start','evt_task_comm_task_start'),
-        'scheduler_inserts_task':('evt_task_comm_task_start','evt_sched_insert_task'),
+        'scheduler_inserts_task':('native_evt_task_comm_task_start' if lease_gate else 'evt_task_comm_task_start','evt_sched_insert_task'),
         'stop_retires_binding':('lm_gle_iob_event_sched_stop_act','evt_task_gle_iob_destory'),
         'reset_retires_binding':('L2_reset','evt_task_gle_iob_env_deinit'),
         'deinit_retires_binding':('L2_deinit','evt_task_gle_iob_env_deinit'),
         'destroy_retires_rx':('evt_task_gle_iob_destory','ws63_native_iob_retire'),
         'reset_retires_rx':('evt_task_gle_iob_env_deinit','ws63_native_iob_retire_all'),
     }
+    if lease_gate:pairs['scheduler_capture_keeps_original']=('evt_task_comm_task_start','native_evt_task_comm_task_start')
     checks={label:'<'+callee+'>' in body(caller) for label,(caller,callee) in pairs.items()}
+    if lease_gate:checks['scheduler_original_does_not_reenter_capture']='<evt_task_comm_task_start>' not in body('native_evt_task_comm_task_start')
     if rx_event_observation:
         checks['event_dispatch_observer_delegates']='<native_evt_task_gle_iob_isr_cbk>' in body('evt_task_gle_iob_isr_cbk')
     for name in ('init_sed','update_sed','init_link_param','create_es_task','destory','env_deinit','start_cbk','judge_flush','cancel_cbk','end_process'):

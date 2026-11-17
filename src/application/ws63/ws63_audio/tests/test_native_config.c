@@ -253,6 +253,12 @@ void native_evt_task_gle_iob_init_sed(void *ptr)
         assert(ws63_native_iob_start_configured(input,&requested,&out)==AUDIO_E_BUSY);
     }
 }
+int evt_task_comm_task_start(void *,const void *);
+static unsigned comm_start_calls;static void *comm_start_env;static const void *comm_start_parameters;
+int native_evt_task_comm_task_start(void *ptr,const void *parameters)
+{ ++comm_start_calls;comm_start_env=ptr;comm_start_parameters=parameters;return expected_native_status; } /* native start remains a fixture */
+int evt_task_comm_task_update(const void *parameters)
+{ (void)parameters;assert(0 && "full-update native execution not modeled in config fixture");return -1; }
 int native_evt_task_gle_iob_create_es_task(void *ptr,const void *parameters)
 {
     (void)parameters; uint8_t *e=ptr; scheduled++;
@@ -303,7 +309,17 @@ int native_evt_task_gle_iob_create_es_task(void *ptr,const void *parameters)
         }
         }
     }
+#ifdef WS63_AUDIO_LLCP
+    /* Original-argument capture is real C; constructor itself is modeled.
+     * Full native instruction composition is verified separately. */
+    ws63_native_schedule_template constructor_arg={0};
+    wr32(constructor_arg.bytes,rd32(e));wr32(constructor_arg.bytes+8,rd32(e+100));
+    wr32(constructor_arg.bytes+12,rd32(e+108)*125u);wr32(constructor_arg.bytes+16,rd32(e+104)*125u);
+    constructor_arg.bytes[28]=0x83;constructor_arg.bytes[30]=2;constructor_arg.bytes[31]=5;
+    return evt_task_comm_task_start(ptr,constructor_arg.bytes);
+#else
     return expected_native_status;
+#endif
 }
 int native_evt_task_gle_iob_destory(uint16_t id)
 {
@@ -318,7 +334,7 @@ static int start(uint16_t *id,void *parameters,unsigned role)
     assert(task_lock && !irq);starts++;memcpy(copied,parameters,80);
     if (failure==1) { return 6; }
     *id=next_id++; assert(*id<8);uint8_t *e=environments[*id];
-    memset(e,0,368);lm[*id]=active[*id]=1;
+    memset(e,0,368);lm[*id]=active[*id]=1;wr32(e,0x2e0000u|*id);
     wr16(e+40,*id);wr16(e+56,*id);e[42]=(uint8_t)role;e[49]=1;
     wr32(e+100,rd16(copied+9));wr32(e+104,75);wr32(e+108,75);
     wr16(e+74,20);wr16(e+76,40);e[351]=e[352]=e[353]=e[354]=1;
@@ -1381,10 +1397,34 @@ static void lease_setup(uint16_t *task,ws63_iob_schedule_lease *lease,ws63_nativ
     lease_guard_calls=lease_guard_action=0;lease_guard_token=NULL;
     assert(ws63_native_iob_schedule_reserve(*task,9,lease_installation(*task),1500000,lease,view)==AUDIO_OK);
     assert(lease->sequence==1 && view->event==2 && !view->pending);
+    ws63_native_schedule_template captured,canary;
+    memset(&canary,0x63,sizeof(canary));captured=canary;
+    assert(ws63_native_iob_schedule_template_read(lease,&captured)==AUDIO_OK &&
+        rd32(captured.bytes)==rd32(environments[*task]) && captured.bytes[28]==0x83 &&
+        captured.bytes[30]==2 && captured.bytes[31]==5);
+    ws63_iob_schedule_lease stale=*lease;++stale.sequence;
+    captured=canary;assert(ws63_native_iob_schedule_template_read(&stale,&captured)==AUDIO_E_STALE &&
+        !memcmp(&captured,&canary,sizeof(canary)));
+    assert(ws63_native_iob_schedule_template_read(lease,(ws63_native_schedule_template *)(void *)environments[*task])==AUDIO_E_ARGUMENT);
 }
 static void schedule_lease_model(void)
 {
     uint16_t task;ws63_iob_schedule_lease token;ws63_native_schedule_view view;
+    /* The capture is observational: duplicate/malformed input disables only
+     * the later getter. Original args/results survive; no new task owner. */
+    lease_setup(&task,&token,&view);
+    unsigned forwarded=comm_start_calls;
+    assert(evt_task_comm_task_start(environments[task],NULL)==expected_native_status &&
+        comm_start_calls==forwarded+1 && comm_start_env==environments[task] && !comm_start_parameters);
+    ws63_native_schedule_template captured_probe,canary_probe;
+    memset(&captured_probe,0x63,sizeof(captured_probe));canary_probe=captured_probe;
+    assert(ws63_native_iob_schedule_template_read(&token,&captured_probe)==AUDIO_E_DATA && !memcmp(&captured_probe,&canary_probe,sizeof(captured_probe)));
+    assert(ws63_native_iob_schedule_release(&token)==AUDIO_OK);stop(task);
+    _Alignas(4) uint8_t unowned[368]={0},raw[36]={0};
+    forwarded=comm_start_calls;expected_native_status=-7;
+    assert(evt_task_comm_task_start(unowned,raw)==-7 && comm_start_calls==forwarded+1 &&
+        comm_start_env==unowned && comm_start_parameters==raw);
+    expected_native_status=0;
     /* Legacy fixture supplies a handle-only task, not the real env argument.
      * Its incomplete EEQ proof must block actual future publication. */
     local_us=1000000;task=tracking_setup(1000,20,0);lease_raw(task);

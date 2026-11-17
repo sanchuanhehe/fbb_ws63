@@ -3,6 +3,7 @@
 #include <assert.h>
 #include <stdalign.h>
 #include <string.h>
+#include <stdio.h>
 
 /* Real publication helper, explicitly modeled native list/32-bit pointers,
  * clock and native future branch. Not Controller or hardware execution. */
@@ -66,6 +67,107 @@ static ws63_native_schedule_view setup(void)
 }
 static ws63_native_schedule_request request(void)
 { return (ws63_native_schedule_request){.period=160,.tick=1240,.event=103,.fine=21,.deadline_us=5000}; }
+static ws63_native_schedule_template full_input;
+static ws63_native_geometry_request full_request;
+static unsigned full_calls,full_damage,full_guard_phase,full_guard_damage;
+static uint64_t full_delay;
+int evt_task_comm_task_update(const void *input)
+{
+    const uint8_t *p=input;assert(irq && !((uintptr_t)p&3u));++full_calls;
+    for(unsigned i=0;i<36;i++)if(i<8 || i>=20)assert(p[i]==full_input.bytes[i]);
+    assert(r32(p+8)==full_request.period && r32(p+12)==full_request.duration8_us &&
+        r32(p+16)==full_request.duration12_us);
+    w32(config+4,r32(p+8));w32(config+8,r32(p+12));
+    if(full_damage!=1)w32(config+12,r32(p+16));
+    w32(config+16,r32(p+20));config[24]=p[33];config[25]=p[34];
+    config[32]=config[35]=0xab; /* native resets its own priority aging */
+    if(full_damage==2)w16(node+26,21);
+    if(full_damage==3)config[70]=1;
+    if(full_damage==4)w32(node+8,4);
+    now+=full_delay;
+    return native_error;
+}
+static audio_result full_guard(void *user,unsigned phase)
+{
+    assert(user==env && irq && phase<=1);++guard_calls;
+    if(phase!=full_guard_phase)return AUDIO_OK;
+    if(full_guard_damage==1)w16(node+24,101);
+    if(full_guard_damage==2)++full_request.duration8_us;
+    if(full_guard_damage==3)++full_input.bytes[35];
+    if(full_guard_damage==4)now=full_request.deadline_us;
+    if(full_guard_damage==5)absent=1;
+    return guard_error?AUDIO_E_STATE:AUDIO_OK;
+}
+static ws63_native_schedule_view full_setup(void)
+{
+    ws63_native_schedule_view view=setup();
+    memset(&full_input,0x63,sizeof(full_input));
+    w32(full_input.bytes,view.task_id);w32(full_input.bytes+8,view.period);
+    w32(full_input.bytes+12,view.duration8_us);w32(full_input.bytes+16,view.duration12_us);
+    w32(full_input.bytes+20,0x12345678u);w16(full_input.bytes+24,0x1234);
+    full_input.bytes[28]=0x83;full_input.bytes[29]=1;full_input.bytes[30]=2;full_input.bytes[31]=5;
+    full_input.bytes[32]=0;full_input.bytes[33]=3;full_input.bytes[34]=0;
+    w32(config+16,r32(full_input.bytes+20));w16(config+20,r16(full_input.bytes+24));
+    config[22]=1;config[23]=2;config[24]=3;
+    full_request=(ws63_native_geometry_request){160,6375,6250,5000};
+    full_calls=full_damage=full_guard_phase=full_guard_damage=0;full_delay=0;
+    return view;
+}
+static audio_result full_update(const ws63_native_schedule_view *v,uint8_t *retained)
+{ return ws63_native_schedule_geometry(env,v,&full_input,&full_request,full_guard,env,retained); }
+static void immediate_geometry_contract(void)
+{
+    ws63_native_schedule_view view=full_setup(),after;uint8_t retained=0;
+    assert(full_update(&view,&retained)==AUDIO_OK && retained && full_calls==1 && guard_calls==2);
+    assert(ws63_native_schedule_read(env,&after)==AUDIO_OK && after.period==160 &&
+        after.duration8_us==6375 && after.duration12_us==6250 && after.tick==view.tick &&
+        after.event==view.event && after.fine==view.fine && !after.pending &&
+        config[32]==0xab && config[35]==0xab && r32(full_input.bytes+8)==80);
+    assert(full_update(&after,&retained)==AUDIO_E_STATE && full_calls==1);
+    for(unsigned bad=0;bad<13;bad++) {
+        view=full_setup();retained=0;audio_result error=AUDIO_E_ARGUMENT;
+        if(bad==0)full_request.period=0;
+        if(bad==1)full_request.duration8_us=0;
+        if(bad==2)full_request.duration12_us=6251;
+        if(bad==3)full_request.duration8_us=20125;
+        if(bad==4)full_request.deadline_us=now,error=AUDIO_E_TIMEOUT;
+        if(bad==5)full_request.deadline_us=now+2000001u;
+        if(bad==6)full_input.bytes[31]=6,error=AUDIO_E_STALE;
+        if(bad==7)++view.event,error=AUDIO_E_STALE;
+        if(bad==8) {
+            config[70]=1;w16(config+56,103);w32(config+60,160);w32(config+64,1240);w16(config+68,20);
+            error=AUDIO_E_STALE;
+        }
+        if(bad==9)absent=1,error=AUDIO_E_STATE;
+        if(bad==10)in_irq=1,error=AUDIO_E_CONTEXT;
+        if(bad==11)clock_back=1,error=AUDIO_E_DATA;
+        if(bad==12)now=0,error=AUDIO_E_DATA;
+        uint8_t saved[72];memcpy(saved,config,sizeof(saved));
+        audio_result result=full_update(&view,&retained);
+        if(result!=error)fprintf(stderr,"geometry invalid case%u: got%d expected%d\n",bad,result,error);
+        assert(result==error && !retained && !full_calls &&
+            !memcmp(saved,config,sizeof(saved)));
+    }
+    for(unsigned phase=0;phase<=1;phase++)for(unsigned bad=1;bad<=5;bad++) {
+        view=full_setup();retained=0;full_guard_phase=phase;full_guard_damage=bad;
+        audio_result result=full_update(&view,&retained);
+        assert(result!=AUDIO_OK && retained==phase && full_calls==phase);
+    }
+    view=full_setup();retained=0;guard_error=1;
+    assert(full_update(&view,&retained)==AUDIO_E_STATE && !retained && !full_calls);
+    for(unsigned bad=0;bad<=5;bad++) {
+        view=full_setup();retained=0;full_damage=bad;
+        if(!bad)native_error=1;
+        if(bad==5)full_delay=4000;
+        assert(full_update(&view,&retained)==(bad==0?AUDIO_E_RESOURCE:bad==4?AUDIO_E_UNSUPPORTED:bad==5?AUDIO_E_TIMEOUT:AUDIO_E_DATA) &&
+            retained && full_calls==1); /* no rollback after possible mutation */
+    }
+    view=full_setup();retained=0;
+    assert(ws63_native_schedule_geometry(env,&view,&full_input,&full_request,full_guard,env,full_input.bytes)==AUDIO_E_ARGUMENT);
+    assert(ws63_native_schedule_geometry(env,&view,(const ws63_native_schedule_template *)(void *)config,
+        &full_request,full_guard,env,&retained)==AUDIO_E_ARGUMENT && !retained && !full_calls);
+    assert(ws63_native_schedule_geometry(env,&view,&full_input,&full_request,NULL,env,&retained)==AUDIO_E_ARGUMENT);
+}
 static audio_result publish(ws63_native_schedule_view *v,ws63_native_schedule_request *r,uint8_t *held)
 { return ws63_native_schedule_future(env,v,r,guard,env,held); }
 static void success_and_early_consumption(void)
@@ -174,6 +276,7 @@ static void observed_original_predicates(void)
 }
 #endif
 int main(void) {
+    immediate_geometry_contract();
 #ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
     observed_original_predicates();
 #endif

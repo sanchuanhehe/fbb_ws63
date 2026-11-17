@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""Actual scheduler C + pinned native constructor/API/ROM software composition.
+
+No board, USB, RF, flashing or reset. Uses the existing local QEMU/RSP observer;
+fixtures explicitly stop at ES insertion/list/priority/duration/clock/IRQ policy.
+This does NOT authorize a live/effective-event/AUTO geometry update.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from native_tx_contract import ROOT, TOOL, LIB, PIN, RUNTIME, sha, symbol_table, registers
+from provenance import repository_state
+
+ROM=ROOT/'artifacts/ws63-rom/20261027-222151/ws63_23121301_rom_0x00100000_0x4c000.bin'
+ROM_PIN='22d92fbba1a7a7333a6fc4a8e1f38b791c06ec3b495e5dc8734bfb44575f39db'
+MEMBERS={'evt_task_gle_iob.c.obj':('evt_task_gle_iob_create_es_task',),
+         'evt_task_fsm.c.obj':('evt_task_comm_task_start','evt_task_comm_task_update'),
+         'evt_sched_ram.c.obj':('evt_sched_update_task',)}
+SECTIONS={'rom_check':(0x139cec,16),'rom_update':(0x139dd4,80)}
+FIXTURES=['ES insertion and task list','priority lookup/table','es_dur_compute (including injected failure/delay)',
+          'TCXO, IRQ and caller event/resource guard','prepared native timing carrier, NOT full LM/create path']
+
+def validate(row):
+    """Independent bytes/coverage/outcome check; C success alone is insufficient."""
+    try:return _validate(row)
+    except (KeyError,TypeError,ValueError,IndexError,OverflowError):return False
+
+
+def _validate(row):
+    for key in ('kind','role','status','line','retained','inserted','duration_calls','guard_calls'):
+        if type(row[key]) is not int:return False
+    kind=row['kind'];role=row['role']
+    if kind not in range(9) or role not in (0,1) or row['status']!=1 or row['line'] or row['inserted']!=1:return False
+    expected=(0x2e0001).to_bytes(4,'little')+(1000).to_bytes(4,'little')+(160).to_bytes(4,'little')
+    expected+=(12750).to_bytes(4,'little')+(12500).to_bytes(4,'little')+bytes(6)+(20).to_bytes(2,'little')
+    expected+=bytes((0x83,role,2,5,0,0,0,0))
+    captured=bytearray(expected)
+    if kind==2:captured[31]=6  # declared captured-input corruption, not original ctor output
+    entries=row['entries'];names=[x['name'] for x in entries]
+    base=['evt_task_gle_iob_create_es_task','evt_task_comm_task_start']
+    if names[:2]!=base or bytes.fromhex(entries[1]['argument'])!=expected or bytes.fromhex(row['captured_after'])!=captured:return False
+    before=bytes.fromhex(row['before']);after=bytes.fromhex(row['after'])
+    if len(before)!=72 or len(after)!=72:return False
+    if kind in (2,3):
+        return names==base and row['retained']==0 and not row['rom_writes'] and before==after and row['duration_calls']==0 and row['guard_calls']==(0 if kind==2 else 1)
+    base+=['evt_task_comm_task_update','evt_sched_update_task']
+    if kind!=4:base+=['es_check_param','es_update_elt_by_param']
+    if names!=base or row['retained']!=1:return False
+    native=bytes.fromhex(entries[2]['argument']);want=bytearray(expected)
+    want[8:20]=(80).to_bytes(4,'little')+(6250).to_bytes(4,'little')+(6500).to_bytes(4,'little')
+    if native!=want:return False
+    if kind==4:return before==after and not row['rom_writes'] and row['duration_calls']==0 and row['guard_calls']==1
+    wanted=bytearray(before)
+    wanted[4:16]=(80).to_bytes(4,'little')+(6251 if kind==6 else 6250).to_bytes(4,'little')+(6500).to_bytes(4,'little')
+    wanted[32]=wanted[35]=0x43
+    if after!=wanted or row['duration_calls']!=1 or row['guard_calls']!=2:return False
+    stores=row['rom_writes'];expected_stores={4:(4,80),8:(4,6250),12:(4,6500),16:(4,0),24:(1,0),25:(1,0),30:(1,0x21),31:(1,0x32),32:(1,0x43)}
+    if len(stores)!=len(expected_stores) or {x['offset'] for x in stores}!=set(expected_stores):return False
+    return all(type(x['offset']) is int and type(x['width']) is int and type(x['value']) is int and
+        expected_stores.get(x['offset'])==(x['width'],x['value']) and 0x139dd4<=int(x['pc'],16)<0x139e24 for x in stores)
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('name')
+    p.add_argument('--qemu',type=Path,required=True);p.add_argument('--probe-dir',type=Path,required=True)
+    a=p.parse_args();qemu=a.qemu.resolve()
+    if Path(a.name).name!=a.name or a.name in ('.','..'):p.error('new artifact directory name required')
+    if sha(LIB)!=PIN or sha(ROM)!=ROM_PIN:p.error('pinned Controller/ROM identity changed')
+    if not qemu.is_file() or b'WS63 strict ROM: illegal instruction' not in qemu.read_bytes():p.error('explicit strict-ROM QEMU required')
+    deps=['ws63_sle_vendor_probe.py','ws63_iob_txpd_probe.py','ws63_iob_overlay.py']
+    if not all((a.probe_dir/n).is_file() for n in deps):p.error('existing local probe support required')
+    out=ROOT/'artifacts/ws63-audio'/a.name;out.mkdir(exist_ok=False,parents=True)
+    shutil.copytree(ROOT/'src/application/ws63/ws63_audio',out/'source')
+    for f in ('native_schedule_contract.py','native_tx_contract.py','provenance.py'):shutil.copy2(Path(__file__).with_name(f),out/f)
+    shutil.copy2(ROOT/'tools/ws63_audio/configs/native_schedule_contract.ld',out/'link.ld')
+    support=out/'probe-support';support.mkdir()
+    for n in deps:shutil.copy2(a.probe_dir/n,support/n)
+    sys.path.insert(0,str(support));from ws63_sle_vendor_probe import RSP
+    from ws63_iob_txpd_probe import memory_access
+    commands=[]
+    def run(cmd):
+        commands.append(list(map(str,cmd)));(out/'commands.json').write_text(json.dumps(commands,indent=2)+'\n')
+        r=subprocess.run(cmd,text=True,capture_output=True)
+        with (out/'build.log').open('a') as f:f.write(r.stdout+r.stderr)
+        if r.returncode:raise RuntimeError('build failed: '+r.stderr[-1000:])
+        return r.stdout
+    objects=[];originals={}
+    for i,(member,names) in enumerate(MEMBERS.items()):
+        data=subprocess.check_output([TOOL/'riscv32-linux-musl-ar','p',LIB,member]);obj=out/f'vendor{i}.o';obj.write_bytes(data);objects.append(obj)
+        originals[member]={'sha256':hashlib.sha256(data).hexdigest(),'sections':{}}
+        if member=='evt_sched_ram.c.obj':run([TOOL/'riscv32-linux-musl-objcopy','--weaken-symbol=evt_sched_delete_task',obj])
+        for n in names:
+            dest=out/(n+'.bin');run([TOOL/'riscv32-linux-musl-objcopy','-O','binary','-j','.text.'+n,obj,dest])
+            if not dest.stat().st_size:raise ValueError('missing original section '+n)
+            original=out/'original.o';original.write_bytes(data);check=out/(n+'-original.bin')
+            run([TOOL/'riscv32-linux-musl-objcopy','-O','binary','-j','.text.'+n,original,check])
+            if check.read_bytes()!=dest.read_bytes():raise ValueError('changed native instructions '+n)
+            originals[member]['sections'][n]=sha(dest)
+    rom=ROM.read_bytes()
+    for n,(addr,length) in SECTIONS.items():
+        binary=out/(n+'.bin');binary.write_bytes(rom[addr-0x100000:addr-0x100000+length])
+        asm=out/(n+'.S');asm.write_text('.section .'+n+',"ax",@progbits\n.incbin "'+str(binary)+'"\n')
+        obj=out/(n+'.o');run([TOOL/'riscv32-linux-musl-gcc','-march=rv32imafc','-mabi=ilp32f','-c',asm,'-o',obj]);objects.append(obj)
+    flags=['-march=rv32imafc','-mabi=ilp32f','-msmall-data-limit=0','-Os','-g','-fno-common','-ffunction-sections','-fdata-sections',
+        '-ffreestanding','-fno-builtin','-fno-pic','-fno-pie','-DWS63_AUDIO_NATIVE_TEST=1']
+    source=out/'source';flags+=['-I'+str(source/d) for d in ('include','core','platform','tests/native_stubs')]
+    for src in ('platform/ws63_native_scheduler.c','tests/test_native_schedule_contract_rv32.c'):
+        obj=out/(Path(src).stem+'.o');run([TOOL/'riscv32-linux-musl-gcc',*flags,'-c',source/src,'-o',obj]);objects.append(obj)
+    runtime=out/'runtime.a';shutil.copy2(RUNTIME,runtime)
+    elf=out/'contract.elf';run([TOOL/'riscv32-linux-musl-gcc',*flags,'-nostdlib','-static','-no-pie',
+        '-Wl,--gc-sections,--no-relax,-T,'+str(out/'link.ld')+',-Map,'+str(out/'contract.map'),*objects,runtime,'-o',elf])
+    symbols=symbol_table(elf)
+    for n in ('es_check_param','es_update_elt_by_param','es_get_es_type','es_get_priority','log_event_print2'):
+        expected={'es_check_param':0x139cec,'es_update_elt_by_param':0x139dd4,'es_get_es_type':0x14cb70,'es_get_priority':0x14cb78,'log_event_print2':0x14ce18}[n]
+        if symbols[n]!=expected:raise ValueError('fixed original ROM/patch address '+n)
+    for names in MEMBERS.values():
+        for n in names:
+            if not 0xa70000<=symbols[n]<0xa78000:raise ValueError('vendor bank '+n)
+    (out/'linked.asm').write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-D',elf]))
+    (out/'inputs.json').write_text(json.dumps(dict(repository=repository_state(),qemu=dict(path=str(qemu),sha256=sha(qemu)),
+        controller=dict(path=str(LIB),sha256=PIN),rom=dict(path=str(ROM),sha256=ROM_PIN),runtime=dict(path=str(RUNTIME),sha256=sha(runtime)),
+        original_archive_members=originals,fixtures=FIXTURES,probe_dependencies={n:sha(support/n) for n in deps},
+        source={str(f.relative_to(source)):sha(f) for f in source.rglob('*') if f.is_file()}),indent=2)+'\n')
+    rows=[];names=[n for group in MEMBERS.values() for n in group]+['es_check_param','es_update_elt_by_param']
+    roots={symbols[n]:n for n in names};roots[symbols['ws63_schedule_done']]='done'
+    for kind,role in [(k,r) for k in range(9) for r in (0,1)]:
+        row=dict(kind=kind,role=role,entries=[],rom_writes=[])
+        with tempfile.TemporaryDirectory(prefix='ws63-schedule-rv32-',dir='/tmp') as tmp:
+            sock=Path(tmp)/'gdb';cmd=[str(qemu),'-M','ws63','-S','-display','none','-monitor','none','-serial','null','-kernel',str(elf),
+                '-device','ws63-sle-research','-gdb',f'unix:{sock},server=on,wait=off','-icount','shift=2']
+            row['command']=cmd
+            with (out/f'case-{kind}-{role}.stderr').open('w') as log:
+                proc=subprocess.Popen(cmd,stdout=log,stderr=log,env=dict(os.environ,WS63_SLE_STRICT_ROM='1'));g=None
+                try:
+                    g=RSP(sock)
+                    for n,(addr,length) in SECTIONS.items():
+                        if g.read(addr,length).to_bytes(length,'little')!=(out/(n+'.bin')).read_bytes():raise ValueError('loaded original ROM bytes differ')
+                    raw=bytearray.fromhex(g.request('g'))
+                    for reg,value in {1:0xa7ff00,2:0xa7f000,3:0,10:kind,11:role,32:symbols['ws63_schedule_run']}.items():raw[reg*4:reg*4+4]=value.to_bytes(4,'little')
+                    if g.request('G'+raw.hex())!='OK':raise ValueError('register setup')
+                    for pc in roots:
+                        if g.request(f'Z0,{pc:x},2')!='OK':raise ValueError('breakpoint')
+                    for _ in range(20):
+                        g.request('c');regs=registers(g);pc=regs[32]
+                        if roots.get(pc)=='done':break
+                        if pc not in roots:raise ValueError('unexpected stop '+hex(pc))
+                        n=roots[pc];entry=dict(name=n,pc=hex(pc));row['entries'].append(entry)
+                        if g.request(f'z0,{pc:x},2')!='OK':raise ValueError('breakpoint removal')
+                        if n in ('evt_task_comm_task_start','evt_task_comm_task_update'):
+                            addr=regs[11] if n.endswith('start') else regs[10];entry['argument']=g.read(addr,36).to_bytes(36,'little').hex()
+                        if n=='es_update_elt_by_param':
+                            through=regs[1];cfg_addr=g.read(regs[10]+8)
+                            for _ in range(300):
+                                regs=registers(g);pc=regs[32]
+                                if pc==through:break
+                                access=memory_access(g.read(pc),regs)
+                                if access and access[0]=='W' and cfg_addr<=access[2]<cfg_addr+72:
+                                    _,width,addr,reg=access;row['rom_writes'].append(dict(pc=hex(pc),offset=addr-cfg_addr,width=width,value=regs[reg]&((1<<(width*8))-1)))
+                                g.request('s')
+                            else:raise ValueError('original ROM instruction budget')
+                    else:raise ValueError('fixture stop budget')
+                    for field in ('status','line','retained','guard_calls','inserted','duration_calls'):row[field]=g.read(symbols['ws63_schedule_'+field])
+                    for field,size in (('captured',36),('before',72),('after',72)):
+                        row['captured_after' if field=='captured' else field]=g.read(symbols['ws63_schedule_'+field],size).to_bytes(size,'little').hex()
+                    row['independent_pass']=validate(row);rows.append(row)
+                    (out/f'case-{kind}-{role}.json').write_text(json.dumps(row,indent=2)+'\n');print(kind,role,row['status'],row['line'],row['independent_pass'],flush=True)
+                finally:
+                    (out/f'case-{kind}-{role}-trace.json').write_text(json.dumps(row,indent=2)+'\n')
+                    if g:g.sock.close()
+                    proc.terminate()
+                    try:proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:proc.kill();proc.wait()
+    result=dict(passed=all(r['independent_pass'] for r in rows),cases=len(rows),hardware_validation=False,
+        live_update_safe=False,actual_event_barrier_proven=False,auto_enabled=False,fixtures=FIXTURES,
+        scope='actual C/original constructor/API/ROM instructions only; no modem, RF, duration algorithm, future event or PCM acceptance',rows=rows)
+    (out/'result.json').write_text(json.dumps(result,indent=2)+'\n');return 0 if result['passed'] else 1
+
+if __name__=='__main__':raise SystemExit(main())

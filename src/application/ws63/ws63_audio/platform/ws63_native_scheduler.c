@@ -2,14 +2,13 @@
 #include "audio_radio_time.h"
 #include "soc_osal.h"
 #include "tcxo.h"
-#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
 #include <string.h>
-#endif
 
 extern uint8_t g_es_env[];
 extern int es_elt_cmp_task_id(const void *,const void *);
 extern void *list_locate(void *,int (*)(const void *,const void *),const void *);
 extern int evt_sched_update_acl_param_with_instant(const uint32_t *);
+extern int evt_task_comm_task_update(const void *);
 #ifdef WS63_AUDIO_NATIVE_TEST
 /* Host address translation models32-bit native pointers, not target layout. */
 extern void *ws63_test_scheduler_pointer(uint32_t);
@@ -73,6 +72,88 @@ audio_result ws63_native_schedule_read(void *environment,ws63_native_schedule_vi
        overlaps(out,sizeof(*out),(const void *)v.configuration,72)))r=AUDIO_E_ARGUMENT;
     if(r==AUDIO_OK)*out=v;
     osal_irq_restore(k);return r;
+}
+static void put32(uint8_t *p,uint32_t value)
+{ for(unsigned i=0;i<4;i++)p[i]=(uint8_t)(value>>(i*8u)); }
+static int template_matches(const ws63_native_schedule_view *v,const ws63_native_schedule_template *t)
+{
+    const uint8_t *c=(const uint8_t *)v->configuration,*p=t->bytes;
+    /* Original ctor: type0x83, EE2, priority table index5. The full native
+     * API rewrites raw16/flags24/25 as well; don't restore stale captured flags.
+     * Runtime priority aging is NOT compared with constructor-time priority. */
+    return u32(p)==v->task_id && p[28]==0x83 && p[30]==2 && p[31]==5 &&
+        u32(p+20)==u32(c+16) && u16(p+24)==u16(c+20) &&
+        p[29]==c[22] && p[30]==c[23] && p[32]==c[29] && p[33]==c[24] && p[34]==c[25];
+}
+static int geometry_same(const ws63_native_geometry_request *a,const ws63_native_geometry_request *b)
+{ return a->period==b->period && a->duration8_us==b->duration8_us &&
+    a->duration12_us==b->duration12_us && a->deadline_us==b->deadline_us; }
+audio_result ws63_native_schedule_geometry(void *environment,const ws63_native_schedule_view *expected,
+    const ws63_native_schedule_template *captured,const ws63_native_geometry_request *request,
+    ws63_native_geometry_guard guard,void *user,uint8_t *retained)
+{
+    if(!environment || !expected || !captured || !request || !guard || !retained)return AUDIO_E_ARGUMENT;
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    /* Owned adapter policy, not standard or universal hardware limits. */
+    if(!request->period || request->period>AUDIO_RADIO_PROJECTION_MAX_TICKS || !request->deadline_us ||
+       !request->duration8_us || !request->duration12_us || request->duration8_us%125u || request->duration12_us%125u ||
+       request->duration8_us>(uint64_t)request->period*125u || request->duration12_us>(uint64_t)request->period*125u)
+        return AUDIO_E_ARGUMENT;
+    const void *inputs[]={expected,captured,request,retained};
+    const size_t sizes[]={sizeof(*expected),sizeof(*captured),sizeof(*request),1};
+    for(unsigned i=0;i<4;i++) {
+        if(overlaps(inputs[i],sizes[i],environment,368))return AUDIO_E_ARGUMENT;
+        for(unsigned j=0;j<i;j++)if(overlaps(inputs[i],sizes[i],inputs[j],sizes[j]))return AUDIO_E_ARGUMENT;
+    }
+    unsigned key=osal_irq_lock();ws63_native_schedule_view before,after;
+    audio_result result=read_locked(environment,&before);
+    if(result==AUDIO_OK)for(unsigned i=0;i<4;i++)if(
+        overlaps(inputs[i],sizes[i],(const void *)before.node,32) ||
+        overlaps(inputs[i],sizes[i],(const void *)before.configuration,72))result=AUDIO_E_ARGUMENT;
+    if(result==AUDIO_OK && *retained)result=AUDIO_E_STATE;
+    if(result==AUDIO_OK && !same(&before,expected))result=AUDIO_E_STALE;
+    if(result==AUDIO_OK && before.pending)result=AUDIO_E_BUSY;
+    if(result==AUDIO_OK && !template_matches(&before,captured))result=AUDIO_E_STALE;
+    uint64_t entered=0,checked=0;
+    if(result==AUDIO_OK) {
+        entered=uapi_tcxo_get_us();
+        if(!entered)result=AUDIO_E_DATA;
+        else if(entered>=request->deadline_us)result=AUDIO_E_TIMEOUT;
+        else if(request->deadline_us-entered>2000000u)result=AUDIO_E_ARGUMENT;
+    }
+    if(result!=AUDIO_OK){osal_irq_restore(key);return result;}
+    ws63_native_schedule_template parameters=*captured;
+    ws63_native_geometry_request frozen=*request;
+    result=guard(user,0);
+    if(result==AUDIO_OK)result=read_locked(environment,&after);
+    if(result==AUDIO_OK && (!same(&before,&after) || !same(&after,expected) ||
+       memcmp(captured,&parameters,sizeof(parameters)) || !geometry_same(request,&frozen) ||
+       !template_matches(&after,captured)))result=AUDIO_E_STALE;
+    if(result==AUDIO_OK) {
+        checked=uapi_tcxo_get_us();
+        if(!checked || checked<entered)result=AUDIO_E_DATA;
+        else if(checked>=frozen.deadline_us)result=AUDIO_E_TIMEOUT;
+    }
+    if(result==AUDIO_OK) {
+        uint32_t original_geometry[]={u32(parameters.bytes+8),u32(parameters.bytes+12),u32(parameters.bytes+16)};
+        put32(parameters.bytes+8,frozen.period);put32(parameters.bytes+12,frozen.duration8_us);
+        put32(parameters.bytes+16,frozen.duration12_us);
+        *retained=1; /* original API can mutate before any failing return */
+        result=evt_task_comm_task_update(parameters.bytes)?AUDIO_E_RESOURCE:AUDIO_OK;
+        if(result==AUDIO_OK)result=guard(user,1);
+        if(result==AUDIO_OK)result=read_locked(environment,&after);
+        ws63_native_schedule_view wanted=before;
+        wanted.period=frozen.period;wanted.duration8_us=frozen.duration8_us;wanted.duration12_us=frozen.duration12_us;
+        for(unsigned i=0;i<3;i++)put32(parameters.bytes+8u+4u*i,original_geometry[i]);
+        if(result==AUDIO_OK && (!same(&after,&wanted) || !template_matches(&after,captured) ||
+           memcmp(captured,&parameters,sizeof(parameters)) || !geometry_same(request,&frozen)))result=AUDIO_E_DATA;
+        if(result==AUDIO_OK) {
+            uint64_t finished=uapi_tcxo_get_us();
+            if(!finished || finished<checked)result=AUDIO_E_DATA;
+            else if(finished>=frozen.deadline_us)result=AUDIO_E_TIMEOUT;
+        }
+    }
+    osal_irq_restore(key);return result;
 }
 #ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
 static ws63_schedule_cursor cursor(const ws63_native_schedule_view *v)
