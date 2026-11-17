@@ -5158,3 +5158,19 @@ old-EEQ/new-START正常生效事务，不能把立即API当作未来安装；不
 相同，严格PT_LOAD仍FALSE（头部指针差异），无硬件操作或新水位。下一full正常安装
 必须同时关住accepted target、旧EEQ与共享副本/父map/security/coex/预留，不能直接在
 pending消费/START塞立即API。标准BODY/SDU身份与原高目标/M0～M5仍ACTIVE。
+
+2026-11-17 sourcee07c104f：平台显式周期布局预算已接入原实际C正式数据组合。
+复用core唯一extent/shape，把value-only布局、DATA/body/PDU/MIC/PHY、服务及TX/RX租约
+贯穿同一候选记录；短业务不按完整PDU上限填充，旧opaque早退明确保存NATIVE/STORAGE。
+新四HOST组合从planner几何到原sender、标准身份拆头重组、正式receive/consume及退休；
+普通固件仍显式opaque，native多片/proofs/安全/资源/时间/正常安装门禁未放开。
+1067/1068 ASan+UBSan、1256工具、四SDK/每个26选定链接检查，424源一致。旧头依赖
+变化使历史组合不能直接升级，已用原工具补跑92例/96原厂PD/60退休/24低层RX；不是
+新的板端PCM/RF或QEMU上的planner执行。+408B固定元数据，无新PCM池/task/credit。
+E310仍接309，本轮无设备操作；原FAIL/UNKNOWN/UNCONFIRMED保留，goal ACTIVE。
+代码/固件/原日志/失败与重现：frame-planner-software-20261117-r1/index.json，6593项，
+SHA256 bcc552e6e243e19398cf909d28105a33c82b90241a6f62ae770167991f858621。
+下一边界仍是WS63实际唯一封装/剥头与RX标准身份来源、正常BODY/BN2/协议协商安装；
+在未证明前不得写P−2/skip2或以CPU body往返启用双重封装。软件链可继续推进正常事务、
+完整资源/事件更新和预算一致性，RF未接音频不伪造空口证据。既定4MHz/48k24bit双声道
+双向加密、低时延/AUTO与未修订M0～M5保持未完成，不用320B回归取代高目标。

@@ -1345,3 +1345,11 @@ map/旧事件/共享调度配置的安全更新、自动初选/运行切换、�
 完整调度器；新planner→正式core/sink执行只属于前述HOST四组合，不混入这24次低层
 回调。最终汇总为`frame-planner-review-20261117-r2/result.json`，原r1先前HOST/SDK
 评审与两次旧输入复用拒绝保留。补跑没有启用板端BODY或提供头生成者/RF新证明。
+
+源提交`e07c104fe4fc58926f3a58337b46b74cc8922b2d`；统一索引
+`artifacts/ws63-audio/frame-planner-software-20261117-r1/index.json`，6593项验证通过，
+SHA-256 `bcc552e6e243e19398cf909d28105a33c82b90241a6f62ae770167991f858621`。
+同目录release-binding记录四SDK ELF/sign SHA及全部组件源。两次旧输入复用拒绝的
+准确路径为`frame-planner-reuse-20261117-r1`和`frame-planner-reuse-20261117-r2`；
+最终新输入回归按review-r2记录，不归一化strict差异，也不修改旧结果。该索引中的
+docs副本是源提交时的快照；本段及后续计划由单独文档提交绑定，不覆盖该冻结副本。

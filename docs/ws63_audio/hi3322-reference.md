@@ -1379,3 +1379,15 @@ ROM查询证明调度副本共享配置，而非套用参考芯片偏移或假�
 原语增加env7及三副本链检查；22例通过，旧不完整guard负对照FAIL保留。native字段
 检查不替代共同target、map/安全/coex/Controller预留；normal full geometry/AUTO仍未
 接通。HOST1061/1062、1253工具、四SDK与18/120回归均按各自范围记录，无硬件/RF结果。
+
+2026-11-17 sourcee07c104f接续“完整数据契约服务预算/交付”的实现参考：没有复制Hi3322/
+Hi3372的H枚举、私有地址单位或偏移，而是将本机标准C唯一周期extent接入WS63平台
+业务planner，用同一DATA几何进入现有TX/identified重组/正式core及绝对sink组合。
+参考机制→本机选择→位置→验证：分层长度/封装职责→显式布局value和每候选extent→
+ws63_radio_planner + audio_iob_business + 原codec/service/lease→新增4正式HOST
+回调消费组合、1067/1068主机/1256工具/四SDK；独立工具重算退休后固定记录。它没有
+证明本机silicon填头/剥头责任，普通模式仍opaque、native/proof/AUTO门禁保留。
+实际C+原厂PD旧组合因两个private头依赖变化，严格拒绝直接升级历史结果，原工具新
+输入92例/96PD/60本地退休/24低层RX补跑通过；不是Hi3322实板或本机RF/加密验收。
+原始失败/依赖差异/源码和固件SHA均在frame-planner-software-20261117-r1统一索引；
+原高格式/低时延/AUTO和M0～M5继续ACTIVE，无设备操作，不变更P−2/skip2/PCM期望。

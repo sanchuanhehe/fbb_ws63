@@ -2310,3 +2310,19 @@ QEMU180次ROM及360次原厂consumer不是板端实时或栈界证明；既有81
 无入口压栈。这不是全调用链/IRQ/context/实际list长度WCET的完整预算。无新增生产池/
 任务/credit/static，无新板端水位；fixture ES backing132B不是产品分配。严格镜像仍
 不等（header指针），不能据bin相同或旧水位声称新源路径执行/峰值通过。门槛不变。
+
+2026-11-17 e07c104f 平台周期布局候选（只软件/SDK，无新硬件水位）
+四SDK已分配组件SRAM输入段+408B，RW同增；新记录/工作区元数据，不是PCM池/队列/
+任务/credit。radio review input+8B、row+32B、record+72B；planner=输入8+工作区32+
+5份record360=400B，channel另一份input+8=408B，与map差值一致。
+secure320 SRAM112155/RW112127、timed1440 173224/173196、plain107894/107866B；
+不含动态峰值、任务栈、Controller EM和厂商其他分配。non-SRAM各+943/+943/+999/+941B，
+可能含TCM可写区，不当纯ROM或代码占用。SDK1/2、timed、plain完整前后见
+frame-planner-review-20261117-r2/result.json；源码/固件SHA在统一release-binding。
+选定ELF实际入口帧review_business400、planner_review208、candidate352、business320、
+retired radio_review128B不变。新独立margin112B，frame_report64B，extent_get64B（旧
+代码已有）；编译器.su一致。分支是否同时驻留按真实调用边分析，不机械把顺序阶段
+相加；仍有厂商分发、IRQ、ROM、异常、printk/调度开销未知，无完整峰值/WCET保证。
+1067/1068 HOST与SDK通过不能冒充新路径板端水位，原8KiB/7KiB工程余量门槛保留。
+统一索引frame-planner-software-20261117-r1/index.json SHA256
+bcc552e6e243e19398cf909d28105a33c82b90241a6f62ae770167991f858621。

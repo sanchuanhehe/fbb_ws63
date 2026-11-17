@@ -2138,3 +2138,19 @@ SDK helper仍GC，flash/sign/package及allocated sections相同但严格PT_LOAD 
 新路径未板端执行，无新回调、烧录/复位或RF。共享引用门禁不等于完整target/map/nonce/
 资源/PHY生效事务，normal full geometry、正式标准封装/SDU、AUTO及M0～M5未完成。
 详native-update-install.md及geometry-reference-software-20261117-r1，goal ACTIVE。
+
+2026-11-17 e07c104f：修复平台planner遗漏显式周期布局的接入。新value-only输入和每
+候选extent由原core长度模型统一推导，原service/airtime/资源预算及实际C TX/RX/core/
+sink组合共用DATA几何；旧opaque不支持分片时的拒绝原因现在保留。新增4正式HOST
+receive/consume组合（角色×0/4MIC夹具），不改变普通板端模式或返回执行授权。
+1067/1068 ASan+UBSan、1256工具、四SDK及每个26选定链接检查；424组件源全部匹配。
+既有原厂PD工具因旧头依赖变化补跑92例/96PD/60本地SDU退休/24低层RX，allocator/
+clock/MIC查询/transport/retirement等仍夹具，非实际cipher/modem或RF验证。
+SRAM输入+408B观测元数据，无新PCM池/队列/task/credit；新margin112B/report64B分账，
+不能用入口帧不变推断完整Host峰值。普通BODY helper/identified入口仍GC、AUTO未安装。
+本轮无烧录/复位/改接/板端应用回调；最后板端记录仍34568 G305/T301正常STOP/RELEASE，
+不是本轮物理回读。E310接309不作为音频证据。silicon头责任/正常标准数据面及高目标/
+时延/逐帧缺口/恢复/安全/SLE/发现历史/长期等M0～M5保持ACTIVE，历史FAIL不改。
+统一证据frame-planner-software-20261117-r1/index.json：6593项，
+bcc552e6e243e19398cf909d28105a33c82b90241a6f62ae770167991f858621。
+详sync-frame-contract.md末节，源码commit和四SDK ELF/sign SHA在release-binding.json。
