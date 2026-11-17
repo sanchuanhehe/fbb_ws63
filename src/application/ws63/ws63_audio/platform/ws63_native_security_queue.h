@@ -6,11 +6,14 @@ typedef struct {
     uint32_t submitted,executed,cancelled,rejected,pending,high,failures,stale;
     long producer_tid,consumer_tid;
     uint32_t pair_captured,pair_checked,pair_cancelled,pair_release_entries,pair_release_returns,pair_release_pending;
+    uint32_t handle_captured,handle_checked,handle_cancelled,secret_cleared;
 } ws63_native_security_queue_stats;
 /* Tracks the ten audited external SM command/fallback consumers. No key or
- * payload inspection beyond pairing-start address/context identity; no heap
- * allocations. Pairing-start snapshots its native record/parent and observed
- * release epoch, checked again before dispatch. Does NOT cover all SMP sources,
+ * payload inspection beyond pairing-start address and three handle-command
+ * identities; canceled START/REPLY copies clear their audited 16B key region
+ * before native cleanup, without reading/logging it. No heap
+ * allocations. Pairing-start and the three handle commands snapshot their native
+ * record/parent/handle and observed release epoch, checked before dispatch. Does NOT cover all SMP sources,
  * armed timers,
  * ordinary timer expiry or establish generation-safe reuse. Quiescence also
  * includes the audited internal HCI event envelopes, sharing these20 tickets;
@@ -19,7 +22,7 @@ int ws63_native_security_queue_post(void *,ws63_security_event,ws63_security_eve
 audio_result ws63_native_security_queue_quiescent(void);
 void ws63_native_security_queue_get_stats(ws63_native_security_queue_stats *);
 /* Called by the existing SM release wrapper BEFORE the native release. Only
- * invalidates queued pairing-start snapshots; not a parent-generation or
+ * invalidates the selected queued SM context snapshots; not a parent-generation or
  * whole HCI/crypto producer fence. Never resets epochs to enable reuse. */
 typedef struct { uint32_t epoch;uint16_t handle;long owner_tid; } ws63_security_pair_release;
 audio_result ws63_native_security_link_release_begin(void *parent,ws63_security_pair_release *);

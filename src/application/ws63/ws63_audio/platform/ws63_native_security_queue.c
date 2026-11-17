@@ -8,6 +8,7 @@
 extern void *g_gle_fsminst;
 extern void gle_fsm_free_arg(void *,uint32_t,void *);
 extern void *gle_dm_secu_link_find_by_rmt_addr(const uint8_t *);
+extern void *gle_dm_secu_link_find_by_handle(uint16_t);
 #define EVENT(name) extern void name(void *,uint32_t,void *)
 EVENT(gle_sm_pairing_start_core);
 EVENT(gle_sm_pairing_remove_core);
@@ -62,30 +63,53 @@ static void *pair_parent(const void *record)
 static void pair_fault(void) { if(stats.failures!=UINT32_MAX)++stats.failures; }
 static int pair_bump(uint32_t *value)
 { if(*value==UINT32_MAX){pair_fault();return 0;}++*value;return 1; }
+/* QUERY has NULL/no connection payload. Timer fallback has a separate owner.
+ * Do not infer a handle from either. These three native creators instead
+ * allocate 22/20/2B and place the handle in their first two bytes. */
+static unsigned security_context_kind(ws63_security_event run)
+{
+    if(run==gle_sm_pairing_start_core)return 1;
+    return run==gle_sm_cmd_enable_encryption || run==gle_sm_cmd_encrypt_param_req_reply ||
+        run==gle_sm_cmd_encrypt_param_req_negative_reply?2u:0u;
+}
+static __attribute__((noinline)) void security_secret_clear(ws63_security_event run,void *argument)
+{
+    if(!argument || (run!=gle_sm_cmd_enable_encryption && run!=gle_sm_cmd_encrypt_param_req_reply))return;
+    /* Only the known native-owned parameter copy, never the SM key cache.
+     * Volatile stores preserve the erase before the original cleanup/free.
+     * No key value is read, copied or printed. The 2B handle stays intact. */
+    volatile uint8_t *p=(volatile uint8_t *)argument+2;
+    for(unsigned n=16;n;n--)*p++=0;
+    unsigned k=osal_irq_lock();(void)pair_bump(&stats.secret_cleared);osal_irq_restore(k);
+}
 /* Called under IRQ exclusion. The native lookup is a nonallocating list walk;
  * snapshot only after the original enqueue ABI has been validated. */
 static __attribute__((noinline)) int security_pair_capture(ticket *t)
 {
-    if(t->run!=gle_sm_pairing_start_core)return 1;
+    unsigned kind=security_context_kind(t->run);if(!kind)return 1;
     if(!t->argument){pair_fault();return 0;}
-    t->pair_record=gle_dm_secu_link_find_by_rmt_addr((const uint8_t *)t->argument+1);
+    uint16_t handle=kind==2?(uint16_t)(((const uint8_t *)t->argument)[0]|((uint16_t)((const uint8_t *)t->argument)[1]<<8)):UINT16_MAX;
+    if(kind==2 && handle>=PAIR_HANDLES){pair_fault();return 0;}
+    t->pair_record=kind==1?gle_dm_secu_link_find_by_rmt_addr((const uint8_t *)t->argument+1):gle_dm_secu_link_find_by_handle(handle);
     t->pair_parent=t->pair_record?pair_parent(t->pair_record):NULL;
-    t->pair_handle=UINT16_MAX;
-    if(t->pair_parent) {
-        t->pair_handle=pair_handle(t->pair_parent);
+    t->pair_handle=kind==2?handle:t->pair_parent?pair_handle(t->pair_parent):UINT16_MAX;
+    if(kind==2 || t->pair_parent) {
         if(t->pair_handle>=PAIR_HANDLES || pair_epochs[t->pair_handle]==UINT32_MAX){pair_fault();return 0;}
         t->pair_epoch=pair_epochs[t->pair_handle];
     }
-    return pair_bump(&stats.pair_captured);
+    return pair_bump(kind==1?&stats.pair_captured:&stats.handle_captured);
 }
 static __attribute__((noinline)) int security_pair_current(const ticket *t)
 {
-    if(!pair_bump(&stats.pair_checked) || stats.failures)return 0;
-    void *record=gle_dm_secu_link_find_by_rmt_addr((const uint8_t *)t->argument+1);
+    unsigned kind=security_context_kind(t->run);
+    if(!kind || !pair_bump(kind==1?&stats.pair_checked:&stats.handle_checked) || stats.failures)return 0;
+    if(kind==2 && (uint16_t)(((const uint8_t *)t->argument)[0]|((uint16_t)((const uint8_t *)t->argument)[1]<<8))!=t->pair_handle)return 0;
+    void *record=kind==1?gle_dm_secu_link_find_by_rmt_addr((const uint8_t *)t->argument+1):
+        gle_dm_secu_link_find_by_handle((uint16_t)(((const uint8_t *)t->argument)[0]|((uint16_t)((const uint8_t *)t->argument)[1]<<8)));
     if(record!=t->pair_record)return 0;
     void *parent=record?pair_parent(record):NULL;
     if(parent!=t->pair_parent)return 0;
-    if(!parent)return 1; /* preserve the native missing-link failure path */
+    if(!parent)return kind==1; /* only pairing-start has a native missing-link error path */
     return t->pair_handle<PAIR_HANDLES && !(t->pair_epoch&1u) && !pair_releasing[t->pair_handle] && pair_handle(parent)==t->pair_handle &&
         pair_epochs[t->pair_handle]!=UINT32_MAX && pair_epochs[t->pair_handle]==t->pair_epoch;
 }
@@ -177,19 +201,24 @@ static void security_finish(void *instance,uint32_t event,void *arg,int cancel,u
     }
     if(!cancel && !st->consumer_tid)st->consumer_tid=osal_get_current_tid();
     t->executing=1;
-    int stale_pair=!cancel && kind==1 && t->run==gle_sm_pairing_start_core && !security_pair_current(t);
+    unsigned context_kind=kind==1?security_context_kind(t->run):0;
+    int stale_pair=!cancel && context_kind && !security_pair_current(t);
     if(stale_pair) {
-        cancel=1;(void)pair_bump(&stats.pair_cancelled);
+        cancel=1;(void)pair_bump(context_kind==1?&stats.pair_cancelled:&stats.handle_cancelled);
     }
     /* Native cancellation passes NULL: queue shutdown event204, dispatcher
      * unavailable event221, or the original event after instance removal. */
     ws63_security_event fn=cancel?t->cleanup:t->run;void *payload=t->argument;
     osal_irq_restore(k);
     /* Preserve native run/cancel and event ordering. Only native handler owns
-     * freeing/transferring payload; this adapter never reads keys or peers.
+     * freeing/transferring payload; only audited identity fields are inspected.
+     * Cancellation erases the known parameter key copy before native cleanup.
      * A handler can preempt its producer or synchronously post another command. */
     if(kind==2 && cancel)hci_event_dispose(event,payload);
-    else fn(stale_pair?NULL:instance,event,payload);
+    else {
+        if(cancel)security_secret_clear(t->run,payload);
+        fn(stale_pair?NULL:instance,event,payload);
+    }
     k=osal_irq_lock();t->executing=0;t->life|=FINISHED;
     if(cancel)++st->cancelled;else ++st->executed;
     security_release(t);osal_irq_restore(k);
@@ -222,10 +251,18 @@ int ws63_native_security_queue_post(void *i,ws63_security_event run,ws63_securit
         osal_irq_restore(k);
         /* Only the audited cancellation ABI permits disposal. Invalid/IRQ
          * requests remain quarantined by sticky failure; no guessed free. */
-        if(valid)cleanup(NULL,221,arg);
+        if(valid) {security_secret_clear(run,arg);cleanup(NULL,221,arg);}
         return 1;
     }
-    if(valid)valid=security_pair_capture(t);
+    if(valid && !security_pair_capture(t)) {
+        /* The native enqueue ABI/owner is known and nothing was published.
+         * Dispose this owned request instead of leaking a rejected key copy;
+         * the sticky fault remains and cannot certify a new session. */
+        ++stats.rejected;t->executing=1;osal_irq_restore(k);
+        security_secret_clear(run,arg);cleanup(NULL,221,arg);
+        k=osal_irq_lock();t->executing=0;t->life|=FINISHED;t->sending=0;
+        security_release(t);osal_irq_restore(k);return 1;
+    }
     if(!valid) { t->sending=0;osal_irq_restore(k);return 1; }
     long tid=osal_get_current_tid();
     if(!stats.producer_tid)stats.producer_tid=tid;

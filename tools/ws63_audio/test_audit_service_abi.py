@@ -150,7 +150,7 @@ class HostMpCustodyLink(unittest.TestCase):
             with self.assertRaises(ValueError):host_mp_linked(bad,nm)
 
 
-def pair_link_fixture():
+def pair_link_fixture(version=1):
     targets={
         'ws63_native_security_queue_post':['security_pair_capture'],
         'security_finish':['security_pair_current'],
@@ -160,12 +160,21 @@ def pair_link_fixture():
         'ws63_native_security_link_release_begin':[],'ws63_native_security_link_release_end':[],
         'gle_sm_link_release':[],'gle_dm_secu_link_find_by_rmt_addr':[],
         'gle_disconnect_create_cfm':['__wrap_gle_sm_link_release']}
+    if version==2:
+        targets['ws63_native_security_queue_post']+=['security_secret_clear']
+        targets['security_finish']+=['security_secret_clear']
+        for name in ('security_pair_capture','security_pair_current'):targets[name]+=['gle_dm_secu_link_find_by_handle']
+        targets['gle_dm_secu_link_find_by_handle']=[];targets['security_secret_clear']=[]
     addresses={name:0x400000+i*0x100 for i,name in enumerate(targets)};asm=[];nm=[]
     for name,calls in targets.items():
         pc=addresses[name];asm.append(f'{pc:08x} <{name}>:')
         for i,callee in enumerate(calls):asm.append(f' {pc+4*i:x}: 000000ef jal ra,{addresses[callee]:x} <{callee}>')
-        asm.append(f' {pc+4*len(calls):x}: 00000013 ret')
-        nm.append(f'{pc:08x} {(len(calls)+1)*4:08x} T {name}')
+        if name=='security_secret_clear':
+            asm.append(f' {pc:x}: 00050023 sb zero,0(a0)')
+            asm.append(f' {pc+4:x}: 00000013 ret');size=8
+        else:
+            asm.append(f' {pc+4*len(calls):x}: 00000013 ret');size=(len(calls)+1)*4
+        nm.append(f'{pc:08x} {size:08x} T {name}')
     nm+=['00700000 000003c0 b tickets','00701000 00000080 b pair_epochs','00701100 00000020 b pair_releasing']
     return '\n'.join(asm)+'\n','\n'.join(nm)+'\n'
 
@@ -200,6 +209,23 @@ class PairContextLink(unittest.TestCase):
             '400304: 00000013 ret\n 400308: 000000ef jal ra,400800 <gle_dm_secu_link_find_by_rmt_addr>')
         with self.assertRaises(ValueError):pair_context_linked(bad,nm)
         with self.assertRaises(ValueError):pair_context_linked(asm,nm+'00410000 00000004 t security_pair_capture.constprop.0\n')
+
+
+class HandleContextLink(unittest.TestCase):
+    def test_version2_adds_handle_lookup_and_erase_edges(self):
+        from audit_service_abi import pair_context_linked,SM_CONTEXT_CHECKS
+        q=pair_context_linked(*pair_link_fixture(2),version=2)
+        self.assertEqual(set(q['checks']),set(SM_CONTEXT_CHECKS));self.assertTrue(all(q['checks'].values()))
+        self.assertFalse(q['hardware_execution']);self.assertFalse(q['full_acceptance'])
+
+    def test_missing_handle_lookup_erase_edge_store_or_unknown_version_rejected(self):
+        from audit_service_abi import pair_context_linked
+        asm,nm=pair_link_fixture(2)
+        for old,new in (('<gle_dm_secu_link_find_by_handle>','<unrelated>'),('<security_secret_clear>','<unrelated>'),('sb zero,0(a0)','lw a0,0(a0)')):
+            with self.assertRaises(ValueError):pair_context_linked(asm.replace(old,new),nm,version=2)
+        for version in (True,0,3,'2'):
+            with self.assertRaises(ValueError):pair_context_linked(asm,nm,version=version)
+        with self.assertRaises(ValueError):pair_context_linked(*pair_link_fixture(),version=2)
 
 
 if __name__=='__main__':unittest.main()

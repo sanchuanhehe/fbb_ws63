@@ -5376,3 +5376,17 @@ STOP等待TX安全退休和尾帧消费，通道仅创建一次、最终RELEASE�
 这仅封住一个SM请求入口，不解释鉴权前首连接失败，不开放secure自动恢复或改KDF
 tombstone。详sle-host-crypto-reference.md文末及security-pair-context-software-20261118-r1。
 其余SMP/HCI/cache来源、BODY正式r1、高格式/AUTO、安全/恢复/SLE/长测和M0～M5仍未完成。
+
+
+2026-11-18 三个加密命令旧上下文接续：按本机22/20/2B参数及原生lookup/正常key清除
+证据，复用原20票据覆盖START/REPLY/NEGATIVE的record/parent/handle/release epoch，QUERY
+仍全局。取消已知START/REPLY清除自有16B副本再原cleanup；非法owner仍隔离。未增PCM
+池/credit，不改PCM/BODY/align4/EM保护/r1/cache/时隙，不解一次鉴权或KDF恢复保护。
+旧C20预期失败+1无key对照保留；新51定向场景、ASan/UBSan1197/1198、工具1330和三
+SDK通过。静态+48B，selected RV32清除循环与本机51函数证据另列，非实际RV32/QEMU/HIL。
+唯一header注释终态修正的旧/新hash及token等价保留，非全部输入逐hash相同。细节见
+sle-host-crypto-reference.md及security-handle-software-20261118-r1/review.json。
+E310仍309、未重刷/复位/停核；旧prehost故障/旧FAIL保留，不自动补跑中止矩阵。下一
+继续收敛SMP/HCI/cache来源与首连接/安全静止证据，在软件安全边界接续BODY标准周期
+交付；RF未知不阻塞独立软件工作。正常r1、高格式低时延/实际更新/AUTO、安全恢复、
+普通SLE与M0～M5仍未完成，goal ACTIVE，不把该局部修复当完整数据面或恢复完成。

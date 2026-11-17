@@ -1011,3 +1011,12 @@ RAM/AES各4仅dts_free返回，后续补任务级LOS结果。1199正式=消费�
 记录追认；失败/漏钩子/借用/模式/同址复用仍仅模型。1201正式=消费、21尾帧DRAIN，
 本轮补零/native错/拒绝0，但原两总FAIL/七False及TX UNCONFIRMED保留。约3s源/45s
 观察，无校准E2E/长测/完整恢复；详controller-task-heap.md，goal与guard保持。
+
+
+2026-11-18 接续87b：原票据扩展到START/REPLY/NEGATIVE三个handle命令，QUERY仍全局。
+按原生22/20/2B参数 ABI捕获并复核record/parent/handle/release epoch，旧请求走取消。
+取消START/REPLY只清参数+2..17后原cleanup；合法未发布拒绝/队列满同样处理；未知入队
+上下文继续隔离。producer/cleanup/native-node仍须各自退休，不新增队列/credit。
+计数和linked声明version2，严格读取v1/v2，旧结果保留。细节/原生对象/证据/复现见
+sle-host-crypto-reference.md当日“三个排队加密命令”节；1197/1198模型、1330工具、
+3SDK仅软件通过，无新HIL/RF、不开放secure恢复、不解释prehost首连接故障。

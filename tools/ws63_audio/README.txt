@@ -7116,3 +7116,21 @@ with modeled native records/FSM/free, plus the existing SM timer wrapper tests.
 Run test_host.py NEW --sanitize [--pool-1440] and the normal Python unittest
 suite. Native ABI/static, host models, SDK and hardware outcomes remain separate.
 Current details and precise evidence: docs/ws63_audio/sle-host-crypto-reference.md.
+
+
+2026-11-18 SM handle-context version2（接续version1，非另一个队列）
+用途：audit_service_abi现有--security-hci提取固定库；AUTH构建以pair_context_linked(...,
+version=2)保存13项selected FUNC/原生调用/元数据/擦除byte-store见证。它不是完整CFG、
+算法或全部producer闭合证明。依赖本机固定库、RV32工具链、Python；只读审计/构建，
+不会烧录、复位或修改设备。host模型复用test_host.py --sanitize及--pool-1440。
+
+crypto_pair_context_version=2与SECURITY_PAIR_CONTEXT_RETIRED version=2同时声明；追加
+handle_captured/checked/cancelled、secret_cleared，scope=SM-native-context-subset-not-all-SMP。
+task_heap_evidence按声明严格选择v1/v2字段与compiled见证；不能混用或以缺行降级通过。
+零检查/无release为NOT_EXERCISED，generation只关联报告，非逐请求generation证明。
+输入：build manifest/linked.asm/symbols.txt、campaign/原UART；输出仍为原JSON/冷退休行。
+无在线逐帧打印；key值不输出、不另存。取消只写已知自有16B copy，不能用于任意payload。
+
+命令/全部argv、原生函数表及边界见docs/ws63_audio/sle-host-crypto-reference.md当日节和
+artifacts/ws63-audio/security-handle-software-20261118-r1/review.json。1197/1198模型、1330
+工具、3SDK为软件证据，无新硬件/RF/自动恢复验收。原HIL失败和E310接309状态保持。

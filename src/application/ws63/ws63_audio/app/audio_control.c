@@ -745,9 +745,10 @@ static __attribute__((noinline,noclone)) audio_result parent_auth_retired(void)
         ws63_native_security_queue_stats *sq=&report.queue;ws63_native_security_queue_get_stats(sq);
         osal_printk("[AUDIOCTRL] SECURITY_COMMAND_QUEUE_RETIRED generation=%u submitted=%u executed=%u cancelled=%u rejected=%u pending=%u high=%u failures=%u stale=%u producer=%ld consumer=%ld scope=selected-external-SM-not-timers irq=0\r\n",
             parent_auth.generation,sq->submitted,sq->executed,sq->cancelled,sq->rejected,sq->pending,sq->high,sq->failures,sq->stale,sq->producer_tid,sq->consumer_tid);
-        osal_printk("[AUDIOCTRL] SECURITY_PAIR_CONTEXT_RETIRED version=1 generation=%u captured=%u checked=%u cancelled=%u release_entries=%u release_returns=%u release_pending=%u scope=pair-start-native-context-not-all-SMP irq=0\r\n",
+        osal_printk("[AUDIOCTRL] SECURITY_PAIR_CONTEXT_RETIRED version=2 generation=%u captured=%u checked=%u cancelled=%u release_entries=%u release_returns=%u release_pending=%u handle_captured=%u handle_checked=%u handle_cancelled=%u secret_cleared=%u scope=SM-native-context-subset-not-all-SMP irq=0\r\n",
             parent_auth.generation,sq->pair_captured,sq->pair_checked,sq->pair_cancelled,
-            sq->pair_release_entries,sq->pair_release_returns,sq->pair_release_pending);
+            sq->pair_release_entries,sq->pair_release_returns,sq->pair_release_pending,
+            sq->handle_captured,sq->handle_checked,sq->handle_cancelled,sq->secret_cleared);
         ws63_native_hci_event_get_stats(sq);
         osal_printk("[AUDIOCTRL] SECURITY_HCI_EVENT_RETIRED version=1 generation=%u submitted=%u executed=%u cancelled=%u rejected=%u pending=%u high=%u failures=%u stale=%u producer=%ld consumer=%ld capacity=20 scope=boot-internal-event-custody-not-producer-fence irq=0\r\n",
             parent_auth.generation,sq->submitted,sq->executed,sq->cancelled,sq->rejected,sq->pending,sq->high,sq->failures,sq->stale,sq->producer_tid,sq->consumer_tid);

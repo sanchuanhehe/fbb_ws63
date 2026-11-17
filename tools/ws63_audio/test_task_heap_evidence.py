@@ -169,12 +169,64 @@ class PairContextReceipts(unittest.TestCase):
         from test_audit_service_abi import pair_link_fixture
         self.assertEqual(pair_context_declared({},{}),0)
         self.assertEqual(pair_context_declared({'crypto_pair_context_version':1},{'crypto_pair_context_version':1}),1)
-        for value in (True,'1',2,None):
+        for value in (True,'1',3,None):
             with self.assertRaises(ValueError):pair_context_declared({'crypto_pair_context_version':value},{'crypto_pair_context_version':value})
         with self.assertRaises(ValueError):pair_context_declared({'crypto_pair_context_version':1},{})
+        self.assertEqual(pair_context_declared({'crypto_pair_context_version':2},{'crypto_pair_context_version':2}),2)
         q=pair_context_linked(*pair_link_fixture());self.assertTrue(pair_context_compiled_valid(q))
         for bad in ({},dict(q,version=True),dict(q,checks={}),dict(q,checks=dict.fromkeys(PAIR_CONTEXT_CHECKS,1)),dict(q,hardware_execution=True)):
             self.assertFalse(pair_context_compiled_valid(bad))
+
+def handle_capture(**changes):
+    from task_heap_evidence import SM_SCOPE
+    q=dict(version=2,generation=9,captured=1,checked=1,cancelled=0,release_entries=1,release_returns=1,release_pending=0,
+        handle_captured=3,handle_checked=3,handle_cancelled=0,secret_cleared=0,scope=SM_SCOPE,irq=0)
+    q.update(changes);submitted=q['captured']+q['handle_captured'];cancelled=q['cancelled']+q['handle_cancelled']
+    command=(f'[AUDIOCTRL] SECURITY_COMMAND_QUEUE_RETIRED generation=9 submitted={submitted} executed={submitted-cancelled} cancelled={cancelled} rejected=0 pending=0 high=1 failures=0 stale=0 producer=15 consumer=15 scope=selected-external-SM-not-timers irq=0\n').encode()
+    return command+('[AUDIOCTRL] SECURITY_PAIR_CONTEXT_RETIRED '+' '.join(f'{k}={v}' for k,v in q.items())+'\n').encode()+b'[AUDIOCTRL] PARENT_AUTH_RETIRED generation=9 fault=0 notification_error=0 scope=adapter-not-full-SM irq=0\n'
+
+
+class HandleContextReceipts(unittest.TestCase):
+    def test_version2_counts_do_not_claim_all_sources_or_key_correctness(self):
+        from task_heap_evidence import observe_pair_context
+        q=observe_pair_context(handle_capture(),2);self.assertTrue(q['observation_pass'])
+        for k in ('secure_recovery_proved','all_SMP_sources_fenced','per_request_parent_generation_proved'):self.assertFalse(q[k])
+        q=observe_pair_context(handle_capture(handle_cancelled=2,secret_cleared=1),2)
+        self.assertTrue(q['stale_context_drop_observed']);self.assertTrue(q['observation_pass'])
+
+    def test_handle_only_execution_and_inactive_snapshot(self):
+        from task_heap_evidence import observe_pair_context
+        self.assertTrue(observe_pair_context(handle_capture(captured=0,checked=0),2)['observation_pass'])
+        q=observe_pair_context(handle_capture(captured=0,checked=0,handle_captured=0,handle_checked=0),2)
+        self.assertTrue(q['retirement_snapshot_pass']);self.assertEqual(q['status'],'NOT_EXERCISED')
+
+    def test_counters_scope_version_and_missing_fields_fail_closed(self):
+        from task_heap_evidence import observe_pair_context,SM_SCOPE
+        for key,value in (('handle_checked',4),('handle_cancelled',4),('handle_captured',2**32),('secret_cleared',1),('scope','all-SMP'),('version',1)):
+            self.assertFalse(observe_pair_context(handle_capture(**{key:value}),2)['retirement_snapshot_pass'])
+        for raw in (handle_capture().replace(b'handle_checked=3 ',b''),handle_capture()+handle_capture()):
+            with self.assertRaises(ValueError):observe_pair_context(raw,1)
+        with self.assertRaises(ValueError):observe_pair_context(pair_capture(),2)
+        self.assertIn(SM_SCOPE.encode(),handle_capture())
+
+    def test_compiled_and_declared_versions_cannot_mix(self):
+        from task_heap_evidence import pair_context_compiled_valid,pair_context_declared
+        from test_audit_service_abi import pair_link_fixture
+        from audit_service_abi import pair_context_linked
+        q=pair_context_linked(*pair_link_fixture(2),version=2)
+        self.assertTrue(pair_context_compiled_valid(q,2));self.assertFalse(pair_context_compiled_valid(q))
+        self.assertFalse(pair_context_compiled_valid(pair_context_linked(*pair_link_fixture()),2))
+        with self.assertRaises(ValueError):pair_context_declared({'crypto_pair_context_version':2},{'crypto_pair_context_version':1})
+
+    def test_profile_requires_matching2_and_does_not_add_format_capability(self):
+        from test_body_transport_evidence import build
+        from body_transport_evidence import capture_profile
+        names=('security_hci_event_version','security_hci_node_version','crypto_worker_custody_version',
+            'crypto_task_custody_version','crypto_aes_task_custody_version','crypto_message_custody_version',
+            'crypto_parent_epoch_version','crypto_task_heap_custody_version','crypto_ecc_boundary_version')
+        a=dict(build(1),**dict.fromkeys(names,1),security_hci_owner_version=2,crypto_aes_quiet_version=2,crypto_pair_context_version=2)
+        self.assertEqual(capture_profile({'a':a,'b':dict(a,node=2)}),(10000,320,False))
+        with self.assertRaises(ValueError):capture_profile({'a':a,'b':dict(a,node=2,crypto_pair_context_version=1)})
 
 
 if __name__=='__main__':unittest.main()

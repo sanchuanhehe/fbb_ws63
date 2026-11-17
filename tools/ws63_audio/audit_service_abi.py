@@ -251,8 +251,12 @@ PAIR_CONTEXT_CHECKS=('post_captures','consumer_checks','release_entry','native_r
     'release_return','disconnect_wrap','native_lookup','fixed_metadata','no_new_runtime_work')
 
 
-def pair_context_linked(assembly,symbols):
+SM_CONTEXT_CHECKS=PAIR_CONTEXT_CHECKS+('handle_lookup','post_erase_edge','cancel_erase_edge','erase_byte_store')
+
+
+def pair_context_linked(assembly,symbols,version=1):
     """Sized selected native/adapter call sites, not whole producer closure."""
+    if type(version) is not int or version not in (1,2):raise ValueError("known typed SM context version required")
     f=Functions(assembly,symbols);code=f.code
     capture=code('security_pair_capture',part=True);current=code('security_pair_current',part=True)
     release=code('__wrap_gle_sm_link_release')
@@ -272,8 +276,16 @@ def pair_context_linked(assembly,symbols):
         fixed_metadata=sized('tickets',960) and sized('pair_epochs',128) and sized('pair_releasing',32),
         no_new_runtime_work=not any(edge(b,n) for b in (capture,current,begin,end) for n in
             ('btos_new','LOS_MemAlloc','dts_malloc','osal_printk','osal_kthread_create','audio_submit')))
-    if set(checks)!=set(PAIR_CONTEXT_CHECKS) or not all(checks.values()):raise ValueError('compiled pairing context boundary changed: '+repr(checks))
-    return dict(version=1,checks=checks,scope='pair-start native context and observed release-call interval only; no full SMP/HCI/future-source closure',
+    if version==2:
+        erase=code('security_secret_clear',part=True)
+        checks.update(handle_lookup=all(edge(b,'gle_dm_secu_link_find_by_handle') for b in (capture,current)),
+            post_erase_edge=call(code('ws63_native_security_queue_post'),'security_secret_clear'),
+            cancel_erase_edge=call(code('security_finish',part=True),'security_secret_clear'),
+            erase_byte_store=any(op in ('sb','sb16') and re.match(r'(?:zero|x0),',arg) for _,op,arg in erase))
+        checks['no_new_runtime_work'] &= not any(edge(erase,n) for n in
+            ('btos_new','LOS_MemAlloc','dts_malloc','osal_printk','osal_kthread_create','audio_submit'))
+    if set(checks)!=set(SM_CONTEXT_CHECKS if version==2 else PAIR_CONTEXT_CHECKS) or not all(checks.values()):raise ValueError('compiled SM context boundary changed: '+repr(checks))
+    return dict(version=version,checks=checks,scope='selected SM native context and release-call interval; erase edges/store only, not complete CFG/producer closure',
         hardware_execution=False,secure_recovery_proved=False,full_acceptance=False)
 
 

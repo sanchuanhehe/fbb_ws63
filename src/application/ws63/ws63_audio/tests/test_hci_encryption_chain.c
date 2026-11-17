@@ -17,6 +17,11 @@ static int instance;
 void *g_gle_fsminst=&instance;
 void *gle_dm_secu_link_find_by_rmt_addr(const uint8_t *address)
 { assert(address);return NULL; }
+static uint8_t pair_record[92],pair_parent_fixture[24];
+void *gle_dm_secu_link_find_by_handle(uint16_t handle)
+{assert(handle==0);return pair_record;}
+void *ws63_security_pair_test_parent(const void *record)
+{assert(record==pair_record);return pair_parent_fixture;}
 static struct {void *instance,*arg;ws63_security_event run,cancel;} posted;
 static void *submitted_node;
 static unsigned sm_arguments;
@@ -69,7 +74,7 @@ int main(void)
     }
     assert(ws63_hci_security_raw(4)==0 && ws63_hci_security_raw_class(0x11c05)==4 && ws63_hci_security_raw_class(0x1c03)==4);
     for(unsigned kind=0;kind<WS63_HCI_SECURITY_COUNT;kind++) {
-        void *arg=NULL;if(kind!=WS63_HCI_SECURITY_QUERY) {arg=malloc(1);assert(arg);++sm_arguments;}
+        void *arg=NULL;if(kind!=WS63_HCI_SECURITY_QUERY) {arg=calloc(1,kind==WS63_HCI_SECURITY_START?22u:kind==WS63_HCI_SECURITY_REPLY?20u:2u);assert(arg);++sm_arguments;}
         assert(ws63_native_security_queue_post(g_gle_fsminst,handlers[kind],gle_fsm_free_arg,arg,1));
         assert(ws63_native_security_queue_quiescent()==AUDIO_E_BUSY && ws63_native_hci_owner_quiescent()==AUDIO_OK);
         posted.run(posted.instance,1,posted.arg);posted.run=NULL;

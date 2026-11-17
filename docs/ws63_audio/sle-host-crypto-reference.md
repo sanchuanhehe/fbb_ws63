@@ -337,3 +337,82 @@ SHA256为`8c706267880cad303f333e646384f4162ade56c6b829355b8fd0fc09d141b5d4`、
 `94b7c3f4fcd110a86ac3998e50a88b27334eea104be785eee0559b527f763af7`。
 复现用counter-boundary目录builds.json及host各result.results，目录名须用新名字；
 只构建/软件执行，不刷设备。通过项限于上述软件/静态范围，goal保持ACTIVE。
+
+
+## 2026-11-18：三个排队加密命令的上下文与取消副本
+
+接续87b1bdae；goal ACTIVE。E310 RX2仍接23121309，按用户回复只做软件核查。
+没有新烧录、复位、停核或RF改接；此前第4轮prehost故障现场及未执行轮次保持。
+本轮不把该鉴权前故障归因于后续加密队列，也不解除secure恢复／KDF tombstone。
+
+本机直接证据复用`audit_service_abi.py --security-hci`，输出
+`artifacts/ws63-audio/abi-security-command-context-20261118-r1/`（51函数、16对象及重定位）。
+GLE、common、Controller原库SHA与上文一致，review另行重核原库/对象/函数/重定位。
+该提取在扩展linked审计前完成，保留当时driver及hash；不伪称由后改driver产生。
+
+| 本机原生入口／对象 | 实际参数或行为 | 采用及边界 |
+|---|---|---|
+| gle_sm_enable_encryption／gle_sm_cmd.c.obj | btos_new(22)，+0..1为handle，+2..17为16B key-copy | 只保存handle身份；不读取/记录key值 |
+| gle_sm_encryption_param_req_reply／同对象 | btos_new(20)，相同handle/key区，尾部flags | 同上；不推断整个SM密钥缓存布局 |
+| gle_sm_encryption_param_req_negative_reply／同对象 | btos_new(2)，仅handle | 绝不清写+2..17；ASan用恰好2B对象验证 |
+| gle_sm_cmd_read_support_crypto_algo | 全局查询、NULL参数、0参数长度 | 不从NULL/全局查询猜handle；保持原生流程 |
+| gle_dm_secu_link_find_by_handle +10/+14 | record+88取parent，parent+18读取handle，非分配链表遍历 | 与原地址查询共用同一record/parent身份；是此版本私有ABI |
+| gle_aa_enable_encryption／gle_aa_secu_ui.c.obj | 复制key后memset_s(argument+2,16,0,16) | 正常执行仍由原厂处理；不在原handler前破坏正常key |
+| gle_aa_encrypt_param_req_reply／同对象 | 同样复制并清除16B参数副本 | 原generic gle_fsm_free_arg取消仅free；因此取消分支需补该副本清除 |
+
+唯一责任位置仍是原`ws63_native_security_queue.c`，复用20票据及已有release epoch：
+有效START/REPLY/NEGATIVE入队时固定native handle、record、parent、release epoch；执行前
+复核，包括参数handle未被改变、全局sticky fault、odd/耗尽epoch及当前release区间。
+失配不进入原协议consumer，以NULL-instance走原cleanup，不伪造成功回调。相同地址
+在release返回后复用，也不能使先前票据重新有效。仅新捕获的请求可以指向新上下文。
+
+取消START/REPLY时，只用volatile byte store清除已由该原生参数持有的16B副本，再调用
+原cleanup；不改handle、尾部flags、原SM key cache或其他请求。NEGATIVE/QUERY不清写。
+无票据／已知合法入队但捕获失败且尚未发布时，也依已核实的owner ABI清除并cleanup；
+非法ISR/instance/cleanup/flag仍隔离，不猜测释放。cleanup和producer未返回前票据保持
+占用，包含cleanup重入场景。清除计数耗尽仍执行清除并保持fault，不能用溢出重开恢复。
+原生handler/cleanup返回不等于任务层LOS_MemFree的真实成功回执，此层不冒充该证明。
+
+`SECURITY_PAIR_CONTEXT_RETIRED version=2`追加handle_captured/checked/cancelled及
+secret_cleared；scope为`SM-native-context-subset-not-all-SMP`。它是boot计数，generation
+仍仅关联报告，不是逐请求公开父代次。build/capture声明crypto_pair_context_version=2，
+reader严格绑定对应13项linked见证与完整字段；version1历史保持可读，不追加新字段。
+零请求/未观察release仍NOT_EXERCISED；不能以计数闭合证明未观测的未来producer已关闭。
+
+软件证据在`security-handle-software-20261118-r1/review.json`：
+- 旧87b实际C配同一新夹具：20个预期失败，另一个NEGATIVE无key取消对照通过。旧C与
+  原失败不改写。原生record、FSM、producer参数分配/正常consumer/free均明确为模型。
+- 新实际C有51个三类命令用例：稳定、parent/record/handle变化、精确地址ABA、release
+  中入队/inline、无记录、其他handle release、epoch/计数耗尽、取消/队列满、坏handle、
+  捕获失败、非法ABI隔离与cleanup重入。22/20/2B真实host分配检查容量，源key夹具不变。
+- ASan+UBSan640/1440池1197/1198，工具1330；三SDK（两加密BODY及普通SLE）通过。
+  两BODY的selected compiled erase loop为arg+2到arg+18、sb zero、逐字节循环，共16B；
+  这是静态RV32见证，不宣称本轮实际执行了该RV32循环或完整CFG/原生producer闭合。
+- 两BODY和两个模型快照中431/432组件文件与最终一致；唯一header在终态后修正文档
+  注释，去注释token逐字节相同。SLE快照432/432一致。保留built/final SHA及精确差异，
+  不改快照、不以“全部逐hash相同”描述。普通SLE signed hash与前版完全一致。
+- 初次定向ctest筛选误含5个未构建target，为Not Run；原记录保留，精确筛选67/67通过。
+  完整两池均执行全套。成功host build对象树按回执删除，source/JUnit/日志及关键exe保留。
+
+复现（NEW为新输出目录，完整argv也在model result、SDK manifest及review中）：
+```sh
+python3 tools/ws63_audio/audit_service_abi.py NEW --security-hci
+python3 tools/ws63_audio/test_host.py NEW --sanitize
+python3 tools/ws63_audio/test_host.py NEW --sanitize --pool-1440
+python3 -m unittest discover -s tools/ws63_audio
+python3 tools/ws63_audio/build_audio.py NEW --control-node 1 --service-db --service-properties --service-config --service-channel --pcm-session --startup-policy ready-gate --iob-open-lead-events 20 --parent-timeout-ms 5000 --pcm-duration-ms 1000 --pcm-secure --parent-fresh-pair --pcm-layout-capture --pcm-tx-envelope --pcm-rx-envelope --pcm-body-transport
+# 另一节点改为--control-node 2；以上只构建，不操作设备。
+```
+
+此修复只覆盖已识别三个原生handle命令和pairing-start的旧上下文，不封闭所有SMP/HCI
+入站、全局Host cache、Controller异步未来来源。安全自动恢复、算法、错误密钥/MIC/
+重放全路径仍未验收。BODY的LOCAL立即交付不是r1达标，RF唯一封装责任仍缺独立空口
+证据；标准周期交付、真实更新/AUTO、高格式低时延、普通SLE、恢复及长测继续未完成。
+
+最终证据索引`security-handle-validation-20261118-r1/index.json`3993项SHA复核，索引
+SHA256 `61f5f3f510f30ab3c977d0658d5f8b9ef78623e2d62541f4db1fa9d3016e920a`。
+同目录release-binding.json在本地提交后绑定最终组件/工具blob。BODY node1/node2 signed
+SHA分别`ea8ca539b2f92d5407b7b9360981e6807e77299d3dbfd46a3b3e52fa5f16e215`、
+`d3fbc362d459496aa7709dbc6f4408e221948710cfbff84d15d13d54bb61510b`。
+普通SLE仍`b20d0b58c8d1205beabed6aee06d3dab4ef86aad07df34c5227f2faec49b6fb5`。
+上述仅构建与软件/静态范围，不是本轮硬件或第三方通过；goal保持ACTIVE。

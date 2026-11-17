@@ -2490,3 +2490,12 @@ parent_auth_retired112B；选定OPEN入口和2912B保持。记录读字段/looku
 原退休任务出口打印，普通console仍同步、可能用自己的formatter堆；不声称所有打印
 无分配。共享Host8KiB/7KiB工程门槛和检测不变，无此候选新硬件水位。
 详stack-security-pair-context-node1/node2-20261118-r2、sle-host-crypto-reference.md。
+
+
+2026-11-18 三个SM handle命令软件候选（入口87b1bdae）：20票据仍960B，epoch128B/
+releasing32B保持；两统计各+16B、原冷union+16B，共+48B元数据，无新PCM池或任务。
+两BODY组件已分配SRAM输入115602/可写115574B，nonSRAM240424/240554B（含TCM，非
+纯flash或整机RAM）。security_secret_clear入口16B，capture/current32B、finish/post48B、
+parent_auth_retired112B，选定OPEN入口和2912B。原生lookup/IRQ/callback/清理重入与ROM
+边界尚非完整最坏峰值；共享Host8192B/7KiB工程门槛及检测保持，本轮无新硬件水位。
+详stack-security-handle-node1/node2-20261118-r1及software/review.json，不能用模型替代HIL。
