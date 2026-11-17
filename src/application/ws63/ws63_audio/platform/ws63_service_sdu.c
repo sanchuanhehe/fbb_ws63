@@ -13,16 +13,16 @@ audio_result ws63_service_tx_submit_periodic(ws63_service_tx *s,const ws63_servi
     if(!r->window || (!r->data && r->length) || alias(s,sizeof(*s),r->data,r->length) ||
        alias(s,sizeof(*s),r->window,sizeof(*r->window)))return AUDIO_E_ARGUMENT;
     if(r->sdu_in_group>31)return AUDIO_E_ARGUMENT;
-    /* This exact BN2/FT1, two-fragment boundary carries ONE SDU/group.
+    /* This BN1/BN2, FT1 boundary carries ONE SDU/group.
      * The codec's wider ordinal syntax is not native multi-SDU admission. */
     if(r->sdu_in_group)return AUDIO_E_UNSUPPORTED;
     audio_iob_periodic_shape shape;audio_result result=audio_iob_periodic_shape_get(&r->geometry,0,&shape);
     if(result!=AUDIO_OK)return result;
-    if(shape.fragments!=WS63_TX_CREDITS)return AUDIO_E_UNSUPPORTED;
+    if(!shape.fragments || shape.fragments>WS63_TX_CREDITS)return AUDIO_E_UNSUPPORTED;
     ws63_native_tx_input input[WS63_TX_CREDITS];
     uint16_t maximum[WS63_TX_CREDITS];
-    ws63_service_tx_plan plan={.parent=r->parent,.generation=r->generation,.ticket=r->ticket,.count=WS63_TX_CREDITS};
-    for(unsigned n=0;n<WS63_TX_CREDITS;n++) {
+    ws63_service_tx_plan plan={.parent=r->parent,.generation=r->generation,.ticket=r->ticket,.count=shape.fragments};
+    for(unsigned n=0;n<shape.fragments;n++) {
         audio_iob_periodic_view v;
         result=audio_iob_periodic_sdu_view(&r->geometry,r->sdu_in_group,n,r->data,r->length,&v);
         if(result!=AUDIO_OK)return result;
@@ -39,11 +39,12 @@ audio_result ws63_service_tx_submit_periodic(ws63_service_tx *s,const ws63_servi
     ws63_native_tx_capacity cap;
     result=ws63_native_tx_capacity_get(r->handle,r->parent,&cap);if(result!=AUDIO_OK)return result;
     if(cap.paused)return AUDIO_E_STATE;
-    if(cap.free<WS63_TX_CREDITS)return AUDIO_E_NO_CREDIT;
-    for(unsigned n=0;n<WS63_TX_CREDITS;n++)if(maximum[n]>cap.maximum_sdu)return AUDIO_E_UNSUPPORTED;
+    if(cap.free<shape.fragments)return AUDIO_E_NO_CREDIT;
+    for(unsigned n=0;n<shape.fragments;n++)if(maximum[n]>cap.maximum_sdu)return AUDIO_E_UNSUPPORTED;
     ws63_service_tx_lease lease;
     result=ws63_service_tx_prepare(s,&plan,&lease);if(result!=AUDIO_OK)return result;
-    result=ws63_native_tx_submit_pair_window(r->handle,r->parent,input,r->generation,
+    result=shape.fragments==1?ws63_native_tx_submit_input_window(r->handle,r->parent,input,r->generation,
+        r->generated_us,r->deadline_us,r->window):ws63_native_tx_submit_pair_window(r->handle,r->parent,input,r->generation,
         r->generated_us,r->deadline_us,r->window);
     audio_result recorded=result==AUDIO_OK?ws63_service_tx_publish(s,&lease):ws63_service_tx_abort(s,&lease);
     return recorded==AUDIO_OK?result:AUDIO_E_DATA; /* never abort an accepted pair */

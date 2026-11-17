@@ -20,6 +20,9 @@ void evt_task_gle_iob_prog_tx_node(void *e,void *node)
 #include <stdlib.h>
 static uint64_t pair_clocks[8];
 static unsigned pair_reads,pair_clock_count,mutate_clock;
+#ifdef WS63_PAIR_CLOCK_DEPTH_TRACE
+static unsigned pair_depths[8],pair_depth_count;
+#endif
 #ifdef WS63_AUDIO_PCM_TX_CHECKED_COPY
 static unsigned fail_second_copy;
 #endif
@@ -30,6 +33,9 @@ audio_result ws63_native_iob_secure(uint16_t h,uint32_t g)
 #endif
 uint64_t uapi_tcxo_get_us(void)
 {
+#ifdef WS63_PAIR_CLOCK_DEPTH_TRACE
+    if(pair_depth_count<8)pair_depths[pair_depth_count++]=depth;
+#endif
     uint64_t value=pair_reads<pair_clock_count?pair_clocks[pair_reads]:fixture_clock();
     ++pair_reads;
 #ifdef WS63_AUDIO_PCM_TX_CHECKED_COPY

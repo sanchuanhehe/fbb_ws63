@@ -199,7 +199,7 @@ typedef struct {
 /* prefix_length0 preserves the flat input contract. Otherwise data points to
  * length-prefix_length bytes (NULL allowed only when that count is0). Prefix
  * bytes precede data INSIDE the existing align4 destination, never at P-2.
- * Both are copied by the same atomic pair submit; no borrowed pointers remain.
+ * Both are copied by the same owned submit (atomic for a pair); no borrowed pointers remain.
  * This is storage composition only, not permission to duplicate hardware heads. */
 typedef struct {
     uint64_t counter,after_us,through_us;
@@ -257,6 +257,19 @@ audio_result ws63_native_tx_submit_group(uint16_t handle,uint32_t generation,uin
  * caller's window. Errors leave FREE and no ticket/order/credit debt. */
 audio_result ws63_native_tx_submit_window(uint16_t,uint32_t,uint32_t,const uint8_t *,uint16_t,
     uint32_t,uint64_t generated_us,uint64_t deadline_us,const ws63_native_tx_window *);
+/* Same SINGLE owned submit and targeted BN1 scheduling, with optional bounded
+ * prefix+DATA composition and an immutable complete-SDU receipt bracket.
+ * No second sender/mode selector. Copies prefix INSIDE the aligned EM block;
+ * no P-2 write. Complete receipt and final publication must fit the window.
+ * pair_window is reused as a VALUE layout here; BN2 even-counter restrictions
+ * belong only to the pair entry. Inputs are borrowed immutable until return.
+ * Failure creates no accepted ticket/credit debt; private FREE bytes may have
+ * been copied. Caller must independently prove framing/SDU/RX/PHY admission. */
+/* Metadata is frozen under the owning lock, then the shared single submit
+ * reacquires and revalidates live state. Its existing optional attempt trace
+ * begins outside THAT IRQ lock, after this wrapper's metadata validation. */
+audio_result ws63_native_tx_submit_input_window(uint16_t,uint32_t,const ws63_native_tx_input *,
+    uint32_t,uint64_t generated_us,uint64_t deadline_us,const ws63_native_tx_pair_window *);
 /* Diagnostic scalar copy only, never a resource/credit/acceptance receipt.
  * enter precedes IRQ exclusion; locked is inside it. eligible/copied/published
  * reuse the EXISTING acceptance clocks (including checks, not pure memcpy).

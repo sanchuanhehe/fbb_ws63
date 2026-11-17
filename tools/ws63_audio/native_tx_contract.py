@@ -30,6 +30,7 @@ PERIODIC_CASES = [(n, arg) for n in range(22,32) for arg in (0,1)]
 PAIR_CASES = [(n,arg) for n in (*range(42,48),49) for arg in (0,1)]
 PAIR_WINDOW_CASES = [(n,arg) for n in range(50,58) for arg in (0,1)]
 DIRECT_CASES = [(n,arg) for n in range(58,66) for arg in (0,1)]
+SINGLE_CASES = [(n,arg) for n in range(66,75) for arg in (0,1)]
 PROFILES=('plain','secure','secure-aligned','plain-unaligned-probe','secure-unaligned-probe','plain-prefix-marker','secure-prefix-marker')
 RUNTIME=TOOL.parents[1]/'cc_riscv32_musl_fp/lib/gcc/riscv32-linux-musl/7.3.0/libgcc.a'
 
@@ -48,7 +49,7 @@ def layout_check(symbols,case_set='ownership'):
     for name in VENDOR:
         if not 0xa70000 <= symbols[name] < 0xa78000:
             raise ValueError('original constructor outside vendor bank: '+name)
-    api=('ws63_native_tx_submit_pair_window','ws63_service_tx_submit_periodic') if case_set=='direct-sdu' else ('ws63_native_tx_submit',)
+    api=('ws63_native_tx_submit_input_window','ws63_service_tx_submit_periodic') if case_set=='single-sdu' else ('ws63_native_tx_submit_pair_window','ws63_service_tx_submit_periodic') if case_set=='direct-sdu' else ('ws63_native_tx_submit',)
     for name in ('ws63_contract_run', 'ws63_native_tx_open', *api,'evt_task_gle_iob_prog_hci_data'):
         if not 0xa60000 <= symbols[name] < 0xa68000:
             raise ValueError('actual owner outside C bank: '+name)
@@ -88,6 +89,7 @@ def build(out, profile, commands,case_set='ownership'):
              '-DWS63_AUDIO_PCM_1440_POOL=1']
     if profile.endswith('-prefix-marker'):flags += ['-DWS63_AUDIO_PCM_TX_PREFIX_MARKER=1']
     if case_set=='direct-sdu':flags += ['-DWS63_TX_CONTRACT_DIRECT_SDU=1']
+    if case_set=='single-sdu':flags += ['-DWS63_TX_CONTRACT_SINGLE_SDU=1']
     if not profile.startswith('plain'):flags += ['-DWS63_AUDIO_PCM_SECURE=1']
     if profile == 'secure-aligned':flags += ['-DWS63_AUDIO_PCM_TX_ALIGN4=1']
     if profile.endswith('-unaligned-probe'):flags += ['-DWS63_AUDIO_PCM_TX_UNALIGNED_PROBE=1']
@@ -177,19 +179,20 @@ def run_case(elf, symbols, qemu, kind, arg, out, RSP, memory_access):
                         row[field]=g.read(symbols['ws63_contract_'+field])
                     if not 3<=row['body_length']<=1443:raise ValueError('invalid periodic body extent')
                     row['encoded_body']=g.read(symbols['periodic_body'],row['body_length']).to_bytes(row['body_length'],'little').hex()
-                if (kind,arg) in PAIR_CASES+PAIR_WINDOW_CASES+DIRECT_CASES:
+                if (kind,arg) in PAIR_CASES+PAIR_WINDOW_CASES+DIRECT_CASES+SINGLE_CASES:
                     row['retirement_join_version']=1
                     row['rx_identity_version']=1
                     row['rx_identity']=[g.read(symbols['ws63_contract_rx_identity']+i*8,8) for i in range(4)]
                     row['sdu_completed']=[g.read(symbols['ws63_contract_sdu_completed']+i*4) for i in range(3)]
                     row['sed168']=g.read(0x49010000+3420+196+168,2)
                     row['pair_values']=[g.read(symbols['ws63_contract_pair_values']+i*4) for i in range(8)]
-                    row['pair_body']=[g.read(symbols['ws63_contract_pair_body']+i*163,163).to_bytes(163,'little').hex() for i in range(2)]
-                    row['pair_pd']=[g.read(symbols['ws63_contract_pair_pd']+i*28,28).to_bytes(28,'little').hex() for i in range(2)]
-                    if (kind,arg) in PAIR_WINDOW_CASES+DIRECT_CASES:
+                    if (kind,arg) not in SINGLE_CASES:
+                        row['pair_body']=[g.read(symbols['ws63_contract_pair_body']+i*163,163).to_bytes(163,'little').hex() for i in range(2)]
+                        row['pair_pd']=[g.read(symbols['ws63_contract_pair_pd']+i*28,28).to_bytes(28,'little').hex() for i in range(2)]
+                    if (kind,arg) in PAIR_WINDOW_CASES+DIRECT_CASES+SINGLE_CASES:
                         row['pair_window']=[g.read(symbols['ws63_contract_pair_window']+i*8,8) for i in range(10)]
-                    if (kind,arg) in DIRECT_CASES:
-                        row['direct_contract_version']=1
+                    if (kind,arg) in DIRECT_CASES+SINGLE_CASES:
+                        row['single_contract_version' if (kind,arg) in SINGLE_CASES else 'direct_contract_version']=1
                         row['framing_layout_version']=1
                         row['framing_layout']=[g.read(symbols['ws63_contract_layout']+i*2,2) for i in range(7)]
                         row['direct_values']=[g.read(symbols['ws63_contract_direct_values']+i*4) for i in range(2)]
@@ -331,14 +334,75 @@ def direct_review(row,profile):
     return isinstance(window,list) and all(type(v) is int for v in window) and window==expected
 
 
+def single_review(row,profile):
+    """Exact single-SDU prefix copy, original descriptor and retirement oracle.
+
+    Actual allocator/clock/transport/return remain fixtures; no modem or cipher.
+    """
+    kind=row.get('kind');arg=row.get('arg')
+    if (kind,arg) not in SINGLE_CASES or profile not in ('plain','secure'):return False
+    if any(type(row.get(k)) is not int for k in ('kind','arg','status','line','captures','restores','sed168',
+        'single_contract_version','native_input_contract_version','retirement_join_version','rx_identity_version','framing_layout_version')):return False
+    if row.get('passed') is not True or row['status']!=1 or row['line'] or row['restores']!=2:return False
+    if (row['single_contract_version'],row['native_input_contract_version'],row['retirement_join_version'],
+        row['rx_identity_version'],row['framing_layout_version'])!=(1,3,1,1,1):return False
+    for name,size in (('direct_values',2),('framing_layout',7),('pair_values',8),('rx_identity',4),
+        ('sdu_completed',3),('pair_window',10)):
+        value=row.get(name)
+        if not isinstance(value,list) or len(value)!=size or any(type(v) is not int for v in value):return False
+    if row.get('direct_values')!=[1,1] or row['sed168']!=(0x800 if arg else 0):return False
+    mic=4 if profile=='secure' else 0
+    if row.get('framing_layout')!=[327,323,327,323+mic,327+mic,320,1]:return False
+    accepted=2 if kind==74 else int(kind not in (69,70,71))
+    programmed=2 if kind==74 else int(kind in (66,67,68,73))
+    received=int(kind in (66,67,68,74))
+    result={69:-2,70:-1,71:-8}.get(kind,0)&0xffffffff
+    if row.get('pair_values')!=[result,received,accepted,programmed,accepted,2,0,0]:return False
+    expected_id=[99,94,5,5] if received else [0,0,0,0]
+    if row.get('rx_identity')!=expected_id:return False
+    completed=[accepted,100 if kind==74 else 99 if accepted else 0,
+        (-9 if kind in (72,73) else -14 if accepted else 0)&0xffffffff]
+    if row.get('sdu_completed')!=completed:return False
+    target=100 if kind==74 else 99;after=10500 if kind==74 else 500
+    through=12000 if kind==74 else 1001 if kind==71 else 2000
+    receipt=[10900,10950] if kind==74 else [900,950]
+    expected_window=[target,after,through,*receipt,target if accepted else 0,0,target if programmed else 0,0,
+        (11000 if kind==74 else 1000) if accepted else 0]
+    if row.get('pair_window')!=expected_window:return False
+    if row['captures']!=programmed:return False
+    entries=Counter(x['name'] for x in row.get('native_entries',[]))
+    if not programmed:
+        return not entries and not row.get('em_accesses') and all(row.get(k)==0 for k in ('length','offset','raw')) and row.get('pcm')=='' and row.get('pd_after')==bytes(28).hex()
+    if set(entries)!=set(VENDOR) or any(entries[n]!=programmed for n in VENDOR):return False
+    if any(not 0xa70000<=int(x['pc'],16)<0xa78000 for x in row['native_entries']):return False
+    if not any(x['op']=='W' for x in row.get('em_accesses',[])) or any(
+        x['op']=='W' and not 0x49010040<=x['address']<0x4901005c for x in row['em_accesses']):return False
+    length=1 if kind==67 else 0 if kind==68 else 320;seed=0x63fbb831;data=bytearray()
+    for _ in range(length):seed=(seed*1664525+1013904223)&0xffffffff;data.append(seed>>24)
+    body=bytes(((length&31)<<3,length>>5,0))+data
+    if row.get('pcm')!=body.hex() or row.get('length')!=len(body) or row.get('offset')!=516 or row.get('raw')!=len(body)+mic:return False
+    try:
+        before=bytes.fromhex(row['pd_before']);actual=bytes.fromhex(row['pd_after'])
+    except (KeyError,ValueError,TypeError):return False
+    if len(before)!=28 or len(actual)!=28:return False
+    expected=bytearray(before);expected[0:2]=bytes(2)
+    expected[2:4]=(int.from_bytes(before[2:4],'little')&0xc000).to_bytes(2,'little')
+    expected[4:6]=(516).to_bytes(2,'little');expected[8:12]=bytes(4)
+    expected[18]=(before[18]&0xc0)|(2 if arg else 0);expected[22:24]=bytes(2)
+    expected[24:26]=((int.from_bytes(before[24:26],'little')&0xf800)|len(body)+mic).to_bytes(2,'little')
+    expected[26:28]=(int.from_bytes(before[26:28],'little')&0xf000).to_bytes(2,'little')
+    return actual==expected
+
+
 def independent_review(row, profile, *, rx_identity_required=False, layout_required=False):
-    if rx_identity_required and ((row.get('kind'),row.get('arg')) not in PAIR_CASES+PAIR_WINDOW_CASES+DIRECT_CASES or
+    if rx_identity_required and ((row.get('kind'),row.get('arg')) not in PAIR_CASES+PAIR_WINDOW_CASES+DIRECT_CASES+SINGLE_CASES or
             type(row.get('rx_identity_version')) is not int or row['rx_identity_version']!=1):return False
-    if layout_required and ((row.get('kind'),row.get('arg')) not in DIRECT_CASES or
+    if layout_required and ((row.get('kind'),row.get('arg')) not in DIRECT_CASES+SINGLE_CASES or
             type(row.get('framing_layout_version')) is not int or row['framing_layout_version']!=1):return False
     if profile not in PROFILES:return False
     version=row.get('native_input_contract_version',1)
     if type(version)!=int or version not in (1,2,3):return False
+    if (row.get('kind'),row.get('arg')) in SINGLE_CASES:return single_review(row,profile)
     if (row.get('kind'),row.get('arg')) in DIRECT_CASES:return direct_review(row,profile)
     if (row.get('kind'),row.get('arg')) in PAIR_CASES+PAIR_WINDOW_CASES:return pair_review(row,profile)
     prefix=(row.get('kind'),row.get('arg')) in PREFIX_CASES
@@ -408,13 +472,13 @@ def main():
     p.add_argument('name');p.add_argument('--qemu',required=True,type=Path)
     p.add_argument('--probe-dir',required=True,type=Path)
     p.add_argument('--profiles',nargs='+',choices=PROFILES,default=['plain','secure','secure-unaligned-probe'])
-    p.add_argument('--case-set',choices=('ownership','periodic-body','periodic-pair','pair-window','prefix-marker','direct-sdu'),default='ownership',
+    p.add_argument('--case-set',choices=('ownership','periodic-body','periodic-pair','pair-window','prefix-marker','direct-sdu','single-sdu'),default='ownership',
         help='periodic-body composes actual SDU codec/native C/original constructor; test input only, NOT a proven WS63 wire mode')
     a=p.parse_args()
     if len(set(a.profiles))!=len(a.profiles):p.error('duplicate profiles')
     if (any(n.endswith('-prefix-marker') for n in a.profiles) and a.case_set!='prefix-marker') or (a.case_set=='prefix-marker' and not all(n.endswith('-prefix-marker') for n in a.profiles)):
         p.error('prefix-marker requires explicit plain-prefix-marker/secure-prefix-marker profiles only')
-    if a.case_set in ('periodic-body','periodic-pair','pair-window','direct-sdu') and any(n not in ('plain','secure') for n in a.profiles):
+    if a.case_set in ('periodic-body','periodic-pair','pair-window','direct-sdu','single-sdu') and any(n not in ('plain','secure') for n in a.profiles):
         p.error('periodic body/pair requires explicit --profiles plain secure; no unaligned/capture variants')
     if Path(a.name).name!=a.name or a.name in ('.','..'):p.error('new artifact directory name required')
     qemu=a.qemu.resolve()
@@ -433,15 +497,16 @@ def main():
     sys.path.insert(0,str(support))
     from ws63_sle_vendor_probe import RSP
     from ws63_iob_txpd_probe import memory_access
-    cases=PERIODIC_CASES if a.case_set=='periodic-body' else PAIR_CASES if a.case_set=='periodic-pair' else PAIR_WINDOW_CASES if a.case_set=='pair-window' else PREFIX_CASES if a.case_set=='prefix-marker' else DIRECT_CASES if a.case_set=='direct-sdu' else CASES
+    cases=PERIODIC_CASES if a.case_set=='periodic-body' else PAIR_CASES if a.case_set=='periodic-pair' else PAIR_WINDOW_CASES if a.case_set=='pair-window' else PREFIX_CASES if a.case_set=='prefix-marker' else DIRECT_CASES if a.case_set=='direct-sdu' else SINGLE_CASES if a.case_set=='single-sdu' else CASES
     provenance=dict(repository=repository_state(),profile_contract_version=2,owned_storage_version=1,native_input_contract_version=3,
         case_set=a.case_set,prefix_marker_version=int(a.case_set=='prefix-marker'),
         pair_window_contract_version=int(a.case_set=='pair-window'),
-        retirement_join_version=int(a.case_set in ('periodic-pair','pair-window','direct-sdu')),
-        rx_identity_version=int(a.case_set in ('periodic-pair','pair-window','direct-sdu')),
+        retirement_join_version=int(a.case_set in ('periodic-pair','pair-window','direct-sdu','single-sdu')),
+        rx_identity_version=int(a.case_set in ('periodic-pair','pair-window','direct-sdu','single-sdu')),
+        single_contract_version=int(a.case_set=='single-sdu'),
         direct_contract_version=int(a.case_set=='direct-sdu'),
-        framing_layout_version=int(a.case_set=='direct-sdu'),
-        input_contract='complete business SDU; codec views/native prefix copy; not a board mode' if a.case_set=='direct-sdu' else 'explicit periodic adaptation BODY test input' if a.case_set in ('periodic-body','periodic-pair','pair-window') else 'opaque native input',
+        framing_layout_version=int(a.case_set in ('direct-sdu','single-sdu')),
+        input_contract='complete business SDU; codec views/native prefix copy; not a board mode' if a.case_set in ('direct-sdu','single-sdu') else 'explicit periodic adaptation BODY test input' if a.case_set in ('periodic-body','periodic-pair','pair-window') else 'opaque native input',
         profiles={n:dict(mic_bytes=0 if n.startswith('plain') else 4,alignment=1 if n.endswith('-unaligned-probe') else 4,
             capture='component-layout-hook' if n=='secure-aligned' or n.endswith('-unaligned-probe') else 'post-producer-return-fixture-no-component-hooks') for n in a.profiles},
         qemu=dict(path=str(qemu),sha256=sha(qemu)),
@@ -456,8 +521,8 @@ def main():
             for kind,arg in cases:
                 row=run_case(elf,symbols,qemu,kind,arg,out/profile,RSP,memory_access)
                 row.update(profile=profile,independent_pass=independent_review(row,profile,
-                    rx_identity_required=a.case_set in ('periodic-pair','pair-window','direct-sdu'),
-                    layout_required=a.case_set=='direct-sdu'));rows.append(row)
+                    rx_identity_required=a.case_set in ('periodic-pair','pair-window','direct-sdu','single-sdu'),
+                    layout_required=a.case_set in ('direct-sdu','single-sdu')));rows.append(row)
                 print(profile,kind,arg,row['passed'],row['independent_pass'],flush=True)
     except Exception as error:
         (out/'failure.json').write_text(json.dumps(dict(error=repr(error)),indent=2)+'\n');raise

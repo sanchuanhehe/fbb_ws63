@@ -16,11 +16,13 @@ static uint8_t pcm[320],bodies[2][163];
 static uint32_t public_ticket,public_generation;
 static unsigned app_received,app_consumed,app_sent,retirements;
 static unsigned use_window,direction_first;
+static unsigned pdu_count=2,body_size=163;
+static uint64_t native_base=98,native_origin=88;
 static uint64_t receipt_before,receipt_after,clock_origin;
 static audio_iob_pair_collect_window collection;
 static audio_iob_periodic_extent mapped;
 static ws63_radio_planner radio;
-static const audio_iob_wire accepted_wire={.slot=4,.receiver_order=1,.instant=1000,.group_interval=80,.first_period_us=10000,.second_period_us=10000,
+static audio_iob_wire accepted_wire={.slot=4,.receiver_order=1,.instant=1000,.group_interval=80,.first_period_us=10000,.second_period_us=10000,
     .first_sdu=320,.second_sdu=320,.first_pdu=167,.second_pdu=167,.first_new_packets=2,.second_new_packets=2,
     .first_flush=1,.second_flush=1,.anchor_delay_us=8000,.reference_delay_us=6000,
     .event_interval=26,.events=2,.first_max_time=13,.second_max_time=13,.intra_us=125,.inter_us=125,
@@ -49,14 +51,14 @@ static void review_geometry(const audio_iob_periodic_layout *layout,unsigned rol
     assert(ws63_radio_planner_review(&radio,&in,&demand)==AUDIO_OK);
     assert(ws63_radio_planner_finish(&radio,11,1,1000001,1)==AUDIO_OK);
     const ws63_radio_review_record *r=&radio.records[0];
-    assert(r->rows[0].feasible && r->rows[0].decision==AUDIO_ADMIT_NATIVE && r->rows[0].quote.proofs==0 &&
-        !r->selected && !r->execution_authorized && r->rows[0].new_pdus[role]==2);
+    assert(r->rows[0].feasible && r->rows[0].decision==(pdu_count==2?AUDIO_ADMIT_NATIVE:AUDIO_ADMIT_UNKNOWN) && r->rows[0].quote.proofs==0 &&
+        !r->selected && !r->execution_authorized && r->rows[0].new_pdus[role]==pdu_count);
     /* This explicit diagnostic mode uses the actual stored candidate geometry
      * through production TX/RX/core below. It does NOT bypass the above native
      * rejection or authorize the unproven ordinary Controller BODY mode. */
     mapped=r->rows[0].frame_extent[role];
-    assert(mapped.data.max_fragment_data_bytes==160 && mapped.fragments==2 && mapped.pdu_bytes==167 &&
-        mapped.phy_data_bytes==167u+layout->mic_bytes);
+    assert(mapped.data.max_fragment_data_bytes==320u/pdu_count && mapped.fragments==pdu_count &&
+        mapped.pdu_bytes==body_size+4 && mapped.phy_data_bytes==body_size+4u+layout->mic_bytes);
 }
 static uintptr_t core_lock(void *u) { (void)u;return osal_irq_lock(); }
 static void core_unlock(void *u,uintptr_t key) { (void)u;osal_irq_restore((unsigned)key); }
@@ -92,7 +94,13 @@ static audio_result transmit_sdu(void *u,uint32_t g,uint32_t ticket,const uint8_
         const audio_iob_pair_collect_request request={.wire=&accepted_wire,.sample=&sample,.limits=&limits,.geometry=geometry,.group_origin=0,
             .first_pdu_origin=88,.group_counter=5,.received_before_us=receipt_before,.received_after_us=receipt_after,
             .now_us=clock_us,.generation=11,.setup_us=1000,.first=(uint8_t)direction_first};
-        assert(audio_iob_collect_pair_at(&request,&collection)==AUDIO_OK && collection.first_pdu_counter==98 &&
+        if(pdu_count==1) {
+            assert(audio_iob_collect_at_origin(&accepted_wire,direction_first,0,&sample,11,clock_us,&limits,5,1000,
+                &collection.group)==AUDIO_OK);
+            collection.first_pdu_counter=native_base;collection.received_before_us=receipt_before;
+            collection.received_after_us=receipt_after;
+        } else assert(audio_iob_collect_pair_at(&request,&collection)==AUDIO_OK);
+        assert(collection.first_pdu_counter==native_base &&
             collection.group.counter==5 && generated==1000000 && clock_us==1000500);
         const ws63_native_tx_pair_window window={.target={collection.first_pdu_counter,
             collection.group.after_us,collection.group.through_us,1},
@@ -125,7 +133,7 @@ static void app_sink(void *u,const uint8_t *p,uint16_t n,uint16_t seq,uint64_t d
 }
 static void app_tx(void *u,audio_stream_handle h,uint32_t ticket,audio_result result)
 {
-    (void)u;assert(!depth && !irq && retirements==2 && h.id==1 && ticket==public_ticket &&
+    (void)u;assert(!depth && !irq && retirements==pdu_count && h.id==1 && ticket==public_ticket &&
         result==AUDIO_E_TX_UNCONFIRMED);++app_sent;
 }
 static void operation(audio_operation op)
@@ -137,8 +145,15 @@ static void operation(audio_operation op)
 int main(int argc,char **argv)
 {
     assert(argc==2 || argc==3);unsigned role=(unsigned)strtoul(argv[1],NULL,10);assert(role<2);
-    use_window=argc==3?(unsigned)strtoul(argv[2],NULL,10):0;assert(use_window<=3);direction_first=1u-role;
+    use_window=argc==3?(unsigned)strtoul(argv[2],NULL,10):0;assert(use_window<=4);direction_first=1u-role;
     setup();clock_origin=use_window?1000000:1000;clock_us=clock_origin;
+    if(use_window==4) {
+        retired_close();live=present=1;native_profile(1);assert(ws63_native_tx_open(1,11,323)==AUDIO_OK);
+        pdu_count=1;body_size=323;native_base=99;native_origin=94;
+        accepted_wire.first_pdu=accepted_wire.second_pdu=327;accepted_wire.events=1;
+        accepted_wire.first_new_packets=accepted_wire.second_new_packets=1;
+        accepted_wire.first_max_time=accepted_wire.second_max_time=24;accepted_wire.event_interval=48;
+    }
     const audio_iob_periodic_layout layout={1,1,1,
 #ifdef WS63_AUDIO_PCM_SECURE
         4
@@ -147,8 +162,8 @@ int main(int argc,char **argv)
 #endif
     };
     assert(audio_iob_periodic_extent_get(320,(uint16_t)accepted_wire.first_pdu,&layout,&mapped)==AUDIO_OK &&
-        mapped.data.max_fragment_data_bytes==160 && mapped.body_bytes==163 && mapped.fragments==2);
-    if(use_window==3)review_geometry(&layout,role);
+        mapped.data.max_fragment_data_bytes==320u/pdu_count && mapped.body_bytes==body_size && mapped.fragments==pdu_count);
+    if(use_window>=3)review_geometry(&layout,role);
     for(unsigned i=0;i<320;i++)pcm[i]=(uint8_t)(i*37u+role*91u+11u);
     const audio_backend backend={.capabilities=AUDIO_BACKEND_REQUIRED,.tx_credits=(uint8_t)(use_window>=2?1:2),.lock=core_lock,
         .unlock=core_unlock,.in_isr=core_isr,.now_us=core_clock,.request=control,.transmit=transmit_sdu};
@@ -167,43 +182,46 @@ int main(int argc,char **argv)
     }
     if(use_window>=2)for(unsigned n=0;n<sizeof(bodies);n++)assert(((uint8_t *)bodies)[n]==0xa5);
     memset(bodies,0xa5,sizeof(bodies)); /* native owns both copies */
-    produce_current_group();assert(stats().programmed==2 && stats().inflight==2);
+    produce_current_group();assert(stats().programmed==pdu_count && stats().inflight==pdu_count);
     const audio_callbacks assembly_cb={.receive=receive_sdu};
     assert(audio_periodic_init_timed(&rx,receive,mapped.data.max_sdu_bytes,mapped.data.max_fragment_data_bytes,
         &assembly_cb,rx_clock,NULL)==AUDIO_OK);
-    for(unsigned reversed=0;reversed<2;reversed++) {
-        unsigned fragment=1u-reversed;uint16_t offset=u16(buffers[fragment]+4);
+    for(unsigned reversed=0;reversed<pdu_count;reversed++) {
+        unsigned fragment=pdu_count-1u-reversed;uint16_t offset=u16(buffers[fragment]+4);
         /* Fixture transport hands over the still-owned constructed bytes.
          * Expected identity is one SDU/group, BN2, actual native base98. */
         if(use_window>=2) {
             audio_iob_periodic_identity identity;
-            assert(audio_iob_periodic_identify_geometry_at(&accepted_wire,direction_first,&mapped.data,88,0,98,(uint8_t)fragment,&identity)==AUDIO_OK &&
-                identity.sdu==5 && identity.fragment==fragment && identity.counter==98u+fragment);
+            assert(audio_iob_periodic_identify_geometry_at(&accepted_wire,direction_first,&mapped.data,native_origin,0,native_base,(uint8_t)fragment,&identity)==AUDIO_OK &&
+                identity.sdu==5 && identity.fragment==fragment && identity.counter==native_base+fragment);
             assert(audio_periodic_push_identified(&rx,receive.generation,&identity,
-                ws63_test_em+offset,163,clock_origin+10000,clock_origin+12000,NULL)==AUDIO_OK);
+                ws63_test_em+offset,body_size,clock_origin+10000,clock_origin+12000,NULL)==AUDIO_OK);
         } else assert(audio_periodic_push_framed(&rx,receive.generation,98u+fragment,0,
             ws63_test_em+offset,163,clock_origin+10000,clock_origin+12000,NULL)==AUDIO_OK);
     }
     ws63_service_tx_completion done;
-    finish(1);ws63_native_tx_result b=take(102,AUDIO_E_TX_UNCONFIRMED);++retirements;
-    assert(ws63_service_tx_collected(&tx_sdus,&b,&done)==AUDIO_OK && !done.ready &&
-        ws63_service_tx_quiet(&tx_sdus)==AUDIO_E_BUSY && stats().free==1);
-    assert(core.stats.tx_used==1 && core.stats.credits==backend.tx_credits-1u && !app_sent);
-    if(use_window>=2){uint32_t refused=0xa5;assert(audio_submit(&core,tx,pcm,320,clock_origin,&refused)==AUDIO_E_NO_CREDIT && refused==0xa5);}
+    if(pdu_count==2) {
+        finish(1);ws63_native_tx_result b=take(102,AUDIO_E_TX_UNCONFIRMED);++retirements;
+        assert(ws63_service_tx_collected(&tx_sdus,&b,&done)==AUDIO_OK && !done.ready &&
+            ws63_service_tx_quiet(&tx_sdus)==AUDIO_E_BUSY && stats().free==1);
+        assert(core.stats.tx_used==1 && core.stats.credits==backend.tx_credits-1u && !app_sent);
+        if(use_window>=2){uint32_t refused=0xa5;assert(audio_submit(&core,tx,pcm,320,clock_origin,&refused)==AUDIO_E_NO_CREDIT && refused==0xa5);}
+        assert(b.source_generation==public_generation && b.wire_counter==native_base+1u);
+        if(use_window)assert(b.targeted && b.target_wire_counter==collection.first_pdu_counter+1u &&
+            b.collect_through_us==collection.group.through_us);
+    }
     finish(0);ws63_native_tx_result a=take(101,AUDIO_E_TX_UNCONFIRMED);++retirements;
-    assert(a.source_generation==public_generation && b.source_generation==public_generation &&
-        a.wire_counter==98 && b.wire_counter==99 && stats().free==2);
-    if(use_window)assert(a.targeted && b.targeted && a.target_wire_counter==collection.first_pdu_counter &&
-        b.target_wire_counter==collection.first_pdu_counter+1 && a.generated_us==clock_origin &&
+    assert(a.source_generation==public_generation && a.wire_counter==native_base && stats().free==2);
+    if(use_window)assert(a.targeted && a.target_wire_counter==collection.first_pdu_counter && a.generated_us==clock_origin &&
         a.copy_begin_us==clock_origin+500 && a.accepted_us<=collection.group.through_us &&
-        a.collect_after_us==collection.group.after_us && b.collect_through_us==collection.group.through_us);
+        a.collect_after_us==collection.group.after_us && a.collect_through_us==collection.group.through_us);
     /* Actual production metadata join, after BOTH native credits are free.
      * This bridge/transport fixture still does not activate board framing. */
     assert(ws63_service_tx_collected(&tx_sdus,&a,&done)==AUDIO_OK && done.ready &&
         done.generation==public_generation && done.ticket==public_ticket &&
         done.result==AUDIO_E_TX_UNCONFIRMED && ws63_service_tx_quiet(&tx_sdus)==AUDIO_OK);
     assert(audio_backend_tx_done(&core,done.generation,done.ticket,done.result)==AUDIO_OK);
-    for(unsigned i=0;i<2;i++)memset(ws63_test_em+u16(buffers[i]+4),0xa5,163);
+    for(unsigned i=0;i<pdu_count;i++)memset(ws63_test_em+u16(buffers[i]+4),0xa5,body_size);
     clock_us=clock_origin+10000;assert(audio_periodic_poll_timed(&rx)==AUDIO_OK && rx.stats.delivered==1);
     assert(audio_poll(&core)==AUDIO_OK && app_received==1 && app_sent==1 && !app_consumed &&
         !core.stats.tx_used && core.stats.credits==backend.tx_credits);

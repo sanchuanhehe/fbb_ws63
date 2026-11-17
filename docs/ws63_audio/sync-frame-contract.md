@@ -1,6 +1,6 @@
 # 周期同步适配体与正式交付的 C 契约
 
-最新接续位置：见文末“平台布局预算接到正式 C 数据链（2026-11-17）”。普通固件仍为
+最新接续位置：见文末“单段周期 SDU 复用正式 C 数据链（2026-11-17）”。普通固件仍为
 opaque；显式软件布局和 silicon 头生成/剥离责任分别验收。
 
 当前里程碑接续 `ca722221` 的整SDU实现，补充实际C与原厂构造器的封装组合验证；
@@ -1353,3 +1353,118 @@ SHA-256 `bcc552e6e243e19398cf909d28105a33c82b90241a6f62ae770167991f858621`。
 准确路径为`frame-planner-reuse-20261117-r1`和`frame-planner-reuse-20261117-r2`；
 最终新输入回归按review-r2记录，不归一化strict差异，也不修改旧结果。该索引中的
 docs副本是源提交时的快照；本段及后续计划由单独文档提交绑定，不覆盖该冻结副本。
+
+## 单段周期 SDU 复用正式 C 数据链（2026-11-17）
+
+接续e07c104f/9d89fe05。同一标准codec、shape、业务预算与两个native保留槽继续复用，
+未新建sender/重组器/PCM池/task/credit；本轮无设备操作。开始/结束的本会话实验与
+构建均检查，另一个GT-TE USB reenumerate进程未触碰。原有.gitignore及20个iso_probe
+文件不纳入本提交。RF接线仍接309，不作为音频证据。
+
+核查出的具体缺口：`ws63_service_tx_submit_periodic()`强制要求两片，即使完整320B
+业务SDU及其标准body可以放入一片，也只能拒绝。已有pair软件组合不能替代单段基线。
+现改为一个SDU/group、BN1或BN2、FT1、ordinal0；其它codec合法语法不自动变成本机
+能力。一个或两个片段用同一个service metadata join，one-PDU完成只需其自身实际
+native take；two-PDU仍须全部take后才一次SDU完成，每次take独立归还native credit。
+
+```text
+纯320B PCM → 原公开固定池/实际core backend
+ → ws63_service_tx_submit_periodic
+ → 共用codec视图：00 0a 00 + 借用DATA320（不暂存完整body）
+ → 原metadata PREPARED
+ → BN1：ws63_native_tx_submit_input_window → 原single owned submit
+   BN2：原atomic pair window submit
+ → 同一align4 EM owner、原厂TXPD构造、原退休/take、原SDU完成聚合
+ → [HOST/QEMU这里是明确的传输夹具，非真实空口]
+ → 原identified拆头/重组 → 周期交付 → 正式任务core回调 → 绝对数字sink
+```
+
+新private输入wrapper只将prefix与DATA组合复制到现有对齐块**内部**；TXPD指向body
+起点，不是DATA起点，也不是P−2。它不选择Controller帧模式。原flattened/opaque入口
+仍以相同业务字节和原检查调用同一个single owned primitive，没有第二套原生发送状态。
+输入结构版本仍为3，布局未变；新增私有wrapper不是公开PCM/ISO能力声明。
+
+| 显式v1模型，业务SDU均320B | 每片DATA上限 | 片数 | 最大body/native输入 | MIC4时TXPD长度 | 完整PHY数据模型 |
+|---|---:|---:|---:|---:|---:|
+| complete PDU上限327、linked/type-index均1 | 320 | 1 | 323 | 327 | 331 |
+| complete PDU上限167、linked/type-index均1 | 160 | 2 | 163 | 167 | 171 |
+
+MIC不在N中；表中PHY数据还未含独立CRC/PHY编码。outer字段是显式模型选择，谁实际
+生成/剥离仍未证明。原厂PD构造按当前WS63字节偏移516写地址，不套用3322/3372的右移
+两位。供参考的H=2/H=5也没有被解释成这里的周期头模式。单段标准头仍来自同一codec，
+B0/B1的N仅DATA，B2是组内ordinal0，不添加私有IB/CRC或把ticket写到载荷。
+
+容量检查按**完整配置最大body**进行，即使当前只交1B/空SDU也不能绕过323B需求。
+零长/短SDU是private协议边界测试，不是公开320B PCM输入或能力扩展。MIC预算、EM源
+重叠拒绝、源/元数据所有权、原地址恢复、提交失败回滚和真实退休保护全部保留。单片
+目标99合法，不沿用BN2的偶数限制；仍保留39bit/descriptor余量、已用counter和同目标
+冲突检查。没有提前返还仍被原生引用的credit。
+
+完整SDU的`received_before_us/received_after_us`来自调用者已绑定的access-layer边界，
+新wrapper冻结该值，不用生成时刻、Host后来执行时刻或copy时刻替换。包括prefix/DATA
+复制和tentative publication在内的3次原时钟检查继续使用相同窗口；miss不重选组。
+本轮HOST里该边界是明确约定的夹具，**没有证明公开池接受就是标准接入层收帧边界**。
+普通Host真实receipt来源/正常accepted timeline/线上身份仍需接入，不能凭这些模型
+声明标准时序已完成。
+
+元数据在短owner锁内冻结，然后释放锁再调用原single primitive；后者重查owner/
+live/security/BN1配置/counter/资源/期限，复制后再次查live/security/profile。受控
+HOST交接点变化分别得到SECURITY、STALE、STATE、TIMEOUT、STATE，均在EM变化和
+publication前拒绝。调用者仍须串行持有不可变DATA并负责accepted map/事务/资源租约，
+本地检查不制造这些协议证明。成功只代表本地接受，不等于空口结果或对端正式交付。
+
+首次中间实现在wrapper外层锁内调用共享primitive，破坏其现有frontier时钟语义。
+`single-body-handoff-targets-20261117-r1`用同一夹具、仅替换native_tx.c保留负对照：
+旧中间源在`pair_depths[0]==0`处预期FAIL，当前正对照7/7通过。它是本次未提交中间
+代码的反例，未曾烧录，不能归因到旧板端PCM。当前无上游外锁的HOST场景，frontier
+首次时钟depth0，后续5次depth1；非frontier三个准入时钟均depth1。frontier测量的是
+wrapper校验之后的共享primitive入口，不覆盖wrapper全部时间；不替别的调用者或
+系统IRQ/WCET作保证。私有composition工作项合并receipt上界，避免把额外64bit形参
+继续压入普通shim参数栈；不改变原gen/deadline/receipt的含义。
+
+新增四个`iob_single_sdu_pipeline_{plain,secure}_{0,1}`：实际planner产出320B几何，经
+原codec/owner/identified/周期/core完成正式有效receive及实际sink各一次，内容逐字节
+一致，应用回调不在ISR。native wire99/origin94规范化到逻辑SDU5，正式sequence是5，
+不是99或public ticket。完整段body的分段/N/ordinal实际参与校验，没有只靠旁路关联。
+控制完成、传输、allocator、clock、MIC查询、constructor/return在这些HOST场景仍为
+夹具；slot数据复制后清理EM也不改变随后交付。原绝对sink及60ms对照没有改，不是
+校准E2E/100ms或低时延目标的验证。
+
+现有RV32工具增加single-sdu场景，实际执行本机C与未修改的原厂构造器。36例：完整/
+1B/空SDU、配置容量不足、EM源、publication超时、queued取消、inflight停止和重新
+START；0/4B MIC与SED bit11两个**夹具值**，不是两板G/T测量。新36例执行24次原厂
+PD、28次本地SDU退休通知、16次低层RX，其中包含短/空SDU，不能写成16帧正式PCM。
+新增完整HOST四组合的正式core/sink与这16次低层回调分别计数。原生正常退休仍为
+UNCONFIRMED，queued/inflight受控取消保留CANCELLED，不伪报air ACK。
+
+由于共享submit原语有变更，最终候选全部重跑：ownership50、periodic-body40、
+periodic-pair28、pair-window32、direct-sdu32、single-sdu36，共218例/181次原厂PD；
+1099/1100 ASan+UBSan、1259工具、四SDK通过，424组件输入逐项一致。第一轮QEMU
+collector因读取single镜像已GC的pair-only数组而FAIL，原status/日志保留；后来只纠正
+新single采集范围，不放宽pair检查，最终全量重跑。中间1091/1095/1096、旧r1 SDK及
+旧review记录仅属于其冻结源，不替代最终候选。独立Python逐字节检查body/PD、原厂
+入口与EM store、严格整数身份/receipt/布局、退休及资源对账；漏/改/布尔值均拒绝。
+
+证据入口：`artifacts/ws63-audio/single-body-review-20261117-r2/result.json`，包含
+最终两模型、六组QEMU、四SDK源哈希、ELF/sign SHA、内存和选定入口帧；精确命令在
+每个run的driver/commands/driver-command.json，必要工具/测试/README进入Git。示例：
+
+```sh
+python3 tools/ws63_audio/test_host.py NEW --sanitize --temporary-build
+python3 tools/ws63_audio/native_tx_contract.py NEWQ --case-set single-sdu \
+  --profiles plain secure --qemu PATH_TO_QEMU --probe-dir PATH_TO_RSP_HELPERS
+PYTHONPATH=tools/ws63_audio python3 -m unittest discover -s tools/ws63_audio -p 'test_*.py'
+```
+
+四SDK组件静态SRAM/RW相对e07保持：secure320为112155/112127、timed1440为173224/173196、
+plain为107894/107866B，无新池/queue/task/credit；非SRAM分别+512/+512/+466/+514B，
+可能含TCM可写区，不全称ROM。普通shared submit入口96→112B，origin shim仍32B，
+timed window shim16→32B；service_channel48B、control_poll336/352/304B不变。
+新wrapper在SDK .su为176B，service helper仍176B，两者普通ELF仍GC；QEMU helper
+为192B、wrapper176B，不混用编译上下文。没有本轮新硬件水位或全路径/IRQ/ROM界。
+
+普通固件仍opaque，当前只补齐实际C的单段责任接口并验证；silicon头生成/剥离、普通
+BODY/BN2协商安装、真实RX标准身份、真实receipt、校准周期交付/时延、AUTO、同步/
+恢复/安全/SLE/发现历史/高格式和长测仍未完成。先核实唯一责任再接入普通数据面，
+不得按P−2/skip2、移动r1或扩credit/缓存开放未经证明的模式。既定高目标及M0～M5
+仍ACTIVE，原HIL FAIL、UNKNOWN缺口、补零和UNCONFIRMED保持原判据，无新RF/板端结论。

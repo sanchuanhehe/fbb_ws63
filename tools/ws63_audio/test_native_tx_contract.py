@@ -18,6 +18,50 @@ def normal():
 
 
 class TxCompositionEvidence(unittest.TestCase):
+    def single(self):
+        row=normal();data=bytes.fromhex(row['pcm']);pd=bytearray.fromhex(row['pd_after'])
+        pd[18]=0x80;pd[24:26]=(0xa000|327).to_bytes(2,'little')
+        row.update(kind=66,arg=0,native_input_contract_version=3,sed168=0,restores=2,
+            single_contract_version=1,retirement_join_version=1,rx_identity_version=1,framing_layout_version=1,
+            direct_values=[1,1],framing_layout=[327,323,327,327,331,320,1],pair_values=[0,1,1,1,1,2,0,0],
+            rx_identity=[99,94,5,5],sdu_completed=[1,99,(-14)&0xffffffff],
+            pair_window=[99,500,2000,900,950,99,0,99,0,1000],length=323,raw=327,
+            pcm=(bytes.fromhex('000a00')+data).hex(),pd_after=pd.hex())
+        return row
+
+    def test_single_exact_prefix_payload_pd_and_original_execution(self):
+        row=self.single();self.assertTrue(independent_review(row,'secure',rx_identity_required=True,layout_required=True))
+        for key in ('pcm','pd_after'):
+            for i in range(len(bytes.fromhex(row[key]))):
+                bad=copy.deepcopy(row);value=bytearray.fromhex(bad[key]);value[i]^=1;bad[key]=value.hex()
+                self.assertFalse(independent_review(bad,'secure'),(key,i))
+        for key in ('native_entries','em_accesses'):
+            bad=copy.deepcopy(row);bad[key]=[];self.assertFalse(independent_review(bad,'secure'))
+        plain=copy.deepcopy(row);plain['raw']=323;plain['framing_layout']=[327,323,327,323,327,320,1]
+        pd=bytearray.fromhex(plain['pd_after']);pd[24:26]=(0xa000|323).to_bytes(2,'little');plain['pd_after']=pd.hex()
+        self.assertTrue(independent_review(plain,'plain'));self.assertFalse(independent_review(plain,'secure'))
+
+    def test_single_typed_identity_window_and_retirement(self):
+        row=self.single()
+        for key in ('direct_values','framing_layout','pair_values','rx_identity','sdu_completed','pair_window'):
+            for i in range(len(row[key])):
+                bad=copy.deepcopy(row);bad[key][i]+=1;self.assertFalse(independent_review(bad,'secure'),(key,i))
+                bad=copy.deepcopy(row);bad[key][i]=False;self.assertFalse(independent_review(bad,'secure'),(key,i,'bool'))
+        for key in ('single_contract_version','native_input_contract_version','framing_layout_version','rx_identity_version'):
+            bad=copy.deepcopy(row);bad.pop(key);self.assertFalse(independent_review(bad,'secure'),key)
+        bad=copy.deepcopy(row);bad['offset']=514;self.assertFalse(independent_review(bad,'secure'))
+        bad=copy.deepcopy(row);bad['em_accesses'][0]['address']=0x4901005c
+        self.assertFalse(independent_review(bad,'secure'))
+
+    def test_single_cancel_is_retirement_not_transmission(self):
+        row=self.single();row.update(kind=72,captures=0,offset=0,raw=0,length=0,native_entries=[],em_accesses=[],
+            pcm='',pd_after=bytes(28).hex(),pair_values=[0,0,1,0,1,2,0,0],rx_identity=[0,0,0,0],
+            sdu_completed=[1,99,(-9)&0xffffffff],pair_window=[99,500,2000,900,950,99,0,0,0,1000])
+        self.assertTrue(independent_review(row,'secure'))
+        for key in ('captures','length'):
+            bad=copy.deepcopy(row);bad[key]=1;self.assertFalse(independent_review(bad,'secure'))
+        bad=copy.deepcopy(row);bad['sdu_completed'][2]=0;self.assertFalse(independent_review(bad,'secure'))
+
     def pair(self):
         row=normal();row.update(kind=42,arg=0,native_input_contract_version=2,sed168=0,
             captures=2,restores=2,offset=2048,raw=167,pair_values=[0,1,2,2,2,2,0,0])

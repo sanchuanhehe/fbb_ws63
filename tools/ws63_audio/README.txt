@@ -6764,3 +6764,48 @@ original hashes. audit_iob_abi.py --schedule-future-only now also emits the exac
 copy/insert/advance order and native three-list deletion witnesses. All are
 software/read-only operations, no USB/reset/flash. Do not count normal SDK
 image equivalence (private function GC) as executing this path on hardware.
+
+Single periodic SDU composition (continued software boundary)
+  The existing ws63_service_tx_submit_periodic accepts one or two fixed
+  fragments of ONE SDU/group (BN1/BN2, FT1, ordinal0), without another sender,
+  PCM pool, queue or credit. Single prefix+DATA uses the same owned single
+  submit/target/retirement path. A complete-SDU receipt bracket is frozen and
+  checked with copy/publication clocks; data and head live inside align4 EM,
+  never at P-2. The ordinary board profile still submits opaque PCM. This is
+  not a silicon framing-owner proof or a new advertised capability.
+
+  Same HOST command above adds27 single service boundary cases (plain/secure/
+  checked-copy), one frontier IRQ-scope regression and four iob_single_sdu_pipeline cases through actual planner,
+  codec, owner, standard identity, periodic receive, formal core and sink.
+  Native allocation/clock/MIC/transport/return and async control are fixtures.
+  Zero/short SDUs exercise the PRIVATE protocol boundary; they are not valid
+  320B public PCM frames or a new PCM format claim.
+
+  Existing function-level RV32 tool, Python3 + pinned local compiler/libgcc,
+  local WS63 research QEMU and its RSP helper dependencies (no board access):
+    python3 tools/ws63_audio/native_tx_contract.py NEW --case-set single-sdu \
+      --profiles plain secure --qemu PATH_TO_QEMU --probe-dir PATH_TO_RSP_HELPERS
+  Outputs sources/commands/ELF, raw per-case JSON/descriptor bytes/instruction
+  EM accesses and independent results under artifacts/ws63-audio/NEW. It opens
+  a private local Unix debugger socket and NEVER flashes/resets/uses USB/RF.
+  Cases66..74 cover complete/short/empty SDU, capacity/EM-source/timeout reject,
+  queued cancellation, in-flight retained stop and reuse. SED bit11 has two
+  explicit fixture settings; these are not two hardware role measurements.
+  single_contract_version1 requires native input v3, exact layout values,
+  standard body bytes, native original entry/store evidence, logical RX identity,
+  complete receipt/target/publication and SDU retirement/credit records. Bool,
+  missing or modified values cannot silently satisfy integer identities.
+  independent_review(...,rx_identity_required=True,layout_required=True) is an
+  offline recheck; it does not turn local retirement into air ACK, nor the
+  low-level receiver into a formal hardware PCM callback. The original
+  constructor sections stay byte-identical; allocator/clock/MIC query/list and
+  actual retirement are fixtures, no modem/cipher/whole Controller lifetime.
+  Keep the first collector FAIL (unused pair arrays were GC) and raw rows;
+  later runs avoid reading those in single mode without relaxing pair checks.
+  The metadata lock is released before the shared submit; its fresh owner/live/
+  security/profile/counter/resource/deadline checks close the handoff. Controlled
+  HOST mutations cover five rejection paths without EM/publication changes.
+  The existing optional frontier measures entry to the shared primitive AFTER
+  wrapper validation, with its entry clock outside IRQ exclusion. A retained
+  negative HOST fixture uses the earlier nested-lock source and must fail the
+  same frontier assertion; neither result is a hardware concurrency/WCET proof.

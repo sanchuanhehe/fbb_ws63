@@ -48,6 +48,9 @@ static uint8_t pair_input_body[2][163];
 static audio_periodic_rx pair_receiver;
 static unsigned pair_received;
 static void pattern(uint8_t *,unsigned);
+static void program(void);
+static void direct_window(const ws63_native_tx_pair_window *);
+static void pair_snapshot_close(void);
 static void no_credit_debt(unsigned,unsigned);
 static void complete(void);
 static void pair_complete(unsigned bound)
@@ -112,6 +115,88 @@ static void pair_decode(uint64_t base)
     }
     clock_us=10000;assert(audio_periodic_poll_timed(&pair_receiver)==AUDIO_OK && pair_received==1);
     assert(audio_periodic_stop(&pair_receiver)==AUDIO_OK);clock_us=1000;
+}
+static unsigned single_length;
+static void single_receive(void *u,audio_stream_handle stream,const uint8_t *pcm,const audio_rx_info *info)
+{
+    (void)u;assert(!irq && !depth && stream.id==2 && stream.generation==21 && pair_receiver.busy &&
+        info->status==AUDIO_RX_VALID && info->length==single_length && info->sequence==5 &&
+        !memcmp(pcm,periodic_sdu,single_length));
+    ws63_contract_rx_identity[3]=info->sequence;++pair_received;
+}
+static void single_decode(void)
+{
+    const audio_callbacks cb={.receive=single_receive};
+    assert(audio_periodic_init_timed(&pair_receiver,(audio_stream_handle){21,2},320,320,&cb,pair_clock,NULL)==AUDIO_OK);
+    const audio_iob_wire accepted={.instant=1000,.group_interval=80,.first_sdu=320,
+        .first_pdu=327,.first_period_us=10000,.first_new_packets=1,.first_flush=1};
+    const audio_iob_periodic_geometry geometry={320,320};audio_iob_periodic_identity identity;
+    assert(audio_iob_periodic_identify_geometry_at(&accepted,1,&geometry,94,0,99,0,&identity)==AUDIO_OK && identity.sdu==5);
+    ws63_contract_rx_identity[0]=99;ws63_contract_rx_identity[1]=94;ws63_contract_rx_identity[2]=5;
+    assert(audio_periodic_push_identified(&pair_receiver,21,&identity,ws63_contract_payload,
+        (size_t)single_length+3u,10000,12000,NULL)==AUDIO_OK);
+    clock_us=10000;assert(audio_periodic_poll_timed(&pair_receiver)==AUDIO_OK && pair_received==1);
+    assert(audio_periodic_stop(&pair_receiver)==AUDIO_OK);clock_us=1000;
+}
+static void single_collect(void)
+{
+    if(model_count){last_node=model_prog[0];returned(0,0);}
+    ws63_native_tx_result value;assert(ws63_native_tx_take(1,11,&value)==AUDIO_OK && value.ticket==1 &&
+        value.targeted && value.collection_valid && value.target_wire_counter==ws63_contract_pair_window[0] &&
+        value.collect_after_us==ws63_contract_pair_window[1] && value.collect_through_us==ws63_contract_pair_window[2]);
+    ws63_contract_pair_window[5]=value.target_wire_counter;
+    if(value.raw_valid)ws63_contract_pair_window[7]=value.wire_counter;
+    ws63_contract_pair_window[9]=value.accepted_us;
+    ws63_service_tx_completion done;assert(ws63_service_tx_collected(&pair_tx_sdus,&value,&done)==AUDIO_OK &&
+        done.ready && done.generation==pair_public_generation && done.ticket==pair_public_ticket);
+    ++ws63_contract_sdu_completed[0];ws63_contract_sdu_completed[1]=done.ticket;
+    ws63_contract_sdu_completed[2]=(uint32_t)done.result;
+    assert(ws63_service_tx_quiet(&pair_tx_sdus)==AUDIO_OK);
+}
+static void single_composition(unsigned kind)
+{
+    assert(kind>=66 && kind<=74);pattern(periodic_sdu,320);single_length=kind==67?1u:kind==68?0u:320u;
+    assert(ws63_native_tx_open(1,11,(uint16_t)(kind==69?322:323))==AUDIO_OK);
+    memcpy(ws63_contract_before,ws63_test_em+64,28);
+    const audio_iob_periodic_layout layout={1,1,1,(uint8_t)(mic?4:0)};audio_iob_periodic_extent mapped;
+    assert(audio_iob_periodic_extent_get(320,327,&layout,&mapped)==AUDIO_OK);
+    const uint16_t recorded[]={mapped.pdu_limit,mapped.body_bytes,mapped.pdu_bytes,mapped.body_with_mic_bytes,
+        mapped.phy_data_bytes,mapped.data.max_fragment_data_bytes,mapped.fragments};
+    memcpy(ws63_contract_layout,recorded,sizeof(recorded));
+    ws63_native_tx_pair_window w={.target={99,500,2000,1},.received_before_us=900,.received_after_us=950};
+    ws63_service_tx_sdu r={.geometry=mapped.data,.data=single_length?periodic_sdu:NULL,.window=&w,
+        .generated_us=900,.deadline_us=10000,.parent=11,.generation=21,.ticket=99,.part_ticket={1,0},.handle=1,
+        .length=(uint16_t)single_length};
+    if(kind==69)r.length=1;
+    if(kind==70)r.data=ws63_test_em+512;
+    if(kind==71){for(unsigned n=0;n<3;n++)clock_values[n]=1000u+n;clock_count=3;clock_cursor=0;w.target.through_us=1001;}
+    direct_window(&w);audio_result result=ws63_service_tx_submit_periodic(&pair_tx_sdus,&r);
+    ws63_contract_pair_values[0]=(uint32_t)result;clock_count=clock_cursor=0;
+    if(kind>=69 && kind<=71) {
+        assert(result==(kind==69?AUDIO_E_UNSUPPORTED:kind==70?AUDIO_E_ARGUMENT:AUDIO_E_TIMEOUT));
+        no_credit_debt(0,0);
+        if(kind!=71)for(unsigned n=512;n<3576;n++)assert(ws63_test_em[n]==0xa5);
+    } else {
+        assert(result==AUDIO_OK);
+        if(kind==72){assert(ws63_native_tx_pause(1,11)==AUDIO_OK);single_collect();}
+        else {
+            program();assert(ws63_contract_captures==1);
+            if(kind==73){assert(ws63_native_tx_pause(1,11)==AUDIO_OK);live=present=0;
+                assert(ws63_native_tx_close(1,11)==AUDIO_E_BUSY);}
+            else single_decode();
+            single_collect();
+            if(kind==74) {
+                assert(ws63_native_tx_pause(1,11)==AUDIO_OK && ws63_native_tx_resume(1,11)==AUDIO_OK);
+                pair_public_ticket=r.ticket=100;pair_public_generation=r.generation=22;
+                r.generated_us=10900;r.deadline_us=20000;clock_us=11000;counter=101;
+                w=(ws63_native_tx_pair_window){.target={100,10500,12000,1},.received_before_us=10900,.received_after_us=10950};
+                direct_window(&w);memcpy(ws63_contract_before,ws63_test_em+64,28);
+                assert(ws63_service_tx_submit_periodic(&pair_tx_sdus,&r)==AUDIO_OK);program();single_collect();
+            }
+        }
+    }
+    ws63_contract_direct_values[0]=1;ws63_contract_direct_values[1]=(uint32_t)(ws63_service_tx_quiet(&pair_tx_sdus)==AUDIO_OK);
+    assert(ws63_contract_direct_values[1]);pair_snapshot_close();
 }
 static void pair_snapshot_close(void)
 {
@@ -436,6 +521,9 @@ void ws63_contract_run(unsigned kind,unsigned arg)
         }
         goto done;
     }
+#elif defined(WS63_TX_CONTRACT_SINGLE_SDU)
+    assert(arg<=1);p16(ws63_test_em+g_em_comm_sed_offset+196+168,(uint16_t)(arg?0x800:0));
+    single_composition(kind);goto done;
 #elif defined(WS63_TX_CONTRACT_DIRECT_SDU)
     assert(arg<=1);p16(ws63_test_em+g_em_comm_sed_offset+196+168,(uint16_t)(arg?0x800:0));
     direct_composition(kind);goto done;
