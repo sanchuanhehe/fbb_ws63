@@ -5363,3 +5363,9 @@ layout/TX/RX的32B hex记录共用65B栈scratch，每条一次同步print，仍�
 精确SDK链接审计分账，详sync-frame-contract.md文末及cold-record-software-20261118-r1。
 E310仍309、无新设备操作；不自动补跑已中止矩阵。首连接/安全恢复、BODY再次START、
 正式周期交付、实际更新/AUTO及M0～M5/高格式低时延继续未完成，goal ACTIVE。
+
+2026-11-18 BODY复用软件核查：扩展原通道模型，将第二START后的标准BODY/旧epoch
+隔离、公开core正式回调与绝对sink接成同一次执行；两角色各两代、8个SDU逐字节验证，
+STOP等待TX安全退休和尾帧消费，通道仅创建一次、最终RELEASE。没有生产修改或设备
+操作，不把LOCAL立即交付算r1达标，仍需真实控制器围栏/板端复用。详sync-frame-contract
+文末及body-restart-software-20261118-r1；首连接故障/安全恢复与未修订验收继续未完成。

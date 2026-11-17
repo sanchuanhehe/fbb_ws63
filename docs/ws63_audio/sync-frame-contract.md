@@ -2173,3 +2173,40 @@ opaque node1三个SDK及各自链接审计通过。最终模型和SDK的432组�
 
 下一优先接续首连接故障/静止后的安全恢复，再完成BODY通道保留START、周期r1交付、
 0x25/0x26实际更新/AUTO和已批准高格式低时延目标；M0～M5、原FAIL及长期要求不变。
+
+
+## BODY 通道复用与正式消费的组合核查（2026-11-18，接续 c30c6553）
+
+只读复核发现原 `test_body_service_channel.c` 第二次START后没有再注入有效PCM；
+另有core/sink与timed restart模型，但不能把它们机械拼接成当前BODY通道的完整证明。
+本次扩展原测试，不增加生产入口、宏、队列或策略：实际service channel/owner、
+SDU准备、标准BODY拆头/身份/重组、公开core、正式回调和绝对sink放在同一执行中。
+
+两角色各两代会话，每代2个320B SDU，按代次/角色/序号生成不同可复现字节。新代次
+的SDU计数65535→65536映射公开序号65535→0，组内标准SDU字段仍为0；不把它当成
+全局序号。第二包本地到达加入2ms夹具抖动，消费仍为首帧绝对due和due+10ms，不能
+把每帧“实际到达+60ms”当作时间轴。原生输入借用后立即改写，正式回调/消费仍逐字节
+校验组件副本。STOP时两帧都已正式交付，第一尾帧消费时TX仍在途，STOP不能完成或
+强还credit；实际service收集UNCONFIRMED退休后才恢复credit，第二尾帧消费才完成STOP。
+每角色只创建一次native路径，STOP保留、第二START复用，最后RELEASE解除关联。
+
+第二START拒绝旧公开TX/RX句柄、旧TX完成及旧原生RX队列epoch；STOP关闭准入后
+到达帧单独计为rx_stopped。另检查最终池为空、credit2、每角色消费/正式
+4/4、两次TX结果仍UNCONFIRMED、补零和已交付尾帧取消0。原较小测试继续保留N/
+组内编号非法及停止后RX拒收。这里是模型边界核查，不修复或改判任何历史硬件FAIL。
+
+原生设备/接收描述符来源、退休、LLCP对端、鉴权、时钟/任务调度仍为夹具；本地立即
+交付不等于标准r1周期派发。旧epoch拒绝也不证明“底层未退休的旧帧被错误标成新epoch”
+不可能，真实native drain围栏/控制器静止和板端复用仍须独立验证。没有新RF/QEMU/SDK/
+烧录/复位；生产源码、头文件和构建配置均与c30c6553一致，既有三SDK可复用。
+结果/复现/输入差异见 `artifacts/ws63-audio/body-restart-software-20261118-r1/review.json`。
+首个完整模型构建遇到/tmp用户quota，失败日志及临时目录清理回执保留，不能称测试通过；
+后继在artifacts内构建。范围仍是软件组合验证，不能关闭BODY硬件再次START或主goal。
+最终ASan+UBSan640池1132/1132、1440池1133/1133通过；两份保留的实际integration
+executable均独立重放通过。每份模型新组合为8正式=8消费、4TX UNCONFIRMED、每角色
+只创建1条native路径，补零/尾帧取消0。工具1313及三SDK复用c30的既有结果，未重新
+执行；只1个未编入SDK的测试源发生变化，所有生产C/头/配置一致。完整测试source/log/
+JUnit/所选ELF保留；已结束的对象目录清理另有回执，不改写原始通过/配额失败记录。
+统一 `body-restart-validation-20261118-r1/index.json` 1374项SHA复核，索引SHA256
+`0678201b43c4b7c7c03b44a1b61dc2926c82132270338ab1da101c6d93925be5`；
+提交身份由同目录release-binding.json逐blob绑定，原M0～M5/高格式低时延/AUTO继续未完成。

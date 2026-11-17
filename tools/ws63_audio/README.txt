@@ -7080,3 +7080,13 @@ Tests (Python3, CMake, Clang/ASan+UBSan; no devices):
 The real C capture tests inject foreign output BETWEEN printk calls and check
 record completeness, snapshot immutability, seal/reentry, bounds and task-only
 output. Clock/EM/console fixtures do not establish physical UART behavior.
+
+The existing standard_body_actual_service_channel_transport CTest also crosses
+the actual BODY channel -> public core -> application callback -> digital sink
+seam over retained STOP/START (two generations per role). It rejects stale
+public handles/completions/native RX epochs, crosses public16-bit sequence wrap, keeps an
+absolute sink axis despite modeled arrival jitter, waits native TX retirement
+and drains delivered tails before STOP completion. Native device/control/clock
+boundaries are fixtures. This does not enable timed r1 delivery or prove RF,
+secure software recovery, physical quiescence or hardware retained restart.
+Run it through test_host.py above; no device is touched.

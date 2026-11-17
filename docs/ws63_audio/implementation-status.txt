@@ -2348,3 +2348,11 @@ cold-record-software-20261118-r1/review.json及sync-frame-contract文末。无�
 原XO/STOP/prehost失败与TX UNCONFIRMED保留；整个goal及新高格式低时延要求未完成。
 最终ASan/UBSan1132/1133、工具1313、三个SDK通过，432组件输入逐hash一致；
 SRAM115002/可写114974B保持，formatter112B入口帧不是Host总峰值上界。
+
+2026-11-18 BODY再次START软件组合：原测试第二START无新PCM，本次复用原夹具接实际
+channel/owner/codec/公开core/正式callback/绝对sink，两角色各两代共8正式=8消费，
+4TX保持UNCONFIRMED；旧句柄/完成/原生epoch拒收、序号回绕、尾帧DRAIN/延迟退休/最终
+回收通过。最终ASan/UBSan1132/1133通过并独立重放保留executable。仅改1个测试源，
+生产代码同c30c6553，三SDK和1313工具结果复用、不是新执行；无HIL/RF。LOCAL模式
+不算r1达标；安全恢复、底层静止、硬件复用及M0～M5/高目标继续未完成。详sync-frame-
+contract文末、body-restart-software-20261118-r1/review.json；quota失败/清理回执保留。
