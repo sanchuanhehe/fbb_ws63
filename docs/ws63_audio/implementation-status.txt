@@ -2405,3 +2405,12 @@ signed不变，无HIL/RF/刷板/复位。当前SDK仍BODY FIFO/LOCAL，新入口
 下一正常业务A/R选择与协商/安装后接到真实channel，不能删guard/改r1或另设固定档。
 详sync-frame-contract.md当日接入节和timed-body-bridge-software-20261118-r1/review.json。
 主goal及高格式低时延、同步/恢复/安全/普通SLE/AUTO/长测继续ACTIVE未完成。
+
+2026-11-18 软件增量：固定事件映射的A/R候选推导复用完整service checker，business
+显式选择、失败无模板回退；同wire经标准codec进入定时BODY/重组/正式core回调/
+绝对sink组合测试。详periodic-service-budget.md当日节。默认SDK仍FIFO/LOCAL，
+无新正常控制/native安装/两板/RF通过；所有原未完成项保留，goal ACTIVE。
+
+  当日最终证据：host-ar-derived-{640,1440}-20261118-r2分别1215/1216通过；
+  1330工具、2880+1080独立旧模型和三SDK通过。ar-derived-software-20261118-r1
+  保存review、快照差异、原失败及哈希；无新硬件/空口/校准/安全/AUTO通过。

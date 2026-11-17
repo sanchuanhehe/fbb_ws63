@@ -80,4 +80,23 @@ typedef struct { audio_iob_service_reason reason; uint8_t direction, sdu; } audi
  * Error is optional and written on both success/failure. */
 audio_result audio_iob_service_measure(const audio_iob_service_request *,
     audio_iob_service_budget *,audio_iob_service_error *);
+/* Component-wise minimum A/R for this FIXED event map/source model, rounded
+ * upward to an explicit engineering quantum within encoded24bit bounds.
+ * No instant/period/PHY/event-map changes, retiming of an accepted transaction,
+ * resource admission, clock calibration or native support is implied. */
+typedef struct {
+    uint32_t quantum_us,anchor_min_us,anchor_max_us,reference_min_us,reference_max_us;
+    uint8_t version;
+} audio_iob_timing_limits;
+typedef struct { uint32_t anchor_us,reference_us; } audio_iob_service_timing;
+/* Optional error: reason/direction/SDU identify an unmet static constraint.
+ * Unknown completion/dispatch/consume/clock inputs remain BUSY. Minima beyond
+ * the declared ranges return UNSUPPORTED, full-check deadline failures retain
+ * TIMEOUT as MODEL rejection, not a packet-expiry event. No larger A/R can fix
+ * the fixed model's deadline/playout deficit; vary the schedule only by a new
+ * separately negotiated candidate. Inputs/output/error disjoint; aliases are
+ * rejected without writing. Output unchanged on ANY failure; no heap/static
+ * workspace/clock/callback. Planner/task use only, not a new ISR operation. */
+audio_result audio_iob_service_derive(const audio_iob_service_request *,const audio_iob_timing_limits *,
+    audio_iob_service_timing *,audio_iob_service_error *);
 #endif

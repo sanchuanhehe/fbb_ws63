@@ -174,6 +174,135 @@ static void invalid(void)
     }
     reject(&r,AUDIO_E_TIMEOUT,AUDIO_SERVICE_DEADLINE,0);
 }
+static audio_iob_timing_limits limits(void)
+{
+    return (audio_iob_timing_limits){.version=1,.quantum_us=1,
+        .anchor_max_us=0xffffff,.reference_max_us=0xffffff};
+}
+static void derive_rejected(const audio_iob_service_request *r,const audio_iob_timing_limits *l,
+    audio_result expected,audio_iob_service_reason reason,unsigned direction,unsigned sdu)
+{
+    audio_iob_service_timing out={0xa5a5a5a5,0x5a5a5a5a},before=out;
+    audio_iob_wire before_wire=*r->wire;audio_iob_service_request before_request=*r;
+    audio_iob_service_error e;
+    assert(audio_iob_service_derive(r,l,&out,&e)==expected && e.reason==reason &&
+        e.direction==direction && e.sdu==sdu && !memcmp(&out,&before,sizeof(out)));
+    assert(!memcmp(r->wire,&before_wire,sizeof(before_wire)) && !memcmp(r,&before_request,sizeof(*r)));
+}
+static void timing_derivation(void)
+{
+    audio_iob_wire w=wire(),before=w;audio_iob_service_request r=request(&w);
+    audio_iob_timing_limits l=limits();audio_iob_service_timing t;audio_iob_service_error e;
+    /* Two SDUs per group: last source and first reverse-direction delivery
+     * constrain DIFFERENT scalar fields. Neither comes from template8ms/2.5ms. */
+    assert(audio_iob_service_derive(&r,&l,&t,&e)==AUDIO_OK && e.reason==AUDIO_SERVICE_OK);
+    assert(t.anchor_us==4129 && t.reference_us==2100 && !memcmp(&w,&before,sizeof(w)));
+    w.anchor_delay_us=t.anchor_us;w.reference_delay_us=t.reference_us;
+    audio_iob_service_budget out;
+    assert(audio_iob_service_measure(&r,&out,NULL)==AUDIO_OK);
+    --w.anchor_delay_us;reject(&r,AUDIO_E_TIMEOUT,AUDIO_SERVICE_DELIVERY,1);++w.anchor_delay_us;
+    --w.reference_delay_us;reject(&r,AUDIO_E_TIMEOUT,AUDIO_SERVICE_SOURCE_SETUP,0);
+    w=wire();l.quantum_us=125;
+    assert(audio_iob_service_derive(&r,&l,&t,NULL)==AUDIO_OK && t.anchor_us==4250 && t.reference_us==2125);
+    l.anchor_min_us=4300;l.reference_min_us=2200;
+    assert(audio_iob_service_derive(&r,&l,&t,NULL)==AUDIO_OK && t.anchor_us==4375 && t.reference_us==2250);
+    l=limits();l.anchor_max_us=4128;derive_rejected(&r,&l,AUDIO_E_UNSUPPORTED,AUDIO_SERVICE_DELIVERY,1,0);
+    l=limits();l.reference_max_us=2099;derive_rejected(&r,&l,AUDIO_E_UNSUPPORTED,AUDIO_SERVICE_SOURCE_SETUP,0,1);
+    l=limits();w.first_flush=w.second_flush=2;
+    assert(audio_iob_service_derive(&r,&l,&t,NULL)==AUDIO_OK && !t.anchor_us && t.reference_us==2100);
+    /* Fragmented source: last PDU, not first-fragment airtime, bounds r1. */
+    w=wire();w.group_interval=160;w.events=4;w.event_interval=10;
+    w.first_period_us=w.second_period_us=20000;w.first_sdu=w.second_sdu=640;
+    w.first_pdu=w.second_pdu=160;w.first_max_time=w.second_max_time=5;
+    w.first_new_packets=w.second_new_packets=4;r=request(&w);r.frame_us[0]=r.frame_us[1]=400;
+    for(unsigned d=0;d<2;d++){r.direction[d].event_count=4;for(unsigned i=0;i<4;i++)r.direction[d].new_event[i]=(uint8_t)i;}
+    assert(audio_iob_service_derive(&r,&l,&t,NULL)==AUDIO_OK && t.anchor_us==5875 && t.reference_us==2100);
+    /* Asymmetric periods/ready bounds: direction1/SDU0 now owns R. */
+    w=wire();w.second_period_us=10000;r=request(&w);r.direction[1].event_count=1;
+    r.direction[1].first_ready_phase_us=5000;
+    assert(audio_iob_service_derive(&r,&l,&t,NULL)==AUDIO_OK && t.anchor_us==4129 && t.reference_us==6100);
+    l.reference_max_us=6099;derive_rejected(&r,&l,AUDIO_E_UNSUPPORTED,AUDIO_SERVICE_SOURCE_SETUP,1,0);
+}
+static void timing_failures(void)
+{
+    audio_iob_wire w=wire();audio_iob_service_request r=request(&w);audio_iob_timing_limits l=limits();
+    audio_iob_service_timing t={3,7};audio_iob_service_error e;
+    assert(audio_iob_service_derive(NULL,&l,&t,&e)==AUDIO_E_ARGUMENT);
+    assert(audio_iob_service_derive(&r,NULL,&t,&e)==AUDIO_E_ARGUMENT);
+    assert(audio_iob_service_derive(&r,&l,NULL,&e)==AUDIO_E_ARGUMENT && t.anchor_us==3 && t.reference_us==7);
+    l.version=0;derive_rejected(&r,&l,AUDIO_E_UNSUPPORTED,AUDIO_SERVICE_FIELDS,0,0);
+    l=limits();l.quantum_us=0;derive_rejected(&r,&l,AUDIO_E_ARGUMENT,AUDIO_SERVICE_FIELDS,0,0);
+    l=limits();l.quantum_us=0x1000000;derive_rejected(&r,&l,AUDIO_E_ARGUMENT,AUDIO_SERVICE_FIELDS,0,0);
+    l=limits();l.anchor_min_us=2;l.anchor_max_us=1;derive_rejected(&r,&l,AUDIO_E_ARGUMENT,AUDIO_SERVICE_FIELDS,0,0);
+    l=limits();l.reference_max_us=0x1000000;derive_rejected(&r,&l,AUDIO_E_ARGUMENT,AUDIO_SERVICE_FIELDS,0,0);
+    l=limits();w.anchor_delay_us=0x1000000;derive_rejected(&r,&l,AUDIO_E_DATA,AUDIO_SERVICE_FIELDS,0,0);
+    w=wire();w.reference_delay_us=0x1000000;derive_rejected(&r,&l,AUDIO_E_DATA,AUDIO_SERVICE_FIELDS,0,0);w=wire();
+    r.direction[0].producer_cutoff_us=1;derive_rejected(&r,&l,AUDIO_E_DATA,AUDIO_SERVICE_EVENT_MAP,0,0);r=request(&w);
+    r.direction[0].producer_cutoff_us=INT32_MIN;derive_rejected(&r,&l,AUDIO_E_UNSUPPORTED,AUDIO_SERVICE_SOURCE_SETUP,0,1);r=request(&w);
+    r.direction[1].host_bound_us=UINT32_MAX;derive_rejected(&r,&l,AUDIO_E_UNSUPPORTED,AUDIO_SERVICE_DELIVERY,1,0);r=request(&w);
+    r.direction[0].deadline_us=1000;derive_rejected(&r,&l,AUDIO_E_TIMEOUT,AUDIO_SERVICE_DEADLINE,0,0);r=request(&w);
+    for(unsigned d=0;d<2;d++) {
+        r.direction[d].playout_origin=AUDIO_PLAYOUT_FROM_COMPLETION;
+        r.direction[d].receive_buffer_us=10000;r.direction[d].delivery_response_us=100;
+        r.direction[d].consume_response_us=250;
+    }
+    derive_rejected(&r,&l,AUDIO_E_BUSY,AUDIO_SERVICE_TIMING_UNKNOWN,0,0);
+    r.direction[0].timing_specified=r.direction[1].timing_specified=AUDIO_SERVICE_RX_ALL;
+    assert(audio_iob_service_derive(&r,&l,&t,NULL)==AUDIO_OK);
+    r.direction[0].receive_buffer_us=1;derive_rejected(&r,&l,AUDIO_E_TIMEOUT,AUDIO_SERVICE_PLAYOUT,0,0);
+    r=request(&w);l.quantum_us=0xffffff;
+    r.direction[0].deadline_us=r.direction[1].deadline_us=UINT32_MAX;
+    assert(audio_iob_service_derive(&r,&l,&t,NULL)==AUDIO_OK && t.anchor_us==0xffffff && t.reference_us==0xffffff);
+    /* Overlapping outputs/errors must not corrupt a previously accepted wire,
+     * policy or the caller's result, even when other input fields are invalid. */
+    r=request(&w);l=limits();audio_iob_wire before=w;
+    assert(audio_iob_service_derive(&r,&l,(void *)&w,&e)==AUDIO_E_ARGUMENT && !memcmp(&w,&before,sizeof(w)));
+    assert(audio_iob_service_derive(&r,&l,&t,(void *)&w)==AUDIO_E_ARGUMENT && !memcmp(&w,&before,sizeof(w)));
+    audio_iob_service_request before_r=r;
+    assert(audio_iob_service_derive(&r,&l,(void *)&r,NULL)==AUDIO_E_ARGUMENT && !memcmp(&r,&before_r,sizeof(r)));
+    audio_iob_timing_limits before_l=l;
+    assert(audio_iob_service_derive(&r,&l,(void *)&l,NULL)==AUDIO_E_ARGUMENT && !memcmp(&l,&before_l,sizeof(l)));
+    audio_iob_service_timing before_t=t;
+    assert(audio_iob_service_derive(&r,&l,&t,(void *)&t)==AUDIO_E_ARGUMENT && !memcmp(&t,&before_t,sizeof(t)));
+    audio_iob_periodic_geometry g={0};r.geometry[0]=&g;
+    assert(audio_iob_service_derive(&r,&l,(void *)&g,NULL)==AUDIO_E_ARGUMENT);
+}
+static void timing_grid(void)
+{
+    /* Exhaust the EXISTING full checker, not another airtime/scheduler model:
+     * every feasible125us grid point must be >= the derived component-wise
+     * minimum. Includes asymmetric collection periods, FT and receive origins. */
+    const unsigned periods[]={2500,5000,10000};unsigned cases=0,points=0;
+    for(unsigned i=0;i<3;i++)for(unsigned ft=1;ft<=2;ft++)for(unsigned late=0;late<2;late++)
+      for(unsigned completion=0;completion<2;completion++) {
+        audio_iob_wire w=wire();w.first_period_us=periods[i];w.second_period_us=10000;
+        w.events=4;w.event_interval=8;w.first_max_time=w.second_max_time=4;
+        w.first_sdu=w.second_sdu=w.first_pdu=w.second_pdu=32;
+        w.first_new_packets=10000u/periods[i];w.second_new_packets=1;
+        w.first_flush=w.second_flush=ft;audio_iob_service_request r=request(&w);
+        r.frame_us[0]=r.frame_us[1]=350;
+        for(unsigned d=0;d<2;d++) {
+            unsigned count=d?1u:10000u/periods[i],p=d?10000u:periods[i];
+            r.direction[d].first_ready_phase_us=p/2u;r.direction[d].event_count=(uint8_t)count;
+            r.direction[d].deadline_us=60000;
+            for(unsigned j=0;j<count;j++)r.direction[d].new_event[j]=(uint8_t)(late?4u-count+j:j);
+            if(completion){r.direction[d].playout_origin=AUDIO_PLAYOUT_FROM_COMPLETION;
+                r.direction[d].receive_buffer_us=20000;r.direction[d].delivery_response_us=100;
+                r.direction[d].consume_response_us=250;r.direction[d].timing_specified=AUDIO_SERVICE_RX_ALL;}
+        }
+        audio_iob_timing_limits l=limits();l.quantum_us=125;
+        audio_iob_service_timing t;assert(audio_iob_service_derive(&r,&l,&t,NULL)==AUDIO_OK);
+        unsigned min_a=UINT32_MAX,min_r=UINT32_MAX;audio_iob_service_budget out;
+        for(unsigned a=0;a<=8000;a+=125)for(unsigned ref=0;ref<=7000;ref+=125) {
+            w.anchor_delay_us=a;w.reference_delay_us=ref;points++;
+            if(audio_iob_service_measure(&r,&out,NULL)!=AUDIO_OK)continue;
+            assert(a>=t.anchor_us && ref>=t.reference_us);
+            if(a<min_a)min_a=a;if(ref<min_r)min_r=ref;
+        }
+        assert(min_a==t.anchor_us && min_r==t.reference_us);cases++;
+    }
+    printf("Derived timing checked against %u fixed-map cases / %u grid points; MODEL only\n",cases,points);
+}
 static void dump(void)
 {
     const unsigned periods[]={2500,5000,10000},references[]={0,1000,2500,5000};
@@ -214,6 +343,7 @@ static void dump(void)
 int main(int argc,char **argv)
 {
     if(argc==2 && !strcmp(argv[1],"--dump")){dump();return 0;}
+    if(argc==2 && !strcmp(argv[1],"--derive")){timing_derivation();timing_failures();timing_grid();return 0;}
     timeline();completion_axis();fragments_and_parent();invalid();
     puts("Periodic service necessary conditions PASS; declared/model bounds, no native/RF/AUTO proof");return 0;
 }

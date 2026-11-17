@@ -235,9 +235,55 @@ static void framed_layout(void)
     assert(audio_iob_business_measure(&r,&w,&out,NULL)==AUDIO_OK && !w.service.geometry[0] && !w.service.geometry[1]);
     puts("Declared complete-PDU layout -> DATA geometry -> airtime/slots/service: MODEL only, no native capability");
 }
+static void derived_timing(void)
+{
+    audio_business_contract c=contract();audio_business_plan b;
+    assert(audio_business_prepare(&c,&b,NULL)==AUDIO_OK);
+    audio_radio_candidate candidate={71,3,4,0};audio_radio_snapshot snapshot={1,2,3,100,200};
+    audio_radio_query q={.business=&b,.candidate=&candidate,.snapshot=&snapshot};
+    audio_iob_wire p=profile(),before=p;audio_iob_psk2_mode mode={1,10};
+    audio_iob_business_request r=request(&q,&p,&mode);audio_iob_business_workspace w;
+    audio_iob_business_budget out;audio_iob_business_error e;
+    audio_iob_timing_limits timing={.version=1,.quantum_us=125,.anchor_max_us=20000,.reference_max_us=20000};
+    r.timing_limits=&timing;
+    assert(audio_iob_business_measure(&r,&w,&out,&e)==AUDIO_OK && e.stage==AUDIO_BUSINESS_BUDGET_OK);
+    assert(out.wire.anchor_delay_us==4375 && out.wire.reference_delay_us==2125 &&
+        w.service.wire==&w.wire && out.service.direction[0].delivery_offset_us==4375 &&
+        out.frame_us[0]==1404 && out.geometry.occupied_us==6750 && !memcmp(&p,&before,sizeof(p)));
+    /* Explicit standard layout must use the same SDU/complete-PDU geometry,
+     * full PHY and derived timing. No magic head-length increment is added. */
+    const audio_iob_periodic_layout layout={1,1,1,4};r.layout[0]=r.layout[1]=&layout;
+    assert(audio_iob_business_measure(&r,&w,&out,NULL)==AUDIO_OK && out.wire.anchor_delay_us==4375 &&
+        out.wire.reference_delay_us==2125 && w.service.geometry[0]==&w.data_geometry[0]);
+    /* A zero template is now a candidate input, never a stale fallback on a
+     * failed range/deadline/unknown-time decision. */
+    p.anchor_delay_us=p.reference_delay_us=0;
+    assert(audio_iob_business_measure(&r,&w,&out,NULL)==AUDIO_OK && out.wire.anchor_delay_us==4375);
+    timing.anchor_max_us=4374;rejected(&r,AUDIO_E_UNSUPPORTED,AUDIO_BUSINESS_BUDGET_SERVICE);
+    timing.anchor_max_us=20000;timing.reference_max_us=2124;
+    rejected(&r,AUDIO_E_UNSUPPORTED,AUDIO_BUSINESS_BUDGET_SERVICE);timing.reference_max_us=20000;
+    c.schema_version=AUDIO_BUSINESS_RECEIVE_VERSION;
+    for(unsigned d=0;d<2;d++){c.direction[d].playout_origin=AUDIO_PLAYOUT_FROM_COMPLETION;c.direction[d].playout_target_us=10000;}
+    assert(audio_business_prepare(&c,&b,NULL)==AUDIO_OK);
+    rejected(&r,AUDIO_E_BUSY,AUDIO_BUSINESS_BUDGET_SERVICE);
+    for(unsigned d=0;d<2;d++){r.source[d].timing_specified=AUDIO_SERVICE_RX_ALL;
+        r.source[d].delivery_response_us=100;r.source[d].consume_response_us=250;}
+    assert(audio_iob_business_measure(&r,&w,&out,NULL)==AUDIO_OK &&
+        out.service.direction[0].max_ready_to_consume_us==18979 && out.service.direction[1].max_ready_to_consume_us==20729);
+    r.first_direction=1;r.source[0].ready_phase_us=1500;
+    assert(audio_iob_business_measure(&r,&w,&out,NULL)==AUDIO_OK && out.wire.reference_delay_us==2625 &&
+        w.service.direction[1].first_ready_phase_us==1500 && w.service.direction[0].first_ready_phase_us==1000);
+    /* Default contract is deliberately unchanged: callers reviewing an already
+     * installed wire cannot silently retime it through this opt-in API. */
+    r.timing_limits=NULL;p=profile();r=request(&q,&p,&mode);
+    for(unsigned d=0;d<2;d++)r.source[d].timing_specified=AUDIO_SERVICE_RX_ALL;
+    assert(audio_iob_business_measure(&r,&w,&out,NULL)==AUDIO_OK && out.wire.anchor_delay_us==8000 && out.wire.reference_delay_us==2500);
+    puts("Business candidate derives A/R through existing full service budget; no negotiation/native execution proof");
+}
 int main(int argc,char **argv)
 {
     if(argc==2 && !strcmp(argv[1],"--dump")){dump();return 0;}
     if(argc==2 && !strcmp(argv[1],"--framed")){framed_layout();return 0;}
+    if(argc==2 && !strcmp(argv[1],"--timing")){derived_timing();return 0;}
     derivation();completion_origin();failures();puts("Business-driven complete-frame/slot/parent/per-SDU MODEL budget PASS; no native/AUTO execution proof");return 0;
 }

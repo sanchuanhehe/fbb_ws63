@@ -21,6 +21,7 @@ static ws63_service_timing timing;
 static audio_result bridge_clock_result=AUDIO_OK;
 static uint64_t bridge_clock_delay,delivery_due,playout_due;
 static unsigned bridge_reentry;
+static uint32_t derived_frame_us[2];
 static audio_iob_wire accepted_wire;
 audio_result ws63_native_llcp_task_clock(uint16_t acb,uint32_t generation,audio_radio_task_sample *out)
 {
@@ -81,6 +82,43 @@ static void review_geometry(const audio_iob_periodic_layout *layout,unsigned rol
     mapped=r->rows[0].frame_extent[role];
     assert(mapped.data.max_fragment_data_bytes==320u/pdu_count && mapped.fragments==pdu_count &&
         mapped.pdu_bytes==body_size+4 && mapped.phy_data_bytes==body_size+4u+layout->mic_bytes);
+}
+static void derive_wire(const audio_iob_periodic_layout *layout)
+{
+    /* Fixed-event INITIAL candidate, not an in-place change to a live link.
+     * The normal control/native acceptance is still a fixture in this test. */
+    audio_iob_service_request request={.wire=&accepted_wire,.geometry={&mapped.data,&mapped.data}};
+    for(unsigned d=0;d<2;d++) {
+        const audio_iob_direction phy={.sdu_max=320,.pdu_max=mapped.pdu_bytes,.storage_bytes=mapped.phy_data_bytes,
+            .frame=0,.bandwidth=0,.pilot=3,.crc_type=0,.feedback=(uint8_t)(d?7:26)};
+        assert(audio_ws63_radio_airtime(NULL,&phy,&request.frame_us[d])==AUDIO_OK);
+        request.direction[d]=(audio_iob_service_policy){.first_ready_phase_us=2000,.source_jitter_us=250,
+            .submit_bound_us=1000,.producer_cutoff_us=-1000,.host_bound_us=500,.clock_error_us=250,
+            .deadline_us=100000,.burst_sdu_limit=1,.event_count=1,.playout_origin=AUDIO_PLAYOUT_FROM_COMPLETION,
+            .receive_buffer_us=60000,.delivery_response_us=100,.consume_response_us=100,.timing_specified=AUDIO_SERVICE_RX_ALL};
+        derived_frame_us[d]=request.frame_us[d];
+    }
+    const audio_iob_timing_limits limits={.version=1,.quantum_us=125,.anchor_max_us=20000,.reference_max_us=20000};
+    audio_iob_service_timing selected;
+    assert(audio_iob_service_derive(&request,&limits,&selected,NULL)==AUDIO_OK && selected.reference_us==4250 && selected.anchor_us!=8000);
+    accepted_wire.anchor_delay_us=selected.anchor_us;accepted_wire.reference_delay_us=selected.reference_us;
+    uint8_t packet[AUDIO_IOB_WIRE_MAX];size_t length=0;audio_iob_wire decoded;
+    assert(audio_iob_wire_encode(AUDIO_IOB_ESTABLISH,&accepted_wire,packet,sizeof(packet),&length)==AUDIO_OK && length==56 &&
+        audio_iob_wire_decode(AUDIO_IOB_ESTABLISH,packet,length,&decoded)==AUDIO_OK && decoded.anchor_delay_us==selected.anchor_us &&
+        decoded.reference_delay_us==selected.reference_us);
+    accepted_wire=decoded;
+    /* Use a generation phase INSIDE the same derived collection window.
+     * No fake receipt at a later group after clock/Host work. */
+    audio_radio_task_sample sample;assert(ws63_native_llcp_task_clock(0,11,&sample)==AUDIO_OK);
+    const audio_radio_task_limits projection={1000000,0,0,1};audio_iob_collect_window choice;
+    assert(audio_iob_collect_at_origin(&accepted_wire,direction_first,0,&sample,11,clock_us,&projection,5,1000,&choice)==AUDIO_OK);
+    clock_origin=choice.group.earliest_us-selected.reference_us+2000u;clock_us=clock_origin;
+    /* The declared source/clock envelope must include this conditional model
+     * projection span;100us would understate its coarse-clock quantization. */
+    assert(choice.group.latest_us-choice.group.earliest_us<=250 &&
+        clock_origin-(choice.group.latest_us-selected.reference_us)>=1750 &&
+        clock_origin-(choice.group.earliest_us-selected.reference_us)<=2250);
+    assert(layout->mic_bytes==0 || layout->mic_bytes==4);
 }
 static uintptr_t core_lock(void *u) { (void)u;return osal_irq_lock(); }
 static void core_unlock(void *u,uintptr_t key) { (void)u;osal_irq_restore((unsigned)key); }
@@ -221,7 +259,7 @@ static void bridge_rejections(void)
 int main(int argc,char **argv)
 {
     assert(argc==2 || argc==3);unsigned role=(unsigned)strtoul(argv[1],NULL,10);assert(role<2);
-    use_window=argc==3?(unsigned)strtoul(argv[2],NULL,10):0;assert(use_window<=7);direction_first=1u-role;
+    use_window=argc==3?(unsigned)strtoul(argv[2],NULL,10):0;assert(use_window<=8);direction_first=1u-role;
     setup();clock_origin=use_window?1000000:1000;clock_us=clock_origin;
     if(use_window>=4) {
         retired_close();live=present=1;native_profile(1);assert(ws63_native_tx_open(1,11,323)==AUDIO_OK);
@@ -246,6 +284,7 @@ int main(int argc,char **argv)
     assert(audio_iob_periodic_extent_get(320,(uint16_t)accepted_wire.first_pdu,&layout,&mapped)==AUDIO_OK &&
         mapped.data.max_fragment_data_bytes==320u/pdu_count && mapped.body_bytes==body_size && mapped.fragments==pdu_count);
     if(use_window>=3)review_geometry(&layout,role);
+    if(use_window==8)derive_wire(&layout);
     for(unsigned i=0;i<320;i++)pcm[i]=(uint8_t)(i*37u+role*91u+11u);
     const audio_backend backend={.capabilities=AUDIO_BACKEND_REQUIRED|(use_window>=5?AUDIO_BACKEND_RECEIVE_BUDGET_EXPERIMENT:0),.tx_credits=(uint8_t)(use_window>=2?1:2),.lock=core_lock,
         .unlock=core_unlock,.in_isr=core_isr,.now_us=core_clock,.request=control,.transmit=transmit_sdu};
@@ -284,6 +323,9 @@ int main(int argc,char **argv)
     if(use_window>=2)for(unsigned n=0;n<sizeof(bodies);n++)assert(((uint8_t *)bodies)[n]==0xa5);
     memset(bodies,0xa5,sizeof(bodies)); /* native owns both copies */
     produce_current_group();assert(stats().programmed==pdu_count && stats().inflight==pdu_count);
+    if(use_window==8)clock_us=collection.group.group.latest_us+
+        (direction_first?0u:accepted_wire.first_max_time*125u)+derived_frame_us[direction_first?0:1]+500u;
+    const uint64_t completed_at=clock_us;
     const audio_callbacks assembly_cb={.receive=receive_sdu};
     assert((use_window>=5?audio_periodic_init_budgeted(&rx,receive,mapped.data.max_sdu_bytes,mapped.data.max_fragment_data_bytes,
         &assembly_cb,rx_clock,NULL,60000):audio_periodic_init_timed(&rx,receive,mapped.data.max_sdu_bytes,mapped.data.max_fragment_data_bytes,
@@ -340,11 +382,15 @@ int main(int argc,char **argv)
         !core.stats.tx_used && core.stats.credits==backend.tx_credits);
     if(use_window>=5) {
         playout_due=core.next_playout;
-        assert(playout_due==clock_origin+500u+60000u && playout_due!=delivery_due+60000u &&
+        assert(playout_due==completed_at+60000u && playout_due!=delivery_due+60000u &&
             core.stats.receive_budget_anchors==1 && !core.stats.receive_budget_invalid && !core.stats.callback_in_isr);
     }
     clock_us=use_window>=5?playout_due:clock_origin+70000;assert(audio_poll(&core)==AUDIO_OK && app_consumed==1 && !core.stats.rx_used);
     if(use_window>=5)puts("TIMED_BODY_MODEL complete SDU receipt -> standard BODY -> actual native owner (constructor/transport fixtures) -> identified reassembly -> conditional r1 poll -> formal core callback -> completion-budget absolute sink; no RF/calibrated bound claim");
+    if(use_window==8)printf("DERIVED_BODY_MODEL A=%u R=%u gen=%llu receipt=%llu complete=%llu delivery=%llu consume=%llu; declared/fixture clock bounds only\n",
+        accepted_wire.anchor_delay_us,accepted_wire.reference_delay_us,(unsigned long long)clock_origin,
+        (unsigned long long)collection.received_before_us,(unsigned long long)completed_at,
+        (unsigned long long)delivery_due,(unsigned long long)playout_due);
     assert(audio_periodic_stop(&rx)==AUDIO_OK);operation(AUDIO_STOP);operation(AUDIO_RELEASE);
     retired_close();assert(!depth && !irq);return 0;
 }

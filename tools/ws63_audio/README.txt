@@ -7149,3 +7149,15 @@ secure验证下层原厂构造器/计数器，依赖已固定本地严格ROM QEM
 以上工具仅软件执行/构建，不烧录、复位、访问USB或改设备。输入/输出/完整argv见
 sync-frame-contract.md当日接入节及timed-body-bridge-software-20261118-r1/review.json。
 默认BODY仍LOCAL，新桥接没有SDK模式开关；现有时间/安全/native/资源guard继续保持。
+
+固定事件A/R初选和定时BODY组合回归（2026-11-18）：
+  python3 tools/ws63_audio/test_host.py NEW --sanitize [--pool-1440]
+  python3 tools/ws63_audio/audit_service.py NEW_AUDIT --host-build artifacts/ws63-audio/NEW
+  python3 tools/ws63_audio/audit_service.py NEW_BUSINESS_AUDIT --host-build artifacts/ws63-audio/NEW --business
+  已构建test_iob_service --derive / test_iob_business --timing /
+  test_iob_pair_pipeline_plain|secure ROLE 8亦可单独运行；ASan环境设detect_leaks=0。
+  输入：源码、显式时序min/max/quantum、声明PHY/Host/时钟界；输出：新artifact源码/
+  JUnit/日志，或C断言和明确MODEL标记。使用原service/business/airtime及原生适配器，
+  不新增设备工具、协议所有者、队列或credit。无USB/烧录/复位；不是固件AUTO能力。
+  固定映射最小A/R、未知/容量/期限拒绝、失败不发布与24场景88920网格点；BODY
+  组合含条件时钟、构造器/传输/退休夹具，未证明空口或真实加密。详periodic-service-budget.md。

@@ -2514,3 +2514,21 @@ bare探针2288→2304、clock offset0→16，不把该bare总尺寸冒充带全�
 间接publisher、ROM、上下文/IRQ/异常与callback下游尚无完整峰值上界，不能把跨构建
 的入口帧机械累加或宣称7KiB安全保证。Host8192B/7KiB工程门槛/检测不变，本轮没有
 新硬件水位。详stack-timed-body-bridge-{body,timed1440}-20261118-r1及software/rv32-static。
+
+2026-11-18 A/R派生预算静态复核（非新硬件峰值）
+  证据：ar-derived-software-20261118-r1/selected-stack-review.json、rv32-static/；
+  stack-ar-derived-{body,timed1440}-20261118-r1。父版本4c7cea79e对照。
+  同SDK实际入口帧：business_measure320B、radio_candidate_query352B均未变；
+  旧service_measure400B，新公开wrapper0B、measure256B、layout160B。旧公开
+  service_measure→wire_encode96→transfer48为544B入口和；新旧模式经
+  measure→layout→wire_encode→transfer为560B，增加16B。各实际边/栈调整
+  保留，不把分支顺序执行的frame/phases另机械相加。
+  新可选derive352→measure256→layout160→wire_encode96→transfer48为912B，
+  是选定静态调用段入口和，不是含业务调用者、ROM、间接调用/异常context的完整峰值。
+  derive先自行layout再调用measure，前一个layout已退出，不能同时累计两份layout。
+  bare RV32 -Os编译报告另为derive368/measure272/layout160，和SDK帧分开，不混加。
+  BODY静态SRAM115602/可写115574B，timed1440为174024/173996B，均未增加；
+  非SRAM代码/只读输入段分别241332/283709B，较4c7均+908B，不当成新增RAM。
+  request仅新增借用timing_limits指针，无新长期workspace、PCM池/credit/堆分配。
+  SDK中derive已链接但平台默认未启用，BODY定时桥接仍GC；尚未测实际路径水位。
+  8KiB共享Host栈/7KiB工程余量门槛保持原义；本证据未覆盖安全/异常等完整上界。

@@ -130,6 +130,16 @@ audio_result audio_iob_business_measure(const audio_iob_business_request *r,
     /* Last fallible operation writes only its transactional output subobject.
      * No large local result copy, partial output publication or static scratch. */
     audio_iob_service_error service_error;
+    if(r->timing_limits) {
+        audio_iob_service_timing selected;
+        result=audio_iob_service_derive(&w->service,r->timing_limits,&selected,&service_error);
+        if(result!=AUDIO_OK) {
+            reject(error,AUDIO_BUSINESS_BUDGET_SERVICE,service_error.direction,result);
+            if(error)error->service=service_error;
+            return result;
+        }
+        w->wire.anchor_delay_us=selected.anchor_us;w->wire.reference_delay_us=selected.reference_us;
+    }
     result=audio_iob_service_measure(&w->service,&out->service,&service_error);
     if(result!=AUDIO_OK) {
         reject(error,AUDIO_BUSINESS_BUDGET_SERVICE,service_error.direction,result);

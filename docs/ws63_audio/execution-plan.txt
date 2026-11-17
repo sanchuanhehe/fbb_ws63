@@ -5414,3 +5414,13 @@ signed不变，无HIL/RF/刷板/复位。当前SDK仍BODY FIFO/LOCAL，新入口
 下一正常业务A/R选择与协商/安装后接到真实channel，不能删guard/改r1或另设固定档。
 详sync-frame-contract.md当日接入节和timed-body-bridge-software-20261118-r1/review.json。
 主goal及高格式低时延、同步/恢复/安全/普通SLE/AUTO/长测继续ACTIVE未完成。
+
+2026-11-18 当前接续：4c7cea79e后完成固定事件安排的A/R业务候选推导及实际C
+BODY定时收发/正式回调/sink组合，不改变已接受wire或板端参数。统一模型/约束/
+具体证据详periodic-service-budget.md当日节、ar-derived-software-20261118-r1。
+下一边界仍是正常配置/协商/安装接入与周期RX，不能仅解除BODY+TIMING互斥或复制
+8ms/6ms。原高格式低时延/AUTO与M0～M5未完成；无新硬件操作或RF改接。
+
+  当日A/R小里程碑验证：最终主机1215/1216全通过、工具1330、旧独立oracle
+  2880+1080零差异、SDK三配置通过。正文/哈希/Host测试快照差异在
+  periodic-service-budget.md；真实控制/安装/周期RX仍未完成，不改变goal状态。

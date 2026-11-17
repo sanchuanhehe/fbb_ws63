@@ -34,6 +34,10 @@ typedef struct {
      * PDU buffer policy and MIC matching limits. Derives DATA geometry from
      * this query's actual PCM SDU; does NOT select/prove a WS63 wire mode. */
     const audio_iob_periodic_layout *layout[2];
+    /* Explicit INITIAL-candidate timing policy. NULL preserves the template
+     * A/R exactly. Derivation failure never falls back to stale constants.
+     * Selected A/R travels in the same resulting wire, not private fields. */
+    const audio_iob_timing_limits *timing_limits;
 } audio_iob_business_request;
 typedef struct {
     audio_business_plan business;

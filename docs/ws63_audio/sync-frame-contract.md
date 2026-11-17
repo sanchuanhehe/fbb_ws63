@@ -2388,3 +2388,12 @@ BODY ea8ca539b2f92d5407b7b9360981e6807e77299d3dbfd46a3b3e52fa5f16e215（保持�
 timed1440 97afe114c51ae63d85884cf0b2ff2396ed23e3a104c4aeb9e400ea88f817d281；
 SLE b20d0b58c8d1205beabed6aee06d3dab4ef86aad07df34c5227f2faec49b6fb5（保持）。
 以上不是两板新HIL或本期完成声明；原未修订门槛和goal ACTIVE保持。
+
+### 2026-11-18 A/R 候选接入同一BODY软件链
+
+4c7cea79e之后补充固定事件安排的A/R推导：复用audio_iob_service完整checker，
+业务候选可显式选择；不再只有手填A8000/R6000的桥接测试。新派生wire经56B编解码
+进入现有定时BODY收发、正式回调和绝对sink组合测试。详periodic-service-budget.md
+当日节及ar-derived-software-20261118-r1。控制建链、时钟/构造器/传输/退休仍有夹具；
+不是空口封装、加密MIC执行或板端周期交付通过。当前SDK BODY仍FIFO/LOCAL，原
+align4、重叠拒绝、地址恢复、真实退休/credit、UNCONFIRMED保护不变。RF仍未改接。

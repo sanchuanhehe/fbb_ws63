@@ -168,3 +168,71 @@ service-timeline-audit-20261104-r1。实际供给、安全计数、新传机会�
 2026-11-04 定时接收原语见timed-receive.md：同一有界装配池保留完整SDU，push不回调，按不可变delivery/deadline由任务poll交付；慢回调重读时钟，错误／倒退保留所有权，next_delivery供未来绝对wake。尚无真实协议时钟映射／生产初始化者，不开非零A/R、不把LOCAL目标塞入source reference。完整标准服务与实际AUTO仍未完成。
 
 2026-11-04 收集边界补充：标准6.5.3.2.2以发送端接收高层SDU为t0定义，生成完成／公开复制接受／原生SDU接受须分账。当前ready模式是保守声明，不概括所有标准合法生成模式。后续需把本机实际服务接入点绑定到collect窗口；真实生成到消费期限保持独立。详见timed-receive.md末节及原标准文本2678段起。
+
+## 2026-11-18 固定事件安排的业务 A/R 初选（软件阶段）
+
+承接4c7cea79e的完整SDU定时BODY桥接。本次不新建时隙计算器，不改变实际板端的
+缓存、r1、2ms门槛、credit、PHY或调度安排。`audio_iob_service_derive()`复用同一
+layout/policy/frame和完整service checker，为**新的候选**计算共同A/R；已接受事务
+和已安装wire不能通过本入口悄悄重定时。
+
+令G为组起点，P为本方向周期，S为组内SDU数，j为SDU序号，FT为flush组数：
+
+- 以R=0求 ready_latest=−(S−1)P+phase+jP+jitter；
+  R下界=max(0, 两方向各SDU的ready_latest+submit_bound−producer_cutoff)。
+- 以A=0求 delivery=(FT−1)G+jP，末片radio_end来自声明的新PDU事件映射和
+  完整PHY上界；A下界=max(0, radio_end+host_bound+clock_error−delivery)。
+- 向上取整到调用方明确给出的工程quantum，满足24bit字段和显式min/max。
+  125us可作实验量化策略，**不是标准要求所有A/R为125us倍数的声明**。
+- 用同一完整checker再检验源窗口、容量、slot、重组、Host、播放和生成至消费期限。
+  仅满足两个下界不能绕过播放/期限失败。对固定事件模型，更大的A/R不能修复这种
+  播放/期限不足；应另选并正常协商候选，不能移动已接受r1掩盖迟到。
+
+缺失完成/派发/消费/时钟输入仍BUSY，范围不足UNSUPPORTED；期限TIMEOUT仅为模型
+拒绝，不是实际发送超时。失败不发布结果；输入/输出/error重叠拒绝且无写入。
+无堆、全局scratch、新队列或扩大池；小wire副本不替代Controller资源复核。
+`audio_iob_business_measure()`可显式传timing_limits，完整PHY/分片/父预算后推导；
+NULL保持旧模板A/R。失败不得回退模板，最终A/R在同一标准wire及service结果中。
+现有post-install `ws63_radio_planner_review()`仍保持旧语义/零执行proof，未偷偷启用。
+
+测试复用现有C入口：test_iob_service --derive、test_iob_business --timing及
+test_iob_pair_pipeline_{plain,secure} ROLE 8。后者把推导值经56B codec往返后，输入
+实际定时提交桥接→标准BODY→原生owned复制/退休→身份拆头重组→条件r1任务派发→
+正式core回调→完成时刻起算的绝对数字sink。两角色、明文/MIC查询模式均覆盖。
+完整PHY来自现有airtime，接收完成夹具不早于模拟RF结束；时钟/构造器/传输/MIC查询/
+退休仍为夹具，不是实际空口、安全、校准、正常控制建链或固件自动选参证据。
+
+已知向量：2×5ms/1440B、13/13槽、1404us、phase1000±100、submit500、cutoff−500、
+Host1000、clock100时，量化1us得到A4129/R2100，量化125us得到4250/2125；
+经business的一槽首向余量使14/13槽时得到4375/2125。不是部署默认值。
+24个固定映射/FT/不对称周期/播放原点场景，另穷举同一旧完整checker的88920个
+125us网格点，核对分量最小性；旧独立Python模型继续验证旧checker坐标，不能将
+上述有限网格推广成所有无线安排的最优性或实际最坏时延保证。
+
+本轮结果和复现入口：`artifacts/ws63-audio/ar-derived-software-20261118-r1/`；
+最终验证后写入review/index及源码绑定。初次focused测试的LSan沙箱限制与FT2接收
+缓存不足夹具断言保留在ar-derived-focused-20261118-r1，后续使用既有ASan/UBSan
+策略（detect_leaks=0）和明确60ms模型期限/20ms FT2模型缓存；没有放宽生产验收。
+
+仍须在正常CONFIGURE/OPEN中采用、校验这份候选，并衔接原生时间/源相位和周期RX；
+默认SDK BODY仍FIFO/LOCAL。未允许BODY+TIMING宏组合，未添加支持能力，未触碰板端。
+RF头部生成/剥离责任、实际AUTO更新/读回、高格式低时延、安全恢复、普通SLE硬件与
+长测、M0～M5均保持未完成；不以本软件阶段替代。
+
+本轮最终验证（源码绑定见同目录review.json和提交后release-binding.json）：
+
+- 最终640/1440池ASan+UBSan主机测试1215/1215、1216/1216；新增6个CTest，
+  各池另独立重放6个C入口。24场景88920网格点通过。最终BODY夹具采用显式
+  250us源抖动/时钟预算覆盖其条件投影区间，旧100us夹具保留，不宣称物理校准。
+- 原独立Python oracle的2880个service及1080个business配置零差异；工具1330项
+  通过。不是独立求解器/RF验证；SDK前后只有Host测试误差夹具调整。
+- BODY、timed1440、普通SLE各node1 SDK构建通过，见build-ar-derived-*-node1-20261118-r2。
+  433输入中432与最终一致，唯一差异为未编入SDK的Host test_iob_pair_pipeline.c；
+  **全部生产C/头/配置一致**。第一次SDK driver143终止、无最终manifest的r1保留不计通过。
+- signed SHA256：BODY `e3e8f02bfb9c5c922d688786ac30200318a59401c19310bc1142a8dc438132cb`；
+  timed1440 `196e7d031722cfd52683ddc40852ac5703ab11b8c3a01f21416cffab90014b89`；
+  SLE `b20d0b58c8d1205beabed6aee06d3dab4ef86aad07df34c5227f2faec49b6fb5`。
+- SDK actual linked derive已因business的可选分支被保留；platform仍传NULL，
+  `body_submit`仍调用FIFO，timed BODY桥接仍被GC。不能把符号存在算作运行调用。
+- 静态SRAM和共享池不变，代码/只读非SRAM输入段增加908B；栈分账详
+  host-stack-budget.txt。无新硬件水位、烧录、复位、RF改接或QEMU执行。
