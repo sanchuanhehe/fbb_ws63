@@ -2297,3 +2297,9 @@ SDK .su与实际ELF：capture wrapper32B（旧原生入口16B）；尾部pop32�
 隔离QEMU实际geometry320/native comm-update16/sched-update32/ctor64/native start16B；
 ROM update自身16B及所有间接调用/IRQ/context/真实es_dur_compute仍不能算完整峰值。
 本轮没有硬件栈水位；34568有限3480..3684/8192不是这版上界。8KiB/7KiB工程余量不变。
+
+2026-11-17 sourcef4d6b202仅更新隔离指令组合fixture/工具：222生产输入未变，无生产静态
+RAM/任务/队列/credit增量，未新构建SDK或测板端水位。新ELF固定地址12B状态、64B ES头
+及额外三个模型条目仅属于测试RAM，不可计作真实产品新增资源。原ROM重算frame32B、
+遍历helper16B；原厂coex消费/适配器/日志/上下文总链仍未证明硬件栈峰值或IRQ/WCET。
+QEMU180次ROM及360次原厂consumer不是板端实时或栈界证明；既有8192/7168工程门槛不变。

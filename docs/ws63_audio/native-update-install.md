@@ -1877,3 +1877,95 @@ SHA-256（未烧录）。完整ELF/map/源码哈希在同目录release-binding�
 | geometry-native-secure320-node2 | 5bdb1098a4851fe76dc13ba3dd8d1fdebbf9f978df8ad12dac703197c297dc8a |
 | geometry-native-timed1440-node1 | ec6cb9c35fbbc94e75789275b3c223177deea06fd424baaf592f68ca3f049e42 |
 | geometry-native-plain-restart-node1 | 7168e944972a0bab8a978ed83eafda19d478f892794c5a7ab1951e50598354e8 |
+
+## 2026-11-17：关闭 full API 的共享重算夹具缺口（源码f4d6b202）
+
+在842084e4的private立即原语之后继续核查，未接入normal installer或改设备。新工具
+复用同一RSP、链接布局和原始对象；显式`--duration-mode rom`现可执行原始
+`es_dur_compute`及原厂共存消费者，原18例默认夹具模式保留。
+
+真实WS63固定库/ROM调用链是：
+
+```text
+evt_task_comm_task_update → evt_sched_update_task
+  → es_check_param / es_update_elt_by_param（本任务主配置）
+  → es_dur_compute@0x139AFA
+     → 原ROM初始化/共享任务表遍历/限值算术
+     → es_dur_params@0x1827CC（12B共享状态）
+     → coex_if_btstate_set@0x14CA60
+        → 原厂get/set BLE/GLE状态处理器
+        → coex_adapter_st_get/set（本组合的缓存/硬件边界夹具）
+```
+
+`es_dur_compute`并非“给两个本任务duration字段再赋值”。原始指令遍历`g_es_env+32`
+链表，读取任务+4所指env的type，以及+8所指配置的period/duration。初始化共享12B，
+分别计数type0x47和0x82，记录短周期条件及max，再按分支更新两个共享halfword；type
+0x48还触发另一组clamp。查到ELF原始符号名`es_dur_params`，不是自行猜名的新硬件寄存器。
+在执行的原ROM片段中未见写回其他任务配置；实际矩阵也检查三个模型条目的72B配置
+前后不变，且对原始执行期间非栈、非预期共享/观察区写入独立报错。这是所执行路径
+证据，不替代异常内存破坏、所有native类型、完整调度器或RF证明。
+
+原始ROM的两次调用入口寄存器为`a0=15/a1=n47`和`a0=25/a1=n82`，`a2=1`只作为原始
+寄存器保存。原厂消费者实际使用state/count，不能把a2自行命名为第三个API参数。
+此次还执行原厂coex getter/setter和各类型处理器，验证在模型状态已正确时，更新期
+虽然再次进入消费者，底层缓存并没有再写。适配器、日志、真实硬件/跨核通知仍是明确
+夹具，不能据此声称Wi-Fi共存通过或调用全程无等待。
+
+固定矩阵为6种操作（正常、capture失配、guard前拒绝、native查找失败、guard后失败、
+输入后变）×2种G/T×10种共享任务场景，共120例。每例先用旧模型任务表执行原ROM
+prime，再执行真正的C更新；prime属于显式fixture准备，不声称完整原ES插入已执行。
+共180次原ROM重算、360次原厂coex消费者；调用后失败仍按原责任retained=1。
+
+部分共享状态结果（是原始整数值，不附会为协议deadline、播放缓存或通用us单位）：
+
+| 模型场景 | es_dur_params[0..1] | [6..7] | n47/n82 |
+|---|---:|---:|---:|
+| 仅现有0x83条目，period160→80 | 22500→22500 | 1755→1755 | 0/0 |
+| 增加type0x82、period80条目 | 22500 | 1755 | 0/1 |
+| type0x47、period16、duration2000 | 7500 | 1755 | 1/0 |
+| type0x48条目 | 1250 | 1130 | 0/0 |
+| 两个0x47短周期条目，聚合min/max | 3750 | 1755 | 2/0 |
+| 0x83本任务period160→16、duration1250/1875 | 22500→7500 | 1755→1755 | 0/0 |
+
+还覆盖原始period24/25分支边界、clamp fallback、混合类型及逐次重复clamp。这里所有
+额外任务都由软件构造，没有执行真实ACB建链；不能把type0x82样本称为实测父连接。
+period16等也不是支持的音频配置：无SDU业务、空口或正常协商，不添加到能力声明。
+共同coex算法中的period/625运算不能直接解释为所有EE类型统一时间单位或应用预算。
+
+新实际执行：`geometry-duration-rom-20261117-r6`120/120；
+默认入口回归`geometry-duration-fixture-20261117-r1`18/18；工具1246项通过。独立校验
+要求每一条原始共享store的PC/offset/width/value（含中间计数/重复clamp），不是仅验
+最终12B或fixture PASS。要求prime/update分开、原coex消费者真正进入、adapter前后状态
+及其他任务配置不变；curated detector夹具有原case/result SHA，不算新硬件证据。
+
+本轮222个生产输入与842084e4逐字节相同。既有1061/1062 HOST及四SDK仅复核执行输入
+后复用，**本轮未重跑HOST、未新构建SDK**；唯一组件源变化为不参与HOST CMake/板端的
+RV32组合fixture。无生产RAM/任务/池/credit增量，无设备/RF/烧录/复位。全control旧FAIL、
+TX UNCONFIRMED、正式交付/消费、补零和M0～M5门槛保持原义。
+
+对下一步的实际约束：full API不能按“只改本任务三个word”审查，正常生效事务应覆盖
+共享任务表/预算/coex身份及真实old-EEQ/new-START屏障。此次证明部分副作用机制，尚未
+证明真实coex_adapter行为、Host时延/IRQ上界、原生事件预留或完整原子安装；不因此启用
+AUTO、标准BODY或修改r1/cache/credit。头生成/剥离责任与正式线上SDU身份仍独立推进。
+
+复现（纯软件，在工程根目录）：
+
+```sh
+python3 tools/ws63_audio/native_schedule_contract.py <新目录> --duration-mode rom --qemu artifacts/ws63-sle-registers-research-20261028/qemu/build/qemu-system-riscv32 --probe-dir artifacts/ws63-sle-registers-research-20261028/qemu/worktree/scripts
+PYTHONPATH=tools/ws63_audio python3 -m unittest test_native_schedule_contract
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/geometry-duration-software-20261117-r1/index.json
+```
+
+原库/ROM仍为017a773c…c7f／22d92fbb…f39db固定版本，完整SHA、每个原始执行section、
+共享地址、ELF/输入/源码及重现命令见inputs/commands/release-binding。早期GC绝对状态、
+移除夹具后仍读其计数器的失败保留；r3仅ROM+coex记录、r4有prime、r5/r6原厂coex消费
+者的阶段分别保存，不将旧阶段写成执行了新消费者。设备保持34568 G305/T301空闲。
+
+最终仅修正fixture注释和工具帮助中的旧“coex仅记录”描述；与r6执行快照相比，RV32
+预处理输入及去模块docstring的工具AST逐字节等价（review中的comment-only-equivalence）。
+没有据注释修正重复宣称新测试或构建；执行源码仍按f4d6b202及各冻结快照追溯。
+
+最终索引`geometry-duration-software-20261117-r1/index.json`：5036项SHA核对通过；
+SHA-256 `7a880f93adb458ea9909a1c90fc39e01c64a0dce84ef7dfcf54fc35d1ef6186c`。执行源码提交`f4d6b202f7ca7614967f7f0ee3470ea139897819`；
+隔离ROM组合contract.elf SHA-256 `632674bdc38315365fea096857ee83195dedc6d92813d48d02dbb51303536d4e`。
+该ELF禁止烧录；本轮没有新板端固件，沿用842084e4候选的精确绑定及其未烧录范围。

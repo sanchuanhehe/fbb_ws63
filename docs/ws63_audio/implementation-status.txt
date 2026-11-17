@@ -2121,3 +2121,11 @@ capture固定SRAM+80B，无新PCM池/task/credit，峰值栈/IRQ/ROM边界仍未
 本轮无烧录/复位，设备仍34568 G305/T301 STOP/RELEASE空闲；E310仍接309。历史796
 回调消费及818退休仍只属于34568有限实验。新结果/失败/固件哈希与命令统一在
 geometry-native-software-20261117-r1，见native-update-install.md。M0～M5 goal ACTIVE。
+
+2026-11-17 sourcef4d6b202：扩展现有软件组合工具的显式ROM-duration模式，执行原始共享
+重算和原厂coex状态处理器，120/120（180 ROM/360consumer）；默认18/18、工具1246。
+各次共享store、prime/update、其他任务配置和adapter状态分开核验。原始全局量变更
+不等于本任务字段重算或coex硬件变化。ES插入/查找、真实adapter/时钟/IRQ仍为夹具，
+未启用normal full geometry/BODY/AUTO；无真实父连接事件屏障、无线或PCM交付验收。
+本轮生产222输入未变，原HOST1061/1062/四SDK只复用，未新构建/烧录/复位/RF。
+证据geometry-duration-software-20261117-r1、native-update-install.md。goal ACTIVE。

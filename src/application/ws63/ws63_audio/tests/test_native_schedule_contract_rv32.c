@@ -141,7 +141,7 @@ static void duration_setup(unsigned scenario)
     memcpy(ws63_schedule_extra_before,extra_cfg,sizeof(extra_cfg));
     /* Explicit setup: prime actual ROM from the old modeled task list before
      * testing the real C update. This is not a claim that native ES insertion
-     * itself has been executed here. Coex consumer stays a recorder only. */
+     * itself has been executed here. Coex adapters remain modeled caches. */
     ++irq;es_dur_compute();--irq;
     memcpy(ws63_schedule_duration_before,ws63_schedule_duration_state,12);
     memcpy(ws63_schedule_adapter_before,(const void *)ws63_schedule_adapter_words,sizeof(ws63_schedule_adapter_before));

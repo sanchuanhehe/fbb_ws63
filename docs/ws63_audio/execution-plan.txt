@@ -5139,3 +5139,12 @@ credit现场一采样ticket在拒收后1.106ms才观察退休，retire→take458
 仍未闭合；软件可继续，不能借P-2/skip2/旁路ticket替代标准数据面。不改变当前缓存、
 r1、credit、时隙，不改旧FAIL。详native-update-install.md末节与geometry-native软件索引。
 原高格式/低时延、角色交换、正式消费、安全恢复/SLE/发现绑定/AUTO及M5保持未完成。
+
+2026-11-17 sourcef4d6b202：继续关闭normal full geometry的实际接入未知，显式ROM profile
+执行es_dur_compute/原厂coex消费者，120例/180次ROM/360次consumer通过，默认18例及
+1246工具通过。证明本任务更新也涉及共享es_dur_params，而非仅三个owner-local字段；
+特定模型下共享值变化与coex缓存变化可分离。额外任务/adapter/cache/IRQ/clock仍为夹具，
+不称真实父连接、共存或事件屏障通过。下一实现边界必须把共享任务表/预算/coex纳入
+old-EEQ/new-START正常生效事务，不能把立即API当作未来安装；不因本项无限推迟正式
+封装/身份主线。222生产输入未变，HOST/SDK只复核复用，无新构建或硬件操作。仍34568
+两板空闲、E310接309；标准BODY/AUTO/校准时延/安全恢复/SLE/高格式及M5保持未完成。

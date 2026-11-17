@@ -1367,3 +1367,9 @@ contract.md/layout-link-review-20261117-r1；正常协商/平台planner布局接
 生产输入一致，但full API/getter普通SDK仍GC，未宣称未来切换/AUTO或无线通过。
 标准封装92例只复核执行输入未变并复用，不据此声明硅片头生成者或加密端到端通过。
 详native-update-install.md及geometry-native-software-20261117-r1；高目标及M0～M5未变。
+
+2026-11-17 sourcef4d6b202进一步落实“完整安装/共享预算”参考：通过WS63自身固定ROM、
+原厂API/共存消费者执行，查明full geometry触发共享es_dur_params及条件coex更新，
+不能只观察本连接三个字段。120例隔离组合及18默认回归、1246工具通过；不套用3322
+位号/时间单位，period25等原始分支值不变成音频能力。真实adapter/事件屏障仍未执行，
+生产222输入未变，没有新SDK/板端/RF验收，正常AUTO/标准封装/M0～M5未关闭。

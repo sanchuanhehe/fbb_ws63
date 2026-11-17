@@ -2,7 +2,7 @@
 """Actual scheduler C + pinned native constructor/API/ROM software composition.
 
 No board, USB, RF, flashing or reset. Uses the existing local QEMU/RSP observer;
-fixtures explicitly stop at ES insertion/list/priority/duration/clock/IRQ policy.
+ES/list/priority/clock/IRQ remain fixtures; default duration is modeled, explicit ROM mode executes it.
 This does NOT authorize a live/effective-event/AUTO geometry update.
 """
 import argparse
