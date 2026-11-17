@@ -995,3 +995,9 @@ python3 tools/ws63_audio/build_audio.py NEW_CLIENT --control-node 1 --service-db
 交接的实板及故障回收，再独立处理server接入/同栈rearm/配对持久化/正式PCM；当前
 标准封装、AUTO正常安装、安全恢复、校准时延、4MHz/48k24双声道双向加密低时延及
 M0～M5仍未完成。结果/固件/原失败、源码绑定及工具见device-connect-software证据索引。
+
+本阶段代码提交 `6d0b80abe7dce46333843681678e62df0b7e4cf4`。最终1102/1103主机模型、1277工具、
+四SDK通过，427组件输入与提交blob一致；无本轮HIL/RF。统一索引
+`device-connect-software-20261117-r1/index.json` 验证5504项，SHA-256
+`2b01030d9212b2082b3b337294bbc8a9148607a641adacffc35c02a70d39e395`。
+source提交中的文档快照冻结，后续预算/计划/状态另由文档提交绑定，不覆盖原失败。

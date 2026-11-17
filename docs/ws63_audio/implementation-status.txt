@@ -2194,3 +2194,22 @@ M0～M5仍ACTIVE；当前进展不能写成已完成标准空口封装、正式�
 HOST全套/SDK未重跑，先前结果不升级。原审计器计数FAIL及旧allocator基线拒绝保留。
 全部标准头owner/真实身份/正常native更新AUTO/校准时延/安全恢复/高格式/长测仍未完成。
 统一索引native-counter-software-20261117-r1/index.json，3163项，SHA256 53e199998bb45109faaa3bf4dfead8c20be81c6461b813af40cc29e2fbeeb759。
+2026-11-17 D1b1候选交接软件里程碑，source6d0b80ab，未完成goal。
+已接入原实际C：真实停止扫描/静止队列→fresh候选→一次正常SDK连接请求→匹配真实
+连接回调→既有SSAP真实属性/能力读取与交集→原正常查询退休；显式client-only opt-in，
+不CONFIG/OPEN/attach PCM。固件编译及静态call edges证明路径存在，不证明已板端运行。
+测试：1102/1103 HOST ASan+UBSan，1277工具，四SDK/427组件源一致；本轮HIL/RF/QEMU0。
+新增选择与helper/回调C模型不是完整poll/原生SSAP/radio执行。工具单UART只核观察，
+不伪造held-reset、配对持久化、PCM或第三方结论。SDK r1编译失败/r2中间源、focused
+夹具链接失败及review错误旧RAM比较均保存，最终r3与回归候选独立记录。
+私有value snapshot48B和connection状态88B，client相对同次radio整体+3202B还含D2
+既有状态/缓冲。单入口帧与静态组件SRAM分账见host-stack-budget；无新全栈峰值结论。
+普通secure320 sign与87b候选相同，不将旧硬件通过升级成本轮验证；本轮没有读板状态。
+未完：client实际连接/能力查询HIL、generic incoming server/安全rearm/异常回收、配对
+历史、安全、线上标准封装owner及真实SDU身份、正常full update/AUTO、校准时延/高格式/
+恢复/SLE/长测。原标准DATA/body长度、align4/EM/MIC/原址恢复/真实退休保护均未改。
+本轮只接续已有通用发现前端，未以它代替“完整SDU→标准封装→PDU→重组→周期→sink”
+正式板端交付；用户暂不改接RF的选择保留。4MHz/48k24双声道双向加密及低时延目标不降。
+统一索引device-connect-software-20261117-r1/index.json；release-binding含427源码blob、
+四候选ELF/sign SHA和真实范围。主机/构建/硬件/认证分报，goal ACTIVE。
+索引SHA256 2b01030d9212b2082b3b337294bbc8a9148607a641adacffc35c02a70d39e395，5504项完整性核验通过。

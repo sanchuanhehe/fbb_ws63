@@ -2365,3 +2365,21 @@ SDK component.cmake源列表。新边界局部数组只在隔离QEMU测试宏下
 工程余量门槛及ROM/IRQ/安全/异常完整上界缺口保持。104原C/函数组合与1270工具结果
 范围在native-counter-review-20261117-r2，不构成实际事件生命周期或完整峰值证明。
 证据索引native-counter-software-20261117-r1/index.json，3163项，SHA256 53e199998bb45109faaa3bf4dfead8c20be81c6461b813af40cc29e2fbeeb759。
+2026-11-17 D1b1 candidate→parent→capability：源码6d0b80ab，软件审计。
+新增候选选择/验证只在原Host任务、真实scan-disable且队列静止后执行，不放ISR。
+按本轮最终ELF FUNC边界及push+额外SP调整复核：client control_poll400B、request96B、
+parent96B、platform select64B/validate32B、core select48B/get32B、decode480B；
+connection48B。这些是单函数入口帧，未机械相加为完整峰值；厂商调用/ROM/IRQ、
+同步print等待及实际水位未测。保留8KiB/7KiB工程策略，不由此次构建授予安全峰值证明。
+
+map已分配ws63_audio输入段（不含padding、heap、任务栈、Controller EM及完整厂商栈）：
+client SRAM117396B/RW117368B，non-SRAM194050B（可含TCM写段，非纯ROM）。
+同次legacy radio节点均SRAM114194B/RW114166B，node1 non-SRAM202415B、node2 202427B。
+client相对radio+3202B包含接入既有D2查询状态/缓冲与新元数据，不能全部叫新候选缓存。
+直接对象证据：.bss.discovery 5696→5744（值快照+48B），.bss.device_connect88B；
+没有新增PCM池/任务/credit。全配置对照不等于隔离差分，其他静态对象仍需分别核算。
+普通secure320 SRAM112155B/RW112127B/non-SRAM234539B，与87b候选相同且sign逐字节相同。
+legacy radio比较对象为2026-11-14旧候选，其SRAM112098→114194含中间已提交工作，
+不归为本次新开销；首review将其错误要求完全相同的AssertionError保留，r2纠正比较。
+无新设备水位、完整调用链上界或硬件验收。证据device-connect-review-20261117-r2/
+result.json及四build-device-connect-*最终ELF/map/linked.asm，统一device-connect-software索引。

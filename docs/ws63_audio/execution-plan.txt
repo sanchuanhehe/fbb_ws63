@@ -5213,3 +5213,18 @@ M0～M5、安全/恢复/发现历史/校准时延/高格式低时延/AUTO/长测
 全套/SDK/HIL。本项不解决实际START/ES/EEQ推进、头自动生成/剥离或真实线上身份；
 继续具体mode/字段读回及正常协商安装，其他AUTO/安全恢复/高目标/长测不长期等待。
 索引native-counter-software-20261117-r1/index.json：3163项，SHA256 53e199998bb45109faaa3bf4dfead8c20be81c6461b813af40cc29e2fbeeb759。
+2026-11-17 D1b1软件接续，source6d0b80ab，goal ACTIVE。
+用户明确暂不改接E310 RX2（仍309），本轮无烧录/复位/RF。标准封装头owner、真实
+线上SDU身份及普通BODY/AUTO仍未闭合；本轮不把QEMU/私有helper当正常线上完成。
+在该边界继续既定发现工作：新增显式control-node1 client模式，将原D1真实停止扫描
+的fresh候选一次交给正常连接/原peer watch，等待真实匹配回调，再跑既有D2能力读取
+与交集/退休；在CONFIGURE/OPEN/PCM前结束。未增协议owner/PCM池/任务/credit。
+1102/1103 ASan+UBSan、1277工具、四最终SDK均通过，427组件输入逐项相同并与提交blob
+一致。普通加密320B签名与先前候选相同；旧radio与11-14版本不同不假称字节不变。
+接续优先项仍为当前实际标准封装/真实RX身份及正常协商/安装屏障；D1b1尚待实板，
+generic incoming server/安全rearm/取消及异常父连接完整退休、配对历史持久化均未完成。
+新单文件观察器没有reset/campaign证明，合成日志只为模型，不升级第三方/PCM证据。
+保留原320B及隔离候选/FAIL/UNKNOWN/UNCONFIRMED、4MHz/48k24bit双声道双向加密、
+低时延/AUTO、安全/恢复/SLE/校准时延/长测及M0～M5门槛，不重引编解码和延期业务。
+精确命令/源码、ELF/sign SHA、历史失败和最终复核见device-connect-software-20261117-r1。
+索引SHA256 2b01030d9212b2082b3b337294bbc8a9148607a641adacffc35c02a70d39e395，5504项完整性核验通过。
