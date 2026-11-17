@@ -851,32 +851,33 @@ audio_result ws63_native_tx_submit_window(uint16_t h,uint32_t gen,uint32_t ticke
     if(!window || window->bounded!=1)return AUDIO_E_ARGUMENT;
     return ws63_tx_submit_owned(h,gen,ticket,p,n,source_generation,generated,deadline,window,NULL);
 }
-audio_result ws63_native_tx_submit_input_window(uint16_t h,uint32_t gen,const ws63_native_tx_input *input,
+static audio_result submit_input(uint16_t h,uint32_t gen,const ws63_native_tx_input *input,
     uint32_t source,uint64_t generated,uint64_t deadline,const ws63_native_tx_pair_window *window)
 {
-    if(!input || !window || !source || sizeof(*input)>UINTPTR_MAX-(uintptr_t)input ||
-       sizeof(*window)>UINTPTR_MAX-(uintptr_t)window)return AUDIO_E_ARGUMENT;
+    if(!input || !source || sizeof(*input)>UINTPTR_MAX-(uintptr_t)input ||
+       (window && sizeof(*window)>UINTPTR_MAX-(uintptr_t)window))return AUDIO_E_ARGUMENT;
     ws63_tx_composition composition;
     ws63_native_tx_pair_window receipt;
     unsigned key=osal_irq_lock();audio_result r=access(h,gen);
     if(r==AUDIO_OK && (!drain_output(input,sizeof(*input)) ||
        overlaps(input,sizeof(*input),(const void *)EM_BASE,g_em_size) ||
-       !drain_output(window,sizeof(*window)) || overlaps(window,sizeof(*window),(const void *)EM_BASE,g_em_size)))r=AUDIO_E_ARGUMENT;
+       (window && (!drain_output(window,sizeof(*window)) || overlaps(window,sizeof(*window),(const void *)EM_BASE,g_em_size)))))r=AUDIO_E_ARGUMENT;
     if(r==AUDIO_OK) {
         /* Copy only after validating metadata ownership. No caller pointer
          * enters the native queue; the sole submit retains original checks. */
-        composition.input=*input;receipt=*window;composition.received_after_us=receipt.received_after_us;
+        composition.input=*input;composition.received_after_us=0;
+        if(window){receipt=*window;composition.received_after_us=receipt.received_after_us;}
         const ws63_native_tx_input frozen=composition.input;
         uint16_t payload=frozen.prefix_length<=frozen.length?(uint16_t)(frozen.length-frozen.prefix_length):0;
         if(frozen.prefix_length>sizeof(frozen.prefix) || frozen.prefix_length>frozen.length ||
            (payload && (!frozen.data || payload>UINTPTR_MAX-(uintptr_t)frozen.data ||
-            !drain_output(frozen.data,payload) || overlaps(frozen.data,payload,(const void *)EM_BASE,g_em_size))) ||
-           receipt.target.bounded!=1 || !receipt.received_before_us ||
+            !drain_output(frozen.data,payload) || overlaps(frozen.data,payload,(const void *)EM_BASE,g_em_size))))r=AUDIO_E_ARGUMENT;
+        else if(window && (receipt.target.bounded!=1 || !receipt.received_before_us ||
            receipt.target.counter>=(UINT64_C(1)<<39)-1u || receipt.target.after_us>=receipt.target.through_us ||
            receipt.target.through_us>deadline || receipt.received_after_us<receipt.received_before_us ||
-           generated>receipt.received_before_us)r=AUDIO_E_ARGUMENT;
-        else if(receipt.received_before_us<=receipt.target.after_us)r=AUDIO_E_BUSY;
-        else if(receipt.received_after_us>receipt.target.through_us)r=AUDIO_E_TIMEOUT;
+           generated>receipt.received_before_us))r=AUDIO_E_ARGUMENT;
+        else if(window && receipt.received_before_us<=receipt.target.after_us)r=AUDIO_E_BUSY;
+        else if(window && receipt.received_after_us>receipt.target.through_us)r=AUDIO_E_TIMEOUT;
     }
     osal_irq_restore(key);
     /* No native/EM reference has been published. Release the metadata lock
@@ -886,8 +887,17 @@ audio_result ws63_native_tx_submit_input_window(uint16_t h,uint32_t gen,const ws
      * data remains borrowed immutable until this synchronous copy returns. */
     if(r!=AUDIO_OK)return r;
     return ws63_tx_submit_owned(h,gen,composition.input.ticket,composition.input.data,composition.input.length,
-        source,generated,deadline,&receipt.target,&composition);
+        source,generated,deadline,window?&receipt.target:NULL,&composition);
 }
+audio_result ws63_native_tx_submit_input_window(uint16_t h,uint32_t gen,const ws63_native_tx_input *input,
+    uint32_t source,uint64_t generated,uint64_t deadline,const ws63_native_tx_pair_window *window)
+{
+    if(!window)return AUDIO_E_ARGUMENT;
+    return submit_input(h,gen,input,source,generated,deadline,window);
+}
+audio_result ws63_native_tx_submit_input_origin(uint16_t h,uint32_t gen,const ws63_native_tx_input *input,
+    uint32_t source,uint64_t generated,uint64_t deadline)
+{ return submit_input(h,gen,input,source,generated,deadline,NULL); }
 audio_result ws63_native_tx_current_group(uint16_t h,uint32_t gen,ws63_native_tx_group_reference *out)
 {
     if(!out)return AUDIO_E_ARGUMENT;

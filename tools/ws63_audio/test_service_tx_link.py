@@ -20,6 +20,22 @@ def image():
 
 
 class ServiceTxLink(unittest.TestCase):
+    def test_explicit_body_transport_requires_its_own_bounded_owned_path(self):
+        text=(function(0x100,'ws63_service_channel_submit_origin',[(0x200,'submit')])+
+            function(0x200,'submit',[(0x240,'body_submit')])+
+            function(0x240,'body_submit',[(0x280,'ws63_service_tx_submit_periodic_fifo')])+
+            function(0x280,'ws63_service_tx_submit_periodic_fifo',[(0x2c0,'submit_periodic')])+
+            function(0x2c0,'submit_periodic',[(0x300,'ws63_service_tx_prepare'),(0x400,'ws63_service_tx_publish'),
+                (0x500,'ws63_service_tx_abort'),(0x600,'ws63_native_tx_submit_input_origin')])+
+            function(0x300,'ws63_service_tx_prepare')+function(0x400,'ws63_service_tx_publish')+
+            function(0x500,'ws63_service_tx_abort')+function(0x600,'ws63_native_tx_submit_input_origin'))
+        self.assertFalse(service_tx_submit_link(text,'ws63_native_tx_submit_input_origin')['pass_'])
+        self.assertTrue(service_tx_submit_link(text,'ws63_native_tx_submit_input_origin',body_transport=True)['pass_'])
+        self.assertFalse(service_tx_submit_link(text.replace('ws63_service_tx_publish','unknown'),
+            'ws63_native_tx_submit_input_origin',body_transport=True)['pass_'])
+        self.assertFalse(service_tx_submit_link(text.replace('body_submit','unknown'),
+            'ws63_native_tx_submit_input_origin',body_transport=True)['pass_'])
+        with self.assertRaises(ValueError):service_tx_submit_link(text,'unused',body_transport=1)
     def check(self,text):return service_tx_submit_link(text,'ws63_native_tx_submit_origin')
     def test_actual_target_wrapper_and_metadata_edges_required(self):
         result=self.check(image());self.assertTrue(result['pass_'])

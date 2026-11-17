@@ -5,6 +5,7 @@
 #include "audio_internal.h"
 static audio_context formal_core __attribute__((section(".formal_bss")));
 uint32_t ws63_contract_formal_version,ws63_contract_formal_counts[14];
+uint32_t ws63_contract_formal_mode;
 uint32_t ws63_contract_formal_records[8][12] __attribute__((section(".formal_bss")));
 uint8_t ws63_contract_formal_bodies[8][2][323] __attribute__((section(".formal_bss")));
 uint8_t ws63_contract_formal_pds[8][2][28] __attribute__((section(".formal_bss")));
@@ -37,13 +38,22 @@ static audio_result formal_transmit(void *u,uint32_t g,uint32_t ticket,const uin
 {
     (void)u;assert(!irq && !depth && n==320 && formal_frame<8);formal_content(p,formal_frame);
     uint64_t generated=0;assert(audio_backend_tx_origin(&formal_core,g,ticket,&generated)==AUDIO_OK && generated==clock_us);
+#ifndef WS63_TX_CONTRACT_FORMAL_LOCAL_FIFO
     const ws63_native_tx_pair_window w={.target={formal_base,clock_us-500,clock_us+1000,1},
         .received_before_us=clock_us,.received_after_us=clock_us};
-    const ws63_service_tx_sdu request={.geometry={320,(uint16_t)(320u/formal_pdus)},.data=p,.window=&w,
+#endif
+    const ws63_service_tx_sdu request={.geometry={320,(uint16_t)(320u/formal_pdus)},.data=p,
+#ifndef WS63_TX_CONTRACT_FORMAL_LOCAL_FIFO
+        .window=&w,
+#endif
         .generated_us=generated,.deadline_us=due,.parent=11,.generation=g,.ticket=ticket,
         .part_ticket={2u*formal_frame+1u,2u*formal_frame+2u},.handle=1,.length=n};
     ws63_contract_formal_records[formal_frame][1]=ticket;
+#ifdef WS63_TX_CONTRACT_FORMAL_LOCAL_FIFO
+    return ws63_service_tx_submit_periodic_fifo(&pair_tx_sdus,&request);
+#else
     return ws63_service_tx_submit_periodic(&pair_tx_sdus,&request);
+#endif
 }
 static void formal_receive(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_info *info)
 {
@@ -94,7 +104,11 @@ static void formal_pipeline(unsigned kind,unsigned arg)
     formal_operation(AUDIO_DISCOVER);formal_operation(AUDIO_CONFIGURE);formal_operation(AUDIO_ENABLE);formal_operation(AUDIO_START);
     assert(audio_get_streams(&formal_core,&formal_tx,&formal_rx)==AUDIO_OK);
     const audio_callbacks assembled={.receive=formal_receive};
+#ifdef WS63_TX_CONTRACT_FORMAL_LOCAL_FIFO
+    assert(audio_periodic_init(&pair_receiver,formal_rx,320,(uint16_t)(320u/formal_pdus),&assembled)==AUDIO_OK);
+#else
     assert(audio_periodic_init_timed(&pair_receiver,formal_rx,320,(uint16_t)(320u/formal_pdus),&assembled,pair_clock,NULL)==AUDIO_OK);
+#endif
     const audio_iob_wire accepted={.instant=1000,.group_interval=80,.first_sdu=320,
         .first_pdu=formal_pdus==1?327:167,.first_period_us=10000,.first_new_packets=formal_pdus,.first_flush=1};
     const audio_iob_periodic_geometry geometry={320,(uint16_t)(320u/formal_pdus)};
@@ -108,6 +122,9 @@ static void formal_pipeline(unsigned kind,unsigned arg)
         uint32_t refused=0xa5;assert(audio_submit(&formal_core,formal_tx,periodic_sdu,320,clock_us,&refused)==AUDIO_E_NO_CREDIT && refused==0xa5);
         ++ws63_contract_formal_counts[1];if(formal_pdus==1)program();else pair_program();assert(model_count==formal_pdus);
         assert(evt_task_gle_iob_get_base(1,0)==formal_base);
+#ifdef WS63_TX_CONTRACT_FORMAL_LOCAL_FIFO
+        clock_us+=10000; /* Declared transport arrival, never a physical bound. */
+#endif
         for(unsigned reversed=0;reversed<formal_pdus;reversed++) {
             unsigned part=formal_pdus-1u-reversed;uint16_t offset=u16(buffers[part]+4);
             memcpy(ws63_contract_formal_bodies[formal_frame][part],ws63_test_em+offset,formal_body);
@@ -115,8 +132,13 @@ static void formal_pipeline(unsigned kind,unsigned arg)
             audio_iob_periodic_identity identity;
             assert(audio_iob_periodic_identify_geometry_at(&accepted,1,&geometry,formal_origin,0,formal_base,(uint8_t)part,&identity)==AUDIO_OK && identity.sdu==record[0]);
             memcpy(periodic_body,ws63_test_em+offset,formal_body);
+#ifdef WS63_TX_CONTRACT_FORMAL_LOCAL_FIFO
+            assert(audio_periodic_push_identified_local(&pair_receiver,formal_rx.generation,&identity,periodic_body,formal_body,
+                clock_us,clock_us+2000)==AUDIO_OK);
+#else
             assert(audio_periodic_push_identified(&pair_receiver,formal_rx.generation,&identity,periodic_body,formal_body,
                 clock_us+10000,clock_us+12000,NULL)==AUDIO_OK);
+#endif
             memset(periodic_body,0xd7,formal_body);record[8+part]=formal_hash(ws63_contract_formal_bodies[formal_frame][part],formal_body);
         }
         while(model_count){last_node=model_prog[model_count-1u];returned(0,0);}
@@ -128,7 +150,11 @@ static void formal_pipeline(unsigned kind,unsigned arg)
         }
         assert(ws63_service_tx_quiet(&pair_tx_sdus)==AUDIO_OK);
         for(unsigned n=0;n<formal_pdus;n++)memset(ws63_test_em+u16(buffers[n]+4),0xe9,formal_body);
+#ifdef WS63_TX_CONTRACT_FORMAL_LOCAL_FIFO
+        assert(audio_periodic_poll(&pair_receiver,clock_us)==AUDIO_OK && pair_receiver.stats.delivered==formal_frame+1u);
+#else
         clock_us+=10000;assert(audio_periodic_poll_timed(&pair_receiver)==AUDIO_OK && pair_receiver.stats.delivered==formal_frame+1u);
+#endif
         assert(audio_poll(&formal_core)==AUDIO_OK && formal_core.stats.credits==1 && !formal_core.stats.tx_used);
     }
     /* Normal STOP drains already delivered tails on the unchanged absolute
@@ -150,4 +176,7 @@ static void formal_pipeline(unsigned kind,unsigned arg)
     formal_operation(AUDIO_RELEASE);assert(formal_released==1 && formal_core.state==AUDIO_DISCONNECTED);
     ws63_contract_formal_counts[10]=formal_core.state;clean();
     ws63_contract_formal_counts[0]=1;ws63_contract_formal_version=1;
+#ifdef WS63_TX_CONTRACT_FORMAL_LOCAL_FIFO
+    ws63_contract_formal_mode=1;
+#endif
 }

@@ -2,7 +2,7 @@
 import re
 
 
-def service_tx_submit_link(assembly,callee):
+def service_tx_submit_link(assembly,callee,*,body_transport=False):
     """Bounded actual public -> owning wrapper -> native direct/tail calls.
 
     Duplicate static 'submit' names are resolved by instruction TARGET ADDRESS,
@@ -11,6 +11,7 @@ def service_tx_submit_link(assembly,callee):
     This is a linked call-site check, not argument/dataflow or runtime proof.
     """
     from stack_audit import instructions
+    if type(body_transport) is not bool:raise ValueError('explicit BODY transport link scope required')
     variant=lambda n:re.escape(n)+r'(?:\.(?:constprop|isra|part)\.\d+)*'
     functions={int(m[1],16):(m[2],m[3]) for m in re.finditer(
         r'^([0-9a-f]+) <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S)}
@@ -32,6 +33,7 @@ def service_tx_submit_link(assembly,callee):
             if re.fullmatch(variant(callee),name) and owner is not None:
                 return dict(pass_=True,path=[dict(address=hex(a),name=functions[a][0]) for a in path+[address]],
                     owner=hex(owner),metadata=list(required),scope='named linked calls only; no dataflow/runtime/RF proof')
-            if len(path)<3 and address not in path and re.fullmatch(variant('submit')+'|'+variant('submit_native'),name):
+            allowed=('submit','body_submit','ws63_service_tx_submit_periodic_fifo','submit_periodic') if body_transport else ('submit','submit_native')
+            if len(path)<(6 if body_transport else 3) and address not in path and any(re.fullmatch(variant(n),name) for n in allowed):
                 pending.append((path+[address],owner))
     return dict(pass_=False,path=[],owner=None,metadata=list(required),scope='missing bounded owning submit path')

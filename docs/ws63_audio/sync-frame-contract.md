@@ -1,6 +1,6 @@
 # 周期同步适配体与正式交付的 C 契约
 
-最新接续位置：见文末“原厂计数源与 Host ICB 消费者（2026-11-17 接续）”。普通固件仍为
+最新接续位置：见文末“标准 BODY 接入实际 service channel 的隔离软件路径（2026-11-17）”。普通固件仍为
 opaque；显式软件布局和 silicon 头生成/剥离责任分别验收。
 
 当前里程碑接续 `ca722221` 的整SDU实现，补充实际C与原厂构造器的封装组合验证；
@@ -1726,3 +1726,112 @@ models、build及timed-rv32-regression目录。唯一头责任/普通标准数�
 `85ec1a992e8925d6602090f61bacf2edb1db7dc3a542a898407e30444586e587`。
 release-binding逐项绑定428源码blob和两SDK ELF/sign，新local HOST与timed RV32范围分列；
 代码提交时文档快照保留，随后计划/状态/预算由独立文档提交绑定。
+
+
+## 标准 BODY 接入实际 service channel 的隔离软件路径（2026-11-17）
+
+承接fbee683b，用户明确暂不改接E310 RX2（仍属23121309），继续软件核查。
+没有运行中的音频实验被中止；没有操作301/305/309、RF、逻辑分析仪或音频外设。
+前文各轮“入口GC/未接adapter/未在RV32执行local”的结论保留其版本范围，
+本节更新的是显式候选，不是普通固件和空口责任已经闭合。
+
+### 已接通的位置和责任
+
+普通入口仍为纯320B opaque input。显式 `--pcm-body-transport` 构建才采用：
+
+```text
+应用纯320B PCM + 实际source generation / generated_us / ticket
+ → 原audio_submit固定池 → audio_poll → ws63_service_channel_submit_origin
+ → body_extent：仅320B/10ms、PDU327、BN1/FT1
+ → ws63_service_tx_submit_periodic_fifo（共用SDU租约/发布/撤销）
+ → audio_iob_periodic_sdu_views（标准3B适配头＋借用320B，无临时PCM大拷贝）
+ → ws63_native_tx_submit_input_origin（冻结prefix/元数据，原生FIFO，不伪造collection window）
+ → 原ws63_tx_submit_owned、align4/块界/MIC/EM源排斥与有界复制
+ → 原IOB队列/原厂TXPD构造 → 原退休 → Host take → SDU join → 公开完成/credit
+
+现有native RX ISR固定池 → 原Host任务callback/父连接/代次/安全/状态检查
+ → receive_identity（实际native PDU元数据和已接受wire，不读取旁路日志）
+ → audio_periodic_push_identified_local
+ → 标准segment/N/组内SDU校验 → 原固定重组池 → 完整SDU
+ → 正式任务receive callback → 原公开接收池 → 绝对本地数字sink
+```
+
+软件BODY边界由此候选显式建立，**不是识别PCM前缀后自动猜测**。标准SDU字段
+参与接收校验及完整交付；不使用本地ticket充当线上SDU编号。当前一组一个SDU，
+线上组内编号为0；逻辑音频序号由已检查的组/PDU起点推导，按代次隔离。
+未实现的非周期、可变几何、更多SDU/group不开放。候选实际native路径限BN1；
+BN2仅存在于独立软件组合验证，不发布为硬件能力。
+
+这是标准BODY通过旧opaque native输入的**传输实验**。WS63 silicon是否另外生成/
+剥离适配头仍未独立确认，因此普通构建不启用、普通PCM campaign明确拒绝version1，
+不让旧验收器将此候选算作普通标准封装/互通通过。没有新增第二套sender、RX队列、
+Controller协议所有者或线上的私有字段。Hi3322/3372的H、地址单位和偏移仍不移植。
+
+### 内存及长度闭环
+
+```text
+本组件拥有的GLE块 [B, B+stride)
+  B+2 = 分配器原node数据偏移P0（保存，真正退休/close后才恢复并释放）
+  A = 原align4保护选择的合法起点
+  A: [B0 B1 group-SDU] [320B PCM] [仅预留的MIC容量0/4B]
+      <------- BODY323 ------->
+  node+4 / 最终TXPD+4 → A（WS63已核对构造器的EM字节偏移）
+```
+
+A必须仍满足4字节对齐；不是P0−2，也不假设PCM自身起点A+3必须4对齐。
+原借用输入/块界/容量/MIC预算、EM源重叠拒绝、提交失败不发布、原地址恢复、
+真实退休与credit保护保留。旧两字节错位和EM源重叠各自的历史根因/失败不合并。
+本候选标准完整段为 `00 0a 00 + 320B PCM`；N=320，仅业务数据。
+native输入323；原厂fill根据MIC查询将TXPD长度设323或327；CRC不写入软件BODY。
+当前原wire PDU容量本来就是327，无需改为另一数值。选定linked/type软件布局中
+完整MAC数据327（outer4＋BODY323），加MIC为331。TXPD323/327并不是完整PHY长度，
+更不证明outer/type/CRC/MIC由当前硬件正确自动处理。本轮未改PHY/时隙/重传/预算表。
+
+### 时间、完成和构建契约
+
+- FIFO是独立选择，不是targeted失败后的回退。两种提交API强制检查window有无；
+  同一native open内不混用FIFO/targeted/pair调度。generated_us不被替换成复制时刻。
+- 本候选继承基线的LOCAL立即交付，reference_us=0、delivery.version=0。
+  now/deadline只管理组帧寿命，不是r1。不能据其sink本地时间宣布周期交付或端到端延迟。
+  原timed入口、r1/2ms门槛和绝对sink轴不变；后续正常周期定时接入仍须闭合。
+- STOP保留数据路径；源停供、原生退休、已正式交付尾帧排空、再次START和RELEASE
+  仍走原所有者。资源退休后归还credit，TX UNCONFIRMED不改为空口成功。
+- build flag仅接control-node1/2、已有服务/PCM、ready-gate、lead20、parent timeout5000、
+  1000ms源；secure必须同时fresh-pair。拒绝与timing/AUTO/1440/PSK4M/恢复等候选混用。
+  1000ms是预定候选业务时长，**本轮没有真实源运行时长**。
+
+验证结果、精确命令/源码/固件身份与失败目录见本节后续证据绑定；硬件和唯一RF头
+仍为未验证，安全/恢复、320B交付差额、UNKNOWN、补零、高格式低时延/AUTO及M0～M5
+继续未完成。本节不是将原失败改判，也不是新增支持能力声明。
+
+
+### 本轮软件验证结案（无硬件）
+
+- `body-transport-models-640-20261117-r2`：1123/1123；1440存储ABI对应目录：1124/1124，
+  均ASan+UBSan。新增actual-service-channel模型分别执行两个本地角色：正常OPEN夹具、
+  320→323实际codec/SDU入口、source origin、无credit、退休、坏SDU字段/错误长度拒收、
+  323→320正式callback、STOP保留路径、再次START、RELEASE。native设备/控制完成仍为夹具。
+  原SDU/native组合增加FIFO六场景×plain/secure/secure_checked；旧66场景保持，总84场景。
+- 1287项工具测试通过。普通campaign拒绝BODY version1及非整数版本；不让未知模式退回旧验收。
+- `body-transport-local-rv32-20261117-r1`：8/8，64公开submit、64正式receive、64实际模型消费、
+  64公开TX完成、96原生PDU退休。**新local标准入口本次确在RV32执行**。逐帧BODY全字节和
+  每个28B TXPD全字节独立重建；原厂四构造器和两个counter helper的原指令均执行。
+  两PDU逆序接收/逆序退休也覆盖；BN2是模型，不是当前候选/硬件能力。
+- 原timed回归 `body-transport-timed-rv32-regression-20261117-r2` 同为8/8和64/96；
+  它与local分开选择和验收，不能互相替代。QEMU每例是8个模型周期；均非物理源时长、
+  校准时延或持续PCM。STOP后检查再次START状态复用，但**没有在重启后继续发PCM**。
+- 四SDK `build-body-transport-{plain,secure}-node{1,2}-20261117-r2` 构建/实际链接检查通过，
+  新decoder和SDU入口确实linked。调用审计沿实际新wrapper→submit_input→原owned submit，
+  不搜索其他旧入口充数。两普通控制SDK `build-body-control-{secure320,timed1440}-node1-20261117-r2`
+  构建通过；local decoder仍GC，原候选未被默认替换。
+- 控制signed镜像**不再逐字节相同**：组件非SRAM输入各+6B，具体为普通receive_init +4B、
+  work_open +2B；C中的默认PDU/maximum取值局部化引起生成代码变化。SRAM/RW及选定控制帧
+  保持；原控制镜像和原板端结果保留，新控制镜像没有烧录。不能写成binary equivalence。
+- 对账与源码一致性：`body-transport-software-review-20261117-r1/result.json`，
+  429组件输入在两个模型、六SDK、两成功QEMU快照中逐项一致。精确ELF/sign SHA在其SDK表及
+  各manifest；所有结果均未给出RF唯一封装、安全/自动恢复、完整周期交付或M0～M5通过。
+
+失败保留：SDK plain-node1 r1生成镜像后被旧入口审计拒绝；原timed RV32 r1的执行status=1/
+line=0，但采集器读取关闭模式已GC标记时KeyError，整轮仍FAIL。r2显式要求选中local时必须
+读取真实标记，未选中才允许旧格式缺省；不把缺失local标记自动当timed通过。原fixture
+缺printk/组合START、CLI模式上界错误的失败日志也保留。没有删改旧硬件FAIL或统计门槛。

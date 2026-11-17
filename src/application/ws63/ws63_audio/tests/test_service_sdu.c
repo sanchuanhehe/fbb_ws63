@@ -166,9 +166,42 @@ static void single(unsigned mode)
         }
     }
 }
+static void fifo_sdu(unsigned mode)
+{
+    if(mode==27)start();else single_start();
+    request.window=NULL;
+    if(mode==23) {
+        request.window=&window;
+        assert(ws63_service_tx_submit_periodic_fifo(&sdus,&request)==AUDIO_E_ARGUMENT);no_accept();
+        request.window=NULL;assert(submit_sdu()==AUDIO_E_ARGUMENT);no_accept();
+    } else if(mode==24) {
+        request.data=ws63_test_em+512;
+        assert(ws63_service_tx_submit_periodic_fifo(&sdus,&request)==AUDIO_E_ARGUMENT);no_accept();
+        request.data=first;request.deadline_us=clock_us;
+        assert(ws63_service_tx_submit_periodic_fifo(&sdus,&request)==AUDIO_E_TIMEOUT);no_accept();
+    } else if(mode==26) {
+        request.window=&window;assert(submit_sdu()==AUDIO_OK);produce_current_group();finish(0);route(0,AUDIO_E_TX_UNCONFIRMED,1);
+        request.window=NULL;request.ticket++;request.part_ticket[0]++;
+        assert(ws63_service_tx_submit_periodic_fifo(&sdus,&request)==AUDIO_E_STATE);
+        assert(ws63_service_tx_quiet(&sdus)==AUDIO_OK && stats().free==2);
+    } else {
+        assert(ws63_service_tx_submit_periodic_fifo(&sdus,&request)==AUDIO_OK);
+        if(mode==25) {
+            assert(ws63_native_tx_pause(1,11)==AUDIO_OK);route(0,AUDIO_E_CANCELLED,1);assert(!programs);
+        } else {
+            memset(first,0xc3,sizeof(first));if(mode==27)check_body(320,0);else single_body();
+            produce_current_group();
+            if(mode==27){finish(1);route(1,AUDIO_E_TX_UNCONFIRMED,0);assert(stats().free==1);}
+            finish(0);route(0,AUDIO_E_TX_UNCONFIRMED,1);
+            assert(stats().free==2);
+        }
+    }
+    retired_close();
+}
 int main(int argc,char **argv)
 {
-    assert(argc==2);unsigned mode=(unsigned)strtoul(argv[1],NULL,10);assert(mode<22);
+    assert(argc==2);unsigned mode=(unsigned)strtoul(argv[1],NULL,10);assert(mode<28);
+    if(mode>=22){assert(mode<=27);fifo_sdu(mode);assert(!irq && !depth);return 0;}
     if(mode>=13){single(mode);assert(!irq && !depth);return 0;}start();
     if(mode==0) {
         assert(submit_sdu()==AUDIO_OK);memset(first,0xc3,sizeof(first));check_body(320,0);programmed();retired_close();

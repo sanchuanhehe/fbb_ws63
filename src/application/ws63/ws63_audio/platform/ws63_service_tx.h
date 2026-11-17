@@ -69,4 +69,9 @@ typedef struct {
  * corruption after native acceptance is a fault with resources RETAINED, never
  * aborted/cleared. Caller must use the existing safe fault/retirement path. */
 audio_result ws63_service_tx_submit_periodic(ws63_service_tx *,const ws63_service_tx_sdu *);
+/* Explicit untargeted counterpart: request.window MUST be NULL. Same standard
+ * codec, owned copy and retirement join; NO collection-window/r1 claim. Used
+ * only after the owner has independently established its native framing and
+ * timing contract, not as a fallback when an exact target was rejected. */
+audio_result ws63_service_tx_submit_periodic_fifo(ws63_service_tx *,const ws63_service_tx_sdu *);
 #endif

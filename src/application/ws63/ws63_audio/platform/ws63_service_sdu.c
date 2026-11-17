@@ -6,12 +6,12 @@ static int alias(const void *a,size_t an,const void *b,size_t bn)
     uintptr_t x=(uintptr_t)a,y=(uintptr_t)b;
     return an>UINTPTR_MAX-x || bn>UINTPTR_MAX-y || (an && bn && x<y+bn && y<x+an);
 }
-audio_result ws63_service_tx_submit_periodic(ws63_service_tx *s,const ws63_service_tx_sdu *r)
+static audio_result submit_periodic(ws63_service_tx *s,const ws63_service_tx_sdu *r,int bounded)
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
     if(!s || !r || alias(s,sizeof(*s),r,sizeof(*r)))return AUDIO_E_ARGUMENT;
-    if(!r->window || (!r->data && r->length) || alias(s,sizeof(*s),r->data,r->length) ||
-       alias(s,sizeof(*s),r->window,sizeof(*r->window)))return AUDIO_E_ARGUMENT;
+    if((r->window!=NULL)!=bounded || (!r->data && r->length) || alias(s,sizeof(*s),r->data,r->length) ||
+       (r->window && alias(s,sizeof(*s),r->window,sizeof(*r->window))))return AUDIO_E_ARGUMENT;
     if(r->sdu_in_group>31)return AUDIO_E_ARGUMENT;
     /* This BN1/BN2, FT1 boundary carries ONE SDU/group.
      * The codec's wider ordinal syntax is not native multi-SDU admission. */
@@ -43,9 +43,16 @@ audio_result ws63_service_tx_submit_periodic(ws63_service_tx *s,const ws63_servi
     for(unsigned n=0;n<shape.fragments;n++)if(maximum[n]>cap.maximum_sdu)return AUDIO_E_UNSUPPORTED;
     ws63_service_tx_lease lease;
     result=ws63_service_tx_prepare(s,&plan,&lease);if(result!=AUDIO_OK)return result;
-    result=shape.fragments==1?ws63_native_tx_submit_input_window(r->handle,r->parent,input,r->generation,
+    if(bounded)result=shape.fragments==1?ws63_native_tx_submit_input_window(r->handle,r->parent,input,r->generation,
         r->generated_us,r->deadline_us,r->window):ws63_native_tx_submit_pair_window(r->handle,r->parent,input,r->generation,
         r->generated_us,r->deadline_us,r->window);
+    else result=shape.fragments==1?ws63_native_tx_submit_input_origin(r->handle,r->parent,input,r->generation,
+        r->generated_us,r->deadline_us):ws63_native_tx_submit_pair(r->handle,r->parent,input,r->generation,
+        r->generated_us,r->deadline_us);
     audio_result recorded=result==AUDIO_OK?ws63_service_tx_publish(s,&lease):ws63_service_tx_abort(s,&lease);
     return recorded==AUDIO_OK?result:AUDIO_E_DATA; /* never abort an accepted pair */
 }
+audio_result ws63_service_tx_submit_periodic(ws63_service_tx *s,const ws63_service_tx_sdu *r)
+{return submit_periodic(s,r,1);}
+audio_result ws63_service_tx_submit_periodic_fifo(ws63_service_tx *s,const ws63_service_tx_sdu *r)
+{return submit_periodic(s,r,0);}

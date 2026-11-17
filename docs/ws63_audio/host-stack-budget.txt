@@ -2403,3 +2403,21 @@ close/原址恢复→core证书；这仍不证明真实Controller退休。没有
 ROM/IRQ/异常/安全路径上界或WCET证据。旧8KiB/7KiB工程策略不变，不能以SDK相同
 宣称新调用链硬件通过。详periodic-local-review-20261117-r1/result.json；测试/SDK/
 定时RV32与新local HOST范围独立记录。
+
+
+2026-11-17 BODY-over-opaque隔离软件候选，六SDK/429共同组件输入。
+组件已分配输入段分账（B；不含alignment/dynamic/Host stacks/Controller EM/其他厂商RAM）：
+ plain node1/2 SRAM108498/RW108470，nonSRAM201220/201344；
+ secure node1/2 SRAM112337/RW112309，nonSRAM232710/232840；
+ 普通secure320 control SRAM112155/RW112127/nonSRAM234545；
+ timed1440 control SRAM173408/RW173380/nonSRAM281107。
+nonSRAM包含TCM等，不当纯flash/ROM。控制RW/SRAM与前版相同，code/RO合计+6B
+（receive_init +4/work_open +2），signed不同，未声称byte-equivalent或进行硬件回归。
+选定入口帧：body_extent32/body_submit128/submit_input176/local identified48，
+control poll plain304/secure336；FIFO wrapper0是tail call，并非完整链路耗栈为零。
+stack-body-transport-plain-node1/secure-node1-20261117-r2完整静态报告：OPEN选定入口和
+2864/2912B，不是峰值或安全上界，不机械累加顺序分支。普通控制poll336、timed352及
+periodic poll16/timed128保持。新prefix helper沿原IRQ复制所有权，未增加堆/PCM池/任务；
+本轮没有实板阶段栈水位或完整异常/安全峰值。8KiB/7KiB工程门槛及旧溢出证据继续保留。
+精确source/ELF/sign/frames/memory见body-transport-software-review-20261117-r1/result.json，
+不能把主机/QEMU通过写成硬件栈预算已验收。

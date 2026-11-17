@@ -5255,3 +5255,20 @@ b9b65fa0，普通BODY/AUTO未启用。本轮不重跑HOST全套/SDK，不升级�
 下一仍接实际标准数据面、正常协商/安装与真实身份，保留低时延/高格式/AUTO及M0～M5。
 统一periodic-local-software-20261117-r1/index.json，3118项，SHA256
 85ec1a992e8925d6602090f61bacf2edb1db7dc3a542a898407e30444586e587；goal ACTIVE。
+
+
+2026-11-17 接续fbee683b：标准BODY通过opaque native的隔离软件传输里程碑。
+用户暂不改接E310 RX2（仍23121309）；本轮无设备操作。goal ACTIVE/M0～M5未完成。
+已把标准codec/SDU所有者、native FIFO copy、正式channel RX拆头/identity接入实际C入口；
+显式--pcm-body-transport才启用，限320B10ms/PDU327/BN1FT1、1000ms候选；不改缓存/r1/
+2ms/credit/时隙。普通构建继续opaque，普通campaign拒绝新模式，唯一RF头生成/剥离未证明。
+软件通过：1123/1124 ASan+UBSan、1287工具、六SDK；local FIFO与原timed RV32各8场景、
+64 formal receive/consume、96 PD退休。新local本次确执行；所有RF/时钟/MIC/控制夹具边界
+分列于sync-frame-contract.md和body-transport-software-review-20261117-r1/result.json。
+429输入一致，失败目录保留。控制镜像code输入+6B而signed不同，不能声称旧binary等价。
+下一安全边界：先补有类型/版本的候选观测与收发关联，继续有界头/长度/identity判别；
+RF接线不变期间不借用309实验替代音频证据。按已批准矩阵冻结后才做两板候选试验，
+正式回调/内容、消费、STOP/START/RELEASE及资源分别验收。现阶段未运行硬件/长期时长，
+不发布标准RF模式/新能力；完整r1交付、唯一封装、正常更新/AUTO、高格式低时延及
+安全/恢复/普通SLE/配对历史/第三方/长测仍在原优先级，不能被本软件里程碑替代。
+代码提交和证据索引由随后release-binding绑定，不重建重复goal。

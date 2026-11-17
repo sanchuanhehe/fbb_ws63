@@ -1116,3 +1116,15 @@ if("$ENV{WS63_AUDIO_PCM_RESPONSE_PRIORITY}" STREQUAL "1")
         endif()
     endforeach()
 endif()
+
+# Explicit software BODY carried over the existing opaque native input. This
+# qualifier does not assert unique RF encapsulation or widen PCM capabilities.
+if("$ENV{WS63_AUDIO_PCM_BODY_TRANSPORT}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_PCM_SESSION}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_SERVICE_CHANNEL}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_SERVICE_PROPERTIES}" STREQUAL "1")
+        message(FATAL_ERROR "BODY transport requires the existing formal PCM/service owner")
+    endif()
+    set_property(SOURCE ${WS63_AUDIO_DIR}/platform/ws63_service_channel.c
+        APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_BODY_TRANSPORT=1)
+endif()

@@ -133,9 +133,16 @@ def linked_acceptance(assembly,entry='ws63_native_tx_submit_origin'):
         refs=re.findall(r'\b(?:jal|jal16|j|j16|call|tail)\b[^\n]*<('+re.escape(prefix)+r'(?:\.[A-Za-z0-9_]+)*)>',text)
         if len(refs)!=1:raise ValueError('missing/ambiguous actual call target: '+prefix)
         return refs[0]
-    if entry not in ('ws63_native_tx_submit_origin','ws63_native_tx_submit_window'):
-        raise ValueError('explicit native origin/window entry required')
-    native=target(body(entry),'ws63_tx_submit_owned')
+    if entry not in ('ws63_native_tx_submit_origin','ws63_native_tx_submit_window',
+                     'ws63_native_tx_submit_input_origin'):
+        raise ValueError('explicit native origin/window/input-origin entry required')
+    route=[entry]
+    if entry=='ws63_native_tx_submit_input_origin':
+        # The BODY/FIFO entry freezes the owned prefix in exactly this helper.
+        # Do not search arbitrary callers or fall back to the legacy entry.
+        route.append(target(body(entry),'submit_input'))
+    native=target(body(route[-1]),'ws63_tx_submit_owned')
+    route.append(native)
     caller=body(native);publication=target(caller,'ws63_tx_publish_queued');publish=body(publication)
     code=instructions(caller);by_address={r[0]:r for r in code};clocks=[];points=[]
     for address,op,args in code:
@@ -162,7 +169,7 @@ def linked_acceptance(assembly,entry='ws63_native_tx_submit_origin'):
         'publication_leaf':not bool(re.search(r'\b(?:jal|jal16|jalr|call)\b',publish))}
     if not all(checks.values()):raise ValueError('native acceptance call/store audit failed: '+repr(checks))
     return dict(scope='actual native submission/publication call and byte-store witnesses only; NOT all CFG paths, clock accuracy, collection assignment or RF outcome',
-        checks=checks,native_function=native,publication_function=publication,
+        checks=checks,entry_route=route,native_function=native,publication_function=publication,
         publication_store=stores[0],clock_witnesses=clocks,publication_site=points[0],full_acceptance=False)
 
 

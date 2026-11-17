@@ -92,6 +92,21 @@ class Acceptance(unittest.TestCase):
 
 
 class AcceptanceLink(unittest.TestCase):
+    def test_explicit_body_fifo_route_without_legacy_fallback(self):
+        raw=self.assembly().replace('ws63_native_tx_submit_origin','submit_input.isra.0')
+        entry='ws63_native_tx_submit_input_origin'
+        raw+='\n00000400 <'+entry+'>:\n 400: 0000006f j16 100 <submit_input.isra.0>\n'
+        r=linked_acceptance(raw,entry)
+        self.assertEqual(r['entry_route'],[entry,'submit_input.isra.0','ws63_tx_submit_owned'])
+        self.assertFalse(r['full_acceptance'])
+        for bad in (raw.replace('100 <submit_input.isra.0>','100 <other_helper>'),
+                    raw+'\n00000400 <'+entry+'>:\n 400: 0000006f j16 100 <submit_input.isra.0>\n',
+                    raw.replace(' 400: 0000006f j16 100 <submit_input.isra.0>',
+                                ' 400: 0000006f j16 100 <submit_input.isra.0>\n 404: 0000006f j16 100 <submit_input.isra.0>')):
+            with self.assertRaises(ValueError):linked_acceptance(bad,entry)
+        with self.assertRaises(ValueError):linked_acceptance(self.assembly(),entry)
+        with self.assertRaises(ValueError):linked_acceptance(raw,'submit_input.isra.0')
+
     @staticmethod
     def assembly():
         return '''00000100 <ws63_native_tx_submit_origin>:

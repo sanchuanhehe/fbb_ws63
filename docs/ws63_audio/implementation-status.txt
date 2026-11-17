@@ -2241,3 +2241,17 @@ timed RV32回归64/64/96PD通过（非local API执行）。428组件输入一致
 恢复/SLE/配对历史/第三方/校准时延/高格式低时延与长测继续未完成。原FAIL不回写。
 统一periodic-local-software-20261117-r1/index.json：3118项，SHA256
 85ec1a992e8925d6602090f61bacf2edb1db7dc3a542a898407e30444586e587，goal ACTIVE。
+
+
+2026-11-17 fbee683b后接续：实际service channel已有显式standard BODY软件传输候选，
+默认关闭；普通adapter仍opaque。新增FIFO prefix提交复用原native owned copy/align4/
+MIC容量/EM源拒绝/原地址恢复/退休credit，不回退错过的target；320B纯PCM→323B BODY，
+原wire PDU327不变。RX标准segment/N/SDU参与校验，完整SDU经任务callback到数字sink。
+限本地立即交付，不制造r1/源时间映射；RF唯一头/自动剥离仍未闭合，不能宣称标准空口。
+1123/1124 ASan+UBSan、1287工具、六SDK通过；新local FIFO与timed RV32分别8/8、64正式
+接收/消费、96 PD退休。native/控制/clock/MIC-query/transport/退休指示夹具边界保留。
+429输入在最终模型/SDK/QEMU一致。普通控制signed不同（非SRAM输入+6B），未烧录，
+原镜像/失败保留。新BODY SDK确linked；普通SDK入口GC，旧campaign拒绝BODY，防止误判。
+review: artifacts/ws63-audio/body-transport-software-review-20261117-r1/result.json。
+没有本轮硬件源时长、加密算法验证、RF、校准时延或长期验收；STOP后模型START尚未重发PCM。
+M0～M5及高格式低时延/AUTO保持未完成；代码/索引稍后绑定本地commit，不推送。

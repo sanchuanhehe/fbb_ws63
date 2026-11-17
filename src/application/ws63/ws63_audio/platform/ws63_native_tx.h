@@ -270,6 +270,13 @@ audio_result ws63_native_tx_submit_window(uint16_t,uint32_t,uint32_t,const uint8
  * begins outside THAT IRQ lock, after this wrapper's metadata validation. */
 audio_result ws63_native_tx_submit_input_window(uint16_t,uint32_t,const ws63_native_tx_input *,
     uint32_t,uint64_t generated_us,uint64_t deadline_us,const ws63_native_tx_pair_window *);
+/* Same prefix copy/ownership, explicitly untargeted FIFO scheduling. Does not
+ * claim a complete-SDU receipt/window or assign a protocol collection group.
+ * BN1/FT1 only, cannot mix with targeted/pair scheduling in the same open.
+ * Source identity remains exact; all live/security/capacity/deadline and EM
+ * exclusion checks run in the same owned submit. Not a wire-mode selector. */
+audio_result ws63_native_tx_submit_input_origin(uint16_t,uint32_t,const ws63_native_tx_input *,
+    uint32_t,uint64_t generated_us,uint64_t deadline_us);
 /* Diagnostic scalar copy only, never a resource/credit/acceptance receipt.
  * enter precedes IRQ exclusion; locked is inside it. eligible/copied/published
  * reuse the EXISTING acceptance clocks (including checks, not pure memcpy).

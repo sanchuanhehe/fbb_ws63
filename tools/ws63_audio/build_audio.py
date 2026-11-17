@@ -619,7 +619,7 @@ def discovery_radio_link(assembly,connect=False):
     return dict(scope='compiled SDK radio/copy/codec call edges; not runtime/PCM/interop acceptance',checks=checks)
 
 
-def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False,secure=False,service_timing=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,cold_control=False,pending_start=False,start_hold=False,hold_selected=False,pending_tail=False,*,media_update=False,stop_cancel=False,stop_slow=False):
+def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False,secure=False,service_timing=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,cold_control=False,pending_start=False,start_hold=False,hold_selected=False,pending_tail=False,*,media_update=False,stop_cancel=False,stop_slow=False,body_transport=False):
     """Require boot, public API and owning Host-worker call edges, not just symbols."""
     edges={
         'boot_selects_policy':('audio_task','audio_ws63_init_policy'),
@@ -811,7 +811,11 @@ def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,pla
             'hold_real_completion':('start','finish'),
             'hold_queues_original_completion':('finish','audio_backend_complete')})
         if hold_selected:edges['hold_compact_timer_history']=('start_hold_gate','ws63_native_deadline_fire_read')
-    tx_sdu_map=service_tx_submit_link(disassembly,edges['channel_preserves_source_origin'][1])
+    if body_transport:
+        edges['channel_preserves_source_origin']=('ws63_service_channel_submit_origin','ws63_native_tx_submit_input_origin')
+        edges['body_receive_validates_standard_identity']=('rx','audio_periodic_push_identified_local')
+        edges['body_submit_uses_owned_SDU_encoder']=('body_submit','ws63_service_tx_submit_periodic_fifo')
+    tx_sdu_map=service_tx_submit_link(disassembly,edges['channel_preserves_source_origin'][1],body_transport=body_transport)
     checks={}
     for label,(caller,callee) in edges.items():
         # GCC already splits the baseline report into report.part.N. Accept
@@ -1000,8 +1004,18 @@ def main():
     p.add_argument('--pcm-tx-checked-copy',action='store_true',help='isolated secure aligned1440B candidate: native checked EM copy, unchanged IRQ ownership/deadlines')
     p.add_argument('--pcm-tx-native-frontier',action='store_true',help='isolated MEDIA diagnostic: last task TX attempt clocks across IRQ exclusion; no policy change')
     p.add_argument('--pcm-service-timing',action='store_true',help='isolated conditional A8ms/R6ms complete-SDU group collection and task r1 delivery; no calibrated clock/AUTO claim')
+    p.add_argument('--pcm-body-transport',action='store_true',help='isolated baseline320B standard BODY over opaque native input; no RF header-owner/conformance claim')
     p.add_argument('--pcm-wrong-key-role',type=int,choices=(0,1),help='negative secure test: flip one child-key bit at installation on G0 or T1 only; parent key unchanged')
     a=p.parse_args()
+    if a.pcm_body_transport:
+        defaults=vars(p.parse_args([a.name]));allowed={'name','control_node','service_db','service_properties','service_config',
+            'service_channel','pcm_session','startup_policy','iob_open_lead_events','parent_timeout_ms','pcm_duration_ms',
+            'pcm_body_transport','pcm_secure','parent_fresh_pair'}
+        if (a.control_node not in (1,2) or not all((a.service_db,a.service_properties,a.service_config,a.service_channel,a.pcm_session)) or
+            a.startup_policy!='ready-gate' or a.iob_open_lead_events!=20 or a.parent_timeout_ms!=5000 or
+            a.pcm_duration_ms!=1000 or a.pcm_secure!=a.parent_fresh_pair or
+            any(value!=defaults[key] for key,value in vars(a).items() if key not in allowed)):
+            p.error('--pcm-body-transport requires isolated ready-gated baseline services, 1000ms source, lead20/parent5000; secure requires fresh-pair, no mixed experiments')
     if a.pcm_tx_native_frontier and not a.iob_media_update:
         p.error('--pcm-tx-native-frontier requires isolated --iob-media-update')
     if a.iob_media_update:
@@ -1266,6 +1280,7 @@ def main():
     env['WS63_AUDIO_PCM_TX_CHECKED_COPY']=str(int(a.pcm_tx_checked_copy))
     env['WS63_AUDIO_PCM_TX_NATIVE_FRONTIER']=str(int(a.pcm_tx_native_frontier))
     env['WS63_AUDIO_PCM_SERVICE_TIMING']=str(int(a.pcm_service_timing))
+    env['WS63_AUDIO_PCM_BODY_TRANSPORT']=str(int(a.pcm_body_transport))
     env['WS63_AUDIO_PCM_SOURCE_BUDGET']=str(int(a.pcm_source_budget))
     env['WS63_AUDIO_PCM_SOURCE_JOBS']=str(int(a.pcm_source_jobs))
     env['WS63_AUDIO_PCM_POST_PHASES']=str(int(a.pcm_post_phases))
@@ -1540,6 +1555,8 @@ def main():
         raise RuntimeError('Public PCM experiment marker mismatch')
     if (b'[AUDIODISC] SCOPE version=1' in raw.read_bytes())!=(a.device_discovery and not a.device_connect):
         raise RuntimeError('Radio-only discovery selection mismatch')
+    if (b'[AUDIOCTRL] BODY_TRANSPORT version=1' in raw.read_bytes())!=a.pcm_body_transport:
+        raise RuntimeError('BODY transport scope marker mismatch')
     if (b'[AUDIODISC] SCOPE version=2' in raw.read_bytes())!=a.device_connect:
         raise RuntimeError('Candidate discovery scope mismatch')
     for marker in (b'DEVICE_CONNECT_BUILD version=1',b'DEVICE_CONNECT_REQUEST version=1',b'DEVICE_CONNECT_PARENT version=1'):
@@ -1800,7 +1817,7 @@ def main():
         (out/'receive-admission-link-audit.json').write_text(json.dumps(linked_receive_admission(disassembly,out,a.pcm_due_priority,revision=2,cold_control=a.pcm_cold_control),indent=2)+'\n')
         (out/'rx-notification-link-audit.json').write_text(json.dumps(linked_rx_notification(disassembly),indent=2)+'\n')
         if not a.device_discovery and not a.peer_discovery:
-            (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,a.pcm_cold_control,a.pcm_pending_start_rx,bool(a.pcm_start_hold_node),a.pcm_start_hold_node==a.control_node,a.pcm_due_after_source,media_update=a.iob_media_update,stop_cancel=a.pcm_stop_cancel,stop_slow=bool(a.pcm_stop_sink_node)),indent=2)+'\n')
+            (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,a.pcm_cold_control,a.pcm_pending_start_rx,bool(a.pcm_start_hold_node),a.pcm_start_hold_node==a.control_node,a.pcm_due_after_source,media_update=a.iob_media_update,stop_cancel=a.pcm_stop_cancel,stop_slow=bool(a.pcm_stop_sink_node),body_transport=a.pcm_body_transport),indent=2)+'\n')
         if a.pcm_baseline_journal:
             (out/'baseline-journal-link-audit.json').write_text(json.dumps(baseline_journal_link(disassembly),indent=2)+'\n')
         (out/'owned-hci-timer-link-audit.json').write_text(json.dumps(owned_timer_edges(disassembly,nm,(out/(prefix+'.map')).read_text(),free_gate=parent_auth or a.hci_fragment_probe),indent=2)+'\n')
@@ -1893,6 +1910,7 @@ def main():
     if a.pcm_session and not a.peer_discovery:
         from tx_acceptance_evidence import linked_acceptance
         (out/'tx-acceptance-link-audit.json').write_text(json.dumps(linked_acceptance(disassembly,
+            'ws63_native_tx_submit_input_origin' if a.pcm_body_transport else
             'ws63_native_tx_submit_window' if a.pcm_service_timing else 'ws63_native_tx_submit_origin'),indent=2)+'\n')
         if a.pcm_tx_checked_copy:
             from tx_acceptance_evidence import linked_copy
@@ -1945,6 +1963,7 @@ def main():
         'device_discovery_radio_version':(2 if a.device_connect else 1) if a.device_discovery else 0,
         'device_discovery_only':a.device_discovery and not a.device_connect,
         'device_connect_version':1 if a.device_connect else 0,
+        'pcm_body_transport_version':1 if a.pcm_body_transport else 0,
         'peer_discovery_version':1 if a.peer_discovery else 0,
         'peer_discovery_only':a.peer_discovery,
         'peer_session_version':1 if a.peer_session else 0,

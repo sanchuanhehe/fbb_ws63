@@ -279,13 +279,21 @@ audio_result ws63_native_channel_close(ws63_native_channel *c,uint32_t e,uint8_t
     else c->state=WS63_CHANNEL_STOPPING;
     return AUDIO_OK;
 }
+static uint16_t native_input_length(void)
+{
+#ifdef WS63_AUDIO_PCM_BODY_TRANSPORT
+    return (uint16_t)(test_sdu+3u);
+#else
+    return test_sdu;
+#endif
+}
 audio_result ws63_native_tx_open(uint16_t h,uint32_t g,uint16_t n)
-{ assert(h==3 && g && n==test_sdu);++tx_opens;if(tx_result)return tx_result;tx_live=1;tx_paused=0;return AUDIO_OK; }
+{ assert(h==3 && g && n==native_input_length());++tx_opens;if(tx_result)return tx_result;tx_live=1;tx_paused=0;return AUDIO_OK; }
 audio_result ws63_native_tx_capacity_get(uint16_t h,uint32_t g,ws63_native_tx_capacity *out)
 {
     assert(!irq && tid==15 && h==3 && g && out);
     if(!tx_live)return AUDIO_E_STATE;
-    *out=(ws63_native_tx_capacity){.generation=g,.maximum_sdu=test_sdu,.buffer_bytes=(uint16_t)(test_sdu+11u),
+    *out=(ws63_native_tx_capacity){.generation=g,.maximum_sdu=native_input_length(),.buffer_bytes=(uint16_t)(test_sdu+11u),
         .free=(uint8_t)(2u-(unsigned)tx_inflight-(unsigned)tx_done),.inflight=(uint8_t)tx_inflight,
         .done=(uint8_t)tx_done,.paused=(uint8_t)tx_paused};return AUDIO_OK;
 }
@@ -297,7 +305,7 @@ audio_result ws63_native_tx_take(uint16_t h,uint32_t g,ws63_native_tx_result *ou
 #endif
     if(test_return_count){*out=test_returns[test_return_cursor++];--test_return_count;return AUDIO_OK;}
     if(!tx_done)return AUDIO_E_BUSY;
-    *out=(ws63_native_tx_result){.generation=g,.ticket=tx_ticket,.length=test_sdu,.result=AUDIO_E_TIMEOUT};
+    *out=(ws63_native_tx_result){.generation=g,.ticket=tx_ticket,.length=native_input_length(),.result=AUDIO_E_TIMEOUT};
     tx_done=tx_inflight=0;return AUDIO_OK;
 }
 audio_result ws63_native_tx_pause(uint16_t h,uint32_t g)
@@ -349,6 +357,23 @@ audio_result ws63_native_tx_submit_origin(uint16_t h,uint32_t g,uint32_t ticket,
     if(r==AUDIO_OK) { tx_origin_parent=g;tx_origin_stream=source;tx_origin_us=generated; }
     return r;
 }
+#ifdef WS63_AUDIO_PCM_BODY_TRANSPORT
+audio_result ws63_native_tx_submit_input_origin(uint16_t h,uint32_t g,const ws63_native_tx_input *p,
+    uint32_t source,uint64_t generated,uint64_t deadline)
+{
+    assert(p && p->prefix_length==3 && p->length==323 && p->prefix[0]==0 && p->prefix[1]==10 && p->prefix[2]==0);
+    return ws63_native_tx_submit_origin(h,g,p->ticket,p->data,320,source,generated,deadline);
+}
+audio_result ws63_native_tx_submit_input_window(uint16_t h,uint32_t g,const ws63_native_tx_input *p,
+    uint32_t source,uint64_t generated,uint64_t deadline,const ws63_native_tx_pair_window *w)
+{(void)h;(void)g;(void)p;(void)source;(void)generated;(void)deadline;(void)w;assert(0);return AUDIO_E_STATE;}
+audio_result ws63_native_tx_submit_pair(uint16_t h,uint32_t g,const ws63_native_tx_input p[2],
+    uint32_t source,uint64_t generated,uint64_t deadline)
+{(void)h;(void)g;(void)p;(void)source;(void)generated;(void)deadline;assert(0);return AUDIO_E_STATE;}
+audio_result ws63_native_tx_submit_pair_window(uint16_t h,uint32_t g,const ws63_native_tx_input p[2],
+    uint32_t source,uint64_t generated,uint64_t deadline,const ws63_native_tx_pair_window *w)
+{(void)h;(void)g;(void)p;(void)source;(void)generated;(void)deadline;(void)w;assert(0);return AUDIO_E_STATE;}
+#endif
 audio_result ws63_native_tx_close(uint16_t h,uint32_t g)
 { assert(h==3 && g && retired && !drain_held);++tx_closes;tx_live=0;return AUDIO_OK; }
 static ws63_native_tx_stats retained_tx_stats;

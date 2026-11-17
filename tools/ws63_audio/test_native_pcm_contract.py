@@ -45,6 +45,22 @@ def review(r,profile='plain'):
 
 
 class FormalCoreEvidence(unittest.TestCase):
+    def test_local_fifo_requires_exact_explicit_evidence_scope(self):
+        for pdus in (1,2):
+            r=fixture(pdus);r['formal_local_fifo_version']=1
+            args=dict(counter_functions_required=True,formal_core_required=True,formal_local_fifo_required=True)
+            self.assertTrue(independent_review(r,'plain',**args))
+            self.assertFalse(review(r))
+            self.assertFalse(independent_review(fixture(pdus),'plain',**args))
+            for version in (0,True,None,'1',2):
+                bad=copy.deepcopy(r);bad['formal_local_fifo_version']=version
+                self.assertFalse(independent_review(bad,'plain',**args),version)
+            for flag in (0,1,None):
+                self.assertFalse(independent_review(r,'plain',counter_functions_required=True,
+                    formal_core_required=True,formal_local_fifo_required=flag))
+            self.assertFalse(independent_review(r,'plain',counter_functions_required=True,
+                formal_local_fifo_required=True))
+
     def test_all_declared_combinations_and_scope(self):
         for pdus in (1,2):
             for mic in (0,4):

@@ -32,6 +32,34 @@ probe dependencies under artifacts; the research inputs remain read-only.
 Tests: test_native_tx_contract.py; actual QEMU execution is a separate command.
 Original unaligned constructor execution does not make unaligned RF safe.
 
+Isolated standard BODY over the existing native opaque transport (software candidate):
+  python3 tools/ws63_audio/build_audio.py NEW --control-node 1 \
+    --service-db --service-properties --service-config --service-channel --pcm-session \
+    --startup-policy ready-gate --iob-open-lead-events 20 --parent-timeout-ms 5000 \
+    --pcm-duration-ms 1000 --pcm-body-transport
+Use node2 for the other software role; secure adds BOTH --pcm-secure --parent-fresh-pair.
+Builds only, no device flash/reset. Requires the normal local SDK/toolchain and pinned
+libraries. Output artifacts/ws63-audio/NEW includes source snapshot, ELF/sign/map,
+package, versioned manifest and actual linked call-site audits. Refuses other
+experiments/formats. Standard BODY323 contains unchanged business PCM320; existing
+negotiated PDU327, slots/cache/r1/credit are not adjusted. The flag selects an
+explicit software boundary, NOT proven silicon header ownership or a supported
+wire mode. Ordinary PCM campaigns refuse pcm_body_transport_version1; do not
+use them to flash or qualify this candidate without dedicated scope/evidence.
+Actual C service-channel model: standard_body_actual_service_channel_transport.
+Full host ASan/UBSan: test_host.py NEW --sanitize --temporary-build [--pool-1440].
+New FIFO/native API tests cover owned copy, expiry, EM-source rejection, cancel,
+no targeted fallback and BN2 reverse retirement. No extra pool/queue/task.
+
+To execute the same new FIFO and local standard decoder in the RV32 formal-core
+composition below, add --formal-local-fifo. This requires formal-sdu + original
+native counters, explicit plain/secure profiles, and independent evidence flag
+formal_local_fifo_required=True; omitted/wrong/legacy scope never substitutes.
+The local arrival is declared by the transport fixture; it is not protocol r1,
+clock calibration or air delay. No USB/flash/reset. Ordinary formal-sdu without
+this flag remains the original targeted/timed regression. Exact bytes and all
+28 descriptor bytes are independently checked in BOTH scopes.
+
 RV32 public PCM/core and original-constructor composition (software only):
 python3 tools/ws63_audio/native_tx_contract.py NEW --qemu LOCAL_QEMU --probe-dir LOCAL_SCRIPTS \
   --case-set formal-sdu --counter-functions native --profiles plain secure
