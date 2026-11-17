@@ -1603,3 +1603,75 @@ M0～M5继续未完成；本项证据不等于完整音频或标准互通通过�
 本阶段源码提交`8e6a3702d5469f894f8b42d27c18c01bd850d40f`；统一索引`native-counter-software-20261117-r1/index.json`
 验证3163项，SHA-256 `53e199998bb45109faaa3bf4dfead8c20be81c6461b813af40cc29e2fbeeb759`。release-binding绑定426组件源、唯一测试差异和无新
 SDK/HOST/HIL范围；文档冻结副本属于源码提交，后续计划/预算由独立文档提交绑定。
+
+## RV32 公开 PCM 提交至正式回调和数字消费的组合（2026-11-17）
+
+接续b9b65fa0，回到标准数据面而不重复D1。上一组合只执行原厂构造/计数及低层
+周期callback，本轮新增同一次RV32执行内的公开core、正式应用callback和数字sink：
+
+```text
+纯320B PCM → 实际audio_submit固定池copy → 实际audio_poll
+ → [测试backend适配] → 实际service_sdu/原native owner/prefix+DATA/align4
+ → 原厂init/fill/prog/dataid和cal_basecnt/get_base（未改指令）
+ → [借用的已构造BODY传输夹具；不是RXPD/空口]
+ → 实际identify_geometry/标准SDU字段与分段/N校验/周期重组
+ → [测试backend接收适配] → 实际audio_backend_receive/原core固定池
+ → 实际audio_poll → 正式应用receive → 原绝对本地播放轴consume
+```
+
+使用原sender、ws63_service_tx metadata join和两native credit，没有第二发送入口或
+板端PCM池。test专用core存储不编入SDK。每帧从公开API接受后覆盖原输入，native
+拥有后传输，push后覆盖借用BODY，Host take后覆盖EM；最终callback/sink仍逐字节
+验证原内容。标准BODY参与实际解码与身份校验，不从旁路hash/ticket恢复载荷或编号。
+
+每个场景8帧，源1000..71000us、周期10ms（8个周期为80ms模型时间）；本地交付
+11000..81000us，原60ms sink消费71000..141000us。源数据为既有固定种子模式按帧
+异或，PCM内无私有标识/CRC；外部记录的FNV仅作独立一致性审计。标准组内SDU为0，
+完整SDU编号5..12由声明的原生PDU origin/当前batch及接受参数推导，不把它写进PCM。
+两片按逆序送达，片头SDU/分段/有效长度直接校验，再由原唯一固定重组池组合。
+
+测试矩阵BN1/BN2 × raw SED168=0/0x800 × plain/secure-MIC-query共8个场景。
+raw SED位不是新标准模式或无线G/T角色声明；secure只执行MIC4B查询、容量/长度与
+安全适配夹具，不执行真实加密/配对/MIC计算。radio组/env/SED初始化、普通协商/
+能力证书、Controller退休指示及transport均为明确夹具，不是实际START/ES/EEQ/RXPD。
+
+源最后一帧交付后，在81000us请求正常STOP，禁止新提交，沿原绝对轴排空已正式
+交付尾帧至141000us；不移动r1、不扩缓存/credit。STOP后旧代次RX返回STALE，
+START复用同一模型channel（ENABLE一次、START两次），再STOP/RELEASE。**本轮没有
+再次START后的新PCM帧**，不能称重新开始的PCM已通过。RELEASE夹具先声明native
+退休并执行实际C owner close/原址恢复，随后才给core完成证书，不能提前伪造退休。
+
+独立工具核对每一帧源、正式receive、consume hash和序号/计划消费时间、每片完整
+标准BODY字节、所有28B TXPD字节、native-helper原输入/返回/PC及资源结账。
+记录8×12元数据和8×2固定BODY/PD快照；只存在于隔离测试，不逐帧打印或修改业务。
+formal_core_required/counter_functions_required必须显式true，缺失/损坏/降级拒绝。
+有限模型数据不是源生成→接收消费的真实跨板时间，也不是r1精确映射或WCET保证。
+
+本轮测试代码较b9b65fa0只增加native_pcm_contract.h并修改原RV32测试入口；生产
+core/codec/native TX/RX/service/timing及SDK构建入口全部相同，普通BODY仍未启用。
+原测试32KiB代码区装不下公开core，增加仅QEMU使用的audio code/workspace区并保留
+分区断言，不更改板端linker或扩大板端RAM。旧75/76场景的编译/布局/采集失败保留，
+不冒充本机原PCM故障；最终独立结果和精确复现命令在formal-core软件证据索引。
+
+未闭合项不变：WS63实际唯一封装/剥头责任、线上RX标准身份、普通已协商配置到
+BODY模式的执行接入、normal full update/AUTO、校准时延/真实资源故障恢复/安全/SLE/
+4MHz高格式双向加密低时延和M0～M5长测。本轮不烧录/复位、不改E310接309状态，
+不以当前组合替代两板正式回调或标准互通验收。
+
+最终`formal-core-native-20261117-r7`：8场景、64公开提交/正式receive/数字消费/
+public TX退休、96原厂PD，全部实际C和完整独立字节审计通过。原single36/pair32
+回归另有56PD；合计76例/152PD、原helper864次（cal368/get496）。工具1282项通过。
+三组428组件输入逐项一致，且与b9b65fa0相比仅上述RV32测试文件变化/新增；原生产
+输入全相同。本轮未重跑完整HOST套件或SDK，不把先前1102/1103/四SDK写成本轮重跑。
+
+隔离plain测试镜像：audio_text15120B、C text30152B、formal_bss39080B、普通bss26356B，
+原vendor576B，EM4096B；均在测试分区断言内。这是QEMU测试布局，绝非Host任务栈/
+板端RAM预算或固件可部署布局。没有新板端栈水位/最坏时延/并发安全证明。
+
+原失败按实际层记录：r1测试字段拼写编译失败，r2旧code bank越界，r3本机套接字
+权限未执行；r4测试RELEASE过早给证书/尚未声明native退休导致owner close拒绝，
+另有未使用计数符号被GC的采集失败。修正为退休夹具→实际owner close→core证书。
+r5实际C通过但旧未引用preimage符号GC致采集失败；r6中间审计通过，r7补全28B
+逐字节oracle后冻结重跑。未回写旧FAIL，未把夹具/采集故障解释成真实无线故障。
+最终复核见`formal-core-review-20261117-r1/result.json`，命令和原始指令/调用记录在
+各run的inputs.json、commands.json、case-*.json及linked.asm。

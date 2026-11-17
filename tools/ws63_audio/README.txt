@@ -32,6 +32,30 @@ probe dependencies under artifacts; the research inputs remain read-only.
 Tests: test_native_tx_contract.py; actual QEMU execution is a separate command.
 Original unaligned constructor execution does not make unaligned RF safe.
 
+RV32 public PCM/core and original-constructor composition (software only):
+python3 tools/ws63_audio/native_tx_contract.py NEW --qemu LOCAL_QEMU --probe-dir LOCAL_SCRIPTS \
+  --case-set formal-sdu --counter-functions native --profiles plain secure
+Requires the same local inputs; builds/runs QEMU only, no USB/flash/reset.
+Each of8 cases submits eight pure320B/10ms PCM frames through audio_submit and
+audio_poll, production SDU/native preparation, original TXPD/counter functions,
+declared transport, standard BODY identity/reassembly, audio_backend_receive,
+formal application callback and absolute local digital sink. BN1/BN2 and raw
+SED168=0/0x800 are explicit test inputs, NOT supported hardware modes or roles.
+After eight frames STOP drains already delivered tails, then tests START state
+reuse/old-generation rejection and RELEASE. No PCM frame is sent after restart.
+Control/capability completion, allocator, clock/SED, MIC query, transport and
+native-retirement indication remain fixtures; no cipher/ES/EEQ/RXPD/modem/RF.
+The original code runs unchanged in its vendor bank. Only this isolated linker
+script uses0xa30000..0xa50000 for public core code and0xa50000..0xa60000 for its
+fixed test workspace; range assertions remain. NEVER use this layout on a board.
+Output includes8x12 per-frame source/receive/consume hashes and time/retirement
+records, exact BODY/28B TXPD snapshots for every PDU, original-helper calls/PCs
+and strict independent byte checks. Formal evidence requires explicit
+formal_core_required=True and counter_functions_required=True; no legacy fallback.
+The source schedule spans80ms in a modeled clock, not physical streaming time
+or calibrated E2E latency. Tests: test_native_pcm_contract.py; RF and normal
+platform BODY-mode admission remain separate uncompleted work.
+
 Standard periodic BODY composition, explicitly NOT an enabled native mode:
 python3 tools/ws63_audio/native_tx_contract.py NEW --qemu LOCAL_QEMU --probe-dir LOCAL_SCRIPTS \
   --case-set periodic-body --profiles plain secure
