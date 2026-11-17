@@ -39,3 +39,23 @@ plain-restart-node1
 上次硬件回归整体FAIL，软件查询缺陷已复现修正但不是该故障唯一根因证明；本候选未烧录。
 头生成/剥离及普通SDK正式BODY路径仍未闭合；未放宽320B/10ms、时隙、r1、缓存或credit。
 原高格式低时延/AUTO、安全恢复、SLE、发现、长测及M0～M5继续未完成，goal ACTIVE。
+
+34568ba0两板固定验证（2026-11-17，固件哈希仍为上列secure320 node1/2）：
+  artifacts/ws63-audio/source-origin-hardware-20261117-r1/summary.json
+  原始145项索引SHA9173ab33a51dc006438a48ba0cde35177e13f8befb46dd8e92b29e5cf9cbd6f5
+  7项补充索引SHA164ded319d112231b54d7f83671ad2c5915f7cf99a30186e80a724b3e5091021
+  操作前plan SHA0c15119c94c2e819caaf58b81d290f8a81270ef0162725fc4a807a695a5edd26
+  精确driver SHA8f943b22d06b5390e0ca0cebe949cb01d1d0ad037c06fa9fbc333b8ee8cc7488
+G301/T305与G305/T301各一次；首轮显式诊断nRESET恢复旧故障，不把旧末态改成通过。
+源查询/正常STOP/START/RELEASE与局部资源门禁两轮通过；原control两FAIL/旧失败保留。
+合计796正式有效回调/消费、818安全退休全UNCONFIRMED、39尾帧DRAIN；首轮zero6/
+NO_CREDIT1。实际源跨度0.989655..1.050092s/段，45s只是观察。8次60..82us查询没有
+触发旧guard反例，不能唯一归因旧故障。6=1拒收+5 UNKNOWN仅计数闭合，非逐帧结案。
+各段公共pool used0/credit2，native与RX静止；有限栈峰3684/8192B，不是完整上界。
+同板ticket15拒收时尚未退休，21301us总驻留/17065us program→retire/458us retire→take；
+另一slot未知，不以旧generation2的零collector计数推断第一段，也不提前还credit。
+详细字段、缺证据和严格旧工具FALSE在secure-pcm-entry.txt；原字段未补造或改判。
+当前板上34568ba0 G305/T301已正常STOP/RELEASE；封装责任/正式BODY/质量/时延及M0～M5
+仍未完成。本段覆盖上节“未烧录”的历史末态，原上节软件阶段记录和旧FAIL不变。
+重放只读分析用summary-driver.py/supplement-driver.py及现有独立工具，在新输出名
+保存；设备复现必须重新冻结计划并核对当前安全边界，不能覆盖原捕获目录直接重跑。

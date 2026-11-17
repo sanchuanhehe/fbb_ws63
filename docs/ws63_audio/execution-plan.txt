@@ -5116,3 +5116,13 @@ FAIL原样保留，未操作设备。原型反例支持此软件修复，硬件�
 边界，不把上轮balanced component snapshots当正常退休。保持当前缓存/时隙/credit。
 源修复实板未验证，正常BODY责任/线上SDU身份/周期交付/平台layout与AUTO等继续接续
 现有计划；不因软件通过关闭goal。证据secure-pcm-entry.txt/source-origin-software-r1。
+
+2026-11-17 34568ba0固定两角色已完成：正常源查询/STOP复用/RELEASE/资源门禁2/2，
+原control两FAIL保持。796正式回调消费，818安全退休UNCONFIRMED，39尾帧DRAIN；
+首轮仍zero6/NO_CREDIT1，5 native-TX→peer-offered UNKNOWN，只有计数闭合非逐帧。
+8查询均未触发旧guard反例，旧硬件根因未唯一证明。当前34568 G305/T301媒体空闲，
+原fault首轮通过显式nRESET新实验恢复，非自动恢复验收。保持原参数，不追加轮次。
+credit现场一采样ticket在拒收后1.106ms才观察退休，retire→take458us；另一槽未知，
+不要把第一段归咎于只记录第二段的SOURCE_CREDIT。继续正式封装/身份/周期交付及
+现有业务planner主线，同时保留供给/逐帧缺口，不增credit或缓存规避。高目标及M0～M5
+不变，见secure-pcm-entry.txt/source-origin-hardware-20261117-r1，goal ACTIVE。

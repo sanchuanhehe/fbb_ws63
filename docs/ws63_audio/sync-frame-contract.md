@@ -1205,3 +1205,14 @@ HOST生命周期入口旧实现对齐失败、新实现回调消费及STOP排空
 BODY模式。align4、容量/MIC/EM源拒绝、原地址恢复及安全退休/credit保持。下一安全
 边界先验证源修复的320B两角色正常启停，再接续已有单一BODY责任、正常协商和RX身份
 实现；E310接309不改，软件继续可做，不能冒充音频RF或关闭M0～M5。
+
+## 源查询候选的有限实板边界（2026-11-17，source34568ba0）
+
+预先冻结G301/T305、G305/T301各一次普通opaque320B/10ms加密配置、STOP/START。
+两轮源查询/retained资源门禁通过，796正式回调/数字消费、818安全退休UNCONFIRMED、
+39已交付尾帧全部DRAIN；原control两FAIL保持。首轮6补零、1NO_CREDIT、5累计UNKNOWN
+及7原生错误分别保留，不能作逐帧归因或标准头/MIC/空口错误证明。8个实际查询没有
+触发旧guard反例，软件修复与旧故障唯一原因仍有边界。当前34568 G305/T301正常
+STOP/RELEASE空闲。无RF/E310改接或BODY激活，仍未闭合硅片头生成/剥离、线上标准
+身份与正式BODY责任；不存在P-2填头/skip2/改载荷绕过。本轮只推进实际基线链路，
+不替代原高格式低时延/AUTO及M0～M5验收。详secure-pcm-entry.txt/source-origin-evidence.txt。

@@ -2100,3 +2100,13 @@ HOST模型生命周期旧对齐失败/新通过，非实板。无新QEMU或设�
 G305/T301故障后PARKED。音频静态SRAM+400B有分账，不是整机内存；普通SDK BODY仍GC。
 配额/命名误改等中间FAIL保留，详secure-pcm-entry.txt。实板源修复、封装责任/正式BODY/
 同步交付/安全恢复/发现/SLE/AUTO/高格式低时延及长测等M0～M5均未完成，goal ACTIVE。
+
+2026-11-17 source34568ba0两角色实板有限门槛2/2：8次源查询正常，未捕获首错；
+STOP保留/再START/RELEASE与局部资源正常，当前G305/T301媒体空闲。原全control仍
+两FAIL，没改旧判据。796正式回调/消费、818安全退休UNCONFIRMED、39尾帧全DRAIN；
+首轮zero6/NO_CREDIT1、5UNKNOWN计数闭合但逐次身份未知，7native错误另列。8次查询
+旧guard均会接受，非旧硬件唯一根因证明；source实际跨度0.989655..1.050092s/段。
+credit采样跨拒收时尚未退休，另一槽/首段collector未完整记录；不提前归还或加额度。
+145+7分层索引与固件/原日志见source-origin-evidence.txt；无本轮新模型/构建/QEMU。
+标准BODY/SDU身份仍未在普通板端启用，校准时延/恢复/安全/SLE/发现/AUTO/高目标/长测
+等M0～M5仍未完成，goal ACTIVE。旧PARKED/失败证据保留为历史，非改判。

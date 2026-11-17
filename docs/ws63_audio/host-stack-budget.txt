@@ -2275,3 +2275,11 @@ source_alignment_report112B在退休出口，不是活动流打印。pcm_endpoin
 secure/plain128B不变，timed1440 128→144B；公开poll16B。以上按实际push/addi累计，
 不是整个深调用链/IRQ/异常路径上界。无本阶段新实板水位。source-origin-link-review-
 20261117-r1与types-r1保存精确ELF/map/源码/命令，旧故障及完整M0～M5不变。
+
+2026-11-17 source34568ba0新实板有限检查：G301/T305峰3480/3480B；G305/T301为
+3480/3684B，均8192B、保存phase overflow0，非完整异常/IRQ/安全上界。8次源查询
+墙钟60..82us含抢占/IRQ；不能当纯CPU或最大保证。39个正式尾帧全部消费；最终
+STATS两池used0/credit2、native free2与RX静止，不把局部快照扩大成future-controller
+fence。旧POOL tag缺失由单独STATS补充读取，原摘要/索引不改。source-origin-hardware-
+20261117-r1保留原始145项及补充7项，来源/固件见source-origin-evidence.txt；原M0～M5
+质量/时延/恢复/长测仍未通过，不把800帧以内短测当连续运行/内存无泄漏证明。

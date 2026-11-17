@@ -1280,3 +1280,63 @@ secure320-r2遭临时文件配额错误，不作代码验收。仅清理确认�
 本阶段不再烧录/复位；两板仍16241f97 G305/T301 FAULT_ENDPOINT_PARKED，E310仍接309。
 硬件故障根因、该修复的角色交换实板效果、头生成/剥离、正常BODY、周期交付、时延/
 补零、安全恢复/SLE/发现/AUTO/高目标/长测继续未完成；goal ACTIVE。
+
+2026-11-17 source34568ba0固定两角色实板：源查询/retained边界通过，原整体验收仍FAIL。
+先读HEAD/status/进程/UART：无活动WS63构建/实验，外部GTTE进程未动；只读3s捕获301
+79B常规SYS INFO、305无输出，不把沉默当退休。此前16241f97故障末态未正常通过；
+首轮明确归类AUTHORIZED_FAULT_RECOVERY_NRESET_NOT_NORMAL_RETIREMENT，使用原授权的
+nRESET/应用烧录开始新实验，不强制清零旧资源、不改旧FAIL、不算自动恢复。第二轮
+只在首轮真实STOP/RELEASE、map/event/资源/安全和source观测门禁通过后执行。
+plan与精确driver hash在任何复位/烧录前已保存。固定G301/T305、G305/T301各一次，
+无追加重试；均为320B/10ms、60ms、两个名义1000ms源、45s观察，purePCM/align4/
+r1/本地2ms/credit/无线参数不改。E310与309未操作。当前仍G随node1/client、T随
+node2/server，不是四种独立无线/应用角色组合或第三方互通验证。
+
+G301/T305：410次接受/安全退休（200+210），正式回调/消费396（197+199），bad/
+duplicate/IRQ0，zero6（5+1），NO_CREDIT1在T305 generation1 index16。G305/T301：
+408接受/安全退休、400正式回调/消费，bad/duplicate/IRQ/zero/reject0。合计818退休
+均TX_UNCONFIRMED，expired/cancelled/failed0；796有效回调=实际消费=254720B PCM。
+不能把tx_error818解释成818空口失败，也不把资源退休当对端交付。原control两轮
+均FAIL，两端12/11项false原样保留；没有放宽原判据，局部验证不替代M0～M5/质量门槛。
+
+39个已正式交付尾帧全部按原轴DRAIN消费，无尾取消/过期；首STOP仍associated1，
+再次START复用原ISO/crypto/slots，最终RELEASE解除关联。公共STATS两池used0、credit2；
+native ledger free2/queued/inflight/done0、RX borrowed/used/bindings0，map/event/
+retained及既有安全任务观察门禁通过，仍不是完整future-controller fence或安全认证。
+有限Host峰G301/T305各3480B，G3053480/T3013684B，均8192B栈、无保存水位overflow；
+不是全异常/加密/IRQ峰值上界。时延verified0/unverified796，没有校准E2E或严格r1结论。
+
+8次起始查询（每板每次START一个尝试）均decision0，无BUSY/clock/timeout及捕获首错，
+墙钟括号60..82us（含IRQ/抢占，不是CPU耗时）。八次producer都早于调用前时刻，旧
+比较在这八处也不会拒绝；因此没有新增“旧guard在硬件会误拒”的现场反例，不能
+声称已证明16241f97硬件失败的唯一原因或根因完全解决。实际源码C的1us HOST反例
+与本次有限实板成功分别保留。每段first→last实际生成时长为989693/989694/
+1039675/1050092/989655/989692/1039899/1020112us；45s仅观察窗口，非45s持续PCM。
+
+累计链路计数：819生成=818接受+1 NO_CREDIT；818接受=5 native-TX到peer-offered的
+UNKNOWN差额+813 offered；813=9 native STOP blocked+804 copied；804=8 Host stopped+
+796正式回调。zero6在计数上等于1拒收+5 UNKNOWN，但没有逐次补零的seq/消费记录，
+不是一一对应证明；UNKNOWN不命名为空口丢包。9+8个STOP前置取消与39个正式尾帧
+排空分开。7个原生错误描述符亦单列，未与5个UNKNOWN或6次补零逐帧对应，不猜CRC/MIC。
+
+一条同板credit时间证据（T305第一轮）：native ticket15/source generation1
+submitted6690523→programmed6694301→returned6711366→collected6711824us；
+index16的NO_CREDIT尝试6710260us，post-refusal快照6710345us仍tx_used2/credits0。
+该采样ticket在尝试后1106us才进入退休观察；program→退休17065us，退休→take458us，
+总驻留21301us。这是本机观测，非空口占用/ACK/重传或两槽占用的原子证明；另一槽
+状态未记录，不据此提前回收、增credit或断言全部拒收都来自底层。已有严格
+retired_credit_gap_observation因SOURCE_ORIGIN/STARTUP只有最后generation2、拒收与
+sample属于generation1，仍integrity FALSE/witness空，不替换origin或放宽旧工具。
+SOURCE_CREDIT每START重置且只报最后一段，该段checks0不能解释第一段collector。
+后续先补齐必要另一槽/首段观测或复用更完整现场，再决定优化，不新增大队列掩盖。
+
+证据source-origin-hardware-20261117-r1：原始145项索引
+SHA9173ab33a51dc006438a48ba0cde35177e13f8befb46dd8e92b29e5cf9cbd6f5；
+7项post-analysis索引SHA164ded319d112231b54d7f83671ad2c5915f7cf99a30186e80a724b3e5091021。
+摘要的旧POOL tag未命中，补充器从真实STATS读取；首次误要求不存在的irq字段所致
+分析assert保留，修正仅读取实际字段，没有伪造irq或改原UART/summary/index。
+重现命令、driver、预先绑定、四次flash metadata、UART、选定boot、独立结果及源/固件
+哈希均保存；不再操作设备。当前两板34568ba0 G305/T301，正常STOP/RELEASE完成、媒体
+空闲。本轮没有新模型/SDK/QEMU，引用上一阶段软件身份。源持续供给/逐帧补零、标准
+头责任/正式BODY与线上SDU身份、周期交付/校准时延、安全恢复/SLE/发现/AUTO/高目标/
+长测继续ACTIVE；只证明这两轮的局部行为，不能用796帧宣布工程完成。
