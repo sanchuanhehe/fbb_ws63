@@ -171,6 +171,16 @@ struct audio_iob_periodic_identity;
 audio_result audio_periodic_push_identified(audio_periodic_rx *,uint32_t generation,
     const struct audio_iob_periodic_identity *,const uint8_t *body,size_t length,
     uint64_t delivery_us,uint64_t deadline_us,const audio_delivery_projection *);
+/* Explicit LOCAL immediate-assembly counterpart, for an already established
+ * periodic BODY input boundary. Same identity/origin/segment/N validation and
+ * fixed pool; only untimed init objects accepted. Complete SDUs may callback
+ * within this call, with the original borrow/reentry contract. now/deadline
+ * are caller's local processing/assembly lifetime, NOT protocol r1 or a
+ * source-generation mapping. Delivery metadata remains absent; no timing or
+ * Controller framing capability follows. Timed mode must use the API above. */
+audio_result audio_periodic_push_identified_local(audio_periodic_rx *,uint32_t generation,
+    const struct audio_iob_periodic_identity *,const uint8_t *body,size_t length,
+    uint64_t now_us,uint64_t deadline_us);
 /* Earliest delivery first; fresh clock before EACH callback, including after
  * a slow callback. At most AUDIO_RX_SLOTS dispatches/call. Clock failure or
  * backwards observation retains all remaining slots and returns the error;

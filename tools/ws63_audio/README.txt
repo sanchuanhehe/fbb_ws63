@@ -56,6 +56,21 @@ The source schedule spans80ms in a modeled clock, not physical streaming time
 or calibrated E2E latency. Tests: test_native_pcm_contract.py; RF and normal
 platform BODY-mode admission remain separate uncompleted work.
 
+Explicit local-immediate standard BODY receive boundary:
+audio_periodic_push_identified_local() shares the existing timed decoder and
+identity/origin normalization, then uses the existing untimed fixed assembler.
+Only untimed objects are accepted; its now/deadline are LOCAL assembly inputs,
+not r1. Completed PCM may callback within push, under the existing task-only
+borrow/reentry contract, with delivery.version=0/reference_us=0/local time quality.
+No automatic mode detection, new pool, radio framing claim or ordinary SDK
+mode switch. Timed objects keep the original explicit target/deadline API.
+Use test_host.py NEW --sanitize --temporary-build (and --pool-1440 separately).
+New CTests: periodic_local_body_formal_callback_digital_sink and
+periodic_local_body_identity_and_timed_isolation. These are actual C host
+models, not board results; they cover standard identity, nonzero native origin,
+16bit sequence wrap, content through formal core/sink, stale/cross-mode/alias
+rejection, immediate callback and incomplete expiry. No device writes.
+
 Standard periodic BODY composition, explicitly NOT an enabled native mode:
 python3 tools/ws63_audio/native_tx_contract.py NEW --qemu LOCAL_QEMU --probe-dir LOCAL_SCRIPTS \
   --case-set periodic-body --profiles plain secure

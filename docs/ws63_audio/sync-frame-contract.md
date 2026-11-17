@@ -109,7 +109,8 @@ framed入口接收独立的会话 generation、扩展 PDU counter 和预期组�
 拆头、身份、代次和输入别名失败时，重组器、时钟及其计数保持不变；未来adapter需按
 失败所在层独立计数，不能混入无线丢失。成功准入后的重复、冲突、过期、队列满、
 完整重组、交付顺序及停止回收继续由原实现处理。接收buffer借用至push返回，重组器
-保存唯一固定池副本；应用回调只由poll发出，借用至回调返回。
+保存唯一固定池副本；上述定时入口的应用回调只由poll发出，借用至回调返回。
+后续本地立即入口的调用时机单独说明，不将两者混作同一交付模式。
 
 没有修改原 r1 准入和本地截止策略；完成元数据、投影与数字播放时间轴保留原语义。
 `audio_rx_info.reference_us` 未被挪作到达时间。SDU字段校验本身不提供时钟校准。
@@ -1681,3 +1682,41 @@ r5实际C通过但旧未引用preimage符号GC致采集失败；r6中间审计�
 `5f5591bf6dfe0889a27bc575da53e916904550788dd9f7b507c234db3cd5dcf2`。
 release-binding保存428源码blob、所有最终QEMU镜像及原失败身份；文档快照为代码提交，
 后续预算/状态绑定另存，不覆盖原固件或失败记录。
+
+## 本地立即接收入口与定时入口共用标准校验（2026-11-17）
+
+接续f5f5958c发现实际接口缺口：普通平台基线使用audio_periodic_init/push本地立即
+组帧，而现有标准BODY/identified入口只接受timed对象。不能为接头而把本地now改叫r1，
+也不能在平台另写一份跳头/身份解析。新增audio_periodic_push_identified_local复用
+同一内部push_identified/push_framed校验，随后进入原untimed assembler。
+
+- 输入仍为已确立边界的标准BODY与独立取得的identity；按标准SDU字段/segment/N
+  验证，按逻辑SDU/fragment归一化，不能将带原生起点的PDU counter直接除片数。
+  新入口只接untimed对象；定时/本地API交叉调用返回STATE，原timed r1/deadline/
+  projection、恰好r1拒收及本地2ms策略均未改。
+- 本地now/deadline仅控制现有组帧存活；完整SDU可能在push内callback，r.busy及
+  借用至返回/禁止重入的原任务契约保留。无ISR/app内联新增点、heap、队列或池。
+  输出time_quality=LOCAL、reference_us=0、delivery.version=0；不会伪造协议target/
+  projection、源生成映射、缓存预算或校准质量。不用于替代已要求的周期r1交付。
+- BODY/身份损坏或别名在进入原组帧前拒绝；成功进入后保留原重复/冲突/partial expiry/
+  STOP语义。局部deadline失败仍遵循原untimed API的过期清理契约，不承诺所有失败零状态变化。
+- 普通ws63_service_channel仍未切换；还须确认真实Controller唯一封装/剥头及身份
+  来源再接入。新入口不自动探测PCM首字节、不写P-2、不RX skip2、不授权硬件模式。
+
+新增两个HOST入口：local标准BODY→原重组→正式core callback→绝对本地sink，每种
+存储ABI下两种测试载荷角色各8帧，16正式receive及16消费，含SDU16bit回绕与原生
+counter起点94；角色为模型数据角色，不是板端G/T交换。另一入口验证跨mode、错
+代次/身份/SDU字段/alias、now==deadline、逆序/重复、同步借用callback及partial LOST。
+本地metadata缺失协议时刻是明确契约，不是日志缺失；补零不计为内容通过。
+
+最终640/1440池ASan+UBSan为1104/1105，1282工具通过；两SDK（secure320及timed1440）
+构建/原链接检查通过，428组件源与模型/QEMU逐项一致。普通和定时候选的sign均与
+各自前序候选逐字节相同，identified/local入口均GC，组件分账及选定入口帧亦相同。
+因此不能把新HOST API通过写成板端采用标准BODY或新板端功能验收。
+
+重构后的原timed链另在RV32执行8场景：64公开submit/receive/consume/TX退休、96PD，
+完整原factory指令及独立审计通过；**新local API没有在QEMU或开发板执行**，不将
+该64帧归给新local API。本轮无设备操作、无新physical源时长/延迟/栈水位或RF。
+复核periodic-local-review-20261117-r1/result.json；源/原始命令与日志在同名前缀
+models、build及timed-rv32-regression目录。唯一头责任/普通标准数据面、正常AUTO、
+安全恢复/SLE/配对历史、校准时延/高格式低时延和M0～M5仍未完成。

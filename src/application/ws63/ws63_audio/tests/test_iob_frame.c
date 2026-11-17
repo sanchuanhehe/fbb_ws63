@@ -15,6 +15,7 @@ static uint64_t now;
 static uint64_t slow_step;
 static unsigned reads,calls,valid,lost,invalid,role;
 static audio_rx_info last_info;
+static unsigned local_pipeline;
 static uint8_t last_bytes[AUDIO_MAX_SDU];
 static audio_result task_clock(void *u,uint64_t *value)
 { (void)u;++reads;*value=now;return AUDIO_OK; }
@@ -176,16 +177,19 @@ static void transfer(void *u,audio_stream_handle h,const uint8_t *p,const audio_
 {
     fixture *f=u;assert(!f->irq && !f->locked && receiver.busy && h.generation==rx_handle(f).generation);
     assert(info->status==AUDIO_RX_VALID && info->length==320);
+    if(local_pipeline)assert(!info->delivery.version && !info->reference_us);
     assert(audio_backend_receive(&f->core,h,p,info)==AUDIO_OK);
 }
-static void pipeline(void)
+static void pipeline(unsigned local)
 {
+    local_pipeline=local;
     for(role=0;role<2;role++) {
-        fixture *f=&endpoint;init(f,2);f->core.backend.capabilities|=AUDIO_BACKEND_RECEIVE_BUDGET_EXPERIMENT;
+        fixture *f=&endpoint;init(f,2);if(!local)f->core.backend.capabilities|=AUDIO_BACKEND_RECEIVE_BUDGET_EXPERIMENT;
         f->core.callbacks.receive=app_receive;f->core.callbacks.consume=app_consume;
         start(f,10000);audio_stream_handle h=rx_handle(f);
         memset(&receiver,0,sizeof(receiver));audio_callbacks cb={.receive=transfer,.user=f};
-        assert(audio_periodic_init_budgeted(&receiver,h,320,160,&cb,endpoint_clock,f,60000)==AUDIO_OK);
+        assert((local?audio_periodic_init(&receiver,h,320,160,&cb):
+            audio_periodic_init_budgeted(&receiver,h,320,160,&cb,endpoint_clock,f,60000))==AUDIO_OK);
         audio_iob_wire w={.group_interval=160,.instant=100,.first_sdu=320,.first_pdu=160,
             .first_period_us=10000,.first_flush=1,.first_new_packets=4};
         const audio_iob_periodic_geometry geometry={320,160};
@@ -198,33 +202,72 @@ static void pipeline(void)
                 .protocol_tick=(uint32_t)(100+frame*80),.protocol_fine_us=0,.mapping_sequence=1,
                 .schedule_epoch=1,.kind=AUDIO_DELIVERY_CONDITIONAL_PROJECTION};
             for(unsigned fragment=0;fragment<2;fragment++) {
-                uint64_t counter=seq*2u+fragment,base=counter-counter%4u;
+                uint64_t counter=seq*2u+fragment,base=counter-counter%4u+(local?94u:0u);
                 audio_iob_periodic_identity identity;
-                assert(audio_iob_periodic_identify_at(&w,1,0,32767,base,(uint8_t)(counter%4u),&identity)==AUDIO_OK);
+                assert(audio_iob_periodic_identify_at(&w,1,local?94u:0u,32767,base,(uint8_t)(counter%4u),&identity)==AUDIO_OK);
                 assert(identity.sdu==seq && identity.group==seq/2u && identity.fragment==fragment &&
                     identity.delivery.coarse==projection.protocol_tick);
                 size_t n=0;
                 assert(audio_iob_periodic_sdu_encode(&geometry,identity.sdu_in_group,fragment,
                     data,320,body,sizeof(body),&n)==AUDIO_OK && n==163);
-                assert(audio_periodic_push_framed(&receiver,h.generation,identity.counter,
-                    identity.sdu_in_group,body,n,due,due+2000u,&projection)==AUDIO_OK);
+                assert((local?audio_periodic_push_identified_local(&receiver,h.generation,&identity,body,n,f->time,due+2000u):
+                    audio_periodic_push_framed(&receiver,h.generation,identity.counter,
+                    identity.sdu_in_group,body,n,due,due+2000u,&projection))==AUDIO_OK);
                 memset(body,0xa5,n);
             }
             assert(!f->received || f->received==frame); /* never from push/ISR */
-            f->time=due;assert(audio_periodic_poll_timed(&receiver)==AUDIO_OK &&
+            f->time=due;assert((local?audio_periodic_poll(&receiver,f->time):audio_periodic_poll_timed(&receiver))==AUDIO_OK &&
                 audio_poll(&f->core)==AUDIO_OK && f->received==frame+1u);
         }
         while(f->consumed<8) { f->time=f->core.next_playout;assert(audio_poll(&f->core)==AUDIO_OK); }
         assert(!f->zeros && !f->core.stats.rx_used && !receiver.stats.used && f->core.stats.credits==2);
         uint32_t old=h.generation;assert(audio_periodic_stop(&receiver)==AUDIO_OK);
         op(f,AUDIO_STOP,NULL);op(f,AUDIO_START,NULL);h=rx_handle(f);assert(h.generation!=old);
-        memset(&receiver,0,sizeof(receiver));assert(audio_periodic_init_budgeted(&receiver,h,320,160,&cb,endpoint_clock,f,60000)==AUDIO_OK);
+        memset(&receiver,0,sizeof(receiver));assert((local?audio_periodic_init(&receiver,h,320,160,&cb):
+            audio_periodic_init_budgeted(&receiver,h,320,160,&cb,endpoint_clock,f,60000))==AUDIO_OK);
         size_t n=pack(AUDIO_IOB_SEG_FIRST,0,160,data);
-        assert(audio_periodic_push_framed(&receiver,old,0,0,body,n,f->time+10000,f->time+12000,NULL)==AUDIO_E_STALE);
+        audio_iob_periodic_identity id={.pdus_per_sdu=2,.sdus_per_group=1};
+        assert((local?audio_periodic_push_identified_local(&receiver,old,&id,body,n,f->time,f->time+12000):
+            audio_periodic_push_framed(&receiver,old,0,0,body,n,f->time+10000,f->time+12000,NULL))==AUDIO_E_STALE);
         assert(audio_periodic_stop(&receiver)==AUDIO_OK);op(f,AUDIO_STOP,NULL);op(f,AUDIO_RELEASE,NULL);
         assert(!f->core.stats.tx_used && !f->core.stats.rx_used && f->core.stats.credits==2);
     }
     puts("actual encode -> strip/identity -> existing reassembly -> formal core callback -> absolute digital sink PASS; transport/clock/backend remain fixtures, NOT WS63 air validation");
+}
+static void local_admission(void)
+{
+    memset(&receiver,0,sizeof(receiver));reads=calls=valid=lost=invalid=0;slow_step=0;now=100;
+    const audio_callbacks cb={.receive=assembled};
+    assert(audio_periodic_init(&receiver,(audio_stream_handle){7,2},320,160,&cb)==AUDIO_OK);
+    const audio_iob_wire w={.instant=1000,.group_interval=80,.first_sdu=320,.first_pdu=160,
+        .first_period_us=10000,.first_new_packets=2,.first_flush=1};
+    audio_iob_periodic_identity id[2];
+    for(unsigned n=0;n<2;n++)assert(audio_iob_periodic_identify_at(&w,1,94,0,104,(uint8_t)n,&id[n])==AUDIO_OK && id[n].sdu==5);
+    memset(data,0x63,320);size_t n=pack(AUDIO_IOB_SEG_LAST,0,160,data+160);saved=receiver;
+    assert(audio_periodic_push_identified(&receiver,7,&id[1],body,n,1000,2000,NULL)==AUDIO_E_STATE && !memcmp(&saved,&receiver,sizeof(saved)));
+    audio_iob_periodic_identity bad=id[1];bad.sdu++;
+    assert(audio_periodic_push_identified_local(&receiver,7,&bad,body,n,100,200)==AUDIO_E_DATA && !memcmp(&saved,&receiver,sizeof(saved)));
+    body[2]=1;assert(audio_periodic_push_identified_local(&receiver,7,&id[1],body,n,100,200)==AUDIO_E_DATA && !memcmp(&saved,&receiver,sizeof(saved)));body[2]=0;
+    assert(audio_periodic_push_identified_local(&receiver,6,&id[1],body,n,100,200)==AUDIO_E_STALE && !memcmp(&saved,&receiver,sizeof(saved)));
+    assert(audio_periodic_push_identified_local(&receiver,7,(const audio_iob_periodic_identity *)(void *)&receiver,body,n,100,200)==AUDIO_E_ARGUMENT);
+    assert(audio_periodic_push_identified_local(&receiver,7,&id[1],(const uint8_t *)&receiver,n,100,200)==AUDIO_E_ARGUMENT);
+    assert(audio_periodic_push_identified_local(&receiver,7,&id[1],body,n,100,100)==AUDIO_E_TIMEOUT && !receiver.stats.used);
+    assert(audio_periodic_push_identified_local(&receiver,7,&id[1],body,n,100,200)==AUDIO_OK && !calls && !reads);
+    memset(body,0xa5,n);n=pack(AUDIO_IOB_SEG_LAST,0,160,data+160);
+    assert(audio_periodic_push_identified_local(&receiver,7,&id[1],body,n,101,200)==AUDIO_E_STALE && receiver.stats.duplicates==1);
+    n=pack(AUDIO_IOB_SEG_FIRST,0,160,data);
+    assert(audio_periodic_push_identified_local(&receiver,7,&id[0],body,n,101,200)==AUDIO_OK && calls==1 && valid==1 && !reads);
+    assert(last_info.sequence==5 && last_info.length==320 && !last_info.delivery.version && !last_info.reference_us && !memcmp(last_bytes,data,320));
+    /* No fake r1 on the local path; incomplete expiry remains the original
+     * local LOST semantics, and STOP still cancels only held partial copies. */
+    for(unsigned part=0;part<2;part++)assert(audio_iob_periodic_identify_at(&w,1,94,0,106,(uint8_t)part,&id[part])==AUDIO_OK);
+    assert(audio_periodic_push_identified_local(&receiver,7,&id[0],body,n,150,200)==AUDIO_OK);
+    assert(audio_periodic_poll(&receiver,200)==AUDIO_OK && lost==1 && !receiver.stats.used && last_info.sequence==6);
+    assert(audio_periodic_stop(&receiver)==AUDIO_OK);
+    open_assembly(320,160,8);saved=receiver;
+    assert(audio_periodic_push_identified_local(&receiver,8,&id[0],body,n,100,200)==AUDIO_E_STATE && !memcmp(&saved,&receiver,sizeof(saved)));
+    assert(audio_periodic_stop(&receiver)==AUDIO_OK);
+    puts("local BODY identity/origin normalization, immediate callback ownership, expiry and strict timed/local separation PASS; no r1/capability proof");
 }
 static void whole_sdu(void)
 {
@@ -390,7 +433,8 @@ static void layout_lengths(void)
 int main(int argc,char **argv)
 {
     assert(argc==2);unsigned mode=(unsigned)strtoul(argv[1],NULL,10);
-    if(mode==0)codec();else if(mode==1)assembly();else if(mode==2)pipeline();else if(mode==3)whole_sdu();
-    else if(mode==4)borrowed_views();else {assert(mode==5);layout_lengths();}
+    if(mode==0)codec();else if(mode==1)assembly();else if(mode==2)pipeline(0);else if(mode==3)whole_sdu();
+    else if(mode==4)borrowed_views();else if(mode==5)layout_lengths();else if(mode==6)pipeline(1);
+    else {assert(mode==7);local_admission();}
     return 0;
 }

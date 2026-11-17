@@ -45,6 +45,8 @@ add_test(NAME periodic_body_formal_callback_digital_sink COMMAND test_iob_frame 
 add_test(NAME periodic_complete_sdu_fragment_and_reassemble COMMAND test_iob_frame 3)
 add_test(NAME periodic_complete_sdu_borrowed_views COMMAND test_iob_frame 4)
 add_test(NAME periodic_explicit_layout_length_contract COMMAND test_iob_frame 5)
+add_test(NAME periodic_local_body_formal_callback_digital_sink COMMAND test_iob_frame 6)
+add_test(NAME periodic_local_body_identity_and_timed_isolation COMMAND test_iob_frame 7)
 add_executable(test_periodic_identity tests/test_periodic_identity.c)
 target_include_directories(test_periodic_identity PRIVATE core)
 target_link_libraries(test_periodic_identity PRIVATE ws63_audio_core)

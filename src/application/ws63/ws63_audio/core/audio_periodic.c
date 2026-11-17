@@ -309,13 +309,13 @@ audio_result audio_periodic_push_projected(audio_periodic_rx *r,uint32_t generat
     if(!projection)return AUDIO_E_ARGUMENT;
     return push_timed(r,generation,counter,pdu,length,delivery,deadline,projection);
 }
-audio_result audio_periodic_push_framed(audio_periodic_rx *r,uint32_t generation,
+static audio_result push_framed(audio_periodic_rx *r,uint32_t generation,
     uint64_t counter,uint8_t sdu_in_group,const uint8_t *body,size_t size,
-    uint64_t delivery,uint64_t deadline,const audio_delivery_projection *projection)
+    uint64_t delivery,uint64_t deadline,const audio_delivery_projection *projection,int timed)
 {
     if(!r || !body || sdu_in_group>31)return AUDIO_E_ARGUMENT;
     if(r->busy)return AUDIO_E_CONTEXT;
-    if(!r->initialized || !r->timed)return AUDIO_E_STATE;
+    if(!r->initialized || (r->timed!=0)!=timed)return AUDIO_E_STATE;
     if(generation!=r->stream.generation)return AUDIO_E_STALE;
     uintptr_t p=(uintptr_t)body,owner=(uintptr_t)r;
     if(size>UINTPTR_MAX-p || sizeof(*r)>UINTPTR_MAX-owner ||
@@ -338,15 +338,20 @@ audio_result audio_periodic_push_framed(audio_periodic_rx *r,uint32_t generation
     /* No callback or copy until every wire identity check above passes.
      * Existing fixed-period assembly owns the only payload copy/duplicate
      * history/deadline. Never create a second reassembly pool here. */
-    return push_timed(r,generation,counter,frame.data,frame.length,delivery,deadline,projection);
+    return timed?push_timed(r,generation,counter,frame.data,frame.length,delivery,deadline,projection):
+        audio_periodic_push(r,generation,counter,frame.data,frame.length,delivery,deadline);
 }
-audio_result audio_periodic_push_identified(audio_periodic_rx *r,uint32_t generation,
-    const audio_iob_periodic_identity *id,const uint8_t *body,size_t size,
+audio_result audio_periodic_push_framed(audio_periodic_rx *r,uint32_t generation,
+    uint64_t counter,uint8_t sdu_in_group,const uint8_t *body,size_t size,
     uint64_t delivery,uint64_t deadline,const audio_delivery_projection *projection)
+{ return push_framed(r,generation,counter,sdu_in_group,body,size,delivery,deadline,projection,1); }
+static audio_result push_identified(audio_periodic_rx *r,uint32_t generation,
+    const audio_iob_periodic_identity *id,const uint8_t *body,size_t size,
+    uint64_t delivery,uint64_t deadline,const audio_delivery_projection *projection,int timed)
 {
     if(!r || !id)return AUDIO_E_ARGUMENT;
     if(r->busy)return AUDIO_E_CONTEXT;
-    if(!r->initialized || !r->timed)return AUDIO_E_STATE;
+    if(!r->initialized || (r->timed!=0)!=timed)return AUDIO_E_STATE;
     if(generation!=r->stream.generation)return AUDIO_E_STALE;
     uintptr_t p=(uintptr_t)id,owner=(uintptr_t)r;
     if(sizeof(*id)>UINTPTR_MAX-p || sizeof(*r)>UINTPTR_MAX-owner ||
@@ -373,9 +378,16 @@ audio_result audio_periodic_push_identified(audio_periodic_rx *r,uint32_t genera
      * indexes the logical SDU and fragment. Dividing native counter directly
      * would silently shift the public sequence, or split one SDU into slots. */
     uint64_t assembled=id->sdu*r->fragments+id->fragment;
-    return audio_periodic_push_framed(r,generation,assembled,id->sdu_in_group,
-        body,size,delivery,deadline,projection);
+    return push_framed(r,generation,assembled,id->sdu_in_group,
+        body,size,delivery,deadline,projection,timed);
 }
+audio_result audio_periodic_push_identified(audio_periodic_rx *r,uint32_t generation,
+    const audio_iob_periodic_identity *id,const uint8_t *body,size_t size,
+    uint64_t delivery,uint64_t deadline,const audio_delivery_projection *projection)
+{ return push_identified(r,generation,id,body,size,delivery,deadline,projection,1); }
+audio_result audio_periodic_push_identified_local(audio_periodic_rx *r,uint32_t generation,
+    const audio_iob_periodic_identity *id,const uint8_t *body,size_t size,uint64_t now,uint64_t deadline)
+{ return push_identified(r,generation,id,body,size,now,deadline,NULL,0); }
 audio_result audio_periodic_next_delivery(const audio_periodic_rx *r,uint64_t *out)
 {
     if(!r || !out)return AUDIO_E_ARGUMENT;
