@@ -10,9 +10,10 @@ from secure_pcm_evidence import _row
 from wake_budget_evidence import _body, _sites, logical_tail_sites
 
 
-def linked_business_review(assembly,build=None,version=2,buffer_version=0):
+def linked_business_review(assembly,build=None,version=2,buffer_version=0,frame_version=0):
     if type(version) is not int or version not in (2,3,4):raise ValueError('explicit link review version')
     if type(buffer_version) is not int or buffer_version not in (0,1):raise ValueError('explicit buffer review version')
+    if type(frame_version) is not int or frame_version not in (0,1):raise ValueError('explicit frame review version')
     names = ('work_open', 'review_business', 'ws63_native_tx_capacity_get',
              'ws63_radio_planner_review', 'audio_radio_review', 'evaluate',
              'ws63_radio_candidate_query', 'audio_iob_business_measure',
@@ -20,6 +21,7 @@ def linked_business_review(assembly,build=None,version=2,buffer_version=0):
              'audio_iob_tx_lease_measure', 'audio_iob_resource_measure', 'radio_lease_report')
     if version>=3:names+=('audio_iob_rx_lease_measure','radio_rx_lease_report','radio_rx_pool_report')
     if buffer_version:names+=('audio_iob_buffer_measure','radio_buffer_report','audio_iob_plan_build')
+    if frame_version:names+=('radio_frame_report','audio_iob_periodic_extent_get')
     selected=None
     if build is not None:
         from kernel_context_evidence import image_layout,selected_functions
@@ -65,6 +67,11 @@ def linked_business_review(assembly,build=None,version=2,buffer_version=0):
             frozen_buffer_report=edge('radio_review_report','radio_buffer_report'),
             measured_buffer_report=edge('radio_buffer_report','audio_iob_buffer_measure'),
             buffer_measure_no_install_alloc_print_enqueue=not any(forbidden.search(arg) for _,_,arg in bodies['audio_iob_buffer_measure']))
+    if frame_version:
+        checks.update(frozen_frame_report=edge('radio_review_report','radio_frame_report'),
+            candidate_frame_extent=edge('ws63_radio_candidate_query','audio_iob_periodic_extent_get'),
+            business_frame_extent=edge('audio_iob_business_measure','audio_iob_periodic_extent_get'),
+            frame_measure_no_install_alloc_print_enqueue=not any(forbidden.search(arg) for _,_,arg in bodies['audio_iob_periodic_extent_get']))
     if not all(checks.values()):
         raise ValueError('business review link witness failed: ' + repr(checks))
     return dict(scope='selected ELF call edges and bounded local tail thunks; indirect planner dispatch is covered by C models, not proven here',
@@ -119,7 +126,22 @@ def frame_us(kind, storage):
     return psk_airtime((storage, 0, 10, 2, 2))[-1] if kind == 2 else 10+32+40+storage*8+24
 
 
-def calculate(wire, resource, business, candidate,buffer_layout=0):
+def periodic_extent(sdu,pdu,layout):
+    """Independent v1 length arithmetic; NOT a WS63 framing-owner/RF proof."""
+    if (set(layout)!={'version','linked','type_index','mic'} or any(type(v) is not int for v in layout.values()) or
+        layout['version']!=1 or layout['linked'] not in (0,1) or layout['type_index'] not in (0,1) or
+        layout['mic'] not in (0,4) or type(sdu) is not int or type(pdu) is not int or
+        not 0<sdu<=4095 or not 0<pdu<=2047):raise ValueError('explicit periodic layout')
+    outer=2*layout['linked']+2*layout['type_index'];data=pdu-outer-3
+    if data<=0:raise ValueError('PDU cannot hold periodic DATA')
+    fragments=(sdu+data-1)//data
+    if not 0<fragments<=15:raise ValueError('bounded periodic fragments')
+    body=min(sdu,data)+3
+    return dict(sdu=sdu,pdu_limit=pdu,data=data,body=body,pdu=body+outer,
+        body_mic=body+layout['mic'],phy=body+outer+layout['mic'],outer=outer,fragments=fragments)
+
+
+def calculate(wire, resource, business, candidate,buffer_layout=0,frame_layouts=None):
     """Conditional arithmetic only; cannot attest bounds, leases or peer support.
 
     v1 runtime observation supports the owner's one requested period/direction.
@@ -127,10 +149,12 @@ def calculate(wire, resource, business, candidate,buffer_layout=0):
     """
     try:
         if type(buffer_layout) is not int or buffer_layout not in (0,1):raise ValueError('buffer layout')
+        if frame_layouts is not None and (len(frame_layouts)!=2 or frame_layouts[0]!=frame_layouts[1] or
+            buffer_layout!=0 or frame_layouts[0]['mic']!=resource['mic']):raise ValueError('one complete-PDU contract')
         first = resource['first_direction']; group = resource['group']*125
         if candidate not in (1,2) or first not in (0,1) or group <= 0:
             raise ValueError('candidate/direction/group')
-        margins=[]; periods=[]; sizes=[]; fragments=[]; counts=[]; airtime=[]
+        margins=[]; periods=[]; sizes=[]; fragments=[]; counts=[]; airtime=[]; extents=[]
         for d, prefix in enumerate(('first_', 'second_')):
             b = business[d ^ first]
             if b['periods'] != 1 or not b['enabled'] or b['bits'] not in (16,24):
@@ -141,14 +165,17 @@ def calculate(wire, resource, business, candidate,buffer_layout=0):
             size=numerator//8000000; old_pdu=wire[prefix+'pdu']; old_sdu=wire[prefix+'sdu']
             accepted=(wire[prefix+'frame'],wire[prefix+'bw'],wire[prefix+'pilot'],wire[prefix+'crc_type'])
             kind={(0,0,3,0):1,(1,2,2,0):2}.get(accepted)
-            if not kind or old_pdu < old_sdu or wire[prefix+'adaptation']:
+            if not kind or (frame_layouts is None and old_pdu < old_sdu) or wire[prefix+'adaptation']:
                 raise ValueError('unsupported accepted catalog entry')
+            accepted_phy=periodic_extent(old_sdu,old_pdu,frame_layouts[d])['phy'] if frame_layouts else old_pdu+resource['mic']
             gap=wire['inter_us' if d else 'intra_us']
-            margin=wire[prefix+'max_time']-(frame_us(kind,old_pdu+resource['mic'])+gap+124)//125
+            margin=wire[prefix+'max_time']-(frame_us(kind,accepted_phy)+gap+124)//125
             if margin < 0:
                 raise ValueError('accepted offset below complete airtime')
-            margins.append(margin); pdu=min(size+old_pdu-old_sdu,resource['max_pdu'])
-            count=group//period; fragment=(size+pdu-1)//pdu
+            margins.append(margin);pdu=min(old_pdu if frame_layouts else size+old_pdu-old_sdu,resource['max_pdu'])
+            extent=periodic_extent(size,pdu,frame_layouts[d]) if frame_layouts else None
+            if extent:extents.append(extent)
+            count=group//period;fragment=extent['fragments'] if extent else (size+pdu-1)//pdu
             if buffer_layout==1 and size>pdu:raise ValueError('unsupported native fragmented input mapping')
             required=(size if buffer_layout==1 else pdu)+resource['mic']
             if (not 0<size<=resource['max_sdu'] or not 0<pdu<=2047 or
@@ -158,7 +185,7 @@ def calculate(wire, resource, business, candidate,buffer_layout=0):
                 raise ValueError('MIC capacity')
             if not 0<count*fragment<=15 or count*fragment>resource['pdus'+str(d)] or count>resource['sdus'+str(d)]:
                 raise ValueError('live PDU/SDU snapshot capacity')
-            airtime.append(frame_us(candidate,pdu+resource['mic']));periods.append(period)
+            airtime.append(frame_us(candidate,extent['phy'] if extent else pdu+resource['mic']));periods.append(period)
             sizes.append(size);fragments.append(fragment);counts.append(count)
         ticks=[(airtime[d]+wire['inter_us' if d else 'intra_us']+124)//125+margins[d] for d in range(2)]
         event=sum(ticks); nse=max(counts[d]*fragments[d] for d in range(2)); occupied=nse*event*125
@@ -208,8 +235,9 @@ def calculate(wire, resource, business, candidate,buffer_layout=0):
             reserve_us=occupied+advance+resource['parent_busy']*125+resource['guard_before']+resource['guard_after'],
             horizon_us=group,bound0_us=bounds[first],bound1_us=bounds[1-first])
         if phases:result['completion_phases']=phases
+        if extents:result['frame_extents']=extents
         return result
-    except (ValueError,ZeroDivisionError):
+    except (ValueError,ZeroDivisionError,KeyError,TypeError):
         return None
 
 
@@ -257,12 +285,16 @@ def rx_lease_observation(record,pools,candidate,resource):
         arrival_bound_verified=False,complete_snapshot_verified=False,execution_authorized=False)
 
 
-def business_review_observation(data, parent, role, accepted_wire=None,version=None,buffer_version=0):
+def business_review_observation(data, parent, role, accepted_wire=None,version=None,buffer_version=0,frame_version=0):
     checks={}; errors=[]; samples=[]; scope=None
     try:
         scope_rows=ctrl_rows(data,'RADIO_REVIEW_SCOPE','version parent reviews samples omitted unavailable input_error busy max_us bounds_verified execute irq')
         if len(scope_rows)!=1:raise ValueError('one review scope required')
         scope=scope_rows[0]
+        if type(frame_version) is not int or frame_version not in (0,1):raise ValueError('typed frame contract version')
+        layouts=ctrl_rows(data,'RADIO_FRAME_LAYOUT','version slot direction layout_version linked type_index mic owner_verified execute irq')
+        extents=ctrl_rows(data,'RADIO_FRAME_EXTENT','version slot candidate direction sdu pdu_limit data body pdu body_mic phy outer fragments irq')
+        if not frame_version and (layouts or extents):raise ValueError('frame metadata requires explicit schema')
         if type(buffer_version) is not int or buffer_version not in (0,1):raise ValueError('typed buffer contract version')
         buffers=ctrl_rows(data,'RADIO_BUFFER_CONTRACT','version slot layout result mic phy0 native0 phy1 native1 capacity header_owner_known irq')
         if not buffer_version and buffers:raise ValueError('legacy metadata cannot reinterpret native buffer bytes')
@@ -298,6 +330,9 @@ def business_review_observation(data, parent, role, accepted_wire=None,version=N
             [(v['slot'],v['candidate'],v['layer']) for v in rx_pools]!=[(v['slot'],v['candidate'],d) for v in rows for d in range(3)]):
             raise ValueError('missing/duplicate/out-of-order RX lease or layer records')
         n=scope['samples']
+        if frame_version and [(v['slot'],v['direction']) for v in layouts]!=[(i,d) for i in range(n) for d in range(2)]:
+            raise ValueError('missing/duplicate/out-of-order frame layouts')
+        seen_extents=[]
         if buffer_version and [q['slot'] for q in buffers]!=list(range(n)):
             raise ValueError('missing/duplicate/out-of-order buffer contract')
         checks['unique_frozen_records']=all([v['slot'] for v in group]==list(range(n)) for group in (records,inputs,wires)) and len(businesses)==2*n and len(rows)==sum(v['candidates'] for v in records)
@@ -311,14 +346,28 @@ def business_review_observation(data, parent, role, accepted_wire=None,version=N
                 raise ValueError('stale/unowned/authorized review')
             previous=r['epoch'];max_time=max(max_time,r['end_us']-r['start_us'])
             wire=decode_wire(w['wire'])
+            frame_layouts=None
+            if frame_version:
+                values=[v for v in layouts if v['slot']==slot]
+                if any(v['version']!=1 or v['irq'] or v['owner_verified'] or v['execute'] for v in values):
+                    raise ValueError('frame model cannot claim owner/execution proof')
+                frame_layouts=[dict(version=v['layout_version'],linked=v['linked'],type_index=v['type_index'],mic=v['mic']) for v in values]
+                if frame_layouts[0]!=frame_layouts[1]:raise ValueError('mixed frame interpretation')
+                if not frame_layouts[0]['version']:
+                    if any(frame_layouts[0].values()):raise ValueError('opaque contract has hidden framing fields')
+                    frame_layouts=None
+                else:
+                    for d,prefix in enumerate(('first_','second_')):
+                        periodic_extent(wire[prefix+'sdu'],wire[prefix+'pdu'],frame_layouts[d])
+                    if frame_layouts[0]['mic']!=resource['mic']:raise ValueError('frame MIC differs from same resource snapshot')
             if buffer_version:
                 q=buffers[slot]
-                expected_buffer=dict(version=1,slot=slot,layout=1,result=0,mic=resource['mic'],
-                    phy0=wire['first_pdu']+resource['mic'],native0=wire['first_sdu']+resource['mic'],
-                    phy1=wire['second_pdu']+resource['mic'],native1=wire['second_sdu']+resource['mic'],
+                expected_buffer=dict(version=1,slot=slot,layout=0 if frame_layouts else 1,result=0,mic=resource['mic'],
+                    phy0=wire['first_pdu']+resource['mic'],native0=wire['first_pdu' if frame_layouts else 'first_sdu']+resource['mic'],
+                    phy1=wire['second_pdu']+resource['mic'],native1=wire['second_pdu' if frame_layouts else 'second_sdu']+resource['mic'],
                     capacity=resource['buffer'],header_owner_known=0,scope='lengths-not-framing-or-airtime-proof',irq=0)
                 if (q!=expected_buffer or resource['mic'] not in (0,4) or any(
-                    wire[p+'sdu']>wire[p+'pdu'] or q['phy'+str(i)]>2047
+                    (not frame_layouts and wire[p+'sdu']>wire[p+'pdu']) or q['phy'+str(i)]>2047
                     for i,p in enumerate(('first_','second_')))):
                     raise ValueError('native and PHY lengths require distinct exact accounting')
             if slot==0 and accepted_wire is not None and bytes.fromhex(w['wire'])!=accepted_wire:
@@ -352,7 +401,13 @@ def business_review_observation(data, parent, role, accepted_wire=None,version=N
                 if not c['calls']:
                     if c['feasible'] or c['model']==0:raise ValueError('unevaluated candidate reported feasible')
                     continue
-                expected=calculate(wire,resource,b,c['candidate'],1 if buffer_version else 0)
+                expected=calculate(wire,resource,b,c['candidate'],1 if buffer_version and not frame_layouts else 0,frame_layouts)
+                if expected and 'frame_extents' in expected:
+                    for d,e in enumerate(expected['frame_extents']):
+                        key=(slot,c['candidate'],d);matches=[v for v in extents if (v['slot'],v['candidate'],v['direction'])==key]
+                        wanted=dict(version=1,slot=slot,candidate=c['candidate'],direction=d,**e,irq=0)
+                        if matches!=[wanted]:raise ValueError('independent frame extent mismatch')
+                        seen_extents.append(key)
                 timing=None
                 if scope['version']==4:
                     timing=next(v for v in timing_results if v['slot']==slot and v['candidate']==c['candidate'])
@@ -371,7 +426,7 @@ def business_review_observation(data, parent, role, accepted_wire=None,version=N
                 if bool(expected)!=bool(c['feasible']) or (c['model']==0)!=bool(expected):
                     raise ValueError('independent model feasibility mismatch')
                 if expected:
-                    if any(c[k]!=v for k,v in expected.items() if k!='completion_phases'):raise ValueError('independent full budget mismatch')
+                    if any(c[k]!=v for k,v in expected.items() if k not in ('completion_phases','frame_extents')):raise ValueError('independent full budget mismatch')
                     if 'completion_phases' in expected and (not timing or timing['reason'] or
                         any(timing[k]!=v for k,v in expected['completion_phases'].items())):
                         raise ValueError('independent absolute completion-axis envelope mismatch')
@@ -394,6 +449,10 @@ def business_review_observation(data, parent, role, accepted_wire=None,version=N
         if scope['version'] in (2,3,4):checks['explicit_unknown_cross_group_bounds']=True
         if scope['version']>=3:checks['three_rx_layers_keep_unknown_bounds']=True
         if buffer_version:checks['explicit_native_vs_phy_buffer_contract']=True
+        if frame_version:
+            if len(seen_extents)!=len(extents) or any((v['slot'],v['candidate'],v['direction']) not in seen_extents for v in extents):
+                raise ValueError('unexpected/duplicate frame extent')
+            checks['independent_periodic_frame_contract']=True
     except (ValueError,KeyError,TypeError,OverflowError) as error:
         errors.append(str(error))
     return dict(scope='Host shadow review from actual configured PCM/live reserved capacities; declared bounds and ideal clock only',
@@ -425,7 +484,8 @@ def map_review(run,map_path):
             hashlib.sha256(data).hexdigest()!=inputs['selected_sha256']):
             raise ValueError('budget and map need the same clean boot/parent/role/UART')
         boards[serial]=dict(business_review_observation(data,identity['parent'],role,bytes.fromhex(plan['wire']),
-            version=build['radio_business_review_version'],buffer_version=build.get('radio_buffer_contract_version',0)),
+            version=build['radio_business_review_version'],buffer_version=build.get('radio_buffer_contract_version',0),
+            frame_version=build.get('radio_frame_contract_version',0)),
             provenance=selection)
     return dict(input_kind='first-event-map-and-frozen-wire-not-PHY-readback',
         campaign_sha256=hashlib.sha256(campaign.read_bytes()).hexdigest(),
@@ -462,7 +522,7 @@ def main():
                 raise ValueError('PHY evidence owner/readback mismatch')
             parent=observed['child']['records']['child']['generation']
             boards[serial]=dict(business_review_observation(data,parent,role,bytes.fromhex(observed['wire']),version,
-                buffer_version=build.get('radio_buffer_contract_version',0)),provenance=provenance)
+                buffer_version=build.get('radio_buffer_contract_version',0),frame_version=build.get('radio_frame_contract_version',0)),provenance=provenance)
         result=dict(campaign_sha256=digest,phy_sha256=hashlib.sha256(args.phy.read_bytes()).hexdigest(),
             tool_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),boards=boards,
             observation_pass=all(b['observation_pass'] for b in boards.values()),full_acceptance=False)

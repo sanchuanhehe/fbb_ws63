@@ -1,5 +1,8 @@
 # 周期同步适配体与正式交付的 C 契约
 
+最新接续位置：见文末“平台布局预算接到正式 C 数据链（2026-11-17）”。普通固件仍为
+opaque；显式软件布局和 silicon 头生成/剥离责任分别验收。
+
 当前里程碑接续 `ca722221` 的整SDU实现，补充实际C与原厂构造器的封装组合验证；
 `19a1214c` 的周期适配体、`9148d3d8` 和 `dd5edbb9` 的责任核查、
 两板首包证据保持原结果。完整 goal
@@ -1239,3 +1242,106 @@ CPU调用或QEMU解析标准SDU身份当作普通板端已经线上使用标准�
 22原厂clone/ROM查询组合及旧原语负对照说明此约束，仍不证明真实事件或线上SDU。
 当前板端opaque、align4/EM重叠保护、标准头生成者和RX拆头责任保持各自原边界；没有
 P-2写头/skip2或更改载荷。本项不关闭完整SDU→线上PDU→重组/周期交付/实际消费目标。
+
+## 平台布局预算接到正式 C 数据链（2026-11-17）
+
+本节接续3ee4b9e3/57611f90的当前工作树及16241f97的长度模型，不新建计划。
+开始时只有原有`.gitignore`和20个`tools/iso_probe`未跟踪文件；均不纳入本提交。
+活动实验检查没有发现本会话尚未结束的板端实验；本轮只做软件、构建与归档审计。
+E310 RX2仍接23121309；没有改接、操作309、烧录、复位或产生新的两板PCM/RF结果。
+
+核查结论：普通路径仍是纯业务PCM → opaque native输入 → 原厂fill_txpd；既有align4、
+EM源重叠拒绝、容量/MIC、原地址恢复及安全退休保护保留。标准codec/分片、identified
+重组、正式core回调和绝对sink均已有实际C实现，但普通固件的silicon头生成/剥离和
+标准线上身份来源仍未闭合。不能仅凭它们的软件往返，向P−2填头或启用二次封装。
+
+本次修复的第一处具体不一致是：core业务模型已经接受显式完整MAC-PDU布局，平台
+`ws63_radio_planner`却没有携带该输入，仍只能用旧opaque quota解释长度。现在用同一
+份版本布局贯穿平台候选、完整PHY时间、service、TX/RX租约及固定观测记录：
+
+```text
+Host持有的frame_layout[2]值（radio顺序，含版本/linked/type-index/MIC）
+ → 保留已接受的完整PDU上限，禁止把old_pdu−old_sdu猜成通用头长
+ → 原core extent/shape：DATA quota、固定片数、body/PDU/MIC/PHY数据范围
+ → 原airtime / slot / parent / service / 各层lease预算
+ → 同一候选记录中的frame_extent值（不持有调用者指针）
+ → 显式诊断组合：完整SDU → collect窗口 → 唯一codec视图 → 现有TX owner
+ → 两native PDU安全退休聚合 → 标准身份拆头/完整重组
+ → 原周期交付 → 正式应用回调 → 原绝对数字sink
+```
+
+布局全零表示旧opaque解释，字段全零不表示该流“无MIC”。显式v1要求两方向布局
+相同、周期模式、MIC与当前limits一致以及COMPLETE_PDU缓冲模型；未知版本、混合
+方向、SINGLE_SDU映射或非周期模式在消耗review/epoch之前明确拒绝。它只选择长度
+模型，不证明WS63封装责任、不修改标准56B协商wire、不授权BODY/native/AUTO。
+当前生产`review_business()`仍以全零布局传入；原native多SDU/分片门禁、proofs=0、
+安全/父连接/资源/时间复核和真实更新屏障均保持。没有把影子计算当成实际安装。
+
+具体组合向量：业务SDU320B、完整PDU上限167B、linked=1、type-index=1时，每片DATA
+160B，body163B，两片完整PDU各167B；MIC=0/4时PHY数据分别167/171B，BODY候选输入
+分别163/167B。CRC/PHY编码、反馈和间隔由既有airtime模型独立处理。这里的outer4B
+是显式模型选项，不能移植成WS63实际输入的固定“+4”。短业务SDU不虚构补齐整个PDU
+上限。正式组合使用该候选产出的几何，线上body字节中的分段/N/SDU ordinal参与严格
+校验，逻辑SDU5对应native base98/PDU98、99；不再把98/2=49或旁路ticket当SDU身份。
+父连接/会话、native原点和传输本身仍为明确的夹具，非正常无线身份协商证明。
+
+新增四个`iob_planned_sdu_pipeline_{plain,secure}_{0,1}`实际C组合场景，复用原sender/
+重组/core/sink。每场景一次内容正确的正式receive和实际consume，无ISR应用回调；
+两PDU分别take归还native credit，全部退休后一次公开SDU完成仍为UNCONFIRMED。
+公开池/credit、STOP/RELEASE按原流程回收。原厂构造/allocator/控制完成/传输/退休和
+时钟/MIC查询在这些HOST场景仍为夹具，不能写成硬件加密或新RF交付通过。
+
+独立边界测试覆盖两个角色、0/4B MIC、分片/单片、同一PDU上限下的业务长度变化、
+方向布局不一致、未知版本、MIC不一致、错误缓冲模式、非周期拒绝和调用者复用后的
+快照不变性。旧opaque遇到PDU<SDU时原先提前返回NATIVE却没写row原因；现已明确保存
+UNSUPPORTED/STORAGE/NATIVE，避免观测把已知不支持误记为UNKNOWN。
+
+固定记录新增`RADIO_FRAME_LAYOUT/EXTENT`，仅在既有媒体退休输出路径打印。没有在
+ISR或活动流逐帧打印。build/campaign使用`radio_frame_contract_version=1`绑定语义；
+独立Python按同一明确输入重算长度/airtime/service，拒绝缺失、重复、改值、混合布局
+和伪造owner/execution proof。旧元数据不悄悄解释新记录。观测工具通过仍只是MODEL
+记录一致；字段正确不证明头部上空口或被Controller正确解析。
+
+验证：1067/1068项ASan+UBSan主机模型、1256项工具测试、四SDK构建与26项选定链接
+检查通过；424个组件输入与两套模型/四SDK逐项匹配。新增6项CTest，其中4项是上述
+正式C数据组合。最早`frame-planner-models-20261117-r1`两项FAIL保留：发现旧早退不
+保存拒绝原因，且测试更换PDU上限时也必须重建合法accepted airtime预算，均已修正；
+不是硬件问题的归因或原FAIL改判。失败源/log/JUnit仍在，已结束的自有/tmp对象只按
+cleanup receipt移除。
+
+静态内存：四SDK组件已分配SRAM输入段均+408B，属于输入/候选快照与工作区元数据；
+未增加PCM池/队列/任务/credit。secure320 SRAM112155B/RW112127B，timed1440
+173224/173196B，plain107894/107866B；不含动态资源/任务栈/Controller EM，也不是
+整机RAM预算。非SRAM输入段另增941～999B，可能含TCM可写区，不能全称ROM。
+选定入口帧review_business400、planner_review208、candidate352、business_measure320、
+retired report128B与旧值相同；新margin112B、frame report64B、extent_get64B需计入
+真实调用路径，不能用入口帧不变宣称完整峰值不变。本轮没有新的板端水位/WCET上界。
+
+证据和重现：`artifacts/ws63-audio/frame-planner-review-20261117-r1/result.json`保存
+源码逐项哈希、模型、SDK/固件SHA与内存/选定栈；`frame-planner-{models-20261117-r2,
+1440-models-20261117-r1}`保留完整源码/log/JUnit。从仓库根目录执行：
+
+```sh
+python3 tools/ws63_audio/test_host.py NEW --sanitize --temporary-build
+python3 tools/ws63_audio/test_host.py NEW1440 --sanitize --pool-1440 --temporary-build
+PYTHONPATH=tools/ws63_audio python3 -m unittest discover -s tools/ws63_audio -p 'test_*.py'
+```
+
+四SDK精确命令在`build-frame-planner-*-20261117-r1/driver-command.json`。既有原厂
+描述符组合复用检查发现两个私有头依赖已变化，旧结果不能直接升级为当前输入验证；
+原始严格预处理差异（含fixture的__FILE__路径）和依赖差异在`frame-planner-reuse-*
+-20261117-r*`中保留，补跑结果另行绑定。不得将复用失败当数据面失败或把路径归一化
+比较写成严格字节相同。
+
+当前未完成：silicon唯一封装责任、普通BODY/BN2正常协商及安装、真实RX标准身份、
+map/旧事件/共享调度配置的安全更新、自动初选/运行切换、校准周期交付/端到端时延、
+逐帧缺口/补零、安全恢复/SLE/发现绑定、高格式低时延和长测。M0～M5 goal继续ACTIVE；
+无P−2写头、RX skip2、修改PCM期望或放宽门槛。新软件模型不能替代上述硬件验收。
+
+同一候选补跑完成：`frame-planner-{direct-sdu,pair-window,periodic-pair}-20261117-r1`
+为32+32+28=92例，实际执行96次原厂PD构造、60次本地SDU退休聚合、24次低层RX回调；
+三组全部424源与最终HOST/SDK一致，严格独立重算通过。原厂指令/实际adapter C在这里
+执行，allocator、clock、MIC query、list、retirement等仍为夹具，不执行modem/cipher/
+完整调度器；新planner→正式core/sink执行只属于前述HOST四组合，不混入这24次低层
+回调。最终汇总为`frame-planner-review-20261117-r2/result.json`，原r1先前HOST/SDK
+评审与两次旧输入复用拒绝保留。补跑没有启用板端BODY或提供头生成者/RF新证明。

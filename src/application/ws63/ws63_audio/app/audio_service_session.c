@@ -1284,6 +1284,23 @@ static __attribute__((noinline)) void radio_buffer_report(unsigned slot,const ws
         in->accepted.first_pdu+in->limits.mic_bytes,first,
         in->accepted.second_pdu+in->limits.mic_bytes,second,in->limits.buffer_bytes);
 }
+static __attribute__((noinline)) void radio_frame_report(unsigned slot,const ws63_radio_review_record *record)
+{
+    for(unsigned d=0;d<2;d++) {
+        const audio_iob_periodic_layout *layout=&record->input.frame_layout[d];
+        osal_printk("[AUDIOCTRL] RADIO_FRAME_LAYOUT version=1 slot=%u direction=%u layout_version=%u linked=%u type_index=%u mic=%u owner_verified=0 execute=0 irq=0\r\n",
+            slot,d,layout->version,layout->linked,layout->type_index,layout->mic_bytes);
+        if(!layout->version)continue;
+        for(unsigned i=0;i<WS63_RADIO_ROWS;i++) {
+            const ws63_radio_review_row *row=&record->rows[i];
+            if(!row->feasible || row->model_result!=AUDIO_OK)continue;
+            const audio_iob_periodic_extent *e=&row->frame_extent[d];
+            osal_printk("[AUDIOCTRL] RADIO_FRAME_EXTENT version=1 slot=%u candidate=%u direction=%u sdu=%u pdu_limit=%u data=%u body=%u pdu=%u body_mic=%u phy=%u outer=%u fragments=%u irq=0\r\n",
+                slot,i+1u,d,e->data.max_sdu_bytes,e->pdu_limit,e->data.max_fragment_data_bytes,
+                e->body_bytes,e->pdu_bytes,e->body_with_mic_bytes,e->phy_data_bytes,e->outer_bytes,e->fragments);
+        }
+    }
+}
 static __attribute__((noinline)) void radio_review_report(void)
 {
     const ws63_radio_planner *p=&channel.radio_planner;
@@ -1321,6 +1338,7 @@ static __attribute__((noinline)) void radio_review_report(void)
             in->limits.max_sdu,in->limits.max_pdu,in->limits.mic_bytes,in->parent.parent_ticks,in->parent.parent_busy_ticks,in->parent.before_us,
             in->parent.after_us,in->source[0].ready_phase_us,in->source[0].jitter_us,in->source[0].producer_cutoff_us);
         radio_buffer_report(slot,in); /* frozen owner input, after media retirement */
+        radio_frame_report(slot,r);
         for(unsigned i=0;i<r->count;i++) {
             const audio_radio_candidate_report *c=&r->decisions[i];
             if(!c->candidate_id || c->candidate_id>WS63_RADIO_ROWS)continue;

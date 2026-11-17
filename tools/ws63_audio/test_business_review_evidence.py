@@ -1,7 +1,7 @@
 """Synthetic counterexamples; these fixtures are not hardware evidence."""
 import unittest
 from wake_budget_evidence import logical_tail_sites
-from business_review_evidence import business_review_observation, calculate, decode_wire, linked_business_review, map_review
+from business_review_evidence import business_review_observation, calculate, decode_wire, linked_business_review, map_review, periodic_extent
 from pcm_profile import expected_wire, campaign_profile
 from test_service_timing_evidence import selected_build
 
@@ -56,6 +56,58 @@ def lease_fixture(role,version):
 
 
 class BusinessReview(unittest.TestCase):
+    def test_periodic_extent_independent_boundaries(self):
+        layout=dict(version=1,linked=1,type_index=1,mic=4)
+        self.assertEqual(periodic_extent(320,167,layout),dict(sdu=320,pdu_limit=167,data=160,
+            body=163,pdu=167,body_mic=167,phy=171,outer=4,fragments=2))
+        self.assertEqual(periodic_extent(320,327,layout)['fragments'],1)
+        self.assertEqual(periodic_extent(320,326,layout)['fragments'],2)
+        self.assertEqual(periodic_extent(1,327,layout)['phy'],12)  # no fictitious full-quota padding
+        for linked in (0,1):
+            for index in (0,1):
+                for mic in (0,4):
+                    view=periodic_extent(320,167,dict(version=1,linked=linked,type_index=index,mic=mic))
+                    self.assertEqual(view['phy']-view['body'],2*linked+2*index+mic)
+        for bad in (dict(layout,version=2),dict(layout,linked=True),dict(layout,mic=2)):
+            with self.assertRaises(ValueError):periodic_extent(320,167,bad)
+        for sdu,pdu in ((0,167),(4096,167),(320,7),(4095,8),(320,2048)):
+            with self.assertRaises(ValueError):periodic_extent(sdu,pdu,layout)
+
+    def test_explicit_frame_record_roundtrip_and_rejections(self):
+        for role in (0,1):
+            raw,wire,*_=fixture(role)
+            declarations=''.join(line('RADIO_FRAME_LAYOUT',version=1,slot=0,direction=d,layout_version=1,
+                linked=1,type_index=1,mic=4,owner_verified=0,execute=0,irq=0) for d in (0,1)).encode()
+            extents=''.join(line('RADIO_FRAME_EXTENT',version=1,slot=0,candidate=2,direction=d,
+                sdu=1440,pdu_limit=1447,data=1440,body=1443,pdu=1447,body_mic=1447,phy=1451,
+                outer=4,fragments=1,irq=0) for d in (0,1)).encode()
+            full=raw+declarations+extents
+            result=business_review_observation(full,7,role,wire,frame_version=1)
+            self.assertTrue(result['observation_pass'],result)
+            self.assertTrue(result['checks']['independent_periodic_frame_contract'])
+            self.assertFalse(result['execution_authorized']);self.assertFalse(result['physical_bound_verified'])
+            # Old schema must not silently reinterpret new frame evidence.
+            self.assertFalse(business_review_observation(full,7,role,wire)['observation_pass'])
+            for bad in (raw+declarations,full+extents,raw+declarations*2+extents,
+                full.replace(b'body=1443',b'body=1440'),full.replace(b'owner_verified=0',b'owner_verified=1'),
+                full.replace(b'phy=1451',b'phy=1447'),full.replace(b'layout_version=1',b'layout_version=2'),
+                full.replace(b'fragments=1',b'fragments=2'),full.replace(b'linked=1',b'linked=0',1),
+                full.replace(b'layout_version=1',b'layout_version=0')):
+                self.assertFalse(business_review_observation(bad,7,role,wire,frame_version=1)['observation_pass'])
+
+    def test_opaque_frame_schema_keeps_historical_semantics(self):
+        raw,wire,*_=fixture()
+        declarations=''.join(line('RADIO_FRAME_LAYOUT',version=1,slot=0,direction=d,layout_version=0,
+            linked=0,type_index=0,mic=0,owner_verified=0,execute=0,irq=0) for d in (0,1)).encode()
+        self.assertTrue(business_review_observation(raw,7,0,wire)['observation_pass'])
+        self.assertTrue(business_review_observation(raw+declarations,7,0,wire,frame_version=1)['observation_pass'])
+        self.assertFalse(business_review_observation(raw,7,0,wire,frame_version=1)['observation_pass'])
+        self.assertFalse(business_review_observation(raw+declarations.replace(b'mic=0',b'mic=4'),7,0,wire,frame_version=1)['observation_pass'])
+        base=dict(selected_build(),service_channel_audit=True,radio_frame_contract_version=1)
+        self.assertEqual(campaign_profile({'a':base,'b':base}),(10000,1440,False))
+        for value in (True,0,2,'1'):
+            with self.assertRaises(ValueError):campaign_profile({'a':base,'b':dict(base,radio_frame_contract_version=value)})
+
     def test_map_cli_path_rechecks_same_uart_wire_and_keeps_phy_unknown(self):
         import hashlib,json,tempfile,copy
         from pathlib import Path
@@ -244,6 +296,16 @@ class BusinessReview(unittest.TestCase):
         for caller in ('radio_buffer_report','audio_iob_business_measure','audio_iob_plan_build'):
             bad=edges.copy();bad[caller]=[]
             with self.assertRaises(ValueError):linked_business_review(''.join(fn(n,c) for n,c in bad.items()),buffer_version=1)
+        edges['radio_review_report'].append('radio_frame_report');edges['radio_frame_report']=[]
+        edges['ws63_radio_candidate_query'].append('audio_iob_periodic_extent_get')
+        edges['audio_iob_business_measure'].append('audio_iob_periodic_extent_get');edges['audio_iob_periodic_extent_get']=[]
+        self.assertTrue(all(linked_business_review(''.join(fn(n,c) for n,c in edges.items()),buffer_version=1,frame_version=1)['checks'].values()))
+        for caller,target in (('radio_review_report','radio_frame_report'),
+            ('ws63_radio_candidate_query','audio_iob_periodic_extent_get'),('audio_iob_business_measure','audio_iob_periodic_extent_get')):
+            bad={k:list(v) for k,v in edges.items()};bad[caller].remove(target)
+            with self.assertRaises(ValueError):linked_business_review(''.join(fn(n,c) for n,c in bad.items()),buffer_version=1,frame_version=1)
+        for value in (True,2,'1'):
+            with self.assertRaises(ValueError):linked_business_review(assembly,frame_version=value)
 
     def test_v2_requires_unknown_cross_group_bounds_not_zero_time_success(self):
         for role in (0,1):

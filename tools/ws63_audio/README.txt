@@ -6655,9 +6655,40 @@ have all seven typed values, alongside strict rx_identity_required=True.
 Geometry identity/collect use the same DATA result, not SDU/wire-PDU division.
 Review may reuse an older QEMU image ONLY with an explicit exact compile/header
 input binding; uncompiled source differences must be listed, not ignored.
-Final software evidence layout-software-20261117-r1; docs/scope in
-sync-frame-contract.md. Current board profiles still opaque, platform planner
-layout selection and normal BODY negotiation/install remain unimplemented.
+Historical software evidence layout-software-20261117-r1; docs/scope in
+sync-frame-contract.md. Current board profiles still opaque. The subsequent
+frame-planner milestone below adds explicit value-only planner layout inputs;
+normal BODY negotiation/install and the silicon framing owner remain unproven.
+
+Platform periodic-frame budgets (radio_frame_contract_version=1)
+  ws63_radio_review_input.frame_layout[2] uses owned RADIO-order values, not
+  borrowed pointers. All-zero is the unchanged opaque interpretation; v1 is an
+  explicitly selected complete-MAC-PDU MODEL. The accepted PDU ceiling, codec
+  DATA geometry, actual maximum body/PDU/MIC/PHY extents, service and both lease
+  budgets use the same query. Unknown owner/proof/native/AUTO gates stay closed.
+  No new build switch enables BODY on hardware. Regular profiles remain opaque.
+
+  Run from repository root (Python3, CMake, host clang for --sanitize):
+    python3 tools/ws63_audio/test_host.py NEW --sanitize --temporary-build
+    PYTHONPATH=tools/ws63_audio python3 -m unittest test_business_review_evidence
+  The host suite adds host_owned_radio_frame_layout_{base,psk} and four
+  iob_planned_sdu_pipeline_{plain,secure}_{0,1} cases. The latter consumes actual
+  reviewer geometry through production codec/TX/reassembly/core/callback/sink;
+  native allocation/constructor/retirement, transport and control remain fixtures.
+  Neither command flashes, resets or accesses a device. Retained source, raw
+  test output and JUnit are under artifacts/ws63-audio/NEW.
+
+  build_audio.py marks the new report schema; control_campaign.py preserves it,
+  pcm_profile.py rejects mixed/untyped board metadata. Retired owner reporting
+  adds bounded RADIO_FRAME_LAYOUT and, only for feasible explicit-layout rows,
+  RADIO_FRAME_EXTENT. Layout0's all-zero fields mean "uninterpreted", not a
+  statement that the stream has no MIC. No active-flow/per-frame printing.
+  business_review_evidence.py uses the same existing --map/--phy commands and
+  manifest-selected schema. Its independent Python length/airtime/service
+  replay rejects missing/duplicate/changed extents, hidden framing in layout0,
+  mixed direction contracts and invented owner/execution proof. Old manifests
+  retain their old meaning and cannot silently consume new frame records.
+  Reported model feasibility never proves normal native installation or RF.
 
 Initial source-query observation (version1)
   pcm_observation_evidence.source_alignment_observation(bytes) reads the bounded

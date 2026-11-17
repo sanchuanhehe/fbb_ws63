@@ -47,8 +47,91 @@ static void run(void)
     assert(ws63_radio_planner_review(&state,&input,&business)==AUDIO_OK && state.busy);
     assert(ws63_radio_planner_finish(&state,7,input.snapshot.configuration_epoch,10500,1)==AUDIO_OK && !state.busy);
 }
-int main(void)
+static void accepted_slots(void)
 {
+    for(unsigned d=0;d<2;d++) {
+        unsigned pdu=d?input.accepted.second_pdu:input.accepted.first_pdu;
+        audio_iob_direction phy={.pdu_max=(uint16_t)pdu,.storage_bytes=(uint16_t)(pdu+input.limits.mic_bytes),
+            .frame=(uint8_t)input.accepted.first_frame,.bandwidth=(uint8_t)input.accepted.first_bw,
+            .pilot=(uint8_t)input.accepted.first_pilot};
+        uint32_t us=0;assert(audio_ws63_radio_airtime(NULL,&phy,&us)==AUDIO_OK);
+        unsigned ticks=(us+125u+124u)/125u;
+        if(d)input.accepted.second_max_time=ticks;else input.accepted.first_max_time=ticks;
+    }
+    input.accepted.event_interval=input.accepted.first_max_time+input.accepted.second_max_time;
+}
+static void framed(void)
+{
+    for(unsigned role=0;role<2;role++)for(unsigned secure=0;secure<2;secure++) {
+        setup(role);
+        input.limits.mic_bytes=(uint8_t)(secure?4:0);business.security_required=(uint8_t)secure;
+        input.frame_layout[0]=input.frame_layout[1]=(audio_iob_periodic_layout){1,1,1,(uint8_t)(secure?4:0)};
+#ifdef WS63_AUDIO_PCM_PSK4M
+        const unsigned row=1,bytes=1440,quota=727;
+        business.required_bandwidth_mhz=4;
+#else
+        const unsigned row=0,bytes=320,quota=167;
+        business.required_bandwidth_mhz=1;
+#endif
+        input.accepted.first_pdu=input.accepted.second_pdu=quota;
+        for(unsigned d=0;d<2;d++){input.source[d].host_us=500;input.source[d].submit_us=500;}
+        /* The same complete-PDU ceiling is smaller than the SDU. Legacy
+         * opaque cannot interpret it; explicit framing derives two DATA PDUs.
+         * Do not claim the existing native BN1 gate supports those two. */
+        accepted_slots();
+        ws63_radio_review_input original=input;run();
+        const ws63_radio_review_record *record=&state.records[0];const ws63_radio_review_row *r=&record->rows[row];
+        assert(r->feasible==1 && r->model_result==AUDIO_OK && r->decision==AUDIO_ADMIT_NATIVE &&
+            r->new_pdus[0]==2 && r->new_pdus[1]==2 && !record->selected && !record->execution_authorized);
+        for(unsigned d=0;d<2;d++)assert(r->frame_extent[d].data.max_sdu_bytes==bytes &&
+            r->frame_extent[d].data.max_fragment_data_bytes==bytes/2 && r->frame_extent[d].body_bytes==bytes/2+3 &&
+            r->frame_extent[d].pdu_bytes==quota && r->frame_extent[d].phy_data_bytes==quota+input.limits.mic_bytes &&
+            r->frame_extent[d].body_with_mic_bytes==bytes/2+3+input.limits.mic_bytes && r->frame_extent[d].fragments==2);
+        assert(!memcmp(&input,&original,sizeof(input)) &&
+            !memcmp(record->input.frame_layout,original.frame_layout,sizeof(input.frame_layout)));
+        /* All stored views are VALUES. Reusing caller input/workspace cannot
+         * change the completed query's geometry, lease identity or layout. */
+        static ws63_radio_review_record saved;saved=*record;
+        input.snapshot.configuration_epoch++;input.frame_layout[0]=input.frame_layout[1]=(audio_iob_periodic_layout){0};run();
+        assert(!memcmp(&saved,&state.records[0],sizeof(saved)) && !state.records[1].rows[row].feasible &&
+            state.records[1].rows[row].decision==AUDIO_ADMIT_NATIVE);
+        for(unsigned d=0;d<2;d++)assert(!state.records[1].rows[row].frame_extent[d].pdu_bytes);
+        /* Same format can use a larger complete PDU for a single body. */
+        input=original;input.snapshot.configuration_epoch=3;
+        input.accepted.first_pdu=input.accepted.second_pdu=bytes+7;accepted_slots();run();
+        r=&state.records[2].rows[row];assert(r->feasible && r->frame_extent[0].fragments==1 &&
+            r->frame_extent[0].body_bytes==bytes+3 && r->frame_extent[0].pdu_bytes==bytes+7 &&
+            !state.records[2].execution_authorized);
+        /* Fixed accepted ceiling, shorter BUSINESS demand: no padding to the
+         * quota, no stale old_pdu-old_sdu and no reinterpretation as DATA. */
+        input.snapshot.configuration_epoch=4;
+        for(unsigned d=0;d<2;d++)business.direction[d].sample_rate_hz/=2;
+        run();r=&state.records[3].rows[row];assert(r->feasible && r->frame_extent[0].fragments==1 &&
+            r->frame_extent[0].pdu_limit==bytes+7 && r->frame_extent[0].pdu_bytes==bytes/2+7 &&
+            r->frame_extent[0].data.max_sdu_bytes==bytes/2 && !state.records[3].execution_authorized);
+    }
+    /* Reject format ambiguity before consuming a review/epoch or publishing
+     * partial state. These are permanent contract errors, not credit BUSY. */
+    for(unsigned kind=0;kind<7;kind++) {
+        setup(0);input.frame_layout[0]=input.frame_layout[1]=(audio_iob_periodic_layout){1,1,1,4};
+        audio_result expected=AUDIO_E_UNSUPPORTED;
+        switch(kind) {
+        case 0:input.frame_layout[1].version=0;break;
+        case 1:input.frame_layout[1].linked=0;break;
+        case 2:input.frame_layout[0].version=input.frame_layout[1].version=2;break;
+        case 3:input.frame_layout[0].mic_bytes=input.frame_layout[1].mic_bytes=0;expected=AUDIO_E_SECURITY;break;
+        case 4:input.limits.buffer_layout=AUDIO_IOB_BUFFER_SINGLE_SDU;break;
+        case 5:input.accepted.first_adaptation=1;break;
+        default:input.frame_layout[0].version=input.frame_layout[1].version=0;expected=AUDIO_E_ARGUMENT;break;
+        }
+        assert(ws63_radio_planner_review(&state,&input,&business)==expected && !state.busy &&
+            !state.reviews && !state.last_epoch && !state.used);
+    }
+    puts("Value-owned frame layout -> radio/service/leases: MODEL ONLY, native/proof gates retained");
+}
+int main(int argc,char **argv)
+{
+    if(argc==2 && !strcmp(argv[1],"--framed")){framed();return 0;}
     for(unsigned role=0;role<2;role++) {
         setup(role);ws63_radio_review_input saved_input=input;audio_business_contract saved_business=business;run();
         assert(!memcmp(&input,&saved_input,sizeof(input)) && !memcmp(&business,&saved_business,sizeof(business)));

@@ -21,6 +21,11 @@ typedef struct {
     uint8_t first_direction,security_ready;
     audio_iob_tx_lease_policy tx_lease; /* local TX only; unknown bounds explicit */
     audio_iob_rx_lease_policy rx_lease; /* local RX; all three pools stay distinct */
+    /* RADIO order, owned values only. All-zero selects unchanged opaque quota
+     * semantics. Version1 explicitly selects the core complete-MAC-PDU model;
+     * both directions must agree. This is NOT a framing-owner/hardware proof,
+     * a native BODY capability or permission to change the accepted wire. */
+    audio_iob_periodic_layout frame_layout[2];
 } ws63_radio_review_input;
 typedef struct {
     uint32_t calls,feasible;
@@ -36,6 +41,9 @@ typedef struct {
     audio_result rx_lease_result;
     audio_iob_rx_lease_budget rx_lease;
     int64_t completion_phase_min_us[2],completion_phase_max_us[2]; /* radio order, only feasible rows */
+    /* Same successful query as quote/service/leases; zero in opaque mode or
+     * on failure. Never reconstruct DATA geometry from a legacy PDU quota. */
+    audio_iob_periodic_extent frame_extent[2];
 } ws63_radio_review_row;
 typedef struct {
     audio_business_contract business;
@@ -57,6 +65,7 @@ typedef struct {
     audio_iob_business_budget budget;
     audio_iob_resource_request lease_workspace;
     audio_iob_rx_lease_budget rx_lease_work; /* serialized query scratch, not a deep Host local */
+    audio_iob_periodic_extent frame_extent[2];
     audio_iob_wire trial;
     audio_radio_selection selection;
     ws63_radio_review_record records[WS63_RADIO_REVIEWS],discard;
