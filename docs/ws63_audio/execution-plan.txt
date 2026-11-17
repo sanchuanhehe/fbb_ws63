@@ -5424,3 +5424,13 @@ BODY定时收发/正式回调/sink组合，不改变已接受wire或板端参数
   当日A/R小里程碑验证：最终主机1215/1216全通过、工具1330、旧独立oracle
   2880+1080零差异、SDK三配置通过。正文/哈希/Host测试快照差异在
   periodic-service-budget.md；真实控制/安装/周期RX仍未完成，不改变goal状态。
+
+2026-11-18 edfaffb8a接续：隔离BODY_PERIODIC consumer已接配置/OPEN标准A/R、原生
+复核、完整SDU定时BODY、身份重组/r1及正式core/sink。补上源job与下一r1的联合
+预算，非固定A/R替换。原基线/旧1440/完整目标不变。详sync-frame-contract.md当日节。
+当前仍关闭SDK新入口：下一安全边界接app源任务/启停/观测和manifest后才能冻结候选；
+不将软件正常控制入口、constructor/clock夹具当硬件成功。无设备操作，goal ACTIVE。
+
+  consumer里程碑最终：主机1221/1222、工具1334通过；三default SDK与旧signed
+  逐字节一致，环境变量新入口反例被SDK configure明确拒绝。RV32类型+2440B，
+  仅通道工作区差额非总RAM/栈峰值。review.json保留证据，源码另按提交绑定。

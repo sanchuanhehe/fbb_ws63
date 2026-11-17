@@ -236,3 +236,10 @@ RF头部生成/剥离责任、实际AUTO更新/读回、高格式低时延、安
   `body_submit`仍调用FIFO，timed BODY桥接仍被GC。不能把符号存在算作运行调用。
 - 静态SRAM和共享池不变，代码/只读非SRAM输入段增加908B；栈分账详
   host-stack-budget.txt。无新硬件水位、烧录、复位、RF改接或QEMU执行。
+
+2026-11-18 edfaffb8a后接入正常服务consumer：配置/提案/native复核使用同一派生
+A/R，源任务相位与下一r1也纳入初选。只满足当前SDU的source cutoff/RX lower bound
+会遗漏上一组r1的Host义务，不能据此启用固件。已复用source_phase_measure进行
+最多80步R搜索（先固定最小A），并将真实源任务due→返回0..3000us映射为ready区间，
+避免将上界当精确时长。完整方法、实际C链及尚未开放的SDK边界详sync-frame-contract.md
+当日“正常服务consumer”节与body-periodic-channel-software-20261118-r1。

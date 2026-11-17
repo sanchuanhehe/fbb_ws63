@@ -2397,3 +2397,68 @@ SLE b20d0b58c8d1205beabed6aee06d3dab4ef86aad07df34c5227f2faec49b6fb5（保持）
 当日节及ar-derived-software-20261118-r1。控制建链、时钟/构造器/传输/退休仍有夹具；
 不是空口封装、加密MIC执行或板端周期交付通过。当前SDK BODY仍FIFO/LOCAL，原
 align4、重叠拒绝、地址恢复、真实退休/credit、UNCONFIRMED保护不变。RF仍未改接。
+
+### 2026-11-18 正常服务 consumer 的周期 BODY 接续（软件候选，未开放SDK入口）
+
+承接edfaffb8a，增加严格隔离的WS63_AUDIO_PCM_BODY_PERIODIC代码路径；要求原BODY、
+SERVICE_TIMING、SOURCE_BUDGET和RECEIVE_BUDGET所有者同时存在，拒绝高格式/PSK4M/
+20ms/运行期更新等混合。普通BODY及旧1440定时对照不变。component.cmake明确拒绝
+把此环境变量当成可用固件入口；不能只export变量便认为已启用。
+
+实际C接入：audio_ws63_pcm_configuration先检查同一预算，proposal使用完整PHY/slot
+和现有service_derive选择A/R，失败不发布。A/R进入原56B IOB wire及peer编码比较；
+原生translate_owned复核同一派生结果，保留parent/map/security/phase/capacity检查。
+A/R仍是软件收集/交付时间，legacy+4保持0，原生RF起点/时隙不因A/R平移。
+BODY的静态容量改用保守完整PDU模型（327+MIC），实际owned复制仍仅323B BODY+MIC，
+两者相差的4B是外层模型范围，不混作业务PCM或新增软件头。
+
+业务时序闭环：初步最小A/R还不足以避开上一组r1。现有source_phase_measure复用
+到候选阶段：固定最小A，再对不足一周期的R按125us做至多80个有界纯检查，选择
+同时满足收集cutoff和下一RX任务的首个R，然后重跑完整service checker。工程
+声明：源job due→Host返回最多3000us（含等待/抢占，未证WCET），phase250..2000us，
+handoff500us、setup1000us、Host1000us、时钟模型250us、60ms完成起算缓存。
+ready范围为阈值后250..5000us，即service中2625±2375；不是假定job恰好耗时3ms，
+也不是声称物理时钟误差2375us。候选源相位运行时仍用现有真实窗口复核。
+
+在该声明模型中，单靠service得到R6500us，但源工作会与下一r1冲突；联合选择
+得到明文A6875/R7375us、MIC查询A7125/R7125us。R减125us又不能满足声明的源/RX
+窗口。这些是同一计算的结果，不是新增固定无线档；固定最小A再选R只是当前工程
+选择顺序，不宣称所有A/R/PHY组合全局最优。未设物理/原生/AUTO proof。
+
+正式consumer发送由body_submit接已有timing_submit_periodic，冻结完整SDU receipt，
+不再通过FIFO猜下一组。接收使用push_identified解标准头和组内SDU身份，并按条件
+r1任务poll；元数据继续标为LOCAL source reference0，保存独立projection/complete
+时间。完整正确SDU才进公开core回调，再按完成起点+60ms的绝对sink消费。
+不使用RX skip2、私有IB头、放宽2ms条件或加PCM池/credit；唯一原生所有者及align4、
+EM重叠拒绝、地址恢复、真实退休与UNCONFIRMED语义保留。
+
+新增test_body_periodic_channel执行两角色×明文/MIC查询，每个进程两代：实际owner
+OPEN/ACK控制入口、START、源相位、公开SDU、周期BODY、反例头/ordinal、重复、正式
+回调、STOP有界尾帧消费和迟退休、保留通道再次START、旧epoch/句柄拒绝、RELEASE。
+合计8个正式SDU/8次数字消费、8次UNCONFIRMED退休；通道每进程只建一次。AP配置
+由夹具准备，调用真实静态配置/提案检查，但不宣称已执行远端SSAP CONFIGURE流程。
+Clock BUSY提交无native/metadata/公开credit副作用；投递前1us不回调。
+
+新增test_body_periodic_native执行实际translator的160相位/构建：父资源不足拒绝、
+map pending、改变A/R拒绝和输出不变；每构建两次实际start_into至guard/constructor
+边界。原厂构造器、寄存器、父map/时钟和安全仍是夹具，不是安装/readback实测。
+解出的标准组内SDU=0与native group5/13组合参与接收身份，旁路日志不参与决策。
+
+证据：body-periodic-channel-software-20261118-r1和对应host/default-SDK/静态输出。
+初始化编译字段/链接及角色/START夹具错误原日志保留；最终结果另列review。
+下一步仍需接app源任务/启停/报告语义和构建manifest，再冻结可烧录候选；当前
+app日志仍按旧8ms/6ms路径设计，所以SDK入口有意关闭，不能偷过guard。RF头部生成/
+剥离责任、实际MIC/空口、首连接/安全恢复、硬件r1/时延、更新/AUTO及M0～M5/高格式
+低时延/长测均未完成。未刷板、复位、停核或改接E310，原失败与板端状态保留。
+
+当日最终证据：host-body-periodic-channel-{640,1440}-20261118-r1 ASan+UBSan
+1221/1221、1222/1222；每池新增6项并独立重放8个新/旧入口。工具1334项通过。
+三份default SDK输入435项逐hash一致，签名镜像与edfaffb8a逐字节相同：BODY
+e3e8f02bfb9c5c922d688786ac30200318a59401c19310bc1142a8dc438132cb，timed1440
+196e7d031722cfd52683ddc40852ac5703ab11b8c3a01f21416cffab90014b89，普通SLE
+b20d0b58c8d1205beabed6aee06d3dab4ef86aad07df34c5227f2faec49b6fb5。
+仅为旧配置回归，不是新周期BODY固件构建。另实际运行SDK configure反例，设置
+WS63_AUDIO_PCM_BODY_PERIODIC=1按预期失败，无最终manifest，未扩大构建能力。
+Bare RV32编译新分支及类型布局见rv32-static；通道类型新增2440B，完整SRAM和
+深层Host峰值仍待新SDK候选验证。证据review.json与提交后的release-binding.json
+记录源码身份、命令、初始夹具错误及排除项；原失败、未完成边界和goal状态不变。

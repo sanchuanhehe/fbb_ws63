@@ -125,6 +125,82 @@ static const audio_iob_wire *profile(const audio_pcm_format *f)
 #endif
     return NULL;
 }
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+static __attribute__((noinline)) audio_result source_window(uint32_t anchor,uint32_t reference)
+{
+    /* Same next-r1 phase as collect_next_receive_origin(), with conservative
+     * opening-latest/receive-earliest and cutoff endpoints. One modeled clock
+     * domain; no device samples or physical uncertainty proof are generated. */
+    const uint64_t opening=1000000;
+    uint32_t next=(anchor+reference)%10000u;if(!next)next=10000;
+    const audio_iob_source_phase_request request={.opening_latest_us=opening+AUDIO_WS63_PERIODIC_CLOCK_US,
+        .cutoff_us=opening+reference-AUDIO_WS63_PERIODIC_SETUP_US-AUDIO_WS63_PERIODIC_CLOCK_US,
+        .rx_earliest_us=opening+next-AUDIO_WS63_PERIODIC_CLOCK_US,.period_us=10000,
+        .minimum_phase_us=AUDIO_WS63_PERIODIC_SOURCE_MIN_PHASE_US,.preferred_phase_us=AUDIO_WS63_PERIODIC_SOURCE_PHASE_US,
+        .quantum_us=AUDIO_WS63_PERIODIC_QUANTUM_US,.source_work_us=AUDIO_WS63_PERIODIC_SOURCE_WORK_US,
+        .handoff_us=AUDIO_WS63_PERIODIC_HANDOFF_US};
+    audio_iob_source_phase_budget budget;return audio_iob_source_phase_measure(&request,&budget);
+}
+#endif
+audio_result audio_ws63_pcm_periodic_timing(const audio_iob_wire *w,audio_iob_service_timing *out)
+{
+    if(!w || !out)return AUDIO_E_ARGUMENT;
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+    if(w->slot!=4 || w->group_interval!=80 || w->events!=1 || w->first_sdu!=320 || w->second_sdu!=320 ||
+       w->first_period_us!=10000 || w->second_period_us!=10000 || w->first_pdu!=327 || w->second_pdu!=327 ||
+       w->first_new_packets!=1 || w->second_new_packets!=1 || w->first_flush!=1 || w->second_flush!=1)
+        return AUDIO_E_UNSUPPORTED;
+    audio_iob_service_request request={.wire=w};audio_iob_periodic_geometry data[2];
+    const audio_iob_periodic_layout layout={1,1,1,AUDIO_WS63_MIC_BYTES};
+    for(unsigned d=0;d<2;d++) {
+        audio_iob_periodic_extent extent;
+        audio_result r=audio_iob_periodic_extent_get(320,327,&layout,&extent);if(r!=AUDIO_OK)return r;
+        data[d]=extent.data;request.geometry[d]=&data[d];
+        const audio_iob_direction phy={.sdu_max=320,.pdu_max=extent.pdu_bytes,.storage_bytes=extent.phy_data_bytes,
+            .frame=(uint8_t)(d?w->second_frame:w->first_frame),.bandwidth=(uint8_t)(d?w->second_bw:w->first_bw),
+            .pilot=(uint8_t)(d?w->second_pilot:w->first_pilot),.crc_type=(uint8_t)(d?w->second_crc_type:w->first_crc_type),
+            .feedback=(uint8_t)(d?w->second_feedback:w->first_feedback)};
+        r=audio_ws63_radio_airtime(NULL,&phy,&request.frame_us[d]);if(r!=AUDIO_OK)return r;
+        request.direction[d]=(audio_iob_service_policy){
+            .first_ready_phase_us=AUDIO_WS63_PERIODIC_READY_PHASE_US,
+            .source_jitter_us=AUDIO_WS63_PERIODIC_READY_JITTER_US,.submit_bound_us=AUDIO_WS63_PERIODIC_HANDOFF_US,
+            .producer_cutoff_us=-AUDIO_WS63_PERIODIC_SETUP_US,.host_bound_us=AUDIO_WS63_PERIODIC_HOST_US,
+            .clock_error_us=AUDIO_WS63_PERIODIC_CLOCK_US,.deadline_us=AUDIO_WS63_PERIODIC_DEADLINE_US,
+            .burst_sdu_limit=1,.event_count=1,.playout_origin=AUDIO_PLAYOUT_FROM_COMPLETION,
+            .receive_buffer_us=AUDIO_WS63_BUFFER_MS*1000u,.delivery_response_us=AUDIO_WS63_PERIODIC_RESPONSE_US,
+            .consume_response_us=AUDIO_WS63_PERIODIC_CONSUME_US,.timing_specified=AUDIO_SERVICE_RX_ALL};
+    }
+    audio_iob_timing_limits limits={.version=1,.quantum_us=AUDIO_WS63_PERIODIC_QUANTUM_US,
+        .anchor_max_us=AUDIO_WS63_TRANSPORT_MS*1000u,.reference_max_us=AUDIO_WS63_TRANSPORT_MS*1000u};
+    audio_iob_service_timing first;
+    audio_result result=audio_iob_service_derive(&request,&limits,&first,NULL);if(result!=AUDIO_OK)return result;
+    /* A stays at the fixed-event minimum. R is the first aligned candidate
+     * which ALSO admits the nonpreemptible source before the next RX task.
+     * At most80 pure phase checks, no replacement airtime engine or waiting.
+     * This conservative one-SDU adapter keeps R below its SDU period. */
+    for(uint32_t ref=first.reference_us;ref<10000u;ref+=AUDIO_WS63_PERIODIC_QUANTUM_US) {
+        result=source_window(first.anchor_us,ref);
+        if(result==AUDIO_E_TIMEOUT)continue;
+        if(result!=AUDIO_OK)return result;
+        limits.reference_min_us=ref;
+        return audio_iob_service_derive(&request,&limits,out,NULL);
+    }
+    return AUDIO_E_UNSUPPORTED;
+#else
+    return AUDIO_E_UNSUPPORTED;
+#endif
+}
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+/* Keep the temporary wire off the existing proposal/configuration frame.
+ * Complete validation precedes publication; no shared/global scratch. */
+static __attribute__((noinline)) audio_result profile_timing(const audio_iob_wire *row,
+    const audio_iob_slot_budget *slots,audio_iob_service_timing *out)
+{
+    audio_iob_wire candidate=*row;candidate.event_interval=slots->event_ticks;
+    candidate.first_max_time=slots->offset_ticks[0];candidate.second_max_time=slots->offset_ticks[1];
+    return audio_ws63_pcm_periodic_timing(&candidate,out);
+}
+#endif
 audio_result audio_ws63_pcm_format_supported(const audio_pcm_format *f)
 { return !f?AUDIO_E_ARGUMENT:profile(f)?AUDIO_OK:AUDIO_E_UNSUPPORTED; }
 audio_result audio_ws63_pcm_configuration(const audio_as_configuration *a)
@@ -136,7 +212,12 @@ audio_result audio_ws63_pcm_configuration(const audio_as_configuration *a)
        q->adaptation || q->retransmissions || q->transport_ms!=AUDIO_WS63_TRANSPORT_MS ||
        q->buffer_ms!=AUDIO_WS63_BUFFER_MS || !q->set_id || !q->group_id)return AUDIO_E_UNSUPPORTED;
     audio_iob_slot_budget budget;
-    return profile_budget(profile(&a->format),&budget);
+    audio_result r=profile_budget(profile(&a->format),&budget);
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+    audio_iob_service_timing timing;
+    if(r==AUDIO_OK)r=profile_timing(profile(&a->format),&budget,&timing);
+#endif
+    return r;
 }
 audio_result audio_ws63_pcm_pair(const audio_as_configuration ap[2])
 {
@@ -156,9 +237,15 @@ audio_result audio_ws63_pcm_proposal(const audio_as_configuration ap[2],
     if(!id || instant>AUDIO_RADIO_MASK || audio_iob_syncword_validate(id,AUDIO_WS63_FRAME)!=AUDIO_OK)return AUDIO_E_DATA;
     const audio_iob_wire *selected=profile(&ap[0].format);
     audio_iob_slot_budget budget;r=profile_budget(selected,&budget);if(r!=AUDIO_OK)return r;
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+    audio_iob_service_timing timing;r=profile_timing(selected,&budget,&timing);if(r!=AUDIO_OK)return r;
+#endif
     /* Publish only the complete, valid derived proposal. No stack-sized wire
      * copy and no modification of the versioned PHY/traffic template. */
     *out=*selected;out->event_interval=budget.event_ticks;
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+    out->anchor_delay_us=timing.anchor_us;out->reference_delay_us=timing.reference_us;
+#endif
     out->first_max_time=budget.offset_ticks[0];out->second_max_time=budget.offset_ticks[1];
     out->set_id=ap[0].qos.set_id;out->group_id=ap[0].qos.group_id;
     out->instant=instant;out->first_id=out->second_id=id;return AUDIO_OK;

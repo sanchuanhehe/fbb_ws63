@@ -3,7 +3,12 @@
 #include <stdint.h>
 #ifdef WS63_AUDIO_PCM_SOURCE_BUDGET
 /* Declared experimental due->Host-return policy, never a verified bound. */
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+#include "audio_ws63_profile.h"
+enum { WS63_PCM_SOURCE_JOB_US=AUDIO_WS63_PERIODIC_SOURCE_WORK_US };
+#else
 enum { WS63_PCM_SOURCE_JOB_US=3000 };
+#endif
 #endif
 /* Local digital-source preparation policy, never an advertised radio mode.
  * lead is time BEFORE the predicted next producer invocation. The initial

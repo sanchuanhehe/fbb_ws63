@@ -4,6 +4,7 @@
 #include "audio_iob_wire.h"
 #include "audio_iob_plan.h"
 #include "audio_receive_cache_profile.h"
+#include "audio_iob_service.h"
 /* Output contract only. V3 binds a copied RELEASE occurrence to the frozen
  * report; V2 retains its historical live EVENT-before-capture requirement. */
 #ifdef WS63_AUDIO_PCM_BASELINE_JOURNAL
@@ -21,9 +22,27 @@
 #if defined(WS63_AUDIO_PCM_SOURCE_BUDGET) && !defined(WS63_AUDIO_PCM_SERVICE_TIMING)
 #error "Source budget placement requires the isolated conditional service timing path"
 #endif
-#if defined(WS63_AUDIO_PCM_SERVICE_TIMING) && (!defined(WS63_AUDIO_PCM_1440_SESSION) || !defined(WS63_AUDIO_PCM_PSK4M) || !defined(WS63_AUDIO_PCM_SECURE))
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+#if !defined(WS63_AUDIO_PCM_BODY_TRANSPORT) || !defined(WS63_AUDIO_PCM_SERVICE_TIMING) || !defined(WS63_AUDIO_PCM_SOURCE_BUDGET) || !defined(WS63_AUDIO_PCM_RECEIVE_BUDGET) || defined(WS63_AUDIO_PCM_1440_SESSION) || defined(WS63_AUDIO_PCM_PSK4M) || defined(WS63_AUDIO_IOB_MEDIA_UPDATE) || defined(WS63_AUDIO_PCM_20MS_EXPERIMENT) || defined(WS63_AUDIO_PCM_PERIOD_SWITCH)
+#error "Periodic BODY candidate requires isolated320B timed source/receive owners"
+#endif
+#elif defined(WS63_AUDIO_PCM_SERVICE_TIMING) && (!defined(WS63_AUDIO_PCM_1440_SESSION) || !defined(WS63_AUDIO_PCM_PSK4M) || !defined(WS63_AUDIO_PCM_SECURE))
 #error "Conditional service timing is an isolated secure1440B PSK4M policy"
 #endif
+/* Declared v1 engineering inputs for the isolated periodic BODY candidate.
+ * These are neither A/R presets nor measured WCET/clock calibration. Source
+ * phase is job DUE. work covers due->Host-return including wake/preemption;
+ * ready spans minimum_phase through preferred_phase+work. work is an upper
+ * bound, never an assumed exact duration; ready jitter is an interval radius.
+ * Standard STOP/RELEASE, wire fields, PHY and media capabilities are unchanged. */
+enum { AUDIO_WS63_PERIODIC_POLICY_VERSION=1, AUDIO_WS63_PERIODIC_QUANTUM_US=125,
+    AUDIO_WS63_PERIODIC_SOURCE_MIN_PHASE_US=250, AUDIO_WS63_PERIODIC_SOURCE_PHASE_US=2000, AUDIO_WS63_PERIODIC_SOURCE_WORK_US=3000,
+    AUDIO_WS63_PERIODIC_HANDOFF_US=500,
+    AUDIO_WS63_PERIODIC_HOST_US=1000, AUDIO_WS63_PERIODIC_CLOCK_US=250,
+    AUDIO_WS63_PERIODIC_SETUP_US=1000, AUDIO_WS63_PERIODIC_RESPONSE_US=2000,
+    AUDIO_WS63_PERIODIC_CONSUME_US=1000, AUDIO_WS63_PERIODIC_DEADLINE_US=100000,
+    AUDIO_WS63_PERIODIC_READY_PHASE_US=(AUDIO_WS63_PERIODIC_SOURCE_MIN_PHASE_US+AUDIO_WS63_PERIODIC_SOURCE_PHASE_US+AUDIO_WS63_PERIODIC_SOURCE_WORK_US)/2,
+    AUDIO_WS63_PERIODIC_READY_JITTER_US=(AUDIO_WS63_PERIODIC_SOURCE_PHASE_US+AUDIO_WS63_PERIODIC_SOURCE_WORK_US-AUDIO_WS63_PERIODIC_SOURCE_MIN_PHASE_US+1)/2 };
 
 /* Versioned adapter policy, NOT the complete standard/chip capability.
  * See docs/ws63_audio/fixed-radio-profile-audit.txt for source evidence.
@@ -115,7 +134,7 @@ enum { AUDIO_WS63_FRAME=1, AUDIO_WS63_BANDWIDTH=2, AUDIO_WS63_PILOT=2 };
 enum { AUDIO_WS63_FRAME=0, AUDIO_WS63_BANDWIDTH=0, AUDIO_WS63_PILOT=3 };
 #endif
 enum {
-#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+#if defined(WS63_AUDIO_PCM_SERVICE_TIMING) && !defined(WS63_AUDIO_PCM_BODY_PERIODIC)
     AUDIO_WS63_SERVICE_ANCHOR_US=8000, AUDIO_WS63_SERVICE_REFERENCE_US=6000,
 #else
     AUDIO_WS63_SERVICE_ANCHOR_US=0, AUDIO_WS63_SERVICE_REFERENCE_US=0,
@@ -166,4 +185,8 @@ audio_result audio_ws63_pcm_proposal(const audio_as_configuration ap[2],
  * Normal peer instant/ID are allowed; freshness/resources are checked later. */
 int audio_ws63_pcm_peer_supported(const audio_as_configuration ap[2],
     uint8_t role,const audio_iob_wire *wire);
+/* Fixed-event INITIAL candidate: same declared policy as configuration,
+ * proposal and native admission. No mutation/native install/clock/resource
+ * proof. Only BODY_PERIODIC builds implement it; other builds reject. */
+audio_result audio_ws63_pcm_periodic_timing(const audio_iob_wire *,audio_iob_service_timing *);
 #endif

@@ -364,9 +364,11 @@ audio_result ws63_native_tx_submit_input_origin(uint16_t h,uint32_t g,const ws63
     assert(p && p->prefix_length==3 && p->length==323 && p->prefix[0]==0 && p->prefix[1]==10 && p->prefix[2]==0);
     return ws63_native_tx_submit_origin(h,g,p->ticket,p->data,320,source,generated,deadline);
 }
+#ifndef WS63_TEST_CUSTOM_BODY_WINDOW
 audio_result ws63_native_tx_submit_input_window(uint16_t h,uint32_t g,const ws63_native_tx_input *p,
     uint32_t source,uint64_t generated,uint64_t deadline,const ws63_native_tx_pair_window *w)
 {(void)h;(void)g;(void)p;(void)source;(void)generated;(void)deadline;(void)w;assert(0);return AUDIO_E_STATE;}
+#endif
 audio_result ws63_native_tx_submit_pair(uint16_t h,uint32_t g,const ws63_native_tx_input p[2],
     uint32_t source,uint64_t generated,uint64_t deadline)
 {(void)h;(void)g;(void)p;(void)source;(void)generated;(void)deadline;assert(0);return AUDIO_E_STATE;}

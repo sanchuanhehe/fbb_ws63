@@ -7161,3 +7161,15 @@ sync-frame-contract.md当日接入节及timed-body-bridge-software-20261118-r1/r
   不新增设备工具、协议所有者、队列或credit。无USB/烧录/复位；不是固件AUTO能力。
   固定映射最小A/R、未知/容量/期限拒绝、失败不发布与24场景88920网格点；BODY
   组合含条件时钟、构造器/传输/退休夹具，未证明空口或真实加密。详periodic-service-budget.md。
+
+周期BODY正常服务consumer软件回归（非固件构建入口，2026-11-18）：
+  python3 tools/ws63_audio/test_host.py NEW --sanitize [--pool-1440]
+  python3 -m unittest discover -s tools/ws63_audio -p test_periodic_body_policy.py
+  已构建test_body_periodic_channel_plain|secure ROLE和test_body_periodic_native_plain|secure
+  可独立运行，ASan环境设detect_leaks=0。输入为实际C、声明预算和控制器/时钟/传输
+  夹具；输出新host源码/日志/JUnit或C MODEL标记。4项Python测试调用clang编译真实
+  头文件，验证owner/高格式/旧混合guard；依赖clang和Python标准库，无USB/烧录/复位。
+  consumer C链执行owner OPEN/START、源相位、标准BODY/r1、正式core/sink、STOP/START
+  和RELEASE；native执行translator及guard/constructor边界，不能称空口/加密通过。
+  component.cmake仍拒绝WS63_AUDIO_PCM_BODY_PERIODIC=1；app/source/report与manifest
+  尚未接好，禁止只改guard刷板。详sync-frame-contract.md当日consumer节。

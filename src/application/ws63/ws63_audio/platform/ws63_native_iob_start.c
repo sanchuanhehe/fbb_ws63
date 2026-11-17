@@ -30,7 +30,12 @@ audio_result ws63_native_iob_translate_owned(const audio_iob_wire *w,const ws63_
     /* Static implementation gap, independent of the current parent window.
      * Reject before resource admission, with encoded widths still checked. */
     if(w->anchor_delay_us>0xffffffu || w->reference_delay_us>0xffffffu)return AUDIO_E_DATA;
-#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+    audio_iob_service_timing timing;
+    audio_result timing_result=audio_ws63_pcm_periodic_timing(w,&timing);
+    if(timing_result!=AUDIO_OK)return timing_result;
+    if(w->anchor_delay_us!=timing.anchor_us || w->reference_delay_us!=timing.reference_us)return AUDIO_E_UNSUPPORTED;
+#elif defined(WS63_AUDIO_PCM_SERVICE_TIMING)
     /* Exact isolated software collection/r1 policy; not an RF start offset
      * or a verified clock bound. Keep the default rejection unchanged. */
     if(w->anchor_delay_us!=AUDIO_WS63_SERVICE_ANCHOR_US ||
@@ -44,7 +49,13 @@ audio_result ws63_native_iob_translate_owned(const audio_iob_wire *w,const ws63_
      * Formal service proposals are selected and matched by audio_ws63_profile. */
     audio_iob_limits limits={.airtime=audio_ws63_radio_airtime,.max_sdu=AUDIO_MAX_SDU,
         .max_pdu=AUDIO_MAX_SDU+7u,.buffer_bytes=AUDIO_MAX_SDU+AUDIO_WS63_MIC_BYTES,.mic_bytes=AUDIO_WS63_MIC_BYTES,
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+        /* Conservative complete-PDU capacity includes the BODY and outer
+         * model extent; native owned copy still checks actual BODY+MIC. */
+        .buffer_layout=AUDIO_IOB_BUFFER_COMPLETE_PDU,
+#else
         .buffer_layout=AUDIO_IOB_BUFFER_SINGLE_SDU,
+#endif
         .frame_mask=AUDIO_WS63_RADIO_FRAME_MASK,.bandwidth_mask=AUDIO_WS63_RADIO_BW_MASK,
         .pilot_mask=AUDIO_WS63_RADIO_PILOT_MASK,.crc_mask=1,.parent_reserved_us=parent_ticks*125u,
         .guard_us=AUDIO_WS63_GUARD_BEFORE_US+AUDIO_WS63_GUARD_AFTER_US};

@@ -280,7 +280,7 @@ static void rx(const ws63_native_rx *r,void *user)
     audio_iob_periodic_identity identity;
     if(receive_identity(s,r,now,&identity)!=AUDIO_OK){++s->invalid_media_rx;return;}
     /* Air metadata only, never a sequence or private header read from PCM. */
-#ifdef WS63_AUDIO_PCM_BODY_TRANSPORT
+#if defined(WS63_AUDIO_PCM_BODY_TRANSPORT) && !defined(WS63_AUDIO_PCM_BODY_PERIODIC)
     audio_result result=audio_periodic_push_identified_local(&s->rx,s->stream_generation,&identity,
         r->payload,r->length,now,now+20000u);
 #elif defined(WS63_AUDIO_PCM_SERVICE_TIMING)
@@ -295,8 +295,13 @@ static void rx(const ws63_native_rx *r,void *user)
     unsigned chain_begin=s->r1_failures.used;
     uint64_t projected_us=uapi_tcxo_get_us();
 #endif
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+    audio_result result=audio_periodic_push_identified(&s->rx,s->stream_generation,&identity,
+        r->payload,r->length,due,due+2000u,&projection);
+#else
     audio_result result=audio_periodic_push_projected(&s->rx,s->stream_generation,
         identity.counter,r->payload,r->length,due,due+2000u,&projection);
+#endif
 #ifdef WS63_AUDIO_PCM_ZERO_TRACE
     zero_receive(s,r,&identity,due,uapi_tcxo_get_us(),result);
 #endif
@@ -1004,7 +1009,12 @@ static __attribute__((noinline)) audio_result body_submit(ws63_service_channel *
     audio_iob_periodic_extent extent;audio_result r=body_extent(s,1,&extent);if(r!=AUDIO_OK)return r;
     const ws63_service_tx_sdu request={.geometry=extent.data,.data=p,.generated_us=generated,.deadline_us=deadline,
         .parent=s->generation,.generation=generation,.ticket=ticket,.part_ticket={ticket,0},.handle=s->native.handle,.length=n};
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+    r=ws63_service_timing_submit_periodic(&s->timing,s->acb,&s->native.wire,!s->role,
+        s->native.origin_group,&s->tx_sdus,&request);
+#else
     r=ws63_service_tx_submit_periodic_fifo(&s->tx_sdus,&request);
+#endif
     /* DATA may include post-accept metadata corruption. Retain native owned
      * resources and enter the ordinary fault/retirement path, never reset. */
     return r==AUDIO_E_DATA?fail(s,r):r;
@@ -1516,6 +1526,10 @@ static __attribute__((noinline)) void review_business(ws63_service_channel *s,co
         .frame_mask=AUDIO_WS63_RADIO_FRAME_MASK,.bandwidth_mask=AUDIO_WS63_RADIO_BW_MASK,
         .pilot_mask=AUDIO_WS63_RADIO_PILOT_MASK,.crc_mask=1,.parent_reserved_us=busy*125u,
         .guard_us=AUDIO_WS63_GUARD_BEFORE_US+AUDIO_WS63_GUARD_AFTER_US};
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+    in->limits.buffer_layout=AUDIO_IOB_BUFFER_COMPLETE_PDU;
+    in->frame_layout[0]=in->frame_layout[1]=(audio_iob_periodic_layout){1,1,1,AUDIO_WS63_MIC_BYTES};
+#endif
     /* Reuse the actual accepted preflight phase, not unsigned modulo of an
      * already-past instant (the30bit wrap is not a multiple of parent period). */
     in->parent=(audio_iob_parent_window){.group_ticks=(uint16_t)in->accepted.group_interval,
@@ -1549,6 +1563,16 @@ static __attribute__((noinline)) void review_business(ws63_service_channel *s,co
          * the new service model returns BUSY instead of treating zeros as
          * measured/ideal inputs. This shadow path never installs or grants AUTO. */
         in->source[d].timing_specified=0;
+#endif
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+        /* SAME explicitly declared inputs as initial A/R derivation. These
+         * known model values do not set execution/clock/resource proof bits. */
+        in->source[d]=(audio_iob_business_source){
+            .ready_phase_us=AUDIO_WS63_PERIODIC_READY_PHASE_US,
+            .jitter_us=AUDIO_WS63_PERIODIC_READY_JITTER_US,.submit_us=AUDIO_WS63_PERIODIC_HANDOFF_US,
+            .host_us=AUDIO_WS63_PERIODIC_HOST_US,.clock_error_us=AUDIO_WS63_PERIODIC_CLOCK_US,
+            .producer_cutoff_us=-AUDIO_WS63_PERIODIC_SETUP_US,.delivery_response_us=AUDIO_WS63_PERIODIC_RESPONSE_US,
+            .consume_response_us=AUDIO_WS63_PERIODIC_CONSUME_US,.timing_specified=AUDIO_SERVICE_RX_ALL};
 #endif
     }
     r=ws63_radio_planner_review(planner,in,business);
@@ -1646,8 +1670,13 @@ static __attribute__((noinline)) audio_result work_open(ws63_service_channel *s)
     r=receive_init(s,s->generation);
     if(r!=AUDIO_OK)return fail(s,r);
 #ifdef WS63_AUDIO_PCM_BODY_TRANSPORT
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+    osal_printk("[AUDIOCTRL] BODY_TRANSPORT version=2 parent=%u epoch=%u role=%u business=320 body=323 mic=%u native=opaque source=software-body-only RF_unique_head=unknown timing=conditional policy=1 anchor=%u reference=%u irq=0\r\n",
+        s->generation,s->native.epoch,s->role,AUDIO_WS63_MIC_BYTES,s->native.wire.anchor_delay_us,s->native.wire.reference_delay_us);
+#else
     osal_printk("[AUDIOCTRL] BODY_TRANSPORT version=1 parent=%u epoch=%u role=%u business=320 body=323 mic=%u native=opaque source=software-body-only RF_unique_head=unknown timing=local irq=0\r\n",
         s->generation,s->native.epoch,s->role,AUDIO_WS63_MIC_BYTES);
+#endif
 #endif
     review_business(s,&p);
     if(uapi_tcxo_get_us()>=s->deadline_us)return fail(s,AUDIO_E_TIMEOUT);

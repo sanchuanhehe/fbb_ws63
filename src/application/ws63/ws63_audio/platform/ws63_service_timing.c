@@ -47,6 +47,12 @@ static __attribute__((noinline)) audio_result plan_source_phase(ws63_service_tim
             .cutoff_us=s->choice.through_us,.rx_earliest_us=s->source_rx.earliest_us,
             .period_us=first?w->first_period_us:w->second_period_us,.minimum_phase_us=250,
             .preferred_phase_us=2000,.quantum_us=125,.source_work_us=WS63_PCM_SOURCE_JOB_US,.handoff_us=500};
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+        request.minimum_phase_us=AUDIO_WS63_PERIODIC_SOURCE_MIN_PHASE_US;
+        request.preferred_phase_us=AUDIO_WS63_PERIODIC_SOURCE_PHASE_US;
+        request.quantum_us=AUDIO_WS63_PERIODIC_QUANTUM_US;
+        request.handoff_us=AUDIO_WS63_PERIODIC_HANDOFF_US;
+#endif
         r=audio_iob_source_phase_measure(&request,&s->source_trial);
     }
     if(r!=AUDIO_OK)++s->source_phase_failures;

@@ -2414,3 +2414,12 @@ signed不变，无HIL/RF/刷板/复位。当前SDK仍BODY FIFO/LOCAL，新入口
   当日最终证据：host-ar-derived-{640,1440}-20261118-r2分别1215/1216通过；
   1330工具、2880+1080独立旧模型和三SDK通过。ar-derived-software-20261118-r1
   保存review、快照差异、原失败及哈希；无新硬件/空口/校准/安全/AUTO通过。
+
+2026-11-18 周期BODY正常consumer软件接入：实际配置/提案/native时间契约、源/RX联合
+相位预算、body_submit定时归组、标准身份接收/r1和正式core消费；两角色两代及原生
+相位/guard模型验证。该编译候选尚无SDK/app/manifest入口，component明确拒绝启用；
+未做新硬件、MIC/RF、时延或恢复验收。详sync-frame-contract.md当日consumer节。
+
+  consumer最终软件验证1221/1222、工具1334、default SDK三构建通过且旧signed
+  字节不变；新环境入口实际拒绝，无候选manifest。通道类型+2440B，未测新SDK
+  峰值或硬件；详body-periodic-channel-software-20261118-r1/review.json。

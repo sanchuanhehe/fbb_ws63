@@ -2532,3 +2532,18 @@ bare探针2288→2304、clock offset0→16，不把该bare总尺寸冒充带全�
   request仅新增借用timing_limits指针，无新长期workspace、PCM池/credit/堆分配。
   SDK中derive已链接但平台默认未启用，BODY定时桥接仍GC；尚未测实际路径水位。
   8KiB共享Host栈/7KiB工程余量门槛保持原义；本证据未覆盖安全/异常等完整上界。
+
+2026-11-18 正常服务周期BODY consumer（软件候选，SDK入口未开放）
+  证据：body-periodic-channel-software-20261118-r1/rv32-static与review.json。
+  Bare RV32 -Os个别入口帧：periodic_timing实现304B、profile_timing192B、
+  source_window112B、native translate_owned752B、body_submit128B、
+  timing_submit208B、plan_source_phase96B、timing_origin160B。编译器su与反汇编
+  留存；不是SDK linked峰值，不能与旧ROM/IRQ开销混加或声称7KiB门槛已过。
+  A先取原service下界，再做有界R/源相位检查；source_window退出后再做最终
+  service_derive，不同时驻留两份完整budget，也不创建大静态scratch。
+  RV32通道类型：旧secure BODY26712B，新周期consumer29152B，差2440B，
+  正好为启用的既有timing工作区（含source-budget）。service request156B、
+  SDU退休metadata100B不变；没有增加PCM池/credit/堆。这仅为通道类型分账，
+  不是未来app观测/任务栈/Controller EM/动态资源/完整固件SRAM总数。
+  旧三SDK signed字节完全不变；新分支仅host执行、RV32编译，尚无新SDK画像/
+  硬件水位。新固件入口开放前仍须完整预算及8KiB栈/7KiB工程余量阶段复核。

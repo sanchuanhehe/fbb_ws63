@@ -1120,6 +1120,9 @@ endif()
 
 # Explicit software BODY carried over the existing opaque native input. This
 # qualifier does not assert unique RF encapsulation or widen PCM capabilities.
+if("$ENV{WS63_AUDIO_PCM_BODY_PERIODIC}" STREQUAL "1")
+    message(FATAL_ERROR "Periodic BODY consumer is software-tested only; app/source/report and build manifest entry not enabled")
+endif()
 if("$ENV{WS63_AUDIO_PCM_TX_PRESSURE}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_PCM_BODY_TRANSPORT}" STREQUAL "1" OR
        NOT "$ENV{WS63_AUDIO_PCM_SECURE}" STREQUAL "1" OR
