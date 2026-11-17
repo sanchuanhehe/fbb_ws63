@@ -1675,3 +1675,9 @@ r5实际C通过但旧未引用preimage符号GC致采集失败；r6中间审计�
 逐字节oracle后冻结重跑。未回写旧FAIL，未把夹具/采集故障解释成真实无线故障。
 最终复核见`formal-core-review-20261117-r1/result.json`，命令和原始指令/调用记录在
 各run的inputs.json、commands.json、case-*.json及linked.asm。
+
+本阶段代码提交 `be54e8c1535260a7868da252bbc02c01cbd1f10b`；统一索引
+`formal-core-software-20261117-r1/index.json` 验证4652项，SHA-256
+`5f5591bf6dfe0889a27bc575da53e916904550788dd9f7b507c234db3cd5dcf2`。
+release-binding保存428源码blob、所有最终QEMU镜像及原失败身份；文档快照为代码提交，
+后续预算/状态绑定另存，不覆盖原固件或失败记录。

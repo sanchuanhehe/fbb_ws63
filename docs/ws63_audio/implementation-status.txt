@@ -2213,3 +2213,19 @@ HOST全套/SDK未重跑，先前结果不升级。原审计器计数FAIL及旧al
 统一索引device-connect-software-20261117-r1/index.json；release-binding含427源码blob、
 四候选ELF/sign SHA和真实范围。主机/构建/硬件/认证分报，goal ACTIVE。
 索引SHA256 2b01030d9212b2082b3b337294bbc8a9148607a641adacffc35c02a70d39e395，5504项完整性核验通过。
+
+2026-11-17 source be54e8c1535260a7868da252bbc02c01cbd1f10b：标准完整SDU的实际RV32软件组合，非新板端实现。
+8场景×8帧，64公开提交/正式receive/数字消费/公开TX安全退休；96原厂PD，标准BODY
+每字节/28B描述符每字节/源→RX→sink内容与绝对本地轴、原地址恢复/credit逐项校验。
+STOP在末帧交付后有界排空尾帧，旧generation拒绝；START同模型channel复用后无新
+PCM发送。core及SDU/codec/native仍为生产C，backend/control/clock/transport/退休指示
+明确是夹具，不称真实协商、RXPD/ES/EEQ、加密计算或跨板E2E。UNCONFIRMED保持原义。
+最终8场景加原single36/pair32回归，共76例/152PD、864原helper；1282工具通过。
+428组件输入与源码commit一致，唯一更改/新增是RV32测试入口/header，其余427基线
+已有输入中426项相同，含全部生产文件。SDK/完整HOST套件未重跑，旧结果不升级。
+所有编译/测试布局/采集失败及中间r6保留，最终r7为完整PD逐字节判据。隔离测试
+专用audio code/workspace不进入SDK，也不是硬件RAM/栈容量证明。无本轮设备操作。
+统一formal-core-software-20261117-r1/index.json：4652项；SHA256
+5f5591bf6dfe0889a27bc575da53e916904550788dd9f7b507c234db3cd5dcf2。
+唯一silicon头责任/线上标准SDU身份及普通数据面接入、正常native更新/AUTO、安全/
+恢复/SLE/配对历史/第三方/校准时延/高格式低时延/长测仍未完成，goal ACTIVE。

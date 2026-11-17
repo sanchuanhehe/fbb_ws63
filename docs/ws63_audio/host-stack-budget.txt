@@ -2383,3 +2383,14 @@ legacy radio比较对象为2026-11-14旧候选，其SRAM112098→114194含中间
 不归为本次新开销；首review将其错误要求完全相同的AssertionError保留，r2纠正比较。
 无新设备水位、完整调用链上界或硬件验收。证据device-connect-review-20261117-r2/
 result.json及四build-device-connect-*最终ELF/map/linked.asm，统一device-connect-software索引。
+
+2026-11-17 source be54e8c1：仅隔离RV32测试增加公开core和观测存储，生产文件未变。
+测试layout新增audio code0xa30000..0xa50000、formal workspace0xa50000..0xa60000；
+plain测得audio_text15120B、C text30152B、formal_bss39080B、普通bss26356B、vendor576B、
+EM4096B，全部受原/新测试分区断言约束。它们不是板端布局、Host栈、生产增量SRAM、
+Controller EM或可部署固件总预算，禁止套用SDK；原32KiB test bank链接失败已保留。
+初次RELEASE夹具未先声明native结束而被实际owner close拒绝，已改为退休夹具→实际
+close/原址恢复→core证书；这仍不证明真实Controller退休。没有板端新水位/WCET/峰值，
+不把QEMU放置成功当安全证明。原8KiB/7KiB工程策略、运行期/异常/安全路径验证不变。
+见formal-core-review-20261117-r1/result.json及formal-core软件索引；生产428源中仅测试
+入口/header变化，普通PCM池/task/credit和固件构建输入未改。本轮SDK/HOST未重跑。

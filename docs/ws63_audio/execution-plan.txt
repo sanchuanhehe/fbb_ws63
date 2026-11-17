@@ -5228,3 +5228,19 @@ generic incoming server/安全rearm/取消及异常父连接完整退休、配�
 低时延/AUTO、安全/恢复/SLE/校准时延/长测及M0～M5门槛，不重引编解码和延期业务。
 精确命令/源码、ELF/sign SHA、历史失败和最终复核见device-connect-software-20261117-r1。
 索引SHA256 2b01030d9212b2082b3b337294bbc8a9148607a641adacffc35c02a70d39e395，5504项完整性核验通过。
+
+2026-11-17 RV32公开PCM→正式callback→sink组合，source be54e8c1535260a7868da252bbc02c01cbd1f10b，goal ACTIVE。
+接续D1软件提交后回到标准数据面，既有sender/SDU copy/原厂TXPD/真实原计数指令、标准
+BODY拆头/身份/重组、公开core和绝对本地sink首次在同次RV32组合执行。8场景64帧完整
+公开submit/receive/consume/TX退休，96PD；另跑单段/两片回归合计76例/152PD/864helper。
+1282工具通过，428组件输入一致；仅RV32测试文件和新测试header变化，生产输入均同
+b9b65fa0，普通BODY/AUTO未启用。本轮不重跑HOST全套/SDK，不升级先前硬件结果。
+已覆盖模型STOP尾帧排空、旧代次拒绝及同channel START状态复用；没有重新START后的
+新PCM帧。control/能力证书、allocator、时间/SED、MIC查询、transport和Controller退休
+指示仍夹具，不冒充正常协议协商、实际ES/EEQ/RXPD、cipher、RF或板端资源生命周期。
+下一继续查清真实唯一填头/剥头与RX线上身份，再把当前完整SDU模式接入实际协商/
+平台准入；不能因该组合通过写P-2或启用双重封装。可以并行推进其他正常协议/更新/
+发现/安全恢复，不把RF未改接变成整个goal的长期前置。E310仍309，本轮无设备操作。
+保留320B基线、4MHz/48k24双声道双向加密、低时延/AUTO及所有未修订M0～M5门槛。
+统一formal-core-software-20261117-r1/index.json，4652项；SHA256
+5f5591bf6dfe0889a27bc575da53e916904550788dd9f7b507c234db3cd5dcf2。失败/中间结果不回写。
