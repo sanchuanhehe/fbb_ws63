@@ -142,3 +142,9 @@ are device-free. See tools README for per-zero inputs, outputs and limits.
 保留原地址和字节，以便执行其固定补丁调用；优先级、日志等函数是明确的夹具。
 C、原厂函数和测试 RAM 使用独立测试区，断言容量边界；不是板端链接布局，禁止
 烧录。使用方法、输入输出及局限见上一级 `README.txt` 的 native scheduler 条目。
+
+同一链接脚本的显式 ROM-duration profile 还将原始 `es_dur_params` 和 ES 表放在
+固定软件 ABI 地址，并执行对应原 ROM 段。`KEEP` 防止只通过绝对寻址使用的段被 GC；
+空 profile 不增加这些块。共存入口仅有有界寄存器观察后转发，原厂状态处理器在 vendor
+测试区执行；最下层共存状态适配器仍为缓存夹具。完整命令见 README.txt 的
+`--duration-mode rom`，不用于板卡，不是 Wi-Fi 共存验收。

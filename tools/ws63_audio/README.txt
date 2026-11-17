@@ -6696,3 +6696,24 @@ future-event safety or PCM acceptance. Full API is IMMEDIATE, not AUTO support.
 Run `PYTHONPATH=tools/ws63_audio python3 -m unittest test_native_schedule_contract`
 for independent evidence-detector negatives; use test_host.py for C ownership,
 stale/alias/context/failure handling. See docs/ws63_audio/native-update-install.md.
+
+Add `--duration-mode rom` to the native_schedule_contract.py command above for
+an explicit120-case shared-duration profile (default remains18 fixture cases).
+It additionally executes unchanged ROM0x139A5A..0x139BA4 and list-first0x13471E,
+plus the pinned original coex state getter/setter consumers. Old modeled task
+state is primed through actual ROM before each API test. Record priming and
+update separately: es_dur_params12B stores, RAW coex entry registers, original
+consumer entry, adapter cache state, and three other modeled tasks'72B configs.
+Fixture modes include native period25 boundary, aggregate short-task minimum/
+maximum, independent0x47/0x82 counts,0x48 clamp, pre/post-call errors. These native
+model task values are NOT supported audio periods/profiles or a hardware bound.
+ES insertion/list search, clock/IRQ/barrier, priority lookup, logging and
+coex_adapter_st_get/set cache/hardware/notification edges remain explicit
+fixtures; no actual Wi-Fi coexistence, modem, RF or future installation proof.
+Actual coex consumer uses state/count; observed a2=1 is a raw register value,
+not a claimed third API argument. Complete raw records stay in artifacts.
+fixtures/native-schedule-duration.json contains curated detector inputs with
+original-case/result hashes, no hardware pass claim. Unit negatives require
+all shared stores (including repeated clamps), original consumer coverage,
+separate before/after states and no other-task writes. Default and ROM profile
+outputs must not be mixed or interpreted as formal PCM callback delivery.

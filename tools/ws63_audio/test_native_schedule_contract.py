@@ -66,4 +66,64 @@ class ScheduleContractTest(unittest.TestCase):
         self.assertEqual(IOB_CONFIG_ALIASES['evt_task_fsm.c.obj'],['evt_task_comm_task_start'])
         self.assertNotIn('evt_task_comm.c.obj',IOB_CONFIG_ALIASES)
 
+
+
+class RomDurationEvidenceTest(unittest.TestCase):
+    @staticmethod
+    def rows():
+        from native_schedule_contract import validate_rom_duration
+        fixture=json.loads((Path(__file__).parent/'fixtures/native-schedule-duration.json').read_text())
+        if fixture['schema']!=1:raise ValueError('fixture schema')
+        return [r['data'] for r in fixture['rows']],validate_rom_duration
+
+    def test_actual_instruction_golden_rows(self):
+        rows,validate_rom=self.rows()
+        for row in rows:self.assertTrue(validate_rom(row),(row['kind'],row['scenario']))
+
+    def test_requires_priming_and_separate_api_execution(self):
+        rows,validate_rom=self.rows()
+        for row in rows:
+            for field in ('duration_prime_calls','duration_counter_source','duration_before','duration_state','duration_mode'):
+                bad=copy.deepcopy(row);del bad[field];self.assertFalse(validate_rom(bad),field)
+            for name in ('es_dur_compute','es_dur_compute_init'):
+                bad=copy.deepcopy(row);bad['entries']=[e for e in bad['entries'] if e['name']!=name]
+                if len(bad['entries'])!=len(row['entries']):self.assertFalse(validate_rom(bad),name)
+            bad=copy.deepcopy(row);bad['entries'].append(dict(name='es_dur_compute_unknown',pc='0x139afa'))
+            self.assertFalse(validate_rom(bad))
+
+    def test_every_original_shared_store_not_only_final_state(self):
+        rows,validate_rom=self.rows()
+        for row in rows:
+            for field in ('duration_prime_writes','duration_writes'):
+                for i in range(len(row[field])):
+                    bad=copy.deepcopy(row);del bad[field][i];self.assertFalse(validate_rom(bad),(field,i))
+                    for key in ('offset','width','value'):
+                        bad=copy.deepcopy(row);bad[field][i][key]+=1;self.assertFalse(validate_rom(bad),(field,i,key))
+                    bad=copy.deepcopy(row);bad[field][i]['pc']='0xa60000';self.assertFalse(validate_rom(bad))
+            # A shared-memory write beyond the intended12B remains a failure.
+            bad=copy.deepcopy(row);bad['unexpected_duration_writes']=[dict(address=0xa68000,value=1,width=4)]
+            self.assertFalse(validate_rom(bad))
+            bad=copy.deepcopy(row);bad['unexpected_duration_writes']=False;self.assertFalse(validate_rom(bad))
+
+    def test_actual_coex_consumer_and_cache_state_cannot_be_inferred_from_calls(self):
+        rows,validate_rom=self.rows()
+        for row in rows:
+            for field in ('coex_native_prime_trace','coex_prime_trace','adapter_before','adapter_after'):
+                bad=copy.deepcopy(row);bad[field]=[];self.assertFalse(validate_rom(bad),field)
+            for field in ('coex_native_trace','coex_trace'):
+                if row[field]:
+                    bad=copy.deepcopy(row);bad[field]=[];self.assertFalse(validate_rom(bad),field)
+            for field in ('adapter_before','adapter_after'):
+                bad=copy.deepcopy(row);bad[field][0]^=1;self.assertFalse(validate_rom(bad),field)
+            bad=copy.deepcopy(row);bad['adapter_sets']=1;self.assertFalse(validate_rom(bad))
+            bad=copy.deepcopy(row);bad['extra_after']='01'+bad['extra_after'][2:];self.assertFalse(validate_rom(bad))
+
+    def test_boundary_fixture_remains_native_model_not_audio_capability(self):
+        rows,validate_rom=self.rows();row=next(x for x in rows if x['scenario']==9 and x['kind']==0)
+        self.assertNotEqual(row['duration_before'],row['duration_state'])
+        self.assertEqual(row['adapter_before'],row['adapter_after'])
+        bad=copy.deepcopy(row);bad['scenario']=0;self.assertFalse(validate_rom(bad))
+        for value in (-1,10,True,None):
+            bad=copy.deepcopy(row);bad['scenario']=value;self.assertFalse(validate_rom(bad))
+
 if __name__=='__main__':unittest.main()
