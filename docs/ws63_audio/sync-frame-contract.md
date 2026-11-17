@@ -1189,3 +1189,19 @@ G305/T301在第二START后失败：G本地pcm_endpoint DATA最先可见，后续
 追加轮次/复位，两板当前16241f97 G305/T301 FAULT_ENDPOINT_PARKED。详情与反例路径
 见secure-pcm-entry.txt/layout-hardware-20261117-r1；普通回归FAIL不能写成标准头或
 完整音频通过。原软件1061/1062/1234/四SDK/92QEMU不重复计成本轮新结果，goal ACTIVE。
+
+## 初始源epoch查询软件修复，封装责任边界不变（2026-11-17）
+
+承接d9608853，源起始对齐改以查询后本地TCXO校验producer，不再将查询中的合法更新
+与调用前旧now比较。只有尚未产出PCM的初始查询可以在原100ms查询期限内重取epoch；
+已接受SDU、无线/协议r1及绝对播放轴不移动。新增有界latest-query/first-task-error
+退休记录，旧字段current fault和所有历史FAIL保持独立，未操作板/RF。
+
+最终1061/1062主机模型、1237工具测试、四SDK通过；同一1us getter/共同300帧完整
+HOST生命周期入口旧实现对齐失败、新实现回调消费及STOP排空通过。后端/时钟是夹具，
+不是300帧实板或IRQ执行；无新QEMU/RF。详情secure-pcm-entry.txt/source-origin-*。
+实际平台仍纯PCM→opaque native路径，普通SDK的标准BODY helper/geometry identity
+仍GC。这不是新增封装责任证明，也没有向P-2写头、RX skip2、改变320B含义或激活未核实
+BODY模式。align4、容量/MIC/EM源拒绝、原地址恢复及安全退休/credit保持。下一安全
+边界先验证源修复的320B两角色正常启停，再接续已有单一BODY责任、正常协商和RX身份
+实现；E310接309不改，软件继续可做，不能冒充音频RF或关闭M0～M5。

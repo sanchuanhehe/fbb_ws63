@@ -32,6 +32,12 @@ typedef struct {
  * No wait/retry/reservation or guarantee of a credit; actual submit still
  * decides. Output initialized and preserves partial observations on errors. */
 audio_result audio_ws63_host_collect_retired(uint32_t,audio_source_credit_observation *);
+/* Read-only, preemptable initial source-epoch query on the owning Host task.
+ * Both outputs use local TCXO microseconds. Producer is a local native prepare
+ * observation, not an air timestamp, and may advance after caller entry. Caller
+ * must bracket the query, validate with fresh time and retain its original
+ * alignment timeout. OK reserves neither an SDU nor a future timer/credit;
+ * preemption may make the returned epoch pass before the caller can use it. */
 audio_result audio_ws63_host_source_origin(uint32_t stream_generation,uint64_t *origin_us,uint64_t *producer_us);
 audio_result audio_ws63_host_next_receive(uint32_t stream_generation,uint64_t *due_us);
 #ifdef WS63_AUDIO_PCM_PENDING_START_RX

@@ -58,6 +58,9 @@ audio_result audio_service_session_reports_flush(uint32_t parent)
 }
 static audio_result source_origin_result;
 static unsigned source_origin_invalid;
+static int64_t source_query_advance;
+static uint64_t source_query_tail;
+static unsigned source_query_calls,source_future_producer,source_zero_producer,source_past_origin;
 static unsigned long long reported_trace_origin;
 #if WS63_AUDIO_PCM_RECONFIGURE
 static unsigned reported_windows,reported_periods[PCM_CYCLE_LIMIT],reported_bytes[PCM_CYCLE_LIMIT],reported_generations[PCM_CYCLE_LIMIT];
@@ -78,9 +81,16 @@ audio_result audio_ws63_host_ready(uint32_t parent)
 audio_result audio_ws63_host_source_origin(uint32_t generation,uint64_t *origin,uint64_t *producer)
 {
     assert(generation==core.generation && !osal_in_interrupt() && task_id==15);
-    if(source_origin_result)return source_origin_result;
+    ++source_query_calls;
+    if(source_query_advance<0)clock_us-=(uint64_t)-source_query_advance;
+    else clock_us+=(uint64_t)source_query_advance;
+    if(source_origin_result) {clock_us+=source_query_tail;return source_origin_result;}
     *producer=clock_us;*origin=clock_us+(source_origin_invalid?2u*core.format.interval_us:
-        core.format.interval_us-ws63_pcm_source_lead_us(core.format.interval_us));return AUDIO_OK;
+        core.format.interval_us-ws63_pcm_source_lead_us(core.format.interval_us));
+    if(source_future_producer)++*producer;
+    if(source_zero_producer)*producer=0;
+    if(source_past_origin)*origin=clock_us;
+    clock_us+=source_query_tail;return AUDIO_OK;
 }
 static void align_source(void)
 {
@@ -232,6 +242,8 @@ static void init_for_parent(unsigned node,uint32_t parent)
     memset(&retired_reports,0,sizeof(retired_reports));
 #endif
     cancel_result=timer_quiet=transport_quiet=source_origin_result=deadline_at_result=AUDIO_OK;source_origin_invalid=0;task_id=15;attached_parent=parent;
+    source_query_advance=0;source_query_tail=0;source_query_calls=0;
+    source_future_producer=source_zero_producer=source_past_origin=0;
 #if WS63_AUDIO_PCM_MULTI_CYCLES
     memset(cycles,0,sizeof(cycles));completed_cycles=0;
 #endif
@@ -650,6 +662,83 @@ static void initial_source_alignment(void)
     assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK);
     assert(audio_pcm_endpoint_poll()==0 && !endpoint.submitted && !deadline_active);
 }
+static void reopen_source_alignment(void)
+{
+    assert(!endpoint.submitted && !endpoint.source_attempts);
+    endpoint.source_alignment_pending=endpoint.source_origin_wait=1;
+    endpoint.source_alignment_deadline=clock_us+100000u;
+    endpoint.alignment=(pcm_source_alignment){.generation=endpoint.tx.generation,.period_us=endpoint.format.interval_us};
+}
+static void source_alignment_query_bracket(void)
+{
+    /* Execute the actual endpoint C. Only the query/clock/driver are models. */
+    for(unsigned node=1;node<=2;node++) {
+        init(node);reopen_source_alignment();
+        uint64_t before=clock_us,deadline=endpoint.source_alignment_deadline;
+        source_query_advance=1;align_source();
+        assert(endpoint.alignment.before_us==before && endpoint.alignment.after_us==before+1 &&
+            endpoint.alignment.producer_us==before+1 && !endpoint.alignment.decision &&
+            !endpoint.first_failure.result && endpoint.source_alignment_deadline==deadline);
+        source_query_advance=0;
+        assert(audio_pcm_endpoint_poll()==0 && endpoint.submitted==1 && endpoint.source_samples[0].generated==endpoint.origin);
+        assert(audio_poll(&core)==AUDIO_OK);
+    }
+    for(unsigned invalid=0;invalid<6;invalid++) {
+        init(1);reopen_source_alignment();
+        if(invalid==0)source_future_producer=1;
+        if(invalid==1)source_zero_producer=1;
+        if(invalid==2)source_past_origin=1;
+        if(invalid==3)source_query_advance=-1;
+        if(invalid==4)source_query_tail=100000u;
+        if(invalid==5)source_query_tail=100000u,source_origin_result=AUDIO_E_BUSY;
+        audio_result expected=invalid>=4?AUDIO_E_TIMEOUT:AUDIO_E_DATA;
+        assert(audio_pcm_endpoint_poll()==expected && !endpoint.submitted && !endpoint.source_attempts &&
+            endpoint.source_alignment_pending && endpoint.first_failure.result==expected &&
+            endpoint.first_failure.generation==endpoint.tx.generation && endpoint.first_failure.phase==STREAM &&
+            endpoint.alignment.attempts==1 && endpoint.alignment.decision==expected);
+        pcm_first_failure saved=endpoint.first_failure;
+        cancel_result=AUDIO_E_RESOURCE;
+        assert(audio_pcm_endpoint_poll()==AUDIO_E_RESOURCE &&
+            memcmp(&saved,&endpoint.first_failure,sizeof(saved))==0); /* cleanup never rewrites root */
+    }
+    init(1);reopen_source_alignment();
+    uint64_t deadline=endpoint.source_alignment_deadline,old_origin=endpoint.origin,before=clock_us;
+    /* Valid future result becomes stale DURING a long preemptable query. */
+    source_query_tail=endpoint.format.interval_us;
+    assert(audio_pcm_endpoint_poll()==0 && endpoint.source_alignment_pending && !endpoint.submitted &&
+        endpoint.alignment.query_result==AUDIO_OK && endpoint.alignment.decision==AUDIO_E_BUSY &&
+        endpoint.alignment.missed_origin==1 && endpoint.alignment.busy==1 &&
+        endpoint.origin==old_origin && clock_us==before+source_query_tail && deadline_due==clock_us+1000u &&
+        endpoint.source_alignment_deadline==deadline && !endpoint.first_failure.result);
+    source_query_tail=0;clock_us=deadline_due;align_source();
+    assert(endpoint.alignment.attempts==2 && endpoint.alignment.missed_origin==1 &&
+        endpoint.alignment.first_before_us==before && !endpoint.alignment.decision);
+
+    /* BUSY wake uses RETURN time, and never exceeds the original timeout. */
+    init(1);reopen_source_alignment();deadline=endpoint.source_alignment_deadline;
+    source_origin_result=AUDIO_E_BUSY;source_query_tail=99900u;
+    assert(audio_pcm_endpoint_poll()==0 && endpoint.source_alignment_pending && deadline_due==deadline &&
+        endpoint.alignment.wake_us==deadline && endpoint.alignment.after_us==deadline-100u);
+    unsigned queries=source_query_calls;source_query_tail=0;clock_us=deadline;
+    assert(audio_pcm_endpoint_poll()==AUDIO_E_TIMEOUT && source_query_calls==queries &&
+        !endpoint.alignment.queried && !endpoint.submitted);
+    for(unsigned i=0;i<2;i++) {
+        init(1);reopen_source_alignment();source_origin_result=AUDIO_E_BUSY;
+        deadline_at_result=i?AUDIO_E_BUSY:AUDIO_E_RESOURCE;
+        assert(audio_pcm_endpoint_poll()==deadline_at_result && endpoint.fault==deadline_at_result &&
+            endpoint.alignment.arm_result==deadline_at_result && endpoint.first_failure.result==deadline_at_result);
+    }
+    init(1);reopen_source_alignment();
+    clock_us=UINT64_MAX-1000u;endpoint.source_alignment_deadline=UINT64_MAX;
+    source_origin_result=AUDIO_E_BUSY;source_query_tail=900u;
+    assert(audio_pcm_endpoint_poll()==0 && deadline_due==UINT64_MAX && !endpoint.submitted);
+    clock_us=UINT64_MAX;
+    assert(audio_pcm_endpoint_poll()==AUDIO_E_TIMEOUT && endpoint.alignment.attempts==2);
+    /* Credit failures are captured at a different source line, before query. */
+    init(1);reopen_source_alignment();queries=source_query_calls;collect_error=AUDIO_E_DATA;
+    assert(audio_pcm_endpoint_poll()==AUDIO_E_DATA && source_query_calls==queries &&
+        !endpoint.alignment.attempts && endpoint.first_failure.result==AUDIO_E_DATA && endpoint.credit_errors==1);
+}
 static void report_capacity(void)
 {
 #if !WS63_AUDIO_PCM_MULTI_CYCLES
@@ -786,6 +875,7 @@ int main(void)
     rx_before_local_source(1);rx_before_local_source(2);
     report_capacity();
     initial_source_alignment();
+    source_alignment_query_bracket();
     actual_generation_observation();
     collect_before_generation_gate();actual_source_run_observations();
     init_for_parent(1,7); /* failed attempts before first public Host attachment */

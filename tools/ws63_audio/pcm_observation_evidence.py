@@ -924,3 +924,77 @@ def hci_timer_observation(data):
             'pass':all(checks.values()),'checks':checks,'rows':rows,
             'creation_exercised':any(r['created'] for r in rows),
             'timeout_exercised':any(r['executed'] for r in rows),'full_acceptance':False}
+
+
+def source_alignment_observation(data):
+    """Validate versioned latest-query/first-error metadata, never stream success.
+
+    A row is a bounded snapshot, not a trace of all preceding attempts. Failure
+    decisions are valid observations and remain failures in `decision`; an
+    internally consistent record does not turn a failed PCM run into a pass.
+    """
+    names=('version parent session cycle generation period_us attempts busy missed_origin saturated queried '
+           'first_before_us before_us after_us producer_us origin_us wake_us deadline_us '
+           'query_result decision arm_result').split()
+    errors='version parent session generation phase line result observed_us'.split()
+    scopes={'SOURCE_ALIGNMENT':('latest-query-per-start-local-tcxo',names),
+            'FIRST_FAILURE':('first-owner-task-endpoint-error-source-bound',errors)}
+    groups={};complete=True
+    for tag,(scope,fields) in scopes.items():
+        pattern=(r'^\[(AUDIOPCM(?:_RETIRED)?)\] '+tag+' '+
+                 ' '.join(k+r'=(-?\d+)' for k in fields)+
+                 r' scope='+scope+r' irq=0\r?\n').encode()
+        rows=[]
+        for m in re.finditer(pattern,data,re.M):
+            rows.append({'prefix':m[1].decode(),**dict(zip(fields,map(int,m.groups()[1:])))})
+        markers=re.findall((rb'^\[AUDIOPCM(?:_RETIRED)?\] '+tag.encode()+rb' '),data,re.M)
+        complete &= bool(rows) and len(rows)==len(markers)
+        groups[tag]=rows
+    checks={'complete_versioned_rows':complete,'scalar_bounds':True,
+            'latest_query_decision':True,'first_error_bounds':True,'not_saturated':True,
+            'failed_source_has_first_error':True,
+            'unique_snapshots':all(len(rows)==len({tuple(r[k] for k in
+                (('prefix','parent','session','cycle') if tag=='SOURCE_ALIGNMENT' else ('prefix','parent','session')))
+                for r in rows}) for tag,rows in groups.items())}
+    for r in groups['SOURCE_ALIGNMENT']:
+        results=('query_result','decision','arm_result')
+        bounds=(r['version']==1 and r['parent']>0 and r['session']>0 and
+                all((-2**31<=r[k]<=0) if k in results else
+                    (0<=r[k]<2**64 if k.endswith('_us') and k!='period_us' else 0<=r[k]<2**32)
+                    for k in names) and r['queried'] in (0,1) and r['saturated'] in (0,1) and
+                r['busy']<=r['attempts'] and r['missed_origin']<=r['busy'])
+        checks['scalar_bounds'] &= bounds
+        checks['not_saturated'] &= r['saturated']==0
+        valid=bounds
+        if r['attempts']:
+            valid &= r['generation']>0 and r['period_us']>0 and r['deadline_us']>0
+            if r['decision']==0:
+                valid &= (r['queried']==1 and r['query_result']==r['arm_result']==0 and
+                          0<r['first_before_us']<=r['before_us']<=r['after_us']<r['deadline_us'] and
+                          0<r['producer_us']<=r['after_us']<r['origin_us'] and
+                          r['origin_us']-r['after_us']<=r['period_us']*3//2 and r['wake_us']==0)
+            elif r['decision']==-4:  # AUDIO_E_BUSY; result stays explicit, never an RF verdict
+                valid &= (r['queried']==1 and r['query_result'] in (0,-4) and
+                          0<r['before_us']<=r['after_us']<r['wake_us']<=r['deadline_us'] and r['busy']>0 and
+                          (r['query_result']!=0 or r['before_us']<r['origin_us']<=r['after_us']))
+        else:
+            valid &= not r['queried'] and all(r[k]==0 for k in
+                     ('first_before_us','before_us','after_us','producer_us','origin_us','wake_us','deadline_us',*results))
+        checks['latest_query_decision'] &= bool(valid)
+    for r in groups['FIRST_FAILURE']:
+        checks['first_error_bounds'] &= (r['version']==1 and r['parent']>0 and r['session']>0 and
+            all((0<=r[k]<2**64 if k=='observed_us' else -2**31<=r[k]<=0 if k=='result'
+                 else 0<=r[k]<2**32) for k in errors) and
+            ((r['result']==0 and r['generation']==r['phase']==r['line']==r['observed_us']==0) or
+             (r['result']<0 and r['line']>0 and r['observed_us']>0)))
+    for r in groups['SOURCE_ALIGNMENT']:
+        if r['decision'] not in (0,-4) or (r['wake_us'] and r['arm_result']!=0):
+            checks['failed_source_has_first_error'] &= any(e['result']<0 and all(e[k]==r[k] for k in
+                ('prefix','parent','session')) for e in groups['FIRST_FAILURE'])
+    return {'scope':'latest initial-source query and first endpoint task error only; not full trace, hardware causality, resource retirement, RF or PCM acceptance',
+            'observation_pass':all(checks.values()),'checks':checks,'rows':groups,
+            'earlier_attempts_not_recorded':sum(max(0,r['attempts']-1) for r in groups['SOURCE_ALIGNMENT']),
+            'failed_latest_decisions':sum(r['decision'] not in (0,-4) for r in groups['SOURCE_ALIGNMENT']),
+            'retry_arm_failures':sum(bool(r['wake_us']) and r['arm_result']!=0 for r in groups['SOURCE_ALIGNMENT']),
+            'first_errors':[r for r in groups['FIRST_FAILURE'] if r['result']!=0],
+            'full_acceptance':False}

@@ -66,6 +66,7 @@ static void rearm_preserves_format(void)
 }
 int main(void)
 {
+    source_alignment_query_bracket();
     rx_before_local_source(1);rx_before_local_source(2);
     invalid_configuration();cycle(1);cycle(2);content_and_history();rearm_preserves_format();
     init(1);held=1;

@@ -1227,3 +1227,56 @@ plan在设备操作前有hash，capture-driver为执行后副本、两轮字节�
 字段，没有改原record.scope。模型/四SDK/92QEMU仍是上一软件阶段的结果，本轮未重计。
 M0～M5、头责任/正常BODY/BN2/平台布局选择、周期交付/低时延/逐帧补零、安全恢复/
 SLE/发现/AUTO/高目标/长测均继续ACTIVE。现阶段优先修复第二START初始化时间契约。
+
+2026-11-17 初始source-origin查询时间契约修复（软件阶段，未操作设备）
+承接d9608853保存的16241f97失败，不将1us反例称为该轮硬件唯一根因。实际端点现在
+在source_origin前后采本地TCXO，producer对查询后时刻校验；允许它在查询期间合法
+前进，拒绝未来producer、零producer、时钟回退和无效origin。查询跨过原有效epoch
+时，仅在尚未生成/接受本流PCM的初始对齐阶段返回BUSY，沿既有1000us唤醒路径重取；
+不修改已接受SDU、协议r1、缓存、credit或时隙。BUSY的唤醒按查询后时间计算，截断于
+原START完成后100ms的对齐查询期限；期限不逐次重启。该期限不是整个建链、首帧生成
+或端到端消费的100ms保证；选定epoch后的定时与后续处理仍有独立观测/期限要求。
+
+新增SOURCE_ALIGNMENT v1：每START只保存最新尝试、首次进入时刻、总尝试/BUSY/
+错过origin计数及原期限，不冒充所有尝试的完整轨迹。attempts包含未再调用getter的
+到期检查；queried区分该次是否真正查询。wake_us非0才调用重试唤醒，arm_result仅
+对应这一重试；已选origin的后续定时失败由FIRST_FAILURE及既有deadline记录区分。
+每次正常STOP把行复制进现有cycle；故障当前行随原retired report冻结，按既有真实
+退休门禁输出。无活动流printk、新任务、PCM池、credit或载荷字段。源getter内部
+timing.origin等保留首次成功查询的观测语义，不把它等同于最终接受epoch/实际生成。
+FIRST_FAILURE v1在任务所有者首次设置端点错误时保留result/generation/phase/源行/
+本地时刻；后续取消、父断链和安全清理仍更新原current fault，但不覆盖该记录。源行
+必须绑定准确源码/ELF；ISR/异任务上下文不捕获该时间记录，0表示未捕获而非全域无错。
+正常/故障输出均复用现有退休门禁。pcm_observation_evidence的新只读观察器验证这些
+记录，失败决策或重试arm错误必须保留首错误；observation_pass仅是元数据有效性。
+
+验证：source-origin-models-20261117-r4为1061/1061，pool1440-r3为1062/1062，均
+ASan/UBSan（LSan沿原环境限制禁用）；tools-r3为1237/1237。覆盖查询推进、过期查询、
+原期限边界、BUSY/arm失败、未来/零producer、clock回退、uint64边界、credit错误与
+首错不被清理覆盖；实际STOP/START夹具第二次查询推进1us，20ms/5ms lead模型也覆盖。
+最终四SDK build-source-origin-{secure320-node1,secure320-node2,timed1440-node1,
+plain-restart-node1}-20261117-r3成功，423组件文件/222生产输入与最终主机快照逐项
+一致。未重新执行QEMU，既有native/原厂构造器证据不重计成本阶段新结果；实际BODY
+helper在普通SDK仍GC，wire/PCM/align4/EM重叠保护/退休及UNCONFIRMED契约不变。
+
+source-origin-paired-witness-20261117-r2保留同一个1us getter及共同full_lifecycle(1)
+入口：旧实际端点在对齐处SIGABRT，新实际端点完成300帧正式HOST模型回调/消费及
+正常STOP排空/RELEASE，退休后输出由独立观察器核查。后端和时钟仍是夹具，这300帧
+不能加入实板统计或称为空口证明。原全套“全局注入1us”修复试跑继续走到拒收遥测
+后，触发原测试的无时钟前进断言；原断言未放宽，日志在entry-fixed-r1保留，不称
+该旧全套通过。paired-r1只捕获未flush，独立观察器缺证据失败也保留；r2两端共同
+入口正常flush，无更改原断言。正式Git主机测试本身包含有范围的查询推进用例。
+
+中间结果保留：models-r1是观测字段最终定名前通过的早期版；models-r2/pool1440-r1
+因pending-START同名计数字段误改编译失败，后修回原queries字段，未改其语义。
+SDK-r1虽四构建通过，但包含该未覆盖分支误改，非最终候选；models-r3/pool-r2及SDK
+secure320-r2遭临时文件配额错误，不作代码验收。仅清理确认退出的本任务失败/tmp
+构建，源码、日志、命令、关键ELF/CMake及独立cleanup receipt保留；未动活动进程或
+其他任务文件。最终采用上述r4/pool-r3/SDK-r3，不将中间失败改写为通过。
+
+完整结果source-origin-link-review-20261117-r1、types-r1与source-origin-software-
+20261117-r1；复现使用正式test_host.py新目录名、--sanitize（可加--pool-1440），
+或四SDK目录driver-command.json中原argv换新输出名；读取/构建均不操作硬件。
+本阶段不再烧录/复位；两板仍16241f97 G305/T301 FAULT_ENDPOINT_PARKED，E310仍接309。
+硬件故障根因、该修复的角色交换实板效果、头生成/剥离、正常BODY、周期交付、时延/
+补零、安全恢复/SLE/发现/AUTO/高目标/长测继续未完成；goal ACTIVE。

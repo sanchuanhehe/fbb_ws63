@@ -2264,3 +2264,14 @@ requested/allocated/completed/freed各1、pending0；驱动该处assert失败因
 整轮无FAIL标记，不是这些数值失衡。当前候选硬件回归整体FAIL，局部池/PD/buffer/
 credit对账不替代正常安全退休验收。原始数据layout-hardware-20261117-r1，源初始
 时刻比较HOST反例见source-origin-entry-race-20261117-r1，尚非硬件唯一根因。
+
+2026-11-17 source-origin最终SDK四配置静态核查：相比16241f97，各音频组件SRAM输入
+段+400B（不是整机RAM/堆/栈/EM），输入段合计111667/111667/172736/107406B，writable
+111639/111639/172708/107378B。复用现有endpoint/cycles/retired_reports，仅元数据。
+SDK DWARF alignment88B、first_failure24B，secure320 endpoint2096→2208B、cycle
+1904→2080B、retired_reports2944→3056B；SDK audio_result1B，不能用主机enum大小估算。
+source_alignment_poll入口16B；endpoint_fault_set32B仅首次任务错误抓时刻；重报告
+source_alignment_report112B在退休出口，不是活动流打印。pcm_endpoint_poll_owned
+secure/plain128B不变，timed1440 128→144B；公开poll16B。以上按实际push/addi累计，
+不是整个深调用链/IRQ/异常路径上界。无本阶段新实板水位。source-origin-link-review-
+20261117-r1与types-r1保存精确ELF/map/源码/命令，旧故障及完整M0～M5不变。

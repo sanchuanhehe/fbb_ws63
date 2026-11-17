@@ -827,4 +827,70 @@ class SourceOrigin(unittest.TestCase):
             with self.assertRaises(ValueError):observe(raw,generation)
 
 
+class SourceAlignmentObservationTests(unittest.TestCase):
+    @staticmethod
+    def trace(**changes):
+        values=dict(version=1,parent=7,session=2,cycle=4294967295,generation=19,period_us=10000,
+            attempts=1,busy=0,missed_origin=0,saturated=0,queried=1,
+            first_before_us=1000000,before_us=1000000,after_us=1000001,producer_us=1000001,
+            origin_us=1005001,wake_us=0,deadline_us=1100000,query_result=0,decision=0,arm_result=0)
+        values.update(changes)
+        return ('[AUDIOPCM] SOURCE_ALIGNMENT '+' '.join(f'{k}={v}' for k,v in values.items())+
+                ' scope=latest-query-per-start-local-tcxo irq=0\n').encode()
+
+    clean_error=(b'[AUDIOPCM] FIRST_FAILURE version=1 parent=7 session=2 generation=0 phase=0 line=0 result=0 observed_us=0 '
+                 b'scope=first-owner-task-endpoint-error-source-bound irq=0\n')
+
+    def test_fresh_producer_and_latest_only_scope(self):
+        from pcm_observation_evidence import source_alignment_observation as observe
+        row=self.trace(attempts=4,busy=3)
+        result=observe(row+self.clean_error)
+        self.assertTrue(result['observation_pass'],result)
+        self.assertEqual(result['earlier_attempts_not_recorded'],3)
+        self.assertFalse(result['full_acceptance'])
+        for raw in (b'',row,row+row+self.clean_error,row+self.clean_error+self.clean_error,row+self.clean_error[:-1],
+                    (row+self.clean_error).replace(b'irq=0',b'irq=1'),
+                    self.trace(version=2)+self.clean_error,
+                    self.trace(producer_us=1000002)+self.clean_error,
+                    self.trace(saturated=1)+self.clean_error,
+                    self.trace(origin_us=1000000)+self.clean_error,
+                    self.trace(after_us=1100000)+self.clean_error,
+                    self.trace(attempts=-1)+self.clean_error):
+            self.assertFalse(observe(raw)['observation_pass'],raw)
+
+    def test_busy_and_expired_query_are_not_pcm_success(self):
+        from pcm_observation_evidence import source_alignment_observation as observe
+        for row in (self.trace(query_result=-4,decision=-4,busy=1,producer_us=0,origin_us=0,wake_us=1001001),
+                    self.trace(decision=-4,busy=1,missed_origin=1,origin_us=1000001,wake_us=1001001),
+                    self.trace(decision=-4,busy=1,arm_result=-13,query_result=-4,wake_us=1001001),
+                    self.trace(decision=-8,queried=0,query_result=0,before_us=1100000,after_us=1100000,origin_us=0,producer_us=0)):
+            error=self.clean_error
+            if b'decision=-8' in row or b'arm_result=-13' in row:
+                code=b'-8' if b'decision=-8' in row else b'-13'
+                error=error.replace(b'generation=0 phase=0 line=0 result=0 observed_us=0',
+                    b'generation=19 phase=4 line=2011 result='+code+b' observed_us=1100000')
+                self.assertFalse(observe(row+self.clean_error)['observation_pass'])
+            result=observe(row+error)
+            self.assertTrue(result['observation_pass'],result)
+            self.assertFalse(result['full_acceptance'])
+        for row in (self.trace(decision=-4,busy=0,wake_us=1001001),
+                    self.trace(query_result=-4,decision=-4,busy=1,wake_us=1100001),
+                    self.trace(query_result=-4,decision=-4,busy=1,wake_us=1000001)):
+            self.assertFalse(observe(row+self.clean_error)['observation_pass'])
+
+    def test_first_error_preserves_data_and_does_not_claim_root(self):
+        from pcm_observation_evidence import source_alignment_observation as observe
+        error=self.clean_error.replace(b'generation=0 phase=0 line=0 result=0 observed_us=0',
+                                      b'generation=19 phase=4 line=2011 result=-11 observed_us=1000001')
+        result=observe(self.trace(decision=-11,producer_us=1000002)+error)
+        self.assertTrue(result['observation_pass'],result)
+        self.assertEqual(result['first_errors'][0]['result'],-11)
+        self.assertEqual(result['failed_latest_decisions'],1)
+        self.assertFalse(result['full_acceptance'])
+        for raw in (error.replace(b'line=2011',b'line=0'),
+                    error.replace(b'result=-11',b'result=1'),
+                    error.replace(b'version=1',b'version=2')):
+            self.assertFalse(observe(self.trace()+raw)['observation_pass'])
+
+
 if __name__=='__main__':unittest.main()

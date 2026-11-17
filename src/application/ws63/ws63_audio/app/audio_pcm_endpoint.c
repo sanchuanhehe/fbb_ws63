@@ -121,6 +121,19 @@ typedef struct {
     uint64_t first_us,last_us,stop_observed_us;
     uint32_t generation,generated,first_index,last_index,clock_errors,stop_kind;
 } pcm_source_run;
+/* Latest query only, with a lifetime-of-this-START count. Earlier queries are
+ * explicitly not a complete trace. No PCM, native pointers, ISR work or print. */
+typedef struct {
+    uint64_t first_before_us,before_us,after_us,producer_us,origin_us,wake_us,deadline_us;
+    uint32_t generation,period_us,attempts,busy,missed_origin,saturated;
+    audio_result query_result,decision,arm_result;
+    uint8_t queried;
+} pcm_source_alignment;
+typedef struct {
+    uint64_t observed_us;
+    uint32_t generation,phase,line;
+    audio_result result;
+} pcm_first_failure;
 typedef struct {
     audio_stop_failure core;
     audio_result core_result;
@@ -171,6 +184,8 @@ typedef struct {
     audio_result fault;
     uint64_t origin,last_stack;
     pcm_source_run source_run;
+    pcm_source_alignment alignment;
+    pcm_first_failure first_failure;
     uint64_t source_alignment_deadline,source_producer_us;
     unsigned source_alignment_pending,source_origin_wait;
     uint32_t next,submitted,skipped,rejected,received,bad,duplicates,sent,tx_error,consumed,zero,irq;
@@ -224,6 +239,19 @@ typedef struct {
     uint8_t ramp_valid;
 } pcm_endpoint_state;
 static pcm_endpoint_state endpoint;
+/* Preserve the first observed task failure even if later parent/STOP cleanup
+ * changes the current fault. The line is meaningful only with this ELF/source.
+ * Off-owner/context failures retain their old result but never capture here. */
+static void endpoint_fault_set(audio_result result,unsigned line)
+{
+    if(result && !endpoint.first_failure.result && !osal_in_interrupt() &&
+       endpoint.have_owner && endpoint.owner==osal_get_current_tid()) {
+        pcm_first_failure *f=&endpoint.first_failure;
+        f->observed_us=uapi_tcxo_get_us();f->generation=endpoint.tx.generation;
+        f->phase=endpoint.phase;f->line=line;f->result=result;
+    }
+    endpoint.fault=result;
+}
 /* One serialized Host endpoint owns this scratch buffer. poll's busy/callback
  * guards exclude reentry; audio_submit copies before returning. Never retained
  * by native TX, ISR or report snapshots; no per-frame heap or640B stack frame. */
@@ -356,6 +384,7 @@ static struct {
     uint64_t trace_start;
     uint32_t period_us;uint16_t bytes;
     pcm_source_run source_run;
+    pcm_source_alignment alignment;
     pcm_cycle_core core; /* explicit per-START/STOP delta, unlike old CYCLE */
     audio_stop_status stop_status;
     pcm_stop_failure stop_failure;
@@ -532,7 +561,7 @@ static audio_result source_stop_gate(void)
     source_run_closed(2); /* peer STOP observed; not its remote request time */
     ++endpoint.source_stop_gates;endpoint.phase=WAIT_STOP;
     audio_result r=arm_stop_deadline(NULL);
-    if(r!=AUDIO_OK)endpoint.fault=r;
+    if(r!=AUDIO_OK)endpoint_fault_set(r,__LINE__);
     return endpoint.fault;
 }
 
@@ -546,7 +575,7 @@ static audio_result owner_context(void)
 static int callback_context(void)
 {
     if(owner_context()==AUDIO_OK)return 1;
-    ++endpoint.irq;endpoint.fault=AUDIO_E_CONTEXT;return 0;
+    ++endpoint.irq;endpoint_fault_set(AUDIO_E_CONTEXT,__LINE__);return 0;
 }
 static int validate(const uint8_t *p,uint16_t n,uint32_t *frame)
 {
@@ -613,7 +642,7 @@ static void event_inner(const audio_event *e)
     if(e->type==AUDIO_EVENT_SYNC) {
         if(endpoint.phase!=STREAM || endpoint.trace_end || e->generation!=endpoint.trace_generation ||
            e->state!=AUDIO_STREAMING || endpoint.sync_count==UINT32_MAX) {
-            ++endpoint.bad;endpoint.fault=AUDIO_E_STALE;(void)ws63_native_deadline_cancel();
+            ++endpoint.bad;endpoint_fault_set(AUDIO_E_STALE,__LINE__);(void)ws63_native_deadline_cancel();
             osal_printk("[AUDIOPCM] TRACE_FAULT generation=%u state=%u irq=0\r\n",e->generation,e->state);
             return;
         }
@@ -634,7 +663,7 @@ static void event_inner(const audio_event *e)
     if(e->type!=AUDIO_EVENT_COMPLETE) {
         (void)ws63_native_deadline_cancel();
         (void)ws63_host_stack_checkpoint(7,1);
-        endpoint.fault=e->result?e->result:AUDIO_E_STATE;return;
+        endpoint_fault_set(e->result?e->result:AUDIO_E_STATE,__LINE__);return;
     }
 #ifdef WS63_AUDIO_PCM_COLD_CONTROL
     if(e->operation==AUDIO_START && completed_cycles<PCM_CYCLE_LIMIT)
@@ -645,11 +674,11 @@ static void event_inner(const audio_event *e)
     if(e->operation==AUDIO_START && completed_cycles<PCM_CYCLE_LIMIT)
         cycles[completed_cycles].handler.stack_after_us=uapi_tcxo_get_us();
 #endif
-    if(stack!=AUDIO_OK) { endpoint.fault=stack;return; }
+    if(stack!=AUDIO_OK) { endpoint_fault_set(stack,__LINE__);return; }
     endpoint.pending=0;
     if(e->operation==AUDIO_STOP || e->operation==AUDIO_START || e->operation==AUDIO_RELEASE) {
         audio_result observed=audio_get_stop_status(endpoint.context,&endpoint.stop_status);
-        if(observed!=AUDIO_OK) {endpoint.fault=observed;return;}
+        if(observed!=AUDIO_OK) {endpoint_fault_set(observed,__LINE__);return;}
         if(e->operation==AUDIO_STOP) {
             stop_failure_capture();
 #ifdef WS63_AUDIO_PCM_STOP_SLOW_NODE
@@ -666,7 +695,7 @@ static void event_inner(const audio_event *e)
 #if WS63_AUDIO_PCM_RECONFIGURE
         if(endpoint.node==2 && completed_cycles>0 && completed_cycles<PCM_CYCLE_LIMIT) {
             uint64_t t=uapi_tcxo_get_us();
-            if(t>UINT64_MAX-2000000u) { endpoint.fault=AUDIO_E_RESOURCE;break; }
+            if(t>UINT64_MAX-2000000u) { endpoint_fault_set(AUDIO_E_RESOURCE,__LINE__);break; }
             endpoint.reconfigure_due=t+2000000u;endpoint.phase=FOLLOW_CONFIG;break;
         }
 #endif
@@ -680,32 +709,33 @@ static void event_inner(const audio_event *e)
 #ifdef WS63_AUDIO_PCM_STOP_SLOW_NODE
         memset(&endpoint.stop_trial,0,sizeof(endpoint.stop_trial));
 #endif
-        endpoint.fault=audio_get_streams(endpoint.context,&endpoint.tx,&endpoint.rx);
+        endpoint_fault_set(audio_get_streams(endpoint.context,&endpoint.tx,&endpoint.rx),__LINE__);
 #ifdef WS63_AUDIO_PCM_SOURCE_JOBS
         if(!endpoint.fault)(void)ws63_native_work_source_scope(endpoint.parent_generation,endpoint.tx.generation,WS63_PCM_SOURCE_JOB_US);
 #endif
 #ifdef WS63_AUDIO_PCM_GPIO_TRACE
-        if(!endpoint.fault)endpoint.fault=ws63_pcm_gpio_start(endpoint.node,endpoint.session,endpoint.parent_generation,endpoint.tx.generation);
+        if(!endpoint.fault)endpoint_fault_set(ws63_pcm_gpio_start(endpoint.node,endpoint.session,endpoint.parent_generation,endpoint.tx.generation),__LINE__);
 #endif
 #ifdef WS63_AUDIO_PCM_PENDING_START_RX
-        if(!endpoint.fault)endpoint.fault=ws63_native_deadline_ensure(endpoint.tx.generation);
+        if(!endpoint.fault)endpoint_fault_set(ws63_native_deadline_ensure(endpoint.tx.generation),__LINE__);
 #else
-        if(!endpoint.fault)endpoint.fault=ws63_native_deadline_begin(endpoint.tx.generation);
+        if(!endpoint.fault)endpoint_fault_set(ws63_native_deadline_begin(endpoint.tx.generation),__LINE__);
 #endif
         if(!endpoint.pattern_base_generation)endpoint.pattern_base_generation=endpoint.tx.generation;
         endpoint.trace_generation=endpoint.tx.generation;
         endpoint.origin=uapi_tcxo_get_us();endpoint.next=0;endpoint.phase=STREAM;
         endpoint.trace_start=endpoint.origin;endpoint.trace_end=0;
-        if(endpoint.origin>UINT64_MAX-100000u) { endpoint.fault=AUDIO_E_RESOURCE;break; }
+        if(endpoint.origin>UINT64_MAX-100000u) { endpoint_fault_set(AUDIO_E_RESOURCE,__LINE__);break; }
         endpoint.source_alignment_deadline=endpoint.origin+100000u;
         endpoint.source_alignment_pending=1;endpoint.source_origin_wait=1;
         endpoint.source_producer_us=0;
         endpoint.source_run=(pcm_source_run){.generation=endpoint.tx.generation};
+        endpoint.alignment=(pcm_source_alignment){.generation=endpoint.tx.generation,.period_us=endpoint.format.interval_us};
         endpoint.source_sample_count=0;
         endpoint.credit_polls=endpoint.credit_checks=endpoint.credit_collected=endpoint.credit_restored=endpoint.credit_errors=0;
         memset(endpoint.source_samples,0,sizeof(endpoint.source_samples));
 #if WS63_AUDIO_PCM_MULTI_CYCLES
-        if(completed_cycles>=PCM_CYCLE_LIMIT) { endpoint.fault=AUDIO_E_RESOURCE;break; }
+        if(completed_cycles>=PCM_CYCLE_LIMIT) { endpoint_fault_set(AUDIO_E_RESOURCE,__LINE__);break; }
         cycles[completed_cycles].generation=endpoint.tx.generation;
         cycles[completed_cycles].parent=endpoint.parent_generation;
         cycles[completed_cycles].session=endpoint.session;
@@ -734,12 +764,13 @@ static void event_inner(const audio_event *e)
         retained_capture(1,endpoint.tx.generation);
 #endif
         source_run_closed(5); /* completion fallback if no earlier gate ran */
-        endpoint.fault=ws63_native_deadline_cancel();
+        endpoint_fault_set(ws63_native_deadline_cancel(),__LINE__);
 #if WS63_AUDIO_PCM_MULTI_CYCLES
-        if(completed_cycles>=PCM_CYCLE_LIMIT) { endpoint.fault=AUDIO_E_RESOURCE;break; }
+        if(completed_cycles>=PCM_CYCLE_LIMIT) { endpoint_fault_set(AUDIO_E_RESOURCE,__LINE__);break; }
         audio_get_stats(endpoint.context,&cycle_snapshot);
         cycles[completed_cycles].end=uapi_tcxo_get_us();
         cycles[completed_cycles].source_run=endpoint.source_run;
+        cycles[completed_cycles].alignment=endpoint.alignment;
         cycles[completed_cycles].stop_status=endpoint.stop_status;
         cycles[completed_cycles].stop_failure=endpoint.stop_failure;
 #ifdef WS63_AUDIO_PCM_STOP_SLOW_NODE
@@ -762,7 +793,7 @@ static void event_inner(const audio_event *e)
         cycles[completed_cycles].rx_used=cycle_snapshot.rx_used;
         cycles[completed_cycles].credits=cycle_snapshot.credits;
         if(endpoint.fault || cycle_snapshot.tx_used || cycle_snapshot.rx_used || cycle_snapshot.credits!=2 ||
-           audio_get_state(endpoint.context)!=AUDIO_READY) { endpoint.fault=AUDIO_E_RESOURCE;break; }
+           audio_get_state(endpoint.context)!=AUDIO_READY) { endpoint_fault_set(AUDIO_E_RESOURCE,__LINE__);break; }
         ++completed_cycles;
         if(completed_cycles<PCM_CYCLE_LIMIT) {
 #if WS63_AUDIO_PCM_RECONFIGURE
@@ -778,7 +809,7 @@ static void event_inner(const audio_event *e)
 #endif
         endpoint.phase=endpoint.node==1?RELEASE:WAIT_RELEASE;break;
     case AUDIO_RELEASE:
-        endpoint.fault=ws63_native_deadline_cancel();endpoint.phase=DONE;
+        endpoint_fault_set(ws63_native_deadline_cancel(),__LINE__);endpoint.phase=DONE;
 #if WS63_AUDIO_PCM_RECONFIGURE
         if(!endpoint.fault && endpoint.node==2 && completed_cycles>0 && completed_cycles<PCM_CYCLE_LIMIT) {
             endpoint.phase=FOLLOW_DISCOVER;break; /* backend owns the new public DISCOVER */
@@ -790,7 +821,7 @@ static void event_inner(const audio_event *e)
                 /* RELEASE's own per-operation deadline is not the whole
                  * application's STOP/RELEASE budget. Do not hide late completion
                  * merely because the next endpoint poll sees DONE. */
-                endpoint.fault=AUDIO_E_TIMEOUT;
+                endpoint_fault_set(AUDIO_E_TIMEOUT,__LINE__);
                 (void)audio_backend_fault(endpoint.context,AUDIO_E_TIMEOUT);
             }
         }
@@ -926,13 +957,13 @@ static void received_inner(void *u,audio_stream_handle h,const uint8_t *p,const 
     if(endpoint.node==WS63_AUDIO_PCM_STOP_TEST && endpoint.received==40) {
         audio_result r=ws63_audio_control_request_stop();
         osal_printk("[AUDIOPCM] APP_STOP_REQUEST result=%d received=%u tid=%ld irq=0\r\n",r,endpoint.received,osal_get_current_tid());
-        if(r!=AUDIO_OK)endpoint.fault=r;
+        if(r!=AUDIO_OK)endpoint_fault_set(r,__LINE__);
     }
 #endif
     /* Bounded sideband digests, not private bytes in the standard PCM SDU.
      * First four samples only; offline tools independently regenerate content. */
 #if WS63_AUDIO_PCM_MULTI_CYCLES
-    if(completed_cycles>=PCM_CYCLE_LIMIT) { endpoint.fault=AUDIO_E_STALE;return; }
+    if(completed_cycles>=PCM_CYCLE_LIMIT) { endpoint_fault_set(AUDIO_E_STALE,__LINE__);return; }
     if(cycles[completed_cycles].sample_count<4) {
         unsigned i=cycles[completed_cycles].sample_count++;
         cycles[completed_cycles].samples[i].captured=uapi_tcxo_get_us();
@@ -1223,11 +1254,28 @@ static void report_totals(const pcm_endpoint_state *e,const audio_stats *stats,c
     receive_budget_report(prefix);
 #endif
 }
+static __attribute__((noinline)) void source_alignment_report(const char *prefix,uint32_t parent,
+    uint32_t session,unsigned cycle,const pcm_source_alignment *s)
+{
+    osal_printk("[%s] SOURCE_ALIGNMENT version=1 parent=%u session=%u cycle=%u generation=%u period_us=%u attempts=%u busy=%u missed_origin=%u saturated=%u queried=%u first_before_us=%llu before_us=%llu after_us=%llu producer_us=%llu origin_us=%llu wake_us=%llu deadline_us=%llu query_result=%d decision=%d arm_result=%d scope=latest-query-per-start-local-tcxo irq=0\r\n",
+        prefix,parent,session,cycle,s->generation,s->period_us,s->attempts,s->busy,s->missed_origin,
+        s->saturated,s->queried,(unsigned long long)s->first_before_us,(unsigned long long)s->before_us,
+        (unsigned long long)s->after_us,(unsigned long long)s->producer_us,(unsigned long long)s->origin_us,
+        (unsigned long long)s->wake_us,(unsigned long long)s->deadline_us,s->query_result,s->decision,s->arm_result);
+}
+static void first_failure_report(const char *prefix,const pcm_endpoint_state *e)
+{
+    const pcm_first_failure *f=&e->first_failure;
+    osal_printk("[%s] FIRST_FAILURE version=1 parent=%u session=%u generation=%u phase=%u line=%u result=%d observed_us=%llu scope=first-owner-task-endpoint-error-source-bound irq=0\r\n",
+        prefix,e->parent_generation,e->session,f->generation,f->phase,f->line,f->result,
+        (unsigned long long)f->observed_us);
+}
 #if WS63_AUDIO_PCM_MULTI_CYCLES
 static __attribute__((noinline)) void report_cycle_time(const char *prefix,unsigned index)
 {
     const pcm_source_run *r=&cycles[index].source_run;
     const pcm_cycle_core *c=&cycles[index].core;
+    source_alignment_report(prefix,cycles[index].parent,cycles[index].session,index,&cycles[index].alignment);
 #ifdef WS63_AUDIO_PCM_RETAINED_RESTART
     if(!index) {
         unsigned seen=0;
@@ -1472,6 +1520,8 @@ static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
         ws63_pcm_source_lead_us(e->format.interval_us));
 #endif
     const pcm_source_run *run=&e->source_run;
+    source_alignment_report(prefix,e->parent_generation,e->session,UINT32_MAX,&e->alignment);
+    first_failure_report(prefix,e);
     osal_printk("[%s] SOURCE_RUN version=1 parent=%u generation=%u generated=%u first_index=%u last_index=%u first_us=%llu last_us=%llu stop_observed_us=%llu stop_kind=%u clock_errors=%u scope=last-source-stream-actual-completion irq=0\r\n",prefix,
         e->parent_generation,run->generation,run->generated,run->first_index,run->last_index,
         (unsigned long long)run->first_us,(unsigned long long)run->last_us,
@@ -1662,6 +1712,8 @@ audio_result audio_pcm_endpoint_fault_source_flush(uint32_t retired_parent_gener
         found=1;if(retired_reports.slots[i].source_emitted)continue;
         const pcm_source_run *s=&e->source_run;
         uint64_t emitted=uapi_tcxo_get_us();
+        source_alignment_report("AUDIOPCM",e->parent_generation,e->session,UINT32_MAX,&e->alignment);
+        first_failure_report("AUDIOPCM",e);
         osal_printk("[AUDIOPCM] FAULT_SOURCE_RUN version=1 parent=%u session=%u generation=%u period_us=%u fault=%d generated=%u first_index=%u last_index=%u first_us=%llu last_us=%llu stop_observed_us=%llu stop_kind=%u clock_errors=%u captured_us=%llu emitted_us=%llu slot=%u capacity=%u dropped=%u scope=frozen-local-generation-completion-not-observation-window irq=0\r\n",
             e->parent_generation,e->session,s->generation,e->format.interval_us,e->fault,s->generated,
             s->first_index,s->last_index,(unsigned long long)s->first_us,(unsigned long long)s->last_us,
@@ -1779,6 +1831,51 @@ audio_result audio_pcm_endpoint_request_stop(uint64_t requested_us)
     return AUDIO_OK;
 #endif
 }
+/* A query is preemptable: its producer may legally be newer than entry time.
+ * Revalidate against the returned observation bracket, not the entry snapshot.
+ * Only an uncommitted initial source epoch can be retried here. No accepted
+ * PCM, protocol delivery target or existing playback axis is moved. */
+static __attribute__((noinline)) audio_result source_alignment_poll(uint64_t *now)
+{
+    pcm_source_alignment *s=&endpoint.alignment;
+    if(!s->attempts) {s->first_before_us=*now;s->deadline_us=endpoint.source_alignment_deadline;}
+    if(s->attempts!=UINT32_MAX)++s->attempts;else s->saturated=1;
+    s->before_us=s->after_us=*now;s->producer_us=s->origin_us=s->wake_us=0;
+    s->query_result=s->decision=s->arm_result=AUDIO_OK;s->queried=0;
+    if(!*now) {s->decision=AUDIO_E_DATA;return s->decision;}
+    if(*now>=endpoint.source_alignment_deadline) {s->decision=AUDIO_E_TIMEOUT;return s->decision;}
+    s->queried=1;
+    s->query_result=audio_ws63_host_source_origin(endpoint.tx.generation,&s->origin_us,&s->producer_us);
+    s->after_us=uapi_tcxo_get_us();*now=s->after_us;
+    if(!s->after_us || s->after_us<s->before_us)s->decision=AUDIO_E_DATA;
+    else if(s->after_us>=endpoint.source_alignment_deadline)s->decision=AUDIO_E_TIMEOUT;
+    else if(s->query_result!=AUDIO_OK && s->query_result!=AUDIO_E_BUSY)s->decision=s->query_result;
+    else if(s->query_result==AUDIO_OK) {
+        if(!s->producer_us || s->producer_us>s->after_us || s->origin_us<=s->before_us ||
+           (s->origin_us>s->after_us && s->origin_us-s->after_us>(uint64_t)endpoint.format.interval_us*3u/2u))
+            s->decision=AUDIO_E_DATA;
+        else if(s->origin_us<=s->after_us) {
+            if(s->missed_origin!=UINT32_MAX)++s->missed_origin;else s->saturated=1;
+            s->decision=AUDIO_E_BUSY; /* future at entry, passed before return */
+        }
+    } else s->decision=AUDIO_E_BUSY;
+    if(s->decision==AUDIO_E_BUSY) {
+        if(s->busy!=UINT32_MAX)++s->busy;else s->saturated=1;
+        /* Charge query/preemption time to the original 100ms START budget.
+         * Clamp without overflow; do not restart the timeout on each query. */
+        s->wake_us=endpoint.source_alignment_deadline-s->after_us<=1000u?
+            endpoint.source_alignment_deadline:s->after_us+1000u;
+        s->arm_result=arm_stream_deadline(s->wake_us);
+        return s->arm_result==AUDIO_OK?AUDIO_E_BUSY:s->arm_result;
+    }
+    if(s->decision!=AUDIO_OK)return s->decision;
+    endpoint.origin=s->origin_us;endpoint.source_producer_us=s->producer_us;
+    endpoint.source_alignment_pending=0;
+#if WS63_AUDIO_PCM_MULTI_CYCLES
+    cycles[completed_cycles].origin=endpoint.origin;endpoint.last_poll=endpoint.origin;
+#endif
+    return AUDIO_OK;
+}
 /* Keep the serialized entry/owned worker boundary visible in the ELF for
  * call-edge and stack audits, independently of scratch-buffer optimization. */
 static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
@@ -1787,11 +1884,11 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
     if(endpoint.fault || endpoint.phase==DONE) {
         source_run_closed(endpoint.fault?4u:5u);
-        audio_result cancel=ws63_native_deadline_cancel();if(cancel!=AUDIO_OK)endpoint.fault=cancel;
+        audio_result cancel=ws63_native_deadline_cancel();if(cancel!=AUDIO_OK)endpoint_fault_set(cancel,__LINE__);
         report();return endpoint.fault?endpoint.fault:(endpoint.report_captured?1:0);
     }
     if(endpoint.stop_requested && uapi_tcxo_get_us()>=endpoint.stop_due) {
-        endpoint.fault=AUDIO_E_TIMEOUT;
+        endpoint_fault_set(AUDIO_E_TIMEOUT,__LINE__);
         (void)ws63_native_deadline_cancel();
         (void)audio_backend_fault(endpoint.context,AUDIO_E_TIMEOUT);
         return endpoint.fault; /* retain core/native objects until real retirement */
@@ -1799,14 +1896,14 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
     /* A peer STOP also enters WAIT_STOP, without our local pending request.
      * Every owner turn must retain the next sink wake until its tail is done. */
     if(endpoint.phase==WAIT_STOP) {
-        audio_result r=arm_stop_deadline(NULL);if(r!=AUDIO_OK)endpoint.fault=r;
+        audio_result r=arm_stop_deadline(NULL);if(r!=AUDIO_OK)endpoint_fault_set(r,__LINE__);
         return endpoint.fault;
     }
     if(endpoint.pending) {
 #ifdef WS63_AUDIO_PCM_PENDING_START_RX
         if(endpoint.phase==START) {
             audio_result r=arm_pending_start_receive();
-            if(r!=AUDIO_OK){endpoint.fault=r;return r;}
+            if(r!=AUDIO_OK){endpoint_fault_set(r,__LINE__);return r;}
         }
 #endif
         return 0;
@@ -1816,10 +1913,10 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
     case DISCOVER:op=AUDIO_DISCOVER;break;
     #if WS63_AUDIO_PCM_RECONFIGURE
     case FOLLOW_CONFIG: {
-        if(uapi_tcxo_get_us()>=endpoint.reconfigure_due) { endpoint.fault=AUDIO_E_TIMEOUT;return endpoint.fault; }
+        if(uapi_tcxo_get_us()>=endpoint.reconfigure_due) { endpoint_fault_set(AUDIO_E_TIMEOUT,__LINE__);return endpoint.fault; }
         audio_pcm_format selected;audio_result r=audio_ws63_host_peer_format(&selected);
         if(r==AUDIO_E_BUSY)return 0;
-        if(r!=AUDIO_OK) { endpoint.fault=r;return r; }
+        if(r!=AUDIO_OK) { endpoint_fault_set(r,__LINE__);return r; }
         /* Commit the copied format only after the actual peer AP pair passed
          * platform admission. Pool capacity alone never opens another mode. */
         endpoint.format=selected;endpoint.phase=CONFIGURE;
@@ -1832,7 +1929,7 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
 #if WS63_AUDIO_PCM_RECONFIGURE
         if(endpoint.node==2 && completed_cycles==PCM_CYCLE_LIMIT-1u) {
             audio_result r=audio_ws63_host_follow(0);
-            if(r!=AUDIO_OK) { endpoint.fault=r;return r; }
+            if(r!=AUDIO_OK) { endpoint_fault_set(r,__LINE__);return r; }
         }
 #endif
         op=AUDIO_START;break;
@@ -1853,33 +1950,21 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
         endpoint.credit_checks+=credit.checked;endpoint.credit_collected+=credit.native_collected;
         if(credit.checked && credit.after>credit.before)endpoint.credit_restored+=credit.after-credit.before;
         if(collected!=AUDIO_OK && collected!=AUDIO_E_BUSY) {
-            ++endpoint.credit_errors;endpoint.fault=collected;return collected;
+            ++endpoint.credit_errors;endpoint_fault_set(collected,__LINE__);return collected;
         }
         if(endpoint.fault)return endpoint.fault;
         if(audio_get_state(endpoint.context)==AUDIO_STOPPING)return source_stop_gate();
         if(endpoint.phase!=STREAM)return 0; /* callbacks may advance lifecycle */
         uint64_t now=uapi_tcxo_get_us();
         if(endpoint.source_alignment_pending) {
-            if(now>=endpoint.source_alignment_deadline) { endpoint.fault=AUDIO_E_TIMEOUT;return endpoint.fault; }
-            uint64_t origin=0,producer=0;
-            audio_result r=audio_ws63_host_source_origin(endpoint.tx.generation,&origin,&producer);
-            if(r==AUDIO_E_BUSY) {
-                r=arm_stream_deadline(now+1000u);
-                if(r!=AUDIO_OK)endpoint.fault=r;
-                return endpoint.fault;
-            }
-            if(r!=AUDIO_OK) { endpoint.fault=r;return r; }
-            if(origin<=now || origin-now>endpoint.format.interval_us*3u/2u || producer>now) { endpoint.fault=AUDIO_E_DATA;return endpoint.fault; }
-            endpoint.origin=origin;endpoint.source_producer_us=producer;
-            endpoint.source_alignment_pending=0;
-#if WS63_AUDIO_PCM_MULTI_CYCLES
-            cycles[completed_cycles].origin=origin;endpoint.last_poll=origin;
-#endif
+            audio_result r=source_alignment_poll(&now);
+            if(r==AUDIO_E_BUSY && endpoint.alignment.arm_result==AUDIO_OK)return 0;
+            if(r!=AUDIO_OK) { endpoint_fault_set(r,__LINE__);return r; }
         }
         if(endpoint.source_origin_wait) {
             if(now<endpoint.origin) {
                 audio_result r=arm_stream_deadline(endpoint.origin);
-                if(r!=AUDIO_OK)endpoint.fault=r;
+                if(r!=AUDIO_OK)endpoint_fault_set(r,__LINE__);
                 return endpoint.fault;
             }
             endpoint.source_origin_wait=0;
@@ -1887,21 +1972,21 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
         if(now>=endpoint.last_stack && now-endpoint.last_stack>=1000000u) {
             endpoint.last_stack=now;
             audio_result stack=ws63_host_stack_checkpoint(6,1);
-            if(stack!=AUDIO_OK) { endpoint.fault=stack;return stack; }
+            if(stack!=AUDIO_OK) { endpoint_fault_set(stack,__LINE__);return stack; }
         }
-        if(now<endpoint.origin) { endpoint.fault=AUDIO_E_STALE;(void)ws63_native_deadline_cancel();return endpoint.fault; }
+        if(now<endpoint.origin) { endpoint_fault_set(AUDIO_E_STALE,__LINE__);(void)ws63_native_deadline_cancel();return endpoint.fault; }
         uint64_t elapsed=now-endpoint.origin;
         if(elapsed>=SOURCE_DURATION_US && endpoint.node==1) { op=AUDIO_STOP;break; }
         /* Bound peer STOP failure independently of the configured run duration. */
-        if(elapsed>=SOURCE_DURATION_US+UINT64_C(7000000)) { endpoint.fault=AUDIO_E_TIMEOUT;(void)ws63_native_deadline_cancel();return endpoint.fault; }
+        if(elapsed>=SOURCE_DURATION_US+UINT64_C(7000000)) { endpoint_fault_set(AUDIO_E_TIMEOUT,__LINE__);(void)ws63_native_deadline_cancel();return endpoint.fault; }
         uint64_t previous=endpoint.source_polls?endpoint.last_poll:endpoint.origin;
-        if(now<previous) { endpoint.fault=AUDIO_E_STALE;(void)ws63_native_deadline_cancel();return endpoint.fault; }
+        if(now<previous) { endpoint_fault_set(AUDIO_E_STALE,__LINE__);(void)ws63_native_deadline_cancel();return endpoint.fault; }
         uint64_t gap=now-previous;endpoint.last_poll=now;++endpoint.source_polls;
         if(gap>endpoint.poll_gap_max)endpoint.poll_gap_max=gap;
         uint32_t index=(uint32_t)(elapsed/endpoint.format.interval_us);
         if(index<endpoint.next) {
             audio_result arm=arm_stream_deadline(endpoint.origin+(uint64_t)endpoint.next*endpoint.format.interval_us);
-            if(arm!=AUDIO_OK)endpoint.fault=arm;
+            if(arm!=AUDIO_OK)endpoint_fault_set(arm,__LINE__);
             return endpoint.fault;
         }
         uint32_t missed=index-endpoint.next;
@@ -1979,8 +2064,8 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
             case AUDIO_E_QUEUE_FULL:++endpoint.reject_full;break;
             case AUDIO_E_STATE:++endpoint.reject_state;break;
             case AUDIO_E_BUSY:++endpoint.reject_busy;break;
-            case AUDIO_E_TIMEOUT:++endpoint.reject_expired;endpoint.fault=r;break;
-            default:endpoint.fault=r;break;
+            case AUDIO_E_TIMEOUT:++endpoint.reject_expired;endpoint_fault_set(r,__LINE__);break;
+            default:endpoint_fault_set(r,__LINE__);break;
             }
             ++endpoint.rejected;
             source_reject_record(index,generate_done,submit_before,r);
@@ -1988,7 +2073,7 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
         audio_result arm=!endpoint.fault?
             arm_stream_deadline(endpoint.origin+(uint64_t)endpoint.next*endpoint.format.interval_us):
             ws63_native_deadline_cancel();
-        if(arm!=AUDIO_OK)endpoint.fault=arm;
+        if(arm!=AUDIO_OK)endpoint_fault_set(arm,__LINE__);
         return endpoint.fault;
     }
     default:return 0; /* peer-owned asynchronous STOP/RELEASE */
@@ -1996,12 +2081,12 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
     if(op==AUDIO_STOP || op==AUDIO_RELEASE) {
         if(op==AUDIO_STOP)source_run_closed(1); /* local decision, before request */
         audio_result cancel=ws63_native_deadline_cancel();
-        if(cancel!=AUDIO_OK) { endpoint.fault=cancel;return cancel; }
+        if(cancel!=AUDIO_OK) { endpoint_fault_set(cancel,__LINE__);return cancel; }
     }
     if(endpoint.last_request!=(unsigned)op+1u) {
         endpoint.last_request=(unsigned)op+1u;
         audio_result stack=ws63_host_stack_checkpoint((unsigned)op,0);
-        if(stack!=AUDIO_OK) { endpoint.fault=stack;return stack; }
+        if(stack!=AUDIO_OK) { endpoint_fault_set(stack,__LINE__);return stack; }
     }
     audio_result r=
 #if WS63_AUDIO_PCM_STOP_CANCEL
@@ -2011,7 +2096,7 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
     if(r==AUDIO_OK) {
         endpoint.pending=1;if(op==AUDIO_STOP) {
             endpoint.phase=WAIT_STOP;
-            audio_result armed=arm_stop_deadline(NULL);if(armed!=AUDIO_OK)endpoint.fault=armed;
+            audio_result armed=arm_stop_deadline(NULL);if(armed!=AUDIO_OK)endpoint_fault_set(armed,__LINE__);
         }
 #if WS63_AUDIO_PCM_MULTI_CYCLES
         if(op==AUDIO_START && completed_cycles<PCM_CYCLE_LIMIT) {
@@ -2024,7 +2109,7 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
         }
 #endif
     }
-    else if(r!=AUDIO_E_BUSY)endpoint.fault=r;
+    else if(r!=AUDIO_E_BUSY)endpoint_fault_set(r,__LINE__);
     return 0;
 }
 
@@ -2132,7 +2217,7 @@ static __attribute__((noinline)) audio_result endpoint_due_pass(pcm_due_stats *s
     uint64_t end=uapi_tcxo_get_us();
     if(!end || end<now){if(r==AUDIO_OK)r=AUDIO_E_DATA;}
     else if(end-now>stats->maximum_us)stats->maximum_us=end-now;
-    if(r!=AUDIO_OK){++stats->errors;endpoint.fault=r;}
+    if(r!=AUDIO_OK){++stats->errors;endpoint_fault_set(r,__LINE__);}
     endpoint.busy=0;return r;
 }
 audio_result audio_pcm_endpoint_service_due(void)
@@ -2161,7 +2246,7 @@ audio_result audio_pcm_endpoint_service_after_source(void)
     ++endpoint.after_calls;
     uint32_t ran=endpoint.after_due.runs;
     r=endpoint_due_pass(&endpoint.after_due);
-    if(r!=AUDIO_OK && !endpoint.fault){++endpoint.after_due.errors;endpoint.fault=r;}
+    if(r!=AUDIO_OK && !endpoint.fault){++endpoint.after_due.errors;endpoint_fault_set(r,__LINE__);}
     if(r==AUDIO_OK) {
         endpoint.busy=1;
 #ifdef WS63_AUDIO_PCM_PENDING_START_RX
@@ -2192,12 +2277,12 @@ audio_result audio_pcm_endpoint_service_after_source(void)
                 if(r==AUDIO_OK)++endpoint.after_rearms;
             }
         }
-        if(r!=AUDIO_OK){++endpoint.after_due.errors;endpoint.fault=r;}
+        if(r!=AUDIO_OK){++endpoint.after_due.errors;endpoint_fault_set(r,__LINE__);}
         endpoint.busy=0;
     }
     uint64_t end=uapi_tcxo_get_us();
     if(!end || end<start) {
-        if(r==AUDIO_OK){++endpoint.after_due.errors;endpoint.fault=AUDIO_E_DATA;r=AUDIO_E_DATA;}
+        if(r==AUDIO_OK){++endpoint.after_due.errors;endpoint_fault_set(AUDIO_E_DATA,__LINE__);r=AUDIO_E_DATA;}
     } else if(end-start>endpoint.after_maximum_us)endpoint.after_maximum_us=end-start;
     return r;
 }

@@ -36,8 +36,13 @@ static void one_cycle(unsigned node,unsigned c)
         assert(endpoint.trace_start==clock_us && endpoint.trace_start>previous_trace_start &&
             endpoint.trace_start>previous_trace_end && !endpoint.trace_end);
         uint64_t new_trace_start=endpoint.trace_start;
+        source_query_advance=1; /* producer IRQ may advance inside query on restart */
         align_source();
+        source_query_advance=0;
         assert(endpoint.trace_start==new_trace_start && endpoint.trace_start<endpoint.origin);
+        assert(cycles[0].alignment.attempts==1 && cycles[0].alignment.generation==1 &&
+            endpoint.alignment.attempts==1 && endpoint.alignment.generation==2 &&
+            endpoint.alignment.producer_us>endpoint.alignment.before_us && !endpoint.first_failure.result);
     }
 }
 static void pending_start_ingress(unsigned node)

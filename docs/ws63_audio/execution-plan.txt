@@ -5108,3 +5108,11 @@ M0～M5/实际BODY责任/周期交付/恢复/SLE/安全/AUTO/高目标/长测均
 及首错误证据，检查credit/其它DATA出口；不移动r1、缓存、credit/时隙。实际src/body
 模式仍opaque，头责任/正常BODY/BN2/平台layout选择等随后接续，不因参考分析替代本
 失败整改。证据secure-pcm-entry.txt/layout-hardware-20261117-r1，goal仍ACTIVE。
+
+2026-11-17 source-origin软件缺陷修复已通过最终1061/1062主机、1237工具、四SDK；
+新增查询括号及独立首错，原100ms查询期限不重启，不移动已有SDU/r1/播放轴。旧硬件
+FAIL原样保留，未操作设备。原型反例支持此软件修复，硬件唯一原因仍待首错证据。
+下一安全边界冻结修复候选320B/10ms两角色retained对照；先确认故障板恢复/真实资源
+边界，不把上轮balanced component snapshots当正常退休。保持当前缓存/时隙/credit。
+源修复实板未验证，正常BODY责任/线上SDU身份/周期交付/平台layout与AUTO等继续接续
+现有计划；不因软件通过关闭goal。证据secure-pcm-entry.txt/source-origin-software-r1。

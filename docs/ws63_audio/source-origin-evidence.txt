@@ -1,0 +1,41 @@
+初始源查询时间契约：软件证据索引（2026-11-17）
+
+源码基点d9608853；本次精确423组件/222生产输入哈希见source-origin-link-review-20261117-r1/result.json。
+最终源码提交与候选身份绑定见artifacts/ws63-audio/source-origin-software-20261117-r1/release-binding.json；
+该文件在本地commit成功后生成，避免将未提交改动冒充某个旧commit。
+
+冻结证据索引：artifacts/ws63-audio/source-origin-software-20261117-r1/index.json（12915项）。
+SHA-256 01171bde145f7c904d272112079916ac8d9dc409c8a5d29140a6a2c13243a08d
+索引列出的doc是冻结时副本；本身份索引是冻结之后新增的说明，不在该索引中。
+只验证所列文件完整性，不证明证据覆盖完整或硬件验收。
+
+实际验证：1061/1062主机ASan/UBSan，1237工具测试，四SDK构建；无新QEMU/实板/RF执行。
+相同1us getter/共同300帧完整HOST生命周期入口，旧对齐失败，新回调/消费/STOP排空/RELEASE通过。
+后端和时钟是模型，不把这300帧加入实板统计。原全套全局时钟注入的后续遥测断言失败与
+缺flush的观察器失败、pending字段误改和配额失败均保留。详secure-pcm-entry.txt。
+
+最终候选（均build-source-origin-*-20261117-r3，下面SHA-256仅标识文件）：
+secure320-node1
+  ELF  b011f55c248f555ddcf283c38c620d87483f0e6a3d618ad8916761292949b42e
+  sign 36ca8be9f67aae0f509c49ebb438c0398672e40a9fc730909c6cc7565183a2e8
+secure320-node2
+  ELF  85817bcd3bc74091ceb47c2522744931e95e0a2ef626d3222805ec1c99f52ac4
+  sign c4fded7cccb56a0515fed09e3a8173fb98d1be41a2dc3b8ed7663c41994ddc73
+timed1440-node1
+  ELF  304302984213cfc1cbf47bb81c79310f8a28575e175454f76be167e5cf9e98c4
+  sign 849a111930ab972f56b7fa05ea7ee9ae2728bc5d28d6557cc21946f2c8281bd4
+plain-restart-node1
+  ELF  a6ef71f4bc8f680574c2a570645f6f0201f3daa405a986480a7288ea3d3230c8
+  sign fea60644de3de0d2e7d38f028140937502c7928016856ed4ffaa068a12e57eec
+
+复现（使用新目录名，保留旧输出；只读/主机/构建均不修改设备）：
+  python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/source-origin-software-20261117-r1/index.json
+  python3 tools/ws63_audio/test_host.py NEW --sanitize --temporary-build
+  python3 tools/ws63_audio/test_host.py NEW1440 --sanitize --pool-1440 --temporary-build
+  PYTHONPATH=tools/ws63_audio python3 -m unittest discover -s tools/ws63_audio -p "test_*.py"
+  SDK复现取各候选driver-command.json的argv，换新输出名；原始配置/manifest/ELF/map/linked.asm均保留。
+
+两板仍16241f97 G305/T301 FAULT_ENDPOINT_PARKED；E310 RX2仍接23121309。
+上次硬件回归整体FAIL，软件查询缺陷已复现修正但不是该故障唯一根因证明；本候选未烧录。
+头生成/剥离及普通SDK正式BODY路径仍未闭合；未放宽320B/10ms、时隙、r1、缓存或credit。
+原高格式低时延/AUTO、安全恢复、SLE、发现、长测及M0～M5继续未完成，goal ACTIVE。

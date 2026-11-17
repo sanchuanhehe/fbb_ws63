@@ -6658,3 +6658,20 @@ input binding; uncompiled source differences must be listed, not ignored.
 Final software evidence layout-software-20261117-r1; docs/scope in
 sync-frame-contract.md. Current board profiles still opaque, platform planner
 layout selection and normal BODY negotiation/install remain unimplemented.
+
+Initial source-query observation (version1)
+  pcm_observation_evidence.source_alignment_observation(bytes) reads the bounded
+  SOURCE_ALIGNMENT and FIRST_FAILURE retired rows. Python3 standard library;
+  same unittest entry as other PCM observers. SOURCE_ALIGNMENT keeps the latest
+  attempt per START, the first entry time, counts and original timeout; it is
+  not a full attempt trace. wake_us=0 means no retry timer was armed by this
+  query; arm_result covers retry wakes only. Origin-timer failures retain their
+  separate first-error line and existing deadline evidence. An internally
+  consistent failure row remains a
+  failed decision. observation_pass is metadata validity only, never PCM/RF or
+  resource acceptance. FIRST_FAILURE line requires the exact source/ELF identity.
+  Example (read-only; no flash, reset, pause or device modification):
+    PYTHONPATH=tools/ws63_audio python3 -c 'from pathlib import Path; from pcm_observation_evidence import source_alignment_observation; print(source_alignment_observation(Path("UART").read_bytes()))'
+    PYTHONPATH=tools/ws63_audio python3 -m unittest test_pcm_observation_evidence.SourceAlignmentObservationTests
+  Keep source-origin-entry-race-20261117-r1 as the original failing same-witness
+  comparison. The backend/clock in host endpoint tests are models, not IRQ/RF.
