@@ -2303,3 +2303,10 @@ RAM/任务/队列/credit增量，未新构建SDK或测板端水位。新ELF固�
 及额外三个模型条目仅属于测试RAM，不可计作真实产品新增资源。原ROM重算frame32B、
 遍历helper16B；原厂coex消费/适配器/日志/上下文总链仍未证明硬件栈峰值或IRQ/WCET。
 QEMU180次ROM及360次原厂consumer不是板端实时或栈界证明；既有8192/7168工程门槛不变。
+
+2026-11-17 source3ee4b9e3 四SDK已构建，424源一致；相对842084e4音频输入SRAM/RW/
+非SRAM汇总及所选live frame均相同（详geometry-reference-review-r2）。private geometry
+仍GC、编译自身320B，新geometry_references32B；实际ROM list_locate自身16B，predicate
+无入口压栈。这不是全调用链/IRQ/context/实际list长度WCET的完整预算。无新增生产池/
+任务/credit/static，无新板端水位；fixture ES backing132B不是产品分配。严格镜像仍
+不等（header指针），不能据bin相同或旧水位声称新源路径执行/峰值通过。门槛不变。

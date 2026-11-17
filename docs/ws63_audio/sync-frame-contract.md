@@ -1229,3 +1229,13 @@ STOP/RELEASE空闲。无RF/E310改接或BODY激活，仍未闭合硅片头生成
 数据面，未改PCM起点、P-2、RX解析、载荷/长度、缓存、r1或credit。不能把新geometry
 CPU调用或QEMU解析标准SDU身份当作普通板端已经线上使用标准头。头生成/剥离责任、
 正式BODY模式及接入radio planner仍待关闭；继续软件判别，不依赖309 RF证据替代音频。
+
+## 2026-11-17：调度节点共享引用（source3ee4b9e3）
+
+原厂`es_create_elt_and_cpy_without_hdr`中的hdr是32B原生链表节点的首word；它复制+4
+开始28B并清目标+0。这里的node+4是env指针、+8是共享调度配置指针，不是GLE TX缓冲
+节点+4的EM地址，更不是SLE两字节分段头。禁止用该函数名推断PCM/IOB空口封装责任。
+新private几何入口检查实际活动与三条共享副本链，防止未来预算变更连带旧配置视图。
+22原厂clone/ROM查询组合及旧原语负对照说明此约束，仍不证明真实事件或线上SDU。
+当前板端opaque、align4/EM重叠保护、标准头生成者和RX拆头责任保持各自原边界；没有
+P-2写头/skip2或更改载荷。本项不关闭完整SDU→线上PDU→重组/周期交付/实际消费目标。

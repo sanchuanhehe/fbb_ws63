@@ -5148,3 +5148,13 @@ r1、credit、时隙，不改旧FAIL。详native-update-install.md末节与geome
 old-EEQ/new-START正常生效事务，不能把立即API当作未来安装；不因本项无限推迟正式
 封装/身份主线。222生产输入未变，HOST/SDK只复核复用，无新构建或硬件操作。仍34568
 两板空闲、E310接309；标准BODY/AUTO/校准时延/安全恢复/SLE/高格式及M5保持未完成。
+
+2026-11-17 source3ee4b9e3：原厂32B节点副本共享+8配置指针，插入当前副本后才推进/
+消费主节点pending；消费点不是旧副本退休。实际private geometry原语增加env7与原生
++44/+56/+68引用检查，guard后复核；调用前BUSY零几何写入，调用后新引用STATE/retained1。
+原f4在故意缺条件guard下改动旧副本视图的负对照FAIL保留，不归因为旧normal PCM故障。
+1061/1062 HOST、1253工具、四SDK、22新引用及18/120回归通过；实际ROM查找168/比较90。
+全部424源一致，无新增生产RAM/任务/池/credit。private路径仍GC；普通flash/package
+相同，严格PT_LOAD仍FALSE（头部指针差异），无硬件操作或新水位。下一full正常安装
+必须同时关住accepted target、旧EEQ与共享副本/父map/security/coex/预留，不能直接在
+pending消费/START塞立即API。标准BODY/SDU身份与原高目标/M0～M5仍ACTIVE。

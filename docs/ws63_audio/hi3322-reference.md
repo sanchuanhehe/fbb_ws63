@@ -1373,3 +1373,9 @@ contract.md/layout-link-review-20261117-r1；正常协商/平台planner布局接
 不能只观察本连接三个字段。120例隔离组合及18默认回归、1246工具通过；不套用3322
 位号/时间单位，period25等原始分支值不变成音频能力。真实adapter/事件屏障仍未执行，
 生产222输入未变，没有新SDK/板端/RF验收，正常AUTO/标准封装/M0～M5未关闭。
+
+2026-11-17 source3ee4b9e3落地“安装前真实引用复核”：以WS63本机原始32B clone和
+ROM查询证明调度副本共享配置，而非套用参考芯片偏移或假定snapshot独立。实际C几何
+原语增加env7及三副本链检查；22例通过，旧不完整guard负对照FAIL保留。native字段
+检查不替代共同target、map/安全/coex/Controller预留；normal full geometry/AUTO仍未
+接通。HOST1061/1062、1253工具、四SDK与18/120回归均按各自范围记录，无硬件/RF结果。

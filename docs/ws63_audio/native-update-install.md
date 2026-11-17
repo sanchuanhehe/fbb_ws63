@@ -1969,3 +1969,90 @@ python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/geometry-
 SHA-256 `7a880f93adb458ea9909a1c90fc39e01c64a0dce84ef7dfcf54fc35d1ef6186c`。执行源码提交`f4d6b202f7ca7614967f7f0ee3470ea139897819`；
 隔离ROM组合contract.elf SHA-256 `632674bdc38315365fea096857ee83195dedc6d92813d48d02dbb51303536d4e`。
 该ELF禁止烧录；本轮没有新板端固件，沿用842084e4候选的精确绑定及其未烧录范围。
+
+## 2026-11-17：共享副本引用门禁（源码3ee4b9e3）
+
+正常full geometry接入前又核到一处真实责任边界：原厂
+`es_create_elt_and_cpy_without_hdr()`只申请32B，将源节点+4的28B复制到目标+4，目标+0
+清零。目标+8仍是同一个72B配置指针；不是每事件独立的几何快照。
+`es_task_insert()`先复制/插入当前事件，然后才调用`es_calc_next_sn_and_timestamp()`
+推进主节点并消费pending。因此，pending消费/清零既不是旧副本退休，也不能单独作为
+full参数写入屏障。不能仅在消费点调用立即API后，假定刚插入的旧副本与其配置无关。
+
+固定库的task删除路径按task-ID处理`g_es_env+44/+56/+68`三条副本链，ROM cancel入口
+使用+68。新的`audit_iob_abi.py --schedule-future-only`同时保存原始copy/insert/delete/
+cancel指令、确切顺序及检查；不为+44/+56发明未核实的协议状态名。该证据也不穷尽
+Controller、EM、TX/RX、公有池、应用或其他上下文的全部引用。
+
+实际C修改在`platform/ws63_native_scheduler.c::geometry_references()`及原有private
+`ws63_native_schedule_geometry()`：
+
+- 在同一IRQ排斥内，检查实际env byte7和三条副本链的task-ID引用。
+- 初次检查及guard返回后再查；调用前有引用返回BUSY，不进入原厂full API、不写几何，
+  不接管新资源，不清除旧引用或pending，不重启原deadline。
+- 原厂调用后若出现新引用则STATE，retained仍为1；不伪回滚、释放或重试。
+- 同ID不同环境/配置的旧条目保守拒绝；不同task-ID的条目不冒充本owner引用。
+- 保留原始身份/配置/时间/输入不变与新鲜读回复核；没有新池、任务、全局生产状态，
+  没有给normal full geometry/BODY/AUTO新增成功能力。真实协商时刻、native event fence、
+  map/security/nonce、共享coex及整条资源生命周期仍须由完整owner事务证明。
+
+同条件负对照`geometry-reference-baseline-20261117-r2`：使用f4d6b202原语、同一请求和
+旧配置、同一原厂clone及实际ROM查找。故意不完整的guard未排除+44副本，旧原语返回
+OK/retained1，共享副本看到的配置发生变化；fixture保留FAIL，不能改为通过。此前
+private契约已经要求调用方排除引用，本反例证明的是原语本身缺少此检查时，错误接入
+会造成什么，不证明旧normal phase-only固件已发生该故障，更不解释历史PCM缺口。
+新候选对应同一场景BUSY/retained0，原厂几何写入未发生、副本配置保持原字节。
+
+最终验证分账：
+
+| 范围 | 实际结果 |
+|---|---|
+| HOST ASan+UBSan | `geometry-reference-models-20261117-r1`1061/1061、`geometry-reference-1440-models-20261117-r1`1062/1062 |
+| 工具 | 1253项，包括指令/引用证据缺失、错误指针、错误结果与重复/缺失字段反例 |
+| SDK | 四个`build-reference-gate-{secure320-node1,secure320-node2,timed1440-node1,plain-restart-node1}-20261117-r1`通过，全部424组件源相同 |
+| 新引用矩阵 | `geometry-reference-qemu-20261117-r4`22/22；实际C、原厂32B clone、ROM list_locate@0x13492A与predicate@0x139C36，168次查找/90次比较 |
+| 独立回归 | `geometry-reference-default-20261117-r2`18/18、`geometry-reference-duration-20261117-r2`120/120 |
+| 两板/RF | 本轮未执行；仍source34568ba0 G305/T301正常STOP/RELEASE空闲，E310接309 |
+
+引用矩阵中14例调用前BUSY、4例调用后STATE保留责任、4例无本任务引用时成功；额外
+原厂clone共14次。分配、原始测试队列构造、memcpy_s、ES插入、时钟/IRQ、优先级、
+默认duration和真实退休仍是明确夹具。list查找和task-ID比较本身已改为实际ROM执行，
+保存进入地址、指针身份和比较返回，不把早期r2查找夹具结果改称实际ROM结果。
+这些都不是实际Controller池或空口、正式PCM回调成功；本轮新正式回调数为0。
+
+四SDK flash/sign/package及allocated ELF sections/layout与842084e4候选一致，private
+geometry及新gate普通SDK仍GC，未为新路径烧录相同镜像。严格ELF/PT_LOAD比较仍FALSE：
+逐字节定位为ELF `e_shoff`和首个PT_RISCV_ATTRIBUTES的`p_offset`，属性内容相同；保留
+严格结果，不修改验收器降级。相同flash不能证明新private源路径已经在硬件执行。
+各SDK完整ELF/sign SHA、逐字节差异、source/manifest和复现命令均在review/软件索引。
+
+测试ES backing由64扩为132B覆盖已核查链头，这是隔离fixture的固定地址范围，不是
+生产新增RAM或完整厂商预算。生产已分配SRAM/可写输入和所选live frames均不变；
+geometry自身320B、新gate自身32B，不能机械相加成全链/IRQ/ROM上界。无硬件新水位，
+8KiB/7KiB工程余量不变。新门禁沿用原厂list遍历，其完整WCET仍未证明。
+
+早期fixture注入的node2缺少合法env指针导致HOST exit139、首个引用ELF的优先级表重名
+链接失败、ABI检测器误将反汇编注释计入操作数等记录保留。它们不算硬件或库失败。
+参考矩阵r2的mock查询、r3实际查询及r4更严格指针核验也分别保存，不混淆执行范围。
+
+只读／软件复现：
+
+```sh
+python3 tools/ws63_audio/native_schedule_contract.py <新目录> --reference-matrix --qemu artifacts/ws63-sle-registers-research-20261028/qemu/build/qemu-system-riscv32 --probe-dir artifacts/ws63-sle-registers-research-20261028/qemu/worktree/scripts
+python3 tools/ws63_audio/audit_iob_abi.py <新ABI目录> --schedule-future-only --rom artifacts/ws63-rom/20261027-222151/ws63_23121301_rom_0x00100000_0x4c000.bin --layout-elf artifacts/ws63-audio/build-reference-gate-secure320-node1-20261117-r1/ws63-audio.elf
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/geometry-reference-software-20261117-r1/index.json
+```
+
+下一正常安装边界要在写入前同时确认：已接受的target、旧事件/fence、共享副本链、
+map/security/coex及真实预留，再安装/读回Controller字段。不能用pending0、env7=0、
+只看主配置或固定等500ms替代。这里没有实现这个完整协议事务；参数预算、标准封装/
+线上SDU身份、正式消费、安全恢复/SLE、低时延高格式、AUTO及M0～M5继续未完成。
+
+最终软件索引`geometry-reference-software-20261117-r1/index.json`：10263项SHA核对通过；
+SHA-256 `c3e390fb6dba8b7c7c6589d14214b6faab25e8a71d3d8c733f7a1a213e2ea2da`；源码`3ee4b9e3f838427b77ccc41612bcd919db462fea`。
+各sign.bin与842084e4候选相同，完整ELF/sign SHA及源码绑定见release-binding；
+不是新硬件执行。完整负对照与所有中间记录均在该索引内。
+secure320-node1 ELF SHA-256 `f983acc9dceb7a7429ee1f4b0bb7aa00ab98846febbfdb2d1f41b5274755c154`；sign `f682bef3e401813369f3137bc39045e511ca9ba8867eb75638b98ee5d65e9816`。
+secure320-node2 ELF SHA-256 `e835a92a569d46c0863625516da819a91fa9ad8345d02f76bbb24c5888897e96`；sign `5bdb1098a4851fe76dc13ba3dd8d1fdebbf9f978df8ad12dac703197c297dc8a`。
+timed1440-node1 ELF SHA-256 `0698bc34aeedb69bda58870deb5a89ca13cc193fcd7c1e04074b563fe334d6e8`；sign `ec6cb9c35fbbc94e75789275b3c223177deea06fd424baaf592f68ca3f049e42`。
+plain-restart-node1 ELF SHA-256 `d711b6b3405a812b6d0daaa0204a00c939a14eb4486996b399d0bd46c54e0c23`；sign `7168e944972a0bab8a978ed83eafda19d478f892794c5a7ab1951e50598354e8`。

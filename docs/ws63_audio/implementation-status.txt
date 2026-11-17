@@ -2129,3 +2129,12 @@ geometry-native-software-20261117-r1，见native-update-install.md。M0～M5 goa
 未启用normal full geometry/BODY/AUTO；无真实父连接事件屏障、无线或PCM交付验收。
 本轮生产222输入未变，原HOST1061/1062/四SDK只复用，未新构建/烧录/复位/RF。
 证据geometry-duration-software-20261117-r1、native-update-install.md。goal ACTIVE。
+
+2026-11-17 source3ee4b9e3：已在private实际C几何入口落实活动/共享副本门禁，不再只靠
+调用方声明无引用。三链按task-ID查找，旧同ID不同env保守阻塞，不同task不误阻塞；
+调用后有新引用保留责任。原厂clone/ROM query/predicate新22例通过，旧不完整guard
+负对照FAIL原样保留；HOST1061/1062、工具1253、四SDK、18/120回归通过。424源一致。
+SDK helper仍GC，flash/sign/package及allocated sections相同但严格PT_LOAD FALSE；
+新路径未板端执行，无新回调、烧录/复位或RF。共享引用门禁不等于完整target/map/nonce/
+资源/PHY生效事务，normal full geometry、正式标准封装/SDU、AUTO及M0～M5未完成。
+详native-update-install.md及geometry-reference-software-20261117-r1，goal ACTIVE。
