@@ -1,0 +1,1391 @@
+{
+  "schema": 1,
+  "scope": "Curated actual C/original clone/list-query/predicate detector inputs; allocation/queue construction/clock remain fixtures; no hardware pass",
+  "original_result": "artifacts/ws63-audio/geometry-reference-qemu-20261117-r4/result.json",
+  "original_result_sha256": "11b08e9ea9beb57ffa26d954f7cc8f23298d67f64b911f153ba0e7218c13f619",
+  "rows": [
+    {
+      "original_case": "9-0",
+      "original_sha256": "97a9a161e7e9a9d5e7b7506afc6b5d8ce61f5502171cd1cc9029398935340499",
+      "data": {
+        "kind": 9,
+        "role": 0,
+        "entries": [
+          {
+            "name": "evt_task_gle_iob_create_es_task",
+            "pc": "0xa70000"
+          },
+          {
+            "name": "evt_task_comm_task_start",
+            "pc": "0xa70086",
+            "argument": "01002e00e8030000a0000000ce310000d430000000000000000014008300020500000000"
+          },
+          {
+            "name": "evt_task_comm_task_update",
+            "pc": "0xa700be",
+            "argument": "01002e00e8030000500000006a1800006419000000000000000014008300020500000000"
+          },
+          {
+            "name": "evt_sched_update_task",
+            "pc": "0xa700ea"
+          },
+          {
+            "name": "es_check_param",
+            "pc": "0x139cec"
+          },
+          {
+            "name": "es_update_elt_by_param",
+            "pc": "0x139dd4"
+          }
+        ],
+        "rom_writes": [
+          {
+            "pc": "0x139dea",
+            "offset": 4,
+            "width": 4,
+            "value": 80
+          },
+          {
+            "pc": "0x139dee",
+            "offset": 8,
+            "width": 4,
+            "value": 6250
+          },
+          {
+            "pc": "0x139df2",
+            "offset": 12,
+            "width": 4,
+            "value": 6500
+          },
+          {
+            "pc": "0x139df6",
+            "offset": 16,
+            "width": 4,
+            "value": 0
+          },
+          {
+            "pc": "0x139dfc",
+            "offset": 24,
+            "width": 1,
+            "value": 0
+          },
+          {
+            "pc": "0x139e02",
+            "offset": 25,
+            "width": 1,
+            "value": 0
+          },
+          {
+            "pc": "0x139e06",
+            "offset": 30,
+            "width": 1,
+            "value": 33
+          },
+          {
+            "pc": "0x139e0a",
+            "offset": 31,
+            "width": 1,
+            "value": 50
+          },
+          {
+            "pc": "0x139e14",
+            "offset": 32,
+            "width": 1,
+            "value": 67
+          }
+        ],
+        "reference_matrix": true,
+        "actual_reference_query": true,
+        "reference_queries": [
+          {
+            "pc": "0x13492a",
+            "list_offset": 32,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 32,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 44,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 56,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 68,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 32,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 44,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 56,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 68,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 32,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 32,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 44,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 56,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 68,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          }
+        ],
+        "reference_predicates": [
+          {
+            "pc": "0x139c36",
+            "node": "0xa68268",
+            "environment": "0xa68070",
+            "task_id": 3014657,
+            "node_task_id": 3014657,
+            "result": 1
+          },
+          {
+            "pc": "0x139c36",
+            "node": "0xa68268",
+            "environment": "0xa68070",
+            "task_id": 3014657,
+            "node_task_id": 3014657,
+            "result": 1
+          },
+          {
+            "pc": "0x139c36",
+            "node": "0xa68268",
+            "environment": "0xa68070",
+            "task_id": 3014657,
+            "node_task_id": 3014657,
+            "result": 1
+          },
+          {
+            "pc": "0x139c36",
+            "node": "0xa68268",
+            "environment": "0xa68070",
+            "task_id": 3014657,
+            "node_task_id": 3014657,
+            "result": 1
+          },
+          {
+            "pc": "0x139c36",
+            "node": "0xa68268",
+            "environment": "0xa68070",
+            "task_id": 3014657,
+            "node_task_id": 3014657,
+            "result": 1
+          }
+        ],
+        "status": 1,
+        "line": 0,
+        "retained": 1,
+        "guard_calls": 2,
+        "inserted": 1,
+        "result": 0,
+        "duration_calls": 1,
+        "captured_after": "01002e00e8030000a0000000ce310000d430000000000000000014008300020500000000",
+        "before": "00000000a0000000ce310000d43000000000000000000002000000020000213243000000000000000000000000000000000000000000620000000000000000000000000000000000",
+        "after": "00000000500000006a180000641900000000000000000002000000020000213243000043000000000000000000000000000000000000620000000000000000000000000000000000",
+        "copy_count": 0,
+        "copy_shared": 0,
+        "active": 0,
+        "copy_before": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "copy_after": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "copy_node": "0000000000000000000000000000000000000000000000000000000000000000",
+        "copy_node_address": "0xa68050",
+        "root_node_address": "0xa68268",
+        "primary_configuration": "0xa68000",
+        "independent_pass": true
+      }
+    },
+    {
+      "original_case": "10-0",
+      "original_sha256": "cde6789f03a97be0840007559f65600a48f05d7f12dbf696e0e52f6322cd29c8",
+      "data": {
+        "kind": 10,
+        "role": 0,
+        "entries": [
+          {
+            "name": "evt_task_gle_iob_create_es_task",
+            "pc": "0xa70000"
+          },
+          {
+            "name": "evt_task_comm_task_start",
+            "pc": "0xa70086",
+            "argument": "01002e00e8030000a0000000ce310000d430000000000000000014008300020500000000"
+          }
+        ],
+        "rom_writes": [],
+        "reference_matrix": true,
+        "actual_reference_query": true,
+        "reference_queries": [
+          {
+            "pc": "0x13492a",
+            "list_offset": 32,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 32,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          }
+        ],
+        "reference_predicates": [
+          {
+            "pc": "0x139c36",
+            "node": "0xa68268",
+            "environment": "0xa68070",
+            "task_id": 3014657,
+            "node_task_id": 3014657,
+            "result": 1
+          },
+          {
+            "pc": "0x139c36",
+            "node": "0xa68268",
+            "environment": "0xa68070",
+            "task_id": 3014657,
+            "node_task_id": 3014657,
+            "result": 1
+          }
+        ],
+        "status": 1,
+        "line": 0,
+        "retained": 0,
+        "guard_calls": 0,
+        "inserted": 1,
+        "result": 4294967292,
+        "duration_calls": 0,
+        "captured_after": "01002e00e8030000a0000000ce310000d430000000000000000014008300020500000000",
+        "before": "00000000a0000000ce310000d43000000000000000000002000000020000213243000000000000000000000000000000000000000000620000000000000000000000000000000000",
+        "after": "00000000a0000000ce310000d43000000000000000000002000000020000213243000000000000000000000000000000000000000000620000000000000000000000000000000000",
+        "copy_count": 0,
+        "copy_shared": 0,
+        "active": 1,
+        "copy_before": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "copy_after": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "copy_node": "0000000000000000000000000000000000000000000000000000000000000000",
+        "copy_node_address": "0xa68050",
+        "root_node_address": "0xa68268",
+        "primary_configuration": "0xa68000",
+        "independent_pass": true
+      }
+    },
+    {
+      "original_case": "11-0",
+      "original_sha256": "89bd41eca4f436dce0230902b20587157d5f9876a1f11d707f7d103f7ea329b6",
+      "data": {
+        "kind": 11,
+        "role": 0,
+        "entries": [
+          {
+            "name": "evt_task_gle_iob_create_es_task",
+            "pc": "0xa70000"
+          },
+          {
+            "name": "evt_task_comm_task_start",
+            "pc": "0xa70086",
+            "argument": "01002e00e8030000a0000000ce310000d430000000000000000014008300020500000000"
+          },
+          {
+            "name": "es_create_elt_and_cpy_without_hdr",
+            "pc": "0xa70162",
+            "source_node": "000000007080a6000080a600e803000000000000000000006400140000000000"
+          }
+        ],
+        "rom_writes": [],
+        "reference_matrix": true,
+        "actual_reference_query": true,
+        "reference_queries": [
+          {
+            "pc": "0x13492a",
+            "list_offset": 32,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 32,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 44,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          }
+        ],
+        "reference_predicates": [
+          {
+            "pc": "0x139c36",
+            "node": "0xa68268",
+            "environment": "0xa68070",
+            "task_id": 3014657,
+            "node_task_id": 3014657,
+            "result": 1
+          },
+          {
+            "pc": "0x139c36",
+            "node": "0xa68268",
+            "environment": "0xa68070",
+            "task_id": 3014657,
+            "node_task_id": 3014657,
+            "result": 1
+          },
+          {
+            "pc": "0x139c36",
+            "node": "0xa68050",
+            "environment": "0xa68070",
+            "task_id": 3014657,
+            "node_task_id": 3014657,
+            "result": 1
+          }
+        ],
+        "status": 1,
+        "line": 0,
+        "retained": 0,
+        "guard_calls": 0,
+        "inserted": 1,
+        "result": 4294967292,
+        "duration_calls": 0,
+        "captured_after": "01002e00e8030000a0000000ce310000d430000000000000000014008300020500000000",
+        "before": "00000000a0000000ce310000d43000000000000000000002000000020000213243000000000000000000000000000000000000000000620000000000000000000000000000000000",
+        "after": "00000000a0000000ce310000d43000000000000000000002000000020000213243000000000000000000000000000000000000000000620000000000000000000000000000000000",
+        "copy_count": 1,
+        "copy_shared": 1,
+        "active": 0,
+        "copy_before": "00000000a0000000ce310000d43000000000000000000002000000020000213243000000000000000000000000000000000000000000620000000000000000000000000000000000",
+        "copy_after": "00000000a0000000ce310000d43000000000000000000002000000020000213243000000000000000000000000000000000000000000620000000000000000000000000000000000",
+        "copy_node": "000000007080a6000080a600e803000000000000000000006400140000000000",
+        "copy_node_address": "0xa68050",
+        "root_node_address": "0xa68268",
+        "primary_configuration": "0xa68000",
+        "independent_pass": true
+      }
+    },
+    {
+      "original_case": "14-0",
+      "original_sha256": "69791f202096d5c478908977941878b7bbe883a9924c7f70b00c58f025b2cd9f",
+      "data": {
+        "kind": 14,
+        "role": 0,
+        "entries": [
+          {
+            "name": "evt_task_gle_iob_create_es_task",
+            "pc": "0xa70000"
+          },
+          {
+            "name": "evt_task_comm_task_start",
+            "pc": "0xa70086",
+            "argument": "01002e00e8030000a0000000ce310000d430000000000000000014008300020500000000"
+          },
+          {
+            "name": "es_create_elt_and_cpy_without_hdr",
+            "pc": "0xa70162",
+            "source_node": "000000007080a6000080a600e803000000000000000000006400140000000000"
+          }
+        ],
+        "rom_writes": [],
+        "reference_matrix": true,
+        "actual_reference_query": true,
+        "reference_queries": [
+          {
+            "pc": "0x13492a",
+            "list_offset": 32,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 32,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 44,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 56,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 68,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 32,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 44,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          }
+        ],
+        "reference_predicates": [
+          {
+            "pc": "0x139c36",
+            "node": "0xa68268",
+            "environment": "0xa68070",
+            "task_id": 3014657,
+            "node_task_id": 3014657,
+            "result": 1
+          },
+          {
+            "pc": "0x139c36",
+            "node": "0xa68268",
+            "environment": "0xa68070",
+            "task_id": 3014657,
+            "node_task_id": 3014657,
+            "result": 1
+          },
+          {
+            "pc": "0x139c36",
+            "node": "0xa68268",
+            "environment": "0xa68070",
+            "task_id": 3014657,
+            "node_task_id": 3014657,
+            "result": 1
+          },
+          {
+            "pc": "0x139c36",
+            "node": "0xa68050",
+            "environment": "0xa68070",
+            "task_id": 3014657,
+            "node_task_id": 3014657,
+            "result": 1
+          }
+        ],
+        "status": 1,
+        "line": 0,
+        "retained": 0,
+        "guard_calls": 1,
+        "inserted": 1,
+        "result": 4294967292,
+        "duration_calls": 0,
+        "captured_after": "01002e00e8030000a0000000ce310000d430000000000000000014008300020500000000",
+        "before": "00000000a0000000ce310000d43000000000000000000002000000020000213243000000000000000000000000000000000000000000620000000000000000000000000000000000",
+        "after": "00000000a0000000ce310000d43000000000000000000002000000020000213243000000000000000000000000000000000000000000620000000000000000000000000000000000",
+        "copy_count": 1,
+        "copy_shared": 1,
+        "active": 0,
+        "copy_before": "00000000a0000000ce310000d43000000000000000000002000000020000213243000000000000000000000000000000000000000000620000000000000000000000000000000000",
+        "copy_after": "00000000a0000000ce310000d43000000000000000000002000000020000213243000000000000000000000000000000000000000000620000000000000000000000000000000000",
+        "copy_node": "000000007080a6000080a600e803000000000000000000006400140000000000",
+        "copy_node_address": "0xa68050",
+        "root_node_address": "0xa68268",
+        "primary_configuration": "0xa68000",
+        "independent_pass": true
+      }
+    },
+    {
+      "original_case": "16-0",
+      "original_sha256": "417a9a063c35d8bc5f4c7ab6296f9b8c69413c2b0fd6db80751f792c04dd7968",
+      "data": {
+        "kind": 16,
+        "role": 0,
+        "entries": [
+          {
+            "name": "evt_task_gle_iob_create_es_task",
+            "pc": "0xa70000"
+          },
+          {
+            "name": "evt_task_comm_task_start",
+            "pc": "0xa70086",
+            "argument": "01002e00e8030000a0000000ce310000d430000000000000000014008300020500000000"
+          },
+          {
+            "name": "evt_task_comm_task_update",
+            "pc": "0xa700be",
+            "argument": "01002e00e8030000500000006a1800006419000000000000000014008300020500000000"
+          },
+          {
+            "name": "evt_sched_update_task",
+            "pc": "0xa700ea"
+          },
+          {
+            "name": "es_check_param",
+            "pc": "0x139cec"
+          },
+          {
+            "name": "es_update_elt_by_param",
+            "pc": "0x139dd4"
+          },
+          {
+            "name": "es_create_elt_and_cpy_without_hdr",
+            "pc": "0xa70162",
+            "source_node": "000000007080a6000080a600e803000000000000000000006400140000000000"
+          }
+        ],
+        "rom_writes": [
+          {
+            "pc": "0x139dea",
+            "offset": 4,
+            "width": 4,
+            "value": 80
+          },
+          {
+            "pc": "0x139dee",
+            "offset": 8,
+            "width": 4,
+            "value": 6250
+          },
+          {
+            "pc": "0x139df2",
+            "offset": 12,
+            "width": 4,
+            "value": 6500
+          },
+          {
+            "pc": "0x139df6",
+            "offset": 16,
+            "width": 4,
+            "value": 0
+          },
+          {
+            "pc": "0x139dfc",
+            "offset": 24,
+            "width": 1,
+            "value": 0
+          },
+          {
+            "pc": "0x139e02",
+            "offset": 25,
+            "width": 1,
+            "value": 0
+          },
+          {
+            "pc": "0x139e06",
+            "offset": 30,
+            "width": 1,
+            "value": 33
+          },
+          {
+            "pc": "0x139e0a",
+            "offset": 31,
+            "width": 1,
+            "value": 50
+          },
+          {
+            "pc": "0x139e14",
+            "offset": 32,
+            "width": 1,
+            "value": 67
+          }
+        ],
+        "reference_matrix": true,
+        "actual_reference_query": true,
+        "reference_queries": [
+          {
+            "pc": "0x13492a",
+            "list_offset": 32,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 32,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 44,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 56,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 68,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 32,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 44,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 56,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 68,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 32,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 32,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 44,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 56,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 68,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          }
+        ],
+        "reference_predicates": [
+          {
+            "pc": "0x139c36",
+            "node": "0xa68268",
+            "environment": "0xa68070",
+            "task_id": 3014657,
+            "node_task_id": 3014657,
+            "result": 1
+          },
+          {
+            "pc": "0x139c36",
+            "node": "0xa68268",
+            "environment": "0xa68070",
+            "task_id": 3014657,
+            "node_task_id": 3014657,
+            "result": 1
+          },
+          {
+            "pc": "0x139c36",
+            "node": "0xa68268",
+            "environment": "0xa68070",
+            "task_id": 3014657,
+            "node_task_id": 3014657,
+            "result": 1
+          },
+          {
+            "pc": "0x139c36",
+            "node": "0xa68268",
+            "environment": "0xa68070",
+            "task_id": 3014657,
+            "node_task_id": 3014657,
+            "result": 1
+          },
+          {
+            "pc": "0x139c36",
+            "node": "0xa68268",
+            "environment": "0xa68070",
+            "task_id": 3014657,
+            "node_task_id": 3014657,
+            "result": 1
+          },
+          {
+            "pc": "0x139c36",
+            "node": "0xa68050",
+            "environment": "0xa68070",
+            "task_id": 3014657,
+            "node_task_id": 3014657,
+            "result": 1
+          }
+        ],
+        "status": 1,
+        "line": 0,
+        "retained": 1,
+        "guard_calls": 2,
+        "inserted": 1,
+        "result": 4294967293,
+        "duration_calls": 1,
+        "captured_after": "01002e00e8030000a0000000ce310000d430000000000000000014008300020500000000",
+        "before": "00000000a0000000ce310000d43000000000000000000002000000020000213243000000000000000000000000000000000000000000620000000000000000000000000000000000",
+        "after": "00000000500000006a180000641900000000000000000002000000020000213243000043000000000000000000000000000000000000620000000000000000000000000000000000",
+        "copy_count": 1,
+        "copy_shared": 1,
+        "active": 0,
+        "copy_before": "00000000500000006a180000641900000000000000000002000000020000213243000043000000000000000000000000000000000000620000000000000000000000000000000000",
+        "copy_after": "00000000500000006a180000641900000000000000000002000000020000213243000043000000000000000000000000000000000000620000000000000000000000000000000000",
+        "copy_node": "000000007080a6000080a600e803000000000000000000006400140000000000",
+        "copy_node_address": "0xa68050",
+        "root_node_address": "0xa68268",
+        "primary_configuration": "0xa68000",
+        "independent_pass": true
+      }
+    },
+    {
+      "original_case": "17-0",
+      "original_sha256": "fde28f0d5b9c986cb5703b8357c906a8ebbe2edd1025894f81117a623e1e7bc9",
+      "data": {
+        "kind": 17,
+        "role": 0,
+        "entries": [
+          {
+            "name": "evt_task_gle_iob_create_es_task",
+            "pc": "0xa70000"
+          },
+          {
+            "name": "evt_task_comm_task_start",
+            "pc": "0xa70086",
+            "argument": "01002e00e8030000a0000000ce310000d430000000000000000014008300020500000000"
+          },
+          {
+            "name": "evt_task_comm_task_update",
+            "pc": "0xa700be",
+            "argument": "01002e00e8030000500000006a1800006419000000000000000014008300020500000000"
+          },
+          {
+            "name": "evt_sched_update_task",
+            "pc": "0xa700ea"
+          },
+          {
+            "name": "es_check_param",
+            "pc": "0x139cec"
+          },
+          {
+            "name": "es_update_elt_by_param",
+            "pc": "0x139dd4"
+          }
+        ],
+        "rom_writes": [
+          {
+            "pc": "0x139dea",
+            "offset": 4,
+            "width": 4,
+            "value": 80
+          },
+          {
+            "pc": "0x139dee",
+            "offset": 8,
+            "width": 4,
+            "value": 6250
+          },
+          {
+            "pc": "0x139df2",
+            "offset": 12,
+            "width": 4,
+            "value": 6500
+          },
+          {
+            "pc": "0x139df6",
+            "offset": 16,
+            "width": 4,
+            "value": 0
+          },
+          {
+            "pc": "0x139dfc",
+            "offset": 24,
+            "width": 1,
+            "value": 0
+          },
+          {
+            "pc": "0x139e02",
+            "offset": 25,
+            "width": 1,
+            "value": 0
+          },
+          {
+            "pc": "0x139e06",
+            "offset": 30,
+            "width": 1,
+            "value": 33
+          },
+          {
+            "pc": "0x139e0a",
+            "offset": 31,
+            "width": 1,
+            "value": 50
+          },
+          {
+            "pc": "0x139e14",
+            "offset": 32,
+            "width": 1,
+            "value": 67
+          }
+        ],
+        "reference_matrix": true,
+        "actual_reference_query": true,
+        "reference_queries": [
+          {
+            "pc": "0x13492a",
+            "list_offset": 32,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 32,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 44,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 56,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 68,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 32,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 44,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 56,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 68,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 32,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 32,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          }
+        ],
+        "reference_predicates": [
+          {
+            "pc": "0x139c36",
+            "node": "0xa68268",
+            "environment": "0xa68070",
+            "task_id": 3014657,
+            "node_task_id": 3014657,
+            "result": 1
+          },
+          {
+            "pc": "0x139c36",
+            "node": "0xa68268",
+            "environment": "0xa68070",
+            "task_id": 3014657,
+            "node_task_id": 3014657,
+            "result": 1
+          },
+          {
+            "pc": "0x139c36",
+            "node": "0xa68268",
+            "environment": "0xa68070",
+            "task_id": 3014657,
+            "node_task_id": 3014657,
+            "result": 1
+          },
+          {
+            "pc": "0x139c36",
+            "node": "0xa68268",
+            "environment": "0xa68070",
+            "task_id": 3014657,
+            "node_task_id": 3014657,
+            "result": 1
+          },
+          {
+            "pc": "0x139c36",
+            "node": "0xa68268",
+            "environment": "0xa68070",
+            "task_id": 3014657,
+            "node_task_id": 3014657,
+            "result": 1
+          }
+        ],
+        "status": 1,
+        "line": 0,
+        "retained": 1,
+        "guard_calls": 2,
+        "inserted": 1,
+        "result": 4294967293,
+        "duration_calls": 1,
+        "captured_after": "01002e00e8030000a0000000ce310000d430000000000000000014008300020500000000",
+        "before": "00000000a0000000ce310000d43000000000000000000002000000020000213243000000000000000000000000000000000000000000620000000000000000000000000000000000",
+        "after": "00000000500000006a180000641900000000000000000002000000020000213243000043000000000000000000000000000000000000620000000000000000000000000000000000",
+        "copy_count": 0,
+        "copy_shared": 0,
+        "active": 1,
+        "copy_before": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "copy_after": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "copy_node": "0000000000000000000000000000000000000000000000000000000000000000",
+        "copy_node_address": "0xa68050",
+        "root_node_address": "0xa68268",
+        "primary_configuration": "0xa68000",
+        "independent_pass": true
+      }
+    },
+    {
+      "original_case": "18-0",
+      "original_sha256": "3f193a7ccd0cfc25007860bf9c34ea6d62edf2c72d85c69db13f63d623fd14c0",
+      "data": {
+        "kind": 18,
+        "role": 0,
+        "entries": [
+          {
+            "name": "evt_task_gle_iob_create_es_task",
+            "pc": "0xa70000"
+          },
+          {
+            "name": "evt_task_comm_task_start",
+            "pc": "0xa70086",
+            "argument": "01002e00e8030000a0000000ce310000d430000000000000000014008300020500000000"
+          },
+          {
+            "name": "es_create_elt_and_cpy_without_hdr",
+            "pc": "0xa70162",
+            "source_node": "00000000d082a6008882a6000000000000000000000000000000000000000000"
+          },
+          {
+            "name": "evt_task_comm_task_update",
+            "pc": "0xa700be",
+            "argument": "01002e00e8030000500000006a1800006419000000000000000014008300020500000000"
+          },
+          {
+            "name": "evt_sched_update_task",
+            "pc": "0xa700ea"
+          },
+          {
+            "name": "es_check_param",
+            "pc": "0x139cec"
+          },
+          {
+            "name": "es_update_elt_by_param",
+            "pc": "0x139dd4"
+          }
+        ],
+        "rom_writes": [
+          {
+            "pc": "0x139dea",
+            "offset": 4,
+            "width": 4,
+            "value": 80
+          },
+          {
+            "pc": "0x139dee",
+            "offset": 8,
+            "width": 4,
+            "value": 6250
+          },
+          {
+            "pc": "0x139df2",
+            "offset": 12,
+            "width": 4,
+            "value": 6500
+          },
+          {
+            "pc": "0x139df6",
+            "offset": 16,
+            "width": 4,
+            "value": 0
+          },
+          {
+            "pc": "0x139dfc",
+            "offset": 24,
+            "width": 1,
+            "value": 0
+          },
+          {
+            "pc": "0x139e02",
+            "offset": 25,
+            "width": 1,
+            "value": 0
+          },
+          {
+            "pc": "0x139e06",
+            "offset": 30,
+            "width": 1,
+            "value": 33
+          },
+          {
+            "pc": "0x139e0a",
+            "offset": 31,
+            "width": 1,
+            "value": 50
+          },
+          {
+            "pc": "0x139e14",
+            "offset": 32,
+            "width": 1,
+            "value": 67
+          }
+        ],
+        "reference_matrix": true,
+        "actual_reference_query": true,
+        "reference_queries": [
+          {
+            "pc": "0x13492a",
+            "list_offset": 32,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 32,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 44,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 56,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 68,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 32,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 44,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 56,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 68,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 32,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 32,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 44,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 56,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 68,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          }
+        ],
+        "reference_predicates": [
+          {
+            "pc": "0x139c36",
+            "node": "0xa68268",
+            "environment": "0xa68070",
+            "task_id": 3014657,
+            "node_task_id": 3014657,
+            "result": 1
+          },
+          {
+            "pc": "0x139c36",
+            "node": "0xa68268",
+            "environment": "0xa68070",
+            "task_id": 3014657,
+            "node_task_id": 3014657,
+            "result": 1
+          },
+          {
+            "pc": "0x139c36",
+            "node": "0xa68050",
+            "environment": "0xa682d0",
+            "task_id": 3014657,
+            "node_task_id": 3014658,
+            "result": 0
+          },
+          {
+            "pc": "0x139c36",
+            "node": "0xa68268",
+            "environment": "0xa68070",
+            "task_id": 3014657,
+            "node_task_id": 3014657,
+            "result": 1
+          },
+          {
+            "pc": "0x139c36",
+            "node": "0xa68050",
+            "environment": "0xa682d0",
+            "task_id": 3014657,
+            "node_task_id": 3014658,
+            "result": 0
+          },
+          {
+            "pc": "0x139c36",
+            "node": "0xa68268",
+            "environment": "0xa68070",
+            "task_id": 3014657,
+            "node_task_id": 3014657,
+            "result": 1
+          },
+          {
+            "pc": "0x139c36",
+            "node": "0xa68268",
+            "environment": "0xa68070",
+            "task_id": 3014657,
+            "node_task_id": 3014657,
+            "result": 1
+          },
+          {
+            "pc": "0x139c36",
+            "node": "0xa68050",
+            "environment": "0xa682d0",
+            "task_id": 3014657,
+            "node_task_id": 3014658,
+            "result": 0
+          }
+        ],
+        "status": 1,
+        "line": 0,
+        "retained": 1,
+        "guard_calls": 2,
+        "inserted": 1,
+        "result": 0,
+        "duration_calls": 1,
+        "captured_after": "01002e00e8030000a0000000ce310000d430000000000000000014008300020500000000",
+        "before": "00000000a0000000ce310000d43000000000000000000002000000020000213243000000000000000000000000000000000000000000620000000000000000000000000000000000",
+        "after": "00000000500000006a180000641900000000000000000002000000020000213243000043000000000000000000000000000000000000620000000000000000000000000000000000",
+        "copy_count": 1,
+        "copy_shared": 0,
+        "active": 0,
+        "copy_before": "636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363",
+        "copy_after": "636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363",
+        "copy_node": "00000000d082a6008882a6000000000000000000000000000000000000000000",
+        "copy_node_address": "0xa68050",
+        "root_node_address": "0xa68268",
+        "primary_configuration": "0xa68000",
+        "independent_pass": true
+      }
+    },
+    {
+      "original_case": "19-0",
+      "original_sha256": "8ea239898aeba60cd4a08d5f07dfad7b6bfee48f93c86055b375b42ac16d22de",
+      "data": {
+        "kind": 19,
+        "role": 0,
+        "entries": [
+          {
+            "name": "evt_task_gle_iob_create_es_task",
+            "pc": "0xa70000"
+          },
+          {
+            "name": "evt_task_comm_task_start",
+            "pc": "0xa70086",
+            "argument": "01002e00e8030000a0000000ce310000d430000000000000000014008300020500000000"
+          },
+          {
+            "name": "es_create_elt_and_cpy_without_hdr",
+            "pc": "0xa70162",
+            "source_node": "00000000d082a6008882a6000000000000000000000000000000000000000000"
+          }
+        ],
+        "rom_writes": [],
+        "reference_matrix": true,
+        "actual_reference_query": true,
+        "reference_queries": [
+          {
+            "pc": "0x13492a",
+            "list_offset": 32,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 32,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 44,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          },
+          {
+            "pc": "0x13492a",
+            "list_offset": 56,
+            "predicate": "0x139c36",
+            "task_id": 3014657
+          }
+        ],
+        "reference_predicates": [
+          {
+            "pc": "0x139c36",
+            "node": "0xa68268",
+            "environment": "0xa68070",
+            "task_id": 3014657,
+            "node_task_id": 3014657,
+            "result": 1
+          },
+          {
+            "pc": "0x139c36",
+            "node": "0xa68268",
+            "environment": "0xa68070",
+            "task_id": 3014657,
+            "node_task_id": 3014657,
+            "result": 1
+          },
+          {
+            "pc": "0x139c36",
+            "node": "0xa68050",
+            "environment": "0xa682d0",
+            "task_id": 3014657,
+            "node_task_id": 3014657,
+            "result": 1
+          }
+        ],
+        "status": 1,
+        "line": 0,
+        "retained": 0,
+        "guard_calls": 0,
+        "inserted": 1,
+        "result": 4294967292,
+        "duration_calls": 0,
+        "captured_after": "01002e00e8030000a0000000ce310000d430000000000000000014008300020500000000",
+        "before": "00000000a0000000ce310000d43000000000000000000002000000020000213243000000000000000000000000000000000000000000620000000000000000000000000000000000",
+        "after": "00000000a0000000ce310000d43000000000000000000002000000020000213243000000000000000000000000000000000000000000620000000000000000000000000000000000",
+        "copy_count": 1,
+        "copy_shared": 0,
+        "active": 0,
+        "copy_before": "636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363",
+        "copy_after": "636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363",
+        "copy_node": "00000000d082a6008882a6000000000000000000000000000000000000000000",
+        "copy_node_address": "0xa68050",
+        "root_node_address": "0xa68268",
+        "primary_configuration": "0xa68000",
+        "independent_pass": true
+      }
+    }
+  ]
+}

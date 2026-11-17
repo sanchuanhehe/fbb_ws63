@@ -168,6 +168,27 @@ def acquisition_timing_contract(connection,parser,end,rx):
     return checks
 
 
+def schedule_copy_reference_contract(copy,insert,destroy,cancel):
+    """Pinned shallow copy and actual task-id queue cleanup, not an event fence."""
+    from stack_audit import instructions
+    def at(text,address,op,arg):return (address,op,arg) in instructions(text)
+    def reloc(text,address,name):
+        return bool(re.search(r'^\s*'+format(address,'x')+r': R_RISCV_CALL\s+'+name+r'\s*$',text,re.M))
+    checks={
+        'node_only_allocation32':at(copy,4,'li','a0,32') and reloc(copy,8,'dts_malloc'),
+        'copy28_preserves_config_pointer':all(at(copy,a,op,arg) for a,op,arg in (
+            (0x14,'li','a3,28'),(0x16,'addi','a2,s1,4'),(0x1a,'mv','a1,a3'),(0x1c,'addi','a0,a0,4'),(0x26,'sw','zero,0(s0)'))) and reloc(copy,0x1e,'memcpy_s'),
+        'copy_and_insert_before_primary_advance':reloc(insert,0x18,'es_create_elt_and_cpy_without_hdr') and
+            reloc(insert,0x3a,'es_elt_insert') and reloc(insert,0x48,'es_calc_next_sn_and_timestamp'),
+        'three_copy_lists_in_native_task_delete':all('R_RISCV_HI20\tg_es_env+'+x in destroy for x in ('0x2c','0x38','0x44')) and
+            'es_elt_cmp_task_id' in destroy,
+        'cancel_list_is_offset68':at(cancel,0x139f10,'addi','a0,a0,1932') and
+            any(a==0x139f16 and op=='jal' and arg=='ra,0x13486a' for a,op,arg in instructions(cancel)),
+    }
+    if not all(checks.values()):raise ValueError('pinned shared-copy reference witness changed: '+repr(checks))
+    return checks
+
+
 def schedule_geometry_contract(task,update,check,wrapper):
     """Selected real native field/call witnesses, never a safe-use license."""
     from stack_audit import instructions
@@ -243,10 +264,21 @@ def schedule_future_reference(args,out):
     (out/'geometry-create-original.asm').write_bytes(run('objdump','-dr',
         '--section=.text.evt_task_gle_iob_create_es_task',obj))
     geometry_checks=schedule_geometry_contract(geometry[0],geometry[2],geometry[3],geometry[1])
+    copies=[]
+    for member,name in (('evt_sched_util_ram.c.obj','es_create_elt_and_cpy_without_hdr'),
+                        ('evt_sched_mgr_ram.c.obj','es_task_insert'),('evt_sched_ram.c.obj','evt_sched_delete_task')):
+        native=out/member;native.write_bytes(run('ar','p',LIB,member))
+        value=run('objdump','-dr','--section=.text.'+name,native)
+        (out/(name+'-original.asm')).write_bytes(value);copies.append(value.decode())
+    value=run('objdump','-D','-b','binary','-m','riscv:rv32','--adjust-vma=0x100000',
+        '--start-address=0x139f00','--stop-address=0x139f4a',args.rom)
+    (out/'move-to-cancel-rom.asm').write_bytes(value);copies.append(value.decode())
+    copy_checks=schedule_copy_reference_contract(*copies)
     (out/'audit_iob_abi.py').write_bytes(Path(__file__).read_bytes())
     result=dict(scope='native future tuple production/readback/early consumption only; no live ISO update or event application proof',
         repository=repository_state(),commands=commands,checks=checks,event_retirement_checks=event_checks,
         acquisition_timing_checks=acquisition_checks,
+        shallow_copy_path=dict(checks=copy_checks,node_bytes=32,copied_offset=4,copied_bytes=28,shared_configuration_pointer_offset=8,copy_lists=[44,56,68],copied_event_precedes_primary_advance=True,live_reference_retirement_proven=False),
         geometry_path=dict(checks=geometry_checks,immediate_entry='evt_task_comm_task_update',
             primary_fields={'argument8':'configuration4 period','argument12':'configuration8 duration',
                             'argument16':'configuration12 duration','argument20':'configuration16 raw'},

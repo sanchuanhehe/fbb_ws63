@@ -126,4 +126,59 @@ class RomDurationEvidenceTest(unittest.TestCase):
         for value in (-1,10,True,None):
             bad=copy.deepcopy(row);bad['scenario']=value;self.assertFalse(validate_rom(bad))
 
+class SharedReferenceEvidenceTest(unittest.TestCase):
+    @staticmethod
+    def rows():
+        from native_schedule_contract import validate_reference
+        fixture=json.loads((Path(__file__).parent/'fixtures/native-schedule-references.json').read_text())
+        if fixture['schema']!=1:raise ValueError('reference fixture schema')
+        return [v['data'] for v in fixture['rows']],validate_reference
+
+    def test_actual_native_clone_and_owner_cases(self):
+        rows,check=self.rows()
+        for r in rows:self.assertTrue(check(r),r['kind'])
+
+    def test_mutation_or_success_before_retirement_cannot_be_hidden(self):
+        rows,check=self.rows()
+        for r in rows:
+            for field in ('result','retained','copy_count','copy_shared','active','guard_calls'):
+                bad=copy.deepcopy(r);bad[field]^=1;self.assertFalse(check(bad),(r['kind'],field))
+            if r['copy_count']:
+                bad=copy.deepcopy(r);bad['copy_after']='01'+bad['copy_after'][2:];self.assertFalse(check(bad))
+                bad=copy.deepcopy(r);raw=bytearray.fromhex(bad['copy_node']);raw[8]^=1;bad['copy_node']=raw.hex();self.assertFalse(check(bad))
+                bad=copy.deepcopy(r);bad['entries']=[e for e in bad['entries'] if e['name']!='es_create_elt_and_cpy_without_hdr'];self.assertFalse(check(bad))
+
+    def test_queued_owner_is_not_the_unrelated_task_or_new_generation(self):
+        rows,check=self.rows()
+        for r in rows:
+            for value in (True,None,8,20):
+                bad=copy.deepcopy(r);bad['kind']=value;self.assertFalse(check(bad))
+            bad=copy.deepcopy(r);bad['captured_after']='00'*36;self.assertFalse(check(bad))
+        foreign=next(x for x in rows if x['kind']==18)
+        self.assertEqual(foreign['result'],0);self.assertEqual(foreign['copy_shared'],0)
+        stale=next(x for x in rows if x['kind']==19)
+        self.assertEqual(stale['result'],(-4)&0xffffffff);self.assertEqual(stale['retained'],0)
+
+    def test_requires_actual_rom_query_and_predicate_results(self):
+        rows,check=self.rows()
+        for r in rows:
+            for field in ('reference_queries','reference_predicates'):
+                bad=copy.deepcopy(r);bad[field]=[];self.assertFalse(check(bad),field)
+            bad=copy.deepcopy(r);bad['actual_reference_query']=False;self.assertFalse(check(bad))
+            for key,value in (('pc','0xa60000'),('list_offset',33),('predicate','0xa70000'),('task_id',1)):
+                bad=copy.deepcopy(r);bad['reference_queries'][0][key]=value;self.assertFalse(check(bad),key)
+            for value in (True,2):
+                bad=copy.deepcopy(r);bad['reference_predicates'][0]['result']=value;self.assertFalse(check(bad))
+            if r['copy_count']:
+                bad=copy.deepcopy(r);bad['copy_node_address']='0x0';self.assertFalse(check(bad))
+
+    def test_after_call_fault_requires_retained_responsibility_and_native_writes(self):
+        rows,check=self.rows()
+        for r in rows:
+            if r['kind'] not in (16,17):continue
+            self.assertEqual(r['result'],(-3)&0xffffffff);self.assertEqual(r['retained'],1)
+            bad=copy.deepcopy(r);bad['rom_writes']=[];self.assertFalse(check(bad))
+            bad=copy.deepcopy(r);bad['after']=bad['before'];self.assertFalse(check(bad))
+
+
 if __name__=='__main__':unittest.main()

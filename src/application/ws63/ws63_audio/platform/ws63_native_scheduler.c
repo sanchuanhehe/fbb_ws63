@@ -85,6 +85,20 @@ static int template_matches(const ws63_native_schedule_view *v,const ws63_native
         u32(p+20)==u32(c+16) && u16(p+24)==u16(c+20) &&
         p[29]==c[22] && p[30]==c[23] && p[32]==c[29] && p[33]==c[24] && p[34]==c[25];
 }
+/* Pinned native32B copies retain node+8 (shared72B config). No immediate
+ * geometry write while an owned copy survives in native copy lists +44/+56/+68,
+ * or while actual native programming still holds task byte7. This is only a
+ * local-reference gate, NOT a peer instant/map/security/whole-update proof.
+ * Native list traversal retains its explicitly unknown full WCET bound. */
+static audio_result geometry_references(const ws63_native_schedule_view *view)
+{
+    const uint8_t *e=(const uint8_t *)view->environment;
+    if(e[7])return AUDIO_E_BUSY;
+    const uint32_t id=view->task_id;
+    const unsigned lists[]={44,56,68};
+    for(unsigned i=0;i<3;i++)if(list_locate(g_es_env+lists[i],es_elt_cmp_task_id,&id))return AUDIO_E_BUSY;
+    return AUDIO_OK;
+}
 static int geometry_same(const ws63_native_geometry_request *a,const ws63_native_geometry_request *b)
 { return a->period==b->period && a->duration8_us==b->duration8_us &&
     a->duration12_us==b->duration12_us && a->deadline_us==b->deadline_us; }
@@ -114,6 +128,7 @@ audio_result ws63_native_schedule_geometry(void *environment,const ws63_native_s
     if(result==AUDIO_OK && !same(&before,expected))result=AUDIO_E_STALE;
     if(result==AUDIO_OK && before.pending)result=AUDIO_E_BUSY;
     if(result==AUDIO_OK && !template_matches(&before,captured))result=AUDIO_E_STALE;
+    if(result==AUDIO_OK)result=geometry_references(&before);
     uint64_t entered=0,checked=0;
     if(result==AUDIO_OK) {
         entered=uapi_tcxo_get_us();
@@ -129,6 +144,7 @@ audio_result ws63_native_schedule_geometry(void *environment,const ws63_native_s
     if(result==AUDIO_OK && (!same(&before,&after) || !same(&after,expected) ||
        memcmp(captured,&parameters,sizeof(parameters)) || !geometry_same(request,&frozen) ||
        !template_matches(&after,captured)))result=AUDIO_E_STALE;
+    if(result==AUDIO_OK)result=geometry_references(&after);
     if(result==AUDIO_OK) {
         checked=uapi_tcxo_get_us();
         if(!checked || checked<entered)result=AUDIO_E_DATA;
@@ -147,6 +163,7 @@ audio_result ws63_native_schedule_geometry(void *environment,const ws63_native_s
         for(unsigned i=0;i<3;i++)put32(parameters.bytes+8u+4u*i,original_geometry[i]);
         if(result==AUDIO_OK && (!same(&after,&wanted) || !template_matches(&after,captured) ||
            memcmp(captured,&parameters,sizeof(parameters)) || !geometry_same(request,&frozen)))result=AUDIO_E_DATA;
+        if(result==AUDIO_OK && geometry_references(&after)!=AUDIO_OK)result=AUDIO_E_STATE;
         if(result==AUDIO_OK) {
             uint64_t finished=uapi_tcxo_get_us();
             if(!finished || finished<checked)result=AUDIO_E_DATA;

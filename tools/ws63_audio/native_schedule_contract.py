@@ -27,6 +27,13 @@ SECTIONS={'rom_check':(0x139cec,16),'rom_update':(0x139dd4,80)}
 FIXTURES=['ES insertion and task list','priority lookup/table','es_dur_compute (including injected failure/delay)',
           'TCXO, IRQ and caller event/resource guard','prepared native timing carrier, NOT full LM/create path']
 
+def original_argument(role):
+    expected=(0x2e0001).to_bytes(4,'little')+(1000).to_bytes(4,'little')+(160).to_bytes(4,'little')
+    expected+=(12750).to_bytes(4,'little')+(12500).to_bytes(4,'little')+bytes(6)+(20).to_bytes(2,'little')
+    expected+=bytes((0x83,role,2,5,0,0,0,0))
+    return expected
+
+
 def validate(row):
     """Independent bytes/coverage/outcome check; C success alone is insufficient."""
     try:return _validate(row)
@@ -38,9 +45,7 @@ def _validate(row,geometry=(80,6250,6500)):
         if type(row[key]) is not int:return False
     kind=row['kind'];role=row['role']
     if kind not in range(9) or role not in (0,1) or row['status']!=1 or row['line'] or row['inserted']!=1:return False
-    expected=(0x2e0001).to_bytes(4,'little')+(1000).to_bytes(4,'little')+(160).to_bytes(4,'little')
-    expected+=(12750).to_bytes(4,'little')+(12500).to_bytes(4,'little')+bytes(6)+(20).to_bytes(2,'little')
-    expected+=bytes((0x83,role,2,5,0,0,0,0))
+    expected=original_argument(role)
     captured=bytearray(expected)
     if kind==2:captured[31]=6  # declared captured-input corruption, not original ctor output
     entries=row['entries'];names=[x['name'] for x in entries]
@@ -136,17 +141,72 @@ def validate_rom_duration(row):
     except (KeyError,ValueError,TypeError,IndexError,OverflowError):return False
 
 
+def validate_reference(row):
+    try:
+        if row.get('reference_matrix') is not True or row.get('actual_reference_query') is not True:return False
+        queries=row['reference_queries'];predicates=row['reference_predicates']
+        if not queries or not predicates:return False
+        if any(q['pc']!='0x13492a' or q['predicate']!='0x139c36' or q['list_offset'] not in (32,44,56,68) or q['task_id']!=0x2e0001 for q in queries):return False
+        if any(type(p[k]) is not int for p in predicates for k in ('task_id','node_task_id','result')):return False
+        if not any(p['node']==row['root_node_address'] and p['result']==1 for p in predicates):return False
+        if any(p['pc']!='0x139c36' or p['task_id']!=0x2e0001 or p['result']!=int(p['node_task_id']==p['task_id']) for p in predicates):return False
+        for field in ('kind','role','status','line','result','retained','guard_calls','inserted','duration_calls','copy_count','copy_shared','active'):
+            if type(row[field]) is not int:return False
+        ref=row['kind']-9
+        if ref not in range(11) or row['role'] not in (0,1) or row['status']!=1 or row['line'] or row['inserted']!=1:return False
+        before=bytes.fromhex(row['before']);after=bytes.fromhex(row['after']);raw=original_argument(row['role'])
+        entries=row['entries'];names=[e['name'] for e in entries];base=['evt_task_gle_iob_create_es_task','evt_task_comm_task_start']
+        copied=ref in (2,3,4,5,7,9,10);pre=ref in (1,2,3,4,5,6,10)
+        if row['retained']!=int(not pre) or row['duration_calls']!=int(not pre):return False
+        if row['result']!=((-4 if pre else -3 if ref in (7,8) else 0)&0xffffffff):return False
+        if row['guard_calls']!=(1 if ref in (5,6) else 0 if pre else 2):return False
+        if row['active']!=int(ref in (1,6,8)) or row['copy_count']!=int(copied):return False
+        if ref not in (1,) and not any(q['list_offset']==44 for q in queries):return False
+        if ref in (0,4,5,6,7,8,9) and not all(any(q['list_offset']==o for q in queries) for o in (44,56,68)):return False
+        if ref==9 and not any(p['node_task_id']==0x2e0002 and p['result']==0 for p in predicates):return False
+        if copied and ref!=7:base+=['es_create_elt_and_cpy_without_hdr']
+        if not pre:base+=['evt_task_comm_task_update','evt_sched_update_task','es_check_param','es_update_elt_by_param']
+        if ref==7:base+=['es_create_elt_and_cpy_without_hdr']
+        if names!=base or bytes.fromhex(entries[1]['argument'])!=raw or bytes.fromhex(row['captured_after'])!=raw:return False
+        if len(before)!=72 or len(after)!=72:return False
+        if pre:
+            if before!=after or row['rom_writes']:return False
+        else:
+            # Validate all unchanged actual constructor/API/ROM bytes with the
+            # existing full checker after removing only declared copy entries.
+            basic=dict(row,kind=0,entries=[e for e in entries if e['name']!='es_create_elt_and_cpy_without_hdr'])
+            if not _validate(basic):return False
+        if copied and not any(p['node']==row['copy_node_address'] and p['result']==int(ref!=9) for p in predicates):return False
+        if not copied:return row['copy_shared']==0 and row['copy_before']==bytes(72).hex() and row['copy_after']==bytes(72).hex()
+        clone=next(e for e in entries if e['name']=='es_create_elt_and_cpy_without_hdr')
+        source=bytes.fromhex(clone['source_node']);copy=bytes.fromhex(row['copy_node'])
+        if len(source)!=32 or len(copy)!=32 or copy[:4]!=bytes(4) or copy[4:]!=source[4:]:return False
+        if row['copy_shared']!=int(int.from_bytes(copy[8:12],'little')==int(row['primary_configuration'],16)):return False
+        if row['copy_shared']!=int(ref not in (9,10)) or row['copy_before']!=row['copy_after']:return False
+        expected_copy=bytes([0x63])*72 if ref in (9,10) else after if ref==7 else before
+        return bytes.fromhex(row['copy_before'])==expected_copy
+    except (KeyError,TypeError,ValueError,IndexError,StopIteration,OverflowError):return False
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('name')
     p.add_argument('--qemu',type=Path,required=True);p.add_argument('--probe-dir',type=Path,required=True)
+    p.add_argument('--reference-matrix',action='store_true',help='22 explicit active/queued/shared-copy reference cases; default duration fixture only')
     p.add_argument('--duration-mode',choices=('fixture','rom'),default='fixture',help='ROM additionally executes original duration/default/list arithmetic; coex consumer remains a recorder')
     a=p.parse_args();qemu=a.qemu.resolve()
     real_duration=a.duration_mode=='rom'
+    references=a.reference_matrix
+    if references and real_duration:p.error('reference matrix is a separate fixture-duration profile')
     sections=dict(SECTIONS)
     members=dict(MEMBERS)
+    if references:
+        members['evt_sched_util_ram.c.obj']=('es_create_elt_and_cpy_without_hdr',)
+        sections.update(rom_list_locate=(0x13492a,26),rom_task_predicate=(0x139c36,16))
     if real_duration:members['coex_if.c.obj']=('coex_if_btstate_set','coex_if_btstate_get','coex_if_btstate_get_bletype','coex_if_btstate_get_gletype','coex_if_btstate_set_bletype','coex_if_btstate_set_gletype')
     if real_duration:sections.update(rom_duration=(0x139a5a,330),rom_list_first=(0x13471e,4))
     fixtures=[v for v in FIXTURES if not (real_duration and v.startswith('es_dur_compute'))]
+    if references:
+        fixtures=[v if v!='ES insertion and task list' else 'ES insertion/raw queue construction, allocation, memcpy_s and retirement remain fixtures; original clone/list lookup/task predicate execute' for v in fixtures]
     if real_duration:fixtures+=['coex_adapter_st_get/set are deterministic state-cache fixtures; actual original coex consumer executes; no shared hardware/notification timing proof']
     if Path(a.name).name!=a.name or a.name in ('.','..'):p.error('new artifact directory name required')
     if sha(LIB)!=PIN or sha(ROM)!=ROM_PIN:p.error('pinned Controller/ROM identity changed')
@@ -173,6 +233,7 @@ def main():
         data=subprocess.check_output([TOOL/'riscv32-linux-musl-ar','p',LIB,member]);obj=out/f'vendor{i}.o';obj.write_bytes(data);objects.append(obj)
         originals[member]={'sha256':hashlib.sha256(data).hexdigest(),'sections':{}}
         if member=='coex_if.c.obj':run([TOOL/'riscv32-linux-musl-objcopy','--add-symbol=native_coex_if_btstate_set=.text.coex_if_btstate_set:0,global,function','--weaken-symbol=coex_if_btstate_set',obj])
+        if member=='evt_sched_util_ram.c.obj':run([TOOL/'riscv32-linux-musl-objcopy','--weaken-symbol=g_es_priority',obj])
         if member=='evt_sched_ram.c.obj':run([TOOL/'riscv32-linux-musl-objcopy','--weaken-symbol=evt_sched_delete_task',obj])
         for n in names:
             dest=out/(n+'.bin');run([TOOL/'riscv32-linux-musl-objcopy','-O','binary','-j','.text.'+n,obj,dest])
@@ -189,17 +250,22 @@ def main():
     flags=['-march=rv32imafc','-mabi=ilp32f','-msmall-data-limit=0','-Os','-g','-fno-common','-ffunction-sections','-fdata-sections',
         '-ffreestanding','-fno-builtin','-fno-pic','-fno-pie','-DWS63_AUDIO_NATIVE_TEST=1']
     if real_duration:flags+=['-DWS63_SCHEDULE_ROM_DURATION=1']
+    if references:flags+=['-DWS63_SCHEDULE_REFERENCE_MATRIX=1']
     source=out/'source';flags+=['-I'+str(source/d) for d in ('include','core','platform','tests/native_stubs')]
     for src in ('platform/ws63_native_scheduler.c','tests/test_native_schedule_contract_rv32.c'):
         obj=out/(Path(src).stem+'.o');run([TOOL/'riscv32-linux-musl-gcc',*flags,'-c',source/src,'-o',obj]);objects.append(obj)
+        if references and src.endswith('test_native_schedule_contract_rv32.c'):run([TOOL/'riscv32-linux-musl-objcopy','--weaken-symbol=list_locate','--weaken-symbol=es_elt_cmp_task_id',obj])
     runtime=out/'runtime.a';shutil.copy2(RUNTIME,runtime)
     elf=out/'contract.elf';rom_symbols=['-Wl,--defsym=es_dur_compute=0x139afa'] if real_duration else []
+    if references:rom_symbols+=['-Wl,--defsym=list_locate=0x13492a,--defsym=es_elt_cmp_task_id=0x139c36']
     run([TOOL/'riscv32-linux-musl-gcc',*flags,'-nostdlib','-static','-no-pie',
         '-Wl,--gc-sections,--no-relax,-T,'+str(out/'link.ld')+',-Map,'+str(out/'contract.map'),*objects,runtime,*rom_symbols,'-o',elf])
     symbols=symbol_table(elf)
     for n in ('es_check_param','es_update_elt_by_param','es_get_es_type','es_get_priority','log_event_print2'):
         expected={'es_check_param':0x139cec,'es_update_elt_by_param':0x139dd4,'es_get_es_type':0x14cb70,'es_get_priority':0x14cb78,'log_event_print2':0x14ce18}[n]
         if symbols[n]!=expected:raise ValueError('fixed original ROM/patch address '+n)
+    if references:
+        if symbols['list_locate']!=0x13492a or symbols['es_elt_cmp_task_id']!=0x139c36:raise ValueError('original query/predicate address')
     if real_duration:
         for n,addr in {'es_dur_compute':0x139afa,'g_es_env':0x182748,'ws63_schedule_duration_state':0x1827cc,'coex_if_btstate_set':0x14ca60}.items():
             if symbols[n]!=addr:raise ValueError('pinned native shared/ROM address '+n)
@@ -210,14 +276,17 @@ def main():
     (out/'linked.asm').write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-D',elf]))
     (out/'inputs.json').write_text(json.dumps(dict(repository=repository_state(),qemu=dict(path=str(qemu),sha256=sha(qemu)),
         controller=dict(path=str(LIB),sha256=PIN),rom=dict(path=str(ROM),sha256=ROM_PIN),runtime=dict(path=str(RUNTIME),sha256=sha(runtime)),
-        original_archive_members=originals,duration_mode=a.duration_mode,fixtures=fixtures,probe_dependencies={n:sha(support/n) for n in deps},
+        original_archive_members=originals,duration_mode=a.duration_mode,reference_matrix=references,fixtures=fixtures,probe_dependencies={n:sha(support/n) for n in deps},
         source={str(f.relative_to(source)):sha(f) for f in source.rglob('*') if f.is_file()}),indent=2)+'\n')
     rows=[];names=[n for group in MEMBERS.values() for n in group]+['es_check_param','es_update_elt_by_param']
     if real_duration:names+=['es_dur_compute']
+    if references:names+=['es_create_elt_and_cpy_without_hdr','list_locate','es_elt_cmp_task_id']
     roots={symbols[n]:n for n in names};roots[symbols['ws63_schedule_done']]='done'
     cases=[(k,r,c) for c in range(10) for k in (0,2,3,4,5,8) for r in (0,1)] if real_duration else [(k,r,0) for k in range(9) for r in (0,1)]
+    if references:cases=[(k,r,0) for k in range(9,20) for r in (0,1)]
     for kind,role,scenario in cases:
         row=dict(kind=kind,role=role,entries=[],rom_writes=[])
+        if references:row.update(reference_matrix=True,actual_reference_query=True,reference_queries=[],reference_predicates=[])
         if real_duration:row.update(duration_mode='rom',scenario=scenario,duration_writes=[],coex_trace=[],unexpected_duration_writes=[],duration_prime_writes=[],coex_prime_trace=[],coex_native_trace=[],coex_native_prime_trace=[])
         with tempfile.TemporaryDirectory(prefix='ws63-schedule-rv32-',dir='/tmp') as tmp:
             sock=Path(tmp)/'gdb';cmd=[str(qemu),'-M','ws63','-S','-display','none','-monitor','none','-serial','null','-kernel',str(elf),
@@ -230,18 +299,38 @@ def main():
                     g=RSP(sock)
                     for n,(addr,length) in sections.items():
                         if g.read(addr,length).to_bytes(length,'little')!=(out/(n+'.bin')).read_bytes():raise ValueError('loaded original ROM bytes differ')
+                    if references:
+                        head=symbols['g_es_env']+32;value=symbols['node'].to_bytes(4,'little').hex()
+                        if g.request(f'M{head:x},4:{value}')!='OK':raise ValueError('raw model root queue initialization')
                     raw=bytearray.fromhex(g.request('g'))
                     for reg,value in {1:0xa7ff00,2:0xa7f000,3:0,10:kind,11:role,12:scenario,32:symbols['ws63_schedule_run']}.items():raw[reg*4:reg*4+4]=value.to_bytes(4,'little')
                     if g.request('G'+raw.hex())!='OK':raise ValueError('register setup')
                     for pc in roots:
                         if g.request(f'Z0,{pc:x},2')!='OK':raise ValueError('breakpoint')
-                    for _ in range(20):
+                    for _ in range(200):
                         g.request('c');regs=registers(g);pc=regs[32]
                         if roots.get(pc)=='done':break
                         if pc not in roots:raise ValueError('unexpected stop '+hex(pc))
-                        n=roots[pc];priming=(n=='es_dur_compute' and not any(e['name']=='evt_task_comm_task_update' for e in row['entries']))
+                        n=roots[pc]
+                        if references and n in ('list_locate','es_elt_cmp_task_id'):
+                            if g.request(f'z0,{pc:x},2')!='OK':raise ValueError('query breakpoint removal')
+                            if n=='list_locate':
+                                row['reference_queries'].append(dict(pc=hex(pc),list_offset=regs[10]-symbols['g_es_env'],predicate=hex(regs[11]),task_id=g.read(regs[12])))
+                                g.request('s')
+                            else:
+                                event=dict(pc=hex(pc),node=hex(regs[10]),environment=hex(g.read(regs[10]+4)),task_id=g.read(regs[11]))
+                                event['node_task_id']=g.read(int(event['environment'],16));through=regs[1]
+                                for _ in range(20):
+                                    if registers(g)[32]==through:break
+                                    g.request('s')
+                                else:raise ValueError('task predicate instruction budget')
+                                event['result']=registers(g)[10];row['reference_predicates'].append(event)
+                            if g.request(f'Z0,{symbols[n]:x},2')!='OK':raise ValueError('query breakpoint rearm')
+                            continue
+                        priming=(n=='es_dur_compute' and not any(e['name']=='evt_task_comm_task_update' for e in row['entries']))
                         entry=dict(name='es_dur_compute_init' if priming else n,pc=hex(pc));row['entries'].append(entry)
                         if g.request(f'z0,{pc:x},2')!='OK':raise ValueError('breakpoint removal')
+                        if n=='es_create_elt_and_cpy_without_hdr':entry['source_node']=g.read(regs[10],32).to_bytes(32,'little').hex()
                         if n in ('evt_task_comm_task_start','evt_task_comm_task_update'):
                             addr=regs[11] if n.endswith('start') else regs[10];entry['argument']=g.read(addr,36).to_bytes(36,'little').hex()
                         if n in ('es_update_elt_by_param','es_dur_compute'):
@@ -268,7 +357,7 @@ def main():
                             if n=='es_dur_compute' and priming:
                                 if g.request(f'Z0,{symbols[n]:x},2')!='OK':raise ValueError('duration breakpoint rearm')
                     else:raise ValueError('fixture stop budget')
-                    for field in ('status','line','retained','guard_calls','inserted')+(() if real_duration else ('duration_calls',)):
+                    for field in ('status','line','retained','guard_calls','inserted','result')+(() if real_duration else ('duration_calls',)):
                         row[field]=g.read(symbols['ws63_schedule_'+field])
                     for field,size in (('captured',36),('before',72),('after',72)):
                         row['captured_after' if field=='captured' else field]=g.read(symbols['ws63_schedule_'+field],size).to_bytes(size,'little').hex()
@@ -283,7 +372,12 @@ def main():
                         for suffix in ('before','after'):row['adapter_'+suffix]=[g.read(symbols['ws63_schedule_adapter_'+suffix]+4*i) for i in range(2)]
                         row['coex_capture']=[g.read(symbols['ws63_schedule_coex']+4*i) for i in range(6)]
                         for suffix in ('before','after'):row['extra_'+suffix]=g.read(symbols['ws63_schedule_extra_'+suffix],216).to_bytes(216,'little').hex()
-                    row['independent_pass']=validate_rom_duration(row) if real_duration else validate(row);rows.append(row)
+                    if references:
+                        for key in ('copy_count','copy_shared','active'):row[key]=g.read(symbols['ws63_schedule_'+key])
+                        for suffix in ('before','after'):row['copy_'+suffix]=g.read(symbols['ws63_schedule_copy_'+suffix],72).to_bytes(72,'little').hex()
+                        row['copy_node']=g.read(symbols['copy_node'],32).to_bytes(32,'little').hex()
+                        row['copy_node_address']=hex(symbols['copy_node']);row['root_node_address']=hex(symbols['node']);row['primary_configuration']=hex(symbols['cfg'])
+                    row['independent_pass']=validate_reference(row) if references else validate_rom_duration(row) if real_duration else validate(row);rows.append(row)
                     (out/f'case-{label}.json').write_text(json.dumps(row,indent=2)+'\n');print(kind,role,scenario,row['status'],row['line'],row['independent_pass'],flush=True)
                 finally:
                     (out/f'case-{label}-trace.json').write_text(json.dumps(row,indent=2)+'\n')
@@ -292,7 +386,7 @@ def main():
                     try:proc.wait(timeout=5)
                     except subprocess.TimeoutExpired:proc.kill();proc.wait()
     result=dict(passed=all(r['independent_pass'] for r in rows),cases=len(rows),hardware_validation=False,
-        live_update_safe=False,actual_event_barrier_proven=False,auto_enabled=False,duration_mode=a.duration_mode,fixtures=fixtures,
+        live_update_safe=False,actual_event_barrier_proven=False,auto_enabled=False,duration_mode=a.duration_mode,reference_matrix=references,actual_reference_query=references,fixtures=fixtures,
         scope='actual C/original constructor/API/ROM; explicit rom profile executes original duration arithmetic/coex consumer with cache adapters; no modem, RF, complete coex hardware, future event or PCM acceptance',rows=rows)
     (out/'result.json').write_text(json.dumps(result,indent=2)+'\n');return 0 if result['passed'] else 1
 

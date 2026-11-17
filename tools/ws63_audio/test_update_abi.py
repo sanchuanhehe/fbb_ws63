@@ -269,4 +269,31 @@ class EventRetirementABI(unittest.TestCase):
             with self.assertRaises(ValueError):event_retirement_contract(*x)
 
 
+
+
+class SharedCopyAbi(unittest.TestCase):
+    @staticmethod
+    def fixture():
+        def rows(data):return '\n'.join(f'{a:x}: 00000013 {op} {arg}' for a,op,arg in data)
+        copy=rows([(4,'li','a0,32'),(0x14,'li','a3,28'),(0x16,'addi','a2,s1,4'),
+                   (0x1a,'mv','a1,a3'),(0x1c,'addi','a0,a0,4'),(0x26,'sw','zero,0(s0)')])
+        copy+='\n8: R_RISCV_CALL dts_malloc\n1e: R_RISCV_CALL memcpy_s\n'
+        insert='18: R_RISCV_CALL es_create_elt_and_cpy_without_hdr\n3a: R_RISCV_CALL es_elt_insert\n48: R_RISCV_CALL es_calc_next_sn_and_timestamp\n'
+        destroy=''.join('0: R_RISCV_HI20\tg_es_env+'+v+'\n' for v in ('0x2c','0x38','0x44'))+'es_elt_cmp_task_id\n'
+        cancel=rows([(0x139f10,'addi','a0,a0,1932'),(0x139f16,'jal','ra,0x13486a')])
+        return [copy,insert,destroy,cancel]
+
+    def test_actual_copy_pointer_and_insert_order_witness(self):
+        from audit_iob_abi import schedule_copy_reference_contract
+        self.assertTrue(all(schedule_copy_reference_contract(*self.fixture()).values()))
+
+    def test_wrong_extent_field_queue_or_data_substitution_rejected(self):
+        from audit_iob_abi import schedule_copy_reference_contract
+        for i,old,new in ((0,'a0,32','a0,72'),(0,'a3,28','a3,24'),(0,'a2,s1,4','a2,s1,8'),
+            (0,'sw zero,0(s0)','.word zero,0(s0)'),(0,'memcpy_s','other'),
+            (1,'18: R_RISCV_CALL','48: R_RISCV_CALL'),(1,'es_elt_insert','other'),
+            (2,'+0x38','+0x50'),(2,'es_elt_cmp_task_id','other'),(3,'1932','1920'),(3,'jal','word')):
+            values=self.fixture();values[i]=values[i].replace(old,new)
+            with self.assertRaises(ValueError):schedule_copy_reference_contract(*values)
+
 if __name__=='__main__':unittest.main()

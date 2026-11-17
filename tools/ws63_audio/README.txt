@@ -6717,3 +6717,19 @@ original-case/result hashes, no hardware pass claim. Unit negatives require
 all shared stores (including repeated clamps), original consumer coverage,
 separate before/after states and no other-task writes. Default and ROM profile
 outputs must not be mixed or interpreted as formal PCM callback delivery.
+
+Add `--reference-matrix` (separate from --duration-mode rom) to execute22 cases
+using actual geometry C and original es_create_elt_and_cpy_without_hdr. Its32B
+allocation/28B copy includes the config pointer; this is not a deep config clone.
+Trace active task byte7, native copy lists+44/+56/+68, same/other task identities,
+guard-time changes, raw original node and shared config before/after. Allocation,
+memcpy_s and retirement are labeled fixtures; the reference profile executes
+original ROM list_locate/task-ID predicate against the raw model queue heads; no actual Controller
+pool, radio event, complete accepted-instant or whole-update barrier is proven.
+Pre-call BUSY has no native geometry write; post-call STATE retains resources.
+Default18 and explicit ROM120 profiles remain separate regression scopes.
+fixtures/native-schedule-references.json supplies curated detector inputs with
+original hashes. audit_iob_abi.py --schedule-future-only now also emits the exact
+copy/insert/advance order and native three-list deletion witnesses. All are
+software/read-only operations, no USB/reset/flash. Do not count normal SDK
+image equivalence (private function GC) as executing this path on hardware.

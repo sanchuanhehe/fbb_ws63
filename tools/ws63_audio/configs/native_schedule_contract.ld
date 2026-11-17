@@ -3,6 +3,8 @@
 OUTPUT_ARCH(riscv)
 ENTRY(ws63_schedule_run)
 SECTIONS {
+ .rom_list_locate 0x13492a : { KEEP(*(.rom_list_locate)) }
+ .rom_task_predicate 0x139c36 : { KEEP(*(.rom_task_predicate)) }
  .rom_list_first 0x13471e : { KEEP(*(.rom_list_first)) }
  .rom_duration 0x139a5a : { KEEP(*(.rom_duration)) }
  .coex 0x14ca60 : { KEEP(*(.fixed.coex)) }
@@ -34,6 +36,9 @@ ASSERT(ADDR(.bss)+SIZEOF(.bss)<0xa70000,"fixture RAM bank")
  * the full unmodified duration fragment is linked. */
 ASSERT(SIZEOF(.rom_duration)==0 || SIZEOF(.rom_duration)==330,"pinned duration/helpers extent")
 ASSERT(SIZEOF(.rom_list_first)==0 || SIZEOF(.rom_list_first)==4,"pinned list-first extent")
-ASSERT(SIZEOF(.native_es_env)==0 || SIZEOF(.native_es_env)==64,"pinned ES global extent")
+ASSERT(SIZEOF(.native_es_env)==0 || SIZEOF(.native_es_env)==132,"pinned ES global extent")
 ASSERT(SIZEOF(.native_duration)==0 || SIZEOF(.native_duration)==12,"shared native duration extent")
 ASSERT(ADDR(.coex)+SIZEOF(.coex)<0x14cb70,"coex observer test patch boundary")
+
+ASSERT(SIZEOF(.rom_list_locate)==0 || SIZEOF(.rom_list_locate)==26,"pinned list locate extent")
+ASSERT(SIZEOF(.rom_task_predicate)==0 || SIZEOF(.rom_task_predicate)==16,"pinned task-id predicate extent")

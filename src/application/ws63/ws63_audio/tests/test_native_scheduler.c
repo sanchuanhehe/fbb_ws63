@@ -7,10 +7,11 @@
 
 /* Real publication helper, explicitly modeled native list/32-bit pointers,
  * clock and native future branch. Not Controller or hardware execution. */
-alignas(4) uint8_t g_es_env[64];
+alignas(4) uint8_t g_es_env[132];
 static alignas(4) uint8_t env[368],other[368],node[32],config[72],node2[32],config2[72];
 static unsigned irq,in_irq,published,guard_calls,guard_move,clock_calls;
 static uint64_t now;
+static unsigned queued_mask;
 static int absent,native_error,native_corrupt,guard_error,clock_back;
 static uint16_t r16(const uint8_t *p) { return (uint16_t)(p[0]|((uint16_t)p[1]<<8)); }
 static uint32_t r32(const uint8_t *p) { return p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24); }
@@ -27,8 +28,9 @@ int es_elt_cmp_task_id(const void *a,const void *b)
 { const uint8_t *n=a;return r32(ws63_test_scheduler_pointer(r32(n+4)))==r32(b); }
 void *list_locate(void *list,int (*compare)(const void *,const void *),const void *id)
 {
-    assert(irq && list==g_es_env+32 && compare==es_elt_cmp_task_id);
-    return absent?NULL:compare(node,id)?node:NULL;
+    assert(irq && compare==es_elt_cmp_task_id);
+    for(unsigned i=0;i<3;i++)if(list==g_es_env+44u+12u*i)return (queued_mask&(1u<<i)) && compare(node2,id)?node2:NULL;
+    assert(list==g_es_env+32);return absent?NULL:compare(node,id)?node:NULL;
 }
 int evt_sched_update_acl_param_with_instant(const uint32_t *p)
 {
@@ -60,7 +62,7 @@ static ws63_native_schedule_view setup(void)
     w32(env,0x2e0001);w32(other,0x2e0001);env[6]=other[6]=0x83;
     w32(node+4,1);w32(node+8,2);w32(node+12,1000);w16(node+24,100);w16(node+26,20);
     w32(config+4,80);w32(config+8,5750);w32(config+12,5750);config[27]=2;w16(config+54,98);
-    published=guard_calls=guard_move=clock_calls=in_irq=0;absent=native_error=native_corrupt=guard_error=clock_back=0;now=1000;
+    published=guard_calls=guard_move=clock_calls=in_irq=queued_mask=0;absent=native_error=native_corrupt=guard_error=clock_back=0;now=1000;
     ws63_native_schedule_view v;assert(ws63_native_schedule_read(env,&v)==AUDIO_OK);
     assert(v.event==100 && v.period==80 && v.tick==1000 && v.fine==20 && !v.pending && v.processed_event==98);
     return v;
@@ -96,11 +98,13 @@ static audio_result full_guard(void *user,unsigned phase)
     if(full_guard_damage==3)++full_input.bytes[35];
     if(full_guard_damage==4)now=full_request.deadline_us;
     if(full_guard_damage==5)absent=1;
+    if(full_guard_damage==6)queued_mask=4;
+    if(full_guard_damage==7)env[7]=1;
     return guard_error?AUDIO_E_STATE:AUDIO_OK;
 }
 static ws63_native_schedule_view full_setup(void)
 {
-    ws63_native_schedule_view view=setup();
+    ws63_native_schedule_view view=setup();memcpy(node2,node,sizeof(node2));
     memset(&full_input,0x63,sizeof(full_input));
     w32(full_input.bytes,view.task_id);w32(full_input.bytes+8,view.period);
     w32(full_input.bytes+12,view.duration8_us);w32(full_input.bytes+16,view.duration12_us);
@@ -148,11 +152,25 @@ static void immediate_geometry_contract(void)
         assert(result==error && !retained && !full_calls &&
             !memcmp(saved,config,sizeof(saved)));
     }
-    for(unsigned phase=0;phase<=1;phase++)for(unsigned bad=1;bad<=5;bad++) {
+    for(unsigned phase=0;phase<=1;phase++)for(unsigned bad=1;bad<=7;bad++) {
         view=full_setup();retained=0;full_guard_phase=phase;full_guard_damage=bad;
         audio_result result=full_update(&view,&retained);
         assert(result!=AUDIO_OK && retained==phase && full_calls==phase);
     }
+    /* A native copy carries the SAME config pointer, not a detached budget.
+     * Preexisting references reject before guards/native write. Removing only
+     * a pending flag or observing a quiet EEQ cannot hide any queued copy. */
+    for(unsigned source=0;source<4;source++) {
+        view=full_setup();retained=0;memcpy(node2,node,sizeof(node2));
+        if(source==3)env[7]=1;else queued_mask=1u<<source;
+        uint8_t before[72];memcpy(before,config,sizeof(before));
+        assert(full_update(&view,&retained)==AUDIO_E_BUSY && !retained && !full_calls && !guard_calls &&
+            !memcmp(before,config,sizeof(before)) && r32(node2+8)==r32(node+8));
+    }
+    view=full_setup();retained=0;queued_mask=7;
+    memcpy(node2,node,sizeof(node2));w32(node2+4,3);w32(node2+8,4);w32(other,0x2e0002);
+    uint8_t unrelated[72];memcpy(unrelated,config2,sizeof(unrelated));
+    assert(full_update(&view,&retained)==AUDIO_OK && retained && full_calls==1 && !memcmp(unrelated,config2,sizeof(unrelated)));
     view=full_setup();retained=0;guard_error=1;
     assert(full_update(&view,&retained)==AUDIO_E_STATE && !retained && !full_calls);
     for(unsigned bad=0;bad<=5;bad++) {

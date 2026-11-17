@@ -37,10 +37,15 @@ typedef audio_result (*ws63_native_geometry_guard)(void *,unsigned phase);
  * Caller must own the actual environment/lifetime and exclude old/new native
  * events with a real scheduling/resource barrier. phase0/1 guards run under
  * IRQ exclusion, no application callbacks, allocation, printing or waits.
- * This helper does not create that barrier or authorize media/AUTO updates.
+ * Checks actual task byte7 and native copy lists+44/+56/+68 before and after
+ * its internal guard; original32B copies share the config pointer. Busy before
+ * the native call has no geometry write; new references after it mean STATE
+ * with retained1. This partial gate does not create the accepted event/map/
+ * resource/nonce barrier or authorize media/AUTO updates.
  * Only period and two independently named microsecond duration fields change
  * in the captured template; other fields are never reconstructed from guesses.
- * Native may recompute durations and reset its priority-aging fields; OK needs
+ * Native recomputes shared es_dur_params/coex state and resets priority aging;
+ * these effects are not merely owner-local writes. OK needs
  * exact geometry/identity readback, not just native return0. From the native
  * call onward retained=1 even on failure; never blindly rollback/free/retry.
  * Inputs must be immutable/nonoverlapping; retained initially0. No normal

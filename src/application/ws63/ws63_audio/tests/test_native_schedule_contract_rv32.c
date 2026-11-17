@@ -11,7 +11,7 @@
 
 static _Alignas(4) uint8_t env[368],node[32],cfg[72],prepared[88];
 #ifdef WS63_SCHEDULE_ROM_DURATION
-_Alignas(4) __attribute__((section(".native.es_env"))) uint8_t g_es_env[64];
+_Alignas(4) __attribute__((section(".native.es_env"))) uint8_t g_es_env[132];
 __attribute__((section(".native.duration"))) uint8_t ws63_schedule_duration_state[12];
 static _Alignas(4) uint8_t extra_env[3][368],extra_node[3][32],extra_cfg[3][72];
 uint8_t ws63_schedule_extra_before[216],ws63_schedule_extra_after[216],ws63_schedule_duration_before[12];
@@ -30,10 +30,17 @@ __attribute__((section(".fixed.coex"),noinline)) int coex_if_btstate_set(unsigne
     return native_coex_if_btstate_set(state,count);
 }
 #else
-_Alignas(4) uint8_t g_es_env[64];
+_Alignas(4) uint8_t g_es_env[132];
 #endif
 uint8_t g_es_priority[18]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0x21,0x32,0x43};
-volatile uint32_t ws63_schedule_status,ws63_schedule_line,ws63_schedule_kind;
+#ifdef WS63_SCHEDULE_REFERENCE_MATRIX
+static _Alignas(4) uint8_t copy_node[32],other_node[32],other_env[368],other_cfg[72];
+uint8_t ws63_schedule_copy_before[72],ws63_schedule_copy_after[72];
+volatile uint32_t ws63_schedule_copy_count,ws63_schedule_copy_shared,ws63_schedule_active;
+extern void *es_create_elt_and_cpy_without_hdr(void *);
+static void reference_copy(unsigned head,unsigned other);
+#endif
+volatile uint32_t ws63_schedule_status,ws63_schedule_line,ws63_schedule_kind,ws63_schedule_result;
 volatile uint32_t ws63_schedule_inserted,ws63_schedule_native_calls,ws63_schedule_duration_calls;
 volatile uint32_t ws63_schedule_retained,ws63_schedule_guard_calls;
 ws63_native_schedule_template ws63_schedule_captured;
@@ -69,7 +76,15 @@ int es_elt_cmp_task_id(const void *n,const void *id){return r32((const uint8_t *
 extern int evt_sched_update_task(const void *);
 void *list_locate(void *list,int (*cmp)(const void *,const void *),const void *id)
 {
-    CHECK(list==g_es_env+32 && cmp==es_elt_cmp_task_id);
+    CHECK(cmp==es_elt_cmp_task_id);
+    if(list==g_es_env+44 || list==g_es_env+56 || list==g_es_env+68) {
+#ifdef WS63_SCHEDULE_REFERENCE_MATRIX
+        void *copy=(void *)(uintptr_t)r32(list);return copy && cmp(copy,id)?copy:NULL;
+#else
+        return NULL;
+#endif
+    }
+    CHECK(list==g_es_env+32);
     /* Native-only list miss injection. C prechecks still use the valid owner. */
     uintptr_t caller=(uintptr_t)__builtin_return_address(0),begin=(uintptr_t)evt_sched_update_task;
     if(ws63_schedule_kind==4 && caller>=begin && caller<begin+160)return NULL;
@@ -105,12 +120,38 @@ void es_dur_compute(void)
     if(ws63_schedule_kind==7)clock_us=5000;
 }
 #endif
+#ifdef WS63_SCHEDULE_REFERENCE_MATRIX
+void *dts_malloc(unsigned bytes)
+{CHECK(bytes==32 && !ws63_schedule_copy_count);++ws63_schedule_copy_count;return copy_node;}
+int memcpy_s(void *out,unsigned capacity,const void *in,unsigned bytes)
+{CHECK(out==copy_node+4 && capacity==28 && bytes==28);memcpy(out,in,bytes);return 0;}
+static void reference_copy(unsigned head,unsigned other)
+{
+    CHECK(head==44 || head==56 || head==68);
+    if(other) {
+        w32(other_env,other==1?0x2e0002u:0x2e0001u);other_env[6]=0x83;
+        w32(other_node+4,(uint32_t)(uintptr_t)other_env);w32(other_node+8,(uint32_t)(uintptr_t)other_cfg);
+        memset(other_cfg,0x63,sizeof(other_cfg));
+    }
+    void *copy=es_create_elt_and_cpy_without_hdr(other?other_node:node);CHECK(copy==copy_node);
+    w32(g_es_env+head,(uint32_t)(uintptr_t)copy);
+    ws63_schedule_copy_shared=(r32(copy_node+8)==(uint32_t)(uintptr_t)cfg);
+    memcpy(ws63_schedule_copy_before,(void *)(uintptr_t)r32(copy_node+8),72);
+}
+#endif
 static audio_result barrier(void *user,unsigned phase)
 {
     CHECK(user==env && irq && phase<=1);++ws63_schedule_guard_calls;
     if(ws63_schedule_kind==3 && !phase)return AUDIO_E_STATE;
     if(ws63_schedule_kind==5 && phase)return AUDIO_E_STATE;
     if(ws63_schedule_kind==8 && phase)++ws63_schedule_request.duration8_us;
+#ifdef WS63_SCHEDULE_REFERENCE_MATRIX
+    unsigned ref=ws63_schedule_kind-9u;
+    if(ref==5 && !phase)reference_copy(44,0);
+    if(ref==6 && !phase)env[7]=1;
+    if(ref==7 && phase)reference_copy(68,0);
+    if(ref==8 && phase)env[7]=1;
+#endif
     return AUDIO_OK;
 }
 extern int evt_task_gle_iob_create_es_task(void *,const void *);
@@ -171,11 +212,17 @@ void ws63_schedule_run(unsigned kind,unsigned role,unsigned scenario)
     (void)scenario;
 #endif
     uint32_t target_period=ws63_schedule_request.period,target8=ws63_schedule_request.duration8_us,target12=ws63_schedule_request.duration12_us;
+#ifdef WS63_SCHEDULE_REFERENCE_MATRIX
+    CHECK(kind>=9 && kind<=19);unsigned ref=kind-9;
+    if(ref==1)env[7]=1;
+    if(ref>=2 && ref<=4)reference_copy(44u+12u*(ref-2u),0);
+    if(ref==9 || ref==10)reference_copy(56,ref==9?1u:2u);
+#endif
     if(kind==2)ws63_schedule_captured.bytes[31]=6;
     uint8_t retained=0;
     audio_result result=ws63_native_schedule_geometry(env,&ws63_schedule_view,&ws63_schedule_captured,
         &ws63_schedule_request,barrier,env,&retained);
-    ws63_schedule_retained=retained;memcpy(ws63_schedule_after,cfg,72);
+    ws63_schedule_result=(uint32_t)result;ws63_schedule_retained=retained;memcpy(ws63_schedule_after,cfg,72);
 #ifdef WS63_SCHEDULE_ROM_DURATION
     memcpy(ws63_schedule_extra_after,extra_cfg,sizeof(extra_cfg));
     memcpy(ws63_schedule_adapter_after,(const void *)ws63_schedule_adapter_words,sizeof(ws63_schedule_adapter_after));
@@ -183,9 +230,17 @@ void ws63_schedule_run(unsigned kind,unsigned role,unsigned scenario)
 #endif
     audio_result expected=kind==2?AUDIO_E_STALE:kind==3 || kind==5?AUDIO_E_STATE:
         kind==4?AUDIO_E_RESOURCE:kind==6 || kind==8?AUDIO_E_DATA:kind==7?AUDIO_E_TIMEOUT:AUDIO_OK;
+    unsigned expected_retained=kind==2 || kind==3?0u:1u;
+    unsigned unchanged=kind==2 || kind==3 || kind==4;
+#ifdef WS63_SCHEDULE_REFERENCE_MATRIX
+    unsigned pre=(ref>=1 && ref<=6) || ref==10;
+    expected=pre?AUDIO_E_BUSY:ref==7 || ref==8?AUDIO_E_STATE:AUDIO_OK;
+    expected_retained=!pre;unchanged=pre;ws63_schedule_active=env[7];
+    if(ws63_schedule_copy_count)memcpy(ws63_schedule_copy_after,(void *)(uintptr_t)r32(copy_node+8),72);
+#endif
     CHECK(result==expected && !irq);
-    CHECK(retained==(kind==2 || kind==3?0:1));
-    if(kind==2 || kind==3 || kind==4)CHECK(!memcmp(ws63_schedule_before,cfg,72));
+    CHECK(retained==expected_retained);
+    if(unchanged)CHECK(!memcmp(ws63_schedule_before,cfg,72));
     else CHECK(r32(cfg+4)==target_period && r32(cfg+12)==target12 && r32(cfg+8)==target8+(kind==6?1u:0u) && cfg[32]==0x43 && cfg[35]==0x43);
     CHECK(r32(node+12)==1000 && r16(node+24)==100 && r16(node+26)==20 && r16(cfg+54)==98 && !cfg[70]);
     ws63_schedule_status=1;ws63_schedule_done();

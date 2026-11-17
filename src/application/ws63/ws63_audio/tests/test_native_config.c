@@ -53,7 +53,7 @@ static unsigned eeq_calls;
 static uint32_t sync_update[4];static int sync_result;
 /* Native list/pointer ABI modeled explicitly, real future/lease code below.
  * Existing tracking tests keep their original native-call fixture behavior. */
-alignas(4) uint8_t g_es_env[64];
+alignas(4) uint8_t g_es_env[132];
 static alignas(4) uint8_t scheduler_nodes[8][32],scheduler_config[8][72];
 static int scheduler_probe,scheduler_corrupt,destroy_result,scheduler_hidden;
 static unsigned scheduler_publications;
