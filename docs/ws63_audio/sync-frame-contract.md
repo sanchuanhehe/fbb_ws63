@@ -1720,3 +1720,9 @@ counter起点94；角色为模型数据角色，不是板端G/T交换。另一�
 复核periodic-local-review-20261117-r1/result.json；源/原始命令与日志在同名前缀
 models、build及timed-rv32-regression目录。唯一头责任/普通标准数据面、正常AUTO、
 安全恢复/SLE/配对历史、校准时延/高格式低时延和M0～M5仍未完成。
+
+代码提交 `9c609f01fc304ef9277c27df8031c37fd82c9519`；统一索引
+`periodic-local-software-20261117-r1/index.json` 验证3118项，SHA-256
+`85ec1a992e8925d6602090f61bacf2edb1db7dc3a542a898407e30444586e587`。
+release-binding逐项绑定428源码blob和两SDK ELF/sign，新local HOST与timed RV32范围分列；
+代码提交时文档快照保留，随后计划/状态/预算由独立文档提交绑定。

@@ -5244,3 +5244,14 @@ b9b65fa0，普通BODY/AUTO未启用。本轮不重跑HOST全套/SDK，不升级�
 保留320B基线、4MHz/48k24双声道双向加密、低时延/AUTO及所有未修订M0～M5门槛。
 统一formal-core-software-20261117-r1/index.json，4652项；SHA256
 5f5591bf6dfe0889a27bc575da53e916904550788dd9f7b507c234db3cd5dcf2。失败/中间结果不回写。
+
+2026-11-17 source9c609f01：补齐本地立即组帧的标准BODY/identity入口，共用原定时校验。
+新API只接受untimed对象，保留now/deadline的本地组帧语义和metadata无r1/reference；
+归一化非零native起点，不从日志/ticket取得SDU。此为保留本地对照的接口补齐，不能
+替代目标的正常周期r1交付。普通service_channel尚未切BODY，唯一硬件头责任仍待闭合。
+1104/1105 ASan+UBSan、1282工具、两个SDK通过；原timed RV32组合64回调/消费/96PD通过，
+新local API仅HOST执行（每池16正式callback/consume），未在RV32/板端执行。428输入
+一致；两SDK sign与各自对照相同，新入口GC。无新池/task/credit、r1/cache/PHY改动。
+下一仍接实际标准数据面、正常协商/安装与真实身份，保留低时延/高格式/AUTO及M0～M5。
+统一periodic-local-software-20261117-r1/index.json，3118项，SHA256
+85ec1a992e8925d6602090f61bacf2edb1db7dc3a542a898407e30444586e587；goal ACTIVE。

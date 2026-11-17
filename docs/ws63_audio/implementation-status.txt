@@ -2229,3 +2229,15 @@ PCM发送。core及SDU/codec/native仍为生产C，backend/control/clock/transpo
 5f5591bf6dfe0889a27bc575da53e916904550788dd9f7b507c234db3cd5dcf2。
 唯一silicon头责任/线上标准SDU身份及普通数据面接入、正常native更新/AUTO、安全/
 恢复/SLE/配对历史/第三方/校准时延/高格式低时延/长测仍未完成，goal ACTIVE。
+
+2026-11-17 source9c609f01fc304ef9277c27df8031c37fd82c9519：新增本地立即standard BODY接收API。
+复用同一SDU/segment/N/原生origin验证，进入原untimed固定池/borrowed callback；严格
+区分timed/local对象和时间语义，输出LOCAL、reference0、delivery.version0。没有把
+该入口当正常r1交付，也没有改普通service_channel封装模式或启用自动识别/skip2。
+HOST1104/1105、1282工具、两SDK通过；新local每池16正式receive/consume，另8场景
+timed RV32回归64/64/96PD通过（非local API执行）。428组件输入一致，两个SDK sign
+均与对应旧候选相同，local/identified仍GC。新API/数据面接入与板端验收分开报告。
+本轮无设备/RF操作；唯一Controller头/真实线上身份、普通标准路径、正常AUTO、安全/
+恢复/SLE/配对历史/第三方/校准时延/高格式低时延与长测继续未完成。原FAIL不回写。
+统一periodic-local-software-20261117-r1/index.json：3118项，SHA256
+85ec1a992e8925d6602090f61bacf2edb1db7dc3a542a898407e30444586e587，goal ACTIVE。
