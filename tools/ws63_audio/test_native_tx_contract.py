@@ -1,7 +1,7 @@
 """Fail-closed composition evidence; actual QEMU runs are separate evidence."""
 import copy
 import unittest
-from native_tx_contract import independent_review, layout_check, periodic_vector, VENDOR
+from native_tx_contract import independent_review, layout_check, periodic_vector, VENDOR, COUNTERS
 
 
 def normal():
@@ -28,6 +28,66 @@ class TxCompositionEvidence(unittest.TestCase):
             pair_window=[99,500,2000,900,950,99,0,99,0,1000],length=323,raw=327,
             pcm=(bytes.fromhex('000a00')+data).hex(),pd_after=pd.hex())
         return row
+
+    def native_counter_single(self):
+        row=self.single();calls=[]
+        def sample(wire,count,selector):
+            rx=wire^0x1555555555
+            if selector is None:
+                group=wire//count+1
+                raw=(group&65535).to_bytes(2,'little')+((group>>16)&0xffffffff).to_bytes(4,'little')+(group>>48).to_bytes(4,'little')
+                return dict(name=COUNTERS[0],pc='0xa70400',args=[1,count,0xa68800],input_hex=raw.hex(),result=wire+count)
+            raw=(wire&0xffffffff).to_bytes(4,'little')+bytes([(wire>>32)|128,165])+(rx&0xffffffff).to_bytes(4,'little')+bytes([(rx>>32)|128])
+            return dict(name=COUNTERS[1],pc='0xa70500',args=[1,selector],input_hex=raw.hex(),result=rx if selector else wire)
+        for count in (1,2):
+            for wire in (0,2,65534,65536,0xfffffffe,0x100000000,(1<<39)-4,(1<<39)-2):
+                calls.extend((sample(wire,count,0),sample(wire,count,1),sample(wire,count,None)))
+        calls.extend((sample(99,1,None),sample(99,1,0),sample(99,1,None),sample(99,1,0)))
+        row.update(counter_functions_version=1,counter_boundary_checks=16,counter_calls=calls)
+        row['native_entries'] += [dict(name=v['name'],pc=v['pc']) for v in calls]
+        return row
+
+    def test_original_counters_require_explicit_scope_and_exact_boundary_calls(self):
+        row=self.native_counter_single()
+        self.assertTrue(independent_review(row,'secure',rx_identity_required=True,layout_required=True,counter_functions_required=True))
+        self.assertFalse(independent_review(row,'secure'))
+        self.assertFalse(independent_review(self.single(),'secure',counter_functions_required=True))
+        for key in ('counter_functions_version','counter_boundary_checks','counter_calls'):
+            bad=copy.deepcopy(row);bad.pop(key)
+            self.assertFalse(independent_review(bad,'secure',counter_functions_required=True),key)
+        for flag in (0,1,None):self.assertFalse(independent_review(row,'secure',counter_functions_required=flag))
+        # Changing the reserved top SED bit does not change the39-bit value.
+        bad=copy.deepcopy(row)
+        for v in bad['counter_calls']:
+            if v['name']==COUNTERS[1]:
+                raw=bytearray.fromhex(v['input_hex']);raw[4]^=128;raw[10]^=128;v['input_hex']=raw.hex()
+        self.assertTrue(independent_review(bad,'secure',counter_functions_required=True))
+
+    def test_counter_result_identity_missing_trace_or_byte_changes_fail(self):
+        row=self.native_counter_single()
+        for i in range(len(row['counter_calls'])):
+            for field,value in (('result',row['counter_calls'][i]['result']^1),('result',False),('pc','0xa60000')):
+                bad=copy.deepcopy(row);bad['counter_calls'][i][field]=value
+                self.assertFalse(independent_review(bad,'secure',counter_functions_required=True),(i,field))
+        for i,offset in ((0,0),(1,6),(2,0),(47,0),(48,0),(51,0)):
+            bad=copy.deepcopy(row);raw=bytearray.fromhex(bad['counter_calls'][i]['input_hex'])
+            raw[offset]^=1;bad['counter_calls'][i]['input_hex']=raw.hex()
+            self.assertFalse(independent_review(bad,'secure',counter_functions_required=True),(i,offset))
+        for i in (0,1,2,47,48,51):
+            bad=copy.deepcopy(row);bad['counter_calls'].pop(i)
+            self.assertFalse(independent_review(bad,'secure',counter_functions_required=True))
+        for key,value in (('counter_functions_version',True),('counter_boundary_checks',15),('captures',False)):
+            bad=copy.deepcopy(row);bad[key]=value
+            self.assertFalse(independent_review(bad,'secure',counter_functions_required=True))
+        bad=copy.deepcopy(row);bad['native_entries'].pop()
+        self.assertFalse(independent_review(bad,'secure',counter_functions_required=True))
+        symbols={name:0xa70000+2*i for i,name in enumerate(VENDOR+COUNTERS)}
+        symbols.update({name:0xa60000+2*i for i,name in enumerate(('ws63_contract_run','ws63_native_tx_open',
+            'ws63_native_tx_submit_input_window','ws63_service_tx_submit_periodic','evt_task_gle_iob_prog_hci_data'))})
+        symbols['ws63_test_em']=0x49010000
+        layout_check(symbols,'single-sdu',True)
+        symbols[COUNTERS[0]]=0xa60000
+        with self.assertRaises(ValueError):layout_check(symbols,'single-sdu',True)
 
     def test_single_exact_prefix_payload_pd_and_original_execution(self):
         row=self.single();self.assertTrue(independent_review(row,'secure',rx_identity_required=True,layout_required=True))

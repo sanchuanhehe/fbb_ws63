@@ -1,6 +1,6 @@
 # 周期同步适配体与正式交付的 C 契约
 
-最新接续位置：见文末“完整 SDU 首次适配层接收与事件组身份（2026-11-17 接续）”。普通固件仍为
+最新接续位置：见文末“原厂计数源与 Host ICB 消费者（2026-11-17 接续）”。普通固件仍为
 opaque；显式软件布局和 silicon 头生成/剥离责任分别验收。
 
 当前里程碑接续 `ca722221` 的整SDU实现，补充实际C与原厂构造器的封装组合验证；
@@ -1537,3 +1537,65 @@ credit；无本轮板端水位、完整调用链/ROM/IRQ/异常上界。沿用8K
 验证5840项，SHA-256 `1fccf96cbeb518d9e1b4b553a5b304851baa72710622617c447ed5cd10c1c9f7`。release-binding保存426源及四SDK ELF/sign SHA，
 精确复现命令位于各run的driver/commands/driver-command.json。文档冻结副本属于源码
 提交时；随后本阶段预算/计划更新由独立文档提交绑定，不覆盖原失败或既有索引。
+
+## 原厂计数源与 Host ICB 消费者（2026-11-17 接续）
+
+本轮接续87bfb072，不改生产数据面/协议配置；继续用户选择的软件核查，无设备/RF。
+原组合虽执行原厂PD构造，但cal_basecnt/get_base仍是替代函数。新增明确选项
+`native_tx_contract.py --counter-functions native`，同一个原sender/codec/重组/退休
+组合改用017a原库的两个未修改函数；不再仅靠夹具返回descriptor/wire两个数。
+默认fixture对照保留，原证据不升级。此变更仅影响测试/正式工具，不启用新板端模式。
+
+```text
+声明的post-START软件组字段env164/232/236 ──原厂cal_basecnt──→ descriptor base
+声明的SED TX64/66/68及RX70/72/74      ──原厂get_base────→ 独立39bit PDU base
+完整业务SDU → 原codec视图/owned copy → 原PD构造/上述原厂计数 → 传输夹具
+             → 标准BODY身份/分段/N校验 → 原周期重组callback → 原SDU退休join
+```
+
+env与SED在每个**模拟producer步**之前由夹具声明，未执行真实START/ES/EEQ或DMA；
+不是借helper执行证明事件状态天然一致。allocator、时间、MIC查询、list、transport和
+退休仍为夹具。原厂helper在vendor bank实际执行，入口/参数/输入字节/返回值及PC
+保留；实际原PD四函数的边界、store/readback、业务内容、容量/EM拒绝、取消/退休、
+恢复原地址和credit原判据继续执行。没有新增sender或PCM池。
+
+每种mode/profile首个正例额外运行16个BN1/2×8计数输入组合，覆盖0、2、65534、65536、
+0xfffffffe、0x100000000、2^39−4、2^39−2；分别查询TX/RX，并检查helper未修改env/SED。
+高字节bit7置位仍按7bit提取；cal输出是64bit算术，临界可返回2^39，绝不将其掩成
+合法native counter或自动证明owner可跨39bit回绕。原owner39bit门禁保持，预检不
+代替完整边界上的生产owner/真实事件生命周期验收。
+
+同一两片BODY例：标准组内SDU ordinal为[0,0]，原厂PD+2低5位为[0,1]。这直接证明
+在该显式软件组合中二者不同，不能把PD低5位当作标准SDU编号。不能反推任何硅片
+头字段自动生成行为或全部硬件模式的字段名；线上标准身份仍需核定实际责任接口。
+
+新Host静态证据：`gle_hci_tl_recv_data_buff`在type164分支选择
+`hci_tl_gle_recv_icb_data_proc`并入外部FSM；后者完整函数只有ret，没有拆头/重组/
+向上交付。`audit_iob_abi.py --framing-only` proof v3核查两个额外原函数及分支、
+handler重定位和队列目标，保留反例。它只闭合所选Host分支；上游callback注册和
+transport buffer lifetime未全证，不能从ret推断必然泄漏或已经安全释放。也不能
+以它推断硅片没有加/剥头；当前ISR owned-copy/任务回调桥保留，未增加第二处理者。
+
+最终新执行：native single36例/24PD、native pair32例/32PD，两个真实计数函数
+416次（cal176/get240），64次边界执行为上述16种输入在两mode×两profile重复。
+默认fixture控制36例/24PD。总104例/80原PD、76本地SDU退休和40低层RX回调；部分
+single为短/空SDU，不能合并为40正式PCM或板端回调。全1270工具测试通过，原C数据面
+只在QEMU组合执行；本轮没有新增HOST全套、SDK、硬件或Hi3322实板测试。
+
+所有新QEMU组件源426项一致；与87bfb072相比唯一组件变化为
+`tests/test_native_tx_contract_rv32.c`，其余425个（含全部生产C/H/配置）逐字节不变。
+该测试文件不编入SDK，未把旧1100/1101或四SDK写成本轮重跑；不报告新的板端栈水位、
+静态内存变化或完整调用链保证。QEMU边界局部数组属于隔离测试，不是Host任务预算。
+
+首native-single-r1中全部实际C例通过，但审计器把case74的两次构造按一次计算而
+报4例FAIL；原FAIL/result和raw保存。修正按真实capture次数核对helper调用后，冻结
+源码重新执行r2两模式。首Host审计r1带当前ELF，因旧allocator证据固定RAM-list地址
+与新ELF重定位不符而拒绝，原异常/选定段保存；r2仅审计本轮相关的archive/ROM范围，
+不放宽allocator检查，不宣称新ELF allocator或live layout通过。
+
+复现命令、原指令、raw与独立结果：native-counter-{single,pair}-20261117-r2、
+native-counter-fixture-control-20261117-r1、abi-host-icb-framing-20261117-r2、
+native-counter-review-20261117-r2。独立复核必须显式
+`counter_functions_required=True`，不得丢字段后退为legacy。silicon封装/剥头、真实
+线上SDU身份、完整标准数据面/正常更新/AUTO、安全恢复/同步/校准时延/高格式/长测等
+M0～M5继续未完成；本项证据不等于完整音频或标准互通通过。

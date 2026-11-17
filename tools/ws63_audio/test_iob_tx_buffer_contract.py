@@ -107,7 +107,7 @@ class FramingCpuContract(unittest.TestCase):
 
     def test_hci_icb_stub_is_not_a_working_alternate_iso_sender(self):
         q=framing_cpu_contract(self.parts)
-        self.assertEqual(q['version'],2)
+        self.assertEqual(q['version'],3)
         for key in ('hci_icb_input_copies_then_calls_selected_stub',
                     'hci_icb_allocator_is_malloc_not_em_node','hci_icb_selected_consumer_is_noop',
                     'acb_rx_software_reads_segment_and_subtracts_two',
@@ -120,6 +120,19 @@ class FramingCpuContract(unittest.TestCase):
         self.assertIn('not a transitive alias proof',q['initialization_scope'])
         self.assertIn('do not infer IOB hardware',q['acb_comparison_scope'])
         self.assertFalse(q['header_owner_proven'])
+
+    def test_host_type164_reaches_stub_not_a_hidden_sdu_parser(self):
+        q=framing_cpu_contract(self.parts)
+        self.assertTrue(q['checks']['host_type164_queues_selected_icb_consumer'])
+        self.assertTrue(q['checks']['selected_host_icb_rx_is_noop_not_sdu_parser'])
+        self.assertIn('entire body is ret',q['host_rx_scope'])
+        for key,old,new in (('host_rx_dispatch','a5,164','a5,163'),
+            ('host_rx_dispatch','s0,a5,100','s0,a5,e4'),
+            ('host_rx_dispatch','hci_tl_gle_recv_icb_data_proc','hci_tl_gle_recv_acb_data_proc'),
+            ('host_rx_dispatch','fsm_event_func_external','fsm_event_func_internal'),
+            ('host_icb_rx','ret','jr\ta5')):
+            bad=dict(self.parts);bad[key]=bad[key].replace(old,new)
+            with self.subTest(key=key,old=old),self.assertRaises(ValueError):framing_cpu_contract(bad)
 
     def test_raw_mode_producers_hci_input_and_acb_header_counterexamples(self):
         for key,old,new in (

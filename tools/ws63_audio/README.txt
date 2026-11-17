@@ -6837,3 +6837,35 @@ Complete-SDU receipt / immutable collection identity (2026-11-17)
   Verify with test_service_sdu_receipt, test_service_timing_evidence and
   test_wake_budget_evidence; actual C tests cover delayed clock work, unchanged
   320B control, refusal, cutover, conservative boundaries, aliasing and wrap.
+
+Original counter-source composition (2026-11-17)
+  native_tx_contract.py --counter-functions native explicitly selects the pinned
+  original cal_basecnt/get_base functions in the vendor bank; default remains
+  fixture. Only single-sdu/direct-sdu with plain/secure profiles are accepted.
+  Example (local research QEMU/probe dependencies as above):
+    python3 tools/ws63_audio/native_tx_contract.py NEW --case-set direct-sdu \
+      --counter-functions native --profiles plain secure \
+      --qemu PATH_TO_QEMU --probe-dir PATH_TO_RSP_HELPERS
+  This opens local Unix GDB sockets, executes isolated RV32 C/original functions,
+  and writes source/ELF/raw traces/JSON in a NEW artifacts directory. No USB,
+  hardware, network, flashing or reset. Counter inputs are declared env/SED
+  fixtures, seeded before modeled producer steps, not a real START/scheduler.
+  Allocator, time, MIC query, transport and retirement remain fixtures.
+
+  The first positive case per mode/profile performs16 raw-counter boundary
+  pairs (BN1/2 x eight values), verifies TX/RX39-bit extraction, post-increment
+  software group arithmetic and unchanged inputs. Entry/return traces preserve
+  raw env/SED bytes and explicit counter_functions_version=1; review requires
+  counter_functions_required=True, exact calls/oracles and bound ELF PCs.
+  This does not prove native event progression, frame/SDU field ownership,
+  air success, cipher, calibrated clocks or complete hardware retirement.
+  Standard BODY ordinal and native PD low5 remain separate; no automatic mode
+  enablement or private header is introduced. Default/old evidence is not
+  silently upgraded. Unit tests mutate records, counts, schema and results.
+
+  audit_iob_abi.py --framing-only now reports proof v3 for the pinned Host164
+  branch and its no-op ICB consumer. It still reports header_owner_proven=False.
+  --layout-elf is optional and its separate allocator witness remains tied to
+  its original RAM-list baseline. Newer ELF relocation can reject that witness;
+  use the archive/ROM-only scope when auditing only these Host CPU functions,
+  retain the rejection, and never claim a new allocator or live-layout result.

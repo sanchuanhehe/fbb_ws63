@@ -7,7 +7,15 @@
 #define evt_task_gle_iob_init_txpd unused_model_init_txpd
 #define em_alloc_gle_pri_tx_buff fixture_buffer_alloc
 #define em_free_gle_pri_tx_buff fixture_buffer_free
+#ifdef WS63_TX_CONTRACT_REAL_COUNTERS
+/* Replace arithmetic stubs by the ORIGINAL Controller functions. Only the
+ * declared device-memory inputs are fixtures; no production symbol override. */
+#define evt_task_gle_iob_cal_basecnt unused_model_cal_basecnt
+#define evt_task_gle_iob_get_base unused_model_get_base
+#define program fixture_program_unseeded
+#else
 #define program fixture_program
+#endif
 #include "test_native_tx.c"
 #undef main
 #undef evt_task_gle_iob_prog_tx_node
@@ -15,6 +23,12 @@
 #undef em_alloc_gle_pri_tx_buff
 #undef em_free_gle_pri_tx_buff
 #undef program
+#ifdef WS63_TX_CONTRACT_REAL_COUNTERS
+#undef evt_task_gle_iob_cal_basecnt
+#undef evt_task_gle_iob_get_base
+extern uint64_t evt_task_gle_iob_cal_basecnt(uint8_t,uint8_t,void *);
+extern uint64_t evt_task_gle_iob_get_base(uint16_t,unsigned);
+#endif
 #include "ws63_pcm_layout.h"
 #include "audio_iob_frame.h"
 #include "audio_iob_plan.h"
@@ -22,6 +36,46 @@
 #include "ws63_service_tx.h"
 
 uint16_t g_em_comm_sed_offset=3420; /* SED3616..3812, outside BOTH1532B TX blocks */
+volatile uint32_t ws63_contract_counter_checks;
+#ifdef WS63_TX_CONTRACT_REAL_COUNTERS
+static void native_counter_seed(uint64_t wire,unsigned count)
+{
+    assert(count && count<=2 && wire<(UINT64_C(1)<<39) && !(wire%count));
+    /* START's post-increment software group input is INDEPENDENT from the
+     * installed SED TX base. This seeds declared memory, not a running ES/EEQ. */
+    uint64_t group=wire/count+1u;
+    p16(env+164,(uint16_t)group);
+    uint32_t lo=(uint32_t)(group>>16),hi=(uint32_t)(group>>48);
+    memcpy(env+232,&lo,4);memcpy(env+236,&hi,4);
+    uint8_t *sed=ws63_test_em+g_em_comm_sed_offset+196;
+    p16(sed+64,(uint16_t)wire);p16(sed+66,(uint16_t)(wire>>16));sed[68]=(uint8_t)((wire>>32)|0x80u);
+    uint64_t rx=wire^UINT64_C(0x1555555555);
+    p16(sed+70,(uint16_t)rx);p16(sed+72,(uint16_t)(rx>>16));sed[74]=(uint8_t)((rx>>32)|0x80u);
+}
+static void fixture_program(void)
+{
+    native_counter_seed(counter-env[353],env[353]);fixture_program_unseeded();
+}
+static void native_counter_boundaries(void)
+{
+    const uint64_t values[]={0,2,65534,65536,UINT64_C(0xfffffffe),UINT64_C(0x100000000),
+        (UINT64_C(1)<<39)-4u,(UINT64_C(1)<<39)-2u};
+    uint8_t saved_env[sizeof(env)],saved_sed[196];
+    uint8_t *sed=ws63_test_em+g_em_comm_sed_offset+196;
+    memcpy(saved_env,env,sizeof(env));memcpy(saved_sed,sed,sizeof(saved_sed));
+    for(unsigned count=1;count<=2;count++)for(unsigned i=0;i<sizeof(values)/sizeof(values[0]);i++) {
+        uint64_t wire=values[i];native_counter_seed(wire,count);
+        uint8_t before_env[sizeof(env)],before_sed[196];
+        memcpy(before_env,env,sizeof(env));memcpy(before_sed,sed,sizeof(before_sed));
+        assert(evt_task_gle_iob_get_base(1,0)==wire);
+        assert(evt_task_gle_iob_get_base(1,1)==(wire^UINT64_C(0x1555555555)));
+        assert(evt_task_gle_iob_cal_basecnt(1,(uint8_t)count,env)==wire+count);
+        assert(!memcmp(before_env,env,sizeof(env)) && !memcmp(before_sed,sed,sizeof(before_sed)));
+        ++ws63_contract_counter_checks;
+    }
+    memcpy(env,saved_env,sizeof(env));memcpy(sed,saved_sed,sizeof(saved_sed));
+}
+#endif
 volatile uint32_t ws63_contract_status,ws63_contract_line,ws63_contract_case;
 volatile uint32_t ws63_contract_offset,ws63_contract_raw,ws63_contract_length;
 volatile uint32_t ws63_contract_captures,ws63_contract_restores;
@@ -523,8 +577,14 @@ void ws63_contract_run(unsigned kind,unsigned arg)
     }
 #elif defined(WS63_TX_CONTRACT_SINGLE_SDU)
     assert(arg<=1);p16(ws63_test_em+g_em_comm_sed_offset+196+168,(uint16_t)(arg?0x800:0));
+#ifdef WS63_TX_CONTRACT_REAL_COUNTERS
+    if(kind==66 && !arg)native_counter_boundaries();
+#endif
     single_composition(kind);goto done;
 #elif defined(WS63_TX_CONTRACT_DIRECT_SDU)
+#ifdef WS63_TX_CONTRACT_REAL_COUNTERS
+    if(kind==58 && !arg)native_counter_boundaries();
+#endif
     assert(arg<=1);p16(ws63_test_em+g_em_comm_sed_offset+196+168,(uint16_t)(arg?0x800:0));
     direct_composition(kind);goto done;
 #else

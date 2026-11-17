@@ -21,6 +21,7 @@ from provenance import repository_state
 
 VENDOR = ('evt_task_gle_iob_init_txpd', 'evt_task_gle_iob_prog_tx_node',
           'evt_task_gle_iob_fill_txpd', 'evt_task_gle_iob_update_dataid')
+COUNTERS = ('evt_task_gle_iob_cal_basecnt','evt_task_gle_iob_get_base')
 OVERRIDDEN = ('evt_task_gle_iob_prog_hci_data', 'evt_task_gle_iob_tx_node_free',
               'evt_task_gle_iob_cal_basecnt', 'evt_task_gle_iob_get_base',
               'evt_task_gle_iob_config_tx_flush_time')
@@ -45,8 +46,8 @@ def symbol_table(elf):
         if len(p := row.split()) == 3}
 
 
-def layout_check(symbols,case_set='ownership'):
-    for name in VENDOR:
+def layout_check(symbols,case_set='ownership',native_counters=False):
+    for name in VENDOR+(COUNTERS if native_counters else ()):
         if not 0xa70000 <= symbols[name] < 0xa78000:
             raise ValueError('original constructor outside vendor bank: '+name)
     api=('ws63_native_tx_submit_input_window','ws63_service_tx_submit_periodic') if case_set=='single-sdu' else ('ws63_native_tx_submit_pair_window','ws63_service_tx_submit_periodic') if case_set=='direct-sdu' else ('ws63_native_tx_submit',)
@@ -57,7 +58,7 @@ def layout_check(symbols,case_set='ownership'):
         raise ValueError('owner/native EM bases differ')
 
 
-def build(out, profile, commands,case_set='ownership'):
+def build(out, profile, commands,case_set='ownership',native_counters=False):
     source = out/'source'
     base = out/profile; base.mkdir()
     def run(cmd):
@@ -69,9 +70,10 @@ def build(out, profile, commands,case_set='ownership'):
         return p.stdout
     member = subprocess.check_output([TOOL/'riscv32-linux-musl-ar', 'p', LIB, 'evt_task_gle_iob.c.obj'])
     vendor = base/'vendor.o';vendor.write_bytes(member)
-    run([TOOL/'riscv32-linux-musl-objcopy', *('--weaken-symbol='+n for n in OVERRIDDEN), vendor])
+    replacements=tuple(n for n in OVERRIDDEN if not native_counters or n not in COUNTERS)
+    run([TOOL/'riscv32-linux-musl-objcopy', *('--weaken-symbol='+n for n in replacements), vendor])
     sections = {}
-    for name in VENDOR:
+    for name in VENDOR+(COUNTERS if native_counters else ()):
         # Symbol weakening changes no constructor instructions. Relocations
         # remain for the normal linker to bind to declared fixture policies.
         original = base/'original.o';original.write_bytes(member)
@@ -90,6 +92,7 @@ def build(out, profile, commands,case_set='ownership'):
     if profile.endswith('-prefix-marker'):flags += ['-DWS63_AUDIO_PCM_TX_PREFIX_MARKER=1']
     if case_set=='direct-sdu':flags += ['-DWS63_TX_CONTRACT_DIRECT_SDU=1']
     if case_set=='single-sdu':flags += ['-DWS63_TX_CONTRACT_SINGLE_SDU=1']
+    if native_counters:flags += ['-DWS63_TX_CONTRACT_REAL_COUNTERS=1']
     if not profile.startswith('plain'):flags += ['-DWS63_AUDIO_PCM_SECURE=1']
     if profile == 'secure-aligned':flags += ['-DWS63_AUDIO_PCM_TX_ALIGN4=1']
     if profile.endswith('-unaligned-probe'):flags += ['-DWS63_AUDIO_PCM_TX_UNALIGNED_PROBE=1']
@@ -108,13 +111,14 @@ def build(out, profile, commands,case_set='ownership'):
     run([TOOL/'riscv32-linux-musl-gcc',*flags,'-nostdlib','-static','-no-pie',
          '-Wl,--gc-sections,--no-relax,-T,'+str(out/'native_tx_contract.ld')+',-Map,'+str(base/'contract.map'),
          *objects,vendor,runtime,'-o',elf])
-    symbols = symbol_table(elf);layout_check(symbols,case_set)
+    symbols = symbol_table(elf);layout_check(symbols,case_set,native_counters)
     (base/'linked.asm').write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-d',elf]))
     (base/'identity.json').write_text(json.dumps(dict(elf_sha256=sha(elf),
         runtime_archive=dict(path=str(RUNTIME),sha256=sha(runtime),abi='ilp32f; strict linker checks retained'),
         original_member_sha256=hashlib.sha256(member).hexdigest(),
-        unmodified_constructor_sections=sections, fixture_replacements=list(OVERRIDDEN),
-        vendor_entries={n:hex(symbols[n]) for n in VENDOR}),indent=2)+'\n')
+        unmodified_constructor_sections=sections, fixture_replacements=list(replacements),
+        counter_functions_version=int(native_counters),
+        vendor_entries={n:hex(symbols[n]) for n in VENDOR+(COUNTERS if native_counters else ())}),indent=2)+'\n')
     return elf, symbols
 
 
@@ -123,9 +127,11 @@ def registers(g):
     return [int.from_bytes(raw[i:i+4], 'little') for i in range(0,132,4)]
 
 
-def run_case(elf, symbols, qemu, kind, arg, out, RSP, memory_access):
+def run_case(elf, symbols, qemu, kind, arg, out, RSP, memory_access,native_counters=False):
     row = dict(kind=kind, arg=arg, passed=False, native_entries=[], em_accesses=[])
-    by_pc = {symbols[n]:n for n in VENDOR}
+    by_pc = {symbols[n]:n for n in VENDOR+(COUNTERS if native_counters else ())}
+    if native_counters:row.update(counter_functions_version=1,counter_calls=[])
+    pending=[]
     with tempfile.TemporaryDirectory(prefix='ws63-tx-rv32-',dir='/tmp') as tmp:
         sock = Path(tmp)/'gdb'
         cmd = [str(qemu),'-M','ws63','-S','-display','none','-monitor','none','-serial','null',
@@ -141,19 +147,33 @@ def run_case(elf, symbols, qemu, kind, arg, out, RSP, memory_access):
                 for i, value in {1:0xa7ff00,2:0xa7f000,3:0,10:kind,11:arg,32:symbols['ws63_contract_run']}.items():
                     raw[i*4:i*4+4] = value.to_bytes(4,'little')
                 if g.request('G'+raw.hex())!='OK':raise ValueError('register setup rejected')
-                roots = [symbols[n] for n in (VENDOR[0],VENDOR[1],'ws63_contract_done')]
+                roots = [symbols[n] for n in (VENDOR[0],VENDOR[1],'ws63_contract_done')+(COUNTERS if native_counters else ())]
                 for pc in roots:
                     if g.request(f'Z0,{pc:x},2')!='OK':raise ValueError('breakpoint rejected')
-                for _ in range(20):
+                for _ in range(128 if native_counters else 20):
                     g.request('c');regs = registers(g);pc = regs[32]
                     if pc==symbols['ws63_contract_done']:break
                     if pc not in roots:raise ValueError('unexpected stop: '+hex(pc))
                     through=regs[1]
                     for _ in range(2000):
                         regs = registers(g);pc = regs[32]
+                        if pending and pc==pending[-1][0]:
+                            _,sample=pending.pop();sample['result']=regs[10]|(regs[11]<<32)
                         if pc==through:break
-                        if pc in by_pc:row['native_entries'].append(dict(name=by_pc[pc],pc=hex(pc)))
+                        if pc in by_pc:
+                            name=by_pc[pc];row['native_entries'].append(dict(name=name,pc=hex(pc)))
+                            if native_counters and name in COUNTERS:
+                                if name==COUNTERS[0]:
+                                    if regs[12]!=symbols['env']:raise ValueError('unexpected counter environment')
+                                    raw=b''.join(g.read(regs[12]+offset,size).to_bytes(size,'little') for offset,size in ((164,2),(232,4),(236,4)))
+                                    args=regs[10:13]
+                                else:
+                                    if regs[10]!=1 or regs[11] not in (0,1):raise ValueError('unexpected SED counter selector')
+                                    raw=g.read(0x49010000+3420+196+64,11).to_bytes(11,'little');args=regs[10:12]
+                                sample=dict(name=name,pc=hex(pc),args=args,input_hex=raw.hex())
+                                row['counter_calls'].append(sample);pending.append((regs[1],sample))
                         access = memory_access(g.read(pc),regs)
+                        if native_counters and pending and access and access[0]=='W':raise ValueError('original counter helper unexpectedly wrote memory')
                         event = None
                         if access and 0x49010000 <= access[2] < 0x49011000:
                             op,width,address,reg = access
@@ -168,6 +188,9 @@ def run_case(elf, symbols, qemu, kind, arg, out, RSP, memory_access):
                 for name in ('status','line','offset','raw','length','captures','restores'):
                     row[name]=g.read(symbols['ws63_contract_'+name])
                 row['native_input_contract_version']=g.read(symbols['ws63_contract_input_version'])
+                if native_counters:
+                    if pending:raise ValueError('counter call has not returned')
+                    row['counter_boundary_checks']=g.read(symbols['ws63_contract_counter_checks'])
                 row['pd_before']=g.read(symbols['ws63_contract_before'],28).to_bytes(28,'little').hex()
                 row['pd_after']=g.read(symbols['ws63_contract_pd'],28).to_bytes(28,'little').hex()
                 length=row['length']
@@ -394,7 +417,64 @@ def single_review(row,profile):
     return actual==expected
 
 
-def independent_review(row, profile, *, rx_identity_required=False, layout_required=False):
+def counter_functions_review(row):
+    """Original helper arithmetic on declared env/SED fixtures, NOT scheduling.
+
+    Distinct software group input and SED PDU base; no SDU-header inference.
+    """
+    if type(row.get('counter_functions_version')) is not int or row['counter_functions_version']!=1:return False
+    if (row.get('kind'),row.get('arg')) not in SINGLE_CASES+DIRECT_CASES:return False
+    boundary=16 if (row['kind'],row['arg']) in ((58,0),(66,0)) else 0
+    if type(row.get('counter_boundary_checks')) is not int or row['counter_boundary_checks']!=boundary:return False
+    calls=row.get('counter_calls');entries=row.get('native_entries')
+    if not isinstance(calls,list) or not isinstance(entries,list):return False
+    if type(row.get('captures')) is not int or not 0<=row['captures']<=4:return False
+    if any(not isinstance(v,dict) for v in entries):return False
+    queries=2*row['captures']
+    counts=Counter(v.get('name') for v in calls if isinstance(v,dict))
+    if counts!=Counter({COUNTERS[0]:boundary+queries,COUNTERS[1]:2*boundary+queries}):return False
+    if Counter(v.get('name') for v in entries if v.get('name') in COUNTERS)!=counts:return False
+    pcs={};values=[]
+    for v in calls:
+        if (not isinstance(v,dict) or set(v)!=set(('name','pc','args','input_hex','result')) or
+            v['name'] not in COUNTERS or type(v['pc']) is not str or type(v['result']) is not int or
+            not 0<=v['result']<2**64 or not isinstance(v['args'],list) or
+            any(type(a) is not int or not 0<=a<2**32 for a in v['args'])):return False
+        try:
+            raw=bytes.fromhex(v['input_hex']);pc=int(v['pc'],16)
+        except (ValueError,TypeError):return False
+        if not 0xa70000<=pc<0xa78000 or pcs.setdefault(v['name'],pc)!=pc:return False
+        if v['name']==COUNTERS[0]:
+            if len(raw)!=10 or len(v['args'])!=3 or v['args'][:2] not in ([1,1],[1,2]) or not 0xa68000<=v['args'][2]<0xa70000:return False
+            group=int.from_bytes(raw[:2],'little')|(int.from_bytes(raw[2:6],'little')<<16)|((int.from_bytes(raw[6:10],'little')&0xffff)<<48)
+            expected=max(group+1-v['args'][0],0)*v['args'][1]
+        else:
+            if len(raw)!=11 or len(v['args'])!=2 or v['args'][0]!=1 or v['args'][1] not in (0,1):return False
+            offset=6 if v['args'][1] else 0
+            expected=int.from_bytes(raw[offset:offset+4],'little')|((raw[offset+4]&0x7f)<<32)
+        if v['result']!=expected:return False
+        values.append(expected)
+    if boundary:
+        wire=(0,2,65534,65536,0xfffffffe,0x100000000,(1<<39)-4,(1<<39)-2)
+        expected=[]
+        for count in (1,2):
+            for value in wire:expected.extend((value,value^0x1555555555,value+count))
+        if values[:48]!=expected:return False
+    return True
+
+
+def independent_review(row,profile,*,rx_identity_required=False,layout_required=False,counter_functions_required=False):
+    if type(counter_functions_required) is not bool:return False
+    if counter_functions_required:
+        if not counter_functions_review(row):return False
+        # Reuse the unchanged body/descriptor/ownership oracle only AFTER the
+        # additional original helpers and their return values were checked.
+        base=dict(row,native_entries=[v for v in row['native_entries'] if v['name'] not in COUNTERS])
+        for field in ('counter_functions_version','counter_boundary_checks','counter_calls'):base.pop(field)
+        return independent_review(base,profile,rx_identity_required=rx_identity_required,layout_required=layout_required)
+    if 'counter_functions_version' in row:
+        # An unselected extended record must never silently become legacy.
+        return False
     if rx_identity_required and ((row.get('kind'),row.get('arg')) not in PAIR_CASES+PAIR_WINDOW_CASES+DIRECT_CASES+SINGLE_CASES or
             type(row.get('rx_identity_version')) is not int or row['rx_identity_version']!=1):return False
     if layout_required and ((row.get('kind'),row.get('arg')) not in DIRECT_CASES+SINGLE_CASES or
@@ -472,9 +552,13 @@ def main():
     p.add_argument('name');p.add_argument('--qemu',required=True,type=Path)
     p.add_argument('--probe-dir',required=True,type=Path)
     p.add_argument('--profiles',nargs='+',choices=PROFILES,default=['plain','secure','secure-unaligned-probe'])
+    p.add_argument('--counter-functions',choices=('fixture','native'),default='fixture',help='single-sdu/direct-sdu: execute pinned original counter helpers on declared env/SED fixtures; not scheduler/RF identity proof')
     p.add_argument('--case-set',choices=('ownership','periodic-body','periodic-pair','pair-window','prefix-marker','direct-sdu','single-sdu'),default='ownership',
         help='periodic-body composes actual SDU codec/native C/original constructor; test input only, NOT a proven WS63 wire mode')
     a=p.parse_args()
+    native_counters=a.counter_functions=='native'
+    if native_counters and (a.case_set not in ('single-sdu','direct-sdu') or any(n not in ('plain','secure') for n in a.profiles)):
+        p.error('native counters require single-sdu/direct-sdu and explicit plain/secure profiles')
     if len(set(a.profiles))!=len(a.profiles):p.error('duplicate profiles')
     if (any(n.endswith('-prefix-marker') for n in a.profiles) and a.case_set!='prefix-marker') or (a.case_set=='prefix-marker' and not all(n.endswith('-prefix-marker') for n in a.profiles)):
         p.error('prefix-marker requires explicit plain-prefix-marker/secure-prefix-marker profiles only')
@@ -499,7 +583,7 @@ def main():
     from ws63_iob_txpd_probe import memory_access
     cases=PERIODIC_CASES if a.case_set=='periodic-body' else PAIR_CASES if a.case_set=='periodic-pair' else PAIR_WINDOW_CASES if a.case_set=='pair-window' else PREFIX_CASES if a.case_set=='prefix-marker' else DIRECT_CASES if a.case_set=='direct-sdu' else SINGLE_CASES if a.case_set=='single-sdu' else CASES
     provenance=dict(repository=repository_state(),profile_contract_version=2,owned_storage_version=1,native_input_contract_version=3,
-        case_set=a.case_set,prefix_marker_version=int(a.case_set=='prefix-marker'),
+        case_set=a.case_set,counter_functions_version=int(native_counters),counter_input_scope='declared env post-START group and SED TX/RX fixtures, not ES/EEQ or real RF',prefix_marker_version=int(a.case_set=='prefix-marker'),
         pair_window_contract_version=int(a.case_set=='pair-window'),
         retirement_join_version=int(a.case_set in ('periodic-pair','pair-window','direct-sdu','single-sdu')),
         rx_identity_version=int(a.case_set in ('periodic-pair','pair-window','direct-sdu','single-sdu')),
@@ -517,19 +601,19 @@ def main():
     commands=[];rows=[]
     try:
         for profile in a.profiles:
-            elf,symbols=build(out,profile,commands,a.case_set)
+            elf,symbols=build(out,profile,commands,a.case_set,native_counters)
             for kind,arg in cases:
-                row=run_case(elf,symbols,qemu,kind,arg,out/profile,RSP,memory_access)
+                row=run_case(elf,symbols,qemu,kind,arg,out/profile,RSP,memory_access,native_counters)
                 row.update(profile=profile,independent_pass=independent_review(row,profile,
                     rx_identity_required=a.case_set in ('periodic-pair','pair-window','direct-sdu','single-sdu'),
-                    layout_required=a.case_set in ('direct-sdu','single-sdu')));rows.append(row)
+                    layout_required=a.case_set in ('direct-sdu','single-sdu'),counter_functions_required=native_counters));rows.append(row)
                 print(profile,kind,arg,row['passed'],row['independent_pass'],flush=True)
     except Exception as error:
         (out/'failure.json').write_text(json.dumps(dict(error=repr(error)),indent=2)+'\n');raise
     passed=bool(rows) and all(r['passed'] and r['independent_pass'] for r in rows)
     report=dict(passed=passed,hardware_validation=False,header_owner_proven=False,
         scope='Actual C owner and original RV32 constructors; allocator, clock, MIC query, lists and retirement fixtures; no cipher, scheduler, RF or board lifetime proof',
-        case_set=a.case_set,standard_sdu_identity_on_wire_proven=False,
+        case_set=a.case_set,counter_functions_version=int(native_counters),standard_sdu_identity_on_wire_proven=False,
         expected_cases=len(a.profiles)*len(cases),completed_cases=len(rows),cases=rows)
     (out/'result.json').write_text(json.dumps(report,indent=2)+'\n')
     return 0 if passed else 1

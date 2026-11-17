@@ -628,6 +628,8 @@ FRAMING_SECTIONS = {
     'host_sync': (True, 'gle_hci_ui.c.obj', 'gle_hci_sync_data_send'),
     'host_data': (True, 'gle_hci_data.c.obj', 'gle_hci_internal_data_send'),
     'host_packet': (True, 'gle_hci_send_data.c.obj', 'gle_hci_acl_data_send2tl'),
+    'host_rx_dispatch': (True, 'gle_hci_core.c.obj', 'gle_hci_tl_recv_data_buff'),
+    'host_icb_rx': (True, 'gle_hci_data.c.obj', 'hci_tl_gle_recv_icb_data_proc'),
     'icb_input': (False, 'hci_if.c.obj', 'hci_if_gle_rx_iob'),
     'icb_alloc': (False, 'hci_gle.c.obj', 'hci_icb_data_alloc'),
     'icb_consumer': (False, 'hci_gle.c.obj', 'hci_gle_icb_received'),
@@ -691,6 +693,16 @@ def framing_cpu_contract(parts):
             at('rx_forward',0xa,'lw','a1,4(a0)') and at('rx_forward',0xc,'addi','a2,a0,20')
             and at('rx_forward',0x10,'li','a0,164') and at('rx_forward',0x14,'jr','a5')
             and not stores('rx_forward') and calls('rx_forward') == []),
+        host_type164_queues_selected_icb_consumer=(
+            at('host_rx_dispatch',0x44,'li','a5,164') and at('host_rx_dispatch',0x48,'beq','s0,a5,100 <.L19>')
+            and at('host_rx_dispatch',0x100,'jal','ra,112 <.L49>')
+            and at('host_rx_dispatch',0x104,'bnei','a0,1,b6 <.L22>')
+            and at('host_rx_dispatch',0x108,'jal','ra,11e <.L46>')
+            and re.search(r'10a: R_RISCV_48_LLUI\s+hci_tl_gle_recv_icb_data_proc\b',parts['host_rx_dispatch']) is not None
+            and at('host_rx_dispatch',0x110,'j','f4 <.L38>') and at('host_rx_dispatch',0xf4,'jal','ra,12c <.L52>')
+            and re.search(r'f6: R_RISCV_CALL\s+fsm_event_func_external\b',parts['host_rx_dispatch']) is not None),
+        selected_host_icb_rx_is_noop_not_sdu_parser=(
+            instructions(parts['host_icb_rx']) == [(0,'ret','')] and not calls('host_icb_rx')),
         hci_icb_input_copies_then_calls_selected_stub=(
             at('icb_input',0xa,'lhu','a1,2(s0)') and at('icb_input',0x3c,'lhu','a3,2(s0)')
             and at('icb_input',0x40,'lw','a2,4(s0)') and at('icb_input',0x42,'mv','a1,a3')
@@ -737,13 +749,14 @@ def framing_cpu_contract(parts):
                 ('evt_task_gle_get_rx_length','em_get_rx_buff_offset','fsm_send_msg'))))
     if not all(checks.values()):
         raise ValueError('framing software boundary witness changed: '+repr(checks))
-    return dict(version=2,checks=checks,tx=base,
+    return dict(version=3,checks=checks,tx=base,
         scope='selected pinned CPU functions only; omitted callees and indirect callbacks remain explicit',
         initialization_scope='positive producer/consumer instructions; not a transitive alias proof or hardware adaptation-mode identification',
         hci_input_scope='Controller receives Host HCI ICB input, NOT air RX; selected consumer is ret, so this is not a complete alternate ISO sender',
+        host_rx_scope='Selected Host type164 branch queues hci_tl_gle_recv_icb_data_proc, whose entire body is ret; no SDU parsing/delivery here. Upstream registration and transport lifetime remain separate.',
         acb_comparison_scope='ACB explicitly reads its own RX header; do not infer IOB hardware behavior or transfer equal-offset fields',
         unresolved=['buffer/transport consumers outside the selected Host packet function',
-            'RX callback a5 consumer/lifetime', 'SED/Controller hardware header insertion or stripping',
+            'upstream RX callback registration/transport buffer lifetime', 'SED/Controller hardware header insertion or stripping',
             'standard SDU ordinal location in actual RX boundary'],
         header_owner_proven=False,standard_sdu_identity_proven=False,full_acceptance=False)
 
