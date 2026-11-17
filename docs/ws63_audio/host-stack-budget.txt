@@ -2326,3 +2326,22 @@ retired radio_review128B不变。新独立margin112B，frame_report64B，extent_
 1067/1068 HOST与SDK通过不能冒充新路径板端水位，原8KiB/7KiB工程余量门槛保留。
 统一索引frame-planner-software-20261117-r1/index.json SHA256
 bcc552e6e243e19398cf909d28105a33c82b90241a6f62ae770167991f858621。
+
+2026-11-17 c8dd8657 单段SDU候选最终预算（source与四SDK/两模型均424项匹配）
+四SDK组件静态SRAM/RW相对e07零增量：secure320为112155/112127B，timed1440为173224/
+173196B，plain为107894/107866B。没有新PCM池/任务/队列/credit；private composition只在
+调用栈，非全局scratch。non-SRAM输入段+512/+512/+466/+514B，可能含TCM可写区。
+shared submit入口96→112B；origin shim仍32B，timed window shim16→32B，不能以
+其他入口不变掩盖这16/32B的选定链增量。service_channel_submit48B、control_poll
+secure336/timed352/plain304B不变；新copy_input16B（timed checked32B）虽链接，原
+opaque路径composition=NULL仍走copy_payload，链接存在不等于BODY启用。
+SDK未链接的private single wrapper .su176B、service helper仍176B；QEMU实际入口
+single wrapper176/helper192/shared112B，区分编译上下文；没给深层调用链/ROM/IRQ/
+调度/异常完整上界。未新增板端水位，不能把上轮实测峰值加差值当新峰值保证。
+wrapper短锁freeze后释放，在shared入口前新鲜复查状态。控制HOST无上游外锁时，
+frontier6时钟depth0,1,1,1,1,1，非frontier3次均1。负对照仅替换前序未提交中间native
+源，旧嵌套锁断言FAIL保留；当前7/7及五种handoff变化无EM/pub通过。不是硬件并发、
+中断上界或其他调用者的证明，trace也不覆盖wrapper前半段成本，保持原8KiB/7KiB门槛。
+最终1099/1100主机、1259工具、四SDK与218原厂描述符组合按各范围分开；
+single-body-review-20261117-r2及统一single-body-software-20261117-r1/index.json：
+b6fe729a3656c9ff3265662961ac32d5b6100c86000fa4c696a9b071d82bc855。

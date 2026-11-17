@@ -5174,3 +5174,19 @@ SHA256 bcc552e6e243e19398cf909d28105a33c82b90241a6f62ae770167991f858621。
 在未证明前不得写P−2/skip2或以CPU body往返启用双重封装。软件链可继续推进正常事务、
 完整资源/事件更新和预算一致性，RF未接音频不伪造空口证据。既定4MHz/48k24bit双声道
 双向加密、低时延/AUTO与未修订M0～M5保持未完成，不用320B回归取代高目标。
+
+2026-11-17 sourcec8dd8657：标准周期body单段接口接入原C数据链，不再强制两片。
+一个SDU/group、BN1/BN2/FT1/ordinal0复用原owner、prefix+DATA复制、窗口及完成聚合；
+无新sender/PCM池/queue/task/credit。新单段320B业务→codec→native→identified→周期
+→正式core/sink的四HOST组合通过，原片段与原地址恢复/安全退休/UNCONFIRMED保持。
+初次wrapper外锁破坏frontier入口语义，保留未提交中间源的预期FAIL负对照；修正为短锁
+freeze、解锁、原primitive fresh检查。五类受控交接变化在EM/pub前拒绝，无新时间策略。
+最终1099/1100 ASan+UBSan、1259工具、四SDK、218 C/原厂RV32例/181PD；424源一致。
+新36单段例的28本地退休/16低层RX含短/空SDU，非16正式PCM或硬件结果。当前普通SDK
+仍opaque，新helper GC；共享submit代码已变更但未烧录，不沿用旧HIL当新候选通过。
+统一证据single-body-software-20261117-r1/index.json，17269项，SHA256
+b6fe729a3656c9ff3265662961ac32d5b6100c86000fa4c696a9b071d82bc855。
+下一正常数据面接入仍需核实silicon唯一封装/剥头、真实RX标准身份与完整SDU receipt
+边界，以及accepted配置/窗口/资源/原生安装的一致事务。不能将public copy或迟到Host
+调用直接定义成标准接入层收帧，不按P−2/skip2猜头，不凭helper通过开放BODY/AUTO。
+本轮无设备/RF操作，既定4MHz/48k24bit双声道双向加密/低时延/AUTO与M0～M5未完成。

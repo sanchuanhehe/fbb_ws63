@@ -1468,3 +1468,9 @@ BODY/BN2协商安装、真实RX标准身份、真实receipt、校准周期交付
 恢复/安全/SLE/发现历史/高格式和长测仍未完成。先核实唯一责任再接入普通数据面，
 不得按P−2/skip2、移动r1或扩credit/缓存开放未经证明的模式。既定高目标及M0～M5
 仍ACTIVE，原HIL FAIL、UNKNOWN缺口、补零和UNCONFIRMED保持原判据，无新RF/板端结论。
+
+最终源码提交`c8dd865706814b1fd9d1fc39344154fdd2d8d1ac`；统一索引
+`artifacts/ws63-audio/single-body-software-20261117-r1/index.json`验证17269项，SHA-256
+`b6fe729a3656c9ff3265662961ac32d5b6100c86000fa4c696a9b071d82bc855`。同目录release-binding
+保存四SDK ELF/sign及全部组件源SHA；docs副本冻结在源码提交时，随后预算/计划由独立
+文档提交绑定。HOST/SDK/原厂指令/RF/正式硬件回调范围分开，源码与索引不是完成声明。

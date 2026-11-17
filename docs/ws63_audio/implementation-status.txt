@@ -2154,3 +2154,19 @@ SRAM输入+408B观测元数据，无新PCM池/队列/task/credit；新margin112B
 统一证据frame-planner-software-20261117-r1/index.json：6593项，
 bcc552e6e243e19398cf909d28105a33c82b90241a6f62ae770167991f858621。
 详sync-frame-contract.md末节，源码commit和四SDK ELF/sign SHA在release-binding.json。
+
+2026-11-17 c8dd8657：修复仅两片的标准SDU helper缺口，BN1单段与BN2两片共用原TX
+owner/metadata/真实take语义。冻结receipt并复查copy/pub窗口，prefix只在align4块内；
+new single wrapper在校验后解锁再入shared primitive，恢复frontier entry的锁外语义。
+新HOST单段四组合通过正式core receive/consume与内容校验，不拿旁路ticket当SDU；
+native99/origin94→逻辑5，BODY里的segment/N/ordinal参与严格校验。传输/控制等仍夹具。
+1099/1100 ASan+UBSan、1259工具、四SDK与218例/181原厂PD均通过，424源完整匹配；
+新36单段例28本地退休/16低层RX（包括短/空），不合并为正式PCM或空口成功。原collector
+读GC双片数组FAIL、未提交中间nested-lock负对照及中间范围PASS均保留，最终review-r2。
+静态SRAM不变；shared入口96→112B、timed window16→32B，未知完整峰值不能据此通过。
+普通body helper/wrapper仍GC，shared代码候选尚未板端执行；最后已知仍34568 G305/T301
+STOP/RELEASE空闲（本轮未物理回读）。E310接309，本轮无烧录/复位/RF/新板端回调。
+源/固件SHA与命令统一在single-body-software-20261117-r1，索引17269项：
+b6fe729a3656c9ff3265662961ac32d5b6100c86000fa4c696a9b071d82bc855。
+唯一hardware头责任、普通标准数据面/receipt/身份、真实安装AUTO、恢复/同步/安全/SLE/
+发现历史/校准时延/既定高格式与长测仍未完成，goal ACTIVE，历史FAIL/UNKNOWN保留。

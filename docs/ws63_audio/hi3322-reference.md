@@ -1391,3 +1391,15 @@ ws63_radio_planner + audio_iob_business + 原codec/service/lease→新增4正式
 输入92例/96PD/60本地退休/24低层RX补跑通过；不是Hi3322实板或本机RF/加密验收。
 原始失败/依赖差异/源码和固件SHA均在frame-planner-software-20261117-r1统一索引；
 原高格式/低时延/AUTO和M0～M5继续ACTIVE，无设备操作，不变更P−2/skip2/PCM期望。
+
+2026-11-17 sourcec8dd8657继续落实完整SDU→唯一codec→长度/起点→descriptor→标准身份/
+重组→周期→消费的参考机制：原仅BN2 helper新增BN1同owner路径，完整320B DATA对应
+323B BODY，prefix复制在align4块内，不按Hi3322/Hi3372私有H/右移两位推导本机ABI。
+N仍只DATA，ordinal0只当前单SDU/group；opaque默认与封装责任未知保持独立。Host四
+新增组合通过正式core/sink；新36 RV32实际C/原厂PD例有24构造、28本地SDU退休和16
+低层RX，短/空SDU不冒充正式PCM。全部兼容回归共218/181PD，1099/1100主机、1259工具、
+四SDK；source和精确固件SHA在single-body-software-20261117-r1索引17269项。
+新wrapper首版嵌套IRQ影响观测语义的负对照保留，改为短锁freeze后原primitive实时复查，
+没有复制参考库动态逐帧分配，也没加大队列/credit或移动r1。软退休仍UNCONFIRMED，
+与air/peer正式交付分开。silicon自动封装/剥头与真实receipt/线上身份尚未证实，普通
+模式不调用新helper；无新设备/RF或Hi3322实板结果，M0～M5/高格式低时延/AUTO不关闭。
