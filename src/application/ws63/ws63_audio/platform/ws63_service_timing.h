@@ -20,6 +20,7 @@ typedef struct {
 typedef struct {
     audio_radio_task_sample clock;
     audio_iob_collect_window choice;
+    audio_iob_sdu_receipt receipt;
     uint64_t observed_us,current_counter;
     uint32_t ticket,stream_generation;
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE
@@ -35,12 +36,14 @@ enum { WS63_REJECT_BUSY=0,WS63_REJECT_CREDIT,WS63_REJECT_QUEUE,WS63_REJECT_STATE
 typedef struct {
     audio_radio_task_sample clock;
     uint64_t current,observed_us,selected_us,finished_us,generated_us,deadline_us,target,after_us,through_us;
+    audio_iob_sdu_receipt receipt;
     /* Task wall-clock AFTER selection, before native submit. Diagnostic only:
      * zero means selection was not reached. Not CPU time, copy time or a new
      * collection target. Never retained by Controller or used for admission. */
     uint32_t ticket,source_generation,group_ticks;
     audio_result result,raw_result; /* acquisition result and published class distinct */
     uint8_t stage,flags; /*1 actual group,2 actual clock,4 successful immutable choice */
+    uint8_t receipt_assigned; /* assignment can be known even when too late to load */
 #ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
     audio_result native_read;
     ws63_native_tx_attempt native;
@@ -90,6 +93,7 @@ typedef struct {
     ws63_service_timing_sample tx[4];
     ws63_service_timing_sample origin;
     uint32_t tx_attempts,tx_accepted,tx_rejected,rx_mapped,clock_errors,origin_checks;
+    uint32_t receipt_assigned,receipt_entry_late,receipt_clock_late;
     uint32_t source_generation;
     uint32_t reject_stage[4],reject_code[WS63_REJECT_CODES];
     ws63_service_timing_rejection rejection[4];

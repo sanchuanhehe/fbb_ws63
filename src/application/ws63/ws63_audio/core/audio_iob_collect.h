@@ -96,4 +96,25 @@ audio_result audio_iob_collect_at_cutover(const audio_iob_collect_cutover *,unsi
 audio_result audio_iob_collect_select_cutover(const audio_iob_collect_cutover *,unsigned first,
     const audio_radio_task_sample *,uint32_t generation,uint64_t now_us,
     const audio_radio_task_limits *,uint64_t current_counter,uint32_t setup_us,audio_iob_collect_window *);
+/* First complete-SDU claim at the Controller adapter, on this task clock.
+ * Not public-pool acceptance, generation, native publication or calibration.
+ * Freeze BEFORE a clock transaction; never replace by its completion time. */
+typedef struct { uint64_t before_us,after_us; } audio_iob_sdu_receipt;
+/* Assignment ONLY, using the existing at_origin/at_cutover projections. Search
+ * current..current+2 by the immutable receipt, not later Host execution. An
+ * entire bracket must belong to one conservative collection interval. A
+ * straddling/too-early bracket is BUSY, no fitting or reassignment. The caller
+ * MUST separately check receipt.after_us AND now against choice.through_us;
+ * OK preserves even an expired group's identity and is NOT load admission.
+ * now is used for capture validity, never to select a newer SDU group.
+ * Output unchanged on failure; all inputs immutable/disjoint from output.
+ * Same BN1/FT1 and accepted-cutover restrictions as the existing calculators. */
+audio_result audio_iob_collect_assign_received_origin(const audio_iob_wire *,unsigned first,uint64_t group_origin,
+    const audio_radio_task_sample *,uint32_t generation,uint64_t now_us,
+    const audio_radio_task_limits *,uint64_t current_counter,uint32_t setup_us,
+    const audio_iob_sdu_receipt *,audio_iob_collect_window *);
+audio_result audio_iob_collect_assign_received_cutover(const audio_iob_collect_cutover *,unsigned first,
+    const audio_radio_task_sample *,uint32_t generation,uint64_t now_us,
+    const audio_radio_task_limits *,uint64_t current_counter,uint32_t setup_us,
+    const audio_iob_sdu_receipt *,audio_iob_collect_window *);
 #endif

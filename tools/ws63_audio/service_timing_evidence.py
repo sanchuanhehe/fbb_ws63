@@ -472,7 +472,7 @@ def runtime_time_observation(data,parent,generation):
         exercised=exercised,observation_pass=bool(exercised and s['clock_errors']==c['invalid']==0),full_acceptance=False)
 
 
-def linked_service_timing(assembly,source_budget=False,projected_context=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,radio_anchor=False,*,media_update=False,retirement_join=False):
+def linked_service_timing(assembly,source_budget=False,projected_context=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,radio_anchor=False,*,media_update=False,retirement_join=False,receipt=False):
     bodies={}
     for address,name,code in re.findall(r'^([0-9a-f]+) <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S):
         bodies.setdefault(name,[]).append((address,code))
@@ -496,7 +496,7 @@ def linked_service_timing(assembly,source_budget=False,projected_context=False,r
         'wake_receive_query':'arm_stream_deadline audio_ws63_host_next_receive',
         'wake_absolute_timer':'arm_stream_deadline ws63_native_deadline_at',
         'query_owned_pool':'ws63_service_channel_next_delivery audio_periodic_next_delivery'}
-    if any(type(v) is not bool for v in (source_budget,projected_context,receive_budget,clock_capture,clock_deadline,clock_provider,late_complete,radio_anchor,media_update,retirement_join)):
+    if any(type(v) is not bool for v in (source_budget,projected_context,receive_budget,clock_capture,clock_deadline,clock_provider,late_complete,radio_anchor,media_update,retirement_join,receipt)):
         raise ValueError('explicit source budget/projection selections required')
     if media_update:
         required['owned_submit']='ws63_service_channel_submit_origin ws63_service_update_submit'
@@ -535,6 +535,13 @@ def linked_service_timing(assembly,source_budget=False,projected_context=False,r
             'audio_iob_collect_at':'audio_iob_collect_at_origin',
             'audio_iob_collect_next_receive':'audio_iob_collect_next_receive_origin'}
         required={k:' '.join(names.get(n,n) for n in v.split()) for k,v in required.items()}
+    if receipt:
+        if not radio_anchor:raise ValueError('receipt assignment requires explicit global anchor')
+        required['collection_choice']='ws63_service_timing_submit audio_iob_collect_assign_received_origin'
+        required['receipt_uses_existing_projection']='audio_iob_collect_assign_received_origin audio_iob_collect_at_origin'
+        if media_update:
+            required['media_selection']='ws63_service_timing_submit audio_iob_collect_assign_received_cutover'
+            required['receipt_uses_accepted_cutover']='audio_iob_collect_assign_received_cutover audio_iob_collect_at_cutover'
     checks={k:edge(*v.split()) for k,v in required.items()}
     tx_sdu_map=service_tx_submit_link(assembly,required['owned_submit'].split()[1]) if retirement_join else None
     if retirement_join:checks['owned_submit']=tx_sdu_map['pass_']
@@ -991,9 +998,98 @@ def tx_frontier_observation(data,parent,generation,*,native=False):
         full_acceptance=False,physical_bound_verified=False)
 
 
+
+def sdu_receipt_observation(data,parent,generation):
+    """Bounded local adapter claim, NOT SDU origin/airtime or clock calibration."""
+    if any(type(v) is not int or not 0<v<2**32 for v in (parent,generation)):
+        raise ValueError('explicit parent/stream generations required')
+    sf=('version parent stream attempts assigned entry_late clock_late accepted rejected '
+        'accepted_samples rejected_samples omitted capacity boundary irq').split()
+    rf=('version kind slot parent stream ticket before_us after_us observed_us assigned target opening_us cutoff_us result irq').split()
+    errors=[];samples=[];scope=None
+    def parse(tag,fields,string=()):
+        prefix=b'[AUDIOPCM] '+tag.encode()+b' '
+        lines=re.findall(rb'^'+re.escape(prefix)+rb'([^\r\n]*)\r?$',data,re.M)
+        if len(lines)!=data.count(prefix):raise ValueError('malformed '+tag)
+        values=[]
+        for line in lines:
+            pairs=[x.split('=',1) for x in line.decode('ascii').split()]
+            if any(len(x)!=2 for x in pairs) or len(pairs)!=len(fields) or {x[0] for x in pairs}!=set(fields):
+                raise ValueError('missing/extra/duplicate '+tag+' fields')
+            row={k:v if k in string else int(v) for k,v in pairs}
+            if any(not -(2**31)<=v<2**64 for k,v in row.items() if k not in string):raise ValueError('out of range '+tag)
+            values.append(row)
+        return values
+    try:
+        scopes=parse('SERVICE_SDU_RECEIPT_SCOPE',sf,('boundary',))
+        if len(scopes)!=1:raise ValueError('one receipt scope required')
+        scope=scopes[0]
+        if (scope['version']!=1 or scope['parent']!=parent or scope['stream']!=generation or scope['irq'] or
+            scope['capacity']!=8 or scope['boundary']!='controller-adapter-claim' or
+            any(not 0<=v<2**32 for k,v in scope.items() if k!='boundary') or
+            scope['attempts']!=scope['accepted']+scope['rejected'] or
+            scope['accepted_samples']!=min(4,scope['accepted']) or scope['rejected_samples']!=min(4,scope['rejected']) or
+            scope['attempts']!=scope['accepted_samples']+scope['rejected_samples']+scope['omitted'] or
+            not scope['accepted']<=scope['assigned']<=scope['attempts'] or
+            scope['entry_late']+scope['clock_late']>min(scope['assigned'],scope['rejected'])):
+            raise ValueError('invalid receipt scope/accounting')
+        records=parse('SERVICE_SDU_RECEIPT',rf)
+        if len(records)!=scope['accepted_samples']+scope['rejected_samples']:raise ValueError('missing/repeated receipt sample')
+        identities=set();counts=[0,0];assigned=entry_late=clock_late=0
+        def join(tag,fields,kind,slot):
+            lines=re.findall(rb'^\[AUDIOPCM\] '+tag.encode()+rb' [^\r\n]*\r?$',data,re.M)
+            rows=[_row(v,tag,fields,'PCM') for v in lines]
+            found=[v for v in rows if v and v['slot']==slot and ('kind' not in v or v['kind']==kind)]
+            if len(found)!=1:raise ValueError('unique matching '+tag+' required')
+            return found[0]
+        for v in records:
+            if (v['version']!=1 or v['parent']!=parent or v['stream']!=generation or v['irq'] or v['kind'] not in (0,1) or
+                not 0<v['ticket']<2**32 or v['assigned'] not in (0,1) or
+                not 0<v['before_us']<=v['after_us']<=v['observed_us']<2**64 or
+                v['slot']!=counts[v['kind']] or (v['parent'],v['stream'],v['ticket']) in identities or
+                (v['result']!=0 or not v['assigned'] if v['kind']==0 else not -(2**31)<=v['result']<0)):
+                raise ValueError('receipt identity/clock/result mismatch')
+            counts[v['kind']]+=1;identities.add((v['parent'],v['stream'],v['ticket']))
+            if v['assigned']:
+                if not (0<=v['target']<2**39 and 0<v['opening_us']<v['before_us'] and v['opening_us']<v['cutoff_us']<2**64):
+                    raise ValueError('invalid assigned collection interval')
+                assigned+=1
+                if v['after_us']>v['cutoff_us']:classification='ADAPTER_CLAIM_AFTER_LOAD_CUTOFF';entry_late+=1
+                elif v['observed_us']>v['cutoff_us']:classification='CLOCK_WORK_AFTER_LOAD_CUTOFF';clock_late+=1
+                else:classification='READY_AT_CLOCK_RETURN' if v['kind']==0 else 'NATIVE_OR_LATER_REFUSAL'
+                if classification.endswith('CUTOFF') and (v['kind']!=1 or v['result']!=-8):raise ValueError('late assignment was not rejected')
+            else:
+                if v['target'] or v['opening_us'] or v['cutoff_us']:raise ValueError('unassigned group evidence present')
+                classification='UNASSIGNED'
+            if v['kind']==0:
+                c=join('SERVICE_T_CAPTURE','slot kind generation source_generation ticket counter observed_us',0,v['slot'])
+                w=join('SERVICE_T_WINDOW','slot kind generation counter after_us through_us',0,v['slot'])
+                if (c['generation']!=parent or c['source_generation']!=generation or c['ticket']!=v['ticket'] or
+                    c['counter']!=v['target'] or c['observed_us']!=v['observed_us'] or w['generation']!=parent or
+                    w['counter']!=v['target'] or w['after_us']!=v['opening_us'] or w['through_us']!=v['cutoff_us']):
+                    raise ValueError('accepted receipt differs from immutable window')
+            else:
+                a=join('SERVICE_REJECT','slot generation source_generation ticket observed_us result stage flags target after_us through_us',1,v['slot'])
+                snapshot_valid=(a['stage'] in (0,1,2,3) and a['flags'] in ((0,1) if a['stage']==0 else (1,) if a['stage']==1 else (3,) if a['stage']==2 else (7,)))
+                if not classification.endswith('CUTOFF') and v['assigned']:snapshot_valid &= a['stage']==3 and a['flags']==7
+                if (not snapshot_valid or a['generation']!=parent or a['source_generation']!=generation or a['ticket']!=v['ticket'] or
+                    a['observed_us']!=v['observed_us'] or a['result']!=v['result'] or
+                    (a['stage']!=2 or a['flags']!=3 if classification.endswith('CUTOFF') else False) or
+                    (not v['assigned'] or (a['target'],a['after_us'],a['through_us'])!=(v['target'],v['opening_us'],v['cutoff_us']) if a['flags']&4 else False)):
+                    raise ValueError('rejected receipt differs from original rejection')
+            samples.append(dict(record=v,classification=classification,claim_to_clock_return_us=v['observed_us']-v['after_us']))
+        if counts!=[scope['accepted_samples'],scope['rejected_samples']]:raise ValueError('sample partitions mismatch')
+        for n,value in (('assigned',assigned),('entry_late',entry_late),('clock_late',clock_late)):
+            if value>scope[n] or (not scope['omitted'] and value!=scope[n]):raise ValueError('sample/total receipt reasons mismatch')
+    except (ValueError,UnicodeError,KeyError) as error:errors.append(str(error))
+    return dict(scope='local Controller-adapter complete-SDU claim and bounded immutable-group evidence; no RF or calibrated time bound',
+        version=1,observation_pass=not errors,record=scope,samples=samples,errors=errors,
+        all_attempts_recorded=not errors and scope['omitted']==0,physical_bound_verified=False,full_acceptance=False)
+
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description="Read-only local periodic/receive-budget witnesses; never full PCM acceptance")
-    parser.add_argument("mode",choices=("receive-budget","periodic-causes","runtime-time","receive-admission","delivery-distribution","tx-frontier"))
+    parser.add_argument("mode",choices=("receive-budget","periodic-causes","runtime-time","receive-admission","delivery-distribution","tx-frontier","sdu-receipt"))
     parser.add_argument("uart",type=Path)
     parser.add_argument("--parent",type=int,required=True)
     parser.add_argument("--generation",type=int)
@@ -1002,10 +1098,11 @@ def main(argv=None):
     parser.add_argument("--late-complete",action="store_true",help="explicit v2 cause/v3 receive policy; not quality acceptance")
     args=parser.parse_args(argv)
     if args.native and args.mode!="tx-frontier":parser.error("--native requires tx-frontier")
-    if args.mode in ("receive-budget","runtime-time","delivery-distribution","tx-frontier") and args.generation is None:parser.error("--generation required for time observations")
+    if args.mode in ("receive-budget","runtime-time","delivery-distribution","tx-frontier","sdu-receipt") and args.generation is None:parser.error("--generation required for time observations")
     try:
         raw=args.uart.read_bytes()
-        if args.mode=="tx-frontier":result=tx_frontier_observation(raw,args.parent,args.generation,native=args.native)
+        if args.mode=="sdu-receipt":result=sdu_receipt_observation(raw,args.parent,args.generation)
+        elif args.mode=="tx-frontier":result=tx_frontier_observation(raw,args.parent,args.generation,native=args.native)
         elif args.mode=="receive-budget":result=receive_budget_observation(raw,args.parent,args.generation,args.period_us,args.late_complete)
         elif args.mode=="runtime-time":result=runtime_time_observation(raw,args.parent,args.generation)
         elif args.mode=="receive-admission":result=receive_admission_observation(raw,args.parent)

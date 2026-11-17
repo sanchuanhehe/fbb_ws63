@@ -41,6 +41,7 @@ static unsigned rx_clock_calls;
 static unsigned rx_task_calls;
 static audio_result rx_task_result=AUDIO_E_BUSY;
 static ws63_radio_task_sample rx_task_sample;
+static uint64_t rx_task_delay; /* wall-clock wait inside the device-clock fixture */
 #ifdef WS63_AUDIO_PCM_RX_ADMISSION_TRACE
 static uint64_t rx_project_delay;
 #endif
@@ -48,6 +49,7 @@ audio_result ws63_native_llcp_task_clock(uint16_t acb,uint32_t generation,ws63_r
 {
     assert(!irq && tid==15 && !acb && generation && out);++rx_task_calls;
     if(rx_task_result==AUDIO_OK)*out=rx_task_sample;
+    now+=rx_task_delay;
 #ifdef WS63_AUDIO_PCM_RX_ADMISSION_TRACE
     now+=rx_project_delay;
 #endif

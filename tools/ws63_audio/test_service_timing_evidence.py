@@ -492,6 +492,14 @@ class ServiceTiming(unittest.TestCase):
         for name in ('audio_iob_collect_select','audio_iob_collect_at','audio_iob_collect_next_receive'):
             anchored=anchored.replace(name,name+'_origin')
         self.assertTrue(all(linked_service_timing(anchored,True,radio_anchor=True)['checks'].values()))
+        with self.assertRaises(ValueError):linked_service_timing(anchored,True,radio_anchor=True,receipt=True)
+        received=anchored.replace('audio_iob_collect_select_origin','audio_iob_collect_assign_received_origin')
+        label=f"{addresses['audio_iob_collect_select']:08x} <audio_iob_collect_assign_received_origin>:\n"
+        target=addresses['audio_iob_collect_at']
+        received=received.replace(label,label+f' {addresses["audio_iob_collect_select"]:x}: 000000ef jal ra,{target:x} <audio_iob_collect_at_origin>\n')
+        self.assertTrue(all(linked_service_timing(received,True,radio_anchor=True,receipt=True)['checks'].values()))
+        with self.assertRaises(ValueError):linked_service_timing(received,True,radio_anchor=True)
+        with self.assertRaises(ValueError):linked_service_timing(received,True,radio_anchor=True,receipt=1)
         with self.assertRaises(ValueError):linked_service_timing(anchored,True)
         with self.assertRaises(ValueError):linked_service_timing(raw,True,radio_anchor=True)
         with self.assertRaises(ValueError):linked_service_timing(anchored,True,radio_anchor=1)

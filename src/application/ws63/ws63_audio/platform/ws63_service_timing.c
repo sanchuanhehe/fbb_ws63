@@ -90,10 +90,17 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
 {
     if(!s || !w)return AUDIO_E_ARGUMENT;
     if(s->busy)return AUDIO_E_CONTEXT;
+    /* The complete, borrowed SDU is claimed at this adapter boundary BEFORE
+     * clock acquisition. Public-pool acceptance and source generation are
+     * different boundaries. No retry currently occurs after backend refusal. */
+    audio_iob_sdu_receipt receipt={.before_us=uapi_tcxo_get_us()};
     s->busy=1;++s->tx_attempts;
+    receipt.after_us=uapi_tcxo_get_us();
     unsigned stage=WS63_REJECT_GROUP,flags=0;
-    ws63_native_tx_group_reference current;
-    audio_result r=ws63_native_tx_current_group(handle,generation,&current);
+    unsigned assigned=0;
+    ws63_native_tx_group_reference current={0};
+    audio_result r=(!receipt.before_us || receipt.after_us<receipt.before_us)?AUDIO_E_ARGUMENT:
+        ws63_native_tx_current_group(handle,generation,&current);
     if(r==AUDIO_OK)flags|=1u;
     if(r==AUDIO_OK && current.group_ticks!=w->group_interval)r=AUDIO_E_STALE;
     if(r==AUDIO_OK) {
@@ -141,10 +148,15 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
     if(r==AUDIO_OK) {
         stage=WS63_REJECT_SELECT;
 #ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
-        if(s->cutover)r=audio_iob_collect_select_cutover(s->cutover,first,&s->clock,generation,observed,&limits,current.counter,1000u,&s->choice);
+        if(s->cutover)r=audio_iob_collect_assign_received_cutover(s->cutover,first,&s->clock,generation,observed,&limits,current.counter,1000u,&receipt,&s->choice);
         else
 #endif
-        r=audio_iob_collect_select_origin(w,first,group_origin,&s->clock,generation,observed,&limits,current.counter,1000u,&s->choice);
+        r=audio_iob_collect_assign_received_origin(w,first,group_origin,&s->clock,generation,observed,&limits,current.counter,1000u,&receipt,&s->choice);
+        if(r==AUDIO_OK) {
+            assigned=1;++s->receipt_assigned;
+            if(receipt.after_us>s->choice.through_us){++s->receipt_entry_late;r=AUDIO_E_TIMEOUT;}
+            else if(observed>s->choice.through_us){++s->receipt_clock_late;r=AUDIO_E_TIMEOUT;}
+        }
         /* Keep the immutable target and original result. This single task
          * clock read distinguishes selection/Host waiting from the interval
          * inside native submission; it does not retry or move a window. */
@@ -167,7 +179,7 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
         ++s->tx_accepted;
         if(s->tx_used<4) {
             ws63_service_timing_sample *p=&s->tx[s->tx_used++];
-            p->clock=s->clock;p->choice=s->choice;p->observed_us=observed;p->ticket=ticket;p->stream_generation=stream;
+            p->clock=s->clock;p->choice=s->choice;p->receipt=receipt;p->observed_us=observed;p->ticket=ticket;p->stream_generation=stream;
             p->current_counter=current.counter;
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE
             p->controller=s->controller.trace;p->controller_result=s->controller.result;
@@ -178,6 +190,7 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
         if(s->rejection_used<4) {
             ws63_service_timing_rejection *p=&s->rejection[s->rejection_used++];
             p->source_generation=stream;p->ticket=ticket;p->generated_us=generated;p->deadline_us=deadline;
+            p->receipt=receipt;p->receipt_assigned=(uint8_t)assigned;
             p->observed_us=observed;p->selected_us=selected;p->finished_us=uapi_tcxo_get_us();p->result=r;p->raw_result=raw_result;
             p->stage=(uint8_t)stage;p->flags=(uint8_t)flags;
 #ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
@@ -195,7 +208,7 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
 #endif
             if(flags&1u){p->current=current.counter;p->group_ticks=current.group_ticks;}
             if(flags&2u)p->clock=s->clock;
-            if(flags&4u){p->target=s->choice.counter;p->after_us=s->choice.after_us;p->through_us=s->choice.through_us;}
+            if(assigned){p->target=s->choice.counter;p->after_us=s->choice.after_us;p->through_us=s->choice.through_us;}
         }
     }
 #ifdef WS63_AUDIO_PCM_ZERO_TRACE

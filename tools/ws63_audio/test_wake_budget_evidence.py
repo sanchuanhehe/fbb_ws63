@@ -481,6 +481,41 @@ class WakeBudget(unittest.TestCase):
             self.assertTrue(r['observation_pass'],r);self.assertFalse(r['physical_bound_verified']);self.assertFalse(r['full_acceptance'])
             self.assertTrue(all(v['predicted_result']==-8 for v in r['samples']))
 
+    def test_received_sdu_is_not_reassigned_after_clock_wait_both_roles(self):
+        from rx_identity_evidence import conditional_task_window
+        for role in (0,1):
+            raw,wire=reject_fixture(role)
+            raw=raw.replace(b'attempts=300 accepted=296',b'attempts=4 accepted=0')
+            captures=rows(raw,'SERVICE_REJECT_CAPTURE','slot generation before_us after_us local remote fine irq')
+            refs=rows(raw,'SERVICE_REJECT_REFERENCE','slot generation owner sequence event remote local fine interval observed_us role irq')
+            parts=[]
+            for v in raw.splitlines():
+                if b'SERVICE_REJECT ' in v:
+                    q=dict(x.split('=') for x in v.decode().split()[2:]);i=int(q['slot']);base=10000000+i*10000
+                    v=v.replace(f'observed_us={base-490}'.encode(),f'observed_us={base+6000}'.encode()).replace(
+                        f'finished_us={base-450}'.encode(),f'finished_us={base+6040}'.encode())
+                parts.append(v)
+            raw=b'\n'.join(parts)+b'\n'
+            raw+=line('SERVICE_SDU_RECEIPT_SCOPE',version=1,parent=7,stream=19,attempts=4,assigned=4,entry_late=0,
+                clock_late=4,accepted=0,rejected=4,accepted_samples=0,rejected_samples=4,omitted=0,capacity=8,
+                boundary='controller-adapter-claim',irq=0).encode()
+            instant=(int.from_bytes(wire,'little')>>16)&0xffffffff
+            for i,(c,r) in enumerate(zip(captures,refs)):
+                base=10000000+i*10000;counter=65534+i
+                point=conditional_task_window(dict(c,local_tick=c['local'],remote_fine=c['fine']),r,(instant+counter*80)%2**30)
+                raw+=line('SERVICE_SDU_RECEIPT',version=1,kind=1,slot=i,parent=7,stream=19,ticket=i+1,
+                    before_us=base-2000,after_us=base-1999,observed_us=base+6000,assigned=1,target=counter,
+                    opening_us=point['latest_us']-6000,cutoff_us=point['earliest_us']-1000,result=-8,irq=0).encode()
+            old=rejection_observation(raw,7,19,role,wire)
+            self.assertFalse(old['checks']['select_results_recomputed'])
+            new=rejection_observation(raw,7,19,role,wire,receipt_revision=1)
+            self.assertTrue(new['observation_pass'],new)
+            self.assertTrue(new['records']['sdu_receipt']['all_attempts_recorded'])
+            self.assertFalse(new['full_acceptance'])
+            self.assertFalse(rejection_observation(raw.replace(b'target=65534',b'target=65535'),7,19,role,wire,receipt_revision=1)['observation_pass'])
+            for revision in (True,-1,2):
+                with self.assertRaises(ValueError):rejection_observation(raw,7,19,role,wire,receipt_revision=revision)
+
     def test_clock_acquisition_failure_is_not_sdu_expiry(self):
         for role in (0,1):
             raw,wire=reject_fixture(role);parts=[]

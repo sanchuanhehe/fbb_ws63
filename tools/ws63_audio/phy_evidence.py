@@ -189,7 +189,7 @@ def main():
                             boards[serial]['wake_budget']=dict(wake_observation(boot_data or b'',stream['generation']),selection=selection)
                             boards[serial]['service_rejections']=dict(rejection_observation(boot_data or b'',child['generation'],
                                 stream['generation'],role,bytes.fromhex(wire),b.get('pcm_tx_rejection_semantics_version',0),
-                                b.get('pcm_clock_failure_capture_version',0),b.get('pcm_clock_deadline_policy_version',0),b.get('pcm_controller_clock_provider_version',0)),selection=selection)
+                                b.get('pcm_clock_failure_capture_version',0),b.get('pcm_clock_deadline_policy_version',0),b.get('pcm_controller_clock_provider_version',0),b.get('pcm_sdu_receipt_version',0)),selection=selection)
                     else:boards[serial]['service_timing']={'observation_pass':False,'error':'no owned service stream/wire','full_acceptance':False}
                 late=b.get('pcm_late_complete_version',0)
                 if late or any(tag in (boot_data or b'') for tag in (b'LATE_COMPLETE_POLICY ',b'PERIODIC_LATE_POLICY ',b'R1_FAILURE_SCOPE version=2')):

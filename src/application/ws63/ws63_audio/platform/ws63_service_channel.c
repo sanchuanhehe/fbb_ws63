@@ -864,6 +864,7 @@ audio_result ws63_service_channel_source_start(ws63_service_channel *s,uint32_t 
     s->timing.source_generation=generation;s->timing.origin_valid=s->timing.tx_used=0;
     s->timing.tx_attempts=s->timing.tx_accepted=s->timing.tx_rejected=s->timing.origin_checks=0;
     s->timing.rejection_used=0;
+    s->timing.receipt_assigned=s->timing.receipt_entry_late=s->timing.receipt_clock_late=0;
     memset(s->timing.reject_stage,0,sizeof(s->timing.reject_stage));
     memset(s->timing.reject_code,0,sizeof(s->timing.reject_code));
     memset(s->timing.rejection,0,sizeof(s->timing.rejection));

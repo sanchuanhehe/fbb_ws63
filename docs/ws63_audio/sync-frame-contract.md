@@ -1,6 +1,6 @@
 # 周期同步适配体与正式交付的 C 契约
 
-最新接续位置：见文末“单段周期 SDU 复用正式 C 数据链（2026-11-17）”。普通固件仍为
+最新接续位置：见文末“完整 SDU 首次适配层接收与事件组身份（2026-11-17 接续）”。普通固件仍为
 opaque；显式软件布局和 silicon 头生成/剥离责任分别验收。
 
 当前里程碑接续 `ca722221` 的整SDU实现，补充实际C与原厂构造器的封装组合验证；
@@ -1474,3 +1474,61 @@ BODY/BN2协商安装、真实RX标准身份、真实receipt、校准周期交付
 `b6fe729a3656c9ff3265662961ac32d5b6100c86000fa4c696a9b071d82bc855`。同目录release-binding
 保存四SDK ELF/sign及全部组件源SHA；docs副本冻结在源码提交时，随后预算/计划由独立
 文档提交绑定。HOST/SDK/原厂指令/RF/正式硬件回调范围分开，源码与索引不是完成声明。
+
+## 完整 SDU 首次适配层接收与事件组身份（2026-11-17 接续）
+
+承接 `c8dd8657`，本轮修正在普通 SERVICE_TIMING 调用链实际执行的时间身份，未将
+opaque 入口猜测为标准 BODY。真实链为 public fixed-pool copy → core tx_poll（拒绝后
+不会隐式重试）→ platform/session/channel → timing adapter claim → current group →
+clock acquisition → immutable receipt assignment → 原 native submit_window → 原退休。
+公开池接受、源生成、适配层 claim、原生完整复制/发布是四个不同边界。
+
+旧 `collect_select_origin/cutover` 以取时钟后的 observed 选择 current..current+2；
+软件反例中 receipt=1000000..1000001、observed=1010000，旧算法选6；新方法保留5，
+其 cutoff=1002869，adapter返回 TIMEOUT 且不调用 native。该反例证明算法可能改组，
+不证明历史板端某个缺口就是它造成。旧函数及旧判据保留作模型对照。
+
+`audio_iob_sdu_receipt` 在 `ws63_service_timing_submit` claim 前后取本机TCXO区间，早于
+current-group读取/取时钟。它定义为本地 Controller-adapter 首次接收完整借用SDU的
+工程边界，尚未证明等同于标准接入层或硬件FIFO收到；不是public提交时刻、生成时刻、
+Native接受时刻或物理校准。一个backend拒绝结束当前ticket，不新增排队或改组重试。
+
+新 `collect_assign_received_origin/cutover` 复用原 at_origin/at_cutover，不另建时间
+计算器。使用同一冻结capture投影，仅以整个receipt区间选择组；跨保守opening区间
+返回BUSY，超出有限搜索范围返回STALE，代次、30bit radio wrap、39bit counter上界、
+accepted新锚/new_tx_ready检查不删。OK仅表示组身份唯一：adapter另查receipt.after
+和observed均不晚于原cutoff，之后native仍在复制/发布前后检查同一个窗口。迟到不
+拟合origin、不移动r1、不把已到达SDU装到新组。源生成时间和正式RX reference语义不变。
+
+success/rejection原固定记录分别保留receipt；scope v1共最多8条（各4），省略数量明确。
+任务退休出口输出 `SERVICE_SDU_RECEIPT`；活动流无逐帧printk、heap、新任务/队列或credit。
+原 `SERVICE_REJECT` flags4仍表示已通过选择准入，未通过时原target/after/through仍为0；
+新receipt行独立保留“身份已知但不能装载”的组，保留原错误码和历史日志解释。
+独立工具将entry已过cutoff与clock工作后过cutoff分开，不能把墙钟差当纯CPU或无线丢包。
+有限前缀证据不能证明所有失败逐帧闭合，omitted非0不报告all_attempts_recorded。
+
+该实现不改变头部/PCM字节、align4、MIC预算、EM源重叠保护、原地址恢复、安全退休、
+credit、RX准入、缓存、r1/2ms或时隙。SERVICE_TIMING构建仍限既有隔离1440B配置；
+320B C适配测试不等于新增320B板端定时配置。普通opaque320B SDK是独立回归控制。
+头部真实生成/剥离、正式线上SDU身份、硬件receipt边界、校准交付、原生更新/AUTO及
+高格式目标继续未完成；没有使用309的RF替代301/305，也没有本轮设备操作。
+
+clock_late只标记首次claim至时钟返回观测点已越cutoff；该墙钟区间还包含group读取、
+IRQ/抢占/等待，不能仅凭此计数归因纯CPU或某个函数耗时。反例夹具只改变clock等待。
+
+本轮实际软件验证：最终640B/1440B池ASan+UBSan为1100/1101，工具1267；四SDK均通过，
+全部426组件源输入与两模型一致。证据分别为received-sdu-models-20261117-r2、
+received-sdu-1440-models-20261117-r1、build-received-sdu-*-20261117-r1，最终独立复核
+received-sdu-review-20261117-r2。原策略负对照received-sdu-policy-negative-20261117-r1
+只替换platform/ws63_service_timing.c为10bba5ab版本，其余425文件相同；同一实际C测试
+旧入口返回OK而断言失败（纯模型另证同条件旧选择器改选6），当前返回TIMEOUT、组5且native未调用。时钟/原生资源
+是夹具；不称Controller实际指令、空口或并发硬件验证。最初focused两次失败属于测试
+夹具错误（39bit搜索上界、TCXO参考相差10ms），原日志保留，不冒充真实固件故障。
+
+隔离timed1440组件SRAM/RW173224/173196→173408/173380（+184B），非SRAM+1255B，后者
+可能含TCM可写段，非纯ROM。timing submit入口192→208B；assignment240B、at_origin256B
+与旧对应入口相同；退休rejection输出96→144B，control_poll352B不变。普通两secure320
+及plain-restart静态内存、选定入口帧和签名固件字节均与c8dd候选相同。无新pool/task/
+credit；无本轮板端水位、完整调用链/ROM/IRQ/异常上界。沿用8KiB/7KiB工程门槛，不能
+把入口帧差直接变成安全栈峰值保证。未新增QEMU轮次；native_tx/service_tx及头文件未变，
+上一里程碑218例/181原厂PD保留为之前证据，不写成本轮重跑或硬件标准封装通过。

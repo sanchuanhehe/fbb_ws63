@@ -6809,3 +6809,31 @@ Single periodic SDU composition (continued software boundary)
   wrapper validation, with its entry clock outside IRQ exclusion. A retained
   negative HOST fixture uses the earlier nested-lock source and must fail the
   same frontier assertion; neither result is a hardware concurrency/WCET proof.
+
+Complete-SDU receipt / immutable collection identity (2026-11-17)
+  The existing SERVICE_TIMING adapter now freezes a local complete-SDU claim
+  bracket BEFORE acquiring the radio clock. collect_assign_received_origin/
+  cutover reuse the existing projections; assignment is distinct from load
+  admission. Host waiting cannot move an already claimed SDU to a newer group.
+  No PCM/head/align4/cache/r1/credit/slot change or hardware capability claim.
+  --pcm-service-timing remains the isolated checked1440B profile, not a newly
+  enabled320B option; ordinary opaque320B builds remain regression controls.
+
+  At retirement, SERVICE_SDU_RECEIPT_SCOPE v1 and up to4 accepted +4 rejected
+  records reuse the existing ledgers. omitted is explicit; missing samples
+  prevent all-attempt attribution. Boundary=controller-adapter-claim is local
+  engineering semantics, not a calibrated standard access-layer/air boundary.
+  Build metadata pcm_sdu_receipt_version=1 selects receipt-aware link/rejection
+  checks. Historical no-receipt captures keep their original point-now model.
+
+  Read-only offline command (Python3, no third-party dependencies):
+    python3 tools/ws63_audio/service_timing_evidence.py sdu-receipt UART.bin \
+      --parent PARENT_GENERATION --generation STREAM_GENERATION > receipt.json
+  Input: one retired stream's raw UART; output: separate JSON with identity,
+  window joins, entry-late/clock-work-late/native-refusal/UNASSIGNED classes,
+  omission counts and input SHA. This command never flashes, resets, attaches
+  to a device or modifies its input. Consistent bounded evidence is not RF,
+  peer application, complete attribution, calibrated latency or PCM acceptance.
+  Verify with test_service_sdu_receipt, test_service_timing_evidence and
+  test_wake_budget_evidence; actual C tests cover delayed clock work, unchanged
+  320B control, refusal, cutover, conservative boundaries, aliasing and wrap.

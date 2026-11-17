@@ -865,7 +865,7 @@ def clock_failure_observation(data,generation,stream,rejections,revision):
         exercised=any(s['captured'] for s in samples),full_acceptance=False)
 
 
-def rejection_observation(data,generation,stream,role,wire,revision=0,capture_revision=0,clock_policy=0,clock_provider=0):
+def rejection_observation(data,generation,stream,role,wire,revision=0,capture_revision=0,clock_policy=0,clock_provider=0,receipt_revision=0):
     if (any(type(v) is not int or not 0<v<2**32 for v in (generation,stream)) or type(role) is not int or
         role not in (0,1) or type(wire) is not bytes or len(wire)!=56):raise ValueError('explicit owners/role/wire required')
     if type(revision) is not int or revision not in (0,1):raise ValueError('explicit TX rejection semantics revision required')
@@ -874,6 +874,7 @@ def rejection_observation(data,generation,stream,role,wire,revision=0,capture_re
     if type(capture_revision) is not int or capture_revision not in (0,1,2,3):raise ValueError('explicit clock capture revision required')
     if capture_revision and revision!=1:raise ValueError('clock capture requires TX rejection semantics1')
     if type(clock_policy) is not int or clock_policy not in (0,1,2) or (clock_policy,capture_revision) not in ((0,0),(0,1),(1,2),(2,3)):raise ValueError('declared clock policy/capture pair mismatch')
+    if type(receipt_revision) is not int or receipt_revision not in (0,1):raise ValueError('explicit SDU receipt revision0/1 required')
     reasons=dict(REASONS,clock_sample=-15) if revision else REASONS
     fields='generation source_generation group clock select publish busy credit queue state expired stale security context argument unsupported data resource other samples capacity irq'
     if revision:fields+=' version clock_sample'
@@ -890,6 +891,13 @@ def rejection_observation(data,generation,stream,role,wire,revision=0,capture_re
     if revision:checks['public_failure_class_partition']=bool(scope and public and public['irq']==0 and
         all(0<=v<2**32 for v in public.values()) and public['failed']>=scope['clock_sample'] and public['expired']>=scope['expired'])
     samples=[];errors=[];records={}
+    receipt_rows={}
+    if receipt_revision:
+        from service_timing_evidence import sdu_receipt_observation
+        receipt=sdu_receipt_observation(data,generation,stream)
+        checks['recorded_sdu_receipt_consistent']=receipt['observation_pass']
+        records['sdu_receipt']=receipt
+        receipt_rows={q['record']['slot']:q['record'] for q in receipt['samples'] if q['record']['kind']==1}
     bits=int.from_bytes(wire,'little');instant=(bits>>16)&0xffffffff;g=(bits>>48)&65535
     checks['explicit_conditional_profile']=(instant<2**30 and g==80 and (bits>>120)&0xffffff==8000 and
         (bits>>144)&0xffffff==6000 and (bits>>264)&0xfffff==10000 and (bits>>284)&0xfffff==10000 and
@@ -899,6 +907,7 @@ def rejection_observation(data,generation,stream,role,wire,revision=0,capture_re
         captures=rows(data,'SERVICE_REJECT_CAPTURE','slot generation before_us after_us local remote fine irq')
         refs=rows(data,'SERVICE_REJECT_REFERENCE','slot generation owner sequence event remote local fine interval observed_us role irq')
         records=dict(rejections=parsed,captures=captures,references=refs)
+        if receipt_revision:records['sdu_receipt']=receipt
         checks['bounded_rows']=bool(scope and len(parsed)==scope['samples'] and [v['slot'] for v in parsed]==list(range(len(parsed))) and
             len({v['ticket'] for v in parsed})==len(parsed) and len({v['slot'] for v in captures})==len(captures) and len({v['slot'] for v in refs})==len(refs) and
             {v['slot'] for v in captures}=={v['slot'] for v in refs}=={v['slot'] for v in parsed if v['flags']&2})
@@ -933,6 +942,15 @@ def rejection_observation(data,generation,stream,role,wire,revision=0,capture_re
                         point=conditional_task_window(dict(c,local_tick=c['local'],remote_fine=c['fine']),r,(instant+counter*g)%2**30)
                         after=point['latest_us']-6000;through=point['earliest_us']-1000;next_open=point['earliest_us']+4000
                         windows.append(dict(counter=counter,after_us=after,through_us=through,next_open_us=next_open))
+                        if receipt_revision:
+                            claim=receipt_rows.get(v['slot'])
+                            if claim is None:raise ValueError('matching first SDU receipt required')
+                            if claim['before_us']<=after:predicted=-4;break
+                            if claim['before_us']>point['latest_us']+4000:continue
+                            if claim['after_us']>next_open:predicted=-4;break
+                            prediction &= bool(claim['assigned'] and claim['target']==counter and
+                                claim['opening_us']==after and claim['cutoff_us']==through)
+                            predicted=-8 if max(claim['after_us'],v['observed_us'])>through else 0;break
                         if v['observed_us']<=after:predicted=-4;break
                         if v['observed_us']<=next_open:
                             predicted=-8 if v['observed_us']>through else 0;break
@@ -968,7 +986,7 @@ def rejection_observation(data,generation,stream,role,wire,revision=0,capture_re
         checks['controller_provider_failures_accounted']=bool(consistent)
         records['controller_clock_provider']=controller
     return dict(scope='adapter rejection stage/reason totals and first4 raw failures; native rejection after successful choice remains raw, not air-result inference',
-        semantics_revision=revision,observation_pass=all(checks.values()) and not errors,checks=checks,record=scope,target_record=target,public_outcome=public,records=records,
+        semantics_revision=revision,receipt_revision=receipt_revision,observation_pass=all(checks.values()) and not errors,checks=checks,record=scope,target_record=target,public_outcome=public,records=records,
         samples=samples,errors=errors,physical_bound_verified=False,full_acceptance=False)
 
 

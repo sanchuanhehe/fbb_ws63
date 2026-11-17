@@ -1,4 +1,5 @@
 #include "audio_iob_collect.h"
+#include "audio_iob_collect_internal.h"
 static audio_radio_instant shift(audio_radio_instant t,int32_t us)
 {
     /* Private callers below have one SDU/group and encoded24-bit reference /20-bit
@@ -79,6 +80,23 @@ audio_result audio_iob_collect_next_receive_origin(const audio_iob_wire *w,unsig
     if(!delta)delta=period;
     audio_radio_instant due=shift(choice->group_start,(int32_t)delta-(int32_t)tx.source_span_us);
     return audio_radio_task_project(sample,generation,now,due,limits,out);
+}
+
+audio_result audio_iob_collect_assign_received_origin(const audio_iob_wire *w,unsigned first,uint64_t origin,
+    const audio_radio_task_sample *s,uint32_t generation,uint64_t now,const audio_radio_task_limits *l,
+    uint64_t current,uint32_t setup,const audio_iob_sdu_receipt *receipt,audio_iob_collect_window *out)
+{
+    audio_result r=receipt_validate(receipt,now,s,l,out);if(r!=AUDIO_OK)return r;
+    if(!w || current>(UINT64_C(1)<<39)-4u || receipt_alias(w,sizeof(*w),out,sizeof(*out)))return AUDIO_E_ARGUMENT;
+    for(unsigned i=0;i<3;i++) {
+        audio_iob_collect_window v;
+        r=audio_iob_collect_at_origin(w,first,origin,s,generation,now,l,current+i,setup,&v);
+        if(r!=AUDIO_OK)return r;
+        r=receipt_candidate(receipt,&v);if(r==AUDIO_E_STALE)continue;
+        if(r!=AUDIO_OK)return r;
+        *out=v;return AUDIO_OK;
+    }
+    return AUDIO_E_STALE;
 }
 
 /* Legacy callers explicitly retain the initial OPEN anchor (global group0). */

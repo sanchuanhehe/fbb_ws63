@@ -1145,7 +1145,12 @@ static __attribute__((noinline)) void service_rejection_point(unsigned slot,cons
         slot,channel.generation,p->source_generation,p->ticket,p->stage,p->flags,p->result,p->raw_result,
         (unsigned long long)p->current,p->group_ticks,(unsigned long long)p->observed_us,
         (unsigned long long)p->finished_us,(unsigned long long)p->generated_us,(unsigned long long)p->deadline_us,
-        (unsigned long long)p->target,(unsigned long long)p->after_us,(unsigned long long)p->through_us);
+        (unsigned long long)((p->flags&4u)?p->target:0),(unsigned long long)((p->flags&4u)?p->after_us:0),
+        (unsigned long long)((p->flags&4u)?p->through_us:0));
+    osal_printk("[AUDIOPCM] SERVICE_SDU_RECEIPT version=1 kind=1 slot=%u parent=%u stream=%u ticket=%u before_us=%llu after_us=%llu observed_us=%llu assigned=%u target=%llu opening_us=%llu cutoff_us=%llu result=%d irq=0\r\n",
+        slot,channel.generation,p->source_generation,p->ticket,(unsigned long long)p->receipt.before_us,
+        (unsigned long long)p->receipt.after_us,(unsigned long long)p->observed_us,p->receipt_assigned,
+        (unsigned long long)p->target,(unsigned long long)p->after_us,(unsigned long long)p->through_us,p->result);
     /* Separate versioned record preserves the historical SERVICE_REJECT ABI.
      * Only this existing fixed four-entry ledger is used, at retirement. */
     osal_printk("[AUDIOPCM] SERVICE_REJECT_FRONTIER version=1 slot=%u generation=%u source_generation=%u ticket=%u selected_us=%llu irq=0\r\n",
@@ -1183,6 +1188,10 @@ static __attribute__((noinline)) void service_timing_point(unsigned slot,unsigne
 #endif
     const audio_radio_task_sample *c=&p->clock;const audio_radio_reference *r=&c->reference;
     const audio_iob_collect_window *w=&p->choice;
+    if(!kind)osal_printk("[AUDIOPCM] SERVICE_SDU_RECEIPT version=1 kind=0 slot=%u parent=%u stream=%u ticket=%u before_us=%llu after_us=%llu observed_us=%llu assigned=1 target=%llu opening_us=%llu cutoff_us=%llu result=0 irq=0\r\n",
+        slot,channel.generation,p->stream_generation,p->ticket,(unsigned long long)p->receipt.before_us,
+        (unsigned long long)p->receipt.after_us,(unsigned long long)p->observed_us,(unsigned long long)w->counter,
+        (unsigned long long)w->after_us,(unsigned long long)w->through_us);
     osal_printk("[AUDIOPCM] SERVICE_T_CAPTURE slot=%u kind=%u generation=%u source_generation=%u ticket=%u current=%llu counter=%llu observed_us=%llu before_us=%llu after_us=%llu local=%u remote=%u fine=%u irq=0\r\n",
         slot,kind,channel.generation,p->stream_generation,p->ticket,(unsigned long long)p->current_counter,
         (unsigned long long)w->counter,(unsigned long long)p->observed_us,(unsigned long long)c->before_us,
@@ -1434,6 +1443,9 @@ static __attribute__((noinline)) void service_timing_report(void)
     osal_printk("[AUDIOPCM] SERVICE_TX_FRONTIER_SCOPE version=1 generation=%u source_generation=%u rejected=%u samples=%u omitted=%u capacity=4 scope=task-wall-not-copy-or-RF irq=0\r\n",
         channel.generation,t->source_generation,t->tx_rejected,t->rejection_used,
         t->tx_rejected>=t->rejection_used?t->tx_rejected-t->rejection_used:0);
+    osal_printk("[AUDIOPCM] SERVICE_SDU_RECEIPT_SCOPE version=1 parent=%u stream=%u attempts=%u assigned=%u entry_late=%u clock_late=%u accepted=%u rejected=%u accepted_samples=%u rejected_samples=%u omitted=%u capacity=8 boundary=controller-adapter-claim irq=0\r\n",
+        channel.generation,t->source_generation,t->tx_attempts,t->receipt_assigned,t->receipt_entry_late,t->receipt_clock_late,
+        t->tx_accepted,t->tx_rejected,t->tx_used,t->rejection_used,t->tx_attempts-t->tx_used-t->rejection_used);
     for(unsigned i=0;i<t->rejection_used;i++)service_rejection_point(i,&t->rejection[i]);
 #ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
     osal_printk("[AUDIOPCM] SERVICE_CLOCK_POLICY version=2 parent=%u generation=%u calls=%u continued=%u completed=%u usable=%u timed=%u invalid=%u limited=%u readout_busy=%u samples=%u capacity=4 acquisition_us=1000 initial_polls=256 hard_polls=4096 irq=0\r\n",

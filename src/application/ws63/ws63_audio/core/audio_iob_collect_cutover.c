@@ -1,4 +1,5 @@
 #include "audio_iob_collect.h"
+#include "audio_iob_collect_internal.h"
 
 /* Arithmetic checks only. Full wire shape, acceptance, map/security/resource
  * ownership and actual installation are separate mandatory owner checks. */
@@ -62,6 +63,25 @@ audio_result audio_iob_collect_select_cutover(const audio_iob_collect_cutover *t
             if(now>v.through_us)return AUDIO_E_TIMEOUT;
             *out=v;return AUDIO_OK;
         }
+    }
+    return AUDIO_E_STALE;
+}
+
+audio_result audio_iob_collect_assign_received_cutover(const audio_iob_collect_cutover *t,unsigned first,
+    const audio_radio_task_sample *s,uint32_t generation,uint64_t now,const audio_radio_task_limits *l,
+    uint64_t current,uint32_t setup,const audio_iob_sdu_receipt *receipt,audio_iob_collect_window *out)
+{
+    audio_result r=receipt_validate(receipt,now,s,l,out);if(r!=AUDIO_OK)return r;
+    if(!t || !t->before || !t->after || current>(UINT64_C(1)<<39)-4u ||
+       receipt_alias(t,sizeof(*t),out,sizeof(*out)) || receipt_alias(t->before,sizeof(*t->before),out,sizeof(*out)) ||
+       receipt_alias(t->after,sizeof(*t->after),out,sizeof(*out)))return AUDIO_E_ARGUMENT;
+    for(unsigned i=0;i<3;i++) {
+        audio_iob_collect_window v;
+        r=audio_iob_collect_at_cutover(t,first,s,generation,now,l,current+i,setup,&v);
+        if(r!=AUDIO_OK)return r;
+        r=receipt_candidate(receipt,&v);if(r==AUDIO_E_STALE)continue;
+        if(r!=AUDIO_OK)return r;
+        *out=v;return AUDIO_OK;
     }
     return AUDIO_E_STALE;
 }

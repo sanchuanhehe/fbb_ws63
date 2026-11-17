@@ -1649,7 +1649,7 @@ def main():
         from service_timing_evidence import linked_service_timing,linked_deferred_reporting
         from wake_budget_evidence import linked_wake_budget
         from audit_radio_math import linked_math,linked_periodic_math
-        (out/'service-timing-link-audit.json').write_text(json.dumps(linked_service_timing(disassembly,a.pcm_source_budget,True,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,radio_anchor=True,media_update=a.iob_media_update,retirement_join=True),indent=2)+'\n')
+        (out/'service-timing-link-audit.json').write_text(json.dumps(linked_service_timing(disassembly,a.pcm_source_budget,True,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,radio_anchor=True,media_update=a.iob_media_update,retirement_join=True,receipt=True),indent=2)+'\n')
         from service_timing_evidence import linked_tx_flush
         (out/'tx-flush-link-audit.json').write_text(json.dumps(linked_tx_flush(disassembly,out,a.pcm_tx_only_flush),indent=2)+'\n')
         if a.pcm_late_complete:
@@ -1938,6 +1938,7 @@ def main():
         'native_reference_precheck_version':1 if a.service_channel else 0,
         'pcm_delivery_semantics_version':1 if a.pcm_service_timing else 0,
         'pcm_tx_rejection_semantics_version':1 if a.pcm_service_timing else 0,
+        'pcm_sdu_receipt_version':1 if a.pcm_service_timing else 0,
         'pcm_clock_failure_capture_version':(3 if a.pcm_clock_deadline else 1) if a.pcm_clock_failure_capture else 0,
         'pcm_clock_deadline_policy_version':2 if a.pcm_clock_deadline else 0,
         'pcm_controller_clock_capture_version':(2 if a.pcm_controller_clock_use else 1) if a.pcm_controller_clock_capture else 0,

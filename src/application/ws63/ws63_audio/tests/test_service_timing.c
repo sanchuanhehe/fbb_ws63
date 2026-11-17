@@ -140,8 +140,41 @@ static void updated_service_anchor(uint8_t role)
     retired=1;tx_inflight=0;s.closing=1;
     assert(ws63_service_channel_poll(&s)==AUDIO_OK || s.native.native_retired);
 }
+static void delayed_complete_sdu(void)
+{
+    const audio_iob_wire wire={.instant=1000,.group_interval=80,.first_period_us=10000,.second_period_us=10000,
+        .first_sdu=320,.second_sdu=320,.first_pdu=320,.second_pdu=320,.first_new_packets=1,
+        .second_new_packets=1,.first_flush=1,.second_flush=1,.anchor_delay_us=8000,.reference_delay_us=6000};
+    static ws63_service_timing trial;static uint8_t pcm[320];
+    now=1000000;test_sdu=320;timing_model_group=5;tx_paused=0;
+    capture(7,0,1288);rx_task_sample.before_us-=10000;rx_task_sample.after_us-=10000;
+    rx_task_sample.reference.observed_us-=10000;group_result=publish_result=AUDIO_OK;
+    ws63_native_tx_window saved=saved_window;
+    rx_task_delay=10000;
+    audio_result debug=ws63_service_timing_submit(&trial,0,3,7,&wire,1,0,19,91,pcm,sizeof(pcm),999900,1100000);
+    if(debug!=AUDIO_E_TIMEOUT)fprintf(stderr,"delayed result=%d stage=%u flags=%u now=%llu\n",debug,trial.rejection[0].stage,trial.rejection[0].flags,(unsigned long long)now);
+    assert(debug==AUDIO_E_TIMEOUT);
+    rx_task_delay=0;
+    assert(trial.tx_attempts==1 && !trial.tx_accepted && trial.tx_rejected==1 && trial.receipt_assigned==1 &&
+        trial.receipt_clock_late==1 && !trial.receipt_entry_late && trial.rejection_used==1 &&
+        trial.rejection[0].receipt.before_us==1000000 && trial.rejection[0].receipt.after_us==1000000 &&
+        trial.rejection[0].target==5 && trial.rejection[0].receipt_assigned==1 && trial.rejection[0].stage==WS63_REJECT_SELECT &&
+        trial.rejection[0].flags==3 && !memcmp(&saved,&saved_window,sizeof(saved)));
+    now=1000000;capture(7,0,1288);rx_task_sample.before_us-=10000;rx_task_sample.after_us-=10000;
+    rx_task_sample.reference.observed_us-=10000;
+    assert(ws63_service_timing_submit(&trial,0,3,7,&wire,1,0,19,92,pcm,sizeof(pcm),999900,1100000)==AUDIO_OK && saved_window.counter==5);
+    assert(trial.tx_used==1 && trial.tx[0].receipt.before_us==1000000 && trial.tx[0].receipt.after_us==1000000 && trial.tx[0].ticket==92);
+    /* NO_CREDIT is a result for this one attempt, not a silent retry/retarget. */
+    publish_result=AUDIO_E_NO_CREDIT;
+    assert(ws63_service_timing_submit(&trial,0,3,7,&wire,1,0,19,93,pcm,sizeof(pcm),999900,1100000)==AUDIO_E_NO_CREDIT);
+    assert(trial.tx_attempts==3 && trial.tx_accepted==1 && trial.tx_rejected==2 &&
+        trial.rejection[1].ticket==93 && trial.rejection[1].stage==WS63_REJECT_PUBLISH && trial.rejection[1].target==5);
+    publish_result=AUDIO_OK;
+    puts("Actual timing adapter MODEL: 10ms clock wait retains complete-SDU group5, rejects before native; unchanged320B control accepts5");
+}
 int main(void)
 {
+    delayed_complete_sdu();
     for(uint8_t role=0;role<2;role++) {
         static ws63_service_channel s;audio_as_owner owner;now=1000000;test_sdu=1440;
         setup(&s,&owner,role,20+role);
