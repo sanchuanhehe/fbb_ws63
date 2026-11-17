@@ -2427,3 +2427,15 @@ periodic poll16/timed128保持。新prefix helper沿原IRQ复制所有权，未�
 0535e86bf03e0e4b0cdebba6b89e7ff40fc699626d15e1b20240f9721e4beaf8。
 release-binding验证全部429组件commit blob及对应模型/SDK/QEMU快照；原始失败与
 普通控制+6B差异一并保留。软件验证通过；无本轮硬件/RF或M0～M5完成声明。
+
+
+2026-11-17 source4853448f：现有layout/TX/RX envelope四SDK/429不变组件输入。
+本次选择的opaque/BODY node1/2组件SRAM均115002B/RW114974B；nonSRAM分别
+opaque234127/234257、BODY239056/239186B。计入既有取证模块，不是无成本观察；
+仍不含对齐、厂商动态/共享栈/Controller EM，nonSRAM含TCM，非完整RAM预算。
+8轮/16板端最终HOST_STACK记录最大3924/8192，BODY最高3764，overflow0；
+只证明测点以前记录的水位，未证明所有后续/异常/安全路径上界或模式优劣。
+本轮有cold reset，不能据此证明跨轮heap无增长。公共/native池和credit在单生命周期
+各自安全退休，原地址恢复的free后内存不追读。原8KiB/7KiB策略/旧溢出记录保留。
+详body-capture-software-20261117-r1/memory-review.json及hardware-review结果；
+统一body-capture-validation-20261117-r1/index.json，3841项完整性验证通过。

@@ -1044,3 +1044,17 @@ dd5两板FAIL、UNKNOWN/UNCONFIRMED及所有M0～M5未完成项保留。
 闭合，23native错误不逐帧对应。四原FAIL/UNCONFIRMED及标准头owner未知均保留。
 详sync-frame-contract.md最新节与prefix-marker-hardware-20261117-r1，未改body、
 PD+MIC长度/PHY预算、r1/缓存/credit或生产封装入口；无RF/校准E2E/长测通过声明。
+
+
+2026-11-17 接续4853448f：在显式软件BODY候选完成四轮/两种板间角色的硬件取证。
+运行分配器em_size32768/stride1532，block0x72e4/original0x72e6/packet0x72e8/capacity1528。
+合法前置区48000a00在begin/post-START快照一致；标准BODY头000a00写在packet，
+320B业务从packet+3开始。八个方向的首TX/RX 323B完整一致，正式callback/SAMPLE CRC
+及数字消费验证。未P-2写值、未RX skip，未覆盖数据期望。原地址恢复逻辑/安全退休
+保护保留；没有在free后追读已释放节点，故不伪造“原地址硬件读回通过”。
+这证明本候选对齐packet起点后可承载业务偏移+3，不是所有DMA/AES/16KiB配置的证明。
+当前前置区48000a00不能倒填旧失败当时的缺失观测，更不能命名为标准同步头。
+RF仍309，软件BODY存活不排除额外硬件头。详sync-frame-contract.md最后硬件章节；
+统一body-capture-validation-20261117-r1/index.json，3841项，SHA256
+0a626df12389bb77b42689a604b568779f1c8b5ccb42cd4088d8e31c289e5f95。
+旧298/300、UNCONFIRMED、UNKNOWN/补零、安全恢复和长测仍分别验收。

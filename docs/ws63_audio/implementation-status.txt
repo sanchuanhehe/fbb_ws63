@@ -2272,3 +2272,21 @@ aggregate/标准RF/唯一head/M0～M5均不因此通过，TX UNCONFIRMED原义�
 执行前已冻结8轮交替角色opaque/BODY矩阵，1000ms配置/30s观察，详sync-frame-contract。
 这份软件提交没有HIL完成声明；既有硬件授权沿用且E310仍309。不回写旧失败，
 若资源未静止或出现异常则先停矩阵调查。高格式低时延/AUTO及原M0～M5仍未完成。
+
+
+2026-11-17 source4853448f1f42648b841b5ff0631256e872ddba7b：预定8轮硬件矩阵已全部执行并独立回放。
+四opaque/四BODY、两种物理G/T分配，各模式每分配两轮；16 UART/flash receipt保留，
+body四轮八方向完整323B首TX/RX、标准N/SDU、正式callback seq/CRC关联全部成立。
+正式收到且消费：BODY793帧/253760B，opaque800帧/256000B；内容/重复错误0。
+BODY补零7、NO_CREDIT2(源index13/31)、原生错误描述符7；opaque补零5/错误描述符8。
+各组RX停止后到达8，公开STOP取消0；不能由计数差额推断空口丢包或逐帧补零因果。
+81个已正式交付STOP尾帧全部消费，16端资源归零、credit恢复2；每轮冷烧录复位，不能证明
+无复位1000启停/堆增长或BODY保留通道再START。实际源首末989462..1049960us，
+不是30s持续PCM；无跨端时钟直接相减。Host记录最大3924/8192 overflow0，非峰值界。
+TX仍UNCONFIRMED；四BODY内容观察成立但8轮aggregate均FAIL，标准RF/唯一head/r1/
+校准时延、安全/恢复/SLE/长期/高格式/AUTO仍未完成。普通固件保持opaque。
+继续优先追NO_CREDIT的在途退休与Host唤醒，补BODY重启/旧代次和正式周期交付，再接
+正常更新实际安装/AUTO，保留原高格式低时延与M0～M5；不因本阶段收通降低验收。
+完整复核：body-capture-hardware-review-20261117-r1/result.json。统一索引3841项：
+body-capture-validation-20261117-r1/index.json，SHA256
+0a626df12389bb77b42689a604b568779f1c8b5ccb42cd4088d8e31c289e5f95。

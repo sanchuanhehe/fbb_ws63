@@ -1,6 +1,6 @@
 # 周期同步适配体与正式交付的 C 契约
 
-最新接续位置：见文末“标准 BODY 接入实际 service channel 的隔离软件路径（2026-11-17）”。普通固件仍为
+最新接续位置：见文末“两板 BODY 实际传输与正式交付（2026-11-17）”。普通固件仍为
 opaque；显式软件布局和 silicon 头生成/剥离责任分别验收。
 
 当前里程碑接续 `ca722221` 的整SDU实现，补充实际C与原厂构造器的封装组合验证；
@@ -1881,3 +1881,88 @@ legacy pcm_tx_success仍按tx_error==0显示；UNCONFIRMED不伪装成空口成�
 参数相同。各轮保留flash receipt、held-reset、UART、完整分析，不以legacy aggregate
 FAIL或首包不匹配重写结果。若异常/资源未静止/设备占用，停止矩阵、保留剩余未执行，
 先调查，不自动重置掩盖失败。此矩阵仍不是正式周期交付、完整安全/恢复/SLE或长测。
+
+
+## 两板 BODY 实际传输与正式交付（2026-11-17）
+
+源码/工具提交 `4853448f1f42648b841b5ff0631256e872ddba7b`；生产C仍为3d16f108。
+按执行前冻结矩阵完成8轮，四opaque/四BODY，各两种物理G/T分配每种模式两轮；
+没有跳过失败、替换首包或改变源长度/门槛。16份UART及16份flash receipt都保留。
+只操作23121301/305；E310 RX2仍309，无RF接线变更、LA、I²S或其他设备操作。
+独立回放8份control-result与原记录逐项相同；独立检查16份held-reset/唯一boot、
+UART SHA、正式callback CRC、原生envelope/资源。软件1294项与四SDK构建通过；
+429组件输入与提交blob匹配，旧HOST/QEMU不冒充新执行。
+
+| 轮 | 模式 | G板 | node1/node2提交 | node1/node2正式接收且消费 | node1/node2补零 |
+|---|---|---|---|---|---|
+| 1 | opaque | 301 | 100/106 | 99/100 | 3/0 |
+| 2 | BODY | 305 | 100/101 | 94/98 | 5/2 |
+| 3 | BODY | 301 | 100/105 | 101/100 | 0/0 |
+| 4 | opaque | 305 | 100/105 | 101/100 | 0/0 |
+| 5 | BODY | 301 | 100/103 | 99/100 | 0/0 |
+| 6 | opaque | 305 | 100/105 | 99/100 | 2/0 |
+| 7 | opaque | 301 | 100/105 | 101/100 | 0/0 |
+| 8 | BODY | 305 | 100/105 | 101/100 | 0/0 |
+
+node1为本轮应用client/G，node2为peer/T；物理板交换，不声称完成独立于G/T的所有
+应用角色组合。每轮source配置1000ms、观察30s。SOURCE_RUN实际首至末生成完成跨度
+989462～1049960µs；这是16段有限源，不是30s持续PCM、1h或24h。node2按远端STOP
+结束，可能生成更多尾帧。不得拿两板first_us直接相减计算端到端延迟。
+
+BODY四轮：源实际生成816，提交814（拒绝2），正式收到/消费793帧，即253760B业务；
+opaque四轮：生成/提交821，正式收到/消费800帧，即256000B。两组内容错误/重复交付均0；
+BODY补零7/原生错误描述符7/RX已关闭后到达8，opaque补零5/错误描述符8/RX已关闭8。
+原生错误描述符可能不对应业务帧，不能将这些计数拼成逐帧因果或空口丢包率；补零不
+计有效接收。现有capture没有逐次补零序号，不能宣称本模式逐帧归因已完成。
+各端正式回调四条SAMPLE CRC独立重建，共64条；所有回调的内容正确性另有固件逐帧
+校验计数，不能把64条采样称为独立捕获了所有793帧。
+
+四BODY轮的8个传输方向都有严格同首包证据：
+- 本端首TX完整323B与对端释放前原生RX的323B SHA及全部字节一致；同wire/native
+  counter/源frame，并与对端正式SAMPLE序号及320B CRC关联。没有选更晚包替代缺首包。
+- 实际起点是标准 `00 0a 00` + 320B纯PCM；N=320、whole/periodic、组内SDU0。
+  标准字段实际参与板端接收校验、完整SDU和正式任务回调，再到数字sink，非旁路日志
+  替代数据面。当前一SDU/group，不能将组内0或native counter解释成跨会话全局SDU号。
+- TXPD最终指向对齐packet起点，原厂长度327；原生RX length323/raw327，拆头后应用
+  仍320B。wire配置PDU上限327与native长度/完整PHY字段仍分别解释，未RF测完整帧。
+
+本轮运行分配器快照均为em_size32768、stride1532、block29412(0x72e4)、
+original29414(0x72e6)、packet29416(0x72e8)、capacity1528。这里均为EM字节偏移，
+CPU访问用当前版本EM_BASE(0x49010000)+偏移，packet为0x490172e8、业务起点0x490172eb；
+post-START TXPD仍保存packet偏移0x72e8，不套用参考芯片的地址右移。
+```text
+0x72e4..0x72e7: 48 00 0a 00  （已有前置区；begin/installed快照未改变）
+0x72e8..0x72ea: 00 0a 00     （本软件明确拥有的标准BODY头）
+0x72eb..      : 320B PCM      （业务起点packet+3）
+```
+这里的前置区不命名为同步头/安全头，也不能据本轮快照倒推11月3日旧失败的前两字节。
+保留align4及原地址恢复保护；本轮说明对齐的packet起点后，业务数据+3可正确交付本模式，
+不是DMA/AES通用机制证明。close后的原节点值未冒险追读，不能把buffers=0当独立地址
+恢复读回；恢复逻辑/组合执行及实际资源退休各按其证据范围报告。
+
+这些证据证明显式软件BODY经当前opaque边界存活并被正式解析，**仍不能排除额外的
+silicon/RF外层封装**，更不证明唯一生成/剥离责任、标准空口互通或认证。四BODY轮的
+transport_content_observed=true，所有轮aggregate pass=false、header_owner_proven=false、
+standard_RF_proven=false、full_acceptance=false；原有控制/顺序/配置/时序失败项保留，
+不能全部归为验收器误报。普通固件仍opaque，不发布高格式/新时长/分片支持能力。
+
+资源与STOP：16端public/native池归零、两credit恢复、无TX过期。opaque41/BODY40个
+已交付STOP尾帧全部消费，公开cancel_before/after均0。每轮是正常STOP→RELEASE；
+没有新BODY通道再次START后发PCM，也没有无复位循环/长期堆增长证明。TX仍全部按
+现有能力报UNCONFIRMED，不能将安全退休或对端收包改写为空口确认。最大记录Host
+checkpoint3924/8192(Body最高3764)、overflow0，非所有异常/安全路径栈上界。
+
+轮2/T301的2次拒绝明确为公开NO_CREDIT，源index13/31，tx_used2/credits0；不等于
+已证明Controller耗尽。该端ticket12的program6795386→return6812205→take6812971µs，
+index13的attempt6811504/observed6811592µs落在return前；只证明至少一个在途占用仍未
+退休，另一槽当时状态未完整记录。阶段总体max(program→return)=17087µs，
+max(return→take)=2579µs，不是纯CPU或最坏界，也未逐帧对应两拒绝。后续继续追真正
+资源退休/Host唤醒，不能先增credit/队列/播放缓存。BODY分支及冷OPEN标记改变实际
+启动相位，8段短测不能支持模式性能优劣或迟到因果结论。
+
+证据：body-capture-hardware-20261117-r1/matrix.json、各control-body-capture-*原始
+UART/reset/flash、body-capture-hardware-review-20261117-r1/result.json；源码/ELF/sign/
+复现命令及独立回放由统一body-capture-validation-20261117-r1/index.json绑定3841项，
+SHA256 `0a626df12389bb77b42689a604b568779f1c8b5ccb42cd4088d8e31c289e5f95`，完整性校验通过。
+下一继续credit持续供给、BODY保留通道重启/旧代次隔离、正常r1/时钟预算、0x25/0x26
+真实安装/读回与AUTO，以及安全/恢复/普通SLE/长测/高格式低时延。完整M0～M5 ACTIVE。
