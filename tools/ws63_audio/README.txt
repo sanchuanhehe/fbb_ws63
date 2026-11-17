@@ -7018,3 +7018,12 @@ Original counter-source composition (2026-11-17)
   its original RAM-list baseline. Newer ELF relocation can reject that witness;
   use the archive/ROM-only scope when auditing only these Host CPU functions,
   retain the rejection, and never claim a new allocator or live-layout result.
+
+
+TX pressure offline identity checks also require the unique actual READY child
+and SOURCE_RUN parent/source generation, including zero-event reports. Native
+occupied indices/PDs must be distinct and follow the pinned28B TXPD stride.
+Do not edit an old campaign/control-result after strengthening the reader;
+retain its original verdict and write a separate offline review. No firmware
+change is implied by a stricter reader. Cold hex UART interleaving remains
+missing evidence; do not repair a line or select a later successful packet.

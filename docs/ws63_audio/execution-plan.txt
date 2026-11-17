@@ -5320,3 +5320,16 @@ ASan/UBSan640池1126、1440池1127、工具1302全过；pressure/BODY两节点4�
 保留首个SDK链接审计FAIL与旧硬件FAIL；本软件阶段未重烧/复位或RF改接，尚无新HIL。
 下一按原优先级冻结候选、角色交换取证，再处理已证等待；之后继续BODY启停、标准
 周期交付、更新真实安装/AUTO、安全/恢复/SLE/高格式与长测。完整goal仍ACTIVE未完成。
+
+
+2026-11-17 f78c9fa3候选8轮BODY/pressure两板固定对照完成（各模式各角色2轮）。
+16端安全退休/credit2，应用内容及重复错误0；对照正式790/消费790/补零6，观测版
+正式790/消费789/补零2。pressure没有NO_CREDIT现场，对照有2次；不作因果或已修复结论。
+保留新FAIL：轮7/T305 TX hex行被XO日志插入，首包证据不完整；轮5/T305 STOP DRAIN
+一帧已交付尾帧过期，STOP_TAIL result=-8，不能以最终回收或END fault0改判成功。
+实际源首末989301..1020054us，capture30s不是持续源时长；TX仍UNCONFIRMED。
+完成矩阵后只读校验器补实际流/child上下文和28B PD别名校验，旧判据原文件不改；
+工具1303通过，固件/C仍f78c9fa3，复用已有1126/1127模型与4SDK，不虚报重新硬件通过。
+细节见sync-frame-contract.md“TX pressure预定两板对照与未通过项”和hardware-review。
+下一优先STOP尾帧调度/期限，冷记录完整性独立处理；继续通道复用START、正式r1交付、
+更新实际安装/AUTO、安全/恢复/SLE/高格式/长测。未验证和失败保持未完成，goal ACTIVE。

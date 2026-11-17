@@ -34,7 +34,7 @@ def _rows(data,tag):
 
 def observation(data):
     checks=dict(single_scope=False,bounded_complete=False,rejection_accounting=False,local_brackets=False,
-        ownership_and_slots=False,cold_resources=False)
+        ownership_and_slots=False,cold_resources=False,identity_context=False)
     samples=[];scope=None;error=None
     try:
         scopes=_rows(data,'TX_PRESSURE_SCOPE')
@@ -45,6 +45,12 @@ def observation(data):
         rejects=_rows(data,'SOURCE_REJECT');credit=_row(data,'TX_REJECT','credit full state busy expired irq','PCM')
         stats=_row(data,'STATS','tx_used rx_used credits','PCM')
         ledger=_row(data,'TX_LEDGER','generation valid submitted collected free queued inflight done irq','PCM')
+        ready=_row(data,'SERVICE_CHANNEL_READY','generation epoch role handle irq','CTRL')
+        source=_row(data,'SOURCE_RUN','version parent generation generated irq','PCM')
+        checks['identity_context']=bool(ready and source and ready['generation']==source['parent']==p and
+            source['version']==1 and source['generation']==g and 0<source['generated']<2**32 and source['generated']>=scope['seen'] and
+            0<ready['epoch']<2**32 and 0<=ready['handle']<65535 and ready['role'] in (0,1) and ready['irq']==source['irq']==0 and
+            all(h['handle']==ready['handle'] for h in headers))
         checks['bounded_complete']=(scope['capacity']==4 and scope['seen']==scope['used']<=4 and
             scope['overflow']==scope['invalid']==scope['saturated']==0 and
             len(headers)==scope['used'] and len(core)==len(native)==2*scope['used'])
@@ -90,6 +96,10 @@ def observation(data):
                 if r['state']==3:ok &= r['submitted_us']<=r['returned_us']<=h['before_us']
                 if not r['pd_valid']:ok &= r['pd']==r['status8']==r['status10']==0
                 if not r['retired_status_valid']:ok &= r['retired_status8']==r['retired_status10']==0
+            active=[r for r in ns if r['state']];pd=[r for r in active if r['pd_valid']]
+            ok &= len({r['index'] for r in active})==len(active)
+            ok &= len({r['pd'] for r in pd})==len(pd) and len({r['pd']-28*r['index'] for r in pd})<=1
+            ok &= all(0<=r['pd']-28*r['index'] and r['pd']+28<=65536 for r in pd)
             classes=[];joined=set()
             for r in cs:
                 if not r['state']:continue

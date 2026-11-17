@@ -2039,3 +2039,69 @@ TX退休/credit、UNKNOWN和UNCONFIRMED，不能据观测修改r1/缓存/门槛�
 软件证据统一索引tx-pressure-validation-20261117-r1/index.json，5024项SHA全部复核；
 索引SHA256 `c2ef80296de840b1c2fe5aa9beae08ee58c8381df95c29687bd8a9c16b5b036f`。
 代码提交后由同目录release-binding.json将432个组件输入与该提交逐blob核对。
+
+
+## TX pressure 预定两板对照与未通过项（2026-11-17）
+
+固件/C源码：f78c9fa35c6eec452ff77fd5d9c5b640781bb9e2。432个组件输入已逐blob绑定，
+见tx-pressure-validation-20261117-r1/release-binding.json。先只读确认实际主机无活动
+OpenOCD/烧录/同板实验，再独占UART预检；使用既有301/305应用烧录/nRESET授权。
+E310 RX2保持23121309，未操作RF/LA/I²S。预定8轮全部完成，无临时追加或挑选成功轮。
+
+固定顺序：BODY G301、pressure G305、pressure G301、BODY G305、pressure G301、
+BODY G305、BODY G301、pressure G305。每轮source配置1000ms，capture30s，两边
+fresh-pair/secure，320B/10ms、60ms、2credit及无线/r1/准入参数不变；各模式/角色
+各重复2轮。实际首末PCM完成跨度989301..1020054us，不能称为30s持续PCM。
+
+| 分组 | 产生/提交 | NO_CREDIT | 正式交付/数字消费 | 补零 | 原生错误描述符 | STOP后RX |
+| --- | --- | --- | --- | --- | --- | --- |
+| BODY对照4轮 |812/810|2|790/790|6|5|8|
+| pressure4轮 |808/808|0|790/789|2|4|8|
+
+两组应用内容/重复错误0；64份抽样callback CRC独立复核，完整内容由正式应用逐帧校验。
+16端最终public/native池归零、credit2，TX过期0，public STOP取消before/after0。
+这些不是>=99.9%按期交付/时延/长期证明，也不能把差额、原生错误和补零一一归为空口丢包。
+1618个提交的TX结果仍为UNCONFIRMED，安全退休不改为空口成功。
+
+全部8个pressure端cold scope都seen=used=overflow=invalid=saturated=0，并与实际
+SOURCE_RUN父/源代次和唯一READY child绑定；没有采到拒绝现场。对照的两次发生于
+轮6/T301和轮7/T305（后者source index74），该固件未带压力采样，槽状态UNOBSERVED。
+这既不证明所有拒绝都是原生在途，也不证明观测版消除了拒绝。新增非零采样支路当前
+只有真实C模型验证，没有新的硬件现场覆盖；保留历史ticket12与两个旧拒绝。
+
+发现并保留两类不同FAIL：
+1. 轮7/T305的PCM_LAYOUT_DATA kind0 offset160原始行被原厂`xo update temp`输出
+   插入，未取得完整首TX十六进制记录。原始头部meta length323仍在；不能把解码器的
+   “extent required”说成CPU/空口实际发送了零长度。正式callback内容/CRC仍正确。
+   原始BODY observer保留FAIL（其余7轮首包观察true）；不拼接修复该行、不换后续包。
+   此现象提示冷出口多次printf的记录完整性问题，不证明全部Host迟到由打印导致。
+2. 轮5/T305已有100帧正式交付、消费99，其中一帧STOP DRAIN期间expire_after=1，
+   STOP_TAIL eligible6/consumed5/expired1/result=-8。全矩阵尾帧eligible82、消费81、
+   过期1。它是已交付尾帧的本地播放过期，不是STOP取消、无线丢失或成功消费。
+   最终安全退休不等于STOP尾帧验收成功。该baseline没有完整逐帧调度现场，根因UNKNOWN。
+
+所有轮aggregate保持false/full_acceptance=false；不能仅因内容收到就宣布标准RF/唯一
+封装/周期r1交付、校准时延、高格式、AUTO、安全/恢复/普通SLE/长测或M0～M5完成。
+本轮记录Host checkpoint最大3496/8192、overflow0，未覆盖压力非零分支，非完整峰值界。
+最后已装轮8的pressure构建，G305(node1)/T301(node2)，正常RELEASE完成，无活动PCM。
+
+矩阵完成后才修改只读校验器：零事件也必须与实际SOURCE_RUN及唯一READY父/源代次/
+child句柄匹配；非零记录额外检查两槽index/PD不重叠以及本机28B描述符步长一致。
+旧capture/control-result.json未改写，先用原判据8/8逐字重放，再另存严格context复核。
+仅工具/测试改变，无固件/C修改，不重复旧SDK/ASan构建；新增模型对旧代次、错误child、
+零源、非法句柄和描述符别名失败关闭。工具完整回归1303项通过。
+
+证据（artifacts/ws63-audio）：tx-pressure-hardware-20261117-r1/matrix.json及driver；
+control-tx-pressure-{01..08}-*保留16 UART、held-reset边界和原判据；16份flash-tx-pressure
+receipt含sign哈希。独立回放tx-pressure-hardware-review-20261117-r1/result.json，
+failure-review.json保存STOP与UART两项证据，strict-context-review.json另存代次核验。
+
+安全边界后的原计划接续：优先追本次STOP尾帧过期的Host调度/绝对播放期限，保留原
+60ms/本地门槛对照；冷日志记录完整性另作最小修复，不能靠手工修复日志取得通过。
+NO_CREDIT继续保留待捕获，不作其余协议实现的长期前置阻塞。之后继续BODY通道复用
+START、正式周期交付/同步预算、0x25/0x26真实安装/AUTO、安全/恢复/SLE/高格式与长测。
+旧失败、原M0～M5和新版低时延/高格式目标全部保留，goal仍ACTIVE。
+
+本轮硬件证据索引tx-pressure-hardware-validation-20261117-r1/index.json，351项复核通过，
+SHA256 `550f813a6cfe8bfc54e005073a1f85690f2524bdc70e1681c6d1a24f79c200f9`。
+它绑定旧软件5024项索引/逐blob绑定；新只读校验器的提交身份由同目录review-binding.json记录。

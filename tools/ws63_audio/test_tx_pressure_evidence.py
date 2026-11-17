@@ -36,7 +36,12 @@ def fixture(state=2):
             retired_status_valid=int(s==3),retired_status8=0x2000 if s==3 else 0,retired_status10=0x80 if s==3 else 0)
     return raw+b'[AUDIOPCM] TX_REJECT credit=1 full=0 state=0 busy=0 expired=0 irq=0\n'+\
         b'[AUDIOPCM] STATS tx_used=0 rx_used=0 credits=2\n'+\
-        b'[AUDIOPCM] TX_LEDGER generation=7 valid=1 submitted=20 collected=20 free=2 queued=0 inflight=0 done=0 irq=0\n'
+        b'[AUDIOPCM] TX_LEDGER generation=7 valid=1 submitted=20 collected=20 free=2 queued=0 inflight=0 done=0 irq=0\n'+context()
+
+
+def context():
+    return b'[AUDIOCTRL] SERVICE_CHANNEL_READY generation=7 epoch=1 role=0 handle=3 irq=0\n'+\
+        b'[AUDIOPCM] SOURCE_RUN version=1 parent=7 generation=1 generated=100 irq=0\n'
 
 
 class PressureEvidence(unittest.TestCase):
@@ -85,8 +90,18 @@ class PressureEvidence(unittest.TestCase):
         raw=record('TX_PRESSURE_SCOPE',version=1,parent=7,generation=1,capacity=4,retired=1)
         raw+=b'[AUDIOPCM] TX_REJECT credit=0 full=0 state=0 busy=0 expired=0 irq=0\n'+\
             b'[AUDIOPCM] STATS tx_used=0 rx_used=0 credits=2\n'+\
-            b'[AUDIOPCM] TX_LEDGER generation=7 valid=1 submitted=100 collected=100 free=2 queued=0 inflight=0 done=0 irq=0\n'
+            b'[AUDIOPCM] TX_LEDGER generation=7 valid=1 submitted=100 collected=100 free=2 queued=0 inflight=0 done=0 irq=0\n'+context()
         r=observation(raw);self.assertTrue(r['observation_complete'],r);self.assertEqual(r['samples'],[])
+        self.assertFalse(observation(raw.replace(b'parent=7 generation=1 generated=100',b'parent=7 generation=2 generated=100'))['observation_complete'])
+        self.assertFalse(observation(raw.replace(b'role=0 handle=3',b'role=0 handle=65535'))['observation_complete'])
+        self.assertFalse(observation(raw.replace(b'generated=100 irq=0',b'generated=0 irq=0'))['observation_complete'])
+    def test_child_identity_and_descriptor_aliases_are_not_accepted(self):
+        for before,after in ((b'epoch=1 role=0 handle=3',b'epoch=1 role=0 handle=4'),
+            (b'parent=7 generation=1 generated=100',b'parent=8 generation=1 generated=100'),
+            (b'index=18 ',b'index=17 '),(b'pd=928 ',b'pd=900 '),(b'pd=928 ',b'pd=929 ')):
+            with self.subTest(before=before):self.assertFalse(observation(fixture().replace(before,after))['observation_complete'])
+        self.assertFalse(observation(fixture().replace(context(),b''))['observation_complete'])
+        self.assertFalse(observation(fixture()+context())['observation_complete'])
     def test_typed_explicit_profile_never_silently_downgrades(self):
         builds={'a':dict(build(1),pcm_tx_pressure_version=1),'b':dict(build(2),pcm_tx_pressure_version=1)}
         self.assertEqual(capture_profile(builds,pressure=True),(10000,320,False))
