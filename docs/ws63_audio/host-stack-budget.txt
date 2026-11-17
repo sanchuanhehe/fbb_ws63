@@ -2466,3 +2466,15 @@ audio_backend_next_playout32B入口帧（两BODY精确ELF）。无新增静态�
 2026-11-18 e9e7608c有限HIL：3段正常媒体6端的记录checkpoint最大3860/8192，overflow0。
 预定8轮在第4轮legacy prehost失败中止，后4未执行；不声称完整角色重复/故障峰值覆盖。
 normal source/playout查询新增负载/IRQ/间接调用仍无最坏上界，7KiB工程门槛保持。
+
+
+2026-11-18 冷hex记录候选（入口ab6800e2）：无新增静态池、任务或可变全局scratch。
+三个精确SDK（BODY两节点、opaque node1）组件SRAM输入115002/可写114974B保持；
+nonSRAM分别239049/239179/234120B，含TCM，不是纯flash或总RAM预算。所选入口帧：
+pcm_record_data112、layout_report64、TX冷report80、RX冷report64B；format调用链的
+osal_printk64、ConsoleVprintf16、OsVprintf304B另列，ROM vsnprintf_s、UART/锁、
+中断/上下文及上游Host分发仍未形成完整峰值界。不机械累加顺序的TX/RX/layout报告。
+本函数65B临时文本/每条32B，保守138B记录（含CRLF，不含NUL）低于源码console256B
+局部buffer；这不意味着其他printf无分配，也不是UART时延或原子性证明。Host8192B、
+7KiB工程门槛/溢出检测不变，无本候选新硬件水位。最终模型1132/1133、工具1313、
+三SDK结果见cold-record-software-20261118-r1/review.json和stack-cold-record各audit.json。

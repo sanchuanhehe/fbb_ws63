@@ -18,6 +18,15 @@ def fixture(node,truncate_rx=False,aligned_rx=False):
 
 
 class NativeLayoutEvidence(unittest.TestCase):
+    def test_unrelated_line_between_records_is_not_payload_repair(self):
+        raw=fixture(1,aligned_rx=True)
+        record=raw.splitlines(keepends=True)[2]
+        foreign=b'xo update temp:3,diff:0,xo:0x3083c\n'
+        between=raw.replace(record,record+foreign,1)
+        self.assertEqual(native_layout_observation(between,1),native_layout_observation(raw,1))
+        broken=raw.replace(record,record.replace(b'hex=',b'hex='+foreign,1),1)
+        self.assertFalse(native_layout_observation(broken,1)['complete'])
+
     def test_both_nodes_full_raw_tail_and_offset_hypotheses(self):
         for node in (1,2):
             r=native_layout_observation(fixture(node),node)
@@ -58,6 +67,59 @@ class NativeLayoutEvidence(unittest.TestCase):
         self.assertTrue(r['complete']);self.assertTrue(all(not row['offset_hypotheses'] for row in r['records']))
         for node in (0,3,True):
             with self.assertRaises(ValueError):native_layout_observation(b'',node)
+
+
+class ColdRecordLink(unittest.TestCase):
+    @staticmethod
+    def image(helper=False):
+        functions=[('pcm_record_data',('jal ra,900 <osal_printk>','ret')),
+            ('ws63_pcm_layout_report',('jal ra,100 <pcm_record_data>','ret')),
+            ('envelope_report',('jal ra,400 <envelope_data>' if helper else 'jal ra,100 <pcm_record_data>','ret')),
+            ('envelope_data',('j 100 <pcm_record_data>','ret')),
+            ('rx_envelope_report',('jal ra,600 <rx_envelope_data>' if helper else 'jal ra,100 <pcm_record_data>','ret')),
+            ('rx_envelope_data',('j 100 <pcm_record_data>','ret'))]
+        asm=[];symbols=[]
+        for i,(name,ops) in enumerate(functions,1):
+            address=i*0x100;asm.append(f'{address:08x} <{name}>:')
+            for j,op in enumerate(ops):asm.append(f' {address+4*j:x}: 000000ef {op}')
+            symbols.append(f'{address:08x} {4*len(ops):08x} t {name}')
+        asm.append('00000900 <osal_printk>:\n 900: 8082 ret')
+        symbols.append('00000900 00000002 T osal_printk')
+        return '\n'.join(asm)+'\n','\n'.join(symbols)+'\n'
+
+    def test_one_print_from_shared_formatter_direct_or_outlined(self):
+        from build_audio import cold_record_link
+        for helper in (False,True):
+            asm,nm=self.image(helper)
+            r=cold_record_link(asm,nm,tx=True,rx=True)
+            self.assertTrue(all(r['checks'].values()))
+            self.assertEqual(r['formatter_print_addresses'],[0x100])
+
+    def test_missing_formatter_edge_or_split_print_is_rejected(self):
+        from build_audio import cold_record_link
+        asm,nm=self.image()
+        for old,new in (('100: 000000ef jal ra,900 <osal_printk>','100: 000000ef nop'),
+                        ('104: 000000ef ret','104: 000000ef jal ra,900 <osal_printk>'),
+                        ('300: 000000ef jal ra,100 <pcm_record_data>','300: 000000ef nop')):
+            with self.subTest(old=old),self.assertRaises(RuntimeError):
+                cold_record_link(asm.replace(old,new),nm,tx=True,rx=True)
+
+    def test_decoded_data_after_function_is_not_formatter_edge(self):
+        from build_audio import cold_record_link
+        asm,nm=self.image()
+        asm=asm.replace('200: 000000ef jal ra,100 <pcm_record_data>',
+            '200: 000000ef nop').replace('204: 000000ef ret',
+            '204: 000000ef ret\n 208: 000000ef jal ra,100 <pcm_record_data>')
+        with self.assertRaises(RuntimeError):cold_record_link(asm,nm)
+
+    def test_ambiguous_formatter_or_missing_selected_outlet_is_rejected(self):
+        from build_audio import cold_record_link
+        asm,nm=self.image()
+        with self.assertRaises(ValueError):
+            cold_record_link(asm,nm+'00000800 00000008 t pcm_record_data.constprop.0\n')
+        missing=asm.replace('500: 000000ef jal ra,100 <pcm_record_data>', '500: 000000ef nop')
+        self.assertTrue(all(cold_record_link(missing,nm)['checks'].values()))
+        with self.assertRaises(RuntimeError):cold_record_link(missing,nm,rx=True)
 
 
 if __name__=='__main__':unittest.main()

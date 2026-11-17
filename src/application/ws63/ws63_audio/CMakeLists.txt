@@ -2064,7 +2064,7 @@ foreach(layout_kind unit tx rx)
         target_link_options(${target} PRIVATE -fsanitize=address,undefined)
     endif()
     if(layout_kind STREQUAL "unit")
-        foreach(layout_case full edge missing)
+        foreach(layout_case full edge missing interleave pattern)
             add_test(NAME pcm_layout_${layout_case} COMMAND ${target} ${layout_case})
         endforeach()
     else()
@@ -2142,6 +2142,7 @@ foreach(rx_envelope_kind unit native)
 endforeach()
 
 # Same real owner hooks, bounded first-TX diagnostic only; no device/MMIO.
+add_test(NAME pcm_hex_rx_interleave COMMAND test_pcm_rx_envelope_unit interleave)
 foreach(envelope_kind unit native)
     set(target test_pcm_envelope_${envelope_kind})
     if(envelope_kind STREQUAL "unit")
@@ -2165,6 +2166,7 @@ foreach(envelope_kind unit native)
     endforeach()
 endforeach()
 
+add_test(NAME pcm_hex_tx_interleave COMMAND test_pcm_envelope_unit interleave)
 # Same ownership/deadline models with the checked EM-copy candidate. The model
 # stub exercises failure/partial writes; actual ROM and EM require device tests.
 foreach(copy_mode ownership aligned)

@@ -610,6 +610,23 @@ def audit_tx_pressure_link(assembly,nm):
     return dict(scope='sized function instruction call sites; IRQ wrapper/runtime, indirect calls and temporal bounds remain separate; no RF outcome',checks=checks)
 
 
+def cold_record_link(assembly,nm,tx=False,rx=False):
+    """Exact compiled record formatter edges; no console atomicity inference."""
+    from compiled_evidence import Functions
+    f=Functions(assembly,nm);code=f.code('pcm_record_data',part=True)
+    prints=[x for x in code if x[1] in ('jal','jal16','call','tail','j','j16') and re.search(r'<osal_printk>$',x[2])]
+    bounded=sized_function_assembly(assembly,nm)
+    checks={'one_print_callsite':len(prints)==1,
+        'layout_uses_formatter':cold_control_call_witness(bounded,'ws63_pcm_layout_report','pcm_record_data')}
+    for selected,report,helper,label in ((tx,'envelope_report','envelope_data','tx'),(rx,'rx_envelope_report','rx_envelope_data','rx')):
+        if selected:
+            checks[label+'_uses_formatter']=(cold_control_call_witness(bounded,report,'pcm_record_data') or
+                (cold_control_call_witness(bounded,report,helper) and cold_control_call_witness(bounded,helper,'pcm_record_data')))
+    if not all(checks.values()):raise RuntimeError('cold record formatter call contract failed: '+repr(checks))
+    return dict(scope='sized compiled formatter and selected report call sites; local buffer/synchronous formatting, not IRQ/console latency or atomicity proof',
+        formatter_print_addresses=[x[0] for x in prints],checks=checks)
+
+
 def baseline_journal_link(assembly):
     """Baseline copy/output call sites; no timing or hardware inference."""
     edges=(('audio_pcm_endpoint_attach','ws63_control_journal_begin'),
@@ -1677,6 +1694,8 @@ def main():
             if len(lines)!=1 or ' T ' not in lines[0] or int(lines[0].split()[1],16)<=12:
                 raise RuntimeError('new implementation not linked: '+name)
     disassembly=subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-d',out/(prefix+'.elf')],text=True)
+    if a.pcm_layout_capture:
+        (out/'cold-record-link-audit.json').write_text(json.dumps(cold_record_link(disassembly,nm,a.pcm_tx_envelope,a.pcm_rx_envelope),indent=2)+'\n')
     if a.pcm_tx_pressure:
         (out/'tx-pressure-link-audit.json').write_text(json.dumps(audit_tx_pressure_link(disassembly,nm),indent=2)+'\n')
     if a.pcm_retained_restart:

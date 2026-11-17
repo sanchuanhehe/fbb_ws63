@@ -5356,3 +5356,10 @@ reset竞态仅假设，未证明；不改延时/夹具绕过故障，普通SLE/�
 完整矩阵仍未完成，保留全部FAIL/UNCONFIRMED；详stop-tail-policy.md当日HIL节。
 证据fixed-playout-wake-hardware-review-20261118-r1、hardware-validation索引177项。
 下一核查首连接和静止后恢复，再独立接续对照；主goal ACTIVE，M0～M5和新版目标不降级。
+
+2026-11-18 冷态封装记录接续：复用实际BODY/SDU/正式交付，不改协议或活动流参数。
+layout/TX/RX的32B hex记录共用65B栈scratch，每条一次同步print，仍只在退休后任务
+出口输出；不是非阻塞UART或全局原子性。旧XO插入FAIL保留，实际C红测/完整回归与
+精确SDK链接审计分账，详sync-frame-contract.md文末及cold-record-software-20261118-r1。
+E310仍309、无新设备操作；不自动补跑已中止矩阵。首连接/安全恢复、BODY再次START、
+正式周期交付、实际更新/AUTO及M0～M5/高格式低时延继续未完成，goal ACTIVE。

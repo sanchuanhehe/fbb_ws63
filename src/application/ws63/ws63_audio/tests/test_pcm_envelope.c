@@ -8,6 +8,7 @@ static unsigned irq,depth,printed;
 static char logbuf[8192];static size_t used;
 static uint8_t em[4096],node[8];
 static uint64_t clock_us=100;
+static unsigned interleave,injected;
 unsigned osal_irq_lock(void) { return depth++; }
 void osal_irq_restore(unsigned k) { assert(depth==k+1);depth=k; }
 int osal_in_interrupt(void) { return (int)irq; }
@@ -15,12 +16,19 @@ uint64_t uapi_tcxo_get_us(void) { return ++clock_us; }
 int osal_printk(const char *fmt,...)
 {
     assert(!irq && !depth);++printed;va_list ap;va_start(ap,fmt);
-    int n=vsnprintf(logbuf+used,sizeof(logbuf)-used,fmt,ap);va_end(ap);
-    assert(n>=0 && (size_t)n<sizeof(logbuf)-used);used+=(size_t)n;return n;
+    size_t start=used;int n=vsnprintf(logbuf+used,sizeof(logbuf)-used,fmt,ap);va_end(ap);
+    assert(n>=0 && (size_t)n<sizeof(logbuf)-used);used+=(size_t)n;
+    if(interleave && strstr(logbuf+start,"_DATA ")) {
+        assert(strstr(logbuf+start," irq=0\r\n"));
+        if(!injected++) {const char external[]="xo update temp:3,diff:0,xo:0x3083c\r\n";
+            assert(sizeof(external)<sizeof(logbuf)-used);memcpy(logbuf+used,external,sizeof(external));used+=sizeof(external)-1u;}
+    }
+    return n;
 }
 int main(int argc,char **argv)
 {
     assert(argc==2);unsigned mode=(unsigned)strtoul(argv[1],NULL,10);
+    interleave=!strcmp(argv[1],"interleave");
     ws63_pcm_envelope_meta m={.generation=11,.source_generation=1,.ticket=7,.em_size=4096,
         .handle=1,.index=0,.block=512,.stride=330,.original=514,.offset=516,.capacity=326,
         .pd=64,.sed=2048,.length=320,.counter=100,.new_packets=1,

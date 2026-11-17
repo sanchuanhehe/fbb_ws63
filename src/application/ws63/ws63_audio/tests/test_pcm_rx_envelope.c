@@ -7,6 +7,7 @@
 #include <string.h>
 static uint8_t em[4096];static char text[16384];static size_t used;
 static unsigned irq,depth,prints;static uint64_t clock_us=100;
+static unsigned interleave,injected;
 unsigned osal_irq_lock(void){return depth++;}
 void osal_irq_restore(unsigned k){assert(depth==k+1);depth=k;}
 int osal_in_interrupt(void){return (int)irq;}
@@ -14,8 +15,14 @@ uint64_t uapi_tcxo_get_us(void){return clock_us++;}
 int osal_printk(const char *fmt,...)
 {
     assert(!irq && !depth);++prints;va_list a;va_start(a,fmt);
-    int n=vsnprintf(text+used,sizeof(text)-used,fmt,a);va_end(a);
-    assert(n>=0 && (size_t)n<sizeof(text)-used);used+=(size_t)n;return n;
+    size_t start=used;int n=vsnprintf(text+used,sizeof(text)-used,fmt,a);va_end(a);
+    assert(n>=0 && (size_t)n<sizeof(text)-used);used+=(size_t)n;
+    if(interleave && strstr(text+start,"_DATA ")) {
+        assert(strstr(text+start," irq=0\r\n"));
+        if(!injected++) {const char external[]="xo update temp:3,diff:0,xo:0x3083c\r\n";
+            assert(sizeof(external)<sizeof(text)-used);memcpy(text+used,external,sizeof(external));used+=sizeof(external)-1u;}
+    }
+    return n;
 }
 static void put16(unsigned at,uint16_t value){em[at]=(uint8_t)value;em[at+1]=(uint8_t)(value>>8);}
 static void identity_mode(unsigned mode,ws63_pcm_rx_envelope_meta *m)
@@ -77,6 +84,7 @@ static void identity_mode(unsigned mode,ws63_pcm_rx_envelope_meta *m)
 int main(int argc,char **argv)
 {
     assert(argc==2);unsigned mode=(unsigned)strtoul(argv[1],NULL,10);
+    interleave=!strcmp(argv[1],"interleave");
     ws63_pcm_rx_envelope_meta m={.layout={.generation=7,.epoch=1,.handle=3,.index=1,
         .buffer_offset=512,.pd_buffer_offset=2,.raw_length=324,.length=320,.status=0x8000,
         .control=0x8328,.event=17,.counter=UINT64_C(0x123456789)},

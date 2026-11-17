@@ -14,6 +14,25 @@ typedef struct {
 } sample;
 static sample samples[2];
 static uint8_t sealed;
+/* Cold task outlet only. One complete record per synchronous printk avoids
+ * interleaving between header/individual hex-byte/trailer calls. It does not
+ * establish UART/DMA atomicity or make console output nonblocking. The local
+ * text is borrowed only through printk return; no shared scratch or payload
+ * ownership changes, and the public reporter seals before any output. */
+static __attribute__((noinline)) void pcm_record_data(const char *tag,unsigned kind,
+    const uint8_t *p,unsigned n)
+{
+    static const char digits[]="0123456789abcdef";
+    char text[65];
+    for(unsigned i=0;i<n;i+=32u) {
+        unsigned count=n-i;if(count>32u)count=32u;
+        for(unsigned j=0;j<count;j++) {
+            unsigned value=p[i+j];text[2u*j]=digits[value>>4];text[2u*j+1u]=digits[value&15u];
+        }
+        text[2u*count]='\0';
+        osal_printk("[AUDIOPCM] %s_DATA kind=%u offset=%u hex=%s irq=0\r\n",tag,kind,i,text);
+    }
+}
 #ifdef WS63_AUDIO_PCM_TX_ENVELOPE
 #include "tcxo.h"
 static struct {
@@ -99,14 +118,9 @@ void ws63_pcm_envelope_installed(unsigned reason,const volatile uint8_t *em,
 }
 static void envelope_data(unsigned kind,const uint8_t *p,unsigned n)
 {
-    for(unsigned i=0;i<n;i+=32u) {
-        unsigned end=i+32u;if(end>n)end=n;
-        osal_printk("[AUDIOPCM] TX_ENVELOPE_DATA kind=%u offset=%u hex=",kind,i);
-        for(unsigned j=i;j<end;j++)osal_printk("%02x",p[j]);
-        osal_printk(" irq=0\r\n");
-    }
+    pcm_record_data("TX_ENVELOPE",kind,p,n);
 }
-static void envelope_report(void)
+static __attribute__((noinline)) void envelope_report(void)
 {
     const ws63_pcm_envelope_meta *m=&envelope.meta;
     osal_printk("[AUDIOPCM] TX_ENVELOPE_SCOPE version=1 capacity=1 first_tx=1 used=%u valid=%u installed=%u reason=%u overflow=0 sed_redact_begin=38 sed_redact_end=62 irq=0\r\n",
@@ -245,12 +259,7 @@ void ws63_pcm_rx_envelope_capture(const ws63_pcm_rx_envelope_meta *m,const volat
 }
 static void rx_envelope_data(unsigned kind,const uint8_t *p,unsigned n)
 {
-    for(unsigned i=0;i<n;i+=32u) {
-        unsigned end=i+32u;if(end>n)end=n;
-        osal_printk("[AUDIOPCM] RX_ENVELOPE_DATA kind=%u offset=%u hex=",kind,i);
-        for(unsigned j=i;j<end;j++)osal_printk("%02x",p[j]);
-        osal_printk(" irq=0\r\n");
-    }
+    pcm_record_data("RX_ENVELOPE",kind,p,n);
 }
 static __attribute__((noinline)) void rx_envelope_report(void)
 {
@@ -336,11 +345,6 @@ void ws63_pcm_layout_report(void)
             kind,m->generation,m->ticket,m->epoch,m->handle,m->index,m->buffer_offset,
             m->pd_buffer_offset,m->raw_length,m->length,s->extent,m->status,m->control,
             m->event,(unsigned long long)m->counter);
-        for(unsigned i=0;i<s->extent;i+=32u) {
-            unsigned end=i+32u;if(end>s->extent)end=s->extent;
-            osal_printk("[AUDIOPCM] PCM_LAYOUT_DATA kind=%u offset=%u hex=",kind,i);
-            for(unsigned j=i;j<end;j++)osal_printk("%02x",s->data[j]);
-            osal_printk(" irq=0\r\n");
-        }
+        pcm_record_data("PCM_LAYOUT",kind,s->data,s->extent);
     }
 }

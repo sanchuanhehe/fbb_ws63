@@ -2339,3 +2339,12 @@ reset竞态仅假设，未证明；不改延时/夹具绕过故障，普通SLE/�
 完整矩阵仍未完成，保留全部FAIL/UNCONFIRMED；详stop-tail-policy.md当日HIL节。
 证据fixed-playout-wake-hardware-review-20261118-r1、hardware-validation索引177项。
 下一核查首连接和静止后恢复，再独立接续对照；主goal ACTIVE，M0～M5和新版目标不降级。
+
+2026-11-18 冷态封装记录软件候选：三种实际C出口旧实现均复现外部行插入缺口；
+复用单一formatter每32B一次完整print，保留seal/任务/合法范围/遮蔽及退休保护。
+不改BODY/PCM/长度/align4/EM保护/credit/r1/缓存，不解一次鉴权guard。首SDK审计
+拒绝编译器内联后不可独立证明的TX出口，保留函数边界再验；结果/哈希见
+cold-record-software-20261118-r1/review.json及sync-frame-contract文末。无新HIL/RF，
+原XO/STOP/prehost失败与TX UNCONFIRMED保留；整个goal及新高格式低时延要求未完成。
+最终ASan/UBSan1132/1133、工具1313、三个SDK通过，432组件输入逐hash一致；
+SRAM115002/可写114974B保持，formatter112B入口帧不是Host总峰值上界。

@@ -7055,3 +7055,28 @@ cursor decisions: signed acceptance minus fixed frame due and whether its
 one-period cursor deadline had ALREADY passed at STOP acceptance. Local axis
 facts do not establish which IRQ/task/control work caused the wait. The old
 STOP/expiry/zero/UNCONFIRMED verdicts remain; no deadline is moved to pass.
+
+
+Cold layout/TX/RX hex records (2026-11-18):
+The existing retired task outlet now formats each <=32B record into a local
+65B hex string and submits header/hex/trailer in ONE synchronous osal_printk.
+It remains blocking; this is not a UART/DMA or global atomicity guarantee.
+No new runtime switch, payload, queue, task or device operation is introduced.
+The existing strict readers still reject partial/corrupt records. External
+lines between intact records are harmless; never repair an old broken hex row.
+
+build_audio.py with --pcm-layout-capture automatically writes the bounded
+compiled cold-record-link-audit.json; selected TX/RX reports must reach the
+single shared formatter, whose function has one direct print call site.
+Requires the ordinary SDK/compiler dependencies; outputs stay in its NEW
+artifacts directory. Building does not flash, reset or attach to a device.
+Evidence is limited to sized instruction edges, not a CFG, console latency,
+hardware interleaving or standard RF proof. Ambiguous/missing code fails closed.
+
+Tests (Python3, CMake, Clang/ASan+UBSan; no devices):
+  python3 -m unittest discover -s tools/ws63_audio -p test_native_layout_evidence.py
+  python3 tools/ws63_audio/test_host.py NEW --sanitize --temporary-build
+  python3 tools/ws63_audio/test_host.py NEW --sanitize --temporary-build --pool-1440
+The real C capture tests inject foreign output BETWEEN printk calls and check
+record completeness, snapshot immutability, seal/reentry, bounds and task-only
+output. Clock/EM/console fixtures do not establish physical UART behavior.

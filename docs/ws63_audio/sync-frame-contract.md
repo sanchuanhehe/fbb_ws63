@@ -1,7 +1,8 @@
 # 周期同步适配体与正式交付的 C 契约
 
-最新接续位置：见文末“两板 BODY 实际传输与正式交付（2026-11-17）”。普通固件仍为
-opaque；显式软件布局和 silicon 头生成/剥离责任分别验收。
+最新接续位置：见文末 BODY/pressure、固定播放唤醒及冷记录完整性各节。以下前半部分
+按当时阶段保留：后来显式 BODY 候选已接入实际收发，普通固件仍为 opaque；软件布局
+和 silicon 头生成/剥离责任分别验收，不能把较早的“未启用”当作当前 BODY 状态。
 
 当前里程碑接续 `ca722221` 的整SDU实现，补充实际C与原厂构造器的封装组合验证；
 `19a1214c` 的周期适配体、`9148d3d8` 和 `dd5edbb9` 的责任核查、
@@ -2113,3 +2114,62 @@ SHA256 `550f813a6cfe8bfc54e005073a1f85690f2524bdc70e1681c6d1a24f79c200f9`。
 三段媒体首TX/RX标准BODY观察通过，但未证RF唯一封装、物理时钟或r1期限。
 原计划8轮在第4轮旧固件prehost父链失败停止，后4未执行；不能写成完整对照通过。
 详stop-tail-policy.md 2026-11-18 HIL节与fixed-playout-wake-hardware-review-20261118-r1。
+
+
+## 冷态封装记录完整性（2026-11-18，入口 ab6800e2）
+
+接续已接入的标准 BODY/SDU/正式交付路径；本项只修复诊断记录，不能替代协议交付。
+用户确认 E310 RX2 暂不改接，仍属于23121309；没有新增RF、复位或烧录。上轮第4轮
+legacy prehost失败后仍停在原安全边界，不自动补跑未执行轮次。首连接失败根因及安全
+恢复保持未完成；原HCI/SMP/timer/MP围栏已存在，不重复另建管理器或解除一次鉴权guard。
+
+直接失败证据是 `control-tx-pressure-07-body-g301-20261117-r1` 的 T305 UART：
+首TX `PCM_LAYOUT_DATA kind=0 offset=160` 行被原厂XO输出插入，原BODY观察仍FAIL。
+它不等于原生提交了零字节，也不是PCM内容错误。此前每32B记录分成头、逐字节和
+尾部约34次 `osal_printk`；不同调用间可插入外部日志。三个实际C捕获模型在旧实现
+上均复现缺少完整记录的断言失败，原UART及原判据未被拼接修复或替换成后续包。
+
+唯一实现位置 `platform/ws63_pcm_layout.c:pcm_record_data()`：用栈上65B字符数组
+将至多32B转换为十六进制，一次同步 `osal_printk` 提交完整header/hex/trailer。
+布局/TX envelope/RX envelope共用它；TX冷报告保留独立函数边界，匹配已有RX做法。
+报告仍由原seal和任务上下文守卫控制，输出前已退出IRQ锁；没有新堆对象、PCM队列、
+任务、全局可变scratch、载荷修改或ISR输出。首样本不可变、SED秘密字段遮蔽、合法
+前后范围及实际资源静止后输出的原契约保持。
+
+这是消除“同一记录的多次调用间插入”窗口，不是UART/DMA原子性或非阻塞日志保证。
+所选ELF中 `osal_printk → ConsoleVprintf → OsVprintf` 为同步格式化路径；源码局部
+256B formatter buffer与实际有界记录相容，不能据此声称全部printf无堆或全局原子。
+未来若底层字符输出内部仍交叉，新记录仍须由严格观察器拒绝，不能修复原始字节。
+
+验证及复现入口：
+
+- `test_host.py NEW --sanitize --temporary-build [--pool-1440]` 执行实际C模型；
+  三种report注入调用间XO行，检查单次格式化含完整记录、重入不重复输出、不可变副本、
+  非ISR/非锁内输出；另覆盖1/641/648B范围及00..ff模式。Controller、时钟、UART为夹具。
+- `test_native_layout_evidence.py` 独立接受记录之间的外部行，拒绝hex内插入，不拼接。
+  链接审计测试拒绝双print、漏出口、函数外伪指令及歧义clone。
+- 普通 `build_audio.py` 在选择layout捕获时自动生成 `cold-record-link-audit.json`，
+  以精确nm函数范围核对共用formatter的一处print调用和所选report边；不把rodata误作指令。
+  首次SDK已链接但TX冷报告被内联/公共代码提取，审计拒绝；原输出保留。最终保留TX
+  report边界后重新构建，不通过放宽函数边界取得通过。
+
+最终测试数、精确ELF/固件哈希、输入一致性和静态栈分账见
+`artifacts/ws63-audio/cold-record-software-20261118-r1/review.json`；其驱动和全部红/绿/
+初次NotRun/链接审计拒绝均保留。候选没有新硬件执行，不能宣称旧XO交叉的板端机制
+已完全消失；也不重复执行与本项无关的原厂构造器QEMU，沿用已有带版本边界的结果。
+内容正确、正式交付、消费、协议偏差、资源退休与TX UNCONFIRMED仍独立报告。
+
+最终ASan+UBSan默认池1132/1132、大池1133/1133，工具1313项通过；BODY node1/2、
+opaque node1三个SDK及各自链接审计通过。最终模型和SDK的432组件输入全部一致；
+第一次1132模型早于TX report独立边界，仅作为中间证据，后已重新执行最终版本。
+与前SDK快照比较时仍保留早已提交的未编译duration测试夹具差异，不算本次新修改。
+两份BODY signed SHA256分别为
+`668cf4e91c4b29a20dfebf4ab7d2fb5582bc4cca3b78b5f4e931c6d6b25a225d`、
+`d09ff04daea77204ca31a881f971de91c4001d1021c16492f654209490525fba`。
+复现使用review内各manifest.driver_command及host result.results；只构建/模型，不刷设备。
+统一 `cold-record-validation-20261118-r1/index.json` 4511项SHA复核通过，索引SHA256
+`c1c48196a58c997a6ebed31685a7b0ce4f3910c192fa2b59983d4ea948f36935`；
+同目录release-binding.json在提交后逐blob绑定最终432个组件输入，不将旧硬件升级为新结果。
+
+下一优先接续首连接故障/静止后的安全恢复，再完成BODY通道保留START、周期r1交付、
+0x25/0x26实际更新/AUTO和已批准高格式低时延目标；M0～M5、原FAIL及长期要求不变。
