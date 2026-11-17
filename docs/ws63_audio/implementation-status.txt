@@ -2255,3 +2255,9 @@ MIC容量/EM源拒绝/原地址恢复/退休credit，不回退错过的target；
 review: artifacts/ws63-audio/body-transport-software-review-20261117-r1/result.json。
 没有本轮硬件源时长、加密算法验证、RF、校准时延或长期验收；STOP后模型START尚未重发PCM。
 M0～M5及高格式低时延/AUTO保持未完成；代码/索引稍后绑定本地commit，不推送。
+
+2026-11-17 本轮证据绑定：代码提交 3d16f1084b97ea71d503c07d73e24c3f18d49d94；
+统一 body-transport-software-20261117-r1/index.json 验证8971项，SHA-256
+0535e86bf03e0e4b0cdebba6b89e7ff40fc699626d15e1b20240f9721e4beaf8。
+release-binding验证全部429组件commit blob及对应模型/SDK/QEMU快照；原始失败与
+普通控制+6B差异一并保留。软件验证通过；无本轮硬件/RF或M0～M5完成声明。

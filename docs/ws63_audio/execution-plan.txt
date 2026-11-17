@@ -5272,3 +5272,9 @@ RF接线不变期间不借用309实验替代音频证据。按已批准矩阵冻
 不发布标准RF模式/新能力；完整r1交付、唯一封装、正常更新/AUTO、高格式低时延及
 安全/恢复/普通SLE/配对历史/第三方/长测仍在原优先级，不能被本软件里程碑替代。
 代码提交和证据索引由随后release-binding绑定，不重建重复goal。
+
+2026-11-17 本轮证据绑定：代码提交 3d16f1084b97ea71d503c07d73e24c3f18d49d94；
+统一 body-transport-software-20261117-r1/index.json 验证8971项，SHA-256
+0535e86bf03e0e4b0cdebba6b89e7ff40fc699626d15e1b20240f9721e4beaf8。
+release-binding验证全部429组件commit blob及对应模型/SDK/QEMU快照；原始失败与
+普通控制+6B差异一并保留。软件验证通过；无本轮硬件/RF或M0～M5完成声明。

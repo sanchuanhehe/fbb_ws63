@@ -2421,3 +2421,9 @@ periodic poll16/timed128保持。新prefix helper沿原IRQ复制所有权，未�
 本轮没有实板阶段栈水位或完整异常/安全峰值。8KiB/7KiB工程门槛及旧溢出证据继续保留。
 精确source/ELF/sign/frames/memory见body-transport-software-review-20261117-r1/result.json，
 不能把主机/QEMU通过写成硬件栈预算已验收。
+
+2026-11-17 本轮证据绑定：代码提交 3d16f1084b97ea71d503c07d73e24c3f18d49d94；
+统一 body-transport-software-20261117-r1/index.json 验证8971项，SHA-256
+0535e86bf03e0e4b0cdebba6b89e7ff40fc699626d15e1b20240f9721e4beaf8。
+release-binding验证全部429组件commit blob及对应模型/SDK/QEMU快照；原始失败与
+普通控制+6B差异一并保留。软件验证通过；无本轮硬件/RF或M0～M5完成声明。

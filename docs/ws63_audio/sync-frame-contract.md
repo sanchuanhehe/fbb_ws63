@@ -1835,3 +1835,9 @@ native输入323；原厂fill根据MIC查询将TXPD长度设323或327；CRC不写
 line=0，但采集器读取关闭模式已GC标记时KeyError，整轮仍FAIL。r2显式要求选中local时必须
 读取真实标记，未选中才允许旧格式缺省；不把缺失local标记自动当timed通过。原fixture
 缺printk/组合START、CLI模式上界错误的失败日志也保留。没有删改旧硬件FAIL或统计门槛。
+
+2026-11-17 本轮证据绑定：代码提交 3d16f1084b97ea71d503c07d73e24c3f18d49d94；
+统一 body-transport-software-20261117-r1/index.json 验证8971项，SHA-256
+0535e86bf03e0e4b0cdebba6b89e7ff40fc699626d15e1b20240f9721e4beaf8。
+release-binding验证全部429组件commit blob及对应模型/SDK/QEMU快照；原始失败与
+普通控制+6B差异一并保留。软件验证通过；无本轮硬件/RF或M0～M5完成声明。
