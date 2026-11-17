@@ -7195,3 +7195,22 @@ sync-frame-contract.md当日接入节及timed-body-bridge-software-20261118-r1/r
   stack_audit.py BUILD NEW_OUTPUT按pcm_body_periodic_version选择新receipt路径，
   同步borrow派发/回调publisher分别报告，不伪造直接边；selected reservation为空
   时保持未知。仅分析ELF/map/manifest，无设备动作。旧r1审计保留，r2修订独立记录。
+
+周期BODY离线时序/正式样本观测（2026-11-18，read-only）：
+  python3 tools/ws63_audio/service_timing_evidence.py periodic-body UART \
+    --build BUILD/manifest.json --parent P --generation S --epoch E --role 0
+  role为实际G0/T1；应用node从build.control_node取，二者不可互相推断。UART必须是
+  调用者独立选择的单一生命周期，工具不选最好启动、不写原control-result、不访问
+  USB、不烧录或复位。依赖Python标准库和同目录现有工具，无额外服务/任务/设备。
+  输入：显式periodic1/BODY2/timing-policy3 manifest、READY wire、原有有界receipt/
+  native/identity/r1/正式SAMPLE/消费/SOURCE_RUN冷日志。输出stdout JSON及输入哈希；
+  exit0仅表示这些有界观测一致，1为观测缺失/不一致，2为输入/配置错误。保留输出：
+    ... > artifacts/ws63-audio/NEW-periodic-body-observation.json
+  无新raw时不能借旧FIFO/1440日志伪造通过；普通campaign继续拒绝此候选。输出将
+  native323B、PCM320B和MIC分别核对，按实际wire重算条件窗口；标准头生成者/完整
+  PHY预算/真实安装/校准时钟不由日志常量证明。receipt先于clock/copy，不能换边界。
+  正式CRC仅四条样本，本地消费仅总账；per_frame_consumption_correlated及full_acceptance
+  保持false，不把观察完整当质量/空口/全量交付。SOURCE_RUN实际跨度独立报告。
+  新test_periodic_body_evidence.py用明确合成向量验证，重现：
+    python3 -m unittest discover -s tools/ws63_audio -p test_periodic_body_evidence.py
+  完整工具回归仍用原unittest discover入口。无本轮C/SDK/HIL执行；详sync-frame-contract。

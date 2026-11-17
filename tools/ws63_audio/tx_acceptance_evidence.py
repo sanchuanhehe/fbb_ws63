@@ -200,10 +200,14 @@ def linked_native_frontier(assembly):
         full_acceptance=False,clock_accuracy_proven=False,hardware_execution=False)
 
 
-def acceptance_observation(data,generation,stream_generation,pcm_bytes):
+def acceptance_observation(data,generation,stream_generation,pcm_bytes,*,body_periodic=False):
+    # Native BODY extent is distinct from the320B application SDU. Never
+    # broaden ordinary size admission merely because a record says323.
+    if type(body_periodic) is not bool:raise ValueError('explicit periodic BODY boundary required')
+    sizes=(323,) if body_periodic else (320,640,1440)
     if (any(type(v) is not int or not 0<v<2**32 for v in (generation,stream_generation)) or
-        type(pcm_bytes) is not int or pcm_bytes not in (320,640,1440)):
-        raise ValueError('explicit native/public generations and supported PCM test size required')
+        type(pcm_bytes) is not int or pcm_bytes not in sizes):
+        raise ValueError('explicit native/public generations and selected input extent required')
     origin=native_tx_origin_observation(data,generation)
     scope=_row(data,'TX_ACCEPT_SCOPE','generation expired_before_copy expired_after_copy clock_errors saturated irq','PCM')
     raw=re.findall(rb'^\[AUDIOPCM\] TX_ACCEPT ([^\r\n]+)\r?$',data,re.M)

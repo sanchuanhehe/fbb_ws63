@@ -2433,3 +2433,11 @@ signed不变，无HIL/RF/刷板/复位。当前SDK仍BODY FIFO/LOCAL，新入口
 正式周期交付未证明；原失败、M0～M5、高格式低时延/AUTO及goal ACTIVE均保持。
   本轮实际验证：1223/1224主机、1341工具、5SDK；10次/池保留exe重放；三旧signed
   未变。新候选静态SRAM/栈分账另列，非硬件峰值。plain首轮旧审计失败继续保留。
+
+2026-11-18 周期BODY离线观测已接现有工具：严格manifest v1、实际wire A/R、原生
+323B/正式320B、完整SDU receipt与native copy分界、按group的r1/正式样本CRC及本地
+消费总账；不使用G/T猜应用node。9新定向测试、全部1350工具和16合成CLI通过；旧
+FIFO UART不能冒充新周期契约。无C改动或新SDK/HIL/RF，436组件输入等于488032954。
+详sync-frame-contract.md及body-periodic-observer-software-20261118-r1/review.json。
+唯一头部生成者、全量内容/逐帧消费/时钟校准/安装/安全恢复/AUTO/高目标/M0～M5仍
+未完成；历史失败保留，goal ACTIVE。旧主机/SDK结果复用，不写成本轮硬件成功。

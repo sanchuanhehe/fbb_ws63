@@ -1,4 +1,4 @@
-"""Explicit A8/R6 experiment: actual call edges and conditional task timing.
+"""Explicit legacy A8/R6 and periodic BODY conditional task timing witnesses.
 
 No physical clock bound, calibrated latency, RF result or AUTO acceptance is
 inferred. Host r1 dispatch and final application callbacks remain separate.
@@ -11,7 +11,7 @@ from pathlib import Path
 from secure_pcm_evidence import _row
 from rx_identity_evidence import conditional_task_window,rx_task_window_observation,rx_identity_observation
 from tx_acceptance_evidence import acceptance_observation
-from pcm_observation_evidence import native_tx_counter_observation
+from pcm_observation_evidence import native_tx_counter_observation,native_tx_origin_observation
 from stack_audit import instructions
 from service_tx_link import service_tx_submit_link
 
@@ -723,29 +723,63 @@ def failed_service_timing_observation(data,role,source_budget=False,clock_provid
     return result
 
 
-def service_timing_observation(data,generation,stream,epoch,role,wire,source_budget=False,clock_provider=0):
+def periodic_body_scope(data,parent,generation,epoch,role,wire):
+    """Versioned wire/policy agreement; not full PHY re-derivation or RF proof."""
+    b=_row(data,'BODY_TRANSPORT','version parent epoch role business body mic policy anchor reference irq','CTRL')
+    p=_row(data,'BODY_PERIODIC_POLICY','version parent generation native_epoch interval_us sdu body mic quantum_us host_us clock_us ready_phase_us ready_radius_us derived_at_open physical_bound_verified irq','PCM')
+    bits=int.from_bytes(wire,'little');field=lambda off,n:(bits>>off)&((1<<n)-1)
+    expected=dict(version=1,parent=parent,generation=generation,native_epoch=epoch,interval_us=10000,sdu=320,body=323,
+        quantum_us=125,host_us=1000,clock_us=250,ready_phase_us=2625,ready_radius_us=2375,derived_at_open=1,physical_bound_verified=0,irq=0)
+    checks=dict(unique_scope_and_policy=bool(b and p),wire_geometry=False,wire_scope=False,engineering_policy=False)
+    if b and p:
+        checks['wire_geometry']=(0<field(120,24)<=20000 and 0<field(144,24)<10000 and
+            field(120,24)%125==field(144,24)%125==0 and field(48,16)==80 and field(112,8)==1 and
+            field(171,2)==0 and field(173,1)==1 and field(174,2)==0 and field(168,3)==4 and
+            all(field(off,n)==v for off,n,v in ((240,12,320),(252,12,320),(264,20,10000),(284,20,10000),
+                (304,11,327),(315,11,327),(344,4,1),(348,4,1),(416,8,1),(424,8,1))))
+        checks['wire_scope']=(all(b[k]==v for k,v in dict(version=2,parent=parent,epoch=epoch,role=role,
+            business=320,body=323,policy=1,anchor=field(120,24),reference=field(144,24),irq=0).items()) and
+            b['mic']==p['mic'] in (0,4) and all(b.get(k)==v for k,v in dict(native='opaque',source='software-body-only',
+                RF_unique_head='unknown',timing='conditional').items()))
+        checks['engineering_policy']=all(p[k]==v for k,v in expected.items())
+    return dict(checks=checks,observation_pass=all(checks.values()),scope_record=b,policy_record=p,
+        full_phy_derived=False,header_owner_proven=False,standard_RF_proven=False,full_acceptance=False)
+
+
+def service_timing_observation(data,generation,stream,epoch,role,wire,source_budget=False,clock_provider=0,*,body_periodic=False):
     """Join by actual owned ticket/group; never infer matching adjacent pulses."""
     if (any(type(v) is not int or not 0<v<2**32 for v in (generation,stream,epoch)) or
         type(role) is not int or role not in (0,1) or type(wire) is not bytes or len(wire)!=56 or type(source_budget) is not bool):
         raise ValueError('explicit normal native/stream/OPEN owners, role and accepted IND required')
     if type(clock_provider) is not int or clock_provider not in (0,1):raise ValueError('explicit clock provider revision0/1 required')
-    a=acceptance_observation(data,generation,stream,1440)
+    if type(body_periodic) is not bool or body_periodic and (not source_budget or clock_provider):
+        raise ValueError('periodic BODY requires its source budget and ordinary clock provider')
+    pcm_bytes=320 if body_periodic else 1440
+    a=acceptance_observation(data,generation,stream,323 if body_periodic else pcm_bytes,body_periodic=body_periodic)
     counter=native_tx_counter_observation(data,1,generation,stream)
     rx=rx_task_window_observation(data,generation,epoch,role,wire,clock_provider)
     s=_row(data,'SERVICE_TIMING_SCOPE','generation source_generation version anchor_us reference_us phase_us setup_us grace_us attempts accepted rejected rx_mapped clock_errors origins origin_valid samples bound_verified irq','PCM')
     r1=_row(data,'RX_R1_SCOPE','generation source_generation epoch held dispatches late incomplete rejected_late clock_errors backwards samples irq','PCM')
     bits=int.from_bytes(wire,'little');instant=(bits>>16)&0xffffffff;g=(bits>>48)&65535
+    anchor=(bits>>120)&0xffffff if body_periodic else 8000
+    reference=(bits>>144)&0xffffff if body_periodic else 6000
     checks={'owned_acceptance':a['observation_pass'],'counter_retirement':counter['observation_pass'],
         'owned_rx_projection':rx['observation_pass'],'exact_experiment':bool(s and
-            all(s[k]==v for k,v in dict(generation=generation,source_generation=stream,version=2 if source_budget else 1,anchor_us=8000,
-             reference_us=6000,setup_us=1000,grace_us=2000,origin_valid=1,samples=4,bound_verified=0,irq=0).items()) and
+            all(s[k]==v for k,v in dict(generation=generation,source_generation=stream,version=3 if body_periodic else 2 if source_budget else 1,anchor_us=anchor,
+             reference_us=reference,setup_us=1000,grace_us=2000,origin_valid=1,samples=4,bound_verified=0,irq=0).items()) and
             (source_budget or s['phase_us']==2000) and
             s['attempts']==s['accepted']+s['rejected'] and s['accepted']==counter.get('ledger',{}).get('submitted') and
             4<=s['accepted']<2**32 and 0<=s['rejected']<2**32 and 0<s['origins']<2**32 and
-            (bits>>120)&0xffffff==8000 and (bits>>144)&0xffffff==6000 and g==80),
+            (bits>>120)&0xffffff==anchor and (bits>>144)&0xffffff==reference and g==80),
         'five_unique_clock_points':False,'exact_collection_windows':False,'target_bound_publication':False,
         'actual_initial_origin':False,'absolute_source_schedule':False,'owned_r1_dispatch':False,
         'r1_matches_rx_target':False,'formal_callback_after_host_dispatch':False}
+    body_scope=None
+    if body_periodic:
+        identities=rx_identity_observation(data,generation,epoch,role,wire)['records']['RX_IDENTITY']
+        checks['native_BODY_extent']=bool(len(identities)==4 and all(v and v['bytes']==323 for v in identities))
+        body_scope=periodic_body_scope(data,generation,stream,epoch,role,wire)
+        checks['explicit_periodic_body_policy']=body_scope['observation_pass']
     phase_budget=None
     if source_budget:checks['source_phase_budget']=False
     if clock_provider:checks['owned_controller_choices']=False
@@ -770,8 +804,8 @@ def service_timing_observation(data,generation,stream,epoch,role,wire,source_bud
                 c,r,w=(maps[t][key] for t in maps)
                 group=(instant+c['counter']*g)%2**30
                 point=conditional_task_window(dict(c,local_tick=c['local'],remote_fine=c['fine']),r,group)
-                opening=point['latest_us']-6000
-                through=min(point['earliest_us']-1000,point['earliest_us']-6000+10000)
+                opening=point['latest_us']-reference
+                through=min(point['earliest_us']-1000,point['earliest_us']-reference+10000)
                 windows &= (all(z['generation']==generation and z['irq']==0 for z in (c,r,w)) and
                     c['source_generation']==stream and r['owner']==generation and r['role']==role and
                     0<=c['current']<=c['counter']<=c['current']+2<2**39 and
@@ -849,7 +883,7 @@ def service_timing_observation(data,generation,stream,epoch,role,wire,source_bud
             0<r1['epoch']<2**32 and r1['irq']==0 and r1['samples']==4 and r1['dispatches']>=4 and
             len(dispatch)==4 and [v['slot'] for v in dispatch]==list(range(4)) and
             all(v['generation']==generation and v['source_generation']==stream and v['epoch']==r1['epoch'] and v['irq']==0 and
-                v['bytes']==1440 and v['status']==0 and 0<v['due_us']<=v['observed_us']<v['deadline_us']<2**64 and
+                v['bytes']==pcm_bytes and v['status']==0 and 0<v['due_us']<=v['observed_us']<v['deadline_us']<2**64 and
                 v['deadline_us']==v['due_us']+2000 for v in dispatch))
         if rx['observation_pass']:
             # RX identity rows are returned by the nested identity observer.
@@ -860,16 +894,90 @@ def service_timing_observation(data,generation,stream,epoch,role,wire,source_bud
         callbacks=[_row(b'[AUDIOPCM] SAMPLE '+v+b'\n','SAMPLE','seq bytes capture_us generation irq','PCM') for v in raw]
         by_sequence={v['seq']:v for v in callbacks if v is not None}
         checks['formal_callback_after_host_dispatch']=(len(callbacks)==data.count(b'[AUDIOPCM] SAMPLE ')==len(by_sequence)==4 and
-            len(dispatch)==4 and all(v is not None and v['generation']==stream and v['irq']==0 and v['bytes']==1440 for v in callbacks) and
+            len(dispatch)==4 and all(v is not None and v['generation']==stream and v['irq']==0 and v['bytes']==pcm_bytes for v in callbacks) and
             all(v['group']%65536 in by_sequence and by_sequence[v['group']%65536]['capture_us']>=v['observed_us'] for v in dispatch))
     except (ValueError,KeyError,TypeError) as error:errors.append(str(error))
     quality=bool(s and r1 and s['rejected']==s['clock_errors']==0 and
         all(r1[k]==0 for k in ('late','incomplete','rejected_late','clock_errors','backwards')))
-    result=dict(scope='explicit one-PDU A8/R6 conditional collection and Host r1 task dispatch; final application PCM checked separately; NOT calibrated/E2E latency, all SDUs, RF or AUTO acceptance',
+    result=dict(scope=('explicit periodic BODY323/PCM320 wire-A/R conditional collection and Host r1 dispatch' if body_periodic else 'explicit one-PDU A8/R6 conditional collection and Host r1 task dispatch')+'; final application PCM checked separately; NOT calibrated/E2E latency, all SDUs, RF or AUTO acceptance',
         observation_pass=all(checks.values()),checks=checks,quality_without_rejection=quality,
         scope_record=s,r1_record=r1,records=records,samples=samples,errors=errors,
         physical_bound_verified=False,full_acceptance=False)
     if source_budget:result['source_phase_budget']=phase_budget
+    if body_periodic:result.update(body_policy=body_scope,native_bytes=323,business_bytes=320)
+    return result
+
+
+def periodic_body_observation(data,build,parent,generation,epoch,role):
+    """Single already-selected log, explicit manifest. Never selects a boot.
+
+    A valid observation is not reset provenance, installed-image attestation,
+    every-frame content, calibrated r1/E2E, unique RF framing or M0-M5 acceptance.
+    """
+    from pcm_profile import periodic_body_profile
+    from body_transport_evidence import _pattern
+    from pcm_observation_evidence import consumption_observation
+    import zlib
+    profile=periodic_body_profile(build)
+    if any(type(v) is not int or not 0<v<2**32 for v in (parent,generation,epoch)) or type(role) is not int or role not in (0,1):
+        raise ValueError('explicit positive owners and native role0/1 required')
+    ready=_row(data,'SERVICE_CHANNEL_READY','generation epoch role','CTRL')
+    wires=re.findall(rb'^\[AUDIOCTRL\] SERVICE_CHANNEL_READY [^\r\n]*\bwire=([0-9a-f]{112})(?: |\r?$)',data,re.M)
+    if not ready or len(wires)!=1 or (ready['generation'],ready['epoch'],ready['role'])!=(parent,epoch,role):
+        raise ValueError('one owned normal READY and exact accepted56B wire required')
+    result=service_timing_observation(data,parent,generation,epoch,role,bytes.fromhex(wires[0].decode()),True,body_periodic=True)
+    p=result['body_policy']['policy_record']
+    result['checks']['manifest_MIC_matches_policy']=bool(p and p['mic']==profile['mic_bytes'])
+    receipt=sdu_receipt_observation(data,parent,generation)
+    scope=receipt['record'];timing=result['scope_record']
+    accepted={v['record']['ticket']:v['record'] for v in receipt['samples'] if v['record']['kind']==0}
+    copies=acceptance_observation(data,parent,generation,323,body_periodic=True)['records']
+    origins=native_tx_origin_observation(data,parent)['records']['TX_ORIGIN']
+    generated={v['ticket']:v['generated_us'] for v in origins if v}
+    captures={v['ticket']:v for v in result['records'].get('SERVICE_T_CAPTURE',[]) if v['kind']==0}
+    # The complete-SDU claim precedes the task clock and native copy. Do not
+    # equate either later acceptance with the original collection boundary.
+    claim_join=bool(receipt['observation_pass'] and scope and timing and
+        all(scope[k]==timing[k] for k in ('attempts','accepted','rejected')) and
+        len(accepted)==len(copies)==len(origins)==len(captures)==4 and
+        set(accepted)==set(captures)==set(generated)=={v['ticket'] for v in copies if v})
+    if claim_join:
+        for copy in copies:
+            claim=accepted[copy['ticket']];capture=captures[copy['ticket']]
+            claim_join &= (generated[copy['ticket']]<=claim['before_us']<=claim['after_us']<=capture['before_us']<=capture['after_us'] and
+                claim['observed_us']==capture['observed_us']<=copy['copy_begin_us'])
+    result['checks']['complete_SDU_receipt_join']=bool(claim_join)
+    result['receipt']=receipt
+    raw=re.findall(rb'^\[AUDIOPCM\] SAMPLE ([^\r\n]+)\r?$',data,re.M)
+    callbacks=[_row(b'[AUDIOPCM] SAMPLE '+v+b'\n','SAMPLE','seq frame bytes quality capture_us generation irq','PCM') for v in raw]
+    checks=[]
+    for line,row in zip(raw,callbacks):
+        crc=re.findall(rb'(?:^| )crc=([0-9a-f]{8})(?: |$)',line)
+        checks.append(bool(row and len(crc)==1 and row['generation']==generation and row['quality']==row['irq']==0 and
+            row['bytes']==320 and 0<=row['seq']<65536 and 0<=row['frame']<2048 and
+            crc[0].decode()==f'{zlib.crc32(_pattern(3-build["control_node"],row["frame"])):08x}'))
+    result['checks']['sampled_formal_business_content']=bool(len(checks)==4 and all(checks))
+    source=_row(data,'SOURCE_RUN','version parent generation generated first_index last_index first_us last_us stop_observed_us stop_kind clock_errors irq','PCM')
+    result['checks']['actual_source_run']=bool(source and source['version']==1 and source['parent']==parent and
+        source['generation']==generation and 0<source['generated']<2**32 and
+        0<=source['first_index']<=source['last_index']<2**32 and
+        0<source['first_us']<=source['last_us']<=source['stop_observed_us']<2**64 and
+        0<source['stop_kind']<2**8 and 0<=source['clock_errors']<2**32 and source['irq']==0 and
+        source.get('scope')=='last-source-stream-actual-completion')
+    result['source_run']=source
+    result['source_actual_completion_span_us']=source['last_us']-source['first_us'] if result['checks']['actual_source_run'] else None
+    if source and source['clock_errors']:result['quality_without_rejection']=False
+    consumption=consumption_observation(data)
+    result['checks']['digital_consumption_accounting']=consumption['pass']
+    result['checks']['no_fault_in_selected_log']=not any(marker in data for marker in
+        (b'[AUDIOCTRL] FAIL ',b'APP|exception:',b'SP error!',b'[AUDIOPCM] TRACE_FAULT '))
+    result.update(consumption=consumption,wire=wires[0].decode(),profile=profile,node=build['control_node'],
+        observation_pass=all(result['checks'].values()),reset_provenance_proven=False,installed_image_proven=False,
+        standard_RF_proven=False,header_owner_proven=False,per_frame_consumption_correlated=False,all_received_content_proven=False,tx_air_result_proven=False,
+        resource_retirement_observed=result['checks']['counter_retirement'],
+        sampled_formal_callback_observed=result['checks']['sampled_formal_business_content'] and result['checks']['formal_callback_after_host_dispatch'],
+        consumption_quality=dict(no_zero_fill=consumption['no_zero_fill'],no_skipped_consumption=consumption['no_skipped_consumption']),
+        full_acceptance=False)
     return result
 
 
@@ -1128,19 +1236,31 @@ def sdu_receipt_observation(data,parent,generation):
 
 def main(argv=None):
     parser=argparse.ArgumentParser(description="Read-only local periodic/receive-budget witnesses; never full PCM acceptance")
-    parser.add_argument("mode",choices=("receive-budget","periodic-causes","runtime-time","receive-admission","delivery-distribution","tx-frontier","sdu-receipt"))
+    parser.add_argument("mode",choices=("receive-budget","periodic-causes","runtime-time","receive-admission","delivery-distribution","tx-frontier","sdu-receipt","periodic-body"))
     parser.add_argument("uart",type=Path)
     parser.add_argument("--parent",type=int,required=True)
     parser.add_argument("--generation",type=int)
     parser.add_argument("--period-us",type=int,choices=(10000,20000),default=10000)
     parser.add_argument("--native",action="store_true",help="tx-frontier only: require exact native task/IRQ bracket records")
     parser.add_argument("--late-complete",action="store_true",help="explicit v2 cause/v3 receive policy; not quality acceptance")
+    parser.add_argument("--build",type=Path,help="periodic-body only: frozen explicit build manifest")
+    parser.add_argument("--epoch",type=int,help="periodic-body native child epoch")
+    parser.add_argument("--role",type=int,choices=(0,1),help="periodic-body native G0/T1, independent of application node")
     args=parser.parse_args(argv)
     if args.native and args.mode!="tx-frontier":parser.error("--native requires tx-frontier")
-    if args.mode in ("receive-budget","runtime-time","delivery-distribution","tx-frontier","sdu-receipt") and args.generation is None:parser.error("--generation required for time observations")
+    if args.mode in ("receive-budget","runtime-time","delivery-distribution","tx-frontier","sdu-receipt","periodic-body") and args.generation is None:parser.error("--generation required for time observations")
+    if args.mode=="periodic-body" and (args.build is None or args.epoch is None or args.role is None or args.late_complete or args.period_us!=10000):parser.error("periodic-body requires build/epoch/role and unchanged10ms policy")
+    if args.mode!="periodic-body" and any(v is not None for v in (args.build,args.epoch,args.role)):parser.error("build/epoch/role require periodic-body")
     try:
+        build=None
+        if args.mode=="periodic-body":
+            from pcm_profile import periodic_body_profile
+            build_bytes=args.build.read_bytes();build=json.loads(build_bytes);periodic_body_profile(build)
         raw=args.uart.read_bytes()
-        if args.mode=="sdu-receipt":result=sdu_receipt_observation(raw,args.parent,args.generation)
+        if args.mode=="periodic-body":
+            result=periodic_body_observation(raw,build,args.parent,args.generation,args.epoch,args.role)
+            result.update(build=str(args.build.resolve()),build_manifest_sha256=hashlib.sha256(build_bytes).hexdigest())
+        elif args.mode=="sdu-receipt":result=sdu_receipt_observation(raw,args.parent,args.generation)
         elif args.mode=="tx-frontier":result=tx_frontier_observation(raw,args.parent,args.generation,native=args.native)
         elif args.mode=="receive-budget":result=receive_budget_observation(raw,args.parent,args.generation,args.period_us,args.late_complete)
         elif args.mode=="runtime-time":result=runtime_time_observation(raw,args.parent,args.generation)

@@ -2520,3 +2520,44 @@ opaque native输入之外是否又由Controller/硬件生成/剥离仍缺同次�
 工具栈路径修订在这5次SDK之后执行，r2 stack audit单独绑定新工具；SDK内旧工具
 快照不改写。实际组件C输入未因此变化，不称整套工具hash完全相同。静态分账与
 未知栈边界见host-stack-budget.txt；硬件/RF/加密/时延及原全部未完成项保持。
+
+### 2026-11-18 周期BODY独立离线观测（接续488032954，不操作设备）
+
+原BODY v1只验证FIFO/LOCAL，原定时观测固定1440B/A8ms/R6ms。两者继续保持原判据；
+新增的是同一service_timing_evidence.py中的显式periodic-body模式，没有让通用
+campaign_profile接纳新固件。输入必须提供冻结build manifest、单一已选UART生命周期、
+parent/stream/native epoch及G/T角色；从唯一、同owner的READY取实际56B wire。
+构建必须声明BODY2/periodic1/timing policy3/duration2及已有全部所有者，严格核对
+10ms/320B/60ms/1s和不兼容模式。节点来自control_node，不从无线G/T角色推断。
+
+复用原接受/原生counter/RX身份/条件投影/receipt/消费工具，分账如下：
+- 原生TX复制接受323B；正式RX回调320B；wire PDU327B是配置范围，不能当完整PHY长度。
+- BODY_TRANSPORT2和BODY_PERIODIC_POLICY必须与wire的A/R、owner、工程预算一致；
+  不猜8/6，也不声称重新证明了完整PHY推导、实际Controller安装或校准误差界。
+- 收集窗口按wire R重新计算；源工作相位按既有next-r1投影独立枚举125us网格。
+  原始完整SDU receipt必须唯一关联ticket/group/window，且源生成≤claim≤clock capture
+  ≤clock return≤native copy。后面的原生接受不能替代完整SDU的原始收集边界。
+- r1 dispatch和正式回调按同一group/序号关联；四条正式样本另外用实际应用node的
+  对端斜坡模式独立校验CRC。不按相邻样本、脉冲或两端未同步时钟相减关联。
+- 消费只复用本地全寿命分账；逐帧消费尚未相关，不能将四条正式样本等同于四条
+  已消费样本。补零、跳过和有效消费继续分列，观测完整不等于质量或整体PCM通过。
+- SOURCE_RUN单独报告first→last实际生成完成跨度，不拿STOP观察时刻或捕获窗口
+  当持续PCM时长。合成四帧向量明确只有30ms跨度，绝不按1s构建设置计为1s运行。
+
+输出保留observation_pass、quality_without_rejection和consumption_quality分项；
+reset/image证明、唯一RF封装、空口TX结果、逐帧消费、全量内容、物理时钟界及完整
+验收均不由此成立，full_acceptance始终false。原生资源退休/credit与对端正式交付
+保持分离。实际头部字节/唯一生成者与同次RF证据仍需原隔离候选及硬件路径补齐。
+
+本轮验证：9个新定向测试，包含两G/T×两应用node×MIC0/4、30bit radio回绕和16bit
+SDU回绕，字段/长度/版本/owner/claim/内容/计数/CLI缺失反例；全部Python1350项通过。
+另16组合成CLI回放通过，两个已冻结真实SDK manifest可解析；保留旧FIFO UART用
+新mode分析失败的原始输入SHA和输出，未改写历史判据。合成记录不是新UART采集、
+硬件MIC执行或RF结果。初始fixture消费字段错误日志保留，最终结果另列review。
+
+组件436项输入与488032954逐hash相同，没有新C、SDK构建或设备操作；上一轮
+1223/1224主机及5SDK仅复用、不是本轮重新执行。证据：
+artifacts/ws63-audio/body-periodic-observer-software-20261118-r1/review.json。
+当前仍未开放硬件campaign新mode；下一安全边界接独立生命周期/失败归因与采集
+身份后再协调两板实验，不自动补跑原prehost中止矩阵。E310仍309、不改接。原失败、
+高格式低时延/AUTO/安全/恢复/SLE/长测和M0～M5全部未通过项保持，goal ACTIVE。

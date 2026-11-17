@@ -120,6 +120,32 @@ def _same_policy(a,b):
     return all(_same_policy(a[k],v) if type(v) is dict else type(a[k]) is type(v) and a[k]==v for k,v in b.items())
 
 
+def periodic_body_profile(build):
+    """Read-only explicit v1 candidate policy, NOT hardware capture admission."""
+    ints=dict(pcm_body_periodic_version=1,pcm_body_transport_version=2,pcm_service_duration_version=2,
+        pcm_period_us=10000,pcm_sdu_bytes=320,pcm_pool_capacity_bytes=640,pcm_receive_cache_ms=60,
+        pcm_duration_ms=1000,parent_timeout_ms=5000,iob_open_lead_events=20)
+    yes=('pcm_session_audit','service_channel_audit','service_db_audit','service_properties_audit','service_config_audit',
+         'pcm_service_timing_experiment','pcm_source_budget_experiment','pcm_source_jobs_audit','pcm_tx_acceptance_audit',
+         'pcm_tx_origin_audit','pcm_rx_task_window_audit','pcm_duration_explicit')
+    no=('pcm_1440_session_experiment','pcm_psk4m_experiment','pcm_restart_experiment','pcm_reconfigure_experiment',
+        'pcm_recovery_experiment','hci_fragment_probe')
+    zero=('pcm_late_complete_version','pcm_tx_pressure_version','iob_media_update_phase_version','pcm_controller_clock_provider_version')
+    if (not isinstance(build,dict) or any(type(build.get(k)) is not int or build[k]!=v for k,v in ints.items()) or
+        any(build.get(k) is not True for k in yes) or
+        any(build.get(k,False) is not False for k in no) or
+        any(type(build.get(k,0)) is not int or build.get(k,0)!=0 for k in zero) or
+        type(build.get('control_node')) is not int or build['control_node'] not in (1,2) or
+        build.get('pcm_startup')!='ready-gate' or
+        type(build.get('pcm_secure_experiment')) is not bool or
+        build.get('parent_fresh_pair_experiment') is not build['pcm_secure_experiment'] or
+        build.get('pcm_receive_budget_version')!=1 or type(build.get('pcm_receive_budget_version')) is not int or
+        not _same_policy(build.get('pcm_service_timing_policy'),service_timing_policy(True,body_periodic=True))):
+        raise ValueError('explicit periodic BODY v1 candidate and exact declared policy required')
+    return dict(period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
+        physical_bound_verified=False,full_acceptance=False)
+
+
 def service_duration_ms(build):
     """Diagnostic source window, not a radio capability or timing guarantee.
 
