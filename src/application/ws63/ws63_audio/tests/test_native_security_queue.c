@@ -3,6 +3,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#define WS63_AUDIO_NATIVE_TEST 1
 #include "../platform/ws63_native_security_queue.c"
 static unsigned locks,irq,runs,freed,mode,nqueued,last_event;
 static long tid=10;
@@ -20,6 +21,12 @@ void *g_gle_fsminst=&instance;
 typedef struct { void *i,*a;ws63_security_event run,drop; } queued;
 static queued queue[64];
 static unsigned payload[64];
+static uint8_t pair_records[2][92],pair_parents[2][24];
+static void *model_pair_record,*model_pair_parent;
+void *gle_dm_secu_link_find_by_rmt_addr(const uint8_t *address)
+{ assert(address);return model_pair_record; }
+void *ws63_security_pair_test_parent(const void *record)
+{ assert(record==pair_records[0] || record==pair_records[1]);return model_pair_parent; }
 unsigned osal_irq_lock(void) { return locks++; }
 void osal_irq_restore(unsigned key) { assert(locks==key+1);locks=key; }
 int osal_in_interrupt(void) { return (int)irq; }
@@ -74,8 +81,78 @@ static void dispatch(unsigned n,int discard)
 {
     queued *q=&queue[n];if(discard)q->drop(NULL,221,q->a);else q->run(q->i,17,q->a);
 }
-int main(void)
+int main(int argc,char **argv)
 {
+    if(argc==2) {
+        reset_model();model_pair_record=pair_records[0];model_pair_parent=pair_parents[0];
+        pair_parents[0][18]=pair_parents[1][18]=3;
+        ws63_security_pair_release lease={.epoch=0x6353,.handle=7},saved=lease;
+        if(!strcmp(argv[1],"stable") || !strcmp(argv[1],"missing-native") || !strcmp(argv[1],"release-other")) {
+            if(!strcmp(argv[1],"missing-native"))model_pair_record=NULL;
+            post(0);
+            if(!strcmp(argv[1],"release-other")) {
+                pair_parents[1][18]=4;
+                assert(ws63_native_security_link_release_begin(pair_parents[1],&lease)==AUDIO_OK);
+                assert(ws63_native_security_link_release_end(&lease)==AUDIO_OK);
+            }
+            dispatch(0,0);assert(runs==1 && stats.executed==1 && !stats.pair_cancelled && payload[0]==1);
+        } else if(!strcmp(argv[1],"bad-release")) {
+            irq=1;assert(ws63_native_security_link_release_begin(pair_parents[0],&lease)==AUDIO_E_CONTEXT);
+            irq=0;assert(!memcmp(&lease,&saved,sizeof(lease)));
+            pair_parents[0][18]=32;
+            assert(ws63_native_security_link_release_begin(pair_parents[0],&lease)==AUDIO_E_ARGUMENT && !memcmp(&lease,&saved,sizeof(lease)));
+            assert(!stats.pair_release_pending && !pair_releasing[3] && ws63_native_security_queue_quiescent()==AUDIO_E_RESOURCE);
+            return 0;
+        } else if(!strcmp(argv[1],"overflow")) {
+            pair_epochs[3]=UINT32_MAX-1u;
+            post(0);
+            assert(ws63_native_security_link_release_begin(pair_parents[0],&lease)==AUDIO_E_RESOURCE && !memcmp(&lease,&saved,sizeof(lease)));
+            assert(pair_epochs[3]==UINT32_MAX-1u && !pair_releasing[3] && !stats.pair_release_pending);
+            dispatch(0,0);assert(!runs && stats.pair_cancelled==1 && payload[0]==1 && !stats.pending);
+            return 0;
+        } else if(!strcmp(argv[1],"return-context")) {
+            assert(ws63_native_security_link_release_begin(pair_parents[0],&lease)==AUDIO_OK);
+            irq=1;assert(ws63_native_security_link_release_end(&lease)==AUDIO_E_CONTEXT && stats.pair_release_pending==1);
+            irq=0;tid=20;assert(ws63_native_security_link_release_end(&lease)==AUDIO_E_CONTEXT && stats.pair_release_pending==1);
+            tid=10;assert(ws63_native_security_link_release_end(&lease)==AUDIO_OK && !stats.pair_release_pending);
+            assert(ws63_native_security_queue_quiescent()==AUDIO_E_RESOURCE);return 0;
+        } else if(!strcmp(argv[1],"end-stale")) {
+            assert(ws63_native_security_link_release_begin(pair_parents[0],&lease)==AUDIO_OK);
+            ws63_security_pair_release wrong=lease;wrong.epoch+=2;
+            assert(ws63_native_security_link_release_end(&wrong)==AUDIO_E_STALE && stats.pair_release_pending==1 && pair_releasing[3]);
+            assert(ws63_native_security_link_release_end(&lease)==AUDIO_OK && !stats.pair_release_pending && !pair_releasing[3]);
+            assert(ws63_native_security_link_release_end(&lease)==AUDIO_E_STALE && pair_epochs[3]==2);
+            return 0;
+        } else {
+            int during=!strcmp(argv[1],"release-post") || !strcmp(argv[1],"release-inline");
+            if(during)assert(ws63_native_security_link_release_begin(pair_parents[0],&lease)==AUDIO_OK);
+            if(!strcmp(argv[1],"release-inline"))mode=1;
+            if(!strcmp(argv[1],"missing"))model_pair_record=NULL;
+            post(0);
+            if(!strcmp(argv[1],"pair"))model_pair_parent=pair_parents[1];
+            else if(!strcmp(argv[1],"record"))model_pair_record=pair_records[1];
+            else if(!strcmp(argv[1],"missing"))model_pair_record=pair_records[0];
+            else if(!strcmp(argv[1],"handle"))pair_parents[0][18]=4;
+            else if(!strcmp(argv[1],"release"))assert(ws63_native_security_link_release_begin(pair_parents[0],&lease)==AUDIO_OK);
+            else assert(during);
+            if(lease.epoch!=saved.epoch) {
+                assert(ws63_native_security_queue_quiescent()==AUDIO_E_BUSY);
+                assert(ws63_native_security_link_release_end(&lease)==AUDIO_OK);
+            }
+            if(mode!=1)dispatch(0,0);
+            assert(!runs && stats.cancelled==1 && stats.pair_cancelled==1 && payload[0]==1);
+            if(!strcmp(argv[1],"release")) {
+                /* Exact record/parent/handle address reuse after observed
+                 * native release: only a NEW captured ticket may run. */
+                post(1);dispatch(1,0);assert(runs==1 && payload[1]==1 && stats.pair_release_entries==1 && stats.pair_release_returns==1);
+            }
+        }
+        assert(!stats.pending && ws63_native_security_queue_quiescent()==AUDIO_OK);
+        printf("PAIR_CONTEXT_MODEL case=%s runs=%u cancelled=%u captured=%u checked=%u release_entries=%u release_returns=%u pending=%u native_context=fixture\n",
+            argv[1],runs,stats.pair_cancelled,stats.pair_captured,stats.pair_checked,
+            stats.pair_release_entries,stats.pair_release_returns,stats.pair_release_pending);return 0;
+    }
+    assert(argc==1);
     reset_model();
     assert(!ws63_native_security_queue_post(g_gle_fsminst,consume,gle_fsm_free_arg,NULL,1));
     for(unsigned n=0;n<10;n++)

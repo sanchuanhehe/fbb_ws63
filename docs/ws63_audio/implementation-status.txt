@@ -2356,3 +2356,14 @@ channel/owner/codec/公开core/正式callback/绝对sink，两角色各两代共
 生产代码同c30c6553，三SDK和1313工具结果复用、不是新执行；无HIL/RF。LOCAL模式
 不算r1达标；安全恢复、底层静止、硬件复用及M0～M5/高目标继续未完成。详sync-frame-
 contract文末、body-restart-software-20261118-r1/review.json；quota失败/清理回执保留。
+
+2026-11-18 排队配对请求原生上下文：旧C红测复现parent替换后旧请求仍执行；原20票据
+固定record/parent/handle及release epoch，执行前复核，原SM release入口到返回持有
+lease，失配走原NULL-instance参数取消。14反例/正常模型及原队列/timer/HCI通过，
+ASan/UBSan1146/1147、工具1323、两BODY和普通SLE共三SDK通过；432组件输入一致。
+原生111函数ABI/linked调用/32位字段地址另存证据。静态元数据+552B，入口小帧非总栈界。
+不解释鉴权前首连接失败，未封闭全部SMP/HCI/cache，不开放新父代次或secure恢复；
+无新刷板/复位/RF。详sle-host-crypto-reference.md末节及security-pair-context-software-
+20261118-r1/review-r2.json；M0～M5/高格式低时延/AUTO和原FAIL保持未完成，goal ACTIVE。
+最终r2另补“已排队后epoch耗尽”故障检查，原red及r1候选保留；1146/1147和三SDK重新
+验证通过。草稿r1索引的4个focused可变对象失效另列，最终索引不纳入可变对象树。

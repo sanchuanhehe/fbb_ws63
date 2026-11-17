@@ -5369,3 +5369,10 @@ E310仍309、无新设备操作；不自动补跑已中止矩阵。首连接/安
 STOP等待TX安全退休和尾帧消费，通道仅创建一次、最终RELEASE。没有生产修改或设备
 操作，不把LOCAL立即交付算r1达标，仍需真实控制器围栏/板端复用。详sync-frame-contract
 文末及body-restart-software-20261118-r1；首连接故障/安全恢复与未修订验收继续未完成。
+
+2026-11-18 安全恢复接续：确认旧排队pairing-start执行时重新查上下文的缺口，复用
+原20票据加入record/parent/handle/release epoch快照，并在原SM release入口到返回
+期间拒绝旧/中途请求误作用新上下文。旧C红测保留，PCM/无线/r1/cache/credit不变。
+这仅封住一个SM请求入口，不解释鉴权前首连接失败，不开放secure自动恢复或改KDF
+tombstone。详sle-host-crypto-reference.md文末及security-pair-context-software-20261118-r1。
+其余SMP/HCI/cache来源、BODY正式r1、高格式/AUTO、安全/恢复/SLE/长测和M0～M5仍未完成。

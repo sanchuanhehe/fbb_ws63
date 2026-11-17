@@ -150,4 +150,56 @@ class HostMpCustodyLink(unittest.TestCase):
             with self.assertRaises(ValueError):host_mp_linked(bad,nm)
 
 
+def pair_link_fixture():
+    targets={
+        'ws63_native_security_queue_post':['security_pair_capture'],
+        'security_finish':['security_pair_current'],
+        'security_pair_capture':['gle_dm_secu_link_find_by_rmt_addr'],
+        'security_pair_current':['gle_dm_secu_link_find_by_rmt_addr'],
+        '__wrap_gle_sm_link_release':['ws63_native_security_link_release_begin','gle_sm_link_release','ws63_native_security_link_release_end'],
+        'ws63_native_security_link_release_begin':[],'ws63_native_security_link_release_end':[],
+        'gle_sm_link_release':[],'gle_dm_secu_link_find_by_rmt_addr':[],
+        'gle_disconnect_create_cfm':['__wrap_gle_sm_link_release']}
+    addresses={name:0x400000+i*0x100 for i,name in enumerate(targets)};asm=[];nm=[]
+    for name,calls in targets.items():
+        pc=addresses[name];asm.append(f'{pc:08x} <{name}>:')
+        for i,callee in enumerate(calls):asm.append(f' {pc+4*i:x}: 000000ef jal ra,{addresses[callee]:x} <{callee}>')
+        asm.append(f' {pc+4*len(calls):x}: 00000013 ret')
+        nm.append(f'{pc:08x} {(len(calls)+1)*4:08x} T {name}')
+    nm+=['00700000 000003c0 b tickets','00701000 00000080 b pair_epochs','00701100 00000020 b pair_releasing']
+    return '\n'.join(asm)+'\n','\n'.join(nm)+'\n'
+
+
+class PairContextLink(unittest.TestCase):
+    def test_native_and_adapter_selected_edges(self):
+        from audit_service_abi import pair_context_linked,PAIR_CONTEXT_CHECKS
+        q=pair_context_linked(*pair_link_fixture());self.assertEqual(set(q['checks']),set(PAIR_CONTEXT_CHECKS))
+        self.assertFalse(q['hardware_execution']);self.assertFalse(q['secure_recovery_proved'])
+
+    def test_missing_snapshot_check_original_release_or_end_rejected(self):
+        from audit_service_abi import pair_context_linked
+        asm,nm=pair_link_fixture()
+        for callee in ('security_pair_capture','security_pair_current','ws63_native_security_link_release_begin',
+            'gle_sm_link_release','ws63_native_security_link_release_end','__wrap_gle_sm_link_release','gle_dm_secu_link_find_by_rmt_addr'):
+            with self.subTest(callee=callee),self.assertRaises(ValueError):
+                pair_context_linked(asm.replace('<'+callee+'>','<unrelated>'),nm)
+
+    def test_exact_storage_and_no_new_work(self):
+        from audit_service_abi import pair_context_linked
+        asm,nm=pair_link_fixture()
+        for old,new in (('000003c0 b tickets','00000280 b tickets'),('00000080 b pair_epochs','0000007c b pair_epochs'),
+            ('00000020 b pair_releasing','00000040 b pair_releasing')):
+            with self.assertRaises(ValueError):pair_context_linked(asm,nm.replace(old,new))
+        with self.assertRaises(ValueError):pair_context_linked(asm.replace('<gle_dm_secu_link_find_by_rmt_addr>','<osal_printk>'),nm)
+
+    def test_sized_functions_reject_adjacent_data_and_ambiguous_clone(self):
+        from audit_service_abi import pair_context_linked
+        asm,nm=pair_link_fixture()
+        bad=asm.replace('400300: 000000ef jal ra,400800 <gle_dm_secu_link_find_by_rmt_addr>',
+            '400300: 00000013 nop').replace('400304: 00000013 ret',
+            '400304: 00000013 ret\n 400308: 000000ef jal ra,400800 <gle_dm_secu_link_find_by_rmt_addr>')
+        with self.assertRaises(ValueError):pair_context_linked(bad,nm)
+        with self.assertRaises(ValueError):pair_context_linked(asm,nm+'00410000 00000004 t security_pair_capture.constprop.0\n')
+
+
 if __name__=='__main__':unittest.main()

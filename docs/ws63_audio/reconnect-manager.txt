@@ -1163,3 +1163,13 @@ Deferred fault endpoint reports (2026-11-02, base a44055011)
   readiness need bounded observations before further scheduling changes. Keep
   actual parent/time/publication guards and ordinary SLE behavior; do not trade
   correctness for a single local5s number or merely enlarge queues/caches.
+2026-11-18 queued pairing-start context boundary (source a9f6e791)
+  Reuses the existing SM queue and link-release wrapper: capture native
+  record/parent/handle/release epoch at enqueue; recheck before running.
+  Stale requests use the original NULL-instance argument cleanup. The native
+  release call is bracketed entry-through-return so a request posted during
+  release cannot survive exact-address ABA. No new queue/parent-rebind API.
+  This is one producer boundary only, not full SMP/HCI/cache closure. The
+  secure+recovery prohibition and persistent KDF tombstone remain. No new
+  hardware/reset/RF result or cause attribution to prehost acquisition failure.
+  Full evidence/results: sle-host-crypto-reference.md,2026-11-18 final section.

@@ -12,6 +12,14 @@ static uint8_t instance[8],global[100],records[2][300],parents[2][24];
 static void *parent_ptr[2],*record_handle[2],*global_handle;
 static unsigned live[2],state5;
 void *g_gle_fsminst=instance;
+static unsigned pair_release_calls;
+static unsigned pair_release_active;
+audio_result ws63_native_security_link_release_begin(void *parent,ws63_security_pair_release *out)
+{ assert(!irq && tid==15 && sm_publication && parent && !pair_release_active);++pair_release_calls;
+  pair_release_active=1;*out=(ws63_security_pair_release){.epoch=pair_release_calls*2u-1u,.owner_tid=tid};return AUDIO_OK; }
+audio_result ws63_native_security_link_release_end(const ws63_security_pair_release *lease)
+{ assert(!irq && tid==15 && sm_publication && pair_release_active && lease->owner_tid==tid && lease->epoch==pair_release_calls*2u-1u);
+  pair_release_active=0;return AUDIO_OK; }
 static struct { unsigned used;osTimerFunc_t fn;void *arg; } kernel[16];
 static struct { void *i,*arg;ws63_hci_timer_event run,drop; } queue[64];
 unsigned osal_irq_lock(void) { return locks++; }
@@ -98,6 +106,7 @@ void __real_gle_sm_timer_repeated_attempts(unsigned state)
 }
 void __real_gle_sm_link_release(void *parent)
 {
+    assert(pair_release_active);
     ++release_runs;
     for(unsigned n=0;n<2;n++)if(parent==parents[n]) {
         parent_ptr[n]=NULL;
@@ -118,6 +127,7 @@ static void reset_model(void)
 {
     assert(!locks && allocated==freed);memset(sm_timers,0,sizeof(sm_timers));memset(&sm_stats,0,sizeof(sm_stats));
     memset(kernel,0,sizeof(kernel));memset(queue,0,sizeof(queue));memset(records,0,sizeof(records));memset(parents,0,sizeof(parents));
+    assert(!pair_release_active);pair_release_calls=0;
     sm_serial=sm_publication=irq=allocated=freed=native_runs=global_runs=release_runs=0;
     new_fail=start_fail=delete_fail=immediate=inline_queue=cancel_queue=queue_count=state5=0;tid=15;
     for(unsigned n=0;n<2;n++) { live[n]=1;parent_ptr[n]=parents[n];record_handle[n]=NULL;parents[n][18]=(uint8_t)(n+3); }

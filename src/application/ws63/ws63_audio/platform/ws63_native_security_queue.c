@@ -3,9 +3,11 @@
 #include <stddef.h>
 #include <string.h>
 #define SLOTS 20u
+#define PAIR_HANDLES 32u
 #define TOKEN_MAX (UINT32_MAX >> 5)
 extern void *g_gle_fsminst;
 extern void gle_fsm_free_arg(void *,uint32_t,void *);
+extern void *gle_dm_secu_link_find_by_rmt_addr(const uint8_t *);
 #define EVENT(name) extern void name(void *,uint32_t,void *)
 EVENT(gle_sm_pairing_start_core);
 EVENT(gle_sm_pairing_remove_core);
@@ -30,6 +32,9 @@ typedef struct {
     ws63_security_event run,cleanup;
     uint32_t token;
     void *node;long node_tid;
+    void *pair_record,*pair_parent;
+    uint32_t pair_epoch;
+    uint16_t pair_handle;
     uint8_t used,sending,executing,life;
 } ticket;
 enum { FINISHED=1u,NODE_ISSUED=2u,NODE_FREEING=4u };
@@ -39,6 +44,85 @@ extern void *btos_new(uint32_t);
 extern void *__real__list_s_node_new(uint32_t);
 static int node_valid(const ticket *);
 static ws63_native_security_queue_stats stats,event_stats;
+static uint32_t pair_epochs[PAIR_HANDLES];
+/* Odd epochs cover native release entry through return. A request admitted
+ * inside that interval must not become current even after exact-address ABA. */
+static uint8_t pair_releasing[PAIR_HANDLES];
+static uint16_t pair_handle(const void *parent)
+{ const uint8_t *p=parent;return (uint16_t)(p[18]|((uint16_t)p[19]<<8)); }
+#ifdef WS63_AUDIO_NATIVE_TEST
+extern void *ws63_security_pair_test_parent(const void *);
+#define pair_parent(record) ws63_security_pair_test_parent(record)
+#else
+/* Pinned gle_sm_pairing_start_core uses security-record+88 as the parent;
+ * parent+18 is the native ACB handle, as in gle_sm_link_release. No key read. */
+static void *pair_parent(const void *record)
+{ uint32_t p;memcpy(&p,(const uint8_t *)record+88,4);return (void *)(uintptr_t)p; }
+#endif
+static void pair_fault(void) { if(stats.failures!=UINT32_MAX)++stats.failures; }
+static int pair_bump(uint32_t *value)
+{ if(*value==UINT32_MAX){pair_fault();return 0;}++*value;return 1; }
+/* Called under IRQ exclusion. The native lookup is a nonallocating list walk;
+ * snapshot only after the original enqueue ABI has been validated. */
+static __attribute__((noinline)) int security_pair_capture(ticket *t)
+{
+    if(t->run!=gle_sm_pairing_start_core)return 1;
+    if(!t->argument){pair_fault();return 0;}
+    t->pair_record=gle_dm_secu_link_find_by_rmt_addr((const uint8_t *)t->argument+1);
+    t->pair_parent=t->pair_record?pair_parent(t->pair_record):NULL;
+    t->pair_handle=UINT16_MAX;
+    if(t->pair_parent) {
+        t->pair_handle=pair_handle(t->pair_parent);
+        if(t->pair_handle>=PAIR_HANDLES || pair_epochs[t->pair_handle]==UINT32_MAX){pair_fault();return 0;}
+        t->pair_epoch=pair_epochs[t->pair_handle];
+    }
+    return pair_bump(&stats.pair_captured);
+}
+static __attribute__((noinline)) int security_pair_current(const ticket *t)
+{
+    if(!pair_bump(&stats.pair_checked) || stats.failures)return 0;
+    void *record=gle_dm_secu_link_find_by_rmt_addr((const uint8_t *)t->argument+1);
+    if(record!=t->pair_record)return 0;
+    void *parent=record?pair_parent(record):NULL;
+    if(parent!=t->pair_parent)return 0;
+    if(!parent)return 1; /* preserve the native missing-link failure path */
+    return t->pair_handle<PAIR_HANDLES && !(t->pair_epoch&1u) && !pair_releasing[t->pair_handle] && pair_handle(parent)==t->pair_handle &&
+        pair_epochs[t->pair_handle]!=UINT32_MAX && pair_epochs[t->pair_handle]==t->pair_epoch;
+}
+audio_result ws63_native_security_link_release_begin(void *parent,ws63_security_pair_release *out)
+{
+    unsigned k=osal_irq_lock();audio_result result=AUDIO_OK;
+    if(!parent || !out)result=AUDIO_E_ARGUMENT;
+    else if(osal_in_interrupt() || osal_get_current_tid()<=0 ||
+       (stats.consumer_tid && stats.consumer_tid!=osal_get_current_tid()))result=AUDIO_E_CONTEXT;
+    else {
+        uint16_t handle=pair_handle(parent);
+        if(handle>=PAIR_HANDLES)result=AUDIO_E_ARGUMENT;
+        else if(pair_releasing[handle] || pair_epochs[handle]>UINT32_MAX-2u)result=AUDIO_E_RESOURCE;
+        else if(!pair_bump(&stats.pair_release_entries) || !pair_bump(&stats.pair_release_pending))result=AUDIO_E_RESOURCE;
+        else {
+            pair_releasing[handle]=1;++pair_epochs[handle];
+            *out=(ws63_security_pair_release){.epoch=pair_epochs[handle],.handle=handle,.owner_tid=osal_get_current_tid()};
+        }
+    }
+    if(result!=AUDIO_OK)pair_fault();
+    osal_irq_restore(k);return result;
+}
+audio_result ws63_native_security_link_release_end(const ws63_security_pair_release *lease)
+{
+    unsigned k=osal_irq_lock();audio_result result=AUDIO_OK;
+    if(!lease)result=AUDIO_E_ARGUMENT;
+    else if(osal_in_interrupt() || osal_get_current_tid()<=0 || lease->owner_tid!=osal_get_current_tid() ||
+       (stats.consumer_tid && stats.consumer_tid!=osal_get_current_tid()))result=AUDIO_E_CONTEXT;
+    else if(lease->handle>=PAIR_HANDLES || lease->epoch==UINT32_MAX || !(lease->epoch&1u) || !pair_releasing[lease->handle] ||
+            pair_epochs[lease->handle]!=lease->epoch || !stats.pair_release_pending)result=AUDIO_E_STALE;
+    else {
+        ++pair_epochs[lease->handle];pair_releasing[lease->handle]=0;--stats.pair_release_pending;
+        if(!pair_bump(&stats.pair_release_returns))result=AUDIO_E_RESOURCE;
+    }
+    if(result!=AUDIO_OK)pair_fault();
+    osal_irq_restore(k);return result;
+}
 extern void *hci_fsminst;
 extern void fsm_free(void *,uint32_t,void *);
 extern void hci_tl_gle_recv_event_proc(void *,uint32_t,void *);
@@ -93,6 +177,10 @@ static void security_finish(void *instance,uint32_t event,void *arg,int cancel,u
     }
     if(!cancel && !st->consumer_tid)st->consumer_tid=osal_get_current_tid();
     t->executing=1;
+    int stale_pair=!cancel && kind==1 && t->run==gle_sm_pairing_start_core && !security_pair_current(t);
+    if(stale_pair) {
+        cancel=1;(void)pair_bump(&stats.pair_cancelled);
+    }
     /* Native cancellation passes NULL: queue shutdown event204, dispatcher
      * unavailable event221, or the original event after instance removal. */
     ws63_security_event fn=cancel?t->cleanup:t->run;void *payload=t->argument;
@@ -101,7 +189,7 @@ static void security_finish(void *instance,uint32_t event,void *arg,int cancel,u
      * freeing/transferring payload; this adapter never reads keys or peers.
      * A handler can preempt its producer or synchronously post another command. */
     if(kind==2 && cancel)hci_event_dispose(event,payload);
-    else fn(instance,event,payload);
+    else fn(stale_pair?NULL:instance,event,payload);
     k=osal_irq_lock();t->executing=0;t->life|=FINISHED;
     if(cancel)++st->cancelled;else ++st->executed;
     security_release(t);osal_irq_restore(k);
@@ -137,6 +225,7 @@ int ws63_native_security_queue_post(void *i,ws63_security_event run,ws63_securit
         if(valid)cleanup(NULL,221,arg);
         return 1;
     }
+    if(valid)valid=security_pair_capture(t);
     if(!valid) { t->sending=0;osal_irq_restore(k);return 1; }
     long tid=osal_get_current_tid();
     if(!stats.producer_tid)stats.producer_tid=tid;
@@ -217,7 +306,7 @@ audio_result ws63_native_security_queue_quiescent(void)
     if(osal_in_interrupt() || (stats.consumer_tid && stats.consumer_tid!=osal_get_current_tid()) ||
        (event_stats.consumer_tid && event_stats.consumer_tid!=osal_get_current_tid()))r=AUDIO_E_CONTEXT;
     else if(stats.failures || event_stats.failures || nodes.faults)r=AUDIO_E_RESOURCE;
-    else if(stats.pending || event_stats.pending || nodes.pending)r=AUDIO_E_BUSY;
+    else if(stats.pending || event_stats.pending || nodes.pending || stats.pair_release_pending)r=AUDIO_E_BUSY;
     osal_irq_restore(k);return r;
 }
 void ws63_native_security_queue_get_stats(ws63_native_security_queue_stats *out)

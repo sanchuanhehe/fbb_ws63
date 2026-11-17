@@ -15,6 +15,8 @@ void __real_fsm_event_func_internal(void *i,ws63_security_event r,ws63_security_
 {(void)i;(void)r;(void)c;(void)a;(void)f;assert(0);}
 static int instance;
 void *g_gle_fsminst=&instance;
+void *gle_dm_secu_link_find_by_rmt_addr(const uint8_t *address)
+{ assert(address);return NULL; }
 static struct {void *instance,*arg;ws63_security_event run,cancel;} posted;
 static void *submitted_node;
 static unsigned sm_arguments;

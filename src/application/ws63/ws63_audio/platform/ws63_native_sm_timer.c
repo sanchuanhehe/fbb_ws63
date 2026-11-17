@@ -1,4 +1,5 @@
 #include "ws63_native_sm_timer.h"
+#include "ws63_native_security_queue.h"
 #include "soc_osal.h"
 #include "cmsis_os2.h"
 #include <stddef.h>
@@ -243,6 +244,10 @@ void __wrap_gle_sm_timer_repeated_attempts(unsigned state)
 void __wrap_gle_sm_link_release(void *parent)
 {
     if(!sm_enter())return;
+    /* Invalidate queued pairing-start identity before native state5/6 retains
+     * or clears the record. The original native release still owns cleanup. */
+    ws63_security_pair_release pair_release={0};
+    audio_result pair_result=ws63_native_security_link_release_begin(parent,&pair_release);
     /* Invalidate before native clear/rebind, including states5/6 which retain
      * their security record. Do not require list membership during delete. */
     for(unsigned n=0;n<SM_SLOTS;n++) {
@@ -259,7 +264,9 @@ void __wrap_gle_sm_link_release(void *parent)
             osal_irq_restore(k);
         }
     }
-    __real_gle_sm_link_release(parent);sm_leave();
+    __real_gle_sm_link_release(parent);
+    if(pair_result==AUDIO_OK)(void)ws63_native_security_link_release_end(&pair_release);
+    sm_leave();
 }
 audio_result ws63_native_sm_timer_quiescent(void)
 {

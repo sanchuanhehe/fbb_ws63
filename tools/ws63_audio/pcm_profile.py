@@ -305,6 +305,10 @@ def _campaign_profile_common(expected,peer_reset=False):
     if (len(ecc_boundary)!=2 or any(type(v) is not int or v not in (0,1) for v in ecc_boundary) or
         len(set(ecc_boundary))!=1 or ecc_boundary[0] and task_heap!=[1,1]):
         raise ValueError('ECC loan boundary requires paired task heap custody')
+    pair_context=[b.get('crypto_pair_context_version',0) for b in expected.values()]
+    if (len(pair_context)!=2 or any(type(v) is not int or v not in (0,1) for v in pair_context) or
+        len(set(pair_context))!=1 or pair_context[0] and ecc_boundary!=[1,1]):
+        raise ValueError('pairing context guard requires paired native security custody')
     empty_update=[b.get('iob_update_empty_phase_version',0) for b in expected.values()]
     if (len(empty_update)!=2 or any(type(v) is not int or v not in (0,1) for v in empty_update) or
         len(set(empty_update))!=1 or empty_update[0] and (peer_reset or not all(

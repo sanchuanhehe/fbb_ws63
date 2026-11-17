@@ -10,6 +10,8 @@ static unsigned locks,irq,mode,queued_count,ran,disposed,envelopes,data_freed,fo
 static long tid=10;
 static int sm_instance,hci_instance;
 void *g_gle_fsminst=&sm_instance,*hci_fsminst=&hci_instance;
+void *gle_dm_secu_link_find_by_rmt_addr(const uint8_t *address)
+{ assert(address);return NULL; }
 typedef struct {void *i,*a;ws63_security_event run,drop;void *native_node;} queued;
 static queued queue[64];
 static struct {uint8_t *envelope,*data;} allocations[64];

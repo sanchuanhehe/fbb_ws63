@@ -281,6 +281,7 @@ def main():
                       'crypto_task_heap_custody_version':m.get('crypto_task_heap_custody_version',0),
                       'crypto_ecc_boundary_version':m.get('crypto_ecc_boundary_version',0),
                       'crypto_host_mp_version':m.get('crypto_host_mp_version',0),
+                      'crypto_pair_context_version':m.get('crypto_pair_context_version',0),
                       'parent_auth_native_material':m.get('parent_auth_native_material',False),
                       'pcm_playout_tracking_experiment':m.get('pcm_playout_tracking_experiment',False),
                       'pcm_receive_budget_version':m.get('pcm_receive_budget_version',0),

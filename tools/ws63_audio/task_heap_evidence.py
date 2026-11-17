@@ -7,13 +7,56 @@ from audit_task_heap import CHECKS
 from crypto_epoch_evidence import campaign as epoch_campaign
 from empty_update_evidence import rows
 from secure_pcm_evidence import campaign_boot_epoch,_row
-from audit_service_abi import HOST_MP_CUSTODY_CHECKS
+from audit_service_abi import HOST_MP_CUSTODY_CHECKS,PAIR_CONTEXT_CHECKS
 FIELDS=('version generation ram_calls ram_freed ram_failed ram_blocked ram_irq ram_last '
     'aes_calls aes_freed aes_failed aes_blocked aes_irq aes_last pending faults irq').split()
 SCOPE='boot-task-kernel-return-and-native-loans-not-future-fence'
 MP_SCOPE='boot-Host-MP-kernel-return-not-ROM-or-future-fence'
 MP_FIELDS=('version generation init_calls init_returns free_calls free_returns allocated retired kernel_calls kernel_freed '
     'kernel_failed last_kernel pending checks busy faults serial phase prefix cache_state owner irq').split()
+PAIR_FIELDS='version generation captured checked cancelled release_entries release_returns release_pending irq'.split()
+PAIR_SCOPE='pair-start-native-context-not-all-SMP'
+
+
+def pair_context_declared(expected,manifest):
+    versions=[q.get('crypto_pair_context_version',0) for q in (expected,manifest)]
+    if any(type(v) is not int or v not in (0,1) for v in versions) or versions[0]!=versions[1]:
+        raise ValueError('paired typed pairing context version required')
+    return versions[0]
+
+
+def pair_context_compiled_valid(q):
+    return (type(q.get('version')) is int and q['version']==1 and isinstance(q.get('checks'),dict) and
+        set(q['checks'])==set(PAIR_CONTEXT_CHECKS) and all(v is True for v in q['checks'].values()) and
+        q.get('hardware_execution') is False and q.get('secure_recovery_proved') is False and q.get('full_acceptance') is False)
+
+
+def observe_pair_context(data):
+    found=rows(data,'SECURITY_PAIR_CONTEXT_RETIRED',PAIR_FIELDS+['scope'],('scope',))
+    parents=rows(data,'PARENT_AUTH_RETIRED','generation fault notification_error scope irq'.split(),('scope',))
+    commands=rows(data,'SECURITY_COMMAND_QUEUE_RETIRED','generation submitted executed cancelled rejected pending high failures stale producer consumer scope irq'.split(),('scope',))
+    q=found[0] if len(found)==1 else None;p=parents[0] if len(parents)==1 else None
+    command=commands[0] if len(commands)==1 else None
+    checks=dict(typed_complete=False,same_report_generation=False,retirement_order=False,queue_checks_bounded=False,
+        release_interval_closed=False,known_errors_absent=False)
+    if q and p and command:
+        checks['typed_complete']=(q['version']==1 and q['scope']==PAIR_SCOPE and all(type(q[k]) is int and 0<=q[k]<2**32 for k in PAIR_FIELDS) and
+            all(type(command[k]) is int and 0<=command[k]<2**32 for k in 'generation submitted executed cancelled rejected pending high failures stale irq'.split()) and
+            all(type(command[k]) is int and -1<=command[k]<128 for k in ('producer','consumer')))
+        checks['same_report_generation']=0<q['generation']==p['generation']==command['generation']<2**32
+        checks['retirement_order']=b'[AUDIOCTRL] SECURITY_COMMAND_QUEUE_RETIRED ' in data and data.find(b'[AUDIOCTRL] SECURITY_COMMAND_QUEUE_RETIRED ')<data.find(b'[AUDIOCTRL] SECURITY_PAIR_CONTEXT_RETIRED ')<data.find(b'[AUDIOCTRL] PARENT_AUTH_RETIRED ')
+        checks['queue_checks_bounded']=(q['cancelled']<=q['checked']<=q['captured']<=command['submitted'] and
+            q['cancelled']<=command['cancelled'] and command['submitted']==command['executed']+command['cancelled'] and
+            command['pending']==command['failures']==command['stale']==command['irq']==command['rejected']==0 and
+            command['high']<=20 and (not command['submitted'] or command['high']>0) and
+            command['scope']=='selected-external-SM-not-timers')
+        checks['release_interval_closed']=q['release_entries']==q['release_returns'] and q['release_pending']==0
+        checks['known_errors_absent']=q['irq']==p['irq']==p['fault']==p['notification_error']==0
+    closed=all(checks.values());active=bool(q and q['checked'] and q['release_entries'])
+    return dict(record=q,checks=checks,retirement_snapshot_pass=closed,observation_pass=closed and active,
+        status='OBSERVED' if closed and active else 'NOT_EXERCISED' if closed else 'FAIL_OR_MISSING',
+        stale_context_drop_observed=closed and bool(q['cancelled']),per_request_parent_generation_proved=False,
+        all_SMP_sources_fenced=False,secure_recovery_proved=False,full_acceptance=False)
 
 
 def host_mp_compiled_valid(q):
@@ -93,6 +136,21 @@ def campaign(path):
         q=observe(data);q['selection']=selection;q['checks']['reset_window_clean']=not selection['has_failure_or_exception']
         q['observation_pass'] &= q['checks']['reset_window_clean'];q['retirement_snapshot_pass'] &= q['checks']['reset_window_clean']
         if not q['checks']['reset_window_clean']:q['status']='FAIL_OR_MISSING'
+        if pair_context_declared(e,m):
+            if not pair_context_compiled_valid(json.loads((build/'security-pair-context-link-audit.json').read_text())):
+                raise ValueError('compiled pairing context guard proof missing or changed')
+            pair=observe_pair_context(data);q['pair_context']=pair
+            pair['checks']['reset_window_clean']=q['checks']['reset_window_clean']
+            pair['retirement_snapshot_pass'] &= q['checks']['reset_window_clean']
+            pair['observation_pass'] &= q['checks']['reset_window_clean']
+            if not q['checks']['reset_window_clean']:pair['status']='FAIL_OR_MISSING'
+            # Passive pairing need not issue a local pairing-start command.
+            # Keep NOT_EXERCISED explicit; only the closed snapshot gates this
+            # separate kernel receipt, never promote it to guard execution.
+            q['observation_pass'] &= pair['retirement_snapshot_pass'];q['retirement_snapshot_pass'] &= pair['retirement_snapshot_pass']
+            if not pair['retirement_snapshot_pass']:q['status']='FAIL_OR_MISSING'
+        elif b'[AUDIOCTRL] SECURITY_PAIR_CONTEXT_RETIRED ' in data:
+            raise ValueError('pairing context row without paired version declaration')
         if host_mp_declared(e,m):
             if not host_mp_compiled_valid(json.loads((build/'host-mp-link-audit.json').read_text())):
                 raise ValueError('complete compiled Host MP custody witnesses required')

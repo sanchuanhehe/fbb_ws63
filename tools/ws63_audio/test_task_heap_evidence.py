@@ -116,4 +116,65 @@ class HostMpReceipts(unittest.TestCase):
             self.assertFalse(host_mp_compiled_valid(bad))
 
 
+def pair_capture(**changes):
+    from task_heap_evidence import PAIR_SCOPE
+    q=dict(version=1,generation=9,captured=1,checked=1,cancelled=0,release_entries=1,release_returns=1,release_pending=0,scope=PAIR_SCOPE,irq=0)
+    q.update(changes)
+    command=(f'[AUDIOCTRL] SECURITY_COMMAND_QUEUE_RETIRED generation=9 submitted={q["captured"]} executed={q["captured"]-q["cancelled"]} cancelled={q["cancelled"]} rejected=0 pending=0 high=1 failures=0 stale=0 producer=15 consumer=15 scope=selected-external-SM-not-timers irq=0\n').encode()
+    return command+('[AUDIOCTRL] SECURITY_PAIR_CONTEXT_RETIRED '+' '.join(f'{k}={v}' for k,v in q.items())+'\n').encode()+b'[AUDIOCTRL] PARENT_AUTH_RETIRED generation=9 fault=0 notification_error=0 scope=adapter-not-full-SM irq=0\n'
+
+
+class PairContextReceipts(unittest.TestCase):
+    def test_capture_revision_requires_matching_security_dependencies(self):
+        from test_body_transport_evidence import build
+        from body_transport_evidence import capture_profile
+        names=('security_hci_event_version','security_hci_node_version','crypto_worker_custody_version',
+            'crypto_task_custody_version','crypto_aes_task_custody_version','crypto_message_custody_version',
+            'crypto_parent_epoch_version','crypto_task_heap_custody_version','crypto_ecc_boundary_version','crypto_pair_context_version')
+        a=dict(build(1),**dict.fromkeys(names,1),security_hci_owner_version=2,crypto_aes_quiet_version=2)
+        b=dict(a,node=2);self.assertEqual(capture_profile({'a':a,'b':b}),(10000,320,False))
+        for value in (True,'1',2,0,None):
+            with self.assertRaises(ValueError):capture_profile({'a':a,'b':dict(b,crypto_pair_context_version=value)})
+        with self.assertRaises(ValueError):capture_profile({'a':dict(a,crypto_ecc_boundary_version=0),'b':dict(b,crypto_ecc_boundary_version=0)})
+
+    def test_normal_and_stale_disposal_are_separate_from_recovery(self):
+        from task_heap_evidence import observe_pair_context
+        q=observe_pair_context(pair_capture());self.assertTrue(q['observation_pass']);self.assertFalse(q['stale_context_drop_observed'])
+        q=observe_pair_context(pair_capture(cancelled=1));self.assertTrue(q['stale_context_drop_observed']);self.assertFalse(q['secure_recovery_proved'])
+
+    def test_zero_check_or_unobserved_release_not_execution(self):
+        from task_heap_evidence import observe_pair_context
+        for changes in (dict(captured=0,checked=0),dict(release_entries=0,release_returns=0)):
+            q=observe_pair_context(pair_capture(**changes));self.assertTrue(q['retirement_snapshot_pass']);self.assertFalse(q['observation_pass']);self.assertEqual(q['status'],'NOT_EXERCISED')
+
+    def test_pending_mismatch_bounds_and_parent_fail_closed(self):
+        from task_heap_evidence import observe_pair_context
+        for key,value in [('version',2),('generation',8),('captured',0),('checked',2),('cancelled',2),
+            ('release_pending',1),('release_returns',0),('checked',2**32),('irq',1),('scope','full-producer-fence')]:
+            with self.subTest(key=key):self.assertFalse(observe_pair_context(pair_capture(**{key:value}))['retirement_snapshot_pass'])
+        for old,new in ((b'pending=0',b'pending=1'),(b'failures=0',b'failures=1'),(b'stale=0',b'stale=1'),
+            (b'executed=1',b'executed=-1'),(b'high=1',b'high=21')):
+            self.assertFalse(observe_pair_context(pair_capture().replace(old,new,1))['retirement_snapshot_pass'])
+
+    def test_missing_duplicate_order_and_ambiguous_rows(self):
+        from task_heap_evidence import observe_pair_context
+        a,b,c=pair_capture().splitlines(keepends=True)
+        for raw in (b'',a+c,a+b,b+c,b+a+c,a+c+b,a+b+b+c):self.assertFalse(observe_pair_context(raw)['retirement_snapshot_pass'])
+        for raw in (pair_capture().replace(b'captured=1',b'captured=1 captured=1'),pair_capture().replace(b'checked=1',b'checked=bad')):
+            with self.assertRaises(ValueError):observe_pair_context(raw)
+
+    def test_typed_declaration_and_compiled_checks(self):
+        from task_heap_evidence import pair_context_declared,pair_context_compiled_valid
+        from audit_service_abi import pair_context_linked,PAIR_CONTEXT_CHECKS
+        from test_audit_service_abi import pair_link_fixture
+        self.assertEqual(pair_context_declared({},{}),0)
+        self.assertEqual(pair_context_declared({'crypto_pair_context_version':1},{'crypto_pair_context_version':1}),1)
+        for value in (True,'1',2,None):
+            with self.assertRaises(ValueError):pair_context_declared({'crypto_pair_context_version':value},{'crypto_pair_context_version':value})
+        with self.assertRaises(ValueError):pair_context_declared({'crypto_pair_context_version':1},{})
+        q=pair_context_linked(*pair_link_fixture());self.assertTrue(pair_context_compiled_valid(q))
+        for bad in ({},dict(q,version=True),dict(q,checks={}),dict(q,checks=dict.fromkeys(PAIR_CONTEXT_CHECKS,1)),dict(q,hardware_execution=True)):
+            self.assertFalse(pair_context_compiled_valid(bad))
+
+
 if __name__=='__main__':unittest.main()

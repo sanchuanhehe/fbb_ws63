@@ -250,3 +250,90 @@ release-binding关联实现04c12f470与本地结果提交，完整源码/固件�
 新候选G-key故障路径虽已构建，本轮未烧录；下一接续错误密钥退出及旧SMP/未来调用者/
 代次安全边界。停止重启、逐帧补零、正常更新/AUTO、高stereo低时延及剩余协议工作
 继续保留，安全复用guard不解除。本里程碑只补实际Host MP回收证据，不关闭goal。
+
+
+## 排队配对请求的原生上下文身份（2026-11-18，接续 a9f6e791）
+
+本次先复核工作树和进程：只有原有.gitignore/20个iso_probe未提交文件，没有活动的
+本会话构建或硬件实验。上轮legacy首连接失败仍保留，未复位/烧录；E310保持23121309。
+该失败发生于鉴权前，不能将以下排队SM缺口归为其根因。BODY仍是显式软件适配体经
+opaque native入口，当前local立即交付；r1路径/实际头生成者/高格式/AUTO仍未闭合。
+
+发现的具体缺口：原SM队列票据只固定回调、参数所有权和FSM实例。原厂
+`gle_sm_pairing_start_core`在执行时才以请求中的地址查安全记录，接着使用record+88
+父连接。因此入队后若记录/父上下文变化，旧请求可在同一FSM中作用于后来的上下文。
+现有generation-safe timer与父KDF epoch不能自动证明该命令也已隔离。
+
+本机证据来自同一固定GLE Host/四库SHA（见本文件开头），复用`audit_service_abi.py
+--security`，新增查询器和disconnect caller的提取，完整111函数/对象/重定位在
+`artifacts/ws63-audio/abi-security-pair-context-20261118-r2/`：
+
+| 原函数/偏移 | 已核实内容 | 适用边界 |
+|---|---|---|
+| gle_sm_pairing_start_core +2/+8/+58 | 参数+1传入地址查询；安全记录+88为父连接指针 | 是本机私有ABI，不是标准报文布局 |
+| gle_dm_secu_link_find_by_rmt_addr +14/+18/+1c/+26 | 比较6B地址与record+81，沿链表下一项；仅调用memcmp | 无分配/协议回调；不宣称内存破坏时仍有时延界 |
+| gle_sm_link_release +2/+1a/+2c | parent+18取handle；按handle查record并清record+88，状态5/6保留记录 | 仅函数返回不等于全Controller/异步SMP静止 |
+| gle_disconnect_create_cfm | 所选ELF调用现有__wrap_gle_sm_link_release | 不是所有ROM/间接/未来producer封闭证明 |
+
+唯一生产修复仍在原`ws63_native_security_queue`的20个票据，不建新队列：
+
+- 有效入队的pairing-start只保存record/parent/handle和本机release epoch，不保存密钥。
+  消费前重新查找并比较；记录/父/handle变化或epoch失效时，走原生NULL-instance
+  `gle_fsm_free_arg`取消，仅释放该请求自己的参数，不执行配对或伪造鉴权成功。
+- 复用原SM release wrapper，在原生release入口与返回两侧持有有界lease；odd epoch
+  表示函数仍在执行，even表示该调用已返回。入队发生于release中间也不能在地址完全
+  复用后被当作新请求。结束使用handle/epoch/owner token，不再解引用原parent。
+- 32个handle的epoch不清零；耗尽、嵌套release、错误上下文或不匹配token产生sticky
+  fault，不能绕过真实原生清理或强清资源。release在途使原quiescent门禁BUSY。
+  票据仍等producer/consumer/native-node各自返回后才能复用，credit/TX/RX不变。
+- 原来缺少安全记录且执行时仍缺少时，保留原生错误路径；若期间新建了记录则取消。
+  被安全取消的请求可能由上层原有超时退出，未伪造一个成功或原厂鉴权回调。
+
+新epoch仅是“已观察原生SM release调用区间”的身份；不是公开audio generation，也
+不是实际radio释放确认。未覆盖其他SM命令、SMP数据入站、所有HCI事件或Host缓存未来
+调用者。原一次鉴权、persistent KDF tombstone、secure+recovery禁止全部保留。
+
+资源退休后的原任务出口新增`SECURITY_PAIR_CONTEXT_RETIRED version=1`，只输出全boot
+计数；generation只关联报告，不给每个配对请求伪造父代次。build/capture声明
+`crypto_pair_context_version=1`，编译链接审计及task_heap reader严格匹配。零请求或
+未观察release为NOT_EXERCISED；被动端不必本地主动配对，零记录的闭合快照不冒充该
+分支执行，也不妨碍另外的真实kernel-free回执。旧version0历史结果不追加新要求。
+
+软件证据：旧C已在“入队后parent替换”模型复现错误执行，原FAIL保留；新实际C模型
+覆盖稳定/记录替换/parent替换、精确地址ABA、release区间入队及inline消费、无记录、
+handle变化、其他handle release、counter耗尽、错token/ISR/错任务，以及原队列/SM
+timer/HCI所有权回归。模型中的记录/原生FSM/原生release/时钟是夹具，没有新RF、
+算法、真实secure恢复或首连接根因验收。最终源码/固件/模型/内存/复现argv和初次宏/
+取消上下文错误均在`security-pair-context-software-20261118-r1/review-r2.json`分账。
+
+下一继续其余旧SMP/HCI/Host cache来源围栏和正常错误密钥/异常退出，具备真实旧资源
+静止证据后才开放新父代次；同步推进BODY正式周期交付与既定M0～M5，不因本项局部
+修复声称安全自动恢复完成，也不把RF接线限制变成其他软件工作的长期阻塞。
+
+最终软件验证：ASan+UBSan640池1146/1146、1440池1147/1147，工具1323项通过。
+两BODY节点的9项compiled guard审计通过；普通SLE节点版本0、未链接新增guard入口。
+三SDK构建通过，组件432输入逐hash一致。现有111函数本机ABI提取与新ELF的record+88
+四字节copy、parent+18/+19读取分账；Host64位模型的指针访问器不冒充原RV32指令执行。
+原2026-11-16 Host-MP硬件证据用新版reader另存回放仍通过，未重写原报告或当作新HIL。
+本次没有新算法/QEMU/硬件结果。元数据552B及栈/ROM边界详host-stack-budget.txt。
+
+提交前追加counter边界复核：首个候选只在release epoch耗尽时记录故障，未阻止地址仍
+相同的旧排队请求继续进入handler。原反例在consume夹具中以RESOURCE而非预期BUSY
+暴露，保留于`security-pair-context-counter-boundary-20261118-r1/red-test.log`，不改判。
+最终在current检查中同时拒绝既有queue fault，取消参数仍依原ABI、保持sticky故障；
+加强overflow用例为“先入队，再耗尽release epoch”，不是只测API拒绝。
+最终采用r2模型及三份r2 SDK，1146/1147再次通过、432输入一致，工具1323/111函数ABI
+复用不变的工具/原库结果。首个r1候选保留但不作为最终候选，不允许据其较弱用例验收。
+
+首版草稿索引包含focused-build对象树；此次定向重编覆盖其中4个可变构建文件，
+原index/verify按当时结果保留，superseded.json明确列出失效项。旧source、模型、SDK、
+原始失败日志没有覆盖。最终r2索引排除可变对象树，仅绑定保留的快照/日志/ELF和独立
+结果；不把首版草稿当作仍完整匹配的证据。没有通过重新计算旧索引来掩盖变化。
+
+最终证据`security-pair-context-validation-20261118-r2/index.json`8078项SHA复核，索引
+SHA256 `0a61ed269c7fb5ba2a12020dc2f110e7852c4a7a17ea62dade3ba40b48dc9c77`；
+同目录release-binding.json在提交后绑定432个组件blob和正式工具输入。两BODY signed
+SHA256为`8c706267880cad303f333e646384f4162ade56c6b829355b8fd0fc09d141b5d4`、
+`94b7c3f4fcd110a86ac3998e50a88b27334eea104be785eee0559b527f763af7`。
+复现用counter-boundary目录builds.json及host各result.results，目录名须用新名字；
+只构建/软件执行，不刷设备。通过项限于上述软件/静态范围，goal保持ACTIVE。

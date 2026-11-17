@@ -98,7 +98,8 @@ SECURITY_FUNCTIONS = (
     'gle_sm_link_is_authenticated','gle_sm_link_is_encrypted','gle_sm_link_init','gle_sm_link_release',
     'btsrv_sle_authentication_complete_cbk','btsrv_sle_encrypt_complete_cbk',
     'btsrv_handle_sle_connection_msg','gle_aa_enable_encryption',
-    'gle_aa_encrypt_change_cbk','gle_dm_secu_link_find_by_handle','gle_fsm_free_arg',
+    'gle_aa_encrypt_change_cbk','gle_dm_secu_link_find_by_handle','gle_dm_secu_link_find_by_rmt_addr','gle_fsm_free_arg',
+    'gle_disconnect_create_cfm',
     'gle_sm_timer_link_restart','gle_sm_timer_repeated_attempts','gle_sm_timer_rtx',
     'gle_dm_secu_link_remove_node','gle_dm_secu_link_add_tail','gle_dm_secu_link_remove_all',
     'gle_sm_done','gle_sm_cleanup',
@@ -243,6 +244,36 @@ def host_mp_linked(assembly,symbols):
             ('LOS_MemAlloc','dts_malloc','fsm_msg_alloc','osal_kthread_create','osal_printk','audio_pcm_submit')))
     if set(checks)!=set(HOST_MP_CUSTODY_CHECKS) or not all(checks.values()):raise ValueError('compiled Host MP custody changed: '+repr(checks))
     return dict(version=1,checks=checks,scope='selected ELF init/free loans and exact kernel route; not all ROM/indirect/future callers, algorithm or generation fence',
+        hardware_execution=False,secure_recovery_proved=False,full_acceptance=False)
+
+
+PAIR_CONTEXT_CHECKS=('post_captures','consumer_checks','release_entry','native_release_preserved',
+    'release_return','disconnect_wrap','native_lookup','fixed_metadata','no_new_runtime_work')
+
+
+def pair_context_linked(assembly,symbols):
+    """Sized selected native/adapter call sites, not whole producer closure."""
+    f=Functions(assembly,symbols);code=f.code
+    capture=code('security_pair_capture',part=True);current=code('security_pair_current',part=True)
+    release=code('__wrap_gle_sm_link_release')
+    begin=code('ws63_native_security_link_release_begin');end=code('ws63_native_security_link_release_end')
+    def sized(name,size):
+        return len(re.findall(r'^[0-9a-f]+ '+f'{size:08x}'+r' [bBdD] '+re.escape(name)+r'$',symbols,re.M))==1
+    def call(body,name):
+        return any(op in ('jal','jal16','call','tail','j','j16') and
+            re.search(r'<'+re.escape(name)+r'(?:\.(?:constprop|isra|part)\.\d+)*>$',arg) for _,op,arg in body)
+    checks=dict(post_captures=call(code('ws63_native_security_queue_post'),'security_pair_capture'),
+        consumer_checks=call(code('security_finish',part=True),'security_pair_current'),
+        release_entry=edge(release,'ws63_native_security_link_release_begin'),
+        native_release_preserved=edge(release,'gle_sm_link_release'),
+        release_return=edge(release,'ws63_native_security_link_release_end'),
+        disconnect_wrap=edge(code('gle_disconnect_create_cfm'),'__wrap_gle_sm_link_release'),
+        native_lookup=all(edge(b,'gle_dm_secu_link_find_by_rmt_addr') for b in (capture,current)),
+        fixed_metadata=sized('tickets',960) and sized('pair_epochs',128) and sized('pair_releasing',32),
+        no_new_runtime_work=not any(edge(b,n) for b in (capture,current,begin,end) for n in
+            ('btos_new','LOS_MemAlloc','dts_malloc','osal_printk','osal_kthread_create','audio_submit')))
+    if set(checks)!=set(PAIR_CONTEXT_CHECKS) or not all(checks.values()):raise ValueError('compiled pairing context boundary changed: '+repr(checks))
+    return dict(version=1,checks=checks,scope='pair-start native context and observed release-call interval only; no full SMP/HCI/future-source closure',
         hardware_execution=False,secure_recovery_proved=False,full_acceptance=False)
 
 

@@ -2478,3 +2478,15 @@ osal_printk64、ConsoleVprintf16、OsVprintf304B另列，ROM vsnprintf_s、UART/
 局部buffer；这不意味着其他printf无分配，也不是UART时延或原子性证明。Host8192B、
 7KiB工程门槛/溢出检测不变，无本候选新硬件水位。最终模型1132/1133、工具1313、
 三SDK结果见cold-record-software-20261118-r1/review.json和stack-cold-record各audit.json。
+
+
+2026-11-18 pairing-start上下文候选（入口a9f6e791）：同20个SM/HCI票据每项32→48B，
+共+320B；32 handle epochs128B/释放区间位32B；SM/HCI两个统计对象+48B、冷union+24B，
+共+552B静态元数据，没有新payload池或任务。两BODY精确ELF的组件SRAM输入115554/
+可写115526B；最终r2 nonSRAM240016/240146B，含TCM等，不能混作纯flash或完整RAM占用。
+capture/current/begin/end入口各32B，security_finish48B，原release wrapper64B，
+parent_auth_retired112B；选定OPEN入口和2912B保持。记录读字段/lookup/memcpy还跨原生
+及ROM调用，不机械累加顺序函数，也未证明IRQ/取消/异常/加密完整峰值。新统计只在
+原退休任务出口打印，普通console仍同步、可能用自己的formatter堆；不声称所有打印
+无分配。共享Host8KiB/7KiB工程门槛和检测不变，无此候选新硬件水位。
+详stack-security-pair-context-node1/node2-20261118-r2、sle-host-crypto-reference.md。

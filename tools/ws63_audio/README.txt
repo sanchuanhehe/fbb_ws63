@@ -7090,3 +7090,29 @@ and drains delivered tails before STOP completion. Native device/control/clock
 boundaries are fixtures. This does not enable timed r1 delivery or prove RF,
 secure software recovery, physical quiescence or hardware retained restart.
 Run it through test_host.py above; no device is touched.
+
+
+Queued pairing-start native identity (2026-11-18):
+The existing20 SM/HCI tickets now snapshot pairing-start's native record,
+parent, handle and an observed native-release epoch. The existing SM release
+wrapper brackets the ORIGINAL call through return; requests captured before or
+during release cannot run against a replacement context, including exact-address
+reuse. Stale requests take the original NULL-instance argument cleanup. No key
+bytes, PCM, queue capacity, credit, timing or radio configuration are changed.
+This is NOT full SMP/HCI/cache fencing and does not enable secure recovery.
+
+AUTH builds declare crypto_pair_context_version=1 and retain a bounded
+security-pair-context-link-audit.json. The existing audit_service_abi.py
+--security extracts the pinned original caller/lookup/release functions too.
+These build/static tools write new artifacts; they never flash/reset hardware.
+The task_heap_evidence.py CAPTURE reader requires paired typed versions, exact
+compiled witnesses and the retired SECURITY_PAIR_CONTEXT_RETIRED row; rejects
+missing/duplicate/malformed/unbalanced data. Zero local requests remain
+NOT_EXERCISED (passive pairing need not issue a local request). Closed metadata
+alone does not claim an actual stale-request rejection or native producer closure.
+
+Host CTests native_security_pair_context_* reuse the real queue implementation
+with modeled native records/FSM/free, plus the existing SM timer wrapper tests.
+Run test_host.py NEW --sanitize [--pool-1440] and the normal Python unittest
+suite. Native ABI/static, host models, SDK and hardware outcomes remain separate.
+Current details and precise evidence: docs/ws63_audio/sle-host-crypto-reference.md.
