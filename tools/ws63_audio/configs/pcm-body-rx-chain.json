@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "base_configuration": "pcm-body-block-start.json",
+  "base_sha256": "d4f734c9978ba3100ca1cc803704e4321eaea3163fc420b2f9c11f30bb8514de",
+  "inherit": "arguments",
+  "extra_arguments": [
+    "--pcm-rx-admission-trace"
+  ],
+  "source_commit": "d9ff9b8e3d90abef309ac6dcd5333741d4343d47",
+  "expected_overrides": {
+    "pcm_tx_block_start_version": 0,
+    "pcm_rx_admission_trace_version": 1
+  },
+  "images": [
+    {
+      "node": 1,
+      "build": "artifacts/ws63-audio/build-body-rx-chain-node1-20261119-r2",
+      "files": {
+        "manifest.json": "dc2eb03efdd1c41604f04e4922e22a2e80a3e193583d622eda818a87dffedf46",
+        "ws63-audio.elf": "cce14afb48fcdb7a99937d0a20cbbe0e4b72d4f9f4ff55932823149e972d5857",
+        "ws63-audio-sign.bin": "3a151d81a5d019eb1e40467e18affed554eb1ea61b2ab07b1c06047978f72667"
+      }
+    },
+    {
+      "node": 2,
+      "build": "artifacts/ws63-audio/build-body-rx-chain-node2-20261119-r2",
+      "files": {
+        "manifest.json": "448d6cfdfe013752a2752455e39dc61a9f4a837fb314c9a0bce8f5aaea512074",
+        "ws63-audio.elf": "a9c2ec3c047296b659e961526971742837fc09164af91c3959e497e1f0f6942b",
+        "ws63-audio-sign.bin": "0616bf4fe63a0c23cd966872d2bc3c83eaaa2c21039c7976bf9893e4d95516fe"
+      }
+    }
+  ],
+  "rounds": [
+    {
+      "index": 1,
+      "G": "23121301"
+    },
+    {
+      "index": 2,
+      "G": "23121305"
+    }
+  ],
+  "source_trigger_ms": 1000,
+  "observation_seconds": 30,
+  "scope": "First4 failed native publication/dequeue/identity/projection/admission intervals; does not alter PCM/r1/cache/credit/radio",
+  "device_effects": "config/build no device action; explicit flasher application writes/nRESET; campaign resets both boards; parked snapshot halt/read/resume",
+  "full_acceptance": false
+}

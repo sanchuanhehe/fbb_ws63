@@ -539,3 +539,67 @@ RX/消费/STOP/RELEASE/credit保留原FAIL；只用新链区分发布晚、队�
 投影/决定，不声称这一步已改善交付。新探针有每包2次IRQ内和1次任务时钟读取
 开销，有限对照不能自动上升为运行时上界。SDK再START、安全恢复/普通SLE、RF唯一
 封装/第三方、AUTO/高格式低时延/长测/M0～M5继续未完成。
+
+## d9ff9b8e 两角色逐帧 RX 链实板（2026-11-19）
+
+固定G301/T305、G305/T301均执行，4次应用烧录metadata/image SHA匹配，均正常
+STOP/RELEASE/资源静止后继续；F=B+4/BODY323/PCM320/10ms/加密/60ms/r1/本地2ms/
+credit2/PHY不变。G正式=消费8/9，T98/99，总214、bad/重复/ISR应用回调0；16份
+有界callback CRC独立重算匹配，4个方向首BODY及TXPD长度327一致。两原PCM FAIL
+保留，不能将新追踪结构有效当交付改善。live map/first8/实际transition检查通过。
+
+G侧175次准入晚，仅采到8条失败前缀（4/端）；其余167条无逐次新链证据。T侧
+准入晚0，完整帧迟派发2，G301另迟派发1。151次补零不等于175+3或RF缺失计数，
+未做本轮全部补零逐帧结案。记录容量仍4，overflow/omitted分开报告；不扩大池或
+把缺证据自动判通过。此前不填320出队时间的bug已在本源码实际分支中修正。
+
+|G板/组|发布完成早于条件target µs|FIFO wait最小..最大 µs|取出到身份前 µs|身份/投影墙钟 µs|BODY到准入决定 µs|准入晚 µs|
+|---|---:|---:|---:|---:|---:|---:|
+|301/13|885|834..838|37|199|98|283|
+|301/14|969|922..924|49|169|85|256|
+|301/15|1008|855..859|40|172|90|149|
+|301/16|1049|996..1000|42|188|91|268|
+|305/13|955|1157..1160|49|183|91|525|
+|305/14|1111|1186..1189|42|189|81|387|
+|305/15|1082|792..795|40|172|89|11|
+|305/16|1071|1032..1035|37|179|71|248|
+
+这些8帧都已在条件target前发布，不是这8帧无线未收到或重组缺段。取出到准入
+总计287..334us，足以消耗其中一些剩余预算；全部准入仍早于target+2ms，但现有
+push门槛在target，没有擅自改成+2ms。target来自offset-only条件投影，非已校准
+物理r1/标准统一容差。身份/投影区间含identify、诊断事件映射与task_clock，不能
+将整段称纯投影/锁存CPU；发布前还存在ISR复制/layout捕获，本表不测RF时刻。
+
+按同一个R1_SOURCE_POST/Host snapshot加入：4例发生于当前源flush尚未返回时，
+4例在随后Host回调取出。后4例中3例在前一源Host仍运行时发布，另1例在前Host
+结束380us后发布。已明确不能统一归因为“唤醒/relay慢”，也不能将当前flush期间
+所有墙钟归给native TX CPU或把其它方向源票据当同一RX。该分账支持下一步检查
+安全事务边界处的Host服务机会、回调尾部与实际解析成本，非完整根因结案。
+
+只读当前候选ELF还证实push_identified/push_framed/push_timed共4处64bit除/余
+wrapper调用；当前单片fragments1也走通用算术。没有实测各call CPU耗时，不能用
+这条静态发现解释FIFO~1ms或提前宣称优化有效；后续保留全部参数/错误/别名/回绕/
+多片约束，仅在安全单片等价分支优化，并沿同一追踪/两角色硬件核查，不重复无收益
+优先级/时钟旧实验或以r1/缓存变化掩盖失败。
+
+4终态owned13字段0、公开池0、credit2/FREE2/CPU恢复；402 TX均安全退休/Host取回，
+仍全UNCONFIRMED。10个eligible STOP尾帧全实际消费、取消0；未SDK再次START/恢复。
+源真实首末跨度G301989674/T3051009223/G305989459/T301998970us，30s为观察。
+Host有限checkpoint3620..3896/8192B、overflow0，非完整ROM/异常/安全路径上界。
+RF唯一封装/第三方/校准端到端、正常参数更新AUTO、高格式低时延、安全恢复/SLE/
+长测及M0～M5继续未完成，不改E310309接线，不混入ES8311/LA结果。
+
+复现：tools/ws63_audio/configs/pcm-body-rx-chain.json继承SHA固定的原配置公共
+arguments，只加既有rx-admission-trace（不加block-start），保存真实源码/两固件
+哈希及两轮顺序；build不操作设备，serial_flash/campaign/snapshot原设备效果不变。
+
+```sh
+# 仅读原始2轮输入并重新计算CRC/同帧区间/资源/全部原FAIL；不操作设备
+python3 artifacts/ws63-audio/body-rx-chain-hardware-20261119-r1/seal.py
+```
+
+原始control/flash/snapshot-body-rx-chain-*-20261119-r1、readiness-body-rx-chain-
+20261119-r1；独立review/summary/热路径指令证据/input-sha256均位于body-rx-chain-
+hardware-20261119-r1。软件d9ff9b8e，2signed SHA沿前节。原构建r1 header gate
+FAIL和profile测试夹具FAIL保留；两SDK223生产C/H与提交核对。不将新观测当修复
+性能，下一步按这些分段证据做必要实现并优先返回实板，goal ACTIVE。

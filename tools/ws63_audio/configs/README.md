@@ -168,3 +168,13 @@ PCM320/10ms, cache60ms/r1/local2ms/credit2/PHY remain fixed. Allocator headroom2
 allocator P0=B+2, final F=B, PCM D=B+3, not an invented linked identity header.
 All original PCM failures, finite source durations and missing RF/third-party/
 SDK restart/recovery evidence are retained; no full M0-M5 or AUTO conclusion.
+
+`pcm-body-rx-chain.json` reuses the SHA-pinned `arguments` of the block-start
+config, without its block-start variant, then appends only the existing
+--pcm-rx-admission-trace flag. It records the two real F=B+4 builds/source and
+role order. Read base configuration as a sibling file, verify its SHA, and
+concatenate base['arguments']+config['extra_arguments'] in the same build_audio
+example. This JSON is an explicit recipe, not a new generic config executor.
+Four recorded failure slots and all original media gates remain unchanged;
+uncaptured failures stay UNKNOWN. Config/build do not touch devices; flashing,
+campaign reset and parked snapshot effects follow existing documented tools.

@@ -1,3 +1,13 @@
+2026-11-19 d9ff9b8e逐帧RX链两角色实板（goal ACTIVE）
+G301/T305及G305/T301正常停止释放；正式=消费214、内容/重复0，2原总FAIL保留。
+175准入晚只捕获8条：均在条件target前发布，FIFO wait792..1189us、取后287..334us
+后才准入，另167条未逐次覆盖。4当前flush/4后续Host，不能统一归因relay或空口。
+402 TX安全退休仍UNCONFIRMED，10尾帧全消费/取消0，4终态资源0/credit2/CPU恢复。
+真实源跨度0.989459..1.009223s，30s仅观察；不通过r1/缓存/门槛变化使其通过。
+下一依据同帧证据核查Host安全服务边界及实际解析成本；RF/SDK重启安全恢复/AUTO/
+高格式低时延/SLE/长测/M0～M5未完。详post-phase-budget.md与body-rx-chain-hardware-
+20261119-r1/seal.py；正式配置pcm-body-rx-chain.json，原始FAIL及旧证据保持。
+
 2026-11-19 BODY逐帧准入追踪软件接续（goal ACTIVE，非交付改善）
 回到F=B+4原布局，只复用现有R1_RX_CHAIN；修复320B分支缺dequeued_us及tcxo声明
 条件。两池各3相关模型、1411工具、2SDK通过；SRAM输入127109B/OPEN选定2896B，
