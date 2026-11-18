@@ -237,6 +237,9 @@ def periodic_body_profile(build):
     control=build.get('pcm_body_control_service_version',0)
     if type(control) is not int or control not in (0,1,2) or control and not priority:
         raise ValueError('typed BODY control service requires the selected source-priority owner')
+    checked=build.get('pcm_tx_checked_copy_experiment',False)
+    if type(checked) is not bool or checked and not restart:
+        raise ValueError('BODY checked copy requires the exact retained two-stream profile')
     block=tx_block_start_policy(build)
     chain=rx_admission_policy(build)
     return dict(period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
@@ -250,6 +253,7 @@ def periodic_body_profile(build):
         native_frontier_version=frontier,
         source_priority_version=priority,
         body_control_service_version=control,
+        checked_copy=checked,
         physical_bound_verified=False,full_acceptance=False)
 
 
@@ -850,7 +854,8 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
     acceptance=[b.get('pcm_tx_acceptance_audit',False) for b in expected.values()]
     checked=[b.get('pcm_tx_checked_copy_experiment',False) for b in expected.values()]
     if (any(type(v) is not bool for v in checked) or checked[0]!=checked[1] or
-        checked[0] and not all(acceptance+sessions+align+security)):
+        checked[0] and not (all(acceptance+sessions+align+security) or
+            periodic_body and all(acceptance+security) and all(body_restart_policy(b)==1 for b in expected.values()))):
         raise ValueError('matching checked TX copies require secure aligned1440B native acceptance audits')
     service=[b.get('pcm_service_timing_experiment',False) for b in expected.values()]
     service_durations=[b.get('pcm_service_duration_version',0) for b in expected.values()]

@@ -182,6 +182,16 @@ class CheckedCopy(unittest.TestCase):
             with self.assertRaises(ValueError):linked_copy(raw.replace(old,new))
         with self.assertRaises(ValueError):linked_copy(raw+raw)
 
+    def test_composed_prefix_and_body_need_both_actual_checked_calls(self):
+        raw=self.assembly().replace('200: 000000ef jal ra,300 <ws63_tx_copy_payload>',
+            '200: 000000ef jal ra,300 <ws63_tx_copy_payload>\n 204: 000000ef jal ra,400 <ws63_tx_copy_input>')
+        raw+='00000400 <ws63_tx_copy_input>:\n 400: 000000ef jal ra,10aeb4 <memcpy_s>\n 404: 000000ef jal ra,10aeb4 <memcpy_s>\n'
+        self.assertTrue(all(linked_copy(raw,composition=True)['checks'].values()))
+        for old,new in [('204: 000000ef jal ra,400 <ws63_tx_copy_input>','204: 000000ef jal ra,400 <other_copy>'),
+            ('404: 000000ef jal ra,10aeb4 <memcpy_s>','404: 000000ef jal ra,10aeec <memcpy_sOptAsm>')]:
+            with self.assertRaises(ValueError):linked_copy(raw.replace(old,new),composition=True)
+        with self.assertRaises(ValueError):linked_copy(raw,composition=1)
+
     def test_owned_copy_counter_never_upgrades_acceptance(self):
         raw=b'[AUDIOPCM] TX_COPY_SCOPE generation=2 checked=1 rejected=0 irq=0\n'
         r=copy_observation(raw,2);self.assertTrue(r['observation_pass']);self.assertFalse(r['full_acceptance'])

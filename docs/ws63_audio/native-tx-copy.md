@@ -495,3 +495,57 @@ source-identity在shared-projection-disposition-20261116-r1明确restore/复用�
 修改验收器使其通过。下一Host工作以真实准备/提交前等待为重点，不重试这项
 已无收益的微优化。用户新增标准同步封装/SDU正式路径优先在本安全边界接续，
 保留align4/EM保护；不能把头生成UNKNOWN或本次失败当永久阻塞或完整goal完成。
+
+## 2026-11-19 标准周期 BODY 单变量 checked-copy 候选
+
+接6b427ea4四轮真实两代流：正常保留通道/再次START成立，但236补零、150准入晚、
+91派发晚、4公开TX过期仍失败。首轮/历史RF、Host等待和UNCONFIRMED不改归因。
+r3 G305两个同ticket原生现场直接显示：copy结束→发布越过collection cutoff，
+分别晚21/33us（ticket154、184），copy包围区间94/99us；包含检查/时钟，非CPU memcpy。
+r4 G301第一代亦有两个原生发布拒绝。不能由这四例解释全部Host迟到或补零。
+
+核对当前实际实现：`ws63_tx_copy_input`按原先两个调用依次写BODY3、PCM320；
+F=B+4对齐，但D=F+3。默认volatile byte循环不走已验证的原厂复制API。
+复用本文件原已验证链：Controller ACB prog_copy_data→ROM memcpy_s=0x10aeb4
+→候选ELF veneer0x14ce68→RAM memcpy0xa0e4be；当前ROM/库哈希仍匹配。
+此libc有不同源/目的对齐的移位组合分支，不能只看到对齐快速分支就推断BODY仍
+必须全字节复制，也不能称为新的硬件地址要求。ABI脚本在新ELF重新取证：
+abi-body-checked-copy-node1-20261119-r1/result.json及ROM/veneer/memcpy反汇编。
+
+仅打开现有`--pcm-tx-checked-copy`到严格secure retained BODY profile；原1440入口
+不变，默认BODY仍byte。不是新发送API/自写word-store/DMA，也不调整任何布局、
+PCM/头字节、323/327长度、MIC、无线、r1/2ms、60ms、source-priority或credit2。
+仍在原IRQ排除下同步复制；每段capacity=count，但组件先检查owned容量/当前EM/
+源别名/块界/MIC。部分失败只可改组件自己的FREE区，拒绝发布/原生提交/credit债务；
+不改INFLIGHT节点，原node offset仅在真实退休释放路径恢复。复制之后和发布之后
+的截止复核保留，不因为复制较快放宽collector门槛。
+
+代码只扩展现有ws63_native_tx.c/component/CLI版本受控准入；没有增加任务、PCM池
+或第二发送入口。工具保留旧linked_copy默认审计，对BODY额外要求实际owned→
+copy_input及两条独立pinned ROM调用。运行期TX_COPY_SCOPE必须与声明匹配且无
+copy拒绝；静态调用/标记不是实际耗时或RF通过。
+
+软件证据body-checked-copy-software-20261119-r1/：
+- models-r2.log/xml 35/35 Clang ASan/UBSan：原secure_checked SDU28场景、两个
+  checked native ownership/align、四个retained真实C链、新BODY第二次复制部分失败。
+  后者验证前缀已写/PCM部分写但未发布，EM合法extent外不变，同ticket可重试并退休，
+  原allocator offset恢复。memcpy_s/EM总线/allocator/时钟/Controller仍为夹具。
+- 初新模型在已经take完成后又尝试cancel同一结果，夹具正确失败；移除重复take，
+  未修改生产代码或退出门槛。原models.log保留。工具负面夹具曾只改地址却保留错误
+  符号标签（非正常objdump输出），修正为缺真实callee，原失败日志仍保留。
+- 1439工具测试通过，两个SDK/实际ELF审计通过，composition两调用/pinned veneer/
+  libc word+tail证据完整；新单流/非安全/错误类型/混合backend继续拒绝。
+- SRAM输入段128576B，选定OPEN2912B/含入口2944B不变；不是全RAM或全栈峰值。
+  copy路径新增ROM调用的栈与IRQ时间需实板观察，不能把所选OPEN不变当安全全证明。
+- signed node1=745729c3dc41056ec0e377425d22eeaa430eace0e4073b60986863d2ce1691b6，
+  node2=a2a78e546038fe2e253221e3fd052716e1ec321c1f505283d2710f5a3bccc2a8。
+  生产C/H、配置、源码delta、实际命令在candidate-freeze.json及sdk-node*-command.json。
+- readiness-body-checked-copy-20261119-r1/preflight.json确认原65283两板13字段未变，
+  资源静止/CPU恢复，无活动实验；不打断当前工作。
+
+固定configs/pcm-body-checked-copy.json：A=65283原byte，B=checked同源/相同保留通道
+模式，顺序A301/B301/B305/A305。每轮两段1s源/30s观察，先单独报告copy bracket、
+发布过期/credit及生命周期，再报告正式回调/消费/补零/原生错误。有限变化不签
+Host/WCET或99.9%质量保证。新故障/资源不明立即停，不强制清零后重试。
+构建/离线不操作设备；后续烧录+nRESET/资源读回沿原301/305授权。此节提交时
+新硬件尚未执行，不计为优化有效；RF/外部E2E/恢复/AUTO/高目标/长测仍未完成。

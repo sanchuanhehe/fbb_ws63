@@ -1,3 +1,17 @@
+BODY checked-copy comparison (default OFF)
+------------------------------------------
+configs/pcm-body-checked-copy.json pins A byte/B original memcpy_s, exact
+arguments/images and A301/B301/B305/A305. Both use retained BODY two-stream
+normal STOP/START; no layout/header/time/radio/queue/credit change. Build with
+build_audio.py NEW_NAME --control-node 1 or2 and its arguments array; each
+output name must be new. Uses existing SDK/Python3 and Clang/CMake for models.
+Tests/offline link/ROM observers only read local files. Existing serial_flash.py
+and control_campaign.py --periodic-body-capture flash/reset301/305; only after
+normal retirement use periodic_native_snapshot capture(...,periodic=False,
+body_restart=True) for bounded halt/read/resume. Original FAILs stay intact.
+TX_COPY_SCOPE is backend identity, not timing/RF/peer delivery proof. Current
+limits/evidence and exact commands: docs/ws63_audio/native-tx-copy.md.
+
 Standard periodic BODY retained STOP/START (isolated SDK candidate)
 ----------------------------------------------------------------
 configs/pcm-body-restart.json freezes both images, resolved build arguments,

@@ -36,6 +36,15 @@ class BodyRestart(unittest.TestCase):
             ('pcm_recovery_experiment',True),('pcm_sdu_bytes',640)]:
             with self.subTest(k=k,v=v),self.assertRaises(ValueError):periodic_body_profile(dict(b,**{k:v}))
 
+    def test_checked_copy_is_explicit_retained_BODY_only(self):
+        b=restart_build();b['pcm_tx_checked_copy_experiment']=True
+        self.assertTrue(periodic_body_profile(b)['checked_copy'])
+        periodic_body_capture_profile({'23121301':b,'23121305':dict(restart_build(2),pcm_tx_checked_copy_experiment=True)})
+        with self.assertRaises(ValueError):periodic_body_profile(dict(build(1),pcm_tx_checked_copy_experiment=True))
+        for value in (1,'1',None):
+            with self.assertRaises(ValueError):periodic_body_profile(dict(b,pcm_tx_checked_copy_experiment=value))
+        with self.assertRaises(ValueError):periodic_body_capture_profile({'23121301':b,'23121305':restart_build(2)})
+
     def test_pair_cannot_mix_stream_counts(self):
         with self.assertRaises(ValueError):periodic_body_capture_profile({'23121301':restart_build(),'23121305':build(2)})
 

@@ -19,14 +19,14 @@ static unsigned failed_at,retire_at,programs,fallback,foreign,errors,legacy_queu
 static unsigned lookup_mode;
 #ifdef WS63_AUDIO_PCM_TX_CHECKED_COPY
 /* Model of the checked API, NOT execution of ROM/libc or EM bus semantics. */
-static unsigned copy_calls,copy_fail;
+static unsigned copy_calls,copy_fail,copy_fail_call;
 int memcpy_s(void *dst,size_t capacity,const void *src,size_t count)
 {
     assert(depth && !irq && capacity==count && count);
     uintptr_t at=(uintptr_t)dst,base=(uintptr_t)ws63_test_em;
     assert(at>=base && at-base<=g_em_size && count<=g_em_size-(at-base));
     ++copy_calls;
-    if(copy_fail){memcpy(dst,src,count/2u);return 1;} /* partial failure */
+    if(copy_fail || copy_fail_call==copy_calls){memcpy(dst,src,count/2u);return 1;} /* partial failure */
     memcpy(dst,src,count);return 0;
 }
 #endif

@@ -198,9 +198,28 @@ static void fifo_sdu(unsigned mode)
     }
     retired_close();
 }
+#ifdef WS63_AUDIO_PCM_TX_CHECKED_COPY
+/* Actual composition crosses the BODY3/nonaligned PCM boundary. Failure on
+ * the second checked call may alter FREE bytes, never publish or owe credit. */
+static void body_second_copy_failure(void)
+{
+    single_start();unsigned calls=copy_calls;copy_fail_call=calls+2u;
+    memcpy(em_before,ws63_test_em,sizeof(em_before));
+    assert(submit_sdu()==AUDIO_E_DATA && copy_calls==calls+2u);no_accept();
+    unsigned offset=u16(buffers[0]+4);
+    for(unsigned i=0;i<sizeof(em_before);i++)if(i<offset || i>=offset+323u)assert(ws63_test_em[i]==em_before[i]);
+    copy_fail_call=0;
+    assert(submit_sdu()==AUDIO_OK);single_programmed();
+    retired_close();
+    for(unsigned i=0;i<2;i++)assert(u16(buffers[i]+4)==allocated_original[i]);
+}
+#endif
 int main(int argc,char **argv)
 {
-    assert(argc==2);unsigned mode=(unsigned)strtoul(argv[1],NULL,10);assert(mode<28);
+    assert(argc==2);unsigned mode=(unsigned)strtoul(argv[1],NULL,10);assert(mode<29);
+#ifdef WS63_AUDIO_PCM_TX_CHECKED_COPY
+    if(mode==28){body_second_copy_failure();assert(!irq && !depth);return 0;}
+#endif
     if(mode>=22){assert(mode<=27);fifo_sdu(mode);assert(!irq && !depth);return 0;}
     if(mode>=13){single(mode);assert(!irq && !depth);return 0;}start();
     if(mode==0) {

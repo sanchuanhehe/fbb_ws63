@@ -17,8 +17,10 @@
 #include "tcxo.h"
 #include <string.h>
 #ifdef WS63_AUDIO_PCM_TX_CHECKED_COPY
-#if !defined(WS63_AUDIO_NATIVE_TEST) && (!defined(WS63_AUDIO_PCM_SECURE) || !defined(WS63_AUDIO_PCM_TX_ALIGN4) || !defined(WS63_AUDIO_PCM_1440_SESSION))
-#error Checked TX copy is isolated to the secure aligned1440B comparison
+#if !defined(WS63_AUDIO_NATIVE_TEST) && (!defined(WS63_AUDIO_PCM_SECURE) || \
+    !((defined(WS63_AUDIO_PCM_TX_ALIGN4) && defined(WS63_AUDIO_PCM_1440_SESSION)) || \
+      (defined(WS63_AUDIO_PCM_BODY_PERIODIC) && defined(WS63_AUDIO_PCM_BODY_RESTART))))
+#error Checked TX copy requires the secure1440B or retained periodic BODY comparison
 #endif
 extern int memcpy_s(void *,size_t,const void *,size_t);
 #endif

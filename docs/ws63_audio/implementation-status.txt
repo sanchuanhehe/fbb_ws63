@@ -1,3 +1,14 @@
+2026-11-19 标准BODY复用原厂checked-copy候选冻结（goal ACTIVE）
+接6b427ea4，四个发布边界过期仍保留；仅对已验证的secure retained BODY打开原
+--pcm-tx-checked-copy，原byte为A，不改布局/封装/时序/无线/credit/source优先级。
+35/35相关ASan/UBSan、1439工具、两SDK及两实际ROM调用/veneer审计通过；原模型/
+工具夹具失败保留。SRAM128576、OPEN2912/入口2944不变，非总RAM/全栈峰值。
+原两板13资源字段未变、静止/CPU恢复。configs/pcm-body-checked-copy.json固定
+A301/B301/B305/A305，每轮两代1s源/30s观察。当前尚无此候选硬件改善结论。
+说明/固件SHA/复现命令见native-tx-copy.md；随后立即执行固定实板，不追加无关测试。
+正常STOP/START证据及原质量FAIL继续有效；Host/RX/校准E2E/安全恢复/AUTO/高目标/
+普通SLE/第三方/长测/M0～M5保持未完成。
+
 2026-11-19 65283b17 标准BODY SDK保留通道四轮实板完成（goal ACTIVE）
 固定G301/G305/G305/G301，单native通道各两次START/STOP后RELEASE；16段有限源，
 每段名义1s（实测首末生成跨度0.989343～1.020453s），30s仅观察。32个实时保留

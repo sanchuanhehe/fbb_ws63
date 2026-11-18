@@ -88,7 +88,7 @@ def collection_observation(data,generation,stream_generation,epoch,role,wire,pcm
         physical_bound_verified=False,execution_authorized=False,full_acceptance=False)
 
 
-def linked_copy(assembly):
+def linked_copy(assembly,*,composition=False):
     """Actual caller->checked copy, linked veneer and word/tail witnesses.
 
     ROM function bytes/argument flow are separately pinned by audit_iob_abi.
@@ -98,6 +98,7 @@ def linked_copy(assembly):
         rows=re.findall(r'^([0-9a-f]+) <('+re.escape(prefix)+r'(?:\.[A-Za-z0-9_]+)*)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S)
         if len(rows)!=1:raise ValueError('missing/ambiguous copy function: '+prefix)
         return rows[0]
+    if type(composition) is not bool:raise ValueError('typed composition copy selection required')
     native=unique('ws63_tx_submit_owned');copy=unique('ws63_tx_copy_payload')
     veneer=unique('__wrap_memcpy');libc=unique('memcpy')
     checks={
@@ -109,6 +110,10 @@ def linked_copy(assembly):
     code=instructions(veneer[2])
     checks['veneer_jumps_to_actual_memcpy']=(len(code)==1 and code[0][1] in ('j','j16','tail') and
         bool(re.fullmatch(r'0*'+format(int(libc[0],16),'x')+r' <memcpy>',code[0][2])))
+    if composition:
+        composed=unique('ws63_tx_copy_input')
+        checks['owned_submit_calls_composed_copy']=bool(re.search(r'\b(?:jal|jal16|call)\b[^\n]*<'+re.escape(composed[1])+r'>',native[2]))
+        checks['prefix_and_payload_call_checked_rom']=len(re.findall(r'\b(?:jal|jal16|j|j16|call|tail)\b[^\n]*10aeb4 <memcpy_s>',composed[2]))==2
     if not all(checks.values()):raise ValueError('checked native copy link audit failed: '+repr(checks))
     return dict(scope='actual call/veneer/word-tail witnesses; separate pinned ROM audit required; no bus/latency/RF acceptance',
         checks=checks,copy_function=copy[:2],memcpy_function=libc[:2],full_acceptance=False)

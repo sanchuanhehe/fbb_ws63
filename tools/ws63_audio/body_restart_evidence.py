@@ -25,6 +25,9 @@ def observation(data,build,node):
     marker=_row(data,'BODY_RESTART','version parent completed expected body_bytes pcm_bytes period_us irq','PCM')
     end=_row(data,'END','node fault submitted received bad duplicate consumed zero irq','PCM')
     stats=_row(data,'STATS','tx_used rx_used credits','PCM')
+    copy=_row(data,'TX_COPY_SCOPE','generation checked rejected irq','PCM')
+    checked=build.get('pcm_tx_checked_copy_experiment',False)
+    if type(checked) is not bool:raise ValueError('typed native copy backend required')
     checks=dict(scope=bool(marker and data.count(b'[AUDIOPCM] BODY_RESTART ')==1 and windows and
         marker==dict(version=1,parent=windows[0]['parent'],completed=2,expected=2,body_bytes=323,pcm_bytes=320,
             period_us=10000,scope='retained-ISO-two-media-generations',irq=0)),
@@ -35,6 +38,8 @@ def observation(data,build,node):
             'wire_restarts','response_before_start','stop_responses','one_native_lifecycle')),
         endpoint=bool(end and end['node']==node and end['fault']==end['bad']==end['duplicate']==end['irq']==0 and
             len(legacy['cycles'])==2 and all(end[k]==legacy['cycles'][-1][k] for k in ('submitted','received','consumed','zero'))),
+        declared_copy_backend=bool(copy and windows and copy['generation']==windows[0]['parent'] and
+            copy['checked']==int(checked) and copy['rejected']==copy['irq']==0),
         public_resources=bool(stats and stats['tx_used']==stats['rx_used']==0 and stats['credits']==2))
     streams=[]
     for w,rx,source in zip(windows,timing['records']['CYCLE_RX'],timing['records']['CYCLE_SOURCE']):
@@ -44,5 +49,5 @@ def observation(data,build,node):
             cancel_after=rx['cancel_after'],expire_before=rx['expire_before'],expire_after=rx['expire_after']))
     return dict(version=1,scope='two standard BODY media generations on one retained secure native channel; no RF/quality/E2E acceptance',
         checks=checks,observation_pass=all(checks.values()),timing=timing,samples=samples,native=native,
-        retained=retained,tail=tail,journal=journal,legacy=legacy,streams=streams,
+        retained=retained,tail=tail,journal=journal,legacy=legacy,streams=streams,copy_backend=copy,
         full_acceptance=False,second_stream_raw_capture=False,standard_RF_proven=False,calibrated_E2E_proven=False)

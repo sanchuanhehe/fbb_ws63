@@ -685,9 +685,10 @@ endif()
 
 if("$ENV{WS63_AUDIO_PCM_TX_CHECKED_COPY}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_PCM_SECURE}" STREQUAL "1" OR
-       NOT "$ENV{WS63_AUDIO_PCM_TX_ALIGN4}" STREQUAL "1" OR
-       NOT "$ENV{WS63_AUDIO_PCM_1440_SESSION}" STREQUAL "1")
-        message(FATAL_ERROR "Checked TX copy requires secure aligned1440B comparison")
+       (NOT "$ENV{WS63_AUDIO_PCM_BODY_RESTART}" STREQUAL "1" AND
+        (NOT "$ENV{WS63_AUDIO_PCM_TX_ALIGN4}" STREQUAL "1" OR
+         NOT "$ENV{WS63_AUDIO_PCM_1440_SESSION}" STREQUAL "1")))
+        message(FATAL_ERROR "Checked TX copy requires secure1440B or retained BODY comparison")
     endif()
     foreach(audio_source IN LISTS SOURCES)
         if(audio_source MATCHES "/ws63_audio/.*\\.c$")

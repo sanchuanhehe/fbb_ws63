@@ -1054,7 +1054,7 @@ def main():
     p.add_argument('--pcm-rx-envelope',action='store_true',help='paired envelope diagnostic: first checked RXPD and redacted SED before free, reusing the existing RX PCM capture')
     p.add_argument('--pcm-tx-align4',action='store_true',help='secure layout experiment: align owned TX storage forward to4 bytes, restore allocator metadata after retirement')
     p.add_argument('--pcm-tx-unaligned-probe',action='store_true',help='isolated secure envelope counterexample ONLY: bypass default owned align4; not a supported PCM storage policy')
-    p.add_argument('--pcm-tx-checked-copy',action='store_true',help='isolated secure aligned1440B candidate: native checked EM copy, unchanged IRQ ownership/deadlines')
+    p.add_argument('--pcm-tx-checked-copy',action='store_true',help='isolated secure1440B or retained BODY: original memcpy_s backend; unchanged IRQ ownership/deadlines')
     p.add_argument('--pcm-tx-native-frontier',action='store_true',help='isolated MEDIA or secure pre-TX BODY diagnostic: existing last native TX attempt clocks across IRQ exclusion; no policy change')
     p.add_argument('--pcm-service-timing',action='store_true',help='isolated conditional A8ms/R6ms complete-SDU group collection and task r1 delivery; no calibrated clock/AUTO claim')
     p.add_argument('--pcm-body-periodic',action='store_true',help='isolated320B periodic BODY: implies timed/source-budget/source-jobs/receive-budget; no RF or hardware acceptance claim')
@@ -1071,7 +1071,7 @@ def main():
     if a.pcm_body_periodic:
         defaults=vars(p.parse_args([a.name]));allowed={'name','control_node','service_db','service_properties','service_config',
             'service_channel','pcm_session','startup_policy','iob_open_lead_events','parent_timeout_ms','pcm_duration_ms',
-            'pcm_body_periodic','pcm_restart','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us','pcm_pre_tx_ingress','pcm_tx_native_frontier','pcm_source_priority','pcm_body_control_service'}
+            'pcm_body_periodic','pcm_restart','pcm_tx_checked_copy','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us','pcm_pre_tx_ingress','pcm_tx_native_frontier','pcm_source_priority','pcm_body_control_service'}
         capture=(a.pcm_layout_capture,a.pcm_tx_envelope,a.pcm_rx_envelope)
         if (a.control_node not in (1,2) or not all((a.service_db,a.service_properties,a.service_config,a.service_channel,a.pcm_session)) or
             a.startup_policy!='ready-gate' or a.iob_open_lead_events!=20 or a.parent_timeout_ms!=5000 or
@@ -1210,8 +1210,8 @@ def main():
         not a.pcm_session or a.pcm_1440_session or a.pcm_tx_unaligned_probe):
         p.error('--pcm-tx-prefix-marker requires fresh secure aligned baseline envelope capture')
     if a.pcm_rx_envelope and not a.pcm_tx_envelope:p.error('--pcm-rx-envelope requires --pcm-tx-envelope')
-    if a.pcm_tx_checked_copy and not (a.pcm_session and a.pcm_secure and a.pcm_tx_align4 and a.pcm_1440_session):
-        p.error('--pcm-tx-checked-copy requires explicit secure aligned1440B PCM session')
+    if a.pcm_tx_checked_copy and not (a.pcm_body_restart or (a.pcm_session and a.pcm_secure and a.pcm_tx_align4 and a.pcm_1440_session)):
+        p.error('--pcm-tx-checked-copy requires secure1440B or exact retained BODY restart')
     if a.pcm_service_timing and not a.pcm_body_periodic and (not a.pcm_tx_checked_copy or a.pcm_1440_event_margin!='first1' or
         a.pcm_wrong_key_role is not None or a.pcm_gpio_trace or a.pcm_recovery or
         (a.pcm_restart and not (a.pcm_timed_restart or a.pcm_retained_restart)) or a.pcm_reconfigure or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node):
@@ -2054,7 +2054,7 @@ def main():
             'ws63_native_tx_submit_window' if a.pcm_service_timing else 'ws63_native_tx_submit_origin'),indent=2)+'\n')
         if a.pcm_tx_checked_copy:
             from tx_acceptance_evidence import linked_copy
-            (out/'tx-copy-link-audit.json').write_text(json.dumps(linked_copy(disassembly),indent=2)+'\n')
+            (out/'tx-copy-link-audit.json').write_text(json.dumps(linked_copy(disassembly,composition=a.pcm_body_periodic),indent=2)+'\n')
         if a.pcm_tx_native_frontier:
             from tx_acceptance_evidence import linked_native_frontier
             (out/'tx-native-frontier-link-audit.json').write_text(json.dumps(linked_native_frontier(disassembly),indent=2)+'\n')
