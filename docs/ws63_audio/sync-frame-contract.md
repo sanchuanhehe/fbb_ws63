@@ -3927,3 +3927,88 @@ credit2/PHY、旧验收不变；每轮停车/资源静止后才允许下一烧�
 逐字节校验/sink/STOP/RELEASE/credit及原地址退休值分别验收，不把模型替代实板。
 SDK再次START/安全恢复、RF唯一封装、298/300历史/UNKNOWN、Host迟到、UNCONFIRMED、
 高格式低时延/AUTO、普通SLE/长测及M0～M5全目标继续未完成，不更改原失败。
+
+## 2026-11-19 280953fb：F=B / F=B+4 固定八轮实板完成
+
+已实际执行原定A301/B301/B305/A305/B301/A301/A305/B305，16次应用烧录均有
+成功metadata及实际image SHA，8轮终态全部正常STOP/RELEASE/资源静止后才复位
+下一轮，无补抽样或缩短源。两种G/T映射各A/B重复2次。两臂同为软件标准周期
+BODY3候选、同Host服务、v4报告；唯一地址策略为A F=B+4与B F=B，另有B的24B
+退休值取证。320B/10ms、加密、fresh pair、60ms/r1/本地2ms、credit2/PHY不变。
+
+|轮|臂|G板|G正式/消费|T正式/消费|G/T补零|G/T准入迟拒|
+|---|---|---|---|---|---|---|
+|1|A|23121301|7/7|99/99|77/1|90/0|
+|2|B|23121301|1/1|100/100|17/0|100/0|
+|3|B|23121305|7/7|99/99|80/1|90/0|
+|4|A|23121305|2/2|94/94|87/4|94/0|
+|5|B|23121301|5/5|100/100|77/0|93/0|
+|6|A|23121301|9/9|97/97|83/3|90/0|
+|7|A|23121305|9/9|100/100|75/0|91/0|
+|8|B|23121305|5/5|98/98|78/1|89/0|
+
+A合计417有效回调=消费、330补零、365准入迟拒/
+10迟派发；B合计415有效回调=消费、254补零、
+372准入迟拒/1迟派发。16板端内容错误/重复/ISR
+应用回调均0，59份有界正式callback CRC逐字节规则独立重算一致；不是每帧
+导出或逐次补零根因结案。16传输方向的首BODY323以同OPEN/原生PDU计数身份关联，
+两端完整字节一致，首头000a00、PCM320不变，实际TXPD含MIC长度327。全部8轮
+首/前8事件live map及真实transition判据通过；原8份PCM总FAIL保持，不用新判据
+覆盖。F=B并没有在这些短轮次修复G侧准入迟到或证明交付率有统计提升。
+
+B实际EM size32768、stride1532：第一块B/F=0x72e4、P₀=0x72e6、D=0x72e7；
+第二块B/F=0x78e0、P₀=0x78e2、D=0x78e3。容量1532、BODY323/安全描述符327；
+A容量1528、F=B+4/D=B+7保留。B的8个板端/16块都有真实node+4恢复前F、恢复后
+P₀及原厂free已返回记录（count2/invalid0/overflow0/IRQ0），并关联首包index；
+没有free后追读。证明在这一32KiB/单片/加密BODY模式下，组件可利用B..B+1
+存放既有B0/B1，最终发送起点仍align4。不是复制ACB填头，也不是往P₀−2盲写
+未知链接态头；原两字节错位/EM源重叠各有历史证据，不混成同一根因。
+
+标准BODY的组内SDU编号参与实际拆头/重组；上述native计数只是同包审计身份，
+不是直接解析线上链接态2B身份的证明。Host有限checkpoint峰值3592..4468/8192B、
+overflow0；不是所有异常/加密路径的完整上界。两SDK静态SRAM输入126461B、
+选定OPEN驻留2896B（非全RAM/全栈峰值）。
+
+16终态13 owned资源字段0，公开TX/RX池0、credit2/FREE2、CPU已恢复；1620个TX
+安全退休/Host collected，1620个UNCONFIRMED，不能改为空口成功。正常STOP
+33个已正式交付eligible尾帧中33实际消费、取消0；没有SDK再次
+START/STOP中间独立路径关联读回，本轮不宣称重启/安全恢复通过。真实源首末完成
+跨度988944..1039929µs；1000ms是G本地STOP触发配置，30s是观察窗口，
+均不是一小时/24小时持续流。接收至sink本地时间不是已校准源到sink时延；无LA/RF/
+跨端校准或第三方互通。E310仍接309，没有操作309或更改接线。
+
+F=B保持默认OFF候选，旧F=B+4对照仍在，不将局部内容/存储通过变成支持全部
+分片、MIC模式或标准认证。硬件唯一头生成/剥离、链接态/条件类型索引、第三方
+兼容仍待独立RF/互通证据；不因这个未知继续阻止已具备条件的两板协议验证。
+下一重点回到已证Host等待/准入与实际期限预算，再正常参数更新/安装读回/AUTO、
+安全退休后的SDK重启/恢复/普通SLE及高格式低时延/长测。历史298/300、UNKNOWN、
+TX UNCONFIRMED与补零逐帧未结项分别保留；M0～M5/goal仍ACTIVE，不降门槛。
+
+复现输入：tools/ws63_audio/configs/pcm-body-block-start.json保存实际构建共同
+参数、B变体、精确两臂固件哈希、八轮顺序和30s观察。该文件从预先冻结矩阵复制，
+与4个manifest及全部image SHA逐项核对；配置本身不操作设备。原A42c8镜像不可
+被当前HEAD重新编译镜像冒充。正式工具仍只有build_audio.py、serial_flash.py、
+control_campaign.py和退休periodic_native_snapshot.py，无新数据面/监督框架。
+
+```sh
+# 仅离线：8轮原始日志、正式CRC、原生BODY、TXPD、释放值及所有输入SHA重核
+python3 artifacts/ws63-audio/body-block-start-hardware-20261119-r1/seal.py
+# 构建示例：只输出新artifacts；节点2改--control-node 2，串行执行
+python3 - <<'REPRO'
+import json, subprocess, sys
+from pathlib import Path
+c=json.loads(Path('tools/ws63_audio/configs/pcm-body-block-start.json').read_text())
+subprocess.run([sys.executable,'tools/ws63_audio/build_audio.py','NEW_BODY_BLOCK_NODE1',
+ '--control-node','1',*c['arguments'],*c['variants']['block_start']],check=True)
+REPRO
+# 以下有设备效果，仅在旧会话已退休/资源证明静止后，按原有两板授权执行：
+# venv python tools/iso_probe/serial_flash.py SERIAL ABS_BUILD ABS_OUT --entry ws63-audio --baud 460800
+# venv python tools/ws63_audio/control_campaign.py NEW_RUN --node1-build ABS_G --node2-build ABS_T --client-serial G_SERIAL --periodic-body-capture --seconds 30 --full-window
+```
+
+原始证据artifacts/ws63-audio/readiness-body-block-start-20261118-r1/（日期标签
+在午夜前冻结）、control/flash/snapshot-body-block-start-*-20261119-r1/；独立
+review.py/compare.py/seal.py、review/comparison/summary.json和input-sha256.json
+位于body-block-start-hardware-20261119-r1。源码280953fb，B两个signed SHA沿用
+上一节、A42c8 SHA保存在正式配置。实际SDK/模型/RV32与本轮硬件分账，不重记软件
+用例为实板次数。原始输出和所有FAIL保留；seal.py校验170个输入SHA。

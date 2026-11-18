@@ -148,3 +148,23 @@ C、原厂函数和测试 RAM 使用独立测试区，断言容量边界；不�
 空 profile 不增加这些块。共存入口仅有有界寄存器观察后转发，原厂状态处理器在 vendor
 测试区执行；最下层共存状态适配器仍为缓存夹具。完整命令见 README.txt 的
 `--duration-mode rom`，不用于板卡，不是 Wi-Fi 共存验收。
+
+`pcm-body-block-start.json` records the fixed8 A/B matrix declared before its
+first flash. Base arguments produce the secure periodic BODY/task-service/v4
+report baseline; `variants.block_start` adds only the explicit F=B candidate.
+F=B+4 control images in this experiment are the frozen42c8b20b builds, not
+new images rebuilt at the current HEAD. `frozen_images` contains exact signed,
+ELF and manifest hashes; rebuilding may yield different images and must not
+claim identity with these original trials. Read the arguments with the same
+build_audio.py example above, choose node1/2 and fresh artifact names. Builds
+are serial; configuration/building alone does not operate hardware. No new
+execution framework or second sender is introduced.
+
+Physical tests use existing serial_flash.py/control_campaign.py and retired
+periodic_native_snapshot.py, with effects listed in the configuration. Each
+next reset requires the prior fixed resource proof0 and CPU resume; new faults
+stop the matrix. No force-free or implicit retry. BODY3/native323/MIC4/TXPD327,
+PCM320/10ms, cache60ms/r1/local2ms/credit2/PHY remain fixed. Allocator headroom2 / frame headroom0 means
+allocator P0=B+2, final F=B, PCM D=B+3, not an invented linked identity header.
+All original PCM failures, finite source durations and missing RF/third-party/
+SDK restart/recovery evidence are retained; no full M0-M5 or AUTO conclusion.

@@ -1,0 +1,146 @@
+{
+  "version": 1,
+  "scope": "Isolated standard periodic BODY3/PCM320 storage address comparison; not a support or RF claim",
+  "source_commit": "280953fb72a431840b57dca47d0c04b93c0751f8",
+  "baseline_source_commit": "42c8b20b1ffca127cacd54526c08ef13aca45eab",
+  "arguments": [
+    "--service-db",
+    "--service-properties",
+    "--service-config",
+    "--service-channel",
+    "--pcm-session",
+    "--startup-policy",
+    "ready-gate",
+    "--iob-open-lead-events",
+    "20",
+    "--parent-timeout-ms",
+    "5000",
+    "--pcm-duration-ms",
+    "1000",
+    "--pcm-body-periodic",
+    "--pcm-secure",
+    "--parent-fresh-pair",
+    "--pcm-layout-capture",
+    "--pcm-tx-envelope",
+    "--pcm-rx-envelope",
+    "--pcm-post-phases",
+    "--pcm-body-task-service"
+  ],
+  "variants": {
+    "block_start": [
+      "--pcm-tx-block-start"
+    ]
+  },
+  "expected": {
+    "pcm_retired_report_version": 4,
+    "pcm_body_periodic_version": 1,
+    "pcm_body_transport_version": 2,
+    "pcm_body_task_service_version": 1,
+    "pcm_post_phase_version": 1,
+    "pcm_tx_storage_alignment": 4,
+    "pcm_sdu_bytes": 320,
+    "pcm_period_us": 10000,
+    "pcm_receive_cache_ms": 60,
+    "pcm_duration_ms": 1000
+  },
+  "frozen_images": {
+    "B": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-body-block-start-node1-20261118-r2",
+        "files": {
+          "manifest.json": "ca5689181a515b869d64f89198b14265a05c9befb7f98e6c981e210ee8ffb0db",
+          "ws63-audio.elf": "0ea378917e7682c4c90f74cfa6ec3671404ef9a75f6488a25716b1f67cb8c741",
+          "ws63-audio-sign.bin": "0646f4635e6ec4a551ce6b17c8b98263045e46c57ab44f428e9293785f05e0c6"
+        },
+        "hardware_executed": false,
+        "source_commit": "280953fb72a431840b57dca47d0c04b93c0751f8"
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-body-block-start-node2-20261118-r1",
+        "files": {
+          "manifest.json": "8fc98ec8e15e92aad4b029ba1305a678cc13386632fac746247e2a9d990bc817",
+          "ws63-audio.elf": "924d16e49b310d3731641d45cadf8a093fc68f3fa1b8d91087a21325274d1099",
+          "ws63-audio-sign.bin": "52b5798a1b9118e0f49c03877a8253cb3b3075c76e00682e6bfe55acbfa3ed08"
+        },
+        "hardware_executed": false,
+        "source_commit": "280953fb72a431840b57dca47d0c04b93c0751f8"
+      }
+    ],
+    "A": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-body-report4-node1-20261118-r1",
+        "source_commit": "42c8b20b1ffca127cacd54526c08ef13aca45eab",
+        "files": {
+          "manifest.json": "7d5d628aa616769cc6ea6023564e75d88cee80c4de80262d1b3ad7c5f8cd4bd2",
+          "ws63-audio.elf": "5f9064a6734bf3dc2998fc1083a30d756e92d0a13f7d00438d6a95ac0c0b5089",
+          "ws63-audio-sign.bin": "255d31eb6dccee19aef627184877587793bdbd1ecf03c1ad6f306d40cc25a063"
+        }
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-body-report4-node2-20261118-r1",
+        "source_commit": "42c8b20b1ffca127cacd54526c08ef13aca45eab",
+        "files": {
+          "manifest.json": "9f642138f618e3fd052c77e658c4cced63d36a1d21ce5d2bd019f52b3e490e09",
+          "ws63-audio.elf": "3171ba686d41f292ff58411ed91dec0c401d5b7bcfe60436f6793fa55362baf4",
+          "ws63-audio-sign.bin": "24f8c6e4dcabd69d4e1c171edbada9c21edbb7e943997e86e7fa070168a31ab5"
+        }
+      }
+    ]
+  },
+  "rounds": [
+    {
+      "index": 1,
+      "arm": "A",
+      "G": "23121301"
+    },
+    {
+      "index": 2,
+      "arm": "B",
+      "G": "23121301"
+    },
+    {
+      "index": 3,
+      "arm": "B",
+      "G": "23121305"
+    },
+    {
+      "index": 4,
+      "arm": "A",
+      "G": "23121305"
+    },
+    {
+      "index": 5,
+      "arm": "B",
+      "G": "23121301"
+    },
+    {
+      "index": 6,
+      "arm": "A",
+      "G": "23121301"
+    },
+    {
+      "index": 7,
+      "arm": "A",
+      "G": "23121305"
+    },
+    {
+      "index": 8,
+      "arm": "B",
+      "G": "23121305"
+    }
+  ],
+  "observation_seconds": 30,
+  "device_effects": {
+    "config": "none",
+    "build": "local compile/package only",
+    "serial_flash": "application flash and nRESET; 23121301/23121305 only",
+    "control_campaign": "resets both installed boards and observes formal application output",
+    "periodic_native_snapshot": "parked-session bounded halt/read/resume; no active stream probing"
+  },
+  "safety": "Prior quiet/preflight required, each next flash gated by fixed296 resource capture13quiet/resumed. First normal B TX restoration proof mandatory. Unknown faults stop without next reset or force-free.",
+  "full_acceptance": false
+}

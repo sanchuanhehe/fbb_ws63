@@ -1106,3 +1106,14 @@ F=B、D=B+3；原BODY3/PCM320/native323/MIC4/TXPD327不变。只使用自己两�
 上一v4两板296字段一致/资源静止。完整布局/固件哈希/夹具边界/复现见sync-frame-
 contract.md最新节及body-block-start-software-20261118-r1，原错位/EM重叠/交付缺口/
 UNCONFIRMED各自独立，RF仍309。全goal ACTIVE，高目标/AUTO/安全恢复/长测未完成。
+
+2026-11-19 280953fb F=B实板8轮完成（goal ACTIVE，非全目标通过）
+原定A301/B301/B305/A305/B301/A301/A305/B305全部执行；A正式=消费417、
+B415，各bad/重复0；全部原PCM FAIL保留。B8端/16块真实恢复P₀并free返回，
+16末态owned资源0/公开池0/credit2/CPU运行；33尾帧eligible/33消费/0取消，
+TX1620安全退休仍1620 UNCONFIRMED。真实源跨度988944..1039929us、30s仅观察。
+仅证32KiB/1532块的BODY323/TXPD327/F=B/D=B+3可运行；不证RF唯一封装/第三方/
+全模式、SDK再START/恢复或高格式/AUTO/长测。F=B默认OFF、F=B+4对照保留；
+优先继续Host准入等待/期限预算及实际协议更新，不靠布局掩盖迟到或改缓存/r1/门槛。
+精确固件/正式配置/原始FAIL/重现命令见sync-frame-contract.md最新节及
+body-block-start-hardware-20261119-r1/seal.py（170输入SHA）。
