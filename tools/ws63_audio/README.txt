@@ -7331,3 +7331,24 @@ sync-frame-contract.md当日接入节及timed-body-bridge-software-20261118-r1/r
   六场景/模型限制/最终ELF SHA及实际结果见sync-frame-contract.md当日节，以及
   artifacts/ws63-audio/timed-native-sdu-software-20261118-r1/review.json；不能把plain/
   secure或SED原始值称为已验证的无线角色/模式，不扩大SDK能力或改变PCM/r1/缓存。
+
+候选客户端回调捕获时间契约（2026-11-18；软件/构建，不操作设备）：
+  复用原D1b1客户端命令，依赖原SDK/RV32工具和现有build_audio环境：
+    python3 tools/ws63_audio/build_audio.py NEW --control-node 1 --service-db \
+      --service-properties --service-config --service-channel --pcm-session \
+      --startup-policy ready-gate --iob-open-lead-events 20 --parent-timeout-ms 5000 \
+      --device-discovery --peer-discovery --device-connect
+  输出artifacts/ws63-audio/NEW中的固定源码、工具、SDK日志、ELF/map/sign/manifest与
+  静态真实调用边；只构建，不烧录、复位、连接或访问开发板。device_connect_version2，
+  BUILD/REQUEST2声明callback-ingress；此时钟是原post的本地捕获，不是RF到达。
+  原radio-only命令和同步cache继续处理时间策略，不能把历史v1追认为新时间契约。
+  query-only没有PLAYOUT_WAKE/report，元数据按原media_session分类为0；普通媒体仍为1。
+  复用原test_host NEW --sanitize [--pool-1440]，以及：
+    PYTHONPATH=tools/ws63_audio python3 -m unittest test_device_connect_evidence test_discovery_evidence
+  主机实际C覆盖近2s排队、exact TTL、过期/旧片/重复/错误时钟、失效response和最终
+  请求时过期；模型的radio/SSAP/调度边界仍是夹具，不能作为实板通过。
+  同一份客户端UART只读分析：
+    python3 tools/ws63_audio/discovery_evidence.py SAVED_UART --connection-uart
+  版本1仍报告owner-processing和callback_ingress_age_observed=false；版本2要求
+  精确时钟声明、配对版本和回调范围内的源时间。输出JSON及输入SHA，没有安装/复位
+  选择证明，不推断配对/PCM/第三方互通。保存的新构建还没有实板运行，不新增支持能力。

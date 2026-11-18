@@ -203,8 +203,13 @@ audio_result ws63_device_discovery_poll(void)
                 (uint8_t)m->handle,m->status,now);
         } else if(now>=m->captured_us && now-m->captured_us<AUDIO_DISCOVERY_TTL_US) {
             int16_t rssi=m->rssi<128?(int16_t)m->rssi:(int16_t)((int)m->rssi-256);
+#ifdef WS63_AUDIO_DEVICE_CONNECT
+            (void)audio_discovery_report_captured(&discovery.owner,m->generation,m->address,m->type,rssi,
+                m->event,m->data_status,m->payload,m->length,m->captured_us,now);
+#else
             (void)audio_discovery_report(&discovery.owner,m->generation,m->address,m->type,rssi,
                 m->event,m->data_status,m->payload,m->length,now);
+#endif
         } else inc(&discovery.invalid);
     }
     unsigned shared=osal_irq_lock();

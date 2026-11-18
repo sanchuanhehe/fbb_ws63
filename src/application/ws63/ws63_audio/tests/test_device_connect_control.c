@@ -15,6 +15,7 @@
 static unsigned irq,locks,select_calls,validate_calls,param_calls,watch_calls,connect_calls,foreign_calls,property_calls;
 static unsigned prints,wakes;
 static uint64_t clock_us=1000000;
+static uint64_t validation_delay;
 static audio_result selected_result,validated_result,watched_result;
 static errcode_t parameter_result,connect_result;
 static ws63_discovered_peer model;
@@ -29,7 +30,7 @@ void ws63_device_discovery_connection_seen(void){assert(!locks);++foreign_calls;
 audio_result ws63_device_discovery_select(ws63_discovered_peer *out)
 {++select_calls;if(irq)return AUDIO_E_CONTEXT;if(selected_result==AUDIO_OK)*out=model;return selected_result;}
 audio_result ws63_device_discovery_validate(const ws63_discovered_peer *peer)
-{assert(!memcmp(peer,&model,sizeof(model)));++validate_calls;return irq?AUDIO_E_CONTEXT:validated_result;}
+{assert(!memcmp(peer,&model,sizeof(model)));++validate_calls;clock_us+=validation_delay;return irq?AUDIO_E_CONTEXT:validated_result;}
 errcode_t sle_default_connection_param_set(sle_default_connect_param_t *p)
 {
     assert(!irq && !locks && p->min_interval==80 && p->max_interval==80 && p->timeout==500 && p->scan_interval==400 && p->scan_window==400);
@@ -44,7 +45,7 @@ audio_result audio_service_properties_post_connection(uint16_t id,int connected,
 static void reset(void)
 {
     memset(&device_connect,0,sizeof(device_connect));memset(&mailbox,0,sizeof(mailbox));memset(pcm_peer,0,sizeof(pcm_peer));
-    pcm_watch=0;generation=7;irq=locks=select_calls=validate_calls=param_calls=watch_calls=connect_calls=foreign_calls=property_calls=prints=wakes=0;
+    pcm_watch=0;generation=7;clock_us=1000000;validation_delay=0;irq=locks=select_calls=validate_calls=param_calls=watch_calls=connect_calls=foreign_calls=property_calls=prints=wakes=0;
     selected_result=validated_result=watched_result=AUDIO_OK;parameter_result=connect_result=0;
     model=(ws63_discovered_peer){.selected_us=999000,.announce_us=998000,.generation=7,.revision=19,
         .address={.type=0,.addr={8,7,6,5,4,3}},.rssi=-50,.index=2};
@@ -72,6 +73,12 @@ int main(void)
     watched_result=AUDIO_OK;assert(device_connect_request()==AUDIO_OK && select_calls==1 && param_calls==1 && watch_calls==2 && connect_calls==1);
     reset();validated_result=AUDIO_E_STALE;
     assert(device_connect_request()==AUDIO_E_STALE && pcm_watch && !connect_calls); /* borrowed watch retained */
+    reset();validation_delay=1998000; /* exact ingress TTL crossed during validation */
+    assert(device_connect_request()==AUDIO_E_STALE && pcm_watch && device_connect.phase==3 && !connect_calls);
+    reset();model.response_us=997999;validation_delay=1997999;
+    assert(device_connect_request()==AUDIO_E_STALE && pcm_watch && !connect_calls);
+    reset();model.selected_us=1000001;
+    assert(device_connect_request()==AUDIO_E_STALE && pcm_watch && !connect_calls);
     reset();connect_result=43;
     assert(device_connect_request()==AUDIO_E_DATA && device_connect.phase==5 && pcm_watch && connect_calls==1 && !mailbox.connected);
     assert(device_connect_request()==AUDIO_E_STATE && connect_calls==1);

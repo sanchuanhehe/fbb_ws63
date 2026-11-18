@@ -141,20 +141,27 @@ static audio_result decode_parts(audio_discovery *d,audio_discovery_candidate *c
     }
     return AUDIO_OK;
 }
-audio_result audio_discovery_report(audio_discovery *d,uint32_t g,const uint8_t address[6],
-    uint8_t type,int16_t rssi,uint8_t event,uint8_t status,const uint8_t *p,size_t n,uint64_t now)
+static audio_result process_report(audio_discovery *d,uint32_t g,const uint8_t address[6],
+    uint8_t type,int16_t rssi,uint8_t event,uint8_t status,const uint8_t *p,size_t n,uint64_t captured,uint64_t now)
 {
     if(!d || !address || (!p && n) || n>AUDIO_DI_INPUT_MAX)return AUDIO_E_ARGUMENT;
     if(g!=d->generation){count(d,&d->stale);return AUDIO_E_STALE;}
     audio_result r=clock_at(d,now);if(r!=AUDIO_OK)return r;
     if(d->mode!=AUDIO_DISCOVERY_SEEK || d->phase!=AUDIO_DISCOVERY_ACTIVE){count(d,&d->stale);return AUDIO_E_STATE;}
     count(d,&d->reports);
+    if(captured<d->began_us || now-captured>=AUDIO_DISCOVERY_TTL_US) {
+        count(d,&d->stale);return AUDIO_E_STALE;
+    }
     audio_discovery_candidate *c=NULL,*free_slot=NULL;
     for(unsigned i=0;i<AUDIO_DISCOVERY_CAPACITY;i++) {
         audio_discovery_candidate *v=&d->candidates[i];
         if(v->used)(void)decode_parts(d,v,now);
         if(v->used && v->address_type==type && !memcmp(v->address,address,6))c=v;
         if(!v->used && !free_slot)free_slot=v;
+    }
+    unsigned response=(event&8u)!=0;
+    if(c && captured<(response?c->response_us:c->announce_us)) {
+        count(d,&d->stale);return AUDIO_E_STALE;
     }
     if(status || (event&~31u)) {
         if(c)c->used=0;
@@ -169,7 +176,6 @@ audio_result audio_discovery_report(audio_discovery *d,uint32_t g,const uint8_t 
         c=free_slot;if(!c){count(d,&d->capacity);return AUDIO_E_QUEUE_FULL;}
         memset(c,0,sizeof(*c));
     }
-    unsigned response=(event&8u)!=0;
     size_t al=c->announce_length,rl=c->response_length;
     int changed=!c->used || (!response && c->announce_event!=event);
     if(response) {
@@ -187,9 +193,18 @@ audio_result audio_discovery_report(audio_discovery *d,uint32_t g,const uint8_t 
     if(changed){r=revision(d);if(r!=AUDIO_OK)return r;c->revision=d->revision;count(d,&d->updates);}
     memcpy(c->payload,d->work,al+rl);c->info=d->decoded;
     c->announce_length=(uint16_t)al;c->response_length=(uint16_t)rl;
-    if(response)c->response_us=now;else {c->announce_us=now;c->announce_event=event;}
+    if(response)c->response_us=captured;else {c->announce_us=captured;c->announce_event=event;}
     c->generation=g;c->address_type=type;memcpy(c->address,address,6);c->rssi=rssi;c->used=1;
     return AUDIO_OK;
+}
+audio_result audio_discovery_report(audio_discovery *d,uint32_t g,const uint8_t address[6],
+    uint8_t type,int16_t rssi,uint8_t event,uint8_t status,const uint8_t *p,size_t n,uint64_t now)
+{return process_report(d,g,address,type,rssi,event,status,p,n,now,now);}
+audio_result audio_discovery_report_captured(audio_discovery *d,uint32_t g,const uint8_t address[6],
+    uint8_t type,int16_t rssi,uint8_t event,uint8_t status,const uint8_t *p,size_t n,uint64_t captured,uint64_t now)
+{
+    if(!captured || captured>now)return AUDIO_E_ARGUMENT;
+    return process_report(d,g,address,type,rssi,event,status,p,n,captured,now);
 }
 audio_result audio_discovery_get(audio_discovery *d,unsigned index,uint64_t now,audio_discovery_candidate *out)
 {

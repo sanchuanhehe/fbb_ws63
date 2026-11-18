@@ -608,9 +608,18 @@ static __attribute__((noinline)) audio_result device_connect_request(void)
     }
     r=ws63_device_discovery_validate(&device_connect.peer);if(r!=AUDIO_OK)return r;
     device_connect.request_us=uapi_tcxo_get_us();
+    /* A preemptable validation may return after its source-age budget passed.
+     * Recheck the immutable capture times at this request observation; do not
+     * refresh them or clear the already-owned peer watch on rejection. */
+    const ws63_discovered_peer *p=&device_connect.peer;
+    uint64_t requested=device_connect.request_us;
+    if(requested<p->selected_us || !p->announce_us || requested<p->announce_us ||
+       requested-p->announce_us>=AUDIO_DISCOVERY_TTL_US ||
+       (p->response_us && (requested<p->response_us || requested-p->response_us>=AUDIO_DISCOVERY_TTL_US)))
+        return AUDIO_E_STALE;
     device_connect.connect_status=sle_connect_remote_device(&device_connect.peer.address);
     unsigned key=osal_irq_lock();device_connect.phase=(uint8_t)(device_connect.connect_status?5:4);osal_irq_restore(key);
-    osal_printk("[AUDIOCTRL] DEVICE_CONNECT_REQUEST version=1 generation=%u revision=%u index=%u type=%u address=%02x%02x%02x%02x%02x%02x selected_us=%llu announce_us=%llu response_us=%llu requested_us=%llu parameters=%u status=%u accepted=%u scope=candidate-not-authentication-or-PCM irq=0\r\n",
+    osal_printk("[AUDIOCTRL] DEVICE_CONNECT_REQUEST version=" STR(WS63_DEVICE_CONNECT_VERSION) " generation=%u revision=%u index=%u type=%u address=%02x%02x%02x%02x%02x%02x selected_us=%llu announce_us=%llu response_us=%llu requested_us=%llu parameters=%u status=%u accepted=%u scope=candidate-not-authentication-or-PCM irq=0\r\n",
         generation,device_connect.peer.revision,device_connect.peer.index,device_connect.peer.address.type,
         pcm_peer[0],pcm_peer[1],pcm_peer[2],pcm_peer[3],pcm_peer[4],pcm_peer[5],
         (unsigned long long)device_connect.peer.selected_us,(unsigned long long)device_connect.peer.announce_us,
@@ -1298,7 +1307,7 @@ void ws63_audio_control_init(void)
 #endif
     osal_printk("[AUDIOCTRL] BOOT %s scope=control-candidate-not-full-PCM-service\r\n",ws63_audio_control_id);
 #ifdef WS63_AUDIO_DEVICE_CONNECT
-    osal_printk("[AUDIOCTRL] DEVICE_CONNECT_BUILD version=1 one_campaign=1 client_only=1 scope=discovery-parent-capabilities-not-PCM-or-safe-reopen irq=0\r\n");
+    osal_printk("[AUDIOCTRL] DEVICE_CONNECT_BUILD version=" STR(WS63_DEVICE_CONNECT_VERSION) " one_campaign=1 client_only=1 time_source=callback-ingress scope=discovery-parent-capabilities-not-PCM-or-safe-reopen irq=0\r\n");
 #endif
 #ifdef WS63_AUDIO_PCM_RESPONSE_PRIORITY
     osal_printk("[AUDIOCTRL] RESPONSE_PRIORITY version=1 host=2 relay=3 scope=creation-candidate irq=0\r\n");

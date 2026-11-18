@@ -643,7 +643,7 @@ def discovery_radio_link(assembly,connect=False):
            ('ws63_audio_control_poll','ws63_device_discovery_poll'),
            ('ws63_device_discovery_begin','audio_device_info_encode'),
            ('ws63_device_discovery_poll','audio_discovery_event'),
-           ('ws63_device_discovery_poll','audio_discovery_report'),
+           ('ws63_device_discovery_poll','audio_discovery_report_captured' if connect else 'audio_discovery_report'),
            ('ws63_device_discovery_poll','sle_start_seek'),('ws63_device_discovery_poll','sle_stop_seek'),
            ('ws63_device_discovery_poll','sle_start_announce'),('ws63_device_discovery_poll','sle_stop_announce'),
            ('ws63_device_discovery_poll','sle_remove_announce'))
@@ -1527,7 +1527,7 @@ def main():
         raise RuntimeError('linked PCM TX envelope capture policy mismatch')
     if (b'TX_PRESSURE_SCOPE version=1' in raw.read_bytes())!=a.pcm_tx_pressure:
         raise RuntimeError('linked TX pressure selection mismatch')
-    if (b'PLAYOUT_WAKE version=1' in raw.read_bytes())!=a.pcm_session:
+    if (b'PLAYOUT_WAKE version=1' in raw.read_bytes())!=media_session:
         raise RuntimeError('linked ordinary source/playout wake selection mismatch')
     if (b'RETAINED_ID version=1' in raw.read_bytes())!=a.pcm_retained_restart:
         raise RuntimeError('retained restart selection/link mismatch')
@@ -1638,7 +1638,7 @@ def main():
         raise RuntimeError('BODY transport scope marker mismatch')
     if (b'[AUDIODISC] SCOPE version=2' in raw.read_bytes())!=a.device_connect:
         raise RuntimeError('Candidate discovery scope mismatch')
-    for marker in (b'DEVICE_CONNECT_BUILD version=1',b'DEVICE_CONNECT_REQUEST version=1',b'DEVICE_CONNECT_PARENT version=1'):
+    for marker in (b'DEVICE_CONNECT_BUILD version=2',b'DEVICE_CONNECT_REQUEST version=2',b'DEVICE_CONNECT_PARENT version=1'):
         if (marker in raw.read_bytes())!=a.device_connect:raise RuntimeError('Candidate connection marker mismatch')
     if (b'pcm_reconfigure=1' in raw.read_bytes())!=a.pcm_reconfigure:
         raise RuntimeError('PCM reconfiguration experiment marker mismatch')
@@ -2048,13 +2048,13 @@ def main():
         'pcm_baseline_journal_version':1 if a.pcm_baseline_journal else 0,
         'device_discovery_radio_version':(2 if a.device_connect else 1) if a.device_discovery else 0,
         'device_discovery_only':a.device_discovery and not a.device_connect,
-        'device_connect_version':1 if a.device_connect else 0,
+        'device_connect_version':2 if a.device_connect else 0,
         'pcm_body_transport_version':(2 if a.pcm_body_periodic else 1) if a.pcm_body_transport else 0,
         'pcm_body_periodic_version':int(a.pcm_body_periodic),
         'pcm_body_periodic_journal_version':int(a.pcm_body_periodic),
         'pcm_body_observation_version':int(a.pcm_body_transport and a.pcm_layout_capture and a.pcm_tx_envelope and a.pcm_rx_envelope),
         'pcm_tx_pressure_version':int(a.pcm_tx_pressure),
-        'pcm_playout_wake_version':int(a.pcm_session),
+        'pcm_playout_wake_version':int(media_session),
         'peer_discovery_version':1 if a.peer_discovery else 0,
         'peer_discovery_only':a.peer_discovery,
         'peer_session_version':1 if a.peer_session else 0,

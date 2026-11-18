@@ -48,6 +48,9 @@ static void scan(void)
     clock_us=1020;assert(ws63_device_discovery_poll()==AUDIO_E_BUSY && !prints);
     assert(discovery.owner.candidates[0].info.services==3 && discovery.owner.candidates[0].info.name_length==9);
     assert(discovery.owner.candidates[0].rssi==-50);
+#ifdef WS63_AUDIO_DEVICE_CONNECT
+    assert(discovery.owner.candidates[0].announce_us==1010 && discovery.owner.candidates[0].response_us==1010);
+#endif
     assert(ws63_device_discovery_begin(8,1,80,500)==AUDIO_E_STATE);
     tid=16;assert(ws63_device_discovery_poll()==AUDIO_E_CONTEXT);tid=15;
     irq=1;assert(ws63_device_discovery_poll()==AUDIO_E_CONTEXT);irq=0;
@@ -145,12 +148,25 @@ static void selected_peer(void)
     assert(ws63_device_discovery_poll()==AUDIO_E_BUSY);seek_off(0);clock_us++;
     assert(ws63_device_discovery_poll()==AUDIO_OK && ws63_device_discovery_select(&selected)==AUDIO_E_STATE);
 }
+static void queued_candidate_age(void)
+{
+    reset();assert(ws63_device_discovery_begin(7,1,80,500)==AUDIO_OK);
+    assert(ws63_device_discovery_poll()==AUDIO_E_BUSY);seek_on(0);clock_us++;
+    assert(ws63_device_discovery_poll()==AUDIO_E_BUSY);
+    const uint8_t address[]={8,7,6,5,4,3};clock_us=1000000;offered(address,0,206);
+    clock_us=2999999;assert(ws63_device_discovery_poll()==AUDIO_E_BUSY);
+    assert(discovery.owner.candidates[0].announce_us==1000000 && discovery.owner.last_us==2999999);
+    clock_us=3001001;assert(ws63_device_discovery_poll()==AUDIO_E_BUSY && stop_calls==1);
+    seek_off(0);clock_us++;assert(ws63_device_discovery_poll()==AUDIO_OK);
+    ws63_discovered_peer out,saved;memset(&out,0xa5,sizeof(out));saved=out;
+    assert(ws63_device_discovery_select(&out)==AUDIO_E_UNSUPPORTED && !memcmp(&out,&saved,sizeof(out)) && !discovery.owner.fault);
+}
 #endif
 int main(void)
 {
     scan();announce();pressure();cancellation();
 #ifdef WS63_AUDIO_DEVICE_CONNECT
-    selected_peer();
+    selected_peer();queued_candidate_age();
 #endif
     puts("Real discovery adapter boundary models only; no radio/SSAP/PCM claim");return 0;
 }

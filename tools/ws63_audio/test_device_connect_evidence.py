@@ -25,6 +25,12 @@ def fixture():
     return build+radio+request+peer
 
 
+def captured_fixture():
+    return fixture().replace(b'DEVICE_CONNECT_BUILD version=1',b'DEVICE_CONNECT_BUILD version=2').replace(
+        b'DEVICE_CONNECT_REQUEST version=1',b'DEVICE_CONNECT_REQUEST version=2').replace(
+        b'client_only=1 scope=',b'client_only=1 time_source=callback-ingress scope=')
+
+
 class DeviceConnectEvidence(unittest.TestCase):
     def test_invalid_build_combinations_rejected_before_output_creation(self):
         baseline=['--control-node','1','--service-db','--service-properties','--service-config','--service-channel',
@@ -46,6 +52,21 @@ class DeviceConnectEvidence(unittest.TestCase):
         self.assertEqual(r['request']['revision'],2)
         self.assertEqual(r['capability']['query']['revision'],1)
         self.assertFalse(r['full_acceptance']);self.assertFalse(r['PCM_delivery_proven']);self.assertFalse(r['pairing_proven'])
+        self.assertEqual(r['candidate_time_source'],'owner-processing');self.assertFalse(r['callback_ingress_age_observed'])
+
+    def test_captured_source_contract_is_explicit_and_legacy_stays_distinct(self):
+        r=connection_board(captured_fixture());self.assertTrue(r['observation_pass'],r)
+        self.assertEqual(r['candidate_time_source'],'callback-ingress');self.assertTrue(r['callback_ingress_age_observed'])
+        self.assertFalse(r['full_acceptance']);self.assertFalse(r['pairing_proven'])
+        for before,after in ((b'DEVICE_CONNECT_REQUEST version=2',b'DEVICE_CONNECT_REQUEST version=1'),
+            (b'time_source=callback-ingress ',b''),(b'time_source=callback-ingress',b'time_source=owner-processing'),
+            (b'DEVICE_CONNECT_BUILD version=2',b'DEVICE_CONNECT_BUILD version=3'),
+            (b'announce_us=2999000',b'announce_us=1000250'),
+            (b'announce_us=2999000',b'announce_us=201'),
+            (b'response_us=2999000',b'response_us=3000220')):
+            self.assertFalse(connection_board(captured_fixture().replace(before,after))['observation_pass'],(before,after))
+        self.assertFalse(connection_board(fixture().replace(b'client_only=1 scope=',
+            b'client_only=1 time_source=callback-ingress scope='))['observation_pass'])
 
     def test_no_response_name_not_required_for_eligible_advertisement(self):
         data=fixture().replace(b'response_us=2999000',b'response_us=0')
@@ -107,6 +128,7 @@ class DeviceConnectEvidence(unittest.TestCase):
             self.assertTrue(all(discovery_radio_link('model',True)['checks'].values()))
             for pair in (('device_connect_request','sle_connect_remote_device'),
                          ('device_connect_request','ws63_device_discovery_validate'),
+                         ('ws63_device_discovery_poll','audio_discovery_report_captured'),
                          ('ws63_audio_control_poll','device_connect_parent')):
                 missing['edge']=pair
                 with self.assertRaises(ValueError):discovery_radio_link('model',True)

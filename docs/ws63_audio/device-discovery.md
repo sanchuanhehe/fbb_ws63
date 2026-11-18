@@ -1001,3 +1001,76 @@ M0～M5仍未完成。结果/固件/原失败、源码绑定及工具见device-c
 `device-connect-software-20261117-r1/index.json` 验证5504项，SHA-256
 `2b01030d9212b2082b3b337294bbc8a9148607a641adacffc35c02a70d39e395`。
 source提交中的文档快照冻结，后续预算/计划/状态另由文档提交绑定，不覆盖原失败。
+
+## D1b1接续：候选捕获时间与任务处理时间分离（2026-11-18）
+
+接续a3e18860，goal ACTIVE。检查工作树及进程后，无活动实验；没有改接E310、烧录、
+复位、停核或操作串口。复用D0/D1a和既有D1b1，不重做已完成发现，也不新增server/
+同栈重开/配对持久化能力。当前标准PCM、正常协议和M0～M5/高格式低时延/AUTO仍优先。
+
+本次纠正上一D1b1说明中的时间语义：原core注释明确以owner处理时间为cache TTL，
+平台虽已在post里捕获本地TCXO，却以较晚的poll时间调用audio_discovery_report。
+因此version1 DEVICE_CONNECT_REQUEST的announce_us/response_us实际是owner处理时间，
+不能称为回调ingress或RF到达时间。历史原结果不改；旧观察仍可按原缓存策略解释，
+不追认源年龄已验证。最小复现是1010us捕获、1020us处理，候选保存1020us；新增
+断言在原代码下FAIL，原日志/JUnit保留。
+
+新version2只对显式DEVICE_CONNECT候选客户端使用已有回调捕获时间作为TTL起点：
+
+```text
+回调post固定记录 captured_us → 原8消息队列 → owner poll的now_us
+ → audio_discovery_report_captured（同一parser/cache）
+ → 候选announce_us/response_us保留captured_us
+ → 实际scan disable/静止 → 选择/再次验证
+ → 请求观察时刻再核对源年龄 → 原sle_connect_remote_device
+```
+
+- captured_us是在post通过参数/容量检查后、复制前，IRQ保护下的本地TCXO观察；不含
+  Controller内部或RF到回调等待，不能作为物理RF时间或跨设备时钟校准。
+- owner的monotonic/lifecycle/响应超时仍用处理时间；2秒只是原本地候选TTL策略。
+  队列等待不刷新源年龄，恰好2秒即过期；零/未来时间、早于begin的捕获拒绝。
+- 同一announce/response分项更旧的捕获不能覆盖较新内容/RSSI/revision；过期坏包
+  不能抹掉较新候选。重复同一捕获不续期。名称/response独立过期仍走原解析与revision。
+- legacy audio_discovery_report仍以now/now进入同一个处理器，保留D1a及同步cache
+  策略，包括原零/倒退处理时钟故障语义。未增加消息、候选、PCM池、任务或credit。
+- 在最后一次可抢占validate后，读取request_us再检查原源时间，避免恰好越界后调用
+  SDK；该检查只证明该次本地观察，不能保证其后没有抢占或无线等待。拒绝保留已借用
+  peer watch并走原失败/安全退休流程，不清零、不重选、不发连接重试。
+
+DEVICE_CONNECT_BUILD/REQUEST升级version2，BUILD显式time_source=callback-ingress；
+parent callback记录仍version1，作用域未变。manifest device_connect_version=2，静态
+链接检查必须看到poll→audio_discovery_report_captured。观察器保留version1解释为
+owner-processing，callback_ingress_age_observed=false；version2要求配对版本、显式
+时钟源、源时间处于本地callback记录范围且request时未过期。裸UART仍无安装/复位
+证明，full_acceptance/pairing/PCM均false。不把旧数值或只看名称解释成新契约通过。
+
+验证结果分账：
+
+| 范围 | 本次结果 |
+| --- | --- |
+| 主机ASan/UBSan | 640/1440存储ABI分别1244/1244、1245/1245；原四个discovery/control组增加实际C边界断言，不把容量ABI称为包长能力 |
+| 关键模型 | 回调借用缓冲释放后仍正确；近2s排队后停止扫描，候选应过期；exact TTL/旧片/重复/坏包/未来时间/失效response/validate期间过期均覆盖 |
+| 工具 | 1370项通过，新增version2及legacy区分、混版/缺时钟源/坏时间、实际captured调用边缺失拒绝 |
+| SDK | candidate client、新radio-only node1/2、原secure periodic PCM四构建通过，440项组件输入一致；没有烧录 |
+| 历史只读重放 | 原scan301/scan305两个D1a campaign及其原始文件SHA不变，原观察仍通过；不计新硬件运行 |
+| 未执行 | 新客户端实板连接/故障回收、server、同栈重开、配对/history持久化、真实RF/PCM/安全/第三方与长测 |
+
+另保留首轮SDK构建门禁FAIL：新固件已链接正确，但较新的通用PLAYOUT_WAKE检查将
+PCM上下文初始化等同于media session，误要求query-only入口包含已由原if(0)分支
+排除的媒体报告。修正为复用现有media_session分类，并同步元数据；普通PCM仍必须
+含该marker，query-only必须不含，不是删除检查。首轮失败raw/sign与后续成功客户端
+镜像逐字节相同，未为通过门禁改写生产行为。新客户端wake_version=0，radio-only
+编译报告上下文仍为1（不代表实际活动PCM），原媒体回归为1。
+
+客户端sign SHA256：008b7843fb1ffe5c7fcc34213f923ddf6dbdca8ddb41708ee2278ad863f23cf3。
+原secure PCM回归sign仍为c702112373cd57b7121ce9cfe0df73a6acd12dd68bc3919e9d2b8481899d2bd6，
+与本阶段前逐字节相同；不重新算作安全/收发/时延通过。客户端静态SRAM输入117396B，
+其中可写117368B，非SRAM代码/只读195309B；不含动态、Host/Controller、EM或完整栈。
+目标ABI单函数入口：request96、poll80、captured16、process_report96、decode480B，
+后续调用、thunk/ROM/IRQ和上下文未由这些数值覆盖，不能相加写成峰值或硬件水位。
+
+证据根artifacts/ws63-audio/discovery-ingress-software-20261118-r1/review.json，保存原
+FAIL、完整测试/构建输出、冻结源码、实际调用审计、镜像哈希及独立重放；复现命令见
+tools README当日节。源码提交由同目录delivery-source.json在提交后绑定。下一仍为
+通用连接的实际双端/故障退休、后续server/安全历史和正式协议接入，不以此TTL修复
+替代同步头唯一责任、周期正式交付、AUTO正常安装、安全恢复/普通SLE与M0～M5验收。

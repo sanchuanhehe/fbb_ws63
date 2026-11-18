@@ -122,7 +122,7 @@ def connection_board(data):
     No pairing/PCM/interop or reset/campaign provenance inferred from text.
     """
     from peer_discovery_evidence import board as peer_board
-    def one(tag,fields,strings):
+    def one(tag,fields,strings,optional_strings=()):
         marker=b'[AUDIOCTRL] '+tag.encode()+b' '
         lines=re.findall(rb'^'+re.escape(marker)+rb'([^\r\n]+)\r?$',data,re.M)
         if len(lines)!=1 or data.count(marker)!=1:raise ValueError('one complete '+tag+' required')
@@ -137,7 +137,8 @@ def connection_board(data):
                 row[key]=int(value)
                 if row[key]>=2**(64 if key.endswith('_us') else 32):raise ValueError('integer range '+tag)
             else:row[key]=value
-        if set(row)!=set(fields)|set(strings):raise ValueError('exact fields '+tag)
+        required=set(fields)|set(strings)
+        if not required<=set(row)<=required|set(optional_strings):raise ValueError('exact fields '+tag)
         if 'address' in row and not re.fullmatch(r'[0-9a-f]{12}',row['address']):raise ValueError('address '+tag)
         return row
     radio=board(data,1,bridge=True);capability=peer_board(data)
@@ -145,20 +146,28 @@ def connection_board(data):
         exact_candidate=False,matching_actual_parent=False,normal_peer_capabilities=capability['observation_pass'],
         no_media_configuration=not any(v in data for v in (b'PCM_CONFIG_BIND ',b'PCM_COMMISSION ',b'APP|exception:',b'SP error!')))
     result=dict(scope='single client candidate/parent/capability observations; no pairing, PCM, interoperability or reset provenance',
-        observer_version=1,checks=checks,radio=radio,capability=capability,full_acceptance=False,pairing_proven=False,PCM_delivery_proven=False)
+        observer_version=2,checks=checks,radio=radio,capability=capability,full_acceptance=False,pairing_proven=False,PCM_delivery_proven=False,
+        candidate_time_source='UNKNOWN',callback_ingress_age_observed=False)
     try:
-        build=one('DEVICE_CONNECT_BUILD','version one_campaign client_only irq'.split(),['scope'])
+        build=one('DEVICE_CONNECT_BUILD','version one_campaign client_only irq'.split(),['scope'],['time_source'])
         request=one('DEVICE_CONNECT_REQUEST',
             'version generation revision index type selected_us announce_us response_us requested_us parameters status accepted irq'.split(),['address','scope'])
         parent=one('DEVICE_CONNECT_PARENT','version generation revision id type callback_us observed_us irq'.split(),['address','scope'])
-        checks['explicit_single_attempt']=(build==dict(version=1,one_campaign=1,client_only=1,
-            scope='discovery-parent-capabilities-not-PCM-or-safe-reopen',irq=0) and request['version']==1 and
+        version=build['version'];expected=dict(version=version,one_campaign=1,client_only=1,
+            scope='discovery-parent-capabilities-not-PCM-or-safe-reopen',irq=0)
+        if version==2:expected['time_source']='callback-ingress'
+        checks['explicit_single_attempt']=(version in (1,2) and build==expected and request['version']==version and
             request['parameters']==request['status']==request['irq']==0 and request['accepted']==1 and
             request['scope']=='candidate-not-authentication-or-PCM' and request['type']==0 and
             0<request['announce_us']<=request['selected_us']<=request['requested_us']<2**64 and
             request['requested_us']-request['announce_us']<2000000 and
             (request['response_us']==0 or (0<request['response_us']<=request['selected_us'] and
              request['requested_us']-request['response_us']<2000000)))
+        if version==2:
+            checks['explicit_single_attempt'] &= all(radio.get('time',{}).get('callback_first',2**64)<=value<=
+                radio.get('time',{}).get('callback_last',0) for value in (request['announce_us'],request['response_us']) if value)
+        result['candidate_time_source']='callback-ingress' if version==2 else 'owner-processing' if version==1 else 'UNKNOWN'
+        result['callback_ingress_age_observed']=version==2 and checks['explicit_single_attempt']
         candidates=[c for c in radio.get('candidates',[]) if c['eligible'] and c['type']==0 and
             c['address']!=radio.get('local',{}).get('address')]
         ordered=sorted(candidates,key=lambda c:(-c['rssi'],bytes.fromhex(c['address'])))

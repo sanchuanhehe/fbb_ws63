@@ -2500,3 +2500,13 @@ UNCONFIRMED分开。旧76例VM数据只读重放一致，初始构建/socket/夹
 ES/EEQ/RF或设备操作。详sync-frame-contract.md当日节及timed-native-sdu-software-
 20261118-r1/review.json。未开放SDK周期多PDU/重启/安全恢复；全链路两板正式交付、
 唯一头/高格式低时延/AUTO/安全恢复/SLE/长测与M0～M5仍未完成，goal ACTIVE。
+
+2026-11-18 a3e18860接续：D1b1候选时间语义纠正。v1实际为owner处理时间cache；v2
+显式客户端从原固定回调记录保留capture时间，同一解析/cache处理、排队不续TTL，
+旧片/过期坏包不覆盖新候选，请求前重核validate期间过期，peer watch不强清。旧
+radio-only策略保留。1244/1245 ASan/UBSan、1370工具、四SDK通过，旧两D1a只读
+重放仍通过；全程无硬件操作。query-only wake门禁FAIL保留并按原media_session分类
+纠正，失败/成功镜像相同；普通secure PCM sign仍c7021123…9d2bd6。详device-
+discovery.md及discovery-ingress-software-20261118-r1/review.json。新客户端实际连接/
+故障回收、server/同栈重开/安全history与原PCM/RF/高目标/AUTO/恢复/SLE/长测/M0～M5
+仍未完成，goal ACTIVE，不把本次时间策略当标准RF年龄或认证。

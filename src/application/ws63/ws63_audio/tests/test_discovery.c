@@ -124,9 +124,43 @@ static void hostile(void)
     assert(report(&d,3,with_name,al+rl,301)==AUDIO_OK);
     assert(report(&d,8,conflict,rl,302)==AUDIO_E_DATA && !d.candidates[0].used);
 }
+static audio_result captured(audio_discovery *d,uint8_t kind,const uint8_t *p,size_t n,uint64_t source,uint64_t processed)
+{return audio_discovery_report_captured(d,7,peer,0,-50,kind,0,p,n,source,processed);}
+static void ingress_age(void)
+{
+    audio_discovery d;audio_discovery_candidate out,saved;
+    active(&d,AUDIO_DISCOVERY_SEEK);
+    assert(captured(&d,3,adv,al,300,1000000)==AUDIO_OK && d.last_us==1000000 && d.candidates[0].announce_us==300);
+    assert(captured(&d,8,rsp,rl,350,1000001)==AUDIO_OK && d.candidates[0].response_us==350);
+    assert(audio_discovery_get(&d,0,2000299,&out)==AUDIO_OK);
+    saved=out;assert(audio_discovery_get(&d,0,2000300,&out)==AUDIO_E_STALE && !memcmp(&out,&saved,sizeof(out)));
+    /* The legacy API still measures local cache age from processing time. */
+    active(&d,AUDIO_DISCOVERY_SEEK);
+    assert(report(&d,3,adv,al,1000000)==AUDIO_OK && audio_discovery_get(&d,0,2000300,&out)==AUDIO_OK);
+    active(&d,AUDIO_DISCOVERY_SEEK);
+    assert(captured(&d,3,adv,al,300,2000300)==AUDIO_E_STALE && !d.candidates[0].used && !d.revision && !d.fault);
+    active(&d,AUDIO_DISCOVERY_SEEK);
+    assert(captured(&d,3,adv,al,0,300)==AUDIO_E_ARGUMENT && !d.revision && !d.fault);
+    assert(captured(&d,3,adv,al,301,300)==AUDIO_E_ARGUMENT && !d.revision && !d.fault);
+    assert(captured(&d,3,adv,al,99,300)==AUDIO_E_STALE && !d.revision && !d.fault);
+    active(&d,AUDIO_DISCOVERY_SEEK);
+    assert(captured(&d,3,adv,al,400,1000)==AUDIO_OK);saved=d.candidates[0];
+    uint8_t changed[40];memcpy(changed,adv,al);changed[2]=2;
+    assert(captured(&d,3,changed,al,399,1001)==AUDIO_E_STALE && !memcmp(&saved,&d.candidates[0],sizeof(saved)));
+    assert(captured(&d,3,adv,al,400,1002)==AUDIO_OK && d.candidates[0].announce_us==400 && d.candidates[0].revision==saved.revision);
+    /* An expired malformed queued copy cannot invalidate a fresher peer. */
+    assert(captured(&d,3,adv,al,2100000,2100000)==AUDIO_OK);saved=d.candidates[0];
+    const uint8_t bad[]={11,3,'x'};
+    assert(captured(&d,3,bad,sizeof(bad),300,2100001)==AUDIO_E_STALE && !memcmp(&saved,&d.candidates[0],sizeof(saved)));
+    active(&d,AUDIO_DISCOVERY_SEEK);
+    assert(captured(&d,3,adv,al,300,1000)==AUDIO_OK && captured(&d,8,rsp,rl,350,1001)==AUDIO_OK);
+    assert(captured(&d,3,adv,al,1900000,1900001)==AUDIO_OK);
+    assert(audio_discovery_get(&d,0,2000350,&out)==AUDIO_OK && !out.response_length && out.announce_us==1900000);
+    active(&d,AUDIO_DISCOVERY_SEEK);assert(report(&d,3,adv,al,0)==AUDIO_E_STALE && d.fault==AUDIO_E_STALE);
+}
 int main(void)
 {
     assert(audio_device_info_encode(&local,(const uint8_t *)"WS63AUDIO",9,adv,sizeof(adv),&al,rsp,sizeof(rsp),&rl)==AUDIO_OK);
-    lifecycle();failures();candidates();hostile();
+    lifecycle();failures();candidates();hostile();ingress_age();
     puts("Owned discovery lifecycle/cache model only; no SDK radio or third-party claim");return 0;
 }

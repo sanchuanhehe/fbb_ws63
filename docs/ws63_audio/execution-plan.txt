@@ -5513,3 +5513,14 @@ Host延迟5ms保留原receipt/目标99/cutoff，未移动下一组；取消不�
 详sync-frame-contract.md及timed-native-sdu-software-20261118-r1/review.json；继续实际
 平台绑定/正常协议及接收链，不开放SDK多片/重启/安全恢复限制，不重跑prehost矩阵。
 高格式低时延/AUTO、安全/资源/恢复/SLE/第三方/长测与M0～M5继续未完成。
+
+2026-11-18 a3e18860接续：候选客户端ingress年龄契约（goal ACTIVE）
+原D1b1的announce/response实际存owner处理时间，不能称回调ingress。现仅显式候选
+客户端用同一cache的captured入口，保留原捕获时刻、2s TTL/旧片拒绝，连接前再核对
+validate期间过期；旧radio-only处理时间策略保留。BUILD/REQUEST及manifest升级2，
+工具保留v1=owner-processing解释，不追认源年龄。1244/1245主机、1370工具、四SDK
+通过；旧两D1a只读重放不变，无本轮设备操作。普通secure周期PCM sign与旧候选相同。
+保留时钟复现FAIL及query-only被错误要求PLAYOUT_WAKE的构建FAIL；后者复用原
+media_session分类修正，失败/成功镜像相同，普通PCM门禁不删除。详device-discovery.md
+与discovery-ingress-software-20261118-r1/review.json；新客户端实板/故障、server/
+安全history、标准数据面/高目标/AUTO/安全恢复/SLE/第三方/长测及M0～M5未完成。

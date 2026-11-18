@@ -50,6 +50,14 @@ audio_result audio_discovery_poll(audio_discovery *,uint64_t now_us);
 audio_result audio_discovery_report(audio_discovery *,uint32_t generation,const uint8_t address[6],
     uint8_t address_type,int16_t rssi,uint8_t event_type,uint8_t data_status,
     const uint8_t *payload,size_t length,uint64_t now_us);
+/* SAME parser/cache owner, but callback-ingress age for candidate connection.
+ * captured_us is a local copied-callback observation, NOT RF arrival. Processing
+ * now_us still governs lifecycle/monotonic checks. Queuing must not refresh TTL;
+ * expired/older reports never replace a fresher same-part candidate. The legacy
+ * synchronous entry above keeps its processing-clock cache policy. */
+audio_result audio_discovery_report_captured(audio_discovery *,uint32_t generation,const uint8_t address[6],
+    uint8_t address_type,int16_t rssi,uint8_t event_type,uint8_t data_status,
+    const uint8_t *payload,size_t length,uint64_t captured_us,uint64_t now_us);
 audio_result audio_discovery_get(audio_discovery *,unsigned index,uint64_t now_us,
     audio_discovery_candidate *);
 /* Owned hint only. Selection does NOT connect, authenticate, pair, confirm PCM
