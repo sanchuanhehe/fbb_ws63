@@ -2583,3 +2583,11 @@ sync-frame-contract.md和periodic-body-hardware-20261118-r1/review.json。下一
 实板Host等待/退休观察并冻结硬件复验，不以继续增模型替代两板。RF/唯一头/第三方、
 UNCONFIRMED/UNKNOWN/补零逐次归因、真实MIC/校准时延/高格式低时延/AUTO/恢复/SLE/
 长测与M0～M5仍未完成，goal ACTIVE。
+
+2026-11-18 接续4f4bd841：标准BODY320显式Host入口候选软件完成，未计硬件通过。
+沿用原最多1条FIFO/任务/STOP与父状态围栏，不新建接收入口；构建metadata2区别于
+旧高SDU metadata1，schema1统计复用且观察器要求实际记录。默认基线未启用。
+actual-native/service四个entry例加入，640 ABI1264 ASan/UBSan、1388工具、两SDK/
+静态链与栈审计通过。首个fixture重复声明FAIL保留，非生产回退/放宽判据。
+随后按预声明原版/候选ABBA与角色交换执行；F=B布局/RF/唯一头仍未实施/未闭合，
+SDK重启/安全恢复、旧错误、高格式低时延/AUTO及M0～M5保持未完成。

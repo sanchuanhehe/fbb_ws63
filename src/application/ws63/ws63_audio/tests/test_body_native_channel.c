@@ -19,7 +19,8 @@ static void stop_arrival(void)
 {model_rx_feed(owned_body,current_group,sequence,0);}
 int main(int argc,char **argv)
 {
-    assert(argc==2);unsigned created=0;audio_iob_service_timing timing=open_model_channel((unsigned)strtoul(argv[1],NULL,10),&created);
+    assert(argc==2 || (argc==3 && !strcmp(argv[2],"entry")));unsigned early=(unsigned)(argc==3);
+    unsigned created=0;audio_iob_service_timing timing=open_model_channel((unsigned)strtoul(argv[1],NULL,10),&created);
     assert(model_rx_live && native_rx && native_user==&channel);
     const audio_backend backend={.capabilities=AUDIO_BACKEND_REQUIRED|AUDIO_BACKEND_RECEIVE_BUDGET_EXPERIMENT,.tx_credits=2,
         .lock=lock,.unlock=unlock,.in_isr=interrupt,.now_us=clock_now,.request=request,.transmit=transmit};
@@ -54,17 +55,28 @@ int main(int argc,char **argv)
             model_rx_feed(malformed,current_group,sequence,0);memset(malformed,0x7e,323);
             assert(ws63_service_channel_poll(&channel)==AUDIO_OK && received==cycle && !channel.rx.stats.used && !core.stats.rx_used && !channel.fault && channel.rx_push_failed==failed+1u);++head_rejected;
         }
-        model_rx_feed(owned_body,current_group,sequence,0);assert(ws63_service_channel_poll(&channel)==AUDIO_OK);
-        model_rx_feed(owned_body,current_group,sequence,0);assert(ws63_service_channel_poll(&channel)==AUDIO_OK);
+        model_rx_feed(owned_body,current_group,sequence,0);
+        if(early) {
+            uint32_t runs=channel.rx_entry.runs;channel.parent_update_pending=1;
+            assert(ws63_service_channel_poll_rx_entry(&channel)==AUDIO_OK && native_custody().used==1 && channel.rx_entry.runs==runs);
+            channel.parent_update_pending=0;
+            assert(ws63_service_channel_poll_rx_entry(&channel)==AUDIO_OK && channel.rx_entry.runs==runs+1u && !native_custody().used && received==cycle);
+        } else assert(ws63_service_channel_poll(&channel)==AUDIO_OK);
+        model_rx_feed(owned_body,current_group,sequence,0);
+        assert((early?ws63_service_channel_poll_rx_entry(&channel):ws63_service_channel_poll(&channel))==AUDIO_OK);
         assert(channel.rx.stats.accepted==1 && !channel.rx.stats.delivered && channel.rx.stats.duplicates==1 && received==cycle && !native_custody().used);
         duplicates+=channel.rx.stats.duplicates;
         uint64_t due=0;assert(ws63_service_channel_next_delivery(&channel,generation,&due)==AUDIO_OK && due>now);
-        now=due;assert(ws63_service_channel_poll(&channel)==AUDIO_OK && audio_poll(&core)==AUDIO_OK && received==cycle+1u);
+        /* Entry admits before target; bulk work may resume after it. The
+         * original target/cutoff stay fixed and formal dispatch stays tasked. */
+        now=due+(early?100u:0u);assert(ws63_service_channel_poll(&channel)==AUDIO_OK && audio_poll(&core)==AUDIO_OK && received==cycle+1u);
         play_us=complete_us+60000u;assert(core.next_playout==play_us && consumed==cycle);
         /* STOP already queued: one callback is rejected by the service. An
          * IRQ after native poll then races the actual pause/borrower fence. */
         model_rx_feed(owned_body,current_group,sequence,0);uint32_t stopped=channel.rx_stopped;
         operation(AUDIO_STOP);assert(core.state==AUDIO_STOPPING && stop_token);
+        if(early) {uint32_t runs=channel.rx_entry.runs;
+            assert(ws63_service_channel_poll_rx_entry(&channel)==AUDIO_OK && channel.rx_entry.runs==runs && native_custody().used==1);}
         model_rx_after_poll=stop_arrival;
         assert(ws63_service_channel_poll(&channel)==AUDIO_E_BUSY && channel.rx_stopped==stopped+1u && channel.rx_drain_held);
         ++stopped_callbacks;ws63_native_rx_custody held=native_custody();assert(held.used==1 && !held.borrowed);

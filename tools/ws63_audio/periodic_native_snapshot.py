@@ -33,10 +33,13 @@ QUIET={
 }
 
 
-def fields(periodic):
+def fields(periodic,early=False):
     result=dict(QUIET)
     if not periodic:return result
     channel="'audio_service_session.c'::channel."
+    if early:
+        for k in ('checks','runs','gated','errors','saturated'):
+            result['rx_entry_'+k]=channel+'rx_entry.'+k
     endpoint="'audio_pcm_endpoint.c'::retired_reports.slots[0].endpoint."
     for k in ('rx_seen','rx_pushed','rx_push_failed','invalid_media_rx','stale_media_rx','prestart_rx','rx_sync_dropped'):
         result[k]=channel+k
@@ -113,7 +116,9 @@ def capture(serial,build,out,flash_record,periodic):
         raise ValueError('single-session periodic BODY candidate only')
     out.mkdir(exist_ok=False);shutil.copy2(__file__,out/'driver.py')
     args=[str(GDB),'-batch','-ex','file '+json.dumps(str(build/'ws63-audio.elf'))]
-    names=fields(periodic)
+    entry=m.get('pcm_rx_entry_version',0)
+    if type(entry) is not int or entry not in (0,2):raise ValueError('typed periodic RX entry selection required')
+    names=fields(periodic,entry==2)
     for expr in names.values():args+=['-ex','p/x &'+expr,'-ex','p sizeof('+expr+')']
     raw=subprocess.check_output(args,text=True);(out/'gdb-layout.txt').write_text(raw);layout=locations(raw,names)
     commands=['init','poll off','set status [catch {','halt 2000','ws63_ap1_sync_dcache','targets WS63.ap1']

@@ -928,6 +928,10 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
     result=service_timing_observation(data,parent,generation,epoch,role,bytes.fromhex(wires[0].decode()),True,body_periodic=True)
     p=result['body_policy']['policy_record']
     result['checks']['manifest_MIC_matches_policy']=bool(p and p['mic']==profile['mic_bytes'])
+    from parameter_evidence import rx_entry_observation
+    entry=rx_entry_observation(data,parent,profile['rx_entry_version'])
+    result['rx_entry']=entry
+    result['checks']['bounded_RX_entry_policy']=entry['observation_pass']
     if profile['journal_version']:
         from control_journal_evidence import control_journal_observation
         journal=control_journal_observation(data,[],[],version=2,baseline=True,expected_parent=parent)

@@ -3381,7 +3381,7 @@ foreach(body_periodic_mode plain secure)
             add_executable(${body_periodic_target} tests/test_body_native_channel.c platform/ws63_service_channel.c
                 platform/ws63_service_timing.c platform/ws63_service_timed_sdu.c platform/ws63_service_sdu.c
                 platform/ws63_radio_planner.c platform/ws63_native_iob.c)
-            target_compile_definitions(${body_periodic_target} PRIVATE WS63_TEST_REAL_NATIVE_RX=1)
+            target_compile_definitions(${body_periodic_target} PRIVATE WS63_TEST_REAL_NATIVE_RX=1 WS63_AUDIO_PCM_RX_ENTRY=1)
             target_compile_options(${body_periodic_target} PRIVATE -ffunction-sections -fdata-sections)
             target_link_options(${body_periodic_target} PRIVATE -Wl,--gc-sections,--wrap=ws63_native_iob_init,--wrap=ws63_native_iob_rx_epoch)
         else()
@@ -3404,6 +3404,8 @@ foreach(body_periodic_mode plain secure)
             COMMAND test_body_periodic_channel_${body_periodic_mode} ${body_periodic_role})
         add_test(NAME actual_native_RX_to_BODY_service_${body_periodic_mode}_${body_periodic_role}
             COMMAND test_body_periodic_native_rx_${body_periodic_mode} ${body_periodic_role})
+        add_test(NAME bounded_BODY_entry_RX_${body_periodic_mode}_${body_periodic_role}
+            COMMAND test_body_periodic_native_rx_${body_periodic_mode} ${body_periodic_role} entry)
     endforeach()
     add_test(NAME normal_body_periodic_native_${body_periodic_mode} COMMAND test_body_periodic_native_${body_periodic_mode})
 endforeach()

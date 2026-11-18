@@ -475,10 +475,12 @@ def admission_phase_observation(timing, failure_review, cycle, trace, runtime=No
 def rx_entry_observation(data, parent, revision):
     result=dict(observation_pass=False,full_acceptance=False,scope='retired Host entry calls, not SDUs, CPU/WCET or quality acceptance')
     try:
-        if type(revision) is not int or revision not in (0,1):raise ValueError('explicit RX entry revision required')
+        if type(revision) is not int or revision not in (0,1,2):raise ValueError('explicit RX entry revision required')
         if not revision:
             if b'] RX_ENTRY_SCOPE ' in data:raise ValueError('unselected RX entry scope present')
             return dict(result,observation_pass=True,selected=False)
+        if revision==2 and (b'BODY_TRANSPORT version=2 ' not in data or b'BODY_PERIODIC_POLICY version=1 ' not in data):
+            raise ValueError('BODY RX entry requires explicit periodic transport records')
         h=_row(data,'RX_ENTRY_SCOPE','version parent checks runs gated errors saturated max_records stage irq','PCM')
         if (h is None or h['version']!=1 or h['parent']!=parent or not 0<h['runs']<=h['checks']<2**32 or
                 h['gated']<0 or h['checks']!=h['runs']+h['gated'] or h['errors'] or h['saturated'] or

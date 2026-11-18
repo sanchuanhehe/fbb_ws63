@@ -7461,3 +7461,18 @@ BN1/BN2 producer快照边界（2026-11-18）：
   该轮采用原serial_flash/control_campaign工具，预声明角色/次数/失败退休条件见
   readiness-producer-body-20261118-r1/matrix-plan.json。四轮均FAIL，未修改观察判据；
   细节见sync-frame-contract.md。E310仍309，未把该RF算成音频证据。
+
+BODY320 Host入口准入（默认OFF，2026-11-18）：
+  在原完整--pcm-body-periodic构建命令末尾增加--pcm-rx-entry即可。依赖与输出沿用
+  build_audio.py；仅构建不会操作设备。BODY manifest pcm_rx_entry_version=2，普通
+  BODY0及旧high-SDU1保持。复用原guarded worker，每Host入口最多一条既有native
+  FIFO，正常bulk随后执行；没有新队列/ISR应用回调或放宽目标/截止。
+  RX_ENTRY_SCOPE继续schema1；periodic-body-capture要求两端同策略与真实入口计数，
+  缺失/错误/饱和仍失败。旧parameter_evidence的high-SDU流程不变，不把旧日志升级。
+  periodic_native_snapshot.py在metadata2且--periodic时额外取5个固定入口计数；仍须
+  实验退休后短暂停/同步cache/恢复，不把调用数当正式SDU或静态quiet当全资源证明。
+  实际native/service C定向：test_body_periodic_native_rx_{plain,secure} ROLE entry，
+  两角色；CTest bounded_BODY_entry_RX_*。复现全量仍test_host.py NEW --sanitize。
+  Python命令仍unittest discover -s tools/ws63_audio -p 'test_*.py'。源码/结果/两SDK/
+  静态调用链/签名/失败输入见body-entry-software-20261118-r1；不宣称硬件优化已通过。
+  实际烧录/复位必须沿用serial_flash/control_campaign及两授权板、退休安全边界。

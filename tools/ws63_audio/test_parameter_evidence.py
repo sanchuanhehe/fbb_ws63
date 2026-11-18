@@ -464,6 +464,12 @@ class AdmissionChain(unittest.TestCase):
 
 
 class RxEntry(unittest.TestCase):
+    def test_body_build_contract_reuses_record_schema_but_requires_transport(self):
+        raw=b'[AUDIOPCM] RX_ENTRY_SCOPE version=1 parent=91 checks=2000 runs=1800 gated=200 errors=0 saturated=0 max_records=1 stage=5 irq=0\n'
+        transport=b'[AUDIOCTRL] BODY_TRANSPORT version=2 mode=periodic\n[AUDIOPCM] BODY_PERIODIC_POLICY version=1 parent=91\n'
+        self.assertFalse(rx_entry_observation(raw,91,2)['observation_pass'])
+        self.assertTrue(rx_entry_observation(transport+raw,91,2)['observation_pass'])
+        self.assertFalse(rx_entry_observation(transport+raw,91,0)['observation_pass'])
     def test_calls_are_not_sdu_counts_or_quality(self):
         raw=b'[AUDIOPCM] RX_ENTRY_SCOPE version=1 parent=91 checks=2000 runs=1800 gated=200 errors=0 saturated=0 max_records=1 stage=5 irq=0\n'
         x=rx_entry_observation(raw,91,1)

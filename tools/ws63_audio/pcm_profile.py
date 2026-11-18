@@ -50,7 +50,14 @@ def zero_trace_policy(build):
 
 def rx_entry_policy(build):
     revision=build.get('pcm_rx_entry_version',0)
-    if type(revision) is not int or revision not in (0,1):raise ValueError('typed RX entry version required')
+    if type(revision) is not int or revision not in (0,1,2):raise ValueError('typed RX entry version required')
+    if revision==2:
+        # Same bounded owner/STOP worker; a different build admission contract.
+        # Do not silently inherit the high-SDU observer/restart prerequisites.
+        node=build.get('control_node',build.get('node'))
+        if 'node' in build and build['node']!=node:raise ValueError('RX entry node identity mismatch')
+        periodic_body_profile(dict(build,control_node=node))
+        return revision
     if revision and (rx_admission_policy(build)!=1 or any(type(build.get(k)) is not int or build[k]!=v for k,v in
             (('pcm_control_due_version',1),('pcm_host_stage_version',2),('pcm_timed_restart_version',1)))):
         raise ValueError('RX entry requires same-entry trace and timed owned control checkpoints')
@@ -137,6 +144,7 @@ def periodic_body_profile(build):
         any(type(build.get(k,0)) is not int or build.get(k,0)!=0 for k in zero) or
         type(build.get('control_node')) is not int or build['control_node'] not in (1,2) or
         type(build.get('pcm_body_periodic_journal_version',0)) is not int or build.get('pcm_body_periodic_journal_version',0) not in (0,1) or
+        type(build.get('pcm_rx_entry_version',0)) is not int or build.get('pcm_rx_entry_version',0) not in (0,2) or
         build.get('pcm_startup')!='ready-gate' or
         type(build.get('pcm_secure_experiment')) is not bool or
         build.get('parent_fresh_pair_experiment') is not build['pcm_secure_experiment'] or
@@ -145,6 +153,7 @@ def periodic_body_profile(build):
         raise ValueError('explicit periodic BODY v1 candidate and exact declared policy required')
     return dict(period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
         journal_version=build.get('pcm_body_periodic_journal_version',0),
+        rx_entry_version=build.get('pcm_rx_entry_version',0),
         physical_bound_verified=False,full_acceptance=False)
 
 

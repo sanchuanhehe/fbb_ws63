@@ -41,5 +41,11 @@ class SnapshotTests(unittest.TestCase):
         for row in ({},{'retired_used':0,'retired_dropped':0},{'retired_used':1,'retired_dropped':1},{'retired_used':2,'retired_dropped':0}):
             self.assertFalse(frozen_report_available(row))
 
+    def test_optional_entry_counters_use_only_the_selected_layout(self):
+        base=fields(True);early=fields(True,True)
+        self.assertEqual(set(early)-set(base),{'rx_entry_'+k for k in ('checks','runs','gated','errors','saturated')})
+        self.assertLess(len(early),160)
+        self.assertEqual(fields(False,True),QUIET)
+
 
 if __name__=='__main__':unittest.main()

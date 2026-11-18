@@ -116,6 +116,21 @@ def fixture(role=0,secure=False,node=1,instant=10000):
 
 
 class PeriodicBodyEvidence(unittest.TestCase):
+    def test_body_entry_requires_actual_owned_record_without_relaxing_timing(self):
+        raw,_=fixture();meta=build();meta['pcm_rx_entry_version']=2
+        x=periodic_body_observation(raw,meta,7,19,2,0)
+        self.assertFalse(x['checks']['bounded_RX_entry_policy'])
+        record=b'[AUDIOPCM] RX_ENTRY_SCOPE version=1 parent=7 checks=200 runs=180 gated=20 errors=0 saturated=0 max_records=1 stage=5 irq=0\n'
+        # Preserve its one original BODY declaration. A duplicate declaration
+        # correctly fails the independent encapsulation/timing observer.
+        data=raw+record
+        observed=periodic_body_observation(data,meta,7,19,2,0)
+        self.assertTrue(observed['checks']['bounded_RX_entry_policy'])
+        self.assertFalse(observed['full_acceptance'])
+        baseline=periodic_body_observation(raw,build(),7,19,2,0)
+        for k,v in baseline['checks'].items():
+            if k!='bounded_RX_entry_policy':self.assertEqual(observed['checks'][k],v)
+        self.assertFalse(periodic_body_observation(data,build(),7,19,2,0)['checks']['bounded_RX_entry_policy'])
     def test_explicit_profile_does_not_enable_ordinary_campaign_or_claim_rf(self):
         for secure in (False,True):
             m=build(secure);r=periodic_body_profile(m);self.assertEqual(r['mic_bytes'],4 if secure else 0)

@@ -3341,3 +3341,40 @@ E310 RX2仍309，无音频RF证据；软件BODY唯一责任、链接态/类型�
 F=B单变量另立对照，未实施。UNCONFIRMED、旧298/300/UNKNOWN、补零逐次归因、真实
 MIC/校准E2E、周期重启/安全恢复、SLE/第三方/长测/高格式低时延/AUTO及M0～M5仍
 未完成，goal ACTIVE。
+
+### 2026-11-18 接续4f4bd841：BODY的有界Host入口准入候选（默认不变）
+
+先复核无活动实验与原四轮FAIL。第四轮G首BODY的同板/同counter11记录：
+RX envelope结束3212147us（payload已复制、FIFO发布之前），投影latest3213066us，
+Host RX入口3213744us，task clock区间3214307..3214315us，准入3214464us。
+复制观察结束时余919us，至Host入口1597us，入口已晚678us、准入晚1398us。
+该区间含原生ISR尾部、队列、前置处理与IRQ/抢占，不当纯CPU或精确FIFO等待；
+是条件投影而非物理r1。证明这一个样本不是BODY缺失，不证明所有迟到均由同一原因。
+原始身份/时间与独立核查在periodic-body-hardware-20261118-r1/review.json。
+
+复用现有ws63_service_channel_poll_rx_entry，不新建队列/任务/接收处理者：在Host
+入口、SSAP/LLCP/属性bulk之前，最多借用一个原生FIFO记录；仍经receive_admission、
+radio/owner/security/generation、STOP/public state等原检查，随后走正常标准拆头/
+周期准入，普通完整poll照常执行。既有worker和C源不改，只开放明确的BODY构建契约。
+--pcm-body-periodic额外显式--pcm-rx-entry选择manifest pcm_rx_entry_version=2；不带
+保持0，旧high-SDU入口仍version1及原依赖。禁止混用旧trace/restart/高格式旁路。
+RX_ENTRY_SCOPE仍schema1（结构未变）；版本2指构建准入范围，不是新线上报文。
+观察器要求两端同版本、实际退休入口计数/无错/无饱和、BODY/周期声明，缺记录失败。
+不删除原r1匹配/准入/派发、map、正式回调或消费检查，不把入口调用数当SDU数。
+
+在原actual-native-FIFO/service测试入口加entry参数，plain/secure两角色四例：真实
+RXPD释放即销毁源，入口完成copy借用/标准准入，bulk故意越过同一原目标100us后仍
+任务交付；父update pending及STOP已排队时入口不取数据，正常STOP竞态/退休/重启/
+RELEASE总账不变。是时钟/Controller夹具，不是SDK重启/实板调度证明。首个Python
+fixture误重复BODY声明导致独立门禁FAIL；保留失败输入/日志，仅纠正测试重复声明。
+
+640B存储ABI全量1264 ASan/UBSan通过；1388工具测试通过；两端secure SDK构建、
+实际三条入口调用链与静态栈审计完成。1440 ABI未本轮重跑；当前候选仍320B/10ms，
+SDK周期restart/recovery guard不开放。源/命令/SDK/sign/ELF/hash/主机JUnit/门禁见
+body-entry-software-20261118-r1与build-body-entry-secure-node{1,2}-20261118-r1，
+完整前缀artifacts/ws63-audio/。软件通过不声称Host迟到已修好。
+
+下一冻结两端候选，与f3原版在两个G/T映射做预声明ABBA重复硬件对照；都用同布局
+F=B+4/D=F+3、原业务/无线/60ms/r1/2ms/credit。每轮先确认资源安全退休再下一轮，
+保留全部FAIL，报告真实源首末跨度。若出现新故障或资源未静止即停下取证，不自动
+重启或清零。此处不替代后续实板记录，不增加RF/互通或M0～M5完成结论。

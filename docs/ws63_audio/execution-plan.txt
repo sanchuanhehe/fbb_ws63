@@ -5603,3 +5603,11 @@ DRAIN，credit2/公开池0。新有界现场工具可在退休后halt/cache-sync
 输入SHA见periodic-body-hardware-20261118-r1/review.json；详细表与源码/固件身份见
 sync-frame-contract.md。未开放路径、唯一封装/标准互通、M0～M5及既定高格式低时延/
 AUTO等保持未完成，goal ACTIVE，不重置既有计划。
+
+2026-11-18 4f4bd841后：已复用现有有界Host入口RX worker，为BODY320增加显式
+--pcm-rx-entry/metadata2，默认0/原high-SDU1保留。首包证据表明复制观察结束至Host
+入口1597us，跨过本地投影目标，不能称空口缺帧；未知区间不当纯CPU或通用根因。
+1264主机/1388工具/两SDK及静态链通过后立即冻结原版/入口版ABBA两角色硬件矩阵，
+不先追加组合覆盖；原STOP/owner/安全/r1/2ms/缓存/credit与时隙全部保持。SDK周期
+重启/恢复仍guarded，软件模型不替代实板。见sync-frame-contract.md与body-entry-
+software-20261118-r1；硬件结果另记，goal ACTIVE。

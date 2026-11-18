@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from pcm_profile import periodic_body_capture_profile,campaign_profile,_campaign_profile_common
+from pcm_profile import periodic_body_capture_profile,campaign_profile,_campaign_profile_common,rx_entry_policy
 from body_transport_evidence import capture_profile
 from control_journal_evidence import required_link_edges
 from service_timing_evidence import periodic_body_capture
@@ -48,6 +48,18 @@ def frozen(root):
 
 
 class PeriodicCapture(unittest.TestCase):
+    def test_explicit_body_entry_uses_same_pair_without_trace_or_restart(self):
+        pair={s:dict(build(n),pcm_rx_entry_version=2) for s,n in zip(SERIALS,(1,2))}
+        self.assertEqual(periodic_body_capture_profile(pair),(10000,320,False))
+        for b in pair.values():self.assertEqual(rx_entry_policy(b),2)
+        bads=[('pcm_rx_entry_version',True),('pcm_rx_entry_version',1),('pcm_body_periodic_version',0),
+              ('pcm_recovery_experiment',True),('pcm_receive_cache_ms',40),('pcm_duration_ms',3000)]
+        for key,value in bads:
+            other=copy.deepcopy(pair);other[SERIALS[0]][key]=value
+            with self.subTest(key=key),self.assertRaises(ValueError):periodic_body_capture_profile(other)
+        other=copy.deepcopy(pair);other[SERIALS[0]]['pcm_rx_entry_version']=0
+        with self.assertRaises(ValueError):periodic_body_capture_profile(other)
+
     def test_explicit_pair_reuses_common_checks_without_relaxing_old_modes(self):
         b={s:build(n) for s,n in zip(SERIALS,(1,2))}
         self.assertEqual(periodic_body_capture_profile(b),(10000,320,False))
