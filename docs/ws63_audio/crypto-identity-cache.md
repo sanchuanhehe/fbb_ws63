@@ -207,3 +207,49 @@ OPEN选定静态路径2896B、SRAM输入123381B，非完整栈/总RAM/中断峰�
 PCM320/10ms、60ms/r1/2ms/credit2/PHY不变。源1000ms本地STOP触发、对端跟随；30s
 仅观察窗口。未执行前不声明硬件改善。命中不是MIC/空口/交付/时延通过，原FAIL、
 RF唯一封装、SDK周期restart/恢复限制、高格式低时延/AUTO及M0～M5仍未完成。
+
+### 2026-11-18 f47cc7c0 后真实 BODY320 cache 对照：执行5/8，因新安全故障停止
+
+固定ACCA/ACCA八轮；实际1..5均烧录/复位/采集，两端每轮最终owned字段0、CPU运行、
+public/native池0、credit2。第5轮T305新AUDIO_E_SECURITY(-10)触发停止，6..8未执行，
+原safe_for_next=false及allowlist不改，不把退休成功改成该故障已修复。当前安装A：
+G301=node1/T305=node2（813b0fa4签名），两端已park；没有继续复位/强清。
+
+| 轮 | cache | G/T | G正式=消费 | T正式=消费 | 端点fault G/T |
+|---|---|---|---:|---:|---|
+|1|OFF|301/305|0|87|-8/-3|
+|2|ON|301/305|5|100|0/0|
+|3|ON|305/301|2|90|0/0|
+|4|OFF|305/301|0|89|-8/-3|
+|5|OFF|301/305|0|90|-8/-10|
+
+合计463正式=463有效数字消费，bad/duplicate0。26个有界正式callback CRC独立重算
+及10方向首BODY按同OPEN/真实wire counter匹配，业务320B无RX skip2；仅有界样本导出，
+不是导出所有帧内容。全部原control-result/periodic_chain_observed保持FAIL/false，
+不宣称99.9%或标准互通。两ON轮cache install/clear各1、miss/reject/live failure0，
+hits等于task+ISR，机制账闭合不代表安全负面/空口通过。G仍95/97帧Host准入迟拒，
+T第二ON轮10帧迟派发；不能把这批明确软件丢弃称无线丢包或靠cache命中宣称修复。
+
+四个正常端source首末跨度989403/1029728/989279/1019349us；其余六个故障端
+989675/1279451/989891/1299459/988755/1259245us。1000ms是node1 STOP触发；30s
+仅观察窗口。正常STOP已交付尾帧排空9帧，STOP保留关联/最终RELEASE日志独立；
+SDK周期再次START/安全恢复依旧guarded，未由opaque/模型替代。正常可见栈水位
+max3896/8192、overflow0，故障全阶段栈仍缺；有限样本非WCET。
+
+C/node1 signed SHA256 bfbd3619ab424a85a544912cbbde182bb326be3c048d6cf452b50b66fa44f52e；
+C/node2 d9fec6962dd71f72bb844eaee170dc15e7c0a1f7dc7ca798812234f03ddc7c1c。
+A签名/813来源沿用上节，ON来源f47cc7c0；全清单readiness-body-cache-ac-20261118-r1/
+matrix-plan.json。命令逐轮round-NN.json，10次flash-*、10份UART/snapshot-*原件保留。
+独立复现：python3 artifacts/ws63-audio/body-cache-hardware-20261118-r1/review.py；
+99输入SHA在input-sha256.json，原错误和round5-triage.json单列。
+
+第5轮不是已证map不一致：stage10为WS63_START_SECURITY，即event-map之前crypto_live
+返回-10；首次/当前live map及两端wire仍一致。T先有一次child live failure，随后
+本地UART CONNECTION down，原鉴权已确认；G则无正式RX watchdog后关闭父连接。
+父关闭引发T安全拒绝是合理假设，但现日志不保留首次失败具体谓词/同钟时刻，不能
+断言其原因，更不命名错误密钥/MIC/重放或把-10改取消。下一最小补证应复用现有
+crypto observation，首次失败有界保存确切拒绝边界，退休后任务输出；不放宽安全门。
+
+F=B+4、D=F+3、P0=B+2、native323/TXPD327含MIC4均保持，F=B未实验。RF仍309，
+唯一线上头生成者/第三方、UNKNOWN/TX UNCONFIRMED、校准E2E、长测、安全恢复/SLE、
+高格式低时延/AUTO及M0～M5未完成。软件节点已及时接回真实两板，不以新模型替代。

@@ -5653,3 +5653,12 @@ OPEN选定静态路径2896B、SRAM输入123381B，非完整栈/总RAM/中断峰�
 PCM320/10ms、60ms/r1/2ms/credit2/PHY不变。源1000ms本地STOP触发、对端跟随；30s
 仅观察窗口。未执行前不声明硬件改善。命中不是MIC/空口/交付/时延通过，原FAIL、
 RF唯一封装、SDK周期restart/恢复限制、高格式低时延/AUTO及M0～M5仍未完成。
+
+2026-11-18 f47cc7c0 BODY cache对照已真实执行5/8：G/T正式=消费0/87、5/100、2/90、
+0/89、0/90，463总、bad/duplicate0，全部原FAIL。ON机制账正常但G95/97准入迟拒
+仍严重，不推广默认。正常9尾帧DRAIN；所有末态池0/credit2，source真实0.989..1.299s
+与30s观察分开。第5轮OFF T305新-10为start-security而非已证map错误，按冻结规则
+停止，6..8未执行；两端park、未继续复位。缺首次crypto拒绝谓词，下一复用有界现有
+observation补证，不改安全门/缓存/r1/2ms/credit/无线。详sync-frame-contract及
+body-cache-hardware-20261118-r1/review.json(99输入SHA/26有界CRC/10方向首BODY)。
+当前A/813 G301/T305；M0～M5、RF唯一封装/重启恢复/高目标/AUTO/长测仍未完成。
