@@ -7375,3 +7375,18 @@ sync-frame-contract.md当日接入节及timed-body-bridge-software-20261118-r1/r
   QEMU socket与编译配额都应保留失败，本工具不会改变设备访问权限或自动重试。
   最终参数/原始失败/实际命令/限制见sync-frame-contract.md当日节及
   native-rx-formal-software-20261118-r1/review.json；不开放SDK多片/restart/恢复能力。
+
+原厂RX长度与边界扩展（2026-11-18；本地软件，无设备动作）：
+  在上述命令增加--native-rx-length，须保留--native-receive --case-set formal-sdu
+  --counter-functions native --profiles plain secure；不能混用local FIFO或其他模式。
+  使用相同依赖/输出，额外冻结原库comm对象及函数section SHA/弱化清单，实际执行
+  evt_task_gle_get_rx_length，观察每次RXPD读、函数结果及MIC查询前后计数。MIC查询
+  本身仍为夹具，不执行MIC或原厂全RX ISR，不是RF/ROM/加密认证。
+  正常64模型SDU后独立RX-only绑定注入每VM14边界包，验证容量拒绝/任务拆头失败、
+  借用及释放对账；不能将原生副本回调数当正式PCM数。ELF仍禁止烧板。
+  输出额外rx_length_calls/records/custody/MIC查询数；审查需显式
+  native_rx_length_required=True，旧模式和缺证据必须拒绝。测试沿用：
+    PYTHONPATH=tools/ws63_audio python3 -m unittest test_native_pcm_contract test_native_tx_contract
+  原始SDK静态Flash函数及当前raw容量缺口详sync-frame-contract.md当日节和
+  native-rx-length-software-20261118-r1/review.json。此命令保留整改前1440 raw上限，
+  不能用其通过宣称1440业务+协议头已完整接通，也不改变SDK能力或保护条件。

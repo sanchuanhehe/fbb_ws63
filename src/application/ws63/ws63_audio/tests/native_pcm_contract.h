@@ -92,6 +92,9 @@ static void formal_operation(audio_operation op)
 #ifdef WS63_TX_CONTRACT_NATIVE_RX
 #include "native_pcm_rx_contract.h"
 #endif
+#ifdef WS63_TX_CONTRACT_NATIVE_RX_LENGTH
+__attribute__((noinline,section(".rx_fixture_text")))
+#endif
 static void formal_pipeline(unsigned kind,unsigned arg)
 {
     assert((kind==75 || kind==76) && arg<=1);formal_pdus=kind==75?1u:2u;formal_body=320u/formal_pdus+3u;
@@ -196,6 +199,9 @@ static void formal_pipeline(unsigned kind,unsigned arg)
     formal_operation(AUDIO_RELEASE);assert(formal_released==1 && formal_core.state==AUDIO_DISCONNECTED);
 #ifdef WS63_TX_CONTRACT_NATIVE_RX
     contract_rx_close();
+#ifdef WS63_TX_CONTRACT_NATIVE_RX_LENGTH
+    contract_rx_length_boundaries();
+#endif
 #endif
     ws63_contract_formal_counts[10]=formal_core.state;clean();
     ws63_contract_formal_counts[0]=1;ws63_contract_formal_version=1;

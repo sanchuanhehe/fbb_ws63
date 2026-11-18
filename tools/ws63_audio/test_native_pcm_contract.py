@@ -64,12 +64,81 @@ def native_rx_fixture(pdus=1,mic=0,arg=0):
 def native_review(r,profile='plain'):
     return independent_review(r,profile,counter_functions_required=True,formal_core_required=True,native_receive_required=True)
 
+def rx_length_fixture(pdus=1,mic=0,arg=0):
+    from native_tx_contract import RX_LENGTH
+    r=native_rx_fixture(pdus,mic,arg);n=8*pdus;size=320//pdus+3
+    raws=[size+mic]*n+[0,1,2,3,4,5,6,7,8,1440,1444,1445,1532,2047]
+    calls=[];queries=0
+    for raw in raws:
+        call=dict(name=RX_LENGTH[0],pc='0xa70200',args=[2,0],descriptor_address=0x49011000,
+            length_field=raw<<5,mic_queries_before=queries,result=0 if not raw else (raw-mic)&0xffff)
+        queries+=int(raw!=0);call['mic_queries_after']=queries;calls.append(call)
+        r['native_entries'].append(dict(name=RX_LENGTH[0],pc=call['pc']))
+        r['em_accesses'].append(dict(pc='0xa70214',op='R',width=2,address=0x4901101a,value=raw<<5))
+    m=0;records=[]
+    for i,raw in enumerate(raws[n:]):
+        length=0 if not raw else (raw-mic)&0xffff;accepted=int(0<length<=1440);m+=accepted
+        records.append([raw,length,accepted,((-11 if length<3 else -2)&0xffffffff) if accepted else 0,i+1,m])
+    r.update(native_rx_length_version=1,rx_length_calls=calls,rx_mic_queries=queries,rx_length_records=records,
+        rx_length_custody=[n+14,n+14,n+m,0,0,14-m,0,0,n+m,0,2,2,0,n+m,n+m,0,0,0])
+    return r
+
+
+def length_review(r,profile='plain'):
+    return independent_review(r,profile,counter_functions_required=True,formal_core_required=True,
+        native_receive_required=True,native_rx_length_required=True)
+
 
 def review(r,profile='plain'):
     return independent_review(r,profile,counter_functions_required=True,formal_core_required=True)
 
 
 class FormalCoreEvidence(unittest.TestCase):
+    def test_original_rx_length_explicit_scope_and_all_profiles(self):
+        for pdus in (1,2):
+            for mic in (0,4):
+                for arg in (0,1):
+                    r=rx_length_fixture(pdus,mic,arg);profile='secure' if mic else 'plain'
+                    self.assertTrue(length_review(r,profile));self.assertFalse(native_review(r,profile));self.assertFalse(review(r,profile))
+                    self.assertFalse(length_review(native_rx_fixture(pdus,mic,arg),profile))
+                    self.assertFalse(independent_review(r,profile,native_rx_length_required=True))
+        for flag in (0,1,None,'1'):
+            self.assertFalse(independent_review(rx_length_fixture(),'plain',counter_functions_required=True,
+                formal_core_required=True,native_receive_required=True,native_rx_length_required=flag))
+
+    def test_original_rx_length_records_and_custody_fail_closed(self):
+        from native_tx_contract import RX_LENGTH_FIELDS
+        original=rx_length_fixture(2,4,1)
+        for name in RX_LENGTH_FIELDS:
+            bad=copy.deepcopy(original);bad.pop(name);self.assertFalse(length_review(bad,'secure'),name)
+        for i in range(14):
+            for j in range(6):
+                bad=copy.deepcopy(original);bad['rx_length_records'][i][j]^=1;self.assertFalse(length_review(bad,'secure'),(i,j))
+                bad=copy.deepcopy(original);bad['rx_length_records'][i][j]=bool(bad['rx_length_records'][i][j]);self.assertFalse(length_review(bad,'secure'))
+        for i in range(18):
+            bad=copy.deepcopy(original);bad['rx_length_custody'][i]^=1;self.assertFalse(length_review(bad,'secure'),i)
+        for name in ('native_rx_length_version','rx_mic_queries'):
+            for value in (None,True,0,'1'):
+                bad=copy.deepcopy(original);bad[name]=value;self.assertFalse(length_review(bad,'secure'),name)
+
+    def test_original_rx_length_call_inputs_and_actual_returns_required(self):
+        original=rx_length_fixture(2,4)
+        for index in (0,15,16,17,18,19,29):
+            for name,value in (('pc','0xa60000'),('args',[2,True]),('descriptor_address',0x49011002),
+                ('length_field',0),('result',65536),('result',True),('mic_queries_before',None),('mic_queries_after',-1)):
+                bad=copy.deepcopy(original);bad['rx_length_calls'][index][name]=value
+                if bad!=original:self.assertFalse(length_review(bad,'secure'),(index,name))
+        from native_tx_contract import formal_review
+        unselected=fixture();unselected['native_rx_length_version']=1;self.assertFalse(formal_review(unselected,'plain'))
+        for name,value in (('op','W'),('width',4),('pc','0xa70212'),('value',0),('address',0x49011018)):
+            bad=copy.deepcopy(original);bad['em_accesses'][-1][name]=value;self.assertFalse(length_review(bad,'secure'),name)
+        for name in ('rx_length_calls','native_entries'):
+            bad=copy.deepcopy(original);bad[name].pop();self.assertFalse(length_review(bad,'secure'),name)
+        # Zero length skips the MIC query;1..3 wrap16 bits with MIC enabled.
+        zero=original['rx_length_calls'][16];self.assertEqual(zero['mic_queries_before'],zero['mic_queries_after'])
+        self.assertEqual([v['result'] for v in original['rx_length_calls'][17:20]],[65533,65534,65535])
+
+
     def test_native_receive_scope_and_all_combinations(self):
         for pdus in (1,2):
             for mic in (0,4):

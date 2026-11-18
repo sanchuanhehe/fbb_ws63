@@ -1,5 +1,6 @@
 /* RV32 composition ONLY. Execute the production raw RX adapter; supply a
- * declared RXPD/SED transport, ROM length query and descriptor free policy.
+ * declared RXPD/SED transport/free policy. Length is a fixture by default;
+ * native-rx-length instead executes the archive function with a MIC query fixture.
  * No original descriptor ISR, RF, hardware strip/encapsulation or MIC engine.
  * The task bridge below is explicit: it is NOT ws63_service_channel.c. */
 #include "ws63_native_iob.h"
@@ -13,21 +14,29 @@ uint32_t ws63_contract_native_rx_version,ws63_contract_native_rx_counts[12];
 uint32_t ws63_contract_native_rx_records[8][2][12] __attribute__((section(".formal_bss")));
 uint8_t ws63_contract_native_rx_pds[8][2][72] __attribute__((section(".formal_bss")));
 ws63_native_rx_custody ws63_contract_native_rx_custody;
+#ifdef WS63_TX_CONTRACT_NATIVE_RX_LENGTH
+#include "native_pcm_rx_length_contract.h"
+#endif
 __attribute__((section(".rx_fixture_text"))) void *contract_rx_env(uint16_t h)
 {assert(h==2);return contract_rx_present?contract_rx_native_env:NULL;}
 __attribute__((section(".rx_fixture_text"))) void *contract_rx_lm(uint16_t h)
 {assert(h==2);return contract_rx_present?contract_rx_native_lm:NULL;}
 __attribute__((section(".rx_fixture_text"))) uint8_t em_get_sed_type(uint16_t h){assert(h==2);return contract_rx_present?9:0;}
 __attribute__((section(".rx_fixture_text"))) uint16_t em_get_rx_buff_offset(uint8_t i){assert(depth && i==0);return 0x4000;}
+#ifndef WS63_TX_CONTRACT_NATIVE_RX_LENGTH
 __attribute__((section(".rx_fixture_text"))) uint16_t evt_task_gle_get_rx_length(uint16_t h,uint8_t i)
 {
     assert(depth && irq && h==2 && i==0);
-    /* Declared ROM strip-MIC query. MIC bytes are not generated/verified. */
+    /* Default arithmetic fixture, not ROM execution or MIC verification. */
     return (uint16_t)((u16(ws63_test_em+g_em_gle_rx_desc_offset+26)>>5)-(mic?4u:0u));
 }
+#endif
 __attribute__((section(".rx_fixture_text"))) void em_free_gle_rx_desc(uint8_t i)
 {
     assert(depth && irq && i==0);
+#ifdef WS63_TX_CONTRACT_NATIVE_RX_LENGTH
+    if(contract_rx_length_active){contract_rx_length_free();return;}
+#endif
     ws63_native_stats q;ws63_native_iob_stats(&q);
     assert(q.queued==contract_rx_frees+1u && q.released==contract_rx_frees);
     /* Immediately destroy the only transport source before the Host runs. */
@@ -37,12 +46,19 @@ __attribute__((section(".rx_fixture_text"))) void em_free_gle_rx_desc(uint8_t i)
 }
 __attribute__((section(".rx_fixture_text"))) void ws63_native_work_notify_receive(void)
 {
+#ifdef WS63_TX_CONTRACT_NATIVE_RX_LENGTH
+    if(contract_rx_length_active){contract_rx_length_notify();return;}
+#endif
     assert(depth && irq && contract_rx_frees==contract_rx_notifies+1u);
     ++contract_rx_notifies; /* bounded wake witness; never invokes the app */
 }
 __attribute__((section(".rx_fixture_text"))) static void contract_rx_deliver(const ws63_native_rx *r,void *u)
 {
-    (void)u;assert(!irq && !depth && r->handle==2 && r->generation==11 &&
+    (void)u;
+#ifdef WS63_TX_CONTRACT_NATIVE_RX_LENGTH
+    if(contract_rx_length_active){contract_rx_length_bad_body(r);return;}
+#endif
+    assert(!irq && !depth && r->handle==2 && r->generation==11 &&
         r->stream_epoch==formal_rx.generation && r->metadata_valid==1 && r->status==0x8000 &&
         r->length==formal_body && r->native_base==formal_base &&
         r->group_counter==5u+formal_frame && r->native_event==5u+formal_frame &&

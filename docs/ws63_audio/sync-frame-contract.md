@@ -3013,3 +3013,81 @@ f51463830415ad291d113fbb0670e6976044cb2fb8d9437b2ea0e9c36f9b55ec；secure SHA256
 空口没有额外硬件头或芯片自动剥头，唯一封装责任仍未由RF闭合。普通默认opaque、
 隔离BODY候选、旧失败/298/300、UNKNOWN/补零/STOP、Host迟到、实际MIC/校准时延、
 高格式低时延/AUTO、恢复/普通SLE/第三方/长测与M0～M5保持独立且未完成，goal ACTIVE。
+
+### 2026-11-18 接续a06c1e49：原厂RX长度指令与拆头边界
+
+继续软件核查，未改E310 RX2接309、未操作两板。工作树原有.gitignore/20个iso_probe
+文件保留，进程只读清单无活动硬件实验。a06的长度计算仍为算术夹具，本轮给原工具
+增加显式`--native-rx-length`（必须同时native-receive/formal-sdu/native counters），
+执行本机017a archive的evt_task_gle_comm.c.obj中evt_task_gle_get_rx_length；其余
+Controller TX构造和计数器保持原指令，实际RX C与标准重组/公开回调/sink仍按原路径。
+
+证据身份：comm对象SHA256
+5308698d59da09931b754ff45136687fcfe2a28081bf98080f527404bdf05020，函数原始section SHA256
+cb4b1118174ef9ffebaa2131c6d12de86eba31b19c1c53c217032bf31bea4f90。两个query profile
+均验证原段未改；仅弱化同成员其余定义供隔离链接，最终ELF中它们全部被GC、不留下
+第二份common模块。SDK静态样本build-discovery-ingress-pcm-regression-20261118-r1
+的实际函数在Flash0x33e9a4，大小0x2a，反汇编与ELF哈希另存证据根。这不是重新运行
+SDK或板端取证。此前泛称“ROM长度查询”不精确：本轮执行并核对的是库对象，不将
+其称为ROM dump；MIC-enabled查询本身依旧是显式夹具，不执行加解密/MIC。
+
+```text
+原厂函数：raw = RXPD[26..27] >> 5
+          raw == 0 : return0（不查询MIC）
+          raw != 0 : 查询encrypt_is_rx_mic_en(handle低8位)
+                    启用则减4，结果以16位返回
+实际适配器：校验状态/owner/length/固定池及EM块范围 → 有界复制后释放
+任务：借用已拥有副本 → 标准适配头decode/身份/重组 → 正式回调/数字消费
+```
+
+该函数不读取、解析或扣除分段/长度头和组内SDU编号，不能据此向RX再添加skip2。
+这仅界定库函数；RXPD之前硬件是否已生成/剥离其他字段仍无独立音频RF证据。标准
+适配体N、BODY长度、含MIC原生长度和完整PHY长度继续分账，不把原始RXPD length当N。
+
+| 注入原始长度 | 明文查询 | MIC启用查询 | 实际处置 |
+| --- | --- | --- | --- |
+| 0 | 0且不查询MIC | 0且不查询MIC | 原生拒绝空长度，描述符安全释放 |
+| 1..3 | 1..3 | 65533..65535 | 启用时16位回绕，现有容量guard安全拒绝；不把它命名MIC/CRC错误 |
+| 4 | 4 | 0 | 启用时拒绝空长度 |
+| 5..8 | 5..8 | 1..4 | 合法原生长度可复制；本组0xa5内容为截断/不支持非周期格式，任务拆头拒绝 |
+| 1440/1444 | 1440/1444 | 1436/1440 | 当前raw固定池上限1440，超出即拒绝 |
+| 1445/1532/2047 | 原值 | 1441/1528/2043 | 超当前raw池容量，拒绝且无正式交付 |
+
+每个VM先正常发送8个320B模型SDU，再完成STOP/START状态复用/最终RELEASE和正向
+custody快照。之后另建generation12、epoch1的RX-only测试绑定，逐一注入14个边界包；
+该绑定无父连接/协议身份，不伪造真实会话。边界数据全为0xa5，原生接受的副本由
+实际标准decoder在任务上下文拒绝，输出对象保持不变；不合成SDU、不调用应用，
+正式PCM计数前后逐字节不变。每次释放仍立即销毁EM源和RXPD，副本借用与退休照常。
+
+八VM（两几何×plain/secure MIC查询×原始SED168两个值）共：
+- 正常64 SDU正式有效交付=64数字消费、96 PDU；64次TX仍UNCONFIRMED。
+- 边界112次：52次原生容量/空长度拒绝，60个原生副本被任务拆头拒绝；均不是有效PCM。
+- 合计208次RXPD安全释放、156次副本退休（96正常＋60边界）、最终绑定/副本/借用0。
+- 原厂长度函数208次、MIC查询夹具200次；8次raw0精确跳过查询。208次原厂PC+0x14
+  的16位EM读均核对真实地址0x4901101a/原值/结果，不只核对本地预制“应得长度”。
+
+新增三组工具测试，全量1375通过；八个新VM和八个旧native-receive新鲜VM通过，旧
+116例原始数据只读重放。上一轮1244/1245 ASan/UBSan和SDK结果复用，不重新执行，
+本轮仅RV32专用三个测试header/链接配置/观察工具有变化，生产225项与a06完全一致。
+原厂函数扩展不自动成为ASan/硬件验证。保留r1单段objcopy丢失必要符号的FAIL、r2
+隔离fixture代码银行超界的FAIL；只将测试协调函数noinline放入既有fixture银行，
+没有改变板端内存布局。r3中间成功保留，最终r4才含EM逐读审查与准确来源注释。
+
+最终QEMU ELF（禁止烧板）：plain SHA256
+6ed9b9755f685d842ab39c2a2d66f95362b68f9243daf8e826d6517e2828045a；secure SHA256
+4802eebc1f4c54f1af25d40b8cd9e5199ed893ab0f39c7d9c90d5d1eafd2cfab。
+原始输入/命令/对象/ELF/map/反汇编/逐例结果：native-rx-length-formal-20261118-r4；
+独立审查/静态SDK函数/最终源码提交：native-rx-length-software-20261118-r1下review.json、
+sdk-selected-rx-length.asm和delivery-source.json，完整前缀artifacts/ws63-audio/。
+
+新发现的下一整改项：当前ws63_native_rx.payload及长度guard直接使用AUDIO_MAX_SDU。
+在本轮1440存储ABI中，1440业务的显式周期BODY应为1443、含MIC1447；EM块1532能装，
+但raw副本1440装不下。默认640的最大SDU与643B BODY也需逐profile核对，不能把
+业务池容量直接当作含协议头的原生容量。320基线没有越界，不扩容缓存/credit来掩盖
+等待；应在已选BODY责任契约下独立定义有界raw容量，保留opaque ABI/EM/MIC/对齐/
+原地址恢复和全部保护，再验证最大完整SDU。当前没有据此开放高格式或删除长度检查。
+
+原厂全描述符ISR、真实MIC/安全错误、唯一封装责任、实际收发时钟/整份service_channel
+与SSAP仍非本轮执行范围。旧298/300、UNKNOWN/补零、Host迟到、校准时延、高格式低
+时延/AUTO、恢复/普通SLE/第三方/长测与M0～M5继续未完成；不把长度边界通过当完整
+音频交付，不用本轮计数解释其他历史丢帧。

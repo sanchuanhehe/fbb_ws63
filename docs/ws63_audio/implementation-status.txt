@@ -2522,3 +2522,15 @@ review.json、最终源码身份delivery-source.json。task桥/transport/ROM长�
 控制完成仍夹具，不是整份service_channel、空口唯一封装或真实安全证明。M0～M5、
 标准数据面实板、旧失败/UNKNOWN/UNCONFIRMED/补零/迟到、高格式低时延/AUTO、恢复/
 SLE/第三方/长测未完成，goal ACTIVE。
+
+2026-11-18 a06c1e49接续：原厂RX长度指令与标准拆头边界已做实际RV32验证
+原库comm函数208次真实执行，MIC查询仍夹具；raw0不查询，MIC启用raw1..3发生16位
+回绕但实际RX guard安全拒绝。64正常模型SDU正式回调=消费；112边界包独立核对，
+52原生拒绝、60原生副本仅拆头拒绝，不计有效PCM。208描述符释放/156副本退休、
+最终资源0。1375工具/八新VM/八旧VM通过，旧116例只读重放；主机1244/1245和SDK
+复用上轮，生产225不变，无新硬件动作。详sync-frame-contract.md及native-rx-length-
+software-20261118-r1/review.json；旧ROM长度称谓纠正为核对的archive/Flash实现。
+新缺口：原生RX容量直接等于业务上限，1440B业务的1443B周期BODY装不进1440B
+raw副本，需按显式封装契约分账修复；320基线保持，未删除保护/开放高格式能力。
+唯一空口封装/真实MIC/校准时延、旧FAIL/UNKNOWN/UNCONFIRMED、恢复/SLE/高目标/
+AUTO/长测及M0～M5仍未完成，goal ACTIVE，最终提交见同证据目录delivery-source.json。

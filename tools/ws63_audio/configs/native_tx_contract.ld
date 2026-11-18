@@ -2,7 +2,7 @@
 OUTPUT_ARCH(riscv)
 ENTRY(ws63_contract_run)
 SECTIONS {
-    .vendor 0x00a70000 : { *vendor.o(.text .text.*) }
+    .vendor 0x00a70000 : { *vendor.o(.text .text.*) *vendor_rx.o(.text .text.*) }
     .audio_text 0x00a30000 : {
         *audio_core.o(.text .text.* .rodata .rodata.* .srodata .srodata.*)
         *audio_pcm.o(.text .text.* .rodata .rodata.* .srodata .srodata.*)

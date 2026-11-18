@@ -5540,3 +5540,15 @@ MIC及task桥仍有显式夹具，未执行整份service_channel/实际协商，
 完整板端通过。继续实际平台/唯一头责任及独立协议缺口，不开放SDK guard、不重启
 旧矩阵；RF仍309，旧失败、UNCONFIRMED/UNKNOWN、真实时延/高格式/AUTO/恢复/SLE/
 第三方/长期运行与原M0～M5未完成。
+
+2026-11-18 a06c1e49接续：执行原厂RX长度ABI，先保留整改前证据（goal ACTIVE）
+显式native-rx-length将comm库长度函数接入原真实RX/标准交付组合；八新VM64有效
+SDU/96正常PDU全部正式回调和消费，另112边界包=52原生拒绝+60任务拆头拒绝。
+208 RXPD释放、156副本退休，边界不计有效PCM；MIC raw1..3回绕65533..65535被
+现有guard安全挡住，函数不扣适配头。1375工具/八旧VM通过、旧116例只读重放。
+生产225不变，本轮无SDK/主机全量/硬件重跑，复用a06的1244/1245和既有SDK证据。
+原FAIL保留，详sync-frame-contract.md及native-rx-length-software-20261118-r1/review.json。
+下一整改为业务最大SDU与含头原生RX容量分账：1440业务的1443B BODY超过现有raw
+1440副本容量，不能因此删除guard或增加credit/PCM队列。沿现有BODY契约修复并覆盖
+最大完整SDU，保留opaque ABI和320对照，不宣称高格式能力已通过。RF仍309、goal及
+M0～M5/高目标/AUTO/安全恢复/SLE/长测继续ACTIVE；源码提交见同目录delivery-source。
