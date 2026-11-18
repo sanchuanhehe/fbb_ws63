@@ -1,5 +1,9 @@
 Held BODY delivery at control boundaries (default OFF)
 -----------------------------------------------------
+813f523a fixed four-role trials did NOT establish net delivery improvement:
+A365/B355 formal=consumed, G dispatch-late decreased but admission-late grew.
+Keep OFF; retained for reproducible comparison, not a supported optimization.
+See docs/ws63_audio/post-phase-budget.md for raw paths, scope and original FAILs.
 configs/pcm-body-control-service.json adds only --pcm-body-control-service
 to the frozen source-priority recipe. Build with its resolved arguments and
 --control-node 1/2 in separate new output directories; do not append extras

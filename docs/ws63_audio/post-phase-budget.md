@@ -1398,3 +1398,73 @@ artifacts/ws63-audio/body-control-service-software-20261119-r1；硬件前安全
 E310仍309且未动接线。前置区F=B旧对照不重跑；RF唯一封装/第三方、SDK正式
 STOP通道保留/再次START/安全恢复、正常更新/AUTO、高格式低时延、安全/SLE/
 长测和M0～M5继续未完成，goal ACTIVE。
+
+## 813f523a 控制边界四轮实板：迟派发与准入迟到的权衡
+
+A=fffe72df、B=813f523a，预定A301/B301/B305/A305全部执行，无重试、无参数混改。
+仍为业务PCM320B/10ms、BODY3/native323/MIC4/F=B+4、60ms缓存、原r1/2ms、credit2、
+正常OPEN A8125/R6500与原PHY。两臂都优先处理已到期source，仅B增加两个held-SDU
+控制检查点。没有启用前置区新布局或将E310/其他板的RF结果移作音频证据。
+
+|轮/臂/G板|G正式=消费|T正式=消费|G/T补零|G/T准入晚|G/T迟派发|G/T公开提交|
+|---|---:|---:|---|---|---|---|
+|1/A/301|83|99|15/1|7/0|7/0|100/102|
+|2/B/301|82|95|12/4|14/0|1/5|100/101|
+|3/B/305|79|99|17/1|14/0|1/0|100/100|
+|4/A/305|83|100|13/0|3/0|13/0|100/103|
+
+A合计365正式=数字消费/116800业务字节、29补零，B355/113600字节、34补零。
+有限对照中G迟派发7/13降到1/1，同时G准入晚7/3升到14/14；T首B轮另有5迟派发。
+这不足以支持总交付改善，不能只展示20→7的迟派发或某个单向100/100。原四轮
+总FAIL、各旧判据和观察器FAIL全部保留；候选继续默认OFF、只作可复现对照，
+不升级为已支持能力，也不把该短测当稳态交付率。不同STOP尾部/源实际长度、
+原生错误与未知缺口独立报告，不把上述计数相加为无线丢包。
+
+B四端新检查点after_llcp/after_auth分别276/276、366/366、284/284、343/343，共
+2538次；每端entry+post_tx+两检查点=gated+deferred+dispatch_runs，errors/reentry/
+running/saturated0，298字段退休读取独立确认。不是2538个SDU或2538次成功回调。
+新边界确实走同一个原有due/安全/STOP/public RX路径，无新增FIFO入口。所有
+有效接收仍由标准BODY拆头/SDU身份/完整重组/周期交付进入正式任务回调和sink；
+8方向首BODY323同包SHA与frame0模式一致、最终TXPD/SED/正常wire及首8事件map
+观察一致。endpoint内容错误/重复/ISR应用回调计数0，32份有界callback CRC独立
+重算一致；未导出每一帧完整载荷，不据此宣称唯一RF封装或第三方兼容通过。
+
+806公开接受全部进入native，submitted/programmed/returned/collected逐端闭合，
+安全退休均UNCONFIRMED，本地TX TIMEOUT/cancel/failed0；不是空口确认。808次
+实际生成比公开接受多2：A1的T305源index19、B3的T301源index71分别有原始
+SOURCE_REJECT result=-5/AUDIO_E_NO_CREDIT、tx_used2/credits0；各计1次公开拒绝，
+不属于已下交native后丢失，不能通过增credit或伪报成功抹掉。安全退休后credit
+仍恢复2。A的原生RX error2、B3，原始状态不命名为CRC/MIC/flush或无线丢失。
+
+源flush计时A completed406/profiled405/partial1，B402/401/1；两个partial恰在上述
+两端，但没有逐job现场证明就是相同拒绝，不能仅凭计数结案。SOURCE_POST返回
+账及source-phase静止快照可完整，不代表缺少的backend/TX/RX子阶段可以补造；
+两个source_flush原观察FAIL保留。4个已捕获完整接收包围下界仍超过500us模型，
+源作业仍有超过3ms声明的实测；未将有限最大值升级成Host/source/handoff保证。
+
+34个正常STOP eligible尾帧全部实际消费、cancel0；八终态RELEASE后owned资源/
+public池0、FREE2/credit2、CPU恢复。restarted_us仍0，associated=0是最终记录，
+不据此证明STOP期间保留关联或SDK再次START。Host检查点峰4228/8192B、overflow0，
+不是全栈/异常/加密峰值。实际源首末跨度0.989339..1.021491s，30s仅观察；没有
+执行1h/24h、1000启停、100故障恢复、校准E2E、独立RF或第三方测试。
+
+固件SHA/软件边界见上一节与pcm-body-control-service.json，source身份明确为
+A fffe/B813f。readiness-body-control-service-20261119-r1保存预先冻结矩阵、每轮
+命令/安全终态；control/flash/snapshot-body-control-service-*保留全部UART、原
+FAIL、镜像与296/298字段读取。body-control-service-hardware-20261119-r1保存
+冻结观察器、review、summary及328输入SHA。只读离线复现（不操作设备）：
+
+```sh
+python3 artifacts/ws63-audio/body-control-service-hardware-20261119-r1/seal.py
+```
+
+最终G305/T301留A fffe固件，均已静止；没有清零借用资源或改接RF/分析仪/ES8311。
+这一候选没有被确认为修复。下一步优先审查新边界的无效遍历：当前due_owned在
+查询是否有held due前已经执行receive_admission/parent_alive；这是直接源码事实，
+不是其造成28次准入晚的计时证明。只在新边界做只读就绪预检有可能减少无效工作，
+但必须保证真正交付前仍重新执行原STOP/parent/security/radio/代次校验，不能用
+缓存状态许可回调、跳过故障或移动r1。另有receive_identity与task projection的
+两次参考获取，是否可使用同一可信参考仍需独立核对，未修改生产路径。
+保持有限实板反馈与正常SDK启停/恢复、参数更新/AUTO衔接，不把RF未知或内部
+所有字段逆向当长期前置阻塞。高格式低时延、原安全/SLE/资源/恢复/长测及M0～M5
+验收不变，goal ACTIVE；本次结果不构成完成声明。

@@ -9,6 +9,9 @@ build command pattern below with fresh output names; do not add extras twice.
 Build/offline work is read-only to devices; flash/reset/campaign and retired
 debug capture have the effects described in the parent README. This is an
 isolated engineering candidate, not a supported capability or quality claim.
+The fixed 813f523a trial retained every FAIL: A365/B355 formal=consumed;
+less dispatch-late came with more admission-late. Keep this candidate OFF;
+results and evidence limits are in docs/ws63_audio/post-phase-budget.md.
 
 `pcm-source-priority.json` adds only `--pcm-source-priority` to the previous
 native-frontier/pre-TX BODY candidate. Use its resolved `arguments` once with

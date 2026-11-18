@@ -1,3 +1,18 @@
+2026-11-19 813f523a 控制检查点四轮实板完成：未证明总交付改善（goal ACTIVE）
+固定A=fffe/B813f A301/B301/B305/A305，G/T正式=消费83/99、82/95、79/99、83/100。
+A365/B355帧，补零29/34；G迟派发7/13→1/1，G准入晚7/3→14/14；原四轮FAIL
+保留，不能只据迟派发减少升级候选。默认OFF，保留可复现对照，参数/门槛未改。
+新2538检查点调用owner账/298字段完整，不等于SDU交付；32有界CRC及8首BODY
+匹配，内容/重复/ISR回调计数0。806公开接受全native安全退休UNCONFIRMED、
+TX过期0；808生成另有2次NO_CREDIT拒收，不能算空口丢失。A/B各1 source_flush
+partial，原观测FAIL保留。34 STOP尾帧全消费，8终态资源0/credit2/CPU恢复；
+仍无SDK再次START/中间STOP关联新证据。源0.989339..1.021491s非30s持续，
+Host检查点峰4228/8192非全上界。328输入SHA/复现及边界见post-phase-budget.md
+与body-control-service-hardware-20261119-r1。最终A fffe G305/T301已静止。
+下一审查新边界无held due时的无效遍历，交付前仍保留所有新鲜STOP/父/安全/
+radio校验；不先改r1/2ms/cache/credit或假定全部时间花在某函数。SDK启停恢复/
+正常更新AUTO/高目标/安全/SLE/长测/RF唯一封装与第三方/M0～M5继续未完成。
+
 2026-11-19 已持有BODY控制边界交付候选软件冻结（goal ACTIVE）
 接4ec：5条已捕获迟派发均在早期post-TX检查时尚未到条件target，后续才越过
 原2ms截止。默认OFF --pcm-body-control-service，在LLCP后/鉴权后复用同一
