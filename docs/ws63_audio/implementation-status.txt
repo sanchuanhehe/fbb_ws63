@@ -1,3 +1,18 @@
+2026-11-19 95facd5e 就绪预检v2四轮实板完成：未证明总交付改善（goal ACTIVE）
+固定A=fffe/B95facd A301/B301/B305/A305，G/T正式=消费82/99、83/99、87/99、87/99。
+A367/B368帧，补零31/30；迟派发16/7但准入晚10/19。1帧差不证明稳定改善，
+原四轮总FAIL保留，候选默认OFF。B2600控制调用=598gated+1406empty+431future+
+165due，fallback/errors0；1837次结束于只读预检，304字段/原任务账完整，不当
+SDU/CPU节省/WCET证明。32有界callback CRC及8首BODY一致，内容/重复/ISR记录0。
+811公开接受全native安全退休UNCONFIRMED、TX过期0；814生成另有3次NO_CREDIT。
+A2/B1 source_flush partial仍FAIL，不凭计数逐帧结案。39 STOP尾帧全消费，八
+终态资源0/credit2/CPU恢复；无SDK再次START/STOP中间关联新证据。实际源
+0.989624..1.030577s非30s持续，Host检查点峰4484/8192非全上界。328输入SHA与
+复现见post-phase-budget.md及body-control-ready-hardware-20261119-r1。
+最终A fffe G305/T301已静止。停止叠加检查点变体，接续正式BODY SDK STOP保留
+通道/再次START缺口；本轮Host失败及独立参考一致性继续保留。原安全/恢复/
+参数更新AUTO/高目标/SLE/第三方/长测/M0～M5未完，goal不关闭不缩减。
+
 2026-11-19 BODY控制检查点就绪预检v2软件冻结（goal ACTIVE）
 接2baf：上一v1四轮未改善总交付，FAIL保留。仍默认OFF同--pcm-body-control-service，
 编译metadata/冷记录显式v2，仅boundary2/3只读原held交付轴；空/未到期defer，

@@ -8,6 +8,9 @@ call partition, never an SDU, timing bound or quality verdict. Build/offline
 commands do not access devices; existing flash/reset/capture effects are in
 the parent README. The parent v1 failures below remain unchanged. No v2
 quality/capability acceptance is implied by model or build results.
+Actual95facd5e trials retained all4 FAILs: A367/B368 formal=consumed;
+1837 empty/future queries deferred, but admission-late remained10/19.
+Keep v2 OFF; this proves the readiness path, not reliable net improvement.
 
 `pcm-body-control-service.json` pins source813f/v1 and adds only `--pcm-body-control-service` to the
 source-priority recipe. Its resolved arguments, parent SHA, A/B images and

@@ -1,5 +1,9 @@
 BODY control checkpoints with read-only readiness v2 (default OFF)
 -----------------------------------------------------------------
+95facd5e four fixed trials: A367/B368 formal=consumed;1837 empty/future
+prechecks deferred, but admission-late10/19 and all4 original FAILs remain.
+No reliable net delivery improvement is established. Keep v2 OFF as a
+reproducible comparison; it is not a supported latency/quality optimization.
 813f523a fixed four-role trials did NOT establish net delivery improvement:
 A365/B355 formal=consumed, G dispatch-late decreased but admission-late grew.
 Keep OFF; retained for reproducible comparison, not a supported optimization.
