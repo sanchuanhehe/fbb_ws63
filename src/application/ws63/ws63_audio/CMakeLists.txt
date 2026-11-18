@@ -3452,3 +3452,29 @@ if(AUDIO_SANITIZERS)
     target_link_options(test_periodic_control_output PRIVATE -fsanitize=address,undefined)
 endif()
 add_test(NAME periodic_BODY_control_journal_no_hot_fallback COMMAND test_periodic_control_output)
+
+add_executable(test_body_session_composition tests/test_body_session_composition.c app/audio_session_backend.c platform/ws63_parent_update.c
+    platform/ws63_control_journal.c platform/ws63_service_channel.c platform/ws63_service_timing.c
+    platform/ws63_service_timed_sdu.c platform/ws63_service_sdu.c platform/ws63_radio_planner.c)
+target_include_directories(test_body_session_composition PRIVATE include core platform app tests/native_stubs)
+if(AUDIO_SDK_HEADERS)
+    target_include_directories(test_body_session_composition PRIVATE "${AUDIO_SDK_HEADERS}")
+else()
+    target_include_directories(test_body_session_composition PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../../include"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/middleware/services/bts/sle")
+endif()
+target_compile_definitions(test_body_session_composition PRIVATE WS63_AUDIO_SERVICE_CHANNEL=1 WS63_AUDIO_PCM_SESSION=1
+    WS63_AUDIO_PCM_BODY_PERIODIC=1 WS63_AUDIO_PCM_BODY_TRANSPORT=1 WS63_AUDIO_PCM_SERVICE_TIMING=1
+    WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_RECEIVE_BUDGET=1 WS63_AUDIO_NATIVE_TEST=1)
+target_link_libraries(test_body_session_composition PRIVATE ws63_audio_body_periodic_plain_core)
+target_compile_options(test_body_session_composition PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_body_session_composition PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_body_session_composition PRIVATE -fsanitize=address,undefined)
+endif()
+foreach(body_session_role RANGE 0 1)
+    foreach(body_session_peer_stop RANGE 0 1)
+        add_test(NAME actual_body_session_composition_${body_session_role}_${body_session_peer_stop}
+            COMMAND test_body_session_composition ${body_session_role} ${body_session_peer_stop})
+    endforeach()
+endforeach()

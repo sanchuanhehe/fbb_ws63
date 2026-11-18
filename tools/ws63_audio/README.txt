@@ -7247,3 +7247,20 @@ sync-frame-contract.md当日接入节及timed-body-bridge-software-20261118-r1/r
   新实际service测试控制transport/journal失败边界；其余组合仍是clock/native/Host
   夹具，不是实板MIC/交付/调度证据。完整回归与五SDK及旧signed对照见
   docs/ws63_audio/sync-frame-contract.md当日节及body-periodic-journal-software/review。
+
+实际会话协调器＋服务＋周期BODY组合（2026-11-18，host plain模型）：
+  python3 tools/ws63_audio/test_host.py NEW --sanitize [--pool-1440]
+  ctest --test-dir artifacts/ws63-audio/NEW/build -R actual_body_session_composition \
+    --test-output-size-passed 16384 --output-junit /ABSOLUTE/ARTIFACTS/tests.xml
+  ASAN_OPTIONS=detect_leaks=0 BUILD/test_body_session_composition ROLE PEER_STOP \
+    > artifacts/ws63-audio/NEW.model.log
+  ROLE为G0/T1；PEER_STOP=0本地STOP，1从实际SSAP server接收对端STOP。程序执行两次
+  START、首轮START拒绝/重试、尾帧排空及最终RELEASE；每例只两个SDU，不是持续流。
+  依赖原clang/cmake/CTest和本机SDK头；输入是生产coordinator/service/channel/core
+  和明确的native/peer/clock/退休夹具，输出模型断言/原journal日志/JUnit，无USB、
+  烧录、复位或其他设备操作。app endpoint/真实MIC/独立peer源/RF不在此模型里。
+  原始日志可复用现有只读函数，无需新增解析器或修改硬件判据：
+    PYTHONPATH=tools/ws63_audio python3 -c 'import json,sys; from pathlib import Path; from control_journal_evidence import control_journal_observation as check; r=check(Path(sys.argv[1]).read_bytes(),[],[],version=2,baseline=True,expected_parent=1); print(json.dumps(r)); sys.exit(0 if r["observation_pass"] else 1)' artifacts/ws63-audio/NEW.model.log
+  baseline=True在此仅为原journal的parent-only审计，不启用另一个固件策略；该日志
+  是两START，不能作为单START周期候选/两板campaign输入。默认CTest只留1024B会
+  截断日志，必须显式保留16384B；截断时保持观察FAIL，禁止拼接修复原输出。

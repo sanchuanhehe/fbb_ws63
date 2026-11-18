@@ -5469,3 +5469,14 @@ body-periodic-journal-software-20261118-r1/review.json。没有修改PCM、头�
 credit或时隙，没有新HIL/RF/设备操作。下一继续真实绑定/采集身份及原prehost问题；
 唯一空口封装者、实际安全/周期交付/校准时延、高格式/AUTO/恢复/SLE/长测继续未完成，
 goal ACTIVE；本项不证明Host迟到已在硬件消除，不自动重跑已中止矩阵。
+
+2026-11-18 8b372a9d接续：实际audio_session_backend与service/SSAP server/channel/
+周期BODY/core的同进程组合新增四场景（两角色×本地/对端STOP）。真实异步状态机
+完成两次START、一次START拒绝后重试、旧响应/RX/句柄隔离；每例2正式=2消费、2
+UNCONFIRMED、credit2、同一路径保留后重启、RELEASE清池。原始journal24/22项独立
+核查，STREAMING/STOPPING热输出0。ASan/UBSan1236/1237；仅host测试输入变化，
+生产C/头/component不变，五SDK/1351工具复用上轮，未写成本轮新执行。native/
+peer/clock/退休及接收loopback仍夹具，每例仅两帧。详sync-frame-contract.md当日节
+和body-session-composition-software-20261118-r1/review.json。无硬件/RF/复位，不
+自动补跑prehost中止矩阵；持续PCM、实际封装/安全/时延/恢复/SLE/AUTO/高目标及
+M0～M5仍未完成，goal ACTIVE。下一继续实际平台时序与正常两板采集安全边界。

@@ -2683,3 +2683,60 @@ README补充了主机/observer命令，stack_audit.py对两个新build分别生�
 剥头责任、真实加密、两板周期交付/时延、高格式/AUTO/安全恢复/长测及整个M0～M5
 未完成。下一边界继续真实Host/Controller绑定与采集身份核查，不以冷日志修复或
 模型成功替代两板正式交付，goal保持ACTIVE。
+
+### 2026-11-18 实际会话协调器、服务与周期数据面的组合（接续8b372a9d）
+
+上一endpoint组合在Host绑定处使用薄夹具；上一实际service测试则隔离了journal
+失败边界。本轮不重复实现协议，新增test_body_session_composition，将未修改的
+audio_session_backend.c、实际audio_service_session.c/服务owner、原SSAP server、
+父连接管理、周期BODY channel/codec/SDU owner与公开core放入同一个程序。应用
+通过audio_request/audio_submit调用实际协调器；本测试不直接合成core操作完成。
+原endpoint/source任务不在这个测试里，不能把两种组合合称完整板端程序已验收。
+
+```text
+audio_request → 实际coordinator → 实际service/owner → 原channel
+  ↕ 对端方法响应/LLCP/Controller边界夹具
+实际PCM发生器 → 公开core → 实际backend.transmit_origin
+  → 完整SDU receipt/标准3B周期头/native输入（此处loopback夹具）
+  → 实际native RX入口/SDU身份校验/完整重组/r1
+  → 实际backend.receive → core正式应用回调 → 原绝对轴数字sink
+```
+
+四个场景是G/T两角色×本地/对端STOP；每例两个会话代次，每代仅一个320B SDU。
+先完成正常配置/OPEN，再两次START/STOP、最终RELEASE。对端STOP经过实际SSAP
+server收包、方法owner及deferred response，不由测试直接改core为STOPPING。
+对端响应仍为显式夹具，首个START返回真实cannot-execute状态，实际coordinator
+重试；延迟响应期间不能提前STREAMING。每次出站调用都注入错误父代次响应并验证
+未占有当前事务。第二次START用原数据路径，旧RX epoch及公开旧TX句柄拒绝。
+两角色均使用initiator=1；本轮没有执行被动follow协调器或第二个真实peer进程。
+
+每例正式2、消费2、补零/尾帧取消/重复/ISR应用回调为0；2次TX保持UNCONFIRMED。
+STOP先关闭新媒体准入，native退休前保留TX引用；安全退休后credit回到2，公共
+core仍STOPPING，直到已正式交付尾帧在原complete+60000us轴消费才READY。通道
+关联始终保留、native path只open一次，RELEASE才关闭并清除配置和池。生成、传输
+及sink内容逐字节核对，但native RX是本地TX BODY的显式loopback，不是另一设备
+独立产生的双向PCM。无全局序号替代：公开generation、RX epoch、组5/15各自核查。
+本轮仍为已隔离的单SDU/单PDU模式，没有据此开放或验收硬件多PDU分片。
+
+冷记录经真实service及测试应用完成回调写入原journal；STREAMING/STOPPING中
+printf调用为0。SSAP静止但父仍被引用时flush仍BUSY，模拟父退休后才输出。现有
+control_journal_observation对原始CTest stdout独立检查：本地STOP每例24记录，
+对端STOP22记录，8操作完成事件与线上控制发生次序一致，overflow/invalid/clock
+错误0。该测试是两START生命周期，不能拿单START周期候选observer伪判通过。
+
+使用明确PLAINTEXT_EXPERIMENT后端能力，不声明真实安全能力；native、LLCP ACK、
+有效帧观察、时钟、对端响应及退休是夹具，deadline静止查询也为夹具。应用仍得到
+LOCAL时间质量、reference_us=0及条件交付元数据，没有实测跨端同步/物理误差界。
+每例只两帧，不是100SDU/s持续运行、吞吐、WCET或长测。SDK仍拒绝周期候选混入
+restart，本模型不会扩大正式能力或取消该隔离限制。
+
+最终两storage ABI ASan/UBSan为1236/1236、1237/1237。仅host CMake、共享test
+fixture的可选输出和新测试变化；223项生产C/头文件及component/README均与
+8b372a9d相同。五SDK及1351工具测试复用上轮证据，本轮没有重建/重跑这些项目。
+初始头文件/链接与夹具错误保留；focused默认1024B截断使独立journal观察失败，
+改用原有16384B采集选项后保留完整原始输出，没有修改日志内容或放宽校验器。
+证据：artifacts/ws63-audio/body-session-composition-software-20261118-r1/review.json。
+
+本轮无USB、烧录、复位、停核或RF动作，活动进程检查为空；E310仍309。原prehost
+失败及未执行矩阵、Controller头部责任、真实两板周期交付、安全恢复、校准时延、
+高格式低时延/AUTO、普通SLE/长测与全部M0～M5未完成项保持，goal ACTIVE。

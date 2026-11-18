@@ -133,8 +133,17 @@ static void pcm_received(void *u,audio_stream_handle h,const uint8_t *p,const au
 #ifdef WS63_TEST_CONTROL_OUTPUT
 static unsigned model_control_output;
 #endif
+#ifdef WS63_TEST_SESSION_OUTPUT
+int test_session_stream_active(void);
+static unsigned model_session_stream_output;
+#endif
 int osal_printk(const char *f,...)
 {
+#ifdef WS63_TEST_SESSION_OUTPUT
+    assert(!irq && tid==15);
+    if(test_session_stream_active())++model_session_stream_output;
+    va_list output;va_start(output,f);vprintf(f,output);va_end(output);
+#endif
 #ifdef WS63_TEST_CONTROL_OUTPUT
     if(strstr(f,"SERVICE_REMOTE_CALL") || strstr(f,"SERVICE_REMOTE_REPLY") || strstr(f,"PCM_CONFIG_LOCAL") ||
        strstr(f,"SERVICE_MEDIA"))++model_control_output;
