@@ -2812,3 +2812,66 @@ build-body-periodic-capture-secure-node{1,2}-20261118-r1保存实际argv、ELF/m
 所有静态审计及冻结源码。重现命令与会复位/只读边界见tools README当日节。
 本轮无设备操作，E310仍309，不改接RF；实际两板周期r1交付、唯一封装责任、实际
 MIC/校准时延、安全恢复、普通SLE、高格式/AUTO及长测/M0～M5继续未完成，goal ACTIVE。
+
+### 2026-11-18 实际PCM endpoint的周期STOP→START组合（接续5bc8959f）
+
+按用户“不改接，继续软件核查”接续。E310 RX2仍接23121309；没有烧录、复位、停核、
+串口、RF或I²S动作，不自动重跑旧prehost失败矩阵。goal保持ACTIVE。生产225项输入
+（C/头、component.cmake、README）与5bc8959f完全相同；仅扩展原主机CMake和
+test_body_pcm_application，不开放SDK周期restart准入或配对capture的单流限制。
+
+原endpoint组合只跑一轮100个模型SDU；原实际coordinator/service组合只跑每代一帧。
+本轮复用前者同一个数据路径，执行实际endpoint的两轮有限源与公开core状态机：
+
+```text
+原配置/OPEN → START(gen1) → 100个完整PCM SDU → STOP/DRAIN
+  → READY、原通道关联仍在 → START(gen2) → 100个完整PCM SDU
+  → STOP/DRAIN → RELEASE、撤销数据路径
+```
+
+每轮仍走实际发生器、公开提交、完整SDU receipt、周期标准BODY编码、channel/timing、
+标准身份校验/重组、条件r1、正式endpoint回调和原绝对轴sink。native接收由显式的
+另一节点PCM发生器夹具供给；没有用本地ticket或日志代替线上BODY。每次构造器输入
+仍断言323B=标准适配头/ordinal3B+320B业务PCM，逐字节检查业务内容；软件封装责任
+不据此升级为已证明的空口唯一生成者。PHY/MIC、真实Controller/对端/Host绑定/时钟/
+timer/退休仍是夹具，不能把这个程序与实际coordinator组合合称完整两板实现已验收。
+
+八个新增场景为G/T×应用node1/2×明文/4B MIC查询配置，原八个单轮场景保留。
+每个新增场景的结果：
+
+| 项目 | 主机组合实际结果 |
+| --- | --- |
+| 产生/提交/安全退休 | 200/200/200，TX全部UNCONFIRMED |
+| 正式有效回调/实际消费 | 198/198，每轮99；内容/重复/补零0 |
+| 另外两帧 | 每轮最后一帧在已接受STOP后进入native RX，按原策略拒收；非空口丢失、非已交付尾帧取消 |
+| 正常尾帧 | 每轮6个已交付尾帧在原绝对播放时刻排空，cancel/expired/tardiness均0 |
+| 通道/资源 | native path只open一次；最终TX/RX池0、credit2、timer静止，RELEASE才关闭 |
+| 旧事件隔离 | 第二次START拒绝原RX epoch的真实BODY副本、旧公开TX句柄及旧TX完成，均不占新credit/媒体池 |
+| 源时长 | 每轮100帧的模型首末生成跨度990000us；不是实板1秒运行或长测 |
+
+首次新增八例在第二次源对齐失败的证据保留：夹具反复用新的observed_us重标最初
+父事件tick，超过真实audio_radio_unproject的1s距离保护。已修正夹具为每10ms父
+事件推进reference tick/sequence/observed_us，未改变生产1s保护、源100ms对齐预算、
+收集窗口、r1、2ms条件、60ms缓存、credit或时隙。没有把这个模型失败归因为芯片故障。
+
+两storage ABI全量ASan/UBSan为1244/1244、1245/1245；LSan沿原ptrace限制关闭。
+640/1440是编译存储容量，不是本轮验证了640/1440B业务包。原full-suite JUnit默认
+16384B将两轮stdout尾部截断，原文件保留；对同一冻结二进制仅重放新增八例/ABI，
+以30000B保留完整输出，没有拼接日志。旧截断观察FAIL保留，未修改观察器或判据。
+
+复用control_journal_observation、source_alignment_observation、cycle_time_observation、
+cycle_tails及stop failure工具独立核查16份完整模型stdout：8事件顺序、两代源时间、
+两轮资源/正式交付/消费、DRAIN/重启/最终RELEASE均对账。Python独立重建每轮4份
+PCM样本并核对CRC，累计128份；不是全部198帧的实板交付/消费逐帧证据。源对齐
+完整记录含两cycle和最终快照，FIRST_FAILURE为0；不把条件投影称为物理误差界。
+
+证据根artifacts/ws63-audio/body-endpoint-restart-software-20261118-r1/review.json；
+host-body-endpoint-restart-{640,1440}-20261118-r1保存439项冻结源码、原始全量JUnit/
+日志及restart-complete.xml。复现用原test_host.py，再以README命令采集完整定向
+输出；review.py仅组合现有只读观察器，不接触设备。两secure捕获SDK及1362项工具
+测试复用5bc8959f证据，此轮未重建/重跑，没有新固件或硬件结果。
+
+下一步仍为实际Host/Controller周期绑定和头部责任的具体缺口、正常两板生命周期及
+原prehost失败调查；不以模型START复用打开安全恢复guard。多PDU真实分片、RF唯一
+头、真实MIC/时延、逐帧补零、持续交付、安全恢复、普通SLE、高格式低时延/AUTO及
+长测/M0～M5继续未完成，历史298/300、UNKNOWN与TX UNCONFIRMED分别保留。

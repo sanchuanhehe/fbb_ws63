@@ -5491,3 +5491,14 @@ secure捕获SDK通过；225生产输入不变，主机1236/1237复用上轮。�
 及body-periodic-capture-software-20261118-r1/review.json。下一在原授权安全边界
 核查prehost静止与真实新候选生命周期，旧矩阵不自动补跑；RF/实际加密/r1/时延/
 安全恢复/SLE/高目标/AUTO/长测与M0～M5未完成，goal ACTIVE。
+2026-11-18 5bc8959f接续：实际endpoint周期STOP→START软件组合（goal ACTIVE）
+复用原生成器/core/channel/BODY/r1/sink，新增G/T×node1/2×明文/MIC查询八例；每例
+两轮各100模型SDU、共198正式=消费、2次STOP后native拒收，12已交付尾帧全部DRAIN。
+同一路径重启、旧RX epoch/公开句柄/TX完成隔离，最终池0/credit2。最初模型父tick
+超过1s投影边界FAIL保留；仅修正父事件时钟夹具，生产保护/225输入不变。主机
+1244/1245 ASan/UBSan，原16384B截断保留、同冻结新八例/ABI以30000B重放并独立对账。
+640/1440仅存储ABI，非新增包长能力；两secure SDK/1362工具复用上轮，未新执行。
+用户不改RF接线；无设备操作、不重试prehost矩阵、不开放SDK周期restart/恢复guard。
+详sync-frame-contract.md及body-endpoint-restart-software-20261118-r1/review.json；
+继续真实平台绑定/封装责任、旧失败调查和M0～M5/高目标/AUTO/安全恢复/SLE/长测，
+本软件里程碑不算两板标准空口、真实MIC或校准时延验收。

@@ -2482,3 +2482,12 @@ secure捕获SDK通过；225生产输入不变，主机1236/1237复用上轮。�
 及body-periodic-capture-software-20261118-r1/review.json。下一在原授权安全边界
 核查prehost静止与真实新候选生命周期，旧矩阵不自动补跑；RF/实际加密/r1/时延/
 安全恢复/SLE/高目标/AUTO/长测与M0～M5未完成，goal ACTIVE。
+2026-11-18 5bc8959f接续：原actual endpoint周期组合增加正常STOP→START两轮，每例
+200模型SDU、198正式=消费、2次STOP后RX拒收，已交付12尾帧全DRAIN，同一路径复用，
+旧epoch/公开句柄/完成隔离、RELEASE池0/credit2。八新例及原八例通过，两ABI全量
+1244/1245 ASan/UBSan；每例两轮模型源首末各990ms，非实板时长。修正的是超1s却
+重标时间的父reference夹具，生产225输入未改。原FAIL/截断完整保留，16份完整定向
+重放由旧观察器及独立128份CRC核查，不更改判据。无新SDK/工具全量/硬件/RF动作；
+两secure SDK/1362工具复用5bc，SDK周期restart和安全恢复限制仍在。证据见sync-frame-
+contract.md当日节及body-endpoint-restart-software-20261118-r1/review.json。RF仍309，
+实际周期收发/唯一头/多PDU/MIC/校准时延/高格式/AUTO/恢复/SLE/长测及M0～M5未完成。

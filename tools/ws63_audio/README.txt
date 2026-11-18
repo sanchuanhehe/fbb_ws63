@@ -7293,3 +7293,20 @@ sync-frame-contract.md当日接入节及timed-body-bridge-software-20261118-r1/r
   新测试：python3 -m unittest discover -s tools/ws63_audio -p test_periodic_body_capture.py
   其中pair glue明确替代既有timing/map/envelope解析边界，不是完整硬件UART；真实
   SDK预检只到mock Session构造处，日志/目录均标preflight-model，未发设备命令。
+实际endpoint周期STOP→START主机组合（2026-11-18；无设备操作）：
+  复用test_body_pcm_application及原test_host，新增八例，两代各100模型SDU，实际
+  endpoint/source/core/channel/BODY/r1/sink，native/Host/clock/peer/MIC仍为夹具。
+  依赖clang/cmake/CTest及原SDK头；不使用USB、串口、烧录、复位或RF。
+    python3 tools/ws63_audio/test_host.py NEW --sanitize
+    python3 tools/ws63_audio/test_host.py NEW1440 --sanitize --pool-1440
+  输入/命令/源码快照、JUnit与输出保存在artifacts/ws63-audio/NEW；1440仅存储ABI。
+  两轮输出超过test_host的默认16384B，原全量结果保留；对同一构建单独保留完整新例：
+    ASAN_OPTIONS=detect_leaks=0 ctest --test-dir artifacts/ws63-audio/NEW/build \
+      -R '^body_pcm_restart_application_' --output-on-failure --test-output-size-passed 30000 \
+      --output-junit /ABSOLUTE/REPO/artifacts/ws63-audio/NEW/restart-complete.xml
+  单例：NEW/build/test_body_pcm_restart_application_plain ROLE NODE（secure同名后缀）。
+  ROLE=G0/T1，NODE=1本地主动STOP、2正常公开peer STOP；secure仅查询/准入夹具，
+  非真实加密。不会开放build_audio/controller capture中的周期restart能力。
+  复用现有journal/source_alignment/cycle_time/stop_tail只读函数审计完整stdout；
+  已执行的组合命令与独立CRC审查保存在body-endpoint-restart-software-20261118-r1/
+  review.py。截断不能补拼、缺失记录保持FAIL。所有结果仅为软件组合，不是两板或认证。
