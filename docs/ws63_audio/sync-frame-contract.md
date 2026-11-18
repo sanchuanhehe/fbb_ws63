@@ -3268,3 +3268,76 @@ SDK尚不调用新BN2查询；当前body_extent和所有多片/重启/恢复guar
 根据用户最新要求，本小节点后停止增加组合模型，转入已冻结两板周期BODY320
 硬件矩阵；新F=B布局与RF责任研究单独进行。执行条件、顺序/源时长/失败处理见
 本轮readiness目录的matrix-plan.json，结果另记，不提前计为通过。
+
+### 2026-11-18 f3e39276后：恢复真实两板标准BODY周期路径（四轮均保留FAIL）
+
+本轮先复核HEAD/工作树、无活动构建/串口/OpenOCD及两板映射，冻结matrix-plan后执行
+G301/T305、G305/T301、G301/T305、G305/T301，共四轮，不重试挑成功样本。全部用
+同一对secure BODY320候选；1000ms是node1本地STOP触发配置，node2遵循对端STOP/
+故障，不保证恰好运行1s。第一轮故障后先保存现场，coherent退休检查通过才显式
+接续余下三轮；其观察选项改用已有full-window，不改设备配置或判据。实际观察窗口
+分别4.780249/30.170475/30.047384/30.012302s，绝不是持续PCM源运行时长。
+
+| 轮次/G板 | G源首末完成跨度us；提交/正式/消费 | T源首末完成跨度us；提交/正式/消费 | 直接失败证据 |
+| --- | --- | --- | --- |
+| 1/301 | 989207；100/0/0 | 1259293；125/94/94 | G93次Host准入晚；T5次派发晚 |
+| 2/305 | 989180；100/0/0 | 1279467；128/87/87 | G99次准入晚；T13次派发晚 |
+| 3/301 | 989473；100/0/0 | 1279968；129/21/21 | G99次准入晚；T79次派发晚 |
+| 4/305 | 989994；100/12/12 | 1029667；104/100/100 | G88次准入晚、71次补零；T无补零 |
+
+正式/消费来自实际endpoint已校验内容的回调/数字sink计数，不将原生内存快照读到
+PCM当成应用成功。前三轮冷完整报告没有正常输出，使用退休时保留的endpoint快照；
+第一轮T的bad/duplicate/zero及callback CRC槽未完整采集，不能补写为0。第二/三轮
+T各4份、第四轮两端各4份正式SAMPLE CRC用独立Python uint16斜坡生成后核对，共16
+份通过；是有界样本，不是逐帧导出。固件在每次正式回调与消费处仍执行内容校验。
+第四轮两端bad/duplicate均0，正式RX周期和公开池总账一致，但不能代表交付率通过。
+
+**纠正故障归因**：前三轮G是core/audio_core.c的receive_watchdog，在STREAMING且
+持续1s无正式RX后设置TIMEOUT。event里operation=STOP不是STOP请求已接受的证据；
+当轮STOP尚未提交/接受，不能写成正常STOP排空超时。T随后为peer close/fault。
+第四轮两端fault0，正常STOP→RELEASE，T按原绝对播放轴排空4尾帧；G没有合格尾帧。
+此轮STATS的TX/RX used均0、credit均2，native/channel的13项拥有资源字段也为0。
+前三轮13项同样coherent为0、CPU恢复running，但没有完整冷公开credit报告，不能
+将其替代全部公开池/Controller/堆的最终对账或安全恢复验收。未开放SDK周期再次
+START/安全恢复guard，不以旧模型通过填作本轮重启成功。
+
+四轮READY OPEN wire和非零plan map均相同；第四轮TXPD/SED实际安装/读回观察通过。
+第二至四轮两方向首个TX/RX BODY323按accepted wire、显式wire PDU counter/身份与
+逐字节内容配对，头000a00、业务320B；counter不是ticket、descriptor counter或全局
+音频序号。不做counter减1修补。全部保留align4：B=0x72e4、P0=0x72e6、F=0x72e8、
+D=0x72eb，native长度323，含4B MIC的TXPD长度327；这是实际内部长度，不冒充完整
+PHY长度或实测MIC正确性。合法范围的BODY、安装后TXPD及脱敏SED保存在原始日志/
+快照。第一轮没有同等级完整首包/CRC快照，不用后续轮次倒填证据。
+
+当前总观察仍FAIL：前三轮缺完整冷报告；第四轮G的r1_matches_rx_target失败，两端
+live-map观察器的retired_report_after_public_release仍缺证，首8事件配对完整门槛
+未过。原configured_channel_pair_matches、所有原control-result和FAIL均保留，未删
+门槛。G采样的准入晚272～1788us（另首轮含3033us），T采样的派发晚2304～2829us；
+是相对于本地条件投影目标，不是校准物理r1误差界。需定位原生入队→Host处理/投影/
+准入/派发各阶段等待，不先放宽2ms或移动r1。native错误/overflow另计；第一轮G
+overflow13不等于这93次Host拒收，更不能将UNKNOWN命名为空口丢失。第四轮补零71
+也没有本轮逐次波形关联，不能仅凭总数结案。
+
+可复现证据（均在artifacts/ws63-audio/）：
+- readiness-producer-body-20261118-r1/matrix-plan.json及matrix-resume-after-01.json；
+- control-periodic-body-live-0{1..4}-g{301,305}-20261118-r1：原UART/campaign/观察FAIL；
+- flash-periodic-body-live-0{1..4}-{23121301,23121305}-20261118-r1：8次烧录结果；
+- archived/phases/complete-periodic-body-live-*及snapshot-periodic-body-*：有界现场；
+- periodic-body-hardware-20261118-r1/review.py、review.json、input-sha256.json：94项
+  原输入哈希、独立CRC/首包/地址/正式计数复核。运行python3该review.py，仓库根执行，
+  不连接设备、不改原verdict；原故障快照保留原始无符号enum，审查按实际1B符号解码。
+
+源码f3e39276e9b43246ff29d216f0cd2fa44127aed0；SDK node1 signed SHA256
+53932ed33f7efb5318b24c681324b918f21308233114e0c112f2f8710560b3f4，node2
+240133d99a16c992f20a0d3105136e0d48bb03908984d15e9c78907175f18b87。ELF、manifest、
+原命令/栈审计见matrix-plan和同轮software证据。烧录元数据是安装历史，不是独立
+整镜像readback；SDK构建/静态栈与此前1260/1261主机结果分别报告，本硬件节点未
+重跑全量C/SDK。新现场工具的8项离线解析测试通过，不计成新增硬件通过。
+
+本轮不改F=B布局、PCM、缓存60ms、r1、本地2ms、credit2或无线参数，不改验收器。
+E310 RX2仍309，无音频RF证据；软件BODY唯一责任、链接态/类型字段生成者和是否
+重复头仍未闭合，不宣称标准互通。下一优先处理实板暴露的Host准入/派发等待并补齐
+退休观察，冻结新候选再按角色交替硬件复验；不追加无关组合模型长期代替实板。
+F=B单变量另立对照，未实施。UNCONFIRMED、旧298/300/UNKNOWN、补零逐次归因、真实
+MIC/校准E2E、周期重启/安全恢复、SLE/第三方/长测/高格式低时延/AUTO及M0～M5仍
+未完成，goal ACTIVE。

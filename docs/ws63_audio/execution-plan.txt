@@ -5589,3 +5589,17 @@ producer快照，不自动除2/重标组号、不放开SDK双片。复用pair测
 SDK未开放restart/recovery仍单独未完成，允许范围内STOP/RELEASE先实测。RF仍309。
 本轮软件节点源码及原始构建见native-producer-reference-software-20261118-r1，
 硬件将单独形成结果/提交；高目标低时延/AUTO及M0～M5保持ACTIVE未完成。
+
+2026-11-18 f3e39276安全节点之后已完成四轮真实两板周期BODY320矩阵：
+G301/G305/G301/G305交替；同两secure候选、同F=B+4/align4、60ms/r1/2ms/credit/无线
+参数。正式=消费G0/0/0/12、T94/87/21/100，四原FAIL不变。实际源首末跨度G约989ms、
+T1029～1279ms；1000ms是node1 STOP触发，观察窗口不当持续源时长。前三G故障应归因
+STREAMING无正式RX的1s watchdog，不是已接受STOP超时；第四正常STOP/RELEASE，T4尾帧
+DRAIN，credit2/公开池0。新有界现场工具可在退休后halt/cache-sync/copy/resume，
+不调用固件/free/reset；冷报告已输出清空时不得把零槽当零交付。
+下一优先从实板Host准入/派发等待与退休后live-map观察门禁接续，先定边界再改调度，
+不移动r1/放宽2ms/扩大池或credit；冻结候选后继续角色交替硬件。SDK周期restart/
+恢复仍guarded，F=B新布局另做单变量，RF仍309。证据/8烧录/4UART/独立16CRC及94
+输入SHA见periodic-body-hardware-20261118-r1/review.json；详细表与源码/固件身份见
+sync-frame-contract.md。未开放路径、唯一封装/标准互通、M0～M5及既定高格式低时延/
+AUTO等保持未完成，goal ACTIVE，不重置既有计划。

@@ -7439,3 +7439,25 @@ BN1/BN2 producer快照边界（2026-11-18）：
   当前SDK没有消费BN2 query，不能将其与已有pair窗口模型写成timed多片已完成。
   新SDK构建不操作设备；本轮硬件随后使用原serial_flash.py/control_campaign.py，
   具体计划/角色/次数见readiness-producer-body-20261118-r1/matrix-plan.json。
+
+周期BODY候选退休后有界现场（2026-11-18）：
+  python3 tools/ws63_audio/periodic_native_snapshot.py 23121301 BUILD NEW_ARTIFACT \
+    --flash-record artifacts/ws63-audio/FLASH/metadata.json --periodic
+  仅23121301/23121305，BUILD须显式BODY transport2且未开启SDK restart/recovery；
+  ELF/sign哈希及成功烧录元数据必须一致。依赖本机SDK riscv GDB和相邻hs-openocd。
+  只能在当前实验安全结束、该板没有活动流/烧录/其他调试器时使用。会短暂停CPU、
+  同步D-cache、按实际ELF DWARF固定SRAM字段有界复制，最后resume；不复位/烧录/
+  调用固件/释放资源/写应用内存，不跟随Controller指针。cache-sync会执行调试器的
+  平台缓存操作，故不是无停顿在线测量。未加--periodic时只读取13项拥有资源字段。
+  输出新artifacts目录：driver/layout/TCL/原OpenOCD日志/snapshot.json。quiet仅证明
+  该13项为0且本次恢复running，不代表整Controller/堆/安全路径或整镜像readback。
+  periodic附现有固定样本/脱敏TXPD/SED及retired report；冷输出后slot被清零，必须
+  以frozen_endpoint_report_available判有效性，false时用原UART，不能把零解释成
+  无正式交付。overflow/dropped、缺字段、错误/重复/截断必须保留，不能修补原日志。
+  验证（离线，不访问设备）：
+    PYTHONPATH=tools/ws63_audio python3 -m unittest -v test_periodic_native_snapshot
+  新8项解析/范围/状态测试；硬件四轮的独立审查命令（只读原输入，不连接设备）：
+    python3 artifacts/ws63-audio/periodic-body-hardware-20261118-r1/review.py
+  该轮采用原serial_flash/control_campaign工具，预声明角色/次数/失败退休条件见
+  readiness-producer-body-20261118-r1/matrix-plan.json。四轮均FAIL，未修改观察判据；
+  细节见sync-frame-contract.md。E310仍309，未把该RF算成音频证据。

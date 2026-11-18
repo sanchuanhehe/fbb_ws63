@@ -1082,3 +1082,16 @@ WS63 IOB构造器无ACB等价回退填头，不能据此排除上游/硬件，F�
 本轮先运行原布局的正式两板周期候选；上述A/B均未实现/烧录，不混入本轮硬件。
 E310 RX2仍23121309，不改线、不把其RF当音频板证据。旧错位、EM源重叠、正式
 交付缺口、UNCONFIRMED及安全恢复继续分账；不以两板内容一致宣称标准互通。
+
+2026-11-18 f3e39276正式周期BODY两板四轮（不改变前置区布局）
+------------------------------------------------------
+已恢复实板，不再以新增软件组合替代本轮硬件。B/P0/F/D分别0x72e4/0x72e6/0x72e8/
+0x72eb；第二至四轮两个方向首BODY323、000a00+320B PCM按显式wire counter和同一
+OPEN身份一致，最终TXPD指针仍F、长度327含MIC4。保留align4/块界/MIC/重叠拒绝/
+原地址恢复及安全退休；本轮未在free后读取节点，不伪报原地址硬件readback。
+四轮正式/消费：G0/0/0/12，T94/87/21/100。前三G无正式RX触发1s receive_watchdog，
+不是正常STOP排空超时；第四正常STOP/RELEASE，但G71补零/88准入晚。原FAIL均保留。
+第二/三T与第四两端共16份正式callback CRC独立核查；首次T缺完整报告不补写0。
+Host时序、native错误/UNKNOWN、资源退休、UNCONFIRMED继续分账，F=B候选未实施，
+不从两板内容正确推定RF唯一封装/第三方互通。详sync-frame-contract.md当日硬件节、
+periodic-body-hardware-20261118-r1/review.json和input-sha256.json（artifacts/ws63-audio）。

@@ -2568,3 +2568,18 @@ NSE，不是事件组数量。三新例与全量1260/1261、两node BODY320安�
 按用户最新要求，本节点完成即优先恢复原F=B+4的两板周期PCM；matrix已预先冻结
 两映射各两轮、源1000ms/观察30s，F=B另行隔离。详sync-frame-contract.md及
 native-producer-reference-software-20261118-r1；具体硬件结果另记不提前通过。
+
+2026-11-18 f3e39276后已执行真实secure周期BODY320四轮（两角色各两轮）。
+G正式=消费0/0/0/12；T94/87/21/100。前三G无正式RX触发STREAMING 1s watchdog，
+正常STOP未接受，不再误记STOP排空超时。第四fault0/正常STOP→RELEASE，T4尾帧按原轴
+DRAIN，公开池0/credit2；全部轮次native/channel13项拥有资源为0且CPU恢复running，
+前三完整公开credit冷报告仍缺证。第二至四轮首TX/RX323B与显式wire counter吻合，
+F=B+4、D=F+3，16份正式callback CRC独立一致，第一轮T未采字段仍UNKNOWN。
+四原FAIL保留：Host准入/派发迟到、G r1投影/目标门禁及退休后map观察未全过。未变
+PCM/缓存/r1/2ms/credit/无线；不把raw快照当正式交付或native退休当RF成功。SDK周期
+restart/安全恢复仍限制，F=B未实施。新工具8项解析单测通过；全量1260/1261、2SDK/
+静态栈复用f3证据，不写成本次重跑或硬件通过。实际源时长与30s观察分开，详
+sync-frame-contract.md和periodic-body-hardware-20261118-r1/review.json。下一处理
+实板Host等待/退休观察并冻结硬件复验，不以继续增模型替代两板。RF/唯一头/第三方、
+UNCONFIRMED/UNKNOWN/补零逐次归因、真实MIC/校准时延/高格式低时延/AUTO/恢复/SLE/
+长测与M0～M5仍未完成，goal ACTIVE。
