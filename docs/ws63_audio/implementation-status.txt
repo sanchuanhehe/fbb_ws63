@@ -1,3 +1,16 @@
+2026-11-19 BODY native TX frontier软件冻结（goal ACTIVE，非发送修复）
+接8f731632四轮：新增过期多数为正常window选择后的publish阶段，不能归100ms
+业务deadline。复用已有--pcm-tx-native-frontier，默认OFF，正式secure pre-TX BODY
+允许列表/typed pair/cold observer已接；仅既有owner scalar/4拒绝记录加3任务时钟。
+223生产C/H相对8f无改动，SDK启用原条件代码；PCM/BODY/r1/cache/2ms/credit/PHY/
+OPEN A8125/R6500不动。两池各8相关ASan/UBSan、1425工具、2SDK通过，静态SRAM
+输入127941(+368)、选定OPEN保留2896/入口和2928B，非全RAM/栈峰值。
+旧线性链接审计因GCC首clock后置基本块拒绝；改为实际direct CFG+local outline
+顺序证明，缺钟/错序/旁路/间接未知仍拒绝，保留r1失败。详post-phase-budget.md。
+新pcm-body-native-frontier.json固定两角色各1轮/G1000ms STOP/30s观察；两板旧A
+资源296字段不变/静止/CPU恢复，候选冻结后立即实板。不以新计时当质量修复，
+RF/SDK再次START/安全恢复/AUTO/高目标/SLE/长测/M0～M5继续未完成。
+
 2026-11-19 272d6256 pre-TX准入四轮实板完成（goal ACTIVE，四轮原FAIL保留）
 固定A301/B301/B305/A305：A正式=消费284，B351；两臂内容/重复0，32份有界CRC
 及8方向首BODY/TXPD匹配。G准入晚40→12、67→17，但B本地TX过期12对A1；

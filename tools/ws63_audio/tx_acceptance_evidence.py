@@ -123,6 +123,70 @@ def copy_observation(data,generation):
         checks=checks,record=row,observation_pass=all(checks.values()),full_acceptance=False)
 
 
+def _acceptance_branch_order(code, clocks, publication):
+    """Direct instruction graph order only; external callees are opaque.
+
+    GCC can place the first clock block after publication in address order.
+    Follow local branches/outlines rather than treating layout as execution.
+    The three clock call sites and the publication edge were resolved above;
+    single-tail clock thunks are atomic here, not counted twice. No claim of
+    branch feasibility, loop termination, indirect/ROM or hardware behavior.
+    """
+    if not code or len(clocks)!=3:return None
+    by_address={r[0]:r for r in code}
+    following={a:code[i+1][0] if i+1<len(code) else None for i,(a,_,_) in enumerate(code)}
+    clock_sites={c['site'] for c in clocks}
+    pending=[(code[0][0],(),())];seen=set();witnesses=set()
+    def ended(events):
+        if publication in events and len(events)!=4:
+            raise ValueError('publication path exits without its final clock')
+        if len(events)==4:witnesses.add(events)
+    try:
+        while pending:
+            state=pending.pop()
+            if state in seen:continue
+            if len(seen)>=100000:raise ValueError('acceptance instruction graph limit')
+            seen.add(state);address,returns,events=state
+            _,op,args=by_address[address]
+            if address in clock_sites or address==publication:
+                events=events+(address,)
+                shape=tuple('P' if p==publication else 'C' for p in events)
+                if shape!=('C','C','P','C')[:len(shape)] or len(shape)>4:
+                    raise ValueError('acceptance clock/publication edge order changed')
+            nxt=following[address]
+            edge=re.search(r'(?:^|,)([0-9a-f]+)\s+<[^>]+>$',args)
+            target=int(edge[1],16) if edge else None
+            def enqueue(destination,stack=returns):
+                if destination is None:raise ValueError('instruction path falls outside function')
+                pending.append((destination,stack,events))
+            def returned():
+                if returns:enqueue(returns[-1],returns[:-1])
+                else:ended(events)
+            if op in ('ret','popret') or op=='jr' and args=='ra':returned()
+            elif op in ('jal','jal16','call'):
+                if target is None:raise ValueError('unresolved direct call')
+                if address in clock_sites or target not in by_address:enqueue(nxt)
+                else:
+                    if len(returns)>=16 or nxt is None:raise ValueError('ambiguous local outline return')
+                    enqueue(target,returns+(nxt,))
+            elif op in ('j','j16','tail'):
+                if target in by_address:enqueue(target)
+                elif target is not None:returned()  # local outline's external tail returns to its caller
+                else:raise ValueError('unresolved direct jump')
+            elif op.startswith('b'):
+                if target not in by_address:raise ValueError('unresolved/outside conditional branch')
+                enqueue(target);enqueue(nxt)
+            elif op in ('jalr','jr'):raise ValueError('unresolved indirect instruction')
+            else:enqueue(nxt)
+        if len(witnesses)!=1:return None
+        order=next(iter(witnesses))
+        if set(order)-{publication}!=clock_sites:return None
+        return dict(order=list(order),states=len(seen),external_calls='opaque returning calls',
+            scope='reachable direct instruction graph; not feasibility, termination, ROM or hardware proof')
+    except ValueError:
+        return None
+
+
 def linked_acceptance(assembly,entry='ws63_native_tx_submit_origin'):
     """Ordered actual call/store witnesses, not every CFG/ROM-path proof."""
     def body(name):
@@ -162,15 +226,16 @@ def linked_acceptance(assembly,entry='ws63_native_tx_submit_origin'):
                 clocks.append(dict(site=address,thunk=destination,target=int(endpoint[1],16)))
     stores=re.findall(r'\bsb\s+(\w+),(\d+)\((\w+)\)',publish)
     one=(len(stores)==1 and bool(re.search(r'\bli\s+'+re.escape(stores[0][0])+r',1\b',publish)))
+    order=_acceptance_branch_order(code,clocks,points[0]) if len(points)==1 else None
     checks={'normal_origin_wrapper':True,
         'three_clock_calls':len(clocks)==3,'one_publication':len(points)==1,
-        'ordered_bracket':bool(len(clocks)==3 and len(points)==1 and clocks[0]['site']<clocks[1]['site']<points[0]<clocks[2]['site']),
+        'ordered_bracket':bool(order),
         'one_queued_byte_store':one,
         'publication_leaf':not bool(re.search(r'\b(?:jal|jal16|jalr|call)\b',publish))}
     if not all(checks.values()):raise ValueError('native acceptance call/store audit failed: '+repr(checks))
     return dict(scope='actual native submission/publication call and byte-store witnesses only; NOT all CFG paths, clock accuracy, collection assignment or RF outcome',
         checks=checks,entry_route=route,native_function=native,publication_function=publication,
-        publication_store=stores[0],clock_witnesses=clocks,publication_site=points[0],full_acceptance=False)
+        publication_store=stores[0],clock_witnesses=clocks,publication_site=points[0],bracket_instruction_order=order,full_acceptance=False)
 
 
 def linked_native_frontier(assembly):

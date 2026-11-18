@@ -1,3 +1,15 @@
+`pcm-body-native-frontier.json` fixes the existing pre-TX BODY candidate plus
+`--pcm-tx-native-frontier`, full resolved `arguments`, prior recipe SHA, signed
+images and G301/T305 then G305/T301 diagnostic runs. Build with the same JSON
+`arguments` example below and new node1/2 output names; do not append
+`extra_arguments` again. Only the existing native rejection observer is enabled,
+not a new radio/profile capability. Three extra native clocks are intrusive;
+do not compare these rounds with observer-OFF as an unperturbed performance
+benchmark. Strict paired metadata, fixed first4 rejection ownership/reached
+clocks and ordinary retired output apply. Build/offline tools do not touch
+hardware; existing flash/reset/readback effects are documented in the parent
+README. No acceptance threshold is changed.
+
 `pcm-pre-tx-ingress.json`复用source-flush同三时钟/H2000/正常OPEN/PCM320配置，
 只追加默认OFF `--pcm-pre-tx-ingress`，固定A1f/B新四轮及镜像SHA。原budget1
 native RX在public TX前多一次准入，不在前置阶段执行应用；原后置派发不动。

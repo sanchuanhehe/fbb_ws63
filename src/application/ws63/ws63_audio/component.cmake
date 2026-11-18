@@ -647,8 +647,11 @@ if("$ENV{WS63_AUDIO_PCM_TX_ALIGN4}" STREQUAL "1")
 endif()
 
 if("$ENV{WS63_AUDIO_PCM_TX_NATIVE_FRONTIER}" STREQUAL "1")
-    if(NOT "$ENV{WS63_AUDIO_IOB_MEDIA_UPDATE}" STREQUAL "1")
-        message(FATAL_ERROR "Native TX frontier requires isolated MEDIA update")
+    if(NOT "$ENV{WS63_AUDIO_IOB_MEDIA_UPDATE}" STREQUAL "1" AND NOT
+       ("$ENV{WS63_AUDIO_PCM_BODY_PERIODIC}" STREQUAL "1" AND
+        "$ENV{WS63_AUDIO_PCM_PRE_TX_INGRESS}" STREQUAL "1" AND
+        "$ENV{WS63_AUDIO_PCM_SECURE}" STREQUAL "1"))
+        message(FATAL_ERROR "Native TX frontier requires isolated MEDIA update or secure pre-TX BODY")
     endif()
     foreach(audio_source IN LISTS SOURCES)
         if(audio_source MATCHES "/ws63_audio/.*\\.c$")

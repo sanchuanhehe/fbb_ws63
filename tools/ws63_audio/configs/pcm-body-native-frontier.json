@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "recipe": "pcm-pre-tx-ingress.json",
+  "recipe_sha256": "a27665b633d0323bb61cad327e48073554314accf1714d30c51cfdacf49b8354",
+  "arguments": [
+    "--service-db",
+    "--service-properties",
+    "--service-config",
+    "--service-channel",
+    "--pcm-session",
+    "--startup-policy",
+    "ready-gate",
+    "--iob-open-lead-events",
+    "20",
+    "--parent-timeout-ms",
+    "5000",
+    "--pcm-duration-ms",
+    "1000",
+    "--pcm-body-periodic",
+    "--pcm-secure",
+    "--parent-fresh-pair",
+    "--pcm-layout-capture",
+    "--pcm-tx-envelope",
+    "--pcm-rx-envelope",
+    "--pcm-post-phases",
+    "--pcm-body-task-service",
+    "--pcm-rx-admission-trace",
+    "--pcm-body-host-budget-us",
+    "2000",
+    "--pcm-pre-tx-ingress",
+    "--pcm-tx-native-frontier"
+  ],
+  "extra_arguments": [
+    "--pcm-tx-native-frontier"
+  ],
+  "images": {
+    "TRACE": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-body-native-frontier-node1-20261119-r2",
+        "files": {
+          "manifest.json": "300e9904f90e5ddad71062f0edcfcf39b15f4e9642b64f50b49cd7187f8ddf54",
+          "ws63-audio.elf": "22e50f61883449b70179f7936fbbd6683c0e2f138b8e958bf27ffbed8aea421c",
+          "ws63-audio-sign.bin": "2cd6e501ec580dc00b8f1f7d86cacd4b5bf7b34332d32463725b5d044d8f601f"
+        },
+        "SRAM_inputs": 127941,
+        "selected_OPEN": 2896,
+        "entry_OPEN_sum": 2928
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-body-native-frontier-node2-20261119-r2",
+        "files": {
+          "manifest.json": "261daf9ac09178631708802687d70aa64e0bfb2f4ce65c25b280fe95b9542e79",
+          "ws63-audio.elf": "2ebbec1cb946c66b626777ce8a270670b399133dbbd37900f773993e2a3a7956",
+          "ws63-audio-sign.bin": "600ec6c984c0570ab2036db5b1c65d2b6cd70e36e3f14af5a3b66cd38904353d"
+        },
+        "SRAM_inputs": 127941,
+        "selected_OPEN": 2896,
+        "entry_OPEN_sum": 2928
+      }
+    ]
+  },
+  "rounds": [
+    {
+      "index": 1,
+      "arm": "TRACE",
+      "G": "23121301"
+    },
+    {
+      "index": 2,
+      "arm": "TRACE",
+      "G": "23121305"
+    }
+  ],
+  "source_trigger_ms": 1000,
+  "observation_seconds": 30,
+  "scope": "Same pre-TX BODY candidate; existing native task attempt observer only, additional3 TCXO calls, no unperturbed performance/CPU/WCET claim",
+  "full_acceptance": false,
+  "device_effects": "Build no device action; existing flash app+nRESET, campaign2authorized resets, retired halt/read/resume"
+}

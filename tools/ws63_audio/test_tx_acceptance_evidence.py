@@ -138,6 +138,22 @@ class AcceptanceLink(unittest.TestCase):
             with self.assertRaises(ValueError):linked_acceptance(self.assembly().replace(old,new))
         with self.assertRaises(ValueError):linked_acceptance(self.assembly()+self.assembly())
 
+    def test_later_address_first_clock_requires_actual_branch_return_route(self):
+        raw=self.assembly().replace(' 200: 000000ef jal ra,1000 <uapi_tcxo_get_us>',
+            ' 200: 0000006f j 220 <ws63_tx_submit_owned+0x20>')
+        raw=raw.replace(' 210: 00008067 ret',' 210: 00008067 ret\n 220: 000000ef jal ra,1000 <uapi_tcxo_get_us>\n 224: 0000006f j 204 <ws63_tx_submit_owned+0x4>')
+        result=linked_acceptance(raw)
+        self.assertEqual(result['bracket_instruction_order']['order'],[0x220,0x204,0x208,0x20c])
+        self.assertFalse(result['full_acceptance'])
+        early=raw.replace(' 224: 0000006f j 204 <ws63_tx_submit_owned+0x4>',
+            ' 224: 0000006f bnez a0,204 <ws63_tx_submit_owned+0x4>\n 228: 00008067 ret')
+        self.assertTrue(linked_acceptance(early)['checks']['ordered_bracket'])  # refusal before publication is allowed
+        for before,after in (('j 204 <','j 208 <'),('j 204 <','j 20c <'),
+            ('j 220 <','j 208 <'),('j 204 <','j 224 <'),
+            ('j 204 <','jr s1 # '),(' 224: 0000006f j 204 <ws63_tx_submit_owned+0x4>',
+                ' 224: 0000006f bnez a0,204 <ws63_tx_submit_owned+0x4>\n 228: 0000006f j 208 <ws63_tx_submit_owned+0x8>')):
+            with self.subTest(after=after),self.assertRaises(ValueError):linked_acceptance(raw.replace(before,after))
+
 
 class CheckedCopy(unittest.TestCase):
     @staticmethod

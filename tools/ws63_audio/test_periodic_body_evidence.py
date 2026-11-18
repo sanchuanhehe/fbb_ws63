@@ -130,6 +130,26 @@ def fixture(role=0,secure=False,node=1,instant=10000,host_us=None):
 
 
 class PeriodicBodyEvidence(unittest.TestCase):
+    def test_selected_native_frontier_requires_its_scope_even_without_rejections(self):
+        raw,_=fixture(secure=True,host_us=2000)
+        meta=dict(build(True),pcm_body_timing_policy_version=2,pcm_body_host_budget_us=2000,
+            pcm_service_timing_policy=service_timing_policy(True,body_periodic=True,body_host_us=2000),
+            pcm_body_task_service_version=1,pcm_post_phase_version=1,pcm_rx_admission_trace_version=1,
+            pcm_tx_envelope_version=1,pcm_rx_envelope_version=1,pcm_rx_entry_version=2,
+            pcm_rx_task_dispatch_version=1,pcm_tx_flush_version=1,pcm_r1_failures_audit=True,
+            pcm_source_flush_version=1,pcm_pre_tx_ingress_version=1,pcm_tx_native_frontier_version=1)
+        scope=b'[AUDIOPCM] SERVICE_TX_FRONTIER_SCOPE version=1 generation=7 source_generation=19 rejected=0 samples=0 omitted=0 capacity=4 scope=task-wall-not-copy-or-RF irq=0\n'
+        self.assertFalse(periodic_body_observation(raw,meta,7,19,2,0)['checks']['selected_native_TX_frontier'])
+        result=periodic_body_observation(raw+scope,meta,7,19,2,0)
+        self.assertTrue(result['checks']['selected_native_TX_frontier'],result['native_tx_frontier'])
+        self.assertFalse(result['native_tx_frontier']['exercised']);self.assertFalse(result['full_acceptance'])
+        for bad in (scope+scope,scope.replace(b'samples=0',b'samples=1'),scope.replace(b'generation=7',b'generation=8')):
+            self.assertFalse(periodic_body_observation(raw+bad,meta,7,19,2,0)['checks']['selected_native_TX_frontier'])
+        legacy=periodic_body_observation(raw,dict(meta,pcm_tx_native_frontier_version=0),7,19,2,0)
+        self.assertNotIn('selected_native_TX_frontier',legacy['checks'])
+        unexpected=raw+b'[AUDIOPCM] SERVICE_REJECT_NATIVE version=1\n'
+        self.assertFalse(periodic_body_observation(unexpected,dict(meta,pcm_tx_native_frontier_version=0),7,19,2,0)['checks']['selected_native_TX_frontier'])
+
     def test_explicit_host_budget_uses_actual_wire_and_keeps_unknown_bounds(self):
         from pcm_profile import body_timing_policy
         from service_timing_evidence import periodic_body_scope

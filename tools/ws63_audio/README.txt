@@ -1,3 +1,36 @@
+Native TX frontier on the existing pre-TX periodic BODY candidate (default OFF)
+-----------------------------------------------------------------------------
+configs/pcm-body-native-frontier.json contains resolved build arguments, pinned
+parent recipe and fixed two role-swapped diagnostic runs. Pass its arguments
+unchanged to build_audio.py NEW --control-node 1/2, serial builds. Only adds
+--pcm-tx-native-frontier to the previous pre-TX BODY candidate; no PCM/BODY/
+PHY/window/cache/r1/2ms/credit change. Existing native owner adds three task
+TCXO reads per owned attempt, reuses its acceptance clocks, and copies only
+its current scalar attempt into the existing first4 rejection ledger.
+enter/locked/eligible/copied/published/finish are local wall observations;
+unlock_us is the pre-restore finish sample, NOT the actual IRQ-unmask instant.
+Prefix/view validation before owned entry is outside that inner bracket.
+No active prints, new media queue, submit retry or resource retirement action.
+
+Python3 + existing SDK/RV32 tools. Build output: new artifacts source/ELF/map/
+firmware/manifest and linked native/acceptance audits, without device access.
+The acceptance auditor now follows actual direct branches/local outlines when
+GCC places the first clock block later in address order. External callees are
+opaque; it does not prove branch feasibility, loop termination, ROM or timing.
+Tests: native_tx_attempt_owner_and_clocks, single_sdu_frontier_*; existing
+service_timing_evidence tx_frontier_observation and tool boundary tests.
+
+service_timing_evidence.py selected BODY capture uses the typed paired frontier
+revision and exact owner/ticket/result/reached-clock checks; missing data fails
+observation, a zero-rejection run is unexercised. Read-only standalone replay:
+python3 tools/ws63_audio/service_timing_evidence.py tx-frontier SELECTED_UART \
+  --native --parent PARENT_GENERATION --generation STREAM_GENERATION
+Raw logs and independent results remain under artifacts/ws63-audio/; preserve
+original FAILs, omission counts, UNCONFIRMED and source runtime separately.
+Device operations remain serial_flash(app+nRESET), control_campaign(two resets),
+parked periodic_native_snapshot(halt/read/resume), authorized301/305 only.
+No E310309/RF wiring change, air-loss, WCET or end-to-end timing claim.
+
 Bounded pre-TX native ingress (default-OFF BODY candidate)
 -------------------------------------------------------
 configs/pcm-pre-tx-ingress.json pins the prior source-flush recipe SHA, A/B

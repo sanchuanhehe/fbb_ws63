@@ -1055,7 +1055,7 @@ def main():
     p.add_argument('--pcm-tx-align4',action='store_true',help='secure layout experiment: align owned TX storage forward to4 bytes, restore allocator metadata after retirement')
     p.add_argument('--pcm-tx-unaligned-probe',action='store_true',help='isolated secure envelope counterexample ONLY: bypass default owned align4; not a supported PCM storage policy')
     p.add_argument('--pcm-tx-checked-copy',action='store_true',help='isolated secure aligned1440B candidate: native checked EM copy, unchanged IRQ ownership/deadlines')
-    p.add_argument('--pcm-tx-native-frontier',action='store_true',help='isolated MEDIA diagnostic: last task TX attempt clocks across IRQ exclusion; no policy change')
+    p.add_argument('--pcm-tx-native-frontier',action='store_true',help='isolated MEDIA or secure pre-TX BODY diagnostic: existing last native TX attempt clocks across IRQ exclusion; no policy change')
     p.add_argument('--pcm-service-timing',action='store_true',help='isolated conditional A8ms/R6ms complete-SDU group collection and task r1 delivery; no calibrated clock/AUTO claim')
     p.add_argument('--pcm-body-periodic',action='store_true',help='isolated320B periodic BODY: implies timed/source-budget/source-jobs/receive-budget; no RF or hardware acceptance claim')
     p.add_argument('--pcm-body-host-budget-us',type=int,help='explicit unverified RF-end to owned-complete-SDU model budget1000..4000us in125us steps; solver derives standard OPEN A/R, not a local r1 offset')
@@ -1069,7 +1069,7 @@ def main():
     if a.pcm_body_periodic:
         defaults=vars(p.parse_args([a.name]));allowed={'name','control_node','service_db','service_properties','service_config',
             'service_channel','pcm_session','startup_policy','iob_open_lead_events','parent_timeout_ms','pcm_duration_ms',
-            'pcm_body_periodic','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us','pcm_pre_tx_ingress'}
+            'pcm_body_periodic','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us','pcm_pre_tx_ingress','pcm_tx_native_frontier'}
         capture=(a.pcm_layout_capture,a.pcm_tx_envelope,a.pcm_rx_envelope)
         if (a.control_node not in (1,2) or not all((a.service_db,a.service_properties,a.service_config,a.service_channel,a.pcm_session)) or
             a.startup_policy!='ready-gate' or a.iob_open_lead_events!=20 or a.parent_timeout_ms!=5000 or
@@ -1107,8 +1107,8 @@ def main():
     if a.pcm_tx_pressure and not (a.pcm_body_transport and a.pcm_secure and a.parent_fresh_pair and
             a.pcm_layout_capture and a.pcm_tx_envelope and a.pcm_rx_envelope):
         p.error('--pcm-tx-pressure requires the complete secure BODY capture profile')
-    if a.pcm_tx_native_frontier and not a.iob_media_update:
-        p.error('--pcm-tx-native-frontier requires isolated --iob-media-update')
+    if a.pcm_tx_native_frontier and not (a.iob_media_update or (a.pcm_body_periodic and a.pcm_pre_tx_ingress)):
+        p.error('--pcm-tx-native-frontier requires isolated --iob-media-update or --pcm-pre-tx-ingress BODY')
     if a.iob_media_update:
         if not (a.service_channel and a.pcm_session and a.pcm_service_timing and a.pcm_source_budget and a.pcm_source_jobs) or any((
             a.iob_update_empty,a.iob_runtime_exercise,a.device_discovery,a.peer_discovery,a.peer_session,a.map_update,

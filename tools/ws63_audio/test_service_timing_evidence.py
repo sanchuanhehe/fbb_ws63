@@ -797,5 +797,18 @@ class NativeTxFrontier(unittest.TestCase):
             'native-frontier-refused-fixture','--pcm-tx-native-frontier'],capture_output=True,text=True)
         self.assertEqual(p.returncode,2);self.assertIn('requires isolated --iob-media-update',p.stderr)
 
+    def test_BODY_native_frontier_cannot_skip_pre_TX_owner_or_mix_storage(self):
+        import subprocess,sys
+        base=[sys.executable,str(Path(__file__).with_name('build_audio.py')),'native-frontier-BODY-refused-fixture',
+            '--control-node','1','--service-db','--service-properties','--service-config','--service-channel',
+            '--pcm-session','--startup-policy','ready-gate','--iob-open-lead-events','20','--parent-timeout-ms','5000',
+            '--pcm-duration-ms','1000','--pcm-body-periodic','--pcm-secure','--parent-fresh-pair',
+            '--pcm-layout-capture','--pcm-tx-envelope','--pcm-rx-envelope','--pcm-post-phases','--pcm-body-task-service',
+            '--pcm-rx-admission-trace','--pcm-body-host-budget-us','2000','--pcm-tx-native-frontier']
+        for extra,expected in (([],b'requires isolated --iob-media-update'),
+            (['--pcm-pre-tx-ingress','--pcm-tx-block-start'],b'no block-start')):
+            p=subprocess.run(base+extra,capture_output=True)
+            self.assertEqual(p.returncode,2);self.assertIn(expected,p.stderr)
+
 
 if __name__=='__main__':unittest.main()

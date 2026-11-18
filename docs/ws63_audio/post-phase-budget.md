@@ -1075,3 +1075,63 @@ F=B前置区旧8轮不重复，唯一空口封装仍未闭合但不阻止软件/
 下一沿现有Host工作入口分析混合段内RX等待与本地TX准入，不先增加队列、credit、
 时钟预算或改r1/缓存/2ms。继续接续正常更新/SDK正式START复用及安全恢复，原
 高格式低时延/AUTO/安全/SLE/长测/M0～M5全部未完成，goal ACTIVE。
+
+## 2026-11-19 将原 native TX frontier 接入正式周期 BODY 候选
+
+接8f731632原四轮。B的12次本地TX过期，scope示G301 publish5；G305 publish6/
+select1，entry_late0、clock_late1。前4拒绝样本中，选择已成功且完成SDU receipt
+仍在窗口内，随后publish返回TIMEOUT；大多数不是100ms业务deadline耗尽。
+现有记录不能继续分清view/调用等待、IRQ进入、live/security guards、copy或
+publication哪一段越过不变的collection cutoff。不是因为对端没收到而猜发送失败。
+
+复用已存在的`--pcm-tx-native-frontier`，增加严格允许的secure pre-TX BODY分支，
+不是新发送入口。现有native owner在每次owned attempt额外3个任务TCXO时刻，
+复用原acceptance三钟；只有同一个当前scalar attempt及原四份rejection冻结记录。
+原cold `SERVICE_REJECT_NATIVE version=1`任务输出，不加活动流print/PCM池/队列。
+现有geometry/receipt/counter/security/EM overlap/align4/容量/MIC/失败零副作用/
+真实退休/恢复P₀/credit保护不动。223份生产C/H相对8f逐项相同，仅SDK编译配置
+显式启用已有条件分支；F=B+4、BODY3/native323/PCM320/TXPD327、正常OPEN H2000
+A8125/R6500、10ms/60ms/本地2ms/credit2/PHY均与上一B一致。
+
+边界：enter_us在owned entry、locked_us在IRQ排除调用返回、eligible_us在原
+copy_begin、copied_us/published_us用原三钟；unlock_us历史名仅为finish采样、
+仍在真正restore之前，不能当实际IRQ恢复或masked区间完整上界。BODY prefix/view
+检查及调用准备在inner entry之前；用selection→entry括号观察，不把它叫memcpy。
+记录为含IRQ/抢占/观测的墙钟，增加时钟会扰动，不是未扰动性能A/B或CPU/WCET。
+未能按精确owner/ticket取回attempt仍FAIL/UNKNOWN，不编造未到达时刻。
+
+manifest/campaign已有native_frontier_version1现用于严格BODY准入和两端一致性。
+必须pre-TX/flush/timing2/secure及原布局，不能混F=B/opaque/其他新策略。正式
+periodic observer接已有tx_frontier_observation，要求scope/四份有限拒绝、原始
+结果/serial/身份/到达位/钟序；缺证据或未选择却出现native tag均失败。0拒绝只
+能证明记录作用域完整而分支未触发，不能说所有失败已验证或TX成功。
+
+SDK第一次未准许烧录：链接审计原用地址递增判断“三钟→发布”顺序，GCC将首
+clock块放在函数后部，实际通过跳转先执行。保留失败ELF/日志；未改C或删检查。
+审计改为对实际反汇编指令构造direct branch/local outline graph，跟踪有界返回栈
+和C,C,P,C顺序，所有可达publication出口必须有最后clock。缺钟/重复/错序、
+条件旁路、未知间接/外部跳转或图上限均拒绝；正常早拒绝不要求publication。
+external callees为opaque returning calls，不证明可行性、循环终止、ROM/硬件。
+新增非线性布局及破坏分支反例；旧1f/pre-TX两个真实ELF也保留全部核查通过。
+
+两池各8相关ASan/UBSan模型通过，复用native owner和实际service SDU/BODY路径：
+前置metadata/EM别名拒绝、内容/长度边界、copy失败、pause/resume、在途取消及
+metadata→owned handoff重新复核；分配器、clock/security/constructor/退休仍为
+夹具。首轮LeakSanitizer受ptrace限制失败，按现有test_host.py约定detect_leaks=0
+重跑，ASan/UBSan保留，未修改生产所有权断言。首工具测试对先命中的原布局guard
+错误期望字符串已纠正，原失败保留。最终1425工具通过；两SDK r2通过、实际ELF
+native observer和接受顺序审计通过。静态音频SRAM输入127941B，相对127573增加
+368B（session288/native_tx80，非PCM缓存），不含全厂商栈/堆/Controller EM等。
+选定OPEN retained2896B、入口reservation和2928B，与原路径相同，非栈峰值证明。
+
+signed SHA node1 2cd6e501ec580dc00b8f1f7d86cacd4b5bf7b34332d32463725b5d044d8f601f；
+node2 600ec6c984c0570ab2036db5b1c65d2b6cd70e36e3f14af5a3b66cd38904353d。
+原始source/初次LSan/CLI和链接拒绝/最终JUnit、工具、两SDK命令、静态指令与
+candidate-freeze在artifacts/ws63-audio/body-native-frontier-software-20261119-r1，
+最终SDK build-body-native-frontier-node1/2-20261119-r2。正式配置
+pcm-body-native-frontier.json保存完整resolved arguments、父recipe SHA及两角色
+各1轮预定计划。软件提交后立即实板；1000ms为G STOP触发、30s仅观察，实际源
+首末另计。preflight两板旧A镜像296字段不变/资源静止/CPU恢复，见
+readiness-body-native-frontier-20261119-r1；当前没有本候选硬件成功声明。
+原FAIL、唯一RF封装/第三方、SDK再次START/安全恢复、高目标/AUTO/SLE/长测及
+M0～M5继续未完成，goal ACTIVE。

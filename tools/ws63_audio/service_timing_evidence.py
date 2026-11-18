@@ -1009,6 +1009,13 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
     from parameter_evidence import pre_tx_ingress_observation
     pre=pre_tx_ingress_observation(data,parent,generation,epoch,profile['pre_tx_ingress_version'])
     result['pre_tx_ingress']=pre;result['checks']['selected_pre_TX_ingress']=pre['observation_pass']
+    # The native record is a bounded rejection witness, not TX success. Keep
+    # historical unselected BODY results intact; selected or unexpected tags
+    # must never disappear behind the ordinary timing observer.
+    if profile['native_frontier_version'] or b'] SERVICE_REJECT_NATIVE ' in data:
+        frontier=tx_frontier_observation(data,parent,generation,native=True)
+        result['native_tx_frontier']=frontier
+        result['checks']['selected_native_TX_frontier']=bool(profile['native_frontier_version'] and frontier['observation_pass'])
     p=result['body_policy']['policy_record']
     result['checks']['manifest_MIC_matches_policy']=bool(p and p['mic']==profile['mic_bytes'])
     from parameter_evidence import rx_entry_observation

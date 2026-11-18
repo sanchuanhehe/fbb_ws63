@@ -2476,6 +2476,12 @@ if(AUDIO_SANITIZERS)
     target_link_options(test_service_sdu_frontier PRIVATE -fsanitize=address,undefined)
 endif()
 add_test(NAME single_sdu_frontier_entry_outside_irq COMMAND test_service_sdu_frontier 13)
+# Reuse the real BODY/owned-submit cases with the selected existing observer.
+# These exercise length/metadata refusal, copy failure, reuse, in-flight cancel
+# and handoff rechecks; allocator/security/clock/retirement remain fixtures.
+foreach(frontier_case 14 15 17 18 19 21)
+    add_test(NAME single_sdu_frontier_ownership_${frontier_case} COMMAND test_service_sdu_frontier ${frontier_case})
+endforeach()
 foreach(pair_pipeline_mode plain secure)
     set(pair_pipeline_target test_iob_pair_pipeline_${pair_pipeline_mode})
     add_executable(${pair_pipeline_target} tests/test_iob_pair_pipeline.c platform/ws63_native_tx.c platform/ws63_service_sdu.c
