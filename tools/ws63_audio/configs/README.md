@@ -1,3 +1,9 @@
+`pcm-source-flush-phases.json`复用上一个Host预算recipe（H2000，正常A8125/R6500），
+不追加业务参数；新构建POST+BODY task自动声明source_flush_version1。固定两角色
+各1轮，仅在原4份source/R1记录加3个任务时钟，原始区间可对账，不新增队列。
+固件/工具/文档的实际验证范围见上级README及post-phase-budget.md；采样有扰动，
+不宣称性能、WCET或协议验收。配置/构建不操作设备，烧录/复位/退休读取沿旧工具。
+
 `pcm-body-host-budget.json`复用`pcm-body-rx-chain.json`固定SHA及其父arguments，
 追加`--pcm-body-host-budget-us 2000`；默认policy1/1000us，候选policy2/2000us。
 这是未验证输入的正常OPEN A/R求解对照，不是本地r1/2ms改动、产品能力或AUTO。

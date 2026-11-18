@@ -1,3 +1,20 @@
+Source flush subphase observation (existing BODY POST selection)
+--------------------------------------------------------------
+No new queue/task/CLI mode: explicit POST+BODY-task builds emit metadata
+pcm_source_flush_version1. Existing4 source and4 R1 snapshots add3 task clock
+points; cold SOURCE_FLUSH_* output partitions the SAME flush bracket into
+session/security refresh, TX, BODY RX and core-fallback/return. Includes IRQ,
+preemption and observation costs; never CPU/WCET or per-peer-SDU causation.
+Build recipe configs/pcm-source-flush-phases.json pins the prior budget recipe,
+images and2 role-swapped rounds. Build only writes new artifacts, no devices.
+Read-only parser: wake_budget_evidence.source_flush_observation, integrated in
+service_timing_evidence periodic observer; explicit manifest revision required.
+Tests: unittest discover -s tools/ws63_audio -p test_source_flush_evidence.py.
+Dependencies Python3/existing RV32/SDK. Original logs/commands/JUnit/ELF/linked
+proof under artifacts/ws63-audio/source-flush-phases-software-20261119-r1.
+Hardware effects remain existing serial_flash(app+nRESET), campaign(two resets),
+retired snapshot(halt/read/resume), authorized23121301/23121305 only. No309 RF.
+
 Explicit periodic BODY Host budget comparison (no new transport)
 ---------------------------------------------------------------
 Recipe: configs/pcm-body-host-budget.json pins parent recipe SHA, A/B images,

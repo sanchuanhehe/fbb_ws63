@@ -201,10 +201,14 @@ def periodic_body_profile(build):
         build.get('pcm_receive_budget_version')!=1 or type(build.get('pcm_receive_budget_version')) is not int or
         not _same_policy(build.get('pcm_service_timing_policy'),service_timing_policy(True,body_periodic=True,body_host_us=budget['host_us'] if budget['version']==2 else None))):
         raise ValueError('explicit periodic BODY v1 candidate and exact declared policy required')
+    flush=build.get('pcm_source_flush_version',0)
+    if type(flush) is not int or flush not in (0,1) or flush and (build.get('pcm_body_task_service_version')!=1 or
+        build.get('pcm_post_phase_version')!=1 or build.get('pcm_source_jobs_audit') is not True):
+        raise ValueError('typed flush subphases require the selected BODY task/source owner')
     block=tx_block_start_policy(build)
     chain=rx_admission_policy(build)
     return dict(period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
-        block_start_version=block,rx_admission_trace_version=chain,timing_budget=budget,
+        block_start_version=block,rx_admission_trace_version=chain,timing_budget=budget,source_flush_version=flush,
         journal_version=build.get('pcm_body_periodic_journal_version',0),
         rx_entry_version=build.get('pcm_rx_entry_version',0),
         identity_cache_version=build.get('pcm_crypto_identity_cache_version',0),
@@ -385,6 +389,9 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
     if periodic_body:
         if peer_reset:raise ValueError('periodic BODY capture excludes fault reset')
         for b in expected.values():periodic_body_profile(dict(b,control_node=b.get('node')))
+    flush=[b.get('pcm_source_flush_version',0) for b in expected.values()]
+    if (len(flush)!=2 or any(type(v) is not int or v not in (0,1) for v in flush) or flush[0]!=flush[1] or
+            flush[0] and not periodic_body):raise ValueError('matching selected BODY flush profiles required')
     body_task=[b.get('pcm_body_task_service_version',0) for b in expected.values()]
     if (len(body_task)!=2 or any(type(v) is not int or v not in (0,1) for v in body_task) or body_task[0]!=body_task[1] or
         body_task[0] and not periodic_body):

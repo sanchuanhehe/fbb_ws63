@@ -843,3 +843,48 @@ publication→Host take等待，再在已有任务/安全服务入口减小不�
 绑定，不能换opaque固件代替。F=B可运行的旧8轮不重复研究，唯一空口头/第三方仍
 待条件具备，但不把RF未知变成这些可推进工作的前置阻塞。
 M0～M5/原失败/高格式低时延/AUTO/普通SLE/安全/恢复/长测继续未完成，goal ACTIVE。
+
+## 2026-11-19 source flush 分项取证软件（未改变调度）
+
+接990173ba的Host2000/submit500/source3000反例。现有flush括号覆盖会话/安全刷新、
+TX drain、BODY RX guarded pass、可选core RX/sink及返回，不能把整个4.9ms当TX复制。
+复用已有PCM_POST_PHASES+BODY_TASK_SERVICE组合（无新CLI选择），增加显式manifest
+pcm_source_flush_version1；旧缺省0不推断新记录。原SOURCE_JOB/POST/R1消息保持，
+新增SOURCE_FLUSH_SCOPE/SAMPLE、R1_SOURCE_FLUSH，只在既有退休出口任务输出。
+
+每个被标记源作业在原flush内加3个TCXO任务采样：会话刷新返回、TX返回、BODY RX
+服务返回；与原begin/end组成4段闭合。没有被标记的Host post不读取额外时钟。
+同一四份source prefix及四份R1冻结快照携带标记，聚合继续覆盖所有完成作业；
+profiled/partial/invalid与completed对账，明确samples/capacity/omitted，不增队列或
+逐帧输出。当前SOURCE_FLUSH作用域是含IRQ/抢占/采样成本的墙钟，不是纯CPU；
+R1当前source与精确前一source仍由既有post/owner区分，不把本地TX源当成收到的SDU。
+
+正式分析在wake_budget_evidence.source_flush_observation：显式版本、parent/stream/
+post/index/ticket、单调标记、总区间闭合、聚合max、遗漏/重复/未知源/未来标记和
+partial均校验；新scope缺失不通过，不从新UART自动激活。partial源观测保持不全；
+即使记录完整也无causation/WCET/时延保证。正式service_timing观察器与campaign
+转抄同一metadata；原2ms/缓存/credit/PHY/PCM/BODY/标准OPEN A8125/R6500保持。
+
+实际C模型：原native Host work/scope/stop/context/read借用与source快照，加3标记
+次序/重入/ISR拒绝；原public platform+core+session验证标记返回BUSY不改变提交、
+安全失败、RX/sink/STOP/credit结果。服务/传输/计时仍为夹具，未模拟硬件时序。
+两池各14相关ASan/UBSan通过，1418项Python工具通过；主机首两次编译定义/完整
+BODY核心配置缺漏及第三次旧RX夹具元数据错误均保留，按真实v2契约修正夹具，
+未放宽生产guard或RX准入。最终source-r5/checks-r5/JUnit给出实际通过范围。
+
+两SDK通过，223份生产C/H冻结，相对715ce仅work C/H、platform、session报告4文件
+变化；SDK snapshot的host CMake早于夹具配置修正，生产C/H提交前逐项核对。
+音频SRAM输入127557B，比前候选+448B，为原记录/快照内字段及聚合，非媒体队列；
+选定OPEN入口栈保留和2896B不变，非全RAM/实际峰值。ELF证明flush内3个实际调用
+（GCC共享尾跳转thunk已展开），各经原trace_clock一次TCXO；不是调用频次/WCET证明。
+初次静态脚本误读返回tuple及未追trace_clock包装层的错误也保留，未改生产指令。
+
+正式配置pcm-source-flush-phases.json固定父recipe SHA、两镜像和G301/T305、G305/
+T301各1轮。signed SHA：node1 a08cc5749f2ecac90ca4a7727ce5d8665ae3d70006c2dbad8632b55e8a924ff3；
+node2 9f444d1f544f92c1db36b0dbc633ef3e00b69297f1e4d898f4579c172b391994。
+原始source/r2/r4/r5、主机失败和通过日志、SDK命令/固件/ELF/linked-proof/栈及
+candidate-freeze在source-flush-phases-software-20261119-r1。preflight已确认上轮
+17712两板296字段一致/资源静止/CPU恢复，见readiness-source-flush-phases-20261119-r1。
+软件提交后立即执行固定2轮1000ms源STOP触发/30s观察，不重跑旧布局/预算A/B；
+本段还没有新实板成功声明。增加采样有扰动，不据与旧短测差异作性能提升判断。
+所有原FAIL/高目标/AUTO/安全恢复/SLE/长测/M0～M5继续未完成，goal ACTIVE。

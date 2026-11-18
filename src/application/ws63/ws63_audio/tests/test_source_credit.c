@@ -3,6 +3,20 @@
 #define main retained_backend_models
 #include "test_session_backend.c"
 #undef main
+#if defined(WS63_AUDIO_PCM_POST_PHASES) && defined(WS63_AUDIO_PCM_BODY_TASK_SERVICE)
+#include "ws63_native_work.h"
+#include "receive_budget_fixture.h"
+static unsigned flush_markers;
+audio_result audio_service_session_pcm_next_delivery(uint32_t generation,uint64_t *due)
+{ assert(generation && due);return AUDIO_E_BUSY; }
+audio_result ws63_native_work_flush_step(unsigned step)
+{
+    assert(!irq && !depth && tid==15 && step==flush_markers%3u);++flush_markers;
+    return AUDIO_E_BUSY; /* observer rejection MUST NOT change media result */
+}
+audio_result audio_service_session_body_task_service(unsigned boundary)
+{ assert(!irq && !depth && tid==15 && boundary==1 && flush_markers%3u==2);return AUDIO_OK; }
+#endif
 static unsigned callback_stop,callback_submit;
 static uint8_t callback_pcm[TEST_PCM_BYTES];
 static uint32_t callback_ticket;
@@ -50,13 +64,21 @@ int main(int argc,char **argv)
     }
     if(!strcmp(mode,"ready")) {
         audio_rx_info info={.sequence=0,.length=TEST_PCM_BYTES,.status=AUDIO_RX_VALID,.time_quality=AUDIO_TIME_LOCAL};
+#ifdef WS63_AUDIO_SOURCE_FLUSH_PROFILE
+        uint64_t complete=now-1000;
+        info=frame_info(0,complete,now-500); /* actual v2 core, modeled receive metadata */
+#endif
         media.receive(media.user,rh,pcm,&info);poll();assert(received==1 && !consumed);
         now=context->next_playout;uint32_t a,b;
         assert(audio_submit(context,h,pcm,sizeof(pcm),now,&a)==AUDIO_OK);
         assert(audio_ws63_host_flush_submissions()==AUDIO_OK && consumed==1 && received==1);
         /* Pending formal RX is also eligible for the normal full-core pass,
          * even before the next sink target. Never suppress its callback. */
-        ++info.sequence;media.receive(media.user,rh,pcm,&info);
+        ++info.sequence;
+#ifdef WS63_AUDIO_SOURCE_FLUSH_PROFILE
+        info=frame_info(info.sequence,complete+10000,complete+10500);
+#endif
+        media.receive(media.user,rh,pcm,&info);
         assert(audio_submit(context,h,pcm,sizeof(pcm),now,&b)==AUDIO_OK);
         assert(audio_ws63_host_flush_submissions()==AUDIO_OK && received==2 && consumed==1);
         media.sent(media.user,h,a,AUDIO_E_TX_UNCONFIRMED);media.sent(media.user,h,b,AUDIO_E_TX_UNCONFIRMED);poll();

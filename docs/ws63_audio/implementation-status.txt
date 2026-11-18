@@ -1,3 +1,12 @@
+2026-11-19 source flush分项软件冻结（goal ACTIVE，非调度修复）
+旧flush含会话安全刷新/TX/BODY RX/core fallback，不能把总墙钟当TX复制。
+复用POST+BODY task的原4份source/R1快照，增加3个任务时钟及cold SOURCE_FLUSH
+记录，显式metadata1；无新队列/调度/门槛/PCM/PHY/OPEN改动。两池各14相关模型、
+1418工具、2SDK通过；SRAM输入+448至127557B/选定OPEN2896B非全预算。原主机
+组合配置/夹具错误均保留；2板preflight静止。下一固定2角色各1轮取证，不继续
+软件替代实板；结果不作无扰动性能/CPU/WCET解释。详post-phase-budget.md及
+source-flush-phases-software-20261119-r1，原FAIL和M0～M5全部未完成。
+
 2026-11-19 715ce7a2 Host预算正常OPEN四轮实板完成（goal ACTIVE）
 固定A301/B301/B305/A305全部执行：A正式=消费211，B339；内容/重复0，32有界
 callback CRC独立一致，原4总FAIL均保留。A169/B54补零，B仍43准入晚/13迟派发。

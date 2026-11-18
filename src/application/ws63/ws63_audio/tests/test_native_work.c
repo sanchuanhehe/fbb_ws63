@@ -163,6 +163,15 @@ static void source_tick(void *user)
     assert(ws63_native_work_snapshot(&h)==AUDIO_OK && h.source.phase_mask==3 &&
         (job_phase_badclock || h.source.flush_enter_us>=h.source.submitted_us) && !h.source.flush_return_us);
     irq=1;assert(ws63_native_work_flush_end(AUDIO_OK)==AUDIO_E_CONTEXT);irq=0;
+#ifdef WS63_AUDIO_SOURCE_FLUSH_PROFILE
+    assert(ws63_native_work_flush_step(1)==AUDIO_E_STATE);
+    irq=1;assert(ws63_native_work_flush_step(0)==AUDIO_E_CONTEXT);irq=0;
+    for(unsigned step=0;step<3;step++) {
+        trace_now+=20u+step;assert(ws63_native_work_flush_step(step)==AUDIO_OK);
+        assert(ws63_native_work_flush_step(step)==AUDIO_E_STATE);
+    }
+    assert(ws63_native_work_flush_step(3)==AUDIO_E_STATE);
+#endif
     trace_now+=200;
     if(!job_phase_partial) {
         assert(ws63_native_work_flush_end(AUDIO_E_NO_CREDIT)==AUDIO_OK);
@@ -198,6 +207,10 @@ static void source_tests(void)
     assert(ws63_native_work_source_read(0,&stats,&row)==AUDIO_OK);
     assert(stats.marks==1 && stats.completed==1 && stats.samples==1 && !stats.rejected);
 #ifdef WS63_AUDIO_PCM_POST_PHASES
+#ifdef WS63_AUDIO_SOURCE_FLUSH_PROFILE
+    assert(stats.flush_profiled==1 && !stats.flush_partial && !stats.flush_invalid && row.flush_steps==3 &&
+        row.flush_step_us[0]>=row.flush_enter_us && row.flush_step_us[2]<=row.flush_return_us);
+#endif
     assert(stats.phase_submitted==1 && stats.phase_flushed==1 && !stats.phase_invalid &&
         stats.max_generation_us>=150 && stats.max_flush_us>=200 && row.phase_mask==7 && row.flush_return_us<=row.host_exit_us);
 #endif

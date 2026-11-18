@@ -79,6 +79,9 @@ audio_result ws63_native_work_wake_read(unsigned index,ws63_native_work_wake_sta
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_JOBS
 #define WS63_SOURCE_JOB_SAMPLES 4u
+#if defined(WS63_AUDIO_PCM_POST_PHASES) && defined(WS63_AUDIO_PCM_BODY_TASK_SERVICE)
+#define WS63_AUDIO_SOURCE_FLUSH_PROFILE 1
+#endif
 typedef struct {
     uint64_t due_us,generated_us,host_enter_us,host_exit_us;
     uint32_t parent,generation,index,ticket,post,valid;
@@ -87,6 +90,10 @@ typedef struct {
     uint64_t generation_enter_us,submit_enter_us,submitted_us,flush_enter_us,flush_return_us;
     uint32_t phase_mask; /* 0=no public API call,1=submit returned,3=flush entered,7=flush returned */
     audio_result flush_result;
+#ifdef WS63_AUDIO_SOURCE_FLUSH_PROFILE
+    uint64_t flush_step_us[3]; /* backend return, TX return, guarded BODY RX return */
+    uint32_t flush_steps,flush_error;
+#endif
 #endif
 } ws63_source_job_sample;
 typedef struct {
@@ -96,6 +103,10 @@ typedef struct {
 #ifdef WS63_AUDIO_PCM_POST_PHASES
     uint32_t phase_attempts,phase_submitted,phase_flushed,phase_invalid;
     uint64_t max_generation_us,max_submit_us,max_before_flush_us,max_flush_us;
+#ifdef WS63_AUDIO_SOURCE_FLUSH_PROFILE
+    uint64_t max_flush_part_us[4];
+    uint32_t flush_profiled,flush_partial,flush_invalid;
+#endif
 #endif
 } ws63_source_job_stats;
 /* Task metadata only, on the currently executing registered Host callback.
@@ -115,6 +126,11 @@ audio_result ws63_native_work_source_read(unsigned index,ws63_source_job_stats *
  * change. Each accepted boundary adds one bounded TCXO read. BUSY means this
  * post generated no source; STATE means duplicate/out-of-order instrumentation. */
 audio_result ws63_native_work_flush_begin(void);
+#ifdef WS63_AUDIO_SOURCE_FLUSH_PROFILE
+/* Observer only. Three ordered task markers in the SAME marked source job;
+ * no allocation, callbacks, wake, policy change or clock read on idle posts. */
+audio_result ws63_native_work_flush_step(unsigned step);
+#endif
 audio_result ws63_native_work_flush_end(audio_result result);
 /* Record already sampled boundaries AFTER public submission. `called` is
  * independent of clock validity: a zero failed sample must not mean skipped.

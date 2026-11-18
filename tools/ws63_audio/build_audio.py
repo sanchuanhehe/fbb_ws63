@@ -2128,6 +2128,7 @@ def main():
         'pcm_source_budget_experiment':a.pcm_source_budget,
         'pcm_source_jobs_audit':a.pcm_source_jobs,
         'pcm_post_phase_version':1 if a.pcm_post_phases else 0,
+        'pcm_source_flush_version':int(a.pcm_post_phases and a.pcm_body_task_service),
         'pcm_body_task_service_version':1 if a.pcm_body_task_service else 0,
         'pcm_r1_failures_audit':a.pcm_r1_failures,
         'pcm_host_stage_version':(2 if a.pcm_control_due else 1) if a.pcm_host_stages else 0,

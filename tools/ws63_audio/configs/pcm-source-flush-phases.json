@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "recipe": "pcm-body-host-budget.json",
+  "recipe_sha256": "524b4c43a0e2d407b79c209913c17fa10acb744be48d7125e7779d043e086bce",
+  "inherit": "resolved existing build arguments only; no block-start",
+  "extra_arguments": [],
+  "source_base": "990173bae1c56ccab5f8ede12b44a096cb814fda",
+  "images": {
+    "TRACE": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-source-flush-phases-node1-20261119-r1",
+        "files": {
+          "manifest.json": "cb1826854537f5693ae0c76cde02feff23404696b40c641087f8ccf470b3a9bb",
+          "ws63-audio.elf": "be3d34c5a67c4da83462874aa338fb0289c5d3ab4d1fc95427d44fb396f3db56",
+          "ws63-audio-sign.bin": "a08cc5749f2ecac90ca4a7727ce5d8665ae3d70006c2dbad8632b55e8a924ff3"
+        },
+        "SRAM_inputs": 127557,
+        "selected_OPEN": 2896
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-source-flush-phases-node2-20261119-r1",
+        "files": {
+          "manifest.json": "9f0d9d5e1544d9a556673402d04bd0e92a51e06b72365bbd5ee03bd0147d8d97",
+          "ws63-audio.elf": "79ce04496c8fae1327f516a02cd8982412ba5ca28d268a72345a87d5eb72c6a8",
+          "ws63-audio-sign.bin": "9f444d1f544f92c1db36b0dbc633ef3e00b69297f1e4d898f4579c172b391994"
+        },
+        "SRAM_inputs": 127557,
+        "selected_OPEN": 2896
+      }
+    ]
+  },
+  "source_trigger_ms": 1000,
+  "observation_seconds": 30,
+  "rounds": [
+    {
+      "index": 1,
+      "arm": "TRACE",
+      "G": "23121301"
+    },
+    {
+      "index": 2,
+      "arm": "TRACE",
+      "G": "23121305"
+    }
+  ],
+  "expected": {
+    "pcm_source_flush_version": 1,
+    "pcm_body_host_budget_us": 2000,
+    "pcm_body_timing_policy_version": 2,
+    "pcm_tx_block_start_version": 0
+  },
+  "scope": "same existing Host2000 normal solver/OPEN;3 extra task clocks in existing source4 prefix/R1 snapshots only",
+  "hardware_executed": false,
+  "full_acceptance": false,
+  "device_effects": "Config/build no device action; existing flasher app+nRESET, campaign both authorized resets, retired snapshot halt/read/resume"
+}
