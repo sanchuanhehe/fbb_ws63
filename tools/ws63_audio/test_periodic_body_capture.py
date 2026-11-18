@@ -48,6 +48,15 @@ def frozen(root):
 
 
 class PeriodicCapture(unittest.TestCase):
+    def test_body_report4_requires_exact_pair_and_explicit_periodic_journal(self):
+        pair={s:dict(build(n),pcm_retired_report_version=4) for s,n in zip(SERIALS,(1,2))}
+        self.assertEqual(periodic_body_capture_profile(pair),(10000,320,False))
+        with self.assertRaises(ValueError):campaign_profile(pair)
+        for key,value in (('pcm_retired_report_version',True),('pcm_retired_report_version',2),
+            ('pcm_retired_report_version',3),('pcm_retired_report_version',5),('pcm_body_periodic_journal_version',0)):
+            bad=copy.deepcopy(pair);bad[SERIALS[0]][key]=value
+            with self.subTest(key=key),self.assertRaises(ValueError):periodic_body_capture_profile(bad)
+
     def test_task_service_is_exact_paired_secure_body_and_not_ordinary_acceptance(self):
         pair={s:dict(build(n),pcm_body_task_service_version=1,pcm_post_phase_version=1,
             pcm_r1_failures_audit=True,pcm_rx_entry_version=2,pcm_rx_task_dispatch_version=1,

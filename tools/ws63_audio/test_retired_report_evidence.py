@@ -27,7 +27,46 @@ def deferred_fixture():
     return data,expected,dict(IDENT,parent=7)
 
 
+def body_deferred_fixture():
+    from test_periodic_body_evidence import build
+    data,_,identity=deferred_fixture()
+    data=data.replace(b'version=3',b'version=4')
+    records=[]
+    for op,(state,g) in enumerate(zip((1,2,3,4,3,0),(1,1,1,1,2,3))):
+        records.append(f'[AUDIOPCM] CONTROL_RECORD version=2 parent=7 seq={op} kind=0 generation={g} captured_us={10000+op*50000} opcode=0 bytes=0 reply_bytes=0 irq=0\n'
+            f'[AUDIOPCM] EVENT type=0 op={op} result=0 state={state} sync=0 generation={g} irq=0\n')
+    journal=('[AUDIOPCM] CONTROL_JOURNAL version=2 parent=7 generation=3 begin_us=1000 records=6 capacity=48 record_bytes=48 dropped=0 invalid=0 clock_errors=0 saturated=0 batch_records=1 gate=disconnected-media-released-control-local-idle-timer-quiescent scope=deferred-control-occurrence-order irq=0\n'+''.join(records)+
+        '[AUDIOPCM] CONTROL_JOURNAL_END version=2 parent=7 records=6 dropped=0 invalid=0 clock_errors=0 saturated=0 irq=0\n').encode()
+    data=re.sub(rb'^\[AUDIOPCM\] CONTROL_JOURNAL .*?^\[AUDIOPCM\] CONTROL_JOURNAL_END [^\n]*\n',journal,data,flags=re.M|re.S)
+    return data,dict(build(True),pcm_retired_report_version=4,pcm_body_periodic_journal_version=1),identity
+
+
 class Evidence(unittest.TestCase):
+    def test_body_report4_uses_original_single_session_release_not_text_arrival(self):
+        data,expected,identity=body_deferred_fixture()
+        self.assertTrue(retired_report(data,expected,identity)[0])
+        for key,value in (('pcm_body_periodic_journal_version',0),('pcm_body_periodic_journal_version',True),
+            ('pcm_body_periodic_version',0),('pcm_restart_experiment',True),('pcm_period_us',5000),('pcm_receive_cache_ms',20)):
+            self.assertFalse(retired_report(data,dict(expected,**{key:value}),identity)[0],key)
+        for tag in (b'REPORT_CAPTURE',b'REPORT_EMIT_BEGIN',b'REPORT_EMIT_END',b'RETIRED_DETAIL_SCOPE'):
+            wrong=data.replace(tag+b' version=4',tag+b' version=2')
+            self.assertFalse(retired_report(wrong,expected,identity)[0])
+        self.assertFalse(retired_report(data,dict(expected,pcm_retired_report_version=2),identity)[0])
+        multi,old,_=deferred_fixture();multi=multi.replace(b'version=3',b'version=4')
+        self.assertFalse(retired_report(multi,expected,identity)[0]) # second START cannot become single-session BODY
+
+    def test_body_report4_keeps_original_release_clock_owner_and_retirement_fences(self):
+        data,expected,identity=body_deferred_fixture()
+        for old,new in ((b'captured_us=300001',b'captured_us=259999'),(b'parent_retired=1',b'parent_retired=0'),
+            (b'parent=7',b'parent=8'),(b'dropped=0',b'dropped=1'),(b'clock_errors=0',b'clock_errors=1'),
+            (b'captured_us=260000',b'captured_us=300002'),(b'seq=0',b'seq=9'),
+            (b'op=4 result=0 state=3',b'op=4 result=0 state=4'),(b'map_result=0',b'map_result=-7')):
+            self.assertFalse(retired_report(data.replace(old,new),expected,identity)[0],old)
+        for tag in (b'CONTROL_RECORD ',b'CONTROL_JOURNAL_END ',b'PCM_CONFIG_CLOSE ',b'REPORT_CAPTURE '):
+            line=next(l for l in data.splitlines(True) if tag in l)
+            self.assertFalse(retired_report(data.replace(line,b''),expected,identity)[0],tag)
+            self.assertFalse(retired_report(data+line,expected,identity)[0],tag)
+
     def test_deferred_release_requires_declared_source_contract_not_relabelled_old_output(self):
         data,expected,identity=deferred_fixture()
         self.assertTrue(retired_report(data,expected,identity)[0])

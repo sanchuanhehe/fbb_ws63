@@ -5,9 +5,12 @@
 #include "audio_iob_plan.h"
 #include "audio_receive_cache_profile.h"
 #include "audio_iob_service.h"
-/* Output contract only. V3 binds a copied RELEASE occurrence to the frozen
- * report; V2 retains its historical live EVENT-before-capture requirement. */
-#ifdef WS63_AUDIO_PCM_BASELINE_JOURNAL
+/* Output contract only. V3 is the restart journal; V4 is the single-session
+ * periodic BODY journal. Both bind the original copied RELEASE occurrence,
+ * never its deferred UART rendering. Historical V2 keeps its line-order gate. */
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+#define AUDIO_WS63_RETIRED_REPORT_VERSION 4u
+#elif defined(WS63_AUDIO_PCM_BASELINE_JOURNAL)
 #define AUDIO_WS63_RETIRED_REPORT_VERSION 3u
 #else
 #define AUDIO_WS63_RETIRED_REPORT_VERSION 2u

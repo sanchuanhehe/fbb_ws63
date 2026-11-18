@@ -3859,3 +3859,10 @@ journal2记录独立核对到public gen3 RELEASE实际发生早于REPORT_CAPTURE
 EVENT延后，native/stream gen1保持区分；release-order-review.json有精确时刻。
 需版本受控补齐BODY延迟日志的退休契约，旧v2/原FAIL不改，不能据此宣告map/PCM
 通过。这个具体缺口与362个G准入迟拒分开，详post-phase-budget。
+
+2026-11-18 接续9b76c879：BODY退休发布契约显式v4，绑定journal2中原RELEASE
+发生时刻/公开代次，保留原v2行序失败和v3 restart语义。单会话0..5完成操作、
+完整无溢出journal、parent/session/退休/捕获/冷输出一致性均必须核对；不改变
+线上封装、PCM/地址/安全/时限。1406工具、8实际端点模型及两SDK通过，尚未新
+硬件；详post-phase-budget及body-report4-software-20261118-r1。下一固定四轮
+角色交换验证v4真实输出，G准入迟到和全目标仍未解决，不改原PCM FAIL。

@@ -2706,3 +2706,9 @@ UNKNOWN。候选默认OFF；RX复制→Host准入有明确剩余迟到，Host最
 八份B map唯一失败为v2 retired_report_after_public_release行序；独立journal2核查
 public gen3 RELEASE实际先发生、文本延后，release-order-review.json为8/8事实
 匹配，非map改判。需补明确BODY退休版本契约；G准入362失败独立保留。
+
+2026-11-18 BODY报告版本4软件已实现：完整单次0..5完成操作/原RELEASE clock与
+公开代次/父退休/冷输出检查；历史v2/v3不放宽。1406工具+8实际端点/core/journal
+focused sanitizer模型、2SDK通过（非实板）；223生产C/H仅版本头变化，SRAM
+126437/OPEN selected2896保持，非峰值。证据body-report4-software-20261118-r1。
+下一固定四轮同B参数角色交换，M0～M5、高目标/AUTO、安全恢复/SLE/长测未完。

@@ -148,7 +148,9 @@ int osal_printk(const char *f,...) {
         const char *version=strstr(line," version=");unsigned value=0;
         assert(version && sscanf(version," version=%u",&value)==1);
         assert(value==AUDIO_WS63_RETIRED_REPORT_VERSION);
-#ifdef WS63_AUDIO_PCM_BASELINE_JOURNAL
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+        assert(value==4);
+#elif defined(WS63_AUDIO_PCM_BASELINE_JOURNAL)
         assert(value==3);
 #else
         assert(value==2);

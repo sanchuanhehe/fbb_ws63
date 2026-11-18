@@ -501,6 +501,10 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
         (type(b.get('pcm_baseline_journal_version')) is not int or b['pcm_baseline_journal_version']!=1 or
          b.get('pcm_restart_experiment') is not True) for b in expected.values()):
         raise ValueError('retired report3 requires the explicitly declared baseline restart journal')
+    if any(b.get('pcm_retired_report_version')==4 and (not periodic_body or
+        type(b.get('pcm_body_periodic_journal_version')) is not int or b['pcm_body_periodic_journal_version']!=1)
+        for b in expected.values()):
+        raise ValueError('retired report4 requires the explicitly selected periodic BODY single-session journal')
     if any(b.get('service_channel_open_map_arbiter_version',0) and b.get('service_channel_map_binding_version')!=1 for b in expected.values()):
         raise ValueError('OPEN map arbitration requires first-event map binding')
     if any(b.get('service_channel_clock_retry_version',0) and (b.get('service_channel_audit') is not True or b.get('service_channel_map_binding_version')!=1) for b in expected.values()):
@@ -509,7 +513,7 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
         raise ValueError('OPEN map entry evidence requires arbitration metadata')
     for key in TRANSPORT_REVISIONS:
         values=[b.get(key,0) for b in expected.values()]
-        allowed=(0,1,2,3) if key=='pcm_retired_report_version' else (0,1,2) if key in ('service_channel_open_map_arbiter_version','service_channel_open_map_entry_version') else (0,1)
+        allowed=(0,1,2,3,4) if key=='pcm_retired_report_version' else (0,1,2) if key in ('service_channel_open_map_arbiter_version','service_channel_open_map_entry_version') else (0,1)
         if any(type(v) is not int or v not in allowed for v in values) or len(set(values))!=1:
             raise ValueError('matching typed native transport revisions required')
     if any(b.get('native_rx_custody_version',0) and

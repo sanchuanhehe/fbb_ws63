@@ -7557,3 +7557,11 @@ BODY task media service（默认OFF，2026-11-18）：
   追加第三条离线命令：python3 artifacts/ws63-audio/body-task-service-hardware-20261118-r1/review-release-order.py
   用已提交journal2解析器复核8份B的原RELEASE发生时刻/代次与延迟文本；输出
   release-order-review.json，不替代旧v2退休契约、不修改原map FAIL，最终154输入SHA。
+
+BODY退休发布v4：既有--pcm-body-periodic新构建自动声明；旧manifest/UART v2
+判据不改，v3仍限baseline restart。输入为同次正式冷输出与精确构建manifest，
+channel_map_evidence.retired_report复用journal2原始时刻/代次，不用UART延迟行序
+代替发生顺序。仅单会话BODY及完整退休可用，能力/门槛/载荷均不变。
+离线验证：PYTHONPATH=tools/ws63_audio python3 -m unittest test_retired_report_evidence test_periodic_body_capture test_pcm_profile test_channel_map_evidence test_control_journal_evidence
+两SDK编译不操作设备；后续control_campaign会复位/运行、serial_flash会写应用，
+仍仅授权301/305。软件原件及8个旧v2重放FAIL见body-report4-software-20261118-r1。

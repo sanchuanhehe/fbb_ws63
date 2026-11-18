@@ -395,3 +395,36 @@ generation一致；但文本行在REPORT_CAPTURE之后。native parent/stream1�
 第三条离线重现：python3 artifacts/ws63-audio/body-task-service-hardware-20261118-r1/review-release-order.py，
 输出release-order-review.json（8份、all_checks=true、full_acceptance=false）；
 按review.py→compare.py→review-release-order.py顺序重现最终154输入SHA。
+
+## 2026-11-18 BODY 退休发布契约 v4（9b76c879 后）
+
+上一轮8份B均仅失败retired_report_after_public_release，独立journal2证明公开
+generation3 RELEASE原始发生早于REPORT_CAPTURE，而UART EVENT延后。现在在
+既有BODY配置显式选择AUDIO_WS63_RETIRED_REPORT_VERSION4；原默认2、restart
+journal3不变。REPORT_CAPTURE/DETAIL/EMIT三处与manifest使用同一版本，不能
+给旧v2 UART换标签后算新固件通过。纯输出/证据契约，不改变数据面或STOP语义。
+
+v4仅明确单会话周期BODY+journal1，复用完整48条上限/单次批量1条的journal2
+原解析器；要求公开完成操作0..5各一次、合法状态/公开代次顺序、唯一成功RELEASE、
+原始captured_us不晚于冻结报告、全部记录不晚于capture、同parent/session/身份、
+无丢失/溢出/时钟错误、真实父断开/配置关闭后才输出bulk及完整EMIT。公开代次
+与native parent/stream代次分开，不用延后UART行序当实际发生顺序。双START、
+缺journal、旧版本、混合格式、错时钟/代次/退休和重复/缺失行均拒绝。
+
+1406工具测试（其中124相关）及8个复用实际C端点/core/journal用例ASan+UBSan
+通过：新BODY plain/secure及原v2/v3/cold门槛分别覆盖；Controller/传输/时钟/退休
+完成仍是夹具，不是硬件。未再次扩增QEMU/构造器组合测试。两SDK逐文件hash及223
+生产C/H冻结通过，仅core/audio_ws63_profile.h与上轮B不同；SRAM输入126437B、
+OPEN选定2896B保持，非全RAM/Host峰值，8KiB/7KiB原义不变。
+
+证据body-report4-software-20261118-r1/review.json、host-result/host-tests.xml、
+legacy-replay.json、两build-body-report4-node{1,2}-20261118-r1/manifest及
+stack-body-report4-node{1,2}-20261118-r1，均在artifacts/ws63-audio。signed SHA：
+node1 255d31eb6dccee19aef627184877587793bdbd1ecf03c1ad6f306d40cc25a063；
+node2 24f8c6e4dcabd69d4e1c171edbada9c21edbb7e943997e86e7fa070168a31ab5。
+
+下一安全边界固定四轮G301/G305/G305/G301，仅版本契约变化，沿用B同Host任务
+服务、320B/10ms/secure/fresh-pair/F=B+4/60ms/r1/2ms/credit2/无线全部保持。每轮
+node1本地1000ms STOP触发、30s观察，仍另报实际源跨度。观察器不能因map发布
+契约补全就让PCM总判据通过；G侧大量已复制但准入迟到及TX UNCONFIRMED独立保留。
+当前尚无v4实板结果，原8轮FAIL及154输入原件不改，M0～M5 goal仍ACTIVE。

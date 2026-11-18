@@ -54,9 +54,9 @@ def _inside(row,instant):
 
 def retired_report(data,expected,identity):
     version=expected.get('pcm_retired_report_version',0)
-    fields=REPORT_SCOPE[:-1]+['parent_retired','irq'] if type(version) is int and version in (2,3) else REPORT_SCOPE
+    fields=REPORT_SCOPE[:-1]+['parent_retired','irq'] if type(version) is int and version in (2,3,4) else REPORT_SCOPE
     rows,valid=_rows(data,'RETIRED_DETAIL_SCOPE',fields)
-    if type(version) is not int or version not in (0,1,2,3):return False,rows
+    if type(version) is not int or version not in (0,1,2,3,4):return False,rows
     if not version:return valid and not rows,rows
     if (not valid or len(rows)!=1 or not identity or expected.get('pcm_session_audit') is not True or
         expected.get('service_channel_audit') is not True or expected.get('pcm_cold_control_version',0)!=0):return False,rows
@@ -68,7 +68,7 @@ def retired_report(data,expected,identity):
         q['parent_result']==q['map_result']==q['dropped']==q['irq']==0 and q['released']==q['idle']==1 and
         0<q['captured_us']<=q['begin_us']<=q['end_us']<2**64 and len(completed)>0 and bulk and
         completed[-1].end()<=min(bulk) and max(bulk)<q['_at'])
-    if version in (2,3):
+    if version in (2,3,4):
         # V1 remains a historical local-idle observation, including its original
         # failure. V2 explicitly separates frozen values from post-parent output.
         def pcm(tag,fields):
@@ -95,9 +95,9 @@ def retired_report(data,expected,identity):
             if version==2:
                 ok &= completed[-1].end()<=c['_at']
             else:
-                # V3 is source-declared, baseline-only: RELEASE text is a
-                # delayed rendering. Require the complete fixed journal and
-                # its original copied clock/owner, not UART line order as time.
+                # The two explicit deferred contracts share the SAME copied
+                # journal/retirement proof. V3 restart and V4 single BODY must
+                # not be selected by relabelling a legacy V2 UART capture.
                 from control_journal_evidence import control_journal_observation
                 journal=control_journal_observation(data,[],[],version=2,baseline=True,
                     expected_parent=identity['parent'])
@@ -105,8 +105,23 @@ def retired_report(data,expected,identity):
                 release=[r for r in records if r['kind']==0 and r['event']['op']==5]
                 jbegin=data.find(b'[AUDIOPCM] CONTROL_JOURNAL ')
                 jend=re.search(rb'^\[AUDIOPCM\] CONTROL_JOURNAL_END [^\r\n]*\r?\n',data,re.M)
-                ok &= (type(expected.get('pcm_baseline_journal_version')) is int and
-                    expected['pcm_baseline_journal_version']==1 and expected.get('pcm_restart_experiment') is True and
+                source_contract=(type(expected.get('pcm_baseline_journal_version')) is int and
+                    expected['pcm_baseline_journal_version']==1 and expected.get('pcm_restart_experiment') is True) if version==3 else False
+                if version==4:
+                    from pcm_profile import periodic_body_profile
+                    try:
+                        periodic_body_profile(dict(expected,control_node=expected.get('control_node',expected.get('node'))))
+                        source_contract=(type(expected.get('pcm_body_periodic_journal_version')) is int and
+                            expected['pcm_body_periodic_journal_version']==1)
+                        completed_events=[z['event'] for z in records if z['kind']==0]
+                        g=completed_events[0]['generation'] if completed_events else 0
+                        following=lambda n:((n+1)&0xffffffff) or 1
+                        source_contract &= (0<g<2**32 and
+                            [z['op'] for z in completed_events]==[0,1,2,3,4,5] and
+                            [z['state'] for z in completed_events]==[1,2,3,4,3,0] and
+                            [z['generation'] for z in completed_events]==[g,g,g,g,following(g),following(following(g))])
+                    except ValueError:source_contract=False
+                ok &= (source_contract and
                     journal['observation_pass'] and len(release)==1 and jend is not None and
                     max(disconnected[-1].end(),closed[-1].end())<=jbegin and
                     completed[-1].end()<=jend.end()<=min(bulk))
