@@ -770,3 +770,76 @@ tool-tests-entry-final.log、observer-replay-r2.json及replay-entry-r2.py。
 继续失败/缺证，不按相邻记录配对；第3轮T的首4 dispatch中有迟派发LOST，
 owned_r1_dispatch及callback对应检查也保留失败。未放宽准入/2ms/质量或补写缺失证据，
 修正观察器不将原PCM失败变成验收成功。
+
+## 715ce7a2 正常 OPEN Host 预算四轮实板（全部原 FAIL 保留）
+
+原定顺序A301/B301/B305/A305全部完成，无临时补跑或调参；A=17712单片优化核/
+policy1 Host1000us，B=715ce7a2相同核/policy2 Host2000us。两臂均原F=B+4、BODY3/
+PCM320/native323/MIC4/TXPD327，16kHz LE16 mono/10ms/双向/加密/fresh pair/
+相同trace1/60ms接收缓存/本地2ms/credit2/双向各24tick无线时隙。B通过原service/
+source-window求解及标准56B OPEN协商A8125/R6500；A为A7125/R7125。source相位也
+由同一既有求解结果生成，不是额外改本地target或伪造r1。两端wire/READY计划一致、
+原生安装观测、首/前8事件live map/transition与TXPD回读通过；A/R是Host/协议时序
+字段，不声称SED有独立的同名A/R硬件寄存器或已校准物理交付目标。
+
+|轮|臂/G板|G正式=消费|T正式=消费|G/T补零|G/T准入迟拒|G/T迟派发|
+|---|---|---:|---:|---|---|---|
+|1|A/301|6|99|82/1|91/0|0/0|
+|2|B/301|73|100|25/0|21/0|4/0|
+|3|B/305|68|98|28/1|22/0|7/2|
+|4|A/305|6|100|86/0|95/0|0/0|
+
+A正式=消费211（67520B业务）、169补零、186准入晚/0迟派发；B339（108480B业务）、
+54补零、43准入晚/13迟派发。8板端固件逐帧内容错误/重复/ISR应用回调均0，32份
+有界正式callback CRC独立重算一致，8个方向首BODY内容/原生同包identity一致。
+不是全帧导出或逐次补零归因；停止边界、UNKNOWN/native错误仍单独保留，不按
+TX总数减RX总数命名空口丢包。结果支持“当前模型预算不足影响正式交付”的判别，
+但没有持续交付率/吞吐提升保证，也不证明旧失败均由同一原因造成。原4份control-
+result.json总FAIL不修改；r2观察器更正与仍缺首4target关联详上一小节。
+
+Host2000us仍被实际反例否定为响应上界：B G301/305的失败前缀FIFO驻留下界各
+最高2331/2308us，尚未包含发布前RX复制和取后处理；仅靠native队列这一子区间
+已超过模型2ms。8条B失败前缀均保留，解析/投影长样本也保留IRQ/抢占，不称纯CPU。
+32份生成→完整SDU入口括号中2份超过500us声明（B301同轮两端1423/1131us），
+不能继续把submit500视为已验证上界。整段source due→Host返回每端有限max为
+3.073..6.641ms，A314/B198次超过旧3000us声明；marks是作业次数，不直接充当
+SDU或空口丢包数。模型source ready、source job、submit、Host、clock均仍待工程闭环，
+不能从一次预算增加后回调变多便放行AUTO或宣布满足r1/时延。有限max不是WCET。
+
+8终态13 owned字段均0、公开池0、FREE/credit2，CPU恢复；812 TX安全退休并由
+Host collected，812 UNCONFIRMED，未改为空口成功。正常STOP eligible尾帧25/25
+实际消费，取消0；最终RELEASE正常。本轮没有STOP之后中间数据路径独立读回或
+SDK再次START，不能把末态关联0误写成STOP本身释放了路径，或声称复用建链通过。
+Host有界checkpoint最高4468/8192B、overflow0；满足本阶段≤7KiB工程门槛，
+不是所有异常/加密/ROM/上下文的峰值上界。静态预算仍见软件小节，分账不变。
+
+实际源首末完成跨度0.988817..1.039726s；1000ms是G本地STOP触发、30s只是观察。
+这不是连续30s/1h/24h，亦非≥99.9%按期有效交付。没有校准跨端时钟、LA或音频板
+RF，不能报告源到数字消费的绝对时延上界。E310仍309，未操作309/外设/接线。
+软件、构建、实板和第三方分账：两池各9模型/2SDK为715ce软件结果；四轮为本节
+实板；观察器bd23fecf/1415工具及原日志离线重放为独立修正；第三方未执行。
+
+原始证据：artifacts/ws63-audio/readiness-body-host-budget-20261119-r1/固定计划/
+preflight/每轮driver状态；control/flash/snapshot-body-host-budget-*-20261119-r1；
+body-host-budget-hardware-20261119-r1/review-original-observer.json、summary.json、
+observer-replay-r2.json、118输入SHA和冻结工具副本。候选源码715ce7a2（manifest
+构建时为92fc+未提交候选，提交后223份C/H与Git逐一匹配），signed全SHA见上一节
+及正式pcm-body-host-budget.json。最终板上留A/17712原预算，G305/T301，资源已释放，
+不是悄悄把未验收B设为产品默认。
+
+```sh
+# 仅离线，冻结依赖；重核原FAIL、头/PCM/CRC、两臂wire和资源/全部输入SHA
+python3 artifacts/ws63-audio/body-host-budget-hardware-20261119-r1/seal.py
+# source/build/flash/campaign完整命令分别保存在同名software/readiness目录及正式配置
+```
+
+下一优先按真实边界处理Host等待：先解释source flush内4.9ms左右的长墙钟和native
+publication→Host take等待，再在已有任务/安全服务入口减小不可抢占段或重复排队；
+不直接将Host/submit/source预算改成新常数冒充修复。若预算确需改变，继续使用同一
+业务/service/资源求解与正常协商；无法满足时给出具体拒绝原因，保留未证明的界限。
+随后接实际0x25/26更新/读回、旧轴事件隔离、SDK正式周期START复用/安全恢复等原
+优先项。当前build_audio.py隔离BODY允许列表仍不开放pcm_restart/recovery，模型
+两循环不等于SDK通过；解除需接续实际owner/代次、停止静止与新会话时间轴/安全
+绑定，不能换opaque固件代替。F=B可运行的旧8轮不重复研究，唯一空口头/第三方仍
+待条件具备，但不把RF未知变成这些可推进工作的前置阻塞。
+M0～M5/原失败/高格式低时延/AUTO/普通SLE/安全/恢复/长测继续未完成，goal ACTIVE。

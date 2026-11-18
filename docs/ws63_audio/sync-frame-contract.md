@@ -4012,3 +4012,20 @@ review.py/compare.py/seal.py、review/comparison/summary.json和input-sha256.jso
 位于body-block-start-hardware-20261119-r1。源码280953fb，B两个signed SHA沿用
 上一节、A42c8 SHA保存在正式配置。实际SDK/模型/RV32与本轮硬件分账，不重记软件
 用例为实板次数。原始输出和所有FAIL保留；seal.py校验170个输入SHA。
+
+
+### 2026-11-19 715ce7a2 后续真实周期 BODY 四轮预算对照
+
+F=B候选8轮已完成，保持默认OFF；本轮沿原F=B+4/D=F+3及P₀=B+2，标准BODY3/
+PCM320/native323/MIC4/TXPD327，未增加链接态头/类型索引或RX skip。四轮正常OPEN/
+安装/首事件map/原生BODY→正式任务回调→数字sink，A原预算正式=消费211、B显式
+Host2000us预算339；内容/重复0、32有界callback CRC及8首BODY方向匹配。原4总FAIL
+保留，B仍43准入迟拒/13迟派发，Host2000/submit500/source3000都有反例。
+812资源安全退休仍UNCONFIRMED、credit回2；25正式交付STOP尾帧全部消费，最终
+RELEASE/资源0，未验SDK再次START或STOP中间路径关联读回。未改缓存/2ms/credit/
+无线时隙；B A8125/R6500由原solver走正常56B OPEN，非本地移r1。实测源约1s，
+非30s持续或已校准E2E。完整语义/两臂SHA/原FAIL/118输入SHA/工具版本修正及复现
+见post-phase-budget.md最新节及body-host-budget-hardware-20261119-r1/seal.py。
+链接态身份、条件类型索引及硬件唯一空口头仍无音频板RF证据；不能由这些正式
+回调认定标准互通。E310仍接309未改；既有align4/MIC/重叠/原地址恢复/退休保护
+保持。下一Host预算/实际协议更新/恢复工作不被RF未知长期阻塞，完整goal未完成。

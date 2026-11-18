@@ -1,3 +1,17 @@
+2026-11-19 715ce7a2 Host预算正常OPEN四轮实板完成（goal ACTIVE）
+固定A301/B301/B305/A305全部执行：A正式=消费211，B339；内容/重复0，32有界
+callback CRC独立一致，原4总FAIL均保留。A169/B54补零，B仍43准入晚/13迟派发。
+B标准OPEN求解A8125/R6500，非本地r1/2ms改动；F=B+4/PCM320/10ms/60ms/credit2/
+PHY不变。FIFO下界2331/2308us已反驳Host2000是上界；submit500及source3000也有
+实测反例，不能以回调变多宣布实时预算/AUTO通过。812 TX安全退休仍UNCONFIRMED，
+25尾帧消费/取消0，8终态资源0/credit2/CPU恢复。真实源0.989..1.040s非30s持续。
+观察器bd23fecf仅接续显式policy2 entry版本；1415工具通过，4原FAIL/SHA不改，
+r1首4身份缺证/迟派发仍失败。下一用现有Host任务与phase记录处理source flush/
+取队长等待，不堆新常数或继续前置区重复研究；随后正常更新、SDK重启/恢复及
+高目标/SLE/安全/长测。最终板上A17712 G305/T301已退休，非B产品默认。
+完整数据/118输入SHA/原FAIL/复现见post-phase-budget.md与body-host-budget-hardware-
+20261119-r1/seal.py。无RF/第三方/校准E2E/ES8311新结论。
+
 2026-11-19 显式Host预算/正常OPEN软件冻结（goal ACTIVE）
 保持现有BODY3/native323/PCM320/F=B+4/60ms/2ms/credit2/PHY；默认policy1不改。
 候选policy2以未验证Host2000us输入复用既有service/source-window求解器，正常协商
