@@ -154,6 +154,12 @@ class PeriodicBodyEvidence(unittest.TestCase):
         ledger=b'[AUDIOPCM] SOURCE_PRIORITY version=1 parent=7 session=1 generation=19 checks=30 runs=10 gated=20 query_errors=0 poll_errors=0 saturated=0 once_per_host=1 scope=endpoint-calls-not-SDUs irq=0\n'
         self.assertTrue(periodic_body_observation(raw+scope+ledger,priority,7,19,2,0)['checks']['selected_source_priority'])
         self.assertFalse(periodic_body_observation(raw+scope+ledger,meta,7,19,2,0)['checks']['selected_source_priority'])
+        control=dict(priority,pcm_body_control_service_version=1)
+        self.assertFalse(periodic_body_observation(raw+scope+ledger,control,7,19,2,0)['checks']['selected_BODY_control_service'])
+        held=b'[AUDIOPCM] BODY_TASK_SERVICE version=1 parent=7 generation=19 epoch=2 entry=10 post_tx=5 gated=2 deferred=14 dispatch_runs=9 errors=0 reentry=0 running=0 saturated=0 scope=owner-lifetime-calls-not-SDU-counts irq=0\n'
+        held+=b'[AUDIOPCM] BODY_CONTROL_SERVICE version=1 parent=7 generation=19 epoch=2 after_llcp=6 after_auth=4 scope=held-SDU-only-no-ingress irq=0\n'
+        self.assertTrue(periodic_body_observation(raw+scope+ledger+held,control,7,19,2,0)['checks']['selected_BODY_control_service'])
+        self.assertFalse(periodic_body_observation(raw+scope+ledger+held,priority,7,19,2,0)['checks']['selected_BODY_control_service'])
 
     def test_explicit_host_budget_uses_actual_wire_and_keeps_unknown_bounds(self):
         from pcm_profile import body_timing_policy

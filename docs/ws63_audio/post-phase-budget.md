@@ -1334,3 +1334,67 @@ seal检查门控账checks=runs+gated+errors，不把门控误写成每次必须�
 入口；不盲增队列/credit或引入新封装。前置区F=B已完成的单变量硬件对照不重跑。
 RF唯一封装责任/第三方兼容未闭合，E310仍309。高格式低时延/AUTO、SDK启停恢复、
 安全/普通SLE/长测及M0～M5仍未完成，goal ACTIVE。
+
+## 2026-11-19 接4ec73f16：已持有BODY的控制边界交付候选
+
+复核上一轮B的5条kind2/current/flush step3现场，按同板R1 slot/Host post关联：
+post-TX服务结束时距本地条件目标184..785us，后来派发均错过原target+2000us。
+其中4条在flush返回时已越过target，距deadline仍387/455/1491/1532us，另一条
+距target仍747us。只证明前一次检查尚未到期、后续遍历没有及时交付；不把它
+全部归因于LLCP、CPU或空口。原5条FAIL与source-priority-hardware原始UART、
+先前328输入索引保留；本增量prior-deferred-delivery-join/rationale-sha256明确
+引用原件。没有改变r1投影/2ms含义，也没有将latest_us当作已校准物理时刻。
+
+新增默认OFF --pcm-body-control-service，只允许原source-priority/pre-TX/native-
+frontier/BODY隔离组合。复用同一个audio_service_session_body_task_service，
+boundary0入口、1post-TX保持原义；2在LLCP之后/属性之前、3在父鉴权之后/
+普通channel之前，跳过native FIFO入口，仅对已经持有的SDU执行原due_owned。
+没有第二个RX队列、source/定时器/信用或新的周期交付器；绝对目标/截止点不变。
+完整SDU才可成为有效正式交付；不完整SDU仍沿原deadline输出LOST，计入失败，
+检查点不制造缺失片段或把补零算接收。最多沿用AUDIO_RX_SLOTS个SDU的有界遍历。
+
+原parent/代次、接收STOP admission、native control/terminal、安全、radio与状态
+复核全部保留。BUSY只记录deferred，不执行应用回调。成功后仍通过同一固定
+public RX slots/任务worker及回调后的STOP栅栏；不拉取更多FIFO，不推迟后帧。
+故障/STOP/旧generation等仍走现有门控/退休，不借机清零资源。源优先次序、
+F=B+4/标准BODY3/native323/MIC4/PCM320、10ms/60ms、2ms、正常OPEN A8125/R6500、
+PHY和credit2保持相同。额外安全检查可能自身消耗预算，实板对照才判断净效果。
+
+只新增2个32位owner lifetime计数（calls[2]/[3]），cold BODY_CONTROL_SERVICE
+输出after_llcp/after_auth；原BODY_TASK_SERVICE保持version1，四类calls之和与
+gated+deferred+dispatch_runs对账。显式paired metadata及scope/owner/epoch、零
+errors/reentry/running/saturated、两检查点均执行和298字段退休快照独立校验；
+选中但缺记录不通过。Calls不是SDU，observed=true不改变原质量/时限判据。
+
+实际C组合复用native FIFO/BODY解析/重组/周期交付、public callback/digital sink
+与两次START/STOP模型。两角色/回调异步STOP及慢3ms回调、due-1/due、父更新、
+控制队列/旧代次、ISR/foreign task/reentry及最终credit/资源保留原检查。新增
+断言保证boundary2/3即使FIFO有两条合法记录也不取出，只有原入口可取得；
+检查点在due时正式交付，STOP后门控。clock/Controller/crypto/TX退休仍是夹具，
+模型STOP/START不证明SDK已有此能力。两池各8相关ASan/UBSan模型通过，最终
+1429工具通过；source/source-r2、原输入和checks-r2/JUnit均保存。
+
+首个SDK编译成功但链接审计拒绝：GCC将3个BODY调用合为局部单跳尾调用，且
+startup/auth共用另一个只含寄存器设置的尾调用。复用已有logical_tail_sites
+受限解析（<=5条只读设置、无store/branch/SP/RA改写、非fallthrough、显式jal-ra）
+找到真实3处BODY调用与唯一进入stream checkpoint的auth路径；不放宽成任意
+跳转/符号存在即可通过。保留首ELF/拒绝日志和重放；第二轮两SDK及实际ELF
+审计通过。新的version2检查允许中间两处略过ingress，但所有app路径仍需经过
+原held due guard；完整参数数据流、所有CFG/IRQ/WCET不由此证明。
+
+223份生产C/H冻结，较4ec仅audio_control.c、audio_service_session.c、
+ws63_service_channel.c/.h四文件变化。音频SRAM输入128021B（+8，仅两计数）；
+selected OPEN retained2912B/entry和2944B不增，均不是完整RAM/运行峰值上界。
+node1 signed SHA 693d080644549da29a950e8d5cf4c572526d3ada103302d81198b89711e11295；
+node2 40867b3fc0557b2f292454a4b453b29928d36088e288c669a15b279b4f569a1e。
+正式pcm-body-control-service.json保存父recipe SHA、resolved argv、A=fffe/B本
+候选镜像和A301/B301/B305/A305。G本地STOP触发1000ms、30s只观察，实际源时长
+另算。两板旧A7d终态296字段不变/静止/CPU恢复；提交冻结后立即实板，不再
+追加无关模型。软件/两SDK/初始失败/独立栈/命令/candidate-freeze位于
+artifacts/ws63-audio/body-control-service-software-20261119-r1；硬件前安全记录
+在readiness-body-control-service-20261119-r1。本节尚未声称硬件改善。
+
+历史准入晚/迟派发/UNKNOWN、TX UNCONFIRMED、两字节错位/源重叠仍独立保留。
+E310仍309且未动接线。前置区F=B旧对照不重跑；RF唯一封装/第三方、SDK正式
+STOP通道保留/再次START/安全恢复、正常更新/AUTO、高格式低时延、安全/SLE/
+长测和M0～M5继续未完成，goal ACTIVE。

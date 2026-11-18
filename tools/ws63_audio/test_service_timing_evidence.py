@@ -811,6 +811,8 @@ class NativeTxFrontier(unittest.TestCase):
             self.assertEqual(p.returncode,2);self.assertIn(expected,p.stderr)
         p=subprocess.run(base[:-1]+['--pcm-pre-tx-ingress','--pcm-source-priority'],capture_output=True)
         self.assertEqual(p.returncode,2);self.assertIn(b'requires isolated pre-TX BODY and native TX frontier',p.stderr)
+        p=subprocess.run(base+['--pcm-pre-tx-ingress','--pcm-body-control-service'],capture_output=True)
+        self.assertEqual(p.returncode,2);self.assertIn(b'requires the isolated source-priority BODY owner',p.stderr)
 
 
 if __name__=='__main__':unittest.main()

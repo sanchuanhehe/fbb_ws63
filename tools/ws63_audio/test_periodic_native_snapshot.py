@@ -4,6 +4,19 @@ from periodic_native_snapshot import QUIET,fields,locations,observations,quiet,f
 
 
 class SnapshotTests(unittest.TestCase):
+    def test_control_service_adds_only_two_owned_counters(self):
+        task=fields(True,True,True,True);control=fields(True,True,True,True,True)
+        self.assertEqual(set(control)-set(task),{'task_service_after_llcp','task_service_after_auth'})
+        v=dict.fromkeys((k for k in control if k.startswith('task_')),0)
+        v.update(task_service_entry=10,task_service_post_tx=2,task_service_after_llcp=5,task_service_after_auth=4,
+            task_service_gated=1,task_service_deferred=19,task_service_dispatch_runs=1,
+            task_public_calls=2,task_public_runs=1,task_public_state=1,task_public_delivered=1)
+        self.assertTrue(task_service_observation(v,True,True)['observation_pass'])
+        for k,n in (('task_service_after_auth',0),('task_service_deferred',18),('task_service_after_llcp',True)):
+            self.assertFalse(task_service_observation(dict(v,**{k:n}),True,True)['observation_pass'])
+        del v['task_service_after_auth'];self.assertFalse(task_service_observation(v,True,True)['observation_pass'])
+        with self.assertRaises(ValueError):task_service_observation(v,True,1)
+
     def test_task_service_fixed_layout_and_retirement_are_not_pcm_acceptance(self):
         base=fields(True,True,True);task=fields(True,True,True,True)
         self.assertEqual(len(task)-len(base),27);self.assertLess(len(task),320)

@@ -48,6 +48,29 @@ class RelayBudget(unittest.TestCase):
             ' 100: 00000000 beqz a0,108 <ws63_service_channel_body_task_service+0x8>')
         with self.assertRaises(ValueError):linked_rx_task_dispatch(bypass,body_task_service=True)
         with self.assertRaises(ValueError):linked_rx_task_dispatch(raw,body_task_service=1)
+        control=dict(functions)
+        control['ws63_audio_control_poll']=['audio_service_session_body_task_service','ws63_native_ssap_poll',
+            'ws63_native_llcp_poll','audio_service_session_body_task_service','audio_service_properties_connections_poll',
+            'ws63_parent_auth_poll','audio_service_session_body_task_service','audio_service_session_channel_poll','audio_ws63_host_poll']
+        selected=''.join(fn(k,v) for k,v in control.items())
+        # New checkpoints may bypass FIFO ingress, never the held-SDU guard.
+        selected=selected.replace('100 <ws63_service_channel_body_task_service>:\n',
+            '100 <ws63_service_channel_body_task_service>:\n fc: 00000000 bnez a0,104 <ws63_service_channel_body_task_service+0x4>\n')
+        r=linked_rx_task_dispatch(selected,body_task_service=True,control_service=True)
+        self.assertEqual(r['version'],2);self.assertTrue(all(r['checks'].values()))
+        # Existing bounded logical-tail resolver, not a new generic CFG rule.
+        outlined=selected.replace(fn('ws63_audio_control_poll',control['ws63_audio_control_poll']),
+            fn('ws63_audio_control_poll',control['ws63_audio_control_poll']).replace('ra,800 <audio_service_session_body_task_service>',
+                'ra,1e4 <ws63_audio_control_poll+0xe4>').replace(' 1f0: 8082 ret',
+                ' 1e0: 8082 ret\n 1e4: 00000000 j 800 <audio_service_session_body_task_service>\n 1f0: 8082 ret'))
+        self.assertTrue(all(linked_rx_task_dispatch(outlined,body_task_service=True,control_service=True)['checks'].values()))
+        with self.assertRaises(ValueError):linked_rx_task_dispatch(outlined.replace('1e0: 8082 ret','1e0: 0001 nop'),body_task_service=True,control_service=True)
+        for before,after in (('bnez a0,104','bnez a0,108'),('<ws63_parent_auth_poll>','<missing>'),
+            ('<audio_service_properties_connections_poll>','<missing>')):
+            with self.subTest(before=before),self.assertRaises(ValueError):
+                linked_rx_task_dispatch(selected.replace(before,after),body_task_service=True,control_service=True)
+        with self.assertRaises(ValueError):linked_rx_task_dispatch(raw,body_task_service=True,control_service=True)
+        with self.assertRaises(ValueError):linked_rx_task_dispatch(raw,control_service=True)
 
     def test_task_rx_uses_actual_admission_session_and_core_worker(self):
         def fn(n,calls):return '100 <'+n+'>:\n'+''.join(f' {256+4*i:x}: 00000000 jal ra,800 <{s}>\n' for i,s in enumerate(calls))+' 1f0: 8082 ret\n\n'

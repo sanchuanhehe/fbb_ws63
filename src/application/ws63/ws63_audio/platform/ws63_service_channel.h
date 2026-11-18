@@ -45,8 +45,16 @@ typedef struct { uint32_t checks,runs,deferred,delivered,late,incomplete,errors;
 #if !defined(WS63_AUDIO_PCM_BODY_PERIODIC) || !defined(WS63_AUDIO_PCM_RX_ENTRY) || !defined(WS63_AUDIO_PCM_RX_TASK_DISPATCH)
 #error BODY task service requires periodic BODY, native entry and task RX dispatch
 #endif
+#ifdef WS63_AUDIO_PCM_BODY_CONTROL_SERVICE
+#ifndef WS63_AUDIO_PCM_SOURCE_PRIORITY
+#error BODY control service requires the isolated due-source priority owner
+#endif
+#define WS63_BODY_SERVICE_BOUNDARIES 4u
+#else
+#define WS63_BODY_SERVICE_BOUNDARIES 2u
+#endif
 typedef struct {
-    uint32_t calls[2],gated,deferred,dispatch_runs,errors,reentry;
+    uint32_t calls[WS63_BODY_SERVICE_BOUNDARIES],gated,deferred,dispatch_runs,errors,reentry;
     uint8_t running,saturated;
 } ws63_body_task_service_stats;
 #endif
@@ -377,6 +385,7 @@ audio_result ws63_service_channel_poll_due(ws63_service_channel *,uint32_t gener
 /* Entry0 or post-TX1 in the SAME Host owner: at most1 native RX, already-due
  * timed delivery, existing public RX callbacks. No wait/retry/new queue.
  * Full control/TX/sink/lifecycle polling still follows in the same turn. */
+/* 0 entry / 1 post TX; opt-in 2 after LLCP / 3 after auth are held-SDU only. */
 audio_result ws63_service_channel_body_task_service(ws63_service_channel *,unsigned boundary);
 #endif
 audio_result ws63_service_channel_unbind(ws63_service_channel *);

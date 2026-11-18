@@ -46,13 +46,16 @@ SIGNED_FIELDS={'endpoint_fault','source_setup_result'}|{f'source_post{i}_{k}' fo
 TASK_SERVICE=('entry','post_tx','gated','deferred','dispatch_runs','errors','reentry','running','saturated')
 
 
-def fields(periodic,early=False,post=False,task=False):
+def fields(periodic,early=False,post=False,task=False,control=False):
     result=dict(QUIET)
     if not periodic:return result
     channel="'audio_service_session.c'::channel."
     if task:
         for k in TASK_SERVICE:
             result['task_service_'+k]=channel+'body_task_service.'+({'entry':'calls[0]','post_tx':'calls[1]'}.get(k,k))
+        if control:
+            result['task_service_after_llcp']=channel+'body_task_service.calls[2]'
+            result['task_service_after_auth']=channel+'body_task_service.calls[3]'
         for k in ('checks','runs','deferred','delivered','late','incomplete','errors'):
             result['task_due_'+k]=channel+'due_priority.'+k
         for k in ('calls','runs','delivered','busy','state','stale','context','errors','first_generation','last_generation','max_us'):
@@ -133,8 +136,9 @@ def frozen_report_available(values):
     return values.get('retired_used')==1 and values.get('retired_dropped')==0
 
 
-def task_service_observation(v,quiet_snapshot):
-    keys={k for k in fields(True,task=True) if k.startswith('task_')}
+def task_service_observation(v,quiet_snapshot,control=False):
+    if type(control) is not bool:raise ValueError('typed BODY control-service selection required')
+    keys={k for k in fields(True,task=True,control=control) if k.startswith('task_')}
     checks=dict(fields=all(k in v and type(v[k]) is int and v[k]>=0 for k in keys),
         owned_quiet=quiet_snapshot is True,settled=False,entry_and_post_exercised=False,public_accounted=False)
     if checks['fields']:
@@ -143,6 +147,10 @@ def task_service_observation(v,quiet_snapshot):
         checks['entry_and_post_exercised']=v['task_service_entry']>0 and v['task_service_post_tx']>0
         checks['public_accounted']=(v['task_public_calls']==sum(v['task_public_'+k] for k in ('runs','busy','state','stale','context','errors')) and
             v['task_public_delivered']<=12*v['task_public_runs'])
+        if control:
+            checks['control_checkpoints_exercised']=v['task_service_after_llcp']>0 and v['task_service_after_auth']>0
+            checks['service_calls_accounted']=sum(v['task_service_'+k] for k in ('entry','post_tx','after_llcp','after_auth'))==sum(
+                v['task_service_'+k] for k in ('gated','deferred','dispatch_runs'))
     return dict(version=1,checks=checks,observation_pass=all(checks.values()),
         scope='retired owner/core-lifetime operation counters, not SDU delivery, CPU time, RF or latency acceptance',full_acceptance=False)
 
@@ -223,7 +231,10 @@ def capture(serial,build,out,flash_record,periodic):
     if type(task) is not int or task not in (0,1) or task and (entry!=2 or post!=1 or
         m.get('pcm_rx_task_dispatch_version')!=1 or m.get('pcm_tx_flush_version')!=1):
         raise ValueError('typed BODY task service requires entry/post/public RX/TX guards')
-    names=fields(periodic,entry==2,post==1,task==1)
+    control=m.get('pcm_body_control_service_version',0)
+    if type(control) is not int or control not in (0,1) or control and (not task or m.get('pcm_source_priority_version')!=1):
+        raise ValueError('typed BODY control-service selection requires source priority/task owner')
+    names=fields(periodic,entry==2,post==1,task==1,control==1)
     for expr in names.values():args+=['-ex','p/x &'+expr,'-ex','p sizeof('+expr+')']
     raw=subprocess.check_output(args,text=True);(out/'gdb-layout.txt').write_text(raw);layout=locations(raw,names)
     commands=['init','poll off','set status [catch {','halt 2000','ws63_ap1_sync_dcache','targets WS63.ap1']
@@ -250,7 +261,7 @@ def capture(serial,build,out,flash_record,periodic):
             report['source_phase_layout_revision']=2
             report['source_phase_observation']=source_phase_observation(report['values'],report['quiet'])
             report['first_rx_source_relation']=first_rx_source_relation(report['values'],report['source_phase_observation'])
-        if periodic and task:report['task_service_observation']=task_service_observation(report['values'],report['quiet'])
+        if periodic and task:report['task_service_observation']=task_service_observation(report['values'],report['quiet'],control==1)
     except ValueError as error:report['error']=str(error)
     finally:(out/'snapshot.json').write_text(json.dumps(report,indent=2)+'\n')
     return report

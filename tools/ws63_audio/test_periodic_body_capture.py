@@ -60,6 +60,12 @@ class PeriodicCapture(unittest.TestCase):
         self.assertEqual(periodic_body_profile(build(1))['native_frontier_version'],0)
         priority={s:dict(b,pcm_source_priority_version=1) for s,b in pair.items()}
         self.assertEqual(periodic_body_capture_profile(priority),(10000,320,False))
+        control={s:dict(b,pcm_body_control_service_version=1) for s,b in priority.items()}
+        self.assertEqual(periodic_body_capture_profile(control),(10000,320,False))
+        for key,value in (('pcm_body_control_service_version',True),('pcm_body_control_service_version',0),
+            ('pcm_body_control_service_version',2),('pcm_source_priority_version',0)):
+            bad=copy.deepcopy(control);bad[SERIALS[0]][key]=value
+            with self.subTest(key=key,value=value),self.assertRaises(ValueError):periodic_body_capture_profile(bad)
         for key,value in (('pcm_source_priority_version',True),('pcm_source_priority_version',0),
             ('pcm_source_priority_version',2),('pcm_tx_native_frontier_version',0)):
             bad=copy.deepcopy(priority);bad[SERIALS[0]][key]=value

@@ -304,6 +304,7 @@ def main():
                       'pcm_source_flush_version':m.get('pcm_source_flush_version',0),
                       'pcm_pre_tx_ingress_version':m.get('pcm_pre_tx_ingress_version',0),
                       'pcm_source_priority_version':m.get('pcm_source_priority_version',0),
+                      'pcm_body_control_service_version':m.get('pcm_body_control_service_version',0),
                       'pcm_20ms_experiment':m.get('pcm_20ms_experiment',False),
                       'pcm_period_us':m.get('pcm_period_us',10000),
                       'pcm_sdu_bytes':m.get('pcm_sdu_bytes',320),

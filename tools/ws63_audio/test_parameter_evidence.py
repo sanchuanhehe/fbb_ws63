@@ -491,6 +491,21 @@ class AdmissionChain(unittest.TestCase):
 
 
 class PreTxIngress(unittest.TestCase):
+    def test_body_control_service_requires_both_checkpoints_and_call_accounting(self):
+        from parameter_evidence import body_control_service_observation
+        raw=b'[AUDIOPCM] BODY_TASK_SERVICE version=1 parent=7 generation=19 epoch=2 entry=10 post_tx=5 gated=2 deferred=14 dispatch_runs=9 errors=0 reentry=0 running=0 saturated=0 scope=owner-lifetime-calls-not-SDU-counts irq=0\n'
+        raw+=b'[AUDIOPCM] BODY_CONTROL_SERVICE version=1 parent=7 generation=19 epoch=2 after_llcp=6 after_auth=4 scope=held-SDU-only-no-ingress irq=0\n'
+        r=body_control_service_observation(raw,7,19,2,1)
+        self.assertTrue(r['observation_pass'],r);self.assertFalse(r['full_acceptance'])
+        for before,after in ((b'parent=7',b'parent=8'),(b'epoch=2',b'epoch=3'),(b'after_llcp=6',b'after_llcp=0'),
+            (b'after_auth=4',b'after_auth=5'),(b'deferred=14',b'deferred=13'),(b'errors=0',b'errors=1'),
+            (b'running=0',b'running=1'),(b'held-SDU-only',b'new-native-data'),(b'irq=0',b'irq=1')):
+            with self.subTest(before=before):self.assertFalse(body_control_service_observation(raw.replace(before,after),7,19,2,1)['observation_pass'])
+        for data in (b'',raw+raw):self.assertFalse(body_control_service_observation(data,7,19,2,1)['observation_pass'])
+        self.assertFalse(body_control_service_observation(raw,7,19,2,0)['observation_pass'])
+        self.assertTrue(body_control_service_observation(b'',7,19,2,0)['observation_pass'])
+        for revision in (True,'1',2):self.assertFalse(body_control_service_observation(raw,7,19,2,revision)['observation_pass'])
+
     def test_source_priority_is_a_typed_endpoint_call_ledger(self):
         from parameter_evidence import source_priority_observation
         raw=b'[AUDIOPCM] SOURCE_PRIORITY version=1 parent=7 session=1 generation=19 checks=300 runs=100 gated=200 query_errors=0 poll_errors=0 saturated=0 once_per_host=1 scope=endpoint-calls-not-SDUs irq=0\n'

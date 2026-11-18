@@ -1,3 +1,17 @@
+2026-11-19 已持有BODY控制边界交付候选软件冻结（goal ACTIVE）
+接4ec：5条已捕获迟派发均在早期post-TX检查时尚未到条件target，后续才越过
+原2ms截止。默认OFF --pcm-body-control-service，在LLCP后/鉴权后复用同一
+BODY任务入口；两个新boundary不取native FIFO，仅服务已持有SDU，保留所有
+parent/STOP/security/radio/代次复核、原周期目标/期限/正式public回调。
+完整帧才有效交付，不完整帧仍按原deadline输出LOST；不改PCM/BODY/时隙/
+cache/r1/2ms/credit/源优先，不新增队列。两池各8相关ASan/UBSan、1429工具、
+2SDK及实际ELF通过；初始共享尾调用审计拒绝保留，复用严格已有解析后通过。
+SRAM输入128021(+8计数)，OPEN retained2912/entry和2944B，非全内存/栈峰。
+298字段/冷计数单独对账，观测成功不等于质量通过。pcm-body-control-service.json
+固定A=fffe/B新 A301/B301/B305/A305，源STOP1000ms/观察30s，旧两板296字段静止。
+提交后立即硬件；本节没有实板改善声明。详post-phase-budget.md及body-control-
+service-software-20261119-r1。RF/SDK重启恢复/高目标/AUTO/安全/SLE/长测/M0～M5未完。
+
 2026-11-19 fffe72df 到期源优先四轮实板完成（goal ACTIVE，原四轮FAIL保留）
 固定A301/B301/B305/A305：G/T正式=消费80/65、81/100、93/99、87/68。
 A300帧/90补零，B373帧/25补零；内容/重复0，32份有界callback CRC一致。

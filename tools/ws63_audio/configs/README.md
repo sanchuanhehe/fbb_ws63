@@ -1,3 +1,15 @@
+`pcm-body-control-service.json` adds only `--pcm-body-control-service` to the
+source-priority recipe. Its resolved arguments, parent SHA, A/B images and
+fixed A301/B301/B305/A305 sequence preserve all radio/time/cache/credit choices.
+Two guarded held-SDU checkpoints reuse the existing BODY service after LLCP
+and auth; neither takes native FIFO data. Incomplete held SDUs retain their
+original LOST deadline. Typed paired metadata, cold call ledger and two new
+retired scalars distinguish selection from actual SDU delivery. Use the same
+build command pattern below with fresh output names; do not add extras twice.
+Build/offline work is read-only to devices; flash/reset/campaign and retired
+debug capture have the effects described in the parent README. This is an
+isolated engineering candidate, not a supported capability or quality claim.
+
 `pcm-source-priority.json` adds only `--pcm-source-priority` to the previous
 native-frontier/pre-TX BODY candidate. Use its resolved `arguments` once with
 build_audio.py NEW --control-node1/2, serial builds; do not append the extra

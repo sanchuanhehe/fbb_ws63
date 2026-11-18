@@ -294,7 +294,8 @@ def linked_source_priority(assembly,build=None):
         once_per_Host_dataflow_proven=False,hardware_execution=False,full_acceptance=False)
 
 
-def linked_body_task_service(assembly,build=None):
+def linked_body_task_service(assembly,build=None,*,control_service=False):
+    if type(control_service) is not bool:raise ValueError('typed BODY control-service selection required')
     names=('ws63_audio_control_poll','audio_service_session_body_task_service','ws63_service_channel_body_task_service',
         'ws63_service_channel_poll_rx_entry','ws63_native_iob_poll_budget','ws63_service_channel_poll_due','due_owned',
         'audio_backend_poll_rx','rx_poll','audio_ws63_host_flush_submissions')
@@ -314,7 +315,7 @@ def linked_body_task_service(assembly,build=None):
     ing=_sites(h,'ws63_service_channel_poll_rx_entry');held=_sites(h,'ws63_service_channel_poll_due');app=_sites(h,'audio_backend_poll_rx')
     ordered=bool(h and len(ing)==len(held)==len(app)==1 and
         _reachable(h,ing[0],held[0],set()) and _reachable(h,held[0],app[0],set()) and
-        not _reachable(h,h[0][0],app[0],set(ing+held)))
+        not _reachable(h,h[0][0],app[0],set(held if control_service else ing+held)))
     edge=lambda a,b:bool(_sites(bodies[a],b))
     checks=dict(entry_and_post_TX_use_same_service=edge('ws63_audio_control_poll','audio_service_session_body_task_service') and
             edge('audio_ws63_host_flush_submissions','audio_service_session_body_task_service'),
@@ -332,13 +333,31 @@ def linked_body_task_service(assembly,build=None):
             ('ws63_native_ssap_poll','ws63_native_llcp_poll','audio_service_session_channel_poll','audio_ws63_host_poll')),
         no_new_queue_source_or_log=not any(re.search(r'<[^>]*(?:alloc|printk|transmit|audio_submit|source_pcm|fsm_event|free)[^>]*>',arg) for _,_,arg in h),
         core_RX_only=not any(re.search(r'<[^>]*(?:tx_poll|sink_poll|control_poll|radio_poll|transmit|notify|alloc|printk)[^>]*>',arg) for _,_,arg in core))
+    if control_service:
+        root=bodies['ws63_audio_control_poll'];points,service_thunks=logical_tail_sites(root,'audio_service_session_body_task_service')
+        llcp=_sites(root,'ws63_native_llcp_poll');prop=_sites(root,'audio_service_properties_connections_poll')
+        auth,auth_thunks=logical_tail_sites(root,'ws63_parent_auth_poll');channel=_sites(root,'audio_service_session_channel_poll')
+        checks['three_root_service_sites']=len(points)==3
+        checks['LLCP_checkpoint_before_properties']=bool(len(llcp)==len(prop)==1 and any(
+            _reachable(root,llcp[0],p,set(prop)) and _reachable(root,p,prop[0],set(llcp)) for p in points))
+        # Startup/auth states share the same GCC auth tail. Only the one
+        # invocation reaching this streaming checkpoint before channel work
+        # qualifies; other callsites must not be counted as extra checkpoints.
+        auth_paths=[(a,p) for a in auth for p in points if len(channel)==1 and
+            _reachable(root,a,p,set(channel)|(set(auth)-{a})) and _reachable(root,p,channel[0],set(auth))]
+        checks['auth_checkpoint_before_channel']=len(auth_paths)==1
     if not all(checks.values()):raise ValueError('BODY task-service ELF witnesses failed: '+repr(checks))
-    return dict(version=1,checks=checks,selected=selected,scope='selected actual ELF edges/local CFG only; bounded ownership/STOP/error semantics covered by C models, not all CFG/IRQ/WCET or hardware quality',full_acceptance=False)
+    return dict(version=2 if control_service else 1,checks=checks,selected=selected,
+        control_sites=points if control_service else [],
+        control_tail_thunks=service_thunks+auth_thunks if control_service else [],
+        auth_checkpoint_paths=auth_paths if control_service else [],
+        scope='selected actual ELF edges/local CFG only; constant boundary selection/no-ingress semantics covered by actual C models, not all dataflow/CFG/IRQ/WCET or hardware quality',full_acceptance=False)
 
 
-def linked_rx_task_dispatch(assembly,build=None,body_task_service=False):
+def linked_rx_task_dispatch(assembly,build=None,body_task_service=False,*,control_service=False):
     if type(body_task_service) is not bool:raise ValueError('typed BODY task selection required')
-    if body_task_service:return linked_body_task_service(assembly,build)
+    if type(control_service) is not bool or control_service and not body_task_service:raise ValueError('typed BODY control service requires BODY task selection')
+    if body_task_service:return linked_body_task_service(assembly,build,control_service=control_service)
     names=('session_rx_task_dispatch','audio_backend_poll_rx','rx_poll','audio_session_backend_poll')
     if build is not None:
         from kernel_context_evidence import image_layout,selected_functions

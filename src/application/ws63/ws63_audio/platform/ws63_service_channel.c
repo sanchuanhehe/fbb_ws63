@@ -1997,7 +1997,7 @@ static void body_service_count(ws63_body_task_service_stats *t,uint32_t *v)
 __attribute__((noinline)) audio_result ws63_service_channel_body_task_service(ws63_service_channel *s,unsigned boundary)
 {
     if(!context(s) || s->busy)return AUDIO_E_CONTEXT;
-    if(boundary>1)return AUDIO_E_ARGUMENT;
+    if(boundary>=WS63_BODY_SERVICE_BOUNDARIES)return AUDIO_E_ARGUMENT;
     ws63_body_task_service_stats *t=&s->body_task_service;
     if(t->running) {body_service_count(t,&t->reentry);return AUDIO_E_CONTEXT;}
     body_service_count(t,&t->calls[boundary]);
@@ -2009,7 +2009,14 @@ __attribute__((noinline)) audio_result ws63_service_channel_body_task_service(ws
     t->running=1;
     /* The original ingress repeats its STOP/parent/security/sync checks and
      * retains native FIFO custody until the copy callback returns. */
-    audio_result r=ws63_service_channel_poll_rx_entry(s);
+    audio_result r=AUDIO_OK;
+#ifdef WS63_AUDIO_PCM_BODY_CONTROL_SERVICE
+    /* Mid-control checkpoints may only service an already-held SDU.
+     * Do not take additional native FIFO custody or move RX admission phase.
+     * due_owned still repeats current parent/STOP/security/radio checks. */
+    if(boundary<2)
+#endif
+        r=ws63_service_channel_poll_rx_entry(s);
     if(r==AUDIO_OK) {
         r=ws63_service_channel_poll_due(s,s->stream_generation);
         if(r==AUDIO_E_BUSY) {

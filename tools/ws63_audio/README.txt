@@ -1,3 +1,27 @@
+Held BODY delivery at control boundaries (default OFF)
+-----------------------------------------------------
+configs/pcm-body-control-service.json adds only --pcm-body-control-service
+to the frozen source-priority recipe. Build with its resolved arguments and
+--control-node 1/2 in separate new output directories; do not append extras
+twice. Existing Python3/SDK/RV32 dependencies apply. Builds/models/offline
+observers do not access devices; the existing serial-flash, nRESET, campaign
+and retired halt/read/resume procedures DO modify/operate the authorized pair.
+
+The same task-owned BODY service gains boundary2 after LLCP and boundary3
+after parent authentication. Those two boundaries skip native FIFO ingress,
+retain all due/parent/STOP/security/radio checks, and dispatch the same public
+RX worker. Complete held SDUs retain their original target/deadline; incomplete
+held SDUs retain the existing LOST-at-deadline behavior. No new media queue,
+source, rearm, time tolerance, credit or radio change. Entry/post-TX behavior
+is unchanged. BODY_CONTROL_SERVICE and two additional retired scalar fields
+report call counts, not SDUs. Overflow/error/owner/missing evidence fails the
+selected observer. The real-C test_body_task_control model reuses native FIFO,
+periodic BODY, core callbacks/sink and STOP/START; clock/controller/security/
+retirement remain fixtures. ELF audit version2 reuses bounded GCC tail-thunk
+resolution; its local paths are not full dataflow/WCET or hardware proof.
+Raw outputs stay under artifacts/ws63-audio. Original FAILs and RF unique
+framing, third-party, SDK restart/recovery/high-format/AUTO/M0-M5 gaps remain.
+
 Due-source priority (default-OFF isolated BODY candidate)
 --------------------------------------------------------
 configs/pcm-source-priority.json pins the prior native-frontier recipe and

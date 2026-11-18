@@ -1444,6 +1444,12 @@ void ws63_audio_control_poll(void *unused)
 #endif
     WS63_HOST_STAGE(WS63_STAGE_SSAP);(void)ws63_native_ssap_poll();
     WS63_HOST_STAGE(WS63_STAGE_LLCP);(void)ws63_native_llcp_poll();
+#ifdef WS63_AUDIO_PCM_BODY_CONTROL_SERVICE
+    if(pcm_attached && stage==8) {
+        audio_result held=audio_service_session_body_task_service(2);
+        if(held!=AUDIO_OK){fail("pcm_body_after_llcp",(unsigned)held);return;}
+    }
+#endif
 #ifdef WS63_AUDIO_PCM_CONTROL_DUE
     if(pcm_attached && stage==8) {
         audio_result due=audio_pcm_endpoint_service_control(0);
@@ -1483,6 +1489,12 @@ void ws63_audio_control_poll(void *unused)
     if(pcm_attached && stage==8) {
         audio_result due=audio_pcm_endpoint_service_control(1);
         if(due!=AUDIO_OK){fail("pcm_due_after_auth",(unsigned)due);return;}
+    }
+#endif
+#ifdef WS63_AUDIO_PCM_BODY_CONTROL_SERVICE
+    if(pcm_attached && stage==8) {
+        audio_result held=audio_service_session_body_task_service(3);
+        if(held!=AUDIO_OK){fail("pcm_body_after_auth",(unsigned)held);return;}
     }
 #endif
 #ifdef WS63_AUDIO_SERVICE_CONFIG

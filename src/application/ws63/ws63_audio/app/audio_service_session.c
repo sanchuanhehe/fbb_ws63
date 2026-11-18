@@ -1502,6 +1502,10 @@ static __attribute__((noinline)) void service_timing_report(void)
     osal_printk("[AUDIOPCM] BODY_TASK_SERVICE version=1 parent=%u generation=%u epoch=%u entry=%u post_tx=%u gated=%u deferred=%u dispatch_runs=%u errors=%u reentry=%u running=%u saturated=%u scope=owner-lifetime-calls-not-SDU-counts irq=0\r\n",
         channel.generation,channel.stream_generation,channel.native.epoch,b->calls[0],b->calls[1],b->gated,b->deferred,
         b->dispatch_runs,b->errors,b->reentry,b->running,b->saturated);
+#ifdef WS63_AUDIO_PCM_BODY_CONTROL_SERVICE
+    osal_printk("[AUDIOPCM] BODY_CONTROL_SERVICE version=1 parent=%u generation=%u epoch=%u after_llcp=%u after_auth=%u scope=held-SDU-only-no-ingress irq=0\r\n",
+        channel.generation,channel.stream_generation,channel.native.epoch,b->calls[2],b->calls[3]);
+#endif
 #endif
 }
 #endif

@@ -646,6 +646,17 @@ if("$ENV{WS63_AUDIO_PCM_TX_ALIGN4}" STREQUAL "1")
     endforeach()
 endif()
 
+if("$ENV{WS63_AUDIO_PCM_BODY_CONTROL_SERVICE}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_PCM_SOURCE_PRIORITY}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_BODY_TASK_SERVICE}" STREQUAL "1")
+        message(FATAL_ERROR "BODY control service requires the isolated source-priority task owner")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_BODY_CONTROL_SERVICE=1)
+        endif()
+    endforeach()
+endif()
 if("$ENV{WS63_AUDIO_PCM_SOURCE_PRIORITY}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_PCM_PRE_TX_INGRESS}" STREQUAL "1" OR
        NOT "$ENV{WS63_AUDIO_PCM_TX_NATIVE_FRONTIER}" STREQUAL "1" OR

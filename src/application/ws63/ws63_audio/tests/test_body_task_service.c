@@ -40,7 +40,14 @@ int main(int argc,char **argv)
         uint32_t calls=channel.body_task_service.calls[0];
         irq=1;assert(ws63_service_channel_body_task_service(&channel,0)==AUDIO_E_CONTEXT);irq=0;
         tid=77;assert(ws63_service_channel_body_task_service(&channel,0)==AUDIO_E_CONTEXT);tid=15;
-        assert(ws63_service_channel_body_task_service(&channel,2)==AUDIO_E_ARGUMENT && channel.body_task_service.calls[0]==calls);
+        assert(ws63_service_channel_body_task_service(&channel,WS63_BODY_SERVICE_BOUNDARIES)==AUDIO_E_ARGUMENT && channel.body_task_service.calls[0]==calls);
+#ifdef WS63_AUDIO_PCM_BODY_CONTROL_SERVICE
+        /* Neither mid-control boundary is a second native receive entry. Even
+         * with two valid FIFO records present they can only service held SDU. */
+        assert(ws63_service_channel_body_task_service(&channel,2)==AUDIO_OK && received==cycle);
+        assert(ws63_service_channel_body_task_service(&channel,3)==AUDIO_OK && received==cycle);
+        assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && q.used==2);
+#endif
         channel.parent_update_pending=1;assert(ws63_service_channel_body_task_service(&channel,0)==AUDIO_OK);
         assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && q.used==2);channel.parent_update_pending=0;
 #ifdef WS63_AUDIO_PCM_PRE_TX_INGRESS
@@ -56,10 +63,17 @@ int main(int argc,char **argv)
         assert(ws63_service_channel_body_task_service(&channel,0)==AUDIO_OK && received==cycle);
 #endif
         assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && q.used==1); /* exactly one record */
+#ifdef WS63_AUDIO_PCM_BODY_CONTROL_SERVICE
+        assert(ws63_service_channel_body_task_service(&channel,2)==AUDIO_OK && received==cycle);
+        assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && q.used==1);
+#endif
         assert(ws63_service_channel_body_task_service(&channel,1)==AUDIO_OK && received==cycle);
         assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && !q.used && channel.rx.stats.duplicates==1);
         uint64_t due=0;assert(ws63_service_channel_next_delivery(&channel,generation,&due)==AUDIO_OK);
         now=due-1;assert(ws63_service_channel_body_task_service(&channel,0)==AUDIO_OK && received==cycle);
+#ifdef WS63_AUDIO_PCM_BODY_CONTROL_SERVICE
+        assert(ws63_service_channel_body_task_service(&channel,3)==AUDIO_OK && received==cycle);
+#endif
         now=due;channel.parent_update_pending=1;
         assert(ws63_service_channel_body_task_service(&channel,0)==AUDIO_OK && received==cycle);channel.parent_update_pending=0;
         owner.queued=1;assert(ws63_service_channel_body_task_service(&channel,0)==AUDIO_OK && received==cycle);owner.queued=0;
@@ -67,7 +81,11 @@ int main(int argc,char **argv)
         assert(ws63_service_channel_poll_rx_pre_tx(&channel,generation)==AUDIO_OK && received==cycle && !core.stats.rx_used);
 #endif
         slow_callback=cycle;unsigned polls=ordinary_polls;
-        assert(ws63_service_channel_body_task_service(&channel,0)==AUDIO_OK && received==cycle+1u && ordinary_polls==polls);
+        unsigned delivery_boundary=0;
+#ifdef WS63_AUDIO_PCM_BODY_CONTROL_SERVICE
+        delivery_boundary=2u+cycle;
+#endif
+        assert(ws63_service_channel_body_task_service(&channel,delivery_boundary)==AUDIO_OK && received==cycle+1u && ordinary_polls==polls);
         assert(core.stats.rx_task_delivered==cycle+1u && !channel.body_task_service.running && !channel.body_task_service.errors);
         play_us=complete_us+60000u;assert(core.next_playout==play_us && consumed==cycle && core.stats.credits==2);
         if(callback_stop) {
@@ -76,6 +94,10 @@ int main(int argc,char **argv)
         } else operation(AUDIO_STOP);
         assert(core.state==AUDIO_STOPPING && stop_token);
         assert(ws63_service_channel_body_task_service(&channel,1)==AUDIO_OK && received==cycle+1u);
+#ifdef WS63_AUDIO_PCM_BODY_CONTROL_SERVICE
+        assert(ws63_service_channel_body_task_service(&channel,2)==AUDIO_OK && received==cycle+1u);
+        assert(ws63_service_channel_body_task_service(&channel,3)==AUDIO_OK && received==cycle+1u);
+#endif
         for(unsigned i=0;i<4;i++) {
             audio_result r=ws63_service_channel_poll(&channel);assert(r==AUDIO_OK || r==AUDIO_E_BUSY);
             if(r==AUDIO_OK)break;
