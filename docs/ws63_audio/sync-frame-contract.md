@@ -3866,3 +3866,14 @@ EVENT延后，native/stream gen1保持区分；release-order-review.json有精�
 线上封装、PCM/地址/安全/时限。1406工具、8实际端点模型及两SDK通过，尚未新
 硬件；详post-phase-budget及body-report4-software-20261118-r1。下一固定四轮
 角色交换验证v4真实输出，G准入迟到和全目标仍未解决，不改原PCM FAIL。
+
+2026-11-18 42c8b20b v4实板固定4轮完成，G301/G305/G305/G301：完整退休契约、
+首/前8事件live map和每板1次父map切换关联/无跨界检查均通过，原v2 FAIL保留。
+但G正式=消费10/4/24/6、T100/99/100/98，351准入迟拒+3迟派发，四轮PCM原
+FAIL。441有效数字消费/32独立callback CRC/8方向首BODY/TXPD核对，不代表RF
+唯一封装/跨芯片互通或99.9%。布局仍F=B+4/D=F+3，未试F=B或写P₀−2。
+8末态资源0/credit2/CPU运行，20 STOP尾帧排空，未再次START；TX811仍UNCONFIRMED。
+首次驱动143中断发生在301刷写未完成/无PCM，保留原件并确认进程终止与305静止
+后仅补烧301。9次尝试/8成功metadata，非9次成功。详post-phase-budget及
+body-report4-hardware-20261118-r1/seal.py（96输入SHA）。当前v4 G301/T305已
+RELEASE，无实验进程。G准入、RF/恢复/SLE/高目标/AUTO/长测/M0～M5继续未完。

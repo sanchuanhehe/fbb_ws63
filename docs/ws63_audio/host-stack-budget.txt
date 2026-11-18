@@ -2580,3 +2580,8 @@ bare探针2288→2304、clock offset0→16，不把该bare总尺寸冒充带全�
   报告缺同等读数，不倒填/当0。不是安全/异常/ROM/context完整峰值保证。
   POST的Host job墙钟最大6.630ms是时间不是栈字节；旧3ms业务预算仍未证明。
   原始UART与独立结果在body-task-service-hardware-20261118-r1。
+
+2026-11-18 42c8b20b v4四轮真实两角色报告：8板共享Host峰值3748..4212B，
+  8192B/overflow0，覆盖已记录phase而非全部异常/ROM/context。3ms源作业预算
+  未获上界，有限Host最大6.633ms。无新增PCM池/credit/RW类型；静态126437B
+  输入/OPEN选定2896B保持，非全RAM/峰值。详body-report4-hardware-20261118-r1。

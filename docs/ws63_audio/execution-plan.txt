@@ -5730,3 +5730,13 @@ journal2证明public gen3 RELEASE发生早于报告捕获、文本延后；三�
 G301/G305/G305/G301四轮同B参数实板，不把报告契约补全当G迟到已修复。
 继续审查FIFO复制→实际接收入口、source flush之前的等待；已有首失败RX时钟
 采样8us，接收身份入口已晚本地target123us，不无依据归因clock latch。
+
+2026-11-18 42c8b20b四轮v4真实发布/首8事件及各板1次父map切换检查通过；
+G正式=消费10/4/24/6，T100/99/100/98，351准入迟拒/3迟派发、四轮PCM仍FAIL。
+原v2失败不改。首次烧录SIGTERM中断已确认进程终止/未启动PCM，仅补烧301，
+9次尝试8成功metadata；所有终态资源0/credit2。详post-phase-budget及96输入
+SHA的body-report4-hardware-20261118-r1。旧B四份RX既有时间再分账：复制后到
+接收身份入口874..1515us，锁存5..8us；三例入口已晚条件target，不先猜锁存主因。
+接续现有优先级定位native发布/Host服务前等待与重复工作，并实施F=B独立布局
+对照；不改门槛或以RF未接长期停留软件。当前v4 G301/T305 RELEASE/CPU运行，
+M0～M5、高目标/AUTO/安全恢复/SLE/长测未完成。

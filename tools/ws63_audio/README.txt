@@ -7565,3 +7565,10 @@ channel_map_evidence.retired_report复用journal2原始时刻/代次，不用UAR
 离线验证：PYTHONPATH=tools/ws63_audio python3 -m unittest test_retired_report_evidence test_periodic_body_capture test_pcm_profile test_channel_map_evidence test_control_journal_evidence
 两SDK编译不操作设备；后续control_campaign会复位/运行、serial_flash会写应用，
 仍仅授权301/305。软件原件及8个旧v2重放FAIL见body-report4-software-20261118-r1。
+
+v4四轮实板离线复现：
+  python3 artifacts/ws63-audio/body-report4-hardware-20261118-r1/seal.py
+  依赖Python3/当前离线解析器，输入4轮固定manifest/UART/快照及既有旧B日志；
+  输出review/comparison/prior-ingress-budget/96输入SHA，不连接设备。v4 map报告
+  通过不覆盖原PCM FAIL；发生SIGTERM的部分刷写、PC/SP0非ROM证明及恢复命令
+  均保存。硬件driver会烧录/nRESET，不得覆盖重跑旧目录或省略资源静止前置。

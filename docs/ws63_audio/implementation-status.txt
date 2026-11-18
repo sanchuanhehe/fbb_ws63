@@ -2712,3 +2712,12 @@ public gen3 RELEASE实际先发生、文本延后，release-order-review.json为
 focused sanitizer模型、2SDK通过（非实板）；223生产C/H仅版本头变化，SRAM
 126437/OPEN selected2896保持，非峰值。证据body-report4-software-20261118-r1。
 下一固定四轮同B参数角色交换，M0～M5、高目标/AUTO、安全恢复/SLE/长测未完。
+
+2026-11-18 42c8b20b实板4轮v4完整报告/map检查通过（首/8事件及8板各1次父
+map切换），但PCM全FAIL：G10/4/24/6、T100/99/100/98，正式441=消费441，
+bad/duplicate0，351准入迟拒、3迟派发，补零308分开。32独立callback CRC及
+8份TXPD/方向首BODY匹配，非互通/RF证明。资源全0/credit2，TX811 UNCONFIRMED，
+20尾帧排空、无再次START。首次SIGTERM部分刷写保留，9尝试/8成功metadata/4
+真实campaign，未重复成功305。96输入SHA见body-report4-hardware-20261118-r1。
+当前v4 G301/T305 RELEASE，无实验进程。下一copy→接收入口等待与F=B单变量
+验证，不能以报告契约补全当交付率修复；其余M0～M5保持未完成。
