@@ -1,3 +1,8 @@
+5a4b375f fixed hardware result: A637/B684 formal=consumed, zeros150/104;
+copy brackets92..98/41..47us in each board's last media generation prefix.
+Original quality failures remain; do not promote this to WCET/product support.
+579 SHA-bound evidence files and replay: docs/ws63_audio/native-tx-copy.md.
+
 BODY checked-copy comparison (default OFF)
 ------------------------------------------
 configs/pcm-body-checked-copy.json pins A byte/B original memcpy_s, exact
@@ -9,7 +14,9 @@ Tests/offline link/ROM observers only read local files. Existing serial_flash.py
 and control_campaign.py --periodic-body-capture flash/reset301/305; only after
 normal retirement use periodic_native_snapshot capture(...,periodic=False,
 body_restart=True) for bounded halt/read/resume. Original FAILs stay intact.
-TX_COPY_SCOPE is backend identity, not timing/RF/peer delivery proof. Current
+Only checked builds emit TX_COPY_SCOPE=checked1; byte builds have no marker.
+Use the pinned byte ELF load/store proof as well; absence alone is not backend
+proof. This is neither timing nor RF/peer-delivery proof. Current
 limits/evidence and exact commands: docs/ws63_audio/native-tx-copy.md.
 
 Standard periodic BODY retained STOP/START (isolated SDK candidate)

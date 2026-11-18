@@ -1,3 +1,17 @@
+2026-11-19 5a4b375f BODY checked-copy四轮实板完成（goal ACTIVE）
+固定A301/B301/B305/A305，A=65283 byte/B=原厂memcpy_s，均两代1s源/30s观察。
+最后代次每端4保留样本：复制括号A92..98us/B41..47us，含发布A140..160/B86..103us，
+非CPU/WCET；局部缩短直接成立。正式=消费A637/B684，补零150/104；准入晚91/32、
+派发晚67/77，仍远低于交付目标。两臂TX过期0且A未复现旧过期，不能称根因闭合。
+本批1620生成/接受/原生安全退休全UNCONFIRMED，native错误0；69 STOP尾帧全消费，
+64独立CRC/两代保留与live-map/8终态资源0/credit2/CPU恢复，内容/重复/ISR错误0。
+源实际首末0.989252..1.030467s非30s持续，Host峰4180/8192非上界。35模型/2SDK/
+1441工具与四轮硬件分别记录。首A的观察器标记误判及独立纠正85459ab5保留原FAIL。
+579输入SHA/原日志/固件/命令/失败见native-tx-copy.md及body-checked-copy-hardware。
+最终A G305/T301已静止，无活动进程。checked仍隔离可选，不提前扩大支持能力。
+下一步接续同代次R1等待/前处理与正式BODY异常回收恢复；安全/SLE/参数更新AUTO/
+高目标/外部校准E2E/逐帧归因/第三方/长测/M0～M5未完成，goal不关闭。
+
 2026-11-19 标准BODY复用原厂checked-copy候选冻结（goal ACTIVE）
 接6b427ea4，四个发布边界过期仍保留；仅对已验证的secure retained BODY打开原
 --pcm-tx-checked-copy，原byte为A，不改布局/封装/时序/无线/credit/source优先级。

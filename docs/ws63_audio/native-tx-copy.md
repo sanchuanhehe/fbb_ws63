@@ -569,3 +569,64 @@ B的两条ROM调用/真实marker/数据/资源仍必须验证，未放宽协议�
 计数不变，原FAIL不覆盖。命令和SHA：body-checked-copy-hardware-20261119-r1/
 review-byte-marker.py、observer-review-byte-marker.json、legacy-byte-replay.json及
 readiness-*/continuation-01.json。固定计划/固件不变，原首轮不重跑；仅从第二轮接续。
+
+### 5a4b375f 单变量四轮硬件结果（2026-11-19）
+
+固定顺序A301/B301/B305/A305全部执行；A为65283b17旧byte镜像，B为5a4b375f。
+首A原FAIL及标记观察器异常保留，85459ab5独立review只修正预期的无标记语义；
+首A不重跑，其余三轮依预定顺序接续。固件、布局、参数、源时长、验收器原门槛不变。
+
+| 轮/臂/G | G第二媒体代次复制括号(us) | T同口径(us) | G/T两代正式=消费 | G/T补零 | Host准入晚G/T | Host派发晚G/T |
+|---|---|---|---|---|---|---|
+|1/A/301|93,94,94,93|94,93,93,94|152/181|45/19|26/0|20/19|
+|2/B/301|43,41,41,41|41,41,42,42|161/185|35/15|11/0|24/15|
+|3/B/305|47,42,42,43|42,42,43,42|161/177|33/21|21/0|15/23|
+|4/A/305|98,96,92,94|93,92,93,93|123/181|69/17|65/0|9/19|
+
+观测范围必须区分：原TX_STARTUP/TX_ACCEPT数组会在media bind时重置，因此这里
+是**每端最后媒体代次2的前4个保留样本**，不是全链接首4、两代全部复制或未来最大。
+每条按CYCLE_TIME最后代次、TX_STARTUP_SCOPE parent/generation/count、同ticket/长度
+及同板窗口核对。初离线review误期待source_generation=1而拒绝；改按真实代次绑定，
+原review-progress.log保留，未补改UART或固件，也未当整个时间轴已覆盖。
+
+- 两臂各16个同口径样本：copy_begin→before为A92..98us、B41..47us；
+  before→after为A47..67us、B44..62us；copy_begin→after为A140..160us、B86..103us。
+  包含原检查/计时/元数据/发布开销，均非纯CPU memcpy、完整IRQ时长或WCET。
+  两方向B均见局部复制成本下降，是此单变量候选的直接正面证据。
+- A生成/公开接受811、B809；均全部native编程/安全退休/收取，结果仍UNCONFIRMED。
+  本批两臂公开拒绝、TX过期/取消/失败、复制拒绝均0，**旧4次过期没有在A重现**，
+  所以不能仅凭B为0就宣称旧过期根因闭合或抹掉其失败。credit仍实际退休后归还。
+- 正式=消费A637、B684，补零A150、B104；Host准入晚91/32、派发晚67/77。
+  本批有限对照有交付改善信号，但距离>=99.9%很远；尤其A4较差，不能把47帧差
+  当可重复的长期收益或把所有Host迟到归于复制。两臂native RX错误均0，也不能
+  据此解释上一批12个错误或宣称RF更可靠。补零逐帧归因仍未全部闭合。
+- 四轮16段有限源，first→last生成完成跨度0.989252..1.030467s；每轮30s只观察。
+  总正式1321/422720业务字节、补零254。64条有界正式callback CRC独立重算匹配；
+  所有已正式交付PCM内容/重复/ISR应用回调错误0，不把未交付帧算内容正确。
+- 32个保留通道检查点与两个媒体/RX代次、正常8完成事件成立；69个eligible STOP
+  尾帧全消费、取消/尾帧过期0。四组live map/首8/运行期switch读回一致。
+  8终态13字段resource-only快照全0，公开池0/credit2，CPU恢复；无强清或故障复位。
+- Host检查点峰4180/8192B、overflow0，组件SRAM128576B及选定OPEN2912B/入口2944B
+  不变；都不是全栈/异常/ROM/完整厂商RAM上界。没有外部时钟校准/E2E验收。
+
+正常BODY仍保留byte默认；checked可供后续正式协议/恢复工作作为有证据的隔离候选。
+在更长交替复测、必要安全/普通SLE回归前，不宣布默认产品策略或时延能力；不因此
+提高planner的Host/clock证明等级、延长r1/2ms、扩大队列/credit或缩减高格式/AUTO目标。
+最终安装A（65283 G305/node1、T301/node2）正常静止，无本任务构建/烧录/实验进程。
+
+复现和证据：
+- configs/pcm-body-checked-copy.json、body-checked-copy-software-20261119-r1/
+  sdk-node{1,2}-command.json/candidate-freeze.json，2SDK ELF/map/固件/linked audit；
+  构建35模型/1439工具与标记纠正后1441工具分别记录，不算硬件通过。
+- readiness-body-checked-copy-20261119-r1固定matrix-plan/round JSON/实际argv、
+  原matrix-run异常及matrix-continue、首A独立review/continuation及逐轮安全读回。
+  control-body-checked-copy-*/两端原UART/campaign/control-result及完整flash/snapshot。
+- 独立离线：
+  `python3 artifacts/ws63-audio/body-checked-copy-hardware-20261119-r1/seal.py`
+  review.json/summary.json、byte实际ELF见证、原FAIL与纠正、observer源码、raw UART/
+  固件/快照/测试命令共同绑定579输入SHA，seal已逐一复核无变更。无第三方RF结果。
+
+本节点证实局部复制缩短及受限生命周期/资源行为，未完成整体音频目标。下一步回到
+现有R1链/原生RX→Host的等待与投影/准入前处理，基于同代次现场排查主要剩余开销；
+不再叠加无效控制检查点。随后继续正式BODY异常取消/断链/复位后的安全恢复及正常
+参数更新/实际读回/AUTO，原长测、校准时延、安全/普通SLE/高目标/互通门槛不变。
