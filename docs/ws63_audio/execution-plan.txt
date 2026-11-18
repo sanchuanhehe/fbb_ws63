@@ -5611,3 +5611,11 @@ AUTO等保持未完成，goal ACTIVE，不重置既有计划。
 不先追加组合覆盖；原STOP/owner/安全/r1/2ms/缓存/credit与时隙全部保持。SDK周期
 重启/恢复仍guarded，软件模型不替代实板。见sync-frame-contract.md与body-entry-
 software-20261118-r1；硬件结果另记，goal ACTIVE。
+
+2026-11-18 ef76a9ec候选后硬件未无限延后：ABBA首轮原版A实测在媒体前触发新的
+T最终REFERENCE/MAPPING STALE，reference130→131、fine99→98、crypto_consumed1、
+scheduled0；0源帧，不计RX效果。按预声明规则停止，余7轮/B未执行。T保留closing1
+及quiet=false，无自动清零/复位重试。详sync-frame-contract.md和body-entry-hardware-
+20261118-r1/review.json。下一优先检查原init_sed/create_es_task的纯guard与crypto
+消耗顺序，保留全部父/map/phase/安全/资源检查；只有安全整改与候选冻结后再接续
+协议硬件闭环。不是将1us当允许容差，也不把失败结果改为通过，M0～M5 ACTIVE。

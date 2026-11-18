@@ -7476,3 +7476,11 @@ BODY320 Host入口准入（默认OFF，2026-11-18）：
   Python命令仍unittest discover -s tools/ws63_audio -p 'test_*.py'。源码/结果/两SDK/
   静态调用链/签名/失败输入见body-entry-software-20261118-r1；不宣称硬件优化已通过。
   实际烧录/复位必须沿用serial_flash/control_campaign及两授权板、退休安全边界。
+
+BODY RX入口首轮实板异常复核（2026-11-18；读取原证据，不接设备）：
+  python3 artifacts/ws63-audio/body-entry-hardware-20261118-r1/review.py
+  输入冻结matrix/campaign/UART/实际ELF的保留publication快照、源函数；输出review/
+  input-sha256。只执行首轮原版A，0源帧，B/余7轮未执行。原驱动只认正常capture标签
+  而停下；故障有RETIRED_REPORT_CAPTURE/parked，T最终MAPPING STALE与closing1另有
+  coherent证据。不得删除quiet=false、重写原verdict或复用已消耗crypto身份。
+  矩阵尚未恢复，不把本只读审查当作候选硬件效果或完整资源/安全证明。

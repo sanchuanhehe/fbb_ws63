@@ -3378,3 +3378,53 @@ body-entry-software-20261118-r1与build-body-entry-secure-node{1,2}-20261118-r1�
 F=B+4/D=F+3、原业务/无线/60ms/r1/2ms/credit。每轮先确认资源安全退休再下一轮，
 保留全部FAIL，报告真实源首末跨度。若出现新故障或资源未静止即停下取证，不自动
 重启或清零。此处不替代后续实板记录，不增加RF/互通或M0～M5完成结论。
+
+### 2026-11-18 ef76a9ec硬件接续：ABBA首轮在媒体前STALЕ，保留现场
+
+冻结8轮ABBA ABBA（A原版f3、B入口版ef76，两种G/T映射各重复），没有以软件结果
+替代硬件。第1轮A/G301/T305已实际烧录两端、复位采集30.203586s，未READY，两个
+source generated/submitted/正式/消费均0；B及第2～8轮未执行，不计成A/B效果比较。
+原control-result继续FAIL，configured_channel_pair_matches=null，不倒填plan/live图。
+计划/命令/阶段在readiness-body-entry-ab-20261118-r1；原UART在control-body-entry-
+ab-01-a-g301-20261118-r1，原烧录和有界snapshot保持完整（artifacts/ws63-audio）。
+
+直接证据：T的CHANNEL_BUILD_RETIRED为native_status=-1、admission=-7、installed1、
+scheduled0、retained_at_return0、crypto_consumed1。-7是AUDIO_E_STALE，不是RESOURCE、
+TIMEOUT或原厂分配失败。任务上下文故障停驻后，用原实际ELF DWARF读保留标量，
+publication checks1、published0、stage2 REFERENCE、reason4 MAPPING：
+
+| 阶段 | parent reference | 投影coarse | fine_us |
+| --- | --- | --- | --- |
+| 构造前precheck成功 | 130 | 52667 | 99 |
+| 最终发布guard拒绝 | 131 | 52667 | 98 |
+
+同一协商instant的本地投影fine差1us，现有reference_check精确等值检查拒绝。
+此差值不是已校准晶振漂移或标准容差证明。失败尚未执行first-map/clock/bind/
+真正scheduler；不能推成运行中map不一致、PCM头错误或Host RX准入失败。G已经
+installed/scheduled后因T/父连接关闭退回，native_retired1；没有成功建链/正式媒体。
+
+安全与缺证：两端END、RETIRED_REPORT_CAPTURE、REARM_RETIRED state=parked及
+FAULT_ENDPOINT_PARKED均存在，公开池0/credit2；Child crypto退休等原行独立保留。
+原自动脚本只接受正常REPORT_CAPTURE标签而停下，不能将此误写为“无任何退休报告”。
+随后经停驻状态下的coherent读，G13项quiet=true，T除channel_closing=1之外其余
+12项均0，CPU两端恢复running；T quiet=false原结果保留。closing是尚存的控制状态，
+不擅自清零，也不把媒体字段/日志局部对账冒充全部Controller/堆/未来引用证明。
+按矩阵stop-on-new-failure规则停止，未接着复位、烧录或自动重试同一轮。
+
+当前守卫正确阻止歧义安装，并保留已消耗的key/IV命名空间。不能因只差1us就删除
+等值复核、扩大相位容差或用同一已消耗身份重试。下一整改入口明确为
+ws63_native_iob_start.c:reference_check/native_start_admit与
+ws63_native_iob_config.c:init_sed/create_es_task之间的事务顺序：
+构造前参考130通过，但init_sed已安装crypto，create_es最终guard才见131。
+优先核查能否将crypto消耗放到所有纯发布前复核成功之后，在同一原生责任层完成
+实际安装/readback/安全复核；失败必须仍原生解卷，不丢失crypto/资源所有权。
+这只是下一实现方向，尚未修改该顺序或宣称竞态已修复。保留相同wire instant、
+first-map完整预留、父身份/角色、时间/安全epoch/资源和所有最终检查。
+
+独立复现python3 artifacts/ws63-audio/body-entry-hardware-20261118-r1/review.py，
+只读核对32项原输入SHA、实际enum/源码分支和保留publication标量；review.json保存
+原始行、签名/角色身份、0源帧、未执行7轮与quiet=false。新增diagnostic-driver.py
+只是本次固定标量读取脚本，原GDB布局/原OpenOCD/TCL和调用参数均在snapshot目录。
+不读取密钥/跟随指针/调用固件，故障停驻后短暂停/cache-sync/copy/resume，不清状态。
+RF仍309，F=B新布局、标准唯一头、周期重启/安全恢复、RX入口实板优化、连续PCM/
+高格式低时延/AUTO/SLE/第三方/长测与M0～M5继续未完成，goal ACTIVE。

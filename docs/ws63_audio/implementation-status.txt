@@ -2591,3 +2591,14 @@ actual-native/service四个entry例加入，640 ABI1264 ASan/UBSan、1388工具�
 静态链与栈审计通过。首个fixture重复声明FAIL保留，非生产回退/放宽判据。
 随后按预声明原版/候选ABBA与角色交换执行；F=B布局/RF/唯一头仍未实施/未闭合，
 SDK重启/安全恢复、旧错误、高格式低时延/AUTO及M0～M5保持未完成。
+
+2026-11-18 ef76a9ec已实板尝试，不能计入口优化已通过：八轮ABBA计划首轮原版A
+G301/T305在媒体前失败，0源帧；B与余7轮未执行。T构造前reference130/fine99成功，
+crypto已消耗后最终guard见reference131/fine98，stage2/MAPPING返回STALE(-7)，
+scheduled0；不是资源耗尽/PCM丢失。G随父关闭退休。原FAIL/quiet=false保留：T仅
+channel_closing1未清，其余12字段0，CPU两端恢复running，未继续复位/烧录。
+END/RETIRED_REPORT_CAPTURE/parked原行实际存在，原脚本仅认正常标签而停止；独立
+32输入SHA/publication读数审查在body-entry-hardware-20261118-r1。下一先核查纯
+发布guard与crypto消耗顺序的安全整改，不放宽1us比较/重用已消耗身份；再接续
+固定矩阵。源码候选、1264模型/1388工具/两SDK仍分别有效，硬件优化保持未验证，
+完整goal ACTIVE。
