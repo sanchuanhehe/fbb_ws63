@@ -491,6 +491,22 @@ class AdmissionChain(unittest.TestCase):
 
 
 class RxEntry(unittest.TestCase):
+    def test_timing_policy2_requires_explicit_typed_selection_and_owned_rows(self):
+        raw=b'[AUDIOPCM] RX_ENTRY_SCOPE version=1 parent=91 checks=2000 runs=1800 gated=200 errors=0 saturated=0 max_records=1 stage=5 irq=0\n'
+        transport=b'[AUDIOCTRL] BODY_TRANSPORT version=2 parent=91 policy=2 irq=0\n[AUDIOPCM] BODY_PERIODIC_POLICY version=2 parent=91 irq=0\n'
+        data=transport+raw
+        self.assertFalse(rx_entry_observation(data,91,2)['observation_pass'])
+        result=rx_entry_observation(data,91,2,body_timing_revision=2)
+        self.assertTrue(result['observation_pass']);self.assertFalse(result['full_acceptance'])
+        for before,after in ((b'policy=2',b'policy=1'),(b'version=2 parent=91 irq=0',b'version=1 parent=91 irq=0'),
+            (b'parent=91 policy=2',b'parent=90 policy=2'),(b'errors=0',b'errors=1'),(b'irq=0',b'irq=1')):
+            self.assertFalse(rx_entry_observation(data.replace(before,after,1),91,2,body_timing_revision=2)['observation_pass'])
+        self.assertFalse(rx_entry_observation(data+transport,91,2,body_timing_revision=2)['observation_pass'])
+        for version in (True,'2',None,0,3):
+            self.assertFalse(rx_entry_observation(data,91,2,body_timing_revision=version)['observation_pass'])
+        for revision in (0,1):
+            self.assertFalse(rx_entry_observation(data,91,revision,body_timing_revision=2)['observation_pass'])
+
     def test_body_build_contract_reuses_record_schema_but_requires_transport(self):
         raw=b'[AUDIOPCM] RX_ENTRY_SCOPE version=1 parent=91 checks=2000 runs=1800 gated=200 errors=0 saturated=0 max_records=1 stage=5 irq=0\n'
         transport=b'[AUDIOCTRL] BODY_TRANSPORT version=2 mode=periodic\n[AUDIOPCM] BODY_PERIODIC_POLICY version=1 parent=91\n'

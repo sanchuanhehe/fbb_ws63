@@ -162,6 +162,21 @@ class PeriodicBodyEvidence(unittest.TestCase):
         self.assertEqual(service_timing_policy(True,body_periodic=True)['body_policy']['host_us'],1000)
         with self.assertRaises(ValueError):service_timing_policy(True,body_host_us=2000)
 
+    def test_public_policy2_observer_passes_manifest_revision_to_entry_checker(self):
+        raw,_=fixture(secure=True,host_us=2000)
+        raw+=b'[AUDIOPCM] RX_ENTRY_SCOPE version=1 parent=7 checks=1000 runs=800 gated=200 errors=0 saturated=0 max_records=1 stage=5 irq=0\n'
+        meta=build(True)
+        meta.update(pcm_body_timing_policy_version=2,pcm_body_host_budget_us=2000,
+            pcm_service_timing_policy=service_timing_policy(True,body_periodic=True,body_host_us=2000),
+            pcm_body_task_service_version=1,pcm_post_phase_version=1,pcm_rx_admission_trace_version=1,
+            pcm_tx_envelope_version=1,pcm_rx_envelope_version=1,pcm_rx_entry_version=2,
+            pcm_rx_task_dispatch_version=1,pcm_tx_flush_version=1,pcm_r1_failures_audit=True)
+        result=periodic_body_observation(raw,meta,7,19,2,0)
+        self.assertTrue(result['checks']['bounded_RX_entry_policy'],result['rx_entry'])
+        self.assertTrue(result['body_policy']['observation_pass'])
+        self.assertFalse(result['full_acceptance']);self.assertFalse(result['physical_bound_verified'])
+        self.assertFalse(periodic_body_observation(raw.replace(b'errors=0',b'errors=1'),meta,7,19,2,0)['checks']['bounded_RX_entry_policy'])
+
     def test_failure_capture_is_typed_owned_and_required_when_selected(self):
         from test_secure_pcm_evidence import child_trace
         raw,_=fixture(0,True);meta=dict(build(True),child_crypto_failure_version=1)

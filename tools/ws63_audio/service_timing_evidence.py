@@ -1006,7 +1006,8 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
     p=result['body_policy']['policy_record']
     result['checks']['manifest_MIC_matches_policy']=bool(p and p['mic']==profile['mic_bytes'])
     from parameter_evidence import rx_entry_observation
-    entry=rx_entry_observation(data,parent,profile['rx_entry_version'])
+    entry_options={'body_timing_revision':2} if profile['timing_budget']['version']==2 else {}
+    entry=rx_entry_observation(data,parent,profile['rx_entry_version'],**entry_options)
     result['rx_entry']=entry
     chain=periodic_body_rx_chain_observation(data,build,parent,generation,epoch,role)
     result['rx_chain']=chain;result['checks']['selected_RX_chain_metadata']=chain['observation_pass']

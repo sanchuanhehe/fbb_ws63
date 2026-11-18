@@ -472,15 +472,27 @@ def admission_phase_observation(timing, failure_review, cycle, trace, runtime=No
     return result
 
 
-def rx_entry_observation(data, parent, revision):
+def rx_entry_observation(data, parent, revision, *, body_timing_revision=1):
     result=dict(observation_pass=False,full_acceptance=False,scope='retired Host entry calls, not SDUs, CPU/WCET or quality acceptance')
     try:
         if type(revision) is not int or revision not in (0,1,2):raise ValueError('explicit RX entry revision required')
+        if type(body_timing_revision) is not int or body_timing_revision not in (1,2) or body_timing_revision==2 and revision!=2:
+            raise ValueError('typed selected BODY timing revision required')
         if not revision:
             if b'] RX_ENTRY_SCOPE ' in data:raise ValueError('unselected RX entry scope present')
             return dict(result,observation_pass=True,selected=False)
-        if revision==2 and (b'BODY_TRANSPORT version=2 ' not in data or b'BODY_PERIODIC_POLICY version=1 ' not in data):
-            raise ValueError('BODY RX entry requires explicit periodic transport records')
+        if revision==2:
+            if body_timing_revision==1:
+                if b'BODY_TRANSPORT version=2 ' not in data or b'BODY_PERIODIC_POLICY version=1 ' not in data:
+                    raise ValueError('BODY RX entry requires explicit periodic transport records')
+            else:
+                # The caller selected/validated manifest policy2; never infer
+                # a new policy from UART, accept any version or waive counters.
+                b=_row(data,'BODY_TRANSPORT','version parent policy irq','CTRL')
+                p=_row(data,'BODY_PERIODIC_POLICY','version parent irq','PCM')
+                if (not b or not p or (b['version'],b['parent'],b['policy'],b['irq'])!=(2,parent,2,0) or
+                        (p['version'],p['parent'],p['irq'])!=(2,parent,0)):
+                    raise ValueError('owned exact policy2 BODY transport records required')
         h=_row(data,'RX_ENTRY_SCOPE','version parent checks runs gated errors saturated max_records stage irq','PCM')
         if (h is None or h['version']!=1 or h['parent']!=parent or not 0<h['runs']<=h['checks']<2**32 or
                 h['gated']<0 or h['checks']!=h['runs']+h['gated'] or h['errors'] or h['saturated'] or

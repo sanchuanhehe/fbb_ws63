@@ -747,3 +747,26 @@ node2 67dcc65171db57ece5c0d3644cc2a00c58f42a8bad4df04cd27f889462d7d73b。
 真实退休恢复P₀；不混入F=B对照。F=B此前已8轮验证可运行但未改善迟到，保持
 默认OFF。标准周期BODY已有软件/两板正式链，链接态身份/类型索引唯一空口责任层
 仍缺音频板RF；E310接309不变，无第三方互通结论。
+
+### 715ce7a2 四轮结束后的观察器版本接续纠正
+
+预定四轮在同一715ce7a2观察器/固件冻结下全部结束后，才修改工具；不打断或
+中途改变采集。发现`parameter_evidence.rx_entry_observation(revision=2)`仍检查
+字面`BODY_PERIODIC_POLICY version=1`，因此显式预算policy2的四个板端均出现
+“BODY RX entry requires explicit periodic transport records”。这不是RX计数失败
+或固件没有执行entry的证据，但原control-result.json和全部总FAIL完整保留。
+
+现由已验证manifest的timing_budget传入独立typed body_timing_revision，缺省1
+完全保持旧解释；显式2必须匹配唯一的parent/policy2/transport2记录及原entry
+owner、stage5、counter、IRQ、overflow检查。不能从UART猜新版本、接受任意版本
+或把计数检查去掉。新增直接负测及实际public observer传播测试，全部1415项工具
+通过；没有生产C/构建配置变更，不重建固件或重复硬件。
+
+原RED、35项entry/15项BODY专项、全工具、8板端离线重放见body-host-budget-
+hardware-20261119-r1/observer-entry-red.json、entry-tests.log、observer-tests.log、
+tool-tests-entry-final.log、observer-replay-r2.json及replay-entry-r2.py。
+独立重放只改变四个policy2板端的bounded_RX_entry_policy这一位，全部原结果SHA
+保持。G的首次4个native target与首次4个有效dispatch组不全覆盖，r1_matches_rx_target
+继续失败/缺证，不按相邻记录配对；第3轮T的首4 dispatch中有迟派发LOST，
+owned_r1_dispatch及callback对应检查也保留失败。未放宽准入/2ms/质量或补写缺失证据，
+修正观察器不将原PCM失败变成验收成功。
