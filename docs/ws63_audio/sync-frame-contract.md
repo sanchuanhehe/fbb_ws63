@@ -3240,3 +3240,31 @@ delivery-source.json（完整前缀artifacts/ws63-audio/）。不访问USB/UART�
 多PDU准入限制。E310 RX2仍23121309，无新增音频RF证据；唯一空口头责任、真正多PDU/
 真实MIC/校准时延、旧UNKNOWN/UNCONFIRMED/迟到/补零、既定高格式低时延/AUTO、恢复/
 普通SLE/第三方/长测及M0～M5保持未完成，goal ACTIVE。
+
+### 2026-11-18 接续3a656224：BN1/BN2 producer单位边界与恢复硬件
+
+原有双PDU准备/原子复制/收集窗口模型已经存在，不能重建另一套sender。实际timing
+join仍只接BN1；当前缺少的是可用于BN2的原生producer快照。新增private
+ws63_native_tx_producer，显式返回first_wire_pdu、new_pdus、group_ticks、producer_us/
+observed_us和owner身份。first_wire_pdu是SED39bit PDU base，不是逻辑group/SDU或
+post-increment descriptor base。后续必须与accepted group/PDU origins结合，禁止
+直接除2当全局组号。该查询不分配、提交、推进计数、授予credit或修改wire。
+
+复用现有producer读检查；旧current_group依旧BN1-only，输出语义不变。新查询仅
+支持现有private BN1/BN2，复核env346/NSE==BN、env49/351、实际period、owner/父身份
+和1.5组本地年龄；BN2要求偶数base和39bit范围。所有错误保持输出不变，禁止输出
+别名native节点/状态/EM；最终submit仍重新做安全、资源、时间和目标核查。producer
+旧成员名producer_events实际从env346读NSE，不是“组内事件数”。初始新增测试把
+BN2也要求其为1导致FAIL，已按真实写入处纠正新helper的比较，旧BN1保持原值1。
+
+复用test_native_tx_pair入口20，plain/secure/checked三例覆盖两stride、无producer、
+旧BN1拒绝BN2、owner/context、陈旧period/NSE/FT/step、年龄/时钟倒退、39bit尾端/
+odd base、暂停/父失效/关闭及无资源副作用。全量1260/1261 ASan/UBSan与两node的
+BODY320安全SDK构建通过，静态栈审计保留；不是新硬件结果或已接通timed双片。
+SDK尚不调用新BN2查询；当前body_extent和所有多片/重启/恢复guard保留。生产变更
+只有native_tx.c/.h；源/命令/失败/SDK/hash和审查在native-producer-reference-software-
+20261118-r1（artifacts/ws63-audio/）。原1376工具结果复用，未新执行Python全量。
+
+根据用户最新要求，本小节点后停止增加组合模型，转入已冻结两板周期BODY320
+硬件矩阵；新F=B布局与RF责任研究单独进行。执行条件、顺序/源时长/失败处理见
+本轮readiness目录的matrix-plan.json，结果另记，不提前计为通过。

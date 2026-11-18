@@ -77,7 +77,7 @@ static struct {
     uint8_t drain_held,drain_kind,drain_stop;
     uint64_t order,not_before,producer_us;
     uint32_t producer_group_ticks;
-    uint16_t producer_events;
+    uint16_t producer_events; /* env346/NSE: not an event-group count */
     uint8_t have_producer;
     uint64_t descriptor_base,wire_base;
     uint8_t have_counter,counter_used,new_packets;
@@ -898,23 +898,44 @@ audio_result ws63_native_tx_submit_input_window(uint16_t h,uint32_t gen,const ws
 audio_result ws63_native_tx_submit_input_origin(uint16_t h,uint32_t gen,const ws63_native_tx_input *input,
     uint32_t source,uint64_t generated,uint64_t deadline)
 { return submit_input(h,gen,input,source,generated,deadline,NULL); }
-audio_result ws63_native_tx_current_group(uint16_t h,uint32_t gen,ws63_native_tx_group_reference *out)
+/* The legacy caller admits only BN1; the explicit producer view admits BN2
+ * without silently relabelling its WIRE PDU base as a GROUP ordinal. */
+static audio_result producer_read(uint16_t h,uint32_t gen,unsigned maximum,
+    ws63_native_tx_producer_reference *out)
 {
-    if(!out)return AUDIO_E_ARGUMENT;
-    unsigned k=osal_irq_lock();audio_result r=access(h,gen);
+    audio_result r=access(h,gen);
     if(r==AUDIO_OK && (!live() || path.paused))r=AUDIO_E_STATE;
-    if(r==AUDIO_OK && (!path.have_producer || path.producer_events!=1 || path.new_packets!=1))r=AUDIO_E_BUSY;
+    if(r==AUDIO_OK && (!path.have_producer || path.producer_events!=path.new_packets ||
+       !path.new_packets || path.new_packets>maximum))r=AUDIO_E_BUSY;
     if(r==AUDIO_OK && (!path.producer_group_ticks || path.producer_group_ticks>65535u))r=AUDIO_E_DATA;
     uint64_t now=uapi_tcxo_get_us();
     if(r==AUDIO_OK && (!now || now<path.producer_us ||
        now-path.producer_us>(uint64_t)path.producer_group_ticks*125u*3u/2u))r=AUDIO_E_STALE;
-    if(r==AUDIO_OK && (u32(path.env+100)!=path.producer_group_ticks || path.env[353]!=1 ||
-       u16(path.env+346)!=1 || path.env[351]!=1 || path.env[49]!=1))r=AUDIO_E_STALE;
+    if(r==AUDIO_OK && (u32(path.env+100)!=path.producer_group_ticks || path.env[353]!=path.new_packets ||
+       u16(path.env+346)!=path.new_packets || path.env[351]!=1 || path.env[49]!=1))r=AUDIO_E_STALE;
     if(r==AUDIO_OK) {
         uint64_t counter=evt_task_gle_iob_get_base(h,0);
-        if(counter>=(UINT64_C(1)<<39)-1u)r=AUDIO_E_DATA;
-        else *out=(ws63_native_tx_group_reference){counter,path.producer_us,path.producer_group_ticks};
+        if(counter>=(UINT64_C(1)<<39)-1u || (path.new_packets==2 && (counter&1u)))r=AUDIO_E_DATA;
+        else *out=(ws63_native_tx_producer_reference){.first_wire_pdu=counter,.producer_us=path.producer_us,
+            .observed_us=now,.generation=gen,.group_ticks=path.producer_group_ticks,.handle=h,.new_pdus=path.new_packets};
     }
+    return r;
+}
+audio_result ws63_native_tx_current_group(uint16_t h,uint32_t gen,ws63_native_tx_group_reference *out)
+{
+    if(!out)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();ws63_native_tx_producer_reference value;
+    audio_result r=producer_read(h,gen,1,&value);
+    if(r==AUDIO_OK)*out=(ws63_native_tx_group_reference){value.first_wire_pdu,value.producer_us,value.group_ticks};
+    osal_irq_restore(k);return r;
+}
+audio_result ws63_native_tx_producer(uint16_t h,uint32_t gen,ws63_native_tx_producer_reference *out)
+{
+    if(!out || sizeof(*out)>UINTPTR_MAX-(uintptr_t)out)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();audio_result r=access(h,gen);
+    if(r==AUDIO_OK && (!drain_output(out,sizeof(*out)) ||
+       overlaps(out,sizeof(*out),(const void *)EM_BASE,g_em_size)))r=AUDIO_E_ARGUMENT;
+    if(r==AUDIO_OK)r=producer_read(h,gen,WS63_TX_CREDITS,out);
     osal_irq_restore(k);return r;
 }
 #if defined(WS63_AUDIO_IOB_MEDIA_UPDATE) || (defined(WS63_AUDIO_NATIVE_TEST) && !defined(WS63_TX_PREFIX_STUB_TEST))

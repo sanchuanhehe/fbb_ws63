@@ -318,6 +318,26 @@ typedef struct { uint64_t counter,producer_us;uint32_t group_ticks; } ws63_nativ
 /* Task-owned read-only actual native group, never an incrementing allocator.
  * It may advance before submission; target enforcement handles that race. */
 audio_result ws63_native_tx_current_group(uint16_t,uint32_t,ws63_native_tx_group_reference *);
+/* Explicit BN1/BN2 producer snapshot. first_wire_pdu is the installed SED
+ * base in39-bit WIRE PDU units; it is NOT the logical group ordinal, the
+ * post-increment descriptor base, nonce or SDU sequence. new_pdus is the
+ * admitted native stride. An accepted group/PDU origin mapping must be joined
+ * by the owner; never blindly divide this value by new_pdus.
+ * Task-owned, IRQ-serialized, bounded and read-only. Requires a live unpaused
+ * producer, single native event, exact FT1/NSE/BN readback and a fresh local
+ * producer timestamp. BN2 requires even base and room for the entire pair.
+ * No counter advance, target assignment, clock calibration, resource lease,
+ * security admission or completion/air-success guarantee. Submission still
+ * rechecks live security, resources, time and the exact target. Legacy query
+ * above remains BN1-only. Errors leave out unchanged; no alias with native
+ * state, node/buffer metadata or EM is allowed. */
+typedef struct {
+    uint64_t first_wire_pdu,producer_us,observed_us;
+    uint32_t generation,group_ticks;
+    uint16_t handle;
+    uint8_t new_pdus;
+} ws63_native_tx_producer_reference;
+audio_result ws63_native_tx_producer(uint16_t,uint32_t,ws63_native_tx_producer_reference *);
 /* PRIVATE WS63_AUDIO_IOB_MEDIA_UPDATE backend; default builds return
  * UNSUPPORTED without output. No production caller/streaming update capability
  * is registered until the RX timeline and final installation owner are ready.

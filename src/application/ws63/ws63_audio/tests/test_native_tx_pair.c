@@ -79,6 +79,56 @@ static void no_debt(void)
     assert(!s.submitted && !s.programmed && !s.returned && !s.collected && s.free==2 &&
         !s.queued && !s.inflight && !s.completed && !s.program_groups);
 }
+static void producer_rejected(audio_result expected)
+{
+    ws63_native_tx_producer_reference out,before;memset(&out,0xa5,sizeof(out));before=out;
+    ws63_native_tx_stats was=stats();memcpy(em_before,ws63_test_em,sizeof(em_before));
+    uint8_t prior_env[sizeof(env)];memcpy(prior_env,env,sizeof(env));
+    assert(ws63_native_tx_producer(1,11,&out)==expected && !memcmp(&out,&before,sizeof(out)));
+    ws63_native_tx_stats after=stats();
+    assert(!memcmp(&was,&after,sizeof(was)) && !memcmp(em_before,ws63_test_em,sizeof(em_before)) &&
+        !memcmp(prior_env,env,sizeof(env)) && !depth);
+}
+static void producer_reference(void)
+{
+    for(unsigned count=1;count<=2;count++) {
+        setup();if(count==1){retired_close();live=present=1;native_profile(1);assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);}
+        p16(env+100,80);p16(env+102,0);producer_rejected(AUDIO_E_BUSY);
+        produce_current_group();no_debt();
+        ws63_native_tx_producer_reference out;assert(ws63_native_tx_producer(1,11,&out)==AUDIO_OK &&
+            out.first_wire_pdu==100u-count && out.new_pdus==count && out.producer_us==1000 &&
+            out.observed_us==1000 && out.group_ticks==80 && out.generation==11 && out.handle==1);
+        ws63_native_tx_group_reference legacy={0};
+        assert(ws63_native_tx_current_group(1,11,&legacy)==(count==1?AUDIO_OK:AUDIO_E_BUSY));
+        if(count==1)assert(legacy.counter==out.first_wire_pdu && legacy.producer_us==out.producer_us && legacy.group_ticks==out.group_ticks);
+        assert(ws63_native_tx_producer(1,11,NULL)==AUDIO_E_ARGUMENT);
+        assert(ws63_native_tx_producer(1,11,(void *)(UINTPTR_MAX-1u))==AUDIO_E_ARGUMENT);
+        memcpy(em_before,ws63_test_em,sizeof(em_before));
+        assert(ws63_native_tx_producer(1,11,(void *)env)==AUDIO_E_ARGUMENT &&
+            ws63_native_tx_producer(1,11,(void *)nodes[0])==AUDIO_E_ARGUMENT &&
+            ws63_native_tx_producer(1,11,(void *)ws63_test_em)==AUDIO_E_ARGUMENT &&
+            !memcmp(em_before,ws63_test_em,sizeof(em_before)));
+        tid=99;producer_rejected(AUDIO_E_CONTEXT);tid=15;irq=1;producer_rejected(AUDIO_E_CONTEXT);irq=0;
+        ws63_native_tx_producer_reference saved=out;
+        assert(ws63_native_tx_producer(1,12,&out)==AUDIO_E_STALE && !memcmp(&out,&saved,sizeof(out)));
+        p16(env+346,(uint16_t)(count+1u));producer_rejected(AUDIO_E_STALE);p16(env+346,(uint16_t)count);
+        env[351]=2;producer_rejected(AUDIO_E_STALE);env[351]=1;
+        env[49]=2;producer_rejected(AUDIO_E_STALE);env[49]=1;
+        env[353]=(uint8_t)(count==1?2:1);producer_rejected(AUDIO_E_STALE);env[353]=(uint8_t)count;
+        p16(env+100,81);producer_rejected(AUDIO_E_STALE);p16(env+100,80);
+        clock_us=999;producer_rejected(AUDIO_E_STALE);clock_us=16001;producer_rejected(AUDIO_E_STALE);
+        clock_us=16000;assert(ws63_native_tx_producer(1,11,&out)==AUDIO_OK && out.observed_us==16000);
+        clock_us=1000;
+        if(count==2){counter=101;producer_rejected(AUDIO_E_DATA);counter=100;}
+        counter=(UINT64_C(1)<<39)-2u+count;
+        assert(ws63_native_tx_producer(1,11,&out)==AUDIO_OK && out.first_wire_pdu==(UINT64_C(1)<<39)-2u);
+        counter=(UINT64_C(1)<<39)+count;producer_rejected(AUDIO_E_DATA);counter=100;
+        assert(ws63_native_tx_pause(1,11)==AUDIO_OK);producer_rejected(AUDIO_E_STATE);
+        assert(ws63_native_tx_resume(1,11)==AUDIO_OK);live=0;producer_rejected(AUDIO_E_STATE);live=1;
+        no_debt();retired_close();producer_rejected(AUDIO_E_STATE);
+    }
+    puts("PRODUCER_REFERENCE_MODEL BN1_BN2=1 legacy_BN1_only=1 errors_unchanged=1 resources_unchanged=1 clock_counter_security=fixtures no_RF=1");
+}
 static void finish(unsigned n)
 { last_node=nodes[n];returned(0,0); }
 static ws63_native_tx_result take(unsigned ticket,audio_result result)
@@ -180,7 +230,8 @@ static void existing_fifo_is_not_reinterpreted_as_a_pair(void)
 int WS63_PAIR_TEST_MAIN(int argc,char **argv)
 {
     assert(argc==2);unsigned mode=(unsigned)strtoul(argv[1],NULL,10);
-    if(!mode)normal();else if(mode<12)rejection(mode);else if(mode<17)copy_clock_failure(mode-12);
+    if(mode==20)producer_reference();
+    else if(!mode)normal();else if(mode<12)rejection(mode);else if(mode<17)copy_clock_failure(mode-12);
     else if(mode==17)stop_after_partial_program();
     else if(mode==19)existing_fifo_is_not_reinterpreted_as_a_pair();
 #ifdef WS63_AUDIO_PCM_TX_CHECKED_COPY

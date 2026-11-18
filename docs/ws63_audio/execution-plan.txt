@@ -5578,3 +5578,14 @@ CRC独立核查；生产225不变，1376工具/两SDK复用上一节，未新执
 源码提交见delivery-source.json。下一继续真实平台时序/封装边界，未开放多片/高格式/
 周期restart guard；原始prehost FAIL、不改接RF、M0～M5及既定高目标/AUTO/安全恢复/
 SLE/长测均保留，不把软件同进程组合当两板实际协议验收。
+
+2026-11-18 3a656224接续：收束producer快照小节点，恢复两板硬件
+actual native BN1-only query无法供BN2 timing使用；新增明确WIRE PDU单位的只读
+producer快照，不自动除2/重标组号、不放开SDK双片。复用pair测试入口20，三例及
+1260/1261 ASan/UBSan、两BODY320安全SDK/静态栈审查通过；原FAIL与NSE语义纠正保留。
+下一优先按readiness-producer-body-20261118-r1/matrix-plan.json执行两映射各两轮，
+既有F=B+4/align4、320B/10ms、1000ms源、30s观察，完整保留失败与退休证据。
+不以观测窗口当源时长，不混入F=B试验/新头/缓存/r1/2ms/credit/无线参数修改；
+SDK未开放restart/recovery仍单独未完成，允许范围内STOP/RELEASE先实测。RF仍309。
+本轮软件节点源码及原始构建见native-producer-reference-software-20261118-r1，
+硬件将单独形成结果/提交；高目标低时延/AUTO及M0～M5保持ACTIVE未完成。

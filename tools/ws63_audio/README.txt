@@ -7430,3 +7430,12 @@ sync-frame-contract.md当日接入节及timed-body-bridge-software-20261118-r1/r
   结果与实际native TX/原厂构造器RV32证据分开，不宣称RF唯一头或SDK多片已支持。
   独立复核复用control_journal_evidence/source_alignment/cycle_time/stop_tail及CRC，
   见native-service-rx-software-20261118-r1/review.json、review.py和sync-frame-contract.md。
+
+BN1/BN2 producer快照边界（2026-11-18）：
+  沿用test_host NEW --sanitize [--pool-1440]。原test_native_tx_pair_{plain,secure,
+  secure_checked}入口20，CTest名native_tx_producer_BN1_BN2_*，无设备操作。新private
+  query返回WIRE PDU base/stride，不创建或发送数据，老current_group仍仅BN1；
+  同时验证错误输出不变、EM/资源不变、NSE/FT/period、年龄及39bit边界。
+  当前SDK没有消费BN2 query，不能将其与已有pair窗口模型写成timed多片已完成。
+  新SDK构建不操作设备；本轮硬件随后使用原serial_flash.py/control_campaign.py，
+  具体计划/角色/次数见readiness-producer-body-20261118-r1/matrix-plan.json。
