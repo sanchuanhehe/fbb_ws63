@@ -1266,3 +1266,71 @@ recipe SHA、A7d/B新镜像及A301/B301/B305/A305四轮。G本地STOP触发1000m
 两板296字段不变/资源静止/CPU恢复。软件提交后立即实板，不继续模型替代。
 当前未声明本候选硬件改善；所有原FAIL、高目标/AUTO、SDK再次START/安全恢复、
 RF唯一封装/第三方、SLE/安全/长测/M0～M5继续未完成，goal ACTIVE。
+
+## fffe72df 到期源优先调度：四轮角色交换实板
+
+冻结顺序A301/B301/B305/A305全部执行且无重试。A为7d19d116，B为fffe72df；
+两臂均原pre-TX ingress/native-frontier/BODY路径，仅B优先执行已到期源。同一
+320B/10ms/60ms/2ms、正常OPEN A8125/R6500、credit2、PHY、F=B+4、BODY3/MIC
+及验收器，未追加前置区新布局、RF或其他板操作。两轮B的正式路径仍为真实
+native FIFO→标准BODY解析/SDU身份/完整重组→周期交付→任务应用回调→数字sink。
+
+|轮/臂/G板|G正式=消费|T正式=消费|G/T补零|G/T准入晚|G/T迟派发|G/T本地TX过期|
+|---|---:|---:|---|---|---|---|
+|1/A/301|80|65|16/31|17/0|3/0|35/0|
+|2/B/301|81|100|17/0|11/0|8/0|0/0|
+|3/B/305|93|99|7/1|2/0|6/1|0/0|
+|4/A/305|87|68|11/32|10/0|2/0|32/0|
+
+A合计300正式=消费/96000业务字节、90补零，B373/119360字节、25补零。endpoint
+内容错误/重复/ISR回调计数0，32份有界正式callback CRC独立重算一致；有界样本
+不等于导出了全部PCM。四轮原总FAIL及旧owned_acceptance/absolute_source等
+失败均保留，不据B的单向100/100宣布持续99.9%或端到端时延通过。A1第一实际
+native包对应后续源frame而非frame0，原首包模式检查false仍保留；8方向同一
+首包BODY323的TX/RX SHA关联一致，不选更好包替换。BODY头仍000a00，组内SDU
+ordinal0不等于全局源序号；旁路关联不参与运行期接收或业务判断。
+
+408次A公开提交=341安全退休UNCONFIRMED+67本地TX TIMEOUT；409次B全部进入
+原生路径并安全退休UNCONFIRMED、本地TX过期0。此处改善是有限样本collection
+准入结果，不改成空口OK，也不证明以后不会过期。native submitted/programmed/
+returned/collected逐端闭合；最终FREE2/queued/inflight/DONE/cancel/security0。
+A有8条bounded frontier拒绝样本、omitted59，B没有拒绝样本；不能把没有拒绝
+解释成新硬件状态语义。原生RX error A1/B0，原始位语义及UNKNOWN不改。
+
+B的四端SOURCE_PRIORITY调用账分别checks/runs/gated=278/100/178、365/8/357、
+280/100/180、356/1/355，query/poll/error/saturation0。209次early endpoint调用
+不是409个SDU；T大部分帧仍由原正常tail产生。817 source jobs全部profiled，
+partial/invalid0。B G的生成最大包围75/76us，但整个源标记Host callback仍可
+超过3ms，源job有限最大7127us；18个有界生成→底层完整接收包围下界已超过
+500us模型，不能用更早的生成位置授予Host2000/source3000/handoff500可靠上界。
+
+B保留13准入晚、15迟派发。前4/端的9条失败现场中，2条在post-TX BODY guard，
+5条flush step3（core fallback或flush返回之后），1条无同源post、1条精确前一
+source post；不是都在bulk控制，也不能继续归因于已经取消的17ms打印。当前
+部分完整帧在早期检查时尚未到交付目标，随后完整core/control遍历越过deadline
+的具体耗时仍需按现有边界辨认，不先改r1、2ms或播放缓存。记录区间含IRQ/
+抢占/探针，不能叫纯CPU。8个bounded同板RX入队/失败join及未知情况原样保存。
+
+34个正常STOP eligible尾帧全部实际消费，取消0。八端最终RELEASE后owned资源/
+public TX/RX池0、credit2、CPU恢复；STOP_TAIL的associated=0不证明中间保留
+通道或再次START成功，restarted_us=0。SDK正式再次START/安全恢复仍未开放，
+不能以这些终态资源或模型结果替代。Host有界检查点峰4180/8192B、overflow0，
+不是完整峰值或所有异常路径上界。实际源首末跨度0.988267..1.039514s，30s仅
+观察，不是持续PCM；未执行1h/24h、1000启停、100故障恢复或校准E2E/第三方。
+
+完整source/固件SHA与参数见pcm-source-priority.json及上一节；实际A source7d、
+B sourcefffe。readiness-source-priority-20261119-r1保存冻结计划、每轮命令及
+安全终态；control/flash/snapshot-source-priority-*保存所有原UART/失败/烧录/
+296字段退休读数。source-priority-hardware-20261119-r1保存冻结观察器、review、
+summary及328个输入SHA。复现只读离线分析：
+
+```sh
+python3 artifacts/ws63-audio/source-priority-hardware-20261119-r1/seal.py
+```
+
+seal检查门控账checks=runs+gated+errors，不把门控误写成每次必须执行；原正式
+观察器及质量判据不变。最终两板为A7d候选G305/T301且已静止，不设为产品默认。
+下一按上述已有失败阶段核查完整RX交付在Host中的服务边界，优先复用现有有界
+入口；不盲增队列/credit或引入新封装。前置区F=B已完成的单变量硬件对照不重跑。
+RF唯一封装责任/第三方兼容未闭合，E310仍309。高格式低时延/AUTO、SDK启停恢复、
+安全/普通SLE/长测及M0～M5仍未完成，goal ACTIVE。

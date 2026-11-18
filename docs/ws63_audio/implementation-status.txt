@@ -1,3 +1,17 @@
+2026-11-19 fffe72df 到期源优先四轮实板完成（goal ACTIVE，原四轮FAIL保留）
+固定A301/B301/B305/A305：G/T正式=消费80/65、81/100、93/99、87/68。
+A300帧/90补零，B373帧/25补零；内容/重复0，32份有界callback CRC一致。
+A408公开提交=341安全退休UNCONFIRMED+67本地TIMEOUT，B409全部安全退休
+UNCONFIRMED/本地TX过期0；仍B准入晚13/迟派发15，不能称PCM目标通过。
+209次priority调用owner账完整/无错误，不等于409个SDU；817源job全部profiled。
+八终态资源0/credit2/CPU恢复，34个正常STOP尾帧全消费/取消0；associated=0/
+restarted_us=0不证明STOP通道保留或SDK再次START。Host检查点峰4180/8192非全
+上界，源实际0.988267..1.039514s非30s持续。详post-phase-budget.md及source-
+priority-hardware-20261119-r1/seal.py（328输入SHA）。最终A7d G305/T301已退休。
+下一定位仍有的BODY guard/core fallback/后续Host交付等待，不把全部迟到归bulk
+或旧打印，不改r1/2ms/cache/credit/PHY，不重跑已完成前置区对照。SDK启停恢复/
+正常更新AUTO/高目标/安全/SLE/长测/RF唯一封装与第三方/M0～M5继续未完成。
+
 2026-11-19 到期源优先调度软件冻结（goal ACTIVE）
 默认OFF --pcm-source-priority，仅secure pre-TX BODY/native-frontier组合。原BODY
 入口服务后、bulk SSAP/LLCP前，仅已建立且绝对source due已到才执行同一endpoint
