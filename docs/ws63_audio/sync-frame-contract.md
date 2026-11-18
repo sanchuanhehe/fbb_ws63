@@ -3741,3 +3741,77 @@ ASAN_OPTIONS=detect_leaks=0，5个LSan/ptrace环境失败保留；按test_host�
 GDB布局与初次环境失败另留。下一冻结4轮G301/G305/G305/G301，源1000ms/观察30s，
 cache0/entry0/publication1/child failure1不变，仅增加此观测。安全退休/已知父失效
 围栏沿用，观测缺失也不能计通过；所有原PCM/时延/安全/恢复/长测门槛不放宽。
+
+## 2026-11-18 990b4957四轮BODY实板：分离准入与迟派发，末轮闭合现有时间记录
+
+固定G301/G305/G305/G301四轮全部执行，仍为320B/10ms/60ms、原r1/2ms/credit/
+PHY/F=B+4，cache0/entry0。新增只有原POST_PHASES/R1元数据，所有223生产C/H不改。
+8次应用烧录/复位、8份250字段原快照保留；四轮original pass/periodic_chain均
+FAIL/false，configured_channel_pair_matches均true。16份有界正式callback CRC重算
+一致、8方向首BODY及TXPD几何一致，不能以G的native快照代替其正式交付0。
+
+| 轮 | G/T | G正式=消费 | T正式=消费 | G push late | T dispatch late | G max flush us | T max flush us |
+|---|---|---:|---:|---:|---:|---:|---:|
+|1|301/305|0|88|100|12|2747|1924|
+|2|305/301|0|66|99|34|2603|2308|
+|3|305/301|0|64|100|36|2619|1918|
+|4|301/305|0|86|99|13|2605|1876|
+
+合计304正式=304有效数字消费，bad/duplicate0，补零34/57/57/35独立保留；末轮
+T另1次push late，不和dispatch late混为一个包数。8个source phase observation
+均完整：4个first post有序、同owner、phase_mask7、计数分区/时钟无错。正常每帧
+4次额外时钟和首4失败快照可能影响墙钟，不能用这4轮较旧计数变化声称质量改善。
+
+源first→last实际G989650/989721/989823/989610us，T1289842/1289971/1289424/
+1280554us；1000ms是本地触发，30s仅观察，不是持续源时长。观察到generation最大
+G79/453/81/444us、T73/73/75/76us，submit最大98/457/102/96及108/107/905/103us。
+这些含IRQ/抢占，不能当CPU；各项最大来自不同帧，不相加。Host作业最大4082..
+4922us，旧source_work3000声明仍未获可靠上界支持，不把有限最大值喂planner当WCET。
+
+矩阵全终止且两板park后，工具e6f8e1da仅追加同末轮264字段只读捕获，无烧录/复位，
+与原250共同标量完全一致。它核对两份RX记录的counter/generation/epoch/handle/
+event/length/index及原始status稳定，未把RX epoch拿去与native ISO epoch比较。
+另一次固定57标量只读命令读取channel既有tx_startup[0..3]，按本地parent/stream/
+ticket与四个source post逐个唯一关联；命令/ELF地址/TCL/原日志均保留，不新增通用
+读取或监督框架，不跟指针/读密钥/调用固件。
+
+末轮G301可核查同板样本（固定BN1/NSE1，RX counter/group11；反向本机TX另为ticket2、
+下一target12，不能说它们是同一音频帧）：
+- Host post191进入3329352，生成3330519..3330592，公开submit3330596..3330689us。
+- flush3330785..3332966us；原生TX copy_begin3331469、QUEUED接受上界3331605us。
+  flush前段684、native接受包围136、接受后至flush返回1361us，总和严格2181us。
+- RX复制观察3332008..3332088us，位于同post的flush；它先于本地投影目标3332870
+  结束782us。该post返回3332984us，已超过目标114us；准入决定3335358us，晚2488us。
+- 复制观察结束→决定3270us仍含ISR尾部/入队/桥接/Host处理，并非已证完整FIFO驻留
+  或某个函数纯CPU。数据确已复制，不能把本例准入丢弃称空口未收到。准入还晚于
+  目标+2ms达488us，简单把push门改到+2ms也救不回这个样本。
+
+同末轮T305首RX counter/group11复制6591366..6591447us，嵌入post498的control
+prefix（Host6590204..6593182us），本地目标6595455；复制结束早于目标4008us，
+该source post也在目标前2273us返回。该帧已准入而周期派发于6598211us输出LOST，
+晚目标2756us（超本地2ms756us），与G的准入拒绝分开。原始目标为条件投影latest，
+非物理精确r1/零漂移误差界，以上不作跨板减法或E2E/30ms/100ms证明。前三轮
+没有额外first RX时间，不倒填此末轮数据为其逐帧原因。
+
+全部8个endpoint走故障路径，G-8、T-10/-3/-3/-3；首次child crypto拒绝均留同版
+边界记录。每轮实际退休后owned字段0/CPU运行，REARM_POOLS各public/native/
+TXPD/buffer/queued/inflight/done0、credit2，初始故障占用另留。本轮没有正常
+STOP/再次START/自动安全恢复通过，TX UNCONFIRMED与资源退休分层保持。
+当前R G301=node1/T305=node2，末次只读后均恢复running、endpoint parked。
+
+固件源码990b4957：signed node1 7f166a433c686bd0713f1ffdfe5dafdd6680054ce97bc75ad7728ad3e5ca05ab，
+node2 a67f38ae5484f25a8f640d26cd8a9a6d1420d32f1feb54a57c4c47b31ee0f4a4。取证工具
+revision2为e6f8e1da；软件1399后增为1400工具/13快照单测，两SDK复用未重构。
+全部原记录在readiness-body-post-phase-20261118-r1及control/flash/snapshot同名目录。
+独立复现python3 artifacts/ws63-audio/body-post-phase-hardware-20261118-r1/review.py；
+91输入SHA、same-board-stage-budget.json、57字段一次性GDB/TCL/命令都在同目录。
+末轮重复读取不产生新的源帧/验收轮数，两个结构化时间输出不是伪造UART。
+
+下一实现优先级已由样本区分：让既有FIFO准入和已缓存周期帧的到期派发进入明确
+有界Host任务服务点；处理source post在native已接受之后仍占有pending callback的
+阶段顺序。保留同一所有者、STOP/父map/安全/资源与生效前复核，不能提前清pending
+引入重入、在ISR跑应用或机械移动r1。旧RX-entry只提前native取出、不解决held派发；
+旧TX-only在1440B+late模式有对照且T迟派发增加，不能盲重复当通用修复。后续采用
+当前标准BODY数据/期限验证必要的调度组合及正常更新，避免再添加泛化观测或将旧
+微优化无收益试验重新算进展。高格式低时延/AUTO/实际0x25/26、RF唯一封装/F=B/
+第三方、UNKNOWN/补零逐帧归因、恢复/SLE/长测/M0～M5仍未完成，goal ACTIVE。

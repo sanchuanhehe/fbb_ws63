@@ -5687,3 +5687,16 @@ POST_PHASES核查，不变r1/2ms/缓存/credit。RF/F=B/完整互通/SDK重启�
 保留，1265/1266为此前结果未重复跑。SRAM输入125957(+2584)、OPEN选定2896，非
 全RAM/峰值。接续固定4轮两角色真实取证，其他参数/池不变；详post-phase-budget及
 body-post-phase-software-20261118-r1。goal/M0～M5 ACTIVE，当前G正式0尚未修复。
+
+2026-11-18 990b4957 BODY分项计时4轮两角色实板完成，G/T正式=消费0/88、0/66、
+0/64、0/86，304总、bad/duplicate0、全部原FAIL。八份250字段分项完整；仅末轮
+追加264字段原RX时间及既有4条TXstartup时间只读，固件不重烧、共同标量一致。
+G301 RX复制结束早于条件target782us，但source post flush跨target、准入晚2488us；
+同向本地TX已native接受后到flush返回还有1361us，不能全当复制/CPU。T305另是
+held帧周期派发晚2756us，必须分开。source实际G约0.989s、T1.280..1.290s，30s
+只观察；所有末态池0/credit2/CPU运行，故障初始占用保留，未测正常重启/安全恢复。
+详post-phase-budget及body-post-phase-hardware-20261118-r1（91输入SHA、16有界
+CRC、8方向首BODY/实际TXPD、同板分段预算）。下一把FIFO准入与held到期派发纳入
+明确有界同所有者Host服务点并调整source pending阶段顺序，保留全部安全/STOP
+围栏；不盲重启旧TX-only或改r1/2ms/缓存/credit。当前R G301/T305 parked。
+RF/F=B/唯一封装/SLE/恢复/高目标/AUTO/长测/M0～M5继续未完成。
