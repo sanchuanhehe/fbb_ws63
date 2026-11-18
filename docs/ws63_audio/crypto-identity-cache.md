@@ -286,3 +286,14 @@ crypto边界验证首次不覆盖、成功无新时钟、task/ISR、先ready失�
 且完成安全退休时可记录为该本地边界，其他原因停止；不修改原ACCA停止及后三轮未执行。
 仍缺独立RF唯一封装、标准第三方、SDK周期restart/恢复、持续PCM/校准时延、安全负面/
 SLE/高格式低时延/AUTO/长测，M0～M5 ACTIVE。
+
+2026-11-18 514b627d真实四轮两角色复验完成，G/T正式=消费0/68、0/95、0/97、0/96，
+356总、bad/duplicate0；全部原FAIL。16有界CRC/8方向首BODY及TXPD几何独立匹配，
+仍不替代G正式交付0。四T first=-10/reason20/origin10，具体来自父身份存活复合谓词
+false，未证明物理断链/MIC或倒填旧ACCA第5轮原因。所有8末态池0/credit2/CPU运行，
+故障初始占用另留；本轮未测正常STOP/START/自动恢复。源实际G约0.989..0.990s、
+T1.259..1.299s，与30s观察/迟到1.425s的关闭标记分开。当前Q G301/T305 parked。
+证据crypto-first-failure-hardware-20261118-r1/review.json(76输入SHA/原始FAIL全保留)，
+详sync-frame-contract。下一回到Host source/flush/排队的已测窗口，用既有有界
+POST_PHASES核查，不变r1/2ms/缓存/credit。RF/F=B/完整互通/SDK重启安全恢复/SLE/
+高格式低时延/AUTO/长测/M0～M5仍未完成。

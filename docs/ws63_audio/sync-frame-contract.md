@@ -3653,3 +3653,59 @@ crypto边界验证首次不覆盖、成功无新时钟、task/ISR、先ready失�
 且完成安全退休时可记录为该本地边界，其他原因停止；不修改原ACCA停止及后三轮未执行。
 仍缺独立RF唯一封装、标准第三方、SDK周期restart/恢复、持续PCM/校准时延、安全负面/
 SLE/高格式低时延/AUTO/长测，M0～M5 ACTIVE。
+
+### 2026-11-18 514b627d 后四轮首次拒绝实板复验完成
+
+预声明G301/G305/G305/G301，均BODY320/10ms、secure/fresh-pair、cache0/entry0、
+publication1，F=B+4及原60ms/r1/2ms/credit2/PHY保持；8次授权应用烧录/nRESET通过。
+本轮不是修改缓存/门槛后跑模型，实际四轮全窗口30s采集、完整真实native媒体及
+故障退休，所有原control-result=FAIL/periodic_chain_observed=false保留。
+
+| 轮 | G/T | G正式=消费 | T正式=消费 | G准入迟拒 | T迟派发 |
+|---|---|---:|---:|---:|---:|
+|1|301/305|0|68|101|32|
+|2|305/301|0|95|98|5|
+|3|305/301|0|97|97|3|
+|4|301/305|0|96|98|4|
+
+合计356正式=356实际有效消费，内容bad/duplicate0；16个有界正式回调CRC独立重算
+一致。8方向首TX/RX BODY按真实wire counter/OPEN身份/载荷hash一致、安装TXPD及
+B/P0/F/容量几何正确；G仍正式0，明确说明native快照不等于上层成功。没有把这些
+计数当稳态交付率、空口成功或完整标准互通。
+
+四轮T首次child live均ISR、first=-10/reason20/origin10：直接拒绝来自
+ws63_native_llcp_parent_alive()==false；不是本函数读取MIC状态得出的错误。该函数
+还包含binding代次、dead/closing/fault、原生env/LM/type/role一致性，是本机父身份
+存活的复合谓词；当前记录未拆出其内部哪一项，不能把origin10说成独立证明物理断链、
+无线干扰或G watchdog跨端因果。先前无记录的ACCA第5轮仍保留未确定，不倒填解释。
+四轮G first=-9/reason20/origin1，与本地取消入口一致；OTHER origin不细分所有调用者。
+安全返回值/擦除/代次围栏未改，未将-10统一改成取消或放过。
+
+同板时刻独立核查：T最后实际生成分别早于首次拒绝4716/4661/4919/4869us；
+source_closed标记晚于首次拒绝约1.424..1.425s，是迟到的关闭观察，不能推断这段
+期间仍在持续产帧。源first→last实际跨度G989837/989442/989090/990080us，
+T1299078/1269078/1258896/1268648us；30s仅观察，1000ms仍为node1本地触发。
+不跨板直接相减，不声明E2E/物理r1/30ms或100ms通过。
+
+所有8个endpoint均故障路径：G-8无正式RX watchdog，T-3上层状态退出；新记录中的
+T-10为底层一次live拒绝，二者不是同一层结果。所有REPORT/park完成后才调试快照，
+8份最终owned字段0、CPU恢复运行，REARM_POOLS public/native/queued/inflight/done/
+TXPD/buffer0、credit2。初始FAULT_POOLS在途占用另留；不强清、不强制free，不将
+最终池0等同于首次故障即无资源或完整Controller/future-reference证明。
+本轮没有正常STOP/再次START/安全恢复通过；前两ON轮9个正常DRAIN尾帧另账不混入。
+
+当前安装514b627d Q：G301=node1/T305=node2，两端park，最后快照后未继续复位。
+签名SHA256 node1 f4112113db9de37fb3101443848e7ddc581cf22de84522c8751be4edd2854ec9；
+node2 4e2897fb9bb6f32478c2a33848bdd8eecb13d0aff13378517b4af26c1c634889。
+命令/固件/哈希readiness-crypto-first-failure-20261118-r1/matrix-plan.json及逐轮JSON；
+原UART/control-result、flash-crypto-first-failure-*、snapshot-crypto-first-failure-*保留。
+独立复现python3 artifacts/ws63-audio/crypto-first-failure-hardware-20261118-r1/review.py，
+76输入SHA在input-sha256.json；first-boundary-time-review.json保留上述同板原时刻。
+
+本里程碑的具体缺口已有有界硬件记录，不以新安全未知无限停止后续协议工作。
+下一仍优先处理真实Host等待：复用既有SOURCE_JOB/POST_PHASES边界，在BODY路径定位
+source-marked整个Host post中的prefix/生成/提交/同步flush/后续排队；先测实路径，
+不能把旧3ms声明或有限最大值当WCET，更不移动r1/2ms/扩大缓存/credit取得通过。
+F=B单变量布局仍未做，align4/EM源重叠/原地址恢复保护保持。RF仍309，唯一线上
+封装/第三方、SDK周期restart/安全恢复、UNCONFIRMED/UNKNOWN/补零归因、SLE、
+校准时延、高格式低时延/AUTO及长测/M0～M5继续未完成，goal ACTIVE。
