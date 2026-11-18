@@ -1,3 +1,19 @@
+2026-11-19 7d19d116 native frontier两角色实板完成（goal ACTIVE）
+G301/T305正式=消费64/75，G305/T301为58/81；278帧/88960业务字节，内容/重复
+计数0、16有界CRC独立一致，原两轮总FAIL全部保留。410公开提交=370安全退休
+UNCONFIRMED+40本地TIMEOUT；外层计数select8/publish32，内层只捕获8条：选择
+未下交1、入口前已过窗1、guard越界1、copy越界2、publication越界3，剩32未逐条
+定因。不把整体native_interval约1ms叫memcpy，已捕获copy仅88..90us墙钟。
+两G首ticket1被拒、原生首包ticket2/frame1，原frame0/owned_acceptance/absolute
+source FAIL不改；两端首BODY同包关联仍在。11尾帧全消费/取消0，4终态owned
+资源0/公开池0/credit2/CPU恢复，Host检查点峰4468/8192非全上界。真实源跨度
+0.988293..1.039475s，30s仅观察；新3 native时钟有扰动，不作与旧轮质量比较。
+完整298输入SHA/原FAIL/组合边界见post-phase-budget.md及body-native-frontier-
+hardware-20261119-r1/seal.py。最终G305/T301留7d取证候选且已静止。
+下一核查已到期source在现有Host中的优先执行，保持发布前session/STOP/security/
+parent/资源/窗口复核及RX正式任务交付；不单改phase/r1/2ms/cache/credit或重定向
+旧SDU。原RF/SDK再次START/安全恢复/高格式低时延/AUTO/SLE/长测/M0～M5未完成。
+
 2026-11-19 BODY native TX frontier软件冻结（goal ACTIVE，非发送修复）
 接8f731632四轮：新增过期多数为正常window选择后的publish阶段，不能归100ms
 业务deadline。复用已有--pcm-tx-native-frontier，默认OFF，正式secure pre-TX BODY

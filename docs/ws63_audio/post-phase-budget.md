@@ -1135,3 +1135,82 @@ pcm-body-native-frontier.json保存完整resolved arguments、父recipe SHA及�
 readiness-body-native-frontier-20261119-r1；当前没有本候选硬件成功声明。
 原FAIL、唯一RF封装/第三方、SDK再次START/安全恢复、高目标/AUTO/SLE/长测及
 M0～M5继续未完成，goal ACTIVE。
+
+## 7d19d116 native frontier 两角色实板：窗口耗尽不是单一复制问题
+
+固定G301/T305、G305/T301各1轮均完成，未重试。仍为上一节冻结的secure pre-TX
+BODY候选，标准OPEN A8125/R6500、F=B+4、native323/业务320、10ms/60ms/2ms/
+credit2/PHY不变。三个额外native时钟是诊断扰动，不将与上一observer-OFF轮的
+数量差异归因于确定性能变化；本轮不是另一个缓存/时隙/phase试验。
+
+|轮/G板|G正式=消费|T正式=消费|G/T补零|G/T准入晚|G/T迟派发|G/T本地TX过期|
+|---|---:|---:|---|---|---|---|
+|1/301|64|75|31/24|35/0|0/0|25/0|
+|2/305|58|81|40/16|40/0|1/3|15/0|
+
+合计278正式=数字消费、88960业务字节；endpoint逐帧内容错误/重复/ISR应用回调
+计数0，16份有界callback CRC独立重算一致。正式API及标准BODY组内SDU身份/
+完整重组/周期交付实际执行，不拿native capture当正式回调。两轮正常wire/真实
+安装/首8事件map与4方向同包BODY323及TXPD一致。仍111补零、75准入晚、4迟派发，
+3原生error descriptor原始0x8081不叫CRC/MIC/flush/空口丢失；UNKNOWN/STOP分开。
+两轮原总FAIL保留，没有因新的诊断完整而改变PCM质量结论。
+
+410公开提交=370安全退休UNCONFIRMED+40本地TIMEOUT，native submitted/programmed/
+returned/collected逐端闭合370、native expired/cancel/security0、终态FREE2。
+外层scope计数为selection8/publish32，无group/clock失败；不能把40称为100ms
+业务deadline到期或空口失败。内层仅G前4/端共8条有精确ticket/owner/serial/
+reached clocks，omitted共32；T无拒绝样本，只证明记录完整而分支未触发。
+
+|8条已捕获的实际拒绝位置|数量|证据含义|
+|---|---:|---|
+|选择失败，未到native submit|1|attempt字段为0/read为负，不伪造内层时刻|
+|native入口采样时窗口已过|1|selection→entry墙钟781us；不能全部称prefix编码CPU|
+|locked→eligible期间越过窗口|1|fresh guard区间142us，copy尚未执行|
+|owned copy期间越过窗口|2|copy区间88/89us，未发布|
+|publication期间越过窗口|3|copy仍在窗口内，publication采样越界，原tentative QUEUED回滚|
+
+七条publish样本中，6条selection→entry为125..138us，另1条上述781us；进入IRQ
+排除后的eligible guard为127..166us，copy达成的样本88..90us，publication达成
+样本57..60us。全部是局部墙钟、含采样成本及允许的抢占，不是纯CPU、IRQ最坏
+占用或未来上界。finish到外层返回另含lease abort/调度等待，不能把整个
+`native_interval_wall_us`945..1158us称为memcpy。8条外层finished都早于100ms
+deadline；具体拒绝为不变collection窗口，保留原TIMEOUT契约，未统一改OK或
+UNKNOWN。剩32条只有外层阶段计数，不能套用这8条比例完成逐帧归因。
+
+两G第一源ticket1/frame0分别在selection或copy检查被拒；第一真正下交的native
+包为ticket2、SOURCE_SCHEDULE index1，BODY仍000a00+原320B frame1，TX/RX的
+完整323B SHA一致。独立first-source-join.py按冻结首包/原ticket/source index
+核对，不挑后续“更好包”或改payload。原“首包是frame0”检查仍false；原
+owned_acceptance/absolute_source_schedule检查失败也全部保留，不以补充解释
+豁免验收或把所有旧检查都认定误报。组内SDU ordinal0仍是协议输入，index1
+只是源PCM模式的审计标识；旁路join不参与接收/重组或业务判定。
+
+410 source jobs分项均profiled、partial/invalid0，pre-TX owner账完整/无错误。
+11个正常STOP eligible尾帧全部数字消费、取消0；4端最终RELEASE后owned13字段/
+public TX/RX池0、credit2、CPU恢复，无强清借用资源。Host有界检查点峰4468/
+8192B、overflow0，非全部安全/异常/加密路径上界。SDK正式再次START/断链安全
+恢复仍无新通过。实际源首末0.988293..1.039475s，不是30s持续PCM；未执行
+1h/24h/1000次启停/100次故障恢复或外部校准E2E/RF/第三方互通。
+
+冻结source=7d19d116，固件signed SHA见上一节及pcm-body-native-frontier.json。
+计划/driver/烧录/30s采集/retired snapshot保存在readiness/control/flash/snapshot-
+body-native-frontier-*-20261119-r1；独立观察器冻结、review、first-source-joins、
+summary及298输入SHA位于body-native-frontier-hardware-20261119-r1。离线复现：
+
+```sh
+python3 artifacts/ws63-audio/readiness-body-native-frontier-20261119-r1/freeze.py
+python3 artifacts/ws63-audio/body-native-frontier-hardware-20261119-r1/seal.py
+```
+
+这两个命令只重读冻结输入，不访问设备。最终G305/T301均留7d取证候选、已退休，
+不是把instrumented构建宣布产品默认。E310仍309，未动接线/ES8311/逻辑分析仪。
+
+下一实际优化优先核查现有Host中已到期source的执行顺序：目前source位于原
+SSAP/LLCP/属性/鉴权/完整channel/public遍历之后，随后还有session refresh和
+pre-RX。目标是在已知安全状态下优先有界生成/接受，并在下交前保持新鲜的
+session/STOP/parent/security/credit/collection检查；必须处理旧事件/慢回调及
+credit尚未退休的情况，不能先删live guard。RX继续正式任务交付，不能为TX
+丢掉已有RX或在ISR执行应用。不单移source phase、r1/2ms/cache/credit，也不
+把过期SDU重定向到下一组。保留本候选和旧基线作对照，再按原优先级推进SDK
+START复用/恢复、正常参数更新与AUTO。原失败、高格式低时延/安全/SLE/长测/
+M0～M5继续未完成，goal ACTIVE。
