@@ -93,6 +93,11 @@ def iob_reject_payload(instant, establish=False):
 def analyze(out, *, result_path=None, write_result=True):
     manifest=json.loads((out/'campaign.json').read_text()); boards={}
     if manifest.get('periodic_body_capture_version',0):
+        if manifest.get('periodic_body_fault_capture_version',0):
+            from body_fault_evidence import campaign
+            result=campaign(out)
+            if write_result:(result_path or out/'control-result.json').write_text(json.dumps(result,indent=2)+'\n')
+            return result
         from service_timing_evidence import periodic_body_capture
         result=periodic_body_capture(out)
         if write_result:(result_path or out/'control-result.json').write_text(json.dumps(result,indent=2)+'\n')

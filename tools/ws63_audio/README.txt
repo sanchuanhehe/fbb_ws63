@@ -1,3 +1,23 @@
+Standard BODY peer-reset retirement capture
+------------------------------------------
+configs/pcm-body-fault.json pins existing f9b28de1 images and four single-fault
+attempts. No new firmware/C/frame/time/cache/credit/radio policy. Dependencies:
+existing Python venv (serial/J-Link), OpenOCD; already-installed node1/2 images.
+control_campaign.py NAME --node1-build BUILD1 --node2-build BUILD2
+ --client-serial G --periodic-body-capture --periodic-body-fault-capture
+ --reset-server-after-stream-ms 250 --seconds 30 --full-window
+Use reset-client instead for the configured target. This DOES reset both boards
+at setup and the one requested peer once after both fresh real START records.
+No flashing by this tool; existing serial_flash.py separately DOES flash/reset.
+Raw UART/reset logs/build references/fault manifest/control-result are saved in
+artifacts. Ordinary aggregate remains FAIL; never retries automatically.
+python3 tools/ws63_audio/body_fault_evidence.py CAPTURE reads existing data;
+exit0 means only exact survivor retirement observation, never RF/PCM quality/
+automatic secure recovery. Missing evidence fails. Only after source-bound
+survivor retirement may existing periodic_native_snapshot resource-only mode
+halt/read/resume. No next attempt while old ownership is unresolved.
+See docs/ws63_audio/fault-recovery.txt for scope, firmware identity and results.
+
 f9b28de1 diagnostic-prefix hardware result: 4 attempts, 3 PCM lifecycle runs;
 last A305 failed before PCM, never retried. B789 derived SDUs retained789 fresh
 formal projections while reducing readonly diagnostics to16. Quality remains

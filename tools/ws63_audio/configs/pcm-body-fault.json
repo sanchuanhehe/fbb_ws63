@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "images": [
+    {
+      "node": 1,
+      "build": "artifacts/ws63-audio/build-rx-diagnostic-prefix-node1-20261119-r1",
+      "files": {
+        "manifest.json": "527ce9f3fb4c15709174cb80c6d04ddd6aa7eebfb449a45df49cda8921c4bde0",
+        "ws63-audio.elf": "3cfa2d7b37bf187528df152604d730003f7c765755bd81ecedeaa45de63472b0",
+        "ws63-audio-sign.bin": "f4edcdc10246781af0db6752b4a2251778abdccd6bde6e1b9c657f49cb728414"
+      },
+      "SRAM_inputs": 128592,
+      "selected_OPEN": 2912,
+      "entry_OPEN_sum": 2944,
+      "source_commit": "f9b28de14c0f0e05d5cf9db201afd5f2edd9d4e2"
+    },
+    {
+      "node": 2,
+      "build": "artifacts/ws63-audio/build-rx-diagnostic-prefix-node2-20261119-r1",
+      "files": {
+        "manifest.json": "4d8c4a9052458e6ffd009718245b8ae2d560e4bde22a554e9a25fd00b5f99941",
+        "ws63-audio.elf": "ef6d825c8cfeb25ddad02711db093234a372b0d0c45e0cde2ba6d5e03b1a5fc5",
+        "ws63-audio-sign.bin": "7496f8379cb3e0b96e756b6db08797c94c902a1b9fb804913a59e67d2c192699"
+      },
+      "SRAM_inputs": 128592,
+      "selected_OPEN": 2912,
+      "entry_OPEN_sum": 2944,
+      "source_commit": "f9b28de14c0f0e05d5cf9db201afd5f2edd9d4e2"
+    }
+  ],
+  "rounds": [
+    {
+      "index": 1,
+      "G": "23121301",
+      "target": "23121305",
+      "survivor": "23121301"
+    },
+    {
+      "index": 2,
+      "G": "23121305",
+      "target": "23121305",
+      "survivor": "23121301"
+    },
+    {
+      "index": 3,
+      "G": "23121305",
+      "target": "23121301",
+      "survivor": "23121305"
+    },
+    {
+      "index": 4,
+      "G": "23121301",
+      "target": "23121301",
+      "survivor": "23121305"
+    }
+  ],
+  "fault_delay_ms": 250,
+  "observation_seconds": 30,
+  "source_trigger_ms": 1000,
+  "scope": "One physical peer nRESET only after both real fresh START; survivor standard BODY fault retirement. No automatic/secure reconnect promotion, same existing firmware and parameters.",
+  "full_acceptance": false,
+  "device_effects": "Authorized301/305 app flash/reset, one peer reset, only after survivor retirement bounded13field halt/read/resume. Never force-reset unresolved owner, no other devices."
+}

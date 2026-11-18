@@ -1,3 +1,12 @@
+2026-11-19 标准BODY父断链退休采集入口冻结（goal ACTIVE）
+接1383cfdf，不重复正常两代STOP/START。复用原f9b28de1两SDK，生产C/H逐SHA不变，
+新增显式periodic-body-fault-capture，原normal/FIFO/opaque门禁仍严格；整体pass保留false。
+1448工具测试通过，无新增C/SDK或硬件结果。configs/pcm-body-fault.json固定四次，
+两端真实START后250ms单次reset，交换G/T幸存板，30s观察；旧资源未退则停止不强清。
+仅survivor软件退休，不把被复位目标清零/新BOOT算恢复。r1/2ms/60ms/credit/封装/
+无线均不改，secure自动重连门禁保留。随后立即实板；证据/命令见fault-recovery.txt。
+原质量FAIL/高目标/安全恢复/AUTO/SLE/第三方/校准E2E/长测/M0～M5保持未完成。
+
 2026-11-19 f9b28de1 BODY诊断前缀实板：4轮尝试/3轮完成PCM，goal ACTIVE
 A301/B301/B305完成同通道各两代名义1s源，最后A305在prehost父连接失败，PCM未开始；
 原FAIL/driver停止状态保留，不补跑。12段实际首末0.989529..1.030690s，30s仅观察。

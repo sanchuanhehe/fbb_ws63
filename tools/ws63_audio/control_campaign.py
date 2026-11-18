@@ -135,6 +135,7 @@ def main():
     p.add_argument('--seconds',type=int,default=100)
     p.add_argument('--full-window',action='store_true',help='retain requested observation duration after control FAIL/END; no device or verdict change')
     p.add_argument('--periodic-body-capture',action='store_true',help='explicit secure periodic BODY/r1 bounded capture; separate observer, aggregate remains unqualified')
+    p.add_argument('--periodic-body-fault-capture',action='store_true',help='explicit BODY peer-reset retirement capture; requires periodic capture and one reset target, never normal PCM or automatic recovery acceptance')
     p.add_argument('--body-transport-capture',action='store_true',help='explicit secure BODY-over-opaque envelope capture; dedicated observer only, aggregate remains unqualified')
     p.add_argument('--tx-pressure-capture',action='store_true',help='explicit bounded readonly NO_CREDIT trace, requires BODY capture; no retry or verdict waiver')
     a=p.parse_args()
@@ -144,6 +145,8 @@ def main():
     if not 15<=a.seconds<=90000: p.error('seconds15..90000 required')
     try:fault_serial,fault_delay=fault_reset_request(a.client_serial,a.reset_server_after_stream_ms,a.reset_client_after_stream_ms)
     except ValueError as error:p.error(str(error))
+    if a.periodic_body_fault_capture and (not a.periodic_body_capture or fault_delay is None):
+        p.error('BODY fault capture requires periodic capture and exactly one peer-reset request')
     server='23121305' if a.client_serial=='23121301' else '23121301'
     order=[server,a.client_serial]; builds={a.client_serial:a.node1_build,server:a.node2_build}
     expected={}
@@ -355,8 +358,11 @@ def main():
             record['build_manifest_sha256']=hashlib.sha256(raw).hexdigest()
     try:
         if a.periodic_body_capture:
-            if fault_delay is not None:raise ValueError('periodic BODY capture excludes fault injection')
             profile=periodic_body_capture_profile(expected)
+            if fault_delay is not None:
+                if not a.periodic_body_fault_capture:raise ValueError('periodic BODY fault requires its explicit capture scope')
+                from body_fault_evidence import capture_profile
+                capture_profile(expected)
         elif a.body_transport_capture:
             from body_transport_evidence import capture_profile
             if fault_delay is not None:raise ValueError('BODY transport capture excludes fault injection')
@@ -397,6 +403,7 @@ def main():
               'reset_boundary_version':1,'reset_boundaries':{},'requested_seconds_after_resets':a.seconds,
               'body_transport_capture_version':int(a.body_transport_capture),
               'periodic_body_capture_version':int(a.periodic_body_capture),'periodic_observer_tools':observer_tools,
+              'periodic_body_fault_capture_version':int(a.periodic_body_fault_capture),
               'tx_pressure_capture_version':int(a.tx_pressure_capture),
               'initial_parent_interval_us':initial_interval,'iob_open_lead_events':open_lead_profile,'parent_timeout_ms':timeout_profile,'pcm_commissioning':commissioning_policy,'acquisition_failure_probe':partial_fixture,'media_loss_probe':loss_fixture,'full_window_requested':a.full_window,'termination_reason':'observation_deadline'}
     if fault_delay is not None:

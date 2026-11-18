@@ -1,3 +1,38 @@
+2026-11-19 标准周期BODY peer-reset退休采集入口（尚无本候选故障硬件结果）
+-----------------------------------------------------------------------
+接1383cfdf。前轮有3次正常BODY两代STOP/START及1次prehost失败，不将正常或partial
+退休当活动媒体故障恢复。当前secure/BODY自动重连门禁继续关闭，不开放一次鉴权/
+KDF/Controller旧引用尚未证明的跨代安全路径，不把opaque恢复结果冒充标准BODY。
+
+复用原control_campaign.py的两端fresh START触发、指定301/305的单次nRESET和完整
+观察窗口，仅新增显式--periodic-body-fault-capture；必须同时给--periodic-body-capture
+与一项--reset-server-after-stream-ms/--reset-client-after-stream-ms。正常BODY与FIFO/
+opaque验收入口不变，普通periodic_body_capture仍拒绝故障scope。新的离线
+body_fault_evidence.py检查原profile、真实原START前缀、已执行reset记录、冻结固件SHA、
+同一survivor owner及FAULTED/native/control/public/material/source退休顺序；整体pass
+始终false，fault_retirement_observed另列，既不是正式PCM质量也不是自动安全恢复。
+不以未知或缺日志直接报告退休成功。whole Controller fence/完整原厂安全栈未知。
+
+configs/pcm-body-fault.json冻结四次：G301 resetT305、G305 resetG305、G305 resetT301、
+G301 resetG301，覆盖两块板作为G/T幸存者。每次两端实际完成START后按主机单调钟
+等待250ms再单次reset；250ms不是无线或端到端时序界。不在尚未证明退休的幸存端
+再复位进入下轮；任何新故障/缺退休证据立即保留并停止，不强制清零、不试到通过。
+每轮30s观察；原名义1s源的实际时长以FAULT_SOURCE_RUN为准。复位目标的新BOOT
+不算恢复成功，不以target复位归零替代survivor软件回收。
+
+沿用f9b28de1两个原有已构建/验证镜像，不新增SDK或改C数据面。软件生产C/H逐个SHA
+仍与其冻结一致。保持320B/10ms，BODY3/native323/MIC4/TXPD327、P₀=B+2/F=B+4/
+D=F+3、align4/EM重叠拒绝/原地址恢复、r1/2ms/60ms/credit2/无线/源优先级不变。
+新工具4项边界模型和既有工具共1448项通过；首1452列表包含导入的重复测试类，
+改为模块引用后重跑1448，无C/固件变更。不是1448次硬件或恢复验收。
+
+软件/冻结证据artifacts/ws63-audio/body-fault-capture-software-20261119-r1；
+candidate-freeze.json保存沿用镜像与生产源码SHA。正式工具README.txt给出命令/影响。
+当前先冻结采集与门禁后立即实板，不追加无关软件组合。独立复现（只读已有日志）：
+python3 tools/ws63_audio/body_fault_evidence.py CAPTURE
+exit0只表示上述有界survivor退休观察，不改control-result原FAIL。真正软件reconnect、
+安全负面、正常参数更新/AUTO、高格式低时延、普通SLE、RF/校准E2E和M0～M5仍未完成。
+
 最新默认10ms候选：两种受控复位对象（2026-11-03；源码1bb67222）
 ================================================================
 本阶段推进默认320B/10ms、每向100SDU/s的真实异常恢复；不是重复旧684be338的
