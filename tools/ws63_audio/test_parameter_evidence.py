@@ -407,6 +407,33 @@ class AdmissionChain(unittest.TestCase):
         line=('[AUDIOPCM] R1_RX_CHAIN '+' '.join(f'{k}={v}' for k,v in fields.items())+'\n').encode()
         return header+line,timing,failure,cycle
 
+    def test_body_prefix_shares_parts_without_faking_retained_cycle_archive(self):
+        from unittest.mock import patch
+        from service_timing_evidence import periodic_body_rx_chain_observation as observe
+        data,_,failure,cycle=self.fixture()
+        f=failure['failure'];f['observation_pass']=True;f['records']['failures'][0]['group']=9
+        child=cycle['child_install']
+        build=dict(pcm_rx_admission_trace_version=1,pcm_r1_failures_audit=True,pcm_service_timing_experiment=True,
+            pcm_body_periodic_version=1,pcm_body_transport_version=2,pcm_body_task_service_version=1,
+            pcm_post_phase_version=1,pcm_secure_experiment=True,pcm_sdu_bytes=320,pcm_period_us=10000)
+        data+=b'[AUDIOPCM] RX_IDENTITY_SCOPE generation=91 origin=0 irq=0\n'
+        data+=b'[AUDIOCTRL] SERVICE_CHANNEL_READY wire='+b'00'*56+b'\n'
+        wire={d+'_'+k:1 for d in ('first','second') for k in ('new_packets','flush')}
+        def run(raw,**overrides):
+            with patch('wake_budget_evidence.r1_failure_observation',return_value=f),patch('secure_pcm_evidence.child_install_observation',return_value=child),patch('parameter_evidence.decode_wire',return_value=wire):
+                return observe(raw,dict(build,**overrides),91,1,4,0)
+        r=run(data);self.assertTrue(r['observation_pass'],r);self.assertTrue(r['full_failure_coverage'])
+        self.assertEqual(r['rows'][0]['queue_wait_min_us'],20);self.assertFalse(r['all_failure_causes_proven'])
+        for a,b in [(b'dequeued_us=1100',b'dequeued_us=0'),(b'native_rx_epoch=11',b'native_rx_epoch=4'),
+            (b'native_base=9',b'native_base=10'),(b'ordinal=0',b'ordinal=1'),(b'air_control=0',b'air_control=8'),
+            (b'capacity=4',b'capacity=5'),(b'handle=3',b'handle=4')]:
+            self.assertFalse(run(data.replace(a,b))['observation_pass'],(a,b))
+        self.assertFalse(run(data+data)['observation_pass'])
+        self.assertFalse(run(data,pcm_rx_admission_trace_version=0)['observation_pass'])
+        f['record']['admission_late']=9
+        r=run(data.replace(b'admission_late=1 captured=1 omitted=0',b'admission_late=9 captured=1 omitted=8'))
+        self.assertTrue(r['observation_pass'],r);self.assertFalse(r['full_failure_coverage']);self.assertEqual(r['uncaptured_admission_failures'],8)
+
     def test_same_entry_local_wall_partition_is_not_cause_or_rf(self):
         x=rx_admission_chain_observation(*self.fixture())
         self.assertTrue(x['observation_pass'],x);r=x['rows'][0]

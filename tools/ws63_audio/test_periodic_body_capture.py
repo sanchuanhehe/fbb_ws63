@@ -48,6 +48,20 @@ def frozen(root):
 
 
 class PeriodicCapture(unittest.TestCase):
+    def test_body_admission_trace_is_typed_paired_and_requires_existing_service(self):
+        from pcm_profile import rx_admission_policy,periodic_body_profile
+        b=build(1);b.update(pcm_body_task_service_version=1,pcm_post_phase_version=1,pcm_r1_failures_audit=True,
+            pcm_rx_entry_version=2,pcm_rx_task_dispatch_version=1,pcm_tx_flush_version=1,
+            pcm_rx_admission_trace_version=1)
+        self.assertEqual(periodic_body_profile(b)['rx_admission_trace_version'],1)
+        pair={SERIALS[0]:dict(b,node=1,control_node=1),SERIALS[1]:dict(b,node=2,control_node=2)}
+        periodic_body_capture_profile(pair)
+        for key,value in [('pcm_rx_admission_trace_version',True),('pcm_body_task_service_version',0),
+            ('pcm_post_phase_version',0),('pcm_secure_experiment',False),('pcm_sdu_bytes',640)]:
+            with self.assertRaises(ValueError):periodic_body_profile(dict(b,**{key:value}))
+        pair[SERIALS[1]]['pcm_rx_admission_trace_version']=0
+        with self.assertRaises(ValueError):periodic_body_capture_profile(pair)
+
     def test_block_start_requires_exact_secure_B_envelope_profile_and_paired_selection(self):
         from pcm_profile import tx_block_start_policy
         pair={s:dict(build(n),pcm_tx_block_start_version=1,pcm_body_task_service_version=1,pcm_post_phase_version=1,

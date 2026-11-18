@@ -7591,3 +7591,16 @@ v4四轮实板离线复现：
   docs/ws63_audio/sync-frame-contract.md and artifacts/ws63-audio/body-block-
   start-software-20261118-r1/candidate-freeze.json. Standard flasher/campaign/
   snapshot keep their prior explicit device effects and two-board authorization.
+
+2026-11-19 Same-entry BODY RX admission-chain observation
+  Add existing --pcm-rx-admission-trace to the secure BODY/task-service/POST/
+  layout/envelope baseline (F=B+4, no --pcm-tx-block-start). Builds only; it does
+  not flash/reset. Current320B FIFO now stamps dequeue without ZERO_TRACE;
+  the high-SDU path and old version1 format/legacy owner2 observer stay intact.
+  service_timing_evidence.periodic_body_rx_chain_observation shares parameter
+  RX-chain parsing/interval arithmetic. observation_pass is integrity of the
+  first4 stored failures, NOT full cause coverage, PCM success, CPU or RF/r1
+  calibration. See uncaptured_admission_failures/full_failure_coverage.
+  Dependencies/inputs/commands/firmware/source identity and actual hardware
+  scope: docs/ws63_audio/post-phase-budget.md latest section. Retirement-only
+  output, no new PCM queue/credit, no ISR application work or per-frame print.

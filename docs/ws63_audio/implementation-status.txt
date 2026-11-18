@@ -1,3 +1,11 @@
+2026-11-19 BODY逐帧准入追踪软件接续（goal ACTIVE，非交付改善）
+回到F=B+4原布局，只复用现有R1_RX_CHAIN；修复320B分支缺dequeued_us及tcxo声明
+条件。两池各3相关模型、1411工具、2SDK通过；SRAM输入127109B/OPEN选定2896B，
+非全内存/栈上界。原PCM门槛/时隙/r1/缓存/credit不变；4条失败前缀不等于全归因。
+下一两角色固定各1轮实板（G1000ms停止触发/30s观察、真实源跨度另计），不无限
+追加软件。原地址对照FAIL、TX UNCONFIRMED、SDK重启/恢复/SLE/高目标/AUTO/长测
+均保留，详post-phase-budget.md及body-rx-chain-software-20261119-r1。
+
 2026-11-19 280953fb F=B实板8轮完成（goal ACTIVE，非全目标通过）
 原定A301/B301/B305/A305/B301/A301/A305/B305全部执行；A正式=消费417、
 B415，各bad/重复0；全部原PCM FAIL保留。B8端/16块真实恢复P₀并free返回，

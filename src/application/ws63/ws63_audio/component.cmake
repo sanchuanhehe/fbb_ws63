@@ -1075,10 +1075,13 @@ if("$ENV{WS63_AUDIO_PCM_ZERO_TRACE}" STREQUAL "1")
     endforeach()
 endif()
 if("$ENV{WS63_AUDIO_PCM_RX_ADMISSION_TRACE}" STREQUAL "1")
-    if(NOT "$ENV{WS63_AUDIO_PCM_1440_SESSION}" STREQUAL "1" OR
-       NOT "$ENV{WS63_AUDIO_PCM_SERVICE_TIMING}" STREQUAL "1" OR
-       NOT "$ENV{WS63_AUDIO_PCM_R1_FAILURES}" STREQUAL "1")
-        message(FATAL_ERROR "RX admission trace requires timed high-SDU session and bounded R1 records")
+    if(NOT "$ENV{WS63_AUDIO_PCM_SERVICE_TIMING}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_R1_FAILURES}" STREQUAL "1" OR
+       (NOT "$ENV{WS63_AUDIO_PCM_1440_SESSION}" STREQUAL "1" AND
+        (NOT "$ENV{WS63_AUDIO_PCM_BODY_PERIODIC}" STREQUAL "1" OR
+         NOT "$ENV{WS63_AUDIO_PCM_BODY_TASK_SERVICE}" STREQUAL "1" OR
+         NOT "$ENV{WS63_AUDIO_PCM_POST_PHASES}" STREQUAL "1")))
+        message(FATAL_ERROR "RX admission trace requires timed high-SDU or explicit BODY task-service bounded R1 records")
     endif()
     foreach(audio_source IN LISTS SOURCES)
         if(audio_source MATCHES "/ws63_audio/.*\\.c$")

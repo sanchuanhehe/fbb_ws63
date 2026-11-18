@@ -1067,7 +1067,7 @@ def main():
     if a.pcm_body_periodic:
         defaults=vars(p.parse_args([a.name]));allowed={'name','control_node','service_db','service_properties','service_config',
             'service_channel','pcm_session','startup_policy','iob_open_lead_events','parent_timeout_ms','pcm_duration_ms',
-            'pcm_body_periodic','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start'}
+            'pcm_body_periodic','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace'}
         capture=(a.pcm_layout_capture,a.pcm_tx_envelope,a.pcm_rx_envelope)
         if (a.control_node not in (1,2) or not all((a.service_db,a.service_properties,a.service_config,a.service_channel,a.pcm_session)) or
             a.startup_policy!='ready-gate' or a.iob_open_lead_events!=20 or a.parent_timeout_ms!=5000 or
@@ -1166,7 +1166,9 @@ def main():
         a.pcm_wrong_key_role is not None or a.pcm_fail_after is not None or a.iob_runtime_exercise):
         p.error('--pcm-default-zero-trace requires the isolated single3000ms default320B/10ms/60ms plaintext session')
     if a.pcm_rx_entry and not (a.pcm_body_periodic or (a.pcm_rx_admission_trace and a.pcm_control_due and a.pcm_host_stages and a.pcm_timed_restart)):p.error('--pcm-rx-entry requires isolated periodic BODY or timed same-entry trace, control checkpoints and Host stages')
-    if a.pcm_rx_admission_trace and not (a.pcm_1440_session and a.pcm_service_timing and a.pcm_r1_failures and a.pcm_timed_restart):p.error('--pcm-rx-admission-trace requires timed high-SDU service timing and R1 records')
+    if a.pcm_rx_admission_trace and not (a.pcm_service_timing and a.pcm_r1_failures and
+        ((a.pcm_1440_session and a.pcm_timed_restart) or (a.pcm_body_periodic and a.pcm_body_task_service and a.pcm_post_phases))):
+        p.error('--pcm-rx-admission-trace requires timed high-SDU restart or explicit secure BODY task-service/post-phase R1 records')
     if a.iob_diagnostic_phase_ms is not None and not (a.iob_runtime_exercise and a.iob_parameter_timing and a.iob_retired_trace and a.pcm_timed_restart):p.error('--iob-diagnostic-phase-ms requires timed runtime exercise, timing and retired trace')
     a.pcm_1440_event_margin=(f'first{a.pcm_1440_first_margin_ticks}' if a.pcm_1440_first_margin_ticks else
                            'both' if a.pcm_1440_wide_event else a.pcm_1440_event_margin or 'none')

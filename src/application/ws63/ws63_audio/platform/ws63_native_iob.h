@@ -3,8 +3,8 @@
 #include "ws63_iob_update_profile.h"
 #include <stdint.h>
 #include "ws63_audio.h"
-#if defined(WS63_AUDIO_PCM_RX_ADMISSION_TRACE) && !defined(WS63_AUDIO_PCM_1440_SESSION)
-#error RX admission trace requires the high-SDU private queue ABI
+#if defined(WS63_AUDIO_PCM_RX_ADMISSION_TRACE) && !defined(WS63_AUDIO_PCM_1440_SESSION) && !defined(WS63_AUDIO_PCM_BODY_PERIODIC)
+#error RX admission trace requires the high-SDU or explicit periodic BODY private queue ABI
 #endif
 
 /* Private native-copy capacity, separate from the public business SDU pool.

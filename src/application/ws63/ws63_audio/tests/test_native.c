@@ -58,9 +58,15 @@ static unsigned established,retire_on_alloc,rebind_on_alloc,retire_in_callback,p
 static uint16_t length=320;
 static uint16_t rx_offset=0x4000;
 static uint8_t present=1;
-#if defined(WS63_AUDIO_PCM_ZERO_TRACE) && !defined(WS63_AUDIO_PCM_1440_SESSION)
+#if (defined(WS63_AUDIO_PCM_ZERO_TRACE) || defined(WS63_AUDIO_PCM_RX_ADMISSION_TRACE)) && !defined(WS63_AUDIO_PCM_1440_SESSION)
 static uint64_t test_clock=1000;
-uint64_t uapi_tcxo_get_us(void) { assert(nesting);return test_clock++; }
+uint64_t uapi_tcxo_get_us(void) {
+    assert(nesting);
+#ifdef WS63_AUDIO_PCM_RX_ADMISSION_TRACE
+    if(in_irq && !callbacks && test_clock==1000){++test_clock;return 0;}
+#endif
+    return test_clock++;
+}
 #endif
 #ifdef WS63_AUDIO_PCM_1440_SESSION
 static unsigned copy_calls,copy_failure;

@@ -491,6 +491,46 @@ def rx_entry_observation(data, parent, revision):
     return result
 
 
+def rx_admission_records(data,h):
+    fields=('version slot parent generation epoch ordinal native_parent native_rx_epoch handle event sed_group air_control '
+            'native_base enqueue_before_us enqueue_after_us dequeued_us preproject_us projected_us time_valid irq')
+    raw=[]
+    for m in re.finditer(rb'^\[AUDIOPCM\] R1_RX_CHAIN [^\r\n]+\r?$',data,re.M):
+        c=_row(m[0]+b'\n','R1_RX_CHAIN',fields,'PCM')
+        if c is None:raise ValueError('malformed admission-chain record')
+        raw.append(c)
+    if len(raw)!=h['captured'] or len(raw)!=data.count(b'] R1_RX_CHAIN '):
+        raise ValueError('missing/duplicate/unframed admission-chain records')
+    return raw
+
+
+def rx_admission_local_parts(c,f,host,native_epoch):
+    values=[c[k] for k in ('enqueue_before_us','enqueue_after_us','dequeued_us','preproject_us','projected_us')]+[f['observed_us']]
+    valid=(0<values[0] and all(0<=v<2**64 for v in values) and values==sorted(values) and
+        host['host_enter_us']<=values[2])
+    if c['time_valid']!=int(valid):raise ValueError('admission-chain clock validity differs from raw values')
+    result=dict(record=c,group=f['group'],native_epoch=native_epoch,
+        target_us=f['due_us'],decision_us=f['observed_us'],cutoff_us=f['deadline_us'],
+        queue_relation=('UNKNOWN_CLOCK' if not valid else 'PUBLISHED_BEFORE_CONDITIONAL_TARGET' if values[1]<f['due_us'] else
+            'PUBLICATION_AT_OR_AFTER_CONDITIONAL_TARGET' if values[0]>=f['due_us'] else 'PUBLICATION_STRADDLES_TARGET'),
+        queue_wait_min_us=values[2]-values[1] if valid else None,
+        queue_wait_max_us=values[2]-values[0] if valid else None,
+        host_post_context=dict(post=host['post'],previous_post=host.get('previous_post'),
+            enqueue_begin_us=host.get('enqueue_begin_us'),enqueue_end_us=host.get('enqueue_end_us'),
+            previous_exit_us=host.get('previous_exit_us'),host_enter_us=host['host_enter_us'],
+            publication_to_host_enter_us=host['host_enter_us']-values[1] if valid else None,
+            host_enter_to_take_us=values[2]-host['host_enter_us'] if valid else None,
+            publication_to_previous_host_exit_us=(host['previous_exit_us']-values[1]
+                if valid and host.get('previous_exit_us',0)>0 else None),
+            post_enqueue_to_host_enter_us=(host['host_enter_us']-host['enqueue_begin_us']
+                if valid and 0<host.get('enqueue_begin_us',0)<=host['host_enter_us'] else None),
+            post_submission_attributable_to_this_rx=False),
+        take_to_preproject_us=values[3]-values[2] if valid else None,
+        projection_wall_us=values[4]-values[3] if valid else None,
+        projection_to_decision_us=values[5]-values[4] if valid else None)
+    return result,valid
+
+
 def rx_admission_chain_observation(data, timing, failure_review, cycle):
     """Bounded same-entry publication/take/projection witnesses, local TCXO.
 
@@ -510,15 +550,7 @@ def rx_admission_chain_observation(data, timing, failure_review, cycle):
                 h['capacity']!=4 or not 0<=h['captured']<=min(4,total) or h['omitted']!=total-h['captured'] or
                 not 0<=h['invalid']<=h['captured'] or h['irq']):
             raise ValueError('bounded admission-chain scope/counts differ')
-        fields=('version slot parent generation epoch ordinal native_parent native_rx_epoch handle event sed_group air_control '
-                'native_base enqueue_before_us enqueue_after_us dequeued_us preproject_us projected_us time_valid irq')
-        raw=[]
-        for m in re.finditer(rb'^\[AUDIOPCM\] R1_RX_CHAIN [^\r\n]+\r?$',data,re.M):
-            c=_row(m[0]+b'\n','R1_RX_CHAIN',fields,'PCM')
-            if c is None:raise ValueError('malformed admission-chain record')
-            raw.append(c)
-        if len(raw)!=h['captured'] or len(raw)!=data.count(b'] R1_RX_CHAIN '):
-            raise ValueError('missing/duplicate/unframed admission-chain records')
+        raw=rx_admission_records(data,h)
         failures={f['slot']:f for f in failure_review['failure']['records']['failures']}
         hosts={v['slot']:v for v in failure_review['failure']['records']['hosts']}
         archives={n['generation']:n for n in cycle['records']['CYCLE_NATIVE']}
@@ -537,30 +569,8 @@ def rx_admission_chain_observation(data, timing, failure_review, cycle):
                     any(not 0<=c[k]<=65535 for k in ('event','sed_group','air_control')) or not 0<=c['native_base']<2**64):
                 raise ValueError('admission-chain owner/slot/native-RX mapping differs')
             seen.add(c['slot'])
-            values=[c[k] for k in ('enqueue_before_us','enqueue_after_us','dequeued_us','preproject_us','projected_us')]+[f['observed_us']]
-            valid=(0<values[0] and all(0<=v<2**64 for v in values) and values==sorted(values) and
-                host['host_enter_us']<=values[2])
-            if c['time_valid']!=int(valid):raise ValueError('admission-chain clock validity differs from raw values')
-            invalid+=int(not valid)
-            result['rows'].append(dict(record=c,group=f['group'],native_epoch=n['native_epoch'],
-                target_us=f['due_us'],decision_us=f['observed_us'],cutoff_us=f['deadline_us'],
-                queue_relation=('UNKNOWN_CLOCK' if not valid else 'PUBLISHED_BEFORE_CONDITIONAL_TARGET' if values[1]<f['due_us'] else
-                    'PUBLICATION_AT_OR_AFTER_CONDITIONAL_TARGET' if values[0]>=f['due_us'] else 'PUBLICATION_STRADDLES_TARGET'),
-                queue_wait_min_us=values[2]-values[1] if valid else None,
-                queue_wait_max_us=values[2]-values[0] if valid else None,
-                host_post_context=dict(post=host['post'],previous_post=host.get('previous_post'),
-                    enqueue_begin_us=host.get('enqueue_begin_us'),enqueue_end_us=host.get('enqueue_end_us'),
-                    previous_exit_us=host.get('previous_exit_us'),host_enter_us=host['host_enter_us'],
-                    publication_to_host_enter_us=host['host_enter_us']-values[1] if valid else None,
-                    host_enter_to_take_us=values[2]-host['host_enter_us'] if valid else None,
-                    publication_to_previous_host_exit_us=(host['previous_exit_us']-values[1]
-                        if valid and host.get('previous_exit_us',0)>0 else None),
-                    post_enqueue_to_host_enter_us=(host['host_enter_us']-host['enqueue_begin_us']
-                        if valid and 0<host.get('enqueue_begin_us',0)<=host['host_enter_us'] else None),
-                    post_submission_attributable_to_this_rx=False),
-                take_to_preproject_us=values[3]-values[2] if valid else None,
-                projection_wall_us=values[4]-values[3] if valid else None,
-                projection_to_decision_us=values[5]-values[4] if valid else None))
+            parts,valid=rx_admission_local_parts(c,f,host,n['native_epoch'])
+            invalid+=int(not valid);result['rows'].append(parts)
         if invalid!=h['invalid']:raise ValueError('admission-chain invalid count differs')
         result.update(record=h,metadata_consistent=True,exercised=bool(raw),
             observation_pass=not (h['omitted'] or invalid))

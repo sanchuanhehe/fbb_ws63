@@ -908,6 +908,56 @@ def service_timing_observation(data,generation,stream,epoch,role,wire,source_bud
     return result
 
 
+def periodic_body_rx_chain_observation(data,build,parent,stream,native_epoch,role):
+    """Existing first4 failure records, not complete causes or a new PCM gate."""
+    from pcm_profile import rx_admission_policy
+    from parameter_evidence import rx_admission_records,rx_admission_local_parts,decode_wire
+    from wake_budget_evidence import r1_failure_observation
+    from secure_pcm_evidence import child_install_observation
+    selected=rx_admission_policy(build)
+    result=dict(version=selected,rows=[],full_acceptance=False,physical_bound_verified=False,
+        all_failure_causes_proven=False,scope='first4 stored failure prefix only; same-board publication/take/projection wall time, not RF/CPU or calibrated r1')
+    marker=b'[AUDIOPCM] R1_RX_CHAIN'
+    if not selected:return dict(result,observation_pass=marker not in data,exercised=False)
+    try:
+        failure=r1_failure_observation(data,parent,stream)
+        child=child_install_observation(data,role);c=child.get('records',{}).get('child')
+        if not failure['observation_pass'] or not child['observation_pass'] or not c or c['generation']!=parent or c['epoch']!=native_epoch:
+            raise ValueError('original bounded failure/Host and child installation identities required')
+        wires=re.findall(rb'^\[AUDIOCTRL\] SERVICE_CHANNEL_READY [^\r\n]*\bwire=([0-9a-f]{112})(?: |\r?$)',data,re.M)
+        identity=_row(data,'RX_IDENTITY_SCOPE','generation origin irq','PCM')
+        if len(wires)!=1 or not identity or identity['generation']!=parent or identity['origin']!=identity['irq'] or identity['origin']!=0:
+            raise ValueError('single fresh BN1/FT1 native group origin required')
+        wire=decode_wire(wires[0].decode())
+        if any(wire[f'{d}_{k}']!=1 for d in ('first','second') for k in ('new_packets','flush')):
+            raise ValueError('unknown native group geometry')
+        h=_row(data,'R1_RX_CHAIN_SCOPE','version parent admission_late captured omitted invalid capacity irq','PCM')
+        total=failure['record']['admission_late'];failures={f['slot']:f for f in failure['records']['failures'] if f['kind']==1}
+        hosts={x['slot']:x for x in failure['records']['hosts']}
+        if not h or h['version']!=1 or h['parent']!=parent or h['admission_late']!=total or h['capacity']!=4 or h['irq'] or h['captured']!=len(failures) or h['omitted']!=total-h['captured'] or not 0<=h['invalid']<=h['captured']:
+            raise ValueError('bounded RX-chain scope/prefix accounting differs')
+        raw=rx_admission_records(data,h)
+        if [x['slot'] for x in raw]!=list(failures):raise ValueError('missing, duplicate or unordered captured failure identity')
+        invalid=0
+        for row in raw:
+            f=failures[row['slot']];host=hosts[row['slot']]
+            if (row['version']!=1 or row['irq'] or host['result'] or host['running']!=1 or
+                any(row[k]!=f[k] for k in ('parent','generation','epoch','ordinal')) or
+                row['generation']!=stream or row['parent']!=row['native_parent'] or row['parent']!=parent or
+                row['native_rx_epoch']!=f['epoch'] or row['handle']!=c['iob'] or not 0<=row['native_base']<2**39 or
+                row['native_base']!=f['group'] or (row['air_control']>>3)&31 or
+                any(not 0<=row[k]<65536 for k in ('event','sed_group','air_control'))):
+                raise ValueError('same-entry body/native RX epoch/BN1 identity mismatch')
+            parts,valid=rx_admission_local_parts(row,f,host,native_epoch)
+            invalid+=int(not valid);result['rows'].append(parts)
+        if invalid!=h['invalid']:raise ValueError('clock invalid accounting differs')
+        result.update(record=h,exercised=bool(raw),bounded_prefix_valid=not invalid,
+            uncaptured_admission_failures=h['omitted'],full_failure_coverage=h['omitted']==0 and not invalid,
+            observation_pass=not invalid)
+    except (ValueError,KeyError,TypeError) as error:result.update(observation_pass=False,error=str(error))
+    return result
+
+
 def periodic_body_observation(data,build,parent,generation,epoch,role):
     """Single already-selected log, explicit manifest. Never selects a boot.
 
@@ -931,6 +981,8 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
     from parameter_evidence import rx_entry_observation
     entry=rx_entry_observation(data,parent,profile['rx_entry_version'])
     result['rx_entry']=entry
+    chain=periodic_body_rx_chain_observation(data,build,parent,generation,epoch,role)
+    result['rx_chain']=chain;result['checks']['selected_RX_chain_metadata']=chain['observation_pass']
     result['checks']['bounded_RX_entry_policy']=entry['observation_pass']
     if profile['child_failure_version']:
         from secure_pcm_evidence import child_failure_observation

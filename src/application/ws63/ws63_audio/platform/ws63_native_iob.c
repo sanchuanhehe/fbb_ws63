@@ -11,7 +11,7 @@
 #include "soc_osal.h"
 #include <stddef.h>
 #include <string.h>
-#if defined(WS63_AUDIO_PCM_1440_SESSION) || defined(WS63_AUDIO_PCM_ZERO_TRACE)
+#if defined(WS63_AUDIO_PCM_1440_SESSION) || defined(WS63_AUDIO_PCM_ZERO_TRACE) || defined(WS63_AUDIO_PCM_RX_ADMISSION_TRACE)
 #include "tcxo.h"
 #endif
 #ifdef WS63_AUDIO_PCM_1440_SESSION
@@ -830,7 +830,7 @@ audio_result ws63_native_iob_poll_budget(unsigned maximum)
         }
 #else
         int deliver=b && !b->fault && !b->stop_requested && !b->rx_paused && b->generation==r->generation && child_live(b) && parent_live(b);
-#ifdef WS63_AUDIO_PCM_ZERO_TRACE
+#if defined(WS63_AUDIO_PCM_ZERO_TRACE) || defined(WS63_AUDIO_PCM_RX_ADMISSION_TRACE)
         r->dequeued_us=uapi_tcxo_get_us();
 #endif
 #endif

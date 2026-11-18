@@ -2838,6 +2838,20 @@ if(AUDIO_SANITIZERS)
     target_link_options(test_native_rx_admission PRIVATE -fsanitize=address,undefined)
 endif()
 add_test(NAME native_rx_admission_queue_ownership_model COMMAND test_native_rx_admission)
+# Same native FIFO/borrower model with the actual320B byte-copy branch and
+# admission-only timestamps. No ZERO_TRACE or high-SDU macro may mask this path.
+add_executable(test_native_rx_admission_320 tests/test_native.c platform/ws63_native_iob.c)
+target_include_directories(test_native_rx_admission_320 PRIVATE include core platform tests/native_stubs)
+target_compile_definitions(test_native_rx_admission_320 PRIVATE WS63_AUDIO_NATIVE_TEST=1 WS63_AUDIO_LLCP=1
+    WS63_AUDIO_PCM_SESSION=1 WS63_AUDIO_PCM_SECURE=1 WS63_AUDIO_PCM_RX_ADMISSION_TRACE=1
+    WS63_AUDIO_PCM_BODY_PERIODIC=1 WS63_AUDIO_PCM_BODY_TRANSPORT=1)
+target_compile_options(test_native_rx_admission_320 PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_native_rx_admission_320 PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_native_rx_admission_320 PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME native_rx_admission_320_queue_ownership_model COMMAND test_native_rx_admission_320)
+
 
 add_executable(test_service_rx_admission tests/test_service_timing.c platform/ws63_service_channel.c platform/ws63_service_timing.c platform/ws63_radio_planner.c)
 target_include_directories(test_service_rx_admission PRIVATE core platform tests/native_stubs)

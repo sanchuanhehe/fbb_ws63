@@ -499,3 +499,43 @@ CPU；后段也含投影/解析/抢占。物理r1误差界与跨板E2E未证明�
 无本轮进程。signed哈希与前节255d31eb/24f8c6e4一致，源码42c8b20b。
 E310仍309，未操作LA/GPIO/ES8311；RF唯一封装/第三方、物理E2E、SDK重启/安全
 恢复、普通SLE/高格式低时延/业务AUTO/长测/M0～M5继续未完成，goal ACTIVE。
+
+## 2026-11-19 标准BODY复用逐帧准入追踪（软件候选，goal ACTIVE）
+
+接续ebd5bf6f八轮地址实验：F=B与F=B+4分别415/417正式=消费，均有大量G准入迟拒。
+原结果/FAIL/前置区证据保留；本次回到F=B+4，保持BODY3/PCM320/native323/MIC4/
+TXPD327、10ms、60ms/r1/本地2ms、credit2/PHY，不将地址试验混为Host修复。
+
+既有R1_RX_CHAIN仅允许high-SDU，且非1440接收分支只在ZERO_TRACE填写dequeued_us；
+单独RX_ADMISSION_TRACE会缺出队时间，tcxo声明也仅由旧两个模式带入。已修正这两个
+条件，允许显式secure周期BODY+同Host服务+POST复用原追踪，不开放其他组合。
+ISR仅记录已有队列发布包围时刻，任务取出时记录dequeued_us；同一失败槽记录
+投影前后及现有准入决定。保持4失败槽、原固定FIFO/borrow/free/STOP/epoch检查，
+无应用ISR回调/逐帧打印/PCM池/credit增加，不变更媒体判定。原gate导致的首轮构建
+FAIL及测试夹具node身份错误均保留，不冒充硬件失败或软件通过。
+
+沿用--pcm-rx-admission-trace，typed版本1和旧线上/日志格式；BODY只新增可选配置。
+参数工具共用RX链记录解析/墙钟区间计算，旧owner-v2/CYCLE_NATIVE流程保持；新单
+会话BODY从实际child install、READY wire、原生origin0/BN1/FT1及RX epoch核对，
+不构造虚假的CYCLE_NATIVE。periodic_body_rx_chain_observation只验第一4个失败的
+有界前缀，明确uncaptured_admission_failures/full_failure_coverage，缺项/错代次/
+时钟倒退/重复拒绝；不能因前缀有效宣称所有迟到原因已闭合或降低原PCM门槛。
+发布区间在复制/首包layout捕获之后，不等于RF到达；take→preproject含STOP/sync/
+身份前段；投影/派发均为含IRQ和抢占的墙钟，非CPU/WCET/物理r1误差界。
+
+软件：两池各3项实际native320字节复制、原1440路径及同帧service失败身份模型
+ASan/UBSan通过；1411工具通过（旧参数链解析复用）；2SDK通过。静态SRAM输入
+127109B，相对原v4 126437B增672B=service记录288B+native队列结构/对齐384B，
+不是新增队列数量；选定OPEN驻留2896B，非完整RAM/任务栈/异常峰值。
+223生产C/H在两SDK源码快照一致，candidate-freeze.json冻结；最终signed SHA：
+node1 3a151d81a5d019eb1e40467e18affed554eb1ea61b2ab07b1c06047978f72667
+node2 0616bf4fe63a0c23cd966872d2bc3c83eaaa2c21039c7976bf9893e4d95516fe
+证据artifacts/ws63-audio/body-rx-chain-software-20261119-r1/与build/stack-body-rx-
+chain-node{1,2}-20261119-r2/r1。无新QEMU或重复构造组合；本节提交时尚未新实板。
+
+下一固定两轮G301/T305、G305/T301，每轮G本地1000ms触发/30s观察，实际源跨度
+另计。先验证上一F=B两板资源静止再烧录；每轮静止/CPU恢复后继续，不强清。正式
+RX/消费/STOP/RELEASE/credit保留原FAIL；只用新链区分发布晚、队列等待、取后前置/
+投影/决定，不声称这一步已改善交付。新探针有每包2次IRQ内和1次任务时钟读取
+开销，有限对照不能自动上升为运行时上界。SDK再START、安全恢复/普通SLE、RF唯一
+封装/第三方、AUTO/高格式低时延/长测/M0～M5继续未完成。

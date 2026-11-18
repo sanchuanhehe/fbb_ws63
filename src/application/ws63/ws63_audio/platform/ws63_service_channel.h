@@ -118,8 +118,8 @@ typedef struct {
 #include "ws63_native_work.h"
 #include "ws63_native_deadline.h"
 #ifdef WS63_AUDIO_PCM_RX_ADMISSION_TRACE
-#if !defined(WS63_AUDIO_PCM_SERVICE_TIMING) || !defined(WS63_AUDIO_PCM_1440_SESSION)
-#error RX admission trace requires timed high-SDU private ABI
+#if !defined(WS63_AUDIO_PCM_SERVICE_TIMING) || (!defined(WS63_AUDIO_PCM_1440_SESSION) && !defined(WS63_AUDIO_PCM_BODY_PERIODIC))
+#error RX admission trace requires timed high-SDU or explicit periodic BODY private ABI
 #endif
 typedef struct {
     uint64_t enqueue_before_us,enqueue_after_us,dequeued_us,preproject_us,projected_us,native_base;

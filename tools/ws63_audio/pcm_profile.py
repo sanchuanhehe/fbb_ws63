@@ -80,10 +80,16 @@ def rx_entry_policy(build):
 def rx_admission_policy(build):
     version=build.get('pcm_rx_admission_trace_version',0)
     if type(version) is not int or version not in (0,1):raise ValueError('typed RX admission trace version required')
-    if version and (build.get('pcm_r1_failures_audit') is not True or build.get('pcm_1440_session_experiment') is not True or
-            build.get('pcm_service_timing_experiment') is not True or type(build.get('pcm_timed_restart_version')) is not int or
-            build['pcm_timed_restart_version']!=1):
-        raise ValueError('RX admission trace requires timed high-SDU session, service timing and R1 evidence')
+    if version:
+        legacy=(build.get('pcm_1440_session_experiment') is True and
+            type(build.get('pcm_timed_restart_version')) is int and build['pcm_timed_restart_version']==1)
+        body=(build.get('pcm_1440_session_experiment',False) is False and build.get('pcm_secure_experiment') is True and
+            all(type(build.get(k)) is int and build[k]==n for k,n in
+                (('pcm_body_periodic_version',1),('pcm_body_transport_version',2),('pcm_body_task_service_version',1),
+                 ('pcm_post_phase_version',1),('pcm_sdu_bytes',320),('pcm_period_us',10000))) and
+            build.get('pcm_restart_experiment',False) is False)
+        if build.get('pcm_r1_failures_audit') is not True or build.get('pcm_service_timing_experiment') is not True or not (legacy or body):
+            raise ValueError('RX admission trace requires timed high-SDU or explicit BODY task-service R1 evidence')
     return version
 
 
@@ -174,8 +180,9 @@ def periodic_body_profile(build):
         not _same_policy(build.get('pcm_service_timing_policy'),service_timing_policy(True,body_periodic=True))):
         raise ValueError('explicit periodic BODY v1 candidate and exact declared policy required')
     block=tx_block_start_policy(build)
+    chain=rx_admission_policy(build)
     return dict(period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
-        block_start_version=block,
+        block_start_version=block,rx_admission_trace_version=chain,
         journal_version=build.get('pcm_body_periodic_journal_version',0),
         rx_entry_version=build.get('pcm_rx_entry_version',0),
         identity_cache_version=build.get('pcm_crypto_identity_cache_version',0),
