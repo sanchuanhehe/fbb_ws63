@@ -96,7 +96,7 @@ def retired_report(data,expected,identity):
                 ok &= completed[-1].end()<=c['_at']
             else:
                 # The two explicit deferred contracts share the SAME copied
-                # journal/retirement proof. V3 restart and V4 single BODY must
+                # journal/retirement proof. V3 restart and explicit V4 BODY modes must
                 # not be selected by relabelling a legacy V2 UART capture.
                 from control_journal_evidence import control_journal_observation
                 journal=control_journal_observation(data,[],[],version=2,baseline=True,
@@ -116,10 +116,16 @@ def retired_report(data,expected,identity):
                         completed_events=[z['event'] for z in records if z['kind']==0]
                         g=completed_events[0]['generation'] if completed_events else 0
                         following=lambda n:((n+1)&0xffffffff) or 1
+                        from pcm_profile import body_restart_policy
+                        restart=body_restart_policy(expected)
+                        g1=following(g);g2=following(g1)
+                        ops=[0,1,2,3,4,3,4,5] if restart else [0,1,2,3,4,5]
+                        states=[1,2,3,4,3,4,3,0] if restart else [1,2,3,4,3,0]
+                        generations=[g,g,g,g,g1,g1,g2,following(g2)] if restart else [g,g,g,g,g1,g2]
                         source_contract &= (0<g<2**32 and
-                            [z['op'] for z in completed_events]==[0,1,2,3,4,5] and
-                            [z['state'] for z in completed_events]==[1,2,3,4,3,0] and
-                            [z['generation'] for z in completed_events]==[g,g,g,g,following(g),following(following(g))])
+                            [z['op'] for z in completed_events]==ops and
+                            [z['state'] for z in completed_events]==states and
+                            [z['generation'] for z in completed_events]==generations)
                     except ValueError:source_contract=False
                 ok &= (source_contract and
                     journal['observation_pass'] and len(release)==1 and jend is not None and

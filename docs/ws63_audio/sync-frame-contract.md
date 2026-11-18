@@ -4078,3 +4078,29 @@ TX节点和计数继续。只在最终资源退休后输出两周期记录，不
 消费/取消分账，最终RELEASE/资源0/credit2。若新故障或退休不明则停止矩阵，
 不强制清零或自动重试。原Host迟到和质量FAIL保留。硬件结果下一独立提交填写，
 本节不宣称SDK再次START已通过。原安全恢复/AUTO/高格式/第三方/长测/M0～M5未完。
+
+同日首轮硬件及严格退休观察器纠正（保留原 FAIL）
+------------------------------------------------
+65283b17候选实际执行G301/T305两次START/STOP后正常RELEASE。两板正式回调与
+消费分别为gen1/gen2：G73/90，T89/83；补零G23/9、T10/16，内容/重复/ISR错误0。
+四个retained身份/TX检查点、正常控制8个完成事件、每周期CRC/源时长/归档及资源
+检查均通过；首8事件live map、运行期两次map切换/实际读回也已有直接记录。
+两个最终13字段resource-only快照quiet、CPU恢复，不在STOP中间暂停原生链路。
+
+矩阵依预设规则首轮停止：原channel_map_evidence.retired_report的v4分支写死
+单流6个完成事件，故仅retired_report_after_public_release=false，两端全部其余
+map检查true。原control-result.json完整保留FAIL，未继续烧录或覆盖日志。
+最小纠正仅对显式body_restart_policy=1选择准确8事件：
+ops=0,1,2,3,4,3,4,5；states=1,2,3,4,3,4,3,0；generations=g,g,g,g,g+1,g+1,g+2,g+3
+（沿原32bit非零回绕）。单流原6事件语义不变，不能靠多出一组START或重标版本通过。
+parent/时钟/完整journal/断链/CONFIG_CLOSE/真正RELEASE/输出顺序等门槛全部保留。
+新负面测试覆盖缺声明、错媒体代次、提前RELEASE、单流冒充两流、缺安全/退休、
+复制溢出和反向时间。1437工具测试通过；此改动仅观察器，不重建/改变两板固件。
+
+独立重放：
+`python3 artifacts/ws63-audio/body-restart-hardware-20261119-r1/review-first-retirement.py`
+输出observer-review-first-retirement.json及readiness-*/continuation-01.json，SHA绑定
+原control-result/UART/campaign、两份quiet快照及修改后的观察器。逐字段确认仅上述
+单一map-check改变，formal/decoded/timing与原结果完全相同，原总体pass仍false。
+这是补齐真实两流契约，非删除map检查或将PCM质量失败改为成功。固定四轮计划
+不变，原第一轮不重跑；后续仅从第二轮接续，并在记录中引用该独立复核。

@@ -55,6 +55,22 @@ class Evidence(unittest.TestCase):
         multi,old,_=deferred_fixture();multi=multi.replace(b'version=3',b'version=4')
         self.assertFalse(retired_report(multi,expected,identity)[0]) # second START cannot become single-session BODY
 
+    def test_body_two_stream_report_requires_explicit_exact_lifecycle(self):
+        from test_body_restart_evidence import restart_build
+        data,_,identity=deferred_fixture();data=data.replace(b'version=3',b'version=4')
+        expected=dict(restart_build(),pcm_retired_report_version=4)
+        self.assertTrue(retired_report(data,expected,identity)[0])
+        for k,v in [('pcm_body_restart_version',0),('pcm_body_restart_version',True),
+                    ('pcm_retained_restart_version',0),('pcm_secure_experiment',False)]:
+            self.assertFalse(retired_report(data,dict(expected,**{k:v}),identity)[0],k)
+        for old,new in ((b'op=3 result=0 state=4 sync=0 generation=2',b'op=3 result=0 state=4 sync=0 generation=1'),
+            (b'op=5 result=0 state=0 sync=0 generation=4',b'op=5 result=0 state=0 sync=0 generation=3'),
+            (b'parent_retired=1',b'parent_retired=0'),(b'dropped=0',b'dropped=1'),
+            (b'captured_us=300001',b'captured_us=299999'),(b'parent=7',b'parent=8')):
+            self.assertFalse(retired_report(data.replace(old,new),expected,identity)[0],old)
+        single,_,_=body_deferred_fixture()
+        self.assertFalse(retired_report(single,expected,identity)[0])
+
     def test_body_report4_keeps_original_release_clock_owner_and_retirement_fences(self):
         data,expected,identity=body_deferred_fixture()
         for old,new in ((b'captured_us=300001',b'captured_us=259999'),(b'parent_retired=1',b'parent_retired=0'),
