@@ -15,8 +15,18 @@ static uint32_t generation,stop_gen,stop_token;
 static unsigned received,consumed,sent_count,locked,role_now;
 static uint16_t sequence;
 static uint8_t value(unsigned i) { return (uint8_t)(i*37u+generation*19u+role_now*91u); }
+#ifdef WS63_TEST_APPLICATION_OUTPUT
+#include <stdarg.h>
+static unsigned model_stream_output;
+int osal_printk(const char *format,...)
+{
+    assert(!irq && tid==15);if(core.state==AUDIO_STREAMING)++model_stream_output;
+    va_list args;va_start(args,format);int result=vprintf(format,args);va_end(args);return result;
+}
+#else
 int osal_printk(const char *format,...)
 {assert(!irq && tid==15 && strstr(format,"BODY_TRANSPORT version=2"));return 0;}
+#endif
 audio_result ws63_native_tx_current_group(uint16_t h,uint32_t g,ws63_native_tx_group_reference *out)
 {assert(h==3 && g && !tx_paused);*out=(ws63_native_tx_group_reference){current_group,now-5000,80};return AUDIO_OK;}
 audio_result ws63_native_tx_submit_window(uint16_t h,uint32_t g,uint32_t ticket,const uint8_t *p,uint16_t n,
@@ -96,10 +106,10 @@ static audio_result phase_model(uint32_t anchor,uint32_t reference)
         .minimum_phase_us=250,.preferred_phase_us=2000,.quantum_us=125,.source_work_us=3000,.handoff_us=500};
     audio_iob_source_phase_budget b;return audio_iob_source_phase_measure(&request,&b);
 }
-int main(int argc,char **argv)
+static audio_iob_service_timing open_model_channel(unsigned role,unsigned *initial_opens)
 {
-    assert(argc==2);role_now=(unsigned)strtoul(argv[1],NULL,10);assert(role_now<2);now=1000000;
-    setup(&channel,&owner,(uint8_t)role_now,40u+role_now);unsigned created=tx_opens;
+    role_now=role;assert(role_now<2 && initial_opens);now=1000000;
+    setup(&channel,&owner,(uint8_t)role_now,40u+role_now);*initial_opens=tx_opens;
     parent.duration_88_ticks=parent.duration_92_ticks=8;
     assert(audio_ws63_pcm_pair(owner.ap)==AUDIO_OK);
     method(&owner,AUDIO_AS_OPEN,0);
@@ -136,6 +146,12 @@ int main(int argc,char **argv)
         !memcmp(&untouched,&previous,sizeof(previous)));
     audio_iob_wire wrong=channel.native.wire;++wrong.reference_delay_us;
     assert(!audio_ws63_pcm_peer_supported(owner.ap,(uint8_t)role_now,&wrong));
+    return t;
+}
+int main(int argc,char **argv)
+{
+    assert(argc==2);unsigned role=(unsigned)strtoul(argv[1],NULL,10),created=0;
+    audio_iob_service_timing t=open_model_channel(role,&created);
     const audio_backend backend={.capabilities=AUDIO_BACKEND_REQUIRED|AUDIO_BACKEND_RECEIVE_BUDGET_EXPERIMENT,.tx_credits=2,
         .lock=lock,.unlock=unlock,.in_isr=interrupt,.now_us=clock_now,.request=request,.transmit=transmit};
     const audio_callbacks callbacks={.receive=app_rx,.consume=app_sink,.sent=app_sent};

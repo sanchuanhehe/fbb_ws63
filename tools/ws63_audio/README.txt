@@ -7214,3 +7214,19 @@ sync-frame-contract.md当日接入节及timed-body-bridge-software-20261118-r1/r
   新test_periodic_body_evidence.py用明确合成向量验证，重现：
     python3 -m unittest discover -s tools/ws63_audio -p test_periodic_body_evidence.py
   完整工具回归仍用原unittest discover入口。无本轮C/SDK/HIL执行；详sync-frame-contract。
+
+实际endpoint＋周期BODY组合回归（2026-11-18，host模型，无设备）：
+  python3 tools/ws63_audio/test_host.py NEW --sanitize [--pool-1440]
+  ctest --test-dir artifacts/ws63-audio/NEW/build -R 'body_pcm_application_' --output-on-failure
+  已构建test_body_pcm_application_plain|secure ROLE NODE可独立运行；ROLE=0/1、NODE=1/2。
+  ASan设ASAN_OPTIONS=detect_leaks=0。依赖原clang/cmake/CTest/SDK头，输入为实际C与
+  有界设备夹具；输出host快照、JUnit/日志。SDK入口与产品能力不因此扩展。
+  该模型编译真实endpoint/generator/core/channel/timing/codec，native/Host绑定/peer/
+  clock/timer/security为夹具。单独WS63_TEST_TWO_NATIVE_CREDITS只控制test stub；
+  未增固件credit。虚拟1s内100源/99正式/99consume/100UNCONFIRMED，STOP后1RX单列；
+  source首末990ms，主机运行耗时不是实板持续时长。没有完整第二端、modem或MIC。
+  复用已有接收预算记录，原始CTest stdout可只读分析：
+    python3 tools/ws63_audio/service_timing_evidence.py receive-budget MODEL_LOG --parent P --generation 1
+  P为模型40+ROLE；四条正式/消费匹配和CRC另有独立分析。它们不是campaign UART，
+  不补写假SSAP/native/时钟证据来通过periodic-body或硬件验收。源码与准确范围见
+  sync-frame-contract.md当日节；firmware/原始HIL结果不改写，无烧录/复位/USB动作。

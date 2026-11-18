@@ -2441,3 +2441,11 @@ FIFO UART不能冒充新周期契约。无C改动或新SDK/HIL/RF，436组件输
 详sync-frame-contract.md及body-periodic-observer-software-20261118-r1/review.json。
 唯一头部生成者、全量内容/逐帧消费/时钟校准/安装/安全恢复/AUTO/高目标/M0～M5仍
 未完成；历史失败保留，goal ACTIVE。旧主机/SDK结果复用，不写成本轮硬件成功。
+
+2026-11-18 周期BODY应用C组合：未修改的实际endpoint/生成器/core/channel/codec/
+r1/正式回调/sink合并验证，复用旧OPEN与预算夹具。8组合每例100模型SDU、99正式/
+消费、1次STOP后RX，100安全退休UNCONFIRMED。原有四条预算记录/例已匹配到consume；
+不代表全部实板帧关联。1231/1232主机、1350工具通过，生产源未改、SDK未重建，
+无HIL/RF/MIC/设备操作。source首末模型跨度990ms，不冒充实板1s或E2E。详sync-frame-
+contract.md及body-pcm-application-software-20261118-r1/review.json。原prehost失败、
+真实控制/native/peer时序、RF责任、高格式低时延/AUTO及M0～M5继续ACTIVE未完成。

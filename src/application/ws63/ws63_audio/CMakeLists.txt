@@ -3358,8 +3358,8 @@ foreach(mp_case normal prefix-four flag-two-no-prefix cache-wait unwrapped-metad
     add_test(NAME host_mp_${mp_case} COMMAND test_host_mp ${mp_case})
 endforeach()
 
-# Isolated normal-service periodic BODY consumer. Not a deployed capability or
-# a build_audio CLI profile: app/source/report integration remains gated.
+# Isolated normal-service periodic BODY consumer and guarded application
+# candidate. Host models are not a deployed or RF-qualified capability.
 foreach(body_periodic_mode plain secure)
     set(body_periodic_defs WS63_AUDIO_PCM_BODY_PERIODIC=1 WS63_AUDIO_PCM_BODY_TRANSPORT=1
         WS63_AUDIO_PCM_SERVICE_TIMING=1 WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_RECEIVE_BUDGET=1)
@@ -3414,4 +3414,28 @@ foreach(body_endpoint_mode plain secure)
         target_link_options(${body_endpoint_target} PRIVATE -fsanitize=address,undefined)
     endif()
     add_test(NAME actual_body_periodic_endpoint_${body_endpoint_mode} COMMAND ${body_endpoint_target})
+endforeach()
+
+foreach(body_application_mode plain secure)
+    set(body_application_target test_body_pcm_application_${body_application_mode})
+    add_executable(${body_application_target} tests/test_body_pcm_application.c app/audio_pcm_endpoint.c platform/ws63_service_channel.c
+        platform/ws63_service_timing.c platform/ws63_service_timed_sdu.c platform/ws63_service_sdu.c platform/ws63_radio_planner.c)
+    target_include_directories(${body_application_target} PRIVATE include core platform app tests/native_stubs)
+    target_compile_definitions(${body_application_target} PRIVATE WS63_AUDIO_PCM_SOURCE_JOBS=1 WS63_AUDIO_PCM_DURATION_MS=1000 WS63_AUDIO_SERVICE_CHANNEL=1 WS63_AUDIO_PCM_BODY_PERIODIC=1 WS63_AUDIO_PCM_BODY_TRANSPORT=1
+        WS63_AUDIO_PCM_SERVICE_TIMING=1 WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_RECEIVE_BUDGET=1 WS63_AUDIO_NATIVE_TEST=1)
+    if(body_application_mode STREQUAL "secure")
+        target_compile_definitions(${body_application_target} PRIVATE WS63_AUDIO_PCM_SECURE=1)
+    endif()
+    target_link_libraries(${body_application_target} PRIVATE ws63_audio_body_periodic_${body_application_mode}_core)
+    target_compile_options(${body_application_target} PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+    if(AUDIO_SANITIZERS)
+        target_compile_options(${body_application_target} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(${body_application_target} PRIVATE -fsanitize=address,undefined)
+    endif()
+    foreach(body_application_role RANGE 0 1)
+        foreach(body_application_node RANGE 1 2)
+            add_test(NAME body_pcm_application_${body_application_mode}_${body_application_role}_${body_application_node}
+                COMMAND ${body_application_target} ${body_application_role} ${body_application_node})
+        endforeach()
+    endforeach()
 endforeach()

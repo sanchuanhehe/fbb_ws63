@@ -5450,3 +5450,11 @@ G/T。本地消费仅总账，逐帧及RF身份仍未知。1350工具、16合成
 通过；组件436输入不变，上一轮主机/SDK仅复用，无硬件动作。详sync-frame-contract
 当日节与observer-software/review。下一继续正常生命周期/采集身份和当前原生问题，
 不以工具观测通过代替两板、校准时延、安全恢复、AUTO或M0～M5完成。
+
+2026-11-18 0a9ded2a接续：实际endpoint发生器→公开core→周期BODY/native边界→身份
+重组/r1→正式endpoint→数字sink已在同一C模型组合。8角色/node/MIC查询组合每例
+100产生、99正式=99消费、最后1次STOP后RX独立计数、100UNCONFIRMED退休；四条
+已有接收预算记录关联正式/消费。不是双板或RF/实际加密，host/control/native/peer/
+clock/timer仍夹具。1231/1232 ASan/UBSan、1350工具通过；仅host测试输入变化，未
+重建SDK或操作硬件。详sync-frame-contract当日节与body-pcm-application-software/
+review.json。下一正常真实绑定/Controller/采集身份、prehost故障及M0～M5仍未完成。

@@ -2561,3 +2561,58 @@ artifacts/ws63-audio/body-periodic-observer-software-20261118-r1/review.json。
 当前仍未开放硬件campaign新mode；下一安全边界接独立生命周期/失败归因与采集
 身份后再协调两板实验，不自动补跑原prehost中止矩阵。E310仍309、不改接。原失败、
 高格式低时延/AUTO/安全/恢复/SLE/长测和M0～M5全部未通过项保持，goal ACTIVE。
+
+### 2026-11-18 实际PCM endpoint与周期BODY组合（接续0a9ded2a，主机模型）
+
+前两组测试分别执行channel/core收发与endpoint/source-origin，尚未让同一个程序的
+实际endpoint驱动整个支持路径。本轮复用原normal-channel夹具的全部OPEN/ACK/
+A/R/预算/非法配置检查，另编译未修改的app/audio_pcm_endpoint.c；它真实调用PCM
+发生器、公开core提交、周期通道/receipt/标准BODY/SDU owner，走到native输入边界。
+接收从native RX边界进入真实身份拆头/完整SDU/周期交付、公开core、正式endpoint
+回调及绝对sink。host接口是薄夹具，DISCOVER/CONFIGURE/ENABLE及SSAP调度仍非真实
+对端事务；peer数据由实际PCM发生器和标准codec生成，未运行第二个endpoint进程。
+
+```text
+实际endpoint发生器 → audio_submit/core → Host绑定夹具
+ → 实际service_channel/timing/标准BODY/SDU owner
+ → native输入夹具（复制prefix+PCM；不是EM/原厂TXPD构造器）
+
+peer发生器/codec夹具 → native RX边界
+ → 实际channel身份/重组/r1 → core正式回调 → 实际endpoint校验
+ → core原绝对播放轴 → 实际endpoint数字consume校验
+```
+
+新test_body_pcm_application_*覆盖两个G/T角色×两个应用node×明文/MIC查询8组合，
+节点与无线角色独立。原单在途native夹具只在本测试宏下扩展为明确的2-credit模型，
+原default行为保留；这是描述符/Controller资源模型，不是增加固件credit。没有新增
+生产队列/接口/PCM头、移动r1/改变缓存或放宽验收。通道旧双START测试仍执行。
+
+每例模型时钟内产生100个320B SDU，逐包核对实际TX输入的全部320B及标准3B头；
+入站按标准group/ordinal进入正式路径。正常1s配置的STOP先关闭接收，最后一个
+native RX落在STOP之后，记录rx_stopped=1。正式99、消费99、补零0、内容/重复0，
+已正式交付尾帧没有cancel_after；100TX均UNCONFIRMED安全退休，credit2、公开池/
+channel/native模型资源归零，RELEASE只建/关一次路径。99/100不能写作无线丢包或
+99%空口交付率；这里1帧是已证的STOP策略边界。模型退休不等于空口成功。
+
+复用既有receive_budget_samples，未再增环/逐帧日志：每例原endpoint输出四条正式
+样本及匹配消费记录。现有receive-budget分析器独立核对parent/generation/seq/frame、
+callback/采样/计划消费/consume-enter/validated及CRC；四条complete→validated均为
+60000us。其余95次消费只由实际endpoint全量校验及计数证明，未保存逐帧时间日志。
+这补充了局部C组合证据，不能宣称全部实板帧已关联或当前离线periodic-body wrapper
+已自动获得完整硬件证据。本模型未输出假的正常SSAP/Controller报告来通过该wrapper。
+
+时钟、native计数/两个credit、timer、传输、对端调度与security均为夹具。TCXO不随
+CPU指令耗时自然推进，没有测得WCET；SOURCE_JOBS使用原3ms声明，观察hook为夹具。
+模型配置1s，但实际首末生成完成跨度990000us、主机执行约毫秒级，绝不算1s实板
+持续运行或长测。初始夹具的时基映射差一组及不一致fine修正后才通过，原日志保留；
+不是发现/修复了同样的生产时钟故障。无新RV32/QEMU/原厂构造器/MIC/RF执行。
+
+最终ASan/UBSan两storage ABI 1231/1231、1232/1232，旧normal-channel4项及新8项
+定向12/12；Python1350通过。每池从原始CTest stdout提取8例/32匹配记录独立分析，
+没有把再次执行当作新硬件样本。focused另有8次软件重放。全部生产输入与0a9相同，
+仅host CMake和test夹具/新测试变化；未重建SDK，复用488032954候选不改其旧manifest。
+证据：artifacts/ws63-audio/body-pcm-application-software-20261118-r1/review.json。
+
+下一仍需真实Host/SSAP/Controller/peer时序、当前prehost故障与正常两板采集身份；
+RF封装唯一责任/实际MIC/校准时延及完整安全恢复/AUTO/高格式/普通SLE/长测未通过。
+E310保持309、无刷板/复位/停核/USB动作。原失败与M0～M5/高目标保留，goal ACTIVE。

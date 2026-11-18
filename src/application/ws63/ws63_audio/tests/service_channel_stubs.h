@@ -344,8 +344,14 @@ audio_result ws63_native_tx_drain_end(const ws63_native_tx_drain *t,int resume)
 audio_result ws63_native_tx_submit(uint16_t h,uint32_t g,uint32_t ticket,const uint8_t *p,uint16_t n,uint64_t deadline)
 {
     assert(h==3 && g && ticket && p && n==test_sdu && deadline>now && !tx_paused);
+#ifdef WS63_TEST_TWO_NATIVE_CREDITS
+    if(tx_inflight>=2)return AUDIO_E_NO_CREDIT;
+    ++tx_inflight;
+#else
     if(tx_inflight)return AUDIO_E_NO_CREDIT;
-    tx_inflight=1;tx_ticket=ticket;return AUDIO_OK;
+    tx_inflight=1;
+#endif
+    tx_ticket=ticket;return AUDIO_OK;
 }
 static uint32_t tx_origin_parent,tx_origin_stream;
 static uint64_t tx_origin_us;
