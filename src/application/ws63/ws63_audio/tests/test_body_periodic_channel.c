@@ -127,7 +127,7 @@ static audio_iob_service_timing open_model_channel(unsigned role,unsigned *initi
     if(!role_now)assert(ws63_service_channel_event(&channel,owner.generation,WS63_LLCP_TX_ACK,AUDIO_IOB_ESTABLISH,NULL,AUDIO_OK)==AUDIO_OK);
     observed=1;assert(ws63_service_channel_poll(&channel)==AUDIO_OK && channel.ready && channel.rx.timed && channel.rx.receive_buffer_us==60000);
     audio_iob_service_timing t;assert(audio_ws63_pcm_periodic_timing(&channel.native.wire,&t)==AUDIO_OK &&
-        t.anchor_us==channel.native.wire.anchor_delay_us && t.reference_us==(AUDIO_WS63_MIC_BYTES?7125u:7375u) && t.reference_us==channel.native.wire.reference_delay_us);
+        t.anchor_us==channel.native.wire.anchor_delay_us && t.reference_us==(AUDIO_WS63_PERIODIC_HOST_US==2000?6500u:AUDIO_WS63_MIC_BYTES?7125u:7375u) && t.reference_us==channel.native.wire.reference_delay_us);
     assert(audio_ws63_pcm_peer_supported(owner.ap,(uint8_t)role_now,&channel.native.wire));
     const ws63_radio_review_record *review=&channel.radio_planner.records[0];
     assert(review->rows[0].feasible && !review->selected && !review->execution_authorized && !review->rows[0].quote.proofs &&
@@ -136,8 +136,10 @@ static audio_iob_service_timing open_model_channel(unsigned role,unsigned *initi
     const audio_iob_timing_limits lower_limits={.version=1,.quantum_us=125,.anchor_max_us=20000,.reference_max_us=20000};
     audio_iob_service_timing lower;
     assert(audio_iob_service_derive(&channel.radio_planner.workspace.service,&lower_limits,&lower,NULL)==AUDIO_OK &&
-        lower.reference_us==6500 && phase_model(lower.anchor_us,lower.reference_us)==AUDIO_E_TIMEOUT &&
-        phase_model(t.anchor_us,t.reference_us-125u)==AUDIO_E_TIMEOUT && phase_model(t.anchor_us,t.reference_us)==AUDIO_OK);
+        lower.reference_us==6500 &&
+        (AUDIO_WS63_PERIODIC_HOST_US==2000 ? t.anchor_us==8125u && t.reference_us==lower.reference_us :
+         phase_model(lower.anchor_us,lower.reference_us)==AUDIO_E_TIMEOUT &&
+         phase_model(t.anchor_us,t.reference_us-125u)==AUDIO_E_TIMEOUT) && phase_model(t.anchor_us,t.reference_us)==AUDIO_OK);
     assert(channel.radio_planner.budget.service.direction[0].sdu[0].ready_earliest_us==250-(int64_t)t.reference_us &&
         channel.radio_planner.budget.service.direction[0].sdu[0].ready_latest_us==5000-(int64_t)t.reference_us);
     audio_as_configuration invalid[2]={owner.ap[0],owner.ap[1]};invalid[0].format=audio_pcm_16k(20000);

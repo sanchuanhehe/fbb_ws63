@@ -47,6 +47,25 @@ class PeriodicBodyBuild(unittest.TestCase):
                     with self.assertRaises(SourceAuditReached):build_audio.main()
                 self.assertTrue((Path(folder)/'artifacts/ws63-audio/candidate/driver-command.json').is_file())
 
+    def test_explicit_host_budget_requires_same_owned_trace_profile_before_build(self):
+        class SourceAuditReached(Exception):pass
+        flags=self.base+['--pcm-secure','--parent-fresh-pair','--pcm-layout-capture',
+            '--pcm-tx-envelope','--pcm-rx-envelope','--pcm-post-phases','--pcm-body-task-service',
+            '--pcm-rx-admission-trace']
+        for host in ('1000','2000','4000'):
+            with tempfile.TemporaryDirectory() as folder,patch.object(build_audio,'ROOT',Path(folder)),\
+                patch.object(build_audio,'audit_pcm_host_stack_inputs',side_effect=SourceAuditReached),\
+                patch.object(sys,'argv',['build_audio.py','candidate']+flags+['--pcm-body-host-budget-us',host]):
+                with self.assertRaises(SourceAuditReached):build_audio.main()
+        bad=[flags+['--pcm-body-host-budget-us',v] for v in ('999','4001','2100','x')]
+        bad += [flags+['--pcm-body-host-budget-us','2000','--pcm-tx-block-start'],
+            self.base+['--pcm-body-host-budget-us','2000']]
+        for f in bad:
+            with tempfile.TemporaryDirectory() as folder,patch.object(build_audio,'ROOT',Path(folder)),\
+                patch.object(sys,'argv',['build_audio.py','rejected']+f),contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as error:build_audio.main()
+                self.assertEqual(error.exception.code,2);self.assertFalse((Path(folder)/'artifacts').exists())
+
     def test_missing_owners_and_mixed_modes_fail_before_artifacts(self):
         bad=[['--pcm-body-periodic']]
         for extra in ('--pcm-restart','--pcm-service-timing','--pcm-recovery','--pcm-psk4m','--pcm-tx-pressure',

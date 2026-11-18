@@ -1,0 +1,98 @@
+{
+  "version": 1,
+  "source_base": "92fc379a8e77fb3d03741557fe4b48ca77627958",
+  "recipe": "pcm-body-rx-chain.json",
+  "recipe_sha256": "1aab618c5b807af6fdf3c62f353684bb168570433e34029ff82513e7974d44e3",
+  "extra_arguments": [
+    "--pcm-body-host-budget-us",
+    "2000"
+  ],
+  "images": {
+    "A": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-periodic-single-fragment-node1-20261119-r1",
+        "SRAM_inputs": 127109,
+        "selected_OPEN": 2896,
+        "files": {
+          "manifest.json": "0bef759c3b2f8642cef8358f1f04f10dd1c2c83dbb3a4075efde31280d3337c7",
+          "ws63-audio.elf": "e3d26060abfccf22126cfd1d4f00bd9853e8f052c9be68bc77d1dc06f395d07d",
+          "ws63-audio-sign.bin": "5d048e0f2833432cbb409f3aea9ad5aa845a96332968ff5c7a7b4fa7c60ce429"
+        }
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-periodic-single-fragment-node2-20261119-r1",
+        "SRAM_inputs": 127109,
+        "selected_OPEN": 2896,
+        "files": {
+          "manifest.json": "2457dec244f02f7778bd072b2e217f5dd4b52543f09377ebf2ffa06842ab662d",
+          "ws63-audio.elf": "e57bc18026207c9a83b78ab297a625bf7d607e19351af70dbbdb7d64f3893a83",
+          "ws63-audio-sign.bin": "1e80f5fd5b5fc3c4334e7fb5f39120cbb673e309a14c228cca2e86964549f1d2"
+        }
+      }
+    ],
+    "B": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-body-host-budget-node1-20261119-r1",
+        "files": {
+          "manifest.json": "37496ccf6b9f3c56c5c90dc2b92b3562906c97fcf47c8b08cef8d63d7963111f",
+          "ws63-audio.elf": "f6a40d7383456f554fa6025674a112f87ea63bed7ab206ef4b2dad28455462a4",
+          "ws63-audio-sign.bin": "f6d8dc2997572f96954deab9b3933622177ba84fba2bf2037b4f3f658f126f1e"
+        }
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-body-host-budget-node2-20261119-r1",
+        "files": {
+          "manifest.json": "86e521c502a894f684c85e1c2901465aa074bc297560bdcef7e830ca04a23f98",
+          "ws63-audio.elf": "65f4ccf5b2755412255a371fbf2ac432492d1f04de4da3ea8b5ad07b12518746",
+          "ws63-audio-sign.bin": "67dcc65171db57ece5c0d3644cc2a00c58f42a8bad4df04cd27f889462d7d73b"
+        }
+      }
+    ]
+  },
+  "rounds": [
+    {
+      "index": 1,
+      "arm": "A",
+      "G": "23121301"
+    },
+    {
+      "index": 2,
+      "arm": "B",
+      "G": "23121301"
+    },
+    {
+      "index": 3,
+      "arm": "B",
+      "G": "23121305"
+    },
+    {
+      "index": 4,
+      "arm": "A",
+      "G": "23121305"
+    }
+  ],
+  "source_trigger_ms": 1000,
+  "observation_seconds": 30,
+  "model_host_us": {
+    "A": 1000,
+    "B": 2000
+  },
+  "expected_derived_us": {
+    "A": {
+      "A": 7125,
+      "R": 7125
+    },
+    "B": {
+      "A": 8125,
+      "R": 6500
+    }
+  },
+  "scope": "Model-input diagnostic via existing service solver/normal OPEN, not a new support/WCET/AUTO declaration",
+  "fixed": "BODY3/native323/MIC4/PCM320/10ms/F=B+4/cache60/local2ms/credit2/PHY",
+  "full_acceptance": false,
+  "device_effects": "Config/build no device action; serial_flash app write/nRESET; campaign resets both authorized boards; retirement snapshot halt/read/resume"
+}

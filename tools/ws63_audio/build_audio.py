@@ -1058,6 +1058,7 @@ def main():
     p.add_argument('--pcm-tx-native-frontier',action='store_true',help='isolated MEDIA diagnostic: last task TX attempt clocks across IRQ exclusion; no policy change')
     p.add_argument('--pcm-service-timing',action='store_true',help='isolated conditional A8ms/R6ms complete-SDU group collection and task r1 delivery; no calibrated clock/AUTO claim')
     p.add_argument('--pcm-body-periodic',action='store_true',help='isolated320B periodic BODY: implies timed/source-budget/source-jobs/receive-budget; no RF or hardware acceptance claim')
+    p.add_argument('--pcm-body-host-budget-us',type=int,help='explicit unverified RF-end to owned-complete-SDU model budget1000..4000us in125us steps; solver derives standard OPEN A/R, not a local r1 offset')
     p.add_argument('--pcm-body-task-service',action='store_true',help='isolated secure BODY task media service at Host entry and after TX; requires post-phase evidence, no deadline/queue/radio change')
     p.add_argument('--pcm-tx-block-start',action='store_true',help='default-OFF secure periodic BODY F=B storage comparison; same BODY/PCM/lengths, original node restored after safe retirement')
     p.add_argument('--pcm-body-transport',action='store_true',help='isolated baseline320B standard BODY over opaque native input; no RF header-owner/conformance claim')
@@ -1067,7 +1068,7 @@ def main():
     if a.pcm_body_periodic:
         defaults=vars(p.parse_args([a.name]));allowed={'name','control_node','service_db','service_properties','service_config',
             'service_channel','pcm_session','startup_policy','iob_open_lead_events','parent_timeout_ms','pcm_duration_ms',
-            'pcm_body_periodic','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace'}
+            'pcm_body_periodic','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us'}
         capture=(a.pcm_layout_capture,a.pcm_tx_envelope,a.pcm_rx_envelope)
         if (a.control_node not in (1,2) or not all((a.service_db,a.service_properties,a.service_config,a.service_channel,a.pcm_session)) or
             a.startup_policy!='ready-gate' or a.iob_open_lead_events!=20 or a.parent_timeout_ms!=5000 or
@@ -1081,6 +1082,10 @@ def main():
             if not (a.pcm_secure and a.pcm_post_phases):p.error('--pcm-body-task-service requires secure BODY and --pcm-post-phases')
             a.pcm_rx_entry=a.pcm_rx_task_dispatch=a.pcm_tx_only_flush=True
     elif a.pcm_body_task_service:p.error('--pcm-body-task-service requires --pcm-body-periodic')
+    if a.pcm_body_host_budget_us is not None and (not 1000<=a.pcm_body_host_budget_us<=4000 or
+        a.pcm_body_host_budget_us%125 or not (a.pcm_body_periodic and a.pcm_body_task_service and a.pcm_post_phases and
+        a.pcm_rx_admission_trace and a.pcm_secure and a.pcm_layout_capture and a.pcm_tx_envelope and a.pcm_rx_envelope) or a.pcm_tx_block_start):
+        p.error('--pcm-body-host-budget-us requires explicit secure BODY/trace/envelopes,1000..4000us in125us steps, and no block-start')
     if a.pcm_tx_block_start and not (a.pcm_body_periodic and a.pcm_body_task_service and a.pcm_secure and
         a.parent_fresh_pair and a.pcm_layout_capture and a.pcm_tx_envelope and a.pcm_rx_envelope and a.pcm_post_phases):
         p.error('--pcm-tx-block-start requires the isolated secure BODY task-service/post-phase/envelope baseline')
@@ -1361,6 +1366,7 @@ def main():
     env['WS63_AUDIO_PCM_RX_ENVELOPE']=str(int(a.pcm_rx_envelope))
     env['WS63_AUDIO_PCM_TX_ALIGN4']=str(int(a.pcm_tx_align4))
     env['WS63_AUDIO_PCM_TX_UNALIGNED_PROBE']=str(int(a.pcm_tx_unaligned_probe))
+    env['WS63_AUDIO_PCM_BODY_HOST_US']='' if a.pcm_body_host_budget_us is None else str(a.pcm_body_host_budget_us)
     env['WS63_AUDIO_PCM_TX_BLOCK_START']=str(int(a.pcm_tx_block_start))
     env['WS63_AUDIO_PCM_TX_CHECKED_COPY']=str(int(a.pcm_tx_checked_copy))
     env['WS63_AUDIO_PCM_TX_NATIVE_FRONTIER']=str(int(a.pcm_tx_native_frontier))
@@ -2072,6 +2078,8 @@ def main():
         'device_connect_version':2 if a.device_connect else 0,
         'pcm_body_transport_version':(2 if a.pcm_body_periodic else 1) if a.pcm_body_transport else 0,
         'pcm_body_periodic_version':int(a.pcm_body_periodic),
+        'pcm_body_timing_policy_version':(2 if a.pcm_body_host_budget_us is not None else 1) if a.pcm_body_periodic else 0,
+        'pcm_body_host_budget_us':a.pcm_body_host_budget_us if a.pcm_body_host_budget_us is not None else 1000,
         'pcm_body_periodic_journal_version':int(a.pcm_body_periodic),
         'pcm_body_observation_version':int(a.pcm_body_transport and a.pcm_layout_capture and a.pcm_tx_envelope and a.pcm_rx_envelope),
         'pcm_tx_pressure_version':int(a.pcm_tx_pressure),
@@ -2140,7 +2148,7 @@ def main():
         'pcm_submit_drain_version':1 if a.pcm_submit_drain else 0,
         'pcm_rx_notification_audit':media_session,
         'pcm_wake_budget_audit':a.pcm_service_timing,
-        'pcm_service_timing_policy':(service_timing_policy(a.pcm_source_budget,body_periodic=a.pcm_body_periodic) if a.pcm_service_timing else None),
+        'pcm_service_timing_policy':(service_timing_policy(a.pcm_source_budget,body_periodic=a.pcm_body_periodic,body_host_us=a.pcm_body_host_budget_us) if a.pcm_service_timing else None),
         'pcm_tx_frontier_version':int(a.pcm_service_timing),
         'pcm_tx_native_frontier_version':int(a.pcm_tx_native_frontier),
         'parent_auth_after_pcm_experiment':a.parent_auth_after_pcm,

@@ -1412,10 +1412,14 @@ static __attribute__((noinline)) void service_timing_report(void)
         channel.generation,t->source_generation,channel.native.wire.anchor_delay_us,channel.native.wire.reference_delay_us,
         t->source_budget.phase_us,t->tx_attempts,t->tx_accepted,t->tx_rejected,t->rx_mapped,
         t->clock_errors,t->origin_checks,t->origin_valid,t->tx_used);
-    osal_printk("[AUDIOPCM] BODY_PERIODIC_POLICY version=1 parent=%u generation=%u native_epoch=%u interval_us=%u sdu=320 body=323 mic=%u quantum_us=%u host_us=%u clock_us=%u ready_phase_us=%u ready_radius_us=%u derived_at_open=1 physical_bound_verified=0 irq=0\r\n",
-        channel.generation,t->source_generation,channel.native.epoch,channel.native.wire.first_period_us,AUDIO_WS63_MIC_BYTES,
+    osal_printk("[AUDIOPCM] BODY_PERIODIC_POLICY version=%u parent=%u generation=%u native_epoch=%u interval_us=%u sdu=320 body=323 mic=%u quantum_us=%u host_us=%u clock_us=%u ready_phase_us=%u ready_radius_us=%u derived_at_open=1 physical_bound_verified=0 irq=0\r\n",
+        AUDIO_WS63_PERIODIC_POLICY_VERSION,channel.generation,t->source_generation,channel.native.epoch,channel.native.wire.first_period_us,AUDIO_WS63_MIC_BYTES,
         AUDIO_WS63_PERIODIC_QUANTUM_US,AUDIO_WS63_PERIODIC_HOST_US,AUDIO_WS63_PERIODIC_CLOCK_US,
         AUDIO_WS63_PERIODIC_READY_PHASE_US,AUDIO_WS63_PERIODIC_READY_JITTER_US);
+#ifdef WS63_AUDIO_PCM_BODY_HOST_US
+    osal_printk("[AUDIOPCM] BODY_BUDGET_CONTRACT version=1 parent=%u generation=%u native_epoch=%u policy=2 source_ready=pcm-generation-complete submit_end=adapter-complete-SDU-entry host_begin=last-new-PDU-RF-end host_end=owned-complete-SDU dispatch_begin=protocol-target dispatch_end=formal-callback source_job_scope=due-to-Host-return source_job_us=%u source_job_verified=0 host_us=%u host_verified=0 clock_verified=0 irq=0\r\n",
+        channel.generation,t->source_generation,channel.native.epoch,WS63_PCM_SOURCE_JOB_US,AUDIO_WS63_PERIODIC_HOST_US);
+#endif
 #else
     osal_printk("[AUDIOPCM] SERVICE_TIMING_SCOPE generation=%u source_generation=%u version=2 anchor_us=8000 reference_us=6000 phase_us=%u setup_us=1000 grace_us=2000 attempts=%u accepted=%u rejected=%u rx_mapped=%u clock_errors=%u origins=%u origin_valid=%u samples=%u bound_verified=0 irq=0\r\n",
         channel.generation,t->source_generation,t->source_budget.phase_us,t->tx_attempts,t->tx_accepted,t->tx_rejected,t->rx_mapped,

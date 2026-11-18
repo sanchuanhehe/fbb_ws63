@@ -694,3 +694,56 @@ review/summary/输入SHA/初次离线分析错误在periodic-single-fragment-har
 F=B+4，不更改固件、UART、控制结果或正式观察器/质量判据以让当前轮通过。
 软件/模型/两SDK见上一节，实际B固件signed SHA保持5d048e0f/1e80f5fd，不将旧软件
 或本局部结果计为M0～M5完成，goal ACTIVE。
+
+## 2026-11-19 显式 Host 完整 SDU 预算与正常 OPEN（软件冻结）
+
+接续92fc379a8/17712a80，不能将“FIFO驻留已超过1ms”继续套入已满足的Host1000us
+假设。增加默认关闭的`--pcm-body-host-budget-us 2000`隔离候选，版本2，125us步长
+1000..4000仅是模型输入可编码范围，不是实板能力声明或已证明WCET。默认未选时
+保留policy1/1000us和历史判据。配置入口仍使用原`audio_ws63_pcm_periodic_timing()`，
+不另建求解器；同一`AUDIO_WS63_PERIODIC_HOST_US`同时进入提案/对端严格校验、
+service预算、radio planner影子复核。不能将影子feasible或请求接受称AUTO安装。
+
+|输入/记录|实际边界|证据及限制|
+|---|---|---|
+|ready phase/jitter|PCM实际生成完成，相对收集阈值|SOURCE_SCHEDULE.generated_us；声明250..5000us仍非物理上界|
+|submit bound500us|生成完成→Controller adapter完整SDU entry/owned复制|SERVICE_SDU_RECEIPT入口括号与TX_ACCEPT复制括号分开；公开池接受不替代它|
+|Host budget|最后NEW PDU完整RF帧结束→owned完整SDU，含native/Host排队及重组|原模型输入；FIFO发布之后测得驻留只能构成子区间，不是完整RF到完成时延|
+|dispatch grace2000us|协议条件投影目标→正式任务回调|保持原目标/准入策略与2ms门槛，未称标准容差|
+|source_job3000us|source due→整个Host callback返回|保留未验证假设；6ms以上实测反例不消失，不能等同生成完成或SDU receipt|
+|clock250us|模型时间转换输入|offset-only投影无已验证物理误差界，非精确r1|
+|数字消费|按既有绝对序号轴实际sink消费|60ms完整SDU-origin，不重复新增缓存；非已校准源到消费E2E|
+
+新增BODY_BUDGET_CONTRACT只在既有退休报告任务出口输出，声明上述责任边界和
+source_job_verified/host_verified/clock_verified均0；不新增逐帧日志或队列。
+A/R经现有完整PHY/slot/service/source-window模型推导：加密331B PHY data、2754us
+模型帧时长、双向各24tick/125us，A由7125推到8125us，R由7125推到6500us。
+R改变是原source-window可行性搜索的结果，不是手改本地目标。新值必须通过双方
+56B标准OPEN、原生安装和观测；不能只修改RX投影/r1，2ms/cache/credit/无线时隙
+不变。求解的3ms源作业、250us钟差等输入依然未证，因此本候选是判别实验，不能
+据模型通过宣布时间闭环、低时延/AUTO/标准互通。
+
+组合验证复用原normal BODY service/native RX/周期拆头及正式回调链：新增host2000
+编译模式，两池各9项ASan/UBSan（含原secure对照），测试正常OPEN双角色、实际RX
+消费者、首次BODY/identity、原策略拒绝、STOP/START模型/退休；Controller时钟/
+传输退休仍为夹具，非板端重启验收。工具测试见body-host-budget-software-20261119-r1/
+tool-tests-final.log；新增输入边界、误选/混合构建、预算/线上A/R不一致及伪造verified
+负测。独立Python预算回放仅限定当前GFSK1M行，不是替代C airtime引擎或RF证明。
+两SDK构建成功，223份生产C/H冻结；相对17712只3份生产文件变化（profile头、
+service_channel版本输出、退休时间契约输出），另有构建定义/工具/测试变更。
+两ELF音频SRAM输入127109B、选定OPEN入口栈保留和2896B，非全RAM/实际栈峰值。
+
+复现配置`tools/ws63_audio/configs/pcm-body-host-budget.json`固定recipe SHA、
+额外参数、两臂ELF/signed hash及四轮A301/B301/B305/A305。A为17712已优化单片
+核心，B为本候选；不重跑旧未优化核。冻结生产SHA/命令/JUnit/SDK/栈输出在
+artifacts/ws63-audio/body-host-budget-software-20261119-r1/，构建路径见配置。
+B signed SHA：node1 f6d8dc2997572f96954deab9b3933622177ba84fba2bf2037b4f3f658f126f1e；
+node2 67dcc65171db57ece5c0d3644cc2a00c58f42a8bad4df04cd27f889462d7d73b。
+
+硬件就绪：无活动实验，两板仅读296字段与上轮正常退休快照一致、CPU已恢复；
+证据readiness-body-host-budget-20261119-r1/preflight.json。软件提交后立即按固定
+四轮执行，每轮1000ms本地STOP触发/30s观察，实际源跨度另计。此处尚未执行新
+候选实板，不写通过。保留F=B+4/D=F+3、P₀=B+2/align4/MIC预算/EM重叠拒绝/
+真实退休恢复P₀；不混入F=B对照。F=B此前已8轮验证可运行但未改善迟到，保持
+默认OFF。标准周期BODY已有软件/两板正式链，链接态身份/类型索引唯一空口责任层
+仍缺音频板RF；E310接309不变，无第三方互通结论。

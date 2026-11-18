@@ -1,3 +1,23 @@
+Explicit periodic BODY Host budget comparison (no new transport)
+---------------------------------------------------------------
+Recipe: configs/pcm-body-host-budget.json pins parent recipe SHA, A/B images,
+extra --pcm-body-host-budget-us2000, fixed4 role order and actual source trigger.
+Resolve the existing pcm-body-rx-chain.json base arguments + extra_arguments,
+then append this recipe extra_arguments to build_audio.py NEW --control-node1.
+Use normal spaced CLI tokens (e.g. --pcm-body-host-budget-us 2000); node2 uses2.
+Dependencies: Python3/existing SDK/RV32 tools. Build writes only new artifacts;
+no flash/reset. Input is an UNVERIFIED RF-end->owned-complete-SDU model budget,
+not target tolerance or a chip capability. Existing C solver negotiates A/R;
+default policy1 stays historical. Manifest + cold BODY_BUDGET_CONTRACT + wire
+must agree; source-job/clock assumptions remain unverified. Outputs/commands/
+SHA/JUnit in artifacts/ws63-audio/body-host-budget-software-20261119-r1.
+Tests: unittest discover -s tools/ws63_audio -p test_body_transport_profile.py;
+-p test_periodic_body_evidence.py. Same existing host CMake host2000 targets.
+Hardware ONLY via existing serial_flash.py (app write+nRESET), control_campaign
+(resets both authorized23121301/23121305) and parked retirement snapshot
+(halt/read/resume). The config/build/replay does not operate devices. No309 RF,
+no third-party/WCET/M0-M5 approval inferred. See post-phase-budget.md contract.
+
 IOB buffer contract audit (read-only)
 -----------------------------------
 Dependencies: Python3, repository RISC-V binutils, hash-pinned Controller/Host;

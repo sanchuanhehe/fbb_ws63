@@ -1,3 +1,10 @@
+`pcm-body-host-budget.json`复用`pcm-body-rx-chain.json`固定SHA及其父arguments，
+追加`--pcm-body-host-budget-us 2000`；默认policy1/1000us，候选policy2/2000us。
+这是未验证输入的正常OPEN A/R求解对照，不是本地r1/2ms改动、产品能力或AUTO。
+配置固定两臂signed/ELF SHA和A301/B301/B305/A305四轮；两SDK串行，1000ms为G
+STOP触发，30s为观察而非源持续时长。构建不操作设备；烧录/复位/退休读取的
+既有工具与设备效果见上级README及docs/ws63_audio/post-phase-budget.md。
+
 # 可复现的隔离构建参数
 
 `pcm320-baseline.json`保存此前build-llcp-token-pcm320-node1-20261108-r1的完整业务

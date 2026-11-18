@@ -123,15 +123,18 @@ def coordinator_revisions(manifest):
     return {**{key:manifest.get(key,0) for key in COORDINATOR_REVISIONS+TRANSPORT_REVISIONS},
         **{key:manifest.get(key,default) for key,default in (('pcm_start_hold_node',None),('pcm_start_hold_us',0),('pcm_start_hold_effective_us',0))}}
 
-def service_timing_policy(source_budget=False,*,body_periodic=False):
+def service_timing_policy(source_budget=False,*,body_periodic=False,body_host_us=None):
     if type(source_budget) is not bool or type(body_periodic) is not bool:raise ValueError('explicit timing selections required')
+    if body_host_us is not None and (not body_periodic or type(body_host_us) is not int or
+            not 1000<=body_host_us<=4000 or body_host_us%125):
+        raise ValueError('explicit BODY Host model input1000..4000us in125us steps required')
     if body_periodic:
         if not source_budget:raise ValueError('periodic BODY requires source phase budget')
         return dict(version=3,anchor_mode='derived-at-open',reference_mode='minimum-A-then-source-window-R',
             setup_us=1000,dispatch_grace_us=2000,physical_bound_verified=False,
             source_phase_policy=dict(version=1,minimum_us=250,preferred_us=2000,quantum_us=125,source_job_us=3000,handoff_us=500),
-            body_policy=dict(version=1,interval_us=10000,sdu_bytes=320,body_bytes=323,
-                quantum_us=125,host_us=1000,clock_us=250,ready_phase_us=2625,ready_radius_us=2375,
+            body_policy=dict(version=2 if body_host_us is not None else 1,interval_us=10000,sdu_bytes=320,body_bytes=323,
+                quantum_us=125,host_us=1000 if body_host_us is None else body_host_us,clock_us=250,ready_phase_us=2625,ready_radius_us=2375,
                 reference_lt_period=True,buffer_origin='complete-SDU'))
     p=dict(version=2 if source_budget else 1,anchor_us=8000,reference_us=6000,
         setup_us=1000,dispatch_grace_us=2000,physical_bound_verified=False)
@@ -146,8 +149,27 @@ def _same_policy(a,b):
     return all(_same_policy(a[k],v) if type(v) is dict else type(a[k]) is type(v) and a[k]==v for k,v in b.items())
 
 
+def body_timing_policy(build):
+    """Typed model contract; absent fields retain historical policy1 exactly."""
+    if type(build) is not dict:raise ValueError('build object required')
+    version=build.get('pcm_body_timing_policy_version',1)
+    host=build.get('pcm_body_host_budget_us',1000)
+    if type(version) is not int or version not in (1,2) or type(host) is not int:
+        raise ValueError('typed BODY timing revision and budget required')
+    if version==1 and host!=1000 or version==2 and (not 1000<=host<=4000 or host%125):
+        raise ValueError('unknown BODY timing model input')
+    if version==2 and (build.get('pcm_secure_experiment') is not True or
+        build.get('pcm_tx_block_start_version',0)!=0 or
+        any(type(build.get(k)) is not int or build[k]!=1 for k in
+            ('pcm_body_periodic_version','pcm_body_task_service_version','pcm_post_phase_version',
+             'pcm_rx_admission_trace_version','pcm_tx_envelope_version','pcm_rx_envelope_version'))):
+        raise ValueError('policy2 requires the isolated secure BODY/trace/envelope owner')
+    return dict(version=version,host_us=host)
+
+
 def periodic_body_profile(build):
     """Read-only explicit v1 candidate policy, NOT hardware capture admission."""
+    budget=body_timing_policy(build)
     ints=dict(pcm_body_periodic_version=1,pcm_body_transport_version=2,pcm_service_duration_version=2,
         pcm_period_us=10000,pcm_sdu_bytes=320,pcm_pool_capacity_bytes=640,pcm_receive_cache_ms=60,
         pcm_duration_ms=1000,parent_timeout_ms=5000,iob_open_lead_events=20)
@@ -177,12 +199,12 @@ def periodic_body_profile(build):
         type(build.get('pcm_secure_experiment')) is not bool or
         build.get('parent_fresh_pair_experiment') is not build['pcm_secure_experiment'] or
         build.get('pcm_receive_budget_version')!=1 or type(build.get('pcm_receive_budget_version')) is not int or
-        not _same_policy(build.get('pcm_service_timing_policy'),service_timing_policy(True,body_periodic=True))):
+        not _same_policy(build.get('pcm_service_timing_policy'),service_timing_policy(True,body_periodic=True,body_host_us=budget['host_us'] if budget['version']==2 else None))):
         raise ValueError('explicit periodic BODY v1 candidate and exact declared policy required')
     block=tx_block_start_policy(build)
     chain=rx_admission_policy(build)
     return dict(period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
-        block_start_version=block,rx_admission_trace_version=chain,
+        block_start_version=block,rx_admission_trace_version=chain,timing_budget=budget,
         journal_version=build.get('pcm_body_periodic_journal_version',0),
         rx_entry_version=build.get('pcm_rx_entry_version',0),
         identity_cache_version=build.get('pcm_crypto_identity_cache_version',0),
@@ -786,7 +808,12 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
     source_budget=[b.get('pcm_source_budget_experiment',False) for b in expected.values()]
     if any(type(v) is not bool for v in source_budget) or source_budget[0]!=source_budget[1] or source_budget[0] and not all(service+wake):
         raise ValueError('matching explicit source budget placement requires service/wake builds')
-    timing_policy=service_timing_policy(source_budget[0],body_periodic=periodic_body)
+    budget=None
+    if periodic_body:
+        budgets=[body_timing_policy(b) for b in expected.values()]
+        if budgets[0]!=budgets[1]:raise ValueError('matching explicit BODY timing inputs required')
+        budget=budgets[0]['host_us'] if budgets[0]['version']==2 else None
+    timing_policy=service_timing_policy(source_budget[0],body_periodic=periodic_body,body_host_us=budget)
     source_jobs=[b.get('pcm_source_jobs_audit',False) for b in expected.values()]
     if any(type(v) is not bool for v in source_jobs) or source_jobs[0]!=source_jobs[1] or source_jobs[0] and not all(source_budget+service+wake):
         raise ValueError('matching explicit source job observations require source/service/wake budgets')

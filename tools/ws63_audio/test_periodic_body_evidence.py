@@ -28,9 +28,17 @@ def build(secure=False,node=1):
     return m
 
 
-def fixture(role=0,secure=False,node=1,instant=10000):
+def fixture(role=0,secure=False,node=1,instant=10000,host_us=None):
     a,r=(7125,7125) if secure else (6875,7375)
+    if host_us is not None:
+        assert secure
+        a=((3000+2754+host_us+250+124)//125)*125
+        r=next(r for r in range(6500,10000,125) if any(250+p+3000<=r-1250 and
+            250+p+3500<=((a+r)%10000 or 10000)-250 for p in range(250,2001,125)))
     bits=int.from_bytes(expected_wire(instant,logical_id=3),'little')
+    if host_us is not None:
+        for off,n,v in ((64,16,48),(326,9,24),(335,9,24)):
+            bits=(bits&~(((1<<n)-1)<<off))|(v<<off)
     for off,n,v in ((120,24,a),(144,24,r)):bits=(bits&~(((1<<n)-1)<<off))|(v<<off)
     wire=bits.to_bytes(56,'little');rows=[]
     def row(tag,values,subsystem='PCM'):
@@ -95,9 +103,15 @@ def fixture(role=0,secure=False,node=1,instant=10000):
     row('SERVICE_TIMING_SCOPE',dict(generation=7,source_generation=19,version=3,anchor_us=a,reference_us=r,phase_us=phase,setup_us=1000,
         grace_us=2000,attempts=4,accepted=4,rejected=0,rx_mapped=300,clock_errors=0,origins=1,origin_valid=1,samples=4,bound_verified=0,irq=0))
     row('BODY_TRANSPORT',dict(version=2,parent=7,epoch=2,role=role,business=320,body=323,mic=4 if secure else 0,native='opaque',
-        source='software-body-only',RF_unique_head='unknown',timing='conditional',policy=1,anchor=a,reference=r,irq=0),'CTRL')
-    row('BODY_PERIODIC_POLICY',dict(version=1,parent=7,generation=19,native_epoch=2,interval_us=10000,sdu=320,body=323,mic=4 if secure else 0,
-        quantum_us=125,host_us=1000,clock_us=250,ready_phase_us=2625,ready_radius_us=2375,derived_at_open=1,physical_bound_verified=0,irq=0))
+        source='software-body-only',RF_unique_head='unknown',timing='conditional',policy=2 if host_us is not None else 1,anchor=a,reference=r,irq=0),'CTRL')
+    row('BODY_PERIODIC_POLICY',dict(version=2 if host_us is not None else 1,parent=7,generation=19,native_epoch=2,interval_us=10000,sdu=320,body=323,mic=4 if secure else 0,
+        quantum_us=125,host_us=1000 if host_us is None else host_us,clock_us=250,ready_phase_us=2625,ready_radius_us=2375,derived_at_open=1,physical_bound_verified=0,irq=0))
+    if host_us is not None:
+        row('BODY_BUDGET_CONTRACT',dict(version=1,parent=7,generation=19,native_epoch=2,policy=2,
+            source_job_us=3000,source_job_verified=0,host_us=host_us,host_verified=0,clock_verified=0,irq=0,
+            source_ready='pcm-generation-complete',submit_end='adapter-complete-SDU-entry',
+            host_begin='last-new-PDU-RF-end',host_end='owned-complete-SDU',dispatch_begin='protocol-target',
+            dispatch_end='formal-callback',source_job_scope='due-to-Host-return'))
     row('SOURCE_PHASE_BUDGET',dict(generation=7,source_generation=19,checks=1,failures=0,valid=1,minimum_us=250,preferred_us=2000,quantum_us=125,
         source_job_us=3000,handoff_us=500,phase_us=phase,due_us=origin,source_end_us=origin+3000,rx_ready_us=origin+3500,
         collection_slack_us=origin_through-origin-3000,receive_slack_us=origin_point-origin-3500,irq=0))
@@ -116,6 +130,38 @@ def fixture(role=0,secure=False,node=1,instant=10000):
 
 
 class PeriodicBodyEvidence(unittest.TestCase):
+    def test_explicit_host_budget_uses_actual_wire_and_keeps_unknown_bounds(self):
+        from pcm_profile import body_timing_policy
+        from service_timing_evidence import periodic_body_scope
+        for host in (1000,2000,4000):
+            for role in (0,1):
+                raw,wire=fixture(role,True,host_us=host)
+                budget=dict(version=2,host_us=host)
+                r=periodic_body_scope(raw,7,19,2,role,wire,body_budget=budget)
+                self.assertTrue(r['observation_pass'],r)
+                self.assertFalse(r['full_acceptance']);self.assertFalse(r['header_owner_proven'])
+                bits=int.from_bytes(wire,'little')
+                for off in (120,144):
+                    bad=(bits^(125<<off)).to_bytes(56,'little')
+                    self.assertFalse(periodic_body_scope(raw,7,19,2,role,bad,body_budget=budget)['observation_pass'])
+                for before,after in ((b'host_verified=0',b'host_verified=1'),
+                    (b'source_job_verified=0',b'source_job_verified=1'),
+                    (b'host_end=owned-complete-SDU',b'host_end=application-callback'),
+                    (b'host_us='+str(host).encode(),b'host_us=0')):
+                    self.assertFalse(periodic_body_scope(raw.replace(before,after),7,19,2,role,wire,body_budget=budget)['observation_pass'])
+                self.assertFalse(periodic_body_scope(raw,7,19,2,role,wire)['observation_pass'])
+        meta=build(True)
+        meta.update(pcm_body_timing_policy_version=2,pcm_body_host_budget_us=2000,
+            pcm_body_task_service_version=1,pcm_post_phase_version=1,pcm_rx_admission_trace_version=1,
+            pcm_tx_envelope_version=1,pcm_rx_envelope_version=1)
+        self.assertEqual(body_timing_policy(meta),dict(version=2,host_us=2000))
+        for key,value in (('pcm_body_host_budget_us',True),('pcm_body_host_budget_us',2100),
+            ('pcm_body_timing_policy_version',True),('pcm_tx_block_start_version',1),
+            ('pcm_secure_experiment',False),('pcm_rx_admission_trace_version',0)):
+            with self.assertRaises(ValueError):body_timing_policy(dict(meta,**{key:value}))
+        self.assertEqual(service_timing_policy(True,body_periodic=True)['body_policy']['host_us'],1000)
+        with self.assertRaises(ValueError):service_timing_policy(True,body_host_us=2000)
+
     def test_failure_capture_is_typed_owned_and_required_when_selected(self):
         from test_secure_pcm_evidence import child_trace
         raw,_=fixture(0,True);meta=dict(build(True),child_crypto_failure_version=1)

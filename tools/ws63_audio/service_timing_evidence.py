@@ -723,13 +723,15 @@ def failed_service_timing_observation(data,role,source_budget=False,clock_provid
     return result
 
 
-def periodic_body_scope(data,parent,generation,epoch,role,wire):
+def periodic_body_scope(data,parent,generation,epoch,role,wire,*,body_budget=None):
     """Versioned wire/policy agreement; not full PHY re-derivation or RF proof."""
     b=_row(data,'BODY_TRANSPORT','version parent epoch role business body mic policy anchor reference irq','CTRL')
     p=_row(data,'BODY_PERIODIC_POLICY','version parent generation native_epoch interval_us sdu body mic quantum_us host_us clock_us ready_phase_us ready_radius_us derived_at_open physical_bound_verified irq','PCM')
     bits=int.from_bytes(wire,'little');field=lambda off,n:(bits>>off)&((1<<n)-1)
-    expected=dict(version=1,parent=parent,generation=generation,native_epoch=epoch,interval_us=10000,sdu=320,body=323,
-        quantum_us=125,host_us=1000,clock_us=250,ready_phase_us=2625,ready_radius_us=2375,derived_at_open=1,physical_bound_verified=0,irq=0)
+    version=1 if body_budget is None else body_budget['version']
+    host=1000 if body_budget is None else body_budget['host_us']
+    expected=dict(version=version,parent=parent,generation=generation,native_epoch=epoch,interval_us=10000,sdu=320,body=323,
+        quantum_us=125,host_us=host,clock_us=250,ready_phase_us=2625,ready_radius_us=2375,derived_at_open=1,physical_bound_verified=0,irq=0)
     checks=dict(unique_scope_and_policy=bool(b and p),wire_geometry=False,wire_scope=False,engineering_policy=False)
     if b and p:
         checks['wire_geometry']=(0<field(120,24)<=20000 and 0<field(144,24)<10000 and
@@ -738,15 +740,39 @@ def periodic_body_scope(data,parent,generation,epoch,role,wire):
             all(field(off,n)==v for off,n,v in ((240,12,320),(252,12,320),(264,20,10000),(284,20,10000),
                 (304,11,327),(315,11,327),(344,4,1),(348,4,1),(416,8,1),(424,8,1))))
         checks['wire_scope']=(all(b[k]==v for k,v in dict(version=2,parent=parent,epoch=epoch,role=role,
-            business=320,body=323,policy=1,anchor=field(120,24),reference=field(144,24),irq=0).items()) and
+            business=320,body=323,policy=version,anchor=field(120,24),reference=field(144,24),irq=0).items()) and
             b['mic']==p['mic'] in (0,4) and all(b.get(k)==v for k,v in dict(native='opaque',source='software-body-only',
                 RF_unique_head='unknown',timing='conditional').items()))
         checks['engineering_policy']=all(p[k]==v for k,v in expected.items())
+    if version==2:
+        contract=_row(data,'BODY_BUDGET_CONTRACT',
+            'version parent generation native_epoch policy source_job_us source_job_verified host_us host_verified clock_verified irq','PCM')
+        values=dict(version=1,parent=parent,generation=generation,native_epoch=epoch,policy=2,
+            source_job_us=3000,source_job_verified=0,host_us=host,host_verified=0,clock_verified=0,irq=0,
+            source_ready='pcm-generation-complete',submit_end='adapter-complete-SDU-entry',
+            host_begin='last-new-PDU-RF-end',host_end='owned-complete-SDU',dispatch_begin='protocol-target',
+            dispatch_end='formal-callback',source_job_scope='due-to-Host-return')
+        checks['explicit_unverified_budget_boundaries']=bool(contract and all(contract.get(k)==v for k,v in values.items()))
+        # Independent standard GFSK1M full-frame calculation for THIS row only.
+        # Not a new airtime engine/capability or a device latency/WCET claim.
+        frame=10+32+40+(327+4)*8+24
+        slots=(frame+125+124)//125
+        anchor=((slots*125+frame+host+250+124)//125)*125
+        refs=[r for r in range(6500,10000,125) if any(
+            250+phase+3000<=r-1250 and 250+phase+3500<=((anchor+r)%10000 or 10000)-250
+            for phase in range(250,2001,125))]
+        checks['model_A_R_derived']=bool(refs and p and p['mic']==4 and
+            field(120,24)==anchor and field(144,24)==refs[0] and
+            all(field(off,n)==v for off,n,v in ((64,16,slots*2),(326,9,slots),(335,9,slots),
+                (80,16,125),(96,16,125),(224,4,0),(228,4,0),(232,2,0),(234,2,0),
+                (236,2,3),(238,2,3),(432,1,0),(433,1,0))))
+    else:
+        checks['no_unselected_budget_contract']=b'] BODY_BUDGET_CONTRACT ' not in data
     return dict(checks=checks,observation_pass=all(checks.values()),scope_record=b,policy_record=p,
         full_phy_derived=False,header_owner_proven=False,standard_RF_proven=False,full_acceptance=False)
 
 
-def service_timing_observation(data,generation,stream,epoch,role,wire,source_budget=False,clock_provider=0,*,body_periodic=False):
+def service_timing_observation(data,generation,stream,epoch,role,wire,source_budget=False,clock_provider=0,*,body_periodic=False,body_budget=None):
     """Join by actual owned ticket/group; never infer matching adjacent pulses."""
     if (any(type(v) is not int or not 0<v<2**32 for v in (generation,stream,epoch)) or
         type(role) is not int or role not in (0,1) or type(wire) is not bytes or len(wire)!=56 or type(source_budget) is not bool):
@@ -778,7 +804,7 @@ def service_timing_observation(data,generation,stream,epoch,role,wire,source_bud
     if body_periodic:
         identities=rx_identity_observation(data,generation,epoch,role,wire)['records']['RX_IDENTITY']
         checks['native_BODY_extent']=bool(len(identities)==4 and all(v and v['bytes']==323 for v in identities))
-        body_scope=periodic_body_scope(data,generation,stream,epoch,role,wire)
+        body_scope=periodic_body_scope(data,generation,stream,epoch,role,wire,body_budget=body_budget)
         checks['explicit_periodic_body_policy']=body_scope['observation_pass']
     phase_budget=None
     if source_budget:checks['source_phase_budget']=False
@@ -975,7 +1001,8 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
     wires=re.findall(rb'^\[AUDIOCTRL\] SERVICE_CHANNEL_READY [^\r\n]*\bwire=([0-9a-f]{112})(?: |\r?$)',data,re.M)
     if not ready or len(wires)!=1 or (ready['generation'],ready['epoch'],ready['role'])!=(parent,epoch,role):
         raise ValueError('one owned normal READY and exact accepted56B wire required')
-    result=service_timing_observation(data,parent,generation,epoch,role,bytes.fromhex(wires[0].decode()),True,body_periodic=True)
+    kwargs={'body_budget':profile['timing_budget']} if profile['timing_budget']['version']==2 else {}
+    result=service_timing_observation(data,parent,generation,epoch,role,bytes.fromhex(wires[0].decode()),True,body_periodic=True,**kwargs)
     p=result['body_policy']['policy_record']
     result['checks']['manifest_MIC_matches_policy']=bool(p and p['mic']==profile['mic_bytes'])
     from parameter_evidence import rx_entry_observation

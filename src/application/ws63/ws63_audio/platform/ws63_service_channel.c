@@ -1671,8 +1671,8 @@ static __attribute__((noinline)) audio_result work_open(ws63_service_channel *s)
     if(r!=AUDIO_OK)return fail(s,r);
 #ifdef WS63_AUDIO_PCM_BODY_TRANSPORT
 #ifdef WS63_AUDIO_PCM_BODY_PERIODIC
-    osal_printk("[AUDIOCTRL] BODY_TRANSPORT version=2 parent=%u epoch=%u role=%u business=320 body=323 mic=%u native=opaque source=software-body-only RF_unique_head=unknown timing=conditional policy=1 anchor=%u reference=%u irq=0\r\n",
-        s->generation,s->native.epoch,s->role,AUDIO_WS63_MIC_BYTES,s->native.wire.anchor_delay_us,s->native.wire.reference_delay_us);
+    osal_printk("[AUDIOCTRL] BODY_TRANSPORT version=2 parent=%u epoch=%u role=%u business=320 body=323 mic=%u native=opaque source=software-body-only RF_unique_head=unknown timing=conditional policy=%u anchor=%u reference=%u irq=0\r\n",
+        s->generation,s->native.epoch,s->role,AUDIO_WS63_MIC_BYTES,AUDIO_WS63_PERIODIC_POLICY_VERSION,s->native.wire.anchor_delay_us,s->native.wire.reference_delay_us);
 #else
     osal_printk("[AUDIOCTRL] BODY_TRANSPORT version=1 parent=%u epoch=%u role=%u business=320 body=323 mic=%u native=opaque source=software-body-only RF_unique_head=unknown timing=local irq=0\r\n",
         s->generation,s->native.epoch,s->role,AUDIO_WS63_MIC_BYTES);

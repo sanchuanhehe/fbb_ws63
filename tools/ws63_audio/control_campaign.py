@@ -236,6 +236,8 @@ def main():
                       'pcm_rx_notification_audit':m.get('pcm_rx_notification_audit',False),
                       'pcm_wake_budget_audit':m.get('pcm_wake_budget_audit',False),
                       'pcm_service_timing_policy':m.get('pcm_service_timing_policy'),
+                      'pcm_body_timing_policy_version':m.get('pcm_body_timing_policy_version',1 if m.get('pcm_body_periodic_version') else 0),
+                      'pcm_body_host_budget_us':m.get('pcm_body_host_budget_us',1000),
                       'pcm_tx_frontier_version':m.get('pcm_tx_frontier_version',0),
                       'pcm_tx_native_frontier_version':m.get('pcm_tx_native_frontier_version',0),
                       'parent_auth_after_pcm_experiment':m.get('parent_auth_after_pcm_experiment',False),

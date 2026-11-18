@@ -1,3 +1,13 @@
+2026-11-19 显式Host预算/正常OPEN软件冻结（goal ACTIVE）
+保持现有BODY3/native323/PCM320/F=B+4/60ms/2ms/credit2/PHY；默认policy1不改。
+候选policy2以未验证Host2000us输入复用既有service/source-window求解器，正常协商
+A8125/R6500，非本地r1补丁或AUTO。source_job3000及clock250仍未证明，退休报告
+显式区分PCM生成/adapter完整SDU/RF结束到owned完成/正式派发/整个Host返回。
+两池各9相关模型、工具负测和2SDK通过；SRAM输入127109/选定OPEN2896B非全预算。
+配置pcm-body-host-budget.json固定A301/B301/B305/A305；两板preflight静止/CPU恢复，
+下一立即执行实板，不再追加模型代替。原FAIL/RF唯一封装/安全恢复/重启/AUTO/
+高格式低时延/SLE/长测及M0～M5未完成。详post-phase-budget.md最新节。
+
 2026-11-19 17712a80单片核心A/B四轮实板（goal ACTIVE）
 原定A301/B301/B305/A305全部执行；A214/B220正式=消费、bad/重复0，4原总FAIL
 保留，无一致交付改善证明。8终态资源0/credit2，16尾帧全消费，815 TX退休仍全

@@ -16,7 +16,7 @@ int main(void)
             .qos={.interval_us=10000,.maximum_sdu=320,.transport_ms=20,.buffer_ms=60,.set_id=1,.group_id=1}};
         ap[1]=ap[0];audio_iob_wire w;
         assert(audio_ws63_pcm_proposal(ap,(uint8_t)role,0x123456,3200+phase,&w)==AUDIO_OK);
-        assert(w.reference_delay_us==(AUDIO_WS63_MIC_BYTES?7125u:7375u) && w.anchor_delay_us!=8000 && audio_ws63_pcm_peer_supported(ap,(uint8_t)role,&w));
+        assert(w.reference_delay_us==(AUDIO_WS63_PERIODIC_HOST_US==2000?6500u:AUDIO_WS63_MIC_BYTES?7125u:7375u) && w.anchor_delay_us!=8000 && audio_ws63_pcm_peer_supported(ap,(uint8_t)role,&w));
         ws63_native_iob_start_plan p,before;memset(&before,0xa5,sizeof(before));p=before;
         audio_result r=ws63_native_iob_translate_owned(&w,&live,10000,crypto,&p);
         unsigned duration=w.event_interval*125u;
