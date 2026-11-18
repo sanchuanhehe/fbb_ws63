@@ -240,13 +240,16 @@ static audio_result push_timed(audio_periodic_rx *r,uint32_t generation,
     if(!r->initialized || !r->timed)return AUDIO_E_STATE;
     if(generation!=r->stream.generation)return AUDIO_E_STALE;
     ++r->causes.push_attempts;
-    unsigned fragment=(unsigned)(counter%r->fragments),offset=fragment*r->max_pdu;
+    /* The native single-PDU SDU keeps its full64-bit identity without the
+     * software division/remainder calls. General fragment geometry remains
+     * unchanged; observe() below still decides admission at the same boundary. */
+    unsigned fragment=r->fragments==1u?0u:(unsigned)(counter%r->fragments),offset=fragment*r->max_pdu;
     if(length>r->max_pdu || length>r->max_sdu-offset){
         ++r->stats.invalid;++r->causes.push_invalid;return AUDIO_E_DATA;
     }
     r->busy=1;uint64_t now=0;audio_result result=observe(r,&now);
     int clock_failed=result!=AUDIO_OK,old_stale=0;
-    uint64_t group=counter/r->fragments;
+    uint64_t group=r->fragments==1u?counter:counter/r->fragments;
     if(result==AUDIO_OK && now>=delivery){
         ++r->timing.rejected_late;result=AUDIO_E_TIMEOUT;
         timing_failure(r,AUDIO_PERIODIC_LATE_PUSH,group,delivery,deadline,now,length,AUDIO_RX_LOST,projection);
@@ -329,7 +332,7 @@ static audio_result push_framed(audio_periodic_rx *r,uint32_t generation,
     audio_result result=audio_iob_periodic_frame_decode(body,size,&frame);
     if(result!=AUDIO_OK)return result;
     if(!r->fragments || r->fragments>AUDIO_PERIODIC_FRAGMENTS)return AUDIO_E_STATE;
-    unsigned fragment=(unsigned)(counter%r->fragments);
+    unsigned fragment=r->fragments==1u?0u:(unsigned)(counter%r->fragments);
     const audio_iob_periodic_geometry geometry={r->max_sdu,r->max_pdu};
     audio_iob_periodic_shape shape;
     result=audio_iob_periodic_shape_get(&geometry,fragment,&shape);
@@ -371,7 +374,10 @@ static audio_result push_identified(audio_periodic_rx *r,uint32_t generation,
        id->counter-id->ordinal<id->group*id->sdus_per_group*r->fragments)
         return AUDIO_E_DATA;
     const uint64_t maximum=(UINT64_C(1)<<39)-1u;
-    if(id->sdu>(maximum-id->fragment)/r->fragments)return AUDIO_E_DATA;
+    /* Earlier checks already prove SDU<=maximum and fragment0 for a
+     * one-fragment SDU. Retain the full-width overflow test for every other
+     * geometry, rather than truncating the logical SDU/counter to32bits. */
+    if(r->fragments!=1u && id->sdu>(maximum-id->fragment)/r->fragments)return AUDIO_E_DATA;
     if(projection && (projection->protocol_tick!=id->delivery.coarse ||
        projection->protocol_fine_us!=id->delivery.fine_us))return AUDIO_E_DATA;
     /* Native PDU counters include their independent origin. Assembly instead

@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 static audio_periodic_rx rx,saved;
-static uint8_t pcm[320],body[163];
+static uint8_t pcm[320],body[323];
 static uint64_t now,slow;
 static unsigned reads,calls,valid,lost;
 static uint16_t sequence[16];
@@ -159,10 +159,35 @@ static void stop_restart(void)
     assert(push(&id,10000)==AUDIO_E_STALE && !rx.stats.used && !calls);
     assert(audio_periodic_stop(&rx)==AUDIO_OK);
 }
+/* Exercise the actual complete-SDU framed/timed chain at39-bit and public
+ *16-bit wrap boundaries, alongside all unchanged two-fragment cases above. */
+static void one_fragment(void)
+{
+    const uint64_t groups[]={0,1,65535,65536,UINT64_C(0xffffffff),UINT64_C(0x100000000),
+        (UINT64_C(1)<<39)-2u,(UINT64_C(1)<<39)-1u};
+    for(unsigned n=0;n<sizeof(groups)/sizeof(groups[0]);n++)for(unsigned phase=0;phase<3;phase++) {
+        open_rx();assert(audio_periodic_stop(&rx)==AUDIO_OK);
+        const audio_callbacks cb={.receive=receive};
+        assert(audio_periodic_init_timed(&rx,(audio_stream_handle){7,2},320,320,&cb,clock_read,NULL)==AUDIO_OK);
+        audio_iob_wire w=wire(1);w.first_pdu=w.second_pdu=320;w.first_new_packets=w.second_new_packets=1;
+        audio_iob_periodic_identity id=identity(&w,0,groups[n],groups[n],0);
+        assert(id.group==groups[n] && id.sdu==groups[n] && id.pdus_per_sdu==1 && !id.fragment);
+        const audio_iob_periodic_geometry geometry={320,320};size_t bytes=0;
+        assert(audio_iob_periodic_sdu_encode(&geometry,0,0,pcm,320,body,sizeof(body),&bytes)==AUDIO_OK && bytes==323);
+        assert(body[0]==0 && body[1]==10 && body[2]==0);
+        now=9999u+phase;
+        assert(audio_periodic_push_identified(&rx,7,&id,body,bytes,10000,12000,NULL)==(phase?AUDIO_E_TIMEOUT:AUDIO_OK));
+        if(!phase) {
+            assert(audio_periodic_push_identified(&rx,7,&id,body,bytes,10000,12000,NULL)==AUDIO_E_STALE);
+            now=10000;assert(audio_periodic_poll_timed(&rx)==AUDIO_OK && valid==1 && !lost && sequence[0]==(uint16_t)groups[n]);
+        } else assert(!valid && !calls && !rx.stats.used);
+        assert(audio_periodic_stop(&rx)==AUDIO_OK);
+    }
+}
 int main(int argc,char **argv)
 {
     assert(argc==2);switch(atoi(argv[1])) {
     case 0:axes();break;case 1:invalid_identity();break;case 2:duplicates_and_missing();break;
-    case 3:reanchor();break;case 4:deadlines();break;case 5:stop_restart();break;default:assert(0);
+    case 3:reanchor();break;case 4:deadlines();break;case 5:stop_restart();break;case 6:one_fragment();break;default:assert(0);
     } return 0;
 }

@@ -1,3 +1,11 @@
+2026-11-19 单片周期接收核心等价优化软件冻结（goal ACTIVE）
+fragments1直接组counter/片0及已验证SDU上界，省去4次64bit除/余；多片/全部
+身份/头/长度/别名/时钟/重复/期限检查保持，observe位置不动。两池各24相关模型/
+2SDK通过，SRAM输入127109/OPEN选定2896B不变，非全RAM/峰值。未新实板，不预判
+CPU耗时或修复FIFO~1ms；下一固定A301/B301/B305/A305，同追踪/媒体/r1/缓存/
+credit/无线/旧门槛，真实源跨度独立统计。原FAIL与完整goal不变。详post-phase-
+budget.md最新节和periodic-single-fragment-software-20261119-r1。
+
 2026-11-19 d9ff9b8e逐帧RX链两角色实板（goal ACTIVE）
 G301/T305及G305/T301正常停止释放；正式=消费214、内容/重复0，2原总FAIL保留。
 175准入晚只捕获8条：均在条件target前发布，FIFO wait792..1189us、取后287..334us

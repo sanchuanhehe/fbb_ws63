@@ -603,3 +603,37 @@ python3 artifacts/ws63-audio/body-rx-chain-hardware-20261119-r1/seal.py
 hardware-20261119-r1。软件d9ff9b8e，2signed SHA沿前节。原构建r1 header gate
 FAIL和profile测试夹具FAIL保留；两SDK223生产C/H与提交核对。不将新观测当修复
 性能，下一步按这些分段证据做必要实现并优先返回实板，goal ACTIVE。
+
+## 2026-11-19 单片周期接收算术等价优化（软件冻结，goal ACTIVE）
+
+承接f126f571的8条真实入队/取出/身份/准入分段。当前普通BODY为一个PDU一个
+SDU，core/audio_periodic.c仍在push_identified/push_framed/push_timed执行通用
+64bit除/余。仅对已验证fragments==1分支直接用组counter/片0、沿用已检查39bit
+SDU上界；多片保留原64bit算术与溢出检查。没有截断counter/SDU，没有合并编号
+作用域；正文头/分段/长度/SDU编号、别名/代次/投影/边界和重复/乱序检查都保留。
+observe和now>=delivery判断仍在原位置，不提前采样时间规避解析超时；未改r1/
+2ms/PCM320/10ms/缓存60ms/F=B+4/credit/PHY/调度。默认通用核心不新设实验开关，
+实际A/B由已冻结源码/镜像区别，不伪造协议能力或版本变化。
+
+两池各24项相关ASan/UBSan模型通过：39bit最大及32/16bit边界、恰好target前/等于/
+之后准入、原多片身份/重组/冲突/缺失/超时/STOP/重启、完整原生FIFO→service→
+正式PCM回调/数字sink。测试驱动r1在枚举未构建目标时缺command退出，未运行测试；
+保留原件，修正枚举后r2实际通过。没有新增QEMU/原厂构造组合或重复全工具测试，
+原1411工具结果按已有源码范围复用。两个SDK成功，223个生产C/H快照一致；相对
+对照d9ff9b8e只有audio_periodic.c生产改动。SRAM输入127109B/OPEN选定2896B不变，
+不是全RAM/Host或异常峰值。实际ELF四处通用除/余调用均有fragments==1跳过分支，
+多片仍保留helper；这是选定函数指令证据和C等价边界，不是ROM/WCET证明。
+
+证据artifacts/ws63-audio/periodic-single-fragment-software-20261119-r1/、两个
+build/stack-periodic-single-fragment-node{1,2}-20261119-r1；checks-r2.json/两池
+JUnit、source快照、选定push*.asm、candidate-freeze.json保存命令/输入与ELF/map。
+最终signed SHA256：
+node1 5d048e0f2833432cbb409f3aea9ad5aa845a96332968ff5c7a7b4fa7c60ce429
+node2 1e80f5fd5b5fc3c4334e7fb5f39120cbb673e309a14c228cca2e86964549f1d2
+
+下一固定A301/B301/B305/A305四轮（A=d9ff9b8e原trace镜像，B本等价核心），每轮
+G1000ms本地STOP触发/30s观察，实际源跨度另计。相同追踪、格式、无线和原验收；
+不因模型或跳过helper就声明减少FIFO等待/整体迟到改善。队列包含ISR尾部/Host
+前序/桥接等待，不将8个前缀推广为175帧根因，旧FAIL/167未采样及UNCONFIRMED
+保留。先选择性提交、确认两板静止再运行；无RF/LA/ES8311操作。协议更新/AUTO、
+安全恢复/SDK再次START、普通SLE、高格式低时延/长测和M0～M5仍未完成。
