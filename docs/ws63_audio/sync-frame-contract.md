@@ -4029,3 +4029,52 @@ RELEASE/资源0，未验SDK再次START或STOP中间路径关联读回。未改�
 链接态身份、条件类型索引及硬件唯一空口头仍无音频板RF证据；不能由这些正式
 回调认定标准互通。E310仍接309未改；既有align4/MIC/重叠/原地址恢复/退休保护
 保持。下一Host预算/实际协议更新/恢复工作不被RF未知长期阻塞，完整goal未完成。
+
+2026-11-19 标准周期 BODY 的 SDK 保留通道再次 START 候选
+----------------------------------------------------
+接 c247d7fe，未改变已有封装、播放或无线策略。当前模式仍为应用纯320B PCM，
+Controller适配产生3B周期BODY（分段/长度2B+组内SDU编号1B），单SDU/组，
+native长度323B，MIC另计；P₀=B+2、F=B+4、D=F+3。既有F=B对照和失败保留，
+本轮不再改变起点。链接态身份及RF唯一封装责任仍未闭合，未把P₀−2命名或写成
+未知协议头；E310接309不变。已有实际C/native FIFO/周期交付/sink成果继续复用。
+
+本次第一小里程碑仅把已存在的两周期endpoint和真实保留通道检查点接入SDK：
+`--pcm-body-periodic --pcm-restart`严格限定为安全source-priority基线，显式
+`pcm_body_restart_version=1`。禁用控制检查点v1/v2、identity-cache、block-start，
+禁止混入恢复/更新/640B/高格式；不扩大支持能力。STOP使用原DRAIN策略保留关联，
+START重新绑定媒体代次/新RX epoch、旧公开句柄无效，native子链/crypto epoch/
+TX节点和计数继续。只在最终资源退休后输出两周期记录，不新增媒体队列/任务。
+`RETAINED_ID/TX`保持原v1布局和实时安全复核；`CYCLE_NATIVE/TRANSPORT/PERIODIC`
+记录每次STOP时原生暂停/归档状态，原TIMED_RESTART的高格式语义不改。
+
+直接实现：app/audio_pcm_endpoint.c、component.cmake、build_audio.py准入/标记；
+实际数据面ws63_native_tx/service_channel/core/BODY编码及拆头没有另建入口。
+`body_restart_evidence.py`复用cycle_time/sample/native、retained、stop_tail和journal
+解析器；旧普通/opaque验收仍拒绝BODY。保留旧单流periodic判据，不将混合/末流
+全局时间样本当两代完整时间证据；独立生命周期观察也不等于PCM质量、RF或E2E通过。
+
+证据：artifacts/ws63-audio/body-restart-software-20261119-r1/：
+- models-r2.log/xml：28/28（四个新retained完整链、四个原native FIFO重启、20个
+  负面checkpoint用例，各checkpoint用例内部双角色）；Clang ASan/UBSan。
+- model-record-review.json及四份model-retained-*.txt：实际endpoint/channel/FIFO
+  输出的周期所有权、8个正式callback CRC、native归档、四个真实任务检查点解析
+  均闭合；源/时钟/peer/Controller TX checkpoint及其计数仍是夹具，不是SDK硬件。
+  初次fixture将调度current_group当退休计数导致连续性FAIL，已修正为累积提交计数，
+  保留初次retained-model-G-node1.uart.txt；未放宽真实continuity检查。
+- tools-r2.log：1436 Python测试通过；包括新5项准入/缺证据测试及全部旧重放。
+- sdk-r2-node{1,2}-exit.json：两个SDK构建及实际ELF链接检查通过。r1-node1首次
+  构建被旧CYCLE_NATIVE标记排他检查拦住，旧目录/log保留；调整标记归属后用r2目录。
+- candidate-freeze.json、freeze.py、sdk-r2-node*-command.json和两个build目录。
+  节点1签名SHA256=8ba04ace335597a0f4c9d2fb50812b0dcaea341dd8de5b7b748d31be037b0cf8；
+  节点2=59a6a68dfe0b436d2d4791709368a54cdac2a4dd141405c59b295b6ba4cce0c1。
+- stack-body-restart-node{1,2}-20261119-r1/audit.json：组件已分配SRAM输入段128576B，
+  不是总RAM预算；选择OPEN路径2912B、含入口2944B不变，不是全栈峰值上界。
+- readiness-body-restart-20261119-r1/preflight.json：原fffe G305/T301两板296个
+  只读终态字段未变、quiet、CPU恢复；未打断活动实验。
+
+冻结configs/pcm-body-restart.json：G301/G305/G305/G301共四轮，每轮两次1s源、
+30s观察。缓存60ms、原r1/2ms门槛、credit2、无线、正式载荷及验收均不变。
+每轮要求正常两次START/STOP、保留身份及安全检查点、代次隔离、逐周期正式CRC/
+消费/取消分账，最终RELEASE/资源0/credit2。若新故障或退休不明则停止矩阵，
+不强制清零或自动重试。原Host迟到和质量FAIL保留。硬件结果下一独立提交填写，
+本节不宣称SDK再次START已通过。原安全恢复/AUTO/高格式/第三方/长测/M0～M5未完。

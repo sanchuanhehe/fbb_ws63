@@ -1,0 +1,48 @@
+"""Exact retained standard BODY SDK two-stream observation, never full acceptance.
+
+Reuses the native/periodic/callback/STOP parsers. Single-stream timing, first
+raw packet and RF claims remain separate; no opaque result is promoted.
+"""
+from pcm_profile import body_restart_policy
+from pcm_restart_evidence import cycle_time_observation,cycle_sample_observation,cycle_native_observation,restart_observation
+from retained_restart_evidence import observation as retained_observation
+from stop_tail_evidence import cycle_tails
+from control_journal_evidence import control_journal_observation
+from secure_pcm_evidence import _row
+
+
+def observation(data,build,node):
+    if body_restart_policy(build)!=1 or type(node) is not int or node not in (1,2):
+        raise ValueError('explicit typed retained BODY restart and node required')
+    timing=cycle_time_observation(data,2,receive_budget=True,semantics_version=2)
+    windows=timing['records']['CYCLE_TIME']
+    samples=cycle_sample_observation(data,node,windows)
+    native=cycle_native_observation(data,windows)
+    retained=retained_observation(data,1,windows)
+    tail=cycle_tails(data,windows)
+    journal=control_journal_observation(data,windows,[],version=2,baseline=True)
+    legacy=restart_observation(data,node)
+    marker=_row(data,'BODY_RESTART','version parent completed expected body_bytes pcm_bytes period_us irq','PCM')
+    end=_row(data,'END','node fault submitted received bad duplicate consumed zero irq','PCM')
+    stats=_row(data,'STATS','tx_used rx_used credits','PCM')
+    checks=dict(scope=bool(marker and data.count(b'[AUDIOPCM] BODY_RESTART ')==1 and windows and
+        marker==dict(version=1,parent=windows[0]['parent'],completed=2,expected=2,body_bytes=323,pcm_bytes=320,
+            period_us=10000,scope='retained-ISO-two-media-generations',irq=0)),
+        timing_ownership=timing['observation_pass'],callback_crc=samples['observation_pass'],
+        native_stopped=native['observation_pass'],retained_ISO=retained['observation_pass'],
+        tail_drain=tail['observation_pass'],journal=journal['observation_pass'],
+        normal_control=all(legacy['checks'][k] for k in ('lifecycle','no_fault','generations','retirement',
+            'wire_restarts','response_before_start','stop_responses','one_native_lifecycle')),
+        endpoint=bool(end and end['node']==node and end['fault']==end['bad']==end['duplicate']==end['irq']==0 and
+            len(legacy['cycles'])==2 and all(end[k]==legacy['cycles'][-1][k] for k in ('submitted','received','consumed','zero'))),
+        public_resources=bool(stats and stats['tx_used']==stats['rx_used']==0 and stats['credits']==2))
+    streams=[]
+    for w,rx,source in zip(windows,timing['records']['CYCLE_RX'],timing['records']['CYCLE_SOURCE']):
+        streams.append(dict(generation=w['generation'],generated=source['generated'],first_us=source['first_us'],
+            last_us=source['last_us'],actual_source_span_us=source['last_us']-source['first_us'],
+            formal=rx['delivered'],consumed=rx['consumed'],zero=rx['zero'],cancel_before=rx['cancel_before'],
+            cancel_after=rx['cancel_after'],expire_before=rx['expire_before'],expire_after=rx['expire_after']))
+    return dict(version=1,scope='two standard BODY media generations on one retained secure native channel; no RF/quality/E2E acceptance',
+        checks=checks,observation_pass=all(checks.values()),timing=timing,samples=samples,native=native,
+        retained=retained,tail=tail,journal=journal,legacy=legacy,streams=streams,
+        full_acceptance=False,second_stream_raw_capture=False,standard_RF_proven=False,calibrated_E2E_proven=False)

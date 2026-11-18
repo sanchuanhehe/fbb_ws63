@@ -1154,8 +1154,17 @@ def periodic_body_capture(folder):
                 raise ValueError('one fresh normal parent/child READY identity required')
             r=starts[0];ready=dict(role=int(r[1]),handle=int(r[2]),wire=r[4].decode(),map=r[5].decode())
             result.update(ready_wire=ready['wire'],ready_plan_map=ready['map'])
-            role=ready['role'];timing=periodic_body_observation(data,build,1,1,1,role)
-            formal=formal_observation(data,b['node']);maps=map_board(data,b)
+            role=ready['role']
+            from pcm_profile import body_restart_policy
+            restart=body_restart_policy(build)
+            # Preserve the legacy single-stream verdict separately. Global
+            # first-four timing samples cannot prove both media generations.
+            timing=periodic_body_observation(data,build,1,2 if restart else 1,1,role)
+            if restart:
+                from body_restart_evidence import observation as restart_observation
+                formal=restart_observation(data,build,b['node'])
+            else:formal=formal_observation(data,b['node'])
+            maps=map_board(data,b)
             layout=native_layout_observation(data,b['node'])
             from pcm_profile import tx_block_start_policy
             tx=(native_tx_envelope_observation(data,b['node'],1,block_start=True) if tx_block_start_policy(b) else
@@ -1184,6 +1193,8 @@ def periodic_body_capture(folder):
             result.update(role=role,checks=checks,selection=selection,timing=timing,formal=formal,maps=maps,layout=layout,
                 tx_envelope=tx,rx_envelope=rx,child=child,decoded=decoded,wire=timing['wire'],
                 build_manifest_sha256=hashlib.sha256(raw).hexdigest(),observation_pass=all(checks.values()))
+            if restart:
+                result['restart_lifecycle_observed']=all(v for k,v in checks.items() if k!='periodic_chain')
         except (ValueError,KeyError,OSError,TypeError) as error:result['error']=str(error)
         boards[serial]=result
     values=list(boards.values());maps=map_pair(*(q['maps'] for q in values)) if all('maps' in q for q in values) else dict(observation_pass=False,live_map_evidence_complete=False)
@@ -1202,6 +1213,8 @@ def periodic_body_capture(folder):
             a['ready_plan_map']==b['ready_plan_map'] and int(a['ready_plan_map'],16)!=0)
     return dict(scope='paired secure periodic BODY323/PCM320 bounded native/r1/formal/control witnesses; not standard RF or full PCM qualification',
         periodic_chain_observed=observed,boards=boards,directions=directions,live_maps=maps,
+        periodic_restart_lifecycle_observed=bool(all(q.get('restart_lifecycle_observed') is True for q in values) and
+            maps['observation_pass'] and all(d['same_first_packet_witness'] for d in directions) and 'error' not in manifest),
         configured_channel_pair_matches=configured,
         header_owner_proven=False,standard_RF_proven=False,installed_image_proven=False,
         per_frame_consumption_correlated=False,calibrated_E2E_proven=False,full_acceptance=False,**{'pass':False})

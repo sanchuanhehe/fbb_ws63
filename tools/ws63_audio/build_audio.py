@@ -1071,7 +1071,7 @@ def main():
     if a.pcm_body_periodic:
         defaults=vars(p.parse_args([a.name]));allowed={'name','control_node','service_db','service_properties','service_config',
             'service_channel','pcm_session','startup_policy','iob_open_lead_events','parent_timeout_ms','pcm_duration_ms',
-            'pcm_body_periodic','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us','pcm_pre_tx_ingress','pcm_tx_native_frontier','pcm_source_priority','pcm_body_control_service'}
+            'pcm_body_periodic','pcm_restart','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us','pcm_pre_tx_ingress','pcm_tx_native_frontier','pcm_source_priority','pcm_body_control_service'}
         capture=(a.pcm_layout_capture,a.pcm_tx_envelope,a.pcm_rx_envelope)
         if (a.control_node not in (1,2) or not all((a.service_db,a.service_properties,a.service_config,a.service_channel,a.pcm_session)) or
             a.startup_policy!='ready-gate' or a.iob_open_lead_events!=20 or a.parent_timeout_ms!=5000 or
@@ -1150,8 +1150,14 @@ def main():
         a.pcm_baseline_journal,a.pcm_cold_control,a.iob_parameters,a.parent_fresh_pair,
         a.parent_auth_after_pcm,a.pcm_duration_ms is not None))):
         p.error('--device-discovery requires the baseline ready-gated service/Host owner and excludes PCM/security experiments')
+    a.pcm_body_restart=bool(a.pcm_body_periodic and a.pcm_restart)
+    if a.pcm_body_restart and not (a.pcm_secure and a.parent_fresh_pair and a.pcm_source_priority and
+        a.pcm_rx_admission_trace and a.pcm_body_host_budget_us==2000 and
+        a.pcm_layout_capture and a.pcm_tx_envelope and a.pcm_rx_envelope and
+        not any((a.pcm_body_control_service,a.pcm_crypto_identity_cache,a.pcm_tx_block_start))):
+        p.error("periodic BODY restart requires the unchanged secure source-priority2000us envelope baseline")
     a.pcm_retained_restart=bool(a.pcm_secure and a.pcm_restart and not a.pcm_timed_restart)
-    if a.pcm_retained_restart and (not a.parent_fresh_pair or a.pcm_duration_ms!=1000 or
+    if a.pcm_retained_restart and not a.pcm_body_restart and (not a.parent_fresh_pair or a.pcm_duration_ms!=1000 or
         a.startup_policy!='ready-gate' or not (a.control_node and a.service_channel and a.service_db and a.service_properties and a.service_config) or any((
         a.pcm_psk4m,a.pcm_1440_pool,a.pcm_1440_session,a.pcm_service_timing,a.pcm_recovery,
         a.pcm_reconfigure,a.pcm_period_switch,a.pcm_20ms_experiment,a.pcm_stop_cancel,
@@ -1386,6 +1392,7 @@ def main():
     env['WS63_AUDIO_PCM_SERVICE_TIMING']=str(int(a.pcm_service_timing))
     env['WS63_AUDIO_PCM_BODY_TRANSPORT']=str(int(a.pcm_body_transport))
     env['WS63_AUDIO_PCM_BODY_PERIODIC']=str(int(a.pcm_body_periodic))
+    env['WS63_AUDIO_PCM_BODY_RESTART']=str(int(a.pcm_body_restart))
     env['WS63_AUDIO_PCM_TX_PRESSURE']=str(int(a.pcm_tx_pressure))
     env['WS63_AUDIO_PCM_SOURCE_BUDGET']=str(int(a.pcm_source_budget))
     env['WS63_AUDIO_PCM_SOURCE_JOBS']=str(int(a.pcm_source_jobs))
@@ -1569,6 +1576,8 @@ def main():
         raise RuntimeError('linked TX pressure selection mismatch')
     if (b'PLAYOUT_WAKE version=1' in raw.read_bytes())!=media_session:
         raise RuntimeError('linked ordinary source/playout wake selection mismatch')
+    if (b'BODY_RESTART version=1' in raw.read_bytes())!=a.pcm_body_restart:
+        raise RuntimeError('periodic BODY restart marker mismatch')
     if (b'RETAINED_ID version=1' in raw.read_bytes())!=a.pcm_retained_restart:
         raise RuntimeError('retained restart selection/link mismatch')
     if (b'TX_PREFIX_SCOPE version=1' in raw.read_bytes())!=a.pcm_tx_prefix_marker:
@@ -1684,7 +1693,7 @@ def main():
         raise RuntimeError('PCM reconfiguration experiment marker mismatch')
     if (b'pcm_period_switch=1' in raw.read_bytes())!=a.pcm_period_switch:
         raise RuntimeError('PCM period-switch experiment marker mismatch')
-    if (b'CYCLE_NATIVE version=1' in raw.read_bytes())!=a.pcm_timed_restart:
+    if (b'CYCLE_NATIVE version=1' in raw.read_bytes())!=(a.pcm_timed_restart or a.pcm_body_restart):
         raise RuntimeError('PCM timed-restart STOP observation marker mismatch')
     if (b'CYCLE_START version=1' in raw.read_bytes())!=a.pcm_timed_restart:
         raise RuntimeError('PCM coordinator START observation marker mismatch')
@@ -2099,6 +2108,7 @@ def main():
         'device_connect_version':2 if a.device_connect else 0,
         'pcm_body_transport_version':(2 if a.pcm_body_periodic else 1) if a.pcm_body_transport else 0,
         'pcm_body_periodic_version':int(a.pcm_body_periodic),
+        'pcm_body_restart_version':int(a.pcm_body_restart),
         'pcm_body_timing_policy_version':(2 if a.pcm_body_host_budget_us is not None else 1) if a.pcm_body_periodic else 0,
         'pcm_body_host_budget_us':a.pcm_body_host_budget_us if a.pcm_body_host_budget_us is not None else 1000,
         'pcm_body_periodic_journal_version':int(a.pcm_body_periodic),

@@ -341,7 +341,7 @@ if("$ENV{WS63_AUDIO_PCM_RETAINED_RESTART}" STREQUAL "1")
         endif()
     endforeach()
     if(NOT "$ENV{WS63_AUDIO_PCM_DURATION_MS}" STREQUAL "1000" OR
-       "$ENV{WS63_AUDIO_PCM_SERVICE_TIMING}" STREQUAL "1" OR
+       ("$ENV{WS63_AUDIO_PCM_SERVICE_TIMING}" STREQUAL "1" AND NOT "$ENV{WS63_AUDIO_PCM_BODY_RESTART}" STREQUAL "1") OR
        "$ENV{WS63_AUDIO_PCM_1440_SESSION}" STREQUAL "1")
         message(FATAL_ERROR "Retained restart is explicit1000ms baseline, not timed/high format")
     endif()
@@ -1222,6 +1222,35 @@ if("$ENV{WS63_AUDIO_PCM_RESPONSE_PRIORITY}" STREQUAL "1")
     endforeach()
 endif()
 
+# BODY restart only opens the existing two-stream retained lifecycle for the
+# frozen secure source-priority profile. It does not open recovery or formats.
+if("$ENV{WS63_AUDIO_PCM_BODY_RESTART}" STREQUAL "1")
+    foreach(required WS63_AUDIO_PCM_RESTART WS63_AUDIO_PCM_RETAINED_RESTART
+            WS63_AUDIO_PCM_BODY_PERIODIC WS63_AUDIO_PCM_SECURE WS63_AUDIO_PARENT_FRESH_PAIR
+            WS63_AUDIO_PCM_SOURCE_PRIORITY WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
+            WS63_AUDIO_PCM_PRE_TX_INGRESS WS63_AUDIO_PCM_BODY_TASK_SERVICE
+            WS63_AUDIO_PCM_LAYOUT_CAPTURE WS63_AUDIO_PCM_TX_ENVELOPE WS63_AUDIO_PCM_RX_ENVELOPE)
+        if(NOT "$ENV{${required}}" STREQUAL "1")
+            message(FATAL_ERROR "Periodic BODY restart requires ${required}")
+        endif()
+    endforeach()
+    foreach(excluded WS63_AUDIO_PCM_BODY_CONTROL_SERVICE WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE WS63_AUDIO_PCM_TX_BLOCK_START)
+        if("$ENV{${excluded}}" STREQUAL "1")
+            message(FATAL_ERROR "Periodic BODY restart excludes ${excluded}")
+        endif()
+    endforeach()
+    if(NOT "$ENV{WS63_AUDIO_PCM_BODY_HOST_US}" STREQUAL "2000")
+        message(FATAL_ERROR "Periodic BODY restart preserves the2000us budget")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_BODY_RESTART=1)
+        endif()
+    endforeach()
+elseif("$ENV{WS63_AUDIO_PCM_BODY_PERIODIC}" STREQUAL "1" AND "$ENV{WS63_AUDIO_PCM_RESTART}" STREQUAL "1")
+    message(FATAL_ERROR "BODY restart requires its explicit retained profile")
+endif()
+
 # Explicit software BODY carried over the existing opaque native input. This
 # qualifier does not assert unique RF encapsulation or widen PCM capabilities.
 if("$ENV{WS63_AUDIO_PCM_BODY_PERIODIC}" STREQUAL "1")
@@ -1233,7 +1262,7 @@ if("$ENV{WS63_AUDIO_PCM_BODY_PERIODIC}" STREQUAL "1")
         endif()
     endforeach()
     foreach(excluded WS63_AUDIO_PCM_PSK4M WS63_AUDIO_PCM_1440_SESSION WS63_AUDIO_PCM_20MS_EXPERIMENT
-            WS63_AUDIO_PCM_PERIOD_SWITCH WS63_AUDIO_IOB_MEDIA_UPDATE WS63_AUDIO_PCM_RESTART
+            WS63_AUDIO_PCM_PERIOD_SWITCH WS63_AUDIO_IOB_MEDIA_UPDATE
             WS63_AUDIO_PCM_RECOVERY WS63_AUDIO_PCM_TX_PRESSURE WS63_AUDIO_PCM_LATE_COMPLETE)
         if("$ENV{${excluded}}" STREQUAL "1")
             message(FATAL_ERROR "Periodic BODY excludes ${excluded}")

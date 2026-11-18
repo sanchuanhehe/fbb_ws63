@@ -316,6 +316,54 @@ def start_hold_observation(data,node,windows,starts,pending,revision,held_node,d
         scope='controlled task completion delay after real protocol readiness; no original quality/RF/physical timing pass',full_acceptance=False)
 
 
+def cycle_native_observation(data,windows):
+    """Shared exact stopped native/transport/cause records, no PCM format inference."""
+    from secure_pcm_evidence import _row
+    errors=[]
+    schemas={
+        'CYCLE_NATIVE':('index parent generation result native_epoch rx_epoch captured_us source_valid source_counter source_observed_us source_after_us free queued inflight done paused','paused-TX-archived-assembler-ISO-retained'),
+        'CYCLE_TRANSPORT':('index generation tx_attempts tx_accepted tx_rejected rx_mapped_total clock_errors_total rx_accepted rx_delivered rx_expired rx_cancelled rx_epochs','TX-stream-RX-parent-cumulative'),
+        'CYCLE_PERIODIC':('index generation push_attempts push_accepted push_late push_full push_invalid push_duplicate push_stale push_clock push_other dispatches dispatch_valid dispatch_invalid dispatch_incomplete dispatch_late','parent-archived-causes')}
+    records={}
+    for tag,(fields,scope) in schemas.items():
+        lines=re.findall(rb'^\[AUDIOPCM\] '+tag.encode()+rb' [^\r\n]+\r?\n',data,re.M)
+        if len(lines)!=2 or len(lines)!=data.count(b'[AUDIOPCM] '+tag.encode()+b' '):errors.append(tag+': count')
+        records[tag]=[]
+        for line in lines:
+            row=_row(line,tag,'version '+fields+' irq','PCM')
+            if not row or set(row)!=set(('version '+fields+' irq scope').split()) or row['version']!=1 or row['irq'] or row['scope']!=scope or any(
+                not 0<=row[k]<2**64 for k in ('version '+fields+' irq').split()):
+                errors.append(tag+': format/version/range');continue
+            records[tag].append(row)
+    deltas=[]
+    if all(len(records[k])==2 for k in schemas) and len(windows)==2:
+        for i,w in enumerate(windows):
+            n=records['CYCLE_NATIVE'][i];t=records['CYCLE_TRANSPORT'][i];c=records['CYCLE_PERIODIC'][i]
+            if not all(r['index']==i and r['generation']==w['generation'] for r in (n,t,c)):
+                errors.append(f'cycle{i}: wrong original stream')
+            if not (n['parent']==w['parent'] and n['result']==0 and n['source_valid']==1 and
+                n['native_epoch']>0 and n['rx_epoch']>0 and n['captured_us']>=w['end_us'] and
+                w['start_us']<=n['source_observed_us']<=n['captured_us'] and n['free']==2 and
+                n['paused']==1 and n['queued']==n['inflight']==n['done']==0):
+                errors.append(f'cycle{i}: unsafe or unavailable stopped snapshot')
+            if i and not (records['CYCLE_NATIVE'][0]['native_epoch']==n['native_epoch'] and
+                records['CYCLE_NATIVE'][0]['rx_epoch']<n['rx_epoch'] and
+                records['CYCLE_NATIVE'][0]['source_counter']<n['source_counter'] and
+                records['CYCLE_NATIVE'][0]['captured_us']<=w['start_us']):
+                errors.append('counter/epoch reuse, overlapping snapshot or replaced ISO')
+            if t['tx_attempts']!=t['tx_accepted']+t['tx_rejected']:
+                errors.append(f'cycle{i}: TX attempt partition')
+            for row,keys in ((t,'rx_accepted rx_delivered rx_expired rx_cancelled rx_epochs rx_mapped_total clock_errors_total'),
+                    (c,' '.join(c.keys()-{'version','index','generation','irq','scope'}))):
+                prev=records['CYCLE_TRANSPORT' if row is t else 'CYCLE_PERIODIC'][i-1] if i else {}
+                if any(row[k]<prev.get(k,0) for k in keys.split()):errors.append(f'cycle{i}: cumulative rollback')
+            if c['push_attempts']!=sum(c['push_'+k] for k in ('accepted','late','full','invalid','duplicate','stale','clock','other')) or c['dispatches']!=sum(c['dispatch_'+k] for k in ('valid','invalid','incomplete','late')):
+                errors.append(f'cycle{i}: periodic cause partition')
+            previous=records['CYCLE_PERIODIC'][i-1] if i else {}
+            deltas.append({k:c[k]-previous.get(k,0) for k in c.keys()-{'version','index','generation','irq','scope'}})
+    return dict(records=records,deltas=deltas,errors=errors,observation_pass=not errors,full_acceptance=False)
+
+
 def timed_restart_observation(data,node,pcm_format,*,start_budget_version=0,cold_control_version=0,pending_start_version=0,start_hold_version=0,start_hold_node=None,start_hold_us=0,native_custody_version=0):
     """Explicit v1 secure1440B fixture; independent ledgers, NOT M3/M4/M5.
     Format is caller's paired build input, never inferred from UART payloads.
@@ -353,47 +401,8 @@ def timed_restart_observation(data,node,pcm_format,*,start_budget_version=0,cold
     if not hold['observation_pass']:errors.append('controlled START hold observations incomplete')
     if data.count(b'[AUDIOPCM] BOOT')!=1 or data.count(b'[AUDIOCTRL] BOOT')!=1:
         errors.append('one selected PCM/control boot required')
-    schemas={
-        'CYCLE_NATIVE':('index parent generation result native_epoch rx_epoch captured_us source_valid source_counter source_observed_us source_after_us free queued inflight done paused','paused-TX-archived-assembler-ISO-retained'),
-        'CYCLE_TRANSPORT':('index generation tx_attempts tx_accepted tx_rejected rx_mapped_total clock_errors_total rx_accepted rx_delivered rx_expired rx_cancelled rx_epochs','TX-stream-RX-parent-cumulative'),
-        'CYCLE_PERIODIC':('index generation push_attempts push_accepted push_late push_full push_invalid push_duplicate push_stale push_clock push_other dispatches dispatch_valid dispatch_invalid dispatch_incomplete dispatch_late','parent-archived-causes')}
-    records={}
-    for tag,(fields,scope) in schemas.items():
-        lines=re.findall(rb'^\[AUDIOPCM\] '+tag.encode()+rb' [^\r\n]+\r?\n',data,re.M)
-        if len(lines)!=2 or len(lines)!=data.count(b'[AUDIOPCM] '+tag.encode()+b' '):errors.append(tag+': count')
-        records[tag]=[]
-        for line in lines:
-            row=_row(line,tag,'version '+fields+' irq','PCM')
-            if not row or set(row)!=set(('version '+fields+' irq scope').split()) or row['version']!=1 or row['irq'] or row['scope']!=scope or any(
-                not 0<=row[k]<2**64 for k in ('version '+fields+' irq').split()):
-                errors.append(tag+': format/version/range');continue
-            records[tag].append(row)
-    deltas=[]
-    if all(len(records[k])==2 for k in schemas) and len(timing['records']['CYCLE_TIME'])==2:
-        for i,w in enumerate(timing['records']['CYCLE_TIME']):
-            n=records['CYCLE_NATIVE'][i];t=records['CYCLE_TRANSPORT'][i];c=records['CYCLE_PERIODIC'][i]
-            if not all(r['index']==i and r['generation']==w['generation'] for r in (n,t,c)):
-                errors.append(f'cycle{i}: wrong original stream')
-            if not (n['parent']==w['parent'] and n['result']==0 and n['source_valid']==1 and
-                n['native_epoch']>0 and n['rx_epoch']>0 and n['captured_us']>=w['end_us'] and
-                w['start_us']<=n['source_observed_us']<=n['captured_us'] and n['free']==2 and
-                n['paused']==1 and n['queued']==n['inflight']==n['done']==0):
-                errors.append(f'cycle{i}: unsafe or unavailable stopped snapshot')
-            if i and not (records['CYCLE_NATIVE'][0]['native_epoch']==n['native_epoch'] and
-                records['CYCLE_NATIVE'][0]['rx_epoch']<n['rx_epoch'] and
-                records['CYCLE_NATIVE'][0]['source_counter']<n['source_counter'] and
-                records['CYCLE_NATIVE'][0]['captured_us']<=w['start_us']):
-                errors.append('counter/epoch reuse, overlapping snapshot or replaced ISO')
-            if t['tx_attempts']!=t['tx_accepted']+t['tx_rejected']:
-                errors.append(f'cycle{i}: TX attempt partition')
-            for row,keys in ((t,'rx_accepted rx_delivered rx_expired rx_cancelled rx_epochs rx_mapped_total clock_errors_total'),
-                    (c,' '.join(c.keys()-{'version','index','generation','irq','scope'}))):
-                prev=records['CYCLE_TRANSPORT' if row is t else 'CYCLE_PERIODIC'][i-1] if i else {}
-                if any(row[k]<prev.get(k,0) for k in keys.split()):errors.append(f'cycle{i}: cumulative rollback')
-            if c['push_attempts']!=sum(c['push_'+k] for k in ('accepted','late','full','invalid','duplicate','stale','clock','other')) or c['dispatches']!=sum(c['dispatch_'+k] for k in ('valid','invalid','incomplete','late')):
-                errors.append(f'cycle{i}: periodic cause partition')
-            previous=records['CYCLE_PERIODIC'][i-1] if i else {}
-            deltas.append({k:c[k]-previous.get(k,0) for k in c.keys()-{'version','index','generation','irq','scope'}})
+    native=cycle_native_observation(data,timing['records']['CYCLE_TIME'])
+    records=native['records'];deltas=native['deltas'];errors.extend(native['errors'])
     legacy=restart_observation(data,node)
     if not legacy['checks']['no_fault']:errors.append('original control/exception failure retained')
     endpoint=_row(data,'END','node fault submitted received bad duplicate consumed zero irq','PCM')

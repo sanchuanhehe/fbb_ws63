@@ -10,7 +10,7 @@ EVENT_PROFILES.update({f'first{n}':(f'ws63-pcm-psk4m-mcs10-v10-first{n}-margin-d
 
 
 COORDINATOR_REVISIONS=('pcm_start_commit_version','pcm_start_budget_version','pcm_cold_control_version','pcm_pending_start_rx_version','pcm_start_hold_version','pcm_auth_budget_version','pcm_core_scan_version')
-TRANSPORT_REVISIONS=('pcm_tx_block_start_version','pcm_body_task_service_version','child_crypto_failure_version','native_crypto_publication_version','pcm_sdu_receipt_version','pcm_body_periodic_journal_version','pcm_body_periodic_version','native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','native_rx_custody_version','pcm_retired_report_version','pcm_fault_source_version')
+TRANSPORT_REVISIONS=('pcm_body_restart_version','pcm_tx_block_start_version','pcm_body_task_service_version','child_crypto_failure_version','native_crypto_publication_version','pcm_sdu_receipt_version','pcm_body_periodic_journal_version','pcm_body_periodic_version','native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','native_rx_custody_version','pcm_retired_report_version','pcm_fault_source_version')
 def tx_storage_policy(build):
     """Versioned owned storage, distinct from the retained ALIGN4 test alias."""
     version=build.get('pcm_tx_storage_version',0);alignment=build.get('pcm_tx_storage_alignment',0)
@@ -87,7 +87,7 @@ def rx_admission_policy(build):
             all(type(build.get(k)) is int and build[k]==n for k,n in
                 (('pcm_body_periodic_version',1),('pcm_body_transport_version',2),('pcm_body_task_service_version',1),
                  ('pcm_post_phase_version',1),('pcm_sdu_bytes',320),('pcm_period_us',10000))) and
-            build.get('pcm_restart_experiment',False) is False)
+            (build.get('pcm_restart_experiment',False) is False or body_restart_policy(build)==1))
         if build.get('pcm_r1_failures_audit') is not True or build.get('pcm_service_timing_experiment') is not True or not (legacy or body):
             raise ValueError('RX admission trace requires timed high-SDU or explicit BODY task-service R1 evidence')
     return version
@@ -167,8 +167,28 @@ def body_timing_policy(build):
     return dict(version=version,host_us=host)
 
 
+def body_restart_policy(build):
+    """Typed exact SDK two-stream BODY entry; legacy single-stream is unchanged."""
+    v=build.get('pcm_body_restart_version',0)
+    if type(v) is not int or v not in (0,1):raise ValueError('typed BODY restart version required')
+    if not v:
+        if build.get('pcm_body_periodic_version')==1 and build.get('pcm_restart_experiment',False) is not False:
+            raise ValueError('BODY restart requires explicit revision1')
+        return 0
+    yes=('pcm_restart_experiment','pcm_secure_experiment','parent_fresh_pair_experiment','pcm_layout_capture_experiment')
+    ints=dict(pcm_body_periodic_version=1,pcm_retained_restart_version=1,pcm_secure_rebind_version=1,
+        pcm_cycle_time_version=2,pcm_source_priority_version=1,pcm_tx_native_frontier_version=1,
+        pcm_pre_tx_ingress_version=1,pcm_body_task_service_version=1,pcm_body_timing_policy_version=2,
+        pcm_body_host_budget_us=2000,pcm_tx_envelope_version=1,pcm_rx_envelope_version=1)
+    if any(build.get(k) is not True for k in yes) or any(type(build.get(k)) is not int or build[k]!=n for k,n in ints.items()) or any(
+        build.get(k,0)!=0 for k in ('pcm_body_control_service_version','pcm_crypto_identity_cache_version','pcm_tx_block_start_version')):
+        raise ValueError('BODY restart requires exact secure source-priority baseline and retained checkpoints')
+    return v
+
+
 def periodic_body_profile(build):
     """Read-only explicit v1 candidate policy, NOT hardware capture admission."""
+    restart=body_restart_policy(build)
     budget=body_timing_policy(build)
     ints=dict(pcm_body_periodic_version=1,pcm_body_transport_version=2,pcm_service_duration_version=2,
         pcm_period_us=10000,pcm_sdu_bytes=320,pcm_pool_capacity_bytes=640,pcm_receive_cache_ms=60,
@@ -176,7 +196,7 @@ def periodic_body_profile(build):
     yes=('pcm_session_audit','service_channel_audit','service_db_audit','service_properties_audit','service_config_audit',
          'pcm_service_timing_experiment','pcm_source_budget_experiment','pcm_source_jobs_audit','pcm_tx_acceptance_audit',
          'pcm_tx_origin_audit','pcm_rx_task_window_audit','pcm_duration_explicit')
-    no=('pcm_1440_session_experiment','pcm_psk4m_experiment','pcm_restart_experiment','pcm_reconfigure_experiment',
+    no=('pcm_1440_session_experiment','pcm_psk4m_experiment','pcm_reconfigure_experiment',
         'pcm_recovery_experiment','hci_fragment_probe')
     zero=('pcm_late_complete_version','pcm_tx_pressure_version','iob_media_update_phase_version','pcm_controller_clock_provider_version')
     if (not isinstance(build,dict) or any(type(build.get(k)) is not int or build[k]!=v for k,v in ints.items()) or
@@ -220,7 +240,7 @@ def periodic_body_profile(build):
     block=tx_block_start_policy(build)
     chain=rx_admission_policy(build)
     return dict(period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
-        block_start_version=block,rx_admission_trace_version=chain,timing_budget=budget,source_flush_version=flush,pre_tx_ingress_version=pre,
+        body_restart_version=restart,block_start_version=block,rx_admission_trace_version=chain,timing_budget=budget,source_flush_version=flush,pre_tx_ingress_version=pre,
         journal_version=build.get('pcm_body_periodic_journal_version',0),
         rx_entry_version=build.get('pcm_rx_entry_version',0),
         identity_cache_version=build.get('pcm_crypto_identity_cache_version',0),
@@ -250,6 +270,8 @@ def periodic_body_capture_profile(expected):
                  'service_channel_live_map_version','service_channel_map_binding_version')) or
             type(b.get('pcm_tx_storage_alignment')) is not int or b['pcm_tx_storage_alignment']!=4):
             raise ValueError('periodic capture requires secure native envelopes/identity and cold journal1')
+    if len({body_restart_policy(b) for b in expected.values()})!=1:
+        raise ValueError('matching single or two-stream BODY profiles required')
     return _campaign_profile_common(expected,periodic_body=True)
 
 
@@ -774,7 +796,8 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
         retained[0] and not all(selected(b)==(10000,320,False) and b.get('pcm_secure_experiment') is True and b.get('pcm_restart_experiment') is True and
             b.get('parent_fresh_pair_experiment') is True and b.get('pcm_secure_rebind_version')==1 and
             b.get('pcm_duration_ms')==1000 and b.get('pcm_cycle_time_version')==2 and
-            not any(b.get(k) for k in ('pcm_service_timing_experiment','pcm_recovery_experiment',
+            (not b.get('pcm_service_timing_experiment') or body_restart_policy(b)==1) and
+            not any(b.get(k) for k in ('pcm_recovery_experiment',
                 'pcm_reconfigure_experiment','pcm_1440_session_experiment','pcm_psk4m_experiment'))
             for b in expected.values())):
         raise ValueError('matching typed retained restart requires fresh secure baseline1000ms normal two-stream reuse')

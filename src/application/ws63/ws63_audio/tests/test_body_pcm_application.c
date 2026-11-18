@@ -98,6 +98,23 @@ audio_result audio_service_session_reports_flush(uint32_t parent_generation)
 {return audio_service_session_media_quiescent(parent_generation);}
 audio_result audio_service_session_fault_reports_ready(uint32_t parent_generation)
 {(void)parent_generation;return AUDIO_E_BUSY;}
+#ifdef WS63_AUDIO_PCM_BODY_RESTART
+/* Device-boundary checkpoint/counters remain fixtures; the task checkpoint,
+ * fresh security checks, real FIFO, service channel and endpoint are actual C. */
+audio_result ws63_native_tx_checkpoint_get(uint16_t h,uint32_t g,ws63_native_tx_checkpoint *out)
+{
+    assert(h==3 && g==owner.generation && !irq && !tx_inflight && !tx_done);
+    *out=(ws63_native_tx_checkpoint){.generation=g,.handle=h,
+        .submitted=(uint32_t)core.stats.submitted,.programmed=(uint32_t)core.stats.submitted,
+        .collected=(uint32_t)core.stats.submitted,.descriptor_base=core.stats.submitted?core.stats.submitted+1u:0,.wire_base=core.stats.submitted,
+        .have_counter=(uint8_t)(core.stats.submitted!=0),.counter_used=(uint8_t)(core.stats.submitted!=0),.index={0,1},.offset={516,844},.free=2,.paused=(uint8_t)tx_paused};
+    return AUDIO_OK;
+}
+audio_result audio_service_session_pcm_retained(uint32_t g,int stopped,ws63_retained_stream_observation *out)
+{return ws63_service_channel_retained(&channel,g,stopped,out);}
+audio_result audio_service_session_pcm_stopped(uint32_t g,ws63_stopped_stream_observation *out)
+{return ws63_service_channel_stopped(&channel,g,out);}
+#endif
 static void drive_stream(unsigned node,unsigned stream_index)
 {
     stopped_ack=0;

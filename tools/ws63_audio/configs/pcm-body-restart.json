@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "arguments": [
+    "--service-db",
+    "--service-properties",
+    "--service-config",
+    "--service-channel",
+    "--pcm-session",
+    "--startup-policy",
+    "ready-gate",
+    "--iob-open-lead-events",
+    "20",
+    "--parent-timeout-ms",
+    "5000",
+    "--pcm-duration-ms",
+    "1000",
+    "--pcm-body-periodic",
+    "--pcm-secure",
+    "--parent-fresh-pair",
+    "--pcm-layout-capture",
+    "--pcm-tx-envelope",
+    "--pcm-rx-envelope",
+    "--pcm-post-phases",
+    "--pcm-body-task-service",
+    "--pcm-rx-admission-trace",
+    "--pcm-body-host-budget-us",
+    "2000",
+    "--pcm-pre-tx-ingress",
+    "--pcm-tx-native-frontier",
+    "--pcm-source-priority",
+    "--pcm-restart"
+  ],
+  "images": [
+    {
+      "node": 1,
+      "build": "artifacts/ws63-audio/build-body-restart-node1-20261119-r2",
+      "files": {
+        "manifest.json": "75120b56d5cdfcf9863cb37e72fb7c679d5e5e72d6a927e94016e231a9e70c5b",
+        "ws63-audio.elf": "fa598c330b013098d31e11cb3e5f65c9f23e627124714d80223cca004c43c060",
+        "ws63-audio-sign.bin": "8ba04ace335597a0f4c9d2fb50812b0dcaea341dd8de5b7b748d31be037b0cf8"
+      },
+      "SRAM_inputs": 128576,
+      "selected_OPEN": 2912,
+      "entry_OPEN_sum": 2944
+    },
+    {
+      "node": 2,
+      "build": "artifacts/ws63-audio/build-body-restart-node2-20261119-r2",
+      "files": {
+        "manifest.json": "93f5481e300133a45146e9f344504f11524b7d2bd3760ea3d50f7da20301f3b1",
+        "ws63-audio.elf": "367f9a2e58ada1dcba41217d113fa9301ccbcd39932f99eb306c25382670a7bc",
+        "ws63-audio-sign.bin": "59a6a68dfe0b436d2d4791709368a54cdac2a4dd141405c59b295b6ba4cce0c1"
+      },
+      "SRAM_inputs": 128576,
+      "selected_OPEN": 2912,
+      "entry_OPEN_sum": 2944
+    }
+  ],
+  "rounds": [
+    {
+      "index": 1,
+      "G": "23121301"
+    },
+    {
+      "index": 2,
+      "G": "23121305"
+    },
+    {
+      "index": 3,
+      "G": "23121305"
+    },
+    {
+      "index": 4,
+      "G": "23121301"
+    }
+  ],
+  "source_trigger_ms": 1000,
+  "streams_per_boot": 2,
+  "observation_seconds": 30,
+  "scope": "Frozen source-priority baseline plus retained standard BODY STOP/START only; no layout/timing/radio/credit/control-checkpoint change",
+  "success": "Original periodic verdict preserved FAIL; independent lifecycle gate needs normal wire2START/2STOP, same child+crypto+resources, advancing media/RX epochs, native counters, CRC per cycle, consumed/tail accounting, final RELEASE+quiet+credit2; no RF/E2E claim",
+  "full_acceptance": false,
+  "device_effects": "Existing app flash+nRESET, paired campaign held reset and retired halt/read/resume on301/305 only"
+}

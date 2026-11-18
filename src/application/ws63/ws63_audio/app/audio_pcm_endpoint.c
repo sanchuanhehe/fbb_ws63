@@ -42,7 +42,7 @@
 #endif
 #define WS63_AUDIO_PCM_MULTI_CYCLES (WS63_AUDIO_PCM_RESTART || WS63_AUDIO_PCM_RECONFIGURE)
 #ifdef WS63_AUDIO_PCM_RETAINED_RESTART
-#if !WS63_AUDIO_PCM_RESTART || !defined(WS63_AUDIO_PCM_SECURE) || defined(WS63_AUDIO_PCM_SERVICE_TIMING)
+#if !WS63_AUDIO_PCM_RESTART || !defined(WS63_AUDIO_PCM_SECURE) || (defined(WS63_AUDIO_PCM_SERVICE_TIMING) && !defined(WS63_AUDIO_PCM_BODY_RESTART))
 #error Retained restart is the isolated secure baseline two-stream entry
 #endif
 #endif
@@ -493,9 +493,11 @@ static struct {
 #ifdef WS63_AUDIO_PCM_COLD_CONTROL
     struct { uint64_t entry_us,stack_before_us,stack_after_us,return_us;uint32_t generation; } handler;
 #endif
-#ifdef WS63_AUDIO_PCM_TIMED_RESTART
+#if defined(WS63_AUDIO_PCM_TIMED_RESTART) || defined(WS63_AUDIO_PCM_BODY_RESTART)
     ws63_stopped_stream_observation native_stop;
     audio_result native_stop_result;
+#endif
+#ifdef WS63_AUDIO_PCM_TIMED_RESTART
     ws63_start_observation start;
     audio_result start_result;
 #endif
@@ -869,7 +871,7 @@ static void event_inner(const audio_event *e)
         memcpy(&cycles[completed_cycles].stop_trial,&endpoint.stop_trial,sizeof(endpoint.stop_trial));
 #endif
         cycle_core_end(&cycles[completed_cycles].core);
-#ifdef WS63_AUDIO_PCM_TIMED_RESTART
+#if defined(WS63_AUDIO_PCM_TIMED_RESTART) || defined(WS63_AUDIO_PCM_BODY_RESTART)
         cycles[completed_cycles].native_stop_result=audio_service_session_pcm_stopped(endpoint.tx.generation,
             &cycles[completed_cycles].native_stop);
 #endif
@@ -1374,6 +1376,9 @@ static __attribute__((noinline)) void report_cycle_time(const char *prefix,unsig
     const pcm_source_run *r=&cycles[index].source_run;
     const pcm_cycle_core *c=&cycles[index].core;
     source_alignment_report(prefix,cycles[index].parent,cycles[index].session,index,&cycles[index].alignment);
+#ifdef WS63_AUDIO_PCM_BODY_RESTART
+    if(!index)osal_printk("[%s] BODY_RESTART version=1 parent=%u completed=%u expected=2 body_bytes=323 pcm_bytes=320 period_us=10000 scope=retained-ISO-two-media-generations irq=0\r\n",prefix,cycles[index].parent,completed_cycles);
+#endif
 #ifdef WS63_AUDIO_PCM_RETAINED_RESTART
     if(!index) {
         unsigned seen=0;
@@ -1402,7 +1407,6 @@ static __attribute__((noinline)) void report_cycle_time(const char *prefix,unsig
         (unsigned long long)cycles[index].handler.return_us);
 #endif
 #ifdef WS63_AUDIO_PCM_TIMED_RESTART
-    const ws63_stopped_stream_observation *n=&cycles[index].native_stop;
     const ws63_start_observation *a=&cycles[index].start;
     osal_printk("[%s] CYCLE_START version=1 index=%u parent=%u generation=%u token=%u result=%d valid=%u complete=%u saturated=%u clock_errors=%u request_us=%llu first_poll_us=%llu last_poll_us=%llu request_first_us=%llu request_last_us=%llu reject_last_us=%llu response_us=%llu sink_us=%llu source_us=%llu completed_us=%llu polls0=%u polls1=%u polls2=%u gap0_us=%llu gap1_us=%llu gap2_us=%llu attempts=%u rejections=%u scope=coordinator-task-observations-not-wire-arrival irq=0\r\n",
         prefix,index,a->parent,a->generation,a->token,cycles[index].start_result,a->valid,a->complete,a->saturated,a->clock_errors,
@@ -1420,6 +1424,9 @@ static __attribute__((noinline)) void report_cycle_time(const char *prefix,unsig
         h->have_pending,h->first_pending_sequence,h->timer_result,h->timer_generation,h->fire_generation,h->fire_token,
         (unsigned long long)h->fire_due_us,(unsigned long long)h->fire_us);
 #endif
+#endif
+#if defined(WS63_AUDIO_PCM_TIMED_RESTART) || defined(WS63_AUDIO_PCM_BODY_RESTART)
+    const ws63_stopped_stream_observation *n=&cycles[index].native_stop;
     osal_printk("[%s] CYCLE_NATIVE version=1 index=%u parent=%u generation=%u result=%d native_epoch=%u rx_epoch=%u captured_us=%llu source_valid=%u source_counter=%llu source_observed_us=%llu source_after_us=%llu free=%u queued=%u inflight=%u done=%u paused=%u scope=paused-TX-archived-assembler-ISO-retained irq=0\r\n",
         prefix,index,n->parent,n->generation,cycles[index].native_stop_result,n->native_epoch,n->rx_epoch,
         (unsigned long long)n->captured_us,n->source_valid,(unsigned long long)n->source_counter,

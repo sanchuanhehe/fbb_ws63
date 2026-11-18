@@ -1,3 +1,14 @@
+2026-11-19 标准周期BODY SDK STOP/START候选冻结（goal ACTIVE）
+接c247d：复用实际C+native FIFO已有成果，严格启用安全source-priority320B/10ms
+两流；保留align4 F=B+4/D=F+3、r1/2ms、60ms、credit及无线；不加未知头。
+已完成28/28相关Clang ASan/UBSan模型、四份实际C记录检查、1436工具测试、两个
+SDK构建/实际ELF审计；SRAM输入段128576B非总RAM，OPEN2912/含入口2944非峰值。
+原fffe两板终态296字段不变、quiet/CPU恢复。configs/pcm-body-restart.json已冻结
+G301/G305/G305/G301四轮，每轮两次1s源、30s观察；当前尚无本候选硬件结论。
+生命周期观察与原单流时序/质量判据分开，opaque结果不冒充标准周期路径。
+细节、固件哈希、原失败及命令见sync-frame-contract.md新增节。下一步立即实板，
+不继续叠加Host检查点变体；未知RF封装归属、安全恢复/AUTO/高目标/长测均未完成。
+
 2026-11-19 95facd5e 就绪预检v2四轮实板完成：未证明总交付改善（goal ACTIVE）
 固定A=fffe/B95facd A301/B301/B305/A305，G/T正式=消费82/99、83/99、87/99、87/99。
 A367/B368帧，补零31/30；迟派发16/7但准入晚10/19。1帧差不证明稳定改善，

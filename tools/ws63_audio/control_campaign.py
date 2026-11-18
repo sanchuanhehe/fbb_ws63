@@ -265,6 +265,7 @@ def main():
                       'pcm_layout_capture_experiment':m.get('pcm_layout_capture_experiment',False),
                       'pcm_tx_prefix_marker_version':m.get('pcm_tx_prefix_marker_version',0),
                       'pcm_retained_restart_version':m.get('pcm_retained_restart_version',0),
+                      'pcm_body_restart_version':m.get('pcm_body_restart_version',0),
                       'pcm_secure_rebind_version':m.get('pcm_secure_rebind_version',0),
                       'pcm_tx_envelope_version':m.get('pcm_tx_envelope_version',0),
                       'pcm_rx_envelope_version':m.get('pcm_rx_envelope_version',0),
@@ -361,7 +362,7 @@ def main():
             profile=capture_profile(expected,pressure=a.tx_pressure_capture)
         else:profile=campaign_profile(expected,peer_reset=fault_delay is not None)
     except ValueError as error:p.error(str(error))
-    try:minimum_capture=16000 if a.body_transport_capture or a.periodic_body_capture else capture_budget_ms(expected)
+    try:minimum_capture=(17000 if any(b.get('pcm_body_restart_version')==1 for b in expected.values()) else 16000) if a.body_transport_capture or a.periodic_body_capture else capture_budget_ms(expected)
     except ValueError as error:p.error(str(error))
     if a.seconds*1000<minimum_capture:p.error('capture must cover every stream plus15s setup/cleanup margin')
     try:

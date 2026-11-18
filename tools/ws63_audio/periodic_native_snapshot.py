@@ -220,7 +220,7 @@ def first_rx_source_relation(v,phase):
         full_acceptance=False,physical_bound_verified=False)
 
 
-def capture(serial,build,out,flash_record,periodic):
+def capture(serial,build,out,flash_record,periodic,*,body_restart=False):
     build=build.resolve();out=out.resolve();flash=json.loads(flash_record.read_text());m=json.loads((build/'manifest.json').read_text())
     if serial not in ('23121301','23121305') or not out.is_relative_to(ROOT/'artifacts'):
         raise ValueError('authorized serial and new artifact output required')
@@ -228,8 +228,11 @@ def capture(serial,build,out,flash_record,periodic):
         if hashlib.sha256((build/name).read_bytes()).hexdigest()!=m['files'][name]['sha256']:raise ValueError('build hash mismatch')
     if flash.get('serial')!=serial or flash.get('flash_exit')!=0 or flash.get('reset_exit')!=0 or flash.get('image_sha256')!=m['files']['ws63-audio-sign.bin']['sha256']:
         raise ValueError('matching successful flash metadata required')
-    if m.get('pcm_body_transport_version')!=2 or m.get('pcm_restart_experiment') or m.get('pcm_recovery_experiment'):
-        raise ValueError('single-session periodic BODY candidate only')
+    from pcm_profile import body_restart_policy
+    if type(body_restart) is not bool or (body_restart and (periodic or body_restart_policy(m)!=1)):
+        raise ValueError('explicit BODY restart resource-only snapshot required')
+    if m.get('pcm_body_transport_version')!=2 or m.get('pcm_recovery_experiment') or (m.get('pcm_restart_experiment') and not body_restart):
+        raise ValueError('single-session BODY or explicit retained-restart resource-only candidate required')
     out.mkdir(exist_ok=False);shutil.copy2(__file__,out/'driver.py')
     args=[str(GDB),'-batch','-ex','file '+json.dumps(str(build/'ws63-audio.elf'))]
     entry=m.get('pcm_rx_entry_version',0)

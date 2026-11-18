@@ -1,3 +1,22 @@
+Standard periodic BODY retained STOP/START (isolated SDK candidate)
+----------------------------------------------------------------
+configs/pcm-body-restart.json freezes both images, resolved build arguments,
+four role mappings and2x1000ms sources per boot; observation is30s, not30s PCM.
+Build: python3 tools/ws63_audio/build_audio.py NEW_NAME --control-node1/2
+(use separate '--control-node', '1' or '2' arguments and the config arguments).
+Dependencies: existing Python3, SDK/RV32 toolchain; Clang/CMake for host models.
+Build/tests/offline observers do not operate devices. Existing serial_flash.py
+and control_campaign.py --periodic-body-capture DO flash/reset301/305.
+The latter writes original UART/campaign/control-result under artifacts; the
+new body_restart_evidence parser reuses formal CRC/cycle/retained/native/STOP
+observations. Normal PCM/RF/E2E acceptance remains separate and never inferred
+from these lifecycle observations. Other modes stay closed, including recovery.
+Retired resource snapshots may explicitly pass body_restart=True,periodic=False
+only for this typed build. They briefly halt/read/resume, do not reset/write/free;
+require a normal retired UART marker before use. They do not prove current image
+identity or mid-STOP retention; the four original task checkpoints prove the latter.
+See docs/ws63_audio/sync-frame-contract.md for freeze, replay commands and limits.
+
 BODY control checkpoints with read-only readiness v2 (default OFF)
 -----------------------------------------------------------------
 95facd5e four fixed trials: A367/B368 formal=consumed;1837 empty/future
