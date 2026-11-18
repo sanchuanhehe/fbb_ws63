@@ -1,3 +1,33 @@
+Due-source priority (default-OFF isolated BODY candidate)
+--------------------------------------------------------
+configs/pcm-source-priority.json pins the prior native-frontier recipe and
+A301/B301/B305/A305. Its full arguments build with the same build_audio.py;
+only --pcm-source-priority is added. Existing absolute source due/origin,
+collection window/r1/cache/2ms/credit/radio/BODY fields remain unchanged.
+At Host entry AFTER original BODY ingress/delivery but BEFORE bulk controls,
+the endpoint gates startup/alignment/pending/STOP/fault/old parent and runs
+its SAME public source poll only if the next absolute due has arrived. The
+control helper then reuses the SAME guarded flush. The tail skips that source
+poll/flush in this callback when ran=1; ordinary control, public polling,
+clock observation and subsequent lifecycle handling still execute normally.
+No producer task, ISR app callback, extra PCM queue or retarget/submit retry.
+
+Cold SOURCE_PRIORITY comes from the original retired endpoint value snapshot:
+checks=runs+gated+query_errors, with separate poll_errors and saturation.
+Calls are not SDUs. Explicit paired manifest revision and selected ledger are
+required by periodic evidence. The ELF audit checks the early call route,
+existing producer and flush guards; it does NOT prove full once-per-Host
+dataflow, timing bounds or hardware. Existing source-mark rejects, source
+phase jobs, callbacks and resources remain independent runtime witnesses.
+
+Python3/existing SDK/RV32 build outputs source, ELF/map/firmware/manifests under
+new artifacts names; no device action. Models source_priority_*_owned_guards
+reuse real endpoint/core and control helper; transport/timer/security/clock
+boundaries are fixtures. Tests and failures remain separate from actual SDK
+and role-swapped hardware evidence. Existing serial_flash writes app+nRESET,
+control_campaign resets/captures both authorized301/305; retired snapshots
+halt/read/resume only AFTER actual retirement. No309 RF or wiring change.
+
 Native TX frontier on the existing pre-TX periodic BODY candidate (default OFF)
 -----------------------------------------------------------------------------
 configs/pcm-body-native-frontier.json contains resolved build arguments, pinned

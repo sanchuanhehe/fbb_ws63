@@ -1353,6 +1353,24 @@ void ws63_audio_control_init(void)
     stage=1;deadline=initial_deadline;
 #endif
 }
+#ifdef WS63_AUDIO_PCM_SOURCE_PRIORITY
+static __attribute__((noinline)) int pcm_priority_pass(unsigned *ran)
+{
+    WS63_HOST_STAGE(WS63_STAGE_SOURCE);
+    int result=audio_pcm_endpoint_poll_priority(generation,ran);
+    if(result<0 || !*ran)return result;
+    /* Reuse the exact existing flush. Session/peer STOP/security refresh,
+     * bounded pre-RX, fresh TX collection and post-TX formal delivery remain.
+     * No Controller work or application callback is moved into an ISR. */
+    (void)ws63_native_work_flush_begin();
+    WS63_HOST_STAGE(WS63_STAGE_FLUSH);
+    audio_result dispatched=audio_ws63_host_flush_submissions();
+    (void)ws63_native_work_flush_end(dispatched);
+    if(dispatched!=AUDIO_OK && dispatched!=AUDIO_E_BUSY &&
+       dispatched!=AUDIO_E_NO_CREDIT && dispatched!=AUDIO_E_QUEUE_FULL)return dispatched;
+    return result;
+}
+#endif
 void ws63_audio_control_poll(void *unused)
 {
 #ifdef WS63_AUDIO_DEVICE_DISCOVERY
@@ -1410,6 +1428,18 @@ void ws63_audio_control_poll(void *unused)
         WS63_HOST_STAGE(WS63_STAGE_ROOT_RX);
         audio_result received=audio_service_session_channel_poll_rx_entry();
         if(received!=AUDIO_OK){fail("pcm_rx_entry",(unsigned)received);return;}
+    }
+#endif
+#ifdef WS63_AUDIO_PCM_SOURCE_PRIORITY
+    unsigned priority_ran=0;
+    if(pcm_attached && stage==8) {
+        unsigned priority_key=osal_irq_lock();
+        unsigned parent_live=mailbox.connected && !mailbox.down;
+        osal_irq_restore(priority_key);
+        if(parent_live) {
+            int priority_result=pcm_priority_pass(&priority_ran);
+            if(priority_result<0){fail("pcm_source_priority",(unsigned)priority_result);return;}
+        }
     }
 #endif
     WS63_HOST_STAGE(WS63_STAGE_SSAP);(void)ws63_native_ssap_poll();
@@ -1845,7 +1875,11 @@ void ws63_audio_control_poll(void *unused)
 #endif
         WS63_HOST_STAGE(WS63_STAGE_SOURCE);
         pcm_clock_observe(t);
-        int pcm_result=audio_pcm_endpoint_poll();
+        int pcm_result=0;
+#ifdef WS63_AUDIO_PCM_SOURCE_PRIORITY
+        if(!priority_ran) {
+#endif
+        pcm_result=audio_pcm_endpoint_poll();
         if(pcm_result<0) { fail("pcm_endpoint",(unsigned)pcm_result);return; }
         /* The source runs after the regular Host poll. Do not leave its newly
          * accepted copy waiting for a second bridge/FSM scheduling round. */
@@ -1860,6 +1894,9 @@ void ws63_audio_control_poll(void *unused)
         if(dispatch!=AUDIO_OK && dispatch!=AUDIO_E_BUSY && dispatch!=AUDIO_E_NO_CREDIT && dispatch!=AUDIO_E_QUEUE_FULL) {
             fail("pcm_source_dispatch",(unsigned)dispatch);return;
         }
+#ifdef WS63_AUDIO_PCM_SOURCE_PRIORITY
+        } /* exactly one source poll/flush pair in a Host callback */
+#endif
 #if defined(WS63_AUDIO_PCM_DUE_SERVICE) && !WS63_AUDIO_PCM_DUE_ENTRY
         WS63_HOST_STAGE(WS63_STAGE_DUE_TAIL);
         audio_result due_service=audio_pcm_endpoint_service_due();

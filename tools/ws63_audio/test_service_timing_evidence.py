@@ -809,6 +809,8 @@ class NativeTxFrontier(unittest.TestCase):
             (['--pcm-pre-tx-ingress','--pcm-tx-block-start'],b'no block-start')):
             p=subprocess.run(base+extra,capture_output=True)
             self.assertEqual(p.returncode,2);self.assertIn(expected,p.stderr)
+        p=subprocess.run(base[:-1]+['--pcm-pre-tx-ingress','--pcm-source-priority'],capture_output=True)
+        self.assertEqual(p.returncode,2);self.assertIn(b'requires isolated pre-TX BODY and native TX frontier',p.stderr)
 
 
 if __name__=='__main__':unittest.main()

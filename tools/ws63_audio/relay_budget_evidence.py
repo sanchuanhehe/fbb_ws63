@@ -265,6 +265,35 @@ def channel_due_observation(data,parent,stream):
         observation_pass=bool(valid),records=found,exercised=bool(valid and any(r['runs'] for r in found)),full_acceptance=False)
 
 
+def linked_source_priority(assembly,build=None):
+    """Selected real call/order witnesses; not whole-CFG dataflow or WCET."""
+    names=('ws63_audio_control_poll','pcm_priority_pass','audio_pcm_endpoint_poll_priority',
+        'audio_pcm_endpoint_poll','audio_ws63_host_flush_submissions')
+    selected=None
+    if build is not None:
+        from kernel_context_evidence import image_layout,selected_functions
+        selected=selected_functions(image_layout(build),assembly,names)
+        bodies={k:v['instructions'] for k,v in selected.items()}
+    else:bodies={n:_body(assembly,n) for n in names}
+    c=bodies['ws63_audio_control_poll'];p=bodies['pcm_priority_pass']
+    early=_sites(c,'pcm_priority_pass');ssap=_sites(c,'ws63_native_ssap_poll')
+    bracket=[_sites(p,n) for n in ('ws63_native_work_flush_begin','audio_ws63_host_flush_submissions','ws63_native_work_flush_end')]
+    checks=dict(one_priority_entry=len(early)==1,
+        priority_before_bulk=bool(len(early)==len(ssap)==1 and _reachable(c,c[0][0],early[0],set(ssap)) and
+            _reachable(c,early[0],ssap[0],set()) and not _reachable(c,ssap[0],early[0],set())),
+        existing_endpoint_poll=bool(_sites(bodies['audio_pcm_endpoint_poll_priority'],'audio_pcm_endpoint_poll')),
+        original_tail_remains=bool(_sites(c,'audio_pcm_endpoint_poll') and _sites(c,'audio_ws63_host_flush_submissions')),
+        priority_uses_due_owner=bool(_sites(p,'audio_pcm_endpoint_poll_priority')),
+        same_guarded_flush=bool(all(len(x)==1 for x in bracket) and bracket[0][0]<bracket[1][0]<bracket[2][0]),
+        flush_security_and_TX_retained=all(_sites(bodies['audio_ws63_host_flush_submissions'],n) for n in
+            ('audio_session_backend_poll','audio_backend_poll_tx','audio_service_session_pre_tx_ingress','audio_service_session_body_task_service')),
+        no_new_direct_native_or_log=not any(re.search(r'<[^>]*(?:printk|alloc|native_tx_submit|fsm_event|free)[^>]*>',arg)
+            for _,_,arg in p))
+    if not all(checks.values()):raise ValueError('source priority link witnesses failed: '+repr(checks))
+    return dict(scope=linked_source_priority.__doc__,checks=checks,selected=selected,
+        once_per_Host_dataflow_proven=False,hardware_execution=False,full_acceptance=False)
+
+
 def linked_body_task_service(assembly,build=None):
     names=('ws63_audio_control_poll','audio_service_session_body_task_service','ws63_service_channel_body_task_service',
         'ws63_service_channel_poll_rx_entry','ws63_native_iob_poll_budget','ws63_service_channel_poll_due','due_owned',

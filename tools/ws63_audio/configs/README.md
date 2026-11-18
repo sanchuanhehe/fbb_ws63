@@ -1,3 +1,14 @@
+`pcm-source-priority.json` adds only `--pcm-source-priority` to the previous
+native-frontier/pre-TX BODY candidate. Use its resolved `arguments` once with
+build_audio.py NEW --control-node1/2, serial builds; do not append the extra
+arguments again. The fixed A301/B301/B305/A305 images retain the same PCM,
+radio, A/R, cache,2ms,credit and native3clock observer. It changes when the
+already-due source poll/flush is serviced, not the absolute source axis or
+accepted collection window. Explicit typed metadata/cold endpoint ledger and
+source-phase/retirement evidence apply. Build/offline commands do not access
+devices; existing flash/reset/retired-readback effects and dependencies are in
+the parent README. No capability, latency, quality or M0-M5 completion claim.
+
 `pcm-body-native-frontier.json` fixes the existing pre-TX BODY candidate plus
 `--pcm-tx-native-frontier`, full resolved `arguments`, prior recipe SHA, signed
 images and G301/T305 then G305/T301 diagnostic runs. Build with the same JSON

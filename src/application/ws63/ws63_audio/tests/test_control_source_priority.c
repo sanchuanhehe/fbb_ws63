@@ -1,0 +1,32 @@
+/* Actual control helper and prior stop/init models; endpoint/flush are fixtures. */
+#define WS63_AUDIO_PCM_SOURCE_PRIORITY 1
+#define main legacy_control_models
+#include "test_control_stop.c"
+#undef main
+static unsigned order,chosen;
+static audio_result source_result,flush_result;
+int audio_pcm_endpoint_poll_priority(uint32_t parent,unsigned *ran)
+{ assert(!irq && !depth && parent==generation && !order);order=1;*ran=chosen;return source_result; }
+audio_result ws63_native_work_flush_begin(void)
+{ assert(order==1);order=2;return AUDIO_E_BUSY; /* observational failure cannot change delivery */ }
+audio_result audio_ws63_host_flush_submissions(void)
+{ assert(order==2);order=3;return flush_result; }
+audio_result ws63_native_work_flush_end(audio_result result)
+{ assert(order==3 && result==flush_result);order=4;return AUDIO_E_BUSY; }
+int main(void)
+{
+    assert(legacy_control_models()==0);
+    unsigned ran=99;order=chosen=0;source_result=flush_result=AUDIO_OK;
+    assert(pcm_priority_pass(&ran)==0 && !ran && order==1);
+    const audio_result allowed[]={AUDIO_OK,AUDIO_E_BUSY,AUDIO_E_NO_CREDIT,AUDIO_E_QUEUE_FULL};
+    for(unsigned i=0;i<sizeof(allowed)/sizeof(allowed[0]);i++) {
+        order=0;chosen=1;flush_result=allowed[i];
+        assert(pcm_priority_pass(&ran)==0 && ran && order==4);
+    }
+    order=0;source_result=AUDIO_E_STALE;
+    assert(pcm_priority_pass(&ran)==AUDIO_E_STALE && order==1); /* no flush on producer failure */
+    order=0;source_result=AUDIO_OK;flush_result=AUDIO_E_SECURITY;
+    assert(pcm_priority_pass(&ran)==AUDIO_E_SECURITY && order==4);
+    puts("Actual control priority helper reuses one original flush/brackets; endpoint/native transport modeled, no RF");
+    return 0;
+}

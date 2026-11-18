@@ -1,3 +1,17 @@
+2026-11-19 到期源优先调度软件冻结（goal ACTIVE）
+默认OFF --pcm-source-priority，仅secure pre-TX BODY/native-frontier组合。原BODY
+入口服务后、bulk SSAP/LLCP前，仅已建立且绝对source due已到才执行同一endpoint
+poll及同一guarded flush；本Host尾部ran=1时不再调用source。启动对齐/STOP/故障/
+旧代次gate保留，发布前session/security/parent/credit/collection仍新鲜复核。
+不改origin/phase/r1/2ms/cache/credit/PHY/BODY，不重定向过期SDU。退休SOURCE_PRIORITY
+为调用账，非SDU/质量证明；现有source-mark/R1/资源另验。两池各8相关ASan/UBSan、
+1427工具、2SDK通过；音频SRAM输入128013(+72)，选定OPEN retained2912(+16)/
+entry和2944B，非全RAM或栈峰值。首轮控制夹具缺BODY配置/SDK头被拒，原件保留，
+未删生产guard。候选/完整SHA/命令见post-phase-budget.md及source-priority-software-
+20261119-r1。固定A7d/B新 A301/B301/B305/A305，源STOP1000ms/观察30s；上轮两板
+296字段静止/CPU恢复，提交后立即实板。原FAIL/SDK重启恢复/高目标/AUTO/RF/
+SLE/安全/长测/M0～M5保持未完成。
+
 2026-11-19 7d19d116 native frontier两角色实板完成（goal ACTIVE）
 G301/T305正式=消费64/75，G305/T301为58/81；278帧/88960业务字节，内容/重复
 计数0、16有界CRC独立一致，原两轮总FAIL全部保留。410公开提交=370安全退休

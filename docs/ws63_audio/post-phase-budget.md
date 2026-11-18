@@ -1214,3 +1214,55 @@ credit尚未退休的情况，不能先删live guard。RX继续正式任务交�
 把过期SDU重定向到下一组。保留本候选和旧基线作对照，再按原优先级推进SDK
 START复用/恢复、正常参数更新与AUTO。原失败、高格式低时延/安全/SLE/长测/
 M0～M5继续未完成，goal ACTIVE。
+
+## 2026-11-19 到期源优先调度候选软件冻结
+
+接1c91341b。原source在完整SSAP/LLCP/属性/鉴权/channel/public后才运行，随后
+session/pre-RX又消耗collection余量。新增默认OFF `--pcm-source-priority`，仅
+接受既有secure pre-TX BODY/native-frontier观测组合；不是新源任务或发送入口。
+在原Host入口BODY service之后、bulk control之前，仅当相同parent、端点STREAM、
+公共STREAMING、无pending/fault/STOP、startup对齐完成且绝对next due已到时，
+调用同一个audio_pcm_endpoint_poll。它继续收集真实退休credit、重复检查peer
+STOP/状态/时间，并生成原PCM；不提前生成、不重选origin或已接受SDU目标。
+
+control的pcm_priority_pass复用原flush：session/peer STOP/security刷新、bounded
+pre-RX、public TX及新鲜native guards/collection、post-TX正式RX均保留。若本次
+ran=1，当前Host尾部跳过第二次source poll/flush；原bulk控制/public poll/时钟
+观测仍继续。启动对齐、未到期、本地时长结束、STOP/故障/代次不匹配等场景不
+从该候选生成帧，原正常尾部负责生命周期。处理期间收到STOP仍由原credit/
+core/session栅栏阻止新提交；中途回调改变阶段不强清资源。晚到源仍按原index/
+跳帧规则和nominal+100ms期限，不通过移phase、r1/2ms/cache/credit或下一组重试
+隐藏过期。标准BODY3/320B/10ms、F=B+4/MIC/正常OPEN A8125/R6500/PHY不变。
+
+固定24B端点调用账随原endpoint快照退休输出SOURCE_PRIORITY：checks=runs+gated+
+query_errors，另有poll_errors/saturated；parent/session/stream明确。Calls不是
+SDU，未早执行的正常tail仍可能产生帧；不能把runs等同交付。显式metadata/两端
+选择/冷记录必须一致，缺失、误选、owner错误、溢出或错误计数不通过。source
+作业mark拒绝/重复、原phase/R1、正式回调/消费和资源继续独立检查。
+
+实际C模型复用原endpoint/core全生命周期及control stop/init模型，再覆盖due前/
+恰好due、重复query、startup、context/ISR/回调重入/旧parent、collect时STOP、
+主动STOP、本地结束、慢生成跨周期、时钟/溢出/旧stream及credit查询失败。实际
+control helper验证原flush/mark先后，BUSY/no-credit/full容许，producer失败不
+flush，security失败保留结果。backend/clock/timer/native退休为夹具，控制辅助
+边界模型不等于完整SDK Host调度。两池各8相关ASan/UBSan通过；首轮control夹具
+缺BODY宏和SDK头而编译拒绝，已按真实边界补齐，原失败/源快照保留，无删guard。
+1427工具通过。SDK实际ELF验证早期route在bulk前、原producer/tail及session/
+pre-RX/TX/post-RX复用；静态审计明确未证明整个once-per-Host dataflow/WCET，
+该部分还需运行期source job账及实板验证，不能仅因callsite存在宣布成功。
+
+223份生产C/H冻结，较1c仅audio_control.c、audio_pcm_endpoint.c/.h三文件变化。
+两SDK通过；音频SRAM输入128013B（+72，为24B端点账及两份原退休快照），非PCM
+池增容/全厂商RAM。选定OPEN retained2912B（+16）、入口reservation和2944B，
+增量在control入口，非栈峰值。signed SHA node1
+5dc07929438e16280fa166a43719b4ab7a2afd19dc19e9fdf00816b419fa269c；node2
+77c581d1f92e0ef7295fe04819df0d3a8eba9f3c48863b938ad5bc3d5e4d15c8。
+
+原始source/source-r2、初次编译拒绝、最终checks-r3/JUnit、tool-tests-r3、两SDK
+命令/ELF/link audit/栈和candidate-freeze位于artifacts/ws63-audio/source-priority-
+software-20261119-r1；正式pcm-source-priority.json保存完整resolved参数、父
+recipe SHA、A7d/B新镜像及A301/B301/B305/A305四轮。G本地STOP触发1000ms，30s
+是观察，实际源首末另计。readiness-source-priority-20261119-r1已核对上轮7d
+两板296字段不变/资源静止/CPU恢复。软件提交后立即实板，不继续模型替代。
+当前未声明本候选硬件改善；所有原FAIL、高目标/AUTO、SDK再次START/安全恢复、
+RF唯一封装/第三方、SLE/安全/长测/M0～M5继续未完成，goal ACTIVE。

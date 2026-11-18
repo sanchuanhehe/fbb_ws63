@@ -1006,9 +1006,11 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
     from wake_budget_evidence import source_flush_observation
     flush=source_flush_observation(data,parent,generation,profile['source_flush_version'],pre_tx_ingress=profile['pre_tx_ingress_version'])
     result['source_flush']=flush;result['checks']['selected_source_flush_evidence']=flush['observation_pass']
-    from parameter_evidence import pre_tx_ingress_observation
+    from parameter_evidence import pre_tx_ingress_observation,source_priority_observation
     pre=pre_tx_ingress_observation(data,parent,generation,epoch,profile['pre_tx_ingress_version'])
     result['pre_tx_ingress']=pre;result['checks']['selected_pre_TX_ingress']=pre['observation_pass']
+    priority=source_priority_observation(data,parent,generation,profile['source_priority_version'])
+    result['source_priority']=priority;result['checks']['selected_source_priority']=priority['observation_pass']
     # The native record is a bounded rejection witness, not TX success. Keep
     # historical unselected BODY results intact; selected or unexpected tags
     # must never disappear behind the ordinary timing observer.

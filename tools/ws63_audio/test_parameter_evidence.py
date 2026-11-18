@@ -491,6 +491,20 @@ class AdmissionChain(unittest.TestCase):
 
 
 class PreTxIngress(unittest.TestCase):
+    def test_source_priority_is_a_typed_endpoint_call_ledger(self):
+        from parameter_evidence import source_priority_observation
+        raw=b'[AUDIOPCM] SOURCE_PRIORITY version=1 parent=7 session=1 generation=19 checks=300 runs=100 gated=200 query_errors=0 poll_errors=0 saturated=0 once_per_host=1 scope=endpoint-calls-not-SDUs irq=0\n'
+        r=source_priority_observation(raw,7,19,1);self.assertTrue(r['observation_pass']);self.assertFalse(r['full_acceptance'])
+        for before,after in ((b'parent=7',b'parent=8'),(b'generation=19',b'generation=18'),
+            (b'checks=300',b'checks=301'),(b'runs=100',b'runs=0'),(b'query_errors=0',b'query_errors=1'),
+            (b'poll_errors=0',b'poll_errors=1'),(b'saturated=0',b'saturated=1'),(b'once_per_host=1',b'once_per_host=0'),
+            (b'calls-not-SDUs',b'delivered-SDUs'),(b'irq=0',b'irq=1')):
+            with self.subTest(before=before):self.assertFalse(source_priority_observation(raw.replace(before,after),7,19,1)['observation_pass'])
+        for data in (b'',raw+raw):self.assertFalse(source_priority_observation(data,7,19,1)['observation_pass'])
+        self.assertFalse(source_priority_observation(raw,7,19,0)['observation_pass'])
+        self.assertTrue(source_priority_observation(b'',7,19,0)['observation_pass'])
+        for revision in (True,'1',2):self.assertFalse(source_priority_observation(raw,7,19,revision)['observation_pass'])
+
     def test_typed_owner_call_ledger_never_proves_media_delivery(self):
         from parameter_evidence import pre_tx_ingress_observation
         raw=b'[AUDIOPCM] PRE_TX_INGRESS version=1 parent=7 generation=19 epoch=2 checks=100 runs=99 gated=1 errors=0 saturated=0 budget=1 dispatch=deferred scope=owner-calls-not-SDUs irq=0\n'

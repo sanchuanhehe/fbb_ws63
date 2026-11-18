@@ -34,6 +34,13 @@ audio_result audio_pcm_endpoint_init_format(audio_context *context,unsigned node
     const audio_pcm_format *format);
 /* Owning Host task only; 0=running, 1=completed lifecycle, negative=failure. */
 int audio_pcm_endpoint_poll(void);
+#ifdef WS63_AUDIO_PCM_SOURCE_PRIORITY
+/* Same owning-task poll, only when the established absolute source is due.
+ * No startup realignment, radio admission or time-target change. *ran tells
+ * the control owner to skip a second source poll in THIS Host callback.
+ * The owner must still flush through normal session/security/TX/RX paths. */
+int audio_pcm_endpoint_poll_priority(uint32_t parent_generation,unsigned *ran);
+#endif
 #ifdef WS63_AUDIO_PCM_DUE_SERVICE
 /* One bounded owning-Host due pass. Rechecks normal
  * session/security/lifecycle paths before servicing an already due RX, then

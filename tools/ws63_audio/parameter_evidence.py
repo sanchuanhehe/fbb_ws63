@@ -472,6 +472,26 @@ def admission_phase_observation(timing, failure_review, cycle, trace, runtime=No
     return result
 
 
+def source_priority_observation(data,parent,stream,revision):
+    """Retired endpoint call ledger; no per-SDU ordering or quality proof."""
+    result=dict(observation_pass=False,full_acceptance=False)
+    try:
+        if type(revision) is not int or revision not in (0,1):raise ValueError('typed source priority selection required')
+        if not revision:
+            if b'] SOURCE_PRIORITY ' in data:raise ValueError('unselected source priority evidence')
+            return dict(result,observation_pass=True,selected=False)
+        fields='version parent session generation checks runs gated query_errors poll_errors saturated once_per_host irq'
+        r=_row(data,'SOURCE_PRIORITY',fields,'PCM')
+        if (not r or any(r[k]!=v for k,v in dict(version=1,parent=parent,generation=stream,
+            query_errors=0,poll_errors=0,saturated=0,once_per_host=1,irq=0).items()) or
+            r.get('scope')!='endpoint-calls-not-SDUs' or not 0<r['session']<2**32 or
+            not 0<r['runs']<=r['checks']<2**32 or r['checks']!=r['runs']+r['gated']+r['query_errors']):
+            raise ValueError('owned bounded source priority call ledger required')
+        return dict(result,observation_pass=True,selected=True,record=r)
+    except (ValueError,TypeError) as error:result['error']=str(error)
+    return result
+
+
 def pre_tx_ingress_observation(data,parent,stream,epoch,revision):
     """Owner call counters/selection only; never an RX SDU or app-delivery count."""
     result=dict(observation_pass=False,full_acceptance=False)

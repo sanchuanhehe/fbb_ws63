@@ -219,6 +219,9 @@ typedef struct {
      * source schedule. Bounded metadata only, no wait/retry or PCM wire header. */
     uint64_t last_poll,poll_gap_max,phase_sum,phase_max;
     uint32_t source_polls,source_attempts,skip_events,skip_records;
+#ifdef WS63_AUDIO_PCM_SOURCE_PRIORITY
+    struct { uint32_t checks,runs,gated,query_errors,poll_errors,saturated; } priority;
+#endif
     uint32_t source_sample_count;
     uint32_t source_reject_count;
     source_reject_sample source_rejects[8];
@@ -1597,6 +1600,11 @@ static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
         e->source_polls,e->source_attempts,e->skip_events,e->skip_records,
         (unsigned long long)e->poll_gap_max,(unsigned long long)e->phase_sum,
         (unsigned long long)e->phase_max,e->irq);
+#ifdef WS63_AUDIO_PCM_SOURCE_PRIORITY
+    osal_printk("[%s] SOURCE_PRIORITY version=1 parent=%u session=%u generation=%u checks=%u runs=%u gated=%u query_errors=%u poll_errors=%u saturated=%u once_per_host=1 scope=endpoint-calls-not-SDUs irq=0\r\n",prefix,
+        e->parent_generation,e->session,e->source_run.generation,e->priority.checks,e->priority.runs,
+        e->priority.gated,e->priority.query_errors,e->priority.poll_errors,e->priority.saturated);
+#endif
     for(unsigned i=0;i<e->source_sample_count;i++) {
         osal_printk("[%s] SOURCE_SAMPLE slot=%u generation=%u ticket=%u index=%u generated_us=%llu before_us=%llu accepted_us=%llu irq=0\r\n",prefix,
             i,e->tx.generation,e->source_samples[i].ticket,e->source_samples[i].index,
@@ -2219,6 +2227,40 @@ int audio_pcm_endpoint_poll(void)
     if(endpoint.phase==PARKED)return 0;
     endpoint.busy=1;int result=pcm_endpoint_poll_owned();endpoint.busy=0;return result;
 }
+#ifdef WS63_AUDIO_PCM_SOURCE_PRIORITY
+static void priority_count(uint32_t *value)
+{ if(*value==UINT32_MAX)endpoint.priority.saturated=1;else ++*value; }
+int audio_pcm_endpoint_poll_priority(uint32_t parent,unsigned *ran)
+{
+    if(!ran || !parent)return AUDIO_E_ARGUMENT;
+    audio_result r=owner_context();if(r!=AUDIO_OK)return r;
+    if(endpoint.busy || endpoint.callback_depth)return AUDIO_E_CONTEXT;
+    if(parent!=endpoint.parent_generation)return AUDIO_E_STALE;
+    *ran=0;priority_count(&endpoint.priority.checks);
+    if(endpoint.phase!=STREAM || endpoint.pending || endpoint.fault || endpoint.stop_requested ||
+       endpoint.source_alignment_pending || audio_get_state(endpoint.context)!=AUDIO_STREAMING) {
+        priority_count(&endpoint.priority.gated);return 0;
+    }
+    uint64_t now=uapi_tcxo_get_us();
+    uint64_t advance=(uint64_t)endpoint.next*endpoint.format.interval_us;
+    if(!now || !endpoint.origin || !endpoint.format.interval_us || endpoint.origin>UINT64_MAX-advance ||
+       endpoint.tx.generation!=audio_backend_generation(endpoint.context)) {
+        priority_count(&endpoint.priority.query_errors);return AUDIO_E_DATA;
+    }
+    /* Startup's future origin and ordinary local STOP/fault boundaries remain
+     * owned by the normal tail. Do not generate early, slide origin, extend a
+     * deadline or retarget a frame merely because Host entered this callback. */
+    if(now<endpoint.origin || now<endpoint.origin+advance ||
+       (endpoint.node==1 && now-endpoint.origin>=SOURCE_DURATION_US) ||
+       now-endpoint.origin>=SOURCE_DURATION_US+UINT64_C(7000000)) {
+        priority_count(&endpoint.priority.gated);return 0;
+    }
+    *ran=1;priority_count(&endpoint.priority.runs);
+    int result=audio_pcm_endpoint_poll(); /* fresh credit/STOP/state/time checks, same producer */
+    if(result<0)priority_count(&endpoint.priority.poll_errors);
+    return result;
+}
+#endif
 #ifdef WS63_AUDIO_PCM_DUE_SERVICE
 static __attribute__((noinline)) audio_result endpoint_due_pass(pcm_due_stats *stats)
 {

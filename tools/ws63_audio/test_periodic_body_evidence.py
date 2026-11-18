@@ -149,6 +149,11 @@ class PeriodicBodyEvidence(unittest.TestCase):
         self.assertNotIn('selected_native_TX_frontier',legacy['checks'])
         unexpected=raw+b'[AUDIOPCM] SERVICE_REJECT_NATIVE version=1\n'
         self.assertFalse(periodic_body_observation(unexpected,dict(meta,pcm_tx_native_frontier_version=0),7,19,2,0)['checks']['selected_native_TX_frontier'])
+        priority=dict(meta,pcm_source_priority_version=1)
+        self.assertFalse(periodic_body_observation(raw+scope,priority,7,19,2,0)['checks']['selected_source_priority'])
+        ledger=b'[AUDIOPCM] SOURCE_PRIORITY version=1 parent=7 session=1 generation=19 checks=30 runs=10 gated=20 query_errors=0 poll_errors=0 saturated=0 once_per_host=1 scope=endpoint-calls-not-SDUs irq=0\n'
+        self.assertTrue(periodic_body_observation(raw+scope+ledger,priority,7,19,2,0)['checks']['selected_source_priority'])
+        self.assertFalse(periodic_body_observation(raw+scope+ledger,meta,7,19,2,0)['checks']['selected_source_priority'])
 
     def test_explicit_host_budget_uses_actual_wire_and_keeps_unknown_bounds(self):
         from pcm_profile import body_timing_policy

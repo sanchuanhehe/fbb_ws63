@@ -506,4 +506,37 @@ class SubmitDrain(unittest.TestCase):
             with self.assertRaises(ValueError):linked_submit_drain(raw.replace(old,new,1))
 
 
+class SourcePriorityLink(unittest.TestCase):
+    @staticmethod
+    def fixture():
+        edges={'ws63_audio_control_poll':['audio_service_session_body_task_service','pcm_priority_pass',
+            'ws63_native_ssap_poll','audio_pcm_endpoint_poll','audio_ws63_host_flush_submissions'],
+            'pcm_priority_pass':['audio_pcm_endpoint_poll_priority','ws63_native_work_flush_begin',
+                'audio_ws63_host_flush_submissions','ws63_native_work_flush_end'],
+            'audio_pcm_endpoint_poll_priority':['audio_pcm_endpoint_poll'],'audio_pcm_endpoint_poll':[],
+            'audio_ws63_host_flush_submissions':['audio_session_backend_poll','audio_backend_poll_tx',
+                'audio_service_session_pre_tx_ingress','audio_service_session_body_task_service']}
+        text=''
+        for i,(name,targets) in enumerate(edges.items()):
+            start=0x1000+i*0x100;text+=f'{start:08x} <{name}>:\n'
+            for n,target in enumerate(targets):text+=f' {start+n*4:x}: 123456ef jal ra,9000 <{target}>\n'
+            text+=f' {start+len(targets)*4:x}: 8082 ret\n\n'
+        return text
+
+    def test_existing_producer_and_flush_edges_before_bulk_are_required(self):
+        from relay_budget_evidence import linked_source_priority
+        raw=self.fixture();r=linked_source_priority(raw)
+        self.assertTrue(all(r['checks'].values()));self.assertFalse(r['once_per_Host_dataflow_proven'])
+        self.assertFalse(r['full_acceptance']);self.assertFalse(r['hardware_execution'])
+        for before,after in (('9000 <pcm_priority_pass>','9000 <missing>'),
+            ('9000 <audio_pcm_endpoint_poll_priority>','9000 <missing>'),
+            ('9000 <audio_session_backend_poll>','9000 <missing>'),
+            ('9000 <ws63_native_work_flush_end>','9000 <missing>'),
+            ('9000 <ws63_native_work_flush_end>','9000 <printk>')):
+            with self.subTest(before=before),self.assertRaises(ValueError):linked_source_priority(raw.replace(before,after))
+        bad=raw.replace('9000 <pcm_priority_pass>','9000 <TEMP>',1).replace(
+            '9000 <ws63_native_ssap_poll>','9000 <pcm_priority_pass>',1).replace('9000 <TEMP>','9000 <ws63_native_ssap_poll>',1)
+        with self.assertRaises(ValueError):linked_source_priority(bad)
+
+
 if __name__=='__main__':unittest.main()
