@@ -171,3 +171,14 @@ ASAN_OPTIONS=detect_leaks=0，5个LSan/ptrace环境失败保留；按test_host�
 GDB布局与初次环境失败另留。下一冻结4轮G301/G305/G305/G301，源1000ms/观察30s，
 cache0/entry0/publication1/child failure1不变，仅增加此观测。安全退休/已知父失效
 围栏沿用，观测缺失也不能计通过；所有原PCM/时延/安全/恢复/长测门槛不放宽。
+
+2026-11-18 990b4957四轮已按原250字段完成，原snapshot/driver/FAIL不覆盖。为闭合
+末轮first RX复制→source post的同板时序，退休工具revision2再选读14个已有
+rx_envelope标量（used/valid/reason、begin/end、两次原始status和counter/generation/
+epoch/handle/event/length/index）。总264字段，仍无指针/应用写/新固件时钟；两真实
+ELF DWARF及原SRAM尺寸白名单验证。此epoch仅同两份RX记录匹配，不与native
+channel epoch直接比较。只将相同owner/计数/descriptor的时间区间嵌入首4 source
+post，不能把反向本地TX index当该RX SDU，更不生成假的UART行。新工具选型字段
+source_phase_layout_revision=2，旧缺省为原1；原4轮不倒填first RX时间。
+下一仅对仍停留末轮同固件/同retained记录的两板追加一次只读捕获，不复位/烧录，
+其余三轮仍缺first RX精确时间。13快照单测及新增反例通过；原固件/数据面不改。

@@ -7528,3 +7528,8 @@ periodic_native_snapshot据manifest额外读取固定source首4 post标量；实
 定址、严格SRAM尺寸边界，250字段。只在已退休板halt/只读/resume，不reset/free/
 写应用或追指针；source_phase_observation输出独立JSON（墙钟，非UART/CPU/E2E/PCM
 成功）。参数/固件/计时范围和误差见docs/ws63_audio/post-phase-budget.md。
+
+POST快照layout revision2在原250字段之外读取14个已保留首RX时间/owner/status
+标量，总264。原250字段原件保留；追加读取须同一已退休固件/会话，不重烧、reset
+或追live指针。first_rx_source_relation只给同板区间和显式RX身份匹配，不合成UART
+或把本机反向TX ticket当对端SDU。旧布局无这些时间时仍保持缺证据。

@@ -38,6 +38,8 @@ SOURCE_STATS=('parent','generation','budget_us','marks','completed','overrun','r
     'max_generation_us','max_submit_us','max_before_flush_us','max_flush_us')
 SOURCE_SAMPLE=('due_us','generated_us','host_enter_us','host_exit_us','parent','generation','index','ticket','post','valid','result',
     'generation_enter_us','submit_enter_us','submitted_us','flush_enter_us','flush_return_us','phase_mask','flush_result')
+RX_FIRST=('used','valid','reason','begin_us','end_us','status_before','status_after')
+RX_FIRST_OWNER=('counter','generation','epoch','handle','event','length','index')
 SIGNED_FIELDS={'endpoint_fault','source_setup_result'}|{f'source_post{i}_{k}' for i in range(4) for k in ('result','flush_result')}
 
 
@@ -52,6 +54,8 @@ def fields(periodic,early=False,post=False):
             result['source_channel_'+k]=channel+expr
         for i in range(4):
             for k in SOURCE_SAMPLE:result[f'source_post{i}_{k}']=f"'ws63_native_work.c'::source_jobs.sample[{i}]."+k
+        for k in RX_FIRST:result['rx_first_'+k]="'ws63_pcm_layout.c'::rx_envelope."+k
+        for k in RX_FIRST_OWNER:result['rx_first_'+k]="'ws63_pcm_layout.c'::rx_envelope.meta.layout."+k
     if early:
         for k in ('checks','runs','gated','errors','saturated'):
             result['rx_entry_'+k]=channel+'rx_entry.'+k
@@ -149,6 +153,31 @@ def source_phase_observation(v,quiet_snapshot):
         samples=samples,full_acceptance=False,physical_bound_verified=False)
 
 
+def first_rx_source_relation(v,phase):
+    """Same-board nested intervals, not source-TX/RX SDU equivalence."""
+    names=['rx_first_'+k for k in RX_FIRST+RX_FIRST_OWNER]+['body1_captured']+['body1_'+k for k in RX_FIRST_OWNER]
+    checks=dict(fields=all(k in v and type(v[k]) is int for k in names),source=phase.get('complete') is True,
+        checked_RX=False,identity=False,time=False)
+    matches=[]
+    if checks['fields']:
+        checks['checked_RX']=(v['rx_first_used']==v['rx_first_valid']==v['body1_captured']==1 and
+            v['rx_first_reason']==0 and v['rx_first_status_before']==v['rx_first_status_after'])
+        checks['identity']=all(v['rx_first_'+k]==v['body1_'+k] for k in RX_FIRST_OWNER)
+        begin,end=v['rx_first_begin_us'],v['rx_first_end_us']
+        checks['time']=0<begin<=end<2**64
+        if all(checks.values()):
+            keys=('host_enter_us','generation_enter_us','generated_us','submit_enter_us','submitted_us','flush_enter_us','flush_return_us','host_exit_us')
+            labels=('control_prefix','generation','prepare_submit','submit','before_flush','flush','after_flush')
+            for s in phase['samples']:
+                p=s['record']
+                if p['host_enter_us']<=begin<=end<=p['host_exit_us']:
+                    segments=[name for name,a,b in zip(labels,(p[k] for k in keys),(p[k] for k in keys[1:])) if a<=begin<=end<=b]
+                    matches.append(dict(slot=s['slot'],post=p['post'],local_TX_index=p['index'],local_TX_ticket=p['ticket'],contained_in=segments))
+    return dict(scope='same local clock: first checked native RX copy before FIFO publish versus sampled whole Host source post; opposite directions, no one-way latency/air result',
+        checks=checks,observation_pass=all(checks.values()),matches=matches,mapped_to_sampled_post=bool(matches),
+        full_acceptance=False,physical_bound_verified=False)
+
+
 def capture(serial,build,out,flash_record,periodic):
     build=build.resolve();out=out.resolve();flash=json.loads(flash_record.read_text());m=json.loads((build/'manifest.json').read_text())
     if serial not in ('23121301','23121305') or not out.is_relative_to(ROOT/'artifacts'):
@@ -189,7 +218,10 @@ def capture(serial,build,out,flash_record,periodic):
         report['frozen_endpoint_report_available']=frozen_report_available(report['values']) if periodic else False
         report['resumed']='SNAPSHOT_RESUMED=running' in text
         report['quiet']=report['exit']==0 and 'SNAPSHOT_ERROR' not in text and report['resumed'] and quiet(report['values'])
-        if periodic and post:report['source_phase_observation']=source_phase_observation(report['values'],report['quiet'])
+        if periodic and post:
+            report['source_phase_layout_revision']=2
+            report['source_phase_observation']=source_phase_observation(report['values'],report['quiet'])
+            report['first_rx_source_relation']=first_rx_source_relation(report['values'],report['source_phase_observation'])
     except ValueError as error:report['error']=str(error)
     finally:(out/'snapshot.json').write_text(json.dumps(report,indent=2)+'\n')
     return report

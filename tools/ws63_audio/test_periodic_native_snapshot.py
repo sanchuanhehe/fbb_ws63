@@ -1,6 +1,6 @@
 """Offline parser/address guards only; never attach to a target."""
 import unittest
-from periodic_native_snapshot import QUIET,fields,locations,observations,quiet,frozen_report_available,source_phase_observation
+from periodic_native_snapshot import QUIET,fields,locations,observations,quiet,frozen_report_available,source_phase_observation,first_rx_source_relation
 
 
 class SnapshotTests(unittest.TestCase):
@@ -58,8 +58,8 @@ class SnapshotTests(unittest.TestCase):
 
     def test_optional_phase_layout_has_fixed_scalar_capacity(self):
         a=fields(True);b=fields(True,post=True)
-        self.assertLess(len(b),260);self.assertEqual(fields(False,post=True),QUIET)
-        self.assertTrue(all('source_jobs.' in b[k] or 'channel.' in b[k] for k in set(b)-set(a)))
+        self.assertLess(len(b),280);self.assertEqual(fields(False,post=True),QUIET)
+        self.assertTrue(all('source_jobs.' in b[k] or 'channel.' in b[k] or 'rx_envelope.' in b[k] for k in set(b)-set(a)))
         self.assertNotIn('source_post4_host_enter_us',b)
         v,_=observations('SNAPSHOT_source_post0_flush_result=242 255 255 255\n',{'source_post0_flush_result':{'size':4}})
         self.assertEqual(v['source_post0_flush_result'],-14)
@@ -79,6 +79,20 @@ class SnapshotTests(unittest.TestCase):
             r=source_phase_observation(dict(v,**{k:n}),True);self.assertFalse(r['complete'],(k,r))
         self.assertFalse(source_phase_observation(v,False)['complete'])
         v.pop('source_post0_index');self.assertFalse(source_phase_observation(v,True)['complete'])
+
+    def test_first_rx_matches_explicit_identity_and_nested_phase(self):
+        v=self.source_values();v.update(rx_first_used=1,rx_first_valid=1,rx_first_reason=0,rx_first_begin_us=1300,
+            rx_first_end_us=1380,rx_first_status_before=0x8080,rx_first_status_after=0x8080,body1_captured=1)
+        for k,n in dict(counter=11,generation=1,epoch=3,handle=1,event=11,length=323,index=0).items():
+            v['rx_first_'+k]=v['body1_'+k]=n
+        p=source_phase_observation(v,True);r=first_rx_source_relation(v,p)
+        self.assertTrue(r['observation_pass']);self.assertEqual(r['matches'][0]['contained_in'],['flush'])
+        self.assertFalse(r['full_acceptance']);self.assertEqual(r['matches'][0]['local_TX_index'],0)
+        for key,n in (('rx_first_counter',12),('rx_first_epoch',4),('rx_first_valid',0),('rx_first_reason',1),
+                      ('rx_first_status_after',0x8001),('rx_first_end_us',0)):
+            self.assertFalse(first_rx_source_relation(dict(v,**{key:n}),p)['observation_pass'])
+        later=dict(v,rx_first_begin_us=1700,rx_first_end_us=1780)
+        r=first_rx_source_relation(later,p);self.assertTrue(r['observation_pass']);self.assertFalse(r['mapped_to_sampled_post'])
 
 
 if __name__=='__main__':unittest.main()
