@@ -5,6 +5,9 @@
 #include <string.h>
 static ws63_parent_auth a;
 static unsigned locks,irq,submits,inline_events,auth,encrypted,record_present=1;
+#ifndef WS63_AUDIO_PCM_AUTH_BUDGET
+uint64_t uapi_tcxo_get_us(void) { return 1000; } /* unused unless an IOB live rejection */
+#endif
 static long tid=10;
 static int alive=1;
 static audio_result empty_media;

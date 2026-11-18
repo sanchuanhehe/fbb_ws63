@@ -2061,6 +2061,7 @@ def main():
         'peer_prepare_version':1 if a.peer_session else 0,
         'pcm_rx_entry_version':(2 if a.pcm_body_periodic else 1) if a.pcm_rx_entry else 0,
         'native_crypto_publication_version':int(parent_auth),
+        'child_crypto_failure_version':int(parent_auth),
         'pcm_rx_admission_trace_version':1 if a.pcm_rx_admission_trace else 0,
         'iob_diagnostic_phase_version':1 if a.iob_diagnostic_phase_ms is not None else 0,
         'iob_diagnostic_phase_ms':a.iob_diagnostic_phase_ms or 500,

@@ -2,6 +2,21 @@
 #define WS63_PARENT_CRYPTO_H
 #include "ws63_audio.h"
 
+/* Diagnostic boundaries only, never air/MIC results or permission to retry.
+ * Parent origins record the actual first invalidating predicate before erase. */
+enum {
+    WS63_CRYPTO_ORIGIN_OTHER=1, WS63_CRYPTO_PARENT_GONE=10,
+    WS63_CRYPTO_PARENT_SED=11, WS63_CRYPTO_PARENT_PROTECTION=12,
+    WS63_CRYPTO_PARENT_AUTH=13, WS63_CRYPTO_PARENT_ENCRYPTION=14,
+    WS63_CRYPTO_LIVE_PARENT=20, WS63_CRYPTO_LIVE_IDENTITY=21,
+    WS63_CRYPTO_LIVE_CACHE=22, WS63_CRYPTO_CHILD_INACTIVE=30,
+    WS63_CRYPTO_CHILD_HANDLE=31, WS63_CRYPTO_CHILD_EPOCH=32,
+    WS63_CRYPTO_CHILD_ID=33, WS63_CRYPTO_CHILD_SED=34,
+    WS63_CRYPTO_CHILD_ENV=35, WS63_CRYPTO_CHILD_ENV_CHANGED=36,
+    WS63_CRYPTO_CHILD_TYPE=37, WS63_CRYPTO_CHILD_PROTECTION=38,
+    WS63_CRYPTO_CHILD_SYNCWORD=39
+};
+
 /* Non-secret, bounded observations. No key, IV, derived mask or native pointer.
  * Live checks count calls, not packets, successful airtime or peer delivery. */
 typedef struct {
@@ -9,6 +24,9 @@ typedef struct {
     uint16_t acb,iob,parent_protection,child_protection;
     uint8_t role,counters_zero,saturated;
     audio_result install_result,first_live_failure;
+    uint64_t first_live_us;
+    uint32_t first_live_reason,first_live_origin,first_invalidation_reason;
+    uint8_t first_live_irq;
 #ifdef WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE
     uint32_t cache_installs,cache_hits,cache_misses,cache_rejected,cache_clears;
 #endif

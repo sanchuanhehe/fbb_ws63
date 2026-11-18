@@ -116,6 +116,17 @@ def fixture(role=0,secure=False,node=1,instant=10000):
 
 
 class PeriodicBodyEvidence(unittest.TestCase):
+    def test_failure_capture_is_typed_owned_and_required_when_selected(self):
+        from test_secure_pcm_evidence import child_trace
+        raw,_=fixture(0,True);meta=dict(build(True),child_crypto_failure_version=1)
+        r=periodic_body_observation(raw,meta,7,19,2,0)
+        self.assertFalse(r['checks']['selected_child_failure_evidence'])
+        child=b'\n'.join(l for l in child_trace(0).splitlines() if b'] CHILD_CRYPTO_RETIRED ' in l)+b'\n'
+        row=b'[AUDIOCTRL] CHILD_CRYPTO_FAILURE version=1 result=0 generation=7 epoch=2 failures=0 first=0 reason=0 origin_at_first=0 final_origin=1 first_us=0 first_irq=0 scope=first-local-rejection-not-MIC-or-air irq=0\n'
+        r=periodic_body_observation(raw+child+row,meta,7,19,2,0)
+        self.assertTrue(r['checks']['selected_child_failure_evidence']);self.assertFalse(r['full_acceptance'])
+        self.assertFalse(periodic_body_observation(raw+child+row,build(True),7,19,2,0)['checks']['selected_child_failure_evidence'])
+
     def test_identity_cache_needs_its_owned_ledger_not_a_successful_pcm_sample(self):
         from test_crypto_identity_evidence import cache_trace
         raw,_=fixture(0,True);meta=dict(build(True),pcm_crypto_identity_cache_version=1)

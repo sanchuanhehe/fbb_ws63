@@ -2,6 +2,7 @@
 #include "ws63_native_llcp.h"
 #include "audio_iob_syncword.h"
 #include "soc_osal.h"
+#include "tcxo.h"
 #include <string.h>
 
 /* Original Controller IV function mutates its 8B input before calling ROM.
@@ -79,11 +80,13 @@ audio_result ws63_parent_crypto_observe(const ws63_parent_crypto *p,ws63_parent_
     if(!p || !out)return AUDIO_E_ARGUMENT;
     unsigned k=osal_irq_lock();*out=p->observation;osal_irq_restore(k);return AUDIO_OK;
 }
-static audio_result invalidate(ws63_parent_crypto *p,audio_result r)
+static audio_result invalidate_reason(ws63_parent_crypto *p,audio_result r,uint32_t reason)
 {
-    if(!p->fault)p->fault=r;
+    if(!p->fault) { p->fault=r;p->observation.first_invalidation_reason=reason; }
     erase(p);return p->fault;
 }
+static audio_result invalidate(ws63_parent_crypto *p,audio_result r)
+{ return invalidate_reason(p,r,WS63_CRYPTO_ORIGIN_OTHER); }
 audio_result ws63_parent_crypto_bind(ws63_parent_crypto *p,uint16_t acb,uint32_t generation)
 {
     if(!p || !generation)return AUDIO_E_ARGUMENT;
@@ -196,10 +199,17 @@ static audio_result live_parent(uint16_t acb,uint32_t generation)
     if(p->fault)return p->fault;
     if(!p->sealed || !p->iv_complete)return AUDIO_E_SECURITY;
     volatile uint16_t *s=sed(acb);
-    if(!ws63_native_llcp_parent_alive(acb,generation) || !s ||
-       (s[2]&0xf00u)!=0xf00u ||
-       (!osal_in_interrupt() && (gle_sm_link_is_authenticated(acb)!=1 ||
-                               gle_sm_link_is_encrypted(acb)!=1)))return invalidate(p,AUDIO_E_SECURITY);
+    /* Preserve the original short-circuit/query order. Record the first real
+     * predicate, not a later resampling of an already erased parent. */
+    uint32_t reason=0;
+    if(!ws63_native_llcp_parent_alive(acb,generation))reason=WS63_CRYPTO_PARENT_GONE;
+    else if(!s)reason=WS63_CRYPTO_PARENT_SED;
+    else if((s[2]&0xf00u)!=0xf00u)reason=WS63_CRYPTO_PARENT_PROTECTION;
+    else if(!osal_in_interrupt()) {
+        if(gle_sm_link_is_authenticated(acb)!=1)reason=WS63_CRYPTO_PARENT_AUTH;
+        else if(gle_sm_link_is_encrypted(acb)!=1)reason=WS63_CRYPTO_PARENT_ENCRYPTION;
+    }
+    if(reason)return invalidate_reason(p,AUDIO_E_SECURITY,reason);
     return AUDIO_OK;
 }
 audio_result ws63_parent_crypto_ready(uint16_t acb,uint32_t generation)
@@ -307,32 +317,52 @@ audio_result ws63_parent_crypto_iob_live(uint16_t acb,uint32_t gen,uint32_t epoc
 {
     unsigned k=osal_irq_lock();audio_result r=live_parent(acb,gen);ws63_parent_crypto *p=owner;
     volatile uint16_t *s=sed(iob);uint32_t mask=0;
+    uint32_t reason=r==AUDIO_OK?0u:WS63_CRYPTO_LIVE_PARENT;
 #ifdef WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE
     unsigned cache_class=3;
     if(r==AUDIO_OK) {
         if(id && id==p->claim_id) {
             r=installed_identity(p,acb,gen,epoch,id,&mask);
+            if(r!=AUDIO_OK)reason=WS63_CRYPTO_LIVE_CACHE;
             if(r==AUDIO_OK)cache_class=1;
         } else {
             /* Preserve the legacy unsupported/invalid-ID error path. A foreign
              * ID never receives the cached mask, even if otherwise well formed. */
             r=identity(id,&mask);cache_class=2;
+            if(r!=AUDIO_OK)reason=WS63_CRYPTO_LIVE_IDENTITY;
         }
     }
 #else
-    if(r==AUDIO_OK)r=identity(id,&mask);
+    if(r==AUDIO_OK) { r=identity(id,&mask);if(r!=AUDIO_OK)reason=WS63_CRYPTO_LIVE_IDENTITY; }
 #endif
-    if(r==AUDIO_OK && (!p->iso_active || p->iso_handle!=iob || p->claim_epoch!=epoch ||
-       p->claim_id!=id || !s || !p->iso_env || evt_task_comm_env_get(iob)!=p->iso_env ||
-       em_get_sed_type(iob)!=9 || (s[2]&0xf00u)!=0xf00u ||
-       s[3]!=(uint16_t)mask || s[4]!=(uint16_t)(mask>>16)))r=AUDIO_E_SECURITY;
+    if(r==AUDIO_OK) {
+        if(!p->iso_active)reason=WS63_CRYPTO_CHILD_INACTIVE;
+        else if(p->iso_handle!=iob)reason=WS63_CRYPTO_CHILD_HANDLE;
+        else if(p->claim_epoch!=epoch)reason=WS63_CRYPTO_CHILD_EPOCH;
+        else if(p->claim_id!=id)reason=WS63_CRYPTO_CHILD_ID;
+        else if(!s)reason=WS63_CRYPTO_CHILD_SED;
+        else if(!p->iso_env)reason=WS63_CRYPTO_CHILD_ENV;
+        else if(evt_task_comm_env_get(iob)!=p->iso_env)reason=WS63_CRYPTO_CHILD_ENV_CHANGED;
+        else if(em_get_sed_type(iob)!=9)reason=WS63_CRYPTO_CHILD_TYPE;
+        else if((s[2]&0xf00u)!=0xf00u)reason=WS63_CRYPTO_CHILD_PROTECTION;
+        else if(s[3]!=(uint16_t)mask || s[4]!=(uint16_t)(mask>>16))reason=WS63_CRYPTO_CHILD_SYNCWORD;
+        if(reason)r=AUDIO_E_SECURITY;
+    }
     if(p && p->acb==acb && p->generation==gen) {
         ws63_parent_crypto_observation *o=&p->observation;
         count(o,osal_in_interrupt()?&o->isr_checks:&o->task_checks);
 #ifdef WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE
         count(o,cache_class==1?&o->cache_hits:cache_class==2?&o->cache_misses:&o->cache_rejected);
 #endif
-        if(r!=AUDIO_OK) { count(o,&o->live_failures);if(!o->first_live_failure)o->first_live_failure=r; }
+        if(r!=AUDIO_OK) {
+            count(o,&o->live_failures);
+            if(!o->first_live_failure) {
+                o->first_live_failure=r;o->first_live_reason=reason;
+                o->first_live_origin=o->first_invalidation_reason;
+                o->first_live_irq=(uint8_t)(osal_in_interrupt()!=0);
+                o->first_live_us=uapi_tcxo_get_us(); /* one bounded failure-only sample */
+            }
+        }
     }
     osal_irq_restore(k);return r;
 }

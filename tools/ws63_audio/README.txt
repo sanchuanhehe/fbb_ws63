@@ -7517,3 +7517,8 @@ Secure BODY320可显式--pcm-crypto-identity-cache（默认OFF），双方版本
 同步字编码缓存，不省略实时安全检查。周期观察器要求退休cache/child账和代次一致，
 缺证据仍失败。build_audio编译不操作设备；control_campaign复位/运行、serial_flash
 写授权应用。软件命令/结果body-identity-cache-software-20261118-r1，原数据留artifacts。
+
+CHILD_CRYPTO_FAILURE v1为退休后首次本地安全拒绝记录；secure_pcm_evidence的
+child_failure_observation核查owner/epoch/旧计数/有效reason/time，非MIC或RF结果。
+child_crypto_failure_version=1时BODY观察器要求记录，0历史无新要求。采样仅失败
+一次、无active打印；详情sync-frame-contract.md。构建/离线工具不操作硬件。

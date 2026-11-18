@@ -275,6 +275,26 @@ def main():
 
 
 
+def child_failure_observation(data):
+    """Exact local rejection boundary, never a MIC/air/key-error verdict."""
+    r=_row(data,'CHILD_CRYPTO_FAILURE','version result generation epoch failures first reason origin_at_first final_origin first_us first_irq irq')
+    c=_row(data,'CHILD_CRYPTO_RETIRED','result generation epoch live_failures first_live_failure saturated irq')
+    checks=dict(single_records=bool(r and c),owner=False,partition=False,boundary=False)
+    if r and c:
+        origins={0,1,10,11,12,13,14}
+        checks['owner']=(r['version']==1 and r['result']==c['result']==r['irq']==c['irq']==0 and
+            0<r['generation']==c['generation']<2**32 and 0<r['epoch']==c['epoch']<2**32 and
+            r.get('scope')=='first-local-rejection-not-MIC-or-air')
+        checks['partition']=(0<=r['failures']<2**32 and r['failures']==c['live_failures'] and
+            r['first']==c['first_live_failure'] and c['saturated']==0)
+        checks['boundary']=(r['origin_at_first'] in origins and r['final_origin'] in origins and
+            r['first_irq'] in (0,1) and (r['failures']>0 and -15<=r['first']<0 and
+                r['reason'] in {20,21,22,*range(30,40)} and 0<r['first_us']<2**64 or
+                r['failures']==0 and all(r[k]==0 for k in ('first','reason','origin_at_first','first_us','first_irq'))))
+    return dict(scope='retired first local rejection; final origin may occur later and does not replace origin_at_first',
+        record=r,live=c,checks=checks,observation_pass=all(checks.values()),full_acceptance=False,physical_bound_verified=False)
+
+
 def identity_cache_observation(data):
     """Owner-lifetime memoization only: a hit is NOT security/air success."""
     r=_row(data,'CRYPTO_IDENTITY_CACHE','version result generation epoch installed hits misses rejected clears irq')

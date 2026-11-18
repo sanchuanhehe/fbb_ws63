@@ -932,6 +932,14 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
     entry=rx_entry_observation(data,parent,profile['rx_entry_version'])
     result['rx_entry']=entry
     result['checks']['bounded_RX_entry_policy']=entry['observation_pass']
+    if profile['child_failure_version']:
+        from secure_pcm_evidence import child_failure_observation
+        failure=child_failure_observation(data);record=failure['record']
+        result['child_crypto_failure']=failure
+        result['checks']['selected_child_failure_evidence']=bool(failure['observation_pass'] and record and
+            record['generation']==parent and record['epoch']==epoch)
+    else:
+        result['checks']['selected_child_failure_evidence']=b'] CHILD_CRYPTO_FAILURE ' not in data
     if profile['identity_cache_version']:
         from secure_pcm_evidence import identity_cache_observation
         cache=identity_cache_observation(data);record=cache['records']['cache']

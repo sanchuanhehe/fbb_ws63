@@ -3620,3 +3620,36 @@ crypto observation，首次失败有界保存确切拒绝边界，退休后任�
 F=B+4、D=F+3、P0=B+2、native323/TXPD327含MIC4均保持，F=B未实验。RF仍309，
 唯一线上头生成者/第三方、UNKNOWN/TX UNCONFIRMED、校准E2E、长测、安全恢复/SLE、
 高格式低时延/AUTO及M0～M5未完成。软件节点已及时接回真实两板，不以新模型替代。
+
+### 2026-11-18 首次 crypto 拒绝边界（软件冻结，硬件随后）
+
+承接cea21862真实第5轮安全拒绝，扩展原parent_crypto observation的一条首次记录，
+不新建队列/发送入口/任务。成功热路径不读新增时钟；第一次live失败在同一IRQ锁内
+记录reason、当时的首次invalidation origin、任务/ISR、同板TCXO，后续失败/关闭不覆盖。
+时间是拒绝判定后的本地有界采样，不是空口时刻/r1/E2E或精确发生指令。
+
+父边界保留原短路顺序，origin10父generation不存活、11父SED不可用、12父保护位、
+13任务鉴权、14任务加密；原其他invalidate记1。first live reason20父入口返回拒绝、
+21逻辑ID编码、22缓存元组；30子未active、31handle、32epoch、33claim ID、34SED、
+35缺env、36env变更、37SED type、38保护、39同步字。没有读取/输出key/IV/mask/指针。
+origin_at_first冻结，final_origin可来自后续关闭，禁止混同；父边界20且origin0仍未知。
+所有原返回、擦除、部分安装/ID烧毁、资源退休及credit语义保持；安全失败不改成功/取消。
+
+退休任务CHILD_CRYPTO_FAILURE v1仅单行，child_crypto_failure_version配对类型0/1，
+BODY observer按选择要求行、owner/epoch/旧失败计数一致；缺失/重复/错版本/未知reason/
+零失败时间或伪造无失败均拒绝观测，不改变原PCM失败门槛。版本0历史原件不倒填。
+
+首次主机运行1259/1265，6项因观测结构超过旧尺寸断言失败，原日志/ELF保留；为明确
+这次固定记录更新边界80B（OFF）/104B（ON），不是放宽协议质量门。实际host struct
+增24/28B，设备组件SRAM输入相对OFF A增加52B至123373B；冷输出使用已有static co，
+没有大局部快照。修正后640/1440池1265/1266 ASan+UBSan及1395工具通过；12组实际
+crypto边界验证首次不覆盖、成功无新时钟、task/ISR、先ready失效后live、旧origin保持。
+两OFF SDK通过，223生产C/H均与工作树一致；SDK内host测试尺寸断言是修正前副本，
+不参与设备编译，最终host-r2保留正确断言。选定OPEN2896B，非栈峰值/总内存。
+
+原始命令/首次失败/最终JUnit/SDK/哈希见crypto-first-failure-software-20261118-r1/review.json。
+下一冻结四轮301/305/305/301，均BODY320、cache0、entry0、publication1，仅新增拒绝
+记录；所有布局/业务/PHY/60ms/r1/2ms/credit不变。新SECURITY仅在明确父已失效origin10
+且完成安全退休时可记录为该本地边界，其他原因停止；不修改原ACCA停止及后三轮未执行。
+仍缺独立RF唯一封装、标准第三方、SDK周期restart/恢复、持续PCM/校准时延、安全负面/
+SLE/高格式低时延/AUTO/长测，M0～M5 ACTIVE。

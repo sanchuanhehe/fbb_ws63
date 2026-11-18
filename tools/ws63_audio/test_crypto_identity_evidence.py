@@ -1,6 +1,6 @@
 """Identity memoization ledgers cannot substitute for security or PCM tests."""
 import unittest
-from secure_pcm_evidence import identity_cache_observation,child_install_observation
+from secure_pcm_evidence import identity_cache_observation,child_install_observation,child_failure_observation
 from test_secure_pcm_evidence import child_trace
 from pcm_profile import campaign_profile
 from test_service_timing_evidence import selected_build
@@ -11,6 +11,22 @@ def cache_trace():
 
 
 class IdentityCache(unittest.TestCase):
+    def test_first_rejection_boundaries_keep_later_origin_separate(self):
+        base=child_trace(0).replace(b'live_failures=0 first_live_failure=0',b'live_failures=1 first_live_failure=-10')
+        row=b'[AUDIOCTRL] CHILD_CRYPTO_FAILURE version=1 result=0 generation=7 epoch=2 failures=1 first=-10 reason=38 origin_at_first=0 final_origin=1 first_us=5000 first_irq=1 scope=first-local-rejection-not-MIC-or-air irq=0\n'
+        r=child_failure_observation(base+row);self.assertTrue(r['observation_pass'],r);self.assertFalse(r['full_acceptance'])
+        self.assertEqual(r['record']['origin_at_first'],0);self.assertEqual(r['record']['final_origin'],1)
+        for a,b in ((b'first_us=5000',b'first_us=0'),(b'reason=38',b'reason=99'),(b'failures=1',b'failures=2'),
+                    (b'origin_at_first=0',b'origin_at_first=2'),(b'first_irq=1',b'first_irq=2'),(b'epoch=2 failures',b'epoch=3 failures')):
+            self.assertFalse(child_failure_observation(base+row.replace(a,b))['observation_pass'])
+        self.assertFalse(child_failure_observation(base)['observation_pass'])
+        self.assertFalse(child_failure_observation(base+row+row)['observation_pass'])
+
+    def test_no_rejection_does_not_invent_first_time_or_erase_final_origin(self):
+        row=b'[AUDIOCTRL] CHILD_CRYPTO_FAILURE version=1 result=0 generation=7 epoch=2 failures=0 first=0 reason=0 origin_at_first=0 final_origin=1 first_us=0 first_irq=0 scope=first-local-rejection-not-MIC-or-air irq=0\n'
+        self.assertTrue(child_failure_observation(child_trace(0)+row)['observation_pass'])
+        self.assertFalse(child_failure_observation(child_trace(0)+row.replace(b'reason=0',b'reason=20'))['observation_pass'])
+
     def test_normal_lifetime_balances_without_granting_security_or_pcm(self):
         r=identity_cache_observation(cache_trace());self.assertTrue(r['observation_pass'],r)
         self.assertTrue(r['normal_hit_only']);self.assertFalse(r['full_acceptance']);self.assertFalse(r['physical_bound_verified'])

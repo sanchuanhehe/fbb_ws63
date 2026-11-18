@@ -5,6 +5,8 @@
 #include <string.h>
 #include <stdalign.h>
 static unsigned locks,irq,key_calls,iv_calls;
+static uint64_t failure_clock=1000;
+uint64_t uapi_tcxo_get_us(void) { assert(locks);return ++failure_clock; }
 static int alive=1;
 static uint16_t last_handle;
 static unsigned last_algorithm;
@@ -86,9 +88,9 @@ static void secure(void)
         assert(ws63_parent_crypto_install_iob(3,9,1,id,1,role)==AUDIO_OK && hw_writes==3);
         ws63_parent_crypto_observation observed;
 #ifdef WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE
-        assert(sizeof(observed)<=84); /* extra bounded counters, no private mask */
+        assert(sizeof(observed)<=104); /* v1 fixed failure record:24/28B, cold static report */
 #else
-        assert(sizeof(observed)<=64);
+        assert(sizeof(observed)<=80); /* one bounded first-failure record, no queue */
 #endif
         assert(ws63_parent_crypto_observe(&p,&observed)==AUDIO_OK);
         assert(observed.generation==9 && observed.acb==3 && observed.iob==1 && observed.epoch==1 && observed.id==id);
@@ -145,6 +147,45 @@ static void secure(void)
     assert(ws63_parent_crypto_retire(&p)==AUDIO_E_BUSY);child_live=child_lm_live=0;
     assert(ws63_parent_crypto_retire_iob(3,9,1,1)==AUDIO_OK);retired(&p);hw_failure=0;
 }
+static void live_failure_boundaries(void)
+{
+    for(unsigned fault=0;fault<12;fault++) {
+        ws63_parent_crypto p={0};alive=1;authenticated=encrypted=1;reg(3)[2]=0xf00;
+        assert(ws63_parent_crypto_bind(&p,3,9)==AUDIO_OK);inputs(&p,0);
+        assert(ws63_parent_crypto_seal(&p)==AUDIO_OK);
+        uint32_t id=0;assert(ws63_parent_crypto_reserve_iob(3,9,1,0,&id)==AUDIO_OK);
+        construct(id,0);assert(ws63_parent_crypto_install_iob(3,9,1,id,1,0)==AUDIO_OK);
+        uint64_t before=failure_clock;
+        assert(ws63_parent_crypto_iob_live(3,9,1,id,1)==AUDIO_OK && failure_clock==before);
+        uint32_t reason=WS63_CRYPTO_LIVE_PARENT,origin=0;
+        audio_result expected=AUDIO_E_SECURITY;
+        if(fault==0){alive=0;origin=WS63_CRYPTO_PARENT_GONE;}
+        if(fault==1){reg(3)[2]=0;origin=WS63_CRYPTO_PARENT_PROTECTION;}
+        if(fault==2){authenticated=0;origin=WS63_CRYPTO_PARENT_AUTH;}
+        if(fault==3){encrypted=0;origin=WS63_CRYPTO_PARENT_ENCRYPTION;}
+        if(fault==4){reg(1)[2]=0;reason=WS63_CRYPTO_CHILD_PROTECTION;}
+        if(fault==5){reg(1)[3]^=1;reason=WS63_CRYPTO_CHILD_SYNCWORD;}
+        if(fault==6){child_live=0;reason=WS63_CRYPTO_CHILD_ENV_CHANGED;}
+        if(fault==7){p.iso_active=0;reason=WS63_CRYPTO_CHILD_INACTIVE;}
+        if(fault==8){p.iso_handle=2;reason=WS63_CRYPTO_CHILD_HANDLE;}
+        if(fault==9){p.claim_epoch=2;reason=WS63_CRYPTO_CHILD_EPOCH;}
+        if(fault==10){ws63_parent_crypto_invalidate(&p,AUDIO_E_CANCELLED);expected=AUDIO_E_CANCELLED;origin=WS63_CRYPTO_ORIGIN_OTHER;}
+        if(fault==11){alive=0;assert(ws63_parent_crypto_ready(3,9)==AUDIO_E_SECURITY);alive=1;origin=WS63_CRYPTO_PARENT_GONE;}
+        irq=(fault==4 || fault==5)?1u:0u;
+        assert(ws63_parent_crypto_iob_live(3,9,1,id,1)==expected);irq=0;
+        ws63_parent_crypto_observation o;assert(ws63_parent_crypto_observe(&p,&o)==AUDIO_OK);
+        assert(o.first_live_reason==reason && o.first_live_origin==origin && o.first_live_us==before+1 &&
+            o.first_live_irq==(fault==4 || fault==5) && o.first_live_failure==expected);
+        ws63_parent_crypto_invalidate(&p,AUDIO_E_CANCELLED);
+        assert(ws63_parent_crypto_iob_live(3,9,1,id,1)!=AUDIO_OK && failure_clock==before+1);
+        assert(p.observation.first_live_reason==reason && p.observation.first_live_origin==origin);
+        /* Restore corrupt fixture identity only to exercise actual retire; no
+         * production repair/reset or resource-free shortcut is introduced. */
+        p.iso_active=1;p.iso_handle=1;p.claim_epoch=1;child_live=child_lm_live=0;
+        assert(ws63_parent_crypto_retire_iob(3,9,1,1)==AUDIO_OK);retired(&p);
+    }
+    alive=1;authenticated=encrypted=1;
+}
 int main(void)
 {
     for(int reverse=0;reverse<2;reverse++) {
@@ -186,6 +227,7 @@ int main(void)
     assert(p.fault==AUDIO_E_CANCELLED && !p.sealed);retired(&p);
     assert(key_calls && iv_calls && !locks);
     secure();assert(!locks);
+    live_failure_boundaries();assert(!locks);
     puts("parent native material: copied pre-adjustment IV/final SK, isolation, duplicate/rekey refusal and erasure PASS (models only)");
     return 0;
 }

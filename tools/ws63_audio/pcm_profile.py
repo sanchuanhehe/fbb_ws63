@@ -10,7 +10,7 @@ EVENT_PROFILES.update({f'first{n}':(f'ws63-pcm-psk4m-mcs10-v10-first{n}-margin-d
 
 
 COORDINATOR_REVISIONS=('pcm_start_commit_version','pcm_start_budget_version','pcm_cold_control_version','pcm_pending_start_rx_version','pcm_start_hold_version','pcm_auth_budget_version','pcm_core_scan_version')
-TRANSPORT_REVISIONS=('native_crypto_publication_version','pcm_sdu_receipt_version','pcm_body_periodic_journal_version','pcm_body_periodic_version','native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','native_rx_custody_version','pcm_retired_report_version','pcm_fault_source_version')
+TRANSPORT_REVISIONS=('child_crypto_failure_version','native_crypto_publication_version','pcm_sdu_receipt_version','pcm_body_periodic_journal_version','pcm_body_periodic_version','native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','native_rx_custody_version','pcm_retired_report_version','pcm_fault_source_version')
 def tx_storage_policy(build):
     """Versioned owned storage, distinct from the retained ALIGN4 test alias."""
     version=build.get('pcm_tx_storage_version',0);alignment=build.get('pcm_tx_storage_alignment',0)
@@ -146,6 +146,7 @@ def periodic_body_profile(build):
         type(build.get('pcm_body_periodic_journal_version',0)) is not int or build.get('pcm_body_periodic_journal_version',0) not in (0,1) or
         type(build.get('pcm_rx_entry_version',0)) is not int or build.get('pcm_rx_entry_version',0) not in (0,2) or
         type(build.get('pcm_crypto_identity_cache_version',0)) is not int or build.get('pcm_crypto_identity_cache_version',0) not in (0,1) or
+        type(build.get('child_crypto_failure_version',0)) is not int or build.get('child_crypto_failure_version',0) not in (0,1) or
         build.get('pcm_crypto_identity_cache_version',0)==1 and build.get('pcm_secure_experiment') is not True or
         build.get('pcm_startup')!='ready-gate' or
         type(build.get('pcm_secure_experiment')) is not bool or
@@ -157,6 +158,7 @@ def periodic_body_profile(build):
         journal_version=build.get('pcm_body_periodic_journal_version',0),
         rx_entry_version=build.get('pcm_rx_entry_version',0),
         identity_cache_version=build.get('pcm_crypto_identity_cache_version',0),
+        child_failure_version=build.get('child_crypto_failure_version',0),
         physical_bound_verified=False,full_acceptance=False)
 
 
@@ -324,6 +326,10 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
     publication=[b.get('native_crypto_publication_version',0) for b in expected.values()]
     if len(publication)!=2 or any(type(v) is not int or v not in (0,1) for v in publication) or publication[0]!=publication[1]:
         raise ValueError('matching typed native crypto publication versions required for controlled capture')
+    failure=[b.get('child_crypto_failure_version',0) for b in expected.values()]
+    if (len(failure)!=2 or any(type(v) is not int or v not in (0,1) for v in failure) or failure[0]!=failure[1] or
+        failure[0] and not all(b.get('pcm_secure_experiment') is True or b.get('parent_auth_after_pcm_experiment') is True for b in expected.values())):
+        raise ValueError('matching typed child failure records require a parent-auth profile')
     if periodic_body:
         if peer_reset:raise ValueError('periodic BODY capture excludes fault reset')
         for b in expected.values():periodic_body_profile(dict(b,control_node=b.get('node')))

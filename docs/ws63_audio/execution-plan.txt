@@ -5662,3 +5662,10 @@ RF唯一封装、SDK周期restart/恢复限制、高格式低时延/AUTO及M0～
 observation补证，不改安全门/缓存/r1/2ms/credit/无线。详sync-frame-contract及
 body-cache-hardware-20261118-r1/review.json(99输入SHA/26有界CRC/10方向首BODY)。
 当前A/813 G301/T305；M0～M5、RF唯一封装/重启恢复/高目标/AUTO/长测仍未完成。
+
+2026-11-18 cea21862后首次crypto拒绝记录软件完成：原检查/返回/擦除与退休不改，
+一条first reason/origin/TCXO/context在同IRQ锁内冻结、冷任务输出v1；不新建队列。
+1265/1266 ASan+UBSan、1395工具、两OFF SDK/223生产源/静态栈通过。首次6个旧尺寸
+断言失败保留，固定观测80/104B分账，SRAM123373B（+52）、OPEN选定2896B，非峰值。
+随后四轮两角色硬件核查；不把软件通过当故障已定位，不改原5轮FAIL/6..8未执行。
+详sync-frame-contract及crypto-first-failure-software-20261118-r1，goal保持ACTIVE。
