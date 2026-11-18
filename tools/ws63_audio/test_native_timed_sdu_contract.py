@@ -45,6 +45,21 @@ def review(row,profile='plain'):
 
 
 class TimedSduEvidence(unittest.TestCase):
+    def test_block_start_is_explicit_and_exact_constructor_address_not_relabelled(self):
+        for kind in range(77,83):
+            for arg in (0,1):
+                r=fixture(kind,4,arg);r['block_start_version']=1
+                if r['captures']:
+                    r['offset']=512;pd=bytearray.fromhex(r['pd_after']);pd[4:6]=(512).to_bytes(2,'little');r['pd_after']=pd.hex()
+                self.assertTrue(independent_review(r,'secure',counter_functions_required=True,timed_sdu_required=True,block_start_required=True))
+                self.assertFalse(review(r,'secure'))
+                bad=copy.deepcopy(r);bad['block_start_version']=True
+                self.assertFalse(independent_review(bad,'secure',counter_functions_required=True,timed_sdu_required=True,block_start_required=True))
+                if r['captures']:
+                    bad=copy.deepcopy(r);bad['offset']=516
+                    self.assertFalse(independent_review(bad,'secure',counter_functions_required=True,timed_sdu_required=True,block_start_required=True))
+        self.assertFalse(independent_review(fixture(77,4),'secure',block_start_required=True))
+
     def test_cli_requires_explicit_native_and_excludes_FIFO_before_IO(self):
         base=['native_tx_contract.py','never-created','--qemu','/missing/qemu','--probe-dir','/missing/probe',
             '--case-set','timed-sdu','--profiles','plain']

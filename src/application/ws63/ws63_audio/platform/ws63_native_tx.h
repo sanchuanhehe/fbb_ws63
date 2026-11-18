@@ -36,6 +36,19 @@
 #endif
 #define WS63_TX_STORAGE_VERSION 1u
 #define WS63_TX_ALLOCATOR_HEADROOM 2u
+#ifdef WS63_AUDIO_PCM_TX_BLOCK_START
+#if defined(WS63_AUDIO_PCM_TX_UNALIGNED_PROBE) || defined(WS63_AUDIO_PCM_TX_PREFIX_MARKER)
+#error Block-start BODY cannot share the unaligned or prefix-marker experiment
+#endif
+#if !defined(WS63_AUDIO_NATIVE_TEST) && (!defined(WS63_AUDIO_PCM_BODY_PERIODIC) || !defined(WS63_AUDIO_PCM_SECURE) || !defined(WS63_AUDIO_PCM_TX_ENVELOPE))
+#error Block-start is an isolated secure periodic BODY envelope candidate
+#endif
+/* F=B, not an invented two-byte linked header. Caller still supplies the
+ * complete native input (current periodic BODY3 + unchanged business SDU). */
+#define WS63_TX_BLOCK_START_VERSION 1u
+#else
+#define WS63_TX_BLOCK_START_VERSION 0u
+#endif
 #ifdef WS63_AUDIO_PCM_TX_PREFIX_MARKER
 #if WS63_TX_STORAGE_ALIGNMENT!=4u || (!defined(WS63_AUDIO_NATIVE_TEST) && !defined(WS63_AUDIO_PCM_TX_ENVELOPE))
 #error Owned prefix marker requires aligned isolated TX envelope capture

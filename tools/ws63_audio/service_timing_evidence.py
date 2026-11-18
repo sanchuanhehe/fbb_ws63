@@ -1060,7 +1060,9 @@ def periodic_body_capture(folder):
             role=ready['role'];timing=periodic_body_observation(data,build,1,1,1,role)
             formal=formal_observation(data,b['node']);maps=map_board(data,b)
             layout=native_layout_observation(data,b['node'])
-            tx=native_tx_envelope_observation(data,b['node'],1);rx=native_rx_envelope_observation(data,b['node'],1)
+            from pcm_profile import tx_block_start_policy
+            tx=(native_tx_envelope_observation(data,b['node'],1,block_start=True) if tx_block_start_policy(b) else
+                native_tx_envelope_observation(data,b['node'],1));rx=native_rx_envelope_observation(data,b['node'],1)
             child=child_install_observation(data,role);decoded={}
             if len(layout['records'])!=2 or {r['kind'] for r in layout['records']}!={0,1}:
                 raise ValueError('exact immutable first TX/RX captures required')

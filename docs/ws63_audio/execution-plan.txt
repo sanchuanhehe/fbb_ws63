@@ -1,3 +1,13 @@
+2026-11-19 F=B地址契约候选软件冻结（goal ACTIVE，非完成声明）
+接续97903d53，复用BODY3及同Host正式交付；默认OFF只将F=B+4改F=B、D=F+3，
+320B/10ms、安全/PHY/缓存/r1/2ms/credit不变。12实际RV32、两池各26相关模型、
+1409工具、2SDK通过；新24B退休地址记录非PCM池，原始失败保留。先选择性提交，
+下一固定8轮A301/B301/B305/A305/B301/A301/A305/B305实板，不无限追加软件。
+两板已正常RELEASE且296字段/资源静止核对；B尚未硬件，SDK重启/安全恢复/RF/
+高格式低时延/AUTO/SLE/长测和M0～M5未完。详sync-frame-contract.md最新节及
+body-block-start-software/readiness-body-block-start-20261118-r1；不把两板正确
+当标准空口互通，不改E310309接线，不降低旧门槛，不重复原测试或覆盖无关改动。
+
 2026-11-16 04c12f470 Host MP回执两角色实板（goal ACTIVE，scope16b2）
 G301/T305与G305/T301、320B/10ms双向加密/正常fresh pair，两轮MP/资源/map/事件/尾帧
 独立门禁通过。四端MP各2、共8分配=真实LOS0=原生返回后退休，prefix0、fault/pending0；

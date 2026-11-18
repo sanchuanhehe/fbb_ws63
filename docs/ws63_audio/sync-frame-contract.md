@@ -3877,3 +3877,53 @@ FAIL。441有效数字消费/32独立callback CRC/8方向首BODY/TXPD核对，�
 后仅补烧301。9次尝试/8成功metadata，非9次成功。详post-phase-budget及
 body-report4-hardware-20261118-r1/seal.py（96输入SHA）。当前v4 G301/T305已
 RELEASE，无实验进程。G准入、RF/恢复/SLE/高目标/AUTO/长测/M0～M5继续未完。
+
+## 2026-11-19 F=B 前置区候选：软件冻结与两板就绪（goal ACTIVE）
+
+接续97903d53，不重新建立封装器。默认OFF `--pcm-tx-block-start` 仅允许既有
+secure/fresh/BODY-periodic/task-service/post-phase/TX-RX-envelope隔离配置。应用仍
+提交320B PCM；原标准BODY codec生成3B头，不额外添加未知链接态身份或类型索引。
+
+```text
+同一独占GLE块：B ........................................ B+stride
+原分配器节点：P₀=B+2（RAM节点/链表元数据在另一RAM，不在EM前两字节）
+A原布局：F=B+4 → [B0 B1 SDU PCM320 MIC4预算]，D=F+3
+B候选：  F=B   → [B0 B1 SDU PCM320 MIC4预算]，D=B+3
+回收：底层不再引用/Host取完成 → 恢复节点地址P₀ → 原厂free返回
+```
+
+B复用原来B..B+1及后续独占空间；P₀恰落在B2，并不是新增的链接态身份。
+F始终4字节对齐；N=320、BODY/native=323、加密TXPD=327、CRC/完整PHY模型
+各自分账，包内容/分段身份/接收重组不变。硬件是否另外生成/剥离链接字段未知。
+ACB/IMB回退填头与IOB直接节点地址、参考Hi3322/3372按H回退的差异沿用前文
+实证，不复制其私有偏移。唯一空口封装者/第三方兼容仍未闭合，E310仍接309。
+
+实现为既有native_tx owner内的地址策略：核对原ROM块关系P₀=B+2、两块完整
+范围/4字节stride、互不重叠、与全部保留TXPD/SED不交叠，再将自己节点指向B。
+MIC容量取同一整块，保持EM源重叠拒绝、失败回滚/旧地址恢复、INFLIGHT不早退、
+真实退休/credit语义。无新发送入口/PCM池/credit；默认F=B+4完全保留。
+新增24B第一会话退休值记录，只在task输出：两块index/F/P₀/restore前后值，且
+原厂free已返回；值在free前读取，之后不跟随已释放节点。缺项/重复/溢出/IRQ/
+错误代次不能判取证通过；它不是空口发送证明。
+
+软件证据：artifacts/ws63-audio/body-block-start-software-20261118-r1/。
+实际C+原厂RV32构造器/计数器12/12通过（contract-body-block-start-20261118-r2）；
+F字节地址512、BODY323、加密描述符327及两个P₀恢复已核对。分配器/时钟/MIC查询/
+原生退休仍为夹具，未执行cipher/RF。初次Unix socket权限失败原件保留。新owner
+plain/secure两池4项及退休记录/旧envelope相关每池26项ASan+UBSan通过；初次
+CANCELLED期望错误、沙箱LSan/ptrace失败均保留，未掩盖为产品失败或硬件成功。
+复用旧1273/1274项基础结果，不重称全新全量模型通过；1409工具通过。
+两SDK构建通过，冻结223个生产C/H哈希于candidate-freeze.json。node1-r1为早期
+无退休记录的superseded镜像，不用于本矩阵。最终signed SHA256：
+node1-r2 0646f4635e6ec4a551ce6b17c8b98263045e46c57ab44f428e9293785f05e0c6
+node2-r1 52b5798a1b9118e0f49c03877a8253cb3b3075c76e00682e6bfe55acbfa3ed08
+
+两板上一v4已RELEASE，296字段与保存快照一致、13资源静止、CPU恢复（readiness-
+body-block-start-20261118-r1/preflight.json）。预先固定8轮：A301/B301/B305/A305/
+B301/A301/A305/B305；A为42c8b20b v4原F=B+4镜像，B为本候选F=B。每轮G本地
+1000ms停止触发/30s观察，实际源首末跨度另计。320/10ms、60ms缓存、r1/本地2ms、
+credit2/PHY、旧验收不变；每轮停车/资源静止后才允许下一烧录，未知故障立即停。
+先软件提交，再实板；本节提交时B硬件尚未执行。两板正式BODY/重组/周期回调、
+逐字节校验/sink/STOP/RELEASE/credit及原地址退休值分别验收，不把模型替代实板。
+SDK再次START/安全恢复、RF唯一封装、298/300历史/UNKNOWN、Host迟到、UNCONFIRMED、
+高格式低时延/AUTO、普通SLE/长测及M0～M5全目标继续未完成，不更改原失败。

@@ -1,6 +1,6 @@
 """Short public PCM session evidence, NOT M5/security/calibrated latency acceptance."""
 import re
-from pcm_profile import dimensions
+from pcm_profile import dimensions,tx_block_start_policy
 import struct
 import zlib
 from service_config_evidence import vectors
@@ -879,14 +879,14 @@ def native_tx_storage_observation(data,build):
         scope='Compiled owned-storage policy only; not descriptor readback, frame layout, RF or app acceptance',full_acceptance=False)
 
 
-def native_tx_envelope_observation(data,node,version):
+def native_tx_envelope_observation(data,node,version,*,block_start=False):
     """Native boundary evidence, never decodes prefix bytes as a wire header.
 
     Reuses the untouched layout record for the SAME ticket/owner and PCM bytes.
     Post-START is a bounded software readback, not an atomic DMA/air snapshot.
     Missing/truncated/wrong-head evidence fails independently of formal PCM.
     """
-    if type(version) is not int or version not in (0,1):raise ValueError('typed TX envelope revision required')
+    if type(version) is not int or version not in (0,1) or type(block_start) is not bool:raise ValueError('typed TX envelope/frame-start revision required')
     if type(node) is not int or node not in (1,2):raise ValueError('node must be1/2')
     present=b'[AUDIOPCM] TX_ENVELOPE_' in data
     result=dict(version=version,full_acceptance=False,header_owner_proven=False,
@@ -912,7 +912,7 @@ def native_tx_envelope_observation(data,node,version):
     if markers!=sorted(markers) or any(c.start()<data.find(b'\n',markers[-1]) for c in chunks):complete=False
     for kind,length in lengths.items():
         cursor=0;parts=[]
-        if not 0<length<=196:complete=False
+        if not (0<length<=196 or block_start and kind in (1,4) and length==0):complete=False
         for c in chunks:
             if int(c[1])!=kind:continue
             payload=bytes.fromhex(c[3].decode());seen.append(kind)
@@ -924,11 +924,30 @@ def native_tx_envelope_observation(data,node,version):
     m=memory;o=owner;t=timing;checks={}
     checks['geometry']=(0<m['em_size']<=65536 and m['stride']>=6 and
         0<=m['block']<=m['em_size']-m['stride'] and m['original']==m['block']+2 and
-        0<=m['offset']-m['original']<=3 and m['capacity']==m['block']+m['stride']-m['offset'] and
+        ((m['offset']==m['block'] and m['offset']%4==m['stride']%4==0) if block_start else 0<=m['offset']-m['original']<=3) and
+        m['capacity']==m['block']+m['stride']-m['offset'] and
         1<=o['length']<=640 and o['length']+4<=m['capacity'] and m['prefix']==min(8,m['offset']-m['block']) and
         0<=m['pd']<=m['em_size']-28 and 0<=m['sed']<=m['em_size']-196 and
         all(a+n<=b or b+k<=a for a,n,b,k in ((m['pd'],28,m['sed'],196),
             (m['pd'],28,m['block'],m['stride']),(m['sed'],196,m['block'],m['stride']))))
+    block_line=b'[AUDIOPCM] PCM_TX_FRAME_START version=1 allocator_headroom=2 frame_headroom=0 body_header=3 restore=1 experimental=1 irq=0'
+    checks['declared_block_start']=(data.count(block_line)==int(block_start) and data.count(b'[AUDIOPCM] PCM_TX_FRAME_START ')==int(block_start))
+    restored_header=re.findall(rb'^\[AUDIOPCM\] TX_STORAGE_RESTORED version=(\d+) generation=(\d+) handle=(\d+) count=(\d+) capacity=(\d+) invalid=(\d+) overflow=(\d+) free_returned=(\d+) irq=0\r?$',data,re.M)
+    restored_rows=re.findall(rb'^\[AUDIOPCM\] TX_STORAGE_RESTORE slot=(\d+) index=(\d+) frame=(\d+) original=(\d+) before=(\d+) restored=(\d+) irq=0\r?$',data,re.M)
+    restored=[dict(zip(('slot','index','frame','original','before','restored'),map(int,x))) for x in restored_rows]
+    if block_start:
+        checks['allocator_restored']=(restored_header==[tuple(str(x).encode() for x in
+            (1,o['generation'],o['handle'],2,2,0,0,1))] and
+            data.count(b'[AUDIOPCM] TX_STORAGE_RESTORED ')==1 and
+            data.count(b'[AUDIOPCM] TX_STORAGE_RESTORE ')==2 and len(restored)==2 and
+            [x['slot'] for x in restored]==[0,1] and len({x['index'] for x in restored})==2 and
+            all(0<=x['index']<65536 and x['frame']%4==0 and 0<=x['frame']<=m['em_size']-m['stride'] and
+                x['original']==x['frame']+2 and x['before']==x['frame'] and x['restored']==x['original'] for x in restored) and
+            abs(restored[0]['frame']-restored[1]['frame'])>=m['stride'] and
+            sum(x['index']==o['index'] and x['frame']==m['block'] and x['original']==m['original'] for x in restored)==1 and
+            all(a+n<=x['frame'] or x['frame']+m['stride']<=a for x in restored for a,n in ((m['pd'],28),(m['sed'],196))))
+    else:
+        checks['allocator_restored']=b'[AUDIOPCM] TX_STORAGE_RESTORE' not in data
     checks['owner']=(0<o['generation']<2**32 and 0<o['ticket']<2**32 and 0<=o['source_generation']<2**32 and
         0<=o['counter']<2**39 and 0<=o['handle']<65536 and o['role'] in (0,1) and
         o['env264']==o['env265']==0 and o['new_packets']==1)
@@ -954,7 +973,7 @@ def native_tx_envelope_observation(data,node,version):
         else:checks['same_payload_edges']=False
     return dict(result,evidence_complete=bool(complete),observation_pass=bool(complete and all(checks.values())),
         checks=checks,scope_record=scope,owner=o,memory=m,timing=t,
-        captures={str(k):v.hex() for k,v in raw.items()},layout_complete=layout['complete'])
+        captures={str(k):v.hex() for k,v in raw.items()},allocator_restore=restored,layout_complete=layout['complete'])
 
 
 def native_rx_envelope_observation(data,node,version):
@@ -1208,7 +1227,8 @@ def native_tx_envelope_pair(path):
             raise ValueError('first-envelope pairing requires the supported single secure <=640B stream')
         data,selection=campaign_boot_epoch(path/(serial+'.uart.bin'),path/'campaign.json',e['node']-1)
         selected[serial]=data
-        envelope=native_tx_envelope_observation(data,e['node'],1);layout=native_layout_observation(data,e['node'])
+        envelope=(native_tx_envelope_observation(data,e['node'],1,block_start=True) if tx_block_start_policy(e) else
+            native_tx_envelope_observation(data,e['node'],1));layout=native_layout_observation(data,e['node'])
         from tx_prefix_evidence import observation as prefix_observation
         prefix=prefix_observation(data,e.get('pcm_tx_prefix_marker_version',0),envelope)
         boards[serial]=dict(node=e['node'],selection=selection,envelope=envelope,layout=layout,prefix=prefix,

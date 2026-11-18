@@ -69,7 +69,7 @@ def layout_check(symbols,case_set='ownership',native_counters=False,formal_local
         raise ValueError('public core outside isolated audio code bank')
 
 
-def build(out, profile, commands,case_set='ownership',native_counters=False,formal_local_fifo=False,native_receive=False,native_rx_length=False,native_rx_body=False):
+def build(out, profile, commands,case_set='ownership',native_counters=False,formal_local_fifo=False,native_receive=False,native_rx_length=False,native_rx_body=False,block_start=False):
     source = out/'source'
     base = out/profile; base.mkdir()
     def run(cmd):
@@ -133,6 +133,7 @@ def build(out, profile, commands,case_set='ownership',native_counters=False,form
     if native_receive:flags += ['-DWS63_TX_CONTRACT_NATIVE_RX=1']
     if native_counters:flags += ['-DWS63_TX_CONTRACT_REAL_COUNTERS=1']
     if not profile.startswith('plain'):flags += ['-DWS63_AUDIO_PCM_SECURE=1']
+    if block_start:flags += ['-DWS63_AUDIO_PCM_TX_BLOCK_START=1']
     if profile == 'secure-aligned':flags += ['-DWS63_AUDIO_PCM_TX_ALIGN4=1']
     if profile.endswith('-unaligned-probe'):flags += ['-DWS63_AUDIO_PCM_TX_UNALIGNED_PROBE=1']
     if profile=='secure-aligned' or profile.endswith('-unaligned-probe'):flags += ['-DWS63_AUDIO_PCM_LAYOUT_CAPTURE=1']
@@ -556,17 +557,17 @@ def counter_call_values(calls,boundary=0):
     return True
 
 
-def timed_review(row,profile):
+def timed_review(row,profile,block_start=False):
     """Complete receipt + actual timing/native C + original constructors only.
 
     Fixed clock/producer inputs are declared, never a measured physical bound.
     Legacy formal and generic input oracles cannot silently accept this mode.
     """
-    try:return _timed_review(row,profile)
+    try:return _timed_review(row,profile,block_start)
     except (TypeError,KeyError,ValueError,IndexError,OverflowError):return False
 
 
-def _timed_review(row,profile):
+def _timed_review(row,profile,block_start=False):
     kind=row['kind'];arg=row['arg']
     if (kind,arg) not in TIMED_CASES or profile not in ('plain','secure'):return False
     scalars=('kind','arg','status','line','captures','restores','sed168','timed_sdu_version',
@@ -609,9 +610,10 @@ def _timed_review(row,profile):
     seed=0x63fbb831;data=bytearray()
     for _ in range(320):seed=(1664525*seed+1013904223)&0xffffffff;data.append(seed>>24)
     body=b'\0\x0a\0'+data;mic=4 if profile=='secure' else 0
-    if row['length']!=323 or row['offset']!=516 or row['raw']!=323+mic or row['pcm']!=body.hex():return False
+    offset=512 if block_start else 516
+    if row['length']!=323 or row['offset']!=offset or row['raw']!=323+mic or row['pcm']!=body.hex():return False
     if row['pd_before']!=bytes([0xa5]*28).hex():return False
-    pd=bytearray(b'\xa5'*28);pd[0:2]=bytes(2);pd[2:4]=b'\0\x80';pd[4:6]=(516).to_bytes(2,'little')
+    pd=bytearray(b'\xa5'*28);pd[0:2]=bytes(2);pd[2:4]=b'\0\x80';pd[4:6]=offset.to_bytes(2,'little')
     pd[8:12]=bytes(4);pd[18]=0x82 if arg else 0x80;pd[22:24]=bytes(2)
     pd[24:26]=(0xa000+323+mic).to_bytes(2,'little');pd[26:28]=b'\0\xa0'
     return row['pd_after']==pd.hex()
@@ -785,7 +787,11 @@ def _formal_review(row,profile,local_fifo=False):
     return bool(row.get('em_accesses')) and not any(v['op']=='W' and not 0x49010040<=v['address']<0x49010078 for v in row['em_accesses'])
 
 
-def independent_review(row,profile,*,rx_identity_required=False,layout_required=False,counter_functions_required=False,formal_core_required=False,formal_local_fifo_required=False,timed_sdu_required=False,native_receive_required=False,native_rx_length_required=False,native_rx_body_required=False):
+def independent_review(row,profile,*,rx_identity_required=False,layout_required=False,counter_functions_required=False,formal_core_required=False,formal_local_fifo_required=False,timed_sdu_required=False,native_receive_required=False,native_rx_length_required=False,native_rx_body_required=False,block_start_required=False):
+    if type(block_start_required) is not bool:return False
+    if block_start_required and (profile!='secure' or timed_sdu_required is not True or counter_functions_required is not True or
+        any((rx_identity_required,layout_required,formal_core_required,formal_local_fifo_required,native_receive_required,native_rx_length_required,native_rx_body_required))):return False
+    if type(row.get('block_start_version',0)) is not int or row.get('block_start_version',0)!=int(block_start_required):return False
     if type(native_rx_body_required) is not bool:return False
     if native_rx_body_required:
         return (native_rx_length_required is True and native_receive_required is True and counter_functions_required is True and
@@ -803,7 +809,7 @@ def independent_review(row,profile,*,rx_identity_required=False,layout_required=
             formal_local_fifo_required is False and timed_sdu_required is False and native_receive_review(row,profile))
     if any(k in row for k in NATIVE_RX_FIELDS):return False
     if any(type(v) is not bool for v in (timed_sdu_required,formal_core_required,formal_local_fifo_required)):return False
-    if timed_sdu_required:return counter_functions_required is True and not formal_core_required and not formal_local_fifo_required and timed_review(row,profile)
+    if timed_sdu_required:return counter_functions_required is True and not formal_core_required and not formal_local_fifo_required and timed_review(row,profile,block_start_required)
     if any(k in row for k in ('timed_sdu_version','timed_values','timed_records','timed_rejection')):return False
     if type(formal_core_required) is not bool or type(formal_local_fifo_required) is not bool:return False
     if formal_local_fifo_required and not formal_core_required:return False
@@ -897,6 +903,7 @@ def main():
     p.add_argument('name');p.add_argument('--qemu',required=True,type=Path)
     p.add_argument('--probe-dir',required=True,type=Path)
     p.add_argument('--profiles',nargs='+',choices=PROFILES,default=['plain','secure','secure-unaligned-probe'])
+    p.add_argument('--block-start',action='store_true',help='explicit F=B storage for secure timed-sdu only; same BODY323/original constructors, no RF claim')
     p.add_argument('--native-rx-body',action='store_true',help='native-rx-length only: select actual periodic BODY raw capacity and check capacity-1/capacity/capacity+1 with MIC query')
     p.add_argument('--native-rx-length',action='store_true',help='native-receive only: original Controller RX length instructions and14 bounded RX/decoder rejection cases; MIC query remains a fixture')
     p.add_argument('--native-receive',action='store_true',help='formal-sdu only: actual raw RX ISR copy/free/FIFO/task adapter; declared transport/ROM length/control clocks remain fixtures')
@@ -905,6 +912,7 @@ def main():
     p.add_argument('--case-set',choices=('ownership','periodic-body','periodic-pair','pair-window','prefix-marker','direct-sdu','single-sdu','formal-sdu','timed-sdu'),default='ownership',
         help='periodic-body composes actual SDU codec/native C/original constructor; test input only, NOT a proven WS63 wire mode')
     a=p.parse_args()
+    if a.block_start and (a.case_set!='timed-sdu' or a.profiles!=['secure']):p.error('block-start requires explicit secure timed-sdu only')
     native_counters=a.counter_functions=='native'
     if a.native_rx_body and not a.native_rx_length:p.error('native-rx-body requires explicit native-rx-length')
     if a.native_rx_length and not a.native_receive:p.error('native-rx-length requires explicit native-receive')
@@ -936,7 +944,7 @@ def main():
     from ws63_sle_vendor_probe import RSP
     from ws63_iob_txpd_probe import memory_access
     cases=TIMED_CASES if a.case_set=='timed-sdu' else FORMAL_CASES if a.case_set=='formal-sdu' else PERIODIC_CASES if a.case_set=='periodic-body' else PAIR_CASES if a.case_set=='periodic-pair' else PAIR_WINDOW_CASES if a.case_set=='pair-window' else PREFIX_CASES if a.case_set=='prefix-marker' else DIRECT_CASES if a.case_set=='direct-sdu' else SINGLE_CASES if a.case_set=='single-sdu' else CASES
-    provenance=dict(repository=repository_state(),profile_contract_version=2,owned_storage_version=1,native_input_contract_version=3,
+    provenance=dict(repository=repository_state(),block_start_version=int(a.block_start),profile_contract_version=2,owned_storage_version=1,native_input_contract_version=3,
         case_set=a.case_set,native_receive_version=int(a.native_receive),native_rx_length_version=int(a.native_rx_length),native_rx_body_version=int(a.native_rx_body),timed_sdu_version=int(a.case_set=='timed-sdu'),formal_local_fifo_version=int(a.formal_local_fifo),counter_functions_version=int(native_counters),counter_input_scope='declared env post-START group and SED TX/RX fixtures, not ES/EEQ or real RF',prefix_marker_version=int(a.case_set=='prefix-marker'),
         pair_window_contract_version=int(a.case_set=='pair-window'),
         retirement_join_version=int(a.case_set in ('periodic-pair','pair-window','direct-sdu','single-sdu')),
@@ -962,20 +970,21 @@ def main():
     commands=[];rows=[]
     try:
         for profile in a.profiles:
-            elf,symbols=build(out,profile,commands,a.case_set,native_counters,a.formal_local_fifo,a.native_receive,a.native_rx_length,a.native_rx_body)
+            elf,symbols=build(out,profile,commands,a.case_set,native_counters,a.formal_local_fifo,a.native_receive,a.native_rx_length,a.native_rx_body,a.block_start)
             for kind,arg in cases:
                 row=run_case(elf,symbols,qemu,kind,arg,out/profile,RSP,memory_access,native_counters,a.formal_local_fifo,a.native_receive,a.native_rx_length,a.native_rx_body)
+                if a.block_start:row['block_start_version']=1
                 row.update(profile=profile,independent_pass=independent_review(row,profile,
                     rx_identity_required=a.case_set in ('periodic-pair','pair-window','direct-sdu','single-sdu'),
                     layout_required=a.case_set in ('direct-sdu','single-sdu'),counter_functions_required=native_counters,
-                    formal_core_required=a.case_set=='formal-sdu',formal_local_fifo_required=a.formal_local_fifo,timed_sdu_required=a.case_set=='timed-sdu',native_receive_required=a.native_receive,native_rx_length_required=a.native_rx_length,native_rx_body_required=a.native_rx_body));rows.append(row)
+                    formal_core_required=a.case_set=='formal-sdu',formal_local_fifo_required=a.formal_local_fifo,timed_sdu_required=a.case_set=='timed-sdu',native_receive_required=a.native_receive,native_rx_length_required=a.native_rx_length,native_rx_body_required=a.native_rx_body,block_start_required=a.block_start));rows.append(row)
                 print(profile,kind,arg,row['passed'],row['independent_pass'],flush=True)
     except Exception as error:
         (out/'failure.json').write_text(json.dumps(dict(error=repr(error)),indent=2)+'\n');raise
     passed=bool(rows) and all(r['passed'] and r['independent_pass'] for r in rows)
     report=dict(passed=passed,hardware_validation=False,header_owner_proven=False,
         scope='Actual C owner and original RV32 constructors; allocator, clock, MIC query, lists and retirement fixtures; no cipher, scheduler, RF or board lifetime proof',
-        case_set=a.case_set,native_receive_version=int(a.native_receive),native_rx_length_version=int(a.native_rx_length),native_rx_body_version=int(a.native_rx_body),timed_sdu_version=int(a.case_set=='timed-sdu'),formal_local_fifo_version=int(a.formal_local_fifo),counter_functions_version=int(native_counters),formal_core_version=int(a.case_set=='formal-sdu'),standard_sdu_identity_on_wire_proven=False,
+        case_set=a.case_set,block_start_version=int(a.block_start),native_receive_version=int(a.native_receive),native_rx_length_version=int(a.native_rx_length),native_rx_body_version=int(a.native_rx_body),timed_sdu_version=int(a.case_set=='timed-sdu'),formal_local_fifo_version=int(a.formal_local_fifo),counter_functions_version=int(native_counters),formal_core_version=int(a.case_set=='formal-sdu'),standard_sdu_identity_on_wire_proven=False,
         expected_cases=len(a.profiles)*len(cases),completed_cases=len(rows),cases=rows)
     (out/'result.json').write_text(json.dumps(report,indent=2)+'\n')
     return 0 if passed else 1

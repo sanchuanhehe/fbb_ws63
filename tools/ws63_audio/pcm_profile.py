@@ -10,7 +10,7 @@ EVENT_PROFILES.update({f'first{n}':(f'ws63-pcm-psk4m-mcs10-v10-first{n}-margin-d
 
 
 COORDINATOR_REVISIONS=('pcm_start_commit_version','pcm_start_budget_version','pcm_cold_control_version','pcm_pending_start_rx_version','pcm_start_hold_version','pcm_auth_budget_version','pcm_core_scan_version')
-TRANSPORT_REVISIONS=('pcm_body_task_service_version','child_crypto_failure_version','native_crypto_publication_version','pcm_sdu_receipt_version','pcm_body_periodic_journal_version','pcm_body_periodic_version','native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','native_rx_custody_version','pcm_retired_report_version','pcm_fault_source_version')
+TRANSPORT_REVISIONS=('pcm_tx_block_start_version','pcm_body_task_service_version','child_crypto_failure_version','native_crypto_publication_version','pcm_sdu_receipt_version','pcm_body_periodic_journal_version','pcm_body_periodic_version','native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','native_rx_custody_version','pcm_retired_report_version','pcm_fault_source_version')
 def tx_storage_policy(build):
     """Versioned owned storage, distinct from the retained ALIGN4 test alias."""
     version=build.get('pcm_tx_storage_version',0);alignment=build.get('pcm_tx_storage_alignment',0)
@@ -28,6 +28,19 @@ def tx_storage_policy(build):
         build.get('pcm_tx_align4_experiment') or build.get('pcm_1440_session_experiment')):
         raise ValueError('unaligned storage is a fresh secure envelope counterexample only')
     return version,alignment,probe
+
+def tx_block_start_policy(build):
+    """Explicit single-variable storage candidate, never inferred from bytes."""
+    v=build.get('pcm_tx_block_start_version',0)
+    if type(v) is not int or v not in (0,1):raise ValueError('typed block-start version required')
+    if v and (any(build.get(k) is not True for k in ('pcm_secure_experiment','parent_fresh_pair_experiment','pcm_layout_capture_experiment')) or
+        any(type(build.get(k)) is not int or build[k]!=n for k,n in
+            (('pcm_body_periodic_version',1),('pcm_body_transport_version',2),('pcm_body_task_service_version',1),
+             ('pcm_post_phase_version',1),('pcm_tx_storage_version',1),('pcm_tx_storage_alignment',4),
+             ('pcm_tx_envelope_version',1),('pcm_rx_envelope_version',1))) or build.get('pcm_tx_unaligned_probe',False) is not False):
+        raise ValueError('block-start requires the exact secure BODY task-service envelope baseline')
+    return v
+
 
 def zero_trace_policy(build):
     v=build.get('pcm_zero_trace_version',0)
@@ -160,7 +173,9 @@ def periodic_body_profile(build):
         build.get('pcm_receive_budget_version')!=1 or type(build.get('pcm_receive_budget_version')) is not int or
         not _same_policy(build.get('pcm_service_timing_policy'),service_timing_policy(True,body_periodic=True))):
         raise ValueError('explicit periodic BODY v1 candidate and exact declared policy required')
+    block=tx_block_start_policy(build)
     return dict(period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
+        block_start_version=block,
         journal_version=build.get('pcm_body_periodic_journal_version',0),
         rx_entry_version=build.get('pcm_rx_entry_version',0),
         identity_cache_version=build.get('pcm_crypto_identity_cache_version',0),
@@ -357,6 +372,8 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
     if (len(buffers)!=2 or any(type(v) is not int or v not in (0,1) for v in buffers) or len(set(buffers))!=1 or
         buffers[0] and not all(b.get('service_channel_audit') is True for b in expected.values())):
         raise ValueError('matching explicit native buffer contracts required')
+    block=[tx_block_start_policy(b) for b in expected.values()]
+    if len(block)!=2 or block[0]!=block[1] or block[0] and not periodic_body:raise ValueError('paired block-start requires explicit periodic BODY capture')
     policies=[tx_storage_policy(b) for b in expected.values()]
     if len(policies)!=2 or policies[0]!=policies[1]:raise ValueError('matching owned-TX storage policies required')
     security_hci=[b.get('security_hci_owner_version',0) for b in expected.values()]

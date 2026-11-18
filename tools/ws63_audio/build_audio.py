@@ -1059,6 +1059,7 @@ def main():
     p.add_argument('--pcm-service-timing',action='store_true',help='isolated conditional A8ms/R6ms complete-SDU group collection and task r1 delivery; no calibrated clock/AUTO claim')
     p.add_argument('--pcm-body-periodic',action='store_true',help='isolated320B periodic BODY: implies timed/source-budget/source-jobs/receive-budget; no RF or hardware acceptance claim')
     p.add_argument('--pcm-body-task-service',action='store_true',help='isolated secure BODY task media service at Host entry and after TX; requires post-phase evidence, no deadline/queue/radio change')
+    p.add_argument('--pcm-tx-block-start',action='store_true',help='default-OFF secure periodic BODY F=B storage comparison; same BODY/PCM/lengths, original node restored after safe retirement')
     p.add_argument('--pcm-body-transport',action='store_true',help='isolated baseline320B standard BODY over opaque native input; no RF header-owner/conformance claim')
     p.add_argument('--pcm-tx-pressure',action='store_true',help='BODY capture only: four readonly NO_CREDIT snapshots; output after actual retirement, no submit retry')
     p.add_argument('--pcm-wrong-key-role',type=int,choices=(0,1),help='negative secure test: flip one child-key bit at installation on G0 or T1 only; parent key unchanged')
@@ -1066,7 +1067,7 @@ def main():
     if a.pcm_body_periodic:
         defaults=vars(p.parse_args([a.name]));allowed={'name','control_node','service_db','service_properties','service_config',
             'service_channel','pcm_session','startup_policy','iob_open_lead_events','parent_timeout_ms','pcm_duration_ms',
-            'pcm_body_periodic','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service'}
+            'pcm_body_periodic','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start'}
         capture=(a.pcm_layout_capture,a.pcm_tx_envelope,a.pcm_rx_envelope)
         if (a.control_node not in (1,2) or not all((a.service_db,a.service_properties,a.service_config,a.service_channel,a.pcm_session)) or
             a.startup_policy!='ready-gate' or a.iob_open_lead_events!=20 or a.parent_timeout_ms!=5000 or
@@ -1080,6 +1081,9 @@ def main():
             if not (a.pcm_secure and a.pcm_post_phases):p.error('--pcm-body-task-service requires secure BODY and --pcm-post-phases')
             a.pcm_rx_entry=a.pcm_rx_task_dispatch=a.pcm_tx_only_flush=True
     elif a.pcm_body_task_service:p.error('--pcm-body-task-service requires --pcm-body-periodic')
+    if a.pcm_tx_block_start and not (a.pcm_body_periodic and a.pcm_body_task_service and a.pcm_secure and
+        a.parent_fresh_pair and a.pcm_layout_capture and a.pcm_tx_envelope and a.pcm_rx_envelope and a.pcm_post_phases):
+        p.error('--pcm-tx-block-start requires the isolated secure BODY task-service/post-phase/envelope baseline')
     if a.pcm_body_transport and not a.pcm_body_periodic:
         defaults=vars(p.parse_args([a.name]));allowed={'name','control_node','service_db','service_properties','service_config',
             'service_channel','pcm_session','startup_policy','iob_open_lead_events','parent_timeout_ms','pcm_duration_ms',
@@ -1355,6 +1359,7 @@ def main():
     env['WS63_AUDIO_PCM_RX_ENVELOPE']=str(int(a.pcm_rx_envelope))
     env['WS63_AUDIO_PCM_TX_ALIGN4']=str(int(a.pcm_tx_align4))
     env['WS63_AUDIO_PCM_TX_UNALIGNED_PROBE']=str(int(a.pcm_tx_unaligned_probe))
+    env['WS63_AUDIO_PCM_TX_BLOCK_START']=str(int(a.pcm_tx_block_start))
     env['WS63_AUDIO_PCM_TX_CHECKED_COPY']=str(int(a.pcm_tx_checked_copy))
     env['WS63_AUDIO_PCM_TX_NATIVE_FRONTIER']=str(int(a.pcm_tx_native_frontier))
     env['WS63_AUDIO_PCM_SERVICE_TIMING']=str(int(a.pcm_service_timing))
@@ -1526,6 +1531,9 @@ def main():
         if raw.read_bytes().count(storage_line)!=1 or raw.read_bytes().count(b'PCM_TX_STORAGE version=1')!=1:
             raise RuntimeError('linked owned-TX storage contract mismatch')
     elif b'PCM_TX_STORAGE version=1' in raw.read_bytes():raise RuntimeError('PCM storage policy leaked into a non-PCM entry')
+    block_line=b'PCM_TX_FRAME_START version=1 allocator_headroom=2 frame_headroom=0 body_header=3 restore=1 experimental=1'
+    if raw.read_bytes().count(block_line)!=int(a.pcm_tx_block_start) or raw.read_bytes().count(b'PCM_TX_FRAME_START ')!=int(a.pcm_tx_block_start):
+        raise RuntimeError('exact explicit block-start policy required in firmware')
     if (b'GPIO_TRACE version=1' in raw.read_bytes())!=a.pcm_gpio_trace:
         raise RuntimeError('GPIO trace marker/build selection mismatch')
     if (b'PCM_LAYOUT_SCOPE version=1' in raw.read_bytes())!=a.pcm_layout_capture:
@@ -2163,6 +2171,7 @@ def main():
         'pcm_tx_align4_experiment':a.pcm_tx_align4,
         'pcm_tx_storage_version':int(a.pcm_session),
         'pcm_tx_storage_alignment':(1 if a.pcm_tx_unaligned_probe else 4) if a.pcm_session else 0,
+        'pcm_tx_block_start_version':1 if a.pcm_tx_block_start else 0,
         'pcm_tx_unaligned_probe':a.pcm_tx_unaligned_probe,
         'pcm_wrong_key_role':a.pcm_wrong_key_role,
         'parent_auth_native_material':parent_auth,

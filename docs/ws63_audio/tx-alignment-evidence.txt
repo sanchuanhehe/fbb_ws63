@@ -1095,3 +1095,14 @@ OPEN身份一致，最终TXPD指针仍F、长度327含MIC4。保留align4/块界
 Host时序、native错误/UNKNOWN、资源退休、UNCONFIRMED继续分账，F=B候选未实施，
 不从两板内容正确推定RF唯一封装/第三方互通。详sync-frame-contract.md当日硬件节、
 periodic-body-hardware-20261118-r1/review.json和input-sha256.json（artifacts/ws63-audio）。
+
+2026-11-19 接续97903d53：默认OFF block-start隔离候选已冻结软件。P₀=B+2、
+F=B、D=B+3；原BODY3/PCM320/native323/MIC4/TXPD327不变。只使用自己两整块，
+保留align4/容量/MIC/EM源拒绝/恢复P₀及真实退休；无未知链接态头/skip2。
+12实际RV32构造、两池各26相关ASan/UBSan、1409工具、两SDK通过，非硬件成功。
+新24B值记录在free前读取原/恢复地址，free返回后登记、退休后输出，不追读已释放
+节点；缺记录不通过。静态SRAM新增24B，不是完整RAM/栈上界。实际B硬件尚未执行。
+固定8轮A301/B301/B305/A305/B301/A301/A305/B305已安排，A=42c8原布局；已确认
+上一v4两板296字段一致/资源静止。完整布局/固件哈希/夹具边界/复现见sync-frame-
+contract.md最新节及body-block-start-software-20261118-r1，原错位/EM重叠/交付缺口/
+UNCONFIRMED各自独立，RF仍309。全goal ACTIVE，高目标/AUTO/安全恢复/长测未完成。

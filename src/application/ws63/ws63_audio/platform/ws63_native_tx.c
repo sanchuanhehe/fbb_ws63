@@ -31,11 +31,13 @@ _Static_assert(sizeof(void *)==4,"Pinned TX ABI requires RV32");
 #endif
 extern uint32_t g_em_size;
 extern uint16_t g_em_comm_txpd_desc_offset,g_em_gle_tx_buff_data_size;
+#if defined(WS63_AUDIO_PCM_TX_ENVELOPE) || defined(WS63_AUDIO_PCM_TX_BLOCK_START)
+extern uint16_t g_em_comm_sed_offset;
+#endif
 #ifdef WS63_AUDIO_PCM_TX_ENVELOPE
 #if !defined(WS63_AUDIO_PCM_SECURE) || !defined(WS63_AUDIO_PCM_LAYOUT_CAPTURE)
 #error TX envelope capture requires the secure native PCM layout entry
 #endif
-extern uint16_t g_em_comm_sed_offset;
 #endif
 #if WS63_TX_STORAGE_ALIGNMENT==4u || defined(WS63_AUDIO_PCM_TX_ENVELOPE)
 extern uint16_t g_em_gle_tx_buff_data_offset;
@@ -392,16 +394,44 @@ static void release_resources(void)
     for(unsigned n=0;n<WS63_TX_CREDITS;n++) {
         slot *s=&path.slots[n];
         if(s->buffer) {
+#if defined(WS63_AUDIO_PCM_TX_BLOCK_START) && defined(WS63_AUDIO_PCM_TX_ENVELOPE)
+            uint16_t before=u16(s->buffer+4);
+#endif
 #if WS63_TX_STORAGE_ALIGNMENT==4u
             /* Only open rollback or fully retired close can reach here. The
              * allocator receives its original node layout, never a new block. */
             if(s->offset_changed)put16(s->buffer+4,s->original_offset);
 #endif
+#if defined(WS63_AUDIO_PCM_TX_BLOCK_START) && defined(WS63_AUDIO_PCM_TX_ENVELOPE)
+            uint16_t restored=u16(s->buffer+4);
+#endif
             em_free_gle_pri_tx_buff(s->buffer);
+#if defined(WS63_AUDIO_PCM_TX_BLOCK_START) && defined(WS63_AUDIO_PCM_TX_ENVELOPE)
+            ws63_pcm_envelope_buffer_freed(path.handle,path.generation,s->index,s->offset,s->original_offset,before,restored);
+#endif
         }
         if(s->node) em_free_txpd(s->node);
     }
 }
+#ifdef WS63_AUDIO_PCM_TX_BLOCK_START
+static int block_start_disjoint(void)
+{
+    uint32_t stride=g_em_gle_tx_buff_data_size,sed=(uint32_t)g_em_comm_sed_offset+196u*path.handle;
+    if(g_em_size>65536u || sed>g_em_size || g_em_size-sed<196u)return 0;
+    for(unsigned i=0;i<WS63_TX_CREDITS;i++) {
+        const slot *s=&path.slots[i];uint32_t block=s->offset;
+        if((block&3u) || (stride&3u) || block+WS63_TX_ALLOCATOR_HEADROOM!=s->original_offset ||
+           s->capacity!=stride || block>g_em_size || g_em_size-block<stride ||
+           (block<sed+196u && sed<block+stride))return 0;
+        for(unsigned j=0;j<WS63_TX_CREDITS;j++) {
+            uint32_t pd=(uint32_t)g_em_comm_txpd_desc_offset+28u*path.slots[j].index;
+            if((block<pd+28u && pd<block+stride) || (pd<sed+196u && sed<pd+28u))return 0;
+            if(i!=j && block<(uint32_t)path.slots[j].offset+stride && path.slots[j].offset<block+stride)return 0;
+        }
+    }
+    return 1;
+}
+#endif
 audio_result ws63_native_tx_open(uint16_t h,uint32_t gen,uint16_t maximum)
 {
     if(osal_in_interrupt()) return AUDIO_E_CONTEXT;
@@ -422,7 +452,13 @@ audio_result ws63_native_tx_open(uint16_t h,uint32_t gen,uint16_t maximum)
      * Preserve this headroom; no cipher-address/alignment assumption here. */
     uint32_t required=(uint32_t)maximum+AUDIO_WS63_MIC_BYTES;
     uint16_t stride=g_em_gle_tx_buff_data_size;
-    if(required+WS63_TX_ALLOCATOR_HEADROOM>stride || required>WS63_TX_DESCRIPTOR_LENGTH_MAX) { osal_irq_restore(k);return AUDIO_E_UNSUPPORTED; }
+    if(stride<WS63_TX_ALLOCATOR_HEADROOM || required>WS63_TX_DESCRIPTOR_LENGTH_MAX ||
+#ifdef WS63_AUDIO_PCM_TX_BLOCK_START
+       required>stride
+#else
+       required+WS63_TX_ALLOCATOR_HEADROOM>stride
+#endif
+       ) { osal_irq_restore(k);return AUDIO_E_UNSUPPORTED; }
     memset(&path,0,sizeof(path));path.preparing=1;path.env=e;path.lm=lm;
     path.handle=h;path.generation=gen;path.maximum=maximum;path.owner=osal_get_current_tid();
     path.new_packets=e[353];
@@ -437,24 +473,35 @@ audio_result ws63_native_tx_open(uint16_t h,uint32_t gen,uint16_t maximum)
         if(!s->buffer) { r=AUDIO_E_NO_CREDIT;break; }
         s->offset=u16(s->buffer+4);
         s->capacity=(uint16_t)(stride-WS63_TX_ALLOCATOR_HEADROOM);
+#ifndef WS63_AUDIO_PCM_TX_BLOCK_START
         if(s->offset>g_em_size || g_em_size-s->offset<required) { r=AUDIO_E_DATA;break; }
+#endif
 #if WS63_TX_STORAGE_ALIGNMENT==4u
-        /* Component storage contract, independent of capture/security flags.
-         * Never consume preceding bytes or infer a new header. Validate the
-         * pinned ROM layout before temporarily changing the owned node+4. */
+        /* Validate the pinned allocator layout before changing owned node+4.
+         * Default aligns forward; the explicit block-start experiment owns
+         * the entire same block and supplies the SAME already encoded input. */
         uint32_t block=(uint32_t)g_em_gle_tx_buff_data_offset+(uint32_t)s->buffer[6]*stride;
         if((s->buffer[7]&7u)!=1 || block+WS63_TX_ALLOCATOR_HEADROOM!=s->offset ||
            block>g_em_size || g_em_size-block<stride) { r=AUDIO_E_DATA;break; }
+#ifdef WS63_AUDIO_PCM_TX_BLOCK_START
+        if((block&3u) || (stride&3u) || block>UINT16_MAX) { r=AUDIO_E_DATA;break; }
+        s->original_offset=s->offset;s->offset=(uint16_t)block;
+        s->capacity=stride;s->offset_changed=1;
+#else
         uint16_t delta=(uint16_t)((4u-(s->offset&3u))&3u);
         if(required+delta>s->capacity || (uint32_t)s->offset+delta>UINT16_MAX) {
             r=AUDIO_E_UNSUPPORTED;break;
         }
         s->original_offset=s->offset;s->offset=(uint16_t)(s->offset+delta);
         s->capacity=(uint16_t)(s->capacity-delta);s->offset_changed=1;
+#endif
         put16(s->buffer+4,s->offset);
 #endif
     }
     k=osal_irq_lock();
+#ifdef WS63_AUDIO_PCM_TX_BLOCK_START
+    if(r==AUDIO_OK && !block_start_disjoint())r=AUDIO_E_DATA;
+#endif
     if(r==AUDIO_OK && (!ws63_native_iob_tx_live(h,gen) || evt_task_comm_env_get(h)!=e || lm_comm_get_desc_env(h)!=lm)) r=AUDIO_E_STALE;
     if(r==AUDIO_OK && !security_ok(e,h,gen))r=AUDIO_E_SECURITY;
     if(r==AUDIO_OK && (e[351]!=1 || e[353]!=path.new_packets ||

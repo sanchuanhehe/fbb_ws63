@@ -1175,6 +1175,9 @@ audio_result audio_pcm_endpoint_init_format(audio_context *context,unsigned node
     osal_printk("[AUDIOPCM] BOOT %s node=%u bytes=%u period_us=%u " AUDIO_RECEIVE_CACHE_BOOT " duration_us=%llu security=" PCM_SECURITY_LABEL " time=LOCAL stack_phases=1 fault_deadline=1 rx_phase=1 rx_error=1 rx_status=1 rx_track=1 start_fault=1 tx_residency=1 deferred_trace=1 trace_origin=start rx_ledger=1 restart=%u %s %s %s\r\n",
         ws63_audio_pcm_session_id,node,format->sdu_bytes,format->interval_us,(unsigned long long)SOURCE_DURATION_US,WS63_AUDIO_PCM_RESTART,duration_marker,source_policy_marker,playout_policy_marker);
     osal_printk("[AUDIOPCM] " WS63_TX_STORAGE_BOOT " irq=0\r\n");
+#ifdef WS63_AUDIO_PCM_TX_BLOCK_START
+    osal_printk("[AUDIOPCM] PCM_TX_FRAME_START version=1 allocator_headroom=2 frame_headroom=0 body_header=3 restore=1 experimental=1 irq=0\r\n");
+#endif
 #if WS63_AUDIO_PCM_STOP_CANCEL
     osal_printk("[AUDIOPCM] STOP_CANCEL_SCOPE version=2 node=%u local_policy=%u peer_policy=0 streams=2 scope=local-initiator-only irq=0\r\n",
         node,node==1?1u:0u);

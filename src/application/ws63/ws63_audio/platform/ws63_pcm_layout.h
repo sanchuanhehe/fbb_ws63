@@ -42,6 +42,12 @@ int ws63_pcm_envelope_bounds(uint32_t em_size,uint32_t block,uint16_t stride,
  * owner supplies the same validated whole EM; no pointer survives the call. */
 void ws63_pcm_envelope_installed(unsigned reason,const volatile uint8_t *em,
     uint16_t callback_event,uint16_t env_event,int native_result,uint64_t begin);
+#ifdef WS63_AUDIO_PCM_TX_BLOCK_START
+/* Two value-only records AFTER the real allocator free returned. before/after
+ * were read from still-owned RAM before free; no freed pointer is followed. */
+void ws63_pcm_envelope_buffer_freed(uint16_t handle,uint32_t generation,uint16_t index,
+    uint16_t frame,uint16_t original,uint16_t before,uint16_t restored);
+#endif
 #endif
 #ifdef WS63_AUDIO_PCM_RX_ENVELOPE
 #ifndef WS63_AUDIO_PCM_TX_ENVELOPE

@@ -1,6 +1,6 @@
 #include "ws63_pcm_layout.h"
 #include "soc_osal.h"
-#ifdef WS63_AUDIO_PCM_TX_PREFIX_MARKER
+#if defined(WS63_AUDIO_PCM_TX_PREFIX_MARKER) || defined(WS63_AUDIO_PCM_TX_BLOCK_START)
 #include "ws63_native_tx.h"
 #endif
 #ifdef WS63_AUDIO_PCM_WRONG_KEY_ROLE
@@ -42,6 +42,10 @@ static struct {
     uint16_t callback_event,env_event,head_before,head_after;
     uint8_t used,valid,installed,reason,prefix_size;
     uint8_t node[8],prefix[2][8],edge[2][16],pd[2][28],sed[196];
+#ifdef WS63_AUDIO_PCM_TX_BLOCK_START
+    struct {uint16_t index,frame,original,before,restored;} freed[2];
+    uint8_t freed_count,freed_invalid,freed_overflow;
+#endif
 } envelope;
 static uint16_t word(const uint8_t *p) { return (uint16_t)(p[0]|((uint16_t)p[1]<<8)); }
 static void bytes(uint8_t *out,const volatile uint8_t *in,size_t n)
@@ -52,7 +56,11 @@ static int envelope_geometry(const ws63_pcm_envelope_meta *m,const uint8_t *node
     if(!m || !node || !m->generation || !m->ticket || !m->length || m->length>640 ||
        m->em_size>65536u || m->stride<6 || m->block>m->em_size ||
        m->em_size-m->block<m->stride || m->original!=(uint32_t)m->block+2u ||
+#ifdef WS63_AUDIO_PCM_TX_BLOCK_START
+       m->offset!=m->block || (m->block&3u) || (m->stride&3u) ||
+#else
        m->offset<m->original || (uint32_t)m->offset-m->original>3u ||
+#endif
        m->offset>(uint32_t)m->block+m->stride ||
        m->capacity!=(uint32_t)m->block+m->stride-m->offset ||
        (uint32_t)m->length+4u>m->capacity || word(node+4)!=m->offset ||
@@ -120,12 +128,35 @@ static void envelope_data(unsigned kind,const uint8_t *p,unsigned n)
 {
     pcm_record_data("TX_ENVELOPE",kind,p,n);
 }
+#ifdef WS63_AUDIO_PCM_TX_BLOCK_START
+void ws63_pcm_envelope_buffer_freed(uint16_t handle,uint32_t generation,uint16_t index,
+    uint16_t frame,uint16_t original,uint16_t before,uint16_t restored)
+{
+    if(sealed || !envelope.valid)return;
+    if(osal_in_interrupt() || handle!=envelope.meta.handle || generation!=envelope.meta.generation) {
+        envelope.freed_invalid=1;return;
+    }
+    if(envelope.freed_count==2) {envelope.freed_overflow=1;return;}
+    for(unsigned i=0;i<envelope.freed_count;i++)if(envelope.freed[i].index==index)envelope.freed_invalid=1;
+    unsigned n=envelope.freed_count++;
+    envelope.freed[n].index=index;envelope.freed[n].frame=frame;envelope.freed[n].original=original;
+    envelope.freed[n].before=before;envelope.freed[n].restored=restored;
+    if((frame&3u) || (uint32_t)frame+2u!=original || before!=frame || restored!=original)envelope.freed_invalid=1;
+}
+#endif
 static __attribute__((noinline)) void envelope_report(void)
 {
     const ws63_pcm_envelope_meta *m=&envelope.meta;
     osal_printk("[AUDIOPCM] TX_ENVELOPE_SCOPE version=1 capacity=1 first_tx=1 used=%u valid=%u installed=%u reason=%u overflow=0 sed_redact_begin=38 sed_redact_end=62 irq=0\r\n",
         envelope.used,envelope.valid,envelope.installed,envelope.reason);
     if(!envelope.valid)return;
+#ifdef WS63_AUDIO_PCM_TX_BLOCK_START
+    osal_printk("[AUDIOPCM] TX_STORAGE_RESTORED version=1 generation=%u handle=%u count=%u capacity=2 invalid=%u overflow=%u free_returned=1 irq=0\r\n",
+        m->generation,m->handle,envelope.freed_count,envelope.freed_invalid,envelope.freed_overflow);
+    for(unsigned i=0;i<envelope.freed_count;i++)
+        osal_printk("[AUDIOPCM] TX_STORAGE_RESTORE slot=%u index=%u frame=%u original=%u before=%u restored=%u irq=0\r\n",
+            i,envelope.freed[i].index,envelope.freed[i].frame,envelope.freed[i].original,envelope.freed[i].before,envelope.freed[i].restored);
+#endif
     osal_printk("[AUDIOPCM] TX_ENVELOPE_OWNER generation=%u source_generation=%u ticket=%u handle=%u index=%u counter=%llu length=%u role=%u env264=%u env265=%u new_packets=%u irq=0\r\n",
         m->generation,m->source_generation,m->ticket,m->handle,m->index,(unsigned long long)m->counter,
         m->length,m->role,m->env264,m->env265,m->new_packets);

@@ -35,6 +35,9 @@ int main(int argc,char **argv)
         .generated_us=80,.accepted_us=90,.programmed_us=99};
     memset(em,0x63,sizeof(em));node[4]=4;node[5]=2;node[7]=1;
     em[64+4]=4;em[64+5]=2;em[64+24]=0x44;em[64+25]=1;
+#ifdef WS63_AUDIO_PCM_TX_BLOCK_START
+    m.stride=328;m.offset=512;m.capacity=328;node[4]=0;em[64+4]=0;
+#endif
     if(mode==1)m.capacity=325;
     if(mode==2)m.pd=513;
     if(mode==3)m.sed=4000;
@@ -54,7 +57,7 @@ int main(int argc,char **argv)
         assert(!ws63_pcm_envelope_pending(1,12,&ticket) && ticket==42);
         assert(!ws63_pcm_envelope_pending(2,11,&ticket) && ticket==42);
         assert(ws63_pcm_envelope_pending(1,11,&ticket) && ticket==7);
-        assert(ws63_pcm_envelope_bounds(4096,512,330,514,m.offset,m.capacity,64,2048));
+        assert(ws63_pcm_envelope_bounds(4096,512,m.stride,514,m.offset,m.capacity,64,2048));
         assert(!ws63_pcm_envelope_bounds(4095,512,330,514,516,326,64,2048));
         assert(!ws63_pcm_envelope_bounds(4096,512,330,514,516,326,92,2048));
         ws63_pcm_envelope_begin(&m,NULL,NULL,0); /* first immutable */
@@ -66,18 +69,37 @@ int main(int argc,char **argv)
             assert(!ws63_pcm_envelope_pending(1,11,&ticket));
         }
     }
-    ws63_pcm_layout_report();assert(!printed);irq=0;ws63_pcm_layout_report();
+    ws63_pcm_layout_report();assert(!printed);irq=0;
+#ifdef WS63_AUDIO_PCM_TX_BLOCK_START
+    if(mode==16)irq=1;
+    ws63_pcm_envelope_buffer_freed(1,11,0,512,514,512,514);
+    irq=0;
+    ws63_pcm_envelope_buffer_freed(1,11,mode==15?0u:1u,1024,1026,1024,1026);
+    if(mode==17)ws63_pcm_envelope_buffer_freed(1,11,2,1536,1538,1536,1538);
+#endif
+    ws63_pcm_layout_report();
     if(mode==0) {
         assert(strstr(logbuf,"used=1 valid=1 installed=1 reason=0 overflow=0"));
         assert(strstr(logbuf,"callback_event=17 env_event=16 native_result=0 head_before=64 head_after=64"));
+#ifdef WS63_AUDIO_PCM_TX_BLOCK_START
+        assert(strstr(logbuf,"prefix=0") && !strstr(logbuf,"TX_ENVELOPE_DATA kind=1 "));
+        assert(strstr(logbuf,"count=2 capacity=2 invalid=0 overflow=0 free_returned=1 irq=0"));
+        assert(strstr(logbuf,"slot=0 index=0 frame=512 original=514 before=512 restored=514 irq=0"));
+        assert(strstr(logbuf,"slot=1 index=1 frame=1024 original=1026 before=1024 restored=1026 irq=0"));
+#else
         assert(strstr(logbuf,"kind=1 offset=0 hex=63636363 irq=0"));
         assert(strstr(logbuf,"kind=4 offset=0 hex=63636363 irq=0"));
+#endif
     }
     if(mode>=1 && mode<=8)assert(strstr(logbuf,"used=1 valid=0 installed=0 reason=3"));
     if(mode==9)assert(strstr(logbuf,"used=0 valid=0 installed=0 reason=0"));
     if(mode==10)assert(strstr(logbuf,"used=1 valid=1 installed=0 reason=0"));
     if(mode>=11 && mode<=13)assert(!strstr(logbuf,"TX_ENVELOPE_DATA kind=7"));
     if(mode==14)assert(strstr(logbuf,"prefix=2") && strstr(logbuf,"TX_ENVELOPE_DATA kind=4 offset=0 hex=6363 irq=0"));
+#ifdef WS63_AUDIO_PCM_TX_BLOCK_START
+    if(mode==15 || mode==16)assert(strstr(logbuf,"invalid=1"));
+    if(mode==17)assert(strstr(logbuf,"overflow=1"));
+#endif
     unsigned count=printed;ws63_pcm_layout_report();ws63_pcm_envelope_begin(&m,em,node,200);
     assert(printed==count && !ws63_pcm_envelope_wanted());puts(logbuf);return 0;
 }

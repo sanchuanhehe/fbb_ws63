@@ -7572,3 +7572,22 @@ v4四轮实板离线复现：
   输出review/comparison/prior-ingress-budget/96输入SHA，不连接设备。v4 map报告
   通过不覆盖原PCM FAIL；发生SIGTERM的部分刷写、PC/SP0非ROM证明及恢复命令
   均保存。硬件driver会烧录/nRESET，不得覆盖重跑旧目录或省略资源静止前置。
+
+2026-11-19 F=B isolated periodic BODY storage comparison (default OFF)
+  Append --pcm-tx-block-start only to the documented secure/fresh BODY/task-
+  service/post-phase/layout/TX+RX-envelope build command. It builds firmware;
+  it does NOT flash, reset or run a board. Applications still submit PCM320;
+  the unchanged codec supplies BODY3. F=B versus old F=B+4 is the only address
+  policy change; no linked identity guess, RX skip or relaxed media gates.
+  native_tx_contract.py --block-start requires --profiles secure --case-set
+  timed-sdu --counter-functions native and the existing QEMU/probe arguments;
+  it executes actual owner/original constructor instructions with allocation,
+  timing, MIC-query and retirement fixtures. No physical device or RF action.
+  Typed paired pcm_tx_block_start_version1 requires exact boot policy and both
+  safe-retirement/restored-P0 records. No inference from prefix bytes; overflow,
+  missing, duplicated, wrong-owner records fail observation. Native packet
+  bytes matching never certify RF uniqueness, app delivery or M0-M5 completion.
+  Dependencies, exact commands/inputs/firmware and frozen hardware matrix:
+  docs/ws63_audio/sync-frame-contract.md and artifacts/ws63-audio/body-block-
+  start-software-20261118-r1/candidate-freeze.json. Standard flasher/campaign/
+  snapshot keep their prior explicit device effects and two-board authorization.

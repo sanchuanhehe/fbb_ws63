@@ -27,6 +27,35 @@ def fixture(node=1):
 
 
 class EnvelopeEvidence(unittest.TestCase):
+    def test_block_start_has_no_legal_prefix_and_keeps_exact_offset_policy(self):
+        raw=fixture().replace(b'offset=516',b'offset=512').replace(b'pd_offset=516',b'pd_offset=512')
+        raw=raw.replace(b'stride=330',b'stride=328').replace(b'capacity=326',b'capacity=328').replace(b'prefix=4',b'prefix=0')
+        rows=[]
+        for line in raw.splitlines(True):
+            m=re.search(rb'TX_ENVELOPE_DATA kind=(\d+) offset=(\d+) hex=([0-9a-f]+)',line)
+            if m and int(m[1]) in (1,4):continue
+            if m and int(m[1]) in (0,2,5) and int(m[2])==0:
+                b=bytearray.fromhex(m[3].decode());b[4:6]=(512).to_bytes(2,'little');line=line.replace(m[3],b.hex().encode())
+            rows.append(line)
+        policy=b'[AUDIOPCM] PCM_TX_FRAME_START version=1 allocator_headroom=2 frame_headroom=0 body_header=3 restore=1 experimental=1 irq=0\n'
+        retired=(b'[AUDIOPCM] TX_STORAGE_RESTORED version=1 generation=1 handle=3 count=2 capacity=2 invalid=0 overflow=0 free_returned=1 irq=0\n'
+            b'[AUDIOPCM] TX_STORAGE_RESTORE slot=0 index=0 frame=512 original=514 before=512 restored=514 irq=0\n'
+            b'[AUDIOPCM] TX_STORAGE_RESTORE slot=1 index=1 frame=1024 original=1026 before=1024 restored=1026 irq=0\n')
+        data=policy+retired+b''.join(rows)
+        r=check(data,1,1,block_start=True);self.assertTrue(r['observation_pass'],r)
+        self.assertEqual(r['captures']['1'],'');self.assertFalse(r['header_owner_proven'])
+        self.assertFalse(check(data,1,1)['observation_pass'])
+        self.assertFalse(check(data.replace(policy,b''),1,1,block_start=True)['observation_pass'])
+        for old,new in ((b'offset=512',b'offset=516'),(b'stride=328',b'stride=330'),(b'prefix=0',b'prefix=2')):
+            self.assertFalse(check(data.replace(old,new),1,1,block_start=True)['observation_pass'])
+        for old,new in ((retired,b''),(b'count=2 capacity=2',b'count=1 capacity=2'),(b'free_returned=1',b'free_returned=0'),
+                        (b'invalid=0',b'invalid=1'),(b'overflow=0',b'overflow=1'),(b'restored=514',b'restored=512'),
+                        (b'index=1 frame=1024',b'index=0 frame=1024'),(b'frame=1024 original=1026 before=1024 restored=1026',
+                         b'frame=516 original=518 before=516 restored=518')):
+            self.assertFalse(check(data.replace(old,new),1,1,block_start=True)['observation_pass'])
+        self.assertFalse(check(data+retired,1,1,block_start=True)['observation_pass'])
+        with self.assertRaises(ValueError):check(data,1,1,block_start=1)
+
     def test_both_roles_same_legacy_layout_no_header_or_air_claim(self):
         for node in (1,2):
             result=check(fixture(node),node,1)

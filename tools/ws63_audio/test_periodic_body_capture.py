@@ -48,6 +48,19 @@ def frozen(root):
 
 
 class PeriodicCapture(unittest.TestCase):
+    def test_block_start_requires_exact_secure_B_envelope_profile_and_paired_selection(self):
+        from pcm_profile import tx_block_start_policy
+        pair={s:dict(build(n),pcm_tx_block_start_version=1,pcm_body_task_service_version=1,pcm_post_phase_version=1,
+            pcm_r1_failures_audit=True,pcm_rx_entry_version=2,pcm_rx_task_dispatch_version=1,pcm_tx_flush_version=1)
+            for s,n in zip(SERIALS,(1,2))}
+        self.assertEqual(periodic_body_capture_profile(pair),(10000,320,False));self.assertEqual(tx_block_start_policy({}),0)
+        for key,value in (('pcm_tx_block_start_version',True),('pcm_tx_block_start_version',0),('pcm_tx_block_start_version',2),
+                          ('pcm_body_task_service_version',0),('pcm_tx_envelope_version',0),('pcm_secure_experiment',False),
+                          ('pcm_tx_unaligned_probe',True),('pcm_tx_storage_alignment',1)):
+            bad=copy.deepcopy(pair);bad[SERIALS[0]][key]=value
+            with self.subTest(key=key),self.assertRaises(ValueError):periodic_body_capture_profile(bad)
+        with self.assertRaises(ValueError):campaign_profile(pair)
+
     def test_body_report4_requires_exact_pair_and_explicit_periodic_journal(self):
         pair={s:dict(build(n),pcm_retired_report_version=4) for s,n in zip(SERIALS,(1,2))}
         self.assertEqual(periodic_body_capture_profile(pair),(10000,320,False))

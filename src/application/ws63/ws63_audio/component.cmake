@@ -541,6 +541,21 @@ if("$ENV{WS63_AUDIO_PCM_TX_PREFIX_MARKER}" STREQUAL "1")
 endif()
 
 # Bounded post-program input/descriptor observation, never a framing change.
+if("$ENV{WS63_AUDIO_PCM_TX_BLOCK_START}" STREQUAL "1")
+    foreach(required PCM_SESSION PCM_BODY_PERIODIC PCM_BODY_TASK_SERVICE PCM_SECURE PCM_LAYOUT_CAPTURE PCM_TX_ENVELOPE PCM_RX_ENVELOPE PCM_POST_PHASES)
+        if(NOT "$ENV{WS63_AUDIO_${required}}" STREQUAL "1")
+            message(FATAL_ERROR "Block-start requires the isolated secure BODY task-service/envelope baseline")
+        endif()
+    endforeach()
+    if("$ENV{WS63_AUDIO_PCM_TX_UNALIGNED_PROBE}" STREQUAL "1" OR "$ENV{WS63_AUDIO_PCM_TX_PREFIX_MARKER}" STREQUAL "1")
+        message(FATAL_ERROR "Block-start cannot share an unaligned/prefix-marker experiment")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_TX_BLOCK_START=1)
+        endif()
+    endforeach()
+endif()
 if("$ENV{WS63_AUDIO_PCM_TX_UNALIGNED_PROBE}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_PCM_SECURE}" STREQUAL "1" OR
        NOT "$ENV{WS63_AUDIO_PCM_LAYOUT_CAPTURE}" STREQUAL "1" OR
