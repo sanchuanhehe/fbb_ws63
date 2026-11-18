@@ -5502,3 +5502,14 @@ secure捕获SDK通过；225生产输入不变，主机1236/1237复用上轮。�
 详sync-frame-contract.md及body-endpoint-restart-software-20261118-r1/review.json；
 继续真实平台绑定/封装责任、旧失败调查和M0～M5/高目标/AUTO/安全恢复/SLE/长测，
 本软件里程碑不算两板标准空口、真实MIC或校准时延验收。
+
+2026-11-18 763ff7ae接续：完整SDU回执到原厂TXPD的实际RV32组合（goal ACTIVE）
+复用native_tx_contract新增timed-sdu，真实service_timing/collect/SDU owner/native
+与原厂六函数相连，24新鲜VM通过；28请求=16接受/安全退休+8timing拒绝+4早期不支持。
+Host延迟5ms保留原receipt/目标99/cutoff，未移动下一组；取消不依赖发送成功回credit。
+原厂12 program/48构造与72计数器入口、48 buffer原地址恢复，最终FREE2/队列在途0。
+1369工具、旧76VM数据只读重放通过；主机1244/1245及两SDK复用上轮，未新执行。
+生产225输入不变，无RX/sink/RF/真实MIC/设备操作；参数/clock/producer/退休仍夹具。
+详sync-frame-contract.md及timed-native-sdu-software-20261118-r1/review.json；继续实际
+平台绑定/正常协议及接收链，不开放SDK多片/重启/安全恢复限制，不重跑prehost矩阵。
+高格式低时延/AUTO、安全/资源/恢复/SLE/第三方/长测与M0～M5继续未完成。

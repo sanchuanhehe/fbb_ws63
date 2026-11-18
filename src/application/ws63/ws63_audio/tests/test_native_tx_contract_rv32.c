@@ -551,6 +551,9 @@ close:
 #ifdef WS63_TX_CONTRACT_FORMAL_CORE
 #include "native_pcm_contract.h"
 #endif
+#ifdef WS63_TX_CONTRACT_TIMED_SDU
+#include "native_timed_sdu_contract.h"
+#endif
 /* One case per fresh VM: immutable capture and static owner are never rearmed
  * by a debugger. arg carries allocation failure step or phase0..3. */
 void ws63_contract_run(unsigned kind,unsigned arg)
@@ -580,6 +583,8 @@ void ws63_contract_run(unsigned kind,unsigned arg)
     }
 #elif defined(WS63_TX_CONTRACT_FORMAL_CORE)
     formal_pipeline(kind,arg);goto done;
+#elif defined(WS63_TX_CONTRACT_TIMED_SDU)
+    timed_sdu_pipeline(kind,arg);goto done;
 #elif defined(WS63_TX_CONTRACT_SINGLE_SDU)
     assert(arg<=1);p16(ws63_test_em+g_em_comm_sed_offset+196+168,(uint16_t)(arg?0x800:0));
 #ifdef WS63_TX_CONTRACT_REAL_COUNTERS

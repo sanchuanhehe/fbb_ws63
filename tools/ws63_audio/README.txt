@@ -7310,3 +7310,24 @@ sync-frame-contract.md当日接入节及timed-body-bridge-software-20261118-r1/r
   复用现有journal/source_alignment/cycle_time/stop_tail只读函数审计完整stdout；
   已执行的组合命令与独立CRC审查保存在body-endpoint-restart-software-20261118-r1/
   review.py。截断不能补拼、缺失记录保持FAIL。所有结果仅为软件组合，不是两板或认证。
+
+完整SDU回执/收集窗口/实际native/原厂构造组合（2026-11-18；QEMU软件核查）：
+  python3 tools/ws63_audio/native_tx_contract.py NEW --qemu LOCAL_QEMU --probe-dir LOCAL_SCRIPTS \
+    --case-set timed-sdu --counter-functions native --profiles plain secure
+  依赖原RV32编译器、固定Controller archive、本机strict-ROM QEMU及三个probe/RSP模块；
+  当前可复用formal-core-native-20261117-r7/probe-support，不向参考工作树写文件。
+  使用本机Unix socket；不访问网络/USB/串口，不烧录、复位或操作开发板。
+  执行真实service_timing_submit_periodic/immutable receipt/collect→SDU owner/native
+  copy→原厂TXPD/counter，六场景×两个MIC查询配置×两个原始SED168值，共24VM。
+  覆盖正常、Host时钟获取迟到、未支持两片、旧父generation、排队取消、同owner下一
+  source generation。没有本轮RX/r1应用回调/sink，不是实际SSAP STOP/START或真实MIC。
+  输出NEW中的冻结源码/工具、参数、ELF/map/原厂section SHA、每例JSON/EM访问及结果。
+  ELF采用隔离测试内存布局，绝不能烧板；actual C/native counters的执行不等于RF证明。
+  --formal-local-fifo不得混用，缺少显式native counters在任何I/O前拒绝；旧入口不自动
+  接受timed-sdu证据。Python独立检查所有BODY/PD字节、原计数器输入/返回、receipt/
+  target/cutoff及资源退休；MIC查询、父clock/producer输入、分配与退休指示仍为夹具。
+  测试（纯软件，无设备）：
+    PYTHONPATH=tools/ws63_audio python3 -m unittest test_native_timed_sdu_contract
+  六场景/模型限制/最终ELF SHA及实际结果见sync-frame-contract.md当日节，以及
+  artifacts/ws63-audio/timed-native-sdu-software-20261118-r1/review.json；不能把plain/
+  secure或SED原始值称为已验证的无线角色/模式，不扩大SDK能力或改变PCM/r1/缓存。

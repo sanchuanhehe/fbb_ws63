@@ -2875,3 +2875,68 @@ host-body-endpoint-restart-{640,1440}-20261118-r1保存439项冻结源码、原�
 原prehost失败调查；不以模型START复用打开安全恢复guard。多PDU真实分片、RF唯一
 头、真实MIC/时延、逐帧补零、持续交付、安全恢复、普通SLE、高格式低时延/AUTO及
 长测/M0～M5继续未完成，历史298/300、UNKNOWN与TX UNCONFIRMED分别保留。
+
+### 2026-11-18 完整回执/收集窗口与实际RV32发送构造组合（接续763ff7ae）
+
+核对HEAD/工作树和活动进程后，确认没有活动实验。继续用户指定的软件核查，E310
+RX2仍309，无设备操作。上一主机组合执行真实service_timing但native提交是夹具；
+上一实际C/原厂构造组合执行真实native但窗口由测试预制。本轮补两者之间的执行
+证据，复用native_tx_contract新增显式timed-sdu case-set，不新增生产发送入口：
+
+```text
+完整320B业务SDU
+ → 实际ws63_service_timing_submit_periodic冻结receipt
+ → 实际ws63_service_timing_submit/collect按receipt选唯一组
+ → 原borrowed publisher/SDU owner/codec生成000a00+320B
+ → 实际ws63_native_tx_submit_input_window/submit_input/submit_owned
+ → 原厂计数器、init/prog/fill/update_dataid指令
+ → 真实native take → 实际SDU完成聚合/资源静止
+```
+
+这里只执行发送准备和退休，没有本轮RX/r1/应用回调/sink。它与上一endpoint/协调器
+模型不能拼成两板完整验收。入口仍是纯PCM；标准适配头由既有软件BODY层唯一添加，
+业务地址是BODY+3、最终TXPD指向4字节对齐的BODY起点516（EM字节偏移），未写P−2。
+实际复制/原厂构造输出保持323B BODY及明文323/4B MIC查询327的描述符长度；后者
+是原厂长度/MIC查询执行，不是计算MIC或完整PHY长度证明，不能确定空口有无额外头。
+原align4、EM源重叠/容量检查、借用指针清除、原地址恢复和安全退休契约均未修改。
+
+六场景×plain/secure查询×原始SED168=0/0x800，共24个新鲜VM。SED值不命名为G/T
+角色或已支持的硬件帧型；参数是显式夹具instant1000、group80、R7375、A10000，
+并非本轮通过协议协商得到的板端wire。父时钟、分配器、生产者输入、MIC查询和退休
+指示是夹具；计数器算术在原库指令上执行，不能当作真实ES/EEQ调度证据。
+
+| 场景 | 关键结果 |
+| --- | --- |
+| 77正常单SDU | 完整receipt/原窗口贯穿native接受和原厂TXPD，退休UNCONFIRMED |
+| 78 Host时钟获取延迟5ms | receipt仍1000000；目标仍99，opening997626、cutoff1003874；observed1005000后TIMEOUT、没有下交/原厂描述符写入 |
+| 79两片几何 | 当前周期适配明确UNSUPPORTED，在timing尝试/clock/资源准备之前拒绝 |
+| 80错误父generation | SELECT阶段STALE，未分配目标或占媒体资源 |
+| 81排队后取消 | 无原厂program，安全退休CANCELLED，归还native额度并完成SDU聚合 |
+| 82保留owner再提交 | pause/resume后source generation21→22、组99→100，沿同一owner再次封装/构造/退休；不等同SSAP STOP/START |
+
+总28次请求（82每VM两次）：16接受并安全退休，8次timing拒绝，另4次早期不支持；
+12实际program/48个原厂构造入口、72个原厂计数器入口，4个排队取消；24VM最终均
+FREE2、队列/在途0、SDU metadata quiet，两个原始buffer地址各恢复一次，共48次。
+这不证明空口发送或对端交付。所有借用指针在成功、拒绝和取消后清除，不以结果成功
+为credit回收前提。独立Python逐字节复建BODY/PD、精确核对receipt/拒绝原始结果、
+完整目标/时窗、新代次、计数器输入/返回和原厂store范围；未放宽旧oracle。
+
+plain ELF SHA256：5176909f755a2d82772ca49dd9dd1fdae08712bc125e502839024c07de5b72c6；
+secure ELF SHA256：e348616f4d1a540b4e622e80a2be9d044bbb206e3f2056f7d94f6b291f0d16dc。
+这些是隔离QEMU ELF，绝不可烧板。Controller仍017a773c…，六个原始函数section
+与原archive完全相同，实际C函数留在0xa60000..0xa68000、原厂函数在0xa70000银行。
+新桥入口分别0xa65224/0xa652a8，其余精确入口、原段/运行库/QEMU/probe SHA见review。
+
+7项新工具测试及全量1369通过；旧direct/single/formal三个实际RV32数据集共76例
+只读用新共享算术审查重放，全通过、原文件不改，未重新启动旧VM。保留初始缺构建
+宏拒绝、沙箱Unix socket拒绝、旧空producer夹具自动推进counter导致错过目标等
+失败。修复的只是测试夹具与执行/读出工具；生产225输入完全不变。最终r6包含完整
+原始拒绝记录，不把较早中间运行缺记录补成新证据。主机1244/1245与两个secure SDK
+复用上一轮，没有新主机全量/SDK/硬件运行或栈/整机内存上界声明。
+
+证据：artifacts/ws63-audio/timed-native-sdu-software-20261118-r1/review.json；最终VM
+目录timed-native-sdu-contract-20261118-r6含冻结440项组件输入、ELF/map/原始对象/
+反汇编/参数/每例寄存器及EM访问；复现见tools README。源码修改仅隔离测试wrapper/
+header及原工具/测试/docs；不启用SDK周期restart、多PDU、更新或安全恢复guard。
+下一继续实际平台绑定/正常协商与接收交付缺口。RF唯一头、实际MIC、全帧接收、
+校准时延、旧失败/UNKNOWN/补零、高格式低时延/AUTO、恢复/SLE/长测及M0～M5未完成。

@@ -2491,3 +2491,12 @@ secure捕获SDK通过；225生产输入不变，主机1236/1237复用上轮。�
 两secure SDK/1362工具复用5bc，SDK周期restart和安全恢复限制仍在。证据见sync-frame-
 contract.md当日节及body-endpoint-restart-software-20261118-r1/review.json。RF仍309，
 实际周期收发/唯一头/多PDU/MIC/校准时延/高格式/AUTO/恢复/SLE/长测及M0～M5未完成。
+
+2026-11-18 763ff7ae接续：实际完整SDU receipt/collect选择→SDU/BODY→native C→
+原厂TXPD/计数器组合，timed-sdu24VM、工具1369通过。28请求含16安全退休、8timing
+拒绝、4早期UNSUPPORTED；Host延迟5ms仍保留原目标/截止、取消回收CANCELLED与正常
+UNCONFIRMED分开。旧76例VM数据只读重放一致，初始构建/socket/夹具FAIL保留。生产
+225输入未改，主机1244/1245和两SDK复用上轮；本轮不含RX/r1回调/sink、真实cipher/
+ES/EEQ/RF或设备操作。详sync-frame-contract.md当日节及timed-native-sdu-software-
+20261118-r1/review.json。未开放SDK周期多PDU/重启/安全恢复；全链路两板正式交付、
+唯一头/高格式低时延/AUTO/安全恢复/SLE/长测与M0～M5仍未完成，goal ACTIVE。

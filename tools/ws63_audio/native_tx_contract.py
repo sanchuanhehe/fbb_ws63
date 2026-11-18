@@ -33,6 +33,7 @@ PAIR_WINDOW_CASES = [(n,arg) for n in range(50,58) for arg in (0,1)]
 DIRECT_CASES = [(n,arg) for n in range(58,66) for arg in (0,1)]
 SINGLE_CASES = [(n,arg) for n in range(66,75) for arg in (0,1)]
 FORMAL_CASES = [(n,arg) for n in (75,76) for arg in (0,1)]
+TIMED_CASES = [(n,arg) for n in range(77,83) for arg in (0,1)]
 PROFILES=('plain','secure','secure-aligned','plain-unaligned-probe','secure-unaligned-probe','plain-prefix-marker','secure-prefix-marker')
 RUNTIME=TOOL.parents[1]/'cc_riscv32_musl_fp/lib/gcc/riscv32-linux-musl/7.3.0/libgcc.a'
 
@@ -51,7 +52,7 @@ def layout_check(symbols,case_set='ownership',native_counters=False,formal_local
     for name in VENDOR+(COUNTERS if native_counters else ()):
         if not 0xa70000 <= symbols[name] < 0xa78000:
             raise ValueError('original constructor outside vendor bank: '+name)
-    api=('ws63_service_tx_submit_periodic_fifo' if formal_local_fifo else 'ws63_service_tx_submit_periodic',) if case_set=='formal-sdu' else ('ws63_native_tx_submit_input_window','ws63_service_tx_submit_periodic') if case_set=='single-sdu' else ('ws63_native_tx_submit_pair_window','ws63_service_tx_submit_periodic') if case_set=='direct-sdu' else ('ws63_native_tx_submit',)
+    api=('ws63_service_timing_submit_periodic','ws63_service_timing_submit','ws63_native_tx_submit_input_window') if case_set=='timed-sdu' else ('ws63_service_tx_submit_periodic_fifo' if formal_local_fifo else 'ws63_service_tx_submit_periodic',) if case_set=='formal-sdu' else ('ws63_native_tx_submit_input_window','ws63_service_tx_submit_periodic') if case_set=='single-sdu' else ('ws63_native_tx_submit_pair_window','ws63_service_tx_submit_periodic') if case_set=='direct-sdu' else ('ws63_native_tx_submit',)
     for name in ('ws63_contract_run', 'ws63_native_tx_open', *api,'evt_task_gle_iob_prog_hci_data'):
         if not 0xa60000 <= symbols[name] < 0xa68000:
             raise ValueError('actual owner outside C bank: '+name)
@@ -98,6 +99,9 @@ def build(out, profile, commands,case_set='ownership',native_counters=False,form
     if case_set=='direct-sdu':flags += ['-DWS63_TX_CONTRACT_DIRECT_SDU=1']
     if case_set=='single-sdu':flags += ['-DWS63_TX_CONTRACT_SINGLE_SDU=1']
     if case_set=='formal-sdu':flags += ['-DWS63_TX_CONTRACT_FORMAL_CORE=1']
+    if case_set=='timed-sdu':flags += ['-DWS63_TX_CONTRACT_TIMED_SDU=1','-DWS63_AUDIO_PCM_SERVICE_TIMING=1',
+        '-DWS63_AUDIO_PCM_BODY_PERIODIC=1','-DWS63_AUDIO_PCM_BODY_TRANSPORT=1',
+        '-DWS63_AUDIO_PCM_SOURCE_BUDGET=1','-DWS63_AUDIO_PCM_RECEIVE_BUDGET=1']
     if formal_local_fifo:flags += ['-DWS63_TX_CONTRACT_FORMAL_LOCAL_FIFO=1']
     if native_counters:flags += ['-DWS63_TX_CONTRACT_REAL_COUNTERS=1']
     if not profile.startswith('plain'):flags += ['-DWS63_AUDIO_PCM_SECURE=1']
@@ -109,6 +113,7 @@ def build(out, profile, commands,case_set='ownership',native_counters=False,form
     sources=('platform/ws63_native_tx.c','platform/ws63_service_tx.c','platform/ws63_service_sdu.c', 'core/audio_iob_frame.c','core/audio_periodic.c',
              'core/audio_iob_plan.c','core/audio_distribution.c','core/audio_receive_clock.c','tests/test_native_tx_contract_rv32.c')
     if case_set=='formal-sdu':sources+=tuple('core/'+name+'.c' for name in ('audio_core','audio_pcm','audio_playout_clock','audio_zero_trace'))
+    if case_set=='timed-sdu':sources+=('platform/ws63_service_timing.c','platform/ws63_service_timed_sdu.c','core/audio_iob_collect.c','core/audio_radio_time.c')
     for src in sources:
         obj = base/(Path(src).stem+'.o');objects.append(obj)
         run([TOOL/'riscv32-linux-musl-gcc',*flags,'-c',source/src,'-o',obj])
@@ -197,6 +202,12 @@ def run_case(elf, symbols, qemu, kind, arg, out, RSP, memory_access,native_count
                 for name in ('status','line','offset','raw','length','captures','restores'):
                     row[name]=g.read(symbols['ws63_contract_'+name])
                 row['native_input_contract_version']=g.read(symbols['ws63_contract_input_version'])
+                if (kind,arg) in TIMED_CASES:
+                    row['timed_sdu_version']=g.read(symbols['ws63_contract_timed_version'])
+                    row['timed_values']=[g.read(symbols['ws63_contract_timed_values']+i*4) for i in range(12)]
+                    row['timed_records']=[[g.read(symbols['ws63_contract_timed_records']+(n*12+i)*8,8) for i in range(12)] for n in range(2)]
+                    row['timed_rejection']=[g.read(symbols['ws63_contract_timed_rejection']+i*8,8) for i in range(14)]
+                    row['sed168']=g.read(0x49010000+3420+196+168,2)
                 if (kind,arg) in FORMAL_CASES:
                     row['formal_core_version']=g.read(symbols['ws63_contract_formal_version'])
                     # The disabled zero-only marker is GC'd from the legacy
@@ -457,6 +468,11 @@ def counter_functions_review(row):
     counts=Counter(v.get('name') for v in calls if isinstance(v,dict))
     if counts!=Counter({COUNTERS[0]:boundary+queries,COUNTERS[1]:2*boundary+queries+(8 if formal else 0)}):return False
     if Counter(v.get('name') for v in entries if v.get('name') in COUNTERS)!=counts:return False
+    return counter_call_values(calls,boundary)
+
+
+def counter_call_values(calls,boundary=0):
+    """Shared pinned arithmetic only; callers separately require exact call counts."""
     pcs={};values=[]
     for v in calls:
         if (not isinstance(v,dict) or set(v)!=set(('name','pc','args','input_hex','result')) or
@@ -484,6 +500,67 @@ def counter_functions_review(row):
             for value in wire:expected.extend((value,value^0x1555555555,value+count))
         if values[:48]!=expected:return False
     return True
+
+
+def timed_review(row,profile):
+    """Complete receipt + actual timing/native C + original constructors only.
+
+    Fixed clock/producer inputs are declared, never a measured physical bound.
+    Legacy formal and generic input oracles cannot silently accept this mode.
+    """
+    try:return _timed_review(row,profile)
+    except (TypeError,KeyError,ValueError,IndexError,OverflowError):return False
+
+
+def _timed_review(row,profile):
+    kind=row['kind'];arg=row['arg']
+    if (kind,arg) not in TIMED_CASES or profile not in ('plain','secure'):return False
+    scalars=('kind','arg','status','line','captures','restores','sed168','timed_sdu_version',
+        'native_input_contract_version','counter_functions_version','counter_boundary_checks','length','offset','raw')
+    if any(type(row.get(k)) is not int for k in scalars):return False
+    if row['passed'] is not True or row['status']!=1 or row['line'] or row['timed_sdu_version']!=1 or row['native_input_contract_version']!=3:return False
+    if row['counter_functions_version']!=1 or row['counter_boundary_checks'] or row['restores']!=2 or row['sed168']!=(0x800 if arg else 0):return False
+    accepted=2 if kind==82 else int(kind in (77,81));programmed=2 if kind==82 else int(kind==77)
+    attempts=2 if kind==82 else int(kind!=79);rejected=int(kind in (78,80));assigned=accepted+int(kind==78)
+    result={78:-8,79:-2,80:-7}.get(kind,0)&0xffffffff
+    wanted=[result,attempts,accepted,rejected,assigned,int(kind==78),accepted,2,0,0,1,1]
+    if not isinstance(row['timed_values'],list) or any(type(v) is not int for v in row['timed_values']) or row['timed_values']!=wanted:return False
+    records=row['timed_records'];expected=[]
+    for i in range(2):
+        if i>= (2 if kind==82 else 1):expected.append([0]*12)
+        elif not accepted:expected.append([21+i,99+i]+[0]*10)
+        else:expected.append([21+i,99+i,1000000+10000*i,1000000+10000*i,99+i,99+i,
+            997626+10000*i,1003874+10000*i,1000000+10000*i,99+i,0 if kind==81 else 99+i,
+            (-9 if kind==81 else -14)&0xffffffff])
+    if not isinstance(records,list) or len(records)!=2 or any(not isinstance(r,list) or any(type(v) is not int for v in r) for r in records) or records!=expected:return False
+    rejected=([1000000,1000000,1005000,1005000,1005000,99,99,997626,1003874,2,3,1,(-8)&0xffffffff,(-8)&0xffffffff] if kind==78 else
+        [1000000,1000000,1000000,1000000,1000000,99,0,0,0,2,3,0,(-7)&0xffffffff,(-7)&0xffffffff] if kind==80 else [0]*14)
+    if not isinstance(row['timed_rejection'],list) or any(type(v) is not int for v in row['timed_rejection']) or row['timed_rejection']!=rejected:return False
+    calls=row['counter_calls'];entries=row['native_entries']
+    if not isinstance(calls,list) or not isinstance(entries,list) or any(not isinstance(v,dict) for v in calls+entries):return False
+    counts=Counter({COUNTERS[0]:2*programmed,COUNTERS[1]:2*programmed+attempts})
+    if Counter(v.get('name') for v in calls)!=counts or Counter(v.get('name') for v in entries if v.get('name') in COUNTERS)!=counts:return False
+    if not counter_call_values(calls):return False
+    expected_cal=[100+i for i in range(2 if kind==82 else 1) for _ in range(2)] if programmed else []
+    expected_get=[99+i for i in range(2 if kind==82 else 1) for _ in range(3 if programmed else 1)] if attempts else []
+    if [v['result'] for v in calls if v['name']==COUNTERS[0]]!=expected_cal or [v['result'] for v in calls if v['name']==COUNTERS[1]]!=expected_get:return False
+    if Counter(v.get('name') for v in entries if v.get('name') not in COUNTERS)!=Counter({v:programmed for v in VENDOR}):return False
+    if any(not 0xa70000<=int(v['pc'],16)<0xa78000 for v in entries):return False
+    if row['captures']!=programmed:return False
+    accesses=row['em_accesses']
+    if not isinstance(accesses,list) or any(not isinstance(v,dict) for v in accesses):return False
+    if not programmed:
+        return not any(v['op']=='W' for v in accesses) and not row['length'] and not row['offset'] and not row['raw'] and row['pcm']=='' and row['pd_after']==bytes(28).hex()
+    if not accesses or any(v['op']=='W' and not 0x49010040<=v['address']<0x4901005c for v in accesses):return False
+    seed=0x63fbb831;data=bytearray()
+    for _ in range(320):seed=(1664525*seed+1013904223)&0xffffffff;data.append(seed>>24)
+    body=b'\0\x0a\0'+data;mic=4 if profile=='secure' else 0
+    if row['length']!=323 or row['offset']!=516 or row['raw']!=323+mic or row['pcm']!=body.hex():return False
+    if row['pd_before']!=bytes([0xa5]*28).hex():return False
+    pd=bytearray(b'\xa5'*28);pd[0:2]=bytes(2);pd[2:4]=b'\0\x80';pd[4:6]=(516).to_bytes(2,'little')
+    pd[8:12]=bytes(4);pd[18]=0x82 if arg else 0x80;pd[22:24]=bytes(2)
+    pd[24:26]=(0xa000+323+mic).to_bytes(2,'little');pd[26:28]=b'\0\xa0'
+    return row['pd_after']==pd.hex()
 
 
 def formal_review(row,profile,local_fifo=False):
@@ -545,7 +622,10 @@ def _formal_review(row,profile,local_fifo=False):
     return bool(row.get('em_accesses')) and not any(v['op']=='W' and not 0x49010040<=v['address']<0x49010078 for v in row['em_accesses'])
 
 
-def independent_review(row,profile,*,rx_identity_required=False,layout_required=False,counter_functions_required=False,formal_core_required=False,formal_local_fifo_required=False):
+def independent_review(row,profile,*,rx_identity_required=False,layout_required=False,counter_functions_required=False,formal_core_required=False,formal_local_fifo_required=False,timed_sdu_required=False):
+    if any(type(v) is not bool for v in (timed_sdu_required,formal_core_required,formal_local_fifo_required)):return False
+    if timed_sdu_required:return counter_functions_required is True and not formal_core_required and not formal_local_fifo_required and timed_review(row,profile)
+    if any(k in row for k in ('timed_sdu_version','timed_values','timed_records','timed_rejection')):return False
     if type(formal_core_required) is not bool or type(formal_local_fifo_required) is not bool:return False
     if formal_local_fifo_required and not formal_core_required:return False
     if formal_core_required:return counter_functions_required is True and formal_review(row,profile,formal_local_fifo_required)
@@ -639,19 +719,19 @@ def main():
     p.add_argument('--probe-dir',required=True,type=Path)
     p.add_argument('--profiles',nargs='+',choices=PROFILES,default=['plain','secure','secure-unaligned-probe'])
     p.add_argument('--formal-local-fifo',action='store_true',help='formal-sdu only: actual FIFO BODY submission and untimed standard decoder; declared local arrival, not protocol r1 or RF owner proof')
-    p.add_argument('--counter-functions',choices=('fixture','native'),default='fixture',help='single/direct/formal-sdu: execute pinned original counter helpers on declared env/SED fixtures; not scheduler/RF identity proof')
-    p.add_argument('--case-set',choices=('ownership','periodic-body','periodic-pair','pair-window','prefix-marker','direct-sdu','single-sdu','formal-sdu'),default='ownership',
+    p.add_argument('--counter-functions',choices=('fixture','native'),default='fixture',help='single/direct/formal/timed-sdu: execute pinned original counter helpers on declared env/SED fixtures; not scheduler/RF identity proof')
+    p.add_argument('--case-set',choices=('ownership','periodic-body','periodic-pair','pair-window','prefix-marker','direct-sdu','single-sdu','formal-sdu','timed-sdu'),default='ownership',
         help='periodic-body composes actual SDU codec/native C/original constructor; test input only, NOT a proven WS63 wire mode')
     a=p.parse_args()
     native_counters=a.counter_functions=='native'
     if a.formal_local_fifo and a.case_set!='formal-sdu':p.error('formal-local-fifo requires explicit formal-sdu')
-    if a.case_set=='formal-sdu' and not native_counters:p.error('formal-sdu requires explicit original --counter-functions native')
-    if native_counters and (a.case_set not in ('single-sdu','direct-sdu','formal-sdu') or any(n not in ('plain','secure') for n in a.profiles)):
-        p.error('native counters require single/direct/formal-sdu and explicit plain/secure profiles')
+    if a.case_set in ('formal-sdu','timed-sdu') and not native_counters:p.error('formal/timed-sdu requires explicit original --counter-functions native')
+    if native_counters and (a.case_set not in ('single-sdu','direct-sdu','formal-sdu','timed-sdu') or any(n not in ('plain','secure') for n in a.profiles)):
+        p.error('native counters require single/direct/formal/timed-sdu and explicit plain/secure profiles')
     if len(set(a.profiles))!=len(a.profiles):p.error('duplicate profiles')
     if (any(n.endswith('-prefix-marker') for n in a.profiles) and a.case_set!='prefix-marker') or (a.case_set=='prefix-marker' and not all(n.endswith('-prefix-marker') for n in a.profiles)):
         p.error('prefix-marker requires explicit plain-prefix-marker/secure-prefix-marker profiles only')
-    if a.case_set in ('periodic-body','periodic-pair','pair-window','direct-sdu','single-sdu','formal-sdu') and any(n not in ('plain','secure') for n in a.profiles):
+    if a.case_set in ('periodic-body','periodic-pair','pair-window','direct-sdu','single-sdu','formal-sdu','timed-sdu') and any(n not in ('plain','secure') for n in a.profiles):
         p.error('periodic body/pair requires explicit --profiles plain secure; no unaligned/capture variants')
     if Path(a.name).name!=a.name or a.name in ('.','..'):p.error('new artifact directory name required')
     qemu=a.qemu.resolve()
@@ -670,9 +750,9 @@ def main():
     sys.path.insert(0,str(support))
     from ws63_sle_vendor_probe import RSP
     from ws63_iob_txpd_probe import memory_access
-    cases=FORMAL_CASES if a.case_set=='formal-sdu' else PERIODIC_CASES if a.case_set=='periodic-body' else PAIR_CASES if a.case_set=='periodic-pair' else PAIR_WINDOW_CASES if a.case_set=='pair-window' else PREFIX_CASES if a.case_set=='prefix-marker' else DIRECT_CASES if a.case_set=='direct-sdu' else SINGLE_CASES if a.case_set=='single-sdu' else CASES
+    cases=TIMED_CASES if a.case_set=='timed-sdu' else FORMAL_CASES if a.case_set=='formal-sdu' else PERIODIC_CASES if a.case_set=='periodic-body' else PAIR_CASES if a.case_set=='periodic-pair' else PAIR_WINDOW_CASES if a.case_set=='pair-window' else PREFIX_CASES if a.case_set=='prefix-marker' else DIRECT_CASES if a.case_set=='direct-sdu' else SINGLE_CASES if a.case_set=='single-sdu' else CASES
     provenance=dict(repository=repository_state(),profile_contract_version=2,owned_storage_version=1,native_input_contract_version=3,
-        case_set=a.case_set,formal_local_fifo_version=int(a.formal_local_fifo),counter_functions_version=int(native_counters),counter_input_scope='declared env post-START group and SED TX/RX fixtures, not ES/EEQ or real RF',prefix_marker_version=int(a.case_set=='prefix-marker'),
+        case_set=a.case_set,timed_sdu_version=int(a.case_set=='timed-sdu'),formal_local_fifo_version=int(a.formal_local_fifo),counter_functions_version=int(native_counters),counter_input_scope='declared env post-START group and SED TX/RX fixtures, not ES/EEQ or real RF',prefix_marker_version=int(a.case_set=='prefix-marker'),
         pair_window_contract_version=int(a.case_set=='pair-window'),
         retirement_join_version=int(a.case_set in ('periodic-pair','pair-window','direct-sdu','single-sdu')),
         rx_identity_version=int(a.case_set in ('periodic-pair','pair-window','direct-sdu','single-sdu')),
@@ -680,9 +760,10 @@ def main():
         direct_contract_version=int(a.case_set=='direct-sdu'),
         framing_layout_version=int(a.case_set in ('direct-sdu','single-sdu')),
         formal_core_version=int(a.case_set=='formal-sdu'),
+        timed_sdu_scope='complete business SDU receipt -> actual collection assignment -> actual native copy -> original constructor/retirement; parent clock, allocator, MIC and retirement indications remain fixtures; no formal app/RF claim' if a.case_set=='timed-sdu' else None,
         formal_core_scope='eight public320B/10ms submits, periodic callbacks, absolute local digital consumption, STOP drain/START state reuse; control/transport/clock/capabilities are fixtures; no PCM sent after restart' if a.case_set=='formal-sdu' else None,
-        periodic_delivery_scope='local untimed standard BODY, declared transport arrival; no protocol r1' if a.formal_local_fifo else 'existing timed fixture when formal-sdu',
-        input_contract='public PCM submit -> original construction -> declared transport -> periodic/core callback/digital sink; not a board mode' if a.case_set=='formal-sdu' else 'complete business SDU; codec views/native prefix copy; not a board mode' if a.case_set in ('direct-sdu','single-sdu') else 'explicit periodic adaptation BODY test input' if a.case_set in ('periodic-body','periodic-pair','pair-window') else 'opaque native input',
+        periodic_delivery_scope='actual receipt/collection selection with fixture parent clock; no RX/r1/physical guarantee' if a.case_set=='timed-sdu' else 'local untimed standard BODY, declared transport arrival; no protocol r1' if a.formal_local_fifo else 'existing timed fixture when formal-sdu',
+        input_contract='complete business SDU -> actual immutable timing/receipt -> codec/native prefix copy; not a board mode' if a.case_set=='timed-sdu' else 'public PCM submit -> original construction -> declared transport -> periodic/core callback/digital sink; not a board mode' if a.case_set=='formal-sdu' else 'complete business SDU; codec views/native prefix copy; not a board mode' if a.case_set in ('direct-sdu','single-sdu') else 'explicit periodic adaptation BODY test input' if a.case_set in ('periodic-body','periodic-pair','pair-window') else 'opaque native input',
         profiles={n:dict(mic_bytes=0 if n.startswith('plain') else 4,alignment=1 if n.endswith('-unaligned-probe') else 4,
             capture='component-layout-hook' if n=='secure-aligned' or n.endswith('-unaligned-probe') else 'post-producer-return-fixture-no-component-hooks') for n in a.profiles},
         qemu=dict(path=str(qemu),sha256=sha(qemu)),
@@ -699,14 +780,14 @@ def main():
                 row.update(profile=profile,independent_pass=independent_review(row,profile,
                     rx_identity_required=a.case_set in ('periodic-pair','pair-window','direct-sdu','single-sdu'),
                     layout_required=a.case_set in ('direct-sdu','single-sdu'),counter_functions_required=native_counters,
-                    formal_core_required=a.case_set=='formal-sdu',formal_local_fifo_required=a.formal_local_fifo));rows.append(row)
+                    formal_core_required=a.case_set=='formal-sdu',formal_local_fifo_required=a.formal_local_fifo,timed_sdu_required=a.case_set=='timed-sdu'));rows.append(row)
                 print(profile,kind,arg,row['passed'],row['independent_pass'],flush=True)
     except Exception as error:
         (out/'failure.json').write_text(json.dumps(dict(error=repr(error)),indent=2)+'\n');raise
     passed=bool(rows) and all(r['passed'] and r['independent_pass'] for r in rows)
     report=dict(passed=passed,hardware_validation=False,header_owner_proven=False,
         scope='Actual C owner and original RV32 constructors; allocator, clock, MIC query, lists and retirement fixtures; no cipher, scheduler, RF or board lifetime proof',
-        case_set=a.case_set,formal_local_fifo_version=int(a.formal_local_fifo),counter_functions_version=int(native_counters),formal_core_version=int(a.case_set=='formal-sdu'),standard_sdu_identity_on_wire_proven=False,
+        case_set=a.case_set,timed_sdu_version=int(a.case_set=='timed-sdu'),formal_local_fifo_version=int(a.formal_local_fifo),counter_functions_version=int(native_counters),formal_core_version=int(a.case_set=='formal-sdu'),standard_sdu_identity_on_wire_proven=False,
         expected_cases=len(a.profiles)*len(cases),completed_cases=len(rows),cases=rows)
     (out/'result.json').write_text(json.dumps(report,indent=2)+'\n')
     return 0 if passed else 1
