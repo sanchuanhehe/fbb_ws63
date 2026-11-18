@@ -1,3 +1,88 @@
+# 2026-11-19 f9b28de1：固定实板4轮尝试，3轮完成PCM，最后A在PCM前失败
+
+完整goal ACTIVE。承接下节的软件冻结，未修改任何封装、F/D布局、PCM、r1、2ms、
+缓存、credit、无线或源优先级；不重烧/重跑任何失败样本，不新增控制检查点变体。
+
+## 固定顺序与原始结果
+
+| 轮次 | 诊断/角色 | 实际PCM源 | 正式回调＝数字消费（G/T） | 补零（G/T） | 原结果 |
+|---|---|---|---|---|---|
+| 1 | A每帧反算/G301 T305 | 每板2代，名义各1s | 153 / 198 | 39 / 2 | 质量FAIL，生命周期/退休通过 |
+| 2 | B前4条/G301 T305 | 每板2代，名义各1s | 169 / 200 | 25 / 0 | 质量FAIL，生命周期/退休通过 |
+| 3 | B前4条/G305 T301 | 每板2代，名义各1s | 166 / 198 | 30 / 1 | 质量FAIL，生命周期/退休通过 |
+| 4 | A每帧反算/G305 T301 | **未开始** | 未执行 | 未执行 | prehost父连接失败，保留原FAIL |
+
+12段实际源首末生成跨度989529..1030690us，30s只是每轮观察窗口，不是持续PCM时长。
+A只有一轮完成PCM而B有两轮；本批缺少A305媒体样本，不能用总量/简单平均宣称完整
+角色交替改善、99.9%交付或因果结论，也没有把第4轮假记成0丢失的PCM。
+
+前三轮实际走标准BODY拆头/身份/重组→周期交付→正式任务PCM回调→绝对数字sink。
+总计1214生成=1210公开接受+4拒绝（本轮均NO_CREDIT），正式=消费1084，补零97，
+内容错误/重复交付/ISR应用回调均未观察到。48个有界正式回调独立CRC样本通过；不是
+全流原始PCM抓取。Host准入晚39、派发晚54、原生错误描述符11分别保留，不把它们与
+97次补零一一对应，不把UNKNOWN命名为CRC/MIC/空口丢包。
+
+B四端共有789个派生SDU，诊断反算16次/省略773次，**正式新鲜投影789次，失败0**；
+A两端388个派生SDU均做诊断，旧版没有独立正式投影计数，不能把缺字段填成0执行。
+实际计数证明诊断前缀限制生效，软件负例证明正式投影失败仍拒绝；不证明物理时钟
+误差界、CPU最坏耗时或已消除Host迟到。B仍有56次补零、准入晚18/派发晚38/native错6。
+
+1210公开接受均完成原生装载/安全退休/Host回收且仍为UNCONFIRMED，公开TX过期/
+取消/失败0，原生两credit恢复。资源退休不是空口成功或对端交付。两代媒体/RX代次
+隔离、正常8事件、同native句柄/crypto/资源保留、24个保留检查点通过；51个STOP已
+正式交付尾帧全部按原播放轴消费，STOP取消/过期0。三轮首8/current live-map、正常
+STOP后再次START、最终RELEASE和公开池0/credit2通过。Host检查点峰4228/8192，
+未越7KiB工程门槛，但不是加密/异常/ROM/上下文全路径栈上界。
+
+## 第4轮失败与最终安全状态（未补跑）
+
+同一个原A 5a4b375f镜像：G305出现id65535/state2，在stage4报
+`prehost_parent_down 0xfffffffd`；T301曾连接id0，信息交换status2后reason28断开，
+在stage5报相同失败。没有IOB OPEN/PCM绑定/源运行，不把这个阶段失败归为BODY数据
+传输失败、诊断前缀回归或确定的RF根因。原观察器缺完整生命周期/live-map而FAIL；
+原driver没有REPORT_CAPTURE，按冻结规则中止，round04 safe_for_next保持false。
+
+两端随后各一次`PARTIAL_CONTROL_RETIRED generation1 acquired0 pcm_attached0`。
+复用`prehost_failure_evidence.observe()`：G严格never-CONNECTED本地退休检查通过；
+T是connected-then-disconnected，不能套G的never-connected结论。T只采用同一工具的
+notification/prewatch/TM/HCI/command/timer/no-PCM/no-exception等独立quiet字段。
+核对实际`audio_control.c::retire_prehost_control()`，标记发生在实际DISCONNECTED、
+队列静止、native peer缺席和HCI fence/retire_pcm_watch之后，非简单配置清零。
+
+两端部分退休证据都确认后，才复用resource-only snapshot对13个固定字段做有界
+halt/read/resume，不复位、不写应用内存、不调用清理函数、不探查活动PCM。均为0、
+CPU恢复。加前三轮6份最终快照共8份quiet。此结果只证明选定音频资源，非整个原厂
+Controller/security所有潜在引用的完整证明；不把本轮写成自动/安全故障恢复通过。
+当前安装A G305/T301，已在失败出口静止，进程核查无运行中的构建/硬件实验。
+
+离线安全脚本首次误读正常campaign不存在的uart_sha256键，在任何设备操作之前终止；
+原脚本/log另存input-error，改为实际reset-boundary选中UART并封存SHA。它只修正
+离线输入读取，不改变原FAIL或扩大快照范围，不补刷设备。
+
+## 可复现证据与后续边界
+
+完整四轮control/flash/snapshot原目录前缀`*-rx-diagnostic-prefix-*20261119-r1`；
+`readiness-rx-diagnostic-prefix-20261119-r1/`保存冻结matrix/driver/每轮命令/原失败/
+未改写round04状态/failed-attempt-proof及snapshot。`rx-diagnostic-prefix-hardware-
+20261119-r1/`保存冻结observer-tools、review/seal、summary及821个输入SHA。复现：
+
+```sh
+python3 artifacts/ws63-audio/rx-diagnostic-prefix-hardware-20261119-r1/seal.py
+```
+
+此命令只读已有捕获并写派生artifact，不操作设备；正式捕获入口/依赖/危险动作见
+README.txt和冻结config。软件、固件SHA、ELF/map/实际指令、SDK命令见下节。源码为
+f9b28de14c0f0e05d5cf9db201afd5f2edd9d4e2；本结果提交号见同目录commit-receipt.json。
+
+不以本批局部省略773次readonly反算宣布时延/质量通过。接续仍优先同身份Host等待/
+前处理和当前标准BODY异常退休/恢复，保留本次prehost失败调查；下批对照需另行明确
+冻结，不改写本批矩阵或延长试到通过。当前没有因为此诊断节省开启新无线能力。
+链接态身份/条件type-index及唯一封装owner/RF仍未闭合；E310仍309，本轮未操作。
+安全负面/MIC/重放/错误密钥、普通SLE、真正0x25/26安装/readback/AUTO、既定高格式
+低时延、校准E2E、逐帧补零归因、第三方及1h/24h/1000循环/M0～M5均继续未完成。
+
+---
+
 # 2026-11-19：BODY诊断反算限于前4条，正式投影仍逐帧
 
 接`8a8eec9e`；当前goal ACTIVE，当前小里程碑先冻结软件，随后执行固定实板。

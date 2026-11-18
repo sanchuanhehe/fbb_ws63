@@ -1,3 +1,9 @@
+最新实板：2026-11-19 f9b28de1固定4轮尝试，3轮经标准BODY正式回调/数字sink完成
+同通道两次START/STOP；末A305在PCM前prehost失败，不补跑、不算PCM。1084正式=消费/
+97补零/1210安全退休UNCONFIRMED，质量仍FAIL。B诊断16次/派生789，正式投影789次。
+详见periodic-identity-cost.md最新节及821输入SHA。唯一空口封装/RF/第三方未闭合，
+F=B+4/D=F+3及align4/所有权保护保留；不因两板匹配向P₀−2盲写或宣称互通通过。
+
 # 周期同步适配体与正式交付的 C 契约
 
 最新接续位置：见文末真实native FIFO→完整service channel→周期BODY/正式PCM的组合节，

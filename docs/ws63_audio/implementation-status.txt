@@ -1,3 +1,16 @@
+2026-11-19 f9b28de1 BODY诊断前缀实板：4轮尝试/3轮完成PCM，goal ACTIVE
+A301/B301/B305完成同通道各两代名义1s源，最后A305在prehost父连接失败，PCM未开始；
+原FAIL/driver停止状态保留，不补跑。12段实际首末0.989529..1.030690s，30s仅观察。
+三轮1214生成/1210接受/1084正式=消费，97补零、39准入晚/54派发晚/native错11；
+48独立CRC/内容重复ISR零错误、51 STOP尾帧全消费、保留两代/24检查点/live-map通过。
+B派生789/诊断16/省略773/正式投影789且失败0；A无独立正式投影计数，不填成0执行。
+1210native安全退休均UNCONFIRMED，TX过期取消失败0，4 NO_CREDIT；8终态快照资源0/
+CPU恢复，Host检查点峰4228/8192非上界。第四轮partial退休acquired0/pcm0后才只读
+快照；不是正常PCM或自动安全恢复通过。本批角色A/B媒体对照不完整，不宣称质量改善。
+821输入SHA/固件/源码/命令/原FAIL/复现见periodic-identity-cost.md及rx-diagnostic-prefix-
+hardware-20261119-r1。最终A G305/T301静止，无活动进程。RF/唯一封装/Host迟到/补零/
+安全恢复/SLE/AUTO/高格式低时延/校准E2E/第三方/长测/M0～M5仍未完成，不关闭goal。
+
 2026-11-19 BODY诊断反算前4条候选冻结（goal ACTIVE，尚无本候选硬件结论）
 接8a8eec9e：仅BODY receive_identity的readonly event_time诊断限native生命周期前4条，
 正式task-clock投影/标准身份/准入逐帧且失败仍拒绝；r1/2ms/60ms/无线/credit不改。

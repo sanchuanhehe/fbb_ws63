@@ -1,3 +1,10 @@
+f9b28de1 diagnostic-prefix hardware result: 4 attempts, 3 PCM lifecycle runs;
+last A305 failed before PCM, never retried. B789 derived SDUs retained789 fresh
+formal projections while reducing readonly diagnostics to16. Quality remains
+FAIL; incomplete role A/B comparison. Eight retired resource snapshots quiet.
+821 SHA-bound evidence files, original failure and replay: see latest
+periodic-identity-cost.md. No RF/E2E/AUTO/security recovery/M5 success claim.
+
 BODY RX diagnostic-prefix comparison
 ------------------------------------
 configs/pcm-rx-diagnostic-prefix.json pins checked-copy A(full diagnostic)/
