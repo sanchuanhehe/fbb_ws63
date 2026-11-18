@@ -3560,3 +3560,17 @@ code-readback-20261118-r1/，其原TCL/ELF符号/expected/actual/hash与过程�
 旧pre-media失败、此前四轮FAIL和298/300等历史不改。RF仍309；F=B未做，完整线上
 封装责任/分片多PDU、加密负面与恢复、普通SLE、校准E2E、既定高格式低时延/AUTO/
 长测及M0～M5全部继续按原门槛推进，未完成，goal ACTIVE。
+
+2026-11-18 BODY320 身份缓存接续：813b0fa4后八轮实板暴露Host等待，复用11月6日
+既有确定性同步字缓存，不另造算法。BODY构建可显式--pcm-crypto-identity-cache，
+默认OFF、要求secure及两端版本1。只缓存逻辑ID编码，父身份/鉴权/epoch/实时SED/
+保护及安全退休照常检查；不缓存安全结论。新增实际native构造+实际cache组合模型
+覆盖纯发布拒绝未消耗、同claim安全重试、部分安装/退休擦除。生产C/H与813逐字节
+一致，仅Host CMake及测试变更；OFF沿用813 A两签名固件，未重复构建。
+640/1440池1265/1266 ASan+UBSan、1392工具、两ON SDK/实际ELF cache及安装审计通过。
+OPEN选定静态路径2896B、SRAM输入123381B，非完整栈/总RAM/中断峰值。初次fixture
+导入错误保留，随后全量通过。证据body-identity-cache-software-20261118-r1/review.json。
+接续冻结8轮ACCA/ACCA两角色实板，唯一差异cache0/1；RX入口都0，F=B+4、BODY3+
+PCM320/10ms、60ms/r1/2ms/credit2/PHY不变。源1000ms本地STOP触发、对端跟随；30s
+仅观察窗口。未执行前不声明硬件改善。命中不是MIC/空口/交付/时延通过，原FAIL、
+RF唯一封装、SDK周期restart/恢复限制、高格式低时延/AUTO及M0～M5仍未完成。

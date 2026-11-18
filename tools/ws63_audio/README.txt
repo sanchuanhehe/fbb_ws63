@@ -7512,3 +7512,8 @@ BODY RX入口首轮实板异常复核（2026-11-18；读取原证据，不接设
   readback或所有分支执行证明，也未对每个历史B镜像读回。不擅自重跑该有设备动作
   的artifact driver；新读回须先完成已有实验/资源检查并绑定当前实际固件。
   F=B、RF唯一头、周期重启/安全恢复/普通SLE/高目标/AUTO/长测等仍未通过。
+
+Secure BODY320可显式--pcm-crypto-identity-cache（默认OFF），双方版本1；只复用既有
+同步字编码缓存，不省略实时安全检查。周期观察器要求退休cache/child账和代次一致，
+缺证据仍失败。build_audio编译不操作设备；control_campaign复位/运行、serial_flash
+写授权应用。软件命令/结果body-identity-cache-software-20261118-r1，原数据留artifacts。

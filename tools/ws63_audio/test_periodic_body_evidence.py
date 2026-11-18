@@ -116,6 +116,17 @@ def fixture(role=0,secure=False,node=1,instant=10000):
 
 
 class PeriodicBodyEvidence(unittest.TestCase):
+    def test_identity_cache_needs_its_owned_ledger_not_a_successful_pcm_sample(self):
+        from test_crypto_identity_evidence import cache_trace
+        raw,_=fixture(0,True);meta=dict(build(True),pcm_crypto_identity_cache_version=1)
+        r=periodic_body_observation(raw,meta,7,19,2,0)
+        self.assertFalse(r['checks']['selected_crypto_identity_cache'])
+        ledger=b'\n'.join(l for l in cache_trace().splitlines() if
+            b'] CHILD_CRYPTO_RETIRED ' in l or b'] CRYPTO_IDENTITY_CACHE ' in l)+b'\n'
+        r=periodic_body_observation(raw+ledger,meta,7,19,2,0)
+        self.assertTrue(r['checks']['selected_crypto_identity_cache'])
+        self.assertFalse(r['full_acceptance'])
+        self.assertFalse(periodic_body_observation(raw+ledger,build(True),7,19,2,0)['checks']['selected_crypto_identity_cache'])
     def test_body_entry_requires_actual_owned_record_without_relaxing_timing(self):
         raw,_=fixture();meta=build();meta['pcm_rx_entry_version']=2
         x=periodic_body_observation(raw,meta,7,19,2,0)

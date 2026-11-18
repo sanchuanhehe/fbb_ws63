@@ -48,6 +48,13 @@ def frozen(root):
 
 
 class PeriodicCapture(unittest.TestCase):
+    def test_existing_identity_cache_is_secure_typed_and_pair_frozen(self):
+        pair={s:dict(build(n),pcm_crypto_identity_cache_version=1) for s,n in zip(SERIALS,(1,2))}
+        self.assertEqual(periodic_body_capture_profile(pair),(10000,320,False))
+        for field,value in [('pcm_crypto_identity_cache_version',True),('pcm_crypto_identity_cache_version',2),
+                            ('pcm_crypto_identity_cache_version',0),('pcm_secure_experiment',False)]:
+            bad=copy.deepcopy(pair);bad[SERIALS[0]][field]=value
+            with self.assertRaises(ValueError):periodic_body_capture_profile(bad)
     def test_crypto_publication_version_is_frozen_and_pair_specific(self):
         pair={s:dict(build(n),native_crypto_publication_version=1) for s,n in zip(SERIALS,(1,2))}
         self.assertEqual(periodic_body_capture_profile(pair),(10000,320,False))

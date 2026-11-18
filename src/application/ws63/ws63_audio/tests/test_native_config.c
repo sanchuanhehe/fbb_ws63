@@ -1180,6 +1180,9 @@ static void secure_installation(void)
         if(fault>=12) {
             assert(r==guard_pre && build.admission==guard_pre && !build.retained && !owner.iso_active);
             assert(!owner.claim_installed && !crypto_writes && scheduled==before);
+#ifdef WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE
+            assert(!owner.identity_cache.valid && !owner.observation.cache_installs);
+#endif
             if(fault==12 || fault==13) {
                 /* Native construction fully unwound before another attempt.
                  * No namespace was consumed; the same claimed epoch/ID may
@@ -1189,6 +1192,10 @@ static void secure_installation(void)
                 assert(ws63_native_iob_start_configured(input,&requested,&build)==AUDIO_OK &&
                     build.crypto_consumed && build.scheduler_called && owner.iso_active &&
                     owner.claim_installed && crypto_writes==3 && scheduled==before+1u);
+#ifdef WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE
+                assert(owner.identity_cache.valid==1 && owner.identity_cache.epoch==1 &&
+                    owner.identity_cache.id==requested.shared_pid && owner.observation.cache_installs==1);
+#endif
             }
         } else if(fault>=1 && fault<=6) {
             assert(r!=AUDIO_OK);
@@ -1225,6 +1232,9 @@ static void secure_installation(void)
             }
         }
         assert(ws63_parent_crypto_retire(&owner)==AUDIO_OK && ws63_parent_crypto_cleared(&owner));
+#ifdef WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE
+        assert(!owner.identity_cache.valid && !owner.identity_cache.mask);
+#endif
         secure_damage=crypto_enable_failed=0;parent_secure_alive=1;
     }
     reset();

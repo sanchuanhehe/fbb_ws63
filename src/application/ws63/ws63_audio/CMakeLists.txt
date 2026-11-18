@@ -887,6 +887,21 @@ if(AUDIO_SANITIZERS)
 endif()
 add_test(NAME native_iob_secure_installation_model COMMAND test_native_config_secure)
 
+# Same constructor/partial-owner/retry model with existing identity caching ON.
+# This combines publication-before-consumption with the real private cache.
+add_executable(test_native_config_secure_cache tests/test_native_config.c
+    platform/ws63_native_iob_config.c platform/ws63_native_iob_update.c platform/ws63_parent_crypto.c)
+target_include_directories(test_native_config_secure_cache PRIVATE include core platform tests/native_stubs)
+target_compile_definitions(test_native_config_secure_cache PRIVATE WS63_AUDIO_NATIVE_TEST=1
+    WS63_AUDIO_LLCP=1 WS63_AUDIO_PCM_SESSION=1 WS63_AUDIO_PARENT_AUTH=1 WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE=1)
+target_link_libraries(test_native_config_secure_cache PRIVATE ws63_audio_core)
+target_compile_options(test_native_config_secure_cache PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_native_config_secure_cache PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_native_config_secure_cache PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME native_iob_secure_publication_identity_cache_model COMMAND test_native_config_secure_cache)
+
 # Reuse the native constructor model, but feed the actual service profile
 # through wire serialization and negotiated start into the real installer.
 # Retain both fixed builds and exercise both rows in one switch build.
