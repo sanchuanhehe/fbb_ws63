@@ -1,0 +1,119 @@
+{
+  "version": 1,
+  "recipe": "pcm-body-checked-copy.json",
+  "recipe_sha256": "368e875f1ac006a18b7ef9a16528390efb377d949fde24b6d682ceeda574ab56",
+  "arguments": [
+    "--service-db",
+    "--service-properties",
+    "--service-config",
+    "--service-channel",
+    "--pcm-session",
+    "--startup-policy",
+    "ready-gate",
+    "--iob-open-lead-events",
+    "20",
+    "--parent-timeout-ms",
+    "5000",
+    "--pcm-duration-ms",
+    "1000",
+    "--pcm-body-periodic",
+    "--pcm-secure",
+    "--parent-fresh-pair",
+    "--pcm-layout-capture",
+    "--pcm-tx-envelope",
+    "--pcm-rx-envelope",
+    "--pcm-post-phases",
+    "--pcm-body-task-service",
+    "--pcm-rx-admission-trace",
+    "--pcm-body-host-budget-us",
+    "2000",
+    "--pcm-pre-tx-ingress",
+    "--pcm-tx-native-frontier",
+    "--pcm-source-priority",
+    "--pcm-restart",
+    "--pcm-tx-checked-copy"
+  ],
+  "images": {
+    "A": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-body-checked-copy-node1-20261119-r1",
+        "files": {
+          "manifest.json": "edf2a7282e990defaff3f8e396d8abe88d1a674ae7cad3dea1359aa27530c495",
+          "ws63-audio.elf": "a816982c544aa6ac692ee045a9dbf749819105d08709a52504246d7b2a77b19f",
+          "ws63-audio-sign.bin": "745729c3dc41056ec0e377425d22eeaa430eace0e4073b60986863d2ce1691b6"
+        },
+        "SRAM_inputs": 128576,
+        "selected_OPEN": 2912,
+        "entry_OPEN_sum": 2944
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-body-checked-copy-node2-20261119-r1",
+        "files": {
+          "manifest.json": "43e640d91cdbb27a996146c85b2d548fcf11998df1c9bfcea03a4241b02bac92",
+          "ws63-audio.elf": "eac9ffd1f7d77deb1e3519df8dc57143ba48ae852b5fa28b84a1a3ab199a0205",
+          "ws63-audio-sign.bin": "a2a78e546038fe2e253221e3fd052716e1ec321c1f505283d2710f5a3bccc2a8"
+        },
+        "SRAM_inputs": 128576,
+        "selected_OPEN": 2912,
+        "entry_OPEN_sum": 2944
+      }
+    ],
+    "B": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-rx-diagnostic-prefix-node1-20261119-r1",
+        "files": {
+          "manifest.json": "527ce9f3fb4c15709174cb80c6d04ddd6aa7eebfb449a45df49cda8921c4bde0",
+          "ws63-audio.elf": "3cfa2d7b37bf187528df152604d730003f7c765755bd81ecedeaa45de63472b0",
+          "ws63-audio-sign.bin": "f4edcdc10246781af0db6752b4a2251778abdccd6bde6e1b9c657f49cb728414"
+        },
+        "SRAM_inputs": 128592,
+        "selected_OPEN": 2912,
+        "entry_OPEN_sum": 2944
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-rx-diagnostic-prefix-node2-20261119-r1",
+        "files": {
+          "manifest.json": "4d8c4a9052458e6ffd009718245b8ae2d560e4bde22a554e9a25fd00b5f99941",
+          "ws63-audio.elf": "ef6d825c8cfeb25ddad02711db093234a372b0d0c45e0cde2ba6d5e03b1a5fc5",
+          "ws63-audio-sign.bin": "7496f8379cb3e0b96e756b6db08797c94c902a1b9fb804913a59e67d2c192699"
+        },
+        "SRAM_inputs": 128592,
+        "selected_OPEN": 2912,
+        "entry_OPEN_sum": 2944
+      }
+    ]
+  },
+  "rounds": [
+    {
+      "index": 1,
+      "arm": "A",
+      "G": "23121301"
+    },
+    {
+      "index": 2,
+      "arm": "B",
+      "G": "23121301"
+    },
+    {
+      "index": 3,
+      "arm": "B",
+      "G": "23121305"
+    },
+    {
+      "index": 4,
+      "arm": "A",
+      "G": "23121305"
+    }
+  ],
+  "source_trigger_ms": 1000,
+  "streams_per_boot": 2,
+  "observation_seconds": 30,
+  "scope": "Only read-only diagnostic RX event-time mapping prefix4 vs every derived SDU. Formal fresh projection mandatory per frame, checked TX copy both arms. No frame/address/time/radio/cache/credit/queue/source priority change.",
+  "success": "Keep all original quality failures. Require diagnostic revision1/2 exact accounting, normal retained STOP/START and retirement; compare formal/consume/R1 causes without relaxing any criterion.",
+  "full_acceptance": false,
+  "device_effects": "Existing authorized301/305 app flash+nRESET, campaign reset, final retired halt/read/resume"
+}

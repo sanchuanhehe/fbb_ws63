@@ -40,7 +40,31 @@ def conditional_task_window(c,r,target,fine=0):
     return dict(earliest_us=low,latest_us=high,delta_us=delta)
 
 
-def rx_identity_observation(data, generation, epoch, role, wire):
+def diagnostic_observation(data,generation,version=1):
+    """Diagnostic work accounting, never a clock accuracy or PCM verdict."""
+    if type(version) is not int or version not in (1,2) or type(generation) is not int or not 0<generation<2**32:
+        raise ValueError('typed diagnostic revision1/2 and parent required')
+    scope=_row(data,'RX_IDENTITY_SCOPE','generation seen derived invalid mapped clock_errors event_match sed_match phase_in_group samples capacity saturated origin irq','PCM')
+    row=_row(data,'RX_IDENTITY_DIAG','version parent attempted omitted projections projection_failures capacity irq','PCM')
+    checks=dict(owned_scope=bool(scope and scope['generation']==generation and scope['capacity']==4 and
+        scope['saturated']==scope['irq']==scope['origin']==0 and all(type(v) is int and 0<=v<2**32 for v in scope.values()) and
+        scope['seen']==scope['derived']+scope['invalid'] and scope['samples']==min(4,scope['derived'])),accounting=False)
+    if checks['owned_scope']:
+        if version==1:
+            checks['accounting']=row is None and b'[AUDIOPCM] RX_IDENTITY_DIAG' not in data and scope['mapped']+scope['clock_errors']==scope['derived']
+        else:
+            checks['accounting']=bool(row and set(row)==set('version parent attempted omitted projections projection_failures capacity irq scope'.split()) and
+                row['scope']=='parent-lifetime-diagnostic-prefix-formal-projection-per-frame' and
+                all(type(v) is int and 0<=v<2**32 for k,v in row.items() if k!='scope') and
+                row['version']==2 and row['parent']==generation and row['irq']==0 and row['capacity']==4 and
+                row['attempted']==scope['samples'] and row['attempted']+row['omitted']==scope['derived'] and
+                scope['mapped']+scope['clock_errors']==row['attempted'] and
+                row['projections']==scope['derived'] and row['projection_failures']<=row['projections'])
+    return dict(version=version,checks=checks,record=row,identity_scope=scope,
+        observation_pass=all(checks.values()),full_acceptance=False,physical_clock_bound_verified=False)
+
+
+def rx_identity_observation(data, generation, epoch, role, wire,*,diagnostic_version=1):
     """ONE normal OPEN and stream. Wider periodic models are not admission.
 
     Independently decode the actual accepted IND, never synthesize it from the
@@ -67,6 +91,7 @@ def rx_identity_observation(data, generation, epoch, role, wire):
         group_us % period == 0 and n == fragments == profile['new_packets'] == profile['flush'] == 1 and
         sdu > 0 and pdu > 0)
     scope = _row(data, 'RX_IDENTITY_SCOPE', 'generation seen derived invalid mapped clock_errors event_match sed_match phase_in_group samples capacity saturated origin irq', 'PCM')
+    diagnostic=diagnostic_observation(data,generation,diagnostic_version)
     trace = _row(data, 'TRACE', 'generation', 'PCM')
     checks = dict(single_owned_scope=bool(scope and trace and scope['generation'] == generation and
         0 < trace['generation'] < 2**32 and scope['origin'] == scope['irq'] == scope['saturated'] == 0),
@@ -84,7 +109,7 @@ def rx_identity_observation(data, generation, epoch, role, wire):
         checks['bounded_accounting'] = (all(0 <= scope[k] < 2**32 for k in
             'seen derived invalid mapped clock_errors event_match sed_match phase_in_group'.split()) and
             scope['seen'] == scope['derived']+scope['invalid'] and scope['derived'] >= 4 and
-            scope['mapped']+scope['clock_errors'] == scope['derived'] and
+            diagnostic['observation_pass'] and
             0 <= scope['event_match'] <= scope['derived'] and 0 <= scope['sed_match'] <= scope['derived'] and
             0 <= scope['phase_in_group'] <= scope['mapped'] and scope['samples'] == scope['capacity'] == 4)
     witnesses = []
@@ -127,11 +152,12 @@ def rx_identity_observation(data, generation, epoch, role, wire):
         all(w['event_matches'] and w['phase_in_group'] for w in witnesses))
     return dict(scope='one normal BN1/FT1 RX lifetime, bounded task metadata; NOT multi-SDU/flush, calibrated clock error, scheduled A/R delivery, every payload or M0-M5 acceptance',
         observation_pass=origin, integrity_pass=integrity, zero_origin_observation_supported=origin,
-        checks=checks, record=scope, profile=profile, records=records, witnesses=witnesses,
+        full_phase_attempt_coverage=diagnostic_version==1,
+        checks=checks, record=scope, profile=profile, records=records, witnesses=witnesses,diagnostic=diagnostic,
         uninterpreted=['SED76 semantic meaning', 'future clock error/rate bound'], full_acceptance=False)
 
 
-def rx_task_window_observation(data,generation,epoch,role,wire,clock_provider=0):
+def rx_task_window_observation(data,generation,epoch,role,wire,clock_provider=0,*,diagnostic_version=1):
     """Conditional offset-only TCXO windows for accepted G delivery targets.
 
     Each sample has a fresh, actually captured reference and TCXO bracket.
@@ -139,7 +165,7 @@ def rx_task_window_observation(data,generation,epoch,role,wire,clock_provider=0)
     oscillator/association bounds or actual execution of the delivery target.
     """
     if type(clock_provider) is not int or clock_provider not in (0,1):raise ValueError('explicit clock provider revision0/1 required')
-    identity=rx_identity_observation(data,generation,epoch,role,wire)
+    identity=rx_identity_observation(data,generation,epoch,role,wire,diagnostic_version=diagnostic_version)
     fields={
         'RX_TASK_CAPTURE':'slot generation epoch result before_us after_us local_tick remote remote_fine irq',
         'RX_TASK_REFERENCE':'slot generation epoch owner sequence event remote local fine interval observed_us role irq',

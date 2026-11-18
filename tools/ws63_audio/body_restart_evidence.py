@@ -22,6 +22,8 @@ def observation(data,build,node):
     tail=cycle_tails(data,windows)
     journal=control_journal_observation(data,windows,[],version=2,baseline=True)
     legacy=restart_observation(data,node)
+    from rx_identity_evidence import diagnostic_observation
+    diagnostic=diagnostic_observation(data,windows[0]['parent'] if windows else 1,build.get('pcm_rx_identity_diag_version',1))
     marker=_row(data,'BODY_RESTART','version parent completed expected body_bytes pcm_bytes period_us irq','PCM')
     end=_row(data,'END','node fault submitted received bad duplicate consumed zero irq','PCM')
     stats=_row(data,'STATS','tx_used rx_used credits','PCM')
@@ -31,7 +33,7 @@ def observation(data,build,node):
     checks=dict(scope=bool(marker and data.count(b'[AUDIOPCM] BODY_RESTART ')==1 and windows and
         marker==dict(version=1,parent=windows[0]['parent'],completed=2,expected=2,body_bytes=323,pcm_bytes=320,
             period_us=10000,scope='retained-ISO-two-media-generations',irq=0)),
-        timing_ownership=timing['observation_pass'],callback_crc=samples['observation_pass'],
+        timing_ownership=timing['observation_pass'],diagnostic_accounting=diagnostic['observation_pass'],callback_crc=samples['observation_pass'],
         native_stopped=native['observation_pass'],retained_ISO=retained['observation_pass'],
         tail_drain=tail['observation_pass'],journal=journal['observation_pass'],
         normal_control=all(legacy['checks'][k] for k in ('lifecycle','no_fault','generations','retirement',
@@ -50,5 +52,5 @@ def observation(data,build,node):
             cancel_after=rx['cancel_after'],expire_before=rx['expire_before'],expire_after=rx['expire_after']))
     return dict(version=1,scope='two standard BODY media generations on one retained secure native channel; no RF/quality/E2E acceptance',
         checks=checks,observation_pass=all(checks.values()),timing=timing,samples=samples,native=native,
-        retained=retained,tail=tail,journal=journal,legacy=legacy,streams=streams,copy_backend=copy,
+        retained=retained,tail=tail,journal=journal,legacy=legacy,streams=streams,copy_backend=copy,rx_diagnostic=diagnostic,
         full_acceptance=False,second_stream_raw_capture=False,standard_RF_proven=False,calibrated_E2E_proven=False)

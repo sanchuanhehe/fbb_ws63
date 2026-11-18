@@ -46,6 +46,23 @@ def task_fixture(role=0):
 class RxIdentityEvidence(unittest.TestCase):
     def observe(self,data,wire,role=0):return rx_identity_observation(data,7,2,role,wire)
 
+    def test_prefix_diagnostic_accounting_never_omits_formal_projection(self):
+        from rx_identity_evidence import diagnostic_observation
+        data,wire=fixture()
+        data=data.replace(b'mapped=300',b'mapped=4').replace(b'phase_in_group=300',b'phase_in_group=4')
+        row=b'[AUDIOPCM] RX_IDENTITY_DIAG version=2 parent=7 attempted=4 omitted=296 projections=300 projection_failures=0 capacity=4 scope=parent-lifetime-diagnostic-prefix-formal-projection-per-frame irq=0\n'
+        q=rx_identity_observation(data+row,7,2,0,wire,diagnostic_version=2)
+        self.assertTrue(q['observation_pass'],q['checks']);self.assertFalse(q['full_phase_attempt_coverage'])
+        self.assertFalse(q['full_acceptance']);self.assertFalse(diagnostic_observation(data+row,7,1)['observation_pass'])
+        self.assertFalse(diagnostic_observation(data,7,2)['observation_pass'])
+        for a,b in ((b'omitted=296',b'omitted=295'),(b'projections=300',b'projections=4'),
+            (b'attempted=4',b'attempted=5'),(b'parent=7',b'parent=8'),(b'irq=0',b'irq=1')):
+            self.assertFalse(diagnostic_observation(data+row.replace(a,b),7,2)['observation_pass'],a)
+        self.assertFalse(diagnostic_observation(data+row+row,7,2)['observation_pass'])
+        self.assertTrue(diagnostic_observation(data+row.replace(b'projection_failures=0',b'projection_failures=1'),7,2)['observation_pass'])
+        for v in (0,True,'2',3):
+            with self.assertRaises(ValueError):diagnostic_observation(data,7,v)
+
     def test_exact_both_roles_and_raw_carry(self):
         for role in (0,1):
             for carry in (False,True):

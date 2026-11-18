@@ -130,6 +130,17 @@ def fixture(role=0,secure=False,node=1,instant=10000,host_us=None):
 
 
 class PeriodicBodyEvidence(unittest.TestCase):
+    def test_diagnostic_prefix_keeps_fresh_task_projection_contract(self):
+        raw,_=fixture(secure=True)
+        raw=raw.replace(b'mapped=300',b'mapped=4').replace(b'phase_in_group=300',b'phase_in_group=4')
+        row=b'[AUDIOPCM] RX_IDENTITY_DIAG version=2 parent=7 attempted=4 omitted=296 projections=300 projection_failures=0 capacity=4 scope=parent-lifetime-diagnostic-prefix-formal-projection-per-frame irq=0\n'
+        meta=dict(build(True),pcm_rx_identity_diag_version=2)
+        q=periodic_body_observation(raw+row,meta,7,19,2,0)
+        self.assertTrue(q['checks']['owned_rx_projection'],q['checks'])
+        self.assertFalse(q['full_acceptance'])
+        for data,b in ((raw,meta),(raw+row,build(True)),(raw+row.replace(b'projections=300',b'projections=4'),meta)):
+            self.assertFalse(periodic_body_observation(data,b,7,19,2,0)['checks']['owned_rx_projection'])
+
     def test_selected_native_frontier_requires_its_scope_even_without_rejections(self):
         raw,_=fixture(secure=True,host_us=2000)
         meta=dict(build(True),pcm_body_timing_policy_version=2,pcm_body_host_budget_us=2000,

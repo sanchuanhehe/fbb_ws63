@@ -772,7 +772,7 @@ def periodic_body_scope(data,parent,generation,epoch,role,wire,*,body_budget=Non
         full_phy_derived=False,header_owner_proven=False,standard_RF_proven=False,full_acceptance=False)
 
 
-def service_timing_observation(data,generation,stream,epoch,role,wire,source_budget=False,clock_provider=0,*,body_periodic=False,body_budget=None):
+def service_timing_observation(data,generation,stream,epoch,role,wire,source_budget=False,clock_provider=0,*,body_periodic=False,body_budget=None,rx_identity_diagnostic_version=1):
     """Join by actual owned ticket/group; never infer matching adjacent pulses."""
     if (any(type(v) is not int or not 0<v<2**32 for v in (generation,stream,epoch)) or
         type(role) is not int or role not in (0,1) or type(wire) is not bytes or len(wire)!=56 or type(source_budget) is not bool):
@@ -780,10 +780,12 @@ def service_timing_observation(data,generation,stream,epoch,role,wire,source_bud
     if type(clock_provider) is not int or clock_provider not in (0,1):raise ValueError('explicit clock provider revision0/1 required')
     if type(body_periodic) is not bool or body_periodic and (not source_budget or clock_provider):
         raise ValueError('periodic BODY requires its source budget and ordinary clock provider')
+    if type(rx_identity_diagnostic_version) is not int or rx_identity_diagnostic_version not in (1,2) or rx_identity_diagnostic_version==2 and not body_periodic:
+        raise ValueError('RX diagnostic2 requires explicit periodic BODY')
     pcm_bytes=320 if body_periodic else 1440
     a=acceptance_observation(data,generation,stream,323 if body_periodic else pcm_bytes,body_periodic=body_periodic)
     counter=native_tx_counter_observation(data,1,generation,stream)
-    rx=rx_task_window_observation(data,generation,epoch,role,wire,clock_provider)
+    rx=rx_task_window_observation(data,generation,epoch,role,wire,clock_provider,diagnostic_version=rx_identity_diagnostic_version)
     s=_row(data,'SERVICE_TIMING_SCOPE','generation source_generation version anchor_us reference_us phase_us setup_us grace_us attempts accepted rejected rx_mapped clock_errors origins origin_valid samples bound_verified irq','PCM')
     r1=_row(data,'RX_R1_SCOPE','generation source_generation epoch held dispatches late incomplete rejected_late clock_errors backwards samples irq','PCM')
     bits=int.from_bytes(wire,'little');instant=(bits>>16)&0xffffffff;g=(bits>>48)&65535
@@ -802,7 +804,7 @@ def service_timing_observation(data,generation,stream,epoch,role,wire,source_bud
         'r1_matches_rx_target':False,'formal_callback_after_host_dispatch':False}
     body_scope=None
     if body_periodic:
-        identities=rx_identity_observation(data,generation,epoch,role,wire)['records']['RX_IDENTITY']
+        identities=rx_identity_observation(data,generation,epoch,role,wire,diagnostic_version=rx_identity_diagnostic_version)['records']['RX_IDENTITY']
         checks['native_BODY_extent']=bool(len(identities)==4 and all(v and v['bytes']==323 for v in identities))
         body_scope=periodic_body_scope(data,generation,stream,epoch,role,wire,body_budget=body_budget)
         checks['explicit_periodic_body_policy']=body_scope['observation_pass']
@@ -913,7 +915,7 @@ def service_timing_observation(data,generation,stream,epoch,role,wire,source_bud
                 v['deadline_us']==v['due_us']+2000 for v in dispatch))
         if rx['observation_pass']:
             # RX identity rows are returned by the nested identity observer.
-            identities=rx_identity_observation(data,generation,epoch,role,wire)['records']['RX_IDENTITY']
+            identities=rx_identity_observation(data,generation,epoch,role,wire,diagnostic_version=rx_identity_diagnostic_version)['records']['RX_IDENTITY']
             targets={v['sdu']:w['latest_us'] for v,w in zip(identities,rx['records']['RX_TASK_WINDOW'])}
             checks['r1_matches_rx_target']=len(targets)==4 and len(dispatch)==4 and all(targets.get(v['group'])==v['due_us'] for v in dispatch)
         raw=re.findall(rb'^\[AUDIOPCM\] SAMPLE ([^\r\n]+)\r?$',data,re.M)
@@ -1002,6 +1004,7 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
     if not ready or len(wires)!=1 or (ready['generation'],ready['epoch'],ready['role'])!=(parent,epoch,role):
         raise ValueError('one owned normal READY and exact accepted56B wire required')
     kwargs={'body_budget':profile['timing_budget']} if profile['timing_budget']['version']==2 else {}
+    kwargs['rx_identity_diagnostic_version']=profile['rx_identity_diag_version']
     result=service_timing_observation(data,parent,generation,epoch,role,bytes.fromhex(wires[0].decode()),True,body_periodic=True,**kwargs)
     from wake_budget_evidence import source_flush_observation
     flush=source_flush_observation(data,parent,generation,profile['source_flush_version'],pre_tx_ingress=profile['pre_tx_ingress_version'])

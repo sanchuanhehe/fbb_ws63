@@ -1,3 +1,18 @@
+BODY RX diagnostic-prefix comparison
+------------------------------------
+configs/pcm-rx-diagnostic-prefix.json pins checked-copy A(full diagnostic)/
+B(prefix4 diagnostic) and A301/B301/B305/A305, 2x1s source/30s observation.
+The mandatory fresh task-clock projection remains per SDU, including failure
+rejection. BODY emits RX_IDENTITY_DIAG version2; omitted diagnostics do not
+mean missing mandatory projections. Legacy version1 requires no new marker.
+Both peers must match. Only first4 phase samples exist in version2; no clock
+accuracy or full-stream phase claim. No r1/cutoff/cache/radio/credit changes.
+Use build_audio.py NEW_NAME --control-node 1/2 plus config arguments; existing
+SDK/Python3, Clang/CMake for models. Build/tests/offline observers read files.
+serial_flash.py and control_campaign.py DO flash/reset301/305; final retired
+periodic_native_snapshot body_restart=True uses halt/read/resume. Artifacts
+and exact evidence/limits: docs/ws63_audio/periodic-identity-cost.md.
+
 5a4b375f fixed hardware result: A637/B684 formal=consumed, zeros150/104;
 copy brackets92..98/41..47us in each board's last media generation prefix.
 Original quality failures remain; do not promote this to WCET/product support.

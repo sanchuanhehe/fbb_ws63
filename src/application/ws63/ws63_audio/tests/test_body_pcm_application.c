@@ -167,6 +167,23 @@ static void drive_stream(unsigned node,unsigned stream_index)
                 .length=323,.native_base=first_group+completed,.native_event=(uint16_t)(first_group+completed),.group_counter=(uint16_t)(first_group+completed)};
             const audio_iob_periodic_geometry geometry={320,320};size_t encoded=0;
             assert(audio_iob_periodic_sdu_encode(&geometry,0,0,peer,sizeof(peer),input.payload,sizeof(input.payload),&encoded)==AUDIO_OK && encoded==323);
+#ifdef WS63_TEST_RX_PROJECTION_REJECT
+            if(!stream_index && completed==6u) {
+                /* After four diagnostic samples, a fresh formal clock failure
+                 * must still reject the actual FIFO record. Restoring the
+                 * fixture and injecting the same PDU is not RF retry proof. */
+                const uint32_t attempts=channel.rx_identity.projection_attempts;
+                const uint32_t errors=channel.rx_identity.projection_failures;
+                const uint64_t accepted=core.stats.rx_accepted;
+                assert(channel.rx_identity.diagnostic_attempts==4 && rx_clock_calls==4);
+                rx_task_result=AUDIO_E_DATA;
+                model_rx_feed(input.payload,input.native_base,input.native_event,input.air_control);
+                assert(ws63_service_channel_poll(&channel)==AUDIO_OK && core.stats.rx_accepted==accepted &&
+                    channel.rx_identity.projection_attempts==attempts+1u &&
+                    channel.rx_identity.projection_failures==errors+1u && rx_clock_calls==4);
+                rx_task_result=AUDIO_OK;
+            }
+#endif
 #ifdef WS63_TEST_REAL_NATIVE_RX
             /* Generation/epoch in this encoding scratch are not injected.
              * The actual binding captures them from the real FIFO owner. */
@@ -192,9 +209,15 @@ static void drive_stream(unsigned node,unsigned stream_index)
     assert(core.stats.rx_delivered-prior_delivered==99 && core.stats.consumed-prior_consumed==99);
 #ifdef WS63_TEST_REAL_NATIVE_RX
     ws63_native_rx_custody native_after;assert(ws63_native_iob_rx_custody_read(&native_after)==AUDIO_OK);
-    assert(native_after.offered-native_before.offered==100 && native_after.freed-native_before.freed==100 &&
-        native_after.copied-native_before.copied==100 && native_after.delivered-native_before.delivered==100 &&
-        native_after.copy_retired-native_before.copy_retired==100 && !native_after.used && !native_after.borrowed &&
+    const unsigned extra=
+#ifdef WS63_TEST_RX_PROJECTION_REJECT
+        !stream_index;
+#else
+        0;
+#endif
+    assert(native_after.offered-native_before.offered==100+extra && native_after.freed-native_before.freed==100+extra &&
+        native_after.copied-native_before.copied==100+extra && native_after.delivered-native_before.delivered==100+extra &&
+        native_after.copy_retired-native_before.copy_retired==100+extra && !native_after.used && !native_after.borrowed &&
         native_after.blocked==native_before.blocked && native_after.copy_cancelled==native_before.copy_cancelled &&
         channel.rx_stopped-prior_stopped==1);
 #else
@@ -261,9 +284,23 @@ int main(int argc,char **argv)
         !core.stats.zero_filled && core.stats.consumed==core.stats.rx_delivered && core.stats.rx_delivered>=98u*streams &&
         !core.stats.rx_cancel_after && core.stats.tx_unconfirmed==100u*streams && source_scopes==streams && source_marks==100u*streams && !timer_active && !tx_live && !channel.fault);
     assert(model_stream_output==initial_prints);
+    assert(channel.rx_identity.diagnostic_attempts==4 && rx_clock_calls==4 &&
+        channel.rx_identity.diagnostic_attempts+channel.rx_identity.diagnostic_omitted==channel.rx_identity.derived &&
+        channel.rx_identity.projection_attempts==channel.rx_identity.derived);
+#ifdef WS63_TEST_RX_PROJECTION_REJECT
+    assert(channel.rx_identity.projection_failures==1);
+    const unsigned total_native=201;
+#else
+    assert(!channel.rx_identity.projection_failures);
+    const unsigned total_native=200;
+#endif
+    (void)total_native;
+    printf("RX_DIAGNOSTIC_MODEL attempted=%u omitted=%u derived=%u projections=%u failures=%u task_clock=fixture no_RF=1\n",
+        channel.rx_identity.diagnostic_attempts,channel.rx_identity.diagnostic_omitted,channel.rx_identity.derived,
+        channel.rx_identity.projection_attempts,channel.rx_identity.projection_failures);
 #ifdef WS63_TEST_REAL_NATIVE_RX
     ws63_native_rx_custody q;assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK);
-    assert(q.offered==200 && q.freed==200 && q.copied==200 && q.copy_retired==200 && q.delivered==200 &&
+    assert(q.offered==total_native && q.freed==total_native && q.copied==total_native && q.copy_retired==total_native && q.delivered==total_native &&
         !q.blocked && !q.copy_cancelled && !q.invalid && !q.used && !q.borrowed && !q.active_bindings &&
         q.binds==1 && q.unbinds==1 && model_rx_registrations==1 && stale_rejected==2 && channel.rx_stopped==2);
     printf("NATIVE_BODY_PCM_APPLICATION_MODEL role=%u node=%u mic_query=%u generated=200 formal=198 consumed=198 unconfirmed=200 native_blocked=%u native_copied=%u native_retired=%u native_callbacks=%u service_STOP=%u path_opens=1 streams=2 public_stale_rejected=%u native_old_fenced=1 RX_QUIET=1 IRQ_app=0 clock=fixture; Controller/TX/clock/peer/security fixtures, no RF proof\n",

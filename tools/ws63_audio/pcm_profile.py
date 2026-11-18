@@ -189,6 +189,8 @@ def body_restart_policy(build):
 def periodic_body_profile(build):
     """Read-only explicit v1 candidate policy, NOT hardware capture admission."""
     restart=body_restart_policy(build)
+    diagnostic=build.get('pcm_rx_identity_diag_version',1)
+    if type(diagnostic) is not int or diagnostic not in (1,2):raise ValueError('typed RX diagnostic revision1/2 required')
     budget=body_timing_policy(build)
     ints=dict(pcm_body_periodic_version=1,pcm_body_transport_version=2,pcm_service_duration_version=2,
         pcm_period_us=10000,pcm_sdu_bytes=320,pcm_pool_capacity_bytes=640,pcm_receive_cache_ms=60,
@@ -253,7 +255,7 @@ def periodic_body_profile(build):
         native_frontier_version=frontier,
         source_priority_version=priority,
         body_control_service_version=control,
-        checked_copy=checked,
+        checked_copy=checked,rx_identity_diag_version=diagnostic,
         physical_bound_verified=False,full_acceptance=False)
 
 
@@ -783,6 +785,9 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
         raise ValueError('matching typed due guard trace requires R1/Host stages/held-RX')
     profile=paired(expected)
     security=[b.get('pcm_secure_experiment',False) for b in expected.values()]
+    diagnostic=[b.get('pcm_rx_identity_diag_version',1) for b in expected.values()]
+    if any(type(v) is not int or v not in (1,2) for v in diagnostic) or diagnostic[0]!=diagnostic[1] or diagnostic[0]==2 and not periodic_body:
+        raise ValueError('matching RX diagnostic2 requires explicit periodic BODY')
     identity_cache=[b.get('pcm_crypto_identity_cache_version',0) for b in expected.values()]
     if (any(type(v) is not int or v not in (0,1) for v in identity_cache) or identity_cache[0]!=identity_cache[1] or
         identity_cache[0] and not all(v is True for v in security)):

@@ -45,6 +45,14 @@ class BodyRestart(unittest.TestCase):
             with self.assertRaises(ValueError):periodic_body_profile(dict(b,pcm_tx_checked_copy_experiment=value))
         with self.assertRaises(ValueError):periodic_body_capture_profile({'23121301':b,'23121305':restart_build(2)})
 
+    def test_diagnostic_revision_is_explicit_and_paired(self):
+        b=dict(restart_build(),pcm_rx_identity_diag_version=2)
+        self.assertEqual(periodic_body_profile(b)['rx_identity_diag_version'],2)
+        periodic_body_capture_profile({'23121301':b,'23121305':dict(restart_build(2),pcm_rx_identity_diag_version=2)})
+        with self.assertRaises(ValueError):periodic_body_capture_profile({'23121301':b,'23121305':restart_build(2)})
+        for v in (True,0,'2',3):
+            with self.assertRaises(ValueError):periodic_body_profile(dict(b,pcm_rx_identity_diag_version=v))
+
     def test_pair_cannot_mix_stream_counts(self):
         with self.assertRaises(ValueError):periodic_body_capture_profile({'23121301':restart_build(),'23121305':build(2)})
 

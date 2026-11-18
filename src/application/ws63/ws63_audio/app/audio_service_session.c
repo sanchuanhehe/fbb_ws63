@@ -799,6 +799,10 @@ static __attribute__((noinline)) void rx_identity_report(void)
     osal_printk("[AUDIOPCM] RX_IDENTITY_SCOPE generation=%u seen=%u derived=%u invalid=%u mapped=%u clock_errors=%u event_match=%u sed_match=%u phase_in_group=%u samples=%u capacity=4 saturated=%u origin=0 irq=0\r\n",
         channel.generation,o->seen,o->derived,o->invalid,o->mapped,o->clock_errors,o->event_match,
         o->sed_match,o->phase_in_group,o->used,o->saturated);
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+    osal_printk("[AUDIOPCM] RX_IDENTITY_DIAG version=2 parent=%u attempted=%u omitted=%u projections=%u projection_failures=%u capacity=4 scope=parent-lifetime-diagnostic-prefix-formal-projection-per-frame irq=0\r\n",
+        channel.generation,o->diagnostic_attempts,o->diagnostic_omitted,o->projection_attempts,o->projection_failures);
+#endif
     for(unsigned i=0;i<o->used;i++) {
         const ws63_rx_identity_sample *p=&o->sample[i];const audio_iob_periodic_identity *id=&p->identity;
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE

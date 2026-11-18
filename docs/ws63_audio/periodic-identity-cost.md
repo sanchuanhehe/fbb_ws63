@@ -1,3 +1,77 @@
+# 2026-11-19：BODY诊断反算限于前4条，正式投影仍逐帧
+
+接`8a8eec9e`；当前goal ACTIVE，当前小里程碑先冻结软件，随后执行固定实板。
+本节不是r1迟到策略修改，不新增能力声明，也不把诊断UNKNOWN作为长期硬件前置阻塞。
+
+## 核查结论与最小修改
+
+实际`ws63_service_channel.c::receive_identity()`先按原生计数/接受的wire生成标准
+周期身份，再做两种时间处理。第一种`ws63_native_llcp_event_time()`只用于首4条
+`RX_IDENTITY_TIME`及phase统计；`ws63_native_llcp.c::reference_locked_at()`仅复制
+reference，event_time做readonly unproject。它不更新原厂save_time/reference，也不
+决定正式准入。第二种`ws63_service_timing_project()`重新取得本机task clock及有效
+reference，是每个SDU的正式投影和准入依赖，保留不变。不能拿原生ISR入队时间替代
+Host追加/完整重组后的completion bracket；否则会把尚未完整的帧倒签成完整帧。
+
+仅BODY构建将第一种诊断反算限制为native owner生命周期前4条，STOP/START不重置。
+每帧标准身份、event/sed计数、安全/epoch/父连接复核和正式投影仍执行；正式投影失败
+依然拒绝该帧。不缓存真实时钟/运行状态、不改协议载荷或任何迟到策略。非BODY保持
+原每帧诊断。新增4个饱和计数占16B，退休后一次输出`RX_IDENTITY_DIAG version=2`：
+attempted+omitted=derived，mapped+clock_errors=attempted，projections=derived。
+projection_failures独立记录，不能因为诊断已满而默认为成功。
+
+旧manifest缺字段为诊断版本1：必须无新标记且mapped+errors=derived。新BODY为版本2：
+必须存在且唯一标记、parent/capacity/计数一致。两端必须同版本。phase只代表前缀，
+`full_phase_attempt_coverage=false`；不能用4条当成全流phase或物理时钟误差证明。
+观测完整与PCM质量分离，历史FAIL、2ms工程门槛、r1/缓存与所有M0～M5判据保留。
+
+## 软件结果（不等于两板验收）
+
+- Clang ASan/UBSan 20/20相关模型；另2/2既有非BODY consumer/lead20回归。
+  后两项第一次在受限主机的LeakSanitizer ptrace环境报错，原日志保留；相同二进制在
+  普通主机运行通过，未禁用sanitizer、未改测试或数据面。
+- 新secure负例在诊断满4条之后注入task-clock失败：实际native FIFO出队后仍拒绝，
+  正式projection失败计数+1；恢复fixture后再注入同PDU。该模型derived199、诊断4、
+  省略195、正式投影199/失败1、正式=消费198。重注是fixture，不是空口重传证明。
+- 1444/1444工具测试，缺标记、混合版本、缺投影计数均拒绝；当前观察器重放上批8端
+  历史UART，生命周期保持通过而全部原PCM质量FAIL保留，无重烧/重跑历史轮次。
+- 两SDK构建及原有link审计通过。实际ELF FUNC中两种调用仍存在；源码分支和实际C
+  模型证明只有诊断被限制，不能只用静态调用存在性当执行次数证明。
+- 音频组件SRAM输入段128592B（+16B），选定OPEN2912B/含入口2944B，非整机RAM/
+  全路径栈峰值；动态堆、Controller EM、共享Host栈另计。
+
+## 冻结硬件条件和复现
+
+`tools/ws63_audio/configs/pcm-rx-diagnostic-prefix.json`：A=原`5a4b375f`checked-copy
+镜像，B=本候选；两臂均原厂checked memcpy_s，只有诊断范围变化。固定A301/B301/
+B305/A305四轮，每轮同通道2次START、2×名义1s源、30s观察；实际源时长读SOURCE_RUN/
+CYCLE_TIME，不能称30s持续PCM。正常STOP排空、保留再START，最终RELEASE后才做
+13字段退休halt/read/resume。新故障或资源不静止则保留该轮并停止后续，不强制清零。
+
+仍是16k/LE16/mono、320B/10ms，BODY3/native323/MIC4/TXPD327，P₀=B+2/F=B+4/
+D=F+3、60ms缓存/r1/2ms/credit2/无线/源优先级不变，不向P₀−2盲写、不做RX skip2。
+标准分段/长度/SDU编号经现有正式BODY路径拆头/重组/周期交付/任务回调和数字sink；
+单SDU/PDU/组BN1/FT1范围，非多片或未实现模式。两块WS63内容匹配不证明链接态身份
+由谁生成或线上无重复头。RF仍接309，本轮不操作，不借用其结果，不宣称第三方互通。
+
+- node1 signed SHA-256：`f4edcdc10246781af0db6752b4a2251778abdccd6bde6e1b9c657f49cb728414`。
+- node2 signed SHA-256：`7496f8379cb3e0b96e756b6db08797c94c902a1b9fb804913a59e67d2c192699`。
+
+原始证据/命令/软件快照：`artifacts/ws63-audio/rx-diagnostic-prefix-software-20261119-r1/`
+的`candidate-freeze.json`、`sdk-node{1,2}-command.json`、`models.log/xml`、
+`negative-model-output.txt`、`opaque-models*.log`、`tools-final.log`和`legacy-replay.json`。
+冻结脚本最初relative_path/absolute_path混用报错已保留在运行记录；修正只影响离线
+artifact索引，不改源码/固件。两个build-rx-diagnostic-prefix及stack同名目录保留ELF/
+map/签名镜像/实际指令/审计。只读复现工具：`python3 -m unittest discover -s
+ tools/ws63_audio -p 'test_*.py'`；C模型按保存CMake配置，SDK按两个JSON命令。
+正式工具职责及会修改设备的入口见tools/ws63_audio/README.txt。
+
+本节冻结时尚无该候选硬件改善结论。Host等待/迟到、UNKNOWN/补零、UNCONFIRMED、
+安全负面和故障恢复、普通SLE、真实参数更新/AUTO、高格式/低时延、校准E2E、第三方/
+长测与原M0～M5均未完成；后续实板记录独立追加，不覆盖历史失败。
+
+---
+
 # 周期身份热路径：保留39位语义的有界数学优化
 
 2026-11-06，接续2e1fb9098e2561c8fcf84f481562b8a6ee86947e。完整goal ACTIVE；原M0～M5及

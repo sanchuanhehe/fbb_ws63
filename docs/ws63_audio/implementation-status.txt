@@ -1,3 +1,13 @@
+2026-11-19 BODY诊断反算前4条候选冻结（goal ACTIVE，尚无本候选硬件结论）
+接8a8eec9e：仅BODY receive_identity的readonly event_time诊断限native生命周期前4条，
+正式task-clock投影/标准身份/准入逐帧且失败仍拒绝；r1/2ms/60ms/无线/credit不改。
+20相关+2非BODY ASan/UBSan模型、1444工具、两SDK通过；组件静态128592B(+16)、
+选定OPEN2912/含入口2944非总RAM/全栈界。历史8端重放保留质量FAIL。
+configs/pcm-rx-diagnostic-prefix.json固定A301/B301/B305/A305，均checked-copy，
+每轮同通道两代名义1s源/30s观察，随后立即实板；不追加无关模型/修改deadline策略。
+细节、固件SHA、源码和复现证据见periodic-identity-cost.md本节。RF仍309，外部校准/
+真正线上唯一封装及第三方未知，原高目标/安全恢复/SLE/AUTO/长测/M0～M5未完成。
+
 2026-11-19 5a4b375f BODY checked-copy四轮实板完成（goal ACTIVE）
 固定A301/B301/B305/A305，A=65283 byte/B=原厂memcpy_s，均两代1s源/30s观察。
 最后代次每端4保留样本：复制括号A92..98us/B41..47us，含发布A140..160/B86..103us，

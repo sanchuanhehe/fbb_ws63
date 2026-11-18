@@ -212,6 +212,9 @@ typedef struct {
      * Metadata only, no PCM or Controller pointers. No reset at source START. */
     ws63_rx_identity_sample sample[WS63_RX_IDENTITY_SAMPLES];
     uint32_t seen,derived,invalid,mapped,clock_errors,event_match,sed_match,phase_in_group,saturated;
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+    uint32_t diagnostic_attempts,diagnostic_omitted,projection_attempts,projection_failures;
+#endif
     uint8_t used;
 } ws63_rx_identity_observation;
 typedef struct {

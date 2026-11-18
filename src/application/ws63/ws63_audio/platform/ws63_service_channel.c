@@ -195,11 +195,19 @@ static __attribute__((noinline)) audio_result receive_identity(ws63_service_chan
     if((uint16_t)id->group==r->group_counter)identity_count(o,&o->sed_match);
     audio_radio_instant local={r->coarse,r->fine};ws63_radio_event_time remote={0};
     audio_result clock=AUDIO_E_DATA;int64_t phase=0;
-    if(local.coarse<=AUDIO_RADIO_MASK && local.fine_us<=125u) {
+    unsigned diagnose=1;
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+    /* Only this readonly diagnostic projection is prefix sampled. The real
+     * timed projection below remains mandatory/fresh for EVERY derived SDU. */
+    diagnose=o->used<WS63_RX_IDENTITY_SAMPLES;
+    identity_count(o,diagnose?&o->diagnostic_attempts:&o->diagnostic_omitted);
+#endif
+    if(diagnose && local.coarse<=AUDIO_RADIO_MASK && local.fine_us<=125u) {
         /*125us is an exact carry, not a discarded timestamp or invented phase. */
         if(local.fine_us==125u){local.coarse=(local.coarse+1u)&AUDIO_RADIO_MASK;local.fine_us=0;}
         clock=ws63_native_llcp_event_time(s->acb,s->generation,local,&remote);
     }
+    if(diagnose) {
     if(clock==AUDIO_OK) {
         identity_count(o,&o->mapped);
         uint32_t ticks=(remote.remote.coarse-id->group_start.coarse)&AUDIO_RADIO_MASK;
@@ -208,8 +216,15 @@ static __attribute__((noinline)) audio_result receive_identity(ws63_service_chan
         if(phase>=0 && (uint64_t)phase<(uint64_t)accepted->group_interval*125u)
             identity_count(o,&o->phase_in_group);
     } else identity_count(o,&o->clock_errors);
+    }
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+    identity_count(o,&o->projection_attempts);
+#endif
     audio_result timed=ws63_service_timing_project(&s->timing,s->acb,s->generation,id->delivery);
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+    if(timed!=AUDIO_OK)identity_count(o,&o->projection_failures);
+#endif
 #endif
     if(o->used<WS63_RX_IDENTITY_SAMPLES) {
         ws63_rx_identity_sample *p=&o->sample[o->used++];
