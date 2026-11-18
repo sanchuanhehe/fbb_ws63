@@ -49,7 +49,7 @@ int main(void)
         audio_as_configuration ap[2];ap[0]=(audio_as_configuration){.present=7,.format=audio_pcm_16k(10000),
             .qos={.interval_us=10000,.maximum_sdu=320,.transport_ms=20,.buffer_ms=60,.set_id=1,.group_id=1}};
         ap[1]=ap[0];assert(audio_ws63_pcm_proposal(ap,(uint8_t)(node-1u),0x123456,8000,&source_wire)==AUDIO_OK);
-        periodic_origin_hook=actual_origin;init(node);uint64_t origin=endpoint.origin;
+        periodic_origin_hook=actual_origin;init_for_parent(node,42u+node);uint64_t origin=endpoint.origin;
         assert(source_scopes==1 && source_timing.origin_valid && source_timing.source_budget.phase_us>=250 &&
             source_timing.source_budget.source_end_us<=source_timing.choice.through_us &&
             source_timing.source_budget.rx_ready_us<=source_timing.source_rx.earliest_us);
@@ -71,6 +71,11 @@ int main(void)
         if(node==1)assert(audio_pcm_endpoint_poll()==0);else assert(audio_request(&core,AUDIO_RELEASE,NULL)==AUDIO_OK);
         assert(audio_poll(&core)==AUDIO_OK && audio_pcm_endpoint_poll()==1 && !deadline_active && !core.stats.tx_used && core.stats.credits==2);
         assert(endpoint.source_run.stop_kind==3 && source_marks==7);
+        assert(audio_pcm_endpoint_reports_flush()==AUDIO_E_BUSY); /* parent not yet retired */
+        fault_source_parent_ready=AUDIO_OK;
+        audio_result flushed=AUDIO_E_BUSY;
+        for(unsigned i=0;flushed==AUDIO_E_BUSY && i<WS63_CONTROL_JOURNAL_CAPACITY+2u;i++)flushed=audio_pcm_endpoint_reports_flush();
+        assert(flushed==AUDIO_OK);
         generation_delay=0;
         printf("ACTUAL_PERIODIC_ENDPOINT node=%u source=7 skipped=2 observed_late_job=1 absolute_axis=1 retired_report=1; origin planner actual C, timer/transport/sampler fixtures, no RF proof\n",node);
     }

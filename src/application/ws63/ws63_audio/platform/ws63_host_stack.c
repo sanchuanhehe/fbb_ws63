@@ -4,7 +4,7 @@
 #include "tcxo.h"
 #include "ws63_response_policy.h"
 #include <string.h>
-#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL)
+#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
 #include "ws63_control_journal.h"
 #endif
 /* Pinned libbg_common fsm.c -> libbt_host osdep.c ABI. Original create_thread
@@ -51,7 +51,7 @@ static __attribute__((noinline)) audio_result stack_snapshot(unsigned phase,unsi
             stream[i].current=info.uwCurrUsed;stream[i].overflow=(unsigned)info.bOvf;
             if(stream_count!=UINT32_MAX)++stream_count;else stream_saturated=1;
         } else {
-#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL)
+#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
             if(phase<=5) {
                 const ws63_control_stack sample={phase,point,tid,info.uwStackSize,info.uwPeakUsed,info.uwCurrUsed,(unsigned)info.bOvf};
                 (void)ws63_control_journal_stack(&sample);

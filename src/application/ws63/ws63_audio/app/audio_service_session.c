@@ -2,7 +2,7 @@
 #include "ws63_pcm_layout.h"
 #endif
 #include "audio_ws63_profile.h"
-#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL)
+#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
 #include "ws63_control_journal.h"
 #endif
 #ifdef WS63_AUDIO_PCM_SECURE
@@ -487,7 +487,7 @@ uint8_t audio_service_session_access(uint16_t handle)
     return owner.active && handle==owner.method?0:12;
 }
 static void bytes(const uint8_t *p,size_t n) { for(size_t i=0;i<n;i++)osal_printk("%02x",p[i]); }
-#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL)
+#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
 static __attribute__((noinline)) int cold_wire(ws63_control_kind kind,uint16_t handle,uint32_t epoch,uint8_t opcode,uint8_t error,
     const uint8_t *p,uint16_t n,const uint8_t *reply,uint16_t m)
 {
@@ -524,7 +524,7 @@ uint8_t audio_service_session_method(uint16_t handle,int command,const uint8_t *
         }
         if(deferred.error)deferred.length=0;
         if(!deferred.error && p[0]==AUDIO_AS_RELEASE)peer.local_reads=0;
-#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL)
+#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
         if(!cold_wire(WS63_CONTROL_MEDIA_REQUEST,handle,deferred.epoch,p[0],deferred.error,p,n,NULL,0))
 #endif
         {
@@ -536,7 +536,7 @@ uint8_t audio_service_session_method(uint16_t handle,int command,const uint8_t *
 #endif
     uint8_t result=audio_as_owner_method(&owner,owner.generation,handle,command,p,n,reply,length);
     if(!result && n && (p[0]==AUDIO_AS_CONFIGURE || p[0]==AUDIO_AS_RELEASE))peer.local_reads=0;
-#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL)
+#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
     if(p && n && (p[0]==AUDIO_AS_START || p[0]==AUDIO_AS_STOP)) {
         (void)ws63_control_journal_immediate(owner.generation,channel.stream_generation,handle,p[0],result,
             owner.ap[0].present,owner.ap[1].present,p,n,reply,result?0:*length);
@@ -1804,7 +1804,7 @@ audio_result audio_service_session_channel_poll(void)
         audio_result sent=ws63_native_ssap_respond(peer.lcid,deferred.token,deferred.error,
             deferred.value,deferred.length);
         if(sent==AUDIO_OK) {
-#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL)
+#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
             if(!cold_wire(WS63_CONTROL_MEDIA_REPLY,0,deferred.epoch,deferred.opcode,deferred.error,deferred.value,deferred.length,NULL,0))
 #endif
             {
@@ -1973,7 +1973,7 @@ static audio_result channel_local(uint8_t op,const audio_pcm_format *f)
     uint8_t p[160],response[84];size_t n=0;uint16_t len=sizeof(response);
     audio_result r=channel_request(op,1,f,p,&n);if(r!=AUDIO_OK)return r;
     uint8_t error=audio_as_owner_method(&owner,owner.generation,owner.method,0,p,(uint16_t)n,response,&len);
-#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL)
+#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
     if(!cold_wire(WS63_CONTROL_LOCAL,owner.method,owner.operation_epoch,op,error,p,(uint16_t)n,response,error?0:len))
 #endif
     {
@@ -2007,7 +2007,7 @@ static audio_result channel_remote(uint8_t op,const audio_pcm_format *f)
         return r;
     }
     if(peer.failed)return AUDIO_E_DATA;
-#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL)
+#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
     if(!cold_wire(WS63_CONTROL_REMOTE_CALL,peer.peer_method,0,op,0,p,(uint16_t)n,NULL,0))
 #endif
     {
@@ -2036,7 +2036,7 @@ audio_result audio_service_session_remote_result(void)
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
     if(peer.failed)return AUDIO_E_DATA;
     if(peer.issuing || !peer.pending || !peer.done)return AUDIO_E_BUSY;
-#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL)
+#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
     if(!cold_wire(WS63_CONTROL_REMOTE_REPLY,peer.peer_method,0,remote_opcode,0,peer.response,peer.length,NULL,0))
 #endif
     {

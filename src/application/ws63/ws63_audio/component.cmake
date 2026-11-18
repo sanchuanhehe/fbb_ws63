@@ -66,6 +66,10 @@ list(APPEND SOURCES
     ${WS63_AUDIO_DIR}/platform/ws63_native_hci.c
     ${WS63_AUDIO_DIR}/platform/ws63_native_tx.c
     ${WS63_AUDIO_DIR}/app/audio_entry.c)
+# Same bounded recorder, included before per-source definitions are applied.
+if("$ENV{WS63_AUDIO_PCM_BODY_PERIODIC}" STREQUAL "1")
+    list(APPEND SOURCES ${WS63_AUDIO_DIR}/platform/ws63_control_journal.c)
+endif()
 if("$ENV{WS63_AUDIO_PCM_LAYOUT_CAPTURE}" STREQUAL "1")
     list(APPEND SOURCES ${WS63_AUDIO_DIR}/platform/ws63_pcm_layout.c)
 endif()

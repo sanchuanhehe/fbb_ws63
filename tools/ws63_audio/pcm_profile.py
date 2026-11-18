@@ -10,7 +10,7 @@ EVENT_PROFILES.update({f'first{n}':(f'ws63-pcm-psk4m-mcs10-v10-first{n}-margin-d
 
 
 COORDINATOR_REVISIONS=('pcm_start_commit_version','pcm_start_budget_version','pcm_cold_control_version','pcm_pending_start_rx_version','pcm_start_hold_version','pcm_auth_budget_version','pcm_core_scan_version')
-TRANSPORT_REVISIONS=('pcm_body_periodic_version','native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','native_rx_custody_version','pcm_retired_report_version','pcm_fault_source_version')
+TRANSPORT_REVISIONS=('pcm_body_periodic_journal_version','pcm_body_periodic_version','native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','native_rx_custody_version','pcm_retired_report_version','pcm_fault_source_version')
 def tx_storage_policy(build):
     """Versioned owned storage, distinct from the retained ALIGN4 test alias."""
     version=build.get('pcm_tx_storage_version',0);alignment=build.get('pcm_tx_storage_alignment',0)
@@ -136,6 +136,7 @@ def periodic_body_profile(build):
         any(build.get(k,False) is not False for k in no) or
         any(type(build.get(k,0)) is not int or build.get(k,0)!=0 for k in zero) or
         type(build.get('control_node')) is not int or build['control_node'] not in (1,2) or
+        type(build.get('pcm_body_periodic_journal_version',0)) is not int or build.get('pcm_body_periodic_journal_version',0) not in (0,1) or
         build.get('pcm_startup')!='ready-gate' or
         type(build.get('pcm_secure_experiment')) is not bool or
         build.get('parent_fresh_pair_experiment') is not build['pcm_secure_experiment'] or
@@ -143,6 +144,7 @@ def periodic_body_profile(build):
         not _same_policy(build.get('pcm_service_timing_policy'),service_timing_policy(True,body_periodic=True))):
         raise ValueError('explicit periodic BODY v1 candidate and exact declared policy required')
     return dict(period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
+        journal_version=build.get('pcm_body_periodic_journal_version',0),
         physical_bound_verified=False,full_acceptance=False)
 
 

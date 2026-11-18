@@ -207,6 +207,27 @@ class PeriodicBodyEvidence(unittest.TestCase):
             self.assertTrue(r['checks']['owned_acceptance']);self.assertFalse(r['checks']['complete_SDU_receipt_join'])
             self.assertFalse(r['observation_pass'])
 
+    def test_new_journal_manifest_requires_actual_copied_lifecycle_and_wire_records(self):
+        raw,_=fixture();meta=build();meta['pcm_body_periodic_journal_version']=1
+        self.assertFalse(periodic_body_observation(raw,meta,7,19,2,0)['observation_pass'])
+        records=[]
+        def add(kind,g,line,opcode=0,n=0,m=0):
+            i=len(records);records.append(f'[AUDIOPCM] CONTROL_RECORD version=2 parent=7 seq={i} kind={kind} generation={g} captured_us={10000+i} opcode={opcode} bytes={n} reply_bytes={m} irq=0\n'+line+'\n')
+        for op,state,g in ((0,1,19),(1,2,19),(2,3,19),(3,4,19),(4,3,20),(5,0,21)):
+            add(0,g,f'[AUDIOPCM] EVENT type=0 op={op} result=0 state={state} sync=0 generation={g} irq=0')
+        add(2,19,'[AUDIOCTRL] SERVICE_LOCAL opcode=3 error=0 request=030102 response=03010200 irq=0',3,3,4)
+        add(2,19,'[AUDIOCTRL] SERVICE_LOCAL opcode=4 error=0 request=04020102 response=040201000200 irq=0',4,4,6)
+        header=f'[AUDIOPCM] CONTROL_JOURNAL version=2 parent=7 generation=21 begin_us=1000 records={len(records)} capacity=48 record_bytes=48 dropped=0 invalid=0 clock_errors=0 saturated=0 batch_records=1 gate=disconnected-media-released-control-local-idle-timer-quiescent scope=deferred-control-occurrence-order irq=0\n'
+        end=f'[AUDIOPCM] CONTROL_JOURNAL_END version=2 parent=7 records={len(records)} dropped=0 invalid=0 clock_errors=0 saturated=0 irq=0\n'
+        data=raw+(header+''.join(records)+end).encode();r=periodic_body_observation(data,meta,7,19,2,0)
+        self.assertTrue(r['observation_pass'],(r['checks'],r.get('control_journal')))
+        for old,new in ((b'dropped=0',b'dropped=1'),(b'kind=2 generation=19',b'kind=2 generation=18'),
+                        (b'op=3 result=0 state=4',b'op=3 result=0 state=3'),(b'LOCAL opcode=4',b'LOCAL opcode=3')):
+            self.assertFalse(periodic_body_observation(data.replace(old,new,1),meta,7,19,2,0)['observation_pass'])
+        for value in (True,None,'1',2):
+            bad=dict(meta,pcm_body_periodic_journal_version=value)
+            with self.assertRaises(ValueError):periodic_body_profile(bad)
+
     def test_readonly_cli_requires_explicit_build_and_owners_and_retains_hashes(self):
         with tempfile.TemporaryDirectory() as name:
             p=Path(name);u=p/'uart.bin';m=p/'manifest.json';u.write_bytes(fixture()[0]);m.write_text(json.dumps(build()))

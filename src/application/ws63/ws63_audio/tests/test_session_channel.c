@@ -130,8 +130,15 @@ static void pcm_received(void *u,audio_stream_handle h,const uint8_t *p,const au
     for(unsigned j=0;j<i->length;j++)assert(p[j]==0x63);
     ++delivered;
 }
+#ifdef WS63_TEST_CONTROL_OUTPUT
+static unsigned model_control_output;
+#endif
 int osal_printk(const char *f,...)
 {
+#ifdef WS63_TEST_CONTROL_OUTPUT
+    if(strstr(f,"SERVICE_REMOTE_CALL") || strstr(f,"SERVICE_REMOTE_REPLY") || strstr(f,"PCM_CONFIG_LOCAL") ||
+       strstr(f,"SERVICE_MEDIA"))++model_control_output;
+#endif
 #ifdef WS63_AUDIO_PCM_BASELINE_JOURNAL
     char line[512];va_list args;va_start(args,f);int n=vsnprintf(line,sizeof(line),f,args);va_end(args);
     assert(n>=0 && (size_t)n<sizeof(line));

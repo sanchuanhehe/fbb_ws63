@@ -10,6 +10,7 @@
 #include "ws63_platform.h"
 #include "ws63_native_deadline.h"
 #include "ws63_native_work.h"
+#include "ws63_control_journal.h"
 static uint64_t timer_due;
 static uint32_t timer_generation;
 static unsigned timer_active;
@@ -151,7 +152,10 @@ int main(int argc,char **argv)
         if(core.state!=AUDIO_STREAMING || generated<100)assert(audio_pcm_endpoint_poll()>=0);
         assert(audio_poll(&core)==AUDIO_OK);
     }
-    assert(audio_pcm_endpoint_poll()==1 && audio_pcm_endpoint_reports_flush()==AUDIO_OK);
+    assert(audio_pcm_endpoint_poll()==1);
+    audio_result flushed=AUDIO_E_BUSY;
+    for(unsigned i=0;flushed==AUDIO_E_BUSY && i<WS63_CONTROL_JOURNAL_CAPACITY+2u;i++)flushed=audio_pcm_endpoint_reports_flush();
+    assert(flushed==AUDIO_OK);
     assert(generated==100 && completed==100 && !core.stats.tx_used && !core.stats.rx_used && core.stats.credits==2 &&
         !core.stats.zero_filled && core.stats.consumed==core.stats.rx_delivered && core.stats.rx_delivered>=98 &&
         !core.stats.rx_cancel_after && core.stats.tx_unconfirmed==100 && source_scopes==1 && source_marks==100 && !timer_active && !tx_live && tx_opens==starts && starts==created+1u && !channel.fault);

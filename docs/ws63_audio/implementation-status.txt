@@ -2449,3 +2449,14 @@ r1/正式回调/sink合并验证，复用旧OPEN与预算夹具。8组合每例1
 无HIL/RF/MIC/设备操作。source首末模型跨度990ms，不冒充实板1s或E2E。详sync-frame-
 contract.md及body-pcm-application-software-20261118-r1/review.json。原prehost失败、
 真实控制/native/peer时序、RF责任、高格式低时延/AUTO及M0～M5继续ACTIVE未完成。
+
+2026-11-18 be5b84e6接续：真实service_session在BODY_PERIODIC下漏接已有冷journal，
+与上一轮Host/SSAP夹具覆盖范围不同。已复用48项固定记录，START/STOP/完成事件及
+常规栈快照先复制，实际父连接退休后每次排一条；记录失败不热打印、不改协议结果。
+新manifest journal_version1要求离线观测完整生命周期和真实控制记录，缺失失败；
+旧候选缺省0语义保留。实际会话负面测试及endpoint静止输出/原8组合通过，主机
+1232/1233、工具1351；SDK与静态/回归证据详sync-frame-contract.md当日节及
+body-periodic-journal-software-20261118-r1/review.json。没有修改PCM、头、r1、缓存、
+credit或时隙，没有新HIL/RF/设备操作。下一继续真实绑定/采集身份及原prehost问题；
+唯一空口封装者、实际安全/周期交付/校准时延、高格式/AUTO/恢复/SLE/长测继续未完成，
+goal ACTIVE；本项不证明Host迟到已在硬件消除，不自动重跑已中止矩阵。

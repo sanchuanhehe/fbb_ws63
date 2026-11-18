@@ -8,6 +8,9 @@
 #include "ws63_trace_hex.h"
 #endif
 extern audio_result audio_service_session_report_ready(uint32_t);
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+extern audio_result audio_service_session_reports_ready(uint32_t);
+#endif
 typedef struct {
     uint64_t captured;
     uint32_t generation;
@@ -180,7 +183,12 @@ audio_result ws63_control_journal_flush(uint32_t parent)
     if(parent!=journal.parent)return AUDIO_E_STALE;
     if(journal.flushed)return AUDIO_OK;
     if(audio_get_state(journal.context)!=AUDIO_DISCONNECTED)return AUDIO_E_BUSY;
-    c=audio_service_session_report_ready(parent);if(c!=AUDIO_OK)return c;
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+    c=audio_service_session_reports_ready(parent); /* includes actual parent retirement */
+#else
+    c=audio_service_session_report_ready(parent);
+#endif
+    if(c!=AUDIO_OK)return c;
     c=ws63_native_deadline_quiescent();if(c!=AUDIO_OK)return c;
     journal.busy=1;
     if(!journal.started) {

@@ -7,7 +7,7 @@
 #include "audio_pcm_pattern.h"
 #include "audio_ws63_profile.h"
 #include "audio_service_session.h"
-#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL)
+#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
 #include "ws63_control_journal.h"
 #endif
 #include "ws63_platform.h"
@@ -168,7 +168,7 @@ typedef struct {
     uint64_t accepted_base,delivered_base,cancel_before_base,cancel_after_base;
     audio_stream_handle tx,rx;
     unsigned node,phase,pending,report_captured,report_emitted,last_request;
-#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL)
+#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
     audio_result journal_result;
 #endif
     unsigned stop_requested,stop_submitted;
@@ -743,7 +743,7 @@ static void event_inner(const audio_event *e)
     }
     if(endpoint.trace_start && !endpoint.trace_end &&
        (e->type!=AUDIO_EVENT_COMPLETE || e->operation==AUDIO_STOP))endpoint.trace_end=uapi_tcxo_get_us();
-#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL)
+#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
     if(e->type==AUDIO_EVENT_COMPLETE)(void)ws63_control_journal_event(endpoint.parent_generation,e);
     else
 #endif
@@ -1709,7 +1709,7 @@ audio_result audio_pcm_endpoint_reports_flush(void)
     if(endpoint.phase!=DONE || !endpoint.report_captured || endpoint.fault)return AUDIO_E_STATE;
     r=audio_service_session_media_quiescent(endpoint.parent_generation);if(r!=AUDIO_OK)return r;
     r=ws63_native_deadline_quiescent();if(r!=AUDIO_OK)return r;
-#ifdef WS63_AUDIO_PCM_BASELINE_JOURNAL
+#if defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
     /* Preserve the default parent-retired gate. Journal is observation only:
      * no synchronous hot fallback, no protocol actions or new media queue. */
     r=audio_service_session_reports_ready(endpoint.parent_generation);if(r!=AUDIO_OK)return r;
@@ -1879,7 +1879,7 @@ audio_result audio_pcm_endpoint_attach(uint32_t parent_generation)
 #endif
 #endif
         endpoint.parent_generation=parent_generation;
-#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL)
+#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
         endpoint.journal_result=ws63_control_journal_begin(endpoint.context,parent_generation,audio_backend_generation(endpoint.context));
 #endif
         osal_printk("[AUDIOPCM] ATTACH session=%u parent=%u core_generation=%u irq=0\r\n",

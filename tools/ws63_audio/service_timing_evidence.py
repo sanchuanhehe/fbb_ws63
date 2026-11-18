@@ -928,6 +928,16 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
     result=service_timing_observation(data,parent,generation,epoch,role,bytes.fromhex(wires[0].decode()),True,body_periodic=True)
     p=result['body_policy']['policy_record']
     result['checks']['manifest_MIC_matches_policy']=bool(p and p['mic']==profile['mic_bytes'])
+    if profile['journal_version']:
+        from control_journal_evidence import control_journal_observation
+        journal=control_journal_observation(data,[],[],version=2,baseline=True,expected_parent=parent)
+        result['control_journal']=journal;result['checks']['cold_control_occurrences']=journal['observation_pass']
+        events=[r['event'] for r in journal.get('records',[]) if r['kind']==0]
+        result['checks']['cold_control_single_lifecycle']=[(e['op'],e['state'],e['generation']) for e in events]==[
+            (0,1,generation),(1,2,generation),(2,3,generation),(3,4,generation),(4,3,generation+1),(5,0,generation+2)]
+        wire_records=[r for r in journal.get('records',[]) if r['kind']>=2]
+        result['checks']['cold_control_stream_wire']=bool({r['opcode'] for r in wire_records}=={3,4} and
+            all(r['generation']==generation for r in wire_records))
     receipt=sdu_receipt_observation(data,parent,generation)
     scope=receipt['record'];timing=result['scope_record']
     accepted={v['record']['ticket']:v['record'] for v in receipt['samples'] if v['record']['kind']==0}

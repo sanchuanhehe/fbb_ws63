@@ -7230,3 +7230,20 @@ sync-frame-contract.md当日接入节及timed-body-bridge-software-20261118-r1/r
   P为模型40+ROLE；四条正式/消费匹配和CRC另有独立分析。它们不是campaign UART，
   不补写假SSAP/native/时钟证据来通过periodic-body或硬件验收。源码与准确范围见
   sync-frame-contract.md当日节；firmware/原始HIL结果不改写，无烧录/复位/USB动作。
+
+周期BODY冷控制记录（2026-11-18）：
+  上述 --pcm-body-periodic 构建现在复用原48项control journal；不必也不能借用
+  --pcm-baseline-journal 的两次START测试策略。START/STOP、完成事件、常规栈水位
+  只复制，实际父连接/媒体/SSAP/deadline静止后每次排出一条。满记录计dropped，
+  不热打印、不改变协议结果，缺失证据的轮次不通过。无新增日志任务或媒体队列。
+  manifest新增pcm_body_periodic_journal_version=1，缺省0只用于保留历史候选解释。
+  同一periodic-body CLI对v1额外检查journal v2、六操作完整生命周期及实际START/
+  STOP控制记录。仅endpoint模型的六个完成事件不能代替真实SSAP记录。
+  build输出body-periodic-control-journal-link-audit.json为实际ELF调用见证；不是
+  时延或完整间接调用证明。依赖、输入输出和只构建/只读边界均与上述命令相同，
+  不访问设备、不烧录/复位。定向复现：
+    ctest --test-dir artifacts/ws63-audio/NEW/build -R 'periodic_BODY_control_journal_no_hot_fallback|body_periodic_endpoint_|body_pcm_application_' --output-on-failure
+    python3 -m unittest discover -s tools/ws63_audio -p test_periodic_body_evidence.py
+  新实际service测试控制transport/journal失败边界；其余组合仍是clock/native/Host
+  夹具，不是实板MIC/交付/调度证据。完整回归与五SDK及旧signed对照见
+  docs/ws63_audio/sync-frame-contract.md当日节及body-periodic-journal-software/review。

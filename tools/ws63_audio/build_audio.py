@@ -627,8 +627,9 @@ def cold_record_link(assembly,nm,tx=False,rx=False):
         formatter_print_addresses=[x[0] for x in prints],checks=checks)
 
 
-def baseline_journal_link(assembly):
+def baseline_journal_link(assembly,*,body_periodic=False):
     """Baseline copy/output call sites; no timing or hardware inference."""
+    if type(body_periodic) is not bool:raise ValueError('explicit journal profile required')
     edges=(('audio_pcm_endpoint_attach','ws63_control_journal_begin'),
            ('event','ws63_control_journal_event'),('stack_snapshot','ws63_control_journal_stack'),
            ('cold_wire','ws63_control_journal_wire'),
@@ -639,7 +640,7 @@ def baseline_journal_link(assembly):
            ('audio_pcm_endpoint_reports_flush','ws63_control_journal_flush'),
            ('audio_pcm_endpoint_reports_flush','audio_service_session_reports_flush'),
            ('audio_service_session_reports_ready','ws63_native_llcp_parent_retired'),
-           ('ws63_control_journal_flush','audio_service_session_report_ready'),
+           ('ws63_control_journal_flush','audio_service_session_reports_ready' if body_periodic else 'audio_service_session_report_ready'),
            ('ws63_control_journal_flush','ws63_native_deadline_quiescent'),
            ('ws63_control_journal_flush','render'))
     checks={caller+'->'+callee:cold_control_call_witness(assembly,caller,callee) for caller,callee in edges}
@@ -1662,7 +1663,7 @@ def main():
     if (b'CORE_SCAN version=1' in raw.read_bytes())!=a.pcm_core_scan:raise RuntimeError('Core scan marker mismatch')
     if (b'CYCLE_START_HOLD version=1' in raw.read_bytes())!=bool(a.pcm_start_hold_node):raise RuntimeError('START completion hold marker mismatch')
     if (b'CYCLE_PENDING_RX version=2' in raw.read_bytes())!=a.pcm_pending_start_rx:raise RuntimeError('Pending START RX build marker mismatch')
-    if (b'CONTROL_JOURNAL version=2' in raw.read_bytes())!=(a.pcm_cold_control or a.pcm_baseline_journal) or (b'CYCLE_START_HANDLER version=1' in raw.read_bytes())!=a.pcm_cold_control:
+    if (b'CONTROL_JOURNAL version=2' in raw.read_bytes())!=(a.pcm_cold_control or a.pcm_baseline_journal or a.pcm_body_periodic) or (b'CYCLE_START_HANDLER version=1' in raw.read_bytes())!=a.pcm_cold_control:
         raise RuntimeError('PCM cold control journal/handler marker mismatch')
     if a.pcm_session and not a.peer_discovery:
         if b'RX_STATE_REJECT total=' not in raw.read_bytes():raise RuntimeError('missing linked public RX state partition')
@@ -1911,8 +1912,9 @@ def main():
         (out/'rx-notification-link-audit.json').write_text(json.dumps(linked_rx_notification(disassembly),indent=2)+'\n')
         if not a.device_discovery and not a.peer_discovery:
             (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,a.pcm_cold_control,a.pcm_pending_start_rx,bool(a.pcm_start_hold_node),a.pcm_start_hold_node==a.control_node,a.pcm_due_after_source,media_update=a.iob_media_update,stop_cancel=a.pcm_stop_cancel,stop_slow=bool(a.pcm_stop_sink_node),body_transport=a.pcm_body_transport,body_periodic=a.pcm_body_periodic,symbols=nm),indent=2)+'\n')
-        if a.pcm_baseline_journal:
-            (out/'baseline-journal-link-audit.json').write_text(json.dumps(baseline_journal_link(disassembly),indent=2)+'\n')
+        if a.pcm_baseline_journal or a.pcm_body_periodic:
+            journal_audit='body-periodic-control-journal-link-audit.json' if a.pcm_body_periodic else 'baseline-journal-link-audit.json'
+            (out/journal_audit).write_text(json.dumps(baseline_journal_link(disassembly,body_periodic=a.pcm_body_periodic),indent=2)+'\n')
         (out/'owned-hci-timer-link-audit.json').write_text(json.dumps(owned_timer_edges(disassembly,nm,(out/(prefix+'.map')).read_text(),free_gate=parent_auth or a.hci_fragment_probe),indent=2)+'\n')
         if a.pcm_recovery:(out/'recovery-link-audit.json').write_text(json.dumps(audit_recovery_link(disassembly,bool(a.pcm_stop_node)),indent=2)+'\n')
         (out/'acquisition-probe-link-audit.json').write_text(json.dumps(audit_acquisition_probe_link(disassembly,a.pcm_fail_node==a.control_node),indent=2)+'\n')
@@ -2060,6 +2062,7 @@ def main():
         'device_connect_version':1 if a.device_connect else 0,
         'pcm_body_transport_version':(2 if a.pcm_body_periodic else 1) if a.pcm_body_transport else 0,
         'pcm_body_periodic_version':int(a.pcm_body_periodic),
+        'pcm_body_periodic_journal_version':int(a.pcm_body_periodic),
         'pcm_body_observation_version':int(a.pcm_body_transport and a.pcm_layout_capture and a.pcm_tx_envelope and a.pcm_rx_envelope),
         'pcm_tx_pressure_version':int(a.pcm_tx_pressure),
         'pcm_playout_wake_version':int(a.pcm_session),

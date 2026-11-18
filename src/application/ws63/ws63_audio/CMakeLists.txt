@@ -3400,7 +3400,7 @@ endforeach()
 
 foreach(body_endpoint_mode plain secure)
     set(body_endpoint_target test_body_periodic_endpoint_${body_endpoint_mode})
-    add_executable(${body_endpoint_target} tests/test_body_periodic_endpoint.c platform/ws63_service_timing.c)
+    add_executable(${body_endpoint_target} tests/test_body_periodic_endpoint.c platform/ws63_service_timing.c platform/ws63_control_journal.c)
     target_include_directories(${body_endpoint_target} PRIVATE include core platform app tests/native_stubs)
     target_compile_definitions(${body_endpoint_target} PRIVATE WS63_AUDIO_PCM_BODY_PERIODIC=1 WS63_AUDIO_PCM_BODY_TRANSPORT=1
         WS63_AUDIO_PCM_SERVICE_TIMING=1 WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_SOURCE_JOBS=1 WS63_AUDIO_PCM_RECEIVE_BUDGET=1)
@@ -3418,7 +3418,7 @@ endforeach()
 
 foreach(body_application_mode plain secure)
     set(body_application_target test_body_pcm_application_${body_application_mode})
-    add_executable(${body_application_target} tests/test_body_pcm_application.c app/audio_pcm_endpoint.c platform/ws63_service_channel.c
+    add_executable(${body_application_target} tests/test_body_pcm_application.c app/audio_pcm_endpoint.c platform/ws63_control_journal.c platform/ws63_service_channel.c
         platform/ws63_service_timing.c platform/ws63_service_timed_sdu.c platform/ws63_service_sdu.c platform/ws63_radio_planner.c)
     target_include_directories(${body_application_target} PRIVATE include core platform app tests/native_stubs)
     target_compile_definitions(${body_application_target} PRIVATE WS63_AUDIO_PCM_SOURCE_JOBS=1 WS63_AUDIO_PCM_DURATION_MS=1000 WS63_AUDIO_SERVICE_CHANNEL=1 WS63_AUDIO_PCM_BODY_PERIODIC=1 WS63_AUDIO_PCM_BODY_TRANSPORT=1
@@ -3439,3 +3439,16 @@ foreach(body_application_mode plain secure)
         endforeach()
     endforeach()
 endforeach()
+
+add_executable(test_periodic_control_output tests/test_periodic_control_output.c platform/ws63_service_channel.c
+    platform/ws63_service_timing.c platform/ws63_service_timed_sdu.c platform/ws63_service_sdu.c platform/ws63_radio_planner.c)
+target_include_directories(test_periodic_control_output PRIVATE include core platform app tests/native_stubs)
+target_compile_definitions(test_periodic_control_output PRIVATE WS63_AUDIO_SERVICE_CHANNEL=1 WS63_AUDIO_PCM_BODY_PERIODIC=1
+    WS63_AUDIO_PCM_BODY_TRANSPORT=1 WS63_AUDIO_PCM_SERVICE_TIMING=1 WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_RECEIVE_BUDGET=1 WS63_AUDIO_NATIVE_TEST=1)
+target_link_libraries(test_periodic_control_output PRIVATE ws63_audio_body_periodic_plain_core)
+target_compile_options(test_periodic_control_output PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_periodic_control_output PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_periodic_control_output PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME periodic_BODY_control_journal_no_hot_fallback COMMAND test_periodic_control_output)

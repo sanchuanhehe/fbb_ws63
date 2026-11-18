@@ -2616,3 +2616,70 @@ CPU指令耗时自然推进，没有测得WCET；SOURCE_JOBS使用原3ms声明�
 下一仍需真实Host/SSAP/Controller/peer时序、当前prehost故障与正常两板采集身份；
 RF封装唯一责任/实际MIC/校准时延及完整安全恢复/AUTO/高格式/普通SLE/长测未通过。
 E310保持309、无刷板/复位/停核/USB动作。原失败与M0～M5/高目标保留，goal ACTIVE。
+
+### 2026-11-18 周期BODY真实服务路径的冷控制记录（接续be5b84e6）
+
+上一组合模型真实执行endpoint/core/channel，但Host/SSAP绑定是夹具，未经过实际
+audio_service_session.c。重新沿真实路径核查发现：BODY_PERIODIC没有启用已有
+control journal；START/STOP的本地、远端、延迟方法响应、endpoint完成事件及常规
+栈水位仍可能在活动媒体期同步打印。旧周期候选ELF缺少journal实际调用边，保留
+red-linked-audit.log。这个静态证据证明漏接，不能证明既有迟到全部由打印造成。
+
+本次仅为BODY_PERIODIC接入原48项、每项48B的ws63_control_journal，不创建第二套
+媒体队列/日志任务，不借用BASELINE_JOURNAL两次START的构建语义。START/STOP只
+复制最多6B请求/响应及代次、时刻、结果；正常完成事件和phase0..5栈快照同样复制。
+已有phase6的8项有界记录保持。配置/OPEN及退休后的日志仍保留，故障输出策略未改。
+复用原cold_wire的契约：记录满或上下文错误都不回退到热打印，不改变协议结果；
+overflow/invalid/clock错误会使该轮观测失败，不能丢证后判通过。
+
+输出复用原endpoint_reports_flush，等媒体、deadline、实际父连接退休以及SSAP
+静止后，每次调用排出一条原记录。内层journal_flush再次检查相同父退休门槛，未
+以公开RELEASE或local_idle替代Controller退休。普通固件/旧BODY/1440入口保持原策略。
+align4、EM源重叠拒绝、长度/头/SDU身份、MIC容量、r1、缓存、credit、时隙均未修改。
+
+新test_periodic_control_output编译实际会话代码，单独控制transport和journal边界：
+记录返回RESOURCE/CONTEXT时，START/STOP仍保持真实传输/协议结果且无热输出；正常
+cannot-execute响应、畸形响应和NO_CREDIT分别保留STATE、DATA和NO_CREDIT结果。它
+没有证明UART耗时或实际Controller时序。真实endpoint模型验证父未退休时不输出，
+退休后分次排出；原8角色/node/MIC查询组合仍100产生、99正式=99消费、1次STOP后RX、
+100 UNCONFIRMED退休及credit2。原始CTest输出每池8例的6条生命周期事件完整，四条
+正式/消费记录仍匹配；该模型没有真实SSAP wire，不能用来通过完整周期观测器。
+
+新manifest字段pcm_body_periodic_journal_version=1与旧缺省0分开。read-only周期
+观测器对v1要求原journal v2全部记录、完整六操作生命周期和START/STOP线上控制
+记录，错误/缺失即失败；旧固件/历史输出保留原语义。合成反例明确标注，不补造
+模型或UART中的缺失记录。实际SDK链接审计额外验证服务、事件、栈记录及父退休
+输出调用边；这是静态见证，不是完整CFG、WCET或实板运行证据。
+
+最终结果、原失败、复现命令、源码输入和固件身份统一保存于：
+artifacts/ws63-audio/body-periodic-journal-software-20261118-r1/review.json。
+ASan/UBSan两storage ABI为1232/1232、1233/1233，工具1351项通过。单独定向6项和
+10项observer边界通过；原先父退休夹具未更新导致的失败另存，不删除历史输出。
+SDK/静态内存与原配置回归见同一review，不把构建结果算作加密或普通SLE硬件通过。
+
+五个SDK的438项组件输入与主机测试快照一致；正式工具在构建期间冻结，README只
+在全部构建完成后补充，未改动已冻结构建快照。两个新ELF各14条冷记录/输出调用
+见证通过；原BODY、1440、SLE signed与488032954候选逐字节相同。新signed SHA：
+plain e5c14512864d8e0d9bc777a5d898a50b6f9c9023fec69c1efcf8d67586d761a0；
+secure e3f05c226b13d692c7026cd82db6121a14b205bf54f9aec4219270a0c0e97b98。
+构建名build-body-periodic-journal-{plain,secure,default-body,default-timed1440,
+default-sle}-node1-20261118-r1；精确argv、输入SHA、提交身份及每份manifest的
+独立hash验证均保存在review及其相邻文件中。
+
+静态预算仅指组件已分配输入段，不含对齐、Host/Controller、动态堆、任务栈或EM：
+
+| 候选 | SRAM输入 | 其中可写 | 非SRAM代码/只读 | 选定OPEN路径保留量 |
+|---|---:|---:|---:|---:|
+| plain | 116217B | 116189B | 220548B | 2864B |
+| secure | 120656B | 120628B | 253390B | 2896B |
+
+SRAM相对旧周期候选各增加2392B：journal符号2368B、endpoint增8B、两份退休快照
+合计增16B，已按实际map/nm对账；不是新的媒体缓存。实际采集/派发/投影保留原
+stack_audit分支结果，未知间接边仍为空。未测硬件水位，不能据此判8KiB/7KiB阶段
+门槛或整个安全/异常调用链通过。复现构建仍用原--pcm-body-periodic命令；正式工具
+README补充了主机/observer命令，stack_audit.py对两个新build分别生成原始审计。
+
+此轮仍无刷板/复位/停核/USB/RF动作，不自动重跑prehost中止矩阵。芯片额外封装/
+剥头责任、真实加密、两板周期交付/时延、高格式/AUTO/安全恢复/长测及整个M0～M5
+未完成。下一边界继续真实Host/Controller绑定与采集身份核查，不以冷日志修复或
+模型成功替代两板正式交付，goal保持ACTIVE。
