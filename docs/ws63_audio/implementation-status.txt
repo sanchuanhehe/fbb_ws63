@@ -2611,3 +2611,13 @@ UBSan、1390工具、A/B四SDK/静态安装边与栈审计完成，未计实板�
 publication1，旧0保留；首次.word假边FAIL及修正记录保留。新A/B都含本修复，
 差别只为原Host/入口顺序；旧首轮失败与余7轮未执行仍在。证据见sync-frame-
 contract.md及crypto-publication-software-20261118-r1，原M0～M5 ACTIVE。
+
+2026-11-18 813b0fa4两板8轮已执行，非软件替代实板。共同crypto修复后全部建链
+进入媒体，未强制重现同一1us竞态；不据此声称所有边界闭合。A/B均四轮，G计数
+A0/20/0/0、B7/6/6/3，T波动；全部FAIL，B不提升默认。721正式=消费、51有界CRC
+与16方向首BODY匹配，F=B+4保持。最终所有公开/native pool0/credit2，初始故障
+在途资源另留；正常18尾帧DRAIN。末态两板各1316B构造代码与ELF一致，仍非整镜像/
+RF或安全恢复。B四G首包的native复制与既有source-marked Host回调占用重叠，下一
+按该实测路径核查/优化，不改变r1/2ms/缓存/credit。详细阶段、真实源跨度及未测
+边界见sync-frame-contract.md与crypto-publication-hardware-20261118-r1/review.json。
+未验证SDK重启/恢复、唯一封装/第三方、SLE/E2E/高格式低时延/AUTO/长测，goal ACTIVE。

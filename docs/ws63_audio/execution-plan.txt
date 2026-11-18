@@ -5628,3 +5628,14 @@ Arms都含crypto修复，仅Host入口开关不同；旧失败和未执行7轮�
 preflight支持新授权诊断复位，T closing1/旧quiet=false保留，非全资源/恢复通过。
 详sync-frame-contract.md及crypto-publication-software-20261118-r1。先提交冻结，
 再真实两板验证；不追加无关模型，不移动r1/扩大容差/缓存/credit或更改封装布局。
+
+2026-11-18 813b0fa4冻结后已完成8轮真实ABBA，两臂都有crypto顺序修复，仅B入口。
+G正式=消费0/7/6/20/0/6/3/0，T98/48/99/82/98/85/82/87，721有效消费、51个callback
+CRC/16对首BODY独立核查；八原FAIL保留。B未证明稳定收益，不推广默认。新线索是
+首RX复制完成与同一所有者source-marked整个Host回调重叠，B四G首样本退出前余
+832～1306us，再次入口后已迟，非纯生成CPU或所有缺口根因。下一优先核查source/
+flush/时钟/安全重复计算与重新等待，复用既有优化/有界入口，再做单变量硬件；
+不扩大容差/缓存/credit。所有最终native/public池0和credit2、正常18尾帧DRAIN，
+故障初刻占用仍保留。两板末态1316B不可变构造代码分别匹配ELF，非全镜像/RF。
+见crypto-publication-hardware-20261118-r1/review.json及sync-frame-contract.md。
+SDK周期restart/安全恢复、唯一头/F=B、SLE/E2E/高目标/AUTO/长测/M0～M5仍未完成。

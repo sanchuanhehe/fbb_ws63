@@ -7498,3 +7498,17 @@ BODY RX入口首轮实板异常复核（2026-11-18；读取原证据，不接设
   所有权加native/clock夹具；新负面覆盖纯guard0写、部分enable/发布后失败，非硬件。
   Python沿用unittest discover。原库构造顺序/hash/失败/命令和四SDK见
   crypto-publication-software-20261118-r1，不将软件通过当两板恢复或安全验收。
+
+共同crypto修复后的8轮A/B硬件复核（2026-11-18）：
+  python3 artifacts/ws63-audio/crypto-publication-hardware-20261118-r1/review.py
+  只读冻结plan/campaign/UART/正式endpoint固定快照/构造代码readback；依赖Python3。
+  输出review.json/input-sha256.json，不连接设备或改原verdict。A/B各4轮，全部FAIL，
+  B不因少量交付而成为默认。计数721正式=消费，51callback CRC、16首BODY配对；
+  正式计数不取自原生payload快照。初始FAULT_POOLS和最终REARM_POOLS分别报告。
+  原命令/已终止进程在readiness-crypto-publication-ab-20261118-r1；16次烧录/8次
+  30s观察均实际执行，源首末跨度约0.989～1.280s，不算30s连续PCM。
+  末态code-readback目录保留当次固定3函数的脚本/TCL/ELF符号/代码文件/匹配报告；
+  该动作短暂停/cache-sync/恢复，不reset/写应用/调用固件/读取密钥。它不是全镜像
+  readback或所有分支执行证明，也未对每个历史B镜像读回。不擅自重跑该有设备动作
+  的artifact driver；新读回须先完成已有实验/资源检查并绑定当前实际固件。
+  F=B、RF唯一头、周期重启/安全恢复/普通SLE/高目标/AUTO/长测等仍未通过。

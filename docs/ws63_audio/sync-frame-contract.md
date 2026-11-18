@@ -3486,3 +3486,77 @@ A而混淆变量。旧f3/ef76镜像、首轮FAIL及剩余7轮未执行均保留�
 crypto-publication-software-20261118-r1（artifacts/ws63-audio/）。此节仅软件与构建，
 实板结果随后另记。RX入口效果、真实发布竞态重现/安全恢复、唯一空口封装、F=B、
 校准时延/高格式低时延/AUTO/SLE/第三方/长测与M0～M5仍未完成，goal ACTIVE。
+
+### 2026-11-18 813b0fa4实板：共同crypto修复后的8轮ABBA完成，未通过PCM验收
+
+接续上一矩阵被新故障停止的同一问题，A/B均包含本次crypto发布顺序修复，仅B
+打开现有Host入口RX。固定ABBA ABBA、两G/T映射各重复，不改BODY/PHY/缓存/r1/
+2ms/credit，也没有因中途结果更改轮数或挑样本。16次应用烧录与8次正式采集均
+执行，全部进入正常协商/安装及媒体。原configured_channel_pair_matches八轮均
+true；控制/周期综合观察仍八轮FAIL，所有原control-result未改。
+
+| 轮 | 策略 | G板/T板 | G正式=消费 | T正式=消费 | G准入晚/T派发晚 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | A | 301/305 | 0 | 98 | 96/2 |
+| 2 | B | 301/305 | 7 | 48 | 92/52 |
+| 3 | B | 305/301 | 6 | 99 | 94/1 |
+| 4 | A | 305/301 | 20 | 82 | 77/16 |
+| 5 | A | 301/305 | 0 | 98 | 98/2 |
+| 6 | B | 301/305 | 6 | 85 | 93/15 |
+| 7 | B | 305/301 | 3 | 82 | 90/15 |
+| 8 | A | 305/301 | 0 | 87 | 99/13 |
+
+这些是有限完整会话计数，不是稳态交付率。每轮node1提交100，node2提交100～129；
+实际源首末完成跨度988835～1279673us，1000ms仍是node1 STOP触发，30s仅观察窗口。
+node2随peer STOP/fault而结束。A第1/5/8轮仍为G无正式RX的STREAMING watchdog、T
+随父关闭；B四轮与A第4轮正常STOP/RELEASE，合计18个已正式交付尾帧按原轴DRAIN。
+没有SDK周期再次START/安全恢复硬件通过；板号与G/T交换也不等于已解耦验证全部
+应用client/server角色组合。721次内容有效正式回调=721次实际数字消费；补零、
+取消/拒绝和原生缺口分别保留，不能将其差额整体命名为空口丢包。
+
+16个方向的首TX/RX BODY323按同一OPEN wire和显式wire PDU counter逐字节一致，
+独立生成首320B PCM模式也一致。实际B/P0/F/D仍0x72e4/0x72e6/0x72e8/0x72eb，
+TXPD最终指针F、长度327含MIC4，几何/容量保护不变。51份有界正式回调CRC独立
+校验一致（第7轮G仅3次正式交付，不能凑4个sample）；所有方向bad/duplicate0。
+不从这些结果推出唯一空口头、实际MIC检测能力或第三方标准互通。
+
+资源分阶段记录：故障初刻FAULT_POOLS仍有1～2个TX、credit0～1、native done等
+在途项，原数据完整保留；随后REARM_POOLS在重置core之前核对公开/native used0、
+credit2及描述符/buffer/queued/inflight/completed0，REARM_RETIRED另报parked。
+正常轮用原STATS/ledger，最后所有16次coherent拥有字段13项0、CPU running。
+这证明所记录的退休/额度，不证明RF成功、全部Controller未来引用或自动安全恢复。
+TX_UNCONFIRMED不改义；没有把初刻有占用改写为“始终资源0”。可见正常冷报告的
+8KiB Host峰值最高4468B、overflow0，未覆盖的故障阶段仍缺完整冷栈水位报告；有限
+实测值不作为全部路径栈上界，7KiB工程门槛未因此升级为安全证明。
+
+本次8轮未再出现先前的“参考变化且身份已消耗、调度0”失败，但未强制复现同一个
+1us物理时序，不能仅因8次成功建链宣称竞态所有边界已硬件证明。矩阵结束且资源
+静止后，对最后A固件两板各读回init_sed/create_es_task/crypto_install三个不可变
+函数，共各1316B，与实际ELF逐字节/哈希一致并恢复running。这增强已安装代码
+身份；不是全镜像readback、B全部轮次代码读回或证明所有分支已执行。原观察器的
+installed_image_proven/full_acceptance保持false。
+
+入口B未证明稳定收益，不提升为默认：A的G计数0/20/0/0，B为7/6/6/3，T也波动。
+新直接线索来自第2轮G同板时间：RX counter11的payload已复制/envelope结束
+3321991us，本地source index1/ticket2、Host post191的整个回调3319377..3322888us
+尚未返回，退出后才在3323210us进入RX；条件target latest3322951us。源标记Host
+回调余897us，加下一次入口322us，已经跨过剩余960us预算。它是不同方向帧在
+同一Host所有者内的重叠，不是将本地TX与对端同帧误关联，也不是纯生成CPU耗时。
+B的四个G首包都有此类有界重叠（余832～1306us）；另一端也有一例。该样本支持
+继续核查当前回调的source/flush/时钟/安全检查和再次等待，不支持将所有迟到归因
+单一阶段。下一复用既有观测/优化和有界工作入口，针对实际占用安排单变量硬件
+验证；不单纯移动r1、放宽2ms或增加队列/credit。
+
+证据入口（artifacts/ws63-audio/）：readiness-crypto-publication-ab-20261118-r1
+含冻结计划/每轮命令/退出/原preflight；control-crypto-publication-ab-0{1..8}-*含
+原UART/观察FAIL；flash-crypto-publication-ab-*及snapshot-crypto-publication-ab-*
+保留16次烧录与现场。独立复现python3 crypto-publication-hardware-20261118-r1/
+review.py（从仓库根补齐上述完整前缀），核查170项原输入，review.json含逐方向
+原计数、原因、CRC、布局、占用重叠、资源与栈记录。代码读回另在crypto-publication-
+code-readback-20261118-r1/，其原TCL/ELF符号/expected/actual/hash与过程完整保留。
+源码813b0fa4d94ce483e0d5c28e71bb842e0444d6e8；四固件sign/ELF/manifest完整SHA
+在matrix-plan.json和crypto-publication-software-20261118-r1/review.json。
+
+旧pre-media失败、此前四轮FAIL和298/300等历史不改。RF仍309；F=B未做，完整线上
+封装责任/分片多PDU、加密负面与恢复、普通SLE、校准E2E、既定高格式低时延/AUTO/
+长测及M0～M5全部继续按原门槛推进，未完成，goal ACTIVE。
