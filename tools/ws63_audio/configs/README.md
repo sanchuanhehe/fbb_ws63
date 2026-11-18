@@ -178,3 +178,12 @@ example. This JSON is an explicit recipe, not a new generic config executor.
 Four recorded failure slots and all original media gates remain unchanged;
 uncaptured failures stay UNKNOWN. Config/build do not touch devices; flashing,
 campaign reset and parked snapshot effects follow existing documented tools.
+
+`pcm-periodic-single-fragment.json` records four actual A301/B301/B305/A305
+trials. Both arms resolve the existing SHA-pinned body-rx-chain recipe with
+no extra arguments; the difference is the frozen source/images, only production
+core/audio_periodic.c. Do not rebuild the old arm at new HEAD and claim image
+identity. It records source trigger1000ms and30s observation separately. JSON
+and builds have no device effects; existing explicit flasher/campaign/parked
+snapshot effects and authorization apply. Original FAILs and failed-prefix
+censoring remain; this config is not an advertised mode or M0-M5 acceptance.

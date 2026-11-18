@@ -1,3 +1,14 @@
+2026-11-19 17712a80单片核心A/B四轮实板（goal ACTIVE）
+原定A301/B301/B305/A305全部执行；A214/B220正式=消费、bad/重复0，4原总FAIL
+保留，无一致交付改善证明。8终态资源0/credit2，16尾帧全消费，815 TX退休仍全
+UNCONFIRMED；真实源0.988945..1.039834s，30s仅观察。原生BODY/同包/描述符与32
+callback CRC匹配，不证RF唯一封装/第三方。B前缀解析64..82us及342/497us长样本
+均保留，不做筛选或跨轮逐帧配对。FIFO驻留反例超过当前模型Host1000us输入。
+下一优先统一source完成/完整SDU receipt/Host处理起止与服务预算，再由原模型正常
+协商A/R/安装，不只移动本地r1/容差/缓存，不叠加无证据微优化。SDK再次START/
+安全恢复、普通SLE、AUTO/高格式低时延/长测及M0～M5仍未完成。详post-phase-
+budget.md及periodic-single-fragment-hardware-20261119-r1/seal.py，原始FAIL保持。
+
 2026-11-19 单片周期接收核心等价优化软件冻结（goal ACTIVE）
 fragments1直接组counter/片0及已验证SDU上界，省去4次64bit除/余；多片/全部
 身份/头/长度/别名/时钟/重复/期限检查保持，observe位置不动。两池各24相关模型/

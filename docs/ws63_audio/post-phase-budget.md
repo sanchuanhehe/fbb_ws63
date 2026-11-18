@@ -637,3 +637,60 @@ G1000ms本地STOP触发/30s观察，实际源跨度另计。相同追踪、格�
 前序/桥接等待，不将8个前缀推广为175帧根因，旧FAIL/167未采样及UNCONFIRMED
 保留。先选择性提交、确认两板静止再运行；无RF/LA/ES8311操作。协议更新/AUTO、
 安全恢复/SDK再次START、普通SLE、高格式低时延/长测和M0～M5仍未完成。
+
+## 17712a80 单片核心四轮实板：有界改动保留，不能解决整体迟到
+
+固定A301/B301/B305/A305已全部执行（A=d9ff原核，B=17712单片等价分支），8次
+应用烧录都有成功metadata和冻结signed hash；每轮正常STOP/RELEASE/静止后才进入
+下一轮。两臂生产C/H只有core/audio_periodic.c不同，均F=B+4/BODY323/PCM320/10ms/
+加密/fresh pair/相同trace1与Host服务/60ms/r1/本地2ms/credit2/PHY。旧FAIL不改。
+
+|轮|臂|G板|G正式=消费|T正式=消费|G准入迟拒|G/T补零|
+|---|---|---|---:|---:|---:|---|
+|1|A|23121301|7|99|92|83/1|
+|2|B|23121301|12|100|87|74/0|
+|3|B|23121305|8|100|91|79/0|
+|4|A|23121305|8|100|93|84/0|
+
+A合计214正式=消费、168补零、185准入晚/1迟派发；B220正式=消费、153补零、
+178准入晚/1迟派发。全部bad/重复/ISR应用回调0，32个有界callback CRC独立重算
+一致，8个方向首BODY同包内容/identity及TXPD327检查通过。4轮首/前8 live map和
+实际transition检查通过。4份原PCM总FAIL仍保留，6帧总数差不能称稳态改善/99.9%。
+
+A的8个G失败前缀BODY解析到准入墙钟96/96/92/86/102/87/78/73us；B前缀64/82/71/80/74/75us
+以及342/497us长样本均保留，不筛除抢占/IRQ长样本，不把不同实际失败组当逐帧配对。
+新的单片跳过分支在ELF存在是确定事实，但有限失败前缀不能度量全帧CPU收益/WCET。
+两臂仍有0.8ms以上FIFO驻留，B样本最高最小驻留1474us；这个区间还含ISR尾部/Host
+前序/bridge，不把所有等待叫某函数CPU或统一归给relay。取出后的单片数学优化不能
+解释或修复这些既已存在的等待。未扩大记录容量/队列、未放宽门槛/更改期望载荷。
+
+当前候选Host交付输入AUDIO_WS63_PERIODIC_HOST_US=1000仍是工程模型值；实际单板
+FIFO驻留本身已有超过1ms的反例，尚不含发布前接收/复制和取后处理，不能作为已验证
+响应上界。source_job_us3000指向整段Host返回，也不能混同生成完成或Controller
+adapter完整SDU receipt；必须分别对齐这几个真实边界再使用预算。不能再靠少量
+算术微优化把未闭合的预算解释成通过。
+
+下一优先接续既有audio_iob_service/business/source phase/planner：核对完整SDU
+receipt、native publication、radio结束、Host准入/正式回调/消费各输入语义和所需
+工程余量。若需要改变A/R，必须让同一预算结果贯穿标准OPEN协商、对端合法/支持/
+资源校验、安装与观测，明确模型/实测/未知上界；不得只移动本地target、改2ms或
+把未校准偏移称精确r1。运行期仍走正常更新及旧/新轴/资源生效流程，不绕过0x25/26
+未完成边界，也不以换静态常数冒充业务AUTO。保留policy1/这四轮作为原对照。
+
+815 TX安全退休/Host取回，仍全UNCONFIRMED；8终态owned13字段0、公开池0、credit2/
+FREE2、CPU恢复。16 eligible STOP尾帧全消费、取消0，没有SDK再次START/安全恢复
+的新验收。真实源完成跨度0.988945..1.039834s，1000ms为G本地STOP触发、30s是
+观察窗口，非持续1h/24h或已校准端到端。RF唯一封装/第三方仍未测，E310309接线不改，
+无LA/ES8311结果。原UNKNOWN/补零逐帧缺证、M0～M5/高格式低时延/AUTO/SLE/恢复
+及长测全部继续未完成，不降低已批准目标。
+
+复现：tools/ws63_audio/configs/pcm-periodic-single-fragment.json固定源/两臂固件
+SHA/实际顺序，复用先前recipe的相同arguments，无新开关/框架。build不操作设备，
+serial_flash/campaign/退休snapshot保持原设备效果与两板授权。仅读离线复核：
+`python3 artifacts/ws63-audio/periodic-single-fragment-hardware-20261119-r1/seal.py`。
+原始control/flash/snapshot-periodic-single-fragment-*-20261119-r1及readiness同名目录；
+review/summary/输入SHA/初次离线分析错误在periodic-single-fragment-hardware-20261119-r1。
+复制旧分析脚本曾误以为“B”为旧F=B布局；原报错保留，现按两臂冻结manifest0核对
+F=B+4，不更改固件、UART、控制结果或正式观察器/质量判据以让当前轮通过。
+软件/模型/两SDK见上一节，实际B固件signed SHA保持5d048e0f/1e80f5fd，不将旧软件
+或本局部结果计为M0～M5完成，goal ACTIVE。

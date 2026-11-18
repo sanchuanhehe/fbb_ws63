@@ -1,0 +1,87 @@
+{
+  "version": 1,
+  "arguments_recipe": "Resolve pcm-body-rx-chain.json pinned parent arguments plus its existing extra_arguments; append nothing",
+  "recipe": "pcm-body-rx-chain.json",
+  "recipe_sha256": "1aab618c5b807af6fdf3c62f353684bb168570433e34029ff82513e7974d44e3",
+  "source_commit": "17712a8080f00fd6bf65418816da9817b25a79b4",
+  "control_source": "d9ff9b8e3d90abef309ac6dcd5333741d4343d47",
+  "images": {
+    "A": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-body-rx-chain-node1-20261119-r2",
+        "files": {
+          "manifest.json": "dc2eb03efdd1c41604f04e4922e22a2e80a3e193583d622eda818a87dffedf46",
+          "ws63-audio.elf": "cce14afb48fcdb7a99937d0a20cbbe0e4b72d4f9f4ff55932823149e972d5857",
+          "ws63-audio-sign.bin": "3a151d81a5d019eb1e40467e18affed554eb1ea61b2ab07b1c06047978f72667"
+        },
+        "source_commit": "d9ff9b8e3d90abef309ac6dcd5333741d4343d47"
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-body-rx-chain-node2-20261119-r2",
+        "files": {
+          "manifest.json": "448d6cfdfe013752a2752455e39dc61a9f4a837fb314c9a0bce8f5aaea512074",
+          "ws63-audio.elf": "a9c2ec3c047296b659e961526971742837fc09164af91c3959e497e1f0f6942b",
+          "ws63-audio-sign.bin": "0616bf4fe63a0c23cd966872d2bc3c83eaaa2c21039c7976bf9893e4d95516fe"
+        },
+        "source_commit": "d9ff9b8e3d90abef309ac6dcd5333741d4343d47"
+      }
+    ],
+    "B": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-periodic-single-fragment-node1-20261119-r1",
+        "SRAM_inputs": 127109,
+        "selected_OPEN": 2896,
+        "files": {
+          "manifest.json": "0bef759c3b2f8642cef8358f1f04f10dd1c2c83dbb3a4075efde31280d3337c7",
+          "ws63-audio.elf": "e3d26060abfccf22126cfd1d4f00bd9853e8f052c9be68bc77d1dc06f395d07d",
+          "ws63-audio-sign.bin": "5d048e0f2833432cbb409f3aea9ad5aa845a96332968ff5c7a7b4fa7c60ce429"
+        },
+        "source_commit": "17712a8080f00fd6bf65418816da9817b25a79b4"
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-periodic-single-fragment-node2-20261119-r1",
+        "SRAM_inputs": 127109,
+        "selected_OPEN": 2896,
+        "files": {
+          "manifest.json": "2457dec244f02f7778bd072b2e217f5dd4b52543f09377ebf2ffa06842ab662d",
+          "ws63-audio.elf": "e57bc18026207c9a83b78ab297a625bf7d607e19351af70dbbdb7d64f3893a83",
+          "ws63-audio-sign.bin": "1e80f5fd5b5fc3c4334e7fb5f39120cbb673e309a14c228cca2e86964549f1d2"
+        },
+        "source_commit": "17712a8080f00fd6bf65418816da9817b25a79b4"
+      }
+    ]
+  },
+  "rounds": [
+    {
+      "index": 1,
+      "arm": "A",
+      "G": "23121301"
+    },
+    {
+      "index": 2,
+      "arm": "B",
+      "G": "23121301"
+    },
+    {
+      "index": 3,
+      "arm": "B",
+      "G": "23121305"
+    },
+    {
+      "index": 4,
+      "arm": "A",
+      "G": "23121305"
+    }
+  ],
+  "source_trigger_ms": 1000,
+  "observation_seconds": 30,
+  "production_delta": [
+    "core/audio_periodic.c"
+  ],
+  "full_acceptance": false,
+  "device_effects": "Config/build no device action. Existing serial_flash writes app+nRESET; control_campaign resets both authorized boards; retired snapshot halt/read/resume."
+}
