@@ -40,11 +40,74 @@ def fixture(pdus=1,mic=0,arg=0):
     return r
 
 
+def native_rx_fixture(pdus=1,mic=0,arg=0):
+    r=fixture(pdus,mic,arg);n=8*pdus;size=320//pdus+3
+    r.update(native_receive_version=1,native_rx_counts=[1,n,n,n,2,1,0,0,0,n,0,1],
+        native_rx_custody=[n,n,n,0,0,0,0,0,n,0,1,1,0,n,n,0,0,0],native_rx_records=[],native_rx_pds=[])
+    for frame in range(8):
+        base=100+frame*pdus-pdus;records=[];pds=[]
+        for part in range(2):
+            records.append([11,1,2,size,0x8000,base,0,frame+5,frame+5,part*8,1000+frame*80,25] if part<pdus else [0]*12)
+            pd=bytearray(72)
+            if part<pdus:
+                pd[2:4]=(0x8000).to_bytes(2,'little');pd[4:6]=(part*8).to_bytes(2,'little')
+                pd[16:18]=(100).to_bytes(2,'little');pd[18:20]=(1000+80*frame).to_bytes(2,'little')
+                pd[26:28]=((size+mic)<<5).to_bytes(2,'little')
+            pds.append(pd.hex())
+        r['native_rx_records'].append(records);r['native_rx_pds'].append(pds)
+        for _ in range(pdus):
+            call=dict(name=COUNTERS[1],pc='0xa70102',args=[2,1],input_hex=(bytes(6)+(base|(1<<39)).to_bytes(5,'little')).hex(),result=base)
+            r['counter_calls'].append(call);r['native_entries'].append(dict(name=call['name'],pc=call['pc']))
+    return r
+
+
+def native_review(r,profile='plain'):
+    return independent_review(r,profile,counter_functions_required=True,formal_core_required=True,native_receive_required=True)
+
+
 def review(r,profile='plain'):
     return independent_review(r,profile,counter_functions_required=True,formal_core_required=True)
 
 
 class FormalCoreEvidence(unittest.TestCase):
+    def test_native_receive_scope_and_all_combinations(self):
+        for pdus in (1,2):
+            for mic in (0,4):
+                for arg in (0,1):
+                    r=native_rx_fixture(pdus,mic,arg);profile='secure' if mic else 'plain'
+                    self.assertTrue(native_review(r,profile))
+                    self.assertFalse(review(r,profile))
+                    self.assertFalse(native_review(fixture(pdus,mic,arg),profile))
+                    self.assertFalse(independent_review(r,profile,native_receive_required=True))
+                    self.assertFalse(independent_review(r,profile,counter_functions_required=True,
+                        formal_core_required=True,native_receive_required=True,formal_local_fifo_required=True))
+        for flag in (0,1,None,'1'):
+            self.assertFalse(independent_review(native_rx_fixture(),'plain',counter_functions_required=True,
+                formal_core_required=True,native_receive_required=flag))
+
+    def test_native_receive_requires_every_counter_and_metadata_field(self):
+        from native_tx_contract import NATIVE_RX_FIELDS
+        original=native_rx_fixture(2,4,1)
+        for name in NATIVE_RX_FIELDS:
+            bad=copy.deepcopy(original);bad.pop(name);self.assertFalse(native_review(bad,'secure'),name)
+        for name in ('native_rx_counts','native_rx_custody'):
+            for i in range(len(original[name])):
+                for value in (original[name][i]^1,bool(original[name][i])):
+                    bad=copy.deepcopy(original);bad[name][i]=value;self.assertFalse(native_review(bad,'secure'),(name,i))
+        for frame in (0,7):
+            for part in (0,1):
+                for i in range(12):
+                    bad=copy.deepcopy(original);bad['native_rx_records'][frame][part][i]^=1
+                    self.assertFalse(native_review(bad,'secure'),(frame,part,i))
+                for i in range(72):
+                    bad=copy.deepcopy(original);pd=bytearray.fromhex(bad['native_rx_pds'][frame][part]);pd[i]^=1
+                    bad['native_rx_pds'][frame][part]=pd.hex();self.assertFalse(native_review(bad,'secure'),(frame,part,i))
+        for key,value in (('result',0),('args',[1,1]),('args',[2,0]),('args',[2,True]),('input_hex','00'),('pc','0xa70104')):
+            bad=copy.deepcopy(original);bad['counter_calls'][-1][key]=value
+            self.assertFalse(native_review(bad,'secure'),key)
+        bad=copy.deepcopy(original);bad['counter_calls'].pop();self.assertFalse(native_review(bad,'secure'))
+        bad=copy.deepcopy(original);bad['native_entries'].pop();self.assertFalse(native_review(bad,'secure'))
+
     def test_local_fifo_requires_exact_explicit_evidence_scope(self):
         for pdus in (1,2):
             r=fixture(pdus);r['formal_local_fifo_version']=1

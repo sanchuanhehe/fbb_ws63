@@ -5524,3 +5524,19 @@ validate期间过期；旧radio-only处理时间策略保留。BUILD/REQUEST及m
 media_session分类修正，失败/成功镜像相同，普通PCM门禁不删除。详device-discovery.md
 与discovery-ingress-software-20261118-r1/review.json；新客户端实板/故障、server/
 安全history、标准数据面/高目标/AUTO/安全恢复/SLE/第三方/长测及M0～M5未完成。
+
+2026-11-18 0474ed6b接续：实际原生RX/标准交付组合（goal ACTIVE）
+复用native_tx_contract显式native-receive：实际内容ISR复制/释放、固定FIFO任务借用、
+原厂RX counter、标准BODY拆头/重组、公开正式回调与数字消费在同一RV32执行。八VM
+64SDU/96PDU，EM释放即销毁、96副本全退休；STOP静止/epoch恢复/解绑与TX credit对账。
+单/双PDU及原始SED0/800均为声明式软件组合，不称角色交换或SDK多片支持；重启后
+未发新PCM。工具1372、全量1244/1245 ASan/UBSan、八旧VM通过；旧100例只读重放。
+本轮生产225输入与0474一致，未新构建SDK或操作设备；r1链接、socket、SED夹具、
+/tmp配额及漏pool flag的名义1440尝试均保留，最终正确1440-r3才合格。只清理本轮
+已退出构建中间文件，保留完整源码/日志/命令/JUnit/选定二进制与哈希凭据。
+详sync-frame-contract.md当日节及native-rx-formal-software-20261118-r1/review.json；
+最终源码commit见同目录delivery-source.json。原厂全RX ISR/ROM长度、transport/clock/
+MIC及task桥仍有显式夹具，未执行整份service_channel/实际协商，不合并其他模型当
+完整板端通过。继续实际平台/唯一头责任及独立协议缺口，不开放SDK guard、不重启
+旧矩阵；RF仍309，旧失败、UNCONFIRMED/UNKNOWN、真实时延/高格式/AUTO/恢复/SLE/
+第三方/长期运行与原M0～M5未完成。

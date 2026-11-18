@@ -7352,3 +7352,26 @@ sync-frame-contract.md当日接入节及timed-body-bridge-software-20261118-r1/r
   版本1仍报告owner-processing和callback_ingress_age_observed=false；版本2要求
   精确时钟声明、配对版本和回调范围内的源时间。输出JSON及输入SHA，没有安装/复位
   选择证明，不推断配对/PCM/第三方互通。保存的新构建还没有实板运行，不新增支持能力。
+
+实际原生RX到标准重组/正式PCM的RV32组合（2026-11-18；纯软件）：
+  python3 tools/ws63_audio/native_tx_contract.py NEW --qemu LOCAL_QEMU --probe-dir LOCAL_SCRIPTS \
+    --case-set formal-sdu --native-receive --counter-functions native --profiles plain secure
+  依赖原RV32工具链、017a库、本机strict-ROM QEMU及已保存三个RSP/probe模块；可复用
+  formal-core-native-20261117-r7/probe-support。只使用本地调试socket，不访问USB、
+  UART、网络，不烧录或复位。输出NEW的冻结源码/驱动/依赖SHA、ELF/map、逐例JSON。
+  显式模式执行actual raw RX内容ISR、复制/释放、任务FIFO借用/退休，原厂get_base，
+  及标准assembler/public core/sink；传输RXPD/SED、ROM长度/MIC查询、释放/唤醒、
+  时钟和control完成仍为夹具。测试桥不是整份service_channel，未执行原厂全RX ISR。
+  八VM/64SDU/96PDU，完整/倒序双片、复制后销毁EM、借用重入、STOP静止/epoch恢复/
+  解绑/credit对账；重启后未发新PCM。plain/secure仅MIC查询，不是射频/真实安全通过。
+  本模式隔离EM32KiB、RX队列在formal银行；旧模式仍4KiB。ELF绝不能烧板。
+  --formal-local-fifo与其他case-set不可混用；审查器需显式native_receive_required，
+  旧oracle拒绝新记录，不能将拓展证据默默降级。逐字节头/长度、RXPD/计数器/借用/
+  正式回调和消费由原工具独立核对。测试：
+    PYTHONPATH=tools/ws63_audio python3 -m unittest test_native_pcm_contract test_native_tx_contract
+  全量主机回归沿用test_host NEW --sanitize [--pool-1440]；新RV32模式不是ASan镜像。
+  若/tmp配额不足，可将TMPDIR设置到已创建的本任务artifacts/NEW/compiler-tmp，并用
+  test_host默认artifact build（不选--temporary-build）；不得清理其他任务。沙箱拒绝
+  QEMU socket与编译配额都应保留失败，本工具不会改变设备访问权限或自动重试。
+  最终参数/原始失败/实际命令/限制见sync-frame-contract.md当日节及
+  native-rx-formal-software-20261118-r1/review.json；不开放SDK多片/restart/恢复能力。

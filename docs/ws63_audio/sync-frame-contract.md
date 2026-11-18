@@ -2940,3 +2940,76 @@ secure ELF SHA256：e348616f4d1a540b4e622e80a2be9d044bbb206e3f2056f7d94f6b291f0d
 header及原工具/测试/docs；不启用SDK周期restart、多PDU、更新或安全恢复guard。
 下一继续实际平台绑定/正常协商与接收交付缺口。RF唯一头、实际MIC、全帧接收、
 校准时延、旧失败/UNKNOWN/补零、高格式低时延/AUTO、恢复/SLE/长测及M0～M5未完成。
+
+### 2026-11-18 接续0474ed6b：实际原生RX复制与正式周期交付的RV32组合
+
+用户维持E310 RX2接23121309，继续软件核查。开始及接续时只读进程清单无活动板端
+实验；本轮没有烧录、复位、串口或RF动作，不重启旧prehost失败矩阵。生产数据面、
+align4、EM源重叠/MIC容量、原地址恢复、缓存/r1/2ms门槛/credit/时隙均未改变。
+
+此前formal-sdu的transport直接调用标准重组器，绕过实际原生RX描述符消费和FIFO。
+现复用同一工具，新增显式`--native-receive`，仅可与formal-sdu/native counters
+及plain/secure查询profile使用；不新增生产入口，不与local-FIFO证据相互降级：
+
+```text
+纯320B公开PCM → 实际SDU/BODY准备及native TX所有者 → 原厂TXPD/计数器指令
+ → [声明式RXPD/SED传输及ROM长度/MIC查询、描述符释放夹具]
+ → 实际evt_task_gle_iob_process_rx_content_isr
+ → 实际有界复制 → 释放RXPD（夹具立即销毁原EM载荷及描述符）→ 仅记录有界唤醒
+ → 实际ws63_native_iob_poll/poll_budget（任务借用FIFO尾）
+ → [显式测试桥：以记录的native_base/air_control、已接受几何及origin求周期身份]
+ → 实际audio_periodic_push_identified严格拆头/重组/周期交付
+ → 实际audio_backend_receive/audio_poll → 正式应用回调 → 绝对数字sink消费
+```
+
+方括号是夹具，尤其测试桥不等于执行了整份ws63_service_channel.c。本轮没有执行
+原厂全描述符ISR、实际SSAP/LLCP、无线时钟、加解密/MIC、ES/EEQ或RF。TX live/security
+判断仍为既有夹具，测试构建只将RX模块内未使用的同名TX-live/fail符号隔离；没有在
+生产替换函数。原库017a的六个构造/计数器section保持逐字节一致，RX get_base(2,1)
+也执行原厂指令，实际RX父/子指针、代次、复制、借用和队列退休由生产C执行。
+
+同一软件BODY契约保持B0/B1/组内编号＋N字节数据；完整段`00 0a 00`＋320B，两个片
+为`02 05 00`＋前160B、`06 05 00`＋后160B，刻意倒序到达。组内SDU编号均0，公开
+序号5..12由独立native计数器/几何/origin映射，不将payload、ticket或event当全局
+SDU编号。实际RX记录保留parent generation11、child2、公开RX epoch1、原生base、
+group/event、control、coarse/fine；后者均是声明式输入，不宣称RF字段实测。
+
+隔离EM为32KiB：两个TX块512..3576、TX SED3616..3812、RX SED3812..4008、RXPD
+4096..4168、RX buffer16384..17916，分别归属且不重叠。TXPD仍指向align4的BODY起点
+516/2048，未P−2写值或RX skip2；原厂PD长度为BODY＋MIC查询的0/4B，不能等同完整
+PHY长度。代码/固定池增加只在QEMU测试银行：RX C及测试桥放audio code银行、RX
+队列放原formal workspace，均保留边界断言；不是板端布局、SRAM或栈上界。
+
+八个新鲜VM＝单/双PDU几何×plain/secure MIC查询×原始SED168的0/0x800；原始值不是
+已验证G/T角色或帧模式。64个模型SDU全部正式回调/消费，96个PDU的载荷在EM销毁后
+仍正确，96次RXPD释放/副本退休，96次有界通知，96次任务回调。每次借用中重入poll
+被拒绝；两次STOP静止、旧epoch直接resume拒绝、新epoch恢复及原owner复用、live
+unbind拒绝、最终退休解绑，均执行实际RX C；最终副本/借用/绑定0，TX FREE2、公开
+credit1/池0、16次原buffer地址恢复。64次TX完成仍是UNCONFIRMED。START后没有发送
+新PCM，不能把本例称为完整重启流；两完整流的endpoint模型仍作为独立证据保留。
+
+独立审查逐字节重建每个BODY/TXPD/RXPD、核对所有RX元数据及custody18项、原厂两
+句柄计数器的输入/返回/调用数与同一代码地址，验证全部正式PCM和消费hash。旧模式
+拒绝新证据字段；缺字段、错长度/状态/时戳/编号/布尔伪整数或部分完成不得通过。
+RX错误/缺片/超时/旧事件等原有主机测试未被新正向组合替代。双PDU软件组合不能
+开放实际周期service_timing仍拒绝的几何，也不改变能力声明或SDK guard。
+
+最终ELF仅供QEMU，禁止烧板：plain SHA256
+f51463830415ad291d113fbb0670e6976044cb2fb8d9437b2ea0e9c36f9b55ec；secure SHA256
+51cbc2cabf11109a11eac763da54cfb95cbd61acb1ebbcf80813caed15dd02fc。
+证据根`artifacts/ws63-audio/native-rx-formal-software-20261118-r1/review.json`；最终VM
+`native-rx-formal-20261118-r6`保存441项冻结组件输入、工具/脚本、ELF/map/原对象与
+逐例观测。重现见tools README；生产225项与0474ed6b一致，本轮未新构建SDK，复用
+其四构建记录，不能称新固件已验证。两个存储ABI完整ASan/UBSan回归1244/1245、
+1372工具测试及八个新/八个旧VM通过；另只读重放旧100例（不启动旧VM、不改输入）。
+
+保留r1符号/隔离银行失败、r2 socket拒绝、r3未初始化的未选SED字节导致独立审查
+失败、r4中间成功、r5编译/tmp配额失败；不将r3的C断言成功冒充独立验证成功。三次
+主机构建及两轮工具测试的/tmp配额失败也保留。nominal1440-r2忘记pool flag，实际
+640并明确拒作1440证据；r3才以正确flag验证1440。仅清理本轮已退出构建的中间文件，
+保留源码/命令/日志/JUnit/缓存/选定二进制及哈希清理凭据，未触碰其他任务目录。
+
+这证明已声明的BODY可经实际RX副本所有权进入标准身份/重组/公开回调/sink，不证明
+空口没有额外硬件头或芯片自动剥头，唯一封装责任仍未由RF闭合。普通默认opaque、
+隔离BODY候选、旧失败/298/300、UNKNOWN/补零/STOP、Host迟到、实际MIC/校准时延、
+高格式低时延/AUTO、恢复/普通SLE/第三方/长测与M0～M5保持独立且未完成，goal ACTIVE。

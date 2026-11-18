@@ -2,7 +2,13 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#ifdef WS63_TX_CONTRACT_NATIVE_RX
+uint8_t ws63_test_em[32768];
+extern void *contract_rx_env(uint16_t);
+extern void *contract_rx_lm(uint16_t);
+#else
 uint8_t ws63_test_em[4096];
+#endif
 uint32_t g_em_size=sizeof(ws63_test_em);
 uint16_t g_em_comm_txpd_desc_offset=64,g_em_gle_tx_buff_data_size=644,g_em_gle_tx_buff_data_offset=512;
 static uint16_t allocated_original[2];
@@ -53,8 +59,16 @@ uint64_t evt_task_gle_iob_get_base(uint16_t h,unsigned rx) { assert(h==1 && !rx 
 int ws63_native_iob_tx_live(uint16_t h,uint32_t g) { return live && present && h==1 && g==11; }
 void ws63_native_iob_fail(uint16_t h,uint32_t g,audio_result r)
 { assert(h==1 && g==11 && r!=AUDIO_OK);live=0;++errors; }
-void *evt_task_comm_env_get(uint16_t h) { return h==1 && present && lookup_mode!=3?(lookup_mode==1?nodes[0]:env):NULL; }
-void *lm_comm_get_desc_env(uint16_t h) { return h==1 && present && lookup_mode!=2?(lookup_mode==4?aux[0]:lm):NULL; }
+void *evt_task_comm_env_get(uint16_t h) {
+#ifdef WS63_TX_CONTRACT_NATIVE_RX
+    if(h==2)return contract_rx_env(h);
+#endif
+    return h==1 && present && lookup_mode!=3?(lookup_mode==1?nodes[0]:env):NULL; }
+void *lm_comm_get_desc_env(uint16_t h) {
+#ifdef WS63_TX_CONTRACT_NATIVE_RX
+    if(h==2)return contract_rx_lm(h);
+#endif
+    return h==1 && present && lookup_mode!=2?(lookup_mode==4?aux[0]:lm):NULL; }
 int encrypt_is_tx_mic_en(uint16_t h) { assert(h==1);return (int)mic; }
 #ifdef WS63_TX_PREFIX_TEST
 static void *model_prog[2],*model_tail;

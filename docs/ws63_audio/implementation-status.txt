@@ -2510,3 +2510,15 @@ radio-only策略保留。1244/1245 ASan/UBSan、1370工具、四SDK通过，旧�
 discovery.md及discovery-ingress-software-20261118-r1/review.json。新客户端实际连接/
 故障回收、server/同栈重开/安全history与原PCM/RF/高目标/AUTO/恢复/SLE/长测/M0～M5
 仍未完成，goal ACTIVE，不把本次时间策略当标准RF年龄或认证。
+
+2026-11-18 0474ed6b接续：实际原生RX至正式PCM的RV32组合证据
+八新VM将真实内容ISR/FIFO复制、原厂RX counter、任务借用、标准BODY身份/重组及
+正式core回调/sink接通，64有效模型SDU=64消费，96PDU释放后销毁源、96副本全退休。
+逐字节RXPD/metadata/custody及TX/PCM独立核查，STOP/新epoch恢复/解绑对账；restart
+后未发送新PCM，双片不是已支持SDK周期能力。1372工具、1244/1245 ASan/UBSan、八
+旧VM通过，旧100例只读重放；生产225输入不变，无新SDK/硬件/RF动作。原始失败及
+错误ABI选择保留，见sync-frame-contract.md与native-rx-formal-software-20261118-r1/
+review.json、最终源码身份delivery-source.json。task桥/transport/ROM长度/clock/MIC/
+控制完成仍夹具，不是整份service_channel、空口唯一封装或真实安全证明。M0～M5、
+标准数据面实板、旧失败/UNKNOWN/UNCONFIRMED/补零/迟到、高格式低时延/AUTO、恢复/
+SLE/第三方/长测未完成，goal ACTIVE。
