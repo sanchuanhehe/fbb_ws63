@@ -7522,3 +7522,9 @@ CHILD_CRYPTO_FAILURE v1为退休后首次本地安全拒绝记录；secure_pcm_e
 child_failure_observation核查owner/epoch/旧计数/有效reason/time，非MIC或RF结果。
 child_crypto_failure_version=1时BODY观察器要求记录，0历史无新要求。采样仅失败
 一次、无active打印；详情sync-frame-contract.md。构建/离线工具不操作硬件。
+
+BODY320可显式--pcm-post-phases，自动启用既有R1/source observations，默认OFF。
+periodic_native_snapshot据manifest额外读取固定source首4 post标量；实际ELF DWARF
+定址、严格SRAM尺寸边界，250字段。只在已退休板halt/只读/resume，不reset/free/
+写应用或追指针；source_phase_observation输出独立JSON（墙钟，非UART/CPU/E2E/PCM
+成功）。参数/固件/计时范围和误差见docs/ws63_audio/post-phase-budget.md。

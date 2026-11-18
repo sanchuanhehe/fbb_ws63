@@ -61,6 +61,12 @@ class PeriodicCapture(unittest.TestCase):
         for value in (True,None,2,0):
             bad=copy.deepcopy(pair);bad[SERIALS[0]]['native_crypto_publication_version']=value
             with self.assertRaises(ValueError):periodic_body_capture_profile(bad)
+    def test_post_phase_pair_reuses_source_failure_owners(self):
+        pair={s:dict(build(n),pcm_post_phase_version=1,pcm_r1_failures_audit=True) for s,n in zip(SERIALS,(1,2))}
+        self.assertEqual(periodic_body_capture_profile(pair),(10000,320,False))
+        for key,value in (('pcm_post_phase_version',True),('pcm_post_phase_version',2),('pcm_post_phase_version',0),('pcm_r1_failures_audit',False)):
+            bad=copy.deepcopy(pair);bad[SERIALS[0]][key]=value
+            with self.assertRaises(ValueError):periodic_body_capture_profile(bad)
     def test_explicit_body_entry_uses_same_pair_without_trace_or_restart(self):
         pair={s:dict(build(n),pcm_rx_entry_version=2) for s,n in zip(SERIALS,(1,2))}
         self.assertEqual(periodic_body_capture_profile(pair),(10000,320,False))

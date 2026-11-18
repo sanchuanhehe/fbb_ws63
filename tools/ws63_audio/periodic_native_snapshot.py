@@ -33,10 +33,25 @@ QUIET={
 }
 
 
-def fields(periodic,early=False):
+SOURCE_STATS=('parent','generation','budget_us','marks','completed','overrun','rejected','clock_errors','samples','saturated',
+    'setup_result','max_job_us','max_callback_us','phase_attempts','phase_submitted','phase_flushed','phase_invalid',
+    'max_generation_us','max_submit_us','max_before_flush_us','max_flush_us')
+SOURCE_SAMPLE=('due_us','generated_us','host_enter_us','host_exit_us','parent','generation','index','ticket','post','valid','result',
+    'generation_enter_us','submit_enter_us','submitted_us','flush_enter_us','flush_return_us','phase_mask','flush_result')
+SIGNED_FIELDS={'endpoint_fault','source_setup_result'}|{f'source_post{i}_{k}' for i in range(4) for k in ('result','flush_result')}
+
+
+def fields(periodic,early=False,post=False):
     result=dict(QUIET)
     if not periodic:return result
     channel="'audio_service_session.c'::channel."
+    if post:
+        for k in SOURCE_STATS:result['source_'+k]="'ws63_native_work.c'::source_jobs.stats."+k
+        for k in ('marked','running'):result['source_'+k]="'ws63_native_work.c'::source_jobs."+k
+        for k,expr in (('parent','generation'),('stream','stream_generation'),('epoch','native.epoch')):
+            result['source_channel_'+k]=channel+expr
+        for i in range(4):
+            for k in SOURCE_SAMPLE:result[f'source_post{i}_{k}']=f"'ws63_native_work.c'::source_jobs.sample[{i}]."+k
     if early:
         for k in ('checks','runs','gated','errors','saturated'):
             result['rx_entry_'+k]=channel+'rx_entry.'+k
@@ -89,7 +104,7 @@ def observations(text,layout):
         blob=bytes(int(x,0) for x in raw.split())
         if len(blob)!=layout[key]['size']:raise ValueError('truncated field')
         if len(blob)>8:arrays[key]=blob.hex()
-        else:values[key]=int.from_bytes(blob,'little',signed=key=='endpoint_fault')
+        else:values[key]=int.from_bytes(blob,'little',signed=key in SIGNED_FIELDS)
     if set(values)|set(arrays)!=set(layout):raise ValueError('missing field')
     return values,arrays
 
@@ -102,6 +117,36 @@ def frozen_report_available(values):
     # Normal cold output clears the snapshot slot. Those zero bytes are NOT
     # evidence of zero application delivery; use the emitted UART report.
     return values.get('retired_used')==1 and values.get('retired_dropped')==0
+
+
+def source_phase_observation(v,quiet_snapshot):
+    """Value records after retirement, never fabricated UART or a PCM verdict."""
+    errors=[];samples=[]
+    required={k for k in fields(True,post=True) if k.startswith('source_')}
+    if not required<=set(v):errors.append('missing selected source fields')
+    elif any(type(v[k]) is not int for k in required):errors.append('non-integer source values')
+    if type(quiet_snapshot) is not bool or not quiet_snapshot:errors.append('owned resources not coherently quiet')
+    if not errors:
+        if (v['source_marked']!=0 or v['source_saturated'] or v['source_clock_errors'] or v['source_setup_result'] or
+            v['source_phase_invalid'] or not 0<v['source_samples']<=4 or v['source_completed']!=v['source_marks'] or
+            not 0<v['source_parent']==v['source_channel_parent'] or
+            not 0<v['source_generation']==v['source_channel_stream'] or not v['source_channel_epoch']):
+            errors.append('unsettled, invalid or wrong-owner source records')
+        if not 0<=v['source_phase_flushed']<=v['source_phase_submitted']<=v['source_phase_attempts']==v['source_marks']:
+            errors.append('source phase counters do not partition attempts')
+        for i in range(min(v['source_samples'],4)):
+            p={k:v[f'source_post{i}_{k}'] for k in SOURCE_SAMPLE}
+            order=[p[k] for k in ('host_enter_us','generation_enter_us','generated_us','submit_enter_us','submitted_us','flush_enter_us','flush_return_us','host_exit_us')]
+            valid=(p['valid']==1 and p['phase_mask']==7 and p['parent']==v['source_parent'] and
+                p['generation']==v['source_generation'] and 0<p['post'] and p['result']<=0 and p['flush_result']<=0 and
+                order[0]>0 and all(a<=b for a,b in zip(order,order[1:])))
+            if not valid:errors.append(f'incomplete/unordered source post{i}')
+            partitions=dict(zip(('control_prefix_us','generation_us','prepare_submit_us','submit_us','before_flush_us','flush_us','after_flush_us'),
+                (b-a for a,b in zip(order,order[1:])))) if valid else None
+            samples.append(dict(slot=i,record=p,complete=valid,partitions=partitions))
+    return dict(version=1,scope='actual fixed source-post RAM values, bounded conditional local wall-clock intervals including IRQ/preemption/probe; not UART, CPU time, WCET or E2E',
+        complete=not errors,errors=errors,stats={k:v.get('source_'+k) for k in SOURCE_STATS},
+        samples=samples,full_acceptance=False,physical_bound_verified=False)
 
 
 def capture(serial,build,out,flash_record,periodic):
@@ -118,7 +163,10 @@ def capture(serial,build,out,flash_record,periodic):
     args=[str(GDB),'-batch','-ex','file '+json.dumps(str(build/'ws63-audio.elf'))]
     entry=m.get('pcm_rx_entry_version',0)
     if type(entry) is not int or entry not in (0,2):raise ValueError('typed periodic RX entry selection required')
-    names=fields(periodic,entry==2)
+    post=m.get('pcm_post_phase_version',0)
+    if type(post) is not int or post not in (0,1) or post and m.get('pcm_r1_failures_audit') is not True:
+        raise ValueError('typed post-phase selection requires existing R1/source owner')
+    names=fields(periodic,entry==2,post==1)
     for expr in names.values():args+=['-ex','p/x &'+expr,'-ex','p sizeof('+expr+')']
     raw=subprocess.check_output(args,text=True);(out/'gdb-layout.txt').write_text(raw);layout=locations(raw,names)
     commands=['init','poll off','set status [catch {','halt 2000','ws63_ap1_sync_dcache','targets WS63.ap1']
@@ -141,6 +189,7 @@ def capture(serial,build,out,flash_record,periodic):
         report['frozen_endpoint_report_available']=frozen_report_available(report['values']) if periodic else False
         report['resumed']='SNAPSHOT_RESUMED=running' in text
         report['quiet']=report['exit']==0 and 'SNAPSHOT_ERROR' not in text and report['resumed'] and quiet(report['values'])
+        if periodic and post:report['source_phase_observation']=source_phase_observation(report['values'],report['quiet'])
     except ValueError as error:report['error']=str(error)
     finally:(out/'snapshot.json').write_text(json.dumps(report,indent=2)+'\n')
     return report

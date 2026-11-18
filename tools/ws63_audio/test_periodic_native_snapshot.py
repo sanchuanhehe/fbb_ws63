@@ -1,6 +1,6 @@
 """Offline parser/address guards only; never attach to a target."""
 import unittest
-from periodic_native_snapshot import QUIET,fields,locations,observations,quiet,frozen_report_available
+from periodic_native_snapshot import QUIET,fields,locations,observations,quiet,frozen_report_available,source_phase_observation
 
 
 class SnapshotTests(unittest.TestCase):
@@ -46,6 +46,39 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(set(early)-set(base),{'rx_entry_'+k for k in ('checks','runs','gated','errors','saturated')})
         self.assertLess(len(early),160)
         self.assertEqual(fields(False,True),QUIET)
+
+    def source_values(self):
+        v=dict.fromkeys((k for k in fields(True,post=True) if k.startswith('source_')),0)
+        v.update(source_parent=1,source_generation=2,source_channel_parent=1,source_channel_stream=2,source_channel_epoch=3,
+            source_samples=1,source_marks=1,source_completed=1,source_phase_attempts=1,source_phase_submitted=1,source_phase_flushed=1)
+        p=dict(parent=1,generation=2,index=0,ticket=1,post=5,valid=1,result=0,phase_mask=7,flush_result=-14,
+            due_us=900,host_enter_us=1000,generation_enter_us=1100,generated_us=1200,submit_enter_us=1210,
+            submitted_us=1250,flush_enter_us=1270,flush_return_us=1500,host_exit_us=1510)
+        v.update({'source_post0_'+k:n for k,n in p.items()});return v
+
+    def test_optional_phase_layout_has_fixed_scalar_capacity(self):
+        a=fields(True);b=fields(True,post=True)
+        self.assertLess(len(b),260);self.assertEqual(fields(False,post=True),QUIET)
+        self.assertTrue(all('source_jobs.' in b[k] or 'channel.' in b[k] for k in set(b)-set(a)))
+        self.assertNotIn('source_post4_host_enter_us',b)
+        v,_=observations('SNAPSHOT_source_post0_flush_result=242 255 255 255\n',{'source_post0_flush_result':{'size':4}})
+        self.assertEqual(v['source_post0_flush_result'],-14)
+
+    def test_retired_phase_partition_keeps_wall_time_and_no_pcm_verdict(self):
+        v=self.source_values();r=source_phase_observation(v,True)
+        self.assertTrue(r['complete'],r);self.assertFalse(r['full_acceptance']);self.assertFalse(r['physical_bound_verified'])
+        p=r['samples'][0]['partitions'];self.assertEqual(sum(p.values()),510);self.assertEqual(p['flush_us'],230)
+        # A currently running non-source Host post cannot mutate the first4.
+        v['source_running']=1;self.assertTrue(source_phase_observation(v,True)['complete'])
+
+    def test_phase_missing_wrong_owner_unsettled_or_partial_remains_incomplete(self):
+        v=self.source_values()
+        for k,n in (('source_marked',1),('source_completed',0),('source_samples',5),('source_channel_epoch',0),
+                    ('source_channel_stream',3),('source_post0_phase_mask',3),('source_post0_flush_return_us',1600),
+                    ('source_clock_errors',1),('source_post0_valid',0),('source_phase_flushed',2),('source_parent',True)):
+            r=source_phase_observation(dict(v,**{k:n}),True);self.assertFalse(r['complete'],(k,r))
+        self.assertFalse(source_phase_observation(v,False)['complete'])
+        v.pop('source_post0_index');self.assertFalse(source_phase_observation(v,True)['complete'])
 
 
 if __name__=='__main__':unittest.main()

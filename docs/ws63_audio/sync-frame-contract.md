@@ -3709,3 +3709,35 @@ source-marked整个Host post中的prefix/生成/提交/同步flush/后续排队�
 F=B单变量布局仍未做，align4/EM源重叠/原地址恢复保护保持。RF仍309，唯一线上
 封装/第三方、SDK周期restart/安全恢复、UNCONFIRMED/UNKNOWN/补零归因、SLE、
 校准时延、高格式低时延/AUTO及长测/M0～M5继续未完成，goal ACTIVE。
+
+## 2026-11-18 接续25e5a808：BODY分项计时复用与退休快照
+
+四轮G正式0、T356的失败仍保留。现为BODY320开放显式--pcm-post-phases，自动要求
+既有R1/source jobs；默认OFF。复用原4个source post及相同四次额外TCXO读取、首4
+失败元数据，不增加PCM池/credit/任务，不改调度、r1/2ms/60ms/PHY/F=B+4。所有
+223生产C/H与514一致，只改变构建组合和正式取证工具。原高SDU实现及历史结果不改。
+
+故障出口没有完整SOURCE_POST打印，不能把缺失行假造为正常UART。periodic_native_
+snapshot新增按实际manifest选择250个字段（旧152/入口157不变），仅为已静止板在
+已有halt/cache-sync/AP1只读/resume过程中复制source_jobs.stats及sample[0..3]的
+显式标量、标记与channel owner；不追指针、不读key/IV、不写应用RAM/调用函数。
+地址/尺寸仍严格SRAM白名单；实际两ELF的全部250个DWARF地址/尺寸已验证。
+
+source_phase_observation单独JSON核查owner/epoch、marked0、completed=marks、计数
+分区、时钟/溢出及phase_mask7、有序边界；不完整保持complete=false。当前非source
+Host post running不使已返回首4样本失效，marked或未完成则不接受。七个相邻区间之
+和严格等于该post的Host墙钟。不会生成冒充UART的行，不把快照当正式PCM成功。
+可将同板真实首RX复制时间定位到某个明确post的prefix/生成/提交/flush/尾部，不能
+称本地TX index就是对端RX SDU，不能把含IRQ/抢占/探针的区间当CPU或未来WCET。
+
+1399工具/56聚焦通过；复用当前实际C的source job、POST_PHASES relay及work/deadline
+R1四个ASan+UBSan模型通过，不为未改C重复建立全量构建。首轮直接ctest误漏canonical
+ASAN_OPTIONS=detect_leaks=0，5个LSan/ptrace环境失败保留；按test_host相同环境运行
+四个原二进制通过。上一514的1265/1266完整结果仍是此前验证，不写成本次重跑。
+两SDK及7项实际ELF POST边界审计/静态栈通过；OPEN选定2896B，SRAM输入125957B，
+相对观测OFF增加2584B，均为有界R1/source元数据，非PCM池/总RAM或栈峰值。
+
+软件证据body-post-phase-software-20261118-r1/review.json及sdk-nodeN-command.json，
+GDB布局与初次环境失败另留。下一冻结4轮G301/G305/G305/G301，源1000ms/观察30s，
+cache0/entry0/publication1/child failure1不变，仅增加此观测。安全退休/已知父失效
+围栏沿用，观测缺失也不能计通过；所有原PCM/时延/安全/恢复/长测门槛不放宽。

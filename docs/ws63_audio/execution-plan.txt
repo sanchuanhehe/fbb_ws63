@@ -5680,3 +5680,10 @@ T1.259..1.299s，与30s观察/迟到1.425s的关闭标记分开。当前Q G301/T
 详sync-frame-contract。下一回到Host source/flush/排队的已测窗口，用既有有界
 POST_PHASES核查，不变r1/2ms/缓存/credit。RF/F=B/完整互通/SDK重启安全恢复/SLE/
 高格式低时延/AUTO/长测/M0～M5仍未完成。
+
+2026-11-18 接续25e5a808：BODY显式复用既有POST_PHASES/R1计时，默认OFF，生产223C/H
+不改；退休只读快照增加实际DWARF固定标量，250字段，分项JSON不伪造UART/正式交付。
+1399工具、4个复用实际C模型、2SDK/7项ELF计时边/栈审计通过；首次LSan环境失败
+保留，1265/1266为此前结果未重复跑。SRAM输入125957(+2584)、OPEN选定2896，非
+全RAM/峰值。接续固定4轮两角色真实取证，其他参数/池不变；详post-phase-budget及
+body-post-phase-software-20261118-r1。goal/M0～M5 ACTIVE，当前G正式0尚未修复。

@@ -147,6 +147,8 @@ def periodic_body_profile(build):
         type(build.get('pcm_rx_entry_version',0)) is not int or build.get('pcm_rx_entry_version',0) not in (0,2) or
         type(build.get('pcm_crypto_identity_cache_version',0)) is not int or build.get('pcm_crypto_identity_cache_version',0) not in (0,1) or
         type(build.get('child_crypto_failure_version',0)) is not int or build.get('child_crypto_failure_version',0) not in (0,1) or
+        type(build.get('pcm_post_phase_version',0)) is not int or build.get('pcm_post_phase_version',0) not in (0,1) or
+        build.get('pcm_post_phase_version',0)==1 and build.get('pcm_r1_failures_audit') is not True or
         build.get('pcm_crypto_identity_cache_version',0)==1 and build.get('pcm_secure_experiment') is not True or
         build.get('pcm_startup')!='ready-gate' or
         type(build.get('pcm_secure_experiment')) is not bool or
@@ -159,6 +161,7 @@ def periodic_body_profile(build):
         rx_entry_version=build.get('pcm_rx_entry_version',0),
         identity_cache_version=build.get('pcm_crypto_identity_cache_version',0),
         child_failure_version=build.get('child_crypto_failure_version',0),
+        post_phase_version=build.get('pcm_post_phase_version',0),
         physical_bound_verified=False,full_acceptance=False)
 
 
