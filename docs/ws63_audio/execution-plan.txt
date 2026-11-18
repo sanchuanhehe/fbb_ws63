@@ -1,3 +1,18 @@
+2026-11-19 65283b17 标准BODY SDK保留通道四轮实板完成（goal ACTIVE）
+固定G301/G305/G305/G301，单native通道各两次START/STOP后RELEASE；16段有限源，
+每段名义1s（实测首末生成跨度0.989343～1.020453s），30s仅观察。32个实时保留
+检查点/64条独立正式CRC/两代媒体与RX epoch/计数连续/live map及8次终态资源
+检查通过。64 STOP尾帧全部消费、取消0，池0/credit2/CPU恢复。主机/SDK结果分开。
+质量仍FAIL：1618生成=1614公开接受+4次NO_CREDIT；1610native安全退休UNCONFIRMED，
+另4公开TX过期。正式=消费1328、补零236，Host准入晚150/派发晚91，native错误12，
+内容/重复/ISR错误0；非逐帧补零归因，不称无线丢包。Host检查点峰4180/8192非上界。
+首轮v4旧6事件观察器拒绝真实8事件而停矩阵，feedee9e严格纠正，SHA独立重放仅
+改退休门槛匹配，原FAIL/timing/formal保留；余三轮原计划接续，未重跑首轮。
+578输入SHA、固件/源码/命令/原日志/波形边界见sync-frame-contract.md及
+body-restart-hardware-20261119-r1/summary.json。最终G301/T305正常静止，无活动进程。
+接续Host等待/过期与正式BODY异常回收/恢复，不再叠加控制检查点变体；AUTO/高目标/
+安全/SLE/第三方RF/校准E2E/逐帧归因/小时与24h/1000循环仍未完，不扩大能力声明。
+
 2026-11-19 标准周期BODY SDK STOP/START候选冻结（goal ACTIVE）
 接c247d：复用实际C+native FIFO已有成果，严格启用安全source-priority320B/10ms
 两流；保留align4 F=B+4/D=F+3、r1/2ms、60ms、credit及无线；不加未知头。

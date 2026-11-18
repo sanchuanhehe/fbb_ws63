@@ -4104,3 +4104,67 @@ parent/时钟/完整journal/断链/CONFIG_CLOSE/真正RELEASE/输出顺序等门
 单一map-check改变，formal/decoded/timing与原结果完全相同，原总体pass仍false。
 这是补齐真实两流契约，非删除map检查或将PCM质量失败改为成功。固定四轮计划
 不变，原第一轮不重跑；后续仅从第二轮接续，并在记录中引用该独立复核。
+
+2026-11-19 65283b17 标准 BODY 正常 STOP/START 四轮实板结果
+-----------------------------------------------------
+预定G301/G305/G305/G301四轮均已执行，每轮两代媒体，每代名义1s，固定观察30s。
+不补跑第一轮、不挑选成功样本，源码/固件保持65283b17冻结身份；观察器feedee9e
+仅纠正首轮已证明的8事件退休契约，原FAIL及独立review留存。最终G301/T305运行
+同一候选，两板已正常RELEASE，13资源字段全0、CPU恢复，无构建/烧录/实验进程。
+
+| 轮次/无线G | G端gen1/gen2正式=消费 | T端gen1/gen2正式=消费 | G/T补零 | Host准入晚G/T | Host派发晚G/T |
+|---|---|---|---|---|---|
+| 1 / 301 | 73/90 | 89/83 | 32/26 | 15/0 | 18/28 |
+| 2 / 305 | 80/72 | 100/99 | 40/1 | 32/0 | 13/1 |
+| 3 / 305 | 64/49 | 99/97 | 77/4 | 70/0 | 11/1 |
+| 4 / 301 | 78/63 | 94/98 | 49/7 | 33/0 | 16/3 |
+
+直接成立的有限证据：8个板端启动各一次native子链，正常控制8个完成事件；
+32个实时保留检查点确认同一parent/native/crypto/handle/资源，STOP暂停且free2，
+第二START媒体代次与RX epoch前进，原native计数继续而不重建路径。4组首8事件/
+当前/运行期切换live SED map实际读回一致，无map故障/溢出。四个检查点/端×
+八个端点启动=32个检查点；16个周期均见真实正式callback和sink。
+64条有界callback CRC独立复算通过；应用逐帧内容、重复、ISR应用回调错误均0。
+16次STOP共64个eligible尾帧全部按原时间轴消费，取消/尾帧过期0；8个最终
+resource-only快照全0，公开池0/credit2，未强制清理仍在引用的资源。
+
+明确失败及边界：
+- 共1618帧生成，1614公开接受，另4次NO_CREDIT（r3 T301 gen2/index2；r4 T305
+  gen1/index58、99及gen2/index26），每次used2/credit0，固定记录未溢出。生成不是
+  提交接受；公开接受也不是native接收、空口成功或对端交付。
+- 1610进入native账本并安全退休，结果全UNCONFIRMED；另4次公开TX过期（r3/r4
+  G端各2，分别为r3第二代/r4第一代service准入拒绝，未计入native提交账）。不称作空口超时或成功。
+- 正式有效交付=数字消费1328帧（424960业务字节），236次补零；整体远未达到
+  99.9%按期限交付要求。Host准入晚150、派发晚91；底层错误描述符12（r3两端
+  各2、r4 G5/T3），原始状态保留，不能命名为CRC/MIC/flush。上述计数并非236次
+  补零的逐帧归因，UNKNOWN和帧关联仍有缺口，不把生成与回调差额当无线丢包。
+- 源first→last生成完成跨度0.989343～1.020453s，16段有限源；不是30s持续，更不是
+  小时/24h长测。没有源端到数字消费的外部校准结果；本地消费/偏差不当E2E。
+- 4180/8192B是本轮Host检查点水位，不是全部路径/异常/加密调用链最坏上界。
+- 保留原单流时序观察结果；跨两代的全局4样本可能只覆盖末代或混合代，未用其
+  推定完整双代时序通过。正常生命周期观察成立，4个原总体FAIL及质量失败仍保留。
+- 首TX/RX原始BODY+TXPD/SED及业务匹配见每轮immutable首包；第二代由正式
+  CYCLE_SAMPLE/逐帧内容校验及身份/资源证据确认，不伪称第二代全量raw/RF已采。
+  仅两块WS63互传不能证明唯一RF封装及Hi3322/3372互通；E310仍接309，未改线。
+
+复现与证据：
+- 源码65283b17，观察器feedee9e；configs/pcm-body-restart.json两份固件SHA与源命令。
+  build-body-restart-node{1,2}-20261119-r2保留ELF/map/构建log/符号/反汇编/审计；
+  原sdk-r1失败及fixture计数反例也保留。构建命令完整保存于
+  body-restart-software-20261119-r1/sdk-r2-node{1,2}-command.json。
+- readiness-body-restart-20261119-r1/{matrix-plan.json,round-*.json,driver-round-*.py,
+  matrix-run.py,matrix-continue.py,continuation-01.json}固定实际角色/命令/退出/安全边界；
+  flash-body-restart-*/metadata.json、control-body-restart-*/campaign.json及两端原UART，
+  snapshot-body-restart-*/snapshot.json与GDB/OpenOCD日志保存读回。
+- 独立离线命令：
+  `python3 artifacts/ws63-audio/body-restart-hardware-20261119-r1/seal.py`
+  review.json/summary.json/seal.log及input-sha256.json绑定578输入，包含原始首轮
+  FAIL、独立观察器纠正、四轮原UART/固件/快照/观察器源码。分析不操作硬件。
+- 主机28/28相关ASan/UBSan、1436→观察器纠正后1437工具测试、2个SDK/ELF构建，
+  与上述四轮两板结果分别成立；未执行本候选第三方/GT-TE、最新完整SLE回归。
+
+此节点补齐有限的正式BODY SDK正常STOP保留/再次START证据，不关闭goal。
+接续优先级：对账并定位持续Host准入/派发等待及公开TX过期；在同一正式路径
+补受控取消/断链/远端复位的安全退休和恢复，逐次补零归因。随后接回正常参数
+更新/实际读回/AUTO；高格式低时延、安全负面/SLE/外部校准/长测继续原要求。
+不再叠加未证明有效的控制检查点变体，也不以本轮结果扩大支持能力。

@@ -2,8 +2,8 @@ Standard periodic BODY retained STOP/START (isolated SDK candidate)
 ----------------------------------------------------------------
 configs/pcm-body-restart.json freezes both images, resolved build arguments,
 four role mappings and2x1000ms sources per boot; observation is30s, not30s PCM.
-Build: python3 tools/ws63_audio/build_audio.py NEW_NAME --control-node1/2
-(use separate '--control-node', '1' or '2' arguments and the config arguments).
+Build: python3 tools/ws63_audio/build_audio.py NEW_NAME --control-node 1
+plus the exact arguments array from the config; repeat with node2 and a new name.
 Dependencies: existing Python3, SDK/RV32 toolchain; Clang/CMake for host models.
 Build/tests/offline observers do not operate devices. Existing serial_flash.py
 and control_campaign.py --periodic-body-capture DO flash/reset301/305.
