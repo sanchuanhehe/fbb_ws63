@@ -1,0 +1,117 @@
+{
+  "version": 1,
+  "recipe": "pcm-body-control-service.json",
+  "recipe_sha256": "a20fac194d4716907fa5b4566bb0ca2857e0e56f6dff243c41dbdfadd9795539",
+  "arguments": [
+    "--service-db",
+    "--service-properties",
+    "--service-config",
+    "--service-channel",
+    "--pcm-session",
+    "--startup-policy",
+    "ready-gate",
+    "--iob-open-lead-events",
+    "20",
+    "--parent-timeout-ms",
+    "5000",
+    "--pcm-duration-ms",
+    "1000",
+    "--pcm-body-periodic",
+    "--pcm-secure",
+    "--parent-fresh-pair",
+    "--pcm-layout-capture",
+    "--pcm-tx-envelope",
+    "--pcm-rx-envelope",
+    "--pcm-post-phases",
+    "--pcm-body-task-service",
+    "--pcm-rx-admission-trace",
+    "--pcm-body-host-budget-us",
+    "2000",
+    "--pcm-pre-tx-ingress",
+    "--pcm-tx-native-frontier",
+    "--pcm-source-priority",
+    "--pcm-body-control-service"
+  ],
+  "extra_arguments": [],
+  "images": {
+    "A": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-source-priority-node1-20261119-r1",
+        "files": {
+          "manifest.json": "7c9640a0de7efc88b23176e104ef49e1203e8f35b5eaa6db4f10475853d241ee",
+          "ws63-audio.elf": "a207477fc5236aa5d4cb2e4cee725290f32967b11d2d083bd03666466a518c74",
+          "ws63-audio-sign.bin": "5dc07929438e16280fa166a43719b4ab7a2afd19dc19e9fdf00816b419fa269c"
+        },
+        "SRAM_inputs": 128013,
+        "selected_OPEN": 2912,
+        "entry_OPEN_sum": 2944
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-source-priority-node2-20261119-r1",
+        "files": {
+          "manifest.json": "4a4ef885dd59d3fea4d37777837bbcd560a07e77ccd6d4cfa6b6d072c92ecf75",
+          "ws63-audio.elf": "36d42f1dfd18b343af1694118279a6cd12a681c2922ed1ee73a4ce9479b25caf",
+          "ws63-audio-sign.bin": "77c581d1f92e0ef7295fe04819df0d3a8eba9f3c48863b938ad5bc3d5e4d15c8"
+        },
+        "SRAM_inputs": 128013,
+        "selected_OPEN": 2912,
+        "entry_OPEN_sum": 2944
+      }
+    ],
+    "B": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-body-control-ready-node1-20261119-r1",
+        "files": {
+          "manifest.json": "272237d5a2f51cb9d5797dfb05988c3164816ddfc4ec5e59627e6a32d498e21f",
+          "ws63-audio.elf": "e6b97d5113ebd690f700d4612b4541114c86ca1eed3e7101c7f430931f227a15",
+          "ws63-audio-sign.bin": "7856b6176ed2cfd632e824fb40f3400847bada56b9b5b1faa5f69e261caf6557"
+        },
+        "SRAM_inputs": 128045,
+        "selected_OPEN": 2912,
+        "entry_OPEN_sum": 2944
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-body-control-ready-node2-20261119-r1",
+        "files": {
+          "manifest.json": "4748890c644723413ad36b28df01fc991b1662b78d46c8af28734077fe4f4e41",
+          "ws63-audio.elf": "ee03b94ccd3ec94e2dbfc3024f59202724b3d741823a29efcd1d40883a4bd461",
+          "ws63-audio-sign.bin": "1ef9878f9a43ea1f3251ca71967fbda465715576c7589e6bf8c366433a3c1430"
+        },
+        "SRAM_inputs": 128045,
+        "selected_OPEN": 2912,
+        "entry_OPEN_sum": 2944
+      }
+    ]
+  },
+  "rounds": [
+    {
+      "index": 1,
+      "arm": "A",
+      "G": "23121301"
+    },
+    {
+      "index": 2,
+      "arm": "B",
+      "G": "23121301"
+    },
+    {
+      "index": 3,
+      "arm": "B",
+      "G": "23121305"
+    },
+    {
+      "index": 4,
+      "arm": "A",
+      "G": "23121305"
+    }
+  ],
+  "source_trigger_ms": 1000,
+  "observation_seconds": 30,
+  "scope": "A source-priority with control checkpoints OFF; B control v2 read-only empty/future readiness before the same full delivery guards, no native ingress/time/radio/cache/credit change",
+  "full_acceptance": false,
+  "device_effects": "Build no device action; existing flash app+nRESET, campaign2authorized resets, retired halt/read/resume"
+}

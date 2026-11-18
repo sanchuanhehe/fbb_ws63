@@ -71,6 +71,21 @@ class RelayBudget(unittest.TestCase):
                 linked_rx_task_dispatch(selected.replace(before,after),body_task_service=True,control_service=True)
         with self.assertRaises(ValueError):linked_rx_task_dispatch(raw,body_task_service=True,control_service=True)
         with self.assertRaises(ValueError):linked_rx_task_dispatch(raw,control_service=True)
+        ready=dict(control)
+        ready['ws63_service_channel_body_task_service']=['ws63_service_channel_poll_rx_entry','body_control_ready',
+            'ws63_service_channel_poll_due','audio_backend_poll_rx','receive_admission']
+        ready['body_control_ready']=['audio_periodic_next_delivery','uapi_tcxo_get_us']
+        ready_asm=''.join(fn(k,v) for k,v in ready.items())
+        r=linked_rx_task_dispatch(ready_asm,body_task_service=True,control_service=True,control_revision=2)
+        self.assertEqual(r['version'],3);self.assertTrue(all(r['checks'].values()))
+        for before,after in (('<body_control_ready>','<missing>'),('<uapi_tcxo_get_us>','<missing>')):
+            with self.assertRaises(ValueError):linked_rx_task_dispatch(ready_asm.replace(before,after,1),
+                body_task_service=True,control_service=True,control_revision=2)
+        wrong=dict(ready);wrong['body_control_ready']+=['audio_backend_poll_rx']
+        with self.assertRaises(ValueError):linked_rx_task_dispatch(''.join(fn(k,v) for k,v in wrong.items()),
+            body_task_service=True,control_service=True,control_revision=2)
+        for revision in (True,0,3):
+            with self.assertRaises(ValueError):linked_rx_task_dispatch(ready_asm,body_task_service=True,control_service=True,control_revision=revision)
 
     def test_task_rx_uses_actual_admission_session_and_core_worker(self):
         def fn(n,calls):return '100 <'+n+'>:\n'+''.join(f' {256+4*i:x}: 00000000 jal ra,800 <{s}>\n' for i,s in enumerate(calls))+' 1f0: 8082 ret\n\n'

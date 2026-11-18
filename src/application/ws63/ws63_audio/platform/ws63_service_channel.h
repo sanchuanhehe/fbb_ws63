@@ -55,6 +55,9 @@ typedef struct { uint32_t checks,runs,deferred,delivered,late,incomplete,errors;
 #endif
 typedef struct {
     uint32_t calls[WS63_BODY_SERVICE_BOUNDARIES],gated,deferred,dispatch_runs,errors,reentry;
+#ifdef WS63_AUDIO_PCM_BODY_CONTROL_SERVICE
+    uint32_t ready_gated,ready_empty,ready_future,ready_due,ready_fallback,ready_errors;
+#endif
     uint8_t running,saturated;
 } ws63_body_task_service_stats;
 #endif

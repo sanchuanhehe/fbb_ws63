@@ -294,11 +294,13 @@ def linked_source_priority(assembly,build=None):
         once_per_Host_dataflow_proven=False,hardware_execution=False,full_acceptance=False)
 
 
-def linked_body_task_service(assembly,build=None,*,control_service=False):
+def linked_body_task_service(assembly,build=None,*,control_service=False,control_revision=1):
     if type(control_service) is not bool:raise ValueError('typed BODY control-service selection required')
+    if type(control_revision) is not int or control_revision not in (1,2):raise ValueError('typed BODY control revision required')
     names=('ws63_audio_control_poll','audio_service_session_body_task_service','ws63_service_channel_body_task_service',
         'ws63_service_channel_poll_rx_entry','ws63_native_iob_poll_budget','ws63_service_channel_poll_due','due_owned',
         'audio_backend_poll_rx','rx_poll','audio_ws63_host_flush_submissions')
+    if control_service and control_revision==2:names+=('body_control_ready',)
     selected=None
     if build is not None:
         from kernel_context_evidence import image_layout,selected_functions
@@ -346,18 +348,27 @@ def linked_body_task_service(assembly,build=None,*,control_service=False):
         auth_paths=[(a,p) for a in auth for p in points if len(channel)==1 and
             _reachable(root,a,p,set(channel)|(set(auth)-{a})) and _reachable(root,p,channel[0],set(auth))]
         checks['auth_checkpoint_before_channel']=len(auth_paths)==1
+        if control_revision==2:
+            ready=bodies['body_control_ready'];peek=_sites(h,'body_control_ready')
+            checks['readiness_before_original_full_guard']=bool(len(peek)==1 and len(held)==1 and
+                _reachable(h,peek[0],held[0],set(app)))
+            checks['readiness_queries_existing_axis']=bool(_sites(ready,'audio_periodic_next_delivery') and _sites(ready,'uapi_tcxo_get_us'))
+            checks['readiness_is_not_a_callback_or_health_permit']=not any(op=='jalr' or re.search(
+                r'<[^>]*(?:ws63_native_|receive_admission|audio_backend_|audio_poll|transmit|audio_submit|printk|alloc|free|notify|timer)[^>]*>',arg)
+                for _,op,arg in ready)
     if not all(checks.values()):raise ValueError('BODY task-service ELF witnesses failed: '+repr(checks))
-    return dict(version=2 if control_service else 1,checks=checks,selected=selected,
+    return dict(version=1+control_revision if control_service else 1,checks=checks,selected=selected,
         control_sites=points if control_service else [],
         control_tail_thunks=service_thunks+auth_thunks if control_service else [],
         auth_checkpoint_paths=auth_paths if control_service else [],
         scope='selected actual ELF edges/local CFG only; constant boundary selection/no-ingress semantics covered by actual C models, not all dataflow/CFG/IRQ/WCET or hardware quality',full_acceptance=False)
 
 
-def linked_rx_task_dispatch(assembly,build=None,body_task_service=False,*,control_service=False):
+def linked_rx_task_dispatch(assembly,build=None,body_task_service=False,*,control_service=False,control_revision=1):
     if type(body_task_service) is not bool:raise ValueError('typed BODY task selection required')
     if type(control_service) is not bool or control_service and not body_task_service:raise ValueError('typed BODY control service requires BODY task selection')
-    if body_task_service:return linked_body_task_service(assembly,build,control_service=control_service)
+    if type(control_revision) is not int or control_revision not in (1,2):raise ValueError('typed BODY control revision required')
+    if body_task_service:return linked_body_task_service(assembly,build,control_service=control_service,control_revision=control_revision)
     names=('session_rx_task_dispatch','audio_backend_poll_rx','rx_poll','audio_session_backend_poll')
     if build is not None:
         from kernel_context_evidence import image_layout,selected_functions

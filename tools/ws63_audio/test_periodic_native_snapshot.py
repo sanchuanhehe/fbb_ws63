@@ -17,6 +17,26 @@ class SnapshotTests(unittest.TestCase):
         del v['task_service_after_auth'];self.assertFalse(task_service_observation(v,True,True)['observation_pass'])
         with self.assertRaises(ValueError):task_service_observation(v,True,1)
 
+    def test_v2_readiness_adds_six_fixed_counters_and_keeps_full_guard_accounting(self):
+        old=fields(True,True,True,True,True)
+        new=fields(True,True,True,True,True,control_revision=2)
+        self.assertEqual(len(new)-len(old),6);self.assertEqual(len(new),304)
+        v=dict.fromkeys((k for k in new if k.startswith('task_')),0)
+        v.update(task_service_entry=10,task_service_post_tx=2,task_service_after_llcp=5,task_service_after_auth=4,
+            task_service_gated=1,task_service_deferred=19,task_service_dispatch_runs=1,
+            task_public_calls=2,task_public_runs=1,task_public_state=1,task_public_delivered=1,
+            task_due_checks=2,task_service_ready_gated=1,task_service_ready_empty=3,task_service_ready_future=3,
+            task_service_ready_due=2)
+        r=task_service_observation(v,True,True,control_revision=2)
+        self.assertTrue(r['observation_pass'],r);self.assertEqual(r['version'],2);self.assertFalse(r['full_acceptance'])
+        for k,n in (('task_service_ready_future',4),('task_service_ready_errors',1),
+            ('task_service_ready_empty',True),('task_due_checks',1),('task_service_ready_gated',2)):
+            self.assertFalse(task_service_observation(dict(v,**{k:n}),True,True,control_revision=2)['observation_pass'])
+        del v['task_service_ready_due']
+        self.assertFalse(task_service_observation(v,True,True,control_revision=2)['observation_pass'])
+        for revision in (True,0,3):
+            with self.assertRaises(ValueError):fields(True,control=True,control_revision=revision)
+
     def test_task_service_fixed_layout_and_retirement_are_not_pcm_acceptance(self):
         base=fields(True,True,True);task=fields(True,True,True,True)
         self.assertEqual(len(task)-len(base),27);self.assertLess(len(task),320)

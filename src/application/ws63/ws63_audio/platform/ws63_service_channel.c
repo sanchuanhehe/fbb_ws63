@@ -1994,6 +1994,27 @@ static __attribute__((noinline)) audio_result channel_due_checkpoint(ws63_servic
 #ifdef WS63_AUDIO_PCM_BODY_TASK_SERVICE
 static void body_service_count(ws63_body_task_service_stats *t,uint32_t *v)
 { if(*v==UINT32_MAX)t->saturated=1;else ++*v; }
+#ifdef WS63_AUDIO_PCM_BODY_CONTROL_SERVICE
+static __attribute__((noinline)) audio_result body_control_ready(ws63_service_channel *s)
+{
+    ws63_body_task_service_stats *t=&s->body_task_service;
+    /* This read-only query can defer work, NEVER authorize delivery or attest
+     * parent/security health. Only this Host task mutates the held assembler;
+     * the normal channel/control pass still follows even when nothing is due.
+     * Exceptional RX states retain the exact existing full-guard result. */
+    if(s->fault || !s->receiving || s->local_receive_closed || !s->rx.initialized || !s->rx.timed) {
+        body_service_count(t,&t->ready_fallback);return AUDIO_OK;
+    }
+    uint64_t due=0;
+    audio_result r=audio_periodic_next_delivery(&s->rx,&due);
+    if(r==AUDIO_E_BUSY) {body_service_count(t,&t->ready_empty);return r;}
+    if(r!=AUDIO_OK) {body_service_count(t,&t->ready_errors);return r;}
+    uint64_t now=uapi_tcxo_get_us();
+    if(!now) {body_service_count(t,&t->ready_errors);return AUDIO_E_DATA;}
+    if(now<due) {body_service_count(t,&t->ready_future);return AUDIO_E_BUSY;}
+    body_service_count(t,&t->ready_due);return AUDIO_OK;
+}
+#endif
 __attribute__((noinline)) audio_result ws63_service_channel_body_task_service(ws63_service_channel *s,unsigned boundary)
 {
     if(!context(s) || s->busy)return AUDIO_E_CONTEXT;
@@ -2004,6 +2025,9 @@ __attribute__((noinline)) audio_result ws63_service_channel_body_task_service(ws
     if(!s->media_context || !s->bound || !s->ready || !s->media_enabled || s->working || s->closing ||
        s->parent_update_pending || !s->owner->active || s->owner->queued || s->owner->inflight ||
        audio_get_state(s->media_context)!=AUDIO_STREAMING) {
+#ifdef WS63_AUDIO_PCM_BODY_CONTROL_SERVICE
+        if(boundary>=2)body_service_count(t,&t->ready_gated);
+#endif
         body_service_count(t,&t->gated);return AUDIO_OK;
     }
     t->running=1;
@@ -2014,7 +2038,14 @@ __attribute__((noinline)) audio_result ws63_service_channel_body_task_service(ws
     /* Mid-control checkpoints may only service an already-held SDU.
      * Do not take additional native FIFO custody or move RX admission phase.
      * due_owned still repeats current parent/STOP/security/radio checks. */
-    if(boundary<2)
+    if(boundary>=2) {
+        r=body_control_ready(s);
+        if(r==AUDIO_E_BUSY) {
+            body_service_count(t,&t->deferred);t->running=0;return AUDIO_OK;
+        }
+        /* Ready is only permission to run the SAME fresh complete guards.
+         * Do not reuse its time/sample as the dispatch or security decision. */
+    } else
 #endif
         r=ws63_service_channel_poll_rx_entry(s);
     if(r==AUDIO_OK) {

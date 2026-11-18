@@ -476,20 +476,26 @@ def body_control_service_observation(data,parent,stream,epoch,revision):
     """Retired call ledger only. A checkpoint is not an SDU or quality proof."""
     result=dict(observation_pass=False,full_acceptance=False)
     try:
-        if type(revision) is not int or revision not in (0,1):raise ValueError('typed BODY control-service selection required')
+        if type(revision) is not int or revision not in (0,1,2):raise ValueError('typed BODY control-service selection required')
         if not revision:
             if b'] BODY_CONTROL_SERVICE ' in data:raise ValueError('unselected BODY control-service evidence')
             return dict(result,observation_pass=True,selected=False)
-        r=_row(data,'BODY_CONTROL_SERVICE','version parent generation epoch after_llcp after_auth irq','PCM')
+        readiness='ready_gated ready_empty ready_future ready_due ready_fallback ready_errors'
+        r=_row(data,'BODY_CONTROL_SERVICE','version parent generation epoch after_llcp after_auth irq'+(' '+readiness if revision==2 else ''),'PCM')
         b=_row(data,'BODY_TASK_SERVICE','version parent generation epoch entry post_tx gated deferred dispatch_runs errors reentry running saturated irq','PCM')
-        owner=dict(version=1,parent=parent,generation=stream,epoch=epoch,irq=0)
+        owner=dict(parent=parent,generation=stream,epoch=epoch,irq=0)
         if (not r or not b or any(row[k]!=v for row in (r,b) for k,v in owner.items()) or
-            r.get('scope')!='held-SDU-only-no-ingress' or b.get('scope')!='owner-lifetime-calls-not-SDU-counts' or
+            r['version']!=revision or b['version']!=1 or
+            r.get('scope')!=('held-SDU-readiness-no-ingress' if revision==2 else 'held-SDU-only-no-ingress') or b.get('scope')!='owner-lifetime-calls-not-SDU-counts' or
             any(not 0<r[k]<2**32 for k in ('after_llcp','after_auth')) or
             any(b[k]!=0 for k in ('errors','reentry','running','saturated')) or
             any(not 0<=b[k]<2**32 for k in ('entry','post_tx','gated','deferred','dispatch_runs')) or
             b['gated']+b['deferred']+b['dispatch_runs']!=b['entry']+b['post_tx']+r['after_llcp']+r['after_auth']):
             raise ValueError('owned bounded held-SDU control-service call ledger required')
+        if revision==2 and (any(not 0<=r[k]<2**32 for k in readiness.split()) or r['ready_errors']!=0 or
+            sum(r[k] for k in readiness.split())!=r['after_llcp']+r['after_auth'] or
+            r['ready_gated']>b['gated'] or r['ready_empty']+r['ready_future']>b['deferred']):
+            raise ValueError('readiness only defers; bounded call partition and original full-guard ledger required')
         return dict(result,observation_pass=True,selected=True,record=r,service=b)
     except (ValueError,TypeError) as error:result['error']=str(error)
     return result

@@ -1,11 +1,13 @@
-Held BODY delivery at control boundaries (default OFF)
------------------------------------------------------
+BODY control checkpoints with read-only readiness v2 (default OFF)
+-----------------------------------------------------------------
 813f523a fixed four-role trials did NOT establish net delivery improvement:
 A365/B355 formal=consumed, G dispatch-late decreased but admission-late grew.
 Keep OFF; retained for reproducible comparison, not a supported optimization.
 See docs/ws63_audio/post-phase-budget.md for raw paths, scope and original FAILs.
-configs/pcm-body-control-service.json adds only --pcm-body-control-service
-to the frozen source-priority recipe. Build with its resolved arguments and
+configs/pcm-body-control-ready.json uses the SAME --pcm-body-control-service
+flag, with explicit metadata/record v2. The older pcm-body-control-service.json
+pins source813f/v1 and its failed images; rebuilding that version requires its
+pinned source, not this newer flag implementation. Build v2 resolved args and
 --control-node 1/2 in separate new output directories; do not append extras
 twice. Existing Python3/SDK/RV32 dependencies apply. Builds/models/offline
 observers do not access devices; the existing serial-flash, nRESET, campaign
@@ -17,12 +19,19 @@ retain all due/parent/STOP/security/radio checks, and dispatch the same public
 RX worker. Complete held SDUs retain their original target/deadline; incomplete
 held SDUs retain the existing LOST-at-deadline behavior. No new media queue,
 source, rearm, time tolerance, credit or radio change. Entry/post-TX behavior
-is unchanged. BODY_CONTROL_SERVICE and two additional retired scalar fields
-report call counts, not SDUs. Overflow/error/owner/missing evidence fails the
+is unchanged. V2 first reads the SAME held delivery axis: empty/future defers
+without a health verdict; due/exceptional states run the SAME fresh complete
+guards. No cached readiness time authorizes a callback or bypasses ordinary
+control. Six new scalar counters partition gated/empty/future/due/fallback/
+error calls; the cold record and304-field snapshot are not SDU/quality proof.
+Historical v1/two-field298 snapshots remain version-controlled. Overflow/
+error/owner/missing evidence fails the
 selected observer. The real-C test_body_task_control model reuses native FIFO,
 periodic BODY, core callbacks/sink and STOP/START; clock/controller/security/
-retirement remain fixtures. ELF audit version2 reuses bounded GCC tail-thunk
-resolution; its local paths are not full dataflow/WCET or hardware proof.
+retirement remain fixtures. Two injected query errors exercise private-call
+returns, not SDK fault recovery. ELF audit v3 adds the read-only query edges
+and retains full-guard dominance, using the same bounded tail-thunk resolver;
+its local paths are not full dataflow/WCET or hardware proof.
 Raw outputs stay under artifacts/ws63-audio. Original FAILs and RF unique
 framing, third-party, SDK restart/recovery/high-format/AUTO/M0-M5 gaps remain.
 

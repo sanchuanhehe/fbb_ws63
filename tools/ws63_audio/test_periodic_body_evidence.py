@@ -160,6 +160,12 @@ class PeriodicBodyEvidence(unittest.TestCase):
         held+=b'[AUDIOPCM] BODY_CONTROL_SERVICE version=1 parent=7 generation=19 epoch=2 after_llcp=6 after_auth=4 scope=held-SDU-only-no-ingress irq=0\n'
         self.assertTrue(periodic_body_observation(raw+scope+ledger+held,control,7,19,2,0)['checks']['selected_BODY_control_service'])
         self.assertFalse(periodic_body_observation(raw+scope+ledger+held,priority,7,19,2,0)['checks']['selected_BODY_control_service'])
+        readiness=dict(priority,pcm_body_control_service_version=2)
+        self.assertFalse(periodic_body_observation(raw+scope+ledger+held,readiness,7,19,2,0)['checks']['selected_BODY_control_service'])
+        ready=held.replace(b'BODY_CONTROL_SERVICE version=1',b'BODY_CONTROL_SERVICE version=2').replace(
+            b'scope=held-SDU-only-no-ingress',b'ready_gated=1 ready_empty=2 ready_future=3 ready_due=4 ready_fallback=0 ready_errors=0 scope=held-SDU-readiness-no-ingress')
+        self.assertTrue(periodic_body_observation(raw+scope+ledger+ready,readiness,7,19,2,0)['checks']['selected_BODY_control_service'])
+        self.assertFalse(periodic_body_observation(raw+scope+ledger+ready,control,7,19,2,0)['checks']['selected_BODY_control_service'])
 
     def test_explicit_host_budget_uses_actual_wire_and_keeps_unknown_bounds(self):
         from pcm_profile import body_timing_policy

@@ -1,4 +1,15 @@
-`pcm-body-control-service.json` adds only `--pcm-body-control-service` to the
+`pcm-body-control-ready.json` uses the SAME `--pcm-body-control-service` flag
+with semantics/metadata v2. Its resolved arguments, A=fffe control-OFF/B=v2
+images and A301/B301/B305/A305 order retain the original time/radio/PCM setup.
+V2 reads the existing held target first: empty/future can only defer; due or
+exceptional RX state still goes through the fresh complete delivery guards.
+Six additional readiness counters and a304-field retired snapshot record the
+call partition, never an SDU, timing bound or quality verdict. Build/offline
+commands do not access devices; existing flash/reset/capture effects are in
+the parent README. The parent v1 failures below remain unchanged. No v2
+quality/capability acceptance is implied by model or build results.
+
+`pcm-body-control-service.json` pins source813f/v1 and adds only `--pcm-body-control-service` to the
 source-priority recipe. Its resolved arguments, parent SHA, A/B images and
 fixed A301/B301/B305/A305 sequence preserve all radio/time/cache/credit choices.
 Two guarded held-SDU checkpoints reuse the existing BODY service after LLCP
@@ -12,6 +23,8 @@ isolated engineering candidate, not a supported capability or quality claim.
 The fixed 813f523a trial retained every FAIL: A365/B355 formal=consumed;
 less dispatch-late came with more admission-late. Keep this candidate OFF;
 results and evidence limits are in docs/ws63_audio/post-phase-budget.md.
+Its historical flag must be built at that pinned source; the current flag
+implementation emits v2 and cannot silently reproduce a v1 image.
 
 `pcm-source-priority.json` adds only `--pcm-source-priority` to the previous
 native-frontier/pre-TX BODY candidate. Use its resolved `arguments` once with

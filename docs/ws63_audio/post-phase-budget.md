@@ -1468,3 +1468,61 @@ python3 artifacts/ws63-audio/body-control-service-hardware-20261119-r1/seal.py
 保持有限实板反馈与正常SDK启停/恢复、参数更新/AUTO衔接，不把RF未知或内部
 所有字段逆向当长期前置阻塞。高格式低时延、原安全/SLE/资源/恢复/长测及M0～M5
 验收不变，goal ACTIVE；本次结果不构成完成声明。
+
+## 2026-11-19 接2baf008f：BODY控制检查点只读就绪预检v2软件冻结
+
+上一v1四轮A365/B355、准入晚10/28和迟派发20/7全部保留。当前无活动实验，
+两板仍为fffe G305/T301并正常退休。源码显示due_owned在查看held target前已
+调用receive_admission/parent_alive；这不是所花微秒或28次失败的逐帧因果证明。
+本增量只调整新boundary2/3的空闲路径，不动普通入口/post-TX或旧due_priority。
+
+原--pcm-body-control-service默认OFF，当前编译实现升级为显式v2：
+body_control_ready只读原audio_periodic_next_delivery，空队列或now<原due只能
+defer；有到期帧才进入同一个ws63_service_channel_poll_due/due_owned，重新读取
+STOP/父身份/代次/时间/security/radio/terminal并执行原周期poll/public RX。
+预检的时刻不作为交付/安全许可，不缓存新目标、不移动r1或期限、不接管FIFO。
+普通channel/public/control仍在同一Host turn继续，空闲返回不证明父连接健康。
+fault/接收关闭/未初始化等特殊状态回到原完整路径处理，非BUSY查询错误及零
+时钟仍返回错误；不是用旧状态掩盖故障。未到期期间的STOP/父更新由原普通
+路径及下一次实际交付前的新鲜复核处理，不从只读就绪结果执行应用。
+
+320B业务PCM/10ms、BODY3/native323/MIC4、F=B+4及所有align4/容量/唯一所有者/
+原地址恢复/安全退休保护不变。正常OPEN A8125/R6500、r1/2ms、60ms、credit2、
+PHY/时隙和绝对source轴均未改。完整SDU才有效回调，不完整SDU仍按原deadline
+输出LOST；没有加入IB头、RX skip2、聚合、重发或新队列/任务。预检只是减少
+无效工作候选，不以本节的软件结果宣称调度或端到端时延已经修复。
+
+6个新增32位计数分为ready_gated/empty/future/due/fallback/errors，和等于两个
+control边界calls之和；empty+future不超过原deferred，gated不超过原gated。
+实际full due检查数还须覆盖due+fallback。cold BODY_CONTROL_SERVICE version2
+及304字段退休快照明确记录这些调用分区，不把ready_due当正式SDU数量；任何
+error/溢出/owner错误或缺字段不通过。旧v1/298字段、未选中0/296字段仍独立
+校验，不能把旧v1日志解释成新v2已执行。复用旧flag不等于可在当前源码重建
+旧v1；pcm-body-control-service.json固定813f源/旧镜像，新recipe明确分离。
+
+实际C组合复用既有test_body_task_control/native FIFO/BODY解析/重组/public/core/
+sink和两个START/STOP周期，两角色、异步回调STOP、慢3ms回调、due-1/due等
+保持。新断言验证空/未到期不推进full due checks、不取FIFO；到期仍读取实时
+child secure。人为rx.busy和clock0各注入1次，私有调用明确返回CONTEXT/DATA、
+计数/错误保留，只有测试夹具随后恢复输入；这不是SDK容错重启或错误计数0的
+生产运行。两池各8相关ASan/UBSan通过，1431工具通过；旧两个实际ELF审计及
+四份v1实板调用账重放不变。Controller/clock/crypto/退休仍为模型边界，不冒充RF。
+
+两SDK/实际ELF通过；链接审计v3核对只读query/clock边、禁止预检中的callback/
+native健康许可/发送/分配/日志/通知，并保留原full-guard对app路径的支配检查。
+复用已有受限GCC尾调用识别，不宣称完整数据流/全部CFG/IRQ/WCET证明。223份
+生产C/H冻结，较2baf只改audio_service_session.c和ws63_service_channel.c/.h。
+音频SRAM输入128045B（较v1+24，只是6个计数），selected OPEN retained2912B/
+entry和2944B不变，均不是完整RAM/运行峰值上界。
+node1 signed SHA 7856b6176ed2cfd632e824fb40f3400847bada56b9b5b1faa5f69e261caf6557；
+node2 1ef9878f9a43ea1f3251ca71967fbda465715576c7589e6bf8c366433a3c1430。
+
+软件源/模型/命令/JUnit/1431工具/legacy replay/两ELF和stack/candidate-freeze
+保存在artifacts/ws63-audio/body-control-ready-software-20261119-r1。正式
+pcm-body-control-ready.json记录完整resolved argv（与v1相同flag、语义2）、父
+recipe SHA、A=fffe control-OFF/B=v2镜像和A301/B301/B305/A305固定次序。
+G本地STOP触发1000ms、30s仅观察，实际源首末另算。readiness-body-control-ready-
+20261119-r1已比对旧fffe两板296字段不变/资源静止/CPU恢复。提交后立即执行
+此矩阵，不以继续堆软件测试替代实板。旧v1保持默认OFF，本候选也尚未硬件通过。
+旧FAIL/两字节错位/EM源重叠/TX UNCONFIRMED/UNKNOWN各自保留；RF/第三方、
+SDK再次START/安全恢复、正常更新/AUTO、高目标/安全/SLE/长测/M0～M5均未完成。

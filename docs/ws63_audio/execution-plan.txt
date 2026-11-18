@@ -1,3 +1,18 @@
+2026-11-19 BODY控制检查点就绪预检v2软件冻结（goal ACTIVE）
+接2baf：上一v1四轮未改善总交付，FAIL保留。仍默认OFF同--pcm-body-control-service，
+编译metadata/冷记录显式v2，仅boundary2/3只读原held交付轴；空/未到期defer，
+到期仍走原完整STOP/父/代次/时间/security/radio/public回调栅栏，特殊状态回原
+路径、查询错误不吞掉。预检不授权健康/回调，不取FIFO，不改r1/2ms/cache/
+credit/PCM/BODY/PHY/时隙/绝对源轴。6个计数/304字段按版本对账，不当SDU数。
+两池各8相关实际C ASan/UBSan、1431工具、2SDK/实际ELF通过；旧2 ELF/4份v1日志
+重放不变。模型2次预期查询错误只恢复夹具输入，不当SDK恢复证据。SRAM输入
+128045（较v1+24计数），OPEN retained2912/entry和2944B，非全RAM/运行峰值。
+正式pcm-body-control-ready.json固定A=fffe(control OFF)/B=v2 A301/B301/B305/A305；
+源STOP1000ms/观察30s，旧两板296字段静止/CPU恢复。提交后立即实板，当前无
+硬件改善声明。源/固件SHA/命令/模型及边界见post-phase-budget.md、body-control-
+ready-software-20261119-r1。SDK启停恢复/正常更新AUTO/高目标/安全/SLE/长测/
+RF唯一封装及第三方/M0～M5仍未完成；不缩减goal或放宽原验收。
+
 2026-11-19 813f523a 控制检查点四轮实板完成：未证明总交付改善（goal ACTIVE）
 固定A=fffe/B813f A301/B301/B305/A305，G/T正式=消费83/99、82/95、79/99、83/100。
 A365/B355帧，补零29/34；G迟派发7/13→1/1，G准入晚7/3→14/14；原四轮FAIL

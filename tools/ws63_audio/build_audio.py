@@ -1508,7 +1508,7 @@ def main():
         raise RuntimeError('native TX frontier metadata/compiled record mismatch')
     if (b'SOURCE_PRIORITY version=1' in raw.read_bytes())!=a.pcm_source_priority:
         raise RuntimeError('source priority metadata/compiled record mismatch')
-    if (b'BODY_CONTROL_SERVICE version=1' in raw.read_bytes())!=a.pcm_body_control_service:
+    if (b'BODY_CONTROL_SERVICE version=2' in raw.read_bytes())!=a.pcm_body_control_service:
         raise RuntimeError('BODY control-service metadata/compiled record mismatch')
     if (b'PEER_DISCOVERY_BUILD version=1 only=1' in raw.read_bytes())!=a.peer_discovery:
         raise RuntimeError('Peer capability discovery scope/build mismatch')
@@ -1868,7 +1868,7 @@ def main():
         if a.pcm_rx_task_dispatch:
             from relay_budget_evidence import linked_rx_task_dispatch
             (out/'rx-task-dispatch-link-audit.json').write_text(json.dumps(linked_rx_task_dispatch(disassembly,out,a.pcm_body_task_service,
-                control_service=a.pcm_body_control_service),indent=2)+'\n')
+                control_service=a.pcm_body_control_service,control_revision=2 if a.pcm_body_control_service else 1),indent=2)+'\n')
         if a.pcm_submit_drain:
             from relay_budget_evidence import linked_submit_drain
             (out/'submit-drain-link-audit.json').write_text(json.dumps(linked_submit_drain(disassembly,out),indent=2)+'\n')
@@ -2152,7 +2152,7 @@ def main():
         'pcm_source_flush_version':int(a.pcm_post_phases and a.pcm_body_task_service),
         'pcm_pre_tx_ingress_version':int(a.pcm_pre_tx_ingress),
         'pcm_source_priority_version':int(a.pcm_source_priority),
-        'pcm_body_control_service_version':int(a.pcm_body_control_service),
+        'pcm_body_control_service_version':2 if a.pcm_body_control_service else 0,
         'pcm_body_task_service_version':1 if a.pcm_body_task_service else 0,
         'pcm_r1_failures_audit':a.pcm_r1_failures,
         'pcm_host_stage_version':(2 if a.pcm_control_due else 1) if a.pcm_host_stages else 0,

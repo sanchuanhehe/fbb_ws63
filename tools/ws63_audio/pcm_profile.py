@@ -215,7 +215,7 @@ def periodic_body_profile(build):
     if type(priority) is not int or priority not in (0,1) or priority and not (frontier and pre):
         raise ValueError('typed source priority requires the pre-TX BODY/native-frontier owner')
     control=build.get('pcm_body_control_service_version',0)
-    if type(control) is not int or control not in (0,1) or control and not priority:
+    if type(control) is not int or control not in (0,1,2) or control and not priority:
         raise ValueError('typed BODY control service requires the selected source-priority owner')
     block=tx_block_start_policy(build)
     chain=rx_admission_policy(build)
@@ -414,7 +414,7 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
     if (len(priority)!=2 or any(type(v) is not int or v not in (0,1) for v in priority) or priority[0]!=priority[1] or
         priority[0] and not periodic_body):raise ValueError('matching selected BODY source priority revisions required')
     control=[b.get('pcm_body_control_service_version',0) for b in expected.values()]
-    if (len(control)!=2 or any(type(v) is not int or v not in (0,1) for v in control) or control[0]!=control[1] or
+    if (len(control)!=2 or any(type(v) is not int or v not in (0,1,2) for v in control) or control[0]!=control[1] or
         control[0] and not periodic_body):raise ValueError('matching selected BODY control-service revisions required')
     flush=[b.get('pcm_source_flush_version',0) for b in expected.values()]
     if (len(flush)!=2 or any(type(v) is not int or v not in (0,1) for v in flush) or flush[0]!=flush[1] or

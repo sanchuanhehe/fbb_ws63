@@ -1503,8 +1503,9 @@ static __attribute__((noinline)) void service_timing_report(void)
         channel.generation,channel.stream_generation,channel.native.epoch,b->calls[0],b->calls[1],b->gated,b->deferred,
         b->dispatch_runs,b->errors,b->reentry,b->running,b->saturated);
 #ifdef WS63_AUDIO_PCM_BODY_CONTROL_SERVICE
-    osal_printk("[AUDIOPCM] BODY_CONTROL_SERVICE version=1 parent=%u generation=%u epoch=%u after_llcp=%u after_auth=%u scope=held-SDU-only-no-ingress irq=0\r\n",
-        channel.generation,channel.stream_generation,channel.native.epoch,b->calls[2],b->calls[3]);
+    osal_printk("[AUDIOPCM] BODY_CONTROL_SERVICE version=2 parent=%u generation=%u epoch=%u after_llcp=%u after_auth=%u ready_gated=%u ready_empty=%u ready_future=%u ready_due=%u ready_fallback=%u ready_errors=%u scope=held-SDU-readiness-no-ingress irq=0\r\n",
+        channel.generation,channel.stream_generation,channel.native.epoch,b->calls[2],b->calls[3],
+        b->ready_gated,b->ready_empty,b->ready_future,b->ready_due,b->ready_fallback,b->ready_errors);
 #endif
 #endif
 }

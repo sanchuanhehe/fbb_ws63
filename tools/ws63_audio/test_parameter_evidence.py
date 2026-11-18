@@ -506,6 +506,20 @@ class PreTxIngress(unittest.TestCase):
         self.assertTrue(body_control_service_observation(b'',7,19,2,0)['observation_pass'])
         for revision in (True,'1',2):self.assertFalse(body_control_service_observation(raw,7,19,2,revision)['observation_pass'])
 
+    def test_body_control_readiness_never_relabels_v1_or_proves_delivery(self):
+        from parameter_evidence import body_control_service_observation
+        raw=b'[AUDIOPCM] BODY_TASK_SERVICE version=1 parent=7 generation=19 epoch=2 entry=10 post_tx=5 gated=2 deferred=14 dispatch_runs=9 errors=0 reentry=0 running=0 saturated=0 scope=owner-lifetime-calls-not-SDU-counts irq=0\n'
+        raw+=b'[AUDIOPCM] BODY_CONTROL_SERVICE version=2 parent=7 generation=19 epoch=2 after_llcp=6 after_auth=4 ready_gated=1 ready_empty=2 ready_future=3 ready_due=4 ready_fallback=0 ready_errors=0 scope=held-SDU-readiness-no-ingress irq=0\n'
+        r=body_control_service_observation(raw,7,19,2,2)
+        self.assertTrue(r['observation_pass'],r);self.assertFalse(r['full_acceptance'])
+        self.assertFalse(body_control_service_observation(raw,7,19,2,1)['observation_pass'])
+        for before,after in ((b'ready_empty=2',b'ready_empty=3'),(b'ready_errors=0',b'ready_errors=1'),
+            (b'ready_future=3',b'ready_future=-1'),(b'ready_gated=1',b'ready_gated=3'),
+            (b'ready_due=4',b'ready_due=0'),(b'ready_due=4',b'ready_due=4294967296'),
+            (b'version=2',b'version=1'),(b'held-SDU-readiness',b'held-SDU-only')):
+            with self.subTest(before=before):self.assertFalse(body_control_service_observation(raw.replace(before,after),7,19,2,2)['observation_pass'])
+        self.assertFalse(body_control_service_observation(raw+raw,7,19,2,2)['observation_pass'])
+
     def test_source_priority_is_a_typed_endpoint_call_ledger(self):
         from parameter_evidence import source_priority_observation
         raw=b'[AUDIOPCM] SOURCE_PRIORITY version=1 parent=7 session=1 generation=19 checks=300 runs=100 gated=200 query_errors=0 poll_errors=0 saturated=0 once_per_host=1 scope=endpoint-calls-not-SDUs irq=0\n'

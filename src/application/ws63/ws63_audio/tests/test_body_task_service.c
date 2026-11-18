@@ -14,6 +14,7 @@ static void task_rx(void *u,audio_stream_handle h,const uint8_t *p,const audio_r
 int main(int argc,char **argv)
 {
     assert(argc==3);unsigned role=(unsigned)strtoul(argv[1],NULL,10),created=0;
+    unsigned expected_service_errors=0;
     callback_stop=(unsigned)strtoul(argv[2],NULL,10);assert(callback_stop<=1);
     audio_iob_service_timing t=open_model_channel(role,&created);capture();
     const audio_backend b={.capabilities=AUDIO_BACKEND_REQUIRED|AUDIO_BACKEND_RECEIVE_BUDGET_EXPERIMENT,
@@ -44,9 +45,17 @@ int main(int argc,char **argv)
 #ifdef WS63_AUDIO_PCM_BODY_CONTROL_SERVICE
         /* Neither mid-control boundary is a second native receive entry. Even
          * with two valid FIFO records present they can only service held SDU. */
+        uint32_t guard_checks=channel.due_priority.checks;
         assert(ws63_service_channel_body_task_service(&channel,2)==AUDIO_OK && received==cycle);
         assert(ws63_service_channel_body_task_service(&channel,3)==AUDIO_OK && received==cycle);
         assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && q.used==2);
+        assert(channel.due_priority.checks==guard_checks && channel.body_task_service.ready_empty>=2);
+        if(!cycle) {
+            channel.rx.busy=1;
+            assert(ws63_service_channel_body_task_service(&channel,2)==AUDIO_E_CONTEXT);
+            channel.rx.busy=0;++expected_service_errors;
+            assert(!channel.body_task_service.running && channel.due_priority.checks==guard_checks);
+        }
 #endif
         channel.parent_update_pending=1;assert(ws63_service_channel_body_task_service(&channel,0)==AUDIO_OK);
         assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && q.used==2);channel.parent_update_pending=0;
@@ -66,13 +75,21 @@ int main(int argc,char **argv)
 #ifdef WS63_AUDIO_PCM_BODY_CONTROL_SERVICE
         assert(ws63_service_channel_body_task_service(&channel,2)==AUDIO_OK && received==cycle);
         assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && q.used==1);
+        if(!cycle) {
+            uint64_t good_now=now;now=0;
+            assert(ws63_service_channel_body_task_service(&channel,3)==AUDIO_E_DATA);
+            now=good_now;++expected_service_errors;
+            assert(!channel.body_task_service.running && channel.body_task_service.ready_errors==expected_service_errors);
+        }
 #endif
         assert(ws63_service_channel_body_task_service(&channel,1)==AUDIO_OK && received==cycle);
         assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && !q.used && channel.rx.stats.duplicates==1);
         uint64_t due=0;assert(ws63_service_channel_next_delivery(&channel,generation,&due)==AUDIO_OK);
         now=due-1;assert(ws63_service_channel_body_task_service(&channel,0)==AUDIO_OK && received==cycle);
 #ifdef WS63_AUDIO_PCM_BODY_CONTROL_SERVICE
+        guard_checks=channel.due_priority.checks;
         assert(ws63_service_channel_body_task_service(&channel,3)==AUDIO_OK && received==cycle);
+        assert(channel.due_priority.checks==guard_checks && channel.body_task_service.ready_future>0);
 #endif
         now=due;channel.parent_update_pending=1;
         assert(ws63_service_channel_body_task_service(&channel,0)==AUDIO_OK && received==cycle);channel.parent_update_pending=0;
@@ -81,12 +98,18 @@ int main(int argc,char **argv)
         assert(ws63_service_channel_poll_rx_pre_tx(&channel,generation)==AUDIO_OK && received==cycle && !core.stats.rx_used);
 #endif
         slow_callback=cycle;unsigned polls=ordinary_polls;
+#ifdef WS63_AUDIO_PCM_BODY_CONTROL_SERVICE
+        unsigned secure_checks=model_child_secure_checks;
+#endif
         unsigned delivery_boundary=0;
 #ifdef WS63_AUDIO_PCM_BODY_CONTROL_SERVICE
         delivery_boundary=2u+cycle;
 #endif
         assert(ws63_service_channel_body_task_service(&channel,delivery_boundary)==AUDIO_OK && received==cycle+1u && ordinary_polls==polls);
-        assert(core.stats.rx_task_delivered==cycle+1u && !channel.body_task_service.running && !channel.body_task_service.errors);
+        assert(core.stats.rx_task_delivered==cycle+1u && !channel.body_task_service.running && channel.body_task_service.errors==expected_service_errors);
+#ifdef WS63_AUDIO_PCM_BODY_CONTROL_SERVICE
+        assert(model_child_secure_checks>secure_checks && channel.body_task_service.ready_due>=cycle+1u);
+#endif
         play_us=complete_us+60000u;assert(core.next_playout==play_us && consumed==cycle && core.stats.credits==2);
         if(callback_stop) {
             assert(core.state==AUDIO_STOPPING && channel.local_receive_closed);
@@ -112,6 +135,11 @@ int main(int argc,char **argv)
     operation(AUDIO_RELEASE);ws63_native_rx_custody q;assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK);
     assert(received==2 && consumed==2 && !q.used && !q.borrowed && !q.active_bindings && q.offered==q.freed && q.copied==q.copy_retired);
     assert(!core.stats.rx_used && !core.stats.tx_used && core.stats.credits==2 && !channel.body_task_service.running);
-    printf("BODY_TASK_SERVICE actual native FIFO/periodic/public callback/sink role=%u MIC=%u callback_STOP=%u formal=%u consumed=%u IRQ_app=0 source/crypto/controller/clock/retire=fixtures\n",role,AUDIO_WS63_MIC_BYTES,callback_stop,received,consumed);
+#ifdef WS63_AUDIO_PCM_BODY_CONTROL_SERVICE
+    const ws63_body_task_service_stats *c=&channel.body_task_service;
+    assert(c->calls[2]+c->calls[3]==c->ready_gated+c->ready_empty+c->ready_future+c->ready_due+c->ready_fallback+c->ready_errors);
+    assert(c->ready_errors==expected_service_errors && expected_service_errors==2);
+#endif
+    printf("BODY_TASK_SERVICE actual native FIFO/periodic/public callback/sink role=%u MIC=%u callback_STOP=%u formal=%u consumed=%u injected_query_errors=%u IRQ_app=0 source/crypto/controller/clock/retire=fixtures\n",role,AUDIO_WS63_MIC_BYTES,callback_stop,received,consumed,expected_service_errors);
     return 0;
 }
