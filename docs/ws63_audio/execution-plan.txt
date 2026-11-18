@@ -5552,3 +5552,16 @@ SDU/96正常PDU全部正式回调和消费，另112边界包=52原生拒绝+60�
 1440副本容量，不能因此删除guard或增加credit/PCM队列。沿现有BODY契约修复并覆盖
 最大完整SDU，保留opaque ABI和320对照，不宣称高格式能力已通过。RF仍309、goal及
 M0～M5/高目标/AUTO/安全恢复/SLE/长测继续ACTIVE；源码提交见同目录delivery-source。
+
+2026-11-18 1018efb9接续：BODY raw容量已按业务＋标准头分账修复（goal ACTIVE）
+生产仅native_iob.h/.c：显式BODY容量引用同一codec头长，raw数组/guard/checked-copy
+统一；opaque、公开PCM池/credit/缓存/r1/时隙和能力不变。最大640/1440业务各两次
+实际native RX→标准重组→正式回调/sink、STOP/START/RELEASE通过；Controller/时钟/
+控制/长度查询仍夹具，不替代真实高格式目标。1245/1246 ASan/UBSan、1376工具、
+8原厂RV32 BODY容量场景及2SDK通过，旧132例只读重放，原guard隔离FAIL保留。
+RAW字段利用已有尾padding，record/queue及选定组件SRAM输入不增；不作整机预算。
+opaque固件因两local统计区地址重定位而hash不同，nativeRX代码及布局一致；BODY
+ALLOC只改640→643上限。详sync-frame-contract.md及native-body-capacity-software-
+20261118-r1/review.json、最终源码commit在delivery-source.json。接续实际协议/正常
+收发与恢复，不因此开放SDK高格式/多片/周期restart guard，不重跑已中止旧矩阵。
+RF/真实MIC/时延/角色硬件/高目标/AUTO/安全恢复/SLE/第三方/长测及M0～M5未完成。

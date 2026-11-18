@@ -650,7 +650,7 @@ static void receive_descriptor(binding *b, uint8_t index, uint16_t requested, in
     unsigned published=0;
     uint32_t data_offset=em_get_rx_buff_offset(pd[34]);
     const uint8_t *env=b->env;
-    if ((status&0x3b3f) || env[265] || !length || length>AUDIO_MAX_SDU ||
+    if ((status&0x3b3f) || env[265] || !length || length>WS63_NATIVE_RX_BYTES ||
         length>g_em_comm_rx_buff_size || data_offset>g_em_size || length>g_em_size-data_offset ||
         (check_length && requested!=length)) { stats.invalid++;custody_count(&custody.invalid); }
     else if (stats.used==AUDIO_RX_SLOTS) { stats.overflow++;custody_count(&custody.full); }

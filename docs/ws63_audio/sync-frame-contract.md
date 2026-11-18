@@ -3091,3 +3091,80 @@ sdk-selected-rx-length.asm和delivery-source.json，完整前缀artifacts/ws63-a
 与SSAP仍非本轮执行范围。旧298/300、UNKNOWN/补零、Host迟到、校准时延、高格式低
 时延/AUTO、恢复/普通SLE/第三方/长测与M0～M5继续未完成；不把长度边界通过当完整
 音频交付，不用本轮计数解释其他历史丢帧。
+
+### 2026-11-18 接续1018efb9：BODY原生副本容量整改
+
+上节定位的“1440业务＋3字节周期BODY超出1440 raw副本”现已在软件层修复。生产
+修改仅ws63_native_iob.h/.c：新增私有WS63_NATIVE_RX_BYTES，显式BODY_TRANSPORT构建
+为AUDIO_MAX_SDU＋共享codec的AUDIO_IOB_PERIODIC_BODY_HEAD；opaque仍为AUDIO_MAX_SDU。
+raw数组维度、原生长度guard、checked-copy的sizeof容量由同一声明同步决定。公开
+PCM池/AUDIO_MAX_SDU、12个RX槽、credit、r1/2ms门槛、缓存、时隙及能力声明不变。
+
+```text
+业务PCM：640 / 1440
+周期适配BODY：3字节标准头＋PCM = 643 / 1443
+本层raw copy：上述BODY（MIC由已核对的原厂长度查询扣除）
+MIC启用查询的1440样本：RXPD raw1447 → 库返回1443 → RAW容量1443
+正式回调：实际decoder/重组去除BODY头，仍只交付640 / 1440字节PCM
+```
+
+这不是统一给全部IOB多收3字节。仅已选择的软件周期BODY责任契约使用该空间，
+不猜type/MAC/CRC/PHY或其他硬件字段，不写P−2、不加RX skip2。owner/代次/状态、
+MIC错误状态、实际EM范围/块大小及释放前复制保护完整保留；RAW上限不是某条会话的
+准入条件，实际几何/长度/编号仍由原标准consumer复核。未实现的非周期模式仍拒绝。
+
+实际C主机组合新增test_native_body_capacity，复用原native生命周期/固定队列测试，
+而非另建数据入口。完整业务由实际codec编码，实际原生内容ISR复制并释放RXPD（夹具
+立即销毁源），任务借用→标准身份/重组/周期交付→正式公开回调→数字sink消费。每个
+存储ABI两次完整SDU，正常STOP保留native绑定、新epoch START复用、最后RELEASE/
+退休解绑；逐字节模式与两份独立FNV对账，无补零或ISR应用逻辑。每轮另测raw上限＋1、
+EM末端短1字节、实际块容量短1字节：都拒绝，无queued增长，描述符安全释放。
+
+| 本轮存储模型 | 最大业务/真实BODY | 正式交付/数字消费 | 边界拒绝/释放 |
+| --- | --- | --- | --- |
+| 640 | 640 / 643B | 2 / 2 | 6拒绝，连同有效包共8释放 |
+| 1440 | 1440 / 1443B | 2 / 2 | 6拒绝，连同有效包共8释放 |
+
+640模型采用既有16kHz16bit mono20ms格式；1440模型采用既有隔离48kHz24bit mono10ms
+格式，以检查最大存储尺寸。这些是实际C格式/容量组合，不是20ms正常无线协商通过，
+更不能替代已批准48kHz24bit双声道5ms/高带宽低时延目标。Controller、父时钟、长度/
+安全查询、控制完成、唤醒与退休是夹具；没有执行整份service_channel、真实SSAP/
+LLCP/射频/MIC或校准时延。模型按next_playout推进时钟，不将其称为实测时延保证。
+
+复用原RV32工具新增显式native-rx-body（须native-rx-length/native-receive）。真实
+原厂长度/构造/计数器指令及真实RX C，在plain/secure查询、原始SED两个值、两种
+PDU几何下共8VM通过；正常320B正式回调=消费64SDU。另112边界包在真实原厂查询后
+核对capacity−1/capacity/capacity＋1，含MIC的1447→1443精确装入，1448→1444拒绝。
+边界64个原生副本只因0xa5截断/非周期格式被decoder拒绝，不计有效PCM；合计208
+RXPD释放、160副本退休。最大有效640/1440的正式交付在上述C主机组合验证，不把
+独立的原厂长度/原TX构造证据拼成“最大PCM空口已经成功”。旧132个RV32数据只读
+重放通过，没有改原输入或旧FAIL，旧模式拒绝新BODY容量版本字段。
+
+两ABI全量1245/1246项ASan/UBSan、1376项工具测试通过。保留before-guard隔离FAIL：
+仅将新存储/新模型中的生产C回退为1018旧长度guard，最大BODY被拒、原生所有权测试
+断言失败；其余source一致。这不是完整旧SDK/固件重放。早期定向结果也保留，最终
+验证以两份冻结全量主机source/JUnit为准。工具静态差异诊断首次误读6字节l.li的高
+半字，原字节/失败说明保留；按objdump和真实LE字节序校正，未改变固件或测试结果。
+
+内存分账：同两套已测ABI，opaque/BODY的record分别均为680/1480B，payload offset
+分别35/36；643/1443的数组占用了原结构的尾部对齐余量。C数组必须显式定义，不能
+把匿名padding当合法payload。private BODY仍须全构建重编译，不能混用旧声明。两
+SDK的native RX queue均8160B、native IOB已分配SRAM输入段8514B未增加；组件已分配
+SRAM输入BODY123321B、opaque114194B均与各自旧样本相同。此统计排除对齐、厂商对象、
+堆/任务栈、Controller EM，不是整机/峰值RAM或栈水位证明。
+
+SDK构建/静态门禁两项通过，未烧录：
+- BODY320安全基线的全部ALLOC段仅receive_descriptor中raw上限由640改643；指令数/
+  调用/存储不变。signed SHA256 b16ba1e1a0981c2d8cb999327c1ce979501c24c0038a99db7e299d9a06309036。
+- opaque原生RX指令/布局/上限完全一致，但全镜像不相同：新增enum令两个内部ts暂存
+  区UID9998/10154变10000/10156，词典排序对调0xa1e250/0xa1e460。ALLOC差异仅两个
+  local528B统计快照的正确地址重定位；不是业务对象/Controller地址修改，也不将其
+  隐藏为“bit-identical”。signed SHA256 f0f1d20cccb26765ab2a633bad7884522af8cc6336a048ec99682348c5828de3。
+
+最终源码提交/构建哈希、完整source、命令、原始JUnit/ELF/map/输入/逐字节与FNV
+审查、静态ALLOC差异及内存结果，见artifacts/ws63-audio/native-body-capacity-software-
+20261118-r1/review.json与delivery-source.json；两个build-native-body-capacity-*目录和
+native-body-capacity-rv32-20261118-r1保留原始输出。普通SLE硬件回归、两板角色交换
+及最大PCM真实空口均未执行；RF仍309，不将本次ABI/构建当无线验收。唯一头责任、
+真实MIC/同步时延、旧UNKNOWN/UNCONFIRMED/补零/迟到、高格式低时延/AUTO、恢复/SLE/
+第三方/长测及M0～M5继续未完成，goal ACTIVE。

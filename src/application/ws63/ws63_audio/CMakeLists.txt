@@ -3492,3 +3492,22 @@ foreach(body_session_role RANGE 0 1)
             COMMAND test_body_session_composition ${body_session_role} ${body_session_peer_stop})
     endforeach()
 endforeach()
+
+# Native raw capacity includes only the explicitly selected periodic BODY head.
+# Public PCM pool/opaque native ABI and all radio capability guards are unchanged.
+add_executable(test_native_body_capacity tests/test_native_body_capacity.c platform/ws63_native_iob.c)
+target_include_directories(test_native_body_capacity PRIVATE include core platform tests/native_stubs)
+target_compile_definitions(test_native_body_capacity PRIVATE WS63_AUDIO_NATIVE_TEST=1 WS63_AUDIO_LLCP=1
+    WS63_AUDIO_PCM_SESSION=1 WS63_AUDIO_PCM_BODY_TRANSPORT=1)
+if(AUDIO_POOL_1440)
+    target_compile_definitions(test_native_body_capacity PRIVATE ${pcm1440_definitions})
+    target_link_libraries(test_native_body_capacity PRIVATE ws63_audio_pcm1440_test_core)
+else()
+    target_link_libraries(test_native_body_capacity PRIVATE ws63_audio_core)
+endif()
+target_compile_options(test_native_body_capacity PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_native_body_capacity PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_native_body_capacity PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME native_maximum_body_formal_PCM_and_sink COMMAND test_native_body_capacity)

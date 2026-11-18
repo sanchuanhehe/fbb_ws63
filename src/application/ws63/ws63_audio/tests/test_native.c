@@ -9,7 +9,7 @@ uint32_t g_em_size=sizeof(ws63_test_em);
 uint16_t g_em_gle_rx_desc_offset=0x2f3c,g_em_comm_rx_buff_size=1532;
 uint16_t g_em_comm_sed_offset=64;
 uint8_t g_em_gle_rx_desc_count=6,g_em_comm_rx_buff_count=6,g_max_nb_active_link=16;
-static uint8_t env[368],parent[368],lm[128],payload[7],expected[AUDIO_MAX_SDU];
+static uint8_t env[368],parent[368],lm[128],payload[7],expected[WS63_NATIVE_RX_BYTES];
 static unsigned nesting,in_irq,freed,callbacks,msg_freed,fallback,step,queued,allocation_failure;
 static uint8_t second_env[368],second_lm[128];
 static int second_present;
@@ -66,7 +66,7 @@ uint64_t uapi_tcxo_get_us(void) { assert(nesting);return test_clock++; }
 static unsigned copy_calls,copy_failure;
 int memcpy_s(void *dst,size_t capacity,const void *src,size_t n)
 {
-    assert(nesting && capacity==AUDIO_MAX_SDU && n && n<=capacity);
+    assert(nesting && capacity==WS63_NATIVE_RX_BYTES && n && n<=capacity);
     assert((uintptr_t)dst%4u==0 && src==ws63_test_em+rx_offset);
     assert(rx_offset<=g_em_size && n<=g_em_size-rx_offset);
     ++copy_calls;
@@ -150,7 +150,7 @@ void em_free_gle_rx_desc(uint8_t i)
     assert(i<6); uint8_t *p=ws63_test_em+g_em_gle_rx_desc_offset+72*i;
     assert(p[3]&0x80); p[3]&=0x7f; freed++;
     size_t n=rx_offset<=g_em_size ? g_em_size-rx_offset : 0;
-    if(n>AUDIO_MAX_SDU)n=AUDIO_MAX_SDU;
+    if(n>WS63_NATIVE_RX_BYTES)n=WS63_NATIVE_RX_BYTES;
     memset(ws63_test_em+rx_offset,0xee,n);
 }
 void *fsm_msg_alloc(uint16_t size)
@@ -321,10 +321,10 @@ int main(void)
     assert(flow.first_queue_us<flow.first_poll_us && flow.first_poll_us<flow.first_dequeue_us);
     assert(flow.first_admit_us==flow.first_dequeue_us && !flow.stale && !flow.last_gate);
 #endif
-    length=AUDIO_MAX_SDU;for(unsigned i=0;i<13;i++) { interrupt_feed(); }
+    length=WS63_NATIVE_RX_BYTES;for(unsigned i=0;i<13;i++) { interrupt_feed(); }
     ws63_native_stats s;ws63_native_iob_stats(&s);assert(s.used==12 && s.overflow==1 && freed==14 && receive_notifications==13);
     assert(ws63_native_iob_poll()==AUDIO_OK && callbacks==13);
-    length=AUDIO_MAX_SDU+1u;interrupt_feed();assert(freed==15 && receive_notifications==13);ws63_native_iob_stats(&s);assert(s.invalid==1);
+    length=WS63_NATIVE_RX_BYTES+1u;interrupt_feed();assert(freed==15 && receive_notifications==13);ws63_native_iob_stats(&s);assert(s.invalid==1);
     length=320;uint8_t msg[26]={0};msg[12]=3;msg[22]=0x40;msg[23]=1;
     fill();assert(__wrap_hci_gle_rx_icb_data(msg,324)==0 && msg_freed==1 && freed==16);
     assert(ws63_native_iob_poll()==AUDIO_OK && callbacks==14);
@@ -555,10 +555,10 @@ int main(void)
             assert(ws63_native_iob_poll()==AUDIO_OK && callbacks==old_count+1u);
         }
     }
-    rx_offset=(uint16_t)(g_em_size-AUDIO_MAX_SDU);length=AUDIO_MAX_SDU;
+    rx_offset=(uint16_t)(g_em_size-WS63_NATIVE_RX_BYTES);length=WS63_NATIVE_RX_BYTES;
     interrupt_feed();assert(ws63_native_iob_poll()==AUDIO_OK);
     unsigned old_copy=copy_calls,old_count=callbacks,old_free=freed;
-    length=AUDIO_MAX_SDU+1u;interrupt_feed();assert(copy_calls==old_copy && freed==++old_free);
+    length=WS63_NATIVE_RX_BYTES+1u;interrupt_feed();assert(copy_calls==old_copy && freed==++old_free);
     rx_offset=(uint16_t)(g_em_size-1u);length=2;
     interrupt_feed();assert(copy_calls==old_copy && freed==++old_free);
     rx_offset=0x4000;length=1440;g_em_comm_rx_buff_size=1439;

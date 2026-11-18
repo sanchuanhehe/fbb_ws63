@@ -7390,3 +7390,21 @@ sync-frame-contract.md当日接入节及timed-body-bridge-software-20261118-r1/r
   原始SDK静态Flash函数及当前raw容量缺口详sync-frame-contract.md当日节和
   native-rx-length-software-20261118-r1/review.json。此命令保留整改前1440 raw上限，
   不能用其通过宣称1440业务+协议头已完整接通，也不改变SDK能力或保护条件。
+
+周期BODY原生容量修复验证（2026-11-18；不操作设备）：
+  原工具增加--native-rx-body，要求同时--native-rx-length --native-receive
+  --case-set formal-sdu --counter-functions native --profiles plain secure。
+  仅选择软件BODY编译契约；原生private raw字段=public存储上限＋codec头，仍使用
+  固定池/原frame头，不增加PCM队列/credit或改变无线参数。依赖/输出沿用上节。
+  当前RV32工具为1440存储ABI，rx_body_capacity必须[1440,1443]，新增严格版本字段
+  native_rx_body_version=1；审查需native_rx_body_required=True，旧模式/缺字段拒绝。
+  near-capacity包为0xa5负面数据，不能计正式PCM。有效最大SDU另由实际C主机入口：
+    python3 tools/ws63_audio/test_host.py NEW640 --sanitize
+    python3 tools/ws63_audio/test_host.py NEW1440 --sanitize --pool-1440
+  新test_native_body_capacity复用原native生命周期/队列夹具，再执行最大SDU编码→
+  真native内容ISR/任务副本→标准assembler/core正式回调/sink，两次STOP/START、
+  最终RELEASE及三类容量/EM拒绝。运行器保持源码/JUnit/命令，目标名
+  native_maximum_body_formal_PCM_and_sink；640/1440仅存储/格式模型，不是新增空口能力。
+  1376工具/两ABI/SDK及原厂组合、旧guard隔离FAIL、opaque local统计地址重定位和
+  独立FNV/内存分析见native-body-capacity-software-20261118-r1/review.json及
+  sync-frame-contract.md。不将时间夹具/静态SDK或mono10ms当用户stereo5ms目标通过。

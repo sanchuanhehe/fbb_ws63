@@ -64,10 +64,12 @@ def native_rx_fixture(pdus=1,mic=0,arg=0):
 def native_review(r,profile='plain'):
     return independent_review(r,profile,counter_functions_required=True,formal_core_required=True,native_receive_required=True)
 
-def rx_length_fixture(pdus=1,mic=0,arg=0):
+def rx_length_fixture(pdus=1,mic=0,arg=0,body=False):
     from native_tx_contract import RX_LENGTH
     r=native_rx_fixture(pdus,mic,arg);n=8*pdus;size=320//pdus+3
-    raws=[size+mic]*n+[0,1,2,3,4,5,6,7,8,1440,1444,1445,1532,2047]
+    capacity=1443 if body else 1440
+    boundary=[*range(9),capacity+mic-1,capacity+mic,capacity+mic+1,1532,2047] if body else [0,1,2,3,4,5,6,7,8,1440,1444,1445,1532,2047]
+    raws=[size+mic]*n+boundary
     calls=[];queries=0
     for raw in raws:
         call=dict(name=RX_LENGTH[0],pc='0xa70200',args=[2,0],descriptor_address=0x49011000,
@@ -77,8 +79,9 @@ def rx_length_fixture(pdus=1,mic=0,arg=0):
         r['em_accesses'].append(dict(pc='0xa70214',op='R',width=2,address=0x4901101a,value=raw<<5))
     m=0;records=[]
     for i,raw in enumerate(raws[n:]):
-        length=0 if not raw else (raw-mic)&0xffff;accepted=int(0<length<=1440);m+=accepted
+        length=0 if not raw else (raw-mic)&0xffff;accepted=int(0<length<=capacity);m+=accepted
         records.append([raw,length,accepted,((-11 if length<3 else -2)&0xffffffff) if accepted else 0,i+1,m])
+    if body:r.update(native_rx_body_version=1,rx_body_capacity=[1440,1443])
     r.update(native_rx_length_version=1,rx_length_calls=calls,rx_mic_queries=queries,rx_length_records=records,
         rx_length_custody=[n+14,n+14,n+m,0,0,14-m,0,0,n+m,0,2,2,0,n+m,n+m,0,0,0])
     return r
@@ -94,6 +97,28 @@ def review(r,profile='plain'):
 
 
 class FormalCoreEvidence(unittest.TestCase):
+    def test_periodic_body_raw_capacity_requires_explicit_exact_contract(self):
+        args=dict(counter_functions_required=True,formal_core_required=True,native_receive_required=True,
+            native_rx_length_required=True,native_rx_body_required=True)
+        for pdus in (1,2):
+            for mic in (0,4):
+                for arg in (0,1):
+                    r=rx_length_fixture(pdus,mic,arg,body=True);profile='secure' if mic else 'plain'
+                    self.assertTrue(independent_review(r,profile,**args))
+                    self.assertFalse(length_review(r,profile));self.assertFalse(native_review(r,profile))
+                    self.assertFalse(independent_review(rx_length_fixture(pdus,mic,arg),profile,**args))
+        original=rx_length_fixture(1,4,body=True)
+        for key,value in (('native_rx_body_version',True),('native_rx_body_version',0),
+            ('rx_body_capacity',[1440,1440]),('rx_body_capacity',[640,643]),('rx_body_capacity',None)):
+            bad=copy.deepcopy(original);bad[key]=value;self.assertFalse(independent_review(bad,'secure',**args),key)
+        for key in ('native_rx_body_version','rx_body_capacity'):
+            bad=copy.deepcopy(original);bad.pop(key);self.assertFalse(independent_review(bad,'secure',**args),key)
+        for flag in (None,0,1,'1'):
+            self.assertFalse(independent_review(original,'secure',**dict(args,native_rx_body_required=flag)))
+        # raw1447-MIC4 fits exactly; one extra byte must be rejected.
+        self.assertEqual(original['rx_length_records'][10][:3],[1447,1443,1])
+        self.assertEqual(original['rx_length_records'][11][:3],[1448,1444,0])
+
     def test_original_rx_length_explicit_scope_and_all_profiles(self):
         for pdus in (1,2):
             for mic in (0,4):

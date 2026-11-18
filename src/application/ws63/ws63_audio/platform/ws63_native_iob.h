@@ -7,6 +7,17 @@
 #error RX admission trace requires the high-SDU private queue ABI
 #endif
 
+/* Private native-copy capacity, separate from the public business SDU pool.
+ * Only the explicitly selected periodic BODY transport owns this head. MIC is
+ * removed by the Controller length query; type/MAC/CRC/PHY fields are not
+ * guessed or reserved here. Default opaque images retain their original ABI. */
+#ifdef WS63_AUDIO_PCM_BODY_TRANSPORT
+#include "audio_iob_frame.h"
+enum { WS63_NATIVE_RX_BYTES=AUDIO_MAX_SDU+AUDIO_IOB_PERIODIC_BODY_HEAD };
+#else
+enum { WS63_NATIVE_RX_BYTES=AUDIO_MAX_SDU };
+#endif
+
 /* Version-pinned Controller integration API, not an application API. A bind
  * must come from successful normal ISO negotiation, with its parent ACB and
  * peer-visible 24-bit logical link id. Never derive the logical id from a
@@ -30,7 +41,7 @@ typedef struct {
      * the owned destination word-aligned for the native checked EM copy. */
     _Alignas(4)
 #endif
-    uint8_t payload[AUDIO_MAX_SDU];
+    uint8_t payload[WS63_NATIVE_RX_BYTES];
 } ws63_native_rx;
 typedef void (*ws63_native_rx_callback)(const ws63_native_rx *, void *user);
 typedef struct {

@@ -4,6 +4,9 @@
 static unsigned contract_rx_length_active,contract_rx_length_row;
 static unsigned contract_rx_length_freed,contract_rx_length_copied,contract_rx_length_callbacks;
 uint32_t ws63_contract_rx_length_version,ws63_contract_rx_length_mic_queries;
+#ifdef WS63_AUDIO_PCM_BODY_TRANSPORT
+uint32_t ws63_contract_rx_body_version,ws63_contract_rx_body_capacity[2];
+#endif
 uint32_t ws63_contract_rx_length_records[14][6];
 ws63_native_rx_custody ws63_contract_rx_length_custody;
 __attribute__((section(".rx_fixture_text"))) int encrypt_is_rx_mic_en(uint16_t h)
@@ -26,7 +29,7 @@ __attribute__((section(".rx_fixture_text"))) static void contract_rx_length_noti
 __attribute__((section(".rx_fixture_text"))) static void contract_rx_length_bad_body(const ws63_native_rx *r)
 {
     assert(!irq && !depth && r->generation==12 && r->handle==2 && r->stream_epoch==1 &&
-        r->metadata_valid==0 && r->status==0x8000 && r->length>0 && r->length<=1440);
+        r->metadata_valid==0 && r->status==0x8000 && r->length>0 && r->length<=WS63_NATIVE_RX_BYTES);
     uint32_t *row=ws63_contract_rx_length_records[contract_rx_length_row];assert(r->length==row[1]);
     for(unsigned i=0;i<r->length;i++)assert(r->payload[i]==0xa5 && ws63_test_em[0x4000+i]==0xd7);
     ws63_native_rx_custody q;assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && q.used==1 && q.borrowed==1);
@@ -37,7 +40,14 @@ __attribute__((section(".rx_fixture_text"))) static void contract_rx_length_bad_
 }
 __attribute__((section(".rx_fixture_text"))) static void contract_rx_length_boundaries(void)
 {
+#ifdef WS63_AUDIO_PCM_BODY_TRANSPORT
+    const uint16_t raw[]={0,1,2,3,4,5,6,7,8,
+        (uint16_t)(WS63_NATIVE_RX_BYTES+(mic?4u:0u)-1u),
+        (uint16_t)(WS63_NATIVE_RX_BYTES+(mic?4u:0u)),
+        (uint16_t)(WS63_NATIVE_RX_BYTES+(mic?4u:0u)+1u),1532,2047};
+#else
     static const uint16_t raw[]={0,1,2,3,4,5,6,7,8,1440,1444,1445,1532,2047};
+#endif
     uint32_t before[14];memcpy(before,ws63_contract_formal_counts,sizeof(before));
     contract_rx_present=1;contract_rx_length_active=1;
     memset(contract_rx_native_env,0,sizeof(contract_rx_native_env));contract_rx_native_env[6]=0x83;
@@ -54,7 +64,7 @@ __attribute__((section(".rx_fixture_text"))) static void contract_rx_length_boun
         unsigned copied=contract_rx_length_copied,callbacks=contract_rx_length_callbacks;
         irq=1;evt_task_gle_iob_process_rx_content_isr(contract_rx_native_env,0,0);irq=0;
         assert(ws63_native_iob_poll()==AUDIO_OK && contract_rx_length_freed==contract_rx_length_row+1u);
-        unsigned accepted=calculated>0 && calculated<=AUDIO_MAX_SDU && calculated<=g_em_comm_rx_buff_size;
+        unsigned accepted=calculated>0 && calculated<=WS63_NATIVE_RX_BYTES && calculated<=g_em_comm_rx_buff_size;
         assert(contract_rx_length_copied==copied+accepted && contract_rx_length_callbacks==callbacks+accepted);
         row[2]=accepted;row[4]=contract_rx_length_freed;row[5]=contract_rx_length_callbacks;
     }
@@ -68,4 +78,8 @@ __attribute__((section(".rx_fixture_text"))) static void contract_rx_length_boun
         !q->saturated && !q->used && !q->borrowed && !q->active_bindings);
     assert(!memcmp(before,ws63_contract_formal_counts,sizeof(before)) && formal_core.state==AUDIO_DISCONNECTED);
     contract_rx_length_active=0;ws63_contract_rx_length_version=1;
+#ifdef WS63_AUDIO_PCM_BODY_TRANSPORT
+    ws63_contract_rx_body_capacity[0]=AUDIO_MAX_SDU;ws63_contract_rx_body_capacity[1]=WS63_NATIVE_RX_BYTES;
+    ws63_contract_rx_body_version=1;
+#endif
 }

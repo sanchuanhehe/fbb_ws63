@@ -2534,3 +2534,15 @@ software-20261118-r1/review.json；旧ROM长度称谓纠正为核对的archive/F
 raw副本，需按显式封装契约分账修复；320基线保持，未删除保护/开放高格式能力。
 唯一空口封装/真实MIC/校准时延、旧FAIL/UNKNOWN/UNCONFIRMED、恢复/SLE/高目标/
 AUTO/长测及M0～M5仍未完成，goal ACTIVE，最终提交见同证据目录delivery-source.json。
+
+2026-11-18 1018efb9接续：上一节BODY容量缺口的软件整改完成
+显式BODY私有raw容量=业务存储上限＋共享标准头长，opaque/公开PCM池和全部保护
+保持；最大业务640/1440的完整643/1443 BODY经实际C原生复制/标准重组/正式回调/
+sink，各两次停止重启/释放及边界拒绝对账通过。record680/1480、queue及两选定SDK
+组件SRAM输入未增加，仅重新界定已有padding里的合法数组。1245/1246主机、1376
+工具、8原厂RV32 BODY场景及2SDK通过，旧132例只读重放。opaque bin因两个local
+统计暂存区重定位不同，原生RX代码一致；BODY只改上限立即数，未隐藏差异或旧FAIL。
+详sync-frame-contract.md及native-body-capacity-software-20261118-r1/review.json与
+源码身份delivery-source.json。无新设备操作，最大格式是存储模型验证（1440采用
+既有mono10ms），不替代既定stereo5ms/真实无线高格式。两板角色、真实封装/MIC/
+时延/正常更新AUTO/恢复/SLE/第三方/长测及M0～M5保持未完成，goal ACTIVE。

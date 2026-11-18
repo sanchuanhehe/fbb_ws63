@@ -49,7 +49,7 @@ def symbol_table(elf):
         if len(p := row.split()) == 3}
 
 
-def layout_check(symbols,case_set='ownership',native_counters=False,formal_local_fifo=False,native_receive=False,native_rx_length=False):
+def layout_check(symbols,case_set='ownership',native_counters=False,formal_local_fifo=False,native_receive=False,native_rx_length=False,native_rx_body=False):
     for name in VENDOR+(COUNTERS if native_counters else ()):
         if not 0xa70000 <= symbols[name] < 0xa78000:
             raise ValueError('original constructor outside vendor bank: '+name)
@@ -69,7 +69,7 @@ def layout_check(symbols,case_set='ownership',native_counters=False,formal_local
         raise ValueError('public core outside isolated audio code bank')
 
 
-def build(out, profile, commands,case_set='ownership',native_counters=False,formal_local_fifo=False,native_receive=False,native_rx_length=False):
+def build(out, profile, commands,case_set='ownership',native_counters=False,formal_local_fifo=False,native_receive=False,native_rx_length=False,native_rx_body=False):
     source = out/'source'
     base = out/profile; base.mkdir()
     def run(cmd):
@@ -128,6 +128,7 @@ def build(out, profile, commands,case_set='ownership',native_counters=False,form
         '-DWS63_AUDIO_PCM_BODY_PERIODIC=1','-DWS63_AUDIO_PCM_BODY_TRANSPORT=1',
         '-DWS63_AUDIO_PCM_SOURCE_BUDGET=1','-DWS63_AUDIO_PCM_RECEIVE_BUDGET=1']
     if formal_local_fifo:flags += ['-DWS63_TX_CONTRACT_FORMAL_LOCAL_FIFO=1']
+    if native_rx_body:flags += ['-DWS63_AUDIO_PCM_BODY_TRANSPORT=1']
     if native_rx_length:flags += ['-DWS63_TX_CONTRACT_NATIVE_RX_LENGTH=1']
     if native_receive:flags += ['-DWS63_TX_CONTRACT_NATIVE_RX=1']
     if native_counters:flags += ['-DWS63_TX_CONTRACT_REAL_COUNTERS=1']
@@ -155,13 +156,13 @@ def build(out, profile, commands,case_set='ownership',native_counters=False,form
          *(['-Wl,--defsym,contract_native_rx_em=1'] if native_receive else []),
          '-Wl,--gc-sections,--no-relax,-T,'+str(out/'native_tx_contract.ld')+',-Map,'+str(base/'contract.map'),
          *objects,vendor,*rx_objects,runtime,'-o',elf])
-    symbols = symbol_table(elf);layout_check(symbols,case_set,native_counters,formal_local_fifo,native_receive,native_rx_length)
+    symbols = symbol_table(elf);layout_check(symbols,case_set,native_counters,formal_local_fifo,native_receive,native_rx_length,native_rx_body)
     (base/'linked.asm').write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-d',elf]))
     (base/'identity.json').write_text(json.dumps(dict(elf_sha256=sha(elf),
         runtime_archive=dict(path=str(RUNTIME),sha256=sha(runtime),abi='ilp32f; strict linker checks retained'),
         original_member_sha256=hashlib.sha256(member).hexdigest(),
         unmodified_constructor_sections=sections, fixture_replacements=list(replacements),
-        native_rx_length_version=int(native_rx_length),original_rx_length=rx_identity,
+        native_rx_body_version=int(native_rx_body),native_rx_length_version=int(native_rx_length),original_rx_length=rx_identity,
         native_receive_version=int(native_receive),counter_functions_version=int(native_counters),
         vendor_entries={n:hex(symbols[n]) for n in VENDOR+(COUNTERS if native_counters else ())+(RX_LENGTH if native_rx_length else ())}),indent=2)+'\n')
     return elf, symbols
@@ -172,7 +173,7 @@ def registers(g):
     return [int.from_bytes(raw[i:i+4], 'little') for i in range(0,132,4)]
 
 
-def run_case(elf, symbols, qemu, kind, arg, out, RSP, memory_access,native_counters=False,formal_local_fifo=False,native_receive=False,native_rx_length=False):
+def run_case(elf, symbols, qemu, kind, arg, out, RSP, memory_access,native_counters=False,formal_local_fifo=False,native_receive=False,native_rx_length=False,native_rx_body=False):
     row = dict(kind=kind, arg=arg, passed=False, native_entries=[], em_accesses=[])
     by_pc = {symbols[n]:n for n in VENDOR+(COUNTERS if native_counters else ())+(RX_LENGTH if native_rx_length else ())}
     if native_counters:row.update(counter_functions_version=1,counter_calls=[])
@@ -249,6 +250,9 @@ def run_case(elf, symbols, qemu, kind, arg, out, RSP, memory_access,native_count
                     row['sed168']=g.read(0x49010000+3420+196+168,2)
                 if (kind,arg) in FORMAL_CASES:
                     row['formal_core_version']=g.read(symbols['ws63_contract_formal_version'])
+                    if native_rx_body:
+                        row['native_rx_body_version']=g.read(symbols['ws63_contract_rx_body_version'])
+                        row['rx_body_capacity']=[g.read(symbols['ws63_contract_rx_body_capacity']+i*4) for i in range(2)]
                     if native_rx_length:
                         row['native_rx_length_version']=g.read(symbols['ws63_contract_rx_length_version'])
                         row['rx_length_records']=[[g.read(symbols['ws63_contract_rx_length_records']+(n*6+i)*4) for i in range(6)] for n in range(14)]
@@ -613,18 +617,27 @@ def _timed_review(row,profile):
     return row['pd_after']==pd.hex()
 
 
+RX_BODY_FIELDS=('native_rx_body_version','rx_body_capacity')
 RX_LENGTH_FIELDS=('native_rx_length_version','rx_length_calls','rx_length_records','rx_length_custody','rx_mic_queries')
 RX_LENGTH_BOUNDARIES=(0,1,2,3,4,5,6,7,8,1440,1444,1445,1532,2047)
 
 
-def native_rx_length_review(row,profile):
+def native_rx_length_review(row,profile,body=False):
     """Original archive length ABI + actual raw RX/decoder boundaries only."""
     try:
+        if type(body) is not bool:return False
+        capacity=1440
+        if body:
+            if (type(row.get('native_rx_body_version')) is not int or row['native_rx_body_version']!=1 or
+                row.get('rx_body_capacity')!=[1440,1443] or any(type(v) is not int for v in row['rx_body_capacity'])):return False
+            capacity=1443
+        elif any(k in row for k in RX_BODY_FIELDS):return False
         if type(row.get('native_rx_length_version')) is not int or row['native_rx_length_version']!=1:return False
         pdus=1 if row['kind']==75 else 2 if row['kind']==76 else 0
         if not pdus or profile not in ('plain','secure'):return False
         n=8*pdus;mic=4 if profile=='secure' else 0;size=320//pdus+3
-        calls=row['rx_length_calls'];raws=(size+mic,)*n+RX_LENGTH_BOUNDARIES
+        boundary=(*range(9),capacity+mic-1,capacity+mic,capacity+mic+1,1532,2047) if body else RX_LENGTH_BOUNDARIES
+        calls=row['rx_length_calls'];raws=(size+mic,)*n+boundary
         if not isinstance(calls,list) or len(calls)!=len(raws):return False
         queries=0;pc=None
         for call,raw in zip(calls,raws):
@@ -642,8 +655,8 @@ def native_rx_length_review(row,profile):
         if reads!=[dict(pc=hex(int(pc,16)+0x14),op='R',width=2,address=0x4901101a,value=raw<<5) for raw in raws]:return False
         if type(row['rx_mic_queries']) is not int or row['rx_mic_queries']!=queries:return False
         m=0;expected=[]
-        for i,raw in enumerate(RX_LENGTH_BOUNDARIES):
-            length=0 if not raw else (raw-mic)&0xffff;accepted=int(0<length<=1440);m+=accepted
+        for i,raw in enumerate(boundary):
+            length=0 if not raw else (raw-mic)&0xffff;accepted=int(0<length<=capacity);m+=accepted
             decoder=((-11 if length<3 else -2)&0xffffffff) if accepted else 0
             expected.append([raw,length,accepted,decoder,i+1,m])
         records=row['rx_length_records'];custody=row['rx_length_custody']
@@ -652,7 +665,7 @@ def native_rx_length_review(row,profile):
             any(type(v) is not int for v in custody)):return False
         rx_entries=[v for v in row['native_entries'] if v['name'] in RX_LENGTH]
         if rx_entries!=[{'name':RX_LENGTH[0],'pc':pc} for _ in raws]:return False
-        base={k:v for k,v in row.items() if k not in RX_LENGTH_FIELDS}
+        base={k:v for k,v in row.items() if k not in RX_LENGTH_FIELDS+RX_BODY_FIELDS}
         base['native_entries']=[v for v in row['native_entries'] if v['name'] not in RX_LENGTH]
         return native_receive_review(base,profile)
     except (TypeError,KeyError,ValueError,IndexError,OverflowError):return False
@@ -668,7 +681,7 @@ def native_receive_review(row,profile):
     the unchanged public PCM/TX oracle. Legacy modes reject these fields.
     """
     try:
-        if any(k in row for k in RX_LENGTH_FIELDS):return False
+        if any(k in row for k in RX_LENGTH_FIELDS+RX_BODY_FIELDS):return False
         if type(row.get('native_receive_version')) is not int or row['native_receive_version']!=1:return False
         pdus=1 if row['kind']==75 else 2 if row['kind']==76 else 0
         if not pdus or row.get('formal_local_fifo_version',0)!=0:return False
@@ -723,7 +736,7 @@ def _formal_review(row,profile,local_fifo=False):
     Every byte of every BODY is independently reconstructed. Core counts are
     observations, never RF/security/lifecycle certification of a real device.
     """
-    if any(k in row for k in NATIVE_RX_FIELDS+RX_LENGTH_FIELDS):return False
+    if any(k in row for k in NATIVE_RX_FIELDS+RX_LENGTH_FIELDS+RX_BODY_FIELDS):return False
     if type(local_fifo) is not bool:return False
     version=row.get('formal_local_fifo_version',0)
     if type(version) is not int or version!=int(local_fifo):return False
@@ -772,12 +785,18 @@ def _formal_review(row,profile,local_fifo=False):
     return bool(row.get('em_accesses')) and not any(v['op']=='W' and not 0x49010040<=v['address']<0x49010078 for v in row['em_accesses'])
 
 
-def independent_review(row,profile,*,rx_identity_required=False,layout_required=False,counter_functions_required=False,formal_core_required=False,formal_local_fifo_required=False,timed_sdu_required=False,native_receive_required=False,native_rx_length_required=False):
+def independent_review(row,profile,*,rx_identity_required=False,layout_required=False,counter_functions_required=False,formal_core_required=False,formal_local_fifo_required=False,timed_sdu_required=False,native_receive_required=False,native_rx_length_required=False,native_rx_body_required=False):
+    if type(native_rx_body_required) is not bool:return False
+    if native_rx_body_required:
+        return (native_rx_length_required is True and native_receive_required is True and counter_functions_required is True and
+            formal_core_required is True and formal_local_fifo_required is False and timed_sdu_required is False and
+            native_rx_length_review(row,profile,True))
+    if any(k in row for k in RX_BODY_FIELDS):return False
     if type(native_rx_length_required) is not bool:return False
     if native_rx_length_required:
         return (native_receive_required is True and counter_functions_required is True and formal_core_required is True and
             formal_local_fifo_required is False and timed_sdu_required is False and native_rx_length_review(row,profile))
-    if any(k in row for k in RX_LENGTH_FIELDS):return False
+    if any(k in row for k in RX_LENGTH_FIELDS+RX_BODY_FIELDS):return False
     if type(native_receive_required) is not bool:return False
     if native_receive_required:
         return (formal_core_required is True and counter_functions_required is True and
@@ -878,6 +897,7 @@ def main():
     p.add_argument('name');p.add_argument('--qemu',required=True,type=Path)
     p.add_argument('--probe-dir',required=True,type=Path)
     p.add_argument('--profiles',nargs='+',choices=PROFILES,default=['plain','secure','secure-unaligned-probe'])
+    p.add_argument('--native-rx-body',action='store_true',help='native-rx-length only: select actual periodic BODY raw capacity and check capacity-1/capacity/capacity+1 with MIC query')
     p.add_argument('--native-rx-length',action='store_true',help='native-receive only: original Controller RX length instructions and14 bounded RX/decoder rejection cases; MIC query remains a fixture')
     p.add_argument('--native-receive',action='store_true',help='formal-sdu only: actual raw RX ISR copy/free/FIFO/task adapter; declared transport/ROM length/control clocks remain fixtures')
     p.add_argument('--formal-local-fifo',action='store_true',help='formal-sdu only: actual FIFO BODY submission and untimed standard decoder; declared local arrival, not protocol r1 or RF owner proof')
@@ -886,6 +906,7 @@ def main():
         help='periodic-body composes actual SDU codec/native C/original constructor; test input only, NOT a proven WS63 wire mode')
     a=p.parse_args()
     native_counters=a.counter_functions=='native'
+    if a.native_rx_body and not a.native_rx_length:p.error('native-rx-body requires explicit native-rx-length')
     if a.native_rx_length and not a.native_receive:p.error('native-rx-length requires explicit native-receive')
     if a.native_receive and (a.case_set!='formal-sdu' or a.formal_local_fifo):p.error('native-receive requires timed formal-sdu, not local FIFO or other case sets')
     if a.formal_local_fifo and a.case_set!='formal-sdu':p.error('formal-local-fifo requires explicit formal-sdu')
@@ -916,7 +937,7 @@ def main():
     from ws63_iob_txpd_probe import memory_access
     cases=TIMED_CASES if a.case_set=='timed-sdu' else FORMAL_CASES if a.case_set=='formal-sdu' else PERIODIC_CASES if a.case_set=='periodic-body' else PAIR_CASES if a.case_set=='periodic-pair' else PAIR_WINDOW_CASES if a.case_set=='pair-window' else PREFIX_CASES if a.case_set=='prefix-marker' else DIRECT_CASES if a.case_set=='direct-sdu' else SINGLE_CASES if a.case_set=='single-sdu' else CASES
     provenance=dict(repository=repository_state(),profile_contract_version=2,owned_storage_version=1,native_input_contract_version=3,
-        case_set=a.case_set,native_receive_version=int(a.native_receive),native_rx_length_version=int(a.native_rx_length),timed_sdu_version=int(a.case_set=='timed-sdu'),formal_local_fifo_version=int(a.formal_local_fifo),counter_functions_version=int(native_counters),counter_input_scope='declared env post-START group and SED TX/RX fixtures, not ES/EEQ or real RF',prefix_marker_version=int(a.case_set=='prefix-marker'),
+        case_set=a.case_set,native_receive_version=int(a.native_receive),native_rx_length_version=int(a.native_rx_length),native_rx_body_version=int(a.native_rx_body),timed_sdu_version=int(a.case_set=='timed-sdu'),formal_local_fifo_version=int(a.formal_local_fifo),counter_functions_version=int(native_counters),counter_input_scope='declared env post-START group and SED TX/RX fixtures, not ES/EEQ or real RF',prefix_marker_version=int(a.case_set=='prefix-marker'),
         pair_window_contract_version=int(a.case_set=='pair-window'),
         retirement_join_version=int(a.case_set in ('periodic-pair','pair-window','direct-sdu','single-sdu')),
         rx_identity_version=int(a.case_set in ('periodic-pair','pair-window','direct-sdu','single-sdu')),
@@ -925,6 +946,7 @@ def main():
         framing_layout_version=int(a.case_set in ('direct-sdu','single-sdu')),
         formal_core_version=int(a.case_set=='formal-sdu'),
         timed_sdu_scope='complete business SDU receipt -> actual collection assignment -> actual native copy -> original constructor/retirement; parent clock, allocator, MIC and retirement indications remain fixtures; no formal app/RF claim' if a.case_set=='timed-sdu' else None,
+        native_rx_body_scope='explicit software periodic BODY raw capacity only, public PCM pool/opaque ABI unchanged; boundary packets are not formal valid PCM' if a.native_rx_body else None,
         native_rx_length_scope='original pinned Controller archive RX length function, actual adapter rejection/decoder ownership boundaries; MIC-enabled query remains a fixture; not hardware stripping proof' if a.native_rx_length else None,
         native_receive_scope='actual raw RX adapter copy-before-free, pinned borrowed FIFO, original RX counter, standard assembler, formal core/sink; task bridge/transport/MIC query/native parent retirement are fixtures; length query is a fixture unless native_rx_length_version1; no RF/MIC/negotiation proof' if a.native_receive else None,
         formal_core_scope='eight public320B/10ms submits, periodic callbacks, absolute local digital consumption, STOP drain/START state reuse; control/transport/clock/capabilities are fixtures; no PCM sent after restart' if a.case_set=='formal-sdu' else None,
@@ -940,20 +962,20 @@ def main():
     commands=[];rows=[]
     try:
         for profile in a.profiles:
-            elf,symbols=build(out,profile,commands,a.case_set,native_counters,a.formal_local_fifo,a.native_receive,a.native_rx_length)
+            elf,symbols=build(out,profile,commands,a.case_set,native_counters,a.formal_local_fifo,a.native_receive,a.native_rx_length,a.native_rx_body)
             for kind,arg in cases:
-                row=run_case(elf,symbols,qemu,kind,arg,out/profile,RSP,memory_access,native_counters,a.formal_local_fifo,a.native_receive,a.native_rx_length)
+                row=run_case(elf,symbols,qemu,kind,arg,out/profile,RSP,memory_access,native_counters,a.formal_local_fifo,a.native_receive,a.native_rx_length,a.native_rx_body)
                 row.update(profile=profile,independent_pass=independent_review(row,profile,
                     rx_identity_required=a.case_set in ('periodic-pair','pair-window','direct-sdu','single-sdu'),
                     layout_required=a.case_set in ('direct-sdu','single-sdu'),counter_functions_required=native_counters,
-                    formal_core_required=a.case_set=='formal-sdu',formal_local_fifo_required=a.formal_local_fifo,timed_sdu_required=a.case_set=='timed-sdu',native_receive_required=a.native_receive,native_rx_length_required=a.native_rx_length));rows.append(row)
+                    formal_core_required=a.case_set=='formal-sdu',formal_local_fifo_required=a.formal_local_fifo,timed_sdu_required=a.case_set=='timed-sdu',native_receive_required=a.native_receive,native_rx_length_required=a.native_rx_length,native_rx_body_required=a.native_rx_body));rows.append(row)
                 print(profile,kind,arg,row['passed'],row['independent_pass'],flush=True)
     except Exception as error:
         (out/'failure.json').write_text(json.dumps(dict(error=repr(error)),indent=2)+'\n');raise
     passed=bool(rows) and all(r['passed'] and r['independent_pass'] for r in rows)
     report=dict(passed=passed,hardware_validation=False,header_owner_proven=False,
         scope='Actual C owner and original RV32 constructors; allocator, clock, MIC query, lists and retirement fixtures; no cipher, scheduler, RF or board lifetime proof',
-        case_set=a.case_set,native_receive_version=int(a.native_receive),native_rx_length_version=int(a.native_rx_length),timed_sdu_version=int(a.case_set=='timed-sdu'),formal_local_fifo_version=int(a.formal_local_fifo),counter_functions_version=int(native_counters),formal_core_version=int(a.case_set=='formal-sdu'),standard_sdu_identity_on_wire_proven=False,
+        case_set=a.case_set,native_receive_version=int(a.native_receive),native_rx_length_version=int(a.native_rx_length),native_rx_body_version=int(a.native_rx_body),timed_sdu_version=int(a.case_set=='timed-sdu'),formal_local_fifo_version=int(a.formal_local_fifo),counter_functions_version=int(native_counters),formal_core_version=int(a.case_set=='formal-sdu'),standard_sdu_identity_on_wire_proven=False,
         expected_cases=len(a.profiles)*len(cases),completed_cases=len(rows),cases=rows)
     (out/'result.json').write_text(json.dumps(report,indent=2)+'\n')
     return 0 if passed else 1
