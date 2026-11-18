@@ -1003,3 +1003,75 @@ artifacts/ws63-audio/pre-tx-ingress-software-20261119-r1。主机selected target
 B301/B305/A305四轮；1000ms G本地STOP触发/30s观察，实际源跨度单独报告。
 上轮1f两板296字段一致/资源静止/CPU恢复，见readiness-pre-tx-ingress-20261119-r1。
 软件提交后立即按冻结顺序实板，不以新模型替代；当前尚未宣称硬件改善或M0～M5。
+
+## 272d6256 TX 前 RX 准入四轮实板：接收改善与发送过期分开
+
+预先固定的A301/B301/B305/A305全部执行，没有中途改代码、重试或筛除失败。
+A=1f3e1b82同三时钟观测，B=272d6256前置原native FIFO budget1；两臂均正常
+OPEN H2000/A8125/R6500、BODY3/native323/PCM320/MIC4/TXPD327、F=B+4/D=F+3、
+10ms/60ms缓存/本地2ms/credit2/PHY不变。两端wire、正常安装/首8事件map、
+TXPD和8传输方向首BODY内容一致。软件/构建是上一节，不重跑/冒充新硬件。
+
+|轮/臂/G板|G正式=消费|T正式=消费|G/T补零|G/T准入晚|G/T迟派发|G/T本地TX过期|
+|---|---:|---:|---|---|---|---|
+|1/A/301|56|97|33/3|40/0|0/3|0/0|
+|2/B/301|86|95|13/5|12/0|0/0|5/0|
+|3/B/305|78|92|18/8|17/0|2/0|7/0|
+|4/A/305|32|99|60/1|67/0|0/0|1/0|
+
+A合计284正式=消费（90880业务字节），B351（112320字节）；内容错误/重复/ISR
+应用回调0，32份有界callback CRC独立重算一致。A准入晚107/B29，A补零97/B44，
+迟派发A3/B2。两种角色下B的G侧拒收较本轮A少，但有限短轮、指令/布局扰动及
+跨轮变化不能当持续性能证明，更不能以此通过>=99.9%或完整实时预算。四轮原
+总FAIL都保留，G的r1首4身份覆盖仍失败；B/T301还有分项观测FAIL。
+
+B的405次PRE_TX_INGRESS checks=runs、gated/errors/saturated=0、budget1、
+dispatch=deferred，均绑定正确parent/stream/epoch。它是调用账，不是405次收到帧。
+与源码/实际C模型一致，应用仍在post-TX派发；没有将TX前RX准入等同于正式回调。
+B两轮实际公开提交405=393安全退休UNCONFIRMED+12本地TIMEOUT，A403=402+1。
+这12次未下交原生不能命名空口失败，也不能说只是“没有RX证据”；pre-RX排在
+TX前会占用本地准入窗口，需要继续验证这一权衡，不能只优化接收统计。
+native ledger795次submitted/programmed/returned/collected逐端闭合、native
+expired/cancel/security0、终态FREE2。UNCONFIRMED未改为OK；795退休不是795对端
+应用交付。B原生RX error descriptor3，原始状态0x8081，A0；未核实位义，不叫
+CRC/MIC/flush或无线丢失，也不与44补零做未经逐帧关联的全归因。
+
+source_flush A403/403完整，B406 completed中405 profiled、1 partial、invalid0。
+具体是第3轮T301 completed103/profiled102/partial1，公开submitted102；只能
+确认有一个源作业未具备完整flush标记，现有前4记录不能证明是哪条停止路径。
+原selected_source_flush_evidence=false保留，不因STOP或计数吻合豁免。B每次
+实际执行过的pre入口账完整，不等于整轮source分项完整，两者分开报告。
+
+已有前4失败/R1_RX_CHAIN按同板post和slot关联16条G失败：A7条在TX段内发布、
+1条发布早于TX开始；B8条都在“pre-RX+TX”混合段内发布，捕获均steps2/BODY RX
+guard。B的FIFO等待1316..1627us、取出至决定698..1025us；A相应1361..2334us及
+287..736us。没有pre-RX返回单独时钟，不能将B8条武断称为“都在TX期间到达”，
+也不能把local TX的源ticket当成收到的对端SDU；全部是含IRQ/抢占的本地墙钟。
+这说明单次前置检查未覆盖混合段内新增RX，不能通过准入晚减少即宣布问题消失。
+旧submit500us预算仍有7条明确反例（receipt区间下界>500us）；另1条448..777us
+跨门槛仅为未决区间，不计已证反例。source3000/Host2000也未得到上界证明。
+
+正常STOP eligible尾帧33/33实际消费、取消0。8端最终RELEASE后13 owned字段、
+公开TX/RX池全部0、credit2、CPU已恢复；无强清或仍借用资源重烧。STOP报告是
+本地最后状态，未新增中途关联读回/再次START证据。SDK正式周期restart/recovery
+仍未开放，不把模型两循环或终态0当成其已通过。Host有界检查点最大4212/8192B、
+overflow0，非完整安全/异常栈上界。实际源首末0.989293..1.019413s；G1000ms是
+本地STOP触发，30s只是观察，未执行1h/24h/1000轮/100次恢复。
+
+独立重核保留所有原控制FAIL、manifest/签名/烧录身份、原始UART及退休snapshot：
+`artifacts/ws63-audio/pre-tx-ingress-hardware-20261119-r1/`内冻结observer-tools、
+review.json、summary.json及329项input-sha256.json。计划/driver/静止检查在
+readiness-pre-tx-ingress-20261119-r1；4轮control/flash/snapshot-pre-tx-ingress-*
+目录保存原件。B源码272d6256、A源码1f3e1b82逐项冻结；signed全SHA见上一节、
+pcm-pre-tx-ingress.json及matrix-plan.json。离线复现不访问设备：
+
+```sh
+python3 artifacts/ws63-audio/pre-tx-ingress-hardware-20261119-r1/seal.py
+```
+
+最终板上G305/T301均留A/1f3e1b82取证镜像，资源静止/CPU运行；没有将未验收B
+设为默认产品路径。未改RF/E310309接线，无LA/校准E2E/跨芯片互通新证据。
+F=B前置区旧8轮不重复，唯一空口封装仍未闭合但不阻止软件/两板协议推进。
+下一沿现有Host工作入口分析混合段内RX等待与本地TX准入，不先增加队列、credit、
+时钟预算或改r1/缓存/2ms。继续接续正常更新/SDK正式START复用及安全恢复，原
+高格式低时延/AUTO/安全/SLE/长测/M0～M5全部未完成，goal ACTIVE。

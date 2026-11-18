@@ -1,3 +1,17 @@
+2026-11-19 272d6256 pre-TX准入四轮实板完成（goal ACTIVE，四轮原FAIL保留）
+固定A301/B301/B305/A305：A正式=消费284，B351；两臂内容/重复0，32份有界CRC
+及8方向首BODY/TXPD匹配。G准入晚40→12、67→17，但B本地TX过期12对A1；
+不能只据接收改善宣布修复。A97/B44补零、3/2迟派发，UNKNOWN/STOP另账。
+B405次pre-TX调用owner正确、budget1、无ISR/错误/溢出，正式派发仍post-TX。
+B一端source_flush completed103/profiled102/partial1，原观测FAIL保持；不可冒充
+全轮观测完整。8末态资源0/credit2/CPU恢复，33尾帧全消费，795 TX安全退休仍
+UNCONFIRMED。源实际首末0.989293..1.019413s，30s仅观察，无SDK重启/安全恢复/
+RF/第三方/校准E2E新通过。最终G305/T301留A1f取证版且静止，非产品默认。
+source/software签名及329输入SHA、全轮原FAIL、分析/复现见post-phase-budget.md与
+pre-tx-ingress-hardware-20261119-r1/seal.py。下一处理TX内到达/Host处理及本地TX
+准入权衡，保留现有基线与此隔离候选，不改r1/2ms/cache/credit/PHY或以新常数
+掩盖失败；原SDK正常更新/START复用/安全恢复/高目标/AUTO/SLE/长测/M0～M5未完成。
+
 2026-11-19 pre-TX原生RX准入软件冻结（goal ACTIVE）
 默认OFF --pcm-pre-tx-ingress，在session/security刷新后、public TX poll前复用原
 native FIFO budget1，只进入timed assembler，不派发app；原post-TX交付/所有父/
