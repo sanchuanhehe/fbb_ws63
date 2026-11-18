@@ -1,3 +1,16 @@
+2026-11-19 1f3e1b82 source flush两角色实板完成（goal ACTIVE）
+G/T正式=消费28/98及1/93，13有界CRC一致、内容/重复0，2原总FAIL保留。
+406 source jobs分项完整、partial/invalid0；8条G失败都在当前BODY RX guard：
+其中5条RX在TX drain前已排队、距目标仍1031..1419us，待TX返回已晚117..536us；
+3条在TX期间入队，返回时仍有400..605us但随后准入晚。时间含IRQ/抢占/观测，
+不能叫纯CPU/空口因果。下一最小实现为TX前原native ingress、TX后正式派发，
+不改receipt语义/父安全复核/r1/2ms/cache/credit/PHY，不叠加cache或新预算。
+111补零/164准入晚/4迟派发保留；406公开提交=397安全退休UNCONFIRMED+9本地
+TIMEOUT，不能伪报空口成功。9 STOP尾帧全消费，4终态资源0/credit2/CPU恢复。
+实际源0.989..1.020s非30s持续；最终G305/T301为1f取证固件已退休。全部原
+高目标/AUTO/安全恢复/SLE/长测/M0～M5未完。证据post-phase-budget.md及
+source-flush-phases-hardware-20261119-r1/seal.py（293输入SHA/冻结观察器）。
+
 2026-11-19 source flush分项软件冻结（goal ACTIVE，非调度修复）
 旧flush含会话安全刷新/TX/BODY RX/core fallback，不能把总墙钟当TX复制。
 复用POST+BODY task的原4份source/R1快照，增加3个任务时钟及cold SOURCE_FLUSH

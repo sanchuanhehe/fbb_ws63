@@ -888,3 +888,73 @@ candidate-freeze在source-flush-phases-software-20261119-r1。preflight已确认
 软件提交后立即执行固定2轮1000ms源STOP触发/30s观察，不重跑旧布局/预算A/B；
 本段还没有新实板成功声明。增加采样有扰动，不据与旧短测差异作性能提升判断。
 所有原FAIL/高目标/AUTO/安全恢复/SLE/长测/M0～M5继续未完成，goal ACTIVE。
+
+## 1f3e1b82 source flush 两角色实板：已有 RX 被 TX 次序拖后
+
+固定G301/T305、G305/T301各1轮均完成；同一1f3e1b82候选、H2000正常OPEN
+A8125/R6500、F=B+4、BODY3/PCM320/native323/MIC4/TXPD327、10ms/60ms缓存/
+本地2ms/credit2/PHY均不变。两端wire/READY、原生安装/首8 map/transition、TXPD
+及4个方向首BODY匹配。软件、模型、构建见上节；本节为新增实板，非原轮重放。
+
+|轮/G板|G正式=消费|T正式=消费|G/T补零|G/T准入晚|G/T迟派发|
+|---|---:|---:|---|---|---|
+|1/301|28|98|63/2|71/0|0/0|
+|2/305|1|93|39/7|93/0|4/0|
+
+合计220正式=实际消费（70400业务字节），4端内容错误/重复/ISR应用回调0，13份
+有界callback CRC独立重算一致（G305只有1个，未补成4个样本）。111补零不能
+视为111空口丢包，2个原生error descriptor的原始状态0x8081也不命名CRC/MIC。
+总结果2/2原FAIL保留，未因观测完整或少量内容正确改成成功。观察版本改变指令/
+记录布局并增加3时钟采样；不能将与上一无分项版本的28/1对73/68差异归为确定的
+采样影响、性能改善/恶化或无线变化，更不筛除G305差结果。
+
+406 source jobs全部profiled、partial0/invalid0/saturated0；4份prefix/端、16份
+合计与原SOURCE_JOB/POST的post/index/ticket/owner及flush begin/end逐项闭合。
+原生RX失败快照仍只前4/端；8条G失败均source_kind1，捕获时steps2/rx_return0，
+即当前本地source的TX已返回、BODY RX guarded pass尚未返回。不是把本地TX与
+接收的对端PCM当成同一帧，也不把scope=BODY_RX_GUARD当成纯CPU根因。
+
+新增join.py以同板时间、R1 slot/post/owner关联原生入队与当前source分段：
+
+|已证时间关系|样本数|TX drain开始距当前条件交付目标|TX返回相对目标|
+|---|---:|---|---|
+|RX在TX drain开始前已入队|5|提前1031..1419us|已晚117..536us|
+|RX在TX drain期间入队|3|提前2464..2613us|仍提前400..605us|
+
+全部8条原生入队完成时仍提前目标1900..2177us。前5条说明存在一个具体可改的
+调度次序：当RX已经在FIFO且仍有~1ms准入余量，当前代码先执行TX，之后才进入
+BODY RX准入。后三条则需另查TX内到达及RX guard耗时，不能用一个前置检查自动
+结案。原生入队到目标和本地目标是条件投影，不是精确空口r1/物理时延上界。
+
+逐段墙钟（含IRQ/抢占/观测，max来自不同作业，不能把四个max相加称峰值）：
+G301/G305的aggregate max会话刷新1139/1247us、TX2688/2666us、BODY RX2581/
+2011us、core fallback/return1300/1220us。前4作业G的TX886..2064us、BODY RX81..
+1455us；T的TX1308..1651us、BODY RX94..115us。使用已存在的SERVICE_SDU_RECEIPT/
+TX_ACCEPT还可继续拆分TX窗口/原生copy，不因此将TX drain全称为memcpy。
+
+公开提交406次=397 UNCONFIRMED+9 TIMEOUT，cancel/failed0；native ledger实际
+submitted/programmed/returned/collected均397，native expired0，最终FREE2。
+这9次本地TIMEOUT发生于未成功下交原生的路径，不能说397安全退休等于406空口
+成功，也不能直接定为100ms业务期限耗尽。正常STOP eligible尾帧9/9实际消费、
+取消0，最终RELEASE/4端13 owned字段及公开池0/credit2/CPU恢复；没有SDK再次
+START或安全恢复新结果。Host有界检查点峰值4084/8192B、overflow0，非完整上界。
+实际源首末跨度0.989366..1.019806s；1000ms为G本地STOP触发、30s仅观察。
+无LA/校准E2E/音频板RF/第三方结果，E310仍309，未修改接线。
+
+原始数据：artifacts/ws63-audio/readiness-source-flush-phases-20261119-r1/预冻结
+计划/两轮driver，control/flash/snapshot-source-flush-phases-*-20261119-r1；独立
+review.json、failure-flush-joins.json、summary.json、observer-tools冻结及293输入
+SHA在source-flush-phases-hardware-20261119-r1。候选C/H已与提交1f3e1b82逐项匹配，
+固件full SHA见上节和正式pcm-source-flush-phases.json。复现（只读离线）：
+`python3 artifacts/ws63-audio/source-flush-phases-hardware-20261119-r1/seal.py`。
+最后板上G305/T301均1f3e1b82取证固件，已退休；不是将取证版设为产品能力。
+
+下一最小实现选择：优先在公开TX drain之前复用原有有界native RX ingress，
+保留TX后的周期派发/正式回调。前置阶段不能执行应用逻辑或绕过父/角色/安全/
+STOP/同步/资源检查；不改2ms/r1/缓存/credit、不用RX skip、不过期重标记身份。
+需要验证core正在/尚未polling的上下文、peer/应用STOP及慢RX情况下TX提交失败/
+资源归还，保持实际adapter完整SDU receipt与原采集窗口语义，不以新顺序伪造更早
+receipt或掩盖原生拒绝。先用相同1f观测配置做冻结A/B与角色交换，再考虑TX期间
+入队3条及RX guard其余开销；不要先叠加cache/预算/PHY等其他变量。该项尚未
+实现/硬件通过，原FAIL/补零逐帧未知/UNCONFIRMED/M0～M5/高格式低时延/AUTO/
+恢复/安全/SLE/长测继续未完成，goal ACTIVE。
