@@ -2546,3 +2546,16 @@ sink，各两次停止重启/释放及边界拒绝对账通过。record680/1480�
 源码身份delivery-source.json。无新设备操作，最大格式是存储模型验证（1440采用
 既有mono10ms），不替代既定stereo5ms/真实无线高格式。两板角色、真实封装/MIC/
 时延/正常更新AUTO/恢复/SLE/第三方/长测及M0～M5保持未完成，goal ACTIVE。
+
+2026-11-18 b2b4700a接续：真实native FIFO→完整service_channel已纳入正式软件组合
+每ABI新增4边界/STOP竞态例与8个endpoint双轮100帧例，1257/1258 ASan/UBSan通过。
+每endpoint例200原生副本/回调全退休、198正式=消费、2 STOP策略拒收；数据路径只
+创建一次，重启后最终RELEASE，池/绑定/borrower0、credit2。独立旧观察器/128份CRC
+核查通过。坏头、组内编号错误、重复、预START、STOP callback拒收/副本取消/暂停
+阻挡分账；不是把native task callback改名PCM成功。最初末帧分类预期FAIL保留，
+实际先poll后pause，修正测试预测，未改生产及198门槛。生产225输入不变，1376工具/
+两SDK沿用上节，未新执行；无硬件操作。Controller/peer/TX/父时钟/查询/security
+仍夹具，SDU0单PDU320现有边界不扩展。证据详sync-frame-contract.md及native-service-
+rx-software-20261118-r1/review.json、源码commit在delivery-source.json。下一继续真实
+平台时序/封装接口，RF仍309、旧失败、高格式低时延/AUTO、安全恢复/SLE/第三方/
+长测与M0～M5保持未完成，goal ACTIVE。

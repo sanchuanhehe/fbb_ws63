@@ -5565,3 +5565,16 @@ ALLOC只改640→643上限。详sync-frame-contract.md及native-body-capacity-so
 20261118-r1/review.json、最终源码commit在delivery-source.json。接续实际协议/正常
 收发与恢复，不因此开放SDK高格式/多片/周期restart guard，不重跑已中止旧矩阵。
 RF/真实MIC/时延/角色硬件/高目标/AUTO/安全恢复/SLE/第三方/长测及M0～M5未完成。
+
+2026-11-18 b2b4700a接续：真实native RX与完整service/endpoint组合（goal ACTIVE）
+此前原生任务桥与service直接记录模型分别保留。本轮新增12例/ABI，将实际内容ISR/
+固定FIFO/借用/退休/暂停围栏，接到实际唯一service回调、标准BODY身份/重组/周期
+交付、公开应用及数字sink；两轮各100源帧、198正式=消费、2 STOP后service拒收，
+同路径重启后RELEASE回收。另四例逐项覆盖坏头/编号、重复、预START、STOP竞态/
+暂停阻挡和真实副本取消；回调数不当正式交付。1257/1258 ASan/UBSan通过、128份
+CRC独立核查；生产225不变，1376工具/两SDK复用上一节，未新执行或操作设备。
+最初native-block末帧预期FAIL保留，仅按实际poll先于STOP暂停纠正测试分类，198门槛
+不变。详sync-frame-contract.md与native-service-rx-software-20261118-r1/review.json，
+源码提交见delivery-source.json。下一继续真实平台时序/封装边界，未开放多片/高格式/
+周期restart guard；原始prehost FAIL、不改接RF、M0～M5及既定高目标/AUTO/安全恢复/
+SLE/长测均保留，不把软件同进程组合当两板实际协议验收。

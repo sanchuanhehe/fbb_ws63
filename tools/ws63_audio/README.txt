@@ -7408,3 +7408,25 @@ sync-frame-contract.md当日接入节及timed-body-bridge-software-20261118-r1/r
   1376工具/两ABI/SDK及原厂组合、旧guard隔离FAIL、opaque local统计地址重定位和
   独立FNV/内存分析见native-body-capacity-software-20261118-r1/review.json及
   sync-frame-contract.md。不将时间夹具/静态SDK或mono10ms当用户stereo5ms目标通过。
+
+真实native FIFO与完整service/endpoint组合（2026-11-18；只在本地主机执行）：
+  python3 tools/ws63_audio/test_host.py NEW640 --sanitize
+  python3 tools/ws63_audio/test_host.py NEW1440 --sanitize --pool-1440
+  依赖既有CMake/clang/CTest和本机SDK头；输出NEW的冻结source、命令、日志、JUnit、
+  ASan/UBSan模型二进制，不烧录、复位、访问USB/UART或改动开发板。原始生产native
+  内容ISR/FIFO/借用/退休/pause/drain/epoch代码与完整service_channel在同进程执行；
+  init/epoch wrapper只观察并转发，Controller/peer/TX/时钟/查询/MIC仍为夹具。
+  默认全量12个新增用例/ABI；完整stdout定向保存在新文件，不覆盖原JUnit：
+    ASAN_OPTIONS=detect_leaks=0 ctest --test-dir artifacts/ws63-audio/NEW640/build \
+      -R '(actual_native_RX_to_BODY_service|native_body_pcm_restart_application)' \
+      --output-on-failure --test-output-size-passed 30000 \
+      --output-junit "$PWD/artifacts/ws63-audio/NEW640/native-complete.xml"
+  如/tmp配额受限，先创建本任务artifacts/NEW/compiler-tmp并设置绝对TMPDIR；不删除
+  他人临时文件。4例检查坏头/SDU/重复和真实STOP竞态；8例两轮各100个320B SDU，
+  正式198=消费、2 STOP后service拒收，200副本全退休，同路径重启/RELEASE池0。
+  actual-native epoch由binding捕获，不把本地ticket当组内SDU编号。旁路日志仅核查
+  正式回调/消费，不能代替线上身份。旧直接记录/任务桥模型保留为独立边界对照。
+  640/1440是存储ABI；plain/secure不是实板加密认证，软件G/T不是两板角色交换。
+  结果与实际native TX/原厂构造器RV32证据分开，不宣称RF唯一头或SDK多片已支持。
+  独立复核复用control_journal_evidence/source_alignment/cycle_time/stop_tail及CRC，
+  见native-service-rx-software-20261118-r1/review.json、review.py和sync-frame-contract.md。

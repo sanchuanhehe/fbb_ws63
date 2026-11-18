@@ -100,6 +100,9 @@ uint64_t uapi_tcxo_get_us(void) {
 int osal_in_interrupt(void) { return irq; }
 long osal_get_current_tid(void) { return tid; }
 int ws63_native_llcp_parent_alive(uint16_t a,uint32_t g) { assert(a==0 && g);return parent_alive; }
+#ifdef WS63_TEST_REAL_NATIVE_RX
+#include "service_native_rx_fixture.h"
+#else
 audio_result ws63_native_iob_init(ws63_native_rx_callback cb,void *u) { native_rx=cb;native_user=u;return AUDIO_OK; }
 static uint32_t rx_drain_serial,rx_drain_pause_epoch;
 static unsigned rx_drain_held,rx_drain_paused,rx_drain_pending;
@@ -135,6 +138,7 @@ audio_result ws63_native_iob_rx_resume(uint16_t h,uint32_t g)
 }
 audio_result ws63_native_iob_rx_epoch(uint16_t h,uint32_t g,uint32_t epoch)
 { assert(h==3 && g && epoch>rx_epoch);rx_epoch=epoch;return AUDIO_OK; }
+#endif
 audio_result ws63_native_llcp_parent(uint16_t a,uint32_t g,ws63_iob_parent *p)
 {
     assert(a==0 && g);now+=parent_capture_delay;
@@ -152,7 +156,7 @@ audio_result ws63_native_llcp_open_probe(uint16_t a,uint32_t g,ws63_open_map_pro
         .map_check_valid=1,.map_reference_result=AUDIO_E_BUSY,.map_record_result=AUDIO_E_BUSY};
     return AUDIO_OK;
 }
-#ifndef WS63_TEST_CUSTOM_IOB_STATS
+#if !defined(WS63_TEST_CUSTOM_IOB_STATS) && !defined(WS63_TEST_REAL_NATIVE_RX)
 void ws63_native_iob_stats(ws63_native_stats *out) { memset(out,0,sizeof(*out)); }
 #endif
 #ifdef WS63_AUDIO_PCM_SECURE
@@ -230,10 +234,24 @@ audio_result ws63_native_channel_open(ws63_native_channel *c,uint32_t epoch,cons
 }
 static audio_result model_native_poll(ws63_native_channel *c)
 {
-    if(c->state==WS63_CHANNEL_OPENING && !construct_blocked) { c->owned=1;c->state=WS63_CHANNEL_ACQUIRING; }
+    if(c->state==WS63_CHANNEL_OPENING && !construct_blocked) {
+#ifdef WS63_TEST_REAL_NATIVE_RX
+        model_rx_bind(c);
+#endif
+        c->owned=1;c->state=WS63_CHANNEL_ACQUIRING;
+    }
+#ifdef WS63_TEST_REAL_NATIVE_RX
+    assert(ws63_native_iob_poll()==AUDIO_OK);
+    if(model_rx_after_poll){void (*hook)(void)=model_rx_after_poll;model_rx_after_poll=NULL;hook();}
+#endif
     if(c->owned && retired) {
         c->native_retired=1;
-        if(!tx_live) { c->owned=0;c->state=WS63_CHANNEL_CLOSED;return AUDIO_OK; }
+        if(!tx_live) {
+#ifdef WS63_TEST_REAL_NATIVE_RX
+            model_rx_release(c);
+#endif
+            c->owned=0;c->state=WS63_CHANNEL_CLOSED;return AUDIO_OK;
+        }
         return AUDIO_E_BUSY;
     }
     if(c->stop_requested)return AUDIO_E_BUSY;
@@ -403,7 +421,11 @@ static void setup(ws63_service_channel *s,audio_as_owner *o,uint8_t role,uint32_
     open_probe_calls=0;open_probe_result=AUDIO_OK;
     tx_result=send_result=reject_result=AUDIO_OK;construct_blocked=0;
     parent_capture_delay=parent_reference_future=translated_us=0;project_parent_time=refresh_parent_time=0;
-    rx_epoch=0;rx_drain_serial=rx_drain_pause_epoch=rx_drain_held=rx_drain_paused=rx_drain_pending=0;tx_paused=tx_inflight=tx_done=0;(void)sent_pcm;
+    rx_epoch=0;
+#ifndef WS63_TEST_REAL_NATIVE_RX
+    rx_drain_serial=rx_drain_pause_epoch=rx_drain_held=rx_drain_paused=rx_drain_pending=0;
+#endif
+    tx_paused=tx_inflight=tx_done=0;(void)sent_pcm;
     drain_held=drain_started=drain_ended=drain_collisions=drain_callback_blocks=0;sent_delay=0;
     rx_clock_result=AUDIO_E_BUSY;rx_clock_calls=0;memset(&rx_remote,0,sizeof(rx_remote));
     rx_task_result=AUDIO_E_BUSY;rx_task_calls=0;memset(&rx_task_sample,0,sizeof(rx_task_sample));

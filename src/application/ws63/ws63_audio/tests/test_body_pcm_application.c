@@ -1,6 +1,6 @@
 /* Actual endpoint/generator/public core/channel/timing/BODY/reassembly/sink.
- * Reuses the normal-channel model; host bindings and native transport/clock/
- * timer/retirement/security remain fixtures, not a real SSAP/air/MIC test. */
+ * REAL_NATIVE_RX adds the production raw RX FIFO and STOP fence. Controller,
+ * peer, TX, clock, timer, retirement and security remain boundary fixtures. */
 #define WS63_TEST_APPLICATION_OUTPUT 1
 #define WS63_TEST_TWO_NATIVE_CREDITS 1
 #define main retained_body_channel_main
@@ -16,7 +16,9 @@ static uint32_t timer_generation;
 static unsigned timer_active;
 static uint64_t application_origin,application_group;
 static unsigned stopped_ack,source_scopes,source_marks,source_stream_marks;
+#ifndef WS63_TEST_REAL_NATIVE_RX
 static ws63_native_rx last_native_rx;
+#endif
 audio_result ws63_native_work_source_scope(uint32_t p,uint32_t g,uint32_t budget)
 {assert(p==owner.generation && g==core.generation && budget==3000 && !irq);++source_scopes;source_stream_marks=0;return AUDIO_OK;}
 audio_result ws63_native_work_source_mark(uint32_t p,uint32_t g,uint32_t index,uint32_t ticket,
@@ -102,6 +104,10 @@ static void drive_stream(unsigned node,unsigned stream_index)
     uint64_t prior_submitted=core.stats.submitted;
     uint64_t prior_delivered=core.stats.rx_delivered,prior_consumed=core.stats.consumed;
     unsigned prior_stopped=channel.rx_stopped;
+#ifdef WS63_TEST_REAL_NATIVE_RX
+    ws63_native_rx_custody native_before;
+    assert(ws63_native_iob_rx_custody_read(&native_before)==AUDIO_OK);
+#endif
     const uint64_t first_group=application_group;
     const uint64_t origin=application_origin;unsigned generated=0,completed=0;
     uint32_t tickets[100]={0};unsigned turns=0;
@@ -144,7 +150,14 @@ static void drive_stream(unsigned node,unsigned stream_index)
                 .length=323,.native_base=first_group+completed,.native_event=(uint16_t)(first_group+completed),.group_counter=(uint16_t)(first_group+completed)};
             const audio_iob_periodic_geometry geometry={320,320};size_t encoded=0;
             assert(audio_iob_periodic_sdu_encode(&geometry,0,0,peer,sizeof(peer),input.payload,sizeof(input.payload),&encoded)==AUDIO_OK && encoded==323);
-            native_rx(&input,native_user);last_native_rx=input;++completed;
+#ifdef WS63_TEST_REAL_NATIVE_RX
+            /* Generation/epoch in this encoding scratch are not injected.
+             * The actual binding captures them from the real FIFO owner. */
+            model_rx_feed(input.payload,input.native_base,input.native_event,input.air_control);
+#else
+            native_rx(&input,native_user);last_native_rx=input;
+#endif
+            ++completed;
         }
         audio_result polled=ws63_service_channel_poll(&channel);assert(polled==AUDIO_OK || polled==AUDIO_E_BUSY);
         if(core.state==AUDIO_STOPPING && !stopped_ack && channel.ready && tx_paused && !tx_inflight &&
@@ -159,7 +172,17 @@ static void drive_stream(unsigned node,unsigned stream_index)
     assert(generated==100 && completed==100 && !core.stats.tx_used && !core.stats.rx_used && core.stats.credits==2 && source_stream_marks==100);
     /* The last native frame arrives after accepted STOP, not as RF loss or
      * an already-delivered sink cancellation. The other99 are really consumed. */
-    assert(core.stats.rx_delivered-prior_delivered==99 && core.stats.consumed-prior_consumed==99 && channel.rx_stopped-prior_stopped==1);
+    assert(core.stats.rx_delivered-prior_delivered==99 && core.stats.consumed-prior_consumed==99);
+#ifdef WS63_TEST_REAL_NATIVE_RX
+    ws63_native_rx_custody native_after;assert(ws63_native_iob_rx_custody_read(&native_after)==AUDIO_OK);
+    assert(native_after.offered-native_before.offered==100 && native_after.freed-native_before.freed==100 &&
+        native_after.copied-native_before.copied==100 && native_after.delivered-native_before.delivered==100 &&
+        native_after.copy_retired-native_before.copy_retired==100 && !native_after.used && !native_after.borrowed &&
+        native_after.blocked==native_before.blocked && native_after.copy_cancelled==native_before.copy_cancelled &&
+        channel.rx_stopped-prior_stopped==1);
+#else
+    assert(channel.rx_stopped-prior_stopped==1);
+#endif
     assert(core.generation==stream_index+2u && channel.ready && tx_live && tx_paused);
 }
 int main(int argc,char **argv)
@@ -184,17 +207,28 @@ int main(int argc,char **argv)
         assert(core.state==AUDIO_STREAMING);
         assert(!audio_pcm_endpoint_poll() && application_origin>now);
         if(stream_index) {
-            /* Retained native child identity is not the new RX admission epoch.
-             * Reject an old real BODY copy and public handle without changing
-             * accepted media, resource credit or the second source timeline. */
+            /* Retained child identity is not the new RX admission epoch.
+             * The real FIFO fence retires old copies; the direct-record model
+             * separately exercises a callback carrying an old epoch. */
+#ifdef WS63_TEST_REAL_NATIVE_RX
+            ws63_native_rx_custody quiet;assert(ws63_native_iob_rx_custody_read(&quiet)==AUDIO_OK);
+            assert(!quiet.used && !quiet.borrowed && model_rx_last_epoch!=rx_epoch);
+#else
             unsigned stale=channel.stale_media_rx;uint64_t seen=core.stats.rx_delivered;
             assert(last_native_rx.stream_epoch!=rx_epoch);
             native_rx(&last_native_rx,native_user);
             assert(channel.stale_media_rx==stale+1u && core.stats.rx_delivered==seen);
+#endif
             uint32_t ticket=0;
             assert(audio_submit(&core,previous_tx,pcm,320,now,&ticket)==AUDIO_E_STALE && !ticket);
             assert(audio_backend_tx_done(&core,previous_tx.generation,1,AUDIO_E_TX_UNCONFIRMED)==AUDIO_E_STALE);
-            assert(!core.stats.tx_used && core.stats.credits==2);stale_rejected+=3;
+            assert(!core.stats.tx_used && core.stats.credits==2);
+#ifdef WS63_TEST_REAL_NATIVE_RX
+            stale_rejected+=2; /* Only the two public calls are rejected here;
+                               * old native copies were retired by the fence. */
+#else
+            stale_rejected+=3;
+#endif
         }
         audio_stream_handle rx;
         assert(audio_get_streams(&core,&previous_tx,&rx)==AUDIO_OK);
@@ -210,8 +244,17 @@ int main(int argc,char **argv)
         !core.stats.zero_filled && core.stats.consumed==core.stats.rx_delivered && core.stats.rx_delivered>=98u*streams &&
         !core.stats.rx_cancel_after && core.stats.tx_unconfirmed==100u*streams && source_scopes==streams && source_marks==100u*streams && !timer_active && !tx_live && !channel.fault);
     assert(model_stream_output==initial_prints);
+#ifdef WS63_TEST_REAL_NATIVE_RX
+    ws63_native_rx_custody q;assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK);
+    assert(q.offered==200 && q.freed==200 && q.copied==200 && q.copy_retired==200 && q.delivered==200 &&
+        !q.blocked && !q.copy_cancelled && !q.invalid && !q.used && !q.borrowed && !q.active_bindings &&
+        q.binds==1 && q.unbinds==1 && model_rx_registrations==1 && stale_rejected==2 && channel.rx_stopped==2);
+    printf("NATIVE_BODY_PCM_APPLICATION_MODEL role=%u node=%u mic_query=%u generated=200 formal=198 consumed=198 unconfirmed=200 native_blocked=%u native_copied=%u native_retired=%u native_callbacks=%u service_STOP=%u path_opens=1 streams=2 public_stale_rejected=%u native_old_fenced=1 RX_QUIET=1 IRQ_app=0 clock=fixture; Controller/TX/clock/peer/security fixtures, no RF proof\n",
+        role,node,AUDIO_WS63_MIC_BYTES,q.blocked,q.copied,q.copy_retired,q.delivered,channel.rx_stopped,stale_rejected);
+#else
     printf("BODY_PCM_APPLICATION_MODEL role=%u node=%u mic_query=%u generated=%u formal=%llu consumed=%llu unconfirmed=%u stopped_rx=%u path_opens=1 streams=%u stale_rejected=%u; actual endpoint/core/BODY/channel, host/native/clock/peer/timer/security fixtures; no RF proof\n",
         role,node,AUDIO_WS63_MIC_BYTES,100u*streams,(unsigned long long)core.stats.rx_delivered,(unsigned long long)core.stats.consumed,
         100u*streams,channel.rx_stopped,streams,stale_rejected);
+#endif
     return 0;
 }

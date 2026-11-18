@@ -1,6 +1,7 @@
 # 周期同步适配体与正式交付的 C 契约
 
-最新接续位置：见文末 BODY/pressure、固定播放唤醒、冷记录完整性及完整SDU周期收集接入各节。以下前半部分
+最新接续位置：见文末真实native FIFO→完整service channel→周期BODY/正式PCM的组合节，
+及其前面的容量、BODY/pressure、固定播放唤醒、冷记录和完整SDU周期收集各节。以下前半部分
 按当时阶段保留：后来显式 BODY 候选已接入实际收发，普通固件仍为 opaque；软件布局
 和 silicon 头生成/剥离责任分别验收，不能把较早的“未启用”当作当前 BODY 状态。
 
@@ -3168,3 +3169,74 @@ native-body-capacity-rv32-20261118-r1保留原始输出。普通SLE硬件回归�
 及最大PCM真实空口均未执行；RF仍309，不将本次ABI/构建当无线验收。唯一头责任、
 真实MIC/同步时延、旧UNKNOWN/UNCONFIRMED/补零/迟到、高格式低时延/AUTO、恢复/SLE/
 第三方/长测及M0～M5继续未完成，goal ACTIVE。
+
+### 2026-11-18 接续b2b4700a：真实native FIFO接入完整service channel组合
+
+核查结论：显式BODY_PERIODIC候选已通过生产service收发入口处理标准周期适配体，
+普通构建仍是opaque。当前正常service的body_extent仍明确限制320B/10ms、PDU327、
+BN1/FT1、组内SDU0、单PDU；未将codec/底层SDU模块的多片能力冒充SDK周期能力。
+align4、EM源重叠拒绝、MIC/块界、原地址恢复及安全退休保护继续启用。本轮没有向
+P−2写头、添加skip2或更改生产225项输入，也没有解开SDK多片/重启/安全恢复guard。
+
+前轮RV32验证的真实native RX→标准assembler/core使用了任务桥；前轮完整service/
+endpoint测试则直接注入ws63_native_rx记录。两者不能拼成同一执行。本轮新增链接组合，
+消除这两种独立夹具之间的覆盖缺口，复用同一生产队列、service回调和周期重组器：
+
+```text
+实际endpoint生成完整320B PCM
+ → actual core/receipt/timed-SDU/标准codec准备周期BODY
+ → native TX边界夹具（原厂构造器/退休指令另有独立RV32证据）
+ → 对端PCM模式夹具编码BODY，写入测试EM的RXPD/SED
+ → actual evt_task_gle_iob_process_rx_content_isr
+ → actual固定FIFO复制；释放RXPD时立即销毁EM源及描述符
+ → actual任务借用/epoch；观察wrapper转给service实际注册的唯一回调
+ → actual完整service_channel的父/流/状态/SDU身份和标准拆头检查
+ → actual周期交付/公开core/正式应用回调/绝对数字sink
+ → actual副本退休、STOP暂停/排空围栏、新epoch START、RELEASE解绑
+```
+
+输入只给字节、SED base/event/control，不从测试记录注入generation或stream_epoch；
+两者由实际原生binding赋值。init/epoch的链接wrapper调用原函数，只观察注册/代次；
+没有第二个RX队列/生产处理者。每次借用期间试重入poll必须STATE，ISR中仅复制/释放/
+唤醒夹具，应用与sink断言任务上下文。nm和冻结链接输入确认actual native/service函数
+均存在，旧直接注入main已被GC；只读常量名字残留不当作该旧函数执行的证据。
+
+新增12场景/存储ABI，ASan/UBSan两ABI全量1257/1258通过：
+
+| 组合 | 每例实际结果 | 适用边界 |
+| --- | --- | --- |
+| 两角色×plain/secure查询，4例 | 15PD释放、13副本退休、11任务回调、2正式=2消费 | 11回调=1未START+4非法标准头/身份+2重复+2STOP拒收+2有效；另2副本取消、2暂停后阻挡 |
+| 两角色×两endpoint角色×plain/secure，8例 | 两轮各100源帧，200PD/副本/任务回调全退休，198正式=198消费，2 service STOP拒收 | 每轮99有效，最后一帧在STOP接受后到达；同一数据路径再次START，最后RELEASE；不是无线丢包率 |
+
+第一组分别覆盖错误组内SDU编号、分段类型不匹配、重复BODY、STOP请求已排队但尚未
+暂停时的回调、poll后/暂停前插入ISR、已暂停后的ISR阻挡、持有副本静止等待。普通
+停止仍按原绝对播放轴排空已正式交付尾帧；路径只创建一次，credit最终2、借用/池/
+绑定0。第二组每例两个旧公开调用被拒绝；旧native副本通过真实围栏退休，并检查
+epoch变化，不凭空重放一个已经不可能存活的旧FIFO记录来凑“第三次拒绝”。原直接
+记录模式的旧epoch回调负面测试保留，适用边界分别报告。
+
+首次定向r3预期末帧在native暂停后被阻挡，8例最终断言失败。r4有界终态诊断证实
+实际200副本/回调/退休、service STOP拒收2、native blocked0；work_media先poll native，
+再处理STOP暂停，原预期不成立。只纠正测试分类，198正式/消费门槛、生产时序/策略、
+缓存/r1/2ms/credit/时隙和历史FAIL完全保留。失败源码/二进制及日志在证据目录的
+failed-stop-classification、focused640-r3/r4；最终冻结全量与完整重放才是本次结论。
+
+两ABI新endpoint共16例模型，3200原生副本安全退休、3168正式=消费；独立旧观察器
+核查source、周期和STOP尾帧/冷journal，再用Python独立生成128份sample CRC。每轮源
+实际首末模型跨度990ms、源截止1s；不是物理运行时长、稳定性或E2E时延保证。完整
+日志用同冻结二进制30000B重放12例/ABI，原全量16384B JUnit保留，不拼接截断输出。
+
+本轮生产225输入与b2b一致；1376工具和两SDK构建复用上一节证据，未重新执行。
+Controller/peer/SSAP交付、native_channel调度、TX/完成、父时钟/计数器/长度与MIC查询、
+唤醒/控制退休仍是明确夹具。此host组合不执行原厂全RX ISR/真实MIC/原厂RV32指令，
+不将先前RV32、host及旧硬件结果合并宣称为一轮真实空口全链路。
+
+复现沿用tools/ws63_audio/test_host.py NEW --sanitize [--pool-1440]；定向命令见该目录
+README.txt。原始目录host-native-service-rx-{640,1440}-20261118-r1保留源码/命令/JUnit/
+模型ELF，独立审查在native-service-rx-software-20261118-r1/review.json、review.py及
+delivery-source.json（完整前缀artifacts/ws63-audio/）。不访问USB/UART，不烧录/复位。
+
+下一沿正常平台数据面继续真实绑定/时序和封装责任判别，不为当前单PDU组合删除
+多PDU准入限制。E310 RX2仍23121309，无新增音频RF证据；唯一空口头责任、真正多PDU/
+真实MIC/校准时延、旧UNKNOWN/UNCONFIRMED/迟到/补零、既定高格式低时延/AUTO、恢复/
+普通SLE/第三方/长测及M0～M5保持未完成，goal ACTIVE。
