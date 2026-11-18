@@ -7264,3 +7264,32 @@ sync-frame-contract.md当日接入节及timed-body-bridge-software-20261118-r1/r
   baseline=True在此仅为原journal的parent-only审计，不启用另一个固件策略；该日志
   是两START，不能作为单START周期候选/两板campaign输入。默认CTest只留1024B会
   截断日志，必须显式保留16384B；截断时保持观察FAIL，禁止拼接修复原输出。
+
+周期BODY配对采集（2026-11-18，显式候选，采集命令会nRESET两板）：
+  构建：沿用--pcm-body-periodic的320B/10ms/明确1000ms/ready-gate/lead20/timeout5000
+  参数，两端分别--control-node 1/2，并同时加：
+    --pcm-secure --parent-fresh-pair --pcm-layout-capture --pcm-tx-envelope --pcm-rx-envelope
+  输入为这两份已经按对应node烧录并独立核对的构建目录；工具只核对磁盘signed和
+  manifest，无法单凭它们证明板内安装身份。当前提供的两个SDK尚未烧录/运行。
+  实际采集复用原入口，不烧录，会用现有J-Link nRESET依次复位23121301/23121305：
+    python3 tools/ws63_audio/control_campaign.py NEW \
+      --node1-build artifacts/ws63-audio/build-body-periodic-capture-secure-node1-20261118-r1 \
+      --node2-build artifacts/ws63-audio/build-body-periodic-capture-secure-node2-20261118-r1 \
+      --client-serial 23121301 --periodic-body-capture --seconds 30
+  反向映射用--client-serial 23121305；先确保两份node固件对应关系正确。依赖原
+  pyserial、设备映射及本机OpenOCD。输出NEW下完整UART/复位边界/工具快照及SHA/
+  campaign/control-result；不与FIFO BODY、压力、恢复或故障复位选项混合。至少
+  16s观察预算；source实际跨度单独从SOURCE_RUN取得，不把观察窗当持续运行时长。
+  沿用原held-reset/错误中止策略，不自动重试已中止实验或触碰RF/LA/I²S。
+
+  配对只读重算（Python标准库；不访问设备、不复位、不覆写原control-result）：
+    python3 tools/ws63_audio/analyze_control.py RUN --read-only > artifacts/ws63-audio/NEW-review.json
+  或用RUN中冻结的analyze_control.py及其同目录模块重放。periodic_chain_observed为
+  有界观察，整体pass/full_acceptance始终false，因此CLI保持非零退出；不得将其
+  解释为完整PCM质量或认证通过。旧普通/FIFO入口和历史FAIL仍保留，不能自动降级。
+  分别报告reset/expected image、first native BODY/map、receipt/r1、正式样本/消费及
+  退休；RX epoch只与本RX捕获对账，不能拿child epoch替代；不比较未校准两端时钟。
+  头部唯一责任、实际MIC/RF、全帧消费关联/内容、时延、安全恢复和长测仍需实测。
+  新测试：python3 -m unittest discover -s tools/ws63_audio -p test_periodic_body_capture.py
+  其中pair glue明确替代既有timing/map/envelope解析边界，不是完整硬件UART；真实
+  SDK预检只到mock Session构造处，日志/目录均标preflight-model，未发设备命令。

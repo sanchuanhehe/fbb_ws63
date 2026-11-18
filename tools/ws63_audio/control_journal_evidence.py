@@ -21,6 +21,25 @@ PATTERNS=(
     rb'\[AUDIOCTRL\] PCM_CONFIG_SERVE handle=(\d+) error=(\d+) ap1=(\d+) ap2=(\d+) request=([0-9a-f]{0,12}) response=([0-9a-f]{0,12}) irq=0')
 
 
+def required_link_edges(*,body_periodic=False):
+    """Shared static call-witness contract; not a runtime/CFG proof."""
+    if type(body_periodic) is not bool:raise ValueError('explicit journal profile required')
+    edges=(('audio_pcm_endpoint_attach','ws63_control_journal_begin'),
+           ('event','ws63_control_journal_event'),('stack_snapshot','ws63_control_journal_stack'),
+           ('cold_wire','ws63_control_journal_wire'),
+           ('audio_service_session_method','cold_wire'),
+           ('audio_service_session_channel_poll','cold_wire'),
+           ('audio_service_session_remote_result','cold_wire'),
+           ('audio_pcm_endpoint_reports_flush','audio_service_session_reports_ready'),
+           ('audio_pcm_endpoint_reports_flush','ws63_control_journal_flush'),
+           ('audio_pcm_endpoint_reports_flush','audio_service_session_reports_flush'),
+           ('audio_service_session_reports_ready','ws63_native_llcp_parent_retired'),
+           ('ws63_control_journal_flush','audio_service_session_reports_ready' if body_periodic else 'audio_service_session_report_ready'),
+           ('ws63_control_journal_flush','ws63_native_deadline_quiescent'),
+           ('ws63_control_journal_flush','render'))
+    return edges
+
+
 def control_journal_observation(data,windows,starts,*,version=1,baseline=False,expected_parent=None):
     if type(version) is not int or version not in (1,2):raise ValueError("explicit cold control revision1/2 required")
     if type(baseline) is not bool or baseline and version!=2:raise ValueError('baseline copy/output mode requires explicit journal2')

@@ -2471,3 +2471,14 @@ peer/clock/退休及接收loopback仍夹具，每例仅两帧。详sync-frame-co
 和body-session-composition-software-20261118-r1/review.json。无硬件/RF/复位，不
 自动补跑prehost中止矩阵；持续PCM、实际封装/安全/时延/恢复/SLE/AUTO/高目标及
 M0～M5仍未完成，goal ACTIVE。下一继续实际平台时序与正常两板采集安全边界。
+
+2026-11-18 dbbf19c6接续：周期BODY2的显式配对采集入口已补到原control_campaign，
+与普通/FIFO模式隔离。复用安全/资源版本复核、真实静态journal14边、held-reset、
+map/原生捕获/receipt/r1/正式回调及消费总账，输出有界观察而aggregate仍false。
+修正receipt元数据复制，RX admission epoch只与本RX capture对账，不等于child
+代次；prehost失败保留原窗口/SHA/FAIL。新增11工具测试及全部1362通过，两端
+secure捕获SDK通过；225生产输入不变，主机1236/1237复用上轮。真实SDK的两种
+映射仅到mock Session前，无UART/复位/设备动作。详sync-frame-contract.md当日节
+及body-periodic-capture-software-20261118-r1/review.json。下一在原授权安全边界
+核查prehost静止与真实新候选生命周期，旧矩阵不自动补跑；RF/实际加密/r1/时延/
+安全恢复/SLE/高目标/AUTO/长测与M0～M5未完成，goal ACTIVE。

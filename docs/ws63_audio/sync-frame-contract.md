@@ -2740,3 +2740,75 @@ fixture的可选输出和新测试变化；223项生产C/头文件及component/R
 本轮无USB、烧录、复位、停核或RF动作，活动进程检查为空；E310仍309。原prehost
 失败及未执行矩阵、Controller头部责任、真实两板周期交付、安全恢复、校准时延、
 高格式低时延/AUTO、普通SLE/长测与全部M0～M5未完成项保持，goal ACTIVE。
+
+### 2026-11-18 周期BODY采集入口与配对证据契约（接续dbbf19c6）
+
+已核对旧第4轮prehost失败：尚未附着PCM/创建IOB，现有证据不能归因到标准BODY。
+原失败与未执行矩阵保持。本轮直接缺口是control_campaign只接受旧FIFO BODY1；
+周期BODY2/条件r1已有可构建入口与单日志观察器，却没有配对采集入口。
+
+复用原control_campaign增加显式--periodic-body-capture。普通campaign_profile与旧
+--body-transport-capture仍拒绝新候选，二者不能混用。新入口仅接收已授权301/305、
+两个不同应用node、secure fresh-pair、320B/10ms、明确1s源、60ms缓存、receipt1、
+owned align4、journal1及原TX/RX envelope/原始身份捕获；仍排除重启/恢复/压力/
+故障复位混合。共享检查只在显式周期入口接受duration2和timing policy3，保留原
+安全/资源/版本/时序检查。未将旧1440的checked-copy/first1约束套到新BODY路径，
+也未给普通入口放宽它；新路径由原完整periodic_body_profile复核其实际契约。
+
+I/O前核对两个signed哈希、manifest原始SHA，以及实际journal链接审计的精确14项
+键和值。14条边的定义迁到既有control_journal_evidence，与构建器和采集器共用，
+避免各自漂移。修补了新capture元数据缺少pcm_sdu_receipt_version的复制问题。
+保留原逐板held-nRESET/UART-drain边界、禁止重复复位及错误中止策略；不追加重试
+旧矩阵。新采集开始时固定保存全部非test的现有Python工具及SHA供后续独立重放。
+
+配对分析仍在既有service_timing_evidence/analyze_control中组合，不新增数据路径：
+
+```text
+记录的复位边界/唯一启动 + 磁盘构建/manifest/链接见证
+ → 原生READY实际G/T角色 + 原首事件live map/切换检查
+ → 第一份TX/RX描述符与BODY字节 + 独立标准头/320B内容解码
+ → 完整SDU receipt/clock/copy/r1 + 正式应用样本/CRC/消费总账
+ → 冷控制生命周期 + credit/退休 + 子链路安装/清理证据
+```
+
+应用node与无线角色分别取证。RX admission epoch与child epoch分别命名，RX envelope
+只与同一份RX layout的epoch/counter/handle对账，不能与READY epoch直接相等比较。
+首包内容、组计数、实际wire在两个方向分别关联；缺少首包保持失败，不换后续更好
+样本、不拼接原UART、不相减两板时钟。prehost缺少READY时保留原复位窗口、UART/
+campaign SHA及原FAIL标志，不产生媒体丢包分母。实际固件烧录身份仍需独立flash
+receipt/读回证明；磁盘signed/manifest吻合仅为expected image，字段保持未证明。
+
+periodic_chain_observed仅表示这些有界记录相符；配置快照map原判据、live map、
+正式交付、消费、TX UNCONFIRMED及源实际first→last跨度分别报告。整体pass、
+full_acceptance、header_owner_proven、standard_RF_proven、installed_image_proven、
+全帧消费关联及校准E2E仍false。正常CLI沿原aggregate返回非零，不把观察完整写成
+M0～M5成功；单日志periodic-body入口继续可独立使用。
+
+验证分账：新增11项工具测试，完整Python1362项通过。profile/坏版本/错误node/
+审计键或SHA/混合模式/短窗口等均在Session前拒绝。pair glue测试真实执行复位/
+构建/SHA/标准BODY解码，已分别测试的timing/map/envelope/子链路解析边界由夹具
+替代；明确覆盖RX epoch7与child1、缺失/重复首捕获、错误owner、旧boot/原FAIL。
+它不是一份完整新硬件UART。两组真实新SDK元数据分别经301/305映射进入实际CLI
+预检，在mock Session构造处人为终止；无串口、复位命令或UART文件，后续观察按
+缺证据失败。对应目录名称带preflight-model并保存preview-receipt.json。
+另只读重放原fixed-playout-wake四轮，三段媒体及第4轮prehost FAIL的结果与原
+control-result逐值完全一致，原文件SHA不变；未重复任何硬件运行或修复旧日志。
+
+两个secure捕获SDK均构建通过，439项组件输入与dbbf19c6相同；未改生产C、标准
+载荷、r1、缓存、credit或无线时隙。源端点/数据面主机1236/1237复用上轮，不重跑
+成新硬件证据。SDK完成后仅只读periodic_body_capture函数及其test完善了RX epoch
+独立性和失败provenance，构建driver及所有实际链接审计函数未变。快照旧/新SHA和
+AST差异保存在review；不声称全部工具快照与提交逐字节相同。
+
+node1 signed c702112373cd57b7121ce9cfe0df73a6acd12dd68bc3919e9d2b8481899d2bd6；
+node2 signed 1b3a40da50ec7029baa303a0f957297aa6bfbd286dc2d948c1b90c7908a32594。
+两端组件SRAM输入123321B（其中可写123293B），相对先前secure周期候选增2665B，
+全部来自既有ws63_pcm_layout.c.obj捕获存储。非SRAM代码/只读分别259614/259744B；
+选定OPEN保留量2896B。均非全系统RAM/栈峰值，不包含动态/Host/Controller/EM或
+硬件水位，原8KiB/7KiB工程门槛仍未由此满足。
+
+证据根artifacts/ws63-audio/body-periodic-capture-software-20261118-r1/review.json；
+build-body-periodic-capture-secure-node{1,2}-20261118-r1保存实际argv、ELF/map/sign、
+所有静态审计及冻结源码。重现命令与会复位/只读边界见tools README当日节。
+本轮无设备操作，E310仍309，不改接RF；实际两板周期r1交付、唯一封装责任、实际
+MIC/校准时延、安全恢复、普通SLE、高格式/AUTO及长测/M0～M5继续未完成，goal ACTIVE。

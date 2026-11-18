@@ -630,19 +630,8 @@ def cold_record_link(assembly,nm,tx=False,rx=False):
 def baseline_journal_link(assembly,*,body_periodic=False):
     """Baseline copy/output call sites; no timing or hardware inference."""
     if type(body_periodic) is not bool:raise ValueError('explicit journal profile required')
-    edges=(('audio_pcm_endpoint_attach','ws63_control_journal_begin'),
-           ('event','ws63_control_journal_event'),('stack_snapshot','ws63_control_journal_stack'),
-           ('cold_wire','ws63_control_journal_wire'),
-           ('audio_service_session_method','cold_wire'),
-           ('audio_service_session_channel_poll','cold_wire'),
-           ('audio_service_session_remote_result','cold_wire'),
-           ('audio_pcm_endpoint_reports_flush','audio_service_session_reports_ready'),
-           ('audio_pcm_endpoint_reports_flush','ws63_control_journal_flush'),
-           ('audio_pcm_endpoint_reports_flush','audio_service_session_reports_flush'),
-           ('audio_service_session_reports_ready','ws63_native_llcp_parent_retired'),
-           ('ws63_control_journal_flush','audio_service_session_reports_ready' if body_periodic else 'audio_service_session_report_ready'),
-           ('ws63_control_journal_flush','ws63_native_deadline_quiescent'),
-           ('ws63_control_journal_flush','render'))
+    from control_journal_evidence import required_link_edges
+    edges=required_link_edges(body_periodic=body_periodic)
     checks={caller+'->'+callee:cold_control_call_witness(assembly,caller,callee) for caller,callee in edges}
     if not all(checks.values()):raise ValueError('baseline journal call sites incomplete: '+repr(checks))
     return dict(scope='static owned-copy and original parent-retired output call sites only; no runtime or WCET proof',checks=checks)

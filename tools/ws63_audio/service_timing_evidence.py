@@ -991,6 +991,104 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
     return result
 
 
+def periodic_body_capture(folder):
+    """Read-only paired reset/build/native/r1/formal evidence, never acceptance.
+
+    A first-capture mismatch remains missing evidence; do not select a later
+    packet, repair UART or subtract unrelated board clock domains.
+    """
+    from pcm_profile import periodic_body_capture_profile,_same_policy
+    from secure_pcm_evidence import campaign_boot_epoch,child_install_observation
+    from pcm_session_evidence import native_layout_observation,native_tx_envelope_observation,native_rx_envelope_observation
+    from body_transport_evidence import decode_body,formal_observation
+    from channel_map_evidence import board as map_board,pair as map_pair
+    from service_channel_evidence import native_channel_rows
+    from control_journal_evidence import required_link_edges
+    from verify_evidence import verify
+    folder=Path(folder);campaign=folder/'campaign.json';manifest=json.loads(campaign.read_bytes())
+    if type(manifest.get('periodic_body_capture_version')) is not int or manifest['periodic_body_capture_version']!=1:
+        raise ValueError('explicit periodic BODY capture1 required')
+    if any(type(manifest.get(k,0)) is not int or manifest.get(k,0)!=0 for k in ('body_transport_capture_version','tx_pressure_capture_version')) or 'fault_injection' in manifest:
+        raise ValueError('periodic capture cannot inherit FIFO/pressure/fault-reset scope')
+    expected=manifest['expected_boards'];periodic_body_capture_profile(expected)
+    if type(manifest.get('reset_boundary_version')) is not int or manifest['reset_boundary_version']!=1:
+        raise ValueError('actual held-reset boundary version1 required')
+    boards={}
+    for serial,b in expected.items():
+        result=dict(node=b['node'],observation_pass=False,full_acceptance=False)
+        try:
+            path=Path(b['build']);metadata=path/'manifest.json';raw=metadata.read_bytes();build=json.loads(raw)
+            audit=json.loads((path/'body-periodic-control-journal-link-audit.json').read_bytes())
+            link={a+'->'+c for a,c in required_link_edges(body_periodic=True)}
+            copied={k:v for k,v in b.items() if k in build}
+            if (hashlib.sha256(raw).hexdigest()!=b.get('build_manifest_sha256') or
+                not verify(metadata,'build')['pass'] or type(build.get('control_node')) is not int or build['control_node']!=b['node'] or
+                b['image_sha256']!=build['files']['ws63-audio-sign.bin']['sha256'] or
+                not _same_policy(copied,{k:build[k] for k in copied}) or
+                type(audit.get('checks')) is not dict or set(audit['checks'])!=link or
+                any(v is not True for v in audit['checks'].values())):
+                raise ValueError('frozen build/metadata/image/static journal witness mismatch')
+            # This helper's historical role argument selects application boot
+            # node. The actual G/T role below comes ONLY from the READY row.
+            data,selection=campaign_boot_epoch(folder/(serial+'.uart.bin'),campaign,b['node']-1)
+            result.update(selection=selection,build_manifest_sha256=hashlib.sha256(raw).hexdigest())
+            _,starts,_,_=native_channel_rows(data)
+            if len(starts)!=1 or data.count(b'SERVICE_CHANNEL_READY ')!=1:
+                raise ValueError('one fresh normal parent/child READY identity required')
+            r=starts[0];ready=dict(role=int(r[1]),handle=int(r[2]),wire=r[4].decode(),map=r[5].decode())
+            result.update(ready_wire=ready['wire'],ready_plan_map=ready['map'])
+            role=ready['role'];timing=periodic_body_observation(data,build,1,1,1,role)
+            formal=formal_observation(data,b['node']);maps=map_board(data,b)
+            layout=native_layout_observation(data,b['node'])
+            tx=native_tx_envelope_observation(data,b['node'],1);rx=native_rx_envelope_observation(data,b['node'],1)
+            child=child_install_observation(data,role);decoded={}
+            if len(layout['records'])!=2 or {r['kind'] for r in layout['records']}!={0,1}:
+                raise ValueError('exact immutable first TX/RX captures required')
+            for r in layout['records']:
+                if r['kind'] not in (0,1) or r['length']!=323 or r['raw']!=327:raise ValueError('typed first BODY capture extent mismatch')
+                decoded[str(r['kind'])]=dict(decode_body(bytes.fromhex(r['bytes_hex'])[:323],b['node'] if r['kind']==0 else 3-b['node']),counter=r['counter'])
+            checks=dict(recorded_fresh_reset=not selection['has_failure_or_exception'],
+                frozen_input_build=True,periodic_chain=timing['observation_pass'],formal_delivery=formal['observation_pass'],
+                live_map=maps['observation_complete'],first_native_capture=bool(layout['complete'] and set(decoded)=={'0','1'}),
+                tx_descriptor=tx['observation_pass'],rx_descriptor=rx['observation_pass'],child_install_retirement=child['observation_pass'])
+            owner=tx.get('owner');receiver=rx.get('owner')
+            tx_layout=next(r for r in layout['records'] if r['kind']==0)
+            rx_layout=next(r for r in layout['records'] if r['kind']==1)
+            # RX admission epoch is independent of native child epoch. Join the
+            # two immutable RX captures, never compare it to READY epoch1.
+            checks['same_native_owners']=bool(owner and receiver and
+                owner['generation']==receiver['generation']==tx_layout['generation']==rx_layout['generation']==1 and
+                owner['source_generation']==1 and type(receiver['epoch']) is int and 0<receiver['epoch']<2**32 and
+                receiver['epoch']==rx_layout['epoch'] and owner['counter']==tx_layout['counter'] and receiver['counter']==rx_layout['counter'] and
+                owner['role']==receiver['role']==role and owner['handle']==receiver['handle']==tx_layout['handle']==rx_layout['handle']==ready.get('handle') and
+                owner['length']==receiver['length']==323)
+            result.update(role=role,checks=checks,selection=selection,timing=timing,formal=formal,maps=maps,layout=layout,
+                tx_envelope=tx,rx_envelope=rx,child=child,decoded=decoded,wire=timing['wire'],
+                build_manifest_sha256=hashlib.sha256(raw).hexdigest(),observation_pass=all(checks.values()))
+        except (ValueError,KeyError,OSError,TypeError) as error:result['error']=str(error)
+        boards[serial]=result
+    values=list(boards.values());maps=map_pair(*(q['maps'] for q in values)) if all('maps' in q for q in values) else dict(observation_pass=False,live_map_evidence_complete=False)
+    directions=[];by_node={b['node']:b for b in boards.values()}
+    for source,target in ((1,2),(2,1)):
+        a,b=by_node[source],by_node[target];tx=a.get('decoded',{}).get('0');rx=b.get('decoded',{}).get('1')
+        same=bool(tx and rx and tx['counter']==rx['counter'] and tx['frame']==rx['frame'] and tx['body_sha256']==rx['body_sha256'] and a.get('wire')==b.get('wire'))
+        directions.append(dict(source_node=source,target_node=target,same_first_packet_witness=same,source_first=tx,target_first=rx))
+    observed=bool(all(q['observation_pass'] for q in values) and maps['observation_pass'] and
+        all(d['same_first_packet_witness'] for d in directions) and 'error' not in manifest)
+    # Preserve the historical READY wire+nonzero plan-map predicate separately
+    # from the first-event live-map observer, including on later parse failure.
+    configured=None
+    if all(q.get('ready_wire') and q.get('ready_plan_map') for q in values):
+        a,b=values;configured=bool(a['ready_wire']==b['ready_wire'] and
+            a['ready_plan_map']==b['ready_plan_map'] and int(a['ready_plan_map'],16)!=0)
+    return dict(scope='paired secure periodic BODY323/PCM320 bounded native/r1/formal/control witnesses; not standard RF or full PCM qualification',
+        periodic_chain_observed=observed,boards=boards,directions=directions,live_maps=maps,
+        configured_channel_pair_matches=configured,
+        header_owner_proven=False,standard_RF_proven=False,installed_image_proven=False,
+        per_frame_consumption_correlated=False,calibrated_E2E_proven=False,full_acceptance=False,**{'pass':False})
+
+
+
 def delivery_distribution_observation(data,parent,generation):
     """Complete local-target bins at two distinct software boundaries.
 

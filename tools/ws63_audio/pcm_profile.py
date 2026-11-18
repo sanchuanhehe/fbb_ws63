@@ -10,7 +10,7 @@ EVENT_PROFILES.update({f'first{n}':(f'ws63-pcm-psk4m-mcs10-v10-first{n}-margin-d
 
 
 COORDINATOR_REVISIONS=('pcm_start_commit_version','pcm_start_budget_version','pcm_cold_control_version','pcm_pending_start_rx_version','pcm_start_hold_version','pcm_auth_budget_version','pcm_core_scan_version')
-TRANSPORT_REVISIONS=('pcm_body_periodic_journal_version','pcm_body_periodic_version','native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','native_rx_custody_version','pcm_retired_report_version','pcm_fault_source_version')
+TRANSPORT_REVISIONS=('pcm_sdu_receipt_version','pcm_body_periodic_journal_version','pcm_body_periodic_version','native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','native_rx_custody_version','pcm_retired_report_version','pcm_fault_source_version')
 def tx_storage_policy(build):
     """Versioned owned storage, distinct from the retained ALIGN4 test alias."""
     version=build.get('pcm_tx_storage_version',0);alignment=build.get('pcm_tx_storage_alignment',0)
@@ -148,6 +148,26 @@ def periodic_body_profile(build):
         physical_bound_verified=False,full_acceptance=False)
 
 
+def periodic_body_capture_profile(expected):
+    """Explicit secure periodic capture admission; never ordinary acceptance."""
+    if (not isinstance(expected,dict) or set(expected)!={'23121301','23121305'} or
+        any(not isinstance(b,dict) for b in expected.values())):
+        raise ValueError('two authorized explicit periodic BODY capture builds required')
+    if any(type(b.get('node')) is not int for b in expected.values()) or sorted(b['node'] for b in expected.values())!=[1,2]:
+        raise ValueError('distinct typed application nodes1/2 required')
+    for b in expected.values():
+        p=periodic_body_profile(dict(b,control_node=b['node']))
+        if (p['journal_version']!=1 or b.get('pcm_secure_experiment') is not True or
+            b.get('pcm_layout_capture_experiment') is not True or
+            any(type(b.get(k)) is not int or b[k]!=1 for k in
+                ('pcm_body_observation_version','pcm_tx_envelope_version','pcm_rx_envelope_version','pcm_rx_identity_version',
+                 'pcm_sdu_receipt_version','pcm_tx_storage_version','pcm_playout_wake_version',
+                 'service_channel_live_map_version','service_channel_map_binding_version')) or
+            type(b.get('pcm_tx_storage_alignment')) is not int or b['pcm_tx_storage_alignment']!=4):
+            raise ValueError('periodic capture requires secure native envelopes/identity and cold journal1')
+    return _campaign_profile_common(expected,periodic_body=True)
+
+
 def service_duration_ms(build):
     """Diagnostic source window, not a radio capability or timing guarantee.
 
@@ -282,12 +302,16 @@ def campaign_profile(expected,peer_reset=False):
     return _campaign_profile_common(expected,peer_reset)
 
 
-def _campaign_profile_common(expected,peer_reset=False):
+def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
     """Shared control/capture constraints AFTER explicit transport selection.
 
     Not an ordinary PCM acceptance escape hatch. The isolated BODY observer
     validates its own exact version/configuration before using this helper.
     """
+    if type(periodic_body) is not bool:raise ValueError('explicit periodic capture selection required')
+    if periodic_body:
+        if peer_reset:raise ValueError('periodic BODY capture excludes fault reset')
+        for b in expected.values():periodic_body_profile(dict(b,control_node=b.get('node')))
     wake=[b.get('pcm_playout_wake_version',0) for b in expected.values()]
     if any(type(v) is not int or v not in (0,1) for v in wake) or len(set(wake))!=1 or \
        any(v and b.get('pcm_session_audit') is not True for v,b in zip(wake,expected.values())):
@@ -690,7 +714,7 @@ def _campaign_profile_common(expected,peer_reset=False):
         raise ValueError('matching checked TX copies require secure aligned1440B native acceptance audits')
     service=[b.get('pcm_service_timing_experiment',False) for b in expected.values()]
     service_durations=[b.get('pcm_service_duration_version',0) for b in expected.values()]
-    if (any(type(v) is not int or v not in (0,1) for v in service_durations) or
+    if (any(type(v) is not int or v not in ((0,1,2) if periodic_body else (0,1)) for v in service_durations) or
         service_durations[0]!=service_durations[1] or service_durations[0] and not all(v is True for v in service)):
         raise ValueError('matching typed service source-duration revisions require service timing')
     if all(v is True for v in service) and len({service_duration_ms(b) for b in expected.values()})!=1:
@@ -701,7 +725,7 @@ def _campaign_profile_common(expected,peer_reset=False):
     source_budget=[b.get('pcm_source_budget_experiment',False) for b in expected.values()]
     if any(type(v) is not bool for v in source_budget) or source_budget[0]!=source_budget[1] or source_budget[0] and not all(service+wake):
         raise ValueError('matching explicit source budget placement requires service/wake builds')
-    timing_policy=service_timing_policy(source_budget[0])
+    timing_policy=service_timing_policy(source_budget[0],body_periodic=periodic_body)
     source_jobs=[b.get('pcm_source_jobs_audit',False) for b in expected.values()]
     if any(type(v) is not bool for v in source_jobs) or source_jobs[0]!=source_jobs[1] or source_jobs[0] and not all(source_budget+service+wake):
         raise ValueError('matching explicit source job observations require source/service/wake budgets')
@@ -766,9 +790,8 @@ def _campaign_profile_common(expected,peer_reset=False):
         raise ValueError('matching explicit RX notification revisions required')
     if due_stages[0]=='entry' and not all(rx_notify):raise ValueError('entry service requires owned RX notifications')
     if (any(type(v) is not bool for v in service) or service[0]!=service[1] or service[0] and
-        (not all(checked) or any(event_margin(b)!='first1' or
-         not _same_policy(b.get('pcm_service_timing_policy'),timing_policy)
-         for b in expected.values()))):
+        (not periodic_body and (not all(checked) or any(event_margin(b)!='first1' for b in expected.values())) or
+         any(not _same_policy(b.get('pcm_service_timing_policy'),timing_policy) for b in expected.values()))):
         raise ValueError('matching explicit checked1440B/first1/versioned-duration conditional service timing required')
     if (any(type(v) is not bool for v in acceptance) or acceptance[0]!=acceptance[1] or
         acceptance[0] and not all(origin)):
