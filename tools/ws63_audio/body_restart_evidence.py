@@ -38,8 +38,9 @@ def observation(data,build,node):
             'wire_restarts','response_before_start','stop_responses','one_native_lifecycle')),
         endpoint=bool(end and end['node']==node and end['fault']==end['bad']==end['duplicate']==end['irq']==0 and
             len(legacy['cycles'])==2 and all(end[k]==legacy['cycles'][-1][k] for k in ('submitted','received','consumed','zero'))),
-        declared_copy_backend=bool(copy and windows and copy['generation']==windows[0]['parent'] and
-            copy['checked']==int(checked) and copy['rejected']==copy['irq']==0),
+        declared_copy_backend=bool((not checked and copy is None and b'[AUDIOPCM] TX_COPY_SCOPE' not in data) or
+            checked and copy and windows and copy['generation']==windows[0]['parent'] and
+            copy['checked']==1 and copy['rejected']==copy['irq']==0),
         public_resources=bool(stats and stats['tx_used']==stats['rx_used']==0 and stats['credits']==2))
     streams=[]
     for w,rx,source in zip(windows,timing['records']['CYCLE_RX'],timing['records']['CYCLE_SOURCE']):

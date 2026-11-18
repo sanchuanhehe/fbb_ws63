@@ -549,3 +549,23 @@ copy拒绝；静态调用/标记不是实际耗时或RF通过。
 Host/WCET或99.9%质量保证。新故障/资源不明立即停，不强制清零后重试。
 构建/离线不操作设备；后续烧录+nRESET/资源读回沿原301/305授权。此节提交时
 新硬件尚未执行，不计为优化有效；RF/外部E2E/恢复/AUTO/高目标/长测仍未完成。
+
+### 同日首A轮按安全规则停止：默认backend无checked标记
+
+首轮A301/T305正式两流结束、正常RELEASE。观察器/driver原误要求byte有
+TX_COPY_SCOPE checked=0；实际audio_service_session.c:1562的ifdef仅在checked构建
+输出checked=1。原control-result.json、异常退出及第一次快照均保留，矩阵未推进。
+随后依据第二板完整正常退休日志补只读13字段快照，两板quiet/CPU恢复，无再烧录。
+
+纠正只要求：显式byte无该标记（任何额外/截断标记仍失败），checked必须有唯一、
+正确parent/checked1/零reject/任务上下文行。不得伪造一行checked=0当runtime读回。
+另用exact ELF FUNC size范围独立验证两A镜像copy_input/payload均有lbu/sb且无
+memcpy_s调用；byte指令证据/源码身份与标记缺席共同核查，缺席本身不证明后端。
+B的两条ROM调用/真实marker/数据/资源仍必须验证，未放宽协议或质量门槛。
+
+新增测试含截断/重复/错误owner、混合backend、FUNC截断与word-store冒充byte；
+1441工具通过。8份旧BODY UART独立重放生命周期仍成立、总pass仍false；本轮
+独立review逐字段确认只declared_copy_backend false→true，timing/map/载荷/正式
+计数不变，原FAIL不覆盖。命令和SHA：body-checked-copy-hardware-20261119-r1/
+review-byte-marker.py、observer-review-byte-marker.json、legacy-byte-replay.json及
+readiness-*/continuation-01.json。固定计划/固件不变，原首轮不重跑；仅从第二轮接续。

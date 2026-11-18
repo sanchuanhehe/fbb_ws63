@@ -54,6 +54,20 @@ class BodyRestart(unittest.TestCase):
             q=observation(raw,restart_build(),1)
             self.assertFalse(q['observation_pass']);self.assertFalse(q['full_acceptance'])
 
+    def test_legacy_byte_has_no_checked_marker_while_checked_requires_it(self):
+        from body_restart_evidence import observation
+        # Isolate this predicate without pretending the missing PCM/control
+        # evidence can pass the complete two-stream observation.
+        windows=b''.join(f'[AUDIOPCM] CYCLE_TIME version=2 index={i} parent=7 session=1 generation={i+1} request_us=10 start_us=20 end_us=30 period_us=10000 bytes=320 valid=1 frozen=1 scope=accepted-request-to-completed-STOP-local irq=0\n'.encode() for i in range(2))
+        row=b'[AUDIOPCM] TX_COPY_SCOPE generation=7 checked=1 rejected=0 irq=0\n'
+        for checked,raw,expected in ((False,windows,True),(False,windows+row,False),
+            (True,windows,False),(True,windows+row,True),
+            (True,windows+row.replace(b'generation=7',b'generation=8'),False),
+            (True,windows+row+row,False),(False,windows+b'[AUDIOPCM] TX_COPY_SCOPE',False)):
+            q=observation(raw,dict(restart_build(),pcm_tx_checked_copy_experiment=checked),1)
+            self.assertEqual(q['checks']['declared_copy_backend'],expected)
+            self.assertFalse(q['observation_pass']);self.assertFalse(q['full_acceptance'])
+
     def test_legacy_stays_single(self):
         self.assertEqual(body_restart_policy(build(1)),0)
         self.assertEqual(periodic_body_profile(build(1))['body_restart_version'],0)

@@ -192,6 +192,14 @@ class CheckedCopy(unittest.TestCase):
             with self.assertRaises(ValueError):linked_copy(raw.replace(old,new),composition=True)
         with self.assertRaises(ValueError):linked_copy(raw,composition=1)
 
+    def test_default_byte_witness_uses_sized_function_ranges(self):
+        from tx_acceptance_evidence import linked_byte_copy
+        raw='00000300 <ws63_tx_copy_payload>:\n 300: 00054703 lbu a4,0(a0)\n 304: 00e58023 sb a4,0(a1)\n00000400 <ws63_tx_copy_input>:\n 400: 00054703 lbu a4,0(a0)\n 404: 00e58023 sb a4,0(a1)\n'
+        symbols='00000300 00000008 t ws63_tx_copy_payload\n00000400 00000008 t ws63_tx_copy_input\n'
+        self.assertTrue(all(linked_byte_copy(raw,symbols)['checks'].values()))
+        with self.assertRaises(ValueError):linked_byte_copy(raw.replace('sb a4','sw a4'),symbols)
+        with self.assertRaises(ValueError):linked_byte_copy(raw,symbols.replace('00000008','00000004'))
+
     def test_owned_copy_counter_never_upgrades_acceptance(self):
         raw=b'[AUDIOPCM] TX_COPY_SCOPE generation=2 checked=1 rejected=0 irq=0\n'
         r=copy_observation(raw,2);self.assertTrue(r['observation_pass']);self.assertFalse(r['full_acceptance'])

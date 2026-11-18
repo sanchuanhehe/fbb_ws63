@@ -119,6 +119,18 @@ def linked_copy(assembly,*,composition=False):
         checks=checks,copy_function=copy[:2],memcpy_function=libc[:2],full_acceptance=False)
 
 
+def linked_byte_copy(assembly,symbols):
+    """Default byte stores within exact ELF FUNC ranges, not runtime/RF proof."""
+    from compiled_evidence import Functions
+    f=Functions(assembly,symbols);checks={}
+    for name in ('ws63_tx_copy_input','ws63_tx_copy_payload'):
+        code=f.code(name,part=True)
+        checks[name+':byte_read_write']=all(any(op==kind for _,op,_ in code) for kind in ('lbu','sb'))
+        checks[name+':no_checked_call']=not any('<memcpy_s>' in args for _,_,args in code)
+    if not all(checks.values()):raise ValueError('default byte copy ELF mismatch: '+repr(checks))
+    return dict(scope='exact ELF FUNC byte load/store and no checked-call witnesses; source/layout/runtime proof separate',checks=checks,full_acceptance=False)
+
+
 def copy_observation(data,generation):
     if type(generation) is not int or not 0<generation<2**32:raise ValueError('explicit native generation required')
     row=_row(data,'TX_COPY_SCOPE','generation checked rejected irq','PCM')
