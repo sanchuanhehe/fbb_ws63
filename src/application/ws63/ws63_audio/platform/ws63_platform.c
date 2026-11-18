@@ -166,6 +166,15 @@ audio_result audio_ws63_host_flush_submissions(void)
 #ifdef WS63_AUDIO_SOURCE_FLUSH_PROFILE
         (void)ws63_native_work_flush_step(0);
 #endif
+#ifdef WS63_AUDIO_PCM_PRE_TX_INGRESS
+        if(result==AUDIO_OK) {
+            /* Pure bounded ingress, BEFORE the core owns its TX poll. No app
+             * RX/sink dispatch. The subsequent TX poll repeats normal control,
+             * deadline/resource checks; native submit repeats live security. */
+            audio_result ingress=audio_service_session_pre_tx_ingress(instance.generation);
+            if(ingress!=AUDIO_OK)return ingress; /* retain queued copies for normal abort/retry */
+        }
+#endif
         audio_result worked=audio_backend_poll_tx(&instance,instance.generation);
 #ifdef WS63_AUDIO_SOURCE_FLUSH_PROFILE
         (void)ws63_native_work_flush_step(1);

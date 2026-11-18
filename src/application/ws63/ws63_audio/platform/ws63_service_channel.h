@@ -250,6 +250,9 @@ typedef struct ws63_service_channel {
 #ifdef WS63_AUDIO_PCM_RX_ENTRY
     /* Parent-lifetime execution counts, not SDUs or successful reception. */
     struct { uint32_t checks,runs,gated,errors,saturated; } rx_entry;
+#ifdef WS63_AUDIO_PCM_PRE_TX_INGRESS
+    struct { uint32_t checks,runs,gated,errors,saturated; } pre_tx_ingress;
+#endif
 #endif
 #ifdef WS63_AUDIO_PCM_DUE_GUARD_TRACE
     ws63_due_guard_trace due_guard; /* parent-owner lifetime, not stream reset */
@@ -359,6 +362,9 @@ audio_result ws63_service_channel_poll(ws63_service_channel *);
  * and only admits to the timed assembler. No timer/target/queue-size change.
  * Normal channel/control/public polling MUST follow in the same Host pass. */
 audio_result ws63_service_channel_poll_rx_entry(ws63_service_channel *);
+#ifdef WS63_AUDIO_PCM_PRE_TX_INGRESS
+audio_result ws63_service_channel_poll_rx_pre_tx(ws63_service_channel *,uint32_t generation);
+#endif
 #endif
 #if defined(WS63_AUDIO_PCM_DUE_PRIORITY) || defined(WS63_AUDIO_PCM_BODY_TASK_SERVICE)
 /* Held timed RX only, serialized owner. Uses the SAME native lifecycle with

@@ -421,13 +421,15 @@ def post_phase_observation(data,parent,stream):
         failure_source_observed=any(p['kind'] for p in failures),full_acceptance=False,physical_bound_verified=False)
 
 
-def source_flush_observation(data,parent,stream,revision):
+def source_flush_observation(data,parent,stream,revision,*,pre_tx_ingress=0):
     """Exact existing source jobs, three additional task clocks; no CPU/WCET proof."""
     result=dict(observation_pass=False,full_acceptance=False,physical_bound_verified=False,
         causation_proven=False,scope='same-source-flush-wall-includes-IRQ-preemption-and-observation')
     tags=(b'] SOURCE_FLUSH_SCOPE ',b'] SOURCE_FLUSH_SAMPLE ',b'] R1_SOURCE_FLUSH ')
     try:
         if type(revision) is not int or revision not in (0,1):raise ValueError('typed source flush revision required')
+        if type(pre_tx_ingress) is not int or pre_tx_ingress not in (0,1) or pre_tx_ingress and revision!=1:
+            raise ValueError('typed selected pre-TX ingress requires source flush profile')
         if not revision:
             if any(t in data for t in tags):raise ValueError('unselected source flush records')
             return dict(result,observation_pass=True,selected=False)
@@ -438,7 +440,7 @@ def source_flush_observation(data,parent,stream,revision):
         jobs=source_job_observation(data,parent,stream)
         if (not scope or any(scope[k]!=v for k,v in dict(version=1,parent=parent,generation=stream,
                 capacity=4,extra_clocks=3,irq=0,invalid=0).items()) or
-            scope.get('scope')!='same-source-flush-wall-not-CPU' or
+            scope.get('scope')!='same-source-flush-wall-not-CPU' or scope.get('pre_tx_ingress',0)!=pre_tx_ingress or
             scope['completed']!=jobs['record']['completed'] or scope['samples']!=len(base['prefix']) or
             scope['samples']!=min(4,scope['completed']) or scope['omitted']!=scope['completed']-scope['samples'] or
             scope['profiled']+scope['partial']+scope['invalid']!=scope['completed'] or
@@ -468,7 +470,7 @@ def source_flush_observation(data,parent,stream,revision):
             parts=[b-a for a,b in zip(points,points[1:])]
             if any(v>scope[k] or scope[k]>base['record']['max_flush_us'] for v,k in zip(parts,max_fields)):
                 raise ValueError('prefix exceeds aggregate flush part maximum')
-            prefix.append(dict(record=r,intervals_us=dict(zip(('session_refresh','TX_drain','BODY_RX_guard','core_fallback_and_return'),parts)),
+            prefix.append(dict(record=r,intervals_us=dict(zip(('session_refresh','pre_TX_ingress_and_TX_drain' if pre_tx_ingress else 'TX_drain','BODY_RX_guard','core_fallback_and_return'),parts)),
                 total_us=sum(parts),job=j))
         fields='version slot post kind source_post parent generation index ticket steps error backend_us tx_us rx_us irq'
         failures=rows('R1_SOURCE_FLUSH',fields);old=base['failures'];joined=[]
@@ -489,7 +491,7 @@ def source_flush_observation(data,parent,stream,revision):
                 if r['steps'] and (p['mask']<3 or not known[0] or known!=sorted(known) or known[-1]>h['captured_us']):
                     raise ValueError('failure flush marker beyond actual capture')
                 phase=('PREVIOUS_SOURCE_RETURNED' if r['kind']==2 else 'BEFORE_FLUSH' if p['mask']<3 else
-                    ('SESSION_REFRESH','TX_DRAIN','BODY_RX_GUARD','CORE_FALLBACK_OR_RETURN')[r['steps']])
+                    ('SESSION_REFRESH','PRE_TX_INGRESS_OR_TX_DRAIN' if pre_tx_ingress else 'TX_DRAIN','BODY_RX_GUARD','CORE_FALLBACK_OR_RETURN')[r['steps']])
             joined.append(dict(record=r,local_phase=phase,scope='same local source post, not the received PCM frame',causation_proven=False))
         result.update(selected=True,record=scope,prefix=prefix,failures=joined,all_jobs_profiled=scope['profiled']==scope['completed'],
             observation_pass=scope['profiled']==scope['completed'])

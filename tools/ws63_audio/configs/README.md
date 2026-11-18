@@ -1,3 +1,9 @@
+`pcm-pre-tx-ingress.json`复用source-flush同三时钟/H2000/正常OPEN/PCM320配置，
+只追加默认OFF `--pcm-pre-tx-ingress`，固定A1f/B新四轮及镜像SHA。原budget1
+native RX在public TX前多一次准入，不在前置阶段执行应用；原后置派发不动。
+counter/分段解释由typed manifest决定，不能把新scope的preRX+TX段称纯TX/CPU。
+输入/依赖/输出及flash/reset效果见上级README；配置/构建不操作设备。
+
 `pcm-source-flush-phases.json`复用上一个Host预算recipe（H2000，正常A8125/R6500），
 不追加业务参数；新构建POST+BODY task自动声明source_flush_version1。固定两角色
 各1轮，仅在原4份source/R1记录加3个任务时钟，原始区间可对账，不新增队列。

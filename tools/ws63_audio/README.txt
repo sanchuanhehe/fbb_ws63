@@ -1,3 +1,22 @@
+Bounded pre-TX native ingress (default-OFF BODY candidate)
+-------------------------------------------------------
+configs/pcm-pre-tx-ingress.json pins the prior source-flush recipe SHA, A/B
+images and A301/B301/B305/A305. Resolve original arguments then append
+--pcm-pre-tx-ingress. This uses original native FIFO budget1 after session
+refresh, before public TX poll; periodic/app dispatch stays after TX. No new
+queue/payload/PHY/r1/cache/2ms/credit, no receipt timestamp fabrication.
+Python3/existing SDK/RV32 build writes new artifacts only, no devices.
+pre_tx_ingress_version must be copied/pair-matched and evidenced by the cold
+PRE_TX_INGRESS owner ledger. SOURCE_FLUSH3clock segment2 now means preRX+TX
+when selected; observer refuses unselected or mismatching tags. Counts are
+calls, not SDUs or airtime/WCET/app delivery. Native/controller/crypto/clock
+and retirement are still fixtures in host models. Actual2SDK separate.
+Tests: existing host pretx CMake targets; unittest test_source_flush_evidence,
+test_parameter_evidence, test_body_transport_profile. Output source/ELF/hash/
+JUnit/logs under artifacts/ws63-audio/pre-tx-ingress-software-20261119-r1.
+Hardware uses unchanged serial_flash(app+nRESET), campaign(two authorized
+resets), parked snapshot(halt/read/resume), only23121301/23121305. No309 RF.
+
 Source flush subphase observation (existing BODY POST selection)
 --------------------------------------------------------------
 No new queue/task/CLI mode: explicit POST+BODY-task builds emit metadata

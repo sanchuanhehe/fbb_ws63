@@ -85,6 +85,9 @@ audio_result audio_service_session_reports_ready(uint32_t parent_generation);
 audio_result audio_service_session_fault_reports_ready(uint32_t parent_generation);
 #ifdef WS63_AUDIO_PCM_BODY_TASK_SERVICE
 audio_result audio_service_session_body_task_service(unsigned boundary);
+#ifdef WS63_AUDIO_PCM_PRE_TX_INGRESS
+audio_result audio_service_session_pre_tx_ingress(uint32_t generation);
+#endif
 #endif
 audio_result audio_service_session_reports_flush(uint32_t parent_generation);
 audio_result audio_service_session_local(uint8_t opcode);

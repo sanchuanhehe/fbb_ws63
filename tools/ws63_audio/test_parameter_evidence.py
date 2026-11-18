@@ -490,6 +490,20 @@ class AdmissionChain(unittest.TestCase):
 
 
 
+class PreTxIngress(unittest.TestCase):
+    def test_typed_owner_call_ledger_never_proves_media_delivery(self):
+        from parameter_evidence import pre_tx_ingress_observation
+        raw=b'[AUDIOPCM] PRE_TX_INGRESS version=1 parent=7 generation=19 epoch=2 checks=100 runs=99 gated=1 errors=0 saturated=0 budget=1 dispatch=deferred scope=owner-calls-not-SDUs irq=0\n'
+        r=pre_tx_ingress_observation(raw,7,19,2,1);self.assertTrue(r['observation_pass']);self.assertFalse(r['full_acceptance'])
+        self.assertFalse(pre_tx_ingress_observation(raw,7,19,2,0)['observation_pass'])
+        for before,after in ((b'parent=7',b'parent=8'),(b'epoch=2',b'epoch=3'),(b'checks=100',b'checks=101'),
+            (b'budget=1',b'budget=2'),(b'dispatch=deferred',b'dispatch=application'),(b'errors=0',b'errors=1'),
+            (b'saturated=0',b'saturated=1'),(b'irq=0',b'irq=1')):
+            self.assertFalse(pre_tx_ingress_observation(raw.replace(before,after),7,19,2,1)['observation_pass'])
+        for data in (b'',raw+raw):self.assertFalse(pre_tx_ingress_observation(data,7,19,2,1)['observation_pass'])
+        for version in (True,'1',2):self.assertFalse(pre_tx_ingress_observation(raw,7,19,2,version)['observation_pass'])
+
+
 class RxEntry(unittest.TestCase):
     def test_timing_policy2_requires_explicit_typed_selection_and_owned_rows(self):
         raw=b'[AUDIOPCM] RX_ENTRY_SCOPE version=1 parent=91 checks=2000 runs=1800 gated=200 errors=0 saturated=0 max_records=1 stage=5 irq=0\n'

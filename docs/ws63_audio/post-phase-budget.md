@@ -958,3 +958,48 @@ receipt或掩盖原生拒绝。先用相同1f观测配置做冻结A/B与角色�
 入队3条及RX guard其余开销；不要先叠加cache/预算/PHY等其他变量。该项尚未
 实现/硬件通过，原FAIL/补零逐帧未知/UNCONFIRMED/M0～M5/高格式低时延/AUTO/
 恢复/安全/SLE/长测继续未完成，goal ACTIVE。
+
+## 2026-11-19 TX 前原生 RX 准入候选软件冻结
+
+依据1f两角色中5/8失败的RX已经在TX前排队，新增默认OFF的明确实验选择
+`--pcm-pre-tx-ingress`。只允许既有secure BODY task/POST/trace/envelopes、显式
+正常OPEN预算及F=B+4组合。它不是第二套IOB入口：在原session/security刷新后、
+public TX poll之前，调用同一个`ws63_service_channel_poll_rx_entry()`，预算仍1。
+原FIFO custody、标准BODY拆头、父/角色/安全/同步/STOP/owner检查都保留。
+
+前置helper检查相同Host任务、无ISR/服务重入、core尚未polling、stream代次及
+pending owner/map事务；STOP/非STREAMING或不适合的状态只gate。它仅在原timed
+assembler准入，不调用periodic/core/app/sink poll。之后TX走原control/deadline/
+resource和native live security复核，仍由原TX后BODY task pass执行周期交付及
+正式回调。没有改r1/2ms/cache/credit/PHY/载荷/封装，未伪造较早的adapter receipt。
+BUSY/错误保留已接受的公开TX副本；后续正常取消/退休归还credit，不强清。
+
+新增每个既有channel owner的PRE_TX_INGRESS调用账，checks=runs+gated+errors，
+预算1、代次/epoch、saturation及dispatch=deferred在原退休报告输出；是调用次数，
+不是SDU/应用交付次数。原RX_ENTRY计数还包含这些调用，stage5仍为native ingress
+逻辑阶段，不能再把全部runs当成Host入口次数。SOURCE_FLUSH三时钟位置不动，
+显式pre_tx_ingress选择使第2段解释为“前置RX+TX drain”，避免继续叫纯TX时间。
+manifest/campaign/配对校验及scope新字段必须一致，缺证据/误选/错owner不能通过。
+
+组合验证两池各26相关ASan/UBSan通过：实际native FIFO→BODY→assembler的budget1、
+即使到交付时刻也不派发应用、core polling/ISR/异任务/旧代次/parent pending拒绝；
+原正常STOP/START两循环/慢回调及资源夹具继续。公开platform/core/session验证
+前置STOP、100001us慢处理导致新鲜期限拒绝、BUSY/错误不下交原生、保留副本后
+原正常fault/取消回收及credit回2，已有completion/callback-submit回归保留。
+初次测试错误地认为公开已接受副本仍有2 public credit，实际应为1个reserved；
+断言已纠正并额外验证槽仍QUEUED，未改生产credit语义。原失败日志保留。
+Controller/传输/crypto/clock/退休仍是夹具；模型不算SDK重启/硬件回归通过。
+1421项工具通过；两SDK通过，223生产C/H冻结且相对1f仅platform、channel C/H、
+session C/H共5文件变化。SRAM输入127573B（+16，段内padding不等于struct大小），
+选定OPEN2896B不变，非全RAM/栈峰值。ELF有唯一前置helper调用及原TX调用，
+source/model证明顺序；静态callsite不是实时性/频次/硬件执行证明。
+
+固件signed SHA node1 c364185e604dfce1a87a2408794bb46d9caf55aee254936ee28257e0603c2c4d；
+node2 3d9c792a251635aa9ca4d47aa0d612bac7719d5621fb48ae847d22389a9df2d4。
+源码/命令/JUnit/初次断言失败/两SDK/栈/linked-pre-tx/candidate-freeze在
+artifacts/ws63-audio/pre-tx-ingress-software-20261119-r1。主机selected targets使用
+仓库native_stubs，不能把未使用的SDK header hint当ABI验证；实际SDK另行构建。
+正式配置pcm-pre-tx-ingress.json冻结A=1f同三时钟观测、B=当前候选，以及A301/
+B301/B305/A305四轮；1000ms G本地STOP触发/30s观察，实际源跨度单独报告。
+上轮1f两板296字段一致/资源静止/CPU恢复，见readiness-pre-tx-ingress-20261119-r1。
+软件提交后立即按冻结顺序实板，不以新模型替代；当前尚未宣称硬件改善或M0～M5。

@@ -17,6 +17,18 @@ audio_result ws63_native_work_flush_step(unsigned step)
 audio_result audio_service_session_body_task_service(unsigned boundary)
 { assert(!irq && !depth && tid==15 && boundary==1 && flush_markers%3u==2);return AUDIO_OK; }
 #endif
+#ifdef WS63_AUDIO_PCM_PRE_TX_INGRESS
+static unsigned pre_calls,pre_mode;
+audio_result audio_service_session_pre_tx_ingress(uint32_t generation)
+{
+    assert(!irq && !depth && tid==15 && generation==context->generation && !context->polling &&
+        flush_markers%3u==1);++pre_calls;
+    if(pre_mode)assert(!native_submitted && !received && !consumed);
+    if(pre_mode==1)assert(audio_request(context,AUDIO_STOP,NULL)==AUDIO_OK);
+    if(pre_mode==2)now+=100001;
+    return pre_mode==3?AUDIO_E_BUSY:pre_mode==4?AUDIO_E_SECURITY:AUDIO_OK;
+}
+#endif
 static unsigned callback_stop,callback_submit;
 static uint8_t callback_pcm[TEST_PCM_BYTES];
 static uint32_t callback_ticket;
@@ -53,6 +65,24 @@ int main(int argc,char **argv)
     assert(audio_ws63_host_collect_retired(h.generation,&c)==AUDIO_OK && !c.checked &&
         c.before==2 && c.after==2 && !c.native_collected && !collect_calls);
     uint8_t pcm[TEST_PCM_BYTES];memset(pcm,0x63,sizeof(pcm));memcpy(callback_pcm,pcm,sizeof(pcm));
+#ifdef WS63_AUDIO_PCM_PRE_TX_INGRESS
+    if(!strncmp(mode,"pre-",4)) {
+        pre_mode=!strcmp(mode,"pre-stop")?1u:!strcmp(mode,"pre-slow")?2u:!strcmp(mode,"pre-busy")?3u:4u;
+        uint32_t ticket;assert(audio_submit(context,h,pcm,sizeof(pcm),now,&ticket)==AUDIO_OK);
+        audio_result r=audio_ws63_host_flush_submissions();
+        assert(pre_calls==1 && !received && !consumed && !native_submitted);
+        if(pre_mode>=3) {
+            assert(r==(pre_mode==3?AUDIO_E_BUSY:AUDIO_E_SECURITY) && context->stats.tx_used==1 && context->stats.credits==1 && context->tx[0].state==1);
+            /* Existing owner abort/retirement handles the still-queued copy;
+             * no native reference was published, no forced resource clear. */
+            assert(audio_backend_fault(context,AUDIO_E_SECURITY)==AUDIO_OK);poll();
+        } else assert(r==AUDIO_OK);
+        assert(!context->stats.tx_used && context->stats.credits==2);
+        if(pre_mode==2)assert(context->stats.tx_dispatch_samples==0); /* fresh deadline rejected before backend */
+        return 0;
+    }
+#endif
+
 #ifdef WS63_AUDIO_PCM_TX_ONLY_FLUSH
     if(!strcmp(mode,"sync")) {
         assert(context->sync==AUDIO_SYNC_NONE && !context->have_playout);

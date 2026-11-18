@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "recipe": "pcm-source-flush-phases.json",
+  "recipe_sha256": "c329e6ae31ecaa52d12196972fd88e5e737e0d2c409e6c20492ec1abfef883fb",
+  "extra_arguments": [
+    "--pcm-pre-tx-ingress"
+  ],
+  "images": {
+    "A": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-source-flush-phases-node1-20261119-r1",
+        "files": {
+          "manifest.json": "cb1826854537f5693ae0c76cde02feff23404696b40c641087f8ccf470b3a9bb",
+          "ws63-audio.elf": "be3d34c5a67c4da83462874aa338fb0289c5d3ab4d1fc95427d44fb396f3db56",
+          "ws63-audio-sign.bin": "a08cc5749f2ecac90ca4a7727ce5d8665ae3d70006c2dbad8632b55e8a924ff3"
+        },
+        "SRAM_inputs": 127557,
+        "selected_OPEN": 2896
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-source-flush-phases-node2-20261119-r1",
+        "files": {
+          "manifest.json": "9f0d9d5e1544d9a556673402d04bd0e92a51e06b72365bbd5ee03bd0147d8d97",
+          "ws63-audio.elf": "79ce04496c8fae1327f516a02cd8982412ba5ca28d268a72345a87d5eb72c6a8",
+          "ws63-audio-sign.bin": "9f444d1f544f92c1db36b0dbc633ef3e00b69297f1e4d898f4579c172b391994"
+        },
+        "SRAM_inputs": 127557,
+        "selected_OPEN": 2896
+      }
+    ],
+    "B": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-pre-tx-ingress-node1-20261119-r1",
+        "files": {
+          "manifest.json": "4f8b13d6b16347741ef5b4b876cc4c5f1b5ca5430370fcea96108f8af20a3b82",
+          "ws63-audio.elf": "a80b2404e420f58067a86a6f1b686190db8003fc18df82e4d3f58b8ddec38afe",
+          "ws63-audio-sign.bin": "c364185e604dfce1a87a2408794bb46d9caf55aee254936ee28257e0603c2c4d"
+        },
+        "SRAM_inputs": 127573,
+        "selected_OPEN": 2896
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-pre-tx-ingress-node2-20261119-r1",
+        "files": {
+          "manifest.json": "6a27e61f29e748e2e8818e512bd0be514821abfb23ce51db8cb3f7510866fde9",
+          "ws63-audio.elf": "924c1934738b9b56d3d07793a1d3bdba22f982113f0767957d827512277247a2",
+          "ws63-audio-sign.bin": "3d9c792a251635aa9ca4d47aa0d612bac7719d5621fb48ae847d22389a9df2d4"
+        },
+        "SRAM_inputs": 127573,
+        "selected_OPEN": 2896
+      }
+    ]
+  },
+  "rounds": [
+    {
+      "index": 1,
+      "arm": "A",
+      "G": "23121301"
+    },
+    {
+      "index": 2,
+      "arm": "B",
+      "G": "23121301"
+    },
+    {
+      "index": 3,
+      "arm": "B",
+      "G": "23121305"
+    },
+    {
+      "index": 4,
+      "arm": "A",
+      "G": "23121305"
+    }
+  ],
+  "source_trigger_ms": 1000,
+  "observation_seconds": 30,
+  "scope": "same3clock observations/source/normalOPEN/PCM320/10ms/cache60/local2ms/credit2/PHY/layout, additional native FIFO budget1 before public TX only; formal dispatch remains postTX",
+  "device_effects": "Build no devices; existing flasher app+nRESET, campaign2authorized resets, retired snapshot halt/read/resume",
+  "full_acceptance": false
+}

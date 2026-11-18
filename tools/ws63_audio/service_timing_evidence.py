@@ -1004,8 +1004,11 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
     kwargs={'body_budget':profile['timing_budget']} if profile['timing_budget']['version']==2 else {}
     result=service_timing_observation(data,parent,generation,epoch,role,bytes.fromhex(wires[0].decode()),True,body_periodic=True,**kwargs)
     from wake_budget_evidence import source_flush_observation
-    flush=source_flush_observation(data,parent,generation,profile['source_flush_version'])
+    flush=source_flush_observation(data,parent,generation,profile['source_flush_version'],pre_tx_ingress=profile['pre_tx_ingress_version'])
     result['source_flush']=flush;result['checks']['selected_source_flush_evidence']=flush['observation_pass']
+    from parameter_evidence import pre_tx_ingress_observation
+    pre=pre_tx_ingress_observation(data,parent,generation,epoch,profile['pre_tx_ingress_version'])
+    result['pre_tx_ingress']=pre;result['checks']['selected_pre_TX_ingress']=pre['observation_pass']
     p=result['body_policy']['policy_record']
     result['checks']['manifest_MIC_matches_policy']=bool(p and p['mic']==profile['mic_bytes'])
     from parameter_evidence import rx_entry_observation

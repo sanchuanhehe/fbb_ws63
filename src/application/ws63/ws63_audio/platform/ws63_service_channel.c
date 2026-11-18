@@ -9,6 +9,12 @@
 #include "ws63_schedule_trace.h"
 #endif
 #include "audio_ws63_profile.h"
+#ifdef WS63_AUDIO_PCM_PRE_TX_INGRESS
+#include "audio_internal.h"
+#if !defined(WS63_AUDIO_PCM_BODY_TASK_SERVICE) || !defined(WS63_AUDIO_PCM_BODY_PERIODIC)
+#error Pre-TX ingress requires the existing timed BODY owner
+#endif
+#endif
 #include "audio_iob_update.h"
 #ifdef WS63_AUDIO_PCM_SECURE
 #include "ws63_parent_crypto.h"
@@ -1807,6 +1813,35 @@ __attribute__((noinline)) audio_result ws63_service_channel_poll_rx_entry(ws63_s
     if(r==AUDIO_OK && s->fault)r=s->fault;
     s->busy=0;
     if(r!=AUDIO_OK)rx_entry_count(s,&s->rx_entry.errors);
+    return r;
+}
+#endif
+#ifdef WS63_AUDIO_PCM_PRE_TX_INGRESS
+static void pre_tx_count(ws63_service_channel *s,uint32_t *value)
+{ if(*value==UINT32_MAX)s->pre_tx_ingress.saturated=1;else ++*value; }
+__attribute__((noinline)) audio_result ws63_service_channel_poll_rx_pre_tx(ws63_service_channel *s,uint32_t generation)
+{
+    if(!context(s) || s->busy)return AUDIO_E_CONTEXT;
+    if(!generation)return AUDIO_E_ARGUMENT;
+    audio_context *c=s->media_context;
+    if(c) {
+        uintptr_t key=c->backend.lock?c->backend.lock(c->backend.user):0;unsigned polling=c->polling;
+        if(c->backend.unlock)c->backend.unlock(c->backend.user,key);
+        if(polling)return AUDIO_E_CONTEXT; /* never nest inside core TX/RX callbacks */
+    }
+    pre_tx_count(s,&s->pre_tx_ingress.checks);
+    if(!c || audio_get_state(c)!=AUDIO_STREAMING || !s->media_enabled || !s->ready || s->closing || s->working ||
+       !s->owner->active || s->owner->queued || s->owner->inflight || s->parent_update_pending) {
+        pre_tx_count(s,&s->pre_tx_ingress.gated);return AUDIO_OK;
+    }
+    if(generation!=s->stream_generation) {pre_tx_count(s,&s->pre_tx_ingress.errors);return AUDIO_E_STALE;}
+    uint32_t runs=s->rx_entry.runs;
+    /* Original FIFO/custody/parent/security/sync/STOP path, budget1. Timed
+     * ingress holds BODY in the assembler; no periodic/core poll is invoked. */
+    audio_result r=ws63_service_channel_poll_rx_entry(s);
+    if(r!=AUDIO_OK)pre_tx_count(s,&s->pre_tx_ingress.errors);
+    else if(s->rx_entry.runs!=runs)pre_tx_count(s,&s->pre_tx_ingress.runs);
+    else pre_tx_count(s,&s->pre_tx_ingress.gated);
     return r;
 }
 #endif

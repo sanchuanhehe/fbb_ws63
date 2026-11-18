@@ -472,6 +472,25 @@ def admission_phase_observation(timing, failure_review, cycle, trace, runtime=No
     return result
 
 
+def pre_tx_ingress_observation(data,parent,stream,epoch,revision):
+    """Owner call counters/selection only; never an RX SDU or app-delivery count."""
+    result=dict(observation_pass=False,full_acceptance=False)
+    try:
+        if type(revision) is not int or revision not in (0,1):raise ValueError('typed pre-TX ingress selection required')
+        if not revision:
+            if b'] PRE_TX_INGRESS ' in data:raise ValueError('unselected pre-TX ingress evidence')
+            return dict(result,observation_pass=True,selected=False)
+        fields='version parent generation epoch checks runs gated errors saturated budget irq'
+        r=_row(data,'PRE_TX_INGRESS',fields,'PCM')
+        if (not r or any(r[k]!=v for k,v in dict(version=1,parent=parent,generation=stream,epoch=epoch,errors=0,saturated=0,budget=1,irq=0).items()) or
+            r.get('dispatch')!='deferred' or r.get('scope')!='owner-calls-not-SDUs' or
+            not 0<r['runs']<=r['checks']<2**32 or r['checks']!=r['runs']+r['gated']+r['errors']):
+            raise ValueError('owned bounded pre-TX ingress ledger required')
+        return dict(result,observation_pass=True,selected=True,record=r)
+    except (ValueError,TypeError) as error:result['error']=str(error)
+    return result
+
+
 def rx_entry_observation(data, parent, revision, *, body_timing_revision=1):
     result=dict(observation_pass=False,full_acceptance=False,scope='retired Host entry calls, not SDUs, CPU/WCET or quality acceptance')
     try:

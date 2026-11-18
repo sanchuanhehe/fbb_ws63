@@ -66,6 +66,19 @@ class PeriodicBodyBuild(unittest.TestCase):
                 with self.assertRaises(SystemExit) as error:build_audio.main()
                 self.assertEqual(error.exception.code,2);self.assertFalse((Path(folder)/'artifacts').exists())
 
+    def test_pre_TX_option_requires_explicit_isolated_timing_and_original_layout(self):
+        class Reached(Exception):pass
+        flags=self.base+['--pcm-secure','--parent-fresh-pair','--pcm-layout-capture','--pcm-tx-envelope','--pcm-rx-envelope',
+            '--pcm-post-phases','--pcm-body-task-service','--pcm-rx-admission-trace','--pcm-body-host-budget-us','2000','--pcm-pre-tx-ingress']
+        with tempfile.TemporaryDirectory() as folder,patch.object(build_audio,'ROOT',Path(folder)),\
+            patch.object(build_audio,'audit_pcm_host_stack_inputs',side_effect=Reached),patch.object(sys,'argv',['build_audio.py','candidate']+flags):
+            with self.assertRaises(Reached):build_audio.main()
+        for f in (self.base+['--pcm-pre-tx-ingress'],flags+['--pcm-tx-block-start']):
+            with tempfile.TemporaryDirectory() as folder,patch.object(build_audio,'ROOT',Path(folder)),\
+                patch.object(sys,'argv',['build_audio.py','rejected']+f),contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):build_audio.main()
+                self.assertFalse((Path(folder)/'artifacts').exists())
+
     def test_missing_owners_and_mixed_modes_fail_before_artifacts(self):
         bad=[['--pcm-body-periodic']]
         for extra in ('--pcm-restart','--pcm-service-timing','--pcm-recovery','--pcm-psk4m','--pcm-tx-pressure',

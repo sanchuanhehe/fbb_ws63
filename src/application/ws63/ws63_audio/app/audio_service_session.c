@@ -931,10 +931,16 @@ static __attribute__((noinline)) void source_job_report(void)
         (unsigned long long)s->max_generation_us,(unsigned long long)s->max_submit_us,(unsigned long long)s->max_before_flush_us,(unsigned long long)s->max_flush_us);
 #endif
 #ifdef WS63_AUDIO_SOURCE_FLUSH_PROFILE
-    osal_printk("[AUDIOPCM] SOURCE_FLUSH_SCOPE version=1 parent=%u generation=%u completed=%u profiled=%u partial=%u invalid=%u samples=%u capacity=4 omitted=%u max_backend_us=%llu max_tx_us=%llu max_rx_us=%llu max_tail_us=%llu extra_clocks=3 scope=same-source-flush-wall-not-CPU irq=0\r\n",
+    osal_printk("[AUDIOPCM] SOURCE_FLUSH_SCOPE version=1 parent=%u generation=%u completed=%u profiled=%u partial=%u invalid=%u samples=%u capacity=4 omitted=%u max_backend_us=%llu max_tx_us=%llu max_rx_us=%llu max_tail_us=%llu extra_clocks=3 pre_tx_ingress=%u scope=same-source-flush-wall-not-CPU irq=0\r\n",
         s->parent,s->generation,s->completed,s->flush_profiled,s->flush_partial,s->flush_invalid,s->samples,
         s->completed-s->samples,(unsigned long long)s->max_flush_part_us[0],(unsigned long long)s->max_flush_part_us[1],
-        (unsigned long long)s->max_flush_part_us[2],(unsigned long long)s->max_flush_part_us[3]);
+        (unsigned long long)s->max_flush_part_us[2],(unsigned long long)s->max_flush_part_us[3],
+#ifdef WS63_AUDIO_PCM_PRE_TX_INGRESS
+        1u
+#else
+        0u
+#endif
+        );
 #endif
     for(unsigned i=0;i<s->samples && i<WS63_SOURCE_JOB_SAMPLES;i++) {
         r=ws63_native_work_source_read(i,&source_job_stats,&source_job_row);if(r!=AUDIO_OK)break;
@@ -1726,6 +1732,11 @@ static void retired_detail_report(void)
         channel.generation,channel.rx_entry.checks,channel.rx_entry.runs,channel.rx_entry.gated,
         channel.rx_entry.errors,channel.rx_entry.saturated);
 #endif
+#ifdef WS63_AUDIO_PCM_PRE_TX_INGRESS
+    osal_printk("[AUDIOPCM] PRE_TX_INGRESS version=1 parent=%u generation=%u epoch=%u checks=%u runs=%u gated=%u errors=%u saturated=%u budget=1 dispatch=deferred scope=owner-calls-not-SDUs irq=0\r\n",
+        channel.generation,channel.stream_generation,channel.native.epoch,channel.pre_tx_ingress.checks,
+        channel.pre_tx_ingress.runs,channel.pre_tx_ingress.gated,channel.pre_tx_ingress.errors,channel.pre_tx_ingress.saturated);
+#endif
     if(channel.media_enabled) {
         ledger_report_once();
         receive_admission_report();
@@ -1767,6 +1778,10 @@ __attribute__((noinline)) audio_result audio_service_session_channel_poll_rx_ent
 #ifdef WS63_AUDIO_PCM_BODY_TASK_SERVICE
 __attribute__((noinline)) audio_result audio_service_session_body_task_service(unsigned boundary)
 { return channel.bound?ws63_service_channel_body_task_service(&channel,boundary):AUDIO_OK; }
+#ifdef WS63_AUDIO_PCM_PRE_TX_INGRESS
+audio_result audio_service_session_pre_tx_ingress(uint32_t generation)
+{ return channel.bound?ws63_service_channel_poll_rx_pre_tx(&channel,generation):AUDIO_E_STATE; }
+#endif
 #endif
 audio_result audio_service_session_channel_poll(void)
 {

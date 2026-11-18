@@ -205,10 +205,13 @@ def periodic_body_profile(build):
     if type(flush) is not int or flush not in (0,1) or flush and (build.get('pcm_body_task_service_version')!=1 or
         build.get('pcm_post_phase_version')!=1 or build.get('pcm_source_jobs_audit') is not True):
         raise ValueError('typed flush subphases require the selected BODY task/source owner')
+    pre=build.get('pcm_pre_tx_ingress_version',0)
+    if type(pre) is not int or pre not in (0,1) or pre and (not flush or budget['version']!=2 or build.get('pcm_tx_block_start_version',0)!=0):
+        raise ValueError('typed pre-TX ingress requires original-layout BODY timing2/flush evidence')
     block=tx_block_start_policy(build)
     chain=rx_admission_policy(build)
     return dict(period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
-        block_start_version=block,rx_admission_trace_version=chain,timing_budget=budget,source_flush_version=flush,
+        block_start_version=block,rx_admission_trace_version=chain,timing_budget=budget,source_flush_version=flush,pre_tx_ingress_version=pre,
         journal_version=build.get('pcm_body_periodic_journal_version',0),
         rx_entry_version=build.get('pcm_rx_entry_version',0),
         identity_cache_version=build.get('pcm_crypto_identity_cache_version',0),
@@ -389,6 +392,9 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
     if periodic_body:
         if peer_reset:raise ValueError('periodic BODY capture excludes fault reset')
         for b in expected.values():periodic_body_profile(dict(b,control_node=b.get('node')))
+    pre=[b.get('pcm_pre_tx_ingress_version',0) for b in expected.values()]
+    if len(pre)!=2 or any(type(v) is not int or v not in (0,1) for v in pre) or pre[0]!=pre[1] or pre[0] and not periodic_body:
+        raise ValueError('matching selected BODY pre-TX ingress revisions required')
     flush=[b.get('pcm_source_flush_version',0) for b in expected.values()]
     if (len(flush)!=2 or any(type(v) is not int or v not in (0,1) for v in flush) or flush[0]!=flush[1] or
             flush[0] and not periodic_body):raise ValueError('matching selected BODY flush profiles required')

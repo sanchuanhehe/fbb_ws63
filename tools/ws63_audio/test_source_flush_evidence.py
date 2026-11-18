@@ -31,6 +31,15 @@ class SourceFlushEvidence(unittest.TestCase):
         self.assertEqual([x['local_phase'] for x in r['failures']],['CORE_FALLBACK_OR_RETURN','PREVIOUS_SOURCE_RETURNED','NO_MATCHING_SOURCE'])
         self.assertFalse(r['causation_proven']);self.assertFalse(r['full_acceptance'])
 
+    def test_pre_TX_selection_changes_stage_meaning_without_moving_clock_points(self):
+        raw=fixture().replace(b'extra_clocks=3 scope=',b'extra_clocks=3 pre_tx_ingress=1 scope=')
+        self.assertFalse(source_flush_observation(raw,7,19,1)['observation_pass'])
+        r=source_flush_observation(raw,7,19,1,pre_tx_ingress=1)
+        self.assertTrue(r['observation_pass'],r)
+        self.assertEqual(r['prefix'][0]['intervals_us']['pre_TX_ingress_and_TX_drain'],10)
+        self.assertNotIn('TX_drain',r['prefix'][0]['intervals_us'])
+        for version in (True,'1',2,None):self.assertFalse(source_flush_observation(raw,7,19,1,pre_tx_ingress=version)['observation_pass'])
+
     def test_current_partial_flush_is_not_falsely_returned(self):
         raw=fixture();row=next(x for x in raw.splitlines(keepends=True) if b'R1_SOURCE_POST version=1 slot=0 ' in x)
         altered=re.sub(rb'flush_return_us=\d+',b'flush_return_us=0',row).replace(b'mask=7',b'mask=3')

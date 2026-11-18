@@ -1,3 +1,14 @@
+2026-11-19 pre-TX原生RX准入软件冻结（goal ACTIVE）
+默认OFF --pcm-pre-tx-ingress，在session/security刷新后、public TX poll前复用原
+native FIFO budget1，只进入timed assembler，不派发app；原post-TX交付/所有父/
+安全/状态/期限/credit复核保持。BUSY/错误保留public已接受副本及reserved credit，
+正常fault/取消回收。两池各26相关模型/1421工具/2SDK通过，SRAM输入+16至127573/
+选定OPEN2896B非全预算；原credit断言错误保留并按真实所有权纠正。
+下一固定A1f/B新 A301/B301/B305/A305实板，同三时钟/OPEN H2000/PCM320/10ms/
+60ms/2ms/credit2/PHY/F=B+4，不混其他变量。新counter是owner调用次数，非SDU。
+详post-phase-budget.md及pre-tx-ingress-software-20261119-r1。原FAIL/RF/SDK重启恢复/
+高目标/AUTO/SLE/安全/长测/M0～M5继续未完成。
+
 2026-11-19 1f3e1b82 source flush两角色实板完成（goal ACTIVE）
 G/T正式=消费28/98及1/93，13有界CRC一致、内容/重复0，2原总FAIL保留。
 406 source jobs分项完整、partial/invalid0；8条G失败都在当前BODY RX guard：

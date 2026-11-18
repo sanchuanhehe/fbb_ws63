@@ -43,7 +43,18 @@ int main(int argc,char **argv)
         assert(ws63_service_channel_body_task_service(&channel,2)==AUDIO_E_ARGUMENT && channel.body_task_service.calls[0]==calls);
         channel.parent_update_pending=1;assert(ws63_service_channel_body_task_service(&channel,0)==AUDIO_OK);
         assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && q.used==2);channel.parent_update_pending=0;
+#ifdef WS63_AUDIO_PCM_PRE_TX_INGRESS
+        core.polling=1;assert(ws63_service_channel_poll_rx_pre_tx(&channel,generation)==AUDIO_E_CONTEXT);core.polling=0;
+        irq=1;assert(ws63_service_channel_poll_rx_pre_tx(&channel,generation)==AUDIO_E_CONTEXT);irq=0;
+        tid=77;assert(ws63_service_channel_poll_rx_pre_tx(&channel,generation)==AUDIO_E_CONTEXT);tid=15;
+        assert(ws63_service_channel_poll_rx_pre_tx(&channel,generation+1u)==AUDIO_E_STALE);
+        assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && q.used==2);
+        channel.parent_update_pending=1;assert(ws63_service_channel_poll_rx_pre_tx(&channel,generation)==AUDIO_OK);
+        assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && q.used==2);channel.parent_update_pending=0;
+        assert(ws63_service_channel_poll_rx_pre_tx(&channel,generation)==AUDIO_OK && received==cycle && !core.stats.rx_used);
+#else
         assert(ws63_service_channel_body_task_service(&channel,0)==AUDIO_OK && received==cycle);
+#endif
         assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && q.used==1); /* exactly one record */
         assert(ws63_service_channel_body_task_service(&channel,1)==AUDIO_OK && received==cycle);
         assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && !q.used && channel.rx.stats.duplicates==1);
@@ -52,6 +63,9 @@ int main(int argc,char **argv)
         now=due;channel.parent_update_pending=1;
         assert(ws63_service_channel_body_task_service(&channel,0)==AUDIO_OK && received==cycle);channel.parent_update_pending=0;
         owner.queued=1;assert(ws63_service_channel_body_task_service(&channel,0)==AUDIO_OK && received==cycle);owner.queued=0;
+#ifdef WS63_AUDIO_PCM_PRE_TX_INGRESS
+        assert(ws63_service_channel_poll_rx_pre_tx(&channel,generation)==AUDIO_OK && received==cycle && !core.stats.rx_used);
+#endif
         slow_callback=cycle;unsigned polls=ordinary_polls;
         assert(ws63_service_channel_body_task_service(&channel,0)==AUDIO_OK && received==cycle+1u && ordinary_polls==polls);
         assert(core.stats.rx_task_delivered==cycle+1u && !channel.body_task_service.running && !channel.body_task_service.errors);
