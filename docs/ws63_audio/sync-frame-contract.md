@@ -3815,3 +3815,21 @@ revision2为e6f8e1da；软件1399后增为1400工具/13快照单测，两SDK复�
 当前标准BODY数据/期限验证必要的调度组合及正常更新，避免再添加泛化观测或将旧
 微优化无收益试验重新算进展。高格式低时延/AUTO/实际0x25/26、RF唯一封装/F=B/
 第三方、UNKNOWN/补零逐帧归因、恢复/SLE/长测/M0～M5仍未完成，goal ACTIVE。
+
+## 2026-11-18 同一 Host 正式接收服务候选
+
+承接59bbce1799已证明的两种本机等待，完成默认OFF `--pcm-body-task-service`：同一
+owner入口和TX核心返回后串联budget1原生FIFO、既有held周期交付、公开RX-only任务
+回调；完整控制/TX/sink仍保留。旧桥接urgent dispatcher仅本模式关闭。STOP/父图/
+安全/期限/资源检查不删；无新PCM队列/credit、无逐帧日志、无ISR应用逻辑。
+
+封装布局仍为P₀=B+2、F=B+4、D=F+3；BODY3+PCM320，native323/安全TXPD327，原
+align4、块容量/MIC、EM源重叠拒绝和退休恢复P₀全部保留。本次不向P₀−2写未知头，
+没有改到F=B或B方案，也没有增加链接态身份或宣称Controller唯一生成者已闭合。
+周期SDU/重组/交付沿用原线上BODY，不拿旁路日志作收到证明。E310仍309，RF唯一
+封装/第三方互通未知；不能将软件组合或两板数据一致当标准空口互通通过。
+
+1273/1274主机、1403工具、两SDK/实际ELF11项服务边检查通过；两signed和证据/
+内存及失败夹具记录见post-phase-budget.md“BODY同一Host”节。下一固定八轮两板
+对照，原R/990失败、SOURCE spans、G正式0、TX UNCONFIRMED与各缺口分账保留。
+M0～M5、高格式低时延/AUTO、正常SDK重启、安全恢复/SLE/长测继续未完成。

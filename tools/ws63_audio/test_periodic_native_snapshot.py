@@ -1,9 +1,25 @@
 """Offline parser/address guards only; never attach to a target."""
 import unittest
-from periodic_native_snapshot import QUIET,fields,locations,observations,quiet,frozen_report_available,source_phase_observation,first_rx_source_relation
+from periodic_native_snapshot import QUIET,fields,locations,observations,quiet,frozen_report_available,source_phase_observation,first_rx_source_relation,task_service_observation
 
 
 class SnapshotTests(unittest.TestCase):
+    def test_task_service_fixed_layout_and_retirement_are_not_pcm_acceptance(self):
+        base=fields(True,True,True);task=fields(True,True,True,True)
+        self.assertEqual(len(task)-len(base),27);self.assertLess(len(task),320)
+        self.assertEqual(fields(False,task=True),QUIET)
+        v=dict.fromkeys((k for k in task if k.startswith('task_')),0)
+        v.update(task_service_entry=10,task_service_post_tx=2,task_service_dispatch_runs=1,
+            task_public_calls=2,task_public_runs=1,task_public_state=1,task_public_delivered=1)
+        self.assertTrue(task_service_observation(v,True)['observation_pass'])
+        self.assertFalse(task_service_observation(v,True)['full_acceptance'])
+        for key,n in (('task_service_running',1),('task_service_saturated',1),('task_service_errors',1),
+                      ('task_service_reentry',1),('task_service_post_tx',0),('task_due_errors',1),
+                      ('task_public_context',1),('task_public_calls',True),('task_public_delivered',13)):
+            self.assertFalse(task_service_observation(dict(v,**{key:n}),True)['observation_pass'],key)
+        self.assertFalse(task_service_observation(v,False)['observation_pass'])
+        v.pop('task_public_runs');self.assertFalse(task_service_observation(v,True)['observation_pass'])
+
     def test_exact_layout(self):
         self.assertEqual(locations('$1 = 0xa00000\n$2 = 8\n',{'counter':'x'}),{'counter':{'address':0xa00000,'size':8}})
 

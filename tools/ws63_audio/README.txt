@@ -7533,3 +7533,15 @@ POST快照layout revision2在原250字段之外读取14个已保留首RX时间/o
 标量，总264。原250字段原件保留；追加读取须同一已退休固件/会话，不重烧、reset
 或追live指针。first_rx_source_relation只给同板区间和显式RX身份匹配，不合成UART
 或把本机反向TX ticket当对端SDU。旧布局无这些时间时仍保持缺证据。
+
+BODY task media service（默认OFF，2026-11-18）：
+  在已有secure --pcm-body-periodic --pcm-post-phases命令增加--pcm-body-task-service。
+  自动选择RX entry2/public RX1/TX flush1，不能与旧DUE/CHANNEL其它实验混合。
+  用途：同Host入口/post-TX有界FIFO→held周期→public任务回调，不改缓存/期限/队列。
+  依赖/输入/输出沿用build_audio.py；编译不操作设备，实际ELF审计写
+  rx-task-dispatch-link-audit.json。test_host.py/工具unittest只主机，不是实板或RF。
+  periodic_native_snapshot按精确manifest额外27个固定计数，共296字段（含entry/post）；
+  仅退休后halt/只读/resume，flash metadata绑定布局，不调用固件/写应用/释放资源。
+  task_service_observation核对owner/core操作账，不将调用次数当SDU/有效交付/时延。
+  serial_flash写应用/nRESET，control_campaign复位运行；仅既有授权301/305。
+  重现命令/失败/软件及下轮硬件冻结矩阵见post-phase-budget.md与artifacts同名目录。

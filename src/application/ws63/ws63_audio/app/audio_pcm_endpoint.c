@@ -1200,6 +1200,9 @@ audio_result audio_pcm_endpoint_init_format(audio_context *context,unsigned node
 #ifdef WS63_AUDIO_PCM_CORE_SCAN
     osal_printk("[AUDIOPCM] CORE_SCAN version=1 quantum=4 tx_slots=%u rx_slots=%u scope=bounded-slot-state-only irq=0\r\n",AUDIO_TX_SLOTS,AUDIO_RX_SLOTS);
 #endif
+#ifdef WS63_AUDIO_PCM_BODY_TASK_SERVICE
+    osal_printk("[AUDIOPCM] BODY_TASK_SERVICE_POLICY version=1 entry=1 post_tx=1 native_budget=1 public=rx-only timers=unchanged scope=task-order-not-air-or-latency-proof irq=0\r\n");
+#endif
 #ifdef WS63_AUDIO_PCM_1440_SESSION
     osal_printk("[AUDIOPCM] FORMAT rate_hz=%u bits=%u channels=%u signed=1 endian=LE bytes=%u period_us=%u pcm_1440_session=1 irq=0\r\n",
         format->sample_rate_hz,format->bits,format->channels,format->sdu_bytes,format->interval_us);

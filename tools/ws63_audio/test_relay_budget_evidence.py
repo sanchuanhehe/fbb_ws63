@@ -22,6 +22,33 @@ def fixture(empty=False):
 
 
 class RelayBudget(unittest.TestCase):
+    def test_body_service_requires_ingress_due_public_and_stop_fence(self):
+        def fn(n,calls):return '100 <'+n+'>:\n'+''.join(f' {256+4*i:x}: 00000000 jal ra,800 <{s}>\n' for i,s in enumerate(calls))+' 1f0: 8082 ret\n\n'
+        functions=dict(ws63_audio_control_poll=['audio_service_session_body_task_service','ws63_native_ssap_poll',
+            'ws63_native_llcp_poll','audio_service_session_channel_poll','audio_ws63_host_poll'],
+            audio_ws63_host_flush_submissions=['audio_service_session_body_task_service'],
+            audio_service_session_body_task_service=['ws63_service_channel_body_task_service'],
+            ws63_service_channel_body_task_service=['ws63_service_channel_poll_rx_entry','ws63_service_channel_poll_due',
+                'audio_backend_poll_rx','receive_admission'],
+            ws63_service_channel_poll_rx_entry=['ws63_native_iob_poll_budget'],ws63_native_iob_poll_budget=[],
+            ws63_service_channel_poll_due=['due_owned'],due_owned=['receive_admission','ws63_native_channel_poll_control',
+                'ws63_native_iob_terminal','ws63_native_iob_secure','radio_poll','audio_periodic_poll_timed'],
+            audio_backend_poll_rx=['rx_poll'],rx_poll=[],bridge_received=['audio_backend_receive'])
+        raw=''.join(fn(k,v) for k,v in functions.items())
+        self.assertTrue(all(linked_rx_task_dispatch(raw,body_task_service=True)['checks'].values()))
+        for name,target in (('ws63_service_channel_body_task_service','receive_admission'),('due_owned','ws63_native_iob_secure'),
+                            ('ws63_audio_control_poll','ws63_native_ssap_poll')):
+            bad=dict(functions);bad[name]=[n for n in bad[name] if n!=target]
+            with self.assertRaises(ValueError):linked_rx_task_dispatch(''.join(fn(k,v) for k,v in bad.items()),body_task_service=True)
+        for name,target in (('bridge_received','session_rx_task_dispatch'),('audio_backend_poll_rx','sink_poll'),
+                            ('ws63_service_channel_body_task_service','printk')):
+            bad=dict(functions);bad[name]=bad[name]+[target]
+            with self.assertRaises(ValueError):linked_rx_task_dispatch(''.join(fn(k,v) for k,v in bad.items()),body_task_service=True)
+        bypass=raw.replace(' 100: 00000000 jal ra,800 <ws63_service_channel_poll_rx_entry>',
+            ' 100: 00000000 beqz a0,108 <ws63_service_channel_body_task_service+0x8>')
+        with self.assertRaises(ValueError):linked_rx_task_dispatch(bypass,body_task_service=True)
+        with self.assertRaises(ValueError):linked_rx_task_dispatch(raw,body_task_service=1)
+
     def test_task_rx_uses_actual_admission_session_and_core_worker(self):
         def fn(n,calls):return '100 <'+n+'>:\n'+''.join(f' {256+4*i:x}: 00000000 jal ra,800 <{s}>\n' for i,s in enumerate(calls))+' 1f0: 8082 ret\n\n'
         raw=fn('bridge_received',['audio_backend_receive','session_rx_task_dispatch'])

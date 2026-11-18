@@ -158,7 +158,7 @@ static audio_result ws63_native_channel_work(ws63_native_channel *c,uint64_t now
         c->state=WS63_CHANNEL_ACQUIRING;
     }
     if(!c->owned)return c->fault==AUDIO_OK?AUDIO_E_BUSY:c->fault;
-#ifdef WS63_AUDIO_PCM_DUE_PRIORITY
+#if defined(WS63_AUDIO_PCM_DUE_PRIORITY) || defined(WS63_AUDIO_PCM_BODY_TASK_SERVICE)
     if(control_only)(void)ws63_native_iob_poll_budget(0);
     else
 #else
@@ -211,7 +211,7 @@ audio_result ws63_native_channel_poll(ws63_native_channel *c)
     if(!context(c) || c->polling)return AUDIO_E_CONTEXT;
     c->polling=1;audio_result r=ws63_native_channel_work(c,uapi_tcxo_get_us(),0);c->polling=0;return r;
 }
-#ifdef WS63_AUDIO_PCM_DUE_PRIORITY
+#if defined(WS63_AUDIO_PCM_DUE_PRIORITY) || defined(WS63_AUDIO_PCM_BODY_TASK_SERVICE)
 audio_result ws63_native_channel_poll_control(ws63_native_channel *c)
 {
     if(!context(c) || c->polling)return AUDIO_E_CONTEXT;

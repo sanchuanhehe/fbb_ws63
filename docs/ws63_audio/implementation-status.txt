@@ -2682,3 +2682,11 @@ CRC、8方向首BODY/实际TXPD、同板分段预算）。下一把FIFO准入与
 明确有界同所有者Host服务点并调整source pending阶段顺序，保留全部安全/STOP
 围栏；不盲重启旧TX-only或改r1/2ms/缓存/credit。当前R G301/T305 parked。
 RF/F=B/唯一封装/SLE/恢复/高目标/AUTO/长测/M0～M5继续未完成。
+
+2026-11-18 59bbce1799后有界BODY task service候选软件通过：1273/1274 ASan+UBSan、
+1403工具、两SDK，实际11项ELF顺序/围栏检查及296字段DWARF白名单。组件SRAM输入
+126437B/OPEN选定2896B非完整RAM/峰值；保留8KiB/7KiB原义。两次前置失败夹具保留。
+默认OFF，收敛同Host FIFO/held/public服务，旧模式及F=B+4/align4/PCM/MIC/期限不改；
+当前尚未有新候选硬件结果，下一冻结八轮A/B重复角色对照。SDK BODY重启/恢复、
+RF/第三方/高格式低时延/AUTO/SLE/长测/M0～M5仍未完成。详post-phase-budget及
+body-task-service-software-20261118-r1/review.json。

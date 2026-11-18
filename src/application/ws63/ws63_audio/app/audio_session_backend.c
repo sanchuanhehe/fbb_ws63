@@ -49,7 +49,7 @@ static audio_result fault(audio_session_backend *b,audio_result r)
     audio_service_session_abort(b->fault);
     (void)audio_backend_fault(b->context,b->fault);return b->fault;
 }
-#ifdef WS63_AUDIO_PCM_RX_TASK_DISPATCH
+#if defined(WS63_AUDIO_PCM_RX_TASK_DISPATCH) && !defined(WS63_AUDIO_PCM_BODY_TASK_SERVICE)
 static __attribute__((noinline)) void session_rx_task_dispatch(audio_session_backend *b)
 {
     if(osal_in_interrupt() || b->rx_task_owner!=osal_get_current_tid() || b->active ||
@@ -82,7 +82,7 @@ static void received(void *user,audio_stream_handle h,const uint8_t *p,const aud
     /* Old generations were rejected above. Queue/late/invalid drops are
      * counted by the core; a wrong stream ID in this generation is a fault. */
     if(r==AUDIO_E_STALE)(void)fault(b,r);
-#ifdef WS63_AUDIO_PCM_RX_TASK_DISPATCH
+#if defined(WS63_AUDIO_PCM_RX_TASK_DISPATCH) && !defined(WS63_AUDIO_PCM_BODY_TASK_SERVICE)
     /* Only the steady-state branch of the NORMAL backend poll is eligible:
      * no active control operation may install/submit while the service channel
      * owns its RX callback. It rechecks the same parent/session/security and

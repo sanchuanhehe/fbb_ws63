@@ -2567,3 +2567,10 @@ bare探针2288→2304、clock offset0→16，不把该bare总尺寸冒充带全�
   无法唯一求解，selected_path_reservation保留null，不拿entry_sum冒充确定峰值。
   这些尚未计全Host分发、ROM、IRQ/异常及安全回调；8192B/7KiB仍为工程门槛，
   本轮没有实板阶段水位或新栈安全通过声明。详software/review及两个r2 audit。
+
+2026-11-18 同一Host BODY任务服务候选（非实板峰值）
+  build/stack-body-task-service-node{1,2}-20261118-r1：组件已分配SRAM输入126437B，
+  较R125957增加480B，含旧RX-only计数/对齐及少量owner计数，无新PCM池/credit。
+  OPEN选定reservation2896B不变；不是完整Host/ROM/间接回调/IRQ/异常峰值。
+  实际函数/编译器su和输入段在audit.json，未把非SRAM代码/只读混作RAM。
+  8192B任务/7KiB工程余量和检测保留，本次软件没有新硬件阶段水位验收。

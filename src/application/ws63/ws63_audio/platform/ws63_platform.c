@@ -166,6 +166,13 @@ audio_result audio_ws63_host_flush_submissions(void)
         audio_result worked=audio_backend_poll_tx(&instance,instance.generation);
         if(worked!=AUDIO_OK)result=worked;
         if(worked==AUDIO_OK) {
+#ifdef WS63_AUDIO_PCM_BODY_TASK_SERVICE
+            /* Native TX is no longer borrowing the public input here. Give
+             * current RX its guarded task pass before optional full fallback;
+             * never clear the executing work slot or run an ISR callback. */
+            audio_result serviced=audio_service_session_body_task_service(1);
+            if(serviced!=AUDIO_OK)return serviced;
+#endif
             /* A source/completion callback may cross a playout target, admit
              * RX or request STOP. Skip only an empty duplicate traversal. */
             key=osal_irq_lock();

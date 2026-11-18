@@ -1810,7 +1810,7 @@ __attribute__((noinline)) audio_result ws63_service_channel_poll_rx_entry(ws63_s
     return r;
 }
 #endif
-#ifdef WS63_AUDIO_PCM_DUE_PRIORITY
+#if defined(WS63_AUDIO_PCM_DUE_PRIORITY) || defined(WS63_AUDIO_PCM_BODY_TASK_SERVICE)
 #ifdef WS63_AUDIO_PCM_DUE_GUARD_TRACE
 static __attribute__((noinline)) void due_guard_begin(ws63_due_guard_trace *t,uint64_t now)
 {
@@ -1907,6 +1907,9 @@ static __attribute__((noinline)) audio_result due_owned(ws63_service_channel *s,
     DUE_RETURN(r==AUDIO_OK?r:fail(s,r));
 #undef DUE_RETURN
 }
+#ifdef WS63_AUDIO_PCM_BODY_TASK_SERVICE
+__attribute__((noinline))
+#endif
 audio_result ws63_service_channel_poll_due(ws63_service_channel *s,uint32_t generation)
 {
     if(!context(s) || s->busy)return AUDIO_E_CONTEXT;
@@ -1952,6 +1955,47 @@ static __attribute__((noinline)) audio_result channel_due_checkpoint(ws63_servic
     return r==AUDIO_E_BUSY?AUDIO_OK:r;
 }
 #endif
+#endif
+#ifdef WS63_AUDIO_PCM_BODY_TASK_SERVICE
+static void body_service_count(ws63_body_task_service_stats *t,uint32_t *v)
+{ if(*v==UINT32_MAX)t->saturated=1;else ++*v; }
+__attribute__((noinline)) audio_result ws63_service_channel_body_task_service(ws63_service_channel *s,unsigned boundary)
+{
+    if(!context(s) || s->busy)return AUDIO_E_CONTEXT;
+    if(boundary>1)return AUDIO_E_ARGUMENT;
+    ws63_body_task_service_stats *t=&s->body_task_service;
+    if(t->running) {body_service_count(t,&t->reentry);return AUDIO_E_CONTEXT;}
+    body_service_count(t,&t->calls[boundary]);
+    if(!s->media_context || !s->bound || !s->ready || !s->media_enabled || s->working || s->closing ||
+       s->parent_update_pending || !s->owner->active || s->owner->queued || s->owner->inflight ||
+       audio_get_state(s->media_context)!=AUDIO_STREAMING) {
+        body_service_count(t,&t->gated);return AUDIO_OK;
+    }
+    t->running=1;
+    /* The original ingress repeats its STOP/parent/security/sync checks and
+     * retains native FIFO custody until the copy callback returns. */
+    audio_result r=ws63_service_channel_poll_rx_entry(s);
+    if(r==AUDIO_OK) {
+        r=ws63_service_channel_poll_due(s,s->stream_generation);
+        if(r==AUDIO_E_BUSY) {
+            /* Includes pending control, no due frame, native retirement or
+             * radio notices. BUSY is never permission to call the application. */
+            body_service_count(t,&t->deferred);r=AUDIO_OK;
+        } else if(r==AUDIO_OK) {
+            /* Dispatch the SAME fixed public slots, without unrelated TX or
+             * another full session/control traversal in this urgent pass. */
+            s->busy=1;r=audio_backend_poll_rx(s->media_context,s->stream_generation);
+            if(r==AUDIO_E_BUSY) {body_service_count(t,&t->deferred);r=AUDIO_OK;}
+            else if(r==AUDIO_OK)body_service_count(t,&t->dispatch_runs);
+            /* An app callback may accept async STOP. Close assembler admission
+             * immediately; the normal core retains/drains committed sink data. */
+            if(r==AUDIO_OK)r=receive_admission(s);
+            s->busy=0;
+        }
+    }
+    if(r!=AUDIO_OK)body_service_count(t,&t->errors);
+    t->running=0;return r;
+}
 #endif
 audio_result ws63_service_channel_unbind(ws63_service_channel *s)
 {

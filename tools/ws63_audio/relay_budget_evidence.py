@@ -265,7 +265,51 @@ def channel_due_observation(data,parent,stream):
         observation_pass=bool(valid),records=found,exercised=bool(valid and any(r['runs'] for r in found)),full_acceptance=False)
 
 
-def linked_rx_task_dispatch(assembly,build=None):
+def linked_body_task_service(assembly,build=None):
+    names=('ws63_audio_control_poll','audio_service_session_body_task_service','ws63_service_channel_body_task_service',
+        'ws63_service_channel_poll_rx_entry','ws63_native_iob_poll_budget','ws63_service_channel_poll_due','due_owned',
+        'audio_backend_poll_rx','rx_poll','audio_ws63_host_flush_submissions')
+    selected=None
+    if build is not None:
+        from kernel_context_evidence import image_layout,selected_functions
+        from stack_audit import instructions
+        layout=image_layout(build);selected=selected_functions(layout,assembly,names);code=instructions(assembly);bridges=[]
+        for f in layout['functions']:
+            if f['name']!='received':continue
+            b=[i for i in code if f['address']<=i[0]<f['address']+f['size']]
+            if _sites(b,'audio_backend_receive'):bridges.append(dict(**f,instructions=b))
+        if len(bridges)!=1:raise ValueError('one actual BODY service receive bridge required')
+        selected['bridge_received']=bridges[0];bodies={n:f['instructions'] for n,f in selected.items()}
+    else:bodies={n:_body(assembly,n) for n in (*names,'bridge_received')}
+    h=bodies['ws63_service_channel_body_task_service'];core=bodies['audio_backend_poll_rx'];due=bodies['due_owned']
+    ing=_sites(h,'ws63_service_channel_poll_rx_entry');held=_sites(h,'ws63_service_channel_poll_due');app=_sites(h,'audio_backend_poll_rx')
+    ordered=bool(h and len(ing)==len(held)==len(app)==1 and
+        _reachable(h,ing[0],held[0],set()) and _reachable(h,held[0],app[0],set()) and
+        not _reachable(h,h[0][0],app[0],set(ing+held)))
+    edge=lambda a,b:bool(_sites(bodies[a],b))
+    checks=dict(entry_and_post_TX_use_same_service=edge('ws63_audio_control_poll','audio_service_session_body_task_service') and
+            edge('audio_ws63_host_flush_submissions','audio_service_session_body_task_service'),
+        exact_channel_owner=edge('audio_service_session_body_task_service','ws63_service_channel_body_task_service'),
+        ingress_then_guarded_due_then_public_RX=ordered,
+        existing_FIFO_and_due_workers=edge('ws63_service_channel_poll_rx_entry','ws63_native_iob_poll_budget') and
+            edge('ws63_service_channel_poll_due','due_owned'),
+        original_due_guards=all(_sites(due,n) for n in ('receive_admission','ws63_native_channel_poll_control',
+            'ws63_native_iob_terminal','ws63_native_iob_secure','radio_poll','audio_periodic_poll_timed')),
+        receive_bridge_only_admits=bool(_sites(bodies['bridge_received'],'audio_backend_receive')) and
+            not _sites(bodies['bridge_received'],'session_rx_task_dispatch'),
+        same_public_worker=edge('audio_backend_poll_rx','rx_poll'),
+        callback_STOP_fence=bool(_sites(h,'receive_admission')),
+        normal_control_public_poll_retained=all(edge('ws63_audio_control_poll',n) for n in
+            ('ws63_native_ssap_poll','ws63_native_llcp_poll','audio_service_session_channel_poll','audio_ws63_host_poll')),
+        no_new_queue_source_or_log=not any(re.search(r'<[^>]*(?:alloc|printk|transmit|audio_submit|source_pcm|fsm_event|free)[^>]*>',arg) for _,_,arg in h),
+        core_RX_only=not any(re.search(r'<[^>]*(?:tx_poll|sink_poll|control_poll|radio_poll|transmit|notify|alloc|printk)[^>]*>',arg) for _,_,arg in core))
+    if not all(checks.values()):raise ValueError('BODY task-service ELF witnesses failed: '+repr(checks))
+    return dict(version=1,checks=checks,selected=selected,scope='selected actual ELF edges/local CFG only; bounded ownership/STOP/error semantics covered by C models, not all CFG/IRQ/WCET or hardware quality',full_acceptance=False)
+
+
+def linked_rx_task_dispatch(assembly,build=None,body_task_service=False):
+    if type(body_task_service) is not bool:raise ValueError('typed BODY task selection required')
+    if body_task_service:return linked_body_task_service(assembly,build)
     names=('session_rx_task_dispatch','audio_backend_poll_rx','rx_poll','audio_session_backend_poll')
     if build is not None:
         from kernel_context_evidence import image_layout,selected_functions

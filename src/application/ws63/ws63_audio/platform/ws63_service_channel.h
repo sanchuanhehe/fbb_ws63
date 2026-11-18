@@ -38,8 +38,17 @@ typedef struct { uint64_t checked,kept,budget,unavailable,errors; } ws63_late_po
 #if defined(WS63_AUDIO_PCM_CHANNEL_DUE) && !defined(WS63_AUDIO_PCM_DUE_PRIORITY)
 #error Channel checkpoints require the guarded held-RX owner
 #endif
-#ifdef WS63_AUDIO_PCM_DUE_PRIORITY
+#if defined(WS63_AUDIO_PCM_DUE_PRIORITY) || defined(WS63_AUDIO_PCM_BODY_TASK_SERVICE)
 typedef struct { uint32_t checks,runs,deferred,delivered,late,incomplete,errors; } ws63_due_priority_stats;
+#endif
+#ifdef WS63_AUDIO_PCM_BODY_TASK_SERVICE
+#if !defined(WS63_AUDIO_PCM_BODY_PERIODIC) || !defined(WS63_AUDIO_PCM_RX_ENTRY) || !defined(WS63_AUDIO_PCM_RX_TASK_DISPATCH)
+#error BODY task service requires periodic BODY, native entry and task RX dispatch
+#endif
+typedef struct {
+    uint32_t calls[2],gated,deferred,dispatch_runs,errors,reentry;
+    uint8_t running,saturated;
+} ws63_body_task_service_stats;
 #endif
 #ifdef WS63_AUDIO_IOB_PARAMETERS
 #include "audio_iob_labels.h"
@@ -327,13 +336,16 @@ typedef struct ws63_service_channel {
     uint8_t open_control_held;
     uint8_t media_enabled,receiving,transmitting;
     audio_result fault;
-#ifdef WS63_AUDIO_PCM_DUE_PRIORITY
+#if defined(WS63_AUDIO_PCM_DUE_PRIORITY) || defined(WS63_AUDIO_PCM_BODY_TASK_SERVICE)
     ws63_due_priority_stats due_priority;
 #ifdef WS63_AUDIO_PCM_CHANNEL_DUE
     /* Same serialized Host owner, no independent resource/payload ownership.
      * Separate from external due passes so old counter joins stay meaningful. */
     struct { ws63_due_priority_stats counts;uint64_t max_us; } channel_due[2];
 #endif
+#endif
+#ifdef WS63_AUDIO_PCM_BODY_TASK_SERVICE
+    ws63_body_task_service_stats body_task_service;
 #endif
 } ws63_service_channel;
 audio_result ws63_service_channel_bind(ws63_service_channel *,audio_as_owner *,uint16_t acb,
@@ -348,12 +360,18 @@ audio_result ws63_service_channel_poll(ws63_service_channel *);
  * Normal channel/control/public polling MUST follow in the same Host pass. */
 audio_result ws63_service_channel_poll_rx_entry(ws63_service_channel *);
 #endif
-#ifdef WS63_AUDIO_PCM_DUE_PRIORITY
+#if defined(WS63_AUDIO_PCM_DUE_PRIORITY) || defined(WS63_AUDIO_PCM_BODY_TASK_SERVICE)
 /* Held timed RX only, serialized owner. Uses the SAME native lifecycle with
  * zero new-RX drain, then validates terminal/security/sync and normal periodic
  * delivery. No TX completion, source generation or cold reporting. The regular
  * poll MUST follow in the same owning callback; pending lifecycle work wins. */
 audio_result ws63_service_channel_poll_due(ws63_service_channel *,uint32_t generation);
+#endif
+#ifdef WS63_AUDIO_PCM_BODY_TASK_SERVICE
+/* Entry0 or post-TX1 in the SAME Host owner: at most1 native RX, already-due
+ * timed delivery, existing public RX callbacks. No wait/retry/new queue.
+ * Full control/TX/sink/lifecycle polling still follows in the same turn. */
+audio_result ws63_service_channel_body_task_service(ws63_service_channel *,unsigned boundary);
 #endif
 audio_result ws63_service_channel_unbind(ws63_service_channel *);
 audio_result ws63_service_channel_abort(ws63_service_channel *,audio_result);

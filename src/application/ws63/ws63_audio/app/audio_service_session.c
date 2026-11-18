@@ -1471,6 +1471,12 @@ static __attribute__((noinline)) void service_timing_report(void)
 #ifdef WS63_AUDIO_PCM_SOURCE_JOBS
     source_job_report();
 #endif
+#ifdef WS63_AUDIO_PCM_BODY_TASK_SERVICE
+    const ws63_body_task_service_stats *b=&channel.body_task_service;
+    osal_printk("[AUDIOPCM] BODY_TASK_SERVICE version=1 parent=%u generation=%u epoch=%u entry=%u post_tx=%u gated=%u deferred=%u dispatch_runs=%u errors=%u reentry=%u running=%u saturated=%u scope=owner-lifetime-calls-not-SDU-counts irq=0\r\n",
+        channel.generation,channel.stream_generation,channel.native.epoch,b->calls[0],b->calls[1],b->gated,b->deferred,
+        b->dispatch_runs,b->errors,b->reentry,b->running,b->saturated);
+#endif
 }
 #endif
 /* Called only by the existing quiet, retired ledger report. Scalar stack
@@ -1737,6 +1743,10 @@ static void retired_detail_report(void)
 #ifdef WS63_AUDIO_PCM_RX_ENTRY
 __attribute__((noinline)) audio_result audio_service_session_channel_poll_rx_entry(void)
 { return channel.bound?ws63_service_channel_poll_rx_entry(&channel):AUDIO_OK; }
+#endif
+#ifdef WS63_AUDIO_PCM_BODY_TASK_SERVICE
+__attribute__((noinline)) audio_result audio_service_session_body_task_service(unsigned boundary)
+{ return channel.bound?ws63_service_channel_body_task_service(&channel,boundary):AUDIO_OK; }
 #endif
 audio_result audio_service_session_channel_poll(void)
 {

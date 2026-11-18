@@ -256,3 +256,44 @@ revision2为e6f8e1da；软件1399后增为1400工具/13快照单测，两SDK复�
 当前标准BODY数据/期限验证必要的调度组合及正常更新，避免再添加泛化观测或将旧
 微优化无收益试验重新算进展。高格式低时延/AUTO/实际0x25/26、RF唯一封装/F=B/
 第三方、UNKNOWN/补零逐帧归因、恢复/SLE/长测/M0～M5仍未完成，goal ACTIVE。
+
+## 2026-11-18 BODY 同一 Host 有界接收服务候选（59bbce1799 后）
+
+上一节两个本机样本分别证明“FIFO复制早于目标而准入迟到”和“已准入但held派发迟到”。
+新 `--pcm-body-task-service` 默认关闭，仅secure BODY320 + POST_PHASES隔离构建开放。
+同一Host的入口0与source TX核心返回后1复用同一个service_channel函数：最多取一条
+native FIFO，调用既有zero-new-RX native control/terminal/security/radio复核及held
+周期派发，再调用现有 `audio_backend_poll_rx` 的固定公开槽。没有等待、重试、新任务、
+新PCM队列或提前清pending；正常SSAP/LLCP/full channel/public TX/sink仍按原轮询执行。
+BUSY不触发应用回调，STOP/parent update/control owner queued/inflight优先；回调可
+请求异步STOP，返回后立即关闭assembler准入。旧bridge内session_rx_task_dispatch在
+此模式关闭，避免两套urgent分发和第二次全session遍历；旧模式保持。
+
+复用TX-only primitive是本次成套调度候选的一部分，与旧1440+late对照不同，不能据
+软件通过声称已修复；同一边界保留正常full fallback、提交结果和底层退休/credit账。
+软件模型实际执行native FIFO→周期BODY→正式public回调→sink及两轮STOP/START；
+Controller/crypto/时钟/TX/退休完成仍为夹具，不能当SDK重启已开放或安全/硬件成功。
+八个新增场景：双角色×明文/安全ABI×回调STOP/普通STOP，包含重复、budget1、ISR/
+错线程拒绝、pending/queued延后、恰好due、慢回调、原绝对播放轴、RELEASE等待退休。
+
+1273/1274主机模型（ASan+UBSan，LSan按既有ptrace限制关闭）、1403工具测试和两SDK
+通过；r1漏control-only声明编译失败、r2错误同步RELEASE夹具失败原件保留。两个
+实际ELF核对11项选定边/局部CFG：入口及post-TX共owner，ingress→held due→public
+RX顺序及不可绕过，旧安全/terminal/STOP围栏、正常控制/全poll、无新分配/打印/源
+发送。不是完整CFG/ROM/IRQ/WCET证明。生产223C/H逐哈希等于冻结源码；actual DWARF
+296字段固定白名单含27个owner/core操作计数，退休后只读，不合成UART或应用成功。
+
+组件SRAM输入126437B（较R+480，含既有RX-only统计及类型对齐，非新增PCM载荷池）；
+不含厂商/EM/动态/任务栈/填充。OPEN所选静态路径2896B，非共享Host峰值；8KiB/7KiB
+工程门槛和检测保持，本轮软件不声称硬件水位。source_work3000仍非可靠上界。
+两signed SHA256：node1 `c4ab5d99cb0751f2e5255226c537df7c407bd546c1b77eebc57d4eb5455f03cc`；
+node2 `40bc84e866d8e64af1ab1441df528cdfd5d07c2603897d826481473101166a32`。
+证据body-task-service-software-20261118-r1/review.json、driver-command、两host目录、
+stack-body-task-service-node{1,2}-20261118-r1，全部在artifacts/ws63-audio。
+
+硬件下一安全边界冻结八轮A/B对照，A复用990b4957 R，B为本候选；顺序A301、B301、
+B305、A305、B301、A301、A305、B305。每轮node1本地1000ms STOP触发/30s观察；源
+首末跨度另报，不能将30s当源时长。G/T映射各两次每arm。维持60ms/r1/2ms/credit2/
+无线/加密/fresh-pair/F=B+4/D=F+3；只改成套task service，非单独某函数的因果证明。
+见readiness-body-task-service-ab-20261118-r1/matrix-plan.json；硬件尚未执行的轮次
+不得写通过。终态未park/资源非零/未知新故障即停止，不以强制清零推进。

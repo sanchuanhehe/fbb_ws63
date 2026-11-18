@@ -5700,3 +5700,10 @@ CRC、8方向首BODY/实际TXPD、同板分段预算）。下一把FIFO准入与
 明确有界同所有者Host服务点并调整source pending阶段顺序，保留全部安全/STOP
 围栏；不盲重启旧TX-only或改r1/2ms/缓存/credit。当前R G301/T305 parked。
 RF/F=B/唯一封装/SLE/恢复/高目标/AUTO/长测/M0～M5继续未完成。
+
+2026-11-18 59bbce1799后同一Host BODY任务服务候选已软件冻结（默认OFF）：原生
+budget1→held due→public RX-only，入口及post-TX两边界；保持正常全轮询、安全/STOP
+围栏和全部时限。1273/1274 sanitizer主机、1403工具、两SDK/实际ELF通过，非硬件。
+证据body-task-service-software-20261118-r1，细节post-phase-budget/sync-frame-contract。
+接续八轮A/B角色重复对照并先完成资源安全就绪审查，不再以泛化模型替代实板；
+F=B+4/BODY323/PCM320/10ms/60ms/r1/2ms/credit2/无线不变。目标ACTIVE/M0～M5未完。

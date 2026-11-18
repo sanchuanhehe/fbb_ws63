@@ -1058,6 +1058,7 @@ def main():
     p.add_argument('--pcm-tx-native-frontier',action='store_true',help='isolated MEDIA diagnostic: last task TX attempt clocks across IRQ exclusion; no policy change')
     p.add_argument('--pcm-service-timing',action='store_true',help='isolated conditional A8ms/R6ms complete-SDU group collection and task r1 delivery; no calibrated clock/AUTO claim')
     p.add_argument('--pcm-body-periodic',action='store_true',help='isolated320B periodic BODY: implies timed/source-budget/source-jobs/receive-budget; no RF or hardware acceptance claim')
+    p.add_argument('--pcm-body-task-service',action='store_true',help='isolated secure BODY task media service at Host entry and after TX; requires post-phase evidence, no deadline/queue/radio change')
     p.add_argument('--pcm-body-transport',action='store_true',help='isolated baseline320B standard BODY over opaque native input; no RF header-owner/conformance claim')
     p.add_argument('--pcm-tx-pressure',action='store_true',help='BODY capture only: four readonly NO_CREDIT snapshots; output after actual retirement, no submit retry')
     p.add_argument('--pcm-wrong-key-role',type=int,choices=(0,1),help='negative secure test: flip one child-key bit at installation on G0 or T1 only; parent key unchanged')
@@ -1065,7 +1066,7 @@ def main():
     if a.pcm_body_periodic:
         defaults=vars(p.parse_args([a.name]));allowed={'name','control_node','service_db','service_properties','service_config',
             'service_channel','pcm_session','startup_policy','iob_open_lead_events','parent_timeout_ms','pcm_duration_ms',
-            'pcm_body_periodic','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases'}
+            'pcm_body_periodic','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service'}
         capture=(a.pcm_layout_capture,a.pcm_tx_envelope,a.pcm_rx_envelope)
         if (a.control_node not in (1,2) or not all((a.service_db,a.service_properties,a.service_config,a.service_channel,a.pcm_session)) or
             a.startup_policy!='ready-gate' or a.iob_open_lead_events!=20 or a.parent_timeout_ms!=5000 or
@@ -1075,6 +1076,10 @@ def main():
             p.error('--pcm-body-periodic requires isolated ready-gated baseline services,1000ms source,lead20/parent5000; secure requires fresh-pair, no mixed experiments')
         a.pcm_body_transport=a.pcm_service_timing=a.pcm_source_budget=a.pcm_source_jobs=a.pcm_receive_budget=True
         if a.pcm_post_phases:a.pcm_r1_failures=True
+        if a.pcm_body_task_service:
+            if not (a.pcm_secure and a.pcm_post_phases):p.error('--pcm-body-task-service requires secure BODY and --pcm-post-phases')
+            a.pcm_rx_entry=a.pcm_rx_task_dispatch=a.pcm_tx_only_flush=True
+    elif a.pcm_body_task_service:p.error('--pcm-body-task-service requires --pcm-body-periodic')
     if a.pcm_body_transport and not a.pcm_body_periodic:
         defaults=vars(p.parse_args([a.name]));allowed={'name','control_node','service_db','service_properties','service_config',
             'service_channel','pcm_session','startup_policy','iob_open_lead_events','parent_timeout_ms','pcm_duration_ms',
@@ -1213,7 +1218,7 @@ def main():
     if a.pcm_pending_start_rx and not (a.pcm_cold_control and a.pcm_due_priority and a.pcm_due_service_stage=='entry' and a.pcm_channel_due):p.error('--pcm-pending-start-rx requires cold timed restart and guarded entry/channel RX due paths')
     if a.pcm_due_priority and (not a.pcm_due_service or a.pcm_due_service_stage!='entry'):p.error('--pcm-due-priority requires --pcm-due-service --pcm-due-service-stage entry')
     if a.pcm_channel_due and not (a.pcm_due_priority and a.pcm_controller_clock_use):p.error('--pcm-channel-due requires --pcm-due-priority and --pcm-controller-clock-use')
-    if a.pcm_rx_task_dispatch and not (a.pcm_channel_due and a.pcm_receive_budget):p.error('--pcm-rx-task-dispatch requires --pcm-channel-due and --pcm-receive-budget')
+    if a.pcm_rx_task_dispatch and not ((a.pcm_channel_due or a.pcm_body_task_service) and a.pcm_receive_budget):p.error('--pcm-rx-task-dispatch requires guarded channel/BODY service and --pcm-receive-budget')
     if a.pcm_tx_only_flush and not (a.pcm_session and a.pcm_source_jobs and a.pcm_source_budget and a.pcm_post_phases and a.pcm_rx_task_dispatch and a.pcm_secure):
         p.error('--pcm-tx-only-flush requires secure session/source budget/jobs/post phases and task RX dispatch')
     if a.pcm_late_complete:
@@ -1359,6 +1364,7 @@ def main():
     env['WS63_AUDIO_PCM_SOURCE_BUDGET']=str(int(a.pcm_source_budget))
     env['WS63_AUDIO_PCM_SOURCE_JOBS']=str(int(a.pcm_source_jobs))
     env['WS63_AUDIO_PCM_POST_PHASES']=str(int(a.pcm_post_phases))
+    env['WS63_AUDIO_PCM_BODY_TASK_SERVICE']=str(int(a.pcm_body_task_service))
     env['WS63_AUDIO_PCM_R1_FAILURES']=str(int(a.pcm_r1_failures))
     env['WS63_AUDIO_PCM_HOST_STAGES']=str(int(a.pcm_host_stages))
     env['WS63_AUDIO_PCM_HOST_HISTORY']=str(int(a.pcm_host_history))
@@ -1719,9 +1725,13 @@ def main():
         if not all(checks.values()):raise RuntimeError('zero decision/late ingress core edge missing: '+str(checks))
         (out/'zero-trace-link-audit.json').write_text(json.dumps(dict(scope='two selected actual core edges, not whole path/CPU/RF proof',checks=checks),indent=2)+'\n')
     if a.pcm_rx_entry:
-        edges=(('ws63_audio_control_poll','audio_service_session_channel_poll_rx_entry'),
+        edges=((('ws63_audio_control_poll','audio_service_session_body_task_service'),
+                ('audio_service_session_body_task_service','ws63_service_channel_body_task_service'),
+                ('ws63_service_channel_body_task_service','ws63_service_channel_poll_rx_entry')) if a.pcm_body_task_service else
+               (('ws63_audio_control_poll','audio_service_session_channel_poll_rx_entry'),))+(
                ('audio_service_session_channel_poll_rx_entry','ws63_service_channel_poll_rx_entry'),
                ('ws63_service_channel_poll_rx_entry','ws63_native_iob_poll_budget'))
+        if a.pcm_body_task_service:edges=tuple(e for e in edges if e[0]!='audio_service_session_channel_poll_rx_entry')
         checks={f'{caller}->{callee}':cold_control_call_witness(disassembly,caller,callee) for caller,callee in edges}
         if not all(checks.values()):raise RuntimeError('RX entry native admission edge missing: '+str(checks))
         (out/'rx-entry-link-audit.json').write_text(json.dumps(dict(scope='actual edges plus retained source call-site order; runtime/physical budget not proven',checks=checks),indent=2)+'\n')
@@ -1824,7 +1834,7 @@ def main():
             (out/'channel-due-link-audit.json').write_text(json.dumps(linked_channel_due(disassembly,out),indent=2)+'\n')
         if a.pcm_rx_task_dispatch:
             from relay_budget_evidence import linked_rx_task_dispatch
-            (out/'rx-task-dispatch-link-audit.json').write_text(json.dumps(linked_rx_task_dispatch(disassembly,out),indent=2)+'\n')
+            (out/'rx-task-dispatch-link-audit.json').write_text(json.dumps(linked_rx_task_dispatch(disassembly,out,a.pcm_body_task_service),indent=2)+'\n')
         if a.pcm_submit_drain:
             from relay_budget_evidence import linked_submit_drain
             (out/'submit-drain-link-audit.json').write_text(json.dumps(linked_submit_drain(disassembly,out),indent=2)+'\n')
@@ -2100,6 +2110,7 @@ def main():
         'pcm_source_budget_experiment':a.pcm_source_budget,
         'pcm_source_jobs_audit':a.pcm_source_jobs,
         'pcm_post_phase_version':1 if a.pcm_post_phases else 0,
+        'pcm_body_task_service_version':1 if a.pcm_body_task_service else 0,
         'pcm_r1_failures_audit':a.pcm_r1_failures,
         'pcm_host_stage_version':(2 if a.pcm_control_due else 1) if a.pcm_host_stages else 0,
         'pcm_host_history_version':int(a.pcm_host_history),
