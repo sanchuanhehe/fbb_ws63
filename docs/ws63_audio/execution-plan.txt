@@ -5707,3 +5707,19 @@ budget1→held due→public RX-only，入口及post-TX两边界；保持正常�
 证据body-task-service-software-20261118-r1，细节post-phase-budget/sync-frame-contract。
 接续八轮A/B角色重复对照并先完成资源安全就绪审查，不再以泛化模型替代实板；
 F=B+4/BODY323/PCM320/10ms/60ms/r1/2ms/credit2/无线不变。目标ACTIVE/M0～M5未完。
+
+2026-11-18 93ae4384完成固定八轮A/B两角色重复实板（16次应用烧录/nRESET）。
+B G正式=消费7/2/11/9、T99/93/95/95，四轮正常STOP/RELEASE；A G0四轮故障。
+全部原FAIL，16末态owned资源0/credit2/CPU运行。46 callback CRC/16首BODY/TXPD
+匹配不等于RF/互通；B首event map一致但完整first8/transition仍UNKNOWN。保持候选
+默认OFF；继续解决四个已复制首RX在Host准入迟拒（本地条件target晚140..1246us）
+及source/flush长等待，3ms预算未证明。下一复用既有原生/POST/R1实际证据定位身份
+投影/热路径，最小修复后直接同条件硬件，不放宽门槛/缓存/credit。F=B独立单变量
+布局对照待实施，无RF不阻塞其它具备条件的硬件。详post-phase-budget及154输入
+SHA的body-task-service-hardware-20261118-r1。当前B G305/T301正常RELEASE；全部
+M0～M5、高目标/AUTO、安全恢复/SDK重启/普通SLE/长测继续未完成，goal ACTIVE。
+
+补充下一具体闭环：B map UNKNOWN的唯一失败项为旧v2退休行序契约。8份实际
+journal2证明public gen3 RELEASE发生早于报告捕获、文本延后；三脚本复现最后
+154输入SHA。先以明确版本补BODY退休证据契约，保留旧FAIL，不放宽map/PCM门槛；
+同时回到RX身份/时钟投影与准入的热路径，不把契约修正算交付率修复。

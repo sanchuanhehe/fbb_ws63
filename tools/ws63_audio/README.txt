@@ -7545,3 +7545,15 @@ BODY task media service（默认OFF，2026-11-18）：
   task_service_observation核对owner/core操作账，不将调用次数当SDU/有效交付/时延。
   serial_flash写应用/nRESET，control_campaign复位运行；仅既有授权301/305。
   重现命令/失败/软件及下轮硬件冻结矩阵见post-phase-budget.md与artifacts同名目录。
+
+93ae4384 task-service固定八轮实板离线复核（无设备动作）：
+  python3 artifacts/ws63-audio/body-task-service-hardware-20261118-r1/review.py
+  python3 artifacts/ws63-audio/body-task-service-hardware-20261118-r1/compare.py
+  输入固定plan/UART/ELF/flash metadata/已退休快照，输出review/comparison/154输入SHA。
+  所有原FAIL保留；正式回调计数来自endpoint，原生快照仅作BODY/地址契约对照。
+  源实际约0.989～1.280s，30s仅观察。八轮两角色已执行，未执行RF/重启恢复/长测。
+  artifact round-driver会烧录/nRESET/运行；不能覆盖重跑旧轮次或省略资源静止检查。
+
+  追加第三条离线命令：python3 artifacts/ws63-audio/body-task-service-hardware-20261118-r1/review-release-order.py
+  用已提交journal2解析器复核8份B的原RELEASE发生时刻/代次与延迟文本；输出
+  release-order-review.json，不替代旧v2退休契约、不修改原map FAIL，最终154输入SHA。

@@ -3833,3 +3833,29 @@ align4、块容量/MIC、EM源重叠拒绝和退休恢复P₀全部保留。本�
 内存及失败夹具记录见post-phase-budget.md“BODY同一Host”节。下一固定八轮两板
 对照，原R/990失败、SOURCE spans、G正式0、TX UNCONFIRMED与各缺口分账保留。
 M0～M5、高格式低时延/AUTO、正常SDK重启、安全恢复/SLE/长测继续未完成。
+
+## 93ae4384 八轮两板硬件结果：周期BODY入口已执行，交付仍未过
+
+完成A301/B301/B305/A305/B301/A301/A305/B305，16次烧录/复位，实际源首末
+约0.988770..1.280459s，各30s观察。B四轮G正式=消费7/2/11/9、T99/93/95/95，
+均正常STOP/RELEASE；A四轮G0、T89/77/66/61，均故障退出。全部原FAIL保留，
+不能把411个B正式回调或16方向原生BODY匹配说成双向稳定传通。46份独立callback
+CRC与16份实际TXPD/首BODY逐字节核对通过，但RF唯一封装/跨芯片互通仍未验证。
+
+F=B+4/D=F+3保持，未写P₀−2、未试F=B。16末态owned资源0/credit2/CPU恢复；B
+安全退休账完整、TX仍UNCONFIRMED。正常STOP尾部19个eligible全部消费、无本次
+B尾帧取消，但没有再次START/STOP中间关联独立读回，不宣称SDK重启通过。
+B首事件identity/live map一致，完整first8/transition判据仍UNKNOWN，原门槛未改。
+
+四个B G首失败组的RX复制已早于条件target830/989/978/895µs，而Host准入晚
+397/140/1246/523µs；明确为这些已复制帧的本机准入拒绝，非其余UNKNOWN/RF解释。
+B Host job有限最大4.948..6.630ms，旧3ms声明不可当可靠预算。candidate默认OFF。
+详post-phase-budget“93ae4384八轮”及body-task-service-hardware-20261118-r1；
+154原始输入哈希、独立review/compare脚本可离线重现。当前B G305/T301均RELEASE，
+无实验进程运行。M0～M5/高格式低时延/AUTO/安全恢复/SLE/长测继续未完成。
+
+补充：B全部8份map UNKNOWN唯一失败项为retired_report_after_public_release。已有
+journal2记录独立核对到public gen3 RELEASE实际发生早于REPORT_CAPTURE、UART
+EVENT延后，native/stream gen1保持区分；release-order-review.json有精确时刻。
+需版本受控补齐BODY延迟日志的退休契约，旧v2/原FAIL不改，不能据此宣告map/PCM
+通过。这个具体缺口与362个G准入迟拒分开，详post-phase-budget。

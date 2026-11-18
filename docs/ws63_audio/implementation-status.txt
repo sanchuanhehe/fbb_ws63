@@ -2690,3 +2690,19 @@ RF/F=B/唯一封装/SLE/恢复/高目标/AUTO/长测/M0～M5继续未完成。
 当前尚未有新候选硬件结果，下一冻结八轮A/B重复角色对照。SDK BODY重启/恢复、
 RF/第三方/高格式低时延/AUTO/SLE/长测/M0～M5仍未完成。详post-phase-budget及
 body-task-service-software-20261118-r1/review.json。
+
+2026-11-18 93ae4384实板八轮完成：A293正式=消费、B411=411，bad/duplicate0，
+B四轮正常停止/释放，G仍仅7/2/11/9（准入迟拒362总）；T99/93/95/95。八轮原
+FAIL，非稳定双向PCM验收。46独立callback CRC、16首BODY/TXPD匹配；全末态资源
+0/credit2，B原TX账全部UNCONFIRMED；补零A192/B307与不同轴/时长分开，不当
+无线丢包或逐帧归因完成。B尾帧19排空、未再次START，关联中间状态未独立读回。
+B实测Host peak3732..4164B/overflow0仅本轮路径；A缺同等栈报告。实际源跨度
+0.988770..1.280459s与30s观察分开。B首事件map一致，但完整first8/transition仍
+UNKNOWN。候选默认OFF；RX复制→Host准入有明确剩余迟到，Host最大6.630ms，
+3ms声明不作保证。154输入SHA/可重现脚本见body-task-service-hardware-20261118-r1；
+详post-phase-budget。当前B G305/T301 RELEASE后CPU运行，无活动实验。其余目标
+含RF/跨芯片/安全恢复/普通SLE/高格式低时延/AUTO/长测/M0～M5保持未完成。
+
+八份B map唯一失败为v2 retired_report_after_public_release行序；独立journal2核查
+public gen3 RELEASE实际先发生、文本延后，release-order-review.json为8/8事实
+匹配，非map改判。需补明确BODY退休版本契约；G准入362失败独立保留。

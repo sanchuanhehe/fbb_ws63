@@ -297,3 +297,101 @@ B305、A305、B301、A301、A305、B305。每轮node1本地1000ms STOP触发/30s
 无线/加密/fresh-pair/F=B+4/D=F+3；只改成套task service，非单独某函数的因果证明。
 见readiness-body-task-service-ab-20261118-r1/matrix-plan.json；硬件尚未执行的轮次
 不得写通过。终态未park/资源非零/未知新故障即停止，不以强制清零推进。
+
+## 93ae4384 八轮 A/B 两板实测（2026-11-18）
+
+冻结计划全部执行，16次授权应用烧录/nRESET退出0，无安全中止或选择性重试。A为
+990b4957 R镜像，B为93ae4384 task-service镜像；两组POST均开启、其余冻结参数同上。
+源实际跨度见表；30s为完整观察窗口，各轮实际观察约30s，不算持续PCM时长。
+表内G/T“正式=消费”来自正式endpoint UART或同owner退休快照，不来自原生载荷。
+
+|轮|组|G/T板号后3位|G正式=消费|T正式=消费|G准入迟拒|T周期迟派发|G/T源首末跨度µs|
+|---|---|---|---:|---:|---:|---:|---|
+|1|A|301/305|0|89|99|8|990106/1280459|
+|2|B|301/305|7|99|92|1|989343/1019971|
+|3|B|305/301|2|93|95|7|988892/999470|
+|4|A|305/301|0|77|97|22|989560/1279969|
+|5|B|301/305|11|95|88|5|989410/1020200|
+|6|A|301/305|0|66|98|34|989292/1279528|
+|7|A|305/301|0|61|99|39|989328/1279373|
+|8|B|305/301|9|95|87|5|988770/989253|
+
+A首轮T另3次准入迟拒；G四轮周期派发迟到均0，因为未准入，不能称无接收问题。
+A合计293正式=293消费、B411=411，所有已正式交付PCM的endpoint内容bad/重复0；
+独立重生并核对46份有界callback CRC（A16/B30）全部匹配。16方向首native BODY
+与对端同counter/owner/完整323B及已知首帧模式匹配，16份TXPD都为F=B+4、PCM320、
+BODY323、安全描述符327、容量/MIC足够。它们不替代G的正式交付，也不是RF唯一头
+或逐帧全量导出。标准线上身份/软件拆头重组已在正式入口执行，不改期望内容/skip2。
+
+A全为G-8 watchdog、T-3故障退出；B四轮两端fault0，STOP尾部eligible共19帧均
+按原轴实际消费（G0/0/1/2，T4/4/4/4），本次B取消前/后和STOP期限过期0。八份B
+STOP_TAIL完成在RELEASE之前；最终associated0是已RELEASE状态，不能据此额外
+证明STOP中间关联读回。没有再次START，SDK周期重启/安全恢复仍未开放/未通过。
+
+全部16末态固定owned字段0、CPU恢复，公开tx/rx_used0、credit2；B八份TX_LEDGER
+均valid1、submitted=programmed=returned=collected、free2/queued/inflight/done0。
+B逐SDU结果仍全部UNCONFIRMED（G各100，T103/101/103/100），不改成空口OK/超时。
+A故障轮没有完整TX_LEDGER UART，只有既有退休/末态资源证据，不能冒充相同逐包
+结果覆盖。资源退休归还credit不依赖成功；32位原始条件不擅自命名MIC/CRC/flush。
+
+B八份task service操作账均完整、无errors/reentry/saturation，入口及post-TX均实际
+执行；公开RX-only计数仍是操作/回调子集，不是另外收到的SDU。B实测共享Host peak
+3732..4164B、overflow0，来自已报告phase，满足本轮8KiB/7KiB工程余量；A故障轮
+缺同等HOST_STACK输出，不倒填。不是全部异常/加密/未来任务的栈峰值保证。
+
+全部八轮原control-result仍FAIL。READY的56B wire/plan map成对一致；B首事件身份
+和live map判据true，但完整first8/transition证据判据仍false/UNKNOWN；A故障缺完整
+冷报告。未删除、放宽或用第一包收到替代任何map判据。本轮不是map全链验收。
+
+A补零192、B307分别保留：A的G没有建立有效播放轴，不能因其零补零就称丢帧少；
+B的G在极少有效帧后按轴持续补零。不同STOP/故障时长、预缓冲和轴起点意味着不
+能用两个总数声称稳态改善/恶化，亦不把补零与缺口做计数相减就当逐帧闭合。
+所有补零非有效接收，历史UNKNOWN、发送过期/STOP取消和旧逐帧归因任务仍保留。
+
+### 剩余已证等待，不通过修改门槛“修复”
+
+B四个G首RX记录均与first admission failure的标准counter明确同一组（非随便相邻
+脉冲）。RX复制结束先于本地条件投影target分别830/989/978/895µs；准入决定却
+晚397/140/1246/523µs，复制结束→决定1227/1129/2224/1418µs。这证明这些帧
+已在本地复制而被Host准入拒绝，不证明其它缺口为空口正常/异常。时间区间包括
+ISR尾部、入队、桥接、投影、安全/同步复核、IRQ/抢占，不全部算CPU或FIFO等待。
+目标是offset-only条件投影latest，不是已校准物理r1；这些样本尚未超过原本地
++2ms截止，但push仍按原now>=delivery拒绝。保留原失败及语义，不擅自放宽准入。
+
+有界Host job最大A3.646..5.337ms，B4.948..6.630ms；flush最大A1.836..3.271ms、
+B3.637..5.249ms。没有证据称成套策略降低了所有Host长等待，source_work3000
+声明继续未获可靠上界支持；有限最大值不写成WCET，不喂planner虚假保证。
+
+当前B仅隔离候选、默认OFF，不升格能力/验收通过。下一按已定位的RX取出→身份/
+时钟投影→准入与source flush内重复遍历处理，保留实时父身份、安全/STOP及deadline
+检查；优化必须用同条件实板复验，不再泛化增加软件组合替代实板。F=B前置空间
+单变量对照仍独立待实施，本次未改布局，不把RF未接变成生命周期验证的长期阻塞。
+
+重现（仅下面离线命令不连接设备）：
+`python3 artifacts/ws63-audio/body-task-service-hardware-20261118-r1/review.py`，再
+`python3 artifacts/ws63-audio/body-task-service-hardware-20261118-r1/compare.py`。
+review/comparison/input-sha256(154输入)、plan/commands/UART/flash metadata/退休
+快照都在同名artifacts目录。硬件driver会烧录/复位，重跑须新输出及原资源前置检查，
+不能重复覆盖本矩阵。当前B G305=node1/T301=node2，均已RELEASE、CPU running，
+无本轮进程在运行。两signed身份仍为上节c4ab5d99/40bc84e8；源码93ae4384。
+E310/LA/GPIO未操作，RF唯一封装/互通、物理E2E、SDK重启/恢复、安全/SLE/高格式
+低时延/AUTO/长测/M0～M5继续未完成，goal ACTIVE。
+
+### 本轮 map UNKNOWN 的具体证据契约缺口
+
+8份B正常报告均只在 `retired_report_after_public_release` 检查失败，其余单板map
+检查为true。沿用已有control_journal_observation(version2,baseline=True,
+expected_parent=1)独立读取完整25条实际CONTROL_RECORD：唯一成功RELEASE的
+public generation3、原始captured_us早于REPORT_CAPTURE，且与延迟EVENT文本
+generation一致；但文本行在REPORT_CAPTURE之后。native parent/stream1不能拿来
+冒充public RELEASE generation3。8份均通过这些独立事实核查。
+
+这解释了旧retired-report v2按UART行序检查为何失败，**没有**把原map结果改成PASS，
+也没有证明T时钟投影零误差或其它长期map路径。本次不改原验收器。后续应给BODY
+延迟控制日志明确版本契约，以原始RELEASE发生时刻、代次、完整无溢出journal及
+资源静止证明来验证输出顺序；保留旧v2判据/原FAIL，不仅替换一个布尔条件。
+解决此发布证据契约也不会消除本轮362个G Host准入失败。
+
+第三条离线重现：python3 artifacts/ws63-audio/body-task-service-hardware-20261118-r1/review-release-order.py，
+输出release-order-review.json（8份、all_checks=true、full_acceptance=false）；
+按review.py→compare.py→review-release-order.py顺序重现最终154输入SHA。

@@ -2574,3 +2574,9 @@ bare探针2288→2304、clock offset0→16，不把该bare总尺寸冒充带全�
   OPEN选定reservation2896B不变；不是完整Host/ROM/间接回调/IRQ/异常峰值。
   实际函数/编译器su和输入段在audit.json，未把非SRAM代码/只读混作RAM。
   8192B任务/7KiB工程余量和检测保留，本次软件没有新硬件阶段水位验收。
+
+2026-11-18 93ae4384八轮A/B硬件：仅B正常退休冷报告有同等HOST_STACK/phase行，
+  八板peak3732..4164B、8192B栈、overflow0，未超过本轮7KiB工程门槛。A故障
+  报告缺同等读数，不倒填/当0。不是安全/异常/ROM/context完整峰值保证。
+  POST的Host job墙钟最大6.630ms是时间不是栈字节；旧3ms业务预算仍未证明。
+  原始UART与独立结果在body-task-service-hardware-20261118-r1。
