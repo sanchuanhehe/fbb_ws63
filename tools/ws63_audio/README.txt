@@ -7484,3 +7484,17 @@ BODY RX入口首轮实板异常复核（2026-11-18；读取原证据，不接设
   而停下；故障有RETIRED_REPORT_CAPTURE/parked，T最终MAPPING STALE与closing1另有
   coherent证据。不得删除quiet=false、重写原verdict或复用已消耗crypto身份。
   矩阵尚未恢复，不把本只读审查当作候选硬件效果或完整资源/安全证明。
+
+原生安全发布顺序修复（2026-11-18）：
+  正常secure构建自动携带native_crypto_publication_version=1；无需额外测试开关。
+  原BODY A命令不带--pcm-rx-entry，B增加该旗标；两端必须同publication版本。仍
+  仅软件构建，不自动访问/烧录设备；设备步骤沿用serial_flash/control_campaign。
+  init_sed不再提前安装child crypto，纯guard后同一原生发布层完成setter/所有权/
+  完整检查；不把纯guard失败与已经消耗后的失败混淆。wire/头长/MIC/align4不变。
+  linked_iso_install(...,publication=True)显式检查11项实际指令边和安装后可达原
+  调度路径；默认False保留旧镜像审查。报告不证明间接guard的全路径支配或RF安全。
+  依赖/输出沿用build_audio.py，private-iso-install-link-audit.json含publication1。
+  测试沿用test_host.py NEW --sanitize [--pool-1440]，test_native_config.c真实C安全
+  所有权加native/clock夹具；新负面覆盖纯guard0写、部分enable/发布后失败，非硬件。
+  Python沿用unittest discover。原库构造顺序/hash/失败/命令和四SDK见
+  crypto-publication-software-20261118-r1，不将软件通过当两板恢复或安全验收。

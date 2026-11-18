@@ -3428,3 +3428,61 @@ first-map完整预留、父身份/角色、时间/安全epoch/资源和所有最
 不读取密钥/跟随指针/调用固件，故障停驻后短暂停/cache-sync/copy/resume，不清状态。
 RF仍309，F=B新布局、标准唯一头、周期重启/安全恢复、RX入口实板优化、连续PCM/
 高格式低时延/AUTO/SLE/第三方/长测与M0～M5继续未完成，goal ACTIVE。
+
+### 2026-11-18 接续90f906e2：纯发布检查先于child crypto消耗
+
+依据上一节实板1us投影变化，修复唯一原生适配层的构造顺序；不放宽reference_check
+或改协商instant/anchor/map/时隙/缓存/r1/2ms/credit。init_sed继续原厂初始化和PHY/
+几何覆盖，延后child key/IV安装。create_es_task只对当前Host、pending构造、同一个
+binding、未消耗crypto且有follow-parent/guard的实例允许“待加密的明文SED几何”
+检查；其他实例和运行态仍用完整安全谓词。纯guard成功后，在原有IRQ排除区间内
+安装key/IV/enable、立即记录部分crypto所有权、做crypto_live及完整几何/保护读回，
+再调用原厂scheduler；原成功发布后的guard和失败保留/退休路径继续存在。
+
+```text
+原厂init → init_sed几何（未消耗身份）
+ → create_es: 纯parent/reference/map/time/lead/bind检查
+ → child crypto安装＋部分所有权登记＋安全与完整SED检查
+ → 原厂调度 → 原有发布后检查
+```
+
+预发布STALE/BUSY且原厂env/LM解卷完成、crypto_consumed0时，现有native_channel
+流程可用原wire/原期限重新取父状态并构造；没有新增“已消耗身份可重试”规则。
+密钥部分写入、enable失败、实际发布失败或发布后异常仍按真实所有权保留/回收，
+不能因发送失败复用命名空间。重复init/live计数器防护、正常STOP/RELEASE不变。
+installed标记仍有“几何已装”含义，必须另读crypto_consumed/安全检查，不能单独作
+加密成功证明。未新增PCM缓存、任务或全局临时工作区。
+
+重核原库017a773c…f6ddc7f及缓存完整evt_task_gle_iob对象一致：原create在+0xb2
+调用init（其中init+0xe8调用init_sed，随后tail init_reg），create+0xba..d4只设置
+环境/回调字段，+0xdc才create_es。init_reg仅操作0x490014f0/0x49001508，所查间隔
+没有SED/MIC长度读取。原create+0xe8..fa失败解卷移除env/free/unregister，LM随后
+删除FSM。静态顺序证据不等于运行了全部原厂指令；命令/对象/hash在
+crypto-publication-software-20261118-r1/constructor-reference.json。
+
+实际C安全构造模型每次32场景/两角色：增加预guard TIMEOUT/CANCELLED，原STALE/
+BUSY现在断言crypto写0/未消耗，完整解卷后同claimed epoch/ID各一次正常安装；
+调度处仍断言三个真实适配setter已完成。部分enable失败/发布后失败、重复init/
+原生env与LM分别退休/旧身份拒绝等原检查保留。Controller、clock和原native创建/
+调度仍是夹具，不将其拼成完整真实原厂执行或空口安全证明。
+
+1264/1265 ASan/UBSan与1390工具测试通过，A/B各两端共4 SDK构建/静态栈审计完成。
+A保留Host原顺序、B显式入口；两者均为本次crypto顺序修复，不能再用未修f3当本轮
+A而混淆变量。旧f3/ef76镜像、首轮FAIL及剩余7轮未执行均保留。本轮private link
+审计显式publication_version1、旧0仍可重放；新模式检查11项指令边/安装至原调度
+可达路径，并排除init_sed提前安装，不声称证明间接guard的全路径支配。首次负面
+测试发现沿用字符串边会把.word当调用，FAIL保留；新模式改用既有指令/site解析，
+未改变旧模式或放宽硬件验收。metadata native_crypto_publication_version及配对
+版本一致性固定于构建；不是广播能力或线上字段。
+
+两板故障停驻后的额外只读预检按实际media_quiescent谓词及native config/schedule
+租约取值：owner/bound/working/native/borrower/periodic/crypto/pending/lease均0，
+只保留T closing1及原quiet=false；原父/Host退休日志另存，不清故障。该局部资源
+证据支持既有授权下的新诊断复位，不作为全Controller/堆/未来引用或安全恢复通过。
+见readiness-crypto-publication-ab-20261118-r1/preflight.json。接续同一ABBA问题，
+冻结两端均修复crypto的新A/B矩阵，原未执行计划留档，不倒填已完成。
+
+源码/完整主机source/JUnit/失败/1390日志/4SDK命令、签名/ELF和静态证据汇总在
+crypto-publication-software-20261118-r1（artifacts/ws63-audio/）。此节仅软件与构建，
+实板结果随后另记。RX入口效果、真实发布竞态重现/安全恢复、唯一空口封装、F=B、
+校准时延/高格式低时延/AUTO/SLE/第三方/长测与M0～M5仍未完成，goal ACTIVE。

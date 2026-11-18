@@ -48,6 +48,12 @@ def frozen(root):
 
 
 class PeriodicCapture(unittest.TestCase):
+    def test_crypto_publication_version_is_frozen_and_pair_specific(self):
+        pair={s:dict(build(n),native_crypto_publication_version=1) for s,n in zip(SERIALS,(1,2))}
+        self.assertEqual(periodic_body_capture_profile(pair),(10000,320,False))
+        for value in (True,None,2,0):
+            bad=copy.deepcopy(pair);bad[SERIALS[0]]['native_crypto_publication_version']=value
+            with self.assertRaises(ValueError):periodic_body_capture_profile(bad)
     def test_explicit_body_entry_uses_same_pair_without_trace_or_restart(self):
         pair={s:dict(build(n),pcm_rx_entry_version=2) for s,n in zip(SERIALS,(1,2))}
         self.assertEqual(periodic_body_capture_profile(pair),(10000,320,False))

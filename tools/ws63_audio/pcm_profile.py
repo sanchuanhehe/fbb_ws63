@@ -10,7 +10,7 @@ EVENT_PROFILES.update({f'first{n}':(f'ws63-pcm-psk4m-mcs10-v10-first{n}-margin-d
 
 
 COORDINATOR_REVISIONS=('pcm_start_commit_version','pcm_start_budget_version','pcm_cold_control_version','pcm_pending_start_rx_version','pcm_start_hold_version','pcm_auth_budget_version','pcm_core_scan_version')
-TRANSPORT_REVISIONS=('pcm_sdu_receipt_version','pcm_body_periodic_journal_version','pcm_body_periodic_version','native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','native_rx_custody_version','pcm_retired_report_version','pcm_fault_source_version')
+TRANSPORT_REVISIONS=('native_crypto_publication_version','pcm_sdu_receipt_version','pcm_body_periodic_journal_version','pcm_body_periodic_version','native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','native_rx_custody_version','pcm_retired_report_version','pcm_fault_source_version')
 def tx_storage_policy(build):
     """Versioned owned storage, distinct from the retained ALIGN4 test alias."""
     version=build.get('pcm_tx_storage_version',0);alignment=build.get('pcm_tx_storage_alignment',0)
@@ -318,6 +318,9 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
     validates its own exact version/configuration before using this helper.
     """
     if type(periodic_body) is not bool:raise ValueError('explicit periodic capture selection required')
+    publication=[b.get('native_crypto_publication_version',0) for b in expected.values()]
+    if len(publication)!=2 or any(type(v) is not int or v not in (0,1) for v in publication) or publication[0]!=publication[1]:
+        raise ValueError('matching typed native crypto publication versions required for controlled capture')
     if periodic_body:
         if peer_reset:raise ValueError('periodic BODY capture excludes fault reset')
         for b in expected.values():periodic_body_profile(dict(b,control_node=b.get('node')))

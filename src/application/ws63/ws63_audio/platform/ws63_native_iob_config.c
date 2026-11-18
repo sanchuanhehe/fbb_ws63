@@ -639,15 +639,9 @@ void evt_task_gle_iob_init_sed(void *opaque)
     if (b && owned(env)==b) {
         volatile uint16_t *s=sed(b->handle);
         if(s)install_phy(b,s);else b->failed=1;
-#ifdef WS63_AUDIO_PARENT_AUTH
-        if(b->config.crypto_epoch) {
-            b->admission=ws63_parent_crypto_install_iob(b->config.parent_acb,
-                b->config.generation,b->config.crypto_epoch,b->config.shared_pid,b->handle,b->config.role);
-            b->crypto_owned=(uint8_t)ws63_parent_crypto_iob_owned(b->config.parent_acb,
-                b->config.generation,b->config.crypto_epoch,b->handle);
-            if(b->admission!=AUDIO_OK)b->failed=1;
-        }
-#endif
+        /* Geometry is initialized here, but a child key/IV is not consumed
+         * until the pure publication guard succeeds below. A parent reference
+         * can advance between these original constructor callbacks. */
         b->installed=(uint8_t)!b->failed;
         if(b->config.phy_profile && !observe_phy(b))b->failed=1;
     }
@@ -720,14 +714,14 @@ audio_result ws63_native_iob_secure(uint16_t handle,uint32_t generation)
     }
     osal_irq_restore(k);return r;
 }
-static int matches(binding *b)
+static int matches_layout(binding *b,unsigned protection)
 {
     const uint8_t *e=b->env; const ws63_native_iob_config *c=&b->config;
     volatile uint16_t *s=sed(b->handle);
     if(s && c->map_valid) {
         if(!map_matches(s,c->sed_map)) return 0;
     }
-    return s && b->installed && !b->failed && crypto_live(b)==AUDIO_OK && e[6]==0x83 && e[42]==c->role &&
+    return s && b->installed && !b->failed && e[6]==0x83 && e[42]==c->role &&
         get32(e+100)==c->group_ticks && get32(e+104)==c->reservation_ticks &&
         get32(e+108)==c->reservation_ticks && get16(e+74)==c->first_offset_ticks &&
         get16(e+76)==c->event_ticks && get16(e+346)==c->event_count &&
@@ -735,11 +729,13 @@ static int matches(binding *b)
         get32(e+120)==c->shared_crc24 && e[351]==1 && e[352]==1 && e[353]==1 && e[354]==1 &&
         s[3]==(uint16_t)b->syncword && s[4]==(uint16_t)(b->syncword>>16) &&
         s[5]==(uint16_t)c->shared_crc24 && (s[6]&0xffu)==(c->shared_crc24>>16) &&
-        (s[2]&0x0f00u)==(c->crypto_epoch?0x0f00u:0u) &&
+        (s[2]&0x0f00u)==protection &&
         (s[78]&0x1ffu)==c->first_offset_ticks && s[50]==c->event_ticks &&
         s[49]==(uint16_t)(0x1100u|c->event_count) &&
         (s[31]&0x1fffu)==c->event_count && (s[45]>>8)==c->event_count;
 }
+static int matches(binding *b)
+{ return matches_layout(b,b->config.crypto_epoch?0x0f00u:0u) && crypto_live(b)==AUDIO_OK; }
 
 #ifdef WS63_AUDIO_LLCP
 /* Capture exactly the original constructor's argument while its stack borrow
@@ -765,19 +761,36 @@ int evt_task_comm_task_start(void *env,const void *parameters)
 int evt_task_gle_iob_create_es_task(void *env, const void *parameters)
 {
     unsigned key=osal_irq_lock(); binding *b=owned(env);
+    /* Only this exact, still-unpublished constructor may see plaintext SED
+     * geometry for a requested secure child. Runtime/unowned callers keep the
+     * full security predicate and cannot acquire another installation path. */
+    unsigned deferred=(unsigned)(b && constructing() && b==pending &&
+        b->config.crypto_epoch && !b->crypto_owned && b->config.follow_parent && b->config.guard);
     if(b && b->config.phy_profile && !observe_phy(b))b->failed=1;
     if(b && b->config.follow_parent) {
         b->lm=lm_comm_get_desc_env(b->handle);
         if(!b->lm || b->handle==b->config.parent_acb) b->failed=1;
     }
-    if ((constructing() && b!=pending) || (b && (!matches(b) || b->scheduler_called))) {
+    if ((constructing() && b!=pending) ||
+        (b && (!(deferred?matches_layout(b,0):matches(b)) || b->scheduler_called))) {
         if (pending && constructing()) { pending->failed=1; }
         if (b) { b->failed=1; }
         osal_irq_restore(key); return -1; /* native create/fsm_create unwind */
     }
     if(b && b->config.guard) {
         b->admission=b->config.guard(b->config.guard_user,b->handle,0);
+#ifdef WS63_AUDIO_PARENT_AUTH
+        if(b->admission==AUDIO_OK && deferred) {
+            b->admission=ws63_parent_crypto_install_iob(b->config.parent_acb,
+                b->config.generation,b->config.crypto_epoch,b->config.shared_pid,b->handle,b->config.role);
+            /* Track partial writes before testing the result. A failed enable
+             * still burns its identity and retains real ownership until reap. */
+            b->crypto_owned=(uint8_t)ws63_parent_crypto_iob_owned(b->config.parent_acb,
+                b->config.generation,b->config.crypto_epoch,b->handle);
+        }
+#endif
         if(b->admission==AUDIO_OK)b->admission=crypto_live(b);
+        if(b->admission==AUDIO_OK && !matches(b))b->admission=AUDIO_E_DATA;
         if(b->admission!=AUDIO_OK) { b->failed=1;osal_irq_restore(key);return -1; }
         b->scheduler_called=1;
         int status=native_evt_task_gle_iob_create_es_task(env,parameters);

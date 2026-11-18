@@ -2602,3 +2602,12 @@ END/RETIRED_REPORT_CAPTURE/parked原行实际存在，原脚本仅认正常标�
 发布guard与crypto消耗顺序的安全整改，不放宽1us比较/重用已消耗身份；再接续
 固定矩阵。源码候选、1264模型/1388工具/两SDK仍分别有效，硬件优化保持未验证，
 完整goal ACTIVE。
+
+2026-11-18 接续90f906e2：原生crypto消耗顺序修复的软件节点完成。init_sed只做
+几何，精确pending构造在create_es纯guard通过后安装crypto并完整读回；未消耗的
+STALE/BUSY可沿原native解卷后重构，已消耗/部分安装保护不变。1264/1265 ASan/
+UBSan、1390工具、A/B四SDK/静态安装边与栈审计完成，未计实板通过。独立原库构造
+间隔未见MIC查询；模型仍有Controller/clock/native夹具。新metadata/link审计
+publication1，旧0保留；首次.word假边FAIL及修正记录保留。新A/B都含本修复，
+差别只为原Host/入口顺序；旧首轮失败与余7轮未执行仍在。证据见sync-frame-
+contract.md及crypto-publication-software-20261118-r1，原M0～M5 ACTIVE。

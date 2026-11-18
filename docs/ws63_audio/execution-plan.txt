@@ -5619,3 +5619,12 @@ scheduled0；0源帧，不计RX效果。按预声明规则停止，余7轮/B未�
 20261118-r1/review.json。下一优先检查原init_sed/create_es_task的纯guard与crypto
 消耗顺序，保留全部父/map/phase/安全/资源检查；只有安全整改与候选冻结后再接续
 协议硬件闭环。不是将1us当允许容差，也不把失败结果改为通过，M0～M5 ACTIVE。
+
+2026-11-18 90f906e2后：已在原native层将child crypto安装从init_sed延至纯发布
+guard成功后，保留同一IRQ区间内安全/完整SED读回及发布后复核。预guard拒绝不烧
+身份，原env/LM完全解卷后才沿现有未消耗重试；部分写入/已发布失败仍保留/回收。
+1264/1265主机、1390工具、A/B共4SDK/静态边与栈审计通过。接续同一ABBA实验，两
+Arms都含crypto修复，仅Host入口开关不同；旧失败和未执行7轮不倒填。readonly
+preflight支持新授权诊断复位，T closing1/旧quiet=false保留，非全资源/恢复通过。
+详sync-frame-contract.md及crypto-publication-software-20261118-r1。先提交冻结，
+再真实两板验证；不追加无关模型，不移动r1/扩大容差/缓存/credit或更改封装布局。

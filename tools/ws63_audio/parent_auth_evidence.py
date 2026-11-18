@@ -328,11 +328,13 @@ def observe_secure_ssap(data, properties, parent_auth, maximum_sdu=320):
     result['pass']=all(checks.values());return result
 
 
-def linked_iso_install(disassembly,build=None):
+def linked_iso_install(disassembly,build=None,*,publication=False):
     """Private construction/retirement edges; never a secure-PCM verdict."""
+    if type(publication) is not bool:raise ValueError('typed publication installation selection required')
+    constructor='evt_task_gle_iob_create_es_task' if publication else 'evt_task_gle_iob_init_sed'
     edges = {
-        'constructor_installs_private_material': ('evt_task_gle_iob_init_sed', 'ws63_parent_crypto_install_iob'),
-        'constructor_tracks_partial_owner': ('evt_task_gle_iob_init_sed', 'ws63_parent_crypto_iob_owned'),
+        'constructor_installs_private_material': (constructor, 'ws63_parent_crypto_install_iob'),
+        'constructor_tracks_partial_owner': (constructor, 'ws63_parent_crypto_iob_owned'),
         'real_session_key_setter': ('ws63_parent_crypto_install_iob', 'encrypt_set_ccmctr_session_key'),
         'real_iv_setter': ('ws63_parent_crypto_install_iob', 'encrypt_set_ccmctr_initial_vector'),
         'real_cipher_and_mic_enable': ('ws63_parent_crypto_install_iob', 'encrypt_enable_ccmctr_enc'),
@@ -344,13 +346,25 @@ def linked_iso_install(disassembly,build=None):
     bodies = re.findall(r'^[0-9a-f]+ <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)', disassembly, re.M | re.S)
     checks = {key: sum(name == caller and '<'+callee+'>' in code for name, code in bodies) == 1
               for key, (caller, callee) in edges.items()}
+    if publication:
+        from stack_audit import instructions
+        from wake_budget_evidence import _sites,_reachable
+        checks={key:sum(name==caller and len(_sites(instructions(body),callee))==1
+                       for name,body in bodies)==1 for key,(caller,callee) in edges.items()}
+        selected={name:instructions(code) for name,code in bodies if name in (constructor,'evt_task_gle_iob_init_sed')}
+        code=selected.get(constructor,[])
+        installs=_sites(code,'ws63_parent_crypto_install_iob');native=_sites(code,'native_evt_task_gle_iob_create_es_task')
+        checks['no_initialization_crypto_consumption']=sum(name=='evt_task_gle_iob_init_sed' for name,_ in bodies)==1 and not _sites(selected.get('evt_task_gle_iob_init_sed',[]),'ws63_parent_crypto_install_iob')
+        checks['install_to_native_publication_path']=bool(len(installs)==1 and native and
+            any(_reachable(code,installs[0],site,set()) for site in native))
     from relay_budget_evidence import linked_channel_edge
     reaper=linked_channel_edge(disassembly,'ws63_native_iob_reap_configured',build)
     checks['host_reaps_private_installation']=reaper['pass_']
     if not all(checks.values()):
         raise RuntimeError('Private ISO installation link audit failed: '+repr(checks))
     return {'scope': 'linked private constructor/retirement only; no secure profile, scheduling or RF acceptance',
-            'checks': checks, 'reaper_path':reaper,'full_acceptance': False}
+            'checks': checks, 'reaper_path':reaper,'publication_version':int(publication),
+            'indirect_guard_order_proven':False,'full_acceptance': False}
 
 
 def linked_secure_pcm(disassembly,build=None,*,media_rebind=False):

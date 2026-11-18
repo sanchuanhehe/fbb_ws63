@@ -175,11 +175,17 @@ int native_evt_task_gle_iob_start_cbk(void *task,const void *info)
 }
 static int expected_native_status;
 static ws63_native_iob_config requested;
+#ifdef WS63_AUDIO_PARENT_AUTH
+static unsigned secure_damage,crypto_writes,crypto_enable_failed;
+#endif
 static unsigned guard_calls;static audio_result guard_pre,guard_post;
 static audio_result guard(void *user,uint16_t handle,int published)
 {
     assert(user==&requested && irq && task_lock && handle<8);
     assert(guard_calls==(unsigned)published);++guard_calls;
+#ifdef WS63_AUDIO_PARENT_AUTH
+    if(requested.crypto_epoch)assert(crypto_writes==(published?3u:0u));
+#endif
     return published?guard_post:guard_pre;
 }
 static uint8_t input[80], copied[80];
@@ -189,7 +195,6 @@ static void wr16(uint8_t *p,uint16_t v) { p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8); 
 static void wr32(uint8_t *p,uint32_t v) { wr16(p,(uint16_t)v);wr16(p+2,(uint16_t)(v>>16)); }
 static uint16_t *sed(uint16_t id) { return (uint16_t *)(ws63_test_em+g_em_comm_sed_offset+196u*id); }
 #ifdef WS63_AUDIO_PARENT_AUTH
-static unsigned secure_damage,crypto_writes,crypto_enable_failed;
 static int parent_secure_alive=1;
 static uint8_t secure_key[16],secure_iv[8];
 int ws63_native_llcp_parent_alive(uint16_t h,uint32_t g)
@@ -199,7 +204,7 @@ unsigned gle_sm_link_is_encrypted(uint16_t h) { assert(irq && !in_irq && !h);ret
 void native_lm_gle_acb_set_iv(unsigned alg,uint16_t h,uint8_t *iv)
 { assert(alg==1 && !h);iv[0]^=0x63; }
 void __real_encrypt_set_ccmctr_session_key(unsigned alg,uint16_t h,const uint8_t *key)
-{ assert(alg==1);if(h) { assert(irq);memcpy(secure_key,key,16);++crypto_writes; } }
+{ assert(alg==1);if(h) { assert(irq && guard_calls==1);memcpy(secure_key,key,16);++crypto_writes; } }
 void encrypt_set_ccmctr_initial_vector(unsigned alg,uint16_t h,const uint8_t *iv)
 { assert(irq && alg==1 && h);memcpy(secure_iv,iv,8);++crypto_writes; }
 void encrypt_enable_ccmctr_enc(unsigned alg,unsigned protection,uint16_t h,unsigned tx,unsigned rx)
@@ -252,6 +257,9 @@ void native_evt_task_gle_iob_init_sed(void *ptr)
         ws63_native_iob_build out;
         assert(ws63_native_iob_start_configured(input,&requested,&out)==AUDIO_E_BUSY);
     }
+#ifdef WS63_AUDIO_PARENT_AUTH
+    if(requested.crypto_epoch)assert(!crypto_writes);
+#endif
 }
 int evt_task_comm_task_start(void *,const void *);
 static unsigned comm_start_calls;static void *comm_start_env;static const void *comm_start_parameters;
@@ -1144,7 +1152,7 @@ static void profile_installation(void)
 #ifdef WS63_AUDIO_PARENT_AUTH
 static void secure_installation(void)
 {
-    for(unsigned role=0;role<2;role++)for(unsigned fault=0;fault<14;fault++) {
+    for(unsigned role=0;role<2;role++)for(unsigned fault=0;fault<16;fault++) {
         reset();ws63_parent_crypto owner={0};
         secure_damage=crypto_writes=crypto_enable_failed=0;parent_secure_alive=1;
         requested.role=(uint8_t)role;requested.map_valid=requested.follow_parent=1;
@@ -1165,13 +1173,23 @@ static void secure_installation(void)
         if(fault==4) { failure=5;expected_native_status=-1; }
         if(fault==5)guard_post=AUDIO_E_STALE;
         if(fault==6)parent_secure_alive=0;
-        if(fault>=12)guard_pre=fault==12?AUDIO_E_STALE:AUDIO_E_BUSY;
+        if(fault>=12)guard_pre=fault==12?AUDIO_E_STALE:fault==13?AUDIO_E_BUSY:fault==14?AUDIO_E_TIMEOUT:AUDIO_E_CANCELLED;
         unsigned before=scheduled;ws63_native_iob_build build;
         audio_result r=ws63_native_iob_start_configured(input,&requested,&build);
-        assert(build.crypto_consumed==(fault!=1 && fault!=2 && fault!=6));
+        assert(build.crypto_consumed==(fault<12 && fault!=1 && fault!=2 && fault!=6));
         if(fault>=12) {
             assert(r==guard_pre && build.admission==guard_pre && !build.retained && !owner.iso_active);
-            assert(owner.claim_installed && crypto_writes==3 && scheduled==before);
+            assert(!owner.claim_installed && !crypto_writes && scheduled==before);
+            if(fault==12 || fault==13) {
+                /* Native construction fully unwound before another attempt.
+                 * No namespace was consumed; the same claimed epoch/ID may
+                 * reach one actual secure installation after a fresh guard. */
+                assert(!active[build.handle] && !lm[build.handle]);
+                guard_calls=0;guard_pre=AUDIO_OK;
+                assert(ws63_native_iob_start_configured(input,&requested,&build)==AUDIO_OK &&
+                    build.crypto_consumed && build.scheduler_called && owner.iso_active &&
+                    owner.claim_installed && crypto_writes==3 && scheduled==before+1u);
+            }
         } else if(fault>=1 && fault<=6) {
             assert(r!=AUDIO_OK);
             if(fault<=3 || fault==6) {

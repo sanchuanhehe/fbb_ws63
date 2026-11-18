@@ -142,6 +142,32 @@ class AuthEvidence(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             linked_iso_install(text+'00004000 <reap_crypto>:\n jal <ws63_parent_crypto_retire_iob>\n')
 
+    def test_publication_installer_keeps_legacy_contract_and_rejects_early_or_fake_edges(self):
+        bodies={
+            'evt_task_gle_iob_init_sed':['native_evt_task_gle_iob_init_sed'],
+            'evt_task_gle_iob_create_es_task':['ws63_parent_crypto_install_iob','ws63_parent_crypto_iob_owned','native_evt_task_gle_iob_create_es_task'],
+            'ws63_parent_crypto_install_iob':['encrypt_set_ccmctr_session_key','encrypt_set_ccmctr_initial_vector','encrypt_enable_ccmctr_enc'],
+            'ws63_native_channel_poll':['ws63_native_iob_reap_configured'],
+            'reap_crypto':['ws63_parent_crypto_retire_iob'],
+            'crypto_live':['ws63_parent_crypto_iob_live'],
+            'evt_task_gle_iob_start_cbk':['crypto_live']}
+        def render():
+            return ''.join(f'{4096+i*64:08x} <{name}>:\n'+''.join(
+                f' {4096+i*64+j*4:x}: 000000ef jal ra,4000 <{callee}>\n' for j,callee in enumerate(calls))+'\n'
+                for i,(name,calls) in enumerate(bodies.items()))
+        text=render();r=linked_iso_install(text,publication=True)
+        self.assertEqual(r['publication_version'],1);self.assertEqual(len(r['checks']),11)
+        self.assertFalse(r['indirect_guard_order_proven']);self.assertFalse(r['full_acceptance'])
+        with self.assertRaises(RuntimeError):linked_iso_install(text)
+        bodies['evt_task_gle_iob_init_sed'].append('ws63_parent_crypto_install_iob')
+        with self.assertRaises(RuntimeError):linked_iso_install(render(),publication=True)
+        bodies['evt_task_gle_iob_init_sed'].pop()
+        for call in bodies['evt_task_gle_iob_create_es_task']:
+            damaged=text.replace(f'jal ra,4000 <{call}>',f'.word 4000 <{call}>')
+            with self.assertRaises(RuntimeError):linked_iso_install(damaged,publication=True)
+        for value in (1,None,'1'):
+            with self.assertRaises(ValueError):linked_iso_install(text,publication=value)
+
     def test_retained_secure_rebind_profile_is_typed_and_does_not_relabel_legacy(self):
         from pcm_profile import campaign_profile
         b=dict(pcm_session_audit=True,pcm_secure_experiment=True,pcm_secure_rebind_version=1)
