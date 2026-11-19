@@ -2314,6 +2314,7 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
             return source_stop_gate();
         }
         if(endpoint.stop_requested) { op=AUDIO_STOP;break; }
+#ifndef WS63_AUDIO_PCM_RELAY_SOURCE
         /* A native retirement may arrive after the regular Host poll but
          * before this producer. Only the actual owning task can take DONE and
          * update public credit. One bounded pass, no submit retry or wait. */
@@ -2328,6 +2329,11 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
         if(endpoint.fault)return endpoint.fault;
         if(audio_get_state(endpoint.context)==AUDIO_STOPPING)return source_stop_gate();
         if(endpoint.phase!=STREAM)return 0; /* callbacks may advance lifecycle */
+#endif
+        /* Relay already copied this SDU before Host entry. The legacy credit
+         * helper can run a full public poll and transmit that copy before the
+         * explicit source flush. Keep fresh native/session/credit collection
+         * in that flush and the regular Host poll, with all original guards. */
         uint64_t now=uapi_tcxo_get_us();
         if(endpoint.source_alignment_pending) {
             audio_result r=source_alignment_poll(&now);

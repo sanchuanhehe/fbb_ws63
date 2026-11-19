@@ -1204,3 +1204,64 @@ build_audio仅构建，`--artifact-root`仅允许仓库音频artifacts或/tmp子
 60ms缓存/r1/2ms/credit2/无线时隙及原验收器。首事件map/真实安装、标准BODY到正式
 任务回调和数字sink、补零/取消/UNKNOWN、TX退休分别报告。RF仍309未改接，因此
 唯一线上头/重复封装及跨芯片互通继续未知；不阻塞本次具备条件的两板验证。
+
+## 2026-11-20：3ef92899首轮实板及已证实的Host提前下交
+
+真实执行新relay第1轮G301/T305；严格`periodic_restart_lifecycle_observed=false`，
+原四轮立即停止，2/3/4未执行，不重跑刷过。原control-result.json及冻结读取器的
+独立重放完全相同。两板首事件/live map、安装/读回和原生BODY/描述符均有证据。
+1203产生且公开提交接受；272正式应用内容正确且数字消费，898补零；403次Host
+准入迟拒、383次Host派发晚，native错误0，不将它们称作空口丢包。16个有界正式
+回调CRC样本与模式独立核对；没有逐次补零结案或RF证明。4段真实首末产生跨度
+2.988881..3.020667s，40s仅观察窗口。2个已正式交付尾帧正常DRAIN消费。
+
+TX1066次native提交=编程=退休=取回，全部UNCONFIRMED；公开另137 expired与native
+expired0分账。公开1203=1066+137，不等于逐ticket或空口结果证明。末源代次G109/300、
+T298/300超3ms，总budget最大5402/6431us；不要把这些600个末代job当成全1203个。
+36个Host栈checkpoint有限最大4116/8192，无overflow，不证明完整栈或relay4KiB上界。
+
+严格生命周期观测false具体含T post-TX owner证据缺失。其标准控制、STOP保留/再次
+START、最终RELEASE、native/public回收各自直接检查均通过；先保存单独退休审查，
+再用匹配本轮ELF与flash元数据做资源-only停核读取，2×13字段全0且CPU恢复，未强制
+释放、清零或复位。原false不改，也不借此执行原矩阵第2轮。实际当前固件为R G301/
+T305，并非后续修复版本。
+
+发现第一个明确接口不一致：relay在Host之前公开复制PCM，而Host STREAM仍调用
+原“产生前取回credit”helper。该helper在credit0时会调用完整`audio_ws63_host_poll`
+（session poll+audio_poll），能够实际发送已排队副本。因此随后标记的显式flush
+有时已经没有queued数据；G末代300只有30、T只有27完整profile，T first4中后三个
+steps0/post-TX全0。它不是硬件缺少头的证据，更不是可通过观测放宽解决的问题。
+
+最小修复只在relay模式移除这个旧预产生pass；默认Host仍原样保留。显式flush继续
+正常`audio_session_backend_poll`→有界pre-RX→`audio_backend_poll_tx`→原guarded RX/
+sink及重设绝对deadline，普通Host poll继续收退休、处理STOP/security/control/credit。
+没有删除Controller生效前守卫、扩大credit/池、改缓存/r1/2ms或无线时隙。公共输入
+和F=B+4/D=F+3/BODY323/MIC4不变；P0−2没有新写入。
+
+实际endpoint/core/work测试现在模拟旧collection helper的full-poll副作用，要求
+Host导入note后，在显式flush前不能发送或调用旧collection。两实际C回归clang
+ASan/UBSan/默认LSan通过。新relay phase/flush显式复用已有owner-v2完整两代窗口
+（不是只把旧generation编号视为合法）；新增完整收据/缺失/重复/错parent测试。
+1503工具测试通过，旧v1仍原解析。对本FAIL做独立posthoc owner-v2可闭合两个source/
+phase身份，但flush仍因partial/steps缺失FAIL；原采集结果不替换。
+
+两修复SDK和全部link审计通过，454组件与构建前一致。旧预产生helper可被移除，
+对应链接审计改为实际flush的session刷新、guarded public TX及原service owner退休
+调用边界，不保留无效函数来凑符号。新镜像SHA256：
+- node1：022eef80d7474a325077e97a2c374fb26a655890cb3657b3674a7f00c7948737
+- node2：e419202db46a08b3fc8a267c5219ed5a1a5e19cb37950e87e52c7f6089d7ab58
+本节发布时新镜像未实板，`configs/pcm-body-relay-handoff.json`单独冻结H301/H305/
+H305/H301，各端两代nominal3s/40s观察。保留原停止矩阵，不将H当成补跑或改判。
+
+证据：relay-source-hardware-20261120-r1的177输入SHA索引
+b21d597fb6471a6bf109195a394a28ed0a865c2a828e2e903181d3f6ab4612c7；
+readiness-relay-source-20261120-r1保存原计划、停止驱动、独立退休审查和实际终态。
+relay-handoff-fix-software-20261120-r1保存修复构建命令/454源码SHA/日志，两个
+build-relay-handoff-node*-20261120-r1保存ELF/map/固件/审计。索引只证字节完整，
+不代表质量通过。按用户空间整理授权，已将本次两失败构建的精确原始字节存入并
+完整复验tar.xz后，删150MB重复展开副本与322MB临时副本，永久r3和所有旧证据保留；
+cleanup-receipt.json明确路径/哈希，未清理其他任务。
+
+下一立即执行H新四轮的安全预检/真实两角色验证；若仍有缺失或不安全按原规则停止。
+本局部修复不关闭旧两字节错位、EM重叠、TX状态未知、正式交付缺口、RF/互通、
+逐补零、物理r1误差、E2E校准、安全恢复、普通SLE、高格式/AUTO及长测/M0～M5。

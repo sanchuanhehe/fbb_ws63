@@ -13,7 +13,7 @@ def selected_relay(node=1):
         pcm_tx_accept_frontier_version=1,pcm_relay_source_version=1,pcm_source_job_version=2)
 
 
-def fixture(*,post=False,failed=False):
+def fixture(*,post=False,failed=False,retained=False):
     data=failure_models.R1Failures.post_fixture() if post else wake_models.WakeBudget.source_jobs_fixture(failed_first=failed)[0]
     jobs=rows(data,'SOURCE_JOB_SAMPLE','slot parent generation post index ticket due_us generated_us host_enter_us host_exit_us valid result irq')
     data=data.replace(b'SOURCE_JOB_SCOPE result=0 version=1',b'SOURCE_JOB_SCOPE result=0 version=2')
@@ -28,7 +28,19 @@ def fixture(*,post=False,failed=False):
         text+=line('RELAY_JOB_SAMPLE',version=1,slot=j['slot'],parent=7,generation=19,post=j['post'],index=j['index'],ticket=j['ticket'],producer_enter_us=j['generated_us']-200,producer_exit_us=j['generated_us']+3,irq=0)
     for index,generation,submitted,rejected,start,end in ((0,18,300,0,6000000,9000000),(1,19,599 if failed else 600,int(failed),9900000,13000000)):
         text+=line('CYCLE',index=index,generation=generation,submitted=submitted,rejected=rejected,irq=0)
-        text+=line('CYCLE_TIME',version=2,index=index,parent=7,generation=generation,request_us=start-1000,start_us=start,end_us=end,period_us=10000,bytes=320,valid=1,frozen=1,irq=0)
+        text+=line('CYCLE_TIME',version=2,index=index,parent=7,session=1,generation=generation,request_us=start-1000,start_us=start,end_us=end,period_us=10000,bytes=320,valid=1,frozen=1,scope='accepted-request-to-completed-STOP-local',irq=0)
+        if retained:
+            from pcm_restart_evidence import _CYCLE_SCHEMAS
+            first=jobs[0]['generated_us'] if index else start+1000
+            values=dict(index=index,generation=generation,generated=300,first_index=0,last_index=299,
+                first_us=first,last_us=first+2990000,stop_observed_us=end-1,stop_kind=1,clock_errors=0)
+            for tag,(fields,scope) in _CYCLE_SCHEMAS.items():
+                if tag=='CYCLE_TIME':continue
+                text+=line(tag,version=2,**{k:values.get(k,0) for k in fields.split()},scope=scope,irq=0)
+            text+=line('CYCLE_APP_DEVIATION',version=1,parent=7,generation=generation,epoch=0,
+                first_generation=0,last_generation=0,samples=0,invalid=0,early=0,cutoff=0,saturated=0,
+                min_us=0,max_us=0,**{'b'+str(i):0 for i in range(8)},max_generation=0,max_sequence=0,
+                max_target_us=0,max_observed_us=0,scope='per-stream-content-valid-callback-local-target',physical_bound_verified=0,irq=0)
     text+=line('SOURCE_RUN',version=1,parent=7,generation=19,generated=300,first_index=0,last_index=299,first_us=jobs[0]['generated_us'],last_us=jobs[0]['generated_us']+2990000,clock_errors=0,irq=0)
     if failed:
         r=rows(data,'SOURCE_REJECT','slot generation index generated_us result due_us irq')[0]
@@ -46,6 +58,14 @@ def fixture(*,post=False,failed=False):
 
 
 class RelaySource(unittest.TestCase):
+    def test_declared_retained_failure_owner_requires_complete_receipts(self):
+        raw=fixture(post=True,retained=True)
+        r=post_phase_observation(raw,7,19,relay_version=1,retained_cycles=2)
+        self.assertTrue(r['observation_pass'],r)
+        time=next(l for l in raw.splitlines(keepends=True) if b'CYCLE_TIME version=2 index=0 ' in l)
+        for bad in (raw.replace(time,b''),raw+time,raw.replace(time,time.replace(b'parent=7',b'parent=8'))):
+            self.assertFalse(post_phase_observation(bad,7,19,relay_version=1,retained_cycles=2)['observation_pass'])
+
     def test_typed_matching_manifest(self):
         self.assertEqual(periodic_body_profile(selected_relay())['relay_source_version'],1)
         periodic_body_capture_profile({'23121301':selected_relay(1),'23121305':selected_relay(2)})

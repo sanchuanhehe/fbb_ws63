@@ -1,0 +1,97 @@
+{
+  "version": 1,
+  "reference_recipe": "pcm-body-relay-source.json",
+  "arguments": [
+    "--service-db",
+    "--service-properties",
+    "--service-config",
+    "--service-channel",
+    "--pcm-session",
+    "--startup-policy",
+    "ready-gate",
+    "--iob-open-lead-events",
+    "20",
+    "--parent-timeout-ms",
+    "5000",
+    "--pcm-duration-ms",
+    "3000",
+    "--pcm-body-periodic",
+    "--pcm-secure",
+    "--parent-fresh-pair",
+    "--pcm-layout-capture",
+    "--pcm-tx-envelope",
+    "--pcm-rx-envelope",
+    "--pcm-post-phases",
+    "--pcm-body-task-service",
+    "--pcm-rx-admission-trace",
+    "--pcm-body-host-budget-us",
+    "2000",
+    "--pcm-pre-tx-ingress",
+    "--pcm-tx-native-frontier",
+    "--pcm-source-priority",
+    "--pcm-restart",
+    "--pcm-tx-checked-copy",
+    "--pcm-tx-irq-cost",
+    "--pcm-ready-project",
+    "--pcm-host-stages",
+    "--pcm-host-history",
+    "--pcm-source-handoff",
+    "--pcm-post-tx-cost",
+    "--pcm-relay-source"
+  ],
+  "rounds": [
+    {
+      "index": 1,
+      "G": "23121301",
+      "arm": "H"
+    },
+    {
+      "index": 2,
+      "G": "23121305",
+      "arm": "H"
+    },
+    {
+      "index": 3,
+      "G": "23121305",
+      "arm": "H"
+    },
+    {
+      "index": 4,
+      "G": "23121301",
+      "arm": "H"
+    }
+  ],
+  "streams_per_boot": 2,
+  "source_trigger_ms": 3000,
+  "observation_seconds": 40,
+  "scope": "Four fixed new relay-handoff corrected images, not continuation/retry of the stopped 3ef92899 matrix. Remove pre-generation full poll from relay Host import; same PCM/layout/radio/cache/r1/2ms/credit and original quality gates.",
+  "device_effects": "Authorized301/305 app flash/nRESET; strict normal retirement before resource-only halt/read/resume; no other devices, wire or media parameters changed.",
+  "stop_rule": "Stop on unsafe retirement/resource debt or missing selected producer/Host identity evidence. Preserve quality FAILs and all attempts; no retry or forced cleanup.",
+  "images": {
+    "H": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-relay-handoff-node1-20261120-r1",
+        "files": {
+          "manifest.json": "631ce2234b48cf833ef589722379c90c82f8cd132ccfa2e5cda797065ef3d0e9",
+          "ws63-audio.elf": "8046dccf32f45a4c267041f4bdb139bd6766dbb5dac588754c2424b260d3a83e",
+          "ws63-audio-sign.bin": "022eef80d7474a325077e97a2c374fb26a655890cb3657b3674a7f00c7948737"
+        },
+        "component_files": 454,
+        "component_same": true
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-relay-handoff-node2-20261120-r1",
+        "files": {
+          "manifest.json": "7dd3a132e19f650c883b763ca9ac39d80b8e4412e8eb50fc5272078012a29c67",
+          "ws63-audio.elf": "b3b42c9cb4f155cbbf002b7fa6883b1c0678f0bfd4ab4c27f8d5fe91a90bcefd",
+          "ws63-audio-sign.bin": "e419202db46a08b3fc8a267c5219ed5a1a5e19cb37950e87e52c7f6089d7ab58"
+        },
+        "component_files": 454,
+        "component_same": true
+      }
+    ]
+  },
+  "full_acceptance": false
+}

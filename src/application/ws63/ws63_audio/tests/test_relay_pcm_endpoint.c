@@ -1,6 +1,8 @@
 /* Actual endpoint/public core/work slot; native transport, timer/kernel are fixtures. */
 static void interrupt_generation(void);
+static void collect_poll_hook(void);
 #define TEST_PCM_GENERATION_HOOK interrupt_generation
+#define TEST_PCM_COLLECT_HOOK collect_poll_hook
 #define main legacy_endpoint_models_not_run
 #include "test_pcm_endpoint.c"
 #undef main
@@ -35,6 +37,10 @@ static void interrupt_generation(void)
     assert(task_id==11 && endpoint.relay_running && !irq);
     task_id=15;assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK);task_id=11;
 }
+/* The real legacy collection helper may run a full public poll when credit
+ * is exhausted. Model its side effect, not a harmless counter-only stub. */
+static void collect_poll_hook(void)
+{ assert(audio_poll(&core)==AUDIO_OK); }
 static void relay_host(void *unused)
 {
     (void)unused;assert(task_id==15 && !irq_depth && !irq);++relay_callbacks;
@@ -46,7 +52,9 @@ static void relay_host(void *unused)
         assert(audio_poll(&core)==AUDIO_OK);return;
     }
     unsigned ran=0;
+    unsigned collected_before=collect_requests,transmitted_before=transmissions;
     int result=audio_pcm_endpoint_poll_priority(endpoint.parent_generation,&ran);
+    assert(collect_requests==collected_before && transmissions==transmitted_before);
     if(expected_source_error) {
         assert(result==expected_source_error);expected_source_error=AUDIO_OK;clock_us+=500;return;
     }

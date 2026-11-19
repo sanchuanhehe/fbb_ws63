@@ -324,3 +324,12 @@ and build only are device-free; existing flasher/campaign/retired-only snapshot
 tools retain authorized301/305 app flash/nRESET/halt-read-resume effects. Stop
 on unresolved retirement or missing selected evidence, retain every quality
 FAIL. Not a public capability, RF/interop, WCET or M0-M5 completion statement.
+
+`pcm-body-relay-handoff.json`: four new fixed H301/H305/H305/H301 images after
+removing the legacy pre-generation full poll from relay Host import. It is not
+a continuation of the stopped3ef92899 matrix (only round1 executed). Same args,
+320B/10ms/BODY323/MIC4/layout/cache/r1/2ms/credit/radio; fresh session and guarded
+TX checks remain in the explicit flush. Explicit retained owner-v2 receipts
+join failure phases, with legacy results untouched. Build/JSON no device effects;
+existing authorized flasher/capture/retired-only snapshot effects apply. Two
+nominal3s source epochs,40s observation, original quality gates and stop rules.

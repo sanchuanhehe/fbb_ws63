@@ -334,14 +334,16 @@ def linked_post_phases(assembly,build=None,*,relay=False):
     return dict(scope='selected executable-symbol boundaries/order only, not whole-CFG or cycle/response proof',checks=checks,selected=selected,full_acceptance=False)
 
 
-def post_phase_observation(data,parent,stream,*,relay_version=0):
+def post_phase_observation(data,parent,stream,*,relay_version=0,retained_cycles=None):
     """Same-post source intervals; failure RX and local TX are NOT one SDU.
 
     Capture kind1 is current source work; kind2 is the exact preceding returned
     callback. Other old sources remain UNKNOWN. Gaps include observation,
     preemption and IRQ time; they are not CPU costs or a scheduler/WCET proof.
     """
-    jobs=source_job_observation(data,parent,stream,relay_version=relay_version);failure=r1_failure_observation(data,parent,stream)
+    jobs=source_job_observation(data,parent,stream,relay_version=relay_version)
+    failure=r1_failure_observation(data,parent,stream,
+        **(dict(owner_revision=2,expected_cycles=retained_cycles) if retained_cycles is not None else {}))
     sf='version parent generation attempts submit_returns flush_returns invalid max_generation_us max_submit_us max_before_flush_us max_flush_us irq'
     scope=_row(data,'SOURCE_POST_SCOPE',sf,'PCM');errors=[];prefix=[];failures=[];owners={}
     fields='version slot parent generation post index ticket mask generation_enter_us submit_enter_us submitted_us flush_enter_us flush_return_us flush_result irq'
@@ -454,7 +456,7 @@ def post_phase_observation(data,parent,stream,*,relay_version=0):
         failure_source_observed=any(p['kind'] for p in failures),full_acceptance=False,physical_bound_verified=False)
 
 
-def source_flush_observation(data,parent,stream,revision,*,pre_tx_ingress=0,relay_version=0):
+def source_flush_observation(data,parent,stream,revision,*,pre_tx_ingress=0,relay_version=0,retained_cycles=None):
     """Exact existing source jobs, three additional task clocks; no CPU/WCET proof."""
     result=dict(observation_pass=False,full_acceptance=False,physical_bound_verified=False,
         causation_proven=False,scope='same-source-flush-wall-includes-IRQ-preemption-and-observation')
@@ -468,7 +470,7 @@ def source_flush_observation(data,parent,stream,revision,*,pre_tx_ingress=0,rela
         if not revision:
             if any(t in data for t in tags):raise ValueError('unselected source flush records')
             return dict(result,observation_pass=True,selected=False)
-        base=post_phase_observation(data,parent,stream,relay_version=relay_version)
+        base=post_phase_observation(data,parent,stream,relay_version=relay_version,retained_cycles=retained_cycles)
         if not base['observation_pass']:raise ValueError('owned complete source/post/failure records required')
         sf='version parent generation completed profiled partial invalid samples capacity omitted max_backend_us max_tx_us max_rx_us max_tail_us extra_clocks irq'
         scope=_row(data,'SOURCE_FLUSH_SCOPE',sf,'PCM')
@@ -1175,7 +1177,8 @@ def main():
             elif any(tag in data for tag in (b'[AUDIOPCM] HOST_HISTORY ',b'[AUDIOPCM] R1_STAGE_HISTORY ',b'[AUDIOPCM] R1_STAGE_POINT ')):
                 raise ValueError('undeclared Host history records')
             if b.get('pcm_post_phase_version',0)==1:
-                phase=post_phase_observation(data,child['generation'],stream['generation'],relay_version=b.get('pcm_relay_source_version',0))
+                phase=post_phase_observation(data,child['generation'],stream['generation'],relay_version=b.get('pcm_relay_source_version',0),
+                    retained_cycles=2 if b.get('pcm_relay_source_version',0) and b.get('pcm_host_history_version',0) else None)
                 boards[serial]['post_phases']=phase
                 boards[serial]['observation_pass'] &= phase['observation_pass']
             elif any(tag in data for tag in (b'[AUDIOPCM] SOURCE_POST_',b'[AUDIOPCM] R1_SOURCE_POST ')):

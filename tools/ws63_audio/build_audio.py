@@ -763,6 +763,16 @@ def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,pla
         'deadline_uses_native_start':('ws63_native_deadline_at','uapi_timer_start'),
         'deadline_cancels_native_timer':('ws63_native_deadline_cancel','uapi_timer_stop'),
     }
+    if relay_source:
+        # The pre-generation collector is legacy-only: its full public poll
+        # would drain the copy already accepted by the relay before this flush.
+        for key in ('Host_collects_retired_for_next_source','source_collection_uses_service_owner',
+                    'source_collection_uses_public_worker','service_collection_uses_channel_owner',
+                    'channel_collection_uses_bounded_takes'):
+            edges.pop(key)
+        edges['relay_flush_refreshes_real_session']=('audio_ws63_host_flush_submissions','audio_session_backend_poll')
+        edges['relay_flush_uses_guarded_public_TX']=('audio_ws63_host_flush_submissions','audio_backend_poll_tx')
+        edges['relay_regular_owner_collects_retired']=('work','tx_completions')
     if type(stop_cancel) is not bool:raise ValueError('typed local CANCEL call audit required')
     if stop_cancel:edges['endpoint_requests_public_cancel']=('pcm_endpoint_poll_owned','audio_request_stop')
     if type(stop_slow) is not bool:raise ValueError('typed slow STOP call audit required')

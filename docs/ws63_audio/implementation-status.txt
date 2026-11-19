@@ -1,3 +1,19 @@
+2026-11-20 首轮relay实板FAIL已保存，修正Host交接后再冻结新四轮，goal ACTIVE
+3ef92899计划4轮在第1轮G301/T305停止，2..4未执行；原严格生命周期观测false不改。
+1203产生/公开接受，272正式=数字消费/内容重复0，898补零；403准入迟拒/383派发晚，
+无native错误。1066原生接受=退休=取回/credit2，公开另137 expired，TX仍UNCONFIRMED。
+四段实际源首末2.988881..3.020667s，40s只是观察；2尾帧DRAIN。独立复核正常协议/
+native/public退休后13字段每板全0/CPU恢复；不把post-TX观测失败当成资源仍被引用。
+根因判别：relay已复制的数据在旧“产生前取退休credit”helper的full poll中提前下交，
+显式flush多数空跑；T前三个post-TX记录因此缺失。新隔离relay跳过该旧预产生pass，
+显式flush仍执行fresh session/control/security/credit/native检查，普通Host原路径不改。
+实际C加入full-poll副作用夹具，2项sanitizer/1503工具和两修复SDK通过；未新实板。
+另将新relay phase/flush接入已有owner-v2两代窗口校验，旧v1/原FAIL仍保留；旧轮
+posthoc owner闭合也仍flush FAIL。新H四轮301/305/305/301已冻结独立配置，不是原轮补跑。
+布局P0/F/D、缓存/r1/2ms/credit/无线均不变。详delivery-time-contract.md和
+relay-source-hardware-20261120-r1、relay-handoff-fix-software-20261120-r1。
+唯一RF/跨芯片、逐补零/时延、安全恢复、SLE、高格式/AUTO/长测/M0～M5继续未完成。
+
 2026-11-20 relay正式SDK候选及v2证据读取已冻结，goal ACTIVE
 接5b3854d2：只开放精确保留BODY的--pcm-relay-source；manifest明确relay1/job2。
 454组件文件与两次构建快照一致；两板SDK及原call/新增relay审计通过，1502工具测试
