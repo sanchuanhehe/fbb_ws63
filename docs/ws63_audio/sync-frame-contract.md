@@ -1,3 +1,8 @@
+最新故障实板：100e48a0四个固定父复位幸存端均经正式BODY链接收，204正式=消费，
+16冻结callback CRC、8首native BODY独立拆码；原整体FAIL不改，4个幸存端closing0/
+13资源字段0/credit2。没有自动重连、连续PCM/空口唯一封装/第三方通过。F=B+4、
+D=F+3、320B/BODY323/原MIC与align4保护均未改；细节见fault-recovery.txt最新节。
+
 最新实板：2026-11-19 f9b28de1固定4轮尝试，3轮经标准BODY正式回调/数字sink完成
 同通道两次START/STOP；末A305在PCM前prehost失败，不补跑、不算PCM。1084正式=消费/
 97补零/1210安全退休UNCONFIRMED，质量仍FAIL。B诊断16次/派生789，正式投影789次。

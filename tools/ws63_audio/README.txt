@@ -1,3 +1,26 @@
+100e48a0 fault hardware evidence
+-------------------------------
+Four fixed survivor-role faults observed; 204 formal=consumed,16 callback CRCs,
+320 native submissions reconciled (318 programmed/returned,2 cancelled), all
+survivor13fields0 and CPUs resumed. Original aggregate FAILs remain. Not auto
+secure recovery/normal quality/RF/E2E/M5. Cold output3.48..4.03s is post-retirement.
+See docs/ws63_audio/fault-recovery.txt for every failure, source span and hashes.
+
+Frozen public completion inventory (read-only device operation)
+-------------------------------------------------------------
+periodic_native_snapshot.py SERIAL BUILD NEW_OUTPUT --flash-record FLASH_JSON
+ --body-restart-resources --fault-public
+Requires matching callback-revision1 retained BODY and prior proven fault /
+native/control retirement. DOES bounded halt/read/resume; NEVER reset, free,
+write app memory, follow pointers or invoke firmware. Reads exact DWARF fields
+from the existing frozen slot plus original13 resources. Default snapshots and
+all13zero gate unchanged. Exit0 also requires frozen counts/pools self-consistent.
+Match parent/session/node/source_generation/captured_us to original UART before
+using it: self-consistency alone does not prove that association. No per-ticket
+native mapping or RX/air success proof. Dependencies: existing venv, GDB/OpenOCD.
+The last T305 snapshot65=62UNCONFIRMED+2cancelled+1failed; first3 partitions were
+not read before reset. Do not infer the single missing native ticket from totals.
+
 BODY fault detail/callback revision1
 -----------------------------------
 The fixed candidate exports existing TX ledger only after the exact fault /

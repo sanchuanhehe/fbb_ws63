@@ -1,3 +1,15 @@
+2026-11-19 100e48a0 BODY四个父复位幸存端退休通过（goal ACTIVE）
+固定G301/T305、G305/T301两种映射，各板作为G/T幸存一次，4/4物理故障均执行；
+原整体FAIL不改。正式=消费204、91补零、16回调CRC、8首native BODY拆码通过；
+源实际首末549440..989972us非30s持续。native320=318装载/退休+2取消，取回320/
+credit2，4幸存端原13字段0（closing0）/CPU恢复；目标复位归零不算软件回收。
+公开321/native320差额1未逐票据定位。末轮冻结统计65=62 UNCONFIRMED+2取消+1失败，
+仅该轮分区已读回，不推导前3轮或空口结果。冷输出3.48..4.03s在退休后，需在未来
+自动恢复前处理。软件13模型/2SDK/1451工具；精确原失败/固件SHA/复现/封存见
+fault-recovery.txt和body-fault-report-hardware-20261119-r1。最终两板无活动PCM。
+本轮无自动安全重连或恢复后PCM，缺流/失步/新代次安全fence/正常协商继续优先；
+高目标/AUTO/SLE/校准时延/RF第三方/持续PCM与M0～M5长测仍未完成，goal不关闭。
+
 2026-11-19 BODY故障账本/正式callback冷出口候选冻结，goal ACTIVE
 原r2物理故障G301生成100/正式=消费50/补零42后退休，缺TX账本且closing1，原FAIL保留。
 19a2793c增加retained-native/polling解绑门禁，成功detach才清closing但保留fault。

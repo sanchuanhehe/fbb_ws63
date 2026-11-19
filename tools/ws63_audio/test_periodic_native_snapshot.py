@@ -144,4 +144,24 @@ class SnapshotTests(unittest.TestCase):
         r=first_rx_source_relation(later,p);self.assertTrue(r['observation_pass']);self.assertFalse(r['mapped_to_sampled_post'])
 
 
+    def test_frozen_fault_public_partition_keeps_original_resource_gate(self):
+        from periodic_native_snapshot import FAULT_PUBLIC,frozen_outcomes
+        self.assertEqual(fields(False),QUIET)
+        self.assertEqual(fields(False,fault_public=True),dict(QUIET,**FAULT_PUBLIC))
+        for bad in (True,1,None):
+            with self.assertRaises(ValueError):fields(True,fault_public=bad)
+        v=dict.fromkeys(FAULT_PUBLIC,0)
+        v.update(retired_used=1,frozen_parent=1,frozen_session=1,frozen_node=2,frozen_source_generation=1,
+            frozen_capture_us=13376931,frozen_submitted=65,frozen_tx_unconfirmed=62,
+            frozen_tx_cancelled=2,frozen_tx_failed=1,frozen_credits=2)
+        q=frozen_outcomes(v,True);self.assertTrue(q['observation_pass'])
+        self.assertFalse(q['per_ticket_native_mapping_proven']);self.assertFalse(q['formal_RX_proven']);self.assertFalse(q['air_success_proven'])
+        self.assertFalse(frozen_outcomes(v,False)['observation_pass'])
+        for k,bad in (('retired_used',0),('retired_dropped',1),('frozen_parent',0),('frozen_node',3),
+            ('frozen_tx_unconfirmed',63),('frozen_credits',1),('frozen_tx_used',1),('frozen_tx_cancelled',True)):
+            with self.subTest(k=k):self.assertFalse(frozen_outcomes(dict(v,**{k:bad}),True)['observation_pass'])
+        for k in v:
+            small=dict(v);small.pop(k);self.assertFalse(frozen_outcomes(small,True)['observation_pass'])
+
+
 if __name__=='__main__':unittest.main()

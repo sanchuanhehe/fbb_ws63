@@ -1,3 +1,82 @@
+2026-11-19 100e48a0 BODY四个有界父复位幸存端退休通过，完整goal仍ACTIVE
+-------------------------------------------------------------------------
+固定r3四次全部执行且没有补跑：
+
+轮次  G/T板号       nRESET目标   幸存端  正式=消费  补零   原生提交/装载/退休/取回
+1     G301/T305     T305         G301    52         41     100/100/100/100
+2     G305/T301     G305         T301    48          3      56/55/55/56
+3     G305/T301     T301         G305    54         38     100/100/100/100
+4     G301/T305     G301         T305    50          9      64/63/63/64
+
+每轮均保留原整体pass=false；新的fault_retirement_observed和media_fault_retirement_
+observed只表示下述限定事实。两板分别作为G/T幸存者各一次，未对reset目标冒称软件
+回收。触发为现有live native OPEN READY；不是实时public START。主机最小250ms，
+实际等416.768..419.276ms（含200ms采集轮询），不称无线精确时刻或端到端时延。
+
+幸存端合计321源生成/321公开接受，204次正式任务PCM回调且实际数字消费204，
+补零91；bad/duplicate/IRQ应用错误计数均0，16条冻结formal callback独立重建320B
+斜坡CRC通过。8条首TX/RX原生BODY捕获分别独立拆出320B业务/323B BODY、完整段0/
+组内SDU0；它们是诊断捕获，不等于正式收到同一帧。第一轮native RX首frame0但
+正式首样本frame1，不混作成功接收。链路PDU/全局会话与组内SDU作用域仍分开。
+
+源实际首末生成跨度549440..989972us；30s仅观察窗口，不能写成30s持续PCM。
+G幸存者首观察为WAIT_STOP的TIMEOUT(-8)，T为STREAM中的STALE(-7)；端点line766
+是事件记录点，不是最初失效指令。部分源关闭的首次观察远晚于最后实际生成，间隔
+不算持续采样。原生错误描述符285，均保留raw/masked，不命名为CRC/MIC/flush，
+不将其与91补零或native→正式22条差额逐帧对应，不计算本批稳态丢包率。
+
+原生320次提交=318次装载/安全退休+2次装载前取消，取回320、free2，native过期/
+安全准入计数0。失败/取消也归还安全退休额度，不以发送成功为前提。公开接受321
+与native320的差额1保留；首次UART没有完整公开结果类别，不按tx_error猜空口失败。
+在最后幸存端仍保存快照时，用只读DWARF模式核实同一parent/session/generation/
+captured_us：末轮65=62 UNCONFIRMED+2 CANCELLED+1 FAILED、公开过期0、成功0、
+池占用0/credit2。这个总量分区不是逐票据对应；不能把唯一FAILED直接指认为那条
+未进入native的SDU。前3轮公开完成类别未同样读回，不推导整批321的细分类。
+
+新19a2793c解绑后的closing确为0；四个幸存端原13字段全0、CPU恢复，source/native/
+control/public/material退休顺序及故障身份保留，FAULTED不改成正常CLOSED。56和64
+native提交里各1条取消，与已装载条目共享正确回收；这不是空口成功或自动重传证明。
+末目标G301重启后仅发现/扫描，无新PCM attach/READY/源；额外清点13字段0并恢复CPU，
+只记硬复位后的库存，不记它的软件退休。最终G301/T305均无活动PCM/板端实验。
+Host记录峰4068/8192，不越7KiB工程余量，但非全部异常/加密/ROM上下文栈界。
+
+冷报告在所有真实退休/源job结束之后才输出，四次耗时3.478490..4.033469s。
+这是阻塞诊断输出，不是退休耗时或媒体时延；当前secure自动重连仍关闭。今后开放
+自动恢复前必须处理这种冷输出对下一会话的等待，不能用本轮宣称≤5s恢复。
+
+保留失败：bc23659d/r1第一轮未触发（正常两代），原后三次未执行；e75368a0/r2已
+复位但缺TX账本、closing1/quiet=false，原后三次未执行。r3是明确冻结的新候选，
+不替换这些原FAIL。旧板额外读回证实FAULTED6/native_retired1/polling0/bound0/
+owner0/物理音频引用0，仅closing残留；没有写RAM或强清资源。preflight误将build.
+retained当历史成功标志期待1，实际构造器该字段表示未安全交接的保留（成功为0）；
+原错误记录保留，按实际源码/已完成一致快照修正离线假设，未再次halt或伪造quiet。
+
+软件：13/13相关Clang ASan/UBSan、两SDK和ELF实际fault/source-job/ledger调用审计
+通过；新增正式只读公开统计模式后工具1451/1451。最初模型把旧origin/reconnect夹具
+混入BODY的错误、早期1440声明门禁构建失败、一次测试缩进错误都保留，没有刷失败
+镜像或将夹具说成Controller执行。组件静态SRAM输入段128592B，OPEN2912/入口2944，
+均未增加；非整机RAM/动态峰值。原r1 SDK失败仅1次，后r2两个有效SDK各通过。
+
+源码100e48a0（含19a2793c），镜像build-body-fault-report-node{1,2}-20261119-r2；
+完整SHA和模型/SDK命令见body-fault-report-software-20261119-r1/candidate-freeze.json。
+固件、ELF/map、原UART/复位/快照、每轮完整指令和原FAIL均已保留；封存索引本轮
+2560个输入（最终精确数及提交号见commit-receipt.json）。独立复核：
+
+  .hs-fbb venv/python3 artifacts/ws63-audio/body-fault-report-hardware-20261119-r1/seal.py
+
+这里使用/home/sanchuanhehe/.hs-fbb/venv/bin/python3，从repo根运行。只读旧捕获并写
+分析，不操作设备。原frozen observer导入hardware_session时需devices.py，首次独立
+回放ModuleNotFound保留；external-readonly-deps保存同100e48a0的只读模块并以显式
+PYTHONPATH导入，未调用Session或设备函数，未改任何原捕获/原结果。四次重放与原
+result逐字段相同。正式工具依赖/操作边界在README.txt；last public ledger通过原
+13字段门槛后读取原冻结槽，既不修改载荷也不当正式RX证据。
+
+后续：继续正式BODY缺流/失步与父连接恢复、安全新代次fence/重新协商；本轮只安全
+停在PARKED，没有重新建链或恢复音频，普通SLE/持续PCM/校准E2E/高格式低时延/AUTO/
+第三方RF/1h-24h/1000循环/每角色100恢复均未执行。各轮setup复位，不证明同一次
+启动跨100次恢复无堆增长；第一次fault时已有的RX尾帧即时取消、第二代媒体故障及
+旧事件等仍需独立覆盖。保留原M0～M5门槛，不能以本项或CRC/资源观察关闭goal。
+
 2026-11-19 BODY故障冷出口与正式回调快照候选冻结（尚无修复后硬件结果）
 -------------------------------------------------------------------------
 承接19a2793c解绑修复。旧r2实板已物理复位并安全退休，但TX_LEDGER没有输出。根因：
