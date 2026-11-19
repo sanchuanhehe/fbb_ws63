@@ -8,7 +8,7 @@ import re
 from empty_update_evidence import board as common_board,pair,rows
 from channel_map_evidence import campaign as map_campaign
 from event_fence_evidence import campaign as fence_campaign
-from pcm_profile import campaign_profile,selected
+from pcm_profile import campaign_profile,selected,periodic_body_capture_profile
 from update_install_evidence import linked
 from verify_evidence import verify
 from secure_pcm_evidence import campaign_boot_epoch
@@ -65,7 +65,9 @@ def board(data,identity,open_wire,*,sdu,reservation_us,retirement_version=0):
 
 
 def campaign(path):
-    path=Path(path);meta=json.loads((path/'campaign.json').read_text());campaign_profile(meta['expected_boards'])
+    path=Path(path);meta=json.loads((path/'campaign.json').read_text())
+    body=any(b.get('pcm_body_media_update_version',0) for b in meta['expected_boards'].values())
+    (periodic_body_capture_profile if body else campaign_profile)(meta['expected_boards'])
     maps=map_campaign(path);fences=fence_campaign(path);boards={};selection={}
     for serial,expected in meta['expected_boards'].items():
         build=Path(expected['build']);m=json.loads((build/'manifest.json').read_text())
@@ -75,7 +77,7 @@ def campaign(path):
             type(m.get('iob_update_empty_phase_version')) is not int or m.get('iob_update_empty_phase_version')!=0 or
             m.get('pcm_session_audit') is not True):raise ValueError('explicit verified running-media update builds required')
         version=m.get('service_channel_selected_parent_version',0)
-        if (type(version) is not int or version not in (0,1) or
+        if (type(version) is not int or version not in ((2,) if body else (0,1)) or
             type(expected.get('service_channel_selected_parent_version',0)) is not int or
             expected.get('service_channel_selected_parent_version',0)!=version):
             raise ValueError('typed matching selected-parent witness version required')
@@ -84,7 +86,9 @@ def campaign(path):
             type(expected.get('iob_media_retirement_version',0)) is not int or
             expected.get('iob_media_retirement_version',0)!=retirement):
             raise ValueError('typed matching post-retirement media witness version required')
-        linked((build/'linked.asm').read_text(),media=True,selected_parent=bool(version),application_return=retirement==2)
+        if body and (type(m.get('pcm_body_media_update_version')) is not int or m['pcm_body_media_update_version']!=1):
+            raise ValueError('explicit BODY MEDIA build/expected scope mismatch')
+        linked((build/'linked.asm').read_text(),media=True,selected_parent=bool(version),application_return=retirement==2,body_periodic=body)
         data,proof=selected_uart(path,serial,expected);selection[serial]=proof
         if (proof['uart_sha256']!=maps['inputs'][serial]['raw_sha256'] or
             hashlib.sha256(data).hexdigest()!=maps['inputs'][serial]['selected_sha256']):raise ValueError('UART changed between reviews')

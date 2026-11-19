@@ -13,6 +13,10 @@ def linked(assembly,*,media=False,selected_parent=False,application_return=False
     bodies={}
     for m in re.finditer(r'^[0-9a-f]+ <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S):
         bodies.setdefault(m[1],[]).append(m[2])
+    if body_periodic and 'receive_identity' not in bodies:
+        clones=[name for name in bodies if re.fullmatch(r'receive_identity(?:\.(?:isra|constprop)\.\d+)+',name)]
+        if len(clones)!=1:raise ValueError('unique BODY receive_identity source clone required')
+        bodies['receive_identity']=bodies[clones[0]]
     def calls(name):
         if name not in bodies:raise ValueError('missing update function '+name)
         if len(bodies[name])!=1:raise ValueError('ambiguous update audit function '+name)
