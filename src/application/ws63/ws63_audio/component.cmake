@@ -217,7 +217,9 @@ if("$ENV{WS63_AUDIO_CONTROL_NODE}" MATCHES "^[12]$")
                             if(NOT "$ENV{WS63_AUDIO_PCM_STOP_CANCEL}" STREQUAL "1" OR NOT "$ENV{WS63_AUDIO_PCM_BODY_PERIODIC}" STREQUAL "1")
                                 message(FATAL_ERROR "Explicit application/radio role requires retained BODY CANCEL")
                             endif()
-                            set_property(SOURCE ${WS63_AUDIO_DIR}/app/audio_control.c APPEND PROPERTY COMPILE_DEFINITIONS
+                            # The entry/control properties are assigned below;
+                            # a per-source append here would be overwritten.
+                            list(APPEND AUDIO_CONTROL_DEFINITIONS
                                 WS63_AUDIO_PCM_CLIENT_RADIO_ROLE=$ENV{WS63_AUDIO_PCM_CLIENT_RADIO_ROLE})
                         endif()
                         if("$ENV{WS63_AUDIO_PCM_STOP_SLOW_NODE}" MATCHES "^[12]$")

@@ -968,3 +968,8 @@ DRAIN/CANCEL结果保持原范围。输出application-radio-role-software-202611
 名义3s，观察40s。node1实际应T且本地CANCEL，node2实际G且DRAIN；仍用正式应用
 PCM内容/消费/资源检查，保持所有质量FAIL。client-serial选的是应用node1而非G。
 角色不符或未安全退休则停，不以调试器改角色/强清资源重试。SDK、硬件尚未执行。
+
+首次801c07dd SDK node1在新compiled-marker检查失败即停止，未烧录。CMake后续
+统一设置audio_control/entry定义覆盖了提前的per-source append，导致选择未进入
+固件；已改入既有AUDIO_CONTROL_DEFINITIONS单一列表。失败构建/日志保留r1，
+新两SDK使用r2；不能将这次编译选择遗漏当在线协商失败或悄悄复用旧镜像。
