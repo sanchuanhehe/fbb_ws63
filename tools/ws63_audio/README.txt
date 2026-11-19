@@ -8219,3 +8219,13 @@ Controller stamp token; keep exact reference, age and identity checks. Tests
 now omit the nonexistent fields. Frozen failed captures are never rewritten;
 posthoc output is a separate reader revision, not a new hardware run or pass.
 BODY provider8-run matrix stopped after2; see controller-clock-provider.md.
+
+Host continuation (2026-11-20): build_audio --pcm-host-continuation is an
+isolated ordinary-clock retained relay/handoff BODY selection, default OFF.
+No new task/PCM queue or ISR app work; original native FIFO, one urgent tail
+per relay publication, immutable scalar token. host_continuation_evidence.py
+reads cold boot counters and selected sized ELF call sites; not a timing/media
+pass. Test: python3 -m unittest discover -s tools/ws63_audio -p
+test_host_continuation.py. Readers/tests do not change devices. Build only
+creates artifacts; existing flasher/reset/campaign effects apply separately.
+Original native_work/relay regression executable and CTest names are retained.

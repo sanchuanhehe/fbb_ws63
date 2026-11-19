@@ -13,6 +13,9 @@ static void *relay_instance,*relay_arg;
 static int relay_fsm;
 void *g_gle_fsminst=&relay_fsm;
 static unsigned irq_depth,relay_ran,relay_callbacks,scope_only,request_start,close_on_generation,flush_drain_early;
+#ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
+static unsigned continuation_inject;
+#endif
 static audio_result expected_source_error;
 static uint32_t next_parent=30;
 unsigned osal_irq_lock(void){return irq_depth++;}
@@ -23,7 +26,11 @@ unsigned LOS_EventRead(EVENT_CB_S *e,unsigned m,unsigned mode,unsigned ticks)
 {(void)e;(void)m;(void)mode;(void)ticks;assert(0);return 0;}
 void fsm_event_func_external(void *p,native_cb run,native_cb cancel,void *arg,uint32_t flag)
 {
-    assert(!irq_depth && !irq && task_id==11 && flag==1 && !relay_queued);
+    assert(!irq_depth && !irq && (task_id==11
+#ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
+        || task_id==15
+#endif
+        ) && flag==1 && !relay_queued);
     relay_instance=p;relay_arg=arg;relay_queued=run;relay_cancel=cancel;
 }
 audio_result audio_ws63_host_next_receive(uint32_t generation,uint64_t *due)
@@ -76,6 +83,9 @@ static void relay_host(void *unused)
         assert(ws63_native_work_flush_step(2)==AUDIO_OK);
     }
     if(ran)assert(ws63_native_work_flush_end(AUDIO_OK)==AUDIO_OK);
+#ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
+    if(continuation_inject){continuation_inject=0;irq=1;ws63_native_work_notify_receive();irq=0;}
+#endif
 }
 static void relay_run(int cancel)
 {
@@ -245,6 +255,16 @@ int main(void)
     source_and_cancel(1);source_and_cancel(2);priority_and_epochs();stop_before_host(1);stop_before_host(2);
     generation_stop_and_credit();
     actual_total_budget();rejected_partial_identity();
+#ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
+    relay_setup(1);continuation_inject=1;
+    assert(ws63_native_work_kick()==AUDIO_OK && endpoint.relay_pending);relay_run(0);
+    assert(relay_queued && !endpoint.relay_pending && endpoint.relay_produced==1 && transmissions==1);
+    relay_run(0);task_id=15;ws63_host_continuation_stats continuation;
+    assert(ws63_native_work_continuation_read(&continuation)==AUDIO_OK && continuation.posted==1 &&
+        continuation.executed==1 && !continuation.cancelled && !continuation.queued && !continuation.overflow);
+    assert(endpoint.relay_produced==1 && transmissions==1 && !core.stats.tx_used && core.stats.credits==2);
+    relay_finish();
+#endif
     assert(!irq_depth && !locked && !irq);
     puts("actual relay endpoint/core/work: copy, total time, cancellation, urgent Host and STOP gates pass; native/kernel fixtures");
 }

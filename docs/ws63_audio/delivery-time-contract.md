@@ -1497,3 +1497,30 @@ P/U正式消费834/822、补零350/371，观察不足以证明改善；U T305 ma
 资源0，不证明空口或端到端。原始与修复reader结果/哈希/阶段及跨两代计数范围见
 controller-clock-provider.md最新节，2251输入索引。下一仍处理P的source-flush跨目标
 及Host到期等待；没有标准容差/物理误差/最坏上界新结论。
+
+## 2026-11-20 单次Host接续：省去已通知工作的relay往返
+
+原P失败的timer已在Host退出前触发、下一Host仍在目标后约1.7ms才进入，是需要区分的
+一类等待；另有source-flush跨目标，不能据此解释全部迟到。此前U时钟提供器未改善，
+本次使用普通P读钟，显式排除Controller provider，不改变r1/2ms/60ms/credit/PHY。
+
+复用现有native_work单槽与原生functional FIFO。当前用户回调、source_host_leave和
+原trace退出之后，若有已通知deadline/control/RX且owner/实例/上下文仍有效，最多发布
+一个Host接续；新回调仍走原ws63_audio_control_poll的安全、父连接、STOP、接收等守卫。
+接续不执行producer、不调用应用或Controller RX/TX于ISR，不占用新PCM池或任务。
+每次普通relay发布仅给一个预算，接续自己不能恢复预算；后续urgent保留原dirty唤醒，
+不形成无限Host循环或假称普通SLE公平性已被证明。
+
+原生fsm_event_func_external的已查输入对象确认成功路径经fsm_q_buf_write，未初始化
+分支直接取消借用参数。为避免原调用返回前的新发布与旧取消别名，隔离构建把参数改为
+单调32bit发布token；native只原样传回，不是Controller指针。token不重置，0无效、
+UINT32_MAX拒绝后续发布。旧token的执行/取消均不触碰新pending槽。取消立即发生时
+安全回原relay；若不匹配的队列实现同步执行接续，阻止应用递归，报告inline并保留唤醒。
+正常默认未启用，不改普通SDK行为。
+
+boot计数HOST_CONTINUATION记录posted/executed/cancelled/queued及重叠原因；不逐帧
+print，不把counts当响应上界。实际C模型包含实现本体，可模拟token末值而不导出固件
+测试setter；新增端点/公开core/work组合在原生后续回调确认同一PCM不被再生成/发送。
+6项sanitizer与1519工具通过；队列/内核/时间/native边界为夹具，不是实板或ROM调度
+证明。原ABI及新调用顺序由下一两SDK独立检查，随后直接固定两角色4轮硬件。
+证据artifacts/ws63-audio/host-continuation-software-20261120-r1，提交号见回执。

@@ -1,3 +1,17 @@
+2026-11-20 Host单次原生接续已实现，软件6C/1519工具通过，待SDK/实板
+P记录中timer通知可在原Host回调退出前到达，之后仍经过relay再排队；不是所有迟到
+同因。新隔离flag仅对原P retained relay/handoff BODY：回调、source job和原trace
+完成后，最多登记1个原生Host队列接续，处理已通知deadline/RX/control，禁止源产生、
+新任务/PCM池/ISR应用逻辑。停止/实例身份/Host上下文仍复核，第二次urgent退回原relay。
+参数/缓存/credit/PHY/时间目标不变。原生队列既有ABI为固定借用参数，使用单调32bit
+发布token隔离旧取消/旧执行；不重置或回绕。异常同步调用不递归执行应用，取消后保留
+原dirty唤醒。queued/执行/取消/原因仅boot计数，退休冷输出，不当响应时间保证。
+实际native_work及实际endpoint/core/work组合覆盖原单槽/源所有权、仅一次接续、旧事件、
+取消/inline/STOP/实例改变/溢出；6项ASan/UBSan/default LSan通过，时钟/内核/队列
+仍夹具。1519工具通过；未SDK、未实板，不宣称已改善G交付或3ms预算。
+下一构建两节点/原生队列与调用顺序审计后固定4轮301/305/305/301，沿原P参数；
+先以当前U匹配ELF/flash确认退休，再烧录。高格式/低时延/AUTO及M0～M5仍ACTIVE。
+
 2026-11-20 BODY Controller提供器P/U首两轮完成后停止，未推广；goal ACTIVE
 计划8轮实际执行P G301/T305、U G301/T305各1轮；3..8未执行。第2轮accepted-prefix
 读取器误要求SERVICE_T_REFERENCE的source_generation/ticket(实际没有)，按规则停止。

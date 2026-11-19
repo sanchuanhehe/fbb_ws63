@@ -29,12 +29,39 @@ static struct {
     void (*callback)(void *); void *user,*instance;
     long host_tid,producer_tid; unsigned enabled,pending,have_tid;
     unsigned signal_ready,signal_enabled,dirty,waiting;
+#ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
+    unsigned tail_budget,tail_kind,tail_enqueuing;
+    ws63_host_continuation_stats continuation;
+#endif
     ws63_native_work_stats stats;
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
     void (*producer)(void *);void *producer_user;
     unsigned producing,producer_started;
 #endif
 } work;
+#ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
+static void continuation_count(uint32_t *v)
+{ if(*v==UINT32_MAX)work.continuation.overflow=1;else ++*v; }
+#endif
+static inline void *work_argument(void)
+{
+#ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
+    /* The pinned native queue only returns this scalar unchanged. Never lend
+     * mutable work memory to two publications or let a late old callback
+     * cancel a newer publication. posted is never reset or allowed to wrap. */
+    return (void *)(uintptr_t)work.stats.posted;
+#else
+    return &work;
+#endif
+}
+static inline int work_claim(void *argument)
+{
+#ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
+    return work.stats.posted && argument==work_argument();
+#else
+    return argument==work_argument();
+#endif
+}
 /* Permanent lifetime: stop never destroys storage possibly referenced by IRQ.
  * Only the configure caller can wait, so kernel waiter traversal is bounded1. */
 static EVENT_CB_S wake;
@@ -718,12 +745,18 @@ static void cancel(void *instance,uint32_t event,void *argument)
 {
     (void)instance; (void)event;
     unsigned int key=osal_irq_lock();
+#ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
+    if(!work_claim(argument)) {continuation_count(&work.continuation.stale);osal_irq_restore(key);return;}
+#endif
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
     /* No item has been enqueued for a reserved producer. A stale callback
      * must not release that lease or let another kick reuse its storage. */
-    if(argument==&work && work.producing) {++work.stats.context_errors;osal_irq_restore(key);return;}
+    if(work_claim(argument) && work.producing) {++work.stats.context_errors;osal_irq_restore(key);return;}
 #endif
-    if(argument==&work && work.pending) {
+    if(work_claim(argument) && work.pending) {
+#ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
+        if(work.tail_kind){continuation_count(&work.continuation.cancelled);work.tail_kind=0;}
+#endif
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
         trace_cancel(WS63_WAKE_CANCELLED);
 #endif
@@ -732,14 +765,29 @@ static void cancel(void *instance,uint32_t event,void *argument)
     }
     osal_irq_restore(key);
 }
+#ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
+static void host_continue(void);
+#endif
 static void execute(void *instance,uint32_t event,void *argument)
 {
     (void)event;
     unsigned int key=osal_irq_lock();
-#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
-    if(argument==&work && work.producing) {++work.stats.context_errors;osal_irq_restore(key);return;}
+#ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
+    if(!work_claim(argument)) {continuation_count(&work.continuation.stale);osal_irq_restore(key);return;}
+    if(work.tail_enqueuing) {
+        /* A supported native call queues; do not recursively execute user
+         * work if a changed/fixture implementation invokes us inline. */
+        continuation_count(&work.continuation.inline_refused);
+        if(work.pending && work.tail_kind){continuation_count(&work.continuation.cancelled);++work.stats.cancelled;}
+        work.tail_kind=0;work.pending=0;
+        if(work.enabled && work.signal_enabled && work.dirty)signal_locked();
+        osal_irq_restore(key);return;
+    }
 #endif
-    if(argument!=&work || !work.pending) { osal_irq_restore(key); return; }
+#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+    if(work_claim(argument) && work.producing) {++work.stats.context_errors;osal_irq_restore(key);return;}
+#endif
+    if(!work_claim(argument) || !work.pending) { osal_irq_restore(key); return; }
     if(osal_in_interrupt() || (work.have_tid && work.host_tid!=osal_get_current_tid())
 #ifdef WS63_AUDIO_PCM_RESPONSE_PRIORITY
        || LOS_TaskPriGet((uint32_t)osal_get_current_tid())!=WS63_AUDIO_HOST_PRIORITY
@@ -748,6 +796,9 @@ static void execute(void *instance,uint32_t event,void *argument)
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
         trace_cancel(WS63_WAKE_CONTEXT);
 #endif
+#ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
+        if(work.tail_kind){continuation_count(&work.continuation.cancelled);work.tail_kind=0;}
+#endif
         ++work.stats.context_errors; work.enabled=0; work.pending=0;
         osal_irq_restore(key); return;
     }
@@ -755,8 +806,14 @@ static void execute(void *instance,uint32_t event,void *argument)
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
         trace_cancel(WS63_WAKE_DISABLED);
 #endif
+#ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
+        if(work.tail_kind){continuation_count(&work.continuation.cancelled);work.tail_kind=0;}
+#endif
         work.pending=0; ++work.stats.cancelled; osal_irq_restore(key); return;
     }
+#ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
+    if(work.tail_kind){continuation_count(&work.continuation.executed);work.tail_kind=0;}
+#endif
     work.host_tid=osal_get_current_tid();
 #ifdef WS63_AUDIO_PCM_RELAY_BUDGET
     if(!work.have_tid){relay.stats.host_tid=(uint32_t)work.host_tid;relay.stats.host_initial_priority=LOS_TaskPriGet((uint32_t)work.host_tid);}
@@ -785,7 +842,51 @@ static void execute(void *instance,uint32_t event,void *argument)
      * may already have consumed its wake and got BUSY. Re-arm after release. */
     if(work.enabled && work.signal_enabled && work.dirty) { ++work.stats.rearms;signal_locked(); }
     osal_irq_restore(key);
+#ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
+    host_continue(); /* after the original callback, job and trace have left */
+#endif
 }
+#ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
+static __attribute__((noinline)) void host_continue(void)
+{
+    unsigned key=osal_irq_lock();continuation_count(&work.continuation.checks);
+    unsigned reasons=work.dirty&28u; /* deadline, control and native RX only */
+    if(!reasons || !work.enabled || !work.signal_enabled || work.pending || work.producing ||
+       osal_in_interrupt() || !work.have_tid || work.host_tid!=osal_get_current_tid() ||
+       !work.instance || work.instance!=g_gle_fsminst) {osal_irq_restore(key);return;}
+    if(!work.tail_budget || work.stats.posted==UINT32_MAX) {
+        continuation_count(&work.continuation.deferred);
+        if(work.stats.posted==UINT32_MAX)work.continuation.overflow=1;
+        osal_irq_restore(key);return; /* original dirty relay wake remains */
+    }
+    work.tail_budget=0;work.tail_kind=1;work.tail_enqueuing=1;work.pending=1;++work.stats.posted;
+    continuation_count(&work.continuation.posted);
+    if(reasons&4u)continuation_count(&work.continuation.deadline);
+    if(reasons&8u)continuation_count(&work.continuation.control);
+    if(reasons&16u)continuation_count(&work.continuation.receive);
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+    timing.begin=timing.unposted;timing.end=timing.stats.samples;timing.unposted=timing.end;
+    uint32_t post=work.stats.posted;trace_post_begin();
+#ifdef WS63_AUDIO_PCM_RELAY_BUDGET
+    relay.post_wait_begin_us=relay.post_wait_return_us=0;relay.post_wait_sequence=0;relay.post_wait_result=AUDIO_E_STATE;
+#endif
+#endif
+    void *instance=work.instance,*argument=work_argument();osal_irq_restore(key);
+    fsm_event_func_external(instance,execute,cancel,argument,1); /* queue only, no producer */
+    key=osal_irq_lock();work.tail_enqueuing=0;
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+    trace_post_end(post);
+#endif
+    osal_irq_restore(key);
+}
+audio_result ws63_native_work_continuation_read(ws63_host_continuation_stats *out)
+{
+    if(!out)return AUDIO_E_ARGUMENT;
+    if(osal_in_interrupt() || !work.have_tid || work.host_tid!=osal_get_current_tid())return AUDIO_E_CONTEXT;
+    unsigned key=osal_irq_lock();*out=work.continuation;out->queued=work.pending && work.tail_kind;
+    out->epoch=work.stats.posted;osal_irq_restore(key);return AUDIO_OK;
+}
+#endif
 audio_result ws63_native_work_configure(void (*callback)(void *),void *user)
 {
     if(osal_in_interrupt()) return AUDIO_E_CONTEXT;
@@ -846,6 +947,9 @@ audio_result ws63_native_work_kick(void)
     if(osal_in_interrupt()) return AUDIO_E_CONTEXT;
     unsigned int key=osal_irq_lock();
     if(!work.enabled || !g_gle_fsminst) { osal_irq_restore(key); return AUDIO_E_STATE; }
+#ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
+    if(work.stats.posted==UINT32_MAX){work.continuation.overflow=1;osal_irq_restore(key);return AUDIO_E_RESOURCE;}
+#endif
     if(work.pending) { ++work.stats.coalesced; osal_irq_restore(key); return AUDIO_E_BUSY; }
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
     if(work.producer_tid!=osal_get_current_tid()) {osal_irq_restore(key);return AUDIO_E_CONTEXT;}
@@ -861,6 +965,9 @@ audio_result ws63_native_work_kick(void)
         work.pending=0;osal_irq_restore(key);return AUDIO_E_STATE;
     }
 #endif
+#ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
+    work.tail_budget=1;work.tail_kind=0;
+#endif
     work.pending=1; work.instance=g_gle_fsminst; ++work.stats.posted;
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
     timing.begin=timing.unposted;timing.end=timing.stats.samples;timing.unposted=timing.end;
@@ -868,7 +975,7 @@ audio_result ws63_native_work_kick(void)
     trace_post_begin();
 #endif
     void *instance=work.instance; osal_irq_restore(key);
-    fsm_event_func_external(instance,execute,cancel,&work,1);
+    fsm_event_func_external(instance,execute,cancel,work_argument(),1);
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
     key=osal_irq_lock();trace_post_end(trace_post_id);osal_irq_restore(key);
 #endif

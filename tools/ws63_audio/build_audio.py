@@ -1078,6 +1078,7 @@ def main():
     p.add_argument('--pcm-source-handoff',action='store_true',help='isolated retained BODY: after source/flush/rearm return existing Host slot and resume controls on its next event; no new task/queue/timer')
     p.add_argument('--pcm-relay-source',action='store_true',help='retained BODY: existing relay produces pure PCM into the public fixed pool under the work-slot lease; v2 producer/Host total timing, same native/STOP/deadline owners')
     p.add_argument('--pcm-source-priority',action='store_true',help='isolated pre-TX BODY: one already-due absolute source poll/flush before bulk controls; same guarded producer, no second source call in that Host callback')
+    p.add_argument('--pcm-host-continuation',action='store_true',help='isolated retained relay BODY: one already-notified urgent native Host tail per relay publication; scalar stale-event identity, no producer or ISR app work')
     p.add_argument('--pcm-body-control-service',action='store_true',help='isolated source-priority BODY: guarded already-held SDU delivery after LLCP and auth; no native ingress, source, new deadline or queue')
     p.add_argument('--pcm-body-task-service',action='store_true',help='isolated secure BODY task media service at Host entry and after TX; requires post-phase evidence, no deadline/queue/radio change')
     p.add_argument('--pcm-tx-block-start',action='store_true',help='default-OFF secure periodic BODY F=B storage comparison; same BODY/PCM/lengths, original node restored after safe retirement')
@@ -1088,7 +1089,7 @@ def main():
     if a.pcm_body_periodic:
         defaults=vars(p.parse_args([a.name]));allowed={'name','artifact_root','control_node','service_db','service_properties','service_config',
             'service_channel','pcm_session','startup_policy','iob_open_lead_events','parent_timeout_ms','pcm_duration_ms',
-            'pcm_body_periodic','pcm_controller_clock_capture','pcm_controller_clock_use','pcm_relay_source','pcm_post_tx_cost','pcm_source_handoff','pcm_restart','pcm_tx_checked_copy','pcm_rx_checked_copy','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us','pcm_pre_tx_ingress','pcm_tx_native_frontier','pcm_source_priority','pcm_body_control_service','pcm_tx_irq_cost','pcm_ready_project','pcm_host_stages','pcm_host_history'}
+            'pcm_body_periodic','pcm_host_continuation','pcm_controller_clock_capture','pcm_controller_clock_use','pcm_relay_source','pcm_post_tx_cost','pcm_source_handoff','pcm_restart','pcm_tx_checked_copy','pcm_rx_checked_copy','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us','pcm_pre_tx_ingress','pcm_tx_native_frontier','pcm_source_priority','pcm_body_control_service','pcm_tx_irq_cost','pcm_ready_project','pcm_host_stages','pcm_host_history'}
         if a.pcm_controller_clock_capture!=a.pcm_controller_clock_use:
             p.error('periodic BODY clock experiment requires the paired existing Controller capture+provider')
         if a.pcm_controller_clock_use and not (a.pcm_ready_project and a.pcm_restart and a.pcm_pre_tx_ingress):
@@ -1116,6 +1117,9 @@ def main():
     if a.pcm_pre_tx_ingress and not (a.pcm_body_periodic and a.pcm_body_task_service and a.pcm_post_phases and
         a.pcm_rx_admission_trace and a.pcm_secure and a.pcm_tx_envelope and a.pcm_rx_envelope and a.pcm_body_host_budget_us is not None and not a.pcm_tx_block_start):
         p.error('--pcm-pre-tx-ingress requires explicit secure BODY timing/task/phase/envelope/trace and original layout')
+    if a.pcm_host_continuation and not (a.pcm_relay_source and a.pcm_source_handoff and a.pcm_body_task_service and
+            a.pcm_restart and a.pcm_ready_project and not a.pcm_controller_clock_use):
+        p.error('--pcm-host-continuation requires the retained relay/handoff BODY ready baseline, excludes Controller provider')
     if a.pcm_source_priority and not (a.pcm_pre_tx_ingress and a.pcm_tx_native_frontier):
         p.error('--pcm-source-priority requires isolated pre-TX BODY and native TX frontier evidence')
     if a.pcm_body_control_service and not a.pcm_source_priority:
@@ -1425,6 +1429,7 @@ def main():
     env['WS63_AUDIO_PCM_PRE_TX_INGRESS']=str(int(a.pcm_pre_tx_ingress))
     env['WS63_AUDIO_PCM_POST_TX_COST']=str(int(a.pcm_post_tx_cost))
     env['WS63_AUDIO_PCM_SOURCE_HANDOFF']=str(int(a.pcm_source_handoff))
+    env['WS63_AUDIO_PCM_HOST_CONTINUATION']=str(int(a.pcm_host_continuation))
     env['WS63_AUDIO_PCM_RELAY_SOURCE']=str(int(a.pcm_relay_source))
     env['WS63_AUDIO_PCM_SOURCE_PRIORITY']=str(int(a.pcm_source_priority))
     env['WS63_AUDIO_PCM_BODY_CONTROL_SERVICE']=str(int(a.pcm_body_control_service))
@@ -1558,6 +1563,8 @@ def main():
         raise RuntimeError('timed-TX frontier metadata/compiled record mismatch')
     if (b'SERVICE_REJECT_NATIVE version=1' in raw.read_bytes())!=a.pcm_tx_native_frontier:
         raise RuntimeError('native TX frontier metadata/compiled record mismatch')
+    if (b'HOST_CONTINUATION version=1' in raw.read_bytes())!=a.pcm_host_continuation:
+        raise RuntimeError('Host continuation compiled/manifest mismatch')
     if (b'SERVICE_TX_PREPARE version=1' in raw.read_bytes())!=bool(a.pcm_tx_native_frontier and a.pcm_body_periodic):
         raise RuntimeError('BODY TX preparation marker/selection mismatch')
     if (b'SERVICE_ACCEPT_FRONTIER_SCOPE version=1' in raw.read_bytes())!=a.pcm_tx_native_frontier:
@@ -2156,6 +2163,9 @@ def main():
         if a.pcm_source_priority:
             from relay_budget_evidence import linked_source_priority
             (out/'source-priority-link-audit.json').write_text(json.dumps(linked_source_priority(disassembly,out,post_flush=a.pcm_body_task_service),indent=2)+'\n')
+        if a.pcm_host_continuation:
+            from host_continuation_evidence import linked
+            (out/'host-continuation-link-audit.json').write_text(json.dumps(linked(disassembly,out),indent=2)+'\n')
         if a.pcm_source_handoff:
             from source_handoff_evidence import linked
             (out/'source-handoff-link-audit.json').write_text(json.dumps(linked(disassembly,out),indent=2)+'\n')
@@ -2270,6 +2280,7 @@ def main():
         'pcm_post_tx_cost_version':int(a.pcm_post_tx_cost),
         'pcm_source_handoff_version':int(a.pcm_source_handoff),
         'pcm_relay_source_version':int(a.pcm_relay_source),
+        'pcm_host_continuation_version':int(a.pcm_host_continuation),
         'pcm_body_controller_version':int(a.pcm_body_periodic and a.pcm_controller_clock_use),
         'pcm_tx_prepare_version':int(a.pcm_tx_native_frontier and a.pcm_body_periodic),
         'pcm_source_partial_version':int(a.pcm_relay_source),

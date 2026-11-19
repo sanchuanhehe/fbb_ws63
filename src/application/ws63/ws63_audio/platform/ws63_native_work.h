@@ -19,6 +19,17 @@
 #if defined(WS63_AUDIO_PCM_POST_PHASES) && !defined(WS63_AUDIO_PCM_R1_FAILURES)
 #error "Post phase observations require owned source jobs and frozen R1 failures"
 #endif
+#if defined(WS63_AUDIO_PCM_HOST_CONTINUATION) && (!defined(WS63_AUDIO_PCM_RELAY_SOURCE) || !defined(WS63_AUDIO_PCM_SOURCE_HANDOFF))
+#error "Host continuation requires the existing relay and one-source control handoff"
+#endif
+#ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
+typedef struct {
+    uint32_t checks,posted,executed,cancelled,deferred,stale,inline_refused,overflow;
+    uint32_t deadline,receive,control,queued,epoch;
+} ws63_host_continuation_stats;
+/* Boot-lifetime bounded metadata; no PCM storage. Task/actual Host only. */
+audio_result ws63_native_work_continuation_read(ws63_host_continuation_stats *);
+#endif
 /* Single coalesced work item. configure/kick/stop are task-only; callback runs
  * on native Host FSM, never on the caller or an ISR. user must remain alive
  * until stop returns OK. The native queue may allocate. It also drives source,

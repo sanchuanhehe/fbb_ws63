@@ -3842,17 +3842,43 @@ if(AUDIO_SANITIZERS)
 endif()
 add_test(NAME native_relay_source_single_slot_ownership COMMAND test_native_relay_source)
 
-add_executable(test_relay_pcm_endpoint tests/test_relay_pcm_endpoint.c platform/ws63_native_work.c platform/ws63_control_journal.c)
-target_include_directories(test_relay_pcm_endpoint PRIVATE include core app platform tests/native_stubs)
-target_compile_definitions(test_relay_pcm_endpoint PRIVATE WS63_AUDIO_PCM_RELAY_SOURCE=1
+foreach(relay_endpoint_mode normal continuation)
+    set(relay_endpoint_target test_relay_pcm_endpoint)
+    set(relay_endpoint_test relay_actual_endpoint_core_work_owner)
+    if(relay_endpoint_mode STREQUAL "continuation")
+        set(relay_endpoint_target test_relay_pcm_endpoint_continuation)
+        set(relay_endpoint_test relay_actual_endpoint_core_work_owner_continuation)
+    endif()
+add_executable(${relay_endpoint_target} tests/test_relay_pcm_endpoint.c platform/ws63_native_work.c platform/ws63_control_journal.c)
+target_include_directories(${relay_endpoint_target} PRIVATE include core app platform tests/native_stubs)
+target_compile_definitions(${relay_endpoint_target} PRIVATE WS63_AUDIO_PCM_RELAY_SOURCE=1
     WS63_AUDIO_PCM_BODY_TASK_SERVICE=1
     WS63_AUDIO_PCM_SOURCE_PRIORITY=1 WS63_AUDIO_PCM_POST_PHASES=1 WS63_AUDIO_PCM_SOURCE_JOBS=1
     WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_SERVICE_TIMING=1 WS63_AUDIO_PCM_R1_FAILURES=1
     WS63_AUDIO_PCM_BODY_PERIODIC=1 WS63_AUDIO_PCM_BODY_TRANSPORT=1 WS63_AUDIO_PCM_RECEIVE_BUDGET=1)
-target_compile_options(test_relay_pcm_endpoint PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
-target_link_libraries(test_relay_pcm_endpoint PRIVATE ws63_audio_body_periodic_plain_core)
+target_compile_options(${relay_endpoint_target} PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+target_link_libraries(${relay_endpoint_target} PRIVATE ws63_audio_body_periodic_plain_core)
 if(AUDIO_SANITIZERS)
-    target_compile_options(test_relay_pcm_endpoint PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
-    target_link_options(test_relay_pcm_endpoint PRIVATE -fsanitize=address,undefined)
+    target_compile_options(${relay_endpoint_target} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(${relay_endpoint_target} PRIVATE -fsanitize=address,undefined)
 endif()
-add_test(NAME relay_actual_endpoint_core_work_owner COMMAND test_relay_pcm_endpoint)
+add_test(NAME ${relay_endpoint_test} COMMAND ${relay_endpoint_target})
+    if(relay_endpoint_mode STREQUAL "continuation")
+        target_compile_definitions(${relay_endpoint_target} PRIVATE WS63_AUDIO_PCM_HOST_CONTINUATION=1 WS63_AUDIO_PCM_SOURCE_HANDOFF=1)
+    endif()
+endforeach()
+
+# One actual work owner; include production C to inject publication wrap in the
+# model only, without exporting a test-only setter in firmware.
+add_executable(test_native_host_continuation tests/test_native_host_continuation.c)
+target_include_directories(test_native_host_continuation PRIVATE include platform tests/native_stubs)
+target_compile_definitions(test_native_host_continuation PRIVATE WS63_AUDIO_PCM_HOST_CONTINUATION=1
+    WS63_AUDIO_PCM_RELAY_SOURCE=1 WS63_AUDIO_PCM_SOURCE_HANDOFF=1 WS63_AUDIO_PCM_SOURCE_JOBS=1
+    WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_SERVICE_TIMING=1 WS63_AUDIO_PCM_R1_FAILURES=1
+    WS63_AUDIO_PCM_POST_PHASES=1 WS63_AUDIO_SOURCE_FLUSH_PROFILE=1)
+target_compile_options(test_native_host_continuation PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_native_host_continuation PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_native_host_continuation PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME native_work_one_tail_publication_identity COMMAND test_native_host_continuation)

@@ -928,6 +928,14 @@ static __attribute__((noinline)) void source_job_report(void)
     osal_printk("[AUDIOPCM] SOURCE_JOB_SCOPE result=%d version=" WS63_SOURCE_JOB_VERSION_TEXT " parent=%u generation=%u budget_us=%u marks=%u completed=%u overrun=%u rejected=%u clock_errors=%u samples=%u saturated=%u setup_result=%d max_job_us=%llu max_callback_us=%llu capacity=4 irq=0\r\n",
         r,s->parent,s->generation,s->budget_us,s->marks,s->completed,s->overrun,s->rejected,s->clock_errors,
         s->samples,s->saturated,s->setup_result,(unsigned long long)s->max_job_us,(unsigned long long)s->max_callback_us);
+#ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
+    static ws63_host_continuation_stats continuation;
+    audio_result continuation_read=ws63_native_work_continuation_read(&continuation);
+    const ws63_host_continuation_stats *h=&continuation;
+    osal_printk("[AUDIOPCM] HOST_CONTINUATION version=1 parent=%u read=%d checks=%u posted=%u executed=%u cancelled=%u deferred=%u stale=%u inline=%u overflow=%u deadline=%u receive=%u control=%u queued=%u epoch=%u limit=1 scope=boot-native-work irq=0\r\n",
+        channel.generation,continuation_read,h->checks,h->posted,h->executed,h->cancelled,h->deferred,h->stale,
+        h->inline_refused,h->overflow,h->deadline,h->receive,h->control,h->queued,h->epoch);
+#endif
     if(r!=AUDIO_OK)return;
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
     osal_printk("[AUDIOPCM] RELAY_JOB_SCOPE version=1 parent=%u generation=%u max_producer_us=%llu max_producer_to_host_us=%llu total=due-to-Host-return host=original-callback irq=0\r\n",

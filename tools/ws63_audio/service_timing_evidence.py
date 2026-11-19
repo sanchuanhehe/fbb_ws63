@@ -1088,6 +1088,10 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
         controller=controller_clock_observation(data,2)
         result['controller_clock']=controller
         result['checks']['selected_BODY_controller_clock']=bool(profile['controller_clock_provider_version'] and controller['observation_pass'])
+    from host_continuation_evidence import observation as continuation_observation
+    continuation=continuation_observation(data,parent,profile['host_continuation_version'])
+    result['host_continuation']=continuation
+    result['checks']['selected_host_continuation']=continuation['observation_pass']
     p=result['body_policy']['policy_record']
     result['checks']['manifest_MIC_matches_policy']=bool(p and p['mic']==profile['mic_bytes'])
     from parameter_evidence import rx_entry_observation
