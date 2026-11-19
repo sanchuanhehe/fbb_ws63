@@ -357,7 +357,17 @@ int main(void)
     assert(o.completed_result==AUDIO_E_TIMEOUT && !tx_live && !s.rx.initialized);
     assert(!s.tx_drain_held && !drain_held && drain_started==drain_ended);
     assert(s.rx_totals.epochs==1 && s.rx_totals.cancelled==1 && s.rx_totals.high_water==1);
-    assert(ws63_service_channel_unbind(&s)==AUDIO_OK);
+    /* Control abort can arrive after native retirement but before detach.
+     * closing is a pending operation, while the fault/native state is history. */
+    assert(ws63_service_channel_abort(&s,AUDIO_E_TIMEOUT)==AUDIO_E_TIMEOUT && s.closing);
+    unsigned prior_state=s.native.state;
+    s.native.build.retained=1;s.native.native_retired=0;
+    assert(ws63_service_channel_unbind(&s)==AUDIO_E_BUSY && s.bound && s.closing);
+    s.native.native_retired=1;s.native.polling=1;
+    assert(ws63_service_channel_unbind(&s)==AUDIO_E_BUSY && s.bound && s.closing);
+    s.native.polling=0;
+    assert(ws63_service_channel_unbind(&s)==AUDIO_OK && !s.bound && !s.closing &&
+        s.fault==AUDIO_E_TIMEOUT && (unsigned)s.native.state==prior_state);
     radio_delivery();
     proposal_clock_order();
     open_failure_capture();

@@ -2094,10 +2094,14 @@ audio_result ws63_service_channel_unbind(ws63_service_channel *s)
 #ifdef WS63_AUDIO_IOB_PARAMETERS
     if(s->parameters.active)return AUDIO_E_BUSY;
 #endif
-    if(s->working || s->open_control_held || s->rx_drain_held || s->native.owned || s->tx_open || s->rx.initialized || s->owner->associated || s->owner->queued || s->owner->inflight ||
+    if(s->working || s->open_control_held || s->rx_drain_held || s->native.polling ||
+       (s->native.build.retained && !s->native.native_retired) ||
+       s->native.owned || s->tx_open || s->rx.initialized || s->owner->associated || s->owner->queued || s->owner->inflight ||
        ws63_service_tx_quiet(&s->tx_sdus)!=AUDIO_OK)return AUDIO_E_BUSY;
     audio_result r=audio_as_owner_channel_backend(s->owner,s->generation,NULL,NULL);
-    if(r==AUDIO_OK)s->bound=0;
+    if(r==AUDIO_OK) {
+        s->bound=0;s->closing=0; /* Detached after real retirement; retain faults. */
+    }
     return r;
 }
 audio_result ws63_service_channel_abort(ws63_service_channel *s,audio_result reason)

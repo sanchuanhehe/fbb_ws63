@@ -1,3 +1,28 @@
+2026-11-19 标准BODY实际父复位：解绑closing残留与原生退休门禁
+------------------------------------------------------------
+最新HEAD e75368a0后，control-body-fault-01-g301-20261119-r2确实执行T305一次nRESET。
+触发为两端live native READY而非public START；主机实际等待0.418725s。G301生成100、
+正式=消费50、补零42，源首末跨度990085us；之后STOP/控制超时进入fault=-8并退休，
+新会话/自动重连未开始。原FAIL保留，后三次未执行，不用20/30s观察冒充持续源时长。
+原fault observer缺TX_LEDGER所以拒绝；故障源快照、service/native/control/public/
+parent-auth/private退休记录俱在，不能删除账本门槛。完整冷报告出口另一个小里程碑补齐。
+
+资源只读快照snapshot-body-fault-01-23121301-20261119-r2：TXactive/preparing/PD/buf、
+RXlinks/used/borrowed、ready/working/tx_open/periodic_initialized均0；closing=1，CPU
+已恢复。原quiet=false保留，未写内存或清标志。源码确认控制abort可在native退休后、
+backend detach之前再次置closing；unbind成功只清bound，未清closing，故障历史与
+pending teardown标志混淆。此修复只在实际backend解绑成功后同时清closing；保留
+fault/native FAULTED/epoch，不报正常成功。同时未完成retained-native retirement或
+native.polling时禁止解绑，保持原owner/资源，不以flags全0代替回调/所有权证明。
+
+原C+新回归模型在retained尚未退休时错误接受解绑，失败记录closing-old-model.log
+保留；修复后consumer/lead20拒绝未退/正在polling，实际detach后清closing而故障不变。
+组合候选13/13相关ASan/UBSan模型、1450工具和两SDK通过（含另一个冷报告修复，
+不称单独平台commit已做硬件验收）。软件输入/模型失败、SDK初次声明门禁错误及新
+构建在body-fault-report-software-20261119-r1保留。当前旧固件资源计数虽零，closing
+残留仍不改写为全静止；新候选后续硬件逐项验证。完整Controller/security future fence、
+自动安全恢复、TX空口状态、原M0～M5保持未完成。
+
 2026-11-19 bc23659d首轮实板：故障未触发，修正触发语义而非放宽退休
 -----------------------------------------------------------------------
 control-body-fault-01-g301-20261119-r1原始FAIL保留：原两板f9b28de1固件正常完成两代
