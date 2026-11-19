@@ -1,3 +1,21 @@
+# 2026-11-19 48871a63单次同步字候选冻结
+
+两SDK已通过实际FUNC调用核查：identity仅一次checked调用；checked只一次raw encode
+及同一validate_words；原validate独立编码/校验保留，live_parent/identity仍逐次检查。
+A两份旧实际ELF确认identity→validate→encode和identity→encode，基线并非只凭源码。
+B没有打开cache，没有更改锁范围、PHY/BODY/PCM/时间/radio/credit。组件SRAM输入仍
+130496B，选定OPEN2912/入口累计2944B；identity32、checked32、raw encode48、纯约束0B
+入口。不是全路径/IRQ栈界或耗时保证。
+
+B build-identity-encoding-node{1,2}-20261119-r1签名SHA256：
+node1 54d417db8bae54dabef8a58ca56a6ffab7465bcd8256a0b742350d83412ff3fb
+node2 67b66e14f99715f8a89954bf4ce4e7d99960cf7c764e7f498627c8b16525cdb0
+实际源码/模型/SDK/函数指令及固件身份见identity-encoding-software-20261119-r1/
+candidate-freeze.json；先前所有失败/质量门槛保持。正式ABBA配置已冻结两臂镜像。
+首A可复用上一轮相同G301/T305安装，仅在既有正常RELEASE/13字段0证明与flash元数据
+哈希匹配之后执行新的campaign reset；不把旧媒体计入本轮，不以reset作为退休证明。
+新B随后烧录。当前没有此对照的硬件结果，随后直接实板，无新增软件前置。
+
 # 2026-11-19 单次同步字编码/校验接续（硬件尚待执行）
 
 接续a3afebac四轮3s正式BODY：220次Host准入晚、459派发晚、713补零，原FAIL不改。

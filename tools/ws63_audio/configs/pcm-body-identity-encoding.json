@@ -59,6 +59,32 @@
         "selected_OPEN": 2912,
         "entry_OPEN_sum": 2944
       }
+    ],
+    "B": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-identity-encoding-node1-20261119-r1",
+        "files": {
+          "manifest.json": "f4140c909b8736922e57143cda7e656d1cc4947143a5486ea64c00fe19f59764",
+          "ws63-audio.elf": "735740bf2e7fd848bbd602e9f7362e85b39a894f842017e3335fedb61f57f554",
+          "ws63-audio-sign.bin": "54d417db8bae54dabef8a58ca56a6ffab7465bcd8256a0b742350d83412ff3fb"
+        },
+        "SRAM_inputs": 130496,
+        "selected_OPEN": 2912,
+        "entry_OPEN_sum": 2944
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-identity-encoding-node2-20261119-r1",
+        "files": {
+          "manifest.json": "888da0416079a13b1c7b424135e2871bcc09a0aeac287074e0b3ed5c953a99b7",
+          "ws63-audio.elf": "289eb75c3acfd832e67fe1fd9ec1bc5374efd54fbd224a5099e7a84d0477713d",
+          "ws63-audio-sign.bin": "67b66e14f99715f8a89954bf4ce4e7d99960cf7c764e7f498627c8b16525cdb0"
+        },
+        "SRAM_inputs": 130496,
+        "selected_OPEN": 2912,
+        "entry_OPEN_sum": 2944
+      }
     ]
   },
   "rounds": [
@@ -88,5 +114,6 @@
   "observation_seconds": 40,
   "scope": "Only pure crypto identity encode+validation calculation changes from two encodes to one; cache remainsOFF and all live auth/cipher/native/SED checks retained. Same standard BODY/3s/timing/radio/cache/credit. Finite ABBA, no RF or worst-case latency claim.",
   "full_acceptance": false,
-  "device_effects": "Authorized301/305 app flash/reset and retired-only13field halt/read/resume; no other device. Reuse final A install for first fresh-reset control if exact prior metadata/quiet proof matches; no forced cleanup."
+  "device_effects": "Authorized301/305 app flash/reset and retired-only13field halt/read/resume; no other device. Reuse final A install for first fresh-reset control if exact prior metadata/quiet proof matches; no forced cleanup.",
+  "source_base": "48871a63"
 }
