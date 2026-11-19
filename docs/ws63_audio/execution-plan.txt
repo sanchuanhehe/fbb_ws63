@@ -1,3 +1,16 @@
+2026-11-19 07aa025d成功TX前缀固定4轮实板完成（goal ACTIVE）
+G301/G305/G305/G301、每端两代名义3s，实际首末2.988735..3.040470s，40s仅观察。
+正式=消费4248、527补零、内容/重复/ISR错误0、64有界callback CRC；214 Host准入晚/
+263派发晚/48native错独立保留，四原FAIL不改。本批是观测取证，不宣称较前轮性能改善。
+32个最后代前4成功样本完整：clock括号7..22us、copy40..45us、native guard113..156us，
+但IRQ外clock返回至747/选窗852/进入native前883/上层返回1119us；具体IRQ/任务原因
+未证明，不能把长等待统称锁存/EM复制。下一接续现有Host/内核证据定位这些真实括号。
+正常STOP/START/RELEASE、66尾帧DRAIN及8份13字段0/CPU恢复通过；native4804=4803
+装载/退休+1装载前过期，Host取回4804/credit2；公开4808差4仍未逐ticket闭合。
+Host峰3924/8192非上界，UNCONFIRMED不改。精确版本/哈希/复现见periodic-identity-cost.md
+及tx-accept-prefix-hardware-20261119-r1。当前本候选G301/T305静止，所有原门槛、
+RF/恢复/高目标/AUTO/SLE/长测/M0～M5仍未完成，未动缓存/r1/2ms/credit/无线/BODY布局。
+
 2026-11-19 成功TX前缀候选软件完成，goal ACTIVE（未作硬件通过声明）
 接6392f078，复用native frontier和现有4条成功样本，保存selected/finished及同ticket原生
 enter/lock/eligible/copy/publish/finish，退休任务出口输出；不改变接受结果或任何媒体参数。
