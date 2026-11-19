@@ -1274,9 +1274,8 @@ def periodic_body_capture(folder):
                     raise ValueError('actual single-encode identity link witness missing')
             if build.get('pcm_tx_irq_cost_version',0)==1:
                 proof=json.loads((path/'tx-irq-cost-link-audit.json').read_bytes())
-                keys={'actual_provider_empty_weak','same_kernel_input_mapped','linked_cost_hooks_strong','original_handler_bracket',
-                    'dispatcher_preserves_hook_arguments','hooks_read_actual_tcxo','no_hook_indirect_alloc_log_queue_or_priority_calls','timed_owner_arms_and_ends','task_slot_object4','kernel_switch_reads_slot','task_registration_writes_same_slot','cost_begin_end_use_registry','task_hook_reads_actual_clock'}
-                if proof.get('version')!=1 or set(proof.get('checks',{}))!=keys or any(v is not True for v in proof['checks'].values()):
+                from kernel_context_evidence import irq_cost_compiled_valid
+                if not irq_cost_compiled_valid(proof,build.get('pcm_tx_reject_cost_version',0)):
                     raise ValueError('actual IRQ provider/dispatch hook proof missing')
             # This helper's historical role argument selects application boot
             # node. The actual G/T role below comes ONLY from the READY row.
@@ -1548,9 +1547,16 @@ def tx_rejected_cost_observation(data,parent,generation,version,frontier):
     errors=[];joined=[]
     try:
         if frontier.get('observation_pass') is not True:raise ValueError('rejected native frontier identity proof missing')
-        costs=rows(data,tags[0],'version slot parent generation ticket result valid begin_us end_us total_us irq')
-        maxima=rows(data,tags[1],'version slot parent generation ticket calls completed nested depth errors overflow number handler begin_us end_us irq')
-        tasks=rows(data,tags[2],'version slot parent generation ticket switches away_us number begin_us end_us identity entry priority state irq')
+        def exact(tag,fields):
+            values=rows(data,tag,fields)
+            for q in values:
+                if set(q)!=set(fields.split()) or any(type(v) is not int or not
+                        (-15<=v<=0 if k=='result' else 0<=v<(2**64 if k.endswith('_us') else 2**32)) for k,v in q.items()):
+                    raise ValueError('unexpected field/type/range in '+tag)
+            return values
+        costs=exact(tags[0],'version slot parent generation ticket result valid begin_us end_us total_us irq')
+        maxima=exact(tags[1],'version slot parent generation ticket calls completed nested depth errors overflow number handler begin_us end_us irq')
+        tasks=exact(tags[2],'version slot parent generation ticket switches away_us number begin_us end_us identity entry priority state irq')
         prefixes=frontier['samples']
         if any(len(q)!=len(prefixes) for q in (costs,maxima,tasks)):raise ValueError('missing/duplicate rejected cost records')
         for i,(c,m,t,p) in enumerate(zip(costs,maxima,tasks,prefixes)):

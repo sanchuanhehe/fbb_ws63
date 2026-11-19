@@ -2115,3 +2115,17 @@ LOS_TaskInfoGet，核stride108、state+4/priority+6、g_osTaskCBArray/g_taskMaxN
 读入口；并保留OsTaskEntry/CurTaskID及task reader的独立核查，没有强拉入死函数。
 同一已构建ELF的26项实指令检查均通过，见tx-reject-cost-link-repair-20261120-r1。
 媒体C/H不变；下一r2完整双SDK，r1失败不覆写、不作为硬件成功。
+
+首硬件诊断T301/G305已运行，原driver在旧固定IRQ审计check-set处停止，第二角色
+未执行。原control-result保留FAIL/actual IRQ provider proof missing，不重跑替换。
+遗漏的是新显式rejected-cost元数据与26检查集的观察器接入，非已证map安装故障。
+现统一版本/精确key集合验证：旧13检查不变，新选项额外13项必须全部True；
+错类型、缺项、混合版本仍拒绝。并收紧新raw记录的负unsigned/多余字段反例。
+
+同轮独立重放见tx-reject-cost-observer-review-20261120-r1，live map/两次正常
+phase更新、正常控制/原生退休通过，G合法空DRAIN仍保留非空覆盖FAIL、质量仍FAIL。
+独立正常退休证明后才对同boot两板只读快照，13静止字段0且CPU恢复；没有强清或
+重刷。T四个拒绝ticket均采到有效cost；其中三个最大away任务同次switch-in记录
+entry=0x14d368/priority1/state16，匹配本候选ELF bt_thread_handle，不能推成具体
+内部消息或CPU耗时；IRQ47与该任务驻留可交叠。其余任务/未采样部分仍未知。
+下一仅接预定第二角色，需原失败独立review和静止证明交接，不把第一轮改判通过。

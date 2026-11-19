@@ -845,6 +845,8 @@ class RejectedTxCost(unittest.TestCase):
     def test_missing_duplicate_owner_identity_interval_and_unmeasured_fail_closed(self):
         raw=self.fixture()
         bad=[raw.replace(b'identity=1 entry=2101812',b'identity=0 entry=2101812'),
+             raw.replace(b'priority=5 state=16',b'priority=-1 state=16'),raw.replace(b'priority=5 state=16',b'priority=5 state=-16'),
+             raw.replace(b'identity=1 entry=2101812',b'extra=99 identity=1 entry=2101812'),
              raw.replace(b'priority=5 state=16',b'priority=32 state=16'),raw.replace(b'priority=5 state=16',b'priority=5 state=17'),
              raw.replace(b'end_us=2140',b'end_us=2180'),raw.replace(b'end_us=2145',b'end_us=2180'),
              raw.replace(b'end_us=2200 total_us',b'end_us=2201 total_us'),

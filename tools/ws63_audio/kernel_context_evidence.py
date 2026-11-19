@@ -13,6 +13,24 @@ from secure_pcm_evidence import _row
 
 KERNEL_FUNCTIONS=('OsTaskEntry','LOS_CurTaskIDGet','LOS_TaskPriGet','OsSwtmrTask',
                   'OsSwtmrIdVerify','LOS_SwtmrCreate')
+IRQ_COST_CHECKS=frozenset(('actual_provider_empty_weak same_kernel_input_mapped linked_cost_hooks_strong '
+    'original_handler_bracket dispatcher_preserves_hook_arguments hooks_read_actual_tcxo '
+    'no_hook_indirect_alloc_log_queue_or_priority_calls timed_owner_arms_and_ends task_slot_object4 '
+    'kernel_switch_reads_slot task_registration_writes_same_slot cost_begin_end_use_registry task_hook_reads_actual_clock').split())
+REJECTED_COST_CHECKS=frozenset(('task_reader_objects actual_task_stride108 actual_task_entry_stride '
+    'actual_task_entry_offset actual_task_id_offset actual_task_info_stride actual_task_state_priority '
+    'switch_reads_task_identity bounded_task_reader_no_indirect_alloc_log_queue_or_priority_calls '
+    'task_reader_literal_g_osTaskCBArray task_info_literal_g_osTaskCBArray '
+    'task_reader_literal_g_taskMaxNum task_info_literal_g_taskMaxNum').split())
+
+
+def irq_cost_compiled_valid(proof,rejected_version=0):
+    """Exact selected check set; extra checks require explicit paired metadata."""
+    if type(rejected_version) is not int or rejected_version not in (0,1) or not isinstance(proof,dict):return False
+    revision=proof.get('rejected_cost_version',0)
+    expected=IRQ_COST_CHECKS|(REJECTED_COST_CHECKS if rejected_version else frozenset())
+    return (type(proof.get('version')) is int and proof['version']==1 and type(revision) is int and revision==rejected_version and
+        type(proof.get('checks')) is dict and set(proof['checks'])==expected and all(v is True for v in proof['checks'].values()))
 
 
 def literal_loads(code,memory_ops=('lw',)):
@@ -136,7 +154,8 @@ def audit_irq_cost(build,*,rejected=False):
         for symbol in ('g_osTaskCBArray','g_taskMaxNum'):
             checks['task_reader_literal_'+symbol]=symbols[symbol]['address'] in literal_loads(body('ws63_kernel_task_read'))[0]
             checks['task_info_literal_'+symbol]=symbols[symbol]['address'] in literal_loads(body('LOS_TaskInfoGet'))[0]
-    if not all(checks.values()):raise ValueError('actual IRQ cost hook contract failed: '+repr(checks))
+    if not irq_cost_compiled_valid(dict(version=1,rejected_cost_version=int(rejected),checks=checks),int(rejected)):
+        raise ValueError('actual IRQ cost hook contract failed: '+repr(checks))
     return dict(version=1,scope=audit_irq_cost.__doc__,checks=checks,provider=metadata,original=original,selected=selected,
         handler_sites=handlers,rejected_cost_version=int(rejected),full_acceptance=False,CPU_bound=False)
 

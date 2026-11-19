@@ -13,6 +13,18 @@ def selected(node):
 
 
 class BodyMediaUpdate(unittest.TestCase):
+    def test_compiled_IRQ_scope_does_not_hide_missing_or_extra_checks(self):
+        from kernel_context_evidence import irq_cost_compiled_valid,IRQ_COST_CHECKS,REJECTED_COST_CHECKS
+        old=dict(version=1,checks=dict.fromkeys(IRQ_COST_CHECKS,True))
+        new=dict(version=1,rejected_cost_version=1,checks=dict.fromkeys(IRQ_COST_CHECKS|REJECTED_COST_CHECKS,True))
+        self.assertTrue(irq_cost_compiled_valid(old));self.assertTrue(irq_cost_compiled_valid(new,1))
+        self.assertFalse(irq_cost_compiled_valid(new));self.assertFalse(irq_cost_compiled_valid(old,1))
+        for q in (dict(new,rejected_cost_version=True),dict(new,version=True),
+                dict(new,checks=dict(new['checks'],actual_task_info_stride=1)),
+                dict(new,checks={k:v for k,v in new['checks'].items() if k!='switch_reads_task_identity'}),
+                dict(new,checks=dict(new['checks'],unknown_check=True))):
+            self.assertFalse(irq_cost_compiled_valid(q,1))
+
     def test_rejected_cost_is_explicit_paired_and_owned(self):
         for node in (1,2):
             self.assertEqual(periodic_body_profile(selected(node))['reject_cost_version'],0)
