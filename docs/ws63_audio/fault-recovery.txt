@@ -1,3 +1,21 @@
+2026-11-19 6b64ebd8 BODY选图证据修复候选冻结
+-----------------------------------------
+两个SDK成功，manifest selected-parent2/MEDIA update0，三个实际ELF捕获/退休输出链接
+见证均通过。新static SRAM输入130496B，较128592增加1904B：保留原8-change/2个
+binding的实际父图值副本及退休报告工作区；工作timeline仍4、PCM池/credit不扩容。
+选定OPEN2912/入口累计2944B不变，非整机RAM/完整ISR/异常栈上界。
+
+build-body-selected-map-node{1,2}-20261119-r1签名SHA256：
+node1 ae7386fa3baf685a1cdda602f2f647690b5d9bec8d13a0623a01acbad25761f4
+node2 825cb0e4ccc03ace2744684a922ae802839ea015ee5346649e2dc56c212491cc
+精确源码/固件/ELF/map/SDK命令及4模型/1455工具/原失败在body-selected-map-software-
+20261119-r1/candidate-freeze.json。正式config版本2保留原镜像，独立readiness-body-
+selected-map-20261119-r1冻结新四轮G301/G305/G305/G301、每端两代名义3s、40s观察；
+原duration-only首轮/后三轮未执行与原FAIL完整保留，frozen observer独立回放逐字段相同。
+两板原正常RELEASE的库存13字段0且CPU恢复、无活动实验，可直接新硬件，不增加软件
+前置批次。首轮历史遗漏修复与补零/Host迟到/Native错误/UNCONFIRMED/端到端/恢复/
+高格式低时延/AUTO/SLE/RF第三方/长测分别验收；goal仍ACTIVE，M0～M5未完成。
+
 2026-11-19 3s BODY首轮实板及实际选图证据复用（候选尚未实板）
 -------------------------------------------------------------
 365e3a21首轮G301/T305实际完成两代3s，原整体FAIL保留；原4轮编排因map历史检查拒绝

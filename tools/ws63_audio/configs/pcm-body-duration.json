@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "reference_recipe": "pcm-rx-diagnostic-prefix.json",
   "reference_recipe_sha256": "f7ae4ba5d451d1cbc23951a867fd92af0c8369324115c1359d2ef305a37ece33",
   "arguments": [
@@ -33,7 +33,7 @@
     "--pcm-restart",
     "--pcm-tx-checked-copy"
   ],
-  "source_base": "a7ef4a2b8",
+  "source_base": "6b64ebd8",
   "service_duration_version": 3,
   "source_trigger_ms": 3000,
   "streams_per_boot": 2,
@@ -56,12 +56,38 @@
       "G": "23121301"
     }
   ],
-  "scope": "Only the explicit normal retained secure standard BODY source window changes1s to3s. No fault injection or new security parent generation. Both mappings repeated; original quality criteria preserved.",
+  "scope": "Same explicit retained3s secure BODY source/normal lifecycle; reuse bounded actual selected-parent evidence, no MEDIA update or timing/radio/payload change.",
   "readiness": "Freeze both built images/hash/source then check previous resources retired. Stop on uncertain ownership; no force cleanup/retry. Normal STOP/START/RELEASE and13 resource fields after each round.",
   "success": "Formal callback content, actual digital consumption, timing/zero/cancel/native errors and safe TX/credit each reported separately. Scoped normal lifecycle is not quality/E2E/RF/automatic recovery acceptance.",
   "full_acceptance": false,
   "device_effects": "Authorized301/305 app flash/nRESET, original campaign resets, and retired-only bounded halt/read/resume. No309/RF/LA/audio peripheral access.",
   "images": [
+    {
+      "node": 1,
+      "build": "artifacts/ws63-audio/build-body-selected-map-node1-20261119-r1",
+      "files": {
+        "manifest.json": "ebe2ea6e7329cc4bd41bee05ebc3b2a5a68ac768e48651bdaf0c384f8c55ec02",
+        "ws63-audio.elf": "a1dbcdd9842a99033bd86f47031e83efe62f0113553d4b3bb081ea20451b17f6",
+        "ws63-audio-sign.bin": "ae7386fa3baf685a1cdda602f2f647690b5d9bec8d13a0623a01acbad25761f4"
+      },
+      "SRAM_inputs": 130496,
+      "selected_OPEN": 2912,
+      "entry_OPEN_sum": 2944
+    },
+    {
+      "node": 2,
+      "build": "artifacts/ws63-audio/build-body-selected-map-node2-20261119-r1",
+      "files": {
+        "manifest.json": "e604ade25121b078c12083d0db7a7cce2feb76d47ebc447af3521a776f0c9366",
+        "ws63-audio.elf": "4c0fec831585c5d92f7b800587e85b1d30ceba113072e6d00be4b16ba073fe38",
+        "ws63-audio-sign.bin": "825cb0e4ccc03ace2744684a922ae802839ea015ee5346649e2dc56c212491cc"
+      },
+      "SRAM_inputs": 130496,
+      "selected_OPEN": 2912,
+      "entry_OPEN_sum": 2944
+    }
+  ],
+  "previous_images": [
     {
       "node": 1,
       "build": "artifacts/ws63-audio/build-body-duration-node1-20261119-r2",
@@ -86,5 +112,6 @@
       "selected_OPEN": 2912,
       "entry_OPEN_sum": 2944
     }
-  ]
+  ],
+  "selected_parent_version": 2
 }
