@@ -1197,6 +1197,15 @@ static __attribute__((noinline)) void service_clock_rescue_point(unsigned slot,c
 }
 #endif
 #ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+static __attribute__((noinline)) void service_native_prepare_point(unsigned kind,unsigned slot,
+    uint32_t stream,uint32_t ticket,audio_result read,const ws63_native_tx_attempt *a)
+{
+    osal_printk("[AUDIOPCM] SERVICE_TX_PREPARE version=1 kind=%u slot=%u parent=%u generation=%u ticket=%u read=%d valid=%u input_enter_us=%llu input_exit_us=%llu clocks=2 scope=task-wall-includes-IRQ-restore irq=0\r\n",
+        kind,slot,channel.generation,stream,ticket,read,a->valid,
+        (unsigned long long)a->input_enter_us,(unsigned long long)a->input_exit_us);
+}
+#endif
 static __attribute__((noinline)) void service_native_rejection_point(unsigned slot,const ws63_service_timing_rejection *p)
 {
     const ws63_native_tx_attempt *a=&p->native;
@@ -1204,6 +1213,9 @@ static __attribute__((noinline)) void service_native_rejection_point(unsigned sl
         slot,channel.generation,p->source_generation,p->ticket,p->native_read,a->generation,a->source_generation,a->ticket,a->handle,a->serial,a->valid,a->flags,a->result,
         (unsigned long long)a->enter_us,(unsigned long long)a->locked_us,(unsigned long long)a->eligible_us,
         (unsigned long long)a->copied_us,(unsigned long long)a->published_us,(unsigned long long)a->unlock_us);
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+    service_native_prepare_point(1,slot,p->source_generation,p->ticket,p->native_read,a);
+#endif
 }
 #endif
 static __attribute__((noinline)) void service_rejection_point(unsigned slot,const ws63_service_timing_rejection *p)
@@ -1259,6 +1271,9 @@ static __attribute__((noinline)) void service_timing_point(unsigned slot,unsigne
             slot,a->generation,a->source_generation,a->ticket,a->handle,a->serial,a->valid,a->flags,a->result,
             (unsigned long long)a->enter_us,(unsigned long long)a->locked_us,(unsigned long long)a->eligible_us,
             (unsigned long long)a->copied_us,(unsigned long long)a->published_us,(unsigned long long)a->unlock_us);
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+        service_native_prepare_point(0,slot,p->stream_generation,p->ticket,p->native_read,a);
+#endif
 #ifdef WS63_AUDIO_PCM_TX_IRQ_COST
         const ws63_irq_cost *c=&p->irq_cost;
         osal_printk("[AUDIOPCM] SERVICE_ACCEPT_IRQ version=1 slot=%u parent=%u generation=%u ticket=%u result=%d valid=%u begin_us=%llu end_us=%llu total_us=%llu irq=0\r\n",

@@ -1079,6 +1079,10 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
             irq_cost=tx_irq_cost_observation(data,parent,generation,profile['irq_cost_version'],accepted)
             result['irq_cost']=irq_cost
             result['checks']['selected_TX_IRQ_cost']=irq_cost['observation_pass']
+    from tx_acceptance_evidence import preparation_observation
+    prepare=preparation_observation(data,parent,generation,profile['tx_prepare_version'])
+    result['tx_prepare']=prepare
+    result['checks']['selected_TX_preparation']=prepare['observation_pass']
     p=result['body_policy']['policy_record']
     result['checks']['manifest_MIC_matches_policy']=bool(p and p['mic']==profile['mic_bytes'])
     from parameter_evidence import rx_entry_observation

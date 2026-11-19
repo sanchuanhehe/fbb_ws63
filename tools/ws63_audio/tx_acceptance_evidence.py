@@ -318,3 +318,77 @@ def acceptance_observation(data,generation,stream_generation,pcm_bytes,*,body_pe
         observation_pass=all(checks.values()),checks=checks,record=scope,records=rows,samples=samples,
         post_copy_expiry_rejection_observed=bool(scope and scope['expired_after_copy']>0),
         clock_rejection_observed=bool(scope and scope['clock_errors']>0),full_acceptance=False)
+
+
+def preparation_observation(data,parent,generation,version):
+    """Selected->BODY/input exclusion->native, including IRQ/restore wall time."""
+    from wake_budget_evidence import rows
+    from secure_pcm_evidence import _row
+    tag=b'] SERVICE_TX_PREPARE '
+    if type(version) is not int or version not in (0,1) or any(type(v) is not int or not 0<v<2**32 for v in (parent,generation)):return dict(observation_pass=False,error='typed preparation revision0/1 and owners required',full_acceptance=False)
+    if not version:return dict(selected=False,observation_pass=tag not in data,full_acceptance=False)
+    result=dict(selected=True,observation_pass=False,records=[],full_acceptance=False,CPU_bound=False)
+    try:
+        scope=_row(data,'SERVICE_ACCEPT_FRONTIER_SCOPE','parent generation samples','PCM')
+        rejected_scope=_row(data,'SERVICE_REJECT_SCOPE','generation source_generation samples','PCM')
+        if not scope or not rejected_scope:
+            raise ValueError('missing preparation owner scopes')
+        if scope['parent']!=parent or scope['generation']!=generation or rejected_scope['generation']!=parent or rejected_scope['source_generation']!=generation:
+            raise ValueError('preparation parent/stream mismatch')
+        raw=rows(data,'SERVICE_TX_PREPARE','version kind slot parent generation ticket read valid input_enter_us input_exit_us clocks irq')
+        count=scope['samples']+rejected_scope['samples']
+        if len(raw)!=count or len({(p['kind'],p['slot']) for p in raw})!=len(raw):raise ValueError('missing/duplicate preparation records')
+        for kind,amount in ((0,scope['samples']),(1,rejected_scope['samples'])):
+            prefix=[p for p in raw if p['kind']==kind]
+            if [p['slot'] for p in prefix]!=list(range(amount)):raise ValueError('preparation kind/slot coverage')
+            native=rows(data,'SERVICE_ACCEPT_NATIVE' if not kind else 'SERVICE_REJECT_NATIVE','slot generation source_generation ticket valid flags result enter_us locked_us unlock_us')
+            header=rows(data,'SERVICE_ACCEPT_FRONTIER' if not kind else 'SERVICE_REJECT_FRONTIER','slot ticket selected_us')
+            failure=rows(data,'SERVICE_REJECT','slot generation source_generation ticket stage result finished_us irq') if kind else []
+            if len(native)!=amount or len(header)!=amount:raise ValueError('native/header preparation coverage')
+            for p,n,h in zip(prefix,native,header):
+                if (p['version']!=1 or p['clocks']!=2 or p['irq'] or p['parent']!=parent or p['generation']!=generation or
+                    not 0<p['ticket']<2**32 or any(q['slot']!=p['slot'] or q['ticket']!=p['ticket'] for q in (n,h)) or
+                    n['generation']!=parent or n['source_generation']!=generation or
+                    any(q.get('version')!=1 or q.get('irq')!=0 for q in (n,h)) or
+                    p['read']!=(n.get('read',0))):raise ValueError('preparation/native identity')
+                if kind:
+                    if len(failure)!=amount:raise ValueError('rejection preparation coverage')
+                    f=failure[p['slot']]
+                    if f['ticket']!=p['ticket'] or f['slot']!=p['slot'] or f['generation']!=parent or f['source_generation']!=generation or f['irq']!=0:raise ValueError('rejection identity changed')
+                    if f['stage']!=3:
+                        if p['read']!=-3 or p['valid'] or p['input_enter_us'] or p['input_exit_us']:
+                            raise ValueError('pre-native rejection invented preparation')
+                        result['records'].append(dict(kind=kind,slot=p['slot'],ticket=p['ticket'],classification='NO_NATIVE_PUBLICATION_CALL'))
+                        continue
+                if p['read'] or p['valid']!=1 or n['valid']!=1:raise ValueError('missing native preparation witness')
+                if not kind and (n['flags']!=15 or n['result']!=0):raise ValueError('accepted preparation result')
+                if kind and n['result']!=f['result']:raise ValueError('rejected preparation result')
+                clocks=[h['selected_us'],p['input_enter_us'],p['input_exit_us'],n['enter_us'],n['locked_us'],n['unlock_us']]
+                if not all(type(x) is int and 0<x<2**64 for x in clocks) or clocks!=sorted(clocks):raise ValueError('preparation clock order')
+                parts=dict(service_prepare_us=p['input_enter_us']-h['selected_us'],input_check_restore_us=p['input_exit_us']-p['input_enter_us'],handoff_us=n['enter_us']-p['input_exit_us'])
+                if sum(parts.values())!=n['enter_us']-h['selected_us']:raise ValueError('preparation partition does not balance')
+                result['records'].append(dict(kind=kind,slot=p['slot'],ticket=p['ticket'],classification='PREPARATION_OBSERVED',record=p,native=n,
+                    selected_us=h['selected_us'],wall_us=parts,selected_to_native_us=n['enter_us']-h['selected_us']))
+        if len(result['records'])!=count:raise ValueError('unrecognized preparation kind')
+        result['observation_pass']=True
+    except (ValueError,KeyError,TypeError) as e:result['error']=str(e)
+    return result
+
+
+def linked_preparation(assembly,build):
+    from kernel_context_evidence import image_layout,selected_functions
+    from relay_budget_evidence import _sites
+    names=('submit_input','ws63_tx_submit_owned','service_native_prepare_point')
+    selected=selected_functions(image_layout(build),assembly,names)
+    code={n:v['instructions'] for n,v in selected.items()}
+    calls=lambda n,c:_sites(code[n],c)
+    clocks=calls('submit_input','ws63_tx_attempt_clock')
+    locks=calls('submit_input','__wrap_osal_irq_lock')+calls('submit_input','osal_irq_lock')
+    restores=calls('submit_input','__wrap_osal_irq_restore')+calls('submit_input','osal_irq_restore')
+    submits=calls('submit_input','ws63_tx_submit_owned')
+    checks=dict(two_input_clocks=len(clocks)==2,one_metadata_lock=len(locks)==1,one_metadata_restore=len(restores)==1,
+        original_owner_submit=len(submits)==1,
+        selected_order=bool(len(clocks)==2 and len(locks)==len(restores)==len(submits)==1 and clocks[0]<locks[0]<restores[0]<clocks[1]<submits[0]),
+        cold_report_no_clock=not calls('service_native_prepare_point','uapi_tcxo_get_us'))
+    if not all(checks.values()):raise ValueError('input preparation linked clocks/owner failed '+repr(checks))
+    return dict(checks=checks,selected=selected,scope='sized instruction call-site order only, not full CFG/ROM/kernel timing or pointer dataflow proof',hardware_execution=False,full_acceptance=False)

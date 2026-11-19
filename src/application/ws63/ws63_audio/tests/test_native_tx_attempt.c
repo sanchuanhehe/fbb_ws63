@@ -6,7 +6,7 @@
 #include "test_native_tx.c"
 #undef uapi_tcxo_get_us
 #undef main
-static uint64_t attempt_clocks[6];
+static uint64_t attempt_clocks[8];
 static unsigned attempt_count,attempt_cursor;
 uint64_t uapi_tcxo_get_us(void)
 {
@@ -14,7 +14,7 @@ uint64_t uapi_tcxo_get_us(void)
     return clock_us;
 }
 static void script(const uint64_t *times,unsigned count)
-{ assert(count<=6);memcpy(attempt_clocks,times,count*sizeof(*times));attempt_count=count;attempt_cursor=0; }
+{ assert(count<=8);memcpy(attempt_clocks,times,count*sizeof(*times));attempt_count=count;attempt_cursor=0; }
 static void quiet(void)
 {
     assert(attempt_cursor==attempt_count);attempt_count=0;
@@ -79,6 +79,27 @@ int main(void)
     assert(ws63_native_tx_attempt_read(1,11,99,7,&out)==AUDIO_OK && out.serial==1 && out.enter_us>out.locked_us);
     quiet();retired_close();out=canary;
     assert(ws63_native_tx_attempt_read(1,11,99,7,&out)==AUDIO_E_STATE && !memcmp(&out,&canary,sizeof(out)));
+    /* Actual composed BODY input uses two more task samples before the
+     * existing native attempt, never a second owner/queue or a new deadline. */
+    live=present=1;clock_us=11000;assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
+    ws63_native_tx_input input={.data=data,.ticket=101,.length=320,.prefix={0x11,0x22,0x33},.prefix_length=3};
+    ws63_native_tx_pair_window body_window={.target={.counter=100,.after_us=10000,.through_us=12000,.bounded=1},
+        .received_before_us=10900,.received_after_us=10901};
+    const uint64_t prepared[]={11000,11010,11020,11030,11040,11050,11060,11070};script(prepared,8);
+    assert(ws63_native_tx_submit_input_window(1,11,&input,99,9000,20000,&body_window)==AUDIO_OK);
+    assert(ws63_native_tx_attempt_read(1,11,99,101,&out)==AUDIO_OK && out.input_enter_us==11000 &&
+        out.input_exit_us==11010 && out.enter_us==11020 && out.locked_us==11030 && out.flags==15);
+    quiet();
+    uint8_t unchanged[4096];memcpy(unchanged,ws63_test_em,sizeof(unchanged));unsigned copied=copy_calls;
+    input.ticket=102;body_window.target.through_us=11025;script(prepared,5);
+    assert(ws63_native_tx_submit_input_window(1,11,&input,99,9000,20000,&body_window)==AUDIO_E_TIMEOUT);
+    assert(ws63_native_tx_attempt_read(1,11,99,102,&out)==AUDIO_OK && out.input_enter_us==11000 &&
+        out.input_exit_us==11010 && out.flags==1 && copy_calls==copied && !memcmp(unchanged,ws63_test_em,sizeof(unchanged)));
+    quiet();
+    input.ticket=103;input.data=ws63_test_em+512;script(prepared,2);
+    assert(ws63_native_tx_submit_input_window(1,11,&input,99,9000,20000,&body_window)==AUDIO_E_ARGUMENT);
+    assert(ws63_native_tx_attempt_read(1,11,99,103,&out)==AUDIO_E_STALE && !memcmp(unchanged,ws63_test_em,sizeof(unchanged)));
+    quiet();retired_close();
     assert(!depth);
     puts("native TX attempt: actual owner; clocks/security/copy/allocator/retirement modeled, no RF");return 0;
 }

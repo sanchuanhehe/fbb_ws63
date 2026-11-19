@@ -8192,3 +8192,13 @@ accepted partial stays FAIL; legacy all_jobs_profiled/observation and old H
 results remain. Observe proof is not media success. Tests: unittest discover
 and existing relay_actual_endpoint_core_work_owner CTest; raw software outputs
 in relay-partial-witness-20261120-r1. No new hardware execution this milestone.
+
+TX BODY preparation revision1 (2026-11-20): existing tx_acceptance_evidence.py
+preparation_observation partitions selected -> submit_input metadata exclusion /
+IRQ restore -> same owned native entry. Requires exact manifest version and
+parent/stream/ticket/slot, cold first4 accepted/rejected records. IRQ/restore
+wall time includes preemption; not CPU/WCET or media success. build_audio saves
+sized linked call-site audit; not whole CFG or pointer proof. No device writes
+from reader/tests. Reproduce: python3 -m unittest discover -s tools/ws63_audio
+-p test_tx_preparation.py. Original full tools discover remains unchanged.
+Build/flash/capture have their previously documented separate device effects.

@@ -630,6 +630,9 @@ audio_result ws63_native_tx_attempt_read(uint16_t h,uint32_t g,uint32_t source,u
 typedef struct {
     ws63_native_tx_input input;
     uint64_t received_after_us;
+#if defined(WS63_AUDIO_PCM_TX_NATIVE_FRONTIER) && defined(WS63_AUDIO_PCM_BODY_PERIODIC)
+    uint64_t input_enter_us,input_exit_us;
+#endif
 } ws63_tx_composition;
 static __attribute__((noinline)) audio_result ws63_tx_submit_owned(uint16_t h,uint32_t gen,uint32_t ticket,const uint8_t *data,uint16_t len,
     uint32_t source_generation,uint64_t generated,uint64_t deadline,const ws63_native_tx_window *window,
@@ -645,7 +648,15 @@ static __attribute__((noinline)) audio_result ws63_tx_submit_owned(uint16_t h,ui
 #endif
     audio_result r=access(h,gen);slot *s=NULL;
 #ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
-    if(r==AUDIO_OK)attempt=ws63_tx_attempt_start(h,gen,source_generation,ticket,entered,locked);
+    if(r==AUDIO_OK) {
+        attempt=ws63_tx_attempt_start(h,gen,source_generation,ticket,entered,locked);
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+        if(attempt && composition) {
+            path.attempt.input_enter_us=composition->input_enter_us;
+            path.attempt.input_exit_us=composition->input_exit_us;
+        }
+#endif
+    }
 #endif
     if(r==AUDIO_OK && (!ticket || (!data && (!composition || composition->input.prefix_length!=len)) ||
        !len || len>path.maximum))r=AUDIO_E_ARGUMENT;
@@ -907,6 +918,9 @@ static audio_result submit_input(uint16_t h,uint32_t gen,const ws63_native_tx_in
        (window && sizeof(*window)>UINTPTR_MAX-(uintptr_t)window))return AUDIO_E_ARGUMENT;
     ws63_tx_composition composition;
     ws63_native_tx_pair_window receipt;
+#if defined(WS63_AUDIO_PCM_TX_NATIVE_FRONTIER) && defined(WS63_AUDIO_PCM_BODY_PERIODIC)
+    uint64_t input_enter=ws63_tx_attempt_clock();
+#endif
     unsigned key=osal_irq_lock();audio_result r=access(h,gen);
     if(r==AUDIO_OK && (!drain_output(input,sizeof(*input)) ||
        overlaps(input,sizeof(*input),(const void *)EM_BASE,g_em_size) ||
@@ -929,6 +943,9 @@ static audio_result submit_input(uint16_t h,uint32_t gen,const ws63_native_tx_in
         else if(window && receipt.received_after_us>receipt.target.through_us)r=AUDIO_E_TIMEOUT;
     }
     osal_irq_restore(key);
+#if defined(WS63_AUDIO_PCM_TX_NATIVE_FRONTIER) && defined(WS63_AUDIO_PCM_BODY_PERIODIC)
+    composition.input_enter_us=input_enter;composition.input_exit_us=ws63_tx_attempt_clock();
+#endif
     /* No native/EM reference has been published. Release the metadata lock
      * before entering the SAME submit primitive, whose fresh access/live/
      * security/profile/counter/resource/time checks close this handoff.

@@ -320,6 +320,10 @@ audio_result ws63_native_tx_submit_input_origin(uint16_t,uint32_t,const ws63_nat
 typedef struct {
     uint32_t generation,source_generation,ticket,serial;
     uint64_t enter_us,locked_us,eligible_us,copied_us,published_us,unlock_us;
+    /* BODY input wrapper only: task samples before its metadata exclusion
+     * and AFTER restoring IRQs. Includes interruption/wait, not CPU time.
+     * Zero for legacy raw submits and an unavailable preparation witness. */
+    uint64_t input_enter_us,input_exit_us;
     audio_result result;
     uint16_t handle;
     uint8_t flags,valid;

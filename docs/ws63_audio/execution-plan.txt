@@ -1,3 +1,16 @@
+2026-11-20 TX准备墙钟分区已接实际BODY入口，待SDK/实板，goal ACTIVE
+接987e1feb：复用已存在attempt/first4 accepted和first4 rejection记录，在submit_input
+元数据锁之前及恢复IRQ之后各读一次TCXO；未改原guard/copy/publication/截止点。
+selected→输入入口、输入检查/IRQ恢复、恢复到owned入口三段可精确加回原总墙钟，
+包含抢占/IRQ和读钟开销，不能算CPU或因果证明。原始scope/tag不改，新
+SERVICE_TX_PREPARE1与manifest配对；错代/缺失/重复/倒序/未声明记录明确FAIL。
+实际C composed入口验证接受、copy前超窗、EM源重叠拒绝无副作用及原退休；单元
+夹具317B业务+3B前缀为320B native上限，非正式320B PCM格式验证。四相关sanitizer
+回归/1513工具通过；native/kernel/time仍夹具。证据tx-prepare-observation-20261120-r1。
+只新增被选BODY诊断的两个任务读钟/固定标量，无PCM池/任务/credit/无线/缓存/r1/2ms
+或F/D改变。下一立即两SDK冻结、两板301/305/305/301各两代3s，40s仅观察；旧H
+FAIL/298差额/UNKNOWN/TX UNCONFIRMED、RF唯一封装、恢复/高格式/AUTO/长测仍未完成。
+
 2026-11-20 partial逐任务见证已实现，待与发送准备分区一并SDK/实板，goal ACTIVE
 接cb39ff68：原Host返回marker处固定保存first4 partial的parent/stream/index/post/
 API结果、ticket和已有时间点，满后明确overflow；不增PCM队列/credit/定时器或时钟读取。

@@ -1393,3 +1393,25 @@ C/工具日志和旧H重放；提交身份见同目录commit-receipt。尚无新
 证明硬件记录或消除765补零/441公开过期。接下来复用已有TX frontier，补齐已有
 PUBLISH样本中“selected尚有预算，进入native前已超窗且未copy”的准备区间，再
 直接构建冻结实板；不将纯软件证明扩展为长期硬件前置阻塞。
+
+## 2026-11-20 输入准备分区：沿用实际BODY提交，不改变策略
+
+已提交的partial逐任务记录见987e1feb；本次另在现有submit_input前后取得两个任务
+TCXO样本。布局仍B/P0=B+2/F=B+4/D=F+3，BODY323/PCM320/MIC4，元数据验证后
+仍进入同一ws63_tx_submit_owned并执行实时身份、安全、容量、时间及资源检查。
+无新增发送入口/池/credit，EM重叠、align4、原地址恢复、失败回滚及退休保护不变。
+
+`SERVICE_TX_PREPARE version=1`只在资源退休后的现有任务出口打印，kind0为前4个
+accepted，kind1为前4个rejection。以parent/stream/ticket/slot匹配原native记录；
+SELECT等未进入native者明确NO_NATIVE_PUBLICATION_CALL，无时间不得补造。
+PUBLISH必须有同一attempt；native前超窗仍原样拒绝。新的pcm_tx_prepare_version
+严格0/1，历史缺字段为0，不回填旧样本。selected→input_enter→input_exit→native_enter
+拆分墙钟，IRQ restore可被抢占，不能将其当纯CPU、误差上界或已证明的根因。
+新增采样自身可能扰动短窗口；硬件固定配置结果单独保存。
+
+实际C测试复用checked-copy的真实适配实现，配置/EM/分配器/时钟/退休为夹具；
+composed单元输入317B+3B前缀以适配该夹具320B native上限，不声明正式PCM能力。
+覆盖copy前截止、EM源重叠、拒绝时无EM副作用和原资源退休；旧raw路径回归保留。
+四项clang ASan/UBSan/default LSan及1513工具通过。源码SHA/日志在
+`artifacts/ws63-audio/tx-prepare-observation-20261120-r1/`，提交号见commit-receipt。
+尚无本候选SDK/硬件结果；紧接构建与固定四轮硬件，不扩展软件长期前置。

@@ -1554,6 +1554,8 @@ def main():
         raise RuntimeError('timed-TX frontier metadata/compiled record mismatch')
     if (b'SERVICE_REJECT_NATIVE version=1' in raw.read_bytes())!=a.pcm_tx_native_frontier:
         raise RuntimeError('native TX frontier metadata/compiled record mismatch')
+    if (b'SERVICE_TX_PREPARE version=1' in raw.read_bytes())!=bool(a.pcm_tx_native_frontier and a.pcm_body_periodic):
+        raise RuntimeError('BODY TX preparation marker/selection mismatch')
     if (b'SERVICE_ACCEPT_FRONTIER_SCOPE version=1' in raw.read_bytes())!=a.pcm_tx_native_frontier:
         raise RuntimeError('accepted TX prefix metadata/compiled record mismatch')
     if (b'PERIODIC_READY_PROJECTION version=1' in raw.read_bytes())!=a.pcm_ready_project:
@@ -2141,6 +2143,9 @@ def main():
         if a.pcm_tx_native_frontier:
             from tx_acceptance_evidence import linked_native_frontier
             (out/'tx-native-frontier-link-audit.json').write_text(json.dumps(linked_native_frontier(disassembly),indent=2)+'\n')
+        if a.pcm_tx_native_frontier and a.pcm_body_periodic:
+            from tx_acceptance_evidence import linked_preparation
+            (out/'tx-prepare-link-audit.json').write_text(json.dumps(linked_preparation(disassembly,out),indent=2)+'\n')
         if a.pcm_tx_irq_cost:
             from kernel_context_evidence import audit_irq_cost
             (out/'tx-irq-cost-link-audit.json').write_text(json.dumps(audit_irq_cost(out),indent=2)+'\n')
@@ -2261,6 +2266,7 @@ def main():
         'pcm_post_tx_cost_version':int(a.pcm_post_tx_cost),
         'pcm_source_handoff_version':int(a.pcm_source_handoff),
         'pcm_relay_source_version':int(a.pcm_relay_source),
+        'pcm_tx_prepare_version':int(a.pcm_tx_native_frontier and a.pcm_body_periodic),
         'pcm_source_partial_version':int(a.pcm_relay_source),
         'pcm_source_job_version':2 if a.pcm_relay_source else 1 if a.pcm_source_jobs else 0,
         'pcm_source_priority_version':int(a.pcm_source_priority),
