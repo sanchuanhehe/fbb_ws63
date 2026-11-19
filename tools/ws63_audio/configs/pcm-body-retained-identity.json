@@ -1,0 +1,145 @@
+{
+  "version": 1,
+  "reference_recipe": "pcm-body-host-history.json",
+  "arguments": [
+    "--service-db",
+    "--service-properties",
+    "--service-config",
+    "--service-channel",
+    "--pcm-session",
+    "--startup-policy",
+    "ready-gate",
+    "--iob-open-lead-events",
+    "20",
+    "--parent-timeout-ms",
+    "5000",
+    "--pcm-duration-ms",
+    "3000",
+    "--pcm-body-periodic",
+    "--pcm-secure",
+    "--parent-fresh-pair",
+    "--pcm-layout-capture",
+    "--pcm-tx-envelope",
+    "--pcm-rx-envelope",
+    "--pcm-post-phases",
+    "--pcm-body-task-service",
+    "--pcm-rx-admission-trace",
+    "--pcm-body-host-budget-us",
+    "2000",
+    "--pcm-pre-tx-ingress",
+    "--pcm-tx-native-frontier",
+    "--pcm-source-priority",
+    "--pcm-restart",
+    "--pcm-tx-checked-copy",
+    "--pcm-tx-irq-cost",
+    "--pcm-ready-project",
+    "--pcm-host-stages",
+    "--pcm-host-history"
+  ],
+  "rounds": [
+    {
+      "index": 1,
+      "arm": "A",
+      "G": "23121301"
+    },
+    {
+      "index": 2,
+      "arm": "B",
+      "G": "23121301"
+    },
+    {
+      "index": 3,
+      "arm": "B",
+      "G": "23121305"
+    },
+    {
+      "index": 4,
+      "arm": "A",
+      "G": "23121305"
+    },
+    {
+      "index": 5,
+      "arm": "A",
+      "G": "23121305"
+    },
+    {
+      "index": 6,
+      "arm": "B",
+      "G": "23121305"
+    },
+    {
+      "index": 7,
+      "arm": "B",
+      "G": "23121301"
+    },
+    {
+      "index": 8,
+      "arm": "A",
+      "G": "23121301"
+    }
+  ],
+  "streams_per_boot": 2,
+  "source_trigger_ms": 3000,
+  "observation_seconds": 40,
+  "scope": "Fixed repeated ABBA/BAAB: existing5f3b4924 retained standard BODY cacheOFF versus constructor-validated immutable identity cacheON with two cold STOP owner receipts. Live parent/auth/cipher/SED/epoch checks and media/radio/timing unchanged. No RF or finite-max bound claim.",
+  "device_effects": "Authorized301/305 app flash/reset; strict normal retained lifecycle before13field retired-only halt/read/resume. Reuse exact same mapping/image only with preceding quiet and matching flash metadata.",
+  "stop_rule": "Stop on unresolved normal lifecycle/resource debt or missing selected identity/Host/ready/IRQ evidence; preserve every FAIL, no forced cleanup or retry to pass.",
+  "full_acceptance": false,
+  "reference_recipe_sha256": "fd7facf26f71dd26b0196a91c65fb129a1fbf66e0464be85da9ea97f19f8501b",
+  "arms": {
+    "A": {
+      "source_commit": "5f3b49242a1f5da13ea86ae906366c20ab7dc09c",
+      "additional_arguments": [],
+      "scope": "frozen retained standard BODY, identity cacheOFF"
+    },
+    "B": {
+      "source_commit": "commit carrying this recipe; freeze before devices",
+      "additional_arguments": [
+        "--pcm-crypto-identity-cache"
+      ],
+      "scope": "same active protocol, pure installed-identity memo and cold stopped-owner receipts; no cached live permission"
+    }
+  },
+  "images": {
+    "A": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-host-history-body-node1-20261119-r1",
+        "files": {
+          "manifest.json": "c5786e65bf38f3661c67cfe2e00a1a8145dd704d9bb2172fe0e2182736844eea",
+          "ws63-audio.elf": "b643a891ecc671347a0f0e25139e5b268e614af322d0d703c7b0994bc53f0cf6",
+          "ws63-audio-sign.bin": "8a9c2e505958a4e9b515ffa3e4cab066a4ff072c04967f517988954122687171"
+        }
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-host-history-body-node2-20261119-r1",
+        "files": {
+          "manifest.json": "d32cd16407b18cc03e0b884fb36638b7b12cbe25485705f98394e7db87cc7f25",
+          "ws63-audio.elf": "3c83fe26d3985cb98c737c8d130fb21c4fa3fc7a76668ae2d7e46698cbfc7641",
+          "ws63-audio-sign.bin": "682d54354e8e55459fd676aee867c8a7f4b71a6d0d5a91ffb0e2178727730036"
+        }
+      }
+    ],
+    "B": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-retained-identity-node1-20261119-r3",
+        "files": {
+          "manifest.json": "49039bd3ffccc5b7e95817eaf5a432119ce5220e76cbfb7523385691d2f143a2",
+          "ws63-audio.elf": "4db680a338e99c5f0fb0bf52bcbdde17d6a2780595d14f1822011f3399e7b114",
+          "ws63-audio-sign.bin": "3aef6334cb95b1982b4340b7de65ff0d7e100fa9af11d338ea2ce9e393293269"
+        }
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-retained-identity-node2-20261119-r3",
+        "files": {
+          "manifest.json": "052a42bf9a84ccf7fb6d4257e06d5a6371cb5d82c0816510898d6b2324d4c071",
+          "ws63-audio.elf": "13605f367ac0a3bff5a43a8e413cfe1d766eff6fec3942f2c56e1453130be5a2",
+          "ws63-audio-sign.bin": "dba44253c5ceb0699762b59c8385803153527748fd4cf9592832e473e615b56d"
+        }
+      }
+    ]
+  }
+}

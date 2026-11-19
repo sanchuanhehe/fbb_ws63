@@ -21,6 +21,16 @@ def restart_build(node=1):
 
 
 class BodyRestart(unittest.TestCase):
+    def test_retained_installed_identity_requires_its_own_checkpoint_scope(self):
+        a=dict(restart_build(1),pcm_crypto_identity_cache_version=1,pcm_body_retained_identity_version=1)
+        b=dict(restart_build(2),pcm_crypto_identity_cache_version=1,pcm_body_retained_identity_version=1)
+        self.assertEqual(periodic_body_profile(a)['retained_identity_version'],1)
+        periodic_body_capture_profile({'23121301':a,'23121305':b})
+        for k,v in (('pcm_body_retained_identity_version',True),('pcm_body_retained_identity_version',0),
+                    ('pcm_crypto_identity_cache_version',0),('pcm_body_restart_version',0)):
+            with self.subTest(k=k,v=v),self.assertRaises(ValueError):periodic_body_profile(dict(a,**{k:v}))
+        with self.assertRaises(ValueError):periodic_body_capture_profile({'23121301':a,'23121305':restart_build(2)})
+
     def test_explicit_retained_host_history_pairs_existing_owners(self):
         a=dict(restart_build(1),pcm_body_host_history_version=1,pcm_host_stage_version=1,pcm_host_history_version=1)
         b=dict(restart_build(2),pcm_body_host_history_version=1,pcm_host_stage_version=1,pcm_host_history_version=1)

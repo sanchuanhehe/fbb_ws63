@@ -1264,7 +1264,10 @@ if("$ENV{WS63_AUDIO_PCM_BODY_RESTART}" STREQUAL "1")
             message(FATAL_ERROR "Periodic BODY restart requires ${required}")
         endif()
     endforeach()
-    foreach(excluded WS63_AUDIO_PCM_BODY_CONTROL_SERVICE WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE WS63_AUDIO_PCM_TX_BLOCK_START)
+    # The separately selected constructor-validated identity memo belongs to
+    # the retained ISO, not to a public START generation. Live safety checks
+    # remain mandatory; CYCLE_IDENTITY captures the two paused boundaries.
+    foreach(excluded WS63_AUDIO_PCM_BODY_CONTROL_SERVICE WS63_AUDIO_PCM_TX_BLOCK_START)
         if("$ENV{${excluded}}" STREQUAL "1")
             message(FATAL_ERROR "Periodic BODY restart excludes ${excluded}")
         endif()

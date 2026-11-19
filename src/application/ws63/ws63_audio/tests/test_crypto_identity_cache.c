@@ -45,6 +45,26 @@ static void exercise(void)
     ws63_parent_crypto_observation o;
     assert(ws63_parent_crypto_observe(&p,&o)==AUDIO_OK && o.cache_hits==32 &&
         !o.cache_misses && !o.cache_rejected && o.cache_installs==1 && !o.cache_clears);
+    ws63_crypto_identity_progress progress,guard;
+    ws63_parent_crypto unchanged=p;
+    assert(ws63_parent_crypto_identity_progress_read(3,9,1,1,&progress)==AUDIO_OK);
+    assert(progress.before_us && progress.before_us<=progress.after_us && progress.epoch==1 &&
+        progress.acb==3 && progress.handle==1 && progress.valid==progress.tuple_valid && progress.valid==1 &&
+        progress.installs==1 && progress.hits==32 && progress.task==16 && progress.isr==16 &&
+        !progress.misses && !progress.rejected && !progress.clears && !progress.saturated);
+    assert(!memcmp(&unchanged,&p,sizeof(p)) && auth_queries==a+16 && encryption_queries==c+16);
+    memset(&guard,0xa5,sizeof(guard));progress=guard;
+    irq=1;assert(ws63_parent_crypto_identity_progress_read(3,9,1,1,&progress)==AUDIO_E_CONTEXT);irq=0;
+    assert(ws63_parent_crypto_identity_progress_read(3,10,1,1,&progress)==AUDIO_E_STALE);
+    assert(ws63_parent_crypto_identity_progress_read(3,9,2,1,&progress)==AUDIO_E_STALE);
+    assert(ws63_parent_crypto_identity_progress_read(3,9,1,2,&progress)==AUDIO_E_STALE);
+    assert(ws63_parent_crypto_identity_progress_read(3,9,1,1,(void *)&p)==AUDIO_E_ARGUMENT);
+    uint64_t saved_clock=failure_clock;failure_clock=UINT64_MAX;
+    assert(ws63_parent_crypto_identity_progress_read(3,9,1,1,&progress)==AUDIO_E_DATA);failure_clock=saved_clock;
+    assert(!memcmp(&progress,&guard,sizeof(guard)) && !memcmp(&unchanged,&p,sizeof(p)));
+    ++p.identity_cache.epoch;
+    assert(ws63_parent_crypto_identity_progress_read(3,9,1,1,&progress)==AUDIO_OK && progress.valid==1 && !progress.tuple_valid);
+    p.identity_cache=unchanged.identity_cache; /* observation never repairs or grants use */
     ws63_crypto_identity_cache saved=p.identity_cache;
     for(unsigned damage=0;damage<7;damage++) {
         p.identity_cache=saved;

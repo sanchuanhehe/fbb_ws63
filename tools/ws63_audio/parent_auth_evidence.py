@@ -426,6 +426,33 @@ def linked_secure_pcm(disassembly,build=None,*,media_rebind=False):
             'media_rebind_version':int(media_rebind),'full_acceptance':False}
 
 
+def linked_retained_identity(assembly,build):
+    """Sized getter FUNC and pinned ROM entry calls; no ROM body/time bound."""
+    import subprocess
+    from stack_audit import READELF
+    from kernel_context_evidence import image_layout,selected_functions
+    from build_audio import cold_control_call_witness
+    name='ws63_parent_crypto_identity_progress_read'
+    selected=selected_functions(image_layout(build),assembly,(name,))
+    symbols=subprocess.check_output([str(READELF),'-sW',str(build/'ws63-audio.elf')],text=True)
+    rows=[line.split() for line in symbols.splitlines() if len(line.split())>=8 and line.split()[7]=='uapi_tcxo_get_us']
+    if len(rows)!=1 or rows[0][3]!='NOTYPE' or rows[0][6]!='ABS' or int(rows[0][1],16)!=0x10d34a:
+        raise ValueError('unique pinned WS63 ROM TCXO entry required')
+    clock=[]
+    for address,op,arg in selected[name]['instructions']:
+        if op not in ('jal','jal16','j','j16','call','tail'):continue
+        target=re.search(r'\b([0-9a-f]+) <uapi_tcxo_get_us>$',arg)
+        if target and int(target[1],16)==0x10d34a:clock.append(address)
+    edges=(('ws63_service_channel_stopped','ws63_native_tx_quiescent'),
+        ('ws63_service_channel_stopped','ws63_native_tx_capacity_get'),
+        ('ws63_service_channel_stopped',name),(name,'__wrap_osal_irq_lock'),(name,'__wrap_osal_irq_restore'))
+    checks={a+'->'+b:cold_control_call_witness(assembly,a,b) for a,b in edges}
+    checks['two_pinned_ROM_clock_calls_in_getter_FUNC']=len(clock)==2
+    if not all(checks.values()):raise ValueError('retained identity cold-copy call audit failed: '+repr(checks))
+    return dict(checks=checks,selected=selected,clock_entry=0x10d34a,clock_sites=clock,
+        scope=linked_retained_identity.__doc__,full_acceptance=False)
+
+
 def linked_identity_cache(assembly,build):
     """Actual FUNC boundaries, preserving cold validation and live checks."""
     from kernel_context_evidence import image_layout,selected_functions

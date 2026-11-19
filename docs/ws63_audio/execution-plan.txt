@@ -1,3 +1,29 @@
+2026-11-19 保留通道身份计算缓存接入（软件冻结，实板随后），goal ACTIVE
+接5049e225真实Host历史：G最后源代1180/1200超声明3ms，不把预算声明当实际保证。
+复用已存在的constructor-validated纯同步字身份memo，不缓存权限/密钥/IV；每次仍检查
+当前父身份、鉴权/加密、SED/env、child epoch。旧1440B单流证据不冒充本次320B双代。
+本次仅解除Python/SDK对该已实现机制与retained BODY组合的旧guard，并加两个STOP后
+固定快照；安装身份跨公开START代次保留，实际child退休才清除，不跨父/child owner。
+冷getter仅任务上下文、IRQ锁内复制计数/owner，两个TCXO包围；拒绝ISR/陈旧/别名输出，
+失败不发布。两份快照在正常STOP静止后、下一START前采，退休后输出CYCLE_IDENTITY1；
+不增加媒体池/任务/热路径打印，不把valid/tuple或hits当安全/收包结果。两次源代不同、
+child crypto epoch一致、installs1/clears0、计数进展，最终clear1均需真实收据；没有证据
+即失败。native epoch与crypto epoch分别核对，不能混用。
+24相关实际C模型Clang ASan/UBSan/default LSan、1479工具、两SDK r3通过。新getter实际
+FUNC中的两次调用按唯一ROM ABS10d34a审核，其他五条冷入口/锁调用保留；未分析ROM体
+或证明执行上界。首轮CMake旧排除、r2错误把ROM ABS当FUNC导致的审核失败全部保留，
+未烧录。组件SRAM输入135840B(+200)，OPEN选定路径2912B，非完整RAM/栈峰值。
+冻结八轮A301/B301/B305/A305/A305/B305/B301/A301，每端两代名义3s、40s仅观察；A为
+5f3b4924原镜像，B为本软件提交、仅开启既有cache及两次冷收据。正常生命周期/quiet后
+才换镜像；不正常则停止，不强清理重试。计数包含空ISO间隙，不是逐PCM安全结果。
+B signed node1=3aef6334cb95b1982b4340b7de65ff0d7e100fa9af11d338ea2ce9e393293269；
+node2=dba44253c5ceb0699762b59c8385803153527748fd4cf9592832e473e615b56d。
+证据retained-identity-software-20261119-r1（commands、最初失败、freeze、stack）；固定配置
+在tools/ws63_audio/configs/pcm-body-retained-identity.json，实际硬件尚未执行。
+PCM320/10ms、BODY323、F=B+4/D=F+3/P0=B+2、MIC/align4/EM/回滚/退休/credit2、60ms、
+r1/2ms及无线均不改，不盲写P0-2。F=B已有对照不重复。RF仍309、空口唯一封装/第三方、
+完整双代周期join/按时交付/E2E、安全恢复/SLE、高目标/AUTO/长测及M0～M5仍未完成。
+
 2026-11-19 5f3b4924已有Host历史四轮两角色BODY完成，goal ACTIVE
 固定301/305/305/301 G，每端两代名义3s，首末2.989436..3.030245s/40s仅观察；3618正式=
 消费/1157760B，1151补零；内容/重复/ISR错误0，64有界CRC，原四总FAIL不改。305准入迟拒/

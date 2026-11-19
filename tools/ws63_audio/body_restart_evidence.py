@@ -8,7 +8,7 @@ from pcm_restart_evidence import cycle_time_observation,cycle_sample_observation
 from retained_restart_evidence import observation as retained_observation
 from stop_tail_evidence import cycle_tails
 from control_journal_evidence import control_journal_observation
-from secure_pcm_evidence import _row
+from secure_pcm_evidence import _row,retained_identity_observation
 
 
 def observation(data,build,node):
@@ -19,6 +19,8 @@ def observation(data,build,node):
     samples=cycle_sample_observation(data,node,windows)
     native=cycle_native_observation(data,windows)
     retained=retained_observation(data,1,windows)
+    identity=retained_identity_observation(data,build.get('pcm_body_retained_identity_version',0),
+        windows,native,retained)
     tail=cycle_tails(data,windows)
     journal=control_journal_observation(data,windows,[],version=2,baseline=True)
     legacy=restart_observation(data,node,duration_ms=service_duration_ms(build))
@@ -35,6 +37,7 @@ def observation(data,build,node):
             period_us=10000,scope='retained-ISO-two-media-generations',irq=0)),
         timing_ownership=timing['observation_pass'],diagnostic_accounting=diagnostic['observation_pass'],callback_crc=samples['observation_pass'],
         native_stopped=native['observation_pass'],retained_ISO=retained['observation_pass'],
+        retained_identity=identity['observation_pass'],
         tail_drain=tail['observation_pass'],journal=journal['observation_pass'],
         normal_control=all(legacy['checks'][k] for k in ('lifecycle','no_fault','generations','retirement',
             'wire_restarts','response_before_start','stop_responses','one_native_lifecycle')),
@@ -52,6 +55,6 @@ def observation(data,build,node):
             cancel_after=rx['cancel_after'],expire_before=rx['expire_before'],expire_after=rx['expire_after']))
     return dict(version=1,scope='two standard BODY media generations on one retained secure native channel; no RF/quality/E2E acceptance',
         checks=checks,observation_pass=all(checks.values()),timing=timing,samples=samples,native=native,
-        retained=retained,tail=tail,journal=journal,legacy=legacy,streams=streams,copy_backend=copy,rx_diagnostic=diagnostic,
+        retained=retained,retained_identity=identity,tail=tail,journal=journal,legacy=legacy,streams=streams,copy_backend=copy,rx_diagnostic=diagnostic,
         declared_source_duration_ms=service_duration_ms(build),
         full_acceptance=False,second_stream_raw_capture=False,standard_RF_proven=False,calibrated_E2E_proven=False)

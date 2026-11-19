@@ -61,6 +61,33 @@ static __attribute__((noinline)) audio_result installed_identity(const ws63_pare
         return AUDIO_E_SECURITY;
     *mask=c->mask;return AUDIO_OK;
 }
+__attribute__((noinline)) audio_result ws63_parent_crypto_identity_progress_read(uint16_t acb,uint32_t parent,
+    uint32_t epoch,uint16_t handle,ws63_crypto_identity_progress *out)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!out || !parent || !epoch || sizeof(*out)>UINTPTR_MAX-(uintptr_t)out)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();const ws63_parent_crypto *p=owner;audio_result r=AUDIO_OK;
+    uintptr_t a=(uintptr_t)out,b=(uintptr_t)p;
+    if(!p || !p->bound || p->retired || !p->iso_active || p->acb!=acb || p->generation!=parent ||
+       p->claim_epoch!=epoch || p->iso_handle!=handle)r=AUDIO_E_STALE;
+    else if(a<=b?b-a<sizeof(*out):a-b<sizeof(*p))r=AUDIO_E_ARGUMENT;
+    else {
+        const ws63_crypto_identity_cache *c=&p->identity_cache;
+        const ws63_parent_crypto_observation *o=&p->observation;
+        uint64_t before=uapi_tcxo_get_us();
+        ws63_crypto_identity_progress v={.before_us=before,.epoch=p->claim_epoch,
+            .acb=p->acb,.handle=p->iso_handle,.valid=c->valid,
+            .tuple_valid=(uint32_t)(c->valid==1 && c->generation==p->generation && c->epoch==p->claim_epoch &&
+                c->acb==p->acb && c->id==p->claim_id),
+            .installs=o->cache_installs,.hits=o->cache_hits,.misses=o->cache_misses,
+            .rejected=o->cache_rejected,.clears=o->cache_clears,.task=o->task_checks,.isr=o->isr_checks,
+            .saturated=o->saturated};
+        v.after_us=uapi_tcxo_get_us();
+        if(!v.before_us || v.after_us<v.before_us)r=AUDIO_E_DATA;
+        else *out=v;
+    }
+    osal_irq_restore(k);return r;
+}
 #endif
 static void erase(ws63_parent_crypto *p)
 {

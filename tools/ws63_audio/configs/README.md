@@ -1,3 +1,8 @@
+`pcm-body-retained-identity.json`冻结8轮A301/B301/B305/A305/A305/B305/B301/A301，
+每端两代名义3s/40s观察。A为5f3b4924原保留BODY，B仅启用既有纯身份memo及两个STOP冷
+收据；明确镜像哈希、额外参数与失败停止规则，非质量通过配置。依赖、输入输出和
+烧录/复位/退休后读回副作用沿用工具README.txt；原始结果留artifacts，不操作309/RF。
+
 `pcm-body-host-history.json`：现有retained BODY显式启用旧Host阶段/history记录，固定
 G301/G305/G305/G301、每端两代3s/40s观察。依赖及build/campaign/flash/退休快照副作用
 同下；不新增媒体检查点、队列或任务，不改时间/无线/封装。完整prefix不足时保留UNKNOWN，

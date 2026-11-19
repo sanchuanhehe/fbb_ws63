@@ -41,6 +41,18 @@ typedef struct {
     uint16_t acb;
     uint8_t valid;
 } ws63_crypto_identity_cache;
+/* Read-only task observation of an owned retained child, no key/IV/mask.
+ * Counts include task/ISR checks during installed ISO gaps, not only PCM.
+ * Neither valid nor tuple_valid authorizes use of the child or proves SED
+ * security. The ordinary live check must still run before every native use. */
+typedef struct {
+    uint64_t before_us,after_us;
+    uint32_t epoch;
+    uint16_t acb,handle;
+    uint32_t valid,tuple_valid,installs,hits,misses,rejected,clears,task,isr,saturated;
+} ws63_crypto_identity_progress;
+audio_result ws63_parent_crypto_identity_progress_read(uint16_t acb,uint32_t parent,
+    uint32_t epoch,uint16_t handle,ws63_crypto_identity_progress *out);
 #endif
 
 /* Private platform workspace. Never include bytes in telemetry/snapshots.

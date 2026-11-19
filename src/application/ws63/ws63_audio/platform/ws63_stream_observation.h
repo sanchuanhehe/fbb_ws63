@@ -2,6 +2,9 @@
 #define WS63_STREAM_OBSERVATION_H
 #include "ws63_audio_periodic.h"
 #include "ws63_native_tx.h"
+#if defined(WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE) && defined(WS63_AUDIO_PCM_BODY_RESTART)
+#include "ws63_parent_crypto.h"
+#endif
 #ifdef WS63_AUDIO_PCM_RETAINED_RESTART
 /* Two START/STOP boundaries only. Local identities, no material or addresses.
  * This does not freeze the Controller or promise future crypto validity. */
@@ -26,5 +29,9 @@ typedef struct {
     ws63_native_tx_capacity capacity;
     uint32_t rx_epochs;
     uint8_t source_valid;
+#if defined(WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE) && defined(WS63_AUDIO_PCM_BODY_RESTART)
+    audio_result identity_result;
+    ws63_crypto_identity_progress identity;
+#endif
 } ws63_stopped_stream_observation;
 #endif

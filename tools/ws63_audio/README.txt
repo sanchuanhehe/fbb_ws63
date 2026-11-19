@@ -1,3 +1,15 @@
+2026-11-19 保留BODY身份memo组合
+  复用--pcm-crypto-identity-cache，新增paired pcm_body_retained_identity_version1仅用于
+  已有secure retained BODY。两个STOP静止边界CYCLE_IDENTITY仅冷复制计数/owner，正式
+  生命周期、鉴权/SED/env/epoch/退休安全检查仍全部执行。输入manifest/UART/ELF，输出
+  formal.retained_identity及retained-identity-link-audit.json；缺失记录拒绝观测，旧版本不倒填。
+  依赖SDK/Clang/CMake/Python与下文既有工具。只读测试命令：
+    python3 -m unittest discover -s tools/ws63_audio -p 'test_retained_identity_evidence.py'
+  build无设备，campaign/flash会访问授权301/305及烧录/复位；snapshot仅正常退休后
+  halt/read/resume。configs/pcm-body-retained-identity.json冻结8轮两角色A/B，原始输出在
+  artifacts。counter hit不是逐PCM安全/发送/对端交付证明；不访问309/RF/LA/音频外设。
+  精确模型/SDK/实板边界见docs/ws63_audio/crypto-identity-cache.md。
+
 2026-11-19 保留BODY复用Host历史
   显式--pcm-host-stages --pcm-host-history，仅配合现有retained BODY task/source owner。
   新paired pcm_body_host_history_version1，输入manifest/UART，输出timing.host_history；

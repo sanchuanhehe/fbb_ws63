@@ -1066,6 +1066,12 @@ audio_result ws63_service_channel_stopped(ws63_service_channel *s,uint32_t gener
     out->rx_accepted=s->rx_totals.accepted;out->rx_delivered=s->rx_totals.delivered;
     out->rx_expired=s->rx_totals.expired;out->rx_cancelled=s->rx_totals.cancelled;
     out->causes=s->rx_totals.causes;out->rx_epochs=s->rx_totals.epochs;
+#if defined(WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE) && defined(WS63_AUDIO_PCM_BODY_RESTART)
+    /* Normal STOP already completed. Observer failure is recorded, not used
+     * to alter STOP, release a cache, or authorize the next START. */
+    out->identity_result=ws63_parent_crypto_identity_progress_read(s->acb,s->generation,
+        s->native.crypto_epoch,s->native.handle,&out->identity);
+#endif
     return AUDIO_OK;
 }
 #endif

@@ -1163,7 +1163,7 @@ def main():
     if a.pcm_body_restart and not (a.pcm_secure and a.parent_fresh_pair and a.pcm_source_priority and
         a.pcm_rx_admission_trace and a.pcm_body_host_budget_us==2000 and
         a.pcm_layout_capture and a.pcm_tx_envelope and a.pcm_rx_envelope and
-        not any((a.pcm_body_control_service,a.pcm_crypto_identity_cache,a.pcm_tx_block_start))):
+        not any((a.pcm_body_control_service,a.pcm_tx_block_start))):
         p.error("periodic BODY restart requires the unchanged secure source-priority2000us envelope baseline")
     a.pcm_retained_restart=bool(a.pcm_secure and a.pcm_restart and not a.pcm_timed_restart)
     if a.pcm_retained_restart and not a.pcm_body_restart and (not a.parent_fresh_pair or a.pcm_duration_ms!=1000 or
@@ -1616,6 +1616,8 @@ def main():
         raise RuntimeError('linked actual source job observation mismatch')
     if (b'CRYPTO_IDENTITY_CACHE version=' in raw.read_bytes())!=a.pcm_crypto_identity_cache:
         raise RuntimeError('linked identity cache policy mismatch')
+    if (b'CYCLE_IDENTITY version=1' in raw.read_bytes())!=bool(a.pcm_body_restart and a.pcm_crypto_identity_cache):
+        raise RuntimeError('retained identity checkpoint metadata/image mismatch')
     if (b'CONTROL_DUE version=' in raw.read_bytes())!=a.pcm_control_due:
         raise RuntimeError('control due image declaration mismatch')
     if (b'RESPONSE_PRIORITY version=' in raw.read_bytes())!=a.pcm_response_priority:
@@ -2067,6 +2069,9 @@ def main():
         if a.pcm_crypto_identity_cache:
             from parent_auth_evidence import linked_identity_cache
             (out/'crypto-identity-cache-link-audit.json').write_text(json.dumps(linked_identity_cache(disassembly,out),indent=2)+'\n')
+            if a.pcm_body_restart:
+                from parent_auth_evidence import linked_retained_identity
+                (out/'retained-identity-link-audit.json').write_text(json.dumps(linked_retained_identity(disassembly,out),indent=2)+'\n')
         if a.pcm_secure:
             from parent_auth_evidence import linked_identity_encoding
             (out/'crypto-identity-encoding-link-audit.json').write_text(json.dumps(linked_identity_encoding(disassembly,out),indent=2)+'\n')
@@ -2241,6 +2246,7 @@ def main():
         'pcm_secure_rebind_version':int(a.pcm_secure),
         'pcm_crypto_identity_encode_version':int(a.pcm_secure),
         'pcm_crypto_identity_cache_version':1 if a.pcm_crypto_identity_cache else 0,
+        'pcm_body_retained_identity_version':int(a.pcm_body_restart and a.pcm_crypto_identity_cache),
         'pcm_psk4m_experiment':a.pcm_psk4m,
         'pcm_1440_pool_experiment':a.pcm_1440_pool,
         'pcm_1440_session_experiment':a.pcm_1440_session,

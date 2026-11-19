@@ -10,7 +10,7 @@ EVENT_PROFILES.update({f'first{n}':(f'ws63-pcm-psk4m-mcs10-v10-first{n}-margin-d
 
 
 COORDINATOR_REVISIONS=('pcm_start_commit_version','pcm_start_budget_version','pcm_cold_control_version','pcm_pending_start_rx_version','pcm_start_hold_version','pcm_auth_budget_version','pcm_core_scan_version')
-TRANSPORT_REVISIONS=('pcm_body_host_history_version','pcm_post_flush_rearm_version','pcm_ready_project_version','pcm_tx_irq_cost_version','pcm_tx_accept_frontier_version','pcm_crypto_identity_encode_version','pcm_body_restart_version','pcm_tx_block_start_version','pcm_body_task_service_version','child_crypto_failure_version','native_crypto_publication_version','pcm_sdu_receipt_version','pcm_body_periodic_journal_version','pcm_body_periodic_version','native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','native_rx_custody_version','pcm_retired_report_version','pcm_fault_source_version')
+TRANSPORT_REVISIONS=('pcm_body_retained_identity_version','pcm_body_host_history_version','pcm_post_flush_rearm_version','pcm_ready_project_version','pcm_tx_irq_cost_version','pcm_tx_accept_frontier_version','pcm_crypto_identity_encode_version','pcm_body_restart_version','pcm_tx_block_start_version','pcm_body_task_service_version','child_crypto_failure_version','native_crypto_publication_version','pcm_sdu_receipt_version','pcm_body_periodic_journal_version','pcm_body_periodic_version','native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','native_rx_custody_version','pcm_retired_report_version','pcm_fault_source_version')
 def tx_storage_policy(build):
     """Versioned owned storage, distinct from the retained ALIGN4 test alias."""
     version=build.get('pcm_tx_storage_version',0);alignment=build.get('pcm_tx_storage_alignment',0)
@@ -171,6 +171,11 @@ def body_restart_policy(build):
     """Typed exact SDK two-stream BODY entry; legacy single-stream is unchanged."""
     v=build.get('pcm_body_restart_version',0)
     if type(v) is not int or v not in (0,1):raise ValueError('typed BODY restart version required')
+    identity=build.get('pcm_body_retained_identity_version',0)
+    cache=build.get('pcm_crypto_identity_cache_version',0)
+    if type(identity) is not int or identity not in (0,1) or type(cache) is not int or cache not in (0,1):
+        raise ValueError('typed retained identity/cache selections required')
+    if identity!=int(bool(v and cache)):raise ValueError('retained identity checkpoint must match the installed BODY cache scope')
     if not v:
         if build.get('pcm_body_periodic_version')==1 and build.get('pcm_restart_experiment',False) is not False:
             raise ValueError('BODY restart requires explicit revision1')
@@ -181,7 +186,7 @@ def body_restart_policy(build):
         pcm_pre_tx_ingress_version=1,pcm_body_task_service_version=1,pcm_body_timing_policy_version=2,
         pcm_body_host_budget_us=2000,pcm_tx_envelope_version=1,pcm_rx_envelope_version=1)
     if any(build.get(k) is not True for k in yes) or any(type(build.get(k)) is not int or build[k]!=n for k,n in ints.items()) or any(
-        build.get(k,0)!=0 for k in ('pcm_body_control_service_version','pcm_crypto_identity_cache_version','pcm_tx_block_start_version')):
+        build.get(k,0)!=0 for k in ('pcm_body_control_service_version','pcm_tx_block_start_version')):
         raise ValueError('BODY restart requires exact secure source-priority baseline and retained checkpoints')
     return v
 
@@ -278,6 +283,7 @@ def periodic_body_profile(build):
         journal_version=build.get('pcm_body_periodic_journal_version',0),
         rx_entry_version=build.get('pcm_rx_entry_version',0),
         identity_cache_version=build.get('pcm_crypto_identity_cache_version',0),
+        retained_identity_version=build.get('pcm_body_retained_identity_version',0),
         child_failure_version=build.get('child_crypto_failure_version',0),
         post_phase_version=build.get('pcm_post_phase_version',0),
         task_service_version=build.get('pcm_body_task_service_version',0),

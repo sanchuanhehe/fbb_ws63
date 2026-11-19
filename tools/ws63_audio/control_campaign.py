@@ -223,6 +223,7 @@ def main():
                       'pcm_host_stage_version':m.get('pcm_host_stage_version',0),
                       'pcm_host_history_version':m.get('pcm_host_history_version',0),
                       'pcm_body_host_history_version':m.get('pcm_body_host_history_version',0),
+                      'pcm_body_retained_identity_version':m.get('pcm_body_retained_identity_version',0),
                       'pcm_relay_budget_audit':m.get('pcm_relay_budget_audit',False),
                       'pcm_kernel_context_version':m.get('pcm_kernel_context_version',0),
                       'pcm_schedule_trace_version':m.get('pcm_schedule_trace_version',0),

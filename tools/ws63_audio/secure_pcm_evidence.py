@@ -315,4 +315,54 @@ def identity_cache_observation(data):
         normal_hit_only=bool(all(checks.values()) and r['hits']>0 and r['misses']==r['rejected']==c['live_failures']==0),
         full_acceptance=False,physical_bound_verified=False)
 
+def retained_identity_observation(data,version,windows,native,retained):
+    """Two completed STOP snapshots and final erasure; not security/air success.
+
+    Consumes the already validated cycle/native/retained views produced from
+    this same boot by the normal BODY lifecycle observer. Public source
+    generations differ; the installed child crypto epoch must stay unchanged.
+    """
+    result=dict(version=version,full_acceptance=False,physical_bound_verified=False)
+    try:
+        if type(version) is not int or version not in (0,1):raise ValueError('typed retained identity revision required')
+        marker=b'[AUDIOPCM] CYCLE_IDENTITY '
+        if not version:return dict(result,selected=False,observation_pass=marker not in data)
+        if len(windows)!=2 or not native.get('observation_pass') or not retained.get('observation_pass'):
+            raise ValueError('complete normal two-stream native/retained receipts required')
+        final=identity_cache_observation(data)
+        if not final['observation_pass'] or not final['normal_hit_only']:raise ValueError('normal owned final cache ledger required')
+        cache=final['records']['cache'];live=final['records']['live']
+        fields='version index parent generation result epoch acb handle before_us after_us valid tuple_valid installs hits misses rejected clears task isr saturated irq'
+        lines=re.findall(rb'^\[AUDIOPCM\] CYCLE_IDENTITY [^\r\n]+\r?\n',data,re.M)
+        if len(lines)!=data.count(marker) or len(lines)!=2:raise ValueError('exactly two cold identity checkpoints required')
+        checkpoints=[];last=None
+        for index,(line,w,n) in enumerate(zip(lines,windows,native['records']['CYCLE_NATIVE'])):
+            q=_row(line,'CYCLE_IDENTITY',fields,'PCM')
+            stopped=[a for a in retained['ids'] if a['index']==index and a['point']==1]
+            if not q or set(q)!=set((fields+' scope').split()) or len(stopped)!=1:raise ValueError('complete checkpoint fields/retained owner required')
+            a=stopped[0]
+            if any(type(q[k]) is not int or not 0<=q[k]<2**32 for k in fields.split() if not k.endswith('_us')):
+                raise ValueError('bounded checkpoint scalars required')
+            if (q['version']!=1 or q['index']!=index or q['result'] or q['irq'] or
+                q['parent']!=w['parent'] or q['parent']!=cache['generation'] or q['generation']!=w['generation'] or
+                q['epoch']!=a['crypto_epoch'] or q['epoch']!=cache['epoch'] or q['acb']!=a['acb'] or q['handle']!=a['handle'] or
+                q['valid']!=1 or q['tuple_valid']!=1 or q['installs']!=1 or
+                any(q[k] for k in ('misses','rejected','clears','saturated')) or not q['task'] or not q['isr'] or
+                q['hits']!=q['task']+q['isr'] or q['scope']!='paused-ISO-counters-not-security' or
+                not 0<w['end_us']<=n['captured_us']<=q['before_us']<=q['after_us']<2**64 or
+                index==0 and q['after_us']>=windows[1]['request_us']):
+                raise ValueError('same installed owner, paused-copy interval and cache accounting required')
+            if last and (any(q[k]!=last[k] for k in ('parent','epoch','acb','handle','installs','clears')) or
+                q['generation']<=last['generation'] or q['hits']<=last['hits'] or q['task']<=last['task'] or q['isr']<=last['isr']):
+                raise ValueError('same child across different source generations with real check progress required')
+            checkpoints.append(q);last=q
+        if (len(checkpoints)!=2 or any(cache[k]!=1 for k in ('installed','clears')) or
+            any(live[k]!=1 for k in ('installed','retired')) or
+            any(last[k]>live[v] for k,v in (('task','task_checks'),('isr','isr_checks'))) or last['hits']>cache['hits']):
+            raise ValueError('final single installation/erasure and monotonic check counts required')
+        return dict(result,selected=True,observation_pass=True,checkpoints=checkpoints,final=final,
+            scope='two paused-source boundaries on one installed child; counters may include ISO gaps, not per-PCM security or delivery')
+    except (ValueError,TypeError,KeyError) as error:return dict(result,selected=bool(version),observation_pass=False,error=str(error))
+
+
 if __name__=='__main__':raise SystemExit(main())

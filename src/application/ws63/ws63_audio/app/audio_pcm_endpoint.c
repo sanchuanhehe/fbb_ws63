@@ -1447,6 +1447,14 @@ static __attribute__((noinline)) void report_cycle_time(const char *prefix,unsig
         (unsigned long long)n->captured_us,n->source_valid,(unsigned long long)n->source_counter,
         (unsigned long long)n->source_observed_us,(unsigned long long)n->source_after_us,
         n->capacity.free,n->capacity.queued,n->capacity.inflight,n->capacity.done,n->capacity.paused);
+#if defined(WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE) && defined(WS63_AUDIO_PCM_BODY_RESTART)
+    const ws63_crypto_identity_progress *identity=&n->identity;
+    osal_printk("[%s] CYCLE_IDENTITY version=1 index=%u parent=%u generation=%u result=%d epoch=%u acb=%u handle=%u before_us=%llu after_us=%llu valid=%u tuple_valid=%u installs=%u hits=%u misses=%u rejected=%u clears=%u task=%u isr=%u saturated=%u scope=paused-ISO-counters-not-security irq=0\r\n",
+        prefix,index,n->parent,n->generation,n->identity_result,identity->epoch,identity->acb,identity->handle,
+        (unsigned long long)identity->before_us,(unsigned long long)identity->after_us,
+        identity->valid,identity->tuple_valid,identity->installs,identity->hits,identity->misses,
+        identity->rejected,identity->clears,identity->task,identity->isr,identity->saturated);
+#endif
     osal_printk("[%s] CYCLE_TRANSPORT version=1 index=%u generation=%u tx_attempts=%u tx_accepted=%u tx_rejected=%u rx_mapped_total=%u clock_errors_total=%u rx_accepted=%llu rx_delivered=%llu rx_expired=%llu rx_cancelled=%llu rx_epochs=%u scope=TX-stream-RX-parent-cumulative irq=0\r\n",
         prefix,index,n->generation,n->tx_attempts,n->tx_accepted,n->tx_rejected,n->rx_mapped_total,n->clock_errors_total,
         (unsigned long long)n->rx_accepted,(unsigned long long)n->rx_delivered,(unsigned long long)n->rx_expired,
