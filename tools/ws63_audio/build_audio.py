@@ -668,7 +668,7 @@ def discovery_radio_link(assembly,connect=False):
     return dict(scope='compiled SDK radio/copy/codec call edges; not runtime/PCM/interop acceptance',checks=checks)
 
 
-def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False,secure=False,service_timing=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,cold_control=False,pending_start=False,start_hold=False,hold_selected=False,pending_tail=False,*,media_update=False,stop_cancel=False,stop_slow=False,body_transport=False,body_periodic=False,symbols=None):
+def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False,secure=False,service_timing=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,cold_control=False,pending_start=False,start_hold=False,hold_selected=False,pending_tail=False,*,media_update=False,stop_cancel=False,stop_slow=False,body_transport=False,body_periodic=False,symbols=None,ready_project=False):
     """Require boot, public API and owning Host-worker call edges, not just symbols."""
     edges={
         'boot_selects_policy':('audio_task','audio_ws63_init_policy'),
@@ -735,7 +735,7 @@ def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,pla
         'publication_reuses_bounded_latch':('native_start_admit','ws63_native_clock_latch'),
         'rx_uses_owned_counter_identity':('rx','receive_identity'),
         'rx_derives_group_from_accepted_profile':('receive_identity','audio_iob_periodic_identify_at'),
-        'rx_projects_actual_radio_observation':('receive_identity','ws63_native_llcp_event_time'),
+        'rx_projects_actual_radio_observation':('resolve_receive' if ready_project else 'receive_identity','ws63_native_llcp_event_time'),
         'rx_captures_actual_task_bracket':('ws63_service_timing_project' if service_timing else 'receive_identity','ws63_native_llcp_task_clock'),
         'rx_converts_protocol_target_window':('ws63_service_timing_project' if service_timing else 'receive_identity','audio_radio_task_project'),
         'rx_identity_report_waits_media_quiet':('radio_report_if_quiet','rx_identity_report'),
@@ -866,7 +866,7 @@ def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,pla
     if body_periodic:
         if not body_transport or not service_timing or not receive_budget:raise ValueError('periodic BODY requires timed/receive owners')
         edges['channel_preserves_source_origin']=('ws63_service_channel_submit_origin','ws63_native_tx_submit_input_window')
-        edges['body_receive_validates_standard_identity']=('rx','audio_periodic_push_identified')
+        edges['body_receive_validates_standard_identity']=('rx','audio_periodic_push_identified_resolved' if ready_project else 'audio_periodic_push_identified')
         edges['body_submit_uses_owned_SDU_encoder']=('body_submit','ws63_service_timing_submit_periodic')
     tx_sdu_map=service_tx_submit_link(disassembly,edges['channel_preserves_source_origin'][1],body_transport=body_transport,body_periodic=body_periodic,symbols=symbols)
     checks={}
@@ -875,7 +875,7 @@ def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,pla
         # only named source clones for these new edges, never arbitrary callers.
         if label=='channel_preserves_source_origin':
             checks[label]=tx_sdu_map['pass_']
-        elif label.startswith(('cold_','pending_','hold_')):
+        elif label.startswith(('cold_','pending_','hold_')) or (ready_project and label in ('rx_uses_owned_counter_identity','rx_derives_group_from_accepted_profile')):
             checks[label]=cold_control_call_witness(disassembly,caller,callee)
         else:
             found=re.search(r'^[0-9a-f]+ <'+re.escape(caller)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
@@ -1055,6 +1055,7 @@ def main():
     p.add_argument('--pcm-tx-align4',action='store_true',help='secure layout experiment: align owned TX storage forward to4 bytes, restore allocator metadata after retirement')
     p.add_argument('--pcm-tx-unaligned-probe',action='store_true',help='isolated secure envelope counterexample ONLY: bypass default owned align4; not a supported PCM storage policy')
     p.add_argument('--pcm-tx-checked-copy',action='store_true',help='isolated secure1440B or retained BODY: original memcpy_s backend; unchanged IRQ ownership/deadlines')
+    p.add_argument('--pcm-ready-project',action='store_true',help='isolated retained BODY: complete actual standard SDU copy before live projection; unchanged r1/dispatch cutoff')
     p.add_argument('--pcm-tx-irq-cost',action='store_true',help='isolated retained BODY accepted-prefix IRQ residency; pinned weak kernel hooks, no media policy change')
     p.add_argument('--pcm-tx-native-frontier',action='store_true',help='isolated MEDIA or secure pre-TX BODY diagnostic: existing last native TX attempt clocks across IRQ exclusion; no policy change')
     p.add_argument('--pcm-service-timing',action='store_true',help='isolated conditional A8ms/R6ms complete-SDU group collection and task r1 delivery; no calibrated clock/AUTO claim')
@@ -1072,7 +1073,7 @@ def main():
     if a.pcm_body_periodic:
         defaults=vars(p.parse_args([a.name]));allowed={'name','control_node','service_db','service_properties','service_config',
             'service_channel','pcm_session','startup_policy','iob_open_lead_events','parent_timeout_ms','pcm_duration_ms',
-            'pcm_body_periodic','pcm_restart','pcm_tx_checked_copy','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us','pcm_pre_tx_ingress','pcm_tx_native_frontier','pcm_source_priority','pcm_body_control_service','pcm_tx_irq_cost'}
+            'pcm_body_periodic','pcm_restart','pcm_tx_checked_copy','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us','pcm_pre_tx_ingress','pcm_tx_native_frontier','pcm_source_priority','pcm_body_control_service','pcm_tx_irq_cost','pcm_ready_project'}
         capture=(a.pcm_layout_capture,a.pcm_tx_envelope,a.pcm_rx_envelope)
         if (a.control_node not in (1,2) or not all((a.service_db,a.service_properties,a.service_config,a.service_channel,a.pcm_session)) or
             a.startup_policy!='ready-gate' or a.iob_open_lead_events!=20 or a.parent_timeout_ms!=5000 or
@@ -1114,6 +1115,8 @@ def main():
     if a.pcm_tx_pressure and not (a.pcm_body_transport and a.pcm_secure and a.parent_fresh_pair and
             a.pcm_layout_capture and a.pcm_tx_envelope and a.pcm_rx_envelope):
         p.error('--pcm-tx-pressure requires the complete secure BODY capture profile')
+    if a.pcm_ready_project and not (a.pcm_body_periodic and a.pcm_restart and a.pcm_tx_native_frontier and a.pcm_source_priority):
+        p.error('--pcm-ready-project requires the explicit retained BODY/native-frontier/source-priority baseline')
     if a.pcm_tx_irq_cost and not (a.pcm_body_periodic and a.pcm_restart and a.pcm_tx_native_frontier and a.pcm_source_priority):
         p.error('--pcm-tx-irq-cost requires the explicit retained BODY/native-frontier/source-priority baseline')
     if a.pcm_tx_native_frontier and not (a.iob_media_update or (a.pcm_body_periodic and a.pcm_pre_tx_ingress)):
@@ -1392,6 +1395,7 @@ def main():
     env['WS63_AUDIO_PCM_TX_BLOCK_START']=str(int(a.pcm_tx_block_start))
     env['WS63_AUDIO_PCM_TX_CHECKED_COPY']=str(int(a.pcm_tx_checked_copy))
     env['WS63_AUDIO_PCM_TX_NATIVE_FRONTIER']=str(int(a.pcm_tx_native_frontier))
+    env['WS63_AUDIO_PCM_READY_PROJECT']=str(int(a.pcm_ready_project))
     env['WS63_AUDIO_PCM_TX_IRQ_COST']=str(int(a.pcm_tx_irq_cost))
     env['WS63_AUDIO_PCM_SERVICE_TIMING']=str(int(a.pcm_service_timing))
     env['WS63_AUDIO_PCM_BODY_TRANSPORT']=str(int(a.pcm_body_transport))
@@ -1519,6 +1523,8 @@ def main():
         raise RuntimeError('native TX frontier metadata/compiled record mismatch')
     if (b'SERVICE_ACCEPT_FRONTIER_SCOPE version=1' in raw.read_bytes())!=a.pcm_tx_native_frontier:
         raise RuntimeError('accepted TX prefix metadata/compiled record mismatch')
+    if (b'PERIODIC_READY_PROJECTION version=1' in raw.read_bytes())!=a.pcm_ready_project:
+        raise RuntimeError('complete-before-projection metadata/compiled record mismatch')
     if (b'SERVICE_ACCEPT_IRQ version=1' in raw.read_bytes())!=a.pcm_tx_irq_cost:
         raise RuntimeError('accepted IRQ observation metadata/compiled record mismatch')
     if (b'SOURCE_PRIORITY version=1' in raw.read_bytes())!=a.pcm_source_priority:
@@ -1843,7 +1849,7 @@ def main():
         from service_timing_evidence import linked_service_timing,linked_deferred_reporting
         from wake_budget_evidence import linked_wake_budget
         from audit_radio_math import linked_math,linked_periodic_math
-        (out/'service-timing-link-audit.json').write_text(json.dumps(linked_service_timing(disassembly,a.pcm_source_budget,True,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,radio_anchor=True,media_update=a.iob_media_update,retirement_join=True,receipt=True,body_periodic=a.pcm_body_periodic,symbols=nm),indent=2)+'\n')
+        (out/'service-timing-link-audit.json').write_text(json.dumps(linked_service_timing(disassembly,a.pcm_source_budget,True,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,radio_anchor=True,media_update=a.iob_media_update,retirement_join=True,receipt=True,body_periodic=a.pcm_body_periodic,symbols=nm,ready_project=a.pcm_ready_project),indent=2)+'\n')
         from service_timing_evidence import linked_tx_flush
         (out/'tx-flush-link-audit.json').write_text(json.dumps(linked_tx_flush(disassembly,out,a.pcm_tx_only_flush),indent=2)+'\n')
         if a.pcm_late_complete:
@@ -1973,7 +1979,7 @@ def main():
         (out/'receive-admission-link-audit.json').write_text(json.dumps(linked_receive_admission(disassembly,out,a.pcm_due_priority,revision=2,cold_control=a.pcm_cold_control),indent=2)+'\n')
         (out/'rx-notification-link-audit.json').write_text(json.dumps(linked_rx_notification(disassembly),indent=2)+'\n')
         if not a.device_discovery and not a.peer_discovery:
-            (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,a.pcm_cold_control,a.pcm_pending_start_rx,bool(a.pcm_start_hold_node),a.pcm_start_hold_node==a.control_node,a.pcm_due_after_source,media_update=a.iob_media_update,stop_cancel=a.pcm_stop_cancel,stop_slow=bool(a.pcm_stop_sink_node),body_transport=a.pcm_body_transport,body_periodic=a.pcm_body_periodic,symbols=nm),indent=2)+'\n')
+            (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,a.pcm_cold_control,a.pcm_pending_start_rx,bool(a.pcm_start_hold_node),a.pcm_start_hold_node==a.control_node,a.pcm_due_after_source,media_update=a.iob_media_update,stop_cancel=a.pcm_stop_cancel,stop_slow=bool(a.pcm_stop_sink_node),body_transport=a.pcm_body_transport,body_periodic=a.pcm_body_periodic,symbols=nm,ready_project=a.pcm_ready_project),indent=2)+'\n')
         if a.pcm_baseline_journal or a.pcm_body_periodic:
             journal_audit='body-periodic-control-journal-link-audit.json' if a.pcm_body_periodic else 'baseline-journal-link-audit.json'
             (out/journal_audit).write_text(json.dumps(baseline_journal_link(disassembly,body_periodic=a.pcm_body_periodic),indent=2)+'\n')
@@ -2215,6 +2221,7 @@ def main():
         'pcm_tx_native_frontier_version':int(a.pcm_tx_native_frontier),
         'pcm_tx_accept_frontier_version':int(a.pcm_tx_native_frontier),
         'pcm_tx_irq_cost_version':int(a.pcm_tx_irq_cost),
+        'pcm_ready_project_version':int(a.pcm_ready_project),
         'parent_auth_after_pcm_experiment':a.parent_auth_after_pcm,
         'parent_auth_ssap_recheck':a.parent_auth_after_pcm,
         'parent_auth_existing_key':parent_auth,

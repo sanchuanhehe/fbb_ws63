@@ -185,6 +185,9 @@ typedef struct {
     ws63_late_policy_stats late;
 #endif
     uint32_t epochs;
+#ifdef WS63_AUDIO_PCM_READY_PROJECT
+    uint64_t ready_projections,ready_late_bind,ready_rejected,ready_rollbacks;
+#endif
     uint16_t high_water;
 } ws63_service_rx_totals;
 #define WS63_RX_IDENTITY_SAMPLES 4u

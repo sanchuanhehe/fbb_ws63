@@ -284,3 +284,12 @@ invalidate observation, never change the business acceptance result. IRQ and
 non-Host residence may overlap; residual wall time is not CPU time. Capture
 flashes/resets301/305 and takes retired-only snapshots. Evidence replay is
 read-only. Stop on unresolved debt or missing new evidence; no forced cleanup.
+
+`pcm-ready-projection-abba.json`: fixed A301/B301/B305/A305 comparison, each
+endpoint two nominal3s sources and40s capture. A is frozen7c74e9d1; B adds only
+explicit complete-before-projection policy. Keep the actual standard BODY,
+alignment, PHY/security, r1/2ms/60ms/credits and IRQ observation unchanged.
+Requires normal retirement/quiet before flash/reset or reuse; device effects
+are authorized301/305 application flash/nRESET and retired-only halt/read/resume.
+Late bind remains Host-after-target evidence, not on-time delivery. Preserve
+all FAILs; stop on missing lifecycle/resource/selected observation evidence.

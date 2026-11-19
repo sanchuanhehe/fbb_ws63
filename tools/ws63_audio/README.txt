@@ -7958,3 +7958,17 @@ v4四轮实板离线复现：
   check is unchanged. Match creation serial/counters with this boot UART and
   recorded task ID. This associates an owned worker, not its instantaneous
   kernel entry, all sampled CPU work, an air result or full security recovery.
+
+2026-11-19 Complete BODY before live time projection (isolated/default OFF)
+  --pcm-ready-project requires the retained BODY/source-priority/native-frontier
+  profile. Pure PCM/application and standard BODY bytes do not change. Actual
+  standard validation + owned assembly copy finish before fresh time projection;
+  completion at/after r1 still rejects, original2ms dispatch cutoff is unchanged.
+  No extra PCM pool/task or ISR application code. Multi-PDU geometry is refused.
+  Build/control effects and dependencies remain those of build_audio.py and
+  control_campaign.py; explicit paired pcm_ready_project_version=1 is required.
+  ready_projection_observation(selected UART,parent,version) is a read-only local
+  counter/owner reader in service_timing_evidence.py. Output includes projections,
+  late bind, late completion, rollback and errors; no RF/quality/E2E inference.
+  Fixed hardware recipe: configs/pcm-ready-projection-abba.json, two3s streams
+  per board,40s observation only. Do not retry FAIL or change timing/credits.

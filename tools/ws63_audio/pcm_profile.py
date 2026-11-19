@@ -10,7 +10,7 @@ EVENT_PROFILES.update({f'first{n}':(f'ws63-pcm-psk4m-mcs10-v10-first{n}-margin-d
 
 
 COORDINATOR_REVISIONS=('pcm_start_commit_version','pcm_start_budget_version','pcm_cold_control_version','pcm_pending_start_rx_version','pcm_start_hold_version','pcm_auth_budget_version','pcm_core_scan_version')
-TRANSPORT_REVISIONS=('pcm_tx_irq_cost_version','pcm_tx_accept_frontier_version','pcm_crypto_identity_encode_version','pcm_body_restart_version','pcm_tx_block_start_version','pcm_body_task_service_version','child_crypto_failure_version','native_crypto_publication_version','pcm_sdu_receipt_version','pcm_body_periodic_journal_version','pcm_body_periodic_version','native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','native_rx_custody_version','pcm_retired_report_version','pcm_fault_source_version')
+TRANSPORT_REVISIONS=('pcm_ready_project_version','pcm_tx_irq_cost_version','pcm_tx_accept_frontier_version','pcm_crypto_identity_encode_version','pcm_body_restart_version','pcm_tx_block_start_version','pcm_body_task_service_version','child_crypto_failure_version','native_crypto_publication_version','pcm_sdu_receipt_version','pcm_body_periodic_journal_version','pcm_body_periodic_version','native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','native_rx_custody_version','pcm_retired_report_version','pcm_fault_source_version')
 def tx_storage_policy(build):
     """Versioned owned storage, distinct from the retained ALIGN4 test alias."""
     version=build.get('pcm_tx_storage_version',0);alignment=build.get('pcm_tx_storage_alignment',0)
@@ -250,6 +250,9 @@ def periodic_body_profile(build):
     priority=build.get('pcm_source_priority_version',0)
     if type(priority) is not int or priority not in (0,1) or priority and not (frontier and pre):
         raise ValueError('typed source priority requires the pre-TX BODY/native-frontier owner')
+    ready=build.get('pcm_ready_project_version',0)
+    if type(ready) is not int or ready not in (0,1) or ready and not (priority and restart):
+        raise ValueError('typed complete-before-projection requires the retained BODY source owner')
     irq_cost=build.get('pcm_tx_irq_cost_version',0)
     if type(irq_cost) is not int or irq_cost not in (0,1) or irq_cost and not (accepted and priority and restart):
         raise ValueError('typed IRQ cost requires the retained BODY accepted/source owner')
@@ -262,7 +265,7 @@ def periodic_body_profile(build):
     block=tx_block_start_policy(build)
     chain=rx_admission_policy(build)
     return dict(period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
-        body_restart_version=restart,block_start_version=block,rx_admission_trace_version=chain,timing_budget=budget,source_flush_version=flush,pre_tx_ingress_version=pre,
+        ready_project_version=ready,body_restart_version=restart,block_start_version=block,rx_admission_trace_version=chain,timing_budget=budget,source_flush_version=flush,pre_tx_ingress_version=pre,
         journal_version=build.get('pcm_body_periodic_journal_version',0),
         rx_entry_version=build.get('pcm_rx_entry_version',0),
         identity_cache_version=build.get('pcm_crypto_identity_cache_version',0),
@@ -644,6 +647,8 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
         raise ValueError('publication clock retry evidence requires configured channel ownership and map binding')
     if any(b.get('service_channel_open_map_entry_version',0) and b.get('service_channel_open_map_arbiter_version')!=b.get('service_channel_open_map_entry_version') for b in expected.values()):
         raise ValueError('OPEN map entry evidence requires arbitration metadata')
+    if any(b.get('pcm_ready_project_version',0) for b in expected.values()) and not periodic_body:
+        raise ValueError('complete-before-projection is isolated to retained BODY capture')
     if any(b.get('pcm_tx_irq_cost_version',0) for b in expected.values()) and not periodic_body:
         raise ValueError('IRQ cost is isolated to retained BODY capture')
     for key in TRANSPORT_REVISIONS:

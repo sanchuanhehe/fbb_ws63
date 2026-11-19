@@ -172,8 +172,8 @@ static audio_result fail(ws63_service_channel *s,audio_result r);
 static audio_result receive_admission(ws63_service_channel *s);
 static void identity_count(ws63_rx_identity_observation *o,uint32_t *value)
 { if(*value!=UINT32_MAX)++*value;else o->saturated=1; }
-static __attribute__((noinline)) audio_result receive_identity(ws63_service_channel *s,const ws63_native_rx *r,
-    uint64_t host_us,audio_iob_periodic_identity *id)
+static inline __attribute__((always_inline)) audio_result derive_identity(ws63_service_channel *s,const ws63_native_rx *r,
+    audio_iob_periodic_identity *id,const audio_iob_wire **wire)
 {
     ws63_rx_identity_observation *o=&s->rx_identity;identity_count(o,&o->seen);
     /* Normal native installation still admits only BN1/FT1. Its zero-origin
@@ -193,6 +193,12 @@ static __attribute__((noinline)) audio_result receive_identity(ws63_service_chan
     identity_count(o,&o->derived);
     if((uint16_t)id->group==r->native_event)identity_count(o,&o->event_match);
     if((uint16_t)id->group==r->group_counter)identity_count(o,&o->sed_match);
+    *wire=accepted;return AUDIO_OK;
+}
+static inline __attribute__((always_inline)) audio_result project_identity(ws63_service_channel *s,const ws63_native_rx *r,
+    uint64_t host_us,const audio_iob_periodic_identity *id,const audio_iob_wire *accepted)
+{
+    ws63_rx_identity_observation *o=&s->rx_identity;
     audio_radio_instant local={r->coarse,r->fine};ws63_radio_event_time remote={0};
     audio_result clock=AUDIO_E_DATA;int64_t phase=0;
     unsigned diagnose=1;
@@ -266,6 +272,52 @@ static __attribute__((noinline)) audio_result receive_identity(ws63_service_chan
     return AUDIO_OK;
 #endif
 }
+static __attribute__((noinline)) audio_result receive_identity(ws63_service_channel *s,const ws63_native_rx *r,
+    uint64_t host_us,audio_iob_periodic_identity *id,const audio_iob_wire **accepted)
+{
+    const audio_iob_wire *wire=NULL;audio_result result=derive_identity(s,r,id,&wire);
+#ifndef WS63_AUDIO_PCM_READY_PROJECT
+    (void)accepted;
+    return result==AUDIO_OK?project_identity(s,r,host_us,id,wire):result;
+#else
+    (void)host_us;if(result==AUDIO_OK)*accepted=wire;return result;
+#endif
+}
+#ifdef WS63_AUDIO_PCM_READY_PROJECT
+#if !defined(WS63_AUDIO_PCM_BODY_PERIODIC) || !defined(WS63_AUDIO_PCM_RECEIVE_BUDGET) || !defined(WS63_AUDIO_PCM_SERVICE_TIMING)
+#error Complete-before-projection requires the explicit timed budgeted BODY owner
+#endif
+typedef struct {
+    ws63_service_channel *channel;
+    const ws63_native_rx *record;
+    const audio_iob_wire *wire;
+    uint64_t host_us,projected_us,due;
+} receive_resolution;
+static audio_result resolve_receive(void *user,const audio_iob_periodic_identity *identity,
+    audio_delivery_projection *projection,uint64_t *deadline)
+{
+    receive_resolution *q=user;ws63_service_channel *s=q->channel;const ws63_native_rx *r=q->record;
+    if(s->fault || s->closing || !s->receiving || s->local_receive_closed || s->radio_lost ||
+       r->generation!=s->generation || r->stream_epoch!=s->rx_epoch || r->handle!=s->native.handle)
+        return AUDIO_E_STALE;
+    /* Read-only STOP fence: never invoke receive_admission while the assembler
+     * holds its synchronous scratch slot. That owner retires it after return. */
+    if(s->media_context) {
+        audio_stop_observation stop;audio_result gate=audio_backend_stop_snapshot(s->media_context,&stop);
+        if(gate!=AUDIO_OK)return gate;
+        if(stop.current_generation!=s->stream_generation || stop.state==AUDIO_STOPPING)return AUDIO_E_CANCELLED;
+    }
+    audio_result result=project_identity(s,r,q->host_us,identity,q->wire);
+    if(result!=AUDIO_OK)return result;
+    q->due=s->timing.projected.latest_us;q->projected_us=uapi_tcxo_get_us();
+    if(q->due>UINT64_MAX-2000u)return AUDIO_E_DATA;
+    *projection=(audio_delivery_projection){.earliest_us=s->timing.projected.earliest_us,.latest_us=q->due,
+        .protocol_tick=identity->delivery.coarse,.protocol_fine_us=identity->delivery.fine_us,
+        .mapping_sequence=s->timing.clock.reference.sequence,.schedule_epoch=s->native.epoch,
+        .kind=AUDIO_DELIVERY_CONDITIONAL_PROJECTION};
+    *deadline=q->due+2000u;return AUDIO_OK;
+}
+#endif
 #ifdef WS63_AUDIO_PCM_ZERO_TRACE
 static __attribute__((noinline)) void zero_receive(ws63_service_channel *s,const ws63_native_rx *r,
     const audio_iob_periodic_identity *identity,uint64_t target,uint64_t observed,audio_result result)
@@ -299,24 +351,43 @@ static void rx(const ws63_native_rx *r,void *user)
     uint64_t now=uapi_tcxo_get_us();
     if(now>UINT64_MAX-20000u || r->native_base>UINT64_MAX-31u) { ++s->invalid_media_rx;return; }
     audio_iob_periodic_identity identity;
-    if(receive_identity(s,r,now,&identity)!=AUDIO_OK){++s->invalid_media_rx;return;}
+#ifdef WS63_AUDIO_PCM_READY_PROJECT
+    const audio_iob_wire *accepted=NULL;
+    if(receive_identity(s,r,now,&identity,&accepted)!=AUDIO_OK){++s->invalid_media_rx;return;}
+#else
+    if(receive_identity(s,r,now,&identity,NULL)!=AUDIO_OK){++s->invalid_media_rx;return;}
+#endif
     /* Air metadata only, never a sequence or private header read from PCM. */
 #if defined(WS63_AUDIO_PCM_BODY_TRANSPORT) && !defined(WS63_AUDIO_PCM_BODY_PERIODIC)
     audio_result result=audio_periodic_push_identified_local(&s->rx,s->stream_generation,&identity,
         r->payload,r->length,now,now+20000u);
 #elif defined(WS63_AUDIO_PCM_SERVICE_TIMING)
+#ifndef WS63_AUDIO_PCM_READY_PROJECT
     uint64_t due=s->timing.projected.latest_us;
     if(due>UINT64_MAX-2000u){++s->invalid_media_rx;return;}
     const audio_delivery_projection projection={.earliest_us=s->timing.projected.earliest_us,
         .latest_us=due,.protocol_tick=identity.delivery.coarse,.protocol_fine_us=identity.delivery.fine_us,
         .mapping_sequence=s->timing.clock.reference.sequence,.schedule_epoch=s->native.epoch,
         .kind=AUDIO_DELIVERY_CONDITIONAL_PROJECTION};
+#endif
     uint32_t clock_errors=s->rx.timing.clock_errors,backwards=s->rx.timing.clock_backwards;
 #ifdef WS63_AUDIO_PCM_RX_ADMISSION_TRACE
     unsigned chain_begin=s->r1_failures.used;
+#ifndef WS63_AUDIO_PCM_READY_PROJECT
     uint64_t projected_us=uapi_tcxo_get_us();
 #endif
-#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+#endif
+#ifdef WS63_AUDIO_PCM_READY_PROJECT
+    receive_resolution resolution={.channel=s,.record=r,.wire=accepted,.host_us=now};
+    audio_result result=audio_periodic_push_identified_resolved(&s->rx,s->stream_generation,&identity,
+        r->payload,r->length,resolve_receive,&resolution);
+#ifdef WS63_AUDIO_PCM_ZERO_TRACE
+    uint64_t due=resolution.due;
+#endif
+#ifdef WS63_AUDIO_PCM_RX_ADMISSION_TRACE
+    uint64_t projected_us=resolution.projected_us;
+#endif
+#elif defined(WS63_AUDIO_PCM_BODY_PERIODIC)
     audio_result result=audio_periodic_push_identified(&s->rx,s->stream_generation,&identity,
         r->payload,r->length,due,due+2000u,&projection);
 #else
@@ -369,6 +440,12 @@ static audio_result rx_stop(ws63_service_channel *s)
 #define ACCUMULATE_CAUSE(k) s->rx_totals.causes.k+=s->rx.causes.k;
         AUDIO_PERIODIC_CAUSE_FIELDS(ACCUMULATE_CAUSE)
 #undef ACCUMULATE_CAUSE
+#ifdef WS63_AUDIO_PCM_READY_PROJECT
+        s->rx_totals.ready_projections+=s->rx.timing.ready_projections;
+        s->rx_totals.ready_late_bind+=s->rx.timing.ready_late_bind;
+        s->rx_totals.ready_rejected+=s->rx.timing.ready_rejected;
+        s->rx_totals.ready_rollbacks+=s->rx.timing.ready_rollbacks;
+#endif
 #ifdef WS63_AUDIO_PCM_LATE_COMPLETE
         s->rx_totals.late.checked+=s->rx.timing.late_checked;
         s->rx_totals.late.kept+=s->rx.timing.late_kept;

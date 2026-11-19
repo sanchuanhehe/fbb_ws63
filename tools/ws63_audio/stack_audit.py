@@ -337,7 +337,7 @@ def radio_anchor_path(rows,path):
     return result
 
 
-def service_timing_paths(rows,source_budget=False,clock_provider=False,*,body_periodic=False):
+def service_timing_paths(rows,source_budget=False,clock_provider=False,*,body_periodic=False,ready_project=False):
     """Each sequential clock/collection/publication frontier stays separate."""
     paths={
         'tx_collection_arithmetic':['ws63_service_channel_submit_origin','ws63_service_timing_submit',
@@ -386,6 +386,17 @@ def service_timing_paths(rows,source_budget=False,clock_provider=False,*,body_pe
         if source_budget:
             paths['source_phase_projection']=['ws63_service_timing_origin','plan_source_phase','audio_iob_collect_next_receive_origin','audio_radio_task_project','audio_radio_unproject']
             paths['source_phase_periodic']=['ws63_service_timing_origin','plan_source_phase','audio_iob_collect_next_receive_origin','audio_iob_periodic_measure']
+    if ready_project:
+        # The resolver is an indirect synchronous callback with the prepare
+        # frames still held. Keep its two sides separate, exactly as TX above;
+        # do not silently replace them with a fictitious direct call edge.
+        prefix=['rx','audio_periodic_push_identified_resolved','push_identified','push_framed']
+        paths['rx_ready_copy']=prefix+['append']
+        paths['rx_ready_clock']=prefix+['observe']
+        paths['rx_timed_capture']=['resolve_receive','ws63_service_timing_project',
+            'ws63_native_llcp_task_clock','ws63_native_clock_latch']
+        paths['rx_timed_projection']=['resolve_receive','ws63_service_timing_project',
+            'audio_radio_task_project','audio_radio_unproject']
     return {name:path_evidence(rows,clock_path(rows,radio_anchor_path(rows,path))) for name,path in paths.items()}
 
 
@@ -538,8 +549,13 @@ def audit(build, out):
             'rx_target_conversion':['rx','receive_identity']+timing+['audio_radio_task_project','audio_radio_unproject'],
         }.items()}
     if 'ws63_service_timing_project' in available:
+        ready=json.loads((build/'manifest.json').read_text()).get('pcm_ready_project_version',0)==1
         report['service_timing_paths']=service_timing_paths(rows,'plan_source_phase' in available,clock_provider,
-            body_periodic=json.loads((build/'manifest.json').read_text()).get('pcm_body_periodic_version',0)==1)
+            body_periodic=json.loads((build/'manifest.json').read_text()).get('pcm_body_periodic_version',0)==1,ready_project=ready)
+        if ready:report['rx_ready_projection_boundary']=dict(
+            indirect_callback='push_framed -> resolve_receive; prepare frames remain held',
+            whole_peak_bound_proven=False,
+            note='Report actual prepare and resolver chains separately; do not sum unrelated sequential branches or omit held prepare/Host/kernel/context/ROM frames.')
     if 'ws63_native_llcp_controller_clock' in available:
         report['controller_clock_paths']={name:path_evidence(rows,path) for name,path in {
             'tx_observation':['ws63_service_channel_submit_origin','ws63_service_timing_submit',

@@ -1,3 +1,64 @@
+# 2026-11-19：实际完整BODY先于投影的显式候选（尚未实板验收）
+
+接0438a40d固定4轮IRQ/任务实板，保持原goal ACTIVE。此前的执行顺序为：derive/projection
+（其中可能发生IRQ/任务等待）→标准BODY拆码→实际复制/append ready→准入；软件把投影
+等待全部算在完整SDU准入之前。本次不是把enqueue/IRQ时间当完成，也不把门槛改成r1+2ms。
+
+显式--pcm-ready-project/default OFF接入同一个audio_periodic_rx池：
+parent/stream/native/RX owner及STOP检查→正常接受的wire/事件PDU身份→标准3B BODY的
+segment/N/组内SDU校验→选原空槽→真实append复制并ready→采前后TCXO→fresh parent/
+radio task-clock投影→检查真实complete_after<原target→发布该槽→原poll目标/cutoff→正式
+任务回调→原绝对数字sink。complete_before/after是实际代码执行的本地括号，含抢占与
+读钟开销，不是RF完成或物理误差界；未使用外部输入时间戳、旁路ticket或原生enqueue时间。
+
+- ready slot在同步projector返回前尚未发布，busy保护重入；不加池、工作线程或ISR逻辑。
+  失败撤销该未发布槽，STOP/旧代次按原owner处理；不能碰仍由底层引用的资源。
+- 当前只有budgeted timed、单PDU的完整周期BODY可用；多分片明确UNSUPPORTED，不伪报
+  已完成高格式分片或标准所有模式。原接口和默认旧门槛保持；候选通过独立成对版本选择。
+- 实际复制完成恰好target或更晚仍TIMEOUT。若只是随后实时投影/Host处理跨target，记录
+  ready_late_bind并保留真实完成括号；派发到原target+2000us仍LOST，迟到不得移目标。
+  原协议交付偏差/本地派发late/消费过期仍独立，late_bind不等于按r1交付或补零根因闭合。
+- standard身份、保留位、分段、长度、陈旧/重复历史仍先检查；冲突重复沿用append的
+  INVALID语义，不交付两份冲突数据。投影的STALE/TIMEOUT归push_other，不冒充duplicate/
+  已证SDU完成迟到。未知投影错误返回给原owner，未发布副本计ready_rollbacks。
+- 原stats.accepted是实际append片复制次数，可含随后撤销的副本；push_accepted是最终准入，
+  ready_rollbacks说明此差别，不把副本复制次数说成正式交付或从账中抹去。
+- 正式v2 completion字段仍指实际append完整时刻；buffer仍60ms，时间轴不会为了本次
+  Host等待再额外加一份60ms。reference_us不挪作r1/接收时间；当前仍LOCAL/条件投影。
+
+SDK保持现有P₀=B+2/F=B+4/D=F+3、BODY3/native323/MIC4/TXPD327、标准320B业务、
+align4、EM重叠/容量/恢复原地址、无线、r1/2ms/60ms和credit2。只读诊断仍固定容量并于
+退休任务出口打印PERIODIC_READY_PROJECTION，含归档projections/late_bind/completion_late/
+rollbacks。原cause账与所有旧FAIL保留。新reader核对owner/版本/账，不将新增记录算质量通过。
+
+9项实际C/默认Clang ASan+UBSan+LSan通过，包括真实标准decode、复制前后、投影跨target、
+恰好target/dispatch cutoff、时钟/投影错误回滚、冲突毒化、STOP、两角色native RX FIFO→
+完整service→BODY→正式回调与有界入口。Controller、parent时钟、MIC查询和退休仍是各
+组合测试声明的夹具；不是RF/两板成功。保留ccache沙箱环境失败、最初未启用zero trace时
+unused变量构建失败、GCC命名clone审计失败、冲突用例真实FAIL及r2已知缺陷未上板镜像。
+只修复实际问题和唯一FUNC clone识别，不关sanitizer、删检查或修改期望PCM。
+
+最终软件：新路径9项＋默认旧路径7项实际C模型全部通过，1469工具及随后修改的栈工具
+18项通过；两SDK最终输出build-ready-projection-node{1,2}-20261119-r3完成所有编译/实际ABI
+审计。SRAM输入131888B，比7c74e9d1多72B元数据；OPEN选定2912B/入口和2944B不变。
+新RX prepare链选定入口和640B，resolver读钟/投影链432/416B；二者经间接同步callback
+连接且prepare帧仍驻留，报告分开列示，retained/ROM/context未知不能当完整峰值。
+node1签名SHA353bf58f8a4326dde7eb99eec8c0b6fc4d8c2952bec5cdc69fea180f8adac64c；
+node2 df7bb83ad4b046f41cdd7d3aaf4eeace311ea587da41a540287acfad4d08c93f。
+原始命令/日志/失败/源码冻结在artifacts/ws63-audio/ready-projection-software-20261119-r1。
+构建时工作区尚未提交，manifest原有base/dirty记录不回填；以最终冻结commit、全部C/H
+SHA、实际ELF/签名及源码tar关联该候选，不把后来工具/docs变更说成已重新编译过固件。
+
+硬件预案configs/pcm-ready-projection-abba.json固定A301/B301/B305/A305，每端两代
+各名义3s，40s只观察。A=7c74e9d1原镜像、B=本候选；两边同IRQ观察。SDK冻结和normal
+quiet完成后直接执行，不先追加下一批软件组合；资源/正常生命周期/新观测缺失则停止，
+不能强清、补跑直到通过。每段记录源实际跨度、正式回调/内容/数字消费、补零/STOP取消、
+协议偏差/Host late/UNKNOWN、TX安全退休/credit与资源，有限ABBA不保证因果或最坏时延。
+当前尚无本候选硬件结论。完整periodic_chain、RF唯一封装、校准E2E、安全新父恢复、
+高格式低时延/AUTO、普通SLE/第三方/长测及M0～M5保持未完成。新时间契约不替代标准认证。
+
+---
+
 # 周期交付、Host调度与播放预算：时间合同 v1
 
 2026-11-05，前序70e1a68b。当前goal ACTIVE，M0～M5及批准的

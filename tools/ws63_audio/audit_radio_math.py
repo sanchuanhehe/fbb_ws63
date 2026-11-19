@@ -130,7 +130,11 @@ def linked_periodic_math(assembly,build,radio_anchor=False):
     from kernel_context_evidence import image_layout,selected_functions
     if type(radio_anchor) is not bool:raise ValueError('explicit radio anchor selection required')
     identity='audio_iob_periodic_identify_at' if radio_anchor else 'audio_iob_periodic_identify'
-    selected=selected_functions(image_layout(build),assembly,(identity,'receive_identity'))
+    layout=image_layout(build)
+    receive=[f['name'] for f in layout['functions'] if re.fullmatch(r'receive_identity(?:\.(?:isra|constprop)\.\d+)*',f['name'])]
+    if len(receive)!=1:raise ValueError('one actual named receive identity FUNC/clone required')
+    selected=selected_functions(layout,assembly,(identity,receive[0]))
+    if receive[0]!='receive_identity':selected['receive_identity']=selected.pop(receive[0])
     code=selected[identity]['instructions']
     if not code or len({a for a,_,_ in code})!=len(code):raise ValueError('unique actual identity instructions required')
     addresses={a:i for i,(a,_,_) in enumerate(code)};entry=code[0][0]

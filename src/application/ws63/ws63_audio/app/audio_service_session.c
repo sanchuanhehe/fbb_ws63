@@ -1275,6 +1275,18 @@ static __attribute__((noinline)) void periodic_causes_report(const audio_periodi
         (unsigned long long)p->dispatch_incomplete,(unsigned long long)p->dispatch_late);
 #undef PERIODIC_CAUSE_VERSION
 }
+#ifdef WS63_AUDIO_PCM_READY_PROJECT
+static __attribute__((noinline)) void ready_projection_report(int archived)
+{
+    const ws63_service_rx_totals *t=&channel.rx_totals;const audio_periodic_timing_stats *r=&channel.rx.timing;
+    osal_printk("[AUDIOPCM] PERIODIC_READY_PROJECTION version=1 parent=%u stream=%u epoch=%u archived=%d projections=%llu late_bind=%llu completion_late=%llu rollbacks=%llu cutoff_us=2000 irq=0\r\n",
+        channel.generation,channel.rx.stream.generation,channel.rx_epoch,archived,
+        (unsigned long long)(archived?t->ready_projections:r->ready_projections),
+        (unsigned long long)(archived?t->ready_late_bind:r->ready_late_bind),
+        (unsigned long long)(archived?t->ready_rejected:r->ready_rejected),
+        (unsigned long long)(archived?t->ready_rollbacks:r->ready_rollbacks));
+}
+#endif
 #ifdef WS63_AUDIO_PCM_LATE_COMPLETE
 static __attribute__((noinline)) void late_policy_report(int archived)
 {
@@ -1674,6 +1686,9 @@ static __attribute__((noinline)) void tx_ledger_report(void)
     const ws63_service_rx_totals *total=&channel.rx_totals;
     periodic_causes_report(&total->causes,1);
     if(channel.rx_epoch_active)periodic_causes_report(&channel.rx.causes,0);
+#ifdef WS63_AUDIO_PCM_READY_PROJECT
+    ready_projection_report(1);if(channel.rx_epoch_active)ready_projection_report(0);
+#endif
 #ifdef WS63_AUDIO_PCM_LATE_COMPLETE
     late_policy_report(1);if(channel.rx_epoch_active)late_policy_report(0);
 #endif

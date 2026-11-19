@@ -168,6 +168,37 @@ def receive_admission_observation(data,parent,revision=None):
         local_clock_witness=bool(valid and r['closures'] and r['clock_valid']),full_acceptance=False)
 
 
+def ready_projection_observation(data,parent,version):
+    """Own-slot completion precedes live projection; not on-time/RF acceptance."""
+    tag='PERIODIC_READY_PROJECTION'
+    raw=re.findall(rb'^\[AUDIOPCM\] '+tag.encode()+rb' [^\r\n]*\r?$',data,re.M)
+    if type(version) is not int or version not in (0,1):raise ValueError('typed ready projection version required')
+    if not version:return dict(selected=False,observation_pass=not raw,full_acceptance=False)
+    causes=periodic_cause_observation(data,parent);errors=list(causes['errors']);records={}
+    if not 1<=len(raw)<=2:errors.append('one archived and optional active ready projection record required')
+    for line in raw:
+        q=_row(line,tag,'version parent stream epoch archived projections late_bind completion_late rollbacks cutoff_us irq','PCM')
+        if not q or q['version']!=1 or q['parent']!=parent or q['archived'] not in (0,1) or q['irq'] or q['cutoff_us']!=2000 or \
+           any(not 0<=q[k]<2**64 for k in ('projections','late_bind','completion_late','rollbacks')) or \
+           any(not 0<=q[k]<2**32 for k in ('stream','epoch')):
+            errors.append('ready projection version/owner/context/bounds');continue
+        key=(q['stream'],q['epoch'],q['archived'])
+        if key in records:errors.append('duplicate ready scope')
+        records[key]=q
+    pushed={(q['stream'],q['epoch'],q['archived']):q for q in causes['records']['PERIODIC_PUSH_CAUSES']}
+    if set(records)!=set(pushed):errors.append('ready/cause ownership scopes differ')
+    for key,q in records.items():
+        p=pushed.get(key)
+        if not p:continue
+        if not p['accepted']<=q['projections']<=p['attempts'] or q['late_bind']>p['accepted'] or \
+           q['completion_late']>p['late'] or q['rollbacks']<q['completion_late']:
+            errors.append('ready copy/bind/local admission accounting')
+    if not sum(q['projections'] for q in records.values()):errors.append('no actual prepared SDU projection observed')
+    return dict(selected=True,records=list(records.values()),errors=errors,observation_pass=not errors,
+        scope='actual assembler copy before projection; late_bind retains Host-after-target fact, not on-time delivery; unchanged2ms dispatch cutoff',
+        full_acceptance=False,physical_bound_verified=False)
+
+
 def periodic_cause_observation(data,parent,late_complete=False):
     """Independent v1 local ledgers; never an air-loss or PCM acceptance gate.
 
@@ -472,7 +503,7 @@ def runtime_time_observation(data,parent,generation):
         exercised=exercised,observation_pass=bool(exercised and s['clock_errors']==c['invalid']==0),full_acceptance=False)
 
 
-def linked_service_timing(assembly,source_budget=False,projected_context=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,radio_anchor=False,*,media_update=False,retirement_join=False,receipt=False,body_periodic=False,symbols=None):
+def linked_service_timing(assembly,source_budget=False,projected_context=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,radio_anchor=False,*,media_update=False,retirement_join=False,receipt=False,body_periodic=False,symbols=None,ready_project=False):
     bodies={}
     for address,name,code in re.findall(r'^([0-9a-f]+) <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S):
         bodies.setdefault(name,[]).append((address,code))
@@ -496,7 +527,7 @@ def linked_service_timing(assembly,source_budget=False,projected_context=False,r
         'wake_receive_query':'arm_stream_deadline audio_ws63_host_next_receive',
         'wake_absolute_timer':'arm_stream_deadline ws63_native_deadline_at',
         'query_owned_pool':'ws63_service_channel_next_delivery audio_periodic_next_delivery'}
-    if any(type(v) is not bool for v in (source_budget,projected_context,receive_budget,clock_capture,clock_deadline,clock_provider,late_complete,radio_anchor,media_update,retirement_join,receipt,body_periodic)):
+    if any(type(v) is not bool for v in (source_budget,projected_context,receive_budget,clock_capture,clock_deadline,clock_provider,late_complete,radio_anchor,media_update,retirement_join,receipt,body_periodic,ready_project)):
         raise ValueError('explicit source budget/projection selections required')
     if media_update:
         required['owned_submit']='ws63_service_channel_submit_origin ws63_service_update_submit'
@@ -552,6 +583,11 @@ def linked_service_timing(assembly,source_budget=False,projected_context=False,r
         required.update(body_timing_bridge='body_submit ws63_service_timing_submit_periodic',
             same_body_timing='ws63_service_timing_submit_periodic ws63_service_timing_submit',
             body_publisher='publish_body_sdu ws63_service_tx_submit_periodic')
+    if ready_project:
+        if not body_periodic or not receive_budget:raise ValueError('ready projection requires budgeted BODY')
+        required['rx_actual_projection']='resolve_receive ws63_service_timing_project'
+        required['owned_timed_push']='rx audio_periodic_push_identified_resolved'
+        required['readonly_stop_fence']='resolve_receive audio_backend_stop_snapshot'
     checks={k:edge(*v.split()) for k,v in required.items()}
     tx_sdu_map=service_tx_submit_link(assembly,required['owned_submit'].split()[1],body_transport=body_periodic,body_periodic=body_periodic,symbols=symbols) if retirement_join else None
     if retirement_join:checks['owned_submit']=tx_sdu_map['pass_']
@@ -1006,6 +1042,9 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
     kwargs={'body_budget':profile['timing_budget']} if profile['timing_budget']['version']==2 else {}
     kwargs['rx_identity_diagnostic_version']=profile['rx_identity_diag_version']
     result=service_timing_observation(data,parent,generation,epoch,role,bytes.fromhex(wires[0].decode()),True,body_periodic=True,**kwargs)
+    if profile['ready_project_version'] or b'] PERIODIC_READY_PROJECTION ' in data:
+        result['ready_projection']=ready_projection_observation(data,parent,profile['ready_project_version'])
+        result['checks']['selected_ready_projection']=result['ready_projection']['observation_pass']
     from wake_budget_evidence import source_flush_observation
     flush=source_flush_observation(data,parent,generation,profile['source_flush_version'],pre_tx_ingress=profile['pre_tx_ingress_version'])
     result['source_flush']=flush;result['checks']['selected_source_flush_evidence']=flush['observation_pass']

@@ -1,3 +1,13 @@
+2026-11-19 完整周期BODY实际就绪→fresh投影候选，goal ACTIVE（硬件未执行）
+接0438a40d，不回填ISR/queue时间。显式--pcm-ready-project先标准校验/原槽append完整及
+实际读钟，再fresh投影；真实完成>=target仍拒绝，后续处理晚绑独立计数，原2ms派发截止
+不变。冲突重复INVALID，投影STALE/TIMEOUT归OTHER，失败撤销未发布槽；无新池/任务。
+新9＋旧7实际C/1469工具/栈工具18/两SDK r3通过，static SRAM131888B(+72元数据)，
+OPEN2912B不变；RX间接callback保留帧/ROM/context非完整界。全部初始失败保留，不是硬件验收。
+新版本成对绑定/退休只读账/原FAIL均保留；冻结ABBA A301/B301/B305/A305、每端两代3s
+及40s观察，SDK完整/静止后直接两板。具体契约见delivery-time-contract.md；原BODY/
+align4/MIC/无线/r1/60ms/credit2不变，完整周期、RF/E2E/恢复/高目标/AUTO/SLE/长测仍未完。
+
 2026-11-19 7c74e9d1同成功TX的IRQ/任务驻留四轮实板完成（goal ACTIVE）
 冻结G301/G305/G305/G301，每端两代3s，实际首末2.989288..3.030396s；40s仅观察。
 正式=数字消费4325、452补零、内容/重复/ISR应用错误0，64有界CRC；305 Host准入晚/

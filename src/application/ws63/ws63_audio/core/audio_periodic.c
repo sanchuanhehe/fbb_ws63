@@ -227,6 +227,84 @@ static int same_projection(const audio_delivery_projection *a,const audio_delive
         a->protocol_tick==b->protocol_tick && a->protocol_fine_us==b->protocol_fine_us &&
         a->mapping_sequence==b->mapping_sequence && a->schedule_epoch==b->schedule_epoch;
 }
+static void push_outcome(audio_periodic_rx *r,audio_result result,int clock_failed,int old_stale)
+{
+    if(clock_failed)++r->causes.push_clock;
+    else switch(result) {
+    case AUDIO_OK:++r->causes.push_accepted;break;
+    case AUDIO_E_TIMEOUT:++r->causes.push_late;break;
+    case AUDIO_E_QUEUE_FULL:++r->causes.push_full;break;
+    case AUDIO_E_DATA:++r->causes.push_invalid;break;
+    case AUDIO_E_STALE:
+        if(old_stale)++r->causes.push_stale;else ++r->causes.push_duplicate;
+        break;
+    default:++r->causes.push_other;break;
+    }
+}
+static audio_result push_ready(audio_periodic_rx *r,uint64_t group,
+    const audio_iob_periodic_identity *id,const uint8_t *pdu,uint16_t length,
+    audio_periodic_resolve resolve,void *user)
+{
+    if(r->fragments!=1u || !r->receive_buffer_us)return AUDIO_E_UNSUPPORTED;
+    if(length>r->max_pdu || length>r->max_sdu)return AUDIO_E_DATA;
+    ++r->causes.push_attempts;r->busy=1;
+    audio_result result=AUDIO_OK;int old_stale=0,clock_failed=0,copied=0,projection_failed=0;
+    if(r->have_highest && group<=r->highest) {
+        uint64_t age=r->highest-group;
+        if(age>=64u){++r->stats.stale;result=AUDIO_E_STALE;old_stale=1;}
+        else if(r->completed&(UINT64_C(1)<<age)){++r->stats.duplicates;result=AUDIO_E_STALE;}
+    }
+    audio_periodic_slot *slot=NULL;
+    if(result==AUDIO_OK)for(unsigned n=0;n<AUDIO_RX_SLOTS;n++) {
+        if(r->slots[n].active && r->slots[n].group==group) {
+            /* Original duplicate/conflict rule: no second copy; conflicting
+             * bytes poison the held SDU, so neither version is delivered. */
+            result=append(r,&r->slots[n],0,pdu,length);break;
+        }
+        if(!r->slots[n].active && !slot)slot=&r->slots[n];
+    }
+    if(result==AUDIO_OK && !slot){++r->stats.overflow;result=AUDIO_E_QUEUE_FULL;}
+    uint64_t before=0,after=0,decision=0,deadline=0;audio_delivery_projection projection={0};
+    if(result==AUDIO_OK) {
+        result=observe(r,&before);clock_failed=result!=AUDIO_OK;
+        if(result==AUDIO_OK) {
+            memset(slot,0,sizeof(*slot));slot->group=group;
+            result=append(r,slot,0,pdu,length);copied=1;
+            if(result==AUDIO_OK) {result=observe(r,&after);clock_failed=result!=AUDIO_OK;}
+        }
+    }
+    if(result==AUDIO_OK) {
+        ++r->timing.ready_projections;
+        result=resolve(user,id,&projection,&deadline);
+        projection_failed=result!=AUDIO_OK;
+        if(result==AUDIO_OK) {
+            result=observe(r,&decision);clock_failed=result!=AUDIO_OK;
+        }
+        if(result==AUDIO_OK && (projection.kind!=AUDIO_DELIVERY_CONDITIONAL_PROJECTION ||
+           projection.earliest_us>projection.latest_us || deadline<=projection.latest_us ||
+           projection.protocol_tick!=id->delivery.coarse || projection.protocol_fine_us!=id->delivery.fine_us ||
+           !projection.mapping_sequence || !projection.schedule_epoch))result=AUDIO_E_DATA;
+        if(result==AUDIO_OK && after>=projection.latest_us) {
+            ++r->timing.rejected_late;++r->timing.ready_rejected;result=AUDIO_E_TIMEOUT;
+            timing_failure(r,AUDIO_PERIODIC_LATE_PUSH,group,projection.latest_us,deadline,
+                decision,length,AUDIO_RX_LOST,&projection);
+        }
+    }
+    if(result==AUDIO_OK) {
+        slot->projection=projection;slot->delivery=projection.latest_us;slot->deadline=deadline;
+        slot->complete_before_us=before;slot->complete_after_us=after;slot->completion_valid=1;
+        slot->active=1;++r->stats.used;++r->timing.held;
+        if(r->stats.used>r->stats.high_water)r->stats.high_water=r->stats.used;
+        if(decision>=slot->delivery)++r->timing.ready_late_bind;
+    } else if(copied) {
+        ++r->timing.ready_rollbacks;memset(slot,0,sizeof(*slot));
+    }
+    /* A mapping/parent timeout or stale projection is neither proven SDU
+     * lateness nor a duplicate. Preserve its returned error, classify OTHER. */
+    if(projection_failed)++r->causes.push_other;
+    else push_outcome(r,result,clock_failed,old_stale);
+    r->busy=0;return result;
+}
 static audio_result push_timed(audio_periodic_rx *r,uint32_t generation,
     uint64_t counter,const uint8_t *pdu,uint16_t length,uint64_t delivery,uint64_t deadline,
     const audio_delivery_projection *projection)
@@ -289,17 +367,7 @@ static audio_result push_timed(audio_periodic_rx *r,uint32_t generation,
             else { result=capture;clock_failed=1; }
         }
     }
-    if(clock_failed)++r->causes.push_clock;
-    else switch(result) {
-    case AUDIO_OK:++r->causes.push_accepted;break;
-    case AUDIO_E_TIMEOUT:++r->causes.push_late;break;
-    case AUDIO_E_QUEUE_FULL:++r->causes.push_full;break;
-    case AUDIO_E_DATA:++r->causes.push_invalid;break;
-    case AUDIO_E_STALE:
-        if(old_stale)++r->causes.push_stale;else ++r->causes.push_duplicate;
-        break;
-    default:++r->causes.push_other;break;
-    }
+    push_outcome(r,result,clock_failed,old_stale);
     r->busy=0;return result;
 }
 audio_result audio_periodic_push_timed(audio_periodic_rx *r,uint32_t generation,
@@ -314,7 +382,8 @@ audio_result audio_periodic_push_projected(audio_periodic_rx *r,uint32_t generat
 }
 static audio_result push_framed(audio_periodic_rx *r,uint32_t generation,
     uint64_t counter,uint8_t sdu_in_group,const uint8_t *body,size_t size,
-    uint64_t delivery,uint64_t deadline,const audio_delivery_projection *projection,int timed)
+    uint64_t delivery,uint64_t deadline,const audio_delivery_projection *projection,int timed,
+    const audio_iob_periodic_identity *id,audio_periodic_resolve resolve,void *user)
 {
     if(!r || !body || sdu_in_group>31)return AUDIO_E_ARGUMENT;
     if(r->busy)return AUDIO_E_CONTEXT;
@@ -338,6 +407,7 @@ static audio_result push_framed(audio_periodic_rx *r,uint32_t generation,
     result=audio_iob_periodic_shape_get(&geometry,fragment,&shape);
     if(result!=AUDIO_OK || shape.fragments!=r->fragments)return AUDIO_E_STATE;
     if(frame.sdu_in_group!=sdu_in_group || frame.segment!=shape.segment)return AUDIO_E_DATA;
+    if(resolve)return push_ready(r,counter,id,frame.data,frame.length,resolve,user);
     /* No callback or copy until every wire identity check above passes.
      * Existing fixed-period assembly owns the only payload copy/duplicate
      * history/deadline. Never create a second reassembly pool here. */
@@ -347,10 +417,11 @@ static audio_result push_framed(audio_periodic_rx *r,uint32_t generation,
 audio_result audio_periodic_push_framed(audio_periodic_rx *r,uint32_t generation,
     uint64_t counter,uint8_t sdu_in_group,const uint8_t *body,size_t size,
     uint64_t delivery,uint64_t deadline,const audio_delivery_projection *projection)
-{ return push_framed(r,generation,counter,sdu_in_group,body,size,delivery,deadline,projection,1); }
+{ return push_framed(r,generation,counter,sdu_in_group,body,size,delivery,deadline,projection,1,NULL,NULL,NULL); }
 static audio_result push_identified(audio_periodic_rx *r,uint32_t generation,
     const audio_iob_periodic_identity *id,const uint8_t *body,size_t size,
-    uint64_t delivery,uint64_t deadline,const audio_delivery_projection *projection,int timed)
+    uint64_t delivery,uint64_t deadline,const audio_delivery_projection *projection,int timed,
+    audio_periodic_resolve resolve,void *user)
 {
     if(!r || !id)return AUDIO_E_ARGUMENT;
     if(r->busy)return AUDIO_E_CONTEXT;
@@ -385,15 +456,21 @@ static audio_result push_identified(audio_periodic_rx *r,uint32_t generation,
      * would silently shift the public sequence, or split one SDU into slots. */
     uint64_t assembled=id->sdu*r->fragments+id->fragment;
     return push_framed(r,generation,assembled,id->sdu_in_group,
-        body,size,delivery,deadline,projection,timed);
+        body,size,delivery,deadline,projection,timed,id,resolve,user);
 }
 audio_result audio_periodic_push_identified(audio_periodic_rx *r,uint32_t generation,
     const audio_iob_periodic_identity *id,const uint8_t *body,size_t size,
     uint64_t delivery,uint64_t deadline,const audio_delivery_projection *projection)
-{ return push_identified(r,generation,id,body,size,delivery,deadline,projection,1); }
+{ return push_identified(r,generation,id,body,size,delivery,deadline,projection,1,NULL,NULL); }
+audio_result audio_periodic_push_identified_resolved(audio_periodic_rx *r,uint32_t generation,
+    const audio_iob_periodic_identity *id,const uint8_t *body,size_t size,audio_periodic_resolve resolve,void *user)
+{
+    if(!resolve)return AUDIO_E_ARGUMENT;
+    return push_identified(r,generation,id,body,size,0,0,NULL,1,resolve,user);
+}
 audio_result audio_periodic_push_identified_local(audio_periodic_rx *r,uint32_t generation,
     const audio_iob_periodic_identity *id,const uint8_t *body,size_t size,uint64_t now,uint64_t deadline)
-{ return push_identified(r,generation,id,body,size,now,deadline,NULL,0); }
+{ return push_identified(r,generation,id,body,size,now,deadline,NULL,0,NULL,NULL); }
 audio_result audio_periodic_next_delivery(const audio_periodic_rx *r,uint64_t *out)
 {
     if(!r || !out)return AUDIO_E_ARGUMENT;

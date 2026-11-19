@@ -117,17 +117,21 @@ class RadioMathAudit(unittest.TestCase):
             (128,'mv','a0,s5'),(130,'mv','a1,s6'),(132,'mv','a2,s8'),(134,'li','a3,0'),
             (138,'jal16','600 <__wrap___udivdi3>'),(140,'li','s0,125'),
             (144,'divu','a5,a3,s0'),(148,'remu','a3,a3,s0'),(152,'ret','')]
-        def audit(value,radio_anchor=False):
+        def audit(value,radio_anchor=False,clone='receive_identity'):
             functions={'audio_iob_periodic_identify':dict(instructions=value),
                 'receive_identity':dict(instructions=[(200,'jal','ra,64 <audio_iob_periodic_identify>')])}
             if radio_anchor:
                 functions['audio_iob_periodic_identify_at']=functions.pop('audio_iob_periodic_identify')
                 functions['receive_identity']['instructions']=[(200,'jal','ra,64 <audio_iob_periodic_identify_at>')]
-            with patch('kernel_context_evidence.image_layout',return_value={}),patch('kernel_context_evidence.selected_functions',return_value=functions):
+            if clone!='receive_identity':functions[clone]=functions.pop('receive_identity')
+            layout={'functions':[{'name':n} for n in functions]}
+            with patch('kernel_context_evidence.image_layout',return_value=layout),patch('kernel_context_evidence.selected_functions',return_value=functions):
                 return linked_periodic_math('',Path('/unused'),radio_anchor=radio_anchor)
         self.assertTrue(all(audit(code)['checks'].values()))
         self.assertFalse(audit(code)['full_acceptance'])
         self.assertTrue(all(audit(code,True)['checks'].values()))
+        self.assertTrue(all(audit(code,True,'receive_identity.isra.2.constprop.16')['checks'].values()))
+        with self.assertRaises(ValueError):audit(code,True,'receive_identity_unrelated')
         outlined=[x for x in code if x[0] not in (116,118,120,128,130,132,134)]
         outlined += [(116,'jal','ra,c8 <audio_iob_periodic_identify_at+0x64>'),
             (128,'jal','ra,c8 <audio_iob_periodic_identify_at+0x64>'),

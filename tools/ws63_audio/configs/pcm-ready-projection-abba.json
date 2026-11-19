@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "reference_recipe": "pcm-tx-irq-cost.json",
+  "reference_recipe_sha256": "3c55fbf25fd7dcac4e933b63d3b1c3afb2b632b4434d4e21da7f4ff83ac5aa83",
+  "arguments": [
+    "--service-db",
+    "--service-properties",
+    "--service-config",
+    "--service-channel",
+    "--pcm-session",
+    "--startup-policy",
+    "ready-gate",
+    "--iob-open-lead-events",
+    "20",
+    "--parent-timeout-ms",
+    "5000",
+    "--pcm-duration-ms",
+    "3000",
+    "--pcm-body-periodic",
+    "--pcm-secure",
+    "--parent-fresh-pair",
+    "--pcm-layout-capture",
+    "--pcm-tx-envelope",
+    "--pcm-rx-envelope",
+    "--pcm-post-phases",
+    "--pcm-body-task-service",
+    "--pcm-rx-admission-trace",
+    "--pcm-body-host-budget-us",
+    "2000",
+    "--pcm-pre-tx-ingress",
+    "--pcm-tx-native-frontier",
+    "--pcm-source-priority",
+    "--pcm-restart",
+    "--pcm-tx-checked-copy",
+    "--pcm-tx-irq-cost"
+  ],
+  "images": {
+    "P": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-tx-irq-cost-node1-20261119-r1",
+        "files": {
+          "manifest.json": "2a439c0f2c50d8ae0f2dcfdff5ac7f969b2052af353a045d703c923625888afa",
+          "ws63-audio.elf": "8178f5285164c796bb2b9ce8b6194fea416bd10e4f8759f7e2d3dc326e3bfcb8",
+          "ws63-audio-sign.bin": "7fe5d408ec872cd89767dc35a67bf3da427a77c7b79d005645a5a21c54405247"
+        },
+        "SRAM_inputs": 131816,
+        "selected_OPEN": 2912,
+        "entry_OPEN_sum": 2944
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-tx-irq-cost-node2-20261119-r1",
+        "files": {
+          "manifest.json": "d6d44770cbab1dfcc4453be2f536de36abd8761049ba795451a354b8e0310791",
+          "ws63-audio.elf": "4074cf0fd092beeb98372baef467887fd03f5947f325ef36bb4c57cab0cf1349",
+          "ws63-audio-sign.bin": "da6d1a01864b011cfed13439956dbe7a1eba6ddfcead1ba9af18abadbcf579cc"
+        },
+        "SRAM_inputs": 131816,
+        "selected_OPEN": 2912,
+        "entry_OPEN_sum": 2944
+      }
+    ]
+  },
+  "rounds": [
+    {
+      "index": 1,
+      "arm": "A",
+      "G": "23121301"
+    },
+    {
+      "index": 2,
+      "arm": "B",
+      "G": "23121301"
+    },
+    {
+      "index": 3,
+      "arm": "B",
+      "G": "23121305"
+    },
+    {
+      "index": 4,
+      "arm": "A",
+      "G": "23121305"
+    }
+  ],
+  "streams_per_boot": 2,
+  "source_trigger_ms": 3000,
+  "observation_seconds": 40,
+  "scope": "Fixed ABBA complete-SDU boundary comparison. Same320B/10ms BODY/align4/MIC/radio/r1/2ms/60ms/credit/source priority/IRQ observation. No RF, steady-state or causality guarantee from finite runs.",
+  "device_effects": "Authorized301/305 app flash/reset; strict normal retained lifecycle before13field retired-only halt/read/resume. Reuse exact same mapping/image only with preceding quiet and matching flash metadata.",
+  "stop_rule": "Stop on unresolved normal lifecycle/resource debt or missing selected ready/IRQ observation. Preserve every FAIL; no forced cleanup or retries to pass.",
+  "full_acceptance": false,
+  "arms": {
+    "A": {
+      "source_commit": "7c74e9d104dea63382375f1ac36f5b1abd481c9d",
+      "additional_arguments": [],
+      "scope": "frozen complete AFTER projection baseline; same IRQ observation"
+    },
+    "B": {
+      "source_commit": "commit carrying this recipe; pin exact C/H and ELF/image hashes before hardware",
+      "additional_arguments": [
+        "--pcm-ready-project"
+      ],
+      "scope": "actual complete owned copy BEFORE fresh projection, original r1 and2ms dispatch; only one-PDU BODY, late bind separately counted"
+    }
+  }
+}

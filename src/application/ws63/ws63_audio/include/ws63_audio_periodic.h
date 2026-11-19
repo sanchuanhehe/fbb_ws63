@@ -88,6 +88,10 @@ typedef struct {
      * +errors at a quiescent boundary. kept is private assembly delivery,
      * never formal application/consumption or on-time protocol success. */
     uint64_t late_checked,late_kept,late_budget,late_unavailable,late_errors;
+    /* Explicit complete-before-projection path only. Late bind is Host
+     * processing after target, NOT on-time delivery. Rollbacks retain the
+     * ordinary copy-attempt stats but publish no slot/callback. */
+    uint64_t ready_projections,ready_late_bind,ready_rejected,ready_rollbacks;
 } audio_periodic_timing_stats;
 typedef struct {
     audio_stream_handle stream;
@@ -168,6 +172,26 @@ audio_result audio_periodic_push_framed(audio_periodic_rx *,uint32_t generation,
  * The low-level push_framed counter above is a LOGICAL assembly counter;
  * never pass a native PDU counter without normalizing its verified origin. */
 struct audio_iob_periodic_identity;
+/* Task-only conditional time projection AFTER actual standard validation and
+ * complete copy into the existing assembler slot. Must recheck live parent,
+ * accepted schedule/epoch and time mapping; no application callback, reentry
+ * or SDU mutation. Output projection.latest is the unchanged protocol target,
+ * deadline is the unchanged local dispatch cutoff. Not a calibrated bound. */
+typedef audio_result (*audio_periodic_resolve)(void *,const struct audio_iob_periodic_identity *,
+    audio_delivery_projection *,uint64_t *deadline_us);
+/* Explicit one-PDU periodic counterpart: validate identity/BODY and copy into
+ * a still-unpublished existing slot, observe completion, THEN resolve time.
+ * Completion at/after target is rejected, even within dispatch grace. If only
+ * resolution/Host processing crosses target, retain the real earlier complete
+ * bracket and count ready_late_bind; poll still uses the original deadline.
+ * No ISR timestamp, private witness, extra pool or backdated clock is accepted.
+ * Failed projection/clock/late completion rolls back this unpublished slot;
+ * an older active slot is never overwritten. Legacy APIs remain unchanged.
+ * Only timed budgeted one-PDU geometry is supported; all fragments/modes must
+ * use the existing path until their separate complete/target contract exists. */
+audio_result audio_periodic_push_identified_resolved(audio_periodic_rx *,uint32_t generation,
+    const struct audio_iob_periodic_identity *,const uint8_t *body,size_t length,
+    audio_periodic_resolve,void *);
 audio_result audio_periodic_push_identified(audio_periodic_rx *,uint32_t generation,
     const struct audio_iob_periodic_identity *,const uint8_t *body,size_t length,
     uint64_t delivery_us,uint64_t deadline_us,const audio_delivery_projection *);
