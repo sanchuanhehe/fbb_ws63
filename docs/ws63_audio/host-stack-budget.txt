@@ -2602,3 +2602,10 @@ bare探针2288→2304、clock offset0→16，不把该bare总尺寸冒充带全�
   与全部context完整界。组件静态136440B输入保持；时间3ms预算另有1189/1200
   最后源代G超标/max6548us，不能用栈余量宣称实时预算达标。证据
   security-event-context-hardware-20261119-r1/summary.json及原始HOST_STACK_PHASE。
+
+2026-11-19 frame0纯32位算术软件：两个同档BODY的组件已分配SRAM输入仍136440B，
+  无新静态状态/PCM池/credit/task。新helper encode_frame0 entry0B，原encode48B/
+  encode_validated32B/live_crypto64B不变（frame1仍决定共享caller帧）。helper20
+  静态指令而非20条总执行量；26轮GF余数循环仍存在。删除frame0的64位移位调用
+  不是栈/实时完整峰值证明。全部内存/实际函数边/调整见
+  syncword32-software-20261119-r1/static-review.json；8KiB/7KiB工程门槛保持。

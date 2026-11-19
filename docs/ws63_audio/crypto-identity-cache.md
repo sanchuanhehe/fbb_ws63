@@ -411,3 +411,59 @@ matrix-plan/round-NN原命令并重新建立退休/静止边界，不能覆盖�
 不继续叠加已有checkpoint/cache变体，不删实时安全检查。完整双代周期时间join、按时
 交付/逐补零归因、校准E2E、RF唯一封装/第三方、安全恢复/普通SLE、高格式低时延/
 AUTO/长测及M0～M5均未完成；当前目标持续ACTIVE。
+
+
+## 2026-11-19：保留完整检查的frame0整数算术优化（不是cache组合）
+
+接ad27dcac。上一goal turn是实际进展：安全事件保护及四轮真实BODY回归已提交，
+不是完整目标通过。当前无活动实验，E G301/T305正常RELEASE；原`.gitignore`和
+20个iso_probe工具未动。继续G3ms/周期交付主线，不再增加无关诊断前置条件。
+
+实际E ELF中`audio_iob_syncword_encode`的frame0分支为degree5的64位余数循环，
+随后每次重新生成同一个width5/tap1的31bit PN序列；每轮序列移位走outlined thunk
+到`__wrap___ashldi3`。`ws63_parent_crypto_iob_live → identity → encode_validated`
+仍在IRQ排除中调用。第1轮E G301的原task_checks1762/isr_checks1237、live_failures0，
+证明有反复调用，不代表测得它占了全部Host/RX延迟。源侧max6548us及post-TX剩余
+未归类窗口不能全部归因于此函数。
+
+当前source-handoff刻意排除identity-cache/RX-copy，保留该构建隔离。本次不删除
+限制、不缓存鉴权/parent状态，也不将旧cache短测当新基线通过。唯一生产修改为
+`core/audio_iob_syncword.c`中的frame0：PID限24bit，输入`1|(pid<<2)`仅26bit，
+左移5后的多项式除数输入最多31bit；用uint32执行相同GF(2)余数，固定PN为
+0x0dd4259f。该常量由独立bit-list reference导出，不是无线/时延新常数。
+新leaf `encode_frame0`没有状态、指针缓存、key、堆、task或日志。保留所有
+live_parent、实际鉴权/加密查询、child/env/epoch/id、SED保护及同步字比较。
+`validate_words`、错误优先级及原事务输出语义不变。frame1保留原64bit实现。
+
+此处frame0/1是同步字API的GFSK/PSK编码选择，不是同步BODY B0.bit0的周期/非周期
+适配位，不更改PCM/BODY封装、长度、F/D、MIC、参数协商或无线时隙。
+
+软件证据：`syncword32-equivalence-20261119-r1/`保存实际旧E源码和新C、相同ABI
+头、编译argv及ASan/UBSan/default LSan执行。全部16,777,216个frame0 PID逐项
+比较原始两word、约束结果和失败不写输出；3,221,736个约束拒绝完全相同，
+raw digest711c9dc5。另有512 frame1差分/非法ABI边界，以及既有512独立派生
+BCH/LFSR向量通过。不是RV32实际执行、标准认证或硬件性能结论。r1冻结driver
+当时result字段为pass_，后续CLI规范化为pass并加linked审计；原driver/result保留，
+实际C/头hash与最终相同，没有重写结果或无意义重跑整次全域检查。
+
+1497工具测试及随后2个定向link反例测试通过（外部tail jump必须拒绝）。两BODY
+SDK及普通SLE SDK构建通过；两个454组件文件逐hash匹配最终源，旧E与新B的生产
+C/H差异严格只有上述一个文件。两BODY实际helper20条静态指令、无外部调用/
+非栈数据访存，PN立即数正确；caller仍从原入口调用。最终更严格jump范围审计
+另存node*-linked-reviewed.json，和构建时冻结工具分账，不冒充完整CFG/WCET。
+
+BODY node1 signed SHA256 8eec06f9b336f1b739424136eb2aa0db146700687dc932a49312368e0c96dafb，
+node2 81d9e125c26d073e9a59e2914fdc038afdb86132c7454f1b72d6665ad7da7f17。
+普通SLE也正常构建，新镜像255c42bac3f7537a73ef18cbff116f945b169ddbc6691eea9e8945a1f48e64d1，
+不声称与旧SLE镜像相同，也不是本轮普通SLE实板验收。静态预算见host-stack-budget。
+
+只读软件复现（NAME用新目录）：
+```sh
+python3 tools/ws63_audio/audit_syncword_math.py artifacts/ws63-audio/build-security-event-node1-20261119-r1/source/core/audio_iob_syncword.c NAME
+python3 -m unittest discover -s tools/ws63_audio
+```
+两SDK采用configs/pcm-body-syncword32-abba.json的arguments加--control-node 1/2；
+仅构建，不操作设备。固定后续8轮A301/B301/B305/A305/A305/B305/B301/A301，
+A为原E、B仅新算术；各端两代3s源/40s仅观察，旧FAIL不变。保留缓存/r1/2ms/
+credit2/无线及所有生命周期守卫，未静止或必要证据缺失即停，不补跑成成功。
+goal ACTIVE；软件等价不证明时间预算修复，必须接续这次真实单变量对照。

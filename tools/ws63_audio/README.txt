@@ -8102,3 +8102,19 @@ original native cancellations after subtracting checked stale-context drops.
 An impossible synthetic gap is rejected; retain its original reader result.
 This is a stricter read-only counter invariant, not a firmware change or a
 quality-verdict waiver. The four frozen e341f99c hardware images are unchanged.
+
+Equivalent frame0 syncword word arithmetic
+-----------------------------------------
+audit_syncword_math.py BEFORE_C NAME saves both actual sources, ABI headers,
+compiler argv/logs and results under artifacts/ws63-audio/NAME. Requires Python
+and /usr/bin/clang; ASan/UBSan/default LSan. It runs every24bit frame0 PID through
+old/new raw+validated C,512 unchanged-frame1 cases and independent-derived
+vectors. No devices, RF, RV32 execution or performance verdict. Runtime ptrace
+may require the normal host test executor; do not disable sanitizer checks.
+linked() audits the exact frame0 ELF helper/caller, PN constant, direct jump
+bounds and absence of calls/non-stack data access; not a whole CFG/WCET proof.
+configs/pcm-body-syncword32-abba.json freezes eight repeated role-exchanged
+A(oldE)/B(word math) comparisons, two nominal3s sources/40s observation. Existing
+build_audio.py compiles only; authorized flash/control/snapshot tools retain
+their own device effects and retirement guards. No new device entry or owner.
+See docs/ws63_audio/crypto-identity-cache.md latest section for hashes/limits.

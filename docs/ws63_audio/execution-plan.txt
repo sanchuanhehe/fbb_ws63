@@ -1,3 +1,14 @@
+2026-11-19 frame0同步字纯32位等价计算软件冻结，goal ACTIVE
+接ad27dcac：实际ELF证实每次live检查重复64位余数/固定PN生成；只替换同步字
+frame0纯函数为31bit范围内的uint32算术，不启用cache/handoff组合、不删任何
+parent/安全/SED/STOP检查。全24bit PID差分+512 frame1/独立向量、1497工具、
+两BODY/普通SLE三SDK通过；非硬件/WCET。454组件一致，生产C/H仅一文件变化，
+SRAM136440不增；详crypto-identity-cache.md及syncword32-software-20261119-r1。
+新八轮A301/B301/B305/A305/A305/B305/B301/A301已冻结，A原E/B新32位，各端
+两代3s/40s仅观察；preflight当前E G301/T305静止。下一直接实板，不放宽r1/2ms/
+60ms/credit/无线或原质量门槛。原reason28/UNKNOWN/逐补零/E2E/RF/完整安全恢复/
+普通SLE/高目标/AUTO/长测/M0～M5继续未完成，不把算术等价当PCM验收通过。
+
 2026-11-19 e341f99c新四轮两角色硬件完成，goal ACTIVE
 G301/G305/G305/G301均正常STOP保留/再次START/最终RELEASE，8新HCI状态事件
 同record/parent/release身份检查通过；不是旧reason28根因修复或安全自动恢复。

@@ -19,14 +19,23 @@ static uint64_t sequence(unsigned width,unsigned tap)
     }
     return result;
 }
+/* frame0 has exactly26 input bits and degree5 parity: the dividend fits31
+ * bits. Keep this frequently revalidated identity calculation in RV32 words.
+ * The fixed all-one (width5,tap1) sequence is0x0dd4259f, independently checked
+ * against the bit-list reference. No parent/key/state/result is cached. */
+static __attribute__((noinline)) uint32_t encode_frame0(uint32_t pid)
+{
+    uint32_t input=1u|(pid<<2),parity=input<<5;
+    for(unsigned bit=31;bit-- >5;)
+        if(parity&(UINT32_C(1)<<bit))parity^=UINT32_C(045)<<(bit-5u);
+    return (input|(parity<<26))^UINT32_C(0x0dd4259f);
+}
 audio_result audio_iob_syncword_encode(uint32_t pid,uint8_t frame,uint32_t words[2])
 {
     if(!words || pid>0xffffffu) return AUDIO_E_ARGUMENT;
     uint64_t code;
     if(frame==0) {
-        uint64_t input=1u|((uint64_t)pid<<2);
-        uint64_t parity=remainder(input<<5,045u,5,30);
-        code=(input|(parity<<26))^sequence(5,1);
+        words[0]=encode_frame0(pid);words[1]=0;return AUDIO_OK;
     } else if(frame==1) {
         uint64_t parity=remainder((uint64_t)pid<<39,UINT64_C(017323260404441),39,62);
         code=((uint64_t)pid|(parity<<24))^sequence(6,0);
