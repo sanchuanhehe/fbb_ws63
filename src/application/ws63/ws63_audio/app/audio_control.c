@@ -1375,6 +1375,39 @@ static __attribute__((noinline)) int pcm_priority_pass(unsigned *ran)
     return result;
 }
 #endif
+#ifdef WS63_AUDIO_PCM_SOURCE_HANDOFF
+#if !defined(WS63_AUDIO_PCM_SOURCE_PRIORITY) || !defined(WS63_AUDIO_PCM_BODY_TASK_SERVICE)
+#error "Source handoff requires the existing source/flush/task-service owner"
+#endif
+/* Same Host owner, one outstanding continuation, no media storage. A resumed
+ * invocation MUST reach normal controls even if another source became due. */
+static struct { uint32_t parent,pending,yields,resumes,stale,control_entered,errors; } source_handoff;
+static unsigned pcm_handoff_enter(void)
+{
+    unsigned resume=source_handoff.pending;
+    if(resume) {
+        source_handoff.pending=0;
+        if(source_handoff.parent==generation)++source_handoff.resumes;
+        else ++source_handoff.stale;
+    }
+    return resume;
+}
+static __attribute__((noinline)) int pcm_handoff_try(unsigned ran,unsigned resume,unsigned eligible)
+{
+    if(!ran || resume || !pcm_attached || stage!=8 || !eligible)return 0;
+    unsigned key=osal_irq_lock();unsigned live=mailbox.connected && !mailbox.down;
+#ifdef WS63_AUDIO_PCM_RECOVERY
+    live=live && !stop_requested;
+#endif
+    osal_irq_restore(key);
+    if(!live)return 0;
+    if(source_handoff.yields==UINT32_MAX)return AUDIO_E_RESOURCE;
+    audio_result r=ws63_native_work_defer_control();
+    if(r!=AUDIO_OK){++source_handoff.errors;return r;}
+    source_handoff.parent=generation;source_handoff.pending=1;++source_handoff.yields;
+    return 1;
+}
+#endif
 void ws63_audio_control_poll(void *unused)
 {
 #ifdef WS63_AUDIO_DEVICE_DISCOVERY
@@ -1409,6 +1442,9 @@ void ws63_audio_control_poll(void *unused)
 #endif
     CONTROL_TIME(FIRST_POLL);
     WS63_HOST_STAGE(WS63_STAGE_ENTRY);
+#ifdef WS63_AUDIO_PCM_SOURCE_HANDOFF
+    unsigned control_resume=pcm_handoff_enter();
+#endif
 #if defined(WS63_AUDIO_PCM_DUE_SERVICE) && WS63_AUDIO_PCM_DUE_ENTRY
     /* Only held timed RX is eligible. The normal channel/public backend still
      * checks parent, radio, security and STOP; do not call raw RX from ISR or
@@ -1445,6 +1481,16 @@ void ws63_audio_control_poll(void *unused)
             if(priority_result<0){fail("pcm_source_priority",(unsigned)priority_result);return;}
         }
     }
+#endif
+#ifdef WS63_AUDIO_PCM_SOURCE_HANDOFF
+    if(priority_ran) {
+        int eligible=audio_pcm_endpoint_handoff_ready(generation);
+        if(eligible<0){fail("pcm_handoff_state",(unsigned)eligible);return;}
+        int handed=pcm_handoff_try(priority_ran,control_resume,(unsigned)eligible);
+        if(handed<0){fail("pcm_source_handoff",(unsigned)handed);return;}
+        if(handed)return; /* execute still owns pending; producer re-arms after release */
+    }
+    if(control_resume)++source_handoff.control_entered;
 #endif
     WS63_HOST_STAGE(WS63_STAGE_SSAP);(void)ws63_native_ssap_poll();
     WS63_HOST_STAGE(WS63_STAGE_LLCP);(void)ws63_native_llcp_poll();
@@ -2103,6 +2149,11 @@ void ws63_audio_control_poll(void *unused)
         }
 #endif
         osal_printk("[AUDIOCTRL] CLOCK_RETIRED result=%d\r\n",reference_result);
+#ifdef WS63_AUDIO_PCM_SOURCE_HANDOFF
+        osal_printk("[AUDIOCTRL] SOURCE_HANDOFF version=1 parent=%u yields=%u resumes=%u stale=%u controls=%u pending=%u errors=%u owner=existing-host-slot irq=0\r\n",
+            source_handoff.parent,source_handoff.yields,source_handoff.resumes,source_handoff.stale,
+            source_handoff.control_entered,source_handoff.pending,source_handoff.errors);
+#endif
         ws63_llcp_stats llcp;ws63_native_llcp_get_stats(&llcp);
         osal_printk("[AUDIOCTRL] LLCP_END close=%d destroyed=%u queued=%u submitted=%u received=%u\r\n",close_result,llcp.destroyed,llcp.queued,llcp.submitted,llcp.received);
         ws63_native_ssap_stats stats; ws63_native_ssap_get_stats(&stats);

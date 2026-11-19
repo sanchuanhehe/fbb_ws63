@@ -47,6 +47,9 @@ def observation(data,build,node):
             checked and copy and windows and copy['generation']==windows[0]['parent'] and
             copy['checked']==1 and copy['rejected']==copy['irq']==0),
         public_resources=bool(stats and stats['tx_used']==stats['rx_used']==0 and stats['credits']==2))
+    from source_handoff_evidence import observation as handoff_observation
+    handoff=handoff_observation(data,build.get('pcm_source_handoff_version',0),windows[0]['parent'] if windows else 0)
+    checks['source_handoff']=handoff['observation_pass']
     streams=[]
     for w,rx,source in zip(windows,timing['records']['CYCLE_RX'],timing['records']['CYCLE_SOURCE']):
         streams.append(dict(generation=w['generation'],generated=source['generated'],first_us=source['first_us'],
@@ -55,6 +58,6 @@ def observation(data,build,node):
             cancel_after=rx['cancel_after'],expire_before=rx['expire_before'],expire_after=rx['expire_after']))
     return dict(version=1,scope='two standard BODY media generations on one retained secure native channel; no RF/quality/E2E acceptance',
         checks=checks,observation_pass=all(checks.values()),timing=timing,samples=samples,native=native,
-        retained=retained,retained_identity=identity,tail=tail,journal=journal,legacy=legacy,streams=streams,copy_backend=copy,rx_diagnostic=diagnostic,
+        source_handoff=handoff,retained=retained,retained_identity=identity,tail=tail,journal=journal,legacy=legacy,streams=streams,copy_backend=copy,rx_diagnostic=diagnostic,
         declared_source_duration_ms=service_duration_ms(build),
         full_acceptance=False,second_stream_raw_capture=False,standard_RF_proven=False,calibrated_E2E_proven=False)

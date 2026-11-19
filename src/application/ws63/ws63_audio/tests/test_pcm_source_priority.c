@@ -7,6 +7,11 @@ int main(void)
 {
     assert(legacy_endpoint_models()==0);
     unsigned ran=99;init_for_parent(1,7);uint64_t origin=endpoint.origin;
+    assert(audio_pcm_endpoint_handoff_ready(7)==1);
+    assert(audio_pcm_endpoint_handoff_ready(8)==AUDIO_E_STALE);
+    endpoint.stop_requested=1;assert(!audio_pcm_endpoint_handoff_ready(7));endpoint.stop_requested=0;
+    endpoint.busy=1;assert(audio_pcm_endpoint_handoff_ready(7)==AUDIO_E_CONTEXT);endpoint.busy=0;
+    irq=1;assert(audio_pcm_endpoint_handoff_ready(7)==AUDIO_E_CONTEXT);irq=0;
     clock_us=origin-1;
     assert(audio_pcm_endpoint_poll_priority(7,&ran)==0 && !ran && !endpoint.submitted);
     clock_us=origin;

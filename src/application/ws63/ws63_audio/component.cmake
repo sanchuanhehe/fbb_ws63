@@ -1343,3 +1343,24 @@ if("$ENV{WS63_AUDIO_PCM_BODY_TRANSPORT}" STREQUAL "1")
     set_property(SOURCE ${WS63_AUDIO_DIR}/platform/ws63_service_channel.c
         APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_BODY_TRANSPORT=1)
 endif()
+
+# Single-factor retained BODY source/control handoff; all old checks remain.
+if("$ENV{WS63_AUDIO_PCM_SOURCE_HANDOFF}" STREQUAL "1")
+    foreach(required WS63_AUDIO_PCM_BODY_RESTART WS63_AUDIO_PCM_BODY_TASK_SERVICE
+            WS63_AUDIO_PCM_SOURCE_PRIORITY WS63_AUDIO_PCM_SOURCE_JOBS WS63_AUDIO_PCM_POST_PHASES
+            WS63_AUDIO_PCM_HOST_HISTORY WS63_AUDIO_PCM_TX_CHECKED_COPY)
+        if(NOT "$ENV{${required}}" STREQUAL "1")
+            message(FATAL_ERROR "Source handoff requires ${required}")
+        endif()
+    endforeach()
+    foreach(excluded WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE WS63_AUDIO_PCM_RX_CHECKED_COPY)
+        if("$ENV{${excluded}}" STREQUAL "1")
+            message(FATAL_ERROR "Source handoff excludes ${excluded}")
+        endif()
+    endforeach()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_SOURCE_HANDOFF=1)
+        endif()
+    endforeach()
+endif()

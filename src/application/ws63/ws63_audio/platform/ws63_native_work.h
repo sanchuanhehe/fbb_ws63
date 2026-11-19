@@ -56,6 +56,17 @@ void ws63_native_work_notify(void); /* native TX retirement only */
  * the descriptor. IRQ-safe event only; no Host enqueue/application callback. */
 void ws63_native_work_notify_receive(void);
 void ws63_native_work_notify_control(void); /* task-only copied control event/request, not TX */
+#ifdef WS63_AUDIO_PCM_SOURCE_HANDOFF
+#if !defined(WS63_AUDIO_PCM_SOURCE_JOBS) || !defined(WS63_AUDIO_PCM_POST_PHASES)
+#error "Source handoff requires the owned source/flush and existing work slot"
+#endif
+/* Owning Host callback only, after its marked source flush returned. Request
+ * CONTROL on the existing event/producer; return OK only after EventWrite.
+ * Does not enqueue, release pending, run a callback or change media ownership.
+ * Caller must return and must run controls on the next invocation (no loop of
+ * handoffs). Failed writes preserve prior reasons; one request per Host post. */
+audio_result ws63_native_work_defer_control(void);
+#endif
 void ws63_native_work_notify_deadline(void); /* bounded timer IRQ wake only */
 void ws63_native_work_notify_submission(void); /* task-only successful admission */
 audio_result ws63_native_work_wait(void);

@@ -1,3 +1,14 @@
+2026-11-19 接422030c2：现有Host槽source/control handoff候选，goal ACTIVE
+64前缀已区分native发布与整个Host-return，不能改计数消除原预算超标。新增默认OFF
+--pcm-source-handoff，在原source/flush/最早期限重查后checked EventWrite现有CONTROL
+wake并返回借用槽；下一调用必须控制续办，STOP/旧parent/任务及flush条件继续复核。
+不增任务/PCM池/定时器，不开启基线以外submit-drain，不改任何媒体/无线/时限/credit。
+5项相关实际C模型及1487工具通过，初编译/LSan沙箱/SDK预检失败保留；两SDK及真实ELF入口检查通过，实板
+待执行，直接按固定八轮A301/B301/B305/A305/A305/B305/B301/A301验证，每端两代3s，
+40s仅观察；未静止或选定证据缺失即停，不强制清理。A原5f3b4924，B仅handoff，cache/
+RX-copyOFF。原FAIL/RF仍309/校准E2E/安全恢复/SLE/高目标/AUTO/长测及M0～M5未完。
+详细delivery-time-contract.md及source-handoff-software-20261119-r1，未将候选发布为能力。
+
 2026-11-19 两代source预算范围核对及64前缀复核，goal ACTIVE（只读，无新硬件）
 接3f879b40发现legacy source/post/flush observer按单代累计对账：JOB只属末代，SOURCE_TIMING/
 END却累计两代，故16端source_flush旧视图False。原结果及原质量FAIL全保留，不改验收器

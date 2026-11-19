@@ -15,6 +15,38 @@ audio_result ws63_native_work_flush_end(audio_result result)
 { assert(order==3 && result==flush_result);order=4;return AUDIO_E_BUSY; }
 audio_result audio_pcm_endpoint_rearm_after_flush(uint32_t parent)
 { assert(!irq && !depth && parent==generation && order==4);order=5;return rearm_result; }
+#ifdef WS63_AUDIO_PCM_SOURCE_HANDOFF
+static unsigned handoff_calls;
+static audio_result handoff_result;
+audio_result ws63_native_work_defer_control(void)
+{ assert(!irq && !depth);++handoff_calls;return handoff_result; }
+static void handoff_models(void)
+{
+    generation=5;stage=8;pcm_attached=1;mailbox.connected=1;mailbox.down=0;stop_requested=0;
+    handoff_result=AUDIO_OK;
+    assert(!pcm_handoff_enter());
+    assert(!pcm_handoff_try(0,0,1));
+    assert(!pcm_handoff_try(1,1,1));
+    assert(!pcm_handoff_try(1,0,0));
+    stop_requested=1;assert(!pcm_handoff_try(1,0,1));stop_requested=0;
+    mailbox.down=1;assert(!pcm_handoff_try(1,0,1));mailbox.down=0;
+    mailbox.connected=0;assert(!pcm_handoff_try(1,0,1));mailbox.connected=1;
+    stage=99;assert(!pcm_handoff_try(1,0,1));stage=8;
+    pcm_attached=0;assert(!pcm_handoff_try(1,0,1));pcm_attached=1;
+    assert(!handoff_calls && !source_handoff.pending);
+    handoff_result=AUDIO_E_RESOURCE;
+    assert(pcm_handoff_try(1,0,1)==AUDIO_E_RESOURCE && !source_handoff.pending);
+    handoff_result=AUDIO_OK;
+    assert(pcm_handoff_try(1,0,1)==1 && source_handoff.pending);
+    unsigned resumed=pcm_handoff_enter();assert(resumed && !source_handoff.pending && source_handoff.resumes==1);
+    assert(!pcm_handoff_try(1,resumed,1)); /* next source cannot starve controls */
+    assert(pcm_handoff_try(1,0,1)==1);
+    ++generation;assert(pcm_handoff_enter() && source_handoff.stale==1 && !source_handoff.pending);
+    assert(source_handoff.yields==source_handoff.resumes+source_handoff.stale);
+    source_handoff.yields=UINT32_MAX;
+    assert(pcm_handoff_try(1,0,1)==AUDIO_E_RESOURCE && !source_handoff.pending);
+}
+#endif
 int main(void)
 {
     assert(legacy_control_models()==0);
@@ -31,6 +63,9 @@ int main(void)
     assert(pcm_priority_pass(&ran)==AUDIO_E_SECURITY && order==4);
     order=0;flush_result=AUDIO_OK;rearm_result=AUDIO_E_RESOURCE;
     assert(pcm_priority_pass(&ran)==AUDIO_E_RESOURCE && order==5);
+#ifdef WS63_AUDIO_PCM_SOURCE_HANDOFF
+    handoff_models();
+#endif
     puts("Actual control priority helper: one original source/flush/brackets then earliest-deadline recheck; endpoint/native transport modeled, no RF");
     return 0;
 }

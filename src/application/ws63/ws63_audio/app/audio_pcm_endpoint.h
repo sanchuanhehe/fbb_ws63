@@ -40,6 +40,9 @@ int audio_pcm_endpoint_poll(void);
  * the control owner to skip a second source poll in THIS Host callback.
  * The owner must still flush through normal session/security/TX/RX paths. */
 int audio_pcm_endpoint_poll_priority(uint32_t parent_generation,unsigned *ran);
+/* Fresh owning-task eligibility after flush; 0=gated,1=streaming,<0=error.
+ * No state/clock/timer change, no cached grant to submit or dispatch. */
+int audio_pcm_endpoint_handoff_ready(uint32_t parent_generation);
 #endif
 #if defined(WS63_AUDIO_PCM_BODY_TASK_SERVICE) && defined(WS63_AUDIO_PCM_SOURCE_PRIORITY)
 #define WS63_AUDIO_PCM_POST_FLUSH_REARM 1

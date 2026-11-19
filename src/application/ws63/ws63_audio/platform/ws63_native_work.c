@@ -547,6 +547,35 @@ static void notify_task(unsigned source)
 }
 void ws63_native_work_notify_submission(void) { notify_task(1); }
 void ws63_native_work_notify_control(void) { notify_task(3); }
+#ifdef WS63_AUDIO_PCM_SOURCE_HANDOFF
+static uint32_t control_handoff_post;
+audio_result ws63_native_work_defer_control(void)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(!work.enabled || !work.signal_ready || !work.signal_enabled || !work.pending ||
+       !work.have_tid || !work.stats.posted || !source_jobs.running || !source_jobs.marked ||
+       source_jobs.current.phase_mask!=7 || source_jobs.post!=work.stats.posted ||
+       work.instance!=g_gle_fsminst)r=AUDIO_E_STATE;
+    else if(work.host_tid!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
+    else if(control_handoff_post==work.stats.posted)r=AUDIO_E_BUSY;
+    else {
+        unsigned previous=work.dirty;
+#ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
+        work.dirty|=1u<<3;
+#else
+        work.dirty=1;
+#endif
+        if(LOS_EventWrite(&wake,1)!=LOS_OK) {
+            work.dirty=previous;++work.stats.signal_errors;r=AUDIO_E_RESOURCE;
+        } else {
+            ++work.stats.signals;++work.stats.control_signals;
+            control_handoff_post=work.stats.posted;
+        }
+    }
+    osal_irq_restore(key);return r;
+}
+#endif
 audio_result ws63_native_work_wait(void)
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;

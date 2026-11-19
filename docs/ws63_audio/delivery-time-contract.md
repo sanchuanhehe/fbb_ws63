@@ -898,3 +898,50 @@ OSAL IRQ排除区间内，t0/t7包围lock/restore；t7在观察整理之前，�
 或5次完整Host迟派发统一归因AUTH。2373有效正式/2337sink/36STOP取消/20补零与原
 FAIL分别保留；资源安全退休2410及credit2不等于RF或对端交付。58.305～66.176ms软件
 前沿至消费返回不是源生成至sink E2E；无校准/LA界。详auth-execution-budget.md真机节。
+
+## 2026-11-19 源提交后交还现有 Host 槽（默认 OFF，实板待执行）
+
+承接422030c2的16端/64前缀范围修正，不将due→native publication较短区间替代
+原due→整个Host-return预算。G侧23个样本虽发布≤3ms但Host返回>3ms，提示原提交后
+SSAP/LLCP/auth等尾部仍可能占住同一串行Host；墙钟含IRQ/抢占、期间也可能有其它RX
+服务，不宣称已经证明全部迟到原因。原八轮质量FAIL和所有已通过生命周期证据保留。
+
+唯一候选`--pcm-source-handoff`：原source priority→同一guarded flush（含前RX/TX/
+后BODY RX）→同一最早绝对deadline重查→fresh endpoint phase/STOP/父generation及
+当前Host借用槽复核→LOS_EventWrite(existing wake,CONTROL)成功→返回。work.pending
+仍由原execute持有，原execute返回后清pending并按dirty重新唤醒；生产任务仍用原kick。
+同一parent只保留一个待续办标记；下一次Host调用消费该标记，即使又有源到期也必须
+走正常SSAP/LLCP/安全/channel/public/control尾部，禁止连续handoff饿死控制。
+STOPPING、endpoint pending/fault/stop、source alignment、父down、旧parent、错误task/
+ISR、未标记源或未完成flush均不获准；failed EventWrite恢复旧dirty，不发布待续办。
+不直接调用回调、不释放借用槽、不增任务/媒体池/定时器、不改变优先级及底层资源所有权。
+
+注意最新BODY基线submit_drain=0，使用原boolean dirty。初SDK预检误要求另一分支的
+按原因清除模式而拒绝（未访问设备）；已更正为沿用原模式，不开启submit-drain实验。
+同API在已有bitmap模式下保留旧reason，实际候选仍boolean。工作请求计数并非PCM成功。
+SOURCE_HANDOFF冷记录只在原parent/LLCP/auth正常退休后输出，yields/resumes/controls
+必须一致，pending/stale/errors=0；记录不完整则本次选定观测失败，不伪造调度时间上界。
+
+软件边界：5项实际C模型（work槽/execute/EventWrite；control helper；实际endpoint/
+public core；旧source/flush回归）Clang ASan/UBSan/default LSan通过。时钟、kernel等待/
+enqueue、native media等仍夹具；不是实际芯片调度或RF。首次沙箱LSan ptrace失败、控制
+模型遗漏BODY编译定义/错误context入口的编译失败以及SDK前置条件失败均保留。1487项
+工具测试通过；typed/paired manifest、独立冷ledger失败闭合，旧quality判据不改。
+证据：artifacts/ws63-audio/source-handoff-software-20261119-r1；模型配置/日志、SDK命令
+及原失败另列。两SDK及真实ELF call witnesses已通过（实际FUNC→checked EventWrite入口），
+组件全部源码逐字节与两构建副本一致，冻结后直接进固定8轮实板，
+不追加无关模型作为前置。A为原5f3b4924，B只选handoff；identity cache/RX checked-copy
+均OFF，body/320B/323B/MIC/align4/EM源重叠/节点恢复、60ms、r1、本地2ms、credit和
+无线参数不变。A301/B301/B305/A305/A305/B305/B301/A301，每端两代名义3s；40s仅观察。
+固定计划见tools/ws63_audio/configs/pcm-body-source-handoff.json，任一真实正常退休或
+选定证据债务未闭合即停，不强制清零、不重试挑成功。正式应用内容、周期交付、实际sink、
+补零/STOP、资源安全退休/credit和UNCONFIRMED仍独立报告。F=B/P0−2布局研究已做，
+此次保持P0=B+2、F=B+4、D=F+3；不盲写两字节，不新增未知头、不RX skip2。
+RF仍接309，唯一空口owner/第三方、完整周期时钟join、E2E、逐次补零归因、异常安全
+恢复/SLE、高格式低时延/AUTO/长测及M0～M5未完成，goal ACTIVE。
+
+本候选签名固件SHA-256：node1 f57bb2c78fa00d724853daf674c8c241cdb2734f58b1c4426f60c37da21f846d，
+node2 12c9f9d3606b85f9edbae0b04c9994336ff6be0a23284891ebf4af81a922f259；
+build-source-handoff-node{1,2}-20261119-r2（初r1失败完整保留）。可复现全部命令及
+candidate-freeze.json在source-handoff-software-20261119-r1，recipe含ELF/manifest哈希。
+模型未替代SDK或硬件；实板结果另提交，goal保持ACTIVE。

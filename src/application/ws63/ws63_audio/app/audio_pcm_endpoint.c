@@ -2291,6 +2291,15 @@ int audio_pcm_endpoint_poll(void)
     endpoint.busy=1;int result=pcm_endpoint_poll_owned();endpoint.busy=0;return result;
 }
 #ifdef WS63_AUDIO_PCM_SOURCE_PRIORITY
+int audio_pcm_endpoint_handoff_ready(uint32_t parent)
+{
+    audio_result r=owner_context();if(r!=AUDIO_OK)return r;
+    if(endpoint.busy || endpoint.callback_depth)return AUDIO_E_CONTEXT;
+    if(!parent)return AUDIO_E_ARGUMENT;
+    if(parent!=endpoint.parent_generation)return AUDIO_E_STALE;
+    return endpoint.phase==STREAM && !endpoint.pending && !endpoint.fault && !endpoint.stop_requested &&
+        !endpoint.source_alignment_pending && audio_get_state(endpoint.context)==AUDIO_STREAMING;
+}
 static void priority_count(uint32_t *value)
 { if(*value==UINT32_MAX)endpoint.priority.saturated=1;else ++*value; }
 int audio_pcm_endpoint_poll_priority(uint32_t parent,unsigned *ran)

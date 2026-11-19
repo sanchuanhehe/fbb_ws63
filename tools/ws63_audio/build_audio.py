@@ -1063,6 +1063,7 @@ def main():
     p.add_argument('--pcm-body-periodic',action='store_true',help='isolated320B periodic BODY: implies timed/source-budget/source-jobs/receive-budget; no RF or hardware acceptance claim')
     p.add_argument('--pcm-body-host-budget-us',type=int,help='explicit unverified RF-end to owned-complete-SDU model budget1000..4000us in125us steps; solver derives standard OPEN A/R, not a local r1 offset')
     p.add_argument('--pcm-pre-tx-ingress',action='store_true',help='isolated BODY: original bounded native RX ingress before public TX drain, no app dispatch; preserves post-TX service and all deadlines')
+    p.add_argument('--pcm-source-handoff',action='store_true',help='isolated retained BODY: after source/flush/rearm return existing Host slot and resume controls on its next event; no new task/queue/timer')
     p.add_argument('--pcm-source-priority',action='store_true',help='isolated pre-TX BODY: one already-due absolute source poll/flush before bulk controls; same guarded producer, no second source call in that Host callback')
     p.add_argument('--pcm-body-control-service',action='store_true',help='isolated source-priority BODY: guarded already-held SDU delivery after LLCP and auth; no native ingress, source, new deadline or queue')
     p.add_argument('--pcm-body-task-service',action='store_true',help='isolated secure BODY task media service at Host entry and after TX; requires post-phase evidence, no deadline/queue/radio change')
@@ -1074,7 +1075,7 @@ def main():
     if a.pcm_body_periodic:
         defaults=vars(p.parse_args([a.name]));allowed={'name','control_node','service_db','service_properties','service_config',
             'service_channel','pcm_session','startup_policy','iob_open_lead_events','parent_timeout_ms','pcm_duration_ms',
-            'pcm_body_periodic','pcm_restart','pcm_tx_checked_copy','pcm_rx_checked_copy','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us','pcm_pre_tx_ingress','pcm_tx_native_frontier','pcm_source_priority','pcm_body_control_service','pcm_tx_irq_cost','pcm_ready_project','pcm_host_stages','pcm_host_history'}
+            'pcm_body_periodic','pcm_source_handoff','pcm_restart','pcm_tx_checked_copy','pcm_rx_checked_copy','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us','pcm_pre_tx_ingress','pcm_tx_native_frontier','pcm_source_priority','pcm_body_control_service','pcm_tx_irq_cost','pcm_ready_project','pcm_host_stages','pcm_host_history'}
         capture=(a.pcm_layout_capture,a.pcm_tx_envelope,a.pcm_rx_envelope)
         if a.pcm_host_stages!=a.pcm_host_history or a.pcm_host_history and not (
                 a.pcm_restart and a.pcm_post_phases and a.pcm_body_task_service and a.pcm_source_priority):
@@ -1166,6 +1167,8 @@ def main():
         a.pcm_layout_capture and a.pcm_tx_envelope and a.pcm_rx_envelope and
         not any((a.pcm_body_control_service,a.pcm_tx_block_start))):
         p.error("periodic BODY restart requires the unchanged secure source-priority2000us envelope baseline")
+    if a.pcm_source_handoff and not (a.pcm_body_restart and a.pcm_body_task_service and a.pcm_post_phases and a.pcm_host_history and a.pcm_tx_checked_copy and not (a.pcm_crypto_identity_cache or a.pcm_rx_checked_copy)):
+        p.error('--pcm-source-handoff requires exact retained BODY history/checked-TX baseline, cache/RX-copyOFF')
     a.pcm_retained_restart=bool(a.pcm_secure and a.pcm_restart and not a.pcm_timed_restart)
     if a.pcm_retained_restart and not a.pcm_body_restart and (not a.parent_fresh_pair or a.pcm_duration_ms!=1000 or
         a.startup_policy!='ready-gate' or not (a.control_node and a.service_channel and a.service_db and a.service_properties and a.service_config) or any((
@@ -1396,6 +1399,7 @@ def main():
     env['WS63_AUDIO_PCM_TX_UNALIGNED_PROBE']=str(int(a.pcm_tx_unaligned_probe))
     env['WS63_AUDIO_PCM_BODY_HOST_US']='' if a.pcm_body_host_budget_us is None else str(a.pcm_body_host_budget_us)
     env['WS63_AUDIO_PCM_PRE_TX_INGRESS']=str(int(a.pcm_pre_tx_ingress))
+    env['WS63_AUDIO_PCM_SOURCE_HANDOFF']=str(int(a.pcm_source_handoff))
     env['WS63_AUDIO_PCM_SOURCE_PRIORITY']=str(int(a.pcm_source_priority))
     env['WS63_AUDIO_PCM_BODY_CONTROL_SERVICE']=str(int(a.pcm_body_control_service))
     env['WS63_AUDIO_PCM_TX_BLOCK_START']=str(int(a.pcm_tx_block_start))
@@ -1534,6 +1538,8 @@ def main():
         raise RuntimeError('complete-before-projection metadata/compiled record mismatch')
     if (b'SERVICE_ACCEPT_IRQ version=1' in raw.read_bytes())!=a.pcm_tx_irq_cost:
         raise RuntimeError('accepted IRQ observation metadata/compiled record mismatch')
+    if (b'SOURCE_HANDOFF version=1' in raw.read_bytes())!=a.pcm_source_handoff:
+        raise RuntimeError('Source handoff marker/selection mismatch')
     if (b'SOURCE_PRIORITY version=1' in raw.read_bytes())!=a.pcm_source_priority:
         raise RuntimeError('source priority metadata/compiled record mismatch')
     if (b'POST_FLUSH_REARM version=1' in raw.read_bytes())!=bool(a.pcm_source_priority and a.pcm_body_task_service):
@@ -2106,6 +2112,9 @@ def main():
         if a.pcm_source_priority:
             from relay_budget_evidence import linked_source_priority
             (out/'source-priority-link-audit.json').write_text(json.dumps(linked_source_priority(disassembly,out,post_flush=a.pcm_body_task_service),indent=2)+'\n')
+        if a.pcm_source_handoff:
+            from source_handoff_evidence import linked
+            (out/'source-handoff-link-audit.json').write_text(json.dumps(linked(disassembly,out),indent=2)+'\n')
         selected=a.pcm_media_loss_node==a.control_node
         present=' audio_media_loss_probe_drop' in nm
         if selected!=present:raise RuntimeError('Media loss diagnostic presence mismatch')
@@ -2208,6 +2217,7 @@ def main():
         'pcm_post_phase_version':1 if a.pcm_post_phases else 0,
         'pcm_source_flush_version':int(a.pcm_post_phases and a.pcm_body_task_service),
         'pcm_pre_tx_ingress_version':int(a.pcm_pre_tx_ingress),
+        'pcm_source_handoff_version':int(a.pcm_source_handoff),
         'pcm_source_priority_version':int(a.pcm_source_priority),
         'pcm_post_flush_rearm_version':int(a.pcm_source_priority and a.pcm_body_task_service),
         'pcm_body_control_service_version':2 if a.pcm_body_control_service else 0,

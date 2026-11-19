@@ -8033,3 +8033,20 @@ v4四轮实板离线复现：
   late bind, late completion, rollback and errors; no RF/quality/E2E inference.
   Fixed hardware recipe: configs/pcm-ready-projection-abba.json, two3s streams
   per board,40s observation only. Do not retry FAIL or change timing/credits.
+
+Retained BODY existing-slot source/control handoff (default OFF)
+---------------------------------------------------------------
+configs/pcm-body-source-handoff.json freezes eight repeated/role-exchanged
+A(old5f)/B(handoff only) attempts, each endpoint two nominal3s sources,40s capture.
+Build: python3 tools/ws63_audio/build_audio.py NAME --control-node NODE ARGS
+from recipe.arguments plus --pcm-source-handoff for B. Existing SDK toolchain,
+Python and original native objects required; build does not access devices.
+The candidate retains boolean wake (submit_drain=0), original source/flush/
+absolute rearm and all media/ownership/security checks. No new media queue/task.
+source_handoff_evidence.observation checks the unique cold retired CONTROL
+continuation ledger; linked validates sized ELF call witnesses, not whole CFG,
+WCET, PCM quality or RF. body_restart_evidence requires selected ledger evidence
+and rejects an unexpected unselected marker. Existing capture/snapshot/flash
+commands retain their documented device effects and retirement preconditions.
+No new device tool/second owner; raw source, ELF, UART, failures and analyses in
+artifacts/ws63-audio/source-handoff-*; see delivery-time-contract.md.

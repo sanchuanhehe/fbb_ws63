@@ -3784,3 +3784,30 @@ foreach(block_mode plain secure)
     endif()
     add_test(NAME native_tx_block_start_${block_mode} COMMAND ${block_target})
 endforeach()
+
+# Actual event-slot continuation and actual control handoff helper; native media
+# and kernel scheduling remain fixtures, not hardware latency evidence.
+add_executable(test_native_source_handoff tests/test_native_source_handoff.c platform/ws63_native_work.c)
+target_include_directories(test_native_source_handoff PRIVATE include platform tests/native_stubs)
+target_compile_definitions(test_native_source_handoff PRIVATE WS63_AUDIO_PCM_SOURCE_HANDOFF=1
+    WS63_AUDIO_PCM_POST_PHASES=1 WS63_AUDIO_PCM_SOURCE_JOBS=1 WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_SERVICE_TIMING=1
+    WS63_AUDIO_PCM_R1_FAILURES=1)
+add_test(NAME native_source_handoff_existing_slot COMMAND test_native_source_handoff)
+add_executable(test_control_source_handoff tests/test_control_source_priority.c)
+target_include_directories(test_control_source_handoff PRIVATE include core app platform tests/native_stubs
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../include" "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/middleware/services/bts/sle")
+target_compile_definitions(test_control_source_handoff PRIVATE WS63_AUDIO_PCM_SOURCE_HANDOFF=1
+    WS63_AUDIO_PCM_POST_PHASES=1 WS63_AUDIO_PCM_SOURCE_JOBS=1 WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_SERVICE_TIMING=1
+    WS63_AUDIO_PCM_R1_FAILURES=1 WS63_AUDIO_PCM_BODY_TASK_SERVICE=1
+    WS63_AUDIO_PCM_BODY_PERIODIC=1 WS63_AUDIO_PCM_BODY_TRANSPORT=1 WS63_AUDIO_PCM_RECEIVE_BUDGET=1)
+target_compile_options(test_control_source_handoff PRIVATE -ffunction-sections -fdata-sections)
+target_link_options(test_control_source_handoff PRIVATE -Wl,--gc-sections)
+target_link_libraries(test_control_source_handoff PRIVATE ws63_audio_core)
+add_test(NAME control_source_handoff_progress_guards COMMAND test_control_source_handoff)
+foreach(handoff_target test_native_source_handoff test_control_source_handoff)
+    target_compile_options(${handoff_target} PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+    if(AUDIO_SANITIZERS)
+        target_compile_options(${handoff_target} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(${handoff_target} PRIVATE -fsanitize=address,undefined)
+    endif()
+endforeach()
