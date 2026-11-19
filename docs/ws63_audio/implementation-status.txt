@@ -1,3 +1,16 @@
+2026-11-19 48871a63单次同步字ABBA实板完成（goal ACTIVE）
+固定A301/B301/B305/A305四轮，每端两代名义3s，实际首末2.989676..3.040124s，40s仅观察。
+G/T正式=消费468/578、464/575、458/538、454/531；4066总、709补零、内容/重复/ISR错误0。
+A2031/B2035及A359/B350补零不足以证明质量改善，四原FAIL保留。250Host准入晚、434
+派发晚、28native错误单列；64有界callback CRC/8端map/live/正常STOP保留再START及
+最终RELEASE通过，67尾帧全消费。4810原生装载=安全退休=取回/credit2；公开4812差2
+未逐票据闭合，UNCONFIRMED不改。八退休快照13字段0/CPU恢复；Host峰4052/8192非上界。
+5模型/1457工具/两SDK为软件结果，7实际FUNC检查证明仅消除重复纯计算，不改实时
+安全/时钟/PHY/BODY/地址/期限；硬件仍G约290..300/300超3ms源任务预算，不宣称修复。
+证据identity-encoding-hardware-20261119-r1及periodic-identity-cost.md，提交/哈希/复现
+见receipt。当前A G305/T301静止。下一定位实际source flush/TX接受前Host等待；此前
+F=B8轮已执行，不重复布局前置；RF/完整周期/E2E/恢复/高目标/AUTO/SLE/长测/M0～M5未完。
+
 2026-11-19 6b64ebd8 标准BODY3s两角色重复实板（goal ACTIVE）
 四轮固定G301/G305/G305/G301，每端两代3s；16段actual first→last2.989516..3.020367s，
 40s仅观察。复用MEDIA实际选图witness到BODY（selected-parent2、MEDIA0），八端连续

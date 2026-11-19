@@ -1,3 +1,86 @@
+# 2026-11-19 48871a63：单次同步字计算固定ABBA实板已完成
+
+Goal ACTIVE，M0～M5、既定高格式低时延/AUTO要求仍未完成。承接下节两SDK冻结，
+未追加软件前置：A301/B301/B305/A305四轮全部执行，无失败补跑或延长试到通过。
+A为原6b64ebd8，B为48871a63；仅合并同一公开ID的纯同步字编码/校验计算，cache仍OFF，
+保留实时parent/child、鉴权/加密、owner/epoch、env/SED及全部正常检查。没有改变锁范围、
+标准BODY/PCM、F/D地址、r1/2ms、60ms缓存、credit2、无线参数或源优先级。
+
+## 实际硬件结果（不是主机模型或RF验收）
+
+| 固定轮次 | G/T映射 | 正式回调＝数字消费 G/T | 补零 G/T | 原总结果 |
+|---|---|---|---|---|
+| 1 A旧版 | 301/305 | 468 / 578 | 126 / 22 | FAIL |
+| 2 B单次编码 | 301/305 | 464 / 575 | 127 / 25 | FAIL |
+| 3 B单次编码 | 305/301 | 458 / 538 | 138 / 60 | FAIL |
+| 4 A旧版 | 305/301 | 454 / 531 | 142 / 69 | FAIL |
+
+每端每轮经正常协商/真实安装与读回、标准BODY拆头/身份/完整重组、周期交付、正式任务
+回调和数字sink，两代源名义各3s。16段实际首末生成跨度2.989676..3.040124s，40s仅为
+每轮观察窗口。源停止与对端跟随边界不同，不把累计值除以观察窗作为持续吞吐/稳态丢包率。
+累计4822生成、4812公开接受、10公开拒绝；4066正式=4066实际消费（有效业务1301120B），
+709补零。内容错误/重复交付/ISR应用回调未观察到，64有界正式callback CRC样本独立匹配，
+不等于逐帧原始PCM抓取。原retained两代的完整periodic_chain仍未闭合，四份原FAIL保留。
+
+A合计2031正式/消费、359补零；B2035正式/消费、350补零。两臂源/公开接受数、原生错误
+和时序均有差异，这个有限ABBA不证明因果改善或交付率达标。A/B的Host准入迟拒156/94、
+派发晚198/236、原生错误8/20，分别报告；不把后两者变化改称空口/MIC/CRC结论。
+合计250准入晚、434派发晚、28原生错误不是709次补零的逐次归因，UNKNOWN仍保留。
+
+正常STOP排空、保留通道再次START、最终RELEASE均有真实两代异步证据；67已正式交付
+尾帧全部按原播放轴消费，尾帧取消/过期0。4810 native提交=装载=安全退休=Host取回，
+原生两credit恢复；4812公开接受与4810 native差2仍未按ticket闭合，不抹平差额。
+公开TX结果仍为UNCONFIRMED，不能用资源退休/对端部分接收改写成空口成功。
+八端首8/current live map、完整reservation与transition读回检查通过，联合history覆盖
+revision1..6或1..7；实际选图witness分别5/6个，不能假定所有轮次必有6个切换。
+八份正常退休后13固定标量全0、CPU恢复；只涵盖所观察资源，不是全Controller/安全
+future producer引用证明。Host本轮记录峰4052/8192、overflow0，非全路径/IRQ最坏栈界。
+
+## 剩余等待与归因边界
+
+实际ELF的七项调用检查和原始A函数确认重复纯计算已消除；硬件未证明CPU/WCET收益。
+第二代SOURCE_JOB_SCOPE的G过3ms预算：A301 298/300、B301 299/300、B305 290/300、
+A305 300/300；对应max_job7520/7410/7318/7298us。仍有明确Host预算问题，不能因为
+B的T预算超限较少就认定G的主要等待已修好。墙钟包含IRQ/抢占/等待，不是纯CPU耗时。
+
+B305同一第二代、ticket301的既有计时：flush_enter6579921、backend6580021、
+TX阶段结束6581893，native copy_begin6581719、native接受6581763、after6581818，
+其后RX阶段结束6582348。它只将这一次TX括号分成接受前/接受附近/返回三段；没有
+足够阶段信息进一步认定1.7ms属于某个具体函数。不得从有界前4条推广为所有帧根因。
+接续优先查该实际source flush/backend.transmit括号的必要运行检查和Host等待，复用
+已有计时/所有者链，不先改r1/缓存/credit，也不重新试已完成的缓存/检查点变体。
+
+## 源码、固件与独立复现
+
+- 实现48871a6352e8ab0f82ce37119679b064338cd087；冻结49c8a5cf4f3afe8613718590be0521364e11de23。
+- B node1签名SHA256：54d417db8bae54dabef8a58ca56a6ffab7465bcd8256a0b742350d83412ff3fb；
+  node2：67b66e14f99715f8a89954bf4ce4e7d99960cf7c764e7f498627c8b16525cdb0。
+- A/B完整ELF/manifest/签名哈希及精确命令：configs/pcm-body-identity-encoding.json、
+  artifacts/ws63-audio/readiness-identity-encoding-20261119-r1/{matrix-plan,round-01..04}.json。
+- 模型5/5、工具1457/1457、两SDK及静态SRAM130496B/OPEN2912B为此前软件结果，
+  详identity-encoding-software-20261119-r1/candidate-freeze.json，不写成实板质量通过。
+- 四份control-identity-encoding-*保存全UART/reset边界/冻结观察器/原FAIL，配套flash和
+  snapshot保存设备/镜像/正常退休资源身份；分析identity-encoding-hardware-20261119-r1。
+
+```sh
+python3 artifacts/ws63-audio/identity-encoding-hardware-20261119-r1/seal.py
+```
+
+只读捕获、独立重放各轮冻结observer并逐字典匹配原FAIL、验证A/B固件与当前生产源码
+冻结SHA，再封存input-sha256.json；不烧录/复位/暂停设备。source-48871a63.tar提供
+组件/工具/docs源码，SDK命令/模型输入/实际FUNC审计另保留。结果提交号及索引SHA见
+commit-receipt.json。封存脚本最初误假定每轮6个witness，随后误读不存在的audit pass字段，
+两次原脚本/log已保留；只修正离线输入契约，不改正式观察器、原日志、失败或实验轮数。
+
+最终安装A G305/T301，已正常RELEASE/资源静止，进程核查无活动构建/硬件实验。
+F=B+4/D=F+3、P₀=B+2、BODY3/native323/MIC4/TXPD327保留；此前F=B已完成固定8轮
+隔离实板（见tx-alignment-evidence.txt、280953fb），本轮没有重复或叠加布局研究。
+唯一线上封装/链接态身份/条件type-index责任和第三方兼容仍未闭合；RF仍接309未动。
+本轮不是校准E2E/物理r1界、逐次补零、自动安全恢复、0x25/26实际更新/AUTO、高格式
+低时延、普通SLE、第三方互通或1h/24h/1000启停验收，以上继续未完成。
+
+---
+
 # 2026-11-19 48871a63单次同步字候选冻结
 
 两SDK已通过实际FUNC调用核查：identity仅一次checked调用；checked只一次raw encode
