@@ -12,7 +12,7 @@ static native_cb relay_queued,relay_cancel;
 static void *relay_instance,*relay_arg;
 static int relay_fsm;
 void *g_gle_fsminst=&relay_fsm;
-static unsigned irq_depth,relay_ran,relay_callbacks,scope_only,request_start,close_on_generation;
+static unsigned irq_depth,relay_ran,relay_callbacks,scope_only,request_start,close_on_generation,flush_drain_early;
 static audio_result expected_source_error;
 static uint32_t next_parent=30;
 unsigned osal_irq_lock(void){return irq_depth++;}
@@ -60,9 +60,21 @@ static void relay_host(void *unused)
     }
     assert(result>=0);
     relay_ran=ran;
+    if(ran) {
+        ws63_source_partial p={.index=123},saved=p;
+        assert(ws63_native_work_source_partial_read(0,&p)==AUDIO_E_BUSY && !memcmp(&p,&saved,sizeof(p)));
+    }
+    if(flush_drain_early){flush_drain_early=0;assert(audio_poll(&core)==AUDIO_OK);}
+    unsigned queued=0;
+    for(unsigned i=0;i<AUDIO_TX_SLOTS;i++)queued|=core.tx[i].state==1;
     if(ran)assert(ws63_native_work_flush_begin()==AUDIO_OK);
+    if(ran && queued)assert(ws63_native_work_flush_step(0)==AUDIO_OK);
     if(!ran)assert(audio_pcm_endpoint_poll()>=0);
     clock_us+=500;assert(audio_poll(&core)==AUDIO_OK);
+    if(ran && queued) {
+        assert(ws63_native_work_flush_step(1)==AUDIO_OK);
+        assert(ws63_native_work_flush_step(2)==AUDIO_OK);
+    }
     if(ran)assert(ws63_native_work_flush_end(AUDIO_OK)==AUDIO_OK);
 }
 static void relay_run(int cancel)
@@ -172,6 +184,8 @@ static void generation_stop_and_credit(void)
     assert(core.stats.tx_used==2 && core.stats.credits==0 && !endpoint.submitted && !endpoint.fault);
     assert(endpoint.source_rejects[0].planned_us==endpoint.origin);
     relay_run(0);assert(core.stats.credits==2 && !core.stats.tx_used && transmissions==2);
+    task_id=15;ws63_source_job_stats stats;
+    assert(ws63_native_work_source_read(0,&stats,NULL)==AUDIO_OK && stats.flush_profiled==1 && !stats.flush_partial);
     relay_finish();
 }
 static void actual_total_budget(void)
@@ -186,11 +200,51 @@ static void actual_total_budget(void)
         stats.max_producer_us==100000 && sample.result==AUDIO_E_TIMEOUT);
     relay_finish();
 }
+static void rejected_partial_identity(void)
+{
+    relay_setup(1);uint8_t bytes[320]={0};uint32_t tickets[2];
+    task_id=15;
+    for(unsigned i=0;i<2;i++)assert(audio_submit_before(&core,endpoint.tx,bytes,sizeof(bytes),clock_us,clock_us+100000,&tickets[i])==AUDIO_OK);
+    held=1;assert(audio_poll(&core)==AUDIO_OK && core.stats.tx_used==2 && !core.stats.credits);
+    task_id=11;
+    for(unsigned i=0;i<5;i++) {
+        clock_us=endpoint.origin+10000u*i;
+        assert(ws63_native_work_kick()==AUDIO_OK && endpoint.relay_job.result==AUDIO_E_NO_CREDIT);
+        relay_run(0);
+    }
+    task_id=15;ws63_source_job_stats stats;ws63_source_partial partial,saved;
+    assert(ws63_native_work_source_read(0,&stats,NULL)==AUDIO_OK);
+    assert(stats.completed==5 && stats.flush_partial==5 && !stats.flush_profiled &&
+        stats.partial_samples==4 && stats.partial_overflow==1);
+    for(unsigned i=0;i<4;i++) {
+        assert(ws63_native_work_source_partial_read(i,&partial)==AUDIO_OK);
+        assert(partial.parent==endpoint.parent_generation && partial.generation==endpoint.tx.generation &&
+            partial.index==i && !partial.ticket && partial.result==AUDIO_E_NO_CREDIT && partial.mask==7 &&
+            !partial.steps && partial.valid && partial.flush_result==AUDIO_OK &&
+            partial.due_us==endpoint.source_rejects[i].planned_us && partial.generated_us==endpoint.source_rejects[i].generated &&
+            partial.host_enter_us<=partial.host_exit_us);
+    }
+    saved=partial;task_id=11;
+    assert(ws63_native_work_source_partial_read(0,&partial)==AUDIO_E_CONTEXT && !memcmp(&partial,&saved,sizeof(partial)));
+    task_id=15;irq=1;
+    assert(ws63_native_work_source_partial_read(0,&partial)==AUDIO_E_CONTEXT && !memcmp(&partial,&saved,sizeof(partial)));irq=0;
+    task_id=15;held=0;
+    for(unsigned i=0;i<2;i++)assert(audio_backend_tx_done(&core,endpoint.tx.generation,tickets[i],AUDIO_E_TX_UNCONFIRMED)==AUDIO_OK);
+    assert(audio_poll(&core)==AUDIO_OK && core.stats.credits==2 && !core.stats.tx_used);
+    relay_finish();relay_setup(1);task_id=15;
+    assert(ws63_native_work_source_partial_read(0,&partial)==AUDIO_E_ARGUMENT && !memcmp(&partial,&saved,sizeof(partial)));
+    relay_finish();
+    relay_setup(1);flush_drain_early=1;
+    assert(ws63_native_work_kick()==AUDIO_OK);relay_run(0);task_id=15;
+    assert(ws63_native_work_source_partial_read(0,&partial)==AUDIO_OK && partial.result==AUDIO_OK &&
+        partial.ticket==1 && partial.index==0 && !partial.steps && partial.mask==7 && partial.valid);
+    relay_finish();
+}
 int main(void)
 {
     source_and_cancel(1);source_and_cancel(2);priority_and_epochs();stop_before_host(1);stop_before_host(2);
     generation_stop_and_credit();
-    actual_total_budget();
+    actual_total_budget();rejected_partial_identity();
     assert(!irq_depth && !locked && !irq);
     puts("actual relay endpoint/core/work: copy, total time, cancellation, urgent Host and STOP gates pass; native/kernel fixtures");
 }

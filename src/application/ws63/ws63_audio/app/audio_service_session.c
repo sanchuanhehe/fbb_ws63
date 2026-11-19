@@ -949,6 +949,19 @@ static __attribute__((noinline)) void source_job_report(void)
         0u
 #endif
         );
+#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+    osal_printk("[AUDIOPCM] SOURCE_PARTIAL_SCOPE version=1 parent=%u generation=%u seen=%u samples=%u overflow=%u capacity=4 irq=0\r\n",
+        s->parent,s->generation,s->flush_partial,s->partial_samples,s->partial_overflow);
+    for(unsigned i=0;i<s->partial_samples && i<WS63_SOURCE_JOB_SAMPLES;i++) {
+        static ws63_source_partial partial;
+        audio_result read=ws63_native_work_source_partial_read(i,&partial);
+        const ws63_source_partial *p=&partial;
+        osal_printk("[AUDIOPCM] SOURCE_PARTIAL_SAMPLE version=1 slot=%u read=%d parent=%u generation=%u index=%u ticket=%u post=%u valid=%u steps=%u mask=%u result=%d flush_result=%d due_us=%llu generated_us=%llu host_enter_us=%llu host_exit_us=%llu irq=0\r\n",
+            i,read,p->parent,p->generation,p->index,p->ticket,p->post,p->valid,p->steps,p->mask,p->result,p->flush_result,
+            (unsigned long long)p->due_us,(unsigned long long)p->generated_us,
+            (unsigned long long)p->host_enter_us,(unsigned long long)p->host_exit_us);
+    }
+#endif
 #endif
     for(unsigned i=0;i<s->samples && i<WS63_SOURCE_JOB_SAMPLES;i++) {
         r=ws63_native_work_source_read(i,&source_job_stats,&source_job_row);if(r!=AUDIO_OK)break;

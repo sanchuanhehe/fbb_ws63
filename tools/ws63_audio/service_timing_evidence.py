@@ -1047,7 +1047,8 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
         result['checks']['selected_ready_projection']=result['ready_projection']['observation_pass']
     from wake_budget_evidence import source_flush_observation
     flush=source_flush_observation(data,parent,generation,profile['source_flush_version'],pre_tx_ingress=profile['pre_tx_ingress_version'],relay_version=profile['relay_source_version'],
-        retained_cycles=2 if profile['relay_source_version'] and profile['host_history_version'] else None)
+        retained_cycles=2 if profile['relay_source_version'] and profile['host_history_version'] else None,
+        partial_revision=profile['source_partial_version'])
     result['source_flush']=flush;result['checks']['selected_source_flush_evidence']=flush['observation_pass']
     from parameter_evidence import pre_tx_ingress_observation,source_priority_observation,body_control_service_observation
     pre=pre_tx_ingress_observation(data,parent,generation,epoch,profile['pre_tx_ingress_version'])

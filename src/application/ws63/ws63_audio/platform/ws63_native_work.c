@@ -167,6 +167,9 @@ audio_result ws63_native_work_wake_read(unsigned index,ws63_native_work_wake_sta
 static struct {
     ws63_source_job_stats stats;
     ws63_source_job_sample sample[WS63_SOURCE_JOB_SAMPLES],current;
+#if defined(WS63_AUDIO_PCM_RELAY_SOURCE) && defined(WS63_AUDIO_SOURCE_FLUSH_PROFILE)
+    ws63_source_partial partial[WS63_SOURCE_JOB_SAMPLES];
+#endif
     uint64_t entered_us;
     uint32_t post;
     unsigned running,marked;
@@ -243,7 +246,18 @@ static __attribute__((noinline)) void source_flush_finish(void)
     const ws63_source_job_sample *p=&source_jobs.current;
     ws63_source_job_stats *s=&source_jobs.stats;
     if(p->flush_error || p->flush_steps>3) {source_count(&s->flush_invalid);return;}
-    if(p->flush_steps<3 || p->phase_mask!=7) {source_count(&s->flush_partial);return;}
+    if(p->flush_steps<3 || p->phase_mask!=7) {
+        source_count(&s->flush_partial);
+#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+        if(s->partial_samples<WS63_SOURCE_JOB_SAMPLES) {
+            source_jobs.partial[s->partial_samples++]=(ws63_source_partial){
+                .due_us=p->due_us,.generated_us=p->generated_us,.host_enter_us=p->host_enter_us,.host_exit_us=p->host_exit_us,
+                .parent=p->parent,.generation=p->generation,.index=p->index,.ticket=p->ticket,.post=p->post,.valid=p->valid,
+                .steps=p->flush_steps,.mask=p->phase_mask,.result=p->result,.flush_result=p->flush_result};
+        } else source_count(&s->partial_overflow);
+#endif
+        return;
+    }
     uint64_t previous=p->flush_enter_us;
     if(!p->valid || !previous || previous<p->submitted_us) {source_count(&s->flush_invalid);return;}
     for(unsigned i=0;i<4;i++) {
@@ -470,6 +484,18 @@ audio_result ws63_native_work_source_read(unsigned index,ws63_source_job_stats *
     if(r==AUDIO_OK){*stats=source_jobs.stats;if(sample)*sample=source_jobs.sample[index];}
     osal_irq_restore(key);return r;
 }
+#if defined(WS63_AUDIO_PCM_RELAY_SOURCE) && defined(WS63_AUDIO_SOURCE_FLUSH_PROFILE)
+audio_result ws63_native_work_source_partial_read(unsigned index,ws63_source_partial *out)
+{
+    if(osal_in_interrupt() || !work.have_tid || work.host_tid!=osal_get_current_tid())return AUDIO_E_CONTEXT;
+    if(!out || index>=WS63_SOURCE_JOB_SAMPLES)return AUDIO_E_ARGUMENT;
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(source_jobs.marked)r=AUDIO_E_BUSY;
+    else if(index>=source_jobs.stats.partial_samples)r=AUDIO_E_ARGUMENT;
+    if(r==AUDIO_OK)*out=source_jobs.partial[index];
+    osal_irq_restore(key);return r;
+}
+#endif
 #endif
 #ifdef WS63_AUDIO_PCM_HOST_STAGES
 #ifdef WS63_AUDIO_PCM_HOST_HISTORY

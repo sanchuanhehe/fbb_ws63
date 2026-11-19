@@ -142,9 +142,24 @@ typedef struct {
 #ifdef WS63_AUDIO_SOURCE_FLUSH_PROFILE
     uint64_t max_flush_part_us[4];
     uint32_t flush_profiled,flush_partial,flush_invalid;
+#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+    uint32_t partial_samples,partial_overflow;
+#endif
 #endif
 #endif
 } ws63_source_job_stats;
+#if defined(WS63_AUDIO_PCM_RELAY_SOURCE) && defined(WS63_AUDIO_SOURCE_FLUSH_PROFILE)
+/* Fixed first4 incomplete job witnesses, not PCM storage or another work
+ * queue. Capture at the SAME returned job, before its current slot is reused.
+ * A rejected API and an incomplete flush are joined by identity, not totals. */
+typedef struct {
+    uint64_t due_us,generated_us,host_enter_us,host_exit_us;
+    uint32_t parent,generation,index,ticket,post,valid,steps,mask;
+    audio_result result,flush_result;
+} ws63_source_partial;
+_Static_assert(sizeof(ws63_source_partial)<=72,"bounded partial-job metadata");
+audio_result ws63_native_work_source_partial_read(unsigned index,ws63_source_partial *);
+#endif
 /* Task metadata only, on the currently executing registered Host callback.
  * Scope is parent+stream, monotonically renewed; same-scope calls never reset
  * evidence or change its budget. Mark EVERY generation attempt, even failure.

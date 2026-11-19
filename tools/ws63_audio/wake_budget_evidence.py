@@ -456,7 +456,7 @@ def post_phase_observation(data,parent,stream,*,relay_version=0,retained_cycles=
         failure_source_observed=any(p['kind'] for p in failures),full_acceptance=False,physical_bound_verified=False)
 
 
-def source_flush_observation(data,parent,stream,revision,*,pre_tx_ingress=0,relay_version=0,retained_cycles=None):
+def source_flush_observation(data,parent,stream,revision,*,pre_tx_ingress=0,relay_version=0,retained_cycles=None,partial_revision=0):
     """Exact existing source jobs, three additional task clocks; no CPU/WCET proof."""
     result=dict(observation_pass=False,full_acceptance=False,physical_bound_verified=False,
         causation_proven=False,scope='same-source-flush-wall-includes-IRQ-preemption-and-observation')
@@ -464,6 +464,8 @@ def source_flush_observation(data,parent,stream,revision,*,pre_tx_ingress=0,rela
     try:
         from relay_source_evidence import revision as relay_revision
         relay_revision(relay_version)
+        relay_revision(partial_revision)
+        if partial_revision and not relay_version:raise ValueError('partial identity requires declared relay jobs')
         if type(revision) is not int or revision not in (0,1) or relay_version and revision!=1:raise ValueError('typed source flush revision required')
         if type(pre_tx_ingress) is not int or pre_tx_ingress not in (0,1) or pre_tx_ingress and revision!=1:
             raise ValueError('typed selected pre-TX ingress requires source flush profile')
@@ -530,8 +532,14 @@ def source_flush_observation(data,parent,stream,revision,*,pre_tx_ingress=0,rela
                 phase=('PREVIOUS_SOURCE_RETURNED' if r['kind']==2 else 'BEFORE_FLUSH' if p['mask']<3 else
                     ('SESSION_REFRESH','PRE_TX_INGRESS_OR_TX_DRAIN' if pre_tx_ingress else 'TX_DRAIN','BODY_RX_GUARD','CORE_FALLBACK_OR_RETURN')[r['steps']])
             joined.append(dict(record=r,local_phase=phase,scope='same local source post, not the received PCM frame',causation_proven=False))
-        result.update(selected=True,record=scope,prefix=prefix,failures=joined,all_jobs_profiled=scope['profiled']==scope['completed'],
-            observation_pass=scope['profiled']==scope['completed'])
+        from relay_source_evidence import partials
+        partial=partials(data,parent,stream,partial_revision)
+        if not partial['observation_pass']:raise ValueError(partial.get('error','unselected partial records'))
+        all_full=scope['profiled']==scope['completed']
+        result.update(selected=True,record=scope,prefix=prefix,failures=joined,all_jobs_profiled=all_full,
+            legacy_observation_pass=all_full,partial_identity=partial,
+            all_accepted_jobs_profiled=bool(all_full or partial_revision and partial['all_rejected']),
+            observation_pass=bool(all_full or partial_revision and partial['all_rejected']))
         if not result['observation_pass']:result['error']='unprofiled source jobs remain explicitly partial'
     except (ValueError,TypeError,KeyError,IndexError) as error:result['error']=str(error)
     return result

@@ -8180,3 +8180,15 @@ matrix are documented in delivery-time-contract.md; hardware is not yet run.
   review/repro and2154 SHA index in relay-handoff-hardware-20261120-r2.
   source_prefix_review remains legacy Host-only; v2 read-only cost analysis
   joins source_job_observation with exact flush owner fields. No RF/E2E claim.
+
+Returned partial source witnesses (new relay builds only)
+------------------------------------------------------
+SOURCE_PARTIAL_SCOPE/SAMPLE use the original work owner and Host-return clock:
+first4 same-job records, explicit overflow, cold Host-only read. No media queue,
+credit, timer or active printing. pcm_source_partial_version1 must be declared
+in both manifest and capture. relay_source_evidence.partials is read-only and
+joins actual rejection identity and absolute plan, not count equality. An
+accepted partial stays FAIL; legacy all_jobs_profiled/observation and old H
+results remain. Observe proof is not media success. Tests: unittest discover
+and existing relay_actual_endpoint_core_work_owner CTest; raw software outputs
+in relay-partial-witness-20261120-r1. No new hardware execution this milestone.

@@ -1351,3 +1351,45 @@ artifacts，正式工具与配置在Git。H镜像SHA仍022eef80…/e419202d…�
 BODY收发当成标准RF唯一封装。E310仍309未改接，F=B前置空间单变量对照未执行；
 重复头/互通、逐补零、物理r1误差/校准E2E、持续稳定、安全恢复、普通SLE、高格式/
 低时延/AUTO和M0～M5继续未完成，所有原门槛有效。
+
+## 2026-11-20：partial必须来自同一个已返回源任务
+
+接cb39ff68的真实H2缺证据，不能由一个partial和一个NO_CREDIT总数相等关闭问题。
+新增仅relay+原flush profile启用的固定4条`ws63_source_partial`（每条不超过72B）及
+两个32bit计数；报告用72B静态借用副本，最终SRAM输入段/填充待SDK map核查，不能
+只用工作区288B当总增量。它是原work source_jobs的metadata，没有PCM池、额外任务、
+定时器、信用或重新发送入口。
+
+`source_flush_finish`在同一个current源任务结束点，重用已经采到的Host exit，保存
+parent/stream/index/ticket/post/result/flush_result、due/generated/Host bracket、
+steps/mask/valid；first4以后记overflow，不覆盖证据。无新增TCXO读取/热路径打印。
+原end marker之后本来还有元数据更新；本次有限复制的额外返回尾开销未实测，不把
+marker到指令返回当零成本。cold Host任务读取禁止ISR/错任务及marked活跃任务，
+仅退休报告输出SOURCE_PARTIAL_SCOPE/SAMPLE，失败read不修改输出。
+
+新manifest/capture/profile `pcm_source_partial_version=1`显式声明；旧源/旧H缺字段
+仍revision0。新独立解析必须先通过v2源生存期/两代窗口，再验证完整partial覆盖、
+无overflow、身份/时间顺序、唯一样本、SOURCE_REJECT及RELAY_REJECT_PLAN的同一
+代次/index/generated/result/绝对due；不能按slot相邻或总数猜对应。API拒绝必须
+无ticket，才可称“没有接管这一次新PCM”；即便这个任务flush了旧副本，也不冒充
+当前拒绝SDU下交/发送。已接受任务partial仍使source-flush观察FAIL。第一前缀缺乏
+必要分项时也不跳过；overflow或缺记录继续FAIL/UNKNOWN。
+
+SOURCE_FLUSH_SCOPE原version1和`all_jobs_profiled`不改变；新报告另保留
+`legacy_observation_pass`，并区分完整记录的拒绝任务与仍缺分项的已接受任务。
+新的观测完整不代表交付/预算成功。原H2没有新runtime身份，继续保留partial FAIL、
+原四轮的3/4未执行；用新读取器replay四端旧数据得到true/true/true/false不变。
+原质量、所有旧FAIL、deadline/r1/2ms/缓存/credit/无线参数及M0～M5不变。
+
+实际C endpoint/core/work测试新增真实public pool两份INFLIGHT占满场景：拒绝索引
+逐条与同任务partial记录一致；第5条明确overflow。另验证拒绝时旧queued仍能完整
+flush，不把所有拒绝都自动判为partial；以及已接受副本被提前full poll下交的
+反例，记录result0/ticket1而不能作为拒绝豁免。原work/source/handoff/IRQ成本及
+relay所有权共6项clang ASan/UBSan/默认LSan通过；内核/native/时钟仍为夹具。
+Python1510项含缺失/重复/错代/错parent/错计划/overflow/已接受partial反例通过。
+
+证据`artifacts/ws63-audio/relay-partial-witness-20261120-r1/`保存源码SHA/patch、
+C/工具日志和旧H重放；提交身份见同目录commit-receipt。尚无新SDK/实板，不据模型
+证明硬件记录或消除765补零/441公开过期。接下来复用已有TX frontier，补齐已有
+PUBLISH样本中“selected尚有预算，进入native前已超窗且未copy”的准备区间，再
+直接构建冻结实板；不将纯软件证明扩展为长期硬件前置阻塞。

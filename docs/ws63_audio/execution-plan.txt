@@ -1,3 +1,15 @@
+2026-11-20 partial逐任务见证已实现，待与发送准备分区一并SDK/实板，goal ACTIVE
+接cb39ff68：原Host返回marker处固定保存first4 partial的parent/stream/index/post/
+API结果、ticket和已有时间点，满后明确overflow；不增PCM队列/credit/定时器或时钟读取。
+新manifest source_partial1只用于新relay构建；必须逐记录匹配SOURCE_REJECT及绝对计划，
+不能由1 partial=1 credit拒绝推断。已接受任务缺flush仍FAIL；旧all_jobs_profiled及
+legacy_observation_pass保留，不将被拒绝任务称为成功发送。旧H四端读取结论不变。
+实际endpoint/core/work及五相关sanitizer回归6/6，工具1510通过。覆盖inflight信用耗尽、
+拒绝时旧queued仍被flush、接受后提前poll造成partial、溢出、错任务/IRQ/BUSY/新代次。
+仅软件，native/kernel/time为夹具；当前物理仍H G305/T301安全退休，未新SDK或硬件。
+接续原计划补selected→BODY/输入检查→native入口的有界分区，然后直接冻结两板验证；
+不把此记录更新当Host3ms/发送窗口/交付质量修复。详delivery-time-contract.md新节。
+
 2026-11-20 c7d08eb1修复候选两角色实板完成，原质量仍FAIL，goal ACTIVE
 H固定4轮实际执行G301/T305、G305/T301两轮；第2轮1个partial flush未逐次配对，
 虽同端只有1次NO_CREDIT拒绝，不能由计数相同证明对应，按规则3/4未执行、不重跑。

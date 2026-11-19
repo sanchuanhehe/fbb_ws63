@@ -1566,6 +1566,8 @@ def main():
         raise RuntimeError('Source handoff marker/selection mismatch')
     if (b'RELAY_SOURCE_POLICY version=1' in raw.read_bytes())!=a.pcm_relay_source:
         raise RuntimeError('Relay source marker/selection mismatch')
+    if (b'SOURCE_PARTIAL_SCOPE version=1' in raw.read_bytes())!=a.pcm_relay_source:
+        raise RuntimeError('Partial source marker/selection mismatch')
     for job_version in (1,2):
         selected_job=2 if a.pcm_relay_source else 1
         if (f'SOURCE_JOB_SCOPE result=%d version={job_version} '.encode() in raw.read_bytes())!=bool(a.pcm_source_jobs and selected_job==job_version):
@@ -2259,6 +2261,7 @@ def main():
         'pcm_post_tx_cost_version':int(a.pcm_post_tx_cost),
         'pcm_source_handoff_version':int(a.pcm_source_handoff),
         'pcm_relay_source_version':int(a.pcm_relay_source),
+        'pcm_source_partial_version':int(a.pcm_relay_source),
         'pcm_source_job_version':2 if a.pcm_relay_source else 1 if a.pcm_source_jobs else 0,
         'pcm_source_priority_version':int(a.pcm_source_priority),
         'pcm_post_flush_rearm_version':int(a.pcm_source_priority and a.pcm_body_task_service),

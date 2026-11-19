@@ -91,7 +91,8 @@ def linked(assembly,build):
     from kernel_context_evidence import image_layout,selected_functions
     from relay_budget_evidence import _sites
     names=('audio_task','ws63_native_work_kick','audio_pcm_endpoint_produce',
-        'audio_pcm_endpoint_poll_priority','ws63_native_work_source_external','execute')
+        'audio_pcm_endpoint_poll_priority','ws63_native_work_source_external','execute',
+        'source_host_leave','source_flush_finish','source_job_report')
     selected=selected_functions(image_layout(build),assembly,names)
     code={n:v['instructions'] for n,v in selected.items()}
     sites=lambda a,b:_sites(code[a],b)
@@ -103,6 +104,8 @@ def linked(assembly,build):
         pure_PCM_uses_public_copy=len(sites('audio_pcm_endpoint_produce','audio_submit_before'))==1,
         producer_before_original_enqueue=bool(len(producer_calls)==len(enqueue)==1 and producer_calls[0]<enqueue[0]),
         Host_receives_producer_note=len(sites('audio_pcm_endpoint_poll_priority','ws63_native_work_source_external'))==1,
+        partial_frozen_at_job_return=bool(sites('source_host_leave','source_flush_finish')),
+        partial_only_cold_task_read=bool(sites('source_job_report','ws63_native_work_source_partial_read')),
         original_Host_callback=bool(sites('execute','source_host_enter') and sites('execute','source_host_leave') and sum(op=='jalr' for _,op,_ in code['execute'])==1),
         no_direct_native_or_log_in_producer=not any(re.search(forbidden,arg) for _,_,arg in code['audio_pcm_endpoint_produce']),
         no_active_observer_alloc_print_notify_or_timer=not any(re.search(r'<[^>]*(?:alloc|printk|notify|fsm_event|timer_(?:start|stop))[^>]*>',arg)
@@ -110,3 +113,54 @@ def linked(assembly,build):
     if not all(checks.values()):raise ValueError('relay producer/Host link boundary failed '+repr(checks))
     return dict(scope=linked.__doc__,checks=checks,selected=selected,
         registration_pointer_dataflow_proven=False,kernel_scheduling_proven=False,hardware_execution=False,full_acceptance=False)
+
+
+def partials(data,parent,stream,version):
+    """Same returned job -> rejected API witness; never infer from equal totals."""
+    from wake_budget_evidence import rows,source_job_observation
+    revision(version)
+    tags=(b'] SOURCE_PARTIAL_SCOPE ',b'] SOURCE_PARTIAL_SAMPLE ')
+    if not version:
+        return dict(selected=False,observation_pass=not any(t in data for t in tags),all_rejected=False,records=[],full_acceptance=False)
+    result=dict(selected=True,observation_pass=False,all_rejected=False,records=[],full_acceptance=False)
+    try:
+        jobs=source_job_observation(data,parent,stream,relay_version=1)
+        if not jobs['observation_pass']:raise ValueError('complete declared relay job ownership required')
+        scope=_row(data,'SOURCE_PARTIAL_SCOPE','version parent generation seen samples overflow capacity irq','PCM')
+        flush=_row(data,'SOURCE_FLUSH_SCOPE','parent generation partial invalid','PCM')
+        if (not scope or not flush or any(scope[k]!=v for k,v in dict(version=1,parent=parent,generation=stream,capacity=4,irq=0).items()) or
+            flush['parent']!=parent or flush['generation']!=stream or flush['invalid'] or
+            not 0<=scope['seen']==flush['partial']<=jobs['record']['completed']<2**32 or
+            scope['samples']!=min(4,scope['seen']) or scope['overflow']!=scope['seen']-scope['samples'] or scope['overflow']):
+            raise ValueError('partial coverage/owner/overflow')
+        samples=rows(data,'SOURCE_PARTIAL_SAMPLE','version slot read parent generation index ticket post valid steps mask result flush_result due_us generated_us host_enter_us host_exit_us irq')
+        rejected=rows(data,'SOURCE_REJECT','slot generation index result generated_us irq')
+        plans=rows(data,'RELAY_REJECT_PLAN','version slot parent generation index generated_us result planned_us irq')
+        windows=[w for w in rows(data,'CYCLE_TIME','generation request_us end_us') if w['generation']==stream]
+        if len(windows)!=1 or [p['slot'] for p in samples]!=list(range(scope['samples'])):
+            raise ValueError('missing/duplicate partial rows or stream window')
+        window=windows[0];joined=[]
+        for p in samples:
+            if (any(p[k]!=v for k,v in dict(version=1,read=0,parent=parent,generation=stream,valid=1,irq=0).items()) or
+                not 0<=p['index']<2**32 or not 0<p['post']<2**32 or p['mask'] not in (0,1,3,7) or
+                not 0<=p['steps']<=3 or p['steps']==3 and p['mask']==7 or
+                not -15<=p['result']<=0 or not -15<=p['flush_result']<=0 or
+                bool(p['ticket'])!=(p['result']==0) or not 0<=p['ticket']<2**32 or
+                not 0<p['due_us']<=p['generated_us']<=p['host_enter_us']<=p['host_exit_us']<2**64 or
+                not window['request_us']<=p['generated_us']<=p['host_enter_us']<=window['end_us']):
+                raise ValueError('partial job identity or chronology')
+            classification='ACCEPTED_JOB_INCOMPLETE_FLUSH'
+            if p['result']<0:
+                key=('generation','index','generated_us','result')
+                matches=[q for q in rejected if all(q[k]==p[k] for k in key) and not q['irq']]
+                plans_match=[q for q in plans if all(q[k]==p[k] for k in key) and q['version']==1 and q['parent']==parent and not q['irq'] and q['planned_us']==p['due_us']]
+                if len(matches)!=len(plans_match) or len(matches)!=1 or matches[0]['slot']!=plans_match[0]['slot']:
+                    raise ValueError('rejected partial has no unique public rejection/absolute plan')
+                classification='PUBLIC_REJECTED_NO_NEW_COPY' if p['mask'] else 'SOURCE_REJECTED_NO_PUBLIC_CALL'
+            joined.append(dict(record=p,classification=classification))
+        if any(a['record']['index']>=b['record']['index'] or a['record']['post']>=b['record']['post'] or
+               a['record']['host_exit_us']>b['record']['host_enter_us'] for a,b in zip(joined,joined[1:])):
+            raise ValueError('duplicate or reordered partial jobs')
+        result.update(observation_pass=True,record=scope,records=joined,all_rejected=all(p['record']['result']<0 for p in joined))
+    except (ValueError,KeyError,TypeError) as error:result['error']=str(error)
+    return result
