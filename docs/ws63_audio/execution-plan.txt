@@ -1,3 +1,14 @@
+2026-11-20 标准BODY接入正常phase-only更新：首个软件里程碑，未实板
+承接940e78b2：确认旧opaque MEDIA已有实板，BODY原提交入口绕过update owner且拒绝cutover。
+现复用原timeline/完整SDU receipt/标准BODY publisher/固定池，phase_match在clock/native前
+限制仅instant变化；新轴未arm BUSY，活动代次/epoch不符STALE。未修改r1/2ms/cache/credit/
+无线或align4/重叠/退休保护。24项实际C ASan/UBSan/default LSan相关验证通过，含旧路径、
+取消、过期及新旧轴；原厂构造器/分配器/时钟/传输/退休仍是夹具，非RF或硬件通过。
+SDK原互斥仍保留，下一明确开放精确BODY+MEDIA候选并完成链接审计/冻结，随后两角色
+实板及保留STOP/START，不重复opaque-only。当前高格式/低时延/AUTO和M0～M5仍ACTIVE。
+证据artifacts/ws63-audio/body-update-software-20261120-r1；详细边界native-update-install.md
+2026-11-20 BODY段。保留最初编译保护拒绝与测试origin传参错误，未改生产RX身份判据。
+
 2026-11-20 标准BODY本地CANCEL四轮实板完成，局部生命周期通过/质量仍FAIL
 组件41f55098/冻结88779522；8实际C sanitizer、1522工具、2SDK及各70链接审计分账。
 固定G301/305/305/301全部执行，无重试；16段源首末2.989961..3.060739s，40s仅观察。

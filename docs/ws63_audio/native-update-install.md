@@ -2056,3 +2056,51 @@ secure320-node1 ELF SHA-256 `f983acc9dceb7a7429ee1f4b0bb7aa00ab98846febbfdb2d1f4
 secure320-node2 ELF SHA-256 `e835a92a569d46c0863625516da819a91fa9ad8345d02f76bbb24c5888897e96`；sign `5bdb1098a4851fe76dc13ba3dd8d1fdebbf9f978df8ad12dac703197c297dc8a`。
 timed1440-node1 ELF SHA-256 `0698bc34aeedb69bda58870deb5a89ca13cc193fcd7c1e04074b563fe334d6e8`；sign `ec6cb9c35fbbc94e75789275b3c223177deea06fd424baaf592f68ca3f049e42`。
 plain-restart-node1 ELF SHA-256 `d711b6b3405a812b6d0daaa0204a00c939a14eb4486996b399d0bd46c54e0c23`；sign `7168e944972a0bab8a978ed83eafda19d478f892794c5a7ab1951e50598354e8`。
+# 2026-11-20：标准周期 BODY 接入现有 phase-only collection owner
+
+本节接续940e78b2，不重做171c4385/94a7c932已完成的opaque MEDIA phase-only实板。
+旧实板已经验证正常0x25/0x26安装、读回和prefix退休，但不是标准BODY交集通过。
+本次独立核查发现，BODY的body_submit直接进入timing_submit_periodic；该桥显式拒绝
+cutover，未调用已有update_submit。即使已有RX轴选择和实际installer，TX仍缺这条连接。
+
+实际C修复保持唯一数据面：
+
+```
+纯320B SDU / 原公开池
+  → body_submit → service_update_submit_periodic
+  → 已有native_iob_update_timeline（只有接受的IND，不采用REQ猜测）
+  → timing_submit_periodic_cutover
+  → 同一完整SDU receipt / collect_assign_received_cutover
+  → 同一borrowed publisher / service_tx_submit_periodic
+  → 标准3B BODY + 320B PCM / 原align4及native TX owner
+```
+
+新桥仅借用旧/新wire到同步调用返回，所有退出清除borrow；没有第二发送入口、队列、
+任务、credit或重试。新轴必须已由实际安装owner arm；未arm返回BUSY。BODY桥在任何
+clock/native提交前用现有canonical phase_match复核两轴除instant外的全部56B字段，
+几何变化仍UNSUPPORTED；不能以collector算术可处理就扩大native安装能力。完整SDU
+receipt在该复核/时钟之前取得。原生成时刻、收集窗口、deadline及协议投影不改。
+
+service wrapper复核parent/stream/handle，活动事务额外复核media_generation与RX epoch；
+已经commit/take的更新仍使用native.wire和origin_group，不重置PDU origin或标准SDU身份。
+SOURCE/STOP/START路径尚需新SDK组合及两板检验；本节不宣称重启交集完成。
+
+默认周期BODY与MEDIA互斥保护保留。仅新显式内部
+WS63_AUDIO_PCM_BODY_MEDIA_UPDATE与两原有owner同时存在时允许该交集；不自动增加
+广播、能力或支持配置。现有SDK CLI/CMake及链接审计仍未开放此组合，下一小里程碑
+按精确保留BODY配置接入、构建冻结，再做两角色实板；不能拿本节模型替代它。
+
+验证入口复用原CMake和test_iob_pair_pipeline：新增plain/secure×双方向×旧末组/新首组
+8例，执行实际timing/标准编码/native owned TX/拆头重组/周期交付/core正式回调/sink及
+credit退休。另用实际service_update/install的前端模型检查active owner轴及旧epoch拒绝。
+native分配器、时钟、producer constructor、退休和传输仍为既有夹具；本轮没有执行
+原厂ROM指令或两板，更没有RF证据。原实际C+原厂构造器/align4/EM重叠证据继续有效，
+但不把其旧结果冒充本轮线上封装通过。
+
+原始开发失败均留body-update-software-20261120-r1：最初两次构建被既有配置保护拒绝，
+首次运行4个新轴模型错误地将anchor origin当PDU origin。修正仅在测试调用中区分
+两个参数；生产derive_identity早已正确使用PDU origin0和独立anchor origin，未修改
+其判据或期望PCM。保留该错误，不能将修正夹具写成发现了生产身份bug。
+
+本问题独立于Host迟到、native UNKNOWN、TX UNCONFIRMED、旧298/300、STOP尾帧和
+长期质量。高格式/低时延/AUTO及M0～M5仍未完成；E310仍接309，未更改物理连接。

@@ -1,6 +1,20 @@
 #include "ws63_service_timing.h"
 #include "soc_osal.h"
 #include "tcxo.h"
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+#include "audio_iob_update.h"
+/* BODY geometry must stay identical across this currently phase-only native
+ * installer. Do not let an arithmetic cutover admit a different wire shape. */
+static __attribute__((noinline)) audio_result cutover_shape(const audio_iob_collect_cutover *t,
+    const audio_iob_wire *w,uint64_t origin)
+{
+    if(t->before!=w || t->old_origin!=origin || !t->after)return AUDIO_E_ARGUMENT;
+    uint8_t accepted[56];size_t n=0;
+    audio_result r=audio_iob_wire_encode(AUDIO_IOB_ESTABLISH,w,accepted,sizeof(accepted),&n);
+    if(r!=AUDIO_OK || n!=sizeof(accepted))return AUDIO_E_DATA;
+    return audio_iob_update_phase_match(accepted,t->after);
+}
+#endif
 /* No new queue/pool/copy. This borrowed join exists only on the serialized
  * adapter stack while the existing timing and native owners finish the call. */
 typedef struct { ws63_service_tx *owner;const ws63_service_tx_sdu *request; } publication;
@@ -20,9 +34,6 @@ audio_result ws63_service_timing_submit_periodic(ws63_service_timing *s,uint16_t
 {
     if(!s || !w || !owner || !r || first>1)return AUDIO_E_ARGUMENT;
     if(osal_in_interrupt() || s->busy || s->borrowed_publish || s->borrowed_publish_user || s->borrowed_receipt)return AUDIO_E_CONTEXT;
-#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
-    if(s->cutover)return AUDIO_E_UNSUPPORTED; /* BODY cutover not admitted here */
-#endif
     if(r->window || (!r->data && r->length) || !r->parent || !r->generation || !r->ticket || !r->part_ticket[0] ||
        overlap(s,sizeof(*s),w,sizeof(*w)) || overlap(s,sizeof(*s),owner,sizeof(*owner)) ||
        overlap(s,sizeof(*s),r,sizeof(*r)) || overlap(s,sizeof(*s),r->data,r->length) ||
@@ -33,6 +44,12 @@ audio_result ws63_service_timing_submit_periodic(ws63_service_timing *s,uint16_t
      * Preserve this bracket through preemption; do not fit a later interval. */
     audio_iob_sdu_receipt receipt={.before_us=uapi_tcxo_get_us()};
     receipt.after_us=uapi_tcxo_get_us();
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+    if(s->cutover) {
+        audio_result checked=cutover_shape(s->cutover,w,group_origin);
+        if(checked!=AUDIO_OK)return checked;
+    }
+#endif
     audio_iob_periodic_shape shape;audio_iob_periodic_budget budget;
     audio_result result=audio_iob_periodic_shape_get(&r->geometry,0,&shape);if(result!=AUDIO_OK)return result;
     if(shape.fragments!=1 || r->sdu_in_group || r->part_ticket[1])return AUDIO_E_UNSUPPORTED;
@@ -45,4 +62,19 @@ audio_result ws63_service_timing_submit_periodic(ws63_service_timing *s,uint16_t
     result=ws63_service_timing_submit(s,acb,r->handle,r->parent,w,first,group_origin,
         r->generation,r->ticket,r->data,r->length,r->generated_us,r->deadline_us);
     s->borrowed_publish=NULL;s->borrowed_publish_user=NULL;s->borrowed_receipt=NULL;return result;
+}
+audio_result ws63_service_timing_submit_periodic_cutover(ws63_service_timing *s,uint16_t acb,
+    const audio_iob_collect_cutover *t,unsigned first,ws63_service_tx *owner,const ws63_service_tx_sdu *r)
+{
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+    if(!s || !t || !t->before || !t->after)return AUDIO_E_ARGUMENT;
+    if(overlap(s,sizeof(*s),t,sizeof(*t)) || overlap(s,sizeof(*s),t->before,sizeof(*t->before)) ||
+       overlap(s,sizeof(*s),t->after,sizeof(*t->after)))return AUDIO_E_ARGUMENT;
+    if(osal_in_interrupt() || s->busy || s->cutover)return AUDIO_E_CONTEXT;
+    s->cutover=t;
+    audio_result result=ws63_service_timing_submit_periodic(s,acb,t->before,first,t->old_origin,owner,r);
+    s->cutover=NULL;return result;
+#else
+    (void)s;(void)acb;(void)t;(void)first;(void)owner;(void)r;return AUDIO_E_UNSUPPORTED;
+#endif
 }

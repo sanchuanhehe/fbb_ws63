@@ -26,11 +26,14 @@
 #error "Source budget placement requires the isolated conditional service timing path"
 #endif
 #ifdef WS63_AUDIO_PCM_BODY_PERIODIC
-#if !defined(WS63_AUDIO_PCM_BODY_TRANSPORT) || !defined(WS63_AUDIO_PCM_SERVICE_TIMING) || !defined(WS63_AUDIO_PCM_SOURCE_BUDGET) || !defined(WS63_AUDIO_PCM_RECEIVE_BUDGET) || defined(WS63_AUDIO_PCM_1440_SESSION) || defined(WS63_AUDIO_PCM_PSK4M) || defined(WS63_AUDIO_IOB_MEDIA_UPDATE) || defined(WS63_AUDIO_PCM_20MS_EXPERIMENT) || defined(WS63_AUDIO_PCM_PERIOD_SWITCH)
+#if !defined(WS63_AUDIO_PCM_BODY_TRANSPORT) || !defined(WS63_AUDIO_PCM_SERVICE_TIMING) || !defined(WS63_AUDIO_PCM_SOURCE_BUDGET) || !defined(WS63_AUDIO_PCM_RECEIVE_BUDGET) || defined(WS63_AUDIO_PCM_1440_SESSION) || defined(WS63_AUDIO_PCM_PSK4M) || (defined(WS63_AUDIO_IOB_MEDIA_UPDATE) && !defined(WS63_AUDIO_PCM_BODY_MEDIA_UPDATE)) || defined(WS63_AUDIO_PCM_20MS_EXPERIMENT) || defined(WS63_AUDIO_PCM_PERIOD_SWITCH)
 #error "Periodic BODY candidate requires isolated320B timed source/receive owners"
 #endif
 #elif defined(WS63_AUDIO_PCM_SERVICE_TIMING) && (!defined(WS63_AUDIO_PCM_1440_SESSION) || !defined(WS63_AUDIO_PCM_PSK4M) || !defined(WS63_AUDIO_PCM_SECURE))
 #error "Conditional service timing is an isolated secure1440B PSK4M policy"
+#endif
+#if defined(WS63_AUDIO_PCM_BODY_MEDIA_UPDATE) && (!defined(WS63_AUDIO_PCM_BODY_PERIODIC) || !defined(WS63_AUDIO_IOB_MEDIA_UPDATE))
+#error "BODY phase update requires both existing periodic BODY and MEDIA owners"
 #endif
 /* Declared v1 engineering inputs for the isolated periodic BODY candidate.
  * These are neither A/R presets nor measured WCET/clock calibration. Source

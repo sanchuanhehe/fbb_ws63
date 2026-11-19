@@ -28,6 +28,10 @@ static uint64_t bridge_clock_delay,delivery_due,playout_due;
 static unsigned bridge_reentry;
 static uint32_t derived_frame_us[2];
 static audio_iob_wire accepted_wire;
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+static audio_iob_wire cutover_after;
+static audio_iob_collect_cutover cutover;
+#endif
 audio_result ws63_native_llcp_task_clock(uint16_t acb,uint32_t generation,audio_radio_task_sample *out)
 {
     assert(!irq && !depth && !acb && generation==11);
@@ -164,8 +168,15 @@ static audio_result transmit_sdu(void *u,uint32_t g,uint32_t ticket,const uint8_
         const ws63_service_tx_sdu request={.geometry=geometry,.data=p,.generated_us=generated,.deadline_us=due,
             .parent=11,.generation=g,.ticket=ticket,.part_ticket={101,0},.handle=1,.length=n};
         if(use_window==7) {public_ticket=ticket;public_generation=g;}
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+        if(use_window>=9)result=ws63_service_timing_submit_periodic_cutover(&timing,0,&cutover,direction_first,&tx_sdus,&request);
+        else
+#endif
         result=ws63_service_timing_submit_periodic(&timing,0,&accepted_wire,direction_first,0,&tx_sdus,&request);
         assert(!timing.busy && !timing.borrowed_publish && !timing.borrowed_publish_user && !timing.borrowed_receipt);
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+        assert(!timing.cutover);
+#endif
         if(result!=AUDIO_OK)fprintf(stderr,"TIMED_BODY_REJECT result=%d stage=%u current=%llu ticks=%u flags=%u assigned=%u receipt=%llu..%llu target=%llu observed=%llu now=%llu\n",
             result,timing.rejection[timing.rejection_used-1u].stage,
             (unsigned long long)timing.rejection[timing.rejection_used-1u].current,timing.rejection[timing.rejection_used-1u].group_ticks,
@@ -272,7 +283,10 @@ static void bridge_rejections(void)
 int main(int argc,char **argv)
 {
     assert(argc==2 || argc==3);unsigned role=(unsigned)strtoul(argv[1],NULL,10);assert(role<2);
-    use_window=argc==3?(unsigned)strtoul(argv[2],NULL,10):0;assert(use_window<=8);direction_first=1u-role;
+    use_window=argc==3?(unsigned)strtoul(argv[2],NULL,10):0;assert(use_window<=10);direction_first=1u-role;
+#ifndef WS63_AUDIO_IOB_MEDIA_UPDATE
+    assert(use_window<=8);
+#endif
     setup();clock_origin=use_window?1000000:1000;clock_us=clock_origin;
     if(use_window>=4) {
         retired_close();live=present=1;native_profile(1);assert(ws63_native_tx_open(1,11,323)==AUDIO_OK);
@@ -298,6 +312,29 @@ int main(int argc,char **argv)
         mapped.data.max_fragment_data_bytes==320u/pdu_count && mapped.body_bytes==body_size && mapped.fragments==pdu_count);
     if(use_window>=3)review_geometry(&layout,role);
     if(use_window==8)derive_wire(&layout);
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+    if(use_window>=9) {
+        cutover_after=accepted_wire;cutover_after.instant=use_window==9?1481:1401;
+        cutover=(audio_iob_collect_cutover){&accepted_wire,&cutover_after,0,use_window==9?6:5,1};
+        ws63_service_tx_sdu request={.geometry=mapped.data,.data=pcm,.parent=11,.generation=1,
+            .ticket=900,.part_ticket={901,0},.handle=1,.length=320,.generated_us=clock_us,.deadline_us=clock_us+100000};
+        memcpy(em_before,ws63_test_em,sizeof(em_before));ws63_service_tx saved=tx_sdus;
+        unsigned attempts=timing.tx_attempts;
+        /* No unsupported geometry may reach clock/native publication, and a
+         * new accepted axis cannot load before its owner's real arm. */
+        ++cutover_after.first_max_time;
+        assert(ws63_service_timing_submit_periodic_cutover(&timing,0,&cutover,direction_first,&tx_sdus,&request)==AUDIO_E_UNSUPPORTED &&
+            timing.tx_attempts==attempts && !timing.cutover);
+        --cutover_after.first_max_time;
+        if(use_window==10) {
+            cutover.new_tx_ready=0;
+            assert(ws63_service_timing_submit_periodic_cutover(&timing,0,&cutover,direction_first,&tx_sdus,&request)==AUDIO_E_BUSY &&
+                !timing.cutover && !timing.borrowed_publish);
+            cutover.new_tx_ready=1;
+        }
+        assert(!memcmp(&saved,&tx_sdus,sizeof(saved)) && !memcmp(em_before,ws63_test_em,sizeof(em_before)) && !stats().submitted);
+    }
+#endif
     for(unsigned i=0;i<320;i++)pcm[i]=(uint8_t)(i*37u+role*91u+11u);
     const audio_backend backend={.capabilities=AUDIO_BACKEND_REQUIRED|(use_window>=5?AUDIO_BACKEND_RECEIVE_BUDGET_EXPERIMENT:0),.tx_credits=(uint8_t)(use_window>=2?1:2),.lock=core_lock,
         .unlock=core_unlock,.in_isr=core_isr,.now_us=core_clock,.request=control,.transmit=transmit_sdu};
@@ -382,7 +419,11 @@ int main(int argc,char **argv)
          * Expected identity is one SDU/group, BN2, actual native base98. */
         if(use_window>=2) {
             audio_iob_periodic_identity identity;
-            assert(audio_iob_periodic_identify_geometry_at(&accepted_wire,direction_first,&mapped.data,native_origin,0,native_base,(uint8_t)fragment,&identity)==AUDIO_OK &&
+            const audio_iob_wire *rx_wire=&accepted_wire;uint64_t rx_group_origin=0;
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+            if(use_window==10){rx_wire=&cutover_after;rx_group_origin=cutover.new_origin;}
+#endif
+            assert(audio_iob_periodic_identify_geometry_at(rx_wire,direction_first,&mapped.data,native_origin,rx_group_origin,native_base,(uint8_t)fragment,&identity)==AUDIO_OK &&
                 identity.sdu==5 && identity.fragment==fragment && identity.counter==native_base+fragment);
             if(use_window>=5) {
                 assert(ws63_service_timing_project(&timing,0,11,identity.delivery)==AUDIO_OK);

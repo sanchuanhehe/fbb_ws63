@@ -99,6 +99,22 @@ audio_result ws63_service_timing_submit_cutover(ws63_service_timing *s,uint16_t 
         t->new_origin>t->old_origin && t->before==&channel.wire && t->after==&m.core.prepared.establish);
     ++submit_views;return AUDIO_E_NO_CREDIT;
 }
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+audio_result ws63_service_timing_submit_periodic_cutover(ws63_service_timing *s,uint16_t acb,
+    const audio_iob_collect_cutover *t,unsigned first,ws63_service_tx *owner,const ws63_service_tx_sdu *r)
+{
+    assert(owner==&service.tx_sdus && r->geometry.max_sdu_bytes==320 && r->parent==9 && r->handle==4);
+    return ws63_service_timing_submit_cutover(s,acb,r->handle,r->parent,t,first,r->generation,r->ticket,
+        r->data,r->length,r->generated_us,r->deadline_us);
+}
+audio_result ws63_service_timing_submit_periodic(ws63_service_timing *s,uint16_t acb,
+    const audio_iob_wire *w,unsigned first,uint64_t origin,ws63_service_tx *owner,const ws63_service_tx_sdu *r)
+{
+    assert(owner==&service.tx_sdus && r->geometry.max_sdu_bytes==320);
+    return ws63_service_timing_submit(s,acb,r->handle,r->parent,w,first,origin,r->generation,r->ticket,
+        r->data,r->length,r->generated_us,r->deadline_us);
+}
+#endif
 int main(void)
 {
     media_test=1;old_tx_pending=old_rx_pending=later_copies=0;
@@ -116,6 +132,16 @@ int main(void)
     assert(m.core.armed && !rx_held && !tx_held && epoch==1);
     uint8_t pcm[320]={0};
     assert(ws63_service_update_submit(&service,21,5,pcm,320,now-10,now+1000)==AUDIO_E_NO_CREDIT && submit_views==1);
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+    ws63_service_tx_sdu body={.geometry={320,320},.data=pcm,.generated_us=now-10,.deadline_us=now+1000,
+        .parent=9,.generation=21,.ticket=5,.part_ticket={5,0},.handle=4,.length=320};
+    assert(ws63_service_update_submit_periodic(&service,&body)==AUDIO_E_NO_CREDIT && submit_views==2);
+    ++body.generation;
+    assert(ws63_service_update_submit_periodic(&service,&body)==AUDIO_E_STALE && submit_views==2);
+    --body.generation;++service.rx_epoch;
+    assert(ws63_service_update_submit_periodic(&service,&body)==AUDIO_E_STALE && submit_views==2);
+    --service.rx_epoch;
+#endif
     /* An already accepted public STOP must fail the real START resource
      * guard even before the service has queued/taken its STOP operation. */
     assert(ws63_service_update_poll(&service,0)==AUDIO_OK && published);

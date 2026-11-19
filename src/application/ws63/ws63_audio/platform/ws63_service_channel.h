@@ -7,7 +7,7 @@
 #include "ws63_service_tx.h"
 #include "ws63_radio_planner.h"
 #ifdef WS63_AUDIO_PCM_BODY_TRANSPORT
-#if (defined(WS63_AUDIO_PCM_SERVICE_TIMING) && !defined(WS63_AUDIO_PCM_BODY_PERIODIC)) || defined(WS63_AUDIO_IOB_MEDIA_UPDATE) || defined(WS63_AUDIO_PCM_1440_SESSION) || defined(WS63_AUDIO_PCM_PSK4M)
+#if (defined(WS63_AUDIO_PCM_SERVICE_TIMING) && !defined(WS63_AUDIO_PCM_BODY_PERIODIC)) || (defined(WS63_AUDIO_IOB_MEDIA_UPDATE) && !defined(WS63_AUDIO_PCM_BODY_MEDIA_UPDATE)) || defined(WS63_AUDIO_PCM_1440_SESSION) || defined(WS63_AUDIO_PCM_PSK4M)
 #error BODY transport experiment is baseline local320 only; no timing/update/high-format mixing
 #endif
 #endif

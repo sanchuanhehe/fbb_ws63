@@ -1,6 +1,7 @@
 #ifndef WS63_SERVICE_UPDATE_H
 #define WS63_SERVICE_UPDATE_H
 #include "ws63_native_iob_update_install.h"
+#include "ws63_service_tx.h"
 
 /* Default-OFF empty-ISO integration experiment, NOT a PCM/AUTO capability.
  * Exactly two normally negotiated phase changes, bounded value-only evidence.
@@ -53,6 +54,7 @@ int ws63_service_update_quiet(const struct ws63_service_channel *);
 #ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
 audio_result ws63_service_update_submit(struct ws63_service_channel *,uint32_t,uint32_t,
     const uint8_t *,uint16_t,uint64_t,uint64_t);
+audio_result ws63_service_update_submit_periodic(struct ws63_service_channel *,const ws63_service_tx_sdu *);
 /* Task-only after the real formal consumer returns; full group is obtained
  * from its borrowed owned periodic slot, never inferred from PCM bytes. */
 void ws63_service_update_delivered(struct ws63_service_channel *,audio_stream_handle,const uint8_t *,const audio_rx_info *);

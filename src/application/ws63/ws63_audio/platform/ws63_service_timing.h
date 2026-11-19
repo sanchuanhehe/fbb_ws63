@@ -147,6 +147,11 @@ audio_result ws63_service_timing_submit_periodic(ws63_service_timing *,uint16_t 
 audio_result ws63_service_timing_submit_cutover(ws63_service_timing *,uint16_t acb,uint16_t handle,
     uint32_t generation,const audio_iob_collect_cutover *,unsigned first,uint32_t stream,uint32_t ticket,
     const uint8_t *,uint16_t,uint64_t generated,uint64_t deadline);
+/* Same complete-SDU borrow and standard BODY publisher, with the existing
+ * accepted old/new collection axis. Only phase-only BN1/FT1 is admitted;
+ * new-axis submission still waits for the install owner's real arm. */
+audio_result ws63_service_timing_submit_periodic_cutover(ws63_service_timing *,uint16_t acb,
+    const audio_iob_collect_cutover *,unsigned first,ws63_service_tx *,const ws63_service_tx_sdu *);
 audio_result ws63_service_timing_origin(ws63_service_timing *,uint16_t acb,uint16_t handle,
     uint32_t generation,const audio_iob_wire *,unsigned first,uint64_t group_origin,uint64_t *,uint64_t *);
 #endif

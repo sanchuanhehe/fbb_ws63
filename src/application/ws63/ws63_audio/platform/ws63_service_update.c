@@ -336,6 +336,24 @@ audio_result ws63_service_update_report(ws63_service_channel *s)
     u->reported=1;return AUDIO_OK;
 }
 #ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+audio_result ws63_service_update_submit_periodic(ws63_service_channel *s,const ws63_service_tx_sdu *request)
+{
+    if(!s || !request)return AUDIO_E_ARGUMENT;
+    if(request->parent!=s->generation || request->generation!=s->stream_generation ||
+       request->handle!=s->native.handle)return AUDIO_E_STALE;
+    ws63_iob_update_install *m=&s->update.install;
+    if(m->bound) {
+        if(m->core.active && (request->generation!=m->media_generation || s->rx_epoch!=m->media_epoch))return AUDIO_E_STALE;
+        audio_iob_collect_cutover t;audio_result r=ws63_native_iob_update_timeline(m,&t);
+        if(r!=AUDIO_OK)return r;
+        if(t.new_origin>t.old_origin)return ws63_service_timing_submit_periodic_cutover(&s->timing,s->acb,
+            &t,!s->role,&s->tx_sdus,request);
+    }
+    return ws63_service_timing_submit_periodic(&s->timing,s->acb,&s->native.wire,!s->role,
+        s->native.origin_group,&s->tx_sdus,request);
+}
+#endif
 audio_result ws63_service_update_submit(ws63_service_channel *s,uint32_t generation,uint32_t ticket,
     const uint8_t *pcm,uint16_t length,uint64_t generated,uint64_t deadline)
 {

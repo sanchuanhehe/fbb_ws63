@@ -1114,8 +1114,12 @@ static __attribute__((noinline)) audio_result body_submit(ws63_service_channel *
     const ws63_service_tx_sdu request={.geometry=extent.data,.data=p,.generated_us=generated,.deadline_us=deadline,
         .parent=s->generation,.generation=generation,.ticket=ticket,.part_ticket={ticket,0},.handle=s->native.handle,.length=n};
 #ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+    r=ws63_service_update_submit_periodic(s,&request);
+#else
     r=ws63_service_timing_submit_periodic(&s->timing,s->acb,&s->native.wire,!s->role,
         s->native.origin_group,&s->tx_sdus,&request);
+#endif
 #else
     r=ws63_service_tx_submit_periodic_fifo(&s->tx_sdus,&request);
 #endif
