@@ -1551,3 +1551,94 @@ Build commands/source/failed r1 are preserved in host-continuation-sdk-* under
 artifacts/ws63-audio. Before flash use U-installed exact ELF/receipts from
 body-controller round2; never interpret old RAM with the new candidate ELF.
 No hardware result, RF, temporal bound or promotion yet.
+
+2026-11-20 C bounded Host continuation: all four hardware attempts, not promoted
+
+Source implementation 9762784c9253a7d6c4b4d2d1eabc3a37a03bcd39; selected exact
+clock-helper audit 08e134108350ab588e4d74c804f41055cabf63cd; matrix freeze
+66fbf27f (full commit in readiness/matrix-plan.json). Both r2 SDKs and link
+witnesses passed. Six actual-C ASan/UBSan/default-LSan tests and final 1519
+Python tool tests pass separately; kernel/FSM/time fixtures remain fixtures.
+The failed first SDK audit is retained, not overwritten or flashed.
+
+Fixed rounds G301/T305, G305/T301, G305/T301, G301/T305 all executed once.
+Each endpoint ran two source streams. Sixteen first-to-last generation spans
+are 2,989,956..3,037,592us (sum48,024,373us across endpoint streams). This is
+finite source evidence, not a 40s or continuous long-run PCM qualification.
+40s is each campaign observation window only. The third round reused exactly
+the installed role-matching images; others flashed only authorized301/305 app.
+
+| Counter | Preserved P four rounds | C four rounds |
+| --- | ---: | ---: |
+| Generated | 4828 | 4519 |
+| Public accepted | 4825 | 4515 |
+| Formal valid PCM = consumed | 3578 | 1984 |
+| Zero fills | 1190 | 2739 |
+| Public expired | 155 | 2051 |
+| Public failed before native acceptance | 0 | 7 |
+| Native accepted = programmed = safely retired = Host collected | 4670 | 2457 |
+| Host admission late rejects | 334 | 169 |
+| Host dispatch late | 713 | 290 |
+| Native error descriptors | 12 | 5 |
+
+C also has four public NO_CREDIT refusals (all four have same-task partial /
+SOURCE_REJECT identity in the final-stream scopes); valid PCM content errors,
+duplicate deliveries and ISR callbacks are0. Public outcomes close separately:
+2457UNCONFIRMED+2051expired+7failed=4515. Native expired/cancelled are0; native
+resource retirement never implies ACK/air success or peer delivery. Last-stream
+scopes classify1005expired and five other refusals (2BUSY/3STALE); these scopes
+cannot classify every first-stream failure. Preserve unknowns, no TX bit renaming.
+
+All four normal retained STOP -> START -> final RELEASE lifecycles passed their
+strict observer. Thirty-six eligible formally delivered STOP tails were consumed;
+no tail cancellation/expiry. Each of eight terminal snapshots has all13 resource
+fields0, public credit2 and CPU resumed. Current physical state is C G301/T305,
+retired after round4; no lingering build/OpenOCD/flash/campaign process. A sample
+of valid RX or content equality does not prove unique standard framing on air.
+
+Cold boot continuation records: posted8409=executed8409, deferred5078, queued/
+cancelled/stale/inline-refused/overflow0. Deadline6009, RX1489, control4519 are
+overlapping reason counts across both streams/control startup and retirement,
+not notification-to-frame latency. Each normal relay publication still permits
+at most one tail. Scalar tokens, context checks and normal fallback remained.
+Counter integrity is a passed local property; media/response quality remainsFAIL.
+
+The C G source produced2399, T2120; T underproduction is distinct from losses of
+already submitted PCM. Last-source2252 jobs include2004 over the original3ms
+budget, max12598us (max original Host callback6165us); neither extra FIFO work
+nor fewer counted Host late frames establishes improvement. Preserved P versus C
+was not concurrent randomized P/C, so do not claim a universal causal mechanism.
+This finite result rejects promotion of C; default staysOFF. Next use existing
+source/flush/deadline/control-handoff observations on P to distinguish producer
+waiting from Host response and pre-native select/publication expiry. Do not
+blindly repeat extra full Host passes or priority changes. No deadline, r1,
+cache, credit, radio, F/D or payload changes were made to hide this result.
+
+145 finite Host stack checkpoints: max4180/8192, overflow0. Relay4KiB waterline
+remains unmeasured. Component allocated SRAM inputs137844B versus P137728B
+(+116); not total RAM/heap/Controller EM/task-stack budget. Own frames execute48,
+host_continue32, kick48(vsP32), getter32, begin/end clocks16, source_job_report96.
+These selected entry frames and watermarks are not whole ROM/IRQ/security bounds.
+
+Artifacts root: artifacts/ws63-audio/host-continuation-hardware-20261120-r1/.
+- review.py replays every frozen observer and requires exact original result
+  JSON equality; all four original quality FAILs are unchanged.
+- summarize.py, transport_review.py, boundary_review.py, context_review.py,
+  cost_review.py, layout_review.py, preparation_review.py, tx_reject_review.py,
+  continuation_review.py, compare.py preserve scopes/reasons and local timing.
+- memory_review.py compares actual allocated inputs/selected frames of P/C ELF.
+- seal.py verifies exact counts, safe retirement, source/image identities and
+  old P/U original UART/FAIL anchors, then hashes3405 files. Index SHA256:
+  1876f51214f43a1efade17712a691a1838fe0361cf0435092b897cecb3388284.
+Commands (offline analyses; do not operate devices):
+  python3 artifacts/ws63-audio/host-continuation-hardware-20261120-r1/summarize.py
+  python3 artifacts/ws63-audio/host-continuation-hardware-20261120-r1/seal.py
+Frozen hardware commands/config/device effects are recorded per round in
+readiness-host-continuation-20261120-r1/round-driver.py, matrix-plan.json and
+round-01..04.json; normal strict retirement is required before any halt/read.
+Images/source hashes and signed SHA remain the frozen recipe values above.
+
+M0–M5/high-format/low-latency/AUTO remainACTIVE. Still unproven: per-zero frame
+attribution, physical R1/clock error bound, calibrated E2E, RF unique header
+owner/F=B comparison/Hi3322-3372 or GT-TE interoperability, all fault/security
+recovery, latest complete ordinary SLE, load/long runs. This is not completion.

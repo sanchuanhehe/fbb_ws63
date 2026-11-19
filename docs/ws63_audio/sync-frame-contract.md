@@ -4266,3 +4266,16 @@ UNCONFIRMED保持独立，RF仍309/跨芯片互通/高目标/AUTO/长测及M0～
 详细提交、镜像、范围和2154输入SHA证据在delivery-time-contract.md最新节及
 artifacts/ws63-audio/relay-handoff-hardware-20261120-r2；RF仍只连309，唯一线上
 封装/跨芯片互通保持未证明。本局部结果不关闭完整PCM goal。
+
+2026-11-20 C四轮正式SDK证据（不改变封装责任边界）
+源码9762784c/审计08e13410/冻结66fbf27f，G301/305/305/301全部执行。当前三字节
+周期BODY经过实际native RX→拆头/周期重组→正式应用及数字sink1984帧内容正确，
+64有界CRC样本，8端首native TX/RX、TXPD/SED及安全范围前后字节读回保持原布局。
+F=B+4/D=F+3/P0=B+2，320PCM/323BODY/MIC4/TXPD327；原地址恢复保护保留，没有
+启用F=B、P0−2盲写、第二套发送入口或RX skip2。8409有界Host接续不改善质量，
+2739补零/2051公开过期/7failed/Host迟到与5原生错继续独立，不当封装已完全成功。
+四轮正常STOP保留/再START/RELEASE、2457 native安全退休及credit/资源闭合，不证明
+空口结果或唯一标准头；UNCONFIRMED不变。E310仍309，未RF/跨芯片，C默认OFF，
+不据同构板内容正确发布互通能力。完整范围/固件SHA/复现/3405输入索引见
+上述delivery-time-contract.md和host-continuation-hardware-20261120-r1。
+高格式低时延/AUTO及完整M0～M5保持未完成。
