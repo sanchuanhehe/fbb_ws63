@@ -1415,3 +1415,9 @@ composed单元输入317B+3B前缀以适配该夹具320B native上限，不声明
 四项clang ASan/UBSan/default LSan及1513工具通过。源码SHA/日志在
 `artifacts/ws63-audio/tx-prepare-observation-20261120-r1/`，提交号见commit-receipt。
 尚无本候选SDK/硬件结果；紧接构建与固定四轮硬件，不扩展软件长期前置。
+
+两板SDK补记：840aee0c的两节点构建均通过；新`tx-prepare-link-audit.json`使用
+ELF FUNC界限，确认两个输入读钟分别在元数据锁前/IRQ恢复后，随后仍进入同一
+owned primitive。只验证调用点顺序，不证明全CFG/pointer或时钟准确性。454组件
+文件与提交及两构建快照一致。正式四轮P配方保存固件/ELF/manifest哈希，源3s×2，
+40s只为观察窗口。尚未实板，当前物理仍旧H G305/T301。
