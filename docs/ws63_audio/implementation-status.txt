@@ -1,3 +1,20 @@
+2026-11-19 b6571a50 post-TX取证：2轮媒体、1轮prehost失败，未补跑，goal ACTIVE
+固定4轮仅执行3次；前2轮1924正式=消费、458补零/143准入迟拒/315派发晚/11native错，
+内容/重复/ISR0，32callback CRC及4端BODY/TXPD匹配，28尾帧DRAIN。2409公开→2406
+native差3定位第2轮T301两个source各拒绝1/2；非逐ticket/具体原因或无线丢包结案。
+2406原生接受=装载=退休=取回/credit2，TX仍UNCONFIRMED，原质量/周期chain均FAIL。
+post-TX仅最后source2共16样本：G整窗233/1277.5/2878us，IRQ0/375.5/1045、away0/
+172.5/343；T整窗242/245.5/273、未记录IRQ/away。G IRQ47精确FUNC为dts_osal_gle_isr，
+task6入口未证。2693us RX例只证明最大区间并集753us；整窗至少1594us未归类，不叫CPU。
+第3轮G305 stage4/T301 stage5 prehost_parent_down，T原始reason28，未OPEN/PCM/collector；
+守卫停止，第4轮未执行。两端acquired0/pcm_attached0、回调/HCI/定时器退休后才做失败
+13资源读取，均0/CPU恢复，无强制复位/清零。当前D r2 G305/T301已退休失败、无实验，
+不是旧A G301/T305；后续核对其metadata，先查父连接失败/安全重试，再接正常更新AUTO。
+8段源实际2.989749..3.040307s，40s仅观察；76栈max4180/8192非上界。4C/1490工具/
+两r2 SDK与实板分别报告，冷态门控旧失败/原3次FAIL保留。详post-phase-budget.md末节
+及post-tx-cost-hardware-20261119-r1（4112输入SHA）。r1/2ms/60ms/credit/无线/标准BODY/
+地址与保护不改；RF/第三方/周期join/逐补零/E2E/安全恢复/SLE/高目标/AUTO/长测/M0～M5未完。
+
 2026-11-19 post-TX IRQ/task补证软件节点，goal ACTIVE
 接c238abe7：既有TX窗已确认IRQ47/dts_osal_gle_isr及非Host任务等待，不能把返回间隔
 全算CPU；后续BODY RX服务2.54..2.57ms尚无对应IRQ窗。新增默认OFF --pcm-post-tx-cost，

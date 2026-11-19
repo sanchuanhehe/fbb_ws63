@@ -1811,3 +1811,82 @@ node2 21b001f778e5ec91076dc9efdf318853450911194f3c2f44ac25521f8e553743。
 实际ELF私有post_tx_cost616B+冷报告cost_row152B=768B静态metadata，不是完整SRAM/
 栈预算或新媒体缓存。模型/SDK argv、候选源码指纹及初版cold失败在同一software目录。
 构建完成后直接固定4轮取证，结果另节点提交；不以软件节点结案或替代实板。
+
+## 2026-11-19 b6571a50 post-TX实板：2轮媒体＋1轮prehost失败，按计划停止
+
+固定4轮G301/G305/G305/G301，实际执行前3个尝试。前2轮完成正式BODY双代PCM，
+第3轮同G305映射在OPEN前失败，第4轮未执行、不补跑。所有原control-result和失败UART
+保留，独立重放3份结果完全一致，未将失败轮从attempts中删除。此为诊断，不是A/B性能。
+源码b6571a50b8e2392c8ea6311a4348aec4d1c069b6，r2两固件及哈希见上节/正式recipe。
+
+### 新窗口的直接证据
+
+仅前2轮4端的最后source代次2各first4，共16条，按parent/sourcegen/ticket/Host post与
+真实SOURCE_JOB/FLUSH记录关联；两代完整媒体数量另列，不把这16条说成全周期覆盖。
+
+| post-TX区间（µs，最小/中位/最大） | G，8条 | T，8条 |
+|---|---:|---:|
+| 整窗墙钟 | 233/1277.5/2878 | 242/245.5/273 |
+| kernel外层IRQ驻留 | 0/375.5/1045 | 0/0/0 |
+| 非Host task驻留 | 0/172.5/343 | 0/0/0 |
+
+G的6条最大IRQ均为47，实际r2 ELF精确FUNC入口0x14d400对应dts_osal_gle_isr；6条
+最大非Host任务编号均6，尚未冻结该task入口，不按编号命名为加密/Controller任务。T
+这些短前缀未记录到上述驻留，不等于整段没有中断/抢占或给出了T的上界。IRQ钩子不含
+硬件进入/退出/observer，task驻留可能与IRQ重叠；不能双扣两类后叫CPU时间。
+
+第1轮G301 ticket304/post815：pre-RX TX返回→BODY RX服务返回2693µs，新整窗2878µs，
+IRQ总979µs、task away305µs；最大IRQ及最大task区间在RX内的并集只证明753µs。
+整窗至少2878−979−305=1594µs未由这两个已计数类覆盖（真实并集可能更小）。该剩余量
+包含Host自身、未覆盖的IRQ边界/observer等，仍非纯CPU。不能继续把整段2.5ms全部当作
+memcpy、标准封装或无线等待。已有R1 first-failure窗口主要位于更早source代次/Host post
+（该端post207..219，而本记录post815/source2），没有同一次缺帧的因果join，不能把这条
+最大RX直接解释为某条丢帧。后续复用实际rx/投影/guard/周期交付入口和owner-v2，区分
+完整SDU服务、deadline重查及未覆盖等待；不叠加旧checkpoint或改时限以消除失败。
+
+### 前两轮媒体、资源及质量
+
+8段实际源首末2.989749..3.040307s，各名义3s；每轮40s只是观察。产生2413，公开接受
+2409，公开拒绝4；原生接受2406=装载=描述符安全退休=Host取回，expired/cancelled0。
+公开到原生差3由第2轮T301 CYCLE_TRANSPORT定位：source1拒绝1、source2拒绝2；
+计数与两端native ledger闭合，但不据此声明逐ticket或具体拒绝原因闭合，更不称无线丢失。
+TX仍UNCONFIRMED，credit最终2。
+
+1924正式有效回调=数字消费（615680业务字节），内容/重复/ISR应用错误0；32有界callback
+CRC、4端首TX/RX标准BODY及327B TXPD独立匹配。28个已交付STOP尾帧全DRAIN，tail
+cancel/expire0。458补零、143Host准入迟拒、315派发晚、11native错误分开报告；补零逐帧
+映射仍未闭合。前两轮正常STOP保留通道/再次START/最终RELEASE及live map/readback
+观察通过，原质量和完整周期chain均FAIL，不将post-TX取证成功算作PCM验收通过。
+P0=B+2/F=B+4/D=F+3、业务320/BODY323/MIC4/align4/EM拒绝/原地址恢复均保持。
+
+### 第3轮失败与当前设备状态
+
+G305：CONNECTION id65535/state2/reason0，在stage4报prehost_parent_down；T301曾
+id0/state1，随后state2/raw reason28，在stage5报同失败。未执行OPEN、native READY、
+PCM或post-TX窗口；原始reason28保留，未确定触发根因，不命名为MIC/CRC/无线干扰。
+这不是受控故障注入，也不算故障恢复通过。不能因observer尚未开始便排除编译布局、
+时序或其它本机问题的间接影响。
+
+两端PARTIAL_CONTROL_RETIRED generation1/acquired0/pcm_attached0，通知队列/HCI命令/
+定时器、prebind/TM均退休。G复用既有never-CONNECTED证据检查；T保留实际connected→
+down分支身份，独立核对stage5/conn0/相同所有者和通用quiet检查，不伪装never-connected。
+基于这些明确的pre-OPEN退休证据，才用原有resource-only工具短暂halt/read/resume：两端
+原13项资源均0、CPU恢复；没有复位、强制释放/清零或补跑第4轮。前2轮4份正常终态及
+本次2份失败终态资源核查分别保存。76个栈样本max4180/8192、overflow0，非完整上界。
+
+当前实际装载仍是D b6571a50/r2，G305/T301停在已退休prehost失败状态，CPU运行，无
+活动实验；不是上一节点A G301/T305。后续工作必须从此状态/匹配flash metadata核对，
+不能沿用旧板号/固件假设。先解释此父连接失败和安全重试/取消边界，再继续正式协议
+与业务planner正常更新/实际安装，避免只做Host微调而长期搁置恢复/AUTO。原4轮计划
+已经终止，第4轮始终标记未执行，后续新的实验不替换本轮失败。
+
+证据：artifacts/ws63-audio/post-tx-cost-hardware-20261119-r1中的summary、cost-review、
+phase-review、transport-review、layout/boundary-review；control/flash/snapshot-post-tx-cost-*；
+readiness-post-tx-cost-20261119-r1中的失败UART选择、failure-inventory和terminal-state。
+`python3 artifacts/ws63-audio/post-tx-cost-hardware-20261119-r1/seal.py`只独立重放/分析，
+不访问设备。4112个输入SHA匹配，索引自身SHA-256：
+cd288270de131143da2f675c67ab9c140db7a1e9f5761167bbb77be03bf1461f。
+
+4项C/1490工具、两r2 SDK、2轮实际媒体与1轮prehost失败分别记录；默认OFF。RF仍309、
+唯一空口封装/第三方、完整周期/逐补零归因、校准E2E、恢复/安全/SLE、高格式低时延/
+正常更新AUTO、长测及M0～M5未完成，goal ACTIVE，不放宽任何门槛。

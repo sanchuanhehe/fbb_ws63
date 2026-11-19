@@ -8072,3 +8072,10 @@ not CPU. Original TX window and all media/quality gates remain independent.
 Actual IRQ dispatcher call edges checked against exact SDK ELF; kernel/clocks
 in C models are fixtures. Raw results under artifacts/ws63-audio/post-tx-cost-*;
 source/limitations/repro see docs/ws63_audio/post-phase-budget.md latest section.
+Post-TXb657 hardware plan stopped after3/4 attempts:2 actual PCM lifecycle runs
+with16 final-source cost records,then pre-OPEN parent failure(stage4/5) before
+PCM/collector. Round4 unexecuted,not replaced.1924formal=consumed/458zero and
+all original quality FAIL retained.IRQ/task classes overlap; unassigned time
+is not CPU. Failure callbacks/HCI/timers retired before resource-only snapshot;
+current D r2 G305/T301 failed-prehost-but-retired,13fields0/CPU resumed. Do not
+assume previous A images. Repro index4112 inputs and scope:post-phase-budget.md.

@@ -1,3 +1,10 @@
+最新实板接续：b6571a50 post-TX取证见post-phase-budget.md末节。固定4轮中前2轮正式
+BODY双代PCM完成、1924正式=消费，第3轮prehost父连接失败、未OPEN/PCM，第4轮未执行。
+原质量FAIL保留；16个post-TX样本区分已记录IRQ/任务等待与未归类墙钟，不当CPU/E2E。
+失败退休后13资源0/CPU恢复，当前D r2 G305/T301已退休失败，无活动实验；未恢复旧A。
+先查父连接失败与安全重试，再推进正常协议更新及planner，不重试抹除本轮FAIL。
+地址/封装/时限/缓存/credit不改，4112输入SHA与精确边界见上述实板节，goal ACTIVE。
+
 # 2026-11-19 source提交与整个Host回调预算的真实范围
 
 2026-11-19 两代source预算范围核对及64前缀复核，goal ACTIVE（只读，无新硬件）
