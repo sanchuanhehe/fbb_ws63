@@ -4,6 +4,9 @@
 #include "ws63_native_tx.h"
 #include "ws63_service_tx.h"
 #include "ws63_controller_clock.h"
+#if defined(WS63_AUDIO_PCM_TX_REJECT_COST) && !defined(WS63_AUDIO_PCM_TX_IRQ_COST)
+#error Rejected TX observation requires the same IRQ collector
+#endif
 #ifdef WS63_AUDIO_PCM_TX_IRQ_COST
 #include "ws63_schedule_trace.h"
 #endif
@@ -60,6 +63,10 @@ typedef struct {
     audio_result result,raw_result; /* acquisition result and published class distinct */
     uint8_t stage,flags; /*1 actual group,2 actual clock,4 successful immutable choice */
     uint8_t receipt_assigned; /* assignment can be known even when too late to load */
+#ifdef WS63_AUDIO_PCM_TX_REJECT_COST
+    ws63_irq_cost irq_cost;
+    audio_result irq_result;
+#endif
 #ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
     audio_result native_read;
     ws63_native_tx_attempt native;

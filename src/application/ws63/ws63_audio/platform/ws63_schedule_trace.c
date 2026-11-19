@@ -141,6 +141,9 @@ static struct {
     uint64_t outer_begin_us,previous_us,away_begin_us,task_since_us;
     uint32_t ids[4],handlers[4],depth,active;
     long owner;
+#ifdef WS63_AUDIO_PCM_TX_REJECT_COST
+    ws63_kernel_task away_task; /* same switch-in interval, no TaskCB borrow */
+#endif
 } irq_window;
 static void irq_count(uint32_t *value)
 { if(*value==UINT32_MAX)irq_window.cost.overflow=1;else ++*value; }
@@ -161,6 +164,10 @@ static void irq_cost_switched(uint32_t old_id,uint32_t new_id)
             if(!irq_window.away_begin_us || !since || now<since)irq_count(&c->errors);
             else if(now-since>c->task_end_us-c->task_begin_us) {
                 c->maximum_task=old_id;c->task_begin_us=since;c->task_end_us=now;
+#ifdef WS63_AUDIO_PCM_TX_REJECT_COST
+                c->task_entry=irq_window.away_task.entry;c->task_state=irq_window.away_task.state;
+                c->task_priority=irq_window.away_task.priority;c->task_valid=irq_window.away_task.valid;
+#endif
             }
             irq_window.task_since_us=now;
         }
@@ -170,6 +177,10 @@ static void irq_cost_switched(uint32_t old_id,uint32_t new_id)
             else c->away_us+=now-since;
             irq_window.away_begin_us=irq_window.task_since_us=0;
         }
+#ifdef WS63_AUDIO_PCM_TX_REJECT_COST
+        irq_window.away_task=(ws63_kernel_task){0};
+        if(new_id!=(uint32_t)irq_window.owner)(void)ws63_kernel_task_read(new_id,&irq_window.away_task);
+#endif
     }
     osal_irq_restore(key);
 }
@@ -230,6 +241,9 @@ audio_result ws63_irq_cost_begin(uint32_t parent,uint32_t generation,uint32_t ti
             .begin_us=uapi_tcxo_get_us()};
         irq_window.depth=0;irq_window.outer_begin_us=0;irq_window.previous_us=irq_window.cost.begin_us;irq_window.owner=osal_get_current_tid();
         irq_window.away_begin_us=irq_window.task_since_us=0;
+#ifdef WS63_AUDIO_PCM_TX_REJECT_COST
+        irq_window.away_task=(ws63_kernel_task){0};
+#endif
         if(!irq_window.cost.begin_us)r=AUDIO_E_DATA;
         else {
             LOS_TaskSwitchHookReg(irq_cost_switched);

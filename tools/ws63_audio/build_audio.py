@@ -1095,12 +1095,13 @@ def main():
     p.add_argument('--pcm-client-radio-role',choices=('G','T'),help='isolated retained BODY CANCEL: normal SDK announcer requests the opposite role; actual parent/child role verification, no Controller role writes')
     p.add_argument('--pcm-body-due-first',action='store_true',help='isolated retained relay BODY: serve already-due held SDUs before native ingress at Host entry using original full guards; no deadline/radio/queue change')
     p.add_argument('--pcm-body-media-update',action='store_true',help='isolated retained standard BODY: reuse normal phase-only MEDIA installer and accepted SDU axes; no full geometry/AUTO claim')
+    p.add_argument('--pcm-tx-reject-cost',action='store_true',help='isolated BODY MEDIA: same IRQ collector, bounded first16-attempt rejection coverage and switch-in task identity; no policy change')
     a=p.parse_args()
     if a.pcm_body_media_update:
         if not a.pcm_body_periodic:p.error('--pcm-body-media-update requires the explicit periodic BODY profile')
         a.iob_media_update=True
     if a.pcm_body_periodic:
-        defaults=vars(p.parse_args([a.name]));allowed={'name','artifact_root','control_node','service_db','service_properties','service_config','pcm_body_media_update','iob_media_update',
+        defaults=vars(p.parse_args([a.name]));allowed={'name','artifact_root','control_node','service_db','service_properties','service_config','pcm_body_media_update','iob_media_update','pcm_tx_reject_cost',
             'service_channel','pcm_session','startup_policy','iob_open_lead_events','parent_timeout_ms','pcm_duration_ms',
             'pcm_body_periodic','pcm_body_due_first','pcm_stop_cancel','pcm_client_radio_role','pcm_host_continuation','pcm_controller_clock_capture','pcm_controller_clock_use','pcm_relay_source','pcm_post_tx_cost','pcm_source_handoff','pcm_restart','pcm_tx_checked_copy','pcm_rx_checked_copy','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us','pcm_pre_tx_ingress','pcm_tx_native_frontier','pcm_source_priority','pcm_body_control_service','pcm_tx_irq_cost','pcm_ready_project','pcm_host_stages','pcm_host_history'}
         if a.pcm_controller_clock_capture!=a.pcm_controller_clock_use:
@@ -1145,6 +1146,8 @@ def main():
         p.error('BODY local CANCEL requires the original retained relay/ready baseline; excludes clock/Host continuation experiments')
     if a.pcm_source_priority and not (a.pcm_pre_tx_ingress and a.pcm_tx_native_frontier):
         p.error('--pcm-source-priority requires isolated pre-TX BODY and native TX frontier evidence')
+    if a.pcm_tx_reject_cost and not (a.pcm_body_media_update and a.pcm_tx_irq_cost and a.pcm_host_history):
+        p.error('--pcm-tx-reject-cost requires exact BODY MEDIA/IRQ-cost/Host-history candidate')
     if a.pcm_body_control_service and not a.pcm_source_priority:
         p.error('--pcm-body-control-service requires the isolated source-priority BODY owner')
     if a.pcm_tx_block_start and not (a.pcm_body_periodic and a.pcm_body_task_service and a.pcm_secure and
@@ -1504,6 +1507,7 @@ def main():
     env['WS63_AUDIO_IOB_PARAMETERS']=str(int(a.iob_parameters))
     env['WS63_AUDIO_IOB_UPDATE_EMPTY']=str(int(a.iob_update_empty))
     env['WS63_AUDIO_IOB_MEDIA_UPDATE']=str(int(a.iob_media_update))
+    env['WS63_AUDIO_PCM_TX_REJECT_COST']=str(int(a.pcm_tx_reject_cost))
     env['WS63_AUDIO_PCM_BODY_MEDIA_UPDATE']=str(int(a.pcm_body_media_update))
     env['WS63_AUDIO_IOB_RUNTIME_EXERCISE']=str(int(a.iob_runtime_exercise))
     env['WS63_AUDIO_PCM_RECEIVE_CACHE_MS']=str(a.pcm_receive_cache_ms or 0)
@@ -1610,6 +1614,9 @@ def main():
         raise RuntimeError('complete-before-projection metadata/compiled record mismatch')
     if (b'SERVICE_ACCEPT_IRQ version=1' in raw.read_bytes())!=a.pcm_tx_irq_cost:
         raise RuntimeError('accepted IRQ observation metadata/compiled record mismatch')
+    if any((tag in raw.read_bytes())!=a.pcm_tx_reject_cost for tag in
+           (b'SERVICE_REJECT_IRQ version=1',b'SERVICE_REJECT_IRQ_MAX version=1',b'SERVICE_REJECT_TASK version=1')):
+        raise RuntimeError('rejected IRQ/task observation metadata/compiled record mismatch')
     if (b'POST_TX_COST_OWNER version=1' in raw.read_bytes())!=a.pcm_post_tx_cost:
         raise RuntimeError('Post-TX cost marker/selection mismatch')
     if (b'SOURCE_HANDOFF version=1' in raw.read_bytes())!=a.pcm_source_handoff:
@@ -2196,7 +2203,7 @@ def main():
             (out/'tx-prepare-link-audit.json').write_text(json.dumps(linked_preparation(disassembly,out),indent=2)+'\n')
         if a.pcm_tx_irq_cost:
             from kernel_context_evidence import audit_irq_cost
-            (out/'tx-irq-cost-link-audit.json').write_text(json.dumps(audit_irq_cost(out),indent=2)+'\n')
+            (out/'tx-irq-cost-link-audit.json').write_text(json.dumps(audit_irq_cost(out,rejected=a.pcm_tx_reject_cost),indent=2)+'\n')
         if a.pcm_source_priority:
             from relay_budget_evidence import linked_source_priority
             (out/'source-priority-link-audit.json').write_text(json.dumps(linked_source_priority(disassembly,out,post_flush=a.pcm_body_task_service),indent=2)+'\n')
@@ -2359,6 +2366,7 @@ def main():
         'pcm_tx_native_frontier_version':int(a.pcm_tx_native_frontier),
         'pcm_tx_accept_frontier_version':int(a.pcm_tx_native_frontier),
         'pcm_tx_irq_cost_version':int(a.pcm_tx_irq_cost),
+        'pcm_tx_reject_cost_version':int(a.pcm_tx_reject_cost),
         'pcm_ready_project_version':int(a.pcm_ready_project),
         'parent_auth_after_pcm_experiment':a.parent_auth_after_pcm,
         'parent_auth_ssap_recheck':a.parent_auth_after_pcm,

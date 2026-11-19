@@ -2,6 +2,9 @@
 #define WS63_SCHEDULE_TRACE_H
 #include "ws63_audio.h"
 #include "ws63_kernel_context.h"
+#if defined(WS63_AUDIO_PCM_TX_REJECT_COST) && !defined(WS63_AUDIO_PCM_TX_IRQ_COST)
+#error Rejected TX cost requires the same selected IRQ collector
+#endif
 #define WS63_SCHEDULE_EVENTS 16u
 #define WS63_SCHEDULE_FAILURES 4u
 typedef struct {
@@ -46,6 +49,9 @@ typedef struct {
     uint32_t parent,generation,ticket,calls,completed,nested,maximum_depth;
     uint32_t maximum_irq,maximum_handler,errors,overflow,valid;
     uint32_t switches,maximum_task;
+#ifdef WS63_AUDIO_PCM_TX_REJECT_COST
+    uint32_t task_entry,task_state,task_priority,task_valid;
+#endif
 } ws63_irq_cost;
 audio_result ws63_irq_cost_begin(uint32_t parent,uint32_t generation,uint32_t ticket);
 audio_result ws63_irq_cost_end(uint32_t parent,uint32_t generation,uint32_t ticket,

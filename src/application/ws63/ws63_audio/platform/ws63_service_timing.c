@@ -115,7 +115,14 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
     else {receipt.before_us=uapi_tcxo_get_us();receipt.after_us=uapi_tcxo_get_us();}
     s->busy=1;++s->tx_attempts;
 #ifdef WS63_AUDIO_PCM_TX_IRQ_COST
+#ifdef WS63_AUDIO_PCM_TX_REJECT_COST
+    /* Original accepted prefix plus at most the first16 attempts for rejected
+     * evidence. No extra collector, unbounded wait, media retry or retarget. */
+    audio_result irq_started=(s->tx_used<4 || (s->tx_attempts<=16 && s->rejection_used<4))?
+        ws63_irq_cost_begin(generation,stream,ticket):AUDIO_E_UNSUPPORTED;
+#else
     audio_result irq_started=s->tx_used<4?ws63_irq_cost_begin(generation,stream,ticket):AUDIO_E_UNSUPPORTED;
+#endif
 #endif
     unsigned stage=WS63_REJECT_GROUP,flags=0;
     unsigned assigned=0;
@@ -227,6 +234,13 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
             p->receipt=receipt;p->receipt_assigned=(uint8_t)assigned;
             p->observed_us=observed;p->selected_us=selected;p->finished_us=uapi_tcxo_get_us();p->result=r;p->raw_result=raw_result;
             p->stage=(uint8_t)stage;p->flags=(uint8_t)flags;
+#ifdef WS63_AUDIO_PCM_TX_REJECT_COST
+            p->irq_cost=(ws63_irq_cost){0};p->irq_result=irq_started;
+            if(irq_started==AUDIO_OK) {
+                p->irq_result=ws63_irq_cost_end(generation,stream,ticket,&p->irq_cost,&p->finished_us);
+                irq_started=AUDIO_E_STATE;
+            }
+#endif
 #ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
             /* Query the synchronous owning-task attempt BEFORE another submit.
              * The finished boundary above excludes this diagnostic query. No

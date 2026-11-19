@@ -22,6 +22,10 @@ static ws63_service_timing timing;
 void (*g_pfnUsrTskSwitchHook)(uint32_t,uint32_t);
 void LOS_TaskSwitchHookReg(void (*hook)(uint32_t,uint32_t))
 {assert(depth);g_pfnUsrTskSwitchHook=hook;}
+#ifdef WS63_AUDIO_PCM_TX_REJECT_COST
+int ws63_kernel_task_read(uint32_t id,ws63_kernel_task *out)
+{ assert(depth);(void)id;*out=(ws63_kernel_task){0};return 0; }
+#endif
 #endif
 static audio_result bridge_clock_result=AUDIO_OK;
 static uint64_t bridge_clock_delay,delivery_due,playout_due;
@@ -381,6 +385,12 @@ int main(int argc,char **argv)
     assert(ws63_irq_cost_end(99,99,99,NULL,NULL)==AUDIO_OK);
 #endif
     if(use_window==7) {
+#ifdef WS63_AUDIO_PCM_TX_REJECT_COST
+        const ws63_service_timing_rejection *reject=&timing.rejection[0];
+        assert(reject->irq_result==AUDIO_OK && reject->irq_cost.valid && reject->irq_cost.total_us==20 &&
+            reject->irq_cost.parent==11 && reject->irq_cost.generation==public_generation &&
+            reject->irq_cost.ticket==public_ticket && reject->irq_cost.end_us==reject->finished_us && !g_pfnUsrTskSwitchHook);
+#endif
         assert(!core.stats.tx_used && core.stats.credits==backend.tx_credits && app_sent==1 && !app_received &&
             !stats().submitted && ws63_service_tx_quiet(&tx_sdus)==AUDIO_OK && timing.rejection_used==1 &&
             timing.rejection[0].receipt_assigned && timing.rejection[0].target==5 && timing.rejection[0].result==AUDIO_E_TIMEOUT);

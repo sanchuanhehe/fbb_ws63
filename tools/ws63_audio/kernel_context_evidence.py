@@ -74,8 +74,9 @@ def irq_provider_empty(symbols,assembly):
     return proof
 
 
-def audit_irq_cost(build):
+def audit_irq_cost(build,*,rejected=False):
     """Copied actual kernel input plus selected linked dispatch/cost call edges."""
+    if type(rejected) is not bool:raise ValueError('typed rejected-cost selection required')
     out=build/'irq-hook-input';out.mkdir(exist_ok=True)
     member=out/'los_hwi.c.obj';record=out/'provider.json'
     if not member.exists():
@@ -91,8 +92,10 @@ def audit_irq_cost(build):
     (out/'symbols.txt').write_text(syms);(out/'disassembly.txt').write_text(asm)
     original=irq_provider_empty(syms,asm)
     layout=image_layout(build);assembly=(build/'linked.asm').read_text()
-    selected=selected_functions(layout,assembly,('OsIntHandle','OsIntConsumeTimeEnter','OsIntConsumeTimeExit',
-        'ws63_irq_cost_begin','ws63_irq_cost_end','ws63_service_timing_submit','irq_cost_switched','OsTaskSwitchCheck','LOS_TaskSwitchHookReg'))
+    names=('OsIntHandle','OsIntConsumeTimeEnter','OsIntConsumeTimeExit',
+        'ws63_irq_cost_begin','ws63_irq_cost_end','ws63_service_timing_submit','irq_cost_switched','OsTaskSwitchCheck','LOS_TaskSwitchHookReg')
+    selected=selected_functions(layout,assembly,names+(
+        ('ws63_kernel_task_read','OsTaskEntry','LOS_CurTaskIDGet','LOS_TaskPriGet') if rejected else ()))
     def sites(code,name):
         return [a for a,op,arg in code if op in ('jal','jal16','j','j16','call','tail','jalr') and
                 re.search(r'<'+re.escape(name)+r'>$',arg)]
@@ -115,9 +118,25 @@ def audit_irq_cost(build):
         cost_begin_end_use_registry=all(sites(body(n),'LOS_TaskSwitchHookReg') for n in ('ws63_irq_cost_begin','ws63_irq_cost_end')),
         task_hook_reads_actual_clock=bool(sites(body('irq_cost_switched'),'uapi_tcxo_get_us')),
         timed_owner_arms_and_ends=bool(sites(body('ws63_service_timing_submit'),'ws63_irq_cost_begin')) and bool(sites(body('ws63_service_timing_submit'),'ws63_irq_cost_end')))
+    if rejected:
+        symbols=layout['symbols']
+        contains=lambda name,op,args:any(o==op and re.fullmatch(args,a) for _,o,a in body(name))
+        checks.update(
+            task_reader_objects=all(symbols.get(k,{}).get('size')==4 for k in ('g_osTaskCBArray','g_taskMaxNum')),
+            actual_task_stride108=symbols.get('g_taskCBArray',{}).get('size',0)>0 and symbols['g_taskCBArray']['size']%108==0,
+            actual_task_entry_stride=contains('OsTaskEntry','li',r'\w+,108'),
+            actual_task_entry_offset=contains('OsTaskEntry','lw',r'\w+,24\(s1\)'),
+            actual_task_id_offset=contains('LOS_CurTaskIDGet','lw',r'\w+,20\(a5\)'),
+            actual_task_state_priority=contains('LOS_TaskPriGet','lhu',r'\w+,4\(s1\)') and contains('LOS_TaskPriGet','lhu',r'\w+,6\(s1\)'),
+            switch_reads_task_identity=bool(sites(body('irq_cost_switched'),'ws63_kernel_task_read')),
+            bounded_task_reader_no_indirect_alloc_log_queue_or_priority_calls=not any((op=='jalr' and '<' not in arg) or re.search(
+                r'<[^>]*(?:printk|alloc|fsm_event|EventWrite|TaskPriSet|timer_(?:start|stop|create))[^>]*>',arg)
+                for _,op,arg in body('ws63_kernel_task_read')))
+        for symbol in ('g_osTaskCBArray','g_taskMaxNum'):
+            checks['task_reader_literal_'+symbol]=symbols[symbol]['address'] in literal_loads(body('ws63_kernel_task_read'))[0]
     if not all(checks.values()):raise ValueError('actual IRQ cost hook contract failed: '+repr(checks))
     return dict(version=1,scope=audit_irq_cost.__doc__,checks=checks,provider=metadata,original=original,selected=selected,
-        handler_sites=handlers,full_acceptance=False,CPU_bound=False)
+        handler_sites=handlers,rejected_cost_version=int(rejected),full_acceptance=False,CPU_bound=False)
 
 
 def linked_kernel_context(build):

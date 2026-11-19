@@ -1100,6 +1100,12 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
         frontier=tx_frontier_observation(data,parent,generation,native=True)
         result['native_tx_frontier']=frontier
         result['checks']['selected_native_TX_frontier']=bool(profile['native_frontier_version'] and frontier['observation_pass'])
+    if profile['reject_cost_version'] or any(tag in data for tag in
+            (b'] SERVICE_REJECT_IRQ ',b'] SERVICE_REJECT_IRQ_MAX ',b'] SERVICE_REJECT_TASK ')):
+        rejected=tx_rejected_cost_observation(data,parent,generation,profile['reject_cost_version'],
+            result.get('native_tx_frontier',{}))
+        result['rejected_tx_cost']=rejected
+        result['checks']['selected_rejected_TX_cost']=rejected['observation_pass']
     if profile['accept_frontier_version'] or any(tag in data for tag in (b'] SERVICE_ACCEPT_FRONTIER',b'] SERVICE_ACCEPT_IRQ',b'] SERVICE_ACCEPT_TASK ')):
         accepted=tx_accept_prefix_observation(data,parent,generation,profile['accept_frontier_version'],clock_provider=profile['controller_clock_provider_version'])
         result['accepted_tx_prefix']=accepted
@@ -1530,6 +1536,58 @@ def tx_irq_cost_observation(data,parent,generation,version,accepted):
     except (ValueError,KeyError,TypeError) as exc:errors.append(str(exc))
     return dict(selected=True,records=joined,errors=errors,observation_pass=not errors,
         prefix_only=True,residence_classes_may_overlap=True,CPU_bound=False,RF_proven=False,full_acceptance=False)
+
+
+def tx_rejected_cost_observation(data,parent,generation,version,frontier):
+    """Same rejected ticket/window only; unmeasured is never zero cost or CPU."""
+    from wake_budget_evidence import rows
+    tags=('SERVICE_REJECT_IRQ','SERVICE_REJECT_IRQ_MAX','SERVICE_REJECT_TASK')
+    present=any(b'[AUDIOPCM] '+tag.encode()+b' ' in data for tag in tags)
+    if type(version) is not int or version not in (0,1):raise ValueError('typed rejected TX cost version required')
+    if not version:return dict(selected=False,observation_pass=not present,full_acceptance=False)
+    errors=[];joined=[]
+    try:
+        if frontier.get('observation_pass') is not True:raise ValueError('rejected native frontier identity proof missing')
+        costs=rows(data,tags[0],'version slot parent generation ticket result valid begin_us end_us total_us irq')
+        maxima=rows(data,tags[1],'version slot parent generation ticket calls completed nested depth errors overflow number handler begin_us end_us irq')
+        tasks=rows(data,tags[2],'version slot parent generation ticket switches away_us number begin_us end_us identity entry priority state irq')
+        prefixes=frontier['samples']
+        if any(len(q)!=len(prefixes) for q in (costs,maxima,tasks)):raise ValueError('missing/duplicate rejected cost records')
+        for i,(c,m,t,p) in enumerate(zip(costs,maxima,tasks,prefixes)):
+            a=p['rejection'];e=p['frontier'];n=p.get('native')
+            if any(q['version']!=1 or q['slot']!=i or q['parent']!=parent or q['generation']!=generation or q['ticket']!=a['ticket'] or q['irq'] for q in (c,m,t)):
+                raise ValueError('rejected cost owner/ticket mismatch')
+            if c['result']:
+                # Deliberately outside bounded scope, or foreign switch-hook owner.
+                # Zero storage is required, and does not assert zero residence.
+                if c['result'] not in (-2,-4) or any(v for q in (c,m,t) for k,v in q.items()
+                        if k not in ('version','slot','parent','generation','ticket','result','irq')):
+                    raise ValueError('invalid unmeasured rejected cost')
+                joined.append(dict(ticket=a['ticket'],measured=False,result=c['result'],cost=None,task=None));continue
+            irq_cost_integrity(c,m,t)
+            if not c['begin_us']<=a['observed_us']<=c['end_us'] or c['end_us']!=a['finished_us']:
+                raise ValueError('rejected cost is not the same submission interval')
+            if t['identity'] not in (0,1) or (not t['identity'] and any(t[k] for k in ('entry','priority','state'))) or (t['identity'] and
+                    (not t['away_us'] or not 0<t['entry']<2**32 or t['priority']>31 or t['state']>=65536 or t['state']&1)):
+                raise ValueError('invalid optional same-switch task identity')
+            if n and n['valid']:
+                for q,active in ((m,m['calls']),(t,t['away_us'])):
+                    if active and max(q['begin_us'],n['locked_us'])<min(q['end_us'],n['unlock_us']):
+                        raise ValueError('rejected cost contradicts native IRQ exclusion')
+            intervals=[('selection',a['observed_us'],e['selected_us'])] if a['stage']>=2 else []
+            if n and n['valid']:intervals.extend((('selected_to_native',e['selected_us'],n['enter_us']),
+                ('entry_to_lock',n['enter_us'],n['locked_us']),('publisher_return',n['unlock_us'],a['finished_us'])))
+            overlap=lambda q:{k:max(0,min(q['end_us'],end)-max(q['begin_us'],begin)) for k,begin,end in intervals}
+            joined.append(dict(ticket=a['ticket'],measured=True,cost=c,maximum=m,task=t,
+                maximum_outer_overlap_us=overlap(m),maximum_task_overlap_us=overlap(t),
+                wall_without_outer_IRQ_us=c['end_us']-c['begin_us']-c['total_us']))
+    except (ValueError,KeyError,TypeError) as exc:errors.append(str(exc))
+    return dict(selected=True,version=1,records=joined,errors=errors,observation_pass=not errors,
+        sampled_rejections=sum(q['measured'] for q in joined),unmeasured_rejections=sum(not q['measured'] for q in joined),
+        all_saved_rejections_measured=bool(joined) and not errors and all(q['measured'] for q in joined),
+        exercised=any(q['measured'] for q in joined),attempt_prefix_limit=16,saved_rejection_capacity=4,
+        scope='same owning-task submit, first16 attempts plus original first4 accepted prefix; optional switch-in identity',
+        residence_classes_may_overlap=True,CPU_bound=False,RF_proven=False,full_acceptance=False)
 
 
 def tx_frontier_observation(data,parent,generation,*,native=False):

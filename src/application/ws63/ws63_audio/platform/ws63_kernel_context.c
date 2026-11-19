@@ -1,5 +1,5 @@
 #include "ws63_kernel_context.h"
-#ifdef WS63_AUDIO_PCM_KERNEL_CONTEXT
+#if defined(WS63_AUDIO_PCM_KERNEL_CONTEXT) || defined(WS63_AUDIO_PCM_TX_REJECT_COST)
 #include "soc_osal.h"
 #include <stddef.h>
 extern uint8_t *g_osTaskCBArray,*g_newTask,*g_osSwtmrCBArray;

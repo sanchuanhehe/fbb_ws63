@@ -815,4 +815,52 @@ class NativeTxFrontier(unittest.TestCase):
         self.assertEqual(p.returncode,2);self.assertIn(b'requires the isolated source-priority BODY owner',p.stderr)
 
 
+class RejectedTxCost(unittest.TestCase):
+    @staticmethod
+    def fixture():
+        raw=NativeTxFrontier.fixture()
+        def line(tag,**fields):return ('[AUDIOPCM] '+tag+' '+' '.join(f'{k}={v}' for k,v in fields.items())+'\n').encode()
+        for i,(begin,end) in enumerate(((1090,1130),(1890,2200),(2990,3210),(0,0))):
+            owner=dict(version=1,slot=i,parent=7,generation=19,ticket=100+i)
+            raw+=line('SERVICE_REJECT_IRQ',**owner,result=-2 if i==3 else 0,valid=int(i!=3),begin_us=begin,end_us=end,total_us=40 if i==1 else 0,irq=0)
+            raw+=line('SERVICE_REJECT_IRQ_MAX',**owner,calls=int(i==1),completed=int(i==1),nested=0,depth=int(i==1),errors=0,overflow=0,number=47 if i==1 else 0,handler=0x128000 if i==1 else 0,begin_us=2100 if i==1 else 0,end_us=2140 if i==1 else 0,irq=0)
+            raw+=line('SERVICE_REJECT_TASK',**owner,switches=2 if i==1 else 0,away_us=55 if i==1 else 0,number=6 if i==1 else 0,begin_us=2090 if i==1 else 0,end_us=2145 if i==1 else 0,identity=int(i==1),entry=0x201234 if i==1 else 0,priority=5 if i==1 else 0,state=16 if i==1 else 0,irq=0)
+        return raw
+
+    def observe(self,raw,version=1):
+        from service_timing_evidence import tx_rejected_cost_observation,tx_frontier_observation
+        return tx_rejected_cost_observation(raw,7,19,version,tx_frontier_observation(raw,7,19,native=True))
+
+    def test_exact_rejected_ticket_and_optional_identity_not_disjoint_CPU(self):
+        q=self.observe(self.fixture());self.assertTrue(q['observation_pass'],q)
+        self.assertEqual(q['sampled_rejections'],3);self.assertEqual(q['unmeasured_rejections'],1)
+        self.assertFalse(q['all_saved_rejections_measured']);self.assertFalse(q['CPU_bound']);self.assertFalse(q['full_acceptance'])
+        self.assertEqual(q['records'][1]['maximum_outer_overlap_us']['entry_to_lock'],40)
+        self.assertEqual(q['records'][1]['maximum_task_overlap_us']['entry_to_lock'],55)
+        self.assertIsNone(q['records'][3]['cost'])
+        raw=self.fixture().replace(b'identity=1 entry=2101812 priority=5 state=16',b'identity=0 entry=0 priority=0 state=0')
+        q=self.observe(raw);self.assertTrue(q['observation_pass'],q)
+        self.assertEqual(q['records'][1]['task']['identity'],0)
+
+    def test_missing_duplicate_owner_identity_interval_and_unmeasured_fail_closed(self):
+        raw=self.fixture()
+        bad=[raw.replace(b'identity=1 entry=2101812',b'identity=0 entry=2101812'),
+             raw.replace(b'priority=5 state=16',b'priority=32 state=16'),raw.replace(b'priority=5 state=16',b'priority=5 state=17'),
+             raw.replace(b'end_us=2140',b'end_us=2180'),raw.replace(b'end_us=2145',b'end_us=2180'),
+             raw.replace(b'end_us=2200 total_us',b'end_us=2201 total_us'),
+             raw.replace(b'result=-2 valid=0',b'result=-2 valid=1'),raw.replace(b'result=-2 valid=0',b'result=-8 valid=0'),
+             raw.replace(b'ticket=101 result=0 valid',b'ticket=102 result=0 valid')]
+        line=next(x for x in raw.splitlines(keepends=True) if b'] SERVICE_REJECT_TASK ' in x)
+        bad.extend((raw+line,raw.replace(line,b'')))
+        for x in bad:
+            with self.subTest(raw=x[-200:]):self.assertFalse(self.observe(x)['observation_pass'])
+
+    def test_default_scope_and_zero_rejections_are_not_claimed_exercised(self):
+        self.assertFalse(self.observe(self.fixture(),0)['observation_pass'])
+        self.assertTrue(self.observe(NativeTxFrontier.fixture(),0)['observation_pass'])
+        from service_timing_evidence import tx_rejected_cost_observation
+        q=tx_rejected_cost_observation(b'',7,19,1,dict(observation_pass=True,samples=[]))
+        self.assertTrue(q['observation_pass']);self.assertFalse(q['exercised']);self.assertFalse(q['all_saved_rejections_measured'])
+
+
 if __name__=='__main__':unittest.main()

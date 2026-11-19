@@ -2075,3 +2075,36 @@ allocated/deleted/freed1、fault0。记录Task6并非该保存的worker ID；不
 
 证据body-media-update-hardware-20261120-r2（summary、worker-review、各source
 first-last/同票窗口）及对应readiness/flash原始数据，SHA与复现见native-update-install.md。
+
+## 2026-11-20 同票拒绝提交的IRQ／任务驻留观测v1（默认OFF）
+
+承接9d7677f1两角色BODY正常phase更新及72af0776记录，不重跑原中止矩阵，也不把
+原有接受prefix的IRQ47/task6套给拒绝帧。本改动只修复拒绝分支丢弃已有collector
+结束结果的观测缺口，未修复T侧本地过期或G侧Host迟到。
+
+- `--pcm-tx-reject-cost`只可用于显式BODY/MEDIA/IRQ-cost/Host-history组合；编译定义
+  作用于整个组件，保持结构ABI一致。版本元数据、二板选择、镜像冷记录必须一致。
+- 复用唯一IRQ/task-switch collector及原四条拒绝ledger。保留前四个接受prefix，
+  另在前16次submit且拒绝ledger未满时尝试采集；拒绝结果先冻结，再结束并保存
+  同parent/source-generation/ticket窗口，结束点早于native attempt诊断读取。没有
+  新PCM池、线程、hook槽、retry、调参或逐帧输出。观测扩展本身有有界开销，不称零影响。
+- task switch-in时只复制现有108B布局中已检查的ID/state/priority/entry字段；不保留
+  TaskCB指针、不读name/key/stack。最大非Host驻留对应同次switch-in身份；可选读取
+  失败时identity=0并清零身份字段，不能猜任务名称。actual ELF审计核对原内核任务
+  stride/offset、全局对象和reader调用，源码/夹具不替代实际链接ABI核查。
+- SERVICE_REJECT_IRQ/MAX/TASK只在既有退休输出入口打印。未采样(-2)或foreign hook
+  busy(-4)保留零storage并标记未测量，不能解释为零IRQ/CPU。记录错误/溢出不判观测
+  通过。IRQ与away-task区间可以重叠，绝不双扣后宣称纯CPU或WCET。
+- 工具绑定原SERVICE_REJECT/FRONTIER/NATIVE的唯一slot/ticket、时钟、结果和native
+  IRQ排除区间；新增解析不改变原business result、TX状态或PCM质量门槛。
+
+软件证据：artifacts/ws63-audio/tx-reject-cost-software-20261120-r1；15项实际C
+ASan/UBSan（原/新collector、可选身份、两向真实adapter BODY取消/过期组合）及
+1540项工具检查通过。task helper另有实际C布局模型，pipeline中TCXO/allocator/
+IRQ/retirement为夹具，不是硬件实时性或RF/MIC证明。SDK/硬件待本候选冻结后单独记录。
+
+固定硬件诊断配方configs/pcm-body-tx-reject-cost.json：两种角色各一轮，逐端两段
+名义3s源、40s观察、无retry；质量/持续供给原FAIL保留。只有正常协议终态和独立
+静止资源证明满足才进入下一诊断角色。相同320B/10ms、BODY323、F=B+4、align4、
+60ms、r1、本地2ms、credit2、phase/radio均不变。此轮不承诺覆盖第16次之后才出现的
+拒绝，不扩大采样直至挑到样本。未知任务由同一ELF/ROM再核，不拿不同boot tid命名。

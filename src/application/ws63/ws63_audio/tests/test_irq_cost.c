@@ -6,6 +6,14 @@
 static unsigned depth,irq,reads;
 static long tid=15;
 static uint64_t clock_us=100;
+#ifdef WS63_AUDIO_PCM_TX_REJECT_COST
+static uint32_t invalid_task=UINT32_MAX;
+int ws63_kernel_task_read(uint32_t id,ws63_kernel_task *out)
+{
+    assert(depth);*out=(ws63_kernel_task){0};if(id==invalid_task)return 0;
+    *out=(ws63_kernel_task){.entry=0x200000u+id*4u,.state=16,.priority=(uint16_t)(id%32u),.valid=1};return 1;
+}
+#endif
 void (*g_pfnUsrTskSwitchHook)(uint32_t,uint32_t);
 void LOS_TaskSwitchHookReg(void (*hook)(uint32_t,uint32_t))
 {assert(depth);g_pfnUsrTskSwitchHook=hook;}
@@ -38,6 +46,9 @@ int main(void)
     clock_us=390;g_pfnUsrTskSwitchHook(21,15);
     enter(5,400);leave(5,430);clock_us=500;
     ws63_irq_cost out=end();
+#ifdef WS63_AUDIO_PCM_TX_REJECT_COST
+    assert(out.task_valid==1 && out.task_entry==0x200054u && out.task_priority==21 && out.task_state==16);
+#endif
     assert(out.valid && out.total_us==150 && out.calls==3 && out.completed==3 && out.nested==1 &&
         out.switches==3 && out.away_us==50 && out.maximum_task==21 && out.task_begin_us==360 && out.task_end_us==390 &&
         !g_pfnUsrTskSwitchHook && out.maximum_depth==2 && out.maximum_irq==3 && out.maximum_handler==1003 &&
@@ -67,5 +78,10 @@ int main(void)
     g_pfnUsrTskSwitchHook=NULL;clock_us=6000;assert(ws63_irq_cost_begin(7,19,3)==AUDIO_OK);
     g_pfnUsrTskSwitchHook=foreign;clock_us=6100;out=end();assert(!out.valid && out.errors && g_pfnUsrTskSwitchHook==foreign);
     g_pfnUsrTskSwitchHook=NULL;
+#ifdef WS63_AUDIO_PCM_TX_REJECT_COST
+    clock_us=7000;invalid_task=22;assert(ws63_irq_cost_begin(7,19,3)==AUDIO_OK);
+    clock_us=7010;g_pfnUsrTskSwitchHook(15,22);clock_us=7020;g_pfnUsrTskSwitchHook(22,15);
+    clock_us=7030;out=end();assert(out.valid && out.maximum_task==22 && !out.task_valid && !out.task_entry && !out.task_priority && !out.task_state);
+#endif
     assert(!depth);puts("bounded IRQ hook/identity/nesting/overflow model; no CPU or hardware-duration proof");return 0;
 }

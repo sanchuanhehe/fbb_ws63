@@ -1242,6 +1242,18 @@ static __attribute__((noinline)) void service_rejection_point(unsigned slot,cons
      * Only this existing fixed four-entry ledger is used, at retirement. */
     osal_printk("[AUDIOPCM] SERVICE_REJECT_FRONTIER version=1 slot=%u generation=%u source_generation=%u ticket=%u selected_us=%llu irq=0\r\n",
         slot,channel.generation,p->source_generation,p->ticket,(unsigned long long)p->selected_us);
+#ifdef WS63_AUDIO_PCM_TX_REJECT_COST
+    const ws63_irq_cost *cost=&p->irq_cost;
+    osal_printk("[AUDIOPCM] SERVICE_REJECT_IRQ version=1 slot=%u parent=%u generation=%u ticket=%u result=%d valid=%u begin_us=%llu end_us=%llu total_us=%llu irq=0\r\n",
+        slot,channel.generation,p->source_generation,p->ticket,p->irq_result,cost->valid,
+        (unsigned long long)cost->begin_us,(unsigned long long)cost->end_us,(unsigned long long)cost->total_us);
+    osal_printk("[AUDIOPCM] SERVICE_REJECT_IRQ_MAX version=1 slot=%u parent=%u generation=%u ticket=%u calls=%u completed=%u nested=%u depth=%u errors=%u overflow=%u number=%u handler=%u begin_us=%llu end_us=%llu irq=0\r\n",
+        slot,channel.generation,p->source_generation,p->ticket,cost->calls,cost->completed,cost->nested,cost->maximum_depth,
+        cost->errors,cost->overflow,cost->maximum_irq,cost->maximum_handler,(unsigned long long)cost->maximum_begin_us,(unsigned long long)cost->maximum_end_us);
+    osal_printk("[AUDIOPCM] SERVICE_REJECT_TASK version=1 slot=%u parent=%u generation=%u ticket=%u switches=%u away_us=%llu number=%u begin_us=%llu end_us=%llu identity=%u entry=%u priority=%u state=%u irq=0\r\n",
+        slot,channel.generation,p->source_generation,p->ticket,cost->switches,(unsigned long long)cost->away_us,cost->maximum_task,
+        (unsigned long long)cost->task_begin_us,(unsigned long long)cost->task_end_us,cost->task_valid,cost->task_entry,cost->task_priority,cost->task_state);
+#endif
 #ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
     service_native_rejection_point(slot,p);
 #endif

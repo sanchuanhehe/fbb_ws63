@@ -8273,3 +8273,17 @@ Original native_work/relay regression executable and CTest names are retained.
   CMake test_body_task_held及test_body_due_first_{secure,held}执行真实FIFO/channel/
   core/数字sink；竞争等待500us和Controller/clock/crypto/TX退休是明确夹具。
   两SDK及固定A/B真实结果另行交付，不以模型替代实板。
+
+Rejected TX residence (isolated BODY/MEDIA diagnostic, default OFF):
+ Add --pcm-tx-reject-cost to the exact arguments in configs/pcm-body-media-update.json.
+ Full fixed recipe: configs/pcm-body-tx-reject-cost.json (two role mappings, no retry).
+ Requires existing secure BODY/MEDIA, IRQ-cost and Host-history owners. Builds compile
+ actual task-entry reader and audit selected linked kernel FUNC extents/offsets.
+ Existing service_timing_evidence periodic-body reads SERVICE_REJECT_IRQ/MAX/TASK and
+ binds the original rejected ticket/frontier/native interval; missing/invalid records
+ fail observation, explicitly unmeasured records never imply zero IRQ or CPU cost.
+ Dependencies/inputs/outputs match build_audio.py and control_campaign.py above. Build
+ and parsing do not touch devices; invoking serial_flash/control_campaign does flash/
+ nRESET on the two authorized serials. Reports appear only after normal retirement.
+ Prefix at most16 attempts plus original accepted prefix, first4 rejection records;
+ no new queue/PCM pool/credit, no deadline/radio change. Residence classes overlap.

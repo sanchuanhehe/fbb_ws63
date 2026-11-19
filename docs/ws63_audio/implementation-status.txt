@@ -3801,3 +3801,10 @@ STOP/START/RELEASE、13资源归零、credit2，A4空peer DRAIN非空覆盖FAIL�
 分开，4018 SHA证据见post-phase-budget。B SRAM输入+16B/有限Host peak4484非完整
 RAM或栈界。回正常协议更新/实际安装、运行预算反馈/恢复；RF/互通/E2E/高目标/AUTO/
 安全恢复/SLE/长测/M0～M5未完成。
+
+2026-11-20 接72af0776：默认OFF同票拒绝TX IRQ/task驻留v1已实现，复用唯一collector
+和四条拒绝ledger，额外采样仅前16次submit；可选switch-in identity不借TaskCB。
+15实际C ASan/UBSan和1540工具检查通过，SDK/两板待候选冻结后执行。新诊断配方
+pcm-body-tx-reject-cost.json预定两角色各1轮/每端2x3s，所有旧质量FAIL和未知保留。
+不改标准PCM、F=B+4/align4、r1/2ms/60ms/credit/无线。详post-phase-budget。
+当前goal ACTIVE，完整标准RF/唯一封装/高目标/AUTO/恢复/安全/SLE/长测未完成。

@@ -400,3 +400,11 @@ continuous-supply/quality FAILs; normal control and quiet resources remain safet
 gates. Existing build/flash/control/snapshot commands and dependencies are in
 README.txt; this can flash/nRESET only301/305 and halt/resume after retirement.
 Raw data/frozen resolved commands go in artifacts, no RF wiring or full pass claim.
+
+`pcm-body-tx-reject-cost.json` freezes an isolated two-role diagnostic derived from
+`pcm-body-media-update.json`, with only `--pcm-tx-reject-cost` added. It is not a retry
+of an aborted quality matrix. Build via its `arguments`, then use the existing
+serial_flash/control_campaign commands (these flash/reset the authorized boards).
+Two 3s source segments per endpoint and 40s observation are distinct durations.
+All quality/supply failures remain; a next role requires independent safe retirement.
+Inputs are matching frozen node1/2 SDK builds, outputs remain artifacts/ws63-audio.
