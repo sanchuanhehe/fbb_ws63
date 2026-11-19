@@ -1627,3 +1627,132 @@ B signed node1 fcaa758f9ac08bfcc799e77dc575065ac557f6073e0d2aeb0522b52e6e22ef73�
 node2 87da6c6454699f58f336f4e0c02f0263acaeaf8536c25159071b24ce37319b8e。
 模型13/13及工具1481已通过；所有最初失败保留。尚无本批硬件结论，软件提交后立即
 在严格正常退休/quiet边界执行recipe的八轮；不以静态审计或模型代替实板。
+
+## 2026-11-19 `c7a07086` RX checked-copy八轮实板结果
+
+软件13项相关实际C模型（Clang ASan/UBSan/default LSan）、1481工具及两SDK通过。
+初始沙箱LSan/ptrace及误选尚未构建TX模型的失败保留；没有关闭检测或更改生产门槛。
+B模型中的ROM memcpy、Controller/EM、时钟和退休边界仍是替身；SDK实际FUNC审核确认
+唯一ROM ABS10aeb4调用，两B固件只在授权301/305执行正向收发，没有注入ROM部分写失败。
+源码c7a07086、450个C/H/CMake/两构建一致、签名SHA和正式参数见上一软件节及
+rx-checked-copy-software-20261119-r1/candidate-freeze.json。软件提交后直接实板，未追加
+无关模型。以下新硬件不替换以前任何FAIL、F=B对照或参考芯片静态/RF边界。
+
+### 固定对照与实际范围
+
+按预冻结矩阵8/8执行，没有重试或筛除失败。第1轮复用先前静止A G301/T305，第5轮
+复用第4轮同映射A；其余12次应用区烧录/nRESET全部保留metadata。A为5f3b4924字节复制
+旧镜像，B仅`--pcm-rx-checked-copy`，identity cacheOFF；r1/2ms/60ms/credit2/PHY/时隙、
+源相位、标准PCM及BODY不变。每端两代名义3s；32段实际源首末跨度2.989324..3.040211s，
+每boot40s仅观察，不是40s持续PCM或长测。没有操作309、E310物理连接、LA、GPIO或ES8311。
+
+| 轮次 | 组 | G板号 | 正式回调且消费 | 补零 | 原始质量判据 |
+|---|---|---|---:|---:|---|
+| 1 | A | G301 | 939 | 254 | FAIL |
+| 2 | B | G301 | 978 | 215 | FAIL |
+| 3 | B | G305 | 942 | 248 | FAIL |
+| 4 | A | G305 | 867 | 324 | FAIL |
+| 5 | A | G305 | 869 | 320 | FAIL |
+| 6 | B | G305 | 880 | 307 | FAIL |
+| 7 | B | G301 | 1004 | 191 | FAIL |
+| 8 | A | G301 | 911 | 278 | FAIL |
+
+A4823产生/4818公开接受，3586正式=消费/1176补零；B4822/4810，3804/961。总7390帧/
+2364800B有效PCM，128条有界callback CRC独立匹配，内容/重复/ISR应用回调错误0。
+实际G角色A1228/B1429，T A2358/B2375。八个原质量及完整周期chain全FAIL；有界短测
+不能以差值218帧宣称因果改善、99.9%或满足期限/高格式。没有放宽原准入、派发或消费
+检查，也没有将补零计为接收。只测320B完整SDU，不据本次宣布全部分段/负路径支持。
+
+### 真实复制链及所有权
+
+```text
+Controller RXPD / checked EM source (length323; raw327含MIC4)
+  → 原owner/状态/长度/EM边界/队列容量校验
+  → B: ROM memcpy_s(slot.payload,643,source,323) 同步完成
+       A: 原volatile byte loop
+  → 成功后发布固定RAM记录 → 释放原owned PD → 原任务通知
+  → native FIFO → 标准3B BODY/组内SDU身份 → 完整SDU
+  → 原周期准入/交付 → 正式PCM callback → 原绝对数字sink
+```
+
+B四轮八端native copied=queued=copy_retired4759，copy_cancelled0；invalid/full/
+quarantined/stale均0，STOP已关闭接收的17个描述符仅blocked/released，未冒充复制或交付。
+所offered4776均freed4776，末态used/borrowed/active_bindings0。A对应copied4787、blocked16、
+offered=freed4803，其他所有权错误同为0。每端首RXPD、原生载荷及对端PCM样本独立
+匹配；不是所有空口PDU的逐帧原始捕获。实际硬件没有触发ROM copy失败或队列满，
+相关失败后的不发布/单释放/恢复仅有C模型证据，不冒充硬件负例通过。
+
+private payload对齐仍按统一构建宏施加全部C；当前trace配置下SRAM输入135640B不变，
+并非新增PCM池。实际ELF receive_descriptor边唯一指向10aeb4；仅静态调用边不能单独
+证明运行时间、完整ROM CFG或所有地址/容量组合。已有IRQ观测是首4个接受TX窗口，不是
+RX copy专用括号；首RX envelope钟括包含快照/复制等步骤，enqueue时间位于复制之后。
+因此`copy-review.json.copy_timing_directly_measured=false`，不得把这些值当单次复制耗时。
+
+### 资源与失败归因
+
+16端正常STOP保留ISO、再次START复用及最终RELEASE、live map/readback通过。113帧
+正式交付尾帧全按原绝对时间轴DRAIN，cancel_before/after/expire0；16份终态快照加最终
+2份复核均13资源字段0/CPU恢复，最终credit2。288有界Host栈样本max4356/8192，overflow0，
+不是安全/异常全路径上界。OPEN选定2912B、静态SRAM135640B另账，不能混作总RAM/峰值。
+
+native submitted9627，programmed=returned9626，expired1，cancelled/security0，collected9627。
+第6轮G305 ledger提交599、装载/描述符退休598、本地原生队列过期1、Host取回599；
+仅证明该已安全释放项正确归还credit，不证明空口成功。expired的具体deadline/window
+细因和ticket未保留，不命名TXPLD_FLUSH。描述符正常退休的空口状态继续UNCONFIRMED。
+
+公开submitted9628比native多1。已验证的CYCLE_TRANSPORT将其定位到第6轮G305公开source
+代次1：tx_attempts300、accepted299、rejected1；代次2是300/300/0。16端这些传输层计数
+与公开接受及native接受均数量闭合，但首代具体拒绝原因/逐ticket完成未保存，最终
+SERVICE_REJECT_SCOPE只属于代次2，不能用其全0冒领首代。`TX_count_accounting`明确
+`count_closed=true/per_ticket_proven=false`，不将计数闭合或两项本地失败称无线丢包。
+
+准入迟拒A292/B89，Host派发晚A893/B850，native错误A15/B32，合计381/1743/47分别保留；
+2137次补零尚未逐次关联，不能将上述计数相加当逐帧结案。原生状态仍只报告原始位/
+掩码，不凭静态参考命名CRC/MIC/flush。普通SLE、安全故障恢复和第三方没有在这8轮执行。
+
+### 执行预算仍未解决
+
+SOURCE_JOB_SCOPE仅最后源代：G A1188/1200、B1178/1200超过声明3000us，max7616/7516us；
+T A700/1208、B874/1209超，max7038/6851us。本轮T B超标次数更多，不能据局部G计数改善
+就宣称优化成功。墙钟含IRQ、抢占、观察和调用者尾部，不能全记为纯CPU或某callee成本。
+首失败窗口、同post历史、原timer身份及分项原件见phase-review/copy-review.json。
+
+后续须对齐模型与执行边界：`audio_iob_budget.c::audio_iob_source_phase_measure`将
+source_work_us放进collection cutoff及source_end+handoff≤next RX可服务约束；当前实际
+`source_host_leave()`的job却截至整个Host callback返回，包含提交之后的SSAP/LLCP/auth/
+channel/public等处理。保留这条整体响应度量，但应复用已有generation/submit/flush/native
+时间分别核对关键提交段和共享Host可用性；既不能仅用较短提交段冒称Host预算通过，
+也不能机械把有限7.5ms最大值写成新的可靠source_work上界。当前3ms/500us/Host2ms
+仍非实测可靠保证。下一优先闭合这个预算与执行缺口及正常协议更新，不叠加旧checkpoint
+变体，不删实时鉴权/SED/父连接检查，不通过移动本地r1、改缓存/credit或改验收器遮盖失败。
+
+### 布局、身份与复现
+
+16端首TXPD/首native TX/RX BODY均一致：B=29412/0x72e4、P0=B+2、F=B+4=29416、
+D=F+3=29419，stride1532、capacity1528；PCM320/BODY323、TXPD327含MIC4。合法前4B
+48000a00在安装前后相同，原节点地址恢复；不把P0−2的4800或F−2的0a00当标准同步头，
+不倒填旧两字节错位来源，不修改头/期望内容或RX skip2。F=B已有独立对照不重复。
+链接态/类型索引的唯一空口生成者仍缺音频板RF；E310仍309，两板内容一致不证明互通。
+
+B signed node1 `fcaa758f9ac08bfcc799e77dc575065ac557f6073e0d2aeb0522b52e6e22ef73`，
+node2 `87da6c6454699f58f336f4e0c02f0263acaeaf8536c25159071b24ce37319b8e`；A为原5f3b4924
+的8a9c2e50…687171及682d5435…730036，完整manifest/ELF/镜像SHA在预冻结matrix-plan。
+B构建发生在软件提交前，SDK manifest原base2d73351f；冻结450个C/H/CMake逐个与
+c7a07086提交一致，source归档/哈希见readiness-rx-checked-copy-20261119-r1/software-commit.json。
+每轮命令、复用条件、原FAIL、UART、烧录metadata及snapshot都保留，无强清或隐藏重试。
+
+只读重现（不访问设备）：
+
+```sh
+python3 artifacts/ws63-audio/rx-checked-copy-hardware-20261119-r1/seal.py
+python3 artifacts/ws63-audio/rx-checked-copy-hardware-20261119-r1/phase_review.py
+python3 artifacts/ws63-audio/rx-checked-copy-hardware-20261119-r1/copy_review.py
+python3 artifacts/ws63-audio/rx-checked-copy-hardware-20261119-r1/layout_review.py
+```
+
+逐轮按原campaign冻结observer与原始boot选择独立重放，与原control-result逐字段一致，
+没有替换原判据。4838文件输入SHA见input-sha256.json；索引SHA `f3d7eb2d55402cf623c88ecc9e513d3f594785fd712c316afbf2ddead7e032cc`。
+设备重跑须使用原matrix/round命令和新目录，先确认退休/quiet，不覆盖已保存实验。
+当前A G301/T305正常RELEASE、最终CPU运行。候选默认OFF，不发布为新支持能力；
+完整周期join/按时交付、校准E2E、逐补零归因、RF/第三方、安全恢复/普通SLE、高格式低
+时延/AUTO/长测及全部M0～M5继续未完成，goal ACTIVE。

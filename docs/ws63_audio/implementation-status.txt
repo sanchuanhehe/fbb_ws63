@@ -1,3 +1,23 @@
+2026-11-19 c7a07086 RX checked-copy八轮两角色实板完成，goal ACTIVE
+固定A301/B301/B305/A305/A305/B305/B301/A301，每端两代名义3s，实际首末2.989324..
+3.040211s；40s仅观察。A3586正式=消费/1176补零，B3804/961，总7390/2364800B；
+内容/重复/ISR错误0，128有界callback CRC、16端首TX/RX BODY及TXPD匹配，八原质量/
+完整周期chain FAIL保留。381准入迟拒/1743派发晚/47native错误独立；2137补零未逐帧闭合。
+B实际原生4759份复制全部安全退休，invalid/full/quarantine/stale0，17份STOP门控未复制，
+实际选定ROM10aeb4边界且正式交付验证通过；非ROM负路径/纯CPU/因果性能或RF证明。
+113尾帧全DRAIN/正常STOP保留再次START/RELEASE及16端map、16+2quiet13字段0/CPU恢复。
+native9627=9626装载及描述符退休+1本地队列过期=9627Host取回，credit2；空口UNCONFIRMED
+保留。公开9628差1明确为第6轮G305 source gen1传输拒绝（300尝试/299接受/1拒绝），
+首代具体拒绝原因未保存，仍非逐ticket闭合；不将两类本地计数算无线丢失。
+288栈样本max4356/8192 overflow0非完整界。G最后源代A1188/1200、B1178/1200超声明3ms，
+max7616/7516us；T A700/1208、B874/1209超，max7038/6851us；仍未闭合共享Host预算。
+F=B+4/P0=B+2/D=F+3、320PCM/323BODY/MIC、60ms/r1/2ms/credit/无线不变，checked-copy
+默认OFF，不据有限差值发布能力或性能保证。当前A G301/T305正常RELEASE，无活动实验。
+证据post-phase-budget.md和rx-checked-copy-hardware-20261119-r1（4838输入SHA/独立重放）。
+下一明确source_work与due→整个Host-return的边界，分别审查实际提交段及Host可用性；
+不把短测max机械填成保证或仅改r1/缓存。继续正常更新和协议闭环，不叠加旧检查点。
+RF/第三方/完整周期join/E2E/逐补零归因/安全恢复/SLE/高格式低时延/AUTO/长测/M0～M5未完。
+
 2026-11-19 320B RX原生checked-copy接入（软件节点，实板待执行），goal ACTIVE
 接2d73351f八轮：source预算仍未闭合；不重跑旧控制checkpoint或宣称cache修复。
 核对当前320B实际receive_descriptor是volatile byte loop，1440路径已有ROM memcpy_s；

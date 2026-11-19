@@ -1,3 +1,13 @@
+2026-11-19 c7a07086 RX checked-copy单变量八轮实板：7390正式PCM回调=消费、128有界
+CRC及16端首TX/RX BODY/TXPD匹配。B4759份原生复制全部安全退休，无invalid/full/
+quarantine/stale；默认OFF，实际ROM10aeb4路径有正向硬件，不冒充负路径或性能界。
+113尾帧DRAIN、正常STOP保留再START/RELEASE及资源正常，2137补零/Host迟到/native错
+及八原质量/完整周期chain FAIL不改。F=B+4/P0=B+2/D=F+3/320PCM/323BODY/MIC保持；
+未改头/载荷/时限/无线/credit、不skip2。当前A G301/T305静止。source_work与整个Host
+回调响应仍须分账，继续预算和正常更新闭环；RF仍309/唯一空口owner/互通/E2E/安全
+恢复/SLE/高目标/AUTO/长测/M0～M5未完。详post-phase-budget.md最新节及4838输入SHA
+的rx-checked-copy-hardware-20261119-r1，goal ACTIVE。
+
 2026-11-19 42a410b4保留身份memo实际八轮A/B：7692正式PCM回调=消费、128有界CRC、
 16端首TX/RX BODY及TXPD匹配。F=B+4/P0=B+2/D=F+3/320PCM/323BODY/327含MIC，
 合法B4B前缀48000a00不改；不盲写/重复封装或RX skip2。120尾帧DRAIN、STOP保留再次
