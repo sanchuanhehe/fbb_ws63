@@ -438,6 +438,22 @@ class WakeBudget(unittest.TestCase):
 '''
         r=linked_wake_budget(raw);self.assertTrue(all(r['checks'].values()));self.assertFalse(r['full_acceptance'])
         self.assertEqual(r['selected_host_paths'],[(0x200,0x104,0x220)])
+        shared=raw.replace(' 300: 000000ef jal ra,800 <trace_clock>',
+            ' 300: 000000ef jal ra,600 <trace_post_begin>').replace(
+            ' 308: 000000ef jal ra,800 <trace_clock>',
+            ' 308: 000000ef jal ra,620 <trace_post_end.part.3>')+'''
+00000600 <trace_post_begin>:
+ 600: 000000ef jal ra,800 <trace_clock>
+ 604: 00008067 ret
+00000620 <trace_post_end.part.3>:
+ 620: 000000ef jal ra,800 <trace_clock>
+ 624: 00008067 ret
+'''
+        self.assertEqual(len(linked_wake_budget(shared)['bridge_outlined_clocks']),2)
+        for old,new in [('620: 000000ef jal ra,800 <trace_clock>','620: 00009002 jalr s2'),
+            (' 624: 00008067 ret',' 624: 000000ef jal ra,900 <dts_malloc>'),
+            ('308: 000000ef jal ra,620 <trace_post_end.part.3>','308: 000000ef jal ra,600 <trace_post_begin>')]:
+            with self.assertRaises(ValueError):linked_wake_budget(shared.replace(old,new))
         for old,new in [('j 104 <execute+0x4>','j 224 <execute+0x124>'),
             (' 220: 000000ef jal ra,800 <trace_clock>',''),('jalr s2','ret'),
             (' 30: 00008067 ret',' 30: 000000ef jal ra,940 <dts_malloc>'),

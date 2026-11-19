@@ -1524,3 +1524,16 @@ print，不把counts当响应上界。实际C模型包含实现本体，可模�
 6项sanitizer与1519工具通过；队列/内核/时间/native边界为夹具，不是实板或ROM调度
 证明。原ABI及新调用顺序由下一两SDK独立检查，随后直接固定两角色4轮硬件。
 证据artifacts/ws63-audio/host-continuation-software-20261120-r1，提交号见回执。
+
+2026-11-20 selected continuation SDK audit correction (before devices)
+The first candidate compiled, but its legacy wake call-site audit rejected GCC's
+shared trace_post_begin / trace_post_end.part.3. The actual node1 ELF has one
+trace_clock in each exact helper, bracketing the original native enqueue; no
+extra indirect/allocator call. Audit now accepts this bounded form only after
+checking both helper bodies, preserving old direct-clock checks and rejecting
+missing/replaced/extra calls. 29 focused tool tests and actual candidate ELF
+wake + continuation witnesses pass. This corrects a tooling assumption, not
+media quality or queue semantics. Failed build remains at
+artifacts/ws63-audio/build-host-continuation-node1-20261120-r1/ and the original
+SDK driver/log at host-continuation-sdk-20261120-r1/. No device was accessed.
+Two complete SDK builds will use fresh r2 outputs before hardware freezing.

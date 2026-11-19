@@ -97,6 +97,24 @@ def linked_wake_budget(assembly):
     seen=sites(irq,'ws63_native_work_observe_deadline');notify=sites(irq,'ws63_native_work_notify_deadline')
     clocks,outlines=_logical_clock_sites(execute);callbacks=[a for a,op,arg in execute if op=='jalr']
     posts=sites(kick,'__wrap_fsm_event_func_external');post_clocks=sites(kick,'trace_clock')
+    post_helpers=[]
+    if not post_clocks:
+        # Adding a second native publication makes GCC share these two
+        # existing observers. Validate exact helper bodies rather than
+        # accepting an arbitrary call in place of either clock.
+        end_names=re.findall(r'^[0-9a-f]+ <(trace_post_end(?:\.part\.\d+)?)>:',assembly,re.M)
+        before=sites(kick,'trace_post_begin')
+        after=sites(kick,end_names[0]) if len(end_names)==1 else []
+        if len(before)==len(after)==1:
+            names=('trace_post_begin',end_names[0])
+            for name in names:
+                helper=body(name);clock=sites(helper,'trace_clock')
+                external=[arg for _,op,arg in helper if op in ('jal','jal16','call','tail','j','j16') and
+                          '<' in arg and not re.search(r'<'+re.escape(name)+r'(?:\+0x[0-9a-f]+)?>$',arg)]
+                if len(clock)!=1 or any(op=='jalr' for _,op,_ in helper) or len(external)!=1:
+                    raise ValueError('unproven enqueue clock helper: '+name)
+                post_helpers.append(dict(name=name,clock=clock[0]))
+            post_clocks=before+after
     host_paths=[(before,callbacks[0],after) for before in clocks for after in clocks if
         len(callbacks)==1 and before!=after and
         reachable(execute,before,callbacks[0],{after}) and reachable(execute,callbacks[0],after,{before})]
@@ -111,6 +129,7 @@ def linked_wake_budget(assembly):
         checks=checks,irq_observation_sites=seen,host_clock_sites=clocks,host_callback_sites=callbacks,selected_host_paths=host_paths,
         enqueue_sites=posts,bridge_clock_sites=post_clocks,full_acceptance=False)
     if outlines:result['host_outlined_clocks']=outlines
+    if post_helpers:result['bridge_outlined_clocks']=post_helpers
     return result
 
 
