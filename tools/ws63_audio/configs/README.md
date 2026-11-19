@@ -333,3 +333,14 @@ TX checks remain in the explicit flush. Explicit retained owner-v2 receipts
 join failure phases, with legacy results untouched. Build/JSON no device effects;
 existing authorized flasher/capture/retired-only snapshot effects apply. Two
 nominal3s source epochs,40s observation, original quality gates and stop rules.
+
+`pcm-body-client-t.json` freezes four original BODY CANCEL observations with
+application node1/client negotiated as T via normal SDK announce role, node2/G.
+`client_serial` identifies the application initiator; `G`/`T` are separately
+verified radio identities, not aliases for node numbers. Order client301/305/
+305/301, two nominal3s streams per endpoint,40s observation. Same PCM320/10ms,
+F=B+4,60ms/r1/2ms/credit/radio as the retained CANCEL control. Keep original
+quality FAIL; require actual LLCP/READY/native roles, normal retained START,
+CANCEL/DRAIN and safe retirement before another attempt. No retries or role
+memory writes. Build recipe itself has no device effects; existing flash,
+reset and retired snapshot tools retain their documented301/305-only effects.

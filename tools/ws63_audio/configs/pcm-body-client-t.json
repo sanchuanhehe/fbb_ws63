@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "reference_recipe": "pcm-body-stop-cancel.json",
+  "arguments": [
+    "--service-db",
+    "--service-properties",
+    "--service-config",
+    "--service-channel",
+    "--pcm-session",
+    "--startup-policy",
+    "ready-gate",
+    "--iob-open-lead-events",
+    "20",
+    "--parent-timeout-ms",
+    "5000",
+    "--pcm-duration-ms",
+    "3000",
+    "--pcm-body-periodic",
+    "--pcm-secure",
+    "--parent-fresh-pair",
+    "--pcm-layout-capture",
+    "--pcm-tx-envelope",
+    "--pcm-rx-envelope",
+    "--pcm-post-phases",
+    "--pcm-body-task-service",
+    "--pcm-rx-admission-trace",
+    "--pcm-body-host-budget-us",
+    "2000",
+    "--pcm-pre-tx-ingress",
+    "--pcm-tx-native-frontier",
+    "--pcm-source-priority",
+    "--pcm-restart",
+    "--pcm-tx-checked-copy",
+    "--pcm-tx-irq-cost",
+    "--pcm-ready-project",
+    "--pcm-host-stages",
+    "--pcm-host-history",
+    "--pcm-source-handoff",
+    "--pcm-post-tx-cost",
+    "--pcm-relay-source",
+    "--pcm-stop-cancel",
+    "--pcm-client-radio-role",
+    "T"
+  ],
+  "rounds": [
+    {
+      "index": 1,
+      "client_serial": "23121301",
+      "G": "23121305",
+      "T": "23121301",
+      "arm": "S",
+      "client_radio_role": 1
+    },
+    {
+      "index": 2,
+      "client_serial": "23121305",
+      "G": "23121301",
+      "T": "23121305",
+      "arm": "S",
+      "client_radio_role": 1
+    },
+    {
+      "index": 3,
+      "client_serial": "23121305",
+      "G": "23121301",
+      "T": "23121305",
+      "arm": "S",
+      "client_radio_role": 1
+    },
+    {
+      "index": 4,
+      "client_serial": "23121301",
+      "G": "23121305",
+      "T": "23121301",
+      "arm": "S",
+      "client_radio_role": 1
+    }
+  ],
+  "streams_per_boot": 2,
+  "source_trigger_ms": 3000,
+  "observation_seconds": 40,
+  "scope": "Client is T via normal SDK negotiation. Four fixed S observations of explicit local CANCEL2 on original P periodic BODY. App node1/T local STOP cancels sink tail; peer node2/G standard STOP remains DRAIN. Same PCM/radio/cache/r1/2ms/credit/F/D; C/U disabled. Two3s sources per endpoint;40s observation only. No quality or RF acceptance.",
+  "device_effects": "Authorized301/305 app flash/nRESET; strict normal retirement before resource-only halt/read/resume; no other devices, wire or media parameters changed.",
+  "stop_rule": "Require strict retained lifecycle, 13 quiet resources and each selected observer plus nonempty local CANCEL / peer DRAIN tails. Keep every quality FAIL; no retries or forced cleanup.",
+  "images": {
+    "S": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-application-radio-role-node1-20261120-r2",
+        "files": {
+          "manifest.json": "633377cec08f4310521b357d59eacacd17ea4bf16ee22f7e749716fd99dd75f6",
+          "ws63-audio.elf": "3bb331e8826c0db69ac08129964a818e939c2dc801cc2b30e37f2935c26d1d23",
+          "ws63-audio-sign.bin": "4b9f8884baa2bcbcfa4d3c101adaf03f45b1c45d769f352ae09d2e78f753894e"
+        },
+        "component_files": 456,
+        "component_same": true,
+        "component_commit": "9ee429b374680fa29faef1e42d21dc5aee4d64e5"
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-application-radio-role-node2-20261120-r2",
+        "files": {
+          "manifest.json": "3bfc2ba2a19555f149d5296060367b602321809c7165bc7c417c9cec6a1a88be",
+          "ws63-audio.elf": "8b16280a675d69e4b5ed2d81c5f4194b6c5ae7ef4dcd722fbc4b63e846e8fd2f",
+          "ws63-audio-sign.bin": "753e259d5bf96ded9fb2a771ab8f4b8f6641e4bb84cf9c56b4e60d08e78534a2"
+        },
+        "component_files": 456,
+        "component_same": true,
+        "component_commit": "9ee429b374680fa29faef1e42d21dc5aee4d64e5"
+      }
+    ]
+  },
+  "full_acceptance": false
+}

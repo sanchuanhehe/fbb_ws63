@@ -973,3 +973,11 @@ PCM内容/消费/资源检查，保持所有质量FAIL。client-serial选的是�
 统一设置audio_control/entry定义覆盖了提前的per-source append，导致选择未进入
 固件；已改入既有AUDIO_CONTROL_DEFINITIONS单一列表。失败构建/日志保留r1，
 新两SDK使用r2；不能将这次编译选择遗漏当在线协商失败或悄悄复用旧镜像。
+
+2026-11-20 client=T候选冻结
+r2组件9ee429b3，456个C/H/component文件与提交及两SDK source逐项一致；两个
+SDK及各70项既有链接审计通过，manifest显式角色版本1/client1、CANCEL2、U/C OFF，
+compiled角色标记匹配。配方tools/ws63_audio/configs/pcm-body-client-t.json冻结
+完整镜像/ELF/manifest哈希、四轮client301/305/305/301；G为对端，非client别名。
+证据application-radio-role-sdk-20261120-r2；r1失败保留。仅构建，不是在线协商或
+实板T主动CANCEL结果。下一执行旧S资源预检及固定矩阵，不追加其他纯软件前置。
