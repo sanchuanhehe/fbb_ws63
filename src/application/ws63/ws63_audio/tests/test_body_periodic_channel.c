@@ -98,6 +98,32 @@ static void capture(void)
         .remote_tick=remote,.local_tick=remote,.interval_ticks=80,.observed_us=group5_begin-10000,.role=(uint8_t)role_now},
         .local_tick=remote,.remote={remote,0},.before_us=group5_begin-10000,.after_us=group5_begin-9996};
 }
+#ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE
+static unsigned controller_queries;
+/* Actual provider admission is covered separately by native_controller_clock.
+ * This device fixture supplies a consistent older coarse/TCXO pair, not a
+ * second Host latch. It may fail without publishing either output or data. */
+audio_result ws63_native_llcp_controller_clock(uint16_t acb,uint32_t parent_generation,
+    audio_radio_task_sample *out,ws63_controller_clock_trace *trace)
+{
+    assert(!irq && !acb && parent_generation && out && trace);++controller_queries;
+    *trace=(ws63_controller_clock_trace){.now_us=now,.reason=WS63_CC_REFERENCE};
+    if(rx_task_result!=AUDIO_OK)return rx_task_result;
+    audio_radio_task_sample p=rx_task_sample;
+    if(now>p.after_us+500u) {
+        uint64_t delta=((now-p.after_us-500u)/125u)*125u;
+        assert(delta/125u<UINT32_MAX);
+        p.before_us+=delta;p.after_us+=delta;
+        p.local_tick=(p.local_tick+(uint32_t)(delta/125u))&AUDIO_RADIO_MASK;
+        p.remote.coarse=(p.remote.coarse+(uint32_t)(delta/125u))&AUDIO_RADIO_MASK;
+    }
+    assert(p.after_us<now && now-p.after_us<=15000u);
+    *out=p;*trace=(ws63_controller_clock_trace){.now_us=now,.before_us=p.before_us,.after_us=p.after_us,
+        .reference_sequence=p.reference.sequence,.current_reference=p.reference.sequence,
+        .sequence=3,.seen=3,.stored=3,.local_tick=p.local_tick,.reason=WS63_CC_OK,.valid=1};
+    return AUDIO_OK;
+}
+#endif
 static audio_result phase_model(uint32_t anchor,uint32_t reference)
 {
     uint32_t next=(anchor+reference)%10000u;if(!next)next=10000;
@@ -185,8 +211,19 @@ int main(int argc,char **argv)
         assert(ws63_service_channel_submit_origin(&channel,generation,900,pcm,320,now,now+100000)==AUDIO_E_BUSY &&
             !tx_inflight && core.stats.credits==2 && ws63_service_tx_quiet(&channel.tx_sdus)==AUDIO_OK);
         rx_task_result=AUDIO_OK;
+#ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE
+        unsigned old_latches=rx_task_calls,old_queries=controller_queries;
+        rx_task_result=AUDIO_E_STALE;
+        assert(ws63_service_channel_submit_origin(&channel,generation,901,pcm,320,now,now+100000)==AUDIO_E_STALE &&
+            !tx_inflight && core.stats.credits==2 && ws63_service_tx_quiet(&channel.tx_sdus)==AUDIO_OK);
+        rx_task_result=AUDIO_OK;
+#endif
         uint32_t ticket=0;assert(audio_submit(&core,tx,pcm,320,now,&ticket)==AUDIO_OK && audio_poll(&core)==AUDIO_OK &&
             core.stats.credits==1 && tx_inflight && channel.timing.tx_accepted==1 && submitted.target.counter==current_group);
+#ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE
+        assert(rx_task_calls==old_latches && controller_queries>old_queries &&
+            channel.timing.tx[0].controller.after_us<now && channel.timing.tx[0].controller_result==AUDIO_OK);
+#endif
         memset(pcm,0xd7,sizeof(pcm)); /* only the component-owned view survives */
         uint32_t frame=0;const audio_iob_direction phy={.frame=0,.bandwidth=0,.pilot=3,.pdu_max=327,
             .storage_bytes=327+AUDIO_WS63_MIC_BYTES};assert(audio_ws63_radio_airtime(NULL,&phy,&frame)==AUDIO_OK);
@@ -203,6 +240,10 @@ int main(int argc,char **argv)
         native_rx(&input,native_user);old=input;old_stream=tx;
         native_rx(&input,native_user); /* same standard identity: never double-deliver */
         assert(channel.rx.stats.accepted==1 && !channel.rx.stats.delivered && received==cycle);
+#ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE
+        assert(rx_task_calls==old_latches && controller_queries>old_queries &&
+            channel.rx_identity.sample[0].controller_result==AUDIO_OK);
+#endif
         uint64_t due=0;assert(ws63_service_channel_next_delivery(&channel,generation,&due)==AUDIO_OK && due>now);
         now=due-1;assert(ws63_service_channel_poll(&channel)==AUDIO_OK && received==cycle);
         now=due;assert(ws63_service_channel_poll(&channel)==AUDIO_OK && audio_poll(&core)==AUDIO_OK && received==cycle+1u);

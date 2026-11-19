@@ -8202,3 +8202,12 @@ sized linked call-site audit; not whole CFG or pointer proof. No device writes
 from reader/tests. Reproduce: python3 -m unittest discover -s tools/ws63_audio
 -p test_tx_preparation.py. Original full tools discover remains unchanged.
 Build/flash/capture have their previously documented separate device effects.
+
+BODY Controller provider (2026-11-20): reuse paired existing
+--pcm-controller-clock-capture --pcm-controller-clock-use only with retained
+ready-project/pre-TX BODY. No new clock cache or fallback; origin unchanged.
+Manifest body_controller1/capture2/provider1 mandatory. Prefix reader keeps
+old ISR sample times distinct from current query wall interval; default remains
+OFF. python3 -m unittest discover -s tools/ws63_audio -p test_body_controller.py
+uses no devices. build_audio builds only; existing flash/campaign effects apply
+separately to authorized301/305. SDK/hardware evidence must be separate.

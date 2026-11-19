@@ -10,7 +10,7 @@ EVENT_PROFILES.update({f'first{n}':(f'ws63-pcm-psk4m-mcs10-v10-first{n}-margin-d
 
 
 COORDINATOR_REVISIONS=('pcm_start_commit_version','pcm_start_budget_version','pcm_cold_control_version','pcm_pending_start_rx_version','pcm_start_hold_version','pcm_auth_budget_version','pcm_core_scan_version')
-TRANSPORT_REVISIONS=('pcm_tx_prepare_version','pcm_source_partial_version','pcm_relay_source_version','pcm_post_tx_cost_version','pcm_source_handoff_version','pcm_rx_checked_copy_version','pcm_body_retained_identity_version','pcm_body_host_history_version','pcm_post_flush_rearm_version','pcm_ready_project_version','pcm_tx_irq_cost_version','pcm_tx_accept_frontier_version','pcm_crypto_identity_encode_version','pcm_body_restart_version','pcm_tx_block_start_version','pcm_body_task_service_version','child_crypto_failure_version','native_crypto_publication_version','pcm_sdu_receipt_version','pcm_body_periodic_journal_version','pcm_body_periodic_version','native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','native_rx_custody_version','pcm_retired_report_version','pcm_fault_source_version')
+TRANSPORT_REVISIONS=('pcm_body_controller_version','pcm_tx_prepare_version','pcm_source_partial_version','pcm_relay_source_version','pcm_post_tx_cost_version','pcm_source_handoff_version','pcm_rx_checked_copy_version','pcm_body_retained_identity_version','pcm_body_host_history_version','pcm_post_flush_rearm_version','pcm_ready_project_version','pcm_tx_irq_cost_version','pcm_tx_accept_frontier_version','pcm_crypto_identity_encode_version','pcm_body_restart_version','pcm_tx_block_start_version','pcm_body_task_service_version','child_crypto_failure_version','native_crypto_publication_version','pcm_sdu_receipt_version','pcm_body_periodic_journal_version','pcm_body_periodic_version','native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','native_rx_custody_version','pcm_retired_report_version','pcm_fault_source_version')
 def tx_storage_policy(build):
     """Versioned owned storage, distinct from the retained ALIGN4 test alias."""
     version=build.get('pcm_tx_storage_version',0);alignment=build.get('pcm_tx_storage_alignment',0)
@@ -208,7 +208,7 @@ def periodic_body_profile(build):
          'pcm_tx_origin_audit','pcm_rx_task_window_audit','pcm_duration_explicit')
     no=('pcm_1440_session_experiment','pcm_psk4m_experiment','pcm_reconfigure_experiment',
         'pcm_recovery_experiment','hci_fragment_probe')
-    zero=('pcm_late_complete_version','pcm_tx_pressure_version','iob_media_update_phase_version','pcm_controller_clock_provider_version')
+    zero=('pcm_late_complete_version','pcm_tx_pressure_version','iob_media_update_phase_version')
     if (not isinstance(build,dict) or any(type(build.get(k)) is not int or build[k]!=v for k,v in ints.items()) or
         any(build.get(k) is not True for k in yes) or
         any(build.get(k,False) is not False for k in no) or
@@ -231,6 +231,13 @@ def periodic_body_profile(build):
         build.get('pcm_receive_budget_version')!=1 or type(build.get('pcm_receive_budget_version')) is not int or
         not _same_policy(build.get('pcm_service_timing_policy'),service_timing_policy(True,body_periodic=True,body_host_us=budget['host_us'] if budget['version']==2 else None))):
         raise ValueError('explicit periodic BODY v1 candidate and exact declared policy required')
+    provider=build.get('pcm_controller_clock_provider_version',0)
+    capture=build.get('pcm_controller_clock_capture_version',0)
+    body_provider=build.get('pcm_body_controller_version',0)
+    if (any(type(v) is not int for v in (provider,capture,body_provider)) or provider not in (0,1) or
+        capture!=(2 if provider else 0) or body_provider!=provider or provider and not (
+            restart==1 and build.get('pcm_ready_project_version')==1 and build.get('pcm_pre_tx_ingress_version')==1)):
+        raise ValueError('BODY Controller clock requires exact capture2/provider1, retained ready projection and pre-TX')
     encoding=build.get('pcm_crypto_identity_encode_version',0)
     if type(encoding) is not int or encoding not in (0,1) or encoding and build.get('pcm_secure_experiment') is not True:
         raise ValueError('typed single-encode identity proof requires secure BODY')
@@ -298,7 +305,7 @@ def periodic_body_profile(build):
         raise ValueError('typed partial source observation requires relay owner')
     block=tx_block_start_policy(build)
     chain=rx_admission_policy(build)
-    return dict(period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
+    return dict(controller_clock_provider_version=provider,period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
         rx_checked_copy_version=rx_copy,ready_project_version=ready,body_restart_version=restart,block_start_version=block,rx_admission_trace_version=chain,timing_budget=budget,source_flush_version=flush,pre_tx_ingress_version=pre,
         journal_version=build.get('pcm_body_periodic_journal_version',0),
         rx_entry_version=build.get('pcm_rx_entry_version',0),

@@ -1,3 +1,17 @@
+2026-11-20 BODY接入已有Controller时钟提供器，软件验证通过，待SDK/交替实板
+现有P失败复核：G的4×first4失败含进入已晚和source-flush跨目标，不能归成同一CPU
+或空口原因。使用已在旧opaque音频实板验证的Controller副本机制，不新建clock cache。
+显式pair capture2/provider1+body_controller1，只准入当前retained ready/pre-TX BODY；
+正常默认仍OFF。getter当前parent/reference、age/span/身份复核保持，miss失败不Host读钟
+fallback。初始source origin仍旧原生锁存。线上BODY/SDU/PCM、F/D、MIC、A/R/时隙/
+缓存60ms/本地2ms/credit2不变；本地投影来源改变，区间/偏差须按provider分别记录。
+实际BODY服务/核心/原生RX FIFO组合两角色、原生getter边界与旧provider共8项sanitizer
+通过，1516工具通过。原生时钟/安全/EM/TX仍部分夹具，不能当RF或硬件成功。
+异步pair早于receipt正常；新reader核对同票stamp/current reference/age，把query now
+到返回作为Host墙钟，绝不将旧ISR before/after伪装为当前Host事务。原P FAIL不改。
+下一两SDK/链接审计后冻结P/U/U/P各映射4轮(共8)，先安全预检再执行，不继续扩展
+纯软件前置。goal M0～M5/高格式低时延/AUTO保持ACTIVE，非能力发布或根因完成。
+
 2026-11-20 P固定四轮两角色实板完成，质量仍FAIL，goal ACTIVE
 固件源码840aee0c/冻结d3ccc4b6，G301/305/305/301全部执行，无重试；16段源首末
 2.989944..3.040809s，40s仅观察窗口。4828产生=4825公开接受+3 NO_CREDIT拒绝；

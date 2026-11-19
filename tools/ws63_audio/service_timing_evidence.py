@@ -814,8 +814,8 @@ def service_timing_observation(data,generation,stream,epoch,role,wire,source_bud
         type(role) is not int or role not in (0,1) or type(wire) is not bytes or len(wire)!=56 or type(source_budget) is not bool):
         raise ValueError('explicit normal native/stream/OPEN owners, role and accepted IND required')
     if type(clock_provider) is not int or clock_provider not in (0,1):raise ValueError('explicit clock provider revision0/1 required')
-    if type(body_periodic) is not bool or body_periodic and (not source_budget or clock_provider):
-        raise ValueError('periodic BODY requires its source budget and ordinary clock provider')
+    if type(body_periodic) is not bool or body_periodic and not source_budget:
+        raise ValueError('periodic BODY requires its selected source budget')
     if type(rx_identity_diagnostic_version) is not int or rx_identity_diagnostic_version not in (1,2) or rx_identity_diagnostic_version==2 and not body_periodic:
         raise ValueError('RX diagnostic2 requires explicit periodic BODY')
     pcm_bytes=320 if body_periodic else 1440
@@ -1041,7 +1041,7 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
         raise ValueError('one owned normal READY and exact accepted56B wire required')
     kwargs={'body_budget':profile['timing_budget']} if profile['timing_budget']['version']==2 else {}
     kwargs['rx_identity_diagnostic_version']=profile['rx_identity_diag_version']
-    result=service_timing_observation(data,parent,generation,epoch,role,bytes.fromhex(wires[0].decode()),True,body_periodic=True,**kwargs)
+    result=service_timing_observation(data,parent,generation,epoch,role,bytes.fromhex(wires[0].decode()),True,profile['controller_clock_provider_version'],body_periodic=True,**kwargs)
     if profile['ready_project_version'] or b'] PERIODIC_READY_PROJECTION ' in data:
         result['ready_projection']=ready_projection_observation(data,parent,profile['ready_project_version'])
         result['checks']['selected_ready_projection']=result['ready_projection']['observation_pass']
@@ -1072,7 +1072,7 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
         result['native_tx_frontier']=frontier
         result['checks']['selected_native_TX_frontier']=bool(profile['native_frontier_version'] and frontier['observation_pass'])
     if profile['accept_frontier_version'] or any(tag in data for tag in (b'] SERVICE_ACCEPT_FRONTIER',b'] SERVICE_ACCEPT_IRQ',b'] SERVICE_ACCEPT_TASK ')):
-        accepted=tx_accept_prefix_observation(data,parent,generation,profile['accept_frontier_version'])
+        accepted=tx_accept_prefix_observation(data,parent,generation,profile['accept_frontier_version'],clock_provider=profile['controller_clock_provider_version'])
         result['accepted_tx_prefix']=accepted
         result['checks']['selected_TX_accept_prefix']=accepted['observation_pass']
         if profile['irq_cost_version'] or any(tag in data for tag in (b'] SERVICE_ACCEPT_IRQ',b'] SERVICE_ACCEPT_TASK ')):
@@ -1083,6 +1083,11 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
     prepare=preparation_observation(data,parent,generation,profile['tx_prepare_version'])
     result['tx_prepare']=prepare
     result['checks']['selected_TX_preparation']=prepare['observation_pass']
+    from controller_clock_evidence import observation as controller_clock_observation
+    if profile['controller_clock_provider_version'] or b'] CONTROLLER_CLOCK_SCOPE ' in data:
+        controller=controller_clock_observation(data,2)
+        result['controller_clock']=controller
+        result['checks']['selected_BODY_controller_clock']=bool(profile['controller_clock_provider_version'] and controller['observation_pass'])
     p=result['body_policy']['policy_record']
     result['checks']['manifest_MIC_matches_policy']=bool(p and p['mic']==profile['mic_bytes'])
     from parameter_evidence import rx_entry_observation
@@ -1356,13 +1361,14 @@ def delivery_distribution_observation(data,parent,generation):
         physical_bound_verified=False,full_acceptance=False)
 
 
-def tx_accept_prefix_observation(data,parent,generation,version):
+def tx_accept_prefix_observation(data,parent,generation,version,*,clock_provider=0):
     """Same-ticket accepted prefixes only; wall spans, never CPU/RF/air success."""
     from wake_budget_evidence import rows
     tags=('SERVICE_ACCEPT_FRONTIER_SCOPE','SERVICE_ACCEPT_FRONTIER','SERVICE_ACCEPT_NATIVE')
     present=any(b'[AUDIOPCM] '+t.encode()+b' ' in data for t in tags)
     if type(version) is not int or version not in (0,1):raise ValueError('typed accepted-prefix revision required')
     if not version:return dict(observation_pass=not present,selected=False,full_acceptance=False)
+    if type(clock_provider) is not int or clock_provider not in (0,1):raise ValueError('typed Controller provider0/1 required')
     errors=[];joined=[];scope=None
     try:
         scopes=rows(data,tags[0],'version parent generation accepted samples omitted capacity irq')
@@ -1377,6 +1383,13 @@ def tx_accept_prefix_observation(data,parent,generation,version):
         receipts=[q for q in rows(data,'SERVICE_SDU_RECEIPT','version kind slot parent stream ticket before_us after_us observed_us assigned target opening_us cutoff_us result irq') if q['kind']==0]
         clocks=[q for q in rows(data,'SERVICE_T_CAPTURE','slot kind generation source_generation ticket current counter observed_us before_us after_us local remote fine irq') if q['kind']==0]
         copies=rows(data,'TX_ACCEPT','slot generation source_generation ticket valid copy_begin_us before_us after_us deadline_us bytes irq')
+        stamps=[];references=[]
+        if clock_provider:
+            from controller_clock_evidence import _records,STAMP,stamp_match
+            stamps=_records(data,'SERVICE_T_CONTROLLER',STAMP)
+            references=[q for q in rows(data,'SERVICE_T_REFERENCE','slot kind generation source_generation ticket owner sequence role') if q['kind']==0]
+            if len(stamps)!=scope['samples'] or len(references)!=scope['samples'] or [q['slot'] for q in stamps]!=list(range(scope['samples'])) or [q['slot'] for q in references]!=list(range(scope['samples'])):
+                raise ValueError('missing/duplicate Controller prefix stamps')
         groups=(headers,native,receipts,clocks,copies)
         if any(len(q)!=scope['samples'] or [v['slot'] for v in q]!=list(range(scope['samples'])) for q in groups):
             raise ValueError('missing/duplicate/reordered accepted prefixes')
@@ -1388,14 +1401,22 @@ def tx_accept_prefix_observation(data,parent,generation,version):
                 raise ValueError('mixed accepted-prefix ticket/context')
             if h['read'] or n['result'] or n['valid']!=1 or n['flags']!=15 or not 0<n['serial']<2**32 or r['result'] or r['assigned']!=1 or a['valid']!=1:
                 raise ValueError('no successfully read actual accepted native record')
-            times=[r['before_us'],r['after_us'],c['before_us'],c['after_us'],c['observed_us'],h['selected_us'],n['enter_us'],n['locked_us'],n['eligible_us'],n['copied_us'],n['published_us'],n['unlock_us'],h['finished_us']]
+            begin,end=c['before_us'],c['after_us']
+            stamp=None
+            if clock_provider:
+                stamp=stamps[h['slot']];ref=references[h['slot']]
+                if ref['generation']!=parent or ref['source_generation']!=generation or ref['ticket']!=h['ticket'] or not stamp_match(stamp,dict(c,local_tick=c['local']),ref,parent,generation,h['ticket'],0):
+                    raise ValueError('Controller prefix actual copy/reference/owner mismatch')
+                begin,end=stamp['now_us'],c['observed_us']
+            times=[r['before_us'],r['after_us'],begin,end,c['observed_us'],h['selected_us'],n['enter_us'],n['locked_us'],n['eligible_us'],n['copied_us'],n['published_us'],n['unlock_us'],h['finished_us']]
             if not all(type(t) is int and 0<t<2**64 for t in times) or times!=sorted(times) or r['observed_us']!=c['observed_us']:
                 raise ValueError('invalid/nonmonotone accepted clocks')
             if (a['copy_begin_us'],a['before_us'],a['after_us'])!=(n['eligible_us'],n['copied_us'],n['published_us']):
                 raise ValueError('actual native copy/publication witnesses disagree')
-            joined.append(dict(ticket=h['ticket'],header=h,native=n,receipt=r,clock=c,copy=a,wall_us={
-                'receipt_to_clock':c['before_us']-r['after_us'],'clock_bracket':c['after_us']-c['before_us'],
-                'clock_return':c['observed_us']-c['after_us'],'selection':h['selected_us']-c['observed_us'],
+            joined.append(dict(ticket=h['ticket'],header=h,native=n,receipt=r,clock=c,copy=a,clock_provider=clock_provider,
+                clock_window=dict(begin_us=begin,end_us=end),controller_stamp=stamp,wall_us={
+                'receipt_to_clock':begin-r['after_us'],'clock_bracket':end-begin,
+                'clock_return':c['observed_us']-end,'selection':h['selected_us']-c['observed_us'],
                 'selected_to_native':n['enter_us']-h['selected_us'],'entry_to_lock':n['locked_us']-n['enter_us'],
                 'native_guard':n['eligible_us']-n['locked_us'],'copy':n['copied_us']-n['eligible_us'],
                 'publication':n['published_us']-n['copied_us'],'native_finish':n['unlock_us']-n['published_us'],
@@ -1449,14 +1470,14 @@ def tx_irq_cost_observation(data,parent,generation,version,accepted):
                 raise ValueError('IRQ prefix owner/ticket mismatch')
             irq_cost_integrity(c,m,t)
             h=p['header'];r=p['receipt']
-            if not 0<r['after_us']<=c['begin_us']<=p['clock']['before_us'] or c['end_us']!=h['finished_us']:
+            if not 0<r['after_us']<=c['begin_us']<=p.get('clock_window',{}).get('begin_us',p['clock']['before_us']) or c['end_us']!=h['finished_us']:
                 raise ValueError('IRQ window is not the recorded submission interval')
             if m['calls'] and max(m['begin_us'],p['native']['locked_us'])<min(m['end_us'],p['native']['unlock_us']):
                 raise ValueError('IRQ residence contradicts the native IRQ-exclusion clock interval')
             if t['away_us'] and max(t['begin_us'],p['native']['locked_us'])<min(t['end_us'],p['native']['unlock_us']):
                 raise ValueError('task residence contradicts the native exclusion interval')
             overlap={k:max(0,min(m['end_us'],end)-max(m['begin_us'],begin)) for k,begin,end in (
-                ('clock_return',p['clock']['after_us'],p['clock']['observed_us']),
+                ('clock_return',p.get('clock_window',{}).get('end_us',p['clock']['after_us']),p['clock']['observed_us']),
                 ('selection',p['clock']['observed_us'],h['selected_us']),
                 ('selected_to_native',h['selected_us'],p['native']['enter_us']),
                 ('publisher_return',p['native']['unlock_us'],h['finished_us']))}

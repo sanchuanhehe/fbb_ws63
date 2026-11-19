@@ -202,3 +202,33 @@ controller-provider-host-frontier-20261106-r1.json。它不是匹配对端SDU、
 固件SHA、正式工具/分析、本节文档冻结到controller-provider-hardware-evidence-20261106-r1，
 receipt记录本地文档提交。数据时钟接管小里程碑有真实正向证据；M0～M5及批准的
 stereo5ms/30ms、正常AUTO更新/回退、多SDU、资源恢复和长测均不能据此关闭。
+
+## 2026-11-20 周期BODY接入：复用原机制，待SDK/实板
+
+上一周期BODY候选840aee0c/P未启用该机制，每SDU TX/RX仍发起Host原生无线锁存。
+P四轮失败的既有R1/阶段历史在host-role-cause-20261120-r1只读复核；旧timed-only
+review入口明确拒绝该BODY清单，保留其拒绝日志后按已有BODY及owner-v2模型读取，
+未篡改manifest。G既有first4失败多在target后约1.7..2.2ms才进入Host；另有源flush
+跨目标，均不能把所有迟到称成无线/纯CPU，也不能将提优先级当作已证明修复。
+
+显式复用--pcm-controller-clock-capture + --pcm-controller-clock-use，只开放
+retained/ready-project/pre-TX的BODY组合，manifest capture2/provider1/body_controller1
+严格配对。原生ISR仍只执行一次原厂读钟，既有返回PC校验、冻结ACB参考、snapshot年龄
+15ms/span1ms/当前reference一致性保留；getter失败既不发布旧数据也不回退Host latch。
+初始origin仍旧来源。time quality仍LOCAL/physical_bound_verified0，当前条件投影
+不是可靠物理误差界；协议tick/A/R/FT/G等不改变。本地投影数值可能因采样来源变化，
+必须分别报告，不将丢弃减少自动称为同步/传输修复。
+
+实际C组合复用normal BODY的双角色OPEN/START、纯PCM→323BODY→正式回调/数字sink、
+STOP保留通道再START、迟到旧事件隔离及RELEASE，增加provider拒绝不分配/不读Host
+latch断言；再复用真实native RX FIFO组合。独立native getter测试核对真实实现的
+身份/reference/age边界；这些C模型仍有时钟/Controller/安全/EM/调度夹具。8项
+ASan/UBSan/default LSan、1516工具通过，未新SDK或实板。
+
+accepted-prefix新Host墙钟用同票SERVICE_T_CONTROLLER.now_us到原observed_us，保留
+原clock.before/after为真实ISR副本；两者不能混淆。IRQ窗口也按query窗口匹配，不以
+旧采样时间伪造当前ISR排除区间。旧provider0路径判据保留，provider1缺stamp/错代、
+错reference/过龄/重复全部FAIL。工具test_body_controller.py覆盖这些反例。
+
+软件证据artifacts/ws63-audio/body-controller-software-20261120-r1/；提交号见回执。
+下一冻结P/U/U/P×G301/G305，固定旧P字节与新U候选、3s×2源/40s观察，不改原验收。

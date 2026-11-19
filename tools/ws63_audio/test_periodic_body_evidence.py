@@ -408,9 +408,9 @@ class PeriodicBodyEvidence(unittest.TestCase):
             line=next(l for l in raw.splitlines(keepends=True) if (' '+tag+' ').encode() in l)
             for bad in (raw+line,raw.replace(line,b'',1)):
                 self.assertFalse(service_timing_observation(bad,7,19,2,0,wire,True,body_periodic=True)['observation_pass'])
-        for kwargs in ({'source_budget':False,'body_periodic':True},{'source_budget':True,'body_periodic':1},
-                       {'source_budget':True,'body_periodic':True,'clock_provider':1}):
+        for kwargs in ({'source_budget':False,'body_periodic':True},{'source_budget':True,'body_periodic':1}):
             with self.assertRaises(ValueError):service_timing_observation(raw,7,19,2,0,wire,**kwargs)
+        self.assertFalse(service_timing_observation(raw,7,19,2,0,wire,True,1,body_periodic=True)['observation_pass'])
 
 
 if __name__=='__main__':unittest.main()

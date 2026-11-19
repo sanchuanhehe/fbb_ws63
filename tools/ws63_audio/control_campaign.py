@@ -343,6 +343,7 @@ def main():
                       'pcm_post_tx_cost_version':m.get('pcm_post_tx_cost_version',0),
                       'pcm_source_handoff_version':m.get('pcm_source_handoff_version',0),
                       'pcm_relay_source_version':m.get('pcm_relay_source_version',0),
+                      'pcm_body_controller_version':m.get('pcm_body_controller_version',0),
                       'pcm_tx_prepare_version':m.get('pcm_tx_prepare_version',0),
                       'pcm_source_partial_version':m.get('pcm_source_partial_version',0),
                       'pcm_source_job_version':m.get('pcm_source_job_version',1 if m.get('pcm_source_jobs_audit') else 0),
