@@ -1,3 +1,11 @@
+2026-11-20 BODY Controller提供器两SDK/实际链接审计通过，准备固定8轮P/U/U/P对照
+源码ce531133，两节点均复用当前ROM/library读钟返回PC、唯一原厂调用及copy/getter
+身份审计通过；真实BODY TX/RX分支使用copy，无Host锁存fallback，origin仍旧边界。
+P为原840aee0c冻结字节，U为新候选；两arm分别匹配各自454组件文件及提交，生产C/H
+相同，差异为已实现提供器的编译选择。配方pcm-body-controller.json冻结8轮：
+G301 P/U/U/P，然后G305 P/U/U/P。每端2×3s、40s观察，不改协议/缓存/credit/无线。
+先用当前P G301/T305匹配ELF/flash退休预检，随后立即实板；不以构建算硬件通过。
+
 2026-11-20 BODY接入已有Controller时钟提供器，软件验证通过，待SDK/交替实板
 现有P失败复核：G的4×first4失败含进入已晚和source-flush跨目标，不能归成同一CPU
 或空口原因。使用已在旧opaque音频实板验证的Controller副本机制，不新建clock cache。

@@ -1,0 +1,152 @@
+{
+  "version": 1,
+  "reference_recipe": "pcm-body-tx-prepare.json",
+  "arguments": [
+    "--service-db",
+    "--service-properties",
+    "--service-config",
+    "--service-channel",
+    "--pcm-session",
+    "--startup-policy",
+    "ready-gate",
+    "--iob-open-lead-events",
+    "20",
+    "--parent-timeout-ms",
+    "5000",
+    "--pcm-duration-ms",
+    "3000",
+    "--pcm-body-periodic",
+    "--pcm-secure",
+    "--parent-fresh-pair",
+    "--pcm-layout-capture",
+    "--pcm-tx-envelope",
+    "--pcm-rx-envelope",
+    "--pcm-post-phases",
+    "--pcm-body-task-service",
+    "--pcm-rx-admission-trace",
+    "--pcm-body-host-budget-us",
+    "2000",
+    "--pcm-pre-tx-ingress",
+    "--pcm-tx-native-frontier",
+    "--pcm-source-priority",
+    "--pcm-restart",
+    "--pcm-tx-checked-copy",
+    "--pcm-tx-irq-cost",
+    "--pcm-ready-project",
+    "--pcm-host-stages",
+    "--pcm-host-history",
+    "--pcm-source-handoff",
+    "--pcm-post-tx-cost",
+    "--pcm-relay-source"
+  ],
+  "rounds": [
+    {
+      "index": 1,
+      "G": "23121301",
+      "arm": "P"
+    },
+    {
+      "index": 2,
+      "G": "23121301",
+      "arm": "U"
+    },
+    {
+      "index": 3,
+      "G": "23121301",
+      "arm": "U"
+    },
+    {
+      "index": 4,
+      "G": "23121301",
+      "arm": "P"
+    },
+    {
+      "index": 5,
+      "G": "23121305",
+      "arm": "P"
+    },
+    {
+      "index": 6,
+      "G": "23121305",
+      "arm": "U"
+    },
+    {
+      "index": 7,
+      "G": "23121305",
+      "arm": "U"
+    },
+    {
+      "index": 8,
+      "G": "23121305",
+      "arm": "P"
+    }
+  ],
+  "streams_per_boot": 2,
+  "source_trigger_ms": 3000,
+  "observation_seconds": 40,
+  "scope": "Fixed P/U/U/P within each G/T mapping, old exact P images versus explicit existing Controller-copy provider U on periodic BODY. 3s x2 source per board,40s observation; protocol ticks/media/layout/radio/cache/2ms/credit unchanged; projected clock source differs and is reported separately, no physical calibration or performance guarantee.",
+  "device_effects": "Authorized301/305 app flash/nRESET; strict normal retirement before resource-only halt/read/resume; no other devices, wire or media parameters changed.",
+  "stop_rule": "Require strict normal retirement, quiet13 resources and every selected new provider/clock/ownership observer. Stop without retries on missing evidence or unsafe references. Keep every quality FAIL; old P/H results are immutable.",
+  "images": {
+    "P": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-tx-prepare-node1-20261120-r1",
+        "files": {
+          "manifest.json": "5616953a5d6c2339638457a4d4c617ae46ce1c04a20c2b8631f26bec9e4bef6e",
+          "ws63-audio.elf": "8f35ad3f574dfef36abd7c4a51dd0ac5859f6f882e195650ae8287298b6a5d52",
+          "ws63-audio-sign.bin": "a997e0434c4f0869977e0228ecb7b7ec3a44b020d955f7634a7ed21a2f2866dc"
+        },
+        "component_files": 454,
+        "component_same": true,
+        "component_commit": "840aee0c0a938f36d9e8f5b50fe12c99f90c4c17"
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-tx-prepare-node2-20261120-r1",
+        "files": {
+          "manifest.json": "2c49fadcd7f0921c05f9c5c05b3d6f14614896f4bb370e4db567f40871abe7c4",
+          "ws63-audio.elf": "551cb8851ca0f65e837e4894f067266d25427743d4c896d408bf2be1bafc1e9b",
+          "ws63-audio-sign.bin": "af20168c744b75b9183244923dc9dd1e78c9a83ee14300efaa766ca67fa068ee"
+        },
+        "component_files": 454,
+        "component_same": true,
+        "component_commit": "840aee0c0a938f36d9e8f5b50fe12c99f90c4c17"
+      }
+    ],
+    "U": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-body-controller-node1-20261120-r1",
+        "files": {
+          "manifest.json": "7cb15c8d076c7e8c52bf3061c5ee34654a8bdb50c8716eba3c0e79b12f011d99",
+          "ws63-audio.elf": "13f5be8f79bf38b4d40e5658b2cb7c8282cd15dec8f8572917fe404f2351d3d8",
+          "ws63-audio-sign.bin": "0706d55dc06fba45ef619f3887d71dae544f2a60585ff7d7eed9afb4ad1f322a"
+        },
+        "component_files": 454,
+        "component_same": true,
+        "component_commit": "ce5311331d0a338b56e82f9fce0f94ea364b2767"
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-body-controller-node2-20261120-r1",
+        "files": {
+          "manifest.json": "fe7ea95f6564a6d35bdc61832673a3844ce553d07d1e911b61b2509e81a4bb4e",
+          "ws63-audio.elf": "ccbb11ad66e15c7b244a0ce7d6cbaea3c29a73ac31040bac6124dc096289aec6",
+          "ws63-audio-sign.bin": "bd5d059cfbca76b706045eac32e9d7adac232213e73f1aa109517d8736b98a9b"
+        },
+        "component_files": 454,
+        "component_same": true,
+        "component_commit": "ce5311331d0a338b56e82f9fce0f94ea364b2767"
+      }
+    ]
+  },
+  "full_acceptance": false,
+  "arm_arguments": {
+    "P": [],
+    "U": [
+      "--pcm-controller-clock-capture",
+      "--pcm-controller-clock-use"
+    ]
+  }
+}
