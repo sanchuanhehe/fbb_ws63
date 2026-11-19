@@ -391,3 +391,12 @@ native installer/prefix/readback paths. CLI/tool models do not establish SDK or
 hardware success. Stop further flashes on missing retirement/resource proof;
 preserve every failed round. Formal PCM quality, STOP/START, safe credit return,
 actual update readback and post-retirement formal RX are separate verdicts.
+`pcm-body-media-supply-diagnostic.json` resolves the unchanged arguments from
+`pcm-body-media-update.json` and freezes ONE T305/G301 two-generation observation.
+The validation matrix stopped on its first round; this separate opposite-role
+diagnostic neither executes nor relabels its unexecuted rounds. Same firmware,
+PCM/radio/time/credit, nominal3s per segment and40s observation, no retries. Keep
+continuous-supply/quality FAILs; normal control and quiet resources remain safety
+gates. Existing build/flash/control/snapshot commands and dependencies are in
+README.txt; this can flash/nRESET only301/305 and halt/resume after retirement.
+Raw data/frozen resolved commands go in artifacts, no RF wiring or full pass claim.

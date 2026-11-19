@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "reference_recipe": "pcm-body-media-update.json",
+  "scope": "one opposite-role root-cause observation after the validation matrix stopped; not a replacement or retry of its unexecuted rounds",
+  "arguments_from_reference": true,
+  "rounds": [{"index": 1, "client_serial": "23121305", "T": "23121305", "G": "23121301", "client_radio_role": 1}],
+  "source_per_endpoint": {"segments": 2, "nominal_ms_each": 3000},
+  "observation_seconds": 40,
+  "retries": 0,
+  "retain_all_quality_and_continuous_supply_failures": true,
+  "require_normal_control_and_resource_retirement": true,
+  "allow_next_round_after_failure": false,
+  "full_acceptance": false
+}
