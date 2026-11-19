@@ -932,3 +932,39 @@ Signed SHA256 node1：585b1009f219f904d70341be5e23a070808c32e2641beeab3af090a6b8
 node2：d7481e42d40a56e46eafb4980b8c639570085f9bf6f4e1720e636413859dbef3。
 主机8实际C ASan/UBSan/default-LSan、1522工具、两SDK/各70链接审计，与以上四轮
 实板分别成立。仅有限正常CANCEL/复用实板里程碑，不推广新无线/格式/恢复能力。
+
+2026-11-20 应用角色与无线G/T解耦：软件契约
+
+复核HEAD960770f2及既有S四轮：物理板虽交换，node1/client始终G且本地CANCEL，
+node2/server始终T且对端DRAIN。不能据此声称T主动CANCEL已实板验证，或把G迟到
+直接归因无线角色。本阶段保留S全部FAIL，不改BODY/PCM、F/D、缓存/r1/2ms/credit。
+
+本机SDK sle_device_discovery.h的announce_gt_role明确有0T可协商、1G可协商、
+2T不可协商、3G不可协商。connection_manager.h对gt_negotiate只注释是否进行G/T
+交互，不是该enum的类型声明；前文将gt_negotiate=G_CAN_NEGO称为固定请求G过强。
+实际值1保持原样，不把2/3写入这个字段。旧S node1 ELF：
+ sle_default_connection_param_set 0x38801a将结构+2原值打包后传private API；
+ evt_task_gle_initiate_gt_nego 0x34ab3c、evt_task_gle_adv_gt_nego 0x346f78
+ 有两端0..3协商分支，支持继续通过正常API做判别，不能只凭API接受声称结果。
+证据对象为build-body-stop-cancel-node1-20261120-r1/linked.asm及原ELF，后续
+candidate-freeze记录哈希。不是Hi3322/3372 ABI移植，也不是RF/第三方证明。
+
+build_audio.py新--pcm-client-radio-role G/T默认不选；仅原retained secure relay/
+ready BODY CANCEL允许。只令node2正常广播T_NO_NEGO/G_NO_NEGO，node1连接字段1
+不变。audio_control_radio_role.h集中选择；LLCP真实bind后、鉴权/IOB前在Host任务
+一次报告APPLICATION_RADIO_ROLE，并核真实role，不符走既有fail/断开退休，绝不
+改Controller/env角色。标记不是协商报文，不参与媒体时限或热路径调度。
+manifest/campaign显式版本1和client G0/T1配对；版本0角色-1不声称请求G成功。
+application_radio_role.py核声明、实际LLCP/代次/ACB、冷边界顺序及READY角色；既有
+observer再核native TX/RX、首BODY、retained安装身份及STOP/START。缺证据FAIL。
+
+1526工具测试通过，含真实C头文件配本机SDK enum的默认/G/T三种编译执行，冷日志
+两应用节点×两无线角色、错误READY/代次/中断/重复/缺失及build/pair准入。初次
+fixture少include与缺少原relay依赖，随后复用selected_relay修正；不是硬件失败。
+不重新跑未修改的core组合而冒充新硬件。原8个ASan/UBSan/default-LSan BODY
+DRAIN/CANCEL结果保持原范围。输出application-radio-role-software-20261120-r1。
+
+下一立即构建两个client=T候选，冻结node1物理序号301/305/305/301四轮，每端两代
+名义3s，观察40s。node1实际应T且本地CANCEL，node2实际G且DRAIN；仍用正式应用
+PCM内容/消费/资源检查，保持所有质量FAIL。client-serial选的是应用node1而非G。
+角色不符或未安全退休则停，不以调试器改角色/强清资源重试。SDK、硬件尚未执行。

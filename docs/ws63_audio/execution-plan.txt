@@ -6716,3 +6716,10 @@ SHA的body-report4-hardware-20261118-r1。旧B四份RX既有时间再分账：�
 接续现有优先级定位native发布/Host服务前等待与重复工作，并实施F=B独立布局
 对照；不改门槛或以RF未接长期停留软件。当前v4 G301/T305 RELEASE/CPU运行，
 M0～M5、高目标/AUTO/安全恢复/SLE/长测未完成。
+
+2026-11-20 接续960770f2：当前应用node1/client与G耦合，T主动CANCEL未测。
+沿原STOP优先级增加默认关闭的SDK广播角色选择，连接gt_negotiate原值1不变；
+真实LLCP/READY/native身份必须一致，保持所有媒体参数。1526工具/真实SDK头C
+边界通过，非实板。下一两SDK并立即固定4轮clientT301/305/305/301，node2为G，
+每端两代3s；不新增软件长期前置。具体证据/未知项见stop-tail-policy.md。
+M0～M5、高格式低时延/AUTO、安全恢复/SLE/长测保持ACTIVE未完成。

@@ -1085,11 +1085,12 @@ def main():
     p.add_argument('--pcm-body-transport',action='store_true',help='isolated baseline320B standard BODY over opaque native input; no RF header-owner/conformance claim')
     p.add_argument('--pcm-tx-pressure',action='store_true',help='BODY capture only: four readonly NO_CREDIT snapshots; output after actual retirement, no submit retry')
     p.add_argument('--pcm-wrong-key-role',type=int,choices=(0,1),help='negative secure test: flip one child-key bit at installation on G0 or T1 only; parent key unchanged')
+    p.add_argument('--pcm-client-radio-role',choices=('G','T'),help='isolated retained BODY CANCEL: normal SDK announcer requests the opposite role; actual parent/child role verification, no Controller role writes')
     a=p.parse_args()
     if a.pcm_body_periodic:
         defaults=vars(p.parse_args([a.name]));allowed={'name','artifact_root','control_node','service_db','service_properties','service_config',
             'service_channel','pcm_session','startup_policy','iob_open_lead_events','parent_timeout_ms','pcm_duration_ms',
-            'pcm_body_periodic','pcm_stop_cancel','pcm_host_continuation','pcm_controller_clock_capture','pcm_controller_clock_use','pcm_relay_source','pcm_post_tx_cost','pcm_source_handoff','pcm_restart','pcm_tx_checked_copy','pcm_rx_checked_copy','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us','pcm_pre_tx_ingress','pcm_tx_native_frontier','pcm_source_priority','pcm_body_control_service','pcm_tx_irq_cost','pcm_ready_project','pcm_host_stages','pcm_host_history'}
+            'pcm_body_periodic','pcm_stop_cancel','pcm_client_radio_role','pcm_host_continuation','pcm_controller_clock_capture','pcm_controller_clock_use','pcm_relay_source','pcm_post_tx_cost','pcm_source_handoff','pcm_restart','pcm_tx_checked_copy','pcm_rx_checked_copy','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us','pcm_pre_tx_ingress','pcm_tx_native_frontier','pcm_source_priority','pcm_body_control_service','pcm_tx_irq_cost','pcm_ready_project','pcm_host_stages','pcm_host_history'}
         if a.pcm_controller_clock_capture!=a.pcm_controller_clock_use:
             p.error('periodic BODY clock experiment requires the paired existing Controller capture+provider')
         if a.pcm_controller_clock_use and not (a.pcm_ready_project and a.pcm_restart and a.pcm_pre_tx_ingress):
@@ -1120,6 +1121,9 @@ def main():
     if a.pcm_host_continuation and not (a.pcm_relay_source and a.pcm_source_handoff and a.pcm_body_task_service and
             a.pcm_restart and a.pcm_ready_project and not a.pcm_controller_clock_use):
         p.error('--pcm-host-continuation requires the retained relay/handoff BODY ready baseline, excludes Controller provider')
+    if a.pcm_client_radio_role and not (a.pcm_body_periodic and a.pcm_stop_cancel and a.pcm_restart and
+            a.pcm_relay_source and a.pcm_ready_project and not a.pcm_host_continuation and not a.pcm_controller_clock_use):
+        p.error('--pcm-client-radio-role requires original retained relay/ready BODY CANCEL')
     if a.pcm_body_periodic and a.pcm_stop_cancel and not (a.pcm_restart and a.pcm_relay_source and
             a.pcm_ready_project and not a.pcm_host_continuation and not a.pcm_controller_clock_use):
         p.error('BODY local CANCEL requires the original retained relay/ready baseline; excludes clock/Host continuation experiments')
@@ -1433,6 +1437,7 @@ def main():
     env['WS63_AUDIO_PCM_POST_TX_COST']=str(int(a.pcm_post_tx_cost))
     env['WS63_AUDIO_PCM_SOURCE_HANDOFF']=str(int(a.pcm_source_handoff))
     env['WS63_AUDIO_PCM_HOST_CONTINUATION']=str(int(a.pcm_host_continuation))
+    env['WS63_AUDIO_PCM_CLIENT_RADIO_ROLE']=str({'G':1,'T':2}.get(a.pcm_client_radio_role,0))
     env['WS63_AUDIO_PCM_RELAY_SOURCE']=str(int(a.pcm_relay_source))
     env['WS63_AUDIO_PCM_SOURCE_PRIORITY']=str(int(a.pcm_source_priority))
     env['WS63_AUDIO_PCM_BODY_CONTROL_SERVICE']=str(int(a.pcm_body_control_service))
@@ -1566,6 +1571,8 @@ def main():
         raise RuntimeError('timed-TX frontier metadata/compiled record mismatch')
     if (b'SERVICE_REJECT_NATIVE version=1' in raw.read_bytes())!=a.pcm_tx_native_frontier:
         raise RuntimeError('native TX frontier metadata/compiled record mismatch')
+    if (b'APPLICATION_RADIO_ROLE version=1' in raw.read_bytes())!=bool(a.pcm_client_radio_role):
+        raise RuntimeError('application/radio role compiled/manifest mismatch')
     if (b'HOST_CONTINUATION version=1' in raw.read_bytes())!=a.pcm_host_continuation:
         raise RuntimeError('Host continuation compiled/manifest mismatch')
     if (b'SERVICE_TX_PREPARE version=1' in raw.read_bytes())!=bool(a.pcm_tx_native_frontier and a.pcm_body_periodic):
@@ -2261,6 +2268,8 @@ def main():
         'pcm_stop_admission_version':2 if a.pcm_session else 0,
         'pcm_stop_tail_version':1 if a.pcm_session else 0,
         'pcm_stop_cancel_version':2*int(a.pcm_stop_cancel),
+        'pcm_application_radio_role_version':int(bool(a.pcm_client_radio_role)),
+        'pcm_client_radio_role':{'G':0,'T':1}.get(a.pcm_client_radio_role,-1),
         'pcm_stop_slow_version':int(bool(a.pcm_stop_sink_node)),
         'pcm_stop_slow_node':a.pcm_stop_sink_node or 0,
         'pcm_stop_slow_us':a.pcm_stop_sink_delay_us or 0,

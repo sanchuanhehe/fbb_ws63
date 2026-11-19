@@ -8242,3 +8242,13 @@ Original native_work/relay regression executable and CTest names are retained.
   跑两角色/两应用节点，Controller/TX/时钟/peer/安全仍夹具；不是实板或RF。
   build不操作设备；固定campaign/flash仅沿授权301/305烧录/复位，资源snapshot
   仅正常退休后halt/read/resume，不能强制清理。证据范围见stop-tail-policy.md。
+
+2026-11-20 --pcm-client-radio-role G/T（默认不选）
+  仅在pcm-body-stop-cancel.json原参数上追加，使用正常广播SDK请求node2相反角色；
+  node1连接字段仍1，真实bind不符则FAIL。依赖现有SDK/Python/C编译器。
+  build_audio.py输入配方/角色，输出隔离固件/manifest，不操作设备；
+  control_campaign.py --client-serial选择应用node1（不一定G），保留原设备副作用。
+  application_radio_role.py输入manifest/selected UART/actual READY role，输出冷
+  LLCP身份检查；native/retained/PCM/资源由既有观察器核。缺记录不能推断角色。
+  python3 -m unittest discover -s tools/ws63_audio -p test_application_radio_role.py
+  不烧录/复位；实际SDK头C验证与在线协商/空口/正式交付严格分开。

@@ -1245,6 +1245,8 @@ def periodic_body_capture(folder):
             r=starts[0];ready=dict(role=int(r[1]),handle=int(r[2]),wire=r[4].decode(),map=r[5].decode())
             result.update(ready_wire=ready['wire'],ready_plan_map=ready['map'])
             role=ready['role']
+            from application_radio_role import observation as radio_role_observation
+            application_role=radio_role_observation(data,build,b['node'],role)
             from pcm_profile import body_restart_policy
             restart=body_restart_policy(build)
             # Preserve the legacy single-stream verdict separately. Global
@@ -1267,6 +1269,7 @@ def periodic_body_capture(folder):
                 decoded[str(r['kind'])]=dict(decode_body(bytes.fromhex(r['bytes_hex'])[:323],b['node'] if r['kind']==0 else 3-b['node']),counter=r['counter'])
             checks=dict(recorded_fresh_reset=not selection['has_failure_or_exception'],
                 frozen_input_build=True,periodic_chain=timing['observation_pass'],formal_delivery=formal['observation_pass'],
+                application_radio_role=application_role['observation_pass'],
                 live_map=maps['observation_complete'],first_native_capture=bool(layout['complete'] and set(decoded)=={'0','1'}),
                 tx_descriptor=tx['observation_pass'],rx_descriptor=rx['observation_pass'],child_install_retirement=child['observation_pass'])
             owner=tx.get('owner');receiver=rx.get('owner')
@@ -1280,7 +1283,7 @@ def periodic_body_capture(folder):
                 receiver['epoch']==rx_layout['epoch'] and owner['counter']==tx_layout['counter'] and receiver['counter']==rx_layout['counter'] and
                 owner['role']==receiver['role']==role and owner['handle']==receiver['handle']==tx_layout['handle']==rx_layout['handle']==ready.get('handle') and
                 owner['length']==receiver['length']==323)
-            result.update(role=role,checks=checks,selection=selection,timing=timing,formal=formal,maps=maps,layout=layout,
+            result.update(role=role,application_radio_role=application_role,checks=checks,selection=selection,timing=timing,formal=formal,maps=maps,layout=layout,
                 tx_envelope=tx,rx_envelope=rx,child=child,decoded=decoded,wire=timing['wire'],
                 build_manifest_sha256=hashlib.sha256(raw).hexdigest(),observation_pass=all(checks.values()))
             if restart:

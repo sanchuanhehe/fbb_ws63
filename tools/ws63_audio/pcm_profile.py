@@ -307,6 +307,8 @@ def periodic_body_profile(build):
     cancel=build.get('pcm_stop_cancel_version',0)
     if type(cancel) is not int or cancel not in (0,2) or cancel and not (restart and relay and ready and not continuation and not provider):
         raise ValueError('BODY local CANCEL2 requires retained original relay/ready; excludes clock/Host continuation')
+    from application_radio_role import policy as application_role_policy
+    application_role_policy(build)
     partial=build.get('pcm_source_partial_version',0)
     if type(partial) is not int or partial not in (0,1) or partial and not relay:
         raise ValueError('typed partial source observation requires relay owner')
@@ -617,6 +619,10 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
     if (any(type(v) is not int or v not in (0,1,2) for v in retirement) or len(set(retirement))!=1 or
         retirement[0] and not media_update[0]):
         raise ValueError('matching typed post-retirement media witness requires running media phase experiment')
+    from application_radio_role import policy as application_role_policy
+    radio=[application_role_policy(b) for b in expected.values()]
+    if len(set(radio))!=1 or radio[0][0] and not periodic_body:
+        raise ValueError('matching typed application/radio role selection requires periodic BODY')
     stop_cancel=[b.get('pcm_stop_cancel_version',0) for b in expected.values()]
     if (any(type(v) is not int or v not in (0,1,2) for v in stop_cancel) or len(set(stop_cancel))!=1 or
         stop_cancel[0] and (media_update[0] or empty_update[0] or peer_reset or not all(

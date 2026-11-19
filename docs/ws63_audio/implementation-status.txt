@@ -3697,3 +3697,9 @@ bad/duplicate0，351准入迟拒、3迟派发，补零308分开。32独立callba
 真实campaign，未重复成功305。96输入SHA见body-report4-hardware-20261118-r1。
 当前v4 G301/T305 RELEASE，无实验进程。下一copy→接收入口等待与F=B单变量
 验证，不能以报告契约补全当交付率修复；其余M0～M5保持未完成。
+
+2026-11-20 960770f2后应用/G-T独立选择软件里程碑：默认OFF，正常SDK广播枚举，
+不将2/3写入文档仅说明交互的gt_negotiate。实际父role在鉴权/IOB前验证并冷记录，
+工具再核READY/native/retained。1526工具含真实SDK头C默认/G/T编译通过；未改core
+数据面，不把模型或旧S结果写成T主动CANCEL成功。两SDK与固定4轮clientT实板待做。
+旧S质量FAIL、RF/唯一封装/第三方/E2E/高目标/AUTO及其余M0～M5继续未完成。

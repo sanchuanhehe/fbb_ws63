@@ -110,6 +110,7 @@ static const uint8_t classification_map[10]={0x00,0xff,0xbf,0xff,0xff,0xff,0xff,
 #endif
 #include "sle_device_discovery.h"
 #include "sle_connection_manager.h"
+#include "audio_control_radio_role.h"
 #include "sle_ssap_client.h"
 #include "sle_ssap_server.h"
 #include "sle_errcode.h"
@@ -469,6 +470,20 @@ static void fail(const char *where,unsigned code)
 #endif
 }
 #if defined(WS63_AUDIO_PCM_SESSION) && defined(WS63_AUDIO_SERVICE_CHANNEL)
+static int requested_radio_role(void)
+{
+#if WS63_AUDIO_PCM_CLIENT_RADIO_ROLE
+    unsigned expected=audio_control_expected_role(WS63_AUDIO_CONTROL_NODE);
+    unsigned valid=native_role==expected;
+    /* Cold Host task boundary, before authentication/IOB installation. This
+     * observes the actual bind; it never overwrites the Controller role. */
+    osal_printk("[AUDIOCTRL] APPLICATION_RADIO_ROLE version=1 node=%u client=%u expected=%u actual=%u acb=%u generation=%u result=%u irq=0\r\n",
+        WS63_AUDIO_CONTROL_NODE,WS63_AUDIO_PCM_CLIENT_RADIO_ROLE-1,expected,
+        native_role,native_acb,generation,valid);
+    if(!valid) { fail("requested_radio_role",(unsigned)AUDIO_E_STATE);return 0; }
+#endif
+    return 1;
+}
 static void fail_prehost_parent_down(unsigned down,unsigned connected)
 {
     /* A valid parent has already existed, but no public backend can report its
@@ -1690,7 +1705,7 @@ void ws63_audio_control_poll(void *unused)
         } else {
             sle_addr_t own={.type=0,.addr={2,0x63,0,0,0,WS63_AUDIO_CONTROL_NODE}};
             sle_announce_param_t announce={0}; announce.own_addr=own; announce.announce_handle=1;
-            announce.announce_mode=SLE_ANNOUNCE_MODE_CONNECTABLE_SCANABLE; announce.announce_gt_role=SLE_ANNOUNCE_ROLE_T_CAN_NEGO;
+            announce.announce_mode=SLE_ANNOUNCE_MODE_CONNECTABLE_SCANABLE; announce.announce_gt_role=audio_control_announce_role();
             announce.announce_level=SLE_ANNOUNCE_LEVEL_NORMAL; announce.announce_channel_map=7;
             announce.announce_interval_min=800; announce.announce_interval_max=800; announce.conn_interval_min=PARENT_INITIAL_NATIVE; announce.conn_interval_max=PARENT_INITIAL_NATIVE; announce.conn_supervision_timeout=PARENT_TIMEOUT_NATIVE;
             sle_announce_data_t data={.announce_data=(uint8_t *)name,.announce_data_len=sizeof(name),.seek_rsp_data=(uint8_t *)name,.seek_rsp_data_len=sizeof(name)};
@@ -1728,6 +1743,7 @@ void ws63_audio_control_poll(void *unused)
             if(parent!=AUDIO_OK) { fail("llcp_bind",(unsigned)parent);return; }
             attempt_acquired|=ACQUIRED_LLCP;
             osal_printk("[AUDIOCTRL] LLCP_BOUND acb=%u role=%u generation=%u host_tid=%ld\r\n",native_acb,native_role,generation,osal_get_current_tid());
+            if(!requested_radio_role())return;
         }
         if(parent_auth.state==WS63_AUTH_IDLE) {
             audio_result auth=ws63_parent_auth_arm_before_media(&parent_auth,conn,native_acb,generation,&peer);
@@ -1777,6 +1793,9 @@ void ws63_audio_control_poll(void *unused)
         ACQUISITION_PROBE(4);
 #endif
         osal_printk("[AUDIOCTRL] LLCP_BOUND acb=%u role=%u generation=%u host_tid=%ld\r\n",native_acb,native_role,generation,osal_get_current_tid());
+#if defined(WS63_AUDIO_PCM_SESSION) && defined(WS63_AUDIO_SERVICE_CHANNEL)
+        if(!requested_radio_role())return;
+#endif
 #endif
 #ifdef WS63_AUDIO_IOB_ESTABLISH
         audio_iob_lifecycle_bind(native_acb,native_role,generation);
