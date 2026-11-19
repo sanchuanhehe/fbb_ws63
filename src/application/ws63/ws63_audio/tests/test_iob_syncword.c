@@ -40,9 +40,21 @@ int main(void)
             assert(audio_iob_syncword_encode(pid,frame,out)==AUDIO_OK);
             for(unsigned word=0;word<2;word++) for(unsigned byte=0;byte<4;byte++)
                 hash=(hash^((out[word]>>(byte*8))&255u))*16777619u;
-            if(!frame && audio_iob_syncword_validate(pid,frame)!=AUDIO_OK) ++rejected;
+            audio_result valid=audio_iob_syncword_validate(pid,frame);
+            uint32_t checked[2]={0x12345678u,0xabcdef01u};
+            assert(audio_iob_syncword_encode_validated(pid,frame,checked)==valid);
+            if(valid==AUDIO_OK)assert(!memcmp(checked,out,sizeof(out)));
+            else assert(checked[0]==0x12345678u && checked[1]==0xabcdef01u);
+            if(!frame && valid!=AUDIO_OK) ++rejected;
         }
     }
     assert(hash==0x7aa2d5c7u && rejected==43);
+    for(unsigned n=0;n<4;n++) {
+        out[0]=1;out[1]=2;
+        audio_result expected=n==0?AUDIO_E_ARGUMENT:n==1?AUDIO_E_UNSUPPORTED:AUDIO_E_DATA;
+        assert(audio_iob_syncword_encode_validated(n==0?0x1000000u:n==1?1u:n==2?0xffffffu:14u,
+            n==1?2u:0u,out)==expected && !memcmp(out,unchanged,sizeof(out)));
+    }
+    assert(audio_iob_syncword_encode_validated(1,0,NULL)==AUDIO_E_ARGUMENT);
     puts("512 derived BCH/LFSR vectors and invalid PID constraints PASS; no RF proof");return 0;
 }

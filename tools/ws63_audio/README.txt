@@ -1,3 +1,11 @@
+2026-11-19 单次同步字编码对照
+  configs/pcm-body-identity-encoding.json复用同一标准BODY3s构建/采集入口，固定ABBA。
+  B仅pure identity从validate+encode的重复算法改为一次checked encode；cache仍OFF。
+  新manifest pcm_crypto_identity_encode_version1，原0保持；实际ELF的单次编码/约束/
+  live_parent调用审核写crypto-identity-encoding-link-audit.json。缺失即拒绝新范围。
+  依赖和烧录/复位/只读清点副作用同下方现有工具；不会操作309/RF/LA或音频外设。
+  代码/测试不是硬件耗时或质量通过。精确冻结/复现见periodic-identity-cost.md最新节。
+
 2026-11-19 BODY实际选图证据
   标准BODY新构建声明service_channel_selected_parent_version=2，复用MEDIA1原有最多8条
   CHANGE父transition快照和退休task出口；没有启用MEDIA参数更新或增大工作history。

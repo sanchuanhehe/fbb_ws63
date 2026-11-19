@@ -2048,6 +2048,9 @@ def main():
         if a.pcm_crypto_identity_cache:
             from parent_auth_evidence import linked_identity_cache
             (out/'crypto-identity-cache-link-audit.json').write_text(json.dumps(linked_identity_cache(disassembly,out),indent=2)+'\n')
+        if a.pcm_secure:
+            from parent_auth_evidence import linked_identity_encoding
+            (out/'crypto-identity-encoding-link-audit.json').write_text(json.dumps(linked_identity_encoding(disassembly,out),indent=2)+'\n')
         if a.pcm_secure:(out/'secure-pcm-link-audit.json').write_text(json.dumps(linked_secure_pcm(disassembly,out,media_rebind=True),indent=2)+'\n')
     # Produce the same loader/app package shape used by the authorized flasher,
     # while the candidate retains a distinct name and never rewrites backups.
@@ -2209,6 +2212,7 @@ def main():
         'pcm_secure_experiment':a.pcm_secure,
         'pcm_retained_restart_version':int(a.pcm_retained_restart),
         'pcm_secure_rebind_version':int(a.pcm_secure),
+        'pcm_crypto_identity_encode_version':int(a.pcm_secure),
         'pcm_crypto_identity_cache_version':1 if a.pcm_crypto_identity_cache else 0,
         'pcm_psk4m_experiment':a.pcm_psk4m,
         'pcm_1440_pool_experiment':a.pcm_1440_pool,

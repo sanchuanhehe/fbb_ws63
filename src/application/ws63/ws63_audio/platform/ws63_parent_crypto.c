@@ -220,9 +220,8 @@ audio_result ws63_parent_crypto_ready(uint16_t acb,uint32_t generation)
 }
 static audio_result identity(uint32_t id,uint32_t *mask)
 {
-    audio_result r=audio_iob_syncword_validate(id,0);uint32_t words[2];
+    uint32_t words[2];audio_result r=audio_iob_syncword_encode_validated(id,0,words);
     if(!id || r!=AUDIO_OK)return AUDIO_E_UNSUPPORTED;
-    r=audio_iob_syncword_encode(id,0,words);if(r!=AUDIO_OK)return r;
     *mask=words[0];return AUDIO_OK;
 }
 audio_result ws63_parent_crypto_reserve_iob(uint16_t acb,uint32_t gen,uint32_t epoch,

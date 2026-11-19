@@ -75,6 +75,14 @@ class BodyRestart(unittest.TestCase):
             with self.assertRaises(ValueError):restart_observation(raw,1,duration_ms=v)
         self.assertFalse(all(restart_observation(raw,1,duration_ms=3000)['checks'].values()))
 
+    def test_single_encoding_revision_is_explicit_paired_and_not_an_RF_claim(self):
+        b=dict(restart_build(),pcm_crypto_identity_encode_version=1)
+        periodic_body_capture_profile({'23121301':b,'23121305':dict(restart_build(2),pcm_crypto_identity_encode_version=1)})
+        for v in (True,2,'1',None):
+            with self.assertRaises(ValueError):periodic_body_profile(dict(b,pcm_crypto_identity_encode_version=v))
+        with self.assertRaises(ValueError):periodic_body_capture_profile({'23121301':b,'23121305':restart_build(2)})
+        self.assertFalse(periodic_body_profile(b)['full_acceptance'])
+
     def test_missing_declaration_and_unverified_modes_remain_closed(self):
         b=restart_build()
         for k,v in [('pcm_body_restart_version',True),('pcm_body_restart_version',0),

@@ -479,3 +479,28 @@ def crypto_env_edge(assembly,layout,symbols,map_text,live,target):
     """Existing pinned getter ABI, through the shared strict veneer checker."""
     return rom_callback_edge(assembly,layout,symbols,map_text,live,target,
         'evt_task_comm_env_get','__wrap_evt_task_comm_env_get',0x14cc88)
+
+
+def linked_identity_encoding(assembly,build):
+    """Bounded actual FUNC calls: one encode plus the same pure constraints.
+
+    No claim about CPU cycles, whole IRQ duration, native radio or PCM quality.
+    """
+    from kernel_context_evidence import image_layout,selected_functions
+    from wake_budget_evidence import _sites
+    names=('identity','audio_iob_syncword_encode_validated','audio_iob_syncword_validate',
+        'audio_iob_syncword_encode','validate_words','ws63_parent_crypto_iob_live','live_parent')
+    selected=selected_functions(image_layout(build),assembly,names)
+    code={k:v['instructions'] for k,v in selected.items()}
+    checked=code['audio_iob_syncword_encode_validated'];identity=code['identity']
+    checks=dict(identity_uses_checked_once=len(_sites(identity,'audio_iob_syncword_encode_validated'))==1,
+        identity_has_no_second_encode=not _sites(identity,'audio_iob_syncword_encode') and not _sites(identity,'audio_iob_syncword_validate'),
+        checked_encodes_once=len(_sites(checked,'audio_iob_syncword_encode'))==1,
+        checked_validates_encoded_words=len(_sites(checked,'validate_words'))==1,
+        legacy_validator_preserved=len(_sites(code['audio_iob_syncword_validate'],'audio_iob_syncword_encode'))==1 and
+            len(_sites(code['audio_iob_syncword_validate'],'validate_words'))==1,
+        live_parent_rechecked=bool(_sites(code['ws63_parent_crypto_iob_live'],'live_parent')),
+        live_identity_still_checked=bool(_sites(code['ws63_parent_crypto_iob_live'],'identity')))
+    if not all(checks.values()):raise ValueError('checked identity actual selected-call audit failed: '+repr(checks))
+    return dict(version=1,selected=selected,checks=checks,full_acceptance=False,
+        scope='selected actual FUNC calls only; no operation time/WCET/whole security or media proof')

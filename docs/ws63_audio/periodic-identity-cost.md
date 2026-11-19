@@ -1,3 +1,37 @@
+# 2026-11-19 单次同步字编码/校验接续（硬件尚待执行）
+
+接续a3afebac四轮3s正式BODY：220次Host准入晚、459派发晚、713补零，原FAIL不改。
+原有R1_SOURCE_POST/FLUSH与R1_RX_CHAIN样本显示部分决策发生在同一源post的flush内；
+TX结束前已存在原生RX排队。例G301 round1 group15原生enqueue3290730..3290737、
+Host take3291881、projected3292449、目标3292899、决策3292967；group35更晚取出。
+墙钟含IRQ/抢占，不认定全部2.2..2.9ms为TX纯CPU；派发晚亦不推为空口丢包。
+静态collection预算已是有界整数计算，未以无测量依据新增缓存或删实时复核。
+
+独立核对当前未启用cache路径：ws63_parent_crypto::identity调用validate再encode，
+而validate内部已encode一次。当前实际旧ELF保留两个命名调用；重复的是相同公开ID的
+BCH/LFSR纯函数，不是Host/Controller时钟、key/IV或资源状态。既有crypto-identity-cache
+为不同已测方案，本轮保持OFF，不重建/叠加该缓存或新调度变体。
+
+新增audio_iob_syncword_encode_validated只算一次，再执行与原validate共用的完整序列
+约束，成功才写output，非法序列/参数/帧型不修改output。原raw encode语义不变；
+原validate仍独立编码校验。私有identity仍拒绝ID0/不支持ID并保留UNSUPPORTED语义。
+parent/child存活、鉴权/加密、owner/generation/epoch/id、env、SED类型/保护/同步字
+实时检查与原查询顺序完全保留，仍在原锁范围；不扩大安全重用或cache生命周期。
+没有增加BSS/PCM队列/credit，也不改PCM/BODY/地址/MIC/无线/r1/2ms/60ms/源优先级。
+
+5相关Clang ASan/UBSan通过：512既有独立导出BCH/LFSR字向量、原FNV/reject数不变，
+新增checked结果/非法output保持；真实parent crypto及cache/两个错误child-key模型。
+cache模型分别计数外部checked API与原validate/raw encode，不虚增内部调用计数；
+cached live仍无纯计算且任务鉴权/加密查询逐次执行。1457工具测试通过，含缺失/重复/
+绕过校验或live_parent调用的反例。新SDK须通过实际FUNC单次encode+同一约束调用见证，
+manifest pcm_crypto_identity_encode_version1与legacy0成对隔离；这些不是耗时/IRQ或
+硬件性能证明。源/模型/工具/精确命令保留identity-encoding-software-20261119-r1。
+
+configs/pcm-body-identity-encoding.json冻结A301/B301/B305/A305、每端两代名义3s/40s
+观察，候选构建后直接实板。A沿用6b64ebd8已测同参数镜像，B仅此纯计算修改。
+所有质量FAIL、代次/首捕获/真实map/STOP/START/RELEASE及资源门槛保留，不改旧报告；
+无完整恢复/校准E2E/高格式低时延/AUTO/SLE/第三方/长测或M0～M5完成声明，goal ACTIVE。
+
 # 2026-11-19 f9b28de1：固定实板4轮尝试，3轮完成PCM，最后A在PCM前失败
 
 完整goal ACTIVE。承接下节的软件冻结，未修改任何封装、F/D布局、PCM、r1、2ms、

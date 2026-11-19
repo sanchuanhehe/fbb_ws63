@@ -56,6 +56,35 @@ class IdentityCache(unittest.TestCase):
                     dict(b,pcm_crypto_identity_cache_version=0),dict(b,pcm_secure_experiment=False)):
             with self.assertRaises(ValueError):campaign_profile({'a':b,'b':bad})
 
+    def test_single_encoding_audit_rejects_bypass_and_duplicate_sites(self):
+        from unittest.mock import patch
+        from parent_auth_evidence import linked_identity_encoding
+        from pathlib import Path
+        import copy
+        calls={'identity':['audio_iob_syncword_encode_validated'],
+            'audio_iob_syncword_encode_validated':['audio_iob_syncword_encode','validate_words'],
+            'audio_iob_syncword_validate':['audio_iob_syncword_encode','validate_words'],
+            'audio_iob_syncword_encode':[],'validate_words':[],
+            'ws63_parent_crypto_iob_live':['live_parent','identity'],'live_parent':[]}
+        def run(edges):
+            names={n:0x1000+i*0x100 for i,n in enumerate(edges)}
+            selected={n:dict(instructions=[(names[n]+i*4,'jal',f'{names[c]:x} <{c}>')
+                for i,c in enumerate(targets)]) for n,targets in edges.items()}
+            with patch('kernel_context_evidence.image_layout',return_value={}),patch(
+                'kernel_context_evidence.selected_functions',return_value=selected):
+                return linked_identity_encoding('',Path('/synthetic-not-device'))
+        good=run(calls);self.assertTrue(all(good['checks'].values()));self.assertFalse(good['full_acceptance'])
+        for caller,target,op in (('identity','audio_iob_syncword_encode_validated','remove'),
+            ('identity','audio_iob_syncword_encode_validated','append'),('identity','audio_iob_syncword_encode','append'),
+            ('audio_iob_syncword_encode_validated','audio_iob_syncword_encode','append'),
+            ('audio_iob_syncword_encode_validated','validate_words','remove'),
+            ('audio_iob_syncword_validate','audio_iob_syncword_encode','remove'),
+            ('ws63_parent_crypto_iob_live','live_parent','remove'),('ws63_parent_crypto_iob_live','identity','remove')):
+            bad=copy.deepcopy(calls)
+            if op=='remove':bad[caller].remove(target)
+            else:bad[caller].append(target)
+            with self.subTest(caller=caller,target=target,op=op),self.assertRaises(ValueError):run(bad)
+
     def test_real_environment_edge_requires_executable_pinned_four_byte_veneer(self):
         from parent_auth_evidence import crypto_env_edge
         asm='0014cc88 <__wrap_evt_task_comm_env_get>:\n 14cc88: a3adf0fb j16 32bec2 <evt_task_comm_env_get>\n'

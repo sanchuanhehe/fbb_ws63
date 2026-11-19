@@ -1154,6 +1154,12 @@ def periodic_body_capture(folder):
                     ('map_report','selected_parent_report'),('selected_parent_report','ws63_native_iob_selected_parent_read'))}
                 if proof.get('version')!=2 or set(proof.get('checks',{}))!=edges or any(v is not True for v in proof['checks'].values()):
                     raise ValueError('actual BODY selected-parent capture/report link witness missing')
+            if build.get('pcm_crypto_identity_encode_version',0)==1:
+                proof=json.loads((path/'crypto-identity-encoding-link-audit.json').read_bytes())
+                keys={'identity_uses_checked_once','identity_has_no_second_encode','checked_encodes_once',
+                    'checked_validates_encoded_words','legacy_validator_preserved','live_parent_rechecked','live_identity_still_checked'}
+                if type(proof.get('version')) is not int or proof['version']!=1 or set(proof.get('checks',{}))!=keys or any(v is not True for v in proof['checks'].values()):
+                    raise ValueError('actual single-encode identity link witness missing')
             # This helper's historical role argument selects application boot
             # node. The actual G/T role below comes ONLY from the READY row.
             data,selection=campaign_boot_epoch(folder/(serial+'.uart.bin'),campaign,b['node']-1)

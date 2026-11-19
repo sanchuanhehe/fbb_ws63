@@ -1,0 +1,92 @@
+{
+  "version": 1,
+  "reference_recipe": "pcm-body-duration.json",
+  "reference_recipe_sha256": "5b0865839e147d73e192fbbf73538160409ec4eb62674219503311d94cca1684",
+  "arguments": [
+    "--service-db",
+    "--service-properties",
+    "--service-config",
+    "--service-channel",
+    "--pcm-session",
+    "--startup-policy",
+    "ready-gate",
+    "--iob-open-lead-events",
+    "20",
+    "--parent-timeout-ms",
+    "5000",
+    "--pcm-duration-ms",
+    "3000",
+    "--pcm-body-periodic",
+    "--pcm-secure",
+    "--parent-fresh-pair",
+    "--pcm-layout-capture",
+    "--pcm-tx-envelope",
+    "--pcm-rx-envelope",
+    "--pcm-post-phases",
+    "--pcm-body-task-service",
+    "--pcm-rx-admission-trace",
+    "--pcm-body-host-budget-us",
+    "2000",
+    "--pcm-pre-tx-ingress",
+    "--pcm-tx-native-frontier",
+    "--pcm-source-priority",
+    "--pcm-restart",
+    "--pcm-tx-checked-copy"
+  ],
+  "images": {
+    "A": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-body-selected-map-node1-20261119-r1",
+        "files": {
+          "manifest.json": "ebe2ea6e7329cc4bd41bee05ebc3b2a5a68ac768e48651bdaf0c384f8c55ec02",
+          "ws63-audio.elf": "a1dbcdd9842a99033bd86f47031e83efe62f0113553d4b3bb081ea20451b17f6",
+          "ws63-audio-sign.bin": "ae7386fa3baf685a1cdda602f2f647690b5d9bec8d13a0623a01acbad25761f4"
+        },
+        "SRAM_inputs": 130496,
+        "selected_OPEN": 2912,
+        "entry_OPEN_sum": 2944
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-body-selected-map-node2-20261119-r1",
+        "files": {
+          "manifest.json": "e604ade25121b078c12083d0db7a7cce2feb76d47ebc447af3521a776f0c9366",
+          "ws63-audio.elf": "4c0fec831585c5d92f7b800587e85b1d30ceba113072e6d00be4b16ba073fe38",
+          "ws63-audio-sign.bin": "825cb0e4ccc03ace2744684a922ae802839ea015ee5346649e2dc56c212491cc"
+        },
+        "SRAM_inputs": 130496,
+        "selected_OPEN": 2912,
+        "entry_OPEN_sum": 2944
+      }
+    ]
+  },
+  "rounds": [
+    {
+      "index": 1,
+      "arm": "A",
+      "G": "23121301"
+    },
+    {
+      "index": 2,
+      "arm": "B",
+      "G": "23121301"
+    },
+    {
+      "index": 3,
+      "arm": "B",
+      "G": "23121305"
+    },
+    {
+      "index": 4,
+      "arm": "A",
+      "G": "23121305"
+    }
+  ],
+  "streams_per_boot": 2,
+  "source_trigger_ms": 3000,
+  "observation_seconds": 40,
+  "scope": "Only pure crypto identity encode+validation calculation changes from two encodes to one; cache remainsOFF and all live auth/cipher/native/SED checks retained. Same standard BODY/3s/timing/radio/cache/credit. Finite ABBA, no RF or worst-case latency claim.",
+  "full_acceptance": false,
+  "device_effects": "Authorized301/305 app flash/reset and retired-only13field halt/read/resume; no other device. Reuse final A install for first fresh-reset control if exact prior metadata/quiet proof matches; no forced cleanup."
+}

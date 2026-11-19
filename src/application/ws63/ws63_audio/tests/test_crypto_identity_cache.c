@@ -3,13 +3,16 @@
 #define main legacy_crypto_main
 #include "test_parent_crypto.c"
 #undef main
-static unsigned validations,encodings;
+static unsigned validations,encodings,checked_encodings;
 audio_result __real_audio_iob_syncword_validate(uint32_t,uint8_t);
 audio_result __real_audio_iob_syncword_encode(uint32_t,uint8_t,uint32_t *);
 audio_result __wrap_audio_iob_syncword_validate(uint32_t id,uint8_t frame)
 { ++validations;return __real_audio_iob_syncword_validate(id,frame); }
 audio_result __wrap_audio_iob_syncword_encode(uint32_t id,uint8_t frame,uint32_t *words)
 { ++encodings;return __real_audio_iob_syncword_encode(id,frame,words); }
+audio_result __real_audio_iob_syncword_encode_validated(uint32_t,uint8_t,uint32_t *);
+audio_result __wrap_audio_iob_syncword_encode_validated(uint32_t id,uint8_t frame,uint32_t *words)
+{ ++checked_encodings;return __real_audio_iob_syncword_encode_validated(id,frame,words); }
 static uint32_t setup(ws63_parent_crypto *p,uint32_t epoch)
 {
     reg(3)[2]=0xf00;authenticated=encrypted=1;alive=1;
@@ -19,9 +22,9 @@ static uint32_t setup(ws63_parent_crypto *p,uint32_t epoch)
     }
     uint32_t id=0;assert(ws63_parent_crypto_reserve_iob(3,9,epoch,0,&id)==AUDIO_OK);
     construct(id,0);
-    unsigned before=validations;
+    unsigned before=checked_encodings;
     assert(ws63_parent_crypto_install_iob(3,9,epoch,id,1,0)==AUDIO_OK);
-    assert(validations==before+1); /* independent cold revalidation still runs */
+    assert(checked_encodings==before+1); /* independent cold revalidation still runs */
     assert(p->identity_cache.valid==1 && p->identity_cache.generation==9 &&
         p->identity_cache.epoch==epoch && p->identity_cache.id==id && p->identity_cache.acb==3);
     return id;
@@ -34,11 +37,11 @@ static void release(ws63_parent_crypto *p,uint32_t epoch)
 static void exercise(void)
 {
     ws63_parent_crypto p={0};uint32_t id=setup(&p,1);
-    unsigned v=validations,e=encodings,a=auth_queries,c=encryption_queries;
+    unsigned v=validations,e=encodings,q=checked_encodings,a=auth_queries,c=encryption_queries;
     for(unsigned i=0;i<16;i++)assert(ws63_parent_crypto_iob_live(3,9,1,id,1)==AUDIO_OK);
-    assert(validations==v && encodings==e && auth_queries==a+16 && encryption_queries==c+16);
+    assert(validations==v && encodings==e && checked_encodings==q && auth_queries==a+16 && encryption_queries==c+16);
     irq=1;for(unsigned i=0;i<16;i++)assert(ws63_parent_crypto_iob_live(3,9,1,id,1)==AUDIO_OK);irq=0;
-    assert(validations==v && encodings==e && auth_queries==a+16 && encryption_queries==c+16);
+    assert(validations==v && encodings==e && checked_encodings==q && auth_queries==a+16 && encryption_queries==c+16);
     ws63_parent_crypto_observation o;
     assert(ws63_parent_crypto_observe(&p,&o)==AUDIO_OK && o.cache_hits==32 &&
         !o.cache_misses && !o.cache_rejected && o.cache_installs==1 && !o.cache_clears);
@@ -52,24 +55,24 @@ static void exercise(void)
         default:p.identity_cache.mask^=1;break;
         }
         assert(ws63_parent_crypto_iob_live(3,9,1,id,1)==AUDIO_E_SECURITY);
-        assert(validations==v && encodings==e); /* cannot hide behind recomputation */
+        assert(validations==v && encodings==e && checked_encodings==q); /* cannot hide behind recomputation */
     }
     p.identity_cache=saved;
     uint32_t original_id=p.claim_id;p.claim_id++;
     assert(ws63_parent_crypto_iob_live(3,9,1,p.claim_id,1)==AUDIO_E_SECURITY);
-    assert(validations==v && encodings==e);p.claim_id=original_id;
+    assert(validations==v && encodings==e && checked_encodings==q);p.claim_id=original_id;
     assert(ws63_parent_crypto_iob_live(3,9,2,id,1)==AUDIO_E_SECURITY);
     assert(ws63_parent_crypto_iob_live(3,10,1,id,1)==AUDIO_E_STALE);
-    assert(validations==v && encodings==e);
+    assert(validations==v && encodings==e && checked_encodings==q);
     reg(1)[3]^=1;assert(ws63_parent_crypto_iob_live(3,9,1,id,1)==AUDIO_E_SECURITY);reg(1)[3]^=1;
     reg(1)[2]^=0x100;irq=1;assert(ws63_parent_crypto_iob_live(3,9,1,id,1)==AUDIO_E_SECURITY);irq=0;reg(1)[2]^=0x100;
-    assert(validations==v && encodings==e); /* SED checks never cached */
+    assert(validations==v && encodings==e && checked_encodings==q); /* SED checks never cached */
     uint32_t other=id+1;while(audio_iob_syncword_validate(other,0)!=AUDIO_OK)++other;
-    v=validations;e=encodings;
+    v=validations;e=encodings;q=checked_encodings;
     assert(ws63_parent_crypto_iob_live(3,9,1,other,1)==AUDIO_E_SECURITY);
-    assert(validations==v+1 && encodings==e+1); /* legacy foreign-ID path */
-    v=validations;assert(ws63_parent_crypto_iob_live(3,9,1,0,1)==AUDIO_E_UNSUPPORTED);
-    assert(validations==v+1);
+    assert(validations==v && encodings==e && checked_encodings==q+1); /* legacy foreign-ID path */
+    q=checked_encodings;assert(ws63_parent_crypto_iob_live(3,9,1,0,1)==AUDIO_E_UNSUPPORTED);
+    assert(checked_encodings==q+1);
     release(&p,1);assert(p.observation.cache_clears==1);
     id=setup(&p,2);assert(p.observation.cache_installs==2 && p.identity_cache.epoch==2);
     assert(ws63_parent_crypto_iob_live(3,9,1,id,1)==AUDIO_E_SECURITY);
@@ -79,14 +82,14 @@ static void exercise(void)
 static void parent_faults(void)
 {
     for(unsigned cause=0;cause<4;cause++) {
-        ws63_parent_crypto p={0};uint32_t id=setup(&p,1);unsigned v=validations,e=encodings;
+        ws63_parent_crypto p={0};uint32_t id=setup(&p,1);unsigned v=validations,e=encodings,q=checked_encodings;
         if(cause==0)authenticated=0;
         else if(cause==1)encrypted=0;
         else if(cause==2)reg(3)[2]=0;
         else alive=0;
         assert(ws63_parent_crypto_iob_live(3,9,1,id,1)==AUDIO_E_SECURITY);
         assert(!p.identity_cache.valid && !p.identity_cache.mask && !p.sealed && p.iso_active);
-        assert(validations==v && encodings==e && p.observation.cache_rejected==1 && p.observation.cache_clears==1);
+        assert(validations==v && encodings==e && checked_encodings==q && p.observation.cache_rejected==1 && p.observation.cache_clears==1);
         assert(ws63_parent_crypto_retire(&p)==AUDIO_E_BUSY);
         alive=1;authenticated=encrypted=1;release(&p,1);retired(&p);
     }

@@ -33,10 +33,9 @@ audio_result audio_iob_syncword_encode(uint32_t pid,uint8_t frame,uint32_t words
     } else return AUDIO_E_UNSUPPORTED;
     words[0]=(uint32_t)code;words[1]=(uint32_t)(code>>32);return AUDIO_OK;
 }
-audio_result audio_iob_syncword_validate(uint32_t pid,uint8_t frame)
+/* Pure constraints on the just-encoded words; no identity/liveness cache. */
+static __attribute__((noinline)) audio_result validate_words(uint8_t frame,const uint32_t words[2])
 {
-    uint32_t words[2];audio_result result=audio_iob_syncword_encode(pid,frame,words);
-    if(result!=AUDIO_OK) return result;
     if(frame==1) return words[0]==0x6d226540u && words[1]==0x7de7585cu ? AUDIO_E_DATA:AUDIO_OK;
     if(words[0]==0x5a2bda62u) return AUDIO_E_DATA;
     unsigned previous=words[0]&1u,run=1,transitions=0;
@@ -46,4 +45,18 @@ audio_result audio_iob_syncword_validate(uint32_t pid,uint8_t frame)
         else { ++transitions;run=1;previous=current; }
     }
     return transitions>=26 ? AUDIO_E_DATA:AUDIO_OK;
+}
+
+audio_result audio_iob_syncword_validate(uint32_t pid,uint8_t frame)
+{
+    uint32_t words[2];audio_result result=audio_iob_syncword_encode(pid,frame,words);
+    return result==AUDIO_OK?validate_words(frame,words):result;
+}
+audio_result audio_iob_syncword_encode_validated(uint32_t pid,uint8_t frame,uint32_t out[2])
+{
+    if(!out)return AUDIO_E_ARGUMENT;
+    uint32_t words[2];audio_result result=audio_iob_syncword_encode(pid,frame,words);
+    if(result==AUDIO_OK)result=validate_words(frame,words);
+    if(result==AUDIO_OK){out[0]=words[0];out[1]=words[1];}
+    return result;
 }
