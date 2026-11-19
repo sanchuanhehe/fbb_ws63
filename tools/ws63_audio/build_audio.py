@@ -878,7 +878,14 @@ def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,pla
         edges['channel_preserves_source_origin']=('ws63_service_channel_submit_origin','ws63_native_tx_submit_input_window')
         edges['body_receive_validates_standard_identity']=('rx','audio_periodic_push_identified_resolved' if ready_project else 'audio_periodic_push_identified')
         edges['body_submit_uses_owned_SDU_encoder']=('body_submit','ws63_service_timing_submit_periodic')
-    tx_sdu_map=service_tx_submit_link(disassembly,edges['channel_preserves_source_origin'][1],body_transport=body_transport,body_periodic=body_periodic,symbols=symbols)
+        if media_update:
+            for key in ('media_preserves_source_origin','media_cutover_preserves_source_origin','media_cutover_uses_same_submit'):edges.pop(key)
+            edges['body_submit_uses_owned_SDU_encoder']=('body_submit','ws63_service_update_submit_periodic')
+            edges.update(body_accepted_axis=('ws63_service_update_submit_periodic','ws63_native_iob_update_timeline'),
+                body_current_axis=('ws63_service_update_submit_periodic','ws63_service_timing_submit_periodic'),
+                body_cutover_axis=('ws63_service_update_submit_periodic','ws63_service_timing_submit_periodic_cutover'),
+                body_same_encoder=('ws63_service_timing_submit_periodic_cutover','ws63_service_timing_submit_periodic'))
+    tx_sdu_map=service_tx_submit_link(disassembly,edges['channel_preserves_source_origin'][1],body_transport=body_transport,body_periodic=body_periodic,symbols=symbols,media_update=media_update and body_periodic)
     checks={}
     for label,(caller,callee) in edges.items():
         # GCC already splits the baseline report into report.part.N. Accept
@@ -1087,13 +1094,18 @@ def main():
     p.add_argument('--pcm-wrong-key-role',type=int,choices=(0,1),help='negative secure test: flip one child-key bit at installation on G0 or T1 only; parent key unchanged')
     p.add_argument('--pcm-client-radio-role',choices=('G','T'),help='isolated retained BODY CANCEL: normal SDK announcer requests the opposite role; actual parent/child role verification, no Controller role writes')
     p.add_argument('--pcm-body-due-first',action='store_true',help='isolated retained relay BODY: serve already-due held SDUs before native ingress at Host entry using original full guards; no deadline/radio/queue change')
+    p.add_argument('--pcm-body-media-update',action='store_true',help='isolated retained standard BODY: reuse normal phase-only MEDIA installer and accepted SDU axes; no full geometry/AUTO claim')
     a=p.parse_args()
+    if a.pcm_body_media_update:
+        if not a.pcm_body_periodic:p.error('--pcm-body-media-update requires the explicit periodic BODY profile')
+        a.iob_media_update=True
     if a.pcm_body_periodic:
-        defaults=vars(p.parse_args([a.name]));allowed={'name','artifact_root','control_node','service_db','service_properties','service_config',
+        defaults=vars(p.parse_args([a.name]));allowed={'name','artifact_root','control_node','service_db','service_properties','service_config','pcm_body_media_update','iob_media_update',
             'service_channel','pcm_session','startup_policy','iob_open_lead_events','parent_timeout_ms','pcm_duration_ms',
             'pcm_body_periodic','pcm_body_due_first','pcm_stop_cancel','pcm_client_radio_role','pcm_host_continuation','pcm_controller_clock_capture','pcm_controller_clock_use','pcm_relay_source','pcm_post_tx_cost','pcm_source_handoff','pcm_restart','pcm_tx_checked_copy','pcm_rx_checked_copy','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us','pcm_pre_tx_ingress','pcm_tx_native_frontier','pcm_source_priority','pcm_body_control_service','pcm_tx_irq_cost','pcm_ready_project','pcm_host_stages','pcm_host_history'}
         if a.pcm_controller_clock_capture!=a.pcm_controller_clock_use:
             p.error('periodic BODY clock experiment requires the paired existing Controller capture+provider')
+        if a.iob_media_update and not a.pcm_body_media_update:p.error('BODY MEDIA requires its explicit intersection selection')
         if a.pcm_controller_clock_use and not (a.pcm_ready_project and a.pcm_restart and a.pcm_pre_tx_ingress):
             p.error('BODY Controller provider requires retained ready-projection/pre-TX baseline')
         capture=(a.pcm_layout_capture,a.pcm_tx_envelope,a.pcm_rx_envelope)
@@ -1194,6 +1206,13 @@ def main():
         a.parent_auth_after_pcm,a.pcm_duration_ms is not None))):
         p.error('--device-discovery requires the baseline ready-gated service/Host owner and excludes PCM/security experiments')
     a.pcm_body_restart=bool(a.pcm_body_periodic and a.pcm_restart)
+    if a.pcm_body_media_update and not (a.pcm_body_restart and a.pcm_secure and a.parent_fresh_pair and
+        a.pcm_source_priority and a.pcm_relay_source and a.pcm_source_handoff and a.pcm_ready_project and
+        a.pcm_tx_checked_copy and a.pcm_stop_cancel and a.pcm_client_radio_role=='T' and
+        a.pcm_duration_ms==3000 and a.pcm_body_host_budget_us==2000 and
+        not any((a.pcm_body_due_first,a.pcm_host_continuation,a.pcm_body_control_service,a.pcm_tx_block_start,
+            a.pcm_controller_clock_use,a.pcm_crypto_identity_cache,a.pcm_rx_checked_copy))):
+        p.error('BODY MEDIA requires exact retained3000ms secure T-client relay/ready/CANCEL baseline; other candidates excluded')
     if a.pcm_body_restart and not (a.pcm_secure and a.parent_fresh_pair and a.pcm_source_priority and
         a.pcm_rx_admission_trace and a.pcm_body_host_budget_us==2000 and
         a.pcm_layout_capture and a.pcm_tx_envelope and a.pcm_rx_envelope and
@@ -1330,7 +1349,7 @@ def main():
     if a.pcm_period_switch and a.pcm_duration_ms is not None and a.pcm_duration_ms%20:
         p.error('period-switch per-stream duration must be divisible by20ms')
     if a.pcm_stop_cancel and (not a.pcm_session or not a.pcm_restart or a.pcm_recovery or a.pcm_reconfigure or
-        a.pcm_period_switch or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node or a.iob_media_update):
+        a.pcm_period_switch or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node or (a.iob_media_update and not a.pcm_body_media_update)):
         p.error('--pcm-stop-cancel requires isolated normal PCM STOP/START and excludes recovery/parameter-update/fault fixtures')
     if a.pcm_stop_sink_delay_us is not None and not a.pcm_stop_sink_node:p.error('--pcm-stop-sink-delay-us requires --pcm-stop-sink-node')
     if a.pcm_stop_sink_node:
@@ -1485,6 +1504,7 @@ def main():
     env['WS63_AUDIO_IOB_PARAMETERS']=str(int(a.iob_parameters))
     env['WS63_AUDIO_IOB_UPDATE_EMPTY']=str(int(a.iob_update_empty))
     env['WS63_AUDIO_IOB_MEDIA_UPDATE']=str(int(a.iob_media_update))
+    env['WS63_AUDIO_PCM_BODY_MEDIA_UPDATE']=str(int(a.pcm_body_media_update))
     env['WS63_AUDIO_IOB_RUNTIME_EXERCISE']=str(int(a.iob_runtime_exercise))
     env['WS63_AUDIO_PCM_RECEIVE_CACHE_MS']=str(a.pcm_receive_cache_ms or 0)
     env['WS63_AUDIO_IOB_RETIRED_TRACE']=str(int(a.iob_retired_trace))
@@ -1888,7 +1908,7 @@ def main():
     if a.iob_update_empty or a.iob_media_update:
         from update_install_evidence import linked as linked_update_install
         (out/'update-install-link-audit.json').write_text(json.dumps(linked_update_install(disassembly,
-            media=a.iob_media_update,selected_parent=a.iob_media_update),indent=2)+'\n')
+            media=a.iob_media_update,selected_parent=a.iob_media_update,body_periodic=a.pcm_body_media_update),indent=2)+'\n')
     if a.pcm_session and a.service_channel:
         from rx_custody_evidence import linked as linked_rx_custody
         (out/'rx-custody-link-audit.json').write_text(json.dumps(linked_rx_custody(disassembly),indent=2)+'\n')
@@ -2219,6 +2239,7 @@ def main():
         'iob_parameter_exchange_version':1 if a.iob_parameters else 0,
         'iob_update_empty_phase_version':int(a.iob_update_empty),
         'iob_media_update_phase_version':int(a.iob_media_update),
+        'pcm_body_media_update_version':int(a.pcm_body_media_update),
         'iob_media_retirement_version':2*int(a.iob_media_update),
         'iob_parameter_runtime_owner_version':1 if a.iob_parameters else 0,
         'iob_parameter_runtime_exercise_version':1 if a.iob_runtime_exercise else 0,

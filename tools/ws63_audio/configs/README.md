@@ -373,3 +373,22 @@ local queued expiries before programming; not air failure. Final installed
 images are A/T301/G305 after normal RELEASE,13 quiet resources/credit2.
 4018 inputs sealed; scope and commands in post-phase-budget.md. These finite
 source segments do not satisfy long-run/quality/E2E/RF/M0-M5 acceptance.
+`pcm-body-media-update.json` freezes four T-client BODY/update rounds:
+T301/T305/T305/T301, two nominal3s source generations per endpoint,40s observation,
+zero retries. It adds only the explicit BODY/MEDIA intersection to the existing
+client-T retained relay/ready/CANCEL recipe. `build_audio.py NAME --control-node N`
+with this `arguments` list builds without device access; the existing flash,
+control campaign and retired-only snapshot commands retain their documented
+flash/nRESET/halt-resume effects (parent README.txt). Requires the existing SDK,
+compiler, Python dependencies, J-Link/OpenOCD and frozen original backups.
+Outputs, firmware, UART and readbacks belong in artifacts. No RF cable changes.
+
+This is phase-only normal0x25/0x26, not geometry/AUTO capability. New metadata
+`pcm_body_media_update_version=1` is mandatory on both endpoints; default BODY
+continues rejecting unselected MEDIA. Link audits require the actual accepted
+timeline, same BODY publisher and canonical shape guard in addition to the old
+native installer/prefix/readback paths. CLI/tool models do not establish SDK or
+hardware success. Stop further flashes on missing retirement/resource proof;
+preserve every failed round. Formal PCM quality, STOP/START, safe credit return,
+actual update readback and post-retirement formal RX are separate verdicts.
+

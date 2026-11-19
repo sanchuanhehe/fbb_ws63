@@ -574,7 +574,7 @@ def linked_service_timing(assembly,source_budget=False,projected_context=False,r
             required['media_selection']='ws63_service_timing_submit audio_iob_collect_assign_received_cutover'
             required['receipt_uses_accepted_cutover']='audio_iob_collect_assign_received_cutover audio_iob_collect_at_cutover'
     if body_periodic:
-        if not (source_budget and projected_context and receive_budget and radio_anchor and retirement_join and receipt) or media_update or late_complete:
+        if not (source_budget and projected_context and receive_budget and radio_anchor and retirement_join and receipt) or late_complete:
             raise ValueError('isolated periodic BODY owner selections required')
         required.pop('bounded_native_publish')
         required.pop('owned_projected_core')
@@ -583,13 +583,21 @@ def linked_service_timing(assembly,source_budget=False,projected_context=False,r
         required.update(body_timing_bridge='body_submit ws63_service_timing_submit_periodic',
             same_body_timing='ws63_service_timing_submit_periodic ws63_service_timing_submit',
             body_publisher='publish_body_sdu ws63_service_tx_submit_periodic')
+        if media_update:
+            for key in ('media_base','media_cutover','media_same_submit'):required.pop(key)
+            required.update(body_timing_bridge='body_submit ws63_service_update_submit_periodic',
+                body_current_axis='ws63_service_update_submit_periodic ws63_service_timing_submit_periodic',
+                body_accepted_axis='ws63_service_update_submit_periodic ws63_native_iob_update_timeline',
+                body_cutover_bridge='ws63_service_update_submit_periodic ws63_service_timing_submit_periodic_cutover',
+                body_same_bridge='ws63_service_timing_submit_periodic_cutover ws63_service_timing_submit_periodic',
+                body_shape_recheck='cutover_shape audio_iob_update_phase_match')
     if ready_project:
         if not body_periodic or not receive_budget:raise ValueError('ready projection requires budgeted BODY')
         required['rx_actual_projection']='resolve_receive ws63_service_timing_project'
         required['owned_timed_push']='rx audio_periodic_push_identified_resolved'
         required['readonly_stop_fence']='resolve_receive audio_backend_stop_snapshot'
     checks={k:edge(*v.split()) for k,v in required.items()}
-    tx_sdu_map=service_tx_submit_link(assembly,required['owned_submit'].split()[1],body_transport=body_periodic,body_periodic=body_periodic,symbols=symbols) if retirement_join else None
+    tx_sdu_map=service_tx_submit_link(assembly,required['owned_submit'].split()[1],body_transport=body_periodic,body_periodic=body_periodic,symbols=symbols,media_update=media_update and body_periodic) if retirement_join else None
     if retirement_join:checks['owned_submit']=tx_sdu_map['pass_']
     rom_edges={}
     if clock_deadline:

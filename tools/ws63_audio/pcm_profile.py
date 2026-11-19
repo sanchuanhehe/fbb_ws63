@@ -194,6 +194,15 @@ def body_restart_policy(build):
 def periodic_body_profile(build):
     """Read-only explicit v1 candidate policy, NOT hardware capture admission."""
     restart=body_restart_policy(build)
+    media=build.get('pcm_body_media_update_version',0)
+    if type(media) is not int or media not in (0,1) or type(build.get('iob_media_update_phase_version',0)) is not int or build.get('iob_media_update_phase_version',0)!=media:
+        raise ValueError('BODY MEDIA requires matching typed intersection/phase versions')
+    if media and (restart!=1 or build.get('iob_media_retirement_version')!=2 or
+        any(build.get(k)!=v for k,v in (('pcm_relay_source_version',1),('pcm_ready_project_version',1),
+            ('pcm_stop_cancel_version',2),('pcm_application_radio_role_version',1),('pcm_client_radio_role',1))) or
+        any(build.get(k,0) for k in ('pcm_body_due_first_version','pcm_host_continuation_version',
+            'pcm_controller_clock_provider_version','pcm_crypto_identity_cache_version','pcm_rx_checked_copy_version'))):
+        raise ValueError('BODY MEDIA1 requires exact retained T-client relay/ready/CANCEL scope')
     diagnostic=build.get('pcm_rx_identity_diag_version',1)
     if type(diagnostic) is not int or diagnostic not in (1,2):raise ValueError('typed RX diagnostic revision1/2 required')
     budget=body_timing_policy(build)
@@ -208,7 +217,7 @@ def periodic_body_profile(build):
          'pcm_tx_origin_audit','pcm_rx_task_window_audit','pcm_duration_explicit')
     no=('pcm_1440_session_experiment','pcm_psk4m_experiment','pcm_reconfigure_experiment',
         'pcm_recovery_experiment','hci_fragment_probe')
-    zero=('pcm_late_complete_version','pcm_tx_pressure_version','iob_media_update_phase_version',
+    zero=('pcm_late_complete_version','pcm_tx_pressure_version',
           'pcm_stop_slow_version','pcm_stop_slow_node','pcm_stop_slow_us')
     if (not isinstance(build,dict) or any(type(build.get(k)) is not int or build[k]!=v for k,v in ints.items()) or
         any(build.get(k) is not True for k in yes) or
@@ -245,7 +254,7 @@ def periodic_body_profile(build):
     selected=build.get('service_channel_selected_parent_version',0)
     if type(selected) is not int or selected not in (0,2) or selected and (
         build.get('service_channel_first_parent_version')!=1 or build.get('service_channel_map_binding_version')!=1 or
-        type(build.get('iob_media_update_phase_version',0)) is not int or build.get('iob_media_update_phase_version',0)!=0):
+        build.get('iob_media_update_phase_version',0)!=media):
         raise ValueError('BODY selected-parent revision2 requires first/binding evidence and excludes MEDIA update')
     flush=build.get('pcm_source_flush_version',0)
     if type(flush) is not int or flush not in (0,1) or flush and (build.get('pcm_body_task_service_version')!=1 or
@@ -317,7 +326,7 @@ def periodic_body_profile(build):
         raise ValueError('typed partial source observation requires relay owner')
     block=tx_block_start_policy(build)
     chain=rx_admission_policy(build)
-    return dict(stop_cancel_version=cancel,host_continuation_version=continuation,controller_clock_provider_version=provider,period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
+    return dict(body_media_update_version=media,stop_cancel_version=cancel,host_continuation_version=continuation,controller_clock_provider_version=provider,period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
         rx_checked_copy_version=rx_copy,ready_project_version=ready,body_restart_version=restart,block_start_version=block,rx_admission_trace_version=chain,timing_budget=budget,source_flush_version=flush,pre_tx_ingress_version=pre,
         journal_version=build.get('pcm_body_periodic_journal_version',0),
         rx_entry_version=build.get('pcm_rx_entry_version',0),
@@ -352,6 +361,8 @@ def periodic_body_capture_profile(expected):
             raise ValueError('periodic capture requires secure native envelopes/identity and cold journal1')
     if len({body_restart_policy(b) for b in expected.values()})!=1:
         raise ValueError('matching single or two-stream BODY profiles required')
+    if len({b.get('pcm_body_media_update_version',0) for b in expected.values()})!=1:
+        raise ValueError('matching explicit BODY MEDIA selections required')
     return _campaign_profile_common(expected,periodic_body=True)
 
 
@@ -631,7 +642,7 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
         raise ValueError('matching typed application/radio role selection requires periodic BODY')
     stop_cancel=[b.get('pcm_stop_cancel_version',0) for b in expected.values()]
     if (any(type(v) is not int or v not in (0,1,2) for v in stop_cancel) or len(set(stop_cancel))!=1 or
-        stop_cancel[0] and (media_update[0] or empty_update[0] or peer_reset or not all(
+        stop_cancel[0] and ((media_update[0] and not (periodic_body and all(b.get('pcm_body_media_update_version')==1 for b in expected.values()))) or empty_update[0] or peer_reset or not all(
             b.get('pcm_session_audit') is True and b.get('pcm_restart_experiment') is True and
             not b.get('pcm_recovery_experiment') and not b.get('pcm_reconfigure_experiment') for b in expected.values()))):
         raise ValueError('matching typed local CANCEL mode requires normal two-stream PCM reuse')

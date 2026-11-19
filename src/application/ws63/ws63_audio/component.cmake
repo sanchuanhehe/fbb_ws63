@@ -1327,16 +1327,41 @@ if("$ENV{WS63_AUDIO_PCM_BODY_PERIODIC}" STREQUAL "1")
         endif()
     endforeach()
     foreach(excluded WS63_AUDIO_PCM_PSK4M WS63_AUDIO_PCM_1440_SESSION WS63_AUDIO_PCM_20MS_EXPERIMENT
-            WS63_AUDIO_PCM_PERIOD_SWITCH WS63_AUDIO_IOB_MEDIA_UPDATE
+            WS63_AUDIO_PCM_PERIOD_SWITCH
             WS63_AUDIO_PCM_RECOVERY WS63_AUDIO_PCM_TX_PRESSURE WS63_AUDIO_PCM_LATE_COMPLETE)
         if("$ENV{${excluded}}" STREQUAL "1")
             message(FATAL_ERROR "Periodic BODY excludes ${excluded}")
         endif()
     endforeach()
+    if("$ENV{WS63_AUDIO_IOB_MEDIA_UPDATE}" STREQUAL "1" AND NOT "$ENV{WS63_AUDIO_PCM_BODY_MEDIA_UPDATE}" STREQUAL "1")
+        message(FATAL_ERROR "BODY MEDIA requires its explicit phase-only intersection")
+    endif()
     foreach(audio_source IN LISTS SOURCES)
         if(audio_source MATCHES "/ws63_audio/.*\\.c$")
             set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS
                 WS63_AUDIO_PCM_BODY_PERIODIC=1 WS63_AUDIO_PCM_BODY_TRANSPORT=1)
+        endif()
+    endforeach()
+endif()
+if("$ENV{WS63_AUDIO_PCM_BODY_MEDIA_UPDATE}" STREQUAL "1")
+    foreach(required WS63_AUDIO_PCM_BODY_PERIODIC WS63_AUDIO_IOB_MEDIA_UPDATE WS63_AUDIO_PCM_BODY_RESTART
+            WS63_AUDIO_PCM_SECURE WS63_AUDIO_PARENT_FRESH_PAIR WS63_AUDIO_PCM_SOURCE_PRIORITY
+            WS63_AUDIO_PCM_RELAY_SOURCE WS63_AUDIO_PCM_SOURCE_HANDOFF WS63_AUDIO_PCM_READY_PROJECT
+            WS63_AUDIO_PCM_TX_CHECKED_COPY WS63_AUDIO_PCM_STOP_CANCEL)
+        if(NOT "$ENV{${required}}" STREQUAL "1")
+            message(FATAL_ERROR "BODY phase update requires ${required}")
+        endif()
+    endforeach()
+    foreach(excluded WS63_AUDIO_PCM_BODY_DUE_FIRST WS63_AUDIO_PCM_HOST_CONTINUATION
+            WS63_AUDIO_PCM_BODY_CONTROL_SERVICE WS63_AUDIO_PCM_TX_BLOCK_START WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE
+            WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE WS63_AUDIO_PCM_RX_CHECKED_COPY)
+        if("$ENV{${excluded}}" STREQUAL "1")
+            message(FATAL_ERROR "BODY phase update excludes ${excluded}")
+        endif()
+    endforeach()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_BODY_MEDIA_UPDATE=1)
         endif()
     endforeach()
 endif()
