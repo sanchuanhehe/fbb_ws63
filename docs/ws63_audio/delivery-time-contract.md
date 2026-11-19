@@ -1265,3 +1265,22 @@ cleanup-receipt.json明确路径/哈希，未清理其他任务。
 下一立即执行H新四轮的安全预检/真实两角色验证；若仍有缺失或不安全按原规则停止。
 本局部修复不关闭旧两字节错位、EM重叠、TX状态未知、正式交付缺口、RF/互通、
 逐补零、物理r1误差、E2E校准、安全恢复、普通SLE、高格式/AUTO及长测/M0～M5。
+
+## 2026-11-20：H就绪编排错误及烧录工具存在性守卫
+
+`readiness-relay-handoff-20261120-r1`未开始H PCM：生成器误读旧R recipe，实际仅
+把旧R node2重新烧入305；301在nRESET已assert后，启动外部hisiflash进程失败，因为
+原`target/debug/hisiflash`路径已不存在。reset.log证实随后deassert，未开始301编程。
+没有H镜像烧入，也没有PCM采集。该目录的错误plan、命令、305成功metadata及301
+失败日志全部保留，并用orchestration-error.json解释；不将它计为新H四轮或补跑。
+不推断外部工具删除者，也未修改其他会话仓库。
+
+修正共享serial_flash：显式`--flasher`、缺少image/hisiflash/OpenOCD时在映射USB和
+复位之前失败，并记录flasher SHA256。三个无设备测试覆盖缺失/不可执行/目录、
+缺image以及显式选择和元数据；Popen/USB均为夹具。实际已安装1.0.0-beta.1冻结为
+`artifacts/ws63-audio/host-tools-20261120-r1/hisiflash`，SHA256
+27d051eeefca072824837f659b84486fae336161c4ed003efc0c3f1e24c906be，
+其version和FWPKG info仅离线核查，不是烧录或协议验收。
+下一就绪记录使用既有H canonical JSON，必须在任何设备操作前验证arm/build及两
+镜像/source与本次454组件冻结一致；不再只检查文件SHA而允许配错固件。原R停止
+矩阵和H编排失败均保留。新H候选仍未完成实板验证，goal ACTIVE。

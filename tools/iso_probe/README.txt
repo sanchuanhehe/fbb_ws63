@@ -56,3 +56,12 @@ built ws63-audio-app.fwpkg/ws63-audio-sign.bin. Default remains iso-probe. Both
 entries use the same explicit authorized serial, nRESET and application0x230000
 flow; metadata records selected entry and input image/package hashes. The audio
 control campaign/build instructions are in tools/ws63_audio/README.txt.
+
+serial_flash.py --flasher /absolute/path/hisiflash selects an existing executable
+explicitly. Package/image, hisiflash and OpenOCD availability are checked before
+USB mapping or nRESET; a missing binary causes a parser error without device
+actions. Metadata includes the selected flasher SHA-256. Freeze a known tool
+copy for long campaigns rather than relying on another project's target/debug
+build surviving cleanup. This does not validate flasher internals or change
+application-partition/reset authorization. Audio's no-device guard tests are
+python3 -m unittest discover -s tools/ws63_audio -p test_serial_flash_preflight.py.
