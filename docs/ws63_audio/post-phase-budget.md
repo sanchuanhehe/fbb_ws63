@@ -1958,3 +1958,11 @@ STOP、禁止绕过due，不替代实际C分支/所有权测试或完整数据�
 与此候选暂不混用，build/manifest均拒绝。16实际C sanitizer重新通过，原r1失败
 留档，新SDK用r2；没有为满足审计改r1/门槛/载荷或把模型当实板。
 修订后1532工具通过（新增候选局部CFG与绕过反例）；原默认链接顺序检查未删除。
+
+2026-11-20 2b0a3ade r2两SDK冻结：各71项链接审计通过，含显式version4及共享guarded
+函数顺序。457源文件与提交及两构建source一致；与A的生产源差异仅channel C/H、
+session/endpoint冷元数据及component.cmake五份，其他源、无线/时间参数完全一致。
+A复用9ee429b3已验证T客户端r2镜像，B为本候选r2。pcm-body-due-first.json冻结八轮
+ABBA/ABBA、独立应用client/T与G串号、两臂镜像及源码身份。合法空peer DRAIN可按
+冻结安全规则单列覆盖不足，原formal/总FAIL不改；其余缺证据/真实异常立即终止，
+不重试或强清。下一旧A/T305/G301匹配ELF退休预检后直接执行，不增加纯软件批次。

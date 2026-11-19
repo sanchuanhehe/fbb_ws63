@@ -351,3 +351,14 @@ Round4 remains unexecuted. Six T-local CANCEL windows were nonempty; all
 normal control/retirement evidence and separate13-field resource reads were
 quiet, but neither coverage FAIL nor PCM quality FAIL was waived. See
 stop-tail-policy.md and application-radio-role-hardware-20261120-r1 evidence.
+
+`pcm-body-due-first.json`: eight fixed ABBA/ABBA entry-order observations,
+client/T301,301,305,305,305,305,301,301; G is the opposite board. A is retained
+9ee429b3/r2; B adds the default-OFF held-first option from2b0a3ade/r2. Same
+PCM/radio/r1/2ms/cache/credit/layout, two nominal3s sources,40s observation.
+Preserve original quality and nonempty-tail coverage FAIL. An empty peer DRAIN
+may have normal lifecycle/retirement proved independently, with coverage left
+unexercised; missing local CANCEL or selected B pass evidence, parent faults,
+timeout or nonquiet resources stop the matrix. No retry/forced cleanup. Recipe
+itself is data; existing flash/reset/retired snapshot side effects apply only
+on authorized301/305. Models/SDK results are separate from hardware.

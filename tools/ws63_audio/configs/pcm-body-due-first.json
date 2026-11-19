@@ -1,0 +1,272 @@
+{
+  "version": 1,
+  "reference_recipe": "pcm-body-client-t.json",
+  "arguments": [
+    "--service-db",
+    "--service-properties",
+    "--service-config",
+    "--service-channel",
+    "--pcm-session",
+    "--startup-policy",
+    "ready-gate",
+    "--iob-open-lead-events",
+    "20",
+    "--parent-timeout-ms",
+    "5000",
+    "--pcm-duration-ms",
+    "3000",
+    "--pcm-body-periodic",
+    "--pcm-secure",
+    "--parent-fresh-pair",
+    "--pcm-layout-capture",
+    "--pcm-tx-envelope",
+    "--pcm-rx-envelope",
+    "--pcm-post-phases",
+    "--pcm-body-task-service",
+    "--pcm-rx-admission-trace",
+    "--pcm-body-host-budget-us",
+    "2000",
+    "--pcm-pre-tx-ingress",
+    "--pcm-tx-native-frontier",
+    "--pcm-source-priority",
+    "--pcm-restart",
+    "--pcm-tx-checked-copy",
+    "--pcm-tx-irq-cost",
+    "--pcm-ready-project",
+    "--pcm-host-stages",
+    "--pcm-host-history",
+    "--pcm-source-handoff",
+    "--pcm-post-tx-cost",
+    "--pcm-relay-source",
+    "--pcm-stop-cancel",
+    "--pcm-client-radio-role",
+    "T",
+    "--pcm-body-due-first"
+  ],
+  "rounds": [
+    {
+      "index": 1,
+      "arm": "A",
+      "client_serial": "23121301",
+      "T": "23121301",
+      "G": "23121305",
+      "client_radio_role": 1
+    },
+    {
+      "index": 2,
+      "arm": "B",
+      "client_serial": "23121301",
+      "T": "23121301",
+      "G": "23121305",
+      "client_radio_role": 1
+    },
+    {
+      "index": 3,
+      "arm": "B",
+      "client_serial": "23121305",
+      "T": "23121305",
+      "G": "23121301",
+      "client_radio_role": 1
+    },
+    {
+      "index": 4,
+      "arm": "A",
+      "client_serial": "23121305",
+      "T": "23121305",
+      "G": "23121301",
+      "client_radio_role": 1
+    },
+    {
+      "index": 5,
+      "arm": "A",
+      "client_serial": "23121305",
+      "T": "23121305",
+      "G": "23121301",
+      "client_radio_role": 1
+    },
+    {
+      "index": 6,
+      "arm": "B",
+      "client_serial": "23121305",
+      "T": "23121305",
+      "G": "23121301",
+      "client_radio_role": 1
+    },
+    {
+      "index": 7,
+      "arm": "B",
+      "client_serial": "23121301",
+      "T": "23121301",
+      "G": "23121305",
+      "client_radio_role": 1
+    },
+    {
+      "index": 8,
+      "arm": "A",
+      "client_serial": "23121301",
+      "T": "23121301",
+      "G": "23121305",
+      "client_radio_role": 1
+    }
+  ],
+  "streams_per_boot": 2,
+  "source_trigger_ms": 3000,
+  "observation_seconds": 40,
+  "scope": "Eight fixed ABBA/ABBA held-deadline-first observations, application client T and server G via normal SDK. Two3s sources per endpoint;40s observation only. B changes entry ordering through one sized guarded dispatch, adds12B counters; all media/radio/cache/r1/2ms/credit/F/D unchanged. No quality/RF acceptance.",
+  "device_effects": "Authorized301/305 app flash/nRESET; strict normal retirement before resource-only halt/read/resume; no other devices, wire or media parameters changed.",
+  "stop_rule": "Keep all original quality and nonempty-tail coverage FAIL. Require actual role/map/normal STOP START RELEASE/native/public safety and13 quiet resources for next attempt. Only explicit empty peer DRAIN tail may lack nonempty exercise; missing local CANCEL, selected B pass evidence, parent failure, timeout or unsafe resource retirement stops the matrix. No retries/forced cleanup.",
+  "images": {
+    "A": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-application-radio-role-node1-20261120-r2",
+        "files": {
+          "manifest.json": "633377cec08f4310521b357d59eacacd17ea4bf16ee22f7e749716fd99dd75f6",
+          "ws63-audio.elf": "3bb331e8826c0db69ac08129964a818e939c2dc801cc2b30e37f2935c26d1d23",
+          "ws63-audio-sign.bin": "4b9f8884baa2bcbcfa4d3c101adaf03f45b1c45d769f352ae09d2e78f753894e"
+        },
+        "component_files": 456,
+        "component_same": true,
+        "component_commit": "9ee429b374680fa29faef1e42d21dc5aee4d64e5"
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-application-radio-role-node2-20261120-r2",
+        "files": {
+          "manifest.json": "3bfc2ba2a19555f149d5296060367b602321809c7165bc7c417c9cec6a1a88be",
+          "ws63-audio.elf": "8b16280a675d69e4b5ed2d81c5f4194b6c5ae7ef4dcd722fbc4b63e846e8fd2f",
+          "ws63-audio-sign.bin": "753e259d5bf96ded9fb2a771ab8f4b8f6641e4bb84cf9c56b4e60d08e78534a2"
+        },
+        "component_files": 456,
+        "component_same": true,
+        "component_commit": "9ee429b374680fa29faef1e42d21dc5aee4d64e5"
+      }
+    ],
+    "B": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-body-due-first-node1-20261120-r2",
+        "component_commit": "2b0a3adedbbd0f67a4bb241339c474bc8acb6383",
+        "component_files": 457,
+        "component_same": true,
+        "files": {
+          "manifest.json": "bdfc49f681e8704b570522ddc0fdc6eddb83f709bca894323737737ac4c5ced8",
+          "ws63-audio.elf": "0dd975fcc82bda31469786b241ea467b792e9d3d0d9d7614b507d6ab62304f0e",
+          "ws63-audio-sign.bin": "1262324ad69c66de98b205b098414b832bd129e61f759b927a491bbeb56ccd6d"
+        },
+        "production_source_differences_from_A": [
+          "src/application/ws63/ws63_audio/platform/ws63_service_channel.c",
+          "src/application/ws63/ws63_audio/app/audio_service_session.c",
+          "src/application/ws63/ws63_audio/app/audio_pcm_endpoint.c",
+          "src/application/ws63/ws63_audio/platform/ws63_service_channel.h",
+          "src/application/ws63/ws63_audio/component.cmake"
+        ]
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-body-due-first-node2-20261120-r2",
+        "component_commit": "2b0a3adedbbd0f67a4bb241339c474bc8acb6383",
+        "component_files": 457,
+        "component_same": true,
+        "files": {
+          "manifest.json": "494f44b21a645a695faf8940b3d125232660ea20f779a3b447d150c19cdd3b97",
+          "ws63-audio.elf": "d622753dc801730d0ae99c3ef3ae062c537adfc645e30324afc14947b5773983",
+          "ws63-audio-sign.bin": "c3c92368b5a86b14e7804ffa17a9c7d00b1056f12aa01c7f335a3f26c94ab24f"
+        },
+        "production_source_differences_from_A": [
+          "src/application/ws63/ws63_audio/platform/ws63_service_channel.c",
+          "src/application/ws63/ws63_audio/app/audio_service_session.c",
+          "src/application/ws63/ws63_audio/app/audio_pcm_endpoint.c",
+          "src/application/ws63/ws63_audio/platform/ws63_service_channel.h",
+          "src/application/ws63/ws63_audio/component.cmake"
+        ]
+      }
+    ]
+  },
+  "full_acceptance": false,
+  "arm_arguments": {
+    "A": [
+      "--service-db",
+      "--service-properties",
+      "--service-config",
+      "--service-channel",
+      "--pcm-session",
+      "--startup-policy",
+      "ready-gate",
+      "--iob-open-lead-events",
+      "20",
+      "--parent-timeout-ms",
+      "5000",
+      "--pcm-duration-ms",
+      "3000",
+      "--pcm-body-periodic",
+      "--pcm-secure",
+      "--parent-fresh-pair",
+      "--pcm-layout-capture",
+      "--pcm-tx-envelope",
+      "--pcm-rx-envelope",
+      "--pcm-post-phases",
+      "--pcm-body-task-service",
+      "--pcm-rx-admission-trace",
+      "--pcm-body-host-budget-us",
+      "2000",
+      "--pcm-pre-tx-ingress",
+      "--pcm-tx-native-frontier",
+      "--pcm-source-priority",
+      "--pcm-restart",
+      "--pcm-tx-checked-copy",
+      "--pcm-tx-irq-cost",
+      "--pcm-ready-project",
+      "--pcm-host-stages",
+      "--pcm-host-history",
+      "--pcm-source-handoff",
+      "--pcm-post-tx-cost",
+      "--pcm-relay-source",
+      "--pcm-stop-cancel",
+      "--pcm-client-radio-role",
+      "T"
+    ],
+    "B": [
+      "--service-db",
+      "--service-properties",
+      "--service-config",
+      "--service-channel",
+      "--pcm-session",
+      "--startup-policy",
+      "ready-gate",
+      "--iob-open-lead-events",
+      "20",
+      "--parent-timeout-ms",
+      "5000",
+      "--pcm-duration-ms",
+      "3000",
+      "--pcm-body-periodic",
+      "--pcm-secure",
+      "--parent-fresh-pair",
+      "--pcm-layout-capture",
+      "--pcm-tx-envelope",
+      "--pcm-rx-envelope",
+      "--pcm-post-phases",
+      "--pcm-body-task-service",
+      "--pcm-rx-admission-trace",
+      "--pcm-body-host-budget-us",
+      "2000",
+      "--pcm-pre-tx-ingress",
+      "--pcm-tx-native-frontier",
+      "--pcm-source-priority",
+      "--pcm-restart",
+      "--pcm-tx-checked-copy",
+      "--pcm-tx-irq-cost",
+      "--pcm-ready-project",
+      "--pcm-host-stages",
+      "--pcm-host-history",
+      "--pcm-source-handoff",
+      "--pcm-post-tx-cost",
+      "--pcm-relay-source",
+      "--pcm-stop-cancel",
+      "--pcm-client-radio-role",
+      "T",
+      "--pcm-body-due-first"
+    ]
+  }
+}
