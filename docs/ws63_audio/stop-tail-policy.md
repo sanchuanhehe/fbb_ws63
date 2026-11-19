@@ -861,3 +861,10 @@ version1/tail_drain；mode2复用cancel_observation核本地取消/对端DRAIN�
 F/D/credit不变。以当前C匹配旧ELF/Flash先读退休13字段，安全后立即实板，不追加
 无关软件前置。源实际时长/正式/消费/取消/补零/原生错误/UNCONFIRMED及资源分账。
 仅软件里程碑，不扩大能力，不关闭M0～M5/high format/low latency/AUTO目标。
+
+2026-11-20 BODY CANCEL SDK冻结
+组件41f55098，455文件匹配提交及两构建source，两个SDK和各70项链接审计通过。
+配方tools/ws63_audio/configs/pcm-body-stop-cancel.json冻结四轮及镜像/manifest/ELF
+哈希，构建命令/源身份在body-stop-cancel-sdk-20261120-r1；这不是实板或质量通过。
+先匹配当前C旧ELF/回执做退休预检，再立即执行固定301/305/305/301。终态必须
+保持正式周期BODY、实际本地CANCEL与对端DRAIN、再START和RELEASE资源证据。

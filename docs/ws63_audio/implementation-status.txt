@@ -1,3 +1,11 @@
+2026-11-20 标准BODY CANCEL两SDK完成、4轮已冻结，待实板，goal ACTIVE
+组件41f55098，两SDK/全部链接审计通过，455组件文件匹配提交和各构建source。
+pcm-body-stop-cancel.json固定S G301/305/305/301，每端两代3s，40s仅观察；只增加
+--pcm-stop-cancel，原P调度/普通clock、媒体/缓存/r1/2ms/credit/无线/F/D不变。
+先C G301/T305旧ELF/回执13字段退休预检，安全后立即实板。实际本地非空CANCEL/
+对端DRAIN必须分别有证；缺证/退休不安全即停，无重试或强制清理。SDK不是硬件。
+证据body-stop-cancel-sdk-20261120-r1；质量/时延/安全恢复/高格式/AUTO/M0～M5未完。
+
 2026-11-20 标准周期BODY CANCEL入口已接，8C/1522工具通过，待两SDK/固定实板
 C接续未推广，保持原P调度不变；不对未闭合的等待原因盲改优先级/缓存/r1/2ms。
 原--pcm-stop-cancel现在只向exact retained relay/ready BODY开放，排除U/C及其他注入。
