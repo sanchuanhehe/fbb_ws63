@@ -972,7 +972,7 @@ def service_timing_observation(data,generation,stream,epoch,role,wire,source_bud
     return result
 
 
-def periodic_body_rx_chain_observation(data,build,parent,stream,native_epoch,role):
+def periodic_body_rx_chain_observation(data,build,parent,stream,native_epoch,role,*,owner_revision=1):
     """Existing first4 failure records, not complete causes or a new PCM gate."""
     from pcm_profile import rx_admission_policy
     from parameter_evidence import rx_admission_records,rx_admission_local_parts,decode_wire
@@ -984,7 +984,21 @@ def periodic_body_rx_chain_observation(data,build,parent,stream,native_epoch,rol
     marker=b'[AUDIOPCM] R1_RX_CHAIN'
     if not selected:return dict(result,observation_pass=marker not in data,exercised=False)
     try:
-        failure=r1_failure_observation(data,parent,stream)
+        if type(owner_revision) is not int or owner_revision not in (1,2):
+            raise ValueError('typed explicit RX-chain owner revision1/2 required')
+        archives=None
+        if owner_revision==2:
+            from pcm_profile import body_restart_policy
+            from pcm_restart_evidence import cycle_time_observation,cycle_native_observation
+            if body_restart_policy(build)!=1:raise ValueError('retained BODY declaration required')
+            windows=cycle_time_observation(data,2,receive_budget=True,semantics_version=2)
+            native=cycle_native_observation(data,windows['records']['CYCLE_TIME'])
+            if not windows['observation_pass'] or not native['observation_pass']:
+                raise ValueError('complete retained time/native receipts required')
+            archives={n['generation']:n for n in native['records']['CYCLE_NATIVE']}
+            if len(archives)!=2 or windows['records']['CYCLE_TIME'][-1]['generation']!=stream:
+                raise ValueError('two disjoint streams and final stream owner required')
+        failure=r1_failure_observation(data,parent,stream,**(dict(owner_revision=2,expected_cycles=2) if owner_revision==2 else {}))
         child=child_install_observation(data,role);c=child.get('records',{}).get('child')
         if not failure['observation_pass'] or not child['observation_pass'] or not c or c['generation']!=parent or c['epoch']!=native_epoch:
             raise ValueError('original bounded failure/Host and child installation identities required')
@@ -1007,17 +1021,24 @@ def periodic_body_rx_chain_observation(data,build,parent,stream,native_epoch,rol
             f=failures[row['slot']];host=hosts[row['slot']]
             if (row['version']!=1 or row['irq'] or host['result'] or host['running']!=1 or
                 any(row[k]!=f[k] for k in ('parent','generation','epoch','ordinal')) or
-                row['generation']!=stream or row['parent']!=row['native_parent'] or row['parent']!=parent or
+                (row['generation']!=stream if archives is None else row['generation'] not in archives) or
+                row['parent']!=row['native_parent'] or row['parent']!=parent or
                 row['native_rx_epoch']!=f['epoch'] or row['handle']!=c['iob'] or not 0<=row['native_base']<2**39 or
                 row['native_base']!=f['group'] or (row['air_control']>>3)&31 or
                 any(not 0<=row[k]<65536 for k in ('event','sed_group','air_control'))):
                 raise ValueError('same-entry body/native RX epoch/BN1 identity mismatch')
+            if archives is not None:
+                archive=archives[row['generation']]
+                if (archive['parent']!=parent or archive['native_epoch']!=c['epoch'] or
+                    archive['rx_epoch']!=row['native_rx_epoch']):
+                    raise ValueError('retained child and RX epochs do not map to this stream')
             parts,valid=rx_admission_local_parts(row,f,host,native_epoch)
             invalid+=int(not valid);result['rows'].append(parts)
         if invalid!=h['invalid']:raise ValueError('clock invalid accounting differs')
         result.update(record=h,exercised=bool(raw),bounded_prefix_valid=not invalid,
             uncaptured_admission_failures=h['omitted'],full_failure_coverage=h['omitted']==0 and not invalid,
             observation_pass=not invalid)
+        if owner_revision==2:result.update(owner_semantics_version=2,native_archives=list(archives.values()))
     except (ValueError,KeyError,TypeError) as error:result.update(observation_pass=False,error=str(error))
     return result
 
@@ -1100,6 +1121,14 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
     result['rx_entry']=entry
     chain=periodic_body_rx_chain_observation(data,build,parent,generation,epoch,role)
     result['rx_chain']=chain;result['checks']['selected_RX_chain_metadata']=chain['observation_pass']
+    if profile['body_restart_version']:
+        from pcm_restart_evidence import cycle_time_observation
+        retained_time=cycle_time_observation(data,2,receive_budget=True,semantics_version=2)
+        completed=retained_time['records']['CYCLE_TIME']
+        # Separate owner2 diagnostic. Preserve the legacy single-stream
+        # predicate and every quality/STOP gate; do not reinterpret old FAIL.
+        result['retained_rx_chain']=periodic_body_rx_chain_observation(data,build,parent,
+            completed[-1]['generation'] if completed else generation,epoch,role,owner_revision=2)
     result['checks']['bounded_RX_entry_policy']=entry['observation_pass']
     if profile['child_failure_version']:
         from secure_pcm_evidence import child_failure_observation

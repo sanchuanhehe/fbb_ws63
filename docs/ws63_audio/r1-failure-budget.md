@@ -212,3 +212,44 @@ SDU丢失数，更不能与软件过期混为同一原因。
 生产业务初选和正常更新／失败回退、安全恢复／SLE／长测、30ms及M0～M5继续ACTIVE。
 证据`r1-failures-hardware-evidence-20261105-r1/`保存summary、冻结分析源码、精确命令、
 签名哈希、原日志索引、验证及提交收据。当前G305/T301完成正常释放，无本轮实验在跑。
+
+2026-11-20 retained周期BODY所有者诊断纠正与下一优化边界
+
+当前53942452，无活动实验，T305/G301正常RELEASE、13字段0/CPU运行。旧周期BODY
+rx_chain沿单流owner1读取parent最终generation2的R1 scope，却遇到首次START的
+generation1 prefix，因此诊断失败；不能把它解释为实际native/RX身份错或新增丢帧。
+复用已有r1_failure_observation(owner_revision2,expected_cycles2)、cycle_time2及
+cycle_native_observation，按每条failure的stream查CYCLE_NATIVE，将同一保留child
+native epoch与逐START RX epoch明确关联。新增显式owner2参数和独立retained_rx_chain
+诊断，不替换原rx_chain、任何checks/quality门槛、历史control-result或STOP覆盖结果。
+错parent/最终stream、缺档案/epoch交叉、缺两段时窗仍拒绝；只证明有界prefix。
+
+复放现有P四轮、S/CANCEL四轮、T-client前三轮共22端：16条捕获准入失败全部经实际
+未mocked owner2/native档案核对；原11份质量FAIL不变。15/16的对应Host post已经在
+本帧入队前运行，不能当作本帧通知后的Host唤醒延迟。入队至取出1,233..2,597us，
+取出至现有preproject34..854us、projection272..2289us，均同板
+墙钟含IRQ/抢占。旧SOURCE/host stage支持部分发生在source-flush marker内，不把整段
+当PCM复制CPU。投影仍条件offset-only，不是物理r1误差界；complete_after与preproject
+不是同一边界，不能凭本字段确定全部BODY复制时刻。
+
+另53条已捕获kind2派发失败中50条Host进入时尚未到截止；其中31条最后marker在
+root-native-rx span。例T-client第3轮G301：Host距cutoff197/254us进入，最终晚42/1us；
+T305一例距cutoff183us进入、晚60us。当前body_task_service在服务已held且到期的帧
+前先执行native RX预算1及其父/安全/STOP检查。marker包含整段服务及IRQ，不能将所有
+差额直接归因native ingress；但该执行依赖确实让旧held截止工作等待新输入处理。
+
+下一最小隔离优化候选：默认OFF，仅在原Host/body owner入口，若已有held帧到期，
+先走同一完整due/public/STOP围栏再处理native ingress，之后仍走原派发路径。无到期
+帧维持原路径；最多增加一次有界held服务，不加队列/任务/credit/时限、不缓存父/安全
+判断。应用回调仍任务上下文，若回调请求STOP必须立即关闭准入。测试须以真实FIFO/
+channel/core验证到期帧与慢native ingress竞争、未来/空帧、callback STOP/重入及资源。
+实际收益只能由冻结候选两板A/B判定，不以31条prefix或模型宣称修复全部357派发晚，
+也不改r1/2ms/缓存，其他准入/无线/UNKNOWN/安全/AUTO及M0～M5继续未完成。
+
+只读证据artifacts/ws63-audio/retained-rx-chain-20261120-r1/review.py、review.json、
+admission-parts.json及dispatch-parts.json，复用原固件/UART，无烧录/复位/暂停。正式
+service_timing_evidence.py函数新增owner_revision2；原默认owner1及判据完整保留。
+
+本小里程碑1528工具测试通过（含新增2项所有者域反例）；58输入SHA核对匹配，
+input-sha256.json SHA256：50db17026225895cb7966239ec83e0704e00be945ad3bfa7297072e4760977ae。
+这是使用旧固件的诊断工具纠正，未新增SDK或硬件验收，不重算原FAIL为通过。

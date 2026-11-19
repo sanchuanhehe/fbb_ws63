@@ -8252,3 +8252,13 @@ Original native_work/relay regression executable and CTest names are retained.
   LLCP身份检查；native/retained/PCM/资源由既有观察器核。缺记录不能推断角色。
   python3 -m unittest discover -s tools/ws63_audio -p test_application_radio_role.py
   不烧录/复位；实际SDK头C验证与在线协商/空口/正式交付严格分开。
+
+2026-11-20 retained BODY RX链独立诊断
+  service_timing_evidence.periodic_body_rx_chain_observation(...,owner_revision=2)
+  显式输入最后完成stream与实际child epoch/role；复用两段cycle-time/native档案及
+  owner2失败校验。将parent/START RX epoch/native epoch分域，不将编号相等当身份。
+  周期观察器另输出retained_rx_chain，不修改原rx_chain/质量checks或历史判定。
+  输入selected UART/manifest，输出固定first4 prefix分项/omitted；不操作设备。
+  python3 -m unittest discover -s tools/ws63_audio -p test_retained_body_rx_chain.py
+  部分依赖测试用mock验证路由；实际22端旧UART的未mocked复放另留retained-rx-chain
+  artifacts，不能由测试夹具或prefix推断完整逐帧原因、纯CPU、RF或校准r1。
