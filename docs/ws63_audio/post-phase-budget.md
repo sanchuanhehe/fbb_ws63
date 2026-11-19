@@ -2108,3 +2108,10 @@ IRQ/retirement为夹具，不是硬件实时性或RF/MIC证明。SDK/硬件待�
 静止资源证明满足才进入下一诊断角色。相同320B/10ms、BODY323、F=B+4、align4、
 60ms、r1、本地2ms、credit2、phase/radio均不变。此轮不承诺覆盖第16次之后才出现的
 拒绝，不扩大采样直至挑到样本。未知任务由同一ELF/ROM再核，不拿不同boot tid命名。
+
+首SDK r1编译完成但链接审计失败，未烧录：LOS_TaskPriGet被GC，原日志保留于
+tx-reject-cost-sdk-20261120-r1/node1.log。仅更正新分支为同ELF实际保留的
+LOS_TaskInfoGet，核stride108、state+4/priority+6、g_osTaskCBArray/g_taskMaxNum
+读入口；并保留OsTaskEntry/CurTaskID及task reader的独立核查，没有强拉入死函数。
+同一已构建ELF的26项实指令检查均通过，见tx-reject-cost-link-repair-20261120-r1。
+媒体C/H不变；下一r2完整双SDK，r1失败不覆写、不作为硬件成功。
