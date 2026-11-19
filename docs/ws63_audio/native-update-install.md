@@ -2145,3 +2145,9 @@ PREFIX版本3、barrier/正式返回判据保留，新metadata pcm_body_media_re
 
 修复24项相关C sanitizer及1535项工具通过；尚未编译/烧录这个后续修复，不把首轮
 的安装成功写成完整协议、正常生命周期、质量、AUTO、RF或第三方互通通过。
+
+9d7677f1后续构建已完成：r3两SDK各72链接审计通过，body_return版本1要求实际
+poll→body_formal_returned→core rx_returned及原native prefix/map/readback；并无
+再烧录/复位。编译器.su自身帧helper48/poll64/submit48/delivered64B，不是全部
+Host/ROM/IRQ峰值。新镜像/输入/命令封存body-update-repair-20261120-r1；下一为
+新源码候选的两角色有限实板批次，首个旧FAIL和其未执行轮次保持原样。

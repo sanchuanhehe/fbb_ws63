@@ -1,3 +1,11 @@
+2026-11-20 9d7677f1延迟正式返回修复：两SDK各72链接审计通过，尚未新实板
+24项相关C sanitizer及1535工具通过。修复候选build-body-update-node1/2-20261120-r3
+已冻结源码/ELF/map/sign/输入SHA；新metadata return1、原安装/返回/标准BODY实际边
+均在最终ELF验证。自身编译帧helper48/poll64/submit48/delivered64B非完整栈峰值。
+证据body-update-repair-20261120-r1；当前两板仍是218首轮失败固件、资源已故障退休，
+未再次烧录。下一直接安排新候选固定两角色硬件批次，不重复opaque或扩展软件模型；
+正常STOP/START、交付质量、RF唯一封装、高格式/低时延/AUTO及M0～M5保持未完成。
+
 2026-11-20 BODY+phase更新首轮实板FAIL已定位，延迟正式返回修复待新SDK/实板
 源码a665097c接桥、2c30dd5c限定候选、21866a2b证据接入。218两SDK各72链接审计通过。
 固定四轮仅执行T301/G305首轮，原live-map/lifecycle门禁FAIL后停止2～4，无重试。
