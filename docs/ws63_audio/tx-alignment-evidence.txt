@@ -1,3 +1,16 @@
+2026-11-19 c9d0f139正式BODY四轮补证（goal ACTIVE，非对齐改动）
+================================================================
+8端实际首TX：B0x72e4/P₀0x72e6/F0x72e8/D0x72eb，EM32768/stride1532/capacity1528，
+node及TXPD读回F/长度327（BODY323+适用MIC4），SED头和PD一致，最终原node地址恢复。
+ws63_pcm_layout.c从F-prefix=B采4B，安装前/后均48000a00。因此本批P₀−2为4800，
+F−2为0a00；不能再用同一个P指它们，更不能回推20261103旧故障同次发送的来源。
+现用周期BODY始于F的000a00（三字节）：N320/完整/ordinal0；320B业务PCM起于D。
+首TX/RX16条BODY独立拆码及64正式callback CRC通过，但3704正式=消费/1057补零、
+四轮总FAIL。39次更早timer选择/885Host派发晚（G872/T13）属于独立期限排障。
+现有align4/MIC/块界/EM重叠/所有权/安全退休恢复保护不改，也未重复做已有F=B对照。
+唯一空口封装仍未知，非第三方互通。详delivery-time-contract.md最新节、
+artifacts/ws63-audio/post-flush-rearm-hardware-20261119-r1/layout-review.json及原始captures。
+
 2026-11-16 当前接续：owned-TX存储策略v1，正式短测已执行（goal ACTIVE）
 ======================================================================
 固件6d08df49默认块内align4，不依赖legacy/layout；正式secure/plain两角色各两轮

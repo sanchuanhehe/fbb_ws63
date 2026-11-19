@@ -1,3 +1,15 @@
+2026-11-19 c9d0f139 flush后重算固定4轮两角色实板完成，goal ACTIVE
+G301/G305/G305/G301，每端同通道两代名义3s，实际首末2.989347..3.030168s/40s仅观察。
+3704正式=消费/1185280B/1057补零；内容/重复/ISR错误0，64有界callback CRC，原四总FAIL。
+170实际完成准入迟拒、885Host派发晚、21native错独立；G1326/1035补零、T2378/22，
+跨板G派发872/T13不等于已定位IRQ/RF。57尾帧全DRAIN/正常STOP保留再START及RELEASE、
+8端map/8+2quiet13字段0/CPU恢复。4810native安全退休=取回/credit2，公开差4未逐ticket。
+实证39次更早timer选择/16前缀/23omitted，不等于按时fire或挽回；294late_bind同理。
+Host实测4228/8192非上界。F=B+4/D=F+3/标准BODY323/PCM320/MIC/EM保护未改；合法B4B
+前缀48000a00不证明旧错位机制/空口头owner。四原FAIL与完整双代时间join未闭合保留，
+下一核G timer精确token→Host派发，不宣称质量改善或发布新支持能力。详delivery-time-
+contract.md及post-flush-rearm-hardware-20261119-r1。RF/E2E/恢复/高目标/AUTO/SLE/长测未完。
+
 2026-11-19 接599ad2de：source flush后同一绝对期限重算，goal ACTIVE（本批实板待执行）
 真实C复现source已arm下一周期、随后flush新增更早RX目标但无重arm的窗口，原FAIL保留。
 BODY_TASK+SOURCE_PRIORITY两个原出口仅在接受flush后重查源/RX/sink绝对min；不改r1/2ms/
