@@ -33,4 +33,21 @@ audio_result ws63_schedule_trace_freeze(uint32_t parent,uint32_t generation,uint
 /* Task-only immutable borrow, no copying of the ring to a task stack. */
 const ws63_schedule_frozen *ws63_schedule_trace_frozen(uint32_t handle);
 audio_result ws63_schedule_trace_stats(ws63_schedule_stats *);
+
+/* Isolated accepted-TX observation. A single synchronous owning-task window;
+ * no payload/Controller reference or event queue. A task hook is borrowed only
+ * from an empty slot and removed only while still owned.
+ * IRQ time covers only the actual InterruptHandle pre/post hook bracket.
+ * Nested time is counted once in total_us; the maximum identifies its outer
+ * IRQ, not necessarily the nested handler responsible for that residence. */
+typedef struct {
+    uint64_t begin_us,end_us,total_us,maximum_begin_us,maximum_end_us;
+    uint64_t away_us,task_begin_us,task_end_us;
+    uint32_t parent,generation,ticket,calls,completed,nested,maximum_depth;
+    uint32_t maximum_irq,maximum_handler,errors,overflow,valid;
+    uint32_t switches,maximum_task;
+} ws63_irq_cost;
+audio_result ws63_irq_cost_begin(uint32_t parent,uint32_t generation,uint32_t ticket);
+audio_result ws63_irq_cost_end(uint32_t parent,uint32_t generation,uint32_t ticket,
+    ws63_irq_cost *,uint64_t *finished_us);
 #endif

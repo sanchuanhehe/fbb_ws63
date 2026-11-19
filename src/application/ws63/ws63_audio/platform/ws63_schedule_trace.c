@@ -3,6 +3,7 @@
 #ifndef WS63_AUDIO_PCM_KERNEL_CONTEXT
 #error "Schedule trace requires the checked kernel context ABI"
 #endif
+
 #include "soc_osal.h"
 #include "tcxo.h"
 #include <limits.h>
@@ -120,5 +121,142 @@ audio_result ws63_schedule_trace_stats(ws63_schedule_stats *out)
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
     if(!out)return AUDIO_E_ARGUMENT;
     unsigned key=osal_irq_lock();*out=trace.stats;osal_irq_restore(key);return AUDIO_OK;
+}
+#endif
+
+#ifdef WS63_AUDIO_PCM_TX_IRQ_COST
+#include "soc_osal.h"
+#include "tcxo.h"
+#include <limits.h>
+/* The pinned linked kernel's two weak functions are empty. This isolated
+ * build supplies their documented signatures; the build audit must prove
+ * that OsIntHandle actually brackets its original handler with these calls.
+ * No pre/post registration slot is changed. The task-switch slot is borrowed
+ * only when empty; a foreign replacement is never overwritten on exit. */
+typedef void (*cost_switch_hook)(uint32_t,uint32_t);
+extern cost_switch_hook g_pfnUsrTskSwitchHook;
+extern void LOS_TaskSwitchHookReg(cost_switch_hook);
+static struct {
+    ws63_irq_cost cost;
+    uint64_t outer_begin_us,previous_us,away_begin_us,task_since_us;
+    uint32_t ids[4],handlers[4],depth,active;
+    long owner;
+} irq_window;
+static void irq_count(uint32_t *value)
+{ if(*value==UINT32_MAX)irq_window.cost.overflow=1;else ++*value; }
+static void irq_cost_switched(uint32_t old_id,uint32_t new_id)
+{
+    unsigned key=osal_irq_lock();
+    if(irq_window.active) {
+        ws63_irq_cost *c=&irq_window.cost;uint64_t now=uapi_tcxo_get_us();
+        irq_count(&c->switches);
+        if(!now || now<irq_window.previous_us || old_id==new_id || old_id>=128u || new_id>=128u || irq_window.depth)
+            irq_count(&c->errors);
+        irq_window.previous_us=now;
+        if(old_id==(uint32_t)irq_window.owner) {
+            if(irq_window.away_begin_us)irq_count(&c->errors);
+            irq_window.away_begin_us=now;irq_window.task_since_us=now;
+        } else {
+            uint64_t since=irq_window.task_since_us;
+            if(!irq_window.away_begin_us || !since || now<since)irq_count(&c->errors);
+            else if(now-since>c->task_end_us-c->task_begin_us) {
+                c->maximum_task=old_id;c->task_begin_us=since;c->task_end_us=now;
+            }
+            irq_window.task_since_us=now;
+        }
+        if(new_id==(uint32_t)irq_window.owner) {
+            uint64_t since=irq_window.away_begin_us;
+            if(!since || now<since || now-since>UINT64_MAX-c->away_us)irq_count(&c->errors);
+            else c->away_us+=now-since;
+            irq_window.away_begin_us=irq_window.task_since_us=0;
+        }
+    }
+    osal_irq_restore(key);
+}
+void OsIntConsumeTimeEnter(uint32_t id,uint32_t handler)
+{
+    unsigned key=osal_irq_lock();
+    if(irq_window.active) {
+        ws63_irq_cost *c=&irq_window.cost;uint64_t now=uapi_tcxo_get_us();
+        irq_count(&c->calls);
+        if(!now || now<c->begin_us || now<irq_window.previous_us)irq_count(&c->errors);
+        irq_window.previous_us=now;
+        if(!irq_window.depth)irq_window.outer_begin_us=now;
+        else irq_count(&c->nested);
+        if(irq_window.depth<4u) {
+            irq_window.ids[irq_window.depth]=id;irq_window.handlers[irq_window.depth]=handler;
+        } else c->overflow=1;
+        if(irq_window.depth==UINT32_MAX)c->overflow=1;else ++irq_window.depth;
+        if(irq_window.depth>c->maximum_depth)c->maximum_depth=irq_window.depth;
+    }
+    osal_irq_restore(key);
+}
+void OsIntConsumeTimeExit(uint32_t id,uint32_t handler)
+{
+    unsigned key=osal_irq_lock();
+    if(irq_window.active) {
+        ws63_irq_cost *c=&irq_window.cost;uint64_t now=uapi_tcxo_get_us();
+        irq_count(&c->completed);
+        if(!now || now<irq_window.previous_us)irq_count(&c->errors);
+        irq_window.previous_us=now;
+        if(!irq_window.depth)irq_count(&c->errors);
+        else {
+            --irq_window.depth;
+            if(irq_window.depth<4u && (irq_window.ids[irq_window.depth]!=id ||
+               irq_window.handlers[irq_window.depth]!=handler))irq_count(&c->errors);
+            if(!irq_window.depth) {
+                uint64_t begin=irq_window.outer_begin_us;
+                if(!begin || now<begin || now-begin>UINT64_MAX-c->total_us)irq_count(&c->errors);
+                else {
+                    uint64_t span=now-begin;c->total_us+=span;
+                    if(span>c->maximum_end_us-c->maximum_begin_us) {
+                        c->maximum_begin_us=begin;c->maximum_end_us=now;
+                        c->maximum_irq=id;c->maximum_handler=handler;
+                    }
+                }
+            }
+        }
+    }
+    osal_irq_restore(key);
+}
+audio_result ws63_irq_cost_begin(uint32_t parent,uint32_t generation,uint32_t ticket)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!parent || !generation || !ticket)return AUDIO_E_ARGUMENT;
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(irq_window.active || g_pfnUsrTskSwitchHook)r=AUDIO_E_BUSY;
+    else {
+        irq_window.cost=(ws63_irq_cost){.parent=parent,.generation=generation,.ticket=ticket,
+            .begin_us=uapi_tcxo_get_us()};
+        irq_window.depth=0;irq_window.outer_begin_us=0;irq_window.previous_us=irq_window.cost.begin_us;irq_window.owner=osal_get_current_tid();
+        irq_window.away_begin_us=irq_window.task_since_us=0;
+        if(!irq_window.cost.begin_us)r=AUDIO_E_DATA;
+        else {
+            LOS_TaskSwitchHookReg(irq_cost_switched);
+            if(g_pfnUsrTskSwitchHook!=irq_cost_switched)r=AUDIO_E_RESOURCE;
+            else irq_window.active=1;
+        }
+    }
+    osal_irq_restore(key);return r;
+}
+audio_result ws63_irq_cost_end(uint32_t parent,uint32_t generation,uint32_t ticket,
+    ws63_irq_cost *out,uint64_t *finished)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;ws63_irq_cost *c=&irq_window.cost;
+    if(!irq_window.active)r=AUDIO_E_STATE;
+    else if(irq_window.owner!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
+    else if(c->parent!=parent || c->generation!=generation || c->ticket!=ticket)r=AUDIO_E_STALE;
+    else {
+        c->end_us=uapi_tcxo_get_us();irq_window.active=0;
+        if(g_pfnUsrTskSwitchHook==irq_cost_switched)LOS_TaskSwitchHookReg(NULL);
+        else irq_count(&c->errors); /* preserve the foreign owner */
+        if(irq_window.depth || irq_window.away_begin_us || c->away_us>c->end_us-c->begin_us || c->end_us<c->begin_us || c->end_us<irq_window.previous_us || c->total_us>c->end_us-c->begin_us ||
+           c->calls!=c->completed)irq_count(&c->errors);
+        c->valid=(uint32_t)(!c->errors && !c->overflow);
+        if(out)*out=*c;
+        if(finished)*finished=c->end_us;
+    }
+    osal_irq_restore(key);return r;
 }
 #endif

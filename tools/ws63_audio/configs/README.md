@@ -273,3 +273,14 @@ unresolved lifecycle/resource debt or missing prefix evidence; no retry/force
 cleanup. Normal capture flashes/resets the authorized301/305 boards; readonly
 evidence replay does not. Existing source/SDK commands and final ELF/manifest/
 image hashes are pinned in the config and tx-accept-prefix-software artifacts.
+
+`pcm-tx-irq-cost.json` inherits the previous accepted-prefix320B/10ms retained
+BODY settings and adds only --pcm-tx-irq-cost. Four G301/G305/G305/G301 captures,
+two nominal3s sources/board,40s observation; no performance A/B or RF verdict.
+The input kernel object's weak empty cost hooks and final dispatch edges are
+pinned/audited, and a task hook is borrowed only from an empty existing slot.
+Only first4 accepted prefixes are stored; nesting/owner/clock/overflow failures
+invalidate observation, never change the business acceptance result. IRQ and
+non-Host residence may overlap; residual wall time is not CPU time. Capture
+flashes/resets301/305 and takes retired-only snapshots. Evidence replay is
+read-only. Stop on unresolved debt or missing new evidence; no forced cleanup.

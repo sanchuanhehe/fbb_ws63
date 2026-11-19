@@ -18,6 +18,11 @@ static uint32_t public_ticket,public_generation;
 static unsigned app_received,app_consumed,app_sent,retirements;
 static unsigned use_window,direction_first;
 static ws63_service_timing timing;
+#ifdef WS63_AUDIO_PCM_TX_IRQ_COST
+void (*g_pfnUsrTskSwitchHook)(uint32_t,uint32_t);
+void LOS_TaskSwitchHookReg(void (*hook)(uint32_t,uint32_t))
+{assert(depth);g_pfnUsrTskSwitchHook=hook;}
+#endif
 static audio_result bridge_clock_result=AUDIO_OK;
 static uint64_t bridge_clock_delay,delivery_due,playout_due;
 static unsigned bridge_reentry;
@@ -37,6 +42,14 @@ audio_result ws63_native_llcp_task_clock(uint16_t acb,uint32_t generation,audio_
     if(bridge_clock_result!=AUDIO_OK)return bridge_clock_result;
     *out=(audio_radio_task_sample){.reference={.generation=11,.sequence=4,.remote_tick=1288,.local_tick=1288,
         .observed_us=989000,.interval_ticks=80},.remote={1288,0},.local_tick=1288,.before_us=989995,.after_us=989999};
+#ifdef WS63_AUDIO_PCM_TX_IRQ_COST
+    /* Synthetic IRQ input only, not a real dispatcher/timing measurement. */
+    extern void OsIntConsumeTimeEnter(uint32_t,uint32_t),OsIntConsumeTimeExit(uint32_t,uint32_t);
+    if(timing.borrowed_publish) {
+        irq=1;OsIntConsumeTimeEnter(77,10077);clock_us+=20;
+        OsIntConsumeTimeExit(77,10077);irq=0;
+    }
+#endif
     clock_us+=bridge_clock_delay;return AUDIO_OK;
 }
 static unsigned pdu_count=2,body_size=163;
@@ -308,6 +321,12 @@ int main(int argc,char **argv)
         assert(timing.tx_used==1 && timing.tx_accepted==1);
         const ws63_service_timing_sample *q=&timing.tx[0];
         assert(q->selected_us>=q->observed_us && q->finished_us>=q->selected_us);
+#ifdef WS63_AUDIO_PCM_TX_IRQ_COST
+        assert(q->irq_result==AUDIO_OK && q->irq_cost.valid && q->irq_cost.total_us==20 &&
+            q->irq_cost.calls==1 && q->irq_cost.completed==1 && q->irq_cost.maximum_irq==77 &&
+            q->irq_cost.end_us==q->finished_us && q->irq_cost.parent==11 &&
+            q->irq_cost.generation==q->stream_generation && q->irq_cost.ticket==q->ticket);
+#endif
         if(use_window==5)assert(q->native_read==AUDIO_E_STALE && !q->native.valid);
         else assert(q->native_read==AUDIO_OK && q->native.valid==1 && q->native.flags==15 &&
             q->native.result==AUDIO_OK && q->native.ticket==q->ticket &&
@@ -317,6 +336,12 @@ int main(int argc,char **argv)
             q->native.published_us>=q->native.copied_us && q->native.unlock_us>=q->native.published_us &&
             q->finished_us>=q->native.unlock_us);
     }
+#endif
+#ifdef WS63_AUDIO_PCM_TX_IRQ_COST
+    /* Both accepted and rejected paths must close the private observation,
+     * independently of Controller/public pool and completion ownership. */
+    assert(ws63_irq_cost_begin(99,99,99)==AUDIO_OK);
+    assert(ws63_irq_cost_end(99,99,99,NULL,NULL)==AUDIO_OK);
 #endif
     if(use_window==7) {
         assert(!core.stats.tx_used && core.stats.credits==backend.tx_credits && app_sent==1 && !app_received &&
@@ -386,7 +411,11 @@ int main(int argc,char **argv)
     finish(0);ws63_native_tx_result a=take(101,AUDIO_E_TX_UNCONFIRMED);++retirements;
     assert(a.source_generation==public_generation && a.wire_counter==native_base && stats().free==2);
     if(use_window)assert(a.targeted && a.target_wire_counter==collection.first_pdu_counter && a.generated_us==clock_origin &&
-        a.copy_begin_us==clock_origin+500 && a.accepted_us<=collection.group.through_us &&
+        a.copy_begin_us==clock_origin+500
+#ifdef WS63_AUDIO_PCM_TX_IRQ_COST
+            +20 /* exactly the synthetic IRQ in bridge_clock, not a moved window */
+#endif
+            && a.accepted_us<=collection.group.through_us &&
         a.collect_after_us==collection.group.after_us && a.collect_through_us==collection.group.through_us);
     /* Actual production metadata join, after BOTH native credits are free.
      * This bridge/transport fixture still does not activate board framing. */

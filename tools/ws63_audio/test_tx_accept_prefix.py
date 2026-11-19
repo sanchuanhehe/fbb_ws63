@@ -20,6 +20,17 @@ def fixture():
     return b''.join(rows)
 
 
+def irq_fixture():
+    raw=fixture();extra=[]
+    for i in range(4):
+        d=i*10000
+        def row(tag,**q):extra.append(('[AUDIOPCM] '+tag+' '+' '.join(k+'='+str(v) for k,v in q.items())+'\n').encode())
+        row('SERVICE_ACCEPT_IRQ',version=1,slot=i,parent=7,generation=19,ticket=10+i,result=0,valid=1,begin_us=d+1120,end_us=d+1580,total_us=60,irq=0)
+        row('SERVICE_ACCEPT_IRQ_MAX',version=1,slot=i,parent=7,generation=19,ticket=10+i,calls=1,completed=1,nested=0,depth=1,errors=0,overflow=0,number=42,handler=0x271000,begin_us=d+1320,end_us=d+1380,irq=0)
+        row('SERVICE_ACCEPT_TASK',version=1,slot=i,parent=7,generation=19,ticket=10+i,switches=0,away_us=0,number=0,begin_us=0,end_us=0,irq=0)
+    return raw+b''.join(extra)
+
+
 class AcceptedTxPrefix(unittest.TestCase):
     def test_actual_same_ticket_join_and_wall_partition(self):
         q=tx_accept_prefix_observation(fixture(),7,19,1)
@@ -54,3 +65,58 @@ class AcceptedTxPrefix(unittest.TestCase):
         with self.assertRaises(ValueError):periodic_body_profile(dict(a,pcm_tx_native_frontier_version=0))
         with self.assertRaises(ValueError):periodic_body_capture_profile({'23121301':a,'23121305':restart_build(2)})
         with self.assertRaises(ValueError):tx_accept_prefix_observation(fixture(),7,19,True)
+
+
+class AcceptedIrqPrefix(unittest.TestCase):
+    def observe(self,raw):
+        from service_timing_evidence import tx_irq_cost_observation
+        return tx_irq_cost_observation(raw,7,19,1,tx_accept_prefix_observation(raw,7,19,1))
+
+    def test_nested_union_input_and_maximum_interval_are_not_CPU_time(self):
+        q=self.observe(irq_fixture());self.assertTrue(q['observation_pass'],q)
+        self.assertEqual(q['records'][0]['maximum_outer_overlap_us']['selected_to_native'],60)
+        self.assertEqual(q['records'][0]['unattributed_wall_us'],400)
+        self.assertFalse(q['CPU_bound']);self.assertFalse(q['full_acceptance'])
+
+    def test_bad_identity_coverage_nesting_or_critical_section_overlap_fails(self):
+        raw=irq_fixture()
+        bad=[raw.replace(b'calls=1 completed=1',b'calls=2 completed=1',1),raw.replace(b'overflow=0',b'overflow=1',1),
+            raw.replace(b'total_us=60',b'total_us=6000',1),raw.replace(b'depth=1',b'depth=5',1),
+            raw.replace(b'number=42',b'number=-1',1),raw.replace(b'begin_us=1320',b'begin_us=1480',1),
+            raw.replace(b'end_us=1380',b'end_us=1520',1),raw.replace(b'result=0 valid=1',b'result=-3 valid=0',1),
+            raw+raw.splitlines(keepends=True)[-1],b''.join(l for l in raw.splitlines(keepends=True) if not l.startswith(b'[AUDIOPCM] SERVICE_ACCEPT_IRQ_MAX '))]
+        for data in bad:
+            with self.subTest(data=data[-400:]):self.assertFalse(self.observe(data)['observation_pass'])
+        from service_timing_evidence import tx_irq_cost_observation
+        self.assertFalse(tx_irq_cost_observation(raw,7,19,0,{})['observation_pass'])
+
+    def test_mode_is_paired_and_stays_in_exact_retained_owner(self):
+        a=dict(restart_build(1),pcm_tx_accept_frontier_version=1,pcm_tx_irq_cost_version=1)
+        b=dict(restart_build(2),pcm_tx_accept_frontier_version=1,pcm_tx_irq_cost_version=1)
+        self.assertEqual(periodic_body_profile(a)['irq_cost_version'],1)
+        periodic_body_capture_profile({'23121301':a,'23121305':b})
+        for k,v in (('pcm_tx_irq_cost_version',True),('pcm_tx_irq_cost_version','1'),('pcm_tx_irq_cost_version',2),
+            ('pcm_tx_accept_frontier_version',0),('pcm_source_priority_version',0),('pcm_body_restart_version',0)):
+            with self.subTest(k=k,v=v),self.assertRaises(ValueError):periodic_body_profile(dict(a,**{k:v}))
+        with self.assertRaises(ValueError):periodic_body_capture_profile({'23121301':a,'23121305':dict(b,pcm_tx_irq_cost_version=0)})
+
+    def test_task_residence_is_separate_and_can_overlap_IRQ_time(self):
+        raw=irq_fixture().replace(b'switches=0 away_us=0 number=0 begin_us=0 end_us=0',
+            b'switches=2 away_us=50 number=33 begin_us=1325 end_us=1375',1)
+        q=self.observe(raw);self.assertTrue(q['observation_pass'],q)
+        self.assertEqual(q['records'][0]['task']['away_us'],50)
+        self.assertEqual(q['records'][0]['unattributed_wall_us'],400) # do not subtract overlapping task time twice
+        for old,new in ((b'number=33',b'number=999'),(b'away_us=50',b'away_us=900'),
+                        (b'begin_us=1325',b'begin_us=1475'),(b'end_us=1375',b'end_us=1525')):
+            with self.subTest(old=old):self.assertFalse(self.observe(raw.replace(old,new,1))['observation_pass'])
+
+    def test_current_kernel_provider_requires_weak_empty_machine_functions(self):
+        from kernel_context_evidence import irq_provider_empty
+        names=('OsIntConsumeTimeEnter','OsIntConsumeTimeExit')
+        sym='\n'.join('1: 00000000 12 FUNC WEAK DEFAULT 4 '+n for n in names)
+        instructions='0: 1141 addi sp,sp,-16\n2: c622 sw s0,12(sp)\n4: 0800 addi s0,sp,16\n6: 4432 lw s0,12(sp)\n8: 0141 addi sp,sp,16\na: 8082 ret\n'
+        asm='\n'.join('00000000 <'+n+'>:\n'+instructions for n in names)
+        self.assertEqual(set(irq_provider_empty(sym,asm)),set(names))
+        for sy,a in ((sym.replace('WEAK','GLOBAL',1),asm),(sym,asm.replace('ret','jal ra,20 <other>',1)),
+                     (sym,asm.replace('sw s0,12(sp)','sw a0,0(a1)',1))):
+            with self.assertRaises(ValueError):irq_provider_empty(sy,a)

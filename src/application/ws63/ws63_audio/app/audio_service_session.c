@@ -1218,6 +1218,18 @@ static __attribute__((noinline)) void service_timing_point(unsigned slot,unsigne
             slot,a->generation,a->source_generation,a->ticket,a->handle,a->serial,a->valid,a->flags,a->result,
             (unsigned long long)a->enter_us,(unsigned long long)a->locked_us,(unsigned long long)a->eligible_us,
             (unsigned long long)a->copied_us,(unsigned long long)a->published_us,(unsigned long long)a->unlock_us);
+#ifdef WS63_AUDIO_PCM_TX_IRQ_COST
+        const ws63_irq_cost *c=&p->irq_cost;
+        osal_printk("[AUDIOPCM] SERVICE_ACCEPT_IRQ version=1 slot=%u parent=%u generation=%u ticket=%u result=%d valid=%u begin_us=%llu end_us=%llu total_us=%llu irq=0\r\n",
+            slot,c->parent,c->generation,c->ticket,p->irq_result,c->valid,
+            (unsigned long long)c->begin_us,(unsigned long long)c->end_us,(unsigned long long)c->total_us);
+        osal_printk("[AUDIOPCM] SERVICE_ACCEPT_IRQ_MAX version=1 slot=%u parent=%u generation=%u ticket=%u calls=%u completed=%u nested=%u depth=%u errors=%u overflow=%u number=%u handler=%u begin_us=%llu end_us=%llu irq=0\r\n",
+            slot,c->parent,c->generation,c->ticket,c->calls,c->completed,c->nested,c->maximum_depth,c->errors,c->overflow,c->maximum_irq,c->maximum_handler,
+            (unsigned long long)c->maximum_begin_us,(unsigned long long)c->maximum_end_us);
+        osal_printk("[AUDIOPCM] SERVICE_ACCEPT_TASK version=1 slot=%u parent=%u generation=%u ticket=%u switches=%u away_us=%llu number=%u begin_us=%llu end_us=%llu irq=0\r\n",
+            slot,c->parent,c->generation,c->ticket,c->switches,(unsigned long long)c->away_us,c->maximum_task,
+            (unsigned long long)c->task_begin_us,(unsigned long long)c->task_end_us);
+#endif
     }
 #endif
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE

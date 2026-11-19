@@ -7931,3 +7931,18 @@ v4四轮实板离线复现：
   No device actions in this reader. Normal build/campaign effects and fixed4
   captures are in configs/pcm-tx-accept-prefix.json and configs/README.md.
   Records/counters print only at the existing actual-retirement task outlet.
+
+2026-11-19 IRQ and task residence inside accepted TX prefixes
+  --pcm-tx-irq-cost is isolated/default-OFF; requires the existing secure
+  retained BODY/source-priority/native-frontier profile. It does not change
+  PCM/framing/radio, deadlines, buffers or credits. Reuses the kernel cost
+  callbacks only after auditing the actual empty weak input functions and
+  linked original handler; borrows an empty task hook without replacing an
+  existing/foreign owner. No ISR log/allocation/application callback.
+  kernel_context_evidence.audit_irq_cost(build) copies/validates the actual
+  input object and ELF call witnesses; it reads SDK/compiler outputs and writes
+  artifacts, not devices. service_timing_evidence.tx_irq_cost_observation joins
+  versioned selected UART prefixes with same-ticket accepted/native clocks.
+  Output: IRQ residence/max outer IRQ, non-Host task residence/max task ID,
+  bounds/errors/coverage; these classes may overlap and are not CPU/WCET/RF.
+  Normal build/capture effects and frozen4 rounds: configs/pcm-tx-irq-cost.json.

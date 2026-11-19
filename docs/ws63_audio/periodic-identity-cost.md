@@ -662,3 +662,53 @@ node2 2ce8010dbe04dfa4a70a24b7ffd4fa8ced2e142e4776cf1966a4225b5018f673。
 替代硬件。仍F=B+4/D=F+3、BODY3/native323/PCM320/10ms/MIC4、60ms/r1/2ms/credit2/
 无线/优先级不变。goal ACTIVE、所有原FAIL及RF/高目标/AUTO/安全恢复/普通SLE/长测
 M0～M5要求不变，不将这一观测版本称为已修复Host等待。
+
+## 2026-11-19 接c66e6cba：同一TX前缀IRQ／任务驻留候选（硬件待执行）
+
+上一轮32条只界定墙钟区间，不能认定747～1119us都是CPU、锁存或复制。当前候选
+复用已有成功tx[4]，不另建媒体队列或监督任务。仅在这些同步调用的短窗口内记录：
+1. 实际内核InterruptHandle耗时入口之间的IRQ驻留，总量对嵌套只计一次；保存最长
+   外层IRQ的编号、内核传来的handler值和起止时刻。深度最多4，超限/不匹配/逆序
+   或计数饱和使观测无效，不改变业务提交返回值。
+2. 空槽独占的原有任务switch hook，记录Host离开期间的驻留及最长单个非Host任务
+   ID区间。只在槽为空时安装，仅在仍持有时移除；外来占用/替换保留，不覆盖或清零。
+   未用私有TCB偏移解读任务入口，不把退休时的任务表倒填成当时的任务身份。
+3. IRQ与非Host驻留可重叠，不相加当CPU耗时。IRQ只覆盖这一个原生分发器的handler
+   pre/post范围，不含完整中断进出、其它可能绕过该入口的路径或hook自身误差。
+   未被解释的墙钟仍为unattributed，不由“没记录到IRQ”推导CPU根因。
+
+已核对实际libbase.a(los_hwi.c.obj)：两个原OsIntConsumeTime入口均为WEAK、12B、仅
+保存恢复s0/sp并ret，无业务动作。新隔离构建提供同签名强入口，保留原handler和参数。
+每份SDK保存实际输入对象/反汇编/SHA，并在实际ELF核查13项：空原入口、同kernel输入、
+真实handler两条分支仍被包围、实参、TCXO、无IRQ日志/分配/排队、任务槽4B/实际读写、
+空槽注册和结束、真实owner调用begin/end。不是仅凭源码中存在API便声称实际接入。
+不修改kernel源码、不接管pre/post注册槽。非该显式构建仍保留原弱空入口。
+
+新独立开关--pcm-tx-irq-cost默认OFF，仅允许原secure retained BODY/native-frontier/
+source-priority基线。manifest pcm_tx_irq_cost_version1两端成对，缺记录/失败/溢出/
+错误owner/ticket/与原native IRQ排除时间冲突均不能判观测通过。SERVICE_ACCEPT_IRQ、
+IRQ_MAX、TASK只在已有真实退休任务出口输出。结束在原publisher返回后的观测点冻结
+finished；不移动标准r1/2ms或播放时间轴。观测代码会产生开销，未给出其最坏上界，
+不能把本候选与上一轮简单相减称为性能收益。
+
+11项相关Clang ASan/UBSan/默认LSan模型通过，包括实际C timing→BODY→native链、
+两角色、取消/过期、错误观察不改接受、IRQ嵌套/深度溢出、旧owner/时钟、外来task
+hook占用/替换保留。allocator、clock/MIC/IRQ注入/原厂构造及退休仍是夹具。
+1465工具测试通过；两SDK/实际13项link审计通过。最早受限单独LSan在ptrace环境
+失败，同一二进制普通主机默认sanitizer通过；两批组合各7/11、4旧夹具断言失败已保存：
+先是copy_begin未计合成20us，再是TX测试IRQ误注入RX时钟。仅纠正夹具注入范围和
+精确预期，未更改PCM/播放策略或生产门槛；最终11/11用普通主机默认sanitizer。
+
+静态SRAM输入131816B，较前候选+840B观测元数据/工作区（非PCM池）；选定OPEN2912B/
+含入口2944B保持，不是整机RAM/动态峰值/全IRQ栈上界。原8KiB/7KiB余量策略不改。
+两build-tx-irq-cost-node{1,2}-20261119-r1签名SHA256：
+node1 7fe5d408ec872cd89767dc35a67bf3da427a77c7b79d005645a5a21c54405247；
+node2 da6d1a01864b011cfed13439956dbe7a1eba6ddfcead1ba9af18abadbcf579cc。
+源/模型/命令/输入对象/原失败/ELF/map/审计见tx-irq-cost-software-20261119-r1及同名
+build/stack目录，candidate-freeze.json冻结身份。
+
+configs/pcm-tx-irq-cost.json预定G301/G305/G305/G301四轮、每端两代名义3s、40s观察；
+保持PCM320B/10ms、标准BODY/native/MIC、P₀/F/D、缓存/r1/2ms/credit/无线和优先级。
+上一轮已正常退休才开始本轮；缺生命周期/资源或新增观测证据则停止，不强清/重跑。
+当前新候选尚无硬件结论，软件提交后直接实板，不追加下一批无关模型。Goal ACTIVE；
+全部历史FAIL、质量/时延/RF/恢复/高格式低时延/AUTO/普通SLE/长测/M0～M5仍未完成。

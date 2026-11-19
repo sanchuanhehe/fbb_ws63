@@ -10,7 +10,7 @@ EVENT_PROFILES.update({f'first{n}':(f'ws63-pcm-psk4m-mcs10-v10-first{n}-margin-d
 
 
 COORDINATOR_REVISIONS=('pcm_start_commit_version','pcm_start_budget_version','pcm_cold_control_version','pcm_pending_start_rx_version','pcm_start_hold_version','pcm_auth_budget_version','pcm_core_scan_version')
-TRANSPORT_REVISIONS=('pcm_tx_accept_frontier_version','pcm_crypto_identity_encode_version','pcm_body_restart_version','pcm_tx_block_start_version','pcm_body_task_service_version','child_crypto_failure_version','native_crypto_publication_version','pcm_sdu_receipt_version','pcm_body_periodic_journal_version','pcm_body_periodic_version','native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','native_rx_custody_version','pcm_retired_report_version','pcm_fault_source_version')
+TRANSPORT_REVISIONS=('pcm_tx_irq_cost_version','pcm_tx_accept_frontier_version','pcm_crypto_identity_encode_version','pcm_body_restart_version','pcm_tx_block_start_version','pcm_body_task_service_version','child_crypto_failure_version','native_crypto_publication_version','pcm_sdu_receipt_version','pcm_body_periodic_journal_version','pcm_body_periodic_version','native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','native_rx_custody_version','pcm_retired_report_version','pcm_fault_source_version')
 def tx_storage_policy(build):
     """Versioned owned storage, distinct from the retained ALIGN4 test alias."""
     version=build.get('pcm_tx_storage_version',0);alignment=build.get('pcm_tx_storage_alignment',0)
@@ -250,6 +250,9 @@ def periodic_body_profile(build):
     priority=build.get('pcm_source_priority_version',0)
     if type(priority) is not int or priority not in (0,1) or priority and not (frontier and pre):
         raise ValueError('typed source priority requires the pre-TX BODY/native-frontier owner')
+    irq_cost=build.get('pcm_tx_irq_cost_version',0)
+    if type(irq_cost) is not int or irq_cost not in (0,1) or irq_cost and not (accepted and priority and restart):
+        raise ValueError('typed IRQ cost requires the retained BODY accepted/source owner')
     control=build.get('pcm_body_control_service_version',0)
     if type(control) is not int or control not in (0,1,2) or control and not priority:
         raise ValueError('typed BODY control service requires the selected source-priority owner')
@@ -266,7 +269,7 @@ def periodic_body_profile(build):
         child_failure_version=build.get('child_crypto_failure_version',0),
         post_phase_version=build.get('pcm_post_phase_version',0),
         task_service_version=build.get('pcm_body_task_service_version',0),
-        native_frontier_version=frontier,accept_frontier_version=accepted,
+        native_frontier_version=frontier,accept_frontier_version=accepted,irq_cost_version=irq_cost,
         source_priority_version=priority,
         body_control_service_version=control,
         checked_copy=checked,rx_identity_diag_version=diagnostic,source_duration_ms=duration,
@@ -641,6 +644,8 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
         raise ValueError('publication clock retry evidence requires configured channel ownership and map binding')
     if any(b.get('service_channel_open_map_entry_version',0) and b.get('service_channel_open_map_arbiter_version')!=b.get('service_channel_open_map_entry_version') for b in expected.values()):
         raise ValueError('OPEN map entry evidence requires arbitration metadata')
+    if any(b.get('pcm_tx_irq_cost_version',0) for b in expected.values()) and not periodic_body:
+        raise ValueError('IRQ cost is isolated to retained BODY capture')
     for key in TRANSPORT_REVISIONS:
         values=[b.get(key,0) for b in expected.values()]
         allowed=(0,1,2,3,4) if key=='pcm_retired_report_version' else (0,1,2) if key in ('service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_selected_parent_version') else (0,1)

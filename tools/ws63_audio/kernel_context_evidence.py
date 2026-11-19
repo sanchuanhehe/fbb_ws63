@@ -59,6 +59,67 @@ def selected_functions(layout,assembly,names):
     return selected
 
 
+def irq_provider_empty(symbols,assembly):
+    """Exact pinned weak defaults, not a generic empty-function recognizer."""
+    expected=[('addi','sp,sp,-16'),('sw','s0,12(sp)'),('addi','s0,sp,16'),
+              ('lw','s0,12(sp)'),('addi','sp,sp,16'),('ret','')]
+    proof={}
+    for name in ('OsIntConsumeTimeEnter','OsIntConsumeTimeExit'):
+        rows=[line.split() for line in symbols.splitlines() if line.split() and line.split()[-1]==name]
+        if len(rows)!=1 or rows[0][3:5]!=['FUNC','WEAK'] or int(rows[0][2])!=12:
+            raise ValueError('pinned empty weak IRQ provider required: '+name)
+        code=_body(assembly,name)
+        if [(op,arg.strip()) for _,op,arg in code]!=expected:raise ValueError('nonempty/unrecognized IRQ default: '+name)
+        proof[name]=code
+    return proof
+
+
+def audit_irq_cost(build):
+    """Copied actual kernel input plus selected linked dispatch/cost call edges."""
+    out=build/'irq-hook-input';out.mkdir(exist_ok=True)
+    member=out/'los_hwi.c.obj';record=out/'provider.json'
+    if not member.exists():
+        root=Path(__file__).resolve().parents[2]
+        archive=root/'src/output/ws63/acore/ws63-liteos-app/liteos/libs/libbase.a'
+        member.write_bytes(subprocess.check_output([str(READELF.with_name('riscv32-linux-musl-ar')),'p',str(archive),'los_hwi.c.obj']))
+        record.write_text(json.dumps(dict(archive=str(archive.relative_to(root)),archive_sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),
+            member_sha256=hashlib.sha256(member.read_bytes()).hexdigest()),indent=2)+'\n')
+    metadata=json.loads(record.read_text())
+    if hashlib.sha256(member.read_bytes()).hexdigest()!=metadata['member_sha256']:raise ValueError('changed copied IRQ provider')
+    syms=subprocess.check_output([str(READELF),'-sW',str(member)],text=True)
+    asm=subprocess.check_output([str(READELF.with_name('riscv32-linux-musl-objdump')),'-drwC',str(member)],text=True)
+    (out/'symbols.txt').write_text(syms);(out/'disassembly.txt').write_text(asm)
+    original=irq_provider_empty(syms,asm)
+    layout=image_layout(build);assembly=(build/'linked.asm').read_text()
+    selected=selected_functions(layout,assembly,('OsIntHandle','OsIntConsumeTimeEnter','OsIntConsumeTimeExit',
+        'ws63_irq_cost_begin','ws63_irq_cost_end','ws63_service_timing_submit','irq_cost_switched','OsTaskSwitchCheck','LOS_TaskSwitchHookReg'))
+    def sites(code,name):
+        return [a for a,op,arg in code if op in ('jal','jal16','j','j16','call','tail','jalr') and
+                re.search(r'<'+re.escape(name)+r'>$',arg)]
+    body=lambda n:selected[n]['instructions']
+    dispatch=body('OsIntHandle');before=sites(dispatch,'OsIntConsumeTimeEnter');after=sites(dispatch,'OsIntConsumeTimeExit')
+    handlers=[a for a,op,arg in dispatch if op=='jalr' and '<' not in arg and len(before)==len(after)==1 and
+        _reachable(dispatch,before[0],a,set(after)) and _reachable(dispatch,a,after[0],set(before))]
+    names=('OsIntConsumeTimeEnter','OsIntConsumeTimeExit')
+    nm=(build/'symbols.txt').read_text()
+    checks=dict(actual_provider_empty_weak=bool(original),
+        same_kernel_input_mapped='liteos/libs/libbase.a(los_hwi.c.obj)' in (build/'ws63-audio.map').read_text(),
+        linked_cost_hooks_strong=all(len(re.findall(r'^\s*[0-9a-f]+\s+[0-9a-f]+ T '+n+r'$',nm,re.M))==1 for n in names),
+        original_handler_bracket=len(before)==len(after)==1 and len(handlers)==2,
+        dispatcher_preserves_hook_arguments=all(any(op=='lw' and arg=='a1,0(s2)' for _,op,arg in dispatch[max(0,next(i for i,v in enumerate(dispatch) if v[0]==a)-4):next(i for i,v in enumerate(dispatch) if v[0]==a)]) for a in before+after),
+        hooks_read_actual_tcxo=all(sites(body(n),'uapi_tcxo_get_us') for n in names),
+        no_hook_indirect_alloc_log_queue_or_priority_calls=all(not any((op=='jalr' and '<' not in arg) or re.search(r'<[^>]*(?:printk|alloc|fsm_event|EventWrite|TaskPriSet|timer_(?:start|stop|create))[^>]*>',arg) for _,op,arg in body(n)) for n in names),
+        task_slot_object4=layout['symbols'].get('g_pfnUsrTskSwitchHook',{}).get('size')==4,
+        kernel_switch_reads_slot=layout['symbols'].get('g_pfnUsrTskSwitchHook',{}).get('address') in literal_loads(body('OsTaskSwitchCheck'))[0],
+        task_registration_writes_same_slot=layout['symbols'].get('g_pfnUsrTskSwitchHook',{}).get('address') in literal_loads(body('LOS_TaskSwitchHookReg'),('sw',))[0],
+        cost_begin_end_use_registry=all(sites(body(n),'LOS_TaskSwitchHookReg') for n in ('ws63_irq_cost_begin','ws63_irq_cost_end')),
+        task_hook_reads_actual_clock=bool(sites(body('irq_cost_switched'),'uapi_tcxo_get_us')),
+        timed_owner_arms_and_ends=bool(sites(body('ws63_service_timing_submit'),'ws63_irq_cost_begin')) and bool(sites(body('ws63_service_timing_submit'),'ws63_irq_cost_end')))
+    if not all(checks.values()):raise ValueError('actual IRQ cost hook contract failed: '+repr(checks))
+    return dict(version=1,scope=audit_irq_cost.__doc__,checks=checks,provider=metadata,original=original,selected=selected,
+        handler_sites=handlers,full_acceptance=False,CPU_bound=False)
+
+
 def linked_kernel_context(build):
     layout=image_layout(build);assembly=(build/'linked.asm').read_text()
     selected=selected_functions(layout,assembly,KERNEL_FUNCTIONS)

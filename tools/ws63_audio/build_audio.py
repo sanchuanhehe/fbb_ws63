@@ -1055,6 +1055,7 @@ def main():
     p.add_argument('--pcm-tx-align4',action='store_true',help='secure layout experiment: align owned TX storage forward to4 bytes, restore allocator metadata after retirement')
     p.add_argument('--pcm-tx-unaligned-probe',action='store_true',help='isolated secure envelope counterexample ONLY: bypass default owned align4; not a supported PCM storage policy')
     p.add_argument('--pcm-tx-checked-copy',action='store_true',help='isolated secure1440B or retained BODY: original memcpy_s backend; unchanged IRQ ownership/deadlines')
+    p.add_argument('--pcm-tx-irq-cost',action='store_true',help='isolated retained BODY accepted-prefix IRQ residency; pinned weak kernel hooks, no media policy change')
     p.add_argument('--pcm-tx-native-frontier',action='store_true',help='isolated MEDIA or secure pre-TX BODY diagnostic: existing last native TX attempt clocks across IRQ exclusion; no policy change')
     p.add_argument('--pcm-service-timing',action='store_true',help='isolated conditional A8ms/R6ms complete-SDU group collection and task r1 delivery; no calibrated clock/AUTO claim')
     p.add_argument('--pcm-body-periodic',action='store_true',help='isolated320B periodic BODY: implies timed/source-budget/source-jobs/receive-budget; no RF or hardware acceptance claim')
@@ -1071,7 +1072,7 @@ def main():
     if a.pcm_body_periodic:
         defaults=vars(p.parse_args([a.name]));allowed={'name','control_node','service_db','service_properties','service_config',
             'service_channel','pcm_session','startup_policy','iob_open_lead_events','parent_timeout_ms','pcm_duration_ms',
-            'pcm_body_periodic','pcm_restart','pcm_tx_checked_copy','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us','pcm_pre_tx_ingress','pcm_tx_native_frontier','pcm_source_priority','pcm_body_control_service'}
+            'pcm_body_periodic','pcm_restart','pcm_tx_checked_copy','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us','pcm_pre_tx_ingress','pcm_tx_native_frontier','pcm_source_priority','pcm_body_control_service','pcm_tx_irq_cost'}
         capture=(a.pcm_layout_capture,a.pcm_tx_envelope,a.pcm_rx_envelope)
         if (a.control_node not in (1,2) or not all((a.service_db,a.service_properties,a.service_config,a.service_channel,a.pcm_session)) or
             a.startup_policy!='ready-gate' or a.iob_open_lead_events!=20 or a.parent_timeout_ms!=5000 or
@@ -1113,6 +1114,8 @@ def main():
     if a.pcm_tx_pressure and not (a.pcm_body_transport and a.pcm_secure and a.parent_fresh_pair and
             a.pcm_layout_capture and a.pcm_tx_envelope and a.pcm_rx_envelope):
         p.error('--pcm-tx-pressure requires the complete secure BODY capture profile')
+    if a.pcm_tx_irq_cost and not (a.pcm_body_periodic and a.pcm_restart and a.pcm_tx_native_frontier and a.pcm_source_priority):
+        p.error('--pcm-tx-irq-cost requires the explicit retained BODY/native-frontier/source-priority baseline')
     if a.pcm_tx_native_frontier and not (a.iob_media_update or (a.pcm_body_periodic and a.pcm_pre_tx_ingress)):
         p.error('--pcm-tx-native-frontier requires isolated --iob-media-update or --pcm-pre-tx-ingress BODY')
     if a.iob_media_update:
@@ -1389,6 +1392,7 @@ def main():
     env['WS63_AUDIO_PCM_TX_BLOCK_START']=str(int(a.pcm_tx_block_start))
     env['WS63_AUDIO_PCM_TX_CHECKED_COPY']=str(int(a.pcm_tx_checked_copy))
     env['WS63_AUDIO_PCM_TX_NATIVE_FRONTIER']=str(int(a.pcm_tx_native_frontier))
+    env['WS63_AUDIO_PCM_TX_IRQ_COST']=str(int(a.pcm_tx_irq_cost))
     env['WS63_AUDIO_PCM_SERVICE_TIMING']=str(int(a.pcm_service_timing))
     env['WS63_AUDIO_PCM_BODY_TRANSPORT']=str(int(a.pcm_body_transport))
     env['WS63_AUDIO_PCM_BODY_PERIODIC']=str(int(a.pcm_body_periodic))
@@ -1515,6 +1519,8 @@ def main():
         raise RuntimeError('native TX frontier metadata/compiled record mismatch')
     if (b'SERVICE_ACCEPT_FRONTIER_SCOPE version=1' in raw.read_bytes())!=a.pcm_tx_native_frontier:
         raise RuntimeError('accepted TX prefix metadata/compiled record mismatch')
+    if (b'SERVICE_ACCEPT_IRQ version=1' in raw.read_bytes())!=a.pcm_tx_irq_cost:
+        raise RuntimeError('accepted IRQ observation metadata/compiled record mismatch')
     if (b'SOURCE_PRIORITY version=1' in raw.read_bytes())!=a.pcm_source_priority:
         raise RuntimeError('source priority metadata/compiled record mismatch')
     if (b'BODY_CONTROL_SERVICE version=2' in raw.read_bytes())!=a.pcm_body_control_service:
@@ -2074,6 +2080,9 @@ def main():
         if a.pcm_tx_native_frontier:
             from tx_acceptance_evidence import linked_native_frontier
             (out/'tx-native-frontier-link-audit.json').write_text(json.dumps(linked_native_frontier(disassembly),indent=2)+'\n')
+        if a.pcm_tx_irq_cost:
+            from kernel_context_evidence import audit_irq_cost
+            (out/'tx-irq-cost-link-audit.json').write_text(json.dumps(audit_irq_cost(out),indent=2)+'\n')
         if a.pcm_source_priority:
             from relay_budget_evidence import linked_source_priority
             (out/'source-priority-link-audit.json').write_text(json.dumps(linked_source_priority(disassembly,out),indent=2)+'\n')
@@ -2205,6 +2214,7 @@ def main():
         'pcm_tx_frontier_version':int(a.pcm_service_timing),
         'pcm_tx_native_frontier_version':int(a.pcm_tx_native_frontier),
         'pcm_tx_accept_frontier_version':int(a.pcm_tx_native_frontier),
+        'pcm_tx_irq_cost_version':int(a.pcm_tx_irq_cost),
         'parent_auth_after_pcm_experiment':a.parent_auth_after_pcm,
         'parent_auth_ssap_recheck':a.parent_auth_after_pcm,
         'parent_auth_existing_key':parent_auth,

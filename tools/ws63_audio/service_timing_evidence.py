@@ -1023,10 +1023,14 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
         frontier=tx_frontier_observation(data,parent,generation,native=True)
         result['native_tx_frontier']=frontier
         result['checks']['selected_native_TX_frontier']=bool(profile['native_frontier_version'] and frontier['observation_pass'])
-    if profile['accept_frontier_version'] or b'] SERVICE_ACCEPT_FRONTIER' in data:
+    if profile['accept_frontier_version'] or any(tag in data for tag in (b'] SERVICE_ACCEPT_FRONTIER',b'] SERVICE_ACCEPT_IRQ',b'] SERVICE_ACCEPT_TASK ')):
         accepted=tx_accept_prefix_observation(data,parent,generation,profile['accept_frontier_version'])
         result['accepted_tx_prefix']=accepted
         result['checks']['selected_TX_accept_prefix']=accepted['observation_pass']
+        if profile['irq_cost_version'] or any(tag in data for tag in (b'] SERVICE_ACCEPT_IRQ',b'] SERVICE_ACCEPT_TASK ')):
+            irq_cost=tx_irq_cost_observation(data,parent,generation,profile['irq_cost_version'],accepted)
+            result['irq_cost']=irq_cost
+            result['checks']['selected_TX_IRQ_cost']=irq_cost['observation_pass']
     p=result['body_policy']['policy_record']
     result['checks']['manifest_MIC_matches_policy']=bool(p and p['mic']==profile['mic_bytes'])
     from parameter_evidence import rx_entry_observation
@@ -1164,6 +1168,12 @@ def periodic_body_capture(folder):
                     'checked_validates_encoded_words','legacy_validator_preserved','live_parent_rechecked','live_identity_still_checked'}
                 if type(proof.get('version')) is not int or proof['version']!=1 or set(proof.get('checks',{}))!=keys or any(v is not True for v in proof['checks'].values()):
                     raise ValueError('actual single-encode identity link witness missing')
+            if build.get('pcm_tx_irq_cost_version',0)==1:
+                proof=json.loads((path/'tx-irq-cost-link-audit.json').read_bytes())
+                keys={'actual_provider_empty_weak','same_kernel_input_mapped','linked_cost_hooks_strong','original_handler_bracket',
+                    'dispatcher_preserves_hook_arguments','hooks_read_actual_tcxo','no_hook_indirect_alloc_log_queue_or_priority_calls','timed_owner_arms_and_ends','task_slot_object4','kernel_switch_reads_slot','task_registration_writes_same_slot','cost_begin_end_use_registry','task_hook_reads_actual_clock'}
+                if proof.get('version')!=1 or set(proof.get('checks',{}))!=keys or any(v is not True for v in proof['checks'].values()):
+                    raise ValueError('actual IRQ provider/dispatch hook proof missing')
             # This helper's historical role argument selects application boot
             # node. The actual G/T role below comes ONLY from the READY row.
             data,selection=campaign_boot_epoch(folder/(serial+'.uart.bin'),campaign,b['node']-1)
@@ -1341,6 +1351,61 @@ def tx_accept_prefix_observation(data,parent,generation,version):
     except (ValueError,KeyError,TypeError) as exc:errors.append(str(exc))
     return dict(selected=True,scope=scope,records=joined,errors=errors,observation_pass=not errors,
         prefix_only=True,CPU_bound=False,RF_proven=False,full_acceptance=False)
+
+
+def tx_irq_cost_observation(data,parent,generation,version,accepted):
+    """Inclusive outer-IRQ hook residence inside one owning-task TX prefix.
+
+    Handler pre/post time excludes interrupt entry/exit and observer overhead;
+    residual wall time is NOT CPU time or proof that no task switch occurred.
+    """
+    from wake_budget_evidence import rows
+    tags=('SERVICE_ACCEPT_IRQ','SERVICE_ACCEPT_IRQ_MAX','SERVICE_ACCEPT_TASK')
+    present=any(b'[AUDIOPCM] '+t.encode()+b' ' in data for t in tags)
+    if type(version) is not int or version not in (0,1):raise ValueError('typed IRQ cost revision required')
+    if not version:return dict(selected=False,observation_pass=not present,full_acceptance=False)
+    errors=[];joined=[]
+    try:
+        if accepted.get('observation_pass') is not True:raise ValueError('accepted-prefix identity/clock proof missing')
+        costs=rows(data,tags[0],'version slot parent generation ticket result valid begin_us end_us total_us irq')
+        maximum=rows(data,tags[1],'version slot parent generation ticket calls completed nested depth errors overflow number handler begin_us end_us irq')
+        tasks=rows(data,tags[2],'version slot parent generation ticket switches away_us number begin_us end_us irq')
+        prefixes=accepted['records']
+        if len(costs)!=len(prefixes) or len(maximum)!=len(prefixes) or len(tasks)!=len(prefixes):raise ValueError('missing/duplicate IRQ prefix records')
+        for i,(c,m,t,p) in enumerate(zip(costs,maximum,tasks,prefixes)):
+            if any(q['version']!=1 or q['slot']!=i or q['parent']!=parent or q['generation']!=generation or q['ticket']!=p['ticket'] or q['irq'] for q in (c,m,t)):
+                raise ValueError('IRQ prefix owner/ticket mismatch')
+            if c['result'] or c['valid']!=1 or m['errors'] or m['overflow'] or m['calls']!=m['completed'] or not 0<=m['calls']<2**32 or not 0<=m['nested']<=m['calls'] or not 0<=m['depth']<=4:
+                raise ValueError('IRQ prefix failed/incomplete/nesting overflow')
+            h=p['header'];r=p['receipt']
+            if not 0<r['after_us']<=c['begin_us']<=p['clock']['before_us'] or c['end_us']!=h['finished_us'] or c['end_us']<c['begin_us'] or not 0<=c['total_us']<=c['end_us']-c['begin_us']:
+                raise ValueError('IRQ window is not the recorded submission interval')
+            if m['calls']:
+                if not 1<=m['depth']<=4 or not c['begin_us']<=m['begin_us']<=m['end_us']<=c['end_us'] or not 0<m['end_us']-m['begin_us']<=c['total_us'] or not 0<=m['number']<2**32 or not 0<=m['handler']<2**32:
+                    raise ValueError('invalid maximum outer IRQ witness')
+            elif c['total_us'] or any(m[k] for k in ('nested','depth','number','handler','begin_us','end_us')):
+                raise ValueError('no IRQ calls but nonzero residence')
+            if m['calls'] and max(m['begin_us'],p['native']['locked_us'])<min(m['end_us'],p['native']['unlock_us']):
+                raise ValueError('IRQ residence contradicts the native IRQ-exclusion clock interval')
+            if not 0<=t['switches']<2**32 or not 0<=t['away_us']<=c['end_us']-c['begin_us']:
+                raise ValueError('invalid non-Host task residence')
+            if t['away_us']:
+                if t['switches']<2 or not 0<=t['number']<128 or not c['begin_us']<=t['begin_us']<t['end_us']<=c['end_us'] or t['end_us']-t['begin_us']>t['away_us']:
+                    raise ValueError('non-Host task maximum interval invalid')
+                if max(t['begin_us'],p['native']['locked_us'])<min(t['end_us'],p['native']['unlock_us']):
+                    raise ValueError('task residence contradicts the native exclusion interval')
+            elif any(t[k] for k in ('number','begin_us','end_us')):
+                raise ValueError('no task residence but a maximum is claimed')
+            overlap={k:max(0,min(m['end_us'],end)-max(m['begin_us'],begin)) for k,begin,end in (
+                ('clock_return',p['clock']['after_us'],p['clock']['observed_us']),
+                ('selection',p['clock']['observed_us'],h['selected_us']),
+                ('selected_to_native',h['selected_us'],p['native']['enter_us']),
+                ('publisher_return',p['native']['unlock_us'],h['finished_us']))}
+            joined.append(dict(ticket=p['ticket'],cost=c,maximum=m,task=t,maximum_outer_overlap_us=overlap,
+                unattributed_wall_us=c['end_us']-c['begin_us']-c['total_us']))
+    except (ValueError,KeyError,TypeError) as exc:errors.append(str(exc))
+    return dict(selected=True,records=joined,errors=errors,observation_pass=not errors,
+        prefix_only=True,residence_classes_may_overlap=True,CPU_bound=False,RF_proven=False,full_acceptance=False)
 
 
 def tx_frontier_observation(data,parent,generation,*,native=False):

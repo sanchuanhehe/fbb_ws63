@@ -114,6 +114,9 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
     if(s->borrowed_receipt)receipt=*s->borrowed_receipt;
     else {receipt.before_us=uapi_tcxo_get_us();receipt.after_us=uapi_tcxo_get_us();}
     s->busy=1;++s->tx_attempts;
+#ifdef WS63_AUDIO_PCM_TX_IRQ_COST
+    audio_result irq_started=s->tx_used<4?ws63_irq_cost_begin(generation,stream,ticket):AUDIO_E_UNSUPPORTED;
+#endif
     unsigned stage=WS63_REJECT_GROUP,flags=0;
     unsigned assigned=0;
     ws63_native_tx_group_reference current={0};
@@ -202,6 +205,13 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
             p->current_counter=current.counter;
 #ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
             p->selected_us=selected;p->finished_us=uapi_tcxo_get_us();
+#ifdef WS63_AUDIO_PCM_TX_IRQ_COST
+            p->irq_cost=(ws63_irq_cost){0};p->irq_result=irq_started;
+            if(irq_started==AUDIO_OK) {
+                p->irq_result=ws63_irq_cost_end(generation,stream,ticket,&p->irq_cost,&p->finished_us);
+                irq_started=AUDIO_E_STATE;
+            }
+#endif
             p->native=(ws63_native_tx_attempt){0};
             p->native_read=ws63_native_tx_attempt_read(handle,generation,stream,ticket,&p->native);
 #endif
@@ -238,6 +248,9 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
 #ifdef WS63_AUDIO_PCM_ZERO_TRACE
     s->zero_last.generation=stream;s->zero_last.ticket=ticket;
     s->zero_last.flags=flags;s->zero_last.stage=stage;s->zero_last.counter=(flags&4u)?s->choice.counter:0;
+#endif
+#ifdef WS63_AUDIO_PCM_TX_IRQ_COST
+    if(irq_started==AUDIO_OK)(void)ws63_irq_cost_end(generation,stream,ticket,NULL,NULL);
 #endif
     s->busy=0;return r;
 }

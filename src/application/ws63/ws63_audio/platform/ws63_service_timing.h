@@ -4,6 +4,9 @@
 #include "ws63_native_tx.h"
 #include "ws63_service_tx.h"
 #include "ws63_controller_clock.h"
+#ifdef WS63_AUDIO_PCM_TX_IRQ_COST
+#include "ws63_schedule_trace.h"
+#endif
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
 typedef struct {
     audio_radio_task_sample clock;
@@ -31,6 +34,10 @@ typedef struct {
     uint64_t selected_us,finished_us;
     audio_result native_read;
     ws63_native_tx_attempt native;
+#ifdef WS63_AUDIO_PCM_TX_IRQ_COST
+    ws63_irq_cost irq_cost;
+    audio_result irq_result;
+#endif
 #endif
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE
     ws63_controller_clock_trace controller;
