@@ -1,3 +1,8 @@
+2026-11-19 接923d6fda完整BODY先就绪：固定ABBA两角色4轮实板，B2168正式回调=消费、
+223补零，A2138/246；新分支111晚绑不等于逐帧挽回。标准BODY身份/复制真实完成参与原
+周期准入与绝对sink，r1/2ms/60ms和F=B+4/align4不改，四原总FAIL保留。晚重复门控、
+ready→poll等待、完整双代时间join及RF唯一封装/第三方仍未完成。详delivery-time-contract.md。
+
 2026-11-19 48871a63单次同步字固定ABBA已实板4轮/两角色，每端两代名义3s：
 4066正式=数字消费、709补零、64有界callback CRC；正常STOP/START/RELEASE与map/资源
 退休通过，质量全FAIL。A/B交付2031/2035不足以宣称性能改善，Host迟到仍明确。

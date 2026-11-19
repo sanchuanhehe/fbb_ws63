@@ -1,3 +1,15 @@
+2026-11-19 923d6fda实际完整BODY先就绪ABBA四轮实板完成，goal ACTIVE
+固定A301/B301/B305/A305，每端两代名义3s，实际首末2.989683..3.030290s，40s仅观察。
+A2138正式=消费/246补零；B2168/223；全部4306/469，内容/重复/ISR应用错误0，64有界CRC。
+B新分支2377投影/111晚绑/60实际完成迟拒/60撤销，非111帧挽回证明；A/B准入边界不同。
+B149派发晚/A66及native B14/A3独立保留，有限ABBA不证明质量改善，四原FAIL及完整周期
+双代关联缺口不改。72尾帧DRAIN/8端map/正常STOP保留再START及RELEASE、8份13字段0。
+4812 native装载=安全退休=Host取回/credit2；公开4814差2在A，未逐ticket闭合，UNCONFIRMED。
+Host记录峰4084/8192非上界；原所有缓存/r1/2ms/无线/credit/BODY/align4保持。最终A G305/
+T301静止。下一核查晚重复/冲突分支target门控，再核查ready→poll的批量等待；当前隔离
+候选不当默认支持，RF/E2E/完整周期/恢复/高目标/AUTO/SLE/长测/M0～M5未完。详见
+ delivery-time-contract.md及ready-projection-hardware-20261119-r1的原始证据和复现。
+
 2026-11-19 完整周期BODY实际就绪→fresh投影候选，goal ACTIVE（硬件未执行）
 接0438a40d，不回填ISR/queue时间。显式--pcm-ready-project先标准校验/原槽append完整及
 实际读钟，再fresh投影；真实完成>=target仍拒绝，后续处理晚绑独立计数，原2ms派发截止

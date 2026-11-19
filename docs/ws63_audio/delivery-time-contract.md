@@ -1,3 +1,87 @@
+# 2026-11-19 923d6fda：完整BODY先就绪候选ABBA已执行，仍未达标
+
+Goal ACTIVE。固定A301/B301/B305/A305四轮全部执行，每端同通道两代名义3s；16段实际
+首末生成跨度2.989683..3.030290s，40s仅观察。A是7c74e9d1原镜像，B是923d6fda/r3，
+参数相同且两者均有IRQ观测；首轮复用已独立读取静止的匹配A镜像，共6次应用烧录。
+未补跑、延长试到通过或删除失败。此处报告有限对照，不宣称性能因果、最坏界或互通。
+
+| 轮次 | 版本及G/T | 正式回调＝数字消费 G/T | 补零 G/T | 原结果 |
+|---|---|---|---|---|
+| 1 | A 301/305 | 475 / 599 | 118 / 1 | FAIL |
+| 2 | B 301/305 | 523 / 534 | 73 / 66 | FAIL |
+| 3 | B 305/301 | 520 / 591 | 75 / 9 | FAIL |
+| 4 | A 305/301 | 468 / 596 | 123 / 4 | FAIL |
+
+A：2409产生、2408公开接受、2138正式=消费、246补零；183旧路径准入迟拒、66派发晚、
+3原生错误。B：2411产生、2406公开接受、2168正式=消费、223补零；60实际完成晚于目标
+拒收、149派发晚、14原生错误。两臂准入发生在不同实现边界，不得把183−60算成挽回帧。
+B多30正式/消费、少23补零，但产生/拒绝/原生错误与等待均不同，有限ABBA不证明质量改善。
+B第2轮T305的66派发晚及对应66补零是本轮分项事实，仍缺逐次关联，不归为空口丢包。
+
+累计4820产生、4814公开接受、6公开拒绝，4306正式=消费/有效业务1377920B，469补零。
+243准入迟拒、215派发晚、17原生错误分别保留；不是469次补零的逐帧结案。
+内容错误/重复交付/ISR应用回调未观察到；64有界正式callback CRC独立匹配，非全流原始PCM。
+8端正式观察/两代正常生命周期/live map通过，原完整periodic_chain的双代时间/样本关联
+缺口与质量失败继续保留，四份原JSON独立重放完全一致，不改旧检查或把counter当上层接收。
+
+## 新边界的实际执行范围
+
+B四端合计2377次prepared projection、111 late_bind、60 completion_late和60 rollback。
+其中G301 late_bind41/G305为70，T两端0；实际完成迟拒分别25/35，投影/clock/其它错误未
+观察到。111是“原槽已完成并有真实TCXO括号，随后处理跨过条件投影target”的分支计数，
+不是111次按时协议交付或挽回的正式帧。没有逐late_bind保存时间和派发配对，不能逐帧结案。
+实际代码/镜像调用及实际C测试证明其使用标准BODY/SDU身份、真实append后读钟，再fresh
+投影，不取IRQ/queue时间；公开v2 completion字段参与原接收预算和绝对消费轴，不只做日志。
+实际完成>=target仍拒绝；所有派发仍按原target+2000us判断，故B仍有149次派发晚。
+
+PERIODIC_DEVIATION仅保留每端最后RX epoch：A1082个决策/46次cutoff，条件目标偏差
+0..2296us；B1164/85，28..2692us。它不是两代全流，也不是物理r1误差界。原完整跨代
+时间join缺证不能用该分布替代。核心全生命周期的本地软件完成→消费回调返回：A59936..
+64356us、B59902..63920us；不同起点/队列范围，不是源生成→对端消费E2E，也不证明100ms
+或新版30ms目标。未做未校准跨端相减，E310仍接309、GPIO/LA/ES8311均未动。
+
+正常STOP保留数据路径、再次START复用同ISO/crypto身份、最终RELEASE均有实际证据；
+72正式尾帧全部按原轴排空，尾帧取消/过期0。4812 native接受=装载=安全退休=Host取回，
+credit恢复2。公开4814差2全部在A臂，仍未逐ticket闭合；B公开2406/native2406只是计数
+对账，不是每个ticket结果或空口成功。TX退休保持UNCONFIRMED。八端首8/current map、
+完整父timeline/reservation/readback通过；八份退休快照原13标量均0并恢复CPU，首轮前
+另两份就绪快照同样通过。Host记录峰4084/8192、overflow0，不是全路径/IRQ/异常栈上界。
+最终A G305/T301正常退休；没有活动构建或设备实验，未强清或复位仍持有资源的设备。
+
+## 固件、复现及继续整改
+
+软件提交923d6fda2befe1f189fdb742c5ad0faa05d3b3f4：16相关实际C模型、1469工具、最后
+修改栈工具18项、两SDK r3及实际ABI审计通过；与上述硬件结果分开。SRAM输入131888B
+(+72元数据)，OPEN选定2912B/入口和2944B；RX准备与resolver是同步间接调用，驻留帧/
+ROM/context未完全求界。A/B均保留BODY3/native323/MIC4/TXPD327、P₀=B+2/F=B+4/D=F+3、
+align4/EM/容量/原地址恢复、320B/10ms、60ms、r1/2ms、credit2、PHY/无线和源优先级。
+不向P₀−2盲写，既有F=B8轮证据保留；此处不重复布局实验或宣称线上唯一封装已证明。
+
+B node1签名353bf58f8a4326dde7eb99eec8c0b6fc4d8c2952bec5cdc69fea180f8adac64c；
+node2 df7bb83ad4b046f41cdd7d3aaf4eeace311ea587da41a540287acfad4d08c93f。
+A node1 7fe5d408ec872cd89767dc35a67bf3da427a77c7b79d005645a5a21c54405247；
+node2 da6d1a01864b011cfed13439956dbe7a1eba6ddfcead1ba9af18abadbcf579cc。
+精确配置configs/pcm-ready-projection-abba.json；源码/输入SHA/模型与SDK命令/所有初始失败
+在ready-projection-software-20261119-r1及已知缺陷未上板的r1/r2构建。每轮操作命令、安全
+前后条件与源/固件绑定在readiness-ready-projection；UART/冻结观察器/原FAIL在四个
+control-ready-projection-0*；flash/snapshot保留所有回执。独立summary/boundary-review、
+输入索引与结果commit回执在artifacts/ws63-audio/ready-projection-hardware-20261119-r1。
+
+```sh
+python3 artifacts/ws63-audio/ready-projection-hardware-20261119-r1/seal.py
+```
+
+该命令只做冻结观察器重放、原FAIL结构比对、源/镜像/输入哈希与有限账目检查，不操作设备。
+下一小里程碑先核查同组重复/冲突在target前/恰好/之后的时序：新路径当前在重复分支直接
+沿用append，尚未在该分支读取已有slot target；需要明确晚重复是否可改变未派发槽，不能
+把“复制/新帧门槛不变”扩大为全部重复边界等价。新增路径仍隔离/default OFF，当前实板
+没有重复/冲突，不能据此豁免该边界。之后处理ready→poll派发等待，复用现有one-RX/due
+检查点核查是否仍有批量排队，先读实际调用，不盲改优先级、r1/2ms、缓存或扩大queue。
+本轮未达到99.9%/校准时延/长测；完整周期join、逐次补零、TX结果能力、安全新父恢复、
+真实0x25/26更新/AUTO、高格式低时延、普通SLE/第三方/1h/24h/1000启停及M0～M5均仍未完成。
+
+---
+
 # 2026-11-19：实际完整BODY先于投影的显式候选（尚未实板验收）
 
 接0438a40d固定4轮IRQ/任务实板，保持原goal ACTIVE。此前的执行顺序为：derive/projection
