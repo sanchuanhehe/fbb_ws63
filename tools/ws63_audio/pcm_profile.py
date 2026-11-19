@@ -10,7 +10,7 @@ EVENT_PROFILES.update({f'first{n}':(f'ws63-pcm-psk4m-mcs10-v10-first{n}-margin-d
 
 
 COORDINATOR_REVISIONS=('pcm_start_commit_version','pcm_start_budget_version','pcm_cold_control_version','pcm_pending_start_rx_version','pcm_start_hold_version','pcm_auth_budget_version','pcm_core_scan_version')
-TRANSPORT_REVISIONS=('pcm_post_flush_rearm_version','pcm_ready_project_version','pcm_tx_irq_cost_version','pcm_tx_accept_frontier_version','pcm_crypto_identity_encode_version','pcm_body_restart_version','pcm_tx_block_start_version','pcm_body_task_service_version','child_crypto_failure_version','native_crypto_publication_version','pcm_sdu_receipt_version','pcm_body_periodic_journal_version','pcm_body_periodic_version','native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','native_rx_custody_version','pcm_retired_report_version','pcm_fault_source_version')
+TRANSPORT_REVISIONS=('pcm_body_host_history_version','pcm_post_flush_rearm_version','pcm_ready_project_version','pcm_tx_irq_cost_version','pcm_tx_accept_frontier_version','pcm_crypto_identity_encode_version','pcm_body_restart_version','pcm_tx_block_start_version','pcm_body_task_service_version','child_crypto_failure_version','native_crypto_publication_version','pcm_sdu_receipt_version','pcm_body_periodic_journal_version','pcm_body_periodic_version','native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','native_rx_custody_version','pcm_retired_report_version','pcm_fault_source_version')
 def tx_storage_policy(build):
     """Versioned owned storage, distinct from the retained ALIGN4 test alias."""
     version=build.get('pcm_tx_storage_version',0);alignment=build.get('pcm_tx_storage_alignment',0)
@@ -256,6 +256,12 @@ def periodic_body_profile(build):
     ready=build.get('pcm_ready_project_version',0)
     if type(ready) is not int or ready not in (0,1) or ready and not (priority and restart):
         raise ValueError('typed complete-before-projection requires the retained BODY source owner')
+    history=build.get('pcm_body_host_history_version',0)
+    if type(history) is not int or history not in (0,1) or history and not (priority and restart):
+        raise ValueError('typed BODY history requires the retained task/source owner')
+    if any(type(build.get(k,0)) is not int or build.get(k,0)!=history for k in
+           ('pcm_host_stage_version','pcm_host_history_version')):
+        raise ValueError('BODY history explicitly pairs the original stages and existing history')
     irq_cost=build.get('pcm_tx_irq_cost_version',0)
     if type(irq_cost) is not int or irq_cost not in (0,1) or irq_cost and not (accepted and priority and restart):
         raise ValueError('typed IRQ cost requires the retained BODY accepted/source owner')
@@ -276,7 +282,7 @@ def periodic_body_profile(build):
         post_phase_version=build.get('pcm_post_phase_version',0),
         task_service_version=build.get('pcm_body_task_service_version',0),
         native_frontier_version=frontier,accept_frontier_version=accepted,irq_cost_version=irq_cost,
-        source_priority_version=priority,post_flush_rearm_version=rearm,
+        source_priority_version=priority,post_flush_rearm_version=rearm,host_history_version=history,
         body_control_service_version=control,
         checked_copy=checked,rx_identity_diag_version=diagnostic,source_duration_ms=duration,
         physical_bound_verified=False,full_acceptance=False)

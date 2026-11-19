@@ -1073,8 +1073,11 @@ def main():
     if a.pcm_body_periodic:
         defaults=vars(p.parse_args([a.name]));allowed={'name','control_node','service_db','service_properties','service_config',
             'service_channel','pcm_session','startup_policy','iob_open_lead_events','parent_timeout_ms','pcm_duration_ms',
-            'pcm_body_periodic','pcm_restart','pcm_tx_checked_copy','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us','pcm_pre_tx_ingress','pcm_tx_native_frontier','pcm_source_priority','pcm_body_control_service','pcm_tx_irq_cost','pcm_ready_project'}
+            'pcm_body_periodic','pcm_restart','pcm_tx_checked_copy','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us','pcm_pre_tx_ingress','pcm_tx_native_frontier','pcm_source_priority','pcm_body_control_service','pcm_tx_irq_cost','pcm_ready_project','pcm_host_stages','pcm_host_history'}
         capture=(a.pcm_layout_capture,a.pcm_tx_envelope,a.pcm_rx_envelope)
+        if a.pcm_host_stages!=a.pcm_host_history or a.pcm_host_history and not (
+                a.pcm_restart and a.pcm_post_phases and a.pcm_body_task_service and a.pcm_source_priority):
+            p.error('BODY Host history requires paired stages/history on the retained task/source owner')
         if (a.control_node not in (1,2) or not all((a.service_db,a.service_properties,a.service_config,a.service_channel,a.pcm_session)) or
             a.startup_policy!='ready-gate' or a.iob_open_lead_events!=20 or a.parent_timeout_ms!=5000 or
             a.pcm_duration_ms not in (1000,3000) or (a.pcm_duration_ms==3000 and not a.pcm_restart) or a.pcm_secure!=a.parent_fresh_pair or
@@ -2203,6 +2206,7 @@ def main():
         'pcm_r1_failures_audit':a.pcm_r1_failures,
         'pcm_host_stage_version':(2 if a.pcm_control_due else 1) if a.pcm_host_stages else 0,
         'pcm_host_history_version':int(a.pcm_host_history),
+        'pcm_body_host_history_version':int(a.pcm_body_periodic and a.pcm_host_history),
         'pcm_control_due_version':1 if a.pcm_control_due else 0,
         'pcm_response_priority_version':1 if a.pcm_response_priority else 0,
         'pcm_due_guard_trace_version':1 if a.pcm_due_guard_trace else 0,

@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "reference_recipe": "pcm-post-flush-rearm.json",
+  "arguments": [
+    "--service-db",
+    "--service-properties",
+    "--service-config",
+    "--service-channel",
+    "--pcm-session",
+    "--startup-policy",
+    "ready-gate",
+    "--iob-open-lead-events",
+    "20",
+    "--parent-timeout-ms",
+    "5000",
+    "--pcm-duration-ms",
+    "3000",
+    "--pcm-body-periodic",
+    "--pcm-secure",
+    "--parent-fresh-pair",
+    "--pcm-layout-capture",
+    "--pcm-tx-envelope",
+    "--pcm-rx-envelope",
+    "--pcm-post-phases",
+    "--pcm-body-task-service",
+    "--pcm-rx-admission-trace",
+    "--pcm-body-host-budget-us",
+    "2000",
+    "--pcm-pre-tx-ingress",
+    "--pcm-tx-native-frontier",
+    "--pcm-source-priority",
+    "--pcm-restart",
+    "--pcm-tx-checked-copy",
+    "--pcm-tx-irq-cost",
+    "--pcm-ready-project",
+    "--pcm-host-stages",
+    "--pcm-host-history"
+  ],
+  "rounds": [
+    {
+      "index": 1,
+      "arm": "P",
+      "G": "23121301"
+    },
+    {
+      "index": 2,
+      "arm": "P",
+      "G": "23121305"
+    },
+    {
+      "index": 3,
+      "arm": "P",
+      "G": "23121305"
+    },
+    {
+      "index": 4,
+      "arm": "P",
+      "G": "23121301"
+    }
+  ],
+  "streams_per_boot": 2,
+  "source_trigger_ms": 3000,
+  "observation_seconds": 40,
+  "scope": "Only existing task-stage/history observation in the current retained BODY baseline. Exact current-post first32 and first4 failed SDU snapshots, retired output; no new checkpoint/queue/task or time/radio/layout change. Wall spans include IRQ/preemption, not pure CPU or cause.",
+  "device_effects": "Authorized301/305 app flash/reset; strict normal retained lifecycle before13field retired-only halt/read/resume. Reuse exact same mapping/image only with preceding quiet and matching flash metadata.",
+  "stop_rule": "Stop on unresolved normal lifecycle/resource debt or missing selected retained Host-history ownership/completeness; no forced cleanup or retry to pass.",
+  "full_acceptance": false,
+  "reference_recipe_sha256": "51651d810d457da79199411ee3ac10acec1f71b7f4576501933238a6eac9c901"
+}

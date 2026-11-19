@@ -1,3 +1,14 @@
+2026-11-19 保留BODY复用Host历史
+  显式--pcm-host-stages --pcm-host-history，仅配合现有retained BODY task/source owner。
+  新paired pcm_body_host_history_version1，输入manifest/UART，输出timing.host_history；
+  复用原host_history_observation的真实两代收据，不改默认/旧判据。首32点/首4失败只是
+  同post有界墙钟，不是CPU/IRQ归因。配置configs/pcm-body-host-history.json固定四轮。
+  依赖与build/campaign/flash命令同下；build不访问设备，campaign/flash会烧录/复位
+  授权301/305，资源快照只在正常退休后halt/read/resume，不得强制清理。测试无设备：
+    python3 -m unittest discover -s tools/ws63_audio -p 'test_body_restart_evidence.py'
+  CMake目标test_host_history/test_host_history_body复用真实work/marker，其余平台为夹具。
+  精确身份/结果/未覆盖边界见delivery-time-contract.md及对应artifacts。
+
 2026-11-19 flush后绝对期限重算
   当前BODY task-service + source-priority构建自动声明pcm_post_flush_rearm_version1；
   历史manifest保持0。复用既有timer和绝对source/RX/sink min，不增加媒体池/任务。

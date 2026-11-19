@@ -1,3 +1,53 @@
+# 2026-11-19：复用现有Host历史定位G派发窗口（软件冻结，实板待执行）
+
+Goal ACTIVE，接d627b0d2四轮失败，不新建计划。前一轮是有效进展：完成c9d0f139及四轮
+实板，明确39次更早期限替换但质量仍FAIL。当前无活动实验，原.gitignore及20个iso_probe
+未跟踪文件保留。旧控制检查点v1/v2已实测未证明整体改善，本次不重做或新增检查点。
+
+## 已复核的具体窗口
+
+`control-post-flush-rearm-02-p-g305-20261119-r1/23121305.uart.bin`，第一代epoch1、
+group18的kind2记录：条件due3332939us/cutoff3334939us，实际决策3335089us。
+该代timer token21的armed3333293us、fire3333373us，generation/token/due匹配；
+Host post197早在3329411us进入，捕获3335285us，说明触发时这个Host callback已在运行。
+相对目标：arm晚354us，fire晚434us，决策晚2150us；Host进入→决策5678us，
+fire→决策1716us。后者是同一已运行callback的墙钟跨度，不能当作fire→Host调度延迟，
+更不能归纯CPU或某IRQ。快照在失败后196us，不能回填到失败/原生RX时间。
+
+现有`r1_failure_observation(owner_revision=2,expected_cycles=2)`已用两代真实CYCLE_TIME/
+SOURCE/资源收据校验前一批全部8份日志通过；默认末代解析不能替代该身份核查。结果只读
+保存于`host-history-body-software-20261119-r1/prior-retained-owner-review.json`。原四个
+control-result和原FAIL未改；这不是修订质量门槛或宣称完整periodic_chain已通过。
+
+## 选择已有观测，不改媒体行为
+
+给当前保留BODY构建显式启用现有`--pcm-host-stages --pcm-host-history`，沿用同一Host
+owner、每post首32点、现有首4失败快照和退休输出。原代码已有ENTRY(1)，随后ROOT_RX(5)、
+SOURCE/FLUSH、SSAP/LLCP、CHANNEL等边界；没有创建新marker站点、媒体队列、task或
+callback。history复用各marker已读取的时刻，拷贝历史本身不新读时钟；启用marker本身
+仍有观测开销。墙钟区间含IRQ/抢占/调用者尾部，不能当单个函数CPU时间或因果证明。
+
+新增成对`pcm_body_host_history_version=1`只允许明确的保留BODY/task/source/R1/post-phase
+组合，且原host_stage/history版本同时为1。历史BODY版本0不回填。使用现有retained
+owner解析关联第一/第二代窗口，原R1/Host-history解析器默认语义未变。新BODY observer
+增加独立视图，保留原单代periodic_chain/准入等历史失败；记录缺失或截断仍明确显示，
+不因新视图可解释就宣布原失败通过。完整观测要求同parent/stream/epoch/ordinal/post
+及单调point，不能按最近timestamp或相邻脉冲关联。此处不改变wire、标准BODY、P₀/F/D、
+MIC/对齐/EM保护、r1/2ms/60ms/credit/时隙、绝对源/播放轴或STOP策略。
+
+21项相关实际C模型（含同post32点/截断/代次/原时钟读取/两种编译profile）及1474项工具
+测试通过；两节点SDK及实际FUNC审核通过。SRAM输入135640B，较c9d0f139增加3352B
+有界观测对象，不是完整RAM预算；OPEN所选入口分配和2912B不变。栈、镜像和精确命令见
+`artifacts/ws63-audio/host-history-body-software-20261119-r1/`。这些不是硬件根因或质量结果。
+
+配置`tools/ws63_audio/configs/pcm-body-host-history.json`固定G301/G305/G305/G301四轮，
+每端同通道两代名义3s、40s只观察。源码冻结/提交、正常资源quiet后直接实板；保留全部
+失败，无补跑到通过。若选择的历史缺证据/截断或正常生命周期/退休失败则停止，不强制
+清零。观测目的在于决定下一最小优化，不能把这条分析扩成长期前置阻塞。
+原高格式低时延/AUTO/安全恢复/普通SLE/长期验收/唯一RF封装/第三方及M0～M5未完成。
+
+---
+
 # 2026-11-19 c9d0f139：flush后绝对重算已完成固定四轮实板，质量仍FAIL
 
 Goal ACTIVE。源码c9d0f139ce46a69f3a69d0de1d8ebd46e22953a0（包含599ad2de晚重复门控），

@@ -1,3 +1,8 @@
+`pcm-body-host-history.json`：现有retained BODY显式启用旧Host阶段/history记录，固定
+G301/G305/G305/G301、每端两代3s/40s观察。依赖及build/campaign/flash/退休快照副作用
+同下；不新增媒体检查点、队列或任务，不改时间/无线/封装。完整prefix不足时保留UNKNOWN，
+不得当根因/CPU时间；精确源码和镜像须在实际运行前冻结。
+
 2026-11-19 `pcm-post-flush-rearm.json`：现有正式BODY/ready-project的固定4轮有限功能
 回归，G301/G305/G305/G301，每端两代名义3s/40s仅观察。现有build_audio/control_campaign
 和retired-only快照入口，依赖/设备副作用同下。新版本在flush后重查原绝对期限；不改无线、

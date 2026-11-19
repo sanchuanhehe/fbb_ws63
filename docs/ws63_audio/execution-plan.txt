@@ -1,3 +1,11 @@
+2026-11-19 接d627b0d2：复用已有Host阶段历史，goal ACTIVE（新实板待执行）
+旧四轮G group18可见同代/token/due已fire、Host同post仍在运行，失败前窗口非纯CPU/IRQ
+或调度等待证明。原8份R1样本已按真实两代收据校验，不用末代冒领。显式既有host-stages/
+history，无新检查点/任务/队列，paired body_host_history1；所有媒体/协议/时限参数不变。
+21 C/1474工具/两SDK通过，static输入135640B、OPEN2912B非完整界。固定两角色4轮、
+每端两代3s/40s观察，软件提交和quiet后直接硬件。原FAIL/完整周期join/质量/恢复/
+高目标/AUTO/SLE/长测仍保留，详delivery-time-contract.md及host-history-body-software。
+
 2026-11-19 c9d0f139 flush后重算固定4轮两角色实板完成，goal ACTIVE
 G301/G305/G305/G301，每端同通道两代名义3s，实际首末2.989347..3.030168s/40s仅观察。
 3704正式=消费/1185280B/1057补零；内容/重复/ISR错误0，64有界callback CRC，原四总FAIL。

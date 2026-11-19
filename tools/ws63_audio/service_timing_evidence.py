@@ -1056,6 +1056,10 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
     from parameter_evidence import post_flush_rearm_observation
     rearm=post_flush_rearm_observation(data,parent,generation,profile['post_flush_rearm_version'])
     result['post_flush_rearm']=rearm;result['checks']['selected_post_flush_rearm']=rearm['observation_pass']
+    from wake_budget_evidence import host_history_observation
+    history=host_history_observation(data,parent,generation,profile['host_history_version'],
+        **(dict(owner_revision=2,expected_cycles=2) if profile['host_history_version'] else {}))
+    result['host_history']=history;result['checks']['selected_BODY_host_history']=history['observation_pass']
     control=body_control_service_observation(data,parent,generation,epoch,profile['body_control_service_version'])
     result['body_control_service']=control;result['checks']['selected_BODY_control_service']=control['observation_pass']
     # The native record is a bounded rejection witness, not TX success. Keep
