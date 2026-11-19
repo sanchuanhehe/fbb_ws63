@@ -40,6 +40,13 @@ def linked_rx_copy(assembly,symbols,enabled):
     if not size or not rows:raise ValueError('missing receive text body')
     sites=[a for a,op,args in rows if op in ('j','j16','jal','jal16','call','tail') and '<memcpy_s>' in args]
     if bool(sites)!=enabled:raise ValueError('native RX checked-copy selection differs')
+    if enabled:
+        addresses=re.findall(r'^([0-9a-f]+) A memcpy_s$',symbols,re.M)
+        if addresses!=['0010aeb4'] or len(sites)!=1:raise ValueError('unique pinned WS63 ROM copy entry required')
+        call=next(args for a,op,args in rows if a==sites[0])
+        target=re.search(r'\b([0-9a-f]+) <memcpy_s>$',call)
+        if not target or int(target[1],16)!=0x10aeb4:raise ValueError('checked-copy target differs from pinned ROM')
+
     return {'scope':'selected ELF receive-to-checked-copy edge only; not runtime safety/timing or RF proof',
         'enabled':enabled,'address':start,'size':size,'copy_sites':sites,'full_acceptance':False}
 

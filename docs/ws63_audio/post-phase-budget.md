@@ -1595,3 +1595,35 @@ START生命周期缺口，保留本轮Host失败作为并行验收项。两次�
 一致性/必要性仍是独立待核查，不以未知内部机制长期阻塞其它协议面。
 安全/恢复/正常参数更新与AUTO、高格式低时延、普通SLE/第三方/长测及原M0～M5
 要求继续未完成，goal ACTIVE。
+
+## 2026-11-19 320B RX同步checked-copy单变量候选
+
+2026-11-19 320B RX原生checked-copy接入（软件节点，实板待执行），goal ACTIVE
+接2d73351f八轮：source预算仍未闭合；不重跑旧控制checkpoint或宣称cache修复。
+核对当前320B实际receive_descriptor是volatile byte loop，1440路径已有ROM memcpy_s；
+原厂em_rd@137c5e也调用10aeb4。仅新增默认OFF --pcm-rx-checked-copy，复用该现有边界。
+全部owner/PD/SED/长度/EM区间/queue-full检查先行；固定RAM槽同步完整复制成功才publish，
+随后释放PD/通知Host。失败即使部分写入也不前进head/used、不回调，owned PD释放一次；
+不能将释放当应用成功。无额外PCM池/任务/逐帧打印/早解锁，3B BODY和N/SDU身份不改。
+字段pcm_rx_checked_copy_version1显式成对，现有native checked bool也须匹配；旧1440
+原契约和byte-copy默认保持。新private payload4B对齐施加于全部组件C，非Controller ABI。
+复用实际native.c EM/队列/borrower/STOP/退休模型及端到端C retained BODY正式回调/sink；
+新增clone只替换copy边界，覆盖地址mod4=0..3、1/2/3/4、319..323及容量/EM末边界、
+partial-failure后无发布和恢复。memcpy/clock/Controller等仍夹具，非ROM实际执行或RF。
+普通主机13/13相关Clang ASan/UBSan/default LSan、1481工具通过。首轮沙箱LSan/ptrace
+错误及误选未构建TX目标保留；补建相关两个TX目标后同检测通过，未关闭LSan。两SDK
+及实际FUNC→唯一ROM10aeb4读回审核待最终冻结；不拿静态边/模型当硬件时延证明。
+固定8轮A301/B301/B305/A305/A305/B305/B301/A301，每端两代名义3s，40s仅观察；
+A=5f3b4924原字节复制，B仅Rx checked-copy、identity cacheOFF，其他参数/热路径不变。
+构建和必要审核/静止边界完成后直接实板，不继续叠加不相关模型。F=B+4/D=F+3/P0=B+2、
+320PCM/323BODY/MIC、r1/2ms/60ms/credit/无线及原资源恢复保护不改。不称复制优化已
+解决Host迟到；RF唯一封装/第三方/完整周期join/E2E/恢复/SLE/高目标/AUTO/长测/M0～M5未完。
+证据rx-checked-copy-software-20261119-r1、recipe pcm-body-rx-checked-copy.json；详细
+接入与结果并入post-phase-budget.md，不另起计划。
+
+软件最终冻结补充：两份SDK r1及唯一ROM10aeb4调用审核通过，450份C/H/CMake与冻结源码
+相同。组件SRAM输入135640B、OPEN选定2912B，两端一致，非整机RAM/栈峰值上界。
+B signed node1 fcaa758f9ac08bfcc799e77dc575065ac557f6073e0d2aeb0522b52e6e22ef73，
+node2 87da6c6454699f58f336f4e0c02f0263acaeaf8536c25159071b24ce37319b8e。
+模型13/13及工具1481已通过；所有最初失败保留。尚无本批硬件结论，软件提交后立即
+在严格正常退休/quiet边界执行recipe的八轮；不以静态审计或模型代替实板。

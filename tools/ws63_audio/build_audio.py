@@ -1055,6 +1055,7 @@ def main():
     p.add_argument('--pcm-tx-align4',action='store_true',help='secure layout experiment: align owned TX storage forward to4 bytes, restore allocator metadata after retirement')
     p.add_argument('--pcm-tx-unaligned-probe',action='store_true',help='isolated secure envelope counterexample ONLY: bypass default owned align4; not a supported PCM storage policy')
     p.add_argument('--pcm-tx-checked-copy',action='store_true',help='isolated secure1440B or retained BODY: original memcpy_s backend; unchanged IRQ ownership/deadlines')
+    p.add_argument('--pcm-rx-checked-copy',action='store_true',help='isolated retained BODY: reuse original synchronous checked EM RX copy, unchanged ownership/deadlines')
     p.add_argument('--pcm-ready-project',action='store_true',help='isolated retained BODY: complete actual standard SDU copy before live projection; unchanged r1/dispatch cutoff')
     p.add_argument('--pcm-tx-irq-cost',action='store_true',help='isolated retained BODY accepted-prefix IRQ residency; pinned weak kernel hooks, no media policy change')
     p.add_argument('--pcm-tx-native-frontier',action='store_true',help='isolated MEDIA or secure pre-TX BODY diagnostic: existing last native TX attempt clocks across IRQ exclusion; no policy change')
@@ -1073,7 +1074,7 @@ def main():
     if a.pcm_body_periodic:
         defaults=vars(p.parse_args([a.name]));allowed={'name','control_node','service_db','service_properties','service_config',
             'service_channel','pcm_session','startup_policy','iob_open_lead_events','parent_timeout_ms','pcm_duration_ms',
-            'pcm_body_periodic','pcm_restart','pcm_tx_checked_copy','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us','pcm_pre_tx_ingress','pcm_tx_native_frontier','pcm_source_priority','pcm_body_control_service','pcm_tx_irq_cost','pcm_ready_project','pcm_host_stages','pcm_host_history'}
+            'pcm_body_periodic','pcm_restart','pcm_tx_checked_copy','pcm_rx_checked_copy','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us','pcm_pre_tx_ingress','pcm_tx_native_frontier','pcm_source_priority','pcm_body_control_service','pcm_tx_irq_cost','pcm_ready_project','pcm_host_stages','pcm_host_history'}
         capture=(a.pcm_layout_capture,a.pcm_tx_envelope,a.pcm_rx_envelope)
         if a.pcm_host_stages!=a.pcm_host_history or a.pcm_host_history and not (
                 a.pcm_restart and a.pcm_post_phases and a.pcm_body_task_service and a.pcm_source_priority):
@@ -1219,6 +1220,8 @@ def main():
         not a.pcm_session or a.pcm_1440_session or a.pcm_tx_unaligned_probe):
         p.error('--pcm-tx-prefix-marker requires fresh secure aligned baseline envelope capture')
     if a.pcm_rx_envelope and not a.pcm_tx_envelope:p.error('--pcm-rx-envelope requires --pcm-tx-envelope')
+    if a.pcm_rx_checked_copy and not a.pcm_body_restart:
+        p.error('--pcm-rx-checked-copy requires the exact secure retained BODY restart')
     if a.pcm_tx_checked_copy and not (a.pcm_body_restart or (a.pcm_session and a.pcm_secure and a.pcm_tx_align4 and a.pcm_1440_session)):
         p.error('--pcm-tx-checked-copy requires secure1440B or exact retained BODY restart')
     if a.pcm_service_timing and not a.pcm_body_periodic and (not a.pcm_tx_checked_copy or a.pcm_1440_event_margin!='first1' or
@@ -1396,6 +1399,7 @@ def main():
     env['WS63_AUDIO_PCM_SOURCE_PRIORITY']=str(int(a.pcm_source_priority))
     env['WS63_AUDIO_PCM_BODY_CONTROL_SERVICE']=str(int(a.pcm_body_control_service))
     env['WS63_AUDIO_PCM_TX_BLOCK_START']=str(int(a.pcm_tx_block_start))
+    env['WS63_AUDIO_PCM_RX_CHECKED_COPY']=str(int(a.pcm_rx_checked_copy))
     env['WS63_AUDIO_PCM_TX_CHECKED_COPY']=str(int(a.pcm_tx_checked_copy))
     env['WS63_AUDIO_PCM_TX_NATIVE_FRONTIER']=str(int(a.pcm_tx_native_frontier))
     env['WS63_AUDIO_PCM_READY_PROJECT']=str(int(a.pcm_ready_project))
@@ -1840,7 +1844,7 @@ def main():
         (out/'rx-event-link-audit.json').write_text(json.dumps(linked_rx_events(disassembly,nm,
             (out/(prefix+'.map')).read_text(),a.pcm_1440_session),indent=2)+'\n')
         (out/'rx-copy-link-audit.json').write_text(json.dumps(linked_rx_copy(disassembly,nm,
-            a.pcm_1440_session),indent=2)+'\n')
+            a.pcm_1440_session or a.pcm_rx_checked_copy),indent=2)+'\n')
     linked_policy(raw.read_bytes(),disassembly,a.pcm_session)
     if a.service_channel:
         from business_review_evidence import linked_business_review
@@ -2254,7 +2258,8 @@ def main():
         'pcm_1440_event_margin':a.pcm_1440_event_margin,
         'pcm_native_rx_flow_observation':a.pcm_1440_session,
         'pcm_native_rx_event_observation':a.pcm_1440_session,
-        'pcm_native_rx_checked_copy':a.pcm_1440_session,
+        'pcm_native_rx_checked_copy':a.pcm_1440_session or a.pcm_rx_checked_copy,
+        'pcm_rx_checked_copy_version':int(a.pcm_rx_checked_copy),
         'pcm_native_radio_timing_observation':a.pcm_1440_session,
         'pcm_pool_capacity_bytes':1440 if a.pcm_1440_pool else 640,
         'pcm_layout_capture_experiment':a.pcm_layout_capture,

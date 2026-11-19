@@ -14,7 +14,7 @@
 #if defined(WS63_AUDIO_PCM_1440_SESSION) || defined(WS63_AUDIO_PCM_ZERO_TRACE) || defined(WS63_AUDIO_PCM_RX_ADMISSION_TRACE)
 #include "tcxo.h"
 #endif
-#ifdef WS63_AUDIO_PCM_1440_SESSION
+#if defined(WS63_AUDIO_PCM_1440_SESSION) || defined(WS63_AUDIO_PCM_RX_CHECKED_COPY)
 /* Pinned ROM memcpy_s@0x10aeb4, also called by native em_rd@0x137c5e.
  * Both sizes are 32-bit size_t in this ABI. Unlike em_rd's error logger,
  * propagate a checked-copy failure without publishing a partial record. */
@@ -672,7 +672,7 @@ static void receive_descriptor(binding *b, uint8_t index, uint16_t requested, in
         /* Preserve an invalid timestamp marker; do not claim a calibrated time. */
         record->fine=fine<=125 ? (uint16_t)(125-fine) : UINT16_MAX;
         const volatile uint8_t *data=(const volatile uint8_t *)(EM_BASE+data_offset);
-#ifdef WS63_AUDIO_PCM_1440_SESSION
+#if defined(WS63_AUDIO_PCM_1440_SESSION) || defined(WS63_AUDIO_PCM_RX_CHECKED_COPY)
         /* All EM index/range/length and owner checks above remain mandatory.
          * Native EM reads use this same checked ROM boundary. The copy is
          * synchronous and complete before freeing the descriptor; no borrowed

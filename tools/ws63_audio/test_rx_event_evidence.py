@@ -21,6 +21,13 @@ class RxCopyLink(unittest.TestCase):
             (self.assembly,self.symbols+self.symbols)):
             with self.assertRaises(ValueError):linked_rx_copy(a,s,True)
 
+    def test_copy_name_cannot_override_ROM_identity(self):
+        for a,s in ((self.assembly.replace('10aeb4 <','10aeb6 <'),self.symbols),
+            (self.assembly,self.symbols.replace('0010aeb4','0010aeb6')),
+            (self.assembly,self.symbols.replace(' A memcpy_s',' T memcpy_s')),
+            (self.assembly,self.symbols+'0010aeb4 A memcpy_s\n')):
+            with self.assertRaises(ValueError):linked_rx_copy(a,s,True)
+
     def test_selection_requires_an_explicit_boolean(self):
         for enabled in (None,1,'yes'):
             with self.assertRaises(ValueError):linked_rx_copy(self.assembly,self.symbols,enabled)

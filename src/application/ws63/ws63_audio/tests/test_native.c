@@ -68,7 +68,7 @@ uint64_t uapi_tcxo_get_us(void) {
     return test_clock++;
 }
 #endif
-#ifdef WS63_AUDIO_PCM_1440_SESSION
+#if defined(WS63_AUDIO_PCM_1440_SESSION) || defined(WS63_AUDIO_PCM_RX_CHECKED_COPY)
 static unsigned copy_calls,copy_failure;
 int memcpy_s(void *dst,size_t capacity,const void *src,size_t n)
 {
@@ -81,6 +81,8 @@ int memcpy_s(void *dst,size_t capacity,const void *src,size_t n)
     if(copy_failure) { memset(dst,0xa5,n/2u);return 22; }
     memcpy(dst,src,n);return 0;
 }
+#endif
+#ifdef WS63_AUDIO_PCM_1440_SESSION
 static uint64_t test_clock=1000;
 uint64_t uapi_tcxo_get_us(void) {
     assert(nesting);
@@ -550,11 +552,13 @@ int main(void)
     assert(ws63_native_iob_rx_events_read(WS63_RX_EVENT_SAMPLES,&events,&event_row)==AUDIO_E_ARGUMENT);
     assert(!memcmp(&events,&original_events,sizeof(events)));
     assert(ws63_native_iob_rx_flow_read(&flow)==AUDIO_OK && !flow.saturated);
+#endif
+#if defined(WS63_AUDIO_PCM_1440_SESSION) || defined(WS63_AUDIO_PCM_RX_CHECKED_COPY)
     /* Real native ingress/queue code with a modeled checked-copy boundary.
      * All bytes are verified after descriptor release destroys the source. */
-    const uint16_t copy_lengths[]={1,3,4,1439,1440};
-    for(unsigned align=0;align<2;align++) {
-        rx_offset=(uint16_t)(0x4000u+2u*align);
+    const uint16_t copy_lengths[]={1,2,3,4,319,320,321,322,323,WS63_NATIVE_RX_BYTES-1u,WS63_NATIVE_RX_BYTES};
+    for(unsigned align=0;align<4;align++) {
+        rx_offset=(uint16_t)(0x4000u+align);
         for(unsigned i=0;i<sizeof(copy_lengths)/sizeof(copy_lengths[0]);i++) {
             length=copy_lengths[i];unsigned old_copy=copy_calls,old_count=callbacks;
             interrupt_feed();assert(copy_calls==old_copy+1u);
@@ -567,10 +571,10 @@ int main(void)
     length=WS63_NATIVE_RX_BYTES+1u;interrupt_feed();assert(copy_calls==old_copy && freed==++old_free);
     rx_offset=(uint16_t)(g_em_size-1u);length=2;
     interrupt_feed();assert(copy_calls==old_copy && freed==++old_free);
-    rx_offset=0x4000;length=1440;g_em_comm_rx_buff_size=1439;
+    rx_offset=0x4000;length=WS63_NATIVE_RX_BYTES;g_em_comm_rx_buff_size=WS63_NATIVE_RX_BYTES-1u;
     interrupt_feed();assert(copy_calls==old_copy && freed==++old_free);g_em_comm_rx_buff_size=1532;
     length=0;interrupt_feed();assert(copy_calls==old_copy && freed==++old_free);
-    length=1440;copy_failure=1;
+    length=WS63_NATIVE_RX_BYTES;copy_failure=1;
     ws63_native_iob_stats(&s);uint32_t invalid_before=s.invalid;
     interrupt_feed();assert(copy_calls==old_copy+1u && freed==++old_free);copy_failure=0;
     ws63_native_iob_stats(&s);assert(!s.used && s.invalid==invalid_before+1u);

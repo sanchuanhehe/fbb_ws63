@@ -1,0 +1,145 @@
+{
+  "version": 1,
+  "reference_recipe": "pcm-body-host-history.json",
+  "arguments": [
+    "--service-db",
+    "--service-properties",
+    "--service-config",
+    "--service-channel",
+    "--pcm-session",
+    "--startup-policy",
+    "ready-gate",
+    "--iob-open-lead-events",
+    "20",
+    "--parent-timeout-ms",
+    "5000",
+    "--pcm-duration-ms",
+    "3000",
+    "--pcm-body-periodic",
+    "--pcm-secure",
+    "--parent-fresh-pair",
+    "--pcm-layout-capture",
+    "--pcm-tx-envelope",
+    "--pcm-rx-envelope",
+    "--pcm-post-phases",
+    "--pcm-body-task-service",
+    "--pcm-rx-admission-trace",
+    "--pcm-body-host-budget-us",
+    "2000",
+    "--pcm-pre-tx-ingress",
+    "--pcm-tx-native-frontier",
+    "--pcm-source-priority",
+    "--pcm-restart",
+    "--pcm-tx-checked-copy",
+    "--pcm-tx-irq-cost",
+    "--pcm-ready-project",
+    "--pcm-host-stages",
+    "--pcm-host-history"
+  ],
+  "rounds": [
+    {
+      "index": 1,
+      "arm": "A",
+      "G": "23121301"
+    },
+    {
+      "index": 2,
+      "arm": "B",
+      "G": "23121301"
+    },
+    {
+      "index": 3,
+      "arm": "B",
+      "G": "23121305"
+    },
+    {
+      "index": 4,
+      "arm": "A",
+      "G": "23121305"
+    },
+    {
+      "index": 5,
+      "arm": "A",
+      "G": "23121305"
+    },
+    {
+      "index": 6,
+      "arm": "B",
+      "G": "23121305"
+    },
+    {
+      "index": 7,
+      "arm": "B",
+      "G": "23121301"
+    },
+    {
+      "index": 8,
+      "arm": "A",
+      "G": "23121301"
+    }
+  ],
+  "streams_per_boot": 2,
+  "source_trigger_ms": 3000,
+  "observation_seconds": 40,
+  "scope": "Eight fixed repeated ABBA/BAAB: original5f3b4924 retained BODY byte RX copy versus original synchronous ROM checked RX copy reused in320B. No identity cache selection or media/radio/timing/credit changes. ROM copy positive hardware and modeled failure scopes are separate.",
+  "device_effects": "Authorized301/305 app flash/reset; strict normal retained lifecycle before13field retired-only halt/read/resume. Reuse exact same mapping/image only with preceding quiet and matching flash metadata.",
+  "stop_rule": "Stop on unresolved normal lifecycle/resource debt or missing selected Host/ready/IRQ/checked-copy selection evidence; preserve all failures, never force cleanup or retry to pass.",
+  "full_acceptance": false,
+  "reference_recipe_sha256": "fd7facf26f71dd26b0196a91c65fb129a1fbf66e0464be85da9ea97f19f8501b",
+  "arms": {
+    "A": {
+      "source_commit": "5f3b49242a1f5da13ea86ae906366c20ab7dc09c",
+      "additional_arguments": [],
+      "scope": "frozen retained standard BODY, identity cacheOFF"
+    },
+    "B": {
+      "source_commit": "commit carrying this recipe; freeze before devices",
+      "additional_arguments": [
+        "--pcm-rx-checked-copy"
+      ],
+      "scope": "same secure retained BODY; checked bounded synchronous EM-to-owned-RAM copy, no early descriptor release or borrowed EM pointer"
+    }
+  },
+  "images": {
+    "A": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-host-history-body-node1-20261119-r1",
+        "files": {
+          "manifest.json": "c5786e65bf38f3661c67cfe2e00a1a8145dd704d9bb2172fe0e2182736844eea",
+          "ws63-audio.elf": "b643a891ecc671347a0f0e25139e5b268e614af322d0d703c7b0994bc53f0cf6",
+          "ws63-audio-sign.bin": "8a9c2e505958a4e9b515ffa3e4cab066a4ff072c04967f517988954122687171"
+        }
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-host-history-body-node2-20261119-r1",
+        "files": {
+          "manifest.json": "d32cd16407b18cc03e0b884fb36638b7b12cbe25485705f98394e7db87cc7f25",
+          "ws63-audio.elf": "3c83fe26d3985cb98c737c8d130fb21c4fa3fc7a76668ae2d7e46698cbfc7641",
+          "ws63-audio-sign.bin": "682d54354e8e55459fd676aee867c8a7f4b71a6d0d5a91ffb0e2178727730036"
+        }
+      }
+    ],
+    "B": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-rx-checked-copy-node1-20261119-r1",
+        "files": {
+          "manifest.json": "8a5ef6c52a650d4a61e0680d4dcd50a7b884a31268b6e8ebb0461c65a1633036",
+          "ws63-audio.elf": "92d288972682795e13a9eb4484cad0a874250b3d501923c246c78ef3741d022d",
+          "ws63-audio-sign.bin": "fcaa758f9ac08bfcc799e77dc575065ac557f6073e0d2aeb0522b52e6e22ef73"
+        }
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-rx-checked-copy-node2-20261119-r1",
+        "files": {
+          "manifest.json": "2fc1746615bc0e9d0cb33b22f733cb06016b73328f66cbed94cf2c40f9ace18a",
+          "ws63-audio.elf": "65b6d002994b3669fd57d43d1a51a5cd70f36ab9d73c5eaaef246b02f4ee801e",
+          "ws63-audio-sign.bin": "87da6c6454699f58f336f4e0c02f0263acaeaf8536c25159071b24ce37319b8e"
+        }
+      }
+    ]
+  }
+}

@@ -1,3 +1,18 @@
+2026-11-19 320B原生RX checked-copy
+  --pcm-rx-checked-copy仅允许secure retained BODY，默认OFF；复用高SDU已存在的同步
+  memcpy_s边界，所有descriptor/长度/EM/ownership/queue验证不变。manifest typed paired
+  pcm_rx_checked_copy_version1与原pcm_native_rx_checked_copy bool一致；不改变数据或时限。
+  rx-copy-link-audit.json核sized receive_descriptor到唯一ROM ABS10aeb4调用；静态边不是
+  ROM执行/性能/空口证明。输入构建参数/ELF/manifest/UART，输出构建、审计和独立结果。
+  无设备测试（依赖Python/既有Clang-CMake-SDK）：
+    python3 -m unittest discover -s tools/ws63_audio -p 'test_body_restart_evidence.py'
+    python3 -m unittest discover -s tools/ws63_audio -p 'test_rx_event_evidence.py'
+  C目标test_native_rx_checked_320和test_body_pcm_retained_checked_application_secure复用
+  当前真实FIFO/标准BODY/正式回调/sink实现，EM/ROM copy/时钟/Controller仍是夹具。
+  configs/pcm-body-rx-checked-copy.json固定8轮A/B，build无设备，campaign/flash会烧录及
+  复位授权301/305，snapshot仅正常退休后halt/read/resume；不操作309/RF或外设。
+  真实结果及未完成项见post-phase-budget.md；原始输出保留artifacts，不覆盖旧FAIL。
+
 2026-11-19 保留BODY身份memo组合
   复用--pcm-crypto-identity-cache，新增paired pcm_body_retained_identity_version1仅用于
   已有secure retained BODY。两个STOP静止边界CYCLE_IDENTITY仅冷复制计数/owner，正式

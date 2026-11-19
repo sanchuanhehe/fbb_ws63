@@ -36,8 +36,8 @@ typedef struct {
      * Zero/backwards observations remain raw and never gate media delivery. */
     uint64_t enqueue_before_us,enqueue_after_us,dequeued_us;
 #endif
-#ifdef WS63_AUDIO_PCM_1440_SESSION
-    /* Private component ABI, uniform for the explicit high-SDU image. Keep
+#if defined(WS63_AUDIO_PCM_1440_SESSION) || defined(WS63_AUDIO_PCM_RX_CHECKED_COPY)
+    /* Private component ABI, uniform for the selected checked-copy image. Keep
      * the owned destination word-aligned for the native checked EM copy. */
     _Alignas(4)
 #endif

@@ -651,6 +651,17 @@ if("$ENV{WS63_AUDIO_PCM_TX_ALIGN4}" STREQUAL "1")
     endforeach()
 endif()
 
+if("$ENV{WS63_AUDIO_PCM_RX_CHECKED_COPY}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_PCM_BODY_RESTART}" STREQUAL "1" OR NOT "$ENV{WS63_AUDIO_PCM_SECURE}" STREQUAL "1")
+        message(FATAL_ERROR "Native RX checked-copy experiment requires secure retained BODY")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_RX_CHECKED_COPY=1)
+        endif()
+    endforeach()
+endif()
+
 if("$ENV{WS63_AUDIO_PCM_BODY_CONTROL_SERVICE}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_PCM_SOURCE_PRIORITY}" STREQUAL "1" OR
        NOT "$ENV{WS63_AUDIO_PCM_BODY_TASK_SERVICE}" STREQUAL "1")

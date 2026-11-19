@@ -10,6 +10,14 @@ static unsigned model_rx_live,model_rx_lock_depth,model_rx_freed,model_rx_notifi
 static void (*model_rx_after_poll)(void);
 static uint32_t model_rx_last_epoch;
 static uint16_t model_rx_u16(const uint8_t *p){return (uint16_t)(p[0]|((uint16_t)p[1]<<8));}
+#ifdef WS63_AUDIO_PCM_RX_CHECKED_COPY
+int memcpy_s(void *dst,size_t capacity,const void *src,size_t length)
+{
+    assert(irq && model_rx_lock_depth && capacity==WS63_NATIVE_RX_BYTES && length && length<=capacity);
+    assert((uintptr_t)dst%4u==0 && src==ws63_test_em+0x4000 && length<=g_em_size-0x4000);
+    memcpy(dst,src,length);return 0; /* boundary fixture, not the WS63 ROM */
+}
+#endif
 static void model_rx_p16(uint8_t *p,uint16_t v){p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8);}
 unsigned osal_irq_lock(void){return model_rx_lock_depth++;}
 void osal_irq_restore(unsigned key){assert(model_rx_lock_depth==key+1u);model_rx_lock_depth=key;}

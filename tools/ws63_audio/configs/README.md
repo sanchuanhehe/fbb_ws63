@@ -1,3 +1,8 @@
+`pcm-body-rx-checked-copy.json`冻结8轮重复两角色对照，A为5f3b4924原字节RX复制，B
+仅新增`--pcm-rx-checked-copy`（identity cacheOFF）。每端两代名义3s/40s观察，时限/PHY/
+布局/credit不变；依赖、输入输出、烧录/复位及退休读回副作用见工具README.txt。
+原始日志/固件在artifacts，保持历史FAIL，不以ROM调用边当质量或互通证明。
+
 `pcm-body-retained-identity.json`冻结8轮A301/B301/B305/A305/A305/B305/B301/A301，
 每端两代名义3s/40s观察。A为5f3b4924原保留BODY，B仅启用既有纯身份memo及两个STOP冷
 收据；明确镜像哈希、额外参数与失败停止规则，非质量通过配置。依赖、输入输出和

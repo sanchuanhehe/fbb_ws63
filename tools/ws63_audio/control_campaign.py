@@ -285,6 +285,7 @@ def main():
                       **({'pcm_1440_event_margin':m['pcm_1440_event_margin']} if 'pcm_1440_event_margin' in m else {}),
                       'pcm_native_rx_flow_observation':m.get('pcm_native_rx_flow_observation',False),
                       'pcm_native_rx_event_observation':m.get('pcm_native_rx_event_observation',False),
+                      'pcm_rx_checked_copy_version':m.get('pcm_rx_checked_copy_version',0),
                       'pcm_native_rx_checked_copy':m.get('pcm_native_rx_checked_copy',False),
                       'pcm_native_radio_timing_observation':m.get('pcm_native_radio_timing_observation',False),
                       **({'pcm_format':m['pcm_format']} if 'pcm_format' in m else {}),
