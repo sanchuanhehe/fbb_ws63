@@ -8211,3 +8211,11 @@ old ISR sample times distinct from current query wall interval; default remains
 OFF. python3 -m unittest discover -s tools/ws63_audio -p test_body_controller.py
 uses no devices. build_audio builds only; existing flash/campaign effects apply
 separately to authorized301/305. SDK/hardware evidence must be separate.
+
+Controller prefix REFERENCE contract correction (2026-11-20): actual
+SERVICE_T_REFERENCE carries native generation/owner/slot/kind/reference, not
+source_generation/ticket. Join those from same-choice SERVICE_T_CAPTURE and
+Controller stamp token; keep exact reference, age and identity checks. Tests
+now omit the nonexistent fields. Frozen failed captures are never rewritten;
+posthoc output is a separate reader revision, not a new hardware run or pass.
+BODY provider8-run matrix stopped after2; see controller-clock-provider.md.

@@ -232,3 +232,55 @@ accepted-prefix新Host墙钟用同票SERVICE_T_CONTROLLER.now_us到原observed_u
 
 软件证据artifacts/ws63-audio/body-controller-software-20261120-r1/；提交号见回执。
 下一冻结P/U/U/P×G301/G305，固定旧P字节与新U候选、3s×2源/40s观察，不改原验收。
+
+## 2026-11-20 BODY首轮P/U：止于观察器缺陷，候选不推广
+
+固件U源码ce531133、冻结11ca14ab。原P为840aee0c原字节。8轮计划实际只完成
+P G301/T305及U G301/T305两轮；U交换角色和剩余ABBA没有执行。第2轮两端均完成
+正常保留通道STOP/START/RELEASE和资源退休，但accepted-prefix读取器要求了实际
+`SERVICE_T_REFERENCE`不存在的source_generation/ticket，按固定规则停止。原JSON、
+driver FAIL及frozen工具全部保留，不修改后声称原轮通过。
+
+实际REFERENCE含slot/kind/generation/owner/sequence等，source/ticket在同slot的
+SERVICE_T_CAPTURE及SERVICE_T_CONTROLLER.token中。修复仍核对generation、owner、
+current reference、slot/kind、CAPTURE source/ticket及stamp token/年龄/包围，未删除
+所有权或时效检查。回归夹具不再虚构两个字段，新增缺失/重复/错owner/generation
+反例。1516工具通过。posthoc.py对同原始字节独立重放，prefix/IRQ关联可闭合，
+原结果SHA不变，新的全质量仍FAIL。新工具SHA见posthoc-receipt，非新硬件尝试。
+
+|组/物理映射|生成|公开接受|正式有效/消费|补零|native RX错误|Host准入迟拒/派发晚|
+|---|---:|---:|---:|---:|---:|---|
+|P G301/T305|1204|1204|834|350|0|87/188|
+|U G301/T305|1208|1206|822|371|10|82/97|
+
+8段源实际first-to-last2.989976..3.040289s，40s只为观察窗口；不是持续40s或完整
+ABBA比较。内容/重复/ISR应用回调错误0。两组有限数据不能证明因果改善/恶化，也不能
+将查询失配/本地准入和native错误相加为逐帧无线丢包。协议A/R、无线、BODY/PCM、
+F/D、cache60ms、2ms、credit2均不变，投影来源分别记录，LOCAL/物理误差未验证。
+
+U Controller累计TX查询1206，可用1125、reference拒绝81(T305)，RX查询1009、
+可用1001、reference拒绝8(G301)，没有Host锁存fallback。这些是查询次数，不是独立
+空口丢包数量。两个scope跨保留通道的两代累计，POINT保存各自原generation1，当前
+scope打印source generation2；不能把这组scope误称末代计数。实际每SDU选择stamp
+仍保存自己的source generation/ticket/current reference。拒绝说明正常时序下并非
+总有可用的同reference副本；不能为提高可用率放宽guard或将旧副本重新标成新reference。
+这也是当前不推广U、保留P默认的理由，尚未验证U的G305/T301映射。
+
+合计2136原生接受=编程=安全退休=Host收取，均UNCONFIRMED；native cancel/expired0。
+公开2136 UNCONFIRMED+193expired+81failed=2410，另2次API NO_CREDIT拒绝；failed81
+没有原生接受，不得当成空口结果。只在最后service scope分类的expired89另账，
+其它104不由这些scope解释。所有27 STOP正式尾帧排空消费，取消/过期0。四端最后
+13资源全0/CPU恢复/credit2；当前物理U G301/T305已退休，flash/ELF身份见terminal-state。
+
+U音频组件已分配SRAM输入140472B，相对P137728增2744B，非厂商/堆峰值/EM/任务栈
+完整预算。getter自身96B/observer32B，native submit192/112B不变；72个有限Host
+checkpoint最高4372/8192、overflow0，不是全安全/ROM/异常上界。U T305 maxjob11512us、
+末代305job中302超3ms，保留该异常，不以其它最大值或均值掩盖。relay4KiB水位未测。
+
+证据索引2251文件，SHA256 `f7b83f554234d9ef8bfcf8aa2936313f904d5e705c1eafe9029431d9e64a2ba9`。
+原始命令、固件、采集器、UART和匹配退休快照在readiness/control/build/flash/snapshot-
+body-controller-20261120-r1系列；分析在body-controller-hardware-20261120-r1。
+posthoc.py明确使用修复reader且保留原FAIL。源码提交见同目录commit-receipt。
+本项只完成BODY入口选择与失败判别，未解决Host调度/失步/校准E2E/高格式/AUTO/
+普通SLE/安全恢复/1h或24h及M0～M5；后续仍按正常P链路处理已测等待，不扩大缓存
+或后移r1/截止来消除失败。RF唯一封装及第三方互通仍未执行。

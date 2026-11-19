@@ -18,7 +18,7 @@ def trace(irq=False):
         b=i*10000
         old=f'before_us={b+1150} after_us={b+1160}'.encode()
         d=d.replace(old,f'before_us={b+900} after_us={b+910}'.encode())
-        d+=line('SERVICE_T_REFERENCE',slot=i,kind=0,generation=7,source_generation=19,ticket=10+i,
+        d+=line('SERVICE_T_REFERENCE',slot=i,kind=0,generation=7,
             owner=7,sequence=3,observed_us=b+500,role=0).encode()
         d+=line('SERVICE_T_CONTROLLER',version=1,kind=0,slot=i,parent=7,generation=19,token=10+i,
             result=0,reason=0,valid=1,now_us=b+1120,before_us=b+900,after_us=b+910,
@@ -50,7 +50,9 @@ class BodyController(unittest.TestCase):
 
     def test_missing_old_reference_bad_token_and_stale_copy_are_failures(self):
         d=trace();p=next(l for l in d.splitlines(keepends=True) if b'SERVICE_T_CONTROLLER ' in l)
-        for bad in (d.replace(p,b''),d+p,d.replace(p,p.replace(b'token=10',b'token=11')),
+        ref=next(l for l in d.splitlines(keepends=True) if b'SERVICE_T_REFERENCE ' in l)
+        for bad in (d.replace(ref,b''),d+ref,d.replace(ref,ref.replace(b'generation=7',b'generation=8')),
+                    d.replace(ref,ref.replace(b'owner=7',b'owner=8')),d.replace(p,b''),d+p,d.replace(p,p.replace(b'token=10',b'token=11')),
                     d.replace(p,p.replace(b'current_reference=3',b'current_reference=4')),
                     d.replace(p,p.replace(b'generation=19',b'generation=18')),
                     d.replace(p,p.replace(b'now_us=1120',b'now_us=17000')),

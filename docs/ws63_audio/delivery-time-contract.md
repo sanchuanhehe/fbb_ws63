@@ -1485,3 +1485,15 @@ tx_acceptance_evidence、relay_source_evidence及service_timing_evidence，捕�
 
 无RF唯一封装、Hi3322/3372或GT-TE互通结论；没有校准端到端/逐补零/自动安全恢复、
 普通SLE新回归、高格式/低时延/AUTO/长测通过。原M0～M5持续ACTIVE。
+
+## 2026-11-20 时钟提供器对照的负结果
+
+ce531133 BODY Controller提供器经8项C/1516工具/两SDK后，只执行P/U G301/T305
+两轮，因accepted-prefix reader误要求REFERENCE不存在字段停止，剩余6未执行。
+按实际CAPTURE+REFERENCE+CONTROLLER字段修复并独立重放，原FAIL不改。
+U有真实TX81/RX8次reference查询拒绝，正常失效关闭；候选不推广，保持P默认。
+P/U正式消费834/822、补零350/371，观察不足以证明改善；U T305 maxjob11512us
+仍否定原3ms预算。正常27尾帧排空、2136原生资源退休/取回UNCONFIRMED、所有最终
+资源0，不证明空口或端到端。原始与修复reader结果/哈希/阶段及跨两代计数范围见
+controller-clock-provider.md最新节，2251输入索引。下一仍处理P的source-flush跨目标
+及Host到期等待；没有标准容差/物理误差/最坏上界新结论。

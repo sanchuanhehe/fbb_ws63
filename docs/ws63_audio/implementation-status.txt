@@ -1,3 +1,24 @@
+2026-11-20 BODY Controller提供器P/U首两轮完成后停止，未推广；goal ACTIVE
+计划8轮实际执行P G301/T305、U G301/T305各1轮；3..8未执行。第2轮accepted-prefix
+读取器误要求SERVICE_T_REFERENCE的source_generation/ticket(实际没有)，按规则停止。
+修复依据实际ABI：REFERENCE原generation/owner/kind/slot/reference，与同slot CAPTURE
+的source/ticket及CONTROLLER stamp交叉匹配。缺失/重复/错owner/ref/token仍FAIL；
+1516工具回归通过。旧control-result/driver FAIL不改，重放单独保存，质量仍FAIL。
+U有真实TX81/RX8次current-reference拒绝，安全关闭、不Host fallback；不能命名为空口
+丢包或放宽reference检查。正常P默认不变，不据一轮推广U；U角色交换/ABBA未完成。
+8段源首末2.989976..3.040289s，40s仅观察。P正式/消费834、补零350；U822、补零371，
+不能证明改善/恶化因果。合计2412产生=2410公开接受+2信用拒绝，1656正式=消费，
+721补零/内容重复0。2136原生接受=装载=退休=取回，均UNCONFIRMED；公开另193过期/
+81 failed(未原生接受)分账；native cancel/expired0。27 STOP尾帧排空，4端最终13资源
+0/credit2/CPU恢复，当前U G301/T305已退休，无活动实验。169准入迟拒、285派发晚、
+10原生错误独立，不合称无线丢包。Controller scope累计跨两代，POINT保留自身代次，
+不能把scope当前source generation2当全部查询均属末代；每SDU实际stamp仍独立匹配。
+U组件SRAM输入140472B(+2744)，非全RAM预算；72个有限Host checkpoint最高4372/8192，
+overflow0；U T305 maxjob11512us，3ms预算仍FAIL，不能被平均值隐藏。
+软件8实际C/1516工具及2SDK单独通过；硬件不等于第三方/RF或校准时延。2251输入SHA
+索引及旧P证据锚点在body-controller-hardware-20261120-r1。下一回到正常P调度问题，
+核对source-flush跨RX目标和relay/Host到期唤醒，不改r1/门槛/cache/credit或PHY。
+
 2026-11-20 BODY Controller提供器两SDK/实际链接审计通过，准备固定8轮P/U/U/P对照
 源码ce531133，两节点均复用当前ROM/library读钟返回PC、唯一原厂调用及copy/getter
 身份审计通过；真实BODY TX/RX分支使用copy，无Host锁存fallback，origin仍旧边界。

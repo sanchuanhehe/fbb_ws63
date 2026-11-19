@@ -1387,7 +1387,7 @@ def tx_accept_prefix_observation(data,parent,generation,version,*,clock_provider
         if clock_provider:
             from controller_clock_evidence import _records,STAMP,stamp_match
             stamps=_records(data,'SERVICE_T_CONTROLLER',STAMP)
-            references=[q for q in rows(data,'SERVICE_T_REFERENCE','slot kind generation source_generation ticket owner sequence role') if q['kind']==0]
+            references=[q for q in rows(data,'SERVICE_T_REFERENCE','slot kind generation owner sequence role') if q['kind']==0]
             if len(stamps)!=scope['samples'] or len(references)!=scope['samples'] or [q['slot'] for q in stamps]!=list(range(scope['samples'])) or [q['slot'] for q in references]!=list(range(scope['samples'])):
                 raise ValueError('missing/duplicate Controller prefix stamps')
         groups=(headers,native,receipts,clocks,copies)
@@ -1405,7 +1405,7 @@ def tx_accept_prefix_observation(data,parent,generation,version,*,clock_provider
             stamp=None
             if clock_provider:
                 stamp=stamps[h['slot']];ref=references[h['slot']]
-                if ref['generation']!=parent or ref['source_generation']!=generation or ref['ticket']!=h['ticket'] or not stamp_match(stamp,dict(c,local_tick=c['local']),ref,parent,generation,h['ticket'],0):
+                if ref['generation']!=parent or not stamp_match(stamp,dict(c,local_tick=c['local']),ref,parent,generation,h['ticket'],0):
                     raise ValueError('Controller prefix actual copy/reference/owner mismatch')
                 begin,end=stamp['now_us'],c['observed_us']
             times=[r['before_us'],r['after_us'],begin,end,c['observed_us'],h['selected_us'],n['enter_us'],n['locked_us'],n['eligible_us'],n['copied_us'],n['published_us'],n['unlock_us'],h['finished_us']]
