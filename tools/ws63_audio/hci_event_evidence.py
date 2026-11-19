@@ -73,7 +73,8 @@ def observe_context(data):
     if q and e:
         checks['typed_complete']=q['version']==1 and q['scope']==CONTEXT_SCOPE and all(type(q[k]) is int and 0<=q[k]<2**32 for k in fields)
         checks['same_report']=0<q['generation']==e['generation']<2**32
-        checks['bounded']=q['cancelled']<=q['checked']<=q['captured']<=e['submitted'] and q['cancelled']<=e['cancelled']
+        checks['bounded']=(q['cancelled']<=q['checked']<=q['captured']<=e['submitted'] and q['cancelled']<=e['cancelled'] and
+            q['captured']-q['checked']<=e['cancelled']-q['cancelled'])
         checks['quiet']=q['irq']==e['pending']==e['rejected']==e['failures']==e['stale']==0 and e['submitted']==e['executed']+e['cancelled']
         checks['retirement_order']=data.find(b'[AUDIOCTRL] SECURITY_HCI_EVENT_RETIRED ')<data.find(b'[AUDIOCTRL] SECURITY_HCI_CONTEXT_RETIRED ')<data.find(b'[AUDIOCTRL] PARENT_AUTH_RETIRED ') and b'[AUDIOCTRL] PARENT_AUTH_RETIRED ' in data
     closed=all(checks.values());active=bool(q and q['checked'])

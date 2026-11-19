@@ -8096,3 +8096,9 @@ separate from hardware. build_audio.py only builds, control_campaign.py retains
 its explicit existing two-board nRESET/capture effects. Raw outputs in
 artifacts/ws63-audio/security-event-context-*. The guard does not change PCM
 encapsulation/layout/credits/timing; do not enable secure recovery on its basis.
+
+HCI context reader accounting: captured-but-unchecked selected events must fit
+original native cancellations after subtracting checked stale-context drops.
+An impossible synthetic gap is rejected; retain its original reader result.
+This is a stricter read-only counter invariant, not a firmware change or a
+quality-verdict waiver. The four frozen e341f99c hardware images are unchanged.

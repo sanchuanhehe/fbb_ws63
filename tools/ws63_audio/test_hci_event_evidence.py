@@ -179,6 +179,14 @@ def context_capture(**changes):
 
 
 class HciEncryptContext(unittest.TestCase):
+    def test_unchecked_selected_event_requires_native_cancel_debt(self):
+        raw=context_capture(captured=2,checked=1)
+        self.assertFalse(observe_context(raw)['retirement_snapshot_pass'])
+        raw=raw.replace(b'submitted=4 executed=4 cancelled=0',b'submitted=4 executed=3 cancelled=1')
+        self.assertTrue(observe_context(raw)['observation_pass'])
+        raw=context_capture(cancelled=1).replace(b'submitted=4 executed=4 cancelled=0',b'submitted=4 executed=3 cancelled=1')
+        self.assertTrue(observe_context(raw)['stale_context_drop_observed'])
+
     def test_normal_not_a_future_fence(self):
         q=observe_context(context_capture());self.assertTrue(q['observation_pass'],q)
         for key in ('per_event_audio_generation_proved','controller_producer_fence_proved','secure_recovery_proved','full_acceptance'):
@@ -188,7 +196,7 @@ class HciEncryptContext(unittest.TestCase):
 
     def test_missing_ambiguous_wrong_contract_or_accounting(self):
         self.assertFalse(observe_context(capture())['observation_pass'])
-        for k,v in (('version',2),('generation',9),('captured',5),('checked',3),('cancelled',1),
+        for k,v in (('version',2),('generation',9),('captured',5),('captured',3),('checked',3),('cancelled',1),
             ('captured',2**32),('irq',1),('scope','all-crypto')):
             self.assertFalse(observe_context(context_capture(**{k:v}))['observation_pass'],(k,v))
         raw=context_capture();lines=raw.splitlines(keepends=True)
