@@ -224,9 +224,12 @@ def selected_parent_evidence(expected,rows,shape_ok,identity,parent,history,pinn
     if not version:return not rows,history
     if version==2:
         from pcm_profile import periodic_body_profile
-        try:periodic_body_profile(dict(expected,control_node=expected.get("control_node",expected.get("node"))))
+        try:profile=periodic_body_profile(dict(expected,control_node=expected.get("control_node",expected.get("node"))))
         except (ValueError,TypeError,KeyError):return False,history
-        scope=expected.get('iob_media_update_phase_version',0)==0
+        # BODY2 retains the SAME complete-union/span/readback equations. Its
+        # newly explicit MEDIA intersection has already passed the exact BODY
+        # profile check; an unselected phase flag remains rejected there.
+        scope=expected.get('iob_media_update_phase_version',0)==profile['body_media_update_version']
     else:scope=type(expected.get('iob_media_update_phase_version')) is int and expected['iob_media_update_phase_version']==1
     if (not scope or
         type(expected.get('service_channel_first_parent_version')) is not int or expected['service_channel_first_parent_version']!=1 or

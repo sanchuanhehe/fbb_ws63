@@ -2151,3 +2151,27 @@ poll→body_formal_returned→core rx_returned及原native prefix/map/readback�
 再烧录/复位。编译器.su自身帧helper48/poll64/submit48/delivered64B，不是全部
 Host/ROM/IRQ峰值。新镜像/输入/命令封存body-update-repair-20261120-r1；下一为
 新源码候选的两角色有限实板批次，首个旧FAIL和其未执行轮次保持原样。
+
+### 9d修复首轮：正式返回闭合，持续供给与整体质量仍失败
+
+新r2矩阵首轮T301/G305确实执行两笔双端正常phase更新；两端used2/done1/fault0，
+并有两个IOB_UPDATE_BODY_RETURN精确core返回查询。正常两代STOP/START/最终RELEASE
+及独立静止快照通过。原FAIL和2～4未执行保留，不以单端applied或补零算通过。
+END合计1205提交、612正式有效、602消费、575补零，内容/重复0；TX858退休/取回
+UNCONFIRMED、347expired。T301333expired远高于G30514，不能归因为空口。
+
+原map工具仅scope判定仍把BODY2限制为phase0，未接续2c30dd5c明确允许的BODY/MEDIA
+交集。UART实际保留first pin、selected2..7及working tail4..7，形成完整revision1..7
+批准/settled连续链，实际event spans/readback/两端身份均可检查。本次工具修复只
+让scope来自同一个严格periodic_body_profile；未更改所有union、span、容量、错误
+及身份方程，也未删除READY plan检查或覆写原结果。新声明缺失、错代次、不settled、
+缺revision、错误map、跨界span仍失败，新增模型与1536工具全部通过。只读复核写入
+round-01-corrected-control.json及map-review，新map通过；原control-result.json保持FAIL，
+新整体control也仍FAIL。固件/无线/缓存/r1/2ms/credit不变。
+
+不能据此把update整体改为通过：G首笔rx_before=rx_after=2，原media_prefix_and_supply
+仍失败；post-retirement的真实group51返回成立，但不证明安装期间供给连续。剩余
+三轮因既定门禁停止。T末代的155次本地拒绝=25select+130publish过期，已有四条
+完整receipt/clock/selected/native frontier，显示同一不可移动窗口内Host工作完成
+越界；墙钟含IRQ/任务抢占，尚不证明纯CPU热点。必须分别修复持续供给及质量，
+不能通过忽略rx_before/after、增大credit/缓存或移动r1取得阶段通过。

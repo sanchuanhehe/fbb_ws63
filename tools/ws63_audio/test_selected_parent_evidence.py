@@ -70,6 +70,21 @@ class SelectedParent(unittest.TestCase):
             self.assertFalse(selected_parent_evidence(**q)[0],(key,value))
         q=fixture();q['shape_ok']=False;self.assertFalse(selected_parent_evidence(**q)[0])
 
+    def test_declared_BODY_MEDIA_keeps_every_union_and_event_guard(self):
+        from test_body_media_update import selected
+        q=copy.deepcopy(fixture());q['expected']=dict(selected(1),service_channel_selected_parent_version=2,
+            service_channel_first_parent_version=1,service_channel_map_binding_version=1)
+        self.assertTrue(selected_parent_evidence(**q)[0])
+        for kind in ('missing','unsettled','span','map','owner','unselected'):
+            bad=copy.deepcopy(q)
+            if kind=='missing':bad['rows'].pop(1)
+            elif kind=='unsettled':bad['rows'][1]['settled']=0
+            elif kind=='span':bad['events'][0]['span']=1000000
+            elif kind=='map':bad['rows'][1]['new']=bad['rows'][0]['new']
+            elif kind=='owner':bad['rows'][1]['parent']+=1
+            else:bad['expected']['pcm_body_media_update_version']=0
+            self.assertFalse(selected_parent_evidence(**bad)[0],kind)
+
     def test_record_loss_duplicate_index_or_wrong_event_identity_fails(self):
         for mutation in ('missing','duplicate','index','effective','revision'):
             q=copy.deepcopy(fixture())

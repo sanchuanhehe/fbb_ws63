@@ -1,3 +1,19 @@
+2026-11-20 修复后BODY/update首轮完成正常生命周期，但持续供给/质量仍FAIL
+9d7677f1镜像新批次固定T301/T305/T305/T301，仅首轮执行，2～4因门禁停止未执行。
+两端各两笔phase更新安装/读回/退休及精确应用返回见证完成；STOP保留通道再START、
+最终RELEASE和13资源/credit2独立快照通过。原整体FAIL保留：1205提交、612正式正确、
+602消费、575补零、内容/重复0。TX858安全退休UNCONFIRMED+347本地expired，非空口结果。
+原map reader对BODY2仍硬编码phase0，尽管显式BODY/MEDIA准入已在前次提交开放。
+本次仅用同一严格periodic_body_profile的声明决定scope；完整1..7父map连续链、每事件
+完整span、实际readback、身份和overflow等方程不变。1536工具通过，原control-result
+及原map FAIL未覆盖；独立新map proof通过，但整体仍FAIL，未因此继续剩余轮次。
+G305第一笔update的rx_before=rx_after=2，仍违反原持续供给门槛；后续真实group51已
+完成应用返回，与该供给缺口分开报告。T301累计333次本地提交过期/G305为14；T末流
+25次select晚、130次native publish晚，四个prefix均有TCXO/immutable window证据。
+Host墙钟含IRQ/抢占，不能把缺口都叫空口丢包，也不靠移动r1/cache/credit消除。
+证据artifacts/ws63-audio/body-media-update-hardware-20261120-r2及readiness同名r2。
+下一聚焦旧窗口内本地工作/抢占，保留更新供给门禁；高格式/低时延/AUTO及M0～M5未完成。
+
 2026-11-20 9d7677f1延迟正式返回修复：两SDK各72链接审计通过，尚未新实板
 24项相关C sanitizer及1535工具通过。修复候选build-body-update-node1/2-20261120-r3
 已冻结源码/ELF/map/sign/输入SHA；新metadata return1、原安装/返回/标准BODY实际边
