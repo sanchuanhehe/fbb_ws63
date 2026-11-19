@@ -42,6 +42,11 @@ FAULT_PUBLIC={
     **{'frozen_'+k:_FROZEN+'slots[0].stats.'+k for k in
        ('submitted','tx_completed','tx_unconfirmed','tx_expired','tx_cancelled','tx_failed','tx_used','rx_used','credits')},
 }
+CRYPTO_WORKER={
+    'worker_tid':"'ws63_native_crypto_worker.c'::worker.tid",
+    **{'worker_'+k:"'ws63_native_crypto_worker.c'::stats."+k for k in
+       ('serial','allocated','deleted','already_gone','freed','pending','faults')},
+}
 
 
 SOURCE_STATS=('parent','generation','budget_us','marks','completed','overrun','rejected','clock_errors','samples','saturated',
@@ -58,10 +63,12 @@ TASK_SERVICE=('entry','post_tx','gated','deferred','dispatch_runs','errors','ree
 CONTROL_READY=('ready_gated','ready_empty','ready_future','ready_due','ready_fallback','ready_errors')
 
 
-def fields(periodic,early=False,post=False,task=False,control=False,*,control_revision=1,fault_public=False):
+def fields(periodic,early=False,post=False,task=False,control=False,*,control_revision=1,fault_public=False,crypto_worker=False):
     if type(fault_public) is not bool or fault_public and periodic:raise ValueError('frozen public stats require resource-only capture')
+    if type(crypto_worker) is not bool or crypto_worker and periodic:raise ValueError('retired crypto worker identity requires resource-only capture')
     if type(control_revision) is not int or control_revision not in (1,2):raise ValueError('typed BODY control layout revision required')
     result=dict(QUIET)
+    if crypto_worker:result.update(CRYPTO_WORKER)
     if not periodic:return dict(result,**FAULT_PUBLIC) if fault_public else result
     channel="'audio_service_session.c'::channel."
     if task:
@@ -247,7 +254,7 @@ def first_rx_source_relation(v,phase):
         full_acceptance=False,physical_bound_verified=False)
 
 
-def capture(serial,build,out,flash_record,periodic,*,body_restart=False,fault_public=False):
+def capture(serial,build,out,flash_record,periodic,*,body_restart=False,fault_public=False,crypto_worker=False):
     build=build.resolve();out=out.resolve();flash=json.loads(flash_record.read_text());m=json.loads((build/'manifest.json').read_text())
     if serial not in ('23121301','23121305') or not out.is_relative_to(ROOT/'artifacts'):
         raise ValueError('authorized serial and new artifact output required')
@@ -261,6 +268,9 @@ def capture(serial,build,out,flash_record,periodic,*,body_restart=False,fault_pu
     if (type(fault_public) is not bool or fault_public and (not body_restart or periodic or
         type(m.get('pcm_body_fault_callbacks_version')) is not int or m['pcm_body_fault_callbacks_version']!=1)):
         raise ValueError('frozen public stats require explicit retained BODY callback revision1 resources')
+    if (type(crypto_worker) is not bool or crypto_worker and (not body_restart or periodic or
+        type(m.get('pcm_tx_irq_cost_version')) is not int or m['pcm_tx_irq_cost_version']!=1)):
+        raise ValueError('retired crypto worker identity requires explicit BODY resources and IRQ cost revision1')
     if m.get('pcm_body_transport_version')!=2 or m.get('pcm_recovery_experiment') or (m.get('pcm_restart_experiment') and not body_restart):
         raise ValueError('single-session BODY or explicit retained-restart resource-only candidate required')
     out.mkdir(exist_ok=False);shutil.copy2(__file__,out/'driver.py')
@@ -277,7 +287,7 @@ def capture(serial,build,out,flash_record,periodic,*,body_restart=False,fault_pu
     control=m.get('pcm_body_control_service_version',0)
     if type(control) is not int or control not in (0,1,2) or control and (not task or m.get('pcm_source_priority_version')!=1):
         raise ValueError('typed BODY control-service selection requires source priority/task owner')
-    names=fields(periodic,entry==2,post==1,task==1,bool(control),control_revision=control or 1,fault_public=fault_public)
+    names=fields(periodic,entry==2,post==1,task==1,bool(control),control_revision=control or 1,fault_public=fault_public,crypto_worker=crypto_worker)
     for expr in names.values():args+=['-ex','p/x &'+expr,'-ex','p sizeof('+expr+')']
     raw=subprocess.check_output(args,text=True);(out/'gdb-layout.txt').write_text(raw);layout=locations(raw,names)
     commands=['init','poll off','set status [catch {','halt 2000','ws63_ap1_sync_dcache','targets WS63.ap1']
@@ -289,6 +299,7 @@ def capture(serial,build,out,flash_record,periodic,*,body_restart=False,fault_pu
     report=dict(version=1,serial=serial,build=str(build),ELF_sha256=m['files']['ws63-audio.elf']['sha256'],
         flash_record=str(flash_record.resolve()),layout=layout,expressions=names,command=cmd,
         scope='coherent bounded SRAM copies; halt/resume only, no reset/free/application calls; not RF or image readback',quiet=False,full_acceptance=False)
+    if crypto_worker:report['crypto_worker_scope']='retained creation ID and retirement counters; associate with this boot UART and same-prefix task ID, not live TaskCB identity or pure crypto CPU time; original13 resource gate unchanged'
     (out/'snapshot.json').write_text(json.dumps(report,indent=2)+'\n')
     with (out/'openocd.log').open('wb') as log:
         proc=subprocess.Popen(cmd,stdout=log,stderr=subprocess.STDOUT);report['pid']=proc.pid
@@ -317,7 +328,8 @@ def main():
     p.add_argument('--periodic',action='store_true',help='also copy existing frozen report/header/descriptor observations; no live media result inferred')
     p.add_argument('--body-restart-resources',action='store_true',help='explicit retained BODY resource inventory; incompatible with periodic detail')
     p.add_argument('--fault-public',action='store_true',help='also read one frozen fault public completion partition; requires BODY resources and callback revision1; match its owner to UART separately')
-    a=p.parse_args();r=capture(a.serial,a.build,a.output,a.flash_record,a.periodic,body_restart=a.body_restart_resources,fault_public=a.fault_public)
+    p.add_argument('--crypto-worker',action='store_true',help='also read eight owned worker identity/retirement scalars after normal retirement; requires BODY resources and IRQ cost revision1, not a TaskCB or CPU-time proof')
+    a=p.parse_args();r=capture(a.serial,a.build,a.output,a.flash_record,a.periodic,body_restart=a.body_restart_resources,fault_public=a.fault_public,crypto_worker=a.crypto_worker)
     result={'quiet':r['quiet'],'resumed':r.get('resumed',False),'scope':r['scope']}
     if a.fault_public:result['frozen_public_outcomes']=r.get('frozen_public_outcomes')
     print(json.dumps(result));return 0 if r['quiet'] and (not a.fault_public or r.get('frozen_public_outcomes',{}).get('observation_pass') is True) else 1

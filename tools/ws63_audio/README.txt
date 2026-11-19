@@ -7946,3 +7946,15 @@ v4四轮实板离线复现：
   Output: IRQ residence/max outer IRQ, non-Host task residence/max task ID,
   bounds/errors/coverage; these classes may overlap and are not CPU/WCET/RF.
   Normal build/capture effects and frozen4 rounds: configs/pcm-tx-irq-cost.json.
+  Optional retired-only identity association (no new image/flash/reset):
+    python3 tools/ws63_audio/periodic_native_snapshot.py SERIAL BUILD NEW_ARTIFACT \
+      --flash-record FLASH_JSON --body-restart-resources --crypto-worker
+  Requires exact IRQ-cost revision1 retained BODY metadata and the successful
+  matching flash record. Existing GDB/DWARF and OpenOCD dependencies apply.
+  Brief halt/read/resume copies the original13 resources plus eight fixed
+  component-owned worker ID/retirement scalars; no live task table, pointers,
+  names/stacks/keys or firmware calls. Output snapshot.json/raw OpenOCD/layout.
+  Nonzero retained ID/serial are metadata, not resource debt; original13 quiet
+  check is unchanged. Match creation serial/counters with this boot UART and
+  recorded task ID. This associates an owned worker, not its instantaneous
+  kernel entry, all sampled CPU work, an air result or full security recovery.

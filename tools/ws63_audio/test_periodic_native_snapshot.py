@@ -4,6 +4,45 @@ from periodic_native_snapshot import QUIET,fields,locations,observations,quiet,f
 
 
 class SnapshotTests(unittest.TestCase):
+    def test_worker_identity_is_eight_fixed_scalars_not_an_expanded_resource_verdict(self):
+        from periodic_native_snapshot import CRYPTO_WORKER
+        self.assertEqual(fields(False),QUIET)
+        self.assertEqual(fields(False,crypto_worker=True),dict(QUIET,**CRYPTO_WORKER))
+        self.assertEqual(len(CRYPTO_WORKER),8)
+        self.assertTrue(all(x.startswith("'ws63_native_crypto_worker.c'::") for x in CRYPTO_WORKER.values()))
+        v=dict.fromkeys(QUIET,0);v.update(dict.fromkeys(CRYPTO_WORKER,1));v['worker_tid']=16
+        self.assertTrue(quiet(v)) # Identity/counters are metadata, never zero-valued resource substitutes.
+        del v['rx_borrowed'];self.assertFalse(quiet(v))
+        for periodic,selected in ((True,True),(False,1),(False,None)):
+            with self.assertRaises(ValueError):fields(periodic,crypto_worker=selected)
+
+    def test_worker_capture_rejects_wrong_candidate_before_gdb_or_hardware(self):
+        import hashlib,json
+        from pathlib import Path
+        from unittest.mock import patch
+        from periodic_native_snapshot import capture,ROOT
+        from pcm_profile import body_restart_policy
+        from test_body_restart_evidence import restart_build
+        payload=b'test';digest=hashlib.sha256(payload).hexdigest()
+        base=dict(restart_build(1),files={k:{'sha256':digest} for k in ('ws63-audio.elf','ws63-audio-sign.bin')},
+            pcm_tx_irq_cost_version=1)
+        self.assertEqual(body_restart_policy(base),1)
+        flash=dict(serial='23121301',flash_exit=0,reset_exit=0,image_sha256=digest)
+        # A real candidate, body_restart_policy, flash hashes and output guards remain independent.
+        for revision,body,periodic,selected in ((True,True,False,True),(0,True,False,True),
+                (2,True,False,True),(None,True,False,True),(1,False,False,True),
+                (1,True,True,True),(1,True,False,1)):
+            m=dict(base,pcm_tx_irq_cost_version=revision)
+            with self.subTest(revision=revision,body=body,periodic=periodic,selected=selected), \
+                 patch.object(Path,'read_text',side_effect=lambda p,*a,**kw:json.dumps(m if p.name=='manifest.json' else flash),autospec=True), \
+                 patch.object(Path,'read_bytes',return_value=payload), \
+                 patch('periodic_native_snapshot.subprocess.check_output') as gdb, \
+                 patch('periodic_native_snapshot.subprocess.Popen') as target:
+                with self.assertRaisesRegex(ValueError,'BODY restart resource-only' if periodic else 'retired crypto worker identity'):
+                    capture('23121301',ROOT/'artifacts/nonexistent-build',ROOT/'artifacts/nonexistent-output',
+                        Path('/tmp/nonexistent-flash.json'),periodic,body_restart=body,crypto_worker=selected)
+                gdb.assert_not_called();target.assert_not_called()
+
     def test_control_service_adds_only_two_owned_counters(self):
         task=fields(True,True,True,True);control=fields(True,True,True,True,True)
         self.assertEqual(set(control)-set(task),{'task_service_after_llcp','task_service_after_auth'})

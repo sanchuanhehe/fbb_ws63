@@ -1,3 +1,18 @@
+2026-11-19 7c74e9d1同成功TX的IRQ/任务驻留四轮实板完成（goal ACTIVE）
+冻结G301/G305/G305/G301，每端两代3s，实际首末2.989288..3.030396s；40s仅观察。
+正式=数字消费4325、452补零、内容/重复/ISR应用错误0，64有界CRC；305 Host准入晚/
+126派发晚/21native错独立保留，四原FAIL及retained双代完整periodic_chain关联缺口不改。
+32前缀24有IRQ，真实ELF将47/46关联GLE/BLE wrapper；最大IRQ777us确位于publisher
+返回，非Host驻留最大总703us，两类可重叠，不算CPU/WCET。Task6/16的区间入口仍未知；
+第4轮退休日worker ID11/serial1不能倒填第3轮16。必要只读工具8标量，原13quiet不变。
+72正式尾帧DRAIN/8端map/STOP保留再START及RELEASE通过，native4809装载=安全退休=
+Host取回/credit2；公开4812差3未逐ticket闭合，UNCONFIRMED不改。8+2快照13字段0/恢复CPU。
+11 C/1465工具/两SDK为候选软件结果，新退休reader19相关/1467工具通过不改固件。
+Host峰4484/8192非上界，SRAM输入131816B。下一核对完整SDU真实就绪→周期准入/任务
+派发边界并作最小实际修复和角色交换实板，不盲回填ISR时间/降Controller优先级或加队列。
+精确版本/哈希/复现见periodic-identity-cost.md、tx-irq-cost-hardware-20261119-r1；
+当前G301/T305正常退休。RF/周期全链/E2E/恢复/高目标/AUTO/SLE/长测/M0～M5仍未完成。
+
 2026-11-19 接c66e6cba的同TX IRQ/任务驻留候选软件通过，goal ACTIVE
 复用原4成功前缀及内核空耗时入口，短窗口内观测嵌套IRQ和空槽task hook的非Host驻留；
 不新增媒体队列/任务，不改任何业务参数或原native checks。两类驻留可重叠，不当CPU。

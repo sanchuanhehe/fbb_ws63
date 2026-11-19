@@ -1,3 +1,100 @@
+# 2026-11-19 7c74e9d1：同成功TX前缀IRQ／任务驻留，固定四轮实板完成
+
+Goal ACTIVE。本轮接续上一节07aa025d结果，已按冻结G301/G305/G305/G301执行4/4，
+每板正常同通道两代名义3s。16段实际首末生成跨度2.989288..3.030396s，40s仅观察窗口。
+第三轮复用第二轮同角色镜像及烧录回执；共6次应用烧录，无失败补跑或延长试到通过。
+这是取证构建，不是性能A/B；不因正式数较前一批增加就宣称优化有效。
+
+| 轮次 | G/T | 正式回调＝数字消费 G/T | 补零 G/T | 原结果 |
+|---|---|---|---|---|
+| 1 | 301/305 | 511 / 597 | 83 / 3 | FAIL |
+| 2 | 305/301 | 467 / 595 | 126 / 5 | FAIL |
+| 3 | 305/301 | 500 / 591 | 91 / 9 | FAIL |
+| 4 | 301/305 | 470 / 594 | 129 / 6 | FAIL |
+
+4821生成、4812公开接受、9公开拒绝；4325正式=4325消费，有效业务1384000B，452补零。
+305 Host准入迟拒、126 Host派发晚、21原生错误独立报告，非452次补零的一一归因。
+内容错误/重复/ISR应用回调未观察到；64有界正式callback CRC独立匹配，不是全流原始PCM
+抓取。8端正式数据/内容、双代生命周期与live map观察完整，但原完整periodic_chain仍FAIL：
+其owned_rx_projection/r1目标与callback关联、selected_RX_chain_metadata及单代控制/流wire
+等检查尚未覆盖当前retained双代样本，quality_without_rejection也为false。不能把正式部分
+观察完整升格为全链通过；原控制结果和逐项false完整保留，不修改观察器放行。
+
+## 同板、同ticket的直接等待证据
+
+实际内核输入los_hwi.c.obj的两个弱耗时钩子为空；诊断构建替换该入口，同时仅在空槽借用
+task-switch hook。实际ELF确认原IRQ处理者仍在enter/exit之间，两个分支参数未改变，真实
+TCXO及task hook槽/注册/调用链接一致（13项静态检查）。每端最后代前4个成功提交，共32条
+均与原accepted/native/copy前缀精确关联；其他代、其他帧、未接受路径无相同覆盖。
+钩子不输出、不分配、不调用应用；有界depth4/错误/溢出；原固定资源、媒体队列不增大。
+观测本身有开销且未建立其严格上界，不能据此做性能改善或最坏延迟保证。
+
+32条中24条有IRQ，23条最大外层IRQ为47，1条为46，8条未发生IRQ。IRQ总驻留0..842us，
+最大单次777us；任务非Host驻留0..703us，最大单个任务区间283us。两个类别可能重叠，不能
+相加为阻塞CPU时间，扣IRQ后的残差也不是纯CPU。实际未观察到嵌套/深度溢出/所有权错误。
+
+实际ELF+芯片头文件将47绑定到BT_BB_GLE_IRQN、dts_osal_gle_isr(0x14d400)，46对应
+BT_BB_BLE_IRQN/dts_osal_ble_isr(0x14d3f0)。init实际请求的IRQ/入口与记录相符；wrapper
+后还有间接Controller回调，本轮未证明其具体函数。IRQ47最大区间确实覆盖：选窗中725us、
+选窗后到native入口310us、native返回到publisher返回777us；不能把这些括号全部归为EM复制。
+例如第2轮G305 ticket304：窗口1825us、IRQ总842us、最大IRQ47为777us且完全位于
+publisher返回括号，另有274us非Host驻留；二者不可无条件相加。实际copy39..46us，
+受保护live/security准入94..147us，仍保留必要检查，未改中断优先级或删安全复核。
+
+最大驻留任务为6的23条、16的1条、无其他任务的8条。UART安全退休统计说明任务6在本轮
+执行过Controller安全操作，不证明采样区间具体在做什么。第3轮T301 ticket304的703us是
+多段非Host驻留总量，其最大单段任务16为244us；不能直接命名为加密计算。
+
+在第4轮正常RELEASE后额外执行两次retired-only有界halt/read/resume：原13资源均0，
+组件保留的worker.tid两端均11，serial/allocated/deleted/freed各1，pending/faults为0。
+它证明该次boot所属worker的保存身份与退休账目，未读当前TaskCB/名字/栈/密钥；不能用
+第4轮的ID倒填第3轮task16。该关联仍UNKNOWN，不因此继续无限增设软件前置。
+正式工具新增显式--crypto-worker，仅允许精确IRQ-cost revision1的retained BODY资源模式，
+附加8个固定组件标量；非零ID/serial不算资源，原13quiet门槛不变，不调用固件/复位/烧录。
+
+## 生命周期、封装与资源边界
+
+320B/10ms、周期BODY3/native323/MIC4/TXPD327、P₀=B+2/F=B+4/D=F+3、align4、EM重叠/
+容量/原节点地址恢复、r1/2ms/60ms、credit2、无线和源优先级均未改；此前F=B的8轮单变量
+已执行不重复。正式native RX→BODY标准头/身份/完整重组→周期交付→任务正式callback→
+数字sink路径继续在两板执行；当前互传不能证明Controller线上唯一头生成者或第三方兼容。
+72已交付尾帧按绝对轴全部排空，取消/过期0，STOP保留通道、START复用、最终RELEASE正常。
+4809 native接受=装载=真实安全退休=Host取回，credit恢复2。4812公开与4809 native差3尚未
+逐ticket闭合；TX已安全退休仍UNCONFIRMED，既不是空口成功也不是对端应用交付证明。
+八端首8/current live map、父timeline/reservation/readback通过，八份原13标量快照0/CPU恢复；
+只涵盖选定资源，非所有安全future producer引用证明。Host记录峰4484/8192，overflow0，
+不是全部安全/异常/IRQ路径栈上界。最终G301/T305正常退休，无活动构建/设备实验。
+
+## 复现、软件结果与后续
+
+源码/冻结7c74e9d104dea63382375f1ac36f5b1abd481c9d；11相关实际C模型（普通主机默认
+Clang ASan/UBSan/LSan）、1465工具、两SDK和13项实际ABI审计是此前软件结果。新增退休
+reader的19相关/1467全工具通过，不重新构建或改变四轮镜像。SRAM输入131816B，增加的
+840B是观察元数据，OPEN2912B/入口和2944B为选定静态量，均非完整内存或栈预算。
+两签名SHA：node1 7fe5d408ec872cd89767dc35a67bf3da427a77c7b79d005645a5a21c54405247；
+node2 da6d1a01864b011cfed13439956dbe7a1eba6ddfcead1ba9af18abadbcf579cc。
+精确模型/SDK命令、源码tar、原初LSan环境与两批夹具失败均在tx-irq-cost-software-20261119-r1；
+夹具仅纠正synthetic IRQ期望和TX-only范围，不改播放策略或实际门槛。
+
+正式配置configs/pcm-tx-irq-cost.json；每轮命令/安全前后条件在readiness-tx-irq-cost，原UART/
+冻结观察器/四原FAIL在control-tx-irq-cost-0*；flash和snapshot对应目录保存全部操作回执。
+独立重放/逐条括号/IRQ和任务区间/字段身份/哈希索引/结果commit回执：
+artifacts/ws63-audio/tx-irq-cost-hardware-20261119-r1/{summary,residence-review,irq-identity}.json。
+
+```sh
+python3 artifacts/ws63-audio/tx-irq-cost-hardware-20261119-r1/seal.py
+```
+
+该命令只读冻结observer和原始数据并生成离线分析，必须逐结构重现四原FAIL；不操作设备。
+下一实际整改优先处理标准完整SDU就绪→周期准入/任务派发这个已具体定位的边界，区分真实
+无线缺失与Host晚处理；不得把ISR时间当完整SDU证明或回填时间，只能在已完成标准验证的
+真实边界建立就绪证据。先核对已有实现，再做最小策略/接口修复及同条件角色交换实板，
+不再把增加另一批组合测试或盲降Controller优先级当作默认下一步。
+RF仍接309未动；完整周期链/物理r1误差界/校准E2E/逐次补零/安全新父恢复/高格式低时延/
+0x25/26实际更新和AUTO/普通SLE/第三方/1h/24h/1000启停等独立要求及M0～M5仍未完成。
+
+---
+
 # 2026-11-19 07aa025d成功TX前缀：固定4轮实板已完成
 
 Goal ACTIVE。按冻结G301/G305/G305/G301执行4/4，每板正常同通道两代名义3s；
