@@ -868,3 +868,67 @@ F/D/credit不变。以当前C匹配旧ELF/Flash先读退休13字段，安全后�
 哈希，构建命令/源身份在body-stop-cancel-sdk-20261120-r1；这不是实板或质量通过。
 先匹配当前C旧ELF/回执做退休预检，再立即执行固定301/305/305/301。终态必须
 保持正式周期BODY、实际本地CANCEL与对端DRAIN、再START和RELEASE资源证据。
+
+2026-11-20 标准周期BODY CANCEL固定四轮实际结果
+
+实现41f550983450a66cacf656496a21c491b04ed7e1，矩阵88779522，正式配方
+ tools/ws63_audio/configs/pcm-body-stop-cancel.json。
+G301/T305、G305/T301、G305/T301、G301/T305均执行一次，无重试。每端两代名义
+3s源；16段实际首末产生2,989,961..3,060,739us，合计48,218,160us跨端源段时长。
+40s只是每轮观察窗口，不称持续40s PCM。C/U提供器均OFF，普通P时钟/源调度及
+320PCM/323BODY/MIC4/TXPD327、F=B+4/D=F+3/P0=B+2、60ms/r1/2ms/credit2/无线不变。
+
+本轮通过的局部性质：
+- 四轮正常标准协商、真实安装/读回、正式native RX→周期BODY→应用回调/数字sink。
+- 八次应用node1本地CANCEL、八次对端标准STOP/DRAIN，声明与实际策略相符。
+  16个尾帧窗口eligible47：本地28全部cancel_after、消费0；对端19全部消费，取消0；
+  cancel_before/expired均0。首次STOP保留关联、同native路径再次START，最后RELEASE。
+- 3550正式有效帧=3522实际消费+28本地取消；内容/重复/ISR回调错误0。64份有界
+  正式回调CRC独立再生匹配，8端首TX/RX BODY及最终TXPD/SED/合法前后字节匹配。
+  取消不计成功消费，不当无线丢失；没有新增STOP报文标志、共同最后SDU或同步停止。
+- 4555native接受=编程=安全退休=Host取回，均UNCONFIRMED。公开完成另282expired/
+  1failed=4838公开接受，源4838产生，无公开拒绝。1failed在第2轮T301最后source
+  scope归为clock_sample；没有该次完整first4逐票错误快照，具体内部原因仍UNKNOWN。
+  它未原生接受，不当空口失败、超时或硬件flush。native cancelled/expired0。
+- 八个终态匹配ELF/flash快照全部13字段0、公开credit2、CPU恢复，无活动设备进程。
+  从STOP接受到本地尾帧处置1,634..3,745us、STOP完成59,663..72,494us；对端DRAIN
+  对应10,127..23,198us与10,146..23,215us。均为同板有限墙钟，包括IRQ/抢占，
+  不是纯CPU、跨端延迟、共同停止时刻或最坏保证。CANCEL完成仍等TX安全退休。
+
+保留的失败/未覆盖：
+- 四轮原总结果全部FAIL。1216补零、337Host准入迟拒、622派发晚、7原生错误分账；
+  没有逐帧将全部缺口归为空口丢包或逐补零结案。全周期时间join/按期限交付未通过。
+- 最后source scope共2418job，2406超原3ms预算，max10358us；不能用平均值掩盖。
+  144有限Host水位记录max3924/8192、overflow0，relay4KiB水位未测；不是完整栈界。
+  组件SRAM输入137728B与P相同，入口pcm_endpoint_poll_owned48B、clear_receive32B、
+  source_job_report96B、audio_request_stop本体0B；不含完整ROM/IRQ/厂商/堆/EM/任务栈。
+- 物理板各交换G/T两轮，但应用node1始终G且是CANCEL发起者，node2始终T/DRAIN。
+  没有独立交换应用角色与无线G/T；T端主动CANCEL未执行。8个C组合模型中的两角色/
+  两节点覆盖不能替代SDK实板。后续用正常SDK G/T协商并核对真实role，禁止调试器
+  改env角色。当前audio_control.c普通连接gt_negotiate=G_CAN_NEGO、广播=T_CAN_NEGO，
+  此模板导致混杂；本机sle_device_discovery.h声明独立的G/T可协商与不可协商枚举。
+  下一在原计划内解耦并实测，亦用于判别原G/node1迟到关联，不盲加轮询/改优先级。
+- 唯一空口封装/RF（E310仍309）、Hi3322/3372或GT-TE互通、校准E2E、异常/安全
+  恢复、普通SLE新完整回归、高格式低时延/AUTO/长期运行与M0～M5继续未完成。
+
+证据与复现：
+ artifacts/ws63-audio/body-stop-cancel-hardware-20261120-r1/
+ review.py用各campaign冻结的实际观察器重放，与四份原control-result.json完全相等；
+ summarize/transport/boundary/context/cost/layout/preparation/tx_reject/cancel_review保存
+ 各自范围与分账。memory_review对实际ELF/map复算；seal核四轮安全终态和计数、
+ 镜像/455源文件身份，并核旧P/C原UART/FAIL锚点。2563文件SHA全部匹配。
+ input-sha256.json自身SHA256：
+ 71751f8c69cc445e61f0284e4cc62baf2b849dfcb4065cf6f85dd705d9959467
+
+只读重放（不操作设备）：
+ python3 artifacts/ws63-audio/body-stop-cancel-hardware-20261120-r1/summarize.py
+ python3 artifacts/ws63-audio/body-stop-cancel-hardware-20261120-r1/cancel_review.py
+ python3 artifacts/ws63-audio/body-stop-cancel-hardware-20261120-r1/seal.py
+
+构建/烧录/复位/采集实际命令与串号在body-stop-cancel-sdk-20261120-r1/build-driver.py、
+readiness-body-stop-cancel-20261120-r1/{matrix-plan.json,round-driver.py,round-01..04.json}；
+flash/control/snapshot-body-stop-cancel-*保留镜像、UART、ELF绑定、原FAIL和资源读回。
+Signed SHA256 node1：585b1009f219f904d70341be5e23a070808c32e2641beeab3af090a6b82b1cc9；
+node2：d7481e42d40a56e46eafb4980b8c639570085f9bf6f4e1720e636413859dbef3。
+主机8实际C ASan/UBSan/default-LSan、1522工具、两SDK/各70链接审计，与以上四轮
+实板分别成立。仅有限正常CANCEL/复用实板里程碑，不推广新无线/格式/恢复能力。

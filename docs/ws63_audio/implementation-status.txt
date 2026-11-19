@@ -1,3 +1,24 @@
+2026-11-20 标准BODY本地CANCEL四轮实板完成，局部生命周期通过/质量仍FAIL
+组件41f55098/冻结88779522；8实际C sanitizer、1522工具、2SDK及各70链接审计分账。
+固定G301/305/305/301全部执行，无重试；16段源首末2.989961..3.060739s，40s仅观察。
+4838产生/公开接受，3550正式正确=3522消费+28本地STOP取消；补零1216、内容重复0。
+16个STOP尾帧窗口47eligible=19对端DRAIN消费+28本地CANCEL，cancel_before/expired0。
+均保留通道再START后最终RELEASE；8终态13资源字段全0/credit2/CPU恢复。CANCEL尾帧
+处置墙钟1.634..3.745ms，完成59.663..72.494ms仍等待TX安全退休，不叫即时释放。
+4555原生接受=装载=安全退休=取回，均UNCONFIRMED；公开另282expired/1failed为本地
+时钟样本拒绝，未原生接受，不算空口失败。337准入迟拒/622派发晚/7原生错独立。
+两代正式BODY/回调/内容/取消与资源有证据；全周期时间join/质量仍FAIL。末代2418
+job中2406超3ms、max10358us，不藏异常。144有限Host水位max3924/8192，非完整界；
+组件SRAM输入137728B，与P相同，relay4KiB水位未测。不改media/F/D/r1/2ms/cache/
+credit/无线；没有推广C/U，原P/C FAIL与2563输入SHA保持，索引
+71751f8c69cc445e61f0284e4cc62baf2b849dfcb4065cf6f85dd705d9959467。
+本轮8次本地CANCEL均应用node1/G，8次对端DRAIN为node2/T；只交换了物理板G/T，
+没有独立交换应用/无线角色，T发起CANCEL仍未执行。当前S G301/T305已退休/CPU恢复。
+下一核查通过正常SDK G/T协商将应用发起者与无线角色解耦，先实际读回角色再测node1/T
+CANCEL与双向BODY；这也区分历史G侧迟到与node1应用路径的混杂。不能靠改内存角色、
+更换数据/时限或将模型当实板。既有Host等待/逐补零/安全恢复/普通SLE/RF/校准E2E/
+高格式低时延/AUTO/长测与M0～M5仍ACTIVE，局部STOP通过不是完整目标完成。
+
 2026-11-20 标准BODY CANCEL两SDK完成、4轮已冻结，待实板，goal ACTIVE
 组件41f55098，两SDK/全部链接审计通过，455组件文件匹配提交和各构建source。
 pcm-body-stop-cancel.json固定S G301/305/305/301，每端两代3s，40s仅观察；只增加
