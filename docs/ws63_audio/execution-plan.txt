@@ -1,3 +1,21 @@
+2026-11-20 BODY+phase更新首轮实板FAIL已定位，延迟正式返回修复待新SDK/实板
+源码a665097c接桥、2c30dd5c限定候选、21866a2b证据接入。218两SDK各72链接审计通过。
+固定四轮仅执行T301/G305首轮，原live-map/lifecycle门禁FAIL后停止2～4，无重试。
+两端首笔正常phase均安装/读回/commit到revision2、origin44，但formal-return见证0；
+2s请求期限触发故障清理，未完成正常STOP/START。404公开接受、299正式内容正确、
+287消费、103补零、bad/dup0；TX362 UNCONFIRMED+42本地expired，不称为空口ACK。
+源首末跨度分别2.010097/2.029975s，中断在名义3s前，40s仅观察。13项原生资源及公开
+池故障退休后独立读取归零、credit2/CPU恢复；不是正常RELEASE或质量通过。
+缺口为BODY先入公开池、后在Host派发，旧update_receive即时查询仅在legacy即时路径
+有效。实际audio_backend_receive→audio_poll→应用回调返回的C重现，未赋值伪造state2。
+修复仅加一个值类型info/group/epoch候选，不持有PCM/指针/新池；任务仍用原精确core
+返回查询确认后再推进控制。queued/checked为观测区间，checked不是精确回调时间，
+也不是端到端时延。取消清除值候选；旧代次/epoch/过期/未返回不能造成功。
+24项相关ASan/UBSan/default LSan及1535工具通过；新修复尚无SDK/硬件结果。
+原首轮FAIL封存2979输入SHA索引483b677bf857aa6b016c551325dc58e897c60594d09cd1be7a7e0ae639ae696a，
+路径artifacts/ws63-audio/body-media-update-hardware-20261120-r1。下一构建/冻结修复，
+再新批次固定角色验证；不覆盖本次失败，不把2～4未执行改成通过。M0～M5 ACTIVE。
+
 2026-11-20 标准BODY接入正常phase-only更新：首个软件里程碑，未实板
 承接940e78b2：确认旧opaque MEDIA已有实板，BODY原提交入口绕过update owner且拒绝cutover。
 现复用原timeline/完整SDU receipt/标准BODY publisher/固定池，phase_match在clock/native前

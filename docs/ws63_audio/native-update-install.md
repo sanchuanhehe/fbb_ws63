@@ -2104,3 +2104,44 @@ native分配器、时钟、producer constructor、退休和传输仍为既有夹
 
 本问题独立于Host迟到、native UNKNOWN、TX UNCONFIRMED、旧298/300、STOP尾帧和
 长期质量。高格式/低时延/AUTO及M0～M5仍未完成；E310仍接309，未更改物理连接。
+
+### 首轮BODY/update实板：真实安装完成，正式返回见证接线缺失
+
+冻结21866a2b，两节点SDK各72个最终链接audit。首轮T301/G305两端正常完成第一笔
+更新的实际安装/readback、old EEQ/prefix/map退休和commit：revision1→2，origin44。
+但radio_wait一直看不到formal_group/formal_us，原2s期限到达后故障关闭。四轮批次
+只执行第一轮，后三轮未执行；没有追加重试、放宽判据或把API接受当作更新通过。
+
+END分账404提交、299正式有效/内容正确、287消费、103补零，bad/dup0。两个源实际
+first→last分别2010097/2029975us，不是名义3s或40s观察期。未消费12帧须按故障
+退出独立分析，不称STOP尾帧或空口丢包。公开完成冻结362 UNCONFIRMED+42expired，
+没有逐ticket空口结果证明。任务FAULT_RETIRED后，用匹配ELF/flash receipt只读
+halt/resume快照确认两板13项原生资源及公开池静止、credit2、CPU恢复；没有强制清零。
+
+证据body-media-update-hardware-20261120-r1/summary.json、input-sha256.json；2979项
+索引SHA483b677bf857aa6b016c551325dc58e897c60594d09cd1be7a7e0ae639ae696a，
+含两SDK、UART、原control-result、冻结计划、flash及快照。原FAIL保持，未把正常
+STOP/START/RELEASE当成通过，native/map的故障结尾也没有删掉。
+
+核查实际C：receive_init选update_receive；session backend在BODY_TASK_SERVICE下
+只audio_backend_receive复制，稍后body_dispatch_owned/public poll才执行应用回调。
+旧update_receive在复制返回时就查audio_backend_rx_returned，状态仍pending，因此
+不会保存full group；应用稍后返回没有再次查询。旧opaque MEDIA采用即时任务派发，
+此前硬件结果不能证明新BODY交集。新实际C red使用真正公开池和audio_poll运行注册
+回调，确认rx_returned已OK而update仍radio_wait，未给core slot赋值state2。最初重现
+夹具残留模拟slot/未来observed以及初始化位置错误均保存，不能当成生产缺陷。
+
+修复在原service update owner保存一个值类型audio_rx_info/full group/generation/
+RX epoch候选，不借用PCM或公开slot。仅在已commit/take后的barrier之后，当前代次
+的标准重组槽才能登记候选；任务用原audio_backend_rx_returned精确匹配完成括号、
+目标、序号和epoch等字段，真实state2后才记录formal。未返回、取消、旧代次或已经
+消费掉而无法再证明的帧都不能造成功；后一有效候选可替换值，既无payload debt也
+不回收/改写core资源。取消只清有效位，原native/公开池退休不变。
+
+新IOB_UPDATE_BODY_RETURN版本1在退休后输出：queued_us是候选登记边界，checked_us
+是精确core返回查询成功之后的观测上界；都不是精确callback时间或延迟校准。原
+PREFIX版本3、barrier/正式返回判据保留，新metadata pcm_body_media_return_version=1
+要求两端一致并额外检查两条完整见证；旧版本0失败可继续如实重放。
+
+修复24项相关C sanitizer及1535项工具通过；尚未编译/烧录这个后续修复，不把首轮
+的安装成功写成完整协议、正常生命周期、质量、AUTO、RF或第三方互通通过。

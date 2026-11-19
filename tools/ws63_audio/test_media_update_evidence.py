@@ -71,6 +71,20 @@ class MediaUpdate(unittest.TestCase):
         data,identity,wire=retry_fixture(0,False,processed=True)
         self.assertFalse(observe((data,identity,wire))['observation_pass'])
 
+    def test_deferred_BODY_exact_return_query_keeps_original_contract(self):
+        data,identity,wire=fixture(0)
+        data=data.replace(b'IOB_UPDATE_MEDIA_PREFIX version=1',b'IOB_UPDATE_MEDIA_PREFIX version=3')
+        for i,group in enumerate((21,46)):
+            checked=1050+1000*i;barrier=1000+1000*i
+            data=data.replace(f'formal_us={checked} irq='.encode(),f'formal_us={checked} barrier_us={barrier} irq='.encode())
+            data+=(f'[AUDIOCTRL] IOB_UPDATE_BODY_RETURN version=1 index={i} generation=21 rx_epoch=1 group={group} queued_us={barrier} checked_us={checked} scope=exact-core-return-query-not-callback-timestamp irq=0\n').encode()
+        def read(d):return board(d,identity,wire,sdu=320,reservation_us=5750,retirement_version=2,body_return_version=1)
+        self.assertTrue(read(data)['observation_pass'])
+        for a,b in ((b'queued_us=1000',b'queued_us=999'),(b'checked_us=1050',b'checked_us=1049'),
+            (b'group=21 queued_us',b'group=20 queued_us'),(b'index=0 generation=21',b'index=0 generation=22')):
+            self.assertFalse(read(data.replace(a,b,1))['observation_pass'])
+        self.assertFalse(read(data[:data.find(b'[AUDIOCTRL] IOB_UPDATE_BODY_RETURN')])['observation_pass'])
+
     def test_old_reference_and_counter_failures(self):
         data,identity,wire=fixture(0)
         for old,new in [(b'old_done=0',b'old_done=1'),(b'rx_old=0',b'rx_old=1'),

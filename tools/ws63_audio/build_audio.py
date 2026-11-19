@@ -1908,7 +1908,7 @@ def main():
     if a.iob_update_empty or a.iob_media_update:
         from update_install_evidence import linked as linked_update_install
         (out/'update-install-link-audit.json').write_text(json.dumps(linked_update_install(disassembly,
-            media=a.iob_media_update,selected_parent=a.iob_media_update,body_periodic=a.pcm_body_media_update),indent=2)+'\n')
+            media=a.iob_media_update,selected_parent=a.iob_media_update,body_periodic=a.pcm_body_media_update,body_return=a.pcm_body_media_update),indent=2)+'\n')
     if a.pcm_session and a.service_channel:
         from rx_custody_evidence import linked as linked_rx_custody
         (out/'rx-custody-link-audit.json').write_text(json.dumps(linked_rx_custody(disassembly),indent=2)+'\n')
@@ -2240,6 +2240,7 @@ def main():
         'iob_update_empty_phase_version':int(a.iob_update_empty),
         'iob_media_update_phase_version':int(a.iob_media_update),
         'pcm_body_media_update_version':int(a.pcm_body_media_update),
+        'pcm_body_media_return_version':int(a.pcm_body_media_update),
         'iob_media_retirement_version':2*int(a.iob_media_update),
         'iob_parameter_runtime_owner_version':1 if a.iob_parameters else 0,
         'iob_parameter_runtime_exercise_version':1 if a.iob_runtime_exercise else 0,

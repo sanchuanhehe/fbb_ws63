@@ -56,6 +56,27 @@ static audio_result update_radio_read(ws63_service_channel *s,uint32_t *valid)
        u->radio.errors>u->radio.descriptors)return AUDIO_E_DATA;
     *valid=u->radio.descriptors-u->radio.errors;return AUDIO_OK;
 }
+#if defined(WS63_AUDIO_IOB_MEDIA_UPDATE) && defined(WS63_AUDIO_PCM_BODY_PERIODIC)
+static __attribute__((noinline)) void body_formal_returned(ws63_service_channel *s,uint64_t now)
+{
+    ws63_service_update *u=&s->update;
+    if(!u->radio_wait || !u->used || u->used>2 || !u->formal_pending.valid || !s->media_context)return;
+    const ws63_service_update_record *v=&u->record[u->used-1u];
+    if(u->formal_pending.generation!=s->stream_generation || u->formal_pending.epoch!=s->rx_epoch ||
+       u->formal_pending.generation!=v->source_generation || u->formal_pending.epoch!=v->media_epoch ||
+       u->formal_pending.group<v->origin || u->formal_pending.queued_us<v->barrier_us ||
+       now<u->formal_pending.queued_us || audio_get_state(s->media_context)!=AUDIO_STREAMING)return;
+    audio_stream_handle h={u->formal_pending.generation,2};
+    if(audio_backend_rx_returned(s->media_context,h,&u->formal_pending.info)!=AUDIO_OK)return;
+    uint64_t checked=uapi_tcxo_get_us();
+    if(checked<now || checked>=u->deadline_us)return;
+    /* Query time bounds the observation AFTER return, not its exact instant.
+     * No callback is invoked here and no public/native pool state changes. */
+    u->formal_group=u->formal_pending.group;u->formal_us=checked;
+    u->formal_generation=h.generation;u->formal_epoch=u->formal_pending.epoch;
+    u->formal_queued_us=u->formal_pending.queued_us;u->formal_valid=1;u->formal_pending.valid=0;
+}
+#endif
 static audio_result update_finished(ws63_service_channel *s)
 {
     ws63_service_update *u=&s->update;ws63_iob_update_install *m=&u->install;
@@ -97,6 +118,9 @@ static audio_result update_finished(ws63_service_channel *s)
      * previously returned new-group consumer is not post-retirement proof.
      * Clearing validity also disambiguates callbacks in the same TCXO us. */
     u->formal_valid=0;v->barrier_us=uapi_tcxo_get_us();
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+    u->formal_pending.valid=0;u->formal_queued_us=0;
+#endif
     if(v->barrier_us<v->completed_us || v->barrier_us>UINT64_MAX-2000000u)
         return update_bad(s,AUDIO_E_DATA);
 #endif
@@ -108,6 +132,9 @@ static audio_result update_progress(ws63_service_channel *s,int cancelling)
     if(!u->install.bound)return AUDIO_OK;
     if(cancelling && o->active)(void)audio_iob_update_cancel(o,s->fault?s->fault:AUDIO_E_CANCELLED);
     if(cancelling)u->deferred.valid=0; /* value-only ingress, no native ownership */
+#if defined(WS63_AUDIO_IOB_MEDIA_UPDATE) && defined(WS63_AUDIO_PCM_BODY_PERIODIC)
+    if(cancelling)u->formal_pending.valid=0; /* value-only witness, never free PCM */
+#endif
     if(o->active) {
 #ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
         if(u->sampled_sequence!=o->sequence) {
@@ -181,6 +208,9 @@ audio_result ws63_service_update_poll(ws63_service_channel *s,int cancelling)
     if(now>=u->deadline_us)return update_bad(s,AUDIO_E_TIMEOUT);
     if(m->core.active || m->core.finished)return AUDIO_OK;
     if(u->radio_wait) {
+#if defined(WS63_AUDIO_IOB_MEDIA_UPDATE) && defined(WS63_AUDIO_PCM_BODY_PERIODIC)
+        body_formal_returned(s,now);
+#endif
         ws63_service_update_record *v=&u->record[u->used-1u];uint32_t valid=0;
         r=update_radio_read(s,&valid);if(r!=AUDIO_OK)return update_bad(s,r);
         now=uapi_tcxo_get_us();
@@ -193,6 +223,9 @@ audio_result ws63_service_update_poll(ws63_service_channel *s,int cancelling)
            u->formal_group<v->origin || u->formal_us<v->barrier_us)return AUDIO_OK;
         if(u->formal_us>now)return update_bad(s,AUDIO_E_DATA);
         v->formal_group=u->formal_group;v->formal_us=u->formal_us;
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+        v->formal_queued_us=u->formal_queued_us;
+#endif
 #endif
         v->valid_after=valid;v->radio_us=now;u->radio_wait=0;
         if(u->used==2){u->done=1;return AUDIO_OK;}
@@ -291,6 +324,10 @@ audio_result ws63_service_update_report(ws63_service_channel *s)
             v->tx_prefix.old_collected,v->tx_prefix.later_queued,v->tx_prefix.later_inflight,v->tx_prefix.later_done,
             v->rx_prefix.old_copies,v->rx_prefix.later_copies,v->tx_before,v->tx_after,v->rx_before,v->rx_after,
             v->formal_group,v->formal_us,v->barrier_us);
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+        osal_printk("[AUDIOCTRL] IOB_UPDATE_BODY_RETURN version=1 index=%u generation=%u rx_epoch=%u group=%llu queued_us=%llu checked_us=%llu scope=exact-core-return-query-not-callback-timestamp irq=0\r\n",
+            i,v->source_generation,v->media_epoch,v->formal_group,v->formal_queued_us,v->formal_us);
+#endif
 #endif
         osal_printk("[AUDIOCTRL] IOB_UPDATE_APPLIED version=1 parent=%u epoch=%u role=%u index=%u sequence=%u tag=%u result=%d applied=%u parent_close=%u old_revision=%u new_revision=%u committed=%u origin=%llu rx_epoch=%u completed_us=%llu radio_us=%llu valid_before=%u valid_after=%u rx_held=%u tx_held=%u schedule_held=%u irq=0\r\n",
             s->generation,s->native.epoch,s->role,i,v->result.sequence,v->result.tag,v->result.result,v->result.applied,v->result.needs_parent_close,
@@ -373,13 +410,35 @@ void ws63_service_update_delivered(ws63_service_channel *s,audio_stream_handle h
     if(!info || !pcm || info->status!=AUDIO_RX_VALID || h.generation!=s->stream_generation || !s->rx.busy)return;
     /* received() may reject ingress or defer formal RX. A Host callback return
      * alone is not evidence that this exact application consumer has run. */
-    if(!s->media_context || audio_backend_rx_returned(s->media_context,h,info)!=AUDIO_OK)return;
+    if(!s->media_context)return;
+    audio_result returned=audio_backend_rx_returned(s->media_context,h,info);
+#ifndef WS63_AUDIO_PCM_BODY_PERIODIC
+    if(returned!=AUDIO_OK)return;
+#endif
     /* Actual lent fixed-slot identity: never unwrap a16bit sequence by
      * proximity or inspect a private header in standard PCM. */
     for(unsigned i=0;i<AUDIO_RX_SLOTS;i++) {
         const audio_periodic_slot *p=&s->rx.slots[i];
         if(pcm==p->bytes && !p->active && (uint16_t)p->group==info->sequence) {
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+            ws63_service_update *u=&s->update;uint64_t now=uapi_tcxo_get_us();
+            body_formal_returned(s,now); /* check the earlier copy before replacing it */
+            if(returned!=AUDIO_OK) {
+                if(returned==AUDIO_E_BUSY && u->radio_wait && u->used && u->used<=2 && !u->formal_valid) {
+                    const ws63_service_update_record *v=&u->record[u->used-1u];
+                    if(h.generation==v->source_generation && s->rx_epoch==v->media_epoch &&
+                       p->group>=v->origin && now>=v->barrier_us) {
+                        u->formal_pending.info=*info;u->formal_pending.group=p->group;
+                        u->formal_pending.queued_us=now;u->formal_pending.generation=h.generation;
+                        u->formal_pending.epoch=s->rx_epoch;u->formal_pending.valid=1;
+                    }
+                }
+                return;
+            }
+            u->formal_queued_us=now;u->formal_group=p->group;u->formal_us=now;
+#else
             ws63_service_update *u=&s->update;u->formal_group=p->group;u->formal_us=uapi_tcxo_get_us();
+#endif
             u->formal_generation=h.generation;u->formal_epoch=s->rx_epoch;u->formal_valid=1;return;
         }
     }

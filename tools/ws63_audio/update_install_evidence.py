@@ -4,8 +4,9 @@ import re
 from stack_audit import instructions
 
 
-def linked(assembly,*,media=False,selected_parent=False,application_return=False,body_periodic=False):
+def linked(assembly,*,media=False,selected_parent=False,application_return=False,body_periodic=False,body_return=False):
     if type(body_periodic) is not bool or body_periodic and not media:raise ValueError('BODY update requires explicit MEDIA owner')
+    if type(body_return) is not bool or body_return and not body_periodic:raise ValueError('deferred return witness requires BODY update')
     if type(selected_parent) is not bool or selected_parent and not media:
         raise ValueError('selected parent routing requires explicit MEDIA profile')
     if type(application_return) is not bool or application_return and not media:
@@ -30,7 +31,7 @@ def linked(assembly,*,media=False,selected_parent=False,application_return=False
             seen.add(n);new=calls(n);edges.update(new)
             pending.extend(x for x in new if x in bodies and (x.startswith(('install_','update_','sync_advance','parent_guard','end_receipt','submit','period_arm_owned','schedule_publish_owned','future_owned','__wrap_evt_sched_update_acl_param_with_instant')) or
                 media and x in ('ws63_native_iob_update_install_bind_media','ws63_service_update_submit','ws63_service_timing_submit_cutover','ws63_service_timing_submit',
-                    'body_submit','ws63_service_update_submit_periodic','ws63_service_timing_submit_periodic_cutover','ws63_service_timing_submit_periodic')))
+                    'body_submit','ws63_service_update_submit_periodic','ws63_service_timing_submit_periodic_cutover','ws63_service_timing_submit_periodic','body_formal_returned')))
         return edges
     requirements={
         'ws63_service_channel_poll':{'ws63_service_update_poll'},
@@ -89,9 +90,13 @@ def linked(assembly,*,media=False,selected_parent=False,application_return=False
         })
     if application_return:
         requirements['ws63_service_update_delivered']={'audio_backend_rx_returned'}
+    if body_return:
+        requirements['ws63_service_update_poll'].add('body_formal_returned')
+        requirements['body_formal_returned']={'audio_backend_rx_returned','audio_get_state'}
     checks={name:required<=reachable(name) for name,required in requirements.items()}
     if not all(checks.values()):raise ValueError('empty ISO update instruction routes missing: '+repr(checks))
     return dict(scope='Compiled running PCM phase/prefix/timeline routing only; no execution or AUTO proof' if media else __doc__,
                 profile='body-media' if body_periodic else 'media' if media else 'empty',selected_parent_version=int(selected_parent),
                 application_return_version=int(application_return),
+                body_return_version=int(body_return),
                 checks=checks,full_acceptance=False,hardware_execution=False)

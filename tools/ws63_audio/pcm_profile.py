@@ -195,6 +195,9 @@ def periodic_body_profile(build):
     """Read-only explicit v1 candidate policy, NOT hardware capture admission."""
     restart=body_restart_policy(build)
     media=build.get('pcm_body_media_update_version',0)
+    returned=build.get('pcm_body_media_return_version',0)
+    if type(returned) is not int or returned not in (0,1) or returned and media!=1:
+        raise ValueError('typed deferred return witness requires explicit BODY MEDIA')
     if type(media) is not int or media not in (0,1) or type(build.get('iob_media_update_phase_version',0)) is not int or build.get('iob_media_update_phase_version',0)!=media:
         raise ValueError('BODY MEDIA requires matching typed intersection/phase versions')
     if media and (restart!=1 or build.get('iob_media_retirement_version')!=2 or
@@ -363,6 +366,8 @@ def periodic_body_capture_profile(expected):
         raise ValueError('matching single or two-stream BODY profiles required')
     if len({b.get('pcm_body_media_update_version',0) for b in expected.values()})!=1:
         raise ValueError('matching explicit BODY MEDIA selections required')
+    if len({b.get('pcm_body_media_return_version',0) for b in expected.values()})!=1:
+        raise ValueError('matching BODY deferred return witness versions required')
     return _campaign_profile_common(expected,periodic_body=True)
 
 

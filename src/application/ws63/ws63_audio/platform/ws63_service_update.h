@@ -21,6 +21,9 @@ typedef struct {
     ws63_native_rx_prefix rx_prefix;
     uint64_t formal_group,formal_us,native_next,native_tx,barrier_us;
     uint32_t source_generation,media_epoch,tx_before,tx_after,rx_before,rx_after;
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+    uint64_t formal_queued_us;
+#endif
 #endif
 } ws63_service_update_record;
 typedef struct {
@@ -43,6 +46,16 @@ typedef struct {
     uint64_t formal_group,formal_us;
     uint32_t formal_generation,formal_epoch,sampled_sequence,tx_before,rx_before;
     uint8_t formal_valid;
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+    /* One value-only witness candidate, not a PCM queue or buffer loan. */
+    struct {
+        audio_rx_info info;
+        uint64_t group,queued_us;
+        uint32_t generation,epoch;
+        uint8_t valid;
+    } formal_pending;
+    uint64_t formal_queued_us;
+#endif
 #endif
 } ws63_service_update;
 struct ws63_service_channel;

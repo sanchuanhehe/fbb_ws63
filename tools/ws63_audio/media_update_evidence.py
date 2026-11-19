@@ -32,7 +32,9 @@ def selected_uart(path,serial,expected):
     return campaign_boot_epoch(path/(serial+'.uart.bin'),path/'campaign.json',expected['node']-1)
 
 
-def board(data,identity,open_wire,*,sdu,reservation_us,retirement_version=0):
+def board(data,identity,open_wire,*,sdu,reservation_us,retirement_version=0,body_return_version=0):
+    if type(body_return_version) is not int or body_return_version not in (0,1) or body_return_version and retirement_version!=2:
+        raise ValueError('BODY deferred return requires exact application-return contract')
     if type(retirement_version) is not int or retirement_version not in (0,1,2):
         raise ValueError('typed post-retirement witness version required')
     result=common_board(data,identity,open_wire,media=True,sdu=sdu,reservation_us=reservation_us)
@@ -60,6 +62,16 @@ def board(data,identity,open_wire,*,sdu,reservation_us,retirement_version=0):
     result['observation_pass']=bool(result['observation_pass'] and checks['media_prefix_and_supply'] and
         (not retirement_version or checks.get('post_retirement_formal_witness',False)))
     result['application_return_witness']=retirement_version==2 and result['observation_pass']
+    if body_return_version:
+        q=rows(data,'IOB_UPDATE_BODY_RETURN','version index generation rx_epoch group queued_us checked_us scope irq'.split(),strings=('scope',))
+        result['body_return']=q
+        checks['BODY_deferred_formal_return']=(len(q)==2 and data.count(b'scope=exact-core-return-query-not-callback-timestamp irq=0')==2 and
+            all(a['version']==1 and a['index']==i and a['generation']==p['generation'] and a['rx_epoch']==p['rx_epoch'] and
+                a['group']==p['formal_group'] and p['barrier_us']<=a['queued_us']<=a['checked_us']==p['formal_us'] and a['irq']==0
+                for i,(a,p) in enumerate(zip(q,result.get('prefix',[])))) and len(result.get('prefix',[]))==2)
+        result['observation_pass']=bool(result['observation_pass'] and checks['BODY_deferred_formal_return'])
+        result['application_return_witness']=result['observation_pass']
+        result['formal_time_scope']='queued/checked bound a matching callback-return observation; checked is not its precise timestamp or E2E latency'
     result['pcm_acceptance']=result['auto_acceptance']=False
     return result
 
@@ -88,14 +100,17 @@ def campaign(path):
             raise ValueError('typed matching post-retirement media witness version required')
         if body and (type(m.get('pcm_body_media_update_version')) is not int or m['pcm_body_media_update_version']!=1):
             raise ValueError('explicit BODY MEDIA build/expected scope mismatch')
-        linked((build/'linked.asm').read_text(),media=True,selected_parent=bool(version),application_return=retirement==2,body_periodic=body)
+        body_return=m.get('pcm_body_media_return_version',0)
+        if type(body_return) is not int or body_return not in (0,1) or expected.get('pcm_body_media_return_version',0)!=body_return:
+            raise ValueError('matching typed BODY callback-return version required')
+        linked((build/'linked.asm').read_text(),media=True,selected_parent=bool(version),application_return=retirement==2,body_periodic=body,body_return=bool(body_return))
         data,proof=selected_uart(path,serial,expected);selection[serial]=proof
         if (proof['uart_sha256']!=maps['inputs'][serial]['raw_sha256'] or
             hashlib.sha256(data).hexdigest()!=maps['inputs'][serial]['selected_sha256']):raise ValueError('UART changed between reviews')
         identity=maps['boards'][serial]['header'];plan=maps['boards'][serial]['plan']
         opened=re.findall(rb'SERVICE_CHANNEL_READY [^\r\n]* wire=([0-9a-f]{112}) map=',data)
         if not identity or not plan or len(opened)!=1:raise ValueError('actual owner/plan and unique OPEN required')
-        boards[serial]=board(data,identity,opened[0].decode(),sdu=selected(m)[1],reservation_us=plan['reservation'],retirement_version=retirement)
+        boards[serial]=board(data,identity,opened[0].decode(),sdu=selected(m)[1],reservation_us=plan['reservation'],retirement_version=retirement,body_return_version=body_return)
     paired=pair(boards)
     return dict(scope=__doc__,source=str(path.resolve()),inputs=maps['inputs'],boards=boards,
         selection=selection,original_control_pass=maps['original_control_pass'],initial_live_map=maps['pair']['observation_pass'],
