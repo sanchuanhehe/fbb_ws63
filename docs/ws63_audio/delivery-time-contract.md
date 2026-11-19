@@ -945,3 +945,80 @@ node2 12c9f9d3606b85f9edbae0b04c9994336ff6be0a23284891ebf4af81a922f259；
 build-source-handoff-node{1,2}-20261119-r2（初r1失败完整保留）。可复现全部命令及
 candidate-freeze.json在source-handoff-software-20261119-r1，recipe含ELF/manifest哈希。
 模型未替代SDK或硬件；实板结果另提交，goal保持ACTIVE。
+
+## 2026-11-19 3627d323 固定8轮实板与交接账目（仍未达到质量门槛）
+
+软件commit `3627d3236b123e6cb067728b62617eb8aa0aed98`，上述两个r2签名镜像，A为
+5f3b4924原镜像。按冻结A301/B301/B305/A305/A305/B305/B301/A301执行全部8轮，没有
+替换/补跑；32段源首末实际跨度2.989694..3.040059s，各名义3s，40s仅观察窗口。只操作
+301/305；先前RELEASE/固件身份/13资源字段静止后才进入下一轮，无强制清零、无RF改接。
+
+原始UART及工具逐份独立重放与原control-result完全一致。8个原质量和完整周期chain
+结果均为FAIL，不能将新增交接ledger成功写成PCM验收成功。
+
+| 本批计数（非稳态丢包率） | A原版 | B交接候选 | 合计 |
+|---|---:|---:|---:|
+| 源产生 | 4823 | 4825 | 9648 |
+| 公开接受=原生接受 | 4814 | 4821 | 9635 |
+| 正式有效回调=数字消费 | 3415 | 4101 | 7516 |
+| 补零 | 1345 | 674 | 2019 |
+| Host准入迟拒 | 248 | 154 | 402 |
+| Host派发晚 | 1091 | 522 | 1613 |
+| 原生错误描述符 | 29 | 12 | 41 |
+
+有效业务字节2,405,120，内容/重复/ISR应用错误0。128个有界callback CRC及16端首
+native TX/RX BODY独立拆码匹配。13次公开提交拒绝发生在原生接受之外，未将其命名为
+无线丢失；拒绝及原生错误/Host迟到/补零并非互斥的一一映射。2019次补零尚未逐次闭合。
+119个正式交付尾帧均正常DRAIN消费，tail cancel/expire0，不能将STOP取消或补零算有效
+消费。本批正常STOP保留通道/再次START/最终RELEASE、16端真实live map和安装/读回
+观察通过；不能替代异常安全恢复、运行期参数更新或AUTO验收。
+
+B两个源代次合计2756次yield（G2387/T369），全部resumes=controls=yields，pending/
+stale/errors0，无新增工作所有者或media存储。ELF中private handoff状态28B和最后post4B
+合计32B，非完整RAM预算；root入口帧352B/try16B/defer32B/eligibility16B，不是调用链
+峰值。288个实际栈样本最大4484/8192、overflow0，非所有加密/异常路径上界。
+
+原生9635接受=装载=描述符退休=Host取回，expired/cancelled0；公开接受同数，仅为计数
+闭合而非逐ticket对端交付。credit恢复2，16份轮后端侧快照及2份末态快照13字段全0、CPU均
+resume。TX空口结果继续UNCONFIRMED，回收不等于确认。最终设备恢复A G301/T305正常
+RELEASE，没有活动构建/硬件实验。原地址恢复/align4/容量/MIC/EM源重叠拒绝继续保留。
+
+64份末源代first4前缀按同parent/sourcegen/ticket/post关联，不按相邻记录猜测：
+
+| G侧有界前缀（每臂16条，同钟墙钟） | A | B |
+|---|---:|---:|
+| due→native publication 中位/最大 µs | 1575/2575 | 1498/3120 |
+| due→BODY RX service返回 中位/最大 µs | 3025/5567 | 3222.5/5530 |
+| due→整个Host返回 中位/最大 µs | 5966.5/6994 | 3445/5742 |
+| BODY RX service→Host返回 中位/最大 µs | 2969/3351 | 202/1066 |
+
+这是实际交还借用槽之后的Host返回，并非只修改计数起止点。B确实减少了本批G有界
+前缀中的原控制尾部，但没有修复整个源预算：最后源代G A1183/1200、B1191/1200超
+声明3ms，max7662/6345us；T A605/1208、B482/1210超，max7148/5790us。原预算超标
+照旧失败，不能用native发布较短替代共享Host可用性，更不能将这些有限max当WCET。
+A/B有效交付和错误数差异只作为本批对照现象，不归因为排除了无线环境等所有因素。
+
+有界first-failure区间进一步区分：A G16样本均在Host内跨目标；B G16中8个在Host内
+跨目标、8个进入Host时已晚。B G这些样本的target→cutoff重叠主要在source-flush3965µs、
+root-native-rx1164µs等，没有原SSAP/auth尾部覆盖；这只属于本批前缀，不能推广至全部
+失败。标记含子调用/IRQ/抢占，source-flush还含post-flush rearm、handoff检查及采样，并非纯CPU耗时；T侧
+仍有SSAP/auth重叠。下一节点优先沿现有flush三段、native enqueue→Host取出→投影/
+正式交付记录，定位完整SDU服务/期限重查及Host晚入，不再把旧控制尾部当唯一根因。
+不通过移动r1、改2ms、加缓存/credit或重跑旧checkpoint掩盖失败。B继续默认OFF。
+
+布局16端一致：B=0x72e4、P0=0x72e6、F=0x72e8、D=0x72eb，stride1532/capacity1528。
+合法B..F−1前缀48000a00安装前后不变，TXPD地址F/长度327，BODY323/PCM320；只证明本批
+软件/描述符布局及内容链路，不回推旧48 00来源，也不证明链接态/类型索引空口唯一owner。
+不盲写P0−2、不新增链接态私有头、不RX skip2；F=B既有对照保留，不重复执行。
+E310仍309，RF唯一封装/第三方兼容未执行/未闭合，不能凭两板一致宣称标准互通通过。
+
+证据/复现：`artifacts/ws63-audio/source-handoff-hardware-20261119-r1/`中的review/
+summary、handoff-review/summary、phase-review、failure-arm-review、layout/boundary-review，
+原始control/flash/snapshot-source-handoff-*；软件/构建/冻结记录如前节。执行
+`python3 artifacts/ws63-audio/source-handoff-hardware-20261119-r1/seal.py`仅独立读取/分析/
+封存，不访问设备。最终5639个输入SHA匹配，input-sha256.json自身SHA-256：
+`408e063486a3b3eb0cf887af348f1f70f0622ed978134d03874ecea76246a36d`。
+
+主机5项C/1487工具、两SDK和实际8轮分别验收。正式交付质量、完整周期时间join、逐补零
+归因、校准E2E、异常/安全恢复、普通SLE、高格式低时延、正常更新/AUTO、长测与M0～M5
+继续未完成；goal ACTIVE，旧失败全保留。

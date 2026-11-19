@@ -8050,3 +8050,10 @@ and rejects an unexpected unselected marker. Existing capture/snapshot/flash
 commands retain their documented device effects and retirement preconditions.
 No new device tool/second owner; raw source, ELF, UART, failures and analyses in
 artifacts/ws63-audio/source-handoff-*; see delivery-time-contract.md.
+Handoff3627d323 hardware: all8 frozen attempts completed, two nominal3s sources
+per endpoint, actual first-last2.989694..3.040059s. A3415/B4101 formal=consumed;
+2019zero and all8 original quality/chain FAIL retained.2756 handoffs resumed
+controls, no pending/stale/error;119 tails drained,9635 native accepted/retired/
+collected, credit2,18 final quiet snapshots. Not per-frame/E2E/RF/AUTO proof.
+source-handoff-hardware-20261119-r1/seal.py replays frozen tools and hashes5639
+inputs; no device actions. Source budget still fails, see delivery-time-contract.

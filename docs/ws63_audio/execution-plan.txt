@@ -1,3 +1,20 @@
+2026-11-19 3627d323 source/control交接固定八轮实板完成，goal ACTIVE
+A301/B301/B305/A305/A305/B305/B301/A301全部执行，每端两代名义3s，32段实际首末
+2.989694..3.040059s/40s仅观察。A3415正式=消费/1345补零，B4101/674，总7516/2405120B，
+内容/重复/ISR错误0；128有界callback CRC、16端首TX/RX BODY和327B TXPD独立匹配。
+8个原质量/完整周期chain仍FAIL，402准入迟拒/1613派发晚/41native错分列，2019补零
+未逐帧闭合。13公开拒绝不当无线丢失；119尾帧均DRAIN，正常STOP保留通道再START、
+最终RELEASE/map读回及16+2退休快照13字段0/CPU恢复；9635接受=装载=退休=取回/
+credit2，expired/cancelled0，TX仍UNCONFIRMED，非逐ticket对端交付证明。
+B2756次交接全续办至控制，pending/stale/errors0，private静态+32B；288栈样本max4484/
+8192 overflow0非完整界。G有界first4 BODY_RX→Host返回中位A2969/B202us，但G最后
+源代A1183/1200、B1191/1200仍超声明3ms；不将缩短尾部当源预算/质量已修复或WCET。
+B G前缀失败仍在source-flush/原生RX及晚入Host，下一定位现有flush/完整SDU服务/重查
+与唤醒等待，保留真实控制安全复核，不叠加旧checkpoint或改r1/缓存/2ms/credit/时隙。
+默认OFF；当前A G301/T305正常静止，无活动实验。F=B+4/P0=B+2/D=F+3保持，前缀48000a00
+不能当空口头归属；RF仍309/第三方、逐补零/E2E/安全恢复/SLE/高目标/AUTO/长测及M0～M5
+未完。详delivery-time-contract.md及source-handoff-hardware-20261119-r1（5639输入SHA）。
+
 2026-11-19 接422030c2：现有Host槽source/control handoff候选，goal ACTIVE
 64前缀已区分native发布与整个Host-return，不能改计数消除原预算超标。新增默认OFF
 --pcm-source-handoff，在原source/flush/最早期限重查后checked EventWrite现有CONTROL

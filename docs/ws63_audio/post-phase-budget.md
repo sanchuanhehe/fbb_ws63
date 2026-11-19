@@ -1,3 +1,8 @@
+最新接续：2026-11-19 3627d323既有Host槽交接已固定8轮实板，7516正式=消费，B2756次
+交接全续办。G有界BODY_RX→Host尾部中位从A2969至B202us，但最后源代3ms超标A1183/
+1200、B1191/1200，质量仍全部FAIL。完整分段、源/Host范围、原始证据和下一flush/RX/
+重查排障见delivery-time-contract.md末节；不要据旧单代observer覆盖新结果，goal ACTIVE。
+
 # Host 源任务阶段观测 v1
 
 2026-11-05，接续573b00b0及business-receive-budget.md。goal ACTIVE；本增量先定位

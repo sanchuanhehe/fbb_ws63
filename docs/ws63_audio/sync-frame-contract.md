@@ -1,3 +1,12 @@
+2026-11-19 3627d323现有Host槽source/control交接候选已固定8轮两角色实板：7516正式
+BODY PCM回调=数字消费、128有界CRC、16端TX/RX BODY/TXPD匹配，119尾帧DRAIN及
+正常STOP保留再START/RELEASE和资源退休通过。封装/地址/320PCM/323BODY/327含MIC
+不改；B2756交接全续办、默认OFF，8个原质量/周期chain FAIL和2019补零仍保留。
+实际P0=B+2/F=B+4/D=F+3，合法前缀48000a00不回推旧48 00或当标准同步头，不盲写
+前置区/不重复头/不skip2；F=B对照已完成不重复。源预算仍失败；RF309/唯一owner/
+第三方、完整周期时钟join及其余M0～M5未完，goal ACTIVE。精确计数/软件固件身份/
+5639输入SHA/复现见delivery-time-contract.md末节和source-handoff-hardware-20261119-r1。
+
 2026-11-19 c7a07086 RX checked-copy单变量八轮实板：7390正式PCM回调=消费、128有界
 CRC及16端首TX/RX BODY/TXPD匹配。B4759份原生复制全部安全退休，无invalid/full/
 quarantine/stale；默认OFF，实际ROM10aeb4路径有正向硬件，不冒充负路径或性能界。
