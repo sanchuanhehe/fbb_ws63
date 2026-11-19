@@ -1284,3 +1284,70 @@ cleanup-receipt.json明确路径/哈希，未清理其他任务。
 下一就绪记录使用既有H canonical JSON，必须在任何设备操作前验证arm/build及两
 镜像/source与本次454组件冻结一致；不再只检查文件SHA而允许配错固件。原R停止
 矩阵和H编排失败均保留。新H候选仍未完成实板验证，goal ACTIVE。
+
+## 2026-11-20：H真正两角色实板、预算与停止边界
+
+固件组件c7d08eb1、编排工具907e2dd2；corrected readiness-r2在设备操作前检查
+canonical H配置、454份实际SDK/source/提交、ELF/镜像和冻结flasher SHA一致，
+匹配R旧镜像的2×13字段预检全0并恢复CPU。实际执行H1 G301/T305、H2 G305/T301，
+每板两代nominal3s，40s只是每轮观察。原3ef92899单轮FAIL及H readiness-r1错误计划/
+错误旧R重烧/缺工具失败均保留，没有作为H成功样本或忽略的重试。
+
+| 实板检查 | 实际证据／边界 |
+|---|---|
+| 来源/接收 | 2414生成，2413公开接受+1 NO_CREDIT；1613正式应用正确并数字消费，765补零；内容/重复/ISR应用回调0 |
+| 按角色接收 | H1 G301收到165、T305收到596；H2 G305收到259、T301收到593。是两次有限角色线索，不足以证明板号/角色或干扰的唯一根因 |
+| 原生/公开TX | 1972 native接受=编程=退休=Host取回，全部UNCONFIRMED；native expired/cancel0。公开另441 expired，不冒充空口结果；逐ticket全链未证明 |
+| 交付失败 | 88 Host准入迟拒、252 Host派发晚、3原生错误；UNKNOWN/每次补零关联仍不完整 |
+| STOP/资源 | 31已正式交付尾帧DRAIN、取消/尾过期0；两轮正常STOP关联/START复用/RELEASE，通过4个最终13字段快照，全0、CPU恢复 |
+| 实际时间 | 8段源first→last2.989946..3.040969s；不是40s连续PCM，不把并发两端源时长相加当墙钟连续运行 |
+| 栈 | 72个Host checkpoint有限最大4116/8192，无overflow；未测relay4KiB实际水位，不是完整IRQ/ROM/异常/加密上界 |
+| 标准BODY/布局 | 4端native BODY及TXPD/RXPD、32个正式回调CRC样本校验；P0=B+2、F=B+4、D=F+3、320PCM/323BODY/4MIC/327TXPD、原地址恢复和合法prefix前后不变。只覆盖有界首包/样本，不是唯一空口头或第三方互通 |
+| map/安装 | 两轮首事件/前8事件身份与live map观测完整一致、readback无fault；不是全部运行期AUTO或长期map边界验证 |
+| 安全上下文 | 4个正常入站加密状态context身份检查通过；不是错误密钥/重放/安全自动恢复验收 |
+
+固定矩阵停止在H2：source_job和post_phase身份/时序均完整，post-TX first4也有效；
+T301末代304个源job中303完整flush、1 partial。同端SOURCE_REJECT明确给出generation2/
+index54/NO_CREDIT，发生时公开池used2/credits0、未接管新PCM。不能仅由1=1就断言
+它对应partial：拒绝的当前SDU仍可能恰逢前一份已排队副本被flush，现有有限记录
+没有逐job覆盖。原source_flush观察仍FAIL，原质量FAIL不改，H3/H4未执行。没有为凑
+四轮修改验收器或强制回收；实际物理停在H G305/T301，匹配两轮flash metadata。
+
+交接修复的有限证据：H1末代G300/T302全部profiled；H2末代G300/T304中唯一partial
+保留。相对旧R“G30/T27完整、其余partial”的提前完整poll问题，实际端点已在显式
+flush前保持新副本，不再通过旧credit helper抢先下交。但这不是性能A/B结论，
+没有同条件重复足以排除相位/环境；重复角色测试因停止规则未完成。
+
+预算仍FAIL：四端末代合计1201/1206超过due→Host返回3ms，观察最大11107us；
+不是全部2414个生存期源的统计。16个accepted native prefix中guard97..143us、copy
+41..45us，均有限样本；不能用它们解释整个Host回调。16个post-TX窗口G端wall
+268..3083us、T318..2117us，IRQ总时长分别0..1130/0..712us；任务away可能与IRQ重叠。
+所采最大IRQ47/46的ELF入口分别dts_osal_gle_isr/dts_osal_ble_isr，IRQ27未定；只定位
+入口，不证明哪个内部处理或某次无线事件导致全部迟到，不把残差当纯CPU时间。
+
+本地TX拒绝再按真实计数作用域拆分：SERVICE_REJECT/SDU_RECEIPT在START后重置，
+当前日志仅末代。其227次expired=SELECT128+PUBLISH99，和该代CYCLE_TRANSPORT
+逐端计数相符；group/clock分类0。仅计数/有界前4样本，不是全生存期逐ticket；
+441总公开expired的另外214次不能由这份末代scope归类。receipt/observed超过
+已选through属于本地窗口门槛，不等于原100ms应用期限，也不是TXPLD_FLUSH或空口
+丢包。下一用既有receipt/select/publish及IRQ/task分项核查T方向的窗口与Host等待。
+保留所有fresh parent/security/map/资源检查，不移动r1、2ms、绝对轴、60ms缓存、
+credit2或无线参数来消掉失败。
+
+独立复现：relay-handoff-hardware-20261120-r2的review.py用每轮冻结observer模块
+重放，结果与原control-result逐字典相同；summarize/layout/transport/boundary/
+context/cost/tx_reject脚本核对各自范围。cost的旧Host-only source_prefix读取器
+不支持v2，初次失败源码/日志另存；只在只读分析中用已验证v2 jobs+同身份flush
+连接首4样本，未修改原结果/业务/验收。
+seal.py要求所有正常控制/实际退休/内容/资源等不变量，并显式保留H2 partial与
+3/4未执行。2154个输入SHA索引：
+750004656d959dc0f8c43408fe8e78942e50dd541ed61f06b1f9e6f307c2df35。
+该SHA验证只证明文件字节完整。软测试1506、实际C2、两SDK通过分别属于软件证据，
+不覆盖本轮实际失败。所有源/ELF/固件/原UART/合法EM字节/静止快照/失败记录在
+artifacts，正式工具与配置在Git。H镜像SHA仍022eef80…/e419202d…，未再次改固件。
+
+该节点使真实纯PCM→公开池→唯一Host flush→BODY/PDU→原生RX→标准身份/重组→
+周期交付→正式任务回调→数字sink有可复查的实板数据；仍不能把native opaque
+BODY收发当成标准RF唯一封装。E310仍309未改接，F=B前置空间单变量对照未执行；
+重复头/互通、逐补零、物理r1误差/校准E2E、持续稳定、安全恢复、普通SLE、高格式/
+低时延/AUTO和M0～M5继续未完成，所有原门槛有效。

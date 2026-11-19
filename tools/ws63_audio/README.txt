@@ -8168,3 +8168,15 @@ owned here; preserve raw failed and successful output under artifacts before
 removing transient copies. Raw archive and per-file SHA ledger are in
 relay-source-candidate-20261119-r1. New SDK hashes/static stack scope and fixed
 matrix are documented in delivery-time-contract.md; hardware is not yet run.
+
+2026-11-20 relay-handoff hardware evidence (not qualification):
+  H matrix executed2/4: G301 thenG305, each endpoint2 nominal3s sources,40s
+  observation.1613 formal=consumed,765 zeros, all original quality FAIL.
+  Native1972 safely retired/collected; public441 expired and1 NO_CREDIT are
+  separate. Final13 resource fields zero/CPU resumed on both. Third/fourth
+  not run because one partial source flush lacks a per-job join, despite one
+  rejection count on that endpoint. Do not reinterpret count equality as a
+  causal trace or change original source_flush verdict. Frozen read-only
+  review/repro and2154 SHA index in relay-handoff-hardware-20261120-r2.
+  source_prefix_review remains legacy Host-only; v2 read-only cost analysis
+  joins source_job_observation with exact flush owner fields. No RF/E2E claim.

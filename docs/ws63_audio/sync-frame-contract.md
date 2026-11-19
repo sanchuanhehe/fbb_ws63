@@ -4254,3 +4254,15 @@ B/P0/F/D=29412/29414/29416/29419、容量1528、前缀48000a00 before/after一�
 输入及命令/固件hash/逐轮表见sle-host-crypto-reference.md最新节和
 security-event-context-hardware-20261119-r1；旧两字节错位/EM重叠/UNKNOWN/TX
 UNCONFIRMED保持独立，RF仍309/跨芯片互通/高目标/AUTO/长测及M0～M5未完。
+
+
+2026-11-20 实板接续（不改变封装责任结论）：
+组件c7d08eb1的两种G/T映射各两代源，真实native BODY→周期身份/重组→正式应用及
+数字sink1613帧内容正确，32有界CRC/4端原生布局样本一致；没有改320B业务或RX skip。
+仍F=B+4/D=F+3/P0=B+2/三字节BODY，前置B..F-1保持，未启用F=B候选或完整链接态
+软件封装。软件Host交接移除了旧预产生credit full-poll提前下交，未引入第二入口。
+两轮原质量仍FAIL：765补零/441公开expired/原生错误3/Host迟到等，第三四轮因
+1个partial flush未逐次归因而停止。原生1972安全退休/credit归还不等于空口成功。
+详细提交、镜像、范围和2154输入SHA证据在delivery-time-contract.md最新节及
+artifacts/ws63-audio/relay-handoff-hardware-20261120-r2；RF仍只连309，唯一线上
+封装/跨芯片互通保持未证明。本局部结果不关闭完整PCM goal。
