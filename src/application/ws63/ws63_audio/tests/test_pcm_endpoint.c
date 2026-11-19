@@ -40,12 +40,17 @@ static unsigned restart_declarations;
 static audio_result report_flush_result=AUDIO_OK;
 static unsigned report_flush_calls;
 static unsigned fault_source_lines;
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+static unsigned fault_callback_scopes,fault_callback_samples;
+#endif
 static audio_result fault_source_parent_ready;
 #ifndef WS63_AUDIO_PCM_BASELINE_JOURNAL
 audio_result audio_service_session_reports_ready(uint32_t parent)
 { assert(parent==endpoint.parent_generation);return fault_source_parent_ready; }
 #endif
 audio_result audio_service_session_fault_reports_ready(uint32_t parent)
+{ assert(parent==endpoint.parent_generation);return fault_source_parent_ready; }
+audio_result audio_service_session_fault_reports_flush(uint32_t parent)
 { assert(parent==endpoint.parent_generation);return fault_source_parent_ready; }
 #ifdef WS63_AUDIO_PCM_DEFAULT_ZERO_TRACE
 static unsigned default_zero_lines;
@@ -194,6 +199,22 @@ int osal_printk(const char *f,...) {
             retired_reports.slots[0].endpoint.source_run.stop_kind==4);
     }
 #endif
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+    if(strstr(line,"[AUDIOPCM] FAULT_CALLBACK_SCOPE ")) {
+        assert(endpoint.phase==PARKED && core.state==AUDIO_DISCONNECTED && !irq && !endpoint.callback_depth &&
+            !deadline_active && fault_source_parent_ready==AUDIO_OK && retired_reports.slots[0].source_emitted);
+        assert(strstr(line,"samples=1 capacity=4 "));++fault_callback_scopes;
+    }
+    if(strstr(line,"[AUDIOPCM] FAULT_CALLBACK_SAMPLE ")) {
+        unsigned parent,session,slot,generation,seq,frame,bytes,crc;unsigned long long captured;
+        assert(sscanf(line,"[AUDIOPCM] FAULT_CALLBACK_SAMPLE version=1 parent=%u session=%u slot=%u generation=%u seq=%u frame=%u bytes=%u crc=%x capture_us=%llu",
+            &parent,&session,&slot,&generation,&seq,&frame,&bytes,&crc,&captured)==9);
+        const pcm_callback_sample *sample=&retired_reports.slots[0].endpoint.samples[0];
+        assert(parent==1 && session==1 && slot==0 && generation==sample->generation && seq==sample->sequence &&
+            frame==sample->frame && bytes==sample->length && crc==sample->crc && captured==sample->captured && fault_callback_scopes==1);
+        ++fault_callback_samples;
+    }
+#endif
     if(reenter) { unsigned before=rearm_calls;assert(audio_pcm_endpoint_rearm(1)==AUDIO_E_CONTEXT);assert(rearm_calls==before); }
     if(endpoint.phase==STREAM && !endpoint.trace_end)++stream_prints;return 0;
 }
@@ -247,6 +268,9 @@ static void init_for_parent(unsigned node,uint32_t parent)
     deadline_active=deadline_stuck=deadline_at_calls=rearm_calls=reenter=report_count=retired_lines=reported_reject_rows=0;
     report_flush_result=AUDIO_OK;report_flush_calls=0;
     fault_source_lines=0;fault_source_parent_ready=AUDIO_E_BUSY;
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+    fault_callback_scopes=fault_callback_samples=0;
+#endif
 #if !WS63_AUDIO_PCM_MULTI_CYCLES || !defined(WS63_AUDIO_PCM_COLD_CONTROL)
     memset(&retired_reports,0,sizeof(retired_reports));
 #endif
@@ -516,14 +540,23 @@ static void fault_rearm_endpoint(unsigned node)
     endpoint.callback_depth=1;assert(audio_pcm_endpoint_fault_source_flush(1)==AUDIO_E_CONTEXT);endpoint.callback_depth=0;
     timer_quiet=AUDIO_E_BUSY;assert(audio_pcm_endpoint_fault_source_flush(1)==AUDIO_E_BUSY);timer_quiet=AUDIO_OK;
     assert(audio_pcm_endpoint_fault_source_flush(1)==AUDIO_E_BUSY && !fault_source_lines);
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+    assert(!fault_callback_scopes && !fault_callback_samples);
+#endif
     fault_source_parent_ready=AUDIO_OK;
     assert(audio_pcm_endpoint_fault_source_flush(1)==AUDIO_OK && fault_source_lines==1);
     assert(audio_pcm_endpoint_fault_source_flush(1)==AUDIO_OK && fault_source_lines==1);
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+    assert(fault_callback_scopes==1 && fault_callback_samples==1);
+#endif
     assert(retired_reports.used==1 && !memcmp(&frozen,&retired_reports.slots[0].endpoint.source_run,sizeof(frozen)));
     assert(audio_pcm_endpoint_reports_flush()==AUDIO_E_STATE); /* no full report or new session */
 #endif
     assert(audio_pcm_endpoint_resume(1)==AUDIO_E_STALE);
     assert(audio_pcm_endpoint_resume(2)==AUDIO_E_STALE); /* no fresh attachment */
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+    return; /* BODY secure reattachment is not admitted by this fault model. */
+#endif
     attached_parent=2;task_id=42;assert(audio_pcm_endpoint_resume(2)==AUDIO_E_CONTEXT);task_id=15;
     assert(audio_pcm_endpoint_resume(2)==AUDIO_OK && endpoint.phase==DISCOVER);
     held=0;

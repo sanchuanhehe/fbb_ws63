@@ -83,6 +83,9 @@ audio_result audio_service_session_reports_ready(uint32_t parent_generation);
 /* Fault outlet after closed/detached LLCP: exact retired channel/parent, real
  * pools/control queues and native peer absence. No normal RELEASE claim. */
 audio_result audio_service_session_fault_reports_ready(uint32_t parent_generation);
+/* BODY only: same fault retirement gates plus completed source-job sampling.
+ * Emits existing saved native/ledger records once; never frees resources. */
+audio_result audio_service_session_fault_reports_flush(uint32_t parent_generation);
 #ifdef WS63_AUDIO_PCM_BODY_TASK_SERVICE
 audio_result audio_service_session_body_task_service(unsigned boundary);
 #ifdef WS63_AUDIO_PCM_PRE_TX_INGRESS

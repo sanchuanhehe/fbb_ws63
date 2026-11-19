@@ -292,6 +292,7 @@ def main():
                       'pcm_retained_restart_version':m.get('pcm_retained_restart_version',0),
                       'pcm_body_restart_version':m.get('pcm_body_restart_version',0),
                       'pcm_rx_identity_diag_version':m.get('pcm_rx_identity_diag_version',1),
+                      'pcm_body_fault_callbacks_version':m.get('pcm_body_fault_callbacks_version',0),
                       'pcm_secure_rebind_version':m.get('pcm_secure_rebind_version',0),
                       'pcm_tx_envelope_version':m.get('pcm_tx_envelope_version',0),
                       'pcm_rx_envelope_version':m.get('pcm_rx_envelope_version',0),

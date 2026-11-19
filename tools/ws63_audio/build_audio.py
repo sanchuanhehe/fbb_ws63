@@ -1684,6 +1684,8 @@ def main():
         raise RuntimeError('Radio-only discovery selection mismatch')
     if (b'RX_IDENTITY_DIAG version=2' in raw.read_bytes())!=a.pcm_body_periodic:
         raise RuntimeError('periodic BODY diagnostic prefix marker mismatch')
+    if (b'FAULT_CALLBACK_SCOPE version=1' in raw.read_bytes())!=a.pcm_body_periodic:
+        raise RuntimeError('periodic BODY retired callback marker mismatch')
     body_marker=b'[AUDIOCTRL] BODY_TRANSPORT version='+str(2 if a.pcm_body_periodic else 1).encode()
     if (body_marker in raw.read_bytes())!=a.pcm_body_transport:
         raise RuntimeError('BODY transport scope marker mismatch')
@@ -2111,6 +2113,7 @@ def main():
         'pcm_body_transport_version':(2 if a.pcm_body_periodic else 1) if a.pcm_body_transport else 0,
         'pcm_body_periodic_version':int(a.pcm_body_periodic),
         'pcm_rx_identity_diag_version':2 if a.pcm_body_periodic else 1,
+        'pcm_body_fault_callbacks_version':int(a.pcm_body_periodic),
         'pcm_body_restart_version':int(a.pcm_body_restart),
         'pcm_body_timing_policy_version':(2 if a.pcm_body_host_budget_us is not None else 1) if a.pcm_body_periodic else 0,
         'pcm_body_host_budget_us':a.pcm_body_host_budget_us if a.pcm_body_host_budget_us is not None else 1000,

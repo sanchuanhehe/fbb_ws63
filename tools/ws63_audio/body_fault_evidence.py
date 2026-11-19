@@ -3,6 +3,9 @@
 import argparse
 import hashlib
 import json
+import re
+import struct
+import zlib
 from pathlib import Path
 
 from pcm_profile import periodic_body_capture_profile,body_restart_policy
@@ -17,7 +20,38 @@ def capture_profile(expected):
             b.get('pcm_rx_identity_diag_version')!=2 or type(b.get('pcm_rx_identity_diag_version')) is not int or
             b.get('pcm_tx_checked_copy_experiment') is not True):
             raise ValueError('BODY fault capture requires diagnostic2 checked-copy retained profile; automatic recovery remains closed')
+        v=b.get('pcm_body_fault_callbacks_version',0)
+        if type(v) is not int or v not in (0,1):raise ValueError('typed BODY fault callback revision0/1 required')
+    if len({b.get('pcm_body_fault_callbacks_version',0) for b in expected.values()})!=1:
+        raise ValueError('matching BODY fault callback revisions required')
     return profile
+
+
+def callback_samples(data,source,node):
+    """Independent320B ramp CRC from immutable formal callback metadata only."""
+    q=_row(data,'FAULT_CALLBACK_SCOPE','version parent session node samples capacity captured_us irq','PCM')
+    end=_row(data,'END','node received bad duplicate irq','PCM')
+    rows=re.findall(rb'^\[AUDIOPCM\] FAULT_CALLBACK_SAMPLE version=1 parent=(\d+) session=(\d+) slot=(\d+) generation=(\d+) seq=(\d+) frame=(\d+) bytes=(\d+) crc=([0-9a-f]{8}) capture_us=(\d+) irq=0\r?$',data,re.M)
+    s=source.get('record') or {};checks=dict(scope=False,records=False,CRC=False)
+    checks['scope']=bool(q and q['version']==1 and q['node']==node and node in (1,2) and q['capacity']==q['samples']==4 and
+        q['irq']==0 and end and end['node']==node and end['received']>=4 and end['bad']==end['duplicate']==end['irq']==0 and
+        source.get('observation_pass') is True and q['parent']==s.get('parent') and
+        q['session']==s.get('session') and q['captured_us']==s.get('captured_us'))
+    checks['records']=len(rows)==data.count(b'[AUDIOPCM] FAULT_CALLBACK_SAMPLE ')==4
+    values=[];good=checks['scope'] and checks['records']
+    for row in rows:
+        p,session,slot,g,seq,frame,n=(int(x) for x in row[:7]);crc=int(row[7],16);t=int(row[8])
+        valid=bool(q and p==q['parent'] and session==q['session'] and slot==len(values) and g==s.get('generation') and
+            0<g<2**32 and 0<=seq<65536 and 0<=frame<65536 and n==320 and 0<t<=q['captured_us'])
+        base=(0x8002 if node==1 else 0x1001)+(g-1)*4
+        pcm=struct.pack('<160H',*((base+frame*160+i)&65535 for i in range(160)))
+        good &= valid and zlib.crc32(pcm)==crc
+        values.append(dict(slot=slot,generation=g,seq=seq,frame=frame,bytes=n,crc=crc,captured_us=t))
+    checks['records'] &= (len({v['frame'] for v in values})==len(values) and
+        [v['captured_us'] for v in values]==sorted(v['captured_us'] for v in values))
+    checks['CRC']=bool(good)
+    return dict(checks=checks,observation_pass=all(checks.values()),scope=q,records=values,
+        full_acceptance=False,RF_proven=False,calibrated_E2E_proven=False)
 
 
 def retirement(data):
@@ -77,16 +111,18 @@ def campaign(folder):
     start_mode=f.get('trigger_version')==2 and type(f.get('trigger_version')) is int and 'trigger_mode' not in f
     checks['fresh_trigger']=len(prefix)==2 and (ready_mode and both_native_ready(prefix) or start_mode and both_streaming(prefix))
     checks['build_identity']=bool(build_ok)
-    result=None;selection=None
+    result=None;selection=None;samples=None
     if survivor and survivor in expected:
         data,selection=campaign_boot_epoch(folder/(survivor+'.uart.bin'),path,expected[survivor]['node']-1)
         result=retirement(data);checks['retirement']=result['observation_pass']
         checks['survivor_node']=bool(result['records']['end'] and result['records']['end']['node']==expected[survivor]['node'])
+        samples=callback_samples(data,result['source'],expected[survivor]['node'])
     media=bool(result and result['source']['source_exercised'] and result['records']['end'] and
         result['records']['end']['received']>0 and result['records']['end']['bad']==result['records']['end']['duplicate']==result['records']['end']['irq']==0)
     return dict(scope='explicit standard BODY peer-reset survivor retirement; not normal PCM/automatic secure recovery/RF/M0-M5 acceptance',
         checks=checks,fault_retirement_observed=all(checks.values()),survivor=survivor,target=target,
-        media_fault_retirement_observed=all(checks.values()) and media,media_exercised_in_failed_session=media,
+        media_fault_retirement_observed=all(checks.values()) and media and bool(samples and samples['observation_pass']),
+        formal_callback_samples=samples,media_exercised_in_failed_session=media,
         trigger_mode='paired-native-ready' if ready_mode else 'public-start' if start_mode else 'UNKNOWN',
         source_selection=selection,retirement=result,UART_sha256=inputs,**{'pass':False},
         automatic_recovery_proven=False,formal_PCM_quality_proven=False,full_acceptance=False)

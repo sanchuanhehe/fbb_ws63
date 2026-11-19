@@ -103,6 +103,12 @@ typedef struct {
     uint8_t first[16],last[16];
 } bad_pcm_sample;
 typedef struct {
+    uint64_t captured;
+    uint32_t generation,frame,crc;
+    uint16_t sequence,length;
+    uint8_t quality;
+} pcm_callback_sample;
+typedef struct {
     uint64_t generated,attempted,observed,producer,due;
     uint32_t generation,index,period;
     audio_result result,reference_result;
@@ -231,7 +237,7 @@ typedef struct {
      * move origin into the future; valid peer RX does not wait for local TX. */
     uint64_t trace_start,trace_end;
     uint32_t trace_generation,sample_count,sync_count,source_stop_gates;
-    struct { uint64_t captured;uint32_t generation,frame,crc;uint16_t sequence,length;uint8_t quality; } samples[4];
+    pcm_callback_sample samples[4];
     struct { audio_event event;uint64_t captured;uint32_t ordinal; } sync[8];
     /* 64-frame rolling content window. Its repetition modulus comes from the
      * actual compact sample width and scalar sample count;
@@ -1819,6 +1825,9 @@ audio_result audio_pcm_endpoint_fault_source_flush(uint32_t retired_parent_gener
     if(endpoint.phase!=PARKED || audio_get_state(endpoint.context)!=AUDIO_DISCONNECTED)return AUDIO_E_STATE;
     r=ws63_native_deadline_quiescent();if(r!=AUDIO_OK)return r;
     r=audio_service_session_fault_reports_ready(retired_parent_generation);if(r!=AUDIO_OK)return r;
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+    r=audio_service_session_fault_reports_flush(retired_parent_generation);if(r!=AUDIO_OK)return r;
+#endif
     unsigned found=0;endpoint.busy=1;
     for(unsigned i=0;i<retired_reports.used;i++) {
         const pcm_endpoint_state *e=&retired_reports.slots[i].endpoint;
@@ -1835,6 +1844,20 @@ audio_result audio_pcm_endpoint_fault_source_flush(uint32_t retired_parent_gener
             (unsigned long long)retired_reports.slots[i].captured,(unsigned long long)emitted,
             i,PCM_REPORT_CAPACITY,retired_reports.dropped);
         retired_reports.slots[i].source_emitted=1;
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+        /* The frozen callback metadata is owned by this retirement slot.
+         * Parent/native/security/timer quiet gates above have all passed.
+         * No borrowed PCM, live application callback, queue or new report pool. */
+        osal_printk("[AUDIOPCM] FAULT_CALLBACK_SCOPE version=1 parent=%u session=%u node=%u samples=%u capacity=4 captured_us=%llu irq=0\r\n",
+            e->parent_generation,e->session,e->node,e->sample_count,
+            (unsigned long long)retired_reports.slots[i].captured);
+        for(unsigned j=0;j<e->sample_count && j<4;j++) {
+            const pcm_callback_sample *p=&e->samples[j];
+            osal_printk("[AUDIOPCM] FAULT_CALLBACK_SAMPLE version=1 parent=%u session=%u slot=%u generation=%u seq=%u frame=%u bytes=%u crc=%08x capture_us=%llu irq=0\r\n",
+                e->parent_generation,e->session,j,p->generation,p->sequence,p->frame,p->length,p->crc,
+                (unsigned long long)p->captured);
+        }
+#endif
     }
     endpoint.busy=0;return found?AUDIO_OK:AUDIO_E_STATE;
 #else

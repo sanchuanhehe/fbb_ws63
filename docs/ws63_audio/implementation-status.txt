@@ -1,3 +1,13 @@
+2026-11-19 BODY故障账本/正式callback冷出口候选冻结，goal ACTIVE
+原r2物理故障G301生成100/正式=消费50/补零42后退休，缺TX账本且closing1，原FAIL保留。
+19a2793c增加retained-native/polling解绑门禁，成功detach才清closing但保留fault。
+新fault_reports_flush复用严格FAULTED/native/control/source-job退休门禁，输出原账本，
+原fault-source出口输出冻结最多4条正式callback CRC；无新队列/池/ISR/热输出。
+13相关sanitizer模型、1450工具、两SDK/ELF调用审计通过，SRAM128592/OPEN2912不变。
+configs/pcm-body-fault版本3、独立r3固定四次后立即硬件，原13字段全0门槛不放宽。
+细节/固件SHA/失败/复现见fault-recovery.txt；自动安全恢复/高目标/AUTO/SLE/时延/
+RF/第三方/长测和原M0～M5均未完成。
+
 2026-11-19 BODY故障采集首轮未触发，原FAIL保留；实时触发入口修正
 bc23659d原轮正常两代BODY：G/T正式=消费162/197、补零32/3，物理reset未执行，后三次
 未执行。因为public START是冷日志，不能作为活动流实时触发。原BODY观察器确认正常

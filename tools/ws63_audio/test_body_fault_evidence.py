@@ -17,10 +17,14 @@ def pair():
 class BodyFaultEvidence(unittest.TestCase):
     def test_same_normal_BODY_admission_with_no_automatic_recovery(self):
         capture_profile(pair())
+        p=pair()
+        for b in p.values():b['pcm_body_fault_callbacks_version']=1
+        capture_profile(p)
         for key,value in (('pcm_recovery_experiment',True),('pcm_recovery_experiment',0),
             ('pcm_rx_identity_diag_version',True),('pcm_rx_identity_diag_version',1),
             ('pcm_tx_checked_copy_experiment',False),('pcm_body_restart_version',0),
-            ('pcm_sdu_bytes',640),('pcm_receive_cache_ms',20)):
+            ('pcm_sdu_bytes',640),('pcm_receive_cache_ms',20),('pcm_body_fault_callbacks_version',True),
+            ('pcm_body_fault_callbacks_version',1)):
             p=pair();p['23121305'][key]=value
             with self.subTest(key=key,value=value),self.assertRaises(ValueError):capture_profile(p)
 
@@ -72,3 +76,21 @@ class BodyFaultEvidence(unittest.TestCase):
             self.assertFalse(both_native_ready(dict(ready,b=ready['b']+extra)))
         for sn in ready:
             self.assertEqual(current_boot(ready[sn],0,True),b'') # old/live prefix alone is insufficient
+
+    def test_formal_callback_metadata_CRC_is_independent_and_not_air_proof(self):
+        import struct,zlib
+        from body_fault_evidence import callback_samples
+        from secure_pcm_evidence import fault_source_observation
+        for node,base in ((1,0x8002),(2,0x1001)):
+            raw=secure_fixture.FaultSourceEvidence().fixture().replace(b'END node=1 ',f'END node={node} '.encode()).replace(b'received=0',b'received=4')
+            source=fault_source_observation(raw,10000)
+            header=f'[AUDIOPCM] FAULT_CALLBACK_SCOPE version=1 parent=7 session=1 node={node} samples=4 capacity=4 captured_us=1350000 irq=0\n'.encode()
+            rows=b''.join(f'[AUDIOPCM] FAULT_CALLBACK_SAMPLE version=1 parent=7 session=1 slot={i} generation=1 seq={i+4} frame={i} bytes=320 crc={zlib.crc32(struct.pack("<160H",*((base+i*160+j)&65535 for j in range(160)))):08x} capture_us={1100000+i*10000} irq=0\n'.encode() for i in range(4))
+            q=callback_samples(raw+header+rows,source,node)
+            self.assertTrue(q['observation_pass']);self.assertFalse(q['full_acceptance']);self.assertFalse(q['RF_proven'])
+            for change in (rows[:-8],rows+rows[:rows.index(b'\n')+1],rows.replace(b'slot=1',b'slot=0'),
+                rows.replace(b'parent=7',b'parent=8'),rows.replace(b'bytes=320',b'bytes=318'),
+                rows.replace(b'frame=1',b'frame=2'),rows.replace(b'generation=1',b'generation=2')):
+                with self.subTest(node=node):self.assertFalse(callback_samples(raw+header+change,source,node)['observation_pass'])
+            self.assertFalse(callback_samples(raw+rows,source,node)['observation_pass'])
+            self.assertFalse(callback_samples(raw+header+header+rows,source,node)['observation_pass'])

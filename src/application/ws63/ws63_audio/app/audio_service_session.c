@@ -1965,6 +1965,27 @@ audio_result audio_service_session_fault_reports_ready(uint32_t generation)
     (void)generation;return AUDIO_E_UNSUPPORTED;
 #endif
 }
+audio_result audio_service_session_fault_reports_flush(uint32_t generation)
+{
+#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+    audio_result r=audio_service_session_fault_reports_ready(generation);
+    if(r!=AUDIO_OK)return r;
+#ifdef WS63_AUDIO_PCM_SOURCE_JOBS
+    r=ws63_native_work_source_read(0,&source_job_stats,NULL);
+    if(r!=AUDIO_OK)return r; /* Do not add cold UART time to an active source job. */
+#endif
+    if(timing_reports_released)return AUDIO_OK;
+    uint64_t begin=uapi_tcxo_get_us();timing_reports_released=1;
+    raw_report_once();radio_report_if_quiet();ledger_report_once();retired_detail_report();
+    uint64_t end=uapi_tcxo_get_us();
+    osal_printk("[AUDIOPCM] FAULT_DETAIL_SCOPE version=1 parent=%u child=%u role=%u handle=%u begin_us=%llu end_us=%llu retired=1 source_idle=1 irq=0\r\n",
+        generation,channel.native.epoch,channel.role,channel.native.handle,
+        (unsigned long long)begin,(unsigned long long)end);
+    return AUDIO_OK;
+#else
+    (void)generation;return AUDIO_E_UNSUPPORTED;
+#endif
+}
 audio_result audio_service_session_reports_flush(uint32_t generation)
 {
 #if defined(WS63_AUDIO_PCM_SESSION) && !defined(WS63_AUDIO_PCM_COLD_CONTROL)

@@ -78,6 +78,14 @@ int main(void)
         assert(flushed==AUDIO_OK);
         generation_delay=0;
         printf("ACTUAL_PERIODIC_ENDPOINT node=%u source=7 skipped=2 observed_late_job=1 absolute_axis=1 retired_report=1; origin planner actual C, timer/transport/sampler fixtures, no RF proof\n",node);
+        memset(&source_timing,0,sizeof(source_timing));receive_due=0;
+        source_scopes=source_marks=source_overruns=0;
+        /* This case isolates the actual core/endpoint fault export gates.
+         * Origin/Controller retirement use the existing endpoint fixtures. */
+        periodic_origin_hook=NULL;
+        fault_rearm_endpoint(node);
+        periodic_origin_hook=actual_origin;
+        printf("ACTUAL_BODY_FAULT_ENDPOINT node=%u callback=1 frozen=1 gated=1 once=1 no_RF=1\n",node);
     }
     return 0;
 }

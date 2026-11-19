@@ -1,3 +1,15 @@
+BODY fault detail/callback revision1
+-----------------------------------
+The fixed candidate exports existing TX ledger only after the exact fault /
+source-job retirement gates, and first4 immutable formal callback CRC metadata.
+body_fault_evidence independently reconstructs320B PCM by node/generation/frame;
+missing/duplicate/stale/wrong-content records fail. This never changes normal
+quality, RF, E2E or secure reconnect acceptance. Config version3 pins both new
+images, unchanged parameters and four directed native-ready fault attempts.
+Old untriggered/ledger-missing/closing1 FAILs remain, not rerun as replacements.
+New candidate still requires all13 original resource snapshot fields0.
+Software/build identities and limits: docs/ws63_audio/fault-recovery.txt.
+
 BODY cold-EVENT fault trigger correction
 ---------------------------------------
 The first bc23659d attempt completed normal PCM but NEVER injected the fault:

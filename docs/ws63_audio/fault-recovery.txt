@@ -1,3 +1,39 @@
+2026-11-19 BODY故障冷出口与正式回调快照候选冻结（尚无修复后硬件结果）
+-------------------------------------------------------------------------
+承接19a2793c解绑修复。旧r2实板已物理复位并安全退休，但TX_LEDGER没有输出。根因：
+正常reports_flush需正常CLOSED/RELEASE；旧1440 rx-events出口不适用BODY。初次扩展
+1440声明门禁编译失败已保留，没有加载该失败镜像，也不引入其额外事件快照工作区。
+
+新增audio_service_session_fault_reports_flush：复用严格fault_reports_ready的Host/
+parent/native epoch、FAULTED/native_retired、control peer/队列退休检查，再确认实际
+source job已返回；此后才开放原raw/radio/TX ledger/retired detail输出一次。端点原
+fault_source_flush在PARKED、核心DISCONNECTED、timer quiet后调用它。只报告已有
+owner保存的统计，不完成业务操作、不释放资源、不改原fault END或启用重连。
+在相同门禁之后输出既有冻结formal callback的最多4条CRC元数据（FAULT_CALLBACK_
+SCOPE/SAMPLE v1），不借用PCM或调用应用，不加队列/池/ISR逻辑。源快照及四条样本
+只输出一次。独立工具按实际node/媒体代次重建320B斜坡校验CRC，缺/重复/旧owner/
+错长度/错内容拒绝；media_fault_retirement另外要求实际源生成和正式RX，仍不称
+线上唯一封装、空口成功、校准时延或完整PCM质量。
+
+13个相关ASan/UBSan模型通过：实际core/endpoint新导出门禁、上下文/旧代次/timer/
+parent BUSY、快照不变和一次输出；BODY fault源时钟/Controller退休仍为既有fixture，
+不测试未开放的secure新父重连。原new-model失败及fixture作用域修正保留。另含原
+两代正式PCM与完整service组合回归。1450工具测试、两个SDK及实际ELF FUNC调用/
+marker审计通过；组件SRAM输入段128592B、OPEN2912/入口2944不变，非总RAM或栈峰值。
+
+build-body-fault-report-node{1,2}-20261119-r2；签名哈希：
+node1 signed 36a61e96e4004685284c193802ba7415781a61dfbd9639cbc15913ced446bb4f
+node2 signed 2184c71c5a9529a962cbe1831c24d1bd1ab2dec2a69c18b1cf90b1ebcd31ec79
+
+精确源码/ELF/map/调用证据、SDK命令、失败日志和模型见body-fault-report-software-
+20261119-r1/candidate-freeze.json与同目录。config pcm-body-fault版本3冻结相同四次
+native-ready/250ms主机等待条件，r3独立输出；历史未触发/缺账本/closing1原FAIL不改。
+只改变detach末态和退休后诊断，320B/10ms/BODY/align4/MIC/缓存/r1/2ms/credit/无线
+和优先级均不变。旧板不强制写closing或清资源；当前旧原生/公开池全零且FAULTED/
+retired/后端已解绑的源证据与closing残留分开审查，再执行授权内诊断更新。新候选
+仍必须通过全部13字段为0的原快照门槛，不删除closing检查。随后立即实板。
+自动安全恢复/控制器future fence、高目标/时延/AUTO/SLE/第三方/长测和M0～M5未完成。
+
 2026-11-19 标准BODY实际父复位：解绑closing残留与原生退休门禁
 ------------------------------------------------------------
 最新HEAD e75368a0后，control-body-fault-01-g301-20261119-r2确实执行T305一次nRESET。

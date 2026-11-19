@@ -1,31 +1,31 @@
 {
-  "version": 2,
+  "version": 3,
   "images": [
     {
       "node": 1,
-      "build": "artifacts/ws63-audio/build-rx-diagnostic-prefix-node1-20261119-r1",
+      "build": "artifacts/ws63-audio/build-body-fault-report-node1-20261119-r2",
+      "source_base": "e75368a0 plus exact production_source hashes",
       "files": {
-        "manifest.json": "527ce9f3fb4c15709174cb80c6d04ddd6aa7eebfb449a45df49cda8921c4bde0",
-        "ws63-audio.elf": "3cfa2d7b37bf187528df152604d730003f7c765755bd81ecedeaa45de63472b0",
-        "ws63-audio-sign.bin": "f4edcdc10246781af0db6752b4a2251778abdccd6bde6e1b9c657f49cb728414"
+        "manifest.json": "b2b87b7a0a14e59ccb8c3f35f260866b4c6d4907e03702e56f76029cecf7d522",
+        "ws63-audio.elf": "be4605bce013be6bdaf3479069b4e36b1bc5f960ea57fd883a466e99e0bc0051",
+        "ws63-audio-sign.bin": "36a61e96e4004685284c193802ba7415781a61dfbd9639cbc15913ced446bb4f"
       },
       "SRAM_inputs": 128592,
       "selected_OPEN": 2912,
-      "entry_OPEN_sum": 2944,
-      "source_commit": "f9b28de14c0f0e05d5cf9db201afd5f2edd9d4e2"
+      "entry_OPEN_sum": 2944
     },
     {
       "node": 2,
-      "build": "artifacts/ws63-audio/build-rx-diagnostic-prefix-node2-20261119-r1",
+      "build": "artifacts/ws63-audio/build-body-fault-report-node2-20261119-r2",
+      "source_base": "e75368a0 plus exact production_source hashes",
       "files": {
-        "manifest.json": "4d8c4a9052458e6ffd009718245b8ae2d560e4bde22a554e9a25fd00b5f99941",
-        "ws63-audio.elf": "ef6d825c8cfeb25ddad02711db093234a372b0d0c45e0cde2ba6d5e03b1a5fc5",
-        "ws63-audio-sign.bin": "7496f8379cb3e0b96e756b6db08797c94c902a1b9fb804913a59e67d2c192699"
+        "manifest.json": "5042f727082690464daa34239257813066950f2703ae0f84236e1ff058543c59",
+        "ws63-audio.elf": "afd102758d1b83a3a3aafac07f098f9accae472ab2d38d120d2548408ed0a772",
+        "ws63-audio-sign.bin": "2184c71c5a9529a962cbe1831c24d1bd1ab2dec2a69c18b1cf90b1ebcd31ec79"
       },
       "SRAM_inputs": 128592,
       "selected_OPEN": 2912,
-      "entry_OPEN_sum": 2944,
-      "source_commit": "f9b28de14c0f0e05d5cf9db201afd5f2edd9d4e2"
+      "entry_OPEN_sum": 2944
     }
   ],
   "rounds": [
@@ -57,9 +57,37 @@
   "fault_delay_ms": 250,
   "observation_seconds": 30,
   "source_trigger_ms": 1000,
-  "scope": "One peer nRESET after two existing live matching native OPEN READY records plus250ms host delay; NOT real-time public START. Separately require failed session source generation and formal RX, then exact survivor retirement. No added hot output, C/SDK change or automatic secure recovery.",
+  "scope": "Paired live native READY/host delay, existing BODY media parameters unchanged. Only proven detach terminal flag and post-retirement ledger/callback metadata fixes. No automatic secure recovery or RF/quality pass.",
   "full_acceptance": false,
   "device_effects": "Authorized301/305 app flash/reset, one peer reset, only after survivor retirement bounded13field halt/read/resume. Never force-reset unresolved owner, no other devices.",
   "trigger_mode": "paired-native-ready",
-  "prior_unexecuted_plan": "artifacts/ws63-audio/readiness-body-fault-20261119-r1/original-plan.json"
+  "prior_unexecuted_plan": "artifacts/ws63-audio/readiness-body-fault-20261119-r1/original-plan.json",
+  "previous_images": [
+    {
+      "node": 1,
+      "build": "artifacts/ws63-audio/build-rx-diagnostic-prefix-node1-20261119-r1",
+      "files": {
+        "manifest.json": "527ce9f3fb4c15709174cb80c6d04ddd6aa7eebfb449a45df49cda8921c4bde0",
+        "ws63-audio.elf": "3cfa2d7b37bf187528df152604d730003f7c765755bd81ecedeaa45de63472b0",
+        "ws63-audio-sign.bin": "f4edcdc10246781af0db6752b4a2251778abdccd6bde6e1b9c657f49cb728414"
+      },
+      "SRAM_inputs": 128592,
+      "selected_OPEN": 2912,
+      "entry_OPEN_sum": 2944,
+      "source_commit": "f9b28de14c0f0e05d5cf9db201afd5f2edd9d4e2"
+    },
+    {
+      "node": 2,
+      "build": "artifacts/ws63-audio/build-rx-diagnostic-prefix-node2-20261119-r1",
+      "files": {
+        "manifest.json": "4d8c4a9052458e6ffd009718245b8ae2d560e4bde22a554e9a25fd00b5f99941",
+        "ws63-audio.elf": "ef6d825c8cfeb25ddad02711db093234a372b0d0c45e0cde2ba6d5e03b1a5fc5",
+        "ws63-audio-sign.bin": "7496f8379cb3e0b96e756b6db08797c94c902a1b9fb804913a59e67d2c192699"
+      },
+      "SRAM_inputs": 128592,
+      "selected_OPEN": 2912,
+      "entry_OPEN_sum": 2944,
+      "source_commit": "f9b28de14c0f0e05d5cf9db201afd5f2edd9d4e2"
+    }
+  ]
 }

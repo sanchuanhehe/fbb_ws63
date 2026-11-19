@@ -98,6 +98,8 @@ audio_result audio_service_session_reports_flush(uint32_t parent_generation)
 {return audio_service_session_media_quiescent(parent_generation);}
 audio_result audio_service_session_fault_reports_ready(uint32_t parent_generation)
 {(void)parent_generation;return AUDIO_E_BUSY;}
+audio_result audio_service_session_fault_reports_flush(uint32_t parent_generation)
+{(void)parent_generation;return AUDIO_E_BUSY;}
 #ifdef WS63_AUDIO_PCM_BODY_RESTART
 /* Device-boundary checkpoint/counters remain fixtures; the task checkpoint,
  * fresh security checks, real FIFO, service channel and endpoint are actual C. */
