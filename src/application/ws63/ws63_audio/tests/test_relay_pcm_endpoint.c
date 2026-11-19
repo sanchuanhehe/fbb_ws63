@@ -153,6 +153,7 @@ static void generation_stop_and_credit(void)
     relay_setup(1);close_on_generation=1;
     assert(ws63_native_work_kick()==AUDIO_OK && endpoint.relay_pending);
     assert(endpoint.rejected==1 && endpoint.reject_state==1 && !core.stats.tx_used && !endpoint.submitted);
+    assert(endpoint.source_rejects[0].planned_us==endpoint.origin);
     relay_run(0);assert(core.state==AUDIO_READY && !endpoint.fault && core.stats.credits==2);
     relay_finish();
     relay_setup(1);
@@ -161,6 +162,7 @@ static void generation_stop_and_credit(void)
     assert(audio_submit_before(&core,endpoint.tx,bytes,sizeof(bytes),clock_us,clock_us+100000,&tickets[1])==AUDIO_OK);
     assert(ws63_native_work_kick()==AUDIO_OK && endpoint.reject_credit==1 && endpoint.relay_pending);
     assert(core.stats.tx_used==2 && core.stats.credits==0 && !endpoint.submitted && !endpoint.fault);
+    assert(endpoint.source_rejects[0].planned_us==endpoint.origin);
     relay_run(0);assert(core.stats.credits==2 && !core.stats.tx_used && transmissions==2);
     relay_finish();
 }

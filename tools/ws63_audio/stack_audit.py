@@ -583,6 +583,16 @@ def audit(build, out):
             'endpoint_scope':['event','ws63_native_work_source_scope'],
             'quiet_owner_read':['source_job_report','ws63_native_work_source_read'],
         }.items()}
+    if 'audio_pcm_endpoint_produce' in available:
+        report['source_job_paths']['endpoint_attempt']=path_evidence(rows,
+            ['audio_pcm_endpoint_poll_priority','ws63_native_work_source_external'])
+        report['relay_producer_paths']={name:path_evidence(rows,path) for name,path in {
+            'public_copy':['audio_pcm_endpoint_produce','audio_submit_before'],
+            'borrow_query':['audio_pcm_endpoint_produce','ws63_native_work_producer_owned'],
+            'wake_query':['audio_pcm_endpoint_produce','ws63_native_work_producer_reasons'],
+            'register':['audio_task','ws63_native_work_set_producer']}.items()}
+        report['relay_task_frames']=[r for r in rows if r['name'] in ('audio_task','audio_pcm_endpoint_produce','ws63_native_work_kick')]
+        report['relay_stack_scope']='Relay creation stack4096B; Host stack8192B. Producer callback is indirect and precedes enqueue; these are separate frontiers, never summed with Host callback, sequential enqueue or ISR/ROM/context. Runtime task identity/watermarks and whole bounds remain unproved.'
     if 'receive_failures' in available:
         report['r1_failure_paths']={name:path_evidence(rows,path) for name,path in {
             'dispatch_core':['work','audio_periodic_poll_timed'],

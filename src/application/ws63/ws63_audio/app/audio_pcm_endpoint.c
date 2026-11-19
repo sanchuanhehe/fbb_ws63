@@ -110,6 +110,9 @@ typedef struct {
 } pcm_callback_sample;
 typedef struct {
     uint64_t generated,attempted,observed,producer,due;
+#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+    uint64_t planned_us;
+#endif
     uint32_t generation,index,period;
     audio_result result,reference_result;
     uint32_t used,credits;
@@ -442,6 +445,9 @@ static void source_reject_record(uint32_t index,uint64_t generated,uint64_t atte
     memset(s,0,sizeof(*s));s->generation=endpoint.tx.generation;s->index=index;
     s->period=endpoint.format.interval_us;s->result=result;s->attempted=attempted;
     s->generated=generated;
+#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+    s->planned_us=endpoint.origin+(uint64_t)index*endpoint.format.interval_us;
+#endif
     audio_get_stats(endpoint.context,&endpoint_stats);
     s->used=endpoint_stats.tx_used;s->credits=endpoint_stats.credits;
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
@@ -1665,6 +1671,11 @@ static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
             prefix,i,s->generation,s->index,s->period,s->result,(unsigned long long)s->generated,
             (unsigned long long)s->attempted,(unsigned long long)s->observed,s->used,s->credits,
             s->reference_result,(unsigned long long)s->producer,(unsigned long long)s->due);
+#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+        osal_printk("[%s] RELAY_REJECT_PLAN version=1 slot=%u parent=%u generation=%u index=%u generated_us=%llu result=%d planned_us=%llu irq=0\r\n",
+            prefix,i,e->parent_generation,s->generation,s->index,(unsigned long long)s->generated,
+            s->result,(unsigned long long)s->planned_us);
+#endif
     }
     osal_printk("[%s] TX_OUTCOME completed=%u unconfirmed=%u expired=%u cancelled=%u failed=%u irq=%u\r\n",prefix,
         (unsigned)stats->tx_completed,(unsigned)stats->tx_unconfirmed,(unsigned)stats->tx_expired,

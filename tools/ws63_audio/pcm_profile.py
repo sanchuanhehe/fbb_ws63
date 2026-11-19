@@ -10,7 +10,7 @@ EVENT_PROFILES.update({f'first{n}':(f'ws63-pcm-psk4m-mcs10-v10-first{n}-margin-d
 
 
 COORDINATOR_REVISIONS=('pcm_start_commit_version','pcm_start_budget_version','pcm_cold_control_version','pcm_pending_start_rx_version','pcm_start_hold_version','pcm_auth_budget_version','pcm_core_scan_version')
-TRANSPORT_REVISIONS=('pcm_post_tx_cost_version','pcm_source_handoff_version','pcm_rx_checked_copy_version','pcm_body_retained_identity_version','pcm_body_host_history_version','pcm_post_flush_rearm_version','pcm_ready_project_version','pcm_tx_irq_cost_version','pcm_tx_accept_frontier_version','pcm_crypto_identity_encode_version','pcm_body_restart_version','pcm_tx_block_start_version','pcm_body_task_service_version','child_crypto_failure_version','native_crypto_publication_version','pcm_sdu_receipt_version','pcm_body_periodic_journal_version','pcm_body_periodic_version','native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','native_rx_custody_version','pcm_retired_report_version','pcm_fault_source_version')
+TRANSPORT_REVISIONS=('pcm_relay_source_version','pcm_post_tx_cost_version','pcm_source_handoff_version','pcm_rx_checked_copy_version','pcm_body_retained_identity_version','pcm_body_host_history_version','pcm_post_flush_rearm_version','pcm_ready_project_version','pcm_tx_irq_cost_version','pcm_tx_accept_frontier_version','pcm_crypto_identity_encode_version','pcm_body_restart_version','pcm_tx_block_start_version','pcm_body_task_service_version','child_crypto_failure_version','native_crypto_publication_version','pcm_sdu_receipt_version','pcm_body_periodic_journal_version','pcm_body_periodic_version','native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','native_rx_custody_version','pcm_retired_report_version','pcm_fault_source_version')
 def tx_storage_policy(build):
     """Versioned owned storage, distinct from the retained ALIGN4 test alias."""
     version=build.get('pcm_tx_storage_version',0);alignment=build.get('pcm_tx_storage_alignment',0)
@@ -286,6 +286,10 @@ def periodic_body_profile(build):
     post_cost=build.get('pcm_post_tx_cost_version',0)
     if type(post_cost) is not int or post_cost not in (0,1) or post_cost and not (handoff and irq_cost and history):
         raise ValueError('post-TX cost requires retained handoff, TX IRQ and Host history')
+    relay=build.get('pcm_relay_source_version',0)
+    job=build.get('pcm_source_job_version',1)
+    if type(relay) is not int or relay not in (0,1) or type(job) is not int or job!=(2 if relay else 1) or relay and not (handoff and post_cost):
+        raise ValueError('typed relay source requires exact retained handoff/post-TX and source job version2')
     block=tx_block_start_policy(build)
     chain=rx_admission_policy(build)
     return dict(period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
@@ -298,7 +302,7 @@ def periodic_body_profile(build):
         post_phase_version=build.get('pcm_post_phase_version',0),
         task_service_version=build.get('pcm_body_task_service_version',0),
         native_frontier_version=frontier,accept_frontier_version=accepted,irq_cost_version=irq_cost,
-        post_tx_cost_version=post_cost,source_handoff_version=handoff,source_priority_version=priority,post_flush_rearm_version=rearm,host_history_version=history,
+        relay_source_version=relay,source_job_version=job,post_tx_cost_version=post_cost,source_handoff_version=handoff,source_priority_version=priority,post_flush_rearm_version=rearm,host_history_version=history,
         body_control_service_version=control,
         checked_copy=checked,rx_identity_diag_version=diagnostic,source_duration_ms=duration,
         physical_bound_verified=False,full_acceptance=False)
@@ -467,6 +471,8 @@ def campaign_profile(expected,peer_reset=False):
 
 
 def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
+    if not periodic_body and any(b.get('pcm_relay_source_version',0) for b in expected.values()):
+        raise ValueError('relay source is admitted only by the retained periodic BODY profile')
     """Shared control/capture constraints AFTER explicit transport selection.
 
     Not an ordinary PCM acceptance escape hatch. The isolated BODY observer

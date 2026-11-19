@@ -1,3 +1,16 @@
+2026-11-20 relay正式SDK候选及v2证据读取已冻结，goal ACTIVE
+接5b3854d2：只开放精确保留BODY的--pcm-relay-source；manifest明确relay1/job2。
+454组件文件与两次构建快照一致；两板SDK及原call/新增relay审计通过，1502工具测试
+及2个实际endpoint/core/work sanitizer回归通过。生产144B入口帧、公开API64B，
+relay4KiB/Host8KiB分账；局部静态路径不是全栈/运行上界。两板SRAM输入段137192B，
+不含厂商总内存、EM、动态峰值与任务栈。详delivery-time-contract.md新节。
+v2以两代CYCLE增量对账末代work计数和累计公开计数；旧v1/旧FAIL不重写，3ms仍
+计划due→Host返回。布局保持P0=B+2/F=B+4/D=F+3/BODY323/MIC4，无P−2盲写。
+固定四轮G301/G305/G305/G301已写pcm-body-relay-source.json，各端两代3s、40s仅观察。
+下一先旧E匹配ELF/flash做退休预检，再直接执行此四轮；尚无本候选硬件结果。
+唯一空口封装/第三方、旧UNKNOWN/准入/派发/补零、校准时延、安全恢复、普通SLE/
+高格式低时延/AUTO/长测和M0～M5均未完成，不以新读取契约豁免质量或资源门槛。
+
 2026-11-19 实际relay端点/public池/Host交接已实现，goal ACTIVE
 接cc4364e6：隔离宏贯穿entry登记、纯PCM产生、公开池复制、原work及Host flush；
 RX/control/到期消费先交Host；note跨排队取消保留，旧epoch与未接收note不静默清除。

@@ -314,3 +314,13 @@ Requires normal retirement/quiet before flash/reset or reuse; device effects
 are authorized301/305 application flash/nRESET and retired-only halt/read/resume.
 Late bind remains Host-after-target evidence, not on-time delivery. Preserve
 all FAILs; stop on missing lifecycle/resource/selected observation evidence.
+
+`pcm-body-relay-source.json`: four fixed R301/R305/R305/R301 retained encrypted
+periodic BODY captures. Reuses security-event arguments plus only relay-source;
+two nominal3s source epochs/board and40s observation. Explicit relay1/job2 mode
+joins producer/public-copy/Host witnesses and per-START deltas versus lifetime
+counters. No media, F/D, r1/2ms/cache/credit/radio or acceptance changes. JSON
+and build only are device-free; existing flasher/campaign/retired-only snapshot
+tools retain authorized301/305 app flash/nRESET/halt-read-resume effects. Stop
+on unresolved retirement or missing selected evidence, retain every quality
+FAIL. Not a public capability, RF/interop, WCET or M0-M5 completion statement.

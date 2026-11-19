@@ -1,0 +1,98 @@
+import re
+import unittest
+from test_wake_budget_evidence import line
+import test_wake_budget_evidence as wake_models
+import test_r1_failure_evidence as failure_models
+from test_source_handoff import selected
+from pcm_profile import periodic_body_profile,periodic_body_capture_profile
+from wake_budget_evidence import rows,source_job_observation,post_phase_observation
+
+
+def selected_relay(node=1):
+    return dict(selected(node),pcm_post_tx_cost_version=1,pcm_tx_irq_cost_version=1,
+        pcm_tx_accept_frontier_version=1,pcm_relay_source_version=1,pcm_source_job_version=2)
+
+
+def fixture(*,post=False,failed=False):
+    data=failure_models.R1Failures.post_fixture() if post else wake_models.WakeBudget.source_jobs_fixture(failed_first=failed)[0]
+    jobs=rows(data,'SOURCE_JOB_SAMPLE','slot parent generation post index ticket due_us generated_us host_enter_us host_exit_us valid result irq')
+    data=data.replace(b'SOURCE_JOB_SCOPE result=0 version=1',b'SOURCE_JOB_SCOPE result=0 version=2')
+    data=data.replace(b'SOURCE_TIMING attempts=300',b'SOURCE_TIMING attempts=600')
+    data=data.replace(b'END submitted=300 rejected=0',b'END submitted=600 rejected=0').replace(b'END submitted=299 rejected=1',b'END submitted=599 rejected=1')
+    text=line('RELAY_SOURCE_POLICY',version=1,source_job=2,owner='existing-relay-slot',host='native-RX-TX-sink-timer',pool='existing-public-copy',irq=0)
+    text+=line('RELAY_SOURCE_SCOPE',version=1,parent=7,generation=19,produced=600,pending=0,deferred_host=12,running=0,saturated=0,owner='existing-relay-slot',scope='endpoint-lifetime',irq=0)
+    text+=line('RELAY_JOB_SCOPE',version=1,parent=7,generation=19,max_producer_us=1000,max_producer_to_host_us=1000,total='due-to-Host-return',host='original-callback',irq=0)
+    for j in jobs:
+        changed=dict(j,host_enter_us=j['generated_us']+4)
+        data=re.sub(rb'^\[AUDIOPCM\] SOURCE_JOB_SAMPLE slot='+str(j['slot']).encode()+rb' [^\r\n]+\n',line('SOURCE_JOB_SAMPLE',**changed).encode(),data,flags=re.M)
+        text+=line('RELAY_JOB_SAMPLE',version=1,slot=j['slot'],parent=7,generation=19,post=j['post'],index=j['index'],ticket=j['ticket'],producer_enter_us=j['generated_us']-200,producer_exit_us=j['generated_us']+3,irq=0)
+    for index,generation,submitted,rejected,start,end in ((0,18,300,0,6000000,9000000),(1,19,599 if failed else 600,int(failed),9900000,13000000)):
+        text+=line('CYCLE',index=index,generation=generation,submitted=submitted,rejected=rejected,irq=0)
+        text+=line('CYCLE_TIME',version=2,index=index,parent=7,generation=generation,request_us=start-1000,start_us=start,end_us=end,period_us=10000,bytes=320,valid=1,frozen=1,irq=0)
+    text+=line('SOURCE_RUN',version=1,parent=7,generation=19,generated=300,first_index=0,last_index=299,first_us=jobs[0]['generated_us'],last_us=jobs[0]['generated_us']+2990000,clock_errors=0,irq=0)
+    if failed:
+        r=rows(data,'SOURCE_REJECT','slot generation index generated_us result due_us irq')[0]
+        text+=line('RELAY_REJECT_PLAN',version=1,slot=r['slot'],parent=7,generation=r['generation'],index=r['index'],generated_us=r['generated_us'],result=r['result'],planned_us=r['due_us'],irq=0)
+        # Host clock query remains unavailable; its old due_us is NOT the local plan.
+        data=re.sub(rb'(SOURCE_REJECT [^\n]*\bdue_us=)\d+',rb'\g<1>0',data)
+    if post:
+        data=data.replace(b'max_before_flush_us=30',b'max_before_flush_us=60')
+        for p in rows(data,'R1_SOURCE_POST','version slot post kind source_post parent generation index ticket mask due_us generation_enter_us generated_us submit_enter_us submitted_us flush_enter_us flush_return_us host_enter_us host_exit_us valid submit_result flush_result irq'):
+            if p['kind']:
+                p.update(generation_enter_us=10100010,generated_us=10100020,submit_enter_us=10100025,submitted_us=10100030)
+                data=re.sub(rb'^\[AUDIOPCM\] R1_SOURCE_POST version=1 slot='+str(p['slot']).encode()+rb' [^\r\n]+\n',line('R1_SOURCE_POST',**p).encode(),data,flags=re.M)
+            text+=line('R1_RELAY_JOB',version=1,**{k:p[k] for k in ('slot','post','kind','source_post','parent','generation','index','ticket')},producer_enter_us=10100000 if p['kind'] else 0,producer_exit_us=10100030 if p['kind'] else 0,irq=0)
+    return data+text.encode()
+
+
+class RelaySource(unittest.TestCase):
+    def test_typed_matching_manifest(self):
+        self.assertEqual(periodic_body_profile(selected_relay())['relay_source_version'],1)
+        periodic_body_capture_profile({'23121301':selected_relay(1),'23121305':selected_relay(2)})
+        for key,val in (('pcm_relay_source_version',True),('pcm_relay_source_version',2),('pcm_source_job_version',1),
+                        ('pcm_source_job_version',True),('pcm_post_tx_cost_version',0),('pcm_source_handoff_version',0)):
+            with self.subTest(key=key),self.assertRaises(ValueError):periodic_body_profile(dict(selected_relay(),**{key:val}))
+        with self.assertRaises(ValueError):periodic_body_capture_profile({'23121301':selected_relay(1),'23121305':selected(2)})
+
+    def test_explicit_producer_clock_and_original_total(self):
+        raw=fixture();r=source_job_observation(raw,7,19,relay_version=1)
+        self.assertTrue(r['observation_pass'],r)
+        self.assertTrue(all(s['planned_to_host_return_us']==2500 for s in r['samples']))
+        self.assertLess(r['records'][0]['generated_us'],r['records'][0]['host_enter_us'])
+        self.assertFalse(source_job_observation(raw,7,19)['observation_pass'])
+        bad=raw.replace(b'max_job_us=2500',b'max_job_us=3500').replace(b'overrun=0',b'overrun=1')
+        r=source_job_observation(bad,7,19,relay_version=1)
+        self.assertTrue(r['observation_pass'],r);self.assertFalse(r['observed_jobs_within_declared_budget'])
+        self.assertFalse(r['physical_bound_verified']);self.assertFalse(r['full_acceptance'])
+
+    def test_missing_conflicting_or_late_producer_is_not_accepted(self):
+        raw=fixture();p=rows(raw,'RELAY_JOB_SAMPLE','slot producer_enter_us producer_exit_us')[0]
+        sample=next(l for l in raw.splitlines(keepends=True) if b' RELAY_JOB_SAMPLE version=1 slot=0 ' in l)
+        for bad in (raw.replace(sample,b''),raw+sample,raw.replace(b'source_job=2',b'source_job=1'),
+                    raw.replace(sample,sample.replace(b'post=70',b'post=69')),raw.replace(b'pending=0',b'pending=1'),
+                    raw.replace(b'max_producer_us=1000',b'max_producer_us=1'),
+                    raw.replace(b'index=0 generation=18 submitted=300',b'index=0 generation=18 submitted=301'),
+                    raw.replace(b'produced=600',b'produced=300'),
+                    raw.replace(b'CYCLE_TIME version=2 index=1 parent=7',b'CYCLE_TIME version=2 index=1 parent=8'),
+                    raw.replace(sample,sample.replace(str(p['producer_exit_us']).encode(),str(p['producer_exit_us']+1000).encode())),
+                    raw.replace(sample,sample.replace(b'irq=0',b'irq=1'))):
+            self.assertFalse(source_job_observation(bad,7,19,relay_version=1)['observation_pass'])
+        with self.assertRaises(ValueError):source_job_observation(raw,7,19,relay_version=True)
+
+    def test_rejected_source_preserves_independent_absolute_plan(self):
+        raw=fixture(failed=True);r=source_job_observation(raw,7,19,relay_version=1)
+        self.assertTrue(r['observation_pass'],r)
+        self.assertEqual(r['records'][0]['result'],-5)
+        row=next(l for l in raw.splitlines(keepends=True) if b' RELAY_REJECT_PLAN ' in l)
+        for bad in (raw.replace(row,b''),raw+row,raw.replace(row,row.replace(b'parent=7',b'parent=8'))):
+            self.assertFalse(source_job_observation(bad,7,19,relay_version=1)['observation_pass'])
+
+    def test_prefix_and_frozen_failure_partitions_keep_both_owners(self):
+        raw=fixture(post=True);r=post_phase_observation(raw,7,19,relay_version=1)
+        self.assertTrue(r['observation_pass'],r)
+        self.assertIsNone(r['prefix'][0]['intervals_us']['control_prefix_us'])
+        self.assertEqual(r['failures'][0]['current_partition']['total_us'],50)
+        self.assertTrue(all(v>=0 for v in r['failures'][0]['current_partition']['intervals_us'].values()))
+        row=next(l for l in raw.splitlines(keepends=True) if b' R1_RELAY_JOB version=1 slot=0 ' in l)
+        for bad in (raw.replace(row,b''),raw+row,raw.replace(row,row.replace(b'ticket=66',b'ticket=67'))):
+            self.assertFalse(post_phase_observation(bad,7,19,relay_version=1)['observation_pass'])

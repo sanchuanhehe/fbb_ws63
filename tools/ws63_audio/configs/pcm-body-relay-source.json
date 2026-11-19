@@ -1,0 +1,97 @@
+{
+  "version": 1,
+  "reference_recipe": "pcm-body-security-event.json",
+  "arguments": [
+    "--service-db",
+    "--service-properties",
+    "--service-config",
+    "--service-channel",
+    "--pcm-session",
+    "--startup-policy",
+    "ready-gate",
+    "--iob-open-lead-events",
+    "20",
+    "--parent-timeout-ms",
+    "5000",
+    "--pcm-duration-ms",
+    "3000",
+    "--pcm-body-periodic",
+    "--pcm-secure",
+    "--parent-fresh-pair",
+    "--pcm-layout-capture",
+    "--pcm-tx-envelope",
+    "--pcm-rx-envelope",
+    "--pcm-post-phases",
+    "--pcm-body-task-service",
+    "--pcm-rx-admission-trace",
+    "--pcm-body-host-budget-us",
+    "2000",
+    "--pcm-pre-tx-ingress",
+    "--pcm-tx-native-frontier",
+    "--pcm-source-priority",
+    "--pcm-restart",
+    "--pcm-tx-checked-copy",
+    "--pcm-tx-irq-cost",
+    "--pcm-ready-project",
+    "--pcm-host-stages",
+    "--pcm-host-history",
+    "--pcm-source-handoff",
+    "--pcm-post-tx-cost",
+    "--pcm-relay-source"
+  ],
+  "rounds": [
+    {
+      "index": 1,
+      "G": "23121301",
+      "arm": "R"
+    },
+    {
+      "index": 2,
+      "G": "23121305",
+      "arm": "R"
+    },
+    {
+      "index": 3,
+      "G": "23121305",
+      "arm": "R"
+    },
+    {
+      "index": 4,
+      "G": "23121301",
+      "arm": "R"
+    }
+  ],
+  "streams_per_boot": 2,
+  "source_trigger_ms": 3000,
+  "observation_seconds": 40,
+  "scope": "Four fixed real relay/public-pool to Host/native periodic BODY attempts; v2 producer and complete due-to-Host budget. Same media/layout/radio/cache/r1/2ms/credit; no RF, quality or recovery waiver.",
+  "device_effects": "Authorized301/305 app flash/nRESET; strict normal retirement before resource-only halt/read/resume; no other devices, wire or media parameters changed.",
+  "stop_rule": "Stop on unsafe retirement/resource debt or missing selected producer/Host identity evidence. Preserve quality FAILs and all attempts; no retry or forced cleanup.",
+  "images": {
+    "R": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-relay-source-node1-20261119-r3",
+        "files": {
+          "manifest.json": "49e652ad72466baa3b7220a466e3cd57225cfe22ae0479cc3fbe58b446b63417",
+          "ws63-audio.elf": "b56688ea5b9085e977004dcaaab44295c3f26ae99707152d54b6bc4dec279d7b",
+          "ws63-audio-sign.bin": "e35f3f1e58548aa42fbf100c2da6604aaf7d916de9fd89be5497d6112ab1564c"
+        },
+        "component_files": 454,
+        "component_same": true
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-relay-source-node2-20261119-r3",
+        "files": {
+          "manifest.json": "6eda208d46cf26029ed75e41c1f8b87252ff02282dbf9c5124e69fa792d11d58",
+          "ws63-audio.elf": "802d9afc0a854a50890c0f33f341a08d3357a6065b8220b2710cd6a487edcb55",
+          "ws63-audio-sign.bin": "26b91dfde08859e32508eee3dfa25988e0398ae9eddc8efc0d9be2cf94575c33"
+        },
+        "component_files": 454,
+        "component_same": true
+      }
+    ]
+  },
+  "full_acceptance": false
+}

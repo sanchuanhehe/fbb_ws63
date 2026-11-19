@@ -1156,3 +1156,51 @@ Host身份/区间核验，保留v1和所有旧FAIL；不能仅改UART版本或�
 RF仍309且未改接；它不阻塞具备条件的两板PCM/生命周期测试，唯一空口封装、
 第三方、原八轮FAIL、3ms/周期交付、逐补零、校准E2E、安全恢复、高格式/AUTO、
 普通SLE实板和长测/M0～M5均继续未完成。
+
+## 2026-11-20：relay SDK、分代计数契约与固定四轮就绪
+
+接5b3854d2的实际端点/work实现，开放精确保留BODY候选的
+`--pcm-relay-source`，不开放其他组合。manifest必须relay revision1与source-job
+version2一致；旧v1继续原规则。工具验证producer先产生/公开复制、Host随后接收
+同一parent/stream/index/ticket/post，实际Host enter/exit仍包住原回调。
+R1当前/前次源快照单独关联producer，Host分区不含另一个任务的产生时间；总3ms
+仍计算绝对due→Host返回。没有移动标记以缩短总预算。
+
+明确修正新v2的计数作用域：端点END/SOURCE_TIMING/RELAY_SOURCE_SCOPE是生存期
+累计，work SOURCE_JOB_SCOPE在每次START重置。新读取器要求恰好两代CYCLE/CYCLE_TIME、
+parent一致、单调generation、320B/10ms与时间顺序，分别以增量核对末代work和累计
+END；SOURCE_RUN仍只代表末代真实产生区间。拒绝样本独立RELAY_REJECT_PLAN保留原
+绝对计划时刻，不把不可用Host查询的due=0改名为有效来源。重复/缺失/冲突/错序
+或旧代不接受。旧v1历史`complete_owned_scope=false`及旧质量FAIL均保留，不反向
+改写为新v2通过。
+
+最新1502项工具测试及2项实际endpoint/core/work测试通过，后者clang ASan/UBSan/
+默认LSan，内核/FSM/时钟/native仍为夹具。两个真正启用relay的SDK与全部链接审计
+通过，454份组件源/头/构建文件与构建前冻结一致。两次node1工具审计失败也保存：
+r1错误传入无关函数关键字，r2仍查询被链接器移除的旧source_mark，均不是硬件
+失败；修正后r3成功，不删除旧结果。最终签名镜像SHA256：
+- node1：e35f3f1e58548aa42fbf100c2da6604aaf7d916de9fd89be5497d6112ab1564c
+- node2：26b91dfde08859e32508eee3dfa25988e0398ae9eddc8efc0d9be2cf94575c33
+
+两个ELF局部栈审计：producer入口144B、公开submit_before64B、submit内层96B，
+work kick32B；不把relay和Host顺序/异任务路径相加，也没有漏算push之后的addi。
+relay创建栈4KiB、Host8KiB不变；间接回调/ROM/IRQ上下文仍非完整上界，真实水位待测。
+音频组件已分配SRAM输入段137192B，其中可写137164B，不含对齐填充、厂商栈/动态
+峰值、EM和任务栈，不是整机RAM预算。
+
+证据：`artifacts/ws63-audio/relay-source-candidate-20261119-r1/`内含最终测试、
+两次失败与r3构建命令、源码SHA、两ELF栈审计、persistent-builds.json。临时根分区
+不足时构建到/tmp；现已逐文件SHA复制到artifacts，manifest原路径保持不变，
+所有失败/成功原始文件也精确归档为relay-candidate-builds.tar.xz，SHA256
+48279c9072af06fc1588a1b0e6a35ba0436733fa7e401128ff7422404f5d0a30。
+重现使用configs/pcm-body-relay-source.json的arguments加--control-node1或2，
+build_audio仅构建，`--artifact-root`仅允许仓库音频artifacts或/tmp子目录；临时产物
+必须持久化。archive/hash只证明原始字节完整，不证明硬件或质量成功。
+
+下一立即进行四轮R301/R305/R305/R301，冻结在上述JSON，不另加无关软件测试。
+每端两代nominal3s，40s仅观察；先旧E匹配ELF与round08 flash身份做retired-only
+13字段预检，再授权应用烧录/nRESET。正常STOP保留→START→RELEASE及资源静止后
+才允许快照/下一轮，不能强制清零。保持320B纯PCM、BODY323、F=B+4、D=F+3、MIC4、
+60ms缓存/r1/2ms/credit2/无线时隙及原验收器。首事件map/真实安装、标准BODY到正式
+任务回调和数字sink、补零/取消/UNKNOWN、TX退休分别报告。RF仍309未改接，因此
+唯一线上头/重复封装及跨芯片互通继续未知；不阻塞本次具备条件的两板验证。

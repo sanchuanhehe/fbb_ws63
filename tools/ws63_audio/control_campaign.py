@@ -342,6 +342,8 @@ def main():
                       'pcm_pre_tx_ingress_version':m.get('pcm_pre_tx_ingress_version',0),
                       'pcm_post_tx_cost_version':m.get('pcm_post_tx_cost_version',0),
                       'pcm_source_handoff_version':m.get('pcm_source_handoff_version',0),
+                      'pcm_relay_source_version':m.get('pcm_relay_source_version',0),
+                      'pcm_source_job_version':m.get('pcm_source_job_version',1 if m.get('pcm_source_jobs_audit') else 0),
                       'pcm_source_priority_version':m.get('pcm_source_priority_version',0),
                       'pcm_body_control_service_version':m.get('pcm_body_control_service_version',0),
                       'pcm_20ms_experiment':m.get('pcm_20ms_experiment',False),

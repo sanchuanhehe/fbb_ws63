@@ -8152,3 +8152,19 @@ Relay endpoint integration (C implementation/model, not SDK selection yet):
   Logs/source/builds:artifacts/ws63-audio/relay-endpoint-integration-20261119-r1/.
   No hardware operation this milestone; next fixed two-board matrix and limits
   are in delivery-time-contract.md. Existing tooling effect boundaries remain.
+
+Relay SDK selection and v2 producer/Host replay
+---------------------------------------------
+--pcm-relay-source requires the exact retained secure BODY handoff/post-TX
+profile. relay_source_evidence.py is a read-only helper: strict typed revision,
+producer/Host and frozen R1 identity joins, two-START counter deltas, lifetime
+balance, selected sized ELF call witnesses. It needs Python3 and existing
+manifest/UART/ELF-tool outputs; no device access, RF or whole-CFG proof. Legacy
+v1 readers and historical FAILs remain. Test with unittest discover; output
+is existing campaign JSON, not a second media queue or acceptance waiver.
+The new config pins four role-exchanged real hardware attempts after readiness.
+Build --artifact-root may use a /tmp child while repository source/ABI stays
+owned here; preserve raw failed and successful output under artifacts before
+removing transient copies. Raw archive and per-file SHA ledger are in
+relay-source-candidate-20261119-r1. New SDK hashes/static stack scope and fixed
+matrix are documented in delivery-time-contract.md; hardware is not yet run.
