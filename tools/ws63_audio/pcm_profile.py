@@ -310,7 +310,7 @@ def periodic_body_profile(build):
     from application_radio_role import policy as application_role_policy
     application_role_policy(build)
     due_first=build.get('pcm_body_due_first_version',0)
-    if type(due_first) is not int or due_first not in (0,1) or due_first and not (relay and ready and restart and not (provider or continuation)):
+    if type(due_first) is not int or due_first not in (0,1) or due_first and not (relay and ready and restart and not (provider or continuation or control)):
         raise ValueError('held-first entry requires original retained relay/ready BODY')
     partial=build.get('pcm_source_partial_version',0)
     if type(partial) is not int or partial not in (0,1) or partial and not relay:

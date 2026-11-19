@@ -306,13 +306,16 @@ def linked_source_priority(assembly,build=None,*,post_flush=False):
         once_per_Host_dataflow_proven=False,hardware_execution=False,full_acceptance=False)
 
 
-def linked_body_task_service(assembly,build=None,*,control_service=False,control_revision=1):
+def linked_body_task_service(assembly,build=None,*,control_service=False,control_revision=1,held_first=False):
     if type(control_service) is not bool:raise ValueError('typed BODY control-service selection required')
     if type(control_revision) is not int or control_revision not in (1,2):raise ValueError('typed BODY control revision required')
+    if type(held_first) is not bool or held_first and (control_service or build is None):
+        raise ValueError('explicit held-first requires actual ELF and excludes control checkpoints')
     names=('ws63_audio_control_poll','audio_service_session_body_task_service','ws63_service_channel_body_task_service',
         'ws63_service_channel_poll_rx_entry','ws63_native_iob_poll_budget','ws63_service_channel_poll_due','due_owned',
         'audio_backend_poll_rx','rx_poll','audio_ws63_host_flush_submissions')
     if control_service and control_revision==2:names+=('body_control_ready',)
+    if held_first:names+=('body_dispatch_owned',)
     selected=None
     if build is not None:
         from kernel_context_evidence import image_layout,selected_functions
@@ -347,6 +350,14 @@ def linked_body_task_service(assembly,build=None,*,control_service=False,control
             ('ws63_native_ssap_poll','ws63_native_llcp_poll','audio_service_session_channel_poll','audio_ws63_host_poll')),
         no_new_queue_source_or_log=not any(re.search(r'<[^>]*(?:alloc|printk|transmit|audio_submit|source_pcm|fsm_event|free)[^>]*>',arg) for _,_,arg in h),
         core_RX_only=not any(re.search(r'<[^>]*(?:tx_poll|sink_poll|control_poll|radio_poll|transmit|notify|alloc|printk)[^>]*>',arg) for _,_,arg in core))
+    held_proof=None
+    if held_first:
+        from body_due_first_evidence import linked as held_linked
+        held_proof=held_linked(assembly,build)
+        del checks['ingress_then_guarded_due_then_public_RX']
+        checks['held_then_ingress_then_same_dispatch']=all(held_proof['checks'].values())
+        checks['callback_STOP_fence']=edge('body_dispatch_owned','receive_admission')
+        checks['no_new_queue_source_or_log'] &= not any(re.search(r'<[^>]*(?:alloc|printk|transmit|audio_submit|source_pcm|fsm_event|free)[^>]*>',arg) for _,_,arg in bodies['body_dispatch_owned'])
     if control_service:
         root=bodies['ws63_audio_control_poll'];points,service_thunks=logical_tail_sites(root,'audio_service_session_body_task_service')
         llcp=_sites(root,'ws63_native_llcp_poll');prop=_sites(root,'audio_service_properties_connections_poll')
@@ -369,18 +380,20 @@ def linked_body_task_service(assembly,build=None,*,control_service=False,control
                 r'<[^>]*(?:ws63_native_|receive_admission|audio_backend_|audio_poll|transmit|audio_submit|printk|alloc|free|notify|timer)[^>]*>',arg)
                 for _,op,arg in ready)
     if not all(checks.values()):raise ValueError('BODY task-service ELF witnesses failed: '+repr(checks))
-    return dict(version=1+control_revision if control_service else 1,checks=checks,selected=selected,
+    return dict(version=4 if held_first else 1+control_revision if control_service else 1,checks=checks,selected=selected,
+        held_first_proof=held_proof,
         control_sites=points if control_service else [],
         control_tail_thunks=service_thunks+auth_thunks if control_service else [],
         auth_checkpoint_paths=auth_paths if control_service else [],
         scope='selected actual ELF edges/local CFG only; constant boundary selection/no-ingress semantics covered by actual C models, not all dataflow/CFG/IRQ/WCET or hardware quality',full_acceptance=False)
 
 
-def linked_rx_task_dispatch(assembly,build=None,body_task_service=False,*,control_service=False,control_revision=1):
+def linked_rx_task_dispatch(assembly,build=None,body_task_service=False,*,control_service=False,control_revision=1,held_first=False):
     if type(body_task_service) is not bool:raise ValueError('typed BODY task selection required')
     if type(control_service) is not bool or control_service and not body_task_service:raise ValueError('typed BODY control service requires BODY task selection')
     if type(control_revision) is not int or control_revision not in (1,2):raise ValueError('typed BODY control revision required')
-    if body_task_service:return linked_body_task_service(assembly,build,control_service=control_service,control_revision=control_revision)
+    if type(held_first) is not bool or held_first and not body_task_service:raise ValueError('typed held-first BODY selection required')
+    if body_task_service:return linked_body_task_service(assembly,build,control_service=control_service,control_revision=control_revision,held_first=held_first)
     names=('session_rx_task_dispatch','audio_backend_poll_rx','rx_poll','audio_session_backend_poll')
     if build is not None:
         from kernel_context_evidence import image_layout,selected_functions

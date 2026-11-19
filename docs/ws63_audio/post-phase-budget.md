@@ -1946,3 +1946,15 @@ G为对端）。两轮同角色次序AB/BA交替重复，每端两代名义3s、
 
 软件工具1531项通过；16个实际C sanitizer如上。仅候选实现及软件验证里程碑，
 未宣称实板收益/持续100SDU/s通过；高格式低时延/AUTO/安全恢复/SLE/长测仍未完成。
+
+首次bedd29c6 SDK node1在原linked_body_task_service的严格“ingress在先”检查处失败，
+未烧录。这是新候选故意改变的顺序，不能删掉检查。原默认模式继续旧检查；候选
+显式held_first/version4，核查询→前置同guard dispatch→native预算1→原dispatch及
+原due_owned全部实时围栏。GCC曾把inline后的busy写入/参数准备合并成内部thunk，
+通用只读thunk解码器有意拒绝写内存，因此没有放宽该通用解码器。候选改为显式
+noinline的单一body_dispatch_owned函数边界，默认模式仍always_inline保持原逻辑；
+两个候选调用都进入此同一有界函数。新局部CFG检查核前/后两调用、due→公开RX→
+STOP、禁止绕过due，不替代实际C分支/所有权测试或完整数据流证明。中间控制检查点
+与此候选暂不混用，build/manifest均拒绝。16实际C sanitizer重新通过，原r1失败
+留档，新SDK用r2；没有为满足审计改r1/门槛/载荷或把模型当实板。
+修订后1532工具通过（新增候选局部CFG与绕过反例）；原默认链接顺序检查未删除。

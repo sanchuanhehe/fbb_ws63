@@ -27,7 +27,7 @@ class HeldFirst(unittest.TestCase):
         periodic_body_profile(a);periodic_body_capture_profile({'23121301':a,'23121305':b})
         for k,v in (('pcm_body_due_first_version',True),('pcm_body_due_first_version',2),
             ('pcm_relay_source_version',0),('pcm_ready_project_version',0),
-            ('pcm_host_continuation_version',1),('pcm_controller_clock_provider_version',1)):
+            ('pcm_host_continuation_version',1),('pcm_controller_clock_provider_version',1),('pcm_body_control_service_version',1)):
             with self.subTest(k=k,v=v),self.assertRaises(ValueError):periodic_body_profile(dict(a,**{k:v}))
         with self.assertRaises(ValueError):periodic_body_capture_profile({'23121301':a,'23121305':dict(b,pcm_body_due_first_version=0)})
     def test_build_admission_before_device_or_output(self):
@@ -42,5 +42,21 @@ class HeldFirst(unittest.TestCase):
             with tempfile.TemporaryDirectory() as tmp,patch.object(build_audio,'ROOT',Path(tmp)),patch.object(sys,'argv',['build','rejected',*bad]),contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit):build_audio.main()
                 self.assertFalse((Path(tmp)/'artifacts').exists())
+    def test_explicit_candidate_local_CFG_keeps_same_guarded_dispatch(self):
+        from body_due_first_evidence import linked
+        import copy
+        h=[(16,'jal','ra,400 <audio_periodic_next_delivery>'),(20,'beqz','a0,20 <native>'),
+            (24,'jal','ra,100 <body_dispatch_owned>'),(28,'j','20 <native>'),
+            (32,'jal','ra,500 <ws63_service_channel_poll_rx_entry>'),(36,'jal','ra,100 <body_dispatch_owned>'),(40,'ret','')]
+        d=[(256,'jal','ra,600 <ws63_service_channel_poll_due>'),(260,'bnez','a0,114 <done>'),
+            (264,'jal','ra,700 <audio_backend_poll_rx>'),(268,'jal','ra,800 <receive_admission>'),(272,'ret',''),(276,'ret','')]
+        def check(main,dispatch):
+            selected={n:dict(instructions=v) for n,v in (('ws63_service_channel_body_task_service',main),('body_dispatch_owned',dispatch))}
+            with patch('kernel_context_evidence.image_layout',return_value={}),patch('kernel_context_evidence.selected_functions',return_value=selected):
+                return linked('SYNTHETIC CFG only',Path('/not-a-firmware'))
+        self.assertTrue(all(check(h,d)['checks'].values()))
+        for main,dispatch in ((h[1:],d),(h,d[:3]+d[4:]),(h+[(44,'jal','ra,700 <audio_backend_poll_rx>')],d),
+            (h,[(252,'j','108 <bypass>')]+d)):
+            with self.assertRaises(ValueError):check(main,dispatch)
 
 if __name__=='__main__':unittest.main()

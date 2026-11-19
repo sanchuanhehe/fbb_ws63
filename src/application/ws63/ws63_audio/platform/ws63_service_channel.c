@@ -2113,7 +2113,13 @@ static __attribute__((noinline)) audio_result body_control_ready(ws63_service_ch
     body_service_count(t,&t->ready_due);return AUDIO_OK;
 }
 #endif
+#ifdef WS63_AUDIO_PCM_BODY_DUE_FIRST
+/* Keep the shared guarded path an explicit sized boundary in this candidate;
+ * GCC otherwise folds its busy-store/argument setup into internal thunks. */
+static __attribute__((noinline)) audio_result body_dispatch_owned(ws63_service_channel *s)
+#else
 static inline __attribute__((always_inline)) audio_result body_dispatch_owned(ws63_service_channel *s)
+#endif
 {
     ws63_body_task_service_stats *t=&s->body_task_service;
     audio_result r=ws63_service_channel_poll_due(s,s->stream_generation);

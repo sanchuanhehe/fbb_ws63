@@ -1123,7 +1123,7 @@ def main():
             a.pcm_restart and a.pcm_ready_project and not a.pcm_controller_clock_use):
         p.error('--pcm-host-continuation requires the retained relay/handoff BODY ready baseline, excludes Controller provider')
     if a.pcm_body_due_first and not (a.pcm_body_periodic and a.pcm_restart and a.pcm_relay_source and
-            a.pcm_ready_project and not a.pcm_host_continuation and not a.pcm_controller_clock_use):
+            a.pcm_ready_project and not a.pcm_host_continuation and not a.pcm_controller_clock_use and not a.pcm_body_control_service):
         p.error('--pcm-body-due-first requires original retained relay/ready BODY')
     if a.pcm_client_radio_role and not (a.pcm_body_periodic and a.pcm_stop_cancel and a.pcm_restart and
             a.pcm_relay_source and a.pcm_ready_project and not a.pcm_host_continuation and not a.pcm_controller_clock_use):
@@ -1981,7 +1981,7 @@ def main():
         if a.pcm_rx_task_dispatch:
             from relay_budget_evidence import linked_rx_task_dispatch
             (out/'rx-task-dispatch-link-audit.json').write_text(json.dumps(linked_rx_task_dispatch(disassembly,out,a.pcm_body_task_service,
-                control_service=a.pcm_body_control_service,control_revision=2 if a.pcm_body_control_service else 1),indent=2)+'\n')
+                control_service=a.pcm_body_control_service,control_revision=2 if a.pcm_body_control_service else 1,held_first=a.pcm_body_due_first),indent=2)+'\n')
         if a.pcm_submit_drain:
             from relay_budget_evidence import linked_submit_drain
             (out/'submit-drain-link-audit.json').write_text(json.dumps(linked_submit_drain(disassembly,out),indent=2)+'\n')
