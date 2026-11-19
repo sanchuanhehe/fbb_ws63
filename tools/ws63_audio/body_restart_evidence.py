@@ -3,7 +3,7 @@
 Reuses the native/periodic/callback/STOP parsers. Single-stream timing, first
 raw packet and RF claims remain separate; no opaque result is promoted.
 """
-from pcm_profile import body_restart_policy
+from pcm_profile import body_restart_policy,service_duration_ms
 from pcm_restart_evidence import cycle_time_observation,cycle_sample_observation,cycle_native_observation,restart_observation
 from retained_restart_evidence import observation as retained_observation
 from stop_tail_evidence import cycle_tails
@@ -21,7 +21,7 @@ def observation(data,build,node):
     retained=retained_observation(data,1,windows)
     tail=cycle_tails(data,windows)
     journal=control_journal_observation(data,windows,[],version=2,baseline=True)
-    legacy=restart_observation(data,node)
+    legacy=restart_observation(data,node,duration_ms=service_duration_ms(build))
     from rx_identity_evidence import diagnostic_observation
     diagnostic=diagnostic_observation(data,windows[0]['parent'] if windows else 1,build.get('pcm_rx_identity_diag_version',1))
     marker=_row(data,'BODY_RESTART','version parent completed expected body_bytes pcm_bytes period_us irq','PCM')
@@ -30,7 +30,7 @@ def observation(data,build,node):
     copy=_row(data,'TX_COPY_SCOPE','generation checked rejected irq','PCM')
     checked=build.get('pcm_tx_checked_copy_experiment',False)
     if type(checked) is not bool:raise ValueError('typed native copy backend required')
-    checks=dict(scope=bool(marker and data.count(b'[AUDIOPCM] BODY_RESTART ')==1 and windows and
+    checks=dict(declared_source_window=legacy['checks']['advertised'],scope=bool(marker and data.count(b'[AUDIOPCM] BODY_RESTART ')==1 and windows and
         marker==dict(version=1,parent=windows[0]['parent'],completed=2,expected=2,body_bytes=323,pcm_bytes=320,
             period_us=10000,scope='retained-ISO-two-media-generations',irq=0)),
         timing_ownership=timing['observation_pass'],diagnostic_accounting=diagnostic['observation_pass'],callback_crc=samples['observation_pass'],
@@ -53,4 +53,5 @@ def observation(data,build,node):
     return dict(version=1,scope='two standard BODY media generations on one retained secure native channel; no RF/quality/E2E acceptance',
         checks=checks,observation_pass=all(checks.values()),timing=timing,samples=samples,native=native,
         retained=retained,tail=tail,journal=journal,legacy=legacy,streams=streams,copy_backend=copy,rx_diagnostic=diagnostic,
+        declared_source_duration_ms=service_duration_ms(build),
         full_acceptance=False,second_stream_raw_capture=False,standard_RF_proven=False,calibrated_E2E_proven=False)

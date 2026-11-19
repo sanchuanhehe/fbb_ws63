@@ -392,7 +392,10 @@ def main():
             profile=capture_profile(expected,pressure=a.tx_pressure_capture)
         else:profile=campaign_profile(expected,peer_reset=fault_delay is not None)
     except ValueError as error:p.error(str(error))
-    try:minimum_capture=(17000 if any(b.get('pcm_body_restart_version')==1 for b in expected.values()) else 16000) if a.body_transport_capture or a.periodic_body_capture else capture_budget_ms(expected)
+    try:
+        if a.periodic_body_capture:
+            minimum_capture=max(b["pcm_duration_ms"]*(2 if b.get("pcm_body_restart_version")==1 else 1) for b in expected.values())+15000
+        else:minimum_capture=16000 if a.body_transport_capture else capture_budget_ms(expected)
     except ValueError as error:p.error(str(error))
     if a.seconds*1000<minimum_capture:p.error('capture must cover every stream plus15s setup/cleanup margin')
     try:

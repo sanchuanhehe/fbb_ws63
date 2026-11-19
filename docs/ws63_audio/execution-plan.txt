@@ -1,3 +1,14 @@
+2026-11-19 标准BODY显式3s持续供给候选（goal ACTIVE，硬件待执行）
+承接a7ef4a2b，生产C无新增数据面或诊断改动。现有1s限制属于工具夹具，不是芯片容量
+或标准限制。仅为正常retained secure BODY STOP/START增加duration revision3、3000ms；
+历史revision2/1000ms、opaque入口与故障采集仍严格保留。对端必须同revision/时长，
+manifest及实际ELF duration_marker保持一致，采集预算按两代实际声明+15s计算。
+不开放新父鉴权/自动安全回连，不改BODY/align4/EM保护/PCM/60ms/r1/2ms/credit/无线。
+configs/pcm-body-duration.json冻结G301/G305/G305/G301四轮、每端两代名义3s、40s观察；
+观察窗不是源运行时间。通过必要工具门禁后直接两SDK和实板，不追加无关模型。
+按正式回调/内容/消费/补零/取消/时间/退休分别报告；原质量FAIL与M0～M5门槛不变。
+具体源码/构建/硬件证据见fault-recovery.txt后续记录；安全新代次future来源仍未闭合。
+
 2026-11-19 100e48a0 BODY四个父复位幸存端退休通过（goal ACTIVE）
 固定G301/T305、G305/T301两种映射，各板作为G/T幸存一次，4/4物理故障均执行；
 原整体FAIL不改。正式=消费204、91补零、16回调CRC、8首native BODY拆码通过；

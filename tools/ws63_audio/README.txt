@@ -1,3 +1,13 @@
+2026-11-19 标准BODY3s正常连续供给
+  configs/pcm-body-duration.json复用原构建/采集入口，只将显式源时长1s改3s；两代同一
+  secure native通道，duration revision3。revision2/1s旧结果不改，故障capture仍只准1s。
+  依赖、烧录与复位副作用同下方build_audio/control_campaign/periodic_native_snapshot。
+  python3 tools/ws63_audio/build_audio.py NEW --control-node N [配置arguments]
+  venv/python3 tools/ws63_audio/control_campaign.py NEW --node1-build BUILD1 --node2-build BUILD2 --client-serial SERIAL --periodic-body-capture --seconds 40 --full-window
+  原有--periodic-body-capture显式选取标准BODY，不能改用opaque成功替代。观察器校验
+  真实duration声明，记录实际源first/last；40s不等于持续40s，无RF或恢复通过声明。
+  固件/原UART/冻结manifest/精确命令/结果留artifacts；先静止再执行下一轮，不重试掩盖失败。
+
 100e48a0 fault hardware evidence
 -------------------------------
 Four fixed survivor-role faults observed; 204 formal=consumed,16 callback CRCs,

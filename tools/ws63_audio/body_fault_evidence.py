@@ -16,7 +16,8 @@ def capture_profile(expected):
     """Keep normal BODY admission; only the existing reset stimulus is added."""
     profile=periodic_body_capture_profile(expected)
     for b in expected.values():
-        if (body_restart_policy(b)!=1 or b.get('pcm_recovery_experiment') is not False or
+        if (body_restart_policy(b)!=1 or b.get('pcm_service_duration_version')!=2 or b.get('pcm_duration_ms')!=1000 or
+            b.get('pcm_recovery_experiment') is not False or
             b.get('pcm_rx_identity_diag_version')!=2 or type(b.get('pcm_rx_identity_diag_version')) is not int or
             b.get('pcm_tx_checked_copy_experiment') is not True):
             raise ValueError('BODY fault capture requires diagnostic2 checked-copy retained profile; automatic recovery remains closed')

@@ -27,6 +27,54 @@ class BodyRestart(unittest.TestCase):
         periodic_body_capture_profile(e)
         with self.assertRaises(ValueError):campaign_profile(e)
 
+    def test_explicit_three_seconds_keeps_retained_owner_and_duration_pair(self):
+        from pcm_profile import service_duration_ms
+        from body_fault_evidence import capture_profile as fault_profile
+        def longer(node):
+            return dict(restart_build(node),pcm_service_duration_version=3,pcm_duration_ms=3000)
+        a,b=longer(1),longer(2)
+        self.assertEqual(service_duration_ms(a),3000)
+        self.assertEqual(periodic_body_profile(a)['source_duration_ms'],3000)
+        periodic_body_capture_profile({'23121301':a,'23121305':b})
+        with self.assertRaises(ValueError):periodic_body_capture_profile({'23121301':a,'23121305':restart_build(2)})
+        for k,v in (('pcm_service_duration_version',2),('pcm_service_duration_version',True),
+            ('pcm_duration_ms',1000),('pcm_duration_ms',3010),('pcm_duration_ms',3000.0),
+            ('pcm_duration_explicit',False),('pcm_body_restart_version',0),('pcm_secure_experiment',False),
+            ('pcm_recovery_experiment',True),('pcm_receive_cache_ms',20)):
+            with self.subTest(k=k,v=v),self.assertRaises(ValueError):periodic_body_profile(dict(a,**{k:v}))
+        with self.assertRaises(ValueError):campaign_profile({'23121301':a,'23121305':b})
+        with self.assertRaises(ValueError):fault_profile({'23121301':dict(a,pcm_rx_identity_diag_version=2,
+            pcm_tx_checked_copy_experiment=True,pcm_recovery_experiment=False),'23121305':dict(b,
+            pcm_rx_identity_diag_version=2,pcm_tx_checked_copy_experiment=True,pcm_recovery_experiment=False)})
+
+    def test_three_seconds_build_uses_existing_duration_only_after_exact_scope(self):
+        import contextlib,io,json,sys,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import build_audio
+        recipe=json.loads((Path(__file__).parent/'configs/pcm-rx-diagnostic-prefix.json').read_text())['arguments']
+        flags=['--control-node','1']+recipe
+        flags[flags.index('--pcm-duration-ms')+1]='3000'
+        class Reached(Exception):pass
+        with tempfile.TemporaryDirectory() as folder,patch.object(build_audio,'ROOT',Path(folder)),patch.object(
+            build_audio,'audit_pcm_host_stack_inputs',side_effect=Reached),patch.object(sys,'argv',['build','candidate']+flags):
+            with self.assertRaises(Reached):build_audio.main()
+        for altered in (flags+['--pcm-recovery'],[x for x in flags if x!='--pcm-restart'],
+            [x if x!='3000' else '3010' for x in flags]):
+            with tempfile.TemporaryDirectory() as folder,patch.object(build_audio,'ROOT',Path(folder)),patch.object(
+                sys,'argv',['build','rejected']+altered),contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):build_audio.main()
+                self.assertFalse((Path(folder)/'artifacts').exists())
+
+    def test_restart_source_declaration_is_not_inferred_from_observation_window(self):
+        from pcm_restart_evidence import restart_observation
+        raw=b'[AUDIOPCM] INIT restart=1 duration_us=3000000\n'
+        self.assertFalse(restart_observation(raw,1)['checks']['advertised'])
+        self.assertTrue(restart_observation(raw,1,duration_ms=3000)['checks']['advertised'])
+        for v in (True,3000.0,3010,60000):
+            with self.assertRaises(ValueError):restart_observation(raw,1,duration_ms=v)
+        self.assertFalse(all(restart_observation(raw,1,duration_ms=3000)['checks'].values()))
+
     def test_missing_declaration_and_unverified_modes_remain_closed(self):
         b=restart_build()
         for k,v in [('pcm_body_restart_version',True),('pcm_body_restart_version',0),

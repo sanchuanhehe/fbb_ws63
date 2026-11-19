@@ -174,14 +174,16 @@ def cycle_sample_observation(data,node,windows):
         samples=samples,errors=errors,observation_pass=not errors,full_acceptance=False)
 
 
-def restart_observation(data,node):
+def restart_observation(data,node,*,duration_ms=1000):
     fields='index generation origin_us end_us submitted received consumed tx_error bad duplicate zero skipped rejected accepted delivered cancel_before cancel_after tx_used rx_used credits samples'.split()
     pattern=rb'\[AUDIOPCM\] CYCLE '+b' '.join(k.encode()+rb'=(\d+)' for k in fields)+rb' irq=0\r?\n'
     matches=list(re.finditer(pattern,data));rows=[dict(zip(fields,map(int,m.groups()))) for m in matches]
     samples=list(re.finditer(rb'\[AUDIOPCM\] CYCLE_SAMPLE cycle=(\d+) generation=(\d+) seq=(\d+) frame=(\d+) crc=([0-9a-f]{8}) capture_us=(\d+) irq=0\r?\n',data))
     events=list(re.finditer(rb'\[AUDIOPCM\] EVENT type=0 op=(\d+) result=0 state=(\d+) sync=0 generation=(\d+) irq=0\r?\n',data))
     expected=[(0,1,1),(1,2,1),(2,3,1),(3,4,1),(4,3,2),(3,4,2),(4,3,3),(5,0,4)]
-    checks={'advertised':node in (1,2) and data.count(b'restart=1')==1 and data.count(b'duration_us=1000000')==1,
+    if type(duration_ms) is not int or duration_ms not in (1000,3000):
+        raise ValueError('explicit1s/3s restart source window required')
+    checks={'advertised':node in (1,2) and data.count(b'restart=1')==1 and data.count(f'duration_us={duration_ms*1000}'.encode())==1,
         'rows':len(rows)==data.count(b'[AUDIOPCM] CYCLE ')==2,
         'sample_rows':len(samples)==data.count(b'[AUDIOPCM] CYCLE_SAMPLE ')==8,
         'lifecycle':[tuple(map(int,m.groups())) for m in events]==expected and data.count(b'[AUDIOPCM] EVENT ')==8,

@@ -1,3 +1,26 @@
+2026-11-19 标准BODY3s正常供给前置审查（硬件尚未执行）
+-----------------------------------------------------
+HEAD a7ef4a2b；git仅原.gitignore及20个iso_probe文件非本任务变更，无活动build/设备进程。
+上批四个fault survivor已真实退休，未恢复新父。当前ws63_native_crypto_epoch_bind明确拒绝
+RETIRED再次bind，parent_auth_arm及private material也禁止reuse；这些不能仅凭pending0
+删除。新父/安全future来源/旧SMP与原生handle代次仍需补齐，不将正常STOP/START算重连。
+本节点沿已批准同一父/同一secure ISO的正常STOP/START，显式延长供给验证，非另起方案。
+
+原BODY工具固定1000ms；C实际SOURCE_DURATION_US取构建宏且原ELF已校验duration_marker。
+新增工具duration revision3只准3000ms、原严格retained secure BODY；revision2/1000ms与
+opaque入口、故障capture均保持旧范围。对端revision/时长须一致，实际采集最小两代
+6s+15s=21s（config40s），正式观察器核对INIT的真实duration，保留原质量FAIL；不把
+声明时长代替source first/last。无生产C新增逻辑/队列/credit/周期/帧布局或数据面改动。
+P0=B+2、F=B+4、D=F+3、323B BODY/320B业务/MIC及EM保护继续生效。
+
+1454工具最终通过，原r1两错误/一失败、r2一失败均保留在body-duration-software-
+20261119-r1。一次编辑把revision3分支放入另一个revision2函数，范围3010负例抓出后
+纠正；未构建/刷入该中间版本。没有把这次Python门禁测试写成主机C模型或硬件通过，
+不重复已完成13个C模型。configs/pcm-body-duration.json冻结四轮G301/G305/G305/G301、
+每端两代名义3s源，40s观察；SDK/固件身份/就绪及实板结果将在该证据目录接续。
+不改r1/2ms/60ms/无线/封装，不开放secure新父恢复。首代或尾帧失败须按原规则保存，
+旧资源不静止就停止编排，不能reset强清后继续。目标仍ACTIVE与M0～M5未完成。
+
 2026-11-19 100e48a0 BODY四个有界父复位幸存端退休通过，完整goal仍ACTIVE
 -------------------------------------------------------------------------
 固定r3四次全部执行且没有补跑：
