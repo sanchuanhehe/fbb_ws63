@@ -1537,3 +1537,17 @@ media quality or queue semantics. Failed build remains at
 artifacts/ws63-audio/build-host-continuation-node1-20261120-r1/ and the original
 SDK driver/log at host-continuation-sdk-20261120-r1/. No device was accessed.
 Two complete SDK builds will use fresh r2 outputs before hardware freezing.
+
+2026-11-20 C candidate hardware freeze
+Both r2 SDKs and 71 selected linked audits per image completed. Component
+source 455 files matches 08e13410 and both build snapshots. Recipe
+tools/ws63_audio/configs/pcm-host-continuation.json freezes G301/G305/G305/G301,
+two 3s source streams per board, 40s observation, strict retirement and selected
+observers before next attempt. The source contract is unchanged 320B/10ms
+ordinary P clock, F=B+4/D=F+3, 60ms buffer, r1/2ms, two native credits.
+Node1 signed SHA c8ee25c107c9d486218cb7bf62d6b7107dd67822056ac156dbdc1c940cbb13b1;
+node2 0cf45f54febea87c0d7212a1f0939a2c4141e70a8b15b24f2c86a65afa5fce3d.
+Build commands/source/failed r1 are preserved in host-continuation-sdk-* under
+artifacts/ws63-audio. Before flash use U-installed exact ELF/receipts from
+body-controller round2; never interpret old RAM with the new candidate ELF.
+No hardware result, RF, temporal bound or promotion yet.

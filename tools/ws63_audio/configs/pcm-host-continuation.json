@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "reference_recipe": "pcm-body-relay-handoff.json",
+  "arguments": [
+    "--service-db",
+    "--service-properties",
+    "--service-config",
+    "--service-channel",
+    "--pcm-session",
+    "--startup-policy",
+    "ready-gate",
+    "--iob-open-lead-events",
+    "20",
+    "--parent-timeout-ms",
+    "5000",
+    "--pcm-duration-ms",
+    "3000",
+    "--pcm-body-periodic",
+    "--pcm-secure",
+    "--parent-fresh-pair",
+    "--pcm-layout-capture",
+    "--pcm-tx-envelope",
+    "--pcm-rx-envelope",
+    "--pcm-post-phases",
+    "--pcm-body-task-service",
+    "--pcm-rx-admission-trace",
+    "--pcm-body-host-budget-us",
+    "2000",
+    "--pcm-pre-tx-ingress",
+    "--pcm-tx-native-frontier",
+    "--pcm-source-priority",
+    "--pcm-restart",
+    "--pcm-tx-checked-copy",
+    "--pcm-tx-irq-cost",
+    "--pcm-ready-project",
+    "--pcm-host-stages",
+    "--pcm-host-history",
+    "--pcm-source-handoff",
+    "--pcm-post-tx-cost",
+    "--pcm-relay-source",
+    "--pcm-host-continuation"
+  ],
+  "rounds": [
+    {
+      "index": 1,
+      "G": "23121301",
+      "arm": "C"
+    },
+    {
+      "index": 2,
+      "G": "23121305",
+      "arm": "C"
+    },
+    {
+      "index": 3,
+      "G": "23121305",
+      "arm": "C"
+    },
+    {
+      "index": 4,
+      "G": "23121301",
+      "arm": "C"
+    }
+  ],
+  "streams_per_boot": 2,
+  "source_trigger_ms": 3000,
+  "observation_seconds": 40,
+  "scope": "Four fixed C one-native-Host-continuation observations. Ordinary P clock provider, retained relay/handoff BODY, 320B/10ms, same F/D/radio/cache/r1/2ms/credit. Two 3s source streams per endpoint;40s observation only. Compare preserved P samples without causal or RF claims.",
+  "device_effects": "Authorized301/305 app flash/nRESET; strict normal retirement before resource-only halt/read/resume; no other devices, wire or media parameters changed.",
+  "stop_rule": "Stop on unsafe retirement/resource debt or missing selected observer identities, including bounded Host continuation ledger. Quality FAIL is preserved; no retry or forced cleanup. No extra software-only phase before these four hardware rounds.",
+  "images": {
+    "C": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-host-continuation-node1-20261120-r2",
+        "files": {
+          "manifest.json": "c1a821535772a2fe6665a42c6e0f2768c589fe41e7ae51a7c92fefc55590adbc",
+          "ws63-audio.elf": "d756e27bc2f3e2e023e7589d0f7156d35c16dfe596dee935410cf4c668d3f02f",
+          "ws63-audio-sign.bin": "c8ee25c107c9d486218cb7bf62d6b7107dd67822056ac156dbdc1c940cbb13b1"
+        },
+        "component_files": 455,
+        "component_same": true,
+        "component_commit": "08e134108350ab588e4d74c804f41055cabf63cd"
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-host-continuation-node2-20261120-r2",
+        "files": {
+          "manifest.json": "3ac8d43103fd88ce6dcb62434f873b01ddce87b9a4f49743b6bda7d2c637b48b",
+          "ws63-audio.elf": "5c27843d25f5fcbc1e39317eee4fca26454356aacf668f5bd2cf9c3f28edf551",
+          "ws63-audio-sign.bin": "0cf45f54febea87c0d7212a1f0939a2c4141e70a8b15b24f2c86a65afa5fce3d"
+        },
+        "component_files": 455,
+        "component_same": true,
+        "component_commit": "08e134108350ab588e4d74c804f41055cabf63cd"
+      }
+    ]
+  },
+  "full_acceptance": false
+}

@@ -1,3 +1,13 @@
+2026-11-20 有界Host接续C两SDK完成，固定四轮即将实板，goal ACTIVE
+实现9762784c/精确计时helper审计08e13410；fresh r2两节点完整构建和链接审计通过，
+455组件文件与提交和各构建source快照一致。失败r1完整保留，未用失败镜像烧录。
+固定配方pcm-host-continuation.json：G301/305/305/301，每端两代约3s源，40s仅观察。
+C仅--pcm-host-continuation新增，原P ordinary clock/320B/10ms/F=B+4/D=F+3/60ms/
+r1/2ms/credit2/无线不变；禁止与Controller提供器U混合。首次用当前U G301/T305
+匹配旧ELF及Flash回执做13字段退休核查，再直接执行；第3轮同映射复用镜像，全部
+轮次保留FAIL，不重试、不清零仍引用资源。SDK通过不是硬件或3ms/质量通过。
+证据host-continuation-sdk-20261120-r2，原r1构建错误及旧P/U失败继续保留。
+
 2026-11-20 Host单次原生接续已实现，软件6C/1519工具通过，待SDK/实板
 P记录中timer通知可在原Host回调退出前到达，之后仍经过relay再排队；不是所有迟到
 同因。新隔离flag仅对原P retained relay/handoff BODY：回调、source job和原trace
