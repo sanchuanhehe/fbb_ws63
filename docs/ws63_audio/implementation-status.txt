@@ -1,3 +1,14 @@
+2026-11-19 实际relay端点/public池/Host交接已实现，goal ACTIVE
+接cc4364e6：隔离宏贯穿entry登记、纯PCM产生、公开池复制、原work及Host flush；
+RX/control/到期消费先交Host；note跨排队取消保留，旧epoch与未接收note不静默清除。
+共用helper补生成达到原100ms期限时的source-expired拒绝，避免误报参数错误。
+实际endpoint/core/work加六旧回归7/7 sanitizer；注入100ms产生+0.5ms Host仍按
+100.5ms总预算FAIL。内核/native/time为夹具，不是两板。默认Host BODY及普通SLE
+两SDK/既有链接审计通过，均未启用relay；普通SLE镜像仍255c42ba...，未实板回归。
+下一最小接入是v2 manifest/编译开关、producer/Host计时读取和call/stack核查，
+随后直接冻结两板候选并固定四轮G301/G305/G305/G301；保持参数与旧FAIL不变。
+本轮未烧录/复位。详delivery-time-contract.md及relay-endpoint-integration-20261119-r1。
+
 2026-11-19 relay/Host单槽生产者借用边界，goal ACTIVE
 接cab169e7：现有work槽新增隔离的relay生产者借用，重入/陈旧回调不能提前释放，
 生产者期间stop仍BUSY、FSM变化不enqueue；未新增任务/PCM池/credit或定时器。

@@ -208,7 +208,13 @@ static __attribute__((noinline)) void source_phase_finish(uint64_t now)
     source_count(&st->phase_attempts);
     if(s->phase_mask)source_count(&st->phase_submitted);
     if((s->phase_mask!=0 && s->phase_mask!=1 && s->phase_mask!=3 && s->phase_mask!=7) ||
-       !s->generation_enter_us || s->generation_enter_us<s->host_enter_us || s->generated_us<s->generation_enter_us ||
+       !s->generation_enter_us || s->generation_enter_us<
+#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+           (s->producer_enter_us?s->producer_enter_us:s->host_enter_us) ||
+#else
+           s->host_enter_us ||
+#endif
+       s->generated_us<s->generation_enter_us ||
        (s->phase_mask==0 && (s->submit_enter_us || s->submitted_us || s->flush_enter_us || s->flush_return_us || s->result==AUDIO_OK)) ||
        (s->phase_mask && (!s->submit_enter_us || s->submit_enter_us<s->generated_us || s->submitted_us<s->submit_enter_us || now<s->submitted_us)) ||
        (s->phase_mask>=3 && (!s->flush_enter_us || s->flush_enter_us<s->submitted_us || now<s->flush_enter_us)) ||
@@ -294,6 +300,17 @@ static __attribute__((noinline)) void source_host_leave(void)
         ws63_source_job_sample *r=&source_jobs.current;r->host_exit_us=now;
         r->valid=now>=r->generated_us && now>=r->host_enter_us && now>=r->due_us;
         source_count(&source_jobs.stats.completed);
+#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+            if(r->valid && r->producer_enter_us) {
+                r->valid=r->producer_exit_us>=r->producer_enter_us && r->host_enter_us>=r->producer_exit_us &&
+                    r->generated_us>=r->producer_enter_us && r->generated_us<=r->producer_exit_us;
+                if(r->valid) {
+                    uint64_t cost=r->producer_exit_us-r->producer_enter_us,gap=r->host_enter_us-r->producer_exit_us;
+                    if(cost>source_jobs.stats.max_producer_us)source_jobs.stats.max_producer_us=cost;
+                    if(gap>source_jobs.stats.max_producer_to_host_us)source_jobs.stats.max_producer_to_host_us=gap;
+                }
+            }
+#endif
         if(r->valid) {
             uint64_t duration=now-r->due_us,callback=now-r->host_enter_us;
             if(duration>source_jobs.stats.max_job_us)source_jobs.stats.max_job_us=duration;
@@ -362,6 +379,34 @@ audio_result ws63_native_work_source_mark(uint32_t parent,uint32_t generation,ui
     }
     osal_irq_restore(key);return r;
 }
+#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+audio_result ws63_native_work_source_external(const ws63_source_job_sample *p)
+{
+    if(!p)return AUDIO_E_ARGUMENT;
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(!source_context())r=source_reject(AUDIO_E_CONTEXT);
+    else if(!p->parent || p->parent!=source_jobs.stats.parent || !p->generation ||
+        p->generation!=source_jobs.stats.generation)r=source_reject(AUDIO_E_STALE);
+    else if(source_jobs.marked)r=source_reject(AUDIO_E_BUSY);
+    else if(source_jobs.stats.marks && p->index<=source_jobs.current.index)r=source_reject(AUDIO_E_STALE);
+    else if(!p->due_us || !p->producer_enter_us || p->producer_enter_us<p->due_us || p->generated_us<p->due_us ||
+        p->generated_us<p->producer_enter_us || p->producer_exit_us<p->generated_us ||
+        p->producer_exit_us>source_jobs.entered_us || p->result>AUDIO_OK ||
+        (p->result==AUDIO_OK && !p->ticket) || (p->phase_mask!=0 && p->phase_mask!=1) ||
+        p->generation_enter_us<p->producer_enter_us || p->generated_us<p->generation_enter_us ||
+        (p->phase_mask==0 && (p->result==AUDIO_OK || p->submit_enter_us || p->submitted_us)) ||
+        (p->phase_mask==1 && (p->submit_enter_us<p->generated_us ||
+            p->submitted_us<p->submit_enter_us || p->submitted_us>p->producer_exit_us)) ||
+        p->flush_enter_us || p->flush_return_us)
+        r=source_reject(AUDIO_E_ARGUMENT);
+    else {
+        source_jobs.current=*p;source_jobs.current.host_enter_us=source_jobs.entered_us;
+        source_jobs.current.host_exit_us=0;source_jobs.current.post=source_jobs.post;
+        source_jobs.marked=1;source_count(&source_jobs.stats.marks);
+    }
+    osal_irq_restore(key);return r;
+}
+#endif
 #ifdef WS63_AUDIO_PCM_POST_PHASES
 audio_result ws63_native_work_source_inputs(uint32_t parent,uint32_t generation,uint32_t index,uint64_t at,uint64_t submit,int called)
 {
@@ -570,7 +615,7 @@ static void notify(unsigned source)
         if(source==2)++work.stats.deadline_signals;
         if(source==3)++work.stats.control_signals;
         if(source==4)++work.stats.receive_signals;
-#ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
+#if defined(WS63_AUDIO_PCM_SUBMIT_DRAIN) || defined(WS63_AUDIO_PCM_RELAY_SOURCE)
         work.dirty|=1u<<source; /* source0=retirement,1=submit,2=deadline,3=control,4=RX */
 #else
         work.dirty=1;
@@ -605,7 +650,7 @@ audio_result ws63_native_work_defer_control(void)
     else if(control_handoff_post==work.stats.posted)r=AUDIO_E_BUSY;
     else {
         unsigned previous=work.dirty;
-#ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
+#if defined(WS63_AUDIO_PCM_SUBMIT_DRAIN) || defined(WS63_AUDIO_PCM_RELAY_SOURCE)
         work.dirty|=1u<<3;
 #else
         work.dirty=1;
@@ -760,6 +805,14 @@ int ws63_native_work_producer_owned(void)
     int owned=!osal_in_interrupt() && work.enabled && work.pending && work.producing &&
         work.producer && work.producer_tid==osal_get_current_tid();
     osal_irq_restore(key);return owned;
+}
+audio_result ws63_native_work_producer_reasons(uint32_t *out)
+{
+    if(!out)return AUDIO_E_ARGUMENT;
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(!ws63_native_work_producer_owned())r=AUDIO_E_CONTEXT;
+    else *out=work.dirty;
+    osal_irq_restore(key);return r;
 }
 #endif
 audio_result ws63_native_work_kick(void)

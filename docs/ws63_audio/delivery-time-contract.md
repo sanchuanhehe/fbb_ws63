@@ -1094,3 +1094,65 @@ Host完整SDU接受/原生提交分开；保持绝对周期、STOP/START代次�
 标明两个任务的真实起止，保留due→Host完成总预算及原Host callback范围，不用截短
 打点宣称达标。只有这些接通并构建冻结后才具备新候选硬件就绪条件；当前物理仍为
 旧A G301/T305，沿用八轮FAIL及全部M0～M5未完成项，无新增复位、烧录或RF操作。
+
+## 2026-11-19：实际端点/public pool/work 的relay交接实现
+
+接cc4364e6。隔离的`WS63_AUDIO_PCM_RELAY_SOURCE`现已贯穿`audio_entry`登记、
+`audio_pcm_endpoint_produce`、纯PCM产生、`audio_submit_before`固定池复制、原work
+enqueue和Host优先flush。应用输入仍是320B PCM；本提交不改变BODY/SDU编号、F/D、
+MIC、原生退休、credit2、缓存60ms、r1/2ms或无线配置。默认Host产生路径保留。
+源产生复用同一inline helper和endpoint_pcm；原pending槽的独占借用覆盖该scratch、
+端点计数与一个元数据note。没有新增PCM队列、任务或定时器。
+
+责任分工与取消：
+- relay只做纯PCM及公开池提交，不调用Host专用时钟查询、native take、原生TX、
+  RX分发或timer API；公开复制后立即可复用scratch。
+- Host继续处理控制/安全、原生收发、完整SDU、周期交付、正式回调、sink和唯一
+  timer。发送完成结果仍来自安全退休；没有把UNCONFIRMED改成成功。
+- 当前work理由位对该隔离模式保留retirement/submit/deadline/control/RX五类，
+  包括原CONTROL handoff，不再将布尔dirty误作唤醒原因。CONTROL/RX待处理，或
+  上次Host发布的RX/sink目标已到时，relay先让Host执行。该目标只是defer提示，
+  不是新的准入、精确r1、调度上界或安全授权；真实执行仍走原完整守卫。
+- note保留到实际Host接收；已排队Host被取消后不能覆盖note或重复产生该SDU。
+  Host接收时复核parent/stream、单调index、真实producer/submit时间及原scope。
+  STOP在产生期间和公开复制后分别由核心状态门槛及原取消路径处理。旧generation
+  不产生；START遇到旧未接收note明确失败，不能静默清空。
+
+时间语义v2：SOURCE_JOB_SCOPE只在该模式输出version=2，旧模式仍version=1。
+`RELAY_JOB_SAMPLE`关联parent/stream/index/ticket/实际Host post，给出取得借用后
+首个TCXO读数至产生/提交完成后的producer_exit；Host enter/exit仍包围原Host
+回调。`max_job_us`和3ms门槛仍是绝对due→Host返回，包含产生、排队、IRQ/抢占、
+原生工作与交接；另报producer区间及producer退出→Host进入，均为本板时钟。
+R1快照另有同身份RELAY记录，原POST/FLUSH记录保留，不以Host较短宣称总预算通过。
+
+测试暴露并修复共用helper的发送侧过期分类：若生成完成已达到原scheduled+100ms，
+不调用必然产生generated>=deadline参数错误的公开API，明确记source TIMEOUT。
+没有延长期限、重试、重定向SDU或接管过期数据；该attempt标记API未调用，不能
+混为公开接受后的TX过期、硬件flush或空口缺失。
+
+实际C组合结果：clang ASan/UBSan/默认LSan下，新增endpoint+public core+work.c
+与六项旧/所有权回归合计7/7。覆盖node1/2端点身份、复制后scratch重用、排队取消、
+CONTROL/RX/消费到期优先、旧stream、产生中及Host前STOP、实际credit耗尽、保留
+READY后再次START和最终RELEASE。注入100ms产生等待+0.5ms Host的模型仍报告
+总100.5ms及overrun1，Host区间0.5ms不替代总预算。测试中的时间、FSM、内核、
+timer和native transport为夹具，不是实测CPU、Controller指令、两板或时延验收。
+
+SDK回归：当前默认Host路径的加密BODY/node1和普通SLE/node1均构建及既有链接审计
+通过，456个冻结源码/头/构建文件未变；这两份构建没有启用relay。固件SHA256：
+- build-relay-integration-baseline-node1-20261119-r1：
+  b763e6dd77fbc9ce6ddb5b2a19994af94ba8e49b523306e6a3f32e2e1d8b848e
+- build-relay-integration-sle-node1-20261119-r1：
+  255c42bac3f7537a73ef18cbff116f945b169ddbc6691eea9e8945a1f48e64d1
+后者与此前SLE签名镜像相同，仍不是本轮SLE实板结果。命令、SDK/测试日志、源码
+冻结、ELF/map/固件和校验结果在relay-endpoint-integration-20261119-r1及上述构建。
+
+硬件就绪复核：本轮没有烧录/复位，最后物理确认仍旧A G301/T305。新relay尚不
+是可烧录SDK候选：build_audio/component.cmake还未开放该选择；旧source_job/
+post-phase读取器要求generation发生在Host enter后，不能用来通过v2。最小解除
+条件是同一版本受控manifest/编译选择、对应call/stack审计及v2端点+producer+
+Host身份/区间核验，保留v1和所有旧FAIL；不能仅改UART版本或跳过检查。
+接续本小里程碑后直接完成这些接入、两板候选SDK与固定四轮G301/G305/G305/G301
+（各端两代3s，40s仅观察）的就绪/实板验证，不追加与此接口无关的纯软件清单。
+RF仍309且未改接；它不阻塞具备条件的两板PCM/生命周期测试，唯一空口封装、
+第三方、原八轮FAIL、3ms/周期交付、逐补零、校准E2E、安全恢复、高格式/AUTO、
+普通SLE实板和长测/M0～M5均继续未完成。

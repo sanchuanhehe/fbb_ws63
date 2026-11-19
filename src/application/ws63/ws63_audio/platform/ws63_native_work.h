@@ -1,6 +1,9 @@
 #ifndef WS63_NATIVE_WORK_H
 #define WS63_NATIVE_WORK_H
 #include "ws63_audio.h"
+#if defined(WS63_AUDIO_PCM_RELAY_SOURCE) && defined(WS63_AUDIO_PCM_SOURCE_JOBS) && !defined(WS63_AUDIO_PCM_POST_PHASES)
+#error "Relay/source budget observation requires the actual public-submit and Host-flush phases"
+#endif
 #if defined(WS63_AUDIO_PCM_RESPONSE_PRIORITY) && !defined(WS63_AUDIO_PCM_RELAY_BUDGET)
 #error "Response priority experiment requires actual owner priority observations"
 #endif
@@ -39,6 +42,7 @@ audio_result ws63_native_work_kick(void);
  * stop during production returns BUSY, never permission to release user data. */
 audio_result ws63_native_work_set_producer(void (*producer)(void *),void *user);
 int ws63_native_work_producer_owned(void);
+audio_result ws63_native_work_producer_reasons(uint32_t *reasons);
 #endif
 #ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
 /* Producer task after a successful event wait: skip a stale consumed wake if
@@ -99,12 +103,20 @@ void ws63_native_work_observe_deadline(uint32_t generation,uint32_t token,uint64
 audio_result ws63_native_work_wake_read(unsigned index,ws63_native_work_wake_stats *,ws63_native_work_wake_sample *);
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_JOBS
+#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+#define WS63_SOURCE_JOB_VERSION_TEXT "2"
+#else
+#define WS63_SOURCE_JOB_VERSION_TEXT "1"
+#endif
 #define WS63_SOURCE_JOB_SAMPLES 4u
 #if defined(WS63_AUDIO_PCM_POST_PHASES) && defined(WS63_AUDIO_PCM_BODY_TASK_SERVICE)
 #define WS63_AUDIO_SOURCE_FLUSH_PROFILE 1
 #endif
 typedef struct {
     uint64_t due_us,generated_us,host_enter_us,host_exit_us;
+#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+    uint64_t producer_enter_us,producer_exit_us;
+#endif
     uint32_t parent,generation,index,ticket,post,valid;
     audio_result result;
 #ifdef WS63_AUDIO_PCM_POST_PHASES
@@ -121,6 +133,9 @@ typedef struct {
     uint32_t parent,generation,budget_us,marks,completed,overrun,rejected,clock_errors,samples,saturated;
     audio_result setup_result;
     uint64_t max_job_us,max_callback_us;
+#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+    uint64_t max_producer_us,max_producer_to_host_us;
+#endif
 #ifdef WS63_AUDIO_PCM_POST_PHASES
     uint32_t phase_attempts,phase_submitted,phase_flushed,phase_invalid;
     uint64_t max_generation_us,max_submit_us,max_before_flush_us,max_flush_us;
@@ -154,6 +169,12 @@ audio_result ws63_native_work_post_tx_cost_read(unsigned index,ws63_post_tx_cost
 audio_result ws63_native_work_source_scope(uint32_t parent,uint32_t generation,uint32_t budget_us);
 audio_result ws63_native_work_source_mark(uint32_t parent,uint32_t generation,uint32_t index,uint32_t ticket,
     uint64_t due_us,uint64_t generated_us,audio_result result);
+#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+/* Host task consumes one completed relay record. Preserves due->Host-return
+ * total and the actual Host bracket; generation before Host entry is explicit.
+ * No PCM/resource custody is transferred by this metadata API. */
+audio_result ws63_native_work_source_external(const ws63_source_job_sample *);
+#endif
 audio_result ws63_native_work_source_read(unsigned index,ws63_source_job_stats *,ws63_source_job_sample *);
 #ifdef WS63_AUDIO_PCM_POST_PHASES
 /* Only the currently executing owning Host post and its marked source may

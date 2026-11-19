@@ -8137,3 +8137,18 @@ Relay producer ownership foundation (not an enabled SDK/PCM candidate):
   Raw outputs:artifacts/ws63-audio/relay-source-ownership-20261119-r1/.
   Endpoint/wake-reason/timing-contract integration and real hardware are pending;
   neither the earlier8 FAILs nor the3ms due-to-Host budget are reclassified.
+
+Relay endpoint integration (C implementation/model, not SDK selection yet):
+  audio_entry registers the existing relay producer under the isolated macro;
+  actual endpoint/public fixed pool/work.c tests cover copy ownership, queued
+  cancellation, STOP in generation and before Host, credit exhaustion, READY
+  START reuse and RELEASE.7 related sanitizer targets pass. Slow-source model
+  retains100.5ms TOTAL versus0.5ms Host, so overrun is not hidden by task split.
+  Source expiry at the unchanged scheduled+100ms boundary is rejected before
+  the API, with no new deadline/copy; it is not a native flush or air result.
+  SOURCE_JOB_SCOPE v2 and RELAY_JOB/R1 metadata require explicit matching
+  manifest, reader and call/stack audits before SDK enabling; v1 stays strict.
+  Two current SDK builds validate ONLY legacy Host BODY and ordinary SLE.
+  Logs/source/builds:artifacts/ws63-audio/relay-endpoint-integration-20261119-r1/.
+  No hardware operation this milestone; next fixed two-board matrix and limits
+  are in delivery-time-contract.md. Existing tooling effect boundaries remain.

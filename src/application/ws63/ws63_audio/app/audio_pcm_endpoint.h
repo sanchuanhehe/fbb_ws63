@@ -1,6 +1,9 @@
 #ifndef AUDIO_PCM_ENDPOINT_H
 #define AUDIO_PCM_ENDPOINT_H
 #include "ws63_audio.h"
+#if defined(WS63_AUDIO_PCM_RELAY_SOURCE) && (!defined(WS63_AUDIO_PCM_SOURCE_PRIORITY) || !defined(WS63_AUDIO_PCM_SOURCE_JOBS) || !defined(WS63_AUDIO_PCM_POST_PHASES))
+#error "Relay PCM endpoint requires the guarded priority/submit/Host job pipeline"
+#endif
 #ifndef WS63_AUDIO_PCM_DUE_ENTRY
 #define WS63_AUDIO_PCM_DUE_ENTRY 0
 #endif
@@ -34,6 +37,9 @@ audio_result audio_pcm_endpoint_init_format(audio_context *context,unsigned node
     const audio_pcm_format *format);
 /* Owning Host task only; 0=running, 1=completed lifecycle, negative=failure. */
 int audio_pcm_endpoint_poll(void);
+#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+void audio_pcm_endpoint_produce(void *unused);
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_PRIORITY
 /* Same owning-task poll, only when the established absolute source is due.
  * No startup realignment, radio admission or time-target change. *ran tells

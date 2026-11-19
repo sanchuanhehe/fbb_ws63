@@ -25,6 +25,9 @@ static audio_result delayed_generate(const audio_pcm_format *f,audio_pcm_pattern
 {
     audio_result r=audio_pcm_generate_frame(f,pattern,seed,first,out,capacity);
     if(r==AUDIO_OK)clock_us+=generation_delay;
+#ifdef TEST_PCM_GENERATION_HOOK
+    TEST_PCM_GENERATION_HOOK();
+#endif
     return r;
 }
 static uint32_t deadline_gen;
@@ -884,6 +887,16 @@ static void actual_generation_observation(void)
     assert(core.tx[0].generated_us==planned+1250 && core.tx[0].deadline_us==planned+100000);
     assert(audio_poll(&core)==AUDIO_OK);
 }
+static void expired_generation_is_not_an_api_argument_error(void)
+{
+    init(1);uint64_t planned=endpoint.origin;clock_us=planned;
+    generation_delay=100000;
+    assert(audio_pcm_endpoint_poll()==AUDIO_E_TIMEOUT);
+    generation_delay=0;
+    assert(endpoint.source_run.generated==1 && endpoint.source_run.last_us==planned+100000 &&
+        endpoint.reject_expired==1 && endpoint.rejected==1 && !endpoint.submitted &&
+        !core.stats.tx_used && core.stats.credits==2 && !transmissions && !deadline_active);
+}
 static void collect_before_generation_gate(void)
 {
     init(1);unsigned before=transmissions;uint32_t next=endpoint.next;
@@ -922,6 +935,7 @@ int main(void)
     initial_source_alignment();
     source_alignment_query_bracket();
     actual_generation_observation();
+    expired_generation_is_not_an_api_argument_error();
     collect_before_generation_gate();actual_source_run_observations();
     init_for_parent(1,7); /* failed attempts before first public Host attachment */
     inject(0,0,0);assert(audio_pcm_endpoint_received_frames(7)==1);

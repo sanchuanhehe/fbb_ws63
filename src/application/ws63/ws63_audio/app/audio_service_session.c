@@ -925,10 +925,14 @@ static __attribute__((noinline)) void source_job_report(void)
 {
     audio_result r=ws63_native_work_source_read(0,&source_job_stats,NULL);
     const ws63_source_job_stats *s=&source_job_stats;
-    osal_printk("[AUDIOPCM] SOURCE_JOB_SCOPE result=%d version=1 parent=%u generation=%u budget_us=%u marks=%u completed=%u overrun=%u rejected=%u clock_errors=%u samples=%u saturated=%u setup_result=%d max_job_us=%llu max_callback_us=%llu capacity=4 irq=0\r\n",
+    osal_printk("[AUDIOPCM] SOURCE_JOB_SCOPE result=%d version=" WS63_SOURCE_JOB_VERSION_TEXT " parent=%u generation=%u budget_us=%u marks=%u completed=%u overrun=%u rejected=%u clock_errors=%u samples=%u saturated=%u setup_result=%d max_job_us=%llu max_callback_us=%llu capacity=4 irq=0\r\n",
         r,s->parent,s->generation,s->budget_us,s->marks,s->completed,s->overrun,s->rejected,s->clock_errors,
         s->samples,s->saturated,s->setup_result,(unsigned long long)s->max_job_us,(unsigned long long)s->max_callback_us);
     if(r!=AUDIO_OK)return;
+#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+    osal_printk("[AUDIOPCM] RELAY_JOB_SCOPE version=1 parent=%u generation=%u max_producer_us=%llu max_producer_to_host_us=%llu total=due-to-Host-return host=original-callback irq=0\r\n",
+        s->parent,s->generation,(unsigned long long)s->max_producer_us,(unsigned long long)s->max_producer_to_host_us);
+#endif
 #ifdef WS63_AUDIO_PCM_POST_PHASES
     osal_printk("[AUDIOPCM] SOURCE_POST_SCOPE version=1 parent=%u generation=%u attempts=%u submit_returns=%u flush_returns=%u invalid=%u max_generation_us=%llu max_submit_us=%llu max_before_flush_us=%llu max_flush_us=%llu irq=0\r\n",
         s->parent,s->generation,s->phase_attempts,s->phase_submitted,s->phase_flushed,s->phase_invalid,
@@ -963,6 +967,11 @@ static __attribute__((noinline)) void source_job_report(void)
             i,v->parent,v->generation,v->ticket,c->switches,(unsigned long long)c->away_us,c->maximum_task,(unsigned long long)c->task_begin_us,(unsigned long long)c->task_end_us);
 #endif
         const ws63_source_job_sample *p=&source_job_row;
+#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+        osal_printk("[AUDIOPCM] RELAY_JOB_SAMPLE version=1 slot=%u parent=%u generation=%u post=%u index=%u ticket=%u producer_enter_us=%llu producer_exit_us=%llu irq=0\r\n",
+            i,p->parent,p->generation,p->post,p->index,p->ticket,
+            (unsigned long long)p->producer_enter_us,(unsigned long long)p->producer_exit_us);
+#endif
         osal_printk("[AUDIOPCM] SOURCE_JOB_SAMPLE slot=%u parent=%u generation=%u index=%u ticket=%u post=%u due_us=%llu generated_us=%llu host_enter_us=%llu host_exit_us=%llu valid=%u result=%d irq=0\r\n",
             i,p->parent,p->generation,p->index,p->ticket,p->post,(unsigned long long)p->due_us,
             (unsigned long long)p->generated_us,(unsigned long long)p->host_enter_us,(unsigned long long)p->host_exit_us,p->valid,p->result);
@@ -1114,6 +1123,11 @@ static __attribute__((noinline)) void r1_failure_report(void)
             (unsigned long long)h->host_enter_us,h->previous_post,(unsigned long long)h->previous_exit_us);
 #ifdef WS63_AUDIO_PCM_POST_PHASES
         const ws63_source_job_sample *j=&h->source;
+#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+        osal_printk("[AUDIOPCM] R1_RELAY_JOB version=1 slot=%u post=%u kind=%u source_post=%u parent=%u generation=%u index=%u ticket=%u producer_enter_us=%llu producer_exit_us=%llu irq=0\r\n",
+            i,h->post,h->source_kind,j->post,j->parent,j->generation,j->index,j->ticket,
+            (unsigned long long)j->producer_enter_us,(unsigned long long)j->producer_exit_us);
+#endif
         osal_printk("[AUDIOPCM] R1_SOURCE_POST version=1 slot=%u post=%u kind=%u source_post=%u parent=%u generation=%u index=%u ticket=%u mask=%u due_us=%llu generation_enter_us=%llu generated_us=%llu submit_enter_us=%llu submitted_us=%llu flush_enter_us=%llu flush_return_us=%llu host_enter_us=%llu host_exit_us=%llu valid=%u submit_result=%d flush_result=%d irq=0\r\n",
             i,h->post,h->source_kind,j->post,j->parent,j->generation,j->index,j->ticket,j->phase_mask,
             (unsigned long long)j->due_us,(unsigned long long)j->generation_enter_us,(unsigned long long)j->generated_us,

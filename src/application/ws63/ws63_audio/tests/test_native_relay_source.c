@@ -40,6 +40,10 @@ static void producer(void *p)
     irq=1;assert(!ws63_native_work_producer_owned());
     assert(ws63_native_work_kick()==AUDIO_E_CONTEXT);
     ws63_native_work_notify_deadline();irq=0;
+    uint32_t reasons=0;
+    assert(ws63_native_work_producer_reasons(&reasons)==AUDIO_OK && (reasons&4u));
+    ws63_native_work_notify_receive();ws63_native_work_notify_control();ws63_native_work_notify_submission();ws63_native_work_notify();
+    assert(ws63_native_work_producer_reasons(&reasons)==AUDIO_OK && reasons==31u);
     if(previous_run) {
         unsigned before=hosts;
         tid=7;previous_run(previous_instance,0,previous_argument);
@@ -69,6 +73,9 @@ static void start(void)
 }
 int main(void)
 {
+    uint32_t unchanged=123;
+    assert(ws63_native_work_producer_reasons(&unchanged)==AUDIO_E_CONTEXT && unchanged==123);
+    assert(ws63_native_work_producer_reasons(NULL)==AUDIO_E_ARGUMENT);
     assert(!ws63_native_work_producer_owned());start();
     assert(ws63_native_work_kick()==AUDIO_OK && produces==1 && posts==1 && hosts==0);
     assert(ws63_native_work_set_producer(producer,&user)==AUDIO_E_BUSY);
