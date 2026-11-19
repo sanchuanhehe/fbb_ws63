@@ -1,3 +1,70 @@
+2026-11-19 6b64ebd8 标准BODY3s四轮实板完成（goal仍ACTIVE）
+---------------------------------------------------------
+固定新矩阵全部执行，无重试/挑选/追加轮次；G301/G305/G305/G301。每端每轮在同一
+已鉴权父/同一ISO通道上运行两代名义3s，16段源first→last实际2.989516..3.020367s。
+40s是单轮观察窗口，不能记为40s持续PCM；T端正常远端STOP前可多生成几个周期。
+
+轮次  G/T板号     G正式=消费  T正式=消费  G/T补零  父map联合revision  资源
+1     301/305    498          526          96/74     1..7              两端13字段0
+2     305/301    443          596          149/3     1..7              两端13字段0
+3     305/301    425          526          169/72    1..7              两端13字段0
+4     301/305    444          596          146/4     1..8              两端13字段0
+
+八端均selected-parent revision2/MEDIA update0；每端保留6条实际CHANGE父图，原
+first pin+实际选择快照+原4条工作tail组成前三轮1..7、末轮1..8。末轮实际IOB仍用
+1..7；revision8是之后的父更新，G快照approved/settled0、T为1，没有IOB使用它，
+不声称两端在此刻已共同确认/实际安装8。首8事件、首/当前/变化event的
+身份、实际SED/LM读回、相同effective instant、完整reservation及原READY plan检查
+通过。正常父分类继续运行，没有固定全信道或关自适应。原历史修订0的缺2/3轮仍FAIL。
+新增机制只证明这批有界数据；8-change cap保持，溢出/缺失仍FAIL，不能据此声称已
+满足一小时连续历史观测或完整逐事件第三方验证。
+
+正常协议与正式路径：原生RX→BODY拆头/完整SDU→周期队列→任务PCM回调→数字sink，
+八端正常CONFIGURE/OPEN/START/STOP/START/STOP/RELEASE通过局部生命周期观察。首STOP
+保留关联并复用同一secure child，63个已正式交付尾帧均DRAIN消费、取消/过期0，未把
+STOP等同RELEASE。各轮两个最终13字段全0且CPU恢复；native4802次提交/装载/安全退休/
+Host取完成逐类相等，free2、queued/inflight/done0，无native取消/过期。提交接受、
+资源退休、空口结果与对端正式交付仍分开，TX UNCONFIRMED原义和旧整体FAIL保留。
+
+实际源生成4818、公开接受4803、正式内容回调4054、实际数字消费4054（有效业务
+1297280B），补零713，内容/重复/ISR应用错误0；64条正式callback独立CRC验证通过，
+16条首native TX/RX BODY独立拆码与同次对端首捕获匹配。这不是全部帧跨端关联或
+第二代原生raw envelope证明，更不是空口唯一封装/第三方互通/准时消费与E2E通过。
+公开拒绝15、native比公开接受少1，原UART缺逐票据公开结果映射，不把1直接命名为
+某空口错误或将public tx_error统一改成功/超时。无需发送成功也须归还安全退休credit。
+
+原始质量FAIL不改：Host准入晚220、派发晚459、native RX错误36、补零713分别报告。
+前两项有直接软件决策计数；36个raw状态未解释成CRC/MIC/flush，UNKNOWN不改为空口
+丢包。不能把679个Host迟到、36个原生错误和713补零直接逐帧相减/一一对应。当前
+缺少完整零帧匹配，不做稳态丢包率或净改善结论。首轮原duration-only的53准入晚/
+45派发晚、native错误0也是独立旧结果，未挪成本候选数据或推断全部漏交均为无线。
+
+原单流periodic_chain观察在retained两代仍FAIL，完整source/RX/r1全程证据未闭合；
+新局部retained生命周期/实际首捕获与map观察分别通过，不能把它们升级成完整周期
+定时验收。2ms是本地交付门槛，offset-only仍非物理误差界。数字consume计数不等于
+按时消费；没有直接相减两端时钟，无校准E2E/100ms/新版30ms结论。Host有限记录峰
+4228/8192、overflow0，仅为这些checkpoint，不是所有IRQ/ROM/安全/异常栈上界。
+
+首次离线seal错误地将所有父latest固定期待7，末轮实际有未用于IOB的revision8，
+原assert失败保留seal-first-failure.log；按原UART/冻结结果纠正文档和离线断言，
+未修改生产验收器、map选择、原结果或任何数据。
+所有4个原control-result pass=false，冻结在各轮的观察器独立回放与原JSON逐字段
+相同。原始UART、reset/flash元数据、完整构建/ELF/map/签名、只读快照、来源tar、
+命令、初始工具/模型/SDK拒绝和原失败均保留。索引/精确提交号见
+artifacts/ws63-audio/body-selected-map-hardware-20261119-r1/input-sha256.json及
+commit-receipt.json；原停止矩阵另在body-duration-hardware-20261119-r1。
+复核（只读旧捕获/写分析，不操作设备；从repo根执行）：
+  /home/sanchuanhehe/.hs-fbb/venv/bin/python3 artifacts/ws63-audio/body-selected-map-hardware-20261119-r1/seal.py
+SDK/固件SHA与重建argv见body-selected-map-software-20261119-r1/candidate-freeze.json。
+正式工具/副作用及固定矩阵见tools/ws63_audio/README.txt、configs/pcm-body-duration.json。
+最终G301/T305静止，无活动PCM或build/hardware进程；未碰309/E310、LA或ES8311。
+
+下一步继续实际Host等待/投影/准入/派发与绝对播放预算闭环，把本批已证Host原因
+接回planner；不通过改r1/2ms/缓存/credit掩盖。新父加密future fence/安全自动回连
+仍禁止，需独立补齐，不把正常同通道START当恢复。高格式低时延、实际AUTO更新/
+readback、同步/零帧逐次归因、安全、普通SLE、RF第三方、1h/24h/1000循环/100次
+恢复与全部未修订M0～M5继续未完成，不能因本项或有限CRC/退休通过关闭goal。
+
 2026-11-19 6b64ebd8 BODY选图证据修复候选冻结
 -----------------------------------------
 两个SDK成功，manifest selected-parent2/MEDIA update0，三个实际ELF捕获/退休输出链接

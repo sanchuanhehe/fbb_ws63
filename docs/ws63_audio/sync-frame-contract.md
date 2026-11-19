@@ -1,3 +1,11 @@
+2026-11-19 实板接续6b64ebd8：16段标准BODY名义3s，四轮交换G/T板号并重复，
+4054正式PCM回调且实际数字消费4054，64独立callback CRC、首native TX/RX16条BODY
+拆码通过；同通道STOP/START、63尾帧DRAIN、最终RELEASE和所观察资源正常退休。
+本次仅复用实际选图证据补齐连续父map1..7，不改F=B+4/D=F+3、320B/323B、MIC、
+对齐、EM保护或线上字段；未盲写P0−2。713补零和Host迟到/native错/UNCONFIRMED
+仍保留，完整两代周期定时未闭合；不据两板内容一致证明空口唯一封装或第三方互通。
+详[fault-recovery.txt](fault-recovery.txt)最新节与body-selected-map-hardware-20261119-r1。
+
 最新故障实板：100e48a0四个固定父复位幸存端均经正式BODY链接收，204正式=消费，
 16冻结callback CRC、8首native BODY独立拆码；原整体FAIL不改，4个幸存端closing0/
 13资源字段0/credit2。没有自动重连、连续PCM/空口唯一封装/第三方通过。F=B+4、

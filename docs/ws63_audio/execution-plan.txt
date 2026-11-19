@@ -1,3 +1,18 @@
+2026-11-19 6b64ebd8 标准BODY3s两角色重复实板（goal ACTIVE）
+四轮固定G301/G305/G305/G301，每端两代3s；16段actual first→last2.989516..3.020367s，
+40s仅观察。复用MEDIA实际选图witness到BODY（selected-parent2、MEDIA0），八端连续
+父map联合1..7或1..8/首8/live读回/完整span通过；原duration-only缺2/3首轮FAIL及后三轮未执行
+保留，不回填。工作history4、change cap8、PCM/BODY/align4/EM/r1/2ms/60ms/credit/
+无线均不改。C模型4/4、工具1455、两SDK；static输入130496(+1904观察元数据)、OPEN2912。
+新四轮正常STOP保留通道/START复用/RELEASE及8端13字段0，63正式尾帧全消费；native
+4802安全退休/credit对账，公开4803与native差1未逐票据定位，UNCONFIRMED不变。
+4818生成→4054正式=消费，713补零、220Host准入晚/459派发晚/36native错误分别记账；
+内容/重复/ISR错误0、64CRC通过，不作逐帧补零归因或稳态丢包率/准时/E2E/RF通过。
+原4总FAIL、retained两代完整periodic_chain未闭合；仅局部生命周期/map成立。Host
+有限峰4228/8192非上界。精确SHA/重现/封存/原失败见fault-recovery.txt最新节与
+body-selected-map-hardware-20261119-r1。最终G301/T305静止。下一实际Host时间预算
+及安全新父future fence/恢复，原高格式低时延/AUTO/SLE/第三方/长测/M0～M5均未完成。
+
 2026-11-19 标准BODY显式3s持续供给候选（goal ACTIVE，硬件待执行）
 承接a7ef4a2b，生产C无新增数据面或诊断改动。现有1s限制属于工具夹具，不是芯片容量
 或标准限制。仅为正常retained secure BODY STOP/START增加duration revision3、3000ms；
