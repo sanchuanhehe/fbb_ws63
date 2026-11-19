@@ -1,3 +1,16 @@
+2026-11-19 e341f99c新四轮两角色硬件完成，goal ACTIVE
+G301/G305/G305/G301均正常STOP保留/再次START/最终RELEASE，8新HCI状态事件
+同record/parent/release身份检查通过；不是旧reason28根因修复或安全自动恢复。
+4098正式=数字消费/内容重复ISR0，62尾帧DRAIN，4815原生接受=退休=取回/credit2；
+公开另3 expired、5提交拒绝独立，TX仍UNCONFIRMED。176准入迟拒/488派发晚/18原生
+错/673补零，四原质量及周期chain仍FAIL；16段源首末2.989449..3.030172s，40s只观察。
+8终态+2预检13资源全0/CPU恢复；当前E G301/T305，无活动实验。c8f8fdaa只收紧
+不可能的reader计数，不改固件/原判据。3268输入SHA、64 callback CRC/8端BODY及
+TXPD布局见sle-host-crypto-reference.md及security-event-context-hardware-20261119-r1。
+下一继续G3ms预算（末代1189/1200超标、max6548us）与正式周期交付；不动r1/2ms/
+缓存/credit/无线。RF/第三方/逐补零/校准E2E/安全恢复/SLE/高目标/AUTO/长测/M0～M5
+继续未完成。旧D第3轮FAIL/第4轮未执行不变，不将此次正常四轮当其补跑。
+
 2026-11-19 接3b44fce1：入站加密状态事件身份修复，goal ACTIVE
 先核对原reason28父失败与既有恢复禁令，不改超时/缓存/r1/2ms/credit/无线。已证
 HCI0x0011/4B参数在排队后按handle查record，补同一20票据的record/parent/release

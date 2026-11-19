@@ -2596,3 +2596,9 @@ bare探针2288→2304、clock offset0→16，不把该bare总尺寸冒充带全�
   capture与current在不同调用阶段，不机械相加；原厂lookup、FSM、ROM、IRQ及安全
   间接consumer开销不计全，不声称全路径峰值。8KiB栈/7KiB工程余量门槛保持，
   本软件节点没有新增实板栈水位结论；后续真实两板结果另记。
+
+2026-11-19 e341f99c四轮真实两角色BODY：144个阶段栈样本，8192B共享Host任务、
+  max4116B/overflow0，本轮未超过7KiB工程门槛。仅已记录路径，非安全/异常/ROM
+  与全部context完整界。组件静态136440B输入保持；时间3ms预算另有1189/1200
+  最后源代G超标/max6548us，不能用栈余量宣称实时预算达标。证据
+  security-event-context-hardware-20261119-r1/summary.json及原始HOST_STACK_PHASE。

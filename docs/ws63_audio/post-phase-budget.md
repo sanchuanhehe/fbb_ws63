@@ -1890,3 +1890,19 @@ cd288270de131143da2f675c67ab9c140db7a1e9f5761167bbb77be03bf1461f。
 4项C/1490工具、两r2 SDK、2轮实际媒体与1轮prehost失败分别记录；默认OFF。RF仍309、
 唯一空口封装/第三方、完整周期/逐补零归因、校准E2E、恢复/安全/SLE、高格式低时延/
 正常更新AUTO、长测及M0～M5未完成，goal ACTIVE，不放宽任何门槛。
+
+
+## 2026-11-19：e341f99c安全事件保护后的四轮原预算回归
+
+新HCI保护只在parent事件边界，不改媒体/无线/时限；四轮已实际完成，并非继续
+扩充软件组合替代硬件。4098正式=消费、4轮质量仍FAIL，176准入迟拒/488派发晚/
+18native错/673补零分账。G末源代共1189/1200超声明3ms，max6548us；有限观测
+不能变成WCET。两端最后source2 first4共32个post-TX窗：G16样本wall min/median/
+max239/975/2936us、IRQ0/269/1035、away0/149/363；T16样本wall202/244.5/2605us、
+IRQ0/0/1020、away0/0/476。IRQ47及task6仍只按既有证据身份，不将所有剩余归CPU
+或仅归打印/crypto；IRQ/away可重叠。没有同帧全覆盖/因果修复或E2E结论。
+
+固定条件、原始FAIL、HCI子集、STOP/再START/RELEASE、资源及布局独立结果详
+sle-host-crypto-reference.md最新节与security-event-context-hardware-20261119-r1。
+首/8事件live map检查通过不替代质量；现继续source/flush/RX/控制任务预算闭环，
+不移动r1/2ms/缓存或扩大credit来消除失败。原高格式低时延/AUTO/M0～M5未完成。

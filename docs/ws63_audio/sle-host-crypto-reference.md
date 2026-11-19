@@ -485,3 +485,68 @@ Python `python3 -m unittest discover -s tools/ws63_audio`。两个SDK按
 `--control-node 1 --service-db --service-properties --service-config`。这些只构建，不操作设备。
 下一按该config冻结四次G301/G305/G305/G301，每端两代名义3s、40s仅观察，保持全部
 原质量判据，前host失败/生命周期或身份证据缺失即停；不是旧未执行第4轮的补跑。
+
+
+## 2026-11-19：e341f99c 固定四轮真实周期PCM与安全事件回归
+
+固件源码e341f99c53f8158b1da3a10ae5536b516fcf15ea；reader对账补严c8f8fdaa，未改
+镜像。按configs/pcm-body-security-event.json执行G301/G305/G305/G301，各端两代
+名义3s源，40s仅观察。四轮全部执行，没有补跑旧D失败后的第4轮。旧reason28失败
+及其未执行轮次保留；这次没有复现该失败，不能因此宣布原始原因已解决。
+
+| 新轮次 | G板正式回调＝消费 | T板正式回调＝消费 | 正常保留通道STOP/START/RELEASE及资源 | 原质量结果 |
+|---|---:|---:|---|---|
+| 1 G301/T305 | 425 | 599 | 通过 | FAIL |
+| 2 G305/T301 | 390 | 595 | 通过 | FAIL |
+| 3 G305/T301 | 473 | 599 | 通过 | FAIL |
+| 4 G301/T305 | 444 | 573 | 通过 | FAIL |
+
+八端各1次真实加密状态事件captured=checked=1/cancelled=0；原HCI envelope/node/
+worker退休账、父鉴权与新context reader独立通过。硬件只覆盖正常事件，旧record/
+ABA等取消分支仍仅主机夹具验证，不冒充硬件故障注入或全部安全恢复。后置reader
+审计发现“captured>checked且无native取消”可能错误通过，保留合成反例；增加
+原取消额度扣除checked-stale后的独立闭合条件，18定向工具测试通过，四轮原始
+结果及所有固件不变，不是修改验收器让PCM通过。
+
+分账结果：4823生成、4818公开接受、4815原生接受/装载/退休/Host取回；5公开拒绝
+与3后续原生准入拒绝独立。公开TX_OUTCOME为4815 UNCONFIRMED、3 expired、0
+confirmed/cancelled/failed；原生TX ledger expired=cancelled=0，不能把公开3 expired
+写成硬件flush或空口超时。所有原生资源真实退休后credit恢复2，不等同对端交付。
+
+正式4098帧＝数字消费4098帧（1,311,360B），内容/重复/ISR应用回调错误0。64个
+有界正式回调CRC样本、八端各首native TX/RX BODY及实际TXPD独立核验；不是逐包
+RF或跨芯片证明。62个已交付STOP尾帧依原绝对播放轴排空，无cancel/expire；再次
+START复用关联，最终RELEASE。8个终态及2个预检快照13资源均0/CPU恢复。
+
+176准入迟拒、488派发迟到、18原生RX错误、673补零分别报告；这些计数作用域不同，
+不能相加或与生成减交付直接对应为无线丢包。逐补零与UNKNOWN未闭合。四轮完整
+周期chain/按时质量仍FAIL；4098内容正确不能替代>=99.9%及校准时延指标。16段
+源首末跨度2.989449..3.030172s，不是40s持续源，也不等于1h/24h长测。
+
+新候选没有改封装与时限：P0=B+2，F=B+4，D=F+3，BODY323/PCM320/MIC4/TXPD327；
+B=29412/P0=29414/F=29416/D=29419、stride1532/capacity1528。前缀B..F-1
+为48000a00，before/after native install相同，原地址恢复通过；不将B前两字节
+或F前两字节命名成已证标准头。align4/EM重叠/块界/MIC/安全退休保护保留。
+E310 RX2仍接309，无新RF证据，唯一封装责任/重复头及第三方兼容继续未完成。
+
+复现/原始证据：`artifacts/ws63-audio/readiness-security-event-20261119-r1/`内
+preflight、matrix-plan、round-driver、driver-round-*及每轮完整argv；烧录只在既有
+授权、匹配安装身份和资源已退休后执行，不能对活动设备盲重跑。四个
+control-security-event-0*-e-g*-20261119-r1保存UART与原始control-result.json。
+只读重现命令：
+```sh
+python3 artifacts/ws63-audio/security-event-context-hardware-20261119-r1/seal.py
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/security-event-context-hardware-20261119-r1/input-sha256.json
+```
+最终索引3268输入SHA逐项复核，索引SHA256：
+`b5d10e9f74fdcc660d016ea597c9b5adff603bddb9bbc39f18cb3e1ecde29d39`。
+独立reader源/18测试及合成旧false-positive随证据保存；初版索引回执保留，最终
+增加reader和公开TX outcome分账，原UART/固件/FAIL未改。软件节点另有2812输入
+索引`33b8ad3b3f7d664f7667df2780449fe98a94764ec21e0a74d7611e8a36776329`。
+
+当前E G301/T305正常RELEASE、CPU运行，无活动实验。安全事件子集修复不等于
+完整自动恢复；full secure重连禁令/KDF tombstone保持。普通SLE本轮只构建、未做
+新的SLE实板；错误密钥/MIC/重放、恢复/长测、完整同步/校准E2E、RF互通、AUTO
+及高格式低时延M0～M5继续未完成。主线回到已测source/flush/RX/Host时间预算和
+周期交付：G最后源代1189/1200超声明3ms、最大6548us，不能把新增安全保护或四次
+正常建链当成该预算已修复；不改r1/2ms/60ms/credit/无线取得通过。
