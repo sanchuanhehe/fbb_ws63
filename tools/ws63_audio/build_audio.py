@@ -1513,6 +1513,8 @@ def main():
         raise RuntimeError('timed-TX frontier metadata/compiled record mismatch')
     if (b'SERVICE_REJECT_NATIVE version=1' in raw.read_bytes())!=a.pcm_tx_native_frontier:
         raise RuntimeError('native TX frontier metadata/compiled record mismatch')
+    if (b'SERVICE_ACCEPT_FRONTIER_SCOPE version=1' in raw.read_bytes())!=a.pcm_tx_native_frontier:
+        raise RuntimeError('accepted TX prefix metadata/compiled record mismatch')
     if (b'SOURCE_PRIORITY version=1' in raw.read_bytes())!=a.pcm_source_priority:
         raise RuntimeError('source priority metadata/compiled record mismatch')
     if (b'BODY_CONTROL_SERVICE version=2' in raw.read_bytes())!=a.pcm_body_control_service:
@@ -2202,6 +2204,7 @@ def main():
         'pcm_service_timing_policy':(service_timing_policy(a.pcm_source_budget,body_periodic=a.pcm_body_periodic,body_host_us=a.pcm_body_host_budget_us) if a.pcm_service_timing else None),
         'pcm_tx_frontier_version':int(a.pcm_service_timing),
         'pcm_tx_native_frontier_version':int(a.pcm_tx_native_frontier),
+        'pcm_tx_accept_frontier_version':int(a.pcm_tx_native_frontier),
         'parent_auth_after_pcm_experiment':a.parent_auth_after_pcm,
         'parent_auth_ssap_recheck':a.parent_auth_after_pcm,
         'parent_auth_existing_key':parent_auth,

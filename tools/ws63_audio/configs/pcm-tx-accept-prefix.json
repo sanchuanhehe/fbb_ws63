@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "reference_recipe": "pcm-body-identity-encoding.json",
+  "reference_recipe_sha256": "b766e78c4cb20133b61cb22225a1943be675fedf1924ef387358f6bec179cd2d",
+  "arguments": [
+    "--service-db",
+    "--service-properties",
+    "--service-config",
+    "--service-channel",
+    "--pcm-session",
+    "--startup-policy",
+    "ready-gate",
+    "--iob-open-lead-events",
+    "20",
+    "--parent-timeout-ms",
+    "5000",
+    "--pcm-duration-ms",
+    "3000",
+    "--pcm-body-periodic",
+    "--pcm-secure",
+    "--parent-fresh-pair",
+    "--pcm-layout-capture",
+    "--pcm-tx-envelope",
+    "--pcm-rx-envelope",
+    "--pcm-post-phases",
+    "--pcm-body-task-service",
+    "--pcm-rx-admission-trace",
+    "--pcm-body-host-budget-us",
+    "2000",
+    "--pcm-pre-tx-ingress",
+    "--pcm-tx-native-frontier",
+    "--pcm-source-priority",
+    "--pcm-restart",
+    "--pcm-tx-checked-copy"
+  ],
+  "images": {
+    "P": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-tx-accept-prefix-node1-20261119-r1",
+        "files": {
+          "manifest.json": "7af8ddf2299a352029eb64470da8c450a63bdbf51f178324ce87720034957001",
+          "ws63-audio.elf": "986e30603767f08b4c3de03eadd9a33821a2dde5675b89abab1d7d5922a9e8c5",
+          "ws63-audio-sign.bin": "b772d8e90c4e35cb5c36f18433e9cd39217891ea81eb87ba8971fa1f581d81e3"
+        },
+        "SRAM_inputs": 130976,
+        "selected_OPEN": 2912,
+        "entry_OPEN_sum": 2944
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-tx-accept-prefix-node2-20261119-r1",
+        "files": {
+          "manifest.json": "515b22b6d25764c1a253a81219642d74ceb6050d73a6574ef462123be75cb7b3",
+          "ws63-audio.elf": "95aeaa76124a1b06aab6558413640c60d799a9ee249791ab4c483d1b4b6b908c",
+          "ws63-audio-sign.bin": "2ce8010dbe04dfa4a70a24b7ffd4fa8ced2e142e4776cf1966a4225b5018f673"
+        },
+        "SRAM_inputs": 130976,
+        "selected_OPEN": 2912,
+        "entry_OPEN_sum": 2944
+      }
+    ]
+  },
+  "rounds": [
+    {
+      "index": 1,
+      "arm": "P",
+      "G": "23121301"
+    },
+    {
+      "index": 2,
+      "arm": "P",
+      "G": "23121305"
+    },
+    {
+      "index": 3,
+      "arm": "P",
+      "G": "23121305"
+    },
+    {
+      "index": 4,
+      "arm": "P",
+      "G": "23121301"
+    }
+  ],
+  "streams_per_boot": 2,
+  "source_trigger_ms": 3000,
+  "observation_seconds": 40,
+  "scope": "Only retain accepted native TX timing prefix; no scheduling/security/frame/layout/PCM/window/credit/radio change. No performance comparison or RF claim.",
+  "device_effects": "Authorized301/305 app flash/reset; strict normal retained lifecycle before13field retired-only halt/read/resume. Reuse exact same mapping/image only with preceding quiet and matching flash metadata.",
+  "stop_rule": "Stop on unresolved lifecycle/resource debt or missing new accepted-prefix integrity; no forced cleanup or retry to pass.",
+  "full_acceptance": false
+}

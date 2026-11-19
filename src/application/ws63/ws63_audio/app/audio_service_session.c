@@ -1208,6 +1208,18 @@ static __attribute__((noinline)) void service_rejection_point(unsigned slot,cons
 }
 static __attribute__((noinline)) void service_timing_point(unsigned slot,unsigned kind,const ws63_service_timing_sample *p)
 {
+#ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
+    if(!kind) {
+        const ws63_native_tx_attempt *a=&p->native;
+        osal_printk("[AUDIOPCM] SERVICE_ACCEPT_FRONTIER version=1 slot=%u parent=%u generation=%u ticket=%u selected_us=%llu finished_us=%llu read=%d irq=0\r\n",
+            slot,channel.generation,p->stream_generation,p->ticket,
+            (unsigned long long)p->selected_us,(unsigned long long)p->finished_us,p->native_read);
+        osal_printk("[AUDIOPCM] SERVICE_ACCEPT_NATIVE version=1 slot=%u generation=%u source_generation=%u ticket=%u handle=%u serial=%u valid=%u flags=%u result=%d enter_us=%llu locked_us=%llu eligible_us=%llu copied_us=%llu published_us=%llu unlock_us=%llu irq=0\r\n",
+            slot,a->generation,a->source_generation,a->ticket,a->handle,a->serial,a->valid,a->flags,a->result,
+            (unsigned long long)a->enter_us,(unsigned long long)a->locked_us,(unsigned long long)a->eligible_us,
+            (unsigned long long)a->copied_us,(unsigned long long)a->published_us,(unsigned long long)a->unlock_us);
+    }
+#endif
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE
     if(!kind)controller_stamp("SERVICE_T_CONTROLLER",slot,0,p->clock.reference.generation,
         p->stream_generation,p->ticket,&p->controller,p->controller_result);
@@ -1484,6 +1496,10 @@ static __attribute__((noinline)) void service_timing_report(void)
     osal_printk("[AUDIOPCM] SERVICE_TX_FRONTIER_SCOPE version=1 generation=%u source_generation=%u rejected=%u samples=%u omitted=%u capacity=4 scope=task-wall-not-copy-or-RF irq=0\r\n",
         channel.generation,t->source_generation,t->tx_rejected,t->rejection_used,
         t->tx_rejected>=t->rejection_used?t->tx_rejected-t->rejection_used:0);
+#ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
+    osal_printk("[AUDIOPCM] SERVICE_ACCEPT_FRONTIER_SCOPE version=1 parent=%u generation=%u accepted=%u samples=%u omitted=%u capacity=4 scope=task-wall-not-CPU-or-RF irq=0\r\n",
+        channel.generation,t->source_generation,t->tx_accepted,t->tx_used,t->tx_accepted-t->tx_used);
+#endif
     osal_printk("[AUDIOPCM] SERVICE_SDU_RECEIPT_SCOPE version=1 parent=%u stream=%u attempts=%u assigned=%u entry_late=%u clock_late=%u accepted=%u rejected=%u accepted_samples=%u rejected_samples=%u omitted=%u capacity=8 boundary=controller-adapter-claim irq=0\r\n",
         channel.generation,t->source_generation,t->tx_attempts,t->receipt_assigned,t->receipt_entry_late,t->receipt_clock_late,
         t->tx_accepted,t->tx_rejected,t->tx_used,t->rejection_used,t->tx_attempts-t->tx_used-t->rejection_used);

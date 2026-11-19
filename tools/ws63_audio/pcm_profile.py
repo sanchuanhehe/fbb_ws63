@@ -10,7 +10,7 @@ EVENT_PROFILES.update({f'first{n}':(f'ws63-pcm-psk4m-mcs10-v10-first{n}-margin-d
 
 
 COORDINATOR_REVISIONS=('pcm_start_commit_version','pcm_start_budget_version','pcm_cold_control_version','pcm_pending_start_rx_version','pcm_start_hold_version','pcm_auth_budget_version','pcm_core_scan_version')
-TRANSPORT_REVISIONS=('pcm_crypto_identity_encode_version','pcm_body_restart_version','pcm_tx_block_start_version','pcm_body_task_service_version','child_crypto_failure_version','native_crypto_publication_version','pcm_sdu_receipt_version','pcm_body_periodic_journal_version','pcm_body_periodic_version','native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','native_rx_custody_version','pcm_retired_report_version','pcm_fault_source_version')
+TRANSPORT_REVISIONS=('pcm_tx_accept_frontier_version','pcm_crypto_identity_encode_version','pcm_body_restart_version','pcm_tx_block_start_version','pcm_body_task_service_version','child_crypto_failure_version','native_crypto_publication_version','pcm_sdu_receipt_version','pcm_body_periodic_journal_version','pcm_body_periodic_version','native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','native_rx_custody_version','pcm_retired_report_version','pcm_fault_source_version')
 def tx_storage_policy(build):
     """Versioned owned storage, distinct from the retained ALIGN4 test alias."""
     version=build.get('pcm_tx_storage_version',0);alignment=build.get('pcm_tx_storage_alignment',0)
@@ -244,6 +244,9 @@ def periodic_body_profile(build):
     frontier=build.get('pcm_tx_native_frontier_version',0)
     if type(frontier) is not int or frontier not in (0,1) or frontier and not pre:
         raise ValueError('typed native TX frontier requires the selected pre-TX BODY owner')
+    accepted=build.get('pcm_tx_accept_frontier_version',0)
+    if type(accepted) is not int or accepted not in (0,1) or accepted and not frontier:
+        raise ValueError('typed accepted TX prefix requires the native frontier owner')
     priority=build.get('pcm_source_priority_version',0)
     if type(priority) is not int or priority not in (0,1) or priority and not (frontier and pre):
         raise ValueError('typed source priority requires the pre-TX BODY/native-frontier owner')
@@ -263,7 +266,7 @@ def periodic_body_profile(build):
         child_failure_version=build.get('child_crypto_failure_version',0),
         post_phase_version=build.get('pcm_post_phase_version',0),
         task_service_version=build.get('pcm_body_task_service_version',0),
-        native_frontier_version=frontier,
+        native_frontier_version=frontier,accept_frontier_version=accepted,
         source_priority_version=priority,
         body_control_service_version=control,
         checked_copy=checked,rx_identity_diag_version=diagnostic,source_duration_ms=duration,

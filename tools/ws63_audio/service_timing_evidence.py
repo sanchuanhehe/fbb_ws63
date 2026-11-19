@@ -1023,6 +1023,10 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
         frontier=tx_frontier_observation(data,parent,generation,native=True)
         result['native_tx_frontier']=frontier
         result['checks']['selected_native_TX_frontier']=bool(profile['native_frontier_version'] and frontier['observation_pass'])
+    if profile['accept_frontier_version'] or b'] SERVICE_ACCEPT_FRONTIER' in data:
+        accepted=tx_accept_prefix_observation(data,parent,generation,profile['accept_frontier_version'])
+        result['accepted_tx_prefix']=accepted
+        result['checks']['selected_TX_accept_prefix']=accepted['observation_pass']
     p=result['body_policy']['policy_record']
     result['checks']['manifest_MIC_matches_policy']=bool(p and p['mic']==profile['mic_bytes'])
     from parameter_evidence import rx_entry_observation
@@ -1288,6 +1292,55 @@ def delivery_distribution_observation(data,parent,generation):
         complete_local_observations=not errors and all(not r['saturated'] and not r['invalid'] and not r['early'] for r in records.values()),
         bin_ranges_us=[[0,0],[1,249],[250,499],[500,999],[1000,1999],[2000,3999],[4000,7999],[8000,None]],
         physical_bound_verified=False,full_acceptance=False)
+
+
+def tx_accept_prefix_observation(data,parent,generation,version):
+    """Same-ticket accepted prefixes only; wall spans, never CPU/RF/air success."""
+    from wake_budget_evidence import rows
+    tags=('SERVICE_ACCEPT_FRONTIER_SCOPE','SERVICE_ACCEPT_FRONTIER','SERVICE_ACCEPT_NATIVE')
+    present=any(b'[AUDIOPCM] '+t.encode()+b' ' in data for t in tags)
+    if type(version) is not int or version not in (0,1):raise ValueError('typed accepted-prefix revision required')
+    if not version:return dict(observation_pass=not present,selected=False,full_acceptance=False)
+    errors=[];joined=[];scope=None
+    try:
+        scopes=rows(data,tags[0],'version parent generation accepted samples omitted capacity irq')
+        if len(scopes)!=1:raise ValueError('one accepted-prefix scope required')
+        scope=scopes[0]
+        if any(scope[k]!=v for k,v in dict(version=1,parent=parent,generation=generation,capacity=4,irq=0).items()) or scope.get('scope')!='task-wall-not-CPU-or-RF':
+            raise ValueError('accepted-prefix owner/scope mismatch')
+        if not 0<=scope['accepted']<2**32 or scope['samples']!=min(scope['accepted'],4) or scope['omitted']!=scope['accepted']-scope['samples']:
+            raise ValueError('accepted-prefix bounded counts do not close')
+        headers=rows(data,tags[1],'version slot parent generation ticket selected_us finished_us read irq')
+        native=rows(data,tags[2],'version slot generation source_generation ticket handle serial valid flags result enter_us locked_us eligible_us copied_us published_us unlock_us irq')
+        receipts=[q for q in rows(data,'SERVICE_SDU_RECEIPT','version kind slot parent stream ticket before_us after_us observed_us assigned target opening_us cutoff_us result irq') if q['kind']==0]
+        clocks=[q for q in rows(data,'SERVICE_T_CAPTURE','slot kind generation source_generation ticket current counter observed_us before_us after_us local remote fine irq') if q['kind']==0]
+        copies=rows(data,'TX_ACCEPT','slot generation source_generation ticket valid copy_begin_us before_us after_us deadline_us bytes irq')
+        groups=(headers,native,receipts,clocks,copies)
+        if any(len(q)!=scope['samples'] or [v['slot'] for v in q]!=list(range(scope['samples'])) for q in groups):
+            raise ValueError('missing/duplicate/reordered accepted prefixes')
+        if len({q['ticket'] for q in headers})!=len(headers):raise ValueError('duplicate accepted ticket')
+        for h,n,r,c,a in zip(*groups):
+            if h['version']!=1 or n['version']!=1 or h['parent']!=parent or h['generation']!=generation or n['generation']!=parent or n['source_generation']!=generation or c['generation']!=parent or c['source_generation']!=generation or a['generation']!=parent or a['source_generation']!=generation or r['parent']!=parent or r['stream']!=generation:
+                raise ValueError('mixed accepted-prefix generation')
+            if not 0<h['ticket']<2**32 or any(q['ticket']!=h['ticket'] or q['irq'] for q in (n,r,c,a)) or h['irq']:
+                raise ValueError('mixed accepted-prefix ticket/context')
+            if h['read'] or n['result'] or n['valid']!=1 or n['flags']!=15 or not 0<n['serial']<2**32 or r['result'] or r['assigned']!=1 or a['valid']!=1:
+                raise ValueError('no successfully read actual accepted native record')
+            times=[r['before_us'],r['after_us'],c['before_us'],c['after_us'],c['observed_us'],h['selected_us'],n['enter_us'],n['locked_us'],n['eligible_us'],n['copied_us'],n['published_us'],n['unlock_us'],h['finished_us']]
+            if not all(type(t) is int and 0<t<2**64 for t in times) or times!=sorted(times) or r['observed_us']!=c['observed_us']:
+                raise ValueError('invalid/nonmonotone accepted clocks')
+            if (a['copy_begin_us'],a['before_us'],a['after_us'])!=(n['eligible_us'],n['copied_us'],n['published_us']):
+                raise ValueError('actual native copy/publication witnesses disagree')
+            joined.append(dict(ticket=h['ticket'],header=h,native=n,receipt=r,clock=c,copy=a,wall_us={
+                'receipt_to_clock':c['before_us']-r['after_us'],'clock_bracket':c['after_us']-c['before_us'],
+                'clock_return':c['observed_us']-c['after_us'],'selection':h['selected_us']-c['observed_us'],
+                'selected_to_native':n['enter_us']-h['selected_us'],'entry_to_lock':n['locked_us']-n['enter_us'],
+                'native_guard':n['eligible_us']-n['locked_us'],'copy':n['copied_us']-n['eligible_us'],
+                'publication':n['published_us']-n['copied_us'],'native_finish':n['unlock_us']-n['published_us'],
+                'publisher_return':h['finished_us']-n['unlock_us']}))
+    except (ValueError,KeyError,TypeError) as exc:errors.append(str(exc))
+    return dict(selected=True,scope=scope,records=joined,errors=errors,observation_pass=not errors,
+        prefix_only=True,CPU_bound=False,RF_proven=False,full_acceptance=False)
 
 
 def tx_frontier_observation(data,parent,generation,*,native=False):

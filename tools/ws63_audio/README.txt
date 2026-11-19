@@ -7917,3 +7917,17 @@ v4四轮实板离线复现：
   Dependencies/inputs/commands/firmware/source identity and actual hardware
   scope: docs/ws63_audio/post-phase-budget.md latest section. Retirement-only
   output, no new PCM queue/credit, no ISR application work or per-frame print.
+
+2026-11-19 Accepted native TX prefix (same existing --pcm-tx-native-frontier)
+  Purpose: retain the existing same-ticket native record for only the first4
+  accepted timed submissions, not only refusals. No new sender/PCM pool/queue.
+  service_timing_evidence.tx_accept_prefix_observation(data,parent,stream,1)
+  joins SERVICE_SDU_RECEIPT/T_CAPTURE, SERVICE_ACCEPT_FRONTIER/NATIVE and
+  TX_ACCEPT. Requires explicit paired pcm_tx_accept_frontier_version1; legacy0
+  rejects unexpected new tags. Returns local wall spans/integrity, not CPU,
+  air result, whole-stream coverage or calibrated end-to-end latency.
+  Dependencies: Python3 plus this existing tool group; input selected UART bytes
+  and exact parent/stream identity; output structured observation/error dict.
+  No device actions in this reader. Normal build/campaign effects and fixed4
+  captures are in configs/pcm-tx-accept-prefix.json and configs/README.md.
+  Records/counters print only at the existing actual-retirement task outlet.

@@ -293,10 +293,31 @@ int main(int argc,char **argv)
     operation(AUDIO_DISCOVER);operation(AUDIO_CONFIGURE);operation(AUDIO_ENABLE);operation(AUDIO_START);
     audio_stream_handle tx,receive;assert(audio_get_streams(&core,&tx,&receive)==AUDIO_OK);
     if(use_window==5)bridge_rejections();
+#ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
+    /* The real BN1 service uses the same public/part ticket. Mode5 retains
+     * the intentionally different fixture IDs: failed observation must never
+     * replace a successfully accepted business result. */
+    if(use_window!=5)core.ticket=100;
+#endif
     uint32_t ticket=0;receipt_before=clock_us;assert(audio_submit(&core,tx,pcm,320,clock_us,&ticket)==AUDIO_OK);
     receipt_after=clock_us;if(use_window)clock_us+=500; /* Host waiting is NOT a new SDU receipt */
     if(use_window>=2)memset(bodies,0xa5,sizeof(bodies));
     assert(audio_poll(&core)==AUDIO_OK && ticket==public_ticket);
+#ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
+    if(use_window!=7 && use_window>=5) {
+        assert(timing.tx_used==1 && timing.tx_accepted==1);
+        const ws63_service_timing_sample *q=&timing.tx[0];
+        assert(q->selected_us>=q->observed_us && q->finished_us>=q->selected_us);
+        if(use_window==5)assert(q->native_read==AUDIO_E_STALE && !q->native.valid);
+        else assert(q->native_read==AUDIO_OK && q->native.valid==1 && q->native.flags==15 &&
+            q->native.result==AUDIO_OK && q->native.ticket==q->ticket &&
+            q->native.source_generation==q->stream_generation && q->native.generation==11 &&
+            q->native.enter_us>=q->selected_us && q->native.locked_us>=q->native.enter_us &&
+            q->native.eligible_us>=q->native.locked_us && q->native.copied_us>=q->native.eligible_us &&
+            q->native.published_us>=q->native.copied_us && q->native.unlock_us>=q->native.published_us &&
+            q->finished_us>=q->native.unlock_us);
+    }
+#endif
     if(use_window==7) {
         assert(!core.stats.tx_used && core.stats.credits==backend.tx_credits && app_sent==1 && !app_received &&
             !stats().submitted && ws63_service_tx_quiet(&tx_sdus)==AUDIO_OK && timing.rejection_used==1 &&

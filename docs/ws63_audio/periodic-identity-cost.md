@@ -526,3 +526,47 @@ phase-summary,totals,comparison}-20261106-r1.json`，包括本地源时长、同
 及保留的原失败。所有工具快照、固件、原始日志/哈希、派生结果和这四份docs冻结于
 `periodic-identity-hardware-evidence-20261106-r1/index.json`，提交回执在同目录。
 本索引只证明完整性，不代表质量、互通或认证通过；软件与本硬件文档分别小里程碑提交。
+
+## 2026-11-19 接6392f078：成功TX前缀分段证据候选（硬件待执行）
+
+不重复上一轮同步字ABBA，也不试新的缓存/调度常数。上一轮实际成功ticket301的
+clock.after6580337、observed6580359、native copy_begin6581719之间仍有未分段等待。
+同轮ticket303另有clock.after6600603→observed6601637的1034us返回墙钟；不能据此
+把剩余全部归为collection计算、锁存或复制，尤其不能把IRQ/抢占算纯CPU。
+
+复用既有WS63_AUDIO_PCM_TX_NATIVE_FRONTIER及tx[4]前缀：selected已逐帧采样，
+仅成功前4条保存它，并在正常出版返回后取finished、读取同owner/source/ticket的
+既有native attempt。读取失败保留错误及零记录，绝不改变已接受的业务返回值、credit
+或资源引用。后续提交不加诊断读/时钟；无新PCM池/队列、ISR应用回调或逐帧输出。
+SERVICE_ACCEPT_FRONTIER_SCOPE/FRONTIER/NATIVE仅在已有真实退休报告出口打印，
+记录accepted/samples/omitted和容量4，明确只是前缀、不是全流/最坏界或空口结果。
+当前单片BN1正式入口public ticket=part ticket；通用组合若不同，观察应STALE/不完整，
+业务提交仍可成功，不以假ticket匹配修补观察。原拒绝记录及所有旧版本保留。
+
+新manifest pcm_tx_accept_frontier_version1与原native-frontier1成对，旧0必须没有
+新增记录。工具将receipt、实际task clock、selected、native enter/lock/eligible/
+copied/published/finish及TX_ACCEPT按完整代次/ticket逐项关联。native的unlock_us
+是恢复IRQ之前的记录点，不是ISR运行边界。copy括号以eligible→copied为界；
+publication括号还包含复制后的live/security检查，不能当作单条发布指令耗时。
+finished在诊断getter之前；getter额外开销尚未实测，不能从该时间戳宣称零开销。
+缺记录、错owner/ticket、失败读取、逆序时间及与原TX_ACCEPT不一致均不能判证据通过。
+
+10项Clang ASan/UBSan相关模型通过：实际timing→标准BODY→native owned-submit，
+含两角色、取消、原窗口到期、不同ticket读取STALE而不改业务结果，以及旧无frontier
+回归；allocator、时钟、MIC、原厂构造/退休仍为夹具，不是RF执行。1460工具测试通过，
+新增负例检查代次/字段/丢记录/逆序时间/版本混用；两SDK构建、原实际FUNC审计通过。
+组件静态SRAM输入130976B，较上轮+480B，仅同型sample的4条TX与1个origin元数据
+保留空间；非PCM载荷、全RAM或动态峰值。选定OPEN2912B/含入口2944B保持，非全栈界。
+
+B node1签名SHA256 b772d8e90c4e35cb5c36f18433e9cd39217891ea81eb87ba8971fa1f581d81e3；
+node2 2ce8010dbe04dfa4a70a24b7ffd4fa8ced2e142e4776cf1966a4225b5018f673。
+模型/SDK精确命令、实际源/头、map/ELF/栈见tx-accept-prefix-software-20261119-r1
+及对应build/stack目录，candidate-freeze.json冻结生产源码与镜像SHA。
+正式配置configs/pcm-tx-accept-prefix.json：G301/G305/G305/G301四轮，每端两代3s、
+40s观察；同映射同镜像仅在前轮真实退休和flash metadata一致时复用，不能把reset
+当作退休。缺生命周期/资源或新前缀证据时停止，不强制清理或重试到通过。
+
+目前该新候选硬件尚未执行，软件提交后直接按上述矩阵实板；不以增加下一批组合模型
+替代硬件。仍F=B+4/D=F+3、BODY3/native323/PCM320/10ms/MIC4、60ms/r1/2ms/credit2/
+无线/优先级不变。goal ACTIVE、所有原FAIL及RF/高目标/AUTO/安全恢复/普通SLE/长测
+M0～M5要求不变，不将这一观测版本称为已修复Host等待。

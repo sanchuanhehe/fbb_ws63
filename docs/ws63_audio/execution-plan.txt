@@ -1,3 +1,11 @@
+2026-11-19 成功TX前缀候选软件完成，goal ACTIVE（未作硬件通过声明）
+接6392f078，复用native frontier和现有4条成功样本，保存selected/finished及同ticket原生
+enter/lock/eligible/copy/publish/finish，退休任务出口输出；不改变接受结果或任何媒体参数。
+10相关C模型/1460工具/两SDK通过，SRAM输入130976B(+480元数据)/OPEN2912B非完整上界。
+configs/pcm-tx-accept-prefix.json冻结G301/G305/G305/G301、每端两代3s/40s观察，软件提交
+后直接实板，缺正常退休/资源或新观测完整性则停止。详periodic-identity-cost.md最新节。
+原Host迟到/709补零及RF/高目标/AUTO/恢复/SLE/长测/M0～M5保持未完成，不更改门槛。
+
 2026-11-19 48871a63单次同步字ABBA实板完成（goal ACTIVE）
 固定A301/B301/B305/A305四轮，每端两代名义3s，实际首末2.989676..3.040124s，40s仅观察。
 G/T正式=消费468/578、464/575、458/538、454/531；4066总、709补零、内容/重复/ISR错误0。

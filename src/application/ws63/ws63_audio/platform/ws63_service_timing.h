@@ -24,6 +24,14 @@ typedef struct {
     audio_iob_sdu_receipt receipt;
     uint64_t observed_us,current_counter;
     uint32_t ticket,stream_generation;
+#ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
+    /* Reuse the existing four accepted prefixes. Observation only, copied
+     * synchronously before the next native attempt can replace its scalar
+     * record. finished excludes this diagnostic read; no native loan. */
+    uint64_t selected_us,finished_us;
+    audio_result native_read;
+    ws63_native_tx_attempt native;
+#endif
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE
     ws63_controller_clock_trace controller;
     audio_result controller_result;

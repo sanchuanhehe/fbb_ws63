@@ -260,3 +260,16 @@ identity. It records source trigger1000ms and30s observation separately. JSON
 and builds have no device effects; existing explicit flasher/campaign/parked
 snapshot effects and authorization apply. Original FAILs and failed-prefix
 censoring remain; this config is not an advertised mode or M0-M5 acceptance.
+
+`pcm-tx-accept-prefix.json` freezes four normal retained BODY captures after
+6392f078: G301/G305/G305/G301, two nominal3s sources/board and40s observation.
+It reuses the exact existing native-frontier flag and does not change PCM,
+BODY/layout, radio, source priority, cache, collection or delivery deadlines.
+The new typed accept-prefix revision copies the first4 accepted native timing
+records before overwrite. This is integrity/attribution evidence, not a
+performance arm, all-frame coverage or an RF/air-success verdict. A missing
+native record cannot change an already-accepted business submission. Stop on
+unresolved lifecycle/resource debt or missing prefix evidence; no retry/force
+cleanup. Normal capture flashes/resets the authorized301/305 boards; readonly
+evidence replay does not. Existing source/SDK commands and final ELF/manifest/
+image hashes are pinned in the config and tx-accept-prefix-software artifacts.

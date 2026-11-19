@@ -200,6 +200,11 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
             ws63_service_timing_sample *p=&s->tx[s->tx_used++];
             p->clock=s->clock;p->choice=s->choice;p->receipt=receipt;p->observed_us=observed;p->ticket=ticket;p->stream_generation=stream;
             p->current_counter=current.counter;
+#ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
+            p->selected_us=selected;p->finished_us=uapi_tcxo_get_us();
+            p->native=(ws63_native_tx_attempt){0};
+            p->native_read=ws63_native_tx_attempt_read(handle,generation,stream,ticket,&p->native);
+#endif
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE
             p->controller=s->controller.trace;p->controller_result=s->controller.result;
 #endif
