@@ -1,3 +1,14 @@
+BODY cold-EVENT fault trigger correction
+---------------------------------------
+The first bc23659d attempt completed normal PCM but NEVER injected the fault:
+public START is cold output in BODY. Preserve its FAIL/unexecuted stimulus.
+For the revised pinned plan use --periodic-body-fault-trigger native-ready.
+This selects existing live matching OPEN READY records, NOT public START.
+The250ms host delay is a minimum; polling adds waiting. No new firmware/hot log.
+Version3 records mode and observed/requested/elapsed host times. Actual active
+media is a separate retrospective source/formal-RX check; retirement unchanged.
+Original public-start default and ordinary normal/FIFO scopes stay closed.
+
 Standard BODY peer-reset retirement capture
 ------------------------------------------
 configs/pcm-body-fault.json pins existing f9b28de1 images and four single-fault

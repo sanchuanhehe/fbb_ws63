@@ -53,7 +53,7 @@ def retirement(data):
 
 
 def campaign(folder):
-    from control_campaign import current_boot,both_streaming
+    from control_campaign import current_boot,both_streaming,both_native_ready
     folder=Path(folder);path=folder/'campaign.json';m=json.loads(path.read_text());expected=m['expected_boards'];capture_profile(expected)
     if (type(m.get('periodic_body_fault_capture_version')) is not int or m['periodic_body_fault_capture_version']!=1 or
         type(m.get('periodic_body_capture_version')) is not int or m['periodic_body_capture_version']!=1):
@@ -62,7 +62,7 @@ def campaign(folder):
     checks=dict(executed=f.get('executed') is True and type(f.get('exit')) is int and f['exit']==0,
         authorized_target=target in expected and f.get('target_node')==expected.get(target,{}).get('node'),
         bounded_delay=type(f.get('after_stream_ms')) is int and 50<=f['after_stream_ms']<=1000,
-        fresh_both_START=False,build_identity=False,retirement=False)
+        fresh_trigger=False,build_identity=False,retirement=False)
     prefix={};inputs={};build_ok=True
     for sn,b in expected.items():
         raw=(folder/(sn+'.uart.bin')).read_bytes();inputs[sn]=hashlib.sha256(raw).hexdigest()
@@ -73,14 +73,21 @@ def campaign(folder):
         build_ok &= verify(build/'manifest.json','build')['pass'] and _same_policy(copied,{k:metadata[k] for k in copied}) and hashlib.sha256(blob).hexdigest()==b.get('build_manifest_sha256') and metadata.get('control_node')==b['node'] and b['image_sha256']==metadata['files']['ws63-audio-sign.bin']['sha256'] and hashlib.sha256((build/'ws63-audio-sign.bin').read_bytes()).hexdigest()==b['image_sha256']
         offset=f.get('uart_offsets',{}).get(sn);initial=m.get('reset_offsets',{}).get(sn)
         if type(offset) is int and type(initial) is int and 0<=initial<offset<=len(raw):prefix[sn]=current_boot(raw[:offset],initial,True)
-    checks['fresh_both_START']=len(prefix)==2 and both_streaming(prefix)
+    ready_mode=f.get('trigger_version')==3 and type(f.get('trigger_version')) is int and f.get('trigger_mode')=='paired-native-ready'
+    start_mode=f.get('trigger_version')==2 and type(f.get('trigger_version')) is int and 'trigger_mode' not in f
+    checks['fresh_trigger']=len(prefix)==2 and (ready_mode and both_native_ready(prefix) or start_mode and both_streaming(prefix))
     checks['build_identity']=bool(build_ok)
     result=None;selection=None
     if survivor and survivor in expected:
         data,selection=campaign_boot_epoch(folder/(survivor+'.uart.bin'),path,expected[survivor]['node']-1)
         result=retirement(data);checks['retirement']=result['observation_pass']
+        checks['survivor_node']=bool(result['records']['end'] and result['records']['end']['node']==expected[survivor]['node'])
+    media=bool(result and result['source']['source_exercised'] and result['records']['end'] and
+        result['records']['end']['received']>0 and result['records']['end']['bad']==result['records']['end']['duplicate']==result['records']['end']['irq']==0)
     return dict(scope='explicit standard BODY peer-reset survivor retirement; not normal PCM/automatic secure recovery/RF/M0-M5 acceptance',
         checks=checks,fault_retirement_observed=all(checks.values()),survivor=survivor,target=target,
+        media_fault_retirement_observed=all(checks.values()) and media,media_exercised_in_failed_session=media,
+        trigger_mode='paired-native-ready' if ready_mode else 'public-start' if start_mode else 'UNKNOWN',
         source_selection=selection,retirement=result,UART_sha256=inputs,**{'pass':False},
         automatic_recovery_proven=False,formal_PCM_quality_proven=False,full_acceptance=False)
 

@@ -33,6 +33,25 @@ def both_streaming(data):
     return True
 
 
+def both_native_ready(data):
+    """Live OPEN readiness, explicitly NOT public START or formal PCM proof."""
+    from secure_pcm_evidence import _row
+    if len(data)!=2:return False
+    values=[]
+    for raw in data.values():
+        r=_row(raw,'SERVICE_CHANNEL_READY','generation epoch role handle associated tx rx observed_generation status irq','CTRL')
+        if (not r or r['generation']!=1 or r['epoch']!=1 or r['observed_generation']!=1 or
+            r['role'] not in (0,1) or not 0<=r['handle']<65535 or r['associated']!=3 or
+            r['tx']!=1 or r['rx']!=1 or r['irq']!=0 or not 0<=r['status']<65536 or
+            not re.fullmatch('[0-9a-f]{112}',str(r.get('wire'))) or
+            not re.fullmatch('[0-9a-f]{20}',str(r.get('map')))):return False
+        tail=raw[raw.find(b'[AUDIOCTRL] SERVICE_CHANNEL_READY '):]
+        if any(tag in tail for tag in (b'[AUDIOCTRL] FAIL ',b'SERVICE_CHANNEL_RETIRED ',
+            b'SERVICE_CHANNEL_FAULT_RETIRED ',b'[AUDIOCTRL] END ')) or re.search(rb'\[AUDIOCTRL\] CONNECTION [^\r\n]* state=2 ',tail):return False
+        values.append(r)
+    return {r['role'] for r in values}=={0,1} and values[0]['wire']==values[1]['wire'] and values[0]['map']==values[1]['map']
+
+
 def current_boot(data, reset_offset, pcm_required=False):
     """Exclude pre-reset UART bytes and wait for the new control startup.
 
@@ -55,7 +74,7 @@ def fault_reset_request(client,server_delay=None,client_delay=None):
         raise ValueError('one authorized client and one fault target required')
     delay=server_delay if server_delay is not None else client_delay
     if delay is None:return None,None
-    if not 50<=delay<=1000:raise ValueError('fault delay must be50..1000ms after both public START records')
+    if not 50<=delay<=1000:raise ValueError('fault delay must be50..1000ms after the selected owned trigger')
     return (('23121305' if client=='23121301' else '23121301') if server_delay is not None else client),delay
 
 
@@ -136,6 +155,7 @@ def main():
     p.add_argument('--full-window',action='store_true',help='retain requested observation duration after control FAIL/END; no device or verdict change')
     p.add_argument('--periodic-body-capture',action='store_true',help='explicit secure periodic BODY/r1 bounded capture; separate observer, aggregate remains unqualified')
     p.add_argument('--periodic-body-fault-capture',action='store_true',help='explicit BODY peer-reset retirement capture; requires periodic capture and one reset target, never normal PCM or automatic recovery acceptance')
+    p.add_argument('--periodic-body-fault-trigger',choices=('public-start','native-ready'),default='public-start',help='native-ready uses existing live OPEN records; not a public START witness, only for explicit BODY fault capture')
     p.add_argument('--body-transport-capture',action='store_true',help='explicit secure BODY-over-opaque envelope capture; dedicated observer only, aggregate remains unqualified')
     p.add_argument('--tx-pressure-capture',action='store_true',help='explicit bounded readonly NO_CREDIT trace, requires BODY capture; no retry or verdict waiver')
     a=p.parse_args()
@@ -147,6 +167,8 @@ def main():
     except ValueError as error:p.error(str(error))
     if a.periodic_body_fault_capture and (not a.periodic_body_capture or fault_delay is None):
         p.error('BODY fault capture requires periodic capture and exactly one peer-reset request')
+    if a.periodic_body_fault_trigger!='public-start' and not a.periodic_body_fault_capture:
+        p.error('native-ready fault trigger requires explicit periodic BODY fault capture')
     server='23121305' if a.client_serial=='23121301' else '23121301'
     order=[server,a.client_serial]; builds={a.client_serial:a.node1_build,server:a.node2_build}
     expected={}
@@ -410,6 +432,9 @@ def main():
         manifest['fault_injection']={'kind':'peer_nreset','serial':fault_serial,'target_node':expected[fault_serial]['node'],'after_stream_ms':fault_delay,
             'trigger':'both fresh post-reset PCM/control boots, then live public START records; host monotonic delay, not radio timing','trigger_version':2,'executed':False,
             'acceptance':'normal analyzer remains strict; recovery/cleanup require separate raw evidence'}
+        if a.periodic_body_fault_trigger=='native-ready':
+            manifest['fault_injection'].update(trigger_version=3,trigger_mode='paired-native-ready',
+                trigger='both fresh matching live native OPEN READY records; host monotonic delay, NOT public START/media or radio timing')
     (out/'campaign.json').write_text(json.dumps(manifest,indent=2)+'\n')
     hs=ROOT.parent/'hs-openocd/output/openocd-linux-x64'
     observation_started=None
@@ -453,13 +478,18 @@ def main():
                         printed[sn]+=cut+1
                 current={sn:current_boot(bytes(session.data[sn]),manifest['reset_offsets'][sn],expected[sn]['pcm_session_audit']) for sn in order}
                 if fault_delay is not None:
-                    if not both_streaming(current):streaming_at=None
-                    elif streaming_at is None:streaming_at=time.monotonic()
+                    ready=both_native_ready(current) if a.periodic_body_fault_trigger=='native-ready' else both_streaming(current)
+                    if not ready:streaming_at=None
+                    elif streaming_at is None:
+                        streaming_at=time.monotonic()
+                        manifest['fault_injection']['trigger_observed_s']=streaming_at-session.started
                     if streaming_at is not None and not manifest['fault_injection']['executed'] and time.monotonic()-streaming_at>=fault_delay/1000:
                         # Fault hold remains the historical100ms; the longer
                         # initial capture/drain is not an injected outage.
                         command=reset_command(hs,fault_serial)
                         manifest['fault_injection'].update(executed=True,command=command,
+                            reset_requested_s=time.monotonic()-session.started,
+                            trigger_elapsed_s=time.monotonic()-streaming_at,
                             uart_offsets={sn:len(session.data[sn]) for sn in order},
                             control_epoch_offsets={sn:len(session.data[sn])-len(current[sn]) for sn in order})
                         with (out/f'{fault_serial}.fault-reset.log').open('wb') as log:

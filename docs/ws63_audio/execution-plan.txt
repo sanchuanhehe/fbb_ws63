@@ -1,3 +1,12 @@
+2026-11-19 BODY故障采集首轮未触发，原FAIL保留；实时触发入口修正
+bc23659d原轮正常两代BODY：G/T正式=消费162/197、补零32/3，物理reset未执行，后三次
+未执行。因为public START是冷日志，不能作为活动流实时触发。原BODY观察器确认正常
+退休，但不记为故障或恢复通过。新增显式native-ready模式使用已有live OPEN READY；
+不改C/SDK/热日志，public START默认不变。新version3保存host实际等待，READY不冒充
+START；另要求故障会话非零源生成/正式RX，再核对严格退休。1449工具测试通过。
+config版本2/独立r2固定实板接续，原矩阵和证据不覆盖，未静止不进下一轮。
+目标/证据边界见fault-recovery.txt；高目标/安全恢复/SLE/AUTO/RF/时延/长测仍未完成。
+
 2026-11-19 标准BODY父断链退休采集入口冻结（goal ACTIVE）
 接1383cfdf，不重复正常两代STOP/START。复用原f9b28de1两SDK，生产C/H逐SHA不变，
 新增显式periodic-body-fault-capture，原normal/FIFO/opaque门禁仍严格；整体pass保留false。

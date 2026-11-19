@@ -56,3 +56,19 @@ class BodyFaultEvidence(unittest.TestCase):
             with patch('sys.argv',base+options),patch.object(c,'Session') as device,contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit):c.main()
                 device.assert_not_called()
+
+    def test_native_ready_is_explicit_live_OPEN_not_public_START(self):
+        from control_campaign import both_native_ready,both_streaming,current_boot
+        wire=b'ab'*56;sed=b'fc'*10
+        def row(role):return b'[AUDIOCTRL] SERVICE_CHANNEL_READY generation=1 epoch=1 role='+str(role).encode()+b' handle=1 associated=3 tx=1 rx=1 observed_generation=1 status=32896 irq=0 wire='+wire+b' map='+sed+b'\n'
+        ready={sn:row(role) for sn,role in (('a',0),('b',1))}
+        self.assertTrue(both_native_ready(ready));self.assertFalse(both_streaming(ready))
+        for old,new in ((b'role=1',b'role=0'),(b'epoch=1',b'epoch=2'),(b'tx=1',b'tx=0'),
+            (b'observed_generation=1',b'observed_generation=2'),(b'irq=0',b'irq=1'),
+            (wire,b'ac'*56),(sed,b'fe'*10)):
+            with self.subTest(old=old):self.assertFalse(both_native_ready(dict(ready,b=ready['b'].replace(old,new))))
+        for extra in (row(1),b'[AUDIOCTRL] FAIL where=x\n',b'[AUDIOCTRL] SERVICE_CHANNEL_RETIRED generation=1\n',
+                      b'[AUDIOCTRL] CONNECTION id=0 state=2 reason=1 irq=0\n'):
+            self.assertFalse(both_native_ready(dict(ready,b=ready['b']+extra)))
+        for sn in ready:
+            self.assertEqual(current_boot(ready[sn],0,True),b'') # old/live prefix alone is insufficient

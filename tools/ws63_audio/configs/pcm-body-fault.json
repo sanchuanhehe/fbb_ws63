@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "images": [
     {
       "node": 1,
@@ -57,7 +57,9 @@
   "fault_delay_ms": 250,
   "observation_seconds": 30,
   "source_trigger_ms": 1000,
-  "scope": "One physical peer nRESET only after both real fresh START; survivor standard BODY fault retirement. No automatic/secure reconnect promotion, same existing firmware and parameters.",
+  "scope": "One peer nRESET after two existing live matching native OPEN READY records plus250ms host delay; NOT real-time public START. Separately require failed session source generation and formal RX, then exact survivor retirement. No added hot output, C/SDK change or automatic secure recovery.",
   "full_acceptance": false,
-  "device_effects": "Authorized301/305 app flash/reset, one peer reset, only after survivor retirement bounded13field halt/read/resume. Never force-reset unresolved owner, no other devices."
+  "device_effects": "Authorized301/305 app flash/reset, one peer reset, only after survivor retirement bounded13field halt/read/resume. Never force-reset unresolved owner, no other devices.",
+  "trigger_mode": "paired-native-ready",
+  "prior_unexecuted_plan": "artifacts/ws63-audio/readiness-body-fault-20261119-r1/original-plan.json"
 }

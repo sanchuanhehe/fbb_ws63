@@ -1,3 +1,31 @@
+2026-11-19 bc23659d首轮实板：故障未触发，修正触发语义而非放宽退休
+-----------------------------------------------------------------------
+control-body-fault-01-g301-20261119-r1原始FAIL保留：原两板f9b28de1固件正常完成两代
+BODY，G/T正式=消费162/197，补零32/3，G有1公开TX过期，故障reset未执行。原采集
+请求等待两端live public START；BODY的EVENT在control journal内，最终RELEASE及
+资源退休后才输出。因此live both_streaming从未满足，不能假装已做故障。原冻结四次
+仅尝试1次、其余3次未执行；停止原矩阵，不补跑/重命名/替换该次结果。
+
+源码audio_service_session_channel_poll在channel.ready首次成为真时立即输出现有
+SERVICE_CHANNEL_READY（独立于cold EVENT）；这是OPEN/native关联就绪，不是正式
+public START，也不是实际PCM交付。新增显式--periodic-body-fault-trigger native-ready，
+只在fault capture允许：两端fresh boot、generation/epoch/observed_generation1、实际
+G/T各一、handle有效、associated3/tx1/rx1、wire和plan map相同、无后续retire/fail/down。
+原public-start默认与所有其他采集不变。新版本3触发记录明确named paired-native-ready，
+保存实际主机触发观察/请求/等待时长；250ms是host最小等待，200ms采集轮询可增加等待，
+不声称正好250ms、不称无线/PCM/端到端时序界。未增加活动流日志、C改动、队列或SDK。
+
+新matrix版本2沿用同一config文件，原版本1另冻结于readiness-body-fault-20261119-r1/
+original-plan.json及bc23659d。新输出单独r2。是否真正走到活动BODY另依survivor
+FAULT_SOURCE_RUN非零生成与故障冻结END正式received>0/内容错误0判断，单列
+media_fault_retirement_observed；native-ready永不改名为public START。退休仍要求相同
+owner、native/public/credit/material/source所有原门禁。新的触发阴性模型包括旧epoch、
+重复记录、wire/map不一致、缺路径、旧BOOT和后续失败，不能以旧cold START重置计时。
+
+首轮未注入的正常退休证据经原BODY生命周期观察器复核后才能做13字段只读快照；
+这不是fault retirement通过。接续新安全边界的固定实板，旧FAIL和原三次未执行保留。
+原高格式低时延/AUTO、安全恢复/SLE/RF/校准E2E/长测与M0～M5仍未完成。
+
 2026-11-19 标准周期BODY peer-reset退休采集入口（尚无本候选故障硬件结果）
 -----------------------------------------------------------------------
 接1383cfdf。前轮有3次正常BODY两代STOP/START及1次prehost失败，不将正常或partial
