@@ -1399,6 +1399,26 @@ def tx_accept_prefix_observation(data,parent,generation,version):
         prefix_only=True,CPU_bound=False,RF_proven=False,full_acceptance=False)
 
 
+def irq_cost_integrity(c,m,t):
+    """Shared observed-window integrity only, not CPU accounting or ownership."""
+    if c['result'] or c['valid']!=1 or m['errors'] or m['overflow'] or m['calls']!=m['completed'] or not 0<=m['calls']<2**32 or not 0<=m['nested']<=m['calls'] or not 0<=m['depth']<=4:
+        raise ValueError('IRQ window failed/incomplete/nesting overflow')
+    if not 0<c['begin_us']<=c['end_us']<2**64 or not 0<=c['total_us']<=c['end_us']-c['begin_us']:
+        raise ValueError('IRQ window clock/total invalid')
+    if m['calls']:
+        if not 1<=m['depth']<=4 or not c['begin_us']<=m['begin_us']<=m['end_us']<=c['end_us'] or not 0<m['end_us']-m['begin_us']<=c['total_us'] or not 0<=m['number']<2**32 or not 0<=m['handler']<2**32:
+            raise ValueError('invalid maximum outer IRQ witness')
+    elif c['total_us'] or any(m[k] for k in ('nested','depth','number','handler','begin_us','end_us')):
+        raise ValueError('no IRQ calls but nonzero residence')
+    if not 0<=t['switches']<2**32 or not 0<=t['away_us']<=c['end_us']-c['begin_us']:
+        raise ValueError('invalid non-Host task residence')
+    if t['away_us']:
+        if t['switches']<2 or not 0<=t['number']<128 or not c['begin_us']<=t['begin_us']<t['end_us']<=c['end_us'] or t['end_us']-t['begin_us']>t['away_us']:
+            raise ValueError('non-Host task maximum interval invalid')
+    elif any(t[k] for k in ('number','begin_us','end_us')):
+        raise ValueError('no task residence but a maximum is claimed')
+
+
 def tx_irq_cost_observation(data,parent,generation,version,accepted):
     """Inclusive outer-IRQ hook residence inside one owning-task TX prefix.
 
@@ -1421,27 +1441,14 @@ def tx_irq_cost_observation(data,parent,generation,version,accepted):
         for i,(c,m,t,p) in enumerate(zip(costs,maximum,tasks,prefixes)):
             if any(q['version']!=1 or q['slot']!=i or q['parent']!=parent or q['generation']!=generation or q['ticket']!=p['ticket'] or q['irq'] for q in (c,m,t)):
                 raise ValueError('IRQ prefix owner/ticket mismatch')
-            if c['result'] or c['valid']!=1 or m['errors'] or m['overflow'] or m['calls']!=m['completed'] or not 0<=m['calls']<2**32 or not 0<=m['nested']<=m['calls'] or not 0<=m['depth']<=4:
-                raise ValueError('IRQ prefix failed/incomplete/nesting overflow')
+            irq_cost_integrity(c,m,t)
             h=p['header'];r=p['receipt']
-            if not 0<r['after_us']<=c['begin_us']<=p['clock']['before_us'] or c['end_us']!=h['finished_us'] or c['end_us']<c['begin_us'] or not 0<=c['total_us']<=c['end_us']-c['begin_us']:
+            if not 0<r['after_us']<=c['begin_us']<=p['clock']['before_us'] or c['end_us']!=h['finished_us']:
                 raise ValueError('IRQ window is not the recorded submission interval')
-            if m['calls']:
-                if not 1<=m['depth']<=4 or not c['begin_us']<=m['begin_us']<=m['end_us']<=c['end_us'] or not 0<m['end_us']-m['begin_us']<=c['total_us'] or not 0<=m['number']<2**32 or not 0<=m['handler']<2**32:
-                    raise ValueError('invalid maximum outer IRQ witness')
-            elif c['total_us'] or any(m[k] for k in ('nested','depth','number','handler','begin_us','end_us')):
-                raise ValueError('no IRQ calls but nonzero residence')
             if m['calls'] and max(m['begin_us'],p['native']['locked_us'])<min(m['end_us'],p['native']['unlock_us']):
                 raise ValueError('IRQ residence contradicts the native IRQ-exclusion clock interval')
-            if not 0<=t['switches']<2**32 or not 0<=t['away_us']<=c['end_us']-c['begin_us']:
-                raise ValueError('invalid non-Host task residence')
-            if t['away_us']:
-                if t['switches']<2 or not 0<=t['number']<128 or not c['begin_us']<=t['begin_us']<t['end_us']<=c['end_us'] or t['end_us']-t['begin_us']>t['away_us']:
-                    raise ValueError('non-Host task maximum interval invalid')
-                if max(t['begin_us'],p['native']['locked_us'])<min(t['end_us'],p['native']['unlock_us']):
-                    raise ValueError('task residence contradicts the native exclusion interval')
-            elif any(t[k] for k in ('number','begin_us','end_us')):
-                raise ValueError('no task residence but a maximum is claimed')
+            if t['away_us'] and max(t['begin_us'],p['native']['locked_us'])<min(t['end_us'],p['native']['unlock_us']):
+                raise ValueError('task residence contradicts the native exclusion interval')
             overlap={k:max(0,min(m['end_us'],end)-max(m['begin_us'],begin)) for k,begin,end in (
                 ('clock_return',p['clock']['after_us'],p['clock']['observed_us']),
                 ('selection',p['clock']['observed_us'],h['selected_us']),

@@ -8057,3 +8057,18 @@ controls, no pending/stale/error;119 tails drained,9635 native accepted/retired/
 collected, credit2,18 final quiet snapshots. Not per-frame/E2E/RF/AUTO proof.
 source-handoff-hardware-20261119-r1/seal.py replays frozen tools and hashes5639
 inputs; no device actions. Source budget still fails, see delivery-time-contract.
+
+Bounded post-TX IRQ/task window (default OFF, diagnostic only)
+-------------------------------------------------------------
+configs/pcm-body-post-tx-cost.json freezes4 runs G301/G305/G305/G301,each two
+nominal3s sources,40s capture. Build with recipe.arguments (includes source-
+handoff/old TX IRQ). No build-time device access; existing authorized flash/
+reset/capture/snapshot tools and retirement gates unchanged. No performance A/B.
+post_tx_cost_evidence parses cold first4 SOURCE job owner/flush and POST_TX_COST
+rows, shares irq_cost_integrity with the original accepted-TX validator, rejects
+missing/mixed/stale/active/foreign-hook evidence. Cost covers guarded RX/rearm/
+handoff, not memcpy alone; IRQ and non-Host task time can overlap, residual is
+not CPU. Original TX window and all media/quality gates remain independent.
+Actual IRQ dispatcher call edges checked against exact SDK ELF; kernel/clocks
+in C models are fixtures. Raw results under artifacts/ws63-audio/post-tx-cost-*;
+source/limitations/repro see docs/ws63_audio/post-phase-budget.md latest section.

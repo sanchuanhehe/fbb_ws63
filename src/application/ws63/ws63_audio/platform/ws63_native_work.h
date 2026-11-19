@@ -127,6 +127,20 @@ typedef struct {
  * TCXO samples per execute, constant aggregate updates, first4 raw jobs.
  * Read returns BUSY and changes neither output while a marked job is active:
  * cold logging must wait for callback return rather than inflate that job. */
+#ifdef WS63_AUDIO_PCM_POST_TX_COST
+#if !defined(WS63_AUDIO_PCM_TX_IRQ_COST) || !defined(WS63_AUDIO_SOURCE_FLUSH_PROFILE)
+#error "Post-TX cost reuses the existing IRQ collector and source flush profile"
+#endif
+#include "ws63_schedule_trace.h"
+typedef struct {
+    ws63_irq_cost cost;
+    uint32_t parent,generation,index,ticket,post,started,finished;
+    audio_result begin_result,end_result;
+} ws63_post_tx_cost;
+/* First4 source jobs in current scope only, task/cold copy. No read while the
+ * source callback owns an active collector. Does not change media outcome. */
+audio_result ws63_native_work_post_tx_cost_read(unsigned index,ws63_post_tx_cost *);
+#endif
 audio_result ws63_native_work_source_scope(uint32_t parent,uint32_t generation,uint32_t budget_us);
 audio_result ws63_native_work_source_mark(uint32_t parent,uint32_t generation,uint32_t index,uint32_t ticket,
     uint64_t due_us,uint64_t generated_us,audio_result result);

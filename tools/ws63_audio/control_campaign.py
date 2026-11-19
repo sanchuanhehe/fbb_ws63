@@ -339,6 +339,7 @@ def main():
                       'pcm_post_phase_version':m.get('pcm_post_phase_version',0),
                       'pcm_source_flush_version':m.get('pcm_source_flush_version',0),
                       'pcm_pre_tx_ingress_version':m.get('pcm_pre_tx_ingress_version',0),
+                      'pcm_post_tx_cost_version':m.get('pcm_post_tx_cost_version',0),
                       'pcm_source_handoff_version':m.get('pcm_source_handoff_version',0),
                       'pcm_source_priority_version':m.get('pcm_source_priority_version',0),
                       'pcm_body_control_service_version':m.get('pcm_body_control_service_version',0),

@@ -948,6 +948,20 @@ static __attribute__((noinline)) void source_job_report(void)
 #endif
     for(unsigned i=0;i<s->samples && i<WS63_SOURCE_JOB_SAMPLES;i++) {
         r=ws63_native_work_source_read(i,&source_job_stats,&source_job_row);if(r!=AUDIO_OK)break;
+#ifdef WS63_AUDIO_PCM_POST_TX_COST
+        static ws63_post_tx_cost cost_row;
+        audio_result cost_read=ws63_native_work_post_tx_cost_read(i,&cost_row);
+        const ws63_post_tx_cost *v=&cost_row;const ws63_irq_cost *c=&v->cost;
+        osal_printk("[AUDIOPCM] POST_TX_COST_OWNER version=1 slot=%u parent=%u generation=%u index=%u ticket=%u post=%u read=%d started=%u finished=%u begin_result=%d end_result=%d scope=pre-RX-TX-return-to-Host-return irq=0\r\n",
+            i,v->parent,v->generation,v->index,v->ticket,v->post,cost_read,v->started,v->finished,v->begin_result,v->end_result);
+        osal_printk("[AUDIOPCM] POST_TX_COST version=1 slot=%u parent=%u generation=%u ticket=%u result=%d valid=%u begin_us=%llu end_us=%llu total_us=%llu irq=0\r\n",
+            i,v->parent,v->generation,v->ticket,v->end_result,c->valid,(unsigned long long)c->begin_us,(unsigned long long)c->end_us,(unsigned long long)c->total_us);
+        osal_printk("[AUDIOPCM] POST_TX_COST_MAX version=1 slot=%u parent=%u generation=%u ticket=%u calls=%u completed=%u nested=%u depth=%u errors=%u overflow=%u number=%u handler=%u begin_us=%llu end_us=%llu irq=0\r\n",
+            i,v->parent,v->generation,v->ticket,c->calls,c->completed,c->nested,c->maximum_depth,c->errors,c->overflow,
+            c->maximum_irq,c->maximum_handler,(unsigned long long)c->maximum_begin_us,(unsigned long long)c->maximum_end_us);
+        osal_printk("[AUDIOPCM] POST_TX_COST_TASK version=1 slot=%u parent=%u generation=%u ticket=%u switches=%u away_us=%llu number=%u begin_us=%llu end_us=%llu irq=0\r\n",
+            i,v->parent,v->generation,v->ticket,c->switches,(unsigned long long)c->away_us,c->maximum_task,(unsigned long long)c->task_begin_us,(unsigned long long)c->task_end_us);
+#endif
         const ws63_source_job_sample *p=&source_job_row;
         osal_printk("[AUDIOPCM] SOURCE_JOB_SAMPLE slot=%u parent=%u generation=%u index=%u ticket=%u post=%u due_us=%llu generated_us=%llu host_enter_us=%llu host_exit_us=%llu valid=%u result=%d irq=0\r\n",
             i,p->parent,p->generation,p->index,p->ticket,p->post,(unsigned long long)p->due_us,

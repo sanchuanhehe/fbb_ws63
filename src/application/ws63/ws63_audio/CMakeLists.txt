@@ -3811,3 +3811,15 @@ foreach(handoff_target test_native_source_handoff test_control_source_handoff)
         target_link_options(${handoff_target} PRIVATE -fsanitize=address,undefined)
     endif()
 endforeach()
+
+add_executable(test_source_post_tx_cost tests/test_source_post_tx_cost.c platform/ws63_native_work.c platform/ws63_schedule_trace.c)
+target_include_directories(test_source_post_tx_cost PRIVATE include platform tests/native_stubs)
+target_compile_definitions(test_source_post_tx_cost PRIVATE WS63_AUDIO_PCM_POST_TX_COST=1 WS63_AUDIO_PCM_TX_IRQ_COST=1
+    WS63_AUDIO_PCM_POST_PHASES=1 WS63_AUDIO_PCM_BODY_TASK_SERVICE=1 WS63_AUDIO_PCM_SOURCE_JOBS=1
+    WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_SERVICE_TIMING=1 WS63_AUDIO_PCM_R1_FAILURES=1)
+target_compile_options(test_source_post_tx_cost PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_source_post_tx_cost PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_source_post_tx_cost PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME source_post_TX_owned_IRQ_cost COMMAND test_source_post_tx_cost)

@@ -250,8 +250,41 @@ static __attribute__((noinline)) void source_flush_finish(void)
     source_count(&s->flush_profiled);
 }
 #endif
+#ifdef WS63_AUDIO_PCM_POST_TX_COST
+static struct { ws63_post_tx_cost rows[WS63_SOURCE_JOB_SAMPLES];unsigned active,slot; } post_tx_cost;
+static __attribute__((noinline)) void post_tx_cost_begin(void)
+{
+    if(source_jobs.stats.samples>=WS63_SOURCE_JOB_SAMPLES || post_tx_cost.active)return;
+    unsigned slot=source_jobs.stats.samples;const ws63_source_job_sample *s=&source_jobs.current;
+    ws63_post_tx_cost *p=&post_tx_cost.rows[slot];
+    *p=(ws63_post_tx_cost){.parent=s->parent,.generation=s->generation,.index=s->index,.ticket=s->ticket,.post=s->post,
+        .begin_result=AUDIO_E_STATE,.end_result=AUDIO_E_STATE};
+    p->begin_result=ws63_irq_cost_begin(p->parent,p->generation,p->ticket);
+    if(p->begin_result==AUDIO_OK){p->started=1;post_tx_cost.slot=slot;post_tx_cost.active=1;}
+}
+static __attribute__((noinline)) void post_tx_cost_end(void)
+{
+    if(!post_tx_cost.active)return;
+    ws63_post_tx_cost *p=&post_tx_cost.rows[post_tx_cost.slot];uint64_t ended=0;
+    p->end_result=ws63_irq_cost_end(p->parent,p->generation,p->ticket,&p->cost,&ended);
+    p->finished=(uint32_t)(p->end_result==AUDIO_OK);post_tx_cost.active=0;
+}
+audio_result ws63_native_work_post_tx_cost_read(unsigned index,ws63_post_tx_cost *out)
+{
+    if(!out || index>=WS63_SOURCE_JOB_SAMPLES)return AUDIO_E_ARGUMENT;
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(osal_in_interrupt())r=AUDIO_E_CONTEXT;
+    else if(source_jobs.marked || post_tx_cost.active)r=AUDIO_E_BUSY;
+    else if(index>=source_jobs.stats.samples)r=AUDIO_E_ARGUMENT;
+    else *out=post_tx_cost.rows[index];
+    osal_irq_restore(key);return r;
+}
+#endif
 static __attribute__((noinline)) void source_host_leave(void)
 {
+#ifdef WS63_AUDIO_PCM_POST_TX_COST
+    post_tx_cost_end(); /* existing task/IRQ slot released before cold readers */
+#endif
     uint64_t now=trace_clock();
     if(source_jobs.marked) {
         ws63_source_job_sample *r=&source_jobs.current;r->host_exit_us=now;
@@ -291,6 +324,9 @@ audio_result ws63_native_work_source_scope(uint32_t parent,uint32_t generation,u
     else {
         memset(&source_jobs.stats,0,sizeof(source_jobs.stats));
         memset(source_jobs.sample,0,sizeof(source_jobs.sample));
+#ifdef WS63_AUDIO_PCM_POST_TX_COST
+        memset(&post_tx_cost,0,sizeof(post_tx_cost)); /* marked-source guard excludes an active old scope */
+#endif
         source_jobs.stats.parent=parent;source_jobs.stats.generation=generation;source_jobs.stats.budget_us=budget;
     }
     source_jobs.stats.setup_result=r;osal_irq_restore(key);return r;
@@ -355,7 +391,11 @@ __attribute__((noinline)) audio_result ws63_native_work_flush_step(unsigned step
     else {
         uint64_t at=trace_clock(),previous=step?p->flush_step_us[step-1u]:p->flush_enter_us;
         if(!at || at<previous) {p->flush_error=1;r=AUDIO_E_DATA;}
-        else {p->flush_step_us[step]=at;++p->flush_steps;}
+        else {p->flush_step_us[step]=at;++p->flush_steps;
+#ifdef WS63_AUDIO_PCM_POST_TX_COST
+            if(step==1)post_tx_cost_begin(); /* original TX collector has already ended */
+#endif
+        }
     }
     osal_irq_restore(key);return r;
 }

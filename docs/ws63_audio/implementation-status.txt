@@ -1,3 +1,13 @@
+2026-11-19 post-TX IRQ/task补证软件节点，goal ACTIVE
+接c238abe7：既有TX窗已确认IRQ47/dts_osal_gle_isr及非Host任务等待，不能把返回间隔
+全算CPU；后续BODY RX服务2.54..2.57ms尚无对应IRQ窗。新增默认OFF --pcm-post-tx-cost，
+复用同一collector于flush_step1后至原source Host退出，first4/current source，冷态输出；
+不改媒体/封装/时限/无线/资源。4项C模型/1490工具通过，初cold Host读取门控错误已回归
+复现修正，未烧初版，保留r1/失败日志。r2两SDK/实际入口/组件源码一致性已通过，按固定4轮G301/G305/G305/G301
+直接实板，每端两代3s/40s观察；不把诊断观察当性能/质量通过。详post-phase-budget.md。
+当前A G301/T305静止，无活动硬件实验；原质量/逐补零/校准E2E/RF/安全恢复/SLE/高目标/
+正常更新AUTO/长测/M0～M5继续未完成，不以新observer放宽旧FAIL。
+
 2026-11-19 3627d323 source/control交接固定八轮实板完成，goal ACTIVE
 A301/B301/B305/A305/A305/B305/B301/A301全部执行，每端两代名义3s，32段实际首末
 2.989694..3.040059s/40s仅观察。A3415正式=消费/1345补零，B4101/674，总7516/2405120B，

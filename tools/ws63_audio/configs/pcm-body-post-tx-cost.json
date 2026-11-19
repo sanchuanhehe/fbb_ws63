@@ -1,0 +1,92 @@
+{
+  "version": 1,
+  "reference_recipe": "pcm-body-source-handoff.json",
+  "arguments": [
+    "--service-db",
+    "--service-properties",
+    "--service-config",
+    "--service-channel",
+    "--pcm-session",
+    "--startup-policy",
+    "ready-gate",
+    "--iob-open-lead-events",
+    "20",
+    "--parent-timeout-ms",
+    "5000",
+    "--pcm-duration-ms",
+    "3000",
+    "--pcm-body-periodic",
+    "--pcm-secure",
+    "--parent-fresh-pair",
+    "--pcm-layout-capture",
+    "--pcm-tx-envelope",
+    "--pcm-rx-envelope",
+    "--pcm-post-phases",
+    "--pcm-body-task-service",
+    "--pcm-rx-admission-trace",
+    "--pcm-body-host-budget-us",
+    "2000",
+    "--pcm-pre-tx-ingress",
+    "--pcm-tx-native-frontier",
+    "--pcm-source-priority",
+    "--pcm-restart",
+    "--pcm-tx-checked-copy",
+    "--pcm-tx-irq-cost",
+    "--pcm-ready-project",
+    "--pcm-host-stages",
+    "--pcm-host-history",
+    "--pcm-source-handoff",
+    "--pcm-post-tx-cost"
+  ],
+  "rounds": [
+    {
+      "index": 1,
+      "G": "23121301",
+      "arm": "D"
+    },
+    {
+      "index": 2,
+      "G": "23121305",
+      "arm": "D"
+    },
+    {
+      "index": 3,
+      "G": "23121305",
+      "arm": "D"
+    },
+    {
+      "index": 4,
+      "G": "23121301",
+      "arm": "D"
+    }
+  ],
+  "streams_per_boot": 2,
+  "source_trigger_ms": 3000,
+  "observation_seconds": 40,
+  "scope": "Four fixed role-exchanged/repeated diagnostic-only retained BODY runs. Same3627 source handoff with existing IRQ/task collector reused after TX return through Host return; not a performance A/B or quality pass.",
+  "device_effects": "Authorized301/305 app flash/nRESET; strict normal retirement before resource-only halt/read/resume; no other devices, wire or media parameters changed.",
+  "stop_rule": "Stop on any unretired owner or missing selected post-TX/Host evidence; no force cleanup or retry to pass.",
+  "images": {
+    "D": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-post-tx-cost-node1-20261119-r2",
+        "files": {
+          "manifest.json": "bbb688bbfeba5e58013eb9824d26c952cd6fd5b3f9d4dc737a518c204fb7f556",
+          "ws63-audio.elf": "419732a468d4a503595fb4c9ce2a37d92ad94d1a3b13062bcb9c1c6ee019434c",
+          "ws63-audio-sign.bin": "d143c14594ed85274c22143a5064d258aad3688ced01b069dd5ca94f84ecad5b"
+        }
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-post-tx-cost-node2-20261119-r2",
+        "files": {
+          "manifest.json": "0697336a3fc85e6f8f39ae6c8e7cf3471e474811782281632dc9d0e244ac9b75",
+          "ws63-audio.elf": "3045cac54a601eecca95c51428be31f213f22ec448e6f4634f4fff570a044ee9",
+          "ws63-audio-sign.bin": "21b001f778e5ec91076dc9efdf318853450911194f3c2f44ac25521f8e553743"
+        }
+      }
+    ]
+  },
+  "full_acceptance": false
+}

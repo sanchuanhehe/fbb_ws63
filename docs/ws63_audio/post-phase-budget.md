@@ -1761,3 +1761,53 @@ python3 artifacts/ws63-audio/rx-checked-copy-hardware-20261119-r1/layout_review.
 当前A G301/T305正常RELEASE、最终CPU运行。候选默认OFF，不发布为新支持能力；
 完整周期join/按时交付、校准E2E、逐补零归因、RF/第三方、安全恢复/普通SLE、高格式低
 时延/AUTO/长测及全部M0～M5继续未完成，goal ACTIVE。
+
+## 2026-11-19 post-TX IRQ/task 窗口补证（软件节点，硬件待执行）
+
+承接c238abe7，不重复8轮，不更改r1/2ms/60ms/credit/无线/标准BODY/align4或节点恢复。
+先核对旧证据：G301第2轮ticket304的native发布→调用者返回1450µs，其接受TX窗口
+记录807µs外层IRQ、473µs非Host任务residence；最大IRQ47/handler0x14d400区间721µs，
+最大非Host task6区间241µs。这是既有原始记录，不需要新固件。精确r2 ELF FUNC将该
+handler解析为dts_osal_gle_isr，不把task6编号当作已证明的任务名称；类间可能重叠，
+807+473不能直接从整个窗口或某个子区间双重扣除后叫CPU时间。旧unattributed仍原义。
+
+同条source前缀随后pre-RX TX返回→BODY RX服务返回2574µs；第6轮G305类似2541µs。
+现有IRQ collector仅包围TX提交，不能解释这两个RX区间。新增默认OFF
+`--pcm-post-tx-cost`只补这个缺口：原flush_step(1)取样后，复用同一ws63_irq_cost_begin/
+end，在原TX收集器已结束后借用原task hook；source callback正常退出时结束并归还。
+不新增ISR hook/注册槽、任务、PCM池、Controller入口、队列或deadline。不在ISR执行
+应用或print。每个source scope只保存同一first4源job，parent/sourcegen/index/ticket/
+Host post完整保留；与native ISO epoch/对端SDU编号不混用。后续源job不重复注册。
+
+窗口包含原guarded RX、public RX/sink、post-flush最早deadline重查及handoff检查，
+不是RX copy独立耗时；Host-return包含end observer收尾。IRQ时间只覆盖原kernel hook
+pre/post，不含硬件IRQ入口/出口、observer自身及可能的非kernel IRQ；task residence也
+含其期间IRQ。保存总量与最大区间，不声称完整IRQ时间线、纯CPU时间或物理误差界。
+
+POST_TX_COST_OWNER/POST_TX_COST/MAX/TASK只在原正常退休source_job_report冷输出。
+源marked/collector active时读BUSY且输出不变，已结束源的同Host冷报告可读；foreign
+hook拒绝借用并保留，不将观测失败改成协议成功。新parser与旧TX parser共用
+irq_cost_integrity，仍独立校验各自真实边界；不构造假TX时间来复用解析，不双扣away/IRQ。
+typed paired pcm_post_tx_cost_version1只允许现有保留BODY/source-handoff/TX-IRQ/history
+配置；unselected出现新tag或缺记录/错owner/未归还均观察失败。quality门槛不改。
+
+4项相关实际C模型（source/Host窗口及原IRQ collector、旧IRQ、原交接和控制helper）
+Clang ASan/UBSan/default LSan通过；1490工具测试通过。TCXO、kernel调度/IRQ触发和
+native数据仍夹具，非芯片时间证明。专门cold_tick回归先复现初版错误：把running Host
+等同活动源导致冷报告BUSY；改为marked源/active collector后通过。初版两SDK正常结束，
+但未烧板，r1及冷回归exit134/初夹具缺accepted-frontier错误原样保留；r2两SDK及实际入口检查通过，组件全部源码与两个构建副本逐字节相同。
+实际C模型不替代MCU IRQ证据。所有权/失败无副作用、外部hook和正常Host冷读取独立验证。
+
+证据及复现命令在artifacts/ws63-audio/post-tx-cost-software-20261119-r1。正式配置
+`tools/ws63_audio/configs/pcm-body-post-tx-cost.json`冻结4轮诊断D：G301/G305/G305/G301，
+每端两代名义3s，40s只观察。相同3627d323媒体实现上加observer，不当A/B性能实验；
+r2构建/ELF入口/源码一致性和当前A G301/T305静止复核后直接实板。任一正常退休、旧TX
+或新post-TX取证缺失即停，保存失败不重试、不清零借用资源；RF仍309，不改接。
+下一以实际IRQ/任务记录区分RX墙钟，不能将2.5ms笼统归因封装、memcpy或无线丢包。
+完整goal ACTIVE；原8个FAIL、补零/Host迟到/native错误/UNCONFIRMED及M0～M5全边界保留。
+
+最终r2签名SHA-256：node1 d143c14594ed85274c22143a5064d258aad3688ced01b069dd5ca94f84ecad5b，
+node2 21b001f778e5ec91076dc9efdf318853450911194f3c2f44ac25521f8e553743。
+实际ELF私有post_tx_cost616B+冷报告cost_row152B=768B静态metadata，不是完整SRAM/
+栈预算或新媒体缓存。模型/SDK argv、候选源码指纹及初版cold失败在同一software目录。
+构建完成后直接固定4轮取证，结果另节点提交；不以软件节点结案或替代实板。
