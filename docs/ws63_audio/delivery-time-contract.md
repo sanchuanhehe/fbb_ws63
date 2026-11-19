@@ -1055,3 +1055,42 @@ TX/post-RX/rearm，root BODY RX还发生在它之前。故source job wall不等�
 本轮保持320B/10ms、60ms/r1/2ms/credit2/无线不变，无跨板未校准相减。
 1445补零、509准入迟拒、943派发晚、21native错并未逐次对应；普通SLE本轮只
 构建，RF仍309、唯一封装/第三方/校准E2E/安全恢复/高目标/AUTO及长测仍未完成。
+
+## 2026-11-19：现有relay/Host槽的生产者借用边界
+
+接cab169e7；当前Host仍产生PCM。本小里程碑只为将应用产生接回现有relay建立
+实际C所有权边界，尚未启用SDK构建入口或接入endpoint，不宣称完成任务拆分或3ms修复。
+`ws63_native_work.c/.h`在隔离的`WS63_AUDIO_PCM_RELAY_SOURCE`下允许configure调用者
+在首次kick前登记一个生产者。生产者在原relay任务执行，进入前先占住原pending槽，
+返回后才用同一槽enqueue原Host工作；不新增任务、PCM缓存、队列、定时器或Controller入口。
+
+边界是IDLE→PRODUCING→QUEUED→EXECUTING→IDLE。生产者执行时IRQ正常开放：
+- 重入kick/configure/再次登记不能复用该槽；通知仍只置已有事件。
+- 生产者期间到达的陈旧execute/cancel被拒绝，不得清除pending或执行Host应用逻辑。
+- stop在生产者/已排队Host期间仍为BUSY；生产者返回后若disabled或FSM指针改变，
+  不enqueue。调用者仍需按原安全退出收尾，不能由该返回值推断PCM/Controller已退休。
+- producer_owned查询仅用于当前登记者的任务上下文借用/取消检查，不是父连接、
+  安全、会话代次或资源的授权。未改跨端时钟、标准报文、SDU/PCM长度、F/D/MIC、
+  缓存/r1/2ms、credit2、无线参数或任何现有原生安全守卫。
+
+实际`work.c`的clang ASan/UBSan/默认LSan测试覆盖：生产者先于enqueue，Host仍在
+不同任务执行；IRQ/错误任务、递归、陈旧回调、队列取消、生产者内stop、FSM变化、
+重配置及未登记生产者的旧路径。新增测试与原work/source-job/handoff/post-TX四项
+合计5/5通过。FSM、事件内核与调度仍为夹具；未执行新SDK、实板或WCET验证。
+
+证据：`artifacts/ws63-audio/relay-source-ownership-20261119-r1/`保存tests/configure/
+build日志、source.patch、源码SHA与结果；源码身份以本节所在提交及commit-receipt为准。
+重现（只构建/运行主机测试，无烧录/复位）：
+```sh
+cmake -S src/application/ws63/ws63_audio -B /tmp/ws63-relay-source-20261119/build -DCMAKE_C_COMPILER=/usr/bin/clang -DAUDIO_SANITIZERS=ON
+cmake --build /tmp/ws63-relay-source-20261119/build --target test_native_relay_source test_native_work test_native_source_jobs test_native_source_handoff test_source_post_tx_cost -j4
+ctest --test-dir /tmp/ws63-relay-source-20261119/build -R '^(native_host_work_model|native_actual_source_job_model|native_source_handoff_existing_slot|source_post_TX_owned_IRQ_cost|native_relay_source_single_slot_ownership)$' --output-on-failure
+```
+
+接续原预算工作，而非第二份长期计划：正式endpoint接入前必须把产生/公开提交与
+Host完整SDU接受/原生提交分开；保持绝对周期、STOP/START代次和旧事件隔离，且不能
+让relay产生阻塞已到期的RX/sink/控制。当前work.dirty在未启用submit-drain时仅为
+布尔值，不能据它推断唤醒原因；需复用已有理由位或明确Host优先的边界。新计时必须
+标明两个任务的真实起止，保留due→Host完成总预算及原Host callback范围，不用截短
+打点宣称达标。只有这些接通并构建冻结后才具备新候选硬件就绪条件；当前物理仍为
+旧A G301/T305，沿用八轮FAIL及全部M0～M5未完成项，无新增复位、烧录或RF操作。

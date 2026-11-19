@@ -30,6 +30,10 @@ static struct {
     long host_tid,producer_tid; unsigned enabled,pending,have_tid;
     unsigned signal_ready,signal_enabled,dirty,waiting;
     ws63_native_work_stats stats;
+#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+    void (*producer)(void *);void *producer_user;
+    unsigned producing,producer_started;
+#endif
 } work;
 /* Permanent lifetime: stop never destroys storage possibly referenced by IRQ.
  * Only the configure caller can wait, so kernel waiter traversal is bounded1. */
@@ -643,6 +647,11 @@ static void cancel(void *instance,uint32_t event,void *argument)
 {
     (void)instance; (void)event;
     unsigned int key=osal_irq_lock();
+#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+    /* No item has been enqueued for a reserved producer. A stale callback
+     * must not release that lease or let another kick reuse its storage. */
+    if(argument==&work && work.producing) {++work.stats.context_errors;osal_irq_restore(key);return;}
+#endif
     if(argument==&work && work.pending) {
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
         trace_cancel(WS63_WAKE_CANCELLED);
@@ -656,6 +665,9 @@ static void execute(void *instance,uint32_t event,void *argument)
 {
     (void)event;
     unsigned int key=osal_irq_lock();
+#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+    if(argument==&work && work.producing) {++work.stats.context_errors;osal_irq_restore(key);return;}
+#endif
     if(argument!=&work || !work.pending) { osal_irq_restore(key); return; }
     if(osal_in_interrupt() || (work.have_tid && work.host_tid!=osal_get_current_tid())
 #ifdef WS63_AUDIO_PCM_RESPONSE_PRIORITY
@@ -718,6 +730,9 @@ audio_result ws63_native_work_configure(void (*callback)(void *),void *user)
 #endif
     work.callback=callback; work.user=user; work.enabled=1; work.have_tid=0;
     work.producer_tid=osal_get_current_tid();work.dirty=0;work.signal_enabled=0;
+#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+    work.producer=NULL;work.producer_user=NULL;work.producing=0;work.producer_started=0;
+#endif
 #ifdef WS63_AUDIO_PCM_SCHEDULE_TRACE
     (void)ws63_schedule_trace_begin(); /* optional observer, no admission power */
 #endif
@@ -728,12 +743,45 @@ audio_result ws63_native_work_configure(void (*callback)(void *),void *user)
 #endif
     osal_irq_restore(key); return AUDIO_OK;
 }
+#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+audio_result ws63_native_work_set_producer(void (*producer)(void *),void *user)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!producer)return AUDIO_E_ARGUMENT;
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(!work.enabled || work.producer_tid!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
+    else if(work.pending || work.producer_started || work.producer)r=AUDIO_E_BUSY;
+    else {work.producer=producer;work.producer_user=user;}
+    osal_irq_restore(key);return r;
+}
+int ws63_native_work_producer_owned(void)
+{
+    unsigned key=osal_irq_lock();
+    int owned=!osal_in_interrupt() && work.enabled && work.pending && work.producing &&
+        work.producer && work.producer_tid==osal_get_current_tid();
+    osal_irq_restore(key);return owned;
+}
+#endif
 audio_result ws63_native_work_kick(void)
 {
     if(osal_in_interrupt()) return AUDIO_E_CONTEXT;
     unsigned int key=osal_irq_lock();
     if(!work.enabled || !g_gle_fsminst) { osal_irq_restore(key); return AUDIO_E_STATE; }
     if(work.pending) { ++work.stats.coalesced; osal_irq_restore(key); return AUDIO_E_BUSY; }
+#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+    if(work.producer_tid!=osal_get_current_tid()) {osal_irq_restore(key);return AUDIO_E_CONTEXT;}
+    /* Reserve before opening IRQs: a notification never queues a concurrent
+     * Host item, and a recursive kick observes this exact borrowed slot. */
+    work.pending=1;work.producing=1;work.producer_started=1;
+    void *producer_instance=g_gle_fsminst;
+    void (*producer)(void *)=work.producer;void *producer_user=work.producer_user;
+    osal_irq_restore(key);
+    if(producer)producer(producer_user);
+    key=osal_irq_lock();work.producing=0;
+    if(!work.enabled || !g_gle_fsminst || g_gle_fsminst!=producer_instance) {
+        work.pending=0;osal_irq_restore(key);return AUDIO_E_STATE;
+    }
+#endif
     work.pending=1; work.instance=g_gle_fsminst; ++work.stats.posted;
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
     timing.begin=timing.unposted;timing.end=timing.stats.samples;timing.unposted=timing.end;

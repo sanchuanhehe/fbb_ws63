@@ -30,6 +30,16 @@ typedef struct {
 } ws63_native_work_stats;
 audio_result ws63_native_work_configure(void (*callback)(void *),void *user);
 audio_result ws63_native_work_kick(void);
+#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+/* The existing relay may prepare/submit application SDUs before it enqueues
+ * the Host item. The SAME pending slot excludes Host execute, reentrant kicks,
+ * reconfiguration and cancellation reuse until the producer returns. No new
+ * task, PCM queue, ISR application work or native operation is introduced.
+ * Configure on the relay before its first kick. Storage remains permanent;
+ * stop during production returns BUSY, never permission to release user data. */
+audio_result ws63_native_work_set_producer(void (*producer)(void *),void *user);
+int ws63_native_work_producer_owned(void);
+#endif
 #ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
 /* Producer task after a successful event wait: skip a stale consumed wake if
  * no reason remains. Timeout/bootstrap still use ordinary kick. No allocation

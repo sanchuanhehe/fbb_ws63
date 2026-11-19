@@ -8127,3 +8127,13 @@ source3ms overrun remains1190/1200 on BOTH arms. No whole latency/WCET claim.
 callback errors. Raw/frozen replay and5696 SHA index:syncword32-hardware-
 20261119-r1. Current installed images are final A oldE G301/T305, NOT B current
 source; use matching round08 flash metadata/oldE ELF for future snapshots.
+
+Relay producer ownership foundation (not an enabled SDK/PCM candidate):
+  The existing native work slot can serialize a task-only application producer
+  before Host enqueue under WS63_AUDIO_PCM_RELAY_SOURCE. No new tool, task,
+  PCM queue, native entry or hardware action. Actual work.c and four legacy
+  sanitizer targets:5/5 host tests; kernel/FSM scheduling remains fixtures.
+  Reproduce with CMake/CTest commands in delivery-time-contract.md latest section.
+  Raw outputs:artifacts/ws63-audio/relay-source-ownership-20261119-r1/.
+  Endpoint/wake-reason/timing-contract integration and real hardware are pending;
+  neither the earlier8 FAILs nor the3ms due-to-Host budget are reclassified.

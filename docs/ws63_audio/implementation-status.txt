@@ -1,3 +1,13 @@
+2026-11-19 relay/Host单槽生产者借用边界，goal ACTIVE
+接cab169e7：现有work槽新增隔离的relay生产者借用，重入/陈旧回调不能提前释放，
+生产者期间stop仍BUSY、FSM变化不enqueue；未新增任务/PCM池/credit或定时器。
+实际C所有权与旧work/source/handoff/post-TX合计5/5 sanitizer主机测试；事件内核/FSM
+为夹具，无新SDK/实板结果。未接endpoint或开放SDK入口，不能当成Host预算已经修复。
+下一接实际应用产生/固定TX池、Host-only原生操作及STOP/代次边界，区分唤醒原因、
+保留due→Host完成总预算，再冻结实板候选，不只移动打点或让relay阻塞到期RX。
+详delivery-time-contract.md最新节及relay-source-ownership-20261119-r1。
+工作树下列既有8轮结果继续有效；当前两板仍旧A G301/T305，无活动实验。
+
 2026-11-19 3660597a八轮A/B真实回归完成，goal ACTIVE
 A301/B301/B305/A305/A305/B305/B301/A301全部执行，A旧E/B仅frame0等价32位算术。
 A3943/B4157正式=消费，内容/重复/ISR0；128有界CRC/16端BODY和TXPD匹配；127尾帧
