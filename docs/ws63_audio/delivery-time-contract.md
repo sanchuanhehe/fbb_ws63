@@ -1,3 +1,109 @@
+# 2026-11-19 source提交与整个Host回调预算的真实范围
+
+2026-11-19 两代source预算范围核对及64前缀复核，goal ACTIVE（只读，无新硬件）
+接3f879b40发现legacy source/post/flush observer按单代累计对账：JOB只属末代，SOURCE_TIMING/
+END却累计两代，故16端source_flush旧视图False。原结果及原质量FAIL全保留，不改验收器
+判据；新增host_failure_evidence --source-prefix-budget独立语义2，按真实两代STOP/source/
+CYCLE累计差分和同parent/sourcegen/ticket/post关联。无新增设备记录/队列/源开销或时限变化。
+最近八轮16份原始选定UART共64同owner前缀完整，CLI与库视图一致；1485工具测试通过，
+未新构建SDK/烧录/复位。新测试上游lifecycle/native为模型，真实UART集成另列。两次
+测试夹具前置scope/选择遗漏失败保留。源码C及两板状态仍3f所记A G301/T305正常静止。
+G32样本原生发布中位1.731ms/最大3.034ms，仅1例超3ms；整个Host返回中位6.0645ms/
+最大7.072ms，24例超，23例发布≤3ms但Host返回>3ms。T对应发布2例/Host返回22例超。
+G一次BODY RX服务返回至Host返回中位2.9615ms、18例>2ms；T4例>2ms。这是同钟墙钟
+前缀，不是纯CPU、无其它RX服务或相同对端SDU的证明，不能把后续SSAP/auth等都算源复制。
+整轮SOURCE_JOB due→Host-return的旧超标值继续有效；不能将较短提交段替代共享Host
+响应约束，也不能把有限max当上界。下一处理源提交后同一Host内控制尾部对及时RX的
+影响，复用现有事件/任务所有者，保障控制继续推进及STOP/取消，不加检查点掩盖等待。
+原7390有效/2137补零/381准入迟拒/1743派发晚/47native错、预算/完整周期join/RF/E2E/
+安全恢复/SLE/高格式低时延/AUTO/长测/M0～M5仍未通过。详delivery-time-contract.md及
+source-host-budget-20261119-r1（16原结果SHA保留，新独立视图不替换原FAIL）。
+
+`SOURCE_JOB_SCOPE`由`ws63_native_work.c::source_host_leave()`更新，起点为计划
+source due、终点为该次**整个Host callback返回采样**。source在前置priority路径运行时，
+这个终点包含后续SSAP、LLCP、父安全轮询、channel、public及控制尾部；不是PCM生成结束、
+公开API接受、原生发布或RX首次可服务的同义词。过去报告的whole-Host超标计数和max不变，
+但不能据它直接断言3ms全部消耗在生成/复制或原生提交。`audio_iob_source_phase_measure`
+又同时用source_work限制collection结束及source_end+handoff前的下一RX可服务条件；
+因此必须分别核查提交关键段和共享Host响应，不能用任一较小数字掩盖另一约束失败。
+
+本阶段先读已有证据，未改变协议目标或运行策略。发现旧source观察器的另一个独立范围
+问题：末代JOB300与累计SOURCE_TIMING/END600相比较，导致source/flush完整性检查失败。
+保留`source_job_observation`、`post_phase_observation`、`source_flush_observation`默认行为、
+历史frozen observer、原始control-result及16端旧`source_flush=False`；新独立工具只给
+显式retained BODY scope增加`source_prefix_review`语义2，不接管整体质量判据。
+
+## 同一份数据的关联与分区
+
+- 先按既有body lifecycle验证真实两代STOP、窗口、source计数、公开代次及退休收据；
+  最后source范围来自`CYCLE_TIME/CYCLE_SOURCE`，公开提交/拒绝使用既有CYCLE累计差值。
+  `SOURCE_TIMING`仍与所有代次总生成数/END累计对账，JOB只与末代生成数对账，不伪造END。
+- 只分析末代前4次source尝试；按parent/source generation/ticket/post/index和完整
+  时钟顺序关联原始SOURCE_JOB/POST/FLUSH。首次生成点及绝对index周期轴须与CYCLE_SOURCE
+  一致，不能用数字较小或相邻记录代替代次归属。
+- 原生接受复用已验证的`tx_accept_prefix_observation`。**按ticket关联而非zip**；
+  首4次source尝试与首4次native接受可能不相同。缺少匹配就保留unmatched并使完整
+  前缀观察失败，不能凭本地API接受补造原生发布。
+- 从原始时刻分区：due→生成→公开提交返回→flush→session refresh→完整SDU收到
+  before/after→原生发布→caller返回marker→TX阶段返回→BODY RX服务返回→flush返回
+  →Host返回。所有相邻非负区间之和必须等于保留的whole-Host job时长；父/源代次及
+  slot/index/post/ticket、时钟、phase输入、最大值或计数不一致均拒绝。
+- 原生published采样是队列/描述符发布，caller finished是提交调用之后的任务marker；
+  二者都不是空口确认。一次BODY RX服务返回也不证明同一个对端SDU已被处理，更不是
+  之后没有其它RX服务的证明。所有值包含IRQ、抢占及观察，不是纯CPU/callee或WCET。
+
+## 最近八轮原始数据的独立结果
+
+输入是`rx-checked-copy-hardware-20261119-r1`对应8轮、两角色A/B，各端末代4条，
+共16端/64前缀；不是全32源段的逐帧时间分布。无新设备实验，不把观察修复算性能改善。
+
+| 末代前缀量 | G（32条） | T（32条） |
+|---|---:|---:|
+| due→原生发布，中位/最大µs | 1731 / 3034 | 2644 / 3159 |
+| due→原生caller返回，中位/最大µs | 2534.5 / 3076 | 2687.5 / 3936 |
+| due→BODY RX服务返回，中位/最大µs | 2943 / 5616 | 2876.5 / 5682 |
+| due→整个Host返回，中位/最大µs | 6064.5 / 7072 | 3086 / 6720 |
+| 原生发布>3000µs | 1 | 2 |
+| 整个Host返回>3000µs | 24 | 22 |
+| 发布≤3000但整个Host返回>3000 | 23 | 20 |
+| 一次BODY RX服务返回→Host返回>2000µs | 18 | 4 |
+
+实例：原第1轮A G301末代ticket301、post812、due6438084，原生发布6439836（+1752µs），
+BODY RX服务返回6440524（+2440µs），Host返回6443521（+5437µs）。按全部相邻marker
+对账，不能将5437µs全当复制，也不能以1752µs称共享Host的后续周期交付已可及时运行。
+同端ticket304原生发布+2782µs，而BODY RX服务直到+5407µs，说明仅优化提交段仍不足；
+下一需用已存在的R1/同post历史检查源提交之后的具体执行尾部及及时任务服务机会。
+这些是本地同钟证据，不能与未校准对端时钟相减或视为物理r1/E2E上界。
+
+1485工具测试通过（包含4组新范围/身份/时钟/边界测试），新测试的上游生命周期与native
+接受checker是模型，实际16 UART调用链重放单独保存；CLI输出与直接库调用完全相同。
+初始测试先遗漏accepted-prefix选择，随后遗漏flush scope字符串，原失败及夹具保存，
+仅纠正夹具前置条件；未改设备、原始日志或放宽时序/质量要求。没有新增SDK构建或硬件
+验收。源码C/固件沿用5f3b4924和c7a07086，不因Python观察器变更冒充新固件身份。
+
+只读复现（输入必须是已由campaign_boot_epoch选出的单boot，工具不烧录/复位/访问设备）：
+
+```sh
+python3 tools/ws63_audio/host_failure_evidence.py \
+  artifacts/ws63-audio/source-host-budget-20261119-r1/round-01-23121301.selected.uart.bin \
+  --build artifacts/ws63-audio/build-host-history-body-node1-20261119-r1 \
+  --parent 1 --source-prefix-budget
+python3 artifacts/ws63-audio/source-host-budget-20261119-r1/summarize.py
+```
+
+本轮371输入文件SHA索引为 `71e71435c2a9a82611e8ef9ac219b24f7f52f879b5f90149e1c91d7451616985`，
+input-sha256.json与冻结tools副本可独立复核；没有新设备或SDK实验。
+
+原始输入及选择证明、16原result SHA、64前缀视图、初始失败、测试/CLI日志和汇总放
+`artifacts/ws63-audio/source-host-budget-20261119-r1/`；正式解析器、测试及说明纳入Git。
+原8轮全部FAIL、7390正式=消费/2137补零及381准入迟拒/1743派发晚/47native错误不变。
+下一候选应针对**已有源提交/flush边界之后的Host控制尾部**保障任务服务，复用既有
+事件/任务所有权并保证控制不饿死；不能删除父连接、安全、容量检查，不能仅提前结束
+观测而丢弃应做的控制，也不能仅移动本地r1、增加缓存/credit或放宽2ms。需要真实两板
+验证其控制进度、源/正式RX/数字sink、STOP/START/RELEASE和资源，未验证前不算修复。
+完整周期时间join、按时交付、RF唯一封装/第三方、校准E2E、逐补零归因、安全恢复/SLE、
+高格式低时延/AUTO及M0～M5保持未完成。
+
 # 2026-11-19 5f3b4924：已有Host历史已用于四轮实际BODY，明确3ms模型超标
 
 Goal ACTIVE，M0～M5与高格式低时延/AUTO等完整要求不变。承接软件小里程碑后直接实板，

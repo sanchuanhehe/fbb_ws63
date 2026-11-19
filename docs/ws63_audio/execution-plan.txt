@@ -1,3 +1,22 @@
+2026-11-19 两代source预算范围核对及64前缀复核，goal ACTIVE（只读，无新硬件）
+接3f879b40发现legacy source/post/flush observer按单代累计对账：JOB只属末代，SOURCE_TIMING/
+END却累计两代，故16端source_flush旧视图False。原结果及原质量FAIL全保留，不改验收器
+判据；新增host_failure_evidence --source-prefix-budget独立语义2，按真实两代STOP/source/
+CYCLE累计差分和同parent/sourcegen/ticket/post关联。无新增设备记录/队列/源开销或时限变化。
+最近八轮16份原始选定UART共64同owner前缀完整，CLI与库视图一致；1485工具测试通过，
+未新构建SDK/烧录/复位。新测试上游lifecycle/native为模型，真实UART集成另列。两次
+测试夹具前置scope/选择遗漏失败保留。源码C及两板状态仍3f所记A G301/T305正常静止。
+G32样本原生发布中位1.731ms/最大3.034ms，仅1例超3ms；整个Host返回中位6.0645ms/
+最大7.072ms，24例超，23例发布≤3ms但Host返回>3ms。T对应发布2例/Host返回22例超。
+G一次BODY RX服务返回至Host返回中位2.9615ms、18例>2ms；T4例>2ms。这是同钟墙钟
+前缀，不是纯CPU、无其它RX服务或相同对端SDU的证明，不能把后续SSAP/auth等都算源复制。
+整轮SOURCE_JOB due→Host-return的旧超标值继续有效；不能将较短提交段替代共享Host
+响应约束，也不能把有限max当上界。下一处理源提交后同一Host内控制尾部对及时RX的
+影响，复用现有事件/任务所有者，保障控制继续推进及STOP/取消，不加检查点掩盖等待。
+原7390有效/2137补零/381准入迟拒/1743派发晚/47native错、预算/完整周期join/RF/E2E/
+安全恢复/SLE/高格式低时延/AUTO/长测/M0～M5仍未通过。详delivery-time-contract.md及
+source-host-budget-20261119-r1（16原结果SHA保留，新独立视图不替换原FAIL）。
+
 2026-11-19 c7a07086 RX checked-copy八轮两角色实板完成，goal ACTIVE
 固定A301/B301/B305/A305/A305/B305/B301/A301，每端两代名义3s，实际首末2.989324..
 3.040211s；40s仅观察。A3586正式=消费/1176补零，B3804/961，总7390/2364800B；

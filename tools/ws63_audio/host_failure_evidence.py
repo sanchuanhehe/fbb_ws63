@@ -131,18 +131,175 @@ def native_error_pair_review(g_data,g_manifest,t_data,t_manifest):
     return result
 
 
+def _source_prefix_partition(job,post,flush,accepted):
+    """Exact same-owner task markers. Native publication is not RF success."""
+    if post['mask']!=7 or job['result'] or flush['steps']!=3 or flush['error'] or not -(2**31)<=post['flush_result']<=0:
+        raise ValueError('complete accepted source/flush prefix required for this partition')
+    keys=('parent','generation','post','index','ticket')
+    if any(post[k]!=job[k] or flush[k]!=job[k] for k in keys):
+        raise ValueError('source/flush prefix identity changed')
+    h,n,r=accepted['header'],accepted['native'],accepted['receipt']
+    if ((h['parent'],h['generation'],h['ticket'])!=(job['parent'],job['generation'],job['ticket']) or
+        (n['generation'],n['source_generation'],n['ticket'])!=(job['parent'],job['generation'],job['ticket']) or
+        (r['parent'],r['stream'],r['ticket'])!=(job['parent'],job['generation'],job['ticket'])):
+        raise ValueError('accepted native prefix is not this source SDU')
+    points=[('due',job['due_us']),('generation_enter',post['generation_enter_us']),
+        ('generated',job['generated_us']),('submit_enter',post['submit_enter_us']),
+        ('public_submit_return',post['submitted_us']),('flush_enter',post['flush_enter_us']),
+        ('session_refresh_return',flush['backend_us']),('SDU_receipt_before',r['before_us']),
+        ('SDU_receipt_after',r['after_us']),('native_published',n['published_us']),
+        ('native_caller_return_marker',h['finished_us']),('pre_RX_TX_return',flush['tx_us']),
+        ('BODY_RX_service_return',flush['rx_us']),('flush_return',post['flush_return_us']),
+        ('Host_return',job['host_exit_us'])]
+    values=[v for _,v in points]
+    if any(type(v) is not int or not 0<v<2**64 for v in values) or values!=sorted(values):
+        raise ValueError('source/native/flush clocks are missing or out of order')
+    if not 0<job['host_enter_us']<=post['generation_enter_us']:
+        raise ValueError('source not inside its owning Host callback')
+    spans={a+'->'+b:y-x for (a,x),(b,y) in zip(points,points[1:])}
+    if sum(spans.values())!=job['host_exit_us']-job['due_us']:raise ValueError('source partition does not balance')
+    due=job['due_us']
+    return dict(points=dict(points),partition_us=spans,
+        due_to_native_publication_us=n['published_us']-due,
+        due_to_native_caller_return_us=h['finished_us']-due,
+        due_to_pre_RX_TX_return_us=flush['tx_us']-due,
+        due_to_BODY_RX_service_return_us=flush['rx_us']-due,
+        due_to_Host_return_us=job['host_exit_us']-due,
+        native_return_to_Host_return_us=job['host_exit_us']-h['finished_us'],
+        BODY_RX_service_to_Host_return_us=job['host_exit_us']-flush['rx_us'],
+        native_publication_to_conditional_cutoff_us=r['cutoff_us']-n['published_us'],
+        publication_is_air_result=False,service_return_is_same_RX_SDU_proof=False)
+
+
+def source_prefix_review(data,manifest,parent):
+    """BODY v1 two-stream receipts, last-stream prefixes and unchanged legacy views.
+
+    No firmware/quality changes. Prefix clocks do not establish full-stream
+    execution bounds, physical clock error, r1, or opposite-direction SDU identity.
+    """
+    from pcm_profile import periodic_body_profile
+    from body_restart_evidence import observation as body_observation
+    from service_timing_evidence import tx_accept_prefix_observation
+    from wake_budget_evidence import rows,source_job_observation,post_phase_observation,source_flush_observation
+    result=dict(owner_semantics_version=2,observation_pass=False,full_acceptance=False,
+        physical_bound_verified=False,quality_pass=False,per_frame_RX_attribution_proven=False)
+    try:
+        if type(parent) is not int or not 0<parent<2**32:raise ValueError('explicit parent required')
+        if data.count(b'[AUDIOPCM] BOOT ')!=1 or data.count(b'[AUDIOCTRL] BOOT ')!=1:
+            raise ValueError('one already selected boot required')
+        profile=periodic_body_profile(manifest);node=manifest.get('control_node')
+        if (profile.get('body_restart_version')!=1 or profile.get('source_flush_version')!=1 or
+            profile.get('accept_frontier_version')!=1 or type(node) is not int or node not in (1,2)):
+            raise ValueError('explicit retained BODY source/flush/accepted-prefix build required')
+        lifecycle=body_observation(data,manifest,node)
+        if not lifecycle['observation_pass']:raise ValueError('completed real BODY owner/STOP receipts required')
+        windows=lifecycle['timing']['records']['CYCLE_TIME'];sources=lifecycle['timing']['records']['CYCLE_SOURCE']
+        if any(w['parent']!=parent for w in windows):raise ValueError('parent does not own completed streams')
+        window,source=windows[-1],sources[-1];stream=window['generation']
+        def one(tag,fields):
+            rs=rows(data,tag,fields)
+            if len(rs)!=1:raise ValueError('unique '+tag+' required')
+            if any(type(rs[0][k]) is not int or not 0<=rs[0][k]<2**(64 if k.endswith('_us') else 32) for k in fields.split()):
+                raise ValueError('bounded nonnegative '+tag+' metadata required')
+            return rs[0]
+        fields='slot parent generation index ticket post due_us generated_us host_enter_us host_exit_us valid result irq'
+        jobs=rows(data,'SOURCE_JOB_SAMPLE',fields)
+        posts=rows(data,'SOURCE_POST_SAMPLE','version slot parent generation post index ticket mask generation_enter_us submit_enter_us submitted_us flush_enter_us flush_return_us flush_result irq')
+        flushes=rows(data,'SOURCE_FLUSH_SAMPLE','version slot parent generation post index ticket steps error backend_us tx_us rx_us irq')
+        scope=one('SOURCE_JOB_SCOPE','result version parent generation budget_us marks completed overrun rejected clock_errors samples saturated setup_result max_job_us max_callback_us capacity irq')
+        total=one('SOURCE_TIMING','attempts irq');end=one('END','submitted rejected irq')
+        post_scope=one('SOURCE_POST_SCOPE','version parent generation attempts submit_returns flush_returns invalid max_generation_us max_submit_us max_before_flush_us max_flush_us irq')
+        flush_scope=one('SOURCE_FLUSH_SCOPE','version parent generation completed profiled partial invalid samples capacity omitted max_backend_us max_tx_us max_rx_us max_tail_us extra_clocks irq')
+        phase=one('SOURCE_PHASE_BUDGET','generation source_generation valid source_job_us handoff_us due_us source_end_us rx_ready_us collection_slack_us receive_slack_us irq')
+        zero=('result','rejected','clock_errors','saturated','setup_result','irq')
+        if (scope['version']!=1 or scope['parent']!=parent or scope['generation']!=stream or scope['budget_us']!=3000 or
+            any(scope[k] for k in zero) or scope['capacity']!=4 or scope['samples']!=min(4,scope['completed']) or
+            not 0<=scope['overrun']<=scope['completed'] or scope['marks']!=scope['completed'] or
+            not 0<scope['completed']==source['generated'] or total['irq'] or end['irq'] or
+            total['attempts']!=sum(x['generated'] for x in sources) or total['attempts']!=end['submitted']+end['rejected']):
+            raise ValueError('last-stream source counts versus cumulative receipts mismatch')
+        cycles=lifecycle['legacy']['cycles'];previous=cycles[-2]
+        last_accepted=cycles[-1]['submitted']-previous['submitted']
+        last_rejected=cycles[-1]['rejected']-previous['rejected']
+        if last_accepted<0 or last_rejected<0 or last_accepted+last_rejected!=source['generated']:
+            raise ValueError('current source API counter deltas do not close')
+        if (post_scope['version']!=1 or flush_scope['version']!=1 or
+            any(q['parent']!=parent or q['generation']!=stream or q['irq'] or q['invalid'] for q in (post_scope,flush_scope)) or
+            post_scope['attempts']!=scope['completed'] or
+            not 0<=post_scope['flush_returns']<=post_scope['submit_returns']<=scope['completed'] or
+            post_scope['submit_returns']<last_accepted or flush_scope['completed']!=scope['completed'] or
+            flush_scope['profiled']+flush_scope['partial']!=scope['completed'] or flush_scope['samples']!=scope['samples'] or
+            flush_scope.get('scope')!='same-source-flush-wall-not-CPU' or flush_scope['capacity']!=4 or flush_scope['extra_clocks']!=3 or flush_scope['omitted']!=scope['completed']-scope['samples'] or
+            flush_scope.get('pre_tx_ingress',0)!=profile['pre_tx_ingress_version']):
+            raise ValueError('source post/flush ledger scope mismatch')
+        if (phase['generation']!=parent or phase['source_generation']!=stream or phase['valid']!=1 or phase['irq'] or
+            phase['source_job_us']!=scope['budget_us'] or phase['handoff_us']!=500 or
+            phase['source_end_us']!=phase['due_us']+phase['source_job_us'] or
+            phase['rx_ready_us']!=phase['source_end_us']+phase['handoff_us']):
+            raise ValueError('original conditional source phase contract required')
+        if any(len(q)!=scope['samples'] or [x['slot'] for x in q]!=list(range(scope['samples'])) for q in (jobs,posts,flushes)):
+            raise ValueError('complete unique ordered bounded prefix rows required')
+        accepted=tx_accept_prefix_observation(data,parent,stream,1)
+        if not accepted['observation_pass']:raise ValueError('same-owner native acceptance metadata required')
+        by_ticket={a['ticket']:a for a in accepted['records']};joined=[];unmatched=[]
+        previous_job=None
+        for j,p,f in zip(jobs,posts,flushes):
+            if (j['parent']!=parent or j['generation']!=stream or j['valid']!=1 or
+                any(x['irq'] for x in (j,p,f)) or p['version']!=1 or f['version']!=1 or
+                any(type(j[k]) is not int or not 0<=j[k]<2**32 for k in ('slot','parent','generation','post','index','ticket','valid')) or
+                not -(2**31)<=j['result']<=0 or (not j['ticket'] if j['result']==0 else j['ticket']!=0) or
+                not window['request_us']<=j['host_enter_us']<=j['generated_us']<=j['host_exit_us']<=window['end_us'] or
+                not source['first_index']<=j['index']<=source['last_index'] or
+                not source['first_us']<=j['generated_us']<=source['last_us'] or
+                j['due_us']!=phase['due_us']+(j['index']-source['first_index'])*window['period_us']):
+                raise ValueError('source prefix is outside the real current stream/axis')
+            if j['slot']==0 and (j['index']!=source['first_index'] or j['generated_us']!=source['first_us']):
+                raise ValueError('first source prefix is not the actual first source frame')
+            if previous_job and not (previous_job['post']<j['post'] and previous_job['index']<j['index'] and previous_job['host_exit_us']<=j['host_enter_us']):
+                raise ValueError('source posts/indices must advance without callback overlap')
+            previous_job=j
+            a=by_ticket.get(j['ticket']) if j['result']==0 else None
+            if a is None:
+                unmatched.append(dict(source=j,post=p,flush=f,reason='NATIVE_ACCEPTANCE_NOT_IN_BOUNDED_PREFIX'));continue
+            partition=_source_prefix_partition(j,p,f,a)
+            post_parts=(j['generated_us']-p['generation_enter_us'],p['submitted_us']-p['submit_enter_us'],p['flush_enter_us']-p['submitted_us'],p['flush_return_us']-p['flush_enter_us'])
+            flush_points=(p['flush_enter_us'],f['backend_us'],f['tx_us'],f['rx_us'],p['flush_return_us'])
+            flush_parts=[b-a for a,b in zip(flush_points,flush_points[1:])]
+            if any(v>post_scope[k] for v,k in zip(post_parts,('max_generation_us','max_submit_us','max_before_flush_us','max_flush_us'))) or any(v>flush_scope[k] for v,k in zip(flush_parts,('max_backend_us','max_tx_us','max_rx_us','max_tail_us'))):
+                raise ValueError('preserved post/flush maxima contradict prefix')
+            if (partition['due_to_Host_return_us']>scope['max_job_us'] or
+                j['host_exit_us']-j['host_enter_us']>scope['max_callback_us']):raise ValueError('prefix exceeds preserved job maximum')
+            joined.append(dict(source=j,post=p,flush=f,accepted=a,**partition))
+        if scope['overrun']<sum(p['due_to_Host_return_us']>scope['budget_us'] for p in joined) or (scope['max_job_us']>scope['budget_us'])!=(scope['overrun']>0):
+            raise ValueError('preserved whole-Host overrun count contradicts prefix')
+        result.update(observation_pass=not unmatched,parent=parent,current_stream=stream,lifecycle_windows=windows,
+            current_source=source,current_API_counts=dict(accepted=last_accepted,rejected=last_rejected),
+            preserved_job_scope=scope,preserved_post_scope=post_scope,preserved_flush_scope=flush_scope,
+            conditional_phase=phase,prefixes=joined,unmatched_sources=unmatched,all_jobs_profiled=flush_scope['profiled']==scope['completed'],
+            unused_native_prefix_tickets=sorted(set(by_ticket)-{j['source']['ticket'] for j in joined}),
+            all_bounded_sources_joined=len(joined)==len(jobs),
+            legacy_single_stream=dict(jobs=source_job_observation(data,parent,stream),
+                post=post_phase_observation(data,parent,stream),
+                flush=source_flush_observation(data,parent,stream,1,pre_tx_ingress=profile['pre_tx_ingress_version'])),
+            scope='last stream counts and first4 source attempts joined by parent/source generation/ticket/post to first4 native accepts; no whole-stream time distribution, CPU/IRQ separation, physical clock bound, RX-SDU attribution or quality verdict')
+    except (ValueError,TypeError,KeyError,IndexError) as error:result['error']=str(error)
+    return result
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('uart',type=Path);p.add_argument('--build',type=Path,required=True);p.add_argument('--parent',type=int,required=True)
+    p.add_argument('--source-prefix-budget',action='store_true',help='independent retained BODY source/native/Host-prefix partition; preserves legacy and all quality failures')
     p.add_argument('--peer-uart',type=Path,help='optional selected T UART for bounded native error candidates; primary must be G')
     p.add_argument('--peer-build',type=Path,help='paired T build, requires --peer-uart')
     a=p.parse_args()
+    if a.source_prefix_budget and (a.peer_uart or a.peer_build):p.error('source prefix budget is local-clock only, no peer join')
     if bool(a.peer_uart)!=bool(a.peer_build):p.error('--peer-uart and --peer-build must be paired')
     try:
         data=a.uart.read_bytes()
         if data.count(b'[AUDIOPCM] BOOT ')!=1 or data.count(b'[AUDIOCTRL] BOOT ')!=1:
             raise ValueError('input must contain exactly one already selected endpoint boot')
-        result=review(data,json.loads((a.build/'manifest.json').read_text()),a.parent)
+        result=(source_prefix_review if a.source_prefix_budget else review)(data,json.loads((a.build/'manifest.json').read_text()),a.parent)
         if a.peer_uart:
             pair=native_error_pair_review(data,json.loads((a.build/'manifest.json').read_text()),
                 a.peer_uart.read_bytes(),json.loads((a.peer_build/'manifest.json').read_text()))
