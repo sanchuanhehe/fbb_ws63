@@ -981,3 +981,78 @@ compiled角色标记匹配。配方tools/ws63_audio/configs/pcm-body-client-t.js
 完整镜像/ELF/manifest哈希、四轮client301/305/305/301；G为对端，非client别名。
 证据application-radio-role-sdk-20261120-r2；r1失败保留。仅构建，不是在线协商或
 实板T主动CANCEL结果。下一执行旧S资源预检及固定矩阵，不追加其他纯软件前置。
+
+2026-11-20 T应用发起端实际硬件结果（固定4轮，执行3轮后按规则停止）
+
+实现801c07dd，CMake修复9ee429b374680fa29faef1e42d21dc5aee4d64e5，冻结7b4537b6。
+配方pcm-body-client-t.json原四轮client301/305/305/301；实际执行前三轮，无重试。
+node1/client真实T分别301/305/305，node2/server真实G为305/301/301。正常SDK协商、
+冷LLCP角色、READY及native TX/RX/retained身份均一致。连接gt_negotiate保持1，
+未写Controller角色。旧S与本轮OPEN除正常instant外字段相同；PCM320/BODY323/
+MIC4/TXPD327、P0=B+2/F=B+4/D=F+3、60ms/r1/2ms/credit2及无线参数均未改变。
+本机正常SDK能够得到T应用客户端/G应用服务端；显式--pcm-client-radio-role G
+新分支仅C头边界验证，未单独SDK/实板。旧S的G客户端结果保持原范围。
+
+前三轮正式RX/数字消费/本地取消/补零：
+  1 T301(node1):579/569/10/18；G305(node2):443/443/0/156。
+  2 T305(node1):577/568/9/20； G301(node2):433/433/0/161。
+  3 T305(node1):600/590/10/1； G301(node2):271/271/0/322。
+这些是各板接收侧计数，交付率分母应取对端对应源/代次，不能拿同板产生数相除。
+合计2903正式有效=2874实际消费+29本地STOP取消，内容/重复/ISR回调错误0。
+48份有界正式回调CRC独立再生一致，6端首BODY与真实TXPD/SED/合法前后字节匹配。
+678补零、111Host准入迟拒、357派发晚、7原生错误分别保留，未逐补零归因，
+UNKNOWN不改称空口丢包。三轮质量均原FAIL，完整周期时间join/交付率仍不通过。
+较多迟拒仍在G（现为node2）：G push25/52/34、dispatch125/114/77；T push0、
+dispatch18/22/1。旧S的G是node1，本轮G为node2，缩小了应用/无线角色混杂；
+批次并非交替A/B、无线环境未受控，不能据此宣称G角色或某单一阶段就是根因。
+
+STOP局部性质：六次T本地CANCEL均有非空尾帧，29帧全部cancel_after，消费0；
+六次G对端STOP实际策略均DRAIN，13帧实际排空消费，cancel_before/expired0。
+全部12次STOP→READY/关联/再次START或最终RELEASE的正常控制、retained ISO、
+原生停止、journal及公开资源检查有直接证据。没有添加共同最后SDU或标准报文标志。
+第3轮G301第一段eligible=0：这是合法空尾帧STOP，但不满足冻结矩阵要求的每段
+非空DRAIN覆盖。原formal.tail_cancel/periodic_restart_lifecycle_observed因此FAIL；
+不修改观察器/原结果。第4轮按stop_rule未执行，也没有临时补轮挑成功样本。
+主驱动在判据处退出，未halt/强清/复位。独立coverage-stop-retirement.py先要求
+仅该非空覆盖检查失败，且全部正常STOP/START/RELEASE、原生退休与公开资源已
+证明，再用匹配镜像/ELF/flash回执读13字段。六端终态全部0、credit2、CPU恢复。
+该补充只证明安全退休，不追认第3轮矩阵通过或非空DRAIN已执行。
+
+资源与预算分账：
+- 源3622产生=3621公开接受+1API拒绝；源首末跨度12段为2,989,798..3,040,976us，
+  合计36,134,515us跨端源段。每端两段名义3s，40s只是观察窗口，不算持续PCM时长。
+- 3403native接受=编程=安全退休=Host取回，均UNCONFIRMED；native取消/到期0。
+  公开完成3403UNCONFIRMED+213本地expired+5failed=3621。最后源scope记录197
+  expired、5busy（本地下交前），另16expired未由末段scope逐票覆盖；first4错误
+  样本不能证明全部内部失败位置。failed/busy不是空口失败，TX未确认不伪报成功。
+- 末段source job1808，1768超原3ms预算，max11441us；这是有限同板墙钟，包含IRQ/
+  抢占，不是纯CPU/WCET。较小角色元数据/镜像变化没有解决Host等待或PCM质量。
+- 109有限Host水位点max4484/8192B、overflow0；relay4KiB水位未测。组件分配SRAM
+  输入137728B不变，control_poll本体352B、endpoint poll48、clear_receive32、
+  source_job_report96、audio_request_stop本体0B不变。不是完整RAM、ROM/IRQ栈界。
+
+证据/复现：
+ artifacts/ws63-audio/application-radio-role-software-20261120-r1：1526工具、真实
+ SDK头C、SDK ABI固定函数及输入哈希；初始fixture修正独立于固件/实板。
+ application-radio-role-sdk-20261120-r1及build-...node1-...r1保留compiled-marker
+ 构建失败，未烧录。r2两SDK各70链接审计与456源身份冻结均通过。
+ readiness-application-radio-role-20261120-r1保存预检、固定矩阵、逐轮驱动/flash
+ 回执及coverage-stop-retirement、terminal-state（T305/G301，已RELEASE）。
+ application-radio-role-hardware-20261120-r1中review.py以各campaign冻结观察器
+ 重放三份原结果完全一致；各*_review保存实际范围/分账，cancel_review另列原
+ formal失败和每个窗口是否非空，不替换原判据。3159输入SHA全部匹配，并保留旧
+ S/C原UART与FAIL锚点。input-sha256.json SHA256：
+ 8a9b12003d36c8b87844a20d9086a572ea90161e495b59aad546b6a2ca78307e
+ r2 signed SHA node1：4b9f8884baa2bcbcfa4d3c101adaf03f45b1c45d769f352ae09d2e78f753894e；
+ node2：753e259d5bf96ded9fb2a771ab8f4b8f6641e4bb84cf9c56b4e60d08e78534a2。
+只读复现，不操作设备：
+ python3 artifacts/ws63-audio/application-radio-role-hardware-20261120-r1/summarize.py
+ python3 artifacts/ws63-audio/application-radio-role-hardware-20261120-r1/cancel_review.py
+ python3 artifacts/ws63-audio/application-radio-role-hardware-20261120-r1/seal.py
+
+后续：原矩阵第4轮保持未执行；不能放宽旧判据补成4/4。继续现有G侧原生RX入队→
+Host取出→条件投影/准入→派发→sink链的等待与相位判别，保留U/C失败且不盲加
+轮询/改优先级/缓存/r1/2ms/credit。正常STOP空队列与非空覆盖在后续版本可分别
+报告，但不回改本轮FAIL。RF唯一封装/E310仍309、Hi3322/3372/GT-TE互通、校准
+E2E、安全/异常自动恢复、普通SLE完整新回归、高格式低时延/AUTO、长测及M0～M5
+均未完成。当前不是工程目标完成声明。

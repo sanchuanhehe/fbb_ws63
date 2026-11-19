@@ -344,3 +344,10 @@ quality FAIL; require actual LLCP/READY/native roles, normal retained START,
 CANCEL/DRAIN and safe retirement before another attempt. No retries or role
 memory writes. Build recipe itself has no device effects; existing flash,
 reset and retired snapshot tools retain their documented301/305-only effects.
+
+Actual `pcm-body-client-t.json` run stopped after round3: G301's first STOP
+had an empty DRAIN tail, so the frozen per-window nonempty coverage failed.
+Round4 remains unexecuted. Six T-local CANCEL windows were nonempty; all
+normal control/retirement evidence and separate13-field resource reads were
+quiet, but neither coverage FAIL nor PCM quality FAIL was waived. See
+stop-tail-policy.md and application-radio-role-hardware-20261120-r1 evidence.

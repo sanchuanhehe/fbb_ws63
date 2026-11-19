@@ -3703,3 +3703,15 @@ bad/duplicate0，351准入迟拒、3迟派发，补零308分开。32独立callba
 工具再核READY/native/retained。1526工具含真实SDK头C默认/G/T编译通过；未改core
 数据面，不把模型或旧S结果写成T主动CANCEL成功。两SDK与固定4轮clientT实板待做。
 旧S质量FAIL、RF/唯一封装/第三方/E2E/高目标/AUTO及其余M0～M5继续未完成。
+
+2026-11-20 T应用客户端正常SDK角色解耦实板：实现9ee429b3，冻结7b4537b6，
+三轮真实T客户端301/305/305和G服务端305/301/301，角色/首BODY/descriptor/map/
+retained身份一致。六次非空T本地CANCEL共29帧、G DRAIN共13帧；正式2903=消费
+2874+取消29，内容/重复0。第三轮G第一STOP尾帧0，不满足原每段非空覆盖，
+矩阵原FAIL保留，第4轮未执行。独立正常控制/journal/native退休+13字段全0/CPU
+恢复证明无活动资源，不将覆盖不足改成通过或生命周期故障。源12段实际首末
+2.989798..3.040976s，40s仅观察；678补零、111准入迟拒、357派发晚及7native
+错误，三轮质量全FAIL。3403安全退休/credit回收均UNCONFIRMED，213公开expired/
+5failed单列。1526主机工具、两SDK/各70链接审计与这三轮实板分开，3159输入SHA
+见stop-tail-policy。普通SLE完整新回归、RF/互通/E2E/安全恢复/高目标/AUTO/长测
+及M0～M5均未完成，当前T305/G301正常RELEASE。下一继续G侧等待/相位判别。

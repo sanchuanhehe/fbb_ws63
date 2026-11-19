@@ -6723,3 +6723,13 @@ M0～M5、高目标/AUTO/安全恢复/SLE/长测未完成。
 边界通过，非实板。下一两SDK并立即固定4轮clientT301/305/305/301，node2为G，
 每端两代3s；不新增软件长期前置。具体证据/未知项见stop-tail-policy.md。
 M0～M5、高格式低时延/AUTO、安全恢复/SLE/长测保持ACTIVE未完成。
+
+2026-11-20 9ee429b3/冻结7b4537b6已执行T客户端固定矩阵前三轮；两板实际LLCP/
+READY/native角色与声明一致，六次T本地非空CANCEL、对端G正常DRAIN、同通道再
+START/RELEASE及资源归零有证据。第三轮G首STOP空尾帧使冻结非空覆盖判据FAIL，
+按规则未执行第4轮；独立证据确认正常退休，未改原结果或强清。2903正式=2874
+消费+29取消，678补零、111准入迟拒/357派发晚/7native错误，质量全FAIL。
+较多迟到仍在G/node2，缩小原app/G混杂，非单因证明。3159输入SHA和实际范围见
+stop-tail-policy.md及application-radio-role-hardware-20261120-r1。当前T305/G301
+RELEASE/CPU运行；下一接既有G RX→Host→投影/准入等待整改，不放宽时限或补轮
+追认。SDK、主机、有限实板分别成立，高目标/AUTO和M0～M5保持ACTIVE未完成。
