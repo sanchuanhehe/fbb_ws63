@@ -22,6 +22,65 @@ def compiled_valid(a):
 
 
 FIELDS='version generation submitted executed cancelled rejected pending high failures stale producer consumer capacity irq'
+CONTEXT_SCOPE='boot-encrypt-change-enqueue-to-dispatch-not-future-fence'
+CONTEXT_CHECKS=('capture_before_enqueue consumer_checks selected_identity capture_lookup current_lookup '
+    'same_metadata release_entry release_return original_cancel no_runtime_work cold_report').split()
+
+
+def context_declared(expected,manifest):
+    values=[q.get('crypto_hci_context_version',0) for q in (expected,manifest)]
+    if any(type(v) is not int or v not in (0,1) for v in values) or values[0]!=values[1]:
+        raise ValueError('paired typed HCI encryption context contract required')
+    return values[0]
+
+
+def context_compiled_valid(q):
+    return (type(q.get('version')) is int and q['version']==1 and isinstance(q.get('checks'),dict) and
+        set(q['checks'])==set(CONTEXT_CHECKS) and all(v is True for v in q['checks'].values()) and
+        q.get('hardware_execution') is False and q.get('secure_recovery_proved') is False and q.get('full_acceptance') is False)
+
+
+def linked_context(assembly,symbols):
+    f=Functions(assembly,symbols);code=f.code
+    capture=code('hci_encrypt_capture',part=True);current=code('hci_encrypt_current',part=True)
+    identity=code('hci_encrypt_identity',part=True)
+    def call(body,name):
+        return any(op in ('jal','jal16','call','tail','j','j16') and
+            re.search(r'<'+re.escape(name)+r'(?:\.(?:constprop|isra|part)\.\d+)*>$',arg) for _,op,arg in body)
+    checks=dict(capture_before_enqueue=call(code('__wrap_fsm_event_func_internal'),'hci_encrypt_capture'),
+        consumer_checks=call(code('security_finish',part=True),'hci_encrypt_current'),
+        selected_identity=all(call(b,'hci_encrypt_identity') for b in (capture,current)) and
+            any(op in ('beqi','bnei') and ',17,' in arg for _,op,arg in identity),
+        capture_lookup=edge(capture,'gle_dm_secu_link_find_by_handle'),current_lookup=edge(current,'gle_dm_secu_link_find_by_handle'),
+        same_metadata=bool(re.search(r'^[0-9a-f]+ 000003c0 [bB] tickets$',symbols,re.M)),
+        release_entry=edge(code('__wrap_gle_sm_link_release'),'ws63_native_security_link_release_begin'),
+        release_return=edge(code('__wrap_gle_sm_link_release'),'ws63_native_security_link_release_end'),
+        original_cancel=edge(code('hci_event_dispose'),'hci_tl_gle_recv_event_proc') and literal(code('hci_event_dispose'),0,'a0'),
+        no_runtime_work=not any(edge(b,n) for b in (capture,current,identity) for n in
+            ('btos_new','LOS_MemAlloc','dts_malloc','osal_printk','osal_kthread_create','audio_submit')),
+        cold_report=edge(code('parent_auth_retired'),'ws63_native_hci_event_get_stats'))
+    if set(checks)!=set(CONTEXT_CHECKS) or not all(checks.values()):raise ValueError('HCI encryption context link boundary changed '+repr(checks))
+    return dict(version=1,checks=checks,scope='selected compiled call sites/metadata only; not complete CFG or producer closure',
+        hardware_execution=False,secure_recovery_proved=False,full_acceptance=False)
+
+
+def observe_context(data):
+    fields='version generation captured checked cancelled irq'.split()
+    found=rows(data,'SECURITY_HCI_CONTEXT_RETIRED',fields+['scope'],('scope',))
+    events=rows(data,'SECURITY_HCI_EVENT_RETIRED',FIELDS.split()+['scope'],('scope',))
+    q=found[0] if len(found)==1 else None;e=events[0] if len(events)==1 else None
+    checks=dict(typed_complete=False,same_report=False,bounded=False,quiet=False,retirement_order=False)
+    if q and e:
+        checks['typed_complete']=q['version']==1 and q['scope']==CONTEXT_SCOPE and all(type(q[k]) is int and 0<=q[k]<2**32 for k in fields)
+        checks['same_report']=0<q['generation']==e['generation']<2**32
+        checks['bounded']=q['cancelled']<=q['checked']<=q['captured']<=e['submitted'] and q['cancelled']<=e['cancelled']
+        checks['quiet']=q['irq']==e['pending']==e['rejected']==e['failures']==e['stale']==0 and e['submitted']==e['executed']+e['cancelled']
+        checks['retirement_order']=data.find(b'[AUDIOCTRL] SECURITY_HCI_EVENT_RETIRED ')<data.find(b'[AUDIOCTRL] SECURITY_HCI_CONTEXT_RETIRED ')<data.find(b'[AUDIOCTRL] PARENT_AUTH_RETIRED ') and b'[AUDIOCTRL] PARENT_AUTH_RETIRED ' in data
+    closed=all(checks.values());active=bool(q and q['checked'])
+    return dict(version=1,record=q,checks=checks,retirement_snapshot_pass=closed,observation_pass=closed and active,
+        status='OBSERVED' if closed and active else 'NOT_EXERCISED' if closed else 'FAIL_OR_MISSING',
+        stale_context_drop_observed=closed and bool(q['cancelled']),per_event_audio_generation_proved=False,
+        controller_producer_fence_proved=False,secure_recovery_proved=False,full_acceptance=False)
 
 
 def linked(assembly,symbols,nodes=False):
@@ -197,6 +256,9 @@ def campaign(path,crypto_worker=False):
             raise ValueError('explicit paired worker1/native-node1 capture contract required')
     for sn,e in meta['expected_boards'].items():
         build=Path(e['build']);m=json.loads((build/'manifest.json').read_text())
+        context_version=context_declared(e,m)
+        if context_version and not context_compiled_valid(json.loads((build/'hci-context-link-audit.json').read_text())):
+            raise ValueError('missing compiled HCI encryption context audit1')
         for src in (e,m):
             if (type(src.get('security_hci_event_version')) is not int or src['security_hci_event_version']!=1 or
                 type(src.get('security_hci_owner_version')) is not int or src['security_hci_owner_version']!=2):
@@ -218,6 +280,9 @@ def campaign(path,crypto_worker=False):
         nodes.append(e['node']);raw=(path/(sn+'.uart.bin')).read_bytes()
         data,selection=campaign_boot_epoch(path/(sn+'.uart.bin'),path/'campaign.json',e['node']-1)
         q=observe(data);q['checks']['reset_window_clean']=not selection['has_failure_or_exception']
+        if context_version:
+            q['encryption_context']=observe_context(data)
+            q['observation_pass'] &= q['encryption_context']['observation_pass']
         q['observation_pass'] &= q['checks']['reset_window_clean']
         if not q['checks']['reset_window_clean']:q['status']='FAIL_OR_MISSING'
         if node_contract:

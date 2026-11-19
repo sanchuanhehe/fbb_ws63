@@ -2038,8 +2038,9 @@ def main():
     if not a.repair_probe:
         (out/'host-link-audit.json').write_text(json.dumps(audit_host_link(nm,disassembly,bool(a.control_node)),indent=2)+'\n')
         if parent_auth:
-            from hci_event_evidence import linked as hci_event_link, linked_nodes as hci_node_link
+            from hci_event_evidence import linked as hci_event_link, linked_nodes as hci_node_link, linked_context as hci_context_link
             (out/'hci-event-link-audit.json').write_text(json.dumps(hci_event_link(disassembly,nm,nodes=True),indent=2)+'\n')
+            (out/'hci-context-link-audit.json').write_text(json.dumps(hci_context_link(disassembly,nm),indent=2)+'\n')
             (out/'hci-node-link-audit.json').write_text(json.dumps(hci_node_link(disassembly,nm,(out/(prefix+'.map')).read_text()),indent=2)+'\n')
             from security_hci_evidence import linked as security_hci_link
             (out/'security-hci-link-audit.json').write_text(json.dumps(security_hci_link(disassembly,nm,version=2),indent=2)+'\n')
@@ -2305,6 +2306,7 @@ def main():
         'crypto_ecc_boundary_version':int(parent_auth),
         'crypto_host_mp_version':int(parent_auth),
         'crypto_pair_context_version':2 if parent_auth else 0,
+        'crypto_hci_context_version':int(parent_auth),
         'pcm_playout_tracking_experiment':a.pcm_playout_tracking,
         'pcm_receive_budget_version':1 if a.pcm_receive_budget else 0,
         'pcm_late_complete_version':1 if a.pcm_late_complete else 0,

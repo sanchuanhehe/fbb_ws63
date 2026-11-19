@@ -133,17 +133,20 @@ SECURITY_HCI_FUNCTIONS = (
     'gle_hci_command_send', 'gle_hci_command_remove', 'gle_hci_command_clear',
     'gle_hci_command_rtx', 'gle_hci_cmd_send_proc_cbk',
     'gle_hci_tl_recv_data_buff', 'hci_tl_gle_recv_event_proc',
-    'gle_aa_encrypt_change_cbk', 'gle_sm_encrypt_change_cbk',
+    'gle_aa_encrypt_change_cbk', 'gle_sm_encrypt_change_cbk', 'gle_hci_cbk', 'gle_hci_cbk_traverse',
+    'gle_sm_reg_cbk', 'gle_sm_reg_cfm_cbk',
     'btsrv_sle_encrypt_complete_cbk', 'btsrv_handle_sle_connection_msg',
     'gle_dm_secu_link_find_by_handle', 'gle_sm_link_release',
 )
 SECURITY_HCI_COMMON = LIFECYCLE_COMMON + (
+    'bth_recv_data', 'pack_msg_ptr',
     '_list_s_node_new','list_s_add_tail','list_s_remove_head',
     'fsm_free','fsm_q_buf_cleanup','fsm_q_buf_done','fsm_inst_free',
     'fsm_event_func_internal', 'fsm_q_buf_read',
     'timer_add_lite', 'timer_del_lite', 'timer_expire_lite', 'timer_expire_in_sch_lite',
 )
 SECURITY_HCI_CONTROLLER = (
+    'hci_gle_send_evt_msg','hci_gle_send_evt_msg_without_log','api_c2h_write','hci_init',
     'lm_gle_acb_encryption_cleanup', 'lm_gle_acb_send_encryption_change_evt',
     'lm_gle_acb_fsm_find_srv', 'lm_gle_acb_fsm_delete_srv',
 )
@@ -526,6 +529,10 @@ def main():
             size=int(definitions[0][-2],16)
             evidence = out/(function+'.asm')
             evidence.write_bytes(run('objdump', '-dr', '-j', section,'--start-address=0',f'--stop-address={size}', obj))
+            if function=='gle_sm_reg_cbk':
+                # Exact native event-code table, together with its relocation
+                # targets; disassembly alone cannot identify callback entries.
+                (out/'gle-sm-hci-event-table.txt').write_bytes(run('objdump','-s','-j','.rodata.g_gle_sm_cbk',obj))
             records[function] = {'library':str(library), 'object':obj.name,'section':section,'size':size,
                 'sha256':hashlib.sha256(evidence.read_bytes()).hexdigest()}
     mp_reference=host_mp_reference(out,args.rom,args.layout_elf,run,args.image_bin) if args.rom else None
@@ -540,6 +547,7 @@ def main():
         'host_mp_reference':mp_reference,
         'objects':{f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in out.glob('*.obj')},
         'relocations':{f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in out.glob('*.relocations.txt')},
+        'data_tables':{f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in out.glob('*-table.txt')},
         'scope':'static original native ABI evidence only; no service discovery or method/event RF pass',
     }, indent=2)+'\n')
     print(out)

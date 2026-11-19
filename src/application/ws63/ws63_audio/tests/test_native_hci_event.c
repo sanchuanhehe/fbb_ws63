@@ -4,19 +4,31 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#define WS63_AUDIO_NATIVE_TEST 1
+#define WS63_AUDIO_HCI_EVENT_TEST 1
 #include "../platform/ws63_native_security_queue.c"
 #include "ws63_native_free.h"
 static unsigned locks,irq,mode,queued_count,ran,disposed,envelopes,data_freed,forwards;
 static long tid=10;
 static int sm_instance,hci_instance;
+static uint8_t records[2][92],parents[2][24];
+static void *live_record,*live_parent;
+static unsigned lookups;
 void *g_gle_fsminst=&sm_instance,*hci_fsminst=&hci_instance;
 void *gle_dm_secu_link_find_by_handle(uint16_t handle)
-{(void)handle;assert(0);return NULL;}
+{assert(handle<32);++lookups;return live_record;}
 void *gle_dm_secu_link_find_by_rmt_addr(const uint8_t *address)
 { assert(address);return NULL; }
+void *ws63_security_pair_test_parent(const void *record)
+{assert(record==records[0] || record==records[1]);return live_parent;}
 typedef struct {void *i,*a;ws63_security_event run,drop;void *native_node;} queued;
 static queued queue[64];
 static struct {uint8_t *envelope,*data;} allocations[64];
+const uint8_t *ws63_security_hci_test_bytes(uint32_t address)
+{
+    for(unsigned n=0;n<64;n++)if(address==0x1000u+n*32u) {assert(allocations[n].data);return allocations[n].data;}
+    assert(0);return NULL;
+}
 static unsigned sm_payload[32];
 static void *native_allocations[64];
 static unsigned allocation_fail,hold_node_free,native_frees,inspect_free,wrong_binding,force_recycle;
@@ -52,6 +64,7 @@ static void *new_event(unsigned slot)
     assert(slot<64 && !allocations[slot].envelope && !allocations[slot].data);
     uint8_t *p=malloc(12),*d=malloc(17);assert(p && d);
     allocations[slot].envelope=p;allocations[slot].data=d;
+    memset(d,0,17);d[0]=0x42;d[2]=13; /* audited non-selected event, opaque payload */
     put32(p,0x63000000u+slot);put32(p+4,0x1000u+slot*32u);put32(p+8,0x1000u+slot*32u+17u);
     return p;
 }
@@ -128,11 +141,77 @@ static void reset_model(void)
     memset(allocations,0,sizeof(allocations));memset(tickets,0,sizeof(tickets));
     memset(&stats,0,sizeof(stats));memset(&event_stats,0,sizeof(event_stats));
     memset(sm_payload,0,sizeof(sm_payload));memset(queue,0,sizeof(queue));
+    memset(records,0,sizeof(records));memset(parents,0,sizeof(parents));
+    memset(pair_epochs,0,sizeof(pair_epochs));memset(pair_releasing,0,sizeof(pair_releasing));
+    parents[0][18]=parents[1][18]=3;live_record=records[0];live_parent=parents[0];lookups=0;
     serial=irq=mode=queued_count=ran=disposed=envelopes=data_freed=forwards=0;tid=10;
     g_gle_fsminst=&sm_instance;hci_fsminst=&hci_instance;
 }
-int main(void)
+static void *encryption_argument(unsigned slot)
 {
+    uint8_t *p=new_event(slot),*d=allocations[slot].data;
+    d=realloc(d,8);assert(d);allocations[slot].data=d;
+    d[0]=0x11;d[1]=0;d[2]=4;d[3]=0;d[4]=3;d[5]=0;d[6]=0;d[7]=1;
+    put32(p+8,0x1000u+slot*32u+8u);
+    return p;
+}
+static void encryption_event(unsigned slot)
+{__wrap_fsm_event_func_internal(hci_fsminst,hci_tl_gle_recv_event_proc,fsm_free,encryption_argument(slot),1);}
+static int encryption_context(const char *scenario)
+{
+    reset_model();
+    if(!strcmp(scenario,"bad-length") || !strcmp(scenario,"short") || !strcmp(scenario,"bad-handle")) {
+        void *arg=encryption_argument(0);
+        if(!strcmp(scenario,"bad-length"))allocations[0].data[2]=3;
+        if(!strcmp(scenario,"bad-handle"))allocations[0].data[4]=32;
+        if(!strcmp(scenario,"short")) {
+            allocations[0].data=realloc(allocations[0].data,2);assert(allocations[0].data);
+            put32((uint8_t *)arg+8,0x1002);
+        }
+        __wrap_fsm_event_func_internal(hci_fsminst,hci_tl_gle_recv_event_proc,fsm_free,arg,1);
+        assert(!queued_count && !ran && disposed==1 && !event_stats.pending && !nodes.pending);
+        assert(!lookups && event_stats.rejected==1 && event_stats.failures==1 && data_freed==envelopes);
+        reset_model();return 0;
+    }
+    if(!strcmp(scenario,"absent"))live_record=live_parent=NULL;
+    if(!strcmp(scenario,"capture-overflow"))event_stats.handle_captured=UINT32_MAX;
+    if(!strcmp(scenario,"during-release")) {
+        ws63_security_pair_release lease;
+        assert(ws63_native_security_link_release_begin(parents[0],&lease)==AUDIO_OK);
+        encryption_event(0);
+        assert(ws63_native_security_link_release_end(&lease)==AUDIO_OK);
+    }else encryption_event(0);
+    int stable=!strcmp(scenario,"stable") || !strcmp(scenario,"other-release");
+    if(!strcmp(scenario,"record"))live_record=records[1];
+    if(!strcmp(scenario,"parent"))live_parent=parents[1];
+    if(!strcmp(scenario,"handle"))allocations[0].data[4]=4;
+    if(!strcmp(scenario,"header"))allocations[0].data[0]=0x12;
+    if(!strcmp(scenario,"parent-handle"))parents[0][18]=4;
+    if(!strcmp(scenario,"check-overflow"))event_stats.handle_checked=UINT32_MAX;
+    if(!strcmp(scenario,"aba") || !strcmp(scenario,"other-release") || !strcmp(scenario,"epoch-overflow")) {
+        ws63_security_pair_release lease;uint8_t *parent=parents[0];
+        if(!strcmp(scenario,"other-release")){parent=parents[1];parent[18]=4;}
+        if(!strcmp(scenario,"epoch-overflow"))pair_epochs[3]=UINT32_MAX-1u;
+        audio_result r=ws63_native_security_link_release_begin(parent,&lease);
+        if(!strcmp(scenario,"epoch-overflow"))assert(r==AUDIO_E_RESOURCE);
+        else {assert(r==AUDIO_OK);assert(ws63_native_security_link_release_end(&lease)==AUDIO_OK);}
+    }
+    if(queued_count)dispatch(0,!strcmp(scenario,"cancel"),1);
+    assert(ran==(unsigned)stable && disposed==(unsigned)!stable);
+    assert(!event_stats.pending && !nodes.pending && envelopes==1 && data_freed==1);
+    if(!strcmp(scenario,"capture-overflow"))assert(!queued_count && event_stats.rejected==1 && event_stats.failures);
+    else {
+        assert(event_stats.handle_captured==1 && lookups>=1);
+        if(strcmp(scenario,"check-overflow"))assert(event_stats.handle_checked==(unsigned)(strcmp(scenario,"cancel")!=0));
+        assert(event_stats.handle_cancelled==(unsigned)(!stable && strcmp(scenario,"cancel")!=0));
+    }
+    printf("HCI encryption context %s: run=%u disposed=%u captured=%u checked=%u stale-context=%u; native FSM/record/free are fixtures\n",
+        scenario,ran,disposed,event_stats.handle_captured,event_stats.handle_checked,event_stats.handle_cancelled);
+    reset_model();return 0;
+}
+int main(int argc,char **argv)
+{
+    if(argc==2)return encryption_context(argv[1]);
     reset_model();post(0);
     assert(stats.pending==0 && event_stats.pending==1 && ws63_native_security_queue_quiescent()==AUDIO_E_BUSY);
     dispatch(0,0,1);assert(ran==1 && envelopes==data_freed && !event_stats.pending);

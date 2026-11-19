@@ -167,3 +167,53 @@ class HciNode(unittest.TestCase):
 
 
 if __name__=='__main__':unittest.main()
+
+
+from hci_event_evidence import (observe_context,context_declared,context_compiled_valid,CONTEXT_CHECKS,CONTEXT_SCOPE)
+
+
+def context_capture(**changes):
+    q=dict(version=1,generation=7,captured=2,checked=2,cancelled=0,scope=CONTEXT_SCOPE,irq=0);q.update(changes)
+    lines=capture().splitlines(keepends=True)
+    return lines[0]+lines[1]+line('SECURITY_HCI_CONTEXT_RETIRED',**q)+lines[2]
+
+
+class HciEncryptContext(unittest.TestCase):
+    def test_normal_not_a_future_fence(self):
+        q=observe_context(context_capture());self.assertTrue(q['observation_pass'],q)
+        for key in ('per_event_audio_generation_proved','controller_producer_fence_proved','secure_recovery_proved','full_acceptance'):
+            self.assertFalse(q[key])
+        q=observe_context(context_capture(captured=0,checked=0));self.assertTrue(q['retirement_snapshot_pass'])
+        self.assertEqual(q['status'],'NOT_EXERCISED');self.assertFalse(q['observation_pass'])
+
+    def test_missing_ambiguous_wrong_contract_or_accounting(self):
+        self.assertFalse(observe_context(capture())['observation_pass'])
+        for k,v in (('version',2),('generation',9),('captured',5),('checked',3),('cancelled',1),
+            ('captured',2**32),('irq',1),('scope','all-crypto')):
+            self.assertFalse(observe_context(context_capture(**{k:v}))['observation_pass'],(k,v))
+        raw=context_capture();lines=raw.splitlines(keepends=True)
+        self.assertFalse(observe_context(raw+lines[2])['observation_pass'])
+        self.assertFalse(observe_context(lines[0]+lines[2]+lines[1]+lines[3])['observation_pass'])
+        with self.assertRaises(ValueError):observe_context(raw.replace(b'checked=2',b'checked=2 extra=0'))
+        with self.assertRaises(ValueError):observe_context(raw.replace(b'checked=2',b'checked=2 checked=2'))
+
+    def test_typed_capture_manifest_and_compiled_contract(self):
+        self.assertEqual(context_declared({},{}),0)
+        self.assertEqual(context_declared(dict(crypto_hci_context_version=1),dict(crypto_hci_context_version=1)),1)
+        for v in (True,'1',2,None):
+            with self.assertRaises(ValueError):context_declared(dict(crypto_hci_context_version=v),dict(crypto_hci_context_version=v))
+        with self.assertRaises(ValueError):context_declared({},dict(crypto_hci_context_version=1))
+        q=dict(version=1,checks=dict.fromkeys(CONTEXT_CHECKS,True),hardware_execution=False,secure_recovery_proved=False,full_acceptance=False)
+        self.assertTrue(context_compiled_valid(q))
+        for k,v in (('version',True),('checks',{}),('hardware_execution',True),('secure_recovery_proved',True),('full_acceptance',True)):
+            self.assertFalse(context_compiled_valid(dict(q,**{k:v})))
+        for name in CONTEXT_CHECKS:
+            self.assertFalse(context_compiled_valid(dict(q,checks=dict(q['checks'],**{name:1}))))
+
+
+    def test_profile_rejects_unpaired_or_unowned_context(self):
+        base=dict(pcm_session_audit=True,pcm_secure_experiment=True,security_hci_owner_version=2,security_hci_event_version=1,security_hci_node_version=1,crypto_worker_custody_version=1,crypto_task_custody_version=1,crypto_aes_quiet_version=2,crypto_aes_task_custody_version=1,crypto_message_custody_version=1,crypto_parent_epoch_version=1,crypto_task_heap_custody_version=1,crypto_ecc_boundary_version=1,crypto_pair_context_version=2,crypto_hci_context_version=1)
+        self.assertEqual(campaign_profile(dict(a=base,b=dict(base))),(10000,320,False))
+        for v in (0,2,True,'1',None):
+            with self.assertRaises(ValueError):campaign_profile(dict(a=base,b=dict(base,crypto_hci_context_version=v)))
+        with self.assertRaises(ValueError):campaign_profile(dict(a=dict(base,crypto_pair_context_version=0),b=dict(base,crypto_pair_context_version=0)))

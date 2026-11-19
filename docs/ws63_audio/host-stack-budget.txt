@@ -2585,3 +2585,14 @@ bare探针2288→2304、clock offset0→16，不把该bare总尺寸冒充带全�
   8192B/overflow0，覆盖已记录phase而非全部异常/ROM/context。3ms源作业预算
   未获上界，有限Host最大6.633ms。无新增PCM池/credit/RW类型；静态126437B
   输入/OPEN选定2896B保持，非全RAM/峰值。详body-report4-hardware-20261118-r1。
+
+2026-11-19 入站HCI加密状态事件上下文（软件/静态范围）
+  security-event-context-software-20261119-r1/{memory,stack-selected}.json：两个BODY
+  组件SRAM输入136440B/可写136412B，与同档旧D一致。固定20 tickets960B，复用原
+  padding的1byte与原event_stats计数；没有新增PCM池/credit/任务或逐帧分配。
+  非SRAM代码/只读旧node1 294697B，新node1 295325B(+628)，node2 295461B；
+  不能将含TCM的输入段数当新增RAM。普通SLE组件SRAM62460/可写62432B独立分账。
+  实际RV32入口帧：identity16B/capture32B/current32B/finish64B/internal gate32B。
+  capture与current在不同调用阶段，不机械相加；原厂lookup、FSM、ROM、IRQ及安全
+  间接consumer开销不计全，不声称全路径峰值。8KiB栈/7KiB工程余量门槛保持，
+  本软件节点没有新增实板栈水位结论；后续真实两板结果另记。

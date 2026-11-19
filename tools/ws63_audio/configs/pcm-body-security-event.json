@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "reference_recipe": "pcm-body-post-tx-cost.json",
+  "arguments": [
+    "--service-db",
+    "--service-properties",
+    "--service-config",
+    "--service-channel",
+    "--pcm-session",
+    "--startup-policy",
+    "ready-gate",
+    "--iob-open-lead-events",
+    "20",
+    "--parent-timeout-ms",
+    "5000",
+    "--pcm-duration-ms",
+    "3000",
+    "--pcm-body-periodic",
+    "--pcm-secure",
+    "--parent-fresh-pair",
+    "--pcm-layout-capture",
+    "--pcm-tx-envelope",
+    "--pcm-rx-envelope",
+    "--pcm-post-phases",
+    "--pcm-body-task-service",
+    "--pcm-rx-admission-trace",
+    "--pcm-body-host-budget-us",
+    "2000",
+    "--pcm-pre-tx-ingress",
+    "--pcm-tx-native-frontier",
+    "--pcm-source-priority",
+    "--pcm-restart",
+    "--pcm-tx-checked-copy",
+    "--pcm-tx-irq-cost",
+    "--pcm-ready-project",
+    "--pcm-host-stages",
+    "--pcm-host-history",
+    "--pcm-source-handoff",
+    "--pcm-post-tx-cost"
+  ],
+  "rounds": [
+    {
+      "index": 1,
+      "G": "23121301",
+      "arm": "E"
+    },
+    {
+      "index": 2,
+      "G": "23121305",
+      "arm": "E"
+    },
+    {
+      "index": 3,
+      "G": "23121305",
+      "arm": "E"
+    },
+    {
+      "index": 4,
+      "G": "23121301",
+      "arm": "E"
+    }
+  ],
+  "streams_per_boot": 2,
+  "source_trigger_ms": 3000,
+  "observation_seconds": 40,
+  "scope": "Four new fixed two-role retained BODY lifecycle runs after queued encryption-change context fix; same media/timing/layout/collector. Not a replacement for prior stopped attempt or a quality/RF/recovery claim.",
+  "device_effects": "Authorized301/305 app flash/nRESET; strict normal retirement before resource-only halt/read/resume; no other devices, wire or media parameters changed.",
+  "stop_rule": "Stop on prehost failure, missing lifecycle/context evidence or any unretired resource. No retry or forced cleanup.",
+  "images": {
+    "E": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-security-event-node1-20261119-r1",
+        "files": {
+          "manifest.json": "7b83e98d39dee7d066d834ea80ae1baac1170fe9c73646d92f2a015ff37b8e10",
+          "ws63-audio.elf": "5c0f7993f8bcb571760d48583a4ec835a1f6e37f373a40cb98098f2e6a0d5e11",
+          "ws63-audio-sign.bin": "0cd04603b07bb999d52f1d9ff8574022e0323c24a8a0262ad0708da292061f83"
+        },
+        "component_files": 453,
+        "component_same": true
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-security-event-node2-20261119-r1",
+        "files": {
+          "manifest.json": "68fc99e365a656bd05b862d32dfcd57d08e7ead76ea433be101c4c141d92eeeb",
+          "ws63-audio.elf": "65feffcc5cf12e0e30f5903e5a74c766781f9440b6286731e9e4860b5703b3de",
+          "ws63-audio-sign.bin": "402f7a9af5acade24cd0dfbcbf77f038ce36f89c5017a5280e53f0c6add78066"
+        },
+        "component_files": 453,
+        "component_same": true
+      }
+    ]
+  },
+  "full_acceptance": false
+}

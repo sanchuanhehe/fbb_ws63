@@ -566,6 +566,10 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
     if (len(pair_context)!=2 or any(type(v) is not int or v not in (0,1,2) for v in pair_context) or
         len(set(pair_context))!=1 or pair_context[0] and ecc_boundary!=[1,1]):
         raise ValueError('pairing context guard requires paired native security custody')
+    hci_context=[b.get('crypto_hci_context_version',0) for b in expected.values()]
+    if (len(hci_context)!=2 or any(type(v) is not int or v not in (0,1) for v in hci_context) or
+        len(set(hci_context))!=1 or hci_context[0] and (pair_context!=[2,2] or events!=[1,1])):
+        raise ValueError('encryption-change context guard requires paired SM-context2/internal-event1 custody')
     empty_update=[b.get('iob_update_empty_phase_version',0) for b in expected.values()]
     if (len(empty_update)!=2 or any(type(v) is not int or v not in (0,1) for v in empty_update) or
         len(set(empty_update))!=1 or empty_update[0] and (peer_reset or not all(

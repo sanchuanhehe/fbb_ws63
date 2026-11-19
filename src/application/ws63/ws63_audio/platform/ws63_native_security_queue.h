@@ -17,17 +17,22 @@ typedef struct {
  * armed timers,
  * ordinary timer expiry or establish generation-safe reuse. Quiescence also
  * includes the audited internal HCI event envelopes, sharing these20 tickets;
+ * encryption-change event0x11 also captures/rechecks its native handle/record/
+ * parent/release epoch before dispatch. No key payload is inspected. This is
+ * enqueue-to-dispatch protection, not a late-producer generation fence;
  * neither a zero snapshot nor this queue gate fences future/Controller producers. */
 int ws63_native_security_queue_post(void *,ws63_security_event,ws63_security_event,void *,uint32_t);
 audio_result ws63_native_security_queue_quiescent(void);
 void ws63_native_security_queue_get_stats(ws63_native_security_queue_stats *);
 /* Called by the existing SM release wrapper BEFORE the native release. Only
- * invalidates the selected queued SM context snapshots; not a parent-generation or
+ * invalidates selected queued SM and encryption-change context snapshots; not a parent-generation or
  * whole HCI/crypto producer fence. Never resets epochs to enable reuse. */
 typedef struct { uint32_t epoch;uint16_t handle;long owner_tid; } ws63_security_pair_release;
 audio_result ws63_native_security_link_release_begin(void *parent,ws63_security_pair_release *);
 audio_result ws63_native_security_link_release_end(const ws63_security_pair_release *);
-/* HCI event envelope counters are boot-global, not per-parent authentication. */
+/* HCI event counters are boot-global. handle_{captured,checked,cancelled} here
+ * refer ONLY to the selected inbound encryption-change context, not SM commands
+ * or per-parent authentication. The original SM stats retain their meaning. */
 void ws63_native_hci_event_get_stats(ws63_native_security_queue_stats *);
 typedef struct {
     uint32_t allocated,issued,freed,allocation_failed,pending,high,faults;

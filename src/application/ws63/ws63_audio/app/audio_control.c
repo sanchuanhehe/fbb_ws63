@@ -764,6 +764,8 @@ static __attribute__((noinline,noclone)) audio_result parent_auth_retired(void)
         ws63_native_hci_event_get_stats(sq);
         osal_printk("[AUDIOCTRL] SECURITY_HCI_EVENT_RETIRED version=1 generation=%u submitted=%u executed=%u cancelled=%u rejected=%u pending=%u high=%u failures=%u stale=%u producer=%ld consumer=%ld capacity=20 scope=boot-internal-event-custody-not-producer-fence irq=0\r\n",
             parent_auth.generation,sq->submitted,sq->executed,sq->cancelled,sq->rejected,sq->pending,sq->high,sq->failures,sq->stale,sq->producer_tid,sq->consumer_tid);
+        osal_printk("[AUDIOCTRL] SECURITY_HCI_CONTEXT_RETIRED version=1 generation=%u captured=%u checked=%u cancelled=%u scope=boot-encrypt-change-enqueue-to-dispatch-not-future-fence irq=0\r\n",
+            parent_auth.generation,sq->handle_captured,sq->handle_checked,sq->handle_cancelled);
         ws63_native_security_node_get_stats(&report.node);
         osal_printk("[AUDIOCTRL] SECURITY_HCI_NODE_RETIRED version=1 generation=%u allocated=%u issued=%u freed=%u allocation_failed=%u pending=%u high=%u faults=%u capacity=20 scope=selected-native-node-free-return-not-future-fence irq=0\r\n",
             parent_auth.generation,report.node.allocated,report.node.issued,report.node.freed,report.node.allocation_failed,

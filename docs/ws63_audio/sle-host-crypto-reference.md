@@ -416,3 +416,72 @@ SHA分别`ea8ca539b2f92d5407b7b9360981e6807e77299d3dbfd46a3b3e52fa5f16e215`、
 `d3fbc362d459496aa7709dbc6f4408e221948710cfbff84d15d13d54bb61510b`。
 普通SLE仍`b20d0b58c8d1205beabed6aee06d3dab4ef86aad07df34c5227f2faec49b6fb5`。
 上述仅构建与软件/静态范围，不是本轮硬件或第三方通过；goal保持ACTIVE。
+
+
+## 2026-11-19：入站加密状态事件的排队身份
+
+接续3b44fce1及原安全整改，goal ACTIVE。上一post-TX第3轮reason28失败仍保留：公开
+SDK仅声明0x10/0x11，原厂ACB inactive timeout分支可产生28，但本次日志没有该分支
+执行证据，不能直接命名该轮为某已证超时。旧第4轮未执行，不补跑成成功；这次修复
+也不将鉴权前失败归因于后续HCI事件。原secure+recovery禁止与persistent KDF
+tombstone保留；普通明文恢复管理已有实现，不重写一套连接器。
+
+本机直接指令/表证据：`artifacts/ws63-audio/abi-security-event-context-20261119-r3/`，
+原库SHA及命令见manifest.json，固定Host/Controller身份与既有记录一致。
+
+| 固定对象／入口 | 直接证据 | 本次采用及边界 |
+|---|---|---|
+| lm_gle_acb_srv_enc.c.obj / lm_gle_acb_send_encryption_change_evt +0..+0x32 | 分配4B，handle LE16在+0、status在+2、flag在+3；opcode 0x30011 | 非密钥事件，不读取flags含义或密钥 |
+| pub_if.c.obj / hci_gle_send_evt_msg | callback参数type162、packed opcode、payload、length | 不把0x30011直接当16bit事件码 |
+| hci_if.c.obj / api_c2h_write、hci_init | opcode uxth，转发4B payload | 事件码为0x0011；不是标准线上音频字段 |
+| tladapter.c.obj / pack_msg_ptr、bth_recv_data | type162路径写event LE16、length LE16后复制payload | Host所持copied frame为8B：11 00 04 00 + handle/status/flag |
+| gle_hci_core.c.obj / gle_hci_tl_recv_data_buff | 12B envelope，+4 copied begin、+8 end；入原internal FSM | 在现有唯一入队gate捕获，非新增队列 |
+| gle_hci_ev.c.obj / hci_tl_gle_recv_event_proc、gle_hci_cbk_traverse | 解析4B frame头，分配/复制payload并dispatch；NULL instance释放copy和envelope | stale只走原NULL-instance处置，不能仅fsm_free |
+| gle_aa_secu_ui.c.obj / .rodata.g_gle_sm_cbk +8/+12 | 事件0x11及重定位gle_aa_encrypt_change_cbk | 保留原注册/dispatch机制，不换consumer签名 |
+| gle_sm_cmd.c.obj / gle_sm_reg_cfm_cbk、gle_sm_encrypt_change_cbk | CFM41注册；从+16 payload取handle，再按handle找record、取消record+292 timer并更新状态 | 排队后再查handle可命中新记录，因此加record/parent/release epoch复核 |
+
+对象名称以manifest/重定位为准；部分桥接对象由common库提供。上述静态证据没有执行
+新算法、RF或第三方互通，也不证明全部未来HCI/Controller producer闭合。
+
+唯一修改位置仍`ws63_native_security_queue.c`：只识别审计过的0x0011/4B参数，捕获
+handle、record、record+88 parent、parent+18 handle及已有release epoch；执行前再核
+同一身份、未在release区间、epoch未耗尽、原参数身份及共享sticky fault。记录替换、
+parent替换、精确地址ABA、release中入队等均不能进入原协议consumer。取消继续原
+NULL-instance双层释放及真实native node free-return对账，producer/callback/free未返回
+前票据不退休。格式错误的已知选中事件在发布前安全处置并保留fault；非法外层ABI仍
+隔离，不能猜释放。其他事件只辨识前两字节event码，不解读或复制其参数。
+
+本修复围栏只覆盖enqueue→dispatch；事件若由旧Controller producer在新绑定后才产生，
+仍需更上游的身份与关闭证明。缺记录事件不允许稍后碰巧绑定新record；可能通过既有
+上层超时失败，不伪造鉴权结果。没有修改完整自动安全重连的禁止条件。
+
+固定20票据复用原padding新增1byte标志，实际RV32 tickets仍960B；event_stats中已有
+handle计数复用，无新增PCM池、credit、任务、timer或逐帧堆。新冷态行
+`SECURITY_HCI_CONTEXT_RETIRED version=1`及build/capture `crypto_hci_context_version=1`
+只报告boot事件子集，非逐audio generation证明。reader将缺失/重复/异代/不闭合报FAIL，
+零检查为NOT_EXERCISED；选中compiled witness、原事件/节点所有权和原FAIL独立保留。
+
+当前软件/硬件结果及复现见本节后续回执；本项不改PCM/BODY/地址/时限，
+P0=B+2、F=B+4、D=F+3、320B/10ms、BODY323/MIC4/TXPD327、60ms/r1/2ms/credit2
+保持。旧两字节错位、EM源重叠、Host迟到、TX UNCONFIRMED、逐补零、RF唯一封装仍分别验收。
+
+软件回执：`security-event-context-software-20261119-r1/review.json`。实际旧C反例
+record/ABA错误进入consumer；stable对照原consumer执行，但新计数不存在，不能称
+stable功能回归。最终85定向模型ASan/UBSan/default LSan通过（未关闭LSan），1494
+工具测试通过；两加密周期SDK及一普通SLE构建通过，两个453组件输入与最终源码逐
+hash一致。普通SLE无新guard入口、contract0；该镜像不等同于很早版本的SLE镜像，
+本轮尚未进行普通SLE实板。原生FSM/record/分配/释放是夹具，RV32部分为静态见证。
+BODY node1/node2 signed SHA256：
+`0cd04603b07bb999d52f1d9ff8574022e0323c24a8a0262ad0708da292061f83`、
+`402f7a9af5acade24cd0dfbcbf77f038ce36f89c5017a5280e53f0c6add78066`。
+ABI r3表渲染在BODY构建工具快照后扩充，仅静态导出main；各工具版本/hash均保留，
+不声称构建时使用了后改exporter。
+
+复现：ABI用上文命令新NAME；定向模型用README的CMake命令，构建
+`test_native_hci_event test_native_security_queue test_native_sm_timer test_hci_encryption_chain`，
+ctest筛选`^(native_hci_(internal_event|encrypt_context)|native_security_(queue|pair_context|handle)|native_sm_timer|hci_encryption_chain)`；
+Python `python3 -m unittest discover -s tools/ws63_audio`。两个SDK按
+`configs/pcm-body-security-event.json`的arguments加`--control-node 1/2`，普通SLE仅
+`--control-node 1 --service-db --service-properties --service-config`。这些只构建，不操作设备。
+下一按该config冻结四次G301/G305/G305/G301，每端两代名义3s、40s仅观察，保持全部
+原质量判据，前host失败/生命周期或身份证据缺失即停；不是旧未执行第4轮的补跑。

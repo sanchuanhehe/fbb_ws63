@@ -8079,3 +8079,20 @@ all original quality FAIL retained.IRQ/task classes overlap; unassigned time
 is not CPU. Failure callbacks/HCI/timers retired before resource-only snapshot;
 current D r2 G305/T301 failed-prehost-but-retired,13fields0/CPU resumed. Do not
 assume previous A images. Repro index4112 inputs and scope:post-phase-budget.md.
+
+HCI encryption-change queued context (native AUTH only)
+------------------------------------------------------
+Reuse audit_service_abi.py NAME --security-hci for pinned producer/bridge/table/
+consumer evidence; read-only, no device/key access. hci_event_evidence adds
+linked_context/observe_context/context_declared for crypto_hci_context_version1.
+The new retired task row contains boot selected-event counters only; zero is
+NOT_EXERCISED, not a future-producer/secure recovery fence. Existing20 tickets/
+original internal queue/native dual disposal/free-return owner stay in place.
+Host reproduction: cmake -S src/application/ws63/ws63_audio -B /tmp/NEW
+-DCMAKE_C_COMPILER=/usr/bin/clang -DAUDIO_SANITIZERS=ON; build target
+test_native_hci_event, then ctest --test-dir /tmp/NEW -R '^native_hci_'.
+Host64 copied addresses/record/FSM/free are fixtures; sanitizer/SDK evidence is
+separate from hardware. build_audio.py only builds, control_campaign.py retains
+its explicit existing two-board nRESET/capture effects. Raw outputs in
+artifacts/ws63-audio/security-event-context-*. The guard does not change PCM
+encapsulation/layout/credits/timing; do not enable secure recovery on its basis.

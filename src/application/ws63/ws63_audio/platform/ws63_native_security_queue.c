@@ -36,7 +36,7 @@ typedef struct {
     void *pair_record,*pair_parent;
     uint32_t pair_epoch;
     uint16_t pair_handle;
-    uint8_t used,sending,executing,life;
+    uint8_t used,sending,executing,life,hci_context;
 } ticket;
 enum { FINISHED=1u,NODE_ISSUED=2u,NODE_FREEING=4u };
 static ticket tickets[SLOTS];
@@ -165,6 +165,61 @@ static int hci_event_envelope(const uint8_t *p)
     uint32_t begin=event_u32(p+4),end=event_u32(p+8);
     return begin && end>=begin && end-begin<=UINT16_MAX;
 }
+#ifdef WS63_AUDIO_HCI_EVENT_TEST
+/* Host64 model maps its synthetic RV32 copied-buffer address to owned bytes. */
+extern const uint8_t *ws63_security_hci_test_bytes(uint32_t);
+#define hci_event_bytes(address) ws63_security_hci_test_bytes(address)
+#else
+static const uint8_t *hci_event_bytes(uint32_t address)
+{return (const uint8_t *)(uintptr_t)address;}
+#endif
+/* Pinned Controller opcode0x30011 -> api_c2h_write low16 -> pack_msg_ptr:
+ * [event LE16][length LE16][handle LE16][status][flag]. Inspect only the
+ * four-byte header and selected handle, never a key or another event payload.
+ * 0=other event (native parser unchanged),1=selected,-1=malformed selected. */
+static __attribute__((noinline)) int hci_encrypt_identity(const uint8_t *p,uint16_t *handle)
+{
+    if(!hci_event_envelope(p))return -1;
+    uint32_t begin=event_u32(p+4),length=event_u32(p+8)-begin;
+    if(length<2)return 0;
+    const uint8_t *d=hci_event_bytes(begin);
+    if(d[0]!=0x11 || d[1])return 0;
+    if(length!=8 || d[2]!=4 || d[3])return -1;
+    *handle=(uint16_t)(d[4]|((uint16_t)d[5]<<8));
+    return *handle<PAIR_HANDLES?1:-1;
+}
+static int hci_context_bump(uint32_t *value)
+{
+    if(*value==UINT32_MAX){if(event_stats.failures!=UINT32_MAX)++event_stats.failures;return 0;}
+    ++*value;return 1;
+}
+/* Same native release epoch and same20 tickets as SM commands. This fences
+ * enqueue -> dispatch only, not an old Controller producer after a rebind. */
+static __attribute__((noinline)) int hci_encrypt_capture(ticket *t)
+{
+    uint16_t handle=UINT16_MAX;int kind=hci_encrypt_identity(t->argument,&handle);
+    if(!kind)return 1;
+    if(kind<0 || pair_epochs[handle]==UINT32_MAX) {
+        if(event_stats.failures!=UINT32_MAX)++event_stats.failures;
+        return 0;
+    }
+    t->hci_context=1;t->pair_handle=handle;t->pair_epoch=pair_epochs[handle];
+    t->pair_record=gle_dm_secu_link_find_by_handle(handle);
+    t->pair_parent=t->pair_record?pair_parent(t->pair_record):NULL;
+    return hci_context_bump(&event_stats.handle_captured);
+}
+static __attribute__((noinline)) int hci_encrypt_current(const ticket *t)
+{
+    uint16_t handle=UINT16_MAX;
+    if(!hci_context_bump(&event_stats.handle_checked) || stats.failures || event_stats.failures ||
+       hci_encrypt_identity(t->argument,&handle)!=1 || handle!=t->pair_handle)return 0;
+    void *record=gle_dm_secu_link_find_by_handle(handle);
+    if(!record || record!=t->pair_record)return 0;
+    void *parent=pair_parent(record);
+    return parent && parent==t->pair_parent && pair_handle(parent)==handle &&
+        !(t->pair_epoch&1u) && !pair_releasing[handle] && pair_epochs[handle]!=UINT32_MAX &&
+        pair_epochs[handle]==t->pair_epoch;
+}
 static __attribute__((noinline)) void hci_event_dispose(uint32_t event,void *argument)
 {
     /* Pinned native NULL-instance branch frees BOTH copied bytes and envelope.
@@ -203,9 +258,11 @@ static void security_finish(void *instance,uint32_t event,void *arg,int cancel,u
     t->executing=1;
     unsigned context_kind=kind==1?security_context_kind(t->run):0;
     int stale_pair=!cancel && context_kind && !security_pair_current(t);
+    int stale_event=!cancel && kind==2 && t->hci_context && !hci_encrypt_current(t);
     if(stale_pair) {
         cancel=1;(void)pair_bump(context_kind==1?&stats.pair_cancelled:&stats.handle_cancelled);
     }
+    if(stale_event) {cancel=1;(void)hci_context_bump(&event_stats.handle_cancelled);}
     /* Native cancellation passes NULL: queue shutdown event204, dispatcher
      * unavailable event221, or the original event after instance removal. */
     ws63_security_event fn=cancel?t->cleanup:t->run;void *payload=t->argument;
@@ -321,6 +378,12 @@ void __wrap_fsm_event_func_internal(void *i,ws63_security_event run,ws63_securit
         return;
     }
     if(!valid) { t->sending=0;osal_irq_restore(k);return; } /* uncertain storage retained */
+    if(!hci_encrypt_capture(t)) {
+        ++event_stats.rejected;t->executing=1;osal_irq_restore(k);
+        hci_event_dispose(221,arg);
+        k=osal_irq_lock();t->executing=0;t->life|=FINISHED;t->sending=0;
+        security_release(t);osal_irq_restore(k);return;
+    }
     long tid=osal_get_current_tid();
     if(!event_stats.producer_tid)event_stats.producer_tid=tid;
     else if(event_stats.producer_tid!=tid)event_stats.producer_tid=-1;
