@@ -1,3 +1,20 @@
+# 2026-11-19：既有历史用于保留标准BODY（5f3b4924，质量仍FAIL）
+
+复用默认OFF的原Host-stage/history，新增explicit paired BODY版本1与真正两代STOP收据
+解析；无新媒体检查点/task/queue。21实际C/1474工具/两SDK之后，固定两角色重复4轮，
+每端两代3s，28首失败均有完整本post首32点。G16个全跨target、9个精确timer callback
+位于已运行Host中；T12个拓扑分列，墙钟不是CPU/IRQ根因。最后代源G1180/1200任务
+超过声明3ms、max7607us，T744/1210/max6900us，模型valid不能当执行保证。
+
+正式回调=数字消费3618/补零1151，305准入迟拒/835派发晚/25native错分别保留，四份
+原FAIL重放不改；59尾帧DRAIN/STOP保留再START及RELEASE和4815 native安全退休通过。
+原13字段8+2quiet/CPU恢复。完整两代periodic_chain关联、安全恢复、SLE、AUTO/高格式
+低时延及长期门槛继续未完成；RF未接音频板、E2E未校准。精确阶段分区、固件SHA/
+首末源时长与复现见delivery-time-contract.md最新节及
+artifacts/ws63-audio/host-history-body-hardware-20261119-r1/phase-review.json。
+
+---
+
 # 同一次 Host 调用的阶段历史与周期交付预算
 
 2026-11-07，接续98e5f430。完整 WS63 PCM goal ACTIVE，M0～M5和已批准的

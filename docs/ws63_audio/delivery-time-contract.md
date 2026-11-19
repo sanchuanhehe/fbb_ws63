@@ -1,3 +1,97 @@
+# 2026-11-19 5f3b4924：已有Host历史已用于四轮实际BODY，明确3ms模型超标
+
+Goal ACTIVE，M0～M5与高格式低时延/AUTO等完整要求不变。承接软件小里程碑后直接实板，
+固定G301/G305/G305/G301四轮全部执行，每端同通道两代名义3s，16段实际首末生成跨度
+2.989436..3.030245s，40s仅为观察。6次应用烧录，第三轮同映射复用匹配且静止的镜像。
+媒体代码/协议/wire/BODY、P₀/F/D、MIC/EM/align4、r1/2ms/60ms/credit/无线/源优先级均
+保持。只启用原有marker/history，存在观测开销；无新媒体检查点、task/队列或放宽判据。
+
+|轮次|G/T板号|正式回调＝数字消费 G/T|补零 G/T|原总结果|
+|---|---|---|---|---|
+|1|301/305|314 / 593|280 / 7|FAIL|
+|2|305/301|292 / 583|298 / 17|FAIL|
+|3|305/301|409 / 587|187 / 13|FAIL|
+|4|301/305|245 / 595|344 / 5|FAIL|
+
+4824产生、4816公开接受、8拒绝；3618正式有效回调=3618实际数字消费/1157760B，
+1151次补零。64个有界正式callback CRC独立匹配，内容/重复/ISR应用错误未观察到。
+305次实际完整完成迟拒、835次Host派发晚和25个native错误分列，未逐次配给补零或
+归为空口丢失。四份原FAIL及原periodic_chain跨代关联缺口完整保留，冻结observer重放
+逐项相同；新增明确归属的Host历史视图并不使原质量检查通过。未做同源码off/on性能
+因果对照，不能把与前批的差异归因于观测，也不能宣称优化。
+
+## 精确身份已足够区分等待拓扑
+
+28个冻结失败前缀均有完整的本post首32点（没有截断），由现有两代CYCLE_TIME/SOURCE/
+STOP资源收据确认parent、stream、epoch、ordinal、标准group与post，默认末代旧解析
+保留在独立legacy视图。G16个（7准入、9派发）全部为CROSSED_TARGET_IN_HOST：Host在
+条件target前进入，同一个callback里跨越target；9个派发样本具备精确generation/token/
+due一致的timer callback，发生时该Host已运行。T12个均派发晚：8个Host内跨target、
+3个进入时已过target、1个进入时已过cutoff，12个精确timer匹配、8个发生于已运行Host。
+以上不是28次补零的逐帧结案，也不是全部1140次时序失败的覆盖。
+
+G16个各自target→cutoff区间内，可见source-flush marker跨度合计8747us、SSAP4033us、
+LLCP1416us、parent-auth5492us；其余区间见phase-review.json。这里按每个失败自己的
+窗口分别相交，不能当全流时间总和或CPU分配；不同样本可有重叠。source-flush marker
+还覆盖flush后的绝对重算和调用者尾部，不等于`audio_ws63_host_flush_submissions()`的
+纯函数耗时。G示例source-flush为3.3..3.8ms；T的长跨度分散于source、SSAP、LLCP等，
+都可能包含IRQ/抢占。没有因此删安全复核、重跑旧检查点变体或指认某个IRQ为根因。
+
+`armed_us`准确含义是`ws63_native_deadline_at`内、调用旧timer_stop/start之前取得的
+TCXO样本；不是硬件实际armed完成。`fire_us`是expired验证token并更新元数据后的读钟，
+不是硬件到期边沿。上一节“arm晚354us”应理解为请求路径标记已晚于目标354us，不能
+精确分出stop/start耗时。9个G匹配样本均在目标后才记录请求marker，旧timer/Host拓扑
+因此值得继续核查，但不能将latest fire或其后快照回填成该SDU的IRQ入场时刻。
+
+## 当前业务预算被实测否定，不能继续当作能力依据
+
+最后一代SOURCE_JOB_SCOPE：G共1200已完成源任务、1180次超过3000us声明，最大7607us；
+T1210任务、744次超过3000us，最大6900us。定义为计划源due→实际拥有者Host返回，包含
+排队/IRQ/抢占/函数尾部，不是PCM生成耗时，也不是两代全流的WCET。
+`ws63_service_timing::plan_source_phase`仍把声明的source_work_us=3000、handoff500及
+条件RX earliest交给原source phase模型。例如G301选择phase875us、receive_slack110us，
+模型valid并不证明执行满足；这批实际工作已大量超声明。不得把7607等有限max反向签为
+可靠H上界，也不能只改一个source_work常数或移动r1消除计数。后续执行路径/业务planner
+必须区分声明、观测超标和已证明的响应界，预算不足给出具体原因并经正常协商/安装。
+本次没有实际0x25/26更新/AUTO成功，不能把静态选择/观测视图计入这些交付。
+
+下一步以该预算冲突审查source/flush前后的重复遍历、必要操作和共享Host响应，保持
+实时父/安全/资源复核，优先用现有阶段/源/IRQ证据选择最小可验证优化。旧auth-budget
+仅有有限内部记录（queues约45..56us等），不足以因本次auth marker较长便删除安全检查。
+SDK的gSysClock/TCXO设置也不能当CPU主频，当前没有据此改时钟/倍频。不要再把这个
+问题变成扩展诊断框架或重试既有检查点的长期前置；要将修复及正常参数更新接回业务链。
+
+## 正式链路与资源仍按原契约验收
+
+59个已正式交付STOP尾帧全部按原绝对轴DRAIN消费，取消/过期0；STOP保留通道、再次
+START复用和最终RELEASE均观察到。4815 native提交=装载=安全退休=Host取回，credit2，
+UNCONFIRMED保留。公开接受4816与native4815差1仍缺逐ticket解释。8端首8/live map/
+timeline/readback观察通过；8份退休13字段0/CPU恢复，另2份开局quiet。无强制清零。
+Host144阶段样本最大4180/8192、overflow0，仍不是全安全/异常峰值界。
+
+8端首native TX/RX共16条BODY独立拆码N320/BODY323；F=B+4/D=F+3、TXPD327/原地址恢复
+保护不改，未向P₀−2盲写或做RX skip2。G/T首包和内容验证不能证明空口唯一封装/第三方。
+37次更早timer替换/16前缀/21omitted、238晚绑/305完成迟拒及撤销分别保留，不是挽回帧。
+E310仍接309，LA/GPIO/ES8311未动，无物理r1误差界/跨端E2E或真实模拟音频验收。
+
+软件源码5f3b49242a1f5da13ea86ae906366c20ab7dc09c。node1签名SHA256
+`8a9c2e505958a4e9b515ffa3e4cab066a4ff072c04967f517988954122687171`，node2
+`682d54354e8e55459fd676aee867c8a7f4b71a6d0d5a91ffb0e2178727730036`。
+精确build argv/ELF/map/源码冻结在host-history-body-software-20261119-r1及
+build-host-history-body-node{1,2}-20261119-r1；21 C/1474工具/两SDK是软件验证，非质量通过。
+原始UART/冻结解析器/原JSON在control-host-history-body-0*-p-g*-20261119-r1，固定次序/
+烧录/quiet回执在readiness-host-history-body-20261119-r1。
+
+独立只读复现（均不访问设备）：
+`python3 artifacts/ws63-audio/host-history-body-hardware-20261119-r1/seal.py`；
+`python3 artifacts/ws63-audio/host-history-body-hardware-20261119-r1/phase_review.py`及
+`layout_review.py`。复用Git内原r1_failure/host_history、host_failure的窗口分区函数，
+原始分析与输入SHA在同目录，范围与未知项有结构化字段。本批输入索引2418文件，
+SHA256为`9c77d1e9d44288c9c1ad62ff1951aff47e14a4b9596c3b695687781ee0909f09`。当前质量、完整周期join、
+安全/恢复、普通SLE、低时延高格式/AUTO、长测和M0～M5均未完成。
+
+---
+
 # 2026-11-19：复用现有Host历史定位G派发窗口（软件冻结，实板待执行）
 
 Goal ACTIVE，接d627b0d2四轮失败，不新建计划。前一轮是有效进展：完成c9d0f139及四轮
