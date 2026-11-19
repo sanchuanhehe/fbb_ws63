@@ -15,6 +15,7 @@ class SyncwordMath(unittest.TestCase):
         self.assertTrue(all(linked(asm,symbols)['checks'].values()))
         for text in (asm.replace('<encode_frame0>','<wrong>'),asm.replace('0xdd4259f','0xdd4259e'),
             asm.replace('sll a0,a0,a2','jal ra,300 <__ashldi3>'),asm.replace('sll a0,a0,a2','j 300 <__ashldi3>'),
+            asm.replace('sll a0,a0,a2','jr a5'),asm.replace('sll a0,a0,a2','beqz a0,300 <foreign>'),
             asm.replace('sll a0,a0,a2','lw a0,0(a2)')):
             with self.assertRaises(ValueError):linked(text,symbols)
         with self.assertRaises(ValueError):linked(asm,symbols.replace(' t ',' B '))

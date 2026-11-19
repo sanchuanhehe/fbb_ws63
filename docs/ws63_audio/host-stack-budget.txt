@@ -2609,3 +2609,8 @@ bare探针2288→2304、clock offset0→16，不把该bare总尺寸冒充带全�
   静态指令而非20条总执行量；26轮GF余数循环仍存在。删除frame0的64位移位调用
   不是栈/实时完整峰值证明。全部内存/实际函数边/调整见
   syncword32-software-20261119-r1/static-review.json；8KiB/7KiB工程门槛保持。
+
+2026-11-19 3660597a八轮A/B实板：A/B同旧136440B组件SRAM输入，新leaf无栈，
+  不是缩减了PCM池/credit。16端288个阶段样本max4228/8192、overflow0，保持
+  7KiB阶段工程门槛原义，非全部IRQ/ROM/异常峰值。两臂G末源代次都1190/1200
+  超3ms，Host时间失败与栈余量分账。详syncword32-hardware-20261119-r1/summary。

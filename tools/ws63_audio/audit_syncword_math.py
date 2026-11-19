@@ -19,12 +19,13 @@ def linked(assembly,symbols):
     f=Functions(assembly,symbols);body=f.code('encode_frame0');caller=f.code('audio_iob_syncword_encode')
     start,size,_=next(q for q in f.symbols if q[2]=='encode_frame0')
     def local_jump(op,arg):
-        if op!='j':return True
-        try:return start<=int(arg.split(' <',1)[0],16)<start+size
+        if op!='j' and not op.startswith('b'):return True
+        try:return start<=int(arg.split(' <',1)[0].rsplit(',',1)[-1],16)<start+size
         except ValueError:return False
     checks=dict(caller_uses_frame0=edge(caller,'encode_frame0'),
         helper_has_pn_constant=literal(body,0x0dd4259f),
-        helper_no_calls=not any(op in ('jal','jal16','call','tail','j16','jalr') or not local_jump(op,arg) for _,op,arg in body),
+        helper_no_calls=not any(op in ('jal','jal16','call','tail','j16','jalr') or
+            op=='jr' and arg!='ra' or not local_jump(op,arg) for _,op,arg in body),
         helper_no_runtime_state=not any(op in ('lw','lh','lhu','lb','lbu','sw','sh','sb') and '(sp)' not in arg for _,op,arg in body))
     if not all(checks.values()):raise ValueError('frame0 RV32 math boundary changed '+repr(checks))
     return dict(version=1,checks=checks,helper_instructions=len(body),

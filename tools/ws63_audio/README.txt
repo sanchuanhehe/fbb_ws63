@@ -8118,3 +8118,12 @@ A(oldE)/B(word math) comparisons, two nominal3s sources/40s observation. Existin
 build_audio.py compiles only; authorized flash/control/snapshot tools retain
 their own device effects and retirement guards. No new device entry or owner.
 See docs/ws63_audio/crypto-identity-cache.md latest section for hashes/limits.
+
+frame0 word-math3660597a hardware: all8 fixed A/B attempts completed, actual
+source first-last2.989412..3.030352s,40s observation only. A3943/B4157 formal=
+consumed, all original quality FAIL. G selected guard median131->103us but
+source3ms overrun remains1190/1200 on BOTH arms. No whole latency/WCET claim.
+127 tails drained,9643 safely retired/collected, credit2; no bad/duplicate/ISR
+callback errors. Raw/frozen replay and5696 SHA index:syncword32-hardware-
+20261119-r1. Current installed images are final A oldE G301/T305, NOT B current
+source; use matching round08 flash metadata/oldE ELF for future snapshots.

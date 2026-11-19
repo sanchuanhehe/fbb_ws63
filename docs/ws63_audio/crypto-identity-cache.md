@@ -467,3 +467,85 @@ python3 -m unittest discover -s tools/ws63_audio
 A为原E、B仅新算术；各端两代3s源/40s仅观察，旧FAIL不变。保留缓存/r1/2ms/
 credit2/无线及所有生命周期守卫，未静止或必要证据缺失即停，不补跑成成功。
 goal ACTIVE；软件等价不证明时间预算修复，必须接续这次真实单变量对照。
+
+
+## 2026-11-19：3660597a 同参数八轮真实A/B回归
+
+固定A301/B301/B305/A305/A305/B305/B301/A301全部完成，A为原E/e341f99c，B为
+3660597a的frame0纯32位算术。12次应用烧录成功，两个同角色连续点复用正确镜像
+后由既有capture做新boot；无补跑、无新增测试设备、无改线。各板两代名义3s源，
+32段源首末实际2.989412..3.030352s；40s只是每轮观察窗口。
+
+| 观测项 | A：旧frame0算术 | B：32位等价算术 |
+|---|---:|---:|
+| 生成／公开接受 | 4824／4823 | 4824／4821 |
+| 正式回调＝数字消费 | 3943 | 4157 |
+| G侧正式回调＝消费 | 1606 | 1783 |
+| T侧正式回调＝消费 | 2337 | 2374 |
+| 补零 | 826 | 619 |
+| Host准入迟拒／派发晚 | 264／571 | 245／372 |
+| 原生RX错误（未解释为CRC/MIC） | 11 | 10 |
+| G末源代次超3ms／全部作业 | 1190／1200 | 1190／1200 |
+| G末源代次最大job墙钟 | 6506μs | 6567μs |
+| G选定native guard墙钟min/median/max | 116/131/148μs | 85/103/126μs |
+| T选定native guard墙钟min/median/max | 108/137.5/154μs | 90/114/132μs |
+
+每个guard分组仅16个样本（4端各最后source2的first4），不是完整延迟分布或WCET。
+是同板局部时间差，未直接相减两板时钟。字节全域等价、实际SDK的无调用32位leaf及
+局部墙钟缩短分别是不同证据；交付增加214/补零减少207为本次有限交替观察，不宣称
+全部差额由该算法引起、稳定交付率已达标或已找全Host阻塞原因。
+
+合计8100正式＝消费（2,592,000B），bad/duplicate/ISR应用回调0，128独立有界
+callback CRC样本及16端首native TX/RX BODY匹配。所有正常STOP保留通道、再次
+START复用、最终RELEASE及live-map轨迹检查通过；127已交付尾帧按原时间轴DRAIN，
+无取消/过期。16终态及2预检13资源全0、CPU已恢复，credit2。288个栈阶段样本
+max4228/8192B、overflow0，只覆盖本轮路径，不是所有安全/异常路径上界。
+
+9644公开接受→9643原生接受/装载/退休/取回；public TX_OUTCOME为9643 UNCONFIRMED
+和1 expired，原生expired/cancelled0，另4公开提交拒绝。不能把本地expired当硬件
+flush、空口超时，不能把安全退休当对端收到。509准入迟拒、943派发晚、21native错
+和1445补零独立报告，尚无逐次对应；更不能把生成减消费直接叫无线丢包。
+八个原质量结果和完整周期chain均FAIL，保存原control-result.json，不放宽门槛。
+
+本轮与旧E相同：PCM320B/10ms，标准周期BODY323B、MIC4、TXPD327，P0=B+2，
+F=B+4，D=F+3；实际B/P0/F/D=29412/29414/29416/29419，stride1532/capacity1528。
+16份合法prefix48000a00 before/after及原地址恢复检查通过，不命名为已证空口头。
+未改PCM、协商、SDU身份、封装责任、缓存60ms、r1、2ms、credit、无线或原live
+安全检查，不开启cache/handoff组合。原2字节错位与EM重叠仍是独立已记录问题。
+
+证据与复现：
+- `syncword32-software-20261119-r1`：原源、全域差分、1497工具测试、三个SDK、
+  静态内存/调用/帧、冻结配置及源码blob回执。2798输入索引SHA256：
+  bfd864d21ac4476e7e9332fed2f5ccddb2f81c83d06be21d5dcea196ef13a436。
+- `readiness-syncword32-20261119-r1`：原preflight、matrix-plan、round-driver及每轮
+  真实argv/flash metadata/快照/terminal-state。重烧需新目录和同等资源安全守卫，
+  不能在活动设备上盲重跑。
+- `control-syncword32-*20261119-r1`：八轮原始UART及原FAIL；固件身份按manifest、
+  successful flash记录和匹配ELF绑定，不伪称本轮独立读回整幅Flash/逐指令trace；
+  原报告installed_image_proven=false保持。
+- `syncword32-hardware-20261119-r1`：review/summary/comparison/phase/cost/transport/
+  context/layout独立结果。5696输入SHA复核，最终索引SHA256：
+  3f761b0209f8c53caf80fd6fcb506fcc9a0b36b8f60e2e2a76c249033d3e1552。
+
+实板后只读leaf审计额外拒绝函数范围外条件跳转和间接`jr a5`；2项工具测试通过，
+两份冻结B ELF仍为同一20静态指令leaf。`math-link-postreview.json`和审计器副本
+随5696输入封存；未改变生产C、固件或追加硬件轮次。
+
+只读重现：
+```sh
+python3 artifacts/ws63-audio/syncword32-hardware-20261119-r1/seal.py
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/syncword32-hardware-20261119-r1/input-sha256.json
+```
+
+结束状态是A旧E G301/T305（不是B），正常RELEASE/CPU运行，无活动实验；后续读取
+须匹配最后A的旧E ELF与round08 flash回执。工作树生产实现保留新32位算术，
+物理安装与工作树版本分开记录。源码/固件B与原A身份见上一节，不覆盖原始失败。
+
+goal ACTIVE。优化可保留，但3ms/周期交付主线尚未解决。现source job覆盖同一个
+Host回调的前置RX、产生/提交、flush、重查/交接，不是PCM生成的纯CPU耗时；
+不能截短其打点范围就称3ms通过。下一回到source/Host职责和预算闭环，优先核对
+可否复用现有audio_entry relay任务承载应用产生，原Host保留原生工作；实施前须
+证明STOP/代次/完整SDU接收边界、credit与定时器所有权，保留旧指标。不是以该
+方向假设已经修复。原高格式低时延/AUTO、逐补零/校准E2E、RF唯一封装/第三方、
+安全恢复、普通SLE实板、启停循环和长测/M0～M5仍未完成。E310 RX2仍接309，
+未改接、未进行该板之外的RF取证，也没有把两板正确数据当跨芯片标准互通。

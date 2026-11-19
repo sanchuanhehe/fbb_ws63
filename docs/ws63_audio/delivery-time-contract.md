@@ -1029,3 +1029,29 @@ summary、handoff-review/summary、phase-review、failure-arm-review、layout/bo
 主机5项C/1487工具、两SDK和实际8轮分别验收。正式交付质量、完整周期时间join、逐补零
 归因、校准E2E、异常/安全恢复、普通SLE、高格式低时延、正常更新/AUTO、长测与M0～M5
 继续未完成；goal ACTIVE，旧失败全保留。
+
+
+## 2026-11-19：frame0等价算术后的完整Host预算仍失败
+
+3660597a八轮固定A/B已实际执行。A3943/B4157正式=消费，全部原质量/完整周期
+chain仍FAIL；G末源代次各1190/1200超3ms，A最大6506/B6567us。小范围guard
+墙钟中位G131→103us、T137.5→114us（每组16个末source first4），不能上升为
+完整预算/最终时延保证。数据和复现详crypto-identity-cache.md最新节。
+
+当前`source_host_enter/leave`围住借用Host槽的整个callback；`pcm_priority_pass`
+在同一回调执行`audio_pcm_endpoint_poll_priority`后同步session refresh/pre-RX/
+TX/post-RX/rearm，root BODY RX还发生在它之前。故source job wall不等于
+`source_pcm_frame`CPU；`max_callback`还可能包含未标记source的控制回调。
+继续保留这两个旧范围及全部失败，不通过移动结束打点制造达标。
+
+已只读核查另一个实际接入点：`audio_entry.c`现有relay线程本就在
+`ws63_native_work_wait → kick`之间；公开`audio_submit_before`复制到固定TX池、
+允许非ISR任务调用，而实际`platform_transmit`与原生操作仍限定Host任务。这只是
+可考虑的应用产生/Host职责拆分边界，不是已经实现或验证的多任务流水线。
+下一需把实际源生成完成、public接受、Host完整SDU接受/原生提交分开，核查新旧
+代次、STOP取消与退休、同一绝对周期及唯一timer owner；能复用现有relay时
+不先增task/PCM队列，不能用旁路日志代替线上SDU或用统计范围变更掩盖等待。
+
+本轮保持320B/10ms、60ms/r1/2ms/credit2/无线不变，无跨板未校准相减。
+1445补零、509准入迟拒、943派发晚、21native错并未逐次对应；普通SLE本轮只
+构建，RF仍309、唯一封装/第三方/校准E2E/安全恢复/高目标/AUTO及长测仍未完成。

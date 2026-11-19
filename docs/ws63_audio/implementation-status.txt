@@ -1,3 +1,17 @@
+2026-11-19 3660597a八轮A/B真实回归完成，goal ACTIVE
+A301/B301/B305/A305/A305/B305/B301/A301全部执行，A旧E/B仅frame0等价32位算术。
+A3943/B4157正式=消费，内容/重复/ISR0；128有界CRC/16端BODY和TXPD匹配；127尾帧
+DRAIN、正常STOP保留再START/RELEASE/map及资源均通过，9643原生接受=退休=取回/
+credit2、TX UNCONFIRMED；公开expired1与原生expired0分账。4公开拒绝、509准入迟拒/
+943派发晚/21native错/1445补零，八原质量/周期chain均FAIL，未逐次归因。
+G样本native guard中位131→103us，但两臂末源代次都1190/1200超3ms；不把局部
+优化当整体修复。32段首末2.989412..3.030352s，40s仅观察；288栈max4228/8192，
+非上界。详crypto-identity-cache.md及5696输入SHA的syncword32-hardware-20261119-r1。
+当前物理A旧E G301/T305（不是工作树B），已RELEASE/CPU恢复，无活动实验。下一回到
+共享Host source/flush/RX职责与真实预算；核对复用现有relay处理应用产生的边界，
+不删安全/STOP/credit检查、不移动r1/2ms/60ms/无线或改指标范围让结果通过。
+RF/跨芯片/逐补零/E2E/安全恢复/普通SLE/高目标/AUTO/长测/M0～M5继续未完成。
+
 2026-11-19 frame0同步字纯32位等价计算软件冻结，goal ACTIVE
 接ad27dcac：实际ELF证实每次live检查重复64位余数/固定PN生成；只替换同步字
 frame0纯函数为31bit范围内的uint32算术，不启用cache/handoff组合、不删任何
