@@ -122,9 +122,56 @@ static void errors_duplicates_and_stop(void)
     assert(rx.causes.push_other==1 && !rx.causes.push_late && !rx.timing.ready_rejected && !rx.stats.used);
     assert(audio_periodic_stop(&rx)==AUDIO_OK);
 }
+static void duplicate_target_gate(void)
+{
+    const uint64_t decisions[]={999,1000,1001,2999,3000,3001};
+    for(unsigned conflict=0;conflict<2;conflict++)for(unsigned d=0;d<6;d++) {
+        setup(320,320);resolve_cost=0;assert(push()==AUDIO_OK);
+        assert(now==905);now=decisions[d];if(conflict)body[3]^=1;
+        audio_result expected=d?AUDIO_E_TIMEOUT:(conflict?AUDIO_E_DATA:AUDIO_E_STALE);
+        assert(push()==expected && resolves==1 && rx.stats.used==1);
+        assert(!memcmp(rx.slots[0].bytes,pcm,320) && rx.slots[0].complete_before_us==900 &&
+            rx.slots[0].complete_after_us==905 && rx.slots[0].delivery==target && rx.slots[0].deadline==cutoff);
+        if(d) {
+            assert(rx.slots[0].status==AUDIO_RX_VALID && rx.slots[0].total==320 &&
+                !rx.stats.duplicates && !rx.stats.invalid && rx.causes.push_late==1 &&
+                !rx.causes.push_duplicate && !rx.timing.ready_rejected && !rx.timing.ready_rollbacks);
+            assert(rx.timing.failure_samples==1 && rx.timing.failure[0].observed==now &&
+                rx.timing.failure[0].delivery==target && rx.timing.failure[0].projection.schedule_epoch==9);
+        }
+        if(now<target)now=target;
+        assert(audio_periodic_poll_timed(&rx)==AUDIO_OK && calls==1);
+        assert(delivered.status==(now>=cutoff?AUDIO_RX_LOST:(!d && conflict?AUDIO_RX_INVALID:AUDIO_RX_VALID)));
+        assert(audio_periodic_stop(&rx)==AUDIO_OK);
+    }
+    /* A newly completed slot whose projection already crossed r1 is still
+     * protected against a later conflicting duplicate. No time backdating. */
+    setup(320,320);assert(push()==AUDIO_OK && now==1105);body[3]^=1;
+    assert(push()==AUDIO_E_TIMEOUT && rx.slots[0].status==AUDIO_RX_VALID && resolves==1);
+    assert(audio_periodic_stop(&rx)==AUDIO_OK);
+    for(unsigned backwards=0;backwards<2;backwards++) {
+        setup(320,320);resolve_cost=0;assert(push()==AUDIO_OK);body[3]^=1;
+        now=backwards?904:999;if(!backwards)fail_read=reads+1;
+        assert(push()==(backwards?AUDIO_E_DATA:AUDIO_E_RESOURCE));
+        assert(rx.slots[0].status==AUDIO_RX_VALID && rx.slots[0].total==320 &&
+            rx.causes.push_clock==1 && !rx.stats.invalid && !rx.stats.duplicates && resolves==1);
+        assert(audio_periodic_stop(&rx)==AUDIO_OK && !rx.stats.used);
+    }
+    /* Same logical SDU cannot silently change its protocol time identity. */
+    setup(320,320);resolve_cost=0;assert(push()==AUDIO_OK);unsigned n=reads;
+    ++id.delivery.coarse;body[3]^=1;assert(push()==AUDIO_E_DATA && reads==n && resolves==1);
+    assert(rx.slots[0].status==AUDIO_RX_VALID && rx.stats.used==1 && !rx.stats.duplicates);
+    assert(audio_periodic_stop(&rx)==AUDIO_OK);
+    /* Do not adopt an unprojected slot from the legacy API as a framed owner. */
+    setup(320,320);resolve_cost=0;
+    assert(audio_periodic_push_timed(&rx,17,7,pcm,320,target,cutoff)==AUDIO_OK);n=reads;
+    assert(push()==AUDIO_E_DATA && reads==n && !resolves && rx.slots[0].status==AUDIO_RX_VALID);
+    assert(audio_periodic_stop(&rx)==AUDIO_OK);
+}
 int main(void)
 {
     for(unsigned i=0;i<sizeof(pcm);i++)pcm[i]=(uint8_t)(i*37u+19u);
     completion_before_projection();completion_boundaries_and_dispatch();errors_duplicates_and_stop();
+    duplicate_target_gate();
     return 0;
 }

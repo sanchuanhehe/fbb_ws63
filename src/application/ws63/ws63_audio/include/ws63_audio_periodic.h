@@ -187,6 +187,11 @@ typedef audio_result (*audio_periodic_resolve)(void *,const struct audio_iob_per
  * No ISR timestamp, private witness, extra pool or backdated clock is accepted.
  * Failed projection/clock/late completion rolls back this unpublished slot;
  * an older active slot is never overwritten. Legacy APIs remain unchanged.
+ * A held duplicate must match the stored protocol target and have a fresh
+ * local observation strictly before it; otherwise the held content/metadata
+ * stay intact. Late duplicate rejection is an attempt, not loss of that SDU.
+ * Before target only, conflicting bytes retain the original INVALID rule.
+ * History-only duplicates remain STALE; no target is invented for old history.
  * Only timed budgeted one-PDU geometry is supported; all fragments/modes must
  * use the existing path until their separate complete/target contract exists. */
 audio_result audio_periodic_push_identified_resolved(audio_periodic_rx *,uint32_t generation,

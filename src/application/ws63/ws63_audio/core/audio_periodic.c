@@ -257,9 +257,25 @@ static audio_result push_ready(audio_periodic_rx *r,uint64_t group,
     audio_periodic_slot *slot=NULL;
     if(result==AUDIO_OK)for(unsigned n=0;n<AUDIO_RX_SLOTS;n++) {
         if(r->slots[n].active && r->slots[n].group==group) {
-            /* Original duplicate/conflict rule: no second copy; conflicting
-             * bytes poison the held SDU, so neither version is delivered. */
-            result=append(r,&r->slots[n],0,pdu,length);break;
+            audio_periodic_slot *held=&r->slots[n];uint64_t observed=0;
+            if(held->projection.kind!=AUDIO_DELIVERY_CONDITIONAL_PROJECTION ||
+               held->projection.protocol_tick!=id->delivery.coarse ||
+               held->projection.protocol_fine_us!=id->delivery.fine_us) {
+                ++r->stats.invalid;result=AUDIO_E_DATA;break;
+            }
+            /* The original target is immutable and already known. A late
+             * duplicate cannot poison a valid SDU waiting for Host dispatch,
+             * including one whose initial projection crossed its target. */
+            result=observe(r,&observed);clock_failed=result!=AUDIO_OK;
+            if(result==AUDIO_OK && observed>=held->delivery) {
+                ++r->timing.rejected_late;result=AUDIO_E_TIMEOUT;
+                timing_failure(r,AUDIO_PERIODIC_LATE_PUSH,group,held->delivery,
+                    held->deadline,observed,length,AUDIO_RX_LOST,&held->projection);
+            }
+            /* Before target, retain the original duplicate/conflict rule:
+             * no second copy, conflicting bytes poison the held SDU. */
+            if(result==AUDIO_OK)result=append(r,held,0,pdu,length);
+            break;
         }
         if(!r->slots[n].active && !slot)slot=&r->slots[n];
     }

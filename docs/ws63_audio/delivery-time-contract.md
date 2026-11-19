@@ -1,3 +1,31 @@
+# 2026-11-19：待派发槽的重复／冲突target门控修复（软件阶段）
+
+接b0d19ff7，goal ACTIVE。实际C复现：先接收并完整复制一个SDU，再在本地target恰好
+到达时提交重复，旧prepared分支直接append而返回STALE；迟到冲突还能把原VALID槽改为
+INVALID。原16模型只覆盖target前冲突，不能当作该时序已通过。保留新增边界测试的原FAIL：
+artifacts/ws63-audio/ready-duplicate-software-20261119-r1/target-gate-before-fix.log。
+
+修复在原push_ready的已持有槽分支，不创建新入口/池：先核对现存条件投影及协议tick/fine
+与当前标准SDU身份一致，再读取实际同板单调时钟。observed>=held.delivery拒绝TIMEOUT，
+保留原payload、状态、完整括号、target/cutoff及资源；读钟失败/倒退也不碰原槽。
+仅在target之前调用同一append：相同重复STALE，冲突仍INVALID。已派发历史只返回STALE，
+不为历史虚构投影；未投影旧API槽或不同协议target不能被新入口冒领。这里恢复的是本地
+target准入契约，不宣称标准给出了统一2ms容差。
+
+晚重复计入push_late/rejected_late尝试及原首4失败记录；ready_rejected/rollbacks仅保留
+新复制失败含义。晚重复被拒绝不等于该SDU丢失：先前已持有的VALID仍可在原cutoff前交付；
+cutoff达到则由原poll记HOST_LATE/LOST。不得把该尝试计数直接加入补零或无线丢包。
+未移动r1/2ms、缓存、credit、无线、BODY/SDU身份、align4、MIC或原地址恢复契约。
+
+新增实际C覆盖：相同/冲突×target前/恰好/之后/cutoff前/恰好/之后，原projection已跨target
+的槽，时钟失败/倒退、目标身份改变、旧API未投影槽、STOP取消。断言未再次投影/复制，
+原数据和时间不被覆盖；合法槽仍按原目标派发。新与默认两角色实际native FIFO→service→
+BODY→正式回调及原timed路径共16个Clang ASan/UBSan/默认LSan模型通过。其时钟/Controller
+边界仍为夹具，不是硬件重复注入或RF验收。SDK/后续实板须记录包含此修复的实际源码与镜像；
+前一批923d6fda四轮结果不回填成此修复已上板。原A/B FAIL及全部M0～M5要求保持。
+
+---
+
 # 2026-11-19 923d6fda：完整BODY先就绪候选ABBA已执行，仍未达标
 
 Goal ACTIVE。固定A301/B301/B305/A305四轮全部执行，每端同通道两代名义3s；16段实际
