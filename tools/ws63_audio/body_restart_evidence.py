@@ -6,9 +6,19 @@ raw packet and RF claims remain separate; no opaque result is promoted.
 from pcm_profile import body_restart_policy,service_duration_ms
 from pcm_restart_evidence import cycle_time_observation,cycle_sample_observation,cycle_native_observation,restart_observation
 from retained_restart_evidence import observation as retained_observation
-from stop_tail_evidence import cycle_tails
+from stop_tail_evidence import cycle_tails,cancel_observation
 from control_journal_evidence import control_journal_observation
 from secure_pcm_evidence import _row,retained_identity_observation
+
+
+def stop_policy(data,node,tail,mode):
+    """Explicit local CANCEL2 or the original normal DRAIN; no inferred mode."""
+    if type(mode) is not int or mode not in (0,2):raise ValueError('typed BODY STOP mode0/2 required')
+    if mode:return cancel_observation(data,node,tail,mode)
+    records=[q.get('record') for q in tail.get('cycles',[])]
+    checks=dict(no_cancel_marker=b'[AUDIOPCM] STOP_CANCEL_SCOPE ' not in data,
+        actual_drain=len(records)==2 and all(q and q['policy']==0 for q in records))
+    return dict(selected=False,checks=checks,observation_pass=all(checks.values()),full_acceptance=False)
 
 
 def observation(data,build,node):
@@ -22,6 +32,8 @@ def observation(data,build,node):
     identity=retained_identity_observation(data,build.get('pcm_body_retained_identity_version',0),
         windows,native,retained)
     tail=cycle_tails(data,windows)
+    cancel=build.get('pcm_stop_cancel_version',0)
+    policy=stop_policy(data,node,tail,cancel)
     journal=control_journal_observation(data,windows,[],version=2,baseline=True)
     legacy=restart_observation(data,node,duration_ms=service_duration_ms(build))
     from rx_identity_evidence import diagnostic_observation
@@ -38,7 +50,8 @@ def observation(data,build,node):
         timing_ownership=timing['observation_pass'],diagnostic_accounting=diagnostic['observation_pass'],callback_crc=samples['observation_pass'],
         native_stopped=native['observation_pass'],retained_ISO=retained['observation_pass'],
         retained_identity=identity['observation_pass'],
-        tail_drain=tail['observation_pass'],journal=journal['observation_pass'],
+        **({'tail_cancel':tail['observation_pass'] and policy['observation_pass']} if cancel else
+           {'tail_drain':tail['observation_pass'] and policy['observation_pass']}),journal=journal['observation_pass'],
         normal_control=all(legacy['checks'][k] for k in ('lifecycle','no_fault','generations','retirement',
             'wire_restarts','response_before_start','stop_responses','one_native_lifecycle')),
         endpoint=bool(end and end['node']==node and end['fault']==end['bad']==end['duplicate']==end['irq']==0 and
@@ -59,8 +72,8 @@ def observation(data,build,node):
             last_us=source['last_us'],actual_source_span_us=source['last_us']-source['first_us'],
             formal=rx['delivered'],consumed=rx['consumed'],zero=rx['zero'],cancel_before=rx['cancel_before'],
             cancel_after=rx['cancel_after'],expire_before=rx['expire_before'],expire_after=rx['expire_after']))
-    return dict(version=1,scope='two standard BODY media generations on one retained secure native channel; no RF/quality/E2E acceptance',
+    return dict(version=2 if cancel else 1,scope='two standard BODY media generations on one retained secure native channel; no RF/quality/E2E acceptance',
         checks=checks,observation_pass=all(checks.values()),timing=timing,samples=samples,native=native,
-        post_TX_cost=post_cost,source_handoff=handoff,retained=retained,retained_identity=identity,tail=tail,journal=journal,legacy=legacy,streams=streams,copy_backend=copy,rx_diagnostic=diagnostic,
+        post_TX_cost=post_cost,source_handoff=handoff,retained=retained,retained_identity=identity,tail=tail,stop_policy=policy,journal=journal,legacy=legacy,streams=streams,copy_backend=copy,rx_diagnostic=diagnostic,
         declared_source_duration_ms=service_duration_ms(build),
         full_acceptance=False,second_stream_raw_capture=False,standard_RF_proven=False,calibrated_E2E_proven=False)

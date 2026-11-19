@@ -8229,3 +8229,16 @@ pass. Test: python3 -m unittest discover -s tools/ws63_audio -p
 test_host_continuation.py. Readers/tests do not change devices. Build only
 creates artifacts; existing flasher/reset/campaign effects apply separately.
 Original native_work/relay regression executable and CTest names are retained.
+
+2026-11-20 标准周期BODY本地CANCEL2
+  build_audio.py原--pcm-stop-cancel扩展至当前retained relay/ready BODY，排除Controller
+  clock、Host continuation、慢sink等混合实验；仅node1本地STOP选CANCEL，对端标准
+  STOP仍DRAIN。报文/320B/10ms/时限/布局/credit不变。输入配方/manifest/UART，
+  body_restart_evidence输出formal.stop_policy及显式tail_cancel，CANCEL版version2；
+  原DRAIN保持version1/tail_drain。取消不计为消费或无线丢包，质量门槛不变。
+  依赖现有Python/Clang/CMake/SDK。主机测试不访问设备：
+    python3 -m unittest discover -s tools/ws63_audio -p test_body_stop_cancel.py
+  CMake test_body_pcm_retained_cancel_application_secure沿真实FIFO/BODY/core/endpoint
+  跑两角色/两应用节点，Controller/TX/时钟/peer/安全仍夹具；不是实板或RF。
+  build不操作设备；固定campaign/flash仅沿授权301/305烧录/复位，资源snapshot
+  仅正常退休后halt/read/resume，不能强制清理。证据范围见stop-tail-policy.md。

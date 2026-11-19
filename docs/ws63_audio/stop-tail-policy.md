@@ -837,3 +837,27 @@ credit2/CPU恢复。不是opaque路径，不是1000循环/故障恢复/完整安
 严格声明8事件的纠正保留原失败和SHA独立重放，未改变尾帧策略/时序/无线。
 完整按轮/按代记录、命令、固件和边界并入sync-frame-contract.md最新实板节及
 artifacts/ws63-audio/body-restart-hardware-20261119-r1/。旧18帧/取消与历史FAIL不变。
+
+2026-11-20 标准周期BODY CANCEL软件入口（与旧opaque实板分开）
+先核对HEAD1eddb994与活动进程：无构建/设备实验；两板C正常退休。不覆盖原
+.gitignore/20无关文件。旧P的少量同板R1_RX_CHAIN显示入队到Host取出及取出到
+投影均可能等待；这不是新优先级/超差容差的根因依据。C四轮质量负面保持。
+为继续M3正式协议闭环，复用已有本地AUDIO_STOP_CANCEL，开放到exact periodic
+BODY retained relay/ready；不重写STOP，不新增线上标志。两端声明CANCEL2，
+只有应用node1为本地CANCEL，应用node2接收标准STOP仍DRAIN。STOP关联保留、
+再次START与RELEASE分工不变。排除Controller提供器/Host接续/慢sink混合。
+body_restart_evidence显式检查策略：mode0要求两代DRAIN且无CANCEL标志，保留
+version1/tail_drain；mode2复用cancel_observation核本地取消/对端DRAIN、非空尾帧
+及代次，报告version2/tail_cancel。未声明/重复/不匹配仍FAIL，不改质量判据。
+真实C端点/core/service channel/周期BODY/native RX FIFO组合新增CANCEL目标，
+两无线角色×两应用节点加原DRAIN共8 sanitizer通过。每代100完整SDU，99正式，
+最后一帧为STOP准入关闭；本地CANCEL时已交付但未播放的尾帧单独取消，正式
+交付=消费+取消，DRAIN仍99消费/取消0。再START使用同native path，旧代API和
+完成被拒，RELEASE归还全部池/credit。Controller/TX/时钟/peer/安全仍夹具。
+1522工具回归通过，含精确build范围/匹配pair/错版本/无真实取消/错对端策略拒绝。
+初次测试编译字段名及旧DRAIN-only末态断言错误均保留在body-stop-cancel-software-
+20261120-r1，未烧录这些测试输出。两SDK/新硬件待执行，不能追认旧opaque结果。
+下一固定4轮G301/305/305/301、两代名义3s，40s仅观察；原P所有媒体/无线/时限/
+F/D/credit不变。以当前C匹配旧ELF/Flash先读退休13字段，安全后立即实板，不追加
+无关软件前置。源实际时长/正式/消费/取消/补零/原生错误/UNCONFIRMED及资源分账。
+仅软件里程碑，不扩大能力，不关闭M0～M5/high format/low latency/AUTO目标。

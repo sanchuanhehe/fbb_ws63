@@ -1089,7 +1089,7 @@ def main():
     if a.pcm_body_periodic:
         defaults=vars(p.parse_args([a.name]));allowed={'name','artifact_root','control_node','service_db','service_properties','service_config',
             'service_channel','pcm_session','startup_policy','iob_open_lead_events','parent_timeout_ms','pcm_duration_ms',
-            'pcm_body_periodic','pcm_host_continuation','pcm_controller_clock_capture','pcm_controller_clock_use','pcm_relay_source','pcm_post_tx_cost','pcm_source_handoff','pcm_restart','pcm_tx_checked_copy','pcm_rx_checked_copy','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us','pcm_pre_tx_ingress','pcm_tx_native_frontier','pcm_source_priority','pcm_body_control_service','pcm_tx_irq_cost','pcm_ready_project','pcm_host_stages','pcm_host_history'}
+            'pcm_body_periodic','pcm_stop_cancel','pcm_host_continuation','pcm_controller_clock_capture','pcm_controller_clock_use','pcm_relay_source','pcm_post_tx_cost','pcm_source_handoff','pcm_restart','pcm_tx_checked_copy','pcm_rx_checked_copy','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us','pcm_pre_tx_ingress','pcm_tx_native_frontier','pcm_source_priority','pcm_body_control_service','pcm_tx_irq_cost','pcm_ready_project','pcm_host_stages','pcm_host_history'}
         if a.pcm_controller_clock_capture!=a.pcm_controller_clock_use:
             p.error('periodic BODY clock experiment requires the paired existing Controller capture+provider')
         if a.pcm_controller_clock_use and not (a.pcm_ready_project and a.pcm_restart and a.pcm_pre_tx_ingress):
@@ -1120,6 +1120,9 @@ def main():
     if a.pcm_host_continuation and not (a.pcm_relay_source and a.pcm_source_handoff and a.pcm_body_task_service and
             a.pcm_restart and a.pcm_ready_project and not a.pcm_controller_clock_use):
         p.error('--pcm-host-continuation requires the retained relay/handoff BODY ready baseline, excludes Controller provider')
+    if a.pcm_body_periodic and a.pcm_stop_cancel and not (a.pcm_restart and a.pcm_relay_source and
+            a.pcm_ready_project and not a.pcm_host_continuation and not a.pcm_controller_clock_use):
+        p.error('BODY local CANCEL requires the original retained relay/ready baseline; excludes clock/Host continuation experiments')
     if a.pcm_source_priority and not (a.pcm_pre_tx_ingress and a.pcm_tx_native_frontier):
         p.error('--pcm-source-priority requires isolated pre-TX BODY and native TX frontier evidence')
     if a.pcm_body_control_service and not a.pcm_source_priority:

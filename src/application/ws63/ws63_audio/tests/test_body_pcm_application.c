@@ -123,6 +123,9 @@ static void drive_stream(unsigned node,unsigned stream_index)
     uint64_t prior_submitted=core.stats.submitted;
     uint64_t prior_delivered=core.stats.rx_delivered,prior_consumed=core.stats.consumed;
     unsigned prior_stopped=channel.rx_stopped;
+#ifdef WS63_TEST_BODY_CANCEL
+    uint64_t prior_cancel=core.stats.rx_cancel_after;
+#endif
 #ifdef WS63_TEST_REAL_NATIVE_RX
     ws63_native_rx_custody native_before;
     assert(ws63_native_iob_rx_custody_read(&native_before)==AUDIO_OK);
@@ -207,8 +210,20 @@ static void drive_stream(unsigned node,unsigned stream_index)
     }
     assert(generated==100 && completed==100 && !core.stats.tx_used && !core.stats.rx_used && core.stats.credits==2 && source_stream_marks==100);
     /* The last native frame arrives after accepted STOP, not as RF loss or
-     * an already-delivered sink cancellation. The other99 are really consumed. */
-    assert(core.stats.rx_delivered-prior_delivered==99 && core.stats.consumed-prior_consumed==99);
+     * an already-delivered sink cancellation. DRAIN consumes the other99;
+     * local CANCEL separately cancels the formally delivered sink tail. */
+    assert(core.stats.rx_delivered-prior_delivered==99);
+#ifdef WS63_TEST_BODY_CANCEL
+    audio_stop_status tail;assert(audio_get_stop_status(&core,&tail)==AUDIO_OK);
+    assert(tail.policy==(node==1?AUDIO_STOP_CANCEL:AUDIO_STOP_DRAIN) && tail.channel_associated && tail.native_quiet);
+    if(node==1) {
+        assert(tail.eligible && tail.cancel_after==tail.eligible && !tail.consumed && !tail.expired);
+        assert(core.stats.rx_cancel_after-prior_cancel==tail.eligible &&
+            core.stats.consumed-prior_consumed+tail.eligible==99);
+    } else assert(core.stats.consumed-prior_consumed==99 && core.stats.rx_cancel_after==prior_cancel);
+#else
+    assert(core.stats.consumed-prior_consumed==99);
+#endif
 #ifdef WS63_TEST_REAL_NATIVE_RX
     ws63_native_rx_custody native_after;assert(ws63_native_iob_rx_custody_read(&native_after)==AUDIO_OK);
     const unsigned extra=
@@ -283,9 +298,14 @@ int main(int argc,char **argv)
     for(unsigned i=0;flushed==AUDIO_E_BUSY && i<WS63_CONTROL_JOURNAL_CAPACITY+2u;i++)flushed=audio_pcm_endpoint_reports_flush();
     assert(flushed==AUDIO_OK);
     assert(!core.stats.tx_used && !core.stats.rx_used && core.stats.credits==2 &&
-        !core.stats.zero_filled && core.stats.consumed==core.stats.rx_delivered && core.stats.rx_delivered>=98u*streams &&
-        !core.stats.rx_cancel_after && core.stats.tx_unconfirmed==100u*streams && source_scopes==streams && source_marks==100u*streams && !timer_active && !tx_live && !channel.fault);
+        !core.stats.zero_filled && core.stats.consumed+core.stats.rx_cancel_after==core.stats.rx_delivered && core.stats.rx_delivered>=98u*streams &&
+        core.stats.tx_unconfirmed==100u*streams && source_scopes==streams && source_marks==100u*streams && !timer_active && !tx_live && !channel.fault);
     assert(model_stream_output==initial_prints);
+#ifdef WS63_TEST_BODY_CANCEL
+    assert((node==1 && core.stats.rx_cancel_after>0) || (node==2 && !core.stats.rx_cancel_after));
+#else
+    assert(!core.stats.rx_cancel_after);
+#endif
     assert(channel.rx_identity.diagnostic_attempts==4 && rx_clock_calls==4 &&
         channel.rx_identity.diagnostic_attempts+channel.rx_identity.diagnostic_omitted==channel.rx_identity.derived &&
         channel.rx_identity.projection_attempts==channel.rx_identity.derived);
@@ -305,8 +325,8 @@ int main(int argc,char **argv)
     assert(q.offered==total_native && q.freed==total_native && q.copied==total_native && q.copy_retired==total_native && q.delivered==total_native &&
         !q.blocked && !q.copy_cancelled && !q.invalid && !q.used && !q.borrowed && !q.active_bindings &&
         q.binds==1 && q.unbinds==1 && model_rx_registrations==1 && stale_rejected==2 && channel.rx_stopped==2);
-    printf("NATIVE_BODY_PCM_APPLICATION_MODEL role=%u node=%u mic_query=%u generated=200 formal=198 consumed=198 unconfirmed=200 native_blocked=%u native_copied=%u native_retired=%u native_callbacks=%u service_STOP=%u path_opens=1 streams=2 public_stale_rejected=%u native_old_fenced=1 RX_QUIET=1 IRQ_app=0 clock=fixture; Controller/TX/clock/peer/security fixtures, no RF proof\n",
-        role,node,AUDIO_WS63_MIC_BYTES,q.blocked,q.copied,q.copy_retired,q.delivered,channel.rx_stopped,stale_rejected);
+    printf("NATIVE_BODY_PCM_APPLICATION_MODEL role=%u node=%u mic_query=%u generated=200 formal=198 consumed=%llu unconfirmed=200 native_blocked=%u native_copied=%u native_retired=%u native_callbacks=%u service_STOP=%u path_opens=1 streams=2 public_stale_rejected=%u native_old_fenced=1 RX_QUIET=1 IRQ_app=0 clock=fixture; Controller/TX/clock/peer/security fixtures, no RF proof\n",
+        role,node,AUDIO_WS63_MIC_BYTES,(unsigned long long)core.stats.consumed,q.blocked,q.copied,q.copy_retired,q.delivered,channel.rx_stopped,stale_rejected);
 #else
     printf("BODY_PCM_APPLICATION_MODEL role=%u node=%u mic_query=%u generated=%u formal=%llu consumed=%llu unconfirmed=%u stopped_rx=%u path_opens=1 streams=%u stale_rejected=%u; actual endpoint/core/BODY/channel, host/native/clock/peer/timer/security fixtures; no RF proof\n",
         role,node,AUDIO_WS63_MIC_BYTES,100u*streams,(unsigned long long)core.stats.rx_delivered,(unsigned long long)core.stats.consumed,

@@ -208,7 +208,8 @@ def periodic_body_profile(build):
          'pcm_tx_origin_audit','pcm_rx_task_window_audit','pcm_duration_explicit')
     no=('pcm_1440_session_experiment','pcm_psk4m_experiment','pcm_reconfigure_experiment',
         'pcm_recovery_experiment','hci_fragment_probe')
-    zero=('pcm_late_complete_version','pcm_tx_pressure_version','iob_media_update_phase_version')
+    zero=('pcm_late_complete_version','pcm_tx_pressure_version','iob_media_update_phase_version',
+          'pcm_stop_slow_version','pcm_stop_slow_node','pcm_stop_slow_us')
     if (not isinstance(build,dict) or any(type(build.get(k)) is not int or build[k]!=v for k,v in ints.items()) or
         any(build.get(k) is not True for k in yes) or
         any(build.get(k,False) is not False for k in no) or
@@ -303,12 +304,15 @@ def periodic_body_profile(build):
     continuation=build.get('pcm_host_continuation_version',0)
     if type(continuation) is not int or continuation not in (0,1) or continuation and not (relay and handoff and ready and not provider):
         raise ValueError('Host continuation requires the exact retained relay/ready owner and ordinary clock')
+    cancel=build.get('pcm_stop_cancel_version',0)
+    if type(cancel) is not int or cancel not in (0,2) or cancel and not (restart and relay and ready and not continuation and not provider):
+        raise ValueError('BODY local CANCEL2 requires retained original relay/ready; excludes clock/Host continuation')
     partial=build.get('pcm_source_partial_version',0)
     if type(partial) is not int or partial not in (0,1) or partial and not relay:
         raise ValueError('typed partial source observation requires relay owner')
     block=tx_block_start_policy(build)
     chain=rx_admission_policy(build)
-    return dict(host_continuation_version=continuation,controller_clock_provider_version=provider,period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
+    return dict(stop_cancel_version=cancel,host_continuation_version=continuation,controller_clock_provider_version=provider,period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
         rx_checked_copy_version=rx_copy,ready_project_version=ready,body_restart_version=restart,block_start_version=block,rx_admission_trace_version=chain,timing_budget=budget,source_flush_version=flush,pre_tx_ingress_version=pre,
         journal_version=build.get('pcm_body_periodic_journal_version',0),
         rx_entry_version=build.get('pcm_rx_entry_version',0),

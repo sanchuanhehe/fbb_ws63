@@ -1,3 +1,18 @@
+2026-11-20 标准周期BODY CANCEL入口已接，8C/1522工具通过，待两SDK/固定实板
+C接续未推广，保持原P调度不变；不对未闭合的等待原因盲改优先级/缓存/r1/2ms。
+原--pcm-stop-cancel现在只向exact retained relay/ready BODY开放，排除U/C及其他注入。
+应用node1本地STOP用既有CANCEL API，对端标准STOP仍DRAIN；没有修改标准报文、
+媒体/时限/PHY/池/credit或底层STOP实现。显式manifest CANCEL2与尾帧策略匹配，
+CANCEL formal版本2/tail_cancel，普通版本1/tail_drain不改；未声明/错误策略拒绝。
+真实native RX FIFO→标准BODY→周期→正式回调/消费组合，两角色/两节点8项sanitizer
+通过。CANCEL校验已交付=消费+本地尾帧取消，DRAIN保留零取消；通道保留再START、
+旧代拒绝及最终RELEASE/credit仍校验。Controller/TX/时钟/peer/安全是夹具，非实板。
+1522工具通过，初模型编译字段错误/旧全DRAIN断言失败保留，不是固件或硬件失败。
+下一两SDK/原生调用审计后冻结4轮301/305/305/301，每端两代3s/40s仅观察，当前
+物理C G301/T305退休，必须用C旧ELF/回执预检。目标是正式BODY取消/复用证据，
+不重复把旧opaque验收冒充新路径，不以正常CANCEL结果掩盖原质量/时延FAIL。
+M0～M5/高格式低时延/AUTO、同步/安全恢复/SLE/RF/逐补零/长测继续ACTIVE。
+
 2026-11-20 C有界Host接续四轮实板完成但质量变差，隔离保留/default OFF，goal ACTIVE
 实现9762784c/审计08e13410/冻结66fbf27f；两SDK、6实际C sanitizer及1519工具通过。
 固定G301/305/305/301全部执行，无重试。16段源首末2.989956..3.037592s，40s只观察。
