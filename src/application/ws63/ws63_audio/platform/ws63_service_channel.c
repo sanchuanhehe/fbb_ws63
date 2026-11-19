@@ -2113,6 +2113,27 @@ static __attribute__((noinline)) audio_result body_control_ready(ws63_service_ch
     body_service_count(t,&t->ready_due);return AUDIO_OK;
 }
 #endif
+static inline __attribute__((always_inline)) audio_result body_dispatch_owned(ws63_service_channel *s)
+{
+    ws63_body_task_service_stats *t=&s->body_task_service;
+    audio_result r=ws63_service_channel_poll_due(s,s->stream_generation);
+    if(r==AUDIO_E_BUSY) {
+        /* Includes pending control, no due frame, native retirement or
+         * radio notices. BUSY is never permission to call the application. */
+        body_service_count(t,&t->deferred);r=AUDIO_OK;
+    } else if(r==AUDIO_OK) {
+        /* Dispatch the SAME fixed public slots, without unrelated TX or
+         * another full session/control traversal in this urgent pass. */
+        s->busy=1;r=audio_backend_poll_rx(s->media_context,s->stream_generation);
+        if(r==AUDIO_E_BUSY) {body_service_count(t,&t->deferred);r=AUDIO_OK;}
+        else if(r==AUDIO_OK)body_service_count(t,&t->dispatch_runs);
+        /* An app callback may accept async STOP. Close assembler admission
+         * immediately; the normal core retains/drains committed sink data. */
+        if(r==AUDIO_OK)r=receive_admission(s);
+        s->busy=0;
+    }
+    return r;
+}
 __attribute__((noinline)) audio_result ws63_service_channel_body_task_service(ws63_service_channel *s,unsigned boundary)
 {
     if(!context(s) || s->busy)return AUDIO_E_CONTEXT;
@@ -2129,6 +2150,31 @@ __attribute__((noinline)) audio_result ws63_service_channel_body_task_service(ws
         body_service_count(t,&t->gated);return AUDIO_OK;
     }
     t->running=1;
+#ifdef WS63_AUDIO_PCM_BODY_DUE_FIRST
+    if(boundary==0) {
+        body_service_count(t,&t->held_queries);
+        uint64_t due=0;audio_result ready=audio_periodic_next_delivery(&s->rx,&due);
+        if(ready==AUDIO_OK) {
+            uint64_t at=uapi_tcxo_get_us();
+            if(!at) {body_service_count(t,&t->errors);t->running=0;return AUDIO_E_DATA;}
+            if(at>=due) {
+                body_service_count(t,&t->held_due);
+                /* Readiness is only a task-local ordering hint. Full live
+                 * parent/security/radio/STOP checks remain in this SAME
+                 * delivery path. No native FIFO record is taken early. */
+                audio_result held=body_dispatch_owned(s);
+                if(held==AUDIO_OK)body_service_count(t,&t->held_completed);
+                if(held!=AUDIO_OK || s->local_receive_closed ||
+                   audio_get_state(s->media_context)!=AUDIO_STREAMING) {
+                    if(held!=AUDIO_OK)body_service_count(t,&t->errors);
+                    t->running=0;return held;
+                }
+            }
+        } else if(ready!=AUDIO_E_BUSY) {
+            body_service_count(t,&t->errors);t->running=0;return ready;
+        }
+    }
+#endif
     /* The original ingress repeats its STOP/parent/security/sync checks and
      * retains native FIFO custody until the copy callback returns. */
     audio_result r=AUDIO_OK;
@@ -2146,24 +2192,7 @@ __attribute__((noinline)) audio_result ws63_service_channel_body_task_service(ws
     } else
 #endif
         r=ws63_service_channel_poll_rx_entry(s);
-    if(r==AUDIO_OK) {
-        r=ws63_service_channel_poll_due(s,s->stream_generation);
-        if(r==AUDIO_E_BUSY) {
-            /* Includes pending control, no due frame, native retirement or
-             * radio notices. BUSY is never permission to call the application. */
-            body_service_count(t,&t->deferred);r=AUDIO_OK;
-        } else if(r==AUDIO_OK) {
-            /* Dispatch the SAME fixed public slots, without unrelated TX or
-             * another full session/control traversal in this urgent pass. */
-            s->busy=1;r=audio_backend_poll_rx(s->media_context,s->stream_generation);
-            if(r==AUDIO_E_BUSY) {body_service_count(t,&t->deferred);r=AUDIO_OK;}
-            else if(r==AUDIO_OK)body_service_count(t,&t->dispatch_runs);
-            /* An app callback may accept async STOP. Close assembler admission
-             * immediately; the normal core retains/drains committed sink data. */
-            if(r==AUDIO_OK)r=receive_admission(s);
-            s->busy=0;
-        }
-    }
+    if(r==AUDIO_OK)r=body_dispatch_owned(s);
     if(r!=AUDIO_OK)body_service_count(t,&t->errors);
     t->running=0;return r;
 }

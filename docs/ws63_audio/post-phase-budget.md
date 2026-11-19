@@ -1906,3 +1906,43 @@ IRQ0/0/1020、away0/0/476。IRQ47及task6仍只按既有证据身份，不将所
 sle-host-crypto-reference.md最新节与security-event-context-hardware-20261119-r1。
 首/8事件live map检查通过不替代质量；现继续source/flush/RX/控制任务预算闭环，
 不移动r1/2ms/缓存或扩大credit来消除失败。原高格式低时延/AUTO/M0～M5未完成。
+
+## 2026-11-20：有界held截止工作优先候选（默认OFF）
+
+接b0ae44f2实际22端/16准入prefix与53派发prefix，先不改任何协议时刻。当前Host入口
+先native RX预算1再服务已有held到期帧；50条捕获派发失败进入Host时尚未到cutoff，
+31条最后marker在root服务span，提示可移除该执行依赖，不能证明全部CPU/IRQ根因。
+
+新增--pcm-body-due-first，仅原retained relay/ready BODY，排除U/C提供器；CMake全组件
+一致编译。入口boundary0只读查询现有assembler最早delivery，空/未来保持原序；到期
+则先走原poll_due→公开RX任务回调→receive_admission，同一完整parent/security/radio/
+STOP围栏，再走原native入口及原派发。查询只决定顺序，不授权交付，不复用陈旧状态。
+共用always_inline的原dispatch函数，避免两份安全/STOP逻辑；非入口boundary不增加
+前置pass。每次最多两次既有有界dispatch、native预算仍1，无新任务/PCM池/credit。
+应用回调可异步STOP；若已关闭准入或退出STREAMING，前置pass后直接返回，不取新RX。
+
+新增3个32bit计数，仅候选编译布局；queries/due/completed表示入口pass非SDU成功，
+由任务在原退休报告输出。cold POLICY/SCOPE与实际role/代次/原BODY_TASK_SERVICE
+交叉核对；饱和/中断/不匹配/未实际执行均不算观察完成。实际RAM/栈以SDK map/ELF
+另算，不能直接把12B字段大小当最终分配增量。源码不动320PCM/323BODY/MIC4/F/D/
+无线/60ms/r1/2ms/credit及绝对播放轴，不把late内容改成成功。
+
+16个相关实际C模型ASan/UBSan/default-LSan通过：原secure4、held候选4（两G/T×
+callback STOP/慢callback/未来/空/重入等原场景）及OFF/ON竞争8。竞争显式注入native
+入口500us任务等待，并在原cutoff前250us请求服务；同一真实FIFO旧帧竞争时OFF输出
+LOST并被公开层拒绝，ON正式回调/消费1；STOP回调关闭准入且后续RELEASE归还全部
+RX/TX/credit。该wait、Controller/时钟/crypto/TX退休均夹具，不是WS63实测时延或
+安全上界。首轮竞争夹具错误地要求LOST可接收及未设sink due，两处测试修正后重跑，
+原失败日志留body-due-first-software-20261120-r1；生产策略没有因此放宽。
+
+下一直接两SDK冻结后实板：A复用已验证T客户端9ee429b3/r2，B是本候选/T客户端；
+固定8轮A301/B301/B305/A305/A305/B305/B301/A301（数字为应用client/T串号尾部，
+G为对端）。两轮同角色次序AB/BA交替重复，每端两代名义3s、40s观察。不得将观察窗
+作PCM时长。保留原质量/非空STOP覆盖FAIL，合法空DRAIN的安全退休与未覆盖单独报告，
+不通过放宽旧观察器把它改成通过；只有真实控制/retained/native/公开资源及13字段
+静止证明完整，才允许下一轮。实际角色/安装/map错、父连接异常、超时或不安全退休
+立即停止固定矩阵，无重试/强清。收益由原正式/按时消费、迟拒/迟派发、补零、TX退休
+及实际源时长比较；有限对照仍非WCET/E2E/完整根因。SDK/硬件尚未执行，默认不提升。
+
+软件工具1531项通过；16个实际C sanitizer如上。仅候选实现及软件验证里程碑，
+未宣称实板收益/持续100SDU/s通过；高格式低时延/AUTO/安全恢复/SLE/长测仍未完成。

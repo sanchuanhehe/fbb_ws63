@@ -66,6 +66,9 @@ def observation(data,build,node):
     from post_tx_cost_evidence import observation as post_cost_observation
     post_cost=post_cost_observation(data,build.get('pcm_post_tx_cost_version',0),windows[-1]['parent'] if windows else 0,windows[-1]['generation'] if windows else 0)
     checks['post_TX_cost']=post_cost['observation_pass']
+    from body_due_first_evidence import observation as due_first_observation
+    held_first=due_first_observation(data,build.get('pcm_body_due_first_version',0),windows[-1]['parent'] if windows else 0)
+    checks['held_first_entry']=held_first['observation_pass']
     streams=[]
     for w,rx,source in zip(windows,timing['records']['CYCLE_RX'],timing['records']['CYCLE_SOURCE']):
         streams.append(dict(generation=w['generation'],generated=source['generated'],first_us=source['first_us'],
@@ -74,6 +77,6 @@ def observation(data,build,node):
             cancel_after=rx['cancel_after'],expire_before=rx['expire_before'],expire_after=rx['expire_after']))
     return dict(version=2 if cancel else 1,scope='two standard BODY media generations on one retained secure native channel; no RF/quality/E2E acceptance',
         checks=checks,observation_pass=all(checks.values()),timing=timing,samples=samples,native=native,
-        post_TX_cost=post_cost,source_handoff=handoff,retained=retained,retained_identity=identity,tail=tail,stop_policy=policy,journal=journal,legacy=legacy,streams=streams,copy_backend=copy,rx_diagnostic=diagnostic,
+        post_TX_cost=post_cost,source_handoff=handoff,held_first_entry=held_first,retained=retained,retained_identity=identity,tail=tail,stop_policy=policy,journal=journal,legacy=legacy,streams=streams,copy_backend=copy,rx_diagnostic=diagnostic,
         declared_source_duration_ms=service_duration_ms(build),
         full_acceptance=False,second_stream_raw_capture=False,standard_RF_proven=False,calibrated_E2E_proven=False)

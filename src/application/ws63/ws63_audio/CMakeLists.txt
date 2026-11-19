@@ -3587,7 +3587,7 @@ foreach(body_periodic_mode plain secure host2000 ready controller)
     add_test(NAME normal_body_periodic_native_${body_periodic_mode} COMMAND test_body_periodic_native_${body_periodic_mode})
 endforeach()
 
-foreach(body_task_mode plain secure pretx control)
+foreach(body_task_mode plain secure pretx control held)
     set(body_task_defs WS63_AUDIO_PCM_BODY_PERIODIC=1 WS63_AUDIO_PCM_BODY_TRANSPORT=1
         WS63_AUDIO_PCM_SERVICE_TIMING=1 WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_RECEIVE_BUDGET=1
         WS63_AUDIO_PCM_BODY_TASK_SERVICE=1 WS63_AUDIO_PCM_RX_ENTRY=1 WS63_AUDIO_PCM_RX_TASK_DISPATCH=1)
@@ -3600,6 +3600,10 @@ foreach(body_task_mode plain secure pretx control)
     if(body_task_mode STREQUAL "control")
         list(APPEND body_task_defs WS63_AUDIO_PCM_SOURCE_PRIORITY=1 WS63_AUDIO_PCM_BODY_CONTROL_SERVICE=1)
     endif()
+    if(body_task_mode STREQUAL "held")
+        list(APPEND body_task_defs WS63_AUDIO_PCM_BODY_DUE_FIRST=1)
+    endif()
+    set(body_task_defs_${body_task_mode} ${body_task_defs})
     set(body_task_core ws63_audio_body_task_${body_task_mode}_core)
     add_library(${body_task_core} STATIC ${pcm_core_sources})
     target_include_directories(${body_task_core} PUBLIC include PRIVATE core)
@@ -3623,6 +3627,32 @@ foreach(body_task_mode plain secure pretx control)
         foreach(body_task_stop RANGE 0 1)
             add_test(NAME actual_BODY_task_service_${body_task_mode}_${body_task_role}_${body_task_stop}
                 COMMAND ${body_task_target} ${body_task_role} ${body_task_stop})
+        endforeach()
+    endforeach()
+endforeach()
+
+# Same actual native FIFO/channel/core with an explicit500us ingress wait.
+# OFF/ON both run: expected LOST versus valid callback is the ordering oracle,
+# not a hardware response bound. Normal STOP/RELEASE still proves pool reuse.
+foreach(competition_mode secure held)
+    set(competition_target test_body_due_first_${competition_mode})
+    add_executable(${competition_target} tests/test_body_due_first.c platform/ws63_service_channel.c
+        platform/ws63_service_timing.c platform/ws63_service_timed_sdu.c platform/ws63_service_sdu.c
+        platform/ws63_radio_planner.c platform/ws63_native_iob.c)
+    target_include_directories(${competition_target} PRIVATE include core platform tests/native_stubs)
+    target_compile_definitions(${competition_target} PRIVATE ${body_task_defs_${competition_mode}}
+        WS63_AUDIO_NATIVE_TEST=1 WS63_TEST_REAL_NATIVE_RX=1)
+    target_compile_options(${competition_target} PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG -ffunction-sections -fdata-sections)
+    target_link_options(${competition_target} PRIVATE -Wl,--gc-sections,--wrap=ws63_native_iob_init,--wrap=ws63_native_iob_rx_epoch,--wrap=ws63_native_iob_poll_budget)
+    target_link_libraries(${competition_target} PRIVATE ws63_audio_body_task_${competition_mode}_core)
+    if(AUDIO_SANITIZERS)
+        target_compile_options(${competition_target} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(${competition_target} PRIVATE -fsanitize=address,undefined)
+    endif()
+    foreach(competition_role RANGE 0 1)
+        foreach(competition_stop RANGE 0 1)
+            add_test(NAME BODY_due_first_wait_${competition_mode}_${competition_role}_${competition_stop}
+                COMMAND ${competition_target} ${competition_role} ${competition_stop})
         endforeach()
     endforeach()
 endforeach()

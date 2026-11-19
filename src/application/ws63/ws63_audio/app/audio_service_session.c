@@ -1610,6 +1610,10 @@ static __attribute__((noinline)) void service_timing_report(void)
     osal_printk("[AUDIOPCM] BODY_TASK_SERVICE version=1 parent=%u generation=%u epoch=%u entry=%u post_tx=%u gated=%u deferred=%u dispatch_runs=%u errors=%u reentry=%u running=%u saturated=%u scope=owner-lifetime-calls-not-SDU-counts irq=0\r\n",
         channel.generation,channel.stream_generation,channel.native.epoch,b->calls[0],b->calls[1],b->gated,b->deferred,
         b->dispatch_runs,b->errors,b->reentry,b->running,b->saturated);
+#ifdef WS63_AUDIO_PCM_BODY_DUE_FIRST
+    osal_printk("[AUDIOPCM] BODY_DUE_FIRST_SCOPE version=1 parent=%u generation=%u epoch=%u queries=%u due=%u completed=%u scope=owned-entry-passes-not-SDU-results irq=0\r\n",
+        channel.generation,channel.stream_generation,channel.native.epoch,b->held_queries,b->held_due,b->held_completed);
+#endif
 #ifdef WS63_AUDIO_PCM_BODY_CONTROL_SERVICE
     osal_printk("[AUDIOPCM] BODY_CONTROL_SERVICE version=2 parent=%u generation=%u epoch=%u after_llcp=%u after_auth=%u ready_gated=%u ready_empty=%u ready_future=%u ready_due=%u ready_fallback=%u ready_errors=%u scope=held-SDU-readiness-no-ingress irq=0\r\n",
         channel.generation,channel.stream_generation,channel.native.epoch,b->calls[2],b->calls[3],

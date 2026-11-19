@@ -309,6 +309,9 @@ def periodic_body_profile(build):
         raise ValueError('BODY local CANCEL2 requires retained original relay/ready; excludes clock/Host continuation')
     from application_radio_role import policy as application_role_policy
     application_role_policy(build)
+    due_first=build.get('pcm_body_due_first_version',0)
+    if type(due_first) is not int or due_first not in (0,1) or due_first and not (relay and ready and restart and not (provider or continuation)):
+        raise ValueError('held-first entry requires original retained relay/ready BODY')
     partial=build.get('pcm_source_partial_version',0)
     if type(partial) is not int or partial not in (0,1) or partial and not relay:
         raise ValueError('typed partial source observation requires relay owner')
@@ -619,6 +622,9 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
     if (any(type(v) is not int or v not in (0,1,2) for v in retirement) or len(set(retirement))!=1 or
         retirement[0] and not media_update[0]):
         raise ValueError('matching typed post-retirement media witness requires running media phase experiment')
+    due_first=[b.get('pcm_body_due_first_version',0) for b in expected.values()]
+    if any(type(v) is not int or v not in (0,1) for v in due_first) or len(set(due_first))!=1 or due_first[0] and not periodic_body:
+        raise ValueError('matching typed held-first entry revision required')
     from application_radio_role import policy as application_role_policy
     radio=[application_role_policy(b) for b in expected.values()]
     if len(set(radio))!=1 or radio[0][0] and not periodic_body:

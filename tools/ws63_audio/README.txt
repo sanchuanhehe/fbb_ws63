@@ -8262,3 +8262,14 @@ Original native_work/relay regression executable and CTest names are retained.
   python3 -m unittest discover -s tools/ws63_audio -p test_retained_body_rx_chain.py
   部分依赖测试用mock验证路由；实际22端旧UART的未mocked复放另留retained-rx-chain
   artifacts，不能由测试夹具或prefix推断完整逐帧原因、纯CPU、RF或校准r1。
+
+2026-11-20 --pcm-body-due-first（默认OFF）
+  在pcm-body-client-t.json原arguments追加，仅原retained relay/ready BODY允许。
+  Host入口先服务到期held帧，再原native预算1/原派发，使用同一完整实时安全围栏。
+  build_audio.py不访问设备；body_due_first_evidence读取POLICY/退休SCOPE/既有服务
+  计数，输出pass执行与身份一致性，不是SDU成功、质量或时延证明。固定硬件仍沿用
+  campaign/flash的301/305授权和正常退休后resource-only halt/read/resume。
+  python3 -m unittest discover -s tools/ws63_audio -p test_body_due_first.py
+  CMake test_body_task_held及test_body_due_first_{secure,held}执行真实FIFO/channel/
+  core/数字sink；竞争等待500us和Controller/clock/crypto/TX退休是明确夹具。
+  两SDK及固定A/B真实结果另行交付，不以模型替代实板。
