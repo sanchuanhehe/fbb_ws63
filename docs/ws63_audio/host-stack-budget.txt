@@ -2622,3 +2622,10 @@ bare探针2288→2304、clock offset0→16，不把该bare总尺寸冒充带全�
   不是缩减了PCM池/credit。16端288个阶段样本max4228/8192、overflow0，保持
   7KiB阶段工程门槛原义，非全部IRQ/ROM/异常峰值。两臂G末源代次都1190/1200
   超3ms，Host时间失败与栈余量分账。详syncword32-hardware-20261119-r1/summary。
+
+2026-11-20 标准BODY+phase更新9d候选两映射有限实板：72条Host阶段checkpoint均
+size8192/overflow0，最大peak3924B；relay4KiB未测，不是ROM/IRQ/安全异常全路径
+上界。两节点component已分配SRAM输入149728B；修复前r2候选149544B，增加184B
+为值类型延迟返回见证及记录，非PCM池扩容，不含全厂商/对齐/堆/EM/任务栈。
+内存与原始水位在body-media-update-hardware-20261120-r2/memory-review及summary，
+身份/实际源时长/失败与输入SHA见native-update-install.md同日节。质量未通过。

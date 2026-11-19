@@ -2175,3 +2175,41 @@ round-01-corrected-control.json及map-review，新map通过；原control-result.
 完整receipt/clock/selected/native frontier，显示同一不可移动窗口内Host工作完成
 越界；墙钟含IRQ/任务抢占，尚不证明纯CPU热点。必须分别修复持续供给及质量，
 不能通过忽略rx_before/after、增大credit/缓存或移动r1取得阶段通过。
+
+### 9d候选两种映射：正式BODY与正常phase生命周期闭合，质量保持FAIL
+
+本轮固定验证矩阵只执行T301/G305第一轮：G首笔更新rx_before=rx_after=2，按原
+持续供给门槛停止，后续2～4仍未执行。独立486d5988冻结一次T305/G301根因观察，
+同9d固件/数据/无线/缓存/r1/2ms/credit，无重试；它不是重新命名验证矩阵的第二轮。
+两种映射均有两笔0x25/26真实安装/readback、old prefix/map/EEQ退休及BODY精确
+core应用返回查询，第一代完成更新后，第二代复用同一个ISO及安全绑定正常START。
+仅这两笔第一代phase更新，不能声称无限运行更新、全几何安装或AUTO已完成。
+
+两种映射都正常STOP/START/RELEASE；独立快照13项原生/通道资源清零、CPU恢复，
+公开池/credit2来自同轮正常退休报告。T的本地
+CANCEL两板各10帧；G305两次DRAIN各消费1尾帧，G301诊断两次均空，保留原非空覆盖
+FAIL，不能以空DRAIN证明非空排空。故障/远端复位/慢sink/超时恢复仍另行验收。
+
+当前source2.989930..3.050900s×8段，合计first-last24.077883s；每轮40s是观察窗。
+2408公开接受，1279正式有效（内容/重复0），1259实际消费，20正式后STOP取消，
+1091补零。native1716全部安全退休/取回UNCONFIRMED，公开另692本地过期；同RX
+侧计数闭合：nativeTX到peerRX的16 UNKNOWN、69准入晚、348派发晚、4 assembler
+STOP取消，均不冒称逐帧对应或空口丢包。补零逐帧归因/校准端到端时延未完成。
+
+根因方向跨板随T角色重复：T301333/T305329本地过期，G30514/G30116；末段T分别
+25select+130publish、57select+90publish过期。四条prefix已保存receipt、条件
+投影窗口、observed/selected及native entry/eligible；墙钟包含IRQ/抢占，不能将
+剩余全叫CPU。原generation/epoch核查和不可移动窗口保留，不增池/credit或改r1。
+
+6e7d0c75只读map修正仅接续显式BODY/MEDIA scope，完整批准/settled revision链、
+事件完整span与readback等方程不变。旧frozen observer重放与原control-result逐
+字段相同；独立新review和新目录复现一致。两个原整体FAIL保留；首轮min供给仍FAIL，
+相反角色一次min供给通过不代表持续质量。1536工具回归与旧24 C/两SDK门禁分开报告。
+
+全部证据在artifacts/ws63-audio/body-media-update-hardware-20261120-r2；2285项
+输入索引SHA836d49541cbecd46c39419c8a7207574ac7356ffcf9036919268cb33585e6e71。
+同目录summary/review.py、frozen observer-source、两种原始campaign/flash/快照
+以及readiness计划记录精确源码/固件/命令。只读复现（从repo运行，输出新目录）：
+python3 artifacts/ws63-audio/body-media-update-hardware-20261120-r2/review.py /tmp/NEW_REVIEW
+不接触设备；原flash/campaign明确有烧录/nRESET，snapshot仅正常退休后halt/resume。
+不访问309/RF或修改物理接线。当前实际G301/T305，修复固件9d，已正常释放。

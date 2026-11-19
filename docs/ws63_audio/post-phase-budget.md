@@ -2051,3 +2051,27 @@ node2：c3c92368b5a86b14e7804ffa17a9c7d00b1056f12aa01c7f335a3f26c94ab24f。
 放宽2ms、扩大缓存/credit或重跑好样本掩盖问题。完整协议交付/逐补零、可靠时钟界/
 外部LA、RF唯一封装/第三方、高格式低时延/AUTO、安全恢复、普通SLE完整新回归、
 长测及M0～M5均未完成，goal保持ACTIVE。
+
+## 2026-11-20 BODY正常phase更新：两角色本地时间预算证据
+
+9d7677f1固件，两种物理G/T映射（首轮验证+另一次相反角色诊断，非凑通过）。
+T301 native接受265/公开598，本地333过期；换T305为267/596、329过期。G305为
+593/607、14过期；换G301为591/607、16过期。问题在这两个有限样本随角色移动，
+尚不证明完整根因。RX差额亦主要在Host：T301265原生发送对应G305265 native mapped，
+正式85=265-35准入晚-145派发晚；只闭合计数，不是逐SDU对应或RF证明。
+
+T末代四条SERVICE_REJECT/FRONTIER/NATIVE记录表明，在当前条件投影的immutable
+collection窗口内，部分observed尚早而selected或native entry/eligible已越界。
+本地窗口不是已校准物理误差界；不能直接归为空口或用“latest”叫精确r1。既有
+接受prefix有显著IRQ47和非Host task6 residence，但不同ticket不能移植归因。
+正常退休后仅用旧snapshot crypto_worker选项读取同boot创建ID，两端均worker_tid11、
+allocated/deleted/freed1、fault0。记录Task6并非该保存的worker ID；不命名Task6，
+也不据此排除所有加密开销或声称pure CPU/WCET。
+
+下一优先复用同一IRQ collector，在仍有原采样窗口的拒绝分支保留已经计算的结束
+记录，补足同票抢占身份/时间关联。保持固定容量、未采到明确未知、任务冷输出，
+不添第二hook/新队列/新时限；必要软件节点之后直接硬件判别。先校正证据，再决定
+任务等待/计算优化，不能因phase安装和应用返回功能通过就放宽供给、质量或时延。
+
+证据body-media-update-hardware-20261120-r2（summary、worker-review、各source
+first-last/同票窗口）及对应readiness/flash原始数据，SHA与复现见native-update-install.md。
