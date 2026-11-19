@@ -1053,6 +1053,9 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
     result['pre_tx_ingress']=pre;result['checks']['selected_pre_TX_ingress']=pre['observation_pass']
     priority=source_priority_observation(data,parent,generation,profile['source_priority_version'])
     result['source_priority']=priority;result['checks']['selected_source_priority']=priority['observation_pass']
+    from parameter_evidence import post_flush_rearm_observation
+    rearm=post_flush_rearm_observation(data,parent,generation,profile['post_flush_rearm_version'])
+    result['post_flush_rearm']=rearm;result['checks']['selected_post_flush_rearm']=rearm['observation_pass']
     control=body_control_service_observation(data,parent,generation,epoch,profile['body_control_service_version'])
     result['body_control_service']=control;result['checks']['selected_BODY_control_service']=control['observation_pass']
     # The native record is a bounded rejection witness, not TX success. Keep

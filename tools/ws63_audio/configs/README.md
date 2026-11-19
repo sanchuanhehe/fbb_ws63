@@ -1,3 +1,9 @@
+2026-11-19 `pcm-post-flush-rearm.json`：现有正式BODY/ready-project的固定4轮有限功能
+回归，G301/G305/G305/G301，每端两代名义3s/40s仅观察。现有build_audio/control_campaign
+和retired-only快照入口，依赖/设备副作用同下。新版本在flush后重查原绝对期限；不改无线、
+缓存、r1、2ms、credit或线上字节。每批须先冻结源码/镜像/正常静止和实际角色身份，失败
+保留、不重试凑通过。不是AB因果对照、RF/第三方或质量验收豁免。
+
 `pcm-body-control-ready.json` uses the SAME `--pcm-body-control-service` flag
 with semantics/metadata v2. Its resolved arguments, A=fffe control-OFF/B=v2
 images and A301/B301/B305/A305 order retain the original time/radio/PCM setup.

@@ -60,6 +60,29 @@ int main(void)
             assert(endpoint.origin==origin && endpoint.source_run.last_us==origin+frame*10000u+500u);
         }
         assert(source_marks==6 && !source_overruns && !endpoint.skipped && !stream_prints);
+        /* The source has armed its next absolute period. Only afterwards can
+         * the owner's flush admit a peer SDU with an EARLIER delivery target.
+         * This is the same real endpoint/minimum selector, not arrival+period.
+         * RX availability/Controller and the timer remain explicit fixtures. */
+        assert(deadline_due==origin+60000u);
+        receive_due=clock_us+1000u;
+#ifdef WS63_AUDIO_PCM_POST_FLUSH_REARM
+        assert(audio_pcm_endpoint_rearm_after_flush(attached_parent)==AUDIO_OK);
+#endif
+        assert(deadline_due==receive_due && transmissions==6 && endpoint.origin==origin && endpoint.next==6);
+        unsigned arms=deadline_at_calls;
+        irq=1;assert(audio_pcm_endpoint_rearm_after_flush(attached_parent)==AUDIO_E_CONTEXT);irq=0;
+        task_id=42;assert(audio_pcm_endpoint_rearm_after_flush(attached_parent)==AUDIO_E_CONTEXT);task_id=15;
+        endpoint.callback_depth=1;assert(audio_pcm_endpoint_rearm_after_flush(attached_parent)==AUDIO_E_CONTEXT);endpoint.callback_depth=0;
+        endpoint.busy=1;assert(audio_pcm_endpoint_rearm_after_flush(attached_parent)==AUDIO_E_CONTEXT);endpoint.busy=0;
+        assert(audio_pcm_endpoint_rearm_after_flush(attached_parent+1u)==AUDIO_E_STALE && deadline_at_calls==arms);
+        deadline_at_result=AUDIO_E_RESOURCE;
+        assert(audio_pcm_endpoint_rearm_after_flush(attached_parent)==AUDIO_E_RESOURCE && deadline_due==receive_due);
+        deadline_at_result=AUDIO_OK;
+        uint64_t saved_origin=endpoint.origin;endpoint.origin=UINT64_MAX;
+        assert(audio_pcm_endpoint_rearm_after_flush(attached_parent)==AUDIO_E_DATA && deadline_at_calls==arms+1u);
+        endpoint.origin=saved_origin;
+        receive_due=0;
         for(unsigned i=0;i<4;i++)assert(endpoint.source_samples[i].scheduled==origin+i*10000u &&
             endpoint.source_samples[i].generated==origin+i*10000u+500u && endpoint.source_samples[i].deadline==origin+i*10000u+100000u);
         receive_due=clock_us+1000;assert(audio_pcm_endpoint_poll()==0 && deadline_due==receive_due && transmissions==6);receive_due=0;
@@ -68,6 +91,8 @@ int main(void)
         assert(deadline_due==origin+90000); /* never actual-arrival+period */
         assert(audio_pcm_endpoint_request_stop(clock_us)==AUDIO_OK && audio_pcm_endpoint_poll()==0 && poll_stop_tail()==AUDIO_OK);
         assert(endpoint.phase==(node==1?RELEASE:WAIT_RELEASE));
+        arms=deadline_at_calls;
+        assert(audio_pcm_endpoint_rearm_after_flush(attached_parent)==AUDIO_OK && deadline_at_calls==arms);
         if(node==1)assert(audio_pcm_endpoint_poll()==0);else assert(audio_request(&core,AUDIO_RELEASE,NULL)==AUDIO_OK);
         assert(audio_poll(&core)==AUDIO_OK && audio_pcm_endpoint_poll()==1 && !deadline_active && !core.stats.tx_used && core.stats.credits==2);
         assert(endpoint.source_run.stop_kind==3 && source_marks==7);

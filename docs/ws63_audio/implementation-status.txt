@@ -1,3 +1,12 @@
+2026-11-19 接599ad2de：source flush后同一绝对期限重算，goal ACTIVE（本批实板待执行）
+真实C复现source已arm下一周期、随后flush新增更早RX目标但无重arm的窗口，原FAIL保留。
+BODY_TASK+SOURCE_PRIORITY两个原出口仅在接受flush后重查源/RX/sink绝对min；不改r1/2ms/
+60ms/无线/credit/BODY/align4，STOP仍按原drain/关联契约。新paired post_flush版本1，
+退休调用账及首4更早token/due只是timer选择，非触发/延迟/无线/应用成功证明。19 C、1473
+工具、两SDK通过；包含599晚重复门控。冻结G301/G305/G305/G301×每端两代3s/40s观察，
+静止/身份确认后直接两板。详delivery-time-contract.md与post-flush-rearm-software-20261119-r1。
+原FAIL、完整双代时间join/RF/E2E/恢复/高目标/AUTO/SLE/长测及M0～M5继续未完成。
+
 2026-11-19 923d6fda实际完整BODY先就绪ABBA四轮实板完成，goal ACTIVE
 固定A301/B301/B305/A305，每端两代名义3s，实际首末2.989683..3.030290s，40s仅观察。
 A2138正式=消费/246补零；B2168/223；全部4306/469，内容/重复/ISR应用错误0，64有界CRC。

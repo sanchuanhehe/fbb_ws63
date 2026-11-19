@@ -267,6 +267,7 @@ def main():
                       'pcm_tx_native_frontier_version':m.get('pcm_tx_native_frontier_version',0),
                       'pcm_tx_accept_frontier_version':m.get('pcm_tx_accept_frontier_version',0),
                       'pcm_ready_project_version':m.get('pcm_ready_project_version',0),
+                      'pcm_post_flush_rearm_version':m.get('pcm_post_flush_rearm_version',0),
                       'pcm_tx_irq_cost_version':m.get('pcm_tx_irq_cost_version',0),
                       'parent_auth_after_pcm_experiment':m.get('parent_auth_after_pcm_experiment',False),
                       'pcm_secure_experiment':m.get('pcm_secure_experiment',False),

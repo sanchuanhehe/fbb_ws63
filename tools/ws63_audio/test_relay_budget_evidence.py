@@ -546,7 +546,7 @@ class SubmitDrain(unittest.TestCase):
 
 class SourcePriorityLink(unittest.TestCase):
     @staticmethod
-    def fixture():
+    def fixture(post_flush=False):
         edges={'ws63_audio_control_poll':['audio_service_session_body_task_service','pcm_priority_pass',
             'ws63_native_ssap_poll','audio_pcm_endpoint_poll','audio_ws63_host_flush_submissions'],
             'pcm_priority_pass':['audio_pcm_endpoint_poll_priority','ws63_native_work_flush_begin',
@@ -554,6 +554,11 @@ class SourcePriorityLink(unittest.TestCase):
             'audio_pcm_endpoint_poll_priority':['audio_pcm_endpoint_poll'],'audio_pcm_endpoint_poll':[],
             'audio_ws63_host_flush_submissions':['audio_session_backend_poll','audio_backend_poll_tx',
                 'audio_service_session_pre_tx_ingress','audio_service_session_body_task_service']}
+        if post_flush:
+            for name in ('pcm_priority_pass','ws63_audio_control_poll'):
+                edges[name].append('audio_pcm_endpoint_rearm_after_flush')
+            edges['audio_pcm_endpoint_rearm_after_flush']=['arm_stream_deadline']
+            edges['arm_stream_deadline']=['audio_ws63_host_next_receive','audio_backend_next_playout','ws63_native_deadline_at']
         text=''
         for i,(name,targets) in enumerate(edges.items()):
             start=0x1000+i*0x100;text+=f'{start:08x} <{name}>:\n'
@@ -575,6 +580,15 @@ class SourcePriorityLink(unittest.TestCase):
         bad=raw.replace('9000 <pcm_priority_pass>','9000 <TEMP>',1).replace(
             '9000 <ws63_native_ssap_poll>','9000 <pcm_priority_pass>',1).replace('9000 <TEMP>','9000 <ws63_native_ssap_poll>',1)
         with self.assertRaises(ValueError):linked_source_priority(bad)
+
+    def test_post_flush_reuses_absolute_selector_after_both_existing_flushes(self):
+        from relay_budget_evidence import linked_source_priority
+        raw=self.fixture(True);r=linked_source_priority(raw,post_flush=True)
+        self.assertTrue(all(r['checks'].values()));self.assertFalse(r['hardware_execution'])
+        for name in ('audio_pcm_endpoint_rearm_after_flush','arm_stream_deadline','audio_ws63_host_next_receive',
+                     'audio_backend_next_playout','ws63_native_deadline_at'):
+            with self.subTest(name=name),self.assertRaises(ValueError):
+                linked_source_priority(raw.replace('9000 <'+name+'>','9000 <missing>'),post_flush=True)
 
 
 if __name__=='__main__':unittest.main()

@@ -228,6 +228,15 @@ typedef struct {
 #ifdef WS63_AUDIO_PCM_SOURCE_PRIORITY
     struct { uint32_t checks,runs,gated,query_errors,poll_errors,saturated; } priority;
 #endif
+#ifdef WS63_AUDIO_PCM_POST_FLUSH_REARM
+    struct {
+        uint32_t checks,gated,accepted,errors,saturated;
+#ifdef WS63_AUDIO_PCM_R1_FAILURES
+        uint32_t earlier,other,snapshot_errors,records,omitted;
+        struct { uint64_t before_due,after_due,source_due;uint32_t generation,before_token,after_token,next; } rows[4];
+#endif
+    } post_flush;
+#endif
     uint32_t source_sample_count;
     uint32_t source_reject_count;
     source_reject_sample source_rejects[8];
@@ -1618,6 +1627,22 @@ static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
         e->parent_generation,e->session,e->source_run.generation,e->priority.checks,e->priority.runs,
         e->priority.gated,e->priority.query_errors,e->priority.poll_errors,e->priority.saturated);
 #endif
+#ifdef WS63_AUDIO_PCM_POST_FLUSH_REARM
+    osal_printk("[%s] POST_FLUSH_REARM version=1 parent=%u generation=%u checks=%u gated=%u accepted=%u errors=%u saturated=%u scope=absolute-minimum-not-delivery irq=0\r\n",prefix,
+        e->parent_generation,e->source_run.generation,e->post_flush.checks,e->post_flush.gated,
+        e->post_flush.accepted,e->post_flush.errors,e->post_flush.saturated);
+#ifdef WS63_AUDIO_PCM_R1_FAILURES
+    osal_printk("[%s] POST_FLUSH_TIMER version=1 parent=%u generation=%u earlier=%u other=%u snapshot_errors=%u records=%u omitted=%u capacity=4 scope=metadata-not-fire irq=0\r\n",prefix,
+        e->parent_generation,e->source_run.generation,e->post_flush.earlier,e->post_flush.other,
+        e->post_flush.snapshot_errors,e->post_flush.records,e->post_flush.omitted);
+    for(unsigned i=0;i<e->post_flush.records;i++)
+        osal_printk("[%s] POST_FLUSH_EARLIER version=1 parent=%u slot=%u generation=%u next=%u before_token=%u after_token=%u before_due_us=%llu after_due_us=%llu source_due_us=%llu irq=0\r\n",prefix,
+            e->parent_generation,i,e->post_flush.rows[i].generation,e->post_flush.rows[i].next,
+            e->post_flush.rows[i].before_token,e->post_flush.rows[i].after_token,
+            (unsigned long long)e->post_flush.rows[i].before_due,(unsigned long long)e->post_flush.rows[i].after_due,
+            (unsigned long long)e->post_flush.rows[i].source_due);
+#endif
+#endif
     for(unsigned i=0;i<e->source_sample_count;i++) {
         osal_printk("[%s] SOURCE_SAMPLE slot=%u generation=%u ticket=%u index=%u generated_us=%llu before_us=%llu accepted_us=%llu irq=0\r\n",prefix,
             i,e->tx.generation,e->source_samples[i].ticket,e->source_samples[i].index,
@@ -2289,6 +2314,64 @@ int audio_pcm_endpoint_poll_priority(uint32_t parent,unsigned *ran)
     int result=audio_pcm_endpoint_poll(); /* fresh credit/STOP/state/time checks, same producer */
     if(result<0)priority_count(&endpoint.priority.poll_errors);
     return result;
+}
+#endif
+#ifdef WS63_AUDIO_PCM_POST_FLUSH_REARM
+static void post_flush_count(uint32_t *value)
+{ if(*value==UINT32_MAX)endpoint.post_flush.saturated=1;else ++*value; }
+__attribute__((noinline)) audio_result audio_pcm_endpoint_rearm_after_flush(uint32_t parent)
+{
+    audio_result r=owner_context();if(r!=AUDIO_OK)return r;
+    if(endpoint.busy || endpoint.callback_depth)return AUDIO_E_CONTEXT;
+    if(!parent || parent!=endpoint.parent_generation)return AUDIO_E_STALE;
+    post_flush_count(&endpoint.post_flush.checks);
+    audio_state state=audio_get_state(endpoint.context);
+    /* A flush may have completed STOP/RELEASE. Do not cancel an independently
+     * owned setup/restart timer, or resurrect the old source after that edge. */
+    if(endpoint.fault || (state!=AUDIO_STREAMING && state!=AUDIO_STOPPING) ||
+       (state==AUDIO_STREAMING && (endpoint.phase!=STREAM || endpoint.source_alignment_pending))) {
+        post_flush_count(&endpoint.post_flush.gated);return AUDIO_OK;
+    }
+    uint64_t source_due=0,advance=(uint64_t)endpoint.next*endpoint.format.interval_us;
+    if(endpoint.tx.generation!=audio_backend_generation(endpoint.context) ||
+       (state==AUDIO_STREAMING && (!endpoint.origin || !endpoint.format.interval_us ||
+        endpoint.origin>UINT64_MAX-advance))) {
+        post_flush_count(&endpoint.post_flush.errors);return AUDIO_E_DATA;
+    }
+    if(state==AUDIO_STREAMING)source_due=endpoint.origin+advance;
+#ifdef WS63_AUDIO_PCM_R1_FAILURES
+    ws63_deadline_snapshot before,after;
+    audio_result previous=ws63_native_deadline_snapshot(&before);
+#endif
+    endpoint.busy=1;
+    r=arm_stream_deadline(source_due);
+    endpoint.busy=0;
+    if(r!=AUDIO_OK){post_flush_count(&endpoint.post_flush.errors);return r;}
+    post_flush_count(&endpoint.post_flush.accepted);
+#ifdef WS63_AUDIO_PCM_R1_FAILURES
+    /* Pure metadata, no clock read or ISR work. First four earlier replacements
+     * only; omitted is explicit. This proves timer selection, not its firing,
+     * Host response, physical r1, air success or application delivery. */
+    audio_result current=ws63_native_deadline_snapshot(&after);
+    if(previous!=AUDIO_OK || current!=AUDIO_OK)post_flush_count(&endpoint.post_flush.snapshot_errors);
+    else if(before.active && before.armed && !before.fault && after.active && after.armed && !after.fault &&
+            before.generation==endpoint.tx.generation && after.generation==endpoint.tx.generation &&
+            after.due_us<before.due_us) {
+        post_flush_count(&endpoint.post_flush.earlier);
+        unsigned i=endpoint.post_flush.records;
+        if(i<4) {
+            endpoint.post_flush.rows[i].before_due=before.due_us;
+            endpoint.post_flush.rows[i].after_due=after.due_us;
+            endpoint.post_flush.rows[i].source_due=source_due;
+            endpoint.post_flush.rows[i].generation=endpoint.tx.generation;
+            endpoint.post_flush.rows[i].before_token=before.token;
+            endpoint.post_flush.rows[i].after_token=after.token;
+            endpoint.post_flush.rows[i].next=endpoint.next;
+            ++endpoint.post_flush.records;
+        } else post_flush_count(&endpoint.post_flush.omitted);
+    } else post_flush_count(&endpoint.post_flush.other);
+#endif
+    return AUDIO_OK;
 }
 #endif
 #ifdef WS63_AUDIO_PCM_DUE_SERVICE

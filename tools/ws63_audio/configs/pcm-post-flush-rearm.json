@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "reference_recipe": "pcm-tx-irq-cost.json",
+  "reference_recipe_sha256": "3c55fbf25fd7dcac4e933b63d3b1c3afb2b632b4434d4e21da7f4ff83ac5aa83",
+  "arguments": [
+    "--service-db",
+    "--service-properties",
+    "--service-config",
+    "--service-channel",
+    "--pcm-session",
+    "--startup-policy",
+    "ready-gate",
+    "--iob-open-lead-events",
+    "20",
+    "--parent-timeout-ms",
+    "5000",
+    "--pcm-duration-ms",
+    "3000",
+    "--pcm-body-periodic",
+    "--pcm-secure",
+    "--parent-fresh-pair",
+    "--pcm-layout-capture",
+    "--pcm-tx-envelope",
+    "--pcm-rx-envelope",
+    "--pcm-post-phases",
+    "--pcm-body-task-service",
+    "--pcm-rx-admission-trace",
+    "--pcm-body-host-budget-us",
+    "2000",
+    "--pcm-pre-tx-ingress",
+    "--pcm-tx-native-frontier",
+    "--pcm-source-priority",
+    "--pcm-restart",
+    "--pcm-tx-checked-copy",
+    "--pcm-tx-irq-cost",
+    "--pcm-ready-project"
+  ],
+  "rounds": [
+    {
+      "index": 1,
+      "arm": "P",
+      "G": "23121301"
+    },
+    {
+      "index": 2,
+      "arm": "P",
+      "G": "23121305"
+    },
+    {
+      "index": 3,
+      "arm": "P",
+      "G": "23121305"
+    },
+    {
+      "index": 4,
+      "arm": "P",
+      "G": "23121301"
+    }
+  ],
+  "streams_per_boot": 2,
+  "source_trigger_ms": 3000,
+  "observation_seconds": 40,
+  "scope": "Latest retained standard BODY: guarded absolute deadline re-evaluation after the existing source flush. Includes held-duplicate target fix. No layout/radio/r1/cutoff/cache/credit changes; finite functional regression, not causal comparison or RF/quality guarantee.",
+  "device_effects": "Authorized301/305 app flash/reset; strict normal retained lifecycle before13field retired-only halt/read/resume. Reuse exact same mapping/image only with preceding quiet and matching flash metadata.",
+  "stop_rule": "Stop on unresolved normal lifecycle/resource debt or incomplete selected ready/IRQ/post-flush observation; no forced cleanup or retry to pass.",
+  "full_acceptance": false
+}

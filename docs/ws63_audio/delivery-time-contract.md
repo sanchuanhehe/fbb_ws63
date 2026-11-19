@@ -1,3 +1,65 @@
+# 2026-11-19：source flush 后补查同一绝对期限（软件阶段，待本批实板）
+
+Goal ACTIVE，接599ad2de晚重复target门控，包含该修复。活动进程核对无旧实验，原21项
+无关工作树保留。先复现实际endpoint C：source poll已将下一源帧定时器设为origin+60ms，
+随后模拟flush提供更早RX目标，旧路径仍保留源期限。原真实断言失败保存于
+`artifacts/ws63-audio/post-flush-rearm-software-20261119-r1/before-fix-executable.log`。
+`before-fix.log`是第一次误写CTest名称而没有执行测试的记录，不把它计为失败复现或通过。
+
+实际源码窗口：`audio_control.c::pcm_priority_pass`/尾部endpoint先poll并arm，之后
+`audio_ws63_host_flush_submissions`可经pre-TX ingress和BODY task service发布未来RX目标。
+当priority_ran=1时，本轮跳过尾部source poll，未保证新增最早目标进入现有timer。
+这是代码和可控实际C复现支持的缺陷；不是历史所有Host迟到或补零的因果结案。
+
+修复仅对同时选中BODY_TASK_SERVICE与SOURCE_PRIORITY的构建生效：两个现有source/flush
+出口在flush_end之后，且flush结果属于原接受集时，调用同一个
+`audio_pcm_endpoint_rearm_after_flush(parent)`。函数验证owner/ISR/重入/parent/stream代次、
+状态和绝对源算术，复用`arm_stream_deadline`合并源、完整RX、sink的绝对期限。
+不再次生成或派发PCM，不改origin/next/协议target/cutoff、队列或任务优先级。STOPPING
+复用原sink drain期限；READY/RELEASE/未对齐/故障不会取消或重占其他生命周期timer。
+真实timer错误向控制层传播；快照失败仅污染观测账，不能改变协议结果或假造成功。
+
+manifest新增成对整数`pcm_post_flush_rearm_version=1`，在上述构建由源码自动选择；历史
+同名flags旧镜像仍为0，不回填。SOURCE_PRIORITY原version1计数契约不变，新语义独立记录。
+原BODY_TASK_SERVICE_POLICY的timers=unchanged保留该旧功能标签，其含义不是新组合构建
+没有重新选期；本版本明确增加一次已有timer的绝对重算，没有新增timer或相对延迟循环。
+
+退休后POST_FLUSH_REARM保存调用/门控/接受/错误账；POST_FLUSH_TIMER保存同代已armed
+期限被更早期限替代的次数及other/snapshot错误。最多4条POST_FLUSH_EARLIER包含本端
+parent、真实stream代次、源next、前后timer token/绝对due和当时source_due。超过前缀
+明确omitted；不声称保存全部替换或全部帧。它不是timer已触发、Host响应时间、物理r1、
+正式交付或空口成功证明；新期限可能来自RX或sink，未按来源逐次标注时不得统称RX。
+新观察器要求选择、所属代次、计数分区、真实更早关系及完整声明前缀，不放宽原质量检查。
+
+软件：19项相关Clang ASan/UBSan/默认LSan C模型及1473工具测试通过（测试时序/Controller/
+RX可用性/timer是明确夹具，真实endpoint/planner/控制helper/已有native BODY组合是实际C）。
+真实SDK两角色均构建通过，实际FUNC调用证据确认priority及tail两条flush之后到同一个
+绝对selector，以及receive/playout/原native timer入口。仅有调用点/局部顺序证明，不称全CFG
+数据流证明。原型/工具测试初始失败原日志保留。SDK/ELF/源码冻结、栈与原始结果位于同目录。
+
+SDK补充：两节点已分配SRAM输入段各132288B，较923d6fda增加400B元数据；不是整机RAM
+预算。OPEN所选入口分配和2912B不变。新增priority绝对arm路径入口和608B、tail592B、
+前/后快照分支192B分别记录，未知间接/ROM/上下文及其他被调函数不在局部和内，不能当
+完整峰值；helper本身160B。栈工具18测试通过。精确ELF/镜像SHA及C/H冻结见
+`candidate-freeze.json`，实际node1签名镜像SHA256为
+`21c4e6762704bf70b51ffea621df7c909eb6717344128d23b5eecc38675c00f6`，node2为
+`ab63d3445346725fea51c0157b6c353b80c0ae6ea153af6bd4309d9e5d9fe9a3`。
+
+硬件冻结方案：`tools/ws63_audio/configs/pcm-post-flush-rearm.json`，G301/G305/G305/G301
+固定4轮，每端同通道两代名义3s，40s只是观察。该批包含晚重复与重算两项修复，属于最新
+正式链路有限功能回归，不与旧固件比较因果。若正常STOP保留/START复用/RELEASE或资源
+静止失败则停止，不强制清零/复位凑下一轮。完成两SDK/静止/源码冻结后直接实板，不再
+默认追加纯软件组合。所有旧FAIL、完整双代时间关联缺口及M0～M5门槛保持。
+
+GLE布局保持P₀=B+2，F=B+4，D=F+3，软件周期BODY=[B0 B1 SDU]后跟320B PCM，native
+323B，适用MIC4B独立计入TXPD327B；CRC/PHY不混入PCM。已完成的F=B固定对照不重复。
+align4、MIC/块界、EM源重叠拒绝、原节点地址恢复、真实退休及credit保护全保留。
+不向P₀−2盲写；软件BODY是唯一已实现的周期适配层，链接态身份/类型索引的silicon生成/
+剥离仍须独立RF/本机证据，不能从两板内容正确宣布唯一线上封装或第三方互通。
+E310仍接309，本批不碰RF/LA/ES8311。高格式低时延/AUTO/安全恢复/SLE/长测保持未完。
+
+---
+
 # 2026-11-19：待派发槽的重复／冲突target门控修复（软件阶段）
 
 接b0d19ff7，goal ACTIVE。实际C复现：先接收并完整复制一个SDU，再在本地target恰好

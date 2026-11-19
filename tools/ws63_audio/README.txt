@@ -1,3 +1,15 @@
+2026-11-19 flush后绝对期限重算
+  当前BODY task-service + source-priority构建自动声明pcm_post_flush_rearm_version1；
+  历史manifest保持0。复用既有timer和绝对source/RX/sink min，不增加媒体池/任务。
+  parameter_evidence.post_flush_rearm_observation检查退休调用账/首4更早token与due；
+  omitted明确，非timer触发或应用成功。build_audio实际ELF审核两条flush出口/同selector。
+  依赖：现有SDK/Clang/CMake/Python环境。只读工具测试：
+    python3 -m unittest discover -s tools/ws63_audio -p 'test_post_flush_rearm.py'
+  输入为manifest及原始UART；输出为独立timing.post_flush_rearm审计。测试不访问设备。
+  configs/pcm-post-flush-rearm.json冻结4轮新正式BODY回归；通用build/campaign/flash入口
+  沿用下文依赖与命令，campaign/flash会访问301/305并烧录/复位，快照仅退休后halt/read/
+  resume；不能用于未静止资源。源码/镜像/实测证据见delivery-time-contract.md最新节。
+
 2026-11-19 单次同步字编码对照
   configs/pcm-body-identity-encoding.json复用同一标准BODY3s构建/采集入口，固定ABBA。
   B仅pure identity从validate+encode的重复算法改为一次checked encode；cache仍OFF。

@@ -1780,7 +1780,7 @@ foreach(priority_model endpoint control)
             target_include_directories(${priority_target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../../include"
                 "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/middleware/services/bts/sle")
         endif()
-        target_compile_definitions(${priority_target} PRIVATE WS63_AUDIO_PCM_POST_PHASES=1 WS63_AUDIO_PCM_R1_FAILURES=1
+        target_compile_definitions(${priority_target} PRIVATE WS63_AUDIO_PCM_POST_PHASES=1 WS63_AUDIO_PCM_R1_FAILURES=1 WS63_AUDIO_PCM_BODY_TASK_SERVICE=1
             WS63_AUDIO_PCM_SOURCE_JOBS=1 WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_SERVICE_TIMING=1
             WS63_AUDIO_PCM_BODY_PERIODIC=1 WS63_AUDIO_PCM_BODY_TRANSPORT=1 WS63_AUDIO_PCM_RECEIVE_BUDGET=1)
         target_compile_options(${priority_target} PRIVATE -ffunction-sections -fdata-sections)
@@ -3597,7 +3597,8 @@ foreach(body_endpoint_mode plain secure)
     add_executable(${body_endpoint_target} tests/test_body_periodic_endpoint.c platform/ws63_service_timing.c platform/ws63_control_journal.c)
     target_include_directories(${body_endpoint_target} PRIVATE include core platform app tests/native_stubs)
     target_compile_definitions(${body_endpoint_target} PRIVATE WS63_AUDIO_PCM_BODY_PERIODIC=1 WS63_AUDIO_PCM_BODY_TRANSPORT=1
-        WS63_AUDIO_PCM_SERVICE_TIMING=1 WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_SOURCE_JOBS=1 WS63_AUDIO_PCM_RECEIVE_BUDGET=1)
+        WS63_AUDIO_PCM_SERVICE_TIMING=1 WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_SOURCE_JOBS=1 WS63_AUDIO_PCM_RECEIVE_BUDGET=1
+        WS63_AUDIO_PCM_BODY_TASK_SERVICE=1 WS63_AUDIO_PCM_SOURCE_PRIORITY=1)
     if(body_endpoint_mode STREQUAL "secure")
         target_compile_definitions(${body_endpoint_target} PRIVATE WS63_AUDIO_PCM_SECURE=1)
     endif()

@@ -1529,6 +1529,8 @@ def main():
         raise RuntimeError('accepted IRQ observation metadata/compiled record mismatch')
     if (b'SOURCE_PRIORITY version=1' in raw.read_bytes())!=a.pcm_source_priority:
         raise RuntimeError('source priority metadata/compiled record mismatch')
+    if (b'POST_FLUSH_REARM version=1' in raw.read_bytes())!=bool(a.pcm_source_priority and a.pcm_body_task_service):
+        raise RuntimeError('post-flush absolute wake metadata/compiled record mismatch')
     if (b'BODY_CONTROL_SERVICE version=2' in raw.read_bytes())!=a.pcm_body_control_service:
         raise RuntimeError('BODY control-service metadata/compiled record mismatch')
     if (b'PEER_DISCOVERY_BUILD version=1 only=1' in raw.read_bytes())!=a.peer_discovery:
@@ -2091,7 +2093,7 @@ def main():
             (out/'tx-irq-cost-link-audit.json').write_text(json.dumps(audit_irq_cost(out),indent=2)+'\n')
         if a.pcm_source_priority:
             from relay_budget_evidence import linked_source_priority
-            (out/'source-priority-link-audit.json').write_text(json.dumps(linked_source_priority(disassembly,out),indent=2)+'\n')
+            (out/'source-priority-link-audit.json').write_text(json.dumps(linked_source_priority(disassembly,out,post_flush=a.pcm_body_task_service),indent=2)+'\n')
         selected=a.pcm_media_loss_node==a.control_node
         present=' audio_media_loss_probe_drop' in nm
         if selected!=present:raise RuntimeError('Media loss diagnostic presence mismatch')
@@ -2195,6 +2197,7 @@ def main():
         'pcm_source_flush_version':int(a.pcm_post_phases and a.pcm_body_task_service),
         'pcm_pre_tx_ingress_version':int(a.pcm_pre_tx_ingress),
         'pcm_source_priority_version':int(a.pcm_source_priority),
+        'pcm_post_flush_rearm_version':int(a.pcm_source_priority and a.pcm_body_task_service),
         'pcm_body_control_service_version':2 if a.pcm_body_control_service else 0,
         'pcm_body_task_service_version':1 if a.pcm_body_task_service else 0,
         'pcm_r1_failures_audit':a.pcm_r1_failures,

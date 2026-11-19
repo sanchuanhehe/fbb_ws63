@@ -614,6 +614,14 @@ def audit(build, out):
         else:
             due_paths['regular_endpoint_rearm']=['ws63_audio_control_poll','audio_pcm_endpoint_poll','pcm_endpoint_poll_owned','arm_stream_deadline','ws63_native_deadline_at']
         report['due_service_paths']={name:path_evidence(rows,path) for name,path in due_paths.items()}
+    if 'audio_pcm_endpoint_rearm_after_flush' in available:
+        report['post_flush_wake_paths']={name:path_evidence(rows,path) for name,path in {
+            'priority_absolute_arm':['ws63_audio_control_poll','pcm_priority_pass',
+                'audio_pcm_endpoint_rearm_after_flush','arm_stream_deadline','ws63_native_deadline_at'],
+            'tail_absolute_arm':['ws63_audio_control_poll','audio_pcm_endpoint_rearm_after_flush',
+                'arm_stream_deadline','ws63_native_deadline_at'],
+            'metadata_before_or_after':['audio_pcm_endpoint_rearm_after_flush','ws63_native_deadline_snapshot'],
+        }.items()}
     if 'ws63_native_work_notify_receive' in available:
         names=['receive_descriptor','ws63_native_work_notify_receive','notify','signal_locked','LOS_EventWrite']
         chosen=[r for r in rows if r['name']==names[0]];problem=None

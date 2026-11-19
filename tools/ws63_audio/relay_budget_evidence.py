@@ -265,10 +265,12 @@ def channel_due_observation(data,parent,stream):
         observation_pass=bool(valid),records=found,exercised=bool(valid and any(r['runs'] for r in found)),full_acceptance=False)
 
 
-def linked_source_priority(assembly,build=None):
+def linked_source_priority(assembly,build=None,*,post_flush=False):
     """Selected real call/order witnesses; not whole-CFG dataflow or WCET."""
     names=('ws63_audio_control_poll','pcm_priority_pass','audio_pcm_endpoint_poll_priority',
         'audio_pcm_endpoint_poll','audio_ws63_host_flush_submissions')
+    if type(post_flush) is not bool:raise ValueError('typed post-flush selection required')
+    if post_flush:names+=('audio_pcm_endpoint_rearm_after_flush','arm_stream_deadline')
     selected=None
     if build is not None:
         from kernel_context_evidence import image_layout,selected_functions
@@ -289,6 +291,16 @@ def linked_source_priority(assembly,build=None):
             ('audio_session_backend_poll','audio_backend_poll_tx','audio_service_session_pre_tx_ingress','audio_service_session_body_task_service')),
         no_new_direct_native_or_log=not any(re.search(r'<[^>]*(?:printk|alloc|native_tx_submit|fsm_event|free)[^>]*>',arg)
             for _,_,arg in p))
+    if post_flush:
+        rearm=_sites(p,'audio_pcm_endpoint_rearm_after_flush')
+        tail_rearm=_sites(c,'audio_pcm_endpoint_rearm_after_flush')
+        tail_flush=_sites(c,'audio_ws63_host_flush_submissions')
+        checks.update(post_flush_priority_order=bool(len(rearm)==1 and len(bracket[2])==1 and bracket[2][0]<rearm[0]),
+            post_flush_tail_order=bool(len(tail_rearm)==len(tail_flush)==1 and tail_flush[0]<tail_rearm[0]),
+            same_absolute_selector=bool(_sites(bodies['audio_pcm_endpoint_rearm_after_flush'],'arm_stream_deadline') and
+                _sites(bodies['arm_stream_deadline'],'audio_ws63_host_next_receive') and
+                _sites(bodies['arm_stream_deadline'],'audio_backend_next_playout') and
+                _sites(bodies['arm_stream_deadline'],'ws63_native_deadline_at')))
     if not all(checks.values()):raise ValueError('source priority link witnesses failed: '+repr(checks))
     return dict(scope=linked_source_priority.__doc__,checks=checks,selected=selected,
         once_per_Host_dataflow_proven=False,hardware_execution=False,full_acceptance=False)

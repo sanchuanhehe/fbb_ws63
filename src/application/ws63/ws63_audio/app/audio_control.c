@@ -1368,6 +1368,10 @@ static __attribute__((noinline)) int pcm_priority_pass(unsigned *ran)
     (void)ws63_native_work_flush_end(dispatched);
     if(dispatched!=AUDIO_OK && dispatched!=AUDIO_E_BUSY &&
        dispatched!=AUDIO_E_NO_CREDIT && dispatched!=AUDIO_E_QUEUE_FULL)return dispatched;
+#ifdef WS63_AUDIO_PCM_POST_FLUSH_REARM
+    audio_result rearmed=audio_pcm_endpoint_rearm_after_flush(generation);
+    if(rearmed!=AUDIO_OK)return rearmed;
+#endif
     return result;
 }
 #endif
@@ -1906,6 +1910,10 @@ void ws63_audio_control_poll(void *unused)
         if(dispatch!=AUDIO_OK && dispatch!=AUDIO_E_BUSY && dispatch!=AUDIO_E_NO_CREDIT && dispatch!=AUDIO_E_QUEUE_FULL) {
             fail("pcm_source_dispatch",(unsigned)dispatch);return;
         }
+#ifdef WS63_AUDIO_PCM_POST_FLUSH_REARM
+        audio_result rearmed=audio_pcm_endpoint_rearm_after_flush(generation);
+        if(rearmed!=AUDIO_OK){fail("pcm_post_flush_rearm",(unsigned)rearmed);return;}
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_PRIORITY
         } /* exactly one source poll/flush pair in a Host callback */
 #endif

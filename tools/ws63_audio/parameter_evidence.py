@@ -521,6 +521,48 @@ def source_priority_observation(data,parent,stream,revision):
     return result
 
 
+def post_flush_rearm_observation(data,parent,stream,revision):
+    """Absolute timer selection and declared first-four prefix, not timer fire or PCM quality."""
+    result=dict(observation_pass=False,full_acceptance=False,physical_bound_verified=False)
+    try:
+        if type(revision) is not int or revision not in (0,1):raise ValueError('typed post-flush selection required')
+        tags=(b'] POST_FLUSH_REARM ',b'] POST_FLUSH_TIMER ',b'] POST_FLUSH_EARLIER ')
+        if not revision:
+            if any(t in data for t in tags):raise ValueError('unselected post-flush evidence')
+            return dict(result,observation_pass=True,selected=False)
+        r=_row(data,'POST_FLUSH_REARM','version parent generation checks gated accepted errors saturated irq','PCM')
+        t=_row(data,'POST_FLUSH_TIMER','version parent generation earlier other snapshot_errors records omitted capacity irq','PCM')
+        if not r or not t:raise ValueError('unique complete post-flush summary required')
+        for row in (r,t):
+            if any(type(v) is int and not 0<=v<2**32 for v in row.values()):raise ValueError('bounded counters required')
+            if any(row[k]!=v for k,v in dict(version=1,parent=parent,generation=stream,irq=0).items()):
+                raise ValueError('same owning parent/last stream required')
+        if (r['errors'] or r['saturated'] or t['snapshot_errors'] or not r['accepted'] or
+            r['checks']!=r['gated']+r['accepted']+r['errors'] or
+            r['accepted']!=t['earlier']+t['other']+t['snapshot_errors'] or
+            t['capacity']!=4 or t['records']!=min(4,t['earlier']) or t['omitted']!=t['earlier']-t['records'] or
+            r.get('scope')!='absolute-minimum-not-delivery' or t.get('scope')!='metadata-not-fire'):
+            raise ValueError('post-flush attempts/metadata partition required')
+        lines=[x for x in data.splitlines() if tags[2] in x]
+        if len(lines)!=t['records']:raise ValueError('exact declared first-four prefix required')
+        rows=[]
+        fields='version parent slot generation next before_token after_token before_due_us after_due_us source_due_us irq'
+        for i,line in enumerate(lines):
+            q=_row(line+b'\n','POST_FLUSH_EARLIER',fields,'PCM')
+            if (not q or any(q[k]!=v for k,v in dict(version=1,parent=parent,slot=i,irq=0).items()) or
+                not 0<q['generation']<=stream or not 0<=q['next']<2**32 or
+                not 0<q['before_token']<q['after_token']<2**32 or
+                not 0<q['after_due_us']<q['before_due_us']<2**64 or
+                not 0<=q['source_due_us']<2**64 or
+                q['source_due_us'] and q['after_due_us']>q['source_due_us']):
+                raise ValueError('owned earlier accepted-token prefix required')
+            rows.append(q)
+        return dict(result,observation_pass=True,selected=True,record=r,timer=t,prefix=rows,
+            prefix_only=True,all_replacements_saved=t['omitted']==0)
+    except (ValueError,TypeError) as error:result['error']=str(error)
+    return result
+
+
 def pre_tx_ingress_observation(data,parent,stream,epoch,revision):
     """Owner call counters/selection only; never an RX SDU or app-delivery count."""
     result=dict(observation_pass=False,full_acceptance=False)
