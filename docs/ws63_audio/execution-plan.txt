@@ -1,3 +1,26 @@
+2026-11-20 P固定四轮两角色实板完成，质量仍FAIL，goal ACTIVE
+固件源码840aee0c/冻结d3ccc4b6，G301/305/305/301全部执行，无重试；16段源首末
+2.989944..3.040809s，40s仅观察窗口。4828产生=4825公开接受+3 NO_CREDIT拒绝；
+3578正式正确=数字消费，1190补零/内容错误重复0，53 STOP尾帧正常DRAIN，取消过期0。
+4670原生接受=编程=安全退休=Host取回，全部UNCONFIRMED；公开155 expired另账，
+native expired/cancel0。334 Host准入迟拒、713派发晚、12原生错误独立记录，未逐帧
+归为空口损失或解释全部补零。首事件live map/读回、正式BODY及保留通道STOP/START/
+最终RELEASE有证据；8终态13资源字段全0/CPU恢复，当前P G301/T305，无活动实验。
+新partial只在末源scope采到1条：T305 index226 result-5，实际逐任务身份匹配，
+旧legacy全job判据仍false，不把拒绝算成功；第3轮T301另2次首源拒绝有SOURCE_REJECT
+但无该代work partial记录，不能宣称这两条flush逐次闭合。旧H缺证FAIL不变。
+新准备记录45条(32 accepted/13 PUBLISH拒绝)，同票/代次分区完整。accepted的
+service prepare最大1295us、检查/恢复IRQ最大1435us；样本中GLE IRQ及任务离开占
+明显区间，不能把这些墙钟全部归为封装CPU。无包被重定向到后续窗口，门槛不变。
+末源2412job中2406超过原3ms预算，最大6739us/Host回调6246us；145个有限Host
+checkpoint最高4180/8192、overflow0，不是完整上界，relay4KiB水位仍未测。
+两节点组件SRAM输入137728B，相对H137192增536B；submit_input自身192B(+16)，
+不是厂商/动态/任务栈/EM总预算。32 accepted前缀和13拒绝样本不是全流耗时上界。
+证据tx-prepare-hardware-20261120-r1，原始失败/独立回放/哈希封存；没有RF唯一头、
+跨芯片/校准E2E/逐补零闭合、安全恢复、普通SLE新回归、高格式/AUTO或长测通过。
+下一沿现有业务/Host调度优先处理G/T角色相关交付迟到及实测抢占等待，不靠扩大缓存/
+credit、后移r1/截止或修改期望数据；原M0～M5及高格式低时延目标继续未完成。
+
 2026-11-20 两板发送准备/partial候选SDK完成并冻结，未实板，goal ACTIVE
 源码840aee0c，两个SDK及现有全部链接审计/新增sized call-site顺序通过，454组件
 文件逐字节匹配提交与两构建快照。固定P四轮301/305/305/301，原H所有媒体参数不变。

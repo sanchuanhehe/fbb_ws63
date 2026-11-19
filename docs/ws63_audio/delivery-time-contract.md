@@ -1421,3 +1421,67 @@ ELF FUNC界限，确认两个输入读钟分别在元数据锁前/IRQ恢复后�
 owned primitive。只验证调用点顺序，不证明全CFG/pointer或时钟准确性。454组件
 文件与提交及两构建快照一致。正式四轮P配方保存固件/ELF/manifest哈希，源3s×2，
 40s只为观察窗口。尚未实板，当前物理仍旧H G305/T301。
+
+## 2026-11-20 P四轮准备分区实板：证据闭合，媒体质量仍失败
+
+源码`840aee0c0a938f36d9e8f5b50fe12c99f90c4c17`，冻结配方提交`d3ccc4b6`，
+`tools/ws63_audio/configs/pcm-body-tx-prepare.json`的四轮按301/305/305/301全部执行，
+没有重跑到成功。两板均16kHz/LE16/mono/320B/10ms，加密BODY323/MIC4/TXPD327，
+F=B+4/D=F+3，60ms缓存、原r1/本地2ms、2原生credit及无线参数均保留。每轮每端
+两代3s触发源，16段实际first-to-last为2.989944..3.040809s；40s是观察窗口。
+这不是长测，也不是标准空口/第三方互通或物理时钟误差校准。
+
+|轮|G/T|G端正式/消费|T端正式/消费|G/T补零|
+|---|---|---:|---:|---|
+|1|301/305|307|598|282/2|
+|2|305/301|363|598|231/2|
+|3|305/301|251|569|341/30|
+|4|301/305|294|598|300/2|
+
+总4828生成=4825公开接受+3 NO_CREDIT拒绝；3578正式有效交付=实际数字消费，
+内容错误/重复/ISR应用回调错误0。1190补零不算成功；不能由上述有限源累计数据推稳态
+交付率或把未消费数量全部命名为空口丢失。334准入迟拒、713派发晚、12原生错误
+分别保留，未逐帧对应所有UNKNOWN/补零。155公开发送过期不等于native超时；末源
+SERVICE scope仅覆盖72(SELECT8/PUBLISH64)，另83不由这些末源scope分类。
+
+4670 native接受=编程=退休=Host取回，全部UNCONFIRMED；native cancel/expired0。
+公开4670 UNCONFIRMED+155expired=4825，资源退休不证明空口/对端成功。53 STOP
+正式交付尾帧按原轴排空并消费，无尾取消/过期。8端均正常保留通道STOP、再次START及
+最终RELEASE，首事件live map/安装readback证据完整；最终每端13资源字段0且CPU恢复。
+当前物理为P G301/T305，匹配flash回执与最终状态见readiness-tx-prepare-20261120-r1。
+
+新partial末源scope共1条：第1轮T305 generation2/index226/post2098/ticket0/result-5，
+逐次匹配SOURCE_REJECT和RELAY_REJECT_PLAN，分类PUBLIC_REJECTED_NO_NEW_COPY。
+旧`all_jobs_profiled/legacy_observation_pass`仍false，新增accepted-job指标不把拒绝算发送
+成功。第3轮T301首代index33/106另两次NO_CREDIT有应用拒绝证据，work partial记录
+已随新代scope重置，不能宣称该两次flush已逐条关联。旧H第二轮缺证FAIL原样保留。
+
+准备分区45条为末源first4 accepted/reject固定前缀：32 accepted、13 PUBLISH拒绝，
+非完整逐包采样。G accepted selected→input最大1295us，input检查/IRQ恢复最大1435us，
+后续handoff4..6us；T accepted相应最大893/35/9us，T拒绝最大897/748/774us。
+第1轮G301 ticket303的1435us区间与同票GLE IRQ716us、最长任务离开293us相交，
+两区间并集1009us；余426us仍非纯CPU上界。另一1310us样本已知并集1006us。
+同板同TCXO观测不涉及跨端相减，读钟本身和抢占可能扰动短窗口。不能因计数改变就
+宣称这次观测是调度修复；本轮质量全部FAIL，角色相关差异仍待沿Host/投影/原生事件
+处理顺序验证。下一使用已有预算模型检查实际准备/唤醒相位，再实施有证据优化；
+不移动r1、准入门槛、播放期限或增加credit/缓存来消除失败。
+
+末源2412job/2406超原3ms，max6739us，Host callback max6246us；源→Host预算仍FAIL。
+145个有限Host checkpoint max4180/8192、overflow0，不覆盖全部异常/ROM/上下文。
+relay4KiB水位仍未测。组件已分配SRAM输入两板均137728B，相对H137192B增536B；
+包含新固定标量/partial元数据，不是厂商/堆峰值/EM/任务栈总和。submit_input入口
+192B(+16)，owned112B不变，冷报告32B；静态帧不能当全调用链或运行峰值保证。
+
+独立复现：按SDK证据build-driver.py或已提交recipe.arguments运行build_audio两个node；
+设备操作沿已有serial_flash.py的显式冻结--flasher，应用分区0x230000，仅301/305；
+control_campaign.py --periodic-body-capture --seconds 40 --full-window；每轮先正常退休，
+匹配该次ELF/flash metadata调用periodic_native_snapshot.capture(body_restart=True)。
+原始命令/冻结来源在readiness-tx-prepare-20261120-r1，不能用新ELF读取旧映像。
+结果重放：`python3 artifacts/ws63-audio/tx-prepare-hardware-20261120-r1/summarize.py`
+和同目录preparation_review/transport_review等只读脚本；正式reader为已提交的
+tx_acceptance_evidence、relay_source_evidence及service_timing_evidence，捕获也冻结副本。
+证据索引2444文件，SHA256 `bb5fb2fd09fbe699d2a21d863ba6dac7d98f50c42794cb829289dee8294cf37f`，verify_evidence验证通过；
+含旧H原始UART/control-result六个保持不变的锚点。提交身份见同目录commit-receipt。
+
+无RF唯一封装、Hi3322/3372或GT-TE互通结论；没有校准端到端/逐补零/自动安全恢复、
+普通SLE新回归、高格式/低时延/AUTO/长测通过。原M0～M5持续ACTIVE。

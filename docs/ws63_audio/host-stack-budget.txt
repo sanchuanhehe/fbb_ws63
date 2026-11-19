@@ -1,3 +1,11 @@
+2026-11-20 840aee0c P四轮有限Host checkpoint145条，最高4180/8192B，overflow0；
+不是完整异常/ROM/上下文峰值，relay4KiB运行水位仍未测，7KiB工程余量门槛不变。
+两节点组件已分配SRAM输入137728B(旧H137192,+536)，含固定partial/attempt观测；
+不含厂商RAM、heap峰值、任务栈、EM及对齐填充。真实ELF自身submit_input192B(+16)、
+owned112B、coldprepare32B、source_flush_finish32B/report96B，仅入口帧，非总预算。
+memory_review.py与逐段map行在tx-prepare-hardware-20261120-r1/memory-review.json；
+原始Host阶段水位在8份UART。质量仍FAIL，不因资源或水位有限通过完成目标。
+
 2026-11-16 04c12f470两映射四端有限Host checkpoint均3432/8192、overflow0；
 新Host MP冷输出位于这些checkpoint之后，未测其后的完整峰值，也未测panic/失败路径。
 静态init/free32、kernel48、quiet16B及OPEN2864/report112继续为选定证据，非全调用链界。
