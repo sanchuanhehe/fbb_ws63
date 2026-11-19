@@ -60,5 +60,31 @@
   "readiness": "Freeze both built images/hash/source then check previous resources retired. Stop on uncertain ownership; no force cleanup/retry. Normal STOP/START/RELEASE and13 resource fields after each round.",
   "success": "Formal callback content, actual digital consumption, timing/zero/cancel/native errors and safe TX/credit each reported separately. Scoped normal lifecycle is not quality/E2E/RF/automatic recovery acceptance.",
   "full_acceptance": false,
-  "device_effects": "Authorized301/305 app flash/nRESET, original campaign resets, and retired-only bounded halt/read/resume. No309/RF/LA/audio peripheral access."
+  "device_effects": "Authorized301/305 app flash/nRESET, original campaign resets, and retired-only bounded halt/read/resume. No309/RF/LA/audio peripheral access.",
+  "images": [
+    {
+      "node": 1,
+      "build": "artifacts/ws63-audio/build-body-duration-node1-20261119-r2",
+      "files": {
+        "manifest.json": "ce99ce0b79de05204aa8013814ae4d0a5937c0160e81af0966fad2827fb5e778",
+        "ws63-audio.elf": "66bda95cf22785af0dfbb22a1d3ba8c604d9ac5c6d2333148c7231a53d4c0115",
+        "ws63-audio-sign.bin": "8fbd15ca3af89f7ab3941b56b80ccf9a743204e4381624354942abb85f68fb7e"
+      },
+      "SRAM_inputs": 128592,
+      "selected_OPEN": 2912,
+      "entry_OPEN_sum": 2944
+    },
+    {
+      "node": 2,
+      "build": "artifacts/ws63-audio/build-body-duration-node2-20261119-r2",
+      "files": {
+        "manifest.json": "e8016bc03d8388aa2ceeb76ef98461e26f1337cc7e68d9597358aa7ddd5187bd",
+        "ws63-audio.elf": "7f32362ea12fe06ac84498ac7285cead1f654d9f9c50059ae0bae1b34537585c",
+        "ws63-audio-sign.bin": "d387a0bbb903b97f245bdc78ef4de130a64fbf3e1e4430dc0b9a5d631f09bae9"
+      },
+      "SRAM_inputs": 128592,
+      "selected_OPEN": 2912,
+      "entry_OPEN_sum": 2944
+    }
+  ]
 }

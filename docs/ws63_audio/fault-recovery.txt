@@ -1,3 +1,21 @@
+2026-11-19 3s BODY两SDK冻结与硬件就绪（尚无本候选实板结果）
+-------------------------------------------------------
+工具提交b36386ed后实际首SDK在component.cmake的原1000ms门禁拒绝，node2未开始；
+该原失败保留。补齐同一CMake门禁：3000ms必须同时BODY_RESTART和BODY_PERIODIC，
+其余secure/fresh-pair/session/channel/timing/high-format检查保持。仅构建期约束，
+生产C/H与a7ef4a2b逐SHA相同，不修改运行期封装/调度/crypto恢复保护。
+两SDK r2均exit0；实际ELF marker与manifest revision3/3000ms一致，原链接审计通过。
+两个静态输入SRAM128592B、选定OPEN2912B/入口累计2944B均不变；非整机RAM/全栈界。
+
+build-body-duration-node{1,2}-20261119-r2签名SHA256：
+node1 8fbd15ca3af89f7ab3941b56b80ccf9a743204e4381624354942abb85f68fb7e
+node2 d387a0bbb903b97f245bdc78ef4de130a64fbf3e1e4430dc0b9a5d631f09bae9
+SDK/工具原失败、精确命令、C/H和component.cmake身份、ELF/map/哈希、静态审核见
+body-duration-software-20261119-r1/candidate-freeze.json及同目录；两板仍是上一候选，
+烧录前各原13字段再核实为0、CPU恢复，preflight无复位/写RAM/强清。
+readiness-body-duration-20261119-r1/matrix-plan.json与正式config冻结相同四轮。
+随后直接执行，不新增软件前置批次；原FAIL和停止/不安全即停止编排规则保持。
+
 2026-11-19 标准BODY3s正常供给前置审查（硬件尚未执行）
 -----------------------------------------------------
 HEAD a7ef4a2b；git仅原.gitignore及20个iso_probe文件非本任务变更，无活动build/设备进程。

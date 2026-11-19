@@ -340,10 +340,15 @@ if("$ENV{WS63_AUDIO_PCM_RETAINED_RESTART}" STREQUAL "1")
             message(FATAL_ERROR "Retained baseline restart requires ${requirement}")
         endif()
     endforeach()
-    if(NOT "$ENV{WS63_AUDIO_PCM_DURATION_MS}" STREQUAL "1000" OR
+    # The3s candidate changes only source lifetime, never native timing/radio.
+    # Opaque and nonretained entries keep their original1s restriction.
+    if((NOT "$ENV{WS63_AUDIO_PCM_DURATION_MS}" STREQUAL "1000" AND
+        (NOT "$ENV{WS63_AUDIO_PCM_DURATION_MS}" STREQUAL "3000" OR
+         NOT "$ENV{WS63_AUDIO_PCM_BODY_RESTART}" STREQUAL "1" OR
+         NOT "$ENV{WS63_AUDIO_PCM_BODY_PERIODIC}" STREQUAL "1")) OR
        ("$ENV{WS63_AUDIO_PCM_SERVICE_TIMING}" STREQUAL "1" AND NOT "$ENV{WS63_AUDIO_PCM_BODY_RESTART}" STREQUAL "1") OR
        "$ENV{WS63_AUDIO_PCM_1440_SESSION}" STREQUAL "1")
-        message(FATAL_ERROR "Retained restart is explicit1000ms baseline, not timed/high format")
+        message(FATAL_ERROR "Retained restart is explicit1000ms or periodic BODY3000ms, not other timed/high format")
     endif()
     foreach(audio_source IN LISTS SOURCES)
         if(audio_source MATCHES "/ws63_audio/.*\\.c$")
