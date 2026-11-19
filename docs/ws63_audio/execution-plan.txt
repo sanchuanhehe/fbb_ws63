@@ -6733,3 +6733,13 @@ START/RELEASE及资源归零有证据。第三轮G首STOP空尾帧使冻结非�
 stop-tail-policy.md及application-radio-role-hardware-20261120-r1。当前T305/G301
 RELEASE/CPU运行；下一接既有G RX→Host→投影/准入等待整改，不放宽时限或补轮
 追认。SDK、主机、有限实板分别成立，高目标/AUTO和M0～M5保持ACTIVE未完成。
+
+2026-11-20 接2b0a3ade/矩阵4b74cfc6：held-first八轮ABBA/ABBA已全部实板，B不提升。
+A正式3903/消费3863/取消40/补零867；B3243/3203/40/1513，质量全FAIL，内容/重复0。
+B的准入/派发迟到275/693，高于A165/412；模型顺序收益未成为实板收益。32个STOP
+尾帧共27DRAIN消费/80CANCEL；A4合法空DRAIN仍保留原非空覆盖FAIL，安全退休分账。
+8790原生接受/收回=8788已编程退休UNCONFIRMED+2未编程过期，不能把后者当空口。
+16端13字段0/credit2/CPU恢复，最终A T301/G305正常RELEASE。4018输入SHA、全部
+原失败/真实源时长/栈范围详post-phase-budget.md。16 C/1532工具、两SDK各71审计
+与实板分开。此微优化支线收口，回正常参数更新实际安装/读回与业务预算反馈及恢复，
+不再盲加Host检查点，不放宽M0～M5、高格式低时延/AUTO/安全/SLE/长测目标。

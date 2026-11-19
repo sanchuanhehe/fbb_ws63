@@ -1966,3 +1966,88 @@ A复用9ee429b3已验证T客户端r2镜像，B为本候选r2。pcm-body-due-firs
 ABBA/ABBA、独立应用client/T与G串号、两臂镜像及源码身份。合法空peer DRAIN可按
 冻结安全规则单列覆盖不足，原formal/总FAIL不改；其余缺证据/真实异常立即终止，
 不重试或强清。下一旧A/T305/G301匹配ELF退休预检后直接执行，不增加纯软件批次。
+
+## 2026-11-20：held-first固定八轮实板闭环，B不提升
+
+实现bedd29c6、边界/严格链接修订2b0a3ade，矩阵冻结4b74cfc6。A为9ee429b3/r2，
+B为2b0a3ade/r2；A301/B301/B305/A305/A305/B305/B301/A301全部执行一次，无重试。
+数字为应用node1/client/T的J-Link尾部，node2/server/G为对端。两臂各4轮、每物理
+G/T映射各2轮；通过正常SDK协商，真实LLCP/READY/native/retained身份及live map
+观察均匹配。未改变无线/PCM/封装/缓存/r1/2ms/credit；E310仍309，未操作RF接线。
+
+**决策：B保持默认OFF，不提升。** 模型中的顺序收益没有成为本机实板收益；不能将
+新增pass计数、C测试或局部函数拆分称为质量修复。以下均是有限3s源段、环境非受控
+RF的描述性比较，不证明纯CPU、IRQ、单因或最坏界。
+
+| 固定臂（各4轮） | 源产生 / 公开接受 | 正式有效 | 实际消费 / STOP取消 | 补零 | Host准入迟拒 / 派发晚 | native RX错误 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A原顺序 | 4834 / 4830 | 3903 | 3863 / 40 | 867 | 165 / 412 | 17 |
+| B held-first | 4822 / 4817 | 3243 | 3203 / 40 | 1513 | 275 / 693 | 12 |
+
+八轮原质量全部FAIL，内容/重复/ISR应用回调错误0。正式业务字节A1,248,960、
+B1,037,760；不是稳定吞吐或长期验收。128有界callback CRC独立再生、16端首BODY
+与最终TXPD/SED/合法前后字节匹配。按实际接收方向，G正式A1549/B886、G补零
+829/1480；T正式2354/2357、T补零38/33。对端T原生提交A2101/B1839亦下降，不能
+把G少收663帧全归Host派发，更不能把native错误17→12称RF改善。UNKNOWN/软件准入/
+派发/播放/STOP分账继续保留，全部补零尚未逐帧闭合。
+
+B前置pass确实执行：G queries多轮均正、held_due共1125，T共26，completed等于各自
+held_due；其定义仅是经过同guard服务返回，不是SDU成功。已过截止或无有效数据的
+服务也不能因此计入正式交付。新旧root服务marker均包含整个service span，B还含前置
+pass；不能把stage5名字当作纯native ingress或把额外full guard耗时直接当全部根因。
+本支线到此收口，保留OFF回归入口及所有失败，不继续盲加检查点或改时限取得通过。
+
+### 生命周期、资源与时间范围
+
+- 32个STOP尾帧窗口合计eligible107=27实际DRAIN消费+80本地CANCEL；cancel_before/
+  expired0。16次T本地CANCEL均非空，各臂40帧；G对端STOP实际策略均DRAIN。
+  A第4轮G301第二段eligible0，原formal.tail_cancel/非空覆盖判据仍FAIL。新矩阵事先
+  冻结了合法空peer DRAIN与安全退休分账；该轮正常控制/journal/retained/native/
+  公开资源及13字段静止证据完整后才继续。没有修改原观察器或追认非空覆盖完成。
+  上一T-client矩阵第4轮仍未执行，未被本矩阵替代。STOP保留通道、再次START和
+  最终RELEASE均有真实协议证据，不包含故障/远端复位自动恢复。
+- native接受8790=Host取回8790=真实已编程退休8788+未编程前软件过期2，cancelled0；
+  已编程8788=退休8788，结果全部UNCONFIRMED。两过期在B第2轮G305：native_tx.c
+  的QUEUED deadline/target-missed分支在init/prog TXPD前置DONE/TIMEOUT，不代表空口
+  超时/flush。无法仅凭该汇总区分两具体分支或逐ticket；保持范围。公开完成8788
+  UNCONFIRMED+857expired+2failed=9647接受；expired含这2个native队列过期，其他
+  本地下交前过期另计。2failed不改称空口失败或成功，未有全逐票归因。
+- 原transport_review复用“unconfirmed==native submitted”的零过期假设，遇此2帧
+  独立分析断言失败；初始日志保留。已按实际源码状态机复算collected=returned+
+  software expired+queued cancelled，并分别报告hardware retired/public outcomes。
+  该修正只在本轮只读分析，不改生产完成语义、原control-result或质量验收器。
+- 16端终态13项资源全0，公开TX/RX池0、credit2，CPU均恢复。最后为A T301/G305
+  正常RELEASE；B未安装为最终基线。没有强制释放/清零、其它设备操作或进程重启。
+- 每端两段名义3s，32段实际源首末2,988,913..3,041,281us，合计96,268,154us跨端
+  源段；40s是每轮观察窗，不是持续PCM时长。末段source job A2414/2367超3ms、
+  max6682us；B2409/2397超3ms、max6665us。有限墙钟含IRQ/等待，不是CPU/WCET，
+  原3ms声明仍被大量超出，不将有限max反填为保证或将本候选当planner预算完成。
+- 290有限Host水位记录max4484/8192、overflow0；relay4KiB水位未测。组件SRAM输入
+  A137728/B137744B（+16含对齐），非完整RAM/堆/EM/厂商栈。A service本体32B，
+  B48B+独立dispatch16B；control_poll352、endpoint48、clear_receive32、source report96
+  均不变。所列是本体帧/输入段，非完整ROM/IRQ/上下文峰值上界。
+
+### 可复现证据及后续
+
+artifacts/ws63-audio/body-due-first-software-20261120-r1保留初次夹具断言及修正后
+16 C sanitizer/1532工具；body-due-first-sdk-20261120-r1保留原顺序审计失败，未烧录。
+r2两SDK各71链接审计、457源身份通过。固定配方tools/ws63_audio/configs/pcm-body-due-first.json及readiness-body-due-first-20261120-r1保存预检、八个原驱动/命令/结果与
+最终state；control/flash/snapshot-body-due-first-*保存全部UART/镜像/ELF绑定和读回。
+
+body-due-first-hardware-20261120-r1的review.py使用每轮冻结观察器重放，八份原结果
+完全相等；summary、held/transport/boundary/context/cost/layout/preparation/tx_reject/
+cancel/memory各自分账。seal核4018输入SHA及旧T-client/C原UART/FAIL锚点全部匹配，
+并确认原T-client矩阵round04仍不存在。索引input-sha256.json SHA256：
+75a1d6d0c9d327ce6e4d47dd9a1ebe681c3ca1aa53db809aebda7628b2fbae74。
+B signed node1：1262324ad69c66de98b205b098414b832bd129e61f759b927a491bbeb56ccd6d；
+node2：c3c92368b5a86b14e7804ffa17a9c7d00b1056f12aa01c7f335a3f26c94ab24f。
+只读重现（不操作设备）：
+ python3 artifacts/ws63-audio/body-due-first-hardware-20261120-r1/summarize.py
+ python3 artifacts/ws63-audio/body-due-first-hardware-20261120-r1/held_review.py
+ python3 artifacts/ws63-audio/body-due-first-hardware-20261120-r1/seal.py
+
+下一回到现有正常参数协商/0x25-0x26实际安装读回、业务预算运行反馈及恢复链，不将
+额外Host检查点变成长前置。保留G RX入队/Host/投影的实际等待证据，但不以移动r1、
+放宽2ms、扩大缓存/credit或重跑好样本掩盖问题。完整协议交付/逐补零、可靠时钟界/
+外部LA、RF唯一封装/第三方、高格式低时延/AUTO、安全恢复、普通SLE完整新回归、
+长测及M0～M5均未完成，goal保持ACTIVE。

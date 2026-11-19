@@ -3715,3 +3715,14 @@ retained身份一致。六次非空T本地CANCEL共29帧、G DRAIN共13帧；正
 5failed单列。1526主机工具、两SDK/各70链接审计与这三轮实板分开，3159输入SHA
 见stop-tail-policy。普通SLE完整新回归、RF/互通/E2E/安全恢复/高目标/AUTO/长测
 及M0～M5均未完成，当前T305/G301正常RELEASE。下一继续G侧等待/相位判别。
+
+2026-11-20 held-first候选2b0a3ade、冻结4b74cfc6八轮完成：全部原质量FAIL，B默认
+OFF且不提升。A正式3903=消费3863+取消40，B3243=3203+40；补零867/1513、准入迟拒
+165/275、派发晚412/693，内容/重复0。32有限3s源段，与40s观察窗分开。原生接受
+8790、已编程/退休8788 UNCONFIRMED、未编程前过期2、Host收回8790，公开完成分账；
+原独立分析的零原生过期假设已按实际状态机纠正，原结果/完成语义未变。真实正常
+STOP/START/RELEASE、13资源归零、credit2，A4空peer DRAIN非空覆盖FAIL保留。
+最终A T301/G305 RELEASE/CPU运行；16 C sanitizer/1532工具/两SDK各71审计与硬件
+分开，4018 SHA证据见post-phase-budget。B SRAM输入+16B/有限Host peak4484非完整
+RAM或栈界。回正常协议更新/实际安装、运行预算反馈/恢复；RF/互通/E2E/高目标/AUTO/
+安全恢复/SLE/长测/M0～M5未完成。

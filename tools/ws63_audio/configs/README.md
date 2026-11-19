@@ -362,3 +362,14 @@ unexercised; missing local CANCEL or selected B pass evidence, parent faults,
 timeout or nonquiet resources stop the matrix. No retry/forced cleanup. Recipe
 itself is data; existing flash/reset/retired snapshot side effects apply only
 on authorized301/305. Models/SDK results are separate from hardware.
+
+Actual held-first matrix: all8 fixed attempts completed. B stays default OFF
+and is not promoted: formal3243/consume3203/zero1513 versus A3903/3863/867;
+software admission/dispatch late also increased. All original quality FAIL
+retained. A4 had an empty peer DRAIN tail, kept as unexercised nonempty
+coverage with normal retirement independently proved under the frozen rule.
+Native8790 collected includes8788 programmed retirements UNCONFIRMED and2
+local queued expiries before programming; not air failure. Final installed
+images are A/T301/G305 after normal RELEASE,13 quiet resources/credit2.
+4018 inputs sealed; scope and commands in post-phase-budget.md. These finite
+source segments do not satisfy long-run/quality/E2E/RF/M0-M5 acceptance.
