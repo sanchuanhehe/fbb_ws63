@@ -212,7 +212,7 @@ def first_parent_evidence(expected,rows,shape_ok,identity,parent,history,first,e
 
 
 def selected_parent_evidence(expected,rows,shape_ok,identity,parent,history,pinned,changes,events):
-    """New MEDIA-only version, not a repair of legacy capture history.
+    """Declared MEDIA1/BODY2 scopes, never a repair of legacy capture history.
 
     Retain actual selection witnesses plus first-event pin and working tail.
     Require a complete contiguous union, approved/settled selected revisions,
@@ -220,9 +220,15 @@ def selected_parent_evidence(expected,rows,shape_ok,identity,parent,history,pinn
     The8 change cap is unchanged; missing/overflow remains FAIL elsewhere.
     """
     version=expected.get('service_channel_selected_parent_version',0)
-    if type(version) is not int or version not in (0,1) or not shape_ok:return False,history
+    if type(version) is not int or version not in (0,1,2) or not shape_ok:return False,history
     if not version:return not rows,history
-    if (type(expected.get('iob_media_update_phase_version')) is not int or expected['iob_media_update_phase_version']!=1 or
+    if version==2:
+        from pcm_profile import periodic_body_profile
+        try:periodic_body_profile(dict(expected,control_node=expected.get("control_node",expected.get("node"))))
+        except (ValueError,TypeError,KeyError):return False,history
+        scope=expected.get('iob_media_update_phase_version',0)==0
+    else:scope=type(expected.get('iob_media_update_phase_version')) is int and expected['iob_media_update_phase_version']==1
+    if (not scope or
         type(expected.get('service_channel_first_parent_version')) is not int or expected['service_channel_first_parent_version']!=1 or
         expected.get('service_channel_map_binding_version')!=1 or len(pinned)!=1 or not events or
         not 0<=len(rows)==len(changes)<=8):return False,history
@@ -528,7 +534,7 @@ def board(data,expected):
         ok,selected_union=selected_parent_evidence(expected,selected,svalid and pinvalid,h,parent,pr,pinned,changes,all_rows)
         result['selected_parent_witnesses']=selected
         checks['selected_parent_witness']=ok
-        if type(expected.get('service_channel_selected_parent_version')) is int and expected['service_channel_selected_parent_version']==1:
+        if type(expected.get('service_channel_selected_parent_version')) is int and expected['service_channel_selected_parent_version'] in (1,2):
             result['first_parent_without_selected_witness']=checks.get('first_parent_witness',False)
             checks['first_parent_witness']=checks['parent_history_complete_at_retirement']=ok
             evidence_transitions=selected_union;result['parent_transitions']=selected_union

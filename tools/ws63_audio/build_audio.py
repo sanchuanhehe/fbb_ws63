@@ -1770,6 +1770,13 @@ def main():
                                   ('audio_backend_receive','audio_zero_late_locked'))}
         if not all(checks.values()):raise RuntimeError('zero decision/late ingress core edge missing: '+str(checks))
         (out/'zero-trace-link-audit.json').write_text(json.dumps(dict(scope='two selected actual core edges, not whole path/CPU/RF proof',checks=checks),indent=2)+'\n')
+    if a.pcm_body_periodic:
+        edges=(('evt_task_gle_iob_start_cbk','ws63_native_llcp_map_witness'),
+            ('map_report','selected_parent_report'),('selected_parent_report','ws63_native_iob_selected_parent_read'))
+        checks={f'{a}->{b}':cold_control_call_witness(disassembly,a,b) for a,b in edges}
+        if not all(checks.values()):raise RuntimeError('BODY selected-parent witness edge missing: '+str(checks))
+        (out/'body-selected-parent-link-audit.json').write_text(json.dumps(dict(version=2,checks=checks,
+            scope='actual selected-map capture/task outlet only; no MEDIA update or RF proof'),indent=2)+'\n')
     if a.pcm_rx_entry:
         edges=((('ws63_audio_control_poll','audio_service_session_body_task_service'),
                 ('audio_service_session_body_task_service','ws63_service_channel_body_task_service'),
@@ -2102,7 +2109,7 @@ def main():
         'service_channel_clock_retry_version':1 if a.service_channel else 0,
         'service_channel_open_admission_version':1 if a.service_channel else 0,
         'service_channel_first_parent_version':1 if a.service_channel else 0,
-        'service_channel_selected_parent_version':int(a.iob_media_update),
+        'service_channel_selected_parent_version':2 if a.pcm_body_periodic else int(a.iob_media_update),
         'service_channel_initial_map_version':1 if a.service_channel else 0,
         'pcm_retired_report_version':(4 if a.pcm_body_periodic else 3 if a.pcm_baseline_journal else 2) if a.pcm_session and not a.pcm_cold_control else 0,
         'pcm_fault_source_version':1 if a.pcm_session and not a.pcm_cold_control else 0,

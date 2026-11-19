@@ -437,7 +437,7 @@ static void map_trace_boundaries(void)
         memset(selected.sed_map,0xff,10);selected.sed_map[0]=(uint8_t)(0x80u|n);selected.sed_map[9]=15;
         wr32(info,(expected_begin+1u)&AUDIO_RADIO_MASK);wr16(info+10,20);
         wr16(info+8,(uint16_t)(n*environments[task][49]));in_irq=1;
-#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+#if defined(WS63_AUDIO_IOB_MEDIA_UPDATE) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
         witness_result=n==2?AUDIO_E_STALE:AUDIO_OK;
 #endif
         assert(evt_task_gle_iob_start_cbk(&task,info)==0);
@@ -445,7 +445,7 @@ static void map_trace_boundaries(void)
         in_irq=0;
     }
     assert(ws63_native_iob_map_trace_read(task,9,0,0,&h,&row)==AUDIO_OK);
-#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+#if defined(WS63_AUDIO_IOB_MEDIA_UPDATE) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
     assert(witness_calls==9); /* first +8 bounded changes, not every event */
 #else
     assert(witness_calls==1);
@@ -463,7 +463,7 @@ static void map_trace_boundaries(void)
     assert(ws63_native_iob_map_trace_read(task,9,WS63_IOB_MAP_BEFORE_CHANGE,7,&h,&row)==AUDIO_OK && row.ordinal==8);
     assert(ws63_native_iob_map_trace_read(task,9,WS63_IOB_MAP_CHANGE,7,&h,&row)==AUDIO_OK && row.ordinal==9);
     uint32_t installation=h.installation;
-#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+#if defined(WS63_AUDIO_IOB_MEDIA_UPDATE) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
     ws63_iob_first_parent selected_proof=first_canary;
     assert(ws63_native_iob_selected_parent_read(task,9,installation,0,&h,&selected_proof)==AUDIO_OK &&
         selected_proof.captured && selected_proof.result==AUDIO_OK && selected_proof.snapshot.revision==2);
@@ -487,7 +487,7 @@ static void map_trace_boundaries(void)
     reset();assert(ws63_native_iob_start_configured(input,&requested,&build)==AUDIO_OK);
     assert(ws63_native_iob_map_trace_read(build.handle,9,0,0,&h,NULL)==AUDIO_OK && h.installation!=installation && !h.changes && !h.used);
     assert(ws63_native_iob_map_trace_read(build.handle,9,0,0,&h,&row)==AUDIO_E_ARGUMENT);
-#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+#if defined(WS63_AUDIO_IOB_MEDIA_UPDATE) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
     assert(ws63_native_iob_selected_parent_read(build.handle,9,installation,0,&h,&selected_proof)==AUDIO_E_STALE);
     assert(ws63_native_iob_selected_parent_read(build.handle,9,h.installation,0,&h,&selected_proof)==AUDIO_E_BUSY);
 #endif

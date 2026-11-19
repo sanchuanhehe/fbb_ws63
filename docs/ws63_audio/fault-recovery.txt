@@ -1,3 +1,33 @@
+2026-11-19 3s BODY首轮实板及实际选图证据复用（候选尚未实板）
+-------------------------------------------------------------
+365e3a21首轮G301/T305实际完成两代3s，原整体FAIL保留；原4轮编排因map历史检查拒绝
+按预案停止，后三轮未执行。不改变其safe_for_next=false或补跑替换原失败。两端正式
+回调=数字消费498/598、补零95/2、内容/重复/IRQ错误0；正常STOP/START/DRAIN、通道
+保留复用、最终RELEASE、private crypto退休/公开credit等局部检查通过。独立读取原
+13字段均0、CPU恢复（stopped-inventory），这个清点不将map历史/PCM质量改为通过。
+40s仅观察，actual source first/last、完整样本与原回放见body-duration硬件捕获/汇总。
+
+直接证据：父map latest7，退休工作tail只有revision4..7；first pin为revision1，
+缺revision2/3，所以first_parent_witness及parent_history_complete_at_retirement正确
+FAIL。这不证明首事件map不一致，也不证明2/3的时序合法；不能推造丢失历史补通过。
+当前native变化记录保留相应event/live map，却缺那次选择时的原始父transition证据。
+
+复用已存在MEDIA选图机制，不新建时间线：BODY同样在原有最多8条实际CHANGE时保存
+ws63_native_llcp_map_witness的值副本，event/generation/installation与原CHANGE共槽，
+失败保留result，溢出使用原8条overflow。工作history仍4，不加PCM池/credit、动态
+分配、ISR打印/应用回调或改变选图/安装/失败结果。仅退休task输出已有SELECTED_PARENT_
+MAP。新增BODY manifest selected-parent revision2，与旧MEDIA1/旧BODY0分开；旧捕获
+不能回填或晋级。继续要求完整连续1..latest联合历史、map/effective/old-new一致、
+approved/settled及整个事件reservation不跨边界，缺失/冲突/溢出仍FAIL。
+
+实际BODY-only和MEDIA各2模型复用原C与原12事件/8保留/3溢出、错误witness、旧owner/
+installation/IRQ拒绝及退休出口fixture，4/4 ASan/UBSan。它们没有执行ROM/radio或证明
+连续运行上界。首fixture缺BODY依赖宏构建拒绝、早期typed profile缺字段/修订门禁
+测试失败都留body-selected-map-software-20261119-r1；未刷中间版本。
+随后冻结两SDK并恢复实板；静态新增元数据大小/实际固件哈希与硬件结果独立补记。
+没有改变PCM/BODY/对齐/EM源保护/MIC/r1/2ms/60ms/credit/无线/安全重连门禁。
+原高格式低时延/AUTO/恢复/SLE/校准E2E/RF第三方/长测及M0～M5仍未完成，goal ACTIVE。
+
 2026-11-19 3s BODY两SDK冻结与硬件就绪（尚无本候选实板结果）
 -------------------------------------------------------
 工具提交b36386ed后实际首SDK在component.cmake的原1000ms门禁拒绝，node2未开始；

@@ -351,7 +351,7 @@ typedef struct {
     uint8_t captured;
 } ws63_iob_first_parent;
 audio_result ws63_native_iob_first_parent_read(uint16_t,uint32_t,ws63_iob_map_trace *,ws63_iob_first_parent *);
-/* MEDIA-only observation: one witness for each kept CHANGE row, captured at
+/* MEDIA/BODY observation: one witness for each kept CHANGE row, captured at
  * that actual selection, before the working parent history can age it out.
  * Uses the existing8-change capacity/overflow. Installation is mandatory;
  * task getter leaves outputs unchanged on error, including absent/evicted

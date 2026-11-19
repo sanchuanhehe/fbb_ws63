@@ -226,6 +226,11 @@ def periodic_body_profile(build):
         build.get('pcm_receive_budget_version')!=1 or type(build.get('pcm_receive_budget_version')) is not int or
         not _same_policy(build.get('pcm_service_timing_policy'),service_timing_policy(True,body_periodic=True,body_host_us=budget['host_us'] if budget['version']==2 else None))):
         raise ValueError('explicit periodic BODY v1 candidate and exact declared policy required')
+    selected=build.get('service_channel_selected_parent_version',0)
+    if type(selected) is not int or selected not in (0,2) or selected and (
+        build.get('service_channel_first_parent_version')!=1 or build.get('service_channel_map_binding_version')!=1 or
+        type(build.get('iob_media_update_phase_version',0)) is not int or build.get('iob_media_update_phase_version',0)!=0):
+        raise ValueError('BODY selected-parent revision2 requires first/binding evidence and excludes MEDIA update')
     flush=build.get('pcm_source_flush_version',0)
     if type(flush) is not int or flush not in (0,1) or flush and (build.get('pcm_body_task_service_version')!=1 or
         build.get('pcm_post_phase_version')!=1 or build.get('pcm_source_jobs_audit') is not True):
@@ -600,11 +605,13 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
         raise ValueError('OPEN admission observations require the configured channel owner')
     if any(b.get('service_channel_first_parent_version',0) and b.get('service_channel_map_binding_version')!=1 for b in expected.values()):
         raise ValueError('first-parent witnesses require the first-event map binding')
-    if any(b.get('service_channel_selected_parent_version',0) and
-        (type(b.get('iob_media_update_phase_version')) is not int or b['iob_media_update_phase_version']!=1 or
-         type(b.get('service_channel_first_parent_version')) is not int or b['service_channel_first_parent_version']!=1)
-        for b in expected.values()):
-        raise ValueError('selected-parent witnesses require explicit MEDIA phase and first-parent evidence')
+    selected_parent=[b.get('service_channel_selected_parent_version',0) for b in expected.values()]
+    if (any(type(v) is not int or v not in ((0,2) if periodic_body else (0,1)) for v in selected_parent) or
+        len(set(selected_parent))!=1 or any(v and
+            ((not periodic_body and (type(b.get('iob_media_update_phase_version')) is not int or b['iob_media_update_phase_version']!=1)) or
+             type(b.get('service_channel_first_parent_version')) is not int or b['service_channel_first_parent_version']!=1)
+            for b,v in zip(expected.values(),selected_parent))):
+        raise ValueError('selected-parent witnesses require matching MEDIA1 or BODY2 and first-parent evidence')
     if any(b.get('service_channel_initial_map_version',0) and (b.get('service_channel_audit') is not True or
         b.get('service_channel_map_binding_version')!=1 or b.get('service_channel_open_map_arbiter_version')!=2) for b in expected.values()):
         raise ValueError('initial-map preparation requires the configured owner and first-event/map arbitration fences')
@@ -630,7 +637,7 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
         raise ValueError('OPEN map entry evidence requires arbitration metadata')
     for key in TRANSPORT_REVISIONS:
         values=[b.get(key,0) for b in expected.values()]
-        allowed=(0,1,2,3,4) if key=='pcm_retired_report_version' else (0,1,2) if key in ('service_channel_open_map_arbiter_version','service_channel_open_map_entry_version') else (0,1)
+        allowed=(0,1,2,3,4) if key=='pcm_retired_report_version' else (0,1,2) if key in ('service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_selected_parent_version') else (0,1)
         if any(type(v) is not int or v not in allowed for v in values) or len(set(values))!=1:
             raise ValueError('matching typed native transport revisions required')
     if any(b.get('native_rx_custody_version',0) and

@@ -42,7 +42,7 @@ audio_result ws63_native_iob_first_parent_read(uint16_t h,uint32_t g,ws63_iob_ma
     *p=(ws63_iob_first_parent){.captured=1,.snapshot={.generation=g,.revision=1,.instant=900,.approved=1,.late=1},
         .transition={.revision=1,.instant=900,.approved=1,.settled=1}};return AUDIO_OK;
 }
-#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+#if defined(WS63_AUDIO_IOB_MEDIA_UPDATE) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
 audio_result ws63_native_iob_selected_parent_read(uint16_t h,uint32_t g,uint32_t install,unsigned index,
     ws63_iob_map_trace *header,ws63_iob_first_parent *p)
 {
@@ -53,7 +53,7 @@ audio_result ws63_native_iob_map_trace_read(uint16_t h,uint32_t g,unsigned kind,
     ws63_iob_map_trace *s,ws63_iob_event_observation *o)
 {
     assert(h==1 && g==9);*s=(ws63_iob_map_trace){.generation=g,.installation=3};
-#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+#if defined(WS63_AUDIO_IOB_MEDIA_UPDATE) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
     s->changes=s->used=1;
 #endif
     if(o){*o=(ws63_iob_event_observation){.ordinal=kind==WS63_IOB_MAP_CURRENT?9:i+1,
@@ -88,7 +88,7 @@ int main(void)
     assert(audio_channel_map_report(&c)==AUDIO_OK);
     assert(strstr(output,"CHANNEL_MAP_SCOPE version=1 parent=9 child=7 role=0 handle=1 installation=3 result=0"));
     assert(strstr(output,"FIRST_PARENT_MAP version=1 parent=9 child=7 role=0 handle=1 installation=3 result=0 revision=1 effective=900"));
-#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+#if defined(WS63_AUDIO_IOB_MEDIA_UPDATE) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
     assert(strstr(output,"SELECTED_PARENT_MAP version=1 parent=9 child=7 role=0 handle=1 installation=3 index=0 result=0 revision=1 effective=900"));
 #endif
     assert(strstr(output,"PLAN_MAP version=1 parent=9 child=7 role=0 handle=1 installation=3 anchor=48820 group=80 reservation=5750 map=05"));

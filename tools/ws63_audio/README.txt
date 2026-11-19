@@ -1,3 +1,10 @@
+2026-11-19 BODY实际选图证据
+  标准BODY新构建声明service_channel_selected_parent_version=2，复用MEDIA1原有最多8条
+  CHANGE父transition快照和退休task出口；没有启用MEDIA参数更新或增大工作history。
+  正式观察器仍校验连续联合历史/首事件/完整reservation/读回；旧BODY0截断FAIL保留。
+  每份新ELF另存body-selected-parent-link-audit.json；依赖和构建/采集命令同下。
+  该观测不能替代完整逐事件长测，满/缺/未settle必须FAIL，不支持无限历史保留。
+
 2026-11-19 标准BODY3s正常连续供给
   configs/pcm-body-duration.json复用原构建/采集入口，只将显式源时长1s改3s；两代同一
   secure native通道，duration revision3。revision2/1s旧结果不改，故障capture仍只准1s。

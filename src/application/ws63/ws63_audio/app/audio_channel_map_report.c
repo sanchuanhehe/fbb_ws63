@@ -34,7 +34,7 @@ static __attribute__((noinline)) audio_result first_parent_report(const ws63_nat
         proof.transition.settled,old,next);
     return r;
 }
-#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+#if defined(WS63_AUDIO_IOB_MEDIA_UPDATE) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
 static __attribute__((noinline)) audio_result selected_parent_report(const ws63_native_channel *c,
     uint32_t installation,unsigned index)
 {
@@ -210,7 +210,7 @@ static audio_result map_report(const ws63_native_channel *c,int historical,const
     for(unsigned i=0;i<h.used && i<WS63_IOB_MAP_CHANGE_CAPACITY && r==AUDIO_OK;i++) {
         r=channel_map_row(c,"BEFORE_TRANSITION_MAP",WS63_IOB_MAP_BEFORE_CHANGE,i);
         if(r==AUDIO_OK)r=channel_map_row(c,"TRANSITION_MAP",WS63_IOB_MAP_CHANGE,i);
-#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+#if defined(WS63_AUDIO_IOB_MEDIA_UPDATE) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
         /* Keep emitting actual event rows after a witness failure. The first
          * failed proof remains the report result, not a truncated success. */
         audio_result witness=selected_parent_report(c,h.installation,i);

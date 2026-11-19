@@ -32,6 +32,32 @@ class SelectedParent(unittest.TestCase):
         self.assertFalse(old[0]) # Same missing-history legacy capture stays FAIL.
         q['rows']=[];self.assertFalse(selected_parent_evidence(**q)[0])
 
+    def test_BODY_reuses_exact_union_checks_without_MEDIA_update(self):
+        from test_body_restart_evidence import restart_build
+        from pcm_profile import periodic_body_capture_profile
+        def expected(node):
+            return dict(restart_build(node),service_channel_selected_parent_version=2,
+                service_channel_first_parent_version=1,service_channel_map_binding_version=1,
+                pcm_service_duration_version=3,pcm_duration_ms=3000)
+        periodic_body_capture_profile({'23121301':expected(1),'23121305':expected(2)})
+        q=copy.deepcopy(fixture());q['expected']=expected(1)
+        self.assertTrue(selected_parent_evidence(**q)[0])
+        for key,value in (('iob_media_update_phase_version',1),('iob_media_update_phase_version',False),
+            ('pcm_body_periodic_version',0),('service_channel_first_parent_version',0),
+            ('service_channel_selected_parent_version',1),('pcm_recovery_experiment',True)):
+            bad=copy.deepcopy(q);bad['expected'][key]=value
+            self.assertFalse(selected_parent_evidence(**bad)[0],(key,value))
+        for kind in ('missing','pending','span','map','owner'):
+            bad=copy.deepcopy(q)
+            if kind=='missing':bad['rows'].pop(1)
+            elif kind=='pending':bad['rows'][1]['settled']=0
+            elif kind=='span':bad['events'][0]['span']=1000000
+            elif kind=='map':bad['rows'][1]['new']=bad['rows'][0]['new']
+            else:bad['rows'][1]['parent']+=1
+            self.assertFalse(selected_parent_evidence(**bad)[0],kind)
+        with self.assertRaises(ValueError):periodic_body_capture_profile({'23121301':expected(1),
+            '23121305':dict(expected(2),service_channel_selected_parent_version=0)})
+
     def test_explicit_version_role_owner_and_no_retroactive_inference(self):
         for role in (0,1):
             q=copy.deepcopy(fixture());q['identity']['role']=role

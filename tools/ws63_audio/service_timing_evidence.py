@@ -1148,6 +1148,12 @@ def periodic_body_capture(folder):
                 type(audit.get('checks')) is not dict or set(audit['checks'])!=link or
                 any(v is not True for v in audit['checks'].values())):
                 raise ValueError('frozen build/metadata/image/static journal witness mismatch')
+            if build.get('service_channel_selected_parent_version')==2:
+                proof=json.loads((path/'body-selected-parent-link-audit.json').read_bytes())
+                edges={a+'->'+c for a,c in (('evt_task_gle_iob_start_cbk','ws63_native_llcp_map_witness'),
+                    ('map_report','selected_parent_report'),('selected_parent_report','ws63_native_iob_selected_parent_read'))}
+                if proof.get('version')!=2 or set(proof.get('checks',{}))!=edges or any(v is not True for v in proof['checks'].values()):
+                    raise ValueError('actual BODY selected-parent capture/report link witness missing')
             # This helper's historical role argument selects application boot
             # node. The actual G/T role below comes ONLY from the READY row.
             data,selection=campaign_boot_epoch(folder/(serial+'.uart.bin'),campaign,b['node']-1)

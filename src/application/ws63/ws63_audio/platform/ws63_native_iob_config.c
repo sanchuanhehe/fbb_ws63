@@ -111,7 +111,7 @@ static struct {
     ws63_iob_map_trace header;
     ws63_iob_event_observation current,changes[WS63_IOB_MAP_CHANGE_CAPACITY],previous[WS63_IOB_MAP_CHANGE_CAPACITY];
     ws63_iob_first_parent first_parent;
-#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+#if defined(WS63_AUDIO_IOB_MEDIA_UPDATE) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
     ws63_iob_first_parent selected_parent[WS63_IOB_MAP_CHANGE_CAPACITY];
 #endif
 } map_trace[2];
@@ -1113,7 +1113,7 @@ int evt_task_gle_iob_start_cbk(void *task,const void *event_info)
                     if(trace->changes==UINT32_MAX)trace->saturated=1;else ++trace->changes;
                     if(trace->used<WS63_IOB_MAP_CHANGE_CAPACITY) {
                         change_index=trace->used++;map_trace[slot].previous[change_index]=map_trace[slot].current;
-#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+#if defined(WS63_AUDIO_IOB_MEDIA_UPDATE) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
                         ws63_iob_first_parent *proof=&map_trace[slot].selected_parent[change_index];
                         proof->captured=1;
                         proof->result=ws63_native_llcp_map_witness(b->config.parent_acb,b->config.generation,
@@ -1968,7 +1968,7 @@ audio_result ws63_native_iob_selected_parent_read(uint16_t handle,uint32_t gener
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
     if(!generation || !installation || !header || !out || index>=WS63_IOB_MAP_CHANGE_CAPACITY)return AUDIO_E_ARGUMENT;
-#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+#if defined(WS63_AUDIO_IOB_MEDIA_UPDATE) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
     unsigned k=osal_irq_lock();audio_result r=AUDIO_E_STATE;
     for(unsigned n=0;n<2;n++)if(slots[n].handle==handle && slots[n].config.generation==generation) {
         if(map_trace[n].header.installation!=installation)r=AUDIO_E_STALE;
