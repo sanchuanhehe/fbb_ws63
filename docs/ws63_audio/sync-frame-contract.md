@@ -1,3 +1,13 @@
+2026-11-19 42a410b4保留身份memo实际八轮A/B：7692正式PCM回调=消费、128有界CRC、
+16端首TX/RX BODY及TXPD匹配。F=B+4/P0=B+2/D=F+3/320PCM/323BODY/327含MIC，
+合法B4B前缀48000a00不改；不盲写/重复封装或RX skip2。120尾帧DRAIN、STOP保留再次
+START/RELEASE和资源退休通过；1843补零、311准入迟拒/1519派发晚/44native错误及八原
+FAIL保留。纯身份memo跨源代次同child epoch，最终退休清除，有冷收据，不是安全/空口
+成功。实际源首末2.989687..3.040144s/40s仅观察；仍未满足质量/执行预算，不发布支持。
+全部细节/固件身份/6480输入SHA/复现及边界见crypto-identity-cache.md最新节和
+retained-identity-hardware-20261119-r1。RF仍309，空口唯一owner/互通、完整周期join、
+校准E2E、安全恢复/SLE、高目标/AUTO/长测/M0～M5保持未完成，goal ACTIVE。
+
 2026-11-19 c9d0f139固定4轮/两角色实际标准BODY双代3s：3704正式=数字消费，1057补零，
 内容/重复/ISR错误0；原质量四FAIL、Host派发晚885（G872/T13）保留。57尾帧正常DRAIN、
 8端map/启停及13资源字段0/原地址恢复通过。首TX/RX16个BODY独立拆码N320/BODY323。

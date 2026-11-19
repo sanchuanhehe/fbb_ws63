@@ -326,3 +326,88 @@ PCM320/10ms、BODY323、F=B+4/D=F+3/P0=B+2、MIC/align4/EM/回滚/退休/credit2
 r1/2ms及无线均不改，不盲写P0-2。F=B已有对照不重复。RF仍309、空口唯一封装/第三方、
 完整双代周期join/按时交付/E2E、安全恢复/SLE、高目标/AUTO/长测及M0～M5仍未完成。
 
+### 2026-11-19 `42a410b4`固定八轮实际结果
+
+本次是320B/10ms双向加密、标准周期BODY、同ISO两代START的独立验证，不能由
+20261106的1440B单流结果替代。预先冻结八轮未重试：A301/B301/B305/A305/A305/
+B305/B301/A301。A是5f3b4924旧镜像；B是42a410b4。本次12次应用分区烧录，
+第1轮复用已静止旧A，第5轮复用第4轮同映射旧A。全部控制命令、退出码、flash
+metadata和原始UART保留；没有操作309/RF、逻辑分析仪、GPIO或音频外设。
+
+| 轮次 | 组 | G板号 | 正式回调且消费 | 补零 | 原始质量判据 |
+|---|---|---|---:|---:|---|
+| 1 | A | G301 | 934 | 258 | FAIL |
+| 2 | B | G301 | 996 | 196 | FAIL |
+| 3 | B | G305 | 1007 | 185 | FAIL |
+| 4 | A | G305 | 862 | 327 | FAIL |
+| 5 | A | G305 | 1029 | 166 | FAIL |
+| 6 | B | G305 | 1031 | 162 | FAIL |
+| 7 | B | G301 | 947 | 244 | FAIL |
+| 8 | A | G301 | 886 | 305 | FAIL |
+
+A合计4824产生、4815公开接受、3711正式=消费、1056补零；B为4821、4815、3981、
+787。总有效PCM2461440B，128条有界正式callback CRC与对端固定模式独立核对，内容/
+重复/ISR应用回调错误0。两组产生数量、运行相位和无线错误不同，不能用总数差270
+证明因果改善；T角色A2373/B2357，B反而少16。八个原质量及完整周期chain FAIL全保留。
+每端每代名义3s，32个实际首末跨度2.989687..3.040144s；40s仅捕获窗口，既不是40s
+持续PCM也不是48s连续长流。只测本次完整320B SDU，不声称全部分段/安全负面通过。
+
+**身份生命周期。** B的8端各两次CYCLE_IDENTITY静止收据，公开source generation1→2，
+同一child crypto epoch/acb/handle保持；installs1/clears0，task/ISR/hits均增长，
+miss/reject/saturation0，最终child退休各clear1且installed=retired1。16次复制的
+TCXO钟括4..8us，仅冷拷贝采样区间，不是getter完整执行或中断最大值/WCET。计数含
+STOP后的空ISO，不能冒充逐PCM鉴权、对端收包或空口结果。A没有该记录，旧版本仍
+按未选择契约核对，没有倒填。两项新声明/真实SDK调用审核没有删实时安全检查。
+
+**生命周期、资源及统计。** 16端正常STOP保留通道、再次START复用，最终RELEASE；
+120正式交付尾帧按原绝对时间轴排空，cancel_before/after/expire均0。16份退休快照
+与最终2份复核13字段0、CPU已resume；9628native提交=装载=安全退休=Host取完成，
+credit2，TX仍UNCONFIRMED。公开9630与native差2仅在B，未逐ticket证明，不虚报已
+取消/空口丢失。正常释放不能冒充断链/故障恢复/密钥重建通过。288个栈样本peak4484/
+8192、overflow0，是本轮路径样本，非安全/异常所有路径上界；组件静态输入135840B
+与OPEN选定2912B另账，非总RAM或实测栈峰值。
+
+**质量失败分账。** A准入迟拒178/派发晚870/native错误24，B133/649/20；共311/1519/
+44，1843次补零未逐帧关联，不将计数相加当逐帧原因或统称无线丢包。STOP尾帧均消费
+不回写历史取消结果；提交接受/资源退休/空口结果/正式交付仍四分，UNKNOWN保留。
+最后源代G A/B均1184/1200 jobs超过声明3000us，max7792/7459us；T为626/1211和
+526/1209，max6535/6801us。源due至所归属Host返回墙钟含IRQ、抢占、重复服务及
+调用者尾部，不能当纯CPU或归因为某个callee。纯身份memo不会自动闭合Host预算，
+当前3ms只是未被执行满足的模型输入，不发布为保证。具体first4失败/同post32点、
+callsite区间及accepted首4分项见phase-review.json、identity-review.json；覆盖有界，
+不作为全流分布、最大保证或端到端时延。没有因改善局部数字而改r1/2ms/缓存/credit。
+
+**布局复核。** 16端实际首TXPD及首TX/RX BODY匹配：B=29412/0x72e4，P0=29414，
+F=29416，D=29419，stride1532/capacity1528；native323、PCM320、MIC4/TXPD327，
+F仍四字节对齐，原节点恢复。合法B..F−1仅4B=48000a00，安装前后相同，P0−2为
+4800，F−2为0a00；不把它们自动命名为同步头，也不回推旧20261103缺失两字节的来源。
+标准3B BODY由当前软件路径解释，链接态/类型索引唯一空口owner仍缺音频板RF。
+F=B此前已作单变量对照，本次不重复、不盲写前置区/不做RX skip2。缓存、r1、2ms、
+无线、分片/MIC预算、align4/EM重叠保护/原地址恢复/credit均保持原义。
+
+**复现和身份。** B的最终SDK r3在软件提交前构建，manifest记录原base5049e225与
+当时工作树；450个冻结C/H/CMake逐个与42a410b4提交核对相同，源码归档见
+retained-identity-software-20261119-r1/committed-source.json。两B signed SHA沿用上节，
+A分别8a9c2e505958a4e9b515ffa3e4cab066a4ff072c04967f517988954122687171和
+682d54354e8e55459fd676aee867c8a7f4b71a6d0d5a91ffb0e2178727730036；各ELF/manifest/
+原始SDK失败与最终构建、24模型/1479工具日志均保存。配置/源码已在42a410b4本地提交。
+
+只读独立复现，不操作设备：
+
+```sh
+python3 artifacts/ws63-audio/retained-identity-hardware-20261119-r1/seal.py
+python3 artifacts/ws63-audio/retained-identity-hardware-20261119-r1/phase_review.py
+python3 artifacts/ws63-audio/retained-identity-hardware-20261119-r1/identity_review.py
+python3 artifacts/ws63-audio/retained-identity-hardware-20261119-r1/layout_review.py
+```
+
+每轮直接从各campaign冻结observer及原始boot选择重放，与原control-result逐字段完全
+相同；没有把新验收器结果替换原FAIL。6480文件输入SHA见input-sha256.json，索引SHA：
+`f79e2f030e6df98c9567bb506304ae89760d335ec1ce9c56895bae43df794503`。设备重跑不是上面只读命令，须沿用
+matrix-plan/round-NN原命令并重新建立退休/静止边界，不能覆盖已有目录。
+
+当前A G301/T305正常RELEASE，最终两次quiet/resume完成；既有cache开关保持默认OFF，
+本批结果不改变发布能力。下一回到source/flush和Host分段执行预算与正常协议更新，
+不继续叠加已有checkpoint/cache变体，不删实时安全检查。完整双代周期时间join、按时
+交付/逐补零归因、校准E2E、RF唯一封装/第三方、安全恢复/普通SLE、高格式低时延/
+AUTO/长测及M0～M5均未完成；当前目标持续ACTIVE。

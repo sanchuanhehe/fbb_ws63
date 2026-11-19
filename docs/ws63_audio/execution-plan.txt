@@ -1,3 +1,22 @@
+2026-11-19 42a410b4保留身份memo固定八轮两角色实板完成，goal ACTIVE
+A301/B301/B305/A305/A305/B305/B301/A301，每端两代名义3s，首末2.989687..3.040144s；
+40s仅观察。A3711正式=消费/1056补零，B3981/787，合计7692/2461440B，内容/重复/ISR
+错误0；128有界callback CRC及16端首TX/RX BODY独立匹配。八原质量/周期链FAIL保留。
+311准入迟拒、1519Host派发晚、44native错分列，补零未逐帧闭合，不统称空口丢包。
+B四轮八端16次STOP快照同child epoch跨公开source1→2，installs1/clears0/计数进展；
+最终各clear1，miss/reject0。冷复制钟括4..8us非WCET；hits含空ISO间隙，非安全/收包证明。
+正常STOP保留再START及最终RELEASE/16端map通过，120尾帧全DRAIN，16+2末态13资源
+字段0/CPU恢复；9628native装载=安全退休=Host取回/credit2，公开9630差2未逐ticket，
+TX仍UNCONFIRMED。288栈样本max4484/8192、overflow0，非所有路径界。
+纯memo未解决执行预算：最后源代G A/B均1184/1200超声明3ms，max7792/7459us；T
+A626/1211、B526/1209超，max6535/6801us；墙钟含IRQ/抢占，不当CPU或无线根因。
+F=B+4、P0=B+2、D=F+3、320/323/327B、MIC/align4/EM/恢复/60ms/r1/2ms/无线不变。
+当前A G301/T305正常RELEASE，无活动实验。既有缓存默认OFF，不据有限改善发布能力。
+证据retained-identity-hardware-20261119-r1（6480输入SHA/独立重放/全部FAIL）及
+crypto-identity-cache.md。下一回到实测source/flush/Host分段预算与正常协议更新，不增加
+旧检查点变体或删除实时安全检查；RF唯一封装/第三方/E2E/完整周期join/安全恢复/SLE/
+高格式低时延/AUTO/长测和M0～M5未完成。
+
 2026-11-19 保留通道身份计算缓存接入（软件冻结，实板随后），goal ACTIVE
 接5049e225真实Host历史：G最后源代1180/1200超声明3ms，不把预算声明当实际保证。
 复用已存在的constructor-validated纯同步字身份memo，不缓存权限/密钥/IV；每次仍检查
