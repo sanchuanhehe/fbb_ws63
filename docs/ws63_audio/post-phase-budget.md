@@ -2129,3 +2129,95 @@ phase更新、正常控制/原生退休通过，G合法空DRAIN仍保留非空�
 entry=0x14d368/priority1/state16，匹配本候选ELF bt_thread_handle，不能推成具体
 内部消息或CPU耗时；IRQ47与该任务驻留可交叠。其余任务/未采样部分仍未知。
 下一仅接预定第二角色，需原失败独立review和静止证明交接，不把第一轮改判通过。
+
+## 2026-11-20 拒绝同票观测：固定两角色实板完成，质量仍FAIL
+
+实现be508202，SDK/实际内核审计62f1c1d5，观察器接入7fba76fc。r2两SDK各72份
+链接审计，新增同票内核检查26项；15实际C sanitizer、1541工具分别成立，不写成
+硬件验收。签名固件node1 SHA256：
+956205349a0bd70f616a67d58e6abeae3617a91c3d5894710d1593720cc46930；node2：
+99de27793264392fe0c14118d4df348de5076fecbcd5bd0621612251cb216459。
+
+冻结配方pcm-body-tx-reject-cost.json的T301/G305、T305/G301各1次已执行，无retry。
+第一轮原结果因旧观察器13项检查集而FAIL；原文件及原观察器重放不改。独立26项
+版本核查证明其真实map/控制正常后，13资源静止字段0、CPU恢复，才用单独交接
+记录执行预定第二角色。第二轮直接正常完成；两个原control-result均FAIL。
+旧body-media-update验证round2..4继续未执行，本诊断没有替代或补跑。
+
+两角色真实路径仍为纯业务SDU→原公开固定池→标准周期BODY/同group身份→
+原生TXPD323B/align4/F=B+4→原生RX FIFO→标准拆头/完整SDU→周期交付→任务正式
+回调→绝对轴sink。四个方向首BODY/最终descriptor/接收内容观察匹配、首事件和
+前8事件live map证据通过；这不是RF唯一封装、MIC效果或第三方互通证明。每种
+映射两次正常phase-only更新有实际安装/读回/返回屏障；全几何和AUTO仍未实现。
+
+|本轮发送角色|公开接受|native接受/安全退休|本地下交前过期|本地其它拒绝|对端正式回调|对端消费|
+|---|---:|---:|---:|---:|---:|---:|
+|T301|593|291|300|2|170|170|
+|G305|608|601|7|0|559|549|
+|T305|596|383|213|0|120|120|
+|G301|612|602|10|0|578|568|
+
+汇总2409=530本地过期+2本地其它拒绝+14 native-TX→peer-native-RX UNKNOWN+
+69 Host准入晚+363 Host派发晚+4重组/周期STOP取消+1427正式交付；这只是计数
+闭合，不是逐SDU丢失/补零归因。1427正式=1407消费+20已正式交付尾帧CANCEL。
+954补零独立报告；内容错误/重复/ISR应用回调和原生RX错误均0，不等于达到交付率
+或时延。1877 native接受=编程=安全退休=Host收回，全UNCONFIRMED；credit最终2。
+独立分析初版复制旧“其它拒绝0”假设而断言失败，保留review-initial-failed.py及
+failure说明；改为按真实公开failed2单列，没有改固件、结果或把它改为空口失败。
+末代T301拒绝汇总明确有busy1；另一个其它拒绝缺逐票证据，不笼统命名clock失效。
+
+### 同票事实与适用边界
+
+只覆盖末代source-generation2的前4拒绝，共8条，全部cost有效/无溢出；两G末代
+均无拒绝，不能据此说全程无拒绝。7条同switch-in最大away entry=0x14d368、
+priority1/state16，对应各自固定ELF bt_thread_handle；同票最大IRQ47 handler
+对应dts_osal_gle_isr。不再用不同ticket或另一次boot给Task6猜名。入口身份不说明
+具体内部消息/回调，也不说明全部加密开销或纯CPU；IRQ/away总量可交叠。
+
+- T301 ticket294：adapter claim时已晚本地不可变cutoff1699us，collector内IRQ/
+  task驻留均0；未知等待在本观测起点之前，不能归因同窗口IRQ。
+- T301 ticket295：claim尚余548us，选择完成时已晚658us；同票outer IRQ572us、
+  away239us，最大IRQ556us/最大task185us都落在selection墙钟区间。
+- T301 ticket297：选择完成余303us，native入口已晚632us；最大IRQ531us落在
+  selected→native入口区间。该区间935us，非纯封装/复制CPU或禁止IRQ区间。
+- T301 ticket298：claim余424us，clock-observed已晚551us；同窗口IRQ541us/
+  away174us，不能将clock-observed墙钟直接称时钟锁存CPU。
+- 换T305，四票选择完成分别余322/357/359/362us，而native入口分别晚
+  684/579/689/679us；同票outer IRQ975..1017us、away474..560us。说明多个
+  样本在真实native接受之前越过装载窗，不是看到TX退休才推断超时/空口失败。
+
+所有cutoff/时间投影仍属当前条件模型，未证明物理误差上界；本表仅同板TCXO差值，
+不是两板时钟直接相减或E2E。没有移动r1/2ms、扩大缓存/credit、重选旧票目标组、
+改变payload/无线/对齐或改UNCONFIRMED。有限样本不能排除其它瓶颈、不能把最大值
+直接当最坏预算。下一复用原source/prepare/clock/native顺序及业务planner，优先
+解决准入前供给和最后下交前排队；保留所有现场复核，不盲降bt线程优先级或加队列。
+
+四次T主动CANCEL各5帧；G三个合法空DRAIN仍保留原非空覆盖FAIL，唯一非空DRAIN
+排空3帧，记录max tardiness4577us，不能叫按时消费保证。STOP保持通道、再次START
+复用nativeepoch1/RXepoch2及最终RELEASE有证据；没有覆盖故障/远端复位恢复。
+4份13字段资源快照全0、CPU恢复；不强清、不以当前计数替代全部动态资源上界。
+8段实际源首末跨度2,988,830..3,051,051us，跨端合计24,136,080us；40s仅每轮
+观察窗，不是持续PCM时长/长测。72有限Host水位max4084/8192、overflow0，
+relay4KiB水位未测；组件分配SRAM输入150488B，比前候选+760B，selected OPEN
+保留2912B。均非完整RAM/heap/EM/ROM/IRQ/安全路径峰值上界。
+
+### 证据与复现
+
+artifacts/ws63-audio/tx-reject-cost-hardware-20261120-r1保留summary、same-ticket-
+review、memory-review、原观察器精确重放与新只读复核、初始分析失败及重现receipt。
+readiness-tx-reject-cost-20261120-r1保存固定plan/镜像与工具身份、两轮实际命令、
+第一轮独立静止交接及terminal-state；control/flash/snapshot-tx-reject-cost-*保存
+UART、实际镜像绑定和资源读回。当前node1/T305、node2/G301，正常RELEASE/CPU运行。
+只读重现（新输出目录，不操作设备）：
+ python3 artifacts/ws63-audio/tx-reject-cost-hardware-20261120-r1/review.py /tmp/NEW_EMPTY_OUTPUT
+9份JSON与独立输出完全相同，原FAIL/旧观察器结果完全重放。最终SHA索引及提交
+绑定见同目录input-sha256.json、seal.json、commit-receipt.json。
+
+本小里程碑完成同票IRQ/任务归因的有界证据接入；没有完成根因全部修复、逐补零、
+可靠时钟界/LA、RF唯一封装/第三方、安全恢复/完整SLE、高格式低时延、AUTO或长测。
+M0～M5和goal继续ACTIVE；不把局部计数/两板内容一致当完整目标完成。
+
+本轮最终索引核对2313项，input-sha256.json SHA256：
+893fb9971944fa44b5b1adab9d7ff0721f8fc0460e3840b7e8aabc86c79baaf9。
+独立9份JSON重放相等，旧BODY更新r2索引SHA仍为
+836d49541cbecd46c39419c8a7207574ac7356ffcf9036919268cb33585e6e71；旧FAIL未改。

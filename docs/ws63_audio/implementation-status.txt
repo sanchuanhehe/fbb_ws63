@@ -3808,3 +3808,14 @@ RAM或栈界。回正常协议更新/实际安装、运行预算反馈/恢复；
 pcm-body-tx-reject-cost.json预定两角色各1轮/每端2x3s，所有旧质量FAIL和未知保留。
 不改标准PCM、F=B+4/align4、r1/2ms/60ms/credit/无线。详post-phase-budget。
 当前goal ACTIVE，完整标准RF/唯一封装/高目标/AUTO/恢复/安全/SLE/长测未完成。
+
+2026-11-20 be508202/62f1c1d5拒绝同票候选两角色各1轮已实板，观察器修复7fba76fc。
+8末代T拒绝cost全部有效，7票最大away入口确认为候选ELF bt_thread_handle(priority1)，
+并有同票IRQ47；一票adapter入口前已晚。未证明全部根因，更未修复供给。原两轮
+质量FAIL：2409公开=1427正式+530本地过期+2其它本地拒绝+14native UNKNOWN+69
+准入晚+363派发晚+4周期STOP取消；1427=1407消费+20公开尾帧CANCEL，补零954分开。
+4方向首BODY/descriptor、map与phase实际更新、正常STOP/同通道START/RELEASE、
+13资源0/CPU恢复成立；3空DRAIN原覆盖FAIL保留。1877全UNCONFIRMED、最终credit2。
+15 C/1541工具、两SDK各72审计与HIL分开；源8段各约3s非40s连续，72有限水位
+max4084B非完整界。详post-phase-budget和tx-reject-cost-hardware-20261120-r1。
+当前T305/G301正常RELEASE；旧中止验证2..4未补跑，goal/M0～M5仍ACTIVE未完成。
