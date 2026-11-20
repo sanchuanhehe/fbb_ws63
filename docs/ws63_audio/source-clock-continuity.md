@@ -206,3 +206,9 @@ continuation，原strict RX及TX/source Host取钟不变。固定同源码ABBA�
 配方 `tools/ws63_audio/configs/pcm-defer-source-arm.json`；每端2×名义3s/40s观察/0重试。
 先实际C与工具/旧JSON回放，再4SDK冻结→立即实板，所有原质量/资源门槛保留。
 主机测试、SDK与硬件分别验收；未有实板结果前不启用默认策略。
+
+软件203项实际C sanitizer、1596工具及2轮旧完整JSON一致；随后首份B SDK构建完成但
+新arm_linked工具缺少局部re导入，在审计时退出，r1未烧录。修正后新增实际调用边
+检查测试，1597工具通过；保留ELF上6项新链接见证全部过，但部分r1不补写成完整SDK。
+原始失败/复核位于defer-arm-sdk-20261120-r1与build-defer-arm-b-node1-20261120-r1。
+下一同源码完整重建四份r2后冻结，四轮实板不变，不重复C测试或叠加策略。

@@ -97,6 +97,7 @@ def arm_observation(data,parent,stream,version=0):
 
 
 def arm_linked(assembly,build):
+    import re
     from kernel_context_evidence import image_layout,selected_functions
     from relay_budget_evidence import _sites
     names=('source_arm_before_flush','pcm_endpoint_poll_owned','audio_pcm_endpoint_poll_priority',

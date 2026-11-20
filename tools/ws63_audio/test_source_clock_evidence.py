@@ -79,3 +79,15 @@ class DeferredArm(unittest.TestCase):
   for bad in (['--pcm-defer-source-arm'],[v for v in args if v!='--pcm-prepared-tx-first']+['--pcm-defer-source-arm'],[*args,'--pcm-publish-atomic','--pcm-defer-source-arm']):
    with patch.object(sys,'argv',['build','bad',*bad]),contextlib.redirect_stderr(io.StringIO()):
     with self.assertRaises(SystemExit):build_audio.main()
+
+ def test_actual_link_edge_guard_and_forbidden_helper(self):
+  from source_clock_evidence import arm_linked
+  from unittest.mock import patch
+  names=('source_arm_before_flush','pcm_endpoint_poll_owned','audio_pcm_endpoint_poll_priority','audio_pcm_endpoint_rearm_after_flush','pcm_priority_pass')
+  call=lambda target:[(0,'jal','ra,100 <'+target+'>')]
+  code=dict(zip(names,(call('arm_stream_deadline'),call(names[0]),call('audio_pcm_endpoint_poll'),call('arm_stream_deadline'),call('audio_ws63_host_flush_submissions')+call(names[3]))))
+  selected=lambda layout,asm,wanted:{n:dict(name=n,instructions=code[n]) for n in wanted}
+  with patch('kernel_context_evidence.image_layout',return_value=dict(functions=[dict(name=n) for n in names])),patch('kernel_context_evidence.selected_functions',side_effect=selected):
+   self.assertTrue(all(arm_linked('',None)['checks'].values()))
+   code[names[0]]+=call('uapi_tcxo_get_us')
+   with self.assertRaises(ValueError):arm_linked('',None)
