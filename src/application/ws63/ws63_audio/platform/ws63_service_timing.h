@@ -36,6 +36,28 @@ typedef struct {
     uint8_t route;
 } ws63_tx_clock_route;
 #endif
+#if defined(WS63_AUDIO_PCM_BODY_PSK4M) && defined(WS63_AUDIO_PCM_RELAY_SOURCE)
+#define WS63_AUDIO_PCM_SOURCE_CLOCK_DIAG 1
+#endif
+#ifdef WS63_AUDIO_PCM_SOURCE_CLOCK_DIAG
+typedef struct {
+    audio_iob_collect_point point;
+    audio_iob_collect_deviation deviation;
+    audio_radio_task_sample clock;
+    uint64_t generated_us,receipt_before_us,receipt_after_us,observed_us;
+    uint32_t ticket;
+} ws63_source_clock_point;
+typedef struct {
+    audio_iob_collect_point origin;
+    audio_iob_collect_deviation work; /* owner scratch, not a clock source */
+    ws63_source_clock_point record[3]; /* min lower, max upper, latest; NOT a FIFO */
+    uint32_t parent,stream,group_ticks,attempts,compared,failed,saturated;
+    uint32_t bad_ticket;
+    audio_result bad_result;
+    uint8_t active;
+} ws63_source_clock_trace;
+_Static_assert(sizeof(ws63_source_clock_trace)<=768,"bounded scalar metadata, no PCM pool");
+#endif
 typedef struct {
     audio_radio_task_sample clock;
     audio_iob_collect_window choice;
@@ -166,6 +188,9 @@ typedef struct {
     void *borrowed_publish_user;
     const audio_iob_sdu_receipt *borrowed_receipt;
     audio_radio_task_sample clock;
+#ifdef WS63_AUDIO_PCM_SOURCE_CLOCK_DIAG
+    ws63_source_clock_trace source_clock;
+#endif
 #ifdef WS63_AUDIO_PCM_TX_CONTROLLER_FIRST
     ws63_tx_clock_route tx_clock;
     uint32_t tx_clock_calls,tx_clock_reason[WS63_CC_REASONS],tx_clock_routes[4],tx_clock_host_failed;

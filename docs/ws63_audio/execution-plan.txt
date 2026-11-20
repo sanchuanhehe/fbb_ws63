@@ -7041,3 +7041,9 @@ publication 9791abcd/32b96d8f四SDK r2冻结，A74/B75链接检查，实际B两�
 SELECT多104，下一核完整SDU进入前源/Host响应、setup1000依据与实际native producer
 边界，再接业务planner/正常更新，不改旧门槛。5683封存输入/21输出两次复现/523MB
 精确可重建cache清理见post-phase。高格式低时延/AUTO/M0～M5继续ACTIVE未完成。
+
+2026-11-20 源轴核查接publication失败：现有源为START对齐后绝对TCXO周期，非相对
+delay累积。先用已有投影比较组轴连续性并扣除正常phase变化，不盲改setup1000。
+202 C sanitizer/1592工具/4旧JSON复算相同。按pcm-source-clock-diag两SDK与两固定角色
+各1轮立即验证，三极值/末次快照不能当完整轨迹或物理漂移。所有原质量/正常事件/
+实际读回/安全退休门槛保留，高目标/AUTO/M0～M5 ACTIVE。细节source-clock-continuity。

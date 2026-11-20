@@ -4018,3 +4018,9 @@ B正式1319/A1344、消费1299/1325、expiry888/819，整体未改善，原quali
 精确cache清理见post-phase末节。下一核SDU进入前源/Host响应、setup1000/native
 producer时间契约及统一业务预算；不盲改门槛。高目标/AUTO/安全恢复/SLE/RF/唯一
 封装/第三方/校准E2E/逐补零/长测及M0～M5仍ACTIVE。
+
+2026-11-20 接082c4b3fe：源周期连续性观测不新增时钟/定时器，复用实际origin与每次
+assigned窗口，单列remote phase，保存三份owner-local极值/末次标量。202相关C
+sanitizer/1592工具/4旧完整JSON相同；夹具失败r1-r3原样留artifacts。setup1000非标准
+且不缩减，producer旧CPU时刻不可硬配live counter。下一两SDK/两角色立即HIL，
+原cache/r1/2ms/credit/PHY不变，非物理漂移/校准E2E。详source-clock-continuity.md。

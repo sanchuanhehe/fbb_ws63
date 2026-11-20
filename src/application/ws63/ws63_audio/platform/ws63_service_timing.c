@@ -50,6 +50,25 @@ static __attribute__((noinline)) audio_result tx_clock_copy(ws63_service_timing 
     ++s->tx_clock_routes[p->route];return r;
 }
 #endif
+#ifdef WS63_AUDIO_PCM_SOURCE_CLOCK_DIAG
+static __attribute__((noinline)) void source_clock_observe(ws63_service_timing *s,uint32_t parent,uint32_t stream,
+    uint32_t ticket,uint64_t generated,const audio_iob_sdu_receipt *receipt,uint64_t observed,uint32_t group_ticks)
+{
+    ws63_source_clock_trace *t=&s->source_clock;
+    if(t->attempts==UINT32_MAX){t->saturated=1;return;}++t->attempts;
+    audio_iob_collect_point current={s->choice.counter,s->choice.group.earliest_us,s->choice.group.latest_us,s->choice.group_start};
+    audio_result r=(!t->active || t->parent!=parent || t->stream!=stream || t->group_ticks!=group_ticks)?AUDIO_E_STALE:
+        audio_iob_collect_compare(&t->origin,&current,t->group_ticks,&t->work);
+    if(r!=AUDIO_OK){++t->failed;t->bad_ticket=ticket;t->bad_result=r;return;}
+    ws63_source_clock_point *p=&t->record[2];
+    p->point=current;p->deviation=t->work;p->clock=s->clock;p->generated_us=generated;
+    p->receipt_before_us=receipt->before_us;p->receipt_after_us=receipt->after_us;
+    p->observed_us=observed;p->ticket=ticket;
+    if(!t->compared || p->deviation.lower_us<t->record[0].deviation.lower_us)t->record[0]=*p;
+    if(!t->compared || p->deviation.upper_us>t->record[1].deviation.upper_us)t->record[1]=*p;
+    ++t->compared;
+}
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_BUDGET
 /* Declared experiment inputs, NOT measured worst-case guarantees. Evaluate
  * against actual accepted collection/RX windows instead of prescribing a new
@@ -312,6 +331,9 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
         r=audio_iob_collect_assign_received_origin(w,first,group_origin,&s->clock,generation,observed,&limits,current.counter,1000u,&receipt,&s->choice);
         if(r==AUDIO_OK) {
             assigned=1;++s->receipt_assigned;
+#ifdef WS63_AUDIO_PCM_SOURCE_CLOCK_DIAG
+            source_clock_observe(s,generation,stream,ticket,generated,&receipt,observed,w->group_interval);
+#endif
             if(receipt.after_us>s->choice.through_us){++s->receipt_entry_late;r=AUDIO_E_TIMEOUT;}
             else if(observed>s->choice.through_us){++s->receipt_clock_late;r=AUDIO_E_TIMEOUT;}
         }
@@ -460,6 +482,11 @@ audio_result ws63_service_timing_origin(ws63_service_timing *s,uint16_t acb,uint
             s->origin.clock=s->clock;s->origin.choice=s->choice;s->origin.observed_us=now;
             s->origin.current_counter=current.counter;s->origin.ticket=0;
             s->origin.stream_generation=s->source_generation;s->origin_valid=1;
+#ifdef WS63_AUDIO_PCM_SOURCE_CLOCK_DIAG
+            ws63_source_clock_trace *t=&s->source_clock;
+            t->origin=(audio_iob_collect_point){s->choice.counter,s->choice.group.earliest_us,s->choice.group.latest_us,s->choice.group_start};
+            t->parent=generation;t->stream=s->source_generation;t->group_ticks=w->group_interval;t->active=1;
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_BUDGET
             s->source_budget=s->source_trial;
 #endif

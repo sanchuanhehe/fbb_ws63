@@ -349,6 +349,9 @@ def periodic_body_profile(build):
     if type(post_cost) is not int or post_cost not in (0,1) or post_cost and not (handoff and irq_cost and history):
         raise ValueError('post-TX cost requires retained handoff, TX IRQ and Host history')
     relay=build.get('pcm_relay_source_version',0)
+    clock_diag=build.get('pcm_source_clock_diag_version',0)
+    if type(clock_diag) is not int or clock_diag not in (0,1) or clock_diag and not (radio and relay):
+        raise ValueError('source clock continuity requires explicit PSK4M relay owner')
     source_due=build.get('pcm_source_due_diag_version',0)
     if type(source_due) is not int or source_due not in (0,1) or source_due and not relay:
         raise ValueError('typed source due diagnostic requires its existing relay owner')
@@ -371,7 +374,7 @@ def periodic_body_profile(build):
         raise ValueError('typed partial source observation requires relay owner')
     block=tx_block_start_policy(build)
     chain=rx_admission_policy(build)
-    return dict(**({'publish_atomic_version':publication} if publication else {}),**({'tx_controller_first_version':tx_copy} if tx_copy else {}),**({'internal_handoff_version':internal} if internal else {}),**({'source_due_diag_version':source_due} if source_due else {}),**({'rx_pair_diag_version':pair_diag} if pair_diag else {}),**({'prepared_tx_first_version':prepared} if prepared else {}),**({'rx_controller_clock_version':rx_provider} if rx_provider else {}),**({'rx_clock_budget_version':rx_budget} if rx_budget else {}),**({'rx_clock_trace_version':rx_trace} if rx_trace else {}),**({'body_psk4m_version':radio} if radio else {}),body_media_update_version=media,stop_cancel_version=cancel,host_continuation_version=continuation,controller_clock_provider_version=provider,period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
+    return dict(**({'source_clock_diag_version':clock_diag} if clock_diag else {}),**({'publish_atomic_version':publication} if publication else {}),**({'tx_controller_first_version':tx_copy} if tx_copy else {}),**({'internal_handoff_version':internal} if internal else {}),**({'source_due_diag_version':source_due} if source_due else {}),**({'rx_pair_diag_version':pair_diag} if pair_diag else {}),**({'prepared_tx_first_version':prepared} if prepared else {}),**({'rx_controller_clock_version':rx_provider} if rx_provider else {}),**({'rx_clock_budget_version':rx_budget} if rx_budget else {}),**({'rx_clock_trace_version':rx_trace} if rx_trace else {}),**({'body_psk4m_version':radio} if radio else {}),body_media_update_version=media,stop_cancel_version=cancel,host_continuation_version=continuation,controller_clock_provider_version=provider,period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
         rx_checked_copy_version=rx_copy,ready_project_version=ready,body_restart_version=restart,block_start_version=block,rx_admission_trace_version=chain,timing_budget=budget,source_flush_version=flush,pre_tx_ingress_version=pre,
         journal_version=build.get('pcm_body_periodic_journal_version',0),
         rx_entry_version=build.get('pcm_rx_entry_version',0),
@@ -565,6 +568,9 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
     prepared=[b.get('pcm_prepared_tx_first_version',0) for b in expected.values()]
     if len(prepared)!=2 or any(type(v) is not int or v not in (0,1) for v in prepared) or prepared[0]!=prepared[1] or prepared[0] and not periodic_body:
         raise ValueError('prepared-source ordering requires paired explicit periodic owners')
+    clock_diag=[b.get('pcm_source_clock_diag_version',0) for b in expected.values()]
+    if len(clock_diag)!=2 or any(type(v) is not int or v not in (0,1) for v in clock_diag) or clock_diag[0]!=clock_diag[1] or clock_diag[0] and not periodic_body:
+        raise ValueError('source clock continuity requires paired periodic owners')
     publication=[b.get('pcm_publish_atomic_version',0) for b in expected.values()]
     if len(publication)!=2 or any(type(v) is not int or v not in (0,1) for v in publication) or publication[0]!=publication[1] or publication[0] and not periodic_body:
         raise ValueError('atomic publication requires paired explicit periodic owners')

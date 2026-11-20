@@ -11,6 +11,20 @@ typedef struct {
     audio_radio_instant group_start;
     audio_radio_task_window group,opening,next_opening;
 } audio_iob_collect_window;
+/* Observation only: compare two ALREADY projected remote group points.
+ * Counter supplies nominal whole groups; explicit remote tick phase changes
+ * smaller than one group are accounted separately, not labelled clock drift.
+ * No projection, clock read, admission, calibration or r1 change. */
+typedef struct {
+    uint64_t counter,earliest_us,latest_us;
+    audio_radio_instant start;
+} audio_iob_collect_point;
+typedef struct {
+    uint64_t expected_earliest_us,expected_latest_us;
+    int64_t lower_us,upper_us,phase_us;
+} audio_iob_collect_deviation;
+audio_result audio_iob_collect_compare(const audio_iob_collect_point *origin,
+    const audio_iob_collect_point *current,uint32_t group_ticks,audio_iob_collect_deviation *);
 audio_result audio_iob_collect_at(const audio_iob_wire *,unsigned first,
     const audio_radio_task_sample *,uint32_t generation,uint64_t now_us,
     const audio_radio_task_limits *,uint64_t counter,uint32_t setup_us,audio_iob_collect_window *);

@@ -195,14 +195,24 @@ int main(void)
         assert(ws63_service_channel_poll(&s)==AUDIO_OK && s.receiving && s.rx.timed);
         assert(ws63_service_channel_source_start(&s,1)==AUDIO_OK);
         uint32_t group=(s.native.wire.instant+5u*80u)&AUDIO_RADIO_MASK;
+#ifdef WS63_AUDIO_PCM_SOURCE_CLOCK_DIAG
+        /* This fixture later submits to group5. Choose the real origin while
+         * that group is still upcoming, rather than sending before origin6. */
+        capture(owner.generation,role,(group-72u)&AUDIO_RADIO_MASK);
+#else
         capture(owner.generation,role,(group-32u)&AUDIO_RADIO_MASK);
+#endif
         uint64_t origin=0,producer=0;
         assert(ws63_service_timing_origin(&s.timing,0,3,owner.generation,&s.native.wire,role?0u:1u,s.native.origin_group,&origin,&producer)==AUDIO_OK);
 #ifdef WS63_AUDIO_PCM_SOURCE_BUDGET
         assert(origin==now+8250 && producer==now-5000 && s.timing.source_budget.phase_us==250);
         assert(s.timing.source_budget.rx_ready_us<=s.timing.source_rx.earliest_us);
 #else
+#ifdef WS63_AUDIO_PCM_SOURCE_CLOCK_DIAG
+        assert(origin==now+5000 && producer==now-5000);
+#else
         assert(origin==now+10000 && producer==now-5000);
+#endif
 #endif
         /* A native head naming an upcoming group must not force an extraG. */
         ws63_service_timing upcoming={0};capture(owner.generation,role,(group-72u)&AUDIO_RADIO_MASK);
@@ -235,6 +245,26 @@ int main(void)
             assert(s.timing.rejection[i].selected_us==(i>=2?s.timing.rejection[i].observed_us:0));
         }
         assert(s.timing.reject_code[WS63_REJECT_EXPIRED]==1 && s.timing.reject_code[WS63_REJECT_CREDIT]==1);
+#ifdef WS63_AUDIO_PCM_SOURCE_CLOCK_DIAG
+        const ws63_source_clock_trace *trace=&s.timing.source_clock;
+        assert(trace->active && trace->parent==owner.generation && trace->stream==1 && trace->group_ticks==80);
+        assert(trace->attempts==s.timing.receipt_assigned && trace->compared==trace->attempts && trace->compared==3);
+        assert(!trace->failed && !trace->saturated && trace->record[2].ticket==5);
+        for(unsigned n=0;n<3;n++) {
+            const ws63_source_clock_point *point=&trace->record[n];
+            assert(point->ticket && point->generated_us==now-100 && point->point.counter==5);
+            assert(point->deviation.lower_us<=point->deviation.upper_us && !point->deviation.phase_us);
+        }
+        /* A stale owner is diagnostic failure only: original credit rejection
+         * and the immutable selected group remain unchanged. */
+        uint32_t assigned=s.timing.receipt_assigned;uint32_t saved_parent=s.timing.source_clock.parent;
+        ++s.timing.source_clock.parent;
+        assert(ws63_service_channel_submit_origin(&s,1,6,pcm,sizeof(pcm),now-100,now+100000)==AUDIO_E_NO_CREDIT);
+        assert(trace->attempts==assigned+1 && trace->compared==3 && trace->failed==1 &&
+            trace->bad_ticket==6 && trace->bad_result==AUDIO_E_STALE && saved_window.counter==5);
+        s.timing.source_clock.parent=saved_parent;
+#endif
+
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
         assert(s.timing.controller_calls[0]==4 && s.timing.controller_reason[0][WS63_CC_EMPTY]==4 &&
             s.timing.controller_used[0]==4 && s.timing.controller_sample[0][0].ticket==1 &&

@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "base_recipe": "pcm-rx-pair-diag.json",
+  "scope": "Already projected group-window continuity, not clock calibration. Existing PSK4M relay build emits diagnostic v1; no timing policy flag added.",
+  "fixed_rounds": [
+    {"index": 1, "arm": "C", "T": "23121301", "G": "23121305"},
+    {"index": 2, "arm": "C", "T": "23121305", "G": "23121301"}
+  ],
+  "hardware_retries": 0,
+  "source_duration_ms_per_endpoint_stream": 3000,
+  "streams_per_endpoint": 2,
+  "observation_seconds": 40,
+  "hold_parameters": ["320B/10ms", "cache60ms", "A3125/R6500", "dispatch2000us", "credit2", "PSK4M/MCS10", "event8ticks", "BODY3/MIC4", "F=B+4/D=F+3", "strict RX Controller copy", "original TX/source Host clock", "prepared source ON", "internal handoff OFF", "TX copy-first OFF", "publication atomic OFF", "setup1000us"],
+  "continue_only_after": ["normal control and actual phase/map/PSK readback", "all native events normal and retired", "independent quiet resources, worker freed and CPU resumed", "new diagnostic count/identity/projection evidence complete; original quality and empty-tail coverage FAIL retained"],
+  "all_original_quality_failures_retained": true,
+  "full_acceptance": false
+}

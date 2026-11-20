@@ -162,3 +162,40 @@ audio_result audio_iob_collect_pair_at(const audio_iob_pair_collect_request *r,a
     if(r->received_after_us>v.group.next_opening.earliest_us || r->now_us>v.group.through_us)return AUDIO_E_TIMEOUT;
     *out=v;return AUDIO_OK;
 }
+
+static int shifted_point(uint64_t base,int64_t delta,uint64_t *out)
+{
+    if(delta>=0) { if((uint64_t)delta>UINT64_MAX-base)return 0;*out=base+(uint64_t)delta; }
+    else { uint64_t n=(uint64_t)(-delta);if(n>=base)return 0;*out=base-n; }
+    return 1;
+}
+static int difference_point(uint64_t a,uint64_t b,int64_t *out)
+{
+    uint64_t n=a>=b?a-b:b-a;if(n>INT64_MAX)return 0;
+    *out=a>=b?(int64_t)n:-(int64_t)n;return 1;
+}
+audio_result audio_iob_collect_compare(const audio_iob_collect_point *a,const audio_iob_collect_point *b,
+    uint32_t ticks,audio_iob_collect_deviation *out)
+{
+    if(!a || !b || !out || !ticks || ticks>65535u ||
+       collect_alias(a,sizeof(*a),out,sizeof(*out)) || collect_alias(b,sizeof(*b),out,sizeof(*out)) ||
+       a->counter>=(UINT64_C(1)<<39) || b->counter>=(UINT64_C(1)<<39) ||
+       a->start.coarse>AUDIO_RADIO_MASK || b->start.coarse>AUDIO_RADIO_MASK ||
+       !a->earliest_us || a->latest_us<a->earliest_us || !b->earliest_us || b->latest_us<b->earliest_us)
+        return AUDIO_E_ARGUMENT;
+    if(a->start.fine_us || b->start.fine_us)return AUDIO_E_UNSUPPORTED;
+    if(b->counter<a->counter)return AUDIO_E_STALE;
+    /*39bit counters *16bit group ticks fit signed64 after *125. */
+    uint64_t nominal=(b->counter-a->counter)*ticks;
+    uint32_t predicted=(uint32_t)((a->start.coarse+nominal)&AUDIO_RADIO_MASK);
+    uint32_t raw=(b->start.coarse-predicted)&AUDIO_RADIO_MASK;
+    int64_t phase=raw;if(raw>=UINT32_C(0x20000000))phase-=(INT64_C(1)<<30);
+    if(phase<=-(int64_t)ticks || phase>=(int64_t)ticks)return AUDIO_E_UNSUPPORTED;
+    int64_t delta=((int64_t)nominal+phase)*125;
+    audio_iob_collect_deviation v={.phase_us=phase*125};
+    if(!shifted_point(a->earliest_us,delta,&v.expected_earliest_us) ||
+       !shifted_point(a->latest_us,delta,&v.expected_latest_us) ||
+       !difference_point(b->earliest_us,v.expected_latest_us,&v.lower_us) ||
+       !difference_point(b->latest_us,v.expected_earliest_us,&v.upper_us))return AUDIO_E_DATA;
+    *out=v;return AUDIO_OK;
+}

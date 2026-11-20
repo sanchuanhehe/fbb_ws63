@@ -8434,3 +8434,18 @@ Finite publication transaction comparison (defaultOFF):
   manifest; linked(assembly,build) checks actual ELF FUNC calls. Outputs JSON-like
   evidence. Both are offline/read-only. build does not flash/reset; hardware uses
   only the existing authorized23121301/23121305 with quiet-resource preflight.
+
+Source-clock continuity diagnostic:
+  configs/pcm-source-clock-diag.json resolves unchanged rx-pair base arguments;
+  current PSK4M relay build implicitly declares pcm_source_clock_diag_version=1.
+  No extra clock request/timer or timing-policy option. source_clock_evidence.py
+  observation(UART,parent,stream,version) recomputes conditional projection and
+  already-projected window differences; linked(assembly,build) checks sized FUNC
+  edges. Offline/read-only, outputs JSON-like evidence; not drift calibration.
+  Dependencies are the existing Python observer modules and SDK ELF tools.
+  Build uses build_audio.py NAME --control-node N [base arguments]; no flash/reset.
+  Two fixed roles use existing flash/control/snapshot commands on301/305 only,
+  each2x3s source/40s observation; these DO flash/reset. Require quiet retirement.
+  Raw outputs under artifacts; docs/ws63_audio/source-clock-continuity.md records
+  scope, errors and reproduction. Three scalar extrema/latest records are not
+  a full per-frame trajectory; original PCM quality/coverage failures remain.

@@ -1845,6 +1845,8 @@ def main():
     if (b'WORK_SUBMIT_DRAIN version=' in raw.read_bytes())!=a.pcm_submit_drain:
         raise RuntimeError('linked submission wake drain selection mismatch')
     rx_version=b'3' if a.pcm_rx_controller_clock else b'2' if a.pcm_rx_clock_budget else b'1'
+    if (b'SOURCE_CLOCK_SCOPE version=1 ' in raw.read_bytes())!=bool(a.pcm_body_psk4m and a.pcm_relay_source):
+        raise RuntimeError('linked source clock continuity selection mismatch')
     if (b'PUBLISH_ATOMIC_SCOPE version=1 ' in raw.read_bytes())!=a.pcm_publish_atomic:
         raise RuntimeError('linked atomic publication policy mismatch')
     if (b'TX_CLOCK_SCOPE version=1 ' in raw.read_bytes())!=a.pcm_tx_controller_first:
@@ -2043,6 +2045,9 @@ def main():
         from service_timing_evidence import linked_service_timing,linked_deferred_reporting
         from wake_budget_evidence import linked_wake_budget
         from audit_radio_math import linked_math,linked_periodic_math
+        if a.pcm_body_psk4m and a.pcm_relay_source:
+            from source_clock_evidence import linked
+            (out/'source-clock-link-audit.json').write_text(json.dumps(linked(disassembly,out),indent=2)+'\n')
         if a.pcm_publish_atomic:
             from publish_atomic_evidence import linked
             (out/'publish-atomic-link-audit.json').write_text(json.dumps(linked(disassembly,out),indent=2)+'\n')
@@ -2368,6 +2373,7 @@ def main():
         'device_connect_version':2 if a.device_connect else 0,
         'pcm_body_transport_version':(2 if a.pcm_body_periodic else 1) if a.pcm_body_transport else 0,
         'pcm_body_periodic_version':int(a.pcm_body_periodic),
+        'pcm_source_clock_diag_version':int(a.pcm_body_psk4m and a.pcm_relay_source),
         'pcm_publish_atomic_version':int(a.pcm_publish_atomic),
         'pcm_tx_controller_first_version':int(a.pcm_tx_controller_first),
         'pcm_internal_handoff_version':int(a.pcm_internal_handoff),

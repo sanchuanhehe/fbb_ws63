@@ -1514,6 +1514,38 @@ static __attribute__((noinline)) void radio_review_report(void)
     }
 }
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+#ifdef WS63_AUDIO_PCM_SOURCE_CLOCK_DIAG
+static __attribute__((noinline)) void source_clock_point(unsigned slot,const ws63_source_clock_point *p)
+{
+    const audio_iob_collect_deviation *d=&p->deviation;
+    osal_printk("[AUDIOPCM] SOURCE_CLOCK_POINT version=1 slot=%u parent=%u stream=%u ticket=%u counter=%llu tick=%u earliest_us=%llu latest_us=%llu expected_earliest_us=%llu expected_latest_us=%llu lower_us=%lld upper_us=%lld phase_us=%lld generated_us=%llu receipt_before_us=%llu receipt_after_us=%llu observed_us=%llu irq=0\r\n",
+        slot,channel.generation,channel.timing.source_generation,p->ticket,(unsigned long long)p->point.counter,p->point.start.coarse,
+        (unsigned long long)p->point.earliest_us,(unsigned long long)p->point.latest_us,
+        (unsigned long long)d->expected_earliest_us,(unsigned long long)d->expected_latest_us,
+        (long long)d->lower_us,(long long)d->upper_us,(long long)d->phase_us,(unsigned long long)p->generated_us,
+        (unsigned long long)p->receipt_before_us,(unsigned long long)p->receipt_after_us,(unsigned long long)p->observed_us);
+    const audio_radio_task_sample *c=&p->clock;const audio_radio_reference *r=&c->reference;
+    osal_printk("[AUDIOPCM] SOURCE_CLOCK_SAMPLE version=1 slot=%u parent=%u stream=%u ticket=%u before_us=%llu after_us=%llu local=%u remote=%u fine=%u reference_parent=%u sequence=%u event=%u ref_local=%u ref_remote=%u ref_fine=%u interval=%u ref_observed_us=%llu role=%u irq=0\r\n",
+        slot,channel.generation,channel.timing.source_generation,p->ticket,(unsigned long long)c->before_us,(unsigned long long)c->after_us,
+        c->local_tick,c->remote.coarse,c->remote.fine_us,r->generation,r->sequence,r->event_count,r->local_tick,r->remote_tick,r->local_fine_us,
+        r->interval_ticks,(unsigned long long)r->observed_us,r->role);
+}
+static __attribute__((noinline)) void source_clock_report(const ws63_service_timing *s)
+{
+    const ws63_source_clock_trace *t=&s->source_clock;unsigned distinct=0;
+    for(unsigned i=0;t->compared && i<3;i++) {
+        unsigned j=0;for(;j<i;j++)if(t->record[j].ticket==t->record[i].ticket)break;
+        if(j==i)++distinct;
+    }
+    osal_printk("[AUDIOPCM] SOURCE_CLOCK_SCOPE version=1 parent=%u stream=%u active=%u attempts=%u compared=%u failed=%u saturated=%u records=%u capacity=3 distinct=%u omitted=%u bad_ticket=%u bad_result=%d scope=last-source-stream-projected-groups physical_bound=0 irq=0\r\n",
+        t->parent,t->stream,t->active,t->attempts,t->compared,t->failed,t->saturated,t->compared?3u:0u,distinct,
+        t->compared-distinct,t->bad_ticket,t->bad_result);
+    osal_printk("[AUDIOPCM] SOURCE_CLOCK_BASE version=1 parent=%u stream=%u counter=%llu tick=%u earliest_us=%llu latest_us=%llu group_ticks=%u irq=0\r\n",
+        t->parent,t->stream,(unsigned long long)t->origin.counter,t->origin.start.coarse,(unsigned long long)t->origin.earliest_us,
+        (unsigned long long)t->origin.latest_us,t->group_ticks);
+    for(unsigned i=0;t->compared && i<3;i++)source_clock_point(i,&t->record[i]);
+}
+#endif
 #ifdef WS63_AUDIO_PCM_TX_CONTROLLER_FIRST
 static __attribute__((noinline)) void tx_clock_point(unsigned kind,unsigned slot,uint32_t stream,uint32_t ticket,const ws63_tx_clock_route *p)
 {
@@ -1648,6 +1680,9 @@ static __attribute__((noinline)) void service_timing_report(void)
 #endif
 #ifdef WS63_AUDIO_PCM_TX_CONTROLLER_FIRST
     tx_clock_report(t);
+#endif
+#ifdef WS63_AUDIO_PCM_SOURCE_CLOCK_DIAG
+    source_clock_report(t);
 #endif
 #ifdef WS63_AUDIO_PCM_PUBLISH_ATOMIC
     const ws63_publish_atomic_trace *a=&channel.tx_sdus.publication;

@@ -417,3 +417,11 @@ flash/control driver (these commands flash/nRESET the authorized devices). Norma
 retirement and resource snapshots gate progression even after a quality failure.
 Preparation2 changes timestamp interleaving; compare selected-to-eligible and
 acceptance/consumption, with actual IRQ-exclusion duration reported separately.
+
+`pcm-source-clock-diag.json` freezes two role mappings for already-projected
+window continuity, using unchanged `pcm-rx-pair-diag.json` build arguments.
+No new policy flag: current PSK4M relay build declares diagnostic v1. Three scalar
+extrema/latest records only, no full trajectory or physical clock calibration.
+Two nominal3s segments per endpoint,40s observation,0 retries. Existing flash/
+control/snapshot commands can flash/nRESET301/305; offline observer never does.
+Safety/normal control/actual readback gates and old quality FAILs remain.

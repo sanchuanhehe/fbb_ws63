@@ -1176,6 +1176,10 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
             irq_cost=tx_irq_cost_observation(data,parent,generation,profile['irq_cost_version'],accepted)
             result['irq_cost']=irq_cost
             result['checks']['selected_TX_IRQ_cost']=irq_cost['observation_pass']
+    from source_clock_evidence import observation as source_clock_observation
+    if profile.get('source_clock_diag_version') or b'] SOURCE_CLOCK_SCOPE ' in data:
+        clock_trace=source_clock_observation(data,parent,generation,profile.get('source_clock_diag_version',0))
+        result['source_clock_continuity']=clock_trace;result['checks']['selected_source_clock_continuity']=clock_trace['observation_pass']
     from publish_atomic_evidence import observation as publication_observation
     if profile.get('publish_atomic_version') or b'] PUBLISH_ATOMIC_SCOPE ' in data:
         publication=publication_observation(data,parent,profile.get('publish_atomic_version',0))
