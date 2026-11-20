@@ -7072,3 +7072,12 @@ sanitizer通过，工具与旧JSON复算后按pcm-defer-source-arm同源码4SDK/
 +48B，selected OPEN/RX/submit/priority不增加，非完整内存/栈界。下一立即ABBA两角色，
 先旧source-clock C T305/G301真实ELF/round02 receipt静止核查。timer/代次/STOP安全与
 原quality全部保留，默认OFF、不推广；高目标/AUTO/M0～M5继续ACTIVE。
+
+2026-11-20 defer-source-arm ABBA在第1A T301/G305按原门禁停止，B未烧录、2/3/4未执行、
+0重试。两板endpoint STATE/TIMEOUT故障退休；首8 map字节/原counter相同，但fault出口
+缺正常完整shape，原map总体FAIL。stage10/-9实际SECURITY/CANCELLED，G本机端点
+TIMEOUT早393813us，不得归为首发map或MIC故障。下一优先核第二代RX gate/队列/最后
+有效接收/实际超时入口，保留source下交预算候选，不盲改watchdog/r1/cache/credit。
+当前A T301/G305故障停车/资源0/credit2/CPU恢复，按defer-arm round01真实receipt/ELF
+preflight。优化未有B硬件结果，不推广；源码/软件/SDK与失败实板分账见source-clock-
+continuity.md末节。高格式低时延/AUTO/安全恢复/SLE/长测/M0～M5继续ACTIVE。

@@ -4047,3 +4047,13 @@ source/RX/sink rearm。缺epilogue、timer失败、故障/取消有界分账，�
 203相关实际C Clang ASan/UBSan、1596工具及2轮旧完整JSON相同，新增typed profile初始
 局部变量次序错误已修并保留日志。SDK/实板待做，下一4SDK/固定ABBA，不改原门槛。
 详source-clock-continuity.md；高格式低时延/AUTO/安全恢复/SLE/长测/M0～M5 ACTIVE。
+
+2026-11-20 defer-source-arm 0b18da5a/c594543e/40fe332b：203相关C sanitizer、1597工具、
+2旧JSON相同；四SDK A75/B76审计。ABBA首A T301/G305发生STATE/TIMEOUT，原门禁停，
+B未烧录、后3轮未执行。原map字段复合失败不是已证map字节不同：首8 selected/live
+相同，fault出口缺正常shape。SECURITY(10)/CANCELLED(-9)不能命名MAP/CRC/MIC；
+G端点TIMEOUT先于同板child取消393813us。正式T358/G65、消费353/65、补零83/327；
+第二段源实际1.465969/1.049966s，不能写3s/40s持续通过。4SDK通过不等于B硬件验证。
+两板故障退休资源0/credit2/CPU恢复，非正常lifecycle/自动恢复。当前A T301/G305，
+后续按新round01回执；下一核第二代RX gate/队列/最后有效接收和超时来源，不动旧门槛。
+533216131B可重建cache已清、失败/固件/raw保留，goal/高目标/AUTO/M0～M5 ACTIVE。

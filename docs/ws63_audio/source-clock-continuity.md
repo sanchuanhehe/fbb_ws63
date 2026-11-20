@@ -228,3 +228,83 @@ A重编译随源码行号等诊断常量变化，不要求等于上一批旧镜�
 下一立即按ABBA四轮两角色，不新增软件矩阵。当前旧装机source-clock C T305/G301，
 必须用该ELF及readiness-source-clock-20261120-r1/round-02.json真实receipt先做静止
 检查，不能拿新candidate解释旧内存。未退休、原生late/fault或唤醒账不闭合即停后续。
+
+## defer-source-arm ABBA 首轮 A 中止：不作 A/B 性能结论
+
+实现0b18da5a、工具c594543e、冻结40fe332b。实际仅运行第1轮A T301/G305；原live_maps
+复合门禁失败后进程退出，0重试，B从未烧录，2/3/4轮未执行。不能把四SDK完成写成
+四轮硬件完成，不能据此评价优化收益或启用默认策略。原driver/round JSON不修改。
+
+原始：`artifacts/ws63-audio/control-defer-arm-01-a-g305-20261120-r2/`；
+独立：`artifacts/ws63-audio/defer-arm-hardware-20261120-r2/abort-review.json`；
+冻结、真实烧录命令/receipt及两板快照：`readiness-defer-arm-20261120-r2/`。
+当前装机A T301/G305，故障停车并退休，非正常RELEASE；下一按本轮round01 receipt与
+build-defer-arm-a-node1/2-20261120-r2 ELF做静止核查，不能沿用旧source-clock C镜像。
+
+### 不混淆复合判据、实际map及安全退出
+
+- 两个reset命令exit0，held-reset UART边界/独立boot选择成立。原字段
+  `recorded_fresh_reset=false` 来自 `not selection.has_failure_or_exception`，选定日志
+  含AUDIOCTRL FAIL会使它false；不表示已证明复位脉冲失败。保留原字段/判据，不改名
+  让该轮通过。见secure_pcm_evidence.py::campaign_boot_epoch与service_timing_evidence。
+- 原 `initial_plan_map_match=true`、`first_event_live_map_match=true`；两端首8的
+  selected/live map均相同，counter逐项0..7。原完整map验收仍FAIL：故障出口缺正常
+  CURRENT_MAP等完整shape，channel_map_evidence.board()提前返回，未派生group_index；
+  pair()的first_event_identity_match=false不能直接读成观测到两个counter不同。
+  完整身份/timeline/预留区间证据不足不能自动降级为通过。
+- 同一parent remote域的条件begin差T−G前2项-502us，后6项-38us；不是直接相减两板
+  TCXO，也不是校准物理误差或协议时延。该差异未作为放宽验收的依据。
+- 原标签CHANNEL_MAP_FAULT的 `stage=10,error=-9` 在本机实际枚举为
+  WS63_START_SECURITY / AUDIO_E_CANCELLED，**不是MAP安装失败、DATA、CRC或MIC错误**。
+  CHILD_CRYPTO_FAILURE两端均reason20(LIVE_PARENT)、origin1(OTHER)、first_irq1。
+  live_parent()先返回已存在parent fault；parent_auth_cancel()可设置CANCELLED。
+- G305首次端点故障TIMEOUT(-8)本机10765529us；首次child CANCELLED在11159342us，
+  晚393813us。T301首次child CANCELLED7931928us、端点STATE(-3)7989882us，早57954us。
+  都仅比较各自同板TCXO。G的先后直接排除“此child CANCELLED是其端点最初故障”；
+  两板共同根因、谁先触发控制退出仍不能由未校准时钟直接排序。
+  清理中的安全拒绝是工作推断，不能拿它证明错误密钥/MIC失败或空口问题。
+
+### 实际有限结果与剩余缺口
+
+T301 END：公开444、正式358、消费353、补零83、skipped4、faultSTATE(-3)。
+G305：公开411、正式65、消费65、补零327、skipped0、faultTIMEOUT(-8)。
+内容/重复/ISR应用回调计数均0；8份FAULT_CALLBACK_SAMPLE的同帧CRC独立复算一致。
+T侧rx_cancelled5与正式/消费差额计数相符，未逐帧结案，不计为空口损失或成功消费。
+正常TX_OUTCOME/完整CYCLE_*出口缺失，不补造完整普通退休分类或连续运行时长。
+FAULT_SOURCE_RUN直接保存第二段：T148帧first6453019/last7918988，跨度1465969us；
+G106帧first9696393/last10746359，跨度1049966us。不是每段完成3s，更不是40s连续PCM。
+
+第二段T receipt148次全部分配，accepted43、expired105（SELECT36：entry14/clock22；
+PUBLISH69）；G106次全部accepted。T/G累计nativeRX offered373/113、G queue_full26、
+G copy_cancelled12；G正式65、RXclock失败0。不能仅凭这些总数逐项命名空口丢失或
+确认所有堆积属于第二代。后续优先关联第二代RX gate/队列/周期交付、最后有效接收及
+实际超时入口；若无直接证据，保留UNKNOWN，不先改watchdog、缓存、r1、2ms、credit。
+源码receive_watchdog为1s无有效接收门槛，但当前TIMEOUT事件尚未直接证明命中它；
+不能把用户恢复策略中的100ms缺流检测混作当前实现的超时来源。
+
+两个原生fence中已编程事件477/474均settled/normal、无active/pending；之后安全检查
+拒绝仍是本轮失败，不能用正常事件计数掩盖。两板独立快照13资源/公开池0、credit2、
+worker allocated=deleted=freed=1、CPU恢复。**这是故障退休证据，不是正常STOP/reSTART/
+RELEASE验收通过，也不是自动恢复**。后续矩阵保持未执行，不换一套判据续跑。
+
+### 可复现与清理
+
+离线执行 `python3 artifacts/ws63-audio/defer-arm-hardware-20261120-r2/abort-review.py`
+复核原结果/原始SHA/故障回调CRC，不能操作设备。初始独立脚本误要求正常SAMPLE，
+在fault出口失败；保留initial-failed脚本/解释，改读真实FAULT_CALLBACK_SAMPLE，未改变
+期望PCM、CRC或正常判据。清理后原control-result完整JSON逐结构相同。
+
+已精确清理533216131B本轮SDKapp与/tmp CMake缓存，真实进程无引用；原始UART、全部
+四SDK、未烧录r1部分SDK、ROM/Flash/r40/16B/宽窗口均保留。cleanup/replay清单位于
+`artifacts/ws63-audio/defer-arm-cleanup-20261120-r2/`，根分区约230GiB可用。
+本轮封存索引与seal见defer-arm-hardware-20261120-r2，前一source-clock索引2525文件
+重新校验。所有M0～M5/高格式低时延/AUTO/安全恢复/SLE/逐补零/RF/第三方/校准E2E/
+长测仍未完成；新优化默认OFF、未推广，goal ACTIVE。
+
+最终5275输入索引SHA256：
+`679829cdc208598aee3516b5ab80caca2d49bb2d8f635c0035beaa6dd6635fea`。
+前一2525文件索引SHA `721e9ed505ae0673e7f0f54acfb511af924866ee666dd994a9f3a2d445633f96`
+全量重核；文档给出的abort-review命令从保存脚本实际执行成功，清理后原JSON相同。
+只提交本任务源码/正式工具/测试/配置/说明，不推送。foreign `.gitignore` SHA仍为
+23be603409606b4f336fab984ade6214ad5880054b078257c8bb4dac3cfc2581，20个iso_probe
+未跟踪文件未动；无活动构建/设备访问进程，goal ACTIVE。
