@@ -305,3 +305,38 @@ alone never grants all-normal/media/latency acceptance. Current installed B
 T301/G305 requires source-trace-defer round02 real receipt/ELF preflight. No309/
 E310/reference-tree write. All high-format/low-latency/AUTO and M0-M5 goals stay
 active,incomplete. Do not turn this witness into a long RF prerequisite.
+
+## 2026-11-21 CANCEL trace SDK freeze and historical audit compatibility
+
+Source e7959814 produced node1/2 SDKs,79 linked checks each. Media/native manifest
+inputs differ from original A only by native_cancel_trace_version1; diagnostic
+placement remains OFF. Audio SRAM inputs156964B (+544 fixed CANCEL trace),OPEN
+selected path2912B unchanged. Selected frames: capture32,leave16,sharedcontext16,
+CANCEL wrapper48,getter32,cold report384,event-anomaly report224,timing submit224.
+These are selected static frames/input sections,not total RAM/IRQ/ROM/WCET bounds.
+Actual sized FUNC call audits preserve the original native CANCEL edge and find
+no new clock/dispatch/native call in capture helpers. No runtime overhead bound
+or upstream cancellation cause follows from those static edges.
+
+Signed images:
+- node1 881ad12f330ecf748e00f798961ee11a74c7cbcee9b4252f4a5b7338857c7282
+- node2 0a331df5502a1189dcef7a31671138dbe8bfa39a828418651dfd186c97a8836c
+Commands,full ELF/map/source/hash/call proofs and selected stack results:
+cancel-trace-sdk-20261121-r1/{builds.json,freeze-summary.json,freeze.py} and
+stack-cancel-trace-node{1,2}-20261121-r1. Freeze script is read-only to devices.
+
+The official linked anomaly auditor also accepts historical inline-context v1
+ELFs. When a shared helper exists it is required and checked; no missing-helper
+fallback can bypass that boundary. New CANCEL audit always requires the helper.
+Three actual old/new ELF audits reproduce their saved JSON exactly after JSON
+normalization; the initial tuple-versus-JSON-list comparison assumption failure
+is retained,not a changed binary or protocol result. Full tools1659 pass after
+this backward-compatibility change; current firmware C/source snapshots remain
+e7959814. No recompile is needed for this tool-only compatibility correction.
+
+Next immediately run existing two-role native-event diagnostic,not a new ABBA,
+from current B trace-defer T301/G305 real round02 receipts/ELFs. Check both
+resources before parsing owner results. Original CANCEL/LATE/core/map/resource
+and full quality gates remain; no retry after a failing native gate. Nominal
+source3s x2 per endpoint,40s observation only. No309/E310 operation; complete goal
+continues active/incomplete.

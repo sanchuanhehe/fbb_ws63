@@ -4283,3 +4283,9 @@ raw info0/env80不命名为CPU时刻或原因，original/final result分离；�
 下一原A配方两SDK冻结→既有native-event-diag两角色0重试，先当前B trace-defer round02
 真实receipt/ELF静止核查，不续旧ABBA，不调媒体/无线参数；详native-event-anomaly.md。
 RF309具体应用改写确认仍待答，不改线/不动E310，goal ACTIVE。
+
+e7959814 CANCEL trace两SDK各79链接审计，SRAM输入156964B(+544)，OPEN选定2912不增，
+cold report384/capture32/leave16/context16/CANCEL wrapper48/getter32；非完整IRQ/ROM/WCET。
+旧内联v1审计保留，三实际ELF原JSON重算同值，tuple/list初始比较失败保留；全工具1659过。
+下一既有两角色诊断0重试，当前B trace-defer round02真实receipts/ELF先静止核查，不续
+旧ABBA，不调媒体/无线门槛；详native-event-anomaly.md。原质量FAIL/完整goal ACTIVE。

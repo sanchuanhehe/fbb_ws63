@@ -18,6 +18,12 @@ def fixture(exercised=True):
 def data(f):return b''.join(line(t,r) for t,r in zip(('NATIVE_EVENT_FENCE','NATIVE_EVENT_ANOMALY','NATIVE_EVENT_ANOMALY_CONTEXT'),f))
 
 class NativeEventAnomaly(unittest.TestCase):
+ def test_historical_inline_context_link_audit_remains_supported(self):
+  ret=[(0,'ret','')];call=lambda n:[(0,'jal','ra,100 <'+n+'>')]
+  code={'event_anomaly_enter':ret,'ws63_native_iob_event_enter':call('event_anomaly_enter'),'ws63_native_iob_event_leave':call('ws63_native_event_complete'),'ws63_native_iob_event_anomaly_read':ret,'event_anomaly_report':call('ws63_native_iob_event_anomaly_read')}
+  layout=dict(functions=[dict(name=n) for n in code])
+  with patch('kernel_context_evidence.image_layout',return_value=layout),patch('kernel_context_evidence.selected_functions',return_value={n:dict(instructions=v) for n,v in code.items()}):
+   result=anomaly_linked('legacy','fixture');self.assertTrue(all(result['checks'].values()));self.assertNotIn('shared_context',result['checks'])
  def test_normal_zero_record_and_first_non_normal_are_not_qualification(self):
   for exercised in (False,True):
    r=anomaly(data(fixture(exercised)),7,2,0,1);self.assertTrue(r['observation_pass'],r)

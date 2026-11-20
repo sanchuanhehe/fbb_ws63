@@ -66,8 +66,11 @@ def anomaly(data,parent,child,role,version=0):
 def anomaly_linked(text,build):
     from kernel_context_evidence import image_layout,selected_functions
     from compiled_evidence import edge
-    names=('event_anomaly_enter','ws63_native_iob_event_enter','ws63_native_iob_event_leave','ws63_native_iob_event_anomaly_read','event_anomaly_report','event_snapshot_context')
+    names=('event_anomaly_enter','ws63_native_iob_event_enter','ws63_native_iob_event_leave','ws63_native_iob_event_anomaly_read','event_anomaly_report')
     layout=image_layout(build);actual=[]
+    # Historical v1 images copied context in the capture function itself.
+    # Keep their audit reproducible; a present shared helper is checked deeply.
+    if any(f['name']=='event_snapshot_context' or f['name'].startswith('event_snapshot_context.') for f in layout['functions']):names+=('event_snapshot_context',)
     for name in names:
         matches=[f['name'] for f in layout['functions'] if f['name']==name or f['name'].startswith(name+'.')]
         if len(matches)!=1:raise ValueError('one sized anomaly FUNC required: '+name)
@@ -75,7 +78,10 @@ def anomaly_linked(text,build):
     selected=selected_functions(layout,text,actual);code={n:selected[a]['instructions'] for n,a in zip(names,actual)}
     calls=lambda n:' '.join(op for _,_,op in code[n])
     checks={n+'_present':bool(code[n]) for n in names}
-    checks.update(enter_copies_first=edge(code[names[1]],actual[0]),cold_report_reads_owned=edge(code[names[4]],actual[3]),original_receipt_preserved=edge(code[names[2]],'ws63_native_event_complete'),shared_context=edge(code[names[0]],actual[5]),capture_no_clock_or_dispatch=not any(v in calls(names[0])+calls(names[5]) for v in ('uapi_tcxo','osal_printk','osal_kmalloc','fsm_send','ws63_native_llcp','ws63_native_clock','native_evt_')))
+    capture=calls(names[0])+(calls(names[5]) if len(names)==6 else '')
+    checks.update(enter_copies_first=edge(code[names[1]],actual[0]),cold_report_reads_owned=edge(code[names[4]],actual[3]),original_receipt_preserved=edge(code[names[2]],'ws63_native_event_complete'),capture_no_clock_or_dispatch=not any(v in capture for v in ('uapi_tcxo','osal_printk','osal_kmalloc','fsm_send','ws63_native_llcp','ws63_native_clock','native_evt_')))
+    if len(names)==6:checks['shared_context']=edge(code[names[0]],actual[5])
+    elif 'event_snapshot_context' in capture:raise ValueError('shared context has no actual ELF FUNC boundary')
     if not all(checks.values()):raise ValueError('First-native-anomaly linked boundary missing/unsafe: '+str(checks))
     return dict(version=1,checks=checks,selected=selected,scope='sized FUNC instruction call-edge audit; C ownership tests separately cover semantics,not runtime or IRQ WCET',full_acceptance=False)
 
