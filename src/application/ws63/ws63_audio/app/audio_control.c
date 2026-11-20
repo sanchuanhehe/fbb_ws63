@@ -188,6 +188,48 @@ static uint64_t now(void) { return uapi_tcxo_get_us()/1000u; }
  * then the single Host owner. Two immutable generation records cover one fault
  * and recovery. Saturation never changes session state or overwrites evidence. */
 #ifdef WS63_AUDIO_PCM_SESSION
+/* First parent-entry prefix only. Clock reads happen in task context BEFORE
+ * IRQ exclusion; ordinal serializes copies,not air time or exact event order.
+ * No Controller pointers,allocation or printing on capture. */
+enum { PE_REQUEST=1,PE_RETURN,PE_CONNECTION,PE_INFO,PE_FAILURE };
+static struct {
+    struct { uint64_t at;uint32_t generation,a,b,tid;uint16_t conn;uint8_t kind,stage,connected; } rows[8];
+    uint32_t used,omitted,invalid,zero_clock,reported;
+} parent_entry;
+static void parent_entry_count(uint32_t *n) { if(*n!=UINT32_MAX)++*n; }
+static void parent_entry_mark(unsigned kind,uint16_t conn,uint32_t a,uint32_t b)
+{
+    if(osal_in_interrupt()) {
+        unsigned k=osal_irq_lock();parent_entry_count(&parent_entry.invalid);osal_irq_restore(k);return;
+    }
+    uint64_t at=uapi_tcxo_get_us();long tid=osal_get_current_tid();
+    unsigned k=osal_irq_lock();
+    if(!parent_entry.reported) {
+        if(!at)parent_entry_count(&parent_entry.zero_clock);
+        if(parent_entry.used<8) {
+            unsigned i=parent_entry.used++;
+            parent_entry.rows[i].at=at;parent_entry.rows[i].generation=generation;
+            parent_entry.rows[i].a=a;parent_entry.rows[i].b=b;parent_entry.rows[i].tid=(uint32_t)tid;
+            parent_entry.rows[i].conn=conn;parent_entry.rows[i].kind=(uint8_t)kind;
+            parent_entry.rows[i].stage=(uint8_t)stage;parent_entry.rows[i].connected=(uint8_t)mailbox.connected;
+        } else parent_entry_count(&parent_entry.omitted);
+    }
+    osal_irq_restore(k);
+}
+static __attribute__((noinline,cold)) void parent_entry_report(void)
+{
+    if(osal_in_interrupt())return;
+    unsigned k=osal_irq_lock();
+    if(parent_entry.reported){osal_irq_restore(k);return;}
+    parent_entry.reported=1;osal_irq_restore(k); /* immutable prefix after actual control retirement */
+    osal_printk("[AUDIOCTRL] PARENT_ENTRY_SCOPE version=1 generation=%u capacity=8 used=%u omitted=%u invalid=%u zero_clock=%u scope=first-retired-prefix irq=0\r\n",
+        generation,parent_entry.used,parent_entry.omitted,parent_entry.invalid,parent_entry.zero_clock);
+    for(unsigned i=0;i<parent_entry.used;i++)
+        osal_printk("[AUDIOCTRL] PARENT_ENTRY version=1 index=%u generation=%u kind=%u stage=%u conn=%u connected=%u a=%u b=%u capture_us=%llu tid=%u irq=0\r\n",
+            i,parent_entry.rows[i].generation,parent_entry.rows[i].kind,parent_entry.rows[i].stage,
+            parent_entry.rows[i].conn,parent_entry.rows[i].connected,parent_entry.rows[i].a,parent_entry.rows[i].b,
+            (unsigned long long)parent_entry.rows[i].at,parent_entry.rows[i].tid);
+}
 enum { CT_INIT_ENTER,CT_INIT_RETURN,CT_FIRST_POLL,CT_READY,CT_PARENT,
        CT_BOUND,CT_COMMISSION,CT_RX,CT_FAULT,CT_MEDIA_QUIET,CT_CONTROL_QUIET,
        CT_REARMED,CT_RETRY,CT_NORMAL_QUIET,CT_COUNT };
@@ -224,6 +266,7 @@ static void control_timing_report(void)
     if(control_timing.reported || osal_in_interrupt() ||
        audio_service_session_media_quiescent(generation)!=AUDIO_OK)return;
     control_timing.reported=1;
+    parent_entry_report();
     osal_printk("[AUDIOCTRL] TIMING_SCOPE records=%u dropped=%u invalid=%u scope=local-observation-not-peer-ready irq=0\r\n",
         control_timing.used,control_timing.dropped,control_timing.invalid);
     for(unsigned i=0;i<control_timing.used;i++)
@@ -340,6 +383,7 @@ static void retire_prehost_control(uint16_t conn)
     if(r!=AUDIO_OK)return;
     r=retire_pcm_watch();if(r!=AUDIO_OK)return;
     fault_control_retired=1;
+    parent_entry_report();
     osal_printk("[AUDIOCTRL] PARTIAL_CONTROL_RETIRED generation=%u conn=%u acquired=%u pcm_attached=0 irq=0\r\n",
         generation,conn,attempt_acquired);
 #ifdef WS63_AUDIO_PCM_RECOVERY
@@ -488,8 +532,10 @@ static void fail_prehost_parent_down(unsigned down,unsigned connected)
 {
     /* A valid parent has already existed, but no public backend can report its
      * loss yet. Do not wait for MTU/discovery deadlines after actual disconnect. */
-    if(down && !connected && !pcm_attached && stage>0 && stage<9)
+    if(down && !connected && !pcm_attached && stage>0 && stage<9) {
+        parent_entry_mark(PE_FAILURE,mailbox.conn_id,(uint32_t)AUDIO_E_STATE,0);
         fail("prehost_parent_down",(unsigned)AUDIO_E_STATE);
+    }
 }
 #endif
 #if defined(WS63_AUDIO_PCM_FAIL_NODE) && WS63_AUDIO_PCM_FAIL_NODE==WS63_AUDIO_CONTROL_NODE
@@ -874,6 +920,7 @@ static void connection(uint16_t id,const sle_addr_t *address,sle_acb_state_t sta
 #endif
 #ifdef WS63_AUDIO_PCM_SESSION
     if(!address || address->type || memcmp(address->addr,pcm_peer,6))return;
+    parent_entry_mark(PE_CONNECTION,id,state,reason);
 #endif
 #ifdef WS63_AUDIO_SERVICE_PROPERTIES
     if(state==SLE_ACB_STATE_CONNECTED || state==SLE_ACB_STATE_DISCONNECTED) {
@@ -907,6 +954,9 @@ static void info(uint8_t id,uint16_t conn,ssap_exchange_info_t *p,errcode_t stat
     int current=id==0 && mailbox.connected && conn==mailbox.conn_id;
     if(current) { mailbox.info=1; mailbox.info_status=status; mailbox.mtu=p?(uint16_t)p->mtu_size:0; }
     osal_irq_restore(k);
+#ifdef WS63_AUDIO_PCM_SESSION
+    if(current)parent_entry_mark(PE_INFO,conn,status,p?(uint32_t)p->mtu_size:0);
+#endif
     if(current)control_event_ready();
     osal_printk("[AUDIOCTRL] INFO client=%u conn=%u status=0x%x mtu=%u\r\n",id,conn,status,p?p->mtu_size:0);
 }
@@ -1755,7 +1805,15 @@ void ws63_audio_control_poll(void *unused)
         if(seek_done!=1) { fail("seek_stop_callback",seek_done); return; }
         sle_default_connect_param_t p={0}; p.gt_negotiate=SLE_ANNOUNCE_ROLE_G_CAN_NEGO; p.initiate_phys=1;
         p.min_interval=PARENT_INITIAL_NATIVE;p.max_interval=PARENT_INITIAL_NATIVE;p.scan_interval=400;p.scan_window=400;p.timeout=PARENT_TIMEOUT_NATIVE;
-        if(!check(sle_default_connection_param_set(&p),"connect_parameters") || !check(sle_connect_remote_device(&peer),"connect")) return;
+        if(!check(sle_default_connection_param_set(&p),"connect_parameters"))return;
+#ifdef WS63_AUDIO_PCM_SESSION
+        parent_entry_mark(PE_REQUEST,UINT16_MAX,0,0);
+#endif
+        errcode_t accepted=sle_connect_remote_device(&peer);
+#ifdef WS63_AUDIO_PCM_SESSION
+        parent_entry_mark(PE_RETURN,UINT16_MAX,accepted,0);
+#endif
+        if(!check(accepted,"connect"))return;
         stage=4;
 #endif
     } else if(stage==4 && connected) {

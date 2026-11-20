@@ -157,8 +157,10 @@ void audio_service_properties_request(uint8_t a,uint16_t b,ssaps_req_read_cb_t *
 { (void)a;(void)b;(void)c;(void)d;assert(0); }
 void audio_service_catalog_started(uint8_t a,uint16_t b,errcode_t c)
 { (void)a;(void)b;(void)c;assert(0); }
+#ifndef TEST_PARENT_ENTRY
 audio_result audio_service_properties_post_connection(uint16_t conn,int connected,uint32_t gen)
 { assert(conn==7 && connected && gen==5);return AUDIO_OK; }
+#endif
 void audio_service_properties_service(const ssapc_find_service_result_t *a,errcode_t b)
 { (void)a;(void)b;assert(0); }
 void audio_service_catalog_service(const ssapc_find_service_result_t *a,errcode_t b)

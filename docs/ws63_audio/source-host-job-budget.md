@@ -421,3 +421,27 @@ capture_pair_resources严格绑定301/305与各自build/receipt，只做两次�
 全1630工具通过，证据pair-retirement-software-20261121-r1；未改C/SDK/线上参数，
 无需重建四固件。原4500封存输入不改；此新工具还没有新双端硬件结果，后续安全
 preflight直接复用，不以模型覆盖实际readback。已中止BAAB不续跑，goal ACTIVE。
+
+## 2026-11-21 父连接入口前缀（软件小里程碑，未上板）
+
+接5887c1fa，定位24ab56c7的prehost不对称。实际audio_control中记录首8条：连接API
+请求/返回、匹配对端的真实连接回调、当前连接INFO回调及prehost失败决定。保存本机
+TCXO、generation、task、stage、handle、旧mailbox.connected和原始state/reason/status；
+未改这些值、正常调用顺序、失败决定或配对/协议。时钟在任务上下文、IRQ排除之前
+读取；ordinal只串行复制，不能当精确事件/空口顺序或跨端时钟校准。0时钟/ISR/容量
+不足分别计数，固定前缀不覆盖；不保存Controller指针、申请内存或捕获时打印。
+
+仅在已有控制退休出口/正常media_quiescent后的cold控制报告冻结输出，后续记录不
+覆盖；不是每会话全量追踪/新连接管理器。PARENT_ENTRY_SCOPE/ENTRY v1，未来PCM
+manifest声明pcm_parent_entry_timing_version=1并检查实际镜像marker，旧构建0不补造。
+所有媒体BODY/P0/F/D、MIC/align4/EM/退休、缓存/r1/2ms/credit/无线保持。
+
+实际C include真实control/callback的6相关Clang ASan/UBSan测试及1630工具通过。
+测试覆盖raw连接/INFO状态、prehost失败、8条边界、溢出/0时钟/ISR/冻结；内核/SDK/
+TCXO/退休仍夹具，SDK构建和实板尚未执行。最初重复旧stub的编译失败保留，修正
+仅用TEST_PARENT_ENTRY替换该fixture。证据parent-entry-software-20261121-r1。
+
+用户随后给出DBDC3000500600C耦合器，RF309可正常空口通信且Cu接E310 RX2。当前
+软件小里程碑提交后优先RF就绪核查，不先追加纯软件矩阵或重跑已中止BAAB。新hook
+未进入既有冻结A镜像；RF若复用该原版，须继续以其真实源码/固件身份记录，不能称
+带新hook的硬件验证。全goal ACTIVE。

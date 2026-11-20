@@ -8624,3 +8624,10 @@ ELF/flash元数据、固定SRAM/大小白名单，输入授权范围不扩展。
 单测：python3 -m unittest discover -s tools/ws63_audio -p test_periodic_native_snapshot.py
 24项离线测试覆盖首端缺owner/读取失败/不静止、取消、错误设备/参数在访问前拒绝。
 2026-11-21全工具1630项通过；硬件待在下一正常安全边界复用，未因此重跑中止BAAB。
+
+父连接入口PARENT_ENTRY_SCOPE/ENTRY v1：当前audio_control的首8条本机任务记录，
+请求/返回、匹配peer连接回调、当前INFO回调、prehost失败决定；退休后输出，溢出和
+0时钟显式。未来PCM构建有pcm_parent_entry_timing_version=1及实际marker核对。
+非空口时间、不是完整连接追踪或新建链控制。6相关actual-C sanitizer/1630工具通过，
+SDK/硬件未测；旧冻结A未包含此hook。见source-host-job-budget.md最新节及
+parent-entry-software-20261121-r1。RF耦合器新条件不把旧厂测脚本当正常IOB入口。

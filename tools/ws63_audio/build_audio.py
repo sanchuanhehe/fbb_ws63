@@ -1863,6 +1863,8 @@ def main():
         raise RuntimeError('linked source clock continuity selection mismatch')
     if (b'SOURCE_PHASE_POLICY version=2 ' in raw.read_bytes())!=a.pcm_source_slack:
         raise RuntimeError('Source phase objective marker mismatch')
+    if (b'PARENT_ENTRY_SCOPE version=1 ' in raw.read_bytes())!=bool(a.pcm_session):
+        raise RuntimeError('Parent entry trace marker disagrees with PCM selection')
     if (b'HOST_IDLE_TIMEOUT version=1 ' in raw.read_bytes())!=a.pcm_idle_timeout:
         raise SystemExit('idle timeout image marker mismatch')
     if (b'SOURCE_ARM_DEFER version=1 ' in raw.read_bytes())!=a.pcm_defer_source_arm:
@@ -2411,6 +2413,7 @@ def main():
         'native_event_anomaly_version':int(bool(a.service_channel)),
         'pcm_source_clock_diag_version':int(a.pcm_body_psk4m and a.pcm_relay_source),
         'pcm_source_slack_version':2 if a.pcm_source_slack else 0,
+        'pcm_parent_entry_timing_version':int(bool(a.pcm_session)),
         'pcm_idle_timeout_version':int(a.pcm_idle_timeout),
         'pcm_defer_source_arm_version':int(a.pcm_defer_source_arm),
         'pcm_publish_atomic_version':int(a.pcm_publish_atomic),
