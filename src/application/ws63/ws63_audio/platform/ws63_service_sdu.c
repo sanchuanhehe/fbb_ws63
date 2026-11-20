@@ -3,6 +3,17 @@
 #include <string.h>
 #ifdef WS63_AUDIO_PCM_PUBLISH_ATOMIC
 #include "tcxo.h"
+static unsigned publication_irq_enabled(void)
+{
+#ifdef WS63_AUDIO_NATIVE_TEST
+    /* Actual C native fixture asserts nested lock depth at every operation;
+     * architectural MIE is checked separately in final ELF/hardware. */
+    return 0;
+#else
+    unsigned state;__asm__ volatile ("csrr %0, mstatus" : "=r" (state));
+    return state&8u;
+#endif
+}
 #endif
 static int alias(const void *a,size_t an,const void *b,size_t bn)
 {
@@ -53,6 +64,10 @@ static audio_result submit_periodic(ws63_service_tx *s,const ws63_service_tx_sdu
     unsigned key=osal_irq_lock();
     uint64_t begin=uapi_tcxo_get_us(),end=0;
     int measured=0;
+    unsigned mask_invalid=publication_irq_enabled();
+#ifndef WS63_AUDIO_NATIVE_TEST
+    if(!(key&8u))mask_invalid=1; /* entry must be enabled for this full-bracket comparison */
+#endif
 #endif
     result=ws63_native_tx_capacity_get(r->handle,r->parent,&cap);
     if(result!=AUDIO_OK)goto done;
@@ -73,13 +88,13 @@ static audio_result submit_periodic(ws63_service_tx *s,const ws63_service_tx_sdu
     if(recorded!=AUDIO_OK)result=AUDIO_E_DATA; /* accepted resources NEVER aborted */
 done:
 #ifdef WS63_AUDIO_PCM_PUBLISH_ATOMIC
-    end=uapi_tcxo_get_us();osal_irq_restore(key);
+    mask_invalid|=publication_irq_enabled();end=uapi_tcxo_get_us();osal_irq_restore(key);
     /* Serialized verified Host owner only, after IRQ restore. Native/ISR never
      * consumes this diagnostic row. Bracket excludes outer lock/restore tails
      * and two TCXO call endpoints; it is not a hard interrupt-latency bound. */
     if(measured) {
         ws63_publish_atomic_trace *t=&s->publication;
-        if(t->calls==UINT32_MAX || !begin || end<begin || (t->parent && t->parent!=r->parent))t->invalid=1;
+        if(mask_invalid || t->calls==UINT32_MAX || !begin || end<begin || (t->parent && t->parent!=r->parent))t->invalid=1;
         else {
             ++t->calls;uint64_t span=end-begin;
             if(span>WS63_PUBLISH_ATOMIC_GATE_US)++t->over_gate;

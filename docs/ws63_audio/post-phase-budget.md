@@ -3248,3 +3248,16 @@ Clang ASan/UBSan通过；1587工具及旧TX-copy四轮完整JSON逐字段一致�
 执行及退休是夹具，不是硬件时限或RF证明。证据publish-atomic-software-20261120-r1。
 下一同源码A/B四SDK→固定ABBA两角色，每端2×nominal3s/40s观察/0重试；不继续追加
 无依据软件矩阵。原FAIL/高格式低时延/AUTO/安全恢复/SLE/长测/M0～M5继续ACTIVE。
+
+首SDK r1编译/链接完成但新增审计只查osal_irq_lock函数名，漏认实际
+__wrap_osal_irq_lock/restore跳板，冻结失败未烧录。已按真实ELF的唯一FUNC与固定
+NOTYPE stub分别检查：14cea8/14ceb8跳到真实OSAL；ArchIntLock保存mstatus并清MIE，
+ArchIntRestore恢复原mstatus。只接受完整12B/6B架构stub及4B跳板，不把无大小label
+泛化成任意函数范围。两个gle_sm状态查询经gle_dm_secu_link_find_by_handle直接
+遍历列表、没有自行unlock/事件等待；列表深度/损坏异常仍不是已证明WCET。
+同r1实际ELF16检查通过，改restore为csrs、lock为csrs、外层callee错误三反例均拒绝。
+
+增加只读硬件MIE诊断：保存的入口key须原本enabled，lock后及restore前MIE须为0，
+否则既有invalid门禁失败；不改业务结果、IRQ或时间策略。主机仅建模嵌套depth，
+硬件CSR和实际嵌套恢复另由ELF及实板检查。200C/1587工具重跑通过，旧r1仍保存，
+新四SDK使用r2，不覆写失败构建。本修正没有把有限门禁说成硬时延界。
