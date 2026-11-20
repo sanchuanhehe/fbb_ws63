@@ -477,7 +477,7 @@ audio_result ws63_native_llcp_controller_clock(uint16_t acb,uint32_t generation,
     osal_irq_restore(key);return r;
 }
 #endif
-#ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
+#if defined(WS63_AUDIO_PCM_CLOCK_DEADLINE) || defined(WS63_AUDIO_PCM_RX_CLOCK_BUDGET)
 static WS63_CLOCK_CAPTURE_ENTRY audio_result task_clock_owned(uint16_t acb,uint32_t generation,
     ws63_radio_task_sample *out,ws63_task_clock_capture *capture,unsigned may_continue)
 #elif defined(WS63_AUDIO_PCM_CLOCK_CAPTURE) || defined(WS63_AUDIO_PCM_RX_CLOCK_TRACE)
@@ -488,7 +488,7 @@ audio_result ws63_native_llcp_task_clock(uint16_t acb,uint32_t generation,ws63_r
 #endif
 {
     if(!out || !generation)return AUDIO_E_ARGUMENT;
-#ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
+#if defined(WS63_AUDIO_PCM_CLOCK_DEADLINE) || defined(WS63_AUDIO_PCM_RX_CLOCK_BUDGET)
     if(may_continue && !capture)return AUDIO_E_ARGUMENT;
 #endif
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
@@ -509,7 +509,7 @@ audio_result ws63_native_llcp_task_clock(uint16_t acb,uint32_t generation,ws63_r
             phase=WS63_CLOCK_LATCH;
             if(capture)capture->reference_sequence=sample.reference.sequence;
             r=ws63_native_clock_latch_observed(&sample.local_tick,capture?&capture->latch:NULL);
-#ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
+#if defined(WS63_AUDIO_PCM_CLOCK_DEADLINE) || defined(WS63_AUDIO_PCM_RX_CLOCK_BUDGET)
             if(may_continue && r==AUDIO_E_TIMEOUT)
                 r=ws63_native_clock_continue(&sample.local_tick,&capture->latch,
                     sample.before_us,&capture->continuation);
@@ -545,13 +545,19 @@ audio_result ws63_native_llcp_task_clock(uint16_t acb,uint32_t generation,ws63_r
     if(r==AUDIO_OK)*out=sample;
     osal_irq_restore(k);return r;
 }
-#ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
+#if defined(WS63_AUDIO_PCM_CLOCK_DEADLINE) || defined(WS63_AUDIO_PCM_RX_CLOCK_BUDGET)
 audio_result ws63_native_llcp_task_clock_observed(uint16_t acb,uint32_t generation,
     ws63_radio_task_sample *out,ws63_task_clock_capture *capture)
 { return task_clock_owned(acb,generation,out,capture,0); }
+#ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
 audio_result ws63_native_llcp_task_clock_budgeted(uint16_t acb,uint32_t generation,
     ws63_radio_task_sample *out,ws63_task_clock_capture *capture)
 { return task_clock_owned(acb,generation,out,capture,1); }
+#else
+audio_result ws63_native_llcp_task_clock_rx_budgeted(uint16_t acb,uint32_t generation,
+    ws63_radio_task_sample *out,ws63_task_clock_capture *capture)
+{ return task_clock_owned(acb,generation,out,capture,1); }
+#endif
 #endif
 #if defined(WS63_AUDIO_PCM_CLOCK_CAPTURE) || defined(WS63_AUDIO_PCM_RX_CLOCK_TRACE)
 audio_result ws63_native_llcp_task_clock(uint16_t acb,uint32_t generation,ws63_radio_task_sample *out)

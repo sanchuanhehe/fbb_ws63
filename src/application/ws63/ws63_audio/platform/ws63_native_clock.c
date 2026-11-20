@@ -33,7 +33,7 @@ audio_result ws63_native_clock_latch(uint32_t *out)
 #if defined(WS63_AUDIO_PCM_CLOCK_CAPTURE) || defined(WS63_AUDIO_PCM_RX_CLOCK_TRACE)
 audio_result ws63_native_clock_latch(uint32_t *out)
 { return ws63_native_clock_latch_observed(out,NULL); }
-#ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
+#if defined(WS63_AUDIO_PCM_CLOCK_DEADLINE) || defined(WS63_AUDIO_PCM_RX_CLOCK_BUDGET)
 #include "tcxo.h"
 audio_result ws63_native_clock_continue(uint32_t *out,ws63_clock_latch_capture *capture,
     uint64_t before_us,ws63_clock_continuation *continuation)

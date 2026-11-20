@@ -205,3 +205,43 @@ clock-deadline-hardware-evidence-20261106-r1，提交receipt另存。
 接续源相位/SDU组身份/收集窗口模型，分别处理Host内跨due和原生RX；真正业务初选、
 0x25/26生效/回读回退、多SDU/重传、可靠时钟/响应预算、软件启停恢复、安全/SLE和长测
 均继续未完成。M0～M5、320B/10ms与stereo5ms/30ms目标保持ACTIVE，不改验收条件。
+
+## 2026-11-20：显式 RX 同请求续取候选
+
+承接aaef1a23的正式PSK4M BODY单轮：T201次取得失败均LATCH，首4直接记录256poll
+仍pending/69..77us；不是后续数学投影失败。原FAIL、197详情溢出及其它独立缺口保留。
+重新执行audit_iob_abi.py --clock-only，固定ROM22d92f…5f39db/库017a77…dc7f再次
+核对请求掩码、ready轮询、独立最终读和同版编译器对照，证据abi-rx-clock-budget-20261120-r1。
+这不是硬件完成时限或IRQ安全界。
+
+新增默认OFF `--pcm-rx-clock-budget`，只允许原显式secure PSK4M BODY ready/RX trace。
+复用同一个task_clock_owned及native_clock_continue，不复制实现、创建任务或重试SDU。
+唯一调用者为RX project_rx_owned的新私有API；普通/TX/source/启动guard仍256poll。
+只有自己发起的同一次256pending请求才继续，IRQ所有权不释放/重获，不写/取消/重发
+寄存器，不改SDU的标准目标。延续原before_us+1000的严格额外读取guard、4096状态
+poll故障上限及ROM对应的单次最终读。完成之后仍校验TCXO顺序、≤1000us跨度、同一
+parent/generation、新鲜参考和逆投影；失败不发布样本，收据/准入/周期交付策略不变。
+
+这是工程候选，不是把1000us说成允许阻塞IRQ的产品预算：parent门控、guard/读出/
+退出仍有开销，不能声明整个IRQ≤1ms。增加等待也可能影响下一原生事件，须看真实
+event fence/map/native错误和正式交付。reference/provider不回退、不放宽guard，
+不移动r1/2ms、缓存/credit/PHY或正常协商；没有新增公开能力/安全恢复许可。
+
+typed pcm_rx_clock_budget_version1配pcm_rx_clock_trace_version2，两端必须一致；
+原trace1/budget0仍完全256poll语义。RX_CLOCK_SCOPE2仍是parent累计失败账和first4
+失败，overflow明确。新增RX_CLOCK_BUDGET/STOP计数，completed与usable分开；最多
+first2可用续取样本另存RX_CLOCK_RESCUE及同slot/kind的native/continuation/reference。
+clock usable不等于条件投影通过、PCM准入、正式应用接收或播放。工作区1888B（主机
+sizeof；RISC实际map待核），仍≤2KiB，仅元数据、不占PCM槽或credit。输出只在原静止
+退休出口。复用原continuation位/次数/guard校验器及conditional_task_window独立复算，
+raw RX counter仅作这次接收身份，不能称TX ticket或跨会话全局序号。
+
+67项实际C ASan/UBSan及1554工具测试通过；覆盖普通/RX-only/TX-only区分、单请求、
+最终读不同/再次busy、时钟零/倒退、1000边界/4096cap、SPAN/参考拒绝、未变输出、
+原因与资源账、标准BODY/FIFO→正式回调/sink、两代隔离。MMIO/时钟/Controller/SSAP/
+EM/MIC及退休仍夹具，不是硬件。初始复用夹具漏开新宏导致编译失败保留。命令/日志
+在rx-budget-software-20261120-r1。接下来冻结同源码四SDK，按
+configs/pcm-rx-clock-budget.json固定ABBA：A/B T301G305，B/A T305G301，各两段标称3s、
+40s观察，no retry；对照仅换RX取得策略与必要元数据。原质量/正常退休/读回/map条件
+保持，任何资源/CPU/读回故障停止后续轮次，不能以平均值掩盖。未做前不得宣称有效。
+RF仍接309，标准唯一封装、互通、校准时延、高格式低时延/AUTO及M0～M5未完成。

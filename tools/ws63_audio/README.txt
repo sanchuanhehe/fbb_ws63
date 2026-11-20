@@ -8326,3 +8326,15 @@ Periodic BODY PSK4M (default OFF):
   配方一轮T301/G305、两段标称3s/40s观察；沿用flash_app_only/control_campaign，
   会烧录/复位授权301/305。仅安全退休后snapshot读/恢复CPU，禁止强清旧引用。
   不改变r1/2ms/缓存/credit/PHY；不证明RF/校准/质量/M0～M5。详post-phase-budget。
+
+2026-11-20 RX同请求取得预算候选
+  --pcm-rx-clock-budget默认OFF，要求--pcm-rx-clock-trace和原PSK4M BODY ready配置。
+  manifest budget1/trace2 paired；不启用旧TX deadline。复用原native continuation，
+  原256pending的同一请求、1000us额外读取guard/4096状态poll+最终读；无SDU重试。
+  输入selected UART/manifest/parent、输出timing.rx_clock_trace.budget；first4失败
+  与first2可用clock、omitted分开，clock可用不是PCM交付/物理界。旧trace1不扩展。
+  测试无设备：python3 -m unittest discover -s tools/ws63_audio -p 'test_rx_clock_budget.py'
+  configs/pcm-rx-clock-budget.json固定ABBA两角色，arguments_A/B复用build_audio.py
+  两node；依赖既有Python/SDK/CMake/Clang。build不访问设备，flash/campaign会写授权
+  301/305应用及复位，snapshot仅静止后halt/read/resume。原始输出在artifacts。
+  HIL故障不强清/重试，不影响309/RF/外设。详clock-acquisition-budget.md新节。

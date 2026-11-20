@@ -239,6 +239,26 @@ static void rx_clock_failure_model(void)
     assert(ws63_service_timing_project_rx(&probe,0,owner.generation,target,&next)==AUDIO_OK &&
         probe.rx_clock.attempts==8 && probe.rx_clock.succeeded==2 && probe.rx_clock.records[0].identity.stream==1);
     assert(ws63_service_timing_project(&probe,0,owner.generation,target)==AUDIO_OK && probe.rx_clock.attempts==8);
+#ifdef WS63_AUDIO_PCM_RX_CLOCK_BUDGET
+    rx_task_capture=good;
+    rx_task_capture.latch.polls=300;
+    rx_task_capture.continuation=(ws63_clock_continuation){.valid=1,.stop=WS63_CLOCK_CONTINUE_COMPLETE,
+        .checks=44,.busy_at_256=UINT32_C(0x80000000),.checked_us=good.after_us,.ready_word=rx_task_sample.local_tick,.final_reads=1};
+    for(unsigned n=0;n<3;n++) {
+        next.counter=next.sdu=next.group=6u+n;
+        assert(ws63_service_timing_project_rx(&probe,0,owner.generation,target,&next)==AUDIO_OK);
+    }
+    assert(probe.rx_clock.continued==3 && probe.rx_clock.completed==3 && probe.rx_clock.usable==3 &&
+        probe.rx_clock.stops[WS63_CLOCK_CONTINUE_COMPLETE]==3 && probe.rx_clock.rescue_used==2 &&
+        probe.rx_clock.rescued[0].identity.counter==6 && probe.rx_clock.rescued[1].identity.counter==7 &&
+        probe.rx_clock.rescued[0].sample_valid && probe.rx_clock.rescued[0].result==AUDIO_OK);
+    rx_task_capture.phase=WS63_CLOCK_SPAN;rx_task_capture.result=rx_task_result=AUDIO_E_TIMEOUT;
+    rx_task_capture.after_us=rx_task_capture.before_us+1001u;rx_task_capture.span_over=1;
+    assert(ws63_service_timing_project_rx(&probe,0,owner.generation,target,&next)==AUDIO_E_TIMEOUT &&
+        probe.rx_clock.continued==4 && probe.rx_clock.completed==4 && probe.rx_clock.usable==3 &&
+        probe.rx_clock.rescue_used==2 && probe.rx_clock.current.sample_valid==0);
+    rx_task_capture=good;rx_task_result=AUDIO_OK;
+#endif
     probe.rx_clock.attempts=UINT32_MAX;
     assert(ws63_service_timing_project_rx(&probe,0,owner.generation,target,&id)==AUDIO_OK &&
         probe.rx_clock.attempts==UINT32_MAX && probe.rx_clock.saturated);

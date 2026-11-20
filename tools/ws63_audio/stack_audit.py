@@ -298,7 +298,8 @@ def clock_path(rows,path):
         expanded=[]
         for name in path:
             if name=='ws63_service_timing_project':expanded+=['ws63_service_timing_project_rx','project_rx_owned']
-            elif name=='ws63_native_llcp_task_clock':expanded.append('ws63_native_llcp_task_clock_observed')
+            elif name=='ws63_native_llcp_task_clock':
+                expanded+=['ws63_native_llcp_task_clock_rx_budgeted','task_clock_owned'] if 'ws63_native_llcp_task_clock_rx_budgeted' in names else ['ws63_native_llcp_task_clock_observed']
             elif name=='ws63_native_clock_latch':expanded.append('ws63_native_clock_latch_observed')
             else:expanded.append(name)
         path=expanded
@@ -407,6 +408,9 @@ def service_timing_paths(rows,source_budget=False,clock_provider=False,*,body_pe
             'ws63_native_llcp_task_clock','ws63_native_clock_latch']
         paths['rx_timed_projection']=['resolve_receive','ws63_service_timing_project',
             'audio_radio_task_project','audio_radio_unproject']
+    if ready_project and any(r['name']=='ws63_native_llcp_task_clock_rx_budgeted' for r in rows):
+        paths['rx_timed_continuation']=['resolve_receive','ws63_service_timing_project_rx','project_rx_owned',
+            'ws63_native_llcp_task_clock_rx_budgeted','task_clock_owned','ws63_native_clock_continue']
     return {name:path_evidence(rows,clock_path(rows,radio_anchor_path(rows,path))) for name,path in paths.items()}
 
 

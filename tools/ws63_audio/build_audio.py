@@ -668,7 +668,7 @@ def discovery_radio_link(assembly,connect=False):
     return dict(scope='compiled SDK radio/copy/codec call edges; not runtime/PCM/interop acceptance',checks=checks)
 
 
-def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False,secure=False,service_timing=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,cold_control=False,pending_start=False,start_hold=False,hold_selected=False,pending_tail=False,*,media_update=False,stop_cancel=False,stop_slow=False,body_transport=False,body_periodic=False,symbols=None,ready_project=False,relay_source=False,rx_clock_trace=False):
+def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False,secure=False,service_timing=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,cold_control=False,pending_start=False,start_hold=False,hold_selected=False,pending_tail=False,*,media_update=False,stop_cancel=False,stop_slow=False,body_transport=False,body_periodic=False,symbols=None,ready_project=False,relay_source=False,rx_clock_trace=False,rx_clock_budget=False):
     """Require boot, public API and owning Host-worker call edges, not just symbols."""
     edges={
         'boot_selects_policy':('audio_task','audio_ws63_init_policy'),
@@ -885,6 +885,7 @@ def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,pla
                 body_current_axis=('ws63_service_update_submit_periodic','ws63_service_timing_submit_periodic'),
                 body_cutover_axis=('ws63_service_update_submit_periodic','ws63_service_timing_submit_periodic_cutover'),
                 body_same_encoder=('ws63_service_timing_submit_periodic_cutover','ws63_service_timing_submit_periodic'))
+    if type(rx_clock_budget) is not bool or rx_clock_budget and not rx_clock_trace:raise ValueError('explicit traced RX budget scope required')
     if type(rx_clock_trace) is not bool:raise ValueError('explicit RX clock link scope required')
     if rx_clock_trace:
         if not (service_timing and body_periodic and ready_project) or clock_capture or clock_deadline or clock_provider:
@@ -896,6 +897,12 @@ def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,pla
             rx_trace_uses_owned_workspace=('ws63_service_timing_project_rx','project_rx_owned'),
             rx_captures_actual_task_bracket=('project_rx_owned','ws63_native_llcp_task_clock_observed'),
             rx_converts_protocol_target_window=('project_rx_owned','audio_radio_task_project'))
+    if rx_clock_budget:
+        edges.update(task_clock_uses_bounded_latch=('task_clock_owned','ws63_native_clock_latch_observed'),
+            rx_captures_actual_task_bracket=('project_rx_owned','ws63_native_llcp_task_clock_rx_budgeted'),
+            rx_budget_uses_same_owner=('ws63_native_llcp_task_clock_rx_budgeted','task_clock_owned'),
+            ordinary_clock_uses_same_owner=('ws63_native_llcp_task_clock_observed','task_clock_owned'),
+            RX_same_request_continuation=('task_clock_owned','ws63_native_clock_continue'))
     tx_sdu_map=service_tx_submit_link(disassembly,edges['channel_preserves_source_origin'][1],body_transport=body_transport,body_periodic=body_periodic,symbols=symbols,media_update=media_update and body_periodic)
     checks={}
     for label,(caller,callee) in edges.items():
@@ -1110,7 +1117,10 @@ def main():
     p.add_argument('--pcm-body-psk4m',action='store_true',help='explicit secure320B periodic BODY on the existing PSK4M/MCS10 native association; normal OPEN derives airtime/A/R, not AUTO or RF qualification')
     p.add_argument('--pcm-tx-reject-cost',action='store_true',help='isolated BODY MEDIA: same IRQ collector, bounded first16-attempt rejection coverage and switch-in task identity; no policy change')
     p.add_argument('--pcm-rx-clock-trace',action='store_true',help='RX-only failure-stage metadata on explicit PSK4M BODY; same256-poll clock, no retry or policy change')
+    p.add_argument('--pcm-rx-clock-budget',action='store_true',help='explicit RX-only same pending request continuation within existing1000us sample bracket,4096 status polls plus final read; no TX/source/guard extension or SDU retry')
     a=p.parse_args()
+    if a.pcm_rx_clock_budget and not a.pcm_rx_clock_trace:
+        p.error('--pcm-rx-clock-budget requires its explicit RX trace')
     if a.pcm_rx_clock_trace and not (a.pcm_body_psk4m and a.pcm_ready_project and a.pcm_rx_admission_trace and not a.pcm_clock_failure_capture and not a.pcm_clock_deadline):
         p.error('--pcm-rx-clock-trace requires explicit PSK4M BODY ready/RX timing, unchanged clock policy')
     if a.pcm_body_psk4m:
@@ -1121,7 +1131,7 @@ def main():
         if not a.pcm_body_periodic:p.error('--pcm-body-media-update requires the explicit periodic BODY profile')
         a.iob_media_update=True
     if a.pcm_body_periodic:
-        defaults=vars(p.parse_args([a.name]));allowed={'name','artifact_root','control_node','service_db','service_properties','service_config','pcm_body_media_update','iob_media_update','pcm_tx_reject_cost','pcm_input_single_lock','pcm_body_psk4m','pcm_psk4m','pcm_rx_clock_trace',
+        defaults=vars(p.parse_args([a.name]));allowed={'name','artifact_root','control_node','service_db','service_properties','service_config','pcm_body_media_update','iob_media_update','pcm_tx_reject_cost','pcm_input_single_lock','pcm_body_psk4m','pcm_psk4m','pcm_rx_clock_trace','pcm_rx_clock_budget',
             'service_channel','pcm_session','startup_policy','iob_open_lead_events','parent_timeout_ms','pcm_duration_ms',
             'pcm_body_periodic','pcm_body_due_first','pcm_stop_cancel','pcm_client_radio_role','pcm_host_continuation','pcm_controller_clock_capture','pcm_controller_clock_use','pcm_relay_source','pcm_post_tx_cost','pcm_source_handoff','pcm_restart','pcm_tx_checked_copy','pcm_rx_checked_copy','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us','pcm_pre_tx_ingress','pcm_tx_native_frontier','pcm_source_priority','pcm_body_control_service','pcm_tx_irq_cost','pcm_ready_project','pcm_host_stages','pcm_host_history'}
         if a.pcm_controller_clock_capture!=a.pcm_controller_clock_use:
@@ -1501,6 +1511,7 @@ def main():
     env['WS63_AUDIO_PCM_SERVICE_TIMING']=str(int(a.pcm_service_timing))
     env['WS63_AUDIO_PCM_BODY_TRANSPORT']=str(int(a.pcm_body_transport))
     env['WS63_AUDIO_PCM_BODY_PERIODIC']=str(int(a.pcm_body_periodic))
+    env['WS63_AUDIO_PCM_RX_CLOCK_BUDGET']=str(int(a.pcm_rx_clock_budget))
     env['WS63_AUDIO_PCM_RX_CLOCK_TRACE']=str(int(a.pcm_rx_clock_trace))
     env['WS63_AUDIO_PCM_BODY_PSK4M']=str(int(a.pcm_body_psk4m))
     env['WS63_AUDIO_PCM_BODY_RESTART']=str(int(a.pcm_body_restart))
@@ -1807,8 +1818,11 @@ def main():
         raise RuntimeError('linked before-source selection mismatch')
     if (b'WORK_SUBMIT_DRAIN version=' in raw.read_bytes())!=a.pcm_submit_drain:
         raise RuntimeError('linked submission wake drain selection mismatch')
-    if any((marker in raw.read_bytes())!=a.pcm_rx_clock_trace for marker in
-           (b'RX_CLOCK_SCOPE version=1 ',b'RX_CLOCK_FAILURE version=1 ',b'RX_CLOCK_NATIVE version=1 ')):
+    rx_version=b'2' if a.pcm_rx_clock_budget else b'1'
+    if (b'RX_CLOCK_BUDGET version=1 ' in raw.read_bytes())!=a.pcm_rx_clock_budget:
+        raise RuntimeError('linked RX budget selection mismatch')
+    if any((marker+b' version='+rx_version+b' ' in raw.read_bytes())!=a.pcm_rx_clock_trace for marker in
+           (b'RX_CLOCK_SCOPE',b'RX_CLOCK_FAILURE',b'RX_CLOCK_NATIVE')):
         raise RuntimeError('linked RX-only clock trace selection mismatch')
     clock_marker=b'SERVICE_CLOCK_FAILURE version='+ (b'3' if a.pcm_clock_deadline else b'1')+b' '
     if (clock_marker in raw.read_bytes())!=a.pcm_clock_failure_capture:
@@ -1986,7 +2000,7 @@ def main():
         from service_timing_evidence import linked_service_timing,linked_deferred_reporting
         from wake_budget_evidence import linked_wake_budget
         from audit_radio_math import linked_math,linked_periodic_math
-        (out/'service-timing-link-audit.json').write_text(json.dumps(linked_service_timing(disassembly,a.pcm_source_budget,True,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,radio_anchor=True,media_update=a.iob_media_update,retirement_join=True,receipt=True,body_periodic=a.pcm_body_periodic,symbols=nm,ready_project=a.pcm_ready_project,rx_clock_trace=a.pcm_rx_clock_trace),indent=2)+'\n')
+        (out/'service-timing-link-audit.json').write_text(json.dumps(linked_service_timing(disassembly,a.pcm_source_budget,True,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,radio_anchor=True,media_update=a.iob_media_update,retirement_join=True,receipt=True,body_periodic=a.pcm_body_periodic,symbols=nm,ready_project=a.pcm_ready_project,rx_clock_trace=a.pcm_rx_clock_trace,rx_clock_budget=a.pcm_rx_clock_budget),indent=2)+'\n')
         from service_timing_evidence import linked_tx_flush
         (out/'tx-flush-link-audit.json').write_text(json.dumps(linked_tx_flush(disassembly,out,a.pcm_tx_only_flush),indent=2)+'\n')
         if a.pcm_late_complete:
@@ -2116,7 +2130,7 @@ def main():
         (out/'receive-admission-link-audit.json').write_text(json.dumps(linked_receive_admission(disassembly,out,a.pcm_due_priority,revision=2,cold_control=a.pcm_cold_control),indent=2)+'\n')
         (out/'rx-notification-link-audit.json').write_text(json.dumps(linked_rx_notification(disassembly),indent=2)+'\n')
         if not a.device_discovery and not a.peer_discovery:
-            (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,a.pcm_cold_control,a.pcm_pending_start_rx,bool(a.pcm_start_hold_node),a.pcm_start_hold_node==a.control_node,a.pcm_due_after_source,media_update=a.iob_media_update,stop_cancel=a.pcm_stop_cancel,stop_slow=bool(a.pcm_stop_sink_node),body_transport=a.pcm_body_transport,body_periodic=a.pcm_body_periodic,symbols=nm,ready_project=a.pcm_ready_project,relay_source=a.pcm_relay_source,rx_clock_trace=a.pcm_rx_clock_trace),indent=2)+'\n')
+            (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,a.pcm_cold_control,a.pcm_pending_start_rx,bool(a.pcm_start_hold_node),a.pcm_start_hold_node==a.control_node,a.pcm_due_after_source,media_update=a.iob_media_update,stop_cancel=a.pcm_stop_cancel,stop_slow=bool(a.pcm_stop_sink_node),body_transport=a.pcm_body_transport,body_periodic=a.pcm_body_periodic,symbols=nm,ready_project=a.pcm_ready_project,relay_source=a.pcm_relay_source,rx_clock_trace=a.pcm_rx_clock_trace,rx_clock_budget=a.pcm_rx_clock_budget),indent=2)+'\n')
         if a.pcm_baseline_journal or a.pcm_body_periodic:
             journal_audit='body-periodic-control-journal-link-audit.json' if a.pcm_body_periodic else 'baseline-journal-link-audit.json'
             (out/journal_audit).write_text(json.dumps(baseline_journal_link(disassembly,body_periodic=a.pcm_body_periodic),indent=2)+'\n')
@@ -2302,7 +2316,8 @@ def main():
         'device_connect_version':2 if a.device_connect else 0,
         'pcm_body_transport_version':(2 if a.pcm_body_periodic else 1) if a.pcm_body_transport else 0,
         'pcm_body_periodic_version':int(a.pcm_body_periodic),
-        'pcm_rx_clock_trace_version':int(a.pcm_rx_clock_trace),
+        'pcm_rx_clock_trace_version':(2 if a.pcm_rx_clock_budget else 1) if a.pcm_rx_clock_trace else 0,
+        'pcm_rx_clock_budget_version':int(a.pcm_rx_clock_budget),
         'pcm_body_psk4m_version':int(a.pcm_body_psk4m),
         'pcm_rx_identity_diag_version':2 if a.pcm_body_periodic else 1,
         'pcm_body_fault_callbacks_version':int(a.pcm_body_periodic),

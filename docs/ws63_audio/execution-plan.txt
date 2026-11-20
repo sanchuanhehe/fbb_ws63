@@ -6915,3 +6915,9 @@ G481次成功。下一优先修复已证本地时钟取得预算/所有权边界
 过期/4其它失败。934安全退休均UNCONFIRMED，不放宽门槛。实际四源段约3s，非40s
 持续/角色交换/长测。原故障和剩余旧轮未补跑。高目标/AUTO/安全恢复/SLE/RF/互通/
 M0～M5 ACTIVE未完。结束后删除无引用可重建缓存约400MiB，固件/日志/旧FAIL保留。
+
+2026-11-20 接aaef1a23 LATCH证据：默认OFF的RX同请求预算候选已实现，复用现有
+原生续取/最终读，普通TX/source/guard保持256poll；无新队列/credit/r1/缓存/无线。
+67相关C sanitizer/1554工具通过，ROM静态重核；下一同源码A/B四SDK和固定ABBA
+两角色硬件，未执行前不提为支持能力。IRQ等待不是可靠1ms界，安全/事件读回/退休
+仍需实测。原FAIL与高目标/AUTO/M0～M5 ACTIVE未完，详clock-acquisition-budget。

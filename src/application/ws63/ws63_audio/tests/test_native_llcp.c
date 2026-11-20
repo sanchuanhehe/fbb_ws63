@@ -78,7 +78,7 @@ uint32_t __real_dts_gle_read_cur_clock(void)
 #endif
 static unsigned radio_reads,radio_writes,radio_busy,radio_requested,radio_wait;
 static int32_t latch_move;
-#ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
+#if defined(WS63_AUDIO_PCM_CLOCK_DEADLINE) || defined(WS63_AUDIO_PCM_RX_CLOCK_BUDGET)
 static uint64_t clock_script[4];static unsigned clock_script_used,clock_script_at;
 static unsigned completion_move,readout_override;static uint32_t readout_tick;
 #endif
@@ -87,11 +87,11 @@ uint32_t ws63_test_radio_clock_read(void)
     assert(locks && !irq);++radio_reads;
     if(radio_busy)return 0x80000000u;
     if(radio_requested && radio_wait){--radio_wait;return 0x80000000u;}
-#ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
+#if defined(WS63_AUDIO_PCM_CLOCK_DEADLINE) || defined(WS63_AUDIO_PCM_RX_CLOCK_BUDGET)
     unsigned completing=radio_requested;
 #endif
     radio_requested=0;
-#ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
+#if defined(WS63_AUDIO_PCM_CLOCK_DEADLINE) || defined(WS63_AUDIO_PCM_RX_CLOCK_BUDGET)
     if(completing) {
         clock_us+=completion_move;
         if(readout_override){uint32_t ready=radio_tick;radio_tick=readout_tick;return ready;}
@@ -107,7 +107,7 @@ void ws63_test_radio_clock_write(uint32_t value)
 static uint32_t sync_remote,sync_local;static uint16_t sync_fine;
 uint64_t uapi_tcxo_get_us(void) {
     ++tcxo_reads;
-#ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
+#if defined(WS63_AUDIO_PCM_CLOCK_DEADLINE) || defined(WS63_AUDIO_PCM_RX_CLOCK_BUDGET)
     if(clock_script_at<clock_script_used)return clock_script[clock_script_at++];
 #endif
     return clock_us;
@@ -541,42 +541,47 @@ static void clock_failure_captures(void)
     radio_requested=radio_wait=0;
 }
 #endif
-#ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
+#if defined(WS63_AUDIO_PCM_CLOCK_DEADLINE) || defined(WS63_AUDIO_PCM_RX_CLOCK_BUDGET)
+#ifdef WS63_AUDIO_PCM_RX_CLOCK_BUDGET
+#define test_clock_budgeted ws63_native_llcp_task_clock_rx_budgeted
+#else
+#define test_clock_budgeted ws63_native_llcp_task_clock_budgeted
+#endif
 static void clock_deadline_policy(void)
 {
     uint64_t saved_us=clock_us;ws63_radio_task_sample out,saved;
     ws63_task_clock_capture c;memset(&out,0xa5,sizeof(out));saved=out;
     unsigned reads=radio_reads,writes=radio_writes;
-    tid=99;assert(ws63_native_llcp_task_clock_budgeted(2,2,&out,&c)==AUDIO_E_CONTEXT);tid=15;
-    irq=1;assert(ws63_native_llcp_task_clock_budgeted(2,2,&out,&c)==AUDIO_E_CONTEXT);irq=0;
-    assert(ws63_native_llcp_task_clock_budgeted(2,2,&out,NULL)==AUDIO_E_ARGUMENT);
+    tid=99;assert(test_clock_budgeted(2,2,&out,&c)==AUDIO_E_CONTEXT);tid=15;
+    irq=1;assert(test_clock_budgeted(2,2,&out,&c)==AUDIO_E_CONTEXT);irq=0;
+    assert(test_clock_budgeted(2,2,&out,NULL)==AUDIO_E_ARGUMENT);
     assert(reads==radio_reads && writes==radio_writes && !memcmp(&out,&saved,sizeof(out)));
     radio_tick=1140;radio_wait=256;latch_move=70;
-    assert(ws63_native_llcp_task_clock_budgeted(2,2,&out,&c)==AUDIO_OK);
+    assert(test_clock_budgeted(2,2,&out,&c)==AUDIO_OK);
     assert(radio_writes==writes+1 && radio_reads==reads+259 && c.phase==WS63_CLOCK_COMPLETE &&
         c.latch.polls==257 && !(c.latch.last&0x80000000u) && c.continuation.valid &&
         c.continuation.stop==WS63_CLOCK_CONTINUE_COMPLETE && c.continuation.checks==1 &&
         c.continuation.busy_at_256==0x80000000u && c.after_us-c.before_us==70);
     readout_override=1;readout_tick=1177;radio_tick=1140;radio_wait=256;clock_us=saved_us;
-    assert(ws63_native_llcp_task_clock_budgeted(2,2,&out,&c)==AUDIO_OK && out.local_tick==1177 &&
+    assert(test_clock_budgeted(2,2,&out,&c)==AUDIO_OK && out.local_tick==1177 &&
         c.continuation.ready_word==1140 && c.latch.last==1177 && c.continuation.final_reads==1);
     saved=out;readout_tick=0x80000499u;radio_tick=1140;radio_wait=256;clock_us=saved_us;
-    assert(ws63_native_llcp_task_clock_budgeted(2,2,&out,&c)==AUDIO_E_BUSY && !memcmp(&out,&saved,sizeof(out)) &&
+    assert(test_clock_budgeted(2,2,&out,&c)==AUDIO_E_BUSY && !memcmp(&out,&saved,sizeof(out)) &&
         c.phase==WS63_CLOCK_LATCH && c.continuation.stop==WS63_CLOCK_CONTINUE_READOUT_BUSY);
     readout_override=0;radio_tick=1140;
     saved=out;clock_us=saved_us;radio_wait=256;latch_move=1000;reads=radio_reads;writes=radio_writes;
-    assert(ws63_native_llcp_task_clock_budgeted(2,2,&out,&c)==AUDIO_E_TIMEOUT &&
+    assert(test_clock_budgeted(2,2,&out,&c)==AUDIO_E_TIMEOUT &&
         c.phase==WS63_CLOCK_LATCH && c.continuation.stop==WS63_CLOCK_CONTINUE_TIME &&
         c.latch.polls==256 && c.continuation.checks==1 && radio_reads==reads+257 && radio_writes==writes+1);
     assert(!memcmp(&out,&saved,sizeof(out)));radio_requested=0;
     /* A completion reached before the guard can still exceed the final bracket.
      * Never publish a coarse sample merely because its request eventually cleared. */
     clock_us=saved_us;radio_wait=256;latch_move=999;completion_move=2;
-    assert(ws63_native_llcp_task_clock_budgeted(2,2,&out,&c)==AUDIO_E_TIMEOUT &&
+    assert(test_clock_budgeted(2,2,&out,&c)==AUDIO_E_TIMEOUT &&
         c.phase==WS63_CLOCK_SPAN && c.continuation.stop==WS63_CLOCK_CONTINUE_COMPLETE && c.span_over);
     assert(!memcmp(&out,&saved,sizeof(out)));completion_move=0;
     clock_us=saved_us+99999;radio_wait=256;latch_move=2;
-    assert(ws63_native_llcp_task_clock_budgeted(2,2,&out,&c)==AUDIO_E_STALE &&
+    assert(test_clock_budgeted(2,2,&out,&c)==AUDIO_E_STALE &&
         c.phase==WS63_CLOCK_PROJECT && c.continuation.stop==WS63_CLOCK_CONTINUE_COMPLETE);
     assert(!memcmp(&out,&saved,sizeof(out)));
     /* Ordinary task capture still ends at256, even in the policy-enabled build. */
@@ -847,7 +852,7 @@ static void tokens(void)
 {
     setup();hide_native_peer=0;present[0]=present[1]=1;host[0][1]=host[1][1]=0;
     bind(0,5);bind(1,6);token_mode=1;token_events=0;clock_us=1000;token_next=value();
-#ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
+#if defined(WS63_AUDIO_PCM_CLOCK_DEADLINE) || defined(WS63_AUDIO_PCM_RX_CLOCK_BUDGET)
     clock_script_at=clock_script_used=0;
 #endif
     ws63_llcp_delivery d,canary;memset(&canary,0x5a,sizeof(canary));d=canary;
@@ -925,7 +930,7 @@ static void open_map_arbitration(void)
     for(unsigned which=0;which<4;which++) {
         setup();present[0]=present[1]=1;hide_native_peer=0;lm_replaced=0;
         clock_us=1000;allocation_move=0;map_pending=0;
-#ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
+#if defined(WS63_AUDIO_PCM_CLOCK_DEADLINE) || defined(WS63_AUDIO_PCM_RX_CLOCK_BUDGET)
         clock_script_used=clock_script_at=0;
 #endif
         uint32_t gen=7+2*which;bind(0,gen);bind(1,gen+1);
@@ -1064,7 +1069,7 @@ static void auto_update_tokens(void)
 {
     setup();present[0]=present[1]=1;hide_native_peer=0;lm_replaced=0;map_pending=0;
     clock_us=1000;allocation_move=0;change_parent_on_alloc=0;bind(0,17);bind(1,18);
-#ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
+#if defined(WS63_AUDIO_PCM_CLOCK_DEADLINE) || defined(WS63_AUDIO_PCM_RX_CLOCK_BUDGET)
     clock_script_used=clock_script_at=0;
 #endif
     token_mode=1;token_events=0;publication_clock_move=0;publication_fail_at=0;
@@ -1339,7 +1344,7 @@ int main(void)
 #endif
 #if defined(WS63_AUDIO_PCM_CLOCK_CAPTURE) || defined(WS63_AUDIO_PCM_RX_CLOCK_TRACE)
     clock_failure_captures();
-#ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
+#if defined(WS63_AUDIO_PCM_CLOCK_DEADLINE) || defined(WS63_AUDIO_PCM_RX_CLOCK_BUDGET)
     clock_deadline_policy();
 #endif
 #endif

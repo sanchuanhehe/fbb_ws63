@@ -3897,3 +3897,9 @@ T301/G305实板完成。T201 RX失败全在原生LATCH，200TIMEOUT/1BUSY；G481
 源四段首末2.986043..3.039959s，非40s连续/角色交换。详情与复算见post-phase-budget
 及rx-clock-hardware-20261120-r1。旧失败/高目标/AUTO/安全恢复/SLE/RF/第三方/长测/
 M0～M5全部保留未完成。无引用构建缓存清理约400MiB，根分区现可用230GiB。
+
+2026-11-20 RX-clock-budget软件节点：独立budget1/trace2仅formal RX，普通/TX/源/
+guard原256poll；同pending请求有界续取/最终读/原参考校验，不重试SDU或改r1。
+67 C ASan/UBSan、1554工具与固定ROM ABI重核通过；四SDK/两角色ABBA硬件待冻结。
+工作区主机1888B元数据非PCM队列；IRQ/native风险未验，默认OFF。原质量FAIL及全部
+高目标/AUTO/安全恢复/SLE/RF/互通/长测继续未完成，goal ACTIVE。

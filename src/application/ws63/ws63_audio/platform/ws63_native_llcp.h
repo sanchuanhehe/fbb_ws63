@@ -118,7 +118,7 @@ typedef struct {
     uint32_t reference_sequence;
     audio_result result;
     uint8_t phase,valid,time_valid,span_over;
-#ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
+#if defined(WS63_AUDIO_PCM_CLOCK_DEADLINE) || defined(WS63_AUDIO_PCM_RX_CLOCK_BUDGET)
     ws63_clock_continuation continuation;
 #endif
 } ws63_task_clock_capture;
@@ -135,6 +135,16 @@ audio_result ws63_native_llcp_task_clock_observed(uint16_t,uint32_t,
 audio_result ws63_native_llcp_task_clock_budgeted(uint16_t,uint32_t,
     ws63_radio_task_sample *,ws63_task_clock_capture *);
 #endif
+#endif
+#ifdef WS63_AUDIO_PCM_RX_CLOCK_BUDGET
+#if !defined(WS63_AUDIO_PCM_RX_CLOCK_TRACE) || defined(WS63_AUDIO_PCM_CLOCK_DEADLINE)
+#error RX-only clock budget requires its own trace, excludes TX continuation
+#endif
+/* Explicit RX projection only. Continue the SAME256-poll pending request with
+ * the existing guarded1000us/4096poll policy and final readout. Ordinary/TX/
+ * source/guard callers retain256. Not a whole-IRQ/WCET or clock-error bound. */
+audio_result ws63_native_llcp_task_clock_rx_budgeted(uint16_t,uint32_t,
+    ws63_radio_task_sample *,ws63_task_clock_capture *);
 #endif
 /* Private live-parent input to the normal IOB constructor. The two maps are
  * deliberately distinct: LM stores LLCP bits, while IOB's legacy input needs

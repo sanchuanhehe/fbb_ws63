@@ -64,6 +64,11 @@ audio_result ws63_native_llcp_task_clock_observed(uint16_t acb,uint32_t generati
     if(capture)*capture=rx_task_capture;
     return r;
 }
+#ifdef WS63_AUDIO_PCM_RX_CLOCK_BUDGET
+audio_result ws63_native_llcp_task_clock_rx_budgeted(uint16_t acb,uint32_t generation,
+    ws63_radio_task_sample *out,ws63_task_clock_capture *capture)
+{ return ws63_native_llcp_task_clock_observed(acb,generation,out,capture); }
+#endif
 #ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
 audio_result ws63_native_llcp_task_clock_budgeted(uint16_t acb,uint32_t generation,
     ws63_radio_task_sample *out,ws63_task_clock_capture *capture)

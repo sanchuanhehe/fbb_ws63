@@ -98,7 +98,11 @@ audio_result ws63_service_timing_project(ws63_service_timing *s,uint16_t acb,uin
             .stage=WS63_RX_CLOCK_TASK};
         rx_clock_count(t,&t->attempts);
     }
+#ifdef WS63_AUDIO_PCM_RX_CLOCK_BUDGET
+    audio_result r=identity?ws63_native_llcp_task_clock_rx_budgeted(acb,generation,&s->clock,&t->current.capture):
+#else
     audio_result r=identity?ws63_native_llcp_task_clock_observed(acb,generation,&s->clock,&t->current.capture):
+#endif
         ws63_native_llcp_task_clock(acb,generation,&s->clock);
     if(identity) {
         t->current.task_result=r;
@@ -115,6 +119,19 @@ audio_result ws63_service_timing_project(ws63_service_timing *s,uint16_t acb,uin
 #ifdef WS63_AUDIO_PCM_RX_CLOCK_TRACE
     if(identity) {
         t->current.result=r;
+#ifdef WS63_AUDIO_PCM_RX_CLOCK_BUDGET
+        const ws63_clock_continuation *c=&t->current.capture.continuation;
+        if(c->valid) {
+            rx_clock_count(t,&t->continued);
+            if(c->stop<6u)rx_clock_count(t,&t->stops[c->stop]);
+            if(c->stop==WS63_CLOCK_CONTINUE_COMPLETE || c->stop==WS63_CLOCK_CONTINUE_READOUT_BUSY)
+                rx_clock_count(t,&t->completed);
+            if(t->current.task_result==AUDIO_OK) {
+                rx_clock_count(t,&t->usable);
+                if(t->rescue_used<2u)t->rescued[t->rescue_used++]=t->current;
+            }
+        }
+#endif
         if(r==AUDIO_OK)rx_clock_count(t,&t->succeeded);
         else {
             unsigned stage=(unsigned)t->current.stage-1u;

@@ -54,7 +54,14 @@ enum { WS63_REJECT_BUSY=0,WS63_REJECT_CREDIT,WS63_REJECT_QUEUE,WS63_REJECT_STATE
     WS63_REJECT_OTHER,WS63_REJECT_CLOCK_SAMPLE,WS63_REJECT_CODES };
 #ifdef WS63_AUDIO_PCM_RX_CLOCK_TRACE
 #if !defined(WS63_AUDIO_PCM_BODY_PSK4M) || defined(WS63_AUDIO_PCM_CLOCK_CAPTURE) || defined(WS63_AUDIO_PCM_CLOCK_DEADLINE) || defined(WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE)
-#error RX clock trace requires the explicit PSK4M BODY with unchanged clock policy
+#error RX clock trace requires the explicit PSK4M BODY with original TX/source clock policy
+#endif
+#ifdef WS63_AUDIO_PCM_RX_CLOCK_BUDGET
+#define WS63_RX_CLOCK_VERSION "2"
+#define WS63_RX_CLOCK_CONTINUATION "1"
+#else
+#define WS63_RX_CLOCK_VERSION "1"
+#define WS63_RX_CLOCK_CONTINUATION "0"
 #endif
 enum { WS63_RX_CLOCK_TASK=1,WS63_RX_CLOCK_PROJECT=2,WS63_RX_CLOCK_SAMPLES=4 };
 typedef struct {
@@ -75,6 +82,12 @@ typedef struct {
     ws63_rx_clock_failure current,records[WS63_RX_CLOCK_SAMPLES];
     uint32_t attempts,succeeded,failed[2],cause[2][WS63_REJECT_CODES],phase[6];
     uint32_t used,overflow,saturated;
+#ifdef WS63_AUDIO_PCM_RX_CLOCK_BUDGET
+    /* First2 successfully acquired continuations, not a PCM/callback queue.
+     * A usable clock can still fail projection or subsequent media admission. */
+    ws63_rx_clock_failure rescued[2];
+    uint32_t continued,completed,usable,stops[6],rescue_used;
+#endif
 } ws63_rx_clock_trace;
 _Static_assert(sizeof(ws63_rx_clock_trace)<=2048,"bounded RX clock metadata, not a PCM queue");
 #endif
