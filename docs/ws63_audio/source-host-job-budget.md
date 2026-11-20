@@ -247,3 +247,50 @@ OPEN2912/RX608/576/submit192/224及execute48/cancel16/kick48/configure32/main re
 队列接入，指令/ELF/sign/map/hash见work-token-sdk-20261121-r1/freeze-summary.json。
 下一立即两角色0重试安全回归，复用当前诊断配方/源slack2，旧空尾与质量FAIL保留；
 先按event-anomaly round02实际装机ELF/receipt静止核查，不追加不必要软件矩阵。
+
+### e9d66b19 / a8902177 首轮实板触发原生 LATE，停止第二轮
+
+计划固定T301/G305再T305/G301，0重试；实际仅第1轮，第二映射未执行。两次应用分区
+烧录/复位成功，正式PCM、两段源、STOP/通道保留/再次START/最终RELEASE运行完成，
+原short restart-lifecycle与MEDIA readback观察true。G305 fence为next=settled642、
+normal641+LATE1；T301 normal642，二者pending/active/completed/fault0。原严格
+all-normal门禁仍FAIL，round01留在retirement-review/safe=false，terminal aborted。
+最终引用结清/资源0/credit2/CPU恢复不等于全正常，不能写成两角色硬件验收完成。
+当前安装nonce候选node1 T23121301/node2 G23121305。下一必须按
+readiness-work-token-20261121-r1/round-01.json中实际flash receipt及
+build-work-token-node1/2-20261121-r1 ELF做静止检查，不使用旧装机偏移。
+
+本轮公开1208=454本地过期+9其它发送失败+745安全退休UNCONFIRMED；正式718=
+数字消费710+本地STOP取消8，另460补零。745到正式718的差额分账为7 UNKNOWN、
+5 native RX blocked、3进入BODY前的prestart/other、3 RX clock拒绝、7 Host准入晚、
+2 Host派发晚；队列满/副本取消/周期槽STOP取消前于正式回调均0。14原生错误描述符
+不是与UNKNOWN或每次补零的一一对应证明。两端内容/重复/ISR回调报错0，独立验证
+8个bounded正式回调CRC，非全量外部抓包。源首末实际跨度2.988704..3.060028s，
+40s仍只是观察窗。Host有限peak4180/8192，不当完整WCET/IRQ/ROM栈界。
+
+这不是nonce修复失败或迟到性能改善的因果对照：没有在设备故意注入旧回调，不能
+从一轮把LATE归因于nonce或反向声称已证明所有迟到事件隔离。软件红/绿验证仍保留，
+实板至少验证新scalar参数经真实Host队列可正常执行与释放；完整第二角色回归未完成。
+首次非正常记录有效触发，详native-event-anomaly.md。下步可依据精确event身份继续
+核查原生上游LATE触发边界，同时接回源/Host/原生发布及协议工作；不盲重试/扫phase，
+不把未知根因做成其他主线的无限前置。保持高格式低时延/AUTO和M0～M5 ACTIVE。
+
+同一UART沿既有primitive精确关联8个前缀=4接受+4拒绝，0未匹配。T301两个收据在
+cutoff后、两个在后续clock区间跨cutoff；例如ticket299的Host→flush735us、receipt后
+clock墙钟988us，ticket301生成阶段774us与Host→flush1070us。含抢占/IRQ/观察成本，
+不是纯CPU、所有454过期的逐帧归因或未来上界；无需重做已有相位/clock候选实验。
+
+证据根artifacts/ws63-audio/work-token-hardware-20261121-r1保存summary、原结果完整
+重放、selected UART、phase-update、source-prefix与review/reproduce脚本。SDK冻结
+sign SHA256 node1=59351ef85adcc68a8c5a6419931d9af5c45b92f3b46d08075cd53aad39a102d3，
+node2=ded1b36303c7bbbcb1a8dc58d8b08dd6a90e8c6b32358e4f0e968659325a83ae。
+软件源码e9d66b19，SDK/硬件冻结a8902177；原始FAIL和第2轮未执行信息不覆盖。
+只清理已完成自有SDK cache207649300B与/tmp独立CMake cache1794779929B，总计
+2002429229逻辑字节，实时进程/cwd/FD无引用，原始证据及固件保留。根分区约230GiB可用。
+清理后6份JSON/UART输出逐字节一致；新2406输入索引SHA256：
+d8c0ef0331f46f7c5fff9d5e8cbbfa8e25eb4f27f4dd3c59086fd20d221f68e5，
+此前2541输入全部重核；另pin原common库与fsm对象/反汇编，详input-sha256/seal。
+复现（仓库根/Python3，完全离线，不烧录/复位）：
+  python3 artifacts/ws63-audio/work-token-hardware-20261121-r1/reproduce.py
+初始红测、pinned Git红测及编译头文件缺失的fixture失败均保留，软件通过不算硬件
+全通过；没有RF/唯一封装/第三方、校准E2E、安全恢复、SLE或长测新完成声明。

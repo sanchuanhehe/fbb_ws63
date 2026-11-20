@@ -7217,3 +7217,13 @@ OPEN2912/RX608/576/submit192/224及execute48/cancel16/kick48/configure32/main re
 队列接入，指令/ELF/sign/map/hash见work-token-sdk-20261121-r1/freeze-summary.json。
 下一立即两角色0重试安全回归，复用当前诊断配方/源slack2，旧空尾与质量FAIL保留；
 先按event-anomaly round02实际装机ELF/receipt静止核查，不追加不必要软件矩阵。
+
+2026-11-21 nonce安全回归首轮T301/G305按原门禁中止1/2、0重试，第二角色未执行。
+G305原生LATE1：641正常/642结清；首次记录得到event/group417、MATCHED调度、maprev5、
+lease held0、原回调返回0/active1→0，非空口成功，缺callback CPU时刻/上游原因仍UNKNOWN。
+T301全normal，资源0credit2/CPU恢复不等于all-normal通过，round01 safe=false保留。
+短STOP/reSTART/RELEASE及MEDIA观察true，原quality FAIL；正式718=消费710+STOP8，
+454过期/9其它发送失败/7 UNKNOWN/460补零分账。当前nonce D T301/G305依work-token
+round01真实receipt/ELF preflight。源实段2.988704..3.060028s，Host有限peak4180/8192。
+精确清理2002429229B可重建cache/6输出复算/2406输入封存/旧2541重核，详source-host-
+job-budget.md及native-event-anomaly.md。不再盲重试或延误主线；原高目标/M0～M5 ACTIVE。

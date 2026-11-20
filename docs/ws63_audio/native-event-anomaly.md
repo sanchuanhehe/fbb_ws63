@@ -146,8 +146,8 @@ admission-late and16 dispatch-late frames remain separate categories. UNKNOWN
 is not air loss.15 formally delivered tail frames cancelled by local STOP are
 not successful consumption. TX retirement1400 is still UNCONFIRMED.
 
-Current installation is D node1 T23121305/node2 G23121301,RELEASE/quiet/CPU
-resumed. Authoritative receipts:
+At the end of those two rounds installation was D T23121305/G23121301,
+RELEASE/quiet/CPU resumed. Later work below replaced it. Those receipts:
 artifacts/ws63-audio/readiness-event-anomaly-20261121-r1/round-02.json.
 ELFs and signed images:
 - build-event-anomaly-node1-20261121-r1/ws63-audio-sign.bin SHA256
@@ -209,3 +209,49 @@ Index,seal,summary,source-prefix,review/reproduction scripts and all raw evidenc
 are in event-anomaly-hardware-20261121-r1. Old FAILs and original gates remain.
 No header-owner/standard air/RF/third-party/calibrated E2E/security/recovery/long
 test or full PCM acceptance follows from this milestone. M0–M5 stays ACTIVE.
+
+## First exercised hardware witness: Host-token safety regression
+
+Subsequent sourcee9d66b19/freezea8902177 changed ONLY normal Host work publication
+identity,not the scheduler/clock/PHY/media policy. Its fixed two-role regression
+stopped after1/2,zero retries,at G305 LATE1. Second role NOT executed; original
+all-normal/quality FAIL and safe=false remain. Current images are
+build-work-token-node1/2-20261121-r1,T301/G305,both RELEASE/quiet/CPU resumed.
+Next preflight MUST use readiness-work-token-20261121-r1/round-01.json receipts.
+Software nonce red/green and actual SDK scope are in source-host-job-budget.md.
+
+Exact first captured G305 identity (task-only retired output):
+- parent1/child1/installation1/role0/handle1,kind LATE,event16=417,expandedgroup417;
+- before:next418,settled417,pendingbitmap1,completed0,active1;
+- original callback result0,active-after0; all642 references eventually settled,
+  normal641+late1. Raw result0 is callback return,not TX/air/peer success;
+- program_event417 MATCHED,local87460/fine0,remote87459,maprevision5,
+  effective82960,reference564,reference_age_us1564;
+- SED mapffffffc7ffffffefff0f,cooperative lease_sequence2/held0/intent0;
+- seen1/capacity1/omitted0/saturated0,integrity checks pass;
+  callback_CPU_time_available=false,all_native_events_normal=false.
+
+T301 counterpart reported seen0,normal642. This is one local matched scheduled
+snapshot,not proof that peer used the same map in event417. First-eight pair map
+checks passed separately; do not extend them to all later events. Lease0 only
+excludes an active recorded cooperative lease at capture; it does not exclude
+prior control work,IRQ contention or indirect scheduler effects. No exact
+callback CPU time,caller PC,upstream native predicate or event417 RF capture is
+present. Map effective/remote fields share a recorded timeline,but must not be
+subtracted from TCXO/source clocks as if they were physical callback timestamps.
+Do not label the event air loss,MIC/CRC,Host late,PCM or STOP cause from this data.
+
+Evidence now closes the missing **which native event** interface. It does NOT
+close why the native scheduler invoked LATE. Old G301 LATE and other historical
+faults remain independent; neither board dependence nor role-only causation is
+proved by these few rounds. Original gates stop new rounds; resources being
+safe does not waive the gate. Do not rerun the same image just to seek a clean
+sample. Keep the recorder with future required protocol/recovery/data-path work;
+if more diagnosis is needed,target the upstream call/predicate rather than
+adding another full timing sampler or changing cache/r1/credit/radio.
+
+Raw UART,original replay,first witness and final independent resource snapshots:
+work-token-hardware-20261121-r1 / readiness-work-token-20261121-r1. Software,
+SDK,hardware and original FAIL remain separate. New2406-file SHA index and exact
+reproduction/cleanup record are documented in source-host-job-budget.md.
+M0–M5/high-format/low-latency/AUTO remain ACTIVE.

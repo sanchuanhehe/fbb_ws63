@@ -8577,3 +8577,9 @@ Normal/relay Host work publication identity:
   tests do not access devices or flash/reset. Token exhaustion is test-only
   injection,not a production setter. See source-host-job-budget.md for pinned
   native callback ABI,retained red failure and software/hardware separation.
+
+  e9d66b19/a8902177 hardware regression stopped after1/2 at native LATE1;
+  second role unexecuted,0 retries. Matched first event417 metadata is valid,
+  original normal-event/quality FAIL preserved. Use work-token round01 actual
+  installed-image receipts for future preflight,not event-anomaly round02.
+  Offline replay/cleanup and real bounds are in source-host-job-budget.md.
