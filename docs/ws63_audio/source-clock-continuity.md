@@ -86,3 +86,88 @@ observe 入口80B，compare32B；submit224B、原OPEN选择路径2912B、RX608/5
 下一立即固定两轮实板，旧装机仍 publication A T305/G301；先按该旧 ELF 与
 `readiness-publish-atomic-20261120-r2/round-04.json` 的真实 flash receipt 取独立静止快照。
 新候选不能用于解释旧内存。参数不动，旧资源未安静不得烧录，原质量 FAIL 继续保留。
+
+## 两角色实板与独立复核
+
+实现 `8329542d`，冻结 `9c859293`，固定两轮0重试：T301/G305、T305/G301。
+`artifacts/ws63-audio/readiness-source-clock-20261120-r1/` 保存旧ELF preflight、冻结
+SHA、完整烧录/捕获命令、实际flash receipt与postflight；新两SDK均已执行实板。
+
+正常OPEN、首事件map身份、PSK/MCS readback、实际phase更新、正式BODY接收链、
+STOP/reSTART/RELEASE及退休均留证。两轮原quality均FAIL；首轮G305空DRAIN的原
+nonempty-tail coverage FAIL保留，第二轮原lifecycle通过。两轮4端native fence
+均normal、13资源/公开池0、credit2、worker allocated=deleted=freed=1、CPU正常恢复。
+当前装机 C T305/G301 RELEASE，下一必须用 `round-02.json` 的真实receipt/本轮ELF。
+
+两轮8段源first-to-last实际 `2.986320..3.039979s`，不是40s持续PCM；40s仅观察。
+完整raw/frozen observer/逐段时长、CRC、资源独立审查：
+`artifacts/ws63-audio/source-clock-hardware-20261120-r1/summary.json`。
+16条正式回调CRC样本独立复算正确，内容错误/重复/ISR应用回调计数0；有限已交付样本
+不能证明RF唯一封装、所有丢失原因或第三方互通。
+
+### 条件组轴与源/Host时间
+
+连续性仅保留每端**第二段源流**；四端1199次已分配组全部比较成功，0失配/饱和。
+计数与receipt assigned一致，原始 clock/reference/窗口由独立Python复算一致。
+
+| 轮次/角色 | 比较次数 | 条件残差极值包络us |
+| --- | ---: | ---: |
+| 1 T301 | 295 | [-258,186] |
+| 1 G305 | 305 | [-167,258] |
+| 2 T305 | 295 | [-276,161] |
+| 2 G301 | 304 | [-258,163] |
+
+三类快照允许同一点重复；本轮每端distinct3，其他1187个点未保存轨迹。
+仅极值覆盖成功比较，不提供斜率、逐帧完整过程或物理漂移/误差上界。
+本轮条件模型中未见毫秒级持续偏移，不能因此宣称时钟已物理校准。
+参考/参数切换可能在首段发生，本观测不覆盖被丢弃的首段连续轨迹；独立phase audit
+通过也不补造该轨迹。
+
+12份保留快照的本地墙钟分区见 `continuity-analysis.json`：生成完成→receipt前
+1006..2068us，完整SDU receipt括号3..12us，receipt后→clock前140..952us，
+clock sample16..24us，clock后→observed24..796us；总1219..2300us。
+这些是按残差极值/末次挑选的样本范围，**不是各阶段全体极值或CPU耗时/WCET**。
+所有端点时间在同板TCXO域，未直接相减两板时钟。
+
+第二段原拒绝分项（`last-stream-stage-split.json`）合并两轮：T QUERY_CLOCK6、
+SELECT198（receipt进入已迟129，取钟/后续后迟69）、PUBLISH106、accepted286；
+G CLOCK0、SELECT52（entry33/clock19）、PUBLISH100、accepted457。
+这里CLOCK只是原阶段名，不能将SELECT或整个墙钟归为锁存慢/打印/空口丢失。
+1199=1205次提交尝试−6次取钟前置失败，不与两段总数2411混用。
+
+### 保留失败与分账
+
+```
+2411公开接受 = 921本地过期 + 14其它本地失败 + 1476原生编程/安全退休
+1476 = 5 nativeTX→peer入队UNKNOWN + 4 RXblocked + 8 BODY前其它
+     + 19 RXclock拒绝 + 44 Host准入迟拒 + 23 Host迟派发 + 1373正式有效交付
+1373正式 = 1354数字消费 + 19本地STOP策略取消
+```
+
+另源skip6、native错误描述符9、补零988分别报告。native错误与5个UNKNOWN未逐帧
+对应；UNKNOWN不命名无线丢包。988补零未全部逐帧结案，不能因总账闭合称已归因。
+1476退休均UNCONFIRMED，只证明底层停止引用/credit可收，不是空口成功或对端交付。
+
+当前失败仍以共享Host响应/完整SDU进入前后等待和实际装载预算为优先；不支持继续
+盲调TX取钟或扩大IRQ临界区，也不支持直接减setup1000。下一核 generation→公开
+接受→Host完整SDU receipt 的真实调用/排队成本、与共享Host工作/源到期的关系，
+再将有证据的响应预算接回现有business planner及正常生效流程。不得以移动r1、
+扩大缓存/credit、降低格式或仅放宽验收器解决。短测没有证明所有异常/安全路径界。
+
+## 清理、封存和剩余边界
+
+已核真实主机无活动引用，仅删除本轮 `src/output/ws63/acore/ws63-liteos-app` 与
+`/tmp/ws63-source-clock-20261120-r1/build`，共530560854B可重建cache；配置/清单保留在
+`artifacts/ws63-audio/source-clock-cleanup-20261120-r1/`。根分区约230GiB可用。
+清理后12份独立回放输出逐字节一致；两轮原 control-result 完整JSON相同。
+
+本轮2525文件索引 `source-clock-hardware-20261120-r1/input-sha256.json` SHA256
+`721e9ed505ae0673e7f0f54acfb511af924866ee666dd994a9f3a2d445633f96`；
+此前publication索引5683文件全部重新校验，SHA
+`5c186c13d32b1eb6e833b7e01c9ea573e0dd01280424b4d559d71c31f54572fa`。
+未删除固件、原始UART、失败SDK/报告、ROM/Flash、r40、16B或宽窗口证据。
+
+有限Host水位最大4084/8192（门禁≤7168），非所有调用链/IRQ/ROM异常的完整界。
+源码/工具无剩余未提交；原有`.gitignore`和20个无关iso_probe未跟踪文件保持原样，
+不暂存、不删除。高格式双向加密/低时延、AUTO、恢复/安全/SLE、校准E2E、唯一空口
+封装/第三方、逐补零、1h/24h及M0～M5仍未完成，goal ACTIVE，候选未推广。

@@ -7052,3 +7052,12 @@ delay累积。先用已有投影比较组轴连续性并扣除正常phase变化�
 组件静态+664B，observe80B/compare32B，所选OPEN/RX/submit帧未变；非完整内存/栈界。
 下一立即固定两角色各1轮硬件，旧publication A T305/G301的真实receipt/ELF先静止
 核查，候选不用于旧快照。原质量/地图/实际读回/安全退休门槛不变，不重复软件矩阵。
+
+2026-11-20 源组连续性两轮0重试闭环：1199末段条件比较[-276,+258]us，不是物理漂移
+界；12样本完整SDU进入前等待1.0..2.1ms，原最后流T SELECT198/entry129/clock69及
+PUBLISH106，G52/33/19/100。下一核源到公开接受/Host receipt/共享Host工作的真实
+责任与预算，复用既有business/资源planner；不盲改时钟/门槛/IRQ/r1/cache/credit。
+两原quality FAIL、首轮空DRAIN覆盖FAIL保留；4端正常退休资源0/credit2/CPU恢复。
+当前source-clock C T305/G301 RELEASE，必须按新round02回执/ELF preflight。2525
+证据封存、旧5683全重核、12输出清理后复算和531MB精确cache清理见source-clock-
+continuity.md。高格式低时延/AUTO/安全恢复/SLE/RF/E2E/长测/M0～M5继续ACTIVE。
