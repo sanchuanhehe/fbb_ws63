@@ -4113,3 +4113,8 @@ core-fault-attribution.md；下一回持续供给与Host预算，不把重复短
 预检/实际源origin/独立枚举观测，保留原READY包络/A/R/r1/cache/credit/PHY和全部检查。
 不是更改交付目标或WCET证明；较早生成可能增加生成到消费时延。详source-phase-
 budget.md，下一4SDK/固定ABBA两角色立即实板，不追加重复软件矩阵。goal ACTIVE。
+
+212c1d49 source-slack四SDK均77链接审计过，A/B组件输入155912B/OPEN2912/RX608/576，
+源预检128/phase112/model80B，非全RAM/栈界；旧两完整JSON当前工具重放相同仍FAIL。
+冻结见source-slack-sdk-20261120-r1；下一立即ABBA4轮，先当前channel-fault round02
+真实ELF/receipt静止核查。默认OFF、不推广，原参数和goal/M0～M5未变。

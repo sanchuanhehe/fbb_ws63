@@ -283,3 +283,5 @@ independent budget oracle enumerates1000 cases for both objectives. Newly
 added policy-marker fixture initially supplied string names to a numeric-
 fields parser; corrected without loosening its exact marker comparison and
 retained the initial failure. No new SDK/HIL result yet.
+
+SDK freeze (source212c1d49): all4 same-source A/B node1/2 builds passed77 linked audits each. Full manifests/ELF/map/sign/linked.asm and hashes are retained in source-slack-sdk-20261120-r1/freeze-summary.json and build-source-slack-*. Component SRAM input sum155912B, selected OPEN2912B; selected RX capture/projection608/576B, submit192/224B. A/B source_window128B,plan_source_phase112B,source-phase model80B. These are selected static paths, not complete task/ROM/IRQ/context bounds. Two current-tool whole-JSON replays of old channel-site runs match exactly and retain FAIL (source-slack-software.../legacy-replays.json). Hardware not yet executed; next frozen ABBA is immediate, subject to actual old receipt/ELF quiet preflight.
