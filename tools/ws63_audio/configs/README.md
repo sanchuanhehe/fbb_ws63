@@ -454,3 +454,8 @@ Both snapshots precede owner interpretation. First native/core/map/resource faul
 stops later rounds; original quality/empty-tail failures stay visible. Build and
 Python observers do not operate devices. See source-host-job-budget.md for exact
 boundaries, frozen inputs and the distinction between placement and performance.
+
+The diagnostic-placement ABBA stopped2/4 at original native CANCEL2 gate on
+G305; reverse mapping was not run,no retries. Do not resume. Candidate remains
+OFF and unpromoted; quality failures retained. Current B T301/G305 receipt/ELF
+and exact snapshot/review/reproduction are in source-host-job-budget.md.

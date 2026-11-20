@@ -1,3 +1,13 @@
+2026-11-21 source diagnostic placement hardware result
+  Fixed ABBA stopped at2/4 on original G305 native CANCEL2 all-normal gate;
+  no LATE/fault or retry,reverse rounds not executed. A/B formal668/645,
+  consumed661/635; opposite direction effects,no consistent benefit,no promotion.
+  Whole job timings include moved diagnostics; shorter metadata interval is not
+  a saving claim. Actual source2.988557..3.050714s/stream,not40s continuous media.
+  Original quality FAILs/resources/three byte-equal replay outputs and current
+  B T301/G305 receipt/ELF are in source-host-job-budget.md. Do not resume stopped
+  ABBA. No309/E310 operation or RF result; full goal remains active.
+
 2026-11-21 source diagnostic placement candidate (default OFF)
   --pcm-source-trace-defer moves existing source_clock_observe arithmetic after
   native result/timestamp metadata, still under the same task-owned busy flag.

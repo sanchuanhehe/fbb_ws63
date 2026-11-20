@@ -613,3 +613,69 @@ B与A所有pcm_/native_配置字段仅pcm_source_trace_defer_version0→1；四�
 下一立即按已提交ABBA四轮配方，当前装机parent-entry T305/node1、G301/node2真实
 receipt/ELF双端preflight后才烧录。每端两代名义3s，40s只观察，0重试；原quality、
 核心/首map/native异常和资源门禁保留。尚无B硬件收益或RF结果，goal ACTIVE。
+
+## 2026-11-21 诊断移位实板：固定ABBA在原CANCEL门禁停止2/4
+
+源771ab1fe/SDK冻结2a19cd5c；复用已授权301/305，未操作309/E310/参考树。按预注册
+先A T301/G305、再B同映射，2/4轮、0重试；B G305原all_native_events_normal=false，
+因而B反向和A反向两轮未执行，不能写成角色交换完成。每端两段实际源span见下表，
+40s只观察。全原始UART、四次真实flasher终态receipt和两个原完整control-result FAIL
+保留；冻存observer重放两份完整JSON均同值，独立再复现summary及两JSON三输出字节相同。
+
+|轮/板|两段源产生|正式RX|数字消费|补零|STOP取消已交付尾帧|两段实际源span/s|
+|---|---|---:|---:|---:|---:|---|
+|A T301|300+300|200|193|396|7|2.988557 / 2.991829|
+|A G305|304+305|468|468|115|0|3.050714 / 3.040631|
+|B T301|295+298|471|461|127|10|2.989202 / 2.988854|
+|B G305|306+304|174|174|382|0|3.050436 / 3.030151|
+
+A总1209源/691原生接受/518下交拒绝/668正式/661消费/511补零；B对应1203/688/515/
+645/635/509。两方向变化相反，没有一致收益，默认OFF不推广，也不继续追加矩阵。
+每端END报告bad/duplicate0，但原sampled_formal_business_content等完整元数据/质量
+检查仍false；不能把END零错误或前缀匹配升格为完整逐帧独立内容/周期/RF通过。
+
+原截止与正式交付分账继续保持：A 691原生接受−683对端周期映射=8 UNKNOWN，
+683=668正式+10准入迟拒+5派发迟；B 688−673=15 UNKNOWN，673=645+23+5。
+668=661消费+7 STOP取消，645=635+10取消；1020补零未全部逐帧关联，不能凭计数结案。
+A TX_OUTCOME691 UNCONFIRMED/517 expired/1 failed；B687/499/17，completed/cancelled
+均0。B原生接受比UNCONFIRMED多1，不能把17 failed全等同于515下交拒绝；缺乏完整
+逐ticket终态因果时保留该边界。安全退休不等于空口或对端收到。
+
+停测门禁的精确定义：B G305 native fence next=settled641、normal639、cancelled2、
+late/skipped/fault/pending/completed均0；这是原生调度CANCEL两次，**不是LATE故障**，
+也不是应用尾帧取消或两个PCM丢失。源码evt_task_gle_iob_cancel_cbk→group_finish(kind2)
+→event_program(cancelled1)计此项；first-anomaly快照只收NORMAL以外的完成回调
+LATE/SKIPPED，不收program CANCEL，所以seen0不矛盾，也不排除取消。本轮没有取消
+事件号/精确时刻/上游原因，不能推定是STOP、无线冲突或诊断移位造成。原all-normal
+门禁保留，安全退休不能清除该FAIL；后续应在既有CANCEL入口补最小身份证据，而非
+盲跑、调相位或新增长期框架。
+
+完整source job末代墙钟：A T/G max7228/8689us、B13383/6431us；overrun243/274和
+291/122。包含抢占/IRQ/等待与后移诊断，不是纯CPU/WCET，有限最大值也不是完整界。
+不能用缩短selected/finished探针区间宣称节省Host总时间。B仍每assigned SDU一次
+source-clock比较，placement/continuity独立观测通过；只是契约/记录完整，不是收益。
+
+四端首8live-map及原core/元数据/退休安全检查通过；各两paused CYCLE_NATIVE
+free2、queued/inflight/done0，同一ISO epoch内STOP/reSTART/最终RELEASE记录保留。
+G侧正常DRAIN尾帧消费和T侧隔离STOP_CANCEL分别在bounded-ledgers.json原记录中，
+不混作一项。最终13音频资源字段0；worker allocated/deleted/freed各1，pending/fault0，
+CPU均恢复。未使用fault-only frozen_public全0不解释为credit0；正常credit2来自cycle。
+Host有限峰3924/3912/3924/4084B，size8192、overflow0，非完整IRQ/ROM安全上界。
+
+证据readiness-source-trace-defer-20261121-r1下matrix-plan、各round/review、双端
+pre/postflight、终态和四烧录receipt；control-source-trace-defer-*原完整FAIL及冻结工具；
+独立source-trace-defer-hardware-20261121-r1/summary.json、bounded-ledgers.json、
+review.py/reproduction.json。5307输入索引input-sha256.json SHA
+93a7bc76c7ec77064f8dda3003abf83d4ed01d3c98b007674d95b8898f3910e5。
+复现（新目录，不操作硬件）：
+  python3 artifacts/ws63-audio/source-trace-defer-hardware-20261121-r1/review.py <全新artifacts目录>
+三结果已在reproduced逐字节复现，不重写原UART/terminal/control-result。
+
+当前装机B node1 T301/node2 G305，静止。下一操作先用flash-source-trace-defer-02各板
+metadata.json和build-source-trace-defer-b-node{1,2}真实ELF核对，不再用parent-entry镜像。
+本隔离小里程碑结束，不把未推广候选变成RF前置。RF309当前仍厂测镜像，正常IOB入口
+需临时音频应用写入；按用户禁止自动扩大301/305授权的要求，具体309改写确认仍待答。
+备份/恢复范围、候选、有限窗口及E310 OEM2R2T RAM/生产恢复资产已就绪，获授权后
+新鲜owner交接再执行原四轮RF，不要求改变已接定向耦合器。正常IOB309/IQ/精确关联
+均0；本轮不修改封装/长度/地址/PHY/cache/r1/2ms/credit，也不关闭唯一空口owner疑点。
+高格式低时延、AUTO、安全恢复、普通SLE、长测及M0～M5保持ACTIVE/未完成。

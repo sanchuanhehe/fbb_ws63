@@ -4430,3 +4430,11 @@ F/D/P0、320B业务、缓存/r1/2ms/credit/无线参数，也不把接收端准�
 source-freeze/input-sha256.json SHA
 847c01b24ade725882637a0dd3cd18308f8c89fa9c59d8ca2009de237116745e，前两阶段输入索引
 均重核保留。原生封装、同包RF判别、两角色四轮及生产镜像实际恢复继续未执行。
+
+2026-11-21 本机诊断移位隔离节点已结束：预定ABBA在2/4因G305 native CANCEL2的原
+all-normal门禁停止，反向未跑、0重试，未推广。两板仍经BODY/正式callback/sink，
+但完整质量两FAIL保留；无309/E310/参考树写入、无RF新包，F/P0/D/封装责任不变。
+现B T301/G305资源静止，后续用source-trace-defer round02实际receipt/ELF。具体结果见
+source-host-job-budget.md最新节。309临时应用改写授权仍待答，复用已准备备份/恢复及
+OEM RX2接入，不要求改线；具体许可解除后接原已冻结正常IOB+被动RF四轮，而非把
+这个未推广候选或未知封装解释变成长期前置。高目标及M0～M5继续未完成。

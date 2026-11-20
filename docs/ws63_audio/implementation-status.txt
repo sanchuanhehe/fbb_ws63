@@ -4266,3 +4266,12 @@ SRAM输入156420/OPEN所选2912/submit224/诊断80不增，非完整IRQ/ROM/WCET
 命令/实际FUNC/栈在source-trace-defer-sdk-20261121-r1。下一立即固定ABBA两角色实板，
 先当前parent-entry round02真实receipt/ELF静止核查；不改协议/媒体时限、不称收益，
 RF309授权仍待答，完整goal ACTIVE。
+
+2026-11-21 771ab1fe/2a19cd5c诊断移位ABBA实际在2/4停，0重试，反向两轮未执行。
+B G305为native cancelled2而非LATE（late/fault0），原all-normal门禁保留；取消事件身份/
+上游原因无证据，不归因STOP或无线。A/B正式668/645、消费661/635、补零511/509，
+末代完整job方向变化相反，无一致收益，候选默认OFF不推广。两原质量FAIL及重放保留。
+实际源每段2.988557..3.050714s（非40s持续），资源13项0/credit2/
+worker退休/CPU恢复，Host有限峰4084/8192非完整界。当前B T301/G305依source-trace-defer
+round02真实receipt/ELF preflight；5307输入和三输出字节复现见source-host-job-budget。
+隔离节点结束，RF309写入仍按用户范围约束待答，不改物理接线，IQ0；goal全目标未完成。
