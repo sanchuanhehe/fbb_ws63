@@ -668,7 +668,7 @@ def discovery_radio_link(assembly,connect=False):
     return dict(scope='compiled SDK radio/copy/codec call edges; not runtime/PCM/interop acceptance',checks=checks)
 
 
-def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False,secure=False,service_timing=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,cold_control=False,pending_start=False,start_hold=False,hold_selected=False,pending_tail=False,*,media_update=False,stop_cancel=False,stop_slow=False,body_transport=False,body_periodic=False,symbols=None,ready_project=False,relay_source=False):
+def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False,secure=False,service_timing=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,cold_control=False,pending_start=False,start_hold=False,hold_selected=False,pending_tail=False,*,media_update=False,stop_cancel=False,stop_slow=False,body_transport=False,body_periodic=False,symbols=None,ready_project=False,relay_source=False,rx_clock_trace=False):
     """Require boot, public API and owning Host-worker call edges, not just symbols."""
     edges={
         'boot_selects_policy':('audio_task','audio_ws63_init_policy'),
@@ -885,6 +885,17 @@ def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,pla
                 body_current_axis=('ws63_service_update_submit_periodic','ws63_service_timing_submit_periodic'),
                 body_cutover_axis=('ws63_service_update_submit_periodic','ws63_service_timing_submit_periodic_cutover'),
                 body_same_encoder=('ws63_service_timing_submit_periodic_cutover','ws63_service_timing_submit_periodic'))
+    if type(rx_clock_trace) is not bool:raise ValueError('explicit RX clock link scope required')
+    if rx_clock_trace:
+        if not (service_timing and body_periodic and ready_project) or clock_capture or clock_deadline or clock_provider:
+            raise ValueError('RX-only clock audit requires unchanged ready BODY clock policy')
+        edges.update(task_clock_uses_bounded_latch=('ws63_native_llcp_task_clock_observed','ws63_native_clock_latch_observed'),
+            ordinary_task_clock_uses_same_capture=('ws63_native_llcp_task_clock','ws63_native_llcp_task_clock_observed'),
+            ordinary_latch_uses_same_transaction=('ws63_native_clock_latch','ws63_native_clock_latch_observed'),
+            rx_uses_projection_trace=('resolve_receive','ws63_service_timing_project_rx'),
+            rx_trace_uses_owned_workspace=('ws63_service_timing_project_rx','project_rx_owned'),
+            rx_captures_actual_task_bracket=('project_rx_owned','ws63_native_llcp_task_clock_observed'),
+            rx_converts_protocol_target_window=('project_rx_owned','audio_radio_task_project'))
     tx_sdu_map=service_tx_submit_link(disassembly,edges['channel_preserves_source_origin'][1],body_transport=body_transport,body_periodic=body_periodic,symbols=symbols,media_update=media_update and body_periodic)
     checks={}
     for label,(caller,callee) in edges.items():
@@ -1796,6 +1807,9 @@ def main():
         raise RuntimeError('linked before-source selection mismatch')
     if (b'WORK_SUBMIT_DRAIN version=' in raw.read_bytes())!=a.pcm_submit_drain:
         raise RuntimeError('linked submission wake drain selection mismatch')
+    if any((marker in raw.read_bytes())!=a.pcm_rx_clock_trace for marker in
+           (b'RX_CLOCK_SCOPE version=1 ',b'RX_CLOCK_FAILURE version=1 ',b'RX_CLOCK_NATIVE version=1 ')):
+        raise RuntimeError('linked RX-only clock trace selection mismatch')
     clock_marker=b'SERVICE_CLOCK_FAILURE version='+ (b'3' if a.pcm_clock_deadline else b'1')+b' '
     if (clock_marker in raw.read_bytes())!=a.pcm_clock_failure_capture:
         raise RuntimeError('linked clock failure capture selection mismatch')
@@ -2102,7 +2116,7 @@ def main():
         (out/'receive-admission-link-audit.json').write_text(json.dumps(linked_receive_admission(disassembly,out,a.pcm_due_priority,revision=2,cold_control=a.pcm_cold_control),indent=2)+'\n')
         (out/'rx-notification-link-audit.json').write_text(json.dumps(linked_rx_notification(disassembly),indent=2)+'\n')
         if not a.device_discovery and not a.peer_discovery:
-            (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,a.pcm_cold_control,a.pcm_pending_start_rx,bool(a.pcm_start_hold_node),a.pcm_start_hold_node==a.control_node,a.pcm_due_after_source,media_update=a.iob_media_update,stop_cancel=a.pcm_stop_cancel,stop_slow=bool(a.pcm_stop_sink_node),body_transport=a.pcm_body_transport,body_periodic=a.pcm_body_periodic,symbols=nm,ready_project=a.pcm_ready_project,relay_source=a.pcm_relay_source),indent=2)+'\n')
+            (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,a.pcm_cold_control,a.pcm_pending_start_rx,bool(a.pcm_start_hold_node),a.pcm_start_hold_node==a.control_node,a.pcm_due_after_source,media_update=a.iob_media_update,stop_cancel=a.pcm_stop_cancel,stop_slow=bool(a.pcm_stop_sink_node),body_transport=a.pcm_body_transport,body_periodic=a.pcm_body_periodic,symbols=nm,ready_project=a.pcm_ready_project,relay_source=a.pcm_relay_source,rx_clock_trace=a.pcm_rx_clock_trace),indent=2)+'\n')
         if a.pcm_baseline_journal or a.pcm_body_periodic:
             journal_audit='body-periodic-control-journal-link-audit.json' if a.pcm_body_periodic else 'baseline-journal-link-audit.json'
             (out/journal_audit).write_text(json.dumps(baseline_journal_link(disassembly,body_periodic=a.pcm_body_periodic),indent=2)+'\n')

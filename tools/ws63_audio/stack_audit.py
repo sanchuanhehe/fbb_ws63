@@ -292,6 +292,16 @@ def clock_path(rows,path):
     """Follow the optional actual wrappers; absent edges stay unknown."""
     names={r['name'] for r in rows}
     if not names.intersection(('ws63_native_llcp_task_clock_observed','ws63_native_clock_latch_observed')):return path
+    if 'resolve_receive' in path and 'ws63_service_timing_project_rx' in names:
+        # The RX-only owner adds no retry or provider. Follow its real helper,
+        # not the legacy wrapper (still present for ordinary callers).
+        expanded=[]
+        for name in path:
+            if name=='ws63_service_timing_project':expanded+=['ws63_service_timing_project_rx','project_rx_owned']
+            elif name=='ws63_native_llcp_task_clock':expanded.append('ws63_native_llcp_task_clock_observed')
+            elif name=='ws63_native_clock_latch':expanded.append('ws63_native_clock_latch_observed')
+            else:expanded.append(name)
+        path=expanded
     result=[]
     for i,name in enumerate(path):
         previous=path[i-1] if i else None

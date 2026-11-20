@@ -2582,3 +2582,10 @@ owner调用的 rx_clock_report 专化为 .constprop 变体，原审计要求唯�
 原ELF、sign和失败日志保留于 build-rx-clock-node1-20261120-r1 / rx-clock-sdk-20261120-r1；
 该候选未烧录。仅给新报告边加既有 noinline/noclone 属性保持可审核函数边界，不删除
 或放宽 quiet 调用检查，不改变报告入口/数据/时序。修订后另建 r2 两节点候选。
+
+r2 的新 quiet/observed 调用审计已通过，继续触发旧 pcm-session 审计的三条固定
+legacy RX/clock 边拒绝；该候选同样未烧录。为新 typed opt-in 显式核对 resolve →
+project_rx → owned → observed → bounded latch，以及 owned → 条件投影；普通/TX
+wrapper另核，旧构建仍使用原边。用r2真实ELF离线重审108边全通过，不拿函数存在
+替代调用。栈路径也沿真实helper而非未被RX调用的旧wrapper。1551工具重跑通过。
+加入链接图中RX_CLOCK marker与选项一致性检查，下一 r3 为相同C源码的完整构建。
