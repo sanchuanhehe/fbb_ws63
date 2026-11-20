@@ -2675,3 +2675,49 @@ python3 artifacts/ws63-audio/rx-clock-hardware-20261120-r1/review.py /tmp/ws63-r
 目录matrix-plan/round-01/driver，清理清单与脚本独立保留。当前未提交仅原有.gitignore
 和20个iso_probe文件，不隐藏/删除/混入提交。后续依据LATCH证据实施安全取得修复，
 保留全部原质量门槛；此取证节点不能关闭当前goal。
+
+2026-11-20 接85e2b46a：已准备SDU与入口RX的局部排序候选，默认OFF
+
+先复核HEAD/status/无活动HIL，保留原.gitignore/20个iso_probe，上一轮为实质进展。
+四轮RX-only Controller证据仍原样封存。两映射B的T发送过期307/254，A85/83；现有
+最新代first4源记录显示，B源开始生成可晚于绝对due约1.7..1.9ms，公开接受后还有
+Host等待。部分发布拒绝选定时尚有几百us，原生入口已越截止；同ticket IRQ/task
+区间包含抢占，不能当CPU耗时或直接解释全部丢弃。CYCLE_TRANSPORT是逐代TX账，
+SERVICE_REJECT_SCOPE仅最新代；未把后者混作两代累计。生产推迟的具体原因仍未证明，
+不直接删除relay的urgent RX/control保护。
+
+代码直接事实：relay已复制PCM到原公开池后，Host根入口先跑BODY task service0，
+才pcm_priority_pass（原flush），而flush本身保留session/peer STOP/security刷新、
+TX前有界native ingress和TX后BODY task service1。对已经排队的完整SDU，入口RX
+处理可能占用剩余收集预算。这条候选只减少其中有充分未来期限时的重复前置等待，
+不是完整原因闭合，更没有把SourceJob3ms/Host2ms变成实测最坏界。
+
+新--pcm-prepared-tx-first（typed version1），只用于当前PSK4M ready、retained relay、
+RX-only Controller路径；排除held-first、Host continuation、mid-control入口实验。
+原生产者准入/调度/绝对相位不改。实际Host读取当前parent/stream/core state、成功
+relay_job/ticket、held receive due和sink due；以查询后的NOW比较共享业务模型的
+Host2000+clock250=2250us工程lead。没有已准备SDU、合法入口内STREAM/副本代次不符，或已到期/
+临近deadline/期限查询异常/零时刻/溢出，保持原RX-first；入口parent/任务所有者
+等参数错误沿原异常出口失败关闭，不以偏好替代合法性。无截止点的BUSY只表示没有
+已持有的期限，不证明没有新到native数据；原TX前有界接收仍重复完整准入。
+
+确有准备副本且已知期限均远于lead时：原pcm_priority_pass/flush→原入口service0。
+否则：原入口service0→原priority/flush。入口service0每个成功分支一次，原TX前
+native ingress、TX后service1、正常control/STOP/security/resource检查全部保留；
+不移动r1、2ms、本地sink轴、A/R、PHY、池、credit或BODY。偏好不是提交/交付授权，
+发送时仍做原生时刻/资源复核；中途STOP仍取消已有副本。无新任务/队列/ISR应用逻辑。
+
+只在资源退休后的原任务报告中输出PREPARED_TX_ORDER及first4偏好点，含parent/stream/
+ticket、query NOW/receive due/sink due，记录满计omitted。计数为偏好，不冒充每次
+都已完成TX；仍用原receipt→native→正式RX/消费和生命周期/资源证据独立判定。
+这版未预知所有新到RX的deadline，也无全IRQ上界；需实板验证是否将TX迟到转移到RX。
+仅memory中偏好/主机顺序测试不算双向交付改善。
+
+80相关C ASan/UBSan通过：既有正式BODY/native RX链、实际endpoint/core/work和实际
+control helper分支，覆盖lead边界、sink/RX紧迫、未知query、溢出、新/旧代次、STOP、
+取消与原所有权；native/时钟/无线仍有夹具，非硬件结果。1562项工具测试通过，SDK/硬件另行保存。
+artifacts/ws63-audio/prepared-tx-software-20261120-r1保存命令、原始输出；此前FAIL不变。
+下一仅按configs/pcm-prepared-tx.json冻结同源码B/C四SDK与BC CB两角色四轮0重试，
+每端两段标称3s/40s观察，保持旧原判据和安全门槛。收集正式交付、消费、过期、补零、
+Host迟到、TX退休/credit，先测排序机制是否实际运行。候选未推广，高目标/AUTO/
+安全恢复/SLE/RF/校准E2E与M0～M5继续ACTIVE。

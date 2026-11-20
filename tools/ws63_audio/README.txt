@@ -8353,3 +8353,16 @@ RX-only Controller copy (2026-11-20, default OFF):
   build_audio.py builds only; authorized flash/control_campaign reset/modify301/305.
   Dependencies/repro and strict reference/age/no-fallback boundary:
   docs/ws63_audio/clock-acquisition-budget.md. Not RF/calibrated timing/acceptance.
+
+Prepared-source entry ordering (default OFF, 2026-11-20):
+  --pcm-prepared-tx-first only selects the isolated strict RX-only Controller
+  relay BODY candidate. Future held RX/sink deadlines must clear the shared
+  Host+clock engineering lead; otherwise keep RX-first. Original pre/post RX,
+  security, peer STOP, native timing and resource admission remain.
+  prepared_tx_evidence.py reads final ELF/UART; no device access. Metadata is
+  preference/count coverage, not TX completion or calibrated timing. Tests:
+  python3 -m unittest discover -s tools/ws63_audio -p 'test_prepared_tx_evidence.py'
+  configs/pcm-prepared-tx.json has frozen B/C commands/roles/counts. Build-only:
+  build_audio.py NAME --control-node 1|2 ARGUMENTS. Authorized flash/campaign
+  tools reset/write301/305; artifacts contain firmware/raw UART/replays.
+  See post-phase-budget.md for actual paths, gaps, assumptions and acceptance.

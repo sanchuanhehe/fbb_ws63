@@ -1392,6 +1392,30 @@ static __attribute__((noinline)) int pcm_priority_pass(unsigned *ran)
     return result;
 }
 #endif
+#ifdef WS63_AUDIO_PCM_PREPARED_TX_FIRST
+/* One entry service in either order, same priority flush and its pre/post RX.
+ * The preference cannot bypass any live session/STOP/security/resource checks. */
+#if defined(__GNUC__) && !defined(__clang__)
+__attribute__((noinline,noclone))
+#else
+__attribute__((noinline))
+#endif
+static int pcm_prepared_source_entry(unsigned parent_live,unsigned *ran)
+{
+    unsigned preferred=0;*ran=0;
+    audio_result r=parent_live?audio_pcm_endpoint_prepared_tx_first(generation,&preferred):AUDIO_OK;
+    if(r!=AUDIO_OK)return r;
+    if(!preferred) {
+        WS63_HOST_STAGE(WS63_STAGE_ROOT_RX);
+        r=audio_service_session_body_task_service(0);if(r!=AUDIO_OK)return r;
+    }
+    if(parent_live) {
+        int result=pcm_priority_pass(ran);if(result<0)return result;
+    }
+    if(preferred)WS63_HOST_STAGE(WS63_STAGE_ROOT_RX);
+    return preferred?audio_service_session_body_task_service(0):AUDIO_OK;
+}
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_HANDOFF
 #if !defined(WS63_AUDIO_PCM_SOURCE_PRIORITY) || !defined(WS63_AUDIO_PCM_BODY_TASK_SERVICE)
 #error "Source handoff requires the existing source/flush/task-service owner"
@@ -1472,6 +1496,16 @@ void ws63_audio_control_poll(void *unused)
     }
 #endif
     (void)unused;
+#ifdef WS63_AUDIO_PCM_PREPARED_TX_FIRST
+    unsigned priority_ran=0;
+    if(pcm_attached && stage==8) {
+        unsigned priority_key=osal_irq_lock();
+        unsigned parent_live=mailbox.connected && !mailbox.down;
+        osal_irq_restore(priority_key);
+        int entry=pcm_prepared_source_entry(parent_live,&priority_ran);
+        if(entry<0){fail("pcm_prepared_source_entry",(unsigned)entry);return;}
+    }
+#else
 #ifdef WS63_AUDIO_PCM_BODY_TASK_SERVICE
     if(pcm_attached && stage==8) {
         WS63_HOST_STAGE(WS63_STAGE_ROOT_RX);
@@ -1498,6 +1532,7 @@ void ws63_audio_control_poll(void *unused)
             if(priority_result<0){fail("pcm_source_priority",(unsigned)priority_result);return;}
         }
     }
+#endif
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_HANDOFF
     if(priority_ran) {

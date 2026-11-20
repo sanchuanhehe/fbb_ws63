@@ -265,11 +265,12 @@ def channel_due_observation(data,parent,stream):
         observation_pass=bool(valid),records=found,exercised=bool(valid and any(r['runs'] for r in found)),full_acceptance=False)
 
 
-def linked_source_priority(assembly,build=None,*,post_flush=False):
+def linked_source_priority(assembly,build=None,*,post_flush=False,prepared=False):
     """Selected real call/order witnesses; not whole-CFG dataflow or WCET."""
     names=('ws63_audio_control_poll','pcm_priority_pass','audio_pcm_endpoint_poll_priority',
         'audio_pcm_endpoint_poll','audio_ws63_host_flush_submissions')
-    if type(post_flush) is not bool:raise ValueError('typed post-flush selection required')
+    if type(post_flush) is not bool or type(prepared) is not bool:raise ValueError('typed post-flush/entry selections required')
+    if prepared:names+=('pcm_prepared_source_entry',)
     if post_flush:names+=('audio_pcm_endpoint_rearm_after_flush','arm_stream_deadline')
     selected=None
     if build is not None:
@@ -278,7 +279,7 @@ def linked_source_priority(assembly,build=None,*,post_flush=False):
         bodies={k:v['instructions'] for k,v in selected.items()}
     else:bodies={n:_body(assembly,n) for n in names}
     c=bodies['ws63_audio_control_poll'];p=bodies['pcm_priority_pass']
-    early=_sites(c,'pcm_priority_pass');ssap=_sites(c,'ws63_native_ssap_poll')
+    early=_sites(c,'pcm_prepared_source_entry' if prepared else 'pcm_priority_pass');ssap=_sites(c,'ws63_native_ssap_poll')
     bracket=[_sites(p,n) for n in ('ws63_native_work_flush_begin','audio_ws63_host_flush_submissions','ws63_native_work_flush_end')]
     checks=dict(one_priority_entry=len(early)==1,
         priority_before_bulk=bool(len(early)==len(ssap)==1 and _reachable(c,c[0][0],early[0],set(ssap)) and
@@ -291,6 +292,7 @@ def linked_source_priority(assembly,build=None,*,post_flush=False):
             ('audio_session_backend_poll','audio_backend_poll_tx','audio_service_session_pre_tx_ingress','audio_service_session_body_task_service')),
         no_new_direct_native_or_log=not any(re.search(r'<[^>]*(?:printk|alloc|native_tx_submit|fsm_event|free)[^>]*>',arg)
             for _,_,arg in p))
+    if prepared:checks['prepared_entry_keeps_priority']=bool(_sites(bodies['pcm_prepared_source_entry'],'pcm_priority_pass'))
     if post_flush:
         rearm=_sites(p,'audio_pcm_endpoint_rearm_after_flush')
         tail_rearm=_sites(c,'audio_pcm_endpoint_rearm_after_flush')
@@ -306,7 +308,7 @@ def linked_source_priority(assembly,build=None,*,post_flush=False):
         once_per_Host_dataflow_proven=False,hardware_execution=False,full_acceptance=False)
 
 
-def linked_body_task_service(assembly,build=None,*,control_service=False,control_revision=1,held_first=False):
+def linked_body_task_service(assembly,build=None,*,control_service=False,control_revision=1,held_first=False,prepared=False):
     if type(control_service) is not bool:raise ValueError('typed BODY control-service selection required')
     if type(control_revision) is not int or control_revision not in (1,2):raise ValueError('typed BODY control revision required')
     if type(held_first) is not bool or held_first and (control_service or build is None):
@@ -314,6 +316,8 @@ def linked_body_task_service(assembly,build=None,*,control_service=False,control
     names=('ws63_audio_control_poll','audio_service_session_body_task_service','ws63_service_channel_body_task_service',
         'ws63_service_channel_poll_rx_entry','ws63_native_iob_poll_budget','ws63_service_channel_poll_due','due_owned',
         'audio_backend_poll_rx','rx_poll','audio_ws63_host_flush_submissions')
+    if type(prepared) is not bool or prepared and (control_service or held_first or build is None):raise ValueError('prepared entry requires its isolated actual ELF')
+    if prepared:names+=('pcm_prepared_source_entry',)
     if control_service and control_revision==2:names+=('body_control_ready',)
     if held_first:names+=('body_dispatch_owned',)
     selected=None
@@ -334,7 +338,7 @@ def linked_body_task_service(assembly,build=None,*,control_service=False,control
         _reachable(h,ing[0],held[0],set()) and _reachable(h,held[0],app[0],set()) and
         not _reachable(h,h[0][0],app[0],set(held if control_service else ing+held)))
     edge=lambda a,b:bool(_sites(bodies[a],b))
-    checks=dict(entry_and_post_TX_use_same_service=edge('ws63_audio_control_poll','audio_service_session_body_task_service') and
+    checks=dict(entry_and_post_TX_use_same_service=edge('pcm_prepared_source_entry' if prepared else 'ws63_audio_control_poll','audio_service_session_body_task_service') and
             edge('audio_ws63_host_flush_submissions','audio_service_session_body_task_service'),
         exact_channel_owner=edge('audio_service_session_body_task_service','ws63_service_channel_body_task_service'),
         ingress_then_guarded_due_then_public_RX=ordered,
@@ -388,12 +392,12 @@ def linked_body_task_service(assembly,build=None,*,control_service=False,control
         scope='selected actual ELF edges/local CFG only; constant boundary selection/no-ingress semantics covered by actual C models, not all dataflow/CFG/IRQ/WCET or hardware quality',full_acceptance=False)
 
 
-def linked_rx_task_dispatch(assembly,build=None,body_task_service=False,*,control_service=False,control_revision=1,held_first=False):
+def linked_rx_task_dispatch(assembly,build=None,body_task_service=False,*,control_service=False,control_revision=1,held_first=False,prepared=False):
     if type(body_task_service) is not bool:raise ValueError('typed BODY task selection required')
     if type(control_service) is not bool or control_service and not body_task_service:raise ValueError('typed BODY control service requires BODY task selection')
     if type(control_revision) is not int or control_revision not in (1,2):raise ValueError('typed BODY control revision required')
     if type(held_first) is not bool or held_first and not body_task_service:raise ValueError('typed held-first BODY selection required')
-    if body_task_service:return linked_body_task_service(assembly,build,control_service=control_service,control_revision=control_revision,held_first=held_first)
+    if body_task_service:return linked_body_task_service(assembly,build,control_service=control_service,control_revision=control_revision,held_first=held_first,prepared=prepared)
     names=('session_rx_task_dispatch','audio_backend_poll_rx','rx_poll','audio_session_backend_poll')
     if build is not None:
         from kernel_context_evidence import image_layout,selected_functions

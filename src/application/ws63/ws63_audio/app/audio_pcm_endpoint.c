@@ -247,6 +247,12 @@ typedef struct {
     ws63_source_job_sample relay_job;
     uint64_t relay_enter_us,relay_host_due_us;
     uint32_t relay_running,relay_pending,relay_produced,relay_deferred,relay_saturated;
+#ifdef WS63_AUDIO_PCM_PREPARED_TX_FIRST
+    struct {
+        uint32_t checks,preferred,gated,receive_urgent,sink_urgent,unknown,clock_invalid,saturated,used;
+        struct { uint64_t now,receive,sink;uint32_t generation,ticket; } sample[4];
+    } tx_order;
+#endif
 #endif
     uint32_t source_reject_count;
     source_reject_sample source_rejects[8];
@@ -1659,6 +1665,18 @@ static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
         (unsigned long long)stats->rx_state_ready,(unsigned long long)stats->rx_state_other,e->irq);
     osal_printk("[%s] SOURCE_STOP gates=%u irq=%u\r\n",prefix,e->source_stop_gates,e->irq);
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+#ifdef WS63_AUDIO_PCM_PREPARED_TX_FIRST
+    osal_printk("[%s] PREPARED_TX_ORDER version=1 parent=%u checks=%u preferred=%u gated=%u receive_urgent=%u sink_urgent=%u unknown=%u clock_invalid=%u saturated=%u samples=%u capacity=4 omitted=%u lead_us=%u scope=endpoint-lifetime-order-hint irq=0\r\n",
+        prefix,e->parent_generation,e->tx_order.checks,e->tx_order.preferred,e->tx_order.gated,
+        e->tx_order.receive_urgent,e->tx_order.sink_urgent,e->tx_order.unknown,e->tx_order.clock_invalid,
+        e->tx_order.saturated,e->tx_order.used,e->tx_order.preferred-e->tx_order.used,
+        AUDIO_WS63_PERIODIC_HOST_US+AUDIO_WS63_PERIODIC_CLOCK_US);
+    for(unsigned i=0;i<e->tx_order.used;i++)
+        osal_printk("[%s] PREPARED_TX_POINT version=1 slot=%u parent=%u generation=%u ticket=%u now_us=%llu receive_us=%llu sink_us=%llu irq=0\r\n",
+            prefix,i,e->parent_generation,e->tx_order.sample[i].generation,e->tx_order.sample[i].ticket,
+            (unsigned long long)e->tx_order.sample[i].now,(unsigned long long)e->tx_order.sample[i].receive,
+            (unsigned long long)e->tx_order.sample[i].sink);
+#endif
     osal_printk("[%s] RELAY_SOURCE_SCOPE version=1 parent=%u generation=%u produced=%u pending=%u deferred_host=%u running=%u saturated=%u owner=existing-relay-slot scope=endpoint-lifetime irq=0\r\n",
         prefix,e->parent_generation,e->tx.generation,e->relay_produced,e->relay_pending,e->relay_deferred,e->relay_running,e->relay_saturated);
 #endif
@@ -2440,6 +2458,53 @@ int audio_pcm_endpoint_handoff_ready(uint32_t parent)
 }
 static void priority_count(uint32_t *value)
 { if(*value==UINT32_MAX)endpoint.priority.saturated=1;else ++*value; }
+#ifdef WS63_AUDIO_PCM_PREPARED_TX_FIRST
+#if !defined(WS63_AUDIO_PCM_RELAY_SOURCE) || !defined(WS63_AUDIO_PCM_BODY_TASK_SERVICE)
+#error Prepared TX ordering requires the existing relay and BODY task service
+#endif
+static void tx_order_count(uint32_t *value)
+{ if(*value==UINT32_MAX)endpoint.tx_order.saturated=1;else ++*value; }
+audio_result audio_pcm_endpoint_prepared_tx_first(uint32_t parent,unsigned *preferred)
+{
+    if(!preferred || !parent)return AUDIO_E_ARGUMENT;
+    audio_result r=owner_context();if(r!=AUDIO_OK)return r;
+    if(endpoint.busy || endpoint.callback_depth)return AUDIO_E_CONTEXT;
+    if(parent!=endpoint.parent_generation)return AUDIO_E_STALE;
+    *preferred=0;tx_order_count(&endpoint.tx_order.checks);
+    if(endpoint.phase!=STREAM || endpoint.pending || endpoint.fault || endpoint.stop_requested ||
+       !endpoint.relay_pending || endpoint.source_alignment_pending || endpoint.relay_job.phase_mask!=1 ||
+       endpoint.relay_job.result!=AUDIO_OK || !endpoint.relay_job.ticket ||
+       endpoint.relay_job.parent!=parent || endpoint.relay_job.generation!=endpoint.tx.generation ||
+       endpoint.tx.generation!=audio_backend_generation(endpoint.context) ||
+       audio_get_state(endpoint.context)!=AUDIO_STREAMING) {
+        tx_order_count(&endpoint.tx_order.gated);return AUDIO_OK;
+    }
+    uint64_t receive=0,sink=0;
+    r=audio_ws63_host_next_receive(endpoint.tx.generation,&receive);
+    if(r!=AUDIO_OK && r!=AUDIO_E_BUSY) {tx_order_count(&endpoint.tx_order.unknown);return AUDIO_OK;}
+    audio_result p=audio_backend_next_playout(endpoint.context,endpoint.tx.generation,&sink);
+    if(p!=AUDIO_OK && p!=AUDIO_E_BUSY) {tx_order_count(&endpoint.tx_order.unknown);return AUDIO_OK;}
+    /* Shared declared Host/clock model, NOT an IRQ/physical worst-case bound.
+     * Query NOW after both read-only deadlines. Failure/near-deadline keeps
+     * the original RX-first order, never shifts a protocol or sink target. */
+    uint64_t now=uapi_tcxo_get_us();
+    const uint32_t lead=AUDIO_WS63_PERIODIC_HOST_US+AUDIO_WS63_PERIODIC_CLOCK_US;
+    if(!now || now>UINT64_MAX-lead || (r==AUDIO_OK && !receive) || (p==AUDIO_OK && !sink)) {
+        tx_order_count(&endpoint.tx_order.clock_invalid);return AUDIO_OK;
+    }
+    if(r==AUDIO_OK && receive<=now+lead) {tx_order_count(&endpoint.tx_order.receive_urgent);return AUDIO_OK;}
+    if(p==AUDIO_OK && sink<=now+lead) {tx_order_count(&endpoint.tx_order.sink_urgent);return AUDIO_OK;}
+    *preferred=1;tx_order_count(&endpoint.tx_order.preferred);
+    if(endpoint.tx_order.used<4) {
+        unsigned n=endpoint.tx_order.used++;
+        endpoint.tx_order.sample[n].now=now;endpoint.tx_order.sample[n].receive=r==AUDIO_OK?receive:0;
+        endpoint.tx_order.sample[n].sink=p==AUDIO_OK?sink:0;
+        endpoint.tx_order.sample[n].generation=endpoint.tx.generation;
+        endpoint.tx_order.sample[n].ticket=endpoint.relay_job.ticket;
+    }
+    return AUDIO_OK;
+}
+#endif
 int audio_pcm_endpoint_poll_priority(uint32_t parent,unsigned *ran)
 {
     if(!ran || !parent)return AUDIO_E_ARGUMENT;

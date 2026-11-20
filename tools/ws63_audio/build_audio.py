@@ -1120,6 +1120,7 @@ def main():
     p.add_argument('--pcm-body-psk4m',action='store_true',help='explicit secure320B periodic BODY on the existing PSK4M/MCS10 native association; normal OPEN derives airtime/A/R, not AUTO or RF qualification')
     p.add_argument('--pcm-tx-reject-cost',action='store_true',help='isolated BODY MEDIA: same IRQ collector, bounded first16-attempt rejection coverage and switch-in task identity; no policy change')
     p.add_argument('--pcm-rx-clock-trace',action='store_true',help='RX-only failure-stage metadata on explicit PSK4M BODY; same256-poll clock, no retry or policy change')
+    p.add_argument('--pcm-prepared-tx-first',action='store_true',help='guarded prepared-source order: fresh future RX/sink deadlines, same native pre/post RX and original control/security checks')
     p.add_argument('--pcm-rx-controller-clock',action='store_true',help='RX-only existing Controller copy; strict reference/age, no Host fallback, TX/source/guard remain ordinary')
     p.add_argument('--pcm-rx-clock-budget',action='store_true',help='explicit RX-only same pending request continuation within existing1000us sample bracket,4096 status polls plus final read; no TX/source/guard extension or SDU retry')
     a=p.parse_args()
@@ -1141,7 +1142,7 @@ def main():
     if a.pcm_body_periodic:
         defaults=vars(p.parse_args([a.name]));allowed={'name','artifact_root','control_node','service_db','service_properties','service_config','pcm_body_media_update','iob_media_update','pcm_tx_reject_cost','pcm_input_single_lock','pcm_body_psk4m','pcm_psk4m','pcm_rx_clock_trace','pcm_rx_clock_budget','pcm_rx_controller_clock',
             'service_channel','pcm_session','startup_policy','iob_open_lead_events','parent_timeout_ms','pcm_duration_ms',
-            'pcm_body_periodic','pcm_body_due_first','pcm_stop_cancel','pcm_client_radio_role','pcm_host_continuation','pcm_controller_clock_capture','pcm_controller_clock_use','pcm_relay_source','pcm_post_tx_cost','pcm_source_handoff','pcm_restart','pcm_tx_checked_copy','pcm_rx_checked_copy','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us','pcm_pre_tx_ingress','pcm_tx_native_frontier','pcm_source_priority','pcm_body_control_service','pcm_tx_irq_cost','pcm_ready_project','pcm_host_stages','pcm_host_history'}
+            'pcm_prepared_tx_first','pcm_body_periodic','pcm_body_due_first','pcm_stop_cancel','pcm_client_radio_role','pcm_host_continuation','pcm_controller_clock_capture','pcm_controller_clock_use','pcm_relay_source','pcm_post_tx_cost','pcm_source_handoff','pcm_restart','pcm_tx_checked_copy','pcm_rx_checked_copy','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us','pcm_pre_tx_ingress','pcm_tx_native_frontier','pcm_source_priority','pcm_body_control_service','pcm_tx_irq_cost','pcm_ready_project','pcm_host_stages','pcm_host_history'}
         if not a.pcm_rx_controller_clock and a.pcm_controller_clock_capture!=a.pcm_controller_clock_use:
             p.error('periodic BODY clock experiment requires the paired existing Controller capture+provider')
         if a.pcm_psk4m!=a.pcm_body_psk4m or a.pcm_body_psk4m and any((a.pcm_input_single_lock,a.pcm_controller_clock_use,a.pcm_tx_block_start)):
@@ -1172,6 +1173,9 @@ def main():
     if a.pcm_pre_tx_ingress and not (a.pcm_body_periodic and a.pcm_body_task_service and a.pcm_post_phases and
         a.pcm_rx_admission_trace and a.pcm_secure and a.pcm_tx_envelope and a.pcm_rx_envelope and a.pcm_body_host_budget_us is not None and not a.pcm_tx_block_start):
         p.error('--pcm-pre-tx-ingress requires explicit secure BODY timing/task/phase/envelope/trace and original layout')
+    if a.pcm_prepared_tx_first and not (a.pcm_rx_controller_clock and a.pcm_source_priority and a.pcm_relay_source and
+        a.pcm_body_task_service and a.pcm_pre_tx_ingress and not any((a.pcm_body_due_first,a.pcm_host_continuation,a.pcm_body_control_service))):
+        p.error('--pcm-prepared-tx-first requires RX-only Controller prepared relay BODY and excludes other entry ordering experiments')
     if a.pcm_host_continuation and not (a.pcm_relay_source and a.pcm_source_handoff and a.pcm_body_task_service and
             a.pcm_restart and a.pcm_ready_project and not a.pcm_controller_clock_use):
         p.error('--pcm-host-continuation requires the retained relay/handoff BODY ready baseline, excludes Controller provider')
@@ -1528,6 +1532,7 @@ def main():
     env['WS63_AUDIO_PCM_SOURCE_BUDGET']=str(int(a.pcm_source_budget))
     env['WS63_AUDIO_PCM_SOURCE_JOBS']=str(int(a.pcm_source_jobs))
     env['WS63_AUDIO_PCM_POST_PHASES']=str(int(a.pcm_post_phases))
+    env['WS63_AUDIO_PCM_PREPARED_TX_FIRST']=str(int(a.pcm_prepared_tx_first))
     env['WS63_AUDIO_PCM_BODY_TASK_SERVICE']=str(int(a.pcm_body_task_service))
     env['WS63_AUDIO_PCM_R1_FAILURES']=str(int(a.pcm_r1_failures))
     env['WS63_AUDIO_PCM_HOST_STAGES']=str(int(a.pcm_host_stages))
@@ -1828,6 +1833,8 @@ def main():
     if (b'WORK_SUBMIT_DRAIN version=' in raw.read_bytes())!=a.pcm_submit_drain:
         raise RuntimeError('linked submission wake drain selection mismatch')
     rx_version=b'3' if a.pcm_rx_controller_clock else b'2' if a.pcm_rx_clock_budget else b'1'
+    if (b'PREPARED_TX_ORDER version=1 ' in raw.read_bytes())!=a.pcm_prepared_tx_first:
+        raise RuntimeError('linked prepared-source ordering selection mismatch')
     if (b'RX_PROVIDER_SCOPE version=1 ' in raw.read_bytes())!=a.pcm_rx_controller_clock:
         raise RuntimeError('linked RX Controller source selection mismatch')
     if (b'RX_CLOCK_BUDGET version=1 ' in raw.read_bytes())!=a.pcm_rx_clock_budget:
@@ -2064,7 +2071,7 @@ def main():
         if a.pcm_rx_task_dispatch:
             from relay_budget_evidence import linked_rx_task_dispatch
             (out/'rx-task-dispatch-link-audit.json').write_text(json.dumps(linked_rx_task_dispatch(disassembly,out,a.pcm_body_task_service,
-                control_service=a.pcm_body_control_service,control_revision=2 if a.pcm_body_control_service else 1,held_first=a.pcm_body_due_first),indent=2)+'\n')
+                control_service=a.pcm_body_control_service,control_revision=2 if a.pcm_body_control_service else 1,held_first=a.pcm_body_due_first,prepared=a.pcm_prepared_tx_first),indent=2)+'\n')
         if a.pcm_submit_drain:
             from relay_budget_evidence import linked_submit_drain
             (out/'submit-drain-link-audit.json').write_text(json.dumps(linked_submit_drain(disassembly,out),indent=2)+'\n')
@@ -2260,9 +2267,12 @@ def main():
         if a.pcm_tx_irq_cost:
             from kernel_context_evidence import audit_irq_cost
             (out/'tx-irq-cost-link-audit.json').write_text(json.dumps(audit_irq_cost(out,rejected=a.pcm_tx_reject_cost),indent=2)+'\n')
+        if a.pcm_prepared_tx_first:
+            from prepared_tx_evidence import linked as prepared_linked
+            (out/'prepared-tx-link-audit.json').write_text(json.dumps(prepared_linked(disassembly,out),indent=2)+'\n')
         if a.pcm_source_priority:
             from relay_budget_evidence import linked_source_priority
-            (out/'source-priority-link-audit.json').write_text(json.dumps(linked_source_priority(disassembly,out,post_flush=a.pcm_body_task_service),indent=2)+'\n')
+            (out/'source-priority-link-audit.json').write_text(json.dumps(linked_source_priority(disassembly,out,post_flush=a.pcm_body_task_service,prepared=a.pcm_prepared_tx_first),indent=2)+'\n')
         if a.pcm_body_due_first:
             from body_due_first_evidence import linked
             (out/'body-due-first-link-audit.json').write_text(json.dumps(linked(disassembly,out),indent=2)+'\n')
@@ -2327,6 +2337,7 @@ def main():
         'device_connect_version':2 if a.device_connect else 0,
         'pcm_body_transport_version':(2 if a.pcm_body_periodic else 1) if a.pcm_body_transport else 0,
         'pcm_body_periodic_version':int(a.pcm_body_periodic),
+        'pcm_prepared_tx_first_version':int(a.pcm_prepared_tx_first),
         'pcm_rx_controller_clock_version':int(a.pcm_rx_controller_clock),
         'pcm_rx_controller_capture_version':int(a.pcm_rx_controller_clock),
         'pcm_rx_clock_trace_version':(3 if a.pcm_rx_controller_clock else 2 if a.pcm_rx_clock_budget else 1) if a.pcm_rx_clock_trace else 0,

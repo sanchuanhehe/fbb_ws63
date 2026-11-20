@@ -47,8 +47,31 @@ static void handoff_models(void)
     assert(pcm_handoff_try(1,0,1)==AUDIO_E_RESOURCE && !source_handoff.pending);
 }
 #endif
+#ifdef WS63_AUDIO_PCM_PREPARED_TX_FIRST
+static unsigned prefer_entry,entry_before,entry_after,preference_queries;
+audio_result audio_pcm_endpoint_prepared_tx_first(uint32_t parent,unsigned *out)
+{ assert(parent==generation && out && !order);++preference_queries;*out=prefer_entry;return AUDIO_OK; }
+audio_result audio_service_session_body_task_service(unsigned boundary)
+{ assert(boundary==0);if(!order)++entry_before;else {assert(order==5);++entry_after;}return AUDIO_OK; }
+static void prepared_entry_models(void)
+{
+    generation=5;chosen=1;source_result=0;flush_result=AUDIO_OK;rearm_result=AUDIO_OK;
+    unsigned ran=99;order=0;prefer_entry=0;
+    assert(pcm_prepared_source_entry(1,&ran)==AUDIO_OK && ran==1 && order==5 && entry_before==1 && !entry_after);
+    order=0;prefer_entry=1;
+    assert(pcm_prepared_source_entry(1,&ran)==AUDIO_OK && ran==1 && order==5 && entry_before==1 && entry_after==1);
+    order=0;
+    assert(pcm_prepared_source_entry(0,&ran)==AUDIO_OK && !ran && !order && entry_before==2 && entry_after==1 && preference_queries==2);
+    order=0;source_result=AUDIO_E_STALE;
+    assert(pcm_prepared_source_entry(1,&ran)==AUDIO_E_STALE && order==1 && entry_after==1);
+    order=0;source_result=0;
+}
+#endif
 int main(void)
 {
+#ifdef WS63_AUDIO_PCM_PREPARED_TX_FIRST
+    prepared_entry_models();
+#endif
     assert(legacy_control_models()==0);
     unsigned ran=99;order=chosen=0;source_result=flush_result=AUDIO_OK;
     assert(pcm_priority_pass(&ran)==0 && !ran && order==1);

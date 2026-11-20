@@ -107,4 +107,11 @@ audio_result audio_pcm_endpoint_reports_flush(void);
  * emit the full report, release storage or authorize a new session. */
 audio_result audio_pcm_endpoint_fault_source_flush(uint32_t retired_parent_generation);
 uint32_t audio_pcm_endpoint_received_frames(uint32_t parent_generation);
+
+#ifdef WS63_AUDIO_PCM_PREPARED_TX_FIRST
+/* Private owning-Host ordering preference only. No submit/RX authorization;
+ * all original guards and absolute deadlines remain in their actual workers. */
+audio_result audio_pcm_endpoint_prepared_tx_first(uint32_t parent,unsigned *preferred);
+#endif
+
 #endif

@@ -3931,3 +3931,7 @@ T取得拒绝A156/139→B2/1，G各0；B T发送过期307/254高于A85/83，整�
 未知项见clock-acquisition-budget.md。只清可重建缓存451330646B，现剩原.gitignore
 及20个无关iso_probe。当前A T305/G301 RELEASE。T供给退化、PAIR子因、旧UNKNOWN/
 补零/Host迟到/安全恢复/SLE/长测/RF/校准E2E、高格式低时延/AUTO/M0～M5仍未完成。
+
+2026-11-20 prepared TX-first默认OFF候选已实现，实际C所有权/边界/控制顺序80项
+sanitizer通过；只移动已备SDU的入口RX顺序，不改生产、正式守卫和时间目标。
+工具/SDK/硬件结果另报，原RX-only四轮全部FAIL保留，不推广；M0～M5未完成。

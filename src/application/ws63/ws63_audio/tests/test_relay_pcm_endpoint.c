@@ -33,8 +33,10 @@ void fsm_event_func_external(void *p,native_cb run,native_cb cancel,void *arg,ui
         ) && flag==1 && !relay_queued);
     relay_instance=p;relay_arg=arg;relay_queued=run;relay_cancel=cancel;
 }
+static audio_result order_receive_result=AUDIO_E_BUSY;
+static uint64_t order_receive_due;
 audio_result audio_ws63_host_next_receive(uint32_t generation,uint64_t *due)
-{assert(task_id==15 && generation==core.generation && due);return AUDIO_E_BUSY;}
+{assert(task_id==15 && generation==core.generation && due);if(order_receive_result==AUDIO_OK)*due=order_receive_due;return order_receive_result;}
 audio_result ws63_native_deadline_snapshot(ws63_deadline_snapshot *p)
 {(void)p;return AUDIO_E_BUSY;}
 static void interrupt_generation(void)
@@ -250,8 +252,47 @@ static void rejected_partial_identity(void)
         partial.ticket==1 && partial.index==0 && !partial.steps && partial.mask==7 && partial.valid);
     relay_finish();
 }
+#ifdef WS63_AUDIO_PCM_PREPARED_TX_FIRST
+static void prepared_order_model(void)
+{
+    relay_setup(1);task_id=15;unsigned preferred=77;
+    assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,&preferred)==AUDIO_OK && !preferred);
+    task_id=11;assert(ws63_native_work_kick()==AUDIO_OK && endpoint.relay_pending);
+    task_id=15;
+    uint64_t submitted_before=core.stats.submitted;uint64_t origin_before=endpoint.origin;
+    assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,&preferred)==AUDIO_OK && preferred);
+    uint32_t lead=AUDIO_WS63_PERIODIC_HOST_US+AUDIO_WS63_PERIODIC_CLOCK_US;
+    order_receive_result=AUDIO_OK;order_receive_due=clock_us+lead;
+    assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,&preferred)==AUDIO_OK && !preferred);
+    ++order_receive_due;
+    assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,&preferred)==AUDIO_OK && preferred);
+    order_receive_result=AUDIO_E_STALE;
+    assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,&preferred)==AUDIO_OK && !preferred);
+    order_receive_result=AUDIO_E_BUSY;
+    core.have_playout=1;core.next_playout=clock_us+lead;
+    assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,&preferred)==AUDIO_OK && !preferred);
+    ++core.next_playout;
+    assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,&preferred)==AUDIO_OK && preferred);
+    core.have_playout=0;
+    for(unsigned i=0;i<4;i++)assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,&preferred)==AUDIO_OK && preferred);
+    assert(endpoint.tx_order.used==4 && endpoint.tx_order.preferred==7 && endpoint.tx_order.receive_urgent==1 &&
+        endpoint.tx_order.sink_urgent==1 && endpoint.tx_order.unknown==1 && core.stats.submitted==submitted_before &&
+        endpoint.origin==origin_before && core.stats.tx_used==1 && !transmissions);
+    audio_state old_state=core.state;core.state=AUDIO_STOPPING;
+    assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,&preferred)==AUDIO_OK && !preferred);core.state=old_state;
+    preferred=77;
+    assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation+1u,&preferred)==AUDIO_E_STALE && preferred==77);
+    assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,NULL)==AUDIO_E_ARGUMENT);
+    uint64_t saved=clock_us;clock_us=UINT64_MAX;
+    assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,&preferred)==AUDIO_OK && !preferred);clock_us=saved;
+    task_id=11;relay_run(0);relay_finish();
+}
+#endif
 int main(void)
 {
+#ifdef WS63_AUDIO_PCM_PREPARED_TX_FIRST
+    prepared_order_model();
+#endif
     source_and_cancel(1);source_and_cancel(2);priority_and_epochs();stop_before_host(1);stop_before_host(2);
     generation_stop_and_credit();
     actual_total_budget();rejected_partial_identity();

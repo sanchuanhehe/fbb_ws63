@@ -6949,3 +6949,9 @@ T RX拒绝A156/139、B2/1（PAIR），严格reference/age不变；但T发送过�
 UNCONFIRMED。下一优先按已有CYCLE/source/Host/IRQ拆T选择/下交期限退化，PAIR子因
 独立查，不先加池/credit/缓存或挪r1。4697证据/离线复算/清理430MiB见clock文档。
 高格式低时延/AUTO、安全恢复、SLE、RF/互通/校准E2E及M0～M5长测继续ACTIVE未完。
+
+2026-11-20 接85e2b46a优先处理T下交期限：默认OFF prepared-source入口排序候选，
+有成功公开池副本且fresh held RX/sink均远于共享Host+clock2250us时先原priority flush，
+再原入口RX；边界/未知/STOP/代次异常保持RX-first。原pre/post RX与所有guard不删。
+80相关C sanitizer过；工具/SDK/BC CB实板待冻结，不能声称改善。源延后仍待归因，
+不动r1/相位/缓存/credit/PHY。详post-phase-budget与pcm-prepared-tx.json，goal ACTIVE。

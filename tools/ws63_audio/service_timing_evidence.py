@@ -1113,6 +1113,12 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
     if profile.get('rx_controller_clock_version'):kwargs['rx_controller']=profile['rx_controller_clock_version']
     if profile.get('body_psk4m_version'):kwargs['body_psk4m_version']=profile['body_psk4m_version']
     result=service_timing_observation(data,parent,generation,epoch,role,bytes.fromhex(wires[0].decode()),True,profile['controller_clock_provider_version'],body_periodic=True,**kwargs)
+    from prepared_tx_evidence import observation as prepared_observation
+    prepared=prepared_observation(data,parent,profile.get('prepared_tx_first_version',0))
+    if prepared['selected']:
+        result['prepared_tx_order']=prepared
+        result['checks']['selected_prepared_tx_order']=prepared['observation_pass']
+    elif not prepared['observation_pass']:result['checks']['undeclared_prepared_tx_order']=False
     if profile.get('rx_clock_trace_version'):
         from rx_clock_evidence import observation as rx_clock_observation
         result['rx_clock_trace']=rx_clock_observation(data,parent,version=profile['rx_clock_trace_version'])
