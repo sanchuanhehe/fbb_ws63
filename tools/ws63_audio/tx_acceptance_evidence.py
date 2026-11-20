@@ -153,7 +153,7 @@ def _acceptance_branch_order(code, clocks, publication):
     by_address={r[0]:r for r in code}
     following={a:code[i+1][0] if i+1<len(code) else None for i,(a,_,_) in enumerate(code)}
     clock_sites={c['site'] for c in clocks}
-    pending=[(code[0][0],(),())];seen=set();witnesses=set()
+    pending=[(code[0][0],(),())];seen=set();witnesses=set();alternate=set()
     def ended(events):
         if publication in events and len(events)!=4:
             raise ValueError('publication path exits without its final clock')
@@ -165,6 +165,14 @@ def _acceptance_branch_order(code, clocks, publication):
             if len(seen)>=100000:raise ValueError('acceptance instruction graph limit')
             seen.add(state);address,returns,events=state
             _,op,args=by_address[address]
+            # GCC local outlines may use a saved register as their link while
+            # making ordinary ABI calls through ra. Only the tracked most
+            # recent call can authorize such a return; arbitrary JR is not a
+            # return. Reject writes to a live alternate link register.
+            live_links={reg for _,reg in returns if reg!='ra'}
+            destination=args.split(',',1)[0]
+            if destination in live_links and op not in ('sw','sh','sb','sd','fsw','fsd','jr') and not op.startswith('b'):
+                raise ValueError('local outline clobbers its tracked link')
             if address in clock_sites or address==publication:
                 events=events+(address,)
                 shape=tuple('P' if p==publication else 'C' for p in events)
@@ -176,16 +184,25 @@ def _acceptance_branch_order(code, clocks, publication):
             def enqueue(destination,stack=returns):
                 if destination is None:raise ValueError('instruction path falls outside function')
                 pending.append((destination,stack,events))
-            def returned():
-                if returns:enqueue(returns[-1],returns[:-1])
-                else:ended(events)
-            if op in ('ret','popret') or op=='jr' and args=='ra':returned()
+            def returned(register='ra'):
+                if returns:
+                    resume,link=returns[-1]
+                    if link!=register:raise ValueError('local outline returns through a different register')
+                    enqueue(resume,returns[:-1])
+                elif register=='ra':ended(events)
+                else:raise ValueError('untracked alternate return')
+            if op in ('ret','popret'):returned()
+            elif op=='jr':returned(args)
             elif op in ('jal','jal16','call'):
                 if target is None:raise ValueError('unresolved direct call')
                 if address in clock_sites or target not in by_address:enqueue(nxt)
                 else:
                     if len(returns)>=16 or nxt is None:raise ValueError('ambiguous local outline return')
-                    enqueue(target,returns+(nxt,))
+                    link=args.split(',',1)[0] if ',' in args else 'ra'
+                    if link!='ra' and not re.fullmatch(r's(?:[0-9]|10|11)',link):raise ValueError('unsupported local link register')
+                    if link in live_links:raise ValueError('nested outline overwrites a live link')
+                    if link!='ra':alternate.add((address,target,nxt,link))
+                    enqueue(target,returns+((nxt,link),))
             elif op in ('j','j16','tail'):
                 if target in by_address:enqueue(target)
                 elif target is not None:returned()  # local outline's external tail returns to its caller
@@ -193,12 +210,13 @@ def _acceptance_branch_order(code, clocks, publication):
             elif op.startswith('b'):
                 if target not in by_address:raise ValueError('unresolved/outside conditional branch')
                 enqueue(target);enqueue(nxt)
-            elif op in ('jalr','jr'):raise ValueError('unresolved indirect instruction')
+            elif op=='jalr':raise ValueError('unresolved indirect instruction')
             else:enqueue(nxt)
         if len(witnesses)!=1:return None
         order=next(iter(witnesses))
         if set(order)-{publication}!=clock_sites:return None
-        return dict(order=list(order),states=len(seen),external_calls='opaque returning calls',
+        return dict(order=list(order),states=len(seen),external_calls='opaque returning calls preserving ABI saved registers',
+            **(dict(alternate_link_calls=[dict(call=a,target=b,resume=c,link=d) for a,b,c,d in sorted(alternate)]) if alternate else {}),
             scope='reachable direct instruction graph; not feasibility, termination, ROM or hardware proof')
     except ValueError:
         return None
@@ -265,6 +283,9 @@ def linked_native_frontier(assembly,*,input_single_lock=False):
         if len(names)!=1 or len(bodies[names[0]])!=1:raise ValueError('missing/ambiguous native frontier function '+prefix)
         return instructions(bodies[names[0]][0])
     def sites(code,prefix):
+        if prefix=='ws63_tx_attempt_clock':
+            from wake_budget_evidence import logical_tail_sites
+            return logical_tail_sites(code,prefix)[0]
         return [a for a,op,args in code if op in ('jal','jal16','j','j16','call','tail') and
                 re.search(r'<'+re.escape(prefix)+r'(?:\.[A-Za-z0-9_]+)*>$',args)]
     submit=body('ws63_tx_submit_owned');clock=sites(submit,'ws63_tx_attempt_clock')
@@ -401,7 +422,8 @@ def linked_preparation(assembly,build,*,version=1):
     names=('submit_input','ws63_tx_submit_owned','service_native_prepare_point')+(('ws63_tx_input_freeze',) if version==2 else ())
     selected=selected_functions(image_layout(build),assembly,names)
     code={n:v['instructions'] for n,v in selected.items()}
-    calls=lambda n,c:_sites(code[n],c)
+    from wake_budget_evidence import logical_tail_sites
+    calls=lambda n,c:logical_tail_sites(code[n],c)[0] if c=='ws63_tx_attempt_clock' else _sites(code[n],c)
     clocks=calls('submit_input','ws63_tx_attempt_clock')
     locks=calls('submit_input','__wrap_osal_irq_lock')+calls('submit_input','osal_irq_lock')
     restores=calls('submit_input','__wrap_osal_irq_restore')+calls('submit_input','osal_irq_restore')

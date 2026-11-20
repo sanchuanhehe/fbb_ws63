@@ -138,6 +138,17 @@ class AcceptanceLink(unittest.TestCase):
             with self.assertRaises(ValueError):linked_acceptance(self.assembly().replace(old,new))
         with self.assertRaises(ValueError):linked_acceptance(self.assembly()+self.assembly())
 
+    def test_local_saved_register_link_is_tracked_and_clobbers_fail_closed(self):
+        raw=self.assembly().replace(' 208: 000000ef jal ra,300 <ws63_tx_publish_queued>',
+            ' 206: 000000ef jal s3,230 <ws63_tx_submit_owned+0x30>\n 208: 000000ef jal ra,300 <ws63_tx_publish_queued>')
+        raw=raw.replace(' 210: 00008067 ret',' 210: 00008067 ret\n 230: 000000ef jal ra,2000 <opaque_ABI_call>\n 234: 00002023 sw s4,0(a0)\n 238: 00008067 jr s3')
+        q=linked_acceptance(raw);self.assertTrue(q['checks']['ordered_bracket'])
+        self.assertEqual(q['bracket_instruction_order']['alternate_link_calls'],[dict(call=0x206,target=0x230,resume=0x208,link='s3')])
+        for bad in (raw.replace('jr s3','jr s2'),raw.replace('sw s4,0(a0)','addi s3,s3,4'),
+                    raw.replace('jal s3,230','jal a0,230'),raw.replace('jr s3','ret'),
+                    raw.replace('jal s3,230 <ws63_tx_submit_owned+0x30>','jr s3')):
+            with self.assertRaises(ValueError):linked_acceptance(bad)
+
     def test_later_address_first_clock_requires_actual_branch_return_route(self):
         raw=self.assembly().replace(' 200: 000000ef jal ra,1000 <uapi_tcxo_get_us>',
             ' 200: 0000006f j 220 <ws63_tx_submit_owned+0x20>')

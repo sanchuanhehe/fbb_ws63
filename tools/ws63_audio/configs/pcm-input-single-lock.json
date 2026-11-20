@@ -140,5 +140,6 @@
     "build-tx-reject-cost-node1-20261120-r2",
     "build-tx-reject-cost-node2-20261120-r2"
   ],
-  "current_AB_same_source_commit": true
+  "current_AB_same_component_source_snapshot": true,
+  "component_source_commit": "fb577ee0"
 }

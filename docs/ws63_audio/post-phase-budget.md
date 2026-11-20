@@ -2252,3 +2252,18 @@ IRQ排除区间，记录新临界区开销。所有截止/不可变目标仍按�
 ABBA、每角色A/B各一次，两段3s/端、40s观察，无retry。质量/非空DRAIN原FAIL保留，
 只在正常协议退休+独立资源静止后继续；不以另一arm救回未解决的安全故障。保留
 上一8票证据，继续原M0～M5/高格式低时延/AUTO/恢复/SLE/长测，goal ACTIVE。
+
+首SDK集合A两份通过、B/node1编译完但acceptance图审计FAIL，未烧录。B实际
+`ws63_tx_submit_owned`中0x292F9E和0x293154以jal s3调用0x29315A，内含普通
+__wrap_memset ABI调用并以0x2931A2的jr s3返回；旧分析器只认识ra返回，不能
+将此误称已证明的数据路径故障。现对既有直接指令图增加有界(saved-register)
+link/resume跟踪；不接受任意JR，link覆盖、错寄存器、非保存寄存器、未跟踪返回
+仍FAIL。外部ABI保存s寄存器为显式假设，图限额/CCPC时钟次序/发布叶store不变。
+同函数clock调用还共享单条tail thunk，复用已有logical_tail_sites识别实际三次
+调用，不将一处共享跳转当一次或四次。
+
+同一未改B ELF上的acceptance6/frontier8/preparation9检查通过，24项相关工具
+反例通过，证据input-single-lock-link-review-20261120-r1；原B构建失败保留。
+本修正仅工具/docs，复用已通过的A SDK，不重复构建A；B另建r2。四选定镜像
+component C/H/component.cmake必须逐字节相同并绑定fb577ee0，分别记录构建时
+Git/tool身份；不冒称整个repo提交相同。后续候选仍需完整B SDK及实板验证。
