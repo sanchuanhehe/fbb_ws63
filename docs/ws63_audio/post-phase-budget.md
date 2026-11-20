@@ -2433,3 +2433,100 @@ test_periodic_body_psk4m。此软件节点后直接冻结两个新SDK，使用�
 本节点补齐P1正式周期路径接入条件，不是业务AUTO或全geometry切换；高格式/
 30ms与20ms目标、安全恢复/普通SLE、校准E2E/RF唯一封装/第三方、逐补零与长测
 仍未完成。旧1MHz质量FAIL、UNCONFIRMED、UNKNOWN和M0～M5门槛全部保留，goal ACTIVE。
+
+## 2026-11-20 P1首轮PSK4M正式BODY实板FAIL：接通后第二代故障
+
+a32f93d2两SDK均完成、各72项最终ELF链接检查通过。正常OPEN实际wire为320B/
+10ms、BODY323、MIC4、PSK4M/MCS10、4tick/向、event8、A3125/R6500；两端PHY_OBSERVE
+实际format2/BW4、SED及PSK syncword均匹配、mismatches0，分别检查1322/1327次。
+这不是只在内存写头或只跑opaque路径；实际标准BODY拆头、完整SDU周期交付、正式
+回调及sink已运行。但首轮T301/G305第二代发生故障，原整体FAIL，矩阵2～4未执行，
+不补跑、不重试、不提升候选或发布4MHz支持能力。没有执行RF/第三方或角色交换。
+
+| 板/角色 | 公开接受 | 正式内容正确交付 | 实际消费 | 补零 | 本地expired |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 301/T | 582 | 201 | 201 | 373 | 225 |
+| 305/G | 634 | 347 | 347 | 270 | 146 |
+
+内容/重复/ISR回调错误计数0；8个实际FAULT_CALLBACK_SAMPLE的CRC另按固定PCM模式
+独立重算一致，仅是有界样本，不是548份原始PCM全部离线采样。源第二代的实际
+first-last跨度T2,827,599us/G3,289,946us；首代完整first-last未落盘，保持未知。
+nominal3s及40s观察窗均不冒称实际持续时长，也不拿跨端跨度之和当连续长测。
+
+### 失败分账与已知边界
+
+组件生命周期计数可闭合，尚非逐SDU/逐补零对应：
+
+1216公开接受 = 371本地过期 + 1其它本地failed + 1原生未编程取消 +
+10原生TX→peer RX offered的UNKNOWN差额 + 28原生RX队列满 + 1 RX暂停阻止 +
+12 RX副本取消 + 1进入BODY前的prestart/其它拒绝 + 233投影OTHER +
+6 Host准入迟拒 + 4 Host派发晚 + 548正式有效。
+
+原生accepted844=programmed/returned843+未编程取消1，Host collected844；已编程
+退休仍全UNCONFIRMED，不是ACK。833 RX offered=804副本+28 full+1 blocked；
+804=792任务回调+12取消，792=791 BODY准入尝试+1前置拒绝；791=552准入成功+
+233 OTHER+6迟拒，552=548有效+4迟派发。原生错误描述符T5/G0另报，不与差额重复
+相加，不凭位义命名CRC/MIC/flush。643补零不据这些总数逐次结案；UNKNOWN不称空口丢包。
+
+T共享SERVICE_TIMING_SCOPE.clock_errors为234、G0。该计数源码同时覆盖TX采样、
+RX采样/投影和source-origin查询，不能将234全部称RX锁存超时。明确的RX准入
+OTHER有233、G0，且T ready-projection有234次rollback（含1次迟到拒绝）。缺少失败
+当次latch/reference/project阶段与结果码，尚不能区分radio busy、reference失效、
+投影拒绝或其它原因，更不能统一归因空口。下一复用该入口和原有clock capture，
+补有界失败原因/阶段证据，而非再改锁、r1、缓存、credit或PHY margin来掩盖。
+
+T FIRST_FAILURE为generation2/phase STREAM/line814/result TIMEOUT。line814是
+事件消费点，不是最初故障指令。core receive_watchdog存在1s未接受媒体便FAULT的
+规则；本轮缺原last_rx冻结值，不能仅据这个规则断言已证明触发原因。T后续native
+MAP/crypto reason20 STALE发生在本地first failure后403847us，不能倒置为最初根因；
+G的相应DATA记录在其本地端点故障前62615us。两板时钟未经校准，这些仅各板内部
+顺序，禁止跨板直接相减。G断链原始reason16保留，不擅自赋会话级原因。
+
+后读core固定字段发现两端已由正常故障退休后的backend_rearm推进至generation3、
+DISCONNECTED，last_rx_us和backend_fault已清零；该读数不能反推generation2原现场。
+保留core快照和脚本作为证据边界，不删除失败或将当前零状态冒充原轮无故障。
+
+### 协议、map与安全退休
+
+可见两代媒体START、相同nativeepoch1和第二代RXepoch2，但缺最终完整正常STOP/
+RELEASE证明，整体生命周期仍FAIL。两笔正常0x25/26的实际目标/读回、旧事件退休、
+新RX和正式BODY返回见证都存在；原update观察器仍因output_after_retirement不满足
+正常CLOSED出口而FAIL，不因这些子事实放宽它。此处不是AUTO或全geometry完成。
+
+原map结果initial_plan_map_match/first_event_live_map_match为true，
+first_event_identity_match为false，后续完整transition/退休证据不足。首次T begin
+条件投影加500us后与G begin尚差2us；这不是校准物理偏差或放宽身份判据的依据。
+两端首图内容相同不等于首事件身份/整个reservation验收通过；原first8/map FAIL保留。
+
+不再运行下一角色前已独立短暂停核/恢复读取：两端13字段原生资源全0，冻结公开
+TX/RX used0、credit2；加密worker各allocated/deleted/freed1、pending/fault0，CPU
+恢复。是固件故障取消/退休，不是正常RELEASE、自动重连或安全恢复通过。未强清、
+未复位、未再烧录。当前仍a32f93d2 PSK候选T301/G305，静止/停放，无活动HIL。
+
+组件已分配SRAM输入150496B（比前轮+8B），非全RAM/heap/EM/任务栈；选定OPEN
+保留2912B、construction2608B。6个有限Host水位记录max3912/8192、overflow0，
+不是所有ROM/IRQ/安全/异常路径峰值；relay4KiB水位仍未测。PHY报告局部208B在
+退休出口；不将选定函数帧或有限短测最大值当全系统上界。
+
+### 可复现证据与接续
+
+body-psk4m-hardware-20261120-r1保存原观察器重放、只读summary/count ladder、
+phase-update-review、源码/固件身份和独立重现；readiness-body-psk4m-20261120-r1
+保存冻结矩阵、旧资源预检、首轮编排原FAIL、故障资源/core快照及terminal-state。
+control/flash/snapshot-body-psk4m-*保存两次实际应用烧录、原UART和固定读回。
+两个签名镜像SHA256：
+- node1 d64765b465d91637b5a2566e358ca87f76f8ed696a1358c8d5a87e1bc9f92c78
+- node2 1ef0271d302778c7f4f48fe59b17f8963225ab3b3ba81648f44848d48cf2802a
+离线重现（仅review脚本，无设备操作，新目录）：
+ python3 artifacts/ws63-audio/body-psk4m-hardware-20261120-r1/review.py /tmp/NEW_EMPTY_OUTPUT
+原JSON、summary、phase review及两份选定UART共5文件独立重现字节相同。原FAIL不改；
+SHA索引/提交回执在同目录。snapshot脚本会短暂停核/恢复，不属于上述离线重现。
+
+本轮改变了下一排障动作：先核清T RX投影OTHER及原故障触发边界，再解除该具体
+故障后继续原冻结角色验证。保留已接通的4MHz正式数据面和旧GFSK对照，不退回
+无限低带宽微优化；不把548正确交付、当前资源零或软件53项通过冒称M0～M5、
+高格式低时延、AUTO、安全恢复/普通SLE、校准E2E/RF/第三方或长测完成。goal ACTIVE。
+
+本轮最终硬件/SDK证据索引2292项匹配，SHA256：
+089fdd31a85e8a9afec768ab347549f42f278b7514f5621fbc5d05e6fd69591d。
+软件489项和前轮5500项另行复验匹配；这是字节完整性，不是PCM/生命周期通过。

@@ -1,3 +1,23 @@
+2026-11-20 P1正式BODY PSK4M首轮实板FAIL，后3轮未执行
+实现a32f93d2，两SDK各72链接检查/源SHA冻结；实际normal OPEN、PSK字段/syncword
+读回零mismatch，已进入标准BODY→周期→正式回调/sink。T301/G305合计1216公开接受、
+548正式正确=548消费、643补零、内容/重复/ISR错误0；8回调CRC独立一致。第二代T端
+TIMEOUT、G端STATE/原始断链reason16，首轮总FAIL；无retry、不提升、不宣称支持。
+T共享clock_errors234（TX/RX/origin混合），明确RX投影OTHER233、G0；不称全部锁存
+超时。另371本地expired、1其它failed、10 native UNKNOWN、28 native队列满、6准入
+迟拒、4迟派发及各STOP/副本取消分账，计数闭合不等于逐SDU/逐补零归因。
+两笔phase实际安装/readback/正式返回有证据，原总体观察仍因正常退休出口不满足FAIL；
+首图内容相同但首事件身份/完整map验收FAIL，条件T+500到G残差2us非校准依据。
+独立故障快照13资源0/公开池0/credit2/worker已删并释放/CPU恢复；是故障退休，不是
+正常RELEASE或自动恢复。当前候选T301/G305静止，core已rearm到gen3，原last_rx已清，
+不能据当前零状态反推原故障。line814为事件消费点；1s无媒体看门狗仍待原现场核定。
+第二代源实际first-last为2.827599/3.289946s，首代完整跨度缺证，40s仅观察。6个有限
+Host水位max3912/8192；SRAM输入150496B/OPEN保留2912B非完整内存/栈界。所有原FAIL、
+UART/固件/快照与5文件独立字节重放见body-psk4m-hardware-20261120-r1及post-phase-
+budget.md。下一核清T RX投影拒绝阶段/结果及原故障触发点，再续固定角色验证；不动
+r1/2ms/cache/credit或盲加margin。P1接入已有真实数据但未验收，48k24双声道/30ms、
+AUTO/完整更新、安全恢复/SLE/RF/第三方/逐补零/校准E2E/长测及M0～M5继续ACTIVE。
+
 2026-11-20 P1正式周期BODY PSK4M软件接入，待两SDK与实板
 0b59b7bb单锁实板支线已收口/default OFF，不继续用低带宽微优化替代4MHz目标。
 发现旧4MHz为opaque路径，而周期BODY在profile/channel/CLI/CMake明确排除PSK；
