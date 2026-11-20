@@ -3917,3 +3917,7 @@ rx-budget-hardware-20261120-r1；当前B301T/305G RELEASE。下一只RX复用Con
 first4失败查询+aggregate/overflow，正向RX沿原identity stamp；不伪造MMIO或fallback。
 75 C ASan/UBSan及1558工具初跑通过，SDK/实板待冻结。原A/B budget负结果和旧FAIL
 不变；高格式/低时延/AUTO/安全恢复/SLE/RF/长测均未完成。goal ACTIVE。
+
+525a7e20同源码A/B各两SDK完成：A72/B73审计，B实际RX-only getter/原TX/source边
+成立；RISC RX metadata1328B，静态组件SRAM152272B，不是整机RAM。75相关C sanitizer/
+1559工具通过。新固定ABBA两角色实板即将执行，当前不计硬件通过或推广。

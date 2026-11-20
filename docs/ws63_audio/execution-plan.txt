@@ -6935,3 +6935,8 @@ M0～M5 ACTIVE未完。结束后删除无引用可重建缓存约400MiB，固件
 guard不变，不增加ISR读钟。75相关C sanitizer及1558工具初跑通过；四SDK→新固定
 ABBA两角色是下一硬件节点，不再追加无依据大模型。旧预算矩阵/失败不改，详
 clock-acquisition-budget.md及pcm-rx-controller-clock.json。高目标/AUTO/M0～M5 ACTIVE。
+
+525a7e20 RX-only候选四SDK冻结，A72/B73审计均过，75 C sanitizer/1559工具通过；
+RISC元数据A1208/B1328，组件SRAM输入增568B，选定OPEN2912/RX608/576非全峰。
+接下来仅按pcm-rx-controller-clock.json新ABBA两角色硬件，不恢复旧预算矩阵；
+严格map/安装/资源/CPU门槛和原质量FAIL保留。尚非硬件通过，goal ACTIVE。

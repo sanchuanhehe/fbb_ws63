@@ -376,3 +376,17 @@ Controller stamp，普通TX仍按原验证；查询失败和后续条件投影�
 安装读回、资源、CPU或其他协议失败仍停止。不是恢复旧预算矩阵，也不是放宽M0～M5。
 当前尚无新候选实板；不拿1440B opaque或旧U结果替代。高格式/低时延/AUTO、安全恢复/
 SLE/长测/RF/校准E2E继续未完成，goal ACTIVE。
+
+525a7e20软件候选冻结：补充stage2副本/样本错误反例后工具1559项通过；C75项不变。
+同源码四SDK均成功，A各72、B各73链接审计。B额外检查原gle_isr+24唯一ROM调用与
+同一TCXO副本发布，RX直接getter且无Host fallback，TX/source原入口；不是完整CFG/
+ROM/IRQ最坏时序证明。命令/哈希在rx-controller-sdk-20261120-r1/builds.json及
+freeze-summary.json；A signed hashes与旧预算A一致，重新构建未改业务。
+A1 082192955e125bf91f59c78f9830c3fa1e6d2a915d086957aa02f68133f59ec4
+A2 7d48f346ad484ea5e96bad375d54b10c766592a10bc9b3280d5cfb12ebb80ca4
+B1 550c497d7db4c5358fa1b8a493de3250daa799eee7fcae1dad434c49c38e0cdb
+B2 c2f7cc4977c6b33d5d3c11209d9a68acd8e5a0a74552181f0501a2a430cacf3a
+RISC DWARF RX元数据A1208/B1328B；组件已分配SRAM输入段A151704/B152272B，
+增568B（非整机/厂商/动态/栈/EM预算）。四ELF选定OPEN2912、RX capture608、projection
+576B，只是选定路径驻留，非完整Host/ISR/ROM峰值。脚本与输出在rx-controller-stack-
+20261120-r1；不能把主机1368B当RISC值。接下来按新冻结矩阵做两板，硬件尚未执行。
