@@ -355,3 +355,14 @@ sanitizer配置r2。新增Controller/RX trace组合曾触发Host独立夹具硬�
 
 软件最终结果：Clang ASan/UBSan相关81/81、工具1566/1566通过；final-1/2/3.log及
 commands.json/inputs.json保留可复现输入。尚无本版本SDK或两板结果，不作硬件声明。
+
+SDK冻结（源码d8838d22）：两份build-pair-diag-node{1,2}-20261120-r1各74审计通过，
+ROM/Controller库SHA仍与固定身份一致。signed SHA256分别：
+node1 461a18d5d86c3e7835304aa5db9f267e0b53faf429b2527be685ed282f7813b9
+node2 e9634826bf91671ba33d601b78758816315047a32161e127c6d229159b05e715
+完整ELF/manifest/asm哈希、命令与审计见pair-diag-sdk-20261120-r1/freeze-summary.json。
+DWARF实际pair记录32B、trace88B、RX trace1488B（<=2048）、native binding1480B。
+组件已分配SRAM输入152992B，相较C152624增368B（包括布局差异），不是全栈内存；
+选定OPEN2912、RX608/576，producer/getter入口48/96B，未计全Host/IRQ/ROM/异常峰值。
+旧四轮8份RX日志以新工具按legacy0逐结构完全复算一致（legacy-rx-replay.json）。
+下一执行已冻结两轮角色交换，不扩大矩阵；本条仍非硬件验收。
