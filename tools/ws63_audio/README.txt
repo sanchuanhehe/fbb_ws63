@@ -8423,3 +8423,14 @@ TX-only current Controller copy comparison:
   for offline route counts/same-prefix copy provenance and sized-ELF witnesses.
   Input UART bytes/explicit typed manifest; output JSON-compatible observations.
   No device writes. Original quality/clock/RX guards remain; no RF/E2E proof.
+
+Finite publication transaction comparison (defaultOFF):
+  configs/pcm-publish-atomic.json: same-source ABBA/both G-T mappings,2x3s source
+  streams per endpoint;40s observation only. build_audio.py NAME [base arguments]
+  --pcm-publish-atomic builds exact320B/PSK4M/prepared/strict RX candidate only.
+  Codec/clock outside, original capacity/lease/native/commit inside one outer IRQ
+  save/restore;400us inner bracket is a finite measurement gate, not IRQ/ROM WCET.
+  publish_atomic_evidence.observation(data,parent,version) consumes UART and typed
+  manifest; linked(assembly,build) checks actual ELF FUNC calls. Outputs JSON-like
+  evidence. Both are offline/read-only. build does not flash/reset; hardware uses
+  only the existing authorized23121301/23121305 with quiet-resource preflight.

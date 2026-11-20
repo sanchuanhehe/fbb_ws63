@@ -4002,3 +4002,9 @@ G空DRAIN覆盖不足；候选默认OFF。3054原生安全退休均UNCONFIRMED�
 5651证据封存/21输出两次复算/502419432B精确可重建cache清理见post-phase最新节。
 下一沿既有receipt/native下交/IRQ与任务等待收口过期，不动门槛或扩大队列。高格式
 低时延/AUTO、安全恢复/SLE/RF/唯一空口封装/校准E2E/逐补零/长测及M0～M5仍ACTIVE。
+
+2026-11-20 接a175f81a：默认OFF publication合并IRQ事务候选，针对实证容量/输入
+交接抢占，保留全部校验/回滚，编码和取钟在外；非旧input单锁重复。200实际C
+sanitizer/1587工具/4旧完整JSON一致，SDK及硬件待做。400us仅有限括号门禁，不含
+lock/restore/TCXO边界开销，原厂列表/异常/ROM非完整界；超限/原生事件late即停矩阵。
+当前仍A T305/G301静止，原质量FAIL及高目标/AUTO/M0～M5 ACTIVE，详post-phase。

@@ -3211,3 +3211,40 @@ observed时仍提前约0.4..0.5ms，随后才错过下交期限；同票IRQ47与
 
 本次未验证E310音频RF（仍23121309）、唯一空口头生成者/第三方互通/校准E2E、
 安全恢复/完整SLE、高格式低时延、AUTO和M0～M5长测；goal继续ACTIVE，不关闭。
+
+### 2026-11-20 有界容量至发布事务候选，默认OFF、尚未硬件验证
+
+承接a175f81a，不推广TX-copy或既有input-single-lock。现有实板T前缀证明：例如
+B/T301 ticket300在selected6431834us之后，input_enter1957→input_exit2861，
+包含已知IRQ47区间1991..2630；ticket302 selected6451878→input_enter2850，
+最大IRQ1981..2622在中间。这不是整个1ms的CPU成本证明，也不能全部归因BODY编码。
+旧input-single-lock仅合并输入冻结与最终native锁，容量检查/lease之间的交接仍在。
+
+隔离 `--pcm-publish-atomic`：仅当前exact320B单PDU/PSK4M/prepared/strict RX基线，
+排除copy-first/internal-handoff/input-single-lock/continuation；默认OFF。BODY编码及
+几何、全部取钟/投影留在临界区外；只有原容量检查→原metadata lease→原native
+输入冻结/最终live/security/profile/counter/resource/三个时间检查→原publish/abort，
+使用一次外层IRQ保存/恢复，内部锁仍原样嵌套。不删除重复有效性检查、不缓存陈旧
+资源、不改PCM/窗口/PHY/credit/r1/2ms/cache，不新增sender/payload池。
+
+IRQ恢复以后才更新现有service_tx所有者内的标量诊断；不持有native引用。记录全
+parent lifetime calls/超400us/invalid及最大括号的parent/stream/ticket/result。括号
+从外层lock后TCXO到restore前TCXO，不含两端调用和lock/restore尾开销，不能当完整
+IRQ延迟。400us是有限实板工程门禁，非已证明最坏界；超限或native late/fault即停止
+剩余矩阵并保留原结果，不能为了通过改门槛。原native接受结果不被诊断改写；接受
+后IRQ到来只能正常取消/退休，不能伪称零接受或强清资源。
+
+静态边界：容量扫描和metadata lease最多2槽，复制固定3+320B，原native使用已预留
+资源，不进行alloc/Controller程序/时钟请求/等待事件/应用回调。但既有安全状态检查
+仍包含原厂认证/加密状态的列表查询，尚无全部ROM/列表/异常路径的硬最坏界；本项
+不能宣称所有安全或多连接情况下的IRQ实时性。后续必须测真实括号与parent/child事件，
+不能只凭源码“固定长度”授予AUTO/支持能力。
+
+实际C新增两复制方式下14项边界，覆盖待处理动作在外层restore后才发生、标准BODY/
+原地址、metadata/credit/取消再START/安全退休、copy失败和期前/期后检查、外来owner/
+ISR/FIFO/未实现几何拒绝、600us观测超限保持真实接受结果。加原实际C回归共200项
+Clang ASan/UBSan通过；1587工具及旧TX-copy四轮完整JSON逐字段一致。原main复用宏
+冲突的首编译失败保留，修复仅测试夹具入口命名；模型时钟/分配器/安全查询/原厂
+执行及退休是夹具，不是硬件时限或RF证明。证据publish-atomic-software-20261120-r1。
+下一同源码A/B四SDK→固定ABBA两角色，每端2×nominal3s/40s观察/0重试；不继续追加
+无依据软件矩阵。原FAIL/高格式低时延/AUTO/安全恢复/SLE/长测/M0～M5继续ACTIVE。

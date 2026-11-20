@@ -1,6 +1,9 @@
 #include "ws63_service_tx.h"
 #include "soc_osal.h"
 #include <string.h>
+#ifdef WS63_AUDIO_PCM_PUBLISH_ATOMIC
+#include "tcxo.h"
+#endif
 static int alias(const void *a,size_t an,const void *b,size_t bn)
 {
     uintptr_t x=(uintptr_t)a,y=(uintptr_t)b;
@@ -34,23 +37,60 @@ static audio_result submit_periodic(ws63_service_tx *s,const ws63_service_tx_sdu
             .prefix_length=sizeof(v.head)};
         memcpy(input[n].prefix,v.head,sizeof(v.head));plan.part[n]=(ws63_service_tx_part){r->part_ticket[n],length};
     }
-    /* Read-only actual owner/context/capacity check before metadata writes.
-     * Final native submit still rechecks live security, counters and resources. */
+    /* All codec/geometry work remains IRQ-enabled. The candidate only joins
+     * the existing capacity -> lease -> native copy/publication -> commit.
+     * No clock request, allocation, Controller program or app callback here.
+     * Nested native locks restore their entry state; original final live,
+     * security, slot, capacity, address and three time guards remain intact. */
     ws63_native_tx_capacity cap;
-    result=ws63_native_tx_capacity_get(r->handle,r->parent,&cap);if(result!=AUDIO_OK)return result;
-    if(cap.paused)return AUDIO_E_STATE;
-    if(cap.free<shape.fragments)return AUDIO_E_NO_CREDIT;
-    for(unsigned n=0;n<shape.fragments;n++)if(maximum[n]>cap.maximum_sdu)return AUDIO_E_UNSUPPORTED;
     ws63_service_tx_lease lease;
-    result=ws63_service_tx_prepare(s,&plan,&lease);if(result!=AUDIO_OK)return result;
+    audio_result recorded=AUDIO_OK;
+#ifdef WS63_AUDIO_PCM_PUBLISH_ATOMIC
+    /* Exact current full single-PDU320B comparison, no FIFO or wider mode
+     * capability. Reject before acquiring resources/altering owner metadata. */
+    if(!bounded || shape.fragments!=1 || r->length!=320 || r->geometry.max_sdu_bytes!=320 ||
+       r->geometry.max_fragment_data_bytes!=320)return AUDIO_E_UNSUPPORTED;
+    unsigned key=osal_irq_lock();
+    uint64_t begin=uapi_tcxo_get_us(),end=0;
+    int measured=0;
+#endif
+    result=ws63_native_tx_capacity_get(r->handle,r->parent,&cap);
+    if(result!=AUDIO_OK)goto done;
+#ifdef WS63_AUDIO_PCM_PUBLISH_ATOMIC
+    measured=1; /* actual native owner/context verified before diagnostic writes */
+#endif
+    if(cap.paused){result=AUDIO_E_STATE;goto done;}
+    if(cap.free<shape.fragments){result=AUDIO_E_NO_CREDIT;goto done;}
+    for(unsigned n=0;n<shape.fragments;n++)if(maximum[n]>cap.maximum_sdu){result=AUDIO_E_UNSUPPORTED;goto done;}
+    result=ws63_service_tx_prepare(s,&plan,&lease);if(result!=AUDIO_OK)goto done;
     if(bounded)result=shape.fragments==1?ws63_native_tx_submit_input_window(r->handle,r->parent,input,r->generation,
         r->generated_us,r->deadline_us,r->window):ws63_native_tx_submit_pair_window(r->handle,r->parent,input,r->generation,
         r->generated_us,r->deadline_us,r->window);
     else result=shape.fragments==1?ws63_native_tx_submit_input_origin(r->handle,r->parent,input,r->generation,
         r->generated_us,r->deadline_us):ws63_native_tx_submit_pair(r->handle,r->parent,input,r->generation,
         r->generated_us,r->deadline_us);
-    audio_result recorded=result==AUDIO_OK?ws63_service_tx_publish(s,&lease):ws63_service_tx_abort(s,&lease);
-    return recorded==AUDIO_OK?result:AUDIO_E_DATA; /* never abort an accepted pair */
+    recorded=result==AUDIO_OK?ws63_service_tx_publish(s,&lease):ws63_service_tx_abort(s,&lease);
+    if(recorded!=AUDIO_OK)result=AUDIO_E_DATA; /* accepted resources NEVER aborted */
+done:
+#ifdef WS63_AUDIO_PCM_PUBLISH_ATOMIC
+    end=uapi_tcxo_get_us();osal_irq_restore(key);
+    /* Serialized verified Host owner only, after IRQ restore. Native/ISR never
+     * consumes this diagnostic row. Bracket excludes outer lock/restore tails
+     * and two TCXO call endpoints; it is not a hard interrupt-latency bound. */
+    if(measured) {
+        ws63_publish_atomic_trace *t=&s->publication;
+        if(t->calls==UINT32_MAX || !begin || end<begin || (t->parent && t->parent!=r->parent))t->invalid=1;
+        else {
+            ++t->calls;uint64_t span=end-begin;
+            if(span>WS63_PUBLISH_ATOMIC_GATE_US)++t->over_gate;
+            if(t->calls==1 || span>t->maximum_us) {
+                t->maximum_us=span;t->begin_us=begin;t->end_us=end;t->parent=r->parent;
+                t->generation=r->generation;t->ticket=r->ticket;t->result=result;
+            }
+        }
+    }
+#endif
+    return result;
 }
 audio_result ws63_service_tx_submit_periodic(ws63_service_tx *s,const ws63_service_tx_sdu *r)
 {return submit_periodic(s,r,1);}

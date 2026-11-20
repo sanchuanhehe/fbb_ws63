@@ -250,7 +250,10 @@ static void body_second_copy_failure(void)
     for(unsigned i=0;i<2;i++)assert(u16(buffers[i]+4)==allocated_original[i]);
 }
 #endif
-int main(int argc,char **argv)
+#ifndef WS63_SDU_TEST_MAIN
+#define WS63_SDU_TEST_MAIN main
+#endif
+int WS63_SDU_TEST_MAIN(int argc,char **argv)
 {
     assert(argc==2);unsigned mode=(unsigned)strtoul(argv[1],NULL,10);assert(mode<29);
 #ifdef WS63_AUDIO_PCM_TX_CHECKED_COPY

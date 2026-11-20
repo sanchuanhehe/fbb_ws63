@@ -7022,3 +7022,9 @@ lifecycle通过；8端native fence全normal/资源0/credit2/CPU运行独立确�
 credit2/CPU恢复，当前A T305/G301 RELEASE。5651封存输入、21输出独立与清理后复算、
 502MB精确缓存清理见post-phase末节。下一从已有同票receipt→query→observed→
 native/IRQ/任务等待定位下交预算，不追加无依据时钟矩阵；高目标/AUTO/M0～M5 ACTIVE。
+
+2026-11-20 接a175f81a：实际前缀证实容量/lease/input交接中的IRQ/任务等待，不继续
+盲改取钟。默认OFF exact320B PSK4M有界publication外层锁候选保留全部原校验与
+回滚；编码/时钟在外，400us仅有限实板门禁且不含边界开销，原厂列表/ROM仍非完整
+最坏界。200 C sanitizer/1587工具/4旧JSON一致，待四SDK/ABBA；超限或native事件
+late/fault停剩余矩阵不放宽。原低时延/高格式/AUTO/M0～M5仍ACTIVE，详post-phase末节。

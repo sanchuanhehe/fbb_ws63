@@ -24,11 +24,30 @@ typedef struct {
     uint32_t serial;
     uint8_t state,returned;
 } ws63_service_tx_entry;
+#ifdef WS63_AUDIO_PCM_PUBLISH_ATOMIC
+#if !defined(WS63_AUDIO_NATIVE_TEST) && (!defined(WS63_AUDIO_PCM_BODY_PSK4M) || !defined(WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK) || !defined(WS63_AUDIO_PCM_PREPARED_TX_FIRST) || defined(WS63_AUDIO_PCM_TX_CONTROLLER_FIRST) || defined(WS63_AUDIO_PCM_INTERNAL_HANDOFF) || defined(WS63_AUDIO_PCM_INPUT_SINGLE_LOCK))
+#error Atomic publication requires isolated PSK4M/prepared/strict RX baseline
+#endif
+/* Finite measurement gate, NOT a proven IRQ/ROM WCET. No media/reference owner. */
+enum { WS63_PUBLISH_ATOMIC_GATE_US=400 };
+typedef struct {
+    uint64_t maximum_us,begin_us,end_us;
+    uint32_t calls,over_gate,invalid,parent,generation,ticket;
+    audio_result result;
+} ws63_publish_atomic_trace;
+#endif
 typedef struct {
     ws63_service_tx_entry entry[WS63_TX_CREDITS];
     uint32_t serial;
+#ifdef WS63_AUDIO_PCM_PUBLISH_ATOMIC
+    ws63_publish_atomic_trace publication;
+#endif
 } ws63_service_tx;
+#ifdef WS63_AUDIO_PCM_PUBLISH_ATOMIC
+_Static_assert(sizeof(ws63_service_tx)<=168,"two-PDU metadata plus scalar IRQ bracket; no payload pool");
+#else
 _Static_assert(sizeof(ws63_service_tx)<=104,"two-PDU metadata only; no payload pool");
+#endif
 typedef struct {
     uint32_t generation,ticket;
     audio_result result;

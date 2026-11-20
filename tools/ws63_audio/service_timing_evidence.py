@@ -1176,6 +1176,10 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
             irq_cost=tx_irq_cost_observation(data,parent,generation,profile['irq_cost_version'],accepted)
             result['irq_cost']=irq_cost
             result['checks']['selected_TX_IRQ_cost']=irq_cost['observation_pass']
+    from publish_atomic_evidence import observation as publication_observation
+    if profile.get('publish_atomic_version') or b'] PUBLISH_ATOMIC_SCOPE ' in data:
+        publication=publication_observation(data,parent,profile.get('publish_atomic_version',0))
+        result['publication_atomic']=publication;result['checks']['selected_publication_atomic']=publication['observation_pass']
     from tx_clock_evidence import observation as tx_clock_observation
     if profile.get('tx_controller_first_version') or b'] TX_CLOCK_SCOPE ' in data:
         route=tx_clock_observation(data,parent,profile.get('tx_controller_first_version',0))

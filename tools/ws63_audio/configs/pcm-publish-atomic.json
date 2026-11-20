@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "scope": "Default-OFF exact320B PSK4M publication IRQ transaction. Codec/clock stay outside; retain every native/resource/time check.400us finite inner bracket gate, not WCET.",
+  "base_recipe": "pcm-rx-pair-diag.json",
+  "arguments_A": [],
+  "arguments_B": [
+    "--pcm-publish-atomic"
+  ],
+  "fixed_rounds": [
+    {
+      "index": 1,
+      "arm": "A",
+      "T": "23121301",
+      "G": "23121305"
+    },
+    {
+      "index": 2,
+      "arm": "B",
+      "T": "23121301",
+      "G": "23121305"
+    },
+    {
+      "index": 3,
+      "arm": "B",
+      "T": "23121305",
+      "G": "23121301"
+    },
+    {
+      "index": 4,
+      "arm": "A",
+      "T": "23121305",
+      "G": "23121301"
+    }
+  ],
+  "hardware_retries": 0,
+  "continue_only_after": [
+    "original control-resume ledger balanced; no starvation, pending or stale handoff",
+    "normal wire, actual phase readback and first8 map evidence",
+    "all resource snapshots quiet, credit2 and CPU resumed",
+    "late event remains original quality FAIL; fault/skipped/cancelled/active native events abort",
+    "Declared publication bracket exercised and <=400us, no overflow/invalid; original native event fence allnormal. No retry on overrun/fault."
+  ],
+  "all_original_quality_failures_retained": true,
+  "full_acceptance": false
+}

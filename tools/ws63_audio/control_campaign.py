@@ -245,6 +245,7 @@ def main():
                       'pcm_body_media_return_version':m.get('pcm_body_media_return_version',0),
                       'pcm_tx_reject_cost_version':m.get('pcm_tx_reject_cost_version',0),
                       'pcm_input_single_lock_version':m.get('pcm_input_single_lock_version',0),
+                      'pcm_publish_atomic_version':m.get('pcm_publish_atomic_version',0),
                       'pcm_tx_controller_first_version':m.get('pcm_tx_controller_first_version',0),
                       'pcm_internal_handoff_version':m.get('pcm_internal_handoff_version',0),
                       'pcm_prepared_tx_first_version':m.get('pcm_prepared_tx_first_version',0),

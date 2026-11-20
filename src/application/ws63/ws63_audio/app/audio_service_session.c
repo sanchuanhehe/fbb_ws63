@@ -1649,6 +1649,12 @@ static __attribute__((noinline)) void service_timing_report(void)
 #ifdef WS63_AUDIO_PCM_TX_CONTROLLER_FIRST
     tx_clock_report(t);
 #endif
+#ifdef WS63_AUDIO_PCM_PUBLISH_ATOMIC
+    const ws63_publish_atomic_trace *a=&channel.tx_sdus.publication;
+    osal_printk("[AUDIOPCM] PUBLISH_ATOMIC_SCOPE version=1 parent=%u calls=%u over_gate=%u invalid=%u maximum_us=%llu begin_us=%llu end_us=%llu generation=%u ticket=%u result=%d gate_us=400 payload=320 fragments=1 scope=capacity-to-metadata-return-bracket-not-WCET irq=0\r\n",
+        a->parent,a->calls,a->over_gate,a->invalid,(unsigned long long)a->maximum_us,
+        (unsigned long long)a->begin_us,(unsigned long long)a->end_us,a->generation,a->ticket,a->result);
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_BUDGET
 #ifdef WS63_AUDIO_PCM_BODY_PERIODIC
     osal_printk("[AUDIOPCM] SERVICE_TIMING_SCOPE generation=%u source_generation=%u version=3 anchor_us=%u reference_us=%u phase_us=%u setup_us=1000 grace_us=2000 attempts=%u accepted=%u rejected=%u rx_mapped=%u clock_errors=%u origins=%u origin_valid=%u samples=%u bound_verified=0 irq=0\r\n",
