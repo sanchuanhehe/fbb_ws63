@@ -4077,3 +4077,13 @@ UNKNOWN1/native错误2独立未结案。8段源2.988560..3.049956s，40s仅观�
 G305，按新round02实际receipt/ELF preflight。543651489B精确cache清理、9输出复算
 相同、2514输入封存/旧5275重核见core-fault-attribution.md。下一回源供给/Host下交
 及已有default-OFF候选隔离实板，不把短测未复现当恢复通过；高目标/AUTO/M0～M5 ACTIVE。
+
+2e42fa0f defer-arm r3实际尝试ABBA四轮，1/2/3正常安全、4A故障门禁停，0重试。B两
+角色2416 deferred全部settled，正式1404/消费1383/STOP21、906本地过期，原quality
+全FAIL；同T301对照T过期488→288而G42→152，另一角色A截短，默认OFF不推广。
+末A两core origin2 backend通知：T305 STATE/G301 CANCELLED，不是本轮watchdog；
+T child -10为SECURITY、origin10父活性假值（非STALE/MIC），原STATE站点/原谓词未
+闭合，下一定位这两个边界，不重跑同ABBA。末A源仅517553/459079us，故障退休资源0/
+credit2/CPU恢复。当前A T305/G301，依r3 round04真实receipt/fault-origin ELF preflight。
+207469381B缓存清理、26输出复算/4845输入封存/旧2514重核见source-clock-continuity.md。
+高格式低时延/AUTO/安全恢复/SLE/RF/E2E/长测及M0～M5继续ACTIVE。

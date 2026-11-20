@@ -157,3 +157,11 @@ fault-origin-cleanup-20261120-r1，源码、厂商依赖、固件、失败/raw�
 同源码隔离对照，重新冻结后实板，不续跑旧ABBA、不推广未测B，不放宽门槛。
 高格式低时延、AUTO、唯一空口封装/RF、校准E2E、安全恢复、SLE、逐补零及长测/
 M0～M5全部仍ACTIVE，未验证项保持未完成。
+
+后续2e42fa0f的defer-arm r3末轮A首次实际触发本记录器：T305 origin2/STATE(-3)，
+G301 origin2/CANCELLED(-9)，均无触发时钟，明确本轮不是watchdog/control设置。
+T child SECURITY(-10)/LIVE_PARENT20/PARENT_GONE10不是STALE(-7)，也不能直接归因
+MIC或真实父链空口故障；controller_live多项谓词/原始STATE返回点尚未闭合。child
+拒绝先于同板endpoint回调，不能据无时钟core记录倒推其先于最初控制FAIL。
+完整原FAIL、部分源跨度、故障退休和不能公平完成两角色ABBA的边界见
+source-clock-continuity.md末节；不把这轮backend来源推广成旧r2 TIMEOUT的根因。

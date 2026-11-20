@@ -342,3 +342,87 @@ helper入口0B，不是IRQ/ROM/异常完整栈上界。此前204 C sanitizer/160
 非正常native fence、map安装/读回故障、wake ledger不闭合或资源未退休均停后续，
 不重试。原quality和G空DRAIN覆盖FAIL独立保留，不作为优化成功；不改r1/cache60ms/
 本地2ms/credit2/setup1000/PHY/时隙或正常协商。候选默认OFF，不推广，M0～M5 ACTIVE。
+
+### r3 实板：B已执行，末轮A故障，不能完成公平ABBA比较
+
+冻结2e42fa0f后，预定四轮均实际尝试，0重试；1A/2B/3B完成正常安全门禁，4A在第一
+代发生故障，原live-map门禁使驱动exit1。round04仍保留retirement-review/
+safe_for_next_round=false，没有补写finished；terminal明确aborted。旧r2记录未动。
+
+B两轮四个端点共2416次deferred，全部settled、cancelled/invalid/pending/saturated
+均0，证明现有post-flush selector实际结清优化账，不证明timer触发或逐包空口结果。
+B两轮2416公开提交，906本地过期/19其它失败，原生安全退休1491均UNCONFIRMED；
+正式1404=消费1383+STOP取消21、补零977。UNKNOWN20、native错误28、RX时钟拒绝8、
+Host准入30/派发14分别保留。原PCM质量四轮均FAIL，候选保持默认OFF、不推广。
+
+唯一完整同角色对照是1A→2B的T301/G305，描述如下（每次都是两段名义3s）：
+
+| 本板/角色 | A提交 / 本地过期 | B提交 / 本地过期 | A正式RX | B正式RX | A/B末流submit返回→flush入口有限最大墙钟us |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 301/T | 591 / 488 | 600 / 288 | 525 | 423 | 1913 / 1573 |
+| 305/G | 608 / 42 | 608 / 152 | 67 | 285 | 2373 / 1145 |
+
+本板TX与本板RX是相反方向，不能把T本地过期减少直接解释为T的RX改善。总正式592→
+708、过期530→440，但G方向过期增大，且另一角色的最终A故障截短，不能据此给出
+完整两角色ABBA性能结论或最坏时延保证。3B T305/G301的T末流before-flush最大仍
+2694us，说明省一次selector没有解决所有Host等待；墙钟含IRQ/抢占，不是纯CPU。
+
+第1/2轮G空DRAIN覆盖FAIL及原复合restart=false保留。第3轮真实STOP/再次START/
+RELEASE、非空尾部观察及复合restart为true；这是该短轮结果，不是1000次循环。
+前三轮独立MEDIA观察PASS，第四FAIL；不等于AUTO或高配置更新完成。正常12段源实际
+跨度2.986286..3.049948s，40s仅观察；第四轮不能记作3s或持续运行。
+
+第四轮A T305/G301的新首因证据：两个core快照origin=2（BACKEND_NOTICE），T result=-3
+（STATE），G=-9（CANCELLED），clock_valid=0/observed_us=0。这证明本次核心故障由
+backend通知设置，不是本次RX watchdog或control timeout；不能推广到旧r2 TIMEOUT。
+T core accepted=delivered=22、last_rx=3691703；G=15、last_rx=6934205。首次赋值前
+原state均STREAMING，未处于pending控制操作，不能将后来取消倒推为最初原因。
+
+T CHILD_CRYPTO_FAILURE first=-10是AUDIO_E_SECURITY（STALE实际为-7），reason20为
+LIVE_PARENT，origin10为PARENT_GONE，即原controller_live活性谓词返回false。该谓词
+包含dead/closing/binding fault、env/LM身份、SED类型及role；尚未证明具体哪一项。
+G为SECURITY阶段10/CANCELLED(-9)/origin1；两者均不能命名MIC、CRC或map根因。
+同板child拒绝先于端点回调：T3777536<3837685、G6959329<6979440us。但core原始
+backend赋值和首条控制FAIL没有时钟，不能据此断定child拒绝早于原始STATE；父活性
+失败也可能是原fail/断链清理的后果，仍需定位首次STATE的实际返回点与活性假值谓词。
+UART首条控制FAIL分别为pcm_prepared_source_entry/STATE及service_channel_parent_close。
+
+第四轮原map整体FAIL保留：两端首8 raw counter/effective/selected/live字节相同，但
+fault出口缺正常完整身份/transition证据，不能删复合检查或改判通过。T native66
+事件全normal；G60 settled=59 normal+1 cancelled。8端最终资源0、credit2、worker
+allocated=deleted=freed=1/pending0/fault0、CPU恢复；末轮是故障退休，非正常生命周期。
+末轮T源53帧跨度517553us、G45帧459079us，正式22/15、消费22/13。没有完整正常TX/
+尾部账，未对其强造与前三轮相同的逐层计数闭合。
+
+独立32份保留回调样本CRC正确、END内容/重复/ISR均0；有限Host水位max4084/8192B，
+非IRQ/ROM/异常上界。首因记录真正触发，但仍不构成恢复、标准空口唯一封装或校准
+E2E证明。E310 RX2仍接309，未挪线或将其RF结果算作音频证据。
+
+### r3 复算、清理与下一入口
+
+原始control-defer-arm-{01-a-g305,02-b-g305,03-b-g301,04-a-g301}-20261120-r3、真实烧录
+回执及快照位于artifacts/ws63-audio/，矩阵/终止记录在readiness-defer-arm-20261120-r3。
+独立结果、分析器冻结副本及索引在defer-arm-hardware-20261120-r3。重现：
+
+```sh
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 artifacts/ws63-audio/defer-arm-hardware-20261120-r3/reproduce.py
+python3 artifacts/ws63-audio/defer-arm-hardware-20261120-r3/seal.py
+```
+
+首份独立review误要求故障第四轮仍有正常source-due完整记录，exit1及脚本已保留；
+改为读取并保留原observation_pass=false，未放宽正式验收。旧source_prefix_review
+还要求SOURCE_JOB_SCOPE v1，而当前是v2，部分G还因空DRAIN覆盖退出：其FAIL原样保存，
+不能当本轮新增传输故障，也不据此伪造完整prefix。另用已验证source-clock有限快照
+独立分割同票generation→receipt→clock墙钟（analysis.json）；它不是全流时间分布。
+
+仅删除已完成、无进程引用的207469381B SDK可重建缓存，CMake配置/清单保存到
+defer-arm-cleanup-20261120-r3。所有A/B固件、原失败、UART、ROM/Flash保留，26份输出
+清理后逐字节一致，四份完整原control-result都重放相同。封存4845输入，索引SHA256
+4e71a9d5ec047f783aa87186873fded90e0f1705ee26825288b525717a7a510b；上一2514输入全重核。
+
+当前实际安装A不可变first-core-fault node1 T23121305/node2 G23121301，故障停车/
+资源静止/CPU恢复。下一必须用本r3 round04实际flash回执与fault-origin node1/2 ELF
+preflight，不能用B或此前T301/G305映像解释当前板。下一优先在现有BODY/父连接边界
+定位首次STATE返回点及controller_live原谓词，保留原安全检查与query顺序；不盲改
+父存活判断、超时或map。不继续重跑相同ABBA；B保留回归候选/default OFF，高格式
+低时延/AUTO/安全恢复/SLE/长测/逐补零/RF/E2E/M0～M5继续ACTIVE。
