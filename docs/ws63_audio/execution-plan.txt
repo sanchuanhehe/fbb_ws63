@@ -7189,3 +7189,17 @@ UNKNOWN；下一两SDK/两角色固定诊断后接正常协议工作，不重跑
 OPEN2912/RX608/576/submit192/224不变；enter48/leave32/map_report528同旧，新增capture16/
 cold224/getter32，非完整IRQ/ROM/WCET界。下一立即独立两角色诊断，先旧B2 round03
 真实receipt/ELF静止核查；旧ABBA仍中止，不推广source-slack、不降低原门禁。
+
+2026-11-21 7675abc4/冻结3bf59819首非正常事件固定两角色2/2、零重试完成，四端
+seen0/完整性过，旧LATE未复现也未关闭。原quality均FAIL，G空尾未覆盖nonempty DRAIN，
+严格restart-lifecycle仍false；短MEDIA/首8live图观察过不等于全验收。正式1332=消费1317+
+STOP15，1002本地过期/10其它发送失败/11 UNKNOWN/20原生错误分别保留；1400原生
+退休UNCONFIRMED非空口成功。资源0credit2/CPU恢复，当前D T305/G301依event-anomaly
+round02真实receipt/ELF做下轮静止核查，不能再用source-window旧镜像。
+源实段2.986084..3.050203s，40s只是观察窗，Host有限peak3912/8192非完整界。复用
+现有primitive按代次/post/index/ticket关联16前缀=10接受+6拒绝、0未匹配；部分生成/接手
+已晚，另有Host/原生等待。全样本public→backend派发max2.019..2.802ms，非纯CPU/WCET，
+不能把RX后处理全算TX发布前。下一接既有source→Host/receipt→publish预算，不盲扫phase/
+重复短故障实验，不改cache/r1/2ms/credit/PHY；source-slack rev2仍默认OFF不推广。
+精确清理249872698B/10输出逐字节重放/2541输入封存/旧4846重核，详native-event-
+anomaly.md；原高格式低时延/AUTO/安全恢复/SLE/RF/E2E/长测及M0～M5继续ACTIVE。

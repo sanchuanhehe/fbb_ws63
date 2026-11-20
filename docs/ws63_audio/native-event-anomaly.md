@@ -8,8 +8,9 @@ The frozen source-window ABBA stopped3/4 at G301:next639=settled639,
 normal638+LATE1,all references/resources quiet,core fault0. Fourth A was not
 executed. Evidence source-window-hardware-20261121-r1/gate-failure.json retains
 that FAIL. Event number/time/phase were missing; no causal attribution is made.
-Current boards are revision2 B T305/G301,RELEASE/quiet/CPU resumed; next hardware
-must use readiness-source-window.../round-03 actual flash receipts and ELFs.
+At this milestone's start boards were revision2 B T305/G301. The independent
+diagnostic below has since replaced both images; use its round02 actual flash
+receipts/ELFs for the next quiescence preflight. Do not reuse old image offsets.
 
 ## ABI and capture boundary
 
@@ -84,7 +85,7 @@ Reproduce no-device checks:
   python3 -m unittest discover -s tools/ws63_audio
 Use saved CMake/CTest command arrays with a fresh isolated /tmp build dir.
 
-Next: two SDKs,then configs/pcm-native-event-diag.json two roles,0 retry,
+Frozen hardware protocol (now executed below): configs/pcm-native-event-diag.json two roles,0 retry,
 2 nominal3s sources/endpoint,40s observation. source-slack rev2 remains explicit
 and unpromoted; cache60ms,r1/local2ms,credit2,A/R,PHY/event/BODY/storage unchanged.
 Actual first non-normal event stops further rounds after safe retirement;
@@ -101,7 +102,8 @@ The initial full suite's two64-bit consumer-header assertion failures are
 retained in tools-header-initial-failure.log; only the target guard was corrected,
 not the WS63 token-size requirement. Capacity1/omitted/saturation are explicit;
 additional non-normal events are counted but not all individually captured.
-SDK link/stack verification and hardware trigger evidence are still pending.
+SDK link/stack verification is complete below. The hardware trigger was NOT
+exercised; the old LATE cause remains unknown.
 
 SDK freeze from7675abc4: both node images passed78 actual linked audits,
 including sized FUNC first-entry/getter/cold-report/unchanged-complete edges.
@@ -111,5 +113,99 @@ leave32B and main map_report528B match prior image; new rare capture16B,
 cold report224B,getter32B. Token16B target assertion passed both SDKs. None of
 these is a complete IRQ/ROM/exception/WCET bound. Signed/ELF/map/assembly hashes
 and stack commands are in event-anomaly-sdk-20261121-r1/freeze-summary.json.
-Next immediately execute the fixed independent diagnostic (old round03 actual
-B2 receipt/ELF preflight); original event/quality gates still apply.
+The fixed diagnostic used old round03 actual B2 receipt/ELF preflight; original
+event/quality gates remained unchanged.
+
+## Two-role hardware result and preserved failures
+
+Source7675abc4,freeze3bf59819. Two predetermined rounds completed,zero retries:
+T301/G305 then T305/G301. Each endpoint ran two nominal3s sources; measured
+first-to-last generation spans were2.986084..3.050203s,NOT the40s observation
+window. cache60ms/local2ms/A3125/R6500/credit2/radio/BODY3/F=B+4 stayed unchanged.
+source-slack revision2 remained an explicit,unpromoted1625us candidate.
+
+| Round | Public accepted | Local expired / other failed | Native retired UNCONFIRMED | Formal valid | Consumed / local STOP cancelled | Zero |
+|---|---:|---:|---:|---:|---:|---:|
+| T301/G305 |1207|559 /8|640|608|599 /9|555|
+| T305/G301 |1205|443 /2|760|724|718 /6|465|
+
+All four native fences settled normally; new evidence integrity passed with
+seen0/unexercised. This neither reproduces nor fixes the earlier LATE/SKET.
+All four core/channel fault records were unexercised. First-eight live maps and
+short MEDIA install/readback observations passed. RELEASE resource snapshots
+were zero,credit2,worker allocated=deleted=freed1,pending/fault0,CPU resumed.
+Finite observed Host peak3912/8192B is not a complete stack/IRQ/ROM bound.
+
+Both ORIGINAL quality results remain FAIL. Both strict restart-lifecycle
+coverage results remain false: an empty tail on G does not exercise nonempty
+DRAIN,so short control completion must not be called full lifecycle acceptance.
+No content/duplicate/ISR-callback error was reported;16 bounded CRC samples
+were independently checked,not a complete byte capture of every frame.
+Eleven native-TX→peer-offered UNKNOWN gaps,20 native error descriptors,23 Host
+admission-late and16 dispatch-late frames remain separate categories. UNKNOWN
+is not air loss.15 formally delivered tail frames cancelled by local STOP are
+not successful consumption. TX retirement1400 is still UNCONFIRMED.
+
+Current installation is D node1 T23121305/node2 G23121301,RELEASE/quiet/CPU
+resumed. Authoritative receipts:
+artifacts/ws63-audio/readiness-event-anomaly-20261121-r1/round-02.json.
+ELFs and signed images:
+- build-event-anomaly-node1-20261121-r1/ws63-audio-sign.bin SHA256
+  7008d742a72bbf6e04e70225abc4e08b9a4c931731f13b7fed743cf321587bb6
+- build-event-anomaly-node2-20261121-r1/ws63-audio-sign.bin SHA256
+  60d3bc2170f700827e7f5f4407a1b3e77cc6723afe4a0bb21bad5335e3011f6b
+Full ELF/map/assembly/source identities remain in freeze-summary.json and the
+flash metadata. No309/RF,LA or ES8311 operation was performed.
+
+## Return to source/Host/publication budget
+
+The same four UARTs were analyzed using already-versioned primitive observers,
+without new device operations. Exact parent/source-generation/post/index/ticket
+joins found16 bounded attempts:10 native accepted,6 rejected,0 unmatched.
+The old strict source-prefix/quality checks still fail; this cost decomposition
+does NOT waive their empty-tail/lifecycle qualification requirements.
+Evidence: event-anomaly-hardware-20261121-r1/source-prefix.json.
+
+In round1 T301,three rejected samples reached complete-SDU receipt at2.733..
+3.183ms after source due,then selection/native return at3.462..4.887ms; another
+crossed cutoff during clock work. In round2 G301 one claim was already after
+cutoff (producer entered2.274ms,receipt4.518ms); another had generated at2.023ms
+but selection only4.549ms. These are local conditional-clock observations,not
+physical timing bounds or a causal explanation for all1002 expirations.
+
+Across all accepted public submissions, public-accept→backend-dispatch maxima
+were2330/2019/2802/2735us for round1 T/G and round2 T/G respectively. Their wall
+times include preemption/IRQ/wait/observer overhead. In an accepted round2 T305
+sample,2276us of BODY_RX occurred AFTER native publication; charging the whole
+Host return interval to pre-publication cost would be incorrect. No global
+worst-case guarantee follows from these finite prefixes/maxima.
+
+Next work returns to the existing source→Host ownership/handoff and actual
+receipt→publication path. Reuse source-host-job-budget.md,post-phase-budget.md,
+radio-math-cost.md and source-clock-continuity.md before changing scheduling.
+Do not blindly resweep phase,raise credit/cache/poll priority,repeat unchanged
+short LATE tests,or retest already rejected variants. Keep this witness enabled
+for required protocol/security/recovery/long tests. Real data-plane/lifecycle
+work and the high-format/low-latency/AUTO goal remain incomplete.
+
+## Cleanup, replay and immutable evidence
+
+Only completed own SDK cache src/output/ws63/acore/ws63-liteos-app and isolated
+/tmp/ws63-event-anomaly-20261121-r1/build were removed after actual-host process,
+cwd/FD-reference checks and retained-image SHA checks.207661860B persistent SDK
+cache +42210838B tmpfs cache =249872698 logical bytes. Root free about230GiB.
+Saved inventory,CMake/compile metadata and exact deletion recipe are under
+event-anomaly-cleanup-20261121-r1. Raw failures/UART/firmware/vendor dependencies
+and unrelated research or /tmp contents were preserved.
+
+Offline reproduction from repo root (Python3; no flash/reset/device writes):
+  python3 artifacts/ws63-audio/event-anomaly-hardware-20261121-r1/reproduce.py
+It reuses pinned observer-source/external-readonly-deps and verifies10 original
+JSON/UART outputs byte-identical after cleanup. seal.py also rechecks the prior
+4846 retained inputs and frozen production/tool/foreign hashes. New2541-input
+index SHA256:
+87731f963ffc6e70f339b6ccc628043f15d84a31d69ab492363137dc382877f0.
+Index,seal,summary,source-prefix,review/reproduction scripts and all raw evidence
+are in event-anomaly-hardware-20261121-r1. Old FAILs and original gates remain.
+No header-owner/standard air/RF/third-party/calibrated E2E/security/recovery/long
+test or full PCM acceptance follows from this milestone. M0–M5 stays ACTIVE.

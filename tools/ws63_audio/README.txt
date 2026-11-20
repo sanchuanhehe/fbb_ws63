@@ -8549,3 +8549,21 @@ First channel/backend failure sites and Controller predicate:
   effect, control/serial_flash can flash/nRESET301/305 after real quiet preflight.
   No new production switch, timer, PCM storage, deadline or advertised capability.
   Exact software/SDK/hardware evidence is in docs/ws63_audio/core-fault-attribution.md.
+
+First non-normal native event witness:
+  New service-channel SDKs declare paired native_event_anomaly_version=1.
+  configs/pcm-native-event-diag.json resolves unchanged rx-pair base plus explicit
+  source-slack revision2 (not promoted). build_audio.py NAME --control-node N
+  [resolved base arguments] builds only; it does not flash/reset.
+  event_fence_evidence.anomaly(UART,parent,child,role,version) validates retired
+  NATIVE_EVENT_ANOMALY/CONTEXT identity,capacity/omitted/wrap/ownership and explicit
+  unexercised state. anomaly_linked(asm,build) checks sized actual ELF call edges.
+  Python3 observers are offline, no devices; C tests require CMake/Clang/sanitizers.
+    python3 -m unittest discover -s tools/ws63_audio -p 'test_native_event_anomaly.py'
+  Existing serial_flash/control_campaign/snapshot DO flash/nRESET301/305 only,
+  require exact installed-image quiet preflight. Fixed independent two-role
+  diagnostic completed0 retries,2x nominal3s per endpoint,40s observation; see
+  docs/ws63_audio/native-event-anomaly.md for retained FAILs,firmware SHA,receipts,
+  readonly reproduction,cleanup and actual next installed-image identity.
+  No new PCM queue,clock query,ISR output or callback. Capacity1 is explicit;
+  seen0 cannot close the old LATE cause or grant media/recovery/air acceptance.
