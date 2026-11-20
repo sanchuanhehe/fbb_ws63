@@ -2721,3 +2721,11 @@ artifacts/ws63-audio/prepared-tx-software-20261120-r1保存命令、原始输出
 每端两段标称3s/40s观察，保持旧原判据和安全门槛。收集正式交付、消费、过期、补零、
 Host迟到、TX退休/credit，先测排序机制是否实际运行。候选未推广，高目标/AUTO/
 安全恢复/SLE/RF/校准E2E与M0～M5继续ACTIVE。
+
+c2ec84bb首个C SDK编译成功，但原RX-entry审计仍要求root直接调用service0，因新
+入口函数而正确失败，原失败目录build-prepared-tx-c-node1-20261120-r1保留，不算
+已完成SDK。修正工具显式验证root→pcm_prepared_source_entry→原service0，同时
+保留后续native ingress边界；栈审计也加入真实入口层，不省略驻留。对该失败构建
+的实际ELF另行核对prepared/source-priority/BODY dispatch三组审计均过，保存于
+prepared-tx-link-review-20261120-r1。生产C无修改；完整SDK仍须通过全部剩余审计，
+不能以这三组局部结果代替。尚未烧录新候选，当前仍旧A T305/G301静止。

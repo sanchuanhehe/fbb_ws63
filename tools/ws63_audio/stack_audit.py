@@ -642,7 +642,7 @@ def audit(build, out):
         report['due_service_paths']={name:path_evidence(rows,path) for name,path in due_paths.items()}
     if 'audio_pcm_endpoint_rearm_after_flush' in available:
         report['post_flush_wake_paths']={name:path_evidence(rows,path) for name,path in {
-            'priority_absolute_arm':['ws63_audio_control_poll','pcm_priority_pass',
+            'priority_absolute_arm':['ws63_audio_control_poll']+(['pcm_prepared_source_entry'] if 'pcm_prepared_source_entry' in available else [])+['pcm_priority_pass',
                 'audio_pcm_endpoint_rearm_after_flush','arm_stream_deadline','ws63_native_deadline_at'],
             'tail_absolute_arm':['ws63_audio_control_poll','audio_pcm_endpoint_rearm_after_flush',
                 'arm_stream_deadline','ws63_native_deadline_at'],

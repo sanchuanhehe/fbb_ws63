@@ -1968,6 +1968,9 @@ def main():
                ('audio_service_session_channel_poll_rx_entry','ws63_service_channel_poll_rx_entry'),
                ('ws63_service_channel_poll_rx_entry','ws63_native_iob_poll_budget'))
         if a.pcm_body_task_service:edges=tuple(e for e in edges if e[0]!='audio_service_session_channel_poll_rx_entry')
+        if a.pcm_prepared_tx_first:
+            edges=tuple(e for e in edges if e!=('ws63_audio_control_poll','audio_service_session_body_task_service'))+(
+                ('ws63_audio_control_poll','pcm_prepared_source_entry'),('pcm_prepared_source_entry','audio_service_session_body_task_service'))
         checks={f'{caller}->{callee}':cold_control_call_witness(disassembly,caller,callee) for caller,callee in edges}
         if not all(checks.values()):raise RuntimeError('RX entry native admission edge missing: '+str(checks))
         (out/'rx-entry-link-audit.json').write_text(json.dumps(dict(scope='actual edges plus retained source call-site order; runtime/physical budget not proven',checks=checks),indent=2)+'\n')
