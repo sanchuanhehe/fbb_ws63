@@ -3139,3 +3139,75 @@ B1/B2 signed 为4f1691b794c718542733d8f28dbe0d56dbdb2da552b8c078d82c049f4a6888cd
 组件SRAM输入A154800/B155816B（+1016固定trace，不含厂商/堆/EM/任务栈）；OPEN2912、
 选定RX608/576B、TX submit224、copy helper16B，均不是完整上下文/ROM/IRQ/最坏峰值界。
 下一直接执行pcm-tx-controller-first.json固定ABBA，不以软件/SDK通过代替硬件质量。
+
+### TX copy-first ABBA：四轮真实双角色完成，候选不推广
+
+实现7f00be84/审计c9cb265c/SDK冻结c4d091cc。按预先冻结 A T301、B T301、
+B T305、A T305 执行四轮，0重试；每端两代源 nominal3s，16个 first-last 实际跨度
+2.987346..3.050079s，40s/轮仅观察，不是持续长测。当前最后A T305/G301已正常
+RELEASE/CPU恢复；下次preflight必须用 build-tx-copy-a-node1/2-20261120-r2 和
+readiness-tx-copy-20261120-r2/round-04.json 的实际烧录回执。
+
+| 全程计数（两轮/arm） | A 原Host TX | B current-copy-first |
+|---|---:|---:|
+| 公开接受 |2373|2410|
+| 源跳过ordinal |47|8|
+| 本地TX expired |810|879|
+| 其它本地失败 |40|0|
+| 原生接受/编程/安全退休/收取（全UNCONFIRMED）|1523|1531|
+| native TX→peer RX入队UNKNOWN |13|4|
+| 原生错误描述符 |15|4|
+| RX时钟拒绝 |53|19|
+| Host准入晚 / 派发晚 |90 / 9|42 / 13|
+| 正式有效 / 数字消费 |1343 / 1323|1439 / 1417|
+| 本地STOP取消已交付尾帧 |20|22|
+| 补零 |1037|937|
+
+B的2410次TX时钟选择=2197有效COPY+213原Host回退，全部213为REFERENCE缺样本，
+host_failed/blocked均0。回退仅沿旧Host入口，未改变原getter的reference/age/span
+限制，RX仍失败关闭。路由和实际clock/receipt的first4成功/失败前缀完整，保持各自
+query时刻与较早采样括号；这不是2197次发送成功或对端交付。T两板COPY分别487/497、
+Host108/102；G COPY608/605、Host1/2。结果说明普通reference错配并不必然成为TX
+失败，但有限实验不证明所有fallback路径的最坏界。
+
+B正式/消费总数增加、补零减少，仍然所有原质量FAIL，不能据此推广。尤其本项主要
+TX expiry目标未改善（879对810），角色分项也不一致：T301 A271/B366，T305 A337/
+B311；G305 A129/B97、G301 A73/B105。native错误/UNKNOWN非一一对应，也不是本项
+直接识别的空口、CRC、MIC或flush。B两轮G端尾部为空，原非空DRAIN覆盖/原lifecycle
+仍FAIL；A两轮原lifecycle通过。不得以独立退休成功覆盖原判据。
+
+四轮正常OPEN/PSK字段实际安装读回、首8事件live map及每轮两笔正常phase更新安装/
+读回/安全退休后的正式返回有证据；8端native fence均next=settled=normal，late/
+skipped/cancelled/fault均0。独立最终13项原生资源0、公开池0/credit2、worker分配/
+删除/释放各1、pending/fault0、CPU恢复；没有强制清零或用异常复位替代退休。
+32个有界正式回调CRC样本独立一致；所有正式回调内容/重复/ISR错误0。不是RF或第三方
+互通；TX资源退休保持UNCONFIRMED，不能当ACK。有限Host峰A3912/B4116B（8KiB），
+不是完整峰值证明。未重跑全普通SLE、安全负例或高格式/恢复/长测。
+
+全4783公开接受=1689本地expired+40其它失败+3054原生接受。3054=17UNKNOWN+
+13native阻塞+16启动/其它pre-BODY+72RX时钟+132Host准入+22Host派发+2782正式；
+2782=2740消费+42STOP取消。1974补零没有逐次全归因，不能据计数闭合结案。
+last-stream receipt scope与B拒绝前缀已在route-timing-review.json区分：未assigned的
+SELECT拒绝不存在有效cutoff，不能用零cutoff计算巨大超差。B部分PUBLISH拒绝在
+observed时仍提前约0.4..0.5ms，随后才错过下交期限；同票IRQ47与高优先级任务证据
+保留。这里只是前缀，墙钟含IRQ/抢占，不能外推所有过期，更不直接归因ROM忙等。
+下一沿现有receipt→query→observed→native eligible/publish/IRQ链追T路径预算与等待，
+不继续盲改clock常数/优先级或扩大credit、PCM池、cache、r1。COPY候选保持默认OFF。
+
+证据/复现：
+- artifacts/ws63-audio/tx-copy-hardware-20261120-r2/summary.json、comparison.json、
+  route-timing-review.json；同目录review.py/comparison-driver.py/route-timing-review.py。
+- python3 artifacts/ws63-audio/tx-copy-hardware-20261120-r2/review.py /tmp/UNUSED-DIR
+  新独立输出21文件逐字节一致，删除cache后再次复算21文件仍一致；原control-result
+  全JSON完整回放不变。独立脚本从保存的observer-source读取，不依赖后续活动工具版本。
+- readiness-tx-copy-20261120-r2：固定matrix-plan/驱动/每轮原判据和8份退休快照。
+  control-tx-copy-*：原始UART/原判据；flash-tx-copy-*：真实回执。
+- tx-copy-sdk-20261120-r2/：全部构建SHA/审计/栈；r1失败原ELF/traceback保留未烧录。
+- tx-copy-cleanup-20261120-r2/：确认无进程引用、保存配置/完整清单后，只删本轮SDK
+  src/output/ws63/acore/ws63-liteos-app与/tmp/ws63-tx-copy-20261120-r1/build，合计
+  502419432B可重建缓存。根约230GiB可用；未删artifacts/依赖/源码/ROM/Flash/旧FAIL。
+- 5651输入SHA索引03982035a10659c0c0c73bc1095570cc38911ce3c1ba34943ce4996f32e04807；
+  上轮4756输入全部重新逐文件校验无变化。seal/provenance记录精确路径/命令/身份。
+
+本次未验证E310音频RF（仍23121309）、唯一空口头生成者/第三方互通/校准E2E、
+安全恢复/完整SLE、高格式低时延、AUTO和M0～M5长测；goal继续ACTIVE，不关闭。

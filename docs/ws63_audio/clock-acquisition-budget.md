@@ -470,3 +470,13 @@ c4768a4bd20f858606a0a68d0d415a125cffac24cf2c55aa249d3123305331ee；旧4419输入
 本节点证明两角色下RX-only副本在当前正式BODY路径有实际作用，未证明全面可用：
 端到端时延未校准，RF唯一封装/重复头及第三方互通未执行，F=B前置区对照未执行，
 高格式低时延/AUTO/安全恢复/SLE及M0～M5长测继续未完成。
+
+2026-11-20 TX-only copy-first（7f00be84/c9cb265c/c4d091cc）同源码ABBA四轮已完成。
+2197有效副本+213REFERENCE缺样本回退Host均成功，RX严格边界不变；正式B1439/A1343、
+消费1417/1323，但TX expired B879/A810未改善，四轮原quality FAIL，B两轮空DRAIN覆盖
+FAIL，候选不推广/default OFF。40s是观察，源每段first-last2.987346..3.050079s。
+8端正常退休资源0/credit2/CPU恢复独立证实，非TX空口ACK或完整验收。实板分账、
+同票前缀/固件SHA/5651输入索引/缓存清理/复现见post-phase-budget.md最新小节及
+artifacts/ws63-audio/tx-copy-hardware-20261120-r2。不要把副本年龄当本次同步取钟等待，
+也不能将未assigned SELECT的零cutoff计算为超差。下一沿原完整receipt/IRQ/native
+publish链定位T期限缺口，不放宽r1/cache/2ms/credit或冒称最坏界。

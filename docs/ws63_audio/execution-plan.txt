@@ -7015,3 +7015,10 @@ lifecycle通过；8端native fence全normal/资源0/credit2/CPU运行独立确�
 7f00be84/c9cb265c TX-only候选四SDK r2冻结，A74/B75链接审计通过；A签名逐字节同
 上一baseline，B组件静态+1016B。下一按pcm-tx-controller-first.json ABBA两角色实板，
 仍保持所有原quality/地图/正常控制/资源门槛，不追加无依据软件矩阵；goal ACTIVE。
+
+2026-11-20 TX current-copy-first ABBA四轮两角色0重试完成，B2197COPY+213Host回退
+成功，RX不变；但expired B879/A810未改善，正式1439/1343、消费1417/1323仅有限
+结果，原quality全FAIL，B空DRAIN覆盖仍FAIL，默认OFF不推广。8端正常fence/资源0/
+credit2/CPU恢复，当前A T305/G301 RELEASE。5651封存输入、21输出独立与清理后复算、
+502MB精确缓存清理见post-phase末节。下一从已有同票receipt→query→observed→
+native/IRQ/任务等待定位下交预算，不追加无依据时钟矩阵；高目标/AUTO/M0～M5 ACTIVE。

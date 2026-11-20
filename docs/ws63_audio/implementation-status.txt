@@ -3992,3 +3992,13 @@ Clang ASan/UBSan、1582工具、2轮旧完整JSON一致回放通过；仍非SDK/
 副本/source-origin Host/冻结receipt与target/credit/r1/cache/PHY不变。下一立即同源码
 A/B四SDK→ABBA两角色，无重试。当前装机A内部混合位T305/G301静止；所有原FAIL及
 高格式低时延/AUTO/安全恢复/SLE/RF/逐补零/校准E2E/长测/M0～M5仍ACTIVE。
+
+2026-11-20 TX copy-first 7f00be84/c9cb265c/c4d091cc ABBA四轮双角色已实板：2197
+COPY+213REFERENCE回退Host均取得样本，普通RX/current-reference/age/span不放宽。
+正式B1439/A1343、消费1417/1323，TX expired却B879/A810，原quality全FAIL，B两轮
+G空DRAIN覆盖不足；候选默认OFF。3054原生安全退休均UNCONFIRMED非空口结果。
+8端正常native fence/资源0/credit2/CPU恢复，当前A原Host TX T305/G301 RELEASE。
+每段源2.987346..3.050079s，40s仅观察；87 C sanitizer/1582工具/四SDK和真实硬件分账。
+5651证据封存/21输出两次复算/502419432B精确可重建cache清理见post-phase最新节。
+下一沿既有receipt/native下交/IRQ与任务等待收口过期，不动门槛或扩大队列。高格式
+低时延/AUTO、安全恢复/SLE/RF/唯一空口封装/校准E2E/逐补零/长测及M0～M5仍ACTIVE。
