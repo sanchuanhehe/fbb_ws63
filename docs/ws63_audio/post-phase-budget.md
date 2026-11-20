@@ -3016,3 +3016,75 @@ sdk-20261120-r1/freeze-summary.json。B原work word OR32/store/EventWrite/rollba
 选定OPEN2912/RX608/576不变；producer入口144、handoff_try16、defer_control32B，两arm
 相同。不是全Host/IRQ/ROM/异常/堆/EM预算。ROM/Controller lib SHA与固定身份一致。
 下一先核当前source-due r2 C T305/G301静止，再固定ABBA两角色，0重试，不改原门槛。
+
+2026-11-20 内部续办位同源码ABBA实板（dc9cc257 / 81c3ac8b）
+--------------------------------------------------------
+固定A关闭/B开启，A-T301/G305、B-T301/G305、B-T305/G301、A-T305/G301，0重试，
+只写两块授权板应用。每端两个名义3s源，40s仅观察，16个实际首末生成跨度2986379～
+3039960us；实际source/cycle首末和停止观察记录均保留，不把观察窗当连续PCM时长。
+所有PCM、标准BODY3/F=B+4、MIC、PHY、A/R、r1、本地2ms、缓存、credit不变。
+
+| 轮次 | public/本地过期/其它失败/native退休 | 正式/消费/STOP取消/补零 |
+|---|---|---|
+| A T301/G305 | 1185/440/28/717 | 638/631/7/544 |
+| B T301/G305 | 1198/421/16/761 | 703/695/8/487 |
+| B T305/G301 | 1196/407/26/763 | 692/682/10/501 |
+| A T305/G301 | 1194/459/28/707 | 637/627/10/548 |
+
+| 有限对照合计 | A | B |
+|---|---:|---:|
+| source skipped ordinal | 40 | 22 |
+| 本地TX过期/其它失败 | 899/56 | 828/42 |
+| native安全退休UNCONFIRMED | 1424 | 1524 |
+| 正式有效交付/消费 | 1275/1258 | 1395/1377 |
+| STOP取消/补零 | 17/1092 | 18/988 |
+| RX clock拒绝/Host准入晚/派发晚 | 59/64/12 | 50/40/12 |
+| native到peer offered UNKNOWN | 0 | 12 |
+| native错误描述符 | 0 | 15 |
+
+B正式交付和供给计数较好，但新增12个UNKNOWN与15个错误描述符，二者未逐帧证明
+对应；未核实的状态位不命名CRC/MIC/flush。不能只看平均交付增加就推广，也不能
+据4轮将差异定为新位策略单一因果或受控RF性能。候选保持默认OFF，原4个质量FAIL
+全部保留。原lifecycle覆盖第1轮A因G空DRAIN未满足，后3轮原判据通过；不能泛称
+4轮生命周期验收全部通过。所有8端原native event fence normal=settled=next，无
+late/skipped/fault；这不能覆盖RX描述符错误，也不能代替完整时延/安全/长测验收。
+
+B内部原因位确实触发：T301/G305允许到期准备5/1次，T305/G301为8/3次，共17次。
+B2394次public提交无拒绝，SOURCE_HANDOFF yields/resumes/controls均2377，差17；
+A2379次提交与3个控制账本均2379。原control_resume未饥饿、pending/stale/errors0。
+该闭合说明17次源准备与已有续办合并，不证明17帧空口成功、也不等于少17次实际
+Host队列分配（RX/完成等仍会合并唤醒）。正常SSAP/LLCP事务及phase协商、实际安装/
+读回另有独立证据，不仅凭controls入口计数推定所有控制响应时延有界。
+
+总4773提交=1727本地过期+98其它本地失败+2948native安全退休，全UNCONFIRMED。
+2948=12 UNKNOWN+17 RX blocked+12 BODY前其它+109 clock拒绝+104 Host准入晚+
+24派发晚+2670正式交付；2670=2635消费+35 STOP取消。2080次补零未全逐次归因，
+62个源ordinal跳过不是空口丢包。正式内容/重复/ISR应用回调错误0，32条有界CRC
+独立重算一致，不是完整RF载荷捕获。109个PAIR中保留16条原输入均condition3、
+span3623～4001us，其余93无输入详情，仍不能把括号全解释为ROM纯忙等。
+
+4轮同native epoch STOP/START/最终RELEASE、首8 live map、正常phase实际安装/读回
+成立；8端13项native资源0、公开池0/credit2，worker分配/删除/释放各1，无pending/
+fault，CPU resumed。没有强清引用或恢复复位。有限Host峰A4180/B3912（8192栈），
+不是全部ROM/IRQ/安全/异常路径峰值。当前装A混合位baseline node1 T305/node2 G301
+（build-internal-handoff-a-node{1,2}-20261120-r1），已正常RELEASE；下轮必须用这份
+实际ELF及readiness-internal-handoff round04 flash metadata做preflight，不能用旧
+source-due或B布局。B保持独立后续对照，不作为支持能力或合格固件发布。
+
+源码/SDK/测试/参数/工具在dc9cc257，冻结81c3ac8b；证据根internal-handoff-hardware-
+20261120-r1，summary/comparison/provenance及readiness全部原始日志、固件、快照。
+纯离线复现（新输出目录）：
+python3 artifacts/ws63-audio/internal-handoff-hardware-20261120-r1/review.py /tmp/ws63-internal-recheck
+python3 artifacts/ws63-audio/internal-handoff-hardware-20261120-r1/comparison-driver.py
+21项原验收器回放/phase/选定UART/summary输出独立及缓存删除后逐字节一致。
+4756输入索引SHA256：ea18a7401da96523e679142f455d691f5236e32178808cdb48fe06ae1472e1f6
+旧3213/2453/5587/4697/4419输入全量重核；没有删除旧FAIL、修改原判据或重写control-
+result。仅清无引用的SDK/host CMake缓存486879985B（root207269717/tmp279610268），
+保存清单/配置到internal-handoff-cleanup-20261120-r1。根可用约230GiB。
+
+下一继续优先拆TX进入期限与Host新锁存等待，核对是否可合法利用既有、当前reference
+匹配的Controller有效副本，不能复标旧reference、使用坏pair或擅改strict RX来源。
+不得重复旧global Controller失败配置。B新增底层异常独立按event/phase/owner身份
+追踪，不把它长期作为其它协议工作的前置阻塞，也不以更少发包规避。高格式低时延/
+AUTO、同步/校准E2E、原生RX错误/UNKNOWN、逐次补零、安全恢复、普通SLE、RF/第三方
+及M0～M5长测仍未完成；goal ACTIVE。

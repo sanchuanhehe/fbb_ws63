@@ -436,3 +436,10 @@ ArchIntUnlock，不能排除嵌套抢占，PAIR总括号仍不可等同ROM纯轮
 第一轮G305事件late1为原严格时序失败，安全退休与时序分账；当前source-due r2 C
 T305/G301已RELEASE，4端资源0/credit2/CPU运行，原FAIL保留。完整计数、3213证据
 索引、原失败review及源等待下一改进边界见post-phase-budget末节，goal ACTIVE。
+
+2026-11-20 dc9cc257内部续办位同源码ABBA（冻结81c3ac8b）未改任何读钟/strict RX
+策略。PAIR A59/B50，共109；保留16条均span3623～4001us，93次缺输入详情。供给
+稍好不能宣称锁存或同步修复，B另有native错误15/UNKNOWN12，未推广。下一按TX路径
+核查已有当前ref有效副本与Host新锁存的接入边界，不复标旧reference、不接受坏pair，
+不重复旧global provider。当前A混合位T305/G301已RELEASE，8端资源/credit2/CPU运行
+正常；实际镜像与4756证据索引及全FAIL见post-phase末节，goal ACTIVE。

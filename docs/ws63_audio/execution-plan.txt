@@ -6998,3 +6998,11 @@ control_resume正常处理不删，只把本地mandatory follow-up标为32，可
 准备纯PCM。84+1相关sanitizer/1574工具过、旧2轮JSON复算一致；尚无SDK/HIL结论。
 下一同源码A/B四SDK及ABBA两角色，配置引用原参数，严守状态/资源/原质量门槛。
 高格式低时延/AUTO/M0～M5继续ACTIVE，详post-phase末节。
+
+2026-11-20 dc9cc257/81c3ac8b内部续办位ABBA两角色4轮完成：17次允许准备与正常
+control_resume合并，账本平衡；B正式1395/A1275、消费1377/1258，但B native错误15/
+UNKNOWN12、A均0，候选不推广。4原质量FAIL保留，第1A空DRAIN覆盖未满足，后3原
+lifecycle通过；8端native fence全normal/资源0/credit2/CPU运行独立确认。当前A混合
+位T305/G301 RELEASE，必须按该ELF/round04 metadata做后续preflight。下一查TX锁存/
+当前有效Controller副本边界，strict RX/坏pair拒绝不改，B底层异常独立追踪。4756
+证据封存/21输出复算/487MB精确缓存清理见post-phase；高目标/AUTO/M0～M5继续ACTIVE。
