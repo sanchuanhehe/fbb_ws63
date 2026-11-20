@@ -133,12 +133,18 @@ static __attribute__((noinline)) audio_result source_window(uint32_t anchor,uint
      * domain; no device samples or physical uncertainty proof are generated. */
     const uint64_t opening=1000000;
     uint32_t next=(anchor+reference)%10000u;if(!next)next=10000;
-    const audio_iob_source_phase_request request={.opening_latest_us=opening+AUDIO_WS63_PERIODIC_CLOCK_US,
+    audio_iob_source_phase_request request={.opening_latest_us=opening+AUDIO_WS63_PERIODIC_CLOCK_US,
         .cutoff_us=opening+reference-AUDIO_WS63_PERIODIC_SETUP_US-AUDIO_WS63_PERIODIC_CLOCK_US,
         .rx_earliest_us=opening+next-AUDIO_WS63_PERIODIC_CLOCK_US,.period_us=10000,
         .minimum_phase_us=AUDIO_WS63_PERIODIC_SOURCE_MIN_PHASE_US,.preferred_phase_us=AUDIO_WS63_PERIODIC_SOURCE_PHASE_US,
         .quantum_us=AUDIO_WS63_PERIODIC_QUANTUM_US,.source_work_us=AUDIO_WS63_PERIODIC_SOURCE_WORK_US,
         .handoff_us=AUDIO_WS63_PERIODIC_HANDOFF_US,.objective=AUDIO_WS63_SOURCE_PHASE_OBJECTIVE};
+#ifdef WS63_AUDIO_PCM_SOURCE_SLACK
+    /* Same preceding local protocol-dispatch window as the live projection.
+     * This is an engineering exclusion, not a certified callback/WCET bound. */
+    request.blocked_begin_us=opening+next-AUDIO_WS63_PERIODIC_CLOCK_US-10000u;
+    request.blocked_end_us=opening+next+AUDIO_WS63_PERIODIC_CLOCK_US-10000u+AUDIO_WS63_PERIODIC_RESPONSE_US;
+#endif
     audio_iob_source_phase_budget budget;return audio_iob_source_phase_measure(&request,&budget);
 }
 #endif

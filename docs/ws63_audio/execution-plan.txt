@@ -7154,3 +7154,9 @@ budget.md，下一4SDK/固定ABBA两角色立即实板，不追加重复软件�
 当前A T305/G301 RELEASE，下一按source-slack round04真实receipt/ELF。261974383B
 精确cache清理/17输出逐字节复算/5000输入封存见source-phase-budget.md；下一核B
 源跳过/其它失败及真实Host等待，不再盲换phase，原高目标/AUTO/M0～M5 ACTIVE。
+
+2026-11-21 source-slack rev1现有记录确认T侧Host到期让路大增，但hint合并RX/sink，
+不能逐次断言原因。模型只约束NEXT RX，遗漏前一协议交付窗口，与运行期保护不一致。
+rev2在同一phase计算器中排除前一r1投影区间+原2ms门槛；仍是声明预算，非callback/
+WCET界，不改wire/r1/cache/credit/PHY，旧rev1结果保留。10 C sanitizer/1614工具过；
+下一同源码4SDK/固定ABBA立即实板，不能以软件结案。详source-phase-budget，goal ACTIVE。

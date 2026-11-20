@@ -58,6 +58,9 @@ typedef struct {
     uint64_t opening_latest_us, cutoff_us, rx_earliest_us;
     uint32_t period_us, minimum_phase_us, preferred_phase_us, quantum_us;
     uint32_t source_work_us, handoff_us;
+    /* Optional half-open serialized Host exclusion interval. Zero/zero means
+     * absent; a job including handoff must finish before it or start after it. */
+    uint64_t blocked_begin_us,blocked_end_us;
     audio_source_phase_objective objective;
 } audio_iob_source_phase_request;
 typedef struct {

@@ -127,9 +127,13 @@ audio_result ws63_native_llcp_controller_clock(uint16_t acb,uint32_t parent_gene
 static audio_result phase_model(uint32_t anchor,uint32_t reference)
 {
     uint32_t next=(anchor+reference)%10000u;if(!next)next=10000;
-    const audio_iob_source_phase_request request={.opening_latest_us=1000250,
+    audio_iob_source_phase_request request={.opening_latest_us=1000250,
         .cutoff_us=1000000u+reference-1250u,.rx_earliest_us=1000000u+next-250u,.period_us=10000,
         .minimum_phase_us=250,.preferred_phase_us=2000,.quantum_us=125,.source_work_us=3000,.handoff_us=500};
+#ifdef WS63_AUDIO_PCM_SOURCE_SLACK
+    request.blocked_begin_us=1000000u+next-10250u;
+    request.blocked_end_us=1000000u+next-9750u+2000u;
+#endif
     audio_iob_source_phase_budget b;return audio_iob_source_phase_measure(&request,&b);
 }
 static audio_iob_service_timing open_model_channel(unsigned role,unsigned *initial_opens)
@@ -341,7 +345,7 @@ int main(int argc,char **argv)
             channel.timing.source_budget.source_end_us<=channel.timing.choice.through_us &&
             channel.timing.source_budget.rx_ready_us<=channel.timing.source_rx.earliest_us);
 #ifdef WS63_AUDIO_PCM_SOURCE_SLACK
-        assert(channel.timing.source_budget.phase_us==AUDIO_WS63_PERIODIC_SOURCE_MIN_PHASE_US);
+        assert(channel.timing.source_budget.source_due_us>=channel.timing.source_rx.latest_us-10000u+AUDIO_WS63_PERIODIC_RESPONSE_US);
 #endif
         now=source_due+1000; /* fixture job takes1ms, NOT its3ms declared maximum */
         for(unsigned i=0;i<320;i++)pcm[i]=value(i);

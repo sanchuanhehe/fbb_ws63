@@ -59,7 +59,8 @@ audio_result audio_iob_source_phase_measure(const audio_iob_source_phase_request
        !r->minimum_phase_us || r->minimum_phase_us>r->preferred_phase_us ||
        r->preferred_phase_us>=r->period_us || !r->quantum_us || r->quantum_us>=r->period_us ||
        !r->source_work_us || !r->handoff_us ||
-       (r->objective!=AUDIO_SOURCE_PHASE_LATEST && r->objective!=AUDIO_SOURCE_PHASE_MAX_SLACK))return AUDIO_E_ARGUMENT;
+       (r->objective!=AUDIO_SOURCE_PHASE_LATEST && r->objective!=AUDIO_SOURCE_PHASE_MAX_SLACK) ||
+       ((r->blocked_begin_us || r->blocked_end_us) && (!r->blocked_begin_us || r->blocked_begin_us>=r->blocked_end_us)))return AUDIO_E_ARGUMENT;
     /* This is the NEXT periodic RX obligation, not an arbitrarily postponed
      * deadline which could make a source job longer than its period fit. */
     if(r->rx_earliest_us>r->opening_latest_us &&
@@ -74,6 +75,22 @@ audio_result audio_iob_source_phase_measure(const audio_iob_source_phase_request
     latest=latest/r->quantum_us*r->quantum_us;
     if(latest<minimum)return AUDIO_E_TIMEOUT;
     uint64_t chosen=r->objective==AUDIO_SOURCE_PHASE_MAX_SLACK?minimum:latest;
+    /* A preceding RX dispatch can still own this same Host after collection
+     * opens. Constrain the actual job interval, not just its next deadline.
+     * One exclusion splits the feasible grid into at most two intervals. */
+    if(r->blocked_end_us && opening+chosen<r->blocked_end_us &&
+       opening+chosen+receive>r->blocked_begin_us) {
+        if(r->objective==AUDIO_SOURCE_PHASE_MAX_SLACK) {
+            if(r->blocked_end_us>opening+latest)return AUDIO_E_TIMEOUT;
+            uint64_t after=r->blocked_end_us-opening;
+            chosen=((after+r->quantum_us-1u)/r->quantum_us)*r->quantum_us;
+            if(chosen>latest)return AUDIO_E_TIMEOUT;
+        } else {
+            if(r->blocked_begin_us<opening || r->blocked_begin_us-opening<receive)return AUDIO_E_TIMEOUT;
+            chosen=(r->blocked_begin_us-opening-receive)/r->quantum_us*r->quantum_us;
+            if(chosen<minimum)return AUDIO_E_TIMEOUT;
+        }
+    }
     /* Both additions are bounded by the checked absolute endpoints above. */
     audio_iob_source_phase_budget b={.source_due_us=opening+chosen,
         .source_end_us=opening+chosen+work,.rx_ready_us=opening+chosen+receive,

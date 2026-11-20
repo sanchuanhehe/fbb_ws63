@@ -1,3 +1,14 @@
+2026-11-21 source-slack revision2
+  Same flag, typed paired manifest2/cold marker2. Reuses the source-phase
+  calculator with a bounded previous protocol-delivery exclusion; historical
+  revision1 parser/results retained. Independent observation recomputes the
+  interval and feasible grid; no current hint-kind/CPU/WCET/RF proof.
+  Existing fixed ABBA recipe is version2. No queue/cache/credit/r1/radio change.
+  Run: python3 -m unittest discover -s tools/ws63_audio -p test_source_slack.py
+  SDK/HIL effects and exact recipe remain as documented below; builds do not
+  flash, hardware drivers WILL flash/reset authorized301/305 after retirement.
+  Evidence/constraints: docs/ws63_audio/source-phase-budget.md revision2.
+
 2026-11-21 source-slack fixed ABBA result
   Four rounds/0 retries executed, all original quality FAIL. Candidate reduces
   total local expiry but increases source skips/other TX failures; no promotion.

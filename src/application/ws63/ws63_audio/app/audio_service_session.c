@@ -1710,7 +1710,9 @@ static __attribute__((noinline)) void service_timing_report(void)
         t->clock_errors,t->origin_checks,t->origin_valid,t->tx_used);
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_SLACK
-    osal_printk("[AUDIOPCM] SOURCE_PHASE_POLICY version=1 parent=%u generation=%u objective=max-slack window=unchanged absolute_period=1 bound_verified=0 irq=0\r\n",channel.generation,t->source_generation);
+    osal_printk("[AUDIOPCM] SOURCE_PHASE_POLICY version=2 parent=%u generation=%u objective=max-slack window=unchanged absolute_period=1 bound_verified=0 previous_rx_before_us=%llu previous_rx_after_us=%llu grace_us=%u irq=0\r\n",channel.generation,t->source_generation,
+        (unsigned long long)(t->source_rx.earliest_us>channel.native.wire.first_period_us?t->source_rx.earliest_us-channel.native.wire.first_period_us:0),
+        (unsigned long long)(t->source_rx.latest_us>channel.native.wire.first_period_us && t->source_rx.latest_us<UINT64_MAX-AUDIO_WS63_PERIODIC_RESPONSE_US?t->source_rx.latest_us-channel.native.wire.first_period_us+AUDIO_WS63_PERIODIC_RESPONSE_US:0),AUDIO_WS63_PERIODIC_RESPONSE_US);
 #endif
     osal_printk("[AUDIOPCM] SOURCE_PHASE_BUDGET generation=%u source_generation=%u checks=%u failures=%u valid=%u minimum_us=250 preferred_us=2000 quantum_us=125 source_job_us=%u handoff_us=500 phase_us=%u due_us=%llu source_end_us=%llu rx_ready_us=%llu collection_slack_us=%llu receive_slack_us=%llu irq=0\r\n",
         channel.generation,t->source_generation,t->source_phase_checks,t->source_phase_failures,t->origin_valid,

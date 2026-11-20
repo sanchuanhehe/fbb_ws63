@@ -1,6 +1,6 @@
 {
-  "version": 1,
-  "scope": "Default-OFF local source objective MAX_SLACK; existing accepted collection/RX windows, conservative READY envelope, OPEN A/R and all media/clock/credit/PHY policies unchanged. Same-source ABBA.",
+  "version": 2,
+  "scope": "Default-OFF local source objective revision2 excludes the preceding protocol-delivery window on the same serialized Host; conservative READY envelope, OPEN A/R and every media/clock/credit/PHY limit remain unchanged. Historical revision1 remains distinct.",
   "base_recipe": "pcm-rx-pair-diag.json",
   "arguments_A": [],
   "arguments_B": [
@@ -38,7 +38,7 @@
     "all resource snapshots quiet,credit2,worker retired and CPU resumed",
     "original quality,empty-tail coverage and all historical FAILs retained separately",
     "fault/skipped/cancelled/active native event or incomplete lifecycle evidence stops further rounds; no retry",
-    "candidate cold objective marker and independently recomputed phase agree; no physical bound claim"
+    "revision2 marker, independently derived preceding delivery interval and recomputed feasible source phase agree; no callback/WCET/physical bound claim"
   ],
   "all_original_quality_failures_retained": true,
   "full_acceptance": false,

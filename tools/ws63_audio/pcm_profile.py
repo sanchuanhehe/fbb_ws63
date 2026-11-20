@@ -358,7 +358,7 @@ def periodic_body_profile(build):
     if type(arm_defer) is not int or arm_defer not in (0,1) or arm_defer and not (radio and relay and prepared and not publication and not tx_copy and not internal and not build.get('pcm_host_continuation_version',0)):
         raise ValueError('deferred source arm requires isolated prepared PSK4M relay')
     slack=build.get('pcm_source_slack_version',0)
-    if type(slack) is not int or slack not in (0,1) or slack and not (radio and relay and prepared and not any((arm_defer,publication,tx_copy,internal,build.get('pcm_host_continuation_version',0)))):
+    if type(slack) is not int or slack not in (0,1,2) or slack and not (radio and relay and prepared and not any((arm_defer,publication,tx_copy,internal,build.get('pcm_host_continuation_version',0)))):
         raise ValueError('source slack requires isolated prepared PSK4M relay')
     clock_diag=build.get('pcm_source_clock_diag_version',0)
     if type(clock_diag) is not int or clock_diag not in (0,1) or clock_diag and not (radio and relay):
@@ -589,7 +589,7 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
     if len(arm_defer)!=2 or any(type(v) is not int or v not in (0,1) for v in arm_defer) or arm_defer[0]!=arm_defer[1] or arm_defer[0] and not periodic_body:
         raise ValueError('deferred source arm requires paired explicit periodic owners')
     slack=[b.get('pcm_source_slack_version',0) for b in expected.values()]
-    if len(slack)!=2 or any(type(v) is not int or v not in (0,1) for v in slack) or slack[0]!=slack[1] or slack[0] and not periodic_body:
+    if len(slack)!=2 or any(type(v) is not int or v not in (0,1,2) for v in slack) or slack[0]!=slack[1] or slack[0] and not periodic_body:
         raise ValueError('source slack requires paired explicit periodic owners')
     clock_diag=[b.get('pcm_source_clock_diag_version',0) for b in expected.values()]
     if len(clock_diag)!=2 or any(type(v) is not int or v not in (0,1) for v in clock_diag) or clock_diag[0]!=clock_diag[1] or clock_diag[0] and not periodic_body:

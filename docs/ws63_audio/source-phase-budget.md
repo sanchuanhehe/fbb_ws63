@@ -403,3 +403,79 @@ channel-site image, source_window112→128B and plan_source_phase96→112B;
 audio_iob_source_phase_measure remains80B. A/B match each other, but the shared
 request's objective field costs16B at each of those caller frames. Do not read
 A/B equality as zero overhead relative to the old firmware.
+
+
+Revision2: preceding protocol-dispatch exclusion (2026-11-21)
+------------------------------------------------------------
+Base f4b83b81. No active build/device process and no new task changes at audit
+entry; original .gitignore/20 unrelated iso_probe files preserved. Installed
+A T305/G301 remains quiet until the new SDK/HIL safe boundary.
+
+Evidence: source-window-audit-20261121-r1/summary.json,audit.py and pinned
+observer-source/. All8 selected revision1 UARTs revalidated by the existing
+same-generation source-defer observer, not adjacent pairing or count inference.
+T301 A→B: deferred40→329,host_only0→198; T305 B vsA:263 vs33,135 vs5.
+A first/last observed defer is not an uninterrupted wait or a sole skip cause.
+Last-stream CLOCK_SAMPLE counters total A14/B41; those scopes are not lifetime
+TX_OUTCOME, so the first-stream portion of41/95 failed completions remains
+unclassified by this audit. Do not infer all95 are clock failures, increase
+poll limits, or conflate CLOCK_SAMPLE with SDU expiry. Existing clock-provider/
+continuation experiments are retained; no such experiment is repeated here.
+
+Code evidence: audio_iob_collect_next_receive_origin() returns the NEXT
+protocol delivery window; plan_source_phase() previously constrained only that
+future obligation. MAX_SLACK rev1 admitted earliest250us even if its job interval
+overlapped the preceding delivery's original local dispatch window. Runtime
+source_due_observe()/audio_pcm_endpoint_produce() still defers to pending RX/
+control or the existing Host deadline hint. Thus the arithmetic could forecast
+slack while omitting a legitimate serialized-Host obligation. The hint merges
+RX and sink; existing records cannot identify its exact kind at each defer.
+This is a model/actual-admission inconsistency, not proof of every hardware
+failure or of a physical clock phase. Do not delete the runtime priority gate.
+
+The same bounded source-phase request now optionally carries one half-open
+blocked interval [begin,end). Zero/zero preserves all original callers. The
+job INCLUDING existing handoff must finish at/before begin or start at/after
+end. One interval splits the feasible phase grid into at most two intervals;
+LATEST chooses the latest feasible, MAX_SLACK the earliest. No unbounded search,
+new clock, queue, task, retry or deadline extension. Bad interval/unknown policy
+returns ARGUMENT; no feasible point returns TIMEOUT; failed output unchanged.
+A64-bit bound is checked before alignment; no wrapping exclusion arithmetic.
+
+Only the explicit defaultOFF source-slack candidate supplies this interval:
+  preceding.begin = projected_next_r1.earliest - SDU_period
+  preceding.end   = projected_next_r1.latest   - SDU_period + local_response
+The response remains the existing2000us ENGINEERING gate, not a standard
+allowance or callback WCET. Current path is BN1/FT1/oneSDU per10ms group; it does
+not authorize other aggregation/period modes. Shared cold configuration precheck
+uses its conservative clock interval; live origin uses the actual accepted
+wire and current owned projection. Source remains absolute origin+k*period;
+there is no per-frame r1 shift, retargeting, or local phase change during MEDIA.
+READY envelope/A3125/R6500/cache60/2ms/credit2/PHY/event/BODY/F/D remain unchanged.
+
+Manifest pcm_source_slack_version2 and SOURCE_PHASE_POLICY version2 record the
+original preceding interval/grace and exact owner. Independent observer derives
+it from the same pinned raw reference and NEXT window and enumerates the
+feasible grid. Historical version1 still uses its old no-exclusion semantics;
+missing/incorrect rev2 interval cannot fall back to rev1. Paired mismatched
+versions are rejected. No physical bound or proof bit is granted.
+
+Limits: excluding protocol-dispatch admission does NOT bound application callback
+execution, sink work, vendor/ROM work, IRQ or preemption. Unknown current Host
+work and source response can still cause defer/skip or late submission; the
+existing runtime gates and original FAILs remain. This one correction is not
+a completed service/WCET/AUTO budget or proof of end-to-end latency improvement.
+Any apparent improvement must retain per-direction source duration/production,
+clock/native/result categories and local/external timing boundaries.
+
+Validation: source-window-software-20261121-r1 contains10 actual-C Clang
+ASan/UBSan CTests and1614 Python tool tests. Independent budget oracle enumerates
+1000 grids for both objectives, including absent/overlapping exclusion, exact
+boundaries and failure-no-output. Actual C service/profile/native/RX/core paths
+are exercised in the existing two-role combination; radio, clock and native
+hardware remain fixtures. Software does not qualify hardware or RF behavior.
+Revision2 updates the existing configs/pcm-source-slack.json; next step is
+same-source4 SDKs, frozen ABBA4/0retry/bothroles/2 nominal3s sources/40s observation,
+with current round04 real receipt/ELF quiet preflight. No new long prerequisite
+or repeated unchanged hardware campaign; original quality/map/resource/fault
+and empty-tail coverage gates remain unchanged. M0–M5/high goals remain ACTIVE.

@@ -1857,7 +1857,7 @@ def main():
         raise RuntimeError('linked core fault diagnostic selection mismatch')
     if (b'SOURCE_CLOCK_SCOPE version=1 ' in raw.read_bytes())!=bool(a.pcm_body_psk4m and a.pcm_relay_source):
         raise RuntimeError('linked source clock continuity selection mismatch')
-    if (b'SOURCE_PHASE_POLICY version=1 ' in raw.read_bytes())!=a.pcm_source_slack:
+    if (b'SOURCE_PHASE_POLICY version=2 ' in raw.read_bytes())!=a.pcm_source_slack:
         raise RuntimeError('Source phase objective marker mismatch')
     if (b'SOURCE_ARM_DEFER version=1 ' in raw.read_bytes())!=a.pcm_defer_source_arm:
         raise RuntimeError('linked deferred source arm selection mismatch')
@@ -2398,7 +2398,7 @@ def main():
         'pcm_core_fault_diag_version':int(a.pcm_session),
         'pcm_channel_fault_diag_version':int(a.pcm_session),
         'pcm_source_clock_diag_version':int(a.pcm_body_psk4m and a.pcm_relay_source),
-        'pcm_source_slack_version':int(a.pcm_source_slack),
+        'pcm_source_slack_version':2 if a.pcm_source_slack else 0,
         'pcm_defer_source_arm_version':int(a.pcm_defer_source_arm),
         'pcm_publish_atomic_version':int(a.pcm_publish_atomic),
         'pcm_tx_controller_first_version':int(a.pcm_tx_controller_first),

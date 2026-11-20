@@ -149,17 +149,31 @@ static void source_phase(void)
         b.collection_slack_us==old.collection_slack_us+1625 && b.receive_slack_us==old.receive_slack_us+1625);
     old=b;r.objective=(audio_source_phase_objective)2;
     assert(audio_iob_source_phase_measure(&r,&b)==AUDIO_E_ARGUMENT && !memcmp(&b,&old,sizeof(b)));
+    r.objective=AUDIO_SOURCE_PHASE_MAX_SLACK;r.blocked_begin_us=999900;r.blocked_end_us=1001626;
+    assert(audio_iob_source_phase_measure(&r,&b)==AUDIO_OK && b.phase_us==1750);
+    r.blocked_end_us=1002000;
+    assert(audio_iob_source_phase_measure(&r,&b)==AUDIO_OK && b.phase_us==2000);
+    old=b;++r.blocked_end_us;
+    assert(audio_iob_source_phase_measure(&r,&b)==AUDIO_E_TIMEOUT && !memcmp(&b,&old,sizeof(b)));
+    r.blocked_begin_us=1004500;r.blocked_end_us=1005500;r.objective=AUDIO_SOURCE_PHASE_LATEST;
+    assert(audio_iob_source_phase_measure(&r,&b)==AUDIO_OK && b.phase_us==1000);
+    r.blocked_begin_us=0;old=b;
+    assert(audio_iob_source_phase_measure(&r,&b)==AUDIO_E_ARGUMENT && !memcmp(&b,&old,sizeof(b)));
     /* Independent enumeration, never the clamp/divide implementation. */
     uint32_t seed=0x63;
     for(unsigned i=0;i<1000;i++) {
         seed=seed*1664525u+1013904223u;
         r=(audio_iob_source_phase_request){.opening_latest_us=1000000,.cutoff_us=1000000+seed%7000u,
             .rx_earliest_us=1000000+(seed>>8)%8000u,.period_us=10000,.minimum_phase_us=1u+seed%300u,
-            .preferred_phase_us=2000,.quantum_us=1u+((seed>>10)%250u),.source_work_us=1u+((seed>>4)%5000u),.handoff_us=500};
+            .preferred_phase_us=2000,.quantum_us=1u+((seed>>10)%250u),.source_work_us=1u+((seed>>4)%5000u),.handoff_us=500,
+            .blocked_begin_us=(seed&1u)?999500+(seed>>8)%6000u:0,
+            .blocked_end_us=(seed&1u)?1005500+(seed>>8)%6000u:0};
         uint32_t chosen=0;
         for(uint32_t phase=r.minimum_phase_us;phase<=r.preferred_phase_us;phase++)
             if(!(phase%r.quantum_us) && r.opening_latest_us+phase+r.source_work_us<=r.cutoff_us &&
-               r.opening_latest_us+phase+r.source_work_us+r.handoff_us<=r.rx_earliest_us)chosen=phase;
+               r.opening_latest_us+phase+r.source_work_us+r.handoff_us<=r.rx_earliest_us &&
+               (!r.blocked_end_us || r.opening_latest_us+phase+r.source_work_us+r.handoff_us<=r.blocked_begin_us ||
+                r.opening_latest_us+phase>=r.blocked_end_us))chosen=phase;
         b=old;audio_result result=audio_iob_source_phase_measure(&r,&b);
         if(chosen)assert(result==AUDIO_OK && b.phase_us==chosen);
         else assert(result==AUDIO_E_TIMEOUT && !memcmp(&b,&old,sizeof(b)));
@@ -168,7 +182,9 @@ static void source_phase(void)
         uint32_t earliest=0;
         for(uint32_t phase=r.minimum_phase_us;phase<=r.preferred_phase_us;phase++)
             if(!(phase%r.quantum_us) && r.opening_latest_us+phase+r.source_work_us<=r.cutoff_us &&
-               r.opening_latest_us+phase+r.source_work_us+r.handoff_us<=r.rx_earliest_us){earliest=phase;break;}
+               r.opening_latest_us+phase+r.source_work_us+r.handoff_us<=r.rx_earliest_us &&
+               (!r.blocked_end_us || r.opening_latest_us+phase+r.source_work_us+r.handoff_us<=r.blocked_begin_us ||
+                r.opening_latest_us+phase>=r.blocked_end_us)){earliest=phase;break;}
         r.objective=AUDIO_SOURCE_PHASE_MAX_SLACK;b=old;
         result=audio_iob_source_phase_measure(&r,&b);
         if(earliest)assert(result==AUDIO_OK && b.phase_us==earliest);

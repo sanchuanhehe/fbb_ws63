@@ -89,6 +89,14 @@ static __attribute__((noinline)) audio_result plan_source_phase(ws63_service_tim
         request.quantum_us=AUDIO_WS63_PERIODIC_QUANTUM_US;
         request.handoff_us=AUDIO_WS63_PERIODIC_HANDOFF_US;
         request.objective=AUDIO_WS63_SOURCE_PHASE_OBJECTIVE;
+#ifdef WS63_AUDIO_PCM_SOURCE_SLACK
+        /* The preceding protocol delivery may dispatch until its original
+         * local deadline. Earliest-source selection must not occupy it. */
+        if(s->source_rx.earliest_us<=request.period_us ||
+           s->source_rx.latest_us>UINT64_MAX-AUDIO_WS63_PERIODIC_RESPONSE_US) {++s->source_phase_failures;return AUDIO_E_STALE;}
+        request.blocked_begin_us=s->source_rx.earliest_us-request.period_us;
+        request.blocked_end_us=s->source_rx.latest_us-request.period_us+AUDIO_WS63_PERIODIC_RESPONSE_US;
+#endif
 #endif
         r=audio_iob_source_phase_measure(&request,&s->source_trial);
     }
