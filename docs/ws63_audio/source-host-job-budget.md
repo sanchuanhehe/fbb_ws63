@@ -595,3 +595,21 @@ receipt均记录实际终态0，仍非独立整片image读回证明。复现只�
   python3 artifacts/ws63-audio/parent-entry-hardware-20261121-r1/review.py <全新artifacts目录>
 已在reproduced目录执行，summary及两份完整原判据JSON共3输出逐字节相同；重放不
 重写原硬件terminal/UART/结果。不因此改变原quality FAIL或标准RF/校准时延未证明状态。
+
+## 2026-11-21 诊断移位四SDK冻结
+
+771ab1fe源四SDK各78链接审计通过。A node1/2 sign与parent-entry旧镜像逐字节相同；
+B node1 sign d0400167e119841af269160063f895e281727d12a33b7cb48aefac4067e17d23，
+B node2 sign 377d8e083732ae91ce089dbe86a1579e9f02f4133a6e3fdad30f3790716a693a。
+每份音频SRAM输入156420B，OPEN所选2912B，timing_submit224/source_clock80/
+periodic_bridge144/publish64/native_window32与A不增；不是完整RAM、IRQ/ROM或WCET界。
+B与A所有pcm_/native_配置字段仅pcm_source_trace_defer_version0→1；四份源码快照匹配。
+实际sized ELF FUNC与唯一原诊断/两发布调用点已保存，编译器局部尾跳冷块会改变文本
+顺序，不把PC大小当执行先后或完整CFG证明。C原逻辑顺序由上面的实际C夹具另验。
+
+证据source-trace-defer-sdk-20261121-r1/builds.json、freeze.py、freeze-summary.json、
+四selected-FUNC.json；原生调用/原帧栈及未知间接边界保存在stack-source-trace-defer-*。
+复现四SDK命令来自builds.json；冻结脚本只读镜像并写新审计目录，不操作硬件。
+下一立即按已提交ABBA四轮配方，当前装机parent-entry T305/node1、G301/node2真实
+receipt/ELF双端preflight后才烧录。每端两代名义3s，40s只观察，0重试；原quality、
+核心/首map/native异常和资源门禁保留。尚无B硬件收益或RF结果，goal ACTIVE。

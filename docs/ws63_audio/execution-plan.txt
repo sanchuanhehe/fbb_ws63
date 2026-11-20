@@ -7286,3 +7286,9 @@ defer仅后移纯诊断数学，不动协议/资源/媒体门槛；实际C3 sani
 LSan沙箱及fixture/选择器FAIL保留。下一两臂四SDK冻结→按pcm-source-trace-defer.json
 固定ABBA两角色、两段3s/40s观察、0重试立即实板，沿用原安全门禁；不推广/不称收益。
 309授权仍待答，E310及参考树未改，RF0；详source-host-job-budget.md，goal ACTIVE。
+
+771ab1fe诊断移位四SDK各78链接审计过，A sign与parent-entry原镜像相同，B仅placement1。
+SRAM输入156420/OPEN所选2912/submit224/诊断80不增，非完整IRQ/ROM/WCET界；两B哈希/
+命令/实际FUNC/栈在source-trace-defer-sdk-20261121-r1。下一立即固定ABBA两角色实板，
+先当前parent-entry round02真实receipt/ELF静止核查；不改协议/媒体时限、不称收益，
+RF309授权仍待答，完整goal ACTIVE。
