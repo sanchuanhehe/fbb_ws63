@@ -8461,3 +8461,17 @@ Deferred source next-wake candidate (defaultOFF):
   Hardware uses existing serial_flash/control_campaign/snapshot (can flash/reset
   only301/305) after quiet preflight; fixed ABBA/both roles,2x3s source/40s window,
   no retries. Same PCM/clock/r1/cache/credit/radio. Not a timer-fire/WCET/PCM proof.
+
+Core first-fault diagnostic:
+  New PCM session SDKs declare pcm_core_fault_diag_version=1 automatically.
+  fault_origin_evidence.observation(UART,parent,version) independently checks
+  actual watchdog/backend/control setter evidence; linked(asm,build) checks
+  sized ELF call edges. Offline, no devices. Unknown/unexercised stays explicit;
+  backend-notice trigger time/context is unknown,not a fabricated clock sample.
+  configs/pcm-fault-origin-diag.json resolves unchanged rx-pair arguments for two
+  diagnostic role rounds,not a retry of aborted defer-arm ABBA. Build via
+  build_audio.py NAME --control-node N [base arguments] (no flash/reset).
+  Existing serial_flash/control_campaign/snapshot DO flash/reset301/305; require
+  quiet retirement.2x nominal3s per endpoint/40s observation,0 retries; save raw
+  under artifacts. docs/ws63_audio/core-fault-attribution.md defines evidence and
+  unchanged gates. Core first fault never certifies native cleanup or RF loss.

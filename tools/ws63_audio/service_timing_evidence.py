@@ -1176,6 +1176,10 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
             irq_cost=tx_irq_cost_observation(data,parent,generation,profile['irq_cost_version'],accepted)
             result['irq_cost']=irq_cost
             result['checks']['selected_TX_IRQ_cost']=irq_cost['observation_pass']
+    from fault_origin_evidence import observation as core_fault_observation
+    if profile.get('core_fault_diag_version') or b'] CORE_FAULT ' in data:
+        fault_origin=core_fault_observation(data,parent,profile.get('core_fault_diag_version',0))
+        result['core_fault_origin']=fault_origin;result['checks']['selected_core_fault_origin']=fault_origin['observation_pass']
     from source_clock_evidence import arm_observation
     if profile.get('defer_source_arm_version') or b'] SOURCE_ARM_DEFER ' in data:
         deferred_arm=arm_observation(data,parent,generation,profile.get('defer_source_arm_version',0))

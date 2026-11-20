@@ -431,3 +431,10 @@ Safety/normal control/actual readback gates and old quality FAILs remain.
 post-flush absolute selector remains mandatory; lifecycle poll is retained.
 Retirement/wake-deferral ledger gates progression; original quality FAILs remain.
 Uses existing build/flash/control/snapshot commands, flash/reset301/305 only.
+
+`pcm-fault-origin-diag.json`: separate two-role first-core-fault diagnostic,
+T305/G301 thenT301/G305. No wake-deferral/publication/TX-copy/internal candidate;
+unchanged rx-pair base. Do not resume/relabel aborted ABBA. Existing commands may
+flash/nRESET301/305 only after quiet preflight. Fault retirement is separate from
+normal acceptance; original quality/map failures remain. No retries; actual source
+spans must be reported rather than the40s observation window.

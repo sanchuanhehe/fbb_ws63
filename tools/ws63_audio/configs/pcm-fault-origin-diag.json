@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "base_recipe": "pcm-rx-pair-diag.json",
+  "scope": "Separate core-first-fault diagnostic,not retry of aborted deferred-wake ABBA. Existing baseline policy, no defer/publication/TX-copy/internal candidate. Actual fault setter copied before cleanup; no extra steady clocks.",
+  "fixed_rounds": [
+    {
+      "index": 1,
+      "arm": "D",
+      "T": "23121305",
+      "G": "23121301"
+    },
+    {
+      "index": 2,
+      "arm": "D",
+      "T": "23121301",
+      "G": "23121305"
+    }
+  ],
+  "hardware_retries": 0,
+  "source_duration_ms_per_endpoint_stream": 3000,
+  "streams_per_endpoint": 2,
+  "observation_seconds": 40,
+  "hold_parameters": [
+    "320B/10ms",
+    "cache60ms",
+    "A3125/R6500",
+    "dispatch2000us",
+    "credit2",
+    "PSK4M/MCS10",
+    "event8ticks",
+    "BODY3/MIC4",
+    "F=B+4/D=F+3",
+    "strict RX Controller copy",
+    "original TX/source Host clock",
+    "prepared source ON",
+    "internal handoff OFF",
+    "TX copy-first OFF",
+    "publication atomic OFF",
+    "setup1000us"
+  ],
+  "continue_only_after": [
+    "independent all resources quiet,credit2,CPU resumed and worker retired",
+    "original normal/fault quality and lifecycle results retained separately;no retries",
+    "no exception or map install/readback corruption;actual first8 map bytes retained",
+    "if fault: typed core setter snapshot and live/fault records complete;no forced release or normal-pass reclassification"
+  ],
+  "all_original_quality_failures_retained": true,
+  "full_acceptance": false
+}

@@ -195,6 +195,24 @@ audio_result audio_backend_fault(audio_context *ctx,audio_result reason);
  * restoration restarts the60ms prebuffer from fresh ingress. Application sync
  * events are emitted later by audio_poll, never directly from this function. */
 audio_result audio_backend_radio(audio_context *ctx,uint32_t generation,int lost);
+/* First actual core fault in the current stream. Private observation, not
+ * radio failure classification or a cleanup certificate. Preserved through
+ * rearm, replaced at the next successful START or a newer generation fault.
+ * BACKEND_NOTICE has no clock sample: do not manufacture an ISR/task time. */
+enum { AUDIO_FAULT_RX_WATCHDOG=1,AUDIO_FAULT_BACKEND_NOTICE=2,AUDIO_FAULT_CONTROL_TIMEOUT=3 };
+typedef struct {
+    uint64_t observed_us,last_rx_us,streaming_since_us,poll_time_us,operation_deadline_us;
+    uint64_t rx_accepted,rx_delivered;
+    uint32_t seen,generation,token,origin,clock_valid,tx_used,rx_used,credits;
+    audio_result result;
+    audio_state state;
+    audio_operation operation;
+    uint16_t highest_sequence,next_sequence;
+    uint8_t pending,dispatched,completed,polling,radio_lost,rebuffering,have_playout,have_highest,deadline_expired;
+} audio_core_fault_observation;
+/* Read-only, task context including an owning callback. Empty=BUSY; errors
+ * leave output unchanged. Never clears/acknowledges a fault or native owner. */
+audio_result audio_backend_fault_snapshot(audio_context *,audio_core_fault_observation *);
 /* Private latched fault read. Does not clear ownership or acknowledge cleanup. */
 audio_result audio_backend_failure(audio_context *ctx);
 /* Private owner-task recovery boundary, NOT a replacement for native cleanup.

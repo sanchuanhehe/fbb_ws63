@@ -7081,3 +7081,10 @@ TIMEOUT早393813us，不得归为首发map或MIC故障。下一优先核第二�
 当前A T301/G305故障停车/资源0/credit2/CPU恢复，按defer-arm round01真实receipt/ELF
 preflight。优化未有B硬件结果，不推广；源码/软件/SDK与失败实板分账见source-clock-
 continuity.md末节。高格式低时延/AUTO/安全恢复/SLE/长测/M0～M5继续ACTIVE。
+
+接5a8e5f22：G305第二代有seq331/333正式回调及消费，不能称完全未收到。源码未证
+pause/resume漏做，旧故障后rearm已抹last_rx，TIMEOUT具体来源未闭合。新增实际核心
+首次设置者固定快照（watchdog/backend/control），不额外取钟/入队，不改门槛/策略；
+端点退休输出保留先因。204相关C sanitizer及原核心完整测试过，工具/两SDK后按
+pcm-fault-origin-diag独立两角色诊断，不重试旧ABBA/B。详core-fault-attribution.md；
+原质量/安全/高格式低时延/AUTO/M0～M5继续ACTIVE。

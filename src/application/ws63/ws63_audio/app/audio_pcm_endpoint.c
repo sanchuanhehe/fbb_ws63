@@ -220,6 +220,8 @@ typedef struct {
     pcm_source_run source_run;
     pcm_source_alignment alignment;
     pcm_first_failure first_failure;
+    audio_core_fault_observation core_fault;
+    audio_result core_fault_result;
     uint64_t source_alignment_deadline,source_producer_us;
     unsigned source_alignment_pending,source_origin_wait;
     uint32_t next,submitted,skipped,rejected,received,bad,duplicates,sent,tx_error,consumed,zero,irq;
@@ -316,6 +318,7 @@ static void endpoint_fault_set(audio_result result,unsigned line)
         pcm_first_failure *f=&endpoint.first_failure;
         f->observed_us=uapi_tcxo_get_us();f->generation=endpoint.tx.generation;
         f->phase=endpoint.phase;f->line=line;f->result=result;
+        endpoint.core_fault_result=audio_backend_fault_snapshot(endpoint.context,&endpoint.core_fault);
     }
     endpoint.fault=result;
 }
@@ -1504,6 +1507,17 @@ static __attribute__((noinline)) void source_alignment_report(const char *prefix
 }
 static void first_failure_report(const char *prefix,const pcm_endpoint_state *e)
 {
+    if(e->first_failure.result) {
+        const audio_core_fault_observation *f=&e->core_fault;
+        osal_printk("[%s] CORE_FAULT version=1 parent=%u session=%u read=%d seen=%u generation=%u token=%u origin=%u result=%d state=%u operation=%u clock_valid=%u observed_us=%llu last_rx_us=%llu streaming_since_us=%llu poll_time_us=%llu operation_deadline_us=%llu irq=0\r\n",
+            prefix,e->parent_generation,e->session,e->core_fault_result,f->seen,f->generation,f->token,f->origin,f->result,f->state,f->operation,f->clock_valid,
+            (unsigned long long)f->observed_us,(unsigned long long)f->last_rx_us,(unsigned long long)f->streaming_since_us,
+            (unsigned long long)f->poll_time_us,(unsigned long long)f->operation_deadline_us);
+        osal_printk("[%s] CORE_FAULT_RX version=1 parent=%u generation=%u accepted=%llu delivered=%llu highest=%u next=%u tx_used=%u rx_used=%u credits=%u pending=%u dispatched=%u completed=%u polling=%u radio_lost=%u rebuffering=%u have_playout=%u have_highest=%u deadline_expired=%u scope=core-first-fault-pre-cleanup-not-native-or-air irq=0\r\n",
+            prefix,e->parent_generation,f->generation,(unsigned long long)f->rx_accepted,(unsigned long long)f->rx_delivered,f->highest_sequence,f->next_sequence,
+            f->tx_used,f->rx_used,f->credits,f->pending,f->dispatched,f->completed,f->polling,f->radio_lost,f->rebuffering,f->have_playout,f->have_highest,f->deadline_expired);
+    }
+
     const pcm_first_failure *f=&e->first_failure;
     osal_printk("[%s] FIRST_FAILURE version=1 parent=%u session=%u generation=%u phase=%u line=%u result=%d observed_us=%llu scope=first-owner-task-endpoint-error-source-bound irq=0\r\n",
         prefix,e->parent_generation,e->session,f->generation,f->phase,f->line,f->result,

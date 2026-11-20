@@ -4057,3 +4057,9 @@ G端点TIMEOUT先于同板child取消393813us。正式T358/G65、消费353/65、
 两板故障退休资源0/credit2/CPU恢复，非正常lifecycle/自动恢复。当前A T301/G305，
 后续按新round01回执；下一核第二代RX gate/队列/最后有效接收和超时来源，不动旧门槛。
 533216131B可重建cache已清、失败/固件/raw保留，goal/高目标/AUTO/M0～M5 ACTIVE。
+
+2026-11-20 接5a8e5f22：核心首次故障实际赋值前固定快照已接watchdog/backend通知/
+control TIMEOUT，已有时钟或明确无时钟，不改变原故障/回收策略。端点首次失败冻结
+到既有退休报告，来源/核心RX计数与app有效交付分开。204相关C sanitizer+原核心完整
+模型(1000循环)与1602工具过，旧首A完整JSON重放一致仍FAIL。C测试不是硬件验收；
+下一两SDK/独立两角色fault-origin诊断，不重试旧ABBA/B。高目标/AUTO/M0～M5 ACTIVE。

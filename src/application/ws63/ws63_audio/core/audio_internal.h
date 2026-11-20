@@ -41,6 +41,7 @@ struct audio_context {
     audio_stop_record last_stop;
     audio_stop_status stop_status;
     audio_stop_failure stop_failure;
+    audio_core_fault_observation first_core_fault;
     uint64_t previous_sink_us;
     uint8_t rx_borrowed,sink_borrowed,stop_trace_fault; /* slot index+1 / trace fault */
     uint64_t poll_time;

@@ -9,6 +9,27 @@ static uintptr_t lock(audio_context *c) { return c->backend.lock(c->backend.user
 static void unlock(audio_context *c, uintptr_t k) { c->backend.unlock(c->backend.user, k); }
 static uint64_t now(audio_context *c) { return c->backend.now_us(c->backend.user); }
 static int isr(audio_context *c) { return c->backend.in_isr(c->backend.user); }
+/* Called only while the existing core lock is held. No new clock request,
+ * callback, allocation, PCM copy or native observation. Failure path only. */
+#if defined(__GNUC__) && !defined(__clang__)
+__attribute__((noinline,noclone))
+#else
+__attribute__((noinline))
+#endif
+static void core_fault_record(audio_context *c,unsigned origin,audio_result result,uint64_t t)
+{
+    audio_core_fault_observation *f=&c->first_core_fault;
+    if(f->seen && f->generation==c->generation)return;
+    memset(f,0,sizeof(*f));
+    f->observed_us=t;f->clock_valid=(uint32_t)(t!=0);f->last_rx_us=c->last_rx_us;
+    f->streaming_since_us=c->streaming_since;f->poll_time_us=c->poll_time;
+    f->operation_deadline_us=c->operation_deadline;f->rx_accepted=c->stats.rx_accepted;f->rx_delivered=c->stats.rx_delivered;
+    f->generation=c->generation;f->token=c->token;f->origin=origin;f->result=result;f->state=c->state;f->operation=c->operation;
+    f->highest_sequence=c->highest_sequence;f->next_sequence=c->next_sequence;f->tx_used=c->stats.tx_used;f->rx_used=c->stats.rx_used;f->credits=c->stats.credits;
+    f->pending=c->pending;f->dispatched=c->dispatched;f->completed=c->completed;f->polling=c->polling;
+    f->radio_lost=c->radio_lost;f->rebuffering=c->rebuffering;f->have_playout=c->have_playout;f->have_highest=c->have_highest;
+    f->deadline_expired=(uint8_t)(t && c->pending && t>=c->operation_deadline);f->seen=1;
+}
 static int seq_delta(uint16_t a, uint16_t b)
 {
     uint16_t d = (uint16_t)(a-b);
@@ -465,8 +486,21 @@ audio_result audio_backend_fault(audio_context *c,audio_result reason)
 {
     if(!c || reason>=AUDIO_OK)return AUDIO_E_ARGUMENT;
     uintptr_t k=lock(c);
-    if(!c->backend_fault)c->backend_fault=reason;
+    if(!c->backend_fault) {
+        core_fault_record(c,AUDIO_FAULT_BACKEND_NOTICE,reason,0);c->backend_fault=reason;
+    }
     unlock(c,k);return AUDIO_OK;
+}
+audio_result audio_backend_fault_snapshot(audio_context *c,audio_core_fault_observation *out)
+{
+    if(!c || !out)return AUDIO_E_ARGUMENT;
+    uintptr_t a=(uintptr_t)c,b=(uintptr_t)out;
+    if(sizeof(*c)>UINTPTR_MAX-a || sizeof(*out)>UINTPTR_MAX-b ||
+       (a<=b?b-a<sizeof(*c):a-b<sizeof(*out)))return AUDIO_E_ARGUMENT;
+    if(isr(c))return AUDIO_E_CONTEXT;
+    uintptr_t k=lock(c);audio_result r=c->first_core_fault.seen?AUDIO_OK:AUDIO_E_BUSY;
+    if(r==AUDIO_OK)*out=c->first_core_fault;
+    unlock(c,k);return r;
 }
 audio_result audio_backend_failure(audio_context *c)
 {
@@ -722,6 +756,7 @@ static void control_poll(audio_context *c)
             c->format=c->pending_format;c->state=AUDIO_CONFIGURED;break;
         case AUDIO_ENABLE: c->state=AUDIO_READY;break;
         case AUDIO_START:
+            memset(&c->first_core_fault,0,sizeof(c->first_core_fault));
             c->state=AUDIO_STREAMING;c->streaming_since=c->last_rx_us=t;
             if(c->stop_status.channel_associated)c->stop_status.restarted_us=t;
             break;
@@ -733,12 +768,14 @@ static void control_poll(audio_context *c)
             ++c->generation;c->state=op==AUDIO_STOP?AUDIO_READY:AUDIO_DISCONNECTED;break;
         }
     } else if(quiet || c->backend_fault || op==AUDIO_STOP || op==AUDIO_RELEASE || r==AUDIO_E_TIMEOUT) {
+        if(r==AUDIO_E_TIMEOUT && !c->backend_fault) {
+            core_fault_record(c,AUDIO_FAULT_CONTROL_TIMEOUT,r,t);c->backend_fault=AUDIO_E_TIMEOUT;
+        }
         c->state=AUDIO_FAULTED; /* Without a certificate, native TX stays held. */
         /* Preserve an operation-deadline fault for the coordinator's next
          * poll, just as the streaming watchdog does. Otherwise it sees only
          * FAULTED + no cause and incorrectly substitutes STATE. This is a
          * reason latch, never a native retirement/cancellation certificate. */
-        if(r==AUDIO_E_TIMEOUT && !c->backend_fault)c->backend_fault=AUDIO_E_TIMEOUT;
         clear_receive(c,t,AUDIO_STOP_TRACE_FAULT);c->sync=AUDIO_SYNC_LOST;
     } else if(op==AUDIO_START) {
         /* Early receive copies cannot survive a rejected START. */
@@ -1134,7 +1171,9 @@ static void sink_poll(audio_context *c)
 static void receive_watchdog(audio_context *c,uint64_t t)
 {
     if(c->state==AUDIO_STREAMING && c->callbacks.receive && !c->backend_fault &&
-       t>=c->last_rx_us && t-c->last_rx_us>=1000000u)c->backend_fault=AUDIO_E_TIMEOUT;
+       t>=c->last_rx_us && t-c->last_rx_us>=1000000u) {
+        core_fault_record(c,AUDIO_FAULT_RX_WATCHDOG,AUDIO_E_TIMEOUT,t);c->backend_fault=AUDIO_E_TIMEOUT;
+    }
 }
 
 audio_result audio_poll(audio_context *c)
