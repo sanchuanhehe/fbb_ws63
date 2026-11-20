@@ -4035,3 +4035,8 @@ TX过期921/其它14/原生退休1476(均UNCONFIRMED)，UNKNOWN5、native错误9
 12输出清理后逐字节复算，530560854B精确cache清理。当前C T305/G301 RELEASE，
 下一依round02真实receipt/ELF。高目标/AUTO/安全恢复/SLE/RF/E2E/长测/M0～M5 ACTIVE。
 详source-clock-continuity.md，原foreign21项未动。
+
+同轮独立MEDIA更新复核为首轮FAIL/第二轮PASS：T301首笔prefix RX10→10未前进，
+media_prefix_and_supply未过；实际target readback/wire一致/退休返回证据true不等于
+整体更新通过。复合pair_phase_and_map_match=false不直接命名live map不一致，原FAIL
+保留（source-clock-continuity末节补充）。

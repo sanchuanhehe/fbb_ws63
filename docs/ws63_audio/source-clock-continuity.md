@@ -171,3 +171,11 @@ G CLOCK0、SELECT52（entry33/clock19）、PUBLISH100、accepted457。
 源码/工具无剩余未提交；原有`.gitignore`和20个无关iso_probe未跟踪文件保持原样，
 不暂存、不删除。高格式双向加密/低时延、AUTO、恢复/安全/SLE、校准E2E、唯一空口
 封装/第三方、逐补零、1h/24h及M0～M5仍未完成，goal ACTIVE，候选未推广。
+
+补充区分运行期更新判据：独立 `01-phase-update-review.json` 整体FAIL，第二轮为PASS。
+首轮T301第0笔 `IOB_UPDATE_MEDIA_PREFIX rx_before=10,rx_after=10`，未满足严格
+`media_prefix_and_supply` 的收包前进要求；`actual_target_readback`、
+`phase_wire_consistent`、退休后正式返回证据本身均true。复合
+`pair_phase_and_map_match=false` 不能解读为已经证明live map不同，也不能把实际
+readback正确写成整轮phase更新验收通过。该首轮供给FAIL与空DRAIN覆盖/PCM质量FAIL
+分别保留，未放宽或删除任何判据。上述“实际phase更新留证”仅指证据存在。
