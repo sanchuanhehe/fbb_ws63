@@ -3903,3 +3903,11 @@ guard原256poll；同pending请求有界续取/最终读/原参考校验，不�
 67 C ASan/UBSan、1554工具与固定ROM ABI重核通过；四SDK/两角色ABBA硬件待冻结。
 工作区主机1888B元数据非PCM队列；IRQ/native风险未验，默认OFF。原质量FAIL及全部
 高目标/AUTO/安全恢复/SLE/RF/互通/长测继续未完成，goal ACTIVE。
+
+2026-11-20 4f9334bb候选/e10aa1e0冻结四SDK各72审计后，实板仅A/B T301/G305。
+B续取222全超时、完成/可用0，不推广；两轮质量FAIL，T非空STOP覆盖未满足使后两轮
+未执行。原FAIL不改，独立控制/同通道重启/RELEASE及13资源0/CPU恢复另有证据。
+A729正式=725消费+4STOP取消，补零458；B645=645+0、补零541；1805退休仍UNCONFIRMED。
+8有限3s源段非40s持续。详细计数/假设/未完成项见clock-acquisition-budget.md及
+rx-budget-hardware-20261120-r1；当前B301T/305G RELEASE。下一只RX复用Controller
+副本，保持strict reference，不能盲加轮询/IRQ等待。高目标/AUTO/M0～M5未完成。

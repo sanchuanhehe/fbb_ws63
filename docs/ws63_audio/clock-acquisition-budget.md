@@ -258,3 +258,82 @@ B1/B2：19ef46395b2deff7387b7d8fbe09403b708ce441631b05b9113e1d260cf8a4bf、
 不变，RX capture608/projection576/新增continuation688B为分别选定前沿，非完整峰值。
 四SDK后的当前工作区仍仅原.gitignore及20个iso_probe改动。此静态/软件节点不当硬件
 通过；下一按冻结ABBA直接实板，监控事件/map/资源，不追加新的纯软件前置矩阵。
+
+## 2026-11-20：RX同请求预算A/B实板未支持扩大等待
+
+源4f9334bb、冻结e10aa1e0。固定ABBA只完成前两轮A/B（均T301/G305），第2轮因
+T本地CANCEL在两个STOP均无可排尾帧，未满足冻结的非空覆盖条件而停止；B交换角色
+及A交换角色未执行，不补跑、不改变gate，不写成完整ABBA/角色交换通过。
+原数据readiness-rx-budget-20261120-r1 / control-rx-budget-{01-a,02-b}-g305-20261120-r1，
+独立复算rx-budget-hardware-20261120-r1；原control-result JSON/driver FAIL保留。
+
+关键判别：A的T RX400次中254取得成功、146在LATCH失败；G494全成功。
+B的T RX377次中155取得成功、222在LATCH失败；222次均确实进入同请求continuation，
+全部TIME_BUDGET，completed=usable=0。G509全成功且没有续取。前4个B直接记录：
+- 已经持有同一次请求，initial非busy、requested1，最后bit31仍置位；
+- 总status polls859/859/866/854，guard checks604/604/611/599，未碰4096cap；
+- 最后guard距before1000/1000/1001/1001us，失败after跨度1003/1004/1007/1007us；
+- ready/post_reads均0，没有实际就绪或最终读，更不存在成功的clock rescue。
+四条失败详情与总222时间退出分开；218条详情溢出显式，不能称全逐帧寄存器捕获。
+这不支持“只因256轮不够”的简单解释，不能继续提高轮数/等待或把span_over改为成功。
+同样不能由此单独证明IRQ屏蔽、时钟门控/省电或某个寄存器位是根因。A/B场景数有限，
+没有相同干扰/相位的重复对照，不能将所有质量差异都归因此候选。默认仍OFF且不推广。
+
+|范围|公开接受|原生编程/安全退休UNCONFIRMED|正式有效|数字消费|STOP取消|补零|
+|---|---:|---:|---:|---:|---:|---:|
+|A，两端累计|1206|904|729|725|4|458|
+|B，两端累计|1205|901|645|645|0|541|
+
+两个组件累计计数闭合（不是逐SDU/逐补零或空口归因）：
+A：1206=302本地过期+4native TX→peer offered UNKNOWN+2native暂停阻挡+4BODY前记录
++146RX时钟拒绝+10Host准入晚+9Host派发晚+729正式。
+B：1205=304本地过期+7UNKNOWN+6暂停阻挡+2BODY前记录+222RX时钟拒绝+11准入晚
++8派发晚+645正式。本地其它failed0；source skipped/序号区间holes A1/B2单列，不
+进入已提交载荷的空口缺口。无native队列满/拷贝取消。native原始错误描述符A4/B10
+另记，未逐帧对应UNKNOWN，不命名CRC/MIC/flush。内容/重复/ISR回调错误均0，16条
+正式回调CRC独立复算；不是RF或全部帧独立内容证明。1805退休全部UNCONFIRMED，
+两端各轮credit2，不能把成功退休等同于空口结果。
+
+实际四源段首末跨度A 2.989166/2.989939/3.030023/3.020017s，
+B 2.990168/2.990289/3.029963/3.020260s；40s仅观察窗口。个别source序号区间有跳过，
+不能强求generated=last-first+1后改数据凑通过。有限Host水位两轮最高4116/8192，
+overflow0，relay4KiB仍未测。两板event fence A635/635、B637/637均normal/settled，
+late/skipped/fault0；first8 live-map身份和正常phase事务实际安装/读回均通过，但不
+代表全时钟误差或未来native时序安全界。r1/2ms/60ms/credit/PHY均保持。
+
+A原保留通道生命周期判据通过。B原lifecycle=false、formal tail_cancel=false保留；
+独立核对其控制/journal、两代同native epoch/RX epoch变化、TX退休/公开池、两次
+STOP及再次START/最终RELEASE均完成。T CANCEL eligible0/0（取消0），G DRAIN2/3
+实际消费；这是未覆盖非空T尾帧，不是已交付帧凭空丢失或本地fault。不能将独立静止
+证明改写为原验收通过。两轮四端postflight13字段全0，worker各allocated/deleted/
+freed1、pending/fault0、CPU恢复；没有强清/额外复位。current为B T301/G305、RELEASE。
+round-02-independent-handoff.json仅证明可在后续新诊断安全边界接续，不恢复旧矩阵。
+
+本轮强化独立checker：成功续取sample的local_tick必须等于最终读低30位，reference
+sequence必须与捕获相同；新增反例，1554工具重跑通过。没有成功续取的实板样本，
+强化不是把本轮改成通过；原冻结observer及JSON不改。C源码/固件仍4f9334bb。
+
+下一优先复用现有Controller副本、先隔离仅RX来源，保持TX/source/启动原路径和
+严格same-reference/age/parent代次校验、失败关闭无Host读钟fallback。先读并区分
+旧BODY U实板：81 reference拒绝为T305的TX；8 reference拒绝为G301的RX，不是
+“T的RX81次失败”。旧U也未完成角色交换，不能拿1440B旧结果或旧U局部结果直接
+证明当前320B/4MHz路径可用。必要时再查生产时刻与T/G参考更新的身份，不能先加
+额外ISR读钟/唤醒或放宽guard。此候选留作明确的负对照；不再盲加等待/队列/credit。
+原FAIL、高格式低时延/AUTO/安全恢复/普通SLE/校准E2E/RF/互通及M0～M5长测继续未完。
+
+复现与封存：独立review.py只读两轮原始campaign，9个输出（两原判据重放、两phase
+复核、四选定UART及summary）逐字节重现；删除缓存后再次一致。命令在仓库根目录：
+python3 artifacts/ws63-audio/rx-budget-hardware-20261120-r1/review.py /tmp/ws63-rx-budget-fresh-review
+目标目录须不存在，不访问设备。构建/软件命令分别见rx-budget-sdk-20261120-r1/builds.json
+及rx-budget-software-20261120-r1/commands-r2.json；冻结HIL完整脚本/命令在readiness目录。
+DWARF实际工作区A1208/B1832B，结果actual-workspace-size.txt在rx-budget-stack目录；
+用同版riscv32-linux-musl-gdb加载相应ELF后执行
+p sizeof('audio_service_session.c'::channel.timing.rx_clock)
+即可复算，不能把主机1888B当作RISC实际值。
+
+input-sha256.json覆盖4419输入，SHA256
+b221de63b1c55d47e06e18ae75d5634841d7443bfdcef07fb070e8ecd340e852；逐项重核，旧RX
+clock证据4037输入亦匹配原b08bb60d…d8e3b7。原日志/失败/固件/ELF/map/源码/ROM均保留。
+实验终止后仅清理无进程/cwd/fd引用的本轮SDK app输出和/tmp主机CMake缓存，保存
+清单/配置/脚本于rx-budget-cleanup-20261120-r1，逻辑427805760B（约408MiB），根分区
+可用约230GiB。未提交仍仅原.gitignore及20个iso_probe文件。M0～M5保持ACTIVE。

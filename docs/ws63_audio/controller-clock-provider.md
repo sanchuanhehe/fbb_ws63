@@ -284,3 +284,23 @@ posthoc.py明确使用修复reader且保留原FAIL。源码提交见同目录com
 本项只完成BODY入口选择与失败判别，未解决Host调度/失步/校准E2E/高格式/AUTO/
 普通SLE/安全恢复/1h或24h及M0～M5；后续仍按正常P链路处理已测等待，不扩大缓存
 或后移r1/截止来消除失败。RF唯一封装及第三方互通仍未执行。
+
+## 2026-11-20 当前正式PSK4M BODY的接续边界
+
+RX同请求延长到原1000us采样预算的候选4f9334bb已作A/B各一轮T301/G305。B的222
+次续取全部时间耗尽，无ready/可用采样；不能再只因256poll约70us而增加等待。角色
+交换因预定T非空STOP覆盖未满足而未执行，资源安全静止和原FAIL分账，详clock-acquisition-budget。
+
+下一优先复用现有副本，隔离“只替换RX来源”，TX/source/启动guard保持原接口；
+保留当前same-reference、parent/generation、age/span、原始coarse/TCXO及条件投影的
+检查，失败关闭且不fallback。须重新核当下320B/4MHz正式链路，不能用旧1440B结果
+替代。旧BODY U的81拒绝是T的TX，8是G的RX，不能反写成T的RX故障证据。
+
+静态直接事实（当前ws63_native_llcp.c / ws63_controller_clock.c）：gle_isr开头的
+唯一原ROM读取被按真实return-PC包围；clock_observed保存该时刻的reference.sequence。
+而evt_task_gle_acb_save_time_info在原处理后只对真实新事件更新reference.sequence，
+getter要求copy与current sequence完全相同。因此“capture之后reference正常前进，
+直到下一copy之前查询”的条件路径会明确REFERENCE拒绝；这不是允许复标旧副本的理由。
+当前尚未按同ISR/同父事件逐次证明本轮Host LATCH失败的电源或唤醒机制，不新增
+未经验证的ISR request，也不把observed_us改成接收/源生成/r1。先复用并核真实RX
+入口与副本版本，再据必要证据完善生产/参考顺序，不重建另一套监督框架。

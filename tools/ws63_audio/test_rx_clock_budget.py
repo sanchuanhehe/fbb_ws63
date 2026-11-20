@@ -50,7 +50,7 @@ class RxBudget(unittest.TestCase):
                 (b'ready=100',b'ready=2147483748'),(b'acquisition_us=1000',b'acquisition_us=2000'),
                 (b'hard_polls=4096',b'hard_polls=8192'),(b'checked_us=1045',b'checked_us=2001'),
                 (b'count=3',b'count=2'),(b'usable=3',b'usable=4'),(b'ref_sequence=8',b'ref_sequence=0'),
-                (b'tick=101',b'tick=102'),(b'RX_CLOCK_SAMPLE ',b'MISSING '),(b'stop=1 checked',b'stop=0 checked')]:
+                (b'tick=101',b'tick=102'),(b'last=101',b'last=102'),(b'reference=8',b'reference=9'),(b'RX_CLOCK_SAMPLE ',b'MISSING '),(b'stop=1 checked',b'stop=0 checked')]:
             with self.subTest(field=a):self.assertFalse(observation(raw.replace(a,b),7,version=2)['observation_pass'])
         for v in (True,0,3):
             with self.assertRaises(ValueError):observation(raw,7,version=v)

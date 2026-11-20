@@ -114,7 +114,8 @@ def _budget(data,parent,scope,failures,captures,samples):
                 if not c['valid'] or not c['time_valid'] or c['span_over']:raise ValueError('invalid successful bracket')
                 if reason!='CONTINUATION_COMPLETE' or c['phase']!=5 or c['result']!=0:raise ValueError('not a usable continued clock')
                 a=sm[key]
-                if a['ref_generation']!=parent or (a['before_us'],a['after_us'])!=(c['before_us'],c['after_us']):raise ValueError('different sample')
+                if (a['ref_generation']!=parent or a['ref_sequence']!=c['reference'] or a['tick']!=(c['last']&((1<<30)-1)) or
+                    (a['before_us'],a['after_us'])!=(c['before_us'],c['after_us'])):raise ValueError('different sample')
                 window=conditional_task_window(dict(a,local_tick=a['tick'],remote_fine=a['fine']),
                     dict(sequence=a['ref_sequence'],event=a['ref_event'],remote=a['ref_remote'],local=a['ref_local'],fine=a['ref_fine'],interval=a['ref_interval'],observed_us=a['ref_observed_us'],role=a['ref_role']),p['target'],p['fine'])
                 details.append(dict(identity=p,capture=c,continuation=d,sample=a,conditional_window=window))

@@ -6921,3 +6921,11 @@ M0～M5 ACTIVE未完。结束后删除无引用可重建缓存约400MiB，固件
 67相关C sanitizer/1554工具通过，ROM静态重核；下一同源码A/B四SDK和固定ABBA
 两角色硬件，未执行前不提为支持能力。IRQ等待不是可靠1ms界，安全/事件读回/退休
 仍需实测。原FAIL与高目标/AUTO/M0～M5 ACTIVE未完，详clock-acquisition-budget。
+
+2026-11-20 4f9334bb/e10aa1e0 RX budget只完成A/B T301/G305：B222次同pending
+续取全TIME_BUDGET，ready/usable0；A146 RX clock拒绝，G两轮0。B不推广，不扩大
+等待。因T CANCEL尾帧0/0未过冻结非空覆盖，剩余角色交换未做；原lifecycle/质量FAIL
+保留，独立控制与13资源0/CPU恢复证明允许后续新诊断。A正式729/消费725/STOP4/
+补零458，B645/645/0/541；两轮1805退休UNCONFIRMED。8源段约3s非40s连续。
+下一优先复用Controller副本，仅RX隔离，不动TX/source/guard或放宽same-reference；
+旧U81是T TX拒绝、8是G RX，避免误归因。所有原高目标/AUTO/M0～M5继续ACTIVE。

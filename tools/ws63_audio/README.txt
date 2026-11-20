@@ -8338,3 +8338,6 @@ Periodic BODY PSK4M (default OFF):
   两node；依赖既有Python/SDK/CMake/Clang。build不访问设备，flash/campaign会写授权
   301/305应用及复位，snapshot仅静止后halt/read/resume。原始输出在artifacts。
   HIL故障不强清/重试，不影响309/RF/外设。详clock-acquisition-budget.md新节。
+  4f9334bb实板结论：仅完成A/B T301/G305，B222续取全超时、没有可用clock；
+  默认OFF且不推广，保留作负对照，不能继续盲加等待。因T非空STOP覆盖未满足，
+  角色交换未执行；原质量/lifecycle FAIL保留，独立资源静止另证。详情见上述文档。
