@@ -7301,3 +7301,11 @@ B G305为native cancelled2而非LATE（late/fault0），原all-normal门禁保�
 worker退休/CPU恢复，Host有限峰4084/8192非完整界。当前B T301/G305依source-trace-defer
 round02真实receipt/ELF preflight；5307输入和三输出字节复现见source-host-job-budget。
 隔离节点结束，RF309写入仍按用户范围约束待答，不改物理接线，IQ0；goal全目标未完成。
+
+2026-11-21 原CANCEL2门禁后补同入口前两条program身份，独立于首LATE/SKIPPED记录；
+有界复制现有RAM/无新clock-MMIO/ISR输出，不改原callback/carry/监督/EEQ/媒体门禁。
+raw info0/env80不命名为CPU时刻或原因，original/final result分离；任务owner/代次getter、
+溢出与安装清除有实际C覆盖。2 C sanitizer/9相关Python/全1658工具过，硬件未验。
+下一原A配方两SDK冻结→既有native-event-diag两角色0重试，先当前B trace-defer round02
+真实receipt/ELF静止核查，不续旧ABBA，不调媒体/无线参数；详native-event-anomaly.md。
+RF309具体应用改写确认仍待答，不改线/不动E310，goal ACTIVE。

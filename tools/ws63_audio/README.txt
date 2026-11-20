@@ -1,3 +1,14 @@
+2026-11-21 bounded native CANCEL identity
+  Service-channel builds now declare native_cancel_trace_version1. Existing
+  event_fence_evidence.cancel_trace validates two separate program identities,
+  owner/group/wrap/counters and explicit omitted records; no old all-normal or
+  quality waiver. Shared context is last-program metadata,not callback CPU time.
+  Run: unittest discover -s tools/ws63_audio -p test_native_event_anomaly.py
+  Dependencies Python/Clang/CMake/SDK as before; tests/builds do not use devices.
+  Inputs manifest/ELF/retired UART; outputs cancel-trace-link-audit and independent
+  JSON. Existing native-event-diag recipe may flash/reset301/305 after retirement;
+  no309/E310 use,not resumption of stopped ABBA. See native-event-anomaly.md.
+
 2026-11-21 source diagnostic placement hardware result
   Fixed ABBA stopped at2/4 on original G305 native CANCEL2 all-normal gate;
   no LATE/fault or retry,reverse rounds not executed. A/B formal668/645,

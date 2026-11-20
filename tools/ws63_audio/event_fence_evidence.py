@@ -66,7 +66,7 @@ def anomaly(data,parent,child,role,version=0):
 def anomaly_linked(text,build):
     from kernel_context_evidence import image_layout,selected_functions
     from compiled_evidence import edge
-    names=('event_anomaly_enter','ws63_native_iob_event_enter','ws63_native_iob_event_leave','ws63_native_iob_event_anomaly_read','event_anomaly_report')
+    names=('event_anomaly_enter','ws63_native_iob_event_enter','ws63_native_iob_event_leave','ws63_native_iob_event_anomaly_read','event_anomaly_report','event_snapshot_context')
     layout=image_layout(build);actual=[]
     for name in names:
         matches=[f['name'] for f in layout['functions'] if f['name']==name or f['name'].startswith(name+'.')]
@@ -75,9 +75,58 @@ def anomaly_linked(text,build):
     selected=selected_functions(layout,text,actual);code={n:selected[a]['instructions'] for n,a in zip(names,actual)}
     calls=lambda n:' '.join(op for _,_,op in code[n])
     checks={n+'_present':bool(code[n]) for n in names}
-    checks.update(enter_copies_first=edge(code[names[1]],actual[0]),cold_report_reads_owned=edge(code[names[4]],actual[3]),original_receipt_preserved=edge(code[names[2]],'ws63_native_event_complete'),capture_no_clock_or_dispatch=not any(v in calls(names[0]) for v in ('uapi_tcxo','osal_printk','osal_kmalloc','fsm_send','ws63_native_llcp','ws63_native_clock','native_evt_')))
+    checks.update(enter_copies_first=edge(code[names[1]],actual[0]),cold_report_reads_owned=edge(code[names[4]],actual[3]),original_receipt_preserved=edge(code[names[2]],'ws63_native_event_complete'),shared_context=edge(code[names[0]],actual[5]),capture_no_clock_or_dispatch=not any(v in calls(names[0])+calls(names[5]) for v in ('uapi_tcxo','osal_printk','osal_kmalloc','fsm_send','ws63_native_llcp','ws63_native_clock','native_evt_')))
     if not all(checks.values()):raise ValueError('First-native-anomaly linked boundary missing/unsafe: '+str(checks))
     return dict(version=1,checks=checks,selected=selected,scope='sized FUNC instruction call-edge audit; C ownership tests separately cover semantics,not runtime or IRQ WCET',full_acceptance=False)
+
+
+def cancel_trace(data,parent,child,role,version=0):
+    """Two program CANCEL identities, separate from END/LATE/SKET and PCM."""
+    if type(version) is not int or version not in (0,1):raise ValueError('typed CANCEL trace revision0/1 required')
+    if any(type(v) is not int or not 0<v<2**32 for v in (parent,child)) or type(role) is not int or role not in (0,1):raise ValueError('exact CANCEL trace owners required')
+    tags=('NATIVE_CANCEL_SCOPE','NATIVE_CANCEL','NATIVE_CANCEL_CONTEXT')
+    if not version:return dict(selected=False,observation_pass=not any(b'] '+t.encode()+b' ' in data for t in tags),full_acceptance=False)
+    hf='version parent child role handle installation result seen used capacity omitted saturated cpu_time_valid irq'.split()
+    rf='version slot parent installation role handle ordinal kind valid completed event group group_valid next settled pending completed_before active_before active_after original_result adapter_result info_word0 env80 irq'.split()
+    cf='version slot parent installation program_event local fine remote matched map_valid revision effective reference age_us lease_sequence lease_held lease_intent'.split()
+    headers,hvalid=_rows(data,tags[0],hf);records,rvalid=_rows(data,tags[1],rf);contexts,cvalid=_rows(data,tags[2],cf,(('map',20),));fences,fvalid=_rows(data,'NATIVE_EVENT_FENCE',FIELDS)
+    h=headers[0] if len(headers)==1 else None;f=fences[0] if len(fences)==1 else None;checks={};samples=[]
+    checks['exact_header']=bool(hvalid and fvalid and h and f and h['version']==f['version']==1 and
+        h['parent']==f['parent']==parent and h['child']==f['child']==child and h['role']==f['role']==role and
+        h['handle']==f['handle'] and 0<h['handle']<65535 and h['installation']==f['installation']>0 and
+        h['result']==h['irq']==h['cpu_time_valid']==f['result']==f['fault']==f['irq']==0)
+    if checks['exact_header']:
+        checks['bounded_counts']=h['capacity']==2 and h['saturated']==0 and 0<=h['seen']<2**32 and h['used']==min(h['seen'],2) and h['omitted']==h['seen']-h['used'] and h['seen']==f['cancelled']
+        checks['retired_fence']=0<f['next']==f['settled']==sum(f[k] for k in ('normal','late','skipped','cancelled'))<2**64 and all(0<=f[k]<2**32 for k in ('normal','late','skipped','cancelled')) and f['pending']==f['completed']==f['active']==0
+        checks['complete_coverage']=h['omitted']==0
+        checks['exact_records']=rvalid and cvalid and len(records)==len(contexts)==h['used'] and [r['slot'] for r in records]==[c['slot'] for c in contexts]==list(range(h['used']))
+        previous=-1
+        for r,c in zip(records,contexts):
+            identity=(r['version']==c['version']==1 and r['parent']==c['parent']==parent and r['installation']==c['installation']==h['installation'] and r['role']==role and r['handle']==h['handle'] and r['ordinal']==r['slot']+1 and r['kind']==3 and r['valid']==r['completed']==r['group_valid']==1 and r['irq']==r['original_result']==r['adapter_result']==0)
+            group=(0<=r['settled']<=r['group']==r['next']<f['next']<2**64 and previous<r['group'] and r['group']%65536==r['event'] and r['group']-r['settled']<32)
+            pending=(all(0<=r[k]<2**32 for k in ('pending','completed_before','info_word0','env80')) and 0<=r['active_before']<=32 and 0<=r['active_after']<=32 and r['pending'].bit_count()==r['active_before'] and not r['pending']&r['completed_before'] and group and (r['pending']|r['completed_before'])<(1<<(r['group']-r['settled'])))
+            context=(c['matched'] in (0,1) and c['map_valid'] in (0,1) and c['lease_held'] in (0,1) and c['lease_intent'] in (0,1) and all(0<=c[k]<2**30 for k in ('local','remote','effective')) and 0<=c['program_event']<65536 and 0<=c['fine']<125 and all(0<=c[k]<2**32 for k in ('revision','reference','lease_sequence')) and 0<=c['age_us']<2**64 and (not c['matched'] or c['program_event']==r['event']))
+            samples.append(dict(record=r,context=c,checks=dict(identity=identity,group=group,pending=pending,context=context),native_stop_bit_set=bool(r['env80']&1),CPU_time_available=False));previous=r['group']
+        checks['sample_integrity']=all(all(v['checks'].values()) for v in samples)
+    return dict(selected=True,header=h,fence=f,samples=samples,checks=checks,observation_pass=all(checks.values()),
+        all_cancellations_captured=all(checks.values()),
+        scope='program CANCEL receipts; raw info_word0/env80 and last-program snapshot,not CPU time,upstream cause,air result or PCM cancellation',full_acceptance=False)
+
+
+def cancel_linked(text,build):
+    from kernel_context_evidence import image_layout,selected_functions
+    from compiled_evidence import edge
+    names=('cancel_observation_enter','cancel_observation_leave','event_snapshot_context','evt_task_gle_iob_cancel_cbk','ws63_native_iob_cancel_read','cancel_report')
+    layout=image_layout(build);actual=[]
+    for name in names:
+        found=[v['name'] for v in layout['functions'] if v['name']==name or v['name'].startswith(name+'.')]
+        if len(found)!=1:raise ValueError('one sized CANCEL FUNC required: '+name)
+        actual.append(found[0])
+    selected=selected_functions(layout,text,actual);code={n:selected[a]['instructions'] for n,a in zip(names,actual)}
+    calls=' '.join(arg for n in names[:3] for _,_,arg in code[n])
+    checks=dict(original_CANCEL_preserved=edge(code[names[3]],'native_evt_task_gle_iob_cancel_cbk'),enter=edge(code[names[3]],actual[0]),leave=edge(code[names[3]],actual[1]),shared_context=edge(code[names[0]],actual[2]),cold_getter=edge(code[names[5]],actual[4]),no_new_clock_dispatch_or_native_calls=not any(v in calls for v in ('uapi_tcxo','osal_printk','osal_kmalloc','fsm_send','ws63_native_llcp','ws63_native_clock','native_evt_')))
+    if not all(checks.values()):raise ValueError('CANCEL trace linked boundary failed: '+str(checks))
+    return dict(version=1,checks=checks,selected=selected,scope='actual sized FUNC/call edges,not full CFG/IRQ WCET or cancellation cause',full_acceptance=False)
 
 
 def campaign(path):

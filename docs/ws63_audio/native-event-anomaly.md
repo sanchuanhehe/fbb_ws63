@@ -255,3 +255,53 @@ work-token-hardware-20261121-r1 / readiness-work-token-20261121-r1. Software,
 SDK,hardware and original FAIL remain separate. New2406-file SHA index and exact
 reproduction/cleanup record are documented in source-host-job-budget.md.
 M0–M5/high-format/low-latency/AUTO remain ACTIVE.
+
+## 2026-11-21 Program CANCEL identity, separate from completion anomalies
+
+After d7d25ced the stopped diagnostic-placement trial is NOT resumed. Its
+G305 normal639+cancelled2/next641 has no CANCEL identity; seen0 in the old
+LATE/SKIPPED record remains valid. Do not call these LATE,TX failures,STOP-tail
+cancels or air loss. Existing all-normal/quality FAILs are retained.
+
+The current native CANCEL wrapper now records its first TWO actual original
+calls per installation in a separate fixed trace. It shares the last-program
+context copier with first-LATE/SKIPPED,without consuming/replacing that record.
+Capture is under the existing owner exclusion,does not query a new clock/MMIO,
+print,allocate,queue or call application code. It leaves the original callback,
+counter carry,supervision,EEQ receipt and return paths intact. Metadata includes
+expanded program group,event16,parent/installation/role/handle,before bitmaps and
+active refs,raw info word0/raw env80,original result and final adapter result.
+The two results are distinct because adapter counter/supervision failure can
+change the final return. Captured pointers are not exposed or followed later.
+The task-only generation/installation/owner getter survives retirement until
+slot reuse; new installation clears the trace. seen/used/omitted/saturated are
+explicit; overflow cannot count as complete observation. A separate cold
+report runs from the existing retired channel outlet,not during media.
+
+The native ABI proof is the pinned libbgtp.a SHA256
+017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f.
+abi-secure-rx-layout-20261103-r1/evt_task_gle_iob.c.obj.asm CANCEL+0x16/+0x18
+reads info+8/word0; +0x3c/+0x42 copies them to env150/env152,then advances env164.
+This proves the read locations,NOT an upstream cancellation reason or CPU-time
+unit. The software SW callback can also forward into CANCEL when its first
+argument is zero; caller/queue cause still needs independent proof. Do not
+interpret raw word0 or last-program snapshot as a calibrated callback time.
+The map belongs to this event only with the explicit program-event match.
+
+Validation:2 actual native-config/EEQ C tests under Clang ASan/UBSan,including
+CANCEL group65538/event2,capacity/omission,slot reuse,wrong owner/IRQ/stale output
+no-write and preservation of first-LATE/SKIPPED. Native list/environment/clock/
+Controller are still fixtures,not real ROM execution.9 related Python tests
+and the full1658-tool suite pass. New paired typed native_cancel_trace_version1
+adds independent NATIVE_CANCEL_* checks; old anomaly/all-normal rules remain.
+Exact logs are cancel-trace-software-20261121-r1. No new hardware success yet.
+
+Next freeze node1/2 using the existing A parent-entry arguments (diagnostic
+placement OFF),then immediately use existing pcm-native-event-diag.json two
+fixed mappings,T301/G305 thenT305/G301,two nominal3s streams/40s observation,
+zero retries. This is new CANCEL evidence,not an extension of aborted ABBA.
+Original native/core/map/resource gates stop further rounds; metadata integrity
+alone never grants all-normal/media/latency acceptance. Current installed B
+T301/G305 requires source-trace-defer round02 real receipt/ELF preflight. No309/
+E310/reference-tree write. All high-format/low-latency/AUTO and M0-M5 goals stay
+active,incomplete. Do not turn this witness into a long RF prerequisite.

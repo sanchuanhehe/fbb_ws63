@@ -1143,11 +1143,15 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
     if idle['selected']:
         result['idle_timeout']=idle;result['checks']['idle_timeout_ledger']=idle['observation_pass']
     elif not idle['observation_pass']:result['checks']['undeclared_idle_timeout']=False
-    from event_fence_evidence import anomaly
+    from event_fence_evidence import anomaly,cancel_trace
     event_diag=anomaly(data,parent,epoch,role,profile.get('native_event_anomaly_version',0))
     if event_diag['selected']:
         result['native_event_anomaly']=event_diag;result['checks']['native_event_anomaly_integrity']=event_diag['observation_pass']
     elif not event_diag['observation_pass']:result['checks']['undeclared_native_event_anomaly']=False
+    cancel_diag=cancel_trace(data,parent,epoch,role,profile.get('native_cancel_trace_version',0))
+    if cancel_diag['selected']:
+        result['native_cancel_trace']=cancel_diag;result['checks']['native_cancel_trace_integrity']=cancel_diag['observation_pass']
+    elif not cancel_diag['observation_pass']:result['checks']['undeclared_native_cancel_trace']=False
     from relay_source_evidence import due_observation
     source_due=due_observation(data,parent,profile.get('source_due_diag_version',0))
     if source_due['selected']:

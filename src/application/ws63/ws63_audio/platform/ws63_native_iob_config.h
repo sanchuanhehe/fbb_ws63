@@ -140,6 +140,23 @@ typedef struct {
 } ws63_iob_event_anomaly;
 _Static_assert(sizeof(ws63_iob_event_anomaly)<=128,"Bounded first non-normal event metadata");
 audio_result ws63_native_iob_event_anomaly_read(uint16_t,uint32_t,uint32_t,ws63_iob_event_anomaly *);
+/* CANCEL is a program receipt, not an END/LATE/SKET completion. Preserve its
+ * own first two identities without consuming/replacing the first LATE/SKET.
+ * info_word0/env80 are pinned native RAM fields, not a CPU timestamp/reason.
+ * original_result and adapter_result deliberately have separate semantics. */
+#define WS63_IOB_CANCEL_CAPACITY 2u
+typedef struct {
+    ws63_iob_event_anomaly event;
+    uint32_t info_word0,env80;
+    int32_t adapter_result;
+} ws63_iob_cancel_record;
+typedef struct {
+    uint32_t seen,omitted;
+    uint8_t used,saturated;
+    ws63_iob_cancel_record records[WS63_IOB_CANCEL_CAPACITY];
+} ws63_iob_cancel_trace;
+_Static_assert(sizeof(ws63_iob_cancel_trace)<=288,"Bounded CANCEL metadata");
+audio_result ws63_native_iob_cancel_read(uint16_t,uint32_t,uint32_t,ws63_iob_cancel_trace *);
 typedef struct {
     void *environment;
     uint32_t generation,installation;

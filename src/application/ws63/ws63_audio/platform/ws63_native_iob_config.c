@@ -82,6 +82,7 @@ typedef struct {
 static binding slots[2];
 static ws63_native_event_fence event_fences[2];
 static ws63_iob_event_anomaly event_anomalies[2];
+static ws63_iob_cancel_trace cancel_traces[2];
 /* Per-installation owner, under the same IRQ/lifecycle fences as slots.
  * Keep this outside binding's construction assignment/large stack frames. */
 static struct {
@@ -285,6 +286,32 @@ static audio_result sync_advance(binding *b,const uint8_t *info)
     return audio_sync_watch_event(&sync_watch[b-slots],get16(info+8),b->env[49],uapi_tcxo_get_us());
 }
 #endif
+static void event_snapshot_context(binding *,ws63_iob_event_anomaly *);
+/* First two actual CANCEL program receipts, under the existing owner lock.
+ * No new clock/MMIO/log/queue/application operation. Metadata only: recording
+ * cannot alter the native call, counter carry, supervision or EEQ accounting. */
+static __attribute__((noinline,cold)) uint8_t cancel_observation_enter(binding *b,const uint8_t *info)
+{
+    unsigned i=(unsigned)(b-slots);ws63_iob_cancel_trace *t=&cancel_traces[i];
+    if(t->seen==UINT32_MAX){t->saturated=1;return 0;}
+    ++t->seen;
+    if(t->used==WS63_IOB_CANCEL_CAPACITY){++t->omitted;return 0;}
+    ws63_iob_cancel_record *p=&t->records[t->used++];ws63_iob_event_anomaly *r=&p->event;
+    const ws63_native_event_fence *f=&event_fences[i];
+    r->seen=t->seen;r->kind=3;r->event=get16(info+8);r->group=b->groups_completed;
+    r->next_group=f->next_group;r->settled_before=f->settled_before;
+    r->pending_before=f->pending;r->completed_before=f->completed;r->active_before=b->env[7];
+    r->group_valid=(uint8_t)(b->group_pending && !b->group_fault &&
+        r->group==f->next_group && (uint16_t)r->group==r->event);
+    p->info_word0=get32(info);p->env80=get32(b->env+80);
+    event_snapshot_context(b,r);r->valid=1;return t->used;
+}
+static __attribute__((noinline,cold)) void cancel_observation_leave(binding *b,uint8_t slot,int original,int result)
+{
+    ws63_iob_cancel_record *p=&cancel_traces[b-slots].records[slot-1u];
+    p->event.native_result=original;p->event.active_after=b->env[7];
+    p->adapter_result=result;p->event.completed=1;
+}
 #endif
 void evt_task_gle_iob_judge_flush(void *env)
 {
@@ -305,8 +332,10 @@ int evt_task_gle_iob_cancel_cbk(void *task,const void *info)
     uint32_t generation=b?b->config.generation:0;
     uint32_t installation=b?map_trace[b-slots].header.installation:0;
     int tracked=b && b->config.follow_parent;
+    uint8_t cancel_slot=0;
     if(tracked && (!info || counter_begin(b,2)!=AUDIO_OK)) { osal_irq_restore(k);return -1; }
     if(tracked)group_begin(b,info);
+    if(tracked)cancel_slot=cancel_observation_enter(b,info);
     if(tracked && info) {
         unsigned i=(unsigned)(b-slots);ws63_iob_period_status *p=&period_program[i].status;
         if(p->published && !p->verified && !p->fault && b->groups_completed>p->last_old_group) {
@@ -323,6 +352,7 @@ int evt_task_gle_iob_cancel_cbk(void *task,const void *info)
 #endif
     int result=native_evt_task_gle_iob_cancel_cbk(task,info);
 #ifdef WS63_AUDIO_LLCP
+    int original_result=result;
     k=osal_irq_lock();
     if(tracked && owned(env)==b && b->config.generation==generation &&
        map_trace[b-slots].header.installation==installation) {
@@ -336,6 +366,7 @@ int evt_task_gle_iob_cancel_cbk(void *task,const void *info)
             ws63_native_iob_fail(b->handle,generation,sync_result);result=-1;
         }
 #endif
+        if(cancel_slot)cancel_observation_leave(b,cancel_slot,original_result,result);
     }
     osal_irq_restore(k);
 #endif
@@ -1226,6 +1257,22 @@ int evt_task_gle_iob_start_cbk(void *task,const void *event_info)
 }
 
 #ifdef WS63_AUDIO_LLCP
+/* Shared immutable last-program context. This is NOT this callback's CPU
+ * time or scheduled map unless the explicit event match succeeds. */
+static __attribute__((noinline,cold)) void event_snapshot_context(binding *b,ws63_iob_event_anomaly *r)
+{
+    unsigned i=(unsigned)(b-slots);
+    r->generation=b->config.generation;r->installation=map_trace[i].header.installation;
+    r->handle=b->handle;r->role=b->config.role;
+    r->program_event=b->last_event;r->local_tick=b->last_local;r->program_fine=b->last_fine;
+    r->matched=(uint8_t)(b->have_schedule && b->last_event==r->event);
+    r->remote_tick=b->map_status.remote_begin;r->map_revision=b->map_status.revision;
+    r->map_instant=b->map_status.instant;r->reference_sequence=b->map_status.reference_sequence;
+    r->reference_age_us=b->map_status.reference_age_us;r->map_valid=(uint8_t)(b->map_status.events!=0);
+    memcpy(r->sed_map,b->map_status.sed_map,10);
+    r->lease_sequence=schedule_leases[i].sequence;r->lease_held=schedule_leases[i].held;
+    r->lease_intent=schedule_leases[i].intent;
+}
 /* Called only for LATE/SKET, under the original owner IRQ exclusion. No
  * extra clock, MMIO query, allocation, print, enqueue or application callback. */
 static __attribute__((noinline,cold)) uint8_t event_anomaly_enter(binding *b,uint16_t event,unsigned kind)
@@ -1237,21 +1284,13 @@ static __attribute__((noinline,cold)) uint8_t event_anomaly_enter(binding *b,uin
     unsigned offset=(uint16_t)(event-(uint16_t)f->settled_before);
     r->next_group=f->next_group;r->settled_before=f->settled_before;
     r->pending_before=f->pending;r->completed_before=f->completed;
-    r->generation=b->config.generation;r->installation=map_trace[i].header.installation;
-    r->handle=b->handle;r->role=b->config.role;r->event=event;r->kind=(uint8_t)kind;
+    r->event=event;r->kind=(uint8_t)kind;
     r->active_before=b->env[7];
     if(offset<32u && f->settled_before<=UINT64_MAX-offset &&
        f->settled_before+offset<f->next_group && (f->pending&(UINT32_C(1)<<offset))) {
         r->group=f->settled_before+offset;r->group_valid=1;
     }
-    r->program_event=b->last_event;r->local_tick=b->last_local;r->program_fine=b->last_fine;
-    r->matched=(uint8_t)(b->have_schedule && b->last_event==event);
-    r->remote_tick=b->map_status.remote_begin;r->map_revision=b->map_status.revision;
-    r->map_instant=b->map_status.instant;r->reference_sequence=b->map_status.reference_sequence;
-    r->reference_age_us=b->map_status.reference_age_us;r->map_valid=(uint8_t)(b->map_status.events!=0);
-    memcpy(r->sed_map,b->map_status.sed_map,10);
-    r->lease_sequence=schedule_leases[i].sequence;r->lease_held=schedule_leases[i].held;
-    r->lease_intent=schedule_leases[i].intent;r->valid=1;return 1;
+    event_snapshot_context(b,r);r->valid=1;return 1;
 }
 
 #endif
@@ -1354,6 +1393,23 @@ audio_result ws63_native_iob_event_anomaly_read(uint16_t handle,uint32_t generat
        map_trace[i].header.installation==installation) {
         if(slots[i].group_owner!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
         else {*out=event_anomalies[i];r=AUDIO_OK;}break;
+    }
+    osal_irq_restore(key);return r;
+#else
+    (void)handle;return AUDIO_E_UNSUPPORTED;
+#endif
+}
+audio_result ws63_native_iob_cancel_read(uint16_t handle,uint32_t generation,uint32_t installation,
+    ws63_iob_cancel_trace *out)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!generation || !installation || !out)return AUDIO_E_ARGUMENT;
+#ifdef WS63_AUDIO_LLCP
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_E_STALE;
+    for(unsigned i=0;i<2;i++)if(slots[i].handle==handle && slots[i].config.generation==generation &&
+       map_trace[i].header.installation==installation) {
+        if(slots[i].group_owner!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
+        else {*out=cancel_traces[i];r=AUDIO_OK;}break;
     }
     osal_irq_restore(key);return r;
 #else
@@ -2171,6 +2227,7 @@ audio_result ws63_native_iob_start_configured(const void *legacy,
     memset(&period_program[b-slots],0,sizeof(period_program[0]));
     memset(&event_fences[b-slots],0,sizeof(event_fences[0]));
     memset(&event_anomalies[b-slots],0,sizeof(event_anomalies[0]));
+    memset(&cancel_traces[b-slots],0,sizeof(cancel_traces[0]));
     memset(&map_trace[b-slots],0,sizeof(map_trace[0]));
     map_trace[b-slots].header.generation=c->generation;
     if(map_installation==UINT32_MAX)map_trace[b-slots].header.saturated=1;

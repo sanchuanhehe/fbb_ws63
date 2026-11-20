@@ -1909,6 +1909,15 @@ static void event_reference_model(void)
     assert(!event_reference_end(h,0,WS63_EVENT_NORMAL));
     assert(ws63_native_iob_events_retired(h,9,install,1)==AUDIO_OK);
     event_reference_program(h,2,1);event_reference_program(h,3,0);
+    ws63_iob_cancel_trace cancelled;
+    assert(ws63_native_iob_cancel_read(h,9,install,&cancelled)==AUDIO_OK && cancelled.seen==1 &&
+        cancelled.used==1 && !cancelled.omitted && !cancelled.saturated);
+    const ws63_iob_cancel_record *cr=&cancelled.records[0];
+    assert(cr->event.valid && cr->event.completed && cr->event.kind==3 && cr->event.group_valid &&
+        cr->event.group==2 && cr->event.event==2 && cr->event.next_group==2 &&
+        cr->event.settled_before==2 && !cr->event.pending_before && !cr->event.active_before &&
+        !cr->event.active_after && !cr->event.native_result && !cr->adapter_result &&
+        cr->info_word0==1320 && !cr->env80 && cr->event.generation==9 && cr->event.installation==install);
     assert(ws63_native_iob_events_retired(h,9,install,2)==AUDIO_OK);
     assert(ws63_native_iob_events_retired(h,9,install,3)==AUDIO_E_BUSY);
     assert(!event_reference_end(h,3,WS63_EVENT_SKIPPED));
@@ -1942,6 +1951,7 @@ static void event_reference_model(void)
     ws63_native_iob_event_leave(&old,0);
     assert(ws63_native_iob_events_read(h,9,next.map_installation,&f)==AUDIO_OK && !f.next_group && !f.fault);
     assert(ws63_native_iob_event_anomaly_read(h,9,next.map_installation,&anomaly)==AUDIO_OK && !anomaly.valid && !anomaly.seen);
+    assert(ws63_native_iob_cancel_read(h,9,next.map_installation,&cancelled)==AUDIO_OK && !cancelled.seen && !cancelled.used);
     stop(h);
     b=event_reference_setup();h=b.handle;install=b.map_installation;
     for(uint64_t i=0;i<65538;i++) {
@@ -1949,6 +1959,22 @@ static void event_reference_model(void)
     }
     assert(ws63_native_iob_event_anomaly_read(h,9,install,&anomaly)==AUDIO_OK &&
         anomaly.group_valid && anomaly.group==65537 && anomaly.event==1 && anomaly.seen==1);
+    event_reference_program(h,65538,1);
+    assert(ws63_native_iob_cancel_read(h,9,install,&cancelled)==AUDIO_OK && cancelled.seen==1 &&
+        cancelled.records[0].event.group_valid && cancelled.records[0].event.group==65538 &&
+        cancelled.records[0].event.event==2 && cancelled.records[0].event.next_group==65538);
+    stop(h);
+    b=event_reference_setup();h=b.handle;install=b.map_installation;
+    for(uint64_t n=0;n<4;n++)event_reference_program(h,n,1);
+    assert(ws63_native_iob_cancel_read(h,9,install,&cancelled)==AUDIO_OK &&
+        cancelled.seen==4 && cancelled.used==2 && cancelled.omitted==2 && !cancelled.saturated);
+    assert(cancelled.records[0].event.group==0 && cancelled.records[1].event.group==1 &&
+        cancelled.records[0].event.seen==1 && cancelled.records[1].event.seen==2);
+    ws63_iob_cancel_trace unchanged=cancelled;
+    task_id=16;assert(ws63_native_iob_cancel_read(h,9,install,&cancelled)==AUDIO_E_CONTEXT && !memcmp(&cancelled,&unchanged,sizeof(cancelled)));task_id=15;
+    in_irq=1;assert(ws63_native_iob_cancel_read(h,9,install,&cancelled)==AUDIO_E_CONTEXT && !memcmp(&cancelled,&unchanged,sizeof(cancelled)));in_irq=0;
+    assert(ws63_native_iob_cancel_read(h,10,install,&cancelled)==AUDIO_E_STALE && !memcmp(&cancelled,&unchanged,sizeof(cancelled)));
+    assert(ws63_native_iob_cancel_read(h,9,install+1,&cancelled)==AUDIO_E_STALE && !memcmp(&cancelled,&unchanged,sizeof(cancelled)));
     stop(h);
     for(unsigned bad=0;bad<3;bad++) {
         b=event_reference_setup();h=b.handle;event_reference_program(h,0,0);

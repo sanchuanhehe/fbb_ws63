@@ -12,6 +12,7 @@ EVENT_PROFILES.update({f'first{n}':(f'ws63-pcm-psk4m-mcs10-v10-first{n}-margin-d
 COORDINATOR_REVISIONS=('pcm_start_commit_version','pcm_start_budget_version','pcm_cold_control_version','pcm_pending_start_rx_version','pcm_start_hold_version','pcm_auth_budget_version','pcm_core_scan_version')
 TRANSPORT_REVISIONS=('pcm_host_continuation_version','pcm_body_controller_version','pcm_tx_prepare_version','pcm_source_partial_version','pcm_relay_source_version','pcm_post_tx_cost_version','pcm_source_handoff_version','pcm_rx_checked_copy_version','pcm_body_retained_identity_version','pcm_body_host_history_version','pcm_post_flush_rearm_version','pcm_ready_project_version','pcm_tx_irq_cost_version','pcm_tx_accept_frontier_version','pcm_crypto_identity_encode_version','pcm_body_restart_version','pcm_tx_block_start_version','pcm_body_task_service_version','child_crypto_failure_version','native_crypto_publication_version','pcm_sdu_receipt_version','pcm_body_periodic_journal_version','pcm_body_periodic_version','native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','native_rx_custody_version','pcm_retired_report_version','pcm_fault_source_version')
 TRANSPORT_REVISIONS+=('pcm_source_trace_defer_version',)
+TRANSPORT_REVISIONS+=('native_cancel_trace_version',)
 
 
 def source_trace_defer_policy(build):
@@ -368,6 +369,8 @@ def periodic_body_profile(build):
     if type(core_fault) is not int or core_fault not in (0,1):raise ValueError('typed core-fault diagnostic0/1 required')
     event_diag=build.get('native_event_anomaly_version',0)
     if type(event_diag) is not int or event_diag not in (0,1):raise ValueError('typed native event anomaly revision0/1 required')
+    cancel_trace=build.get('native_cancel_trace_version',0)
+    if type(cancel_trace) is not int or cancel_trace not in (0,1):raise ValueError('typed CANCEL trace revision0/1 required')
     channel_fault=build.get('pcm_channel_fault_diag_version',0)
     if type(channel_fault) is not int or channel_fault not in (0,1) or channel_fault and not core_fault:
         raise ValueError('typed channel-fault diagnostic requires first core-fault owner')
@@ -407,7 +410,7 @@ def periodic_body_profile(build):
     block=tx_block_start_policy(build)
     chain=rx_admission_policy(build)
     return dict(**({'idle_timeout_version':idle} if idle else {}),**({'native_event_anomaly_version':event_diag} if event_diag else {}),**({'source_slack_version':slack} if slack else {}),**({'channel_fault_diag_version':channel_fault} if channel_fault else {}),**({'core_fault_diag_version':core_fault} if core_fault else {}),**({'defer_source_arm_version':arm_defer} if arm_defer else {}),**({'source_clock_diag_version':clock_diag} if clock_diag else {}),**({'publish_atomic_version':publication} if publication else {}),**({'tx_controller_first_version':tx_copy} if tx_copy else {}),**({'internal_handoff_version':internal} if internal else {}),**({'source_due_diag_version':source_due} if source_due else {}),**({'rx_pair_diag_version':pair_diag} if pair_diag else {}),**({'prepared_tx_first_version':prepared} if prepared else {}),**({'rx_controller_clock_version':rx_provider} if rx_provider else {}),**({'rx_clock_budget_version':rx_budget} if rx_budget else {}),**({'rx_clock_trace_version':rx_trace} if rx_trace else {}),**({'body_psk4m_version':radio} if radio else {}),body_media_update_version=media,stop_cancel_version=cancel,host_continuation_version=continuation,controller_clock_provider_version=provider,period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
-        **({'source_trace_defer_version':trace_defer} if trace_defer else {}),rx_checked_copy_version=rx_copy,ready_project_version=ready,body_restart_version=restart,block_start_version=block,rx_admission_trace_version=chain,timing_budget=budget,source_flush_version=flush,pre_tx_ingress_version=pre,
+        **({'source_trace_defer_version':trace_defer} if trace_defer else {}),**({'native_cancel_trace_version':cancel_trace} if cancel_trace else {}),rx_checked_copy_version=rx_copy,ready_project_version=ready,body_restart_version=restart,block_start_version=block,rx_admission_trace_version=chain,timing_budget=budget,source_flush_version=flush,pre_tx_ingress_version=pre,
         journal_version=build.get('pcm_body_periodic_journal_version',0),
         rx_entry_version=build.get('pcm_rx_entry_version',0),
         identity_cache_version=build.get('pcm_crypto_identity_cache_version',0),
@@ -605,6 +608,8 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
         raise ValueError('paired typed core-fault diagnostic0/1 required')
     event_diag=[b.get('native_event_anomaly_version',0) for b in expected.values()]
     if len(event_diag)!=2 or any(type(v) is not int or v not in (0,1) for v in event_diag) or event_diag[0]!=event_diag[1]:raise ValueError('paired typed native event anomaly required')
+    cancel_trace=[b.get('native_cancel_trace_version',0) for b in expected.values()]
+    if len(cancel_trace)!=2 or any(type(v) is not int or v not in (0,1) for v in cancel_trace) or cancel_trace[0]!=cancel_trace[1]:raise ValueError('paired typed CANCEL trace required')
     channel_fault=[b.get('pcm_channel_fault_diag_version',0) for b in expected.values()]
     if len(channel_fault)!=2 or any(type(v) is not int or v not in (0,1) for v in channel_fault) or channel_fault[0]!=channel_fault[1] or channel_fault[0] and not core_fault[0]:
         raise ValueError('paired typed channel-fault diagnostic requires first core-fault owner')
