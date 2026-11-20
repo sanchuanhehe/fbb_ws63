@@ -7127,3 +7127,9 @@ normal fence/资源0credit2CPU恢复。2407提交/1008本地过期/24其它失�
 fault round02真实receipt/ELF。563437178B精确缓存清理/9输出复算/2538封存见core-
 fault-attribution。保留首因记录到后续协议恢复测试，回源供给/Host下交预算闭环，
 不重复短测当前置、不放宽高目标/M0～M5。
+
+2026-11-20 relay前缀时间语义校正：当前producer先生成、Host后接手，独立工具语义3
+复用真实owner校验，旧语义2不变。最新两角色16有界样本=11原生接受+5拒绝精确关联，
+部分在Host前已耗尽窗口；非1008过期全体归因。6专项/1610工具通过，未新增HIL。
+下一默认OFF源phase残余预算候选；不改A/R/r1/cache/2ms/credit/PHY或原FAIL，详
+ delivery-time-contract.md。当前D T301/G305及真实round02 receipt未变，goal ACTIVE。

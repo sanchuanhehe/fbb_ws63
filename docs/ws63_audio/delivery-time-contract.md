@@ -1642,3 +1642,66 @@ M0–M5/high-format/low-latency/AUTO remainACTIVE. Still unproven: per-zero fram
 attribution, physical R1/clock error bound, calibrated E2E, RF unique header
 owner/F=B comparison/Hi3322-3372 or GT-TE interoperability, all fault/security
 recovery, latest complete ordinary SLE, load/long runs. This is not completion.
+
+
+2026-11-20 relay source/native prefix semantics correction
+-------------------------------------------------------
+Implementation base: 8f85128ad; firmware source 25495812 / freeze 16ae9259.
+This is read-only analysis of the already completed channel-fault two-role
+runs, not another hardware campaign or a delivery-policy change. Root free
+space is now 230GiB; no active build/device process was found. No raw evidence
+or unrelated /tmp RX research was removed in this milestone.
+
+The current source owner is the existing relay slot. It generates and copies
+PCM into the public pool BEFORE Host enters. The older source-prefix review
+assumed generation inside Host and rejected this valid version2 ordering.
+Semantic3 now reuses the existing producers parser and checks exact parent,
+stream generation, ticket, post/index/slot and monotonic producer/Host clocks.
+Semantic2 remains unchanged. Missing ownership, wrong generations, duplicate
+or missing records and time inversions still fail. Unmatched first4 source vs
+first4 native accepts remain explicit; no quality/lifecycle gate is relaxed.
+
+Evidence: artifacts/ws63-audio/relay-prefix-audit-20261120-r1/summary.json,
+01/02-23121301/23121305.json, audit.py and frozen observer-source/. Selected
+UART/build manifest SHA-256 are in each summary board; every observer SHA is
+recorded. Reproduce the formal accepted-prefix view, for example:
+  python3 tools/ws63_audio/host_failure_evidence.py artifacts/ws63-audio/readiness-channel-fault-20261120-r1/02-23121301.selected.uart.bin --build artifacts/ws63-audio/build-channel-fault-node1-20261120-r1 --parent 1 --source-prefix-budget
+The saved audit.py joins remaining bounded samples to existing receipt and
+TX frontier observers by exact ticket and source/parent generation. It is an
+offline evidence recipe, not a second device entry or a new quality checker.
+
+16 bounded source attempts: 11 exact native accepts and5 exact refusals;
+zero unmatched in the combined offline review. These are NOT a random sample
+or a full-stream time distribution. Original quality FAILs remain unchanged.
+Four refusals are ADAPTER_CLAIM_AFTER_LOAD_CUTOFF / NOT_SUBMITTED. One is
+NATIVE_OR_LATER_REFUSAL / WINDOW_PASSED_BY_ENTRY_OBSERVATION. All five return
+TIMEOUT, but this is local submission timing, not an air timeout classification.
+
+Local same-board examples (microseconds relative to absolute source due):
+  round1 T305 ticket295: generation4149, Host4369, receipt5911, cutoff3466.
+  round2 T301 ticket299: generation4076, Host4336, receipt5859, cutoff3315.
+  round2 T301 ticket300: generation2031, Host2838, receipt4272, cutoff3348.
+  round2 T301 ticket301: generation1767, Host1949, receipt4023, cutoff3351.
+  round1 T305 ticket297: generation1189, Host1389, receipt1954, cutoff3378;
+    later native entry observation already passed its immutable window.
+Thus some jobs are already late before Host, while other failures occur in
+Host/publisher stages. These records do not isolate IRQ/CPU/wait costs or
+prove all1008 expiries have the same cause. For the11 accepted samples,
+due→native publication1984..3296us while due→Host return3234..5875us;
+whole Host-return duration is not a source-to-publication service budget.
+
+Existing source phase arithmetic chooses the latest feasible phase (2000us
+in these snapshots) within minimum250us/quantum125us, work3000us/handoff500us.
+The recorded initial collection slack359us is a declared conditional budget,
+not measured WCET or a physical error bound. Next implementation candidate:
+select the earliest feasible phase to maximize residual collection AND RX
+budget, within the same accepted wire window; keep absolute period, all live
+checks, A/R, r1,60ms cache, local2ms gate, credit2 and PHY unchanged. This is
+an isolated local generation policy, defaultOFF until tested. Earlier source
+generation can increase generation-to-consumption latency; no E2E gain claim.
+
+Validation:6 source-prefix unit tests and1610 tool tests passed. Unit upstream
+lifecycle/receipt inputs are modeled; original UART parsing above is separate.
+No SDK build, flashing, reset, HIL or RF was performed in this milestone.
+M0–M5/high-format/low-latency/AUTO/security/recovery/SLE/long-run goals remain
+ACTIVE/incomplete; UNCONFIRMED retirement is not air or peer application success.

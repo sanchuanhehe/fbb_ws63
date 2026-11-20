@@ -131,7 +131,7 @@ def native_error_pair_review(g_data,g_manifest,t_data,t_manifest):
     return result
 
 
-def _source_prefix_partition(job,post,flush,accepted):
+def _source_prefix_partition(job,post,flush,accepted,*,relay=False):
     """Exact same-owner task markers. Native publication is not RF success."""
     if post['mask']!=7 or job['result'] or flush['steps']!=3 or flush['error'] or not -(2**31)<=post['flush_result']<=0:
         raise ValueError('complete accepted source/flush prefix required for this partition')
@@ -151,10 +151,14 @@ def _source_prefix_partition(job,post,flush,accepted):
         ('native_caller_return_marker',h['finished_us']),('pre_RX_TX_return',flush['tx_us']),
         ('BODY_RX_service_return',flush['rx_us']),('flush_return',post['flush_return_us']),
         ('Host_return',job['host_exit_us'])]
+    if relay:
+        points.insert(1,('producer_enter',job['producer_enter_us']))
+        at=next(i for i,(name,_) in enumerate(points) if name=='flush_enter')
+        points[at:at]=[('producer_exit',job['producer_exit_us']),('Host_enter',job['host_enter_us'])]
     values=[v for _,v in points]
     if any(type(v) is not int or not 0<v<2**64 for v in values) or values!=sorted(values):
         raise ValueError('source/native/flush clocks are missing or out of order')
-    if not 0<job['host_enter_us']<=post['generation_enter_us']:
+    if not relay and not 0<job['host_enter_us']<=post['generation_enter_us']:
         raise ValueError('source not inside its owning Host callback')
     spans={a+'->'+b:y-x for (a,x),(b,y) in zip(points,points[1:])}
     if sum(spans.values())!=job['host_exit_us']-job['due_us']:raise ValueError('source partition does not balance')
@@ -188,6 +192,8 @@ def source_prefix_review(data,manifest,parent):
         if data.count(b'[AUDIOPCM] BOOT ')!=1 or data.count(b'[AUDIOCTRL] BOOT ')!=1:
             raise ValueError('one already selected boot required')
         profile=periodic_body_profile(manifest);node=manifest.get('control_node')
+        relay=profile['relay_source_version']
+        if relay:result['owner_semantics_version']=3
         if (profile.get('body_restart_version')!=1 or profile.get('source_flush_version')!=1 or
             profile.get('accept_frontier_version')!=1 or type(node) is not int or node not in (1,2)):
             raise ValueError('explicit retained BODY source/flush/accepted-prefix build required')
@@ -204,6 +210,10 @@ def source_prefix_review(data,manifest,parent):
             return rs[0]
         fields='slot parent generation index ticket post due_us generated_us host_enter_us host_exit_us valid result irq'
         jobs=rows(data,'SOURCE_JOB_SAMPLE',fields)
+        relay_owner=None
+        if relay:
+            from relay_source_evidence import producers
+            jobs,relay_owner=producers(data,parent,stream,jobs)
         posts=rows(data,'SOURCE_POST_SAMPLE','version slot parent generation post index ticket mask generation_enter_us submit_enter_us submitted_us flush_enter_us flush_return_us flush_result irq')
         flushes=rows(data,'SOURCE_FLUSH_SAMPLE','version slot parent generation post index ticket steps error backend_us tx_us rx_us irq')
         scope=one('SOURCE_JOB_SCOPE','result version parent generation budget_us marks completed overrun rejected clock_errors samples saturated setup_result max_job_us max_callback_us capacity irq')
@@ -212,7 +222,7 @@ def source_prefix_review(data,manifest,parent):
         flush_scope=one('SOURCE_FLUSH_SCOPE','version parent generation completed profiled partial invalid samples capacity omitted max_backend_us max_tx_us max_rx_us max_tail_us extra_clocks irq')
         phase=one('SOURCE_PHASE_BUDGET','generation source_generation valid source_job_us handoff_us due_us source_end_us rx_ready_us collection_slack_us receive_slack_us irq')
         zero=('result','rejected','clock_errors','saturated','setup_result','irq')
-        if (scope['version']!=1 or scope['parent']!=parent or scope['generation']!=stream or scope['budget_us']!=3000 or
+        if (scope['version']!=profile['source_job_version'] or scope['parent']!=parent or scope['generation']!=stream or scope['budget_us']!=3000 or
             any(scope[k] for k in zero) or scope['capacity']!=4 or scope['samples']!=min(4,scope['completed']) or
             not 0<=scope['overrun']<=scope['completed'] or scope['marks']!=scope['completed'] or
             not 0<scope['completed']==source['generated'] or total['irq'] or end['irq'] or
@@ -248,7 +258,7 @@ def source_prefix_review(data,manifest,parent):
                 any(x['irq'] for x in (j,p,f)) or p['version']!=1 or f['version']!=1 or
                 any(type(j[k]) is not int or not 0<=j[k]<2**32 for k in ('slot','parent','generation','post','index','ticket','valid')) or
                 not -(2**31)<=j['result']<=0 or (not j['ticket'] if j['result']==0 else j['ticket']!=0) or
-                not window['request_us']<=j['host_enter_us']<=j['generated_us']<=j['host_exit_us']<=window['end_us'] or
+                not window['request_us']<=j['producer_enter_us' if relay else 'host_enter_us']<=j['generated_us']<=j['host_exit_us']<=window['end_us'] or
                 not source['first_index']<=j['index']<=source['last_index'] or
                 not source['first_us']<=j['generated_us']<=source['last_us'] or
                 j['due_us']!=phase['due_us']+(j['index']-source['first_index'])*window['period_us']):
@@ -261,7 +271,7 @@ def source_prefix_review(data,manifest,parent):
             a=by_ticket.get(j['ticket']) if j['result']==0 else None
             if a is None:
                 unmatched.append(dict(source=j,post=p,flush=f,reason='NATIVE_ACCEPTANCE_NOT_IN_BOUNDED_PREFIX'));continue
-            partition=_source_prefix_partition(j,p,f,a)
+            partition=_source_prefix_partition(j,p,f,a,relay=bool(relay))
             post_parts=(j['generated_us']-p['generation_enter_us'],p['submitted_us']-p['submit_enter_us'],p['flush_enter_us']-p['submitted_us'],p['flush_return_us']-p['flush_enter_us'])
             flush_points=(p['flush_enter_us'],f['backend_us'],f['tx_us'],f['rx_us'],p['flush_return_us'])
             flush_parts=[b-a for a,b in zip(flush_points,flush_points[1:])]
@@ -282,6 +292,9 @@ def source_prefix_review(data,manifest,parent):
                 post=post_phase_observation(data,parent,stream),
                 flush=source_flush_observation(data,parent,stream,1,pre_tx_ingress=profile['pre_tx_ingress_version'])),
             scope='last stream counts and first4 source attempts joined by parent/source generation/ticket/post to first4 native accepts; no whole-stream time distribution, CPU/IRQ separation, physical clock bound, RX-SDU attribution or quality verdict')
+        if relay:
+            result.update(owner_semantics_version=3,relay_owner=relay_owner,
+                relay_jobs=source_job_observation(data,parent,stream,relay_version=relay))
     except (ValueError,TypeError,KeyError,IndexError) as error:result['error']=str(error)
     return result
 

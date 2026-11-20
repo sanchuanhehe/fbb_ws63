@@ -4101,3 +4101,9 @@ credit2/CPU恢复。正式1254/消费1247/STOP7；公共TX取消1与RX尾取消�
 真实receipt/ELF preflight。清理563437178B/9输出相同/2538输入封存/旧4845重核详
 core-fault-attribution.md；下一回持续供给与Host预算，不把重复短故障观测当前置。
 高格式低时延/AUTO/安全恢复/SLE/RF/E2E/长测及M0～M5继续ACTIVE。
+
+2026-11-20 relay前缀时间语义校正：当前producer先生成、Host后接手，独立工具语义3
+复用真实owner校验，旧语义2不变。最新两角色16有界样本=11原生接受+5拒绝精确关联，
+部分在Host前已耗尽窗口；非1008过期全体归因。6专项/1610工具通过，未新增HIL。
+下一默认OFF源phase残余预算候选；不改A/R/r1/cache/2ms/credit/PHY或原FAIL，详
+ delivery-time-contract.md。当前D T301/G305及真实round02 receipt未变，goal ACTIVE。

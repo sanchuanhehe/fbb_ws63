@@ -1,6 +1,6 @@
 2026-11-19 source/native/Host前缀预算独立视图
   复用host_failure_evidence.py --source-prefix-budget；输入一个已选boot UART、对应build
-  manifest及parent，输出JSON语义2：真实两代收据/累计差分、末代首4 source与首4native
+  manifest及parent，输出JSON语义2（Host内生成）或3（relay先生成）：真实两代收据/累计差分、末代首4 source与首4native
   接受按ticket/post关联、相邻时刻预算分区，同时保留legacy单代失败。未匹配不造时刻。
   依赖Python与当前repo观察模块，无新增设备/SDK依赖，不烧录/复位/修改硬件。
   命令：python3 tools/ws63_audio/host_failure_evidence.py SELECTED_UART --build BUILD --parent N --source-prefix-budget
@@ -8,6 +8,9 @@
   首4前缀不是完整时间分布，整Host返回不等于源提交/复制，native发布不等于空口结果；
   输出始终不授予质量、物理时钟或M0-M5通过。原验收/旧默认API保持，第三方/RF未执行。
   精确原始证据、SHA/固件身份及范围见docs/ws63_audio/delivery-time-contract.md最新节。
+  语义3复用relay_source_evidence.producers，校验producer→公开接受→Host接手的真实
+  次序和同代次所有者；不再要求Host进入早于生成。缺失/乱序/错代次仍拒绝，未匹配
+  首4原生接受的源样本仍保留unmatched和原FAIL；不靠放宽生命周期或质量判据补齐。
 
 2026-11-19 320B原生RX checked-copy
   --pcm-rx-checked-copy仅允许secure retained BODY，默认OFF；复用高SDU已存在的同步

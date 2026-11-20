@@ -43,6 +43,17 @@ def fixture():
             receipt=dict(parent=7,stream=2,ticket=5+i,before_us=due+500,after_us=due+501,cutoff_us=due+5000)))
     return text.encode(),dict(restart_build(),pcm_tx_accept_frontier_version=1),lifecycle,accepted
 
+def relay_fixture():
+    from test_rx_controller_clock import candidate
+    raw,_,life,accepted=fixture();text=raw.decode().replace('result=0 version=1 parent=7 generation=2 budget_us=','result=0 version=2 parent=7 generation=2 budget_us=')
+    text+=line('RELAY_SOURCE_POLICY',version=1,source_job=2,owner='existing-relay-slot',host='native-RX-TX-sink-timer',pool='existing-public-copy',irq=0)
+    text+=line('RELAY_JOB_SCOPE',version=1,parent=7,generation=2,max_producer_us=200,max_producer_to_host_us=30,total='due-to-Host-return',host='original-callback',irq=0)
+    text+=line('RELAY_SOURCE_SCOPE',version=1,parent=7,generation=2,produced=8,pending=0,deferred_host=0,running=0,saturated=0,owner='existing-relay-slot',scope='endpoint-lifetime',irq=0)
+    for i in range(4):
+        due=101000+i*10000;text=text.replace('host_enter_us='+str(due-100),'host_enter_us='+str(due+280))
+        text+=line('RELAY_JOB_SAMPLE',version=1,slot=i,parent=7,generation=2,post=10+i,index=i,ticket=5+i,producer_enter_us=due+50,producer_exit_us=due+250,irq=0)
+    return text.encode(),candidate(1),life,accepted
+
 
 class SourcePrefixBudget(unittest.TestCase):
     def invoke(self,f):
@@ -72,6 +83,26 @@ class SourcePrefixBudget(unittest.TestCase):
         x=fixture();x[3]['records'][0]['ticket']=99
         r=self.invoke(x);self.assertFalse(r['observation_pass']);self.assertFalse(r['all_bounded_sources_joined'])
         self.assertEqual(len(r['unmatched_sources']),1)
+
+    def test_relay_v2_preserves_actual_producer_then_Host_order(self):
+        r=self.invoke(relay_fixture());self.assertTrue(r['observation_pass'],r);self.assertEqual(r['owner_semantics_version'],3)
+        for p in r['prefixes']:
+            self.assertEqual(p['partition_us']['due->producer_enter'],50)
+            self.assertEqual(p['partition_us']['producer_exit->Host_enter'],30)
+            self.assertEqual(p['points']['Host_enter']-p['points']['generated'],80)
+            self.assertEqual(sum(p['partition_us'].values()),4000)
+        self.assertFalse(r['full_acceptance']);self.assertFalse(r['legacy_single_stream']['jobs']['observation_pass'])
+        self.assertEqual(self.invoke(fixture())['owner_semantics_version'],2)
+
+    def test_relay_v2_missing_wrong_generation_or_clock_fails_closed(self):
+        x=relay_fixture()
+        for a,b in ((b'producer_exit_us=101250',b'producer_exit_us=101281'),
+                    (b'producer_enter_us=101050',b'producer_enter_us=101201'),
+                    (b'RELAY_JOB_SAMPLE version=1 slot=0 parent=7',b'RELAY_JOB_SAMPLE version=1 slot=0 parent=8'),
+                    (b'result=0 version=2 parent=7 generation=2 budget_us=',b'result=0 version=1 parent=7 generation=2 budget_us=')):
+            self.assertFalse(self.invoke((x[0].replace(a,b),*copy.deepcopy(x[1:])))['observation_pass'],a)
+        row=next(r+b'\n' for r in x[0].splitlines() if b'] RELAY_JOB_SAMPLE ' in r)
+        self.assertFalse(self.invoke((x[0].replace(row,b''),*copy.deepcopy(x[1:])))['observation_pass'])
 
     def test_missing_upstream_scope_receipts_and_counter_deltas_fail_closed(self):
         for case in range(8):
