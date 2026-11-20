@@ -7047,3 +7047,8 @@ delay累积。先用已有投影比较组轴连续性并扣除正常phase变化�
 202 C sanitizer/1592工具/4旧JSON复算相同。按pcm-source-clock-diag两SDK与两固定角色
 各1轮立即验证，三极值/末次快照不能当完整轨迹或物理漂移。所有原质量/正常事件/
 实际读回/安全退休门槛保留，高目标/AUTO/M0～M5 ACTIVE。细节source-clock-continuity。
+
+8329542d源组连续性两SDK已冻结（source-clock-sdk-20261120-r1），各75链接审计通过。
+组件静态+664B，observe80B/compare32B，所选OPEN/RX/submit帧未变；非完整内存/栈界。
+下一立即固定两角色各1轮硬件，旧publication A T305/G301的真实receipt/ELF先静止
+核查，候选不用于旧快照。原质量/地图/实际读回/安全退休门槛不变，不重复软件矩阵。

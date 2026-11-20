@@ -71,3 +71,18 @@ align4/EM 重叠保护/原地址恢复/安全退休/UNCONFIRMED 契约均不改�
 四轮 publication 原 control-result 完整 JSON 用最新 observer 复算逐结构相同。
 新 compare 的 typed/range 检查随后仅重跑5项对应 Python 测试通过；无硬件结论。
 当前声明只是 SDK/HIL 候选就绪，下一两 SDK/两角色；原质量 FAIL 不变。
+
+## SDK 冻结（尚未执行本轮实板时的记录）
+
+源码 `8329542d`；两份 SDK 各75项链接审计通过，构建/完整命令/冻结摘要在
+`artifacts/ws63-audio/source-clock-sdk-20261120-r1/`。
+签名固件 node1 SHA256 `b46378d56dddd2bf114b6d3c25dcd14cf77f665a160892ac5299b23e87d7dba7`，
+node2 `2c0420c515d15158b91273479bf39b128309f126ae0deb76cbf0662d159a6ad0`。
+最终 ELF 证明 submit→observe→compare，无新增取钟/投影/分配/队列/应用回调调用。
+observe 入口80B，compare32B；submit224B、原OPEN选择路径2912B、RX608/576B未变化。
+这些是所选函数/路径，不是完整厂商/ROM/IRQ 栈上界。组件 SRAM 输入段155464B，
+较旧A154800B多664B（owner-local trace），非全机内存预算。
+
+下一立即固定两轮实板，旧装机仍 publication A T305/G301；先按该旧 ELF 与
+`readiness-publish-atomic-20261120-r2/round-04.json` 的真实 flash receipt 取独立静止快照。
+新候选不能用于解释旧内存。参数不动，旧资源未安静不得烧录，原质量 FAIL 继续保留。
