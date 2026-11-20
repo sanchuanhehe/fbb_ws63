@@ -3960,3 +3960,8 @@ ROM/IRQ/电源根因，不改1000us门槛。正式743/678，消费734/667，STOP
 成立，1528退休仍UNCONFIRMED。当前C诊断T305/G301 RELEASE，未推广。2453封存输入/
 11输出独立重放、旧5587/4697/4419重核；清缓存491482393B。源延期/补零逐帧、高目标/
 AUTO/安全恢复/SLE/长测/RF/校准E2E/M0～M5未完成，详controller-clock-provider。
+
+2026-11-20 源due分类与SOURCE_SKIP_ID已接实际relay入口/生成尝试/停止关闭路径；
+原8条记录复用，不增PCM队列或读钟，未改调度分支。有关81 C sanitizer/1570工具过，
+SDK布局与两板待核。legacy0不逆向猜代次，first/last不是连续让行或单一原因。
+当前设备仍pair-diag C T305/G301 RELEASE；goal ACTIVE，高目标/AUTO/M0～M5未完成。

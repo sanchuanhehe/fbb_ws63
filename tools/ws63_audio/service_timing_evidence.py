@@ -1113,6 +1113,11 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
     if profile.get('rx_controller_clock_version'):kwargs['rx_controller']=profile['rx_controller_clock_version']
     if profile.get('body_psk4m_version'):kwargs['body_psk4m_version']=profile['body_psk4m_version']
     result=service_timing_observation(data,parent,generation,epoch,role,bytes.fromhex(wires[0].decode()),True,profile['controller_clock_provider_version'],body_periodic=True,**kwargs)
+    from relay_source_evidence import due_observation
+    source_due=due_observation(data,parent,profile.get('source_due_diag_version',0))
+    if source_due['selected']:
+        result['source_due']=source_due;result['checks']['source_due_diagnostic']=source_due['observation_pass']
+    elif not source_due['observation_pass']:result['checks']['undeclared_source_due_diagnostic']=False
     from prepared_tx_evidence import observation as prepared_observation
     prepared=prepared_observation(data,parent,profile.get('prepared_tx_first_version',0))
     if prepared['selected']:

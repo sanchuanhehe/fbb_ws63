@@ -1833,6 +1833,8 @@ def main():
     if (b'WORK_SUBMIT_DRAIN version=' in raw.read_bytes())!=a.pcm_submit_drain:
         raise RuntimeError('linked submission wake drain selection mismatch')
     rx_version=b'3' if a.pcm_rx_controller_clock else b'2' if a.pcm_rx_clock_budget else b'1'
+    if (b'SOURCE_DUE_SCOPE version=1 ' in raw.read_bytes())!=a.pcm_relay_source:
+        raise RuntimeError('linked source due diagnostic selection mismatch')
     if (b'PREPARED_TX_ORDER version=1 ' in raw.read_bytes())!=a.pcm_prepared_tx_first:
         raise RuntimeError('linked prepared-source ordering selection mismatch')
     if (b'RX_PROVIDER_SCOPE version=1 ' in raw.read_bytes())!=a.pcm_rx_controller_clock:
@@ -2409,6 +2411,7 @@ def main():
         'pcm_post_tx_cost_version':int(a.pcm_post_tx_cost),
         'pcm_source_handoff_version':int(a.pcm_source_handoff),
         'pcm_relay_source_version':int(a.pcm_relay_source),
+        'pcm_source_due_diag_version':int(a.pcm_relay_source),
         'pcm_host_continuation_version':int(a.pcm_host_continuation),
         'pcm_body_due_first_version':int(a.pcm_body_due_first),
         'pcm_body_controller_version':int(a.pcm_body_periodic and a.pcm_controller_clock_use),

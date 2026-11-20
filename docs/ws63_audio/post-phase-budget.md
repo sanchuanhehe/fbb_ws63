@@ -2846,3 +2846,39 @@ worker回收/CPU运行有独立证据；有限Hostpeak3912不是全上界。当�
 末节与pair-diag-hardware-20261120-r1。11输出独立及清理后逐字节复算一致，旧5587/
 4697/4419证据重核保留。清可重建491482393B（root207136876/tmp284345517），未删
 证据。未推广C，高格式低时延/AUTO、安全恢复/SLE/RF/校准E2E/M0～M5仍ACTIVE。
+
+2026-11-20 到期源让行与SOURCE_SKIP身份（承接2baac10c）
+--------------------------------------------------
+当前已直接判明8条PAIR的长采样条件，但既有IRQ成本前缀不是同一窗口，不能拿它
+证明ROM纯等待。发送侧另一实际缺口是RELAY_SOURCE_SCOPE.deferred_host混合了
+未到期与到期调用；旧SOURCE_SKIP缺generation/origin，无法跨START逐帧关联。
+本小里程碑先修复该证据接口，不改变原让行分支、原SRC绝对轴、生成/提交/STOP、
+PCM、封装、无线、r1、缓存或credit。旧历史记录不逆向猜测代次，旧FAIL继续保留。
+
+仅现有relay构建pcm_source_due_diag_version=1：用原先已读取的now/reasons与Host
+hint进行分类，未新增TCXO、Host/native查询、task/queue或PCM副本。SOURCE_DUE_SCOPE
+区分pre_origin/closed/not_due/due；due分allowed与deferred，后者再分raw dirty24、
+Host hint到期、两者同时。other是未到期/关闭等仍走旧让行分支的计数，deferred+
+other必须等于旧deferred_host。让行查询数不是不同SDU数，Host hint不是RX准入授权。
+
+当前预期source ordinal只有一个private wait：保存同parent/source generation、
+origin和next的首末实际让行时刻、查询数、首末reasons/Host hint。生成尝试开始时
+关闭episode（attempted，不宣称生成成功）；STOP/故障/远端停止关闭为cancelled。
+同代次/next/origin不一致、逆时或计数饱和只报观测invalid，不改变媒体结果。
+复用原8条SOURCE_SKIP，另输出SOURCE_SKIP_ID，把[旧next,index-1]和当次observed/
+origin/period/generation绑定。发生skip且已有同ordinal让行episode才复制其metadata；
+没有则queries0，其原因保持UNKNOWN，不能称为Host让行或空口丢包。
+首末跨度不是连续阻塞时间、纯CPU成本或唯一根因，中间抢占/等待仍可能存在。
+
+实现app/audio_pcm_endpoint.c，实际endpoint/core/work测试同时覆盖旧让行不生产、
+下一次生产不移动due、同代次跳2帧的让行记录、无让行跳帧、STOP取消和旧代次隔离。
+工具复用relay_source_evidence.due_observation与原formal profile，核原计数闭合、
+CYCLE_TIME身份、SOURCE_TIMING前8前缀、代次内不重叠范围及首末条件；未声明/缺失/
+伪造信息失败。legacy版本0结构不变，不能靠新工具改写历史结果。
+
+软件：相关81/81 Clang ASan/UBSan、1570/1570工具通过，证据source-due-software-
+20261120-r1/{commands.json,2.log,tools-final.log,inputs.json}。内核/时钟/底层仍是
+主机夹具，非实板结果。新静态存储/栈须以SDK实际DWARF/map复核，尚不报预算通过。
+下一复用pcm-rx-pair-diag.json完全相同两角色/2段3s/40s观察/0重试矩阵，唯诊断版本
+增加。先核当前pair-diag C T305/G301实际ELF/metadata静止，不用旧B。构建冻结后
+尽快实板读该接口，不追加无关纯软件前置，不把本项当传输性能修复或M0～M5完成。

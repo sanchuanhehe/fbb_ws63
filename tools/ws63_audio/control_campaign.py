@@ -356,6 +356,7 @@ def main():
                       'pcm_post_tx_cost_version':m.get('pcm_post_tx_cost_version',0),
                       'pcm_source_handoff_version':m.get('pcm_source_handoff_version',0),
                       'pcm_relay_source_version':m.get('pcm_relay_source_version',0),
+                      'pcm_source_due_diag_version':m.get('pcm_source_due_diag_version',0),
                       'pcm_host_continuation_version':m.get('pcm_host_continuation_version',0),
                       'pcm_body_due_first_version':m.get('pcm_body_due_first_version',0),
                       'pcm_body_controller_version':m.get('pcm_body_controller_version',0),

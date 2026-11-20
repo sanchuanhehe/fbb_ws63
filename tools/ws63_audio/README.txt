@@ -8384,3 +8384,17 @@ Fixed hardware recipe: configs/pcm-rx-pair-diag.json (two mappings, no retries).
 The recipe is input to build_audio.py/control_campaign.py under existing device
 ownership/retirement checks: building changes no device; campaign/serial_flash
 may program/reset the two authorized boards. Preserve original quality FAIL.
+
+Source due/skip identity (pcm_source_due_diag_version=1, relay builds only)
+SOURCE_DUE_SCOPE separates not-yet-due wakes from actual due defer decisions.
+SOURCE_SKIP_ID reuses the existing first8 skip records and joins parent/source
+session, origin, period and skipped ordinal range; optional first/last observed
+defer metadata is not uninterrupted wait, sole cause, CPU cost or RF evidence.
+relay_source_evidence.due_observation is offline/read-only; legacy0 remains
+unchanged and undeclared/missing/forged metadata fails. Tests:
+python3 -m unittest discover -s tools/ws63_audio -p 'test_source_due_evidence.py'
+Reuse configs/pcm-rx-pair-diag.json for the fixed two-role hardware matrix; newer
+relay build manifests declare this extra diagnostic automatically. No format,
+clock query, deadline, gate, queue or credit change. SDK/build does not touch
+devices; existing serial_flash/control_campaign may program/reset authorized
+boards only after current-image retirement preflight. Original FAIL retained.

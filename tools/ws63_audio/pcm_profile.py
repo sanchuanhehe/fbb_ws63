@@ -340,6 +340,9 @@ def periodic_body_profile(build):
     if type(post_cost) is not int or post_cost not in (0,1) or post_cost and not (handoff and irq_cost and history):
         raise ValueError('post-TX cost requires retained handoff, TX IRQ and Host history')
     relay=build.get('pcm_relay_source_version',0)
+    source_due=build.get('pcm_source_due_diag_version',0)
+    if type(source_due) is not int or source_due not in (0,1) or source_due and not relay:
+        raise ValueError('typed source due diagnostic requires its existing relay owner')
     job=build.get('pcm_source_job_version',1)
     if type(relay) is not int or relay not in (0,1) or type(job) is not int or job!=(2 if relay else 1) or relay and not (handoff and post_cost):
         raise ValueError('typed relay source requires exact retained handoff/post-TX and source job version2')
@@ -359,7 +362,7 @@ def periodic_body_profile(build):
         raise ValueError('typed partial source observation requires relay owner')
     block=tx_block_start_policy(build)
     chain=rx_admission_policy(build)
-    return dict(**({'rx_pair_diag_version':pair_diag} if pair_diag else {}),**({'prepared_tx_first_version':prepared} if prepared else {}),**({'rx_controller_clock_version':rx_provider} if rx_provider else {}),**({'rx_clock_budget_version':rx_budget} if rx_budget else {}),**({'rx_clock_trace_version':rx_trace} if rx_trace else {}),**({'body_psk4m_version':radio} if radio else {}),body_media_update_version=media,stop_cancel_version=cancel,host_continuation_version=continuation,controller_clock_provider_version=provider,period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
+    return dict(**({'source_due_diag_version':source_due} if source_due else {}),**({'rx_pair_diag_version':pair_diag} if pair_diag else {}),**({'prepared_tx_first_version':prepared} if prepared else {}),**({'rx_controller_clock_version':rx_provider} if rx_provider else {}),**({'rx_clock_budget_version':rx_budget} if rx_budget else {}),**({'rx_clock_trace_version':rx_trace} if rx_trace else {}),**({'body_psk4m_version':radio} if radio else {}),body_media_update_version=media,stop_cancel_version=cancel,host_continuation_version=continuation,controller_clock_provider_version=provider,period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
         rx_checked_copy_version=rx_copy,ready_project_version=ready,body_restart_version=restart,block_start_version=block,rx_admission_trace_version=chain,timing_budget=budget,source_flush_version=flush,pre_tx_ingress_version=pre,
         journal_version=build.get('pcm_body_periodic_journal_version',0),
         rx_entry_version=build.get('pcm_rx_entry_version',0),
@@ -553,6 +556,9 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
     prepared=[b.get('pcm_prepared_tx_first_version',0) for b in expected.values()]
     if len(prepared)!=2 or any(type(v) is not int or v not in (0,1) for v in prepared) or prepared[0]!=prepared[1] or prepared[0] and not periodic_body:
         raise ValueError('prepared-source ordering requires paired explicit periodic owners')
+    due_versions=[b.get('pcm_source_due_diag_version',0) for b in expected.values()]
+    if len(due_versions)!=2 or any(type(v) is not int or v not in (0,1) for v in due_versions) or due_versions[0]!=due_versions[1] or due_versions[0] and not periodic_body:
+        raise ValueError('source due diagnostic requires paired periodic owners')
     pairs=[b.get('pcm_rx_pair_diag_version',0) for b in expected.values()]
     if len(pairs)!=2 or any(type(v) is not int or v not in (0,1) for v in pairs) or pairs[0]!=pairs[1] or pairs[0] and not periodic_body:
         raise ValueError('raw pair diagnostic requires paired explicit periodic owners')

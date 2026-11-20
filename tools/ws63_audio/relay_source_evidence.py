@@ -2,6 +2,65 @@
 from secure_pcm_evidence import _row
 
 
+def due_observation(data,parent,version=0):
+    """Observed defer decisions, never uninterrupted wait/CPU/RF attribution."""
+    if type(version) is not int or version not in (0,1):raise ValueError('typed source due diagnostic0/1 required')
+    present=any(b'[AUDIOPCM] '+s in data for s in (b'SOURCE_DUE_SCOPE ',b'SOURCE_SKIP_ID '))
+    if not version:return dict(selected=False,observation_pass=not present,full_acceptance=False)
+    from wake_budget_evidence import rows
+    fields='version parent checks pre_origin closed not_due due unclassified allowed deferred other dirty_only host_only both episodes attempted skipped cancelled active invalid saturated irq'
+    scope=_row(data,'SOURCE_DUE_SCOPE',fields,'PCM')
+    schedule=_row(data,'SOURCE_TIMING','skip_events records','PCM')
+    relay=_row(data,'RELAY_SOURCE_SCOPE','parent deferred_host','PCM');checks={};points=[];old=[];times=[]
+    try:
+        points=rows(data,'SOURCE_SKIP_ID','version sample parent generation period_us origin_us observed_us next index queries first_us last_us first_reasons last_reasons first_host_due_us last_host_due_us irq')
+        old=rows(data,'SOURCE_SKIP','sample index missed elapsed_us gap_us irq')
+        times=rows(data,'CYCLE_TIME','version index parent generation request_us start_us end_us period_us bytes valid frozen irq')
+        checks['syntax']=True
+    except ValueError:checks['syntax']=False
+    checks['scope']=bool(scope and scope['version']==1 and scope['parent']==parent and scope['irq']==0 and
+        scope.get('scope')=='endpoint-lifetime' and all(type(scope[k]) is int and 0<=scope[k]<2**32 for k in fields.split()) and
+        scope['unclassified']==scope['invalid']==scope['saturated']==scope['active']==0)
+    checks['counter_closure']=bool(scope and relay and relay['parent']==parent and
+        scope['checks']==sum(scope[k] for k in ('pre_origin','closed','not_due','due','unclassified')) and
+        scope['due']==scope['allowed']+scope['deferred'] and scope['deferred']==scope['dirty_only']+scope['host_only']+scope['both'] and
+        relay['deferred_host']==scope['deferred']+scope['other'] and
+        scope['episodes']==scope['attempted']+scope['cancelled']+scope['active'] and
+        scope['skipped']<=scope['attempted']<=scope['allowed'] and scope['episodes']<=scope['deferred'])
+    checks['prefix_complete']=bool(schedule and 0<=schedule['skip_events']<2**32 and
+        [p['sample'] for p in points]==[s['sample'] for s in old]==list(range(len(old))) and
+        len(old)==schedule['records']==min(8,schedule['skip_events']))
+    by_generation={t['generation']:t for t in times};details=[];valid=True;last=None
+    checks['cycle_identity']=bool(times and len(by_generation)==len(times) and all(
+        t['parent']==parent and t['irq']==0 and t['valid']==t['frozen']==1 and
+        0<t['generation']<2**32 and 0<t['period_us']<2**32 and
+        0<t['request_us']<=t['start_us']<t['end_us']<2**64 for t in times))
+    for p,s in zip(points,old):
+        t=by_generation.get(p['generation']);key=(p['generation'],p['index'])
+        ok=bool(all(type(v) is int and 0<=v<2**64 for v in p.values()) and
+            all(p[k]<2**32 for k in ('generation','next','index','queries','period_us','first_reasons','last_reasons')) and
+            p['version']==1 and p['parent']==parent and p['irq']==0 and p['generation']>0 and p['period_us']>0 and
+            0<p['origin_us']<=p['observed_us'] and p['observed_us']-p['origin_us']==s['elapsed_us'] and
+            p['index']==s['index']==s['elapsed_us']//p['period_us'] and 0<=p['next']<p['index'] and
+            p['index']-p['next']==s['missed'] and (last is None or last<key and (last[0]!=p['generation'] or p['next']>last[1])) and
+            t and t['parent']==parent and t['period_us']==p['period_us'] and
+            t['start_us']<=p['observed_us']<=t['end_us'])
+        due=p['origin_us']+p['next']*p['period_us']
+        if p['queries']:
+            ok=ok and due<=p['first_us']<=p['last_us']<=p['observed_us'] and all(
+                p[reasons]&24 or p[host] and p[host]<=p[when]
+                for reasons,host,when in (('first_reasons','first_host_due_us','first_us'),('last_reasons','last_host_due_us','last_us')))
+        else:ok=ok and all(p[k]==0 for k in ('first_us','last_us','first_reasons','last_reasons','first_host_due_us','last_host_due_us'))
+        valid=valid and bool(ok);last=key
+        details.append(dict(record=p,skipped_range=[p['next'],p['index']-1],observed_defer=bool(p['queries']),
+            cause='observed_return_for_dirty_or_Host_hint' if p['queries'] else 'UNKNOWN_no_observed_defer',validated=bool(ok)))
+    checks['identity_and_decisions']=valid
+    checks['sample_bounds']=bool(scope and sum(p['queries'] for p in points)<=scope['deferred'] and
+        sum(bool(p['queries']) for p in points)<=scope['skipped'])
+    return dict(selected=True,checks=checks,observation_pass=all(checks.values()),record=scope,prefix=details,
+        scope='Due eligibility and actual defer returns; same-generation skipped ordinal identity. First/last defer extent is not continuous wait, CPU time, sole skip cause, RF or PCM success.',full_acceptance=False)
+
+
 def revision(value):
     if type(value) is not int or value not in (0,1):
         raise ValueError('typed relay source revision0/1 required')

@@ -155,6 +155,42 @@ static void priority_and_epochs(void)
     endpoint.tx.generation=saved;relay_run(0);assert(endpoint.submitted==1);
     relay_finish();
 }
+static void source_due_identity(void)
+{
+    relay_setup(1);uint64_t origin=endpoint.origin;
+    unsigned clocks=deadline_at_calls,collects=collect_requests;
+    endpoint.relay_host_due_us=origin;
+    assert(ws63_native_work_kick()==AUDIO_OK && !endpoint.relay_pending);
+    assert(endpoint.source_due.wait.queries==1 && endpoint.source_due.wait.next==0);
+    assert(deadline_at_calls==clocks && collect_requests==collects);
+    relay_run(0);
+    clock_us=origin+21000;endpoint.relay_host_due_us=clock_us;
+    assert(ws63_native_work_kick()==AUDIO_OK && !endpoint.relay_pending);relay_run(0);
+    endpoint.relay_host_due_us=0;clock_us=origin+22000;
+    assert(ws63_native_work_kick()==AUDIO_OK && endpoint.relay_pending);
+    assert(endpoint.skip_records==1 && endpoint.skip[0].missed==2 && endpoint.skip[0].index==2 &&
+        endpoint.skip[0].generation==endpoint.tx.generation && endpoint.skip[0].origin==origin &&
+        endpoint.skip[0].observed==origin+22000 && endpoint.skip[0].period==10000 && !endpoint.skip[0].next);
+    assert(endpoint.skip[0].wait.queries==2 && endpoint.skip[0].wait.first_us==origin &&
+        endpoint.skip[0].wait.last_us==origin+21000 && endpoint.skip[0].wait.first_host_due==origin &&
+        endpoint.skip[0].wait.last_host_due==origin+21000 && !endpoint.source_due.wait.queries &&
+        endpoint.source_due.attempted==1 && endpoint.source_due.skipped==1 && endpoint.source_due.episodes==1 &&
+        endpoint.source_due.deferred==2 && endpoint.source_due.host_only==2 && !endpoint.source_due.invalid);
+    relay_run(0);
+    clock_us=origin+30000;ws63_native_work_notify_receive();
+    assert(ws63_native_work_kick()==AUDIO_OK && !endpoint.relay_pending);relay_run(0);
+    task_id=15;source_run_closed(3);task_id=11;
+    assert(endpoint.source_due.cancelled==1 && !endpoint.source_due.wait.queries &&
+        endpoint.source_due.episodes==endpoint.source_due.attempted+endpoint.source_due.cancelled);
+    relay_finish();
+
+    /* Missing a wake/being preempted is distinct from an observed defer. */
+    relay_setup(1);origin=endpoint.origin;clock_us=origin+20000;
+    assert(ws63_native_work_kick()==AUDIO_OK && endpoint.relay_pending);
+    assert(endpoint.skip_records==1 && endpoint.skip[0].generation==endpoint.tx.generation &&
+        endpoint.skip[0].next==0 && endpoint.skip[0].index==2 && !endpoint.skip[0].wait.queries);
+    relay_run(0);relay_finish();
+}
 static void stop_before_host(unsigned node)
 {
     relay_setup(node);assert(ws63_native_work_kick()==AUDIO_OK && endpoint.relay_pending);
@@ -293,7 +329,7 @@ int main(void)
 #ifdef WS63_AUDIO_PCM_PREPARED_TX_FIRST
     prepared_order_model();
 #endif
-    source_and_cancel(1);source_and_cancel(2);priority_and_epochs();stop_before_host(1);stop_before_host(2);
+    source_due_identity();source_and_cancel(1);source_and_cancel(2);priority_and_epochs();stop_before_host(1);stop_before_host(2);
     generation_stop_and_credit();
     actual_total_budget();rejected_partial_identity();
 #ifdef WS63_AUDIO_PCM_HOST_CONTINUATION

@@ -130,6 +130,28 @@ typedef struct {
     uint64_t first_us,last_us,stop_observed_us;
     uint32_t generation,generated,first_index,last_index,clock_errors,stop_kind;
 } pcm_source_run;
+#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+/* Metadata for observed defer decisions for ONE pending source ordinal. The
+ * first/last extent is not continuous blocking time or a CPU-time estimate. */
+typedef struct {
+    uint64_t origin,first_us,last_us,first_host_due,last_host_due;
+    uint32_t generation,next,queries,first_reasons,last_reasons;
+} pcm_source_wait;
+typedef struct {
+    uint32_t checks,pre_origin,closed,not_due,due,unclassified,allowed,deferred,other;
+    uint32_t dirty_only,host_only,both,episodes,attempted,skipped,cancelled,invalid,saturated;
+    pcm_source_wait wait;
+} pcm_source_due_trace;
+#endif
+typedef struct {
+    uint64_t elapsed,gap;
+    uint32_t index,missed;
+#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+    uint64_t origin,observed;
+    uint32_t generation,period,next;
+    pcm_source_wait wait;
+#endif
+} pcm_source_skip;
 /* Latest query only, with a lifetime-of-this-START count. Earlier queries are
  * explicitly not a complete trace. No PCM, native pointers, ISR work or print. */
 typedef struct {
@@ -247,6 +269,7 @@ typedef struct {
     ws63_source_job_sample relay_job;
     uint64_t relay_enter_us,relay_host_due_us;
     uint32_t relay_running,relay_pending,relay_produced,relay_deferred,relay_saturated;
+    pcm_source_due_trace source_due;
 #ifdef WS63_AUDIO_PCM_PREPARED_TX_FIRST
     struct {
         uint32_t checks,preferred,gated,receive_urgent,sink_urgent,unknown,clock_invalid,saturated,used;
@@ -257,7 +280,7 @@ typedef struct {
     uint32_t source_reject_count;
     source_reject_sample source_rejects[8];
     struct { uint64_t generated,before,accepted,scheduled,deadline;uint32_t ticket,index; } source_samples[4];
-    struct { uint64_t elapsed,gap;uint32_t index,missed; } skip[8];
+    pcm_source_skip skip[8];
     /* START callback opens the duplex capture window. TX source alignment may
      * move origin into the future; valid peer RX does not wait for local TX. */
     uint64_t trace_start,trace_end;
@@ -699,8 +722,22 @@ static void source_run_generated(uint32_t index,uint64_t at)
     if(!s->generated) {s->first_us=at;s->first_index=index;}
     ++s->generated;s->last_us=at;s->last_index=index;
 }
+#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+static void source_due_count(uint32_t *n)
+{ if(*n==UINT32_MAX)endpoint.source_due.saturated=1;else ++*n; }
+static void source_due_cancel(void)
+{
+    if(endpoint.source_due.wait.queries) {
+        source_due_count(&endpoint.source_due.cancelled);
+        endpoint.source_due.wait=(pcm_source_wait){0};
+    }
+}
+#endif
 static void source_run_closed(uint32_t kind)
 {
+#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+    source_due_cancel();
+#endif
     pcm_source_run *s=&endpoint.source_run;
     if(!s->stop_kind) {
         s->stop_observed_us=uapi_tcxo_get_us();s->stop_kind=kind;
@@ -1679,6 +1716,11 @@ static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
 #endif
     osal_printk("[%s] RELAY_SOURCE_SCOPE version=1 parent=%u generation=%u produced=%u pending=%u deferred_host=%u running=%u saturated=%u owner=existing-relay-slot scope=endpoint-lifetime irq=0\r\n",
         prefix,e->parent_generation,e->tx.generation,e->relay_produced,e->relay_pending,e->relay_deferred,e->relay_running,e->relay_saturated);
+    const pcm_source_due_trace *sd=&e->source_due;
+    osal_printk("[%s] SOURCE_DUE_SCOPE version=1 parent=%u checks=%u pre_origin=%u closed=%u not_due=%u due=%u unclassified=%u allowed=%u deferred=%u other=%u dirty_only=%u host_only=%u both=%u episodes=%u attempted=%u skipped=%u cancelled=%u active=%u invalid=%u saturated=%u scope=endpoint-lifetime irq=0\r\n",
+        prefix,e->parent_generation,sd->checks,sd->pre_origin,sd->closed,sd->not_due,sd->due,sd->unclassified,
+        sd->allowed,sd->deferred,sd->other,sd->dirty_only,sd->host_only,sd->both,sd->episodes,
+        sd->attempted,sd->skipped,sd->cancelled,sd->wait.queries!=0,sd->invalid,sd->saturated);
 #endif
     osal_printk("[%s] TX_REJECT credit=%u full=%u state=%u busy=%u expired=%u irq=%u\r\n",prefix,
         e->reject_credit,e->reject_full,e->reject_state,e->reject_busy,
@@ -1754,10 +1796,19 @@ static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
         e->parent_generation,run->generation,run->generated,run->first_index,run->last_index,
         (unsigned long long)run->first_us,(unsigned long long)run->last_us,
         (unsigned long long)run->stop_observed_us,run->stop_kind,run->clock_errors);
-    for(unsigned i=0;i<e->skip_records;i++)
+    for(unsigned i=0;i<e->skip_records;i++) {
         osal_printk("[%s] SOURCE_SKIP sample=%u index=%u missed=%u elapsed_us=%llu gap_us=%llu irq=%u\r\n",prefix,
             i,e->skip[i].index,e->skip[i].missed,(unsigned long long)e->skip[i].elapsed,
             (unsigned long long)e->skip[i].gap,e->irq);
+#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+        const pcm_source_skip *s=&e->skip[i];const pcm_source_wait *w=&s->wait;
+        osal_printk("[%s] SOURCE_SKIP_ID version=1 sample=%u parent=%u generation=%u period_us=%u origin_us=%llu observed_us=%llu next=%u index=%u queries=%u first_us=%llu last_us=%llu first_reasons=%u last_reasons=%u first_host_due_us=%llu last_host_due_us=%llu irq=0\r\n",
+            prefix,i,e->parent_generation,s->generation,s->period,(unsigned long long)s->origin,
+            (unsigned long long)s->observed,s->next,s->index,w->queries,
+            (unsigned long long)w->first_us,(unsigned long long)w->last_us,w->first_reasons,w->last_reasons,
+            (unsigned long long)w->first_host_due,(unsigned long long)w->last_host_due);
+#endif
+    }
     osal_printk("[%s] DEADLINE arms=%u fired=%u cancelled=%u stale=%u errors=%u early=%u allocated=%u active=%u armed=%u generation=%u late_max_us=%llu irq=%u\r\n",prefix,
         d->arms,d->fired,d->cancelled,d->stale,d->errors,d->early,d->allocated,d->active,d->armed,d->generation,
         (unsigned long long)d->late_max_us,e->irq);
@@ -2124,11 +2175,70 @@ static __attribute__((noinline)) audio_result source_alignment_poll(uint64_t *no
 #endif
     return AUDIO_OK;
 }
+#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+/* Observe the ORIGINAL decision using its already-read time and reasons.
+ * No Host lookup, clock read, timer work, allocation or change to admission. */
+static void source_due_observe(uint64_t now,uint32_t reasons,int held)
+{
+    pcm_source_due_trace *d=&endpoint.source_due;
+    source_due_count(&d->checks);
+    if(now<endpoint.origin) {source_due_count(&d->pre_origin);goto other;}
+    uint64_t elapsed=now-endpoint.origin;
+    if((endpoint.node==1 && elapsed>=SOURCE_DURATION_US) || elapsed>=SOURCE_DURATION_US+UINT64_C(7000000)) {
+        source_due_count(&d->closed);goto other;
+    }
+    uint64_t offset=(uint64_t)endpoint.next*endpoint.format.interval_us;
+    if(offset>UINT64_MAX-endpoint.origin) {source_due_count(&d->unclassified);source_due_count(&d->invalid);goto other;}
+    if(now<endpoint.origin+offset) {source_due_count(&d->not_due);goto other;}
+    source_due_count(&d->due);
+    if(!held) {source_due_count(&d->allowed);return;}
+    source_due_count(&d->deferred);
+    unsigned dirty=(reasons&24u)!=0;
+    unsigned host=endpoint.relay_host_due_us && now>=endpoint.relay_host_due_us;
+    if(dirty && host)source_due_count(&d->both);
+    else if(dirty)source_due_count(&d->dirty_only);
+    else if(host)source_due_count(&d->host_only);
+    else source_due_count(&d->invalid);
+    pcm_source_wait *w=&d->wait;
+    if(w->queries && (w->generation!=endpoint.tx.generation || w->next!=endpoint.next || w->origin!=endpoint.origin || now<w->last_us)) {
+        source_due_count(&d->invalid);source_due_cancel();
+    }
+    if(!w->queries) {
+        *w=(pcm_source_wait){.origin=endpoint.origin,.first_us=now,.generation=endpoint.tx.generation,
+            .next=endpoint.next,.first_host_due=endpoint.relay_host_due_us,.first_reasons=reasons};
+        source_due_count(&d->episodes);
+    }
+    w->last_us=now;w->last_host_due=endpoint.relay_host_due_us;w->last_reasons=reasons;
+    source_due_count(&w->queries);return;
+other:
+    if(held)source_due_count(&d->other);
+}
+static void source_due_generated(uint32_t index,uint64_t now,pcm_source_skip *skip)
+{
+    pcm_source_due_trace *d=&endpoint.source_due;pcm_source_wait *w=&d->wait;
+    if(skip) {
+        skip->origin=endpoint.origin;skip->observed=now;skip->generation=endpoint.tx.generation;
+        skip->period=endpoint.format.interval_us;skip->next=endpoint.next;
+    }
+    if(!w->queries)return;
+    if(w->generation!=endpoint.tx.generation || w->origin!=endpoint.origin || w->next!=endpoint.next || now<w->last_us) {
+        source_due_count(&d->invalid);source_due_cancel();return;
+    }
+    if(skip)skip->wait=*w;
+    source_due_count(&d->attempted);
+    if(index>endpoint.next)source_due_count(&d->skipped);
+    *w=(pcm_source_wait){0};
+}
+#endif
 /* The caller owns either the Host endpoint or its exclusive relay borrow.
  * Pure PCM -> public fixed TX pool only; no native work or timer ownership. */
 static inline __attribute__((always_inline)) audio_result source_generate(uint32_t index,uint64_t elapsed,uint64_t gap)
 {
     uint32_t missed=index-endpoint.next;
+#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+    source_due_generated(index,endpoint.origin+elapsed,
+        missed && endpoint.skip_records<8?&endpoint.skip[endpoint.skip_records]:NULL);
+#endif
     if(missed) {
         ++endpoint.skip_events;
         if(endpoint.skip_records<8) {
@@ -2250,7 +2360,9 @@ void audio_pcm_endpoint_produce(void *unused)
     /* Preserve urgent native RX/control and the existing sink/periodic axis.
      * This read can defer source work, never authorize a receive or clear a
      * notification. The Host re-arms the same absolute source when still due. */
-    if((reasons&24u) || (endpoint.relay_host_due_us && now>=endpoint.relay_host_due_us)) {
+    int held=(reasons&24u) || (endpoint.relay_host_due_us && now>=endpoint.relay_host_due_us);
+    source_due_observe(now,reasons,held);
+    if(held) {
         relay_count(&endpoint.relay_deferred);return;
     }
     if(now<endpoint.origin)return;
