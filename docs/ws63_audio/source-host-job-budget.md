@@ -347,3 +347,14 @@ sticky stop失败、没有新offer、错误任务/ISR、时钟0/倒退、queued 
 caller未提供hint解释为效果差的失败，也不把未触发写成成功。仍分别报告本地过期、
 正式交付、消费/STOP/补零、UNKNOWN、原生异常和退休/credit账，不作平均值掩盖故障。
 主机、SDK、实板结果分开；候选不推广，高格式/低时延/AUTO及M0～M5 ACTIVE。
+
+## 2026-11-21 idle-timeout SDK 冻结（源码9ecfbd1b）
+
+四个SDK完成：A各78、B各79链接审计；B实际sized FUNC确认TIMEOUT→guard、timer/public新鲜复核、原kick回退、post-flush原selector/offer和冷报告。A两个sign均与上一轮work-token对应镜像逐字节相同；B仅增加默认OFF guard，不启用submit-drain。音频SRAM输入A156140B/B156212B（+72B），非完整RAM/峰值。OPEN2912、RX608/576、submit192/224保持；audio_task144，B guard32、lease48、public getter16、eligible32、offer/read32、冷报告96。仅选定入口/路径，非ROM/IRQ/WCET完整界。
+
+- A node1 sign SHA-256 `59351ef85adcc68a8c5a6419931d9af5c45b92f3b46d08075cd53aad39a102d3`。
+- A node2 sign SHA-256 `ded1b36303c7bbbcb1a8dc58d8b08dd6a90e8c6b32358e4f0e968659325a83ae`。
+- B node1 sign SHA-256 `a96f6b7e42916289ba8c7868b39b3133c2157871936b8c43e4d917428e511eb8`。
+- B node2 sign SHA-256 `317cc439ab840c5d7746a3cbde3599ad00eebeef30140943520281b8b9e4d61e`。
+
+证据：artifacts/ws63-audio/idle-timeout-sdk-20261121-r1/freeze-summary.json、driver.py、freeze-driver.py及stack-idle-timeout-{a,b}-node{1,2}-20261121-r1/audit.json。复现构建命令存builds.json；软件139 C/1625工具/三份旧完整JSON相同，主机/SDK不算硬件通过。下一立即按已提交pcm-idle-timeout.json固定BAAB，先对work-token round01真实装机ELF/receipt核查静止，原LATE及质量FAIL不变。

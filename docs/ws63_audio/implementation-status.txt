@@ -4207,3 +4207,8 @@ job-budget.md及native-event-anomaly.md。不再盲重试或延误主线；原�
 到期/未知/IRQ/STOP/重新arm/代次/时钟异常均原kick，不变sleep/媒体timer/参数/优先级。
 真实C三层组合及139相关sanitizer/1625工具过，非硬件收益；详source-host-job-budget。
 下一4SDK冻结→固定BAAB两角色0重试立即HIL，旧LATE/FAIL保留，goal/M0～M5 ACTIVE。
+
+9ecfbd1b idle-timeout四SDK冻结：A各78/B各79链接审计、SRAM输入156140/156212B；
+A sign与原nonce对应镜像相同，OPEN/RX/submit选定栈不增，非全任务/IRQ/WCET界。
+详source-host-job-budget及idle-timeout-sdk-20261121-r1/freeze-summary.json。下一按
+已提交BAAB立即HIL，先核对work-token round01真实ELF/receipt；实板收益/全goal未验。
