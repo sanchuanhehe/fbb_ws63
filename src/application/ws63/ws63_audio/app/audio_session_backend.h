@@ -16,6 +16,7 @@ typedef struct {
     uint64_t phase_deadline;
     uint8_t attached,initiator,role,active,step,released,reconfiguring,follow;
     audio_result fault;
+    uint32_t fault_site; /* first fault() source line; diagnostic, no clock */
     uint32_t stale_ingress;
     ws63_start_observation start_observation;
 } audio_session_backend;

@@ -2549,6 +2549,15 @@ audio_result audio_service_session_media_quiescent(uint32_t generation)
     if(!reported_fault_retired && (channel.fault || channel.native.fault || owner.channel_fault) &&
        !ws63_native_llcp_parent_alive(channel.acb,generation)) {
         reported_fault_retired=1;
+        const ws63_channel_first_failure *first=&channel.first_failure;
+        osal_printk("[AUDIOCTRL] CHANNEL_FIRST_FAILURE version=1 parent=%u stream=%u child=%u seen=%u site=%u result=%d backend_at_first=%u backend_abort=%u ready=%u closing=%u working=%u receiving=%u transmitting=%u owner_active=%u parent_read=%d scope=first-channel-fail-before-mutation-no-clock irq=0\r\n",
+            first->generation,first->stream,first->epoch,first->seen,first->site,first->result,
+            first->backend_site,channel.backend_fault_site,first->ready,first->closing,first->working,
+            first->receiving,first->transmitting,first->owner_active,first->parent_read);
+        const ws63_parent_live_failure *live=&first->parent_live;
+        osal_printk("[AUDIOCTRL] CHANNEL_FIRST_PARENT version=1 parent=%u seen=%u reason=%u binding_fault=%d acb=%u dead=%u closing=%u role=%u observed=%u trigger_irq=%u scope=first-controller-false-not-resampled-not-air irq=0\r\n",
+            live->generation,live->seen,live->reason,live->binding_fault,live->acb,
+            live->dead,live->closing,live->role,live->observed,live->in_irq);
         osal_printk("[AUDIOCTRL] SERVICE_CHANNEL_FAULT_RETIRED generation=%u epoch=%u fault=%d native_fault=%d owner_fault=%d state=%u native_retired=%u native=%u tx=%u rx=%u associated=%u queued=%u inflight=%u rx_used=%u txpd=%u buffers=%u tx_queued=%u tx_inflight=%u tx_done=%u parent_alive=0 irq=0\r\n",
             generation,channel.native.epoch,channel.fault,channel.native.fault,owner.channel_fault,
             channel.native.state,channel.native.native_retired,channel.native.owned,channel.tx_open,
@@ -2702,5 +2711,12 @@ void audio_service_session_abort(audio_result reason)
 #endif
     if(channel.bound)(void)ws63_service_channel_abort(&channel,reason);
     peer.failed=1;
+}
+void audio_service_session_abort_at(uint32_t parent,uint32_t stream,audio_result reason,uint32_t site)
+{
+    if(!osal_in_interrupt() && reason<AUDIO_OK && site && channel.bound &&
+       owner.generation==parent && channel.generation==parent && channel.stream_generation==stream &&
+       !channel.backend_fault_site)channel.backend_fault_site=site;
+    audio_service_session_abort(reason); /* Original cleanup, even if metadata mismatches. */
 }
 #endif

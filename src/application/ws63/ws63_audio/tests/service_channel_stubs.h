@@ -152,6 +152,14 @@ audio_result ws63_native_llcp_parent(uint16_t a,uint32_t g,ws63_iob_parent *p)
 }
 audio_result ws63_native_llcp_parent_validate(const ws63_iob_parent *p,audio_radio_reference *r)
 { assert(!irq && tid==15 && p);*r=p->reference;return parent_alive?AUDIO_OK:AUDIO_E_STATE; }
+static ws63_parent_live_failure parent_failure;
+static audio_result parent_failure_read=AUDIO_E_BUSY;
+audio_result ws63_native_llcp_parent_failure(uint16_t a,uint32_t g,ws63_parent_live_failure *out)
+{
+    assert(!irq && !a && g && out);
+    if(parent_failure_read==AUDIO_OK)*out=parent_failure;
+    return parent_failure_read;
+}
 audio_result ws63_native_llcp_open_probe(uint16_t a,uint32_t g,ws63_open_map_probe *out)
 {
     assert(!irq && tid==15 && !a && g && out);++open_probe_calls;
@@ -426,6 +434,7 @@ static void setup(ws63_service_channel *s,audio_as_owner *o,uint8_t role,uint32_
     model_control_token=(ws63_llcp_tx_token){0};model_control_serial=model_control_held=model_control_acked=model_delivery_mismatch=0;
     model_release_result=AUDIO_OK;
     open_probe_calls=0;open_probe_result=AUDIO_OK;
+    parent_failure=(ws63_parent_live_failure){0};parent_failure_read=AUDIO_E_BUSY;
     tx_result=send_result=reject_result=AUDIO_OK;construct_blocked=0;
     parent_capture_delay=parent_reference_future=translated_us=0;project_parent_time=refresh_parent_time=0;
     rx_epoch=0;

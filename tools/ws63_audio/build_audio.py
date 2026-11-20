@@ -2056,6 +2056,8 @@ def main():
         if a.pcm_session:
             from fault_origin_evidence import linked as fault_origin_linked
             (out/'core-fault-link-audit.json').write_text(json.dumps(fault_origin_linked(disassembly,out),indent=2)+'\n')
+            from channel_fault_evidence import linked as channel_fault_linked
+            (out/'channel-fault-link-audit.json').write_text(json.dumps(channel_fault_linked(disassembly,out),indent=2)+'\n')
         if a.pcm_body_psk4m and a.pcm_relay_source:
             from source_clock_evidence import linked
             (out/'source-clock-link-audit.json').write_text(json.dumps(linked(disassembly,out),indent=2)+'\n')
@@ -2388,6 +2390,7 @@ def main():
         'pcm_body_transport_version':(2 if a.pcm_body_periodic else 1) if a.pcm_body_transport else 0,
         'pcm_body_periodic_version':int(a.pcm_body_periodic),
         'pcm_core_fault_diag_version':int(a.pcm_session),
+        'pcm_channel_fault_diag_version':int(a.pcm_session),
         'pcm_source_clock_diag_version':int(a.pcm_body_psk4m and a.pcm_relay_source),
         'pcm_defer_source_arm_version':int(a.pcm_defer_source_arm),
         'pcm_publish_atomic_version':int(a.pcm_publish_atomic),

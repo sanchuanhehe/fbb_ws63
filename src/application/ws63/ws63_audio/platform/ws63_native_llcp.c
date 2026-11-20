@@ -87,6 +87,7 @@ typedef struct {
     uint64_t map_check_us;
     audio_result map_reference_result,map_record_result;
     uint8_t map_check_valid,map_phase;
+    ws63_parent_live_failure first_controller_failure;
 } binding;
 static binding links[LINKS];
 /* Controller action scope owns scalars only; never an on-stack pointer. */
@@ -653,9 +654,35 @@ audio_result ws63_native_llcp_parent_validate(const ws63_iob_parent *p,audio_rad
 /* Caller holds IRQ exclusion. Unlike live(), this never touches Host state. */
 static int controller_live(binding *b)
 {
-    return b && !b->dead && !b->closing && !b->fault &&
-        evt_task_comm_env_get(b->acb)==b->env && lm_comm_get_desc_env(b->acb)==b->lm &&
-        em_get_sed_type(b->acb)==7 && ((const uint8_t *)b->env)[46]==b->role;
+    if(!b)return 0;
+    unsigned reason=0;uint8_t observed=255;
+    if(b->dead)reason=WS63_PARENT_LIVE_DEAD;
+    else if(b->closing)reason=WS63_PARENT_LIVE_CLOSING;
+    else if(b->fault)reason=WS63_PARENT_LIVE_FAULT;
+    else if(evt_task_comm_env_get(b->acb)!=b->env)reason=WS63_PARENT_LIVE_EVENT;
+    else if(lm_comm_get_desc_env(b->acb)!=b->lm)reason=WS63_PARENT_LIVE_LM;
+    else if((observed=em_get_sed_type(b->acb))!=7)reason=WS63_PARENT_LIVE_SED;
+    else if((observed=((const uint8_t *)b->env)[46])!=b->role)reason=WS63_PARENT_LIVE_ROLE;
+    if(!reason)return 1;
+    if(!b->first_controller_failure.seen) {
+        b->first_controller_failure=(ws63_parent_live_failure){.generation=b->generation,
+            .binding_fault=b->fault,.acb=b->acb,.seen=1,.reason=(uint8_t)reason,
+            .dead=b->dead,.closing=b->closing,.role=b->role,.observed=observed,
+            .in_irq=(uint8_t)(osal_in_interrupt()!=0)};
+    }
+    return 0;
+}
+audio_result ws63_native_llcp_parent_failure(uint16_t acb,uint32_t generation,ws63_parent_live_failure *out)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!generation || !out)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();binding *b=find(acb);audio_result r=AUDIO_OK;
+    if(!b)r=AUDIO_E_STATE;
+    else if(b->generation!=generation)r=AUDIO_E_STALE;
+    else if(b->owner!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
+    else if(!b->first_controller_failure.seen)r=AUDIO_E_BUSY;
+    if(r==AUDIO_OK)*out=b->first_controller_failure;
+    osal_irq_restore(k);return r;
 }
 audio_result ws63_native_llcp_initial_map_request(uint16_t acb,uint32_t generation)
 {

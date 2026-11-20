@@ -58,6 +58,8 @@ uint64_t uapi_tcxo_get_us(void) { if(bad_tcxo_once){bad_tcxo_once=0;return 0;}re
 audio_result audio_service_session_observe(audio_session_observation *s)
 { if(observe_result)return observe_result;*s=observation;return AUDIO_OK; }
 void audio_service_session_abort(audio_result r) { assert(r<0);++aborts; }
+void audio_service_session_abort_at(uint32_t parent,uint32_t stream,audio_result r,uint32_t site)
+{ (void)parent;(void)stream;assert(site);audio_service_session_abort(r); }
 audio_result audio_service_session_quiescent(uint32_t g)
 { assert(!irq && tid==15 && g==observation.generation);return quiescent_result; }
 audio_result audio_service_session_reuse(uint32_t g)

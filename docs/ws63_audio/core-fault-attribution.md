@@ -165,3 +165,44 @@ MIC或真实父链空口故障；controller_live多项谓词/原始STATE返回�
 拒绝先于同板endpoint回调，不能据无时钟core记录倒推其先于最初控制FAIL。
 完整原FAIL、部分源跨度、故障退休和不能公平完成两角色ABBA的边界见
 source-clock-continuity.md末节；不把这轮backend来源推广成旧r2 TIMEOUT的根因。
+
+## 首次 STATE 站点与父存活原谓词
+
+承接42305ed9。最新代码的controller_live将7个原谓词合成bool，现有core记录只能到
+BACKEND_NOTICE。新增ws63_parent_live_failure仍属于每个LLCP binding（最多2个）：
+在原IRQ排斥/原short-circuit调用处仅第一次false复制标量，不增加TCXO、Host查找、
+硬件读取、循环、分配、打印或应用回调，不更改原返回值。原因分别为dead、closing、
+binding fault、event env身份、LM身份、SED类型、role。observed=255表示SED/role
+未执行到；getter只有任务owner可读，旧代/ISR/无记录错误不写输出，close才清空。
+它是“本父绑定首次Controller谓词失败”，不保证恰好属于某个PCM或物理父链死亡。
+
+现有channel fail改为fail_at，调用处宏传__LINE__，首次错误在ready/closing等字段
+修改前保存固定记录及已存在的parent假值副本；getter失败明确保留错误/空数据，
+不在清理后重新采样补填。已有backend fault同样冻结自己的调用行号，经原abort
+传入exact parent/stream的值记录；即使元数据身份不匹配，原abort仍执行。
+backend_at_first是channel首次错误时已知的backend站点（可为0），backend_abort是
+后续首个backend abort站点，二者不能倒置因果。原fault结果、cleanup→core notice
+顺序、资源退休和credit契约不变，无新数据路径或监督任务。
+
+只在原SERVICE_CHANNEL_FAULT_RETIRED安全退休出口输出两行CHANNEL_FIRST_FAILURE/
+CHANNEL_FIRST_PARENT，普通活动流不打印；没有新增触发时钟。site分别对照该固件
+source/platform/ws63_service_channel.c与source/app/audio_session_backend.c；不能
+用更新后的工作树行号解读旧记录。静态记录上限parent20B、channel56B已经编译期
+约束；全组件静态增量、实际栈与SDK结果下一单列，不把局部大小当完整内存预算。
+
+channel_fault_evidence.py接入typed paired pcm_channel_fault_diag_version=1，新PCM
+构建自动声明；旧构建默认0/结果结构保持。独立检查首次站点、原谓词short-circuit
+形状、无证据和无故障；resolve_sites只接受manifest SHA匹配的保存源码。缺少真实
+站点/谓词保持未知，不把UNKNOWN解释为空口/MIC，不增加成功或放宽旧质量判据。
+
+验证：实际C首次编译发现测试误用不存在的__wrap_* hook，r1失败日志保留；改为本机
+已有evt_task_gle_acb_destory。r2实际七种原谓词/Getter/owner/新代以及通道首次失败
+模型通过；r3相关216 C Clang ASan/UBSan及原test_audio完整核心模型、1608工具通过。
+四份旧defer-arm r3 control-result用当前工具重放，完整JSON相同且原FAIL保留。
+命令/日志在artifacts/ws63-audio/channel-fault-software-20261120-r{1,2,3}。
+原厂env/LM/SED、时钟和退休仍是模型夹具，不是实际硬件根因。
+
+下一两份基线SDK（defer/publication/TX-copy/internal均OFF），冻结后立即沿既有两角色
+fault-origin诊断取证，不重跑旧ABBA。当前A T305/G301的真实r3 round04 receipt/ELF
+先静止preflight；不盲改parent_alive、原错误、r1/cache/2ms/credit/无线。实际故障
+若有site，先按保存源码和第一谓词判断修复点；无复现不算根因关闭，M0～M5 ACTIVE。

@@ -1180,6 +1180,10 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
     if profile.get('core_fault_diag_version') or b'] CORE_FAULT ' in data:
         fault_origin=core_fault_observation(data,parent,profile.get('core_fault_diag_version',0))
         result['core_fault_origin']=fault_origin;result['checks']['selected_core_fault_origin']=fault_origin['observation_pass']
+    from channel_fault_evidence import observation as channel_fault_observation
+    if profile.get('channel_fault_diag_version') or b'] CHANNEL_FIRST_FAILURE ' in data:
+        channel_origin=channel_fault_observation(data,parent,profile.get('channel_fault_diag_version',0))
+        result['channel_fault_origin']=channel_origin;result['checks']['selected_channel_fault_origin']=channel_origin['observation_pass']
     from source_clock_evidence import arm_observation
     if profile.get('defer_source_arm_version') or b'] SOURCE_ARM_DEFER ' in data:
         deferred_arm=arm_observation(data,parent,generation,profile.get('defer_source_arm_version',0))

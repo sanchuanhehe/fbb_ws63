@@ -168,7 +168,8 @@ static audio_result body_extent(const ws63_service_channel *s,unsigned transmit,
 }
 #endif
 static audio_result radio_poll(ws63_service_channel *s);
-static audio_result fail(ws63_service_channel *s,audio_result r);
+static audio_result fail_at(ws63_service_channel *s,audio_result r,uint32_t site);
+#define fail(channel,result) fail_at((channel),(result),__LINE__)
 static audio_result receive_admission(ws63_service_channel *s);
 static void identity_count(ws63_rx_identity_observation *o,uint32_t *value)
 { if(*value!=UINT32_MAX)++*value;else o->saturated=1; }
@@ -587,8 +588,18 @@ static void open_terminal(ws63_service_channel *s,audio_result r)
     if(!s->working || s->work.opcode!=AUDIO_AS_OPEN || t->epoch!=s->work.epoch || t->have_terminal)return;
     open_capture(s,&t->terminal,t->last_stage,r);t->have_terminal=1;
 }
-static audio_result fail(ws63_service_channel *s,audio_result r)
+static __attribute__((noinline)) audio_result fail_at(ws63_service_channel *s,audio_result r,uint32_t site)
 {
+    if(s->fault==AUDIO_OK && !s->first_failure.seen) {
+        ws63_channel_first_failure *f=&s->first_failure;
+        *f=(ws63_channel_first_failure){.site=site,.generation=s->generation,
+            .stream=s->stream_generation,.epoch=s->native.epoch,.backend_site=s->backend_fault_site,
+            .result=r,.seen=1,
+            .ready=s->ready,.closing=s->closing,.working=s->working,
+            .receiving=s->receiving,.transmitting=s->transmitting,
+            .owner_active=s->owner?s->owner->active:0};
+        f->parent_read=ws63_native_llcp_parent_failure(s->acb,s->generation,&f->parent_live);
+    }
     if(s->fault==AUDIO_OK)open_terminal(s,r); /* Capture before fault/teardown. */
     if(s->fault==AUDIO_OK)s->fault=r;
     if(s->working)(void)audio_as_owner_channel_fault(s->owner,s->generation,s->work.epoch,s->fault);

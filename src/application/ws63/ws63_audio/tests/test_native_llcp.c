@@ -18,6 +18,8 @@ _Alignas(4) uint8_t ws63_test_em[1024];
 uint32_t g_em_size=sizeof(ws63_test_em);
 uint16_t g_em_comm_sed_offset=0;
 static unsigned lm_replaced,converter_calls,hide_native_peer;
+static unsigned event_queries,lm_queries,sed_queries;
+static uint8_t sed_kind[2]={7,7};
 static unsigned map_pending,param_pending[2],param_lookups;
 static unsigned locks,irq,allocated,send_count,fail_alloc,fallback,unknown,mic,destroy,deinit,close_in_cb;
 void *lm_gle_acb_fsm_find_srv(void *p,uint32_t id)
@@ -130,12 +132,12 @@ int osal_in_interrupt(void) { return (int)irq; }
 long osal_get_current_tid(void) { return tid; }
 void *gle_device_link_get_by_rmt_addr(const uint8_t *p)
 { assert(!irq);if(hide_native_peer)return NULL;for(unsigned n=0;n<2;n++) if(!memcmp(p,peer[n],6)) return host[n];return NULL; }
-void *evt_task_comm_env_get(uint16_t h) { return h>=1 && h<=2 && present[h-1]?env[h-1]:NULL; }
+void *evt_task_comm_env_get(uint16_t h) { ++event_queries;return h>=1 && h<=2 && present[h-1]?env[h-1]:NULL; }
 void *lm_comm_get_desc_env(uint16_t h)
-{ return h>=1 && h<=2 && (present[h-1] || lm_linger[h-1])?(lm_replaced?(void *)env[h-1]:(void *)lm[h-1]):NULL; }
+{ ++lm_queries;return h>=1 && h<=2 && (present[h-1] || lm_linger[h-1])?(lm_replaced?(void *)env[h-1]:(void *)lm[h-1]):NULL; }
 void lm_gle_acb_llcp_map_to_sed_map(const uint8_t *src,uint8_t *dst)
 { assert(locks);++converter_calls;memcpy(dst,hardware_map,10);dst[0]^=(uint8_t)(src[0]^wire_map[0]); }
-uint8_t em_get_sed_type(uint16_t h) { assert(h==1 || h==2);return 7; }
+uint8_t em_get_sed_type(uint16_t h) { assert(h==1 || h==2);++sed_queries;return sed_kind[h-1]; }
 const void *__real_evt_task_gle_acb_get_llcp_desc_tbl(uint16_t *n) { *n=46;return table; }
 void native_evt_task_gle_acb_recv_llcp(void *e,const uint8_t *p,uint16_t n)
 { assert(e && p && n>=3);++fallback; }
@@ -1344,8 +1346,52 @@ static void update_map_arbitration(void)
 }
 #endif
 
-int main(void)
+static void parent_failure_case(unsigned reason)
 {
+    assert(reason>=1 && reason<=7);setup();unsigned n=reason==WS63_PARENT_LIVE_FAULT?1u:0u;
+    bind(n,1);uint16_t handle=(uint16_t)(n+1u);ws63_parent_live_failure out,before;
+    memset(&out,0xa5,sizeof(out));before=out;
+    assert(ws63_native_llcp_parent_failure(handle,1,&out)==AUDIO_E_BUSY && !memcmp(&out,&before,sizeof(out)));
+    if(reason==WS63_PARENT_LIVE_DEAD)evt_task_gle_acb_destory(handle);
+    else if(reason==WS63_PARENT_LIVE_CLOSING) {
+        audio_iob_wire v=value();assert(ws63_native_llcp_send(handle,0x22,&v)==AUDIO_OK);
+        assert(ws63_native_llcp_close(handle)==AUDIO_E_BUSY);
+    } else if(reason==WS63_PARENT_LIVE_FAULT) {
+        audio_iob_wire v=value();size_t size=0;uint8_t p[59]={0x22,0,56};
+        assert(audio_iob_wire_encode(0x22,&v,p+3,56,&size)==AUDIO_OK && size==56);
+        for(unsigned i=0;i<5;i++)feed(n,p,sizeof(p));
+    } else if(reason==WS63_PARENT_LIVE_EVENT)present[n]=0;
+    else if(reason==WS63_PARENT_LIVE_LM)lm_replaced=1;
+    else if(reason==WS63_PARENT_LIVE_SED)sed_kind[n]=9;
+    else env[n][46]=2;
+    event_queries=lm_queries=sed_queries=0;unsigned clocks=tcxo_reads;
+    irq=1;assert(!ws63_native_llcp_parent_alive(handle,1));irq=0;
+    assert(event_queries==(reason>=WS63_PARENT_LIVE_EVENT) &&
+        lm_queries==(reason>=WS63_PARENT_LIVE_LM) && sed_queries==(reason>=WS63_PARENT_LIVE_SED));
+    unsigned events=event_queries,lms=lm_queries,seds=sed_queries;
+    assert(ws63_native_llcp_parent_failure(handle,1,&out)==AUDIO_OK && out.seen &&
+        out.reason==reason && out.generation==1 && out.acb==handle && out.role==n && out.in_irq);
+    assert(out.observed==(reason==WS63_PARENT_LIVE_SED?9:reason==WS63_PARENT_LIVE_ROLE?2:255));
+    assert(tcxo_reads==clocks && event_queries==events && lm_queries==lms && sed_queries==seds);
+    before=out;irq=1;assert(ws63_native_llcp_parent_failure(handle,1,&out)==AUDIO_E_CONTEXT);irq=0;
+    tid=99;assert(ws63_native_llcp_parent_failure(handle,1,&out)==AUDIO_E_CONTEXT);tid=15;
+    assert(ws63_native_llcp_parent_failure(handle,2,&out)==AUDIO_E_STALE && !memcmp(&out,&before,sizeof(out)));
+    assert(!ws63_native_llcp_parent_alive(handle,2));
+    present[n]=1;lm_replaced=0;sed_kind[n]=7;env[n][46]=(uint8_t)n;
+    if(reason>=WS63_PARENT_LIVE_EVENT)assert(ws63_native_llcp_parent_alive(handle,1));
+    assert(ws63_native_llcp_parent_failure(handle,1,&out)==AUDIO_OK && !memcmp(&out,&before,sizeof(out)));
+    if(reason==WS63_PARENT_LIVE_CLOSING) {
+        irq=1;assert(ws63_native_llcp_ack(env[n],handle,packet,59));irq=0;
+    }
+    assert(ws63_native_llcp_close(handle)==AUDIO_OK);
+    assert(ws63_native_llcp_parent_failure(handle,1,&out)==AUDIO_E_STATE && !memcmp(&out,&before,sizeof(out)));
+    bind(n,2);assert(ws63_native_llcp_parent_failure(handle,2,&out)==AUDIO_E_BUSY);
+    assert(ws63_native_llcp_close(handle)==AUDIO_OK);
+    puts("Actual Controller live predicate: short-circuit/first-failure/owner/generation; native getters are fixtures");
+}
+int main(int argc,char **argv)
+{
+    if(argc==2) { assert(argv[1][0]>='1' && argv[1][0]<='7' && !argv[1][1]);parent_failure_case((unsigned)(argv[1][0]-'0'));return 0; }
 #ifdef WS63_AUDIO_UPDATE_MAP_TEST
     update_map_arbitration();return 0;
 #endif

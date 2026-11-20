@@ -34,6 +34,9 @@ audio_result audio_service_session_peer_readback(uint32_t parent,uint32_t genera
     const audio_pcm_format *);
 #endif
 void audio_service_session_close(void);
+/* Existing abort, with first backend source-line metadata only for the exact
+ * current parent/stream. Never changes abort result, timing or ownership. */
+void audio_service_session_abort_at(uint32_t parent,uint32_t stream,audio_result,uint32_t site);
 uint8_t audio_service_session_access(uint16_t handle);
 uint8_t audio_service_session_method(uint16_t handle,int command,const uint8_t *,uint16_t,uint8_t *,uint16_t *);
 void audio_service_session_complete(uint32_t,uint16_t,audio_result,uint8_t,const uint8_t *,uint16_t);

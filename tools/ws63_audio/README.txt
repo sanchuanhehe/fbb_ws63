@@ -8475,3 +8475,19 @@ Core first-fault diagnostic:
   quiet retirement.2x nominal3s per endpoint/40s observation,0 retries; save raw
   under artifacts. docs/ws63_audio/core-fault-attribution.md defines evidence and
   unchanged gates. Core first fault never certifies native cleanup or RF loss.
+
+First channel/backend failure sites and Controller predicate:
+  New PCM session SDKs additionally declare paired pcm_channel_fault_diag_version1.
+  channel_fault_evidence.observation(UART,parent,version) reads the two retired
+  CHANNEL_FIRST_* rows; resolve_sites(result,build_dir) verifies saved source SHA
+  and resolves actual fail()/fault() call lines. No hardware operations. linked
+  checks actual sized setter/getter/abort edges and image markers, not full CFG.
+  Zero/unavailable parent evidence is not resampled or classified as air failure.
+  Tests (existing Python, CMake/Clang, sanitizer dependencies):
+    python3 -m unittest discover -s tools/ws63_audio -p 'test_channel_fault_evidence.py'
+    cmake --build BUILD --target test_native_llcp test_channel_first_failure
+    ctest --test-dir BUILD -R 'native_parent_first_failure_|actual_channel_first_failure_site' --output-on-failure
+  Build/control/snapshot workflows remain unchanged; build has no device side
+  effect, control/serial_flash can flash/nRESET301/305 after real quiet preflight.
+  No new production switch, timer, PCM storage, deadline or advertised capability.
+  Exact software/SDK/hardware evidence is in docs/ws63_audio/core-fault-attribution.md.

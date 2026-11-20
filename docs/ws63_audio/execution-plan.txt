@@ -7114,3 +7114,8 @@ defer-source-arm同源码隔离对照，重新冻结而非续跑旧ABBA。543651
 收首次STATE返回点和活性假值原谓词，不改现有检查或时限、不重跑相同ABBA。
 当前A T305/G301故障退休/资源0/credit2/CPU恢复，按defer-arm r3 round04真实receipt/
 fault-origin ELF preflight；清理/复算/证据见source-clock-continuity末节，goal ACTIVE。
+
+接42305ed9：已在原controller_live首次false和channel/backend首次报错处保存有界
+原谓词/源码行号，保留原查询顺序/返回/清理，无新取钟/硬件读/ISR输出。216相关C
+sanitizer/1608工具和4旧完整JSON一致；下一两SDK冻结后立即两角色诊断，先r3 round04
+真实A T305/G301 receipt/ELF静止核查，不重跑ABBA/不放宽门槛。详core-fault-attribution。

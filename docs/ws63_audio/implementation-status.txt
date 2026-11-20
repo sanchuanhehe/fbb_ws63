@@ -4087,3 +4087,8 @@ T child -10为SECURITY、origin10父活性假值（非STALE/MIC），原STATE站
 credit2/CPU恢复。当前A T305/G301，依r3 round04真实receipt/fault-origin ELF preflight。
 207469381B缓存清理、26输出复算/4845输入封存/旧2514重核见source-clock-continuity.md。
 高格式低时延/AUTO/安全恢复/SLE/RF/E2E/长测及M0～M5继续ACTIVE。
+
+接42305ed9新增首channel/backend站点与原Controller谓词快照，仅在原冷故障退休出口
+打印；不新增取钟、硬件读或改变原存活/资源判断。216相关C Clang ASan/UBSan、1608
+工具过，4旧完整结果JSON相同；SDK/实板待做，不当硬件根因或恢复通过。下一两SDK/
+两角色立即诊断，当前A T305/G301仍故障退休静止，用r3 round04真实receipt/ELF。

@@ -40,15 +40,16 @@ audio_result audio_session_backend_start_observe(const audio_session_backend *b,
        b->parent_generation!=b->start_observation.parent)return AUDIO_E_STALE;
     *out=b->start_observation;return AUDIO_OK;
 }
-static audio_result fault(audio_session_backend *b,audio_result r)
+static __attribute__((noinline)) audio_result fault_at(audio_session_backend *b,audio_result r,uint32_t site)
 {
-    if(!b->fault)b->fault=r;
+    if(!b->fault) {b->fault=r;b->fault_site=site;}
 #ifdef WS63_AUDIO_MEDIA_LOSS_PROBE
     audio_media_loss_probe_report(b->parent_generation,b->generation,b->fault,uapi_tcxo_get_us());
 #endif
-    audio_service_session_abort(b->fault);
+    audio_service_session_abort_at(b->parent_generation,b->generation,b->fault,b->fault_site);
     (void)audio_backend_fault(b->context,b->fault);return b->fault;
 }
+#define fault(backend,result) fault_at((backend),(result),__LINE__)
 #if defined(WS63_AUDIO_PCM_RX_TASK_DISPATCH) && !defined(WS63_AUDIO_PCM_BODY_TASK_SERVICE)
 static __attribute__((noinline)) void session_rx_task_dispatch(audio_session_backend *b)
 {

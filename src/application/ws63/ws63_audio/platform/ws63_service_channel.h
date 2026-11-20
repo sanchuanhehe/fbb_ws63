@@ -250,6 +250,14 @@ typedef struct {
     uint8_t last_stage,have_first,have_terminal,reported;
 } ws63_open_admission_trace;
 _Static_assert(sizeof(ws63_open_admission_trace)<=512,"bounded OPEN diagnostic storage");
+typedef struct {
+    /* First actual fail() site, before fault/teardown; no new time read. */
+    ws63_parent_live_failure parent_live;
+    uint32_t site,generation,stream,epoch,backend_site;
+    audio_result result,parent_read;
+    uint8_t seen,ready,closing,working,receiving,transmitting,owner_active;
+} ws63_channel_first_failure;
+_Static_assert(sizeof(ws63_channel_first_failure)<=56,"bounded first channel failure");
 typedef struct ws63_service_channel {
     audio_as_owner *owner;
     /* Manager identity retained to parent retirement; pending blocks OPEN.
@@ -345,6 +353,8 @@ typedef struct ws63_service_channel {
         uint32_t epoch,seen,reference_tick,instant;
     } open_timing;
     ws63_open_admission_trace open_admission;
+    ws63_channel_first_failure first_failure;
+    uint32_t backend_fault_site;
     uint32_t generation,logical_id,prestart_rx,rx_epoch,stream_generation,stale_media_rx,invalid_media_rx;
     /* Host-owned ingress accounting; no payload storage or ISR mutation. */
     uint32_t rx_seen,rx_foreign,rx_stopped,rx_faulted,rx_pushed,rx_push_failed;

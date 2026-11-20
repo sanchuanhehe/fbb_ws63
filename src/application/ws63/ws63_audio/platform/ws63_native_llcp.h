@@ -202,6 +202,21 @@ audio_result ws63_native_llcp_update_guard_observe(const ws63_iob_parent *,
 /* Controller-side identity gate; IRQ-safe, no Host lookup or callback. Used
  * only after a Host-owned bind. False is NOT proof native TX was reclaimed. */
 int ws63_native_llcp_parent_alive(uint16_t acb,uint32_t generation);
+/* First FALSE of the existing Controller predicate in this binding. Captured
+ * under its existing IRQ exclusion, with the original short-circuit queries.
+ * No pointers, clock, Host lookup, native ownership or new authorization.
+ * observed=255 when SED/role was not queried. Cleared at actual binding close.
+ * Task owner only; errors leave output untouched. BUSY means not observed. */
+enum { WS63_PARENT_LIVE_DEAD=1,WS63_PARENT_LIVE_CLOSING,WS63_PARENT_LIVE_FAULT,
+    WS63_PARENT_LIVE_EVENT,WS63_PARENT_LIVE_LM,WS63_PARENT_LIVE_SED,WS63_PARENT_LIVE_ROLE };
+typedef struct {
+    uint32_t generation;
+    audio_result binding_fault;
+    uint16_t acb;
+    uint8_t seen,reason,dead,closing,role,observed,in_irq;
+} ws63_parent_live_failure;
+_Static_assert(sizeof(ws63_parent_live_failure)<=20,"bounded first Controller predicate");
+audio_result ws63_native_llcp_parent_failure(uint16_t,uint32_t,ws63_parent_live_failure *);
 /* Owner's post-close absence check: no binding, native event or LM remains.
  * Not a close operation or native TX ownership certificate on its own. */
 audio_result ws63_native_llcp_quiescent(uint16_t acb,uint32_t generation);
