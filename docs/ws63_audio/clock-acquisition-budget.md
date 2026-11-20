@@ -245,3 +245,16 @@ configs/pcm-rx-clock-budget.json固定ABBA：A/B T301G305，B/A T305G301，各�
 40s观察，no retry；对照仅换RX取得策略与必要元数据。原质量/正常退休/读回/map条件
 保持，任何资源/CPU/读回故障停止后续轮次，不能以平均值掩盖。未做前不得宣称有效。
 RF仍接309，标准唯一封装、互通、校准时延、高格式低时延/AUTO及M0～M5未完成。
+
+2026-11-20 实现4f9334bb：同源码A/B四SDK均通过，每份原72审计集合通过；
+精确命令/固件身份在rx-budget-sdk-20261120-r1/builds.json和对应manifest。
+签名SHA A1/A2：082192955e125bf91f59c78f9830c3fa1e6d2a915d086957aa02f68133f59ec4、
+7d48f346ad484ea5e96bad375d54b10c766592a10bc9b3280d5cfb12ebb80ca4；
+B1/B2：19ef46395b2deff7387b7d8fbe09403b708ce441631b05b9113e1d260cf8a4bf、
+460d2782d1915806137e63e530a418b99108c3f6089b2fab3cd76e7027f79767。
+实际ELF核到RX专用入口/共享owner/continue/ROM TCXO，以及普通wrapper；不是符号
+存在或全CFG证明。栈审计rx-budget-stack-20261120-r1 / stack-rx-budget-*显示A/B
+组件SRAM输入151704/152328B，增加624B（不能拿主机sizeof替代RISC预算）；OPEN2912B
+不变，RX capture608/projection576/新增continuation688B为分别选定前沿，非完整峰值。
+四SDK后的当前工作区仍仅原.gitignore及20个iso_probe改动。此静态/软件节点不当硬件
+通过；下一按冻结ABBA直接实板，监控事件/map/资源，不追加新的纯软件前置矩阵。
