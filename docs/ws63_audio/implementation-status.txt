@@ -4092,3 +4092,12 @@ credit2/CPU恢复。当前A T305/G301，依r3 round04真实receipt/fault-origin 
 打印；不新增取钟、硬件读或改变原存活/资源判断。216相关C Clang ASan/UBSan、1608
 工具过，4旧完整结果JSON相同；SDK/实板待做，不当硬件根因或恢复通过。下一两SDK/
 两角色立即诊断，当前A T305/G301仍故障退休静止，用r3 round04真实receipt/ELF。
+
+25495812首站点实际C216/工具1608/4旧完整JSON相同；16ae9259两SDK各77审计及两角色
+HIL已执行。均未复现故障，core/channel recorder未触发，非旧故障修复/恢复通过。
+原quality均FAIL；两个短轮原map/MEDIA/retained STOP/START/RELEASE观察true，资源0/
+credit2/CPU恢复。正式1254/消费1247/STOP7；公共TX取消1与RX尾取消分开，1008本地
+过期仍主要问题，UNCONFIRMED不改名成功。当前D T301/G305，依channel-fault round02
+真实receipt/ELF preflight。清理563437178B/9输出相同/2538输入封存/旧4845重核详
+core-fault-attribution.md；下一回持续供给与Host预算，不把重复短故障观测当前置。
+高格式低时延/AUTO/安全恢复/SLE/RF/E2E/长测及M0～M5继续ACTIVE。

@@ -7119,3 +7119,11 @@ fault-origin ELF preflight；清理/复算/证据见source-clock-continuity末�
 原谓词/源码行号，保留原查询顺序/返回/清理，无新取钟/硬件读/ISR输出。216相关C
 sanitizer/1608工具和4旧完整JSON一致；下一两SDK冻结后立即两角色诊断，先r3 round04
 真实A T305/G301 receipt/ELF静止核查，不重跑ABBA/不放宽门槛。详core-fault-attribution。
+
+25495812/16ae9259两SDK/两固定角色0重试结束：core/channel首因未触发，旧故障不
+关闭；原quality仍全FAIL。两个短轮原map/MEDIA/STOP再START RELEASE观察true，4端
+normal fence/资源0credit2CPU恢复。2407提交/1008本地过期/24其它失败/公共取消1，
+1374安全退休UNCONFIRMED；正式1254=消费1247+STOP7。当前D T301/G305，下一依channel-
+fault round02真实receipt/ELF。563437178B精确缓存清理/9输出复算/2538封存见core-
+fault-attribution。保留首因记录到后续协议恢复测试，回源供给/Host下交预算闭环，
+不重复短测当前置、不放宽高目标/M0～M5。

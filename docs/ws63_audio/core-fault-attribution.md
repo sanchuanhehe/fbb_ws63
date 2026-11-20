@@ -217,3 +217,62 @@ controller_live48B，不能把这些局部帧当完整IRQ/异常或调用峰值�
 诊断（T305/G301后T301/G305，名义每端2×3s/40s观察/0重试），defer仍OFF。正常门槛
 原样，故障只按已安全退休/原生settled/首站点证据完整作为调查推进条件；cancelled
 事件不算normal，原map/quality/lifecycle FAIL均保留，不是放宽产品验收。
+
+### 站点版本两角色实板：未触发，不关闭旧故障
+
+冻结16ae9259后，T305/G301、T301/G305各执行1轮，0重试；两轮END fault0，core及
+channel诊断均exercised=false，没有填造site或parent原因。两个原PCM quality仍FAIL；
+旧STATE/CANCELLED和旧TIMEOUT首因仍未结案，不能因本轮没复现宣称修复。
+
+两轮实际first8 live map/身份、MEDIA更新观察和原复合STOP/再START/RELEASE短轮观察
+均true；四端native fence全部normal/settled。原生13资源及公共池最终0、credit2，
+安全worker allocated=deleted=freed=1/pending0/fault0、CPU恢复。它不是1000次启停、
+100次故障恢复或自动恢复通过。16个保留应用样本CRC独立核对，END内容/重复/ISR均0；
+有限Host peak最大3912/8192B，不是IRQ/ROM/异常上界。实际controller_live入口从16B
+到48B，cold fail从16B到80B、backend fault从0到16B，这些增量明确保留，不称零开销。
+
+| 两方向合计 | T305/G301 | T301/G305 |
+| --- | ---: | ---: |
+| 公开提交 | 1202 | 1205 |
+| 本地过期 / 其它失败 / 公共TX取消 | 496 / 16 / 1 | 512 / 8 / 0 |
+| 原生安全退休（全UNCONFIRMED） | 689 | 685 |
+| TX到对端入队计数缺口UNKNOWN | 1 | 6 |
+| RX blocked / BODY前其它 | 3 / 2 | 0 / 4 |
+| RX时钟拒绝 | 36 | 7 |
+| Host准入 / 派发迟到 | 29 / 5 | 23 / 4 |
+| 正式有效交付 | 613 | 641 |
+| 实际消费 / STOP取消已交付尾帧 | 610 / 3 | 637 / 4 |
+| 补零 / 原生错误描述符 | 572 / 1 | 544 / 7 |
+
+总计2407提交、1008本地过期、24其它失败、1公共TX取消，1374安全退休全UNCONFIRMED；
+正式1254=消费1247+STOP取消7。UNKNOWN7/native错误8/补零1116独立未结案。逐层计数
+闭合不是逐次补零或UNKNOWN帧的一一归因，仍不命名为空口丢包。8段实际源跨度
+2.986068..3.059940s，40s只是观察窗口，未做长测/第三方/RF/校准E2E。
+
+首份独立review原先假设正常公共TX cancelled必须为0，触发exit1，原脚本/失败说明
+保留。首轮T305的TX_OUTCOME为252 UNCONFIRMED+325 expired+16 failed+1 cancelled
+=594；原生ledger取消0，两个CYCLE_TRANSPORT发送入口合计593。复核将这1次公共
+本地取消单列，并保持原quality FAIL；未更改正式验收器、期望PCM或固件。当前元数据
+没有该取消的精确SDU/发生时刻，不能直接叫作某一帧STOP取消或断言具体空口状态。
+
+原始control-channel-fault-{01-g301,02-g305}-20261120-r1、实际烧录回执/静止快照和
+固定计划见artifacts/ws63-audio/readiness-channel-fault-20261120-r1；独立结果及
+冻结观察器在channel-fault-hardware-20261120-r1。清理后复现：
+
+```sh
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 artifacts/ws63-audio/channel-fault-hardware-20261120-r1/reproduce.py
+python3 artifacts/ws63-audio/channel-fault-hardware-20261120-r1/seal.py
+```
+
+仅清理无进程引用的本轮SDK app与/tmp CMake缓存563437178B，CMake配置/清单在
+channel-fault-cleanup-20261120-r1，所有固件/UART/初始失败/备份保留。9输出清理后
+逐字节相同、两份完整control-result仍相同FAIL；封存2538输入，索引SHA256
+455758a74e40860a49ad3730abe9cff3ea63df19928302b9ab8ad9633aa84e24，上一4845输入全部
+重核。原foreign .gitignore和20个iso_probe未跟踪文件不动。
+
+当前实际D channel-site node1 T23121301/node2 G23121305已正常停车/资源0/CPU恢复。
+下一preflight用readiness-channel-fault-20261120-r1/round-02.json实际回执和
+build-channel-fault-node{1,2}-20261120-r1 ELF，不能继续用旧A解释新内存。记录器保留
+到后续协议/恢复实验，不反复跑同两角色短测当长期前置。下一接回源/Host下交预算
+及持续供给，按真实完整SDU接受/原生发布语义核模型，先消除实测重复等待；不盲改
+r1/cache/2ms/credit或降低高格式/低时延目标。M0～M5仍ACTIVE，所有未验证项保留。
