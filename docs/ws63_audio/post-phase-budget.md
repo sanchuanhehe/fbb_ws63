@@ -3004,3 +3004,15 @@ RX及Host到期仍阻止；同一队列/原due/credit不变。原控制resume he
 冻结4SDK后实板。先按当前source-due r2 C T305/G301实际ELF/metadata核静止。
 保留全部原质量FAIL；event late仍时序FAIL，fault/skipped/cancelled/未退休引用阻止
 后续轮次。候选没触发只记录覆盖不足，不能伪造通过。高目标/AUTO/M0～M5仍ACTIVE。
+
+内部续办候选四SDK冻结（源码dc9cc257）：A关闭/B开启，两角色各74审计过。
+A node1 4ba038029ff4fa9fb7b06c84ef9243bf0359c610c1435e6b6342a71703ae4cd5
+A node2 5e3d67f95ef8dd9555944b5bb20b6726983266d3fd32988d7f8fc63b2d471041
+B node1 70e5b580469314eabde0defbfcf663cfd5577e75be869985e27e2fadcea5ef43
+B node2 9feef9892981b3c998602c0afb3949fd8ba112809d94d647ce5a04e368b0621e
+以上为signed SHA256，完整ELF/manifest/asm身份、命令、审计和DWARF见internal-handoff-
+sdk-20261120-r1/freeze-summary.json。B原work word OR32/store/EventWrite/rollback
+指令检查成立；A仍旧分支。组件SRAM A154800/B154816（+16B计数/对齐，两份端点），
+选定OPEN2912/RX608/576不变；producer入口144、handoff_try16、defer_control32B，两arm
+相同。不是全Host/IRQ/ROM/异常/堆/EM预算。ROM/Controller lib SHA与固定身份一致。
+下一先核当前source-due r2 C T305/G301静止，再固定ABBA两角色，0重试，不改原门槛。
