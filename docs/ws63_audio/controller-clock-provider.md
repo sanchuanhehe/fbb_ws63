@@ -312,3 +312,10 @@ ABBA两角色共4轮，T的RX取得拒绝从A156/139降到B2/1 PAIR，reference/
 producer子原因、供给退化及Host/ISR/相位贡献仍未知；不是根因全部解决或空口成功。
 实际原始日志、独立复算、严格资源/原判据和下一步见clock-acquisition-budget.md
 末节。旧U81 TX/8 RX结果、旧预算失败及原标准/RF/同步边界继续保留，goal ACTIVE。
+
+2026-11-20 prepared-source局部排序BC CB已实板（c2ec84bb/b18239be/4b830c36）。
+严格RX-only来源未变，C偏好实际触发2352次；T RX拒绝却从B2/2到C19/25，全部
+PAIR/BUSY，非reference/age。当前getter的零字段为占位，未保存原ISR失败输入，
+不能声称TCXO返回0或锁存硬件已坏。下一用原producer已有coarse/before/after补
+定点子原因/身份，不新增ISR请求，不放宽校验或伪装成功。源过期局部改善但整体
+正式交付C1404/B1421，仍默认OFF，完整证据/边界在post-phase-budget.md末节。

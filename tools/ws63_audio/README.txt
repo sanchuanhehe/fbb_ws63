@@ -8366,3 +8366,9 @@ Prepared-source entry ordering (default OFF, 2026-11-20):
   build_audio.py NAME --control-node 1|2 ARGUMENTS. Authorized flash/campaign
   tools reset/write301/305; artifacts contain firmware/raw UART/replays.
   See post-phase-budget.md for actual paths, gaps, assumptions and acceptance.
+  BC CB hardware result (c2ec84bb/b18239be, freeze4b830c36): preference exercised
+  but aggregate media quality did not improve. Keep default OFF as a diagnostic
+  control; not a supported low-latency mode. Inputs5587 and frozen offline replay
+  under prepared-tx-hardware-20261120-r1. See post-phase-budget.md for increased
+  PAIR rejection and missing producer-input/source-defer evidence; original FAILs
+  and physical clock/RF/long-test limits remain.

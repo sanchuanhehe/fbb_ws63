@@ -3939,3 +3939,12 @@ sanitizer通过；只移动已备SDU的入口RX顺序，不改生产、正式守
 prepared TX四SDK已完成（b18239be，r2）：B73/C74审计通过；原r1直接调用检查失败
 保留，未算硬件。RISC私有静态组件增352B，选定priority rearm路径增32B，详post-phase。
 80 C sanitizer/1562工具通过。即将固定BC CB两角色实板，未推广，M0～M5未完成。
+
+2026-11-20 prepared TX候选实板BC CB四轮两角色完成（c2ec84bb/b18239be/4b830c36），
+C偏好2352次，过期局部减少但其它失败/源跳过/PAIR增加，总交付C1404/B1421，仍OFF。
+每轮正式/消费/取消/补零703/691/12/490、676/668/8/514、728/718/10/462、
+718/707/11/474；32CRC样本一致。原质量与G空DRAIN覆盖FAIL不改。正常控制/map/
+phase读回及8端资源静止/credit2有独立证据，3010退休UNCONFIRMED；零填充未逐帧
+结案。下一补PAIR实际失败输入和源延期代次，具体缺口见post-phase-budget。
+5587输入封存、旧4697/4419重核，清449MiB可重建缓存。当前B T305/G301 RELEASE。
+高格式低时延/AUTO/安全恢复/SLE/RF/校准E2E/长测/M0～M5未完成，goal ACTIVE。

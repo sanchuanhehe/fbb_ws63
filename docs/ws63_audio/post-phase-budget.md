@@ -2747,3 +2747,82 @@ OPEN2912/RX608/576不变，priority rearm实际路径624→656B计入32B新入�
 不得用旧B节点布局读内存。合法空STOP尾帧仍仅是覆盖不足；C偏好次数0只作未覆盖，
 不伪造机制已运行，记录原FAIL后可在其他检查通过时继续另一映射。缺失/畸形/错误
 parent或lead元数据、map/安装/资源/CPU/原正常协议异常必须停止。硬件尚未执行。
+
+2026-11-20 prepared-source BC CB实板完成与负结果（c2ec84bb / b18239be / 4b830c36）
+
+事先冻结4轮全部执行，0重试，B/C均同源码r2 SDK、严格RX-only Controller；本轮没有
+改变标准BODY/PCM、F=B+4、A/R、r1/2ms/60ms、credit或PHY。每端每轮2段标称3s，
+16段首末生成跨度2.987825..3.050120s（逐段stop_observed_us另保留），40s仅观察。
+
+|轮次|公开提交|本地过期|其它TX失败|原生安全退休|正式交付|数字消费|STOP取消|补零|
+|---|---|---|---|---|---|---|---|---|
+|B T301/G305|1208|461|5|742|703|691|12|490|
+|C T301/G305|1192|435|21|736|676|668|8|514|
+|C T305/G301|1204|413|9|782|728|718|10|462|
+|B T305/G301|1207|455|2|750|718|707|11|474|
+
+C确有执行偏好：T301/G305为550/607次，T305/G301为591/604次；共2352偏好、44次
+sink临近而保留RX-first，gated5558，checks7954闭合；receive_urgent/unknown/
+clock_invalid/saturated均0。16条first4偏好点的parent/stream/ticket与未来2250us
+边界独立校验；偏好仍不等于该帧实际完成下交，后者沿原receipt/native账判定。
+记录省略546/603/587/600明确，不能把first4当成全程逐次排序证明。
+
+局部有作用但不能推广：两映射T发送过期B389/330→C325/323，T安全退休B204/267→
+C236/266；整体过期B916→C848，安全退休1492→1518。但C其它TX失败30（B7）、
+源序号跳过22（B6）、RX取得拒绝44（B4）、Host准入晚48（B29）；正式交付合计
+C1404低于B1421，消费C1386/B1398、补零C976/B964。两映射正式总数一降一升，有限
+BC CB不是稳态/最坏界或统计因果证明。C保持默认OFF、仅诊断对照，不替换主线。
+不能只据过期减少宣布供给或音频问题解决，也不能反称本项毫无局部效果。
+
+RX拒绝均T侧：B2/2、C19/25，全部getter PAIR/BUSY，数学投影失败0、REFERENCE/
+AGE/ADMISSION拒绝0。C有效副本最大年龄1659/2215us、跨度26/26us，G各0取得拒绝。
+C first4 PAIR各4、其余15/21详情未保存；B2/2均有详情。seen/stored/invalid与原因
+只是直接证据：getter在最新采样无效时不拷贝原始pair，日志before/after/coarse0
+是占位，不证明原ISR获得零时间。原producer PAIR分支含before0、逆序、跨度超限、
+coarse超30bit、sequence耗尽等检查，现有记录不能区分具体触发项。此前“可能是
+电源/唤醒/TCXO重入/硬件取数”的解释仍为假设，不据此加ISR读钟或修改状态位。
+
+下一优先在原Controller producer已有输入上补有界无效pair原因/raw coarse/
+原before-after与seen/sequence关联，不新增读钟，不借此放宽same-reference/age或
+将未知值当有效。先关闭这个具体诊断缺口，再决定生产/查询策略。保留T源生成与
+Host等待支线：最新流SourceJob超3ms B292/278次、C280/280次，观察到的job max为
+B14235/11736us、C14232/8920us，含IRQ/抢占/等待，非CPU或未来上界；当前3ms+500us
+声明尚未形成可靠执行预算。C入口重排也没有修复生产者本身的延后。
+
+C T301源跳过18次，原SOURCE_SKIP只保留first8，gap_max22967us；源记录sample6
+出现较小index，表明存在跨START记录解释风险。原字段没有明确generation/origin，
+不能仅按index或elapsed把每条正式归属到某个stream，更不能逐帧结案补零。应复用
+源现有观测补代次/绝对源due和实际时刻，并将“实际到期源因RX/control或host_due
+而被推迟”与未来未到期唤醒分开。不要把RELAY_SOURCE_SCOPE的deferred_host总数
+直接当成丢掉的音频帧数，也不凭局部首4推断所有发送过期原因。
+
+原验收保留：4轮quality=false，4轮原periodic_restart_lifecycle_observed=false，
+原因均包含G侧正常DRAIN的非空尾帧覆盖不足（原tail_cancel=false），未改判据。
+独立原正常控制/journal、同native epoch双START及RX epoch1/2、STOP/START/RELEASE
+和资源账成立，按事先规则安全接续。first8 live-map身份、phase事务真实安装/读回
+均通过；fence每端641/640/633/639 normal=settled，late/skipped/fault0。8端postflight
+13资源字段均0，worker各allocated/deleted/freed1、pending/fault0，公开池0/credit2，
+CPU已恢复；没有强清或额外恢复复位。当前B T305/G301已正常RELEASE。
+
+公开4811=1764本地过期+37其它失败+3010原生安全退休；3010全UNCONFIRMED，不推断
+空口成功。原生到peer offered UNKNOWN12、RX blocked14、BODY前16、RX clock48、
+Host准入晚77、派发晚18、正式2825可闭合到3010。正式2825=消费2784+STOP取消41，
+另补零1940；仍不是逐次补零归因。原生错误描述符13与UNKNOWN12未逐帧对应，不
+命名CRC/MIC/flush。正式内容/重复/ISR回调错误计数均0，32条采样CRC独立重算一致，
+并非独立捕获全部载荷。有限Host水位B最高3912、C4116/8192，overflow0，不是全峰。
+
+重现：在仓库根执行
+python3 artifacts/ws63-audio/prepared-tx-hardware-20261120-r1/review.py /tmp/ws63-prepared-tx-new-review
+目标须不存在，纯离线无设备操作。四原判据重放/phase复核、8份selected UART与
+summary共21文件（含4空stderr）新目录字节一致；缓存删除后再跑仍一致。冻结计划、
+每轮flash/campaign和pre/postflight在readiness-prepared-tx-20261120-r1；源码/
+固件/原始UART及原FAIL全部保留。input-sha256.json覆盖5587输入，SHA256
+b2507fde86ad2c84a69a4ba670ddb2028114a273dac9c5e4eaa8547994462ed2；旧4697及4419输入
+也全量匹配原索引。实际固件源码c2ec84bb，审计b18239be，硬件冻结4b830c36；r1
+失败SDK没有烧录。库/ROM身份不变，重现命令/配置/哈希均可追溯。
+
+实验与独立重放终止后，只清无进程/cwd/fd引用的SDK app和本轮/tmp CMake缓存，
+保存清单/配置/脚本到prepared-tx-cleanup-20261120-r1，逻辑470856255B（约449MiB），
+根分区约230GiB可用。失败构建、固件、ROM/Flash、原始日志/源码没有删除。仍仅
+原.gitignore及20个无关iso_probe文件未提交，未推送。RF唯一封装/前置区F=B对照、
+校准E2E、第三方、高格式低时延/AUTO、安全恢复、普通SLE和M0～M5长测继续未完成。
