@@ -7028,3 +7028,8 @@ native/IRQ/任务等待定位下交预算，不追加无依据时钟矩阵；高
 回滚；编码/时钟在外，400us仅有限实板门禁且不含边界开销，原厂列表/ROM仍非完整
 最坏界。200 C sanitizer/1587工具/4旧JSON一致，待四SDK/ABBA；超限或native事件
 late/fault停剩余矩阵不放宽。原低时延/高格式/AUTO/M0～M5仍ACTIVE，详post-phase末节。
+
+publication 9791abcd/32b96d8f四SDK r2冻结，A74/B75链接检查，实际B两次mstatus
+和完整IRQ stub已核；A签名逐字节同既有baseline。组件+64B，非全预算。下一立即
+固定ABBA两角色，400us/invalid/native late/fault门禁失败则停，不放宽旧quality；
+高目标/AUTO/M0～M5继续ACTIVE。当前旧tx-copy A T305/G301需按真实镜像/回执preflight。

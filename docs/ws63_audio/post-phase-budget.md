@@ -3261,3 +3261,15 @@ ArchIntRestore恢复原mstatus。只接受完整12B/6B架构stub及4B跳板，�
 否则既有invalid门禁失败；不改业务结果、IRQ或时间策略。主机仅建模嵌套depth，
 硬件CSR和实际嵌套恢复另由ELF及实板检查。200C/1587工具重跑通过，旧r1仍保存，
 新四SDK使用r2，不覆写失败构建。本修正没有把有限门禁说成硬时延界。
+
+9791abcd/32b96d8f四SDK r2全部冻结：A每个74、B每个75检查；B实际submit_periodic
+有两次只读mstatus，固定IRQ stub与安全查询16检查通过。A signed逐字节同旧基线：
+4ba038029ff4fa9fb7b06c84ef9243bf0359c610c1435e6b6342a71703ae4cd5 /
+5e3d67f95ef8dd9555944b5bb20b6726983266d3fd32988d7f8fc63b2d471041。
+B1/B2 signed：c0a1bf29e024c88a11a43fe552c8945243a9f64b1526758e20956136909d422f /
+cef4824922a0684735606b3743f2e2c845e33bfdaa81360e95de1043fcfb17f2。
+component SRAM输入A154800/B154864B（+64B含布局变化），OPEN2912、RX608/576、
+submit_periodic192、timing_submit224B均为选定静态分账/帧，不是全栈/内存/IRQ界。
+冻结文件/命令在publish-atomic-sdk-20261120-r2/freeze-summary.json；下一按
+pcm-publish-atomic.json固定ABBA真实硬件，不追加模型。当前仍tx-copy A T305/G301
+正常静止，必须用该旧ELF/round04回执预检。
