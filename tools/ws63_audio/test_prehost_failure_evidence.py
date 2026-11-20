@@ -1,7 +1,7 @@
 """Synthetic counterexamples for the physical fixture observer; no devices."""
 import unittest
 from prehost_failure_campaign import rpc_script,rpc_result
-from prehost_failure_evidence import observe,trigger_proof,pc_value
+from prehost_failure_evidence import observe,trigger_proof,pc_value,parent_entry_prefix
 
 
 def uart():
@@ -93,6 +93,62 @@ class Prehost(unittest.TestCase):
         self.assertEqual(pc_value('pc (/32): 0x0037124c\n'),0x37124c)
         for bad in ('','pc (/32): 0x00000000','pc (/32): 0x100000000','pc (/32): 0x123\npc (/32): 0x234'):
             with self.assertRaises(ValueError):pc_value(bad)
+
+
+class ParentPrefix(unittest.TestCase):
+    def entries(self):
+        return [dict(version=1,index=i,generation=1,kind=k,stage=3 if i<2 else 4,
+            conn=65535 if i<2 else 0,connected=int(i==3),a=1 if i==2 else 0,
+            b=251 if i==3 else 0,capture_us=t,tid=15 if i<2 else 9,irq=0)
+            for i,(k,t) in enumerate(((1,1000),(2,1060),(3,1211000),(4,1280000)))]
+
+    def raw(self,entries=None,**changes):
+        e=self.entries() if entries is None else entries
+        h=dict(version=1,generation=1,capacity=8,used=len(e),omitted=0,invalid=0,
+            zero_clock=0,scope='first-retired-prefix',irq=0);h.update(changes)
+        def line(tag,q):return '[AUDIOCTRL] '+tag+' '+' '.join(f'{k}={v}' for k,v in q.items())+'\n'
+        return (line('PARENT_ENTRY_SCOPE',h)+''.join(line('PARENT_ENTRY',q) for q in e)).encode()
+
+    def test_outgoing_and_incoming_have_local_intervals_but_never_PCM_pass(self):
+        q=parent_entry_prefix(self.raw());self.assertTrue(q['complete']);self.assertFalse(q['full_acceptance'])
+        self.assertEqual(q['local_intervals_us'],dict(request_to_return=60,request_to_connected=1210000,connected_to_info=69000))
+        incoming=self.entries()[2:]
+        for i,e in enumerate(incoming):e['index']=i
+        q=parent_entry_prefix(self.raw(incoming));self.assertTrue(q['complete'])
+        self.assertFalse(q['local_API_request_observed']);self.assertIsNone(q['API_return_raw'])
+        self.assertIsNone(q['local_intervals_us']['request_to_return'])
+        self.assertEqual(q['local_intervals_us']['connected_to_info'],69000)
+
+    def test_prelock_copy_order_and_callback_before_API_return_are_legal(self):
+        e=self.entries();e[2]['capture_us']=1020;e[3]['capture_us']=1080
+        e=[e[2],e[0],e[1],e[3]]
+        for i,v in enumerate(e):v['index']=i
+        q=parent_entry_prefix(self.raw(e));self.assertTrue(q['complete'])
+        self.assertEqual(q['local_intervals_us'],dict(request_to_return=60,request_to_connected=20,connected_to_info=60))
+
+    def test_missing_duplicate_and_malformed_records_fail_closed(self):
+        for raw in (b'',self.raw()+self.raw(),self.raw().replace(b'index=0',b'index=0 index=0'),
+                    self.raw().replace(b'capture_us=1000',b'capture_us=x'),self.raw()[:-2]):
+            self.assertFalse(parent_entry_prefix(raw)['complete'])
+
+    def test_overflow_empty_and_zero_clock_are_not_complete_evidence(self):
+        for kw in ({'omitted':1},{'invalid':1},{'zero_clock':1},{'capacity':9},{'used':9}):
+            self.assertFalse(parent_entry_prefix(self.raw(**kw))['complete'])
+        self.assertFalse(parent_entry_prefix(self.raw([]))['complete'])
+
+    def test_typed_owner_and_capture_fields_reject_old_or_invalid_records(self):
+        for key,value in (('generation',2),('irq',1),('capture_us',0),('tid',0),('a',2**32),('kind',6),('conn',65536)):
+            e=self.entries();e[0][key]=value
+            self.assertFalse(parent_entry_prefix(self.raw(e))['complete'])
+
+    def test_ambiguous_or_reversed_intervals_remain_null(self):
+        e=self.entries();e[1]['capture_us']=999
+        q=parent_entry_prefix(self.raw(e));self.assertTrue(q['complete'])
+        self.assertIsNone(q['local_intervals_us']['request_to_return'])
+        e=self.entries();e.append(dict(e[0],index=4))
+        q=parent_entry_prefix(self.raw(e));self.assertTrue(q['complete'])
+        self.assertIsNone(q['local_intervals_us']['request_to_return'])
+        self.assertIsNone(q['local_intervals_us']['request_to_connected'])
 
 
 if __name__=='__main__':unittest.main()

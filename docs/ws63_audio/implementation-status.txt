@@ -4245,3 +4245,11 @@ RX2 RAM交接及已冻结四轮，不用接收端软件通过替代硬件；goal
 host-job-budget.md/parent-entry-sdk-20261121-r1。下一复用既有native-event-diag两角色
 固定诊断，先真实B receipts双端资源preflight，再新固件，0重试/原安全门禁；不续旧
 BAAB，不把源3s计划当实际时长。共用烧录器已改等待真实终态/PID，不杀活flasher。
+
+2026-11-21 parent-entry SDK两角色实测2/2、0重试；每端两段实际源2.987421..3.049944s，
+非40s持续PCM。正式1339=消费1329+STOP取消10，补零973；两原完整质量FAIL保留并
+冻结observer完整重放相同。2554原生normal、首8map匹配、最终资源0/credit2/worker
+退休/CPU恢复，仅本轮观察。旧prehost失败未复现不称修复。当前T305 node1/G301
+node2，下一用parent-entry round02真实ELF/receipt。15相关/全1649工具；独立prefix
+CLI不改原验收。后续核查1023本地下交拒绝的-8边界、17映射UNKNOWN及Host30迟到，
+不先调缓存/r1/credit/槽；RF309等待授权，完整高目标/M0～M5未完成，详source-host-job-budget.md。

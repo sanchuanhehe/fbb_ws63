@@ -8671,3 +8671,11 @@ RX2/loopback0/80MHz/ADC12bit/DDS0及双buffer空闲；使用固定2441MHz/16MS/s
 正常IOB编排和独立解码另给证据。不会绕过默认301/305设备名单或授予309烧录权限。
 离线测试：python3 -m unittest discover -s tools/ws63_audio -p test_passive_rx2.py -v
 命令/所有权/恢复/失败夹具13项；真实pinned摘要另只在合成ADC运行，不是E310实测。
+
+父连接首前缀独立解码（纯文件，不操作设备，不改变原prehost/PCM验收）：
+  python3 tools/ws63_audio/prehost_failure_evidence.py <selected.uart.bin> --parent-prefix
+返回complete仅表示版本1固定前缀完整、无溢出/非法/零时钟。记录采样在任务上下文、
+IRQ复制前；index不证明事件/空口次序，回调可早于API同步返回。仅唯一匹配的同代
+本机事件计算间隔；缺少/歧义/逆向为null，incoming端不伪造本地连接请求。没有
+跨板时间计算、Controller原因重命名或连接/PCM成功结论。全1649工具/15相关夹具和
+4份实板选定UART解码通过，硬件整体质量仍FAIL；详source-host-job-budget.md最新节。

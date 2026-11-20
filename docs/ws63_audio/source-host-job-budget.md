@@ -484,3 +484,75 @@ freeze-callsite-assumption-rejection.json，stack-parent-entry-node{1,2}-2026112
 capture_pair_resources先双端资源后owner解释，缺scope不得再次中断第二端取证。
 原FAIL/质量/LATE/资源/map门禁保留，出现非正常事件则停止后续轮次。新SDK尚未上板；
 309无授权不写/复位，E310/参考树不动。全goal ACTIVE。
+
+## 2026-11-21 父连接入口两板实测：旧失败未复现，质量仍FAIL
+
+源码accf5b77/固件hook329d29e7，SDK冻结4c2f52bf；烧录工具fc57637b。严格执行既有
+native-event-diag两角色各一轮：T301/G305→T305/G301，2/2轮、0重试，未续已中止的
+idle-timeout BAAB。未操作309/E310或参考工作树；RF IQ/合格包/同包RF关联仍0。
+原两份完整control-result均FAIL，用各轮已冻结observer离线重放后JSON完整相同；
+没有放宽检查。首轮T301的空尾帧场景未充分覆盖，原restart综合观察false仍保留。
+
+|轮/板角色|本端源产生|正式RX|数字消费|补零|STOP取消已交付尾帧|两段实际源span/s|
+|---|---:|---:|---:|---:|---:|---|
+|1 T301|600|146|144|444|2|2.987421 / 2.989960|
+|1 G305|605|537|537|60|0|3.030705 / 3.009897|
+|2 T305|599|291|283|301|8|2.990055 / 2.990118|
+|2 G301|605|365|365|168|0|3.049944 / 3.009659|
+
+源span按每端每代实际first/last生成完成计，不能把每轮40s观察称持续PCM40s，也不把
+多端并行span相加当运行时长。八段仅约3s的有限源，不是持续/长期验收。端点bad/
+duplicate计数均0，有界首包BODY TX/RX内容witness两方向都匹配，但完整周期交付/
+元数据/时限质量判据仍FAIL，不把内容正确改称标准封装或全部链路通过。
+
+本轮计数分账（不是逐帧归因，也不是补零逐次闭合）：
+- 2409公开接受/源帧 = 1023原生下交拒绝 + 1386原生接受。
+- 1023对应公开最终1016 expired + 7 failed；不能把源头未下交帧当无线丢失。
+- 1386原生接受与对端CYCLE_TRANSPORT周期映射1369之间有17计数差，保持UNKNOWN。
+  这是明确的计数边界，不是逐帧FIFO关联，也不命名为空口丢包。
+- 1369映射 = 1339正式交付 + 25 Host准入迟拒 + 5派发迟到。
+- 1339正式交付 = 1329数字消费 + 10本地STOP_CANCEL尾帧取消；973补零另列，尚未
+  与全部发送拒绝/UNKNOWN/Host迟到逐次关联。没有用计数闭合宣称补零逐帧结案。
+- TX_OUTCOME为1386 UNCONFIRMED、1016 expired、7 failed、0 completed/0 cancelled。
+  旧END中的tx_error并非全是发送失败；安全退休/归还credit不等于空口成功。
+
+父连接前缀实板四端无overflow/invalid/zero_clock，完整保留真实任务记录。T301
+request→return60us、request→CONNECTED211488us、CONNECTED→INFO69084us；T305对应
+56/101002/71880us。G305/G301无主动请求，CONNECTED→INFO分别66886/69625us。均为
+同板任务采样、包含抢占/IRQ/探针，不是纯CPU/空口时延，不跨端相减。INFO采样位于
+当前连接匹配及mailbox更新之后；CONNECTION采样位于peer筛选后、投递/mailbox更新前。
+复制index不是物理事件序，也不要求异步回调一定晚于API返回。原raw断链reason16/17
+不套用BLE或其它芯片命名。此两轮未复现旧prehost失败，但观测会改变时序，不能称
+已修复或排除旧原因；旧T never-CONNECTED/G CONNECTED后断开的失败原证据保持。
+
+两轮first8 live map身份/安装检查通过；原生回调分别每端633/644，合计2554 normal，
+LATE/fault等0，仅本轮有限观察。实际STOP_CANCEL/再START/最终RELEASE已记录，四端
+各两次paused ledger free2/queued0/inflight0/done0，最终13项资源0；worker各创建/删除/
+释放1、pending/fault0，CPU均恢复。先双端capture_pair_resources后owner解释，本次
+确实执行了5887c1fa的收尾顺序。fault-only frozen_public槽均未使用，其0不是正常
+pool credit0；credit2来自正常CYCLE_NATIVE/公开STATS。非全Controller/1000次无泄漏
+证明。Host有限观察峰3636/3912/3908/3912B（8KiB，无overflow），不是IRQ/ROM完整界。
+STATS.local_max_us最大63954us来自audio_core接收槽复制接受时arrival_us到sink选择时now
+的同板驻留，不含更早原生接收/周期交付等待，更不是源生成→消费；所有消费仍
+latency_unverified，RF/物理时钟校准/安全恢复/高目标未过。
+
+正式解析复用prehost_failure_evidence.parent_entry_prefix；可对选定UART运行：
+  python3 tools/ws63_audio/prehost_failure_evidence.py <selected.uart.bin> --parent-prefix
+它独立报告prefix完整性及本机间隔，incoming端不伪造API请求；歧义/逆向间隔为null。
+原never-CONNECTED物理故障判据/PCM判据不改。15项相关夹具（新增6项）及全1649工具
+通过，4份实际UART CLI解析通过；模型、SDK和上面实板结果分别记录。
+
+证据readiness-parent-entry-20261121-r1：matrix-plan、两轮driver/review、原flash
+receipts、双端pre/postflight、selected UART及terminal-state；独立汇总/两完整原结果
+重放在parent-entry-hardware-20261121-r1/summary.json、review.py及*-original-replay.json。
+当前装机是node1 T305/node2 G301，下一preflight使用build-parent-entry-node{1,2}和
+flash-parent-entry-02-{serial}真实receipt，不能再用旧B ELF。下一优先用现有拒绝
+记录核查本地-8的具体返回点/加载期限及时间投影，再冻结有依据修复；不调缓存/r1/
+2ms/credit/无线参数，不继续盲跑本矩阵。RF309授权仍待答，全M0～M5 ACTIVE。
+
+2443输入索引parent-entry-hardware-20261121-r1/input-sha256.json，SHA
+05d03af44a55e4e974e2815bcebabfeb910f04acfade8c55e0e5d757c13f69ae；四份真实烧录
+receipt均记录实际终态0，仍非独立整片image读回证明。复现只读汇总命令：
+  python3 artifacts/ws63-audio/parent-entry-hardware-20261121-r1/review.py <全新artifacts目录>
+已在reproduced目录执行，summary及两份完整原判据JSON共3输出逐字节相同；重放不
+重写原硬件terminal/UART/结果。不因此改变原quality FAIL或标准RF/校准时延未证明状态。

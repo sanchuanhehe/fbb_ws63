@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only never-CONNECTED physical-fault evidence; no PCM/recovery pass."""
+"""Read-only parent-entry prefix / never-CONNECTED evidence; no PCM pass."""
 import argparse
 import hashlib
 import json
@@ -11,6 +11,52 @@ from compiled_evidence import Functions,edge
 from empty_update_evidence import rows
 from pcm_session_evidence import pcm_boot_epoch
 from verify_evidence import verify
+
+
+def parent_entry_prefix(data):
+    """Decode the first retired task prefix, independently of failure verdicts.
+
+    capture_us is this board's task clock sampled before IRQ exclusion. Copy
+    index is not a physical event order. Never compare clocks across boards or
+    require a callback to occur after the synchronous API return.
+    """
+    scope='bounded same-board parent-entry task captures; not air time, CPU cost, clock calibration or a connection/PCM pass'
+    try:
+        headers=rows(data,'PARENT_ENTRY_SCOPE',
+            'version generation capacity used omitted invalid zero_clock scope irq'.split(),('scope',))
+        entries=rows(data,'PARENT_ENTRY',
+            'version index generation kind stage conn connected a b capture_us tid irq'.split())
+    except (ValueError,UnicodeError,TypeError) as error:
+        return dict(version=1,scope=scope,complete=False,error=str(error),full_acceptance=False)
+    h=headers[0] if len(headers)==1 else None
+    checks=dict(one_header=bool(h),bounded_header=bool(h and h['version']==1 and
+        0<h['generation']<2**32 and h['capacity']==8 and 0<=h['used']<=8 and
+        all(0<=h[k]<2**32 for k in ('omitted','invalid','zero_clock')) and
+        h['scope']=='first-retired-prefix' and h['irq']==0),
+        exact_prefix=bool(h and len(entries)==h['used'] and
+            [v['index'] for v in entries]==list(range(h['used']))),
+        typed_entries=bool(h and all(v['version']==1 and v['generation']==h['generation'] and
+            1<=v['kind']<=5 and 0<=v['stage']<256 and 0<=v['conn']<65536 and
+            v['connected'] in (0,1) and all(0<=v[k]<2**32 for k in ('a','b')) and
+            0<v['capture_us']<2**64 and 0<v['tid']<2**32 and v['irq']==0 for v in entries)),
+        nonempty=bool(entries),no_overflow_or_invalid=bool(h and
+            h['omitted']==h['invalid']==h['zero_clock']==0))
+    complete=all(checks.values())
+    requests=[v for v in entries if v['kind']==1]
+    returns=[v for v in entries if v['kind']==2]
+    connected=[v for v in entries if v['kind']==3 and v['a']==1]
+    info=[v for v in entries if v['kind']==4]
+    def delta(before,after,same_task=False):
+        if not complete or len(before)!=1 or len(after)!=1:return None
+        a,b=before[0],after[0]
+        if a['generation']!=b['generation'] or b['capture_us']<a['capture_us'] or same_task and a['tid']!=b['tid']:return None
+        return b['capture_us']-a['capture_us']
+    return dict(version=1,scope=scope,checks=checks,header=h,entries=entries,complete=complete,
+        local_API_request_observed=bool(requests),API_return_raw=returns[0]['a'] if len(returns)==1 else None,
+        local_intervals_us=dict(request_to_return=delta(requests,returns,True),
+            request_to_connected=delta(requests,connected),connected_to_info=delta(connected,info)),
+        interval_semantics='task-entry samples including IRQ/preemption/probe; absent/ambiguous/reversed intervals remain null',
+        full_acceptance=False)
 
 
 def pc_value(text):
@@ -128,7 +174,13 @@ def campaign(path):
 
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('capture',type=Path);a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('capture',type=Path)
+    p.add_argument('--parent-prefix',action='store_true',help='decode one selected UART file only; no connection/PCM/failure acceptance')
+    a=p.parse_args()
+    if a.parent_prefix:
+        try:r=parent_entry_prefix(a.capture.read_bytes())
+        except OSError as e:r=dict(error=str(e),complete=False,full_acceptance=False)
+        print(json.dumps(r,indent=2));return 0 if r['complete'] else 1
     try:r=campaign(a.capture)
     except (OSError,ValueError,KeyError,TypeError) as e:r=dict(error=str(e),controlled_cleanup_pass=False,full_acceptance=False)
     print(json.dumps(r,indent=2));return 0 if r['controlled_cleanup_pass'] else 1
