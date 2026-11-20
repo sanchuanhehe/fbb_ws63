@@ -2882,3 +2882,9 @@ CYCLE_TIME身份、SOURCE_TIMING前8前缀、代次内不重叠范围及首末�
 下一复用pcm-rx-pair-diag.json完全相同两角色/2段3s/40s观察/0重试矩阵，唯诊断版本
 增加。先核当前pair-diag C T305/G301实际ELF/metadata静止，不用旧B。构建冻结后
 尽快实板读该接口，不追加无关纯软件前置，不把本项当传输性能修复或M0～M5完成。
+
+02d81163首个SDK在source_due_observe的goto跨局部初始化处触发原厂GCC
+-Wjump-misses-init，失败build-source-due-node1-20261120-r1保留，未烧录。已改
+等价早返回，原分桶与媒体决定不变；5项受影响relay/control sanitizer复测通过。
+既有2轮pair-diag control-result经新工具按JSON归一（tuple/array表示）完全相同，
+没有重判旧结果。SDK第二次构建前单独提交该编译兼容修正，不将主机通过称为SDK过。

@@ -2182,14 +2182,20 @@ static void source_due_observe(uint64_t now,uint32_t reasons,int held)
 {
     pcm_source_due_trace *d=&endpoint.source_due;
     source_due_count(&d->checks);
-    if(now<endpoint.origin) {source_due_count(&d->pre_origin);goto other;}
+    if(now<endpoint.origin) {
+        source_due_count(&d->pre_origin);if(held)source_due_count(&d->other);return;
+    }
     uint64_t elapsed=now-endpoint.origin;
     if((endpoint.node==1 && elapsed>=SOURCE_DURATION_US) || elapsed>=SOURCE_DURATION_US+UINT64_C(7000000)) {
-        source_due_count(&d->closed);goto other;
+        source_due_count(&d->closed);if(held)source_due_count(&d->other);return;
     }
     uint64_t offset=(uint64_t)endpoint.next*endpoint.format.interval_us;
-    if(offset>UINT64_MAX-endpoint.origin) {source_due_count(&d->unclassified);source_due_count(&d->invalid);goto other;}
-    if(now<endpoint.origin+offset) {source_due_count(&d->not_due);goto other;}
+    if(offset>UINT64_MAX-endpoint.origin) {
+        source_due_count(&d->unclassified);source_due_count(&d->invalid);if(held)source_due_count(&d->other);return;
+    }
+    if(now<endpoint.origin+offset) {
+        source_due_count(&d->not_due);if(held)source_due_count(&d->other);return;
+    }
     source_due_count(&d->due);
     if(!held) {source_due_count(&d->allowed);return;}
     source_due_count(&d->deferred);
@@ -2209,9 +2215,7 @@ static void source_due_observe(uint64_t now,uint32_t reasons,int held)
         source_due_count(&d->episodes);
     }
     w->last_us=now;w->last_host_due=endpoint.relay_host_due_us;w->last_reasons=reasons;
-    source_due_count(&w->queries);return;
-other:
-    if(held)source_due_count(&d->other);
+    source_due_count(&w->queries);
 }
 static void source_due_generated(uint32_t index,uint64_t now,pcm_source_skip *skip)
 {
