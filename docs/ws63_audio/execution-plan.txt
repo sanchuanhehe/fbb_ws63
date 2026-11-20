@@ -6984,3 +6984,11 @@ credit2成立。下一优先原Controller producer无效pair输入子原因/身�
 只复用已有时刻/通知；原让行/生成/绝对轴/STOP/无线参数不变。首末让行非连续等待，
 无观察仍UNKNOWN。81 C sanitizer/1570工具通过，SDK/实板待做，详post-phase末节。
 下一同固定两角色矩阵核最新诊断接口，不把metadata修复当PCM交付/高目标/AUTO完成。
+
+2026-11-20 source-due两角色实板完成02d81163/37782b92/361e1578：旧延后4054中真正
+源到期让行108，T56/49、G2/1；28个skip事件29个缺失源ordinal，保留16事件17ordinal
+身份，其余12未逐项结案。bit3兼有外部control与内部handoff续办，下一区分该身份并
+保留control_resume防饥饿，再做候选，不删除mask24。正式1352/消费1335/STOP17/补零
+1000，原FAIL保留，另第一轮G305 native late1原严格全normal门槛仍FAIL。4端资源0/
+credit2/CPU运行正常。当前source-due r2 C T305/G301 RELEASE；3213封存输入、11输出
+复算、旧4组重核及475MB缓存清理见post-phase末节。高目标/AUTO/M0～M5仍ACTIVE。

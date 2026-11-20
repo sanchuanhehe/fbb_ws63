@@ -3965,3 +3965,11 @@ AUTO/安全恢复/SLE/长测/RF/校准E2E/M0～M5未完成，详controller-clock
 原8条记录复用，不增PCM队列或读钟，未改调度分支。有关81 C sanitizer/1570工具过，
 SDK布局与两板待核。legacy0不逆向猜代次，first/last不是连续让行或单一原因。
 当前设备仍pair-diag C T305/G301 RELEASE；goal ACTIVE，高目标/AUTO/M0～M5未完成。
+
+2026-11-20 源到期/skip身份软件81相关+5修正sanitizer/1570工具、两r2 SDK各74审计、
+两角色硬件分账完成（02d81163/37782b92/361e1578），不算性能通过。T56/49到期让行、
+G2/1，16条保留跳帧身份跨源代次明确；剩12源ordinal仍缺逐项明细。bit3混合外部控制
+和内部handoff续办，下一以正常控制不饥饿为前提核查。正式646/706，消费637/698，
+STOP9/8，补零517/483。第一轮G305原生late1保留FAIL；4端安全退休/credit2确认。
+当前source-due r2 C T305/G301 RELEASE，未推广。3213证据索引/11输出复算/475MB缓存
+清理见post-phase。RF/校准E2E/高目标/AUTO/安全恢复/SLE/长测/M0～M5未完成。

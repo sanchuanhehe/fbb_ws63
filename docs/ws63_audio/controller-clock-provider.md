@@ -426,3 +426,13 @@ a3806676c068d227ff4449fb52c703c3d24ff931e83ca9f7a84edb42f50e0a63
 SOURCE_SKIP代次身份；不因定位到condition3就放宽clock guard或改缓存/r1/credit。
 高格式低时延/AUTO、正式交付率、资源恢复、安全、普通SLE、补零逐帧、校准E2E、
 RF/第三方及M0～M5长测仍未完成；本项只关闭8条查询的直接拒绝条件，goal ACTIVE。
+
+2026-11-20 后续source-due r2两轮（02d81163/37782b92/361e1578）继续使用原strict
+RX-only/PAIR版本1，未改采样或容差。T301/T305 PAIR37/40，保留8条仍condition3、
+span3579～3722us；其它69次未保留输入，不外推。新诊断不是性能对照或时钟修复。
+本次从实际ELF将IRQ47 handler0x14d400命名为dts_osal_gle_isr，静态通过0x183924
+slot间接调用，gle_isr_init_ram写入gle_isr；该slot未新读回。OsIntHandle对47调用
+ArchIntUnlock，不能排除嵌套抢占，PAIR总括号仍不可等同ROM纯轮询成本。
+第一轮G305事件late1为原严格时序失败，安全退休与时序分账；当前source-due r2 C
+T305/G301已RELEASE，4端资源0/credit2/CPU运行，原FAIL保留。完整计数、3213证据
+索引、原失败review及源等待下一改进边界见post-phase-budget末节，goal ACTIVE。

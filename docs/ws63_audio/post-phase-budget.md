@@ -2899,3 +2899,74 @@ node2 signed 390cbd345e0e3100acc5b016479d0b1b03105dbe727d60b8f30f031693efadd6
 直接读钟/radio/notify/alloc/打印；其作用域只是选定直接调用，不是完整CFG/IRQ成本。
 详source-due-sdk-20261120-r2/{freeze-summary.json,source-due-call-sites.json}及stack
 证据。下一按既有固定两轮实板，先用pair-diag C T305/G301镜像核资源静止。
+
+2026-11-20 源due身份两角色实板结果（02d81163/37782b92/361e1578）
+----------------------------------------------------------------
+复用固定两轮矩阵T301/G305、T305/G301，0重试，r2固件；每端两个名义3000ms源，
+40s仅观察。8个实际首末生成跨度2987326～3049932us。当前两板已正常RELEASE，
+装source-due r2 C诊断node1 T305/node2 G301；未推广该排序/诊断配置。
+
+| 端点 | checks | not_due | due allowed/deferred | 非due等旧让行other | due episodes/skip episodes |
+|---|---:|---:|---:|---:|---:|
+| T301 | 1697 | 1056 | 582/56 | 998 | 28/17 |
+| G305 | 1888 | 1276 | 610/2 | 987 | 2/0 |
+| T305 | 1668 | 1028 | 589/49 | 952 | 28/11 |
+| G301 | 1950 | 1340 | 608/1 | 1009 | 1/0 |
+
+合计旧deferred_host4054=到期让行108+非due等3946；108=dirty-only74+Host-hint-only6+
+两者28。所有59个已观察episode最终进入生成尝试，cancelled/active/invalid/saturated0。
+checks不是全部relay kicks，episode不是帧数或对端交付。总28个skip事件丢29个源
+ordinal，计数均在skip决定时有匹配wait；只有前缀16个事件/17个缺失ordinal保留了
+逐项身份与首末让行，剩余12个缺失ordinal不能逐帧结案，更不能据此断定唯一根因。
+T301前8条均源代次1，T305前7条代次1、第8条代次2，不能再按相同index混作一帧。
+T301前缀首个让行到生成尝试观察跨度6024～19559us、T305为6733～11729us，
+首个让行本身已比该ordinal到期晚582～4320/1344～4370us；不是连续阻塞/CPU耗时。
+last到真正源尝试又有2553～3228/2417～3763us未分解等待，不能只怪一个guard。
+
+直接源码补充：work.dirty bit0=retirement，bit1=submit，bit2=deadline，bit3=control，
+bit4=RX。ws63_native_work_defer_control()也把适配器内部“源flush后必须续办控制”
+写为bit3，与外部真实控制通知合并；源码pcm_handoff_enter/try保留下一Host回调必须
+完成正常控制的防饥饿语义。因此样本中的bit8不能直接命名为对端参数事务。
+下一应区分内部续办身份与真实外部控制，核查能否在不跳过正常control_resume、不
+推迟RX/sink、不增加队列的条件下提前准备纯PCM。不能简单删除mask24或控制续办，
+不能把所有source skip归因于该合并；须独立候选、正常状态重检和两角色实板对照。
+
+| 轮次 | public/本地过期/其它失败/native退休 | 正式/消费/STOP后取消/补零 |
+|---|---|---|
+| T301/G305 | 1192/453/32/707 | 646/637/9/517 |
+| T305/G301 | 1197/384/26/787 | 706/698/8/483 |
+
+2389提交=837本地过期+58其它本地失败+1494安全退休UNCONFIRMED。
+1494=2 native到peer offered UNKNOWN+9 RX blocked+1 copy STOP取消+6 BODY前其它+
+77 RX clock拒绝+40 Host准入晚+7 Host派发晚+1352正式交付。1352=1335消费+17 STOP
+取消，补零1000未全逐次归因。2个native错误与2个UNKNOWN数相同不代表一一对应。
+正式内容/重复/ISR应用回调错误0，16个有界CRC样本独立校验一致，非完整RF捕获。
+新PAIR T37/40，保留8条仍span3579～3722us，69次无原始详情；不是通过新trace修复。
+该轮不是有控制的前后性能对照，不能从更差/更好的计数推断诊断开销或策略因果。
+
+保留两轮原质量FAIL与G空DRAIN非空覆盖FAIL。独立复核新增发现第一轮G305的
+NATIVE_EVENT_FENCE normal640+late1=settled/next641；其余3端全normal。原全normal
+判据该端仍FAIL，不能以正常回收遮盖事件迟到。首次review的全normal断言失败保留
+review-attempt.py/log；完成负面复核只区分“计数安全退休”与“所有事件按时”，新增
+original_native_fence_pass=false，原控制验收器及control-result未改。无该次late的
+具体event时间，不能强行与某个UNKNOWN/补零对应。
+
+两轮首8 live map、同native epoch的STOP/START/最终RELEASE、正常phase协商和实际
+读回成立。4端13项native资源0，公开池0/credit2，worker分配/删除/释放各1、无pending/
+fault，CPU resumed；未强清或恢复复位。有限Host峰3912/8192；producer入口144B不变、
+source_due_cancel/count16/0B，静态组件154800B，不是ROM/IRQ/异常/堆/EM完整上界。
+IRQ47在该ELF实际符号是0x14d400 dts_osal_gle_isr（通过0x183924间接调用），
+gle_isr_init_ram静态将0x35b990 gle_isr写入该slot；运行slot未新读回，不把静态
+初始化当运行现场。OsIntHandle对47路径调用ArchIntUnlock，需考虑嵌套IRQ；这些是
+当前ELF静态证据，仍不能将PAIR墙钟全部归为原ROM忙等。
+
+证据：artifacts/ws63-audio/source-due-hardware-20261120-r1/summary.json及readiness-
+source-due-20261120-r1全部UART/flash/pre-postflight，SDK r1失败与r2身份均保留。
+纯离线复现（目标新目录）：
+python3 artifacts/ws63-audio/source-due-hardware-20261120-r1/review.py /tmp/ws63-source-due-recheck
+11文件独立和缓存清理后逐字节一致。3213输入索引SHA256：
+3239ec34ec5c72b2b7ff5a46edf50966aea0f43e6df0577ce71b660297f33c97
+旧2453/5587/4697/4419输入全量重核。仅删无引用的SDK/host CMake cache475273308B，
+其中root207219813、tmp268053495，清单/配置见source-due-cleanup-20261120-r1。
+当前仍仅原.gitignore及20个无关iso_probe未提交，无push。RF/第三方、校准E2E、
+高格式低时延/AUTO、安全恢复、普通SLE、逐帧补零及M0～M5长测继续ACTIVE未完成。
