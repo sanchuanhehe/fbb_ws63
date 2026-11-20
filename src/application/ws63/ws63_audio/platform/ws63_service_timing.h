@@ -10,7 +10,7 @@
 #ifdef WS63_AUDIO_PCM_TX_IRQ_COST
 #include "ws63_schedule_trace.h"
 #endif
-#ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
+#if defined(WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE) && !defined(WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK)
 typedef struct {
     audio_radio_task_sample clock;
     ws63_controller_clock_trace trace;
@@ -56,12 +56,19 @@ enum { WS63_REJECT_BUSY=0,WS63_REJECT_CREDIT,WS63_REJECT_QUEUE,WS63_REJECT_STATE
 #if !defined(WS63_AUDIO_PCM_BODY_PSK4M) || defined(WS63_AUDIO_PCM_CLOCK_CAPTURE) || defined(WS63_AUDIO_PCM_CLOCK_DEADLINE) || defined(WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE)
 #error RX clock trace requires the explicit PSK4M BODY with original TX/source clock policy
 #endif
-#ifdef WS63_AUDIO_PCM_RX_CLOCK_BUDGET
+#ifdef WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK
+#define WS63_RX_CLOCK_VERSION "3"
+#define WS63_RX_CLOCK_CONTINUATION "0"
+#define WS63_RX_CLOCK_POLLS "0"
+#elif defined(WS63_AUDIO_PCM_RX_CLOCK_BUDGET)
 #define WS63_RX_CLOCK_VERSION "2"
 #define WS63_RX_CLOCK_CONTINUATION "1"
 #else
 #define WS63_RX_CLOCK_VERSION "1"
 #define WS63_RX_CLOCK_CONTINUATION "0"
+#endif
+#ifndef WS63_RX_CLOCK_POLLS
+#define WS63_RX_CLOCK_POLLS "256"
 #endif
 enum { WS63_RX_CLOCK_TASK=1,WS63_RX_CLOCK_PROJECT=2,WS63_RX_CLOCK_SAMPLES=4 };
 typedef struct {
@@ -73,7 +80,11 @@ typedef struct {
     ws63_rx_clock_identity identity;
     audio_radio_instant target;
     audio_radio_task_sample sample; /* valid ONLY after successful task clock */
+#ifdef WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK
+    ws63_controller_clock_trace provider; /* actual copy query, never fake MMIO */
+#else
     ws63_task_clock_capture capture;
+#endif
     uint32_t parent;
     audio_result task_result,result;
     uint8_t stage,sample_valid;
@@ -82,6 +93,10 @@ typedef struct {
     ws63_rx_clock_failure current,records[WS63_RX_CLOCK_SAMPLES];
     uint32_t attempts,succeeded,failed[2],cause[2][WS63_REJECT_CODES],phase[6];
     uint32_t used,overflow,saturated;
+#ifdef WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK
+    uint32_t provider_reason[WS63_CC_REASONS];
+    uint64_t provider_max_age,provider_max_span;
+#endif
 #ifdef WS63_AUDIO_PCM_RX_CLOCK_BUDGET
     /* First2 successfully acquired continuations, not a PCM/callback queue.
      * A usable clock can still fail projection or subsequent media admission. */
@@ -110,7 +125,7 @@ typedef struct {
     audio_result native_read;
     ws63_native_tx_attempt native;
 #endif
-#ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
+#if defined(WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE) && !defined(WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK)
     ws63_service_controller_clock controller;
 #endif
 #ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
@@ -143,7 +158,7 @@ typedef struct {
 #ifdef WS63_AUDIO_PCM_ZERO_TRACE
     struct { uint64_t counter;uint32_t generation,ticket;unsigned stage,flags; } zero_last;
 #endif
-#ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
+#if defined(WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE) && !defined(WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK)
     ws63_service_controller_clock controller;
     ws63_service_controller_clock controller_sample[2][4];
     uint32_t controller_calls[2],controller_reason[2][WS63_CC_REASONS];
@@ -177,7 +192,8 @@ typedef struct {
 } ws63_service_timing;
 audio_result ws63_service_timing_project(ws63_service_timing *,uint16_t acb,uint32_t generation,audio_radio_instant);
 #ifdef WS63_AUDIO_PCM_RX_CLOCK_TRACE
-/* Same projection and256-poll clock ownership; identity is borrowed only for
+/* Same conditional projection; default clock retains256 polls, trace3 uses
+ * the strictly validated native Controller copy. Identity is borrowed only for
  * this synchronous call. Observation cannot retry, retarget or deliver media. */
 audio_result ws63_service_timing_project_rx(ws63_service_timing *,uint16_t,uint32_t,
     audio_radio_instant,const ws63_rx_clock_identity *);

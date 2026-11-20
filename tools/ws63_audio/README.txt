@@ -8341,3 +8341,15 @@ Periodic BODY PSK4M (default OFF):
   4f9334bb实板结论：仅完成A/B T301/G305，B222续取全超时、没有可用clock；
   默认OFF且不推广，保留作负对照，不能继续盲加等待。因T非空STOP覆盖未满足，
   角色交换未执行；原质量/lifecycle FAIL保留，独立资源静止另证。详情见上述文档。
+
+RX-only Controller copy (2026-11-20, default OFF):
+  --pcm-rx-controller-clock requires the traced PSK4M ready BODY recipe, excludes
+  RX budget/global provider. Uses existing ISR copy, no extra clock request;
+  TX/source/guard remain Host clock. Typed rx_controller_clock/capture1+trace3.
+  RX_CLOCK_PROVIDER/RX_PROVIDER_SCOPE are actual copy-query metadata, not MMIO.
+  rx_clock_evidence.observation(...,version=3) reads retired UART bytes; no device
+  actions. Overflow retained. Tests: test_rx_controller_clock.py; no devices.
+  configs/pcm-rx-controller-clock.json freezes ABBA inputs/stop coverage handling.
+  build_audio.py builds only; authorized flash/control_campaign reset/modify301/305.
+  Dependencies/repro and strict reference/age/no-fallback boundary:
+  docs/ws63_audio/clock-acquisition-budget.md. Not RF/calibrated timing/acceptance.

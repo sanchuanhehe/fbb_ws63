@@ -245,6 +245,8 @@ def main():
                       'pcm_body_media_return_version':m.get('pcm_body_media_return_version',0),
                       'pcm_tx_reject_cost_version':m.get('pcm_tx_reject_cost_version',0),
                       'pcm_input_single_lock_version':m.get('pcm_input_single_lock_version',0),
+                      'pcm_rx_controller_clock_version':m.get('pcm_rx_controller_clock_version',0),
+                      'pcm_rx_controller_capture_version':m.get('pcm_rx_controller_capture_version',0),
                       'pcm_rx_clock_budget_version':m.get('pcm_rx_clock_budget_version',0),
                       'pcm_rx_clock_trace_version':m.get('pcm_rx_clock_trace_version',0),
                       'pcm_body_psk4m_version':m.get('pcm_body_psk4m_version',0),

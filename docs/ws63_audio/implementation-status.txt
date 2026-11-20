@@ -3911,3 +3911,9 @@ A729正式=725消费+4STOP取消，补零458；B645=645+0、补零541；1805退�
 8有限3s源段非40s持续。详细计数/假设/未完成项见clock-acquisition-budget.md及
 rx-budget-hardware-20261120-r1；当前B301T/305G RELEASE。下一只RX复用Controller
 副本，保持strict reference，不能盲加轮询/IRQ等待。高目标/AUTO/M0～M5未完成。
+
+2026-11-20 RX-only Controller候选软件节点：native CAPTURE1仅发布原ISR副本，
+正式RX getter→query-now条件投影；旧global provider0，TX/source/guard原Host。
+first4失败查询+aggregate/overflow，正向RX沿原identity stamp；不伪造MMIO或fallback。
+75 C ASan/UBSan及1558工具初跑通过，SDK/实板待冻结。原A/B budget负结果和旧FAIL
+不变；高格式/低时延/AUTO/安全恢复/SLE/RF/长测均未完成。goal ACTIVE。

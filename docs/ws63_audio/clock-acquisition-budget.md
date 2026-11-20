@@ -337,3 +337,42 @@ clock证据4037输入亦匹配原b08bb60d…d8e3b7。原日志/失败/固件/ELF
 实验终止后仅清理无进程/cwd/fd引用的本轮SDK app输出和/tmp主机CMake缓存，保存
 清单/配置/脚本于rx-budget-cleanup-20261120-r1，逻辑427805760B（约408MiB），根分区
 可用约230GiB。未提交仍仅原.gitignore及20个iso_probe文件。M0～M5保持ACTIVE。
+
+2026-11-20 RX-only Controller-copy candidate（默认OFF，接26d237df负结果）
+
+先核对当前工作树/活动进程：无活动音频构建或HIL，外来.gitignore及20个iso_probe
+未覆盖。旧RX budget矩阵停止、不重跑。复用原native gle_isr一处既有读钟的副本，
+不新增ISR读钟、MMIO唤醒或引用刷新；getter及其严格parent/current reference/
+15ms年龄/1ms跨度限制不变。正式resolve_receive→project_rx_owned只改时钟来源为
+ws63_native_llcp_controller_clock，再以查询时的now_us做同一条件投影。成功副本
+时间早于RX不违规，但不代表物理校准。失败无Host latch fallback，不挪r1/门槛。
+TX提交、源时刻选择、普通project和guard保持原Host256poll；不在TX额外查副本。
+
+唯一新开关--pcm-rx-controller-clock，要求traced PSK4M ready BODY；编译native
+CAPTURE但抑制旧service级TX/RX观察器，排除global USE和RXbudget。manifest显式
+pcm_rx_controller_clock_version1、pcm_rx_controller_capture_version1、trace3；
+旧global capture/provider仍0，不能将两个capture作用域混读。配置及配对校验必须
+一致。生产默认不推广；原封装BODY3、F=B+4/D=F+3、320B/10ms、A3125/R6500、
+60ms/2ms/credit2、PHY和STOP/START语义均不变。无任何无线能力或恢复声明。
+
+沿原parent-lifetime RX trace记录每次getter原因、成功年龄/跨度最大值、first4
+失败实际查询stamp及sample_valid，再由资源退休后的任务出口打印。trace3不伪造
+Host MMIO记录，不输出RX_CLOCK_NATIVE/PHASE；RX_PROVIDER_SCOPE和RX_CLOCK_PROVIDER
+有独立version1。详情溢出明确保留。正向RX的原first4身份/clock/reference增加实际
+Controller stamp，普通TX仍按原验证；查询失败和后续条件投影失败分别对账。
+工作区主机1368B（限制2048，元数据非PCM队列），RISC实际值需SDK DWARF复算。
+
+初次必要软件验证75 C ASan/UBSan通过，覆盖原模式、实际native RX FIFO→BODY→
+正式PCM回调/sink、两个角色、重启/旧事件/退休，并新增查询失败无Host调用、输出
+不发布、忙/空identity拒绝、新stream不重置parent记录；Controller真实getter边界
+仍由native_controller_clock实际C覆盖。Controller/调度/安全/分配器等夹具边界不变，
+不等于ROM实际时序/两板/RF。工具1558项初跑通过；补充stage2样本反例后另留日志。
+命令/原始结果在artifacts/ws63-audio/rx-controller-software-20261120-r1。
+
+下一安全边界：同源码A/B四SDK审计，固定ABBA两角色（每端2段标称3s，40s仅观察，
+不重试），配方tools/ws63_audio/configs/pcm-rx-controller-clock.json。新矩阵预先
+区分合法空STOP尾帧的非空覆盖失败与运行安全：仅nonempty_tail_exercised为false，
+其余状态/策略/对账/重启/静止均成立时可接下一轮；原tail/质量FAIL不改。map身份、
+安装读回、资源、CPU或其他协议失败仍停止。不是恢复旧预算矩阵，也不是放宽M0～M5。
+当前尚无新候选实板；不拿1440B opaque或旧U结果替代。高格式/低时延/AUTO、安全恢复/
+SLE/长测/RF/校准E2E继续未完成，goal ACTIVE。

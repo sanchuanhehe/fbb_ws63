@@ -348,7 +348,7 @@ def radio_anchor_path(rows,path):
     return result
 
 
-def service_timing_paths(rows,source_budget=False,clock_provider=False,*,body_periodic=False,ready_project=False):
+def service_timing_paths(rows,source_budget=False,clock_provider=False,*,body_periodic=False,ready_project=False,rx_only=False):
     """Each sequential clock/collection/publication frontier stays separate."""
     paths={
         'tx_collection_arithmetic':['ws63_service_channel_submit_origin','ws63_service_timing_submit',
@@ -411,6 +411,8 @@ def service_timing_paths(rows,source_budget=False,clock_provider=False,*,body_pe
     if ready_project and any(r['name']=='ws63_native_llcp_task_clock_rx_budgeted' for r in rows):
         paths['rx_timed_continuation']=['resolve_receive','ws63_service_timing_project_rx','project_rx_owned',
             'ws63_native_llcp_task_clock_rx_budgeted','task_clock_owned','ws63_native_clock_continue']
+    if rx_only:
+        paths['rx_timed_capture']=['resolve_receive','ws63_service_timing_project_rx','project_rx_owned','ws63_native_llcp_controller_clock','audio_radio_unproject']
     return {name:path_evidence(rows,clock_path(rows,radio_anchor_path(rows,path))) for name,path in paths.items()}
 
 
@@ -565,7 +567,7 @@ def audit(build, out):
     if available.intersection(('ws63_service_timing_project','ws63_service_timing_project_rx')):
         ready=json.loads((build/'manifest.json').read_text()).get('pcm_ready_project_version',0)==1
         report['service_timing_paths']=service_timing_paths(rows,'plan_source_phase' in available,clock_provider,
-            body_periodic=json.loads((build/'manifest.json').read_text()).get('pcm_body_periodic_version',0)==1,ready_project=ready)
+            body_periodic=json.loads((build/'manifest.json').read_text()).get('pcm_body_periodic_version',0)==1,ready_project=ready,rx_only=json.loads((build/'manifest.json').read_text()).get('pcm_rx_controller_clock_version',0)==1)
         if ready:report['rx_ready_projection_boundary']=dict(
             indirect_callback='push_framed -> resolve_receive; prepare frames remain held',
             whole_peak_bound_proven=False,

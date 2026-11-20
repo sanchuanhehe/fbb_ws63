@@ -98,7 +98,7 @@ static void capture(void)
         .remote_tick=remote,.local_tick=remote,.interval_ticks=80,.observed_us=group5_begin-10000,.role=(uint8_t)role_now},
         .local_tick=remote,.remote={remote,0},.before_us=group5_begin-10000,.after_us=group5_begin-9996};
 }
-#ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE
+#if defined(WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE) || defined(WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK)
 static unsigned controller_queries;
 /* Actual provider admission is covered separately by native_controller_clock.
  * This device fixture supplies a consistent older coarse/TCXO pair, not a
@@ -192,7 +192,7 @@ static audio_iob_service_timing open_model_channel(unsigned role,unsigned *initi
     assert(!audio_ws63_pcm_peer_supported(owner.ap,(uint8_t)role_now,&wrong));
     return t;
 }
-#ifdef WS63_AUDIO_PCM_RX_CLOCK_TRACE
+#if defined(WS63_AUDIO_PCM_RX_CLOCK_TRACE) && !defined(WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK)
 static void rx_clock_failure_model(void)
 {
     static ws63_service_timing probe;
@@ -265,6 +265,46 @@ static void rx_clock_failure_model(void)
     rx_task_capture=(ws63_task_clock_capture){0};
 }
 #endif
+#ifdef WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK
+static void rx_copy_failure_model(void)
+{
+    uint64_t saved_now=now;now=rx_task_sample.after_us+500u;
+    static ws63_service_timing probe;
+    const ws63_rx_clock_identity id={.sdu=5,.counter=5,.group=5,.native_base=5,
+        .stream=1,.rx_epoch=1,.native_epoch=1,.host_us=now,.event=5,.sed_group=5};
+    audio_radio_instant target=rx_task_sample.remote;target.coarse=(target.coarse+32u)&AUDIO_RADIO_MASK;
+    unsigned host_before=rx_task_calls,queries_before=controller_queries;
+    assert(ws63_service_timing_project_rx(&probe,0,owner.generation,target,&id)==AUDIO_OK);
+    audio_radio_task_window saved=probe.projected;
+    assert(probe.rx_clock.current.provider.valid && probe.rx_clock.current.sample_valid);
+    const audio_result errors[]={AUDIO_E_BUSY,AUDIO_E_STALE,AUDIO_E_TIMEOUT,AUDIO_E_CONTEXT};
+    for(unsigned n=0;n<6;n++) {
+        if(n<4)rx_task_result=errors[n];else rx_task_sample.remote.coarse^=1u;
+        assert(ws63_service_timing_project_rx(&probe,0,owner.generation,target,&id)!=AUDIO_OK);
+        if(n>=4)rx_task_sample.remote.coarse^=1u;
+        assert(!memcmp(&probe.projected,&saved,sizeof(saved)) && !probe.busy);
+        assert(probe.rx_clock.current.sample_valid==(n>=4));
+        if(n<4)assert(!probe.rx_clock.current.sample.reference.generation);
+        rx_task_result=AUDIO_OK;
+    }
+    assert(rx_task_calls==host_before && controller_queries==queries_before+7u &&
+        probe.rx_clock.attempts==7 && probe.rx_clock.failed[0]==4 && probe.rx_clock.failed[1]==2 &&
+        probe.rx_clock.used==4 && probe.rx_clock.overflow==2 && probe.rx_clock.succeeded==1 &&
+        probe.rx_clock.provider_reason[WS63_CC_OK]==3 && probe.rx_clock.provider_reason[WS63_CC_REFERENCE]==4);
+    probe.busy=1;
+    assert(ws63_service_timing_project_rx(&probe,0,owner.generation,target,&id)==AUDIO_E_CONTEXT);
+    probe.busy=0;
+    assert(ws63_service_timing_project_rx(&probe,0,owner.generation,target,NULL)==AUDIO_E_ARGUMENT &&
+        controller_queries==queries_before+7u && rx_task_calls==host_before);
+    ws63_rx_clock_identity next=id;next.stream=2;next.rx_epoch=2;
+    assert(ws63_service_timing_project_rx(&probe,0,owner.generation,target,&next)==AUDIO_OK &&
+        probe.rx_clock.attempts==8 && probe.rx_clock.records[0].identity.stream==1);
+    unsigned q=controller_queries;
+    assert(ws63_service_timing_project(&probe,0,owner.generation,target)==AUDIO_OK &&
+        rx_task_calls==host_before+1u && controller_queries==q && probe.rx_clock.attempts==8);
+    now=saved_now;
+}
+#endif
 int main(int argc,char **argv)
 {
     assert(argc==2);unsigned role=(unsigned)strtoul(argv[1],NULL,10),created=0;
@@ -275,7 +315,9 @@ int main(int argc,char **argv)
     assert(audio_core_init(&core,&backend,&callbacks)==AUDIO_OK);
     for(audio_operation op=AUDIO_DISCOVER;op<=AUDIO_ENABLE;op=(audio_operation)(op+1))operation(op);
     capture();
-#ifdef WS63_AUDIO_PCM_RX_CLOCK_TRACE
+#ifdef WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK
+    rx_copy_failure_model();
+#elif defined(WS63_AUDIO_PCM_RX_CLOCK_TRACE)
     rx_clock_failure_model();
 #endif
     ws63_native_rx old={0};audio_stream_handle old_stream={0};

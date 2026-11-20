@@ -503,7 +503,7 @@ def runtime_time_observation(data,parent,generation):
         exercised=exercised,observation_pass=bool(exercised and s['clock_errors']==c['invalid']==0),full_acceptance=False)
 
 
-def linked_service_timing(assembly,source_budget=False,projected_context=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,radio_anchor=False,*,media_update=False,retirement_join=False,receipt=False,body_periodic=False,symbols=None,ready_project=False,rx_clock_trace=False,rx_clock_budget=False):
+def linked_service_timing(assembly,source_budget=False,projected_context=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,radio_anchor=False,*,media_update=False,retirement_join=False,receipt=False,body_periodic=False,symbols=None,ready_project=False,rx_clock_trace=False,rx_clock_budget=False,rx_controller=False):
     bodies={}
     for address,name,code in re.findall(r'^([0-9a-f]+) <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S):
         bodies.setdefault(name,[]).append((address,code))
@@ -527,8 +527,9 @@ def linked_service_timing(assembly,source_budget=False,projected_context=False,r
         'wake_receive_query':'arm_stream_deadline audio_ws63_host_next_receive',
         'wake_absolute_timer':'arm_stream_deadline ws63_native_deadline_at',
         'query_owned_pool':'ws63_service_channel_next_delivery audio_periodic_next_delivery'}
-    if any(type(v) is not bool for v in (source_budget,projected_context,receive_budget,clock_capture,clock_deadline,clock_provider,late_complete,radio_anchor,media_update,retirement_join,receipt,body_periodic,ready_project,rx_clock_trace,rx_clock_budget)):
+    if any(type(v) is not bool for v in (source_budget,projected_context,receive_budget,clock_capture,clock_deadline,clock_provider,late_complete,radio_anchor,media_update,retirement_join,receipt,body_periodic,ready_project,rx_clock_trace,rx_clock_budget,rx_controller)):
         raise ValueError('explicit source budget/projection selections required')
+    if rx_controller and (not rx_clock_trace or rx_clock_budget or clock_provider):raise ValueError('RX-only source requires its trace, excludes other clock owners')
     if media_update:
         required['owned_submit']='ws63_service_channel_submit_origin ws63_service_update_submit'
         required.update(media_base='ws63_service_update_submit ws63_service_timing_submit',
@@ -608,6 +609,11 @@ def linked_service_timing(assembly,source_budget=False,projected_context=False,r
             ordinary_clock_wrapper='ws63_native_llcp_task_clock ws63_native_llcp_task_clock_observed',
             bounded_observed_clock='ws63_native_llcp_task_clock_observed ws63_native_clock_latch_observed',
             ordinary_latch_wrapper='ws63_native_clock_latch ws63_native_clock_latch_observed')
+        if rx_controller:
+            if rx_clock_budget:raise ValueError('RX Controller cannot continue a Host request')
+            required['rx_actual_clock']='project_rx_owned ws63_native_llcp_controller_clock'
+            required.pop('bounded_observed_clock')
+            required['quiet_RX_point']='rx_clock_report rx_clock_point'
         if rx_clock_budget:
             required.update(rx_actual_clock='project_rx_owned ws63_native_llcp_task_clock_rx_budgeted',
                 rx_budget_owner='ws63_native_llcp_task_clock_rx_budgeted task_clock_owned',
@@ -847,7 +853,7 @@ def periodic_body_scope(data,parent,generation,epoch,role,wire,*,body_budget=Non
         full_phy_derived=False,header_owner_proven=False,standard_RF_proven=False,full_acceptance=False)
 
 
-def service_timing_observation(data,generation,stream,epoch,role,wire,source_budget=False,clock_provider=0,*,body_periodic=False,body_budget=None,rx_identity_diagnostic_version=1,body_psk4m_version=0):
+def service_timing_observation(data,generation,stream,epoch,role,wire,source_budget=False,clock_provider=0,*,body_periodic=False,body_budget=None,rx_identity_diagnostic_version=1,body_psk4m_version=0,rx_controller=0):
     """Join by actual owned ticket/group; never infer matching adjacent pulses."""
     if (any(type(v) is not int or not 0<v<2**32 for v in (generation,stream,epoch)) or
         type(role) is not int or role not in (0,1) or type(wire) is not bytes or len(wire)!=56 or type(source_budget) is not bool):
@@ -859,10 +865,11 @@ def service_timing_observation(data,generation,stream,epoch,role,wire,source_bud
         raise ValueError('explicit PSK4M BODY observation owner required')
     if type(rx_identity_diagnostic_version) is not int or rx_identity_diagnostic_version not in (1,2) or rx_identity_diagnostic_version==2 and not body_periodic:
         raise ValueError('RX diagnostic2 requires explicit periodic BODY')
+    if type(rx_controller) is not int or rx_controller not in (0,1) or rx_controller and (not body_periodic or clock_provider):raise ValueError('typed RX-only source requires ordinary TX BODY')
     pcm_bytes=320 if body_periodic else 1440
     a=acceptance_observation(data,generation,stream,323 if body_periodic else pcm_bytes,body_periodic=body_periodic)
     counter=native_tx_counter_observation(data,1,generation,stream)
-    rx=rx_task_window_observation(data,generation,epoch,role,wire,clock_provider,diagnostic_version=rx_identity_diagnostic_version)
+    rx=rx_task_window_observation(data,generation,epoch,role,wire,rx_controller or clock_provider,diagnostic_version=rx_identity_diagnostic_version)
     s=_row(data,'SERVICE_TIMING_SCOPE','generation source_generation version anchor_us reference_us phase_us setup_us grace_us attempts accepted rejected rx_mapped clock_errors origins origin_valid samples bound_verified irq','PCM')
     r1=_row(data,'RX_R1_SCOPE','generation source_generation epoch held dispatches late incomplete rejected_late clock_errors backwards samples irq','PCM')
     bits=int.from_bytes(wire,'little');instant=(bits>>16)&0xffffffff;g=(bits>>48)&65535
@@ -1103,6 +1110,7 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
         raise ValueError('one owned normal READY and exact accepted56B wire required')
     kwargs={'body_budget':profile['timing_budget']} if profile['timing_budget']['version']==2 else {}
     kwargs['rx_identity_diagnostic_version']=profile['rx_identity_diag_version']
+    if profile.get('rx_controller_clock_version'):kwargs['rx_controller']=profile['rx_controller_clock_version']
     if profile.get('body_psk4m_version'):kwargs['body_psk4m_version']=profile['body_psk4m_version']
     result=service_timing_observation(data,parent,generation,epoch,role,bytes.fromhex(wires[0].decode()),True,profile['controller_clock_provider_version'],body_periodic=True,**kwargs)
     if profile.get('rx_clock_trace_version'):

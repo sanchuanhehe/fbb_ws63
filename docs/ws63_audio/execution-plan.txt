@@ -6929,3 +6929,9 @@ M0～M5 ACTIVE未完。结束后删除无引用可重建缓存约400MiB，固件
 补零458，B645/645/0/541；两轮1805退休UNCONFIRMED。8源段约3s非40s连续。
 下一优先复用Controller副本，仅RX隔离，不动TX/source/guard或放宽same-reference；
 旧U81是T TX拒绝、8是G RX，避免误归因。所有原高目标/AUTO/M0～M5继续ACTIVE。
+
+2026-11-20 接26d237df：RX-only Controller-copy默认OFF候选复用已验证native getter，
+正式RX使用同current reference/age限制，失败关闭，无Host fallback；普通TX/source/
+guard不变，不增加ISR读钟。75相关C sanitizer及1558工具初跑通过；四SDK→新固定
+ABBA两角色是下一硬件节点，不再追加无依据大模型。旧预算矩阵/失败不改，详
+clock-acquisition-budget.md及pcm-rx-controller-clock.json。高目标/AUTO/M0～M5 ACTIVE。

@@ -261,7 +261,9 @@ static inline __attribute__((always_inline)) audio_result project_identity(ws63_
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
         p->task_result=p->window_result=timed;
         p->task_clock=s->timing.clock;
-#ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE
+#ifdef WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK
+        p->controller=s->timing.rx_clock.current.provider;p->controller_result=s->timing.rx_clock.current.task_result;
+#elif defined(WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE)
         p->controller=s->timing.controller.trace;p->controller_result=s->timing.controller.result;
 #endif
         if(timed==AUDIO_OK)p->task_window=s->timing.projected;

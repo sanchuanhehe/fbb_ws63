@@ -208,7 +208,7 @@ typedef struct {
     audio_radio_task_window task_window;
     uint64_t host_observed_us;
     audio_result task_result,window_result;
-#ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE
+#if defined(WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE) || defined(WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK)
     ws63_controller_clock_trace controller;
     audio_result controller_result;
 #endif

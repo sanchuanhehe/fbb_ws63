@@ -1,6 +1,9 @@
 #ifndef WS63_CONTROLLER_CLOCK_H
 #define WS63_CONTROLLER_CLOCK_H
 #include "audio_radio_time.h"
+#if defined(WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK) && (!defined(WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE) || !defined(WS63_AUDIO_PCM_RX_CLOCK_TRACE) || defined(WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE) || defined(WS63_AUDIO_PCM_RX_CLOCK_BUDGET))
+#error RX-only Controller source requires native capture/own trace, excludes other providers
+#endif
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE
 #define WS63_CONTROLLER_CLOCK_TEXT "2"

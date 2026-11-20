@@ -15,7 +15,8 @@ NAMES=('gle_isr','__wrap_dts_gle_read_cur_clock','ws63_native_llcp_clock_observe
        'ws63_service_timing_project','ws63_service_timing_origin')
 
 
-def audit_selected(selected,provider=False):
+def audit_selected(selected,provider=False,*,rx_only=False):
+    if type(rx_only) is not bool or rx_only and provider:raise ValueError("explicit separate RX-only source required")
     if type(provider) is not bool:raise ValueError('explicit provider selection required')
     def body(n):return selected[n]['instructions']
     def sites(n,target):
@@ -47,13 +48,20 @@ def audit_selected(selected,provider=False):
         wrapper_checks_isr=bool(sites('__wrap_dts_gle_read_cur_clock','osal_in_interrupt')),
         wrapper_pairs_native_sample=len(sites('__wrap_dts_gle_read_cur_clock','ws63_native_llcp_clock_observed'))==1,
         wrapper_uses_two_tcxo_sites=len(sites('__wrap_dts_gle_read_cur_clock','uapi_tcxo_get_us'))==2,
-        producer_checks_isr=bool(sites('ws63_native_llcp_clock_observed','osal_in_interrupt')),
-        task_observer_uses_copy=bool(sites('controller_observe','ws63_native_llcp_controller_clock')),
-        tx_observes_copy=bool(sites('ws63_service_timing_submit','controller_observe')),
-        rx_observes_copy=bool(sites('ws63_service_timing_project','controller_observe')),
-        tx_still_uses_old_clock=bool(sites('ws63_service_timing_submit','ws63_native_llcp_task_clock_observed')),
-        rx_still_uses_old_clock=bool(sites('ws63_service_timing_project','ws63_native_llcp_task_clock')),
-        origin_still_uses_old_clock=bool(sites('ws63_service_timing_origin','ws63_native_llcp_task_clock')))
+        producer_checks_isr=bool(sites('ws63_native_llcp_clock_observed','osal_in_interrupt')))
+    if rx_only:
+        checks.update(rx_uses_copy=bool(sites('project_rx_owned','ws63_native_llcp_controller_clock')),
+            tx_retains_Host_clock=bool(sites('ws63_service_timing_submit','ws63_native_llcp_task_clock')),
+            origin_still_uses_old_clock=bool(sites('ws63_service_timing_origin','ws63_native_llcp_task_clock')),
+            RX_no_direct_host_latch_or_fallback=not any(o=='jalr' or re.search(r'<[^>]*(?:task_clock|clock_latch|clock_continue|dts_gle_read)[^>]*>',v) for _,o,v in body('project_rx_owned')))
+    else:
+        checks.update(
+            task_observer_uses_copy=bool(sites('controller_observe','ws63_native_llcp_controller_clock')),
+            tx_observes_copy=bool(sites('ws63_service_timing_submit','controller_observe')),
+            rx_observes_copy=bool(sites('ws63_service_timing_project','controller_observe')),
+            tx_still_uses_old_clock=bool(sites('ws63_service_timing_submit','ws63_native_llcp_task_clock_observed')),
+            rx_still_uses_old_clock=bool(sites('ws63_service_timing_project','ws63_native_llcp_task_clock')),
+            origin_still_uses_old_clock=bool(sites('ws63_service_timing_origin','ws63_native_llcp_task_clock')))
     if provider:
         del checks['tx_still_uses_old_clock'];del checks['rx_still_uses_old_clock']
         for n in ('ws63_service_timing_submit','ws63_service_timing_project','controller_observe'):
@@ -63,14 +71,15 @@ def audit_selected(selected,provider=False):
         checks[name+'_no_direct_radio_alloc_callback_log']=not any(o=='jalr' or re.search(
             r'<[^>]*(?:dts_gle_read|clock_latch|printk|alloc|notify|callback)[^>]*>',v) for _,o,v in body(name))
     if not all(checks.values()):raise ValueError('native clock copy ABI witness failed: '+repr(checks))
-    return dict(version=2 if provider else 1,scope='selected exact ELF FUNC call sites and literal only; not complete CFG/ROM/IRQ WCET proof',
-        expected_return_pc=expected,rom_clock=ROM_CLOCK,checks=checks,execute=provider,full_acceptance=False)
+    return dict(**({"rx_only_version":1} if rx_only else {}),version=2 if provider else 1,scope='selected exact ELF FUNC call sites and literal only; not complete CFG/ROM/IRQ WCET proof',
+        expected_return_pc=expected,rom_clock=ROM_CLOCK,checks=checks,execute=provider or rx_only,full_acceptance=False)
 
 
-def linked_controller_clock(build,provider=False):
+def linked_controller_clock(build,provider=False,*,rx_only=False):
     layout=image_layout(build)
-    selected=selected_functions(layout,(build/'linked.asm').read_text(),NAMES)
-    result=audit_selected(selected,provider)
+    names=(NAMES[:4]+('project_rx_owned','ws63_service_timing_submit','ws63_service_timing_origin')) if rx_only else NAMES
+    selected=selected_functions(layout,(build/'linked.asm').read_text(),names)
+    result=audit_selected(selected,provider,rx_only=rx_only)
     return dict(**result,elf_sha256=layout['elf_sha256'],selected=selected)
 
 

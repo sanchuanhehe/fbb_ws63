@@ -3,9 +3,9 @@ from secure_pcm_evidence import _row
 
 
 def observation(data,parent,*,version=1):
-    if type(version) is not int or version not in (1,2):raise ValueError("typed RX clock trace revision1/2 required")
+    if type(version) is not int or version not in (1,2,3):raise ValueError("typed RX clock trace revision1/2/3 required")
     from wake_budget_evidence import rows
-    checks={};records=[];native=[];samples=[];causes=[];phases=[];all_native=[];all_samples=[]
+    checks={};records=[];native=[];providers=[];samples=[];causes=[];phases=[];all_native=[];all_samples=[]
     scope=_row(data,'RX_CLOCK_SCOPE','version parent attempts succeeded task_failed project_failed samples capacity overflow saturated initial_polls continuation irq','PCM')
     try:
         causes=rows(data,'RX_CLOCK_CAUSE','version parent stage class count irq')
@@ -13,13 +13,14 @@ def observation(data,parent,*,version=1):
         records=rows(data,'RX_CLOCK_FAILURE','version slot parent stream rx_epoch native_epoch sdu counter group base event sed_group host_us enqueue_before_us enqueue_after_us dequeued_us target fine stage task_result result sample_valid irq')
         native=rows(data,'RX_CLOCK_NATIVE','version slot parent phase valid time_valid span_over result before_us after_us reference latch_valid initial last polls requested irq')
         samples=rows(data,'RX_CLOCK_SAMPLE','version slot parent before_us after_us tick remote fine ref_generation ref_sequence ref_local ref_remote ref_fine ref_event ref_observed_us ref_interval ref_role irq')
+        if version==3:providers=rows(data,'RX_CLOCK_PROVIDER',PROVIDER_FIELDS)
         all_native=native;all_samples=samples
         native=[r for r in native if r.get('kind',0)==0];samples=[r for r in samples if r.get('kind',0)==0]
         checks['syntax']=True
     except ValueError:checks['syntax']=False
     checks['owner_and_policy']=bool(type(parent) is int and parent>0 and scope and scope['version']==version and
         scope['parent']==parent and scope['irq']==0 and scope.get('lifetime')=='parent' and scope['capacity']==4 and
-        scope['initial_polls']==256 and scope['continuation']==int(version==2) and scope['saturated']==0 and all(
+        scope['initial_polls']==(0 if version==3 else 256) and scope['continuation']==int(version==2) and scope['saturated']==0 and all(
             type(v) is int and 0<=v<2**32 for k,v in scope.items() if k not in ('lifetime',)))
     checks['rows_owned']=all(r['version']==version and r['parent']==parent and r['irq']==0 for r in causes+phases+records+native+samples)
     checks['cause_dictionary']=len({(r['stage'],r['class']) for r in causes})==len(causes) and all(
@@ -28,9 +29,9 @@ def observation(data,parent,*,version=1):
     failed=scope['task_failed']+scope['project_failed'] if scope else -1
     checks['count_closure']=bool(scope and scope['attempts']==scope['succeeded']+failed and
         all(sum(r['count'] for r in causes if r['stage']==stage)==scope[key] for stage,key in ((1,'task_failed'),(2,'project_failed'))) and
-        sum(r['count'] for r in phases)==failed and scope['samples']==min(4,failed) and scope['overflow']==max(0,failed-4))
+        (not phases if version==3 else sum(r['count'] for r in phases)==failed) and scope['samples']==min(4,failed) and scope['overflow']==max(0,failed-4))
     slots=list(range(min(4,max(0,failed))))
-    checks['prefix_complete']=bool(scope and [r['slot'] for r in records]==slots and [r['slot'] for r in native]==slots and
+    checks['prefix_complete']=bool(scope and [r['slot'] for r in records]==slots and [r['slot'] for r in (providers if version==3 else native)]==slots and
         [r['slot'] for r in samples]==[r['slot'] for r in records if r['sample_valid']==1])
     checks['prefix_valid']=all(0<r['stream']<2**32 and 0<r['rx_epoch']<2**32 and 0<r['native_epoch']<2**32 and
         0<=r['sdu']<2**39 and 0<=r['counter']<2**39 and 0<=r['group']<2**39 and 0<=r['base']<2**39 and
@@ -56,6 +57,10 @@ def observation(data,parent,*,version=1):
                 elif capture['requested'] and capture['polls']==256 and capture['last']&(1<<31):reason='latch_256_poll_pending'
         diagnoses.append(dict(slot=record['slot'],reason=reason,record=record,capture=capture))
     extra={}
+    if version==3:
+        copy=_provider(data,parent,scope,records,providers,samples)
+        extra['provider']=copy;checks['RX_copy_evidence']=copy['observation_pass']
+        diagnoses=[dict(slot=p['slot'],reason=('conditional_projection' if r['stage']==2 else PROVIDER_REASONS[p['reason']]),record=r,provider=p) for r,p in zip(records,providers) if p['reason'] in range(7)]
     if version==2:
         budget=_budget(data,parent,scope,records,all_native,all_samples)
         extra['budget']=budget;checks['RX_budget_evidence']=budget['observation_pass']
@@ -128,3 +133,51 @@ def _budget(data,parent,scope,failures,captures,samples):
     return dict(checks=checks,observation_pass=all(checks.values()),record=policy,stops=stops,rescues=details,transactions=transactions,
         all_rescue_details_complete=bool(policy and policy['omitted']==0 and all(checks.values())),
         scope='Same RX latch transaction only. Usable clock is not media acceptance, calibrated timing, RF or whole-IRQ bound.',full_acceptance=False)
+
+
+PROVIDER_FIELDS='version slot parent stream counter result reason valid now_us before_us after_us sequence reference current_reference local seen stored invalid irq'
+PROVIDER_REASONS=('usable','empty','reference','age','pair','project','admission')
+
+def _provider(data,parent,scope,points,providers,samples):
+    checks={};details=[]
+    policy=_row(data,'RX_PROVIDER_SCOPE','version parent calls usable empty reference age pair project admission max_age_us max_span_us age_limit_us span_limit_us Host_latch fallback bound_verified irq','PCM')
+    checks['policy']=bool(policy and policy['version']==1 and policy['parent']==parent and policy['irq']==0 and
+        all(type(v) is int and 0<=v<2**64 for v in policy.values()) and
+        policy['Host_latch']==policy['fallback']==policy['bound_verified']==0 and
+        policy['age_limit_us']==15000 and policy['span_limit_us']==1000 and
+        policy['max_age_us']<=15000 and policy['max_span_us']<=1000 and
+        (policy['usable'] or policy['max_age_us']==policy['max_span_us']==0))
+    checks['closure']=bool(scope and policy and policy['calls']==scope['attempts']==sum(policy[k] for k in PROVIDER_REASONS) and
+        policy['usable']==scope['succeeded']+scope['project_failed'] and
+        scope['task_failed']==sum(policy[k] for k in PROVIDER_REASONS[1:]))
+    checks['no_host_or_mixed_provider_records']=not any(b'[AUDIOPCM] '+tag in data for tag in
+        (b'RX_CLOCK_NATIVE ',b'RX_CLOCK_PHASE ',b'CONTROLLER_CLOCK_SCOPE ',b'CONTROLLER_CLOCK ',b'RX_CLOCK_BUDGET '))
+    checks['prefix_identity']=len(providers)==len(points) and all(p['version']==1 and p['parent']==parent and p['irq']==0 and
+        all(type(v) is int and (-(1<<31)<=v<(1<<31) if k=='result' else 0<=v<2**64) for k,v in p.items()) and
+        p['slot']==r['slot'] and p['stream']==r['stream'] and p['counter']==r['counter'] and p['result']==r['task_result'] and
+        p['reason'] in range(7) and p['valid'] in (0,1) and bool(p['valid'])==(p['reason']==0)==(p['result']==0) and
+        p['stored']+p['invalid']==p['seen'] and p['sequence']<=p['stored'] and p['local']<2**30
+        for r,p in zip(points,providers))
+    checks['prefix_aggregate']=bool(policy and all(sum(p['reason']==n for p in providers)<=policy[key] for n,key in enumerate(PROVIDER_REASONS)))
+    try:
+        sm={r['slot']:r for r in samples}
+        for r,p in zip(points,providers):
+            if not p['valid']:continue
+            if not (0<p['before_us']<=p['after_us']<=p['now_us'] and p['sequence'] and p['reference']==p['current_reference']>0 and
+                p['now_us']-p['after_us']<=policy['max_age_us']<=15000 and
+                p['after_us']-p['before_us']<=policy['max_span_us']<=1000):raise ValueError('copy bracket/age/reference')
+            a=sm[r['slot']]
+            if (a.get('kind',0)!=0 or a['ref_generation']!=parent or a['ref_sequence']!=p['reference'] or a['tick']!=p['local'] or
+                (a['before_us'],a['after_us'])!=(p['before_us'],p['after_us'])):raise ValueError('copy sample join')
+            if (not 0<a['ref_observed_us']<=a['before_us'] or p['now_us']-a['ref_observed_us']>100000 or
+                any(not 0<=a[k]<2**30 for k in ('tick','remote','ref_local','ref_remote')) or
+                any(not 0<=a[k]<125 for k in ('fine','ref_fine')) or a['ref_role'] not in (0,1) or
+                not 0<a['ref_interval']<2**16 or not 0<=a['ref_event']<2**16):raise ValueError('invalid copied reference fields')
+            window=None  # result is explicitly projection failure; positive RX windows checked separately
+            # Only failed projections are sampled here: preserve invalid model
+            # evidence as a failure, don't require it to reconstruct successfully.
+            details.append(dict(identity=r,provider=p,sample=a,conditional_window=window))
+        checks['sample_join']=True
+    except (KeyError,TypeError,ValueError):checks['sample_join']=False
+    return dict(record=policy,checks=checks,observation_pass=all(checks.values()),points=providers,details=details,
+        scope='RX-only actual Controller copy query, strict current reference; no Host fallback. Failure prefix only; successful RX samples use RX_IDENTITY. Not physical calibration or RF.',full_acceptance=False)
