@@ -24,6 +24,13 @@ int main(void)
         if(start<2000 || end>9500) {assert(r==AUDIO_E_RESOURCE && !memcmp(&p,&before,sizeof(p)));rejected_count++;continue;}
         assert(r==AUDIO_OK && rd32((uint8_t *)p.legacy+4)==0 && p.plan.reference_delay_us==w.reference_delay_us &&
             p.config.group_ticks==80 && p.config.event_ticks==w.event_interval && p.plan.tx.buffer_bytes==327+AUDIO_WS63_MIC_BYTES);
+#ifdef WS63_AUDIO_PCM_BODY_PSK4M
+        assert(p.config.phy_profile==WS63_IOB_PHY_PSK4M_MCS10 && p.config.first_offset_ticks==4 &&
+            p.config.event_ticks==8 && p.plan.tx.frame==1 && p.plan.rx.frame==1 &&
+            w.anchor_delay_us==3125 && w.reference_delay_us==6500);
+#else
+        assert(p.config.phy_profile==WS63_IOB_PHY_GFSK1M);
+#endif
         ++accepted;
         audio_iob_wire bad=w;++bad.anchor_delay_us;p=before;
         assert(ws63_native_iob_translate_owned(&bad,&live,10000,crypto,&p)==AUDIO_E_UNSUPPORTED && !memcmp(&p,&before,sizeof(p)));

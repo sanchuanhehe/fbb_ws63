@@ -47,7 +47,7 @@ int main(int argc,char **argv)
         now=source_due+1000u;for(unsigned n=0;n<320;n++)pcm[n]=value(n);
         uint32_t ticket=0;assert(audio_submit(&core,tx,pcm,320,now,&ticket)==AUDIO_OK && audio_poll(&core)==AUDIO_OK &&
             tx_inflight && submitted.target.counter==current_group && core.stats.credits==1);old_stream=tx;memset(pcm,0xd7,320);
-        uint32_t airtime=0;const audio_iob_direction phy={.frame=0,.bandwidth=0,.pilot=3,.pdu_max=327,.storage_bytes=327+AUDIO_WS63_MIC_BYTES};
+        uint32_t airtime=0;const audio_iob_direction phy={.frame=AUDIO_WS63_FRAME,.bandwidth=AUDIO_WS63_BANDWIDTH,.pilot=AUDIO_WS63_PILOT,.pdu_max=327,.storage_bytes=327+AUDIO_WS63_MIC_BYTES};
         assert(audio_ws63_radio_airtime(NULL,&phy,&airtime)==AUDIO_OK);
         complete_us=group_begin+(role_now?0u:channel.native.wire.first_max_time*125u)+airtime+500u;now=complete_us;
         for(unsigned bad=0;bad<2;bad++) {

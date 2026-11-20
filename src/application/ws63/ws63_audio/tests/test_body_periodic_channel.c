@@ -154,16 +154,32 @@ static audio_iob_service_timing open_model_channel(unsigned role,unsigned *initi
     observed=1;assert(ws63_service_channel_poll(&channel)==AUDIO_OK && channel.ready && channel.rx.timed && channel.rx.receive_buffer_us==60000);
     audio_iob_service_timing t;assert(audio_ws63_pcm_periodic_timing(&channel.native.wire,&t)==AUDIO_OK &&
         t.anchor_us==channel.native.wire.anchor_delay_us && t.reference_us==(AUDIO_WS63_PERIODIC_HOST_US==2000?6500u:AUDIO_WS63_MIC_BYTES?7125u:7375u) && t.reference_us==channel.native.wire.reference_delay_us);
+#ifdef WS63_AUDIO_PCM_BODY_PSK4M
+    assert(channel.native.wire.first_frame==1 && channel.native.wire.second_frame==1 &&
+        channel.native.wire.first_bw==2 && channel.native.wire.second_bw==2 &&
+        channel.native.wire.first_pilot==2 && channel.native.wire.second_pilot==2 &&
+        channel.native.wire.event_interval==8 && channel.native.wire.first_max_time==4 &&
+        channel.native.wire.second_max_time==4 && t.anchor_us==3125 && t.reference_us==6500);
+    audio_iob_wire other_phy=channel.native.wire;other_phy.first_frame=0;
+    assert(!audio_ws63_pcm_peer_supported(owner.ap,(uint8_t)role_now,&other_phy));
+#endif
     assert(audio_ws63_pcm_peer_supported(owner.ap,(uint8_t)role_now,&channel.native.wire));
     const ws63_radio_review_record *review=&channel.radio_planner.records[0];
-    assert(review->rows[0].feasible && !review->selected && !review->execution_authorized && !review->rows[0].quote.proofs &&
+    const ws63_radio_review_row *selected_phy=&review->rows[AUDIO_WS63_FRAME];
+    assert(selected_phy->feasible && !review->selected && !review->execution_authorized && !selected_phy->quote.proofs &&
         review->input.frame_layout[0].version==1 && review->input.source[0].ready_phase_us==2625 && review->input.source[0].jitter_us==2375 &&
         review->input.source[0].clock_error_us==250 && review->input.accepted.anchor_delay_us==t.anchor_us);
     const audio_iob_timing_limits lower_limits={.version=1,.quantum_us=125,.anchor_max_us=20000,.reference_max_us=20000};
     audio_iob_service_timing lower;
     assert(audio_iob_service_derive(&channel.radio_planner.workspace.service,&lower_limits,&lower,NULL)==AUDIO_OK &&
         lower.reference_us==6500 &&
-        (AUDIO_WS63_PERIODIC_HOST_US==2000 ? t.anchor_us==8125u && t.reference_us==lower.reference_us :
+        (AUDIO_WS63_PERIODIC_HOST_US==2000 ? t.anchor_us==
+#ifdef WS63_AUDIO_PCM_BODY_PSK4M
+            3125u
+#else
+            8125u
+#endif
+            && t.reference_us==lower.reference_us :
          phase_model(lower.anchor_us,lower.reference_us)==AUDIO_E_TIMEOUT &&
          phase_model(t.anchor_us,t.reference_us-125u)==AUDIO_E_TIMEOUT) && phase_model(t.anchor_us,t.reference_us)==AUDIO_OK);
     assert(channel.radio_planner.budget.service.direction[0].sdu[0].ready_earliest_us==250-(int64_t)t.reference_us &&
@@ -225,7 +241,7 @@ int main(int argc,char **argv)
             channel.timing.tx[0].controller.after_us<now && channel.timing.tx[0].controller_result==AUDIO_OK);
 #endif
         memset(pcm,0xd7,sizeof(pcm)); /* only the component-owned view survives */
-        uint32_t frame=0;const audio_iob_direction phy={.frame=0,.bandwidth=0,.pilot=3,.pdu_max=327,
+        uint32_t frame=0;const audio_iob_direction phy={.frame=AUDIO_WS63_FRAME,.bandwidth=AUDIO_WS63_BANDWIDTH,.pilot=AUDIO_WS63_PILOT,.pdu_max=327,
             .storage_bytes=327+AUDIO_WS63_MIC_BYTES};assert(audio_ws63_radio_airtime(NULL,&phy,&frame)==AUDIO_OK);
         complete_us=group_begin+(role_now?0u:channel.native.wire.first_max_time*125u)+frame+500u;now=complete_us;
         ws63_native_rx input={.generation=owner.generation,.handle=3,.stream_epoch=rx_epoch,.metadata_valid=1,

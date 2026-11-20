@@ -8299,3 +8299,17 @@ Input single-lock candidate (default OFF):
  Dependencies/inputs/build commands remain build_audio/control_campaign above;
  build/analysis do not touch devices, flash/campaign commands do flash/nRESET the
  two authorized boards. Outputs remain artifacts/ws63-audio, no per-frame output.
+
+Periodic BODY PSK4M (default OFF):
+ --pcm-body-psk4m selects the existing secure PSK4M/MCS10 association for the
+ standard320B/10ms BODY path. It requires explicit periodic BODY/secure and the
+ declared Host2000 budget; the original input lock, clock and F=B+4 layout stay.
+ It is not the old opaque PSK session, automatic selection, RF qualification or
+ a new advertised format. The common full-airtime/service/source-window solver
+ derives slots/A/R, transported by normal OPEN. MEDIA remains phase-only.
+ build_audio.py builds only; control_campaign.py/serial_flash.py retain their
+ documented two-board flash/reset effects. Inputs are existing candidate flags
+ plus this selection; outputs are manifests/ELF/linked audits/UART in artifacts.
+ Offline periodic BODY validation requires matching typed radio revisions and
+ the same wire/A/R/child handle, actual PHY fields, syncword, publication guard
+ and child retirement. Missing readback fails, even when PCM bytes match.

@@ -3607,16 +3607,19 @@ endforeach()
 
 # Isolated normal-service periodic BODY consumer and guarded application
 # candidate. Host models are not a deployed or RF-qualified capability.
-foreach(body_periodic_mode plain secure host2000 ready controller)
+foreach(body_periodic_mode plain secure host2000 ready controller psk4m psk4m_ready)
     set(body_periodic_defs WS63_AUDIO_PCM_BODY_PERIODIC=1 WS63_AUDIO_PCM_BODY_TRANSPORT=1
         WS63_AUDIO_PCM_SERVICE_TIMING=1 WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_RECEIVE_BUDGET=1)
     if(NOT body_periodic_mode STREQUAL "plain")
         list(APPEND body_periodic_defs WS63_AUDIO_PCM_SECURE=1)
     endif()
-    if(body_periodic_mode STREQUAL "host2000" OR body_periodic_mode STREQUAL "ready" OR body_periodic_mode STREQUAL "controller")
+    if(body_periodic_mode STREQUAL "host2000" OR body_periodic_mode STREQUAL "ready" OR body_periodic_mode STREQUAL "controller" OR body_periodic_mode MATCHES "^psk4m")
         list(APPEND body_periodic_defs WS63_AUDIO_PCM_BODY_HOST_US=2000)
     endif()
-    if(body_periodic_mode STREQUAL "ready" OR body_periodic_mode STREQUAL "controller")
+    if(body_periodic_mode MATCHES "^psk4m")
+        list(APPEND body_periodic_defs WS63_AUDIO_PCM_PSK4M=1 WS63_AUDIO_PCM_BODY_PSK4M=1)
+    endif()
+    if(body_periodic_mode STREQUAL "ready" OR body_periodic_mode STREQUAL "controller" OR body_periodic_mode STREQUAL "psk4m_ready")
         list(APPEND body_periodic_defs WS63_AUDIO_PCM_READY_PROJECT=1)
     endif()
     if(body_periodic_mode STREQUAL "controller")

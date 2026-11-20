@@ -1096,17 +1096,24 @@ def main():
     p.add_argument('--pcm-client-radio-role',choices=('G','T'),help='isolated retained BODY CANCEL: normal SDK announcer requests the opposite role; actual parent/child role verification, no Controller role writes')
     p.add_argument('--pcm-body-due-first',action='store_true',help='isolated retained relay BODY: serve already-due held SDUs before native ingress at Host entry using original full guards; no deadline/radio/queue change')
     p.add_argument('--pcm-body-media-update',action='store_true',help='isolated retained standard BODY: reuse normal phase-only MEDIA installer and accepted SDU axes; no full geometry/AUTO claim')
+    p.add_argument('--pcm-body-psk4m',action='store_true',help='explicit secure320B periodic BODY on the existing PSK4M/MCS10 native association; normal OPEN derives airtime/A/R, not AUTO or RF qualification')
     p.add_argument('--pcm-tx-reject-cost',action='store_true',help='isolated BODY MEDIA: same IRQ collector, bounded first16-attempt rejection coverage and switch-in task identity; no policy change')
     a=p.parse_args()
+    if a.pcm_body_psk4m:
+        if not (a.pcm_body_periodic and a.pcm_secure and a.pcm_body_host_budget_us==2000):
+            p.error('--pcm-body-psk4m requires explicit secure periodic BODY and2000us declared Host budget')
+        a.pcm_psk4m=True
     if a.pcm_body_media_update:
         if not a.pcm_body_periodic:p.error('--pcm-body-media-update requires the explicit periodic BODY profile')
         a.iob_media_update=True
     if a.pcm_body_periodic:
-        defaults=vars(p.parse_args([a.name]));allowed={'name','artifact_root','control_node','service_db','service_properties','service_config','pcm_body_media_update','iob_media_update','pcm_tx_reject_cost','pcm_input_single_lock',
+        defaults=vars(p.parse_args([a.name]));allowed={'name','artifact_root','control_node','service_db','service_properties','service_config','pcm_body_media_update','iob_media_update','pcm_tx_reject_cost','pcm_input_single_lock','pcm_body_psk4m','pcm_psk4m',
             'service_channel','pcm_session','startup_policy','iob_open_lead_events','parent_timeout_ms','pcm_duration_ms',
             'pcm_body_periodic','pcm_body_due_first','pcm_stop_cancel','pcm_client_radio_role','pcm_host_continuation','pcm_controller_clock_capture','pcm_controller_clock_use','pcm_relay_source','pcm_post_tx_cost','pcm_source_handoff','pcm_restart','pcm_tx_checked_copy','pcm_rx_checked_copy','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us','pcm_pre_tx_ingress','pcm_tx_native_frontier','pcm_source_priority','pcm_body_control_service','pcm_tx_irq_cost','pcm_ready_project','pcm_host_stages','pcm_host_history'}
         if a.pcm_controller_clock_capture!=a.pcm_controller_clock_use:
             p.error('periodic BODY clock experiment requires the paired existing Controller capture+provider')
+        if a.pcm_psk4m!=a.pcm_body_psk4m or a.pcm_body_psk4m and any((a.pcm_input_single_lock,a.pcm_controller_clock_use,a.pcm_tx_block_start)):
+            p.error('periodic PSK4M requires explicit BODY PSK selection and original input/clock/storage policies')
         if a.iob_media_update and not a.pcm_body_media_update:p.error('BODY MEDIA requires its explicit intersection selection')
         if a.pcm_controller_clock_use and not (a.pcm_ready_project and a.pcm_restart and a.pcm_pre_tx_ingress):
             p.error('BODY Controller provider requires retained ready-projection/pre-TX baseline')
@@ -1272,7 +1279,7 @@ def main():
         p.error('--pcm-1440-session requires explicit pool/PSK4M/fresh-pair and excludes unadapted GPIO trace')
     if a.pcm_1440_event_margin!='none' and not a.pcm_1440_session:
         p.error('event-margin diagnostics require explicit1440B session')
-    if a.pcm_psk4m and (not a.pcm_secure or not a.pcm_tx_align4):p.error('--pcm-psk4m requires secure aligned PCM comparison entry')
+    if a.pcm_psk4m and (not a.pcm_secure or not (a.pcm_tx_align4 or a.pcm_body_psk4m)):p.error('--pcm-psk4m requires secure aligned PCM comparison entry')
     if a.pcm_wrong_key_role is not None and not a.pcm_tx_align4:p.error('--pcm-wrong-key-role requires --pcm-tx-align4')
     if a.pcm_tx_align4 and not a.pcm_layout_capture:p.error('--pcm-tx-align4 requires --pcm-layout-capture')
     if a.pcm_tx_unaligned_probe and (not a.pcm_secure or not a.pcm_layout_capture or not a.pcm_tx_envelope or
@@ -1480,6 +1487,7 @@ def main():
     env['WS63_AUDIO_PCM_SERVICE_TIMING']=str(int(a.pcm_service_timing))
     env['WS63_AUDIO_PCM_BODY_TRANSPORT']=str(int(a.pcm_body_transport))
     env['WS63_AUDIO_PCM_BODY_PERIODIC']=str(int(a.pcm_body_periodic))
+    env['WS63_AUDIO_PCM_BODY_PSK4M']=str(int(a.pcm_body_psk4m))
     env['WS63_AUDIO_PCM_BODY_RESTART']=str(int(a.pcm_body_restart))
     env['WS63_AUDIO_PCM_TX_PRESSURE']=str(int(a.pcm_tx_pressure))
     env['WS63_AUDIO_PCM_SOURCE_BUDGET']=str(int(a.pcm_source_budget))
@@ -1845,7 +1853,7 @@ def main():
             raise RuntimeError('linked PCM source preparation policy mismatch')
     if a.service_channel:
         linked_open_lead(raw.read_bytes(),a.iob_open_lead_events or 40)
-        expected_profile=((b'ws63-pcm-gfsk1m-body-periodic-v1-secure-experimental' if a.pcm_secure else b'ws63-pcm-gfsk1m-body-periodic-v1-plain-experimental') if a.pcm_body_periodic else EVENT_PROFILES[a.pcm_1440_event_margin][0].encode() if a.pcm_1440_session else
+        expected_profile=((b'ws63-pcm-psk4m-body-periodic-v1-secure-experimental' if a.pcm_body_psk4m else b'ws63-pcm-gfsk1m-body-periodic-v1-secure-experimental' if a.pcm_secure else b'ws63-pcm-gfsk1m-body-periodic-v1-plain-experimental') if a.pcm_body_periodic else EVENT_PROFILES[a.pcm_1440_event_margin][0].encode() if a.pcm_1440_session else
             b'ws63-pcm-psk4m-mcs10-v5-experimental' if a.pcm_psk4m else b'ws63-pcm-gfsk1m-v4-secure-experimental' if a.pcm_secure else b'ws63-pcm-gfsk1m-v3-switch-experimental' if a.pcm_period_switch else
             b'ws63-pcm-gfsk1m-v2-experimental' if a.pcm_20ms_experiment else b'ws63-pcm-gfsk1m-v1')
         if re.findall(rb'radio_profile=([^ ]+) iob_open_lead_events=',raw.read_bytes())!=[expected_profile]:
@@ -2276,6 +2284,7 @@ def main():
         'device_connect_version':2 if a.device_connect else 0,
         'pcm_body_transport_version':(2 if a.pcm_body_periodic else 1) if a.pcm_body_transport else 0,
         'pcm_body_periodic_version':int(a.pcm_body_periodic),
+        'pcm_body_psk4m_version':int(a.pcm_body_psk4m),
         'pcm_rx_identity_diag_version':2 if a.pcm_body_periodic else 1,
         'pcm_body_fault_callbacks_version':int(a.pcm_body_periodic),
         'pcm_body_restart_version':int(a.pcm_body_restart),

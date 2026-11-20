@@ -17,10 +17,14 @@ from service_timing_evidence import service_timing_observation,failed_service_ti
 from wake_budget_evidence import wake_observation,rejection_observation
 
 
-def field_observation(data, role,pcm1440=False,pcm_format=None,wide_event=False,margin_mode=None,timing_required=False,service_timing=False):
+def field_observation(data, role,pcm1440=False,pcm_format=None,wide_event=False,margin_mode=None,timing_required=False,service_timing=False,*,body_delays_us=None):
     if type(pcm1440) is not bool:raise ValueError('explicit1440B session flag required')
     if type(timing_required) is not bool or timing_required and not pcm1440:
         raise ValueError('explicit1440B raw timing observation flag required')
+    if body_delays_us is not None and (type(body_delays_us) is not tuple or len(body_delays_us)!=2 or
+        any(type(v) is not int or not 0<v<=20000 or v%125 for v in body_delays_us) or
+        body_delays_us[1]>=10000 or pcm1440 or timing_required or service_timing or wide_event or margin_mode not in (None,'none')):
+        raise ValueError('periodic320B BODY requires explicit aligned A/R and unchanged PSK4M geometry')
     selected={'pcm_1440_wide_event_experiment':wide_event}
     if margin_mode is not None:selected['pcm_1440_event_margin']=margin_mode
     margin=event_margin(selected)
@@ -36,6 +40,12 @@ def field_observation(data, role,pcm1440=False,pcm_format=None,wide_event=False,
             'single_ready_wire':len(wire)==data.count(b'SERVICE_CHANNEL_READY ')==1,
             'owned_profile':False,'installed_fields':False,'psk_syncword':False,'exact_wire':False,
             'publication_complete':False,'publication_projection':False,'publication_lead':False}
+    if body_delays_us is not None:
+        ready_owner=_row(data,'SERVICE_CHANNEL_READY','generation epoch role handle',subsystem='CTRL')
+        checks['BODY_readback_handle']=bool(p and c and ready_owner and
+            type(p.get('handle')) is int and p['handle']==c['iob']==ready_owner['handle'] and
+            p['generation']==ready_owner['generation']==c['generation'] and
+            ready_owner['epoch']==c['epoch'] and ready_owner['role']==role)
     if p and c:
         checks['owned_profile']=(p['result']==p['irq']==p['mismatches']==0 and p['profile']==1 and
             p['generation']==c['generation'] and 3<=p['checks']<2**32)
@@ -49,8 +59,11 @@ def field_observation(data, role,pcm1440=False,pcm_format=None,wide_event=False,
             checks['psk_syncword']=valid(word,1) and all(p['sync'+str(i)]==(word>>(16*i))&65535 for i in range(4))
         if len(wire)==1 and 0<c['id']<=0xffffff:
             gen,epoch,actual_role,payload=wire[0];binary=bytes.fromhex(payload.decode())
+            expected=expected_wire(int.from_bytes(binary[2:6],'little'),psk4m=True,logical_id=c['id'],pcm1440=pcm1440,wide_event=wide_event,margin_mode=margin,service_timing=service_timing)
+            if body_delays_us is not None:
+                expected=expected[:15]+body_delays_us[0].to_bytes(3,'little')+body_delays_us[1].to_bytes(3,'little')+expected[21:]
             checks['exact_wire']=(int(gen)==c['generation'] and int(epoch)==c['epoch'] and int(actual_role)==role and
-                binary==expected_wire(int.from_bytes(binary[2:6],'little'),psk4m=True,logical_id=c['id'],pcm1440=pcm1440,wide_event=wide_event,margin_mode=margin,service_timing=service_timing))
+                binary==expected)
     if g and c:
         checks['publication_complete']=(g['generation']==c['generation'] and g['epoch']==c['epoch'] and
             g['result']==g['irq']==0 and g['checks']==2 and g['stage']==6 and g['published']==1 and

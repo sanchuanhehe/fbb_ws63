@@ -2384,3 +2384,52 @@ parent/security/time/resource守卫，不盲降bt优先级或扩大队列；再�
 本轮最终输入索引5500项全部匹配，SHA256：
 c598704c766d11d794b70504b7fed398744b0f28104f3224435e40ad243e597c。
 上轮2313项也重新逐字节匹配；索引完整性不等于PCM/RF/协议工程验收。
+
+## 2026-11-20 P1接续：正式周期BODY的显式PSK4M入口
+
+0b59b7bb四轮已证明单锁没有一致收益。核查实际clock_owned只在IRQ排斥内执行
+有界MMIO锁存，不能把service_prepare/input_forward近1ms墙钟统一归到它或纯CPU。
+不再追加相同单锁/检查点矩阵；接续已批准4MHz P1及完整正式SDU数据面。
+
+此前PSK4M/MCS10已有独立native路径及opaque实验，但周期BODY在profile/channel/
+CLI/CMake四处明确排除PSK4M。不能把旧opaque结果冒充标准BODY→周期→回调/sink。
+现增加默认OFF的--pcm-body-psk4m及typed pcm_body_psk4m_version=1，唯一复用
+原PSK4M构造/PHY setter/每事件读回复核、原BODY SDU入口与正常OPEN，不另建队列、
+任务、发送器或旁路身份。直接--pcm-psk4m混入BODY仍拒绝；新选择要求secure和原
+Host2000声明，排除未提升单锁、Controller clock候选及F=B布局候选。
+
+本机已核实的标准PSK2 airtime C引擎与独立Python表20/24计算用于相同331B PHY data
+输入（BODY323/MIC4及现有模型outer4，定义见sync-frame-contract.md）。MCS10/
+pilot16/4MHz得349.25us向上取整350us，加125us gap后每向4tick，共8tick；原GFSK
+对应2754us/24tick/向。没有以裸速率或PCM320线性缩放。原service/source-window
+求解器在Host2000、clock250等声明下得A3125/R6500us；原GFSK同模型A8125/R6500。
+这些是条件模型，不是物理时钟界/测得WCET。A/R通过正常56B OPEN进入对端严格
+proposal比较、原生plan与周期交付，不单独修改本地r1。60ms缓存、本地2ms、credit2、
+10ms/320B、F=B+4/D=F+3、对齐/MIC/重叠/退休/地址恢复及STOP语义不变。
+
+49项相关实际C sanitizer通过（含14个新PSK4M/ready模型、原35个GFSK/Controller
+模式回归），另4项已有PSK airtime/实际PHY/crypto/native installer检查通过。
+新模型实际经过normal owner/CONFIGURE/OPEN、160种G/T父相位准入/构造边界、原生
+RX FIFO→标准BODY拆头→完整SDU→周期→正式应用回调/数字sink、两代START/STOP/
+RELEASE和credit/旧代拒绝。native translator检查PSK association、4/8tick及A/R。
+Controller构造器/真实RF、时钟、MIC查询、传输与退休仍是夹具；没有把这些模型
+叫SDK实板安装或PCM硬件通过。首次编译漏第二处channel排除，以及测试把GFSK
+catalog row0当唯一可行项的失败保留；现在按实际选定PHY row核对，proofs仍0。
+
+工具沿现有periodic capture、phy_evidence.field_observation演进：默认历史输出
+不变；新radio revision必须两端显式一致，未声明PSK/混合构建/错误预算拒绝。
+独立完整airtime/A/R与actual PHY_OBSERVE、child handle/gen/epoch、syncword、原
+publication guard和真实child退休共同验收；不是只比较requested寄存器。新scope
+保存完整PSK原生结果，缺失/错handle/坏SED/错wire/错误publication都有反例。
+旧opaque PHY观察器默认A/R=0仍保留原严格行为，不自动适配新模式或冒认互通。
+
+软件证据artifacts/ws63-audio/body-psk4m-software-20261120-r1保存命令、首次失败、
+49+4实际C日志、工具结果及源码输入SHA。正式重现：用该commands-final.json的
+cmake/ctest命令在新/tmp目录构建；PYTHONPATH=tools/ws63_audio python3 -m unittest
+test_periodic_body_psk4m。此软件节点后直接冻结两个新SDK，使用既有recipe的A参数
+只追加--pcm-body-psk4m；先最终ELF/新字段身份审计，再原两板固定角色/源时长验证。
+不以继续累加软件矩阵长期替代实板。当前物理仍A T305/G301已静止，未烧录此候选。
+
+本节点补齐P1正式周期路径接入条件，不是业务AUTO或全geometry切换；高格式/
+30ms与20ms目标、安全恢复/普通SLE、校准E2E/RF唯一封装/第三方、逐补零与长测
+仍未完成。旧1MHz质量FAIL、UNCONFIRMED、UNKNOWN和M0～M5门槛全部保留，goal ACTIVE。

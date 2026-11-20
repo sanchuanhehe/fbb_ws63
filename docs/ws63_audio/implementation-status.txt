@@ -1,3 +1,19 @@
+2026-11-20 P1正式周期BODY PSK4M软件接入，待两SDK与实板
+0b59b7bb单锁实板支线已收口/default OFF，不继续用低带宽微优化替代4MHz目标。
+发现旧4MHz为opaque路径，而周期BODY在profile/channel/CLI/CMake明确排除PSK；
+现默认OFF --pcm-body-psk4m复用既有PSK4M/MCS10与原正式BODY完整SDU收发/周期/sink。
+同完整airtime/service/source求解器得350us、4tick/向、A3125/R6500，经正常OPEN/对端
+严格验证/原生计划传递；不手改本地r1或缓存/2ms/credit/载荷/align4/EM/退休保护。
+49相关C sanitizer（14新PSK/35原回归）及4已有实际PHY/crypto/airtime模型通过；
+Controller/SSAP/时钟/MIC/传输退休仍有夹具，不算新SDK/实板或RF成功。首编译排除/
+GFSK固定row0测试假设失败保留；按实际PHY行检查仍不授予proofs/AUTO。
+manifest成对显式radio revision，复用实际PHY字段/syncword/child/gen/handle及原
+publication/退休验收；缺证据仍失败。configs/pcm-body-psk4m.json冻结下一两SDK/
+固定T301/305/305/301各两代nominal3s，无retry，原质量FAIL保留。当前物理仍A T305/
+G301静止未烧录新候选。详细软件范围/命令在post-phase-budget.md及body-psk4m-
+software-20261120-r1。高格式/30ms目标、完整更新/AUTO、安全恢复/SLE/RF/第三方/
+逐补零/校准E2E/长测与M0～M5继续ACTIVE未完成。
+
 2026-11-20 输入单锁ABBA四轮已实板，B不提升，原PCM质量全FAIL
 组件fb577ee0/审计937aa25f；457组件输入相同，4SDK各72链接检查、96实际C sanitizer、
 1545工具检查分别通过。按固定A T301/B T301/B T305/A T305执行，无硬件retry。

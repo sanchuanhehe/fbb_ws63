@@ -26,11 +26,17 @@
 #error "Source budget placement requires the isolated conditional service timing path"
 #endif
 #ifdef WS63_AUDIO_PCM_BODY_PERIODIC
-#if !defined(WS63_AUDIO_PCM_BODY_TRANSPORT) || !defined(WS63_AUDIO_PCM_SERVICE_TIMING) || !defined(WS63_AUDIO_PCM_SOURCE_BUDGET) || !defined(WS63_AUDIO_PCM_RECEIVE_BUDGET) || defined(WS63_AUDIO_PCM_1440_SESSION) || defined(WS63_AUDIO_PCM_PSK4M) || (defined(WS63_AUDIO_IOB_MEDIA_UPDATE) && !defined(WS63_AUDIO_PCM_BODY_MEDIA_UPDATE)) || defined(WS63_AUDIO_PCM_20MS_EXPERIMENT) || defined(WS63_AUDIO_PCM_PERIOD_SWITCH)
+#if !defined(WS63_AUDIO_PCM_BODY_TRANSPORT) || !defined(WS63_AUDIO_PCM_SERVICE_TIMING) || !defined(WS63_AUDIO_PCM_SOURCE_BUDGET) || !defined(WS63_AUDIO_PCM_RECEIVE_BUDGET) || defined(WS63_AUDIO_PCM_1440_SESSION) || (defined(WS63_AUDIO_PCM_PSK4M) && !defined(WS63_AUDIO_PCM_BODY_PSK4M)) || (defined(WS63_AUDIO_IOB_MEDIA_UPDATE) && !defined(WS63_AUDIO_PCM_BODY_MEDIA_UPDATE)) || defined(WS63_AUDIO_PCM_20MS_EXPERIMENT) || defined(WS63_AUDIO_PCM_PERIOD_SWITCH)
 #error "Periodic BODY candidate requires isolated320B timed source/receive owners"
 #endif
 #elif defined(WS63_AUDIO_PCM_SERVICE_TIMING) && (!defined(WS63_AUDIO_PCM_1440_SESSION) || !defined(WS63_AUDIO_PCM_PSK4M) || !defined(WS63_AUDIO_PCM_SECURE))
 #error "Conditional service timing is an isolated secure1440B PSK4M policy"
+#endif
+#if defined(WS63_AUDIO_PCM_BODY_PSK4M) && (!defined(WS63_AUDIO_PCM_BODY_PERIODIC) || !defined(WS63_AUDIO_PCM_PSK4M) || !defined(WS63_AUDIO_PCM_SECURE))
+#error "Periodic PSK4M BODY requires explicit periodic/PSK4M/secure owners"
+#endif
+#if defined(WS63_AUDIO_PCM_BODY_PSK4M) && (!defined(WS63_AUDIO_PCM_BODY_HOST_US) || WS63_AUDIO_PCM_BODY_HOST_US!=2000 || defined(WS63_AUDIO_PCM_INPUT_SINGLE_LOCK) || defined(WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE) || defined(WS63_AUDIO_PCM_TX_BLOCK_START))
+#error "Periodic PSK4M BODY keeps original input/clock/storage with declared Host2000"
 #endif
 #if defined(WS63_AUDIO_PCM_BODY_MEDIA_UPDATE) && (!defined(WS63_AUDIO_PCM_BODY_PERIODIC) || !defined(WS63_AUDIO_IOB_MEDIA_UPDATE))
 #error "BODY phase update requires both existing periodic BODY and MEDIA owners"
@@ -153,7 +159,9 @@ enum { AUDIO_WS63_FRAME=0, AUDIO_WS63_BANDWIDTH=0, AUDIO_WS63_PILOT=3 };
 #endif
 #ifdef WS63_AUDIO_PCM_BODY_PERIODIC
 #undef AUDIO_WS63_PROFILE_NAME
-#ifdef WS63_AUDIO_PCM_SECURE
+#ifdef WS63_AUDIO_PCM_BODY_PSK4M
+#define AUDIO_WS63_PROFILE_NAME "ws63-pcm-psk4m-body-periodic-v1-secure-experimental"
+#elif defined(WS63_AUDIO_PCM_SECURE)
 #define AUDIO_WS63_PROFILE_NAME "ws63-pcm-gfsk1m-body-periodic-v1-secure-experimental"
 #else
 #define AUDIO_WS63_PROFILE_NAME "ws63-pcm-gfsk1m-body-periodic-v1-plain-experimental"

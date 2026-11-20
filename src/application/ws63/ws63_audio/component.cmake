@@ -491,7 +491,7 @@ endif()
 
 # Isolated PHY candidate. No environment-driven widening of ordinary entry.
 if("$ENV{WS63_AUDIO_PCM_PSK4M}" STREQUAL "1")
-    if(NOT "$ENV{WS63_AUDIO_PCM_SECURE}" STREQUAL "1" OR NOT "$ENV{WS63_AUDIO_PCM_TX_ALIGN4}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_PCM_SECURE}" STREQUAL "1" OR (NOT "$ENV{WS63_AUDIO_PCM_TX_ALIGN4}" STREQUAL "1" AND NOT "$ENV{WS63_AUDIO_PCM_BODY_PSK4M}" STREQUAL "1"))
         message(FATAL_ERROR "PSK4M candidate requires explicit secure aligned PCM entry")
     endif()
     foreach(audio_source IN LISTS SOURCES)
@@ -1350,7 +1350,10 @@ if("$ENV{WS63_AUDIO_PCM_BODY_PERIODIC}" STREQUAL "1")
             message(FATAL_ERROR "Periodic BODY requires ${required}")
         endif()
     endforeach()
-    foreach(excluded WS63_AUDIO_PCM_PSK4M WS63_AUDIO_PCM_1440_SESSION WS63_AUDIO_PCM_20MS_EXPERIMENT
+    if("$ENV{WS63_AUDIO_PCM_PSK4M}" STREQUAL "1" AND NOT "$ENV{WS63_AUDIO_PCM_BODY_PSK4M}" STREQUAL "1")
+        message(FATAL_ERROR "Periodic PSK4M requires its explicit BODY selection")
+    endif()
+    foreach(excluded WS63_AUDIO_PCM_1440_SESSION WS63_AUDIO_PCM_20MS_EXPERIMENT
             WS63_AUDIO_PCM_PERIOD_SWITCH
             WS63_AUDIO_PCM_RECOVERY WS63_AUDIO_PCM_TX_PRESSURE WS63_AUDIO_PCM_LATE_COMPLETE)
         if("$ENV{${excluded}}" STREQUAL "1")
@@ -1364,6 +1367,24 @@ if("$ENV{WS63_AUDIO_PCM_BODY_PERIODIC}" STREQUAL "1")
         if(audio_source MATCHES "/ws63_audio/.*\\.c$")
             set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS
                 WS63_AUDIO_PCM_BODY_PERIODIC=1 WS63_AUDIO_PCM_BODY_TRANSPORT=1)
+        endif()
+    endforeach()
+endif()
+if("$ENV{WS63_AUDIO_PCM_BODY_PSK4M}" STREQUAL "1")
+    foreach(required WS63_AUDIO_PCM_BODY_PERIODIC WS63_AUDIO_PCM_PSK4M WS63_AUDIO_PCM_SECURE)
+        if(NOT "$ENV{${required}}" STREQUAL "1")
+            message(FATAL_ERROR "PSK4M BODY requires ${required}")
+        endif()
+    endforeach()
+    if(NOT "$ENV{WS63_AUDIO_PCM_BODY_HOST_US}" STREQUAL "2000" OR
+       "$ENV{WS63_AUDIO_PCM_INPUT_SINGLE_LOCK}" STREQUAL "1" OR
+       "$ENV{WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE}" STREQUAL "1" OR
+       "$ENV{WS63_AUDIO_PCM_TX_BLOCK_START}" STREQUAL "1")
+        message(FATAL_ERROR "PSK4M BODY requires original input/clock/storage and2000us declared Host budget")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_BODY_PSK4M=1)
         endif()
     endforeach()
 endif()

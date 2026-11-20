@@ -193,6 +193,13 @@ def body_restart_policy(build):
 
 def periodic_body_profile(build):
     """Read-only explicit v1 candidate policy, NOT hardware capture admission."""
+    radio=build.get('pcm_body_psk4m_version',0)
+    if (type(radio) is not int or radio not in (0,1) or
+        build.get('pcm_psk4m_experiment',False) is not bool(radio) or radio and (
+            build.get('pcm_secure_experiment') is not True or build.get('pcm_body_host_budget_us')!=2000 or
+            build.get('pcm_tx_storage_version')!=1 or build.get('pcm_tx_storage_alignment')!=4 or
+            any(build.get(k,0) for k in ('pcm_input_single_lock_version','pcm_controller_clock_provider_version','pcm_tx_block_start_version')))):
+        raise ValueError('typed periodic PSK4M selection requires secure original align4/clock/input and2000us declared Host model')
     restart=body_restart_policy(build)
     media=build.get('pcm_body_media_update_version',0)
     returned=build.get('pcm_body_media_return_version',0)
@@ -218,7 +225,7 @@ def periodic_body_profile(build):
     yes=('pcm_session_audit','service_channel_audit','service_db_audit','service_properties_audit','service_config_audit',
          'pcm_service_timing_experiment','pcm_source_budget_experiment','pcm_source_jobs_audit','pcm_tx_acceptance_audit',
          'pcm_tx_origin_audit','pcm_rx_task_window_audit','pcm_duration_explicit')
-    no=('pcm_1440_session_experiment','pcm_psk4m_experiment','pcm_reconfigure_experiment',
+    no=('pcm_1440_session_experiment','pcm_reconfigure_experiment',
         'pcm_recovery_experiment','hci_fragment_probe')
     zero=('pcm_late_complete_version','pcm_tx_pressure_version',
           'pcm_stop_slow_version','pcm_stop_slow_node','pcm_stop_slow_us')
@@ -335,7 +342,7 @@ def periodic_body_profile(build):
         raise ValueError('typed partial source observation requires relay owner')
     block=tx_block_start_policy(build)
     chain=rx_admission_policy(build)
-    return dict(body_media_update_version=media,stop_cancel_version=cancel,host_continuation_version=continuation,controller_clock_provider_version=provider,period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
+    return dict(**({'body_psk4m_version':radio} if radio else {}),body_media_update_version=media,stop_cancel_version=cancel,host_continuation_version=continuation,controller_clock_provider_version=provider,period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
         rx_checked_copy_version=rx_copy,ready_project_version=ready,body_restart_version=restart,block_start_version=block,rx_admission_trace_version=chain,timing_budget=budget,source_flush_version=flush,pre_tx_ingress_version=pre,
         journal_version=build.get('pcm_body_periodic_journal_version',0),
         rx_entry_version=build.get('pcm_rx_entry_version',0),
@@ -378,6 +385,8 @@ def periodic_body_capture_profile(expected):
         raise ValueError('matching rejected TX observation versions required')
     if len({b.get('pcm_input_single_lock_version',0) for b in expected.values()})!=1:
         raise ValueError('matching input-lock execution versions required')
+    if len({b.get('pcm_body_psk4m_version',0) for b in expected.values()})!=1:
+        raise ValueError('matching explicit periodic BODY radio selections required')
     return _campaign_profile_common(expected,periodic_body=True)
 
 
@@ -522,6 +531,9 @@ def campaign_profile(expected,peer_reset=False):
 
 
 def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
+    radios=[b.get('pcm_body_psk4m_version',0) for b in expected.values()]
+    if len(radios)!=2 or any(type(v) is not int or v not in (0,1) for v in radios) or radios[0]!=radios[1] or radios[0] and not periodic_body:
+        raise ValueError('typed matching PSK4M BODY revision requires its explicit capture owner')
     if not periodic_body and any(b.get('pcm_relay_source_version',0) for b in expected.values()):
         raise ValueError('relay source is admitted only by the retained periodic BODY profile')
     """Shared control/capture constraints AFTER explicit transport selection.
@@ -934,7 +946,8 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
             b.get('pcm_duration_ms')==(3000 if periodic_body and b.get('pcm_service_duration_version')==3 else 1000) and b.get('pcm_cycle_time_version')==2 and
             (not b.get('pcm_service_timing_experiment') or body_restart_policy(b)==1) and
             not any(b.get(k) for k in ('pcm_recovery_experiment',
-                'pcm_reconfigure_experiment','pcm_1440_session_experiment','pcm_psk4m_experiment'))
+                'pcm_reconfigure_experiment','pcm_1440_session_experiment')) and
+            (not b.get('pcm_psk4m_experiment') or periodic_body and b.get('pcm_body_psk4m_version')==1)
             for b in expected.values())):
         raise ValueError('matching typed retained restart requires fresh secure baseline1s or explicit BODY revision3 normal two-stream reuse')
     fresh=[b.get('parent_fresh_pair_experiment',False) for b in expected.values()]
@@ -972,7 +985,8 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
         raise ValueError('matching secure PCM layout capture experiments required')
     psk=[b.get('pcm_psk4m_experiment',False) for b in expected.values()]
     if any(type(v) is not bool for v in psk) or psk[0]!=psk[1] or (psk[0] and
-            (profile[0]!=10000 or not all(security) or not all(align))):
+            (profile[0]!=10000 or not all(security) or not (all(align) or periodic_body and
+                all(b.get('pcm_body_psk4m_version')==1 and b.get('pcm_tx_storage_alignment')==4 for b in expected.values())))):
         raise ValueError('PSK4M requires matching explicit secure aligned10ms comparison builds')
     pools=[b.get('pcm_1440_pool_experiment',False) for b in expected.values()]
     capacities=[b.get('pcm_pool_capacity_bytes',640) for b in expected.values()]

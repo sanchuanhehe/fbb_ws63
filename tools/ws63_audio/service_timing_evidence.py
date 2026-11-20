@@ -767,8 +767,10 @@ def failed_service_timing_observation(data,role,source_budget=False,clock_provid
     return result
 
 
-def periodic_body_scope(data,parent,generation,epoch,role,wire,*,body_budget=None):
+def periodic_body_scope(data,parent,generation,epoch,role,wire,*,body_budget=None,body_psk4m_version=0):
     """Versioned wire/policy agreement; not full PHY re-derivation or RF proof."""
+    if type(body_psk4m_version) is not int or body_psk4m_version not in (0,1) or body_psk4m_version and body_budget!={'version':2,'host_us':2000}:
+        raise ValueError('explicit PSK4M BODY requires policy2/Host2000')
     b=_row(data,'BODY_TRANSPORT','version parent epoch role business body mic policy anchor reference irq','CTRL')
     p=_row(data,'BODY_PERIODIC_POLICY','version parent generation native_epoch interval_us sdu body mic quantum_us host_us clock_us ready_phase_us ready_radius_us derived_at_open physical_bound_verified irq','PCM')
     bits=int.from_bytes(wire,'little');field=lambda off,n:(bits>>off)&((1<<n)-1)
@@ -797,9 +799,15 @@ def periodic_body_scope(data,parent,generation,epoch,role,wire,*,body_budget=Non
             host_begin='last-new-PDU-RF-end',host_end='owned-complete-SDU',dispatch_begin='protocol-target',
             dispatch_end='formal-callback',source_job_scope='due-to-Host-return')
         checks['explicit_unverified_budget_boundaries']=bool(contract and all(contract.get(k)==v for k,v in values.items()))
-        # Independent standard GFSK1M full-frame calculation for THIS row only.
-        # Not a new airtime engine/capability or a device latency/WCET claim.
-        frame=10+32+40+(327+4)*8+24
+        # Independently reproduce the selected standard row, not a payload-only
+        # rate estimate. Both reuse the same service/source-phase equations.
+        if body_psk4m_version:
+            from audit_airtime import expected
+            frame=expected((331,0,10,2,2))[-1]
+            phy_fields=((224,4,1),(228,4,1),(232,2,2),(234,2,2),(236,2,2),(238,2,2))
+        else:
+            frame=10+32+40+(327+4)*8+24
+            phy_fields=((224,4,0),(228,4,0),(232,2,0),(234,2,0),(236,2,3),(238,2,3))
         slots=(frame+125+124)//125
         anchor=((slots*125+frame+host+250+124)//125)*125
         refs=[r for r in range(6500,10000,125) if any(
@@ -808,15 +816,18 @@ def periodic_body_scope(data,parent,generation,epoch,role,wire,*,body_budget=Non
         checks['model_A_R_derived']=bool(refs and p and p['mic']==4 and
             field(120,24)==anchor and field(144,24)==refs[0] and
             all(field(off,n)==v for off,n,v in ((64,16,slots*2),(326,9,slots),(335,9,slots),
-                (80,16,125),(96,16,125),(224,4,0),(228,4,0),(232,2,0),(234,2,0),
-                (236,2,3),(238,2,3),(432,1,0),(433,1,0))))
+                (80,16,125),(96,16,125),(432,1,0),(433,1,0))+phy_fields))
+        if body_psk4m_version:
+            from phy_evidence import field_observation
+            phy=field_observation(data,role,body_delays_us=(anchor,refs[0])) if refs else None
+            checks['PSK_native_installation_readback']=bool(phy and phy['register_observation_pass'])
     else:
         checks['no_unselected_budget_contract']=b'] BODY_BUDGET_CONTRACT ' not in data
-    return dict(checks=checks,observation_pass=all(checks.values()),scope_record=b,policy_record=p,
+    return dict(**({'PSK_native':phy} if body_psk4m_version else {}),checks=checks,observation_pass=all(checks.values()),scope_record=b,policy_record=p,
         full_phy_derived=False,header_owner_proven=False,standard_RF_proven=False,full_acceptance=False)
 
 
-def service_timing_observation(data,generation,stream,epoch,role,wire,source_budget=False,clock_provider=0,*,body_periodic=False,body_budget=None,rx_identity_diagnostic_version=1):
+def service_timing_observation(data,generation,stream,epoch,role,wire,source_budget=False,clock_provider=0,*,body_periodic=False,body_budget=None,rx_identity_diagnostic_version=1,body_psk4m_version=0):
     """Join by actual owned ticket/group; never infer matching adjacent pulses."""
     if (any(type(v) is not int or not 0<v<2**32 for v in (generation,stream,epoch)) or
         type(role) is not int or role not in (0,1) or type(wire) is not bytes or len(wire)!=56 or type(source_budget) is not bool):
@@ -824,6 +835,8 @@ def service_timing_observation(data,generation,stream,epoch,role,wire,source_bud
     if type(clock_provider) is not int or clock_provider not in (0,1):raise ValueError('explicit clock provider revision0/1 required')
     if type(body_periodic) is not bool or body_periodic and not source_budget:
         raise ValueError('periodic BODY requires its selected source budget')
+    if type(body_psk4m_version) is not int or body_psk4m_version not in (0,1) or body_psk4m_version and not body_periodic:
+        raise ValueError('explicit PSK4M BODY observation owner required')
     if type(rx_identity_diagnostic_version) is not int or rx_identity_diagnostic_version not in (1,2) or rx_identity_diagnostic_version==2 and not body_periodic:
         raise ValueError('RX diagnostic2 requires explicit periodic BODY')
     pcm_bytes=320 if body_periodic else 1440
@@ -850,7 +863,7 @@ def service_timing_observation(data,generation,stream,epoch,role,wire,source_bud
     if body_periodic:
         identities=rx_identity_observation(data,generation,epoch,role,wire,diagnostic_version=rx_identity_diagnostic_version)['records']['RX_IDENTITY']
         checks['native_BODY_extent']=bool(len(identities)==4 and all(v and v['bytes']==323 for v in identities))
-        body_scope=periodic_body_scope(data,generation,stream,epoch,role,wire,body_budget=body_budget)
+        body_scope=periodic_body_scope(data,generation,stream,epoch,role,wire,body_budget=body_budget,body_psk4m_version=body_psk4m_version)
         checks['explicit_periodic_body_policy']=body_scope['observation_pass']
     phase_budget=None
     if source_budget:checks['source_phase_budget']=False
@@ -1070,6 +1083,7 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
         raise ValueError('one owned normal READY and exact accepted56B wire required')
     kwargs={'body_budget':profile['timing_budget']} if profile['timing_budget']['version']==2 else {}
     kwargs['rx_identity_diagnostic_version']=profile['rx_identity_diag_version']
+    if profile.get('body_psk4m_version'):kwargs['body_psk4m_version']=profile['body_psk4m_version']
     result=service_timing_observation(data,parent,generation,epoch,role,bytes.fromhex(wires[0].decode()),True,profile['controller_clock_provider_version'],body_periodic=True,**kwargs)
     if profile['ready_project_version'] or b'] PERIODIC_READY_PROJECTION ' in data:
         result['ready_projection']=ready_projection_observation(data,parent,profile['ready_project_version'])
