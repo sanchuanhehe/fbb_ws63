@@ -445,3 +445,12 @@ unchanged rx-pair base. Do not resume/relabel aborted ABBA. Existing commands ma
 flash/nRESET301/305 only after quiet preflight. Fault retirement is separate from
 normal acceptance; original quality/map failures remain. No retries; actual source
 spans must be reported rather than the40s observation window.
+
+`pcm-source-trace-defer.json`: default-OFF diagnostic-placement ABBA, two G/T
+mappings, two nominal3s source streams,40s observation,0 retries. A uses existing
+parent-entry/source-slack2 recipe; B adds only `--pcm-source-trace-defer`. Existing
+commands WILL flash/reset authorized301/305 after resource retirement; no309/RF.
+Both snapshots precede owner interpretation. First native/core/map/resource fault
+stops later rounds; original quality/empty-tail failures stay visible. Build and
+Python observers do not operate devices. See source-host-job-budget.md for exact
+boundaries, frozen inputs and the distinction between placement and performance.

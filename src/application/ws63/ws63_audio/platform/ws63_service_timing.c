@@ -341,7 +341,9 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
         if(r==AUDIO_OK) {
             assigned=1;++s->receipt_assigned;
 #ifdef WS63_AUDIO_PCM_SOURCE_CLOCK_DIAG
+#ifndef WS63_AUDIO_PCM_SOURCE_TRACE_DEFER
             source_clock_observe(s,generation,stream,ticket,generated,&receipt,observed,w->group_interval);
+#endif
 #endif
             if(receipt.after_us>s->choice.through_us){++s->receipt_entry_late;r=AUDIO_E_TIMEOUT;}
             else if(observed>s->choice.through_us){++s->receipt_clock_late;r=AUDIO_E_TIMEOUT;}
@@ -432,6 +434,14 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
 #endif
 #ifdef WS63_AUDIO_PCM_TX_IRQ_COST
     if(irq_started==AUDIO_OK)(void)ws63_irq_cost_end(generation,stream,ticket,NULL,NULL);
+#endif
+#ifdef WS63_AUDIO_PCM_SOURCE_TRACE_DEFER
+    /* Same frozen receipt/clock/choice, same once-per-assigned observation.
+     * The single owning task still holds busy; the internal publisher neither
+     * edits this timing state nor calls application code. Keep this diagnostic
+     * arithmetic after native acceptance/refusal and its timestamp records.
+     * No deadline, target, credit, guard or publication result is changed. */
+    if(assigned)source_clock_observe(s,generation,stream,ticket,generated,&receipt,observed,w->group_interval);
 #endif
     s->busy=0;return r;
 }

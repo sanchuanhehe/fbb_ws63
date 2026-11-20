@@ -39,6 +39,9 @@ typedef struct {
 #if defined(WS63_AUDIO_PCM_BODY_PSK4M) && defined(WS63_AUDIO_PCM_RELAY_SOURCE)
 #define WS63_AUDIO_PCM_SOURCE_CLOCK_DIAG 1
 #endif
+#if defined(WS63_AUDIO_PCM_SOURCE_TRACE_DEFER) && !defined(WS63_AUDIO_PCM_SOURCE_CLOCK_DIAG)
+#error Deferred source observation requires the existing source clock diagnostic
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_CLOCK_DIAG
 typedef struct {
     audio_iob_collect_point point;

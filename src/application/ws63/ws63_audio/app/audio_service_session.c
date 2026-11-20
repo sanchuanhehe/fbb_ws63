@@ -1533,6 +1533,9 @@ static __attribute__((noinline)) void source_clock_point(unsigned slot,const ws6
 static __attribute__((noinline)) void source_clock_report(const ws63_service_timing *s)
 {
     const ws63_source_clock_trace *t=&s->source_clock;unsigned distinct=0;
+#ifdef WS63_AUDIO_PCM_SOURCE_TRACE_DEFER
+    osal_printk("[AUDIOPCM] SOURCE_CLOCK_PLACEMENT version=1 parent=%u stream=%u deferred=1 scope=after-native-result-metadata irq=0\r\n",t->parent,t->stream);
+#endif
     for(unsigned i=0;t->compared && i<3;i++) {
         unsigned j=0;for(;j<i;j++)if(t->record[j].ticket==t->record[i].ticket)break;
         if(j==i)++distinct;

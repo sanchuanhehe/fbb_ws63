@@ -550,6 +550,45 @@ flash-parent-entry-02-{serial}真实receipt，不能再用旧B ELF。下一优�
 记录核查本地-8的具体返回点/加载期限及时间投影，再冻结有依据修复；不调缓存/r1/
 2ms/credit/无线参数，不继续盲跑本矩阵。RF309授权仍待答，全M0～M5 ACTIVE。
 
+## 2026-11-21 原生下交截止边界与诊断移位候选
+
+从69edc1f94及上面两角色原始FAIL续接；未修改309/E310/参考树。当前301/305使用
+parent-entry round02实际receipt/ELF，两板资源静止后只读固定SRAM，CPU均恢复。
+证据tx-expiry-boundary-20261121-r1：原始4B GLE slot与100B ISR表、命令和日志，
+以及resource-preflight/live-dispatch.json。实际isr_reg_list+4指向各自ELF的gle_isr，
+两端g_gle_isr_process_tbl均25个32位槽/12个非零项，不按状态六位索引猜成64槽。
+ROM绝对符号(A)只有地址标签，不能伪造sized FUNC边界；RAM finish入口有实际FUNC。
+这补齐IRQ47真实分发入口身份，不证明哪一个子回调用了约600us或其纯CPU耗时。
+
+原有限16个拒绝样本中12个处于publish阶段，native flags1：取得eligible时已经超过
+固定收集cutoff，未进入复制/发布，SDU业务deadline仍在未来。另4个选择阶段TIMEOUT
+没有native attempt。其旧SERVICE_REJECT窗口显示受flags4限制而为0，需和同代次/ticket
+的assigned SDU_RECEIPT关联，不能把0相减后解释为实际截止时刻。上述有限样本不能
+外推解释全部1023拒绝，更不命名为空口丢包；现有frontier独立解析器继续使用。
+
+当前source_clock_observe在observe→selected之间做纯诊断compare和三个快照复制，
+位于正常原生提交之前，不决定目标/准入/返回。候选仅把它移到原生接受或拒绝及其
+timestamp/IRQ metadata保存之后，仍一次/assigned SDU。借用BODY publisher是同一任务
+栈上的ws63_service_tx_submit_periodic，不执行应用回调或改timing workspace；busy在
+诊断后才释放，原timing/clock/choice/receipt仍由同一所有者持有。不增static workspace、
+任务/PCM池/credit/时钟读取，不改变r1/cache60/2ms/PHY/分段/align4/EM/安全退休。
+禁止与idle-timeout等其它候选混用，默认OFF，不宣称是全部迟到根因或已测收益。
+
+软件证据source-trace-defer-software-20261121-r1：3个实际C Clang ASan/UBSan组合通过；
+原native发布夹具在接受/NO_CREDIT之前检查诊断调用顺序，返回后检查同一receipt/clock/
+choice、一次计数和失败不改协议结果。clock/group/native仍是夹具，不是ROM/硬件执行。
+原沙箱LSan因ptrace初始化失败保留，实际主机运行同一二进制3/3通过；初始Python对端
+fixture节点错误及CLI允许列表漏项的FAIL也保留，分别修复fixture和正式构建选择器。
+新typed paired manifest、独立SOURCE_CLOCK_PLACEMENT记录不授予性能/媒体成功；旧
+continuity输出/判据保持。公开完整job计时包含移位诊断，不能以较短selected/finished
+区间独自宣布优化。SDK/两板收益尚待验证。
+
+预先固定configs/pcm-source-trace-defer.json：A T301/G305、B T301/G305、B T305/G301、
+A T305/G301；每端两段名义3s，观察40s，0重试，原native/core/map/resource门禁。
+先冻结两SDK/臂及栈账，安全边界立即实测，不继续追加软件矩阵；出现原生非正常或
+资源/核心/map故障停止后续轮次，安全取证不算通过。实际源span与正式交付/消费/
+补零/STOP/UNKNOWN/UNCONFIRMED独立报告，不改变原quality FAIL及全goal ACTIVE。
+
 2443输入索引parent-entry-hardware-20261121-r1/input-sha256.json，SHA
 05d03af44a55e4e974e2815bcebabfeb910f04acfade8c55e0e5d757c13f69ae；四份真实烧录
 receipt均记录实际终态0，仍非独立整片image读回证明。复现只读汇总命令：

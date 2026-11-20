@@ -1223,7 +1223,11 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
     if profile.get('defer_source_arm_version') or b'] SOURCE_ARM_DEFER ' in data:
         deferred_arm=arm_observation(data,parent,generation,profile.get('defer_source_arm_version',0))
         result['deferred_source_arm']=deferred_arm;result['checks']['selected_deferred_source_arm']=deferred_arm['observation_pass']
-    from source_clock_evidence import observation as source_clock_observation
+    from source_clock_evidence import observation as source_clock_observation,placement_observation
+    if profile.get('source_trace_defer_version',0) or b'[AUDIOPCM] SOURCE_CLOCK_PLACEMENT ' in data:
+        placement=placement_observation(data,parent,generation,profile.get('source_trace_defer_version',0))
+        result['source_clock_placement']=placement
+        result['checks']['selected_source_clock_placement']=placement['observation_pass']
     if profile.get('source_clock_diag_version') or b'] SOURCE_CLOCK_SCOPE ' in data:
         clock_trace=source_clock_observation(data,parent,generation,profile.get('source_clock_diag_version',0))
         result['source_clock_continuity']=clock_trace;result['checks']['selected_source_clock_continuity']=clock_trace['observation_pass']

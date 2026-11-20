@@ -1,5 +1,5 @@
 import unittest
-from source_clock_evidence import compare,observation,sample_window
+from source_clock_evidence import compare,observation,sample_window,placement_observation
 
 def line(name,row):
  return ('[AUDIOPCM] '+name+' '+' '.join(f'{k}={v}' for k,v in row.items())+'\r\n').encode()
@@ -39,6 +39,48 @@ class SourceClock(unittest.TestCase):
   for old,new in ((b'assigned=3',b'assigned=4'),(b'failed=0',b'failed=1'),(b'distinct=3',b'distinct=2'),(b'omitted=0',b'omitted=1'),(b'physical_bound=0',b'physical_bound=1'),(b'lower_us=-637',b'lower_us=-636'),(b'before_us=109500',b'before_us=109501'),(b'reference_parent=1',b'reference_parent=2'),(b'earliest_us=99874',b'earliest_us=99875'),(b'phase_us=0',b'phase_us=125'),(b'irq=0',b'irq=1')):
    self.assertFalse(observation(data.replace(old,new),1,2,1)['observation_pass'],old)
   self.assertFalse(observation(data,2,2,1)['observation_pass']);self.assertFalse(observation(data,1,3,1)['observation_pass'])
+
+class DeferredTrace(unittest.TestCase):
+ def data(self):
+  return b'[AUDIOPCM] SOURCE_CLOCK_PLACEMENT version=1 parent=1 stream=2 deferred=1 scope=after-native-result-metadata irq=0\r\n'
+ def test_explicit_marker_is_separate_from_old_continuity_and_never_performance_pass(self):
+  r=placement_observation(self.data(),1,2,1);self.assertTrue(r['observation_pass'],r);self.assertFalse(r['full_acceptance'])
+  self.assertEqual(observation(fixture(),1,2,1),observation(fixture()+self.data(),1,2,1))
+ def test_missing_undeclared_duplicate_wrong_owner_and_extra_fields_reject(self):
+  self.assertTrue(placement_observation(b'',1,2,0)['observation_pass'])
+  self.assertFalse(placement_observation(self.data(),1,2,0)['observation_pass'])
+  for raw in (b'',self.data()*2,self.data().replace(b'parent=1',b'parent=2'),
+      self.data().replace(b'deferred=1',b'deferred=0'),self.data().replace(b'irq=0',b'irq=1'),
+      self.data().replace(b'irq=0',b'irq=0 invented=1')):
+   self.assertFalse(placement_observation(raw,1,2,1)['observation_pass'])
+  for value in (True,2,'1'):
+   with self.assertRaises(ValueError):placement_observation(self.data(),1,2,value)
+ def test_profile_pair_and_conflicting_candidates(self):
+  from test_rx_controller_clock import candidate
+  from pcm_profile import source_trace_defer_policy,periodic_body_profile,periodic_body_capture_profile
+  a=dict(candidate(1),pcm_source_clock_diag_version=1,pcm_source_slack_version=2,
+      pcm_prepared_tx_first_version=1,pcm_source_trace_defer_version=1)
+  b=dict(candidate(2),node=2,**{k:a[k] for k in ('pcm_source_clock_diag_version',
+      'pcm_source_slack_version','pcm_prepared_tx_first_version','pcm_source_trace_defer_version')})
+  self.assertEqual(source_trace_defer_policy(a),1)
+  self.assertEqual(periodic_body_profile(a)['source_trace_defer_version'],1)
+  periodic_body_capture_profile({'23121301':dict(a,node=1),'23121305':b})
+  for change in ({'pcm_source_trace_defer_version':True},{'pcm_source_slack_version':1},
+      {'pcm_source_clock_diag_version':0},{'pcm_idle_timeout_version':1},{'pcm_publish_atomic_version':1}):
+   with self.assertRaises(ValueError):source_trace_defer_policy(dict(a,**change))
+  with self.assertRaises(ValueError):periodic_body_capture_profile({'23121301':dict(a,node=1),'23121305':dict(b,pcm_source_trace_defer_version=0)})
+ def test_build_selector_rejects_before_sdk_or_device_access(self):
+  import build_audio,contextlib,io,json,sys,tempfile
+  from pathlib import Path
+  from unittest.mock import patch
+  args=json.loads((Path(__file__).parent/'configs/pcm-rx-pair-diag.json').read_text())['arguments']+['--pcm-source-slack']
+  class Reached(Exception):pass
+  with tempfile.TemporaryDirectory() as root,patch.object(build_audio,'ROOT',Path(root)),patch.object(build_audio,'audit_pcm_host_stack_inputs',side_effect=Reached),patch.object(sys,'argv',['build','candidate','--control-node','1',*args,'--pcm-source-trace-defer']):
+   with self.assertRaises(Reached):build_audio.main()
+  for bad in (['--pcm-source-trace-defer'],[v for v in args if v!='--pcm-source-slack']+['--pcm-source-trace-defer'],[*args,'--pcm-idle-timeout','--pcm-source-trace-defer']):
+   with patch.object(sys,'argv',['build','bad',*bad]),contextlib.redirect_stderr(io.StringIO()):
+    with self.assertRaises(SystemExit):build_audio.main()
+
 
 class DeferredArm(unittest.TestCase):
  def data(self):

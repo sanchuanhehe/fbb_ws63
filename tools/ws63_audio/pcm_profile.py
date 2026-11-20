@@ -11,6 +11,21 @@ EVENT_PROFILES.update({f'first{n}':(f'ws63-pcm-psk4m-mcs10-v10-first{n}-margin-d
 
 COORDINATOR_REVISIONS=('pcm_start_commit_version','pcm_start_budget_version','pcm_cold_control_version','pcm_pending_start_rx_version','pcm_start_hold_version','pcm_auth_budget_version','pcm_core_scan_version')
 TRANSPORT_REVISIONS=('pcm_host_continuation_version','pcm_body_controller_version','pcm_tx_prepare_version','pcm_source_partial_version','pcm_relay_source_version','pcm_post_tx_cost_version','pcm_source_handoff_version','pcm_rx_checked_copy_version','pcm_body_retained_identity_version','pcm_body_host_history_version','pcm_post_flush_rearm_version','pcm_ready_project_version','pcm_tx_irq_cost_version','pcm_tx_accept_frontier_version','pcm_crypto_identity_encode_version','pcm_body_restart_version','pcm_tx_block_start_version','pcm_body_task_service_version','child_crypto_failure_version','native_crypto_publication_version','pcm_sdu_receipt_version','pcm_body_periodic_journal_version','pcm_body_periodic_version','native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','native_rx_custody_version','pcm_retired_report_version','pcm_fault_source_version')
+TRANSPORT_REVISIONS+=('pcm_source_trace_defer_version',)
+
+
+def source_trace_defer_policy(build):
+    value=build.get('pcm_source_trace_defer_version',0)
+    if type(value) is not int or value not in (0,1):raise ValueError('typed source trace placement0/1 required')
+    if value and (any(type(build.get(k)) is not int or build[k]!=v for k,v in
+        (('pcm_source_clock_diag_version',1),('pcm_source_slack_version',2),
+         ('pcm_prepared_tx_first_version',1),('pcm_relay_source_version',1))) or
+        any(build.get(k,0) for k in ('pcm_idle_timeout_version','pcm_defer_source_arm_version',
+            'pcm_publish_atomic_version','pcm_tx_controller_first_version','pcm_internal_handoff_version','pcm_host_continuation_version'))):
+        raise ValueError('deferred source trace requires isolated prepared source-slack owner')
+    return value
+
+
 def tx_storage_policy(build):
     """Versioned owned storage, distinct from the retained ALIGN4 test alias."""
     version=build.get('pcm_tx_storage_version',0);alignment=build.get('pcm_tx_storage_alignment',0)
@@ -368,6 +383,7 @@ def periodic_body_profile(build):
     clock_diag=build.get('pcm_source_clock_diag_version',0)
     if type(clock_diag) is not int or clock_diag not in (0,1) or clock_diag and not (radio and relay):
         raise ValueError('source clock continuity requires explicit PSK4M relay owner')
+    trace_defer=source_trace_defer_policy(build)
     source_due=build.get('pcm_source_due_diag_version',0)
     if type(source_due) is not int or source_due not in (0,1) or source_due and not relay:
         raise ValueError('typed source due diagnostic requires its existing relay owner')
@@ -391,7 +407,7 @@ def periodic_body_profile(build):
     block=tx_block_start_policy(build)
     chain=rx_admission_policy(build)
     return dict(**({'idle_timeout_version':idle} if idle else {}),**({'native_event_anomaly_version':event_diag} if event_diag else {}),**({'source_slack_version':slack} if slack else {}),**({'channel_fault_diag_version':channel_fault} if channel_fault else {}),**({'core_fault_diag_version':core_fault} if core_fault else {}),**({'defer_source_arm_version':arm_defer} if arm_defer else {}),**({'source_clock_diag_version':clock_diag} if clock_diag else {}),**({'publish_atomic_version':publication} if publication else {}),**({'tx_controller_first_version':tx_copy} if tx_copy else {}),**({'internal_handoff_version':internal} if internal else {}),**({'source_due_diag_version':source_due} if source_due else {}),**({'rx_pair_diag_version':pair_diag} if pair_diag else {}),**({'prepared_tx_first_version':prepared} if prepared else {}),**({'rx_controller_clock_version':rx_provider} if rx_provider else {}),**({'rx_clock_budget_version':rx_budget} if rx_budget else {}),**({'rx_clock_trace_version':rx_trace} if rx_trace else {}),**({'body_psk4m_version':radio} if radio else {}),body_media_update_version=media,stop_cancel_version=cancel,host_continuation_version=continuation,controller_clock_provider_version=provider,period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
-        rx_checked_copy_version=rx_copy,ready_project_version=ready,body_restart_version=restart,block_start_version=block,rx_admission_trace_version=chain,timing_budget=budget,source_flush_version=flush,pre_tx_ingress_version=pre,
+        **({'source_trace_defer_version':trace_defer} if trace_defer else {}),rx_checked_copy_version=rx_copy,ready_project_version=ready,body_restart_version=restart,block_start_version=block,rx_admission_trace_version=chain,timing_budget=budget,source_flush_version=flush,pre_tx_ingress_version=pre,
         journal_version=build.get('pcm_body_periodic_journal_version',0),
         rx_entry_version=build.get('pcm_rx_entry_version',0),
         identity_cache_version=build.get('pcm_crypto_identity_cache_version',0),
@@ -604,6 +620,9 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
     clock_diag=[b.get('pcm_source_clock_diag_version',0) for b in expected.values()]
     if len(clock_diag)!=2 or any(type(v) is not int or v not in (0,1) for v in clock_diag) or clock_diag[0]!=clock_diag[1] or clock_diag[0] and not periodic_body:
         raise ValueError('source clock continuity requires paired periodic owners')
+    trace_defer=[source_trace_defer_policy(b) for b in expected.values()]
+    if len(trace_defer)!=2 or trace_defer[0]!=trace_defer[1] or trace_defer[0] and not periodic_body:
+        raise ValueError('deferred source trace requires paired explicit periodic owners')
     publication=[b.get('pcm_publish_atomic_version',0) for b in expected.values()]
     if len(publication)!=2 or any(type(v) is not int or v not in (0,1) for v in publication) or publication[0]!=publication[1] or publication[0] and not periodic_body:
         raise ValueError('atomic publication requires paired explicit periodic owners')

@@ -3,6 +3,9 @@
 static ws63_native_tx_window saved_window;
 static audio_result group_result,publish_result;
 static uint64_t timing_model_group=5;
+#ifdef WS63_AUDIO_PCM_SOURCE_CLOCK_DIAG
+static ws63_service_timing *source_order_owner;
+#endif
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
 static audio_result controller_result=AUDIO_E_BUSY;
 static unsigned controller_reads;
@@ -65,6 +68,17 @@ audio_result ws63_native_tx_submit_window(uint16_t h,uint32_t gen,uint32_t ticke
     uint32_t stream,uint64_t generated,uint64_t deadline,const ws63_native_tx_window *window)
 {
     assert(stream && generated<=now && window->bounded==1 && window->after_us<now && now<=window->through_us);
+#ifdef WS63_AUDIO_PCM_SOURCE_CLOCK_DIAG
+    if(source_order_owner) {
+        uint32_t assigned=source_order_owner->receipt_assigned;
+        assert(assigned);
+#ifdef WS63_AUDIO_PCM_SOURCE_TRACE_DEFER
+        assert(source_order_owner->source_clock.attempts==assigned-1u);
+#else
+        assert(source_order_owner->source_clock.attempts==assigned);
+#endif
+    }
+#endif
     saved_window=*window;if(publish_result!=AUDIO_OK)return publish_result;
     return ws63_native_tx_submit(h,gen,ticket,p,n,deadline);
 }
@@ -225,6 +239,9 @@ int main(void)
 #endif
         capture(owner.generation,role,(group-32u)&AUDIO_RADIO_MASK);
         static uint8_t pcm[1440];
+#ifdef WS63_AUDIO_PCM_SOURCE_CLOCK_DIAG
+        source_order_owner=&s.timing;
+#endif
         assert(ws63_service_channel_submit(&s,1,1,pcm,sizeof(pcm),now+100000)==AUDIO_E_UNSUPPORTED);
         assert(ws63_service_channel_submit_origin(&s,1,1,pcm,sizeof(pcm),now-100,now+100000)==AUDIO_OK && saved_window.counter==5);
         assert(s.timing.tx_used==1 && s.timing.tx[0].ticket==1 && s.timing.tx_accepted==1);
@@ -263,6 +280,7 @@ int main(void)
         assert(trace->attempts==assigned+1 && trace->compared==3 && trace->failed==1 &&
             trace->bad_ticket==6 && trace->bad_result==AUDIO_E_STALE && saved_window.counter==5);
         s.timing.source_clock.parent=saved_parent;
+        source_order_owner=NULL;
 #endif
 
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE

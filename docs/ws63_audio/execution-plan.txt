@@ -7279,3 +7279,10 @@ BAAB，不把源3s计划当实际时长。共用烧录器已改等待真实终�
 node2，下一用parent-entry round02真实ELF/receipt。15相关/全1649工具；独立prefix
 CLI不改原验收。后续核查1023本地下交拒绝的-8边界、17映射UNKNOWN及Host30迟到，
 不先调缓存/r1/credit/槽；RF309等待授权，完整高目标/M0～M5未完成，详source-host-job-budget.md。
+
+2026-11-21 续接本地下交拒绝：只读实机GLE slot/ISR表已与当前两ELF对上，CPU恢复。
+有限16拒绝样本指向收集窗口截止边界，不是全部1023的逐帧根因。默认OFF source-trace-
+defer仅后移纯诊断数学，不动协议/资源/媒体门槛；实际C3 sanitizer/工具1653过，初始
+LSan沙箱及fixture/选择器FAIL保留。下一两臂四SDK冻结→按pcm-source-trace-defer.json
+固定ABBA两角色、两段3s/40s观察、0重试立即实板，沿用原安全门禁；不推广/不称收益。
+309授权仍待答，E310及参考树未改，RF0；详source-host-job-budget.md，goal ACTIVE。

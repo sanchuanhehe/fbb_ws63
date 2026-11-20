@@ -9,6 +9,19 @@ POINT='version slot parent stream ticket counter tick earliest_us latest_us expe
 SAMPLE='version slot parent stream ticket before_us after_us local remote fine reference_parent sequence event ref_local ref_remote ref_fine interval ref_observed_us role irq'
 
 
+def placement_observation(data,parent,stream,version=0):
+    """Explicit build selection only; the old continuity evidence is unchanged."""
+    if type(version) is not int or version not in (0,1):raise ValueError('typed source trace placement0/1 required')
+    prefix=b'[AUDIOPCM] SOURCE_CLOCK_PLACEMENT '
+    if not version:return dict(selected=False,observation_pass=prefix not in data,full_acceptance=False)
+    q=_row(data,'SOURCE_CLOCK_PLACEMENT','version parent stream deferred irq','PCM')
+    valid=bool(q and data.count(prefix)==1 and set(q)=={'version','parent','stream','deferred','scope','irq'} and
+        q['version']==q['deferred']==1 and q['parent']==parent and q['stream']==stream and q['irq']==0 and
+        q['scope']=='after-native-result-metadata')
+    return dict(selected=True,record=q,observation_pass=valid,
+        scope='declared diagnostic placement,not CPU saving,deadline/air/media or full CFG proof',full_acceptance=False)
+
+
 def compare(base,point):
     if any(type(base.get(k)) is not int for k in ('counter','tick','earliest_us','latest_us','group_ticks')) or any(type(point.get(k)) is not int for k in ('counter','tick','earliest_us','latest_us')):
         raise ValueError('typed already-projected points required')

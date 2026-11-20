@@ -1,3 +1,20 @@
+2026-11-21 source diagnostic placement candidate (default OFF)
+  --pcm-source-trace-defer moves existing source_clock_observe arithmetic after
+  native result/timestamp metadata, still under the same task-owned busy flag.
+  No new queue/task/copy/clock or protocol target. Requires the prepared PSK4M
+  relay/source-slack2 recipe; conflicts with other scheduling candidates fail
+  before SDK access. Build does not flash/reset. Inputs: normal recipe/typed
+  paired manifest/ELF/UART; outputs: firmware and independent placement evidence.
+  CMake targets test_service_source_clock{,_deferred} execute actual timing C
+  with clock/group/native publisher fixtures; not native Controller execution.
+  Python: unittest discover -s tools/ws63_audio -p test_source_clock_evidence.py
+  Same SDK dependencies as build_audio.py; use parent-entry build arguments,
+  add the flag for B only. configs/pcm-source-trace-defer.json fixes four ABBA
+  rounds/roles, two nominal3s streams and0 retries. Existing hardware drivers
+  WILL flash/reset authorized301/305 only after retirement. No309/E310 operation.
+  Marker scope is declaration,not CFG/performance/air/media acceptance; source
+  and whole job timing retained. Evidence: source-host-job-budget.md latest.
+
 2026-11-21 first non-normal native event
   New service-channel builds declare paired native_event_anomaly_version1.
   Existing event_fence_evidence.py validates two cold metadata lines; exact

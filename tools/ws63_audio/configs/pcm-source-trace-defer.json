@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "base_recipe": "pcm-native-event-diag.json",
+  "B_extra_arguments": ["--pcm-source-trace-defer"],
+  "scope": "Move only already-projected source diagnostic arithmetic after native result metadata. Default OFF; unchanged media, collection, dispatch, credit and radio criteria.",
+  "fixed_rounds": [
+    {"index": 1, "arm": "A", "T": "23121301", "G": "23121305"},
+    {"index": 2, "arm": "B", "T": "23121301", "G": "23121305"},
+    {"index": 3, "arm": "B", "T": "23121305", "G": "23121301"},
+    {"index": 4, "arm": "A", "T": "23121305", "G": "23121301"}
+  ],
+  "source_duration_ms_per_endpoint_stream": 3000,
+  "streams_per_endpoint": 2,
+  "observation_seconds": 40,
+  "hardware_retries": 0,
+  "continue_only_after": [
+    "both resource snapshots completed before owner interpretation,quiet resources,credit2,worker retired,CPU resumed",
+    "same original map/readback/core/native-event/lifecycle safety gates; first non-normal event stops later rounds",
+    "all original quality failures retained; empty-tail coverage is separately reported,never promoted to DRAIN acceptance"
+  ],
+  "comparison": [
+    "actual source first/last span,generated/public/native accepted and rejection stage",
+    "formal valid delivery,content errors,digital consumption,zero fill,STOP cancellation",
+    "full source job/Host dispatch spans,not shortened diagnostic timestamp interval as a performance proof",
+    "source clock observation still exactly once per assigned SDU,placement declaration and resources"
+  ],
+  "full_acceptance": false
+}
