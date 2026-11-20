@@ -2888,3 +2888,14 @@ CYCLE_TIME身份、SOURCE_TIMING前8前缀、代次内不重叠范围及首末�
 等价早返回，原分桶与媒体决定不变；5项受影响relay/control sanitizer复测通过。
 既有2轮pair-diag control-result经新工具按JSON归一（tuple/array表示）完全相同，
 没有重判旧结果。SDK第二次构建前单独提交该编译兼容修正，不将主机通过称为SDK过。
+
+源due SDK r2已冻结（实现02d81163、兼容37782b92，r1失败未烧录）：两SDK各74审计过。
+node1 signed e4db9db799c1f381dea1b4dd0ef195900ce73a70ff1f30feb86beac64e9aa115
+node2 signed 390cbd345e0e3100acc5b016479d0b1b03105dbe727d60b8f30f031693efadd6
+实际DWARF wait64B、due trace136B、skip120B、endpoint4048B；两份常驻/退休端点
+合计使组件SRAM输入152992→154800（+1808B），不是厂商栈/堆/EM/总RAM预算。
+选定OPEN2912/RX608/576未变，native clock入口48/96B；不作全峰值保证。
+实际有尺寸ELF中producer直接TCXO调用点前后都是1个，两个新cold/count helper无
+直接读钟/radio/notify/alloc/打印；其作用域只是选定直接调用，不是完整CFG/IRQ成本。
+详source-due-sdk-20261120-r2/{freeze-summary.json,source-due-call-sites.json}及stack
+证据。下一按既有固定两轮实板，先用pair-diag C T305/G301镜像核资源静止。
