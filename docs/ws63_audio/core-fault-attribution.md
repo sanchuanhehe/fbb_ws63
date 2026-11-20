@@ -72,3 +72,21 @@ map、normal/fault lifecycle结果保留。继续条件是已知安全退休/资
 软件最终：204相关实际C sanitizer与原test_audio完整核心模型（含1000次启停）通过，
 1602工具测试通过；最新工具重放上轮首A故障control-result完整JSON相同，仍FAIL。
 这些不证明硬件1000循环或任何故障已恢复。下一两SDK冻结后立即两角色诊断。
+
+## SDK 冻结与两板就绪边界
+
+源码1376d141，两份build-fault-origin-node{1,2}-20261120-r1均exit0，各76项实际
+链接审计通过；复现命令、构建日志、manifest与哈希见
+artifacts/ws63-audio/fault-origin-sdk-20261120-r1/{builds.json,freeze-summary.json}。
+签名固件SHA-256：node1 902349132e4227a84d94725e3b60f912633dbd624c887450d45c02c5df9b854b；
+node2 860e9d80b07b9f78b38c50184f2ef065daac760090b4547762e702c6813a0c4c。
+
+两端所选组件SRAM输入段155816B，比此前A155464B增加352B；不含动态资源、任务栈、
+Controller EM或对齐，不能当整机内存预算。core_fault_record/getter/endpoint_fault_set
+入口各32B，first_failure_report80B；所选OPEN2912B、RX608/576B、submit192/224B未变。
+这是实际指令选定路径，不是IRQ/ROM/异常上下文的完整峰值上界。
+
+真实主机检查无活动构建/设备进程；当前板仍是旧A T301/G305故障退休态，下一preflight
+只用defer-arm r2实际ELF和round01烧录回执。新固件不是现有板的身份。新诊断先T305/
+G301后T301/G305，各一轮、零重试；D不是旧ABBA的B。故障记录/退休可用于下一轮调查
+的安全依据，但不改写原正常质量、map或lifecycle判据，也不算恢复通过。

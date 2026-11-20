@@ -4063,3 +4063,8 @@ control TIMEOUT，已有时钟或明确无时钟，不改变原故障/回收策�
 到既有退休报告，来源/核心RX计数与app有效交付分开。204相关C sanitizer+原核心完整
 模型(1000循环)与1602工具过，旧首A完整JSON重放一致仍FAIL。C测试不是硬件验收；
 下一两SDK/独立两角色fault-origin诊断，不重试旧ABBA/B。高目标/AUTO/M0～M5 ACTIVE。
+
+1376d141核心首因两SDK已冻结，各76项实际链接审计过，固件SHA/命令见fault-origin-
+sdk-20261120-r1/freeze-summary.json。组件静态155816B（对旧A+352B），所选OPEN/RX/
+submit路径未变，非整机内存/IRQ/ROM栈界。立即按两角色独立首因诊断，旧A故障态
+先依真实ELF/receipt确认资源静止；不重复软件矩阵、不把诊断故障当正常验收。

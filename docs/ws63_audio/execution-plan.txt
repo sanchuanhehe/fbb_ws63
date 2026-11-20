@@ -7088,3 +7088,8 @@ pause/resume漏做，旧故障后rearm已抹last_rx，TIMEOUT具体来源未闭�
 端点退休输出保留先因。204相关C sanitizer及原核心完整测试过，工具/两SDK后按
 pcm-fault-origin-diag独立两角色诊断，不重试旧ABBA/B。详core-fault-attribution.md；
 原质量/安全/高格式低时延/AUTO/M0～M5继续ACTIVE。
+
+1376d141首因两SDK冻结：node1/2各76链接审计，实际指令selected OPEN2912、RX608/
+576、submit192/224B不变；静态组件155816B非全内存界。下一立即pcm-fault-origin-diag
+两角色各一轮/0重试；使用旧defer-arm r2 round01真实回执preflight。保留原FAIL，
+分别记录首因、正常/故障退休及源实际时长；不重试旧ABBA/B，不改变媒体/无线门槛。
