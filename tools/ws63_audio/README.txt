@@ -8567,3 +8567,13 @@ First non-normal native event witness:
   readonly reproduction,cleanup and actual next installed-image identity.
   No new PCM queue,clock query,ISR output or callback. Capacity1 is explicit;
   seen0 cannot close the old LATE cause or grant media/recovery/air acceptance.
+
+Normal/relay Host work publication identity:
+  All native_work builds use a boot-lifetime scalar token, independently of the
+  defaultOFF Host-continuation experiment. No new build/hardware switch.
+  cmake --build BUILD --target test_native_work_token_normal test_native_work_token_relay
+  ctest --test-dir BUILD -R 'native_(normal|relay)_work_publication_identity' --output-on-failure
+  Dependencies: existing CMake/Clang,optional ASan/UBSan. These actual-C fixture
+  tests do not access devices or flash/reset. Token exhaustion is test-only
+  injection,not a production setter. See source-host-job-budget.md for pinned
+  native callback ABI,retained red failure and software/hardware separation.

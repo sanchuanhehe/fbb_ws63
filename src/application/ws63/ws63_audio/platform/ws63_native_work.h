@@ -1,6 +1,7 @@
 #ifndef WS63_NATIVE_WORK_H
 #define WS63_NATIVE_WORK_H
 #include "ws63_audio.h"
+#define WS63_WORK_PUBLICATION_TOKEN_VERSION 1u
 #if defined(WS63_AUDIO_PCM_INTERNAL_HANDOFF) && (!defined(WS63_AUDIO_PCM_RELAY_SOURCE) || !defined(WS63_AUDIO_PCM_SOURCE_HANDOFF) || defined(WS63_AUDIO_PCM_HOST_CONTINUATION))
 #error "Internal control reason requires the isolated relay/handoff owner"
 #endif
@@ -39,7 +40,11 @@ audio_result ws63_native_work_continuation_read(ws63_host_continuation_stats *);
 /* Single coalesced work item. configure/kick/stop are task-only; callback runs
  * on native Host FSM, never on the caller or an ISR. user must remain alive
  * until stop returns OK. The native queue may allocate. It also drives source,
- * RX and completion work: steady-state allocation freedom is NOT certified. */
+ * RX and completion work: steady-state allocation freedom is NOT certified.
+ * Every publication carries a nonzero boot-lifetime scalar token, including
+ * normal builds without continuation. Configure/STOP never reset identity;
+ * exhaustion rejects BEFORE lending the producer or publishing a queue item.
+ * A consumed/cancelled/abandoned token cannot claim a later pending slot. */
 typedef struct {
     uint32_t posted, executed, cancelled, coalesced, context_errors;
     uint32_t signals,wakes,rearms,wait_timeouts,signal_errors;

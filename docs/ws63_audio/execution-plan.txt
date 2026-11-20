@@ -7203,3 +7203,10 @@ round02真实receipt/ELF做下轮静止核查，不能再用source-window旧镜�
 重复短故障实验，不改cache/r1/2ms/credit/PHY；source-slack rev2仍默认OFF不推广。
 精确清理249872698B/10输出逐字节重放/2541输入封存/旧4846重核，详native-event-
 anomaly.md；原高格式低时延/AUTO/安全恢复/SLE/RF/E2E/长测及M0～M5继续ACTIVE。
+
+2026-11-21 native_work普通路径修复旧消息身份别名：以前只有continuation启用token，
+当前relay仍传&work；旧execute/cancel可错误作用于新pending，实际C红测保留。统一
+boot nonce在producer借用前消费，锁内冻结参数；取消生产不复用、耗尽先拒绝、posted
+语义/原任务/实例/STOP/队列/通知不变，无新数据队列/clock/打印/ISR应用调用。相关C40/
+工具1618过，旧完整JSON重放不变FAIL；SDK/两板待验，非Host迟到或旧LATE根因已解。
+详source-host-job-budget.md；source-slack仍默认OFF，原高目标/M0～M5 ACTIVE。

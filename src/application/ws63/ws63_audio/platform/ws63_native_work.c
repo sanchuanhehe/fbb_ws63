@@ -29,6 +29,7 @@ static struct {
     void (*callback)(void *); void *user,*instance;
     long host_tid,producer_tid; unsigned enabled,pending,have_tid;
     unsigned signal_ready,signal_enabled,dirty,waiting;
+    uint32_t publication; /* boot lifetime; reserved before a producer borrow */
 #ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
     unsigned tail_budget,tail_kind,tail_enqueuing;
     ws63_host_continuation_stats continuation;
@@ -45,22 +46,15 @@ static void continuation_count(uint32_t *v)
 #endif
 static inline void *work_argument(void)
 {
-#ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
     /* The pinned native queue only returns this scalar unchanged. Never lend
      * mutable work memory to two publications or let a late old callback
-     * cancel a newer publication. posted is never reset or allowed to wrap. */
-    return (void *)(uintptr_t)work.stats.posted;
-#else
-    return &work;
-#endif
+     * cancel a newer publication. An abandoned producer consumes its identity
+     * without counting as a posted native item. Neither counter may wrap. */
+    return (void *)(uintptr_t)work.publication;
 }
 static inline int work_claim(void *argument)
 {
-#ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
-    return work.stats.posted && argument==work_argument();
-#else
-    return argument==work_argument();
-#endif
+    return work.publication && argument==work_argument();
 }
 /* Permanent lifetime: stop never destroys storage possibly referenced by IRQ.
  * Only the configure caller can wait, so kernel waiter traversal is bounded1. */
@@ -749,9 +743,12 @@ static void cancel(void *instance,uint32_t event,void *argument)
 {
     (void)instance; (void)event;
     unsigned int key=osal_irq_lock();
+    if(!work_claim(argument)) {
 #ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
-    if(!work_claim(argument)) {continuation_count(&work.continuation.stale);osal_irq_restore(key);return;}
+        continuation_count(&work.continuation.stale);
 #endif
+        osal_irq_restore(key);return;
+    }
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
     /* No item has been enqueued for a reserved producer. A stale callback
      * must not release that lease or let another kick reuse its storage. */
@@ -776,8 +773,13 @@ static void execute(void *instance,uint32_t event,void *argument)
 {
     (void)event;
     unsigned int key=osal_irq_lock();
+    if(!work_claim(argument)) {
 #ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
-    if(!work_claim(argument)) {continuation_count(&work.continuation.stale);osal_irq_restore(key);return;}
+        continuation_count(&work.continuation.stale);
+#endif
+        osal_irq_restore(key);return;
+    }
+#ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
     if(work.tail_enqueuing) {
         /* A supported native call queues; do not recursively execute user
          * work if a changed/fixture implementation invokes us inline. */
@@ -858,12 +860,13 @@ static __attribute__((noinline)) void host_continue(void)
     if(!reasons || !work.enabled || !work.signal_enabled || work.pending || work.producing ||
        osal_in_interrupt() || !work.have_tid || work.host_tid!=osal_get_current_tid() ||
        !work.instance || work.instance!=g_gle_fsminst) {osal_irq_restore(key);return;}
-    if(!work.tail_budget || work.stats.posted==UINT32_MAX) {
+    if(!work.tail_budget || work.stats.posted==UINT32_MAX || work.publication==UINT32_MAX) {
         continuation_count(&work.continuation.deferred);
-        if(work.stats.posted==UINT32_MAX)work.continuation.overflow=1;
+        if(work.stats.posted==UINT32_MAX || work.publication==UINT32_MAX)work.continuation.overflow=1;
         osal_irq_restore(key);return; /* original dirty relay wake remains */
     }
-    work.tail_budget=0;work.tail_kind=1;work.tail_enqueuing=1;work.pending=1;++work.stats.posted;
+    work.tail_budget=0;work.tail_kind=1;work.tail_enqueuing=1;work.pending=1;
+    ++work.publication;++work.stats.posted;
     continuation_count(&work.continuation.posted);
     if(reasons&4u)continuation_count(&work.continuation.deadline);
     if(reasons&8u)continuation_count(&work.continuation.control);
@@ -951,12 +954,21 @@ audio_result ws63_native_work_kick(void)
     if(osal_in_interrupt()) return AUDIO_E_CONTEXT;
     unsigned int key=osal_irq_lock();
     if(!work.enabled || !g_gle_fsminst) { osal_irq_restore(key); return AUDIO_E_STATE; }
-#ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
-    if(work.stats.posted==UINT32_MAX){work.continuation.overflow=1;osal_irq_restore(key);return AUDIO_E_RESOURCE;}
-#endif
     if(work.pending) { ++work.stats.coalesced; osal_irq_restore(key); return AUDIO_E_BUSY; }
+    if(work.stats.posted==UINT32_MAX || work.publication==UINT32_MAX) {
+#ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
+        work.continuation.overflow=1;
+#endif
+        osal_irq_restore(key);return AUDIO_E_RESOURCE;
+    }
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
     if(work.producer_tid!=osal_get_current_tid()) {osal_irq_restore(key);return AUDIO_E_CONTEXT;}
+#endif
+    /* Invalidate the previous queued identity BEFORE opening the producer
+     * borrow. A stale execute/cancel cannot name this pending reservation,
+     * even when the old instance/static slot address has been reused. */
+    ++work.publication;
+#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
     /* Reserve before opening IRQs: a notification never queues a concurrent
      * Host item, and a recursive kick observes this exact borrowed slot. */
     work.pending=1;work.producing=1;work.producer_started=1;
@@ -978,8 +990,8 @@ audio_result ws63_native_work_kick(void)
     uint32_t trace_post_id=work.stats.posted;
     trace_post_begin();
 #endif
-    void *instance=work.instance; osal_irq_restore(key);
-    fsm_event_func_external(instance,execute,cancel,work_argument(),1);
+    void *instance=work.instance,*argument=work_argument(); osal_irq_restore(key);
+    fsm_event_func_external(instance,execute,cancel,argument,1);
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
     key=osal_irq_lock();trace_post_end(trace_post_id);osal_irq_restore(key);
 #endif

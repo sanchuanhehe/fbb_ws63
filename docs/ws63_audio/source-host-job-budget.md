@@ -197,3 +197,46 @@ bridge、其他Host工作／厂商分发及RX处理，保留原2ms门槛，不�
 `control_campaign.py NEW --node1-build NODE1 --node2-build NODE2 --client-serial SERIAL --seconds 45 --full-window`，
 再执行上文phy／wake工具。烧录和campaign会修改／复位设备，离线工具只读。
 当前G301/T305完成正常释放，无正在运行的本轮采集。
+
+## 2026-11-21 普通 Host 发布也绑定不可复用身份
+
+接4faa9835，最新两角色数据预算仍FAIL。原有relay-service-budget.md已经证明普通
+external入口是共享408B/20记录页、满页才扩展，不是每PCM必定堆分配；Host先处理
+内部链表再处理external FIFO。此次重核同一libbg_common.a/fsm.c.obj及最新ELF，
+不新增第二套排队或擅自把Controller操作迁到relay，也不宣称已定位1002次过期根因。
+
+在现有native_work发现独立所有权缺口：只有HOST_CONTINUATION候选用单调posted
+参数，普通/当前relay构建仍反复传&work。旧execute/cancel若迟到，新pending或新
+configure复用同一地址，旧取消可清掉新pending；旧执行在错误任务还可能关闭新owner。
+这是实际C注入复现的可达缺陷，不是宣称已在实板见到重复native回调或已解释旧LATE。
+
+修复统一在现有native_work单槽：新增boot-lifetime32bit publication nonce，非0且不
+重置/不回绕；在借给producer之前就消费身份。producer中STOP/parent变化导致本次
+未发出native消息时，nonce也不复用；posted仍只计原native enqueue尝试，二者不能
+混作同一计数。enqueue使用锁内冻结的token，native仅原样转交它；execute/cancel先
+检查token，再做原任务/实例/启用/lease守卫。所有原通知、coalescing、队列优先级、
+Host/relay任务和STOP/BUSY语义保留，continuation仍默认OFF，旧回调不能修改新槽。
+在UINT32_MAX耗尽时、未持有pending则RESOURCE，禁止先运行producer或发布；已经
+持有pending时仍BUSY，不取消最后一个合法token。configure/STOP不能重置耗尽计数。
+
+未改变PCM/BODY/align4/EM保护、MIC、r1/cache/2ms/credit、source phase或无线参数。
+不返回虚假发送成功，不增加媒体队列、全局监督、时钟读取、逐帧打印或ISR应用调用。
+32位nonce是私有内存所有权，不是线上SDU编号，也不是新会话/父连接身份的替代。
+
+本机ABI证据：src/protocol/bt/host/bg_common/ws63-liteos-app/libbg_common.a SHA256
+c81835b9afd169ce619e09626478714a627ee82efa609035345829adf1a835e5；已存fsm.c.obj SHA256
+bc45db16868a6efd2f35ce7148c6627619704c0f7e57c9f9d234edcb9c67507c。
+abi-crypto-future-producers-20261104-r1中external+0x34调用qwrite；qwrite+0x60
+保存arg至记录+4（页起点+12），schedule_loop+0x6c从记录+4加载到a2后调用原callback。
+external未初始化分支+0x74将arg原样交cancel。没有解引用token、头部变化或私有协议。
+原始库/对象哈希与manifest重新核对相同，不能套用其他芯片偏移。
+
+软件：work-token-software-20261121-r1下red-run.log实际旧代码断言失败保留；修复后
+普通/relay两专项Clang ASan/UBSan过，相关原有实际C调度/源/工作/continuation40项全过，
+1618工具过。新测试直接包含实际C，kernel/event/native FIFO是夹具；覆盖旧运行/取消、
+错误任务/IRQ、跨STOP/configure同父地址、production borrow、立即取消、生产取消
+不发消息、最后nonce、耗尽及configure不得复活身份。边界值注入仅在测试翻译单元，
+无固件test setter。初始fixture命名shadow编译失败与sandbox LeakSanitizer/ptrace冲突
+日志均保留；使用真实Host运行完整sanitizer，未关闭检测。两份旧完整控制JSON当前
+工具重放相同，原FAIL保留。源码提交后两SDK实际ABI/栈/链接和两角色安全回归另记，
+软件通过不作硬件、时延、空口、长测或M0～M5通过。下一仍回源/Host调度预算闭环。
