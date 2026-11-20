@@ -6992,3 +6992,9 @@ credit2成立。下一优先原Controller producer无效pair输入子原因/身�
 1000，原FAIL保留，另第一轮G305 native late1原严格全normal门槛仍FAIL。4端资源0/
 credit2/CPU运行正常。当前source-due r2 C T305/G301 RELEASE；3213封存输入、11输出
 复算、旧4组重核及475MB缓存清理见post-phase末节。高目标/AUTO/M0～M5仍ACTIVE。
+
+2026-11-20 接8568ea22新增默认OFF内部控制续办位候选，外部control8/RX16/mask24及
+control_resume正常处理不删，只把本地mandatory follow-up标为32，可在入Host前先
+准备纯PCM。84+1相关sanitizer/1574工具过、旧2轮JSON复算一致；尚无SDK/HIL结论。
+下一同源码A/B四SDK及ABBA两角色，配置引用原参数，严守状态/资源/原质量门槛。
+高格式低时延/AUTO/M0～M5继续ACTIVE，详post-phase末节。

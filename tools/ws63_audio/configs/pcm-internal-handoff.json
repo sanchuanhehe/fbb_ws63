@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "scope": "Default-OFF internal control-resume reason isolation. Preserve original control_resume and urgent external control/RX/Host deadlines; raw PCM/radio/clock/credit unchanged.",
+  "base_recipe": "pcm-rx-pair-diag.json",
+  "arguments_A": [],
+  "arguments_B": [
+    "--pcm-internal-handoff"
+  ],
+  "fixed_rounds": [
+    {
+      "index": 1,
+      "arm": "A",
+      "T": "23121301",
+      "G": "23121305"
+    },
+    {
+      "index": 2,
+      "arm": "B",
+      "T": "23121301",
+      "G": "23121305"
+    },
+    {
+      "index": 3,
+      "arm": "B",
+      "T": "23121305",
+      "G": "23121301"
+    },
+    {
+      "index": 4,
+      "arm": "A",
+      "T": "23121305",
+      "G": "23121301"
+    }
+  ],
+  "hardware_retries": 0,
+  "continue_only_after": [
+    "original control-resume ledger balanced; no starvation, pending or stale handoff",
+    "normal wire, actual phase readback and first8 map evidence",
+    "all resource snapshots quiet, credit2 and CPU resumed",
+    "late event remains original quality FAIL; fault/skipped/cancelled/active native events abort",
+    "malformed declared diagnostics abort; unexercised internal source eligibility remains coverage FAIL, not a silent pass"
+  ],
+  "all_original_quality_failures_retained": true,
+  "full_acceptance": false
+}

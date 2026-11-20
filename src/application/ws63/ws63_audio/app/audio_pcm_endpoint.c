@@ -141,6 +141,9 @@ typedef struct {
     uint32_t checks,pre_origin,closed,not_due,due,unclassified,allowed,deferred,other;
     uint32_t dirty_only,host_only,both,episodes,attempted,skipped,cancelled,invalid,saturated;
     pcm_source_wait wait;
+#ifdef WS63_AUDIO_PCM_INTERNAL_HANDOFF
+    uint32_t internal_allowed;
+#endif
 } pcm_source_due_trace;
 #endif
 typedef struct {
@@ -1721,6 +1724,10 @@ static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
         prefix,e->parent_generation,sd->checks,sd->pre_origin,sd->closed,sd->not_due,sd->due,sd->unclassified,
         sd->allowed,sd->deferred,sd->other,sd->dirty_only,sd->host_only,sd->both,sd->episodes,
         sd->attempted,sd->skipped,sd->cancelled,sd->wait.queries!=0,sd->invalid,sd->saturated);
+#ifdef WS63_AUDIO_PCM_INTERNAL_HANDOFF
+    osal_printk("[%s] INTERNAL_HANDOFF_POLICY version=1 parent=%u own_reason=%u urgent_mask=24 allowed_due=%u irq=0\r\n",
+        prefix,e->parent_generation,WS63_WORK_INTERNAL_CONTROL_REASON,sd->internal_allowed);
+#endif
 #endif
     osal_printk("[%s] TX_REJECT credit=%u full=%u state=%u busy=%u expired=%u irq=%u\r\n",prefix,
         e->reject_credit,e->reject_full,e->reject_state,e->reject_busy,
@@ -2197,7 +2204,13 @@ static void source_due_observe(uint64_t now,uint32_t reasons,int held)
         source_due_count(&d->not_due);if(held)source_due_count(&d->other);return;
     }
     source_due_count(&d->due);
-    if(!held) {source_due_count(&d->allowed);return;}
+    if(!held) {
+        source_due_count(&d->allowed);
+#ifdef WS63_AUDIO_PCM_INTERNAL_HANDOFF
+        if(reasons&WS63_WORK_INTERNAL_CONTROL_REASON)source_due_count(&d->internal_allowed);
+#endif
+        return;
+    }
     source_due_count(&d->deferred);
     unsigned dirty=(reasons&24u)!=0;
     unsigned host=endpoint.relay_host_due_us && now>=endpoint.relay_host_due_us;

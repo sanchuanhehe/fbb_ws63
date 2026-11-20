@@ -1118,6 +1118,11 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
     if source_due['selected']:
         result['source_due']=source_due;result['checks']['source_due_diagnostic']=source_due['observation_pass']
     elif not source_due['observation_pass']:result['checks']['undeclared_source_due_diagnostic']=False
+    from source_handoff_evidence import internal_observation
+    internal=internal_observation(data,parent,profile.get('internal_handoff_version',0))
+    if internal['selected']:
+        result['internal_handoff']=internal;result['checks']['internal_control_handoff']=internal['observation_pass']
+    elif not internal['observation_pass']:result['checks']['undeclared_internal_handoff']=False
     from prepared_tx_evidence import observation as prepared_observation
     prepared=prepared_observation(data,parent,profile.get('prepared_tx_first_version',0))
     if prepared['selected']:

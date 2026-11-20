@@ -704,7 +704,11 @@ audio_result ws63_native_work_defer_control(void)
     else {
         unsigned previous=work.dirty;
 #if defined(WS63_AUDIO_PCM_SUBMIT_DRAIN) || defined(WS63_AUDIO_PCM_RELAY_SOURCE)
+#ifdef WS63_AUDIO_PCM_INTERNAL_HANDOFF
+        work.dirty|=WS63_WORK_INTERNAL_CONTROL_REASON;
+#else
         work.dirty|=1u<<3;
+#endif
 #else
         work.dirty=1;
 #endif

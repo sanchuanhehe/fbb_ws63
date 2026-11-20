@@ -18,6 +18,9 @@ static unsigned continuation_inject;
 #endif
 static audio_result expected_source_error;
 static uint32_t next_parent=30;
+#ifdef WS63_AUDIO_PCM_INTERNAL_HANDOFF
+static unsigned internal_defer_once;
+#endif
 unsigned osal_irq_lock(void){return irq_depth++;}
 void osal_irq_restore(unsigned k){assert(irq_depth==k+1);irq_depth=k;}
 unsigned LOS_EventInit(EVENT_CB_S *e){assert(irq_depth);e->bits=0;return LOS_OK;}
@@ -85,6 +88,12 @@ static void relay_host(void *unused)
         assert(ws63_native_work_flush_step(2)==AUDIO_OK);
     }
     if(ran)assert(ws63_native_work_flush_end(AUDIO_OK)==AUDIO_OK);
+#ifdef WS63_AUDIO_PCM_INTERNAL_HANDOFF
+    if(ran && internal_defer_once) {
+        internal_defer_once=0;assert(ws63_native_work_defer_control()==AUDIO_OK);
+        assert(ws63_native_work_defer_control()==AUDIO_E_BUSY);
+    }
+#endif
 #ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
     if(continuation_inject){continuation_inject=0;irq=1;ws63_native_work_notify_receive();irq=0;}
 #endif
@@ -324,8 +333,40 @@ static void prepared_order_model(void)
     task_id=11;relay_run(0);relay_finish();
 }
 #endif
+#ifdef WS63_AUDIO_PCM_INTERNAL_HANDOFF
+static void internal_reason_model(void)
+{
+    relay_setup(1);uint64_t origin=endpoint.origin;internal_defer_once=1;
+    assert(ws63_native_work_kick()==AUDIO_OK && endpoint.relay_pending);relay_run(0);
+    assert(transmissions==1 && !internal_defer_once && !endpoint.relay_pending);
+    clock_us=origin+10000;endpoint.relay_host_due_us=0;
+    assert(ws63_native_work_kick()==AUDIO_OK && endpoint.relay_pending && endpoint.submitted==2);
+    assert(endpoint.source_due.internal_allowed==1 && endpoint.relay_job.due_us==origin+10000);
+    relay_run(0);assert(transmissions==2 && core.stats.credits==2);
+    /* Actual external control still wins over source preparation. */
+    clock_us=origin+20000;ws63_native_work_notify_control();
+    assert(ws63_native_work_kick()==AUDIO_OK && !endpoint.relay_pending && endpoint.submitted==2);
+    relay_run(0);
+    internal_defer_once=1;assert(ws63_native_work_kick()==AUDIO_OK && endpoint.relay_pending);relay_run(0);
+    /* Internal bit plus RX remains urgent, and uses the SAME queued slot. */
+    clock_us=origin+30000;ws63_native_work_notify_receive();
+    assert(ws63_native_work_kick()==AUDIO_OK && !endpoint.relay_pending && endpoint.submitted==3);
+    relay_run(0);
+    internal_defer_once=1;assert(ws63_native_work_kick()==AUDIO_OK && endpoint.relay_pending);relay_run(0);
+    clock_us=origin+40000;endpoint.relay_host_due_us=clock_us;
+    assert(ws63_native_work_kick()==AUDIO_OK && !endpoint.relay_pending && endpoint.submitted==4);
+    assert(endpoint.source_due.internal_allowed==1);
+    relay_run(0);endpoint.relay_host_due_us=0;
+    assert(ws63_native_work_kick()==AUDIO_OK && endpoint.relay_pending);relay_run(0);
+    assert(endpoint.submitted==5 && transmissions==5 && !endpoint.skipped && !endpoint.source_due.invalid);
+    relay_finish();
+}
+#endif
 int main(void)
 {
+#ifdef WS63_AUDIO_PCM_INTERNAL_HANDOFF
+    internal_reason_model();
+#endif
 #ifdef WS63_AUDIO_PCM_PREPARED_TX_FIRST
     prepared_order_model();
 #endif

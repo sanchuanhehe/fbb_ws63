@@ -2970,3 +2970,37 @@ python3 artifacts/ws63-audio/source-due-hardware-20261120-r1/review.py /tmp/ws63
 其中root207219813、tmp268053495，清单/配置见source-due-cleanup-20261120-r1。
 当前仍仅原.gitignore及20个无关iso_probe未提交，无push。RF/第三方、校准E2E、
 高格式低时延/AUTO、安全恢复、普通SLE、逐帧补零及M0～M5长测继续ACTIVE未完成。
+
+2026-11-20 内部控制续办原因位隔离候选（接8568ea22，默认OFF）
+---------------------------------------------------------
+直接源码确认：源flush后ws63_native_work_defer_control()原先置dirty bit3，与真正
+外部控制notify(3)共用。producer mask24同时阻止两类原因，源到期可能因内部续办
+无法先准备纯PCM。控制owner的pcm_handoff_enter()记录resume；pcm_handoff_try()
+对resume始终禁止再次yield，即使该Host回调已有新源帧，也必须进入正常控制。
+因此本候选不删正常控制、RX/sink门槛或mask24，仅用独立私有工作位32标记内部
+mandatory follow-up。外部control仍8、RX仍16、原Host到期hint仍生效。这是本地
+调度原因，不是标准帧字段、并非新增协议命令，也不是新提交或空口成功授权。
+
+--pcm-internal-handoff/WS63_AUDIO_PCM_INTERNAL_HANDOFF，仅准入既有prepared relay
+/source handoff、strict RX-only路径，排除Host continuation等不同入口实验。默认
+OFF代码仍置bit8；开启只改defer_control的dirty位，原单槽预留、真实EventWrite、
+失败rollback、一次post一次续办、原状态/parent/security/STOP及control_resume均保留。
+没有新task/queue/时钟请求/PCM字段/时间目标/缓存/credit/PHY参数。
+SOURCE_DUE_SCOPE原语义保留；任务退休输出INTERNAL_HANDOFF_POLICY与到期且只带内部
+位时允许准备的计数。该计数不是提交/发送/应用交付；0只表示未覆盖，不能冒充通过。
+正式验收仍要求原SOURCE_HANDOFF yields=resumes=controls，pending/stale/errors0。
+
+实际endpoint/core/work组合验证内部续办可提前准备下一纯PCM，实际外部control、
+RX及Host到期仍阻止；同一队列/原due/credit不变。原控制resume helper禁止再次yield
+测试独立保留，完整Host防饥饿仍须实板复核。84相关Clang ASan/UBSan+1旧continuation
+模型通过，1574工具通过；两个旧source-due完整JSON结果复算一致。
+工具source_handoff_evidence独立核ledger、私有位/urgent mask及启用覆盖；ELF审计
+要求实际OR32→同word store→原EventWrite，并保留旧word rollback，不以marker代替。
+证据internal-handoff-software-20261120-r1，暂非SDK/硬件或性能改善。
+
+下一固定ABBA四轮、两角色，A旧混合位/B分离位；每端两段名义3s、观察40s、0重试。
+配置pcm-internal-handoff.json引用原pcm-rx-pair-diag.json参数，不复制另一套时隙表。
+两个arm同源码重建（条件编译会改变__LINE__及诊断地址，不能假设旧image逐字节同一），
+冻结4SDK后实板。先按当前source-due r2 C T305/G301实际ELF/metadata核静止。
+保留全部原质量FAIL；event late仍时序FAIL，fault/skipped/cancelled/未退休引用阻止
+后续轮次。候选没触发只记录覆盖不足，不能伪造通过。高目标/AUTO/M0～M5仍ACTIVE。

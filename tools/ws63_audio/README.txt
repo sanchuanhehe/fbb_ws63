@@ -8398,3 +8398,17 @@ relay build manifests declare this extra diagnostic automatically. No format,
 clock query, deadline, gate, queue or credit change. SDK/build does not touch
 devices; existing serial_flash/control_campaign may program/reset authorized
 boards only after current-image retirement preflight. Original FAIL retained.
+
+Internal mandatory control wake candidate (default OFF)
+--pcm-internal-handoff separates local post-source control-resume reason32 from
+external control8. RX16 and Host due hints still gate source generation; original
+control_resume must finish normal controls even when a new source was prepared.
+No new queue, clock request, wire field or timing parameter. Requires the exact
+prepared relay/handoff build, excludes Host continuation. Retired-only policy
+counter is source eligibility, never TX/peer success. Existing control ledger
+must balance. source_handoff_evidence validates this and selected ELF reason
+store/EventWrite/rollback. Host tests: test_internal_handoff.py; actual endpoint
+model test_relay_pcm_endpoint_internal. configs/pcm-internal-handoff.json references
+the existing PCM/clock/radio recipe for fixed ABBA hardware, no retries. Build
+changes no devices; existing flash/campaign can program/reset only the authorized
+boards after current-image quiet preflight. Preserve all original quality FAIL.

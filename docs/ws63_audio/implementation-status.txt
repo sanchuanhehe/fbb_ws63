@@ -3973,3 +3973,8 @@ G2/1，16条保留跳帧身份跨源代次明确；剩12源ordinal仍缺逐项�
 STOP9/8，补零517/483。第一轮G305原生late1保留FAIL；4端安全退休/credit2确认。
 当前source-due r2 C T305/G301 RELEASE，未推广。3213证据索引/11输出复算/475MB缓存
 清理见post-phase。RF/校准E2E/高目标/AUTO/安全恢复/SLE/长测/M0～M5未完成。
+
+2026-11-20 默认OFF --pcm-internal-handoff已接本地work续办原因位，保留外部control/
+RX/Host到期门槛及root正常control_resume。实际C组合84+1项sanitizer、1574工具过，
+旧2轮完整结果JSON相同。SDK/两板/实际控制不饥饿与性能待核，不能推广。当前仍
+source-due r2 C T305/G301 RELEASE。下一同源码ABBA四SDK/四轮，goal ACTIVE。

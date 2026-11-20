@@ -1,6 +1,12 @@
 #ifndef WS63_NATIVE_WORK_H
 #define WS63_NATIVE_WORK_H
 #include "ws63_audio.h"
+#if defined(WS63_AUDIO_PCM_INTERNAL_HANDOFF) && (!defined(WS63_AUDIO_PCM_RELAY_SOURCE) || !defined(WS63_AUDIO_PCM_SOURCE_HANDOFF) || defined(WS63_AUDIO_PCM_HOST_CONTINUATION))
+#error "Internal control reason requires the isolated relay/handoff owner"
+#endif
+/* Private work notifications, never protocol fields. External control remains
+ * bit3; the candidate separates only the mandatory local follow-up wake. */
+#define WS63_WORK_INTERNAL_CONTROL_REASON 32u
 #if defined(WS63_AUDIO_PCM_RELAY_SOURCE) && defined(WS63_AUDIO_PCM_SOURCE_JOBS) && !defined(WS63_AUDIO_PCM_POST_PHASES)
 #error "Relay/source budget observation requires the actual public-submit and Host-flush phases"
 #endif
