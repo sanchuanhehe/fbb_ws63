@@ -2576,3 +2576,9 @@ configs/pcm-rx-clock-trace.json 仅一轮 T301/G305、每端两段标称3s/40s�
 先核旧资源静止和当前固件身份。保留旧4轮计划剩余三轮未执行；诊断非原失败补跑。
 若正常退休失败，只走已有安全故障退休快照，不以新轮追认旧FAIL。RF仍接309，不计
 为音频证据；高格式低时延/AUTO/安全恢复/SLE/长测与M0～M5继续ACTIVE未完成。
+
+SDK首构建 r1 已实际链接，但严格 quiet_RX_report 调用边检查拒绝：GCC将仅被固定
+owner调用的 rx_clock_report 专化为 .constprop 变体，原审计要求唯一固定函数名。
+原ELF、sign和失败日志保留于 build-rx-clock-node1-20261120-r1 / rx-clock-sdk-20261120-r1；
+该候选未烧录。仅给新报告边加既有 noinline/noclone 属性保持可审核函数边界，不删除
+或放宽 quiet 调用检查，不改变报告入口/数据/时序。修订后另建 r2 两节点候选。

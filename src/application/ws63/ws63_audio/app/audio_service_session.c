@@ -1545,7 +1545,7 @@ static __attribute__((noinline)) void controller_clock_report(const ws63_service
 }
 #endif
 #ifdef WS63_AUDIO_PCM_RX_CLOCK_TRACE
-static __attribute__((noinline)) void rx_clock_report(const ws63_rx_clock_trace *t)
+static WS63_CLOCK_CAPTURE_ENTRY void rx_clock_report(const ws63_rx_clock_trace *t)
 {
     osal_printk("[AUDIOPCM] RX_CLOCK_SCOPE version=1 parent=%u attempts=%u succeeded=%u task_failed=%u project_failed=%u samples=%u capacity=4 overflow=%u saturated=%u initial_polls=256 continuation=0 lifetime=parent irq=0\r\n",
         channel.generation,t->attempts,t->succeeded,t->failed[0],t->failed[1],t->used,t->overflow,t->saturated);
