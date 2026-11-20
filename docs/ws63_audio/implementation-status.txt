@@ -4158,3 +4158,8 @@ UNKNOWN；下一两SDK/两角色固定诊断后接正常协议工作，不重跑
 首非正常事件软件阶段：5相关实际C Clang sanitizer/1618工具过，旧3完整结果同值FAIL。
 保留64位头文件错误断言初始FAIL，32位目标token16B断言仍在；容量1/omitted明确。
 下一两SDK实际链接/栈审计后立即两角色诊断，不把模型快照当旧LATE根因或硬件成功。
+
+7675abc4首非正常事件两SDK各78真实链接审计过，静态组件156136B(+224 metadata)，
+OPEN2912/RX608/576/submit192/224不变；enter48/leave32/map_report528同旧，新增capture16/
+cold224/getter32，非完整IRQ/ROM/WCET界。下一立即独立两角色诊断，先旧B2 round03
+真实receipt/ELF静止核查；旧ABBA仍中止，不推广source-slack、不降低原门禁。

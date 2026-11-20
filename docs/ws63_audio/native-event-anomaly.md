@@ -102,3 +102,14 @@ retained in tools-header-initial-failure.log; only the target guard was correcte
 not the WS63 token-size requirement. Capacity1/omitted/saturation are explicit;
 additional non-normal events are counted but not all individually captured.
 SDK link/stack verification and hardware trigger evidence are still pending.
+
+SDK freeze from7675abc4: both node images passed78 actual linked audits,
+including sized FUNC first-entry/getter/cold-report/unchanged-complete edges.
+Static component SRAM inputs156136B (+224B metadata vs prior155912B),not full
+system RAM. Selected OPEN2912B,RX608/576B,submit192/224B unchanged. Entry48B,
+leave32B and main map_report528B match prior image; new rare capture16B,
+cold report224B,getter32B. Token16B target assertion passed both SDKs. None of
+these is a complete IRQ/ROM/exception/WCET bound. Signed/ELF/map/assembly hashes
+and stack commands are in event-anomaly-sdk-20261121-r1/freeze-summary.json.
+Next immediately execute the fixed independent diagnostic (old round03 actual
+B2 receipt/ELF preflight); original event/quality gates still apply.
