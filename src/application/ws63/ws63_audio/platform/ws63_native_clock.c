@@ -8,7 +8,7 @@ extern void ws63_test_radio_clock_write(uint32_t);
 #define CLOCK_READ() (*(volatile uint32_t *)(uintptr_t)0x49001500u)
 #define CLOCK_WRITE(v) (*(volatile uint32_t *)(uintptr_t)0x49001500u=(v))
 #endif
-#ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
+#if defined(WS63_AUDIO_PCM_CLOCK_CAPTURE) || defined(WS63_AUDIO_PCM_RX_CLOCK_TRACE)
 #define RECORD_CLOCK(n,request) do { if(capture)*capture=(ws63_clock_latch_capture){initial,v,(uint16_t)(n),(request),1}; } while(0)
 WS63_CLOCK_CAPTURE_ENTRY audio_result ws63_native_clock_latch_observed(uint32_t *out,ws63_clock_latch_capture *capture)
 #else
@@ -18,7 +18,7 @@ audio_result ws63_native_clock_latch(uint32_t *out)
 {
     if(!out)return AUDIO_E_ARGUMENT;
     uint32_t v=CLOCK_READ();
-#ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
+#if defined(WS63_AUDIO_PCM_CLOCK_CAPTURE) || defined(WS63_AUDIO_PCM_RX_CLOCK_TRACE)
     uint32_t initial=v;
 #endif
     if(v&0x80000000u){RECORD_CLOCK(0,0);return AUDIO_E_BUSY;}
@@ -30,7 +30,7 @@ audio_result ws63_native_clock_latch(uint32_t *out)
     RECORD_CLOCK(256,1);
     return AUDIO_E_TIMEOUT;
 }
-#ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
+#if defined(WS63_AUDIO_PCM_CLOCK_CAPTURE) || defined(WS63_AUDIO_PCM_RX_CLOCK_TRACE)
 audio_result ws63_native_clock_latch(uint32_t *out)
 { return ws63_native_clock_latch_observed(out,NULL); }
 #ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE

@@ -72,7 +72,14 @@ static unsigned rejection_code(audio_result result)
     default:return WS63_REJECT_OTHER;
     }
 }
+#ifdef WS63_AUDIO_PCM_RX_CLOCK_TRACE
+static void rx_clock_count(ws63_rx_clock_trace *t,uint32_t *n)
+{ if(*n==UINT32_MAX)t->saturated=1;else ++*n; }
+static WS63_CLOCK_CAPTURE_ENTRY audio_result project_rx_owned(ws63_service_timing *s,uint16_t acb,uint32_t generation,
+    audio_radio_instant target,const ws63_rx_clock_identity *identity)
+#else
 audio_result ws63_service_timing_project(ws63_service_timing *s,uint16_t acb,uint32_t generation,audio_radio_instant target)
+#endif
 {
     if(!s)return AUDIO_E_ARGUMENT;
     if(s->busy)return AUDIO_E_CONTEXT;
@@ -84,12 +91,54 @@ audio_result ws63_service_timing_project(ws63_service_timing *s,uint16_t acb,uin
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
     controller_observe(s,acb,generation,1,s->source_generation,0);
 #endif
+#ifdef WS63_AUDIO_PCM_RX_CLOCK_TRACE
+    ws63_rx_clock_trace *t=&s->rx_clock;
+    if(identity) {
+        t->current=(ws63_rx_clock_failure){.identity=*identity,.target=target,.parent=generation,
+            .stage=WS63_RX_CLOCK_TASK};
+        rx_clock_count(t,&t->attempts);
+    }
+    audio_result r=identity?ws63_native_llcp_task_clock_observed(acb,generation,&s->clock,&t->current.capture):
+        ws63_native_llcp_task_clock(acb,generation,&s->clock);
+    if(identity) {
+        t->current.task_result=r;
+        if(r==AUDIO_OK) {
+            t->current.sample=s->clock;t->current.sample_valid=1;
+            t->current.stage=WS63_RX_CLOCK_PROJECT;
+        }
+    }
+#else
     audio_result r=ws63_native_llcp_task_clock(acb,generation,&s->clock);
+#endif
     if(r==AUDIO_OK)r=audio_radio_task_project(&s->clock,generation,s->clock.after_us,target,&limits,&s->projected);
+#endif
+#ifdef WS63_AUDIO_PCM_RX_CLOCK_TRACE
+    if(identity) {
+        t->current.result=r;
+        if(r==AUDIO_OK)rx_clock_count(t,&t->succeeded);
+        else {
+            unsigned stage=(unsigned)t->current.stage-1u;
+            rx_clock_count(t,&t->failed[stage]);rx_clock_count(t,&t->cause[stage][rejection_code(r)]);
+            unsigned phase=t->current.capture.phase;
+            if(phase<6u)rx_clock_count(t,&t->phase[phase]);
+            if(t->used<WS63_RX_CLOCK_SAMPLES)t->records[t->used++]=t->current;
+            else rx_clock_count(t,&t->overflow);
+        }
+    }
 #endif
     if(r==AUDIO_OK)++s->rx_mapped;else ++s->clock_errors;
     s->busy=0;return r;
 }
+#ifdef WS63_AUDIO_PCM_RX_CLOCK_TRACE
+audio_result ws63_service_timing_project(ws63_service_timing *s,uint16_t acb,uint32_t generation,audio_radio_instant target)
+{ return project_rx_owned(s,acb,generation,target,NULL); }
+audio_result ws63_service_timing_project_rx(ws63_service_timing *s,uint16_t acb,uint32_t generation,
+    audio_radio_instant target,const ws63_rx_clock_identity *identity)
+{
+    if(!identity)return AUDIO_E_ARGUMENT;
+    return project_rx_owned(s,acb,generation,target,identity);
+}
+#endif
 /* Keep the bounded body window off the legacy submit's shared Host frame.
  * The bridge publisher copies into the SAME native-owned transport, not an
  * application callback. receipt is frozen before any clock transaction. */

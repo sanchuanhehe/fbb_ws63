@@ -55,7 +55,7 @@ audio_result ws63_native_llcp_task_clock(uint16_t acb,uint32_t generation,ws63_r
 #endif
     return rx_task_result;
 }
-#ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
+#if defined(WS63_AUDIO_PCM_CLOCK_CAPTURE) || defined(WS63_AUDIO_PCM_RX_CLOCK_TRACE)
 static ws63_task_clock_capture rx_task_capture;
 audio_result ws63_native_llcp_task_clock_observed(uint16_t acb,uint32_t generation,
     ws63_radio_task_sample *out,ws63_task_clock_capture *capture)

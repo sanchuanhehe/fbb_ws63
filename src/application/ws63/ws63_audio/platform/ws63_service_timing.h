@@ -18,7 +18,7 @@ typedef struct {
     audio_result result;
 } ws63_service_controller_clock;
 #endif
-#ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
+#if defined(WS63_AUDIO_PCM_CLOCK_CAPTURE) || defined(WS63_AUDIO_PCM_RX_CLOCK_TRACE)
 #include "ws63_native_llcp.h"
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_BUDGET
@@ -52,6 +52,32 @@ enum { WS63_REJECT_BUSY=0,WS63_REJECT_CREDIT,WS63_REJECT_QUEUE,WS63_REJECT_STATE
     WS63_REJECT_EXPIRED,WS63_REJECT_STALE,WS63_REJECT_SECURITY,WS63_REJECT_CONTEXT,
     WS63_REJECT_ARGUMENT,WS63_REJECT_UNSUPPORTED,WS63_REJECT_DATA,WS63_REJECT_RESOURCE,
     WS63_REJECT_OTHER,WS63_REJECT_CLOCK_SAMPLE,WS63_REJECT_CODES };
+#ifdef WS63_AUDIO_PCM_RX_CLOCK_TRACE
+#if !defined(WS63_AUDIO_PCM_BODY_PSK4M) || defined(WS63_AUDIO_PCM_CLOCK_CAPTURE) || defined(WS63_AUDIO_PCM_CLOCK_DEADLINE) || defined(WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE)
+#error RX clock trace requires the explicit PSK4M BODY with unchanged clock policy
+#endif
+enum { WS63_RX_CLOCK_TASK=1,WS63_RX_CLOCK_PROJECT=2,WS63_RX_CLOCK_SAMPLES=4 };
+typedef struct {
+    uint64_t sdu,counter,group,native_base,host_us,enqueue_before_us,enqueue_after_us,dequeued_us;
+    uint32_t stream,rx_epoch,native_epoch;
+    uint16_t event,sed_group;
+} ws63_rx_clock_identity;
+typedef struct {
+    ws63_rx_clock_identity identity;
+    audio_radio_instant target;
+    audio_radio_task_sample sample; /* valid ONLY after successful task clock */
+    ws63_task_clock_capture capture;
+    uint32_t parent;
+    audio_result task_result,result;
+    uint8_t stage,sample_valid;
+} ws63_rx_clock_failure;
+typedef struct {
+    ws63_rx_clock_failure current,records[WS63_RX_CLOCK_SAMPLES];
+    uint32_t attempts,succeeded,failed[2],cause[2][WS63_REJECT_CODES],phase[6];
+    uint32_t used,overflow,saturated;
+} ws63_rx_clock_trace;
+_Static_assert(sizeof(ws63_rx_clock_trace)<=2048,"bounded RX clock metadata, not a PCM queue");
+#endif
 typedef struct {
     audio_radio_task_sample clock;
     uint64_t current,observed_us,selected_us,finished_us,generated_us,deadline_us,target,after_us,through_us;
@@ -94,6 +120,9 @@ typedef struct {
     void *borrowed_publish_user;
     const audio_iob_sdu_receipt *borrowed_receipt;
     audio_radio_task_sample clock;
+#ifdef WS63_AUDIO_PCM_RX_CLOCK_TRACE
+    ws63_rx_clock_trace rx_clock; /* parent lifetime; never reset at media START */
+#endif
 #ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
     /* Borrowed only during submit_cutover; never retained across a Host call. */
     const audio_iob_collect_cutover *cutover;
@@ -134,6 +163,12 @@ typedef struct {
 #endif
 } ws63_service_timing;
 audio_result ws63_service_timing_project(ws63_service_timing *,uint16_t acb,uint32_t generation,audio_radio_instant);
+#ifdef WS63_AUDIO_PCM_RX_CLOCK_TRACE
+/* Same projection and256-poll clock ownership; identity is borrowed only for
+ * this synchronous call. Observation cannot retry, retarget or deliver media. */
+audio_result ws63_service_timing_project_rx(ws63_service_timing *,uint16_t,uint32_t,
+    audio_radio_instant,const ws63_rx_clock_identity *);
+#endif
 audio_result ws63_service_timing_submit(ws63_service_timing *,uint16_t acb,uint16_t handle,
     uint32_t generation,const audio_iob_wire *,unsigned first,uint64_t group_origin,uint32_t stream,uint32_t ticket,
     const uint8_t *,uint16_t,uint64_t generated,uint64_t deadline);

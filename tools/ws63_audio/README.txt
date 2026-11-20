@@ -8313,3 +8313,16 @@ Periodic BODY PSK4M (default OFF):
  Offline periodic BODY validation requires matching typed radio revisions and
  the same wire/A/R/child handle, actual PHY fields, syncword, publication guard
  and child retirement. Missing readback fails, even when PCM bytes match.
+
+2026-11-20 RX-only时钟失败阶段诊断
+  --pcm-rx-clock-trace默认OFF，仅显式PSK4M BODY ready/RX原策略候选；manifest
+  pcm_rx_clock_trace_version1要求两端一致。固定工作区首4失败，原256poll、不重试，
+  无新媒体池。RX_CLOCK_*只在既有退休task出口输出，overflow不伪称完整逐帧证据。
+  输入：selected UART/manifest/parent；输出：timing.rx_clock_trace（阶段/原因/前缀）
+  及原service-timing-link-audit中的真实observed/条件投影/静止报告调用边。
+  无设备测试：python3 -m unittest discover -s tools/ws63_audio -p 'test_rx_clock_evidence.py'
+  构建复用build_audio.py，把configs/pcm-rx-clock-trace.json的arguments传给两个
+  --control-node 1/2。依赖既有Python、SDK/Clang/CMake；构建不操作设备。
+  配方一轮T301/G305、两段标称3s/40s观察；沿用flash_app_only/control_campaign，
+  会烧录/复位授权301/305。仅安全退休后snapshot读/恢复CPU，禁止强清旧引用。
+  不改变r1/2ms/缓存/credit/PHY；不证明RF/校准/质量/M0～M5。详post-phase-budget。

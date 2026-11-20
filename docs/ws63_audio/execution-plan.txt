@@ -6898,3 +6898,10 @@ SLE/高格式低时延/AUTO/RF/第三方/长测及M0～M5继续ACTIVE，不再�
 1544工具通过后，冻结同源码A/B四SDK并直接ABBA两角色实板，比较selected→eligible/
 实际消费和IRQ排除开销，不仅比较已移动的native入口。service_prepare长等待、
 adapter入口前已晚仍为独立剩余项；不扩大credit/缓存，不改r1/2ms或重新选旧票组。
+
+2026-11-20 接4bdb4088f正式PSK4M BODY故障：优先拆分RX233OTHER的真实阶段/返回码，
+默认OFF定点元数据，原256poll/无线/时限/池不变。58相关C sanitizer与1551工具通过；
+提交后冻结两SDK并按pcm-rx-clock-trace.json一轮T301/G305实板，不追加无依据矩阵。
+START保留parent累计观测，首4失败与overflow分开，不混用共享clock_errors234。
+原首事件身份FAIL/故障退休/548正式/548消费/643补零保留，根因未闭合；高目标/AUTO/
+安全恢复/SLE/RF/长测/M0～M5继续ACTIVE。具体证据、布局与边界见post-phase-budget。

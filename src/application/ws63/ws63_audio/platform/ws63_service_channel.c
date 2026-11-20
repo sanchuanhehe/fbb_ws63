@@ -227,7 +227,17 @@ static inline __attribute__((always_inline)) audio_result project_identity(ws63_
 #ifdef WS63_AUDIO_PCM_BODY_PERIODIC
     identity_count(o,&o->projection_attempts);
 #endif
+#ifdef WS63_AUDIO_PCM_RX_CLOCK_TRACE
+    const ws63_rx_clock_identity trace_id={.sdu=id->sdu,.counter=id->counter,.group=id->group,.native_base=r->native_base,.host_us=host_us,
+#ifdef WS63_AUDIO_PCM_RX_ADMISSION_TRACE
+        .enqueue_before_us=r->enqueue_before_us,.enqueue_after_us=r->enqueue_after_us,.dequeued_us=r->dequeued_us,
+#endif
+        .stream=s->stream_generation,.rx_epoch=s->rx_epoch,.native_epoch=s->native.epoch,
+        .event=r->native_event,.sed_group=r->group_counter};
+    audio_result timed=ws63_service_timing_project_rx(&s->timing,s->acb,s->generation,id->delivery,&trace_id);
+#else
     audio_result timed=ws63_service_timing_project(&s->timing,s->acb,s->generation,id->delivery);
+#endif
 #ifdef WS63_AUDIO_PCM_BODY_PERIODIC
     if(timed!=AUDIO_OK)identity_count(o,&o->projection_failures);
 #endif

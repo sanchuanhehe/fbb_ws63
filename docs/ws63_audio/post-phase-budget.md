@@ -2530,3 +2530,49 @@ SHA索引/提交回执在同目录。snapshot脚本会短暂停核/恢复，不�
 本轮最终硬件/SDK证据索引2292项匹配，SHA256：
 089fdd31a85e8a9afec768ab347549f42f278b7514f5621fbc5d05e6fd69591d。
 软件489项和前轮5500项另行复验匹配；这是字节完整性，不是PCM/生命周期通过。
+
+## 2026-11-20：正式 PSK4M BODY 的 RX 时钟失败分层（软件节点）
+
+承接实现 a32f93d2d / 实板记录 4bdb4088f。旧实板第二代故障、548 正式有效交付/
+548 消费、643 补零及原 FAIL 不变。T 的共享 clock_errors=234 还包含 TX/源起点；
+RX projection OTHER=233 仅证明完整 BODY 后的投影入口拒绝，原记录没有原始结果和
+阶段，不能断言 233 次均为锁存超时，更不能命名为空口丢包。故障后 gen3 安全重置
+已清掉 gen2 last_rx；不能用当前快照倒推原 watchdog 触发点。
+
+默认 OFF 的 `--pcm-rx-clock-trace` 仅允许显式 secure320B/10ms、PSK4M/MCS10、
+Host2000、ready projection/RX admission 原候选。沿同一个 project_identity →
+ws63_service_timing_project_rx → project_rx_owned → task_clock_observed →
+audio_radio_task_project 分开取得任务时钟与条件投影结果。原包装器仍返回同一个
+结果；不重试、不延长256次MMIO轮询，不启用旧TX CLOCK_CAPTURE、continuation 或
+Controller provider，不调整 F=B+4、BODY3、PCM320、MIC4、credit2、60ms、r1/2ms。
+
+所有者为既有 service_timing 的 parent-lifetime 固定元数据工作区，编译期限制≤2KiB；
+无新媒体池/任务/借用载荷。仅前4失败保存 parent、stream/RX/native epoch、标准
+counter/SDU/group、原生event、入队/取出/Host时刻、目标、原始结果、原生reference/
+latch/span阶段和原已读取寄存器。task取得失败时 sample_valid=0，禁止复制上次成功
+的旧 s->clock；仅取得成功而条件投影失败才保存可追溯 sample。失败阶段/类别/phase
+全量计数饱和报告，首4之外显式 overflow。START不清掉旧代失败；记录不进入建链决策。
+
+原生采样复用已存在的 observed 实现：成功路径不新增时钟读取；已准入的早期失败
+相对普通调用增加一次TCXO读取，用于失败括号，仍在原IRQ排除区，不增加MMIO。
+观测成本及抢占会影响墙钟，结果不是纯CPU时间、物理时钟界或修复。输出只接既有
+静止退休 service_timing_report，禁止活动流逐帧打印。旧非选中构建不增加该工作区。
+
+独立 rx_clock_evidence.py 校验 typed paired manifest、阶段/原因/phase与总账、首4
+前缀、原始结果关联及溢出。observation_pass 仅表示分层计数/前缀有效；存在overflow
+时 all_failure_details_complete=false，不能称全部失败逐帧结案。不能替代原PCM
+质量、map身份、正常退休、安全/恢复或RF判据。库寄存器的忙与轮询结果也不是空口状态。
+
+验证：artifacts/ws63-audio/rx-clock-software-20261120-r1，commands.json 为实际命令。
+58个 ASan/UBSan C 测试（原BODY49、新模式7、原/新原生observed2）及1551工具测试
+通过。新模式实际执行服务适配/条件数学/正式BODY回调/sink；Controller、SSAP传输、
+EM、外部时钟/MIC/退休依旧夹具。失败模型覆盖初始busy/256pending/reference/span/
+条件投影、旧样本隔离、失败输出不变、溢出、旧源代身份、busy及饱和。最初缺少测试
+构建的R1 owner定义导致编译失败的日志保留；改用不携带队列时间的普通模型，生产
+CLI仍强制已有RX admission时间观测。不是硬件通过。新SDK和硬件尚未执行。
+
+下一：本节点提交后，两SDK冻结，核实际指令/静止报告边/栈/静态内存；按
+configs/pcm-rx-clock-trace.json 仅一轮 T301/G305、每端两段标称3s/40s观察，无retry。
+先核旧资源静止和当前固件身份。保留旧4轮计划剩余三轮未执行；诊断非原失败补跑。
+若正常退休失败，只走已有安全故障退休快照，不以新轮追认旧FAIL。RF仍接309，不计
+为音频证据；高格式低时延/AUTO/安全恢复/SLE/长测与M0～M5继续ACTIVE未完成。

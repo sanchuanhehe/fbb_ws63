@@ -503,7 +503,7 @@ def runtime_time_observation(data,parent,generation):
         exercised=exercised,observation_pass=bool(exercised and s['clock_errors']==c['invalid']==0),full_acceptance=False)
 
 
-def linked_service_timing(assembly,source_budget=False,projected_context=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,radio_anchor=False,*,media_update=False,retirement_join=False,receipt=False,body_periodic=False,symbols=None,ready_project=False):
+def linked_service_timing(assembly,source_budget=False,projected_context=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,radio_anchor=False,*,media_update=False,retirement_join=False,receipt=False,body_periodic=False,symbols=None,ready_project=False,rx_clock_trace=False):
     bodies={}
     for address,name,code in re.findall(r'^([0-9a-f]+) <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S):
         bodies.setdefault(name,[]).append((address,code))
@@ -527,7 +527,7 @@ def linked_service_timing(assembly,source_budget=False,projected_context=False,r
         'wake_receive_query':'arm_stream_deadline audio_ws63_host_next_receive',
         'wake_absolute_timer':'arm_stream_deadline ws63_native_deadline_at',
         'query_owned_pool':'ws63_service_channel_next_delivery audio_periodic_next_delivery'}
-    if any(type(v) is not bool for v in (source_budget,projected_context,receive_budget,clock_capture,clock_deadline,clock_provider,late_complete,radio_anchor,media_update,retirement_join,receipt,body_periodic,ready_project)):
+    if any(type(v) is not bool for v in (source_budget,projected_context,receive_budget,clock_capture,clock_deadline,clock_provider,late_complete,radio_anchor,media_update,retirement_join,receipt,body_periodic,ready_project,rx_clock_trace)):
         raise ValueError('explicit source budget/projection selections required')
     if media_update:
         required['owned_submit']='ws63_service_channel_submit_origin ws63_service_update_submit'
@@ -596,6 +596,18 @@ def linked_service_timing(assembly,source_budget=False,projected_context=False,r
         required['rx_actual_projection']='resolve_receive ws63_service_timing_project'
         required['owned_timed_push']='rx audio_periodic_push_identified_resolved'
         required['readonly_stop_fence']='resolve_receive audio_backend_stop_snapshot'
+    if rx_clock_trace:
+        if not (body_periodic and ready_project) or clock_capture or clock_deadline or clock_provider:
+            raise ValueError('RX trace requires unchanged clock on explicit ready BODY')
+        required.update(rx_actual_projection='resolve_receive ws63_service_timing_project_rx',
+            rx_projection_owner='ws63_service_timing_project_rx project_rx_owned',
+            quiet_RX_report='service_timing_report rx_clock_report',
+            rx_actual_clock='project_rx_owned ws63_native_llcp_task_clock_observed',
+            rx_conditional_window='project_rx_owned audio_radio_task_project',
+            ordinary_clock_wrapper='ws63_native_llcp_task_clock ws63_native_llcp_task_clock_observed',
+            bounded_observed_clock='ws63_native_llcp_task_clock_observed ws63_native_clock_latch_observed',
+            ordinary_latch_wrapper='ws63_native_clock_latch ws63_native_clock_latch_observed')
+        if 'ws63_native_clock_continue' in bodies:raise ValueError('RX trace cannot enable clock continuation')
     checks={k:edge(*v.split()) for k,v in required.items()}
     tx_sdu_map=service_tx_submit_link(assembly,required['owned_submit'].split()[1],body_transport=body_periodic,body_periodic=body_periodic,symbols=symbols,media_update=media_update and body_periodic) if retirement_join else None
     if retirement_join:checks['owned_submit']=tx_sdu_map['pass_']
@@ -1085,6 +1097,10 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
     kwargs['rx_identity_diagnostic_version']=profile['rx_identity_diag_version']
     if profile.get('body_psk4m_version'):kwargs['body_psk4m_version']=profile['body_psk4m_version']
     result=service_timing_observation(data,parent,generation,epoch,role,bytes.fromhex(wires[0].decode()),True,profile['controller_clock_provider_version'],body_periodic=True,**kwargs)
+    if profile.get('rx_clock_trace_version'):
+        from rx_clock_evidence import observation as rx_clock_observation
+        result['rx_clock_trace']=rx_clock_observation(data,parent)
+        result['checks']['selected_RX_clock_trace']=result['rx_clock_trace']['observation_pass']
     if profile['ready_project_version'] or b'] PERIODIC_READY_PROJECTION ' in data:
         result['ready_projection']=ready_projection_observation(data,parent,profile['ready_project_version'])
         result['checks']['selected_ready_projection']=result['ready_projection']['observation_pass']

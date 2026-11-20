@@ -8,7 +8,7 @@
  * oscillator bound, event origin or native resource permission is inferred.
  * Output untouched on failure. No shared mutable state/allocation/callback. */
 audio_result ws63_native_clock_latch(uint32_t *);
-#ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
+#if defined(WS63_AUDIO_PCM_CLOCK_CAPTURE) || defined(WS63_AUDIO_PCM_RX_CLOCK_TRACE)
 #if defined(__GNUC__) && !defined(__clang__)
 #define WS63_CLOCK_CAPTURE_ENTRY __attribute__((noinline,noclone))
 #else

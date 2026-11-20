@@ -192,6 +192,59 @@ static audio_iob_service_timing open_model_channel(unsigned role,unsigned *initi
     assert(!audio_ws63_pcm_peer_supported(owner.ap,(uint8_t)role_now,&wrong));
     return t;
 }
+#ifdef WS63_AUDIO_PCM_RX_CLOCK_TRACE
+static void rx_clock_failure_model(void)
+{
+    static ws63_service_timing probe;
+    const ws63_rx_clock_identity id={.sdu=5,.counter=5,.group=5,.native_base=5,
+        .stream=1,.rx_epoch=1,.native_epoch=1,.host_us=now,.event=5,.sed_group=5};
+    audio_radio_instant target=rx_task_sample.remote;target.coarse=(target.coarse+32u)&AUDIO_RADIO_MASK;
+    ws63_task_clock_capture good={.valid=1,.time_valid=1,.phase=WS63_CLOCK_COMPLETE,
+        .result=AUDIO_OK,.reference_sequence=8,.before_us=rx_task_sample.before_us,
+        .after_us=rx_task_sample.after_us,.latch={.valid=1,.polls=2,.requested=1}};
+    rx_task_capture=good;
+    assert(ws63_service_timing_project_rx(&probe,0,owner.generation,target,&id)==AUDIO_OK);
+    audio_radio_task_window saved=probe.projected;
+    assert(probe.rx_clock.attempts==1 && probe.rx_clock.succeeded==1 && !probe.rx_clock.used);
+    const audio_result results[]={AUDIO_E_BUSY,AUDIO_E_TIMEOUT,AUDIO_E_STALE,AUDIO_E_TIMEOUT};
+    const uint8_t phases[]={WS63_CLOCK_LATCH,WS63_CLOCK_LATCH,WS63_CLOCK_REFERENCE,WS63_CLOCK_SPAN};
+    for(unsigned n=0;n<6;n++) {
+        rx_task_capture=good;
+        if(n<4) {
+            rx_task_result=results[n];rx_task_capture.result=results[n];rx_task_capture.phase=phases[n];
+            rx_task_capture.latch=(ws63_clock_latch_capture){.valid=1,.initial=n?0:UINT32_C(0x80000000),
+                .last=UINT32_C(0x80000000),.polls=(uint16_t)(n==1?256:0),.requested=(uint8_t)(n==1)};
+        } else { rx_task_result=AUDIO_OK;rx_task_sample.remote.coarse^=1u; }
+        assert(ws63_service_timing_project_rx(&probe,0,owner.generation,target,&id)!=AUDIO_OK);
+        if(n>=4)rx_task_sample.remote.coarse^=1u;
+        assert(!memcmp(&probe.projected,&saved,sizeof(saved)) && !probe.busy);
+        assert(probe.rx_clock.current.sample_valid==(n>=4) && probe.rx_clock.current.stage==(n>=4?2:1));
+        if(n<4)assert(!probe.rx_clock.current.sample.reference.generation); /* never stale prior success */
+    }
+    assert(probe.rx_clock.attempts==7 && probe.rx_clock.failed[0]==4 && probe.rx_clock.failed[1]==2 &&
+        probe.rx_clock.used==4 && probe.rx_clock.overflow==2 && probe.clock_errors==6 && probe.rx_mapped==1 &&
+        probe.rx_clock.cause[0][WS63_REJECT_BUSY]==1 && probe.rx_clock.cause[0][WS63_REJECT_EXPIRED]==2 &&
+        probe.rx_clock.cause[0][WS63_REJECT_STALE]==1 && probe.rx_clock.cause[1][WS63_REJECT_DATA]==2);
+    for(unsigned n=0;n<4;n++)assert(probe.rx_clock.records[n].identity.stream==1 &&
+        probe.rx_clock.records[n].identity.sdu==5 && probe.rx_clock.records[n].parent==owner.generation);
+    probe.busy=1;unsigned calls=rx_task_calls;
+    assert(ws63_service_timing_project_rx(&probe,0,owner.generation,target,&id)==AUDIO_E_CONTEXT && rx_task_calls==calls);
+    probe.busy=0;
+    assert(ws63_service_timing_project_rx(&probe,0,owner.generation,target,NULL)==AUDIO_E_ARGUMENT && rx_task_calls==calls);
+    assert(ws63_service_timing_project_rx(NULL,0,owner.generation,target,&id)==AUDIO_E_ARGUMENT && rx_task_calls==calls);
+    /* Parent-lifetime ledger keeps old source identity; new source uses a new
+     * per-call borrow, never an old clock sample. Ordinary callers not traced. */
+    ws63_rx_clock_identity next=id;next.stream=2;next.rx_epoch=2;
+    rx_task_capture=good;rx_task_result=AUDIO_OK;
+    assert(ws63_service_timing_project_rx(&probe,0,owner.generation,target,&next)==AUDIO_OK &&
+        probe.rx_clock.attempts==8 && probe.rx_clock.succeeded==2 && probe.rx_clock.records[0].identity.stream==1);
+    assert(ws63_service_timing_project(&probe,0,owner.generation,target)==AUDIO_OK && probe.rx_clock.attempts==8);
+    probe.rx_clock.attempts=UINT32_MAX;
+    assert(ws63_service_timing_project_rx(&probe,0,owner.generation,target,&id)==AUDIO_OK &&
+        probe.rx_clock.attempts==UINT32_MAX && probe.rx_clock.saturated);
+    rx_task_capture=(ws63_task_clock_capture){0};
+}
+#endif
 int main(int argc,char **argv)
 {
     assert(argc==2);unsigned role=(unsigned)strtoul(argv[1],NULL,10),created=0;
@@ -201,7 +254,11 @@ int main(int argc,char **argv)
     const audio_callbacks callbacks={.receive=app_rx,.consume=app_sink,.sent=app_sent};
     assert(audio_core_init(&core,&backend,&callbacks)==AUDIO_OK);
     for(audio_operation op=AUDIO_DISCOVER;op<=AUDIO_ENABLE;op=(audio_operation)(op+1))operation(op);
-    capture();ws63_native_rx old={0};audio_stream_handle old_stream={0};
+    capture();
+#ifdef WS63_AUDIO_PCM_RX_CLOCK_TRACE
+    rx_clock_failure_model();
+#endif
+    ws63_native_rx old={0};audio_stream_handle old_stream={0};
     for(unsigned cycle=0;cycle<2;cycle++) {
         generation=cycle+1u;sequence=(uint16_t)(cycle?13:5);current_group=sequence;
         uint64_t group_begin=group5_begin+(current_group-5u)*10000u;now=group_begin-t.reference_us-1000;

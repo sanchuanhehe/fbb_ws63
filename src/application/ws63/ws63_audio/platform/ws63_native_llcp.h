@@ -109,7 +109,7 @@ audio_result ws63_native_llcp_reference(uint16_t acb,uint32_t generation,
 typedef audio_radio_task_sample ws63_radio_task_sample;
 audio_result ws63_native_llcp_task_clock(uint16_t acb,uint32_t generation,
     ws63_radio_task_sample *out);
-#ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
+#if defined(WS63_AUDIO_PCM_CLOCK_CAPTURE) || defined(WS63_AUDIO_PCM_RX_CLOCK_TRACE)
 #include "ws63_native_clock.h"
 enum { WS63_CLOCK_REFERENCE=1,WS63_CLOCK_LATCH,WS63_CLOCK_SPAN,WS63_CLOCK_PROJECT,WS63_CLOCK_COMPLETE };
 typedef struct {

@@ -494,7 +494,7 @@ static void controller_clocks(void)
      * observation counters/expected sequences to those tests. */
 }
 #endif
-#ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
+#if defined(WS63_AUDIO_PCM_CLOCK_CAPTURE) || defined(WS63_AUDIO_PCM_RX_CLOCK_TRACE)
 static void clock_failure_captures(void)
 {
     ws63_radio_task_sample s,saved;ws63_task_clock_capture c,unchanged;
@@ -1337,7 +1337,7 @@ int main(void)
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
     controller_clocks();
 #endif
-#ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
+#if defined(WS63_AUDIO_PCM_CLOCK_CAPTURE) || defined(WS63_AUDIO_PCM_RX_CLOCK_TRACE)
     clock_failure_captures();
 #ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
     clock_deadline_policy();

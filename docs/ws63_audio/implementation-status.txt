@@ -3882,3 +3882,9 @@ max4084B非完整界。详post-phase-budget和tx-reject-cost-hardware-20261120-r
 96相关C sanitizer和1544工具通过，SDK/硬件待同源码ABBA角色交换。观察版本2
 明确input_exit在最终锁内，不能以入口标记移动伪报时延改善。无新池/credit/无线/
 r1/缓存调整。详post-phase-budget；M0～M5及高目标均未完成，goal ACTIVE。
+
+2026-11-20 RX投影分层软件节点：原4MHz正式BODY失败记录保留，新增默认OFF
+pcm_rx_clock_trace_version1，复用原native observed clock，仅前4失败元数据/全量
+阶段计数，失败不借旧sample。58 C ASan/UBSan与1551工具通过；尚无新SDK/硬件结果。
+不改256poll、原生/PCM封装、F=B+4、r1/2ms、60ms、credit2或任何验收门槛。
+下一两SDK冻结与单轮T301/G305诊断；详post-phase-budget。goal/M0～M5未完成。

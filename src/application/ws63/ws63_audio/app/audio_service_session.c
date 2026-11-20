@@ -1544,9 +1544,47 @@ static __attribute__((noinline)) void controller_clock_report(const ws63_service
         if(t->rejection[slot].controller.parent)controller_clock_point(2,slot,&t->rejection[slot].controller);
 }
 #endif
+#ifdef WS63_AUDIO_PCM_RX_CLOCK_TRACE
+static __attribute__((noinline)) void rx_clock_report(const ws63_rx_clock_trace *t)
+{
+    osal_printk("[AUDIOPCM] RX_CLOCK_SCOPE version=1 parent=%u attempts=%u succeeded=%u task_failed=%u project_failed=%u samples=%u capacity=4 overflow=%u saturated=%u initial_polls=256 continuation=0 lifetime=parent irq=0\r\n",
+        channel.generation,t->attempts,t->succeeded,t->failed[0],t->failed[1],t->used,t->overflow,t->saturated);
+    for(unsigned stage=0;stage<2;stage++)for(unsigned cause=0;cause<WS63_REJECT_CODES;cause++)
+        if(t->cause[stage][cause])osal_printk("[AUDIOPCM] RX_CLOCK_CAUSE version=1 parent=%u stage=%u class=%u count=%u irq=0\r\n",
+            channel.generation,stage+1u,cause,t->cause[stage][cause]);
+    for(unsigned phase=0;phase<6;phase++)if(t->phase[phase])
+        osal_printk("[AUDIOPCM] RX_CLOCK_PHASE version=1 parent=%u phase=%u count=%u irq=0\r\n",channel.generation,phase,t->phase[phase]);
+    for(unsigned slot=0;slot<t->used;slot++) {
+        const ws63_rx_clock_failure *p=&t->records[slot];
+        osal_printk("[AUDIOPCM] RX_CLOCK_FAILURE version=1 slot=%u parent=%u stream=%u rx_epoch=%u native_epoch=%u sdu=%llu counter=%llu group=%llu base=%llu event=%u sed_group=%u host_us=%llu enqueue_before_us=%llu enqueue_after_us=%llu dequeued_us=%llu target=%u fine=%u stage=%u task_result=%d result=%d sample_valid=%u irq=0\r\n",
+            slot,p->parent,p->identity.stream,p->identity.rx_epoch,p->identity.native_epoch,
+            (unsigned long long)p->identity.sdu,(unsigned long long)p->identity.counter,(unsigned long long)p->identity.group,
+            (unsigned long long)p->identity.native_base,p->identity.event,p->identity.sed_group,
+            (unsigned long long)p->identity.host_us,(unsigned long long)p->identity.enqueue_before_us,
+            (unsigned long long)p->identity.enqueue_after_us,(unsigned long long)p->identity.dequeued_us,
+            p->target.coarse,p->target.fine_us,p->stage,p->task_result,p->result,p->sample_valid);
+        const ws63_task_clock_capture *c=&p->capture;
+        osal_printk("[AUDIOPCM] RX_CLOCK_NATIVE version=1 slot=%u parent=%u phase=%u valid=%u time_valid=%u span_over=%u result=%d before_us=%llu after_us=%llu reference=%u latch_valid=%u initial=%u last=%u polls=%u requested=%u irq=0\r\n",
+            slot,p->parent,c->phase,c->valid,c->time_valid,c->span_over,c->result,
+            (unsigned long long)c->before_us,(unsigned long long)c->after_us,c->reference_sequence,
+            c->latch.valid,c->latch.initial,c->latch.last,c->latch.polls,c->latch.requested);
+        if(p->sample_valid) {
+            const audio_radio_task_sample *s=&p->sample;
+            osal_printk("[AUDIOPCM] RX_CLOCK_SAMPLE version=1 slot=%u parent=%u before_us=%llu after_us=%llu tick=%u remote=%u fine=%u ref_generation=%u ref_sequence=%u ref_local=%u ref_remote=%u ref_fine=%u ref_event=%u ref_observed_us=%llu ref_interval=%u ref_role=%u irq=0\r\n",
+                slot,p->parent,(unsigned long long)s->before_us,(unsigned long long)s->after_us,s->local_tick,
+                s->remote.coarse,s->remote.fine_us,s->reference.generation,s->reference.sequence,
+                s->reference.local_tick,s->reference.remote_tick,s->reference.local_fine_us,s->reference.event_count,
+                (unsigned long long)s->reference.observed_us,s->reference.interval_ticks,s->reference.role);
+        }
+    }
+}
+#endif
 static __attribute__((noinline)) void service_timing_report(void)
 {
     const ws63_service_timing *t=&channel.timing;
+#ifdef WS63_AUDIO_PCM_RX_CLOCK_TRACE
+    rx_clock_report(&t->rx_clock);
+#endif
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
     controller_clock_report(t);
 #endif
