@@ -65,7 +65,16 @@ static void relay_host(void *unused)
     }
     unsigned ran=0;
     unsigned collected_before=collect_requests,transmitted_before=transmissions;
+#ifdef WS63_AUDIO_PCM_DEFER_SOURCE_ARM
+    unsigned arms_before=deadline_at_calls,deferred_before=endpoint.arm_defer.deferred;
+#endif
     int result=audio_pcm_endpoint_poll_priority(endpoint.parent_generation,&ran);
+#ifdef WS63_AUDIO_PCM_DEFER_SOURCE_ARM
+    assert(!endpoint.arm_defer.before_flush);
+    if(endpoint.arm_defer.deferred!=deferred_before) {
+        assert(deadline_at_calls==arms_before && endpoint.arm_defer.pending);
+    }
+#endif
     assert(collect_requests==collected_before && transmissions==transmitted_before);
     if(expected_source_error) {
         assert(result==expected_source_error);expected_source_error=AUDIO_OK;clock_us+=500;return;
@@ -88,6 +97,11 @@ static void relay_host(void *unused)
         assert(ws63_native_work_flush_step(2)==AUDIO_OK);
     }
     if(ran)assert(ws63_native_work_flush_end(AUDIO_OK)==AUDIO_OK);
+#ifdef WS63_AUDIO_PCM_DEFER_SOURCE_ARM
+    if(ran)assert(audio_pcm_endpoint_rearm_after_flush(endpoint.parent_generation)==AUDIO_OK);
+    assert(!endpoint.arm_defer.pending && !endpoint.arm_defer.invalid && !endpoint.arm_defer.saturated);
+    assert(endpoint.arm_defer.deferred==endpoint.arm_defer.settled+endpoint.arm_defer.cancelled);
+#endif
 #ifdef WS63_AUDIO_PCM_INTERNAL_HANDOFF
     if(ran && internal_defer_once) {
         internal_defer_once=0;assert(ws63_native_work_defer_control()==AUDIO_OK);
@@ -362,8 +376,34 @@ static void internal_reason_model(void)
     relay_finish();
 }
 #endif
+#ifdef WS63_AUDIO_PCM_DEFER_SOURCE_ARM
+static void deferred_wake_boundaries(void)
+{
+    relay_setup(1);task_id=15;
+    unsigned arms=deadline_at_calls,tx=transmissions;uint64_t due=endpoint.origin+10000;
+    endpoint.arm_defer.before_flush=1;
+    assert(source_arm_before_flush(due)==AUDIO_OK && deadline_at_calls==arms && endpoint.arm_defer.pending);
+    endpoint.arm_defer.before_flush=0;
+    deadline_at_result=AUDIO_E_RESOURCE;
+    assert(audio_pcm_endpoint_rearm_after_flush(endpoint.parent_generation)==AUDIO_E_RESOURCE &&
+        endpoint.arm_defer.pending && !endpoint.arm_defer.settled && endpoint.post_flush.errors==1);
+    deadline_at_result=AUDIO_OK;
+    /* Missing epilogue must retain the ordinary arm on a later call, expose
+     * invalid observation, and never declare the first attempt settled. */
+    arms=deadline_at_calls;
+    assert(source_arm_before_flush(due)==AUDIO_OK && deadline_at_calls==arms+1 &&
+        endpoint.arm_defer.pending && endpoint.arm_defer.invalid==1 && transmissions==tx);
+    endpoint.fault=AUDIO_E_STATE;
+    assert(audio_pcm_endpoint_rearm_after_flush(endpoint.parent_generation)==AUDIO_OK &&
+        !endpoint.arm_defer.pending && endpoint.arm_defer.cancelled==1 && !endpoint.arm_defer.settled);
+    relay_finish();
+}
+#endif
 int main(void)
 {
+#ifdef WS63_AUDIO_PCM_DEFER_SOURCE_ARM
+    deferred_wake_boundaries();
+#endif
 #ifdef WS63_AUDIO_PCM_INTERNAL_HANDOFF
     internal_reason_model();
 #endif

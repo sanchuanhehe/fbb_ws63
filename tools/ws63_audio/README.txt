@@ -8449,3 +8449,15 @@ Source-clock continuity diagnostic:
   Raw outputs under artifacts; docs/ws63_audio/source-clock-continuity.md records
   scope, errors and reproduction. Three scalar extrema/latest records are not
   a full per-frame trajectory; original PCM quality/coverage failures remain.
+
+Deferred source next-wake candidate (defaultOFF):
+  configs/pcm-defer-source-arm.json resolves rx-pair base, A unchanged/B adds
+  --pcm-defer-source-arm; build_audio.py builds only. Full endpoint lifecycle
+  poll remains; only redundant pre-flush next-wake selector defers to the
+  existing post-flush absolute source/RX/sink selector. source_clock_evidence.py
+  arm_observation(UART,parent,stream,version) checks scalar deferred/settled/
+  cancelled/pending ledger; arm_linked(asm,build) checks selected sized ELF edges.
+  These are offline, no device writes. Missing epilogue/timer errors fail evidence.
+  Hardware uses existing serial_flash/control_campaign/snapshot (can flash/reset
+  only301/305) after quiet preflight; fixed ABBA/both roles,2x3s source/40s window,
+  no retries. Same PCM/clock/r1/cache/credit/radio. Not a timer-fire/WCET/PCM proof.

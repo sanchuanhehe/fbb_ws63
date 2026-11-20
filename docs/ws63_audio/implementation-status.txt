@@ -4040,3 +4040,10 @@ TX过期921/其它14/原生退休1476(均UNCONFIRMED)，UNKNOWN5、native错误9
 media_prefix_and_supply未过；实际target readback/wire一致/退休返回证据true不等于
 整体更新通过。复合pair_phase_and_map_match=false不直接命名live map不一致，原FAIL
 保留（source-clock-continuity末节补充）。
+
+2026-11-20 接a2e681cd1：默认OFF defer-source-arm已保留完整endpoint lifecycle poll，只
+省relay当前PCM flush前重复的下一唤醒选择；既有post-flush absolute min负责真实
+source/RX/sink rearm。缺epilogue、timer失败、故障/取消有界分账，非native退休。
+203相关实际C Clang ASan/UBSan、1596工具及2轮旧完整JSON相同，新增typed profile初始
+局部变量次序错误已修并保留日志。SDK/实板待做，下一4SDK/固定ABBA，不改原门槛。
+详source-clock-continuity.md；高格式低时延/AUTO/安全恢复/SLE/长测/M0～M5 ACTIVE。

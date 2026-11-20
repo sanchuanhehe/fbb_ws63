@@ -39,3 +39,43 @@ class SourceClock(unittest.TestCase):
   for old,new in ((b'assigned=3',b'assigned=4'),(b'failed=0',b'failed=1'),(b'distinct=3',b'distinct=2'),(b'omitted=0',b'omitted=1'),(b'physical_bound=0',b'physical_bound=1'),(b'lower_us=-637',b'lower_us=-636'),(b'before_us=109500',b'before_us=109501'),(b'reference_parent=1',b'reference_parent=2'),(b'earliest_us=99874',b'earliest_us=99875'),(b'phase_us=0',b'phase_us=125'),(b'irq=0',b'irq=1')):
    self.assertFalse(observation(data.replace(old,new),1,2,1)['observation_pass'],old)
   self.assertFalse(observation(data,2,2,1)['observation_pass']);self.assertFalse(observation(data,1,3,1)['observation_pass'])
+
+class DeferredArm(unittest.TestCase):
+ def data(self):
+  return (b'[AUDIOPCM] SOURCE_ARM_DEFER version=1 parent=1 generation=2 deferred=598 settled=598 cancelled=0 invalid=0 saturated=0 pending=0 before_flush=0 scope=endpoint-lifetime-next-wake-only irq=0\r\n'
+    b'[AUDIOPCM] SOURCE_PRIORITY parent=1 generation=2 runs=600\r\n'
+    b'[AUDIOPCM] POST_FLUSH_REARM parent=1 generation=2 accepted=700 gated=4 errors=0 saturated=0\r\n')
+ def test_complete(self):
+  from source_clock_evidence import arm_observation
+  r=arm_observation(self.data(),1,2,1);self.assertTrue(r['observation_pass'],r);self.assertFalse(r['full_acceptance'])
+ def test_missing_default_or_tampered(self):
+  from source_clock_evidence import arm_observation as f
+  self.assertTrue(f(b'',1,2,0)['observation_pass']);self.assertFalse(f(self.data(),1,2,0)['observation_pass']);self.assertFalse(f(b'',1,2,1)['observation_pass'])
+  for a,b in ((b'pending=0',b'pending=1'),(b'before_flush=0',b'before_flush=1'),(b'settled=598',b'settled=597'),(b'deferred=598',b'deferred=0'),(b'runs=600',b'runs=597'),(b'accepted=700',b'accepted=597'),(b'invalid=0',b'invalid=1'),(b'irq=0',b'irq=1')):
+   self.assertFalse(f(self.data().replace(a,b),1,2,1)['observation_pass'],a)
+  self.assertFalse(f(self.data()*2,1,2,1)['observation_pass'])
+ def test_cancel_and_typed(self):
+  from source_clock_evidence import arm_observation as f
+  self.assertTrue(f(self.data().replace(b'settled=598',b'settled=597').replace(b'cancelled=0',b'cancelled=1'),1,2,1)['observation_pass'])
+  for v in (True,2,'1'):
+   with self.assertRaises(ValueError):f(self.data(),1,2,v)
+ def test_profile_pair_and_explicit_CLI(self):
+  from test_rx_controller_clock import candidate
+  from pcm_profile import periodic_body_profile,periodic_body_capture_profile
+  import build_audio,contextlib,io,json,sys,tempfile
+  from pathlib import Path
+  from unittest.mock import patch
+  a=dict(candidate(1),pcm_prepared_tx_first_version=1,pcm_defer_source_arm_version=1)
+  b=dict(candidate(2),pcm_prepared_tx_first_version=1,pcm_defer_source_arm_version=1)
+  self.assertEqual(periodic_body_profile(a)['defer_source_arm_version'],1)
+  periodic_body_capture_profile({'23121301':dict(a,node=1),'23121305':dict(b,node=2)})
+  for k,v in (('pcm_defer_source_arm_version',True),('pcm_prepared_tx_first_version',0),('pcm_relay_source_version',0),('pcm_publish_atomic_version',1),('pcm_tx_controller_first_version',1)):
+   with self.assertRaises(ValueError):periodic_body_profile(dict(a,**{k:v}))
+  with self.assertRaises(ValueError):periodic_body_capture_profile({'23121301':dict(a,node=1),'23121305':dict(b,node=2,pcm_defer_source_arm_version=0)})
+  args=json.loads((Path(__file__).parent/'configs/pcm-rx-pair-diag.json').read_text())['arguments']
+  class Reached(Exception):pass
+  with tempfile.TemporaryDirectory() as root,patch.object(build_audio,'ROOT',Path(root)),patch.object(build_audio,'audit_pcm_host_stack_inputs',side_effect=Reached),patch.object(sys,'argv',['build','candidate','--control-node','1',*args,'--pcm-defer-source-arm']):
+   with self.assertRaises(Reached):build_audio.main()
+  for bad in (['--pcm-defer-source-arm'],[v for v in args if v!='--pcm-prepared-tx-first']+['--pcm-defer-source-arm'],[*args,'--pcm-publish-atomic','--pcm-defer-source-arm']):
+   with patch.object(sys,'argv',['build','bad',*bad]),contextlib.redirect_stderr(io.StringIO()):
+    with self.assertRaises(SystemExit):build_audio.main()

@@ -425,3 +425,9 @@ extrema/latest records only, no full trajectory or physical clock calibration.
 Two nominal3s segments per endpoint,40s observation,0 retries. Existing flash/
 control/snapshot commands can flash/nRESET301/305; offline observer never does.
 Safety/normal control/actual readback gates and old quality FAILs remain.
+
+`pcm-defer-source-arm.json`: same-source A/B ABBA, both G/T mappings. B adds
+`--pcm-defer-source-arm` only; no other clock/IRQ/handoff candidate. Existing
+post-flush absolute selector remains mandatory; lifecycle poll is retained.
+Retirement/wake-deferral ledger gates progression; original quality FAILs remain.
+Uses existing build/flash/control/snapshot commands, flash/reset301/305 only.

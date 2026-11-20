@@ -77,3 +77,42 @@ def linked(assembly,build):
         no_extra_clock_queue_or_callback=not any(re.search(r'<[^>]*(?:tcxo|clock_latch|task_clock|task_project|printk|alloc|notify|callback)[^>]*>',a) for n in names[1:] for _,op,a in b[n] if op in ('jal','jal16','call','j','j16','tail')))
     if not all(checks.values()):raise ValueError('source clock link witnesses: '+repr(checks))
     return dict(checks=checks,selected=chosen,scope='Sized FUNC calls only; not complete CFG/projection correctness/calibration/WCET or media success',full_acceptance=False)
+
+
+def arm_observation(data,parent,stream,version=0):
+    """Endpoint-lifetime wake-selection ledger, not PCM or timer firing proof."""
+    if type(version) is not int or version not in (0,1):raise ValueError('typed deferred-arm revision0/1 required')
+    present=b'[AUDIOPCM] SOURCE_ARM_DEFER ' in data
+    if not version:return dict(selected=False,observation_pass=not present,full_acceptance=False)
+    checks={};r=None;errors=[]
+    try:
+        r=_row(data,'SOURCE_ARM_DEFER','version parent generation deferred settled cancelled invalid saturated pending before_flush irq','PCM')
+        priority=_row(data,'SOURCE_PRIORITY','parent generation runs','PCM')
+        post=_row(data,'POST_FLUSH_REARM','parent generation accepted gated errors saturated','PCM')
+        if not r or not priority or not post:raise ValueError('missing original priority/post-flush or deferred wake ledger')
+        checks['unique_owner']=data.count(b'[AUDIOPCM] SOURCE_ARM_DEFER ')==1 and r['version']==1 and r['parent']==priority['parent']==post['parent']==parent and r['generation']==priority['generation']==post['generation']==stream and r['irq']==0 and r.get('scope')=='endpoint-lifetime-next-wake-only'
+        checks['bounded_ledger']=all(type(v) is int and 0<=v<2**32 for k,v in r.items() if k!='scope') and not any(r[k] for k in ('invalid','saturated','pending','before_flush')) and 0<r['deferred']==r['settled']+r['cancelled']<=priority['runs'] and r['settled']<=post['accepted'] and r['cancelled']<=post['gated'] and post['errors']==post['saturated']==0
+    except (ValueError,KeyError,TypeError) as e:errors.append(str(e));checks['syntax']=False
+    return dict(selected=True,record=r,checks=checks,errors=errors,observation_pass=all(checks.values()),scope='Endpoint lifetime next-wake-only deferral to original absolute source/RX/sink selector; not per-frame trajectory, timer firing, WCET or media acceptance.',full_acceptance=False)
+
+
+def arm_linked(assembly,build):
+    from kernel_context_evidence import image_layout,selected_functions
+    from relay_budget_evidence import _sites
+    names=('source_arm_before_flush','pcm_endpoint_poll_owned','audio_pcm_endpoint_poll_priority',
+        'audio_pcm_endpoint_rearm_after_flush','pcm_priority_pass')
+    layout=image_layout(build);actual=[]
+    for n in names:
+        m=[f['name'] for f in layout['functions'] if f['name']==n or f['name'].startswith(n+'.constprop.')]
+        if len(m)!=1:raise ValueError('unique sized deferred-arm FUNC required: '+n)
+        actual.append(m[0])
+    selected=selected_functions(layout,assembly,actual);chosen={n:selected[a] for n,a in zip(names,actual)}
+    body={n:f['instructions'] for n,f in chosen.items()}
+    checks=dict(full_endpoint_poll_preserved=len(_sites(body[names[2]],'audio_pcm_endpoint_poll'))==1,
+        relay_source_arm_boundary=len(_sites(body[names[1]],actual[0]))==1,
+        original_selector_fallback=len(_sites(body[names[0]],'arm_stream_deadline'))==1,
+        existing_post_flush_selector=len(_sites(body[names[3]],'arm_stream_deadline'))==1,
+        control_original_flush_and_rearm=len(_sites(body[names[4]],'audio_ws63_host_flush_submissions'))==len(_sites(body[names[4]],actual[3]))==1,
+        no_helper_clock_lock_callback=not any(op=='jalr' or re.search(r'<[^>]*(?:tcxo|irq_lock|printk|alloc|callback)[^>]*>',a) for _,op,a in body[names[0]]))
+    if not all(checks.values()):raise ValueError('source arm link witnesses: '+repr(checks))
+    return dict(checks=checks,selected=chosen,scope='Selected actual FUNC edges. Actual C tests exercise omission/STOP/fault/fallback; not full CFG or timing proof.',full_acceptance=False)

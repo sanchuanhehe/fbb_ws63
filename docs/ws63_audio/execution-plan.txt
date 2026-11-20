@@ -7061,3 +7061,9 @@ PUBLISH106，G52/33/19/100。下一核源到公开接受/Host receipt/共享Host
 当前source-clock C T305/G301 RELEASE，必须按新round02回执/ELF preflight。2525
 证据封存、旧5683全重核、12输出清理后复算和531MB精确cache清理见source-clock-
 continuity.md。高格式低时延/AUTO/安全恢复/SLE/RF/E2E/长测/M0～M5继续ACTIVE。
+
+接a2e681cd1：明确发现relay已有PCM仍先完整poll并选下一timer、flush后又重选。
+隔离默认OFF defer-source-arm只省末尾预arm，不省STOP/代次/超时/栈检查，仍强制现有
+post-flush absolute min；漏出口/失败pending有界记账，不伪报安全退休。203相关C
+sanitizer通过，工具与旧JSON复算后按pcm-defer-source-arm同源码4SDK/ABBA两角色立即
+实板。所有原时间/缓存/credit/无线及质量门槛不变，不推广，高目标/AUTO/M0～M5 ACTIVE。

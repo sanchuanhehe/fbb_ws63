@@ -179,3 +179,30 @@ G CLOCK0、SELECT52（entry33/clock19）、PUBLISH100、accepted457。
 `pair_phase_and_map_match=false` 不能解读为已经证明live map不同，也不能把实际
 readback正确写成整轮phase更新验收通过。该首轮供给FAIL与空DRAIN覆盖/PCM质量FAIL
 分别保留，未放宽或删除任何判据。上述“实际phase更新留证”仅指证据存在。
+
+## 后续隔离候选：合并 source flush 前后的下一唤醒选择
+
+接 `a2e681cd1`，活动构建/硬件均静止、原21项foreign保持。已有first4同票样本显示
+公开API约几十us，submit返回→flush进入仍有数百us（部分约1.2ms）。这些不是CPU
+极值或单一根因证明。继续追到 `audio_pcm_endpoint_poll_priority()` 的relay分支：
+登记已准备job→完整endpoint poll→`arm_stream_deadline(next)`→flush→原有post-flush
+再次 `arm_stream_deadline(next/RX/sink min)`。这重复选择发生在当前SDU下交之前。
+
+默认OFF `--pcm-defer-source-arm` 只省略这个完整poll末尾的下一唤醒选择，保留完整
+poll的owner/回调重入、公共状态、源起点、STOP/运行时长/peer超时/栈水位检查。
+起点等待、重新对齐及STOP分支的原timer不省。原flush仍检查session/peerSTOP/安全/
+pre-TX RX/public核心及native实际准入；原post-flush函数再合并source/RX/sink绝对轴。
+不修改当前SDU receipt/cutoff、源origin/index、PCM/BODY、r1、缓存、credit或无线参数。
+
+新增endpoint内约束：before_flush仅在serialized priority调用栈内有效；deferred记录
+等待已有epilogue，真实selector成功后才settled。原fault/不适用生命周期出口记录
+cancelled，这只取消本地唤醒优化，不表示底层资源已取消。epilogue缺失时下次走原arm
+且报invalid，不得继续静默省略。实际timer失败保留pending和原错误，不报settled。
+最终 `SOURCE_ARM_DEFER` 为固定标量账、资源退休后输出，非逐帧print/新队列/新timer。
+次数指端点调用，不等于accepted SDU/发射/正式接收；不能拿它替代质量或timer触发验收。
+
+候选限定prepared PSK4M relay，禁止叠加publication/TX-copy/internal-handoff/Host
+continuation，原strict RX及TX/source Host取钟不变。固定同源码ABBA两角色各重复一次，
+配方 `tools/ws63_audio/configs/pcm-defer-source-arm.json`；每端2×名义3s/40s观察/0重试。
+先实际C与工具/旧JSON回放，再4SDK冻结→立即实板，所有原质量/资源门槛保留。
+主机测试、SDK与硬件分别验收；未有实板结果前不启用默认策略。

@@ -264,6 +264,9 @@ typedef struct {
         struct { uint64_t before_due,after_due,source_due;uint32_t generation,before_token,after_token,next; } rows[4];
 #endif
     } post_flush;
+#ifdef WS63_AUDIO_PCM_DEFER_SOURCE_ARM
+    struct { uint32_t deferred,settled,cancelled,invalid,saturated;uint8_t before_flush,pending; } arm_defer;
+#endif
 #endif
     uint32_t source_sample_count;
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
@@ -700,6 +703,30 @@ static __attribute__((noinline)) audio_result arm_stream_deadline(uint64_t sourc
 #endif
     return ws63_native_deadline_at(endpoint.tx.generation,source_due);
 }
+#ifdef WS63_AUDIO_PCM_DEFER_SOURCE_ARM
+#if !defined(WS63_AUDIO_PCM_RELAY_SOURCE) || !defined(WS63_AUDIO_PCM_POST_FLUSH_REARM)
+#error Deferred source arm requires the serialized relay and existing post-flush selector
+#endif
+static void arm_defer_count(uint32_t *value)
+{ if(*value==UINT32_MAX)endpoint.arm_defer.saturated=1;else ++*value; }
+/* Only omit the redundant next wake, AFTER the full normal source/lifecycle
+ * poll. The existing flush epilogue must still select source/RX/sink minimum.
+ * Missing epilogue is diagnostic failure, never permission to skip again. */
+static __attribute__((noinline)) audio_result source_arm_before_flush(uint64_t due)
+{
+    if(endpoint.arm_defer.before_flush && !endpoint.arm_defer.pending) {
+        arm_defer_count(&endpoint.arm_defer.deferred);endpoint.arm_defer.pending=1;return AUDIO_OK;
+    }
+    if(endpoint.arm_defer.pending)arm_defer_count(&endpoint.arm_defer.invalid);
+    return arm_stream_deadline(due);
+}
+static void source_arm_settled(unsigned cancelled)
+{
+    if(!endpoint.arm_defer.pending)return;
+    endpoint.arm_defer.pending=0;
+    arm_defer_count(cancelled?&endpoint.arm_defer.cancelled:&endpoint.arm_defer.settled);
+}
+#endif
 static audio_result arm_stop_deadline(unsigned *cancelled)
 {
     if(cancelled)*cancelled=0;
@@ -1762,6 +1789,11 @@ static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
         e->parent_generation,e->session,e->source_run.generation,e->priority.checks,e->priority.runs,
         e->priority.gated,e->priority.query_errors,e->priority.poll_errors,e->priority.saturated);
 #endif
+#ifdef WS63_AUDIO_PCM_DEFER_SOURCE_ARM
+    osal_printk("[%s] SOURCE_ARM_DEFER version=1 parent=%u generation=%u deferred=%u settled=%u cancelled=%u invalid=%u saturated=%u pending=%u before_flush=%u scope=endpoint-lifetime-next-wake-only irq=0\r\n",
+        prefix,e->parent_generation,e->tx.generation,e->arm_defer.deferred,e->arm_defer.settled,e->arm_defer.cancelled,
+        e->arm_defer.invalid,e->arm_defer.saturated,e->arm_defer.pending,e->arm_defer.before_flush);
+#endif
 #ifdef WS63_AUDIO_PCM_POST_FLUSH_REARM
     osal_printk("[%s] POST_FLUSH_REARM version=1 parent=%u generation=%u checks=%u gated=%u accepted=%u errors=%u saturated=%u scope=absolute-minimum-not-delivery irq=0\r\n",prefix,
         e->parent_generation,e->source_run.generation,e->post_flush.checks,e->post_flush.gated,
@@ -2509,7 +2541,11 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
         /* Bound peer STOP failure independently of the configured run duration. */
         if(elapsed>=SOURCE_DURATION_US+UINT64_C(7000000)) { endpoint_fault_set(AUDIO_E_TIMEOUT,__LINE__);(void)ws63_native_deadline_cancel();return endpoint.fault; }
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+#ifdef WS63_AUDIO_PCM_DEFER_SOURCE_ARM
+        audio_result arm=source_arm_before_flush(endpoint.origin+(uint64_t)endpoint.next*endpoint.format.interval_us);
+#else
         audio_result arm=arm_stream_deadline(endpoint.origin+(uint64_t)endpoint.next*endpoint.format.interval_us);
+#endif
         if(arm!=AUDIO_OK)endpoint_fault_set(arm,__LINE__);
         return endpoint.fault;
 #else
@@ -2646,7 +2682,13 @@ int audio_pcm_endpoint_poll_priority(uint32_t parent,unsigned *ran)
     r=ws63_native_work_source_external(&endpoint.relay_job);
     if(r!=AUDIO_OK){priority_count(&endpoint.priority.query_errors);return r;}
     endpoint.relay_pending=0;*ran=1;priority_count(&endpoint.priority.runs);
+#ifdef WS63_AUDIO_PCM_DEFER_SOURCE_ARM
+    endpoint.arm_defer.before_flush=1;
+#endif
     int result=audio_pcm_endpoint_poll();
+#ifdef WS63_AUDIO_PCM_DEFER_SOURCE_ARM
+    endpoint.arm_defer.before_flush=0;
+#endif
     if(result<0)priority_count(&endpoint.priority.poll_errors);
     return result;
 #else
@@ -2689,6 +2731,9 @@ __attribute__((noinline)) audio_result audio_pcm_endpoint_rearm_after_flush(uint
      * owned setup/restart timer, or resurrect the old source after that edge. */
     if(endpoint.fault || (state!=AUDIO_STREAMING && state!=AUDIO_STOPPING) ||
        (state==AUDIO_STREAMING && (endpoint.phase!=STREAM || endpoint.source_alignment_pending))) {
+#ifdef WS63_AUDIO_PCM_DEFER_SOURCE_ARM
+        source_arm_settled(1); /* ordinary fault/lifecycle gate; no source resurrection */
+#endif
         post_flush_count(&endpoint.post_flush.gated);return AUDIO_OK;
     }
     uint64_t source_due=0,advance=(uint64_t)endpoint.next*endpoint.format.interval_us;
@@ -2707,6 +2752,9 @@ __attribute__((noinline)) audio_result audio_pcm_endpoint_rearm_after_flush(uint
     endpoint.busy=0;
     if(r!=AUDIO_OK){post_flush_count(&endpoint.post_flush.errors);return r;}
     post_flush_count(&endpoint.post_flush.accepted);
+#ifdef WS63_AUDIO_PCM_DEFER_SOURCE_ARM
+    source_arm_settled(0); /* actual absolute selector succeeded, including STOP sink/cancel */
+#endif
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
     /* Pure metadata, no clock read or ISR work. First four earlier replacements
      * only; omitted is explicit. This proves timer selection, not its firing,

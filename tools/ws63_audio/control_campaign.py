@@ -246,6 +246,7 @@ def main():
                       'pcm_tx_reject_cost_version':m.get('pcm_tx_reject_cost_version',0),
                       'pcm_input_single_lock_version':m.get('pcm_input_single_lock_version',0),
                       'pcm_source_clock_diag_version':m.get('pcm_source_clock_diag_version',0),
+                      'pcm_defer_source_arm_version':m.get('pcm_defer_source_arm_version',0),
                       'pcm_publish_atomic_version':m.get('pcm_publish_atomic_version',0),
                       'pcm_tx_controller_first_version':m.get('pcm_tx_controller_first_version',0),
                       'pcm_internal_handoff_version':m.get('pcm_internal_handoff_version',0),
