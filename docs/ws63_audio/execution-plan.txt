@@ -7101,3 +7101,9 @@ pcm-fault-origin-diag独立两角色诊断，不重试旧ABBA/B。详core-fault-
 round02真实ELF/receipt preflight，回既有源→Host receipt→native预算/default-OFF
 defer-source-arm同源码隔离对照，重新冻结而非续跑旧ABBA。543651489B精确cache清理/
 9输出逐字节复算/2514输入封存见core-fault-attribution.md；高目标/AUTO/M0～M5 ACTIVE。
+
+接c264079c：defer-source-arm r3只构建两B、复用不可变fault-origin A；生产/工具SHA
+相同，manifest除defer及构建身份无差异。A76/B77链接审计，原selected栈路径不变，
+组件B+48B非全RAM。下一重新冻结ABBA两角色各重复对照，不续跑已中止r2；带首次
+核心故障记录，publication始终0，故障/非正常事件/ledger/退休不闭合即停。固定
+名义2×3s/40s观察/0重试，原质量/空DRAIN FAIL保留，默认OFF，详source-clock-continuity。

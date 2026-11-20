@@ -432,6 +432,13 @@ post-flush absolute selector remains mandatory; lifecycle poll is retained.
 Retirement/wake-deferral ledger gates progression; original quality FAILs remain.
 Uses existing build/flash/control/snapshot commands, flash/reset301/305 only.
 
+The r3 run reuses immutable A first-core-fault images and builds B from identical
+production/tool sources with the one existing flag; retained SHA/manifest checks
+must establish identity, not commit labels alone. Old aborted r2 is not resumed.
+Publication remains version0 for both arms, separately from wake deferral.
+Freeze/results and real installed-image preflight receipts are recorded in
+docs/ws63_audio/source-clock-continuity.md and artifacts/ws63-audio/.
+
 `pcm-fault-origin-diag.json`: separate two-role first-core-fault diagnostic,
 T305/G301 thenT301/G305. No wake-deferral/publication/TX-copy/internal candidate;
 unchanged rx-pair base. Do not resume/relabel aborted ABBA. Existing commands may

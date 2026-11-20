@@ -308,3 +308,37 @@ RELEASE验收通过，也不是自动恢复**。后续矩阵保持未执行，�
 只提交本任务源码/正式工具/测试/配置/说明，不推送。foreign `.gitignore` SHA仍为
 23be603409606b4f336fab984ade6214ad5880054b078257c8bb4dac3cfc2581，20个iso_probe
 未跟踪文件未动；无活动构建/设备访问进程，goal ACTIVE。
+
+## 带首次核心故障记录的同源码 defer-source-arm 对照
+
+接c264079c，上一独立fault-origin两角色未复现旧故障（不代表修复），资源均正常退休。
+不继续增加纯故障短测，回到现有源→receipt→native等待整改。r2中止结果永久保留，
+不是续跑或重标r2；本次重新冻结r3 ABBA：A T301/G305、B T301/G305、B T305/G301、
+A T305/G301，每端2×名义3s、40s观察、0重试。对照重复A是新固定矩阵的控制，不把
+先前已看见的好坏样本选作新对照。
+
+A直接复用build-fault-origin-node{1,2}-20261120-r1（源码1376d141）的不可变镜像，
+只构建B build-defer-arm-b-node{1,2}-20261120-r3（构建时HEAD c264079c）。两者生产
+C/H/CMake/构建工具逐文件SHA相同，git diff1376d141对应源码/工具为空；不能只因
+commit不同或相同判断源码身份。两节点manifest差异只有已有defer开关0→1及
+driver_command/files/repository，其他能力/配置完全相同。B保留core-first-fault记录，
+不叠加publication、TX-copy或internal-handoff。
+
+冻结明细/命令/原A复用证据：artifacts/ws63-audio/defer-arm-sdk-20261120-r3/
+{freeze-summary.json,builds.json,baseline-reuse.json}。A各76、B各77实际链接审计过。
+B签名SHA256 node1 14414e2ab2a411e50b31f133b828446ea68b47f8b77f3f546ac64dd7c469029a；
+node2 6ad509d6704b4d372e330034621a3e7c06d9abfff3d4f13611f7255aa79be596。
+A签名及真实安装身份见core-fault-attribution.md。组件静态输入A155816/B155864B，
+增量仍48B，非全RAM；所选OPEN2912/RX608/576、submit192/224、priority16B不变，
+helper入口0B，不是IRQ/ROM/异常完整栈上界。此前204 C sanitizer/1602工具结果复用，
+本次没有修改生产/正式工具代码，也未将其写成重新执行或硬件通过。
+
+旧r2一次性实验驱动在未执行到的B分支把arm=='B'误传为publication版本。r2只跑A，
+原结果未受该未执行分支影响，保存脚本不改。新驱动明确publication0，defer版本仍
+来自真实manifest；两个观察维度不混用。常规正式build/control/observer入口不变。
+
+下一立即实板：先按readiness-fault-origin-20261120-r1/round-02.json真实ELF/烧录
+回执核当前A T301/G305静止，再用新冻结镜像执行上述固定矩阵。first-core-fault、
+非正常native fence、map安装/读回故障、wake ledger不闭合或资源未退休均停后续，
+不重试。原quality和G空DRAIN覆盖FAIL独立保留，不作为优化成功；不改r1/cache60ms/
+本地2ms/credit2/setup1000/PHY/时隙或正常协商。候选默认OFF，不推广，M0～M5 ACTIVE。
