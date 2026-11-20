@@ -4212,3 +4212,13 @@ job-budget.md及native-event-anomaly.md。不再盲重试或延误主线；原�
 A sign与原nonce对应镜像相同，OPEN/RX/submit选定栈不增，非全任务/IRQ/WCET界。
 详source-host-job-budget及idle-timeout-sdk-20261121-r1/freeze-summary.json。下一按
 已提交BAAB立即HIL，先核对work-token round01真实ELF/receipt；实板收益/全goal未验。
+
+2026-11-21 9ecfbd1b/9daf54f5 idle-timeout固定BAAB仅B T301/G305尝试1/4，PCM前
+prehost_parent_down stage4/5，后3轮未执行、0重试；实际源0s/候选offers0/skips0，
+不是PCM或收益通过。原FAIL与driver缺scope的NoneType/双端未齐terminal保留；同boot
+独立补快照证明两板13资源0、worker未创建/CPU恢复，未初始化pool不称credit2回收。
+当前B node1 T301/node2 G305，用idle-timeout round01 receipts/ELF preflight。详source-
+host-job-budget.md及idle-timeout-hardware-20261121-r1/summary.json。清理438016183B
+可重建缓存/4输出字节重放/4500输入封存、旧2406重核；未改媒体/时限/槽/credit。
+下一先收尾双端快照再owner解析，并对父建链不对称做最小判别；不盲重试旧BAAB，
+不以skips0排除额外开销。默认OFF，原高格式低时延/AUTO及M0～M5 ACTIVE。

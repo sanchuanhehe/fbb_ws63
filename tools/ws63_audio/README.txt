@@ -8600,3 +8600,14 @@ Future-timer empty-timeout guard (defaultOFF):
   nRESET authorized301/305 after exact installed-image quiet preflight. Raw under
   artifacts; docs/source-host-job-budget.md distinguishes evidence and claims.
   skipped0 is unexercised; skip counters are not PCM delivery,latency or RF proof.
+
+2026-11-21 idle-timeout实板：原固定BAAB已中止1/4、PCM源0s，禁止把复现命令当作
+续跑/重试授权。9ecfbd1b源码/9daf54f5四SDK（A78/B79审计），首B在prehost_parent_down
+退出；原收尾NoneType、FAIL和terminal未改，独立同boot补快照仅证明资源静止/CPU恢复/
+offers0/skips0，无PCM收益。SDK/软测不冒充实板通过。只读复算命令：
+  python3 artifacts/ws63-audio/idle-timeout-hardware-20261121-r1/reproduce.py
+该命令读原始UART/冻结observer并重写分析，无烧录/复位/设备访问。原同boot补证的
+supplement.py会短halt/resume，仅按对应receipt/ELF使用，不应当作普适探测或再次运行。
+当前两板B node1 T301/node2 G305，原matrix后3轮未执行；资源补证与未触发不降原门槛。
+详docs/ws63_audio/source-host-job-budget.md最新节。固件/原日志/失败保留，清理仅本轮
+438016183B已完成可重建缓存；4输出重放相同、4500输入SHA及旧2406重核。

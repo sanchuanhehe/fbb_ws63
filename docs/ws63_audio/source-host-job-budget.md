@@ -358,3 +358,54 @@ caller未提供hint解释为效果差的失败，也不把未触发写成成功�
 - B node2 sign SHA-256 `317cc439ab840c5d7746a3cbde3599ad00eebeef30140943520281b8b9e4d61e`。
 
 证据：artifacts/ws63-audio/idle-timeout-sdk-20261121-r1/freeze-summary.json、driver.py、freeze-driver.py及stack-idle-timeout-{a,b}-node{1,2}-20261121-r1/audit.json。复现构建命令存builds.json；软件139 C/1625工具/三份旧完整JSON相同，主机/SDK不算硬件通过。下一立即按已提交pcm-idle-timeout.json固定BAAB，先对work-token round01真实装机ELF/receipt核查静止，原LATE及质量FAIL不变。
+
+## 2026-11-21 idle-timeout 固定 BAAB：PCM 前失败，未触发候选
+
+源码9ecfbd1b、SDK冻结9daf54f5。首轮B T23121301/G23121305已实际烧录并执行；预注册
+4轮中仅尝试1轮，0轮正常完成，后续2/3/4未执行，0重试。A sign两个均与原work-token
+对应镜像逐字节相同，但本矩阵A未上板，不能作A/B收益比较。每端2×3s只是计划；
+本轮实际PCM源0s、正式PCM/数字消费0，40s是观察窗口，不是持续PCM时长。
+
+原始selected UART：T301 FAIL prehost_parent_down stage4/code0xfffffffd，CONNECTION
+id65535/state2/reason0；G305先id0/state1，再id0/state2/reason28、INFO status2，随后
+相同FAIL stage5。原始数值保留，不把28或status2命名为未经ABI确认的原因。未进入
+子链READY/OPEN、PCM或候选cold账；live map证据不完整，原control-result FAIL不改。
+既有f9b28de1末A305也有PCM前prehost失败记录，但这不证明本次相同根因或排除候选开销。
+
+收尾driver先处理T端scope，缺SERVICE_TIMING_SCOPE触发NoneType，尚未采G资源；该
+实际脚本、campaign.log、原terminal resources_quiet=false/CPU_resumed=false保留。
+false在这里表示双端证据未齐，不能改成资源已坏，也不能当静止通过。没有重启试验：
+单独supplement.py在同一启动使用原snapshot的DWARF、SRAM白名单、短halt/resume及
+原flash receipt补齐两端13资源/worker和23项固定idle/work元数据，不写内存/复位/释放/
+调用固件。retirement-completion.json明确独立补证，不改原terminal/round safe=false。
+
+两端13资源0、worker创建/删除/释放均0（从未进入媒体，不冒充创建后回收通过），
+CPU恢复。T/G idle checks=state=timeouts分别21161/21532，offers=skipped=invalid=
+saturated=hint0，posted=executed分别21166/21536；只说明该boot至快照均回原fallback，
+无未来提示/省唤醒。不是完整原生/公共pool生命周期或credit2验证；公共池未初始化。
+候选未触发、没有收益证据，额外元数据/IRQ开销仍存在，不能据skipped0排除因果。
+Host所观察峰1916/8192，非活动PCM或IRQ/ROM/WCET上界。本次未测STOP/reSTART/
+RELEASE、native LATE、旧298/300缺口、安全/SLE/长测或时延，不把不存在的数据算通过。
+
+证据：
+- readiness-idle-timeout-20261121-r1：matrix-plan/driver/原round01与terminal、独立
+  retirement-completion及supplement.py/两端snapshot；当前实际装机B node1=T301、
+  node2=G305，下一preflight必须用build-idle-timeout-b-node{1,2}及flash-idle-timeout-01
+  对应metadata，不再用旧work-token ELF。
+- idle-timeout-hardware-20261121-r1/summary.json/review.py/01-original-replay.json：
+  冻结observer重放完整旧结果相同。复用prehost_failure_evidence.observe仅T端
+  never-CONNECTED分支为true；G已有CONNECTED，不把它套入该分支或改验收器。
+- idle-timeout-cleanup-20261121-r1：无活动进程/cwd/FD引用，精确删除本轮SDK缓存和
+  /tmp/ws63-idle-timeout-20261121-r1/build，共438016183B；全部原始固件/日志/失败保留。
+- python3 artifacts/ws63-audio/idle-timeout-hardware-20261121-r1/reproduce.py：
+  清理后summary/原完整result/两端selected UART共4输出逐字节相同；seal.py重核旧2406
+  输入及新4500输入，新index SHA256
+  5e70caaec9696c21bb62640089c30ed9a8522e66755c0f36b4636993ed23bf26。
+
+下一安全边界先将矩阵收尾改为“所有已操作端资源快照→分别解析owner→分类退出”，
+缺scope保留UNKNOWN/FAIL且不再阻止另一端取证；不要重跑已中止BAAB或盲扫缓存/phase。
+再针对父连接建立不对称及真实连接回调/原生状态取最小证据后冻结新的有区分度实验，
+不以本轮prehost失败解释历史LATE/Host迟到，也不把更多软件测试替代两板验证。
+保持默认OFF、F=B+4/D=F+3/BODY3、320PCM/MIC、align4/EM/原地址/安全退休、缓存/
+r1/2ms/credit/无线不变。唯一空口owner/RF309/第三方、校准E2E、原高格式低时延/AUTO/
+安全恢复/SLE/长测及M0～M5仍未完成，goal ACTIVE。
