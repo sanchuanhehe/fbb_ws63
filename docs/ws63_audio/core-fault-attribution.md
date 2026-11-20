@@ -206,3 +206,14 @@ channel_fault_evidence.py接入typed paired pcm_channel_fault_diag_version=1，�
 fault-origin诊断取证，不重跑旧ABBA。当前A T305/G301的真实r3 round04 receipt/ELF
 先静止preflight；不盲改parent_alive、原错误、r1/cache/2ms/credit/无线。实际故障
 若有site，先按保存源码和第一谓词判断修复点；无复现不算根因关闭，M0～M5 ACTIVE。
+
+25495812两SDK已冻结：build-channel-fault-node{1,2}-20261120-r1各77实际链接审计通过，
+完整命令/签名/ELF哈希在channel-fault-sdk-20261120-r1/{builds,freeze-summary}.json。
+签名SHA256 node1 da8fd47dee2eecb541c581f8c2e155ff2c92b2fc0c7b4b84c846f64a969cee94；
+node2 b725caceea9c537d3b5f1eb0eecc678db0e81719c82430089e9822e48ebeedde。
+实际所选组件SRAM输入段155912B，较旧A155816B增加96B；非全RAM/动态/栈/Controller EM。
+所选OPEN2912、RX608/576、submit192/224B未变；新增cold fail_at80B、fault_at16B，
+controller_live48B，不能把这些局部帧当完整IRQ/异常或调用峰值。下一固定两角色
+诊断（T305/G301后T301/G305，名义每端2×3s/40s观察/0重试），defer仍OFF。正常门槛
+原样，故障只按已安全退休/原生settled/首站点证据完整作为调查推进条件；cancelled
+事件不算normal，原map/quality/lifecycle FAIL均保留，不是放宽产品验收。
