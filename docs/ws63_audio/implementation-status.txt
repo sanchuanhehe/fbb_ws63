@@ -4068,3 +4068,12 @@ control TIMEOUT，已有时钟或明确无时钟，不改变原故障/回收策�
 sdk-20261120-r1/freeze-summary.json。组件静态155816B（对旧A+352B），所选OPEN/RX/
 submit路径未变，非整机内存/IRQ/ROM栈界。立即按两角色独立首因诊断，旧A故障态
 先依真实ELF/receipt确认资源静止；不重复软件矩阵、不把诊断故障当正常验收。
+
+2026-11-20 a75caca9首因诊断两角色各1轮/0重试完成，未复现旧故障，实际first-core
+setter硬件未触发，TIMEOUT仍未结案。两轮首8 live map/身份相同、资源0/credit2/CPU
+恢复；原quality全FAIL，G空DRAIN覆盖/复合restart false保留。2404提交、986本地过期/
+58其它失败、1360安全退休全UNCONFIRMED；正式1240=消费1218+STOP22，补零1140，
+UNKNOWN1/native错误2独立未结案。8段源2.988560..3.049956s，40s仅观察。当前D T301/
+G305，按新round02实际receipt/ELF preflight。543651489B精确cache清理、9输出复算
+相同、2514输入封存/旧5275重核见core-fault-attribution.md。下一回源供给/Host下交
+及已有default-OFF候选隔离实板，不把短测未复现当恢复通过；高目标/AUTO/M0～M5 ACTIVE。

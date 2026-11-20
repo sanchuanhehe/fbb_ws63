@@ -90,3 +90,70 @@ Controller EM或对齐，不能当整机内存预算。core_fault_record/getter/
 只用defer-arm r2实际ELF和round01烧录回执。新固件不是现有板的身份。新诊断先T305/
 G301后T301/G305，各一轮、零重试；D不是旧ABBA的B。故障记录/退休可用于下一轮调查
 的安全依据，但不改写原正常质量、map或lifecycle判据，也不算恢复通过。
+
+## 两角色实板与清理后复算
+
+a75caca9冻结后实际执行预定D T305/G301、D T301/G305各一轮，零重试。原defer-arm
+ABBA仍是1/4中止，B从未烧录；本次不是其补跑。固件未变更cache60ms、A3125/R6500、
+本地2ms、credit2、setup1000、PSK4M/MCS10/event8ticks或F=B+4/D=F+3。
+
+两轮均未发生端点/核心首次故障，CORE_FAULT诊断exercised=false。没有伪造空快照，
+但也没有新硬件证据识别旧TIMEOUT的实际设置者：watchdog/backend/control首因仍未
+结案，不能以这两次没有复现宣称恢复。两轮首8事件实际map/身份一致、无安装读回
+故障，native事件全部正常结算；4端最终13项原生资源及公共池归零、credit2，安全
+worker allocated=deleted=freed=1/pending0/fault0、CPU恢复。
+
+| 计数（两方向合计） | T305/G301 | T301/G305 |
+| --- | ---: | ---: |
+| 公开提交 | 1208 | 1196 |
+| 本地下交前过期 / 其它本地失败 | 488 / 28 | 498 / 30 |
+| 原生安全退休（均UNCONFIRMED） | 692 | 668 |
+| 原生TX→对端入队计数缺口UNKNOWN | 1 | 0 |
+| RX blocked / BODY前其它 | 6 / 2 | 4 / 4 |
+| RX时钟门槛拒绝 | 28 | 30 |
+| Host准入迟到 / 派发迟到 | 18 / 2 | 23 / 2 |
+| 正式有效交付 | 635 | 605 |
+| 数字消费 / STOP取消已交付尾帧 | 623 / 12 | 595 / 10 |
+| 补零 / 原生错误描述符 | 558 / 2 | 582 / 0 |
+
+每轮提交=本地失败/过期+逐层拒绝/缺口+正式交付；正式交付=消费+STOP取消。
+这只是阶段计数闭合，不是每次补零/UNKNOWN的逐帧归因，不把UNKNOWN称为空口丢包。
+公共END content bad/duplicate/ISR均0，16份保留回调样本CRC独立核对正确；这不是全部
+载荷的独立RF抓取。1360安全退休均UNCONFIRMED，不能改写为空口成功。源实际完成
+跨度共8段2.988560..3.049956s，40s仅观察；不是1小时或24小时持续PCM。
+
+原quality两轮仍FAIL，源跳过合计17，发送侧986过期/58其它失败仍是主要问题。
+T端分别371/477过期，G端117/21，支持继续核Host/源下交责任，不证明所有损失都来自
+同一个等待。RX时钟拒绝58、Host迟到45、native错误2、UNKNOWN1均独立保留。
+两轮独立MEDIA更新观察为PASS，不等于AUTO/正常全配置更新已验收。
+
+正常STOP/再次START/RELEASE过程已记录，T端即时取消尾帧22计入本地策略，不能算成功
+消费；G端DRAIN均无非空尾帧。原formal tail_cancel覆盖及复合
+periodic_restart_lifecycle_observed=false保留，不将安全停车/空排空当非空DRAIN通过。
+有限Host水位最大4180/8192B，小于7168工程门槛；非IRQ/ROM/异常最坏上界。
+
+当前实际安装D node1 T23121301 / node2 G23121305，正常停车/资源静止/CPU恢复；
+下一preflight必须用readiness-fault-origin-20261120-r1/round-02.json的实际flash回执
+及build-fault-origin-node{1,2}-20261120-r1，不能继续用旧A的ELF解释板内存。
+
+原始control-fault-origin-{01-g301,02-g305}-20261120-r1、烧录回执、固定矩阵/快照见
+artifacts/ws63-audio/readiness-fault-origin-20261120-r1；独立summary、observer源码、
+9份清理前后相同输出与输入索引见fault-origin-hardware-20261120-r1。可复现命令：
+
+```sh
+/home/sanchuanhehe/.hs-fbb/venv/bin/python3 artifacts/ws63-audio/fault-origin-hardware-20261120-r1/review.py
+python3 artifacts/ws63-audio/fault-origin-hardware-20261120-r1/seal.py
+```
+
+封存2514输入，input-sha256.json SHA-256
+9fa8be073782957ad0af1cd167f34d8663577035202f8e8a3e60c5729d61ab14；上一轮5275输入
+全部重核一致。仅清理已完成且无进程引用的src/output/ws63/acore/ws63-liteos-app和
+/tmp/ws63-fault-origin-20261120-r1/build，合计543651489B；CMake配置/清单保存到
+fault-origin-cleanup-20261120-r1，源码、厂商依赖、固件、失败/raw与ROM/Flash未删。
+根分区约230GiB可用；清理后两份完整control-result与其余7份输出逐字节相同。
+
+不再以重复短故障观测作为前置。保留首次故障记录供后续优化/恢复实验，下一接回
+既有源→公开接受/Host receipt→native预算与default-OFF defer-source-arm候选的
+同源码隔离对照，重新冻结后实板，不续跑旧ABBA、不推广未测B，不放宽门槛。
+高格式低时延、AUTO、唯一空口封装/RF、校准E2E、安全恢复、SLE、逐补零及长测/
+M0～M5全部仍ACTIVE，未验证项保持未完成。

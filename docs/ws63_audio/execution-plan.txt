@@ -7093,3 +7093,11 @@ pcm-fault-origin-diag独立两角色诊断，不重试旧ABBA/B。详core-fault-
 576、submit192/224B不变；静态组件155816B非全内存界。下一立即pcm-fault-origin-diag
 两角色各一轮/0重试；使用旧defer-arm r2 round01真实回执preflight。保留原FAIL，
 分别记录首因、正常/故障退休及源实际时长；不重试旧ABBA/B，不改变媒体/无线门槛。
+
+2026-11-20 首因诊断固定两角色0重试结束：均无新故障，旧TIMEOUT首因未捕获，不继续
+把重复短测当前置。首8实际map一致/正常事件退休/4端资源0credit2CPU恢复；原quality
+均FAIL、G空DRAIN覆盖失败保留。正式1240/消费1218/STOP22、986本地过期/58其它失败
+仍需收敛；源每段2.988560..3.049956s非40s持续。当前D T301/G305，下一依fault-origin
+round02真实ELF/receipt preflight，回既有源→Host receipt→native预算/default-OFF
+defer-source-arm同源码隔离对照，重新冻结而非续跑旧ABBA。543651489B精确cache清理/
+9输出逐字节复算/2514输入封存见core-fault-attribution.md；高目标/AUTO/M0～M5 ACTIVE。
