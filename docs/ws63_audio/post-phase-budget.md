@@ -2267,3 +2267,120 @@ link/resume跟踪；不接受任意JR，link覆盖、错寄存器、非保存寄
 本修正仅工具/docs，复用已通过的A SDK，不重复构建A；B另建r2。四选定镜像
 component C/H/component.cmake必须逐字节相同并绑定fb577ee0，分别记录构建时
 Git/tool身份；不冒称整个repo提交相同。后续候选仍需完整B SDK及实板验证。
+
+## 2026-11-20 输入单锁固定ABBA实板结论：B不提升，质量仍FAIL
+
+组件源码fb577ee0、审计工具937aa25f；选定A/node1、node2为r1，B/node1、node2
+为r2。457份组件C/H/component.cmake输入SHA逐字节相同；四SDK各72项链接审计
+通过。96相关实际C sanitizer通过，工具最终1545项通过，分别是主机/构建证据。
+原B/node1-r1的图审计FAIL、原ELF与日志继续保存，没有用该失败镜像烧录。
+
+按configs/pcm-input-single-lock.json冻结ABBA，无硬件retry：
+
+| 轮次 | arm | 实际角色 | 公开接受 | 正式正确交付 | 数字消费 | 补零 |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| 1 | A双锁 | T301/G305 | 1208 | 798 | 788 | 398 |
+| 2 | B单锁 | T301/G305 | 1207 | 719 | 709 | 473 |
+| 3 | B单锁 | T305/G301 | 1207 | 733 | 723 | 461 |
+| 4 | A双锁 | T305/G301 | 1199 | 714 | 707 | 472 |
+
+每端两代nominal3s源、每轮40s观察；16段实际first-last跨度为
+2,990,130..3,051,113us，跨端合计48,215,017us。这个合计不是连续48秒、40秒也
+不是源运行时长。四份原control-result均FAIL；没有筛除失败轮次或降低原门槛。
+
+| 独立分类 | A | B |
+| --- | ---: | ---: |
+| 源实际产生 | 2409 | 2414 |
+| 公开提交拒绝 | 2 | 0 |
+| 公开接受 | 2407 | 2414 |
+| 本地backend拒绝 | 339 | 480 |
+| 其中本地expired / 其它failed | 329 / 10 | 480 / 0 |
+| 原生编程/安全退休/Host收取 | 2068 | 1934 |
+| peer原生RX入队 | 2046 | 1918 |
+| 原生TX到peerRX的UNKNOWN差额 | 22 | 16 |
+| Host准入迟拒 | 94 | 58 |
+| Host派发迟丢 | 436 | 404 |
+| 组装器STOP取消 | 4 | 4 |
+| 正式有效交付 | 1512 | 1452 |
+| 实际数字消费 | 1495 | 1432 |
+| 正式交付后STOP取消 | 17 | 20 |
+| 补零 | 870 | 934 |
+
+4821公开接受=819本地backend拒绝+38原生UNKNOWN+152 Host准入迟拒+
+840 Host派发迟丢+8组装STOP取消+2964正式；2964=2927消费+37正式后取消。
+另有A第4轮T305产生598/公开接受596的两次公开拒绝，不能归到backend或空口；
+缺少逐票原因，保持UNKNOWN。1804补零仅计数分账，未完成逐次因果对应。内容/
+重复/ISR应用回调错误均0，但交付失败仍是失败，不能据此宣称稳定传通。
+4002原生退休全为UNCONFIRMED，未编程过期/取消0；不是空口ACK。原生错误描述符
+A共11、B0，仅原始观察，未核实位义，不称CRC/MIC/flush或候选改善的因果证明。
+
+末代接受前缀每arm/角色仅8样本，选择→eligible中位数/最大值(us)：
+A G255.5/1540、T1044/1184；B G248/264、T269.5/1104。部分样本变短，不能用
+已经移动的native入口直接证明优化；全程正式交付/消费反而没有一致改善。
+相同样本locked→unlock记录中位数/最大值：A G190.5/216、T187/214；
+B G213.5/230、T223.5/250。该括号从锁后采到实际restore前，不包括全部IRQ关闭
+边界，更不是纯CPU或WCET。B增加锁内验证开销；拒绝样本还有约1ms等待，service
+prepare、选择前和native前的独立问题仍在。A末代T305有3条/G301有1条拒绝cost
+未覆盖；未测不当作0 IRQ/0抢占。有限、接受偏置前缀不能推导全流或最坏上界。
+因此B默认OFF且不提升；此单锁微优化支线收口，不追加同类矩阵追求挑中好轮次。
+
+### 正常协议、布局、STOP与资源边界
+
+四轮正常协商wire/首事件身份/live map及首8事件检查均通过；每轮两笔正常phase-only
+0x25/26更新，两端分别实际安装/readback及退休后正式返回确认。仍不是全geometry
+切换或业务AUTO。每方向有界首包BODY323/PCM320的SHA/CRC/TXPD/RX身份一致，
+详layout-direction-review.json；这是两板数据面证据，非RF唯一封装/第三方互通。
+align4、F=B+4/D=F+3、容量/MIC、EM源重叠、原地址恢复和安全退休保护都保留。
+没有新写P0−2，也没有改PCM、缓存、r1、2ms、credit、PHY或验收器门槛。
+
+T四轮各两次本地CANCEL尾帧17(A)+20(B)；G DRAIN共11帧消费。第2轮G有一次
+合法空DRAIN，原非空覆盖FAIL保留。DRAIN有限max tardiness为0..4937us，不是尾帧
+按时保证。STOP保留通道、再次START复用nativeepoch1/RXepoch2、最终RELEASE均
+实际执行；没有覆盖断链/远端复位/STOP超时/安全恢复或精确共同SDU停止。
+
+8份13字段原生资源快照均0且CPU恢复；正式退休报告公开credit2，无强清/强制释放。
+144有限Host阶段checkpoint峰值4116/8192、overflow0；不是所有ROM/IRQ/加密/异常
+路径上界，relay4KiB栈水位未测。四ELF组件已分配SRAM输入均150488B，非全RAM/
+heap/EM/任务栈。局部入口帧：freeze48/timing_submit224，两者相同；A native112/
+input192，B native128/input160。顺序分支不能机械叠加当峰值，ROM/上下文仍未知。
+
+第1轮实板已正常完成，但编排器从timing.body_policy而非timing.profile读新字段，
+因此原round-01/run-01留下retirement-review/异常。只读独立重放原JSON、实际静止
+快照及正式版本后，形成有SHA身份的handoff再继续2～4；未覆盖原失败、未重跑第1轮。
+分析初稿误假设generated==public accepted，实际第4轮有两次公开拒绝；原分析失败
+保留，现按generated=accepted+rejected对账，没有修改板端数据或放宽PCM验收。
+
+### 固件、重现与下一步
+
+选定签名镜像SHA256（ELF/manifest/源码输入另见provenance.json与matrix-plan.json）：
+- A node1 bb85997a9bbbe41f2bc8caa08b179c6ea1cd67f52a51963e23143200aeb1d465
+- A node2 0022cd576d11ac594d326e926adcf168d68e37407fc80d795d422b69b37c0ddb
+- B node1 8e40fd702fa5542dd9f21be1e7ca1ecee478c716cba4d7f06f0ed70503463051
+- B node2 e23b5010c7ff1fcf8b58a0ec9d6182bd86064355687050a4f01f273287ea1b11
+
+artifacts/ws63-audio/input-lock-hardware-20261120-r1保存summary/timing/memory/
+layout/provenance与frozen observer；readiness-input-lock-20261120-r1保存冻结矩阵、
+原编排异常、独立handoff、全部执行命令及终态。control/flash/snapshot-input-lock-*
+保存四轮原UART/原FAIL/实际镜像绑定/资源读回。只读重现（仓库根目录，新目录）：
+ python3 artifacts/ws63-audio/input-lock-hardware-20261120-r1/review.py /tmp/NEW_EMPTY_OUTPUT
+ python3 artifacts/ws63-audio/input-lock-hardware-20261120-r1/timing-review.py /tmp/NEW_EMPTY_OUTPUT
+10份JSON独立重现完全相同，原观察器也逐字段重放原FAIL。SHA索引/提交绑定见同目录
+input-sha256.json、seal.json、commit-receipt.json。前轮2313输入索引仍保留，SHA为
+893fb9971944fa44b5b1adab9d7ff0721f8fc0460e3840b7e8aabc86c79baaf9。
+
+依空间整理授权，当前无活动实验/构建时，只删除已完成的/tmp/ws63-relay-source-
+20261119/build（217675441字节，约208MiB内存盘）；CMake/CTest配置、测试末日志、
+删除前完整文件SHA清单和receipt已落入本轮temp-build-cleanup。96项原结果及所有
+固件/失败/UART/源码均保留；该删除不增加根分区空间。根分区现约344GiB可用，
+不再因空间不足阻塞持久证据，不为整洁删除其它任务或历史原件。
+
+当前安装A node1/T305、node2/G301，正常RELEASE/CPU运行，未继续烧录。接续原
+source/prepare/clock/native预算，定位已测的准入前供给/Host等待，保留最终实时
+parent/security/time/resource守卫，不盲降bt优先级或扩大队列；再接正常参数预算、
+业务初选/AUTO、同步恢复及协议回归。旧RX copy候选已有失败对照，不重复无依据
+实验。逐补零、RF唯一头责任/第三方、时钟误差/LA/E2E、安全恢复/完整SLE、高格式
+低时延、AUTO及长测继续未完成。M0～M5和goal仍ACTIVE，不以本小里程碑结案。
+
+本轮最终输入索引5500项全部匹配，SHA256：
+c598704c766d11d794b70504b7fed398744b0f28104f3224435e40ad243e597c。
+上轮2313项也重新逐字节匹配；索引完整性不等于PCM/RF/协议工程验收。
