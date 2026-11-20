@@ -3921,3 +3921,13 @@ first4失败查询+aggregate/overflow，正向RX沿原identity stamp；不伪造
 525a7e20同源码A/B各两SDK完成：A72/B73审计，B实际RX-only getter/原TX/source边
 成立；RISC RX metadata1328B，静态组件SRAM152272B，不是整机RAM。75相关C sanitizer/
 1559工具通过。新固定ABBA两角色实板即将执行，当前不计硬件通过或推广。
+
+2026-11-20 RX-only Controller四轮ABBA实板/两角色完成（源码525a7e20、冻结f0b301f5）：
+T取得拒绝A156/139→B2/1，G各0；B T发送过期307/254高于A85/83，整体质量仍FAIL，
+不推广。正式/消费/STOP取消/补零四轮分别735/730/5/451、708/699/9/481、
+755/747/8/439、766/761/5/423；无内容/重复/ISR回调错误，32采样CRC独立一致。
+正常协议/map/phase读回和8端13资源0/credit2/CPU运行成立；第2轮G非空尾覆盖原FAIL
+保留，21离线输出清理前后字节一致，旧4419证据重核通过。输入4697索引及详细闭合/
+未知项见clock-acquisition-budget.md。只清可重建缓存451330646B，现剩原.gitignore
+及20个无关iso_probe。当前A T305/G301 RELEASE。T供给退化、PAIR子因、旧UNKNOWN/
+补零/Host迟到/安全恢复/SLE/长测/RF/校准E2E、高格式低时延/AUTO/M0～M5仍未完成。

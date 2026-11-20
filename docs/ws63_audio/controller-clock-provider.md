@@ -304,3 +304,11 @@ getter要求copy与current sequence完全相同。因此“capture之后referenc
 当前尚未按同ISR/同父事件逐次证明本轮Host LATCH失败的电源或唤醒机制，不新增
 未经验证的ISR request，也不把observed_us改成接收/源生成/r1。先复用并核真实RX
 入口与副本版本，再据必要证据完善生产/参考顺序，不重建另一套监督框架。
+
+2026-11-20 已落地独立RX-only版本（525a7e20 / f0b301f5），非旧global provider：
+严格getter只用于正式RX，TX/source/guard仍Host；native producer/reference无改写。
+ABBA两角色共4轮，T的RX取得拒绝从A156/139降到B2/1 PAIR，reference/age拒绝0，
+但T TX过期85/83升到307/254，整体正式交付A1501、B1463，候选不推广。PAIR具体
+producer子原因、供给退化及Host/ISR/相位贡献仍未知；不是根因全部解决或空口成功。
+实际原始日志、独立复算、严格资源/原判据和下一步见clock-acquisition-budget.md
+末节。旧U81 TX/8 RX结果、旧预算失败及原标准/RF/同步边界继续保留，goal ACTIVE。

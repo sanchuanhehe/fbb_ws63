@@ -390,3 +390,83 @@ RISC DWARF RX元数据A1208/B1328B；组件已分配SRAM输入段A151704/B152272
 增568B（非整机/厂商/动态/栈/EM预算）。四ELF选定OPEN2912、RX capture608、projection
 576B，只是选定路径驻留，非完整Host/ISR/ROM峰值。脚本与输出在rx-controller-stack-
 20261120-r1；不能把主机1368B当RISC值。接下来按新冻结矩阵做两板，硬件尚未执行。
+
+2026-11-20 RX-only Controller ABBA实板与独立复核（525a7e20 / f0b301f5）
+
+固定顺序全部执行且0重试：A T301/G305、B T301/G305、B T305/G301、A T305/G301。
+两端每轮两段标称3s；16段实际首末生成跨度2.987510..3.040967s，stop_observed_us
+逐段保留，40s仅观察窗口。没有改BODY3、F=B+4、业务PCM、A/R、2ms、60ms、credit或
+无线参数；未接入RF、外设或其他板。当前已装回A T305/G301，正常RELEASE/CPU运行。
+
+|轮次|T RX取得成功/尝试（拒绝）|G RX取得成功/尝试|正式交付|数字消费|STOP取消|补零|
+|---|---|---|---|---|---|---|
+|A T301/G305|267/423（156 LATCH）|514/514|735|730|5|451|
+|B T301/G305|451/453（2 PAIR）|284/284|708|699|9|481|
+|B T305/G301|435/436（1 PAIR）|337/337|755|747|8|439|
+|A T305/G301|276/415（139 LATCH）|511/511|766|761|5|423|
+
+A295拒绝全为取得阶段LATCH，后续数学投影失败0；first4详情各4且溢出152/135，不能
+倒填所有细节。B3拒绝全为getter的PAIR/BUSY，不改名为无线错误或超时；全部3条有
+查询身份，seen/stored/invalid可对账，但未记录producer具体拒绝子原因。B没有
+REFERENCE/AGE/ADMISSION或后续数学投影拒绝，T可用副本最大年龄2076/2224us、跨度
+11/10us，G最大年龄4593/2806us、跨度7/8us；只是本轮观测，不是物理误差或最坏界。
+严格same-reference未放宽，没有Host读钟fallback、新ISR读钟或唤醒。
+
+不能据此推广：两角色映射T发送过期A85/83，B307/254；T安全退休A514/513，B289/339，
+对端G正式交付A471/493，B261/320。反向T正式交付从A264/273升到B447/435，但A合计
+1501正式/1491消费/874补零，B1463/1446/920，整体未改善。A/B同时改变了native副本
+发布是否启用和RX取得方式；新增有效RX处理负担、原ISR发布开销、调度/相位及环境
+的影响尚未拆分。不能直接归因某个函数CPU耗时或射频，也不把有限ABBA当统计保证。
+B继续默认OFF、保留诊断对照；原Host时钟电源/门控机制没有被这轮证明。
+
+全部四轮原quality=false不改。B第2轮G DRAIN尾帧eligible0/1，原tail_cancel=false、
+原periodic_restart_lifecycle_observed=false保留，非空覆盖不足；其他状态/策略/账目
+及实际STOP/START/RELEASE成立，按事先冻结规则允许下一轮，不是修改原验收。其他
+3轮原保留通道生命周期判据成立。四轮正常OPEN、同native epoch双START、RX epoch
+变化、phase事务真实安装/读回、first8 live-map身份和event fence均有证据。fence
+635/635/635/634各端normal=settled，无late/skipped/fault。8端postflight13资源字段
+均0，worker各allocated=deleted=freed=1、pending/fault0、公开池0/credit2，CPU恢复；
+无强清或故障复位。有限Host水位最高3912/8192、overflow0，不是全路径峰值证明。
+
+四轮有界独立账目：4829公开提交=1393本地过期+17本地其它失败+3419原生安全退休，
+3419全UNCONFIRMED，无空口成功推断。原生到peer offered UNKNOWN20、RX blocked15、
+BODY前11、RX clock拒绝298、Host准入迟到89、派发迟到22、正式2964可闭合到3419。
+正式2964=消费2937+STOP取消27，另有补零1794；只是计数闭合，不是补零逐帧归因。
+原生错误描述符24与UNKNOWN20未逐帧对应，不命名为CRC/MIC/flush。正式应用内容/
+重复/ISR回调错误计数均0，32条回调采样CRC另行重算一致，未独立捕获全部载荷。
+
+每轮（公开提交，本地过期，其它失败，原生退休，UNKNOWN，准入晚，派发晚）为：
+A301 (1205,261,1,943,0,39,7)
+B301 (1209,448,3,758,14,21,6)
+B305 (1209,418,9,782,2,15,2)
+A305 (1206,266,4,936,4,14,7)
+最新流的SERVICE_REJECT_SCOPE不能当成两代累计分类；逐流CYCLE_TRANSPORT及其余
+首4拒绝/源处理/IRQ/Host历史需按代次关联后再分析，不把发送过期称为空口丢包。
+
+后续优先在现有Host/source/IRQ和每代CYCLE记录上拆分T发送接受→选择→下交期限，
+先解释上述角色一致的退化，再决定最小修复/隔离对照。保留正常原生时序、父参考、
+安全、资源、停止重启复核，不先扩大credit/缓存或移动r1。PAIR3条的producer子原因
+可独立补查，不阻塞主要供给问题。Host迟到、native UNKNOWN/原始状态、补零逐帧、
+安全恢复、普通SLE、长期稳定性各自未完成；低时延/高格式/AUTO和M0～M5不降门槛。
+
+可复现证据：
+- readiness-rx-controller-20261120-r1：冻结计划、驱动、四轮命令、pre/postflight及终态。
+- control-rx-controller-01-a-g305、02-b-g305、03-b-g301、04-a-g301-20261120-r1：
+  原始campaign/UART/原判据（前述各目录均带完整日期后缀）。
+- rx-controller-hardware-20261120-r1：summary.json、review.py、冻结observer源码/
+  依赖、四个原判据重放、四个phase复核和8份selected UART，保留所有失败。
+在仓库根执行
+python3 artifacts/ws63-audio/rx-controller-hardware-20261120-r1/review.py /tmp/ws63-rx-controller-new-review
+目标须不存在；纯离线不访问设备，21文件（含4个空stderr）在新目录逐字节重现。
+
+4697输入的input-sha256.json SHA256
+c4768a4bd20f858606a0a68d0d415a125cffac24cf2c55aa249d3123305331ee；旧4419输入也全量
+重核匹配原b221de63…e852。ROM/Controller库哈希未变。无活动构建/HIL且无cwd/fd引用
+后，仅删除本轮SDK app输出和/tmp/ws63-rx-controller-20261120-r1/build，保存清单/
+配置/脚本到rx-controller-cleanup-20261120-r1，逻辑451330646B（约430MiB）。缓存删除
+后21文件仍一致，原固件/ELF/map/源码/原始UART/旧FAIL/ROM/Flash未删除；根分区约
+230GiB可用。未提交保持原.gitignore及20个iso_probe文件，未推送。Goal ACTIVE。
+
+本节点证明两角色下RX-only副本在当前正式BODY路径有实际作用，未证明全面可用：
+端到端时延未校准，RF唯一封装/重复头及第三方互通未执行，F=B前置区对照未执行，
+高格式低时延/AUTO/安全恢复/SLE及M0～M5长测继续未完成。
