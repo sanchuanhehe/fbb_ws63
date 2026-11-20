@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "scope": "Default-OFF local source objective MAX_SLACK; existing accepted collection/RX windows, conservative READY envelope, OPEN A/R and all media/clock/credit/PHY policies unchanged. Same-source ABBA.",
+  "base_recipe": "pcm-rx-pair-diag.json",
+  "arguments_A": [],
+  "arguments_B": [
+    "--pcm-source-slack"
+  ],
+  "fixed_rounds": [
+    {
+      "index": 1,
+      "arm": "A",
+      "T": "23121301",
+      "G": "23121305"
+    },
+    {
+      "index": 2,
+      "arm": "B",
+      "T": "23121301",
+      "G": "23121305"
+    },
+    {
+      "index": 3,
+      "arm": "B",
+      "T": "23121305",
+      "G": "23121301"
+    },
+    {
+      "index": 4,
+      "arm": "A",
+      "T": "23121305",
+      "G": "23121301"
+    }
+  ],
+  "hardware_retries": 0,
+  "continue_only_after": [
+    "normal wire A3125/R6500 and actual phase readback; first8 map evidence complete and matching",
+    "all resource snapshots quiet,credit2,worker retired and CPU resumed",
+    "original quality,empty-tail coverage and all historical FAILs retained separately",
+    "fault/skipped/cancelled/active native event or incomplete lifecycle evidence stops further rounds; no retry",
+    "candidate cold objective marker and independently recomputed phase agree; no physical bound claim"
+  ],
+  "all_original_quality_failures_retained": true,
+  "full_acceptance": false,
+  "source_duration_ms_per_endpoint_stream": 3000,
+  "streams_per_endpoint": 2,
+  "observation_seconds": 40,
+  "hold_parameters": [
+    "16kHz/LE16/mono/320B/10ms bidirectional encrypted",
+    "cache60ms",
+    "A3125/R6500",
+    "local dispatch2000us",
+    "credit2",
+    "PSK4M/MCS10/event8ticks",
+    "BODY3/MIC4/F=B+4/D=F+3",
+    "strict RX Controller copy; original TX/source Host clock",
+    "prepared source ON",
+    "defer/internal/TX-copy/publication OFF",
+    "setup1000us",
+    "READY envelope2625us +/-2375us remains conservative"
+  ]
+}

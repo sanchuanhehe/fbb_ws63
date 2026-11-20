@@ -88,6 +88,7 @@ static __attribute__((noinline)) audio_result plan_source_phase(ws63_service_tim
         request.preferred_phase_us=AUDIO_WS63_PERIODIC_SOURCE_PHASE_US;
         request.quantum_us=AUDIO_WS63_PERIODIC_QUANTUM_US;
         request.handoff_us=AUDIO_WS63_PERIODIC_HANDOFF_US;
+        request.objective=AUDIO_WS63_SOURCE_PHASE_OBJECTIVE;
 #endif
         r=audio_iob_source_phase_measure(&request,&s->source_trial);
     }

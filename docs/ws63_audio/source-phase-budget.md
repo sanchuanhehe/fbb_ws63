@@ -186,3 +186,100 @@ post的结束时间、邻近post或表面更好的交付数拿来填预算。
 收据。复现烧录／采集沿用现有serial_flash.py与control_campaign.py，build选项见两份
 manifest，仅对授权23121301/23121305应用分区操作。原始失败、备份及旧对照均保留。
 当前安装G305=node1、T301=node2，已正常停止；本轮没有操作GPIO／ES8311／LA。
+
+
+WS63 local source residual-budget objective (2026-11-20)
+======================================================
+
+Status: isolated candidate, defaultOFF. M0–M5 and high-format/low-latency/AUTO
+remain ACTIVE. Initial evidence is the exact relay-prefix UART review in
+ delivery-time-contract.md (implementation base4009c3b0); this is not a new
+wireless slot calculator, RF/header-owner result or measured WCET guarantee.
+
+Observed problem and responsibility
+-----------------------------------
+Latest channel-site hardware:2407 public submissions,1008 local expiries,
+1254 formal deliveries=1247 consumed+7 STOP cancels. All original quality
+FAILs remain. Of16 bounded source attempts,11 native accepts and5 local
+refusals join exactly. Some sources already miss their immutable collection
+cutoff before Host entry; other failures occur later. Do not extend that
+sample to every expiry or call local expiry an air loss. Existing whole
+source-job due→Host-return includes RX/sink/timer work after publication;
+it is not the source→native publication processing cost.
+
+Pure model: core/audio_iob_budget.c audio_iob_source_phase_measure().
+Let O be conservative opening-latest, C actual load cutoff, E next RX
+obligation-earliest, W declared work, H declared handoff and q phase grid.
+Feasible phase p must satisfy p>=minimum, p<=preferred, p divisible by q,
+O+p+W<=C and O+p+W+H<=E. Existing LATEST(0) maximizes p. New MAX_SLACK(1)
+minimizes p within this SAME feasible set: both C-(O+p+W) and E-(O+p+W+H)
+monotonically decrease with p, so earliest feasible maximizes their minimum.
+No feasible phase returns TIMEOUT without publishing an output; unknown
+objective returns ARGUMENT.64-bit endpoint arithmetic and wrap constraints
+remain. Default-zero callers preserve the old objective.
+
+One responsibility, existing source path
+----------------------------------------
+--pcm-source-slack / WS63_AUDIO_PCM_SOURCE_SLACK is only admitted for isolated
+prepared PSK4M retained relay BODY. Defer-arm/publication/TX-copy/internal/
+continuation candidates are excluded. Both manifests must declare typed
+pcm_source_slack_version1. No new queue/task/clock/credit or data entry.
+core/audio_ws63_profile.c source_window() and platform/ws63_service_timing.c
+plan_source_phase() select the same objective. Actual origin is still the
+absolute TCXO base plus ordinal*10000us. Every existing freshness, owner,
+parent, security, resource and cutoff check remains, including live rechecks.
+The minimum250us and quantum125us are existing engineering model inputs,
+not newly claimed standard values or hardware capabilities.
+
+READY phase2625us/radius2375us remains the conservative envelope admitting
+all supported local phases and declared work; choosing an earlier point
+inside it does NOT shrink this envelope or alter the service solver's wire.
+A3125/R6500, SDU period/bytes, r1/local2ms,cache60ms,setup1000,credit2 and
+PHY/slots remain fixed. A different wire or installed radio value is a test
+failure, not an optimization. Earlier generation may INCREASE measured
+source-generation→consumption latency; no E2E benefit is inferred. Work3000us
+and clock250us remain unverified declarations, not guarantees.
+
+Observation and validation
+--------------------------
+Only the existing retired task report adds SOURCE_PHASE_POLICY version1 with
+parent/source generation,objective=max-slack,window=unchanged,absolute_period1,
+bound_verified0. No active media printk or ISR callback is added. Existing
+SOURCE_PHASE_BUDGET fields/time meanings are unchanged. Independent observer
+enumerates all feasible grid values and requires their minimum for candidate,
+maximum for original; requires exact paired marker and actual source origin.
+Absence/wrong owner/duplicate marker/false physical bound are rejected. Old
+version0 output semantics and original quality gates remain unchanged.
+
+Reproduce:
+  python3 -m unittest discover -s tools/ws63_audio -p test_source_slack.py
+  python3 -m unittest discover -s tools/ws63_audio
+  python3 artifacts/ws63-audio/source-slack-software-20261120-r1/driver.py
+Last command is the frozen build/test recipe; output directory must be a new
+isolated run if repeating. Dependencies: Python, Clang, CMake/CTest and normal
+SDK build toolchain. Host commands do not flash/reset. Model initial failures
+and corrected runs are retained; devices, allocator/radio clocks and native
+hardware remain fixtures in C tests, even when actual source/channel/RX/core
+code executes. Exact commands and logs are in the artifact directory.
+
+SDK/HIL next (not yet executed)
+------------------------------
+configs/pcm-source-slack.json freezes ABBA4 rounds, both G/T mappings,0 retries,
+2 nominal3s source sessions/endpoint,40s observation. Build all4 same-source
+SDKs before installing either policy. Pin source/firmware/hash/audits and use
+current channel-fault round02 actual flash receipt/ELF for preflight. Only
+23121301/23121305 existing authorization. Normal native events, maps, actual
+readback, safe retirement/credit/worker closure are required before another
+round; first fault stops the matrix. Preserve empty-DRAIN coverage FAIL.
+Report actual source spans, formal valid delivery/content, consumption/zeros/
+STOP, local refusal stages and native retirement separately. UNCONFIRMED is
+not air success. No RF change: E310 still on23121309. No third-party or
+calibrated E2E, safety/recovery or long-run completion from this experiment.
+
+Software milestone:10 related actual-C Clang ASan/UBSan CTests passed (budget,
+original/candidate normal two-role channel, actual native RX→BODY service,
+bounded RX entry, native install model), plus1613 Python tool tests. The
+independent budget oracle enumerates1000 cases for both objectives. Newly
+added policy-marker fixture initially supplied string names to a numeric-
+fields parser; corrected without loosening its exact marker comparison and
+retained the initial failure. No new SDK/HIL result yet.

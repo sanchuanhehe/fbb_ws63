@@ -141,6 +141,14 @@ static void source_phase(void)
     assert(audio_iob_source_phase_measure(&r,&b)==AUDIO_E_ARGUMENT && !memcmp(&b,&old,sizeof(b)));
     r.quantum_us=125;r.opening_latest_us=1000000;r.cutoff_us=UINT64_MAX;r.rx_earliest_us=1010001;
     assert(audio_iob_source_phase_measure(&r,&b)==AUDIO_E_ARGUMENT && !memcmp(&b,&old,sizeof(b)));
+    r=(audio_iob_source_phase_request){.opening_latest_us=1000000,.cutoff_us=1007000,.rx_earliest_us=1006500,
+        .period_us=10000,.minimum_phase_us=251,.preferred_phase_us=2000,.quantum_us=125,.source_work_us=3000,.handoff_us=500};
+    assert(audio_iob_source_phase_measure(&r,&old)==AUDIO_OK && old.phase_us==2000);
+    r.objective=AUDIO_SOURCE_PHASE_MAX_SLACK;
+    assert(audio_iob_source_phase_measure(&r,&b)==AUDIO_OK && b.phase_us==375 &&
+        b.collection_slack_us==old.collection_slack_us+1625 && b.receive_slack_us==old.receive_slack_us+1625);
+    old=b;r.objective=(audio_source_phase_objective)2;
+    assert(audio_iob_source_phase_measure(&r,&b)==AUDIO_E_ARGUMENT && !memcmp(&b,&old,sizeof(b)));
     /* Independent enumeration, never the clamp/divide implementation. */
     uint32_t seed=0x63;
     for(unsigned i=0;i<1000;i++) {
@@ -154,6 +162,16 @@ static void source_phase(void)
                r.opening_latest_us+phase+r.source_work_us+r.handoff_us<=r.rx_earliest_us)chosen=phase;
         b=old;audio_result result=audio_iob_source_phase_measure(&r,&b);
         if(chosen)assert(result==AUDIO_OK && b.phase_us==chosen);
+        else assert(result==AUDIO_E_TIMEOUT && !memcmp(&b,&old,sizeof(b)));
+        /* Enumerate the feasible set independently and stop at its first
+         * element. Compare residual margins without relying on C clamping. */
+        uint32_t earliest=0;
+        for(uint32_t phase=r.minimum_phase_us;phase<=r.preferred_phase_us;phase++)
+            if(!(phase%r.quantum_us) && r.opening_latest_us+phase+r.source_work_us<=r.cutoff_us &&
+               r.opening_latest_us+phase+r.source_work_us+r.handoff_us<=r.rx_earliest_us){earliest=phase;break;}
+        r.objective=AUDIO_SOURCE_PHASE_MAX_SLACK;b=old;
+        result=audio_iob_source_phase_measure(&r,&b);
+        if(earliest)assert(result==AUDIO_OK && b.phase_us==earliest);
         else assert(result==AUDIO_E_TIMEOUT && !memcmp(&b,&old,sizeof(b)));
     }
 }

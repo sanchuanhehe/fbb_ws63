@@ -357,6 +357,9 @@ def periodic_body_profile(build):
     arm_defer=build.get('pcm_defer_source_arm_version',0)
     if type(arm_defer) is not int or arm_defer not in (0,1) or arm_defer and not (radio and relay and prepared and not publication and not tx_copy and not internal and not build.get('pcm_host_continuation_version',0)):
         raise ValueError('deferred source arm requires isolated prepared PSK4M relay')
+    slack=build.get('pcm_source_slack_version',0)
+    if type(slack) is not int or slack not in (0,1) or slack and not (radio and relay and prepared and not any((arm_defer,publication,tx_copy,internal,build.get('pcm_host_continuation_version',0)))):
+        raise ValueError('source slack requires isolated prepared PSK4M relay')
     clock_diag=build.get('pcm_source_clock_diag_version',0)
     if type(clock_diag) is not int or clock_diag not in (0,1) or clock_diag and not (radio and relay):
         raise ValueError('source clock continuity requires explicit PSK4M relay owner')
@@ -382,7 +385,7 @@ def periodic_body_profile(build):
         raise ValueError('typed partial source observation requires relay owner')
     block=tx_block_start_policy(build)
     chain=rx_admission_policy(build)
-    return dict(**({'channel_fault_diag_version':channel_fault} if channel_fault else {}),**({'core_fault_diag_version':core_fault} if core_fault else {}),**({'defer_source_arm_version':arm_defer} if arm_defer else {}),**({'source_clock_diag_version':clock_diag} if clock_diag else {}),**({'publish_atomic_version':publication} if publication else {}),**({'tx_controller_first_version':tx_copy} if tx_copy else {}),**({'internal_handoff_version':internal} if internal else {}),**({'source_due_diag_version':source_due} if source_due else {}),**({'rx_pair_diag_version':pair_diag} if pair_diag else {}),**({'prepared_tx_first_version':prepared} if prepared else {}),**({'rx_controller_clock_version':rx_provider} if rx_provider else {}),**({'rx_clock_budget_version':rx_budget} if rx_budget else {}),**({'rx_clock_trace_version':rx_trace} if rx_trace else {}),**({'body_psk4m_version':radio} if radio else {}),body_media_update_version=media,stop_cancel_version=cancel,host_continuation_version=continuation,controller_clock_provider_version=provider,period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
+    return dict(**({'source_slack_version':slack} if slack else {}),**({'channel_fault_diag_version':channel_fault} if channel_fault else {}),**({'core_fault_diag_version':core_fault} if core_fault else {}),**({'defer_source_arm_version':arm_defer} if arm_defer else {}),**({'source_clock_diag_version':clock_diag} if clock_diag else {}),**({'publish_atomic_version':publication} if publication else {}),**({'tx_controller_first_version':tx_copy} if tx_copy else {}),**({'internal_handoff_version':internal} if internal else {}),**({'source_due_diag_version':source_due} if source_due else {}),**({'rx_pair_diag_version':pair_diag} if pair_diag else {}),**({'prepared_tx_first_version':prepared} if prepared else {}),**({'rx_controller_clock_version':rx_provider} if rx_provider else {}),**({'rx_clock_budget_version':rx_budget} if rx_budget else {}),**({'rx_clock_trace_version':rx_trace} if rx_trace else {}),**({'body_psk4m_version':radio} if radio else {}),body_media_update_version=media,stop_cancel_version=cancel,host_continuation_version=continuation,controller_clock_provider_version=provider,period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
         rx_checked_copy_version=rx_copy,ready_project_version=ready,body_restart_version=restart,block_start_version=block,rx_admission_trace_version=chain,timing_budget=budget,source_flush_version=flush,pre_tx_ingress_version=pre,
         journal_version=build.get('pcm_body_periodic_journal_version',0),
         rx_entry_version=build.get('pcm_rx_entry_version',0),
@@ -585,6 +588,9 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
     arm_defer=[b.get('pcm_defer_source_arm_version',0) for b in expected.values()]
     if len(arm_defer)!=2 or any(type(v) is not int or v not in (0,1) for v in arm_defer) or arm_defer[0]!=arm_defer[1] or arm_defer[0] and not periodic_body:
         raise ValueError('deferred source arm requires paired explicit periodic owners')
+    slack=[b.get('pcm_source_slack_version',0) for b in expected.values()]
+    if len(slack)!=2 or any(type(v) is not int or v not in (0,1) for v in slack) or slack[0]!=slack[1] or slack[0] and not periodic_body:
+        raise ValueError('source slack requires paired explicit periodic owners')
     clock_diag=[b.get('pcm_source_clock_diag_version',0) for b in expected.values()]
     if len(clock_diag)!=2 or any(type(v) is not int or v not in (0,1) for v in clock_diag) or clock_diag[0]!=clock_diag[1] or clock_diag[0] and not periodic_body:
         raise ValueError('source clock continuity requires paired periodic owners')

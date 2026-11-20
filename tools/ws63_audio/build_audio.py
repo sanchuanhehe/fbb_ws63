@@ -1120,6 +1120,7 @@ def main():
     p.add_argument('--pcm-body-psk4m',action='store_true',help='explicit secure320B periodic BODY on the existing PSK4M/MCS10 native association; normal OPEN derives airtime/A/R, not AUTO or RF qualification')
     p.add_argument('--pcm-tx-reject-cost',action='store_true',help='isolated BODY MEDIA: same IRQ collector, bounded first16-attempt rejection coverage and switch-in task identity; no policy change')
     p.add_argument('--pcm-rx-clock-trace',action='store_true',help='RX-only failure-stage metadata on explicit PSK4M BODY; same256-poll clock, no retry or policy change')
+    p.add_argument('--pcm-source-slack',action='store_true',help='default-OFF local source objective: maximize residual budget within the unchanged accepted collection/RX windows')
     p.add_argument('--pcm-defer-source-arm',action='store_true',help='default-OFF prepared relay: defer redundant pre-flush next-wake selection to existing post-flush selector; full lifecycle poll preserved')
     p.add_argument('--pcm-publish-atomic',action='store_true',help='default-OFF exact320B PSK4M: one capacity/lease/native-publication IRQ transaction;400us finite measurement gate, not WCET')
     p.add_argument('--pcm-tx-controller-first',action='store_true',help='TX-only current valid Controller copy, ordinary copy miss falls back once to original Host clock; strict RX unchanged')
@@ -1146,7 +1147,7 @@ def main():
     if a.pcm_body_periodic:
         defaults=vars(p.parse_args([a.name]));allowed={'name','artifact_root','control_node','service_db','service_properties','service_config','pcm_body_media_update','iob_media_update','pcm_tx_reject_cost','pcm_input_single_lock','pcm_body_psk4m','pcm_psk4m','pcm_rx_clock_trace','pcm_rx_clock_budget','pcm_rx_controller_clock',
             'service_channel','pcm_session','startup_policy','iob_open_lead_events','parent_timeout_ms','pcm_duration_ms',
-            'pcm_defer_source_arm','pcm_publish_atomic','pcm_tx_controller_first','pcm_internal_handoff','pcm_prepared_tx_first','pcm_body_periodic','pcm_body_due_first','pcm_stop_cancel','pcm_client_radio_role','pcm_host_continuation','pcm_controller_clock_capture','pcm_controller_clock_use','pcm_relay_source','pcm_post_tx_cost','pcm_source_handoff','pcm_restart','pcm_tx_checked_copy','pcm_rx_checked_copy','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us','pcm_pre_tx_ingress','pcm_tx_native_frontier','pcm_source_priority','pcm_body_control_service','pcm_tx_irq_cost','pcm_ready_project','pcm_host_stages','pcm_host_history'}
+            'pcm_source_slack','pcm_defer_source_arm','pcm_publish_atomic','pcm_tx_controller_first','pcm_internal_handoff','pcm_prepared_tx_first','pcm_body_periodic','pcm_body_due_first','pcm_stop_cancel','pcm_client_radio_role','pcm_host_continuation','pcm_controller_clock_capture','pcm_controller_clock_use','pcm_relay_source','pcm_post_tx_cost','pcm_source_handoff','pcm_restart','pcm_tx_checked_copy','pcm_rx_checked_copy','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us','pcm_pre_tx_ingress','pcm_tx_native_frontier','pcm_source_priority','pcm_body_control_service','pcm_tx_irq_cost','pcm_ready_project','pcm_host_stages','pcm_host_history'}
         if not a.pcm_rx_controller_clock and a.pcm_controller_clock_capture!=a.pcm_controller_clock_use:
             p.error('periodic BODY clock experiment requires the paired existing Controller capture+provider')
         if a.pcm_psk4m!=a.pcm_body_psk4m or a.pcm_body_psk4m and any((a.pcm_input_single_lock,a.pcm_controller_clock_use,a.pcm_tx_block_start)):
@@ -1177,6 +1178,8 @@ def main():
     if a.pcm_pre_tx_ingress and not (a.pcm_body_periodic and a.pcm_body_task_service and a.pcm_post_phases and
         a.pcm_rx_admission_trace and a.pcm_secure and a.pcm_tx_envelope and a.pcm_rx_envelope and a.pcm_body_host_budget_us is not None and not a.pcm_tx_block_start):
         p.error('--pcm-pre-tx-ingress requires explicit secure BODY timing/task/phase/envelope/trace and original layout')
+    if a.pcm_source_slack and not (a.pcm_body_psk4m and a.pcm_prepared_tx_first and a.pcm_relay_source and not any((a.pcm_defer_source_arm,a.pcm_publish_atomic,a.pcm_tx_controller_first,a.pcm_internal_handoff,a.pcm_host_continuation))):
+        p.error('--pcm-source-slack requires isolated prepared PSK4M relay')
     if a.pcm_defer_source_arm and not (a.pcm_body_psk4m and a.pcm_prepared_tx_first and a.pcm_relay_source and not any((a.pcm_publish_atomic,a.pcm_tx_controller_first,a.pcm_internal_handoff,a.pcm_host_continuation))):
         p.error('--pcm-defer-source-arm requires isolated prepared PSK4M relay')
     if a.pcm_publish_atomic and not (a.pcm_rx_controller_clock and a.pcm_body_psk4m and a.pcm_prepared_tx_first and not any((a.pcm_tx_controller_first,a.pcm_internal_handoff,a.pcm_input_single_lock,a.pcm_host_continuation))):
@@ -1544,6 +1547,7 @@ def main():
     env['WS63_AUDIO_PCM_SOURCE_BUDGET']=str(int(a.pcm_source_budget))
     env['WS63_AUDIO_PCM_SOURCE_JOBS']=str(int(a.pcm_source_jobs))
     env['WS63_AUDIO_PCM_POST_PHASES']=str(int(a.pcm_post_phases))
+    env['WS63_AUDIO_PCM_SOURCE_SLACK']=str(int(a.pcm_source_slack))
     env['WS63_AUDIO_PCM_DEFER_SOURCE_ARM']=str(int(a.pcm_defer_source_arm))
     env['WS63_AUDIO_PCM_PUBLISH_ATOMIC']=str(int(a.pcm_publish_atomic))
     env['WS63_AUDIO_PCM_TX_CONTROLLER_FIRST']=str(int(a.pcm_tx_controller_first))
@@ -1853,6 +1857,8 @@ def main():
         raise RuntimeError('linked core fault diagnostic selection mismatch')
     if (b'SOURCE_CLOCK_SCOPE version=1 ' in raw.read_bytes())!=bool(a.pcm_body_psk4m and a.pcm_relay_source):
         raise RuntimeError('linked source clock continuity selection mismatch')
+    if (b'SOURCE_PHASE_POLICY version=1 ' in raw.read_bytes())!=a.pcm_source_slack:
+        raise RuntimeError('Source phase objective marker mismatch')
     if (b'SOURCE_ARM_DEFER version=1 ' in raw.read_bytes())!=a.pcm_defer_source_arm:
         raise RuntimeError('linked deferred source arm selection mismatch')
     if (b'PUBLISH_ATOMIC_SCOPE version=1 ' in raw.read_bytes())!=a.pcm_publish_atomic:
@@ -2392,6 +2398,7 @@ def main():
         'pcm_core_fault_diag_version':int(a.pcm_session),
         'pcm_channel_fault_diag_version':int(a.pcm_session),
         'pcm_source_clock_diag_version':int(a.pcm_body_psk4m and a.pcm_relay_source),
+        'pcm_source_slack_version':int(a.pcm_source_slack),
         'pcm_defer_source_arm_version':int(a.pcm_defer_source_arm),
         'pcm_publish_atomic_version':int(a.pcm_publish_atomic),
         'pcm_tx_controller_first_version':int(a.pcm_tx_controller_first),

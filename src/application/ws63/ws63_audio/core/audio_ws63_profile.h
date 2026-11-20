@@ -25,6 +25,14 @@
 #if defined(WS63_AUDIO_PCM_SOURCE_BUDGET) && !defined(WS63_AUDIO_PCM_SERVICE_TIMING)
 #error "Source budget placement requires the isolated conditional service timing path"
 #endif
+#ifdef WS63_AUDIO_PCM_SOURCE_SLACK
+#if !defined(WS63_AUDIO_PCM_BODY_PERIODIC) || !defined(WS63_AUDIO_PCM_BODY_PSK4M) || !defined(WS63_AUDIO_PCM_SOURCE_BUDGET)
+#error "Source slack objective is an isolated periodic PSK4M budget candidate"
+#endif
+#define AUDIO_WS63_SOURCE_PHASE_OBJECTIVE AUDIO_SOURCE_PHASE_MAX_SLACK
+#else
+#define AUDIO_WS63_SOURCE_PHASE_OBJECTIVE AUDIO_SOURCE_PHASE_LATEST
+#endif
 #ifdef WS63_AUDIO_PCM_BODY_PERIODIC
 #if !defined(WS63_AUDIO_PCM_BODY_TRANSPORT) || !defined(WS63_AUDIO_PCM_SERVICE_TIMING) || !defined(WS63_AUDIO_PCM_SOURCE_BUDGET) || !defined(WS63_AUDIO_PCM_RECEIVE_BUDGET) || defined(WS63_AUDIO_PCM_1440_SESSION) || (defined(WS63_AUDIO_PCM_PSK4M) && !defined(WS63_AUDIO_PCM_BODY_PSK4M)) || (defined(WS63_AUDIO_IOB_MEDIA_UPDATE) && !defined(WS63_AUDIO_PCM_BODY_MEDIA_UPDATE)) || defined(WS63_AUDIO_PCM_20MS_EXPERIMENT) || defined(WS63_AUDIO_PCM_PERIOD_SWITCH)
 #error "Periodic BODY candidate requires isolated320B timed source/receive owners"

@@ -340,6 +340,9 @@ int main(int argc,char **argv)
             channel.timing.source_budget.phase_us>=AUDIO_WS63_PERIODIC_SOURCE_MIN_PHASE_US &&
             channel.timing.source_budget.source_end_us<=channel.timing.choice.through_us &&
             channel.timing.source_budget.rx_ready_us<=channel.timing.source_rx.earliest_us);
+#ifdef WS63_AUDIO_PCM_SOURCE_SLACK
+        assert(channel.timing.source_budget.phase_us==AUDIO_WS63_PERIODIC_SOURCE_MIN_PHASE_US);
+#endif
         now=source_due+1000; /* fixture job takes1ms, NOT its3ms declared maximum */
         for(unsigned i=0;i<320;i++)pcm[i]=value(i);
         rx_task_result=AUDIO_E_BUSY;

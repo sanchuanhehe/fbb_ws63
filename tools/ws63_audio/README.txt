@@ -1,3 +1,17 @@
+2026-11-20 local source residual-budget objective
+  --pcm-source-slack is a default-OFF isolated prepared PSK4M relay candidate.
+  Reuses the collection/RX phase calculator; minimizes feasible local phase,
+  keeps conservative READY envelope and A/R/r1/cache/credit/radio unchanged.
+  Inputs: typed paired manifests, standard accepted OPEN and selected UART.
+  Outputs: SOURCE_PHASE_POLICY and independent grid/owner/source-origin check
+  in existing service_timing_evidence.py. No physical-bound or quality waiver.
+  Tests: python3 -m unittest discover -s tools/ws63_audio -p test_source_slack.py
+  SDK: build_audio.py NAME --control-node 1/2 with pcm-rx-pair-diag.json arguments;
+  add --pcm-source-slack for B. Build does not operate devices. Frozen ABBA in
+  configs/pcm-source-slack.json: campaigns WILL flash/reset authorized301/305,
+  captures halt/read/resume only after verified retirement. Dependencies,
+  formulas, limitations and evidence: docs/ws63_audio/source-phase-budget.md.
+
 2026-11-19 source/native/Host前缀预算独立视图
   复用host_failure_evidence.py --source-prefix-budget；输入一个已选boot UART、对应build
   manifest及parent，输出JSON语义2（Host内生成）或3（relay先生成）：真实两代收据/累计差分、末代首4 source与首4native

@@ -53,18 +53,23 @@ audio_result audio_iob_parent_measure(const audio_iob_parent_window *,audio_iob_
  * wall-time policies (including preemption), not estimates from naked bitrate
  * or proof obtained by this arithmetic. Radio/task uncertainty must already
  * be included in opening_latest/rx_earliest. Never extends a deadline. */
+typedef enum { AUDIO_SOURCE_PHASE_LATEST=0, AUDIO_SOURCE_PHASE_MAX_SLACK=1 } audio_source_phase_objective;
 typedef struct {
     uint64_t opening_latest_us, cutoff_us, rx_earliest_us;
     uint32_t period_us, minimum_phase_us, preferred_phase_us, quantum_us;
     uint32_t source_work_us, handoff_us;
+    audio_source_phase_objective objective;
 } audio_iob_source_phase_request;
 typedef struct {
     uint64_t source_due_us, source_end_us, rx_ready_us;
     uint64_t collection_slack_us, receive_slack_us;
     uint32_t phase_us;
 } audio_iob_source_phase_budget;
-/* Choose the latest aligned phase no later than preferred which satisfies
- * both constraints; fail atomically when no phase fits. Pure bounded model,
+/* LATEST (default0) chooses the latest feasible aligned phase. MAX_SLACK
+ * chooses the earliest feasible phase: both residual slacks decrease with
+ * phase, so this maximizes their minimum within the SAME window. Neither
+ * policy changes endpoints or makes declared work a verified bound. Fail
+ * atomically when no phase fits. Pure bounded model,
  * no clock/device/heap/callback, no runtime or AUDIO_PROOF_* authorization. */
 audio_result audio_iob_source_phase_measure(const audio_iob_source_phase_request *,audio_iob_source_phase_budget *);
 #endif

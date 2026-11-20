@@ -853,7 +853,16 @@ def periodic_body_scope(data,parent,generation,epoch,role,wire,*,body_budget=Non
         full_phy_derived=False,header_owner_proven=False,standard_RF_proven=False,full_acceptance=False)
 
 
-def service_timing_observation(data,generation,stream,epoch,role,wire,source_budget=False,clock_provider=0,*,body_periodic=False,body_budget=None,rx_identity_diagnostic_version=1,body_psk4m_version=0,rx_controller=0):
+def source_phase_policy_matches(data,parent,stream,version):
+    """Cold declaration check only; no service/physical-bound proof."""
+    if type(version) is not int or version not in (0,1):raise ValueError('source phase objective revision0/1 required')
+    count=data.count(b'] SOURCE_PHASE_POLICY ')
+    if not version:return count==0
+    marker=_row(data,'SOURCE_PHASE_POLICY','version parent generation absolute_period bound_verified irq','PCM')
+    return count==1 and marker==dict(version=1,parent=parent,generation=stream,objective='max-slack',window='unchanged',absolute_period=1,bound_verified=0,irq=0)
+
+
+def service_timing_observation(data,generation,stream,epoch,role,wire,source_budget=False,clock_provider=0,*,body_periodic=False,body_budget=None,rx_identity_diagnostic_version=1,body_psk4m_version=0,rx_controller=0,source_slack=0):
     """Join by actual owned ticket/group; never infer matching adjacent pulses."""
     if (any(type(v) is not int or not 0<v<2**32 for v in (generation,stream,epoch)) or
         type(role) is not int or role not in (0,1) or type(wire) is not bytes or len(wire)!=56 or type(source_budget) is not bool):
@@ -866,6 +875,7 @@ def service_timing_observation(data,generation,stream,epoch,role,wire,source_bud
     if type(rx_identity_diagnostic_version) is not int or rx_identity_diagnostic_version not in (1,2) or rx_identity_diagnostic_version==2 and not body_periodic:
         raise ValueError('RX diagnostic2 requires explicit periodic BODY')
     if type(rx_controller) is not int or rx_controller not in (0,1) or rx_controller and (not body_periodic or clock_provider):raise ValueError('typed RX-only source requires ordinary TX BODY')
+    if type(source_slack) is not int or source_slack not in (0,1) or source_slack and not (body_periodic and body_psk4m_version):raise ValueError('typed source slack requires periodic PSK4M')
     pcm_bytes=320 if body_periodic else 1440
     a=acceptance_observation(data,generation,stream,323 if body_periodic else pcm_bytes,body_periodic=body_periodic)
     counter=native_tx_counter_observation(data,1,generation,stream)
@@ -975,7 +985,12 @@ def service_timing_observation(data,generation,stream,epoch,role,wire,source_bud
                 window=conditional_task_window(dict(c,local_tick=c['local'],remote_fine=c['fine']),reference,target,fine)
                 feasible=[v for v in range(250,2001,125) if opening+v+3000<=through and
                     opening+v+3500<=window['earliest_us']]
-                phase=max(feasible) if feasible else None
+                slack=source_slack
+                phase=(min(feasible) if slack else max(feasible)) if feasible else None
+                if slack:
+                    checks['source_phase_objective']=source_phase_policy_matches(data,generation,stream,slack)
+                elif b'] SOURCE_PHASE_POLICY ' in data:
+                    checks['unexpected_source_phase_objective']=False
                 expected=dict(generation=generation,source_generation=stream,failures=0,valid=1,
                     minimum_us=250,preferred_us=2000,quantum_us=125,source_job_us=3000,handoff_us=500,irq=0)
                 checks['source_phase_budget']=bool(record and s and phase is not None and
@@ -1111,6 +1126,7 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
     kwargs={'body_budget':profile['timing_budget']} if profile['timing_budget']['version']==2 else {}
     kwargs['rx_identity_diagnostic_version']=profile['rx_identity_diag_version']
     if profile.get('rx_controller_clock_version'):kwargs['rx_controller']=profile['rx_controller_clock_version']
+    if profile.get('source_slack_version'):kwargs['source_slack']=profile['source_slack_version']
     if profile.get('body_psk4m_version'):kwargs['body_psk4m_version']=profile['body_psk4m_version']
     result=service_timing_observation(data,parent,generation,epoch,role,bytes.fromhex(wires[0].decode()),True,profile['controller_clock_provider_version'],body_periodic=True,**kwargs)
     from relay_source_evidence import due_observation

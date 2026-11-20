@@ -138,7 +138,7 @@ static __attribute__((noinline)) audio_result source_window(uint32_t anchor,uint
         .rx_earliest_us=opening+next-AUDIO_WS63_PERIODIC_CLOCK_US,.period_us=10000,
         .minimum_phase_us=AUDIO_WS63_PERIODIC_SOURCE_MIN_PHASE_US,.preferred_phase_us=AUDIO_WS63_PERIODIC_SOURCE_PHASE_US,
         .quantum_us=AUDIO_WS63_PERIODIC_QUANTUM_US,.source_work_us=AUDIO_WS63_PERIODIC_SOURCE_WORK_US,
-        .handoff_us=AUDIO_WS63_PERIODIC_HANDOFF_US};
+        .handoff_us=AUDIO_WS63_PERIODIC_HANDOFF_US,.objective=AUDIO_WS63_SOURCE_PHASE_OBJECTIVE};
     audio_iob_source_phase_budget budget;return audio_iob_source_phase_measure(&request,&budget);
 }
 #endif

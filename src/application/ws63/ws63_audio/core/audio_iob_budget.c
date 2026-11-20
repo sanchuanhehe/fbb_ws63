@@ -58,7 +58,8 @@ audio_result audio_iob_source_phase_measure(const audio_iob_source_phase_request
     if(!r->opening_latest_us || !r->period_us || r->period_us>0xfffffu ||
        !r->minimum_phase_us || r->minimum_phase_us>r->preferred_phase_us ||
        r->preferred_phase_us>=r->period_us || !r->quantum_us || r->quantum_us>=r->period_us ||
-       !r->source_work_us || !r->handoff_us)return AUDIO_E_ARGUMENT;
+       !r->source_work_us || !r->handoff_us ||
+       (r->objective!=AUDIO_SOURCE_PHASE_LATEST && r->objective!=AUDIO_SOURCE_PHASE_MAX_SLACK))return AUDIO_E_ARGUMENT;
     /* This is the NEXT periodic RX obligation, not an arbitrarily postponed
      * deadline which could make a source job longer than its period fit. */
     if(r->rx_earliest_us>r->opening_latest_us &&
@@ -72,10 +73,11 @@ audio_result audio_iob_source_phase_measure(const audio_iob_source_phase_request
     if(r->preferred_phase_us<latest)latest=r->preferred_phase_us;
     latest=latest/r->quantum_us*r->quantum_us;
     if(latest<minimum)return AUDIO_E_TIMEOUT;
+    uint64_t chosen=r->objective==AUDIO_SOURCE_PHASE_MAX_SLACK?minimum:latest;
     /* Both additions are bounded by the checked absolute endpoints above. */
-    audio_iob_source_phase_budget b={.source_due_us=opening+latest,
-        .source_end_us=opening+latest+work,.rx_ready_us=opening+latest+receive,
-        .collection_slack_us=r->cutoff_us-(opening+latest+work),
-        .receive_slack_us=r->rx_earliest_us-(opening+latest+receive),.phase_us=(uint32_t)latest};
+    audio_iob_source_phase_budget b={.source_due_us=opening+chosen,
+        .source_end_us=opening+chosen+work,.rx_ready_us=opening+chosen+receive,
+        .collection_slack_us=r->cutoff_us-(opening+chosen+work),
+        .receive_slack_us=r->rx_earliest_us-(opening+chosen+receive),.phase_us=(uint32_t)chosen};
     *out=b;return AUDIO_OK;
 }
