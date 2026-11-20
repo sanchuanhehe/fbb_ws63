@@ -215,6 +215,9 @@ def periodic_body_profile(build):
     internal=build.get('pcm_internal_handoff_version',0)
     if type(internal) is not int or internal not in (0,1) or internal and not (prepared and build.get('pcm_source_handoff_version')==1 and build.get('pcm_source_due_diag_version')==1):
         raise ValueError('internal handoff reason requires the isolated prepared relay with source diagnostics')
+    tx_copy=build.get('pcm_tx_controller_first_version',0)
+    if type(tx_copy) is not int or tx_copy not in (0,1) or tx_copy and not (radio and rx_provider and prepared and not internal):
+        raise ValueError('TX copy-first requires isolated prepared PSK4M/strict RX provider')
     rx_budget=build.get('pcm_rx_clock_budget_version',0)
     if type(rx_budget) is not int or rx_budget not in (0,1) or bool(rx_budget)!=(rx_trace==2):
         raise ValueError('RX budget requires explicit trace revision2; legacy trace1 remains256 polls')
@@ -365,7 +368,7 @@ def periodic_body_profile(build):
         raise ValueError('typed partial source observation requires relay owner')
     block=tx_block_start_policy(build)
     chain=rx_admission_policy(build)
-    return dict(**({'internal_handoff_version':internal} if internal else {}),**({'source_due_diag_version':source_due} if source_due else {}),**({'rx_pair_diag_version':pair_diag} if pair_diag else {}),**({'prepared_tx_first_version':prepared} if prepared else {}),**({'rx_controller_clock_version':rx_provider} if rx_provider else {}),**({'rx_clock_budget_version':rx_budget} if rx_budget else {}),**({'rx_clock_trace_version':rx_trace} if rx_trace else {}),**({'body_psk4m_version':radio} if radio else {}),body_media_update_version=media,stop_cancel_version=cancel,host_continuation_version=continuation,controller_clock_provider_version=provider,period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
+    return dict(**({'tx_controller_first_version':tx_copy} if tx_copy else {}),**({'internal_handoff_version':internal} if internal else {}),**({'source_due_diag_version':source_due} if source_due else {}),**({'rx_pair_diag_version':pair_diag} if pair_diag else {}),**({'prepared_tx_first_version':prepared} if prepared else {}),**({'rx_controller_clock_version':rx_provider} if rx_provider else {}),**({'rx_clock_budget_version':rx_budget} if rx_budget else {}),**({'rx_clock_trace_version':rx_trace} if rx_trace else {}),**({'body_psk4m_version':radio} if radio else {}),body_media_update_version=media,stop_cancel_version=cancel,host_continuation_version=continuation,controller_clock_provider_version=provider,period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
         rx_checked_copy_version=rx_copy,ready_project_version=ready,body_restart_version=restart,block_start_version=block,rx_admission_trace_version=chain,timing_budget=budget,source_flush_version=flush,pre_tx_ingress_version=pre,
         journal_version=build.get('pcm_body_periodic_journal_version',0),
         rx_entry_version=build.get('pcm_rx_entry_version',0),
@@ -559,6 +562,9 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
     prepared=[b.get('pcm_prepared_tx_first_version',0) for b in expected.values()]
     if len(prepared)!=2 or any(type(v) is not int or v not in (0,1) for v in prepared) or prepared[0]!=prepared[1] or prepared[0] and not periodic_body:
         raise ValueError('prepared-source ordering requires paired explicit periodic owners')
+    tx_copy=[b.get('pcm_tx_controller_first_version',0) for b in expected.values()]
+    if len(tx_copy)!=2 or any(type(v) is not int or v not in (0,1) for v in tx_copy) or tx_copy[0]!=tx_copy[1] or tx_copy[0] and not periodic_body:
+        raise ValueError('TX copy-first requires paired explicit periodic owners')
     internal=[b.get('pcm_internal_handoff_version',0) for b in expected.values()]
     if len(internal)!=2 or any(type(v) is not int or v not in (0,1) for v in internal) or internal[0]!=internal[1] or internal[0] and not periodic_body:
         raise ValueError('internal handoff reason requires paired explicit periodic owners')

@@ -1169,13 +1169,17 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
         result['rejected_tx_cost']=rejected
         result['checks']['selected_rejected_TX_cost']=rejected['observation_pass']
     if profile['accept_frontier_version'] or any(tag in data for tag in (b'] SERVICE_ACCEPT_FRONTIER',b'] SERVICE_ACCEPT_IRQ',b'] SERVICE_ACCEPT_TASK ')):
-        accepted=tx_accept_prefix_observation(data,parent,generation,profile['accept_frontier_version'],clock_provider=profile['controller_clock_provider_version'])
+        accepted=tx_accept_prefix_observation(data,parent,generation,profile['accept_frontier_version'],clock_provider=profile['controller_clock_provider_version'],tx_copy=profile.get('tx_controller_first_version',0))
         result['accepted_tx_prefix']=accepted
         result['checks']['selected_TX_accept_prefix']=accepted['observation_pass']
         if profile['irq_cost_version'] or any(tag in data for tag in (b'] SERVICE_ACCEPT_IRQ',b'] SERVICE_ACCEPT_TASK ')):
             irq_cost=tx_irq_cost_observation(data,parent,generation,profile['irq_cost_version'],accepted)
             result['irq_cost']=irq_cost
             result['checks']['selected_TX_IRQ_cost']=irq_cost['observation_pass']
+    from tx_clock_evidence import observation as tx_clock_observation
+    if profile.get('tx_controller_first_version') or b'] TX_CLOCK_SCOPE ' in data:
+        route=tx_clock_observation(data,parent,profile.get('tx_controller_first_version',0))
+        result['tx_clock_route']=route;result['checks']['selected_TX_clock_route']=route['observation_pass']
     from tx_acceptance_evidence import preparation_observation
     prepare=preparation_observation(data,parent,generation,profile['tx_prepare_version'])
     result['tx_prepare']=prepare
@@ -1477,7 +1481,7 @@ def delivery_distribution_observation(data,parent,generation):
         physical_bound_verified=False,full_acceptance=False)
 
 
-def tx_accept_prefix_observation(data,parent,generation,version,*,clock_provider=0):
+def tx_accept_prefix_observation(data,parent,generation,version,*,clock_provider=0,tx_copy=0):
     """Same-ticket accepted prefixes only; wall spans, never CPU/RF/air success."""
     from wake_budget_evidence import rows
     tags=('SERVICE_ACCEPT_FRONTIER_SCOPE','SERVICE_ACCEPT_FRONTIER','SERVICE_ACCEPT_NATIVE')
@@ -1506,6 +1510,12 @@ def tx_accept_prefix_observation(data,parent,generation,version,*,clock_provider
             references=[q for q in rows(data,'SERVICE_T_REFERENCE','slot kind generation owner sequence role') if q['kind']==0]
             if len(stamps)!=scope['samples'] or len(references)!=scope['samples'] or [q['slot'] for q in stamps]!=list(range(scope['samples'])) or [q['slot'] for q in references]!=list(range(scope['samples'])):
                 raise ValueError('missing/duplicate Controller prefix stamps')
+        routes=[];route_stamps={}
+        if tx_copy:
+            if type(tx_copy) is not int or tx_copy!=1 or clock_provider:raise ValueError('isolated typed TX route required')
+            from tx_clock_evidence import prefixes
+            routes,route_stamps=prefixes(data)
+            references=[q for q in rows(data,'SERVICE_T_REFERENCE','slot kind generation owner sequence role') if q['kind']==0]
         groups=(headers,native,receipts,clocks,copies)
         if any(len(q)!=scope['samples'] or [v['slot'] for v in q]!=list(range(scope['samples'])) for q in groups):
             raise ValueError('missing/duplicate/reordered accepted prefixes')
@@ -1524,6 +1534,15 @@ def tx_accept_prefix_observation(data,parent,generation,version,*,clock_provider
                 if ref['generation']!=parent or not stamp_match(stamp,dict(c,local_tick=c['local']),ref,parent,generation,h['ticket'],0):
                     raise ValueError('Controller prefix actual copy/reference/owner mismatch')
                 begin,end=stamp['now_us'],c['observed_us']
+            if tx_copy:
+                route=next((q for q in routes if q['kind']==0 and q['slot']==h['slot']),None)
+                if not route or route['ticket']!=h['ticket']:raise ValueError('missing accepted TX route')
+                if route['route']==1:
+                    from controller_clock_evidence import stamp_match
+                    stamp=route_stamps.get((0,h['slot']));ref=next((q for q in references if q['slot']==h['slot']),{})
+                    if not stamp_match(stamp,dict(c,local_tick=c['local']),ref,parent,generation,h['ticket'],0):raise ValueError('actual accepted TX copy mismatch')
+                    begin,end=stamp['now_us'],c['observed_us']
+                elif route['route']!=2 or route['host_result']!=0:raise ValueError('accepted TX has no valid clock route')
             times=[r['before_us'],r['after_us'],begin,end,c['observed_us'],h['selected_us'],n['enter_us'],n['locked_us'],n['eligible_us'],n['copied_us'],n['published_us'],n['unlock_us'],h['finished_us']]
             if not all(type(t) is int and 0<t<2**64 for t in times) or times!=sorted(times) or r['observed_us']!=c['observed_us']:
                 raise ValueError('invalid/nonmonotone accepted clocks')

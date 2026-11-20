@@ -1514,6 +1514,23 @@ static __attribute__((noinline)) void radio_review_report(void)
     }
 }
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+#ifdef WS63_AUDIO_PCM_TX_CONTROLLER_FIRST
+static __attribute__((noinline)) void tx_clock_point(unsigned kind,unsigned slot,uint32_t stream,uint32_t ticket,const ws63_tx_clock_route *p)
+{
+    osal_printk("[AUDIOPCM] TX_CLOCK_ROUTE version=1 kind=%u slot=%u parent=%u generation=%u ticket=%u route=%u copy_result=%d host_result=%d irq=0\r\n",
+        kind,slot,channel.generation,stream,ticket,p->route,p->copy_result,p->host_result);
+    if(p->route)controller_stamp("TX_CLOCK_COPY",slot,kind,channel.generation,stream,ticket,&p->trace,p->copy_result);
+}
+static __attribute__((noinline)) void tx_clock_report(const ws63_service_timing *t)
+{
+    const uint32_t *r=t->tx_clock_reason;
+    osal_printk("[AUDIOPCM] TX_CLOCK_SCOPE version=1 parent=%u generation=%u calls=%u copy=%u host=%u blocked=%u host_failed=%u usable=%u empty=%u reference=%u age=%u pair=%u project=%u admission=%u age_limit_us=15000 span_limit_us=1000 bound_verified=0 lifetime=parent irq=0\r\n",
+        channel.generation,t->source_generation,t->tx_clock_calls,t->tx_clock_routes[1],t->tx_clock_routes[2],t->tx_clock_routes[3],t->tx_clock_host_failed,
+        r[0],r[1],r[2],r[3],r[4],r[5],r[6]);
+    for(unsigned i=0;i<t->tx_used;i++)tx_clock_point(0,i,t->tx[i].stream_generation,t->tx[i].ticket,&t->tx[i].tx_clock);
+    for(unsigned i=0;i<t->rejection_used;i++)tx_clock_point(1,i,t->rejection[i].source_generation,t->rejection[i].ticket,&t->rejection[i].tx_clock);
+}
+#endif
 #if defined(WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE) && !defined(WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK)
 static __attribute__((noinline)) void controller_clock_point(unsigned kind,unsigned slot,
     const ws63_service_controller_clock *p)
@@ -1628,6 +1645,9 @@ static __attribute__((noinline)) void service_timing_report(void)
 #endif
 #if defined(WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE) && !defined(WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK)
     controller_clock_report(t);
+#endif
+#ifdef WS63_AUDIO_PCM_TX_CONTROLLER_FIRST
+    tx_clock_report(t);
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_BUDGET
 #ifdef WS63_AUDIO_PCM_BODY_PERIODIC

@@ -8412,3 +8412,14 @@ model test_relay_pcm_endpoint_internal. configs/pcm-internal-handoff.json refere
 the existing PCM/clock/radio recipe for fixed ABBA hardware, no retries. Build
 changes no devices; existing flash/campaign can program/reset only the authorized
 boards after current-image quiet preflight. Preserve all original quality FAIL.
+
+TX-only current Controller copy comparison:
+  configs/pcm-tx-controller-first.json freezes same-source ABBA, both G/T mappings,
+  two nominal3s source streams per endpoint;40s is only the observation window.
+  build_audio.py NAME [base recipe arguments] --pcm-tx-controller-first builds the
+  isolated default-OFF candidate. It builds files only; a hardware campaign later
+  flashes/resets ONLY the authorized23121301/23121305 after quiet-resource checks.
+  tx_clock_evidence.py imports observation(data,parent,version) and linked(asm,build)
+  for offline route counts/same-prefix copy provenance and sized-ELF witnesses.
+  Input UART bytes/explicit typed manifest; output JSON-compatible observations.
+  No device writes. Original quality/clock/RX guards remain; no RF/E2E proof.

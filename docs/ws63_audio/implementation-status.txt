@@ -3985,3 +3985,10 @@ UNKNOWN12（A0/0），保持OFF，原质量FAIL不改。17次准备与正常续�
 不等于空口成功或Host分配减少17。首轮A空尾覆盖未过，后3lifecycle过；8端正常退休/
 credit2成立，当前A T305/G301 RELEASE。4756封存输入/21文件复算/486879985B缓存清理。
 TX期限、底层错误、时钟/E2E、高目标/AUTO、安全恢复、SLE、RF及M0～M5仍未完成。
+
+2026-11-20 接4083beae：默认OFF TX-only current-copy-first已落地，87相关实际C
+Clang ASan/UBSan、1582工具、2轮旧完整JSON一致回放通过；仍非SDK/硬件验收。
+仅EMPTY/PAIR BUSY及REFERENCE/AGE STALE回退原Host一次，硬错误不掩盖；RX严格
+副本/source-origin Host/冻结receipt与target/credit/r1/cache/PHY不变。下一立即同源码
+A/B四SDK→ABBA两角色，无重试。当前装机A内部混合位T305/G301静止；所有原FAIL及
+高格式低时延/AUTO/安全恢复/SLE/RF/逐补零/校准E2E/长测/M0～M5仍ACTIVE。

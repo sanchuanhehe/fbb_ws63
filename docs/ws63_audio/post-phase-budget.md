@@ -3088,3 +3088,39 @@ result。仅清无引用的SDK/host CMake缓存486879985B（root207269717/tmp279
 追踪，不把它长期作为其它协议工作的前置阻塞，也不以更少发包规避。高格式低时延/
 AUTO、同步/校准E2E、原生RX错误/UNKNOWN、逐次补零、安全恢复、普通SLE、RF/第三方
 及M0～M5长测仍未完成；goal ACTIVE。
+
+### 2026-11-20 TX 当前 Controller 副本优先：隔离候选，尚未实板
+
+承接 4083beae，不推广内部续办位 B（15 native errors/12 UNKNOWN）。当前实际装机为
+A mixed-reason T305/G301，已正常 RELEASE；新候选使用同一 A 源码/参数，只有显式
+`--pcm-tx-controller-first` 打开 TX 路由。strict RX-copy、source origin/guard 原 Host
+取钟、原 receipt→唯一 collection target、PSK4M/MCS10/A3125/R6500/F=B+4、60ms/
+2ms/credit2/所有原质量门槛不变。原失败和每轮原生错误继续保留。
+
+直接代码证据：完整 SDU receipt 在 TX 取钟前冻结；SELECT 过期同时有 entry_late 和
+clock_late，不能一概叫取钟慢。上一 A1 T301 首拒绝 clock bracket 13us，receipt 已在
+临界窗口，说明本项仅判别一个机制，不能承诺解决所有过期。Host task_clock 把原
+256poll 锁存放在 IRQ exclusion 中；native ROM 0x136576 又无所见软件超时。不能将
+Controller 的 3.6..4ms 括号都算为纯 ROM busywait，也不能先断言二者因果。
+
+唯一责任层仍为 `ws63_service_timing_submit`：调用原 getter，只有当前 reference/
+parent/role/age<=15ms/span<=1ms 全通过才取副本。EMPTY/PAIR+BUSY、REFERENCE/AGE+
+STALE 才调用一次原 Host task_clock；ADMISSION/CONTEXT/PROJECT 等不掩盖、不重试。
+原 strict RX getter 失败关闭，不获得 fallback。无新增读钟 ISR、任务、PCM 队列或
+credit。绝不把旧 sample 改写成新 reference；副本失败时 getter 的 out 不变。
+
+accepted/rejected 原有 first4 各加值类型路由/trace，scope 为 parent lifetime；后续
+START 仍重置原 prefix，但 route 账本不清。只在既有资源退休后报告。`TX_CLOCK_ROUTE`
+区分 COPY/HOST/BLOCKED/未取钟，`TX_CLOCK_COPY` 保存真实 query 与 reference；离线
+prefix 对 COPY 用 query-now→observed 描述本次 task 等待，同时保留更早的实际采样
+括号，不能把副本年龄叫取钟耗时。HOST 保留原 receipt→Host bracket 单调检查。
+同原 offset-only 投影，零漂移并非物理误差上界，不是改 r1 或校准 E2E。
+
+实际 C 测试执行 service_timing/collection/projection，覆盖双向、四类可回退缺样本、
+硬错误不回退、原 Host TIMEOUT 分类、10ms 延迟保持旧 group/receipt、NO_CREDIT 不
+重试、group 失败不借旧 route、原 source-origin Host、RX fail-closed、重入拒绝。
+时钟生产、Controller TX/退休仍为夹具，不是实板或 RF。证据目录
+`artifacts/ws63-audio/tx-copy-software-20261120-r1/`；主机结果不替代 SDK/HIL。
+下一必要检查后同源码 A/B 四 SDK 冻结、ABBA 两角色，每端两代 nominal3s/40s 观察，
+0重试；独立正常安装/map/退休仍须通过，原质量和空 DRAIN 非空覆盖 FAIL 不删。
+高格式低时延/AUTO/安全恢复/SLE/RF/第三方/逐补零/校准 E2E/长测/M0～M5 ACTIVE。

@@ -33,6 +33,23 @@ static __attribute__((noinline)) void controller_observe(ws63_service_timing *s,
 #endif
 }
 #endif
+#ifdef WS63_AUDIO_PCM_TX_CONTROLLER_FIRST
+static __attribute__((noinline)) audio_result tx_clock_copy(ws63_service_timing *s,uint16_t acb,uint32_t parent)
+{
+    ws63_tx_clock_route *p=&s->tx_clock;
+    *p=(ws63_tx_clock_route){.trace={.reason=WS63_CC_ADMISSION},.host_result=AUDIO_E_UNSUPPORTED};
+    audio_result r=ws63_native_llcp_controller_clock(acb,parent,&s->clock,&p->trace);
+    p->copy_result=r;++s->tx_clock_calls;
+    if(p->trace.reason<WS63_CC_REASONS)++s->tx_clock_reason[p->trace.reason];
+    /* Ordinary unavailable copies may use the ORIGINAL bounded Host request.
+     * Admission/context/project errors must not be hidden by fallback. Never
+     * retain a previous copy, refresh its reference, or retry an SDU. */
+    int miss=(r==AUDIO_E_BUSY && (p->trace.reason==WS63_CC_EMPTY || p->trace.reason==WS63_CC_PAIR)) ||
+        (r==AUDIO_E_STALE && (p->trace.reason==WS63_CC_REFERENCE || p->trace.reason==WS63_CC_AGE));
+    p->route=(uint8_t)(r==AUDIO_OK?WS63_TX_CLOCK_COPY:miss?WS63_TX_CLOCK_HOST:WS63_TX_CLOCK_BLOCKED);
+    ++s->tx_clock_routes[p->route];return r;
+}
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_BUDGET
 /* Declared experiment inputs, NOT measured worst-case guarantees. Evaluate
  * against actual accepted collection/RX windows instead of prescribing a new
@@ -216,6 +233,9 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
     if(s->borrowed_receipt)receipt=*s->borrowed_receipt;
     else {receipt.before_us=uapi_tcxo_get_us();receipt.after_us=uapi_tcxo_get_us();}
     s->busy=1;++s->tx_attempts;
+#ifdef WS63_AUDIO_PCM_TX_CONTROLLER_FIRST
+    s->tx_clock=(ws63_tx_clock_route){0}; /* group failure cannot borrow an old route */
+#endif
 #ifdef WS63_AUDIO_PCM_TX_IRQ_COST
 #ifdef WS63_AUDIO_PCM_TX_REJECT_COST
     /* Original accepted prefix plus at most the first16 attempts for rejected
@@ -235,6 +255,13 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
     if(r==AUDIO_OK && current.group_ticks!=w->group_interval)r=AUDIO_E_STALE;
     if(r==AUDIO_OK) {
         stage=WS63_REJECT_CLOCK;
+#ifdef WS63_AUDIO_PCM_TX_CONTROLLER_FIRST
+        r=tx_clock_copy(s,acb,generation);
+        if(s->tx_clock.route==WS63_TX_CLOCK_HOST) {
+            r=ws63_native_llcp_task_clock(acb,generation,&s->clock);
+            s->tx_clock.host_result=r;if(r!=AUDIO_OK)++s->tx_clock_host_failed;
+        }
+#else
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE
 #ifdef WS63_AUDIO_PCM_CLOCK_CAPTURE
         s->clock_capture=(ws63_task_clock_capture){0}; /* no Host transaction */
@@ -270,6 +297,7 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
 #endif
 #else
         r=ws63_native_llcp_task_clock(acb,generation,&s->clock);
+#endif
 #endif
 #endif
         if(r!=AUDIO_OK)++s->clock_errors;else flags|=2u;
@@ -312,6 +340,9 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
             ws63_service_timing_sample *p=&s->tx[s->tx_used++];
             p->clock=s->clock;p->choice=s->choice;p->receipt=receipt;p->observed_us=observed;p->ticket=ticket;p->stream_generation=stream;
             p->current_counter=current.counter;
+#ifdef WS63_AUDIO_PCM_TX_CONTROLLER_FIRST
+            p->tx_clock=s->tx_clock;
+#endif
 #ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
             p->selected_us=selected;p->finished_us=uapi_tcxo_get_us();
 #ifdef WS63_AUDIO_PCM_TX_IRQ_COST
@@ -332,6 +363,9 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
         ++s->tx_rejected;++s->reject_stage[stage];++s->reject_code[rejection_code(r)];
         if(s->rejection_used<4) {
             ws63_service_timing_rejection *p=&s->rejection[s->rejection_used++];
+#ifdef WS63_AUDIO_PCM_TX_CONTROLLER_FIRST
+            p->tx_clock=s->tx_clock;
+#endif
             p->source_generation=stream;p->ticket=ticket;p->generated_us=generated;p->deadline_us=deadline;
             p->receipt=receipt;p->receipt_assigned=(uint8_t)assigned;
             p->observed_us=observed;p->selected_us=selected;p->finished_us=uapi_tcxo_get_us();p->result=r;p->raw_result=raw_result;

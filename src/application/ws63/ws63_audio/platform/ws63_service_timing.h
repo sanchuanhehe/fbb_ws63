@@ -24,10 +24,25 @@ typedef struct {
 #ifdef WS63_AUDIO_PCM_SOURCE_BUDGET
 #include "audio_iob_budget.h"
 #endif
+#ifdef WS63_AUDIO_PCM_TX_CONTROLLER_FIRST
+#if !defined(WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK) || !defined(WS63_AUDIO_PCM_BODY_PSK4M) || defined(WS63_AUDIO_PCM_CLOCK_CAPTURE) || defined(WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE) || defined(WS63_AUDIO_PCM_INTERNAL_HANDOFF)
+#error TX copy-first requires isolated strict RX-copy PSK4M; no other TX provider/internal handoff
+#endif
+/* Value metadata only. No second clock producer, PCM owner or retry. */
+enum { WS63_TX_CLOCK_NONE=0,WS63_TX_CLOCK_COPY=1,WS63_TX_CLOCK_HOST=2,WS63_TX_CLOCK_BLOCKED=3 };
+typedef struct {
+    ws63_controller_clock_trace trace;
+    audio_result copy_result,host_result;
+    uint8_t route;
+} ws63_tx_clock_route;
+#endif
 typedef struct {
     audio_radio_task_sample clock;
     audio_iob_collect_window choice;
     audio_iob_sdu_receipt receipt;
+#ifdef WS63_AUDIO_PCM_TX_CONTROLLER_FIRST
+    ws63_tx_clock_route tx_clock;
+#endif
     uint64_t observed_us,current_counter;
     uint32_t ticket,stream_generation;
 #ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
@@ -110,6 +125,9 @@ typedef struct {
     audio_radio_task_sample clock;
     uint64_t current,observed_us,selected_us,finished_us,generated_us,deadline_us,target,after_us,through_us;
     audio_iob_sdu_receipt receipt;
+#ifdef WS63_AUDIO_PCM_TX_CONTROLLER_FIRST
+    ws63_tx_clock_route tx_clock;
+#endif
     /* Task wall-clock AFTER selection, before native submit. Diagnostic only:
      * zero means selection was not reached. Not CPU time, copy time or a new
      * collection target. Never retained by Controller or used for admission. */
@@ -148,6 +166,10 @@ typedef struct {
     void *borrowed_publish_user;
     const audio_iob_sdu_receipt *borrowed_receipt;
     audio_radio_task_sample clock;
+#ifdef WS63_AUDIO_PCM_TX_CONTROLLER_FIRST
+    ws63_tx_clock_route tx_clock;
+    uint32_t tx_clock_calls,tx_clock_reason[WS63_CC_REASONS],tx_clock_routes[4],tx_clock_host_failed;
+#endif
 #ifdef WS63_AUDIO_PCM_RX_CLOCK_TRACE
     ws63_rx_clock_trace rx_clock; /* parent lifetime; never reset at media START */
 #endif

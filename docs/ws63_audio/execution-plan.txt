@@ -7006,3 +7006,8 @@ lifecycle通过；8端native fence全normal/资源0/credit2/CPU运行独立确�
 位T305/G301 RELEASE，必须按该ELF/round04 metadata做后续preflight。下一查TX锁存/
 当前有效Controller副本边界，strict RX/坏pair拒绝不改，B底层异常独立追踪。4756
 证据封存/21输出复算/487MB精确缓存清理见post-phase；高目标/AUTO/M0～M5继续ACTIVE。
+
+2026-11-20 接4083beae：隔离默认OFF TX current-copy-first，普通副本不可用才原Host
+取钟一次；RX strict/source-origin/guard与immutable receipt/target不改。不得将13us
+取钟的SELECT过期也归为取钟慢；内部handoff B仍不推广。先实际C/工具/旧JSON回放，
+再同源码四SDK与ABBA两角色实板，不增加无限软件前置；原质量FAIL及高目标/M0～M5保留。
