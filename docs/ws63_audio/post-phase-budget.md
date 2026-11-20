@@ -2589,3 +2589,17 @@ project_rx → owned → observed → bounded latch，以及 owned → 条件投
 wrapper另核，旧构建仍使用原边。用r2真实ELF离线重审108边全通过，不拿函数存在
 替代调用。栈路径也沿真实helper而非未被RX调用的旧wrapper。1551工具重跑通过。
 加入链接图中RX_CLOCK marker与选项一致性检查，下一 r3 为相同C源码的完整构建。
+
+2026-11-20 r3 两SDK已完成，每节点72原审计集合全通过。C源码仍为15a9cf28报告边界
+修订（工具构建提交f2b38de6），标准BODY/PSK/时限/池策略未变。ELF SHA：
+node1 1d167372fbf2fdfc2a70f0731362eea513b666a29c9aa1433972f06b6abfbd1f；
+node2 cc1574e91836a6cf50b0a7e0620d360e4447dba8ffd301523cb3a113d6b029e0。
+证据rx-clock-sdk-20261120-r3；正式固件build-rx-clock-node{1,2}-20261120-r3。
+
+独立栈审计rx-clock-stack-node{1,2}-20261120-r2：SRAM已分配组件输入151704B，
+比原150496增加1208B，非完整RAM/heap/EM/栈预算。RX resolver336B、owned128B、
+原生observed144B；wrapper尾调用前已恢复，选定capture608B/条件投影576B，不机械
+加两个顺序分支。完整prepare/Host/IRQ/ROM/context仍不在此局部界内。最初工具仅
+检测已被GC移除的旧project入口，导致整组service_timing_paths缺席，原r1输出保留；
+已改为识别两种真实入口，18栈工具测试通过，r2两条RX路径实际边全在，不是完整峰值。
+不因此增加另一轮软件矩阵；下一直接按已冻结单轮配方实板，旧失败不重试。

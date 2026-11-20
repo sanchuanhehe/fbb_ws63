@@ -558,7 +558,7 @@ def audit(build, out):
             'rx_task_capture':['rx','receive_identity']+timing+(['controller_observe','ws63_native_llcp_controller_clock'] if clock_provider else ['ws63_native_llcp_task_clock','ws63_native_clock_latch']),
             'rx_target_conversion':['rx','receive_identity']+timing+['audio_radio_task_project','audio_radio_unproject'],
         }.items()}
-    if 'ws63_service_timing_project' in available:
+    if available.intersection(('ws63_service_timing_project','ws63_service_timing_project_rx')):
         ready=json.loads((build/'manifest.json').read_text()).get('pcm_ready_project_version',0)==1
         report['service_timing_paths']=service_timing_paths(rows,'plan_source_phase' in available,clock_provider,
             body_periodic=json.loads((build/'manifest.json').read_text()).get('pcm_body_periodic_version',0)==1,ready_project=ready)
