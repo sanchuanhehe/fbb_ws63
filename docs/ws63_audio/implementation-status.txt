@@ -4239,3 +4239,9 @@ ADC摘要，去除factory源控制、15dB假设、下载失败提前删远端IQ�
 boot/owner/DMA检查不等于原子内核owner，须先完成外部独占交接。具体用法、恢复及
 证据索引见sync-frame-contract.md/README。下一仍是309授权后接既有正常IOB编排、
 RX2 RAM交接及已冻结四轮，不用接收端软件通过替代硬件；goal/M0～M5 ACTIVE。
+
+2026-11-21 RF309授权待答时接续已授权301/305父连接hook：两份SDK各78审计通过，
+复用原A所有媒体/无线参数，仅有280B前缀静态记录；选定OPEN栈2912不变。详source-
+host-job-budget.md/parent-entry-sdk-20261121-r1。下一复用既有native-event-diag两角色
+固定诊断，先真实B receipts双端资源preflight，再新固件，0重试/原安全门禁；不续旧
+BAAB，不把源3s计划当实际时长。共用烧录器已改等待真实终态/PID，不杀活flasher。

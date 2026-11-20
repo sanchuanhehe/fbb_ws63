@@ -456,3 +456,31 @@ phase/terminal=false。未改设备名单、应用范围、脉冲/烧录顺序�
 software-20261121-r1；不是板端烧录或资源回收通过。历史300s行为和失败记录未改。
 原3项preflight夹具起初因假Process缺pid失败，保留原日志；仅为夹具补真实Popen
 字段和终态断言后，3 preflight及全1643音频工具通过。生产代码没有为假进程补默认PID。
+
+## 2026-11-21 父连接入口SDK冻结，接续已授权两板
+
+源码accf5b77（固件C入口hook来自329d29e7），复用原A/source-slack2配方构建node1/2，
+不启用idle-timeout。两份各78链接审计通过，C/H/CMake源快照与当前工作树逐字节
+一致；与原A全部pcm_/native_配置字段对照，仅新增pcm_parent_entry_timing_version=1。
+未变BODY3/320PCM/MIC4、align4/EM/原地址、cache60/r1/2ms/credit2/PSK4M和STOP_CANCEL。
+这个隔离STOP策略和source-slack2仍未提升为正式能力，不替代正常DRAIN/安全/恢复验收。
+
+- node1 sign SHA7b89fd892299f6bf460b7f9c068d69e75d6b841277c3e2f28ded8133428efe0b。
+- node2 sign SHAf401c3c21784ad9be0f3f415765e72b8ad9319d094831ee4afcd602400fff020。
+- 音频SRAM输入156420B，较原A+280B（有界parent_entry对象0x118），非完整RAM总账。
+- mark/report入口各48B；control_poll352、connection48、info32与原A不增；OPEN选定
+  路径仍2912。静态选定函数/路径不是完整任务、IRQ/ROM或WCET上界。
+
+Functions按实际sized FUNC确认connection/info/control_poll调用mark，control_poll内
+两处调用report。poll内连接请求/返回/失败共享局部尾跳，控制退休辅助函数被内联。
+初始脚本假定4个独立mark caller/2个独立report caller因而拒绝；该失败脚本/解释保留，
+改按真实三caller/两report PC核对，没有修改固件或放宽任何协议验收。证据
+parent-entry-sdk-20261121-r1/builds.json、freeze-summary.json、两freeze脚本及
+freeze-callsite-assumption-rejection.json，stack-parent-entry-node{1,2}-20261121-r1。
+
+下一只复用pcm-native-event-diag.json既有两角色各一轮、40s观察、每端两段名义3s、
+0重试。它是有新父连接证据的有限诊断，不恢复已中止BAAB，不修改任何媒体/无线门槛。
+先用当前B idle-timeout node1/2实际flash receipt取双端资源，静止后才烧录；收尾使用
+capture_pair_resources先双端资源后owner解释，缺scope不得再次中断第二端取证。
+原FAIL/质量/LATE/资源/map门禁保留，出现非正常事件则停止后续轮次。新SDK尚未上板；
+309无授权不写/复位，E310/参考树不动。全goal ACTIVE。
