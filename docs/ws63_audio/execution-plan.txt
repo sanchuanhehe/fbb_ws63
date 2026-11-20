@@ -6967,3 +6967,8 @@ T过期B389/330→C325/323，但RX PAIR拒绝B2/2→C19/25、源跳过增加，�
 credit2成立。下一优先原Controller producer无效pair输入子原因/身份有界记录（不
 加读钟），同时补源到期推迟/跳过的代次语义，不再盲改顺序/常数或扩大池。5587证据
 封存、21文件独立重放，清可重建449MiB。高目标/AUTO/M0～M5继续ACTIVE，详post-phase。
+
+2026-11-20 接5336aef80：只补原PAIR guard输入，使用原producer已有参数，RX-only
+版本1，既有first4失败记录退休后输出；校验/来源/缓存/r1/时隙/credit不变。
+主机后先两SDK冻结及pcm-rx-pair-diag.json两角色实板，非追加无限软件前置。
+源延期身份独立留待下一小里程碑；原质量FAIL/高目标/AUTO/M0～M5继续ACTIVE。

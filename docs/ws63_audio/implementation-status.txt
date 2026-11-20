@@ -3948,3 +3948,7 @@ phase读回及8端资源静止/credit2有独立证据，3010退休UNCONFIRMED；
 结案。下一补PAIR实际失败输入和源延期代次，具体缺口见post-phase-budget。
 5587输入封存、旧4697/4419重核，清449MiB可重建缓存。当前B T305/G301 RELEASE。
 高格式低时延/AUTO/安全恢复/SLE/RF/校准E2E/长测/M0～M5未完成，goal ACTIVE。
+
+2026-11-20 原PAIR输入诊断已接入实际producer/getter→既有RX失败元数据→退休任务，
+仅RX-only版本1，不将getter零占位当输入。独立工具重算首个失败谓词并核身份。
+软件/SDK/实板结果分账，详controller-clock-provider末节，未宣称时钟或交付修复。

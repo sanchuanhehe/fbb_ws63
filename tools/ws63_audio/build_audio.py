@@ -1837,6 +1837,8 @@ def main():
         raise RuntimeError('linked prepared-source ordering selection mismatch')
     if (b'RX_PROVIDER_SCOPE version=1 ' in raw.read_bytes())!=a.pcm_rx_controller_clock:
         raise RuntimeError('linked RX Controller source selection mismatch')
+    if (b'RX_PAIR_REJECT version=1 ' in raw.read_bytes())!=a.pcm_rx_controller_clock:
+        raise RuntimeError('linked RX pair diagnostic selection mismatch')
     if (b'RX_CLOCK_BUDGET version=1 ' in raw.read_bytes())!=a.pcm_rx_clock_budget:
         raise RuntimeError('linked RX budget selection mismatch')
     if any((marker+b' version='+rx_version+b' ' in raw.read_bytes())!=a.pcm_rx_clock_trace for marker in
@@ -2343,6 +2345,7 @@ def main():
         'pcm_prepared_tx_first_version':int(a.pcm_prepared_tx_first),
         'pcm_rx_controller_clock_version':int(a.pcm_rx_controller_clock),
         'pcm_rx_controller_capture_version':int(a.pcm_rx_controller_clock),
+        'pcm_rx_pair_diag_version':int(a.pcm_rx_controller_clock),
         'pcm_rx_clock_trace_version':(3 if a.pcm_rx_controller_clock else 2 if a.pcm_rx_clock_budget else 1) if a.pcm_rx_clock_trace else 0,
         'pcm_rx_clock_budget_version':int(a.pcm_rx_clock_budget),
         'pcm_body_psk4m_version':int(a.pcm_body_psk4m),

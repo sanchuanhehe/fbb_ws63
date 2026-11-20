@@ -319,3 +319,39 @@ PAIR/BUSY，非reference/age。当前getter的零字段为占位，未保存原I
 不能声称TCXO返回0或锁存硬件已坏。下一用原producer已有coarse/before/after补
 定点子原因/身份，不新增ISR请求，不放宽校验或伪装成功。源过期局部改善但整体
 正式交付C1404/B1421，仍默认OFF，完整证据/边界在post-phase-budget.md末节。
+
+2026-11-20 原 PAIR guard 输入判别（独立观测小里程碑）
+--------------------------------------------------
+承接5336aef80的BC CB四轮，不将getter零占位解释为ISR输入。仅在已有RX-only
+Controller构建增加pcm_rx_pair_diag_version=1；legacy manifest缺省0仍可离线重放。
+clock_observed的原OR校验、失效旧副本、strict reference/age/span及返回值均不变。
+失败分支保存原调用参数coarse/before/after、seen、最后有效sequence及首个失败条件：
+1 before=0；2 after<before；3 span>1000us；4 coarse超30bit；5 sequence耗尽。
+这些是输入拒绝条件，不是TCXO、电源、ROM锁存或无线故障根因结论。
+
+每binding仅一个32B最新拒绝记录；有效pair只清condition。getter在同父代次锁内
+复制，且仅PAIR时发布该记录；所有错误仍保持out不变。沿既有first4 RX失败metadata
+保存，退休任务输出RX_PAIR_REJECT version1，与RX_CLOCK_PROVIDER按slot/parent/
+stream/counter/seen/sequence一致关联。provider原零占位不变，禁止用原失败输入投影。
+没有新增读钟、ISR请求、动态分配、ISR打印、PCM队列或协议报文。后续有效采样、
+父代次变化不能泄露旧拒绝记录。超过first4的失败详情仍缺证据，不等同全ISR记录。
+
+实现：platform/ws63_native_llcp.c、ws63_controller_clock.h、app/audio_service_session.c。
+独立工具：rx_clock_evidence.py按首个失败谓词重新计算，不相信打印的condition；
+typed profile/control manifest必须显式同版本，缺失/重复/错身份/错谓词失败。
+组合验证：test_native_rx_pair_diag执行实际native C原guard/getter/owner路径；
+ROMclock、TCXO、native event/reference仍是既有主机夹具，不是硬件精度证明。
+sequence耗尽仅工具合成覆盖，未通过实际C运行到UINT32_MAX。
+首次GCC构建在未修改audio_ssap.c既有conversion告警处失败，保存r1；使用既有Clang
+sanitizer配置r2。新增Controller/RX trace组合曾触发Host独立夹具硬编码reference6；
+隔离两夹具，旧Host测试独立保留，不改变运行时代码以迁就夹具。
+证据：artifacts/ws63-audio/pair-diag-software-20261120-r{1,2}/。
+
+预冻结实板recipe：tools/ws63_audio/configs/pcm-rx-pair-diag.json，固定两轮交换G/T、
+每端两个名义3s源、40s观察、0重试。先核当前B prepared-r2 T305/G301真实静止与
+固件身份，再烧录；保留全部原质量/覆盖FAIL，独立核map/实际安装/资源安全退休。
+本阶段只回答PAIR输入，尚非修复供给/迟到/交付或物理时钟边界；高目标/AUTO/M0～M5
+继续ACTIVE。SDK、实板、实际时长与资源结果后续独立记录，未执行不得算通过。
+
+软件最终结果：Clang ASan/UBSan相关81/81、工具1566/1566通过；final-1/2/3.log及
+commands.json/inputs.json保留可复现输入。尚无本版本SDK或两板结果，不作硬件声明。

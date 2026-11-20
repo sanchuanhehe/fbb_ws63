@@ -8372,3 +8372,15 @@ Prepared-source entry ordering (default OFF, 2026-11-20):
   under prepared-tx-hardware-20261120-r1. See post-phase-budget.md for increased
   PAIR rejection and missing producer-input/source-defer evidence; original FAILs
   and physical clock/RF/long-test limits remain.
+
+RX PAIR input diagnostic (pcm_rx_pair_diag_version=1)
+The RX-only Controller build now records original rejected producer arguments in
+its existing first4 failed RX queries. No extra clock request/read, policy change
+or ISR output. RX_PAIR_REJECT is unusable clock evidence. rx_clock_evidence.py
+validates its first predicate and joins provider/stream/counter/seen/sequence.
+Legacy manifests remain version0; undeclared/missing/forged records fail.
+Offline tests: python3 -m unittest discover -s tools/ws63_audio -p test_rx_pair_evidence.py
+Fixed hardware recipe: configs/pcm-rx-pair-diag.json (two mappings, no retries).
+The recipe is input to build_audio.py/control_campaign.py under existing device
+ownership/retirement checks: building changes no device; campaign/serial_flash
+may program/reset the two authorized boards. Preserve original quality FAIL.

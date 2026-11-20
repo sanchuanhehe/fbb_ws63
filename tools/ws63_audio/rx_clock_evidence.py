@@ -2,8 +2,9 @@
 from secure_pcm_evidence import _row
 
 
-def observation(data,parent,*,version=1):
+def observation(data,parent,*,version=1,pair_version=0):
     if type(version) is not int or version not in (1,2,3):raise ValueError("typed RX clock trace revision1/2/3 required")
+    if type(pair_version) is not int or pair_version not in (0,1) or pair_version and version!=3:raise ValueError('typed raw pair diagnostic requires RX trace3')
     from wake_budget_evidence import rows
     checks={};records=[];native=[];providers=[];samples=[];causes=[];phases=[];all_native=[];all_samples=[]
     scope=_row(data,'RX_CLOCK_SCOPE','version parent attempts succeeded task_failed project_failed samples capacity overflow saturated initial_polls continuation irq','PCM')
@@ -61,6 +62,10 @@ def observation(data,parent,*,version=1):
         copy=_provider(data,parent,scope,records,providers,samples)
         extra['provider']=copy;checks['RX_copy_evidence']=copy['observation_pass']
         diagnoses=[dict(slot=p['slot'],reason=('conditional_projection' if r['stage']==2 else PROVIDER_REASONS[p['reason']]),record=r,provider=p) for r,p in zip(records,providers) if p['reason'] in range(7)]
+    if pair_version:
+        rejected=_pair_rejections(data,parent,scope,providers)
+        extra['pair_rejections']=rejected;checks['raw_pair_evidence']=rejected['observation_pass']
+    elif b'[AUDIOPCM] RX_PAIR_REJECT ' in data:checks['undeclared_pair_diagnostic']=False
     if version==2:
         budget=_budget(data,parent,scope,records,all_native,all_samples)
         extra['budget']=budget;checks['RX_budget_evidence']=budget['observation_pass']
@@ -136,6 +141,35 @@ def _budget(data,parent,scope,failures,captures,samples):
 
 
 PROVIDER_FIELDS='version slot parent stream counter result reason valid now_us before_us after_us sequence reference current_reference local seen stored invalid irq'
+
+
+def _pair_rejections(data,parent,scope,providers):
+    """Only the existing first4 query failures; never all ISR rejections/RF."""
+    from wake_budget_evidence import rows
+    checks={};items=[];details=[]
+    try:
+        items=rows(data,'RX_PAIR_REJECT','version slot parent stream counter condition seen sequence coarse before_us after_us irq')
+        checks['syntax']=True
+    except ValueError:checks['syntax']=False
+    selected=[p for p in providers if p['reason']==4]
+    checks['prefix_complete']=[r['slot'] for r in items]==[p['slot'] for p in selected]
+    labels={1:'zero_before',2:'reversed_pair',3:'span_over_1000us',4:'coarse_outside_30bit',5:'sequence_exhausted'}
+    checks['identity_and_first_predicate']=True
+    for r,p in zip(items,selected):
+        valid=(all(type(v) is int and 0<=v<2**64 for v in r.values()) and
+            r['version']==1 and r['parent']==parent and r['irq']==0 and
+            all(r[k]==p[k] for k in ('slot','stream','counter','seen','sequence')) and
+            all(r[k]<2**32 for k in ('coarse','seen','sequence','condition')) and
+            p['valid']==0 and p['result']==-4 and p['before_us']==p['after_us']==p['local']==0)
+        before,after=r['before_us'],r['after_us']
+        condition=(1 if not before else 2 if after<before else 3 if after-before>1000 else
+            4 if r['coarse']>=2**30 else 5 if r['sequence']==2**32-1 else 0)
+        valid=valid and condition==r['condition'] and condition in labels
+        checks['identity_and_first_predicate'] &= valid
+        details.append(dict(record=r,reason=labels.get(condition,'UNKNOWN'),predicate_verified=valid))
+    checks['counter_bound']=bool(scope and len(items)<=scope['task_failed'] and len(items)<=4)
+    return dict(checks=checks,observation_pass=all(checks.values()),prefix=details,
+        scope='Original ISR inputs at latest rejected publication copied into first4 failed RX queries. Not all producer rejections, not a usable sample or calibrated clock bound.',full_acceptance=False)
 PROVIDER_REASONS=('usable','empty','reference','age','pair','project','admission')
 
 def _provider(data,parent,scope,points,providers,samples):

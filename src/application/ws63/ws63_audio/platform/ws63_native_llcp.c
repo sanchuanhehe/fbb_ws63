@@ -69,6 +69,9 @@ typedef struct {
     audio_radio_task_sample controller_clock;
     uint32_t clock_sequence,clock_seen,clock_stored,clock_invalid;
     uint8_t clock_valid,clock_reason;
+#ifdef WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK
+    ws63_controller_pair_reject clock_rejected;
+#endif
 #endif
     uintptr_t map_token;
     ws63_native_map_snapshot map;
@@ -421,8 +424,18 @@ void ws63_native_llcp_clock_observed(uint32_t coarse,uint64_t before,uint64_t af
         clock_count(&b->clock_seen);b->clock_valid=0;b->clock_reason=WS63_CC_PAIR;
         if(!before || after<before || after-before>WS63_CONTROLLER_CLOCK_MAX_SPAN_US ||
            coarse>AUDIO_RADIO_MASK || b->clock_sequence==UINT32_MAX) {
+#ifdef WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK
+            b->clock_rejected=(ws63_controller_pair_reject){.before_us=before,.after_us=after,
+                .coarse=coarse,.seen=b->clock_seen,.sequence=b->clock_sequence,
+                .condition=!before?WS63_PAIR_ZERO_BEFORE:after<before?WS63_PAIR_REVERSED:
+                    after-before>WS63_CONTROLLER_CLOCK_MAX_SPAN_US?WS63_PAIR_SPAN:
+                    coarse>AUDIO_RADIO_MASK?WS63_PAIR_COARSE:WS63_PAIR_SEQUENCE};
+#endif
             clock_count(&b->clock_invalid);continue;
         }
+#ifdef WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK
+        b->clock_rejected.condition=0;
+#endif
         b->clock_reason=WS63_CC_REFERENCE;
         /* Read directly into this binding's private workspace, while invalid.
          * Do not allocate another complete plan/reference on the ISR stack. */
@@ -450,6 +463,9 @@ audio_result ws63_native_llcp_controller_clock(uint16_t acb,uint32_t generation,
             .current_reference=b->reference.sequence,.seen=b->clock_seen,.stored=b->clock_stored,
             .invalid=b->clock_invalid,.reason=WS63_CC_EMPTY};
         if(b->clock_seen)trace->reason=b->clock_reason;
+#ifdef WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK
+        if(trace->reason==WS63_CC_PAIR)trace->rejected=b->clock_rejected;
+#endif
         r=AUDIO_E_BUSY;
         if(b->clock_valid) {
             const audio_radio_task_sample *s=&b->controller_clock;

@@ -20,11 +20,24 @@
 #define WS63_CONTROLLER_CLOCK_MAX_AGE_US 15000u
 enum { WS63_CC_OK,WS63_CC_EMPTY,WS63_CC_REFERENCE,WS63_CC_AGE,WS63_CC_PAIR,
        WS63_CC_PROJECT,WS63_CC_ADMISSION,WS63_CC_REASONS };
+#ifdef WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK
+/* First failed predicate in the existing admission guard, not a usable clock.
+ * Original ISR arguments only: no extra clock read/request or reference work. */
+enum { WS63_PAIR_ZERO_BEFORE=1,WS63_PAIR_REVERSED,WS63_PAIR_SPAN,
+       WS63_PAIR_COARSE,WS63_PAIR_SEQUENCE };
+typedef struct {
+    uint64_t before_us,after_us;
+    uint32_t coarse,seen,sequence,condition;
+} ws63_controller_pair_reject;
+#endif
 typedef struct {
     uint64_t now_us,before_us,after_us;
     uint32_t sequence,reference_sequence,current_reference,local_tick;
     uint32_t seen,stored,invalid;
     uint8_t reason,valid;
+#ifdef WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK
+    ws63_controller_pair_reject rejected;
+#endif
 } ws63_controller_clock_trace;
 /* ISR producer: private copies only; no Host lookup, callback, allocation,
  * radio MMIO, clock request or reference refresh. At most two bound parents. */

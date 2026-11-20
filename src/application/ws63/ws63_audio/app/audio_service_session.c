@@ -1566,6 +1566,12 @@ static WS63_CLOCK_CAPTURE_ENTRY void rx_clock_point(unsigned slot,unsigned kind,
         slot,p->parent,p->identity.stream,(unsigned long long)p->identity.counter,p->task_result,c->reason,c->valid,
         (unsigned long long)c->now_us,(unsigned long long)c->before_us,(unsigned long long)c->after_us,
         c->sequence,c->reference_sequence,c->current_reference,c->local_tick,c->seen,c->stored,c->invalid);
+    if(c->reason==WS63_CC_PAIR && c->rejected.condition) {
+        const ws63_controller_pair_reject *r=&c->rejected;
+        osal_printk("[AUDIOPCM] RX_PAIR_REJECT version=1 slot=%u parent=%u stream=%u counter=%llu condition=%u seen=%u sequence=%u coarse=%u before_us=%llu after_us=%llu irq=0\r\n",
+            slot,p->parent,p->identity.stream,(unsigned long long)p->identity.counter,r->condition,
+            r->seen,r->sequence,r->coarse,(unsigned long long)r->before_us,(unsigned long long)r->after_us);
+    }
 #else
     const ws63_task_clock_capture *c=&p->capture;
     osal_printk("[AUDIOPCM] RX_CLOCK_NATIVE version=" WS63_RX_CLOCK_VERSION " slot=%u parent=%u kind=%u phase=%u valid=%u time_valid=%u span_over=%u result=%d before_us=%llu after_us=%llu reference=%u latch_valid=%u initial=%u last=%u polls=%u requested=%u irq=0\r\n",

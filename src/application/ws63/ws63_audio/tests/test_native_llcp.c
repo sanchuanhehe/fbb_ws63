@@ -474,15 +474,36 @@ static void controller_clocks(void)
     const uint64_t before=clock_us;
     irq=1;ws63_native_llcp_clock_observed(10,0,before);irq=0;
     assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_E_BUSY && t.reason==WS63_CC_PAIR);
+#ifdef WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK
+    assert(!t.valid && !t.before_us && !t.after_us && !t.local_tick &&
+        t.rejected.condition==WS63_PAIR_ZERO_BEFORE && !t.rejected.before_us &&
+        t.rejected.after_us==before && t.rejected.coarse==10 && t.rejected.seen==t.seen &&
+        t.rejected.sequence==t.sequence && !memcmp(&out,&saved,sizeof(out)));
+#endif
     irq=1;ws63_native_llcp_clock_observed(10,before,before-1);irq=0;
     assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_E_BUSY);
+#ifdef WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK
+    assert(t.rejected.condition==WS63_PAIR_REVERSED && t.rejected.before_us==before &&
+        t.rejected.after_us==before-1 && t.rejected.seen==t.seen && t.rejected.sequence==t.sequence);
+#endif
     irq=1;ws63_native_llcp_clock_observed(10,before,before+1001);irq=0;
     assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_E_BUSY);
+#ifdef WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK
+    assert(t.rejected.condition==WS63_PAIR_SPAN && t.rejected.before_us==before &&
+        t.rejected.after_us==before+1001 && t.rejected.coarse==10 && !t.valid);
+#endif
     irq=1;ws63_native_llcp_clock_observed(AUDIO_RADIO_MASK+1,before,before);irq=0;
     assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_E_BUSY && t.invalid==4 &&
         !memcmp(&out,&saved,sizeof(out)));
+#ifdef WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK
+    assert(t.rejected.condition==WS63_PAIR_COARSE && t.rejected.coarse==AUDIO_RADIO_MASK+1 &&
+        t.rejected.before_us==before && t.rejected.after_us==before && t.rejected.seen==t.seen);
+#endif
     clock_us=before+1000;irq=1;ws63_native_llcp_clock_observed(AUDIO_RADIO_MASK,before,clock_us);irq=0;
     assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_OK && out.local_tick==AUDIO_RADIO_MASK);
+#ifdef WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK
+    assert(!t.rejected.condition && !t.rejected.before_us && !t.rejected.after_us && !t.rejected.coarse);
+#endif
     put32(env[1]+84,160);
     assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_E_STALE && t.reason==WS63_CC_REFERENCE);
     put32(env[1]+84,80);
@@ -494,7 +515,7 @@ static void controller_clocks(void)
      * observation counters/expected sequences to those tests. */
 }
 #endif
-#if defined(WS63_AUDIO_PCM_CLOCK_CAPTURE) || defined(WS63_AUDIO_PCM_RX_CLOCK_TRACE)
+#if (defined(WS63_AUDIO_PCM_CLOCK_CAPTURE) || defined(WS63_AUDIO_PCM_RX_CLOCK_TRACE)) && !defined(WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK)
 static void clock_failure_captures(void)
 {
     ws63_radio_task_sample s,saved;ws63_task_clock_capture c,unchanged;
@@ -1342,7 +1363,7 @@ int main(void)
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
     controller_clocks();
 #endif
-#if defined(WS63_AUDIO_PCM_CLOCK_CAPTURE) || defined(WS63_AUDIO_PCM_RX_CLOCK_TRACE)
+#if (defined(WS63_AUDIO_PCM_CLOCK_CAPTURE) || defined(WS63_AUDIO_PCM_RX_CLOCK_TRACE)) && !defined(WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK)
     clock_failure_captures();
 #if defined(WS63_AUDIO_PCM_CLOCK_DEADLINE) || defined(WS63_AUDIO_PCM_RX_CLOCK_BUDGET)
     clock_deadline_policy();
