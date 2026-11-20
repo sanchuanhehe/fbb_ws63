@@ -7011,3 +7011,7 @@ lifecycle通过；8端native fence全normal/资源0/credit2/CPU运行独立确�
 取钟一次；RX strict/source-origin/guard与immutable receipt/target不改。不得将13us
 取钟的SELECT过期也归为取钟慢；内部handoff B仍不推广。先实际C/工具/旧JSON回放，
 再同源码四SDK与ABBA两角色实板，不增加无限软件前置；原质量FAIL及高目标/M0～M5保留。
+
+7f00be84/c9cb265c TX-only候选四SDK r2冻结，A74/B75链接审计通过；A签名逐字节同
+上一baseline，B组件静态+1016B。下一按pcm-tx-controller-first.json ABBA两角色实板，
+仍保持所有原quality/地图/正常控制/资源门槛，不追加无依据软件矩阵；goal ACTIVE。

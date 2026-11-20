@@ -3129,3 +3129,13 @@ prefix 对 COPY 用 query-now→observed 描述本次 task 等待，同时保留
 constprop.14 改名而拒绝冻结；未烧录。审计改为只接受唯一同名或 constprop FUNC，
 仍按最终 ELF address/size 切指令，不放宽未知对象或扫描数据段；同一 r1 实际镜像
 六检查通过。保留原 r1 与 traceback，新四 SDK 使用 r2，不覆写失败产物。
+
+四 SDK r2 冻结完成（源码7f00be84/审计c9cb265c）：A每个74、B每个75链接检查，
+SHA/复现命令在 `artifacts/ws63-audio/tx-copy-sdk-20261120-r2/freeze-summary.json`。
+A1/A2 signed 分别4ba038029ff4fa9fb7b06c84ef9243bf0359c610c1435e6b6342a71703ae4cd5 /
+5e3d67f95ef8dd9555944b5bb20b6726983266d3fd32988d7f8fc63b2d471041，逐字节同上一A。
+B1/B2 signed 为4f1691b794c718542733d8f28dbe0d56dbdb2da552b8c078d82c049f4a6888cd /
+24b67e3ac8961ec4af7ead6f7f16a6644965bc6bf3d8658712c8a8b9d598c7d1。
+组件SRAM输入A154800/B155816B（+1016固定trace，不含厂商/堆/EM/任务栈）；OPEN2912、
+选定RX608/576B、TX submit224、copy helper16B，均不是完整上下文/ROM/IRQ/最坏峰值界。
+下一直接执行pcm-tx-controller-first.json固定ABBA，不以软件/SDK通过代替硬件质量。
