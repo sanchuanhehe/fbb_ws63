@@ -4395,3 +4395,38 @@ build/evidence/20261115-ws63-rx2/load-stock-ram.tcl（临时OEM RX2）；只读�
 重算仍一致，扩展索引recovery-input-sha256.json SHA
 dd2a99dfdad0358b9859892b929e6137a82f68fdc812cd93930f1fd8600e2794，未覆盖旧索引。
 这是资产/恢复入口就绪，不是本次RAM启动、采样、恢复验证，也不是当前PL逐位读回。
+
+### 接收端实际接入准备：不借用厂测发射控制
+
+等待309明确授权期间，补入tools/ws63_audio/passive_rx2.py。它只操作已交接的OEM
+接收端，不含WS63串口/AT、镜像加载、复位或第二套IOB数据面。复用固定6d6775b4...
+参考的SSH配置、RX2 iio_readdev参数与ADC摘要；在本工作树适配恢复/下载语义，参考
+目录只读。导入执行的就是已核hash的同一份字节，文件冻结也用该副本，不写参考
+__pycache__或调用factory main。0dB配置独立核对，未复用15dB的旧factory匹配器。
+
+prepare保存原配置后才写入，检查OEM内核、fresh boot、production owner缺席、
+RX2/loopback/80MHz参考、ADC格式和双buffer/DDS静止；每次属性写及DMA启动再次绑定
+boot/owner/idle条件。它们是失败关闭的shell检查，不是原子内核租约；本次交接与
+外部独占仍是前提。capture前读回实际LO/rate/BW/gain/TX LO/ENSM，不按要求值填日志。
+采样参数仍来自已冻结首批，实例最多4窗口，失败label不复跑；当前工具本身不触发
+正常IOB、不选择业务对端、不证明与软件TX/RX同包。既有301/305限制没有放开。
+
+旧参考Remote.capture在下载结果检查前删除远端文件，且SSH有固定终止超时。本适配
+保留原始DMA调用，但仅在采样/下载退出、长度及ADC格式均有效后删除自己远端IQ；
+失败保留原始与partial。SSH进程不因观察期到期而杀掉，中断留下非终态PID，拒绝
+继续采样/恢复；必须核对同一进程是否结束。restore只在原boot、无生产owner和
+RX/DDS静止后执行，读回全部适用属性；AGC运行时增益不当成可恢复配置。后续完整
+OEM→生产镜像恢复仍使用前述已资格化RAM入口，不由这个接收适配器偷偷切换。
+
+离线13项夹具覆盖owner/kernel/boot/mode/clock/format/idle预写拒绝、0dB与原属性恢复、
+部分配置失败、检查后重启、忙DMA/进程未终态、partial及下载/ADC失败保留、重复窗口
+拒绝、配置读回不一致及AGC恢复；所有设备响应都是夹具，不是实际SSH/IIO执行。
+固定参考summarize另外确实执行于4096个合成ADC复样本，非法ADC值被拒绝，未作
+RF同步/解码。命令、源码快照、合成输入及输出在artifacts/ws63-audio/
+passive-rx2-software-20261121-r1；原有失败/就绪备份未覆盖。本节不修改封装字节、
+F/D/P0、320B业务、缓存/r1/2ms/credit/无线参数，也不把接收端准备计为首批实板完成。
+309写入仍待用户确认；当前正常IOB309源0s、RF IQ0、合格/关联包0，goal ACTIVE。
+当前源码全工具1643项通过（含13项适配夹具），CLI help通过；没有SDK构建/新硬件轮次。
+source-freeze/input-sha256.json SHA
+847c01b24ade725882637a0dd3cd18308f8c89fa9c59d8ca2009de237116745e，前两阶段输入索引
+均重核保留。原生封装、同包RF判别、两角色四轮及生产镜像实际恢复继续未执行。

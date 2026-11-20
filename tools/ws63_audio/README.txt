@@ -8643,3 +8643,31 @@ parent-entry-software-20261121-r1。RF耦合器新条件不把旧厂测脚本当
 见同证据目录recovery-verification.json及扩展索引；真实UART稳定by-id为Digilent
 210279851331 if01。历史加载器不是可直接执行的当前owner授权，旧boot-ID不可复用。
 本配置不切镜像/不采样；实际被动采集需先取得309授权并完成唯一owner/RAM恢复交接。
+
+passive_rx2.py：正常IOB实验的接收端薄适配，复用已固定hash的参考Remote SSH参数、
+RX2 iio_readdev原语与原样ADC summarize；不运行参考factory main/SerialAT。依赖Python3、
+numpy、ssh，及已启动的资格化OEM2R2T/远端iio_readdev。没有WS63串口或命令入口，
+不烧录、不复位、不加载镜像；会修改E310文档化IIO接收属性并在同boot/DMA空闲时恢复。
+需要外部已交接的唯一owner；shell boot/owner/buffer检查不是原子内核锁。
+
+接入：Receiver(remote,reference,output,fresh_boot_id).prepare(plan['iq'])，正常IOB
+观察器在已冻结的真实触发处调用capture(label,samples)，最后restore()；不得重试失败
+label，同实例最多4个窗口。prepare在任何属性写入前保存恢复数据，检查kernel/真实
+RX2/loopback0/80MHz/ADC12bit/DDS0及双buffer空闲；使用固定2441MHz/16MS/s/10MHz/
+0dB/TX LO down，逐次读回。写属性/启动DMA均带本boot及生产owner不存在的检查。
+控制/媒体窗口只接受1048576/8388608样本；配置或实际读回不匹配则拒绝。
+
+独立单窗口入口（不自动启动IOB，不等于首批四轮编排或同包关联）：
+  python3 tools/ws63_audio/passive_rx2.py --plan tools/ws63_audio/configs/pcm-coupler-rf.json \
+    --reference-tool <只读sparklink-hw>/scripts/hardware/ws63_rx2_capture.py \
+    --identity <既有SSH私钥路径> --known-hosts <既有OEM主机pin文件> \
+    --boot-id <本次OEM实际boot-id> --label first-media --samples 8388608 \
+    --output artifacts/ws63-audio/<本次唯一接收目录>
+输出reference/adapter/plan身份、receiver.json、ssh.jsonl、pending-process.json、时钟及
+原始iq16。下载退出/完整长度/ADC格式均满足后才删除本工具远端临时IQ；否则保留远端
+原始与本地partial。无自设SSH终止超时/自动重试；中断留下非终态PID，未确认该进程
+结束前拒绝后续命令/恢复，不能另起一次采样。未恢复/重启/忙DMA不得写旧配置。
+完整下载或ADC摘要不代表无采样丢失/CRC正确/封装责任/PCM成功；RF计数仍0，后续
+正常IOB编排和独立解码另给证据。不会绕过默认301/305设备名单或授予309烧录权限。
+离线测试：python3 -m unittest discover -s tools/ws63_audio -p test_passive_rx2.py -v
+命令/所有权/恢复/失败夹具13项；真实pinned摘要另只在合成ADC运行，不是E310实测。

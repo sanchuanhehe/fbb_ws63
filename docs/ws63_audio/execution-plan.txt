@@ -7258,3 +7258,10 @@ owner idle0error/队列空/taint0，但无RX2 voltage2/3采集入口，需复用
 两段3s、16MS/s有限带宽被动窗口、0重试，见pcm-coupler-rf.json及sync-frame-contract。
 当前正常IOB309/RF/IQ/关联包均0；具体授权和RX2接入解除后执行，不用厂测AT代替。
 原高目标、M0～M5及历史独立FAIL保持，goal ACTIVE。
+
+2026-11-21 续接RF准备：本工作树passive_rx2薄适配已实现，复用固定参考SSH/IIO及
+ADC摘要，去除factory源控制、15dB假设、下载失败提前删远端IQ和SSH观察期杀进程。
+13离线夹具/全工具1643通过，固定参考实际运行仅合成ADC；无SDK/板端/RF新通过。
+boot/owner/DMA检查不等于原子内核owner，须先完成外部独占交接。具体用法、恢复及
+证据索引见sync-frame-contract.md/README。下一仍是309授权后接既有正常IOB编排、
+RX2 RAM交接及已冻结四轮，不用接收端软件通过替代硬件；goal/M0～M5 ACTIVE。
