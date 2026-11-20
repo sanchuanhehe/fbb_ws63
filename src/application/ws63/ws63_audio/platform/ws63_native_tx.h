@@ -299,9 +299,12 @@ audio_result ws63_native_tx_submit_window(uint16_t,uint32_t,uint32_t,const uint8
  * belong only to the pair entry. Inputs are borrowed immutable until return.
  * Failure creates no accepted ticket/credit debt; private FREE bytes may have
  * been copied. Caller must independently prove framing/SDU/RX/PHY admission. */
-/* Metadata is frozen under the owning lock, then the shared single submit
- * reacquires and revalidates live state. Its existing optional attempt trace
- * begins outside THAT IRQ lock, after this wrapper's metadata validation. */
+/* Default: metadata is frozen under a separate lock, then the shared single
+ * submit reacquires/revalidates. The explicit INPUT_SINGLE_LOCK candidate
+ * freezes the same metadata inside that final native owner lock; all live,
+ * security/capacity/time and post-copy guards remain. No earlier credit debt.
+ * Preparation trace2 interleaves input entry, native entry/lock, input freeze,
+ * eligibility; compare selected->eligibility, not just moved entry markers. */
 audio_result ws63_native_tx_submit_input_window(uint16_t,uint32_t,const ws63_native_tx_input *,
     uint32_t,uint64_t generated_us,uint64_t deadline_us,const ws63_native_tx_pair_window *);
 /* Same prefix copy/ownership, explicitly untargeted FIFO scheduling. Does not
@@ -320,8 +323,9 @@ audio_result ws63_native_tx_submit_input_origin(uint16_t,uint32_t,const ws63_nat
 typedef struct {
     uint32_t generation,source_generation,ticket,serial;
     uint64_t enter_us,locked_us,eligible_us,copied_us,published_us,unlock_us;
-    /* BODY input wrapper only: task samples before its metadata exclusion
-     * and AFTER restoring IRQs. Includes interruption/wait, not CPU time.
+    /* BODY input wrapper only: v1 before metadata exclusion/after restore;
+     * selected v2 input_enter before native call, input_exit after metadata
+     * freeze INSIDE native exclusion. Includes wall wait, not CPU time.
      * Zero for legacy raw submits and an unavailable preparation witness. */
     uint64_t input_enter_us,input_exit_us;
     audio_result result;

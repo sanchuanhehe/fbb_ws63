@@ -26,12 +26,45 @@ def fixture():
 
 
 class Preparation(unittest.TestCase):
+    def test_compiled_contract_requires_the_selected_lock_shape(self):
+        from tx_acceptance_evidence import preparation_compiled_valid
+        old=dict(checks=dict.fromkeys(('two_input_clocks one_metadata_lock one_metadata_restore original_owner_submit selected_order cold_report_no_clock').split(),True))
+        new=dict(version=2,checks=dict.fromkeys(('one_input_entry_clock no_metadata_lock no_metadata_restore original_owner_submit one_actual_owner_lock freeze_after_lock freeze_no_nested_lock_restore freeze_no_indirect_alloc_log_queue cold_report_no_clock').split(),True))
+        self.assertTrue(preparation_compiled_valid(old,1));self.assertTrue(preparation_compiled_valid(new,2))
+        self.assertFalse(preparation_compiled_valid(new,1));self.assertFalse(preparation_compiled_valid(old,2))
+        for p in (dict(new,version=True),dict(new,checks=dict(new['checks'],no_metadata_restore=1)),
+                dict(new,checks={k:v for k,v in new['checks'].items() if k!='freeze_after_lock'})):
+            self.assertFalse(preparation_compiled_valid(p,2))
+
     def test_partition_and_precopy_rejection_are_separate_from_media(self):
         r=preparation_observation(fixture(),7,19,1)
         self.assertTrue(r['observation_pass'],r);self.assertFalse(r['full_acceptance']);self.assertFalse(r['CPU_bound'])
         self.assertEqual(r['records'][0]['wall_us'],dict(service_prepare_us=20,input_check_restore_us=60,handoff_us=20))
         self.assertEqual(r['records'][4]['selected_to_native_us'],1200)
         self.assertEqual(r['records'][5]['classification'],'NO_NATIVE_PUBLICATION_CALL')
+
+    def test_single_lock_interleaves_metadata_and_owner_without_faking_old_order(self):
+        from secure_pcm_evidence import _row
+        lines=[]
+        for line_ in fixture().splitlines(keepends=True):
+            if b'] SERVICE_TX_PREPARE ' in line_:
+                p=_row(line_,'SERVICE_TX_PREPARE','','PCM')
+                exit_us=(p['slot']*10000+1420 if p['kind']==0 else 2520) if p['valid'] else 0
+                line_=line_.replace(b'version=1',b'version=2').replace(f"input_exit_us={p['input_exit_us']}".encode(),f'input_exit_us={exit_us}'.encode()).replace(b'irq=0',b'scope=input-freeze-inside-native-owner irq=0')
+            if b'] SERVICE_REJECT_NATIVE ' in line_ and b'flags=1 ' in line_:
+                line_=line_.replace(b'locked_us=2501',b'locked_us=2501 eligible_us=2540')
+            lines.append(line_)
+        raw=b''.join(lines);r=preparation_observation(raw,7,19,2)
+        self.assertTrue(r['observation_pass'],r)
+        q=r['records'][0];self.assertEqual(q['partition_end'],'input_freeze')
+        self.assertEqual(q['wall_us'],dict(service_prepare_us=20,input_forward_us=80,native_lock_wait_us=1,input_freeze_us=19))
+        self.assertEqual(q['selected_to_eligible_us'],180)
+        self.assertFalse(preparation_observation(raw,7,19,1)['observation_pass'])
+        for bad in (raw.replace(b'input_exit_us=1420',b'input_exit_us=1400',1),
+                    raw.replace(b'input_exit_us=1420',b'input_exit_us=1481',1),
+                    raw.replace(b'input_exit_us=1420',b'input_exit_us=0',1),
+                    raw.replace(b'scope=input-freeze-inside-native-owner',b'scope=task-wall-includes-IRQ-restore',1)):
+            self.assertFalse(preparation_observation(bad,7,19,2)['observation_pass'])
 
     def test_missing_duplicate_stale_invalid_or_backward_is_not_evidence(self):
         raw=fixture();p=next(l for l in raw.splitlines(keepends=True) if b'SERVICE_TX_PREPARE ' in l)

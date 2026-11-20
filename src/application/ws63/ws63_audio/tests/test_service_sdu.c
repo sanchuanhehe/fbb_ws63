@@ -94,12 +94,21 @@ static void single(unsigned mode)
     if(mode==13) {
         assert(submit_sdu()==AUDIO_OK && stats().submitted==1 && stats().queued==1 && stats().free==1);
 #ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
+#ifdef WS63_AUDIO_PCM_INPUT_SINGLE_LOCK
+        assert(pair_depth_count==8 && pair_depths[0]==0 && pair_depths[1]==0);
+        for(unsigned i=2;i<pair_depth_count;i++)assert(pair_depths[i]==1);
+#else
         assert(pair_depth_count==6 && pair_depths[0]==0);
         for(unsigned i=1;i<pair_depth_count;i++)assert(pair_depths[i]==1);
+#endif
         ws63_native_tx_attempt attempt;
         assert(ws63_native_tx_attempt_read(1,11,21,101,&attempt)==AUDIO_OK && attempt.valid && attempt.flags==15 &&
             attempt.enter_us<=attempt.locked_us && attempt.eligible_us<=attempt.copied_us &&
             attempt.copied_us<=attempt.published_us && attempt.published_us<=attempt.unlock_us);
+#ifdef WS63_AUDIO_PCM_INPUT_SINGLE_LOCK
+        assert(attempt.input_enter_us<=attempt.enter_us && attempt.locked_us<=attempt.input_exit_us &&
+            attempt.input_exit_us<=attempt.eligible_us);
+#endif
 #else
         assert(pair_depth_count==3);
         for(unsigned i=0;i<pair_depth_count;i++)assert(pair_depths[i]==1);
@@ -130,6 +139,13 @@ static void single(unsigned mode)
         for(unsigned cut=1000;cut<=1002;cut++) {
             if(cut!=1000)single_start();window.target.through_us=cut;pair_reads=0;pair_clock_count=3;
             for(unsigned n=0;n<3;n++)pair_clocks[n]=1000+n;
+#ifdef WS63_AUDIO_PCM_INPUT_SINGLE_LOCK
+            /* Wrapper entry/native entry/lock/freeze then unchanged acceptance
+             * clocks: the time budget/rollback boundaries are not widened. */
+            pair_clock_count=8;
+            for(unsigned n=0;n<5;n++)pair_clocks[n]=1000;
+            pair_clocks[5]=1001;pair_clocks[6]=pair_clocks[7]=1002;
+#endif
             audio_result expected=cut==1002?AUDIO_OK:AUDIO_E_TIMEOUT;assert(submit_sdu()==expected);
             pair_reads=pair_clock_count=0;
             if(expected==AUDIO_OK){assert(ws63_native_tx_pause(1,11)==AUDIO_OK);route(0,AUDIO_E_CANCELLED,1);}
@@ -157,6 +173,25 @@ static void single(unsigned mode)
         retired_close();live=present=1;native_profile(1);assert(ws63_native_tx_open(1,11,322)==AUDIO_OK);
         request.length=1;assert(submit_sdu()==AUDIO_E_UNSUPPORTED && !sdus.serial);no_accept();retired_close();
     } else {
+#ifdef WS63_AUDIO_PCM_INPUT_SINGLE_LOCK
+        for(unsigned boundary=1;boundary<=2;boundary++)for(unsigned i=0;i<5;i++) {
+            if(boundary!=1 || i)single_start();handoff_mutation=i;handoff_unlocks=boundary;
+            memcpy(em_before,ws63_test_em,sizeof(em_before));
+            audio_result result=submit_sdu();assert(!handoff_unlocks);
+            if(boundary==1) {
+                audio_result expected=i==0?AUDIO_E_SECURITY:i==1?AUDIO_E_STALE:i==3?AUDIO_E_TIMEOUT:AUDIO_E_STATE;
+                assert(result==expected);no_accept();assert(!memcmp(em_before,ws63_test_em,sizeof(em_before)));
+            } else {
+                /* First metadata restore is gone: this mutation now happens
+                 * AFTER native acceptance. Preserve ownership, cancel QUEUED
+                 * through the real owner, take once, then release metadata. */
+                assert(result==AUDIO_OK && stats().submitted==1 && !programs);single_body();
+                assert(ws63_native_tx_pause(1,11)==AUDIO_OK);route(0,AUDIO_E_CANCELLED,1);
+                assert(stats().free==2 && stats().collected==1 && ws63_service_tx_quiet(&sdus)==AUDIO_OK);
+            }
+            retired_close();
+        }
+#else
         for(unsigned i=0;i<5;i++) {
             if(i)single_start();handoff_mutation=i;handoff_unlocks=2;
             memcpy(em_before,ws63_test_em,sizeof(em_before));
@@ -164,6 +199,7 @@ static void single(unsigned mode)
             assert(submit_sdu()==expected && !handoff_unlocks);no_accept();
             assert(!memcmp(em_before,ws63_test_em,sizeof(em_before)));retired_close();
         }
+#endif
     }
 }
 static void fifo_sdu(unsigned mode)

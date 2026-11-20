@@ -2221,3 +2221,34 @@ M0～M5和goal继续ACTIVE；不把局部计数/两板内容一致当完整目�
 893fb9971944fa44b5b1adab9d7ff0721f8fc0460e3840b7e8aabc86c79baaf9。
 独立9份JSON重放相等，旧BODY更新r2索引SHA仍为
 836d49541cbecd46c39419c8a7207574ac7356ffcf9036919268cb33585e6e71；旧FAIL未改。
+
+## 2026-11-20 输入单锁候选：移除原生元数据恢复／重锁交接
+
+上一轮8拒绝票进一步按原SERVICE_TX_PREPARE分项：T301 ticket297及T305
+299/301的长等待在service_prepare（901/966/898us）；T305 304/305则在
+input_check_restore（950/934us），handoff各5us。不是全部由BODY编码或一个
+IRQ引起。现只处理第二类可证多余锁交接，不宣称解决前一类或所有本地过期。
+
+`--pcm-input-single-lock`默认OFF，显式BODY/MEDIA/reject-cost基线才可启用：
+submit_input只准备栈上borrowed metadata→原ws63_tx_submit_owned锁一次→
+同一个ws63_tx_input_freeze验证并冻结prefix/data/window→原live/security/profile/
+capacity/counter/deadline→原EM copy→原发布前/后检查→IRQ恢复。默认路径仍保留
+原两次锁，二者复用同一输入验证函数，不缓存运行期资源状态。没有第二发送入口、
+新PCM池、credit或载荷改动。元数据指针不进入slot，不跨返回借用；align4/MIC容量/
+EM重叠、原地址恢复和安全退休保护不变。
+
+v2显式时间顺序为selected→input_enter→native enter→locked→input_exit
+(freeze完成)→eligible/copy/publication；旧v1 input_exit在第一次IRQ恢复之后。
+不能仅比较“native入口提前”便称改善：主要对照selected→eligible/实际接受及
+IRQ排除区间，记录新临界区开销。所有截止/不可变目标仍按原值检查。
+
+96相关实际C ASan/UBSan通过（原路径/新路径、长度/EM/容量、两种copy、单/双片、
+截止边界、接受前零副作用、接受后取消/真实take、正式回调/sink及phase切换）。
+1544工具检查通过。首次C构建缺BODY配套宏及8个测试的未触发模拟IRQ却恒加20us
+假设失败都保留；修正为真实触发计数，并对原IRQ分支一同复测，非修改业务时间。
+模型allocator/TCXO/安全查询/构造器退休仍是夹具，非实板MIC/RF/实时性。
+
+下一冻结同源码A(双锁)/B(单锁)四SDK，按configs/pcm-input-single-lock.json的
+ABBA、每角色A/B各一次，两段3s/端、40s观察，无retry。质量/非空DRAIN原FAIL保留，
+只在正常协议退休+独立资源静止后继续；不以另一arm救回未解决的安全故障。保留
+上一8票证据，继续原M0～M5/高格式低时延/AUTO/恢复/SLE/长测，goal ACTIVE。

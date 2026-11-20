@@ -270,7 +270,8 @@ def periodic_body_profile(build):
     if type(frontier) is not int or frontier not in (0,1) or frontier and not pre:
         raise ValueError('typed native TX frontier requires the selected pre-TX BODY owner')
     prepare=build.get('pcm_tx_prepare_version',0)
-    if type(prepare) is not int or prepare not in (0,1) or prepare and not frontier:
+    single_lock=build.get('pcm_input_single_lock_version',0)
+    if type(single_lock) is not int or single_lock not in (0,1) or type(prepare) is not int or prepare not in (0,1,2) or prepare and not frontier or bool(single_lock)!=(prepare==2):
         raise ValueError('typed TX preparation requires the selected native BODY frontier')
     accepted=build.get('pcm_tx_accept_frontier_version',0)
     if type(accepted) is not int or accepted not in (0,1) or accepted and not frontier:
@@ -296,6 +297,8 @@ def periodic_body_profile(build):
     rejected_cost=build.get('pcm_tx_reject_cost_version',0)
     if type(rejected_cost) is not int or rejected_cost not in (0,1) or rejected_cost and not (media and irq_cost and history):
         raise ValueError('typed rejected TX cost requires explicit BODY MEDIA, IRQ cost and Host history')
+    if single_lock and not (media and rejected_cost):
+        raise ValueError('single-lock input requires the explicit BODY MEDIA rejected-cost baseline')
     control=build.get('pcm_body_control_service_version',0)
     if type(control) is not int or control not in (0,1,2) or control and not priority:
         raise ValueError('typed BODY control service requires the selected source-priority owner')
@@ -341,7 +344,7 @@ def periodic_body_profile(build):
         child_failure_version=build.get('child_crypto_failure_version',0),
         post_phase_version=build.get('pcm_post_phase_version',0),
         task_service_version=build.get('pcm_body_task_service_version',0),
-        tx_prepare_version=prepare,native_frontier_version=frontier,accept_frontier_version=accepted,irq_cost_version=irq_cost,reject_cost_version=rejected_cost,
+        tx_prepare_version=prepare,input_single_lock_version=single_lock,native_frontier_version=frontier,accept_frontier_version=accepted,irq_cost_version=irq_cost,reject_cost_version=rejected_cost,
         source_partial_version=partial,relay_source_version=relay,source_job_version=job,post_tx_cost_version=post_cost,source_handoff_version=handoff,source_priority_version=priority,post_flush_rearm_version=rearm,host_history_version=history,
         body_control_service_version=control,
         checked_copy=checked,rx_identity_diag_version=diagnostic,source_duration_ms=duration,
@@ -373,6 +376,8 @@ def periodic_body_capture_profile(expected):
         raise ValueError('matching BODY deferred return witness versions required')
     if len({b.get('pcm_tx_reject_cost_version',0) for b in expected.values()})!=1:
         raise ValueError('matching rejected TX observation versions required')
+    if len({b.get('pcm_input_single_lock_version',0) for b in expected.values()})!=1:
+        raise ValueError('matching input-lock execution versions required')
     return _campaign_profile_common(expected,periodic_body=True)
 
 
@@ -739,9 +744,11 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
         raise ValueError('complete-before-projection is isolated to retained BODY capture')
     if any(b.get('pcm_tx_irq_cost_version',0) for b in expected.values()) and not periodic_body:
         raise ValueError('IRQ cost is isolated to retained BODY capture')
+    if any(b.get('pcm_input_single_lock_version',0) or b.get('pcm_tx_prepare_version',0)==2 for b in expected.values()) and not periodic_body:
+        raise ValueError('single-lock input is isolated to explicit BODY capture')
     for key in TRANSPORT_REVISIONS:
         values=[b.get(key,0) for b in expected.values()]
-        allowed=(0,1,2,3,4) if key=='pcm_retired_report_version' else (0,1,2) if key in ('service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_selected_parent_version') else (0,1)
+        allowed=(0,1,2,3,4) if key=='pcm_retired_report_version' else (0,1,2) if key in ('pcm_tx_prepare_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_selected_parent_version') else (0,1)
         if any(type(v) is not int or v not in allowed for v in values) or len(set(values))!=1:
             raise ValueError('matching typed native transport revisions required')
     if any(b.get('native_rx_custody_version',0) and

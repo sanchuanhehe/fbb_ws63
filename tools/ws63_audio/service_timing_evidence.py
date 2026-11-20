@@ -1277,6 +1277,11 @@ def periodic_body_capture(folder):
                 from kernel_context_evidence import irq_cost_compiled_valid
                 if not irq_cost_compiled_valid(proof,build.get('pcm_tx_reject_cost_version',0)):
                     raise ValueError('actual IRQ provider/dispatch hook proof missing')
+            if build.get('pcm_tx_prepare_version',0):
+                from tx_acceptance_evidence import preparation_compiled_valid
+                proof=json.loads((path/'tx-prepare-link-audit.json').read_bytes())
+                if not preparation_compiled_valid(proof,build['pcm_tx_prepare_version']):
+                    raise ValueError('actual selected input preparation/owner proof missing')
             # This helper's historical role argument selects application boot
             # node. The actual G/T role below comes ONLY from the READY row.
             data,selection=campaign_boot_epoch(folder/(serial+'.uart.bin'),campaign,b['node']-1)

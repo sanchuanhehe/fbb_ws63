@@ -13,6 +13,16 @@ def selected(node):
 
 
 class BodyMediaUpdate(unittest.TestCase):
+    def test_single_lock_pairs_the_changed_clock_contract(self):
+        for node in (1,2):
+            b=dict(selected(node),pcm_tx_reject_cost_version=1,pcm_input_single_lock_version=1,pcm_tx_prepare_version=2)
+            self.assertEqual(periodic_body_profile(b)['input_single_lock_version'],1)
+            for bad in (dict(b,pcm_input_single_lock_version=True),dict(b,pcm_input_single_lock_version=0),
+                    dict(b,pcm_tx_prepare_version=1),dict(b,pcm_tx_reject_cost_version=0)):
+                with self.assertRaises(ValueError):periodic_body_profile(bad)
+        with self.assertRaises(ValueError):periodic_body_capture_profile({
+            '23121301':b,'23121305':dict(selected(1),pcm_tx_reject_cost_version=1)})
+
     def test_compiled_IRQ_scope_does_not_hide_missing_or_extra_checks(self):
         from kernel_context_evidence import irq_cost_compiled_valid,IRQ_COST_CHECKS,REJECTED_COST_CHECKS
         old=dict(version=1,checks=dict.fromkeys(IRQ_COST_CHECKS,True))
@@ -55,13 +65,15 @@ class BodyMediaUpdate(unittest.TestCase):
                 with self.assertRaises(Reached):build_audio.main()
             with tempfile.TemporaryDirectory() as folder,patch.object(build_audio,'ROOT',Path(folder)),patch.object(build_audio,'audit_pcm_host_stack_inputs',side_effect=Reached),patch.object(sys,'argv',['build','candidate','--control-node',str(node)]+flags+['--pcm-tx-reject-cost']):
                 with self.assertRaises(Reached):build_audio.main()
+            with tempfile.TemporaryDirectory() as folder,patch.object(build_audio,'ROOT',Path(folder)),patch.object(build_audio,'audit_pcm_host_stack_inputs',side_effect=Reached),patch.object(sys,'argv',['build','candidate','--control-node',str(node)]+flags+['--pcm-tx-reject-cost','--pcm-input-single-lock']):
+                with self.assertRaises(Reached):build_audio.main()
         for bad in ([x for x in flags if x!='--pcm-restart'],[x for x in flags if x!='--pcm-stop-cancel'],
             flags+['--pcm-body-due-first'],flags+['--pcm-controller-clock-capture','--pcm-controller-clock-use'],
             [x for x in flags if x!='--pcm-body-media-update']+['--iob-media-update']):
             with patch.object(sys,'argv',['build','bad','--control-node','1']+bad),contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit) as e:build_audio.main()
                 self.assertEqual(e.exception.code,2)
-        for bad in (['--pcm-tx-reject-cost'],[x for x in flags if x!='--pcm-tx-irq-cost']+['--pcm-tx-reject-cost']):
+        for bad in (['--pcm-input-single-lock'],flags+['--pcm-input-single-lock'],['--pcm-tx-reject-cost'],[x for x in flags if x!='--pcm-tx-irq-cost']+['--pcm-tx-reject-cost']):
             with patch.object(sys,'argv',['build','bad']+bad),contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit) as e:build_audio.main()
                 self.assertEqual(e.exception.code,2)

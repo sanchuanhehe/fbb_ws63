@@ -3819,3 +3819,9 @@ pcm-body-tx-reject-cost.json预定两角色各1轮/每端2x3s，所有旧质量F
 15 C/1541工具、两SDK各72审计与HIL分开；源8段各约3s非40s连续，72有限水位
 max4084B非完整界。详post-phase-budget和tx-reject-cost-hardware-20261120-r1。
 当前T305/G301正常RELEASE；旧中止验证2..4未补跑，goal/M0～M5仍ACTIVE未完成。
+
+2026-11-20 输入单锁候选软件节点：同一原生owner合并metadata freeze与最终提交锁，
+保留所有live/security/时限/资源检查和真实退休；默认OFF、显式BODY/MEDIA限定。
+96相关C sanitizer和1544工具通过，SDK/硬件待同源码ABBA角色交换。观察版本2
+明确input_exit在最终锁内，不能以入口标记移动伪报时延改善。无新池/credit/无线/
+r1/缓存调整。详post-phase-budget；M0～M5及高目标均未完成，goal ACTIVE。

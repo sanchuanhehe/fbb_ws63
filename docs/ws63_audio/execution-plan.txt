@@ -6835,3 +6835,9 @@ B的准入/派发迟到275/693，高于A165/412；模型顺序收益未成为实
 Host69准入/363派发晚、530本地过期和2其它拒绝分别保留。两轮质量均FAIL，24.136s
 跨端源首末总和非长测。正常phase/STOP/START/RELEASE及资源0已取证；安全恢复/
 SLE/高格式低时延/AUTO/RF/第三方/长测及M0～M5继续ACTIVE，不再重复本轮诊断。
+
+2026-11-20 接7817d9dc同票证据：先以默认OFF单锁候选移除metadata IRQ恢复/重锁
+交接；同一freeze验证函数、原最终live/安全/时间/资源guard均保留。96 C sanitizer/
+1544工具通过后，冻结同源码A/B四SDK并直接ABBA两角色实板，比较selected→eligible/
+实际消费和IRQ排除开销，不仅比较已移动的native入口。service_prepare长等待、
+adapter入口前已晚仍为独立剩余项；不扩大credit/缓存，不改r1/2ms或重新选旧票组。

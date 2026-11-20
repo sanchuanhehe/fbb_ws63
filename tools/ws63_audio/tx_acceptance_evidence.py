@@ -255,7 +255,7 @@ def linked_acceptance(assembly,entry='ws63_native_tx_submit_origin'):
         publication_store=stores[0],clock_witnesses=clocks,publication_site=points[0],bracket_instruction_order=order,full_acceptance=False)
 
 
-def linked_native_frontier(assembly):
+def linked_native_frontier(assembly,*,input_single_lock=False):
     """Selected real task/IRQ-observation call sites, not every CFG/ISR path."""
     bodies={}
     for m in re.finditer(r'^[0-9a-f]+ <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S):
@@ -269,7 +269,8 @@ def linked_native_frontier(assembly):
                 re.search(r'<'+re.escape(prefix)+r'(?:\.[A-Za-z0-9_]+)*>$',args)]
     submit=body('ws63_tx_submit_owned');clock=sites(submit,'ws63_tx_attempt_clock')
     irq=sites(submit,'__wrap_osal_irq_lock') or sites(submit,'osal_irq_lock')
-    checks=dict(two_clocks_bracket_irq_call=len(clock)==2 and len(irq)==1 and clock[0]<irq[0]<clock[1],
+    if type(input_single_lock) is not bool:raise ValueError('typed input-lock selection required')
+    checks=dict(two_clocks_bracket_irq_call=len(clock)==(3 if input_single_lock else 2) and len(irq)==1 and clock[0]<irq[0]<clock[1],
         owned_starts_exact_scalar_record=bool(sites(submit,'ws63_tx_attempt_start')),
         owned_finishes_scalar_record=bool(sites(submit,'ws63_tx_attempt_finish')),
         extra_clock_reads_tcxo=bool(sites(body('ws63_tx_attempt_clock'),'uapi_tcxo_get_us')),
@@ -325,7 +326,7 @@ def preparation_observation(data,parent,generation,version):
     from wake_budget_evidence import rows
     from secure_pcm_evidence import _row
     tag=b'] SERVICE_TX_PREPARE '
-    if type(version) is not int or version not in (0,1) or any(type(v) is not int or not 0<v<2**32 for v in (parent,generation)):return dict(observation_pass=False,error='typed preparation revision0/1 and owners required',full_acceptance=False)
+    if type(version) is not int or version not in (0,1,2) or any(type(v) is not int or not 0<v<2**32 for v in (parent,generation)):return dict(observation_pass=False,error='typed preparation revision0/1/2 and owners required',full_acceptance=False)
     if not version:return dict(selected=False,observation_pass=tag not in data,full_acceptance=False)
     result=dict(selected=True,observation_pass=False,records=[],full_acceptance=False,CPU_bound=False)
     try:
@@ -346,11 +347,12 @@ def preparation_observation(data,parent,generation,version):
             failure=rows(data,'SERVICE_REJECT','slot generation source_generation ticket stage result finished_us irq') if kind else []
             if len(native)!=amount or len(header)!=amount:raise ValueError('native/header preparation coverage')
             for p,n,h in zip(prefix,native,header):
-                if (p['version']!=1 or p['clocks']!=2 or p['irq'] or p['parent']!=parent or p['generation']!=generation or
+                if (p['version']!=version or p['clocks']!=2 or p['irq'] or p['parent']!=parent or p['generation']!=generation or
                     not 0<p['ticket']<2**32 or any(q['slot']!=p['slot'] or q['ticket']!=p['ticket'] for q in (n,h)) or
                     n['generation']!=parent or n['source_generation']!=generation or
                     any(q.get('version')!=1 or q.get('irq')!=0 for q in (n,h)) or
                     p['read']!=(n.get('read',0))):raise ValueError('preparation/native identity')
+                if version==2 and p.get('scope')!='input-freeze-inside-native-owner':raise ValueError('single-lock preparation scope missing')
                 if kind:
                     if len(failure)!=amount:raise ValueError('rejection preparation coverage')
                     f=failure[p['slot']]
@@ -363,22 +365,40 @@ def preparation_observation(data,parent,generation,version):
                 if p['read'] or p['valid']!=1 or n['valid']!=1:raise ValueError('missing native preparation witness')
                 if not kind and (n['flags']!=15 or n['result']!=0):raise ValueError('accepted preparation result')
                 if kind and n['result']!=f['result']:raise ValueError('rejected preparation result')
-                clocks=[h['selected_us'],p['input_enter_us'],p['input_exit_us'],n['enter_us'],n['locked_us'],n['unlock_us']]
+                clocks=([h['selected_us'],p['input_enter_us'],p['input_exit_us'],n['enter_us'],n['locked_us'],n['unlock_us']] if version==1 else
+                    [h['selected_us'],p['input_enter_us'],n['enter_us'],n['locked_us'],p['input_exit_us'],n['unlock_us']])
                 if not all(type(x) is int and 0<x<2**64 for x in clocks) or clocks!=sorted(clocks):raise ValueError('preparation clock order')
-                parts=dict(service_prepare_us=p['input_enter_us']-h['selected_us'],input_check_restore_us=p['input_exit_us']-p['input_enter_us'],handoff_us=n['enter_us']-p['input_exit_us'])
-                if sum(parts.values())!=n['enter_us']-h['selected_us']:raise ValueError('preparation partition does not balance')
+                if version==1:
+                    parts=dict(service_prepare_us=p['input_enter_us']-h['selected_us'],input_check_restore_us=p['input_exit_us']-p['input_enter_us'],handoff_us=n['enter_us']-p['input_exit_us'])
+                    end=n['enter_us']
+                else:
+                    parts=dict(service_prepare_us=p['input_enter_us']-h['selected_us'],input_forward_us=n['enter_us']-p['input_enter_us'],native_lock_wait_us=n['locked_us']-n['enter_us'],input_freeze_us=p['input_exit_us']-n['locked_us'])
+                    end=p['input_exit_us']
+                    if n['flags']&1 and p['input_exit_us']>n['eligible_us']:raise ValueError('input froze after native eligibility')
+                if sum(parts.values())!=end-h['selected_us']:raise ValueError('preparation partition does not balance')
                 result['records'].append(dict(kind=kind,slot=p['slot'],ticket=p['ticket'],classification='PREPARATION_OBSERVED',record=p,native=n,
-                    selected_us=h['selected_us'],wall_us=parts,selected_to_native_us=n['enter_us']-h['selected_us']))
+                    selected_us=h['selected_us'],wall_us=parts,selected_to_native_us=n['enter_us']-h['selected_us'],
+                    **(dict(version=2,partition_end='input_freeze',selected_to_eligible_us=n['eligible_us']-h['selected_us'] if n['flags']&1 else None) if version==2 else {})))
         if len(result['records'])!=count:raise ValueError('unrecognized preparation kind')
         result['observation_pass']=True
     except (ValueError,KeyError,TypeError) as e:result['error']=str(e)
     return result
 
 
-def linked_preparation(assembly,build):
+def preparation_compiled_valid(proof,version):
+    keys=({'two_input_clocks','one_metadata_lock','one_metadata_restore','original_owner_submit','selected_order','cold_report_no_clock'} if version==1 else
+        {'one_input_entry_clock','no_metadata_lock','no_metadata_restore','original_owner_submit','one_actual_owner_lock',
+         'freeze_after_lock','freeze_no_nested_lock_restore','freeze_no_indirect_alloc_log_queue','cold_report_no_clock'})
+    return (type(version) is int and version in (1,2) and isinstance(proof,dict) and
+        type(proof.get('version',1)) is int and proof.get('version',1)==version and
+        type(proof.get('checks')) is dict and set(proof['checks'])==keys and all(v is True for v in proof['checks'].values()))
+
+
+def linked_preparation(assembly,build,*,version=1):
     from kernel_context_evidence import image_layout,selected_functions
     from relay_budget_evidence import _sites
-    names=('submit_input','ws63_tx_submit_owned','service_native_prepare_point')
+    if type(version) is not int or version not in (1,2):raise ValueError('explicit input preparation version required')
+    names=('submit_input','ws63_tx_submit_owned','service_native_prepare_point')+(('ws63_tx_input_freeze',) if version==2 else ())
     selected=selected_functions(image_layout(build),assembly,names)
     code={n:v['instructions'] for n,v in selected.items()}
     calls=lambda n,c:_sites(code[n],c)
@@ -390,5 +410,18 @@ def linked_preparation(assembly,build):
         original_owner_submit=len(submits)==1,
         selected_order=bool(len(clocks)==2 and len(locks)==len(restores)==len(submits)==1 and clocks[0]<locks[0]<restores[0]<clocks[1]<submits[0]),
         cold_report_no_clock=not calls('service_native_prepare_point','uapi_tcxo_get_us'))
-    if not all(checks.values()):raise ValueError('input preparation linked clocks/owner failed '+repr(checks))
-    return dict(checks=checks,selected=selected,scope='sized instruction call-site order only, not full CFG/ROM/kernel timing or pointer dataflow proof',hardware_execution=False,full_acceptance=False)
+    if version==2:
+        owner_clocks=calls('ws63_tx_submit_owned','ws63_tx_attempt_clock')
+        owner_locks=calls('ws63_tx_submit_owned','__wrap_osal_irq_lock')+calls('ws63_tx_submit_owned','osal_irq_lock')
+        frozen=calls('ws63_tx_submit_owned','ws63_tx_input_freeze')
+        checks=dict(one_input_entry_clock=len(clocks)==1,no_metadata_lock=not locks,no_metadata_restore=not restores,
+            original_owner_submit=len(submits)==1,one_actual_owner_lock=len(owner_locks)==1,
+            freeze_after_lock=bool(len(frozen)==1 and len(owner_locks)==1 and len(owner_clocks)==3 and
+                owner_locks[0]<owner_clocks[1]<frozen[0]<owner_clocks[2]),
+            freeze_no_nested_lock_restore=not any(calls('ws63_tx_input_freeze',n) for n in
+                ('osal_irq_lock','__wrap_osal_irq_lock','osal_irq_restore','__wrap_osal_irq_restore')),
+            freeze_no_indirect_alloc_log_queue=not any((op=='jalr' and '<' not in arg) or
+                re.search(r'<[^>]*(?:alloc|printk|fsm_event|EventWrite)[^>]*>',arg) for _,op,arg in code['ws63_tx_input_freeze']),
+            cold_report_no_clock=not calls('service_native_prepare_point','uapi_tcxo_get_us'))
+    if not preparation_compiled_valid(dict(version=version,checks=checks),version):raise ValueError('input preparation linked clocks/owner failed '+repr(checks))
+    return dict(version=version,checks=checks,selected=selected,scope='sized instruction call-site order only, not full CFG/ROM/kernel timing or pointer dataflow proof',hardware_execution=False,full_acceptance=False)

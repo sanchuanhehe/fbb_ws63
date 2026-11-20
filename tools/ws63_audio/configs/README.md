@@ -408,3 +408,12 @@ serial_flash/control_campaign commands (these flash/reset the authorized boards)
 Two 3s source segments per endpoint and 40s observation are distinct durations.
 All quality/supply failures remain; a next role requires independent safe retirement.
 Inputs are matching frozen node1/2 SDK builds, outputs remain artifacts/ws63-audio.
+
+`pcm-input-single-lock.json`: same-source A(two metadata/native lock sections) and
+B(one final native owner lock), fixed ABBA and both role mappings, no retries.
+`arguments_A`/`arguments_B` are build_audio argument arrays; B adds one explicit
+flag, all media/window/cache/radio inputs remain identical. Reuse the existing
+flash/control driver (these commands flash/nRESET the authorized devices). Normal
+retirement and resource snapshots gate progression even after a quality failure.
+Preparation2 changes timestamp interleaving; compare selected-to-eligible and
+acceptance/consumption, with actual IRQ-exclusion duration reported separately.

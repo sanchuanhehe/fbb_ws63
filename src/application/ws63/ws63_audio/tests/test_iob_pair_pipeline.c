@@ -19,6 +19,7 @@ static unsigned app_received,app_consumed,app_sent,retirements;
 static unsigned use_window,direction_first;
 static ws63_service_timing timing;
 #ifdef WS63_AUDIO_PCM_TX_IRQ_COST
+static uint64_t bridge_irq_us;
 void (*g_pfnUsrTskSwitchHook)(uint32_t,uint32_t);
 void LOS_TaskSwitchHookReg(void (*hook)(uint32_t,uint32_t))
 {assert(depth);g_pfnUsrTskSwitchHook=hook;}
@@ -54,7 +55,7 @@ audio_result ws63_native_llcp_task_clock(uint16_t acb,uint32_t generation,audio_
     /* Synthetic IRQ input only, not a real dispatcher/timing measurement. */
     extern void OsIntConsumeTimeEnter(uint32_t,uint32_t),OsIntConsumeTimeExit(uint32_t,uint32_t);
     if(timing.borrowed_publish) {
-        irq=1;OsIntConsumeTimeEnter(77,10077);clock_us+=20;
+        irq=1;OsIntConsumeTimeEnter(77,10077);clock_us+=20;bridge_irq_us+=20;
         OsIntConsumeTimeExit(77,10077);irq=0;
     }
 #endif
@@ -464,7 +465,7 @@ int main(int argc,char **argv)
     if(use_window)assert(a.targeted && a.target_wire_counter==collection.first_pdu_counter && a.generated_us==clock_origin &&
         a.copy_begin_us==clock_origin+500
 #ifdef WS63_AUDIO_PCM_TX_IRQ_COST
-            +20 /* exactly the synthetic IRQ in bridge_clock, not a moved window */
+            +bridge_irq_us /* only the synthetic IRQ actually invoked by bridge_clock */
 #endif
             && a.accepted_us<=collection.group.through_us &&
         a.collect_after_us==collection.group.after_us && a.collect_through_us==collection.group.through_us);

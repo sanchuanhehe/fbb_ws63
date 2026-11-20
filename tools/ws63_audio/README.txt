@@ -8287,3 +8287,15 @@ Rejected TX residence (isolated BODY/MEDIA diagnostic, default OFF):
  nRESET on the two authorized serials. Reports appear only after normal retirement.
  Prefix at most16 attempts plus original accepted prefix, first4 rejection records;
  no new queue/PCM pool/credit, no deadline/radio change. Residence classes overlap.
+
+Input single-lock candidate (default OFF):
+ configs/pcm-input-single-lock.json freezes same-source A/B builds and ABBA role
+ diagnostics. B adds only --pcm-input-single-lock to the exact rejected-cost BODY/
+ MEDIA baseline. No new pool/credit/header/sender; actual metadata pointer/range/
+ EM exclusion and immutable receipt checks use one shared freeze implementation.
+ Preparation record2 orders input_enter <= native enter <= locked <= input_exit
+ <= eligible. Compare selected->eligible/publication, not an earlier entry marker
+ alone. Native acceptance still differs from retirement/air result/formal RX.
+ Dependencies/inputs/build commands remain build_audio/control_campaign above;
+ build/analysis do not touch devices, flash/campaign commands do flash/nRESET the
+ two authorized boards. Outputs remain artifacts/ws63-audio, no per-frame output.

@@ -1075,6 +1075,7 @@ def main():
     p.add_argument('--pcm-tx-checked-copy',action='store_true',help='isolated secure1440B or retained BODY: original memcpy_s backend; unchanged IRQ ownership/deadlines')
     p.add_argument('--pcm-rx-checked-copy',action='store_true',help='isolated retained BODY: reuse original synchronous checked EM RX copy, unchanged ownership/deadlines')
     p.add_argument('--pcm-ready-project',action='store_true',help='isolated retained BODY: complete actual standard SDU copy before live projection; unchanged r1/dispatch cutoff')
+    p.add_argument('--pcm-input-single-lock',action='store_true',help='isolated BODY/MEDIA: freeze single-PDU input under the existing final native owner lock; no early restore/relock')
     p.add_argument('--pcm-tx-irq-cost',action='store_true',help='isolated retained BODY accepted-prefix IRQ residency; pinned weak kernel hooks, no media policy change')
     p.add_argument('--pcm-tx-native-frontier',action='store_true',help='isolated MEDIA or secure pre-TX BODY diagnostic: existing last native TX attempt clocks across IRQ exclusion; no policy change')
     p.add_argument('--pcm-service-timing',action='store_true',help='isolated conditional A8ms/R6ms complete-SDU group collection and task r1 delivery; no calibrated clock/AUTO claim')
@@ -1101,7 +1102,7 @@ def main():
         if not a.pcm_body_periodic:p.error('--pcm-body-media-update requires the explicit periodic BODY profile')
         a.iob_media_update=True
     if a.pcm_body_periodic:
-        defaults=vars(p.parse_args([a.name]));allowed={'name','artifact_root','control_node','service_db','service_properties','service_config','pcm_body_media_update','iob_media_update','pcm_tx_reject_cost',
+        defaults=vars(p.parse_args([a.name]));allowed={'name','artifact_root','control_node','service_db','service_properties','service_config','pcm_body_media_update','iob_media_update','pcm_tx_reject_cost','pcm_input_single_lock',
             'service_channel','pcm_session','startup_policy','iob_open_lead_events','parent_timeout_ms','pcm_duration_ms',
             'pcm_body_periodic','pcm_body_due_first','pcm_stop_cancel','pcm_client_radio_role','pcm_host_continuation','pcm_controller_clock_capture','pcm_controller_clock_use','pcm_relay_source','pcm_post_tx_cost','pcm_source_handoff','pcm_restart','pcm_tx_checked_copy','pcm_rx_checked_copy','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us','pcm_pre_tx_ingress','pcm_tx_native_frontier','pcm_source_priority','pcm_body_control_service','pcm_tx_irq_cost','pcm_ready_project','pcm_host_stages','pcm_host_history'}
         if a.pcm_controller_clock_capture!=a.pcm_controller_clock_use:
@@ -1148,6 +1149,8 @@ def main():
         p.error('--pcm-source-priority requires isolated pre-TX BODY and native TX frontier evidence')
     if a.pcm_tx_reject_cost and not (a.pcm_body_media_update and a.pcm_tx_irq_cost and a.pcm_host_history):
         p.error('--pcm-tx-reject-cost requires exact BODY MEDIA/IRQ-cost/Host-history candidate')
+    if a.pcm_input_single_lock and not (a.pcm_body_media_update and a.pcm_tx_reject_cost):
+        p.error('--pcm-input-single-lock requires explicit BODY/MEDIA rejected-cost baseline')
     if a.pcm_body_control_service and not a.pcm_source_priority:
         p.error('--pcm-body-control-service requires the isolated source-priority BODY owner')
     if a.pcm_tx_block_start and not (a.pcm_body_periodic and a.pcm_body_task_service and a.pcm_secure and
@@ -1508,6 +1511,7 @@ def main():
     env['WS63_AUDIO_IOB_UPDATE_EMPTY']=str(int(a.iob_update_empty))
     env['WS63_AUDIO_IOB_MEDIA_UPDATE']=str(int(a.iob_media_update))
     env['WS63_AUDIO_PCM_TX_REJECT_COST']=str(int(a.pcm_tx_reject_cost))
+    env['WS63_AUDIO_PCM_INPUT_SINGLE_LOCK']=str(int(a.pcm_input_single_lock))
     env['WS63_AUDIO_PCM_BODY_MEDIA_UPDATE']=str(int(a.pcm_body_media_update))
     env['WS63_AUDIO_IOB_RUNTIME_EXERCISE']=str(int(a.iob_runtime_exercise))
     env['WS63_AUDIO_PCM_RECEIVE_CACHE_MS']=str(a.pcm_receive_cache_ms or 0)
@@ -1606,7 +1610,8 @@ def main():
         raise RuntimeError('application/radio role compiled/manifest mismatch')
     if (b'HOST_CONTINUATION version=1' in raw.read_bytes())!=a.pcm_host_continuation:
         raise RuntimeError('Host continuation compiled/manifest mismatch')
-    if (b'SERVICE_TX_PREPARE version=1' in raw.read_bytes())!=bool(a.pcm_tx_native_frontier and a.pcm_body_periodic):
+    prepare_version=2 if a.pcm_input_single_lock else 1
+    if (f'SERVICE_TX_PREPARE version={prepare_version}'.encode() in raw.read_bytes())!=bool(a.pcm_tx_native_frontier and a.pcm_body_periodic) or (f'SERVICE_TX_PREPARE version={3-prepare_version}'.encode() in raw.read_bytes()):
         raise RuntimeError('BODY TX preparation marker/selection mismatch')
     if (b'SERVICE_ACCEPT_FRONTIER_SCOPE version=1' in raw.read_bytes())!=a.pcm_tx_native_frontier:
         raise RuntimeError('accepted TX prefix metadata/compiled record mismatch')
@@ -2197,10 +2202,10 @@ def main():
             (out/'tx-copy-link-audit.json').write_text(json.dumps(linked_copy(disassembly,composition=a.pcm_body_periodic),indent=2)+'\n')
         if a.pcm_tx_native_frontier:
             from tx_acceptance_evidence import linked_native_frontier
-            (out/'tx-native-frontier-link-audit.json').write_text(json.dumps(linked_native_frontier(disassembly),indent=2)+'\n')
+            (out/'tx-native-frontier-link-audit.json').write_text(json.dumps(linked_native_frontier(disassembly,input_single_lock=a.pcm_input_single_lock),indent=2)+'\n')
         if a.pcm_tx_native_frontier and a.pcm_body_periodic:
             from tx_acceptance_evidence import linked_preparation
-            (out/'tx-prepare-link-audit.json').write_text(json.dumps(linked_preparation(disassembly,out),indent=2)+'\n')
+            (out/'tx-prepare-link-audit.json').write_text(json.dumps(linked_preparation(disassembly,out,version=2 if a.pcm_input_single_lock else 1),indent=2)+'\n')
         if a.pcm_tx_irq_cost:
             from kernel_context_evidence import audit_irq_cost
             (out/'tx-irq-cost-link-audit.json').write_text(json.dumps(audit_irq_cost(out,rejected=a.pcm_tx_reject_cost),indent=2)+'\n')
@@ -2334,7 +2339,8 @@ def main():
         'pcm_host_continuation_version':int(a.pcm_host_continuation),
         'pcm_body_due_first_version':int(a.pcm_body_due_first),
         'pcm_body_controller_version':int(a.pcm_body_periodic and a.pcm_controller_clock_use),
-        'pcm_tx_prepare_version':int(a.pcm_tx_native_frontier and a.pcm_body_periodic),
+        'pcm_tx_prepare_version':2 if a.pcm_input_single_lock else int(a.pcm_tx_native_frontier and a.pcm_body_periodic),
+        'pcm_input_single_lock_version':int(a.pcm_input_single_lock),
         'pcm_source_partial_version':int(a.pcm_relay_source),
         'pcm_source_job_version':2 if a.pcm_relay_source else 1 if a.pcm_source_jobs else 0,
         'pcm_source_priority_version':int(a.pcm_source_priority),

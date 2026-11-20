@@ -1209,9 +1209,15 @@ static __attribute__((noinline)) void service_clock_rescue_point(unsigned slot,c
 static __attribute__((noinline)) void service_native_prepare_point(unsigned kind,unsigned slot,
     uint32_t stream,uint32_t ticket,audio_result read,const ws63_native_tx_attempt *a)
 {
+#ifdef WS63_AUDIO_PCM_INPUT_SINGLE_LOCK
+    osal_printk("[AUDIOPCM] SERVICE_TX_PREPARE version=2 kind=%u slot=%u parent=%u generation=%u ticket=%u read=%d valid=%u input_enter_us=%llu input_exit_us=%llu clocks=2 scope=input-freeze-inside-native-owner irq=0\r\n",
+        kind,slot,channel.generation,stream,ticket,read,a->valid,
+        (unsigned long long)a->input_enter_us,(unsigned long long)a->input_exit_us);
+#else
     osal_printk("[AUDIOPCM] SERVICE_TX_PREPARE version=1 kind=%u slot=%u parent=%u generation=%u ticket=%u read=%d valid=%u input_enter_us=%llu input_exit_us=%llu clocks=2 scope=task-wall-includes-IRQ-restore irq=0\r\n",
         kind,slot,channel.generation,stream,ticket,read,a->valid,
         (unsigned long long)a->input_enter_us,(unsigned long long)a->input_exit_us);
+#endif
 }
 #endif
 static __attribute__((noinline)) void service_native_rejection_point(unsigned slot,const ws63_service_timing_rejection *p)

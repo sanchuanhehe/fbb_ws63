@@ -630,13 +630,43 @@ audio_result ws63_native_tx_attempt_read(uint16_t h,uint32_t g,uint32_t source,u
 typedef struct {
     ws63_native_tx_input input;
     uint64_t received_after_us;
+    ws63_native_tx_pair_window frozen_window;
+#ifdef WS63_AUDIO_PCM_INPUT_SINGLE_LOCK
+    /* Stack-only request, consumed under the SAME final native owner lock.
+     * Neither borrowed metadata pointer enters a slot or survives return. */
+    const ws63_native_tx_input *borrowed_input;
+    const ws63_native_tx_pair_window *borrowed_window;
+#endif
 #if defined(WS63_AUDIO_PCM_TX_NATIVE_FRONTIER) && defined(WS63_AUDIO_PCM_BODY_PERIODIC)
     uint64_t input_enter_us,input_exit_us;
 #endif
 } ws63_tx_composition;
+/* One validation implementation for the original two-lock path and the
+ * selected same-owner transaction. Caller holds the native metadata lock. */
+static __attribute__((noinline)) audio_result ws63_tx_input_freeze(ws63_tx_composition *c,
+    const ws63_native_tx_input *input,const ws63_native_tx_pair_window *window,uint64_t generated,uint64_t deadline)
+{
+    if(!drain_output(input,sizeof(*input)) || overlaps(input,sizeof(*input),(const void *)EM_BASE,g_em_size) ||
+       (window && (!drain_output(window,sizeof(*window)) || overlaps(window,sizeof(*window),(const void *)EM_BASE,g_em_size))))
+        return AUDIO_E_ARGUMENT;
+    c->input=*input;c->received_after_us=0;
+    if(window){c->frozen_window=*window;c->received_after_us=c->frozen_window.received_after_us;}
+    const ws63_native_tx_input *f=&c->input;
+    uint16_t payload=f->prefix_length<=f->length?(uint16_t)(f->length-f->prefix_length):0;
+    if(f->prefix_length>sizeof(f->prefix) || f->prefix_length>f->length ||
+       (payload && (!f->data || payload>UINTPTR_MAX-(uintptr_t)f->data ||
+        !drain_output(f->data,payload) || overlaps(f->data,payload,(const void *)EM_BASE,g_em_size))))return AUDIO_E_ARGUMENT;
+    const ws63_native_tx_pair_window *w=&c->frozen_window;
+    if(window && (w->target.bounded!=1 || !w->received_before_us ||
+       w->target.counter>=(UINT64_C(1)<<39)-1u || w->target.after_us>=w->target.through_us ||
+       w->target.through_us>deadline || w->received_after_us<w->received_before_us || generated>w->received_before_us))return AUDIO_E_ARGUMENT;
+    if(window && w->received_before_us<=w->target.after_us)return AUDIO_E_BUSY;
+    if(window && w->received_after_us>w->target.through_us)return AUDIO_E_TIMEOUT;
+    return AUDIO_OK;
+}
 static __attribute__((noinline)) audio_result ws63_tx_submit_owned(uint16_t h,uint32_t gen,uint32_t ticket,const uint8_t *data,uint16_t len,
     uint32_t source_generation,uint64_t generated,uint64_t deadline,const ws63_native_tx_window *window,
-    const ws63_tx_composition *composition)
+    ws63_tx_composition *composition)
 {
     int targeted=window!=NULL;uint64_t target=window?window->counter:0;
 #ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
@@ -647,6 +677,20 @@ static __attribute__((noinline)) audio_result ws63_tx_submit_owned(uint16_t h,ui
     uint64_t locked=ws63_tx_attempt_clock();
 #endif
     audio_result r=access(h,gen);slot *s=NULL;
+#ifdef WS63_AUDIO_PCM_INPUT_SINGLE_LOCK
+    if(composition) {
+        if(r==AUDIO_OK)r=ws63_tx_input_freeze(composition,composition->borrowed_input,composition->borrowed_window,generated,deadline);
+        /* Same pre-native rejection as the historical metadata wrapper: no
+         * attempt/order/slot/credit was published. Do not read an unfrozen row. */
+        if(r!=AUDIO_OK){osal_irq_restore(k);return r;}
+        ticket=composition->input.ticket;data=composition->input.data;len=composition->input.length;
+        window=composition->borrowed_window?&composition->frozen_window.target:NULL;
+        targeted=window!=NULL;target=window?window->counter:0;
+#if defined(WS63_AUDIO_PCM_TX_NATIVE_FRONTIER) && defined(WS63_AUDIO_PCM_BODY_PERIODIC)
+        composition->input_exit_us=ws63_tx_attempt_clock();
+#endif
+    }
+#endif
 #ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
     if(r==AUDIO_OK) {
         attempt=ws63_tx_attempt_start(h,gen,source_generation,ticket,entered,locked);
@@ -916,32 +960,19 @@ static audio_result submit_input(uint16_t h,uint32_t gen,const ws63_native_tx_in
 {
     if(!input || !source || sizeof(*input)>UINTPTR_MAX-(uintptr_t)input ||
        (window && sizeof(*window)>UINTPTR_MAX-(uintptr_t)window))return AUDIO_E_ARGUMENT;
+#ifdef WS63_AUDIO_PCM_INPUT_SINGLE_LOCK
+    ws63_tx_composition composition={.borrowed_input=input,.borrowed_window=window};
+#if defined(WS63_AUDIO_PCM_TX_NATIVE_FRONTIER) && defined(WS63_AUDIO_PCM_BODY_PERIODIC)
+    composition.input_enter_us=ws63_tx_attempt_clock();
+#endif
+    return ws63_tx_submit_owned(h,gen,0,NULL,0,source,generated,deadline,NULL,&composition);
+#else
     ws63_tx_composition composition;
-    ws63_native_tx_pair_window receipt;
 #if defined(WS63_AUDIO_PCM_TX_NATIVE_FRONTIER) && defined(WS63_AUDIO_PCM_BODY_PERIODIC)
     uint64_t input_enter=ws63_tx_attempt_clock();
 #endif
     unsigned key=osal_irq_lock();audio_result r=access(h,gen);
-    if(r==AUDIO_OK && (!drain_output(input,sizeof(*input)) ||
-       overlaps(input,sizeof(*input),(const void *)EM_BASE,g_em_size) ||
-       (window && (!drain_output(window,sizeof(*window)) || overlaps(window,sizeof(*window),(const void *)EM_BASE,g_em_size)))))r=AUDIO_E_ARGUMENT;
-    if(r==AUDIO_OK) {
-        /* Copy only after validating metadata ownership. No caller pointer
-         * enters the native queue; the sole submit retains original checks. */
-        composition.input=*input;composition.received_after_us=0;
-        if(window){receipt=*window;composition.received_after_us=receipt.received_after_us;}
-        const ws63_native_tx_input frozen=composition.input;
-        uint16_t payload=frozen.prefix_length<=frozen.length?(uint16_t)(frozen.length-frozen.prefix_length):0;
-        if(frozen.prefix_length>sizeof(frozen.prefix) || frozen.prefix_length>frozen.length ||
-           (payload && (!frozen.data || payload>UINTPTR_MAX-(uintptr_t)frozen.data ||
-            !drain_output(frozen.data,payload) || overlaps(frozen.data,payload,(const void *)EM_BASE,g_em_size))))r=AUDIO_E_ARGUMENT;
-        else if(window && (receipt.target.bounded!=1 || !receipt.received_before_us ||
-           receipt.target.counter>=(UINT64_C(1)<<39)-1u || receipt.target.after_us>=receipt.target.through_us ||
-           receipt.target.through_us>deadline || receipt.received_after_us<receipt.received_before_us ||
-           generated>receipt.received_before_us))r=AUDIO_E_ARGUMENT;
-        else if(window && receipt.received_before_us<=receipt.target.after_us)r=AUDIO_E_BUSY;
-        else if(window && receipt.received_after_us>receipt.target.through_us)r=AUDIO_E_TIMEOUT;
-    }
+    if(r==AUDIO_OK)r=ws63_tx_input_freeze(&composition,input,window,generated,deadline);
     osal_irq_restore(key);
 #if defined(WS63_AUDIO_PCM_TX_NATIVE_FRONTIER) && defined(WS63_AUDIO_PCM_BODY_PERIODIC)
     composition.input_enter_us=input_enter;composition.input_exit_us=ws63_tx_attempt_clock();
@@ -953,7 +984,8 @@ static audio_result submit_input(uint16_t h,uint32_t gen,const ws63_native_tx_in
      * data remains borrowed immutable until this synchronous copy returns. */
     if(r!=AUDIO_OK)return r;
     return ws63_tx_submit_owned(h,gen,composition.input.ticket,composition.input.data,composition.input.length,
-        source,generated,deadline,window?&receipt.target:NULL,&composition);
+        source,generated,deadline,window?&composition.frozen_window.target:NULL,&composition);
+#endif
 }
 audio_result ws63_native_tx_submit_input_window(uint16_t h,uint32_t gen,const ws63_native_tx_input *input,
     uint32_t source,uint64_t generated,uint64_t deadline,const ws63_native_tx_pair_window *window)
