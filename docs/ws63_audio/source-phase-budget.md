@@ -285,3 +285,121 @@ fields parser; corrected without loosening its exact marker comparison and
 retained the initial failure. No new SDK/HIL result yet.
 
 SDK freeze (source212c1d49): all4 same-source A/B node1/2 builds passed77 linked audits each. Full manifests/ELF/map/sign/linked.asm and hashes are retained in source-slack-sdk-20261120-r1/freeze-summary.json and build-source-slack-*. Component SRAM input sum155912B, selected OPEN2912B; selected RX capture/projection608/576B, submit192/224B. A/B source_window128B,plan_source_phase112B,source-phase model80B. These are selected static paths, not complete task/ROM/IRQ/context bounds. Two current-tool whole-JSON replays of old channel-site runs match exactly and retain FAIL (source-slack-software.../legacy-replays.json). Hardware not yet executed; next frozen ABBA is immediate, subject to actual old receipt/ELF quiet preflight.
+
+
+Frozen ABBA hardware results, completed 2026-11-21
+-------------------------------------------------
+Source212c1d49, SDK freeze b0fd116c. Four fixed rounds attempted/completed,
+zero retries. Firmware construction started2026-11-20; artifact path dates
+remain frozen20261120. This is a finite source-placement experiment, not PCM
+qualification, source WCET proof or RF/third-party interoperability.
+
+Each endpoint ran2 nominal3s sources. Sixteen actual first→last generation
+spans were2.987535..3.050017s;40s is only the observation window. Do not combine
+these separate sources into one continuous run. Both normal OPEN/MEDIA actual
+readback and first8 event map identities passed each round. Candidate marker,
+independent feasible-grid minimum250us, and absolute source origin agreed.
+Original selected phase was2000us. Recorded conditional collection slack
+~0.35ms→~2.1ms is arithmetic over the current projection, not a physical bound.
+All A/R/r1/cache/local2ms/credit/PHY/event/PCM/BODY/storage settings stayed
+fixed. The actual56B OPEN agrees between endpoints per round; instant values
+naturally differ across rounds.
+
+| Round | Policy, T/G | Public SDUs | Local expired | Other TX failed | Formal valid | Consumed | STOP after-callback cancel | Zero |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 | A, T301/G305 | 1199 | 464 | 14 | 611 | 601 | 10 | 577 |
+| 2 | B, T301/G305 | 1171 | 360 | 54 | 632 | 623 | 9 | 553 |
+| 3 | B, T305/G301 | 1195 | 312 | 41 | 715 | 706 | 9 | 466 |
+| 4 | A, T305/G301 | 1193 | 446 | 27 | 616 | 610 | 6 | 571 |
+
+A totals: public2392,expired910,other failed41,skipped23,formal1227=consumed1211
++STOP16,zeros1148. B: public2366,expired672,other failed95,skipped52,
+formal1347=consumed1329+STOP18,zeros1019. These are finite aggregates with
+unequal actual production, not a stable delivery-rate or latency guarantee.
+Same T301/G305 pair: expiry T394→325,G70→35; formal611→632.
+Other mapping (B round3 then A round4): T305 expiry259 vs242 (worse for B),
+G30153 vs204 (better); formal715 vs616, but G301 receives260 vs266.
+Do not hide these direction-specific tradeoffs behind the totals.
+
+Unknown native-TX→peer-offered gaps: A22/B25; raw native error descriptors
+A26/B34, not proven one-to-one with those gaps or particular PHY causes.
+RX clock/other rejects A90/B111, Host admission late A63/B88, dispatch late
+A26/B10 remain independent. Source skipped23→52 and other TX failures41→95
+must be explained before any promotion; do not rename them NO_CREDIT, RF
+loss, MIC, flush or timeout without their own evidence. Public TX_REJECT
+credit/full/state/busy/expired counters were0 in these eight terminal reports;
+that does not classify every asynchronous failed completion.
+
+New accounting boundary (original FAIL and initial review retained): round3
+T305 PERIODIC_PUSH accepted459,dispatch458. CYCLE_TRANSPORT explicitly has
+rx_cancelled1; audio_periodic_stop() increments cancelled for each active
+assembler slot before clearing it. Classify as one assembler slot cancelled
+before formal callback, separately from nine already-delivered STOP tail
+cancels in that round. Exact SDU/decision time/which stop occurrence remain
+unknown. It is neither air loss nor successful formal delivery/consumption.
+The initial review incorrectly assumed every accepted slot had dispatched;
+its assertion/log and recipe are saved in source-slack-sdk.../review-initial.py
+and hardware-review-initial.log. Corrected offline accounting uses the existing
+parent-cumulative cancelled counter; production code, original control JSON,
+verdicts and thresholds were not changed. Count closure is not per-frame
+zero or cancellation attribution.
+
+All four original quality results remain FAIL. G's empty-tail/nonempty-DRAIN
+coverage fails each round; original periodic_restart_lifecycle_observed stays
+false. Standard STOP/START and RELEASE control/resource observations are not
+complete drain-policy coverage,1000-cycle or fault recovery qualification.
+All eight endpoints have normal native fences,final resource fields0,credit2,
+crypto worker allocation=deletion=free1,pending/faults0 and CPU resumed.
+3040 safely retired native TXs are UNCONFIRMED, not confirmed air success.
+Reported application content-error/duplicate/ISR counters0;32 retained callback
+CRC samples independently match the deterministic peer source. Full on-air
+content/header ownership is not proved by these samples. Finite measured Host
+peak4116/8192B is below the7168 engineering gate, not an IRQ/ROM/exception bound.
+Cold first-core/channel-fault diagnostics were not exercised; old faults are
+still open. No claims of calibrated end-to-end or improved playback latency.
+
+Current installed images: A original latest-feasible phase, node1=T23121305,
+node2=G23121301. Both normal RELEASE/quiet/CPU resumed. Use actual
+readiness-source-slack-20261120-r1/round-04.json flashes[*]/metadata.json and
+build-source-slack-a-node1/2-20261120-r1 ELF for next preflight; do not reuse
+older channel-site receipts. Signed firmware SHA-256:
+  A node1: bb45a9163b11d0fea7fff9b8e07109aff1eb3c337344e362223572227e5594a3
+  A node2: 24d37a3439184781eede9f3b4e6e191d1e7776f867bd3ace501a9a75265b5a78
+  B node1: 86aad04c25607601752caeb772845ac07bed544a2849e57534d77adf41bdf057
+  B node2: f47ee8bc88b50a6d24ea75a15212c2a252132fb49e41ef6c25f6d7e41a305d08
+
+Evidence and reproduction (read-only unless the hardware driver is invoked):
+  readiness-source-slack-20261120-r1/matrix-plan.json,candidate-freeze.json,
+    driver.py,launch.py,round-01..04.json,terminal-state.json and selected UART.
+  source-slack-hardware-20261120-r1/summary.json,review.py,observer-source/,
+    external-readonly-deps/,01..04-original-replay.json,phase-update.json.
+  python3 artifacts/ws63-audio/source-slack-hardware-20261120-r1/review.py
+  python3 artifacts/ws63-audio/source-slack-hardware-20261120-r1/reproduce.py
+The frozen campaign module hashes and all4 whole JSON results are independently
+verified; original FAILs are identical.17 output hashes remain byte-identical
+after cache deletion. Hardware driver WILL flash/reset only authorized301/305;
+it is a fixed campaign recipe, not an invitation to retry existing output dirs.
+
+Cleanup: 261974383 logical bytes from exact completed untracked
+SDK output and own /tmp CMake cache only; active-reference checks empty, build
+cache sign hash matched the retained A/node2 image. Inventory/CMake settings
+are in source-slack-cleanup-20261120-r1. All firmware/raw/failed evidence/vendor
+libraries and unrelated /tmp RX research retained. Root free space~230GiB.
+Input index has5000 files, SHA-256 8857f0892507aac72dcd8bf1ec7d79cbef90d7e1f781762c9c220c878a204393;
+all2538 previous-index files were rehashed unchanged.
+
+Decision/next safe boundary: do not promote; default remains LATEST. Local
+phase placement alone is insufficient and shifts failures between stages/
+directions. Preserve the candidate as a controlled diagnostic. Next use these
+same source/native/Host records to explain increased source skips and failed
+submissions, then address measured waits rather than move r1 or enlarge any
+queue/cache/credit. Follow normal negotiation for any future A/R/period/radio
+change. High-format/low-latency/AUTO, continuous supply, STOP drain/zero-frame
+attribution, recovery/security/SLE,RF/third-party/calibrated E2E and long tests
+remain ACTIVE/incomplete under the existing M0–M5 goal.
+
+Static stack correction for this candidate: compared with the prior frozen
+channel-site image, source_window112→128B and plan_source_phase96→112B;
+audio_iob_source_phase_measure remains80B. A/B match each other, but the shared
+request's objective field costs16B at each of those caller frames. Do not read
+A/B equality as zero overhead relative to the old firmware.

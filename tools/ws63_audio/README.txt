@@ -1,3 +1,12 @@
+2026-11-21 source-slack fixed ABBA result
+  Four rounds/0 retries executed, all original quality FAIL. Candidate reduces
+  total local expiry but increases source skips/other TX failures; no promotion.
+  One assembler cancellation is separate from formal callback tail cancels;
+  exact SDU/time unknown. Freeze/commands/hashes/review/reproduction and current
+  A T305/G301 image receipts are in docs/ws63_audio/source-phase-budget.md.
+  Read-only review/reproduce recipes preserve original results. Hardware driver
+  flashes/resets301/305 and must start from verified retirement, not reused dirs.
+
 2026-11-20 local source residual-budget objective
   --pcm-source-slack is a default-OFF isolated prepared PSK4M relay candidate.
   Reuses the collection/RX phase calculator; minimizes feasible local phase,
