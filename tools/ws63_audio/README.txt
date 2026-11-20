@@ -8611,3 +8611,16 @@ supplement.py会短halt/resume，仅按对应receipt/ELF使用，不应当作普
 当前两板B node1 T301/node2 G305，原matrix后3轮未执行；资源补证与未触发不降原门槛。
 详docs/ws63_audio/source-host-job-budget.md最新节。固件/原日志/失败保留，清理仅本轮
 438016183B已完成可重建缓存；4输出重放相同、4500输入SHA及旧2406重核。
+
+双端资源收尾API periodic_native_snapshot.capture_pair_resources(requests,output,
+body_restart=True,fault_public=False,crypto_worker=False)：requests必须恰好包含301/305
+两个serial/build/flash_record。先分别执行既有同步资源snapshot，再交回调用者解析
+media owner/READY/时序；首端缺owner、终态读取异常或不静止不抑制另一端取证。
+写pair-resources.json和两份快照，每步持久化。它会短halt/只读SRAM/resume，绝不
+烧录、复位、释放、调用固件或重试；没有自设轮询超时，不杀活进程。取消仍向上传递。
+complete表示两次快照返回，resources_quiet/CPU_resumed独立；不授予下一轮，不证明
+PCM、credit池生命周期、全Controller fencing或正常协议通过。每端保留原candidate/
+ELF/flash元数据、固定SRAM/大小白名单，输入授权范围不扩展。使用前核对无活动实验。
+单测：python3 -m unittest discover -s tools/ws63_audio -p test_periodic_native_snapshot.py
+24项离线测试覆盖首端缺owner/读取失败/不静止、取消、错误设备/参数在访问前拒绝。
+2026-11-21全工具1630项通过；硬件待在下一正常安全边界复用，未因此重跑中止BAAB。

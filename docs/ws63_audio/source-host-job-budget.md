@@ -409,3 +409,15 @@ RELEASE、native LATE、旧298/300缺口、安全/SLE/长测或时延，不把�
 保持默认OFF、F=B+4/D=F+3/BODY3、320PCM/MIC、align4/EM/原地址/安全退休、缓存/
 r1/2ms/credit/无线不变。唯一空口owner/RF309/第三方、校准E2E、原高格式低时延/AUTO/
 安全恢复/SLE/长测及M0～M5仍未完成，goal ACTIVE。
+
+## 2026-11-21 双端收尾顺序修复（不改固件）
+
+接24ab56c7。把缺scope导致第二端未取证的修复落入现有periodic_native_snapshot工具：
+capture_pair_resources严格绑定301/305与各自build/receipt，只做两次既有阻塞快照。
+先完成两端资源观测，再由调用者做owner/READY/时序解释。首端终态错误/不静止仍
+保存并取另一端；中断/退出不吞掉，没有自动重试/复位/资源清零/活进程超时终止。
+逐端记录capturing/observed/observation_error；缺证据仍false，不补造scope或成功。
+这是现有工具的小收尾API，不是新增协议队列/媒体任务/监督框架。24项工具单测及
+全1630工具通过，证据pair-retirement-software-20261121-r1；未改C/SDK/线上参数，
+无需重建四固件。原4500封存输入不改；此新工具还没有新双端硬件结果，后续安全
+preflight直接复用，不以模型覆盖实际readback。已中止BAAB不续跑，goal ACTIVE。

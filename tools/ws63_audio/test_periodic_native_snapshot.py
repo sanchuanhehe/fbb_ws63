@@ -203,4 +203,64 @@ class SnapshotTests(unittest.TestCase):
             small=dict(v);small.pop(k);self.assertFalse(frozen_outcomes(small,True)['observation_pass'])
 
 
+
+class PairResourceTests(unittest.TestCase):
+    def run_pair(self,side_effect):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import periodic_native_snapshot as module
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary);(root/'artifacts').mkdir()
+            requests=[dict(serial=sn,build=root/sn,flash_record=root/(sn+'.json'))
+                for sn in ('23121301','23121305')]
+            with patch.object(module,'ROOT',root),patch.object(module,'capture',side_effect=side_effect) as mocked:
+                result=module.capture_pair_resources(requests,root/'artifacts'/'pair',crypto_worker=True)
+                saved=__import__('json').loads((root/'artifacts/pair/pair-resources.json').read_text())
+                self.assertEqual(saved,result);return result,mocked.call_args_list
+
+    def test_missing_first_owner_does_not_gate_second_capture(self):
+        # Owner parsing belongs AFTER this API. This first snapshot deliberately
+        # contains no media owner/timing/pool; it is not PCM/credit qualification.
+        r,calls=self.run_pair([dict(quiet=True,resumed=True,values={}),
+            dict(quiet=True,resumed=True,values={'tx_active':0})])
+        self.assertEqual(len(calls),2);self.assertTrue(r['completed']);self.assertTrue(r['resources_quiet'])
+        self.assertTrue(r['CPU_resumed']);self.assertFalse(r['full_acceptance'])
+        for call in calls:
+            self.assertIs(call.args[4],False)
+            self.assertEqual(call.kwargs,dict(body_restart=True,fault_public=False,crypto_worker=True))
+
+    def test_terminal_first_capture_error_preserves_second_and_fails(self):
+        r,calls=self.run_pair([ValueError('missing layout'),dict(quiet=True,resumed=True,values={})])
+        self.assertEqual(len(calls),2);self.assertFalse(r['completed']);self.assertFalse(r['resources_quiet'])
+        self.assertFalse(r['CPU_resumed']);self.assertEqual(r['boards']['23121301']['phase'],'observation_error')
+        self.assertTrue(r['boards']['23121305']['quiet'])
+
+    def test_unquiet_first_board_is_not_cleaned_or_ignored(self):
+        r,calls=self.run_pair([dict(quiet=False,resumed=True,values={'tx_active':1}),
+            dict(quiet=True,resumed=True,values={})])
+        self.assertEqual(len(calls),2);self.assertTrue(r['completed']);self.assertFalse(r['resources_quiet'])
+        self.assertTrue(r['CPU_resumed']);self.assertEqual(r['boards']['23121301']['values']['tx_active'],1)
+
+    def test_interrupt_is_not_converted_to_a_terminal_observation(self):
+        with self.assertRaises(KeyboardInterrupt):self.run_pair([KeyboardInterrupt(),dict(quiet=True,resumed=True)])
+
+    def test_bad_pair_or_destination_never_touches_target(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import periodic_native_snapshot as module
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary);(root/'artifacts').mkdir()
+            good=[dict(serial=sn,build=root/sn,flash_record=root/(sn+'.json')) for sn in ('23121301','23121305')]
+            bad=[good[:1],good+[good[0]],[good[0],good[0]],
+                [good[0],dict(good[1],serial='23121309')],[good[0],dict(good[1],unknown=1)]]
+            with patch.object(module,'ROOT',root),patch.object(module,'capture') as mocked:
+                for requests in bad:
+                    with self.assertRaises(ValueError):module.capture_pair_resources(requests,root/'artifacts/pair')
+                with self.assertRaises(ValueError):module.capture_pair_resources(good,root/'outside')
+                for options in (dict(body_restart=1),dict(crypto_worker=1),dict(fault_public=None)):
+                    with self.assertRaises(ValueError):module.capture_pair_resources(good,root/'artifacts/pair',**options)
+                mocked.assert_not_called()
+
 if __name__=='__main__':unittest.main()

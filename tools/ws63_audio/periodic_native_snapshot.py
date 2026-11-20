@@ -322,6 +322,51 @@ def capture(serial,build,out,flash_record,periodic,*,body_restart=False,fault_pu
     return report
 
 
+
+def capture_pair_resources(requests,output,*,body_restart=True,fault_public=False,crypto_worker=False):
+    """Retire observations before parsing owners; never grants another round.
+
+    Exactly the authorized pair. Each capture is the existing blocking bounded
+    halt/read/resume operation. A terminal capture error or unquiet observation
+    must not suppress the other board's observation. No timers,retries,resets,
+    memory writes,application calls or owner/media interpretation are added.
+    KeyboardInterrupt/SystemExit still propagate. Snapshot failure is evidence
+    failure,not proof of a corrupt resource or a successful lifecycle.
+    """
+    if body_restart is not True or type(fault_public) is not bool or type(crypto_worker) is not bool:
+        raise ValueError('explicit retained BODY resource pair and typed options required')
+    if not isinstance(requests,(list,tuple)) or len(requests)!=2 or any(
+        not isinstance(q,dict) or set(q)!={'serial','build','flash_record'} for q in requests):
+        raise ValueError('two explicit serial/build/flash_record requests required')
+    if {q['serial'] for q in requests}!={'23121301','23121305'}:
+        raise ValueError('exact authorized pair required before target access')
+    output=Path(output).resolve()
+    if not output.is_relative_to(ROOT/'artifacts'):
+        raise ValueError('fresh artifact output required')
+    normalized=[dict(serial=q['serial'],build=str(Path(q['build']).resolve()),
+        flash_record=str(Path(q['flash_record']).resolve())) for q in requests]
+    output.mkdir(exist_ok=False);shutil.copy2(__file__,output/'driver.py')
+    report=dict(version=1,requests=normalized,boards={},completed=False,resources_quiet=False,
+        CPU_resumed=False,scope=capture_pair_resources.__doc__,full_acceptance=False)
+    def save():
+        (output/'pair-resources.json').write_text(json.dumps(report,indent=2)+'\n')
+    save()
+    for q in normalized:
+        sn=q['serial'];report['boards'][sn]=dict(phase='capturing',quiet=False,resumed=False);save()
+        try:
+            result=capture(sn,Path(q['build']),output/sn,Path(q['flash_record']),False,
+                body_restart=True,fault_public=fault_public,crypto_worker=crypto_worker)
+            report['boards'][sn]=dict(phase='observed',snapshot=str(output/sn/'snapshot.json'),
+                quiet=result.get('quiet') is True,resumed=result.get('resumed') is True,
+                values=result.get('values',{}))
+        except Exception as error:
+            report['boards'][sn]=dict(phase='observation_error',quiet=False,resumed=False,error=repr(error))
+        save()
+    report['completed']=all(q['phase']=='observed' for q in report['boards'].values())
+    report['resources_quiet']=all(q['quiet'] for q in report['boards'].values())
+    report['CPU_resumed']=all(q['resumed'] for q in report['boards'].values())
+    save();return report
+
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('serial',choices=('23121301','23121305'))
     p.add_argument('build',type=Path);p.add_argument('output',type=Path);p.add_argument('--flash-record',required=True,type=Path)
