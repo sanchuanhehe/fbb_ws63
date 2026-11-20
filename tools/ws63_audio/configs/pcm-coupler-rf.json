@@ -1,0 +1,98 @@
+{
+  "version": 1,
+  "scope": "Normal linked periodic PCM through309 coupler; first fixed limited-band RF responsibility discrimination,not factory TX or interoperability qualification",
+  "source_build_commit": "9ecfbd1b",
+  "sdk_freeze_commit": "9daf54f5",
+  "readiness": "artifacts/ws63-audio/rf-coupler-readiness-20261121-r1/ws63-309-readiness.json",
+  "participants": [
+    "23121309",
+    "23121301"
+  ],
+  "requires_explicit_309_audio_authorization": true,
+  "persistent_E310_boot_write": false,
+  "rounds": [
+    {
+      "index": 1,
+      "G": "23121309",
+      "T": "23121301"
+    },
+    {
+      "index": 2,
+      "G": "23121301",
+      "T": "23121309"
+    },
+    {
+      "index": 3,
+      "G": "23121309",
+      "T": "23121301"
+    },
+    {
+      "index": 4,
+      "G": "23121301",
+      "T": "23121309"
+    }
+  ],
+  "source_ms_per_stream": 3000,
+  "streams_per_endpoint": 2,
+  "observation_s": 40,
+  "hardware_retries": 0,
+  "hold": [
+    "16kHz LE16 mono320B/10ms",
+    "standard periodic BODY3/native323/MIC4",
+    "F=B+4 D=F+3 P0=B+2",
+    "align4/EM overlap/capacity/rollback/address restoration/safe retirement",
+    "existing source-slack2 candidate/nonce/PSK4M profile",
+    "60ms cache/r1/local2ms/credit2",
+    "normal hopping and parent classification,not a fixed source channel"
+  ],
+  "iq": {
+    "center_hz": 2441000000,
+    "sample_hz": 16000000,
+    "analog_bandwidth_hz": 10000000,
+    "manual_gain_db": 0,
+    "complex_samples_per_media_window": 8388608,
+    "media_windows_per_round": 2,
+    "window_duration_s": 0.524288,
+    "pre_media_samples": 1048576,
+    "post_media_samples": 1048576,
+    "format": "le:S12/16>>0 signed16 I,Q unmodified",
+    "start_rules": [
+      "first pair actual native READY receipt,not factory command",
+      "second public START generation,explicit stream identity"
+    ],
+    "limitations": [
+      "finite bandwidth,not full hop tracking",
+      "adjacent channel/analog filter loss explicitly retained",
+      "Cu local TX and antenna incoming independently classified",
+      "no expected-payload-assisted synchronization",
+      "OEM sample loss unknown absent counters",
+      "missing or ambiguous exact packet identity remains unassociated"
+    ]
+  },
+  "receiver_gates": [
+    "current owner and capture owner never coexist",
+    "known qualified OEM 2R2T RAM combination,strict pinned SSH and independent UART/JTAG recovery",
+    "real RX2 voltage2/3,buffer idle,DDS0,loopback0,TX LO down",
+    "actual LO/rate/bandwidth/gain and RF reference readback",
+    "capture exit,all bytes/partial data,clipping and restoration recorded"
+  ],
+  "packet_criteria": [
+    "independent synchronization/PHY/FEC/CRC without payload expectation",
+    "actual programmed profile,channel/event identity and lengths",
+    "unique same packet RF/nativeTX/RX association,never nearest timestamp guess",
+    "formal task PCM callback/content separate from RF and digital consumption",
+    "encrypted unknown fields remain unknown unless legitimate exact-context decrypt or sufficient evidence"
+  ],
+  "abort": [
+    "unresolved ownership or resources",
+    "core/map/install/readback failure",
+    "original non-normal native event safety gate",
+    "missing capture provenance/receiver restoration"
+  ],
+  "forbidden_WS63_commands": [
+    "AT+SLERST",
+    "AT+SLETX"
+  ],
+  "authorization_status": "pending,do not execute writing or reset309",
+  "full_acceptance": false
+}

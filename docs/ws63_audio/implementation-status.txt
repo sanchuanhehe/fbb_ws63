@@ -4222,3 +4222,13 @@ host-job-budget.md及idle-timeout-hardware-20261121-r1/summary.json。清理4380
 可重建缓存/4输出字节重放/4500输入封存、旧2406重核；未改媒体/时限/槽/credit。
 下一先收尾双端快照再owner解析，并对父建链不对称做最小判别；不盲重试旧BAAB，
 不以skips0排除额外开销。默认OFF，原高格式低时延/AUTO及M0～M5 ACTIVE。
+
+2026-11-21 用户确认309经DBDC3000500600C(Input源/Output天线/Cu E310 RX2)可正常
+对外通信；不要求改接301/305。实际只读就绪已做：309全4MiB双读相同且厂测全部
+编程页匹配，ROM同音频22d92fbb.../CPU running；E310严格可信pin下生产6.12.77、
+owner idle0error/队列空/taint0，但无RX2 voltage2/3采集入口，需复用OEM2R2T RAM及
+生产恢复组合。候选A两SDK/精确app恢复[230000,3d6000)已备齐；309写入授权单独待答，
+未写/复位309、未改E310或参考工作树。预注册G309/T301↔G301/T309各2轮，320B/10ms/
+两段3s、16MS/s有限带宽被动窗口、0重试，见pcm-coupler-rf.json及sync-frame-contract。
+当前正常IOB309/RF/IQ/关联包均0；具体授权和RX2接入解除后执行，不用厂测AT代替。
+原高目标、M0～M5及历史独立FAIL保持，goal ACTIVE。

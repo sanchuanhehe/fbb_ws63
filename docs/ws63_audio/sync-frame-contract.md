@@ -4279,3 +4279,119 @@ F=B+4/D=F+3/P0=B+2，320PCM/323BODY/MIC4/TXPD327；原地址恢复保护保留�
 不据同构板内容正确发布互通能力。完整范围/固件SHA/复现/3405输入索引见
 上述delivery-time-contract.md和host-continuation-hardware-20261120-r1。
 高格式低时延/AUTO及完整M0～M5保持未完成。
+
+## 2026-11-21 定向耦合器：正常 IOB 被动 RF 判别就绪核查
+
+用户确认新的物理状态：J-Link23121309板RF→DBDC3000500600C Input，Output→天线，
+Cu→E310 RX2。此状态取代“仅厂测同轴直连”的假设；不要求把E310改接301/305，
+两音频板/LA/ES8311接线不变。射频实体状态是用户确认，未因此宣称已捕获正常IOB。
+
+### 已执行的只读核查
+
+- 未发现活动audio/参考SDK/E310/309实验进程；参考工作树保持只读，原修改不覆盖。
+- 309 SWD为USB2.1.3.2，UART历史实证为USB2.1.4.3/ttyUSB3；本次真实主机仍有这两
+  路径。没有通过猜测重新指派串口；后续309复位/boot须重新绑定独有boot窗口。
+- AP1、禁用flash驱动、不停核/复位/写入：309的4MiB Flash从0x200000双读完全一致，
+  SHA256 a623d76a797f11940dccce1e825abcdc5ddf1b115ca8dca7321a8752bfa37163。
+  0x230000起1298432B与参考20261116固定厂测编程页全部相同，不仅比较4KiB前缀。
+  对应sign8ee75b1f...、Controller bfedcd51...；当前没有ws63_audio正式BODY服务入口。
+  厂测SLETX不是正常IOB，不能原样运行旧采集器冒充。本次未发任何厂测AT命令。
+- ROM0x100000/0x4c000只读SHA22d92fbb...与两音频板相同；结束CPU_STATE=running。
+  相同ROM不等于Controller相同：RF候选会改用音频017a773c...库及现有适配。
+- E310严格SSH：最初旧20261111主机pin失败，原失败保留；呈现的公钥匹配既有
+  20261112真实RAM启动known_hosts，随后沿用该pin成功，不关闭校验/覆盖host文件。
+  实测板型NearLink SLE SDR(ANTSDR E310/Z7020/AD9361)，kernel6.12.77、taint0、
+  生产packet owner busy0/idle1/error0、delivery count/reserved0；RF ALERT，8MS/s、
+  3MHz、2450MHz、RX0 manual50dB，TX LO powerdown0。不是本次采样配置或被动采样通过。
+- 当前生产组合没有旧OEM采集器要求的RX2 voltage2/3及其buffer入口，不能并行绕开
+  生产owner控制IIO。旧已验证的OEM2R2T RAM FIT可复用，SHA
+  985217d3be3227ce03eb53671d2c8ce91f1811283fe4ad317eceb0d564c25909。
+  需先走现有可恢复RAM切换/唯一owner交接、实际读回，再采样；采后恢复当前生产
+  rx-observe/packet-delivery组合，不改持久启动镜像，不新建FPGA平台。
+
+证据artifacts/ws63-audio/rf-coupler-readiness-20261121-r1，readiness-summary.json、
+ws63-309-readiness.json、ROM/SSH原始输出、双份Flash及精确恢复镜像。当前22输入索引
+SHA89a9b3facd4ccadec467aafba0951b563596fde2366da4f0ac5dd82c4556438d；所有309原始
+备份设0600、保留于忽略目录，不入Git。未改其他工作树或设备配置。
+
+### 耦合器和输入预算的证据范围
+
+厂家目录/索引电子样本的准确型号行给出0.5～6GHz、耦合30dB、方向性14dB、插损
+0.35dB、VSWR1.2、50W/SMA；不是按型号字符串猜测。目录PDF直接获取404及网页动态
+呈现缺行也保留，尚未取得本只器件逐频/端口S参数，不把目录标称当2.4GHz实测。
+[厂家产品目录](https://www.qotana.cn/p/product.html?class_id=25)
+及[索引样本](https://www.qotana.cn/uploads/20230802/电子样本2023-24.pdf)。
+
+Cu本地TX与天线侧入射须分开观测，不能都按30dB衰减；不凭14dB直接认定本机实际
+反向隔离。接线已有用户确认，不新增第四端或改线要求。系统按50Ω核查，连接存在
+不等于已测匹配。WS63官方SLE GFSK最大20dBm、PSK功率与profile相关；标称20−30=
+−10dBm仅规划算术，不是实测峰值/测得耦合度。AD9361 RF输入+2.5dBm为芯片绝对峰值
+额定，不是允许的工作目标或整个E310板的校准上界。首样接收增益固定0dB，检查真实
+TX配置、实际增益/通道、RF存在、削顶和采集完整性；不以数字增益当输入保护。
+[WS63 RF规格](https://docs.hisilicon.com/projects/fbb_ws63/master/hardware-guide/datasheet/wifi-ble-sle/wifi-ble-sle.html)，
+[AD9361 Rev.G表11](https://www.analog.com/media/en/technical-documentation/data-sheets/AD9361.pdf)。
+
+### 准备好的最小候选、恢复和预注册首批
+
+使用已构建并冻结的9ecfbd1b/9daf54f5 A node1/node2，sign59351ef8.../ded1b363...，
+与之前对应work-token镜像完全相同；不是329d29e7新parent-entry hook的硬件验证。
+保持320B/10ms、BODY3/native323/MIC4、F=B+4/D=F+3/P0=B+2、align4/EM/容量/回滚/
+原地址/安全退休、60ms/r1/2ms/credit和既有PSK4M无线参数。仍是未整体验收的隔离
+候选/source-slack2/STOP_CANCEL对照，不发布能力或代替正常DRAIN、安全/恢复验收。
+
+309拟只写应用擦除范围[0x230000,0x3d6000)，在已有app分区范围内；原app之后新增
+覆盖区在本次备份中全FF。精确原区恢复1728512B，SHA
+1b9cc861727a45d83d3f1453eb8f76662270c038447028fef7d0321addbbeacf。
+恢复同区并全范围读回；启动器/校准NV/eFuse不做原始写入，正常配对的测试绑定记录
+由原安全栈管理。已有301/305烧录授权不自动扩展到309；已向用户提交具体309临时
+烧录/复位及恢复请求，答复前不写/复位309。现厂测授权的历史不能代替本次音频授权。
+
+正式配置tools/ws63_audio/configs/pcm-coupler-rf.json：G309/T301、G301/T309交替各2轮，
+每端两段名义3s、40s观察、0重试。每轮两段8388608复样本(0.524288s)，16MS/s、
+10MHz、2441MHz附近实际LO、RX2 manual0dB，媒体前后各1048576样本。触发绑定
+首native READY及第二public START代次，原始边界和实际时间均保留；错过/缺失触发
+不补跑。有限带宽、模拟滤波/邻道及正常跳频明确记录，不冒充全带跟踪；不固定源
+信道、禁分类或更改协议参数。原native/core/map/资源故障门禁仍停止后续。
+
+复用参考ws63_rx2_capture.py的Remote.capture/实际配置读回/原样IQ摘要与恢复逻辑，
+其hash6d6775b4...已冻结；不调用main/SerialAT/SLERST/SLETX。原factory数学入口中的
+同步/PHY/FEC/CRC原语可复用，不能把factory预期载荷/元数据当本次IOB帧。
+现control_campaign/hardware_session及devices.py默认严格限制301/305，授权309后
+须在本音频任务内显式范围适配，保留默认限制，不改无关tools/iso_probe。
+
+### 同包判别和未完成边界
+
+软件已负责[分段长度2B|组内SDU编号1B|320PCM]的3B BODY编码/解析和正式任务交付。
+PDU编号/事件组2B、条件类型索引2B的线上生产/剥离，以及其与MIC/CRC/PHY的长度
+关系仍需本轮实际RF。不能凭库H2/H5、内存48000a00/厂测0002或两板BODY相同结案，
+也不盲写P0−2或RX skip2。327 native+MIC及331模型PHY输入不等于本次已测空口长度。
+
+同包需真实child/流代次、标准PDU/组/SDU身份、最终TXPD/SED/实际信道和完整内容，
+按原native epoch映射关联；重复身份/回绕歧义、缺同帧native或RX证据即未关联，不按
+相邻时间/相似载荷猜测。加密正文没有合法确切上下文解密或充分对照则未知；当前
+BODY SDK明文准入不是已验证能力，不偷偷去掉secure来做“明文成功”。独立同步选择
+不使用预期PCM，RF CRC合格、正式应用交付、数字消费及安全退休分别报告。
+
+当前实际正常IOB309轮次0、PCM源0s、IQ0、RF CRC合格包0、精确TX/RF/RX关联0。
+阻塞是具体的309音频写入授权及现有E310 RX2 RAM采集组合/恢复入口切换，不是抽象
+“封装UNKNOWN”。批准后在安全边界实施接入并执行上述固定首批，保留全部失败；
+不以本就绪核查替代RF或M0～M5。原高格式低时延/AUTO/长期稳定、安全恢复和其他
+独立失败继续未完成，goal ACTIVE。
+
+恢复入口续核（仍未切换/复位任何设备）：现存、历史已资格化的生产PL SHA
+f13ef89561893d6e906fd6ef75e7a6222d941e5cb7cb7f52e77a25ffd3527130，生产RAM FIT
+6b225d0c0c38b4fce11682a63ac56c3121e80b146c6293a6d0ad617cb21fb5fd，kernel/DTB
+也与20261113 loaded-session逐项匹配。脚本入口分别为参考工作树的
+build/evidence/20261113-packet-delivery/ram-boot/load-ram.tcl（生产恢复）与
+build/evidence/20261115-ws63-rx2/load-stock-ram.tcl（临时OEM RX2）；只读复用，
+不得原样运行带旧boot-ID/输出目录的reboot/restore脚本。后者只在已进入U-Boot且
+目标唯一时往RAM 0x02080000装OEM FIT；前者恢复资格化PL/ps7_post_config并往RAM
+0x02000000装生产FIT，不写持久启动介质。执行前仍须新鲜owner/boot/队列/串口独占
+与JTAG目标复核，不能仅靠历史资格化记录授权停止当前owner。
+
+真实主机当前独立UART为Digilent 210279851331 if01→ttyUSB5（本次未打开串口）；
+后续使用稳定by-id，不把ttyUSB编号当设备身份。本次11项恢复依赖身份及命令来源见
+同目录recovery-verification.json / recovery-verification-driver.py；22旧输入全部
+重算仍一致，扩展索引recovery-input-sha256.json SHA
+dd2a99dfdad0358b9859892b929e6137a82f68fdc812cd93930f1fd8600e2794，未覆盖旧索引。
+这是资产/恢复入口就绪，不是本次RAM启动、采样、恢复验证，也不是当前PL逐位读回。

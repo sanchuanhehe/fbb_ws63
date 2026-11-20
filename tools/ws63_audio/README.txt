@@ -8631,3 +8631,15 @@ ELF/flash元数据、固定SRAM/大小白名单，输入授权范围不扩展。
 非空口时间、不是完整连接追踪或新建链控制。6相关actual-C sanitizer/1630工具通过，
 SDK/硬件未测；旧冻结A未包含此hook。见source-host-job-budget.md最新节及
 parent-entry-software-20261121-r1。RF耦合器新条件不把旧厂测脚本当正常IOB入口。
+
+正常IOB+定向耦合器RF首批预注册：configs/pcm-coupler-rf.json。它是待执行计划，
+不是设备命令/成功证据；需单独309音频烧录授权、OEM2R2T RX2唯一owner及恢复就绪。
+默认301/305授权名单不变，不运行参考ws63_rx2_capture.py的factory main/AT类。
+只复用其Remote.capture/读回/原样IQ及恢复原语，源码hash见rf-coupler-readiness-
+20261121-r1/reference-identities.json。其他工作树只读；正常IOB接入不能靠厂测发射。
+现有A signed/Controller/同ROM及309精确恢复已核对，实际RF执行0。细节和包关联/
+有限带宽/加密未知边界见docs/ws63_audio/sync-frame-contract.md最新节。
+既有临时RX2/生产恢复FIT、PL、kernel/DTB、RAM加载器及ps7入口11项身份已核对，
+见同证据目录recovery-verification.json及扩展索引；真实UART稳定by-id为Digilent
+210279851331 if01。历史加载器不是可直接执行的当前owner授权，旧boot-ID不可复用。
+本配置不切镜像/不采样；实际被动采集需先取得309授权并完成唯一owner/RAM恢复交接。
