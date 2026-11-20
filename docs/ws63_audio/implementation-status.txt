@@ -4134,3 +4134,7 @@ budget.md，下一4SDK/固定ABBA两角色立即实板，不追加重复软件�
 rev2在同一phase计算器中排除前一r1投影区间+原2ms门槛；仍是声明预算，非callback/
 WCET界，不改wire/r1/cache/credit/PHY，旧rev1结果保留。10 C sanitizer/1614工具过；
 下一同源码4SDK/固定ABBA立即实板，不能以软件结案。详source-phase-budget，goal ACTIVE。
+
+1ba6f82a rev2四SDK各77审计过，组件155912B/OPEN2912/RX608/576/submit192/224未变；
+model96/预检144/phase128各比rev1+16B，非完整栈界。旧4完整JSON同值FAIL。
+下一立即source-window ABBA4，当前rev1 A T305/G301按round04真实回执/ELF；原门禁不变。

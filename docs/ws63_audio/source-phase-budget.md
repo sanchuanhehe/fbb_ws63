@@ -479,3 +479,13 @@ same-source4 SDKs, frozen ABBA4/0retry/bothroles/2 nominal3s sources/40s observa
 with current round04 real receipt/ELF quiet preflight. No new long prerequisite
 or repeated unchanged hardware campaign; original quality/map/resource/fault
 and empty-tail coverage gates remain unchanged. M0–M5/high goals remain ACTIVE.
+
+Revision2 SDK freeze: source1ba6f82a, four same-source A/B node1/2 SDKs each
+passed77 linked audits. Artifacts source-window-sdk-20261121-r1 and build-source-
+window-* retain all manifests/ELF/map/sign/linked.asm and hashes. A/B component
+SRAM inputs155912B,selected OPEN2912/RX608/576/submit192/224B. Model96B,
+source_window144B,plan_source_phase128B: each+16B versus revision1, not zero
+cost; selected paths are not a full Host/IRQ/ROM/context bound. Original four
+whole-JSON results (including rev1 candidate) replay unchanged with current
+tools and retain FAIL. Immediately proceed to frozen ABBA only after current
+revision1 A round04 actual receipt/ELF quiescence; no qualification claim.
