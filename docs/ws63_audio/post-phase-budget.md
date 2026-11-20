@@ -2603,3 +2603,75 @@ node2 cc1574e91836a6cf50b0a7e0620d360e4447dba8ffd301523cb3a113d6b029e0。
 检测已被GC移除的旧project入口，导致整组service_timing_paths缺席，原r1输出保留；
 已改为识别两种真实入口，18栈工具测试通过，r2两条RX路径实际边全在，不是完整峰值。
 不因此增加另一轮软件矩阵；下一直接按已冻结单轮配方实板，旧失败不重试。
+
+## 2026-11-20：RX时钟分层单轮实板结论（原质量FAIL保留）
+
+构建f2b38de6（报告边界15a9cf28），冻结/栈工具4bd6abee；配方
+pcm-rx-clock-trace.json，仅一轮T301/G305、无重试/角色交换。旧13字段静止、CPU
+恢复和flash metadata身份核对后才写两份应用固件。运行与日志：
+`readiness-rx-clock-20261120-r1`、`control-rx-clock-01-g305-20261120-r1`，独立证据
+`rx-clock-hardware-20261120-r1`；原FAIL完全保留，原body-psk4m计划后三轮未补跑。
+
+直接结果：T RX attempts439=成功238+取得时钟失败201；条件数学投影失败0。
+全201的native phase均为LATCH，原始返回200×-8/TIMEOUT、1×-4/BUSY；与该板
+PERIODIC_PUSH OTHER201及ready rollback201对账。不是父reference/SPAN或后续数学
+投影错误。G481次取得/投影全部成功，OTHER0。T共享clock_errors204、G1仍包括TX/
+源起点，不能用共享值代替RX201/0，更不能称为201无线丢包。
+
+前4条直接寄存器证据，T stream1 SDU/counter/group117、120、122、125：
+- 都从非busy initial发起请求，requested1/polls256，last bit31仍为1；
+- TCXO失败括号73、77、75、69us，span_over0，没有达到原1000us跨度检查上限；
+- reference sequence266、269、271、274，sample_valid0，没有借上次成功样本；
+- 已保存对应native入队/取出/Host、标准目标、parent/stream/RX/native epoch。
+
+这直接确认这4条因256poll仍pending被本地拒绝；全量phase+raw返回说明本轮主要
+失败集中在该取得预算。剩余197条没有逐条寄存器前缀，overflow197明确，不能称每条
+机制都逐帧实测。更不能回填成旧233OTHER的逐条证据。无数据证明延长轮询必然安全
+或能治全部丢失；不能简单扩大poll或取消参考/IRQ所有权检查。下一修复应先复核ROM
+请求完成语义、同一次pending请求的有界完成/不重发，以及Controller同步参考生产
+时刻；现有1000us括号上限不是允许占用IRQ的性能保证，需保留native事件前沿与预算。
+本轮不启用旧clock continuation/provider，也不移动r1、增加credit或缓存。
+
+实际正式结果：T received236/consumed234/zero355；G457/457/141，bad/duplicate/
+ISR回调均0。693正式=691实际消费+2本地STOP CANCEL尾帧，补零496独立。8条正式
+回调CRC按对端pattern独立复算；非所有帧独立外部内容证明。G两次DRAIN各3帧真实
+消费；T两次CANCEL各1帧，STOP仍关联、同通道再次START及最终RELEASE正常。原
+formal两代检查和periodic_restart_lifecycle_observed=true；总体periodic链质量仍FAIL。
+
+组件累计计数可闭合（不是逐SDU/逐补零/空口归因）：
+1209公开接受 = 271本地过期 + 4本地其它失败 + 6native TX→peer offered UNKNOWN
++ 5native RX暂停阻挡 + 3prestart/其它BODY前记录 + 201RX clock拒绝
++ 22Host准入迟到 + 4Host派发迟到 + 693正式有效。
+934原生接受/编程/退休/Host收回完全对账，全部UNCONFIRMED；credit最终2。原生错误
+描述符T3/G4另记，未逐帧对应UNKNOWN，不命名CRC/MIC/flush。该轮没有native队列
+满/拷贝取消；不能将与旧轮的差异写成未做交替/重复对照的优化效果。
+
+四段实际源首末跨度：T2.986043/2.989959s，G3.039959/3.029969s，生成300/300及
+305/304；40s仅观察，不是持续PCM时长。没有本轮角色交换、校准E2E或长测。
+plan/首事件/首8事件live map身份及transition判据均通过，phase正常事务实际安装/
+读回独立review通过；它们不是AUTO成功或永久排除map竞态。有限水位记录峰值最大
+4116/8192、无overflow，relay4KiB栈仍未测，非所有路径最坏界。
+
+两端独立postflight13字段全0、credit2，crypto worker allocated/deleted/freed各1、
+pending/fault0，CPU运行；当前安装为node1 T301/node2 G305的r3取证候选、正常RELEASE，
+没有活动构建/实验。保留旧故障及本轮FAIL。原标准唯一封装/RF/第三方、高格式低时延、
+业务AUTO、安全/异常恢复/普通SLE及M0～M5长测仍未完成。
+
+按释放无用构建产物授权，在实验和软件验证结束后，仅删除已确认无进程/cwd/fd引用
+的两个可重建缓存：本轮src/output/ws63/acore/ws63-liteos-app和/tmp对应主机build。
+删除前SDK签名镜像与node2归档一致，tracked文件0；保存CMake配置、逐文件清单与
+精确脚本于rx-clock-cleanup-20261120-r1。逻辑总量419807599B（约400MiB）；保留
+全部artifacts固件/ELF/map/源快照/原始UART/失败记录/ROM及Flash，根分区可用约230GiB。
+离线复算5输出逐字节一致，缓存删除后再复算核对，不能删除原始证据换干净目录。
+
+封存：rx-clock-hardware-20261120-r1/input-sha256.json覆盖4037输入，SHA-256
+b08bb60d5930edd6f8e014405267484a5aa8c441e983c1b15255474567d8e3b7；逐项重核，
+旧body-psk4m-hardware2292输入也再次匹配原index089fdd31…69591d。5个独立输出
+（原判据重放、summary、phase更新、两选定UART）逐字节一致，删除缓存后再重放仍
+一致。复现命令，在仓库根目录：
+python3 artifacts/ws63-audio/rx-clock-hardware-20261120-r1/review.py /tmp/ws63-rx-clock-fresh-review
+目标目录须不存在；仅离线读/写分析，不访问设备、不替换control-result.json。
+完整构建命令在rx-clock-sdk-20261120-r3/builds.json，HIL冻结/精确命令在readiness
+目录matrix-plan/round-01/driver，清理清单与脚本独立保留。当前未提交仅原有.gitignore
+和20个iso_probe文件，不隐藏/删除/混入提交。后续依据LATCH证据实施安全取得修复，
+保留全部原质量门槛；此取证节点不能关闭当前goal。

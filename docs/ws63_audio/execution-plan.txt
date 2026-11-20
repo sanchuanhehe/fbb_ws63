@@ -6905,3 +6905,13 @@ adapter入口前已晚仍为独立剩余项；不扩大credit/缓存，不改r1/
 START保留parent累计观测，首4失败与overflow分开，不混用共享clock_errors234。
 原首事件身份FAIL/故障退休/548正式/548消费/643补零保留，根因未闭合；高目标/AUTO/
 安全恢复/SLE/RF/长测/M0～M5继续ACTIVE。具体证据、布局与边界见post-phase-budget。
+
+2026-11-20 接4bd6abee：单轮T301/G305 RX时钟取证已实板。T201取得失败全部phase
+LATCH（200TIMEOUT/1BUSY），条件投影0；首4直接256pending/69..77us，197溢出明确。
+G481次成功。下一优先修复已证本地时钟取得预算/所有权边界，复用现有Clock/Controller
+路径，不能盲目延长IRQ占用或重发pending请求；保留任务前沿/真实reference和失败回滚。
+正常phase实际安装、两代STOP/START/RELEASE、map首8身份和资源静止通过；质量仍FAIL：
+693正式=691消费+2CANCEL，补零496，6native UNKNOWN、22准入晚、4派发晚、271本地
+过期/4其它失败。934安全退休均UNCONFIRMED，不放宽门槛。实际四源段约3s，非40s
+持续/角色交换/长测。原故障和剩余旧轮未补跑。高目标/AUTO/安全恢复/SLE/RF/互通/
+M0～M5 ACTIVE未完。结束后删除无引用可重建缓存约400MiB，固件/日志/旧FAIL保留。

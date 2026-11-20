@@ -3888,3 +3888,12 @@ pcm_rx_clock_trace_version1，复用原native observed clock，仅前4失败元�
 阶段计数，失败不借旧sample。58 C ASan/UBSan与1551工具通过；尚无新SDK/硬件结果。
 不改256poll、原生/PCM封装、F=B+4、r1/2ms、60ms、credit2或任何验收门槛。
 下一两SDK冻结与单轮T301/G305诊断；详post-phase-budget。goal/M0～M5未完成。
+
+2026-11-20 f2b38de6构建/4bd6abee冻结：两SDK各72审计、局部RX真实栈路径和单轮
+T301/G305实板完成。T201 RX失败全在原生LATCH，200TIMEOUT/1BUSY；G481成功，后续
+条件投影均未失败。前4直接256pending证据，197详情溢出，不倒填旧233记录。
+正常STOP/START/RELEASE/map首8/phase实际安装与13资源0/CPU运行成立，PCM原质量
+仍FAIL：693正式、691消费、2STOP取消、496补零，934退休UNCONFIRMED，credit2。
+源四段首末2.986043..3.039959s，非40s连续/角色交换。详情与复算见post-phase-budget
+及rx-clock-hardware-20261120-r1。旧失败/高目标/AUTO/安全恢复/SLE/RF/第三方/长测/
+M0～M5全部保留未完成。无引用构建缓存清理约400MiB，根分区现可用230GiB。
