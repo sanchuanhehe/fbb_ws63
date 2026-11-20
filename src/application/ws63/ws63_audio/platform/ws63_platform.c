@@ -230,6 +230,21 @@ audio_result audio_ws63_host_flush_submissions(void)
     return AUDIO_E_UNSUPPORTED;
 #endif
 }
+#ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
+int audio_ws63_relay_idle_ready(long host_owner,uint32_t generation)
+{
+    if(osal_in_interrupt())return 0;
+    unsigned key=osal_irq_lock();
+    int ready=attached && service_enabled && host_task==host_owner && generation &&
+        instance.generation==generation && instance.state==AUDIO_STREAMING && !instance.polling &&
+        !instance.pending && !instance.completed && !instance.backend_fault &&
+        !instance.sync_notice_loss && !instance.sync_notice_restore;
+    for(unsigned i=0;ready && i<AUDIO_TX_SLOTS;i++)
+        if(instance.tx[i].state==1 || instance.tx[i].state==3)ready=0;
+    for(unsigned i=0;ready && i<AUDIO_RX_SLOTS;i++)if(instance.rx[i].state==1)ready=0;
+    osal_irq_restore(key);return ready;
+}
+#endif
 audio_result audio_ws63_host_source_origin(uint32_t generation,uint64_t *origin,uint64_t *producer)
 {
 #ifdef WS63_AUDIO_SERVICE_CHANNEL

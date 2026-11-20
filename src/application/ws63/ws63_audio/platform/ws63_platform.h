@@ -20,6 +20,11 @@ audio_result audio_ws63_host_peer_format(audio_pcm_format *);
  * same Host turn. One bounded existing poll, never a wait or an ISR callback.
  * Other-task submissions still use the existing notification/wake path. */
 audio_result audio_ws63_host_flush_submissions(void);
+#ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
+/* Atomic read-only private state. Called by the registered relay under the
+ * work guard; no callback,poll or media/timer ownership is granted. */
+int audio_ws63_relay_idle_ready(long host_owner,uint32_t generation);
+#endif
 typedef struct {
     uint32_t before,after;
     uint16_t native_collected;

@@ -4144,3 +4144,41 @@ if(AUDIO_SANITIZERS)
     target_link_options(test_fault_origin PRIVATE -fsanitize=address,undefined)
 endif()
 add_test(NAME core_first_fault_actual_source_and_boundary COMMAND test_fault_origin)
+
+add_executable(test_native_idle_timeout tests/test_native_idle_timeout.c)
+target_include_directories(test_native_idle_timeout PRIVATE include core platform app tests/native_stubs)
+target_compile_definitions(test_native_idle_timeout PRIVATE WS63_AUDIO_PCM_IDLE_TIMEOUT=1 WS63_AUDIO_PCM_RELAY_SOURCE=1
+    WS63_AUDIO_PCM_BODY_TASK_SERVICE=1 WS63_AUDIO_PCM_SOURCE_PRIORITY=1
+    WS63_AUDIO_PCM_SOURCE_JOBS=1 WS63_AUDIO_PCM_POST_PHASES=1
+    WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_SERVICE_TIMING=1 WS63_AUDIO_PCM_R1_FAILURES=1
+    WS63_AUDIO_PCM_POST_FLUSH_REARM=1)
+target_compile_options(test_native_idle_timeout PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_native_idle_timeout PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_native_idle_timeout PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME native_future_deadline_idle_timeout_fallback COMMAND test_native_idle_timeout)
+add_executable(test_idle_pcm_endpoint tests/test_idle_pcm_endpoint.c platform/ws63_native_work.c platform/ws63_control_journal.c)
+target_include_directories(test_idle_pcm_endpoint PRIVATE include core app platform tests/native_stubs)
+target_compile_definitions(test_idle_pcm_endpoint PRIVATE WS63_AUDIO_PCM_IDLE_TIMEOUT=1
+    WS63_AUDIO_PCM_POST_FLUSH_REARM=1 WS63_AUDIO_PCM_RELAY_SOURCE=1 WS63_AUDIO_PCM_BODY_TASK_SERVICE=1
+    WS63_AUDIO_PCM_SOURCE_PRIORITY=1 WS63_AUDIO_PCM_POST_PHASES=1 WS63_AUDIO_PCM_SOURCE_JOBS=1
+    WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_SERVICE_TIMING=1 WS63_AUDIO_PCM_R1_FAILURES=1
+    WS63_AUDIO_PCM_BODY_PERIODIC=1 WS63_AUDIO_PCM_BODY_TRANSPORT=1 WS63_AUDIO_PCM_RECEIVE_BUDGET=1)
+target_compile_options(test_idle_pcm_endpoint PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+target_link_libraries(test_idle_pcm_endpoint PRIVATE ws63_audio_body_periodic_plain_core)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_idle_pcm_endpoint PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_idle_pcm_endpoint PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME idle_timeout_actual_PCM_endpoint_offer COMMAND test_idle_pcm_endpoint)
+add_executable(test_idle_platform tests/test_idle_platform.c tests/idle_platform_impl.c app/audio_session_backend.c)
+target_include_directories(test_idle_platform PRIVATE include core app platform tests/native_stubs)
+target_compile_definitions(test_idle_platform PRIVATE WS63_AUDIO_SERVICE_CHANNEL=1)
+target_compile_options(test_idle_platform PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+target_link_libraries(test_idle_platform PRIVATE ws63_audio_core)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_idle_platform PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_idle_platform PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME idle_timeout_actual_platform_pending_queues COMMAND test_idle_platform)

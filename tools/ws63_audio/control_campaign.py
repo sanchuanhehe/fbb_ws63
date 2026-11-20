@@ -250,6 +250,7 @@ def main():
                       'native_event_anomaly_version':m.get('native_event_anomaly_version',0),
                       'pcm_channel_fault_diag_version':m.get('pcm_channel_fault_diag_version',0),
                       'pcm_source_slack_version':m.get('pcm_source_slack_version',0),
+                      'pcm_idle_timeout_version':m.get('pcm_idle_timeout_version',0),
                       'pcm_defer_source_arm_version':m.get('pcm_defer_source_arm_version',0),
                       'pcm_publish_atomic_version':m.get('pcm_publish_atomic_version',0),
                       'pcm_tx_controller_first_version':m.get('pcm_tx_controller_first_version',0),

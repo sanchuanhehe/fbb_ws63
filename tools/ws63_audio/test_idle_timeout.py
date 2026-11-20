@@ -1,0 +1,56 @@
+import unittest
+from relay_source_evidence import idle_observation
+from pcm_profile import periodic_body_profile,periodic_body_capture_profile
+
+ROW=b'[AUDIOPCM] HOST_IDLE_TIMEOUT version=1 parent=9 read=0 checks=7 skipped=2 state=1 dirty=1 lease=2 clock=1 offers=2 invalid=0 saturated=0 hint=0 timeouts=10 scope=boot-fallback-only irq=0\r\n'
+class IdleTimeoutEvidence(unittest.TestCase):
+    def test_closed_guard_is_not_media_success(self):
+        r=idle_observation(ROW,9,1);self.assertTrue(r['observation_pass']);self.assertTrue(r['exercised']);self.assertFalse(r['full_acceptance'])
+    def test_unexercised_is_explicit(self):
+        r=idle_observation(ROW.replace(b'skipped=2',b'skipped=0').replace(b'checks=7',b'checks=5'),9,1)
+        self.assertTrue(r['observation_pass']);self.assertFalse(r['exercised'])
+    def test_missing_duplicate_owner_or_corrupt_ledger(self):
+        for d in (b'',ROW+ROW,ROW.replace(b'parent=9',b'parent=8'),ROW.replace(b'checks=7',b'checks=6'),ROW.replace(b'timeouts=10',b'timeouts=6'),ROW.replace(b'saturated=0',b'saturated=1'),ROW.replace(b'hint=0',b'hint=1'),ROW.replace(b'offers=2',b'offers=0'),ROW.replace(b'invalid=0',b'invalid=1'),ROW.replace(b'irq=0',b'irq=1')):
+            with self.subTest(d=d):self.assertFalse(idle_observation(d,9,1)['observation_pass'])
+    def test_typed_metadata_and_legacy_absence(self):
+        for v in (True,'1',2,None):
+            with self.assertRaises(ValueError):idle_observation(ROW,9,v)
+        self.assertTrue(idle_observation(b'',9,0)['observation_pass']);self.assertFalse(idle_observation(ROW,9,0)['observation_pass'])
+    def test_profile_requires_explicit_paired_supported_owner(self):
+        from test_rx_controller_clock import candidate
+        b=dict(candidate(1),pcm_prepared_tx_first_version=1,pcm_idle_timeout_version=1)
+        p=periodic_body_profile(b);self.assertEqual(p['idle_timeout_version'],1)
+        periodic_body_capture_profile({'23121301':b,'23121305':dict(candidate(2),pcm_prepared_tx_first_version=1,pcm_idle_timeout_version=1)})
+        for key,value in (('pcm_idle_timeout_version',True),('pcm_idle_timeout_version',2),('pcm_prepared_tx_first_version',0),('pcm_defer_source_arm_version',1)):
+            bad=dict(b);bad[key]=value
+            with self.subTest(key=key,value=value),self.assertRaises(ValueError):periodic_body_profile(bad)
+        bad=dict(b);bad['pcm_idle_timeout_version']=0
+        with self.assertRaises(ValueError):periodic_body_capture_profile({'23121301':dict(b,node=1),'23121305':dict(bad,node=2)})
+    def test_CLI_is_explicit_and_rejects_mixed_policies(self):
+        import build_audio,sys,tempfile,json,contextlib,io
+        from pathlib import Path
+        from unittest.mock import patch
+        args=json.loads((Path(__file__).parent/'configs/pcm-rx-pair-diag.json').read_text())['arguments']
+        class Reached(Exception):pass
+        with tempfile.TemporaryDirectory() as root,patch.object(build_audio,'ROOT',Path(root)),patch.object(build_audio,'audit_pcm_host_stack_inputs',side_effect=Reached),patch.object(sys,'argv',['build','candidate','--control-node','1',*args,'--pcm-idle-timeout']):
+            with self.assertRaises(Reached):build_audio.main()
+        for bad in (['--pcm-idle-timeout'],[v for v in args if v!='--pcm-prepared-tx-first']+['--pcm-idle-timeout'],[*args,'--pcm-idle-timeout','--pcm-defer-source-arm']):
+            with patch.object(sys,'argv',['build','bad',*bad]),contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):build_audio.main()
+    def test_linked_guard_rejects_missing_edges_and_active_hardware_work(self):
+        from relay_source_evidence import idle_linked
+        from unittest.mock import patch
+        names=('audio_task','ws63_native_work_kick_timeout','ws63_native_deadline_future','audio_pcm_endpoint_rearm_after_flush','audio_service_session_pcm_idle_eligible','ws63_native_work_idle_offer','idle_timeout_report','ws63_native_work_idle_read')
+        call=lambda n:[(0,'jal','ra,100 <'+n+'>')]
+        code={n:[] for n in names}
+        code[names[0]]=call(names[1]);code[names[1]]=call(names[2])+call('audio_ws63_relay_idle_ready')+call('ws63_native_work_kick')
+        code[names[3]]=call(names[4])+call(names[5])+call('arm_stream_deadline');code[names[6]]=call(names[7])
+        selected=lambda layout,asm,wanted:{n:dict(name=n,instructions=code[n]) for n in wanted}
+        with patch('kernel_context_evidence.image_layout',return_value=dict(functions=[dict(name=n) for n in names])),patch('kernel_context_evidence.selected_functions',side_effect=selected):
+            self.assertTrue(all(idle_linked('',None)['checks'].values()))
+            for bad in ('uapi_timer_stop','osal_printk','fsm_event_func_external'):
+                code[names[2]]=call(bad)
+                with self.assertRaises(ValueError):idle_linked('',None)
+            code[names[2]]=[];code[names[1]]=call(names[2])
+            with self.assertRaises(ValueError):idle_linked('',None)
+if __name__=='__main__':unittest.main()

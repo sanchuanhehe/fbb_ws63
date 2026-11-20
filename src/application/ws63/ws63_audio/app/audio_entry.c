@@ -77,13 +77,20 @@ static int audio_task(void *unused)
     osal_printk("[AUDIO] tx_completion_notify=%d\r\n",r);
     if(r!=AUDIO_OK)return 0;
 #endif
-    /* LiteOS LOS_Msleep rounds up and adds a compensating tick: 10ms
-     * becomes two 10ms ticks here. Wake once per native tick; PCM deadlines
-     * use TCXO time in the task and do not infer elapsed time from this wait. */
+    /* OS sleeps may round to native ticks. The one-tick fallback is a kernel
+     * wait count,not a PCM period or a verified microsecond bound. Absolute
+     * media deadlines use TCXO; optional idle suppression validates that axis. */
 #ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
     unsigned periodic_kick=1;
 #endif
+#ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
+    unsigned timeout_kick=0; /* bootstrap still performs the original full kick */
+#endif
     for(;;) {
+#ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
+        if(timeout_kick)(void)ws63_native_work_kick_timeout();
+        else
+#endif
 #ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
         if(periodic_kick)(void)ws63_native_work_kick();
         else (void)ws63_native_work_kick_notified();
@@ -98,6 +105,9 @@ static int audio_task(void *unused)
         }
 #ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
         periodic_kick=wait==AUDIO_E_TIMEOUT;
+#endif
+#ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
+        timeout_kick=wait==AUDIO_E_TIMEOUT;
 #endif
 #else
         (void)LOS_TaskDelay(1);

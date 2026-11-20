@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "scope": "Default-OFF future-timer idle timeout guard. Fixed BAAB same-source/roles; no r1/cache/credit/PHY/source phase changes and no retry after original native/core/map/resource gate failure.",
+  "base_recipe": "pcm-native-event-diag.json",
+  "fixed_rounds": [
+    {
+      "index": 1,
+      "arm": "B",
+      "T": "23121301",
+      "G": "23121305"
+    },
+    {
+      "index": 2,
+      "arm": "A",
+      "T": "23121301",
+      "G": "23121305"
+    },
+    {
+      "index": 3,
+      "arm": "A",
+      "T": "23121305",
+      "G": "23121301"
+    },
+    {
+      "index": 4,
+      "arm": "B",
+      "T": "23121305",
+      "G": "23121301"
+    }
+  ],
+  "B_extra_arguments": [
+    "--pcm-idle-timeout"
+  ],
+  "source_duration_ms_per_endpoint_stream": 3000,
+  "streams_per_endpoint": 2,
+  "observation_seconds": 40,
+  "hardware_retries": 0,
+  "hold_parameters": [
+    "PCM320B/10ms/BODY3/encrypted",
+    "A3125/R6500/60ms/local2ms/setup1000/credit2",
+    "F=B+4/align4/EM overlap and original address restore",
+    "source-slack2 explicit unpromoted in both arms; Host nonce always enabled",
+    "existing task priorities, native timer deadline and notification paths"
+  ],
+  "continue_only_after": [
+    "original native all-normal event gate",
+    "same wire/live-map and PSK actual readback",
+    "no original core/channel fault",
+    "timer idle ledger valid; skipped0 means unexercised,not benefit",
+    "safe resource/credit retirement and CPU resumed; all original quality/empty-tail failures retained"
+  ],
+  "candidate_promoted": false,
+  "full_acceptance": false
+}

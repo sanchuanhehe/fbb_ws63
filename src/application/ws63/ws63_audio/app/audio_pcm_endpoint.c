@@ -2740,6 +2740,9 @@ __attribute__((noinline)) audio_result audio_pcm_endpoint_rearm_after_flush(uint
     if(endpoint.busy || endpoint.callback_depth)return AUDIO_E_CONTEXT;
     if(!parent || parent!=endpoint.parent_generation)return AUDIO_E_STALE;
     post_flush_count(&endpoint.post_flush.checks);
+#ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
+    (void)ws63_native_work_idle_offer(0,0,0);
+#endif
     audio_state state=audio_get_state(endpoint.context);
     /* A flush may have completed STOP/RELEASE. Do not cancel an independently
      * owned setup/restart timer, or resurrect the old source after that edge. */
@@ -2791,6 +2794,16 @@ __attribute__((noinline)) audio_result audio_pcm_endpoint_rearm_after_flush(uint
             ++endpoint.post_flush.records;
         } else post_flush_count(&endpoint.post_flush.omitted);
     } else post_flush_count(&endpoint.post_flush.other);
+#endif
+#ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
+    /* Reuse the already-read actual timer lease AFTER the normal selector.
+     * Setup,STOP/drain,unsettled controls and origin alignment keep fallback.
+     * This grants no radio/media admission; the relay revalidates the timer. */
+    if(state==AUDIO_STREAMING && endpoint.phase==STREAM && !endpoint.pending && !endpoint.fault &&
+       !endpoint.stop_requested && !endpoint.source_alignment_pending && !endpoint.source_origin_wait &&
+       current==AUDIO_OK && after.active && after.armed && !after.fault &&
+       after.generation==endpoint.tx.generation && audio_service_session_pcm_idle_eligible(endpoint.tx.generation))
+        (void)ws63_native_work_idle_offer(after.generation,after.token,after.due_us);
 #endif
     return AUDIO_OK;
 }

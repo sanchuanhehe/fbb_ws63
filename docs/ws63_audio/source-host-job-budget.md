@@ -294,3 +294,56 @@ d8c0ef0331f46f7c5fff9d5e8cbbfa8e25eb4f27f4dd3c59086fd20d221f68e5，
   python3 artifacts/ws63-audio/work-token-hardware-20261121-r1/reproduce.py
 初始红测、pinned Git红测及编译头文件缺失的fixture失败均保留，软件通过不算硬件
 全通过；没有RF/唯一封装/第三方、校准E2E、安全恢复、SLE或长测新完成声明。
+
+## 2026-11-21 候选：仅跳过具有有效未来媒体租约的空超时
+
+接0df27cb6；未回避首轮G305 LATE门禁，不重试旧nonce矩阵。现有源/Host/native前缀
+表明多个阶段等待仍存在，不能把它们全算Host FIFO、clock或纯CPU。继续核查发现：
+当前audio_task无submission-drain，EventRead每次超时后仍kick完整Host；即使没有新
+通知且已有未来source/RX/sink定时器也是如此。旧TX_WAKE 518次超时是boot累计，
+未按活动流分账，不能据此声称518次均冗余或已证明全部迟到原因。
+
+默认OFF --pcm-idle-timeout只对“真正EventRead TIMEOUT”的下一次kick选择增加私有
+保护，bootstrap和通知路径仍是原kick。Host在既有post-flush绝对selector之后，且
+endpoint STREAM/无pending/fault/STOP/起点等待、实际service/native owner就绪、
+无父更新/AS请求/运行更新/诊断参数等待时，才提供该次真实timer generation/token/due。
+提示属于当前Host post，新的execute、kick、configure/stop会撤销；不是发送/接收授权。
+
+原relay在IRQ元数据锁内再次检查enabled/task/instance/post、pending/dirty，取一次
+TCXO，验证真实timer owner/generation/token/due/active/armed/无sticky fault，且
+0<due-now<=10000us；再原子检查公开core的代次、STREAMING、无pending/completed/
+backend fault/sync notice/正在poll、无queued TX/待完成TX/待正式RX。仅全部通过才
+省掉这次空fallback。任何未知、到期、换代、取消、重新arm、通知、时钟0/倒退、
+公开STOP尚无通知或队列有工作，均回原kick。到期而IRQ未到也回原kick；不证明真实
+硬件IRQ永不丢失或恢复时延上界。决定后新通知保留event/dirty，未被skip清掉。
+
+本基线未启用submission-drain；候选不隐式启用它。read-only平台/租约getter不转移
+Host/Controller/timer所有权，原native/data-plane各项活性、安全、容量、时间检查
+完全保留。无新媒体池/credit/任务/相对sleep循环或ISR应用调用；额外TCXO及常量元数据
+成本需实测，不是免费或WCET已证。周期和本地2ms仍不同语义：10000us仅限制提示
+有效范围，不是修改r1、交付容差或播放期限。没有改PCM/BODY/F=B+4/align4/EM保护/
+MIC、A3125/R6500、60ms、2ms、source-slack2相位、setup1000或无线槽。
+
+HOST_IDLE_TIMEOUT v1是task退休后boot累计常量账：checks=skipped+state+dirty+lease+
+clock，timeouts同一锁内采样；saturation/invalid/未撤销hint明确失败。重复使用同一
+未来租约可多次skip，不能把skip数等同帧数、发送成功、Host延迟改善或应用交付。
+skipped0必须报未触发，无收益证明。新manifest/capture pcm_idle_timeout_version
+成对typed0/1；旧0日志和完整结果不增新字段，非法声明/缺行/重复/坏账/错误代次拒绝。
+链接工具复用relay_source_evidence，检查audio_task→timeout guard→真实lease/public
+复核→原kick回退、post-flush quiet/offer、原selector及冷报告；sized FUNC见证不证明
+完整CFG、timer/IRQ时间界或PCM质量。所有普通源生成/原生提交/应用回调仍在原任务。
+
+实际C work+deadline、endpoint+public core+work、实际platform+coordinator三个组合
+覆盖未来/恰好到期/已过期、没有IRQ、五类通知、决定后IRQ、取消/重新arm/新代次、
+sticky stop失败、没有新offer、错误任务/ISR、时钟0/倒退、queued TX/completion/RX、
+无通知STOP。kernel/FSM/原生timer及部分service谓词为夹具，不当硬件或端到端证明。
+139相关Clang ASan/UBSan、1625工具通过；组合入口命名/返回、枚举、profile及STOP首次
+派发的夹具错误均保留。原有判据未放宽。证据idle-timeout-software-20261121-r1。
+
+下一按configs/pcm-idle-timeout.json固定BAAB，同源码A/B、两角色、每端两段名义3s、
+40s观察、0重试。A保持当前nonce/source-slack2；B仅增加此guard。四SDK冻结后立即
+两板执行；先按readiness-work-token-20261121-r1/round-01真实ELF/flash receipt静止
+核查。任一原生非normal/core/channel/map/资源门禁失败停止后续，保留原FAIL；不将
+caller未提供hint解释为效果差的失败，也不把未触发写成成功。仍分别报告本地过期、
+正式交付、消费/STOP/补零、UNKNOWN、原生异常和退休/credit账，不作平均值掩盖故障。
+主机、SDK、实板结果分开；候选不推广，高格式/低时延/AUTO及M0～M5 ACTIVE。

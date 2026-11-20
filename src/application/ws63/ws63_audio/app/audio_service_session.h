@@ -117,6 +117,10 @@ struct ws63_native_tx_pressure;
 audio_result audio_service_session_pcm_pressure(uint32_t,struct ws63_native_tx_pressure *);
 #endif
 audio_result audio_service_session_pcm_next_delivery(uint32_t,uint64_t *);
+#ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
+/* Host-only copied predicates, permission to offer a bounded idle hint only. */
+int audio_service_session_pcm_idle_eligible(uint32_t generation);
+#endif
 audio_result audio_service_session_pcm_submit(uint32_t stream_generation,uint32_t ticket,
     const uint8_t *,uint16_t,uint64_t deadline_us);
 audio_result audio_service_session_pcm_submit_origin(uint32_t,uint32_t,const uint8_t *,uint16_t,uint64_t,uint64_t);

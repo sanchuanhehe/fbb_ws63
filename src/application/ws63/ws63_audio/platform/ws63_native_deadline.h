@@ -30,6 +30,14 @@ audio_result ws63_native_deadline_cancel(void);
 /* Healthy retained timer, no live arm/admission; sticky timer faults reject. */
 audio_result ws63_native_deadline_quiescent(void);
 void ws63_native_deadline_get_stats(ws63_native_deadline_stats *out);
+#ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
+/* Read-only relay validation of an exact Host-offered lease. Never grants
+ * timer ownership, touches hardware or changes its deadline. IRQ-excluded by
+ * the caller; task-only, exact owner/generation/token/due, healthy and future.
+ * Only <=one10ms PCM period can suppress a fallback poll. */
+audio_result ws63_native_deadline_future(long owner,uint32_t generation,uint32_t token,
+    uint64_t due,uint64_t now);
+#endif
 #if defined(WS63_AUDIO_PCM_R1_FAILURES) || defined(WS63_AUDIO_PCM_START_HOLD)
 /* Small task-owned timer-history projection. Avoids copying kernel/relay trace
  * structures onto control paths. A history match is not a latency guarantee. */

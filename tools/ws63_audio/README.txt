@@ -8583,3 +8583,20 @@ Normal/relay Host work publication identity:
   original normal-event/quality FAIL preserved. Use work-token round01 actual
   installed-image receipts for future preflight,not event-anomaly round02.
   Offline replay/cleanup and real bounds are in source-host-job-budget.md.
+
+Future-timer empty-timeout guard (defaultOFF):
+  --pcm-idle-timeout is restricted to the existing prepared PSK4M relay.
+  configs/pcm-idle-timeout.json fixes BAAB/roles/source duration and zero retries.
+  Resolve its base recipe,then build_audio.py NAME --control-node N [base args]
+  plus --pcm-idle-timeout for B only. Build does not flash/reset.
+  relay_source_evidence.idle_observation(UART,parent,version) checks the retired
+  scalar boot ledger; idle_linked(assembly,build) checks actual sized FUNC edges.
+  Python3 observers are offline/read-only. No capture means no acceptance.
+    python3 -m unittest discover -s tools/ws63_audio -p 'test_idle_timeout.py'
+    cmake --build BUILD --target test_native_idle_timeout test_idle_pcm_endpoint test_idle_platform
+    ctest --test-dir BUILD -R '(native_future_deadline_idle_timeout_fallback|idle_timeout_actual_)' --output-on-failure
+  Existing CMake/Clang/sanitizer dependencies; tests use real C with named kernel,
+  timer and service fixtures. Existing serial_flash/control_campaign DO flash/
+  nRESET authorized301/305 after exact installed-image quiet preflight. Raw under
+  artifacts; docs/source-host-job-budget.md distinguishes evidence and claims.
+  skipped0 is unexercised; skip counters are not PCM delivery,latency or RF proof.

@@ -1546,6 +1546,14 @@ static __attribute__((noinline)) void source_clock_report(const ws63_service_tim
     for(unsigned i=0;t->compared && i<3;i++)source_clock_point(i,&t->record[i]);
 }
 #endif
+#ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
+static __attribute__((noinline,cold)) void idle_timeout_report(void)
+{
+    ws63_work_idle_stats s={0};audio_result r=ws63_native_work_idle_read(&s);
+    osal_printk("[AUDIOPCM] HOST_IDLE_TIMEOUT version=1 parent=%u read=%d checks=%u skipped=%u state=%u dirty=%u lease=%u clock=%u offers=%u invalid=%u saturated=%u hint=%u timeouts=%u scope=boot-fallback-only irq=0\r\n",
+        channel.generation,r,s.checks,s.skipped,s.state,s.dirty,s.lease,s.clock,s.offers,s.invalid,s.saturated,s.hint,s.timeouts);
+}
+#endif
 #ifdef WS63_AUDIO_PCM_TX_CONTROLLER_FIRST
 static __attribute__((noinline)) void tx_clock_point(unsigned kind,unsigned slot,uint32_t stream,uint32_t ticket,const ws63_tx_clock_route *p)
 {
@@ -1879,6 +1887,9 @@ static __attribute__((noinline)) void tx_ledger_report(void)
     osal_printk("[AUDIOPCM] TX_WAKE signals=%u wakes=%u rearms=%u timeouts=%u errors=%u posted=%u executed=%u coalesced=%u context_errors=%u submit_signals=%u deadline_signals=%u control_signals=%u irq=%d\r\n",
         w.signals,w.wakes,w.rearms,w.wait_timeouts,w.signal_errors,w.posted,w.executed,w.coalesced,w.context_errors,w.submit_signals,w.deadline_signals,w.control_signals,osal_in_interrupt());
     osal_printk("[AUDIOPCM] RX_WAKE signals=%u irq=0\r\n",w.receive_signals);
+#ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
+    idle_timeout_report();
+#endif
     /* Final task snapshot after channel close. Global since initialization,
      * not per-session application delivery and not a raw-status decoder. */
     static ws63_native_stats rx;ws63_native_iob_stats(&rx);
@@ -2431,6 +2442,26 @@ audio_result audio_service_session_pcm_next_delivery(uint32_t generation,uint64_
     (void)generation;(void)due;return AUDIO_E_UNSUPPORTED;
 #endif
 }
+#ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
+int audio_service_session_pcm_idle_eligible(uint32_t generation)
+{
+    if(osal_in_interrupt() || channel.task!=osal_get_current_tid() || !generation ||
+       channel.stream_generation!=generation || !channel.bound || channel.busy || channel.working ||
+       !channel.ready || channel.closing || channel.fault || channel.radio_lost ||
+       !channel.media_enabled || !channel.tx_open || channel.parent_update_pending ||
+       !channel.owner || !channel.owner->active || channel.owner->queued || channel.owner->inflight ||
+       !channel.native.owned || channel.native.state!=WS63_CHANNEL_LINK_READY ||
+       channel.native.fault || channel.native.stop_requested || channel.native.needs_parent_close)return 0;
+#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
+    if(!ws63_service_update_quiet(&channel) || channel.update.label_pending ||
+       channel.update.request_pending || channel.update.radio_wait || channel.update.fault)return 0;
+#endif
+#ifdef WS63_AUDIO_IOB_RUNTIME_EXERCISE
+    if(parameter_exercise.pending || parameter_exercise.armed || parameter_exercise.fault)return 0;
+#endif
+    return 1;
+}
+#endif
 audio_result audio_service_session_pcm_source_origin(uint32_t generation,uint64_t *origin,uint64_t *producer)
 {
 #ifdef WS63_AUDIO_IOB_MEDIA_UPDATE

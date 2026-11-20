@@ -2,6 +2,9 @@
 #define WS63_NATIVE_WORK_H
 #include "ws63_audio.h"
 #define WS63_WORK_PUBLICATION_TOKEN_VERSION 1u
+#if defined(WS63_AUDIO_PCM_IDLE_TIMEOUT) && (!defined(WS63_AUDIO_PCM_RELAY_SOURCE) || !defined(WS63_AUDIO_PCM_R1_FAILURES) || !defined(WS63_AUDIO_PCM_BODY_TASK_SERVICE) || !defined(WS63_AUDIO_PCM_SOURCE_PRIORITY))
+#error "Idle timeout guard requires the existing serialized relay, deadline and flush epilogue"
+#endif
 #if defined(WS63_AUDIO_PCM_INTERNAL_HANDOFF) && (!defined(WS63_AUDIO_PCM_RELAY_SOURCE) || !defined(WS63_AUDIO_PCM_SOURCE_HANDOFF) || defined(WS63_AUDIO_PCM_HOST_CONTINUATION))
 #error "Internal control reason requires the isolated relay/handoff owner"
 #endif
@@ -55,6 +58,21 @@ typedef struct {
 } ws63_native_work_stats;
 audio_result ws63_native_work_configure(void (*callback)(void *),void *user);
 audio_result ws63_native_work_kick(void);
+#ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
+typedef struct {
+    uint32_t checks,skipped,state,dirty,lease,clock,offers,invalid,saturated;
+    uint32_t hint,timeouts;
+} ws63_work_idle_stats;
+/* Existing Host callback only. NULL lease (all zero) revokes its offer.
+ * Endpoint must first prove steady media/control quiet,then supply the actual
+ * accepted timer lease. The relay independently repeats its live validation. */
+audio_result ws63_native_work_idle_offer(uint32_t generation,uint32_t token,uint64_t due);
+/* Existing configure caller,ONLY after EventRead TIMEOUT. Does not consume
+ * signals,clear dirty,produce,enqueue or change timers on a skip. Every failed
+ * condition falls back to the original kick; pending remains BUSY. */
+audio_result ws63_native_work_kick_timeout(void);
+audio_result ws63_native_work_idle_read(ws63_work_idle_stats *);
+#endif
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
 /* The existing relay may prepare/submit application SDUs before it enqueues
  * the Host item. The SAME pending slot excludes Host execute, reentrant kicks,

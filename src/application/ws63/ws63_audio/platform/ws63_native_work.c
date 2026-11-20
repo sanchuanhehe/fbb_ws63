@@ -3,6 +3,10 @@
 #include "los_event.h"
 #include "ws63_response_policy.h"
 #include <stddef.h>
+#ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
+#include "ws63_native_deadline.h"
+#include "ws63_platform.h"
+#endif
 #if defined(WS63_AUDIO_PCM_HOST_HISTORY) && (!defined(WS63_AUDIO_PCM_HOST_STAGES) || !defined(WS63_AUDIO_PCM_SOURCE_JOBS) || !defined(WS63_AUDIO_PCM_R1_FAILURES))
 #error "Host history requires existing source/Host-stage/R1 observation owners"
 #endif
@@ -40,6 +44,70 @@ static struct {
     unsigned producing,producer_started;
 #endif
 } work;
+#ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
+static struct {
+    uint64_t due,last_clock;
+    uint32_t generation,token,post;
+    ws63_work_idle_stats stats;
+} idle;
+static void idle_count(uint32_t *n)
+{ if(*n==UINT32_MAX)idle.stats.saturated=1;else ++*n; }
+static inline void idle_revoke(void) { idle.token=0; }
+audio_result ws63_native_work_idle_offer(uint32_t generation,uint32_t token,uint64_t due)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(!work.enabled || !work.pending || !work.have_tid || work.host_tid!=osal_get_current_tid() ||
+       work.producing || work.instance!=g_gle_fsminst)r=AUDIO_E_CONTEXT;
+    else {
+        idle_revoke();
+        if(generation || token || due) {
+            if(!generation || !token || token==UINT32_MAX || !due) {
+                idle_count(&idle.stats.invalid);r=AUDIO_E_ARGUMENT;
+            } else {
+                idle.generation=generation;idle.token=token;idle.due=due;idle.post=work.stats.posted;
+                idle_count(&idle.stats.offers);
+            }
+        }
+    }
+    osal_irq_restore(key);return r;
+}
+__attribute__((noinline)) audio_result ws63_native_work_kick_timeout(void)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    unsigned key=osal_irq_lock();
+    if(work.producer_tid!=osal_get_current_tid()) {osal_irq_restore(key);return AUDIO_E_CONTEXT;}
+    idle_count(&idle.stats.checks);unsigned skip=0;
+    if(!work.enabled || !work.signal_enabled || !work.have_tid || work.pending ||
+       !idle.token || idle.post!=work.stats.posted || work.instance!=g_gle_fsminst)
+        idle_count(&idle.stats.state);
+    else if(work.dirty)idle_count(&idle.stats.dirty);
+    else {
+        uint64_t now=uapi_tcxo_get_us();
+        if(!now || now<idle.last_clock) {
+            idle_count(&idle.stats.clock);idle_revoke();
+        } else {
+            idle.last_clock=now;
+            if(ws63_native_deadline_future(work.host_tid,idle.generation,idle.token,idle.due,now)!=AUDIO_OK)
+                idle_count(&idle.stats.lease);
+            else if(!audio_ws63_relay_idle_ready(work.host_tid,idle.generation))
+                idle_count(&idle.stats.state);
+            else {skip=1;idle_count(&idle.stats.skipped);}
+        }
+    }
+    osal_irq_restore(key);
+    return skip?AUDIO_E_BUSY:ws63_native_work_kick();
+}
+audio_result ws63_native_work_idle_read(ws63_work_idle_stats *out)
+{
+    if(!out)return AUDIO_E_ARGUMENT;
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(!work.have_tid || work.host_tid!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
+    else {*out=idle.stats;out->hint=(uint32_t)(idle.token!=0);out->timeouts=work.stats.wait_timeouts;}
+    osal_irq_restore(key);return r;
+}
+#endif
 #ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
 static void continuation_count(uint32_t *v)
 { if(*v==UINT32_MAX)work.continuation.overflow=1;else ++*v; }
@@ -825,6 +893,9 @@ static void execute(void *instance,uint32_t event,void *argument)
     if(!work.have_tid){relay.stats.host_tid=(uint32_t)work.host_tid;relay.stats.host_initial_priority=LOS_TaskPriGet((uint32_t)work.host_tid);}
 #endif
     work.have_tid=1;
+#ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
+    idle_revoke(); /* no offer from an older executing/queued publication */
+#endif
     work.dirty=0;
     void (*callback)(void *)=work.callback; void *user=work.user;
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
@@ -909,6 +980,9 @@ audio_result ws63_native_work_configure(void (*callback)(void *),void *user)
 #endif
     work.callback=callback; work.user=user; work.enabled=1; work.have_tid=0;
     work.producer_tid=osal_get_current_tid();work.dirty=0;work.signal_enabled=0;
+#ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
+    idle_revoke();
+#endif
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
     work.producer=NULL;work.producer_user=NULL;work.producing=0;work.producer_started=0;
 #endif
@@ -968,6 +1042,9 @@ audio_result ws63_native_work_kick(void)
      * borrow. A stale execute/cancel cannot name this pending reservation,
      * even when the old instance/static slot address has been reused. */
     ++work.publication;
+#ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
+    idle_revoke();
+#endif
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
     /* Reserve before opening IRQs: a notification never queues a concurrent
      * Host item, and a recursive kick observes this exact borrowed slot. */
@@ -1036,6 +1113,9 @@ audio_result ws63_native_work_stop(void)
     if(osal_in_interrupt()) return AUDIO_E_CONTEXT;
     unsigned int key=osal_irq_lock(); work.enabled=0;
     work.signal_enabled=0;work.dirty=0;
+#ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
+    idle_revoke();
+#endif
 #ifdef WS63_AUDIO_PCM_SCHEDULE_TRACE
     (void)ws63_schedule_trace_end();
 #endif

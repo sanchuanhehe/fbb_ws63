@@ -41,7 +41,33 @@ static uint64_t order_receive_due;
 audio_result audio_ws63_host_next_receive(uint32_t generation,uint64_t *due)
 {assert(task_id==15 && generation==core.generation && due);if(order_receive_result==AUDIO_OK)*due=order_receive_due;return order_receive_result;}
 audio_result ws63_native_deadline_snapshot(ws63_deadline_snapshot *p)
-{(void)p;return AUDIO_E_BUSY;}
+{
+#ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
+    *p=(ws63_deadline_snapshot){.generation=deadline_gen,.token=deadline_at_calls,
+        .due_us=deadline_due,.active=deadline_active,.armed=deadline_active};return AUDIO_OK;
+#else
+    (void)p;return AUDIO_E_BUSY;
+#endif
+}
+#ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
+static unsigned idle_control_ready=1;
+int audio_service_session_pcm_idle_eligible(uint32_t generation)
+{assert(task_id==15 && generation==core.generation);return (int)idle_control_ready;}
+int audio_ws63_relay_idle_ready(long owner,uint32_t generation)
+{
+    assert(irq_depth && !irq && owner==15);
+    int ready=core.generation==generation && core.state==AUDIO_STREAMING && !core.pending && !core.polling;
+    for(unsigned i=0;i<AUDIO_TX_SLOTS;i++)if(core.tx[i].state==1 || core.tx[i].state==3)ready=0;
+    for(unsigned i=0;i<AUDIO_RX_SLOTS;i++)if(core.rx[i].state==1)ready=0;
+    return ready;
+}
+audio_result ws63_native_deadline_future(long owner,uint32_t generation,uint32_t token,uint64_t due,uint64_t now)
+{
+    assert(irq_depth && !irq && owner==15);
+    return deadline_active && generation==deadline_gen && token==deadline_at_calls &&
+        due==deadline_due && now && now<due && due-now<=10000u?AUDIO_OK:AUDIO_E_BUSY;
+}
+#endif
 static void interrupt_generation(void)
 {
     if(!close_on_generation)return;
@@ -97,6 +123,9 @@ static void relay_host(void *unused)
         assert(ws63_native_work_flush_step(2)==AUDIO_OK);
     }
     if(ran)assert(ws63_native_work_flush_end(AUDIO_OK)==AUDIO_OK);
+#ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
+    assert(audio_pcm_endpoint_rearm_after_flush(endpoint.parent_generation)==AUDIO_OK);
+#endif
 #ifdef WS63_AUDIO_PCM_DEFER_SOURCE_ARM
     if(ran)assert(audio_pcm_endpoint_rearm_after_flush(endpoint.parent_generation)==AUDIO_OK);
     assert(!endpoint.arm_defer.pending && !endpoint.arm_defer.invalid && !endpoint.arm_defer.saturated);
@@ -399,7 +428,10 @@ static void deferred_wake_boundaries(void)
     relay_finish();
 }
 #endif
-int main(void)
+#ifndef TEST_RELAY_PCM_ENTRY
+#define TEST_RELAY_PCM_ENTRY main
+#endif
+int TEST_RELAY_PCM_ENTRY(void)
 {
 #ifdef WS63_AUDIO_PCM_DEFER_SOURCE_ARM
     deferred_wake_boundaries();
@@ -425,4 +457,5 @@ int main(void)
 #endif
     assert(!irq_depth && !locked && !irq);
     puts("actual relay endpoint/core/work: copy, total time, cancellation, urgent Host and STOP gates pass; native/kernel fixtures");
+    return 0;
 }
