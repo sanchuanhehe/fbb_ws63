@@ -2,7 +2,8 @@
 """Application FWPKG flashing with a selected J-Link nRESET pulse.
 
 Assert nRESET before starting the flasher, then release it. Never reset a device
-after a flasher may already have begun programming.
+after a flasher may already have begun programming. Wait for actual process
+termination; an observation deadline must not kill an in-flight flash.
 """
 import argparse
 import hashlib
@@ -58,23 +59,28 @@ def main():
     metadata = {"serial": args.serial, "entry": args.entry, "image_sha256": hashlib.sha256(image.read_bytes()).hexdigest(), "reset": reset, "flash": flash,
                 "flasher_sha256": hashlib.sha256(flasher.read_bytes()).hexdigest(),
                 "package_sha256": hashlib.sha256(package.read_bytes()).hexdigest()}
+    def save():
+        (args.output / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
     with reset_log.open("wb") as log, (args.output / "flash.log").open("wb") as output:
         reset_process = subprocess.Popen(reset, stdout=log, stderr=subprocess.STDOUT)
-        deadline = time.monotonic() + 15
+        metadata.update(reset_pid=reset_process.pid, phase="awaiting_reset_assertion", terminal=False)
+        save()
         while b"RESET_ASSERTED" not in reset_log.read_bytes():
-            if reset_process.poll() is not None or time.monotonic() > deadline:
+            if reset_process.poll() is not None:
+                metadata.update(reset_exit=reset_process.returncode, phase="reset_assertion_missing", terminal=True)
+                save()
                 raise RuntimeError("Reset did not assert; flasher not started")
             time.sleep(0.02)
         flash_process = subprocess.Popen(flash, stdout=output, stderr=subprocess.STDOUT)
-        metadata["reset_exit"] = reset_process.wait(timeout=15)
+        metadata.update(flash_pid=flash_process.pid, phase="waiting_reset_and_flash")
+        save()
+        metadata["reset_exit"] = reset_process.wait()
+        metadata["phase"] = "waiting_flash_terminal"
+        save()
         print("Reset pulse completed", flush=True)
-        try:
-            metadata["flash_exit"] = flash_process.wait(timeout=300)
-        except subprocess.TimeoutExpired:
-            flash_process.terminate()
-            metadata["flash_exit"] = flash_process.wait(timeout=10)
-            metadata["timed_out"] = True
-    (args.output / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
+        metadata["flash_exit"] = flash_process.wait()
+        metadata.update(phase="finished", terminal=True)
+        save()
     print((args.output / "flash.log").read_text(errors="replace")[-4000:])
     raise SystemExit(metadata["flash_exit"])
 

@@ -65,3 +65,14 @@ copy for long campaigns rather than relying on another project's target/debug
 build surviving cleanup. This does not validate flasher internals or change
 application-partition/reset authorization. Audio's no-device guard tests are
 python3 -m unittest discover -s tools/ws63_audio -p test_serial_flash_preflight.py.
+
+serial_flash.py waits for actual reset/flasher process termination; it no longer
+terminates a live flasher at300s. metadata.json is persisted with reset_pid,
+flash_pid, phase and terminal=false while work is active, then records real
+exit codes/terminal=true. An interrupted observation leaves that receipt for
+checking the same processes; do not restart flashing/resetting based on age or
+missing final output. No extra device, partition, UART or nRESET action is added.
+Offline lifecycle fixtures (no hardware):
+  python3 -m unittest discover -s tools/iso_probe -p test_serial_flash.py -v
+These verify request ordering, interrupted live receipt retention without
+kill/reset, and refusing to start the flasher after missing reset assertion.

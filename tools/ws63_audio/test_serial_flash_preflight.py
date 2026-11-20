@@ -53,8 +53,11 @@ class SerialFlashPreflight(unittest.TestCase):
             def spawn(cmd,**kw):
                 calls.append(cmd)
                 if len(calls)==1:kw['stdout'].write(b'RESET_ASSERTED\n');kw['stdout'].flush()
-                return type('Process',(),{'poll':lambda _:None,'wait':lambda _,**__:0})()
+                return type('Process',(),{'pid':1000+len(calls),'returncode':0,
+                    'poll':lambda _:None,'wait':lambda _,**__:0})()
             argv=['serial_flash','23121305',str(build),str(out),'--entry','ws63-audio','--flasher',str(flasher)]
             with patch.object(sys,'argv',argv),patch.object(m,'load_devices',return_value={'23121305':{'uart':str(port)}}),patch.object(m.subprocess,'Popen',side_effect=spawn),contextlib.redirect_stdout(io.StringIO()),self.assertRaises(SystemExit) as result:m.main()
             self.assertEqual(result.exception.code,0);self.assertEqual(len(calls),2);self.assertEqual(calls[1][0],str(flasher))
             metadata=json.loads((out/'metadata.json').read_text());self.assertEqual(metadata['flasher_sha256'],hashlib.sha256(flasher.read_bytes()).hexdigest());self.assertEqual(metadata['image_sha256'],hashlib.sha256(b'image').hexdigest())
+            self.assertEqual((metadata['reset_pid'],metadata['flash_pid']),(1001,1002))
+            self.assertTrue(metadata['terminal']);self.assertEqual(metadata['phase'],'finished')
