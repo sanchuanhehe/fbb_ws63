@@ -6955,3 +6955,8 @@ UNCONFIRMED。下一优先按已有CYCLE/source/Host/IRQ拆T选择/下交期限�
 再原入口RX；边界/未知/STOP/代次异常保持RX-first。原pre/post RX与所有guard不删。
 80相关C sanitizer过；工具/SDK/BC CB实板待冻结，不能声称改善。源延后仍待归因，
 不动r1/相位/缓存/credit/PHY。详post-phase-budget与pcm-prepared-tx.json，goal ACTIVE。
+
+prepared TX候选c2ec84bb生产C/b18239be审计修正：同源码B/C四SDK完成，B73/C74审计，
+实际新入口层计入栈路径+32B，私有静态组件+352B；不是全内存/最坏界。冻结BC CB
+双角色四轮0重试，先按旧A T305/G301实际镜像核静止。字段/协议/门槛不改，C偏好未
+触发只记覆盖不足，不当通过。下一实板，尚无硬件验收；goal ACTIVE。

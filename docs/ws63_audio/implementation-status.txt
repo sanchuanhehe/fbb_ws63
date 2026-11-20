@@ -3935,3 +3935,7 @@ T取得拒绝A156/139→B2/1，G各0；B T发送过期307/254高于A85/83，整�
 2026-11-20 prepared TX-first默认OFF候选已实现，实际C所有权/边界/控制顺序80项
 sanitizer通过；只移动已备SDU的入口RX顺序，不改生产、正式守卫和时间目标。
 工具/SDK/硬件结果另报，原RX-only四轮全部FAIL保留，不推广；M0～M5未完成。
+
+prepared TX四SDK已完成（b18239be，r2）：B73/C74审计通过；原r1直接调用检查失败
+保留，未算硬件。RISC私有静态组件增352B，选定priority rearm路径增32B，详post-phase。
+80 C sanitizer/1562工具通过。即将固定BC CB两角色实板，未推广，M0～M5未完成。

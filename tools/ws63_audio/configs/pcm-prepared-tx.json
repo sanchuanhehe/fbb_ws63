@@ -58,7 +58,8 @@
     "safe retirement/resource independent quiet snapshots",
     "no dangling native reference or CPU exception",
     "legal empty STOP tail may miss original nonempty coverage only; both T/G must pass state, policy, accounting, restart and independent quiet retirement; original tail/quality FAIL preserved",
-    "all other original protocol/map/install/resource faults abort; no retry"
+    "all other original protocol/map/install/resource faults abort; no retry",
+    "C preferred=0 is new experiment coverage failure only, retained as unexercised; malformed/missing ordering metadata, wrong parent/lead or original safety faults abort"
   ],
   "all_original_quality_failures_retained": true,
   "full_acceptance": false,

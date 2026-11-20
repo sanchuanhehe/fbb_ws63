@@ -2729,3 +2729,21 @@ c2ec84bb首个C SDK编译成功，但原RX-entry审计仍要求root直接调用s
 的实际ELF另行核对prepared/source-priority/BODY dispatch三组审计均过，保存于
 prepared-tx-link-review-20261120-r1。生产C无修改；完整SDK仍须通过全部剩余审计，
 不能以这三组局部结果代替。尚未烧录新候选，当前仍旧A T305/G301静止。
+
+b18239be完成四SDK（prepared-tx-sdk-20261120-r2），B各73、C各74审计全过；C原
+入口helper/偏好查询/同guarded flush及原pre/post RX边界已在实际ELF核对。80 C/
+1562工具仍为软件结果。B也按同源码重编，不能把它当成上轮二进制完全相同的镜像；
+本轮四SDK统一来源，不混用旧B替代。完整命令/ELF/map/哈希在该SDK目录及各build。
+B1 signed e466fe9b8b09316cd90c3dd1992e91cd4f726d553638d5afb1bfb91b08464782
+B2 signed 4fb28dd622e5e761a19c9e340309b0ab0c9f3c296a48dcec83b43742b76c6fa1
+C1 signed aa43f0ac88eb40eb12f874ec296863d6efd3eb8815e4d70a10ae73b0e2260127
+C2 signed a3adb64922c9401e5eaff4f1822a6becd3b7e4ea36150a453cebfd2167e9d3d5
+RISC endpoint B2968/C3144B，新增私有tx_order168B、含对齐增长176B；两份私有静态
+存储使组件SRAM输入段152272→152624B（+352），非总RAM/EM/堆/栈预算。选定原
+OPEN2912/RX608/576不变，priority rearm实际路径624→656B计入32B新入口；非完整
+上下文/ROM/ISR峰值证明。脚本及DWARF输出在prepared-tx-stack-20261120-r1。
+
+现在冻结新BC CB四轮，安全预检对应旧A T305/G301和round04 flash metadata，
+不得用旧B节点布局读内存。合法空STOP尾帧仍仅是覆盖不足；C偏好次数0只作未覆盖，
+不伪造机制已运行，记录原FAIL后可在其他检查通过时继续另一映射。缺失/畸形/错误
+parent或lead元数据、map/安装/资源/CPU/原正常协议异常必须停止。硬件尚未执行。
