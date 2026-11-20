@@ -3952,3 +3952,11 @@ phase读回及8端资源静止/credit2有独立证据，3010退休UNCONFIRMED；
 2026-11-20 原PAIR输入诊断已接入实际producer/getter→既有RX失败元数据→退休任务，
 仅RX-only版本1，不将getter零占位当输入。独立工具重算首个失败谓词并核身份。
 软件/SDK/实板结果分账，详controller-clock-provider末节，未宣称时钟或交付修复。
+
+2026-11-20 PAIR原输入诊断d8838d22，两SDK/两角色实板f98cd4cd完成。T301/T305拒绝
+7/27，保存8个不同输入全为span3578～3908us；余26无详情。只判直接拒绝条件，未证
+ROM/IRQ/电源根因，不改1000us门槛。正式743/678，消费734/667，STOP9/11，补零
+449/512，原质量/覆盖FAIL保留。两轮正常控制/读回/首8live map及4端资源静止/credit2
+成立，1528退休仍UNCONFIRMED。当前C诊断T305/G301 RELEASE，未推广。2453封存输入/
+11输出独立重放、旧5587/4697/4419重核；清缓存491482393B。源延期/补零逐帧、高目标/
+AUTO/安全恢复/SLE/长测/RF/校准E2E/M0～M5未完成，详controller-clock-provider。

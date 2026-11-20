@@ -6972,3 +6972,10 @@ credit2成立。下一优先原Controller producer无效pair输入子原因/身�
 版本1，既有first4失败记录退休后输出；校验/来源/缓存/r1/时隙/credit不变。
 主机后先两SDK冻结及pcm-rx-pair-diag.json两角色实板，非追加无限软件前置。
 源延期身份独立留待下一小里程碑；原质量FAIL/高目标/AUTO/M0～M5继续ACTIVE。
+
+2026-11-20 原PAIR输入两轮实板完成d8838d22/f98cd4cd：T7/27，8个保留publication
+均3578～3908us超span门槛，26未保留不可外推；G0。直接条件已判，ROM/抢占贡献
+未判，不放宽span。正式1421/消费1401/STOP20/补零961，原FAIL保留。正常协商/map/
+实际phase/4端资源0/credit2/CPU运行已核；当前C诊断T305/G301 RELEASE。2453证据
+索引、旧三组重核及491MB精确缓存清理见clock文档。下一拆长括号与到期源延期身份，
+不以本项替代高目标/AUTO、持续交付、安全恢复/SLE/校准E2E/RF/M0～M5，goal ACTIVE。

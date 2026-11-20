@@ -2826,3 +2826,23 @@ b2507fde86ad2c84a69a4ba670ddb2028114a273dac9c5e4eaa8547994462ed2；旧4697及441
 根分区约230GiB可用。失败构建、固件、ROM/Flash、原始日志/源码没有删除。仍仅
 原.gitignore及20个无关iso_probe文件未提交，未推送。RF唯一封装/前置区F=B对照、
 校准E2E、第三方、高格式低时延/AUTO、安全恢复、普通SLE和M0～M5长测继续未完成。
+
+2026-11-20 原Controller PAIR输入已实板判别（d8838d22/f98cd4cd）
+----------------------------------------------------------------
+固定两角色各1轮、每端两段名义3s源、40s仅观察、0重试。T301 PAIR7/T305 PAIR27，
+保存8个不同publication均span>1000us（3578～3908），26查询无详情；G PAIR0。
+旧getter0是占位，不能解释成原TCXO0。原ROM存在请求/bit31轮询，但墙钟尚不能拆成
+纯轮询或抢占。不要直接放宽span、挪r1、复标旧reference或加读钟；下一用既有IRQ
+和任务观测拆括号，源到期延期与skip身份独立补齐，不再盲调入口顺序。
+
+实际正式/消费/STOP取消/补零743/734/9/449及678/667/11/512；原质量/空尾覆盖FAIL
+不变。2406提交=849过期+29其它失败+1528安全退休UNCONFIRMED，native到RX缺口4仍
+UNKNOWN，不能称空口丢包。正常协商/首8live map/实际phase读回及4端资源0/credit2/
+worker回收/CPU运行有独立证据；有限Hostpeak3912不是全上界。当前C诊断T305/G301
+已RELEASE，下一使用pair-diag实际镜像及round02 flash metadata做preflight。
+
+81 C sanitizer、1566工具、两SDK各74审计，与两轮实板分账。完整命令、实际首末
+生成跨度（2.988423～3.049967s）、固件身份和2453 SHA索引见controller-clock-provider
+末节与pair-diag-hardware-20261120-r1。11输出独立及清理后逐字节复算一致，旧5587/
+4697/4419证据重核保留。清可重建491482393B（root207136876/tmp284345517），未删
+证据。未推广C，高格式低时延/AUTO、安全恢复/SLE/RF/校准E2E/M0～M5仍ACTIVE。

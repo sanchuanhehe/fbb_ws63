@@ -366,3 +366,63 @@ DWARF实际pair记录32B、trace88B、RX trace1488B（<=2048）、native binding
 选定OPEN2912、RX608/576，producer/getter入口48/96B，未计全Host/IRQ/ROM/异常峰值。
 旧四轮8份RX日志以新工具按legacy0逐结构完全复算一致（legacy-rx-replay.json）。
 下一执行已冻结两轮角色交换，不扩大矩阵；本条仍非硬件验收。
+
+2026-11-20 原PAIR输入两板结果（固定2轮，0重试，未改变校验）
+---------------------------------------------------------
+执行源码d8838d22、冻结f98cd4cd；recipe pcm-rx-pair-diag.json，C prepared-source
+候选仅作诊断，未推广。第一轮T301/G305、第二轮T305/G301。两端各两个名义3000ms源，
+40s仅观察窗口；8个实际首末生成跨度2988423～3049967us，见summary逐源记录。
+E310 RX2未改接，仍23121309；没有音频板RF或第三方封装互通结论。
+
+| RX查询端 | calls/usable/PAIR | 保留的原始PAIR跨度us | 其余详情 |
+|---|---|---|---|
+| T301 | 497/490/7 | 3908,3881,3875,3879 | 3次未保留 |
+| G305 | 287/287/0 | 无 | 无PAIR |
+| T305 | 492/465/27 | 3602,3578,3606,3578 | 23次未保留 |
+| G301 | 230/230/0 | 无 | 无PAIR |
+
+8条均独立复算为condition3（after-before>1000）；coarse/before非零且时序正向，
+seen/sequence/parent/stream/counter均与provider对应，8个不同publication。只是已有
+first4失败查询前缀，不是完整producer记录；34次PAIR中26次仍没有具体输入。不能把
+8条样本外推为全部34次，不能把previous getter的0占位当作TCXO返回0。
+reference/age/project/admission拒绝0，未放宽strict reference、15ms age或1000us span。
+
+固定ROM 0x136576..0x1365a6确有发起请求后检查0x49001500 bit31的循环，所查函数
+无软件超时（coarse-clock-rom.asm）。目前wrapper跨度包含原ROM事务、TCXO调用开销、
+中断/抢占等墙钟，未分离这些贡献。可支持“长采样括号触发拒绝”的直接机制，不支持
+“全部在ROM轮询耗CPU”“确定电源未醒”或“把span上限改到4ms即可修复”。仍不得将
+返回时刻直接冒充已校准的采样时刻，也不复标旧reference、增加读钟或静默fallback。
+
+| 轮次 | public/本地过期/其它TX失败/native退休 | 正式/消费/STOP取消/补零 | Host准入/派发迟到 |
+|---|---|---|---|
+| T301/G305 | 1201/401/6/794 | 743/734/9/449 | 26/8 |
+| T305/G301 | 1205/448/23/734 | 678/667/11/512 | 15/2 |
+
+2406提交=849本地过期+29其它失败+1528native安全退休（全部UNCONFIRMED）。
+1528=4 native TX到对端入队UNKNOWN+8 RX blocked+10 BODY前其它+34时钟拒绝+
+41 Host准入迟到+10 Host派发迟到+1421正式有效交付；1421=1401消费+20 STOP取消。
+计数闭合不等于961次补零逐帧结案。6个native错误描述符与4个UNKNOWN未逐帧证明对应，
+不命名CRC/MIC/flush。应用内容/重复/ISR回调错误0，16个有界CRC样本独立比对一致；
+不是完整空口捕获。两轮原质量FAIL及G空DRAIN非空覆盖/lifecycle FAIL全部保留。
+
+两轮正常控制、同native epoch的STOP/START/最终RELEASE、首8事件live map、正常phase
+协商和实际安装/读回成立。4个postflight的13项native资源0，公开池0/credit2，worker
+分配/删除/释放各1、pending/fault0，CPU resumed；未强制清空引用资源。有限Host栈水位
+3912/8192且未触发越界，不是全部安全/异常路径上界。当前装C诊断node1 T305/node2 G301，
+已RELEASE并静止；下次必须用这份实际ELF/flash metadata检查，不能误用旧B布局。
+
+证据根：artifacts/ws63-audio/pair-diag-hardware-20261120-r1/，summary.json、
+pair-input-review.json、provenance.json、全部raw/冻结observer索引。
+复现（新输出目录，纯离线）：
+python3 artifacts/ws63-audio/pair-diag-hardware-20261120-r1/review.py /tmp/ws63-pair-recheck
+11项输出独立重放及清理后重放逐字节一致。2453输入索引SHA256：
+a3806676c068d227ff4449fb52c703c3d24ff931e83ca9f7a84edb42f50e0a63
+旧5587/4697/4419输入全部重新核SHA一致，未删除原FAIL。
+安全清理仅本轮无进程引用的SDK cache及两个host CMake cache：491482393B，其中
+根分区207136876B、/tmp284345517B；保留配置、所有固件/ELF/map/UART及失败记录。
+详pair-diag-cleanup-20261120-r1/inventory.json与cleanup.json；根可用约230GiB。
+
+下一优先：复用既有IRQ/任务观测拆分长括号的等待/抢占/调用边界，独立补到期源延期及
+SOURCE_SKIP代次身份；不因定位到condition3就放宽clock guard或改缓存/r1/credit。
+高格式低时延/AUTO、正式交付率、资源恢复、安全、普通SLE、补零逐帧、校准E2E、
+RF/第三方及M0～M5长测仍未完成；本项只关闭8条查询的直接拒绝条件，goal ACTIVE。
