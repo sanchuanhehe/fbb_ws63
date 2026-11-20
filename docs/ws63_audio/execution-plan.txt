@@ -7067,3 +7067,8 @@ continuity.md。高格式低时延/AUTO/安全恢复/SLE/RF/E2E/长测/M0～M5�
 post-flush absolute min；漏出口/失败pending有界记账，不伪报安全退休。203相关C
 sanitizer通过，工具与旧JSON复算后按pcm-defer-source-arm同源码4SDK/ABBA两角色立即
 实板。所有原时间/缓存/credit/无线及质量门槛不变，不推广，高目标/AUTO/M0～M5 ACTIVE。
+
+0b18da5a/c594543e defer-source-arm四SDK r2冻结：A75/B76实际链接审计；B组件静态
++48B，selected OPEN/RX/submit/priority不增加，非完整内存/栈界。下一立即ABBA两角色，
+先旧source-clock C T305/G301真实ELF/round02 receipt静止核查。timer/代次/STOP安全与
+原quality全部保留，默认OFF、不推广；高目标/AUTO/M0～M5继续ACTIVE。

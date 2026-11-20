@@ -212,3 +212,19 @@ continuation，原strict RX及TX/source Host取钟不变。固定同源码ABBA�
 检查测试，1597工具通过；保留ELF上6项新链接见证全部过，但部分r1不补写成完整SDK。
 原始失败/复核位于defer-arm-sdk-20261120-r1与build-defer-arm-b-node1-20261120-r1。
 下一同源码完整重建四份r2后冻结，四轮实板不变，不重复C测试或叠加策略。
+
+四份r2 SDK已完整冻结：实现0b18da5a、工具修复c594543e，A各75/B各76链接审计，详
+`artifacts/ws63-audio/defer-arm-sdk-20261120-r2/freeze-summary.json` 与builds.json命令。
+A node1/2签名SHA256：
+`5fc865c04aa5131ea150744f106992d3b1e3c98a28329f347da2553948ae9ea0` /
+`746a54bb3f15f9faf55f8fe932f84a8eefda4cc081ec8db81ddb14e4caa18f1d`。
+B node1/2：`dd191953f24d3ac281c32e69c8233ffe74a5c19cc54748ba5897c1ac092a9f82` /
+`b537372363618b6b2c0320418d4497aea6abe8bdbe0c1e135c7c5c3e750970c6`。
+A/B组件静态输入155464/155512B（+48B，本地endpoint与退休快照各24B），非整机预算。
+新helper入口无栈分配、priority16B、producer144B、submit192/224B、OPEN2912B、
+RX608/576B所选帧/路径未增加；不把tailcall或局部和称完整调用峰值。
+A重编译随源码行号等诊断常量变化，不要求等于上一批旧镜像，正常策略保持原样。
+
+下一立即按ABBA四轮两角色，不新增软件矩阵。当前旧装机source-clock C T305/G301，
+必须用该ELF及readiness-source-clock-20261120-r1/round-02.json真实receipt先做静止
+检查，不能拿新candidate解释旧内存。未退休、原生late/fault或唤醒账不闭合即停后续。
