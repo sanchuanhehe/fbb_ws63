@@ -240,3 +240,10 @@ external未初始化分支+0x74将arg原样交cancel。没有解引用token、�
 日志均保留；使用真实Host运行完整sanitizer，未关闭检测。两份旧完整控制JSON当前
 工具重放相同，原FAIL保留。源码提交后两SDK实际ABI/栈/链接和两角色安全回归另记，
 软件通过不作硬件、时延、空口、长测或M0～M5通过。下一仍回源/Host调度预算闭环。
+
+e9d66b19两SDK各78链接审计完成，静态音频输入156140B（+4B boot nonce，非全RAM）。
+OPEN2912/RX608/576/submit192/224及execute48/cancel16/kick48/configure32/main report528
+所选帧不增，非完整IRQ/ROM/WCET界。实际sized FUNC已核对锁内nonce load/比较及普通
+队列接入，指令/ELF/sign/map/hash见work-token-sdk-20261121-r1/freeze-summary.json。
+下一立即两角色0重试安全回归，复用当前诊断配方/源slack2，旧空尾与质量FAIL保留；
+先按event-anomaly round02实际装机ELF/receipt静止核查，不追加不必要软件矩阵。

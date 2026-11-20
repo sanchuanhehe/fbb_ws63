@@ -4184,3 +4184,10 @@ boot nonce在producer借用前消费，锁内冻结参数；取消生产不复�
 语义/原任务/实例/STOP/队列/通知不变，无新数据队列/clock/打印/ISR应用调用。相关C40/
 工具1618过，旧完整JSON重放不变FAIL；SDK/两板待验，非Host迟到或旧LATE根因已解。
 详source-host-job-budget.md；source-slack仍默认OFF，原高目标/M0～M5 ACTIVE。
+
+e9d66b19两SDK各78链接审计完成，静态音频输入156140B（+4B boot nonce，非全RAM）。
+OPEN2912/RX608/576/submit192/224及execute48/cancel16/kick48/configure32/main report528
+所选帧不增，非完整IRQ/ROM/WCET界。实际sized FUNC已核对锁内nonce load/比较及普通
+队列接入，指令/ELF/sign/map/hash见work-token-sdk-20261121-r1/freeze-summary.json。
+下一立即两角色0重试安全回归，复用当前诊断配方/源slack2，旧空尾与质量FAIL保留；
+先按event-anomaly round02实际装机ELF/receipt静止核查，不追加不必要软件矩阵。
