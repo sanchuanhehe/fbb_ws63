@@ -63,7 +63,13 @@ def linked(assembly,build):
     from kernel_context_evidence import selected_functions,image_layout
     from relay_budget_evidence import _sites
     names=('ws63_service_timing_submit','tx_clock_copy','project_rx_owned','ws63_service_timing_origin','tx_clock_report','tx_clock_point')
-    chosen=selected_functions(image_layout(build),assembly,names);b={n:p['instructions'] for n,p in chosen.items()}
+    layout=image_layout(build);actual=[]
+    for n in names:
+        matches=[f['name'] for f in layout['functions'] if f['name']==n or f['name'].startswith(n+'.constprop.')]
+        if len(matches)!=1:raise ValueError('one sized ELF function/constprop required: '+n)
+        actual.append(matches[0])
+    selected=selected_functions(layout,assembly,actual)
+    chosen={n:selected[a] for n,a in zip(names,actual)};b={n:p['instructions'] for n,p in chosen.items()}
     checks=dict(TX_queries_existing_copy=len(_sites(b[names[0]],names[1]))==1,
         one_copy_query=len(_sites(b[names[1]],'ws63_native_llcp_controller_clock'))==1,
         original_Host_fallback=len(_sites(b[names[0]],'ws63_native_llcp_task_clock'))==1,

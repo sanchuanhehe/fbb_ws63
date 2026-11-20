@@ -3124,3 +3124,8 @@ prefix 对 COPY 用 query-now→observed 描述本次 task 等待，同时保留
 下一必要检查后同源码 A/B 四 SDK 冻结、ABBA 两角色，每端两代 nominal3s/40s 观察，
 0重试；独立正常安装/map/退休仍须通过，原质量和空 DRAIN 非空覆盖 FAIL 不删。
 高格式低时延/AUTO/安全恢复/SLE/RF/第三方/逐补零/校准 E2E/长测/M0～M5 ACTIVE。
+
+首 SDK r1 编译/链接后，新增审计要求精确名 tx_clock_report，被 GCC合法
+constprop.14 改名而拒绝冻结；未烧录。审计改为只接受唯一同名或 constprop FUNC，
+仍按最终 ELF address/size 切指令，不放宽未知对象或扫描数据段；同一 r1 实际镜像
+六检查通过。保留原 r1 与 traceback，新四 SDK 使用 r2，不覆写失败产物。
