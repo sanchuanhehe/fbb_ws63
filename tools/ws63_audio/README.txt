@@ -1,3 +1,12 @@
+2026-11-21 preceding-window revision2 hardware result
+  Fixed ABBA stopped3/4 at original G301 native LATE1 gate,0 retries; fourth
+  not executed. All references retired/resources quiet does not mean allnormal.
+  Candidate phase1625 matches the new exclusion; direction tradeoffs and all
+  original quality FAILs remain. DefaultOFF,not promoted. Current B T305/G301
+  receipt/ELF,missing event-time identity,exact commands/hashes and read-only
+  review/reproduction are in docs/ws63_audio/source-phase-budget.md latest.
+  No new RF/LA/peripheral or third-party claim. Do not resume aborted campaign.
+
 2026-11-21 source-slack revision2
   Same flag, typed paired manifest2/cold marker2. Reuses the source-phase
   calculator with a bounded previous protocol-delivery exclusion; historical

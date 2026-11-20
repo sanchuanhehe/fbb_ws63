@@ -4138,3 +4138,13 @@ WCET界，不改wire/r1/cache/credit/PHY，旧rev1结果保留。10 C sanitizer/
 1ba6f82a rev2四SDK各77审计过，组件155912B/OPEN2912/RX608/576/submit192/224未变；
 model96/预检144/phase128各比rev1+16B，非完整栈界。旧4完整JSON同值FAIL。
 下一立即source-window ABBA4，当前rev1 A T305/G301按round04真实回执/ELF；原门禁不变。
+
+2026-11-21 rev2冻结ABBA按原门禁停3/4：A1/B2同T301/G305安全过；B3 G301原生
+LATE1（638正常/639结清），第4A未执行，0重试。六端资源0/credit2/CPU恢复不等于
+全部正常，round03 safe=false保留。B实测phase1625/排除窗口独立匹配，不再有rev1的
+Host让路激增；首对正式659→698/消费653→693，但过期T407→183而G64→259，原quality
+全FAIL，不推广。B3无Late事件号/时刻/阶段，不能定因或与丢帧配对；下步在现有token/
+fence补首个非正常事件小快照再接既有协议测试，不再盲扫phase。当前B rev2 T305/G301
+RELEASE静止，下一按source-window round03真实receipt/ELF。源每段2.987405..3.060415s，
+Host有限peak4180/8192非完整界；262133977B cache清理/13输出复算/4846输入封存，
+旧5000重核，见source-phase-budget.md。原高格式/低时延/AUTO/M0～M5 ACTIVE。

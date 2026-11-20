@@ -489,3 +489,114 @@ cost; selected paths are not a full Host/IRQ/ROM/context bound. Original four
 whole-JSON results (including rev1 candidate) replay unchanged with current
 tools and retain FAIL. Immediately proceed to frozen ABBA only after current
 revision1 A round04 actual receipt/ELF quiescence; no qualification claim.
+
+
+Revision2 hardware, stopped3/4 at original native-LATE gate (2026-11-21)
+------------------------------------------------------------------------
+Source1ba6f82a,SDK freeze9f7414b4. Frozen ABBA4,zero retries: round1 A and
+round2 B T301/G305 completed normal safety gates; round3 B T305/G301 captured
+and safely retired but failed the all-native-events-normal gate. Fourth A
+was NOT executed. Do not treat the aborted matrix as a completed two-role
+performance comparison or compare round3 to an older different-source A.
+Current images are B revision2 node1=T23121305/node2=G23121301, unpromoted,
+RELEASE/quiet/credit2/CPU resumed. Next preflight MUST use the actual
+readiness-source-window-20261121-r1/round-03.json flashes[*]/metadata.json and
+build-source-window-b-node1/2-20261121-r1 ELF, not the preceding A receipts.
+
+| Round | Policy,T/G | Public SDUs | Source skipped | Local expired | Other TX failed | Formal valid | Consumed | STOP after-callback cancel | Zero |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | A,T301/G305 | 1207 | 4 | 471 | 10 | 659 | 653 | 6 | 533 |
+| 2 | B,T301/G305 | 1206 | 2 | 442 | 14 | 698 | 693 | 5 | 487 |
+| 3 | B,T305/G301 | 1206 | 7 | 436 | 5 | 716 | 711 | 5 | 472 |
+
+The only same-role paired comparison is round1→2. Actual selected phase
+2000→1625us; preceding interval/cold marker/source origin independently match.
+T301 deferred20→21,host_only1→0; G3051→3,host_only0→0. This does not reproduce
+rev1's large Host-due deferral spike, but different runs cannot prove those
+old individual skips were rescued. Source skipped4→2, formal659→698,
+consumed653→693,expiry471→442. Direction tradeoff persists: T301 expiry407→183,
+G30564→259; received T497→315,G162→383. Other failed10→14. Not a uniform
+throughput/latency win or a qualification result. This matrix keeps application
+client=node1/T; it swaps physical G/T board mapping, not application roles.
+
+Third-round native G301 record:
+  parent1,child1,role0,handle1,installation1,result0;
+  next639=settled639=normal638+late1; skipped/cancelled/active/fault/pending/
+  completed all0. T305 normal639/639. The ORIGINAL strict matrix predicate
+  requires every event NORMAL, so it aborted before round4 even though all
+  references retired and public/native resources were quiet. Keep that FAIL.
+Token/leave code in the exact SDK confirms LATE comes from the wrapper around
+native evt_task_gle_iob_late_cbk (not Host r1 dispatch lateness). Valid fence0
+also requires successful native return and matching event identity. It does
+not reveal why the original scheduler chose that callback or any air outcome.
+
+No first non-normal event/time witness exists in this image. Only first8
+startup map records are kept; the existing END receipt intentionally captures
+normal, lease-owned checkpoints, not this arbitrary LATE. Exact event number,
+parent-map transition, whether during START/MEDIA/update/STOP, and causality
+remain UNKNOWN. Do not claim source-window policy or RF caused it, associate
+it with one of the native RX errors/UNKNOWN gaps, or lower the normal gate.
+Original terminal-state.json has aborted=true,rounds_attempted3,finished2;
+round03 remains retirement-review/safe_for_next_round=false. gate-failure.json
+records the exact predicate/raw board record and explicit missing evidence.
+
+All three original PCM quality results remain FAIL. In these three short
+captures, retained STOP/START/RELEASE control observations and actual MEDIA
+wire/readback are true, and first8 event identities/live maps match. These
+observations do not override round3's native event failure,1000-cycle/long-run
+requirements or earlier empty-tail/other failures. Core/channel first-fault
+recorders did not trigger; old STATE/TIMEOUT issues are still open.
+
+Six endpoints/twelve separate source spans were2.987405..3.060415s;40s remains
+observation only. Do not concatenate them into a continuous test. Reported
+content/duplicate/ISR counters0,24 retained formal callback CRC samples match
+the independent deterministic peer data. No every-air-PDU capture or calibrated
+end-to-end validation. Finite Host peak4180/8192B,overflow0,below7168 gate;
+not a full IRQ/ROM/exception/WCET bound. Six final resource snapshots quiet,
+credit2,worker allocated=deleted=freed1,pending/faults0,CPU resumed.2241 native
+retirements are UNCONFIRMED,not air success. All three formal counts separately
+close against consumption+STOP cancels; there are no extra assembler cancellations
+in these runs. Native-TX→peer offered UNKNOWN6/8/6 and native RX error10/16/6
+are distinct, not per-frame paired. Source/Host/protocol/sink clocks and local
+2ms remain conditional, not physically calibrated standard tolerances.
+
+Evidence/reproduce:
+  source-window-sdk-20261121-r1/freeze-summary.json,driver.py,builds.json,
+    hardware-review.log; all4 SDK images/sign/ELF/map/linked.asm retained.
+  readiness-source-window-20261121-r1/matrix-plan.json,candidate-freeze.json,
+    driver.py,launch.py,round-01..03.json,selected UART,terminal-state.json.
+  source-window-hardware-20261121-r1/summary.json,gate-failure.json,
+    observer-source/,external-readonly-deps/,original-replay/phase-update JSON.
+  python3 artifacts/ws63-audio/source-window-hardware-20261121-r1/review.py
+  python3 artifacts/ws63-audio/source-window-hardware-20261121-r1/reproduce.py
+These last commands are read-only. Hardware driver WILL flash/reset authorized
+301/305 and was stopped by its original gate; it must not be rerun as a retry
+in the same output directory. All3 full original JSON replays are identical
+and remain FAIL. No E310/LA/audio-peripheral action or third-party test occurred.
+Signed SDK SHA-256:
+  A node1: 931b6b933d119f1a8f7dff1a0091c3664c9c8f95297edc12abefea0f6728467e
+  A node2: 548a0d982d9852a10806eabdb4e7ef852e5c7e2c1c4397ae7de44164cfef33a6
+  B node1: 3fc8e360e9831d4bc983cc5c0ed67fd69bb9613570ce06ab744a329840e5c5b9
+  B node2: a561731d868de28c98b84327a9d231823a2245378dc894766ded39f1cd4f28aa
+
+Cleanup262133977 logical bytes: exact completed own SDK and /tmp
+CMake caches only, after actual process/descriptor checks and retained image
+hash checks. All firmware/UART/failed evidence/vendor dependencies/unrelated
+files retained.13 analysis outputs reproduced byte-identically after cleanup.
+Input index4846 files SHA-256 434a46d95ffa4bc0d43b3728e6be32c0e5f73d7980bdcbfaf15534acc602562a;
+all5000 previous-index files independently rehashed unchanged.
+Root free space~230GiB. Source/model/test code is committed; raw artifacts stay
+ignored, not hidden by a new broad gitignore rule.
+
+Decision: keep default LATEST and source-slack OFF. The model now expresses a
+real preceding serialized delivery obligation, but this operating point has
+not passed hardware qualification. Next safe step is a bounded first-non-normal
+native-event witness in the EXISTING fence/token path, carrying the original
+event/owner/scheduling identity before cleanup, then correlate it during the
+next required protocol/data test. Reuse existing counters/source records;
+no new queue,ISR printk,phase sweep or repeated unchanged ABBA. Native-LATE
+investigation and shared Host response/publication budget remain open; no
+cache/r1/credit/radio change or promotion is authorized by these results.
+High-format/low-latency/AUTO,per-zero identity,STOP drain/security/recovery/SLE,
+RF unique header ownership/third-party/calibrated E2E and all M0–M5 acceptance
+remain ACTIVE/incomplete. A correct model is not a working full audio system.
