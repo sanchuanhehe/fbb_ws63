@@ -7033,3 +7033,11 @@ publication 9791abcd/32b96d8f四SDK r2冻结，A74/B75链接检查，实际B两�
 和完整IRQ stub已核；A签名逐字节同既有baseline。组件+64B，非全预算。下一立即
 固定ABBA两角色，400us/invalid/native late/fault门禁失败则停，不放宽旧quality；
 高目标/AUTO/M0～M5继续ACTIVE。当前旧tx-copy A T305/G301需按真实镜像/回执preflight。
+
+2026-11-20 publication事务ABBA四轮0重试结束9791abcd/32b96d8f/7910bec1：1685次
+有限内部括号最大370us、MIE/400us门禁通过，但B正式1319/A1344、TX expiry888/819，
+原quality全FAIL，不推广/default OFF；不继续IRQ拓宽或叠加时钟候选。8端原生fence
+全normal/资源0/credit2/CPU恢复，当前A T305/G301 RELEASE。第二段T PUBLISH少22而
+SELECT多104，下一核完整SDU进入前源/Host响应、setup1000依据与实际native producer
+边界，再接业务planner/正常更新，不改旧门槛。5683封存输入/21输出两次复现/523MB
+精确可重建cache清理见post-phase。高格式低时延/AUTO/M0～M5继续ACTIVE未完成。

@@ -480,3 +480,11 @@ FAIL，候选不推广/default OFF。40s是观察，源每段first-last2.987346.
 artifacts/ws63-audio/tx-copy-hardware-20261120-r2。不要把副本年龄当本次同步取钟等待，
 也不能将未assigned SELECT的零cutoff计算为超差。下一沿原完整receipt/IRQ/native
 publish链定位T期限缺口，不放宽r1/cache/2ms/credit或冒称最坏界。
+
+2026-11-20 publication候选不是取钟修复：9791abcd/32b96d8f/7910bec1固定ABBA已完成，
+1685次真实IRQ事务max370us、over_gate/invalid0，8端原生事件全normal/资源0/credit2。
+但B正式1319/A1344、消费1299/1325、TX expired888/819，原quality全FAIL；不推广、
+不再扩大IRQ或直接叠加copy-first。T第二段PUBLISH144→122而SELECT169→273，必须
+回到完整SDU进入前的源/Host响应及统一预算。原setup1000us未因此获准降低；当前
+时间模型仍非物理误差界，source/clock/guard原策略保持。详细原始分账/固件身份/
+5683索引/复现/清理见post-phase-budget.md最新节，所有高目标/M0～M5继续ACTIVE。

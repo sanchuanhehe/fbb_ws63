@@ -3273,3 +3273,80 @@ submit_periodic192、timing_submit224B均为选定静态分账/帧，不是全�
 冻结文件/命令在publish-atomic-sdk-20261120-r2/freeze-summary.json；下一按
 pcm-publish-atomic.json固定ABBA真实硬件，不追加模型。当前仍tx-copy A T305/G301
 正常静止，必须用该旧ELF/round04回执预检。
+
+### Publication IRQ事务固定ABBA实板：有限门禁通过，整体变差，不推广
+
+实现9791abcd、MIE/ABI审计32b96d8f、冻结7910bec1；A T301/B T301/B T305/A T305
+四轮全部执行，0重试。16段源first-last实际2.986213..3.040195s，每端2×nominal3s，
+40s/轮仅观察。最后A T305/G301已正常RELEASE/资源静止/CPU恢复；以后preflight用
+build-publish-atomic-a-node1/2-20261120-r2及readiness-publish-atomic-20261120-r2/
+round-04.json的实际ELF/烧录回执，不能只看当前Git猜装机版本。
+
+| 两轮/arm的原始全程计数 | A原IRQ交接 | B publication事务 |
+|---|---:|---:|
+| 公开接受 |2377|2386|
+| 源跳过ordinal |39|29|
+| 本地TX expired / 其它失败 |819 / 57|888 / 55|
+| 原生接受=编程=安全退休=收取，均UNCONFIRMED |1501|1443|
+| native TX→peer RX入队UNKNOWN |15|1|
+| 原生错误描述符 |23|3|
+| RX投影拒绝 |78|61|
+| Host准入迟到 / 派发迟到 |45 / 6|36 / 10|
+| 正式有效 / 数字消费 |1344 / 1325|1319 / 1299|
+| STOP取消已正式交付尾帧 |19|20|
+| 补零 |1028|1062|
+
+B真正执行1685次事务：T301255/G305589、T305255/G301586。最大括号分别367/341、
+370/337us，均over_gate=invalid=0。两次硬件MIE采样与保存key检查未报异常，最大
+记录具parent/stream/ticket/result。这里只证明有限四端样本的400us**内部括号**门禁，
+不含lock/restore/TCXO端点尾开销，不能声称完整IRQ延迟<=370/400us或ROM/异常/
+多连接硬上界。外层事务没有生成空口ACK，所有2944次资源退休仍UNCONFIRMED。
+
+四份原quality均FAIL；第2轮原lifecycle通过，第1/3/4轮G空DRAIN未满足原非空覆盖，
+原FAIL不改。8端native fence全部next=settled=normal，late/skipped/cancelled/fault0；
+正常OPEN、PSK实际安装/读回、首8事件live map及每轮两笔正常phase更新安装/readback/
+退休后的正式返回有证据。8份独立终态13项原生资源0、公开池0/credit2，worker分配/
+删除/释放各1、pending/fault0、CPU恢复，没有强制清零/故障重置来继续矩阵。
+32个有界正式回调CRC独立一致，正式内容/重复/ISR回调错误0；仍非RF/第三方互通。
+有限Host checkpoint峰A3972/B4084B，8KiB，非完整栈上界。未重跑全安全负例、普通
+SLE、高格式/恢复/长测；正常PCM控制交互不等于完整SLE回归。
+
+**收口决定：B不推广/default OFF，不继续拓宽IRQ，也不直接与copy-first叠加。**
+T两板全程expiry A316/313→B406/394，G A74/116→B42/46；不是总路径修复。
+第二段流的独立同作用域分账（不能当全程）：
+- T：A取钟44/SELECT169/PUBLISH144，B35/273/122；T发布阶段拒绝少22，但SELECT多104。
+- T receipt entry_late99→158、clock_late70→115；G SELECT20→7、PUBLISH40→22。
+- T第二段原生接受227→155，G546→578。各attempt/accepted/rejected原方程保持。
+这些有限数据说明改善一个锁交接不足以闭合源/Host响应预算，不能把全部总过期仍
+归因于原多锁，也不能把IRQ/任务墙钟都算CPU。last-stream-stage-split.json及同目录
+stage-split-review.py保留原scope；不是每次补零/无线缺失的逐帧根因证明。
+
+全4763公开接受=1707本地expired+112其它失败+2944原生接受。
+2944=16UNKNOWN+17native阻塞+12启动/其它pre-BODY+139RX clock+81Host准入+
+16Host派发+2663正式；2663=2624消费+39STOP取消。2090补零尚未逐次全部归因。
+原生错误与UNKNOWN没有逐一对应，不能命名CRC/MIC/flush或无线丢包。
+
+下一回到完整SDU进入前的源/Host响应和标准时间预算，核对既有setup=1000us的来源、
+实际native producer/program边界与source预算，以同一结果接回业务planner和正常
+参数流程；有证据前不降低setup、不挪r1、不扩大cache/credit或放宽2ms。不再追加
+同一IRQ微优化矩阵。高格式低时延/AUTO、正常全参数更新、RF唯一封装/第三方、
+校准E2E、逐补零、安全恢复/普通SLE和M0～M5长测继续ACTIVE。
+
+证据及复现：
+- artifacts/ws63-audio/publish-atomic-hardware-20261120-r2/summary.json、comparison.json、
+  last-stream-stage-split.json；同目录review.py、comparison-driver.py、stage-split-review.py。
+- python3 artifacts/ws63-audio/publish-atomic-hardware-20261120-r2/review.py /tmp/NEW-EMPTY-DIR
+  21输出与独立目录逐字节相同，删除缓存后第二次21输出仍逐字节相同；4份原完整
+  control-result JSON与原冻结observer全结构一致。未覆写任何原FAIL。
+- readiness-publish-atomic-20261120-r2保存matrix-plan/源码工具冻结/驱动/8端资源快照；
+  control-publish-atomic-*保存原始UART/原判据，flash-publish-atomic-*保存实际回执。
+- publish-atomic-sdk-20261120-r1/r2及build/stack目录保留原失败SDK、原ELF/map/sign、
+  所有审计、栈/内存分账与构建命令/固件SHA；软件200 sanitizer/1587工具单列主机结果。
+- publish-atomic-cleanup-20261120-r2：确认无进程引用、保存配置/完整清单后，只删本轮
+  src/output/ws63/acore/ws63-liteos-app及/tmp/ws63-publish-atomic-20261120-r1/build，
+  522881215B可重建缓存。未删固件/日志/ROM/Flash/依赖/旧FAIL，根约230GiB可用。
+- 5683输入索引SHA5c186c13d32b1eb6e833b7e01c9ea573e0dd01280424b4d559d71c31f54572fa，
+  上轮5651输入全部逐文件重核无变化。seal/provenance记录命令、实际身份和未知项。
+
+E310 RX2仍23121309，未更改物理接线，本轮没有音频RF证据或校准端到端时延。
+以上是已结束的有限候选实验，不是PCM完整工程或支持能力验收完成，goal不关闭。

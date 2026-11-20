@@ -4008,3 +4008,13 @@ G空DRAIN覆盖不足；候选默认OFF。3054原生安全退休均UNCONFIRMED�
 sanitizer/1587工具/4旧完整JSON一致，SDK及硬件待做。400us仅有限括号门禁，不含
 lock/restore/TCXO边界开销，原厂列表/异常/ROM非完整界；超限/原生事件late即停矩阵。
 当前仍A T305/G301静止，原质量FAIL及高目标/AUTO/M0～M5 ACTIVE，详post-phase。
+
+2026-11-20 publication 9791abcd/32b96d8f/7910bec1双角色ABBA四轮已做：1685次
+真实事务内部括号max370us/400us工程门禁，MIE无异常，但非完整IRQ/ROM最坏上界。
+B正式1319/A1344、消费1299/1325、expiry888/819，整体未改善，原quality全FAIL，
+第1/3/4轮空DRAIN覆盖FAIL保留；default OFF不推广，不继续IRQ拓宽。2944安全退休
+全UNCONFIRMED。8端正常事件/资源0/credit2/CPU恢复，当前A T305/G301 RELEASE。
+源各段2.986213..3.040195s，40s仅观察。5683输入/21输出两次独立复现、522881215B
+精确cache清理见post-phase末节。下一核SDU进入前源/Host响应、setup1000/native
+producer时间契约及统一业务预算；不盲改门槛。高目标/AUTO/安全恢复/SLE/RF/唯一
+封装/第三方/校准E2E/逐补零/长测及M0～M5仍ACTIVE。
