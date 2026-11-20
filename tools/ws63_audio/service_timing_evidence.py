@@ -1138,6 +1138,11 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
     if profile.get('source_slack_version'):kwargs['source_slack']=profile['source_slack_version']
     if profile.get('body_psk4m_version'):kwargs['body_psk4m_version']=profile['body_psk4m_version']
     result=service_timing_observation(data,parent,generation,epoch,role,bytes.fromhex(wires[0].decode()),True,profile['controller_clock_provider_version'],body_periodic=True,**kwargs)
+    from event_fence_evidence import anomaly
+    event_diag=anomaly(data,parent,epoch,role,profile.get('native_event_anomaly_version',0))
+    if event_diag['selected']:
+        result['native_event_anomaly']=event_diag;result['checks']['native_event_anomaly_integrity']=event_diag['observation_pass']
+    elif not event_diag['observation_pass']:result['checks']['undeclared_native_event_anomaly']=False
     from relay_source_evidence import due_observation
     source_due=due_observation(data,parent,profile.get('source_due_diag_version',0))
     if source_due['selected']:

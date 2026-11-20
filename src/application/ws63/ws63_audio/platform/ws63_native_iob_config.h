@@ -126,12 +126,29 @@ audio_result ws63_native_iob_events_retired(uint16_t,uint32_t,uint32_t,uint64_t 
 /* Value snapshot survives native retirement for diagnosis until slot reuse.
  * It is captured receipt state, not a read from freed Controller storage. */
 audio_result ws63_native_iob_events_read(uint16_t,uint32_t,uint32_t,ws63_native_event_fence *);
+/* First actual non-normal callback; copied owner-local metadata only. The
+ * last programmed/map snapshot belongs to this event ONLY when matched=1.
+ * No callback CPU timestamp or air-result proof is supplied. */
+typedef struct {
+    uint64_t group,next_group,settled_before,reference_age_us;
+    uint32_t seen,generation,installation,pending_before,completed_before;
+    uint32_t local_tick,remote_tick,map_revision,map_instant,reference_sequence,lease_sequence;
+    int32_t native_result;
+    uint16_t event,program_event,program_fine,handle;
+    uint8_t kind,valid,completed,role,group_valid,active_before,active_after,matched;
+    uint8_t map_valid,lease_held,lease_intent,saturated,sed_map[10];
+} ws63_iob_event_anomaly;
+_Static_assert(sizeof(ws63_iob_event_anomaly)<=128,"Bounded first non-normal event metadata");
+audio_result ws63_native_iob_event_anomaly_read(uint16_t,uint32_t,uint32_t,ws63_iob_event_anomaly *);
 typedef struct {
     void *environment;
     uint32_t generation,installation;
     uint16_t event;
-    uint8_t kind;
+    uint8_t kind,anomaly_first;
 } ws63_iob_event_token;
+#if UINTPTR_MAX == UINT32_MAX
+_Static_assert(sizeof(ws63_iob_event_token)==16,"Preserve original WS63 event token size");
+#endif
 /* Internal native wrappers only. Preserve the original callback exactly once;
  * no app callbacks/allocation/printing, no successful fallback on missing data. */
 ws63_iob_event_token ws63_native_iob_event_enter(void *,const void *,unsigned);

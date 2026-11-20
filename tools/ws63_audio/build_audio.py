@@ -2046,6 +2046,8 @@ def main():
             a.pcm_1440_session or a.pcm_rx_checked_copy),indent=2)+'\n')
     linked_policy(raw.read_bytes(),disassembly,a.pcm_session)
     if a.service_channel:
+        from event_fence_evidence import anomaly_linked
+        (out/'event-anomaly-link-audit.json').write_text(json.dumps(anomaly_linked(disassembly,out),indent=2)+'\n')
         from business_review_evidence import linked_business_review
         (out/'business-review-link-audit.json').write_text(json.dumps(linked_business_review(disassembly,out,version=4 if a.pcm_receive_budget else 3,buffer_version=1,frame_version=1),indent=2)+'\n')
     if not a.repair_probe:
@@ -2397,6 +2399,7 @@ def main():
         'pcm_body_periodic_version':int(a.pcm_body_periodic),
         'pcm_core_fault_diag_version':int(a.pcm_session),
         'pcm_channel_fault_diag_version':int(a.pcm_session),
+        'native_event_anomaly_version':int(bool(a.service_channel)),
         'pcm_source_clock_diag_version':int(a.pcm_body_psk4m and a.pcm_relay_source),
         'pcm_source_slack_version':2 if a.pcm_source_slack else 0,
         'pcm_defer_source_arm_version':int(a.pcm_defer_source_arm),

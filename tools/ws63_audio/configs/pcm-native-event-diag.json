@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "base_recipe": "pcm-rx-pair-diag.json",
+  "extra_arguments": ["--pcm-source-slack"],
+  "scope": "Two fixed-role first-non-normal-event diagnostics under source-slack revision2; not retry/resumption of the stopped ABBA and not a performance comparison. No media/radio/deadline/cache/credit change.",
+  "fixed_rounds": [
+    {"index": 1, "arm": "D", "T": "23121301", "G": "23121305"},
+    {"index": 2, "arm": "D", "T": "23121305", "G": "23121301"}
+  ],
+  "source_duration_ms_per_endpoint_stream": 3000,
+  "streams_per_endpoint": 2,
+  "observation_seconds": 40,
+  "hardware_retries": 0,
+  "continue_only_after": [
+    "all resources quiet,credit2,worker retired,CPU resumed",
+    "original map/readback/event/quality/lifecycle criteria retained separately",
+    "first actual non-normal event stops further rounds after safe snapshot; no retry",
+    "metadata integrity is not allnormal/native/air/media acceptance; absent evidence remains unknown"
+  ],
+  "all_original_quality_failures_retained": true,
+  "full_acceptance": false
+}

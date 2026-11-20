@@ -25,6 +25,61 @@ def board(data,identity):
     return dict(checks=checks,rows=rows,observation_pass=all(checks.values()),full_acceptance=False)
 
 
+
+def anomaly(data,parent,child,role,version=0):
+    """First owned non-normal receipt; evidence integrity is not allnormal."""
+    from secure_pcm_evidence import _row
+    import re
+    if type(version) is not int or version not in (0,1):raise ValueError('typed native anomaly revision0/1 required')
+    if any(type(v) is not int or not 0<v<2**32 for v in (parent,child)) or type(role) is not int or role not in (0,1):raise ValueError('exact native anomaly owners required')
+    present=b'] NATIVE_EVENT_ANOMALY ' in data or b'] NATIVE_EVENT_ANOMALY_CONTEXT ' in data
+    if not version:return dict(selected=False,observation_pass=not present,full_acceptance=False)
+    hfields='version parent role handle installation result seen capacity omitted saturated valid completed kind event group group_valid next settled pending completed_before active_before native_result active_after cpu_time_valid irq'
+    cfields='version parent installation captured_parent captured_installation captured_role captured_handle program_event local fine remote matched map_valid revision effective reference age_us lease_sequence lease_held lease_intent irq'
+    h=_row(data,'NATIVE_EVENT_ANOMALY',hfields,'CTRL');c=_row(data,'NATIVE_EVENT_ANOMALY_CONTEXT',cfields,'CTRL')
+    maps=re.findall(rb'^\[AUDIOCTRL\] NATIVE_EVENT_ANOMALY_CONTEXT [^\r\n]*\bmap=([0-9a-f]{20})(?: |\r?$)',data,re.M)
+    if c is not None:c['map_hex']=maps[0].decode() if len(maps)==1 else None
+    f=_row(data,'NATIVE_EVENT_FENCE',' '.join(FIELDS),'CTRL');checks={};exercised=False
+    checks['one_owned_record']=bool(h and c and f and h['version']==c['version']==1 and
+        h['parent']==c['parent']==f['parent']==parent and f['child']==child and h['role']==f['role']==role and
+        h['handle']==f['handle'] and 0<h['handle']<65535 and h['installation']==c['installation']==f['installation']>0 and
+        h['result']==h['cpu_time_valid']==h['irq']==c['irq']==0 and c.get('scope')=='last-program-snapshot-not-callback-time')
+    if checks['one_owned_record']:
+        exercised=bool(h['valid'])
+        checks['valid_native_receipts']=f['version']==1 and f['result']==f['fault']==f['irq']==0 and 0<=f['settled']<=f['next']<2**64 and all(0<=f[k]<2**32 for k in ('normal','late','skipped','cancelled','pending','completed')) and f['next']==sum(f[k] for k in ('normal','late','skipped','cancelled'))
+        flags='valid completed group_valid'.split();ctxflags='matched map_valid lease_held lease_intent'.split()
+        checks['typed_bounds']=all(0<=h[k]<=1 for k in flags) and all(0<=c[k]<=1 for k in ctxflags) and h['saturated']==0 and 0<=h['seen']<2**32 and -2**31<=h['native_result']<2**31 and all(0<=h[k]<2**64 for k in ('group','next','settled')) and all(0<=h[k]<2**32 for k in ('pending','completed_before')) and all(0<=h[k]<256 for k in ('active_before','active_after'))
+        checks['counter_coverage']=h['capacity']==1 and h['omitted']==max(0,h['seen']-1) and h['seen']==f['late']+f['skipped']
+        if exercised:
+            checks['first_identity']=h['seen']>0 and h['completed']==1 and h['native_result']==0 and h['kind'] in (1,2) and 0<=h['event']<65536 and h['group_valid']==1 and h['settled']<=h['group']<h['next'] and h['group']%65536==h['event'] and h['group']-h['settled']<32 and h['pending']&(1<<(h['group']-h['settled']))!=0
+            checks['pending_identity']=h['next']<=f['next'] and 0<=h['next']-h['settled']<=32 and h['pending'].bit_count()==h['active_before'] and h['pending']&h['completed_before']==0 and (h['pending']|h['completed_before'])<(1<<(h['next']-h['settled']))
+            checks['captured_owner']=c['captured_parent']==parent and c['captured_installation']==h['installation'] and c['captured_handle']==h['handle'] and c['captured_role']==role
+            checks['snapshot_shape']=all(0<=c[k]<2**30 for k in ('local','remote','effective')) and 0<=c['fine']<125 and 0<=c['program_event']<65536 and all(0<=c[k]<2**32 for k in ('revision','reference','lease_sequence')) and 0<=c['age_us']<2**64 and (not c['matched'] or c['program_event']==h['event']) and bool(re.fullmatch('[0-9a-f]{20}',str(c.get('map_hex',''))))
+        else:
+            checks['explicit_unexercised']=h['seen']==0 and all(h[k]==0 for k in ('completed','kind','event','group','group_valid','next','settled','pending','completed_before','active_before','native_result','active_after')) and all(c[k]==0 for k in cfields.split() if k not in ('version','parent','installation','irq')) and c.get('map_hex')=='00000000000000000000'
+    return dict(selected=True,record=h,context=c,fence=f,checks=checks,exercised=exercised,
+        observation_pass=all(checks.values()),callback_CPU_time_available=False,all_non_normal_captured=bool(h and h['seen']<=1 and not h['saturated']),
+        program_context_matches=bool(exercised and c and c['matched']),all_native_events_normal=bool(f and f['normal']==f['next'] and f['late']==f['skipped']==0),
+        scope='First non-normal original callback identity; latest-program context only,match flag explicit. No actual callback CPU time,air cause,per-SDU delivery or qualification.',full_acceptance=False)
+
+
+def anomaly_linked(text,build):
+    from kernel_context_evidence import image_layout,selected_functions
+    from compiled_evidence import edge
+    names=('event_anomaly_enter','ws63_native_iob_event_enter','ws63_native_iob_event_leave','ws63_native_iob_event_anomaly_read','event_anomaly_report')
+    layout=image_layout(build);actual=[]
+    for name in names:
+        matches=[f['name'] for f in layout['functions'] if f['name']==name or f['name'].startswith(name+'.')]
+        if len(matches)!=1:raise ValueError('one sized anomaly FUNC required: '+name)
+        actual.append(matches[0])
+    selected=selected_functions(layout,text,actual);code={n:selected[a]['instructions'] for n,a in zip(names,actual)}
+    calls=lambda n:' '.join(op for _,_,op in code[n])
+    checks={n+'_present':bool(code[n]) for n in names}
+    checks.update(enter_copies_first=edge(code[names[1]],actual[0]),cold_report_reads_owned=edge(code[names[4]],actual[3]),original_receipt_preserved=edge(code[names[2]],'ws63_native_event_complete'),capture_no_clock_or_dispatch=not any(v in calls(names[0]) for v in ('uapi_tcxo','osal_printk','osal_kmalloc','fsm_send','ws63_native_llcp','ws63_native_clock','native_evt_')))
+    if not all(checks.values()):raise ValueError('First-native-anomaly linked boundary missing/unsafe: '+str(checks))
+    return dict(version=1,checks=checks,selected=selected,scope='sized FUNC instruction call-edge audit; C ownership tests separately cover semantics,not runtime or IRQ WCET',full_acceptance=False)
+
+
 def campaign(path):
     path=Path(path);metadata=json.loads((path/'campaign.json').read_text());maps=map_campaign(path);boards={}
     for serial,expected in metadata['expected_boards'].items():

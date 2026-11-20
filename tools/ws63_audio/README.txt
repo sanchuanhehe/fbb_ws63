@@ -1,3 +1,15 @@
+2026-11-21 first non-normal native event
+  New service-channel builds declare paired native_event_anomaly_version1.
+  Existing event_fence_evidence.py validates two cold metadata lines; exact
+  owner/ordinal/pending/seen/zero/context checks are separate from allnormal.
+  Normal callbacks add no clock/MMIO query/print. No actual callback CPU time.
+  Test: python3 -m unittest discover -s tools/ws63_audio -p test_native_event_anomaly.py
+  Dependencies Python/Clang/CMake/SDK as before. Tests/builds do not flash.
+  configs/pcm-native-event-diag.json WILL flash/reset301/305 through existing
+  drivers,after verified retirement; stop after first nonnormal,no retry.
+  Inputs manifest/ELF/selected UART; outputs linked audit and independent JSON.
+  Exact ABI,contract,limits and evidence: docs/ws63_audio/native-event-anomaly.md.
+
 2026-11-21 preceding-window revision2 hardware result
   Fixed ABBA stopped3/4 at original G301 native LATE1 gate,0 retries; fourth
   not executed. All references retired/resources quiet does not mean allnormal.

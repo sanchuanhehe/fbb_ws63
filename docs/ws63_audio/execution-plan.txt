@@ -7174,3 +7174,13 @@ fence补首个非正常事件小快照再接既有协议测试，不再盲扫pha
 RELEASE静止，下一按source-window round03真实receipt/ELF。源每段2.987405..3.060415s，
 Host有限peak4180/8192非完整界；262133977B cache清理/13输出复算/4846输入封存，
 旧5000重核，见source-phase-budget.md。原高格式/低时延/AUTO/M0～M5 ACTIVE。
+
+2026-11-21 在原event token/fence补首个LATE/SKET固定快照，展开完整ordinal并保留
+代次/调度最近快照/匹配标记/控制租约/原回调结果。只读已有变量，不取新钟/MMIO或ISR
+输出，不改原回调/门禁/退休；小冷报告getter同Host代次，原token保持16B。旧异常仍
+UNKNOWN；下一两SDK/两角色固定诊断后接正常协议工作，不重跑已停ABBA，不因两短轮
+未复现而关闭根因。详native-event-anomaly.md；原高目标/M0～M5 ACTIVE。
+
+首非正常事件软件阶段：5相关实际C Clang sanitizer/1618工具过，旧3完整结果同值FAIL。
+保留64位头文件错误断言初始FAIL，32位目标token16B断言仍在；容量1/omitted明确。
+下一两SDK实际链接/栈审计后立即两角色诊断，不把模型快照当旧LATE根因或硬件成功。

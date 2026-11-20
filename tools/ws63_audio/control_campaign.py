@@ -247,6 +247,7 @@ def main():
                       'pcm_input_single_lock_version':m.get('pcm_input_single_lock_version',0),
                       'pcm_source_clock_diag_version':m.get('pcm_source_clock_diag_version',0),
                       'pcm_core_fault_diag_version':m.get('pcm_core_fault_diag_version',0),
+                      'native_event_anomaly_version':m.get('native_event_anomaly_version',0),
                       'pcm_channel_fault_diag_version':m.get('pcm_channel_fault_diag_version',0),
                       'pcm_source_slack_version':m.get('pcm_source_slack_version',0),
                       'pcm_defer_source_arm_version':m.get('pcm_defer_source_arm_version',0),

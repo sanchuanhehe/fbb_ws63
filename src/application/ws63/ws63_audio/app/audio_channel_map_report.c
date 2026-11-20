@@ -1,5 +1,19 @@
 #include "audio_channel_map_report.h"
 #include "soc_osal.h"
+
+static __attribute__((noinline)) void event_anomaly_report(const ws63_native_channel *c,uint32_t installation)
+{
+    ws63_iob_event_anomaly a={0};
+    audio_result r=ws63_native_iob_event_anomaly_read(c->handle,c->generation,installation,&a);
+    osal_printk("[AUDIOCTRL] NATIVE_EVENT_ANOMALY version=1 parent=%u role=%u handle=%u installation=%u result=%d seen=%u capacity=1 omitted=%u saturated=%u valid=%u completed=%u kind=%u event=%u group=%llu group_valid=%u next=%llu settled=%llu pending=%u completed_before=%u active_before=%u native_result=%d active_after=%u cpu_time_valid=0 irq=0\r\n",
+        c->generation,c->parent.reference.role,c->handle,installation,r,a.seen,a.seen?a.seen-1u:0u,a.saturated,a.valid,a.completed,a.kind,a.event,
+        (unsigned long long)a.group,a.group_valid,(unsigned long long)a.next_group,(unsigned long long)a.settled_before,
+        a.pending_before,a.completed_before,a.active_before,a.native_result,a.active_after);
+    osal_printk("[AUDIOCTRL] NATIVE_EVENT_ANOMALY_CONTEXT version=1 parent=%u installation=%u captured_parent=%u captured_installation=%u captured_role=%u captured_handle=%u program_event=%u local=%u fine=%u remote=%u matched=%u map_valid=%u revision=%u effective=%u reference=%u age_us=%llu lease_sequence=%u lease_held=%u lease_intent=%u map=%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x scope=last-program-snapshot-not-callback-time irq=0\r\n",
+        c->generation,installation,a.generation,a.installation,a.role,a.handle,a.program_event,a.local_tick,a.program_fine,
+        a.remote_tick,a.matched,a.map_valid,a.map_revision,a.map_instant,a.reference_sequence,(unsigned long long)a.reference_age_us,
+        a.lease_sequence,a.lease_held,a.lease_intent,a.sed_map[0],a.sed_map[1],a.sed_map[2],a.sed_map[3],a.sed_map[4],a.sed_map[5],a.sed_map[6],a.sed_map[7],a.sed_map[8],a.sed_map[9]);
+}
 #include "ws63_native_map.h"
 #include "audio_map_timeline.h"
 #include "tcxo.h"
@@ -160,6 +174,7 @@ static audio_result map_report(const ws63_native_channel *c,int historical,const
         (unsigned long long)events.next_group,(unsigned long long)events.settled_before,
         events.normal,events.late,events.skipped,events.cancelled,events.active,
         er==AUDIO_OK?events.fault:er,events.pending,events.completed);
+    event_anomaly_report(c,h.installation);
     ws63_open_map_status arb={0};
     audio_result ar=ws63_native_llcp_open_map_read(c->acb,c->generation,&arb);
     osal_printk("[AUDIOCTRL] OPEN_MAP_ARBITER version=1 parent=%u child=%u role=%u handle=%u installation=%u result=%d generation=%u scope=%u procedure=%u serial=%u held=%u ended=%u deferred=%u restores=%u fault=%d started_us=%llu deadline_us=%llu released_us=%llu irq=0\r\n",

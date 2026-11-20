@@ -1894,10 +1894,17 @@ static int event_reference_end(uint16_t handle,uint16_t event,unsigned kind)
 static void event_reference_model(void)
 {
     ws63_native_iob_build b=event_reference_setup();uint16_t h=b.handle;uint32_t install=b.map_installation;
-    ws63_native_event_fence f;
+    ws63_native_event_fence f;ws63_iob_event_anomaly anomaly,first;
+    assert(ws63_native_iob_event_anomaly_read(h,9,install,&anomaly)==AUDIO_OK && !anomaly.valid && !anomaly.seen);
     assert(ws63_native_iob_events_retired(h,9,install,0)==AUDIO_E_BUSY);
     event_reference_program(h,0,0);assert(ws63_native_iob_events_retired(h,9,install,0)==AUDIO_E_BUSY);
     event_reference_program(h,1,0);assert(!event_reference_end(h,1,WS63_EVENT_LATE));
+    assert(ws63_native_iob_event_anomaly_read(h,9,install,&anomaly)==AUDIO_OK && anomaly.seen==1 &&
+        anomaly.valid && anomaly.completed && anomaly.group_valid && anomaly.group==1 && anomaly.event==1 &&
+        anomaly.kind==WS63_EVENT_LATE && anomaly.generation==9 && anomaly.installation==install &&
+        anomaly.next_group==2 && anomaly.settled_before==0 && anomaly.pending_before==3 &&
+        anomaly.active_before==2 && anomaly.active_after==1 && !anomaly.native_result);
+    first=anomaly;
     assert(ws63_native_iob_events_retired(h,9,install,1)==AUDIO_E_BUSY);
     assert(!event_reference_end(h,0,WS63_EVENT_NORMAL));
     assert(ws63_native_iob_events_retired(h,9,install,1)==AUDIO_OK);
@@ -1908,6 +1915,13 @@ static void event_reference_model(void)
     assert(ws63_native_iob_events_retired(h,9,install,3)==AUDIO_OK && eeq_calls==3);
     assert(ws63_native_iob_events_read(h,9,install,&f)==AUDIO_OK && f.next_group==4 && f.settled_before==4 &&
         f.normal==1 && f.late==1 && f.skipped==1 && f.cancelled==1 && !f.fault);
+    assert(ws63_native_iob_event_anomaly_read(h,9,install,&anomaly)==AUDIO_OK && anomaly.seen==2);
+    anomaly.seen=1;assert(!memcmp(&anomaly,&first,sizeof(first))); /* SKET never replaces first LATE */
+    memset(&first,0xa5,sizeof(first));anomaly=first;
+    task_id=16;assert(ws63_native_iob_event_anomaly_read(h,9,install,&anomaly)==AUDIO_E_CONTEXT && !memcmp(&anomaly,&first,sizeof(first)));
+    task_id=15;in_irq=1;assert(ws63_native_iob_event_anomaly_read(h,9,install,&anomaly)==AUDIO_E_CONTEXT && !memcmp(&anomaly,&first,sizeof(first)));in_irq=0;
+    assert(ws63_native_iob_event_anomaly_read(h,10,install,&anomaly)==AUDIO_E_STALE && !memcmp(&anomaly,&first,sizeof(first)));
+    assert(ws63_native_iob_event_anomaly_read(h,9,install+1,&anomaly)==AUDIO_E_STALE && !memcmp(&anomaly,&first,sizeof(first)));
     task_id=16;assert(ws63_native_iob_events_retired(h,9,install,3)==AUDIO_E_CONTEXT);task_id=15;
     in_irq=1;assert(ws63_native_iob_events_read(h,9,install,&f)==AUDIO_E_CONTEXT);in_irq=0;
     assert(ws63_native_iob_events_retired(h,10,install,3)==AUDIO_E_STALE);
@@ -1927,13 +1941,24 @@ static void event_reference_model(void)
     stop(h);next_id=h;ws63_native_iob_build next;assert(ws63_native_iob_start_configured(input,&requested,&next)==AUDIO_OK);
     ws63_native_iob_event_leave(&old,0);
     assert(ws63_native_iob_events_read(h,9,next.map_installation,&f)==AUDIO_OK && !f.next_group && !f.fault);
+    assert(ws63_native_iob_event_anomaly_read(h,9,next.map_installation,&anomaly)==AUDIO_OK && !anomaly.valid && !anomaly.seen);
+    stop(h);
+    b=event_reference_setup();h=b.handle;install=b.map_installation;
+    for(uint64_t i=0;i<65538;i++) {
+        event_reference_program(h,i,0);assert(!event_reference_end(h,(uint16_t)i,i==65537?WS63_EVENT_LATE:WS63_EVENT_NORMAL));
+    }
+    assert(ws63_native_iob_event_anomaly_read(h,9,install,&anomaly)==AUDIO_OK &&
+        anomaly.group_valid && anomaly.group==65537 && anomaly.event==1 && anomaly.seen==1);
     stop(h);
     for(unsigned bad=0;bad<3;bad++) {
         b=event_reference_setup();h=b.handle;event_reference_program(h,0,0);
         if(bad==0)eeq_result=-7;
         else if(bad==1)eeq_bad_count=1;
         else eeq_bad_count=2;
-        assert(event_reference_end(h,0,WS63_EVENT_NORMAL)==(bad==0?-7:0));
+        assert(event_reference_end(h,0,bad==0?WS63_EVENT_LATE:WS63_EVENT_NORMAL)==(bad==0?-7:0));
+        assert(ws63_native_iob_event_anomaly_read(h,9,b.map_installation,&anomaly)==AUDIO_OK);
+        if(bad==0)assert(anomaly.valid && anomaly.completed && anomaly.native_result==-7 && anomaly.group_valid && !anomaly.group);
+        else assert(!anomaly.valid && !anomaly.seen);
         assert(ws63_native_iob_events_retired(h,9,b.map_installation,0)==AUDIO_E_DATA);
         stop(h);
     }
