@@ -3250,6 +3250,18 @@ if(AUDIO_SANITIZERS)
 endif()
 add_test(NAME native_actual_eeq_receipts_and_owner_fences COMMAND test_native_event_owner)
 
+add_executable(test_native_cancel_source tests/test_native_config.c platform/ws63_native_iob_config.c platform/ws63_native_iob_update.c)
+target_include_directories(test_native_cancel_source PRIVATE include core platform tests/native_stubs)
+target_compile_definitions(test_native_cancel_source PRIVATE WS63_AUDIO_NATIVE_TEST=1 WS63_AUDIO_LLCP=1
+    WS63_AUDIO_EVENT_FENCE_TEST=1 WS63_AUDIO_NATIVE_CANCEL_SOURCE=1)
+target_link_libraries(test_native_cancel_source PRIVATE ws63_audio_core)
+target_compile_options(test_native_cancel_source PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_native_cancel_source PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_native_cancel_source PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME native_cancel_ram_enqueue_owner_and_retirement COMMAND test_native_cancel_source)
+
 # The existing config fixture also models the native list/32-bit addresses;
 # compose its real installer/lease with the real future publication helper.
 get_property(audio_model_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)

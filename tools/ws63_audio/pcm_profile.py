@@ -13,6 +13,20 @@ COORDINATOR_REVISIONS=('pcm_start_commit_version','pcm_start_budget_version','pc
 TRANSPORT_REVISIONS=('pcm_host_continuation_version','pcm_body_controller_version','pcm_tx_prepare_version','pcm_source_partial_version','pcm_relay_source_version','pcm_post_tx_cost_version','pcm_source_handoff_version','pcm_rx_checked_copy_version','pcm_body_retained_identity_version','pcm_body_host_history_version','pcm_post_flush_rearm_version','pcm_ready_project_version','pcm_tx_irq_cost_version','pcm_tx_accept_frontier_version','pcm_crypto_identity_encode_version','pcm_body_restart_version','pcm_tx_block_start_version','pcm_body_task_service_version','child_crypto_failure_version','native_crypto_publication_version','pcm_sdu_receipt_version','pcm_body_periodic_journal_version','pcm_body_periodic_version','native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','native_rx_custody_version','pcm_retired_report_version','pcm_fault_source_version')
 TRANSPORT_REVISIONS+=('pcm_source_trace_defer_version',)
 TRANSPORT_REVISIONS+=('native_cancel_trace_version',)
+TRANSPORT_REVISIONS+=('native_cancel_source_version',)
+
+
+def cancel_source_policy(build):
+    value=build.get('native_cancel_source_version',0)
+    if type(value) is not int or value not in (0,1):raise ValueError('typed RAM CANCEL source revision0/1 required')
+    if value and (any(type(build.get(k)) is not int or build[k]!=v for k,v in
+        (('native_cancel_trace_version',1),('pcm_rx_controller_clock_version',1),
+         ('pcm_prepared_tx_first_version',1),('pcm_source_slack_version',2))) or
+        any(build.get(k,0) for k in ('pcm_rx_last_good_version','pcm_source_trace_defer_version',
+            'pcm_idle_timeout_version','pcm_tx_controller_first_version','pcm_internal_handoff_version',
+            'pcm_publish_atomic_version','pcm_defer_source_arm_version'))):
+        raise ValueError('RAM CANCEL source requires isolated retained strict RX/prepared/source-slack2')
+    return value
 
 
 def source_trace_defer_policy(build):
@@ -375,6 +389,7 @@ def periodic_body_profile(build):
     if type(core_fault) is not int or core_fault not in (0,1):raise ValueError('typed core-fault diagnostic0/1 required')
     event_diag=build.get('native_event_anomaly_version',0)
     if type(event_diag) is not int or event_diag not in (0,1):raise ValueError('typed native event anomaly revision0/1 required')
+    cancel_source=cancel_source_policy(build)
     cancel_trace=build.get('native_cancel_trace_version',0)
     if type(cancel_trace) is not int or cancel_trace not in (0,1):raise ValueError('typed CANCEL trace revision0/1 required')
     channel_fault=build.get('pcm_channel_fault_diag_version',0)
@@ -416,7 +431,7 @@ def periodic_body_profile(build):
     block=tx_block_start_policy(build)
     chain=rx_admission_policy(build)
     return dict(**({'idle_timeout_version':idle} if idle else {}),**({'native_event_anomaly_version':event_diag} if event_diag else {}),**({'source_slack_version':slack} if slack else {}),**({'channel_fault_diag_version':channel_fault} if channel_fault else {}),**({'core_fault_diag_version':core_fault} if core_fault else {}),**({'defer_source_arm_version':arm_defer} if arm_defer else {}),**({'source_clock_diag_version':clock_diag} if clock_diag else {}),**({'publish_atomic_version':publication} if publication else {}),**({'tx_controller_first_version':tx_copy} if tx_copy else {}),**({'internal_handoff_version':internal} if internal else {}),**({'source_due_diag_version':source_due} if source_due else {}),**({'rx_last_good_version':retention} if retention else {}),**({'rx_pair_diag_version':pair_diag} if pair_diag else {}),**({'prepared_tx_first_version':prepared} if prepared else {}),**({'rx_controller_clock_version':rx_provider} if rx_provider else {}),**({'rx_clock_budget_version':rx_budget} if rx_budget else {}),**({'rx_clock_trace_version':rx_trace} if rx_trace else {}),**({'body_psk4m_version':radio} if radio else {}),body_media_update_version=media,stop_cancel_version=cancel,host_continuation_version=continuation,controller_clock_provider_version=provider,period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
-        **({'source_trace_defer_version':trace_defer} if trace_defer else {}),**({'native_cancel_trace_version':cancel_trace} if cancel_trace else {}),rx_checked_copy_version=rx_copy,ready_project_version=ready,body_restart_version=restart,block_start_version=block,rx_admission_trace_version=chain,timing_budget=budget,source_flush_version=flush,pre_tx_ingress_version=pre,
+        **({'source_trace_defer_version':trace_defer} if trace_defer else {}),**({'native_cancel_trace_version':cancel_trace} if cancel_trace else {}),**({'native_cancel_source_version':cancel_source} if cancel_source else {}),rx_checked_copy_version=rx_copy,ready_project_version=ready,body_restart_version=restart,block_start_version=block,rx_admission_trace_version=chain,timing_budget=budget,source_flush_version=flush,pre_tx_ingress_version=pre,
         journal_version=build.get('pcm_body_periodic_journal_version',0),
         rx_entry_version=build.get('pcm_rx_entry_version',0),
         identity_cache_version=build.get('pcm_crypto_identity_cache_version',0),

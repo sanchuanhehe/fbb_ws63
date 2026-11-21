@@ -207,9 +207,58 @@ def initial_map_relocation_contract(text,target='memcmp'):
     return dict(section=found[0][0],offset=0x112,type=found[0][2],target=target)
 
 
-def prepare(out, standard_llcp=False, native_config=False, parent_crypto=False,rx_event_observation=False):
+CANCEL_SOURCE_RELOCATIONS = {
+    'evt_sched_util_ram.c.obj': [('.text.es_finetimer_get_first_target_time',0x168)],
+    'evt_sched_mgr_ram.c.obj': [('.text.es_elt_cancel',0x58),('.text.es_task_insert',0xa2),
+                             ('.text.es_refresh_eeq_ready_list',0x6e)],
+    'evt_prog_ram.c.obj': [('.text.evt_prog_program_eeq',0x78)],
+}
+
+
+def cancel_source_relocations(member,text,target='es_move_to_cancel_list'):
+    """Exact undefined RAM call sites only; no ROM patch or guessed caller."""
+    if member not in CANCEL_SOURCE_RELOCATIONS or target not in ('es_move_to_cancel_list','ws63_native_cancel_enqueue'):
+        raise ValueError('unknown CANCEL source member/target')
+    section=None;found=[]
+    for line in text.splitlines():
+        m=re.fullmatch(r'RELOCATION RECORDS FOR \[(.+)\]:',line)
+        if m:section=m[1]
+        fields=line.split()
+        if len(fields)==3 and fields[2] in ('es_move_to_cancel_list','ws63_native_cancel_enqueue'):
+            found.append((section,int(fields[0],16),fields[1],fields[2]))
+    expected=[(s,o,'R_RISCV_CALL',target) for s,o in CANCEL_SOURCE_RELOCATIONS[member]]
+    if found!=expected:raise ValueError('CANCEL RAM relocation contract changed: '+repr(found))
+    return found
+
+
+def prepare_cancel_source(archive,out):
+    records=[]
+    for member in CANCEL_SOURCE_RELOCATIONS:
+        obj=out/member
+        obj.write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-ar','p',archive,member]))
+        original=hashlib.sha256(obj.read_bytes()).hexdigest()
+        table=subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-t',obj],text=True)
+        symbols=[line for line in table.splitlines() if line.endswith(' es_move_to_cancel_list')]
+        if len(symbols)!=1 or '*UND*' not in symbols[0]:raise ValueError('CANCEL entry no longer undefined in '+member)
+        before=subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-r',obj],text=True)
+        sites=cancel_source_relocations(member,before)
+        (out/(member+'.cancel-before.reloc')).write_text(before)
+        subprocess.run([TOOL/'riscv32-linux-musl-objcopy',
+            '--redefine-sym=es_move_to_cancel_list=ws63_native_cancel_enqueue',obj],check=True)
+        after=subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-r',obj],text=True)
+        cancel_source_relocations(member,after,'ws63_native_cancel_enqueue')
+        (out/(member+'.cancel-after.reloc')).write_text(after)
+        subprocess.run([TOOL/'riscv32-linux-musl-ar','r',archive,obj],check=True)
+        records.append(dict(member=member,original_sha256=original,
+                            overlay_sha256=hashlib.sha256(obj.read_bytes()).hexdigest(),sites=sites))
+    return dict(version=1,ram_only=True,ROM_internal_calls_observed=False,members=records)
+
+
+def prepare(out, standard_llcp=False, native_config=False, parent_crypto=False,rx_event_observation=False,cancel_source=False):
     if type(rx_event_observation) is not bool or rx_event_observation and not (standard_llcp and native_config):
         raise ValueError('native RX event observation requires standard LLCP and configured owner')
+    if type(cancel_source) is not bool or cancel_source and not (standard_llcp and native_config):
+        raise ValueError('CANCEL source requires standard LLCP and native owner')
     digest = hashlib.sha256(LIB.read_bytes()).hexdigest()
     if digest != PIN:
         raise RuntimeError('Controller ABI hash changed; re-audit before overlaying')
@@ -289,6 +338,7 @@ def prepare(out, standard_llcp=False, native_config=False, parent_crypto=False,r
             initial_map_relocation_contract(after,'ws63_initial_map_compare')
             (out/'initial-map-comparison-after.txt').write_text(after)
         subprocess.run([TOOL/'riscv32-linux-musl-ar','r',archive,obj],check=True)
+    source_observation=prepare_cancel_source(archive,out) if cancel_source else {}
     symbols = subprocess.check_output([TOOL/'riscv32-linux-musl-nm','-S',archive], text=True)
     for names in REPAIRS.values():
         for name in names:
@@ -311,6 +361,7 @@ def prepare(out, standard_llcp=False, native_config=False, parent_crypto=False,r
             if name!='evt_task_fsm.c.obj' or standard_llcp} if native_config else {},
         'parent_crypto_iv_alias': parent_crypto,
         'rx_event_observation':rx_event_observation,'rx_event_aliases':event_aliases,
+        'cancel_source':source_observation,
     }, indent=2)+'\n')
     assert hashlib.sha256(LIB.read_bytes()).hexdigest() == PIN
     return archive

@@ -1152,6 +1152,11 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
     if cancel_diag['selected']:
         result['native_cancel_trace']=cancel_diag;result['checks']['native_cancel_trace_integrity']=cancel_diag['observation_pass']
     elif not cancel_diag['observation_pass']:result['checks']['undeclared_native_cancel_trace']=False
+    from event_fence_evidence import cancel_source_trace
+    source_diag=cancel_source_trace(data,parent,epoch,role,profile.get('native_cancel_source_version',0),cancel_diag)
+    if source_diag['selected']:
+        result['native_cancel_source']=source_diag;result['checks']['native_cancel_source_integrity']=source_diag['observation_pass']
+    elif not source_diag['observation_pass']:result['checks']['undeclared_native_cancel_source']=False
     from relay_source_evidence import due_observation
     source_due=due_observation(data,parent,profile.get('source_due_diag_version',0))
     if source_due['selected']:

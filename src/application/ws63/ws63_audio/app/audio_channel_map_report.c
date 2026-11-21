@@ -1,6 +1,22 @@
 #include "audio_channel_map_report.h"
 #include "soc_osal.h"
 
+#ifdef WS63_AUDIO_NATIVE_CANCEL_SOURCE
+static __attribute__((noinline)) void cancel_source_report(const ws63_native_channel *c,uint32_t installation)
+{
+    ws63_iob_cancel_source_trace t={0};
+    audio_result result=ws63_native_iob_cancel_source_read(c->handle,c->generation,installation,&t);
+    osal_printk("[AUDIOCTRL] NATIVE_CANCEL_SOURCE_SCOPE version=1 parent=%u child=%u role=%u handle=%u installation=%u result=%d seen=%u used=%u capacity=4 omitted=%u saturated=%u ram_only=1 cpu_time_valid=0 irq=0\r\n",
+        c->generation,c->epoch,c->parent.reference.role,c->handle,installation,result,t.seen,t.used,t.omitted,t.saturated);
+    if(result!=AUDIO_OK)return;
+    for(unsigned i=0;i<t.used && i<WS63_IOB_CANCEL_SOURCE_CAPACITY;i++) {
+        const ws63_iob_cancel_source_record *p=&t.records[i];
+        osal_printk("[AUDIOCTRL] NATIVE_CANCEL_SOURCE version=1 slot=%u parent=%u child=%u role=%u handle=%u installation=%u caller=%u word12=%u word16=%u event=%u fine=%u byte28=%u byte29=%u byte30=%u byte31=%u irq=0\r\n",
+            i,c->generation,c->epoch,c->parent.reference.role,c->handle,installation,p->caller_pc,
+            p->word12,p->word16,p->event,p->fine,p->byte28,p->byte29,p->byte30,p->byte31);
+    }
+}
+#endif
 static __attribute__((noinline)) void cancel_report(const ws63_native_channel *c,uint32_t installation)
 {
     ws63_iob_cancel_trace t={0};
@@ -196,6 +212,9 @@ static audio_result map_report(const ws63_native_channel *c,int historical,const
         er==AUDIO_OK?events.fault:er,events.pending,events.completed);
     event_anomaly_report(c,h.installation);
     cancel_report(c,h.installation);
+#ifdef WS63_AUDIO_NATIVE_CANCEL_SOURCE
+    cancel_source_report(c,h.installation);
+#endif
     ws63_open_map_status arb={0};
     audio_result ar=ws63_native_llcp_open_map_read(c->acb,c->generation,&arb);
     osal_printk("[AUDIOCTRL] OPEN_MAP_ARBITER version=1 parent=%u child=%u role=%u handle=%u installation=%u result=%d generation=%u scope=%u procedure=%u serial=%u held=%u ended=%u deferred=%u restores=%u fault=%d started_us=%llu deadline_us=%llu released_us=%llu irq=0\r\n",

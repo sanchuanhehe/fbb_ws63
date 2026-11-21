@@ -157,6 +157,22 @@ typedef struct {
 } ws63_iob_cancel_trace;
 _Static_assert(sizeof(ws63_iob_cancel_trace)<=288,"Bounded CANCEL metadata");
 audio_result ws63_native_iob_cancel_read(uint16_t,uint32_t,uint32_t,ws63_iob_cancel_trace *);
+/* Optional RAM-only enqueue observation. ROM-internal calls do not pass this
+ * entry: an absent match is UNKNOWN, never proof of a particular ROM cause.
+ * word12/word16 are raw native fields with different clock contracts. */
+#define WS63_IOB_CANCEL_SOURCE_CAPACITY 4u
+typedef struct {
+    uint32_t caller_pc,word12,word16;
+    uint16_t event,fine;
+    uint8_t byte28,byte29,byte30,byte31;
+} ws63_iob_cancel_source_record;
+typedef struct {
+    uint32_t seen,omitted;
+    uint8_t used,saturated;
+    ws63_iob_cancel_source_record records[WS63_IOB_CANCEL_SOURCE_CAPACITY];
+} ws63_iob_cancel_source_trace;
+_Static_assert(sizeof(ws63_iob_cancel_source_trace)<=96,"Bounded RAM CANCEL source metadata");
+audio_result ws63_native_iob_cancel_source_read(uint16_t,uint32_t,uint32_t,ws63_iob_cancel_source_trace *);
 typedef struct {
     void *environment;
     uint32_t generation,installation;

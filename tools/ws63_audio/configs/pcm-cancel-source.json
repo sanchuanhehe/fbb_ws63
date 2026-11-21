@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "base_recipe": "pcm-rx-pair-diag.json",
+  "extra_arguments": [
+    "--pcm-source-slack",
+    "--native-cancel-source"
+  ],
+  "scope": "Two fixed role RAM CANCEL enqueue-source diagnostics; original callbacks/ROM/observer and all media/radio/cache/deadline/credit parameters retained. Not a retry of the stopped RX last-good ABBA or a performance comparison.",
+  "fixed_rounds": [
+    {
+      "index": 1,
+      "arm": "D",
+      "T": "23121301",
+      "G": "23121305"
+    },
+    {
+      "index": 2,
+      "arm": "D",
+      "T": "23121305",
+      "G": "23121301"
+    }
+  ],
+  "source_duration_ms_per_endpoint_stream": 3000,
+  "streams_per_endpoint": 2,
+  "observation_seconds": 40,
+  "hardware_retries": 0,
+  "continue_only_after": [
+    "all resources quiet,credit2,worker retired,CPU resumed",
+    "original map/readback/event/quality/lifecycle criteria retained separately",
+    "first actual non-normal event stops further rounds after safe snapshot; no retry",
+    "metadata integrity is not allnormal/native/air/media acceptance; absent evidence remains unknown"
+  ],
+  "all_original_quality_failures_retained": true,
+  "full_acceptance": false,
+  "source_observation": {
+    "version": 1,
+    "capacity_per_installation": 4,
+    "RAM_call_sites": 5,
+    "ROM_internal_calls_observed": false,
+    "join": "same parent/child/native installation plus exact event and raw node+12=callback info_word0; ambiguous or absent remains UNKNOWN",
+    "caller": "actual sized ELF return sites; tail delegators retain upstream RA, never label from nearest time"
+  }
+}

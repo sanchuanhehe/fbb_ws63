@@ -7362,3 +7362,11 @@ hardware-20261121-r1。后续查真实SW/EEQ派发/预留，不盲重试；完�
 prepare/stop恢复原8MS/s/3MHz/2450MHz/50dB/ALERT，队列空、探头已释放。具体失败/
 纠正/哈希见sync-frame-contract.md及rf-rx2-handoff-20261121-r1。309应用写入明确
 授权仍待答；后续当时新鲜交接RX2后按原四轮执行，不扩软件矩阵、不降M0～M5。
+
+2026-11-21 默认OFF RAM CANCEL来源节点：三份原厂副本五个UND调用点精确重绑、原
+指令section不变；有界首4条owner-local raw身份、原IRQ状态/ROM调用及旧CANCEL保留。
+按事件+word12精确关联，无匹配/歧义仍UNKNOWN，ROM内部不观测。2实际C sanitizer/
+7相关及全1678工具过；初始环境/fixture/过严新选择器FAIL保留，原MEDIA基线不变。
+新SDK/实板0，下一两SDK真实尾转移/栈审计→pcm-cancel-source.json固定两角色0重试，
+当前仍用rx-last-good round01真实receipt/ELF先静止核查，不续旧ABBA。详native-event-
+anomaly.md/cancel-source-software-20261121-r1。原质量FAIL、RF309授权待答及M0～M5保留。

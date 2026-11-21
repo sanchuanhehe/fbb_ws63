@@ -83,6 +83,12 @@ static binding slots[2];
 static ws63_native_event_fence event_fences[2];
 static ws63_iob_event_anomaly event_anomalies[2];
 static ws63_iob_cancel_trace cancel_traces[2];
+#ifdef WS63_AUDIO_NATIVE_CANCEL_SOURCE
+#ifndef WS63_AUDIO_LLCP
+#error "CANCEL source observation requires the native LLCP owner"
+#endif
+static ws63_iob_cancel_source_trace cancel_sources[2];
+#endif
 /* Per-installation owner, under the same IRQ/lifecycle fences as slots.
  * Keep this outside binding's construction assignment/large stack frames. */
 static struct {
@@ -156,6 +162,41 @@ static binding *owned(void *env)
     }
     return NULL;
 }
+#ifdef WS63_AUDIO_NATIVE_CANCEL_SOURCE
+/* The pinned RAM members pass a live32-byte scheduler node. Only compare its
+ * task word with our existing owner; never follow an arbitrary native pointer.
+ * Keep this outside binding so construction does not grow the OPEN stack. */
+static __attribute__((noinline,cold)) void cancel_source_capture(const uint8_t *node,uintptr_t caller)
+{
+    if(!node || ((uintptr_t)node&3u))return;
+    unsigned key=osal_irq_lock();
+    for(unsigned i=0;i<2;i++) {
+        binding *b=&slots[i];
+        if(!b->env || get32(node+4)!=(uint32_t)(uintptr_t)b->env ||
+           owned(b->env)!=b || !b->config.follow_parent)continue;
+        ws63_iob_cancel_source_trace *t=&cancel_sources[i];
+        if(t->seen==UINT32_MAX){t->saturated=1;break;}
+        ++t->seen;
+        if(t->used==WS63_IOB_CANCEL_SOURCE_CAPACITY){++t->omitted;break;}
+        ws63_iob_cancel_source_record *p=&t->records[t->used++];
+        p->caller_pc=(uint32_t)caller;p->word12=get32(node+12);p->word16=get32(node+16);
+        p->event=get16(node+24);p->fine=get16(node+26);
+        p->byte28=node[28];p->byte29=node[29];p->byte30=node[30];p->byte31=node[31];
+        break;
+    }
+    osal_irq_restore(key);
+}
+extern void es_move_to_cancel_list(void *);
+/* Only the three audited RAM objects are rebound to this entry. Restore the
+ * incoming IRQ state before delegating exactly once; final ELF must prove a
+ * tail transfer retaining the original caller RA and node argument. */
+void ws63_native_cancel_enqueue(void *node)
+{
+    uintptr_t caller=(uintptr_t)__builtin_return_address(0);
+    cancel_source_capture(node,caller);
+    es_move_to_cancel_list(node);
+}
+#endif
 /* Pinned native fields: IMB init_phy_sed/config_mcs plus factory enums.
  * Only the explicit symmetric MCS10 candidate intersects the verified
  * standard3/4 and native3/4 encoding. No arbitrary MCS/8:1 conversion. */
@@ -1416,6 +1457,23 @@ audio_result ws63_native_iob_cancel_read(uint16_t handle,uint32_t generation,uin
     (void)handle;return AUDIO_E_UNSUPPORTED;
 #endif
 }
+audio_result ws63_native_iob_cancel_source_read(uint16_t handle,uint32_t generation,uint32_t installation,
+    ws63_iob_cancel_source_trace *out)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!generation || !installation || !out)return AUDIO_E_ARGUMENT;
+#ifdef WS63_AUDIO_NATIVE_CANCEL_SOURCE
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_E_STALE;
+    for(unsigned i=0;i<2;i++)if(slots[i].handle==handle && slots[i].config.generation==generation &&
+       map_trace[i].header.installation==installation) {
+        if(slots[i].group_owner!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
+        else {*out=cancel_sources[i];r=AUDIO_OK;}break;
+    }
+    osal_irq_restore(key);return r;
+#else
+    (void)handle;return AUDIO_E_UNSUPPORTED;
+#endif
+}
 audio_result ws63_native_iob_events_retired(uint16_t handle,uint32_t generation,uint32_t installation,uint64_t through)
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
@@ -2228,6 +2286,9 @@ audio_result ws63_native_iob_start_configured(const void *legacy,
     memset(&event_fences[b-slots],0,sizeof(event_fences[0]));
     memset(&event_anomalies[b-slots],0,sizeof(event_anomalies[0]));
     memset(&cancel_traces[b-slots],0,sizeof(cancel_traces[0]));
+#ifdef WS63_AUDIO_NATIVE_CANCEL_SOURCE
+    memset(&cancel_sources[b-slots],0,sizeof(cancel_sources[0]));
+#endif
     memset(&map_trace[b-slots],0,sizeof(map_trace[0]));
     map_trace[b-slots].header.generation=c->generation;
     if(map_installation==UINT32_MAX)map_trace[b-slots].header.saturated=1;

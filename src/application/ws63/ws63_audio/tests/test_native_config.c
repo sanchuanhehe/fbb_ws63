@@ -1891,6 +1891,55 @@ static int event_reference_end(uint16_t handle,uint16_t event,unsigned kind)
         kind==WS63_EVENT_LATE?evt_task_gle_iob_late_cbk(environments[handle],info):evt_task_gle_iob_sket_cbk(environments[handle],info);
     in_irq=0;return r;
 }
+#ifdef WS63_AUDIO_NATIVE_CANCEL_SOURCE
+extern void ws63_native_cancel_enqueue(void *);
+static unsigned cancel_source_calls,cancel_source_incoming_irq;
+static void *cancel_source_argument;
+void es_move_to_cancel_list(void *node)
+{
+    assert(node==cancel_source_argument && irq==cancel_source_incoming_irq);
+    ++cancel_source_calls;((uint8_t *)node)[0]=0x5a;
+}
+static void cancel_source_model(void)
+{
+    ws63_native_iob_build b=event_reference_setup();uint16_t h=b.handle;uint32_t install=b.map_installation;
+    ws63_iob_cancel_source_trace t={0};
+    assert(ws63_native_iob_cancel_source_read(h,9,install,&t)==AUDIO_OK && !t.seen && !t.used);
+    alignas(4) uint8_t node[32]={0};cancel_source_argument=node;cancel_source_calls=0;cancel_source_incoming_irq=0;
+    /* Unowned and hostile task addresses are compared, never dereferenced. */
+    wr32(node+4,0xfffffffcu);ws63_native_cancel_enqueue(node);
+    assert(node[0]==0x5a && cancel_source_calls==1);
+    assert(ws63_native_iob_cancel_source_read(h,9,install,&t)==AUDIO_OK && !t.seen);
+    for(unsigned i=0;i<6;i++) {
+        memset(node,0,sizeof(node));wr32(node+4,(uint32_t)(uintptr_t)environments[h]);
+        wr32(node+12,0x3ffffff0u+16u*i);wr32(node+16,0x07fffff0u+16u*i);
+        wr16(node+24,(uint16_t)(65534u+i));wr16(node+26,124);
+        node[28]=0x83;node[29]=2;node[30]=(uint8_t)(7u+i);node[31]=5;
+        cancel_source_incoming_irq=i&1u;irq=cancel_source_incoming_irq;
+        ws63_native_cancel_enqueue(node);assert(irq==cancel_source_incoming_irq && node[0]==0x5a);
+        irq=0;
+    }
+    assert(cancel_source_calls==7 && ws63_native_iob_cancel_source_read(h,9,install,&t)==AUDIO_OK);
+    assert(t.seen==6 && t.used==4 && t.omitted==2 && !t.saturated);
+    for(unsigned i=0;i<4;i++) {
+        const ws63_iob_cancel_source_record *p=&t.records[i];
+        assert(p->caller_pc && p->word12==0x3ffffff0u+16u*i && p->word16==0x07fffff0u+16u*i &&
+            p->event==(uint16_t)(65534u+i) && p->fine==124 && p->byte28==0x83 &&
+            p->byte29==2 && p->byte30==7u+i && p->byte31==5);
+    }
+    ws63_iob_cancel_source_trace old=t;
+    task_id=16;assert(ws63_native_iob_cancel_source_read(h,9,install,&t)==AUDIO_E_CONTEXT && !memcmp(&t,&old,sizeof(t)));task_id=15;
+    in_irq=1;assert(ws63_native_iob_cancel_source_read(h,9,install,&t)==AUDIO_E_CONTEXT && !memcmp(&t,&old,sizeof(t)));in_irq=0;
+    assert(ws63_native_iob_cancel_source_read(h,10,install,&t)==AUDIO_E_STALE && !memcmp(&t,&old,sizeof(t)));
+    assert(ws63_native_iob_cancel_source_read(h,9,install+1,&t)==AUDIO_E_STALE && !memcmp(&t,&old,sizeof(t)));
+    stop(h);
+    assert(ws63_native_iob_cancel_source_read(h,9,install,&t)==AUDIO_OK && !memcmp(&t,&old,sizeof(t)));
+    next_id=h;ws63_native_iob_build next;assert(ws63_native_iob_start_configured(input,&requested,&next)==AUDIO_OK);
+    assert(ws63_native_iob_cancel_source_read(h,9,next.map_installation,&t)==AUDIO_OK && !t.seen && !t.used);
+    assert(ws63_native_iob_cancel_source_read(h,9,install,&t)==AUDIO_E_STALE);
+    stop(h);
+}
+#endif
 static void event_reference_model(void)
 {
     ws63_native_iob_build b=event_reference_setup();uint16_t h=b.handle;uint32_t install=b.map_installation;
@@ -2000,6 +2049,9 @@ int main(int argc,char **argv)
     period_model(argc>1?argv[1]:"normal");return 0;
 #endif
 #ifdef WS63_AUDIO_EVENT_FENCE_TEST
+#ifdef WS63_AUDIO_NATIVE_CANCEL_SOURCE
+    cancel_source_model();
+#endif
     event_reference_model();
     return 0;
 #endif

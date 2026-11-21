@@ -1643,3 +1643,22 @@ if("$ENV{WS63_AUDIO_PCM_IDLE_TIMEOUT}" STREQUAL "1")
         endif()
     endforeach()
 endif()
+
+# Isolated RAM-only cancel source diagnostic; does not enable native DFX flags.
+if("$ENV{WS63_AUDIO_NATIVE_CANCEL_SOURCE}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK}" STREQUAL "1" OR NOT "$ENV{WS63_AUDIO_PCM_PREPARED_TX_FIRST}" STREQUAL "1" OR NOT "$ENV{WS63_AUDIO_PCM_SOURCE_SLACK}" STREQUAL "1")
+        message(FATAL_ERROR "RAM CANCEL source requires strict RX/prepared/source-slack owner")
+    endif()
+    foreach(excluded WS63_AUDIO_PCM_RX_LAST_GOOD WS63_AUDIO_PCM_TX_CONTROLLER_FIRST
+            WS63_AUDIO_PCM_INTERNAL_HANDOFF WS63_AUDIO_PCM_PUBLISH_ATOMIC WS63_AUDIO_PCM_IDLE_TIMEOUT
+            WS63_AUDIO_PCM_SOURCE_TRACE_DEFER WS63_AUDIO_PCM_DEFER_SOURCE_ARM)
+        if("$ENV{${excluded}}" STREQUAL "1")
+            message(FATAL_ERROR "RAM CANCEL source excludes other isolated candidates")
+        endif()
+    endforeach()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_NATIVE_CANCEL_SOURCE=1)
+        endif()
+    endforeach()
+endif()

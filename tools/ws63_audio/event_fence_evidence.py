@@ -135,6 +135,70 @@ def cancel_linked(text,build):
     return dict(version=1,checks=checks,selected=selected,scope='actual sized FUNC/call edges,not full CFG/IRQ WCET or cancellation cause',full_acceptance=False)
 
 
+def cancel_source_trace(data,parent,child,role,version,cancel):
+    """Exact raw event+word12 join only; absent RAM evidence stays UNKNOWN."""
+    if type(version) is not int or version not in (0,1):raise ValueError('typed RAM CANCEL source revision0/1 required')
+    tags=('NATIVE_CANCEL_SOURCE_SCOPE','NATIVE_CANCEL_SOURCE')
+    if not version:
+        return dict(selected=False,observation_pass=not any(('[AUDIOCTRL] '+t+' ').encode() in data for t in tags),full_acceptance=False)
+    fields='version parent child role handle installation result seen used capacity omitted saturated ram_only cpu_time_valid irq'.split()
+    headers,valid=_rows(data,tags[0],fields)
+    rows,rows_valid=_rows(data,tags[1],
+        'version slot parent child role handle installation caller word12 word16 event fine byte28 byte29 byte30 byte31 irq'.split())
+    checks=dict(header=valid and len(headers)==1,complete=False,owner=False,records=False,cancel_evidence=bool(cancel.get('selected') and cancel.get('observation_pass')))
+    h=headers[0] if checks['header'] else None;matches=[]
+    if h:
+        checks['complete']=(h['version']==h['ram_only']==1 and h['result']==h['irq']==h['cpu_time_valid']==h['omitted']==h['saturated']==0 and
+            h['capacity']==4 and 0<=h['seen']<2**32 and h['used']==h['seen']<=4)
+        checks['owner']=(h['parent']==parent and h['child']==child and h['role']==role and 0<=h['handle']<65536 and 0<h['installation']<2**32 and
+            bool(cancel.get('header')) and all(h[k]==cancel['header'][k] for k in ('parent','role','handle','installation')))
+        checks['records']=(rows_valid and len(rows)==h['used'] and [r['slot'] for r in rows]==list(range(h['used'])) and all(
+            r['version']==1 and r['irq']==0 and all(r[k]==h[k] for k in ('parent','child','role','handle','installation')) and
+            0<r['caller']<2**32 and not r['caller']%2 and all(0<=r[k]<2**32 for k in ('word12','word16')) and
+            all(0<=r[k]<65536 for k in ('event','fine')) and all(0<=r[k]<256 for k in ('byte28','byte29','byte30','byte31')) for r in rows))
+        if checks['owner'] and checks['records'] and checks['cancel_evidence']:
+            for receipt in cancel['samples']:
+                c=receipt['record'];found=[r for r in rows if r['event']==c['event'] and r['word12']==c['info_word0']]
+                unique=len(found)==1
+                matches.append(dict(event=c['event'],group=c['group'],info_word0=c['info_word0'],
+                    source=found[0] if unique else None,classification='unique-ram-enqueue-match' if unique else 'UNKNOWN',
+                    candidate_count=len(found)))
+    complete=all(checks.values())
+    return dict(selected=True,header=h,rows=rows,checks=checks,observation_pass=complete,matches=matches,
+        exercised=bool(matches),all_cancel_sources_matched=complete and all(x['source'] for x in matches),
+        scope='RAM enqueue snapshot joined by same installation/event/raw word12; ROM-internal calls unobserved; caller interpretation needs actual ELF; not CPU time or air result',full_acceptance=False)
+
+
+def cancel_source_linked(text,build):
+    from kernel_context_evidence import image_layout,selected_functions
+    from compiled_evidence import edge
+    names=('ws63_native_cancel_enqueue','cancel_source_capture','ws63_native_iob_cancel_source_read','cancel_source_report',
+           'es_finetimer_get_first_target_time','es_elt_cancel','es_task_insert','es_refresh_eeq_ready_list','evt_prog_program_eeq')
+    layout=image_layout(build);actual=[]
+    for name in names:
+        found=[v['name'] for v in layout['functions'] if v['name']==name or v['name'].startswith(name+'.')]
+        if len(found)!=1:raise ValueError('one sized CANCEL source FUNC required: '+name)
+        actual.append(found[0])
+    selected=selected_functions(layout,text,actual);code={n:selected[a]['instructions'] for n,a in zip(names,actual)}
+    wrapper=code[names[0]];tail=wrapper[-1];callee='es_move_to_cancel_list'
+    checks=dict(capture=edge(wrapper,actual[1]),original_called_once=sum(callee+'>' in args for _,_,args in wrapper)==1,
+        original_tail=tail[1] in ('j','j16') and tail[2].endswith('<'+callee+'>') and int(tail[2].split()[0],16)==0x139f00,
+        report_getter=edge(code[names[3]],actual[2]),
+        all_five_RAM_callers_rebound=all(edge(code[n],actual[0]) and not edge(code[n],callee) for n in names[4:]),
+        no_new_clock_queue_or_output=not any(v in ' '.join(a for _,_,a in code[names[1]]) for v in
+            ('uapi_tcxo','osal_printk','fsm_send','osal_kmalloc','log_event','ws63_native_llcp')))
+    if not all(checks.values()):raise ValueError('CANCEL source linked boundary failed: '+str(checks))
+    sites=[];tails=[]
+    for n in names[4:]:
+        for i,(pc,op,arg) in enumerate(code[n]):
+            if not arg.endswith('<'+actual[0]+'>'):continue
+            if op in ('j','j16','tail'):tails.append(dict(function=n,pc=pc))
+            elif op in ('jal','jal16','call') and i+1<len(code[n]):
+                sites.append(dict(function=n,call_pc=pc,return_pc=code[n][i+1][0]))
+    return dict(version=1,checks=checks,selected=selected,direct_return_sites=sites,tail_delegators=tails,
+        scope='sized RAM instruction ranges; tail delegators retain their upstream RA; ROM-internal enqueue calls remain unobserved; no WCET/RF claim',full_acceptance=False)
+
+
 def campaign(path):
     path=Path(path);metadata=json.loads((path/'campaign.json').read_text());maps=map_campaign(path);boards={}
     for serial,expected in metadata['expected_boards'].items():

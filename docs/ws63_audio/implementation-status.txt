@@ -4336,3 +4336,11 @@ idle/队列空/临时探头服务释放。没有新C/SDK/主机模型/301或305�
 正常IOB309/PCM源/RF解码/同包关联仍0，309临时音频应用授权待答；失败步骤完整保留。
 证据与下一固定四轮见sync-frame-contract.md/rf-rx2-handoff-20261121-r1，不改旧FAIL、
 高格式低时延/AUTO和M0～M5要求，goal ACTIVE。
+
+2026-11-21 默认OFF RAM CANCEL来源节点：三份原厂副本五个UND调用点精确重绑、原
+指令section不变；有界首4条owner-local raw身份、原IRQ状态/ROM调用及旧CANCEL保留。
+按事件+word12精确关联，无匹配/歧义仍UNKNOWN，ROM内部不观测。2实际C sanitizer/
+7相关及全1678工具过；初始环境/fixture/过严新选择器FAIL保留，原MEDIA基线不变。
+新SDK/实板0，下一两SDK真实尾转移/栈审计→pcm-cancel-source.json固定两角色0重试，
+当前仍用rx-last-good round01真实receipt/ELF先静止核查，不续旧ABBA。详native-event-
+anomaly.md/cancel-source-software-20261121-r1。原质量FAIL、RF309授权待答及M0～M5保留。

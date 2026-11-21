@@ -8771,3 +8771,14 @@ SDK追加rx-last-good-link-audit.json，以真实有尺寸ELF函数核对task-on
 配置pcm-rx-last-good.json固定ABBA、两物理角色、4轮每端两段名义3s/40s观察/0重试；
 A复用已冻结CANCEL原版，B仅新开关和元数据。首个原安全门禁失败就停止，不盲目补跑。
 离线工具测试：python3 -m unittest discover -s tools/ws63_audio -p test_rx_last_good.py -v。
+
+RAM CANCEL来源隔离诊断：build_audio.py --native-cancel-source，依赖现有strict RX/
+prepared/source-slack2 MEDIA基线，默认OFF；构建本身不烧录或复位。只在Controller副本
+重绑三个RAM对象五处原生入队引用，保留ROM原调用及旧CANCEL回调，ROM内部路径不
+经过新入口。退出后才由原退休报告输出4条定容记录；无匹配/重复保持UNKNOWN。
+event_fence_evidence.cancel_source_trace为纯文件分析，caller解释另需实际ELF；不把
+raw word12/16当CPU时间。SDK的cancel-source-link-audit.json检查真实有尺寸函数、
+原ROM尾转移和五处接入，非完整CFG/IRQ/WCET证明。固定两角色0重试计划见configs/
+pcm-cancel-source.json；实际设备操作仍通过既有301/305授权工具及资源静止门禁。
+测试：python3 -m unittest discover -s tools/ws63_audio -p test_cancel_source.py -v；
+原库身份/模型边界/复现命令及证据在docs/ws63_audio/native-event-anomaly.md最新节。

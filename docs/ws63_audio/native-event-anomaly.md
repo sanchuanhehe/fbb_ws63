@@ -463,3 +463,58 @@ artifacts/ws63-audio/rx-last-good-hardware-20261121-r1。此记录关闭“CANCE
 真实回执和原CANCEL对应node1/node2 ELF继续；旧round02映射不能再当当前设备状态。
 下一沿SW/EEQ派发身份和正常预留判别，不放宽all-normal、移动r1/缓存/credit或追加
 自动重试。完整PCM、RF/互通/校准E2E、高格式低时延/AUTO和M0～M5继续未完成。
+
+## 2026-11-21 RAM CANCEL 入队来源：隔离软件节点
+
+承接772e12fab中event368的正向CANCEL及51f365d8的RX2实机就绪，不续跑已停止的
+RX last-good ABBA。当前仍T301/G305原A、资源已退休；309写入授权待答，RF无正常
+IOB包。本节点不改MEDIA更新事务、PCM/BODY/地址、cache/r1/2ms/credit、回调或门禁。
+
+本机原库017a773c...的实际未定义重定位证据在abi-cancel-dispatch-20261121-r2：
+
+| 原对象 | 实际调用函数／重定位偏移 |
+|---|---|
+| evt_sched_util_ram.c.obj | es_finetimer_get_first_target_time +0x168 |
+| evt_sched_mgr_ram.c.obj | es_elt_cancel +0x58；es_task_insert +0xa2；es_refresh_eeq_ready_list +0x6e |
+| evt_prog_ram.c.obj | evt_prog_program_eeq +0x78 |
+
+五处均为R_RISCV_CALL es_move_to_cancel_list、目标为UND。prepare_overlay仅在显式
+--native-cancel-source下重绑三份副本的这些引用到ws63_native_cancel_enqueue，
+不改原库、调用者指令字节或ROM。隔离开关默认OFF；保留原strict RX/prepared/
+source-slack2完整MEDIA基线，不混入last-good/defer/idle等候选。最初新选择器误将
+基线已经启用的BODY MEDIA排除，模型明确拒绝后已纠正，未删旧协议/参数复核。
+
+新入口只在既有IRQ/owner约束内，从当前有效32B节点复制首4条raw元数据：调用者RA、
+node+12/+16、event/fine及28..31原字节。node+4只与本组件env比较，不能跟随未知
+任务指针；复用原owned验证（含现有SED type检查）。每安装独立定容、seen/omitted/
+saturated明确，元数据不并入binding的大构造栈。恢复原IRQ状态后，完整委托原
+es_move_to_cancel_list一次。未加时钟采样、原生DFX开关、队列、打印或应用ISR调用。
+最终SDK必须证明原ROM0x139f00尾转移、RA/参数恢复及五处真实接入；目前尚未构建，
+不能把C模型或重定位检查当作目标指令执行、完整栈界或硬件根因。
+
+现有退休出口才输出NATIVE_CANCEL_SOURCE_SCOPE和NATIVE_CANCEL_SOURCE，旧
+NATIVE_CANCEL v1保留。独立分析仅按同parent/child/installation和精确event、
+word12==callback.info_word0关联；重复或无匹配保持UNKNOWN。word16仍是原生raw
+字段，不套用125us/30bit单位。ROM内部直接调用不经过此入口，所以无RAM记录不
+证明某条ROM路径；es_elt_cancel的尾委托保留上游RA，不能把任意地址直接标成该函数。
+观察完整不等于已解释全部CANCEL，更不是空口或PCM成功。
+
+验证：2个实际C模型（原event-owner及新增owner/有界容量/原参数与IRQ状态/停止快照/
+新安装清除/旧代次隔离）在真实主机ASan/UBSan/LSan过；7相关Python及全1678工具过。
+原厂三对象五个调用函数的指令section逐字节不变。初始ccache只读、沙箱LSan/ptrace、
+负测偏移替换未实际改变输入及过严选择器FAIL均保留。新native原函数/时钟/分配器等
+仍是模型夹具；没有新SDK或实板结果，不能解释旧event368或证明消除了LATE。
+
+源码/二进制/日志/输入身份在artifacts/ws63-audio/cancel-source-software-20261121-r1。
+复现（不烧录/复位；LSan须在无ptrace限制的环境执行）：
+
+```sh
+cmake -S src/application/ws63/ws63_audio -B /tmp/ws63-cancel-source/build -DCMAKE_C_COMPILER=clang -DAUDIO_SANITIZERS=ON
+CCACHE_DISABLE=1 cmake --build /tmp/ws63-cancel-source/build --target test_native_cancel_source test_native_event_owner
+ctest --test-dir /tmp/ws63-cancel-source/build -R 'native_cancel_ram_enqueue_owner_and_retirement|native_actual_eeq_receipts_and_owner_fences' --output-on-failure
+python3 -m unittest discover -s tools/ws63_audio -p test_cancel_source.py -v
+```
+
+下一两SDK实际审计/冻结后，直接按configs/pcm-cancel-source.json两角色各1轮、每端
+2×3s/40s观察/0重试执行；仍用原all-normal和安全退休门禁。没有新的CANCEL时不盲
+追加复现，不把本支线设为完整协议/RF主线的长期前置。M0～M5及高目标保持ACTIVE。
