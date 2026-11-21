@@ -715,7 +715,9 @@ static __attribute__((noinline)) audio_result ws63_tx_input_freeze(ws63_tx_compo
        w->target.counter>=(UINT64_C(1)<<39)-1u || w->target.after_us>=w->target.through_us ||
        w->target.through_us>deadline || w->received_after_us<w->received_before_us || generated>w->received_before_us))return AUDIO_E_ARGUMENT;
     if(window && w->received_before_us<=w->target.after_us)return AUDIO_E_BUSY;
-    if(window && w->received_after_us>w->target.through_us)return AUDIO_E_TIMEOUT;
+    if(window && w->received_after_us>w->target.through_us) {
+        reject_count(&path.stats.reject_window_receipt);return AUDIO_E_TIMEOUT;
+    }
     return AUDIO_OK;
 }
 static __attribute__((noinline)) audio_result ws63_tx_submit_owned(uint16_t h,uint32_t gen,uint32_t ticket,const uint8_t *data,uint16_t len,
@@ -789,7 +791,9 @@ static __attribute__((noinline)) audio_result ws63_tx_submit_owned(uint16_t h,ui
          * publication can still cross either bound. Never retarget here. */
         if(r==AUDIO_OK && window && window->bounded) {
             if(copy_begin<=window->after_us)r=AUDIO_E_BUSY;
-            else if(copy_begin>window->through_us)r=AUDIO_E_TIMEOUT;
+            else if(copy_begin>window->through_us) {
+                reject_count(&path.stats.reject_window_before_copy);r=AUDIO_E_TIMEOUT;
+            }
         }
     }
     if(r==AUDIO_OK && path.order==UINT64_MAX) r=AUDIO_E_RESOURCE;
@@ -823,7 +827,9 @@ static __attribute__((noinline)) audio_result ws63_tx_submit_owned(uint16_t h,ui
         }
         if(r==AUDIO_OK && window && window->bounded) {
             if(before<=window->after_us)r=AUDIO_E_BUSY;
-            else if(before>window->through_us)r=AUDIO_E_TIMEOUT;
+            else if(before>window->through_us) {
+                reject_count(&path.stats.reject_window_after_copy);r=AUDIO_E_TIMEOUT;
+            }
         }
         if(r==AUDIO_OK && composition) {
             if(!live())r=AUDIO_E_STALE;
@@ -858,7 +864,9 @@ static __attribute__((noinline)) audio_result ws63_tx_submit_owned(uint16_t h,ui
         } else if(after>=deadline) {
             reject_count(&path.stats.reject_expired_after_copy);r=AUDIO_E_TIMEOUT;
         }
-        if(r==AUDIO_OK && window && window->bounded && after>window->through_us)r=AUDIO_E_TIMEOUT;
+        if(r==AUDIO_OK && window && window->bounded && after>window->through_us) {
+            reject_count(&path.stats.reject_window_publication);r=AUDIO_E_TIMEOUT;
+        }
         if(r!=AUDIO_OK) {
             /* IRQ remains excluded on this single-core owner. No native
              * producer has observed this tentative QUEUED node or references

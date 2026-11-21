@@ -1,6 +1,30 @@
 import unittest
-from tx_acceptance_evidence import acceptance_observation,linked_acceptance,linked_copy,copy_observation
+from tx_acceptance_evidence import acceptance_observation,linked_acceptance,linked_copy,copy_observation,window_rejections
 import test_pcm_observation_evidence as origin_fixture
+
+
+class WindowRejections(unittest.TestCase):
+    def trace(self):
+        return b'[AUDIOPCM] TX_WINDOW_SCOPE version=1 generation=2 receipt=1 before_copy=7 after_copy=3 publication=2 saturated=0 scope=single-PDU-owner-lifetime irq=0\r\n'
+
+    def test_counts_are_observations_not_deadline_or_air_verdicts(self):
+        r=window_rejections(self.trace(),2)
+        self.assertTrue(r['observation_pass']);self.assertEqual(r['observed_collection_rejections'],13)
+        self.assertFalse(r['full_acceptance'])
+        self.assertFalse(window_rejections(b'',2)['observation_pass'])
+
+    def test_ambiguous_stale_bad_and_saturated_records_fail(self):
+        raw=self.trace()
+        for bad in (raw+raw,raw[:-1],raw+b'[AUDIOPCM] TX_WINDOW_SCOPE ',raw.replace(b'version=1',b'version=2'),
+                    raw.replace(b'generation=2',b'generation=3'),raw.replace(b'irq=0',b'irq=1'),
+                    raw.replace(b'saturated=0',b'saturated=1'),raw.replace(b'receipt=1',b'receipt=-1'),
+                    raw.replace(b'receipt=1',b'receipt=4294967296'),raw.replace(b' receipt=1',b''),
+                    raw.replace(b' irq=0',b' receipt=1 irq=0'),raw.replace(b'publication=2',b'publication=?'),
+                    raw.replace(b'scope=single-PDU-owner-lifetime',b'scope=stream')):
+            r=window_rejections(bad,2)
+            self.assertFalse(r['observation_pass'],bad);self.assertIsNone(r['observed_collection_rejections'])
+        for generation in (0,-1,True,2**32):
+            with self.assertRaises(ValueError):window_rejections(raw,generation)
 
 
 def trace(pcm_bytes=1440):

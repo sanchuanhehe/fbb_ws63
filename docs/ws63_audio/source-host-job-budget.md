@@ -901,3 +901,44 @@ r1 SDK及失败stack-node1（该失败构建无manifest）均保留。下一新�
 下一具体节点改为原调用点的四个collection-cutoff拒绝计数：receipt/pre-copy/
 post-copy/publication。保持原TIMEOUT、TX_OUTCOME及所有验收门槛，只关闭已证明的
 “最终期限与收集窗口混记”观测缺口，不宣称修复调度或改善正式交付率。
+
+## 2026-11-21 原生单PDU收集截止拒绝的完整计数
+
+接续撤回处置ea010486，仅在原始拒绝指令旁增加四个饱和u32计数，无额外时钟/排队/
+应用回调/ISR输出，不改变任一返回值、时间比较顺序、资源发布或验收门槛：
+
+|字段|实际计数入口|含义/边界|
+|receipt|ws63_tx_input_freeze，合法receipt.after > frozen.through|包装器已验证owner；在submit_owned前，原target_rejected不包含它|
+|before_copy|ws63_tx_submit_owned，copy_begin > through|原final-deadline/clock先检查通过后，尚未触碰EM|
+|after_copy|同函数，复制完成后before > through|尚未发布，原rollback不变；复制不是空口发送|
+|publication|同函数，原tentative QUEUED后after > through|IRQ仍排除、原生不可见；原安全回滚/无credit债不变|
+
+原final SDU deadline检查优先，仍计TX_ACCEPT_SCOPE.expired_before/after_copy；两种界
+同时到期只计实际首先拒绝者，四窗口计数不冒领它。BUSY早到、非法参数、security/
+state/capacity失败不计窗口到期。窗口通过也不是air ACK或对端交付。仅本机单PDU
+原入口有这四个guard；不把BN2原子路径或其它API推定覆盖。计数为native-owner全生命
+周期（跨两次START），不能直接与末代SERVICE_TIMING_SCOPE相减做逐帧归因。
+共享reject_saturated一旦置位，新观测失败；计满继续保持协议原行为。
+
+仅正常退休后现有tx_ledger_report增加一行TX_WINDOW_SCOPE v1，与旧TX_ACCEPT_SCOPE/
+TX_TARGET_SCOPE/TX_OUTCOME并列，旧行及原observer不改。build manifest显式声明
+native_tx_window_counter_version=1。原先EXPIRED历史解释不改写，不将新分账算性能修复。
+复用tx_acceptance_evidence.window_rejections(data,parent_generation)独立解析完整唯一
+记录，拒绝版本/代次/上下文/范围/饱和/截断/重复/错scope；不修改正式验收器让FAIL通过。
+工具无设备访问，返回元数据完整性和四类计数，full_acceptance始终false。
+
+实际C test_native_tx_group新增/复用四处边界、最终期限优先、非法receipt不冒领计数、
+拒绝前不写EM/无accepted/credit债，以及inclusive cutoff正常接受/退休/重启。时钟、
+Controller/allocator/retirement是原有夹具，不是原厂RF指令执行。原始日志前缀
+artifacts/ws63-audio/tx-window-*；工具r1因_row还返回scope字符串而过严拒绝正常记录，
+修正为只检查明确数字字段，保留失败。软件/SDK/硬件各自结果另录，不增加缓存或credit。
+
+复现（仅软件）：
+  cmake --build /tmp/ws63-fault-live-clang -j8
+  ctest --test-dir /tmp/ws63-fault-live-clang --output-on-failure
+  PYTHONPATH=tools/ws63_audio python3 -m unittest test_tx_acceptance_evidence
+  PYTHONPATH=tools/ws63_audio python3 -c 'from tx_acceptance_evidence import window_rejections; from pathlib import Path; import json; print(json.dumps(window_rejections(Path("SELECTED.uart.bin").read_bytes(),1),indent=2))'
+
+软件节点实测：完整当前C 1617/1617 ASan/UBSan/默认LSan通过；168项相关工具测试通过。
+这次是恢复原投影后、加入四个原生窗口计数的实现，不复用撤回候选的通过结果。
+TX_WINDOW_SCOPE只声明可观测入口，SDK及两板结果仍待完成；无新增支持模式或质量通过。

@@ -123,6 +123,11 @@ typedef struct {
     /* Rejected submissions never enter accepted/retired resource accounting.
      * Saturating observations only; they never grant a credit or ticket. */
     uint32_t reject_expired_before_copy,reject_expired_after_copy,reject_clock,reject_saturated;
+    /* Native owner lifetime. These are collection-cutoff rejections, NOT
+     * the final SDU deadline above or an air/ACK/flush result. Increment only
+     * at the first rejecting guard; no extra clock, retry or credit change. */
+    uint32_t reject_window_receipt,reject_window_before_copy;
+    uint32_t reject_window_after_copy,reject_window_publication;
     uint32_t reject_copy; /* Bounds/checked-copy error; no accepted/credit debt. */
     uint32_t target_waits,target_missed,target_rejected;
     /* Collected raw bit7 combinations: PD+8 bit7 | (PD+10 bit7 << 1).

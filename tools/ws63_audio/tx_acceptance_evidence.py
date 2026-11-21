@@ -5,6 +5,39 @@ from pcm_observation_evidence import native_tx_origin_observation
 from stack_audit import instructions
 
 
+def window_rejections(data,generation):
+    """Cold native single-PDU guard counters, distinct from final deadline.
+
+    No media/air/resource verdict. Legacy TX_OUTCOME and acceptance readers
+    are unchanged; missing/duplicate/saturated evidence cannot pass this read.
+    Receipt rejects precede submit_owned and are NOT in target_rejected.
+    """
+    if type(generation) is not int or not 0<generation<2**32:
+        raise ValueError('explicit parent generation required')
+    lines=re.findall(rb'^\[AUDIOPCM\] TX_WINDOW_SCOPE ([^\r\n]*)\r?\n',data,re.M)
+    fields='version generation receipt before_copy after_copy publication saturated scope irq'.split()
+    record=None;shape=False
+    if len(lines)==1:
+        parts=lines[0].split()
+        shape=(len(parts)==len(fields) and
+               sorted(x.split(b'=')[0].decode('ascii',errors='replace') for x in parts)==sorted(fields) and
+               b'scope=single-PDU-owner-lifetime' in parts)
+        record=_row(b'[AUDIOPCM] TX_WINDOW_SCOPE '+lines[0]+b'\n','TX_WINDOW_SCOPE',
+                    'version generation receipt before_copy after_copy publication saturated irq','PCM')
+    valid=bool(record and all(type(record.get(k)) is int and 0<=record[k]<2**32
+                             for k in fields if k!='scope'))
+    checks=dict(single_complete_record=len(lines)==1 and data.count(b'[AUDIOPCM] TX_WINDOW_SCOPE ')==1 and shape,valid_counters=valid,
+                version=bool(valid and record['version']==1),
+                parent=bool(valid and record['generation']==generation),
+                task_context=bool(valid and record['irq']==0),
+                unsaturated=bool(valid and record['saturated']==0))
+    return dict(version=1,scope='native single-PDU entry lifetime; not final deadline or air outcome',
+        checks=checks,observation_pass=all(checks.values()),record=record,
+        observed_collection_rejections=sum(record[k] for k in ('receipt','before_copy','after_copy','publication'))
+            if all(checks.values()) else None,
+        full_acceptance=False)
+
+
 def collection_phase(accepted,group_window,period_us,reference_us):
     """N=1 conditional phase, strict opening and inclusive next threshold.
 

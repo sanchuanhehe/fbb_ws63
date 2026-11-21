@@ -115,6 +115,9 @@ static void immutable_collection_bounds(void)
         ws63_native_tx_stats s;ws63_native_tx_stats_get(&s);
         assert(s.free==2 && !s.submitted && !s.queued && !s.inflight && !s.completed &&
             s.target_rejected==1 && programs==before);
+        assert(s.reject_window_before_copy==variant && !s.reject_window_receipt &&
+            !s.reject_window_after_copy && !s.reject_window_publication &&
+            !s.reject_expired_before_copy && !s.reject_expired_after_copy);
         /* Rejecting before copy creates no native credit/target debt. */
         assert(ws63_native_tx_submit(1,11,1,pcm,sizeof(pcm),50000)==AUDIO_OK);retired_close();
     }
@@ -127,6 +130,8 @@ static void immutable_collection_bounds(void)
         assert(ws63_native_tx_submit_window(1,11,1,pcm,sizeof(pcm),21,900,50000,&w)==expected);
         clock_count=clock_cursor=0;
         ws63_native_tx_stats s;ws63_native_tx_stats_get(&s);
+        assert(s.reject_window_publication==(variant==1) && !s.reject_window_after_copy &&
+            !s.reject_window_before_copy && !s.reject_expired_before_copy && !s.reject_expired_after_copy);
         if(variant<2) {
             assert(s.free==2 && !s.queued && !s.submitted && !s.completed);
             assert(ws63_native_tx_submit(1,11,1,pcm,sizeof(pcm),50000)==AUDIO_OK); /* mode unclaimed */
@@ -147,10 +152,40 @@ static void immutable_collection_bounds(void)
     assert(ws63_native_tx_current_group(1,11,&r)==AUDIO_E_STALE && !memcmp(&r,&before,sizeof(r)));
     retired_close();
 }
+static void collection_reason_boundaries(void)
+{
+    open_group();memset(ws63_test_em+512,0xa7,1024);
+    ws63_native_tx_input input={.data=pcm,.ticket=1,.length=sizeof(pcm)};
+    ws63_native_tx_pair_window pair={.target={.counter=99,.after_us=900,.through_us=1100,.bounded=1},
+        .received_before_us=1000,.received_after_us=1101};
+    assert(ws63_native_tx_submit_input_window(1,11,&input,21,900,50000,&pair)==AUDIO_E_TIMEOUT);
+    ws63_native_tx_stats s;ws63_native_tx_stats_get(&s);
+    assert(s.reject_window_receipt==1 && !s.target_rejected && !s.submitted && s.free==2);
+    for(unsigned i=0;i<1024;i++)assert(ws63_test_em[512+i]==0xa7);
+    pair.received_after_us=999; /* Invalid interval, not a window timeout. */
+    assert(ws63_native_tx_submit_input_window(1,11,&input,21,900,50000,&pair)==AUDIO_E_ARGUMENT);
+    ws63_native_tx_stats_get(&s);assert(s.reject_window_receipt==1 && s.free==2);retired_close();
+    open_group();clocks(1000,1010,1020,3,0);
+    ws63_native_tx_window w={.counter=99,.after_us=900,.through_us=1005,.bounded=1};
+    assert(ws63_native_tx_submit_window(1,11,1,pcm,sizeof(pcm),21,900,50000,&w)==AUDIO_E_TIMEOUT);
+    ws63_native_tx_stats_get(&s);
+    assert(s.reject_window_after_copy==1 && !s.reject_window_receipt && !s.reject_window_before_copy &&
+        !s.reject_window_publication && !s.reject_expired_before_copy && !s.reject_expired_after_copy &&
+        !s.submitted && !s.queued && s.free==2);
+    clock_count=clock_cursor=0;retired_close();
+    open_group();clocks(1000,1010,1020,3,0);
+    /* Both bounds exceeded: preserve the original final-deadline priority. */
+    w.through_us=999;
+    assert(ws63_native_tx_submit_window(1,11,1,pcm,sizeof(pcm),21,900,1000,&w)==AUDIO_E_TIMEOUT);
+    ws63_native_tx_stats_get(&s);
+    assert(s.reject_expired_before_copy==1 && !s.reject_window_before_copy && !s.reject_window_after_copy &&
+        !s.reject_window_publication && !s.submitted && s.free==2);
+    clock_count=clock_cursor=0;retired_close();
+}
 int main(void)
 {
     waits_and_exact_group();skipped_and_old_targets();cancel_expire_mode_and_counter_boundaries();
     security_and_retirement_preserve_ownership();
-    immutable_collection_bounds();
+    immutable_collection_bounds();collection_reason_boundaries();
     assert(!depth && !irq);puts("Exact group PDU queue/retirement MODEL PASS; no SDU collector, A/R, RF or AUTO admission");return 0;
 }

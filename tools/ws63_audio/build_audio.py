@@ -2529,6 +2529,7 @@ def main():
         'iob_radio_anchor_version':1 if a.service_channel else 0,
         'pcm_rx_task_window_audit':media_session,
         'pcm_tx_acceptance_audit':media_session,
+        'native_tx_window_counter_version':1 if media_session else 0,
         'pcm_tx_checked_copy_experiment':a.pcm_tx_checked_copy,
         'pcm_tx_mcs_version':int(a.pcm_tx_mcs),
         'pcm_fault_live_version':int(a.pcm_fault_live),

@@ -1,3 +1,14 @@
+2026-11-21 single-PDU collection cutoff counters
+  Reuse tx_acceptance_evidence.window_rejections(UART_bytes,parent_generation).
+  Inputs: retired TX_WINDOW_SCOPE v1 and manifest native_tx_window_counter_version1;
+  outputs: unique record/version/owner/task/saturation checks and receipt/pre-copy/
+  post-copy/publication counts. Scope is native owner lifetime,not final deadline,
+  air/MIC/peer reception or a performance verdict. Old acceptance readers unchanged.
+  Run: PYTHONPATH=tools/ws63_audio python3 -m unittest test_tx_acceptance_evidence
+  Python only; offline parser/tests do not flash/reset/access devices. SDK/normal
+  authorized serial_flash/control_campaign actions retain their existing effects.
+  Reproduction and distinction from TX_ACCEPT_SCOPE: source-host-job-budget.md.
+
 2026-11-21 CANCEL trace hardware result
   Existing two-role diagnostic executed2/2,zero retries;2562 native normal,
   CANCEL/LATE0. Positive cancel record remains hardware-unexercised;old B

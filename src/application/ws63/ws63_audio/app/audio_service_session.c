@@ -1875,6 +1875,9 @@ static __attribute__((noinline)) void tx_ledger_report(void)
     osal_printk("[AUDIOPCM] TX_ACCEPT_SCOPE generation=%u expired_before_copy=%u expired_after_copy=%u clock_errors=%u saturated=%u irq=%d\r\n",
         channel.generation,s->reject_expired_before_copy,s->reject_expired_after_copy,s->reject_clock,
         s->reject_saturated,osal_in_interrupt());
+    osal_printk("[AUDIOPCM] TX_WINDOW_SCOPE version=1 generation=%u receipt=%u before_copy=%u after_copy=%u publication=%u saturated=%u scope=single-PDU-owner-lifetime irq=%d\r\n",
+        channel.generation,s->reject_window_receipt,s->reject_window_before_copy,
+        s->reject_window_after_copy,s->reject_window_publication,s->reject_saturated,osal_in_interrupt());
 #ifdef WS63_AUDIO_PCM_TX_CHECKED_COPY
     osal_printk("[AUDIOPCM] TX_COPY_SCOPE generation=%u checked=1 rejected=%u irq=%d\r\n",
         channel.generation,s->reject_copy,osal_in_interrupt());
