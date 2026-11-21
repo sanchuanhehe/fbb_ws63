@@ -1118,6 +1118,7 @@ def main():
     p.add_argument('--pcm-body-due-first',action='store_true',help='isolated retained relay BODY: serve already-due held SDUs before native ingress at Host entry using original full guards; no deadline/radio/queue change')
     p.add_argument('--pcm-body-media-update',action='store_true',help='isolated retained standard BODY: reuse normal phase-only MEDIA installer and accepted SDU axes; no full geometry/AUTO claim')
     p.add_argument('--pcm-body-psk4m',action='store_true',help='explicit secure320B periodic BODY on the existing PSK4M/MCS10 native association; normal OPEN derives airtime/A/R, not AUTO or RF qualification')
+    p.add_argument('--pcm-tx-mcs',action='store_true',help='isolated PSK4M BODY: copy admitted SED modulation/coding into each owned TXPD before native queue publication')
     p.add_argument('--pcm-tx-reject-cost',action='store_true',help='isolated BODY MEDIA: same IRQ collector, bounded first16-attempt rejection coverage and switch-in task identity; no policy change')
     p.add_argument('--pcm-rx-clock-trace',action='store_true',help='RX-only failure-stage metadata on explicit PSK4M BODY; same256-poll clock, no retry or policy change')
     p.add_argument('--pcm-source-slack',action='store_true',help='default-OFF local source objective: maximize residual budget within the unchanged accepted collection/RX windows')
@@ -1362,6 +1363,8 @@ def main():
         p.error('--pcm-rx-checked-copy requires the exact secure retained BODY restart')
     if a.pcm_tx_checked_copy and not (a.pcm_body_restart or (a.pcm_session and a.pcm_secure and a.pcm_tx_align4 and a.pcm_1440_session)):
         p.error('--pcm-tx-checked-copy requires secure1440B or exact retained BODY restart')
+    if a.pcm_tx_mcs and not (a.pcm_body_psk4m and a.pcm_body_restart and a.pcm_tx_envelope):
+        p.error('--pcm-tx-mcs requires secure PSK4M BODY restart and existing TX envelope observation')
     if a.pcm_service_timing and not a.pcm_body_periodic and (not a.pcm_tx_checked_copy or a.pcm_1440_event_margin!='first1' or
         a.pcm_wrong_key_role is not None or a.pcm_gpio_trace or a.pcm_recovery or
         (a.pcm_restart and not (a.pcm_timed_restart or a.pcm_retained_restart)) or a.pcm_reconfigure or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node):
@@ -1503,7 +1506,7 @@ def main():
     if a.service_properties and not a.service_db: p.error('--service-properties requires --service-db')
     native_config=not a.repair_probe or a.native_config_audit
     overlay=prepare(out/'controller-overlay',standard_llcp=not a.repair_probe,native_config=native_config,
-                    parent_crypto=parent_auth,rx_event_observation=a.pcm_1440_session,cancel_source=a.native_cancel_source)
+                    parent_crypto=parent_auth,rx_event_observation=a.pcm_1440_session,cancel_source=a.native_cancel_source,tx_mcs=a.pcm_tx_mcs)
     host_overlay=prepare_host(out/'host-overlay') if not a.repair_probe else None
     component=ROOT/'src/application/ws63/ws63_audio'
     shutil.copytree(component,out/'source')
@@ -1548,6 +1551,7 @@ def main():
     env['WS63_AUDIO_PCM_TX_BLOCK_START']=str(int(a.pcm_tx_block_start))
     env['WS63_AUDIO_PCM_RX_CHECKED_COPY']=str(int(a.pcm_rx_checked_copy))
     env['WS63_AUDIO_PCM_TX_CHECKED_COPY']=str(int(a.pcm_tx_checked_copy))
+    env['WS63_AUDIO_PCM_TX_MCS_FROM_SED']=str(int(a.pcm_tx_mcs))
     env['WS63_AUDIO_PCM_TX_NATIVE_FRONTIER']=str(int(a.pcm_tx_native_frontier))
     env['WS63_AUDIO_PCM_READY_PROJECT']=str(int(a.pcm_ready_project))
     env['WS63_AUDIO_PCM_TX_IRQ_COST']=str(int(a.pcm_tx_irq_cost))
@@ -2510,6 +2514,7 @@ def main():
         'pcm_rx_task_window_audit':media_session,
         'pcm_tx_acceptance_audit':media_session,
         'pcm_tx_checked_copy_experiment':a.pcm_tx_checked_copy,
+        'pcm_tx_mcs_version':int(a.pcm_tx_mcs),
         'pcm_service_timing_experiment':a.pcm_service_timing,
         'pcm_source_budget_experiment':a.pcm_source_budget,
         'pcm_source_jobs_audit':a.pcm_source_jobs,

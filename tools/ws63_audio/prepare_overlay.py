@@ -254,11 +254,13 @@ def prepare_cancel_source(archive,out):
     return dict(version=1,ram_only=True,ROM_internal_calls_observed=False,members=records)
 
 
-def prepare(out, standard_llcp=False, native_config=False, parent_crypto=False,rx_event_observation=False,cancel_source=False):
+def prepare(out, standard_llcp=False, native_config=False, parent_crypto=False,rx_event_observation=False,cancel_source=False,tx_mcs=False):
     if type(rx_event_observation) is not bool or rx_event_observation and not (standard_llcp and native_config):
         raise ValueError('native RX event observation requires standard LLCP and configured owner')
     if type(cancel_source) is not bool or cancel_source and not (standard_llcp and native_config):
         raise ValueError('CANCEL source requires standard LLCP and native owner')
+    if type(tx_mcs) is not bool or tx_mcs and not (standard_llcp and native_config):
+        raise ValueError('TX MCS requires standard LLCP and native owner')
     digest = hashlib.sha256(LIB.read_bytes()).hexdigest()
     if digest != PIN:
         raise RuntimeError('Controller ABI hash changed; re-audit before overlaying')
@@ -285,6 +287,7 @@ def prepare(out, standard_llcp=False, native_config=False, parent_crypto=False,r
             'lm_gle_req_map_upd_act'],
     } if standard_llcp else {}
     aliases = {name:list(symbols) for name,symbols in llcp_aliases.items()}
+    if tx_mcs:aliases.setdefault('evt_task_gle_iob.c.obj',[]).append('evt_task_gle_iob_fill_txpd')
     if native_config:
         for name,symbols in IOB_CONFIG_ALIASES.items():
             if name=='evt_task_fsm.c.obj' and not standard_llcp:continue
@@ -361,6 +364,7 @@ def prepare(out, standard_llcp=False, native_config=False, parent_crypto=False,r
             if name!='evt_task_fsm.c.obj' or standard_llcp} if native_config else {},
         'parent_crypto_iv_alias': parent_crypto,
         'rx_event_observation':rx_event_observation,'rx_event_aliases':event_aliases,
+        'tx_mcs_version':int(tx_mcs),
         'cancel_source':source_observation,
     }, indent=2)+'\n')
     assert hashlib.sha256(LIB.read_bytes()).hexdigest() == PIN

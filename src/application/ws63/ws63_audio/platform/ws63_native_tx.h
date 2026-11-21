@@ -147,6 +147,8 @@ typedef struct {
     uint32_t program_groups,group_quota_waits,counter_faults;
     uint64_t descriptor_base,wire_base;
     uint8_t counter_used,new_packets,batch_high;
+    uint32_t phy_checked,phy_applied,phy_faults;
+    uint8_t phy_before,phy_after;
 } ws63_native_tx_stats;
 typedef struct {
     uint32_t generation;

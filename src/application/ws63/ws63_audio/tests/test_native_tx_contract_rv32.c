@@ -425,6 +425,10 @@ void *list_tail(const void *q)
 void list_insert_back(void *q,void *node)
 {
     assert(q==env+252 && model_count<2 && depth && irq);
+#ifdef WS63_AUDIO_PCM_TX_MCS_FROM_SED
+    /* Original prog_tx_node must not publish before actual C repairs MCS. */
+    assert((ws63_test_em[64+28u*u16((uint8_t *)node+4)+18]&15u)==11u);
+#endif
     if(model_count)memcpy(model_prog[model_count-1],&node,sizeof(node));
     memset(node,0,sizeof(node));model_prog[model_count++]=node;last_node=node;++programs;
 }
@@ -566,6 +570,11 @@ void ws63_contract_run(unsigned kind,unsigned arg)
     g_em_gle_tx_buff_data_size=(uint16_t)(kind>=20?1532:330);
     memset(ws63_test_em,0xa5,sizeof(ws63_test_em));
     p16(ws63_test_em+g_em_comm_sed_offset+196+168,0x800);
+#ifdef WS63_AUDIO_PCM_TX_MCS_FROM_SED
+    env[60]=env[61]=2;env[62]=env[63]=4;
+    p16(ws63_test_em+g_em_comm_sed_offset+196+92,0x6404);
+    p16(ws63_test_em+g_em_comm_sed_offset+196+126,0x3b);
+#endif
 #ifdef WS63_AUDIO_PCM_TX_PREFIX_MARKER
     assert(kind>=32 && kind<=41);
     if(kind>=32 && kind<=41) {
@@ -581,6 +590,9 @@ void ws63_contract_run(unsigned kind,unsigned arg)
         }
         goto done;
     }
+#elif defined(WS63_AUDIO_PCM_TX_MCS_FROM_SED)
+    assert(kind>=22 && kind<=31 && arg==1);
+    periodic_composition(kind);goto done;
 #elif defined(WS63_TX_CONTRACT_FORMAL_CORE)
     formal_pipeline(kind,arg);goto done;
 #elif defined(WS63_TX_CONTRACT_TIMED_SDU)

@@ -4401,3 +4401,12 @@ coupler-iob-rf-20261121-r1/restoration.json/independent-review及最终seal。
 25相关工具测试通过、新SDK0；触发边界明确记录，不把历史日志当实时通知。高格式
 低时延/AUTO/标准封装唯一责任/同包RF/安全恢复/SLE/校准E2E/逐补零/第三方/长测及
 M0～M5保持ACTIVE。正常协议与源/Host排障继续；本次不重复原无线失败轮或宣称互通。
+
+2026-11-21 逐包MCS根因修复软件节点：同017a ACB拷贝SED rate/polar而IOB强制TXPD18=2；
+默认OFF --pcm-tx-mcs 在原fill后、原队列发布前补齐本音频slot低4位=11，原函数字节/
+地址/长度/MIC/dataid/align4/EM/退休/UNCONFIRMED保留。配置异常先故障，不恢复旧身份。
+实际C sanitizer/108工具及20原RV32构造组合通过，尚无本候选SDK/实板/RF，不能据此
+宣称MCS10实际空口或协议质量修复。见coupler-rf-evidence.md及tx-mcs软件/指令证据。
+下一冻结同源A/B SDK并按固定两角色硬件验证；其它高目标与M0～M5 ACTIVE不变。
+
+补充验证：29项默认TX/align4/容量/明文加密批量/启停主机sanitizer回归通过，未放宽原池或退休契约。

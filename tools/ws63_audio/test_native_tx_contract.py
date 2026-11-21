@@ -287,6 +287,17 @@ class TxCompositionEvidence(unittest.TestCase):
         self.assertEqual(periodic_vector(26)['body'],bytes.fromhex('06001f'))
         self.assertEqual(len(periodic_vector(28)['body']),1443)
 
+    def test_mcs_repair_needs_version_original_write_and_order(self):
+        row=self.periodic(22,arg=1);row['tx_mcs_version']=1
+        pd=bytearray.fromhex(row['pd_after']);pd[18]=(pd[18]&0xf0)|11;row['pd_after']=pd.hex()
+        for v in (2,11):row['em_accesses'].append(dict(op='W',width=1,address=0x49010052,value=v,pc='0xa70080'))
+        self.assertTrue(independent_review(row,'secure',tx_mcs_required=True))
+        self.assertFalse(independent_review(row,'secure'))
+        for values in ((11,2),(11,),(2,)):
+            bad=copy.deepcopy(row);bad['em_accesses']=row['em_accesses'][:-2]+[
+                dict(op='W',width=1,address=0x49010052,value=v,pc='0xa70080') for v in values]
+            self.assertFalse(independent_review(bad,'secure',tx_mcs_required=True))
+
     def test_periodic_each_byte_metadata_retirement_and_missing_execution_fail(self):
         for kind in range(22,32):
             row=self.periodic(kind)

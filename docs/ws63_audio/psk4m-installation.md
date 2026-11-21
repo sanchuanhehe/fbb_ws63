@@ -1,5 +1,11 @@
 # P1 隔离候选：4MHz / 帧类型2 / MCS10
 
+2026-11-21校正：此前MCS10字段读回及双WS63内容结果不能证明每个数据包实际使用
+8PSK3/4。正常IOB被动RF已发现数据LQI8/CRC正确，对应原厂fill_txpd强制TXPD18
+低6位=2；详见coupler-rf-evidence.md。现默认OFF `--pcm-tx-mcs` 候选在原厂fill
+返回、原prog_tx_node链接队列之前，从同一已准入SED复制rate/polar低4位。原地址/
+长度/MIC/dataid/发布与退休保留。软件结果不提升为RF或支持能力。
+
 2026-11-04，前序d37869290。当前goal ACTIVE；本候选为高速通路接入，仍用320B/10ms/60ms
 以隔离PHY变化，不代表48k24双声道/30ms或AUTO完成。旧固件、失败记录与ROM/Flash备份保留。
 

@@ -757,6 +757,10 @@ static __attribute__((noinline)) void tx_raw_report(void)
     /* Native TX close has already succeeded; independent of outer audio
      * owner retirement, which may fail on parent loss. Never drives cleanup. */
     const ws63_native_tx_stats *s=&channel.tx_final;
+#ifdef WS63_AUDIO_PCM_TX_MCS_FROM_SED
+    osal_printk("[AUDIOPCM] TX_PHY version=1 generation=%u checked=%u applied=%u faults=%u before=%u after=%u scope=owned-construction-not-RF irq=0\r\n",
+        channel.generation,s->phy_checked,s->phy_applied,s->phy_faults,s->phy_before,s->phy_after);
+#endif
     osal_printk("[AUDIOPCM] TX_RAW_SCOPE generation=%u returned=%u overflow=%u irq=%d\r\n",
         channel.generation,s->returned,s->raw_source_overflow,osal_in_interrupt());
     for(unsigned i=0;i<WS63_TX_RAW_SOURCES;i++) {

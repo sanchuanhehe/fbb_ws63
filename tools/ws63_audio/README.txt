@@ -8870,3 +8870,17 @@ this evidence boundary explicitly; historical IQ/round results are unchanged.
 Do not reuse its media-two predicate as a live source assertion. A subsequent
 RF matrix needs an actual bounded online generation signal or prearmed capture;
 the saved labels/file completeness do not establish active-media coverage.
+
+Per-PDU PHY candidate (default OFF, no new supported profile):
+  build_audio.py NEW [original secure PSK4M BODY restart/envelope arguments] --pcm-tx-mcs
+This BUILD command adds a pinned native fill alias and actual C owner hook. The
+existing original constructor prepares address/length/MIC/dataid; the owning
+slot copies admitted SED rate/polar into TXPD18 low4 before original queue
+publication. Original producer/retirement/align4/EM ownership remain. Output
+manifest pcm_tx_mcs_version=1 and retired TX_PHY counts; build does NOT flash.
+Original default mode remains the comparison. No RF/throughput/AUTO claim.
+Actual C + ORIGINAL RV32 constructors, local test only:
+  python3 tools/ws63_audio/native_tx_contract.py NEW --case-set periodic-body --tx-mcs --profiles plain secure --qemu LOCAL_STRICT_ROM_QEMU --probe-dir LOCAL_FROZEN_PROBES
+20 selected periodic vectors; original function bytes are compared, actual
+2→11 writes and queue-time assertion checked. Allocator/clock/MIC/list/retirement
+are fixtures. No target reset/flash or cipher/airtime/real restart proof.

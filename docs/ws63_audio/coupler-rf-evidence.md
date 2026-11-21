@@ -150,3 +150,33 @@ UART历史输出都不可以直接用于跨端校准。独立capture-window-revi
 下一优先核实IOB fill_txpd逐包模式与planner一致性，再关闭同包封装责任；不盲写P₀−2，
 不将7包CRC、1306次正式交付或本次恢复当M0～M5完成。正常软件、实板、RF、安全、
 互通和完整工程验收继续分账，原两轮FAIL保留。
+
+### 2026-11-21 逐包MCS修复软件小里程碑
+
+独立复核同017a库ACB `set_txpd_phy_info`：+0x2a～+0x40分别把SED92[14:13]、
+SED126[3:2]写入TXPD18[1:0]/[3:2]，保持其它位；不是Hi3322/Hi3372位号移植。
+本模式对应3|8=11，原IOB写2与RF的MCS8一致。
+
+`ws63_native_tx.c`在显式`WS63_AUDIO_PCM_TX_MCS_FROM_SED`候选中，producer先复核
+handle/EM范围及当前唯一PSK4M/MCS10配置，再调用原厂重配置。原厂fill通过严格
+weak+native alias保留指令，音频slot只在原函数返回后、原队列发布之前改低4位。
+非本音频节点走原函数；默认关闭。非法配置在counter burn/新节点发布之前故障，
+已构造之后出现readback故障则保留资源并报告失败，不宣称可回滚或空口未发射。
+BODY/320B PCM/P0/F/D/align4/EM重叠/MIC容量/原地址恢复/UNCONFIRMED/credit不变。
+
+SDK入口`--pcm-tx-mcs`要求secure PSK4M BODY restart和既有包络观测，manifest新增
+`pcm_tx_mcs_version`；CMake二次拒绝不匹配。退休后TX_PHY固定小记录计数和前后位，
+无ISR打印/应用回调。不是新数据面或通用PHY能力。
+
+`tx-mcs-software-20261121-r1`保留实际C/ASan+UBSan+默认LSan结果、108工具测试及
+失败过程；`tx-mcs-native-20261121-r2`20/20明文/加MIC查询组合执行原厂RV32
+init/prog/fill/update_dataid与实际C，逐字节BODY/完整TXPD、2→11写入顺序、原队列
+发布前位值、取消/STOP/再启/资源退休及原地址恢复检查通过。分配器、时钟、MIC查询、
+列表和退休指示仍是夹具，不代表芯片AES、调度、RF、正常协商或真实重启通过。
+
+最初fixture全入口的测试代码bank溢出失败保留，改为只编译本次periodic分支，未
+扩内存或放宽边界；原正常入口测试仍存在。一个Host测试最初错误地尝试复用故障
+会话，现明确故障后退休，新会话恢复不在该夹具证明范围。下一冻结SDK/相同参数
+A/B及角色交换硬件，不改变缓存、r1、2ms、credit、时隙或其它策略。
+
+补充验证：29项默认TX/align4/容量/明文加密批量/启停主机sanitizer回归通过，未放宽原池或退休契约。

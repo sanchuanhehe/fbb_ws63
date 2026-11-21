@@ -33,8 +33,14 @@ _Static_assert(sizeof(void *)==4,"Pinned TX ABI requires RV32");
 #endif
 extern uint32_t g_em_size;
 extern uint16_t g_em_comm_txpd_desc_offset,g_em_gle_tx_buff_data_size;
-#if defined(WS63_AUDIO_PCM_TX_ENVELOPE) || defined(WS63_AUDIO_PCM_TX_BLOCK_START)
+#if defined(WS63_AUDIO_PCM_TX_ENVELOPE) || defined(WS63_AUDIO_PCM_TX_BLOCK_START) || defined(WS63_AUDIO_PCM_TX_MCS_FROM_SED)
 extern uint16_t g_em_comm_sed_offset;
+#endif
+#ifdef WS63_AUDIO_PCM_TX_MCS_FROM_SED
+#if !defined(WS63_AUDIO_NATIVE_TEST) && (!defined(WS63_AUDIO_PCM_BODY_PSK4M) || !defined(WS63_AUDIO_PCM_SECURE))
+#error Per-PDU MCS requires the explicit secure PSK4M BODY candidate
+#endif
+extern void native_evt_task_gle_iob_fill_txpd(void *,void *);
 #endif
 #ifdef WS63_AUDIO_PCM_TX_ENVELOPE
 #if !defined(WS63_AUDIO_PCM_SECURE) || !defined(WS63_AUDIO_PCM_LAYOUT_CAPTURE)
@@ -85,6 +91,9 @@ static struct {
     uint8_t have_producer;
     uint64_t descriptor_base,wire_base;
     uint8_t have_counter,counter_used,new_packets;
+#ifdef WS63_AUDIO_PCM_TX_MCS_FROM_SED
+    uint8_t phy_ready,phy_control;
+#endif
     long owner;
     slot slots[WS63_TX_CREDITS];
     ws63_native_tx_stats stats;
@@ -278,6 +287,51 @@ static int security_ok(const uint8_t *env,uint16_t handle,uint32_t generation)
     (void)generation;return !encrypt_is_tx_mic_en(handle);
 #endif
 }
+#ifdef WS63_AUDIO_PCM_TX_MCS_FROM_SED
+/* Controller017a ACB set_txpd_phy_info copies SED92[14:13] and SED126[3:2]
+ * to TXPD18[1:0]/[3:2]. IOB fill_txpd instead forces low6=2 for frame2.
+ * Validate the ONE admitted MCS10 profile before any legacy reconfiguration,
+ * counter burn or queue publication. No arbitrary PHY mode is inferred here. */
+static audio_result prepare_tx_phy(void)
+{
+    path.phy_ready=0;
+    uint32_t offset=(uint32_t)g_em_comm_sed_offset+196u*path.handle;
+    if(!path.env || u16(path.env+40)!=path.handle || offset>g_em_size || g_em_size-offset<196u)
+        return AUDIO_E_DATA;
+    const volatile uint8_t *s=(const volatile uint8_t *)(EM_BASE+offset);
+    if(path.env[60]!=2 || path.env[61]!=2 || path.env[62]!=4 || path.env[63]!=4 ||
+       (u16(s+92)&0x6707u)!=0x6404u || (u16(s+168)&0x0c00u)!=0x0800u ||
+       (u16(s+126)&0x003fu)!=0x003bu)return AUDIO_E_UNSUPPORTED;
+    path.phy_control=(uint8_t)(((u16(s+92)>>13)&3u)|(u16(s+126)&12u));
+    if(path.phy_control!=11u)return AUDIO_E_DATA;
+    path.phy_ready=1;++path.stats.phy_checked;return AUDIO_OK;
+}
+void evt_task_gle_iob_fill_txpd(void *env,void *node)
+{
+    /* This original constructor still owns address/length/MIC/dataid. The
+     * strong/weak alias is pinned by the overlay; no alternate producer.
+     * Original prog_tx_node calls us BEFORE linking the node into its queue. */
+    native_evt_task_gle_iob_fill_txpd(env,node);
+    if(!path.active || path.env!=env)return;
+    for(unsigned n=0;n<WS63_TX_CREDITS;n++) {
+        slot *s=&path.slots[n];if(s->node!=node)continue;
+        if(!path.phy_ready || s->state!=INFLIGHT) {
+            ++path.stats.phy_faults;ws63_native_iob_fail(path.handle,path.generation,AUDIO_E_STATE);return;
+        }
+        volatile uint8_t *pd=(volatile uint8_t *)(EM_BASE+g_em_comm_txpd_desc_offset+28u*s->index);
+        path.stats.phy_before=pd[18];
+        pd[18]=(uint8_t)((pd[18]&0xf0u)|path.phy_control);
+        path.stats.phy_after=pd[18];++path.stats.phy_applied;
+        if((pd[18]&15u)!=path.phy_control) {
+            /* Construction has begun: retain resources and fault the owner.
+             * This is not an admission rollback or a successful cancellation. */
+            ++path.stats.phy_faults;ws63_native_iob_fail(path.handle,path.generation,AUDIO_E_DATA);
+        }
+        return;
+    }
+    /* A foreign node follows the unmodified original constructor. */
+}
+#endif
 static void cancel_queued(void)
 {
     for(unsigned n=0;n<WS63_TX_CREDITS;n++) if(path.slots[n].state==QUEUED) {
@@ -1148,6 +1202,13 @@ void evt_task_gle_iob_prog_hci_data(void *env)
     }
     /* Keep the producer check and original traversal atomic: otherwise a
      * legacy enqueue in between could allocate a per-frame auxiliary. */
+#ifdef WS63_AUDIO_PCM_TX_MCS_FROM_SED
+    audio_result phy=prepare_tx_phy();
+    if(phy!=AUDIO_OK) {
+        ++path.stats.phy_faults;ws63_native_iob_fail(path.handle,path.generation,phy);
+        cancel_pending();ws63_native_work_notify();osal_irq_restore(k);return;
+    }
+#endif
     native_evt_task_gle_iob_prog_hci_data(env); /* existing descriptor reconfiguration */
     if(!live()) { cancel_pending();osal_irq_restore(k);return; }
     /* One bounded local clock observation, including empty/paused events so a
