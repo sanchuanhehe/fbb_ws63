@@ -120,8 +120,12 @@ class PeriodCost(unittest.TestCase):
         from tempfile import TemporaryDirectory
         from pathlib import Path
         call=lambda n:(0,'jal','ra,100 <'+n+'>')
+        wrapper=[]
+        for edge in range(1,5):
+            if edge==3:wrapper.append((len(wrapper)*4,'jal','ra,100 <native_evt_task_gle_iob_start_cbk>'))
+            wrapper.extend(((len(wrapper)*4,'li',f'a1,{edge}'),((len(wrapper)+1)*4,'jal','ra,100 <period_cost_mark>')))
         code=dict(period_cost_mark=[call('uapi_tcxo_get_us')],period_install=[call('period_cost_mark')],
-            evt_task_gle_iob_start_cbk=[call('period_cost_mark')]*4+[call('native_evt_task_gle_iob_start_cbk')],
+            evt_task_gle_iob_start_cbk=wrapper,
             ws63_service_update_report=[(0,'ret','')])
         with TemporaryDirectory() as d:
             Path(d,'ws63-audio.bin').write_bytes(b'IOB_UPDATE_COST version=1')
@@ -136,5 +140,13 @@ class PeriodCost(unittest.TestCase):
                               ('evt_task_gle_iob_start_cbk',[call('period_cost_mark')]*3+[call('native_evt_task_gle_iob_start_cbk')])):
                 bad=dict(code);bad[name]=body
                 with self.assertRaises(ValueError):run(bad)
+            shared=[(a,op,('ra,300 <local>' if x.endswith('<period_cost_mark>') and wrapper[i-1][2] in ('a1,1','a1,3') else
+                            'ra,302 <local+2>' if x.endswith('<period_cost_mark>') else x))
+                    for i,(a,op,x) in enumerate(wrapper)]
+            shared.extend(((0x300,'mv','a2,s3'),(0x302,'mv','a0,s0'),(0x304,'j','900 <period_cost_mark>')))
+            q=dict(code,evt_task_gle_iob_start_cbk=shared);self.assertTrue(all(run(q)['checks'].values()))
+            for index,row in ((-3,(0x300,'mv','a1,s3')),(-1,(0x304,'jal','900 <period_cost_mark>'))):
+                bad=list(shared);bad[index]=row
+                with self.assertRaises(ValueError):run(dict(code,evt_task_gle_iob_start_cbk=bad))
 
 if __name__=='__main__':unittest.main()

@@ -155,20 +155,41 @@ def period_cost(data,parent,child,role,version=0):
 
 
 def period_cost_linked(text,build):
+    import re
     from kernel_context_evidence import image_layout,selected_functions
     from wake_budget_evidence import _sites
     layout=image_layout(build)
     names=('period_cost_mark','period_install','evt_task_gle_iob_start_cbk','ws63_service_update_report')
     selected=selected_functions(layout,text,names);code={n:selected[n]['instructions'] for n in names}
     marks={n:_sites(code[n],'period_cost_mark') for n in names[1:3]}
+    # GCC can outline the two argument moves into one local tail thunk, with
+    # a second entry that preserves the caller's already prepared a2. Count
+    # the FOUR returning calls only after verifying each bounded suffix ends
+    # in the exact marker and does not touch a1/ra or call anything else.
+    wrapper=code[names[2]];positions={a:i for i,(a,_,_) in enumerate(wrapper)};logical=[]
+    for i,(at,op,arg) in enumerate(wrapper):
+        if op not in ('jal','jal16','call') or not i:continue
+        phase=re.fullmatch(r'a1,([1-4])',wrapper[i-1][2]) if wrapper[i-1][1]=='li' else None
+        if not phase:continue
+        body=[];direct=bool(re.search(r'<period_cost_mark>$',arg))
+        if not direct:
+            dest=re.fullmatch(r'(?:ra,)?([0-9a-f]+) <[^>]+>',arg)
+            start=positions.get(int(dest[1],16)) if dest else None
+            if start is None:continue
+            body=wrapper[start:start+3]
+            if body and body[0][1]=='mv' and re.fullmatch(r'a2,s\d+',body[0][2]):body=body[1:]
+            if len(body)<2 or body[0][1]!='mv' or not re.fullmatch(r'a0,s\d+',body[0][2]) or body[1][1] not in ('j','j16') or not re.search(r'<period_cost_mark>$',body[1][2]):continue
+        logical.append(dict(edge=int(phase[1]),site=at,direct=direct,thunk=body[:2]))
+    ordered=sorted(logical,key=lambda r:r['edge']);native=_sites(wrapper,'native_evt_task_gle_iob_start_cbk')
     calls=' '.join(arg for _,_,arg in code[names[0]])
     checks=dict(one_TCXO=len(_sites(code[names[0]],'uapi_tcxo_get_us'))==1,
-        install_mark=len(marks[names[1]])==1,wrapper_marks=len(marks[names[2]])==4,
-        original_native_retained=len(_sites(code[names[2]],'native_evt_task_gle_iob_start_cbk'))==1,
+        install_mark=len(marks[names[1]])==1,wrapper_marks=[r['edge'] for r in ordered]==[1,2,3,4],
+        original_native_retained=len(native)==1,
+        native_bracket=bool(len(ordered)==4 and len(native)==1 and ordered[1]['site']<native[0]<ordered[2]['site']),
         no_print_allocate_radio=not any(s in calls for s in ('printk','malloc','alloc','clock_latch','clock_request')),
         retired_report=b'IOB_UPDATE_COST version=1' in (Path(build)/'ws63-audio.bin').read_bytes())
     if not all(checks.values()):raise ValueError('target update cost linked witnesses failed: '+repr(checks))
-    return dict(checks=checks,mark_sites=marks,scope='selected actual ELF call sites only,not whole path or hardware timing',full_acceptance=False)
+    return dict(checks=checks,mark_sites=marks,logical_wrapper_marks=ordered,scope='selected actual ELF call sites only,not whole path or hardware timing',full_acceptance=False)
 
 
 def event_source_linked(text,build):

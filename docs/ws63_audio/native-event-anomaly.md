@@ -839,3 +839,10 @@ r1/2ms/credit/PHY或控制phase选择。本次不是性能优化或完整goal完
 软件小里程碑：168项相关Python测试通过，含混合版本/错owner/lease/event/时刻/错返回/
 缺重复截断、16bit同值但global group不同，以及链接假符号/多时钟/打印/缺调用反例。
 当前仍无新SDK或硬件结果；原始输出period-cost-{host,tools,build,configure}-20261121-*。
+
+SDK r1停在新增链接审查，未烧录：GCC把wrapper的四次mark合并为本地2/3指令片段
+（可从第二条进入以保留a2），旧直接site计数只有1。实际指令独立重读确认四个
+li a1,1..4与对应返回JAL、片段只搬运参数/尾跳marker、阶段2<原厂callback<阶段3。
+审计扩展仅接受这类完整直线片段；错a1、片段中JAL破坏返回、缺edge、伪数据、额外
+时钟/打印均拒绝。新增r1-actual-shared-thunk-audit.json全部见证通过；不改固件C、
+不跳过检查。r1失败与r5/r6工具日志保留；下一r2两SDK完整审计后才冻结。
