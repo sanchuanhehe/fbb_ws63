@@ -459,3 +459,11 @@ The diagnostic-placement ABBA stopped2/4 at original native CANCEL2 gate on
 G305; reverse mapping was not run,no retries. Do not resume. Candidate remains
 OFF and unpromoted; quality failures retained. Current B T301/G305 receipt/ELF
 and exact snapshot/review/reproduction are in source-host-job-budget.md.
+
+`pcm-wire-codec.json`: fixed ABBA301/305 comparison of actual control-codec
+implementation only. A uses frozen cancel-source SDKs, B85825ae1; otherwise
+identical flags/PCM/wire/cache/deadline/credit/PHY. Two nominal3s streams,40s
+observation,zero retries. Existing tools WILL flash/reset301/305 after quiet
+resource/worker checks; native/core/map/resource faults stop later rounds.
+Full original quality results remain separate, not waived. No309 or E310
+operation; it does not replace the pending-authorized pcm-coupler-rf matrix.

@@ -4370,3 +4370,10 @@ ASan/UBSan/默认LSan回归通过，非SDK/板端/RF；501项源码/证据索引
 两角色单变量实板，不追加无关模型。耦合器309应用写入/nRESET/恢复明确授权仍待答，
 原冻结正常IOB+RF四轮未执行；RX2入口已实测恢复，不改线、不以就绪control替代RF。
 当前T305/G301仍为cancel-source round02真实镜像且静止；高格式低时延/AUTO及M0～M5 ACTIVE。
+
+85825ae1实际两SDK各80审计通过，生产差异只有控制codec；SRAM157148/OPEN2912与A
+相同，fields64/shape80/submit224均不增。pcm-wire-codec.json已冻结ABBA四轮/两角色/
+2×3s/40s观察/0重试，下一立即既有301/305硬件；首native安全失败停止，不续旧矩阵。
+详情/签名见source-host-job-budget.md及wire-codec-sdk-20261121-r1。当前资源静止已核。
+RF新鲜只读owner空闲/恢复资产11项匹配，309确认待答，原正常IOB+RF四轮未执行；
+不改线、不用本ABBA或就绪control代替RF，所有高格式低时延/AUTO/M0～M5仍ACTIVE。

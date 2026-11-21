@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "scope": "Existing PCM baseline A versus byte-portion control-codec B only; finite single-factor diagnostic, not RF or full acceptance",
+  "baseline_source_commit": "e87529c2d522c9aed2a702fce169f32147940c49",
+  "candidate_source_commit": "85825ae1b91316ac09b74662420270becb5f4a6b",
+  "base_recipe": "pcm-cancel-source.json",
+  "fixed_rounds": [
+    {
+      "index": 1,
+      "arm": "A",
+      "T": "23121301",
+      "G": "23121305"
+    },
+    {
+      "index": 2,
+      "arm": "B",
+      "T": "23121301",
+      "G": "23121305"
+    },
+    {
+      "index": 3,
+      "arm": "B",
+      "T": "23121305",
+      "G": "23121301"
+    },
+    {
+      "index": 4,
+      "arm": "A",
+      "T": "23121305",
+      "G": "23121301"
+    }
+  ],
+  "source_duration_ms_per_endpoint_stream": 3000,
+  "streams_per_endpoint": 2,
+  "observation_seconds": 40,
+  "hardware_retries": 0,
+  "hold": [
+    "all original build flags including native-cancel-source and BODY MEDIA update",
+    "320B/10ms; standard periodic BODY3; native323; applicable MIC4",
+    "P0=B+2; F=B+4; D=F+3; align4 and all ownership protections",
+    "60ms cache; original r1; local2ms; credit2; unchanged wireless parameters",
+    "original full quality FAIL retained separately; no payload or observer expectation changes"
+  ],
+  "continue_only_after": [
+    "original core/map/readback/normal-native safety gates",
+    "both resource snapshots, no pending worker,credit2,CPU resumed",
+    "first non-normal event ends fixed matrix after safe snapshot; no retry"
+  ],
+  "reports": [
+    "formal delivery and content",
+    "actual source duration per stream; observation is not source duration",
+    "Host waits and source selection/native acceptance windows",
+    "consumption,zero fill,STOP cancellation and UNKNOWN separated",
+    "safe TX retirement/UNCONFIRMED/credit/resources"
+  ],
+  "RF_scope": "no E310 operations in this comparison; frozen309 RF matrix remains pending authorization",
+  "full_acceptance": false
+}

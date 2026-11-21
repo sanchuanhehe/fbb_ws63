@@ -735,3 +735,27 @@ wire-codec-software-20261121-r1另有15/15现有实际C回归：控制/更新/�
 原冻结G309/T301↔G301/T309各2轮尚未执行；无新IOB RF或同包关联，不要求改接线。
 当前采样缺口是这一明确授权及当时新鲜owner交接，不是抽象封装UNKNOWN；不能用
 原65.536ms接收就绪control或301/305正常接收替代309正常通信RF证据。
+
+## 85825ae1 实际 SDK 冻结与下一固定实板对照
+
+两node均完成80项原实际链接审计；对旧e87529c2 A的生产C/H差异严格只有
+core/audio_iob_wire.c。所有原构建参数及pcm/native manifest配置逐项相同；BODY MEDIA
+update、CANCEL来源诊断、source-slack2等原隔离条件两臂均保留。
+B node1 sign SHA256 97ed7fe394096416544d22ad0a49d8a6c7b5fece655e16c0e5d1941543cb7330。
+B node2 sign SHA256 b1ed9cc1d257514733c87178956791c41aa2dedd02c4af993018806f734e210e。
+SRAM输入157148B与A相同，所选OPEN2912B、fields64/transfer48/encode96/shape80/
+submit224B均不增；这是选定函数/输入段，非全RAM/IRQ/ROM/间接调用或WCET上界。
+命令、源码/固件身份、80审计及两栈输出见wire-codec-sdk-20261121-r1、
+build-wire-codec-node1/2-20261121-r1、stack-wire-codec-node1/2-20261121-r1。
+
+当前两板原cancel-source round02真实ELF/回执已再次核查静止、worker退休/credit2、
+CPU恢复。预注册pcm-wire-codec.json，A G305/T301、B G305/T301、B G301/T305、
+A G301/T305，四轮固定ABBA/0自动重试/每端两段名义3s、40s仅观察；actual源首尾另报。
+原质量FAIL、缺非空tail覆盖不改；任何native/core/map/readback/资源安全门禁失败，
+收齐双端快照后停止后续轮次。实际codec优化不改变晚帧策略，不在本轮加别的优化。
+该矩阵尚未执行，不是收益/普通SLE/安全恢复/长测或RF结论。
+
+RF当前只读就绪证据rf-coupler-current-readiness-20261121-r1：11恢复资产匹配，
+E310仍为生产boot fa7cf528.../6.12.77，owner idle/队列0、8MS/s/3MHz/2450MHz/50dB/
+ALERT，未加载OEM RX2，未做设备写入。309具体应用范围/恢复确认已提问待答；
+不能由301/305授权替代。原pcm-coupler-rf四轮仍0，非本ABBA，IQ/同包关联仍0。
