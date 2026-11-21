@@ -1,4 +1,5 @@
 #include "ws63_native_llcp.h"
+#include "ws63_native_hot.h"
 #include "ws63_native_map.h"
 #include "ws63_native_clock.h"
 #include "ws63_controller_clock.h"
@@ -381,7 +382,7 @@ void evt_task_gle_acb_save_time_info(void *env,const void *event_info)
 }
 
 /* Caller holds IRQ exclusion and has checked its required identity/generation. */
-static audio_result reference_locked_at(binding *b,uint64_t t,audio_radio_reference *out)
+static audio_result WS63_NATIVE_PREP_TEXT reference_locked_at(binding *b,uint64_t t,audio_radio_reference *out)
 {
     if(b->reference_invalid) return AUDIO_E_STALE;
     if(!b->reference.sequence) return AUDIO_E_BUSY;
@@ -392,7 +393,7 @@ static audio_result reference_locked_at(binding *b,uint64_t t,audio_radio_refere
     *out=b->reference;return AUDIO_OK;
 }
 
-static audio_result reference_locked(binding *b,audio_radio_reference *out)
+static audio_result WS63_NATIVE_PREP_TEXT reference_locked(binding *b,audio_radio_reference *out)
 { return reference_locked_at(b,uapi_tcxo_get_us(),out); }
 
 static audio_result parent_binding(uint16_t acb,uint32_t generation,binding **out)
@@ -851,7 +852,7 @@ int ws63_native_llcp_parent_alive(uint16_t acb,uint32_t generation)
     int alive=b && b->generation==generation && controller_live(b);
     osal_irq_restore(k);return alive;
 }
-audio_result ws63_native_llcp_event_time(uint16_t acb,uint32_t generation,
+audio_result WS63_NATIVE_PREP_TEXT ws63_native_llcp_event_time(uint16_t acb,uint32_t generation,
     audio_radio_instant local,ws63_radio_event_time *out)
 {
     if(!out || !generation || local.coarse>AUDIO_RADIO_MASK ||
@@ -945,7 +946,7 @@ void ws63_native_llcp_map_record(uint16_t acb,void *env,void *lm,uintptr_t token
     }
     osal_irq_restore(k);
 }
-audio_result ws63_native_llcp_event_map(uint16_t acb,uint32_t generation,
+audio_result WS63_NATIVE_PREP_TEXT ws63_native_llcp_event_map(uint16_t acb,uint32_t generation,
     audio_radio_instant local,uint32_t span,ws63_event_map *out)
 {
     if(!out || !generation || !span || span>1000000u) return AUDIO_E_ARGUMENT;
@@ -1109,7 +1110,7 @@ audio_result ws63_native_llcp_first_map_check(uint16_t acb,uint32_t generation,
 }
 static void parent_guard_step(ws63_parent_guard_trace *d,unsigned step)
 { if(d)d->step=(uint8_t)step; }
-static audio_result parent_guard(const ws63_iob_parent *p,const ws63_first_map *first,
+static audio_result WS63_NATIVE_PREP_TEXT parent_guard(const ws63_iob_parent *p,const ws63_first_map *first,
     audio_radio_reference *out,ws63_parent_guard_trace *d)
 {
     if(d){memset(d,0,sizeof(*d));d->observed=1;d->connection_fsm=d->map_fsm=2;

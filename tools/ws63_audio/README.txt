@@ -9048,3 +9048,14 @@ IOB_UPDATE_EEQ is retired-only control evidence, not PCM framing or RF success.
 Dependencies remain the pinned Controller/ROM, compiler and existing Python
 modules. Version1 remains readable; mixed peers or incomplete v2 records fail.
 See native-event-anomaly.md for exact paths, inputs/outputs and reproduction.
+
+--native-prepare-sram is an isolated build-only placement candidate requiring
+--native-period-cost v2. It places selected existing prepare C functions in the
+SDK's existing SRAM boot-copy section; no loader, protocol or timing-policy edit.
+Build dependencies are unchanged. Outputs include native-prepare-placement.json
+and native-prepare-code.bin with exact ELF/load bounds and function hashes for
+independent live code readback. native_prepare_evidence.py never flashes/resets.
+Existing serial_flash/control_campaign DO flash/reset authorized selected boards;
+use a frozen matrix after quiet preflight. Raw images/UART/readbacks stay in
+artifacts/. Host option AUDIO_NATIVE_PREP_SRAM exercises the same C attributes,
+not actual MCU placement or a performance/PCM acceptance result.

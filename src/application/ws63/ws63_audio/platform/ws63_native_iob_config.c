@@ -2,6 +2,7 @@
  * The aliases are supplied by prepare_overlay.py, not GNU --wrap: native
  * same-object calls must resolve to these strong definitions before scheduling.
  */
+#include "ws63_native_hot.h"
 #include "ws63_native_iob_config.h"
 #include "audio_iob_syncword.h"
 #include "audio_sync_watch.h"
@@ -430,7 +431,7 @@ static int constructing(void)
 { return pending && !osal_in_interrupt() && osal_get_current_tid()==pending_owner; }
 #ifdef WS63_AUDIO_LLCP
 static audio_result crypto_live(const binding *);
-static int period_identity(const binding *b)
+static int WS63_NATIVE_PREP_TEXT period_identity(const binding *b)
 {
     const uint8_t *e=b->env;const ws63_native_iob_config *c=&b->config;
     const volatile uint16_t *s=sed(b->handle);
@@ -448,7 +449,7 @@ static int period_identity(const binding *b)
 /* Called only from the owned START path while IRQs are excluded. A future
  * tuple may be consumed in advance; only the ORIGINAL expanded event identity
  * permits the CPU-side period write. No timing/PHY initializer is called. */
-static audio_result period_view_fields(binding *b,uint32_t period,const ws63_native_schedule_view *v)
+static audio_result WS63_NATIVE_PREP_TEXT period_view_fields(binding *b,uint32_t period,const ws63_native_schedule_view *v)
 {
     unsigned i=(unsigned)(b-slots);
     return v->node==period_program[i].node && v->configuration==period_program[i].configuration &&
@@ -456,7 +457,7 @@ static audio_result period_view_fields(binding *b,uint32_t period,const ws63_nat
         v->duration8_us==(uint32_t)b->config.reservation_ticks*125u &&
         v->duration12_us==v->duration8_us && period_identity(b)?AUDIO_OK:AUDIO_E_DATA;
 }
-static __attribute__((noinline)) audio_result period_fields(binding *b,uint32_t period)
+static __attribute__((noinline)) audio_result WS63_NATIVE_PREP_TEXT period_fields(binding *b,uint32_t period)
 {
     ws63_native_schedule_view v;audio_result r=ws63_native_schedule_read(b->env,&v);
     return r==AUDIO_OK?period_view_fields(b,period,&v):r;
@@ -557,7 +558,7 @@ void ws63_native_eeq_push(void *node,void *queue,unsigned urgent)
     osal_irq_restore(key);
 }
 #endif
-static __attribute__((noinline)) audio_result period_install(binding *b,const uint8_t *info,int *installed)
+static __attribute__((noinline)) audio_result WS63_NATIVE_PREP_TEXT period_install(binding *b,const uint8_t *info,int *installed)
 {
     unsigned i=(unsigned)(b-slots);ws63_iob_period_status *p=&period_program[i].status;
     *installed=0;
@@ -642,7 +643,7 @@ static __attribute__((noinline)) audio_result period_install(binding *b,const ui
     if(p->packet_after!=p->packet_before || period_view_fields(b,r->period,&v)!=AUDIO_OK)return p->fault=AUDIO_E_DATA;
     return AUDIO_OK;
 }
-static __attribute__((noinline)) audio_result period_programmed(binding *b,const uint8_t *info,int result)
+static __attribute__((noinline)) audio_result WS63_NATIVE_PREP_TEXT period_programmed(binding *b,const uint8_t *info,int result)
 {
     unsigned i=(unsigned)(b-slots);ws63_iob_period_status *p=&period_program[i].status;
     if(!p->published || !p->configured || p->verified || p->fault)return p->fault;
@@ -1161,7 +1162,7 @@ static __attribute__((noinline)) void start_fault_record(binding *b,const uint8_
     f->stage=stage;
 }
 #endif
-int evt_task_gle_iob_start_cbk(void *task,const void *event_info)
+int WS63_NATIVE_PREP_TEXT evt_task_gle_iob_start_cbk(void *task,const void *event_info)
 {
 #ifdef WS63_AUDIO_LLCP
     int period_applied=0;

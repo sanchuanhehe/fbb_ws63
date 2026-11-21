@@ -1,0 +1,68 @@
+"""Actual ELF placement/copy bytes only, not execution time or PCM acceptance."""
+import hashlib
+from pathlib import Path
+import re
+import struct
+
+FUNCTIONS=('evt_task_gle_iob_start_cbk','period_install','period_programmed',
+    'period_identity','period_fields','period_view_fields','install_publication_guard',
+    'parent_guard','ws63_native_llcp_event_map','ws63_native_llcp_event_time',
+    'reference_locked_at','reference_locked')
+REQUIRED=frozenset(FUNCTIONS[:-2])
+
+
+def placement(layout,enabled):
+    if type(enabled) is not bool:raise ValueError('explicit placement bool required')
+    result=[];absent=[]
+    for name in FUNCTIONS:
+        found=[f for f in layout['functions'] if f['name']==name or re.fullmatch(re.escape(name)+r'\.(?:isra|constprop|part)\.\d+',f['name'])]
+        if not found and name not in REQUIRED:absent.append(name);continue
+        if len(found)!=1 or not found[0]['size']:raise ValueError('one sized prepare FUNC required: '+name)
+        f=found[0]
+        sec=[s for s in layout['sections'] if s['address']<=f['address'] and
+            f['address']+f['size']<=s['address']+s['size'] and 'A' in s['flags'] and 'X' in s['flags']]
+        expected='.text_sram' if enabled else '.plat_text_flash'
+        if len(sec)!=1 or sec[0]['name']!=expected:raise ValueError('wrong prepare section: '+name)
+        lo,hi=(0xa00000,0xa85f00) if enabled else (0x230000,0x470000)
+        if not lo<=f['address']<f['address']+f['size']<=hi:raise ValueError('prepare FUNC outside physical region')
+        result.append(dict(**f,section=sec[0]['name']))
+    return dict(version=1,selected=enabled,functions=result,optional_not_separate=absent,
+        selected_function_bytes=sum(f['size'] for f in result),
+        scope='sized ELF FUNC placement only; absent optional functions are not separately proven,not latency/RAM peak/hardware/PCM acceptance',full_acceptance=False)
+
+
+def section_bytes(data,section):
+    if data[:6]!=b'\x7fELF\x01\x01' or len(data)<52:raise ValueError('ELF32 little endian required')
+    off=struct.unpack_from('<I',data,32)[0];stride,count=struct.unpack_from('<HH',data,46)
+    index=int(section['index'])
+    if stride<40 or not 0<=index<count or off+stride*count>len(data):raise ValueError('ELF section table bounds')
+    _,kind,flags,addr,start,size,_,_,_,_=struct.unpack_from('<10I',data,off+index*stride)
+    if kind!=1 or flags&6!=6 or addr!=section['address'] or size!=section['size'] or start+size>len(data):
+        raise ValueError('ELF section data mismatch')
+    return data[start:start+size]
+
+
+def linked_placement(build,enabled):
+    from kernel_context_evidence import image_layout
+    build=Path(build);layout=image_layout(build);result=placement(layout,enabled)
+    if enabled:
+        sec=next(s for s in layout['sections'] if s['name']=='.text_sram')
+        nm=(build/'symbols.txt').read_text()
+        def symbol(name):
+            found=re.findall(r'^([0-9a-f]+)(?: [0-9a-f]+)? [A-Za-z?] '+re.escape(name)+r'$',nm,re.M)
+            if len(found)!=1:raise ValueError('one layout symbol required: '+name)
+            return int(found[0],16)
+        begin,end,load,heap,arena=map(symbol,('__sram_text_begin__','__sram_text_end__','__sram_text_load__','__heap_start','g_intheap_size'))
+        if begin!=sec['address'] or end!=begin+sec['size'] or end>heap or heap+arena!=0xa85f00 or not 0x230000<=load<load+sec['size']<=0x470000:
+            raise ValueError('existing SRAM load/heap layout mismatch')
+        raw=section_bytes((build/'ws63-audio.elf').read_bytes(),sec)
+        (build/'native-prepare-code.bin').write_bytes(raw)
+        chunks=[]
+        for f in result['functions']:
+            at=f['address']-begin;chunks.append(dict(name=f['name'],address=f['address'],size=f['size'],
+                sha256=hashlib.sha256(raw[at:at+f['size']]).hexdigest()))
+        result.update(SRAM_code=dict(address=begin,size=len(raw),load_address=load,
+            sha256=hashlib.sha256(raw).hexdigest()),runtime_chunks=chunks,
+            heap_arena_address=heap,heap_arena_bytes=arena,
+            checks=dict(actual_existing_SRAM_section=True,load_and_copy_bounds=True,code_before_heap=True))
+    return result

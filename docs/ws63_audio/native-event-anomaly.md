@@ -1145,3 +1145,31 @@ eeq-push-20261121-r1保存全部实际C/工具/SDK/固件/UART/EEQ/独立重放�
 不重跑不变短测。旧LATE/第二代断档、UNKNOWN/补零/Host迟到、标准空口唯一封装/
 同包身份、校准E2E、安全BODY恢复、AUTO、普通SLE、高格式低时延/第三方/长测仍
 未完成；完整M0～M5继续ACTIVE。
+
+## 2026-11-21 隔离prepare SRAM代码驻留候选
+
+承接f8cfebea，无活动实验，原dirty文件不动。当前精确ELF的12个独立prepare函数合计
+6544B，均在plat_text_flash（详prepare-sram-20261121-r1/baseline-placement.json）。
+不是已证明Flash导致LATE：墙钟包含原厂调用/IRQ及观测，不能把全部耗时算取指。
+现用可证伪的单变量候选检验，不增全局start_latency、不改无线或媒体时间目标。
+
+默认OFF --native-prepare-sram，仅允许现有v2 period-cost/正式BODY候选，双端显式
+native_prepare_sram_version1必须匹配。沿SDK已有.patch.text.on.sram输入节和text_sram
+启动复制，不改loader/linker脚本，不新增运行期代码缓存。只给iob_config、native_llcp、
+iob_update_install中选定prepare函数加节属性；source-contract.json核对移除属性与
+新头include后，三份生产C与f8cfebea逐字节相同。全部parent/map/security/时间/资源/
+原厂callback及退休保护保持。辅助函数仍可能在Flash/ROM，不能称完整调用闭包驻RAM。
+
+实际SDK已有text_sram位于A0c000，启动LMA在应用内；ITCM余量不足以承载整个候选，
+不改TCM边界。新工具native_prepare_evidence以sized ELF FUNC/AX物理地址检查选择，
+核对既有load/copy范围与heap起点，导出该节原始只读字节及选定函数hash供实板AP1
+独立比对。内存里的代码正确不替代正式PCM/无线结果，链接heap arena也不是实时
+可用SysHeap或完整RAM峰值。最终增量以新ELF为准，不能将旧6544B当新测预算。
+
+主机AUDIO_NATIVE_PREP_SRAM=ON独立构建复用既有实际C模型：43 target/period加3项
+map/installer/media-owner=46项ASan/UBSan/defaultLSan通过；Controller/时钟/分配器
+仍为fixture，主机节名不证明芯片驻留。160工具测试含错节/错物理区/权限、缺失/重复
+FUNC、ELF截断/表范围和混合元数据拒绝。原始日志在prepare-sram-20261121-r1。
+当前尚无新SDK或硬件结果。下一双SDK和内存审查通过后，固定G301/T305再G305/T301
+各1轮、0重试/首原安全FAIL停，两段名义3s/40s仅观察；源时长/EEQ/正式回调/消费/
+补零/STOP及资源分别报告。历史7c/v1/v2失败、旧gen2 RX0及全部M0～M5保持未完成。

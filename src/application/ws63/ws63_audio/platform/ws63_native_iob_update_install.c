@@ -1,4 +1,5 @@
 #include "ws63_native_iob_update_install.h"
+#include "ws63_native_hot.h"
 #include "ws63_native_iob_update_internal.h"
 #include "audio_iob_budget.h"
 #include "audio_ws63_profile.h"
@@ -145,7 +146,7 @@ static audio_result install_validate(void *p,const audio_iob_update_preparation 
 }
 /* Guards use actual native local placement, not the constructor's initial
  * T500us acquisition advance or an application clock guessed from UART. */
-static audio_result install_actual_parent_budget(ws63_iob_update_install *m,const audio_radio_reference *r)
+static audio_result WS63_NATIVE_PREP_TEXT install_actual_parent_budget(ws63_iob_update_install *m,const audio_radio_reference *r)
 {
     audio_radio_instant remote;
     audio_result mapped=audio_radio_unproject(r,m->select.generation,uapi_tcxo_get_us(),m->first.local_begin,&remote);
@@ -163,7 +164,7 @@ static audio_result install_actual_parent_budget(ws63_iob_update_install *m,cons
         .before_us=AUDIO_WS63_GUARD_BEFORE_US,.after_us=AUDIO_WS63_GUARD_AFTER_US};
     audio_iob_parent_budget result;return audio_iob_parent_measure(&w,&result);
 }
-static audio_result install_publication_guard(void *p,unsigned phase)
+static audio_result WS63_NATIVE_PREP_TEXT install_publication_guard(void *p,unsigned phase)
 {
     ws63_iob_update_install *m=install_instance(p);ws63_native_iob_update *s=&m->select;
     const audio_iob_update_owner *o=&m->core;const ws63_native_channel *c=s->channel;

@@ -1406,6 +1406,15 @@ if("$ENV{WS63_AUDIO_NATIVE_PERIOD_COST}" STREQUAL "1")
         endif()
     endforeach()
 endif()
+if("$ENV{WS63_AUDIO_NATIVE_PREP_SRAM}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_NATIVE_PERIOD_COST}" STREQUAL "1")
+        message(FATAL_ERROR "Prepare SRAM candidate requires exact period-cost comparison")
+    endif()
+    set_property(SOURCE ${WS63_AUDIO_DIR}/platform/ws63_native_iob_config.c
+        ${WS63_AUDIO_DIR}/platform/ws63_native_llcp.c
+        ${WS63_AUDIO_DIR}/platform/ws63_native_iob_update_install.c
+        APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_NATIVE_PREP_SRAM=1)
+endif()
 if("$ENV{WS63_AUDIO_PCM_TX_MCS_FROM_SED}" STREQUAL "1")
     foreach(required WS63_AUDIO_PCM_BODY_PSK4M WS63_AUDIO_PCM_BODY_RESTART WS63_AUDIO_PCM_TX_ENVELOPE WS63_AUDIO_PCM_SECURE)
         if(NOT "$ENV{${required}}" STREQUAL "1")
