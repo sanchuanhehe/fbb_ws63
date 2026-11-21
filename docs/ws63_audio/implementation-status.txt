@@ -4473,3 +4473,7 @@ LATE后按门禁取消3/4，无追加重试。32份媒体IQ/每份0.524288s无�
 镜像/原owner及RF参数恢复、临时自有JTAG服务器释放。详coupler-rf-evidence与
 rf-repaired-readiness/hardware-summary；原G301/T305第二代RX0、LATE、低交付、校准
 E2E、安全恢复、AUTO、第三方及长测和M0-M5仍未完成，goal ACTIVE。
+2026-11-21收尾：301node2/309node1完整[230000,3d8000) AP1回读分别逐字节匹配冻结
+固件+擦除padding，CPU保持运行；不追改原observer installed_image_proven=false。
+9db66908源码/8db编译、4126输入1.329678010GB双校验封存，索引77ed9e7c...，见
+coupler-rf-evidence末节；原无关.gitignore和20未跟踪iso_probe文件保持。goal ACTIVE。

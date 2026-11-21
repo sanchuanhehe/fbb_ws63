@@ -453,3 +453,27 @@ prepare/stop (no TXtask) restored8MS/s/3MHz/2450MHz/manual50dB/ALERT; actual rea
 and idle/empty queue verified. No persistent startup write. Own idle JTAG server
 released only after no active clients and exact PID/group identity; other
 experiments untouched. Original309 factory backups remain private/read-only.
+
+Final readback/seal receipt (same stage, no new trial):301node2 and309node1 were
+read through AP1 for the entire[230000,3d8000) while CPUs stayed running, no
+halt/reset/write. Both equal exact frozen signed candidate plus erased padding;
+current-readback/processes.json records full-span and signed hashes. This is
+post-run installed-image evidence, not retrospective same-packet/air identity,
+and does not rewrite the original observer's installed_image_proven=false.
+309 keeps node1 by user direct-write instruction; factory backup remains intact.
+
+Seal source9db6690875fb51f61c11df4522c4854eca876461, compiled8db91df31; component
+source is byte-identical since compile.4126files/1329678010B, independent
+sha256sum --check exit0. artifacts/ws63-audio/rf-repaired-readiness-20261121-r1/
+seal/input-sha256.json SHA77ed9e7cbc69a72dcb856b6dbba3eeceff4f7560ecbeb6534155f2a8b104f3d7;
+input-sha256.txt SHAdad1d0c2b26cf37294dbee3d7b261c8f6960ea889411e839f3ccc4feb7ff831f.
+Exact tools/source/SDK/IQ/UART/normal FAIL replay/watch failure and restoration
+receipts preserved. post-seal/dependency-receipts.json separately binds that
+unchanged index to freshly reverified qualified E310 recovery assets/reference;
+no other tree writes or source changes.Original .gitignore and20foreign untracked
+iso_probe tools remain unmodified/unsubmitted; no push/history rewrite. Goal
+ACTIVE; next priority is original G301/T305 second-stream fault localization,
+followed by actual standard identity/MIC/same-packet delivery closure, not another
+unbounded RF or software-only campaign. The new bounded observer byte-format
+fix still needs a newly frozen hardware boundary test; old rejected watch is
+not a pre-cleanup snapshot or root-cause proof. No current device process remains.
