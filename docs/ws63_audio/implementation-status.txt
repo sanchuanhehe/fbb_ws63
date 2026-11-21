@@ -4587,3 +4587,18 @@ post-push30～42us，准备入口到该点823～1027us；不是HW瞬时提交/RF
 详native-event-anomaly.md与eeq-push-20261121-r1/hardware-summary.json。旧第二代RX0、
 LATE、正式质量/UNKNOWN/补零、标准封装同包、AUTO、安全恢复/普通SLE、高格式低
 时延、第三方/长测均未完成，M0～M5 goal保持ACTIVE。
+
+2026-11-21 prepare SRAM驻留c2945a1a/冻结4b4eee21完成两角色2/2、0重试。四端2546
+native事件全部NORMAL、LATE/SKIP/CANCEL0；8更新目标入口到原push后578～745us，
+只属有限含observer/IRQ墙钟，不关闭历史根因。实际12个FUNC驻留6542B，四次AP1代码
+逐一匹配ELF，策略参数未变；SRAM代码/heap增减及未知峰值边界仍按预算分账。
+46实际C消毒器/161工具、两SDK链接及placement检查分别通过，不冒充硬件验收。
+原质量两轮FAIL/冻结完整JSON重放一致；正式1343=消费1333+STOP取消10，补零1028，
+内容/重复/ISR应用错误0；32有界callback CRC独立重生匹配。public2413中1395native
+接受/安全退休/收集、1012EXPIRED、6FAILED，TX UNCONFIRMED不改义。资源0/credit2，
+Host峰3608～3912B/8192无溢出；实际8段源2.986964～3.041426s，40s仅观察。
+最终T301/node1、G305/node2应用读回匹配/CPU运行，已授权直接保留；309/E310不动，
+RF0。2489输入SHA核验见prepare-sram-20261121-r1/seal，详细结果/命令/身份和下一
+源→Host→native窗口过期工作见native-event-anomaly.md。正式质量、UNKNOWN/补零
+逐次归因、旧gen2 RX0、RF唯一封装/同包、校准E2E、安全恢复、AUTO、普通SLE、高格式
+低时延、第三方和M0～M5长测继续未完成，goal保持ACTIVE。

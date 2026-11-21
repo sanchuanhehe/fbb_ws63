@@ -1188,3 +1188,100 @@ c294生产C，后续工具CLI未改C，无需重复已完成构建。原7c实板
 冻结复用pcm-period-cost.json，新两角色各1轮/0重试/首原安全FAIL停；退出后必须
 实际SRAM代码比对才允许下一轮。保持320B/10ms/60ms/r1/2ms/credit2/PHY/BODY与
 原启停策略不变，309/E310不操作。此时尚未烧录，不提前宣称性能或LATE修复。
+
+## 2026-11-21 prepare SRAM候选：两角色有限实板结果
+
+生产代码c2945a1a9540b43d724ddaa314bf9550964c98cd，冻结4b4eee21f6ceea25968f863035c51d334b70dda1。
+沿用pcm-period-cost.json，执行G301/T305、G305/T301各1轮（2/2，0重试）；每端两段
+名义3s源，40s只为UART观察。未追加失败重试；309/E310/逻辑分析仪/音频外设未操作。
+用户已允许上述板直接烧写并保留应用，本轮最终T301/node1、G305/node2保留冻结固件。
+缓存60ms、r1、本地2ms门槛、credit2、无线时隙/PHY、BODY3、align4/MIC/EM重叠、
+原节点恢复和STOP策略均不变，没有增大共享start_latency。
+
+两个原control-result.json仍为FAIL；冻结observer全部文件SHA匹配，完整JSON独立重放
+逐字段相同，未改原判据。有限诊断安全检查、live map、真实更新/读回、MCS描述符、
+正常STOP/reSTART/RELEASE及资源检查独立通过，不能据此把正式质量判为通过。
+四端合计2546个原生事件NORMAL（第1轮633/端，第2轮640/端），LATE/SKIP/CANCEL均0、
+CORE_FAULT未触发；仅是这两轮结果，不证明历史LATE根因已消除或所有故障路径通过。
+
+8目标均由完整owner/installation/lease/event身份关联原push，实际读回clock/fine/
+SED/type及queue index一致。以下本板墙钟含六个observer时钟、IRQ和等待，不是CPU/
+WCET/硬件瞬时提交时间。node20仍分别G1000/T1500，不能命名为准备提前预算。
+
+|轮/角色/更新|event|install us|pre-native us|原native us|post-native us|wrapper us|入口→post-push us|
+|---|---:|---:|---:|---:|---:|---:|---:|
+|1/T305/1|44|241|85|263|100|689|727|
+|1/T305/2|80|252|90|268|95|705|738|
+|1/G301/1|44|250|92|261|79|682|715|
+|1/G301/2|80|255|87|251|98|691|730|
+|2/T301/1|45|256|88|139|80|563|600|
+|2/T301/2|80|250|92|125|76|543|578|
+|2/G305/1|45|250|89|250|90|679|719|
+|2/G305/2|80|268|83|256|95|702|745|
+
+wrapper扣除原native段后观测418～446us，原v2首角色675～714us。相同物理角色/逻辑
+更新索引的未配对对照见finite-comparison.json；事件不同，旧v2反向未执行，不能
+称同包AB、因果证明或最坏时延上界。代码位置和指令/调用对齐都变化，不将收益唯一
+归因Flash取指；辅助callee及原厂函数仍可能在Flash/ROM。默认OFF隔离候选不自动
+升级为正式能力；8目标改善不替代持续交付率或生产不带诊断observer的后续验证。
+
+各轮退休后均用AP1不暂停读回实际.text_sram，对12个有界FUNC的ELF字节逐一比对。
+四次读回全部匹配；180348处共享策略8B均06140a0105ffffff，CPU首尾running。
+地址/原始字节/独立只读工具报告在runtime-code-01/02，不以链接节名代替实机证据。
+SRAM静态代码+6542B、链接heap arena少6544B，含义沿用前节，不宣称完整RAM峰值。
+实测Host峰T3053620/G3013912/T3013608/G3053912B/8192、overflow0，仅覆盖有限路径。
+
+正式接收1343=实际数字消费1333+本地STOP取消尾帧10；补零1028，内容bad/duplicate/
+ISR应用回调错误0。32个有界正式callback样本独立重生PCM并校验CRC匹配，其余依赖
+正式逐帧内容校验计数，不称完整无线包逐包独立解码。public2413=UNCONFIRMED1395+
+EXPIRED1012+FAILED6；1395个native接受/安全退休/Host收集，credit最终2，各队列/
+描述符/buffer/worker退休。空口结果仍UNCONFIRMED，资源回收不能代替对端交付。
+native窗口计数receipt0/pre-copy365/post-copy9/publication10，不等于全部1012次
+public过期或逐次补零归因，不将其余差额命名为空口丢包。
+
+8段源实际生成first→last：T305 2.986964/2.991915s，G301 3.041426/2.998612s，
+T301 2.989978/2.990454s，G305 3.040391/3.040727s。first/last/stop时刻及序号见
+hardware-summary.json和finite-comparison.json；不能将40s观察写为持续PCM时长或
+跨端直接相减时间。未证明校准E2E/100ms、稳态99.9%、高格式低时延或长测。
+
+最终AP1非暂停整段[0x230000,0x3d9000)读回等于签名镜像加擦除padding：
+T301 node1签名SHA 8f8d2084fca73ad73661cce02a2813d832d0a8d51c5aef91b15cacb853cb86ef，
+整段SHA 4bbd5c7d82eed7f846988b8d725643ed425d2dadaa3710e2b6a84df3c551f48a；
+G305 node2签名及整段SHA 7dae012ad6a0d172c0ae9d763d127384fcacf5910a82ce735dabf741aa028c2b。
+本轮不涉及boot/calibration/NV/eFuse，CPU读回首尾running；见current-readback。
+
+复现构建使用matrix-plan.json所指manifest完整命令，仅新增--native-prepare-sram。
+实际C用AUDIO_NATIVE_PREP_SRAM=ON复用既有46项针对性ASan/UBSan/defaultLSan检查，
+161工具测试、两个SDK原82份链接审查及placement审查通过；主机/SDK不作为硬件验收。
+control_campaign完整命令/退出状态见round-01/02.json，实际资源/代码/Flash命令及
+原始输出均保留。hardware-review.py、finite-comparison-driver.py是当轮派生脚本，
+输出已封存；前者使用新建输出，不能在原证据目录直接重复执行。以下只读检查不改证据：
+
+```
+python3 tools/ws63_audio/native_prepare_evidence.py artifacts/ws63-audio/build-prepare-sram-node1-20261121-r1 artifacts/ws63-audio/prepare-sram-20261121-r1/runtime-code-02/23121301.bin
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/prepare-sram-20261121-r1/seal/input-sha256.json
+```
+
+完整冻结observer重放可用以下命令（同法替换为第1轮g301目录）；输出pass仍为false：
+
+```
+PYTHONPATH=artifacts/ws63-audio/wire-codec-hardware-20261121-r1/external-readonly-deps python3 - <<'PY'
+import json,sys
+from pathlib import Path
+p=Path('artifacts/ws63-audio/control-prepare-sram-02-g305-20261121-r1').resolve()
+sys.path.insert(0,str(p))
+from service_timing_evidence import periodic_body_capture
+r=json.loads(json.dumps(periodic_body_capture(p)))
+assert r==json.loads((p/'control-result.json').read_text())
+print({'frozen_report_identical':True,'original_pass':r['pass']})
+PY
+```
+
+prepare-sram-20261121-r1包含2489输入/246456804B，二次SHA全部匹配，索引
+73b4a8e6dc157b5f5c30b8a1bc3c5d599bf2a04722984a79fbf1d8b0e17f827f。
+仅证明列举文件完整性，不提升原FAIL；本批RF捕获/CRC/唯一TX-RF-RX关联均0。
+
+后续保持当前参数，先处理实际源→Host→native窗口过期及正式交付缺口，不重复不变
+短测、不盲增共享提前量或队列/缓存/credit。旧第二代G301 RX0本批未复现而非关闭；
+标准空口唯一封装/同包身份、UNKNOWN/补零逐次归因、Host迟到、TX状态、安全恢复、
+AUTO、普通SLE、第三方、高格式低时延及M0～M5长测继续未完成，goal ACTIVE。

@@ -7609,3 +7609,17 @@ post-push30～42us，准备入口到该点823～1027us；不是HW瞬时提交/RF
 详native-event-anomaly.md与eeq-push-20261121-r1/hardware-summary.json。旧第二代RX0、
 LATE、正式质量/UNKNOWN/补零、标准封装同包、AUTO、安全恢复/普通SLE、高格式低
 时延、第三方/长测均未完成，M0～M5 goal保持ACTIVE。
+
+2026-11-21 prepare SRAM驻留c2945a1a/冻结4b4eee21已完成两角色2/2（0重试）。实际12
+函数共6542B，四次退休后AP1代码逐函数匹配ELF；共享策略8B仍06140a0105ffffff。
+2546 native事件NORMAL、LATE/SKIP/CANCEL0，8目标入口到原push后578～745us；有限
+墙钟含observer/IRQ，不是WCET或历史根因关闭。主机46实际C消毒器/161工具、两SDK
+原82链接及新增placement审查分账。原两轮质量FAIL完整保留且冻结重放相同；正式
+1343=消费1333+STOP取消10、补零1028，1395 native安全退休/TX UNCONFIRMED，credit2/
+资源0/CPU运行。8段源2.986964～3.041426s，40s只观察；当前T301 node1/G305 node2
+整应用读回匹配并保留，309/E310不动，RF/唯一关联0。证据prepare-sram-20261121-r1
+已封存二次SHA核验，详native-event-anomaly.md。默认OFF驻留不自动当正式支持能力。
+下一继续源→Host→native窗口过期/正式交付缺口：已有pre-copy365/post-copy9/
+publication10分段，不把这些等同全部public过期1012或逐次补零归因。保持媒体/无线/
+缓存/r1/2ms/credit参数，禁止以调大共享提前量掩盖调度问题；旧第二代RX0、标准空口
+唯一封装/同包、AUTO、高格式低时延、安全恢复/普通SLE/第三方/长测继续ACTIVE。
