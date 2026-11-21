@@ -467,3 +467,12 @@ observation,zero retries. Existing tools WILL flash/reset301/305 after quiet
 resource/worker checks; native/core/map/resource faults stop later rounds.
 Full original quality results remain separate, not waived. No309 or E310
 operation; it does not replace the pending-authorized pcm-coupler-rf matrix.
+
+`pcm-coupler-rf.json` retains the old9ec four-round experiment unchanged and adds
+`followup_repaired`: exact8db MCS/history image identities, four finite role
+mappings, unchanged320B/10ms secure media and a prestarted RX2 train. Status is
+prepared/not-authorized/not-executed. New309 erase span ends3d8000 versus original
+3d6000. Fresh double-read recovery and actual application partition evidence
+are in rf-repaired-readiness-20261121-r1. This configuration grants no access;
+existing hash/range guards deliberately still reject the new images. Receiver
+side effects/commands/gaps/host-only launch semantics are in parent README.txt.

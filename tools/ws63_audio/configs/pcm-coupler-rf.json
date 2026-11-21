@@ -99,5 +99,134 @@
     "begin": "0x230000",
     "end_exclusive": "0x3d6000",
     "original_range_sha256": "1b9cc861727a45d83d3f1453eb8f76662270c038447028fef7d0321addbbeacf"
+  },
+  "followup_repaired": {
+    "version": 1,
+    "source_commit": "8db91df31",
+    "status": "prepared-not-authorized-not-executed",
+    "authorization_reply": null,
+    "rounds": [
+      {
+        "index": 1,
+        "G": "23121309",
+        "T": "23121301"
+      },
+      {
+        "index": 2,
+        "G": "23121301",
+        "T": "23121309"
+      },
+      {
+        "index": 3,
+        "G": "23121301",
+        "T": "23121309"
+      },
+      {
+        "index": 4,
+        "G": "23121309",
+        "T": "23121301"
+      }
+    ],
+    "images": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-fault-stream-node1-20261121-r1",
+        "signed_bytes": 1732992,
+        "files": {
+          "ws63-audio-sign.bin": "88a125d1e4e8df2e05b7d99861337a588e88053293493dd72a0071623eeae22e",
+          "ws63-audio.elf": "496bf2fc2cb9052b130538478eb8776ee510034dafeb985e590d0a5d293289ee",
+          "ws63-audio-app.fwpkg": "8de7e0ff157ad27546e4e1d795ca83e12371617a5ae60fe98d46489847604f95",
+          "controller-overlay/libbgtp.a": "ef1a6b57c5d0998ac642947e05da2d800f7a03e92264c9f06f231be5326a3770",
+          "host-overlay/libbth_gle.a": "7ea5be408b9f0201fbd73a99cf7da05a6e94b481874036734197fc36232b44b3"
+        }
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-fault-stream-node2-20261121-r1",
+        "signed_bytes": 1733056,
+        "files": {
+          "ws63-audio-sign.bin": "c6123dd51361107e3a042257a01524c88e372449e64b67f848b46c7023affb2c",
+          "ws63-audio.elf": "b754538ac7c3aae5cfaf12bb9d7496d90ef2291b3a1131dde9cf39db4e9cfd0f",
+          "ws63-audio-app.fwpkg": "c6893e857c1cbd6ffb8864249296437eed2ab7b09367f8ec052b4b6c3eda41b0",
+          "controller-overlay/libbgtp.a": "b1acb06150a10d01a146c6e6b7f64371a077f51a137ee0bcb66d9cca3274e3b2",
+          "host-overlay/libbth_gle.a": "048e11772fcd3a95d5ab407b071fc7b0dc200b43e0132726195898813d4bee84"
+        }
+      }
+    ],
+    "source_ms_per_stream": 3000,
+    "streams": 2,
+    "observation_s": 40,
+    "hardware_retries": 0,
+    "stop": [
+      "first core/native/map/content/MCS/resource failure",
+      "receiver incomplete or clipped IQ",
+      "owner/boot changed",
+      "restore/readback failure"
+    ],
+    "hold": [
+      "320B/10ms",
+      "secure periodic BODY3",
+      "align4/EM overlap/capacity/MIC/ownership",
+      "60ms/r1/local2ms/credit2/accepted PSK4M slots",
+      "TXPD admitted low4=11",
+      "current source/STOP policies"
+    ],
+    "prearmed_train": {
+      "version": 1,
+      "chunks": 16,
+      "samples_per_chunk": 8388608,
+      "start_before_campaign": true
+    },
+    "iq": {
+      "center_hz": 2441000000,
+      "sample_hz": 16000000,
+      "analog_bandwidth_hz": 10000000,
+      "manual_gain_db": 0,
+      "complex_samples_per_media_window": 8388608,
+      "media_windows_per_round": 2,
+      "window_duration_s": 0.524288,
+      "pre_media_samples": 1048576,
+      "post_media_samples": 1048576,
+      "format": "le:S12/16>>0 signed16 I,Q unmodified",
+      "start_rules": [
+        "first pair actual native READY receipt,not factory command",
+        "second public START generation,explicit stream identity"
+      ],
+      "limitations": [
+        "finite bandwidth,not full hop tracking",
+        "adjacent channel/analog filter loss explicitly retained",
+        "Cu local TX and antenna incoming independently classified",
+        "no expected-payload-assisted synchronization",
+        "OEM sample loss unknown absent counters",
+        "missing or ambiguous exact packet identity remains unassociated"
+      ]
+    },
+    "capture_launch": "start the existing receiver-only CLI before control_campaign; record real host RX2_TRAIN_LAUNCH and live subprocess, never a retired source START",
+    "capture_boundary": "16 sequential qualified chunks;512MiB per round, single32MiB remote file at a time; SSH/guard/download gaps explicitly retained, not continuous or all-hop coverage; reject incomplete data, no automatic retry",
+    "receiver_handoff": "current production boot2e5d0436... owner idle; fresh OEM RAM handoff/readback required immediately before trial and original production restoration afterwards",
+    "write_scope": {
+      "serial": "23121309",
+      "begin": "0x230000",
+      "end_exclusive": "0x3d8000",
+      "actual_application_end": "0x470000",
+      "restore_file": "artifacts/ws63-audio/rf-repaired-readiness-20261121-r1/309-a-app.bin",
+      "restore_sha256": "c44fbb03699e1280ffb158bbba9ad91c8d9e1ac5f261a258d43c8ce7955d8608",
+      "double_read": true,
+      "do_not_write": [
+        "startup",
+        "partition table",
+        "calibration",
+        "NV",
+        "eFuse"
+      ]
+    },
+    "responsibility_limits": [
+      "new RF MCS not yet proven",
+      "exact same TX/RF/RX joins0",
+      "MIC/deciphering not proven",
+      "linked identity/type insertion ownership unresolved",
+      "no third-party/quality/latency/recovery/AUTO/long run acceptance"
+    ],
+    "full_acceptance": false
   }
 }

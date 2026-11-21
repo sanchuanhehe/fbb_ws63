@@ -88,13 +88,16 @@ class Remote:
 
 
 class Receiver:
-    def __init__(self, remote, reference, output, boot_id):
+    def __init__(self, remote, reference, output, boot_id, *, prearmed_train=False):
         if not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', boot_id):
             raise ValueError('fresh, explicit OEM boot ID required')
+        if type(prearmed_train) is not bool:
+            raise ValueError('typed prearmed receiver-only mode required')
         self.remote, self.reference, self.out, self.boot_id = remote, reference, Path(output), boot_id
         self.state = dict(version=1, boot_id=boot_id, configured=False, mutated=False,
                           restored=False, captures=[], RF_packets_decoded=0,
                           exact_TX_RF_RX_joins=0, scope='passive RX2 only; no normal IOB verdict')
+        if prearmed_train:self.state.update(prearmed_train_version=1,capture_capacity=18)
         self.saved = None
         self.phy = self.adc = self.dds = self.debug = None
         self.namespace = uuid.uuid4().hex
@@ -196,7 +199,7 @@ class Receiver:
         capture_parameters(label, samples)
         if not self.state['configured'] or self.state['restored']:
             raise RuntimeError('receiver not configured')
-        if len(self.state['captures']) >= 4 or any(c['label'] == label for c in self.state['captures']):
+        if len(self.state['captures']) >= self.state.get('capture_capacity',4) or any(c['label'] == label for c in self.state['captures']):
             raise ValueError('capture count/unique-label bound; never retry a failed label')
         self.quiet()
         self.state['actual'] = self.read_attrs()
@@ -211,8 +214,15 @@ class Receiver:
         self.save()
         # Adapt reference Remote.capture: same RX2 DMA primitive, but retain the
         # remote original until full download AND native ADC format validation.
+        record['launch_host_monotonic_ns']=time.monotonic_ns()
+        self.save()
+        # A live HOST launch notification, never a source-generation/ADC-start
+        # assertion. The SSH startup and inter-capture gaps remain measurable.
+        if label=='prearm-00' and self.state.get('prearmed_train_version')==1:
+            print(f'RX2_TRAIN_LAUNCH host_monotonic_ns={record["launch_host_monotonic_ns"]}',flush=True)
         result = self.remote.run(self.idle_guard() + f'test ! -e {shlex.quote(path)} && iio_readdev -T 5000 '
             f'-b 65536 -s {samples} cf-ad9361-lpc voltage2 voltage3 > {shlex.quote(path)}', check=False)
+        record['return_host_monotonic_ns']=time.monotonic_ns()
         record['capture_exit'] = result.returncode
         self.save()
         with local.open('xb') as stream:
@@ -228,6 +238,32 @@ class Receiver:
         record['remote_deleted'] = True
         self.save()
         return local
+
+    def capture_train(self):
+        """Fixed16 qualified-size chunks, before normal-IOB reset/capture.
+
+        Same single32MiB remote file at a time; bounded512MiB host evidence.
+        Download/guards/SSH create gaps. Not continuous capture, source activity,
+        a shared clock or all-hop coverage. Failure stops, never repeats a chunk.
+        Only this thread/process may own the receiver until it returns.
+        """
+        if (self.state.get('prearmed_train_version')!=1 or
+            self.state.get('train_started') or
+            [c['label'] for c in self.state['captures']]!=['pre'] or
+            not self.state['captures'][0]['complete']):
+            raise ValueError('explicit fresh precontrol and unused prearmed mode required')
+        self.state.update(train_started=True,train_chunks=16,train_samples_per_chunk=8388608,
+            train_begin_host_monotonic_ns=time.monotonic_ns(),continuous_capture=False,
+            source_active_proven=False)
+        self.save()
+        try:
+            for i in range(16):self.capture(f'prearm-{i:02d}',8388608)
+        except BaseException as error:
+            self.state['train_error']=repr(error)
+            raise
+        finally:
+            self.state['train_end_host_monotonic_ns']=time.monotonic_ns()
+            self.save()
 
     def restore(self):
         if not self.state['mutated'] or self.state['restored']:
@@ -256,23 +292,33 @@ def main():
     parser.add_argument('--known-hosts', type=Path, required=True)
     parser.add_argument('--host', default='192.168.5.210')
     parser.add_argument('--boot-id', required=True, help='fresh OEM receiver boot, not historical production boot')
-    parser.add_argument('--label', required=True)
-    parser.add_argument('--samples', type=int, choices=(1048576, 8388608), required=True)
+    parser.add_argument('--label')
+    parser.add_argument('--samples', type=int, choices=(1048576, 8388608))
+    parser.add_argument('--prearmed-train',action='store_true',help='fixed precontrol,16x0.524288s chunks,postcontrol; launch before normal IOB campaign, no UART/source control')
     args = parser.parse_args()
-    capture_parameters(args.label, args.samples)
+    if args.prearmed_train:
+        if args.label is not None or args.samples is not None:parser.error('train and single capture are separate modes')
+    elif args.label is None or args.samples is None:parser.error('single capture requires label and samples')
+    else:capture_parameters(args.label, args.samples)
     reference = reference_module(args.reference_tool)
     plan_source = args.plan.read_bytes()
     plan = json.loads(plan_source)
+    if args.prearmed_train and plan.get('prearmed_train')!=dict(version=1,chunks=16,samples_per_chunk=8388608,start_before_campaign=True):
+        raise ValueError('frozen prearmed receiver plan required')
     args.output.mkdir(parents=True, exist_ok=False)
     (args.output/'reference.executed.py').write_bytes(reference._ws63_pinned_source)
     (args.output/'adapter.executed.py').write_bytes(Path(__file__).read_bytes())
     (args.output/'plan.json').write_bytes(plan_source)
     # SSH control socket uses a short private /tmp name, never a long artifact path.
     socket = '/tmp/ws63-rx2-' + uuid.uuid4().hex
-    receiver = Receiver(Remote(reference, args, args.output, socket), reference, args.output, args.boot_id)
+    receiver = Receiver(Remote(reference, args, args.output, socket), reference, args.output, args.boot_id,prearmed_train=args.prearmed_train)
     try:
         receiver.prepare(plan['iq'])
-        receiver.capture(args.label, args.samples)
+        if args.prearmed_train:
+            receiver.capture('pre',1048576)
+            receiver.capture_train()
+            receiver.capture('post',1048576)
+        else:receiver.capture(args.label, args.samples)
     except BaseException as error:
         receiver.state['error'] = repr(error)
         raise

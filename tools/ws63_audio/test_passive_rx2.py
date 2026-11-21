@@ -93,6 +93,28 @@ class ReceiverTest(unittest.TestCase):
 
     def tearDown(self):self.tmp.cleanup()
 
+    def test_prearmed_train_is_fixed_and_requires_explicit_mode(self):
+        with self.assertRaises(ValueError):self.r.capture_train()
+        r=p.Receiver(self.device,self.ref,self.out,BOOT,prearmed_train=True)
+        r.state['captures']=[dict(label='pre',complete=True)]
+        with patch.object(r,'capture') as capture:
+            r.capture_train()
+            self.assertEqual(capture.call_args_list,[unittest.mock.call(f'prearm-{i:02d}',8388608) for i in range(16)])
+            with self.assertRaises(ValueError):r.capture_train()
+        self.assertFalse(r.state['source_active_proven'])
+        self.assertFalse(r.state['continuous_capture'])
+        self.assertEqual(r.state['capture_capacity'],18)
+        with self.assertRaises(ValueError):p.Receiver(self.device,self.ref,self.out,BOOT,prearmed_train=1)
+
+    def test_prearmed_failure_stops_no_retry_or_further_chunks(self):
+        r=p.Receiver(self.device,self.ref,self.out,BOOT,prearmed_train=True)
+        r.state['captures']=[dict(label='pre',complete=True)]
+        with patch.object(r,'capture',side_effect=RuntimeError('DMA failure')) as capture:
+            with self.assertRaises(RuntimeError):r.capture_train()
+            self.assertEqual(capture.call_count,1)
+            self.assertIn('DMA failure',r.state['train_error'])
+            with self.assertRaises(ValueError):r.capture_train()
+
     def test_production_owner_kernel_boot_and_unapproved_config_refuse_before_writes(self):
         for change in ({'owner':True}, {'kernel':'6.12.77'}, {'boot':'stale'}):
             self.device = Device()

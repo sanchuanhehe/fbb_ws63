@@ -8929,3 +8929,24 @@ Output: watch.cfg/json, offline GDB layouts, OpenOCD log and scalar snapshot.
 Run is one-shot; watch.json PID/terminal and command hash prevent rerun/change.
 An exact PC hit proves a fault boundary snapshot, not PCM quality, air delivery,
 causality or normal recovery. Read registers/PC and owner identities separately.
+
+Prearmed normal-IOB RF follow-up (receiver only, no WS63 commands):
+  passive_rx2.py --output NEW --plan FROZEN_RF_PLAN --identity LOCAL_SSH_KEY --known-hosts PINNED_HOSTS --boot-id FRESH_OEM_BOOT --prearmed-train
+Reuse the original qualified OEM handoff/RX2 configuration, never production
+owner or a stale boot. New opt-in mode collects precontrol,16x8388608 complex
+samples and postcontrol, then restores same-boot attributes. Original single
+capture CLI/count limit is unchanged.16 chunks total8.388608s IQ/512MiB plus
+controls; only one32MiB remote file is retained at a time. Independent guard,
+SSH startup, capture return and download create explicit gaps. This is neither
+continuous coverage nor a source-activity or synchronized-time assertion.
+RX2_TRAIN_LAUNCH is a HOST launch notice for the first acquisition request;
+normal IOB campaign must start afterwards while the receiver process is live.
+Receiver performs no UART/AT/flash/reset and cannot start a source. Caller must
+freeze/record source spans, launch overhead, all gaps and missed evidence.
+Failure stops without chunk retry. Partial local/remote originals are retained;
+restore refuses live SSH/changed boot/owner. No decoder is told an expected
+payload or modulation. Original quality and RF CRC/MIC boundaries remain.
+The pending followup_repaired section of configs/pcm-coupler-rf.json is NOT
+permission and is not consumed by the old candidate/range flash guards. It
+requires fresh explicit309 authorization, then normal fixed-matrix integration;
+never run the old coupler_round against new images by changing its constants.

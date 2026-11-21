@@ -301,3 +301,57 @@ expanded scope, verify the actual partition limit, current owner/firmware and
 double-read backup for the full new erase span, then give exact candidate and
 restore plan. Do not bypass coupler_rf.py's old hash/range guards. This does not
 block the already authorized 301/305 fault diagnostic. E310/309 wiring unchanged.
+
+### 2026-11-21 repaired RF concrete readiness, not execution
+
+One real 301/305 diagnostic and observer failure are recorded in endpoint-rearm;
+that round did not arm the fault breakpoint and did not reproduce the old G0.
+No RF/CRC/new unique join was acquired. Work-package failures remain separate.
+
+309 current read-only AP1 double copy completed without halt/reset/write:
+[230000,3d8000)1736704B both SHA
+c44fbb03699e1280ffb158bbba9ad91c8d9e1ac5f261a258d43c8ce7955d8608,
+and identical to the original complete factory flash slice. Header0x200000/800B
+also double-identical, SHA41ec9d2579bda1437da1797534dcca2e531c6f9f3166e3bdebd4edae2849fd86.
+Actual partition header at0x200380, parsed according to partition.c and
+param_packet.py: imageA230000..470000; added3d6000..3d8000 is inside imageA,
+not NV/calibration/FOTA/startup. Whole expanded range is prepared for exact
+restore/writeback/readback; original factory backup and prior restore retained.
+This does NOT authorize new write scope. OpenOCD start/end CPU running.
+
+Exact candidates are the existing8db node1 signed88a125d1e4e8df2e05b7d99861337a588e88053293493dd72a0071623eeae22e
+and node2 c6123dd51361107e3a042257a01524c88e372449e64b67f848b46c7023affb2c;
+source/ELF/FWPKG/overlay hashes and sector range are in the pending
+followup_repaired config and artifact fixed-rf-plan.json. Four ordered rounds:
+G309/T301,G301/T309,G301/T309,G309/T301; two nominal3s sources/40s observation,
+zero retries, first native/core/map/content/resource/IQ safety failure stops
+remaining rounds.320B/10ms, secure BODY3/align4/MIC/overlap/credit2/cache/r1/2ms/
+wireless geometry unchanged. Restore309 exact expanded factory range at end;
+301 returns to its current candidate.305 is not an RF participant.
+
+Fresh readonly E310 inventory: production boot2e5d0436-b1d1-424d-9c84-6c9859e01dc9,
+6.12.77,taint0,owner idle/queue0. No image loading/configuration/IQ yet in this
+stage. A fresh controlled OEM RAM handoff and actual receiver readback is still
+required. Exact coupler wiring remains309 Input/antenna Output/RX2 Cu; new
+S-parameters/input-power/reverse observability are not inferred from its name.
+
+Existing passive_rx2 gains explicit prearmed receiver-only mode: precontrol,
+16 sequential existing-size0.524288s chunks,postcontrol; default remains four
+records.512MiB host IQ,one32MiB remote chunk at a time. Start receiver before
+normal IOB campaign, record actual host launch marker/process and SSH times.
+Download/guard gaps are retained;8.388608s sampled is not continuous time and
+not source duration. The host launch marker is NOT ADC/source onset. Packet
+identity/CRC plus same actual installed sync context must establish any usable
+media evidence; no successful packet means failed RF coverage, not no TX.
+No journal generation2 START trigger.15 receiver tests pass only on command
+fixtures; this mode has not yet been exercised on E310. No new SDR platform or
+factory AT TX is introduced. Plaintext remains unsupported in this entry;
+CRC of encrypted data is neither MIC nor PCM validation. No secret is emitted.
+
+Evidence: artifacts/ws63-audio/rf-repaired-readiness-20261121-r1/{backup-process,
+backup-verification,E310-production-inventory,fixed-rf-plan}.json and private
+0600 double-backup files; receiver-tests.log. New erase scope/candidates require
+explicit confirmation; old coupler_rf image/range guard is unchanged, not
+bypassed. Once approved, integrate that exact scope and fixed train into the
+existing normal campaign, not an alternate IOB data plane. Current G second-
+stream root cause, RF MCS/field ownership/unique join/MIC and M0-M5 remain open.
