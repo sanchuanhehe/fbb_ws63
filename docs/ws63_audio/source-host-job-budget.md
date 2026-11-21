@@ -830,3 +830,55 @@ readiness-wire-codec-20261121-r1及control/flash-wire-codec-*；复算入口为�
   existing ownership path,then same-condition hardware; do not add PCM queues,
   raisecredit,move r1 or enlarge grace/cache to get a pass. RF envelope,old RX0,
   security/recovery/AUTO/ordinarySLE/third-party/long tests remain independent.
+
+## 2026-11-21 同一样本三端点投影事务（接续 f2271a4c0）
+
+当前 goal 仍 ACTIVE。用户已明确 301/305/309 都可直接写入应用固件并保留；不扩大到
+启动器、校准、NV 或 eFuse。309/E310 本节点不操作，不改变已确认耦合器接线。
+开始时无活动实验；原 .gitignore 与20个 tools/iso_probe 未跟踪文件保持原样。
+
+直接证据仍来自 event-source-20261121-r1 的已封存 UART，不改其原 FAIL：
+G301末段 ticket311 observed9747928 < cutoff9748266，selected9749000 已超出；
+同票 IRQ47记录9748046..9748672，且有 task6 驻留。ticket318 selected9818043
+仍在 cutoff9818233 前，native input9819133 时已经超出。最终 deadline分别为
+9844512/9914512。它们不是最终100ms到期或已证明的空口失败；IRQ/抢占是这些墙钟
+区间的一部分，不把剩余全部算CPU，也不把前四条外推到全部990次EXPIRED。
+
+实际计算链 collect_at_origin（以及 pair_at）在同一冻结 sample、generation、now
+和 limits 下连续调用三次 audio_radio_task_project，分别得到 group/opening/
+next_opening；每次都重新 audio_radio_unproject 同一 reference。新 project3 只在
+本次同步调用内共用第一次完整的代次、新鲜度、样本投影验证，后两点仍各自执行
+距离、rate ceil、margin、上下溢出检查。全三点成功后才发布结果；任何失败输出
+不变，输入输出重叠拒绝。没有跨调用缓存、额外取钟、PCM队列或新协议所有者。
+cutover 跨界的第四个 opening 仍走原单点验证。live parent/security/resource/time
+复核、receipt、counter、cutoff、align4、BODY3/MIC/EM保护、credit和原结果均保留。
+
+这减少每个三点事务的重复验证次数3→1，**不是已证明的墙钟收益、WCET或根因关闭**。
+编译器栈/代码及硬件效果须分别实测；不移动r1、2ms、缓存60ms、source相位或无线参数。
+原 scalar API 结果保持；实际C测试增加20000组正常/越界/回绕/rate向量及各位置坏点、
+代次/陈旧/错误样本/上下溢出/别名/失败零副作用。可选
+WS63_RADIO_TASK_LEGACY_ORACLE 将 scalar 比较器替换为固定Git旧C，避免仅用候选
+共享helper自证。旧C由Git提取、只保存在artifacts，不维护第二套实现。
+
+证据目录 projection-batch-20261121-r1，software-inputs.json记录固定旧提交、原C哈希、
+完整clang命令和提取源码/头文件/测试。legacy-comparison.log 是实际C＋ASan/UBSan/
+默认LSan；无Controller/无线指令，非硬件验收。现有820组独立物理包含测试仍执行。
+正式测试入口复用 test_radio_task_window，不新增重复框架或改变验收器。
+全量Host构建r1暴露原 retired map reporter fixture 缺少 cancel_read 链接桩，原失败
+保留 projection-host-build-all-20261121-r1.log；补齐仅为同一owner、零取消的getter桩，
+不伪造取消现场，也不修改生产报告。r2重新构建/测试结果另录。
+
+复现：cmake --build /tmp/ws63-fault-live-clang -j8；随后以默认LSan运行ctest。
+独立旧C比较在全新artifacts目录：git show f2271a4c0:src/application/ws63/ws63_audio/core/audio_radio_time.c，
+在该提取文件前定义 audio_radio_project/unproject/task_project 为 legacy_ 同名符号；
+按 software-inputs.json 的clang命令编译当前C、提取旧C及 test_radio_task_window.c，
+使用 -DWS63_RADIO_TASK_LEGACY_ORACLE=1 -fsanitize=address,undefined，运行产物。
+不关闭LSan，不把主机时间当WS63成本。软件通过后直接构建两SDK，冻结同条件ABBA
+四轮（A/B G305/T301，B/A G301/T305），每端两段名义3s、40s仅UART观察、0重试，
+首安全异常收齐双端状态即停止。此时尚未构建或烧录新候选，硬件结果待记录。
+
+软件结果：projection-host-all-20261121-r1.log 为1617/1617实际C测试通过，
+ASan/UBSan/默认LSan开启（clang22）；全量build r2成功。此前5项聚焦测试也通过。
+固定旧Git的实际C比较通过820个独立物理包含向量及80000次三点正常/非法比较。
+软件输入、命令和各日志SHA见 projection-batch-20261121-r1/software-results.json。
+这些不证明板端收益、标准线上字段或完整协议验收；下一为SDK/静态栈及有限实板。

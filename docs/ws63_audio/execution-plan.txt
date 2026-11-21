@@ -7551,3 +7551,9 @@ TIMEOUT目前同码计数，native过期/credit拒绝0不等于排除更早阶�
 墙钟max7.606～14.523ms超过3ms工程预算，不当CPU/WCET。详source-host-job-budget。
 原RX0、LATE、标准封装/RF唯一关联、校准E2E、安全BODY恢复/普通SLE、AUTO及全部
 M0-M5高目标保持ACTIVE；SDK安全恢复入口互斥需真正接通，不能只删构建保护。
+
+2026-11-21 接续f2271a4c0：goal保持ACTIVE，301/305/309应用直接烧写授权已确认。
+本节点先减少同一冻结时钟的三端点重复验证（单调用事务，不缓存动态父链/安全/资源），
+保留原采集窗口、r1/2ms/60ms/credit2/PHY/BODY3及全部原FAIL；主机、SDK和有限ABBA
+实板结果分账。当前TX截止语义缺口、旧第二代G301 RX0、RF唯一封装责任/逐包关联、
+恢复、安全、AUTO、普通SLE、高格式低时延和长测均未完成。详见source-host-job-budget.md末节。
