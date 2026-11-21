@@ -374,3 +374,82 @@ prestarted train and normal control_campaign. It joins that worker before any
 receiver restore, including errors. No retired generation2 START trigger remains
 in the new branch.10 coupler/15 receiver/3 flasher host fixtures passed; new RF
 hardware results still pending in this entry, not claimed by these tests.
+
+### 2026-11-21 repaired normal IOB/RX2 actually executed: limited MCS10 air proof
+
+Source8db91df31, integration05282333 plus saved exact execution drivers. Original
+four-round plan executed1:G309/T301 and2:G301/T309; round2 G301 first non-normal
+LATE event/group76 (native kind1, matching program/map/lease context) and final
+fence normal633/late1/cancelled1 triggered the fixed stop.3/4 unexecuted,0 retry.
+This is not the earlier G301/T305 generation2 formalRX0: this batch has formal
+progress in both streams and directions, so that earlier failure remains open.
+Original full quality results BOTH FAIL and independent frozen-reader replay
+identical. No cache/r1/local2ms/credit/slots/BODY/align4/EM/MIC policy changed.
+
+Actual source spans us: round1 T2988395/2991574,G3040586/3060579; round2
+T2988429/2992748,G3040362/3039966.40s is UART observation, not source duration.
+2422public=1460UNCONFIRMED+947local expiry+15other failed.1460native programmed,
+safely returned and collected, not air acknowledgement.1351formal=1334digital
+consume+17local STOP-tail cancellation;1003zero, content error/duplicate counters
+zero.32formal callback CRC samples independently reconstructed. Unknown gaps,
+per-zero attribution, late delivery and calibrated E2E remain separate/open.
+Both resource snapshots quiet/credits2/workers retired/CPUs resumed. Original
+periodic/quality failures and incomplete DRAIN/recovery coverage are not waived.
+
+32complete media IQ chunks (16per round), each8388608complex samples=0.524288s,
+plus4control chunks.16.777216s sampled aggregate, not continuous source time.
+No clipping; sample drop counter unavailable => UNKNOWN. Real receiver process
+was already executing first IIO command before normal campaign. Host chunk
+launch/return and SSH records retained; first round launch span78.709s, roughly
+4.7-5.7s apart due guards/SSH/download, despite only8.388608s sampled. Do not
+claim uninterrupted coverage or exact overlap from unsynchronized clocks. This
+exposes an inefficient capture duty cycle; no mid-matrix strategy change/retry.
+Original preflight missing-backup filename exit occurred before directories or
+hardware access; preserved and corrected to actual double-backup contract. Local
+first DSP environment lacked scipy before search; same exact source inputs run
+with installed system scipy, no IQ/model/CRC expectation change. All32chunks
+searched once (round1 split4+12 explicit subsets; round2 all16), no hidden CRC
+selection. Reuse exact old model3e321f44 source hash inventory; model tree is
+copied and frozen in artifacts. Synchronization uses actual paired SED sync,
+seven fixed carrier offsets and four fixed serialization hypotheses, original
+score threshold.85. No expected PCM or CRC influences synchronization/selection.
+
+Round1:0 valid known-sync candidates. Round2 prearm-03:12deduplicated actual
+known-sync candidates, each exactly one independently CRC12-valid A3 control
+header, all LQI10. Eight complete327B data sections decode as8PSK/rate3/4 and
+CRC24-valid. Post-Polar output passed an independent scalar CRC register check;
+original decoder/source unchanged and its CRC return is never overridden.
+Remaining4 are not counted as valid data. Thus MCS10 is proven for these8actual
+sampled data packets in this installed-sync context, beyond the prior local
+TXPD11 evidence. Not all packets/channels/roles or AUTO qualification. Paired
+negotiated profile/SED and captured owned final TXPD11 match this MCS choice,
+but no individual TX ticket is matched to one RF packet. Descriptor11 and LQI10
+are different field encodings, not interchangeable ordinal identities.
+
+Decoded A3 control includes packet_type/empty_packet/tx_sn/rx_sn/flow_ctrl/
+async_sched/reserved/data_length; these control bits do NOT prove a conditional
+2B type index or the linked-body PDU/group fields. RF data length327 is consistent
+with native BODY323 plus configuredMIC4, not proof of unique insertion/stripping.
+MIC/decryption/standard BODY bytes/SDU identity remain unproven on RF. No key,
+nonce or private security context was read/logged. Same-packet TX→RF→RX→formal→
+sink unique joins0; seed search64..127 does not establish actual event/channel.
+No RXskip2, P0-2 write, payload expectation change or security bypass was used.
+No third-party peer was tested. Real MCS success does not close standard unicast,
+G301/T305 fault, native LATE, Host timing, TX status, sync/latency or M0-M5.
+
+Evidence root artifacts/ws63-audio/rf-repaired-readiness-20261121-r1:
+hardware-summary.json,hardware-review.py,independent-review (both originals fully
+replayed/32callback CRCs), round-01/02 receiver IQ/metadata and resource captures,
+offline-sync-four/other/second,offline-phy-first/second. Two firmware source
+identities/signatures remain the authorized8db pair; current309node1/301node2
+are retained per user direct-write instruction,305 not altered in RF batch.
+
+E310 production PL/FIT restored. First SSH after login prompt timed out while
+network had not become ready; preserved. Host sudo attempt to add management
+USB address required password and made no change. Physical root console read
+then verified productionboot602b93aa-c696-4a45-93fc-2d995c290154,6.12.77,eth0
+carrier1/original192.168.5.210; no network mutation needed. Existing kernel owner
+prepare/stop (no TXtask) restored8MS/s/3MHz/2450MHz/manual50dB/ALERT; actual readback
+and idle/empty queue verified. No persistent startup write. Own idle JTAG server
+released only after no active clients and exact PID/group identity; other
+experiments untouched. Original309 factory backups remain private/read-only.

@@ -49,8 +49,15 @@ def main():
         prior = json.loads((experiment/f'round-{args.index-1:02d}/result.json').read_text())
         if prior.get('safe_for_next_round') is not True:
             raise ValueError('previous fixed round not safe; never retry or skip it')
-    if not json.loads((experiment/'309-backup-verification.json').read_text()).get('matches_original_factory_backup'):
+    backup=json.loads((experiment/('backup-verification.json' if args.repaired else '309-backup-verification.json')).read_text())
+    if not backup.get('matches_original_factory_backup'):
         raise ValueError('fresh original309 backup required')
+    if args.repaired:
+        from coupler_rf import image_contract
+        if backup.get('double_read') is not True or backup.get('end_exclusive')!='0x3d8000':
+            raise ValueError('expanded double backup required')
+        for name in ('309-a-app.bin','309-b-app.bin'):
+            image_contract((experiment/name).read_bytes(),restore=True,repaired=True)
     row = plan['rounds'][args.index-1]
     out = experiment/f'round-{args.index:02d}'
     out.mkdir(exist_ok=False)
@@ -157,6 +164,13 @@ def main():
             state['flashes'][sn] = str(destination)
             save()
         if args.repaired:
+            if len(installed)<2:
+                # New autonomous images may execute before the audited reset.
+                # Observe their natural retirement; do not reset live resources.
+                from hardware_session import Session
+                startup=out/'provisioning-observation';startup.mkdir()
+                with Session(startup,coupler_rf=True) as session:session.collect(20)
+                state['provisioning_observation']='20s UART only, no media verdict; source duration not inferred'
             requests=[dict(serial=sn,build=builds[node],flash_record=Path(state['flashes'][sn])/'metadata.json') for sn,node in ((row['T'],1),(row['G'],2))]
             before=capture_pair_resources(requests,out/'before-media',body_restart=True,fault_public=True,crypto_worker=True,coupler_rf=True)
             if not before['resources_quiet'] or not before['CPU_resumed']:raise RuntimeError('unquiet installed pair, no reset/media')

@@ -100,8 +100,25 @@ def decode_data(symbols, control, crc_seed, pilot_interval=16):
     if pilot_interval:
         positions = np.arange(pilot_interval,len(data),pilot_interval+1)
         bits = np.delete(bits,positions,axis=0)
-    decoded,ok = decode_payload(bits.reshape(-1)[:nbits],cfg,length*8)
+    # Observe the unchanged frozen pipeline's post-FEC CRC boundary. Reuse its
+    # Polar/segmentation implementation; independently check its actual result,
+    # never select timing/sync/seed by expected PCM or force a decoder outcome.
+    from nearlink_sdr.phy import rx_pipeline
+    original_crc=rx_pipeline.crc_check;audited=[]
+    def audit_crc(raw,poly,width,seed=0):
+        result=original_crc(raw,poly,width,seed=seed)
+        independent=scalar_crc_matches(raw,width,poly,seed)
+        if independent!=bool(result):raise ValueError('independent post-FEC CRC disagreement')
+        audited.append(dict(valid=independent,width=width,bits=''.join(str(int(v)) for v in raw[-width:])))
+        return result
+    try:
+        rx_pipeline.crc_check=audit_crc
+        decoded,ok = decode_payload(bits.reshape(-1)[:nbits],cfg,length*8)
+    finally:rx_pipeline.crc_check=original_crc
+    if len(audited)!=1 or audited[0]['width']!=24:raise ValueError('one actual packet CRC24 boundary required')
     row.update(status='valid_ciphertext_or_data' if ok else 'bad_data_crc',data_crc=bool(ok),carrier=carrier)
+    row.update(data_crc_independent=audited[0]['valid'],received_crc24_bits=audited[0]['bits'],
+        modulation=cfg.mod_str,coding=cfg.rate_str,post_FEC_CRC_observed=True)
     if cfg.is_uncoded:
         from nearlink_sdr.common.scrambler import scramble_sequence
         raw=bits.reshape(-1)[:nbits]^scramble_sequence(64+nbits,control['seed'])[64:]
@@ -126,7 +143,7 @@ def main():
     import numpy as np
     (a.output/'driver.executed.py').write_bytes(Path(__file__).read_bytes())
     rows=[]
-    for path in sorted(a.sync_review.glob('round-*-media-*.json')):
+    for path in sorted(list(a.sync_review.glob('round-*-media-*.json'))+list(a.sync_review.glob('round-*-prearm-*.json'))):
         d=json.loads(path.read_text())
         from business_review_evidence import decode_wire
         round_state=json.loads((a.experiment/f"round-{d['round']['index']:02d}/result.json").read_text())

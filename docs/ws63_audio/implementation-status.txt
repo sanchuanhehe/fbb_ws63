@@ -4461,3 +4461,15 @@ MIC及第三方/长期验收分别保持未完成，见coupler-rf-evidence.md新
 本轮第二代G132/T223正式回调，未复现旧G0；总正式687/消费681/正常STOP尾6/补零504，
 原质量FAIL不变，不能用这次未复现关闭原故障。734原生安全返回/资源0/credit2，
 16回调CRC独立匹配，RF/新CRC/唯一同包0；详endpoint-rearm与watch-core-rx-r2。
+
+2026-11-21正常IOB+修复MCS的RX2实板：固定4轮执行两角色前2轮，G301 event76
+LATE后按门禁取消3/4，无追加重试。32份媒体IQ/每份0.524288s无削顶，采集前启动已
+实做但块间约数秒空洞；不能当连续源或同步测量。冻结旧PHY模型逐字节复用后，
+第二轮12去重控制CRC12/LQI10、8个327B实际数据按8PSK3/4解出CRC24且独立标量一致：
+本轮有限包MCS10空口证明成立；单包TX/RF/RX join0/MIC/解密/标准body责任仍未证明。
+两原完整质量FAIL保留且全量重放，正式1351/消费1334/STOP尾17/补零1003；1460
+原生安全返回UNCONFIRMED，32回调CRC独立匹配。源各段2.988395..3.060579s，非40s。
+当前G301/T309保留8db候选、305不改；309新增直接保留应用授权已登记。E310生产
+镜像/原owner及RF参数恢复、临时自有JTAG服务器释放。详coupler-rf-evidence与
+rf-repaired-readiness/hardware-summary；原G301/T305第二代RX0、LATE、低交付、校准
+E2E、安全恢复、AUTO、第三方及长测和M0-M5仍未完成，goal ACTIVE。

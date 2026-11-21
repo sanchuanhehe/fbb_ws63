@@ -41,26 +41,35 @@ def main():
     p.add_argument('experiment', type=Path)
     p.add_argument('model', type=Path)
     p.add_argument('output', type=Path)
+    p.add_argument('--frozen-model',action='store_true',help='model argument is an earlier hash-indexed offline-sync review; reuse exact sources')
+    p.add_argument('--rounds',type=int,nargs='+',choices=(1,2,3,4))
+    p.add_argument('--labels',nargs='+',help='explicit capture subset frozen before search; no CRC-based selection')
     a = p.parse_args()
     import numpy as np
     a.output.mkdir(exist_ok=False)
     frozen = a.output / 'model/nearlink_sdr'
     frozen.mkdir(parents=True)
     sources = {}
-    for path in sorted((a.model / 'src/nearlink_sdr').rglob('*.py')):
-        rel = path.relative_to(a.model / 'src/nearlink_sdr')
+    prior=json.loads((a.model/'inputs.json').read_text()) if a.frozen_model else None
+    source_root=a.model/('model/nearlink_sdr' if a.frozen_model else 'src/nearlink_sdr')
+    for path in sorted(source_root.rglob('*.py')):
+        rel = path.relative_to(source_root)
+        if prior and prior['model_sources'].get(str(rel))!=sha(path):raise ValueError('frozen model source changed')
         dst = frozen / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, dst)
         sources[str(rel)] = sha(dst)
+    if not sources or prior and sources!=prior['model_sources']:raise ValueError('complete exact model source inventory required')
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(frozen.parent))
     from nearlink_sdr.phy.psk import PSKModulator, acquire_psk_capture
     (a.output / 'driver.executed.py').write_bytes(Path(__file__).read_bytes())
-    manifest = dict(model_commit=subprocess.check_output(
+    manifest = dict(model_commit=prior['model_commit'] if prior else subprocess.check_output(
         ['git', '-C', str(a.model), 'rev-parse', 'HEAD'], text=True).strip(),
-        model_status=subprocess.check_output(
+        model_status=prior['model_status'] if prior else subprocess.check_output(
         ['git', '-C', str(a.model), 'status', '--porcelain=v1'], text=True),
+        frozen_model_review_sha256=sha(a.model/'inputs.json') if prior else None,
+        selected_rounds=a.rounds,selected_labels=a.labels,
         model_sources=sources, command=sys.argv, numpy=np.__version__,
         frequency_offsets_hz=list(range(-3000000, 3000001, 1000000)),
         symbol_hz=4000000, sample_hz=16000000, energy_window_symbols=16,
@@ -81,6 +90,7 @@ def main():
     rows = []
     for rpath in sorted(a.experiment.glob('round-*/result.json')):
         r = json.loads(rpath.read_text())
+        if a.rounds and r['plan']['index'] not in a.rounds:continue
         campaign = json.loads((Path(r['campaign']) / 'control-result.json').read_text())
         phys = [b['timing']['body_policy']['PSK_native']['phy'] for b in campaign['boards'].values()]
         hypotheses = sync_hypotheses(phys[0])
@@ -94,7 +104,7 @@ def main():
             raise ValueError('quiet control provenance missing')
         q = np.concatenate([iq(c['local_path']) for c in controls])
         for capture in state['captures']:
-            if not capture['label'].startswith('media-'):
+            if not capture['label'].startswith(('media-','prearm-')) or a.labels and capture['label'] not in a.labels:
                 continue
             path = Path(capture['local_path'])
             if not capture['complete'] or sha(path) != capture['summary']['sha256']:

@@ -52,10 +52,13 @@ class OfflinePHY(unittest.TestCase):
                 self.assertEqual(controls[0]['seed'],seed)
                 row=decode_data(y,controls[0],0x555555)
                 self.assertTrue(row['data_crc'])
+                self.assertTrue(row['data_crc_independent'])
+                self.assertTrue(row['post_FEC_CRC_observed'])
                 self.assertEqual(row['payload_hex'],data.hex())
                 self.assertEqual(decode_data(y[:-30],controls[0],0x555555)['status'],'truncated_data')
                 wrong=decode_data(y,controls[0],0x555554)
                 self.assertFalse(wrong['data_crc'])
+                self.assertFalse(wrong['data_crc_independent'])
                 self.assertNotIn('payload_hex',wrong)
 
     def test_sync_selection_independent_of_decoder_result(self):

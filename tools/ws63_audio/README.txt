@@ -8961,3 +8961,17 @@ checks resources before normal campaign, runs existing capture_train in one
 exclusive worker before campaign, retains all16 chunks/gaps, joins the worker
 before restore and retains original quality FAIL. No second IOB stack or source
 trigger API is created. Scope/config/boot/owner/readback checks remain required.
+
+Offline repaired capture review, no device access:
+  python3 coupler_rf_analysis.py EXPERIMENT PRIOR_OFFLINE_SYNC NEW_OUTPUT --frozen-model --rounds 1 --labels prearm-02 prearm-04 prearm-06 prearm-08
+  python3 coupler_phy_review.py EXPERIMENT SYNC_OUTPUT NEW_PHY_OUTPUT
+Use Python with numpy/scipy and the hash-inventoried exact earlier model; no
+reference-tree edits/import writes. --frozen-model checks complete old source
+inventory; --rounds/--labels record explicit subsets before search. Default
+search includes all media/prearm chunks. Selected subsets must not hide the
+remaining captures; actual batch used round1 4+12 chunks,round2 all16. Header
+selection stays sync-only with original threshold/offsets; MCS comes from actual
+CRC-valid LQI. Post-FEC scalar CRC audit observes unchanged model output, restores
+its function immediately and never changes CRC/decoder result. Synthetic3cases
+prove plumbing only. RF actual event/channel, MIC/decrypt and exact TX/RX join
+remain independent requirements. Read raw carrier/candidate and failure data.
