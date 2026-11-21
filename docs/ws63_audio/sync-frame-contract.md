@@ -4544,3 +4544,21 @@ f6f7cf1bb603b475d5d1984a26c360344d73f2d2bf72beb390a5eade59e85c2f；89项输入�
 剩余条件是309明确写入授权，随后需在当时的新鲜owner/boot交接RX2及核对读回，
 不能复用本次已恢复的OEM boot或把就绪control替代正式PCM/RF。全部旧FAIL和
 高格式低时延/AUTO/安全恢复/SLE/长期运行及M0～M5要求继续未完成，goal ACTIVE。
+
+### 2026-11-21 309授权已到达，正常IOB/RF执行范围接入
+
+用户对准备好的[230000,3d6000)临时音频/nRESET/原区恢复问题回复“允许烧录”。
+原pending记录保留为历史，不再作为当前阻塞。前序codec ABBA已4/4正常安全退休，
+当前A T305/G301用flash-wire-codec-04-*回执和cancel-source对应ELF；未被本实验打断。
+
+复用同一hardware_session/control_campaign/periodic_native_snapshot，显式--coupler-rf
+才允许301/309；默认301/305和所有故障注入限制保持。新coupler_rf薄模块仅固定映射
+和既有OpenOCD WS63 flash驱动调用：两份9ecfbd1b候选SHA59351ef8.../ded1b363...，
+以及原区恢复SHA1b9cc861...；候选长度/哈希、整区恢复、边界和读回均检查。
+不另建IOB/协议栈或factory发射路径，不改其它工作树/iso_probe。86项工具边界
+测试通过，仅工具/主机结果；此记录时309尚未改写、原固定四轮正常IOB/RF尚未执行。
+
+原pcm-coupler-rf.json的顺序、轮数、320B/10ms/BODY3/align4/缓存/r1/2ms/credit/
+无线及原SDK不变，仅登记授权和准确范围。Cu本地发射/天线侧入射分别判定，仍沿用
+厂家准确型号目录及AD9361额定预算、逐频S参数缺失边界，不把增益当输入保护。
+下一重核owner后执行已有OEM RAM交接和原被动首批，结束恢复309应用与生产E310。

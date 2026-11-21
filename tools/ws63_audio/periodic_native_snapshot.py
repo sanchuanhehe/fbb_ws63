@@ -254,9 +254,10 @@ def first_rx_source_relation(v,phase):
         full_acceptance=False,physical_bound_verified=False)
 
 
-def capture(serial,build,out,flash_record,periodic,*,body_restart=False,fault_public=False,crypto_worker=False):
+def capture(serial,build,out,flash_record,periodic,*,body_restart=False,fault_public=False,crypto_worker=False,coupler_rf=False):
     build=build.resolve();out=out.resolve();flash=json.loads(flash_record.read_text());m=json.loads((build/'manifest.json').read_text())
-    if serial not in ('23121301','23121305') or not out.is_relative_to(ROOT/'artifacts'):
+    allowed=('23121301','23121309') if coupler_rf is True else ('23121301','23121305')
+    if type(coupler_rf) is not bool or serial not in allowed or not out.is_relative_to(ROOT/'artifacts'):
         raise ValueError('authorized serial and new artifact output required')
     for name in ('ws63-audio.elf','ws63-audio-sign.bin'):
         if hashlib.sha256((build/name).read_bytes()).hexdigest()!=m['files'][name]['sha256']:raise ValueError('build hash mismatch')
@@ -323,7 +324,7 @@ def capture(serial,build,out,flash_record,periodic,*,body_restart=False,fault_pu
 
 
 
-def capture_pair_resources(requests,output,*,body_restart=True,fault_public=False,crypto_worker=False):
+def capture_pair_resources(requests,output,*,body_restart=True,fault_public=False,crypto_worker=False,coupler_rf=False):
     """Retire observations before parsing owners; never grants another round.
 
     Exactly the authorized pair. Each capture is the existing blocking bounded
@@ -338,7 +339,8 @@ def capture_pair_resources(requests,output,*,body_restart=True,fault_public=Fals
     if not isinstance(requests,(list,tuple)) or len(requests)!=2 or any(
         not isinstance(q,dict) or set(q)!={'serial','build','flash_record'} for q in requests):
         raise ValueError('two explicit serial/build/flash_record requests required')
-    if {q['serial'] for q in requests}!={'23121301','23121305'}:
+    pair={'23121301','23121309'} if coupler_rf is True else {'23121301','23121305'}
+    if type(coupler_rf) is not bool or {q['serial'] for q in requests}!=pair:
         raise ValueError('exact authorized pair required before target access')
     output=Path(output).resolve()
     if not output.is_relative_to(ROOT/'artifacts'):
@@ -354,8 +356,9 @@ def capture_pair_resources(requests,output,*,body_restart=True,fault_public=Fals
     for q in normalized:
         sn=q['serial'];report['boards'][sn]=dict(phase='capturing',quiet=False,resumed=False);save()
         try:
-            result=capture(sn,Path(q['build']),output/sn,Path(q['flash_record']),False,
-                body_restart=True,fault_public=fault_public,crypto_worker=crypto_worker)
+            options=dict(body_restart=True,fault_public=fault_public,crypto_worker=crypto_worker)
+            if coupler_rf:options['coupler_rf']=True
+            result=capture(sn,Path(q['build']),output/sn,Path(q['flash_record']),False,**options)
             report['boards'][sn]=dict(phase='observed',snapshot=str(output/sn/'snapshot.json'),
                 quiet=result.get('quiet') is True,resumed=result.get('resumed') is True,
                 values=result.get('values',{}))

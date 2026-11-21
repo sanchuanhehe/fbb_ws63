@@ -110,8 +110,9 @@ def capture_stop_reason(data,preserve_interval):
     return None
 
 
-def reset_command(hs,serial,capture_boundary=False):
-    if serial not in ('23121301','23121305'):raise ValueError('authorized reset serial required')
+def reset_command(hs,serial,capture_boundary=False,*,coupler_rf=False):
+    allowed=('23121301','23121309') if coupler_rf is True else ('23121301','23121305')
+    if type(coupler_rf) is not bool or serial not in allowed:raise ValueError('authorized reset serial required')
     body=('init; poll off; adapter assert srst; echo CAPTURE_RESET_ASSERTED; sleep 3000; '
           'adapter deassert srst; echo CAPTURE_RESET_RELEASED; sleep 100; shutdown') if capture_boundary else (
           'init; poll off; adapter assert srst; sleep 100; adapter deassert srst; sleep 100; shutdown')
@@ -145,7 +146,8 @@ def held_reset_boundary(session,serial,log,clock=time.monotonic):
 def main():
     p=argparse.ArgumentParser(); p.add_argument('name')
     p.add_argument('--node1-build',type=Path,required=True); p.add_argument('--node2-build',type=Path,required=True)
-    p.add_argument('--client-serial',choices=('23121301','23121305'),default='23121301')
+    p.add_argument('--client-serial',choices=('23121301','23121305','23121309'),default='23121301')
+    p.add_argument('--coupler-rf',action='store_true',help='explicit authorized301/309 normal IOB scope; no factory commands or RF source control')
     fault=p.add_mutually_exclusive_group()
     fault.add_argument('--reset-server-after-stream-ms',type=int,
                    help='fault injection: nRESET the peer after both real public START events; normal verdict is NOT waived')
@@ -163,13 +165,17 @@ def main():
     if a.periodic_body_capture and (a.body_transport_capture or a.tx_pressure_capture):p.error('periodic and FIFO BODY captures are distinct scopes')
     if Path(a.name).name!=a.name or a.name in ('.','..'): p.error('new artifact directory name required')
     if not 15<=a.seconds<=90000: p.error('seconds15..90000 required')
-    try:fault_serial,fault_delay=fault_reset_request(a.client_serial,a.reset_server_after_stream_ms,a.reset_client_after_stream_ms)
+    if a.coupler_rf and (a.client_serial not in ('23121301','23121309') or
+        not a.periodic_body_capture or a.reset_server_after_stream_ms is not None or
+        a.reset_client_after_stream_ms is not None or a.periodic_body_fault_capture):
+        p.error('coupler scope requires normal301/309 periodic capture, no fault/reset injection')
+    try:fault_serial,fault_delay=(None,None) if a.coupler_rf else fault_reset_request(a.client_serial,a.reset_server_after_stream_ms,a.reset_client_after_stream_ms)
     except ValueError as error:p.error(str(error))
     if a.periodic_body_fault_capture and (not a.periodic_body_capture or fault_delay is None):
         p.error('BODY fault capture requires periodic capture and exactly one peer-reset request')
     if a.periodic_body_fault_trigger!='public-start' and not a.periodic_body_fault_capture:
         p.error('native-ready fault trigger requires explicit periodic BODY fault capture')
-    server='23121305' if a.client_serial=='23121301' else '23121301'
+    server=('23121309' if a.client_serial=='23121301' else '23121301') if a.coupler_rf else ('23121305' if a.client_serial=='23121301' else '23121301')
     order=[server,a.client_serial]; builds={a.client_serial:a.node1_build,server:a.node2_build}
     expected={}
     for sn,b in builds.items():
@@ -487,9 +493,9 @@ def main():
     hs=ROOT.parent/'hs-openocd/output/openocd-linux-x64'
     observation_started=None
     try:
-        with Session(out) as session:
+        with (Session(out,coupler_rf=True) if a.coupler_rf else Session(out)) as session:
             for sn in order:
-                cmd=reset_command(hs,sn,True)
+                cmd=reset_command(hs,sn,True,coupler_rf=True) if a.coupler_rf else reset_command(hs,sn,True)
                 manifest['reset_commands'].append(cmd)
                 # Host process/collection boundaries only, not the physical
                 # nRESET edge or a cross-device clock calibration. Keep every

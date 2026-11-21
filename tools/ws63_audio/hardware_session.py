@@ -12,9 +12,13 @@ from devices import load_devices
 
 
 class Session:
-    def __init__(self, out):
+    def __init__(self, out, *, coupler_rf=False):
         self.out = out
-        self.mapping = load_devices(out)
+        if type(coupler_rf) is not bool:raise ValueError('explicit coupler scope required')
+        if coupler_rf:
+            from coupler_rf import mapping
+            self.mapping = mapping(out)
+        else:self.mapping = load_devices(out)
         self.ports, self.logs, self.data = {}, {}, {}
         self.timeline = []
         self.started = time.monotonic()

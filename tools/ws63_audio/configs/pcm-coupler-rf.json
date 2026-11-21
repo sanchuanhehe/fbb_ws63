@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "scope": "Normal linked periodic PCM through309 coupler; first fixed limited-band RF responsibility discrimination,not factory TX or interoperability qualification",
   "source_build_commit": "9ecfbd1b",
   "sdk_freeze_commit": "9daf54f5",
@@ -93,6 +93,11 @@
     "AT+SLERST",
     "AT+SLETX"
   ],
-  "authorization_status": "pending,do not execute writing or reset309",
-  "full_acceptance": false
+  "authorization_status": "explicit user reply 2026-11-21: \u5141\u8bb8\u70e7\u5f55; temporary app/reset and exact original-range restoration question accepted",
+  "full_acceptance": false,
+  "authorized_application_range": {
+    "begin": "0x230000",
+    "end_exclusive": "0x3d6000",
+    "original_range_sha256": "1b9cc861727a45d83d3f1453eb8f76662270c038447028fef7d0321addbbeacf"
+  }
 }

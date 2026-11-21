@@ -1,0 +1,96 @@
+"""Explicit, bounded 301/309 scope for the user-authorized coupler experiment.
+
+No default device authorization changes. Reuse OpenOCD's existing WS63 flash
+driver and the existing normal audio session/capture; no factory commands.
+"""
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+
+ROOT = Path(__file__).resolve().parents[2]
+PAIR = {'23121301', '23121309'}
+BEGIN, END = 0x230000, 0x3d6000
+CANDIDATES = {
+    '59351ef85adcc68a8c5a6419931d9af5c45b92f3b46d08075cd53aad39a102d3',
+    'ded1b36303c7bbbcb1a8dc58d8b08dd6a90e8c6b32358e4f0e968659325a83ae',
+}
+RESTORE = '1b9cc861727a45d83d3f1453eb8f76662270c038447028fef7d0321addbbeacf'
+
+
+def mapping(output=None):
+    value = json.loads((ROOT/'tools/ws63_audio/configs/devices-coupler-rf.json').read_text())
+    if set(value) != PAIR:
+        raise ValueError('explicit301/309 coupler mapping required')
+    ports = [value[sn].get('uart') for sn in sorted(value)]
+    if any(not isinstance(p, str) or not p.startswith('/dev/serial/by-path/') for p in ports) or len(set(ports)) != 2:
+        raise ValueError('two distinct physical by-path UARTs required')
+    if output is not None:
+        (Path(output)/'devices.json').write_text(json.dumps(value, indent=2)+'\n')
+    return value
+
+
+def image_contract(data, restore=False):
+    """Pure preflight before directories, reset, flash driver or other I/O."""
+    if type(restore) is not bool:
+        raise ValueError('explicit image purpose required')
+    digest = hashlib.sha256(data).hexdigest()
+    if restore:
+        valid = len(data) == END-BEGIN and digest == RESTORE
+    else:
+        valid = 0 < len(data) <= END-BEGIN and digest in CANDIDATES
+    if not valid:
+        raise ValueError('image not in the exact authorized application contract')
+    return digest
+
+
+def program_309(image, output, *, restore=False):
+    """Caller must first establish exclusive ownership and old-resource quiet.
+
+    One existing SWD flash-driver transaction; never retries or kills it. Exact
+    full-range readback must equal image+erased padding. No startup/NV/eFuse raw
+    writes. Do not use this to bypass a failed native-retirement gate.
+    """
+    image, output = Path(image).resolve(), Path(output).resolve()
+    data = image.read_bytes()
+    digest = image_contract(data, restore)
+    if not output.is_relative_to(ROOT/'artifacts/ws63-audio'):
+        raise ValueError('new audio artifact output required')
+    output.mkdir(exist_ok=False)
+    hs = ROOT.parent/'hs-openocd/output/openocd-linux-x64'
+    script = output/'program.cfg'
+    readback = output/'application-readback.bin'
+    script.write_text('source [find jlink.cfg]\nadapter serial 23121309\nadapter speed 4000\n'
+        'gdb_port disabled\ntcl_port disabled\ntelnet_port disabled\n'
+        'reset_config srst_only srst_nogate\n'
+        f'set WS63_FLASH_BACKUP_DIR {{{output}/flash-driver-backups}}\n'
+        'source [find ws63.cfg]\ninit\npoll off\nreset halt\n'
+        f'flash write_image erase {{{image}}} {BEGIN:#x} bin\n'
+        f'verify_image {{{image}}} {BEGIN:#x} bin\n'
+        f'ws63_ap1_dump {{{readback}}} {BEGIN:#x} {END-BEGIN:#x}\n'
+        'reset run\necho RF_RESET_COMPLETE\necho RF_CPU_STATE=[WS63.cpu curstate]\nshutdown\n')
+    command = [str(hs/'openocd'), '-s', str(hs), '-f', str(script)]
+    state = dict(serial='23121309', image_sha256=digest, image=str(image),
+                 restore=restore, application_begin=BEGIN, application_end=END,
+                 command=command, terminal=False, no_raw_startup_NV_efuse_write=True)
+    def save():
+        (output/'metadata.json').write_text(json.dumps(state, indent=2)+'\n')
+    save()
+    with (output/'openocd.log').open('xb') as log:
+        process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
+        state['pid'] = process.pid
+        save()
+        state['flash_exit'] = process.wait()
+    state['terminal'] = True
+    save()
+    text = (output/'openocd.log').read_text(errors='replace')
+    state['reset_exit'] = 0 if state['flash_exit'] == 0 and text.count('RF_RESET_COMPLETE') == 1 and 'RF_CPU_STATE=running' in text else -1
+    if readback.exists():
+        actual = readback.read_bytes()
+        state['readback_sha256'] = hashlib.sha256(actual).hexdigest()
+        state['exact_range_matches'] = actual == data+b'\xff'*(END-BEGIN-len(data))
+        readback.chmod(0o600)
+    save()
+    if state['flash_exit'] or state['reset_exit'] or state.get('exact_range_matches') is not True:
+        raise RuntimeError('309 application/reset/readback incomplete; retain state, no retry')
+    return state

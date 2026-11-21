@@ -1,0 +1,69 @@
+"""Bounded device/image scope counterexamples; no hardware access."""
+import hashlib
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import coupler_rf as c
+from control_campaign import reset_command
+import periodic_native_snapshot as snapshots
+
+
+class CouplerScope(unittest.TestCase):
+    def test_default_reset_scope_stays_original_pair(self):
+        for sn in ('23121301', '23121305'):
+            self.assertIn('adapter serial '+sn, ' '.join(reset_command(Path('/hs'), sn)))
+        for sn in ('23121309', '23121302', 'foreign'):
+            with self.assertRaises(ValueError):reset_command(Path('/hs'), sn)
+        for sn in ('23121301', '23121309'):
+            self.assertIn('adapter serial '+sn, ' '.join(reset_command(Path('/hs'), sn, True, coupler_rf=True)))
+        for sn in ('23121305', '23121302'):
+            with self.assertRaises(ValueError):reset_command(Path('/hs'), sn, coupler_rf=True)
+        with self.assertRaises(ValueError):reset_command(Path('/hs'), '23121309', coupler_rf=1)
+
+    def test_unpinned_image_rejected_before_output_or_process(self):
+        with tempfile.TemporaryDirectory() as td:
+            image=Path(td)/'image';image.write_bytes(b'unknown')
+            for restore in (False, True):
+                with patch.object(c.subprocess,'Popen') as process:
+                    with self.assertRaises(ValueError):c.program_309(image,Path(td)/'out',restore=restore)
+                    process.assert_not_called();self.assertFalse((Path(td)/'out').exists())
+        for data in (b'', b'x'*(c.END-c.BEGIN+1)):
+            with self.assertRaises(ValueError):c.image_contract(data)
+        with self.assertRaises(ValueError):c.image_contract(b'x',restore=1)
+
+    def test_restore_needs_identity_and_whole_authorized_range(self):
+        data=b'x'*(c.END-c.BEGIN)
+        with patch.object(c,'RESTORE',hashlib.sha256(data).hexdigest()):
+            self.assertEqual(c.image_contract(data,True),c.RESTORE)
+            with self.assertRaises(ValueError):c.image_contract(data[:-1],True)
+            with self.assertRaises(ValueError):c.image_contract(b'y'+data[1:],True)
+        with patch.object(c,'CANDIDATES',{hashlib.sha256(b'candidate').hexdigest()}):
+            self.assertEqual(c.image_contract(b'candidate'),hashlib.sha256(b'candidate').hexdigest())
+
+    def test_default_resource_scope_rejects309_before_access(self):
+        q=[{'serial':sn,'build':Path('/build'),'flash_record':Path('/receipt')} for sn in ('23121301','23121309')]
+        with patch.object(snapshots,'capture') as capture:
+            with self.assertRaises(ValueError):snapshots.capture_pair_resources(q,Path('/tmp/uncreated'))
+            capture.assert_not_called()
+        q[0]['serial']='23121305'
+        with patch.object(snapshots,'capture') as capture:
+            with self.assertRaises(ValueError):snapshots.capture_pair_resources(q,Path('/tmp/uncreated'),coupler_rf=True)
+            capture.assert_not_called()
+
+    def test_explicit_pair_collects_both_without_free_or_retry(self):
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);(root/'artifacts').mkdir()
+            q=[{'serial':sn,'build':Path('/build'),'flash_record':Path('/receipt')} for sn in ('23121301','23121309')]
+            calls=[]
+            def capture(sn,*args,**kwargs):
+                calls.append((sn,kwargs));return {'quiet':True,'resumed':True,'values':{}}
+            with patch.object(snapshots,'ROOT',root),patch.object(snapshots,'capture',side_effect=capture):
+                result=snapshots.capture_pair_resources(q,root/'artifacts/test',coupler_rf=True)
+            self.assertTrue(result['completed'] and result['resources_quiet'] and result['CPU_resumed'])
+            self.assertEqual([sn for sn,_ in calls],['23121301','23121309'])
+            self.assertTrue(all(kw['coupler_rf'] is True for _,kw in calls))
+
+
+if __name__=='__main__':unittest.main()

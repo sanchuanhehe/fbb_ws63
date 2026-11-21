@@ -8794,3 +8794,22 @@ retry or process timeout. A restricted ptrace sandbox may reject LSan: retain
 that failure and run through the normal authorized host executor, not disable it.
 This concerns control opcodes1e/22..26, NOT the periodic3B media BODY. The448→73
 ESTABLISH loop count is algorithmic work, not measured CPU time or a WCET bound.
+
+Authorized normal-IOB coupler scope (2026-11-21 explicit user reply):
+  control_campaign.py NEW --node1-build OLD_FROZEN_NODE1 --node2-build OLD_FROZEN_NODE2
+    --client-serial 23121301 [or23121309] --coupler-rf --periodic-body-capture --seconds40 --full-window
+Uses the SAME normal session/control/observers; --coupler-rf explicitly selects
+301/309 and verified physical by-path UARTs. Default301/305 scope is unchanged;
+no fault/reset-injection mode is allowed in this scope. Campaign DOES nRESET
+the pair; no flash, no factory commands. Pair resource snapshot has the matching
+explicit coupler_rf=True option, halt/read/resume only, never freeing resources.
+coupler_rf.program_309(image,NEW_OUTPUT,restore=False) uses the existing WS63
+OpenOCD flash driver, ONLY0x230000..0x3d6000 with exact frozen image digests.
+restore=True accepts only the original whole-range restore digest. It DOES
+flash/nRESET309 and requires exclusive ownership/old native resources quiet;
+full-range readback is mandatory. Never bypass a failed retirement gate.
+Dependencies: existing Python/pyserial/OpenOCD, pinned old SDKs and backup. Raw
+backup/readback remains0600 in artifacts, never Git. tools/iso_probe defaults
+and other worktrees are unchanged. Receiver and RF verdict remain separate;
+normal samples use passive_rx2, never factory SLERST/SLETX. Offline scope tests:
+PYTHONPATH=tools/ws63_audio python3 -m unittest test_coupler_rf test_control test_control_campaign test_periodic_native_snapshot test_periodic_body_capture
