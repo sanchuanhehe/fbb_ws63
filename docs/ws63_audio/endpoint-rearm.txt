@@ -314,3 +314,19 @@ CPU恢复；不是正常第二代STOP/RELEASE、再次START或自动恢复通过
   preflight/postflight; original campaign control-core-watch-g301-20261121-r1.
   Remaining root-cause blocker: a validated armed fault-boundary snapshot in a
   NEW explicitly frozen finite experiment, not an automatic retry of this one.
+
+2026-11-21 after repaired RF seal15b3fc80: corrected watch fixed validation
+  Prior goal turn made real progress:8actual RF MCS10/8PSK3/4 CRC24 packets,
+  limited air-mode boundary closed; root G301/T305 gap not closed. No active
+  UART/J-Link/RX2 owner now. New independent one-round watch validation uses
+  unchanged8db G301node2/T305node1, nominal2x3s/40s observe/0 retry. Corrected
+  numeric code comparison48d5a8e1, independently target-readback-validated eight
+  bytes, PC2582ce;236static SRAM scalars. CurrentG receipt is repaired RF round2,
+  actual full application readback matches same signed candidate.305 retains
+  original8db node1 receipt. No new flash or cache/r1/2ms/credit/slot change.
+  New output artifacts/ws63-audio/watch-core-boundary-20261121-r1. Arm only
+  after both completed held resets and before media (typed code/state/source
+  guards). On no fault or failed arming, record that outcome without appending
+  trials. On a real PC hit, inspect precleanup owner/FIFO/Host/TX before drawing
+  cause. Own pause invalidates later timing/peer-quality; resource snapshots
+  remain necessary. Original rejected watch and all previous FAILs retained.
