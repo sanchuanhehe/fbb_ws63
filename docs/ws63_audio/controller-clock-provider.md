@@ -443,3 +443,34 @@ T305/G301已RELEASE，4端资源0/credit2/CPU运行，原FAIL保留。完整计�
 核查已有当前ref有效副本与Host新锁存的接入边界，不复标旧reference、不接受坏pair，
 不重复旧global provider。当前A混合位T305/G301已RELEASE，8端资源/credit2/CPU运行
 正常；实际镜像与4756证据索引及全FAIL见post-phase末节，goal ACTIVE。
+
+2026-11-21：默认关闭的 RX last-good/SPAN 候选，首个实现节点
+-----------------------------------------------------------
+承接55624a10/1a5c5061的最新工作树与已退休CANCEL两角色证据。原97映射差额中76
+属于本地RX时钟PAIR拒收，而不是76次无线丢包。当前producer在任何坏新采样后都
+清除旧有效副本的valid；即使先前副本仍有相同父参考/短龄，也不能供完整SDU投影。
+这里只实现可验证的私有候选，不扩大支持能力、物理时钟保证或M0～M5通过范围。
+
+WS63_AUDIO_PCM_RX_LAST_GOOD默认未定义，只能依附RX-only Controller owner：
+- 新采样仅SPAN超限、其coarse合法、旧对象已valid且序号未耗尽时，保留原对象。
+  ZERO/REVERSED/COARSE/SEQUENCE或reference采集失败仍原样失效，不接受坏新采样。
+- Host getter增加有界整数连续性拒绝检查：旧有效bracket与新坏bracket时间顺序、
+  30bit coarse差值及125us量化区间必须可能相容，反跳/过大跳跃/区间不相交拒绝。
+  这是必要条件，不是TCXO/G时钟速率校准或物理误差上界。ISR不新增clock/MMIO/轮询。
+- 旧对象的reference不重标、before/after不刷新、sequence不递增；原owner/live/
+  generation/current-reference精确相等、interval/T同步标志、100ms参考龄、15ms副本龄
+  和投影检查全部保留。超限采样不被拿来投影，旧对象不能跨一次原生参考更新。
+- out在任何错误时不变。两字节错位、EM重叠、封装、r1/2ms/cache/credit及TX Host
+  clock不变，不在ISR交付应用或持有借用RX指针。新参考或正常有效capture可结束该状态。
+
+真实native C/包装器的四项Clang ASan/UBSan模型通过：新旧策略、原LLCP、原PAIR。
+新增case覆盖两次连续SPAN、30bit回绕、15ms/15001us、错时间区间、coarse反跳/过跳、
+interval变更、实际reference publication、其它invalid条件和任务/代次误用。原生
+时钟、硬件与OS响应仍为夹具，不是实板；完整SDU/服务/sink组合和SDK未在本节点执行。
+首次失败来自测试新发布reference后把fixture时钟倒退，已修复夹具而非放宽生产检查，
+原失败和复测日志都保留于rx-last-good-software-20261121-r1。
+
+实现：platform/ws63_native_llcp.c、ws63_controller_clock.h及原CMake/native LLCP测试。
+SDK CLI/manifest、任务退休观测及两板对照尚未接入，不在产品或当前板上启用本候选。
+下个节点只补必要的选择/观测与真实C组合，冻结后接既有两板固定次数对照；若当前
+reference变化使候选始终不合格，记录零rescue，不靠放宽reference/age取得通过。

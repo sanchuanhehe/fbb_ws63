@@ -517,6 +517,81 @@ static void controller_clocks(void)
      * observation counters/expected sequences to those tests. */
 }
 #endif
+#ifdef WS63_AUDIO_PCM_RX_LAST_GOOD
+static void retained_observe(uint32_t tick,uint64_t before,uint64_t after)
+{
+    clock_us=after;irq=1;ws63_native_llcp_clock_observed(tick,before,after);irq=0;
+}
+static void retained_controller_clocks(void)
+{
+    uint64_t start=clock_us;audio_radio_task_sample out,saved;
+    ws63_controller_clock_trace t;unsigned reads=radio_reads,writes=radio_writes;
+    for(unsigned wrapped=0;wrapped<2;wrapped++) {
+        uint64_t base=start+100u;uint32_t tick=wrapped?AUDIO_RADIO_MASK-4u:100u;
+        retained_observe(tick,base,base+3u);
+        assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_OK && !t.retained_after_span);
+        saved=out;
+        retained_observe((tick+16u)&AUDIO_RADIO_MASK,base+1000u,base+3000u);
+        assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_OK && t.retained_after_span &&
+            t.retained_consistent && t.valid && t.reference_sequence==t.current_reference &&
+            t.rejected.condition==WS63_PAIR_SPAN && !memcmp(&out,&saved,sizeof(out)));
+        /* A second wide capture must not replace the good bracket or reset
+         * its age. Quantized coarse wrap is handled in the same30bit domain. */
+        retained_observe((tick+32u)&AUDIO_RADIO_MASK,base+4000u,base+6000u);
+        assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_OK &&
+            t.retained_after_span && t.retained_consistent && !memcmp(&out,&saved,sizeof(out)));
+        clock_us=saved.after_us+15000u;
+        assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_OK);
+        ++clock_us;
+        assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_E_STALE && t.reason==WS63_CC_AGE && !t.valid &&
+            !memcmp(&out,&saved,sizeof(out)));
+        start+=16000u;
+    }
+    /* Reversed coarse time, an excessive jump, or a wide pair whose TCXO
+     * interval cannot overlap the coarse delta never rescue the old object. */
+    const uint32_t bad_ticks[]={99u,2000u,100u};
+    for(unsigned n=0;n<3;n++) {
+        retained_observe(100,start,start+3u);assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_OK);saved=out;
+        retained_observe(bad_ticks[n],start+1000u,start+3000u);
+        assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_E_BUSY &&
+            t.reason==WS63_CC_PAIR && t.retained_after_span && !t.retained_consistent &&
+            !t.before_us && !t.after_us && !memcmp(&out,&saved,sizeof(out)));
+    }
+    retained_observe(100,start,start+3u);assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_OK);saved=out;
+    retained_observe(116,start+1000u,start+3000u);
+    put32(env[1]+84,160);
+    assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_E_STALE && t.reason==WS63_CC_REFERENCE &&
+        t.retained_consistent && !memcmp(&out,&saved,sizeof(out)));put32(env[1]+84,80);
+    /* The actual native reference update invalidates eligibility even though
+     * the previous pair is fresh and its coarse/TCXO continuity is plausible. */
+    uint8_t event[12]={0};put16(event+8,19);put32(event,1200);
+    sync_update=1;sync_local=1200;sync_remote=700;sync_fine=4;
+    irq=1;evt_task_gle_acb_save_time_info(env[1],event);irq=0;sync_update=0;
+    assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_E_STALE && t.reason==WS63_CC_REFERENCE);
+    for(unsigned n=0;n<3;n++) {
+        retained_observe(100,start+3000u,start+3003u);
+        assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_OK);saved=out;
+        if(n==0)retained_observe(116,0,start+6000u);
+        if(n==1)retained_observe(116,start+4000u,start+3999u);
+        if(n==2)retained_observe(AUDIO_RADIO_MASK+1u,start+4000u,start+6000u);
+        assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_E_BUSY && !t.retained_after_span &&
+            !memcmp(&out,&saved,sizeof(out)));
+    }
+    retained_observe(100,start+6000u,start+6003u);
+    assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_OK && !t.retained_after_span);
+    retained_observe(108,start+6100u,start+7101u);saved=out;
+    assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_OK && t.retained_after_span);
+    ws63_controller_clock_trace trace_saved=t;
+    tid=99;assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_E_CONTEXT);tid=15;
+    assert(!memcmp(&t,&trace_saved,sizeof(t)) && !memcmp(&out,&saved,sizeof(out)));
+    irq=1;assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_E_CONTEXT);irq=0;
+    assert(ws63_native_llcp_controller_clock(2,1,&out,&t)==AUDIO_E_STALE);
+    assert(!memcmp(&t,&trace_saved,sizeof(t)) && radio_reads==reads && radio_writes==writes);
+    /* Keep the fixture's actual time after the new reference publication;
+     * rewinding it would make the following independent event tests stale. */
+    clock_us=start+7101u;
+}
+#endif
 #if (defined(WS63_AUDIO_PCM_CLOCK_CAPTURE) || defined(WS63_AUDIO_PCM_RX_CLOCK_TRACE)) && !defined(WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK)
 static void clock_failure_captures(void)
 {
@@ -1408,6 +1483,9 @@ int main(int argc,char **argv)
     references();parents();task_clocks();
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
     controller_clocks();
+#endif
+#ifdef WS63_AUDIO_PCM_RX_LAST_GOOD
+    retained_controller_clocks();
 #endif
 #if (defined(WS63_AUDIO_PCM_CLOCK_CAPTURE) || defined(WS63_AUDIO_PCM_RX_CLOCK_TRACE)) && !defined(WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK)
     clock_failure_captures();

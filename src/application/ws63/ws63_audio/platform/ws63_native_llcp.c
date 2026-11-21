@@ -69,6 +69,9 @@ typedef struct {
     audio_radio_task_sample controller_clock;
     uint32_t clock_sequence,clock_seen,clock_stored,clock_invalid;
     uint8_t clock_valid,clock_reason;
+#ifdef WS63_AUDIO_PCM_RX_LAST_GOOD
+    uint8_t clock_retained;
+#endif
 #ifdef WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK
     ws63_controller_pair_reject clock_rejected;
 #endif
@@ -413,6 +416,28 @@ audio_result ws63_native_llcp_reference(uint16_t acb,uint32_t generation,audio_r
 }
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
 static void clock_count(uint32_t *value) { if(*value!=UINT32_MAX)++*value; }
+#ifdef WS63_AUDIO_PCM_RX_LAST_GOOD
+/* Task-only, bounded integer interval check. Never project with the wide new
+ * pair: use its coarse value only to reject an incompatible old capture.
+ * A125us quantization on each coarse observation gives a necessary overlap,
+ * not a physical clock-rate/error certificate. The normal reference/age and
+ * projection gates below remain mandatory even when this succeeds. */
+static __attribute__((noinline)) int retained_pair_consistent(const audio_radio_task_sample *old,
+    const ws63_controller_pair_reject *bad,uint64_t now)
+{
+    if(bad->condition!=WS63_PAIR_SPAN || !old->before_us || old->after_us<old->before_us ||
+       old->after_us-old->before_us>WS63_CONTROLLER_CLOCK_MAX_SPAN_US ||
+       bad->before_us<old->after_us || bad->after_us<bad->before_us || bad->after_us>now ||
+       now<old->after_us ||
+       old->local_tick>AUDIO_RADIO_MASK || bad->coarse>AUDIO_RADIO_MASK)return 0;
+    uint32_t delta=(bad->coarse-old->local_tick)&AUDIO_RADIO_MASK;
+    if(delta>(WS63_CONTROLLER_CLOCK_MAX_AGE_US+WS63_CONTROLLER_CLOCK_MAX_SPAN_US)/125u+1u)return 0;
+    uint64_t coarse_us=(uint64_t)delta*125u;
+    uint64_t earliest=coarse_us>125u?coarse_us-125u:0;
+    uint64_t latest=coarse_us+(old->after_us-old->before_us)+125u;
+    return earliest<=bad->after_us-old->before_us && latest>=bad->before_us-old->before_us;
+}
+#endif
 void ws63_native_llcp_clock_observed(uint32_t coarse,uint64_t before,uint64_t after)
 {
     if(!osal_in_interrupt())return;
@@ -422,7 +447,19 @@ void ws63_native_llcp_clock_observed(uint32_t coarse,uint64_t before,uint64_t af
         if(!b->active || b->closing || b->dead || b->fault ||
            evt_task_comm_env_get(b->acb)!=b->env || lm_comm_get_desc_env(b->acb)!=b->lm ||
            em_get_sed_type(b->acb)!=7 || ((uint8_t *)b->env)[46]!=b->role)continue;
-        clock_count(&b->clock_seen);b->clock_valid=0;b->clock_reason=WS63_CC_PAIR;
+        clock_count(&b->clock_seen);
+#ifdef WS63_AUDIO_PCM_RX_LAST_GOOD
+        /* Preserve only an already valid object after SPAN alone. No new ISR
+         * clock/reference work. Host checks coarse continuity and the original
+         * same-reference/age contract before it can return this old object. */
+        b->clock_retained=(uint8_t)(b->clock_valid && before && after>=before &&
+            after-before>WS63_CONTROLLER_CLOCK_MAX_SPAN_US && coarse<=AUDIO_RADIO_MASK &&
+            b->clock_sequence!=UINT32_MAX);
+        if(!b->clock_retained)b->clock_valid=0;
+#else
+        b->clock_valid=0;
+#endif
+        b->clock_reason=WS63_CC_PAIR;
         if(!before || after<before || after-before>WS63_CONTROLLER_CLOCK_MAX_SPAN_US ||
            coarse>AUDIO_RADIO_MASK || b->clock_sequence==UINT32_MAX) {
 #ifdef WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK
@@ -468,7 +505,14 @@ audio_result ws63_native_llcp_controller_clock(uint16_t acb,uint32_t generation,
         if(trace->reason==WS63_CC_PAIR)trace->rejected=b->clock_rejected;
 #endif
         r=AUDIO_E_BUSY;
+#ifdef WS63_AUDIO_PCM_RX_LAST_GOOD
+        trace->retained_after_span=b->clock_retained;
+        if(b->clock_retained)trace->retained_consistent=(uint8_t)retained_pair_consistent(
+            &b->controller_clock,&b->clock_rejected,now);
+        if(b->clock_valid && (!b->clock_retained || trace->retained_consistent)) {
+#else
         if(b->clock_valid) {
+#endif
             const audio_radio_task_sample *s=&b->controller_clock;
             trace->before_us=s->before_us;trace->after_us=s->after_us;trace->local_tick=s->local_tick;
             trace->reference_sequence=s->reference.sequence;

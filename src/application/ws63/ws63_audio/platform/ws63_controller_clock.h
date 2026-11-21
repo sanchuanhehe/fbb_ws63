@@ -4,6 +4,9 @@
 #if defined(WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK) && (!defined(WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE) || !defined(WS63_AUDIO_PCM_RX_CLOCK_TRACE) || defined(WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE) || defined(WS63_AUDIO_PCM_RX_CLOCK_BUDGET))
 #error RX-only Controller source requires native capture/own trace, excludes other providers
 #endif
+#if defined(WS63_AUDIO_PCM_RX_LAST_GOOD) && !defined(WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK)
+#error Last-good SPAN policy requires the explicit RX-only Controller owner
+#endif
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE
 #define WS63_CONTROLLER_CLOCK_TEXT "2"
@@ -35,6 +38,11 @@ typedef struct {
     uint32_t sequence,reference_sequence,current_reference,local_tick;
     uint32_t seen,stored,invalid;
     uint8_t reason,valid;
+#ifdef WS63_AUDIO_PCM_RX_LAST_GOOD
+    /* Candidate, not a new sample or retagged reference. Consistency is only
+     * a necessary coarse/TCXO check, never a calibrated physical error bound. */
+    uint8_t retained_after_span,retained_consistent;
+#endif
 #ifdef WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK
     ws63_controller_pair_reject rejected;
 #endif
