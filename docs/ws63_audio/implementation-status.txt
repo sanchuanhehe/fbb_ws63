@@ -4320,3 +4320,11 @@ sync-frame-contract.md及rf-coupler-readiness-20261121-r2。范围与完整goal�
 OPEN2912不变，RX project240B(+112)须继续实测水位门禁。两板原CANCEL已确认静止/
 CPU恢复。pcm-rx-last-good.json已冻结ABBA四轮/两角色/2×3s/40s观察/0重试，下一直接
 实板，原质量FAIL及RF/高格式低时延/AUTO/M0～M5不放宽。详controller-clock-provider.md。
+
+2026-11-21 ABBA在原A第1/4中止：G305 LATE1/CANCEL1，B0轮、0重试，候选未提升。
+正式631/消费623/STOP取消8/补零533；702 native接受含编程前expired1，701编程安全
+退休UNCONFIRMED。A当前T301/G305资源静止/worker退休/CPU恢复，使用flash-rx-last-good-
+01-*真实回执及CANCEL对应ELF。首次完整CANCEL368记录已取得，context属367且无CPU
+时刻/上游原因，不宣称根因修复。采集元数据漏传新版本于安全边界修复59db1a41，
+7相关/1671工具过，无新C或B硬件证据。四输出字节重放及3941输入见rx-last-good-
+hardware-20261121-r1。后续查真实SW/EEQ派发/预留，不盲重试；完整goal继续ACTIVE。

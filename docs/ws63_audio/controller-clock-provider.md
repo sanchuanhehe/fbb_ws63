@@ -522,3 +522,44 @@ journal的首个测试夹具被原guard拒绝，改为复用现有synthetic jour
 metadata-model-before/after证据在readiness-rx-last-good-20261121-r1；不改固件或原A
 campaign/结果，不重建C来冒充新固件。原四轮已在A的原生LATE/CANCEL门禁停止，
 修工具不授权恢复剩余轮次；B硬件效果仍未验证。
+
+2026-11-21 预注册 ABBA 实板中止：只执行 A，B 未烧录
+----------------------------------------------------
+6018370a冻结后，按已授权301/305执行第1轮A T301/G305（原e7959814固件），
+每端2段名义3s源/40s观察。G305原生LATE1、CANCEL1触发原all-normal门禁，剩余
+3轮未执行，0硬件重试。没有为取得B数据新开另一矩阵；候选未提升，实际沿用次数
+及性能收益均未实测，不能把本次A正式收包当作last-good成功。
+
+| 本端 | 生成 | native接受/编程 | 正式/消费/STOP取消/补零 | 源首末跨度us | Host峰/8192 |
+|---|---:|---:|---:|---|---:|
+| T301 | 582 | 212/212 | 430/422/8/166 | 2990236、2990254 | 4180 |
+| G305 | 605 | 490/489 | 201/201/0/367 | 3039935、3010524 | 3912 |
+
+公开1187=下交拒绝485+native接受702；下交拒绝为公开expired460+其它failed25。
+native接受702=实际programmed并安全退休UNCONFIRMED701+编程前本地expired1；后者
+公开完成计入failed1，故公开TX_OUTCOME其它failed合计26。不得把接受702、program701
+和对端正式631互相替代。因存在该native expired，严格pipeline工具在T方向的
+peer_native_retired（原专用“全部接受均编程”范围）保持false；未为本轮改成通过。
+仅编程边界计数为701=RX offered前UNKNOWN7+本地paused拒收2+BODY前未分类4+
+RX时钟拒收26+Host准入迟24+派发迟7+正式631；631=消费623+STOP尾帧取消8。
+7个原生错误描述符、533次补零和上述缺口没有逐帧对应证明，UNKNOWN不命名空口丢包。
+
+应用报内容/重复/ISR回调错误0，16条有界callback CRC样本独立检查通过；完整原质量
+FAIL保留。正常控制/phase实际读回/首8 live map、两代STOP/START保留ISO及RELEASE/
+资源退休成立，但不表示本轮原生事件全部正常、非空DRAIN覆盖或完整协议验收通过。
+两板13资源0、两次暂停各credit2、worker已删除/释放、CPU resumed，未强制清零引用。
+有限栈水位未溢出，不是B新增RX栈帧或全部异常路径的硬件验证。
+
+真正新增的CANCEL正向证据见native-event-anomaly.md：G305事件368的一条完整记录，
+上一编程快照367不匹配，原始info0=82660/env80=0，原native及adapter返回均0；没有
+CPU时刻/上游调度原因，不据此把CANCEL解释为应用STOP或原因已修复。后续先沿真实
+SW回调/EEQ派发与事件预留路径判别原因，不追加盲复现或放宽原native门禁。
+
+证据rx-last-good-hardware-20261121-r1及readiness-rx-last-good-20261121-r1，原
+control-rx-last-good-01-g305-20261121-r1、实际flash-rx-last-good-01-*回执全部保存。
+summary、原冻结observer的完整FAIL JSON及两selected UART四输出独立重放字节相同。
+3941输入封存索引SHA ef57767d1483c74bf714414d41915fcdc782b113609d78fea925c8ef8789d3d9。
+复现：python3 artifacts/ws63-audio/rx-last-good-hardware-20261121-r1/review.py NEW_ARTIFACT_DIR。
+当前安装A T301 node1/G305 node2，今后用本轮回执/原CANCEL ELF预检，不用先前round02
+或未烧录B的布局。RF309/IQ0、校准E2E/高格式低时延/AUTO/安全恢复/SLE/长测及完整
+M0～M5保持未完成，goal ACTIVE。

@@ -430,3 +430,36 @@ RF309 normal IOB application-write confirmation still pending per the user's
 explicit scope restriction;candidate,backup/restore and RX2 RAM assets remain
 ready,no request to change the coupler wiring. No new RF or unique encapsulation
 owner conclusion. Full high-format/low-latency/AUTO and M0–M5 remain active.
+
+## 2026-11-21：首次实际 program CANCEL 详细记录，原 ABBA 停止
+
+在RX last-good四轮矩阵的首轮**原A** T301/G305上，T636 normal；G634 normal+
+LATE1+CANCEL1，原all-normal门禁失败。1/4后中止、B0轮、0重试；该诊断不是另起
+盲复现，原A固件/e7959814及双方正常协议/资源结果均保留。新增记录来自原CANCEL
+trace，而非本次未烧录候选的时钟逻辑。
+
+G305首次LATE为event/group98：next99、settled_before98、pending1、active_before1，
+原native返回0、active_after0。CANCEL为event/group368：next=settled_before368、
+pending0、active_before/after0，group_valid/valid/completed均1。info_word0=82660、
+env80原始0，original_result/adapter_result均0；seen/used=1、omitted/saturated0，
+该条完整捕获。kind3是内部program CANCEL，**不是**标准分段类型或应用STOP。
+
+其context.program_event=367、local82580/fine0、remote82579、map revision4/
+effective74880/reference513/age945us、lease_sequence2且held/intent0。context.matched=0，
+因此它是上一实际编程快照，不能给取消的368赋予此map、anchor或reference。info0是
+原info的字，不是回调CPU时刻；没有新时钟采样，不用82660减上一快照推断CPU延迟。
+返回0只证明原回调返回值，不证明空口成功，也未证明编程前expired1由此CANCEL造成。
+
+对实际有尺寸ELF函数补查：evt_task_gle_iob_sw_cbk在其第一个参数为0时尾跳到
+包装CANCEL入口，非零时返回0，说明存在native SW派发入口；本次没有记录调用者，
+不能断言该静态分支就是现场唯一来源。native_evt_task_gle_iob_cancel_cbk在链接ELF
+为size0 FUNC别名，不为它猜一个size；独立文件只选择有尺寸SW/包装器。原库017a773c...
+和原对象4413bd86...与此前固定来源重新核hash一致。没有移植Hi3322偏移或改native结果。
+
+实际指令/符号和原库对象身份、原UART/结果/资源及四文件字节相同重放保存在
+artifacts/ws63-audio/rx-last-good-hardware-20261121-r1。此记录关闭“CANCEL trace
+尚未硬件正向触发”边界，**没有**关闭上游调度原因或既有LATE/CANCEL故障。
+当前A T301/G305已RELEASE且资源/credit/worker/CPU核对，使用flash-rx-last-good-01-*
+真实回执和原CANCEL对应node1/node2 ELF继续；旧round02映射不能再当当前设备状态。
+下一沿SW/EEQ派发身份和正常预留判别，不放宽all-normal、移动r1/缓存/credit或追加
+自动重试。完整PCM、RF/互通/校准E2E、高格式低时延/AUTO和M0～M5继续未完成。
