@@ -15,7 +15,7 @@ import subprocess
 import time
 from types import SimpleNamespace
 
-from coupler_rf import ROOT
+from coupler_rf import ROOT, prepared_precontrol
 from control_campaign import both_native_ready, current_boot
 from passive_rx2 import reference_module, Remote, Receiver
 from periodic_native_snapshot import capture_pair_resources
@@ -119,12 +119,7 @@ def main():
         save()
         if prepared:
             before=json.loads((args.prepared_from/'receiver/receiver.json').read_text())
-            prior=before['captures']
-            if (len(prior)!=1 or prior[0]['label']!='pre' or not prior[0]['complete'] or
-                before['boot_id']!=receiver.boot_id or before['actual']!=receiver.state['actual'] or
-                hashlib.sha256(Path(prior[0]['local_path']).read_bytes()).hexdigest()!=prior[0]['summary']['sha256']):
-                raise RuntimeError('prepared precontrol identity/configuration mismatch')
-            state['precontrol_reused']=prior[0]
+            state['precontrol_reused']=prepared_precontrol(before,receiver.boot_id,receiver.state['actual'])
             state['precontrol_caveat']='precontrol precedes provisioning wait, not immediately adjacent; background stationarity/calibration not proven'
             requests=[{'serial':sn,'build':builds[node],'flash_record':Path(state['flashes'][sn])/'metadata.json'} for sn,node in ((row['T'],1),(row['G'],2))]
             q=capture_pair_resources(requests,out/'prepared-resources',body_restart=True,

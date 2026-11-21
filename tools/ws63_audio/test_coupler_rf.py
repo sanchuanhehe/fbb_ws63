@@ -11,6 +11,21 @@ import periodic_native_snapshot as snapshots
 
 
 class CouplerScope(unittest.TestCase):
+    def test_prepared_control_selection_keeps_postcontrol_and_rejects_media(self):
+        with tempfile.TemporaryDirectory() as td:
+            p=Path(td)/'pre.iq16';p.write_bytes(b'original control')
+            pre={'label':'pre','complete':True,'local_path':str(p),'summary':{'sha256':hashlib.sha256(p.read_bytes()).hexdigest()}}
+            value={'boot_id':'same','actual':{'LO':'2441000000'},'captures':[pre]}
+            self.assertEqual(c.prepared_precontrol(value,'same',value['actual']),pre)
+            value['captures'].append(dict(pre,label='post'))
+            self.assertEqual(c.prepared_precontrol(value,'same',value['actual']),pre)
+            value['captures'].append(dict(pre,label='media-one'))
+            with self.assertRaises(ValueError):c.prepared_precontrol(value,'same',value['actual'])
+            value['captures'].pop()
+            with self.assertRaises(ValueError):c.prepared_precontrol(value,'other',value['actual'])
+            p.write_bytes(b'changed')
+            with self.assertRaises(ValueError):c.prepared_precontrol(value,'same',value['actual'])
+
     def test_periodic_admission_changes_only_explicit_pair(self):
         from pcm_profile import periodic_body_capture_profile
         from test_periodic_body_capture import build

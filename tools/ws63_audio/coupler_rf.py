@@ -57,6 +57,22 @@ def serial_package_contract(image, package):
     return digest
 
 
+def prepared_precontrol(before, boot_id, actual):
+    """Select the original quiet precontrol; cleanup may also have a postcontrol.
+
+    No media attempt is eligible, and every original record remains retained.
+    """
+    records=before.get('captures',[])
+    if ([c.get('label') for c in records] not in (['pre'],['pre','post']) or
+        not all(c.get('complete') is True for c in records) or
+        before.get('boot_id')!=boot_id or before.get('actual')!=actual):
+        raise ValueError('prepared precontrol identity/configuration mismatch')
+    pre=records[0]
+    if hashlib.sha256(Path(pre['local_path']).read_bytes()).hexdigest()!=pre['summary']['sha256']:
+        raise ValueError('prepared precontrol bytes changed')
+    return pre
+
+
 def program_309(image, output, *, restore=False):
     """Caller must first establish exclusive ownership and old-resource quiet.
 
