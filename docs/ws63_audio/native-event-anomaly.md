@@ -860,3 +860,58 @@ node2 sign1ba7eef25daab68f0455a3cf3bf56d0a2421c61f77e2387053844a101eb7f0f4。
 0重试/首原安全门禁失败收双端资源后停；这不是恢复已停止的954矩阵或性能比较。
 当前954 G301/node2 T305/node1静止、资源0/CPU恢复的fresh preflight已保存，309/E310
 不操作。本段冻结时尚未烧录，实际结果另录，所有原门槛和完整goal保持。
+
+
+### 73085dbb固定两角色实板完成：首次新事件准备预算接近1ms
+
+按9f118ac2固定2/2执行，0重试；第1轮G301/T305的原生事件全normal，第2轮G305/T301
+G侧LATE3，首事件40，原all-normal/总质量FAIL保持，不追加轮次。两端成本元数据
+均完整、mask31/invalid0、callback_irq1；正式方法/正常更新/安装读回、生命周期及
+资源独立检查通过，不改写LATE失败。32条有界正式回调CRC独立重生匹配。
+
+|角色/板号、更新|安装us|正常map等pre-native us|原厂prepare us|返回检查us|总墙钟us|
+|T305,1|435|165|125|115|840|
+|T305,2|451|165|130|106|852|
+|G301,1|414|166|269|123|972|
+|G301,2|407|161|266|123|957|
+|T301,1|455|175|280|115|1025|
+|T301,2|418|179|270|113|980|
+|G305,1|422|178|269|140|1009|
+|G305,2|421|182|266|125|994|
+
+五个新增TCXO和owner复核成本在数值中，未扣除。callback_irq1是实际中断上下文，
+不由MIE锁推定；这仍是有限墙钟，非WCET/纯CPU或全路径误差界。该计时不包括随后
+ROM EEQ push/寄存器commit，不能将wrapper终点误标“空口已发”。
+
+G305的first LATE与首笔更新origin/event40、lease1、local56101/fine0精确相同。
+install entry6758478、programmed6758881、native entry6759078、native return6759347、
+wrapper return6759487；后续原ISR clock6759775..6759780/coarse56102，adapter观察
+6759831。344us是wrapper返回到adapter观测的本板间隔，非硬件生成时间。raw EEQ
+仍type7、owner/label一致；低位/word1不命名。第一次+125us相位更新也LATE，所以
+“只有第二笔-125us提前造成”的必要原因假设不成立；不是已证明的根因。
+
+公开2411，正式1485=消费1476+STOP取消9，补零894，bad/duplicate/ISR应用错误0。
+实际每段源首末跨度保存在hardware-summary，40s只观察，非持续业务。所有检查资源
+归零、credit2、worker退休、CPU恢复；Host有限峰3748/3912/3700/3912（8192、溢出0）。
+当前T301/node1/G305/node2；AP1整段独立读回候选+填充匹配，CPU始终running。
+RF包/CRC/唯一关联本批0。旧gen2 RX0、安全/恢复、AUTO、高格式低时延、普通SLE/
+第三方/长测均未通过，本次不扩大支持能力或完成完整goal。
+
+原始目录period-cost-20261121-r1、control/flash-period-cost-*；每轮双端snapshot在
+postflight-01/02，原冻结observer重放逐字段相同。SDK/C/脚本/实际配置/固件及回读
+哈希均保存，legacy-reader-replay-r2为旧954结果完全相同；初次直接比较Python tuple
+与JSON list失败保留，比较完整序列化报告后无任何字段差异，不放宽旧判据。
+
+下一已有证据支持的最小优化：period_install在同一IRQ排除区内、最终guard后读取
+一次primary scheduler view，经过只读TCXO/PHY检查和CPU period赋值后又经period_fields
+重复遍历同一只读primary list。可在本次调用内复用已验证view并重新执行全部字段/
+SED identity条件；原厂callback之后的fresh read必须保留。不能跨调用缓存，也不能
+删除动态parent/security/resource/time/old-EEQ检查或移动deadline。优化收益与是否
+消除LATE均待新证据，不能凭减少一次查表宣布问题解决。
+
+封存：2450输入/245787293B，period-cost-20261121-r1/seal逐文件二次SHA校验全部匹配；
+索引SHA a9130ea2407ab6a082436cb32dce2db04d129102fc026ba9a32d1394d0923ab2。
+实际8段源跨度2.987417～3.040603s，当前301/305 AP1整应用读回SHA分别
+6f6270f5a1269ba2834445e3abf402150182e7247ec6020dae98bb7b8f112b31、
+1f2bfab39000b1ced11c6bf5ffb013f9b9f56199d0e5869a456d379e50bd78bd，均匹配已冻结候选
+和擦除填充，首尾CPU running。封存只证明列举输入完整性，不授予原FAIL通过。

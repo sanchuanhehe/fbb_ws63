@@ -7570,3 +7570,15 @@ type7 live EEQ和原ISR clock正向记录，根因仍未证明；CANCEL206/266�
 旧gen2 RX0未复现，RF0。细节见source-host-job-budget.md和native-event-anomaly.md；
 current G301 node2/T305 node1保留新应用。完整goal、交换角色本批、恢复、安全、AUTO、
 普通SLE、校准时延、高格式低时延和长测继续未完成，不再跑已停止矩阵。
+
+2026-11-21 exact update prepare计时73085dbb/冻结9f118ac2已完成两角色2/2、0重试：
+G301/T305原生全normal；G305/T301出现LATE3，首个event40精确对应首笔更新。
+8目标wrapper墙钟840～1025us（含新增观测），安装407～455us，非WCET/EEQcommit。
+正式1485=消费1476+STOP取消9，补零894；32有界回调CRC匹配，原质量FAIL不改。
+实际8段源2.987417～3.040603s，40s仅UART观察；资源0/credit2/CPU运行/AP1整应用
+读回匹配。当前T301/node1、G305/node2保留候选，309/E310不动。软件34项实际C
+消毒器/168工具、两SDK82链接检查分别通过；硬件LATE/质量未通过，见
+native-event-anomaly.md及period-cost-20261121-r1（输入已封存二次校验）。下一复用同
+IRQ排除调用内已读primary scheduler view，保留原厂callback后的fresh read和全部
+动态安全/父连接/时间/资源检查；不改缓存/r1/2ms/credit/无线。旧第二代RX0、标准
+封装同包/RF责任、AUTO、高格式低时延、安全恢复/普通SLE/第三方/长测继续ACTIVE。
