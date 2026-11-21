@@ -496,3 +496,18 @@ CANCEL原A，两B SDK冻结/实际栈内存核对后即接两板，不继续追�
 实际失败ELF六函数路线重新核对通过，6项相关工具测试含边界外假调用、真实边界内
 禁用调用与重复克隆拒绝。原SDK失败日志保留于rx-last-good-sdk-20261121-r1，下一
 新目录重建两份候选；不把本次离线ELF复核写成完整SDK或实板通过。
+
+078226f0两份r2 SDK已完整构建，各80链接审计通过；相对CANCEL原A唯一pcm/native
+manifest变化为pcm_rx_last_good_version absent→1，所有原媒体/无线策略字段相同。
+Controller库仍017a773c...。实际组件SRAM输入157252B，较A156964B增加288B，
+非整机RAM/动态峰值；选定OPEN路径仍2912B。helper16、getter96、producer48、
+冷report144、service report96、TX submit224；RX project240B较A128B增加112B，
+硬件阶段仍执行8192B栈/峰≤7168B工程余量门禁，不把选定帧当完整调用链上界。
+
+node1 sign2a1f9e3a3a10e6642c8153bddcf6d48d3d188d007f743c18edd2b50bd35cd08f；node2
+signb95d641e082a274db4237d5e7eb579d1d0065b857690ea279358437e0c8afda1。
+freeze-summary/builds/实际命令、ELF/map/源码与静态审计见rx-last-good-sdk-20261121-r2
+和stack-rx-last-good-node1/node2-20261121-r2。r1失败ELF/日志保留，不覆盖原FAIL。
+当前两板以CANCEL round02实际receipt/ELF核查13资源静止、worker退休且CPU恢复；
+preflight及冻结矩阵在readiness-rx-last-good-20261121-r1。下一直接执行预注册四轮，
+本记录时尚未烧录B或新增PCM轮次；RF309授权等待不作为301/305验证的前置。

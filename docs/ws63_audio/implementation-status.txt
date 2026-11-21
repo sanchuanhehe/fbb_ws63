@@ -4313,3 +4313,10 @@ SHA a623d76a...；E310生产owner空闲但无RX2 voltage2/3，当前8MS/s/3MHz/R
 检查读回/恢复再执行已冻结四轮，不要求换RF接线，不以UNKNOWN笼统延期。正常
 IOB309/RF/关联包仍0；当前音频板为cancel-trace round02 T305/G301且已退休。详
 sync-frame-contract.md及rf-coupler-readiness-20261121-r2。范围与完整goal不变。
+
+2026-11-21 RX last-good隔离候选9a14fda7/a72e7576，078226f0补唯一ELF constprop审计。
+仅SPAN保留旧valid对象，原同reference/age/owner加连续性守卫，不用坏采样/不重标。
+6相关实际C sanitizer/1670工具、两r2 SDK各80链接检查通过；SRAM输入157252B(+288)，
+OPEN2912不变，RX project240B(+112)须继续实测水位门禁。两板原CANCEL已确认静止/
+CPU恢复。pcm-rx-last-good.json已冻结ABBA四轮/两角色/2×3s/40s观察/0重试，下一直接
+实板，原质量FAIL及RF/高格式低时延/AUTO/M0～M5不放宽。详controller-clock-provider.md。
