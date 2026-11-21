@@ -7468,3 +7468,8 @@ FAULT_STREAM v1独立于旧FAULT_SOURCE v1：按STOP边界差分，与原END对�
 2026-11-21 8db91df3故障代史两SDK实构通过，冻结新2轮故障取证（先G301，必要时交换），
 每端2×3s名义源、40s观察、0重试，首异常停止；不是接续旧ABBA第4轮。新增元数据
 496B输入SRAM、capture48B/report144B编译帧，非整机/栈完整上界。实际结果待保存。
+2026-11-21 8db故障代史实板1/2轮：G301/T305第二代再次fault，后轮取消/0 retry。
+G第二代生成/提交100、正式/消费0；T第二代正式/消费100；G从START初始化无有效RX
+1001217us。两端历史完整/12份样本独立CRC匹配/原FAIL重放一致，499原生安全返回、
+credit2/worker释放。关闭分代证据丢失，未修复第二代接收断档，下一查对端TX装载到
+G native RX→Host→标准BODY/周期边界；不改cache/r1/2ms/credit/无线。详endpoint-rearm。

@@ -220,3 +220,47 @@ node2 c6123dd51361107e3a042257a01524c88e372449e64b67f848b46c7023affb2c。
 第一个core/native/map/content/MCS/资源故障后不执行后轮。新观测不改变源供给/无线/
 PCM/准入策略，原质量FAIL仍保留；正式硬件源码8db91df3，其他模式/309/RF不在本批。
 先按当前真实ELF核对两板quiet、CPU恢复及旧资源安全退休，再执行；不新增309授权。
+
+2026-11-21 分代历史首批实板：1/2轮执行，首故障停后轮，0重试
+---------------------------------------------------------
+源码8db91df3、冻结计划76600c74，G301/T305先行；新轮并非重试/接续旧ABBA。
+40s仅UART观察；第一代完成、第二代故障。控制原FAIL、全部冻结observer重放完全一致，
+新history仅独立补齐计数/时刻证据，不把旧source_counts false改为true。
+
+板/角色  代  实际生成/公开接受  正式回调  消费  补零  first-last实测us  正式样本
+305/T    1   300/300           138       133   162   2985944           4
+305/T    2   135/135           100       100    30   1337142           4
+301/G    1   303/303           216       216    80   3031264           4
+301/G    2   100/100             0         0     0    989966           0
+
+正式样本12份按各自generation/pattern_base独立重建320B PCM，CRC均匹配。G第二代
+没有正式帧/没有播放轴，因此也无补零决定，zero0不是交付成功或缺失0。T第一代的
+正式138-消费133=5次正常STOP尾取消；第二代故障尾取消0，不混为空口损失。
+生成跨度仅first-last，T第二代最后生成到rearm首次观测close之间不算持续供给时间。
+两端时钟没有校准，不相减，也不据局部消费记录推断E2E。
+
+直接故障：G CORE origin1/result-8、last_rx_us=streaming_since_us=9762474，故障时
+10763691，间隔1001217us。该last_rx由START初始化；新分代证据证明G第二代正式RX0，
+不能称为最后成功收包的物理时刻。无待控制事务，不是START响应超时。T CORE origin2/
+result-3通知退出，clock_valid0，不能跨端推定先后或命名CRC/MIC。G RX_NATIVE生命周期
+queued234/delivered222/stale12/overflow18/high12，T overflow0；它们并未按代带时刻，
+不能把全部18次直接归到第二代或宣称底层无线故障。该轮G native RX→Host仍需追查。
+T第二代135接受不等于135实际发射；原生TX仍需分代关联，不能凭G无正式RX断言空口丢失。
+
+TX两端新PHY记录before2/after11/faults0，最终本地描述符字段一致；本轮RF0。
+499原生已编程全部安全退休；公开838=498 UNCONFIRMED+334本地过期+2取消+4其它失败。
+T原生提交257含1次未编程取消，编程256；不能将cancel2全部解释为已发射PDU。
+正式454=消费449+正常STOP尾取消5，补零272单列，不把计数闭合写成逐帧归因。
+两板已8db候选故障parked/core gen3、资源/队列/公开池0、credit2、worker删除/释放、
+CPU恢复；不是正常第二代STOP/RELEASE、再次START或自动恢复通过。
+
+证据入口：
+ artifacts/ws63-audio/readiness-fault-stream-20261121-r1/（冻结计划/命令/写入/原UART/快照）
+ artifacts/ws63-audio/control-fault-stream-01-g301-20261121-r1/（原control-result FAIL）
+ artifacts/ws63-audio/fault-stream-hardware-20261121-r1/summary.json（原回放/独立CRC/分代）
+ artifacts/ws63-audio/fault-stream-history-20261121-r1/（源/SDK/模型/最终ELF/预算，seal封存）
+源和边界历史已从软件推进到本轮实板，但无线唯一封装、TX空口结果、第二代供给/
+接收断档根因和自动恢复未完成；第二轮未执行，不能宣称该观测已完成两角色硬件验收。
+下一复用既有STOP/native队列及Host阶段记录，补同一代TX装载/退休与RX入队/取出/准入
+的边界，先分开“对端未下交/未取出/拆头重组/周期或Host拒绝”。不增加PCM队列、
+不放宽cache/r1/2ms/credit/时隙；不要用下一批软件模型长期替代可执行的有界实板判别。
