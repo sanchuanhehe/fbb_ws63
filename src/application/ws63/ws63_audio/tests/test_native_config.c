@@ -73,7 +73,8 @@ static uint32_t sync_update[4];static int sync_result;
 alignas(4) uint8_t g_es_env[132];
 static alignas(4) uint8_t scheduler_nodes[8][32],scheduler_config[8][72];
 static int scheduler_probe,scheduler_corrupt,destroy_result,scheduler_hidden;
-static unsigned scheduler_publications;
+static unsigned scheduler_publications,scheduler_reads,native_scheduler_reads;
+static unsigned native_scheduler_damage;
 static uint64_t scheduler_read_advance;
 void native_evt_task_gle_iob_end_process(void *env)
 {
@@ -87,6 +88,7 @@ int es_elt_cmp_task_id(const void *a,const void *b)
 void *list_locate(void *head,int (*compare)(const void *,const void *),const void *id)
 {
     assert(irq && head==g_es_env+32 && compare==es_elt_cmp_task_id);
+    ++scheduler_reads;
     if(scheduler_read_advance)local_us=scheduler_read_advance;
     if(scheduler_hidden)return NULL;
     for(unsigned i=1;i<8;i++)if(active[i] && compare(scheduler_nodes[i],id))return scheduler_nodes[i];
@@ -176,6 +178,7 @@ int native_evt_task_gle_iob_start_cbk(void *task,const void *info)
 {
     assert(task && info);++event_starts;
     uint8_t *e=environments[*(uint16_t *)task];
+    native_scheduler_reads=scheduler_reads;
     if(e[49] && !(rd32(e+80)&1u) && (uint16_t)(rd16((const uint8_t *)info+8)-rd16(e+150))%e[49]==0) {
         before_base=native_base(e); /* config SED before increment */
         wr16(e+164,(uint16_t)(rd16(e+164)+e[49]+(counter_corrupt==1?1u:0u)));
@@ -188,6 +191,11 @@ int native_evt_task_gle_iob_start_cbk(void *task,const void *info)
         uint16_t id=*(uint16_t *)task;
         uint16_t *s=(uint16_t *)(ws63_test_em+g_em_comm_sed_offset+196u*id);s[14]^=1;
     }
+    /* Opaque original callback may change the software scheduler/identity.
+     * The production post-native check must use a fresh view, never the
+     * pre-native installation snapshot. Only enabled at the target below. */
+    if(native_scheduler_damage==1)scheduler_hidden=1;
+    if(native_scheduler_damage==2)wr32(scheduler_config[*(uint16_t *)task]+4,321);
     return event_result;
 }
 static int expected_native_status;
@@ -394,6 +402,7 @@ static void reset(void)
     guard_calls=0;guard_pre=guard_post=AUDIO_OK;
     event_result=event_corrupt_map=0;counter_corrupt=0;formal_live=1;first_check_result=AUDIO_OK;first_checks=0;
     scheduler_probe=scheduler_corrupt=destroy_result=scheduler_hidden=0;scheduler_publications=0;
+    scheduler_reads=native_scheduler_reads=native_scheduler_damage=0;
     scheduler_read_advance=0;
     eeq_model=eeq_result=eeq_bad_count=0;eeq_calls=0;
     memset(scheduler_nodes,0,sizeof(scheduler_nodes));memset(scheduler_config,0,sizeof(scheduler_config));
@@ -1812,6 +1821,8 @@ static void period_model(const char *mode)
     if(!strcmp(mode,"pending"))scheduler_config[period_task][70]=1;
     if(!strcmp(mode,"wrong-time"))++request.tick;
     if(!strcmp(mode,"native-error"))event_result=-7;
+    if(!strcmp(mode,"native-list-hidden"))native_scheduler_damage=1;
+    if(!strcmp(mode,"native-schedule-corrupt"))native_scheduler_damage=2;
     if(!strcmp(mode,"cancel")) {
         uint8_t info[12]={0};wr32(info,request.tick);wr16(info+8,4);wr16(info+10,20);in_irq=1;
         assert(evt_task_gle_iob_cancel_cbk(environments[period_task],info)==0);in_irq=0;
@@ -1821,18 +1832,24 @@ static void period_model(const char *mode)
 #endif
         goto cleanup;
     }
-    unsigned before=event_starts;
+    unsigned before=event_starts,reads_before=scheduler_reads;
     int good=!strcmp(mode,"normal") || !strcmp(mode,"repeat") || !strcmp(mode,"phase") || !strcmp(mode,"observer");
+    int native_invoked=good || !strcmp(mode,"native-error") || native_scheduler_damage;
     tracking_apply(period_task,request.tick,20,4,good?0:!strcmp(mode,"native-error")?-7:-1);
-    assert(event_starts==before+(unsigned)(good || !strcmp(mode,"native-error")));
+    assert(event_starts==before+(unsigned)(native_invoked!=0));
+    if(good || native_scheduler_damage) {
+        assert(native_scheduler_reads>reads_before && scheduler_reads>native_scheduler_reads);
+        printf("PERIOD_VIEW_READS before_native=%u after_native=%u\n",
+            native_scheduler_reads-reads_before,scheduler_reads-native_scheduler_reads);
+    }
     assert(ws63_native_iob_period_read(&period_token,&status)==AUDIO_OK);
 #ifdef WS63_AUDIO_NATIVE_PERIOD_COST
-    if(good || !strcmp(mode,"native-error")) {
+    if(native_invoked) {
         assert(status.cost.mask==31 && !status.cost.invalid && status.cost.in_interrupt==1);
         for(unsigned n=0;n<5;n++)assert(status.cost.stamp[n] && (!n || status.cost.stamp[n]>=status.cost.stamp[n-1]));
         assert(status.cost.stamp[0]<=status.programmed_us && status.programmed_us<=status.cost.stamp[1]);
         assert(status.cost.native_result==(!strcmp(mode,"native-error")?-7:0));
-        assert(status.cost.wrapper_result==(!strcmp(mode,"native-error")?-7:0));
+        assert(status.cost.wrapper_result==(!strcmp(mode,"native-error")?-7:native_scheduler_damage?-1:0));
     } else {
         assert(status.cost.mask==1 && !status.cost.invalid); /* failure did not invent later edges */
     }
@@ -1844,7 +1861,12 @@ static void period_model(const char *mode)
             assert(status.checkpoint==(!strcmp(mode,"guard-busy")?WS63_PERIOD_GUARD:WS63_PERIOD_SCHEDULE_READ));
             scheduler_hidden=0; /* only modeled visibility, not native destruction */
         }
-        assert(status.configured==(unsigned)!strcmp(mode,"native-error"));
+        assert(status.configured==(unsigned)(!strcmp(mode,"native-error") || native_scheduler_damage));
+        if(native_scheduler_damage) {
+            assert(status.checkpoint==WS63_PERIOD_NATIVE_FIELDS);
+            assert(status.fault==(native_scheduler_damage==1?AUDIO_E_STATE:AUDIO_E_DATA));
+            scheduler_hidden=0;native_scheduler_damage=0;period_end(4);
+        }
         if(!strcmp(mode,"old-ref"))period_end(3);
         if(!strcmp(mode,"native-error")) {event_result=0;period_end(4);}
         goto cleanup;

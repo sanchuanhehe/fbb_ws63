@@ -915,3 +915,39 @@ SED identity条件；原厂callback之后的fresh read必须保留。不能跨�
 6f6270f5a1269ba2834445e3abf402150182e7247ec6020dae98bb7b8f112b31、
 1f2bfab39000b1ced11c6bf5ffb013f9b9f56199d0e5869a456d379e50bd78bd，均匹配已冻结候选
 和擦除填充，首尾CPU running。封存只证明列举输入完整性，不授予原FAIL通过。
+
+## 2026-11-21 同调用调度视图复用：首次新事件安装去一次CPU链表读取
+
+承接6795fc6f的407～455us安装墙钟，不以观测最大值当上界。仅修改
+ws63_native_iob_config.c：把原period_fields的完整判据提取period_view_fields；
+period_install使用同次最终guard后成功读出的v，写CPU period后执行同一判据和
+fresh period_identity/PHY/SED读取。period_programmed仍经period_fields重新遍历
+primary软件调度表，原厂native callback后的状态不能沿用先前v。
+
+复用边界：外层START IRQ排除仍持有。v来自post-guard、post-crypto、post-old-EEQ、
+post-time检查的ws63_native_schedule_read。此后无应用/native writer调用，只调用
+原TCXO getter、PHY/SED/scalar getter和本owner的CPU period/phase/status写入。
+ws63_native_scheduler.c/read_locked遍历CPU SRAM g_es_env+32，不是异步硬件寄存器。
+不跨调用存储view，不在guard之前缓存，不改变任何predicate、返回/清退语义、时间
+点或deadline。后续若插入可重入writer/解IRQ操作必须重新取得v，不能机械沿用本优化。
+
+证据period-view-20261121-r1/tcxo-{ROM,HAL-ROM}.asm钉住既有ROM SHA22d92f...，
+uapi_tcxo_get_us 10d34a→10d2f4取得计数、10d4a8取得除数；count经原函数表间接调用
+HAL getter，正常v150 getter10d42c只刷新/轮询TCXO并10d488读取计数，不写调度表。
+这不是完整ROM/异常回调无副作用证明，不把源码getter当所有未知运行配置的验证；
+保持原版本/固定Controller接入与全部IRQ/身份约束。原厂callback之后必须fresh read
+也是为不将opaque外部调用错误纳入这个局部无writer范围。
+
+实际C/原scheduler适配组合：normal和phase在首事件从before_native=2/after_native=1
+变为1/1。fixture仅统计原list_locate调用；不往生产数据面加计数/日志。新增native
+回调隐藏primary项和改period两类反例，均在NATIVE_FIELDS拒绝，并走原END/destroy
+后安全释放，证明没有把pre-native快照误用到回调后。原read-expire/read-clockback、
+reentrant guard/destroy/security/parent/stop/nonce/old-EEQ/cancel/repeat/16及30bit回绕
+保持，未删除重验证。38项选定和1626项完整实际C回归（clang ASan/UBSan/default
+LSan）通过；时钟、allocator、Controller/originalcallback仍为fixture，不是硬件。
+原baseline/candidate stdout、完整命令/日志/source SHA见period-view-20261121-r1。
+
+本节点尚未SDK/烧录或证明LATE根因消除，旧LATE/第二代RX0/正式交付缺口不结案。
+下一构建同baseline双SDK，保留五mark observer及其扰动，固定两角色各一轮、两段
+名义3s、40s仅UART观察、0重试/原安全门禁首失败停。与上一批只作有限描述对照，
+非随机配对性能结论；不改BODY/align4/EM保护、cache/r1/2ms/credit或无线参数。

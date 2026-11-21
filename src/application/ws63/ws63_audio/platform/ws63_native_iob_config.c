@@ -448,15 +448,18 @@ static int period_identity(const binding *b)
 /* Called only from the owned START path while IRQs are excluded. A future
  * tuple may be consumed in advance; only the ORIGINAL expanded event identity
  * permits the CPU-side period write. No timing/PHY initializer is called. */
+static audio_result period_view_fields(binding *b,uint32_t period,const ws63_native_schedule_view *v)
+{
+    unsigned i=(unsigned)(b-slots);
+    return v->node==period_program[i].node && v->configuration==period_program[i].configuration &&
+        !v->pending && v->period==period && get32(b->env+100)==period &&
+        v->duration8_us==(uint32_t)b->config.reservation_ticks*125u &&
+        v->duration12_us==v->duration8_us && period_identity(b)?AUDIO_OK:AUDIO_E_DATA;
+}
 static __attribute__((noinline)) audio_result period_fields(binding *b,uint32_t period)
 {
     ws63_native_schedule_view v;audio_result r=ws63_native_schedule_read(b->env,&v);
-    if(r!=AUDIO_OK)return r;
-    unsigned i=(unsigned)(b-slots);
-    return v.node==period_program[i].node && v.configuration==period_program[i].configuration &&
-        !v.pending && v.period==period && get32(b->env+100)==period &&
-        v.duration8_us==(uint32_t)b->config.reservation_ticks*125u &&
-        v.duration12_us==v.duration8_us && period_identity(b)?AUDIO_OK:AUDIO_E_DATA;
+    return r==AUDIO_OK?period_view_fields(b,period,&v):r;
 }
 #if defined(WS63_AUDIO_IOB_UPDATE_ENABLED) || defined(WS63_AUDIO_PERIOD_INSTALL_TEST)
 #define PERIOD_CHECKPOINT(p, step) ((p)->checkpoint=(uint8_t)(step))
@@ -562,7 +565,13 @@ static __attribute__((noinline)) audio_result period_install(binding *b,const ui
     p->local_tick=get32(info);p->event=get16(info+8);p->fine=(uint16_t)(get16(info+10)%125u);
     p->programmed_us=now;p->configured=1;*installed=1;
     PERIOD_CHECKPOINT(p,WS63_PERIOD_FIELDS);
-    if(p->packet_after!=p->packet_before || period_fields(b,r->period)!=AUDIO_OK)return p->fault=AUDIO_E_DATA;
+    /* Reuse this call's post-guard primary SOFTWARE scheduler view. The outer
+     * IRQ exclusion has not ended and no native/user writer ran since the
+     * read: only TCXO/PHY reads and our CPU period stores. Recheck the full
+     * original field predicate and live SED identity, without traversing the
+     * same CPU-owned list again. Never retain this view across callbacks:
+     * period_programmed() below deliberately obtains a fresh post-native one. */
+    if(p->packet_after!=p->packet_before || period_view_fields(b,r->period,&v)!=AUDIO_OK)return p->fault=AUDIO_E_DATA;
     return AUDIO_OK;
 }
 static __attribute__((noinline)) audio_result period_programmed(binding *b,const uint8_t *info,int result)
