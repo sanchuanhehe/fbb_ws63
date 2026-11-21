@@ -4305,3 +4305,11 @@ PAIR拒收，不能全叫无线丢失或逐帧结案。44准入迟/8派发晚/12
 STOP取消/1030补零均不变。复用rx_custody_evidence新增纯文件分账，13相关/1664全
 工具通过，冻结实际重放四JSON字节同；未新增C/SDK/实板轮次。详post-phase-budget.md
 及rx-pipeline-boundary-20261121-r2。保留源2.987856..3.049959s/段和全部质量FAIL。
+
+2026-11-21 coupler RF就绪续核：不停核/复位AP1双读309的4MiB均与原厂测备份一致，
+SHA a623d76a...；E310生产owner空闲但无RX2 voltage2/3，当前8MS/s/3MHz/RX0 50dB
+不冒充计划16MS/s/10MHz/RX2 0dB。11恢复资产和原索引全部匹配，未改参考树/设备。
+309临时应用写入/nRESET与恢复授权仍待原问题答复；之后交接既有OEM RAM RX2、
+检查读回/恢复再执行已冻结四轮，不要求换RF接线，不以UNKNOWN笼统延期。正常
+IOB309/RF/关联包仍0；当前音频板为cancel-trace round02 T305/G301且已退休。详
+sync-frame-contract.md及rf-coupler-readiness-20261121-r2。范围与完整goal不变。

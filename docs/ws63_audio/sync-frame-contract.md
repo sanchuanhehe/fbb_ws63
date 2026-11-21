@@ -4438,3 +4438,59 @@ all-normal门禁停止，反向未跑、0重试，未推广。两板仍经BODY/�
 source-host-job-budget.md最新节。309临时应用改写授权仍待答，复用已准备备份/恢复及
 OEM RX2接入，不要求改线；具体许可解除后接原已冻结正常IOB+被动RF四轮，而非把
 这个未推广候选或未知封装解释变成长期前置。高目标及M0～M5继续未完成。
+
+### 2026-11-21 就绪续核：当前所有者与未变更的 309，不重复要求改线
+
+本次起点HEAD ff24b07c，原外来.gitignore及20个iso_probe文件未修改/暂存；没有
+活动audio/参考SDK/E310构建或采样进程。此前e7959814/628ab5ad两角色CANCEL诊断
+已在2/2、0重试正常退休；不是被本次检查中断。音频板最新实际安装为T305 node1
+sign881ad12f330ecf748e00f798961ee11a74c7cbcee9b4252f4a5b7338857c7282、G301 node2
+sign0a331df5502a1189dcef7a31671138dbe8bfa39a828418651dfd186c97a8836c，使用cancel-
+trace round02的实际ELF/回执。两轮源/质量/资源结果详native-event-anomaly.md，
+不拿这些镜像替换此前已冻结、正等待309授权的RF A候选或篡改其计划。
+
+在真实主机上完成以下**只读**核查，结果在artifacts/ws63-audio/
+rf-coupler-readiness-20261121-r2，未对309/E310做烧录、复位、停核或配置写入：
+
+- 309以精确adapter serial连接、禁用Flash算法与所有服务口，仅AP1双读0x200000
+  起4MiB。两份SHA均a623d76a797f11940dccce1e825abcdc5ddf1b115ca8dca7321a8752bfa37163，
+  与r1备份完全一致。仍是已核过的厂测8ee75b1f.../Controller bfedcd51...，不是
+  音频Controller017a773c...；不能把厂测AT发射换名为正常IOB。原始私有备份0600。
+- 复核r1的22输入索引和扩展恢复索引，全部匹配；11项OEM/生产RAM恢复资产也逐项
+  重算匹配。原应用恢复区[0x230000,0x3d6000)的1728512B镜像仍SHA
+  1b9cc861727a45d83d3f1453eb8f76662270c038447028fef7d0321addbbeacf。
+- 固定主机pin的SSH只读：E310仍kernel6.12.77/原boot，生产packet owner报告
+  busy0/idle1/error0，packet_delivery count/reserved0。实际scan_elements没有
+  voltage2/3；当前不是既有OEM2R2T接收入口。生产当前读回8MS/s、3MHz、RX0 manual
+  50dB、LO2450MHz、ENSM alert，**不是**计划16MS/s、10MHz、RX2 manual0dB、2441MHz。
+  没有把请求配置填成读回值，也未试图在生产owner旁并行创建另一RX采样器。
+- 309 AP1实际连接成功，VTarget3.3V。历史独立boot绑定的UART USB1-2.1.4.3仍为
+  ttyUSB3；本次仅读拓扑，没有打开串口或产生新boot来冒称重建绑定。E310稳定串口
+  Digilent210279851331 if01仍为ttyUSB5；if00对应ttyUSB4，不当作已核UART控制台。
+
+DBDC3000500600C Input/Output/Cu的用户接线确认继续有效；不要求迁移到301/305。
+目录标称0.5～6GHz/30dB/14dB方向性和AD9361绝对额定的来源、逐频S参数缺失及
+Cu本地TX/天线入射的方向差异沿用本节既有记录，不假装本次已测耦合或RX2电平。
+首样仍固定0dB、实际功率/配置读回与削顶审查；当前生产50dB读数不当成采样条件。
+
+最小解除条件仍是具体两项：
+1. 已提出的309临时音频应用同范围烧录/nRESET及原区恢复授权收到明确答复。
+   301/305授权不扩展到309，当前答复仍待收；不通过RAM注入绕过这个写入边界。
+2. 在新鲜owner/USB独占检查后，按已核RAM入口交接E310到OEM RX2，真实检查
+   voltage2/3、80MHz参考、loopback/DDS/buffer静止及LO/rate/BW/gain读回，结束恢复
+   生产镜像并核对新boot/owner。现有资产匹配不是本次RAM交接/恢复已通过。
+
+条件满足即执行已有pcm-coupler-rf.json四轮G309/T301、G301/T309交替各2轮，
+每端两段名义3s、40s观察、0重试，IQ窗口及媒体/参数全部保持。实际源时长从正式
+SOURCE_RUN/CYCLE_SOURCE读，缺触发不补跑。接收薄适配已经具备，不再先追加一批
+纯软件组合测试。参考ws63_rx2_capture.py只作IIO/摘要原语，绝不调用factory AT/main；
+其summarize明确不解码。现有PSK同步/PHY/FEC/CRC原语也须依据实际profile、信道和
+包身份使用，不能照搬factory期待载荷；加密正文/MIC无合法上下文时保持未知。
+
+本轮正常IOB309硬件0轮、源0s、IQ0、CRC合格RF包0、精确TX/RF/RX关联0。
+软件3B BODY责任已有证据；链接态2B身份、条件类型索引的唯一线上生成/剥离仍
+未闭合，不为利用P0−2而改封装。align4/EM/容量/MIC/原地址/退休保护全部保留。
+就绪原始命令/终态PID、两份Flash、E310真实inventory和USB拓扑完整保存；15文件
+verification-index.json SHA dc9c2495cc0ba8657a0653be8b74b75236b3d37bb9ab9a5f14ebe71c77344c47。
+这是实机只读就绪验证，没有新SDK/正常IOB/RF采集通过结论；高格式低时延、AUTO、
+安全恢复、普通SLE、长测与M0～M5继续ACTIVE。
