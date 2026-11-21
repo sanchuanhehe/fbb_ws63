@@ -423,3 +423,53 @@ CPU恢复；不是正常第二代STOP/RELEASE、再次START或自动恢复通过
   interpretation. No fault => no live snapshot, not proof gap fixed. If fault,
   independently decode live metadata and original history/CRC/quality results.
   hardware not yet executed at this freeze; original FAIL and all M0-M5 ACTIVE.
+
+2026-11-21 fault-live first actual hardware (source5e1d3301, frozen1c7e425e):
+  Planned2, executed1 G301/T305, role-swap2 not executed,0 retries. Both new
+  application flashes succeed. No startup breakpoint, RF or wire/cache/r1/2ms/
+  credit/slot change. Original122 frozen observer files hash-match; full replay
+  equals original control-result FAIL. No core FAULT and no FAULT_LIVE snapshot
+  emitted. The capture's actual hardware callback path remains UNEXERCISED.
+  Original G301 generation2 RX0 not reproduced: G formal224/192, T117/169.
+  Native G first LATE event/group81, matching captured program identity,
+  parent1/child1/installation1; final normal637/late1 versus Tnormal638. Raw
+  callback CPU time unavailable; latest-program map revision2/effective58080
+  is not a callback timestamp or air-failure cause. This stops later rounds.
+  Fixed matrix not extended after failure, no retry or cherry-pick.
+  Actual source first-last us T2988292/2991554,G3061549/3041411; generated
+  T300/300,G307/305.40s only observer, not sustained PCM duration.
+  Formal702=consume697+normal local STOP cancellation5; zero482 independent.
+  G drain tail eligible2+1 consumed3; T immediate local policy cancels5 in
+  second cycle (first tail empty), not loss or consumption. Native RX FIFO
+  high1/full0 both, unlike old Gfull18; no causal inference or old-gap closure.
+  Formal bad/duplicate/ISR counters0;16 retained formal callback CRC samples
+  independently reconstructed from standard320B PCM ramp, not RF content.
+  Public1212=746UNCONFIRMED+465local expiry+1other failed;746native programmed/
+  returned/collected, not air success. All pools/queues/TXPD/buffers0,credit2,
+  crypto workers retired,CPUs resumed. Normal STOP/START and RELEASE observed;
+  automatic fault recovery not exercised. Finite Host stack G3912/T3608 of
+  8192B, overflow0 at sampled phases; FAULT path not sampled or bounded.
+  RF captures/CRC/unique TX-RF-RX joins0 this batch, not replacing prior8MCS10
+  CRC packets. Header ownership/MIC/calibrated E2E/AUTO/long tests remain open.
+  Artifacts fault-live-20261121-r1/hardware-summary.json, original-replay.json,
+  independent-review.log, matrix-plan/terminal-state, selected UART, SDK-final-
+  ELF.json, flash-fault-live-01-{23121301,23121305}-20261121-r1 metadata and
+  control-fault-live-01-g301-20261121-r1 original files preserve all evidence.
+  Next prioritise existing native LATE program/scheduling evidence and original
+  second-stream RX gap; once-on-FAULT instrument ready, not a reason to append
+  endless model/hardware retries. No data-policy fix claimed from this batch.
+
+  Post-retirement AP1 full application readback, no halt/reset/write:301 and
+  305 each[0x230000,0x3d9000) match exact signed image+erased padding, CPUs
+  running before/after. Readback SHA3014dd1f6e4e2f63651975081cce673d7548b1ce7027dc4fc4239d6dd94b7c44414,
+  305ed29de5305ee008cb8f94095bfd24f099ac78eb1cb180f67fef53597db1c0cec.
+  Original reader installed_image_proven=false retained, not rewritten by new
+  external readback. Current301node2/G and305node1/T keep5e candidates;309 keeps
+  previous8db node1. No active flash/UART/RF process left by this batch.
+  Sealed2538files/243718259B, input index46c42f7c3cce06296ddb91b6946d579fb6f99f0a84adffec862781d4e4f2efbf,
+  sums6a1d320e0aa478757cdb19cb948bc03ae6f6017b6ec645809a9382a1d888d8c0;
+  independent sha256sum second pass0. Seal also retains failed corrected-watch
+  prehost evidence and its raw UART. Reproduce decode/old quality using frozen
+  campaign reader, source/CRC/stack review under fault-live root; source5e,
+  freeze1c7e425e. Existing .gitignore SHA23be6034... and20 untracked iso_probe
+  research files remain untouched/uncommitted. M0-M5/high-format/AUTO ACTIVE.

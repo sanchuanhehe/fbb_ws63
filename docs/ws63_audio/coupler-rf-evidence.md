@@ -477,3 +477,9 @@ followed by actual standard identity/MIC/same-packet delivery closure, not anoth
 unbounded RF or software-only campaign. The new bounded observer byte-format
 fix still needs a newly frozen hardware boundary test; old rejected watch is
 not a pre-cleanup snapshot or root-cause proof. No current device process remains.
+
+2026-11-21 后续授权记录：用户明确“允许直接烧写，不需要临时”及“这几个板子都能烧写”。
+本会话23121301／23121305／23121309可直接烧写音频应用并保留，不要求309恢复原厂
+应用。仍先核对真实应用分区、当前设备所有权、备份和退休边界；不扩展到启动器、
+校准、NV、eFuse或其他设备，也不改变耦合器/E310物理接线。本次fault-live只写301/
+305，309继续保留前轮8db node1音频候选，未操作309或E310。既有原始备份继续保留。

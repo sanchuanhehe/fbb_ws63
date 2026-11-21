@@ -7513,3 +7513,17 @@ watch-core-boundary-20261121-r1/summary.json。下一以既有FAULT任务回调�
 停后轮。现301/305静止/CPU运行可立即烧写验证；309已授权保留音频但本批不使用。
 证据fault-live-20261121-r1/SDK-final-ELF.json；第二代断档/安全恢复/标准封装同包/
 AUTO及高目标M0-M5仍ACTIVE。实际源时长和硬件结果待本批记录，不算提前通过。
+
+2026-11-21 fault-live固定2轮执行G301/T305第一轮后，G原生LATE81触发门禁，
+角色交换未执行/0重试；两代正式RX均有进展，原第二代RX0本轮未复现，但无core
+FAULT、清理前快照硬件未触发。正式702/消费697/STOP取消5/补零482；16回调CRC
+独立匹配，746原生安全退休，credit2/资源0/worker释放/CPU恢复。源实际每段
+2.988292～3.061549s，不是40s持续。122冻结observer全量重放相同，原质量FAIL保留。
+Host栈有限峰G3912/T3608B/8KiB，无越界，不证FAULT峰值。详endpoint-rearm及
+fault-live-20261121-r1/hardware-summary.json。下一优先LATE实际调度与原RX断档，
+不更改媒体门槛/缓存/credit/无线，所有高目标/AUTO/安全恢复/M0-M5保持ACTIVE。
+
+收尾：301/305无暂停AP1整段[230000,3d9000)分别匹配当前5e候选+擦除padding，
+CPU运行；309保留旧8db不动。2538输入/243718259B双校验封存，索引46c42f7c...，
+完整路径见endpoint-rearm。保留原验收installed_image_proven=false，与新增外部读回
+分开报告。未修复的断档、LATE、UNKNOWN和补零/时延、安全恢复/第三方/长测继续。
