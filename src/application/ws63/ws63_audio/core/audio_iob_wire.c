@@ -55,10 +55,18 @@ static int fields(const audio_iob_wire *v,audio_iob_wire *decoded,uint8_t *bytes
         int reserved=f[n].offset==sizeof(*v);
         if(!read && !reserved) memcpy(&x,(const uint8_t *)v+f[n].offset,sizeof(x));
         if(!read && x>f[n].max) return 0;
-        for(unsigned i=0;i<f[n].bits;i++,(*bit)++) {
-            size_t at=*bit/8; unsigned shift=(unsigned)(*bit%8);
-            if(read) x|=((uint32_t)(bytes[at]>>shift)&1u)<<i;
-            else bytes[at]|=(uint8_t)(((x>>i)&1u)<<shift);
+        /* Same LSB-first schema, including partial/reserved bytes. Process
+         * only the current byte's portion: no unaligned/native-word access,
+         * shift by32 or cross-call validation cache. Staged output and both
+         * range checks retain their original failure/rollback semantics. */
+        for(unsigned i=0;i<f[n].bits;) {
+            size_t at=*bit/8;unsigned shift=(unsigned)(*bit%8);
+            unsigned take=8u-shift,left=f[n].bits-i;
+            if(take>left)take=left;
+            uint32_t mask=(1u<<take)-1u;
+            if(read)x|=(((uint32_t)(bytes[at]>>shift))&mask)<<i;
+            else bytes[at]|=(uint8_t)(((x>>i)&mask)<<shift);
+            i+=take;*bit+=take;
         }
         if(x>f[n].max) return 0;
         if(read && !reserved) memcpy((uint8_t *)decoded+f[n].offset,&x,sizeof(x));

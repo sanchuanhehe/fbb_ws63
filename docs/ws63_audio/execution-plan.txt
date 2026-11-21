@@ -7388,3 +7388,11 @@ normal/0 LATE-CANCEL，四端source0且完整，正向来源未触发，旧故�
 7输出新鲜目录逐字节复现、2840输入封存见native-event-anomaly.md/cancel-source-
 hardware-20261121-r2。下一回source/Host窗口与正常协议，不把CANCEL等待变前置；
 RF309授权待答、RF0，高格式低时延/AUTO及M0～M5仍ACTIVE。
+
+2026-11-21 当前小里程碑仅优化控制codec逐bit热点：字段表/报文/准入及所有媒体参数不变，
+448→73仅算法片段数。固定旧Git实际C等价21774编码/5182000解码/1728别名及15现有
+ASan/UBSan/默认LSan回归通过，非SDK/板端/RF；501项源码/证据索引SHA97fb17bf...
+见source-host-job-budget.md及wire-codec-software-20261121-r1/r2。下一两SDK冻结再固定
+两角色单变量实板，不追加无关模型。耦合器309应用写入/nRESET/恢复明确授权仍待答，
+原冻结正常IOB+RF四轮未执行；RX2入口已实测恢复，不改线、不以就绪control替代RF。
+当前T305/G301仍为cancel-source round02真实镜像且静止；高格式低时延/AUTO及M0～M5 ACTIVE。

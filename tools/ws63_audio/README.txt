@@ -8782,3 +8782,15 @@ raw word12/16当CPU时间。SDK的cancel-source-link-audit.json检查真实有�
 pcm-cancel-source.json；实际设备操作仍通过既有301/305授权工具及资源静止门禁。
 测试：python3 -m unittest discover -s tools/ws63_audio -p test_cancel_source.py -v；
 原库身份/模型边界/复现命令及证据在docs/ws63_audio/native-event-anomaly.md最新节。
+Control-wire codec equivalence (offline, no flash/reset/device changes):
+  python3 tools/ws63_audio/wire_codec_equivalence.py artifacts/ws63-audio/NEW
+Requires Python3, local Git history at45b810103, /usr/bin/clang and its sanitizers.
+Compares the actual current C with that pinned original C, namespaced only in
+generated artifacts; no second maintained codec. Inputs: current codec/header/
+test and exact original SHA. Output: source/header snapshots, compiler argv and
+identity, process terminal status, ASan/UBSan/default-LSan logs, binary hash and
+field/boundary/alias comparison counts. Requires a new directory; no overwrite,
+retry or process timeout. A restricted ptrace sandbox may reject LSan: retain
+that failure and run through the normal authorized host executor, not disable it.
+This concerns control opcodes1e/22..26, NOT the periodic3B media BODY. The448→73
+ESTABLISH loop count is algorithmic work, not measured CPU time or a WCET bound.
