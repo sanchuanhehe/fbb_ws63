@@ -73,12 +73,19 @@ static int shifted(uint64_t base,int64_t delta,uint64_t *out)
     }
     return 1;
 }
-/* Private arithmetic after the exact immutable sample/reference was checked.
- * No validated object survives this synchronous call or replaces live owner
- * checks. Each target retains its own distance, rate and endpoint guards. */
-static inline __attribute__((always_inline)) audio_result task_target(const audio_radio_task_sample *s,audio_radio_instant mapped,
-    audio_radio_instant target,const audio_radio_task_limits *l,audio_radio_task_window *out)
+audio_result audio_radio_task_project(const audio_radio_task_sample *s,uint32_t generation,
+    uint64_t now,audio_radio_instant target,const audio_radio_task_limits *l,audio_radio_task_window *out)
 {
+    if(!s || !l || !out || !generation || target.coarse>AUDIO_RADIO_MASK || target.fine_us>=125u ||
+       !l->max_distance_us || l->max_distance_us>1000000u || l->rate_error_ppm>1000000u ||
+       l->association_error_us>0xffffffu || l->read_error_us>0xffffffu)return AUDIO_E_ARGUMENT;
+    if(!s->before_us || s->after_us<s->before_us || s->after_us-s->before_us>1000u)return AUDIO_E_DATA;
+    if(now<s->after_us || now-s->after_us>AUDIO_RADIO_REFERENCE_MAX_AGE_US)return AUDIO_E_STALE;
+    audio_radio_instant mapped;
+    audio_result result=audio_radio_unproject(&s->reference,generation,s->after_us,
+        (audio_radio_instant){s->local_tick,0},&mapped);
+    if(result!=AUDIO_OK)return result;
+    if(mapped.coarse!=s->remote.coarse || mapped.fine_us!=s->remote.fine_us)return AUDIO_E_DATA;
     uint32_t distance=(target.coarse-mapped.coarse)&AUDIO_RADIO_MASK;
     int64_t ticks=distance;if(distance>=UINT32_C(0x20000000))ticks-=(INT64_C(1)<<30);
     int64_t delta=ticks*125+target.fine_us-mapped.fine_us;
@@ -96,46 +103,4 @@ static inline __attribute__((always_inline)) audio_result task_target(const audi
        low<125u+margin || margin>UINT64_MAX-high)return AUDIO_E_DATA;
     audio_radio_task_window value={low-125u-margin,high+margin,delta,(uint32_t)margin};
     *out=value;return AUDIO_OK;
-}
-
-audio_result audio_radio_task_project(const audio_radio_task_sample *s,uint32_t generation,
-    uint64_t now,audio_radio_instant target,const audio_radio_task_limits *l,audio_radio_task_window *out)
-{
-    if(!s || !l || !out || !generation || target.coarse>AUDIO_RADIO_MASK || target.fine_us>=125u ||
-       !l->max_distance_us || l->max_distance_us>1000000u || l->rate_error_ppm>1000000u ||
-       l->association_error_us>0xffffffu || l->read_error_us>0xffffffu)return AUDIO_E_ARGUMENT;
-    if(!s->before_us || s->after_us<s->before_us || s->after_us-s->before_us>1000u)return AUDIO_E_DATA;
-    if(now<s->after_us || now-s->after_us>AUDIO_RADIO_REFERENCE_MAX_AGE_US)return AUDIO_E_STALE;
-    audio_radio_instant mapped;
-    audio_result result=audio_radio_unproject(&s->reference,generation,s->after_us,
-        (audio_radio_instant){s->local_tick,0},&mapped);
-    if(result!=AUDIO_OK)return result;
-    if(mapped.coarse!=s->remote.coarse || mapped.fine_us!=s->remote.fine_us)return AUDIO_E_DATA;
-    return task_target(s,mapped,target,l,out);
-}
-
-static int task_alias(const void *a,size_t an,const void *b,size_t bn)
-{
-    uintptr_t x=(uintptr_t)a,y=(uintptr_t)b;
-    return an>UINTPTR_MAX-x || bn>UINTPTR_MAX-y || (x<y+bn && y<x+an);
-}
-audio_result audio_radio_task_project3(const audio_radio_task_sample *s,uint32_t generation,
-    uint64_t now,const audio_radio_instant target[3],const audio_radio_task_limits *l,
-    audio_radio_task_window out[3])
-{
-    if(!s || !target || !l || !out || task_alias(s,sizeof(*s),out,3u*sizeof(*out)) ||
-       task_alias(target,3u*sizeof(*target),out,3u*sizeof(*out)) ||
-       task_alias(l,sizeof(*l),out,3u*sizeof(*out)))return AUDIO_E_ARGUMENT;
-    audio_radio_task_window staged[3];
-    /* First projection performs all original generation/freshness/reference
-     * validation. Inputs and now are identical for the next two projections;
-     * never cache that validation across calls, IRQs or negotiated updates. */
-    audio_result r=audio_radio_task_project(s,generation,now,target[0],l,&staged[0]);
-    if(r!=AUDIO_OK)return r;
-    for(unsigned i=1;i<3;i++) {
-        if(target[i].coarse>AUDIO_RADIO_MASK || target[i].fine_us>=125u)return AUDIO_E_ARGUMENT;
-        r=task_target(s,s->remote,target[i],l,&staged[i]);if(r!=AUDIO_OK)return r;
-    }
-    for(unsigned i=0;i<3;i++)out[i]=staged[i];
-    return AUDIO_OK;
 }

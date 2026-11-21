@@ -888,3 +888,16 @@ nonzero rate64 divide与显式zero-rate bypass（算术被编译为task_target�
 没有放宽审计，改为显式always_inline，保留原scalar入口的实际算术分支并避免额外
 函数边界；5项关键sanitizer及固定旧C等价比较重新通过，inline子目录保存全部输入。
 r1 SDK及失败stack-node1（该失败构建无manifest）均保留。下一新鲜r2构建才可冻结。
+
+### 本轮处置纠正：重复投影候选撤回，硬件0轮
+
+补查 native-tx-copy.md 的“431db689八轮实际对照终态”后确认：三目标去重已经在
+2026-11-16实施/实测，未见稳定收益且额外栈/复杂度，正式路径已撤回。本轮最初检索
+未覆盖该处置，2631d40d/c0a25fab重复实现不应继续。现用新提交恢复本轮四个组件/
+测试文件为f2271a4c0逐字节原内容；不改写历史，不删除本轮host/SDK失败产物。
+原计划ABBA未冻结/未运行，新候选烧录0，301/305仍是5ae原固件，309/E310未操作。
+不修宽链接审计使重复候选通过。保留独立的map reporter缺失getter测试桩修复；
+1617主机通过是本轮撤回实现的软件事实，不记为当前板端新结果。
+下一具体节点改为原调用点的四个collection-cutoff拒绝计数：receipt/pre-copy/
+post-copy/publication。保持原TIMEOUT、TX_OUTCOME及所有验收门槛，只关闭已证明的
+“最终期限与收集窗口混记”观测缺口，不宣称修复调度或改善正式交付率。

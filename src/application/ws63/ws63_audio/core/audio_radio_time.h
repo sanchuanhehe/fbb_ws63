@@ -69,12 +69,4 @@ typedef struct {
  * calibration/proof bit or native admission. Inputs/output must not overlap. */
 audio_result audio_radio_task_project(const audio_radio_task_sample *,uint32_t generation,
     uint64_t now_us,audio_radio_instant target,const audio_radio_task_limits *,audio_radio_task_window *);
-/* Three collection endpoints from ONE immutable sample, generation, now and
- * model. Equivalent ordered projections with all-or-nothing output; shares
- * only this call's sample/reference validation. Each target still checks its
- * distance, rate margin and overflow. Disjoint inputs/output required. No
- * clock access, reusable validated cache, calibration or live admission. */
-audio_result audio_radio_task_project3(const audio_radio_task_sample *,uint32_t generation,
-    uint64_t now_us,const audio_radio_instant target[3],const audio_radio_task_limits *,
-    audio_radio_task_window out[3]);
 #endif
