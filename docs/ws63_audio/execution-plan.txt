@@ -7582,3 +7582,16 @@ native-event-anomaly.md及period-cost-20261121-r1（输入已封存二次校验�
 IRQ排除调用内已读primary scheduler view，保留原厂callback后的fresh read和全部
 动态安全/父连接/时间/资源检查；不改缓存/r1/2ms/credit/无线。旧第二代RX0、标准
 封装同包/RF责任、AUTO、高格式低时延、安全恢复/普通SLE/第三方/长测继续ACTIVE。
+
+2026-11-21 254ba9b2完成同调用post-guard scheduler view复用，原厂callback后fresh
+read及全部guard保留；38针对性/1626全C消毒器、两SDK/82链接审查分别通过。冻结
+616c8f2e两角色各1轮，首轮G301/T305出现LATE1，按门禁停止第2轮/0重试；没有宣称
+根因或质量通过。实际安装墙钟376～434us、wrapper822～1030us，有限未配对对照
+无总耗时稳定收益证明。首次LATE=首笔更新event42，下一核查wrapper之后实际EEQ
+提交边界，不重跑不变候选。正式657/消费656/STOP取消1/补零532，16回调CRC匹配；
+688资源安全退休且TX仍UNCONFIRMED，520public过期另列。实际四段源2.988607～
+3.059907s，40s仅观察；资源0/credit2/CPU运行，当前G301/node2、T305/node1整应用
+AP1读回匹配，309/E310不动。本节点2290输入二次SHA封存。详native-event-anomaly.md
+和period-view-20261121-r1/hardware-summary.json。旧gen2 RX0、LATE、正式交付/补零、
+标准空口唯一封装/同包关联、AUTO、高格式低时延、安全恢复/普通SLE/第三方/长测
+继续ACTIVE，不降低M0～M5门槛，不把本次有限软件/实板节点当完整goal完成。

@@ -963,3 +963,58 @@ node2 sign084ea8f3398007a24943b0d9b8fc1f6ff66095e8e6357904ea34c2c54a4b3c02。
 两段名义3s源/端、40s仅观察，保持全部原无线/媒体/生命周期参数和五mark观测成本。
 当前fresh preflight双端资源静止/CPU恢复，具备立即烧写条件；此段尚非硬件结果，
 旧RX0/LATE/质量FAIL及完整goal不变。全部输入/命令见period-view-20261121-r1。
+
+
+### 254ba9b2实板：重复读取已减少，LATE根因未关闭
+
+按616c8f2e固定矩阵执行首轮G301/T305，0重试；G301 LATE1触发原all-normal门禁，
+第2轮交换角色保持未执行，不追加尝试。原control-result质量FAIL保留，122冻结
+observer文件哈希匹配且完整重放逐字段相同。资源回收、两笔正常0x25/26实际安装/
+读回、首事件live map、正式方法、STOP/允许的reSTART/RELEASE等既有独立检查通过；
+无新CORE_FAULT。旧第二代G301 RX0本轮未复现，不等于根因修复。
+
+|角色、更新|安装us|pre-native us|原厂prepare us|返回检查us|总墙钟us|
+|T305,1|381|164|150|127|822|
+|T305,2|408|160|297|165|1030|
+|G301,1|376|150|274|129|929|
+|G301,2|434|141|155|116|846|
+
+与上一批同角色对应更新的安装差为-54/-43/-38/+27us、总墙钟差-18/+178/-43/-111us。
+这是不同时间的有限描述对照，不是随机/配对统计，不能声称稳定降低总耗时，更不能
+凭其中三个更短数值判根因解决。五个新增TCXO marker成本仍计入，非纯CPU/WCET。
+回调后fresh read和原guard均保留，单调用CPU视图复用没有扩大能力或移动时刻。
+
+G301首次LATE与首笔更新origin/group/event42、parent1/installation1/handle1、lease1、
+local56901/fine0精确匹配，继续否定“只在第二笔负相位才发生”的必要原因假设。
+安装入口6858388→programmed6858741→安装返回6858764→native入口6858914→
+native返回6859188→wrapper返回6859317。其后原IRQ clock6859559..6859563/coarse56902，
+adapter capture6859603，差286us仅为本板wrapper返回到观测，非硬件生成时间。
+原type7现场raw0=0x8e014546/raw1=0x3003f601、label1/cap16/index0、caller0x139330。
+低8位/word1继续未知，coarse差1不是已校准“晚125us”。
+
+实际SDK evt_prog_program_eeq（14eae8）单EEQ分支在task callback JALR返回0之后才
+调用ROM evt_prog_push_eeq（139104）；其内部em_wr后仍有list_insert_back/寄存器路径。
+因此当前最后marker不包含真实EEQ提交窗口。下一根因判别应针对这个已定位边界，
+复用已有精确task/event身份确认准备到实际安装的时间/顺序，不重跑不变固件碰碰运气，
+不把完整参考芯片逆向或不断追加主机模型作为当前PCM主线的长期前置。
+
+本轮公开1208=UNCONFIRMED688+EXPIRED520；688 native已安全退休/回收，不等于688
+空口成功。正式657=数字消费656+STOP本地取消1，补零532，bad/duplicate/ISR应用错误0。
+16有界正式callback样本CRC独立重生匹配；它不是全部载荷/线上封装/MIC的独立证明。
+发送窗口拒绝T52/G302与最终public过期分开，UNKNOWN/空口结果不得由计数差命名。
+四段源首末跨度T 2.988607/2.989943s、G 3.059907/3.039917s；40s只是观察窗口。
+资源字段最终0、credit2、worker退休、Host栈峰T3608/G3912B（8KiB、溢出0）。
+
+当前G301/node2和T305/node1保留254候选；AP1[230000,3d9000)不暂停读回均匹配签名
+镜像+擦除填充，首尾CPU running，SHA分别
+42fd130a3c65f4c05a22bea054f7871e42846e7aadaf9874f554f38821e3637d、
+115813d3afb6f377cd4adc72508994547646927f2314b35ae3a2b556234fcb91。
+309/E310/LA/ES8311本批未操作，RF捕获/CRC/唯一TX-RF-RX关联0。未用模型代替实板，
+也未用本次实板代替标准唯一封装、第三方互通或高配置验收。
+
+period-view-20261121-r1保存命令、固件、UART、资源/读回、原observer完整重放及
+finite-cost-comparison（非性能保证）。2290输入/240584625B二次SHA全部匹配；索引
+SHA e6497a5c5bf7fba991f528e5c8d19d0a10b9828f6dfa916866a06a64261072f4。
+这只证明列举输入完整性。保留全部原FAIL和未执行role；LATE、旧第二代RX0、标准
+封装同包/唯一责任、UNKNOWN/补零/Host迟到、校准E2E、安全BODY恢复、AUTO、普通
+SLE、高格式低时延、第三方与长测均继续未完成。完整M0～M5 goal保持ACTIVE。
