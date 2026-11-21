@@ -28,6 +28,8 @@ proc read_memory {addr width count} {
  global mode
  if {$addr==0x2582ce} {
   if {$mode eq "code"} {return {0 0 0 0 0 0 0 0}}
+  if {$mode eq "hex"} {return {0x68 0x80 0x2a 0x84 0x83 0x27 0x84 0x53}}
+  if {$mode eq "short"} {return {0x68 0x80}}
   return {104 128 42 132 131 39 132 83}
  }
  if {$addr==0xa00000} {return 1}
@@ -66,6 +68,16 @@ class Watch(unittest.TestCase):
         self.assertIn('WATCH_RESUMED=running',text)
         self.assertEqual(text.count('OWN_RBP'),1)
         self.assertNotIn('WATCH_HIT=1',text)
+
+    def test_actual_hex_read_memory_format(self):
+        text=simulate('hex')
+        self.assertIn('WATCH_HIT=1',text)
+        self.assertIn('WATCH_RESULT=0',text)
+
+    def test_truncated_code_is_not_an_identity_match(self):
+        text=simulate('short')
+        self.assertIn('code identity length mismatch',text)
+        self.assertNotIn('OWN_BP',text)
 
     def test_unexpected_halt_is_never_resumed(self):
         text=simulate('unknown')

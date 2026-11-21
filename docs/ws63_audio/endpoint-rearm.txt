@@ -287,3 +287,30 @@ CPU恢复；不是正常第二代STOP/RELEASE、再次START或自动恢复通过
 下一复用既有STOP/native队列及Host阶段记录，补同一代TX装载/退休与RX入队/取出/准入
 的边界，先分开“对端未下交/未取出/拆头重组/周期或Host拒绝”。不增加PCM队列、
 不放宽cache/r1/2ms/credit/时隙；不要用下一批软件模型长期替代可执行的有界实板判别。
+
+2026-11-21 fixed watch round actually executed (tool08f91c24, firmware8db91df31)
+  One G301/T305, no flash,0 retry; source spans us: T2989538/2989819,
+  G3040244/3050523,40s only observer. Watch attached before media, coregen1/
+  state0/source0, but OpenOCD returns hex byte tokens and the tool compared a
+  decimal string. It rejected BEFORE bp; its own halt resumed. No pre-cleanup
+  hit/evidence. Independent post-retirement flash read68802a8483278453 matches
+  exact ELF and CPU resumed; fix numeric byte comparison, strict length8 and
+  failing CLI exit. Eight generated-Tcl cases including real hex format pass.
+  No additional trial added. This fixes the observer, NOT the second-stream gap.
+
+  Per stream generation1/2: T formal128/223,consume125/220,zero170/77;
+  G formal204/132,consume204/132,zero93/164. Both second streams progress, so
+  original one-second G fault did not recur here; initial probe halt makes
+  this a diagnostic, not an unprobed stable-quality comparison. Original FAIL
+  preserved and frozen observer replay identical,16 callback sample CRCs
+  independently reconstructed.687formal=681consume+6normal STOP-tail cancel;
+  504zero.1208public=734UNCONFIRMED+469local expiry+5other failure; native734
+  programmed/safely returned/collected, not air success. RX FIFO high1/overflow0
+  both versus old G full18; cannot establish cause or assign old overflow.
+  Both resources0/credit2/crypto workers retired/CPUsrunning; normal STOP/START
+  and RELEASE observed this intrusive round. RF/CRC/unique joins0.
+  Input/result paths: artifacts/ws63-audio/watch-core-rx-20261121-r2/{round,
+  watch,summary}.json,verify-code.log,original-replay.json,selected UART,
+  preflight/postflight; original campaign control-core-watch-g301-20261121-r1.
+  Remaining root-cause blocker: a validated armed fault-boundary snapshot in a
+  NEW explicitly frozen finite experiment, not an automatic retry of this one.

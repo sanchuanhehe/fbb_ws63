@@ -301,4 +301,3 @@ expanded scope, verify the actual partition limit, current owner/firmware and
 double-read backup for the full new erase span, then give exact candidate and
 restore plan. Do not bypass coupler_rf.py's old hash/range guards. This does not
 block the already authorized 301/305 fault diagnostic. E310/309 wiring unchanged.
-

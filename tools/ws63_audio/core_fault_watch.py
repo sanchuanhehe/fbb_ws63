@@ -63,8 +63,9 @@ def script(layout,address,code,wait_ms=18000):
         f'echo WATCH_PRE_GENERATION={read("core_generation")}',f'echo WATCH_PRE_STATE={read("core_state")}',
         f'echo WATCH_PRE_GENERATED={read("source_generated")}',
         f'if {{{read("core_generation")} > 1 || {read("core_state")} >= 4 || {read("source_generated")} != 0}} {{error "arming after media is forbidden"}}',
-        f'set code [read_memory {address} 8 8]',f'if {{$code ne "{" ".join(str(x) for x in code)}"}} {{error "code identity mismatch"}}',
-        'echo WATCH_CODE=$code','targets WS63.cpu',f'bp {address:#x} 2 hw','set armed 1',
+        f'set code [read_memory {address} 8 8]','echo WATCH_CODE=$code',
+        'if {[llength $code] != 8} {error "code identity length mismatch"}',
+        f'foreach actual $code expected {{{" ".join(str(x) for x in code)}}} {{if {{$actual != $expected}} {{error "code identity mismatch"}}}}','targets WS63.cpu',f'bp {address:#x} 2 hw','set armed 1',
         'echo WATCH_ARMED=1','resume','set owned_halt 0','poll on',f'wait_halt {wait_ms}',
         'set pc_text [capture {reg pc}]','echo WATCH_PC=$pc_text',
         r'if {![regexp {pc\s+\([^)]*\)\s*:\s*(0x[[:xdigit:]]+)} $pc_text all actual_pc]} {set unknown_halt 1; error "PC response invalid"}',
@@ -130,3 +131,4 @@ def run(output):
 if __name__=='__main__':
     ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('output',type=Path);a=ap.parse_args()
     q=run(a.output);print(json.dumps({k:q.get(k) for k in ('hit','resumed','observation_pass','error')},indent=2))
+    raise SystemExit(0 if q['observation_pass'] else 1)
