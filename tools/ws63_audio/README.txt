@@ -1,3 +1,18 @@
+2026-11-21 exact update target prepare wall partitions (default OFF)
+  build_audio.py current event-source BODY recipe + --native-period-cost.
+  Requires normal BODY media updates; one owner/version across all component C.
+  Only five TCXO samples at each first effective update START (two normal test
+  transactions),no normal-frame clock/new radio latch/queue/ISR print. Observer
+  cost remains in measurements; final wrapper time is BEFORE native EEQ push.
+  Manifest native_period_cost_version1,retired IOB_UPDATE_COST v1. Reuse
+  event_fence_evidence.period_cost and actual linked period_cost_linked;
+  owner/group/lease/local identity,phase order and complete newline checked.
+  Test: PYTHONPATH=tools/ws63_audio python3 -m unittest test_native_event_source
+  C tests: native_update_target_cost_* and native_period_effective_program_*.
+  Offline tools/builds do not use devices; existing flash/reset/campaign WILL
+  operate authorized boards only after quiet preflight. No new capability,
+  air/latency/root-cause or quality waiver. See native-event-anomaly.md latest.
+
 2026-11-21 single-PDU collection cutoff counters
   Reuse tx_acceptance_evidence.window_rejections(UART_bytes,parent_generation).
   Inputs: retired TX_WINDOW_SCOPE v1 and manifest native_tx_window_counter_version1;

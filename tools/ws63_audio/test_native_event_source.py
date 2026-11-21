@@ -48,4 +48,93 @@ class EventSource(unittest.TestCase):
             with self.subTest(key=k),self.assertRaises(ValueError):periodic_body_capture_profile(bad)
 
 
+class PeriodCost(unittest.TestCase):
+    @staticmethod
+    def fixture(exercised=True):
+        from empty_update_evidence import NATIVE,APPLIED
+        f,h,x=fixture(exercised)
+        if exercised:x['lease_sequence']=2
+        raw=data((f,h,x))
+        for i in range(2):
+            event=2+i;tick=1000 if not i else 1234;start=10000+i*1000
+            n={k:0 for k in NATIVE};n.update(version=1,index=i,handle=1,installation=3,lease=i+1,last_old=event-1,
+                event=event,tick=tick,fine=20,programmed_us=start+100,map='00'*10)
+            a={k:0 for k in APPLIED};a.update(version=1,index=i,parent=7,epoch=2,role=0,origin=event)
+            c=dict(version=1,index=i,parent=7,child=2,installation=3,handle=1,lease=i+1,event=event,tick=tick,fine=20,
+                mask=31,invalid=0,callback_irq=1,install_enter_us=start,install_return_us=start+200,
+                native_enter_us=start+230,native_return_us=start+500,wrapper_return_us=start+600,
+                programmed_us=start+100,native_result=0,wrapper_result=0,scope='prepare-wall-not-EEQ-commit',irq=0)
+            raw+=line('IOB_UPDATE_NATIVE',n)+line('IOB_UPDATE_APPLIED',a)+line('IOB_UPDATE_COST',c)
+        return raw
+
+    def test_partitions_and_exact_boundary_join_not_root_proof(self):
+        from event_fence_evidence import period_cost
+        for exercised in (False,True):
+            r=period_cost(self.fixture(exercised),7,2,0,1)
+            self.assertTrue(r['observation_pass'],r)
+            self.assertEqual(r['samples'][0]['wall'],dict(install_us=200,pre_native_us=30,original_native_us=270,post_native_us=100,total_us=600))
+            self.assertEqual(len(r['first_anomaly_update_matches']),int(exercised))
+            self.assertFalse(r['root_cause_proven']);self.assertFalse(r['full_acceptance'])
+        # A wrap alias is not the same global group, even with identical event/local tick.
+        raw=self.fixture().replace(b'group=3 ',b'group=65539 ').replace(b'next=4 ',b'next=65540 ').replace(b'settled=3 ',b'settled=65539 ')
+        raw=raw.replace(b'next=5 settled=5 normal=4',b'next=65541 settled=65541 normal=65540')
+        self.assertFalse(period_cost(raw,7,2,0,1)['first_anomaly_update_matches'])
+
+    def test_cost_metadata_errors_fail_without_replacing_original_results(self):
+        from event_fence_evidence import period_cost
+        raw=self.fixture()
+        self.assertTrue(period_cost(b'',7,2,0,0)['observation_pass'])
+        self.assertFalse(period_cost(raw,7,2,0,0)['observation_pass'])
+        cost=[l for l in raw.splitlines(keepends=True) if b'] IOB_UPDATE_COST ' in l][0]
+        for old,new in ((b'parent=7',b'parent=8'),(b'child=2',b'child=3'),(b'installation=3',b'installation=4'),
+                        (b'handle=1',b'handle=4'),(b'event=2',b'event=3'),(b'tick=1000',b'tick=1001'),
+                        (b'mask=31',b'mask=15'),(b'invalid=0',b'invalid=1'),(b'callback_irq=1',b'callback_irq=2'),
+                        (b'native_return_us=10500',b'native_return_us=10000'),(b'programmed_us=10100',b'programmed_us=10900'),
+                        (b'wrapper_result=0',b'wrapper_result=-7'),(b'irq=0',b'irq=1'),(b'prepare-wall-not-EEQ-commit',b'RF-time')):
+            bad=raw.replace(cost,cost.replace(old,new),1)
+            self.assertFalse(period_cost(bad,7,2,0,1)['observation_pass'],(old,new))
+        for bad in (raw+cost,raw.replace(cost,b''),raw.replace(cost,cost[:-2]),raw.replace(cost,cost.replace(b'mask=31',b'mask=31 mask=31'))):
+            self.assertFalse(period_cost(bad,7,2,0,1)['observation_pass'])
+        # Wrong lease only removes the boundary join; valid transaction metadata remains explicit.
+        bad=raw.replace(b'lease_sequence=2',b'lease_sequence=1')
+        self.assertFalse(period_cost(bad,7,2,0,1)['first_anomaly_update_matches'])
+
+    def test_cost_version_is_explicit_paired_and_requires_real_update_owner(self):
+        from pcm_profile import periodic_body_capture_profile
+        from test_rx_controller_clock import candidate
+        b={sn:dict(candidate(n),node=n,pcm_fault_source_version=1,pcm_fault_stream_version=1,pcm_fault_live_version=1,
+            pcm_body_host_history_version=1,pcm_host_stage_version=1,pcm_host_history_version=1,pcm_rx_admission_trace_version=1,
+            native_event_anomaly_version=1,native_event_source_version=1,native_period_cost_version=1)
+            for sn,n in [('23121301',1),('23121305',2)]}
+        periodic_body_capture_profile(b)
+        from pcm_profile import periodic_body_profile
+        self.assertEqual(periodic_body_profile(dict(b['23121301'],control_node=1))['native_period_cost_version'],1)
+        for field,value in (('native_period_cost_version',True),('native_period_cost_version',2),
+                            ('native_period_cost_version',0),('native_event_source_version',0)):
+            bad={k:dict(v) for k,v in b.items()};bad['23121305'][field]=value
+            with self.assertRaises(ValueError):periodic_body_capture_profile(bad)
+
+    def test_selected_link_edges_reject_missing_clocks_and_side_effects(self):
+        from event_fence_evidence import period_cost_linked
+        from unittest.mock import patch
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        call=lambda n:(0,'jal','ra,100 <'+n+'>')
+        code=dict(period_cost_mark=[call('uapi_tcxo_get_us')],period_install=[call('period_cost_mark')],
+            evt_task_gle_iob_start_cbk=[call('period_cost_mark')]*4+[call('native_evt_task_gle_iob_start_cbk')],
+            ws63_service_update_report=[(0,'ret','')])
+        with TemporaryDirectory() as d:
+            Path(d,'ws63-audio.bin').write_bytes(b'IOB_UPDATE_COST version=1')
+            def run(c):
+                with patch('kernel_context_evidence.image_layout',return_value={}),patch('kernel_context_evidence.selected_functions',return_value={n:dict(instructions=v) for n,v in c.items()}):
+                    return period_cost_linked('',d)
+            self.assertTrue(all(run(code)['checks'].values()))
+            for name,body in (('period_cost_mark',[call('osal_printk'),call('uapi_tcxo_get_us')]),
+                              ('period_cost_mark',[call('clock_latch'),call('uapi_tcxo_get_us')]),
+                              ('period_cost_mark',[call('uapi_tcxo_get_us')]*2),
+                              ('period_install',[(0,'.word','100 <period_cost_mark>')]),
+                              ('evt_task_gle_iob_start_cbk',[call('period_cost_mark')]*3+[call('native_evt_task_gle_iob_start_cbk')])):
+                bad=dict(code);bad[name]=body
+                with self.assertRaises(ValueError):run(bad)
+
 if __name__=='__main__':unittest.main()

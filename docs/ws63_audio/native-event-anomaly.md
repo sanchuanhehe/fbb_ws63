@@ -787,3 +787,55 @@ CANCEL2是event206/group206和266/group266，info_word0=69700/74500、env80=0；
 装机AP1完整应用独立读回匹配且CPU运行；详细哈希/实际源时长/未知项见
 source-host-job-budget.md末节。封存后保留原FAIL和第2轮未执行状态，不将正向观测
 描述成LATE根因修复、双角色本批通过或完整PCM目标完成。
+
+
+## 2026-11-21 更新首事件与LATE的精确同一身份
+
+继续15f3ce506，未活动实验，未修改原dirty文件。对954封存UART追加只读关联，
+第一次LATE group/event80 = 第二笔0x25/26更新的origin80/last_old79/lease2/local59620。
+同一parent1/installation1/handle1/roleG，snapshot lease2/held1；不是只按邻近时间。
+旧fault-live轮的first LATE event81也对应第二笔更新的first event81，但不能由两个
+有限样本推出全部LATE同根因。CANCEL206/266与这些身份不同，仍单列UNKNOWN。
+直接行和原SHA/封存绑定在period-cost-20261121-r1/prior-observation.json。
+
+原period_install的programmed_us取自最后检查完成、CPU period字段写入之前；其后
+还要执行字段复核、正常map选择/读回和原厂native start callback。原厂callback返回
+之后还有wrapper观测；最终evt_prog_push_eeq是在wrapper返回后才执行。
+因此原IOB_UPDATE_NATIVE.verified是配置/原厂准备回读，不是EEQ按期commit或空口成功。
+原type7 entry最低8位和word1仍未知；不得因0xe5与后来的coarse低8恰好一致而命名。
+ROM/本机库/参考研究的合法字段范围与原hash已复用，不复制其它芯片字段。
+
+新增默认OFF --native-period-cost，严格要求当前event-source及正常BODY media更新。
+只在同一原生status内保存first effective event的五个有界任务/IRQ墙钟采样：安装入口、
+安装返回、原厂准备入口/返回、wrapper返回。五次额外TCXO及有界owner复核会扰动
+该临界路径；不宣称纯CPU/最坏界，不新增radio latch、任务、PCM池或ISR输出。
+普通事件不采样。原programmed_us/返回值/guard/安全、map、旧EEQ前缀、cipher/PID/
+资源检查及实际native调用均不变。marker不完整/时钟反向置invalid，不改协议结果。
+
+仅两条既有transaction退休报告增加IOB_UPDATE_COST v1，显式parent/child/installation/
+handle/lease/full update origin(event借现有APPLIED关联)、tick/fine及阶段mask。
+原有行不改，不能将wrapper返回当EEQ commit。状态只随同一已拥有transaction清除，
+重入/复用不得补造旧阶段；guard失败仅保留已到入口，取消且未START没有cost采样。
+封存/新SDK各自版本分离。TRANSPORT版本双端显式匹配，旧版本不增加新结果字段。
+
+复用event_fence_evidence.period_cost与既有update/native/anomaly解析：逐个目标的五段
+时间按原顺序、不跨代次或16-bit回绕误关联；scope/版本/缺行/截断/重复/非法字段拒绝。
+新结果只用于原有证据完整性，不放宽all-normal/媒体/内容/资源门槛，root_cause_proven
+和full_acceptance始终false。实际SDK审查唯一TCXO helper、1个install及4个wrapper
+mark调用点、原厂callback保留和退休输出；仅选定FUNC边，不是全调用图/WCET证明。
+
+软件复现（不接触设备）：
+ cmake -S src/application/ws63/ws63_audio -B /tmp/ws63-fault-live-clang
+ cmake --build /tmp/ws63-fault-live-clang --target test_native_period_cost test_native_period_install -j4
+ ctest --test-dir /tmp/ws63-fault-live-clang -R '^native_update_target_cost_|^native_period_effective_program_' --output-on-failure
+ PYTHONPATH=tools/ws63_audio python3 -m unittest test_native_event_source test_pcm_profile test_service_timing_evidence test_empty_update_evidence test_control_campaign test_stack_audit
+五个新实际C边界模型和29个原有回归=34/34 ASan/UBSan/默认LSan通过。时钟、原厂
+callback/Controller/allocator仍为原fixture，不冒充真实ROM/无线。新Python的首次运行
+误把既有capture_profile的tuple当dict，失败r2保留；修正测试调用契约，不放宽生产检查。
+SDK/栈/两板结果另录。原954矩阵保持停测，不继续其未执行role；新候选冻结后新建
+两角色各一轮、0重试/首安全失败停止，仍两段名义3s源，40s只作UART观察，不改cache/
+r1/2ms/credit/PHY或控制phase选择。本次不是性能优化或完整goal完成。
+
+软件小里程碑：168项相关Python测试通过，含混合版本/错owner/lease/event/时刻/错返回/
+缺重复截断、16bit同值但global group不同，以及链接假符号/多时钟/打印/缺调用反例。
+当前仍无新SDK或硬件结果；原始输出period-cost-{host,tools,build,configure}-20261121-*。

@@ -337,6 +337,15 @@ audio_result ws63_service_update_report(ws63_service_channel *s)
             v->before.position.tx_counter,v->after.position.tx_counter,v->before.rx_base,v->after.rx_base,n->map_revision,n->map_effective,n->map_verified,v->map.span_us);
         update_bytes(n->sed_map,10);osal_printk(" irq=0\r\n");
         const ws63_update_progress *d=&v->progress;
+#ifdef WS63_AUDIO_NATIVE_PERIOD_COST
+        osal_printk("[AUDIOCTRL] IOB_UPDATE_COST version=1 index=%u parent=%u child=%u installation=%u handle=%u lease=%u event=%u tick=%u fine=%u mask=%u invalid=%u callback_irq=%u install_enter_us=%llu install_return_us=%llu native_enter_us=%llu native_return_us=%llu wrapper_return_us=%llu programmed_us=%llu native_result=%d wrapper_result=%d scope=prepare-wall-not-EEQ-commit irq=0\r\n",
+            i,s->generation,s->native.epoch,n->installation,n->handle,n->sequence,n->event,n->local_tick,n->fine,
+            n->cost.mask,n->cost.invalid,n->cost.in_interrupt,
+            (unsigned long long)n->cost.stamp[0],(unsigned long long)n->cost.stamp[1],
+            (unsigned long long)n->cost.stamp[2],(unsigned long long)n->cost.stamp[3],
+            (unsigned long long)n->cost.stamp[4],(unsigned long long)n->programmed_us,
+            n->cost.native_result,n->cost.wrapper_result);
+#endif
         osal_printk("[AUDIOCTRL] IOB_UPDATE_PROGRESS version=7 index=%u sequence=%u armed_us=%llu native_checkpoint=%u guard0=%u result0=%d guard1=%u result1=%d saturated=%u irq=0\r\n",
             i,v->result.sequence,d->armed_us,n->checkpoint,d->guard_checkpoint[0],d->guard_result[0],d->guard_checkpoint[1],d->guard_result[1],d->saturated);
         update_attempt_report(i,v->result.sequence,&d->attempt,0);

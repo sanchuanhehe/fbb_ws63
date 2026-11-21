@@ -96,6 +96,81 @@ def event_source(data,parent,child,role,version=0):
         scope='raw queue type7 and first adapter observation, prior ISR entry read bracket; not callback entry WCET, RF, cross-device time or physical error bound',full_acceptance=False)
 
 
+def period_cost(data,parent,child,role,version=0):
+    """Exact update target preparation intervals; never EEQ commit/air time.
+
+    Joins transaction, native target and first anomaly by full group/owner and
+    local target, not merely an equal16-bit event. Missing evidence stays FAIL.
+    """
+    import re
+    from empty_update_evidence import rows,NATIVE,APPLIED
+    if type(version) is not int or version not in (0,1):raise ValueError('typed period cost0/1 required')
+    present=b'] IOB_UPDATE_COST ' in data
+    if not version:return dict(selected=False,observation_pass=not present,full_acceptance=False)
+    if any(type(v) is not int or not 0<v<2**32 for v in (parent,child)) or type(role) is not int or role not in (0,1):
+        raise ValueError('exact update owners required')
+    fields='version index parent child installation handle lease event tick fine mask invalid callback_irq install_enter_us install_return_us native_enter_us native_return_us wrapper_return_us programmed_us native_result wrapper_result scope irq'.split()
+    checks={};records=[];native=[];applied=[];error=None
+    try:
+        records=rows(data,'IOB_UPDATE_COST',fields,('scope',))
+        native=rows(data,'IOB_UPDATE_NATIVE',NATIVE,('map',))
+        applied=rows(data,'IOB_UPDATE_APPLIED',APPLIED)
+    except (ValueError,UnicodeError) as e:error=str(e)
+    complete=re.findall(rb'^\[AUDIOCTRL\] IOB_UPDATE_COST [^\r\n]+\r?\n',data,re.M)
+    checks['complete_unique_records']=not error and len(complete)==len(records)==len(native)==len(applied)==2
+    first=anomaly(data,parent,child,role,1)
+    checks['anomaly_owner']=first['observation_pass']
+    samples=[]
+    if checks['complete_unique_records']:
+        checks['ordered_indices']=[r['index'] for r in records]==[0,1] and [r['index'] for r in native]==[0,1] and [r['index'] for r in applied]==[0,1]
+        for c,n,a in zip(records,native,applied):
+            identity=(c['version']==a['version']==n['version']==1 and c['parent']==a['parent']==parent and
+                c['child']==a['epoch']==child and a['role']==role and
+                c['index']==n['index']==a['index'] and c['installation']==n['installation'] and
+                0<c['installation']<2**32 and c['lease']==n['lease'] and 0<c['lease']<2**32 and
+                c['event']==n['event']==(a['origin']&65535) and 0<a['origin']<2**39 and a['origin']==n['last_old']+1 and
+                c['handle']==n['handle'] and 0<c['handle']<65536 and
+                c['handle']==(first.get('record') or {}).get('handle') and
+                c['tick']==n['tick'] and 0<=c['tick']<2**30 and c['fine']==n['fine'] and 0<=c['fine']<125 and
+                c['programmed_us']==n['programmed_us'] and c['scope']=='prepare-wall-not-EEQ-commit' and c['irq']==0)
+            times=[c[k] for k in ('install_enter_us','install_return_us','native_enter_us','native_return_us','wrapper_return_us')]
+            ordered=all(type(t) is int and 0<t<2**64 for t in times) and times==sorted(times) and times[0]<=c['programmed_us']<=times[1]
+            phases=dict(install_us=times[1]-times[0],pre_native_us=times[2]-times[1],
+                original_native_us=times[3]-times[2],post_native_us=times[4]-times[3],total_us=times[4]-times[0]) if ordered else None
+            ok=identity and ordered and c['mask']==31 and c['invalid']==0 and c['callback_irq'] in (0,1) and c['native_result']==c['wrapper_result']==n['fault']==0
+            checks['sample_'+str(c['index'])]=bool(ok)
+            samples.append(dict(record=c,origin=a['origin'],identity_match=identity,ordered=ordered,wall=phases))
+    matches=[]
+    if first.get('exercised') and first['observation_pass']:
+        h,x=first['record'],first['context']
+        for s in samples:
+            c=s['record']
+            if s['identity_match'] and x['matched'] and c['installation']==h['installation'] and s['origin']==h['group'] and c['event']==h['event'] and c['tick']==x['local'] and c['fine']==x['fine'] and c['lease']==x['lease_sequence']:
+                matches.append(dict(index=c['index'],group=s['origin'],event=c['event'],kind=h['kind'],lease=c['lease'],
+                    scope='same first effective update event,not causal proof'))
+    return dict(selected=True,checks=checks,error=error,records=records,samples=samples,
+        first_anomaly_update_matches=matches,observation_pass=all(checks.values()),
+        root_cause_proven=False,full_acceptance=False,
+        scope='five added TCXO samples per target prepare; includes IRQ/preemption and observer cost; excludes subsequent EEQ push/hardware and is not WCET')
+
+
+def period_cost_linked(text,build):
+    from kernel_context_evidence import image_layout,selected_functions
+    from wake_budget_evidence import _sites
+    layout=image_layout(build)
+    names=('period_cost_mark','period_install','evt_task_gle_iob_start_cbk','ws63_service_update_report')
+    selected=selected_functions(layout,text,names);code={n:selected[n]['instructions'] for n in names}
+    marks={n:_sites(code[n],'period_cost_mark') for n in names[1:3]}
+    calls=' '.join(arg for _,_,arg in code[names[0]])
+    checks=dict(one_TCXO=len(_sites(code[names[0]],'uapi_tcxo_get_us'))==1,
+        install_mark=len(marks[names[1]])==1,wrapper_marks=len(marks[names[2]])==4,
+        original_native_retained=len(_sites(code[names[2]],'native_evt_task_gle_iob_start_cbk'))==1,
+        no_print_allocate_radio=not any(s in calls for s in ('printk','malloc','alloc','clock_latch','clock_request')),
+        retired_report=b'IOB_UPDATE_COST version=1' in (Path(build)/'ws63-audio.bin').read_bytes())
+    if not all(checks.values()):raise ValueError('target update cost linked witnesses failed: '+repr(checks))
+    return dict(checks=checks,mark_sites=marks,scope='selected actual ELF call sites only,not whole path or hardware timing',full_acceptance=False)
+
+
 def event_source_linked(text,build):
     """Selected final-ELF edges, plus pinned original ROM callback return PC."""
     from kernel_context_evidence import image_layout,selected_functions

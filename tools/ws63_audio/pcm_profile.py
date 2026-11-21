@@ -18,6 +18,7 @@ TRANSPORT_REVISIONS+=('pcm_tx_mcs_version',)
 TRANSPORT_REVISIONS+=('pcm_fault_stream_version',)
 TRANSPORT_REVISIONS+=('pcm_fault_live_version',)
 TRANSPORT_REVISIONS+=('native_event_source_version',)
+TRANSPORT_REVISIONS+=('native_period_cost_version',)
 
 
 def cancel_source_policy(build):
@@ -406,6 +407,9 @@ def periodic_body_profile(build):
     event_source=build.get('native_event_source_version',0)
     if type(event_source) is not int or event_source not in (0,1) or event_source and not (event_diag and build.get('pcm_fault_live_version')==1 and rx_provider):
         raise ValueError('native event source requires existing fault-live and ISR Controller clock owner')
+    period_cost=build.get('native_period_cost_version',0)
+    if type(period_cost) is not int or period_cost not in (0,1) or period_cost and not (event_source and media):
+        raise ValueError('target update cost requires event source and normal BODY media updates')
     cancel_source=cancel_source_policy(build)
     cancel_trace=build.get('native_cancel_trace_version',0)
     if type(cancel_trace) is not int or cancel_trace not in (0,1):raise ValueError('typed CANCEL trace revision0/1 required')
@@ -447,7 +451,7 @@ def periodic_body_profile(build):
         raise ValueError('typed partial source observation requires relay owner')
     block=tx_block_start_policy(build)
     chain=rx_admission_policy(build)
-    return dict(**({'native_event_source_version':event_source} if event_source else {}),**({'idle_timeout_version':idle} if idle else {}),**({'native_event_anomaly_version':event_diag} if event_diag else {}),**({'source_slack_version':slack} if slack else {}),**({'channel_fault_diag_version':channel_fault} if channel_fault else {}),**({'core_fault_diag_version':core_fault} if core_fault else {}),**({'defer_source_arm_version':arm_defer} if arm_defer else {}),**({'source_clock_diag_version':clock_diag} if clock_diag else {}),**({'publish_atomic_version':publication} if publication else {}),**({'tx_controller_first_version':tx_copy} if tx_copy else {}),**({'internal_handoff_version':internal} if internal else {}),**({'source_due_diag_version':source_due} if source_due else {}),**({'rx_last_good_version':retention} if retention else {}),**({'rx_pair_diag_version':pair_diag} if pair_diag else {}),**({'prepared_tx_first_version':prepared} if prepared else {}),**({'rx_controller_clock_version':rx_provider} if rx_provider else {}),**({'rx_clock_budget_version':rx_budget} if rx_budget else {}),**({'rx_clock_trace_version':rx_trace} if rx_trace else {}),**({'body_psk4m_version':radio} if radio else {}),body_media_update_version=media,stop_cancel_version=cancel,host_continuation_version=continuation,controller_clock_provider_version=provider,period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
+    return dict(**({'native_period_cost_version':period_cost} if period_cost else {}),**({'native_event_source_version':event_source} if event_source else {}),**({'idle_timeout_version':idle} if idle else {}),**({'native_event_anomaly_version':event_diag} if event_diag else {}),**({'source_slack_version':slack} if slack else {}),**({'channel_fault_diag_version':channel_fault} if channel_fault else {}),**({'core_fault_diag_version':core_fault} if core_fault else {}),**({'defer_source_arm_version':arm_defer} if arm_defer else {}),**({'source_clock_diag_version':clock_diag} if clock_diag else {}),**({'publish_atomic_version':publication} if publication else {}),**({'tx_controller_first_version':tx_copy} if tx_copy else {}),**({'internal_handoff_version':internal} if internal else {}),**({'source_due_diag_version':source_due} if source_due else {}),**({'rx_last_good_version':retention} if retention else {}),**({'rx_pair_diag_version':pair_diag} if pair_diag else {}),**({'prepared_tx_first_version':prepared} if prepared else {}),**({'rx_controller_clock_version':rx_provider} if rx_provider else {}),**({'rx_clock_budget_version':rx_budget} if rx_budget else {}),**({'rx_clock_trace_version':rx_trace} if rx_trace else {}),**({'body_psk4m_version':radio} if radio else {}),body_media_update_version=media,stop_cancel_version=cancel,host_continuation_version=continuation,controller_clock_provider_version=provider,period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
         **({'source_trace_defer_version':trace_defer} if trace_defer else {}),**({'native_cancel_trace_version':cancel_trace} if cancel_trace else {}),**({'native_cancel_source_version':cancel_source} if cancel_source else {}),rx_checked_copy_version=rx_copy,ready_project_version=ready,body_restart_version=restart,block_start_version=block,rx_admission_trace_version=chain,timing_budget=budget,source_flush_version=flush,pre_tx_ingress_version=pre,
         journal_version=build.get('pcm_body_periodic_journal_version',0),
         rx_entry_version=build.get('pcm_rx_entry_version',0),

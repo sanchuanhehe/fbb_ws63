@@ -1121,6 +1121,7 @@ def main():
     p.add_argument('--pcm-tx-mcs',action='store_true',help='isolated PSK4M BODY: copy admitted SED modulation/coding into each owned TXPD before native queue publication')
     p.add_argument('--pcm-fault-live',action='store_true',help='once on task FAULT before logging: freeze existing native FIFO/TX/Host metadata for retired-only output; no policy change')
     p.add_argument('--native-event-source',action='store_true',help='first owned LATE: copy live ISR queue entry and existing native ISR clock bracket; retired-only output, no fresh radio clock')
+    p.add_argument('--native-period-cost',action='store_true',help='five bounded TCXO marks only at each actual update target START; retired-only wall-time partition, not EEQ commit/RF time')
     p.add_argument('--pcm-tx-reject-cost',action='store_true',help='isolated BODY MEDIA: same IRQ collector, bounded first16-attempt rejection coverage and switch-in task identity; no policy change')
     p.add_argument('--pcm-rx-clock-trace',action='store_true',help='RX-only failure-stage metadata on explicit PSK4M BODY; same256-poll clock, no retry or policy change')
     p.add_argument('--pcm-source-slack',action='store_true',help='default-OFF local source objective: maximize residual budget within the unchanged accepted collection/RX windows')
@@ -1166,6 +1167,7 @@ def main():
         allowed.add('pcm_tx_mcs')
         allowed.add('pcm_fault_live')
         allowed.add('native_event_source')
+        allowed.add('native_period_cost')
         if not a.pcm_rx_controller_clock and a.pcm_controller_clock_capture!=a.pcm_controller_clock_use:
             p.error('periodic BODY clock experiment requires the paired existing Controller capture+provider')
         if a.pcm_psk4m!=a.pcm_body_psk4m or a.pcm_body_psk4m and any((a.pcm_input_single_lock,a.pcm_controller_clock_use,a.pcm_tx_block_start)):
@@ -1374,6 +1376,8 @@ def main():
         p.error('--pcm-fault-live requires retained secure PSK4M BODY with existing Host/R1/RX history')
     if a.native_event_source and not (a.pcm_fault_live and a.pcm_rx_controller_clock):
         p.error('--native-event-source requires existing fault-live BODY and native ISR clock capture')
+    if a.native_period_cost and not (a.native_event_source and a.pcm_body_media_update):
+        p.error('--native-period-cost requires existing event-source and normal BODY media updates')
     if a.pcm_service_timing and not a.pcm_body_periodic and (not a.pcm_tx_checked_copy or a.pcm_1440_event_margin!='first1' or
         a.pcm_wrong_key_role is not None or a.pcm_gpio_trace or a.pcm_recovery or
         (a.pcm_restart and not (a.pcm_timed_restart or a.pcm_retained_restart)) or a.pcm_reconfigure or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node):
@@ -1563,6 +1567,7 @@ def main():
     env['WS63_AUDIO_PCM_TX_MCS_FROM_SED']=str(int(a.pcm_tx_mcs))
     env['WS63_AUDIO_PCM_FAULT_LIVE']=str(int(a.pcm_fault_live))
     env['WS63_AUDIO_NATIVE_EVENT_SOURCE']=str(int(a.native_event_source))
+    env['WS63_AUDIO_NATIVE_PERIOD_COST']=str(int(a.native_period_cost))
     env['WS63_AUDIO_PCM_TX_NATIVE_FRONTIER']=str(int(a.pcm_tx_native_frontier))
     env['WS63_AUDIO_PCM_READY_PROJECT']=str(int(a.pcm_ready_project))
     env['WS63_AUDIO_PCM_TX_IRQ_COST']=str(int(a.pcm_tx_irq_cost))
@@ -2102,6 +2107,9 @@ def main():
         if a.native_event_source:
             from event_fence_evidence import event_source_linked
             (out/'event-source-link-audit.json').write_text(json.dumps(event_source_linked(disassembly,out),indent=2)+'\n')
+        if a.native_period_cost:
+            from event_fence_evidence import period_cost_linked
+            (out/'period-cost-link-audit.json').write_text(json.dumps(period_cost_linked(disassembly,out),indent=2)+'\n')
         (out/'cancel-trace-link-audit.json').write_text(json.dumps(cancel_linked(disassembly,out),indent=2)+'\n')
         from business_review_evidence import linked_business_review
         (out/'business-review-link-audit.json').write_text(json.dumps(linked_business_review(disassembly,out,version=4 if a.pcm_receive_budget else 3,buffer_version=1,frame_version=1),indent=2)+'\n')
@@ -2460,6 +2468,7 @@ def main():
         'pcm_channel_fault_diag_version':int(a.pcm_session),
         'native_event_anomaly_version':int(bool(a.service_channel)),
         'native_event_source_version':int(a.native_event_source),
+        'native_period_cost_version':int(a.native_period_cost),
         'native_cancel_trace_version':int(bool(a.service_channel)),
         'native_cancel_source_version':int(a.native_cancel_source),
         'pcm_source_clock_diag_version':int(a.pcm_body_psk4m and a.pcm_relay_source),

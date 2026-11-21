@@ -463,6 +463,29 @@ static __attribute__((noinline)) audio_result period_fields(binding *b,uint32_t 
 #else
 #define PERIOD_CHECKPOINT(p, step) ((void)0)
 #endif
+#ifdef WS63_AUDIO_NATIVE_PERIOD_COST
+/* Caller holds the original owner IRQ exclusion. Only this first effective
+ * callback is sampled, no clock on ordinary events and no new radio latch.
+ * Never replace a protocol result with an observation failure. */
+#if defined(__GNUC__) && !defined(__clang__)
+__attribute__((noclone))
+#endif
+static __attribute__((noinline,cold)) void period_cost_mark(binding *b,unsigned edge,int result)
+{
+    if(edge>=5 || owned(b->env)!=b)return;
+    ws63_iob_period_status *p=&period_program[b-slots].status;
+    if(!p->published || p->generation!=b->config.generation ||
+       p->installation!=map_trace[b-slots].header.installation)return;
+    ws63_iob_period_cost *c=&p->cost;
+    if(c->mask!=(1u<<edge)-1u){c->invalid=1;return;}
+    uint64_t t=uapi_tcxo_get_us();
+    if(!t || (edge && t<c->stamp[edge-1u]))c->invalid=1;
+    c->stamp[edge]=t;c->mask|=(uint8_t)(1u<<edge);
+    if(!edge)c->in_interrupt=(uint8_t)(osal_in_interrupt()!=0);
+    if(edge==3)c->native_result=result;
+    if(edge==4)c->wrapper_result=result;
+}
+#endif
 static __attribute__((noinline)) audio_result period_install(binding *b,const uint8_t *info,int *installed)
 {
     unsigned i=(unsigned)(b-slots);ws63_iob_period_status *p=&period_program[i].status;
@@ -471,6 +494,9 @@ static __attribute__((noinline)) audio_result period_install(binding *b,const ui
     if(p->fault)return p->fault;
     if(!info || b->groups_completed>p->last_old_group+1u)return p->fault=AUDIO_E_STALE;
     if(b->groups_completed<=p->last_old_group)return AUDIO_OK;
+#ifdef WS63_AUDIO_NATIVE_PERIOD_COST
+    period_cost_mark(b,0,0);
+#endif
     PERIOD_CHECKPOINT(p,WS63_PERIOD_IDENTITY);
     const ws63_native_schedule_request *r=&period_program[i].request;
     if(p->writing || p->configured || !schedule_leases[i].held ||
@@ -1097,6 +1123,9 @@ int evt_task_gle_iob_start_cbk(void *task,const void *event_info)
             audio_result r=AUDIO_OK;
             if(period_program[b-slots].status.published && !period_program[b-slots].status.verified)
                 r=period_install(b,info,&period_applied);
+#ifdef WS63_AUDIO_NATIVE_PERIOD_COST
+            if(period_applied)period_cost_mark(b,1,r);
+#endif
             if(r!=AUDIO_OK)start_fault_record(b,info,WS63_START_PERIOD,r,0);
             if(r==AUDIO_OK)r=ws63_native_llcp_event_map(b->config.parent_acb,b->config.generation,
                 start,(uint32_t)b->config.reservation_ticks*125u+250u,&map);
@@ -1241,7 +1270,17 @@ int evt_task_gle_iob_start_cbk(void *task,const void *event_info)
     }
     osal_irq_restore(k);
 #endif
+#ifdef WS63_AUDIO_NATIVE_PERIOD_COST
+    if(period_applied) {
+        k=osal_irq_lock();period_cost_mark(b,2,0);osal_irq_restore(k);
+    }
+#endif
     int result=native_evt_task_gle_iob_start_cbk(task,event_info);
+#ifdef WS63_AUDIO_NATIVE_PERIOD_COST
+    if(period_applied) {
+        k=osal_irq_lock();period_cost_mark(b,3,result);osal_irq_restore(k);
+    }
+#endif
 #ifdef WS63_AUDIO_LLCP
 #ifdef WS63_AUDIO_PCM_TX_ENVELOPE
     k=osal_irq_lock();
@@ -1303,6 +1342,9 @@ int evt_task_gle_iob_start_cbk(void *task,const void *event_info)
                 b->map_status.fault=installed;ws63_native_iob_fail(b->handle,b->config.generation,installed);
                 if(!result)result=-1;
             }
+#ifdef WS63_AUDIO_NATIVE_PERIOD_COST
+            period_cost_mark(b,4,result);
+#endif
         }
         osal_irq_restore(k);
     }

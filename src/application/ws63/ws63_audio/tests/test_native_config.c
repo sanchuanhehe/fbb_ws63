@@ -1816,6 +1816,9 @@ static void period_model(const char *mode)
         uint8_t info[12]={0};wr32(info,request.tick);wr16(info+8,4);wr16(info+10,20);in_irq=1;
         assert(evt_task_gle_iob_cancel_cbk(environments[period_task],info)==0);in_irq=0;
         assert(ws63_native_iob_period_read(&period_token,&status)==AUDIO_OK && status.fault==AUDIO_E_CANCELLED && !status.verified);
+#ifdef WS63_AUDIO_NATIVE_PERIOD_COST
+        assert(!status.cost.mask); /* No target START occurred. */
+#endif
         goto cleanup;
     }
     unsigned before=event_starts;
@@ -1823,6 +1826,17 @@ static void period_model(const char *mode)
     tracking_apply(period_task,request.tick,20,4,good?0:!strcmp(mode,"native-error")?-7:-1);
     assert(event_starts==before+(unsigned)(good || !strcmp(mode,"native-error")));
     assert(ws63_native_iob_period_read(&period_token,&status)==AUDIO_OK);
+#ifdef WS63_AUDIO_NATIVE_PERIOD_COST
+    if(good || !strcmp(mode,"native-error")) {
+        assert(status.cost.mask==31 && !status.cost.invalid && status.cost.in_interrupt==1);
+        for(unsigned n=0;n<5;n++)assert(status.cost.stamp[n] && (!n || status.cost.stamp[n]>=status.cost.stamp[n-1]));
+        assert(status.cost.stamp[0]<=status.programmed_us && status.programmed_us<=status.cost.stamp[1]);
+        assert(status.cost.native_result==(!strcmp(mode,"native-error")?-7:0));
+        assert(status.cost.wrapper_result==(!strcmp(mode,"native-error")?-7:0));
+    } else {
+        assert(status.cost.mask==1 && !status.cost.invalid); /* failure did not invent later edges */
+    }
+#endif
     if(!good) {
         assert(status.fault && !status.verified);
         if(!strcmp(mode,"guard-busy") || !strcmp(mode,"list-hidden")) {

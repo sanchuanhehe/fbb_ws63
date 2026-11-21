@@ -290,6 +290,16 @@ typedef enum {
     WS63_PERIOD_NATIVE_RETURN, WS63_PERIOD_NATIVE_FIELDS, WS63_PERIOD_MAP,
     WS63_PERIOD_VERIFIED
 } ws63_iob_period_checkpoint;
+#ifdef WS63_AUDIO_NATIVE_PERIOD_COST
+/* First effective event only, in the existing transaction-owned status.
+ * Entry, install return, native entry/return and wrapper return. Task/IRQ wall
+ * samples, NOT an EEQ commit timestamp, RF point or WCET bound. */
+typedef struct {
+    uint64_t stamp[5];
+    int32_t native_result,wrapper_result;
+    uint8_t mask,invalid,in_interrupt;
+} ws63_iob_period_cost;
+#endif
 typedef struct {
     uint64_t last_old_group,packet_before,packet_after,programmed_us;
     uint32_t generation,installation,sequence,old_period,new_period,local_tick;
@@ -299,6 +309,9 @@ typedef struct {
     uint16_t handle,event,fine;
     uint8_t published,writing,configured,verified;
     uint8_t checkpoint; /* 0 when this build has no diagnostic writer */
+#ifdef WS63_AUDIO_NATIVE_PERIOD_COST
+    ws63_iob_period_cost cost;
+#endif
 } ws63_iob_period_status;
 typedef struct {
     ws63_schedule_attempt scheduler;

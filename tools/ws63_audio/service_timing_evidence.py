@@ -1153,6 +1153,10 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
         event_source_diag=event_source(data,parent,epoch,role,profile.get('native_event_source_version',0))
         result['native_event_source']=event_source_diag
         result['checks']['native_event_source_integrity']=event_source_diag['observation_pass']
+    if profile.get('native_period_cost_version',0) or b'IOB_UPDATE_COST ' in data:
+        from event_fence_evidence import period_cost
+        cost=period_cost(data,parent,epoch,role,profile.get('native_period_cost_version',0))
+        result['native_period_cost']=cost;result['checks']['native_period_cost_integrity']=cost['observation_pass']
     cancel_diag=cancel_trace(data,parent,epoch,role,profile.get('native_cancel_trace_version',0))
     if cancel_diag['selected']:
         result['native_cancel_trace']=cancel_diag;result['checks']['native_cancel_trace_integrity']=cancel_diag['observation_pass']
