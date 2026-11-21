@@ -254,13 +254,40 @@ def prepare_cancel_source(archive,out):
     return dict(version=1,ram_only=True,ROM_internal_calls_observed=False,members=records)
 
 
-def prepare(out, standard_llcp=False, native_config=False, parent_crypto=False,rx_event_observation=False,cancel_source=False,tx_mcs=False):
+EEQ_PUSH_SITES=[('.text.es_prog_multi_eeq',0x8a),('.text.evt_prog_program_eeq',0xf8)]
+def eeq_push_relocations(text,target='evt_prog_push_eeq'):
+    if target not in ('evt_prog_push_eeq','ws63_native_eeq_push'):raise ValueError('unknown EEQ target')
+    section=None;found=[]
+    for line in text.splitlines():
+        m=re.fullmatch(r'RELOCATION RECORDS FOR \[(.+)\]:',line)
+        if m:section=m[1]
+        p=line.split()
+        if len(p)==3 and p[2] in ('evt_prog_push_eeq','ws63_native_eeq_push'):found.append((section,int(p[0],16),p[1],p[2]))
+    if found!=[(s,o,'R_RISCV_CALL',target) for s,o in EEQ_PUSH_SITES]:raise ValueError('EEQ push relocations changed: '+repr(found))
+    return found
+
+def prepare_eeq_push(archive,out):
+    obj=out/'evt_prog_ram.c.obj';obj.write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-ar','p',archive,obj.name]))
+    table=subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-t',obj],text=True)
+    symbols=[line for line in table.splitlines() if line.endswith(' evt_prog_push_eeq')]
+    if len(symbols)!=1 or '*UND*' not in symbols[0]:raise ValueError('EEQ delegate is no longer undefined')
+    before=subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-r',obj],text=True)
+    sites=eeq_push_relocations(before);(out/'eeq-push-before.reloc').write_text(before)
+    subprocess.run([TOOL/'riscv32-linux-musl-objcopy','--redefine-sym=evt_prog_push_eeq=ws63_native_eeq_push',obj],check=True)
+    after=subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-r',obj],text=True)
+    eeq_push_relocations(after,'ws63_native_eeq_push');(out/'eeq-push-after.reloc').write_text(after)
+    subprocess.run([TOOL/'riscv32-linux-musl-ar','r',archive,obj],check=True)
+    return dict(version=1,RAM_only=True,sites=sites,ROM_delegate='0x139104; unchanged three arguments,one original call')
+
+def prepare(out, standard_llcp=False, native_config=False, parent_crypto=False,rx_event_observation=False,cancel_source=False,tx_mcs=False,period_cost=False):
     if type(rx_event_observation) is not bool or rx_event_observation and not (standard_llcp and native_config):
         raise ValueError('native RX event observation requires standard LLCP and configured owner')
     if type(cancel_source) is not bool or cancel_source and not (standard_llcp and native_config):
         raise ValueError('CANCEL source requires standard LLCP and native owner')
     if type(tx_mcs) is not bool or tx_mcs and not (standard_llcp and native_config):
         raise ValueError('TX MCS requires standard LLCP and native owner')
+    if type(period_cost) is not bool or period_cost and not (standard_llcp and native_config):
+        raise ValueError('EEQ observation requires standard LLCP and native owner')
     digest = hashlib.sha256(LIB.read_bytes()).hexdigest()
     if digest != PIN:
         raise RuntimeError('Controller ABI hash changed; re-audit before overlaying')
@@ -342,6 +369,8 @@ def prepare(out, standard_llcp=False, native_config=False, parent_crypto=False,r
             (out/'initial-map-comparison-after.txt').write_text(after)
         subprocess.run([TOOL/'riscv32-linux-musl-ar','r',archive,obj],check=True)
     source_observation=prepare_cancel_source(archive,out) if cancel_source else {}
+    if period_cost:
+        (out/'eeq-push.json').write_text(json.dumps(prepare_eeq_push(archive,out),indent=2)+'\n')
     symbols = subprocess.check_output([TOOL/'riscv32-linux-musl-nm','-S',archive], text=True)
     for names in REPAIRS.values():
         for name in names:

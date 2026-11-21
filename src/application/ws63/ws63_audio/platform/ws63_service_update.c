@@ -345,6 +345,11 @@ audio_result ws63_service_update_report(ws63_service_channel *s)
             (unsigned long long)n->cost.stamp[2],(unsigned long long)n->cost.stamp[3],
             (unsigned long long)n->cost.stamp[4],(unsigned long long)n->programmed_us,
             n->cost.native_result,n->cost.wrapper_result);
+        const ws63_iob_period_cost *e=&n->cost;
+        osal_printk("[AUDIOCTRL] IOB_UPDATE_EEQ version=1 index=%u parent=%u child=%u installation=%u handle=%u lease=%u event=%u tick=%u fine=%u seen=%u done=%u invalid=%u overflow=%u callback_irq=%u node=%u configuration=%u word12=%u word16=%u word20=%u word28=%u sed_index=%u sed_offset=%u offset=%u capacity=%u before=%u after=%u urgent=%u entry0=%u entry1=%u entry2=%u control=%u return_us=%llu scope=post-original-push-readback-not-HW-time irq=0\r\n",
+            i,s->generation,s->native.epoch,n->installation,n->handle,n->sequence,n->event,n->local_tick,n->fine,
+            e->push_seen,e->push_done,e->push_invalid,e->push_overflow,e->push_irq,e->node,e->configuration,e->word12,e->word16,e->word20,e->word28,e->sed_index,e->sed_offset,
+            e->offset,e->capacity,e->index_before,e->index_after,e->urgent,e->entry[0],e->entry[1],e->entry[2],e->control,(unsigned long long)e->push_return_us);
 #endif
         osal_printk("[AUDIOCTRL] IOB_UPDATE_PROGRESS version=7 index=%u sequence=%u armed_us=%llu native_checkpoint=%u guard0=%u result0=%d guard1=%u result1=%d saturated=%u irq=0\r\n",
             i,v->result.sequence,d->armed_us,n->checkpoint,d->guard_checkpoint[0],d->guard_result[0],d->guard_checkpoint[1],d->guard_result[1],d->saturated);

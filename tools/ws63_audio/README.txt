@@ -9038,3 +9038,13 @@ Actual C targets test_native_event_source/test_native_controller_clock_source.
 This audit/parser does not access devices. Build creates firmware, not flash.
 Hardware uses existing serial_flash/control_campaign and prior authorization.
 Docs native-event-anomaly.md records pinned addresses, scope and artifact paths.
+
+2026-11-21 --native-period-cost v2 retains the five exact-update wall marks
+and adds one TCXO after the original ROM EEQ push plus bounded six-byte EEQ
+readback. Uses the existing build_audio/control_campaign/serial_flash flow and
+normal IOB firmware; WILL flash/reset selected authorized boards when those
+hardware commands are run. No RF sampling. Raw firmware/UART go to artifacts/;
+IOB_UPDATE_EEQ is retired-only control evidence, not PCM framing or RF success.
+Dependencies remain the pinned Controller/ROM, compiler and existing Python
+modules. Version1 remains readable; mixed peers or incomplete v2 records fail.
+See native-event-anomaly.md for exact paths, inputs/outputs and reproduction.

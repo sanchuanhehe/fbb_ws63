@@ -109,7 +109,7 @@ class PeriodCost(unittest.TestCase):
         periodic_body_capture_profile(b)
         from pcm_profile import periodic_body_profile
         self.assertEqual(periodic_body_profile(dict(b['23121301'],control_node=1))['native_period_cost_version'],1)
-        for field,value in (('native_period_cost_version',True),('native_period_cost_version',2),
+        for field,value in (('native_period_cost_version',True),('native_period_cost_version',3),
                             ('native_period_cost_version',0),('native_event_source_version',0)):
             bad={k:dict(v) for k,v in b.items()};bad['23121305'][field]=value
             with self.assertRaises(ValueError):periodic_body_capture_profile(bad)
@@ -148,5 +148,61 @@ class PeriodCost(unittest.TestCase):
             for index,row in ((-3,(0x300,'mv','a1,s3')),(-1,(0x304,'jal','900 <period_cost_mark>'))):
                 bad=list(shared);bad[index]=row
                 with self.assertRaises(ValueError):run(dict(code,evt_task_gle_iob_start_cbk=bad))
+
+class EEQPush(unittest.TestCase):
+    @staticmethod
+    def fixture():
+        raw=PeriodCost.fixture();records=[]
+        for i in range(2):
+            tick=1000 if not i else 1234
+            r=dict(version=1,index=i,parent=7,child=2,installation=3,handle=1,lease=i+1,event=2+i,tick=tick,fine=20,
+                seen=1,done=1,invalid=0,overflow=0,callback_irq=1,node=0xa000+32*i,configuration=0xb000,word12=tick,
+                word16=tick,word20=1000,word28=20,sed_index=1,sed_offset=128,offset=3000+6*i,capacity=4,
+                before=i,after=i+1,urgent=0,entry0=((tick&255)<<8)|20,entry1=324,entry2=2,control=0x4100,
+                return_us=10700+1000*i,scope='post-original-push-readback-not-HW-time',irq=0)
+            records.append(r);raw+=line('IOB_UPDATE_EEQ',r)
+        return raw,records
+
+    def test_real_identity_and_bounded_push_readback_are_separate_from_RF(self):
+        from event_fence_evidence import period_cost
+        raw,records=self.fixture();r=period_cost(raw,7,2,0,2)
+        self.assertTrue(r['observation_pass'],r);self.assertEqual(r['eeq_push']['samples'][0]['wrapper_to_push_return_us'],100)
+        self.assertFalse(r['full_acceptance']);self.assertFalse(r['root_cause_proven'])
+        old=PeriodCost.fixture();self.assertTrue(period_cost(old,7,2,0,1)['observation_pass'])
+        for version in [0,1]:self.assertFalse(period_cost(raw,7,2,0,version)['observation_pass'])
+        self.assertFalse(period_cost(old,7,2,0,2)['observation_pass'])
+        # Preserve unknown bit7; do not assign hardware outcome semantics.
+        for q in records:raw=raw.replace(line('IOB_UPDATE_EEQ',q),line('IOB_UPDATE_EEQ',dict(q,entry0=q['entry0']|128)))
+        self.assertTrue(period_cost(raw,7,2,0,2)['observation_pass'])
+
+    def test_stale_truncated_illegal_readback_and_time_fail_closed(self):
+        from event_fence_evidence import period_cost
+        raw,records=self.fixture();row=line('IOB_UPDATE_EEQ',records[0])
+        for bad in [raw+row,raw.replace(row,b''),raw.replace(row,row[:-2])]:
+            self.assertFalse(period_cost(bad,7,2,0,2)['observation_pass'])
+        for k,v in [('parent',8),('lease',2),('node',3),('configuration',0),('seen',0),('done',0),('invalid',1),
+                ('callback_irq',0),('word12',1001),('word16',999),('word28',21),('offset',3001),('capacity',0),
+                ('before',4),('after',2),('entry0',0),('entry1',325),('entry2',0),('return_us',10600-1),('irq',1)]:
+            with self.subTest(field=k):
+                bad=raw.replace(row,line('IOB_UPDATE_EEQ',dict(records[0],**{k:v})))
+                self.assertFalse(period_cost(bad,7,2,0,2)['observation_pass'])
+
+    def test_exact_overlay_sites_and_actual_archive_composition(self):
+        from prepare_overlay import eeq_push_relocations,prepare_eeq_push,prepare_cancel_source,TOOL,LIB
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        import subprocess,shutil
+        text='RELOCATION RECORDS FOR [.text.es_prog_multi_eeq]:\n0000008a R_RISCV_CALL evt_prog_push_eeq\nRELOCATION RECORDS FOR [.text.evt_prog_program_eeq]:\n000000f8 R_RISCV_CALL evt_prog_push_eeq\n'
+        self.assertEqual(len(eeq_push_relocations(text)),2)
+        for bad in [text.replace('000000f8','000000fc'),text+text,text.replace('R_RISCV_CALL','R_RISCV_32')]:
+            with self.assertRaises(ValueError):eeq_push_relocations(bad)
+        with TemporaryDirectory() as d:
+            out=Path(d);archive=out/'libbgtp.a';shutil.copy2(LIB,archive)
+            prepare_cancel_source(archive,out)
+            result=prepare_eeq_push(archive,out);self.assertEqual(result['version'],1)
+            member=subprocess.check_output([TOOL/'riscv32-linux-musl-ar','p',archive,'evt_prog_ram.c.obj'])
+            self.assertIn(b'ws63_native_eeq_push',member);self.assertIn(b'ws63_native_cancel_enqueue',member)
+            original=subprocess.check_output([TOOL/'riscv32-linux-musl-ar','p',LIB,'evt_prog_ram.c.obj'])
+            self.assertIn(b'evt_prog_push_eeq',original)
 
 if __name__=='__main__':unittest.main()

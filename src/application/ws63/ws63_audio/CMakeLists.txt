@@ -3261,7 +3261,7 @@ if(AUDIO_SANITIZERS)
     target_compile_options(test_native_period_cost PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
     target_link_options(test_native_period_cost PRIVATE -fsanitize=address,undefined)
 endif()
-foreach(mode normal phase native-error native-list-hidden native-schedule-corrupt guard-busy cancel)
+foreach(mode normal phase native-error native-list-hidden native-schedule-corrupt guard-busy cancel push-index push-clockback push-capacity push-duplicate push-nontarget)
     add_test(NAME native_update_target_cost_${mode} COMMAND test_native_period_cost ${mode})
 endforeach()
 

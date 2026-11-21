@@ -298,6 +298,12 @@ typedef struct {
     uint64_t stamp[5];
     int32_t native_result,wrapper_result;
     uint8_t mask,invalid,in_interrupt;
+    /* Version2 observer: original ROM push returned, not exact HW commit/RF.
+     * One extra TCXO only on this same first effective event. */
+    uint64_t push_return_us;
+    uint32_t node,configuration,word12,word16,word20,offset,control;
+    uint16_t push_event,push_fine,word28,sed_index,sed_offset,entry[3];
+    uint8_t push_seen,push_done,push_invalid,push_irq,index_before,index_after,capacity,urgent,push_overflow;
 } ws63_iob_period_cost;
 #endif
 typedef struct {

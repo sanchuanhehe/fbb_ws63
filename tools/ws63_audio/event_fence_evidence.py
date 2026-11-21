@@ -104,9 +104,9 @@ def period_cost(data,parent,child,role,version=0):
     """
     import re
     from empty_update_evidence import rows,NATIVE,APPLIED
-    if type(version) is not int or version not in (0,1):raise ValueError('typed period cost0/1 required')
+    if type(version) is not int or version not in (0,1,2):raise ValueError('typed period cost0/1/2 required')
     present=b'] IOB_UPDATE_COST ' in data
-    if not version:return dict(selected=False,observation_pass=not present,full_acceptance=False)
+    if not version:return dict(selected=False,observation_pass=not present and b'] IOB_UPDATE_EEQ ' not in data,full_acceptance=False)
     if any(type(v) is not int or not 0<v<2**32 for v in (parent,child)) or type(role) is not int or role not in (0,1):
         raise ValueError('exact update owners required')
     fields='version index parent child installation handle lease event tick fine mask invalid callback_irq install_enter_us install_return_us native_enter_us native_return_us wrapper_return_us programmed_us native_result wrapper_result scope irq'.split()
@@ -148,10 +148,46 @@ def period_cost(data,parent,child,role,version=0):
             if s['identity_match'] and x['matched'] and c['installation']==h['installation'] and s['origin']==h['group'] and c['event']==h['event'] and c['tick']==x['local'] and c['fine']==x['fine'] and c['lease']==x['lease_sequence']:
                 matches.append(dict(index=c['index'],group=s['origin'],event=c['event'],kind=h['kind'],lease=c['lease'],
                     scope='same first effective update event,not causal proof'))
-    return dict(selected=True,checks=checks,error=error,records=records,samples=samples,
+    push={}
+    if version==2:
+        push=eeq_push(data,samples);checks['EEQ_push_integrity']=push['observation_pass']
+    elif b'] IOB_UPDATE_EEQ ' in data:checks['undeclared_EEQ_push']=False
+    return dict(**({'eeq_push':push} if version==2 else {}),selected=True,checks=checks,error=error,records=records,samples=samples,
         first_anomaly_update_matches=matches,observation_pass=all(checks.values()),
         root_cause_proven=False,full_acceptance=False,
-        scope='five added TCXO samples per target prepare; includes IRQ/preemption and observer cost; excludes subsequent EEQ push/hardware and is not WCET')
+        scope=('six TCXO samples per target including post-original-push readback; observer cost included,not exact HW/RF time or WCET' if version==2 else 'five added TCXO samples per target prepare; includes IRQ/preemption and observer cost; excludes subsequent EEQ push/hardware and is not WCET'))
+
+
+def eeq_push(data,samples):
+    """Original push returned + bounded queue readback; no exact HW/RF time."""
+    import re
+    from empty_update_evidence import rows
+    fields='version index parent child installation handle lease event tick fine seen done invalid overflow callback_irq node configuration word12 word16 word20 word28 sed_index sed_offset offset capacity before after urgent entry0 entry1 entry2 control return_us scope irq'.split()
+    records=[];error=None;checks={};joined=[]
+    try:records=rows(data,'IOB_UPDATE_EEQ',fields,('scope',))
+    except (ValueError,UnicodeError) as e:error=str(e)
+    complete=re.findall(rb'^\[AUDIOCTRL\] IOB_UPDATE_EEQ [^\r\n]+\r?\n',data,re.M)
+    checks['complete_unique']=not error and len(complete)==len(records)==len(samples)==2 and [r['index'] for r in records]==[0,1]
+    if checks['complete_unique']:
+        for r,s in zip(records,samples):
+            c=s['record'];identity=all(r[k]==c[k] for k in ('index','parent','child','installation','handle','lease','event','tick','fine'))
+            widths=all(type(r[k]) is int and 0<=r[k]<2**16 for k in ('word28','sed_index','sed_offset','entry0','entry1','entry2'))
+            metadata=(r['version']==1 and r['seen']==r['done']==r['callback_irq']==1 and r['invalid']==r['overflow']==r['irq']==0 and
+                r['scope']=='post-original-push-readback-not-HW-time' and 0<r['node']<2**32 and r['node']%4==0 and
+                0<r['configuration']<2**32 and r['configuration']%4==0 and r['word12']==r['tick'] and
+                r['word16']==(r['tick']&0x7ffffff) and 0<r['word20']<2**32 and
+                r['offset']%2==0 and 0<=r['offset']<2**16 and 0<r['capacity']<256 and
+                0<=r['before']<r['capacity'] and r['after']==(r['before']+1)%r['capacity'] and r['urgent'] in (0,1) and
+                0<=r['control']<2**32 and 0<c['wrapper_return_us']<=r['return_us']<2**64)
+            # bit7 may already reflect hardware progress; no invented status.
+            readback=(widths and (r['entry0']&0xff7f)==((r['word16']&255)<<8 | (r['word28']&127)) and
+                r['entry1']==r['sed_offset']+196*r['sed_index'] and r['entry2']&3==2)
+            checks['push_'+str(r['index'])]=bool(identity and metadata and readback)
+            joined.append(dict(record=r,origin=s['origin'],identity_match=identity,readback_fields_match=readback,
+                wrapper_to_push_return_us=r['return_us']-c['wrapper_return_us'],
+                install_to_push_return_us=r['return_us']-c['install_enter_us']))
+    return dict(checks=checks,records=records,error=error,samples=joined,observation_pass=all(checks.values()),
+        scope='one extra TCXO after original ROM push per target; bounded live EEQ readback,not instantaneous HW commit/RF or WCET',full_acceptance=False)
 
 
 def period_cost_linked(text,build):
@@ -188,6 +224,11 @@ def period_cost_linked(text,build):
         native_bracket=bool(len(ordered)==4 and len(native)==1 and ordered[1]['site']<native[0]<ordered[2]['site']),
         no_print_allocate_radio=not any(s in calls for s in ('printk','malloc','alloc','clock_latch','clock_request')),
         retired_report=b'IOB_UPDATE_COST version=1' in (Path(build)/'ws63-audio.bin').read_bytes())
+    if b'IOB_UPDATE_EEQ version=1' in (Path(build)/'ws63-audio.bin').read_bytes():
+        push=selected_functions(layout,text,('ws63_native_eeq_push',))['ws63_native_eeq_push']['instructions']
+        checks['one_original_push']=len(_sites(push,'evt_prog_push_eeq'))==1
+        checks['one_post_push_TCXO']=len(_sites(push,'uapi_tcxo_get_us'))==1
+        checks['no_push_print_allocate_radio']=not any(s in ' '.join(x[2] for x in push) for s in ('printk','malloc','alloc','clock_latch','clock_request'))
     if not all(checks.values()):raise ValueError('target update cost linked witnesses failed: '+repr(checks))
     return dict(checks=checks,mark_sites=marks,logical_wrapper_marks=ordered,scope='selected actual ELF call sites only,not whole path or hardware timing',full_acceptance=False)
 

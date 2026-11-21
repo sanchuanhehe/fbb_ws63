@@ -1018,3 +1018,43 @@ SHA e6497a5c5bf7fba991f528e5c8d19d0a10b9828f6dfa916866a06a64261072f4。
 这只证明列举输入完整性。保留全部原FAIL和未执行role；LATE、旧第二代RX0、标准
 封装同包/唯一责任、UNKNOWN/补零/Host迟到、校准E2E、安全BODY恢复、AUTO、普通
 SLE、高格式低时延、第三方与长测均继续未完成。完整M0～M5 goal保持ACTIVE。
+
+## 2026-11-21 计时v2：接通原厂EEQ push返回及6字节实际读回
+
+承接19a2a088，未活动实验，保留原dirty文件。当前Controller017a773c...和ROM22d92f...
+已重新核对SHA；eeq-push-20261121-r1保存原evt_prog_ram对象/重定位、ROM139104..139200
+及入口/调度刷新反汇编。精确RAM UND调用为es_prog_multi_eeq+0x8a和
+ evt_prog_program_eeq+0xf8；后者单EEQ在IOB START callback返回0后才调用push。
+prepare_overlay在原副本上只重命名这两处UND目标，和旧cancel alias组合，原库不改。
+ROM内部其它调用不在观察范围，不声称全Controller截获。
+
+实际ROM139104读取node+16低8写EEQ byte1，node+28低7写byte0，SED偏移按
+ g_em_comm_sed_offset+196*lhu(env+4)，末word来自config+27低2/config+32低4。
+写6字节EM后list_insert_back，queue+13=(old+1)%queue+12，再走49000444寄存器RMW。
+该6字节是本机EEQ控制项，不是标准同步封装、PCM头或空口载荷。config EE2时实际
+es_refresh_clkn_and_usoffset把node+12低27位复制到+16、fine写+28；不套用参考芯片单位。
+info0来自node12，EEQ使用node16，先核对两者，不能继续混名。node20含义不强命名。
+
+复用默认OFF --native-period-cost，显式版本从1到2：五个旧mark和原行保持，加一
+次原ROM push返回后TCXO，仅同一generation/installation/lease、完整groups_completed
+和event/localtick/fine的首个新事件。保存node/config指针值、12/16/20/28原值、SED
+index/base、合法EM内6B、queue容量/前后index和原寄存器读回。非匹配事件无额外时钟，
+仍增加薄wrapper/owner检查；此成本必须纳入实际硬件观察，不能称零开销。
+原函数参数不变且转发一次，恢复incoming IRQ状态后才调用原函数，不扩展其锁范围。
+无新radio latch、队列、PCM池、任务、ISR输出或应用回调；不修改deadline/phase/
+cache/r1/2ms/credit/PHY。观察失败只置invalid，不改原协议结果。固定槽重复显式
+overflow、首次记录保留，回收后的原两条transaction报告输出IOB_UPDATE_EEQ。
+
+return_us是原函数返回后TCXO读完成的观测点，不是瞬时寄存器提交、更不是RF时刻；
+包括新增observer成本。EM/control读取稍后发生，硬件可能已前进，不把未知bit7等
+命名成成功/失败。工具仅检查已核实字段及原队列推进、所有者、次序、完整性；
+旧质量/all-normal/M0～M5全部不变。version1原日志完整序列化报告重放与原FAIL完全相同；
+version2缺失/重复/截断/错误owner/时刻/读回/overflow不通过，新行不能假报成v1。
+
+实际C+原scheduler适配fixture已验证normal/phase、非目标、重复、容量非法、index异常、
+时钟反向及原guard/cancel/retirement路径；ROM写EM/原函数回调仍fixture，不能当ROM
+指令执行或真实硬件。所选43项、全1631项clang ASan/UBSan/defaultLSan通过，178工具
+测试通过，含实际原archive与cancel改名叠加；所有原始日志在eeq-push-20261121-r1。
+下一双SDK实际指令/栈审查后立即冻结两角色各1轮（两段名义3s、40s仅观察、0重试/
+首原安全FAIL停），不重跑已停止的view矩阵。当前尚无本v2新SDK或实板结果，根因/
+质量/完整goal均未完成，不修改无线来使本观察通过。

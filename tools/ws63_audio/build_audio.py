@@ -1121,7 +1121,7 @@ def main():
     p.add_argument('--pcm-tx-mcs',action='store_true',help='isolated PSK4M BODY: copy admitted SED modulation/coding into each owned TXPD before native queue publication')
     p.add_argument('--pcm-fault-live',action='store_true',help='once on task FAULT before logging: freeze existing native FIFO/TX/Host metadata for retired-only output; no policy change')
     p.add_argument('--native-event-source',action='store_true',help='first owned LATE: copy live ISR queue entry and existing native ISR clock bracket; retired-only output, no fresh radio clock')
-    p.add_argument('--native-period-cost',action='store_true',help='five bounded TCXO marks only at each actual update target START; retired-only wall-time partition, not EEQ commit/RF time')
+    p.add_argument('--native-period-cost',action='store_true',help='v2: five target START TCXO marks plus one after original EEQ push, bounded readback and retired output; not exact HW/RF time')
     p.add_argument('--pcm-tx-reject-cost',action='store_true',help='isolated BODY MEDIA: same IRQ collector, bounded first16-attempt rejection coverage and switch-in task identity; no policy change')
     p.add_argument('--pcm-rx-clock-trace',action='store_true',help='RX-only failure-stage metadata on explicit PSK4M BODY; same256-poll clock, no retry or policy change')
     p.add_argument('--pcm-source-slack',action='store_true',help='default-OFF local source objective: maximize residual budget within the unchanged accepted collection/RX windows')
@@ -1519,7 +1519,7 @@ def main():
     if a.service_properties and not a.service_db: p.error('--service-properties requires --service-db')
     native_config=not a.repair_probe or a.native_config_audit
     overlay=prepare(out/'controller-overlay',standard_llcp=not a.repair_probe,native_config=native_config,
-                    parent_crypto=parent_auth,rx_event_observation=a.pcm_1440_session,cancel_source=a.native_cancel_source,tx_mcs=a.pcm_tx_mcs)
+                    parent_crypto=parent_auth,rx_event_observation=a.pcm_1440_session,cancel_source=a.native_cancel_source,tx_mcs=a.pcm_tx_mcs,period_cost=a.native_period_cost)
     host_overlay=prepare_host(out/'host-overlay') if not a.repair_probe else None
     component=ROOT/'src/application/ws63/ws63_audio'
     shutil.copytree(component,out/'source')
@@ -2468,7 +2468,7 @@ def main():
         'pcm_channel_fault_diag_version':int(a.pcm_session),
         'native_event_anomaly_version':int(bool(a.service_channel)),
         'native_event_source_version':int(a.native_event_source),
-        'native_period_cost_version':int(a.native_period_cost),
+        'native_period_cost_version':2 if a.native_period_cost else 0,
         'native_cancel_trace_version':int(bool(a.service_channel)),
         'native_cancel_source_version':int(a.native_cancel_source),
         'pcm_source_clock_diag_version':int(a.pcm_body_psk4m and a.pcm_relay_source),

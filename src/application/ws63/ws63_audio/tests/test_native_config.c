@@ -61,7 +61,8 @@ audio_result ws63_native_llcp_irq_clock_read(ws63_gle_irq_clock *out)
     return AUDIO_OK; /* Native clock producer tested separately, no hardware. */
 }
 #endif
-uint64_t uapi_tcxo_get_us(void) { return local_us; }
+static unsigned tcxo_reads;
+uint64_t uapi_tcxo_get_us(void) { ++tcxo_reads;return local_us; }
 static int formal_live=1;
 int ws63_native_iob_tx_live(uint16_t id,uint32_t generation)
 { assert(irq && id<8 && generation==9);return formal_live && active[id] && lm[id]; }
@@ -219,6 +220,27 @@ static uint32_t rd32(const uint8_t *p) { return rd16(p)|((uint32_t)rd16(p+2)<<16
 static void wr16(uint8_t *p,uint16_t v) { p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8); }
 static void wr32(uint8_t *p,uint32_t v) { wr16(p,(uint16_t)v);wr16(p+2,(uint16_t)(v>>16)); }
 static uint16_t *sed(uint16_t id) { return (uint16_t *)(ws63_test_em+g_em_comm_sed_offset+196u*id); }
+#ifdef WS63_AUDIO_NATIVE_PERIOD_COST
+void ws63_native_eeq_push(void *,void *,unsigned);
+static unsigned push_calls,push_damage,push_incoming_irq;
+static void *push_node,*push_queue;
+uint32_t ws63_test_eeq_control(void) { return 0x4100; }
+void evt_prog_push_eeq(void *node,void *queue,unsigned urgent)
+{
+    /* ROM/EM write is a fixture, not actual ROM execution. Exact args and
+     * incoming IRQ nesting must survive the observer around this call. */
+    assert(node==push_node && queue==push_queue && !urgent && irq==push_incoming_irq);++push_calls;
+    uint8_t *q=queue,*n=node;uint8_t *e=ws63_test_scheduler_pointer(rd32(n+4));
+    if(q[12] && q[13]<q[12]) {
+        uint8_t *d=ws63_test_em+rd32(q+16)+6u*q[13];
+        wr16(d,(uint16_t)((rd32(n+16)&255u)<<8 | (rd16(n+28)&127u)));
+        wr16(d+2,(uint16_t)(g_em_comm_sed_offset+196u*rd16(e+4)));wr16(d+4,2);
+        q[13]=(uint8_t)((q[13]+1u)%q[12]);
+        if(push_damage==1)q[13]=(uint8_t)((q[13]+1u)%q[12]);
+    }
+    if(push_damage==2)--local_us;
+}
+#endif
 #ifdef WS63_AUDIO_PARENT_AUTH
 static int parent_secure_alive=1;
 static uint8_t secure_key[16],secure_iv[8];
@@ -1833,7 +1855,7 @@ static void period_model(const char *mode)
         goto cleanup;
     }
     unsigned before=event_starts,reads_before=scheduler_reads;
-    int good=!strcmp(mode,"normal") || !strcmp(mode,"repeat") || !strcmp(mode,"phase") || !strcmp(mode,"observer");
+    int good=!strcmp(mode,"normal") || !strcmp(mode,"repeat") || !strcmp(mode,"phase") || !strcmp(mode,"observer") || !strncmp(mode,"push-",5);
     int native_invoked=good || !strcmp(mode,"native-error") || native_scheduler_damage;
     tracking_apply(period_task,request.tick,20,4,good?0:!strcmp(mode,"native-error")?-7:-1);
     assert(event_starts==before+(unsigned)(native_invoked!=0));
@@ -1843,6 +1865,38 @@ static void period_model(const char *mode)
             native_scheduler_reads-reads_before,scheduler_reads-native_scheduler_reads);
     }
     assert(ws63_native_iob_period_read(&period_token,&status)==AUDIO_OK);
+#ifdef WS63_AUDIO_NATIVE_PERIOD_COST
+    if(good) {
+        alignas(4) uint8_t n[32];memcpy(n,scheduler_nodes[period_task],32);
+        uint8_t *q=g_es_env+80;memset(q,0,20);q[12]=4;q[13]=3;wr32(q+16,3000);
+        wr32(n+16,request.tick&0x7ffffffu);wr32(n+20,1000);wr16(n+28,request.fine);
+        push_node=n;push_queue=q;push_calls=push_damage=0;push_incoming_irq=irq;in_irq=1;
+        unsigned before_push_clock=tcxo_reads;
+        if(!strcmp(mode,"push-index"))push_damage=1;
+        if(!strcmp(mode,"push-clockback"))push_damage=2;
+        if(!strcmp(mode,"push-capacity"))q[12]=0;
+        if(!strcmp(mode,"push-nontarget")) {
+            wr16(n+24,5);ws63_native_eeq_push(n,q,0);
+            assert(tcxo_reads==before_push_clock);
+            assert(ws63_native_iob_period_read(&period_token,&status)==AUDIO_E_CONTEXT);
+            wr16(n+24,4);
+        }
+        ws63_native_eeq_push(n,q,0);
+        if(!strcmp(mode,"push-duplicate"))ws63_native_eeq_push(n,q,0);
+        in_irq=0;
+        assert(tcxo_reads==before_push_clock+1u);
+        assert(push_calls==1u+(unsigned)(!strcmp(mode,"push-nontarget") || !strcmp(mode,"push-duplicate")));
+        assert(ws63_native_iob_period_read(&period_token,&status)==AUDIO_OK);
+        assert(status.cost.push_seen && status.cost.push_done);
+        unsigned invalid=(unsigned)(!strcmp(mode,"push-index") || !strcmp(mode,"push-clockback") ||
+            !strcmp(mode,"push-capacity") || !strcmp(mode,"push-duplicate"));
+        assert(status.cost.push_invalid==invalid && status.verified && !status.fault);
+        assert(status.cost.push_overflow==(unsigned)!strcmp(mode,"push-duplicate"));
+        if(!invalid)assert(status.cost.entry[1]==g_em_comm_sed_offset+196u*rd16(environments[period_task]+4));
+        if(push_damage==2)++local_us;
+        push_damage=0;
+    }
+#endif
 #ifdef WS63_AUDIO_NATIVE_PERIOD_COST
     if(native_invoked) {
         assert(status.cost.mask==31 && !status.cost.invalid && status.cost.in_interrupt==1);

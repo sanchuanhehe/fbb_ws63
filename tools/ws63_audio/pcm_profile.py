@@ -408,7 +408,7 @@ def periodic_body_profile(build):
     if type(event_source) is not int or event_source not in (0,1) or event_source and not (event_diag and build.get('pcm_fault_live_version')==1 and rx_provider):
         raise ValueError('native event source requires existing fault-live and ISR Controller clock owner')
     period_cost=build.get('native_period_cost_version',0)
-    if type(period_cost) is not int or period_cost not in (0,1) or period_cost and not (event_source and media):
+    if type(period_cost) is not int or period_cost not in (0,1,2) or period_cost and not (event_source and media):
         raise ValueError('target update cost requires event source and normal BODY media updates')
     cancel_source=cancel_source_policy(build)
     cancel_trace=build.get('native_cancel_trace_version',0)

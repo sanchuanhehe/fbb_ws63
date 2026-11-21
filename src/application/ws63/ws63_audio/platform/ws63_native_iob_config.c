@@ -488,6 +488,74 @@ static __attribute__((noinline,cold)) void period_cost_mark(binding *b,unsigned 
     if(edge==3)c->native_result=result;
     if(edge==4)c->wrapper_result=result;
 }
+extern uint8_t g_es_env[];
+extern void evt_prog_push_eeq(void *,void *,unsigned);
+#ifdef WS63_AUDIO_NATIVE_TEST
+extern void *ws63_test_scheduler_pointer(uint32_t);
+extern uint32_t ws63_test_eeq_control(void);
+#endif
+/* Exact two RAM relocations only; no ROM hook. Forward ALL inputs once,
+ * including non-owned tasks. Original IRQ state during ROM is preserved. */
+void ws63_native_eeq_push(void *node,void *queue,unsigned urgent)
+{
+    const uint8_t *n=node;unsigned key=osal_irq_lock();binding *b=NULL;
+    uint32_t generation=0,installation=0,sequence=0;unsigned slot=2;
+    if(n) {
+#ifdef WS63_AUDIO_NATIVE_TEST
+        void *env=ws63_test_scheduler_pointer(get32(n+4));
+#else
+        void *env=(void *)(uintptr_t)get32(n+4);
+#endif
+        b=owned(env);
+    }
+    if(b) {
+        ws63_iob_period_status *p=&period_program[b-slots].status;
+        ws63_iob_period_cost *c=&p->cost;
+        if(p->published && p->verified && !p->fault && p->generation==b->config.generation &&
+           p->installation==map_trace[b-slots].header.installation &&
+           b->groups_completed==p->last_old_group+2u && c->mask==31 && !c->invalid &&
+           get16(n+24)==p->event && get32(n+12)==p->local_tick && get16(n+26)==p->fine) {
+            if(c->push_seen) {c->push_invalid=1;if(c->push_overflow<UINT8_MAX)++c->push_overflow;}
+            else {
+                c->push_seen=1;c->push_irq=(uint8_t)(osal_in_interrupt()!=0);
+                c->node=(uint32_t)(uintptr_t)node;c->configuration=get32(n+8);
+                c->word12=get32(n+12);c->word16=get32(n+16);c->word20=get32(n+20);
+                c->push_event=get16(n+24);c->push_fine=get16(n+26);c->word28=get16(n+28);
+                c->sed_index=get16(b->env+4);c->sed_offset=g_em_comm_sed_offset;c->urgent=(uint8_t)urgent;
+                if(urgent>1 || queue!=g_es_env+80u+20u*urgent)c->push_invalid=1;
+                else {
+                    const uint8_t *q=queue;c->capacity=q[12];c->index_before=q[13];
+                    uint32_t base=get32(q+16);
+                    if(!c->capacity || c->index_before>=c->capacity || (base&1u) || base>g_em_size ||
+                       (uint32_t)c->index_before*6u+6u>g_em_size-base)c->push_invalid=1;
+                    else c->offset=base+(uint32_t)c->index_before*6u;
+                }
+                generation=p->generation;installation=p->installation;sequence=p->sequence;slot=(unsigned)(b-slots);
+            }
+        }
+    }
+    osal_irq_restore(key);
+    evt_prog_push_eeq(node,queue,urgent);
+    if(slot==2)return;
+    key=osal_irq_lock();b=&slots[slot];ws63_iob_period_status *p=&period_program[slot].status;
+    if(owned(b->env)==b && p->generation==generation && p->installation==installation &&
+       p->sequence==sequence && p->verified && !p->fault) {
+        ws63_iob_period_cost *c=&p->cost;
+        c->push_return_us=uapi_tcxo_get_us();c->push_done=1;
+        if(!c->push_return_us || c->push_return_us<c->stamp[4])c->push_invalid=1;
+        if(!c->push_invalid) {
+            c->index_after=((const uint8_t *)queue)[13];
+            for(unsigned i=0;i<3;i++)c->entry[i]=*(const volatile uint16_t *)(EM_BASE+c->offset+2u*i);
+#ifdef WS63_AUDIO_NATIVE_TEST
+            c->control=ws63_test_eeq_control();
+#else
+            c->control=*(const volatile uint32_t *)(uintptr_t)0x49000444u;
+#endif
+            if(c->index_after!=(c->index_before+1u)%c->capacity)c->push_invalid=1;
+        }
+    }
+    osal_irq_restore(key);
+}
 #endif
 static __attribute__((noinline)) audio_result period_install(binding *b,const uint8_t *info,int *installed)
 {
