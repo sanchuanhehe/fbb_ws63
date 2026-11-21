@@ -330,3 +330,17 @@ CPU恢复；不是正常第二代STOP/RELEASE、再次START或自动恢复通过
   trials. On a real PC hit, inspect precleanup owner/FIFO/Host/TX before drawing
   cause. Own pause invalidates later timing/peer-quality; resource snapshots
   remain necessary. Original rejected watch and all previous FAILs retained.
+
+2026-11-21 corrected watch validation23f188b4 actual outcome (no repeat):
+  One G301/T305 nominal2x3s/40s observer, watch armed at exact2582ce/code bytes
+  before media, removed after18s without hit, CPU resumed, resources quiet.
+  Both failed prehost_parent_down BEFORE child READY/PCM: T raw connection
+  id65535/state2/reason0, G id0/state2/reason28. Raw28 remains unnamed.
+  Actual PCM source duration0, not a second-generation non-reproduction and
+  not normal quality or fault-boundary capture. Campaign/watch exits1, original
+  FAIL retained; no appended trial. Artifacts watch-core-boundary-20261121-r1/
+  summary.json binds raw UART SHA and no media events; round/watch/openocd logs
+  preserve intrusive startup halt/arm and timeout. No RF/CRC/unique joins.
+  Next replace intrusive startup arming with default-OFF once-on-existing-FAULT
+  task callback metadata, before endpoint logging/native cleanup, after public
+  core RX clear. Existing parked retirement output only; no media policy edits.

@@ -7499,3 +7499,9 @@ LATE后按门禁取消3/4，无追加重试。32份媒体IQ/每份0.524288s无�
 镜像/原owner及RF参数恢复、临时自有JTAG服务器释放。详coupler-rf-evidence与
 rf-repaired-readiness/hardware-summary；原G301/T305第二代RX0、LATE、低交付、校准
 E2E、安全恢复、AUTO、第三方及长测和M0-M5仍未完成，goal ACTIVE。
+
+2026-11-21 corrected watch23f188b4固定1轮：实际装载/移除断点成功、18s无hit，
+但两端prehost父连接失败，未READY/START，实际PCM源0。不是第二代故障未复现，
+原FAIL/原始原因码保留、无追加重试、CPU恢复/资源静止。见endpoint-rearm.txt及
+watch-core-boundary-20261121-r1/summary.json。下一以既有FAULT任务回调一次冻结
+原生FIFO/TX/Host元数据，退休后输出，避免启动暂停；原断档和M0～M5保持ACTIVE。
