@@ -82,6 +82,19 @@ typedef struct {
 static binding slots[2];
 static ws63_native_event_fence event_fences[2];
 static ws63_iob_event_anomaly event_anomalies[2];
+#ifdef WS63_AUDIO_NATIVE_EVENT_SOURCE
+static ws63_iob_event_source event_sources[2];
+extern uint8_t *g_gle_isr_queue_head;
+extern uint8_t g_gle_isr_queue_idx,g_gle_isr_queue_max_deep;
+extern uint16_t g_em_gle_int_queue_offset;
+extern uint8_t g_em_gle_int_queue_cnt;
+#ifdef WS63_AUDIO_NATIVE_TEST
+extern uintptr_t ws63_test_event_caller(void);
+#define EVENT_SOURCE_CALLER ws63_test_event_caller()
+#else
+#define EVENT_SOURCE_CALLER ((uintptr_t)__builtin_extract_return_addr(__builtin_return_address(0)))
+#endif
+#endif
 static ws63_iob_cancel_trace cancel_traces[2];
 #ifdef WS63_AUDIO_NATIVE_CANCEL_SOURCE
 #ifndef WS63_AUDIO_LLCP
@@ -1298,6 +1311,47 @@ int evt_task_gle_iob_start_cbk(void *task,const void *event_info)
 }
 
 #ifdef WS63_AUDIO_LLCP
+#ifdef WS63_AUDIO_NATIVE_EVENT_SOURCE
+/* Pinned ROM139302..139330 calls the selected task's isr callback. IOB's
+ * dispatch tail-jumps here, leaving139330 as RA. Native gle_isr advances its
+ * queue only AFTER this returns. Read only that live8B EM queue entry, at
+ * the original32-bit width. No control-register access, dequeue, arbitrary
+ * pointer traversal, formatting, allocation or new radio latch. */
+static __attribute__((noinline,cold)) void event_source_capture(void *task,const void *info,uintptr_t caller)
+{
+    if(!osal_in_interrupt())return;
+    unsigned key=osal_irq_lock();binding *b=owned(task);
+    if(b && b->config.follow_parent && info && !event_sources[b-slots].valid && !event_anomalies[b-slots].valid) {
+        ws63_iob_event_source *s=&event_sources[b-slots];
+        s->generation=b->config.generation;s->installation=map_trace[b-slots].header.installation;
+        s->handle=b->handle;s->role=b->config.role;s->caller_pc=(uint32_t)caller;
+        s->label=get16(b->env+4); /* Original matcher compares the low byte. */
+        s->event=get16((const uint8_t *)info+8);s->fine=get16((const uint8_t *)info+10);
+        s->info0=get32(info);s->info4=get32((const uint8_t *)info+4);
+        s->captured_us=uapi_tcxo_get_us(); /* One rare TCXO observation, not a radio latch. */
+        s->clock_result=ws63_native_llcp_irq_clock_read(&s->clock);
+        s->queue_result=AUDIO_E_CONTEXT;
+        if(caller==0x139330u) {
+            uintptr_t p=(uintptr_t)g_gle_isr_queue_head;
+            s->index=g_gle_isr_queue_idx;s->capacity=g_gle_isr_queue_max_deep;
+            uintptr_t bytes=(uintptr_t)s->capacity*8u;
+            uint32_t offset=g_em_gle_int_queue_offset;
+            /* ROM13fba0 initializes head=EM+offset, depth=configured count. */
+            int ram=offset<=g_em_size && bytes<=g_em_size-offset &&
+                p==EM_BASE+offset && s->capacity==g_em_gle_int_queue_cnt;
+            s->queue_result=AUDIO_E_DATA;
+            if(ram && !(p&3u) && s->capacity && s->index<s->capacity) {
+                const volatile uint32_t *q=(const volatile uint32_t *)(p+(uintptr_t)s->index*8u);
+                s->word0=q[0];s->word1=q[1];
+                if((s->word0&0x80000000u) && ((s->word0>>25)&63u)==7u &&
+                   ((s->word0>>16)&255u)==(s->label&255u))s->queue_result=AUDIO_OK;
+            }
+        }
+        s->valid=1;
+    }
+    osal_irq_restore(key);
+}
+#endif
 /* Shared immutable last-program context. This is NOT this callback's CPU
  * time or scheduled map unless the explicit event match succeeds. */
 static __attribute__((noinline,cold)) void event_snapshot_context(binding *b,ws63_iob_event_anomaly *r)
@@ -1331,7 +1385,13 @@ static __attribute__((noinline,cold)) uint8_t event_anomaly_enter(binding *b,uin
        f->settled_before+offset<f->next_group && (f->pending&(UINT32_C(1)<<offset))) {
         r->group=f->settled_before+offset;r->group_valid=1;
     }
-    event_snapshot_context(b,r);r->valid=1;return 1;
+    event_snapshot_context(b,r);r->valid=1;
+#ifdef WS63_AUDIO_NATIVE_EVENT_SOURCE
+    ws63_iob_event_source *s=&event_sources[i];
+    if(kind==WS63_EVENT_LATE && s->valid && s->generation==r->generation &&
+       s->installation==r->installation && s->event==r->event)s->joined=1;
+#endif
+    return 1;
 }
 
 #endif
@@ -1395,6 +1455,9 @@ int evt_task_gle_iob_evt_cbk(void *task,const void *info)
 #endif
 int evt_task_gle_iob_late_cbk(void *task,const void *info)
 {
+#ifdef WS63_AUDIO_NATIVE_EVENT_SOURCE
+    event_source_capture(task,info,EVENT_SOURCE_CALLER);
+#endif
     ws63_iob_event_token token=ws63_native_iob_event_enter(task,info,WS63_EVENT_LATE);
     int result=native_evt_task_gle_iob_late_cbk(task,info);
     ws63_native_iob_event_leave(&token,result);return result;
@@ -1440,6 +1503,21 @@ audio_result ws63_native_iob_event_anomaly_read(uint16_t handle,uint32_t generat
     (void)handle;return AUDIO_E_UNSUPPORTED;
 #endif
 }
+#ifdef WS63_AUDIO_NATIVE_EVENT_SOURCE
+audio_result ws63_native_iob_event_source_read(uint16_t handle,uint32_t generation,uint32_t installation,
+    ws63_iob_event_source *out)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!generation || !installation || !out)return AUDIO_E_ARGUMENT;
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_E_STALE;
+    for(unsigned i=0;i<2;i++)if(slots[i].handle==handle && slots[i].config.generation==generation &&
+       map_trace[i].header.installation==installation) {
+        if(slots[i].group_owner!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
+        else {*out=event_sources[i];r=AUDIO_OK;}break;
+    }
+    osal_irq_restore(key);return r;
+}
+#endif
 audio_result ws63_native_iob_cancel_read(uint16_t handle,uint32_t generation,uint32_t installation,
     ws63_iob_cancel_trace *out)
 {
@@ -2285,6 +2363,9 @@ audio_result ws63_native_iob_start_configured(const void *legacy,
     memset(&period_program[b-slots],0,sizeof(period_program[0]));
     memset(&event_fences[b-slots],0,sizeof(event_fences[0]));
     memset(&event_anomalies[b-slots],0,sizeof(event_anomalies[0]));
+#ifdef WS63_AUDIO_NATIVE_EVENT_SOURCE
+    memset(&event_sources[b-slots],0,sizeof(event_sources[0]));
+#endif
     memset(&cancel_traces[b-slots],0,sizeof(cancel_traces[0]));
 #ifdef WS63_AUDIO_NATIVE_CANCEL_SOURCE
     memset(&cancel_sources[b-slots],0,sizeof(cancel_sources[0]));

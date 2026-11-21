@@ -37,6 +37,17 @@ static __attribute__((noinline)) void cancel_report(const ws63_native_channel *c
     }
 }
 
+#ifdef WS63_AUDIO_NATIVE_EVENT_SOURCE
+static __attribute__((noinline)) void event_source_report(const ws63_native_channel *c,uint32_t installation)
+{
+    ws63_iob_event_source s={0};
+    audio_result r=ws63_native_iob_event_source_read(c->handle,c->generation,installation,&s);
+    osal_printk("[AUDIOCTRL] NATIVE_EVENT_SOURCE version=1 parent=%u installation=%u result=%d valid=%u joined=%u captured_parent=%u captured_installation=%u handle=%u role=%u event=%u fine=%u info0=%u info4=%u caller=%u queue_result=%d index=%u capacity=%u word0=%u word1=%u clock_result=%d sequence=%u coarse=%u before_us=%llu after_us=%llu captured_us=%llu saturated=%u label=%u scope=first-LATE-live-IRQ-queue-and-last-native-entry-clock irq=0\r\n",
+        c->generation,installation,r,s.valid,s.joined,s.generation,s.installation,s.handle,s.role,s.event,s.fine,s.info0,s.info4,s.caller_pc,
+        s.queue_result,s.index,s.capacity,s.word0,s.word1,s.clock_result,s.clock.sequence,s.clock.coarse,
+        (unsigned long long)s.clock.before_us,(unsigned long long)s.clock.after_us,(unsigned long long)s.captured_us,s.clock.saturated,s.label);
+}
+#endif
 static __attribute__((noinline)) void event_anomaly_report(const ws63_native_channel *c,uint32_t installation)
 {
     ws63_iob_event_anomaly a={0};
@@ -49,6 +60,9 @@ static __attribute__((noinline)) void event_anomaly_report(const ws63_native_cha
         c->generation,installation,a.generation,a.installation,a.role,a.handle,a.program_event,a.local_tick,a.program_fine,
         a.remote_tick,a.matched,a.map_valid,a.map_revision,a.map_instant,a.reference_sequence,(unsigned long long)a.reference_age_us,
         a.lease_sequence,a.lease_held,a.lease_intent,a.sed_map[0],a.sed_map[1],a.sed_map[2],a.sed_map[3],a.sed_map[4],a.sed_map[5],a.sed_map[6],a.sed_map[7],a.sed_map[8],a.sed_map[9]);
+#ifdef WS63_AUDIO_NATIVE_EVENT_SOURCE
+    event_source_report(c,installation);
+#endif
 }
 #include "ws63_native_map.h"
 #include "audio_map_timeline.h"

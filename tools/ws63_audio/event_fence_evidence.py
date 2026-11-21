@@ -63,6 +63,67 @@ def anomaly(data,parent,child,role,version=0):
         scope='First non-normal original callback identity; latest-program context only,match flag explicit. No actual callback CPU time,air cause,per-SDU delivery or qualification.',full_acceptance=False)
 
 
+def event_source(data,parent,child,role,version=0):
+    """First LATE live IRQ entry and already-read clock; never a media verdict."""
+    from secure_pcm_evidence import _row
+    import re
+    if type(version) is not int or version not in (0,1):raise ValueError('typed event source0/1 required')
+    tag=b'NATIVE_EVENT_SOURCE '
+    if not version:return dict(selected=False,observation_pass=tag not in data,full_acceptance=False)
+    fields='version parent installation result valid joined captured_parent captured_installation handle role event fine info0 info4 caller queue_result index capacity word0 word1 clock_result sequence coarse before_us after_us captured_us saturated label irq'
+    s=_row(data,'NATIVE_EVENT_SOURCE',fields,'CTRL');a=anomaly(data,parent,child,role,1)
+    h=a.get('record');c=a.get('context');checks={}
+    complete_lines=re.findall(rb'^\[AUDIOCTRL\] NATIVE_EVENT_SOURCE [^\r\n]+\r?\n',data,re.M)
+    checks['one_owned_record']=bool(len(complete_lines)==1 and s and h and s['version']==1 and s['result']==s['irq']==0 and s['parent']==parent and
+        s['installation']==h['installation'] and s.get('scope')=='first-LATE-live-IRQ-queue-and-last-native-entry-clock' and a['observation_pass'])
+    exercised=bool(h and h['valid'] and h['kind']==1)
+    if checks['one_owned_record']:
+        if not exercised:
+            checks['explicit_unexercised']=all(s[k]==0 for k in fields.split() if k not in ('version','parent','installation','result','irq'))
+        else:
+            checks['callback_identity']=s['valid']==s['joined']==1 and s['captured_parent']==parent and s['captured_installation']==s['installation'] and s['handle']==h['handle'] and s['role']==role and s['event']==h['event'] and s['caller']==0x139330
+            checks['live_queue_type7']=s['queue_result']==0 and 0<=s['index']<s['capacity']<=255 and 0<=s['word0']<2**32 and 0<=s['word1']<2**32 and bool(s['word0']&0x80000000) and ((s['word0']>>25)&63)==7 and 0<=s['label']<65536 and ((s['word0']>>16)&255)==(s['label']&255)
+            checks['existing_ISR_bracket']=s['clock_result']==0 and s['saturated']==0 and 0<s['sequence']<2**32 and 0<=s['coarse']<2**30 and 0<s['before_us']<=s['after_us']<=s['captured_us']<2**64
+            checks['scheduled_info']=0<=s['info0']<2**30 and 0<=s['info4']<2**32 and 0<=s['fine']<65536 and (not c['matched'] or (s['info0']==c['local'] and s['fine']%125==c['fine']))
+    complete=all(checks.values());delta=None
+    if complete and exercised:
+        delta=(s['coarse']-s['info0'])&((1<<30)-1)
+        if delta>=1<<29:delta-=1<<30
+    return dict(selected=True,record=s,checks=checks,exercised=exercised,observation_pass=complete,
+        native_clock_transaction_wall_us=s['after_us']-s['before_us'] if complete and exercised else None,
+        since_native_readout_wall_us=s['captured_us']-s['after_us'] if complete and exercised else None,
+        native_coarse_minus_scheduled_ticks=delta,root_cause_proven=False,air_result_proven=False,
+        scope='raw queue type7 and first adapter observation, prior ISR entry read bracket; not callback entry WCET, RF, cross-device time or physical error bound',full_acceptance=False)
+
+
+def event_source_linked(text,build):
+    """Selected final-ELF edges, plus pinned original ROM callback return PC."""
+    from kernel_context_evidence import image_layout,selected_functions
+    from compiled_evidence import edge
+    layout=image_layout(build);names=('event_source_capture','ws63_native_iob_event_source_read',
+        'ws63_native_llcp_irq_clock_read','event_source_report','evt_task_gle_iob_late_cbk')
+    actual=[]
+    for name in names:
+        found=[f['name'] for f in layout['functions'] if f['name']==name or f['name'].startswith(name+'.')]
+        if len(found)!=1:raise ValueError('one sized event source FUNC required: '+name)
+        actual.append(found[0])
+    selected=selected_functions(layout,text,actual);code={n:selected[a]['instructions'] for n,a in zip(names,actual)}
+    calls=lambda n:' '.join(arg for _,_,arg in code[n])
+    source_calls=calls(names[0]);getter_calls=calls(names[2])
+    rom=Path(__file__).resolve().parents[2]/'artifacts/ws63-rom/20261027-222151/ws63_23121301_rom_0x00100000_0x4c000.bin'
+    raw=rom.read_bytes()
+    checks=dict(pinned_ROM=hashlib.sha256(raw).hexdigest()=='22d92fbba1a7a7333a6fc4a8e1f38b791c06ec3b495e5dc8734bfb44575f39db',
+        original_callback_return=raw[0x3932e:0x39330]==bytes.fromhex('8297'),
+        late_captures=edge(code[names[4]],actual[0]),late_preserves_original=edge(code[names[4]],'native_evt_task_gle_iob_late_cbk'),
+        capture_reuses_ISR_clock=edge(code[names[0]],actual[2]),
+        one_local_observation_clock=sum(1 for _,op,arg in code[names[0]] if op in ('jal','jal16','call') and arg.endswith('<uapi_tcxo_get_us>'))==1,
+        capture_no_radio_or_dispatch=not any(v in source_calls for v in ('ws63_native_clock','dts_gle_read_cur_clock','osal_printk','malloc','fsm_send','evt_sched_')),
+        copied_clock_has_no_clock_or_dispatch=not any(v in getter_calls for v in ('tcxo','dts_gle','native_clock','printk','malloc','fsm_')),
+        retired_report_reads_owned=edge(code[names[3]],actual[1]))
+    if not all(checks.values()):raise ValueError('event source linked/ROM boundary failed: '+repr(checks))
+    return dict(version=1,checks=checks,selected=selected,scope='selected sized ELF functions and fixed ROM return instruction, not full CFG/WCET/queue hardware semantics',full_acceptance=False)
+
+
 def anomaly_linked(text,build):
     from kernel_context_evidence import image_layout,selected_functions
     from compiled_evidence import edge

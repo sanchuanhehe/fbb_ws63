@@ -591,3 +591,79 @@ python3 artifacts/ws63-audio/cancel-source-hardware-20261121-r2/review.py artifa
 不通过扩大cache/credit、移动r1或放宽本地2ms门槛掩盖。旧CANCEL记录保留作为故障支线，
 不要求等待再次出现才推进。RF309临时应用授权仍待答，正常IOB RF/IQ/同包关联本批均0；
 E310保持上轮已恢复生产状态。高格式低时延/AUTO及全部M0～M5仍ACTIVE、未完成。
+
+## 2026-11-21 upstream first-LATE queue and native clock observation
+
+Current source base321824a6, original G301 RX0 and latest LATE81 remain open.
+Previous turn was progress (new task-fault metadata,SDK/hardware/readback/seal),
+not a wait or acceptance. Current only foreign modifications are .gitignore and
+20 untracked iso_probe files. No active experiment/build/device owner found.
+
+Direct pinned evidence under abi-late-upstream-20261121-r1/: original Controller
+017a773c...6ddc7f, ROM22d92fbb...75f39db, actual5e node2 ELF b8c7fd64...eddca9f.
+- gle_isr reads queue word0, requires bit31, extracts bits30:25 as dispatch type;
+  advances/clears entry only after the callback returns. Type7 is not generated
+  by the public core no-RX timeout or our Host observer. Its upstream cause is
+  still unknown, not automatically RF/CRC/MIC or CPU lateness.
+- evt_prog_init registers types6/7/8/9 to evt_prog_finish_eeq_isr_ram; ROM139302
+  uses original match/pop, copies node info through139eee, calls selected task
+  callback at13932e and resumes at139330. IOB dispatch tail-jumps type7 to late.
+- get_info copies node+12->info0,+20->info4,+24->event,+26->fine. It does not
+  supply actual callback CPU time. Original matching compares queue byte2 with
+  low8 of task+4 label; its first full match also compares queue byte1 with
+  node+16 low8, with later fallback paths. Do not conflate info4 with node16.
+- ROM13fba0 sets GLE IRQ head=EM_BASE+g_em_gle_int_queue_offset and capacity=
+  g_em_gle_int_queue_cnt. Successful AP1 read of ONLY8B fixed metadata at182800
+  found head49011090,index9,capacity16,CPU running before/after. Earlier direct
+  AP0 read failed while running; log preserved, no halt/reset/write followed.
+  This establishes EM allocation, not a captured LATE queue event. Initial
+  uncommitted SRAM-only observation assumption was corrected BEFORE SDK/flash.
+
+Implementation is default-OFF --native-event-source, requires existing5e
+fault-live BODY/strict RX Controller clock owner. No second data path. First
+owned LATE only copies info0/info4/event/fine/native caller PC, exact parent/
+installation/handle/role, native task label and current live ISR queue words.
+Native caller must be139330 before following the queue. Validate exact EM
+start/count against configured allocator, entire span against g_em_size,4B
+alignment and index<capacity; read two volatile32-bit WORDS (8 bytes total).
+No control-register read, IRQ queue modification, descriptor clearing, native
+clock request, allocation, ISR print or application callback. Existing first
+anomaly joins only exact parent/installation/event; otherwise explicit joined0.
+All getter/queue failures remain evidence failures and never change media result.
+
+The old exact-PC native gle_isr clock wrapper already brackets ONE original
+radio read with TCXO. Copy those existing raw arguments into one32B-or-smaller
+boot-lifetime stamp under its existing IRQ exclusion; retain even wide/invalid
+pairs, not a usable clock-provider replacement. First LATE adds one TCXO read
+for adapter observation. The last native entry bracket is NOT an exact callback
+entry time; elapsed includes IRQ/queue processing and preemption. No cross-end
+subtraction, physical error bound, air-time or cause conclusion follows. The
+original native unbounded latch itself is unchanged. Added diagnostic work may
+affect later events; no zero-overhead claim. First-failure records are bounded,
+immutable until native slot reuse, same Host getter/retirement outlet as before.
+Old NATIVE_EVENT_ANOMALY/CONTEXT and all-normal FAIL stay unchanged. New optional
+NATIVE_EVENT_SOURCE v1 has independently typed paired manifest admission.
+
+Software evidence event-source-20261121-r1:4 actual C clang22 ASan/UBSan/LSan
+checks pass (existing native config/clock regressions plus exact first-LATE
+identity and resident clock copy). Native IRQ/queue allocation/original callback
+and clock arguments are modeled, not silicon. Negative caller/pointer/index/
+capacity/valid-bit, missing clock, wrong task/generation, retirement and frozen
+record tests execute real adapter C. Native clock getter separately exercises
+actual LLCP/clock wrapper; no extra original clock/TCXO reads,wide1001us retained.
+24 Python checks pass including strict complete-line/duplicate/typed revision,
+raw queue type/label, old owner and wide-bracket evidence. Initial test fixture
+used abbreviated serials/provider0 and parser accepted incomplete EOF; corrected
+without changing media checks, failures retained in tools.log/tools-final.log.
+
+Reproduce (no device): same /tmp/ws63-fault-live-clang sanitized CMake; targets
+test_native_event_source,test_native_controller_clock_source,test_native_event_owner,
+test_native_controller_clock. ctest -R 'native_first_LATE_live_queue_and_clock_identity|native_controller_irq_clock_resident_copy|native_actual_eeq_receipts_and_owner_fences|native_controller_clock_copy_owner_reference_age'.
+PYTHONPATH=tools/ws63_audio python3 -m unittest test_native_event_source test_native_event_anomaly test_fault_live_evidence test_controller_clock_evidence
+SDK adds only --native-event-source to frozen fault-live argv. New final-ELF
+audit checks sized actual capture/getters/reporter, original callback and one
+rare TCXO read/no new radio request plus pinned ROM return instruction. Not
+whole CFG,WCET or hardware path proof. Target SDK and fixed hardware still NOT
+executed at this source milestone. Next build/measure/freeze finite two-role
+normal320B/10ms run with all existing parameters; stop first safety/native fault
+and preserve every round. Keep original RX0,LATE/UNKNOWN/quality and M0-M5 active.

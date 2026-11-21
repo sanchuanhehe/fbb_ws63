@@ -8993,3 +8993,22 @@ receipt. No root-cause/RF/recovery/media acceptance is inferred.
 Actual C targets test_native,test_native_rx_flow,test_fault_live; last exercises
 real endpoint/core with native/Host getter fixtures, not hardware. Build tool
 creates firmware but does not flash/reset; hardware remains explicit campaign.
+
+First original LATE source, default OFF --native-event-source:
+  build_audio.py EXACT_FAULT_LIVE_BODY_ARGS --native-event-source
+Requires existing fault-live retained secure PSK4M BODY with RX Controller clock.
+Adds no radio clock transaction. Reads first owned LATE's live8B EM IRQ entry
+only after pinned caller/allocator/span/index checks; copies last already-read
+ISR clock bracket, one rare TCXO observation, native info and exact owner.
+Same task-only native map retirement report; old anomaly/allnormal gate retained.
+  PYTHONPATH=tools/ws63_audio python3 -c 'from event_fence_evidence import event_source; from pathlib import Path; print(event_source(Path("SELECTED_UART").read_bytes(),PARENT,CHILD,ROLE,1))'
+Input one reset-selected UART and exact identities; returns independent raw
+records/checks/time differences, not root/RF/media acceptance. Missing,wrong
+caller/type/label or truncated records fail evidence. Wide native clock brackets
+remain raw diagnostic evidence, never admission. Standard service_timing reader
+includes timing.native_event_source only for declared/new data.
+  PYTHONPATH=tools/ws63_audio python3 -m unittest test_native_event_source test_native_event_anomaly test_controller_clock_evidence
+Actual C targets test_native_event_source/test_native_controller_clock_source.
+This audit/parser does not access devices. Build creates firmware, not flash.
+Hardware uses existing serial_flash/control_campaign and prior authorization.
+Docs native-event-anomaly.md records pinned addresses, scope and artifact paths.

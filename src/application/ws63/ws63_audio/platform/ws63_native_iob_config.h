@@ -140,6 +140,22 @@ typedef struct {
 } ws63_iob_event_anomaly;
 _Static_assert(sizeof(ws63_iob_event_anomaly)<=128,"Bounded first non-normal event metadata");
 audio_result ws63_native_iob_event_anomaly_read(uint16_t,uint32_t,uint32_t,ws63_iob_event_anomaly *);
+#ifdef WS63_AUDIO_NATIVE_EVENT_SOURCE
+#include "ws63_controller_clock.h"
+#ifndef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
+#error Event source requires the existing pinned ISR clock capture
+#endif
+typedef struct {
+    ws63_gle_irq_clock clock;
+    uint64_t captured_us;
+    uint32_t generation,installation,caller_pc,word0,word1,info0,info4;
+    audio_result queue_result,clock_result;
+    uint16_t handle,event,fine,label;
+    uint8_t role,valid,joined,index,capacity;
+} ws63_iob_event_source;
+_Static_assert(sizeof(ws63_iob_event_source)<=160,"bounded first LATE source metadata");
+audio_result ws63_native_iob_event_source_read(uint16_t,uint32_t,uint32_t,ws63_iob_event_source *);
+#endif
 /* CANCEL is a program receipt, not an END/LATE/SKET completion. Preserve its
  * own first two identities without consuming/replacing the first LATE/SKET.
  * info_word0/env80 are pinned native RAM fields, not a CPU timestamp/reason.

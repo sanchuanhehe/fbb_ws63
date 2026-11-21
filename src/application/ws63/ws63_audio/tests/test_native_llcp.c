@@ -434,6 +434,10 @@ static void task_clocks(void)
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
 static void controller_clocks(void)
 {
+#ifdef WS63_AUDIO_NATIVE_EVENT_SOURCE
+    ws63_gle_irq_clock empty,empty_saved;memset(&empty,0x5a,sizeof(empty));empty_saved=empty;
+    irq=1;assert(ws63_native_llcp_irq_clock_read(&empty)==AUDIO_E_BUSY && !memcmp(&empty,&empty_saved,sizeof(empty)));irq=0;
+#endif
     audio_radio_task_sample out,saved;ws63_controller_clock_trace t,unchanged;
     memset(&out,0xa5,sizeof(out));saved=out;memset(&t,0x5a,sizeof(t));unchanged=t;
     assert(ws63_native_llcp_controller_clock(2,2,&out,NULL)==AUDIO_E_ARGUMENT);
@@ -456,6 +460,14 @@ static void controller_clocks(void)
     assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_OK && t.valid && !t.reason &&
         t.sequence==1 && t.seen==1 && t.stored==1 && !t.invalid && t.reference_sequence==t.current_reference &&
         out.reference.generation==2 && out.local_tick==1140 && out.after_us-out.before_us==3);
+#ifdef WS63_AUDIO_NATIVE_EVENT_SOURCE
+    ws63_gle_irq_clock entry,canary;
+    memset(&entry,0x5a,sizeof(entry));canary=entry;
+    assert(ws63_native_llcp_irq_clock_read(&entry)==AUDIO_E_CONTEXT && !memcmp(&entry,&canary,sizeof(entry)));
+    irq=1;assert(ws63_native_llcp_irq_clock_read(&entry)==AUDIO_OK);irq=0;
+    assert(entry.sequence==1 && entry.coarse==1140 && entry.before_us==out.before_us && entry.after_us==out.after_us);
+    assert(original_clock_calls==4 && tcxo_reads==clocks+3); /* Getter performed no clock reads. */
+#endif
     uint64_t captured=out.after_us;original_clock_move=0;clock_us=captured+15000;
     assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_OK);saved=out;
     ++clock_us;assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_E_STALE &&
@@ -489,6 +501,9 @@ static void controller_clocks(void)
         t.rejected.after_us==before-1 && t.rejected.seen==t.seen && t.rejected.sequence==t.sequence);
 #endif
     irq=1;ws63_native_llcp_clock_observed(10,before,before+1001);irq=0;
+#ifdef WS63_AUDIO_NATIVE_EVENT_SOURCE
+    irq=1;assert(ws63_native_llcp_irq_clock_read(&entry)==AUDIO_OK && entry.after_us-entry.before_us==1001 && entry.coarse==10);irq=0;
+#endif
     assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_E_BUSY);
 #ifdef WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK
     assert(t.rejected.condition==WS63_PAIR_SPAN && t.rejected.before_us==before &&

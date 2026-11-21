@@ -1148,6 +1148,11 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
     if event_diag['selected']:
         result['native_event_anomaly']=event_diag;result['checks']['native_event_anomaly_integrity']=event_diag['observation_pass']
     elif not event_diag['observation_pass']:result['checks']['undeclared_native_event_anomaly']=False
+    from event_fence_evidence import event_source
+    if profile.get('native_event_source_version',0) or b'NATIVE_EVENT_SOURCE ' in data:
+        event_source_diag=event_source(data,parent,epoch,role,profile.get('native_event_source_version',0))
+        result['native_event_source']=event_source_diag
+        result['checks']['native_event_source_integrity']=event_source_diag['observation_pass']
     cancel_diag=cancel_trace(data,parent,epoch,role,profile.get('native_cancel_trace_version',0))
     if cancel_diag['selected']:
         result['native_cancel_trace']=cancel_diag;result['checks']['native_cancel_trace_integrity']=cancel_diag['observation_pass']

@@ -44,6 +44,23 @@ void ws63_native_iob_retire_all(void) { ++rx_retired_all; }
 static unsigned event_starts,map_queries,map_faults;
 static uint64_t local_us=1000000;
 static long task_id=15;
+#ifdef WS63_AUDIO_NATIVE_EVENT_SOURCE
+#define ws63_test_isr_queue (ws63_test_em+3584)
+uint16_t g_em_gle_int_queue_offset=3584;
+uint8_t g_em_gle_int_queue_cnt=2;
+uint8_t *g_gle_isr_queue_head=ws63_test_isr_queue;
+uint8_t g_gle_isr_queue_idx=1,g_gle_isr_queue_max_deep=2;
+static uintptr_t source_caller=0x139330u;
+static audio_result source_clock_result;
+uintptr_t ws63_test_event_caller(void) { return source_caller; }
+audio_result ws63_native_llcp_irq_clock_read(ws63_gle_irq_clock *out)
+{
+    assert(out && irq && in_irq);
+    if(source_clock_result)return source_clock_result;
+    *out=(ws63_gle_irq_clock){.before_us=local_us-50,.after_us=local_us-40,.coarse=1400,.sequence=3};
+    return AUDIO_OK; /* Native clock producer tested separately, no hardware. */
+}
+#endif
 uint64_t uapi_tcxo_get_us(void) { return local_us; }
 static int formal_live=1;
 int ws63_native_iob_tx_live(uint16_t id,uint32_t generation)
@@ -1887,10 +1904,42 @@ static void event_reference_program(uint16_t handle,uint64_t ordinal,int cancel)
 static int event_reference_end(uint16_t handle,uint16_t event,unsigned kind)
 {
     uint8_t info[12]={0};wr16(info+8,event);in_irq=1;
+#ifdef WS63_AUDIO_NATIVE_EVENT_SOURCE
+    wr32(info,1000u+(uint32_t)event*160u);wr16(info+10,20);
+    wr32(ws63_test_isr_queue+8,0x8e000123u);wr32(ws63_test_isr_queue+12,0xface0010u+event);
+#endif
     int r=kind==WS63_EVENT_NORMAL?evt_task_gle_iob_evt_cbk(environments[handle],info):
         kind==WS63_EVENT_LATE?evt_task_gle_iob_late_cbk(environments[handle],info):evt_task_gle_iob_sket_cbk(environments[handle],info);
     in_irq=0;return r;
 }
+#ifdef WS63_AUDIO_NATIVE_EVENT_SOURCE
+static void event_source_rejections(void)
+{
+    for(unsigned bad=0;bad<7;bad++) {
+        ws63_native_iob_build b=event_reference_setup();uint16_t h=b.handle;
+        source_caller=0x139330u;source_clock_result=AUDIO_OK;
+        g_gle_isr_queue_head=ws63_test_isr_queue;g_gle_isr_queue_idx=1;g_gle_isr_queue_max_deep=2;
+        event_reference_program(h,0,0);
+        wr32(ws63_test_isr_queue+8,bad==4?0x0e000123u:0x8e000123u);
+        wr32(ws63_test_isr_queue+12,0xabc123u);
+        if(bad==0)source_caller=0x139332u;
+        if(bad==1)g_gle_isr_queue_head=NULL;
+        if(bad==2)g_gle_isr_queue_idx=2;
+        if(bad==3)g_gle_isr_queue_max_deep=0;
+        if(bad==5)g_gle_isr_queue_head=ws63_test_isr_queue+1;
+        if(bad==6)source_clock_result=AUDIO_E_BUSY;
+        uint8_t info[12]={0};wr32(info,1000);wr16(info+10,20);in_irq=1;
+        assert(!evt_task_gle_iob_late_cbk(environments[h],info));in_irq=0;
+        ws63_iob_event_source s,saved;
+        assert(ws63_native_iob_event_source_read(h,9,b.map_installation,&s)==AUDIO_OK && s.valid && s.joined);
+        if(bad<6)assert(s.queue_result!=AUDIO_OK);else assert(s.queue_result==AUDIO_OK && s.clock_result==AUDIO_E_BUSY);
+        saved=s;stop(h);
+        assert(ws63_native_iob_event_source_read(h,9,b.map_installation,&s)==AUDIO_OK && !memcmp(&s,&saved,sizeof(s)));
+    }
+    source_caller=0x139330u;source_clock_result=AUDIO_OK;g_gle_isr_queue_head=ws63_test_isr_queue;
+    g_gle_isr_queue_idx=1;g_gle_isr_queue_max_deep=2;
+}
+#endif
 #ifdef WS63_AUDIO_NATIVE_CANCEL_SOURCE
 extern void ws63_native_cancel_enqueue(void *);
 static unsigned cancel_source_calls,cancel_source_incoming_irq;
@@ -1954,6 +2003,14 @@ static void event_reference_model(void)
         anomaly.next_group==2 && anomaly.settled_before==0 && anomaly.pending_before==3 &&
         anomaly.active_before==2 && anomaly.active_after==1 && !anomaly.native_result);
     first=anomaly;
+#ifdef WS63_AUDIO_NATIVE_EVENT_SOURCE
+    ws63_iob_event_source source,saved_source;
+    assert(ws63_native_iob_event_source_read(h,9,install,&source)==AUDIO_OK && source.valid && source.joined &&
+        source.event==1 && source.generation==9 && source.installation==install && source.info0==1160 &&
+        source.fine==20 && source.word0==0x8e000123u && source.word1==0xface0011u &&
+        source.queue_result==AUDIO_OK && source.clock_result==AUDIO_OK && source.clock.sequence==3);
+    saved_source=source;
+#endif
     assert(ws63_native_iob_events_retired(h,9,install,1)==AUDIO_E_BUSY);
     assert(!event_reference_end(h,0,WS63_EVENT_NORMAL));
     assert(ws63_native_iob_events_retired(h,9,install,1)==AUDIO_OK);
@@ -1975,6 +2032,13 @@ static void event_reference_model(void)
         f.normal==1 && f.late==1 && f.skipped==1 && f.cancelled==1 && !f.fault);
     assert(ws63_native_iob_event_anomaly_read(h,9,install,&anomaly)==AUDIO_OK && anomaly.seen==2);
     anomaly.seen=1;assert(!memcmp(&anomaly,&first,sizeof(first))); /* SKET never replaces first LATE */
+#ifdef WS63_AUDIO_NATIVE_EVENT_SOURCE
+    assert(ws63_native_iob_event_source_read(h,9,install,&source)==AUDIO_OK && !memcmp(&source,&saved_source,sizeof(source)));
+    task_id=16;assert(ws63_native_iob_event_source_read(h,9,install,&source)==AUDIO_E_CONTEXT);task_id=15;
+    in_irq=1;assert(ws63_native_iob_event_source_read(h,9,install,&source)==AUDIO_E_CONTEXT);in_irq=0;
+    assert(ws63_native_iob_event_source_read(h,10,install,&source)==AUDIO_E_STALE);
+    assert(ws63_native_iob_event_source_read(h,9,install+1,&source)==AUDIO_E_STALE && !memcmp(&source,&saved_source,sizeof(source)));
+#endif
     memset(&first,0xa5,sizeof(first));anomaly=first;
     task_id=16;assert(ws63_native_iob_event_anomaly_read(h,9,install,&anomaly)==AUDIO_E_CONTEXT && !memcmp(&anomaly,&first,sizeof(first)));
     task_id=15;in_irq=1;assert(ws63_native_iob_event_anomaly_read(h,9,install,&anomaly)==AUDIO_E_CONTEXT && !memcmp(&anomaly,&first,sizeof(first)));in_irq=0;
@@ -2049,6 +2113,9 @@ int main(int argc,char **argv)
     period_model(argc>1?argv[1]:"normal");return 0;
 #endif
 #ifdef WS63_AUDIO_EVENT_FENCE_TEST
+#ifdef WS63_AUDIO_NATIVE_EVENT_SOURCE
+    event_source_rejections();
+#endif
 #ifdef WS63_AUDIO_NATIVE_CANCEL_SOURCE
     cancel_source_model();
 #endif

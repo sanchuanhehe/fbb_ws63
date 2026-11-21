@@ -415,6 +415,16 @@ audio_result ws63_native_llcp_reference(uint16_t acb,uint32_t generation,audio_r
     osal_irq_restore(k);return result;
 }
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
+#ifdef WS63_AUDIO_NATIVE_EVENT_SOURCE
+static ws63_gle_irq_clock irq_clock;
+audio_result ws63_native_llcp_irq_clock_read(ws63_gle_irq_clock *out)
+{
+    if(!osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!out)return AUDIO_E_ARGUMENT;
+    if(!irq_clock.sequence)return AUDIO_E_BUSY;
+    *out=irq_clock;return AUDIO_OK;
+}
+#endif
 static void clock_count(uint32_t *value) { if(*value!=UINT32_MAX)++*value; }
 #ifdef WS63_AUDIO_PCM_RX_LAST_GOOD
 /* Task-only, bounded integer interval check. Never project with the wide new
@@ -442,6 +452,15 @@ void ws63_native_llcp_clock_observed(uint32_t coarse,uint64_t before,uint64_t af
 {
     if(!osal_in_interrupt())return;
     unsigned key=osal_irq_lock();
+#ifdef WS63_AUDIO_NATIVE_EVENT_SOURCE
+    /* Values already read by the exact native gle_isr wrapper. Keep wide or
+     * invalid brackets too: they are evidence, never admission substitutes. */
+    if(irq_clock.sequence==UINT32_MAX)irq_clock.saturated=1;
+    else {
+        irq_clock.coarse=coarse;irq_clock.before_us=before;irq_clock.after_us=after;
+        ++irq_clock.sequence;
+    }
+#endif
     for(unsigned n=0;n<LINKS;n++) {
         binding *b=&links[n];
         if(!b->active || b->closing || b->dead || b->fault ||

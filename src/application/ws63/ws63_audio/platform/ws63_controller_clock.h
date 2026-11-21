@@ -50,6 +50,18 @@ typedef struct {
 /* ISR producer: private copies only; no Host lookup, callback, allocation,
  * radio MMIO, clock request or reference refresh. At most two bound parents. */
 void ws63_native_llcp_clock_observed(uint32_t,uint64_t,uint64_t);
+#ifdef WS63_AUDIO_NATIVE_EVENT_SOURCE
+/* Last already-observed GLE ISR entry bracket. Raw diagnostic, NOT a clock
+ * provider or a claim about the current callback's CPU time. No fresh latch. */
+typedef struct {
+    uint64_t before_us,after_us;
+    uint32_t coarse,sequence;
+    uint8_t saturated;
+} ws63_gle_irq_clock;
+/* ISR with IRQ exclusion only; exact native wrapper provenance is link-audited.
+ * Empty/error leaves output unchanged. Does not follow a parent/reference. */
+audio_result ws63_native_llcp_irq_clock_read(ws63_gle_irq_clock *);
+#endif
 /* Host-owner snapshot; out unchanged on ANY error. Trace is written only after
  * live-parent admission. Exact current reference sequence is required; an old
  * snapshot cannot cross a native ACB reference update. Never fall back to a
