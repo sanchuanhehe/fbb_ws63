@@ -1,12 +1,13 @@
-`pcm-period-cost.json` now freezes source7c1dd1f6 / toolinga2691f64 v2:
-five existing update-target marks plus one post-original-ROM-push TCXO and
-bounded EEQ readback. Same secure320B/10ms recipe, G301/T305 then G305/T301,
-one round each,two nominal3s sources/board,40s UART observation,zero retries.
-First original safety failure stops later rounds after both resource snapshots;
-observer cost remains included. WILL flash/reset301/305;309/E310 unused.
-Dependencies/inputs/outputs follow README.txt. Historical v1 stays in commit
-9f118ac23 and artifacts/ws63-audio/period-cost-20261121-r1/matrix-plan.json;
-old FAILs are not overwritten. Neither wrapper/push return is exact HW/RF time.
+`pcm-period-cost.json` now freezes sourcec2945a1a selected prepare SRAM
+placement,with the unchanged v2 six-mark/push-readback observer. Same
+secure320B/10ms,G301/T305 then G305/T301,one round each,two nominal3s
+sources/board,40s UART observation,zero retries. First original safety failure
+stops later rounds after both resource snapshots. Requires independent selected
+SRAM function byte readback before continuing. WILL flash/reset301/305;
+309/E310 unused. Dependencies/inputs/outputs follow README.txt.
+Historical v1 remains in9f118ac23/period-cost-20261121-r1; original v2 remains
+inb4ec8e81/eeq-push-20261121-r1. Raw FAILs are not overwritten. Neither code
+placement nor push return proves WCET,instantaneous HW timing or PCM acceptance.
 
 `pcm-tx-window.json` freezes source954af78b native single-PDU cutoff diagnostics:
 G301/T305 then G305/T301,one round each,two nominal3s streams/board,40s UART

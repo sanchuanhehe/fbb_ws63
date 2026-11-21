@@ -1,7 +1,7 @@
 import copy
 import struct
 import unittest
-from native_prepare_evidence import FUNCTIONS,placement,section_bytes
+from native_prepare_evidence import FUNCTIONS,placement,section_bytes,runtime_compare
 
 
 class PreparePlacement(unittest.TestCase):
@@ -53,6 +53,16 @@ class PreparePlacement(unittest.TestCase):
                 ('native_prepare_sram_version',2),('native_period_cost_version',1)]:
             x=copy.deepcopy(b);x['23121305'][key]=value
             with self.subTest(key=key,value=value),self.assertRaises(ValueError):periodic_body_capture_profile(x)
+
+    def test_live_bytes_must_match_exact_ELF_functions(self):
+        sec=dict(address=0xa10000,size=64);f=[dict(name='hot',address=0xa10010,size=16)]
+        expected=bytes(range(64));self.assertTrue(runtime_compare(sec,f,expected,expected)['pass_'])
+        bad=bytearray(expected);bad[20]^=1
+        self.assertFalse(runtime_compare(sec,f,expected,bytes(bad))['pass_'])
+        self.assertFalse(runtime_compare(sec,f,expected,expected[:-1])['pass_'])
+        self.assertFalse(runtime_compare(sec,[dict(f[0],address=0xa10040)],expected,expected)['pass_'])
+        bad=bytearray(expected);bad[0]^=1
+        self.assertTrue(runtime_compare(sec,f,expected,bytes(bad))['pass_']) # outside selected code is not claimed
 
 
 if __name__=='__main__':unittest.main()

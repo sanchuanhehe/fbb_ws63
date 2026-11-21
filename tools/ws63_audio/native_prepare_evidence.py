@@ -66,3 +66,38 @@ def linked_placement(build,enabled):
             heap_arena_address=heap,heap_arena_bytes=arena,
             checks=dict(actual_existing_SRAM_section=True,load_and_copy_bounds=True,code_before_heap=True))
     return result
+
+
+def runtime_compare(section,functions,expected,actual):
+    checks={};details=[];complete=len(actual)==len(expected)==section['size']
+    for f in functions:
+        at=f['address']-section['address'];size=f['size']
+        valid=0<=at<at+size<=len(expected)
+        ok=complete and valid and expected[at:at+size]==actual[at:at+size]
+        checks[f['name']]=bool(ok);details.append(dict(name=f['name'],address=f['address'],size=size,match=bool(ok)))
+    return dict(pass_=complete and bool(checks) and all(checks.values()),complete=complete,checks=checks,functions=details,
+        actual_sha256=hashlib.sha256(actual).hexdigest(),
+        scope='selected actual ELF function bytes only; input origin/CPU state/Flash identity/latency/PCM acceptance are separate',full_acceptance=False)
+
+
+def verify_runtime(build,dump):
+    import json
+    from kernel_context_evidence import image_layout
+    build=Path(build);manifest=json.loads((build/'manifest.json').read_text())
+    if type(manifest.get('native_prepare_sram_version')) is not int or manifest['native_prepare_sram_version']!=1:
+        raise ValueError('explicit SRAM candidate manifest required')
+    layout=image_layout(build);proof=placement(layout,True)
+    sec=next(s for s in layout['sections'] if s['name']=='.text_sram')
+    expected=section_bytes((build/'ws63-audio.elf').read_bytes(),sec)
+    result=runtime_compare(sec,proof['functions'],expected,Path(dump).read_bytes());result['pass']=result.pop('pass_')
+    result.update(ELF_sha256=layout['elf_sha256'],dump=str(Path(dump)),selected_function_bytes=proof['selected_function_bytes'])
+    return result
+
+
+if __name__=='__main__':
+    import argparse,json
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('build',type=Path);p.add_argument('dump',type=Path)
+    a=p.parse_args()
+    try:result=verify_runtime(a.build,a.dump)
+    except (OSError,ValueError) as error:result=dict(**{'pass':False},error=str(error),full_acceptance=False)
+    print(json.dumps(result,indent=2));raise SystemExit(0 if result['pass'] else 1)

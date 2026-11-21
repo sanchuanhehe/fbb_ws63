@@ -9059,3 +9059,10 @@ Existing serial_flash/control_campaign DO flash/reset authorized selected boards
 use a frozen matrix after quiet preflight. Raw images/UART/readbacks stay in
 artifacts/. Host option AUDIO_NATIVE_PREP_SRAM exercises the same C attributes,
 not actual MCU placement or a performance/PCM acceptance result.
+After the frozen hardware round retires, dump the SRAM_code range from
+native-prepare-placement.json through the existing OpenOCD ws63_ap1_dump.
+python3 tools/ws63_audio/native_prepare_evidence.py BUILD AP1-DUMP
+recomputes selected function bytes from the actual ELF without rewriting it;
+JSON/exit status verifies only those code bytes. CPU-running/serial/provenance
+must be retained separately in OpenOCD/campaign metadata. It does not flash,
+reset,halt or contact devices. The SRAM dump range contains code,not PCM/keys.

@@ -1,31 +1,35 @@
 {
   "version": 1,
-  "scope": "v2 exact original EEQ push return and readback; finite hardware evidence,not exact HW or RF timing",
-  "source_commit": "7c1dd1f627ee3f9e2d7baf074a0314c6c3f4ab1d",
-  "firmware_feature_commit": "7c1dd1f6",
+  "scope": "selected prepare code placement in existing SRAM copy section; finite hardware comparison,not WCET/root closure",
+  "source_commit": "c2945a1a9540b43d724ddaa314bf9550964c98cd",
+  "firmware_feature_commit": "c2945a1a",
   "images": {
     "b": [
       {
-        "build": "artifacts/ws63-audio/build-eeq-push-node1-20261121-r1",
+        "build": "artifacts/ws63-audio/build-prepare-sram-node1-20261121-r1",
         "files": {
-          "ws63-audio-sign.bin": "5ea6d7871ed35e413ff5b1e94c856bd7acd112e8239916e59892011c7fe98db1",
-          "ws63-audio.elf": "efe0874db502d180e82b0c4f36331b70755af56d85437fd1ddc5d3c45698cbc0",
-          "ws63-audio-app.fwpkg": "b1aca0d1c291b29d0f6dac258da02cbba14320a1ba81ca843313316d23a8adcd",
-          "controller-overlay/libbgtp.a": "4ded13ef48870907b3cabec2e1b91cb68bd3cba739ce8e1032827d71a04f020c",
-          "host-overlay/libbth_gle.a": "467ea744112f38f0c70be293ff1cba7192d9719eac39892bed9843647a75c476"
+          "ws63-audio-sign.bin": "8f8d2084fca73ad73661cce02a2813d832d0a8d51c5aef91b15cacb853cb86ef",
+          "ws63-audio.elf": "326af15536c48c6e93545ada475083e614e09e72f46fb154cfdfb95dd787800d",
+          "ws63-audio-app.fwpkg": "c006f810ff785183a31345baa8d6bd1e676e9e07ad0f182c1fd4dd15c5d75297",
+          "controller-overlay/libbgtp.a": "a99c2010d3baa5d8ae92e05485d7f60b40cd22480a27bc92a3b935a9870d7dce",
+          "host-overlay/libbth_gle.a": "edb0d18033814267a117b6e3a4dff880c121712072f3f417e4f9a10ea85055e8",
+          "native-prepare-placement.json": "b820d0bd07537e45d2bcf2a3427ee6346790cda97b34388ec31dff6e201d6d52",
+          "native-prepare-code.bin": "ec26ec755161879511114265439fe02c93eee474c5859930e6da91e2ce72f3d1"
         },
-        "manifest_sha256": "4b29e4f17e3b515df177379dd7328f590f6eab60cad93796c4b69c957076f9e9"
+        "manifest_sha256": "dd936be59735b3fb68d4e327eaafa626af4f4757bdc2bb33fb1816a8504d0a05"
       },
       {
-        "build": "artifacts/ws63-audio/build-eeq-push-node2-20261121-r1",
+        "build": "artifacts/ws63-audio/build-prepare-sram-node2-20261121-r1",
         "files": {
-          "ws63-audio-sign.bin": "a483ebae09f226768400642142c724b752ca04f4ef4835efac5e33c468fc977e",
-          "ws63-audio.elf": "efab57b6b35553ec5d9f2b95b633855c7fd51e1b49dd4fc90cd6e5adacdf115d",
-          "ws63-audio-app.fwpkg": "143808ef55b8639372274d94a74546b3bb9865771da00d6199f873a0e3f82751",
-          "controller-overlay/libbgtp.a": "30975a6651085a35712e90663123fdc281d4f3459bc944c035b2564b7bb96651",
-          "host-overlay/libbth_gle.a": "398de070f57eee725db3c72e2fa072d3d40987a84998446fc13977db3468defb"
+          "ws63-audio-sign.bin": "7dae012ad6a0d172c0ae9d763d127384fcacf5910a82ce735dabf741aa028c2b",
+          "ws63-audio.elf": "96dace9c830cb5ba76aa642a70aba403fb6b067f510f3d59b635a7238b3363b6",
+          "ws63-audio-app.fwpkg": "c7e0cef5dbfec3a73887a1d5a0c087833b037d546ead5b6a8c7d1d5a5debdd0b",
+          "controller-overlay/libbgtp.a": "d9abbaf9d6433a18cc2605b5a9a2a65a5fd574a34f19fbe907a6fe7933c9a85c",
+          "host-overlay/libbth_gle.a": "61b09a1ce26a10d8a4931533949a6ecfb5d46787728babd5f2104e81d4667405",
+          "native-prepare-placement.json": "1894a966c5607273a27635f90b8b6323acb5f57ba5a88a606b47182d02671f89",
+          "native-prepare-code.bin": "e4a7ce1ae8957b018caa0639b220bd50f67ffe8930bacd4a3bf487c15cafaf89"
         },
-        "manifest_sha256": "23d6a33a563e65c50a14a9efda2a452401c2b4adceb39dd71ce3f4e55a3bee43"
+        "manifest_sha256": "298e09fb4c27164cc47822204ea437c349125839e5c3674009187647ac70eb9c"
       }
     ]
   },
@@ -58,11 +62,12 @@
     "source/STOP policies",
     "normal+1/-1 phase transactions"
   ],
-  "difference": "period-cost v2 only: one added TCXO after original ROM EEQ push plus bounded node/EEQ/cursor readback; both RAM relocations instrumented,all media and safety gates retained",
+  "difference": "only --native-prepare-sram code placement; same v2 six-mark observer and unchanged C statements/media/radio/safety gates",
   "gates": "stop all later rounds on first prehost/core/native/map/content/MCS/resource failure after both resource snapshots; preserve original quality FAIL; observer cost stays included",
   "full_acceptance": false,
   "goal_complete": false,
+  "native_prepare_sram_version": 1,
   "observer_version": 2,
-  "tooling_commit": "a2691f64",
-  "historical_v1_freeze": "9f118ac23; artifacts/ws63-audio/period-cost-20261121-r1/matrix-plan.json"
+  "historical_v1_freeze": "9f118ac23; artifacts/ws63-audio/period-cost-20261121-r1/matrix-plan.json",
+  "historical_v2_freeze": "b4ec8e81; artifacts/ws63-audio/eeq-push-20261121-r1/matrix-plan.json"
 }

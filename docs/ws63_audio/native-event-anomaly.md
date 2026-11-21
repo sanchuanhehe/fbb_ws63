@@ -1173,3 +1173,18 @@ FUNC、ELF截断/表范围和混合元数据拒绝。原始日志在prepare-sram
 当前尚无新SDK或硬件结果。下一双SDK和内存审查通过后，固定G301/T305再G305/T301
 各1轮、0重试/首原安全FAIL停，两段名义3s/40s仅观察；源时长/EEQ/正式回调/消费/
 补零/STOP及资源分别报告。历史7c/v1/v2失败、旧gen2 RX0及全部M0～M5保持未完成。
+
+c2945a1a双SDK构建成功（新增placement审查、原82份链接审查通过）。实际12函数在SRAM
+合计6542B，component SRAM输入162316→168858（+6542代码；可写输入不变），链接
+heap arena196544→190000（对齐后减少6544）。不当作实时SysHeap/全RAM峰值。旧
+OPEN所选2912B、period_install128/start_cb208/report144入口保持，未知IRQ/ROM峰值
+仍保留。Controller/Host全部ar成员载荷一致，生产C/H只变3份节属性和新macro头；
+完整命令、ELF/签名、静态预算见prepare-sram-20261121-r1/SDK-final-ELF.json。
+新增只读验证入口native_prepare_evidence.py BUILD DUMP从新ELF重算选定函数字节，
+不改ELF、不操作设备；代码外区域不作保证，输入来源/CPU状态/Flash身份另证。
+161工具测试通过，包含截断/错字节/错范围拒绝和明确不覆盖的区间。SDK仍用已冻结
+c294生产C，后续工具CLI未改C，无需重复已完成构建。原7c实板完整报告在当前parser
+应保持原FAIL/字段不变；新实板后另录。当前fresh preflight G301/T305资源0/CPU恢复。
+冻结复用pcm-period-cost.json，新两角色各1轮/0重试/首原安全FAIL停；退出后必须
+实际SRAM代码比对才允许下一轮。保持320B/10ms/60ms/r1/2ms/credit2/PHY/BODY与
+原启停策略不变，309/E310不操作。此时尚未烧录，不提前宣称性能或LATE修复。
