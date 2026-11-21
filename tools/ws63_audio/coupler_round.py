@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 from coupler_rf import ROOT, prepared_precontrol, trigger_context
@@ -27,6 +28,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('experiment', type=Path)
     parser.add_argument('index', type=int, choices=(1, 2, 3, 4))
+    parser.add_argument('--repaired',action='store_true',help='newly authorized8db/MCS/prearmed matrix; old freeze remains separate')
+    parser.add_argument('--installed-receipts',type=Path,help='repaired only: exact already installed serial/metadata mapping, no duplicate flash')
     parser.add_argument('--prepared-from',type=Path,
                         help='only first acquisition after the preserved pre-UART fixed-pair admission failure; reuse verified images/precontrol, no reflash')
     args = parser.parse_args()
@@ -34,8 +37,14 @@ def main():
     if not experiment.is_relative_to(ROOT/'artifacts/ws63-audio'):
         raise ValueError('existing audio experiment directory required')
     plan = json.loads((experiment/'fixed-rf-plan.json').read_text())
-    if json.loads((experiment/'authorization.json').read_text()).get('reply') != '允许烧录':
+    authorization=json.loads((experiment/'authorization.json').read_text())
+    if args.repaired:
+        if (authorization.get('authorization_reply')!='允许上述候选、范围和固定实验及恢复' or
+            plan.get('source_commit')!='8db91df31' or plan.get('prearmed_train')!=dict(version=1,chunks=16,samples_per_chunk=8388608,start_before_campaign=True)):
+            raise ValueError('exact authorized repaired scope/train required')
+    elif authorization.get('reply') != '允许烧录':
         raise ValueError('explicit recorded309 authorization required')
+    if args.installed_receipts and not args.repaired:raise ValueError('installed receipts only in repaired scope')
     if args.index > 1:
         prior = json.loads((experiment/f'round-{args.index-1:02d}/result.json').read_text())
         if prior.get('safe_for_next_round') is not True:
@@ -81,11 +90,11 @@ def main():
         save()
         if record['exit']:
             raise RuntimeError(label+' failed; no retry')
-    builds = {node: ROOT/f'artifacts/ws63-audio/build-idle-timeout-a-node{node}-20261121-r1' for node in (1, 2)}
+    builds = {m['node']:ROOT/m['build'] for m in plan['images']} if args.repaired else {node: ROOT/f'artifacts/ws63-audio/build-idle-timeout-a-node{node}-20261121-r1' for node in (1, 2)}
     frozen = json.loads((ROOT/'artifacts/ws63-audio/rf-coupler-readiness-20261121-r1/ws63-309-readiness.json').read_text())
     state['images'] = {}
     for node, build in builds.items():
-        original = next(c for c in frozen['candidates'] if c['node'] == node)
+        original = next(c for c in (plan['images'] if args.repaired else frozen['candidates']) if c['node'] == node)
         manifest = json.loads((build/'manifest.json').read_text())
         if manifest['control_node'] != node:
             raise ValueError('frozen node identity mismatch before device access')
@@ -95,18 +104,19 @@ def main():
             checks[name] = hashlib.sha256((build/name).read_bytes()).hexdigest()
             if checks[name] != manifest['files'][name]['sha256']:
                 raise ValueError('frozen file mismatch before device access: '+name)
-        if checks['ws63-audio-sign.bin'] != original['signed_sha256']:
+        if checks['ws63-audio-sign.bin'] != (original['files']['ws63-audio-sign.bin'] if args.repaired else original['signed_sha256']):
             raise ValueError('candidate differs from pre-authorized RF freeze')
         state['images'][node] = dict(build=str(build), files=checks,
                                     manifest_sha256=hashlib.sha256((build/'manifest.json').read_bytes()).hexdigest(),
-                                    original_controller_sha256=original['controller_sha256'])
+                                    original_controller_sha256='017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f' if args.repaired else original['controller_sha256'])
     receiver_output = out/'receiver'
     receiver_output.mkdir()
     ssh = SimpleNamespace(known_hosts=experiment/'known_hosts-oem', host='192.168.5.210',
                           identity=Path('/home/sanchuanhehe/Documents/opensparklink/sparklink-hw/build/evidence/e310-development-credentials/id_ed25519'))
     receiver = Receiver(Remote(reference, ssh, receiver_output, Path(f'/tmp/ws63-coupler-{args.index}.sock')),
-                        reference, receiver_output, json.loads((experiment/'oem-boot-id.json').read_text())['boot_id'])
+                        reference, receiver_output, json.loads((experiment/'oem-boot-id.json').read_text())['boot_id'],prearmed_train=args.repaired)
     process = None
+    train_pool=train=None
     capture_error = None
     save()
     try:
@@ -128,27 +138,54 @@ def main():
                 raise RuntimeError('prepared actual resources not quiet; no acquisition reset')
             save()
         else:receiver.capture('pre', 1048576)
+        installed=json.loads(args.installed_receipts.read_text()) if args.installed_receipts else {}
+        for sn,path in installed.items():
+            if sn not in (row['G'],row['T']):raise ValueError('foreign installed receipt')
+            f=json.loads(Path(path).read_text());node=2 if sn==row['G'] else 1
+            if f.get('serial')!=sn or f.get('image_sha256')!=state['images'][node]['files']['ws63-audio-sign.bin'] or f.get('flash_exit')!=0 or f.get('reset_exit')!=0:
+                raise ValueError('installed receipt differs from frozen role image')
+            state['flashes'][sn]=str(Path(path).parent)
         for node, sn in (() if prepared else ((2, row['G']), (1, row['T']))):
+            if sn in installed:continue
             destination = out/('flash-'+sn)
             command = [VENV, 'tools/iso_probe/serial_flash.py', sn, str(builds[node]),
                     str(destination), '--entry', 'ws63-audio', '--baud', '460800',
                     '--flasher', str(ROOT/'artifacts/ws63-audio/host-tools-20261120-r1/hisiflash')]
             if sn == '23121309':command.append('--coupler-rf')
+            if sn == '23121309' and args.repaired:command.append('--coupler-rf-repaired')
             run('flash-'+sn, command)
             state['flashes'][sn] = str(destination)
             save()
-        name = f'control-coupler-{args.index:02d}-g{row["G"][-3:]}-20261121-r1'
+        if args.repaired:
+            requests=[dict(serial=sn,build=builds[node],flash_record=Path(state['flashes'][sn])/'metadata.json') for sn,node in ((row['T'],1),(row['G'],2))]
+            before=capture_pair_resources(requests,out/'before-media',body_restart=True,fault_public=True,crypto_worker=True,coupler_rf=True)
+            if not before['resources_quiet'] or not before['CPU_resumed']:raise RuntimeError('unquiet installed pair, no reset/media')
+        name = f'control-coupler-{"repaired-" if args.repaired else ""}{args.index:02d}-g{row["G"][-3:]}-20261121-r1'
         campaign = ROOT/'artifacts/ws63-audio'/name
         state['campaign'] = str(campaign)
         command = [VENV, 'tools/ws63_audio/control_campaign.py', name, '--node1-build', str(builds[1]),
             '--node2-build', str(builds[2]), '--client-serial', row['T'], '--coupler-rf',
             '--periodic-body-capture', '--seconds', '40', '--full-window']
+        if args.repaired:
+            train_pool=ThreadPoolExecutor(max_workers=1)
+            train=train_pool.submit(receiver.capture_train)
+            # Receiver is exclusively owned by this worker until it returns.
+            # Wait for the actual first SSH capture process, not a UART journal.
+            while True:
+                if train.done():train.result();raise RuntimeError('train ended before campaign; do not fabricate coverage')
+                try:
+                    launch=json.loads((receiver_output/'pending-process.json').read_text())
+                    if not launch['terminal'] and 'iio_readdev ' in launch['command'] and 'prearm-00' in launch['command']:
+                        state['prearmed_launch']=launch;save();break
+                except (FileNotFoundError,json.JSONDecodeError):pass
+                time.sleep(.01)
         with (out/'campaign.log').open('xb') as log:
             process = subprocess.Popen(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT)
             state['campaign_pid'] = process.pid
             state['campaign_command'] = command
             save()
             while process.poll() is None:
+                if args.repaired:time.sleep(.02);continue
                 try:
                     manifest = json.loads((campaign/'campaign.json').read_text())
                     offsets = manifest['reset_offsets']
@@ -184,6 +221,11 @@ def main():
                 time.sleep(.02)
             # Keep observing the SAME process to terminal state, even if RF failed.
             state['campaign_exit'] = process.wait()
+        if train is not None:
+            try:train.result()
+            except Exception as error:capture_error=repr(error);state['capture_error']=capture_error
+            finally:train_pool.shutdown(wait=True)
+            state['prearmed_chunks_complete']=sum(c['label'].startswith('prearm-') and c['complete'] for c in receiver.state['captures'])
         requests = [{'serial':sn, 'build':builds[node], 'flash_record':Path(state['flashes'][sn])/'metadata.json'}
                     for sn, node in ((row['T'], 1), (row['G'], 2))]
         quiet = capture_pair_resources(requests, out/'resources', body_restart=True,
@@ -199,7 +241,9 @@ def main():
         checks = dict(resources=quiet['resources_quiet'] and quiet['CPU_resumed'],
                       live_maps=result['live_maps']['observation_pass'],
                       campaign_process=state['campaign_exit'] in (0, 1),
-                      media_windows=len(state['triggers']) == 2 and not capture_error)
+                      media_windows=(state.get('prearmed_chunks_complete')==16 if args.repaired else len(state['triggers']) == 2) and not capture_error)
+        if args.repaired:
+            checks['IQ_unclipped']=all(not c['summary']['clipping_fraction'] for c in receiver.state['captures'] if c.get('complete'))
         for sn, board in result['boards'].items():
             checks[sn+'_board_safety'] = not board.get('error') and all(v for k, v in board['checks'].items() if k not in ('periodic_chain', 'formal_delivery'))
             checks[sn+'_content'] = board['formal']['checks']['callback_crc']
@@ -211,6 +255,13 @@ def main():
         state['error'] = repr(error)
         raise
     finally:
+        if process is not None and process.poll() is None:
+            state['campaign_exit']=process.wait() # never abandon a live source collector
+        if train_pool is not None:
+            try:train.result()
+            except Exception as error:
+                state['capture_error']=repr(error);state['safe_for_next_round']=False
+            finally:train_pool.shutdown(wait=True)
         try:
             receiver.restore()
             state['receiver_restored'] = receiver.state['restored']

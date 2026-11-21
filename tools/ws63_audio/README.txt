@@ -8950,3 +8950,14 @@ The pending followup_repaired section of configs/pcm-coupler-rf.json is NOT
 permission and is not consumed by the old candidate/range flash guards. It
 requires fresh explicit309 authorization, then normal fixed-matrix integration;
 never run the old coupler_round against new images by changing its constants.
+
+Authorization follow-up: user approved exact8db/3d8000 and retaining the audio
+application on301/305/309. New serial_flash --coupler-rf-repaired requires
+--coupler-rf and only the new two exact image/package pairs. Old scope remains.
+Existing coupler_round.py EXPERIMENT INDEX --repaired [--installed-receipts JSON]
+uses the frozen repaired plan and explicit authorization receipt. Exact receipt
+reuse avoids duplicate first-round flashing; each role's image must match. It
+checks resources before normal campaign, runs existing capture_train in one
+exclusive worker before campaign, retains all16 chunks/gaps, joins the worker
+before restore and retains original quality FAIL. No second IOB stack or source
+trigger API is created. Scope/config/boot/owner/readback checks remain required.

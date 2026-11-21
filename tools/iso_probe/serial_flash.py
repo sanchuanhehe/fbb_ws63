@@ -32,7 +32,9 @@ def main():
                    help="select existing diagnostic or formal audio package name")
     p.add_argument('--coupler-rf', action='store_true',
                    help='explicit authorized301/309 audio scope; exact frozen candidate and FWPKG only')
+    p.add_argument('--coupler-rf-repaired',action='store_true',help='explicit newly authorized8db candidates and3d8000 end; requires --coupler-rf')
     args = p.parse_args()
+    if args.coupler_rf_repaired and not args.coupler_rf:p.error('repaired scope requires explicit coupler selection')
     if args.serial == '23121309' and not args.coupler_rf:
         p.error('309 requires explicit authorized --coupler-rf scope')
     if args.coupler_rf and (args.serial not in ('23121301','23121309') or args.entry != 'ws63-audio'):
@@ -44,7 +46,7 @@ def main():
     if args.coupler_rf:
         sys.path.insert(0, str(ROOT/'tools/ws63_audio'))
         from coupler_rf import mapping as coupler_mapping, serial_package_contract
-        try:serial_package_contract(image.read_bytes(), package.read_bytes())
+        try:serial_package_contract(image.read_bytes(), package.read_bytes(),repaired=args.coupler_rf_repaired)
         except ValueError as error:p.error(str(error))
     hs = ROOT.parent / "hs-openocd/output/openocd-linux-x64"
     flasher = args.flasher.resolve()
@@ -72,8 +74,8 @@ def main():
                 "flasher_sha256": hashlib.sha256(flasher.read_bytes()).hexdigest(),
                 "package_sha256": hashlib.sha256(package.read_bytes()).hexdigest()}
     if args.coupler_rf:
-        metadata.update(coupler_rf=True, application_begin=0x230000, application_end=0x3d6000,
-                        candidate_and_package_contract='exact frozen9ecfbd1b; default device scope unchanged')
+        metadata.update(coupler_rf=True, application_begin=0x230000, application_end=0x3d8000 if args.coupler_rf_repaired else 0x3d6000,
+                        candidate_and_package_contract='exact frozen8db91df31' if args.coupler_rf_repaired else 'exact frozen9ecfbd1b; default device scope unchanged')
     def save():
         (args.output / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
     with reset_log.open("wb") as log, (args.output / "flash.log").open("wb") as output:

@@ -103,8 +103,8 @@
   "followup_repaired": {
     "version": 1,
     "source_commit": "8db91df31",
-    "status": "prepared-not-authorized-not-executed",
-    "authorization_reply": null,
+    "status": "authorized-not-yet-executed",
+    "authorization_reply": "\u5141\u8bb8\u4e0a\u8ff0\u5019\u9009\u3001\u8303\u56f4\u548c\u56fa\u5b9a\u5b9e\u9a8c\u53ca\u6062\u590d",
     "rounds": [
       {
         "index": 1,
@@ -227,6 +227,8 @@
       "linked identity/type insertion ownership unresolved",
       "no third-party/quality/latency/recovery/AUTO/long run acceptance"
     ],
-    "full_acceptance": false
+    "full_acceptance": false,
+    "application_persistence_reply": "\u5141\u8bb8\u76f4\u63a5\u70e7\u5199,\u4e0d\u9700\u8981\u4e34\u65f6; \u8fd9\u51e0\u4e2a\u677f\u5b50\u90fd\u80fd\u70e7\u5199",
+    "keep_309_candidate": true
   }
 }

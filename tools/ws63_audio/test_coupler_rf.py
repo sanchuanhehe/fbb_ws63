@@ -11,6 +11,16 @@ import periodic_native_snapshot as snapshots
 
 
 class CouplerScope(unittest.TestCase):
+    def test_repaired_scope_does_not_replace_original_contract(self):
+        data=b'repaired candidate';package=b'exact repaired loader package'
+        digest=hashlib.sha256(data).hexdigest();ph=hashlib.sha256(package).hexdigest()
+        with patch.dict(c.REPAIRED_PACKAGES,{digest:ph},clear=True):
+            self.assertEqual(c.serial_package_contract(data,package,repaired=True),digest)
+            with self.assertRaises(ValueError):c.serial_package_contract(data,package)
+            with self.assertRaises(ValueError):c.serial_package_contract(data,b'other',repaired=True)
+            with self.assertRaises(ValueError):c.image_contract(data,repaired=1)
+            with self.assertRaises(ValueError):c.image_contract(data,restore=True,repaired=True)
+
     def test_retired_start_journal_never_proves_live_source(self):
         deferred=c.trigger_context('media-two',{'pcm_body_periodic_journal_version':1})
         self.assertEqual(deferred['emission'],'retired-control-journal')

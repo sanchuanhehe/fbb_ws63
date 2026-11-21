@@ -355,3 +355,22 @@ explicit confirmation; old coupler_rf image/range guard is unchanged, not
 bypassed. Once approved, integrate that exact scope and fixed train into the
 existing normal campaign, not an alternate IOB data plane. Current G second-
 stream root cause, RF MCS/field ownership/unique join/MIC and M0-M5 remain open.
+
+2026-11-21 authorization arrived before any RF round: user explicitly approved
+both frozen8db images, expanded3d8000 range and fixed matrix; then authorized
+"允许直接烧写,不需要临时" / "这几个板子都能烧写".301/305/309 application writes
+and nRESET need no repeated confirmation.309 may retain final audio candidate;
+original private double-backups remain. E310 production/config restoration is
+unchanged. New explicit --coupler-rf-repaired selects only those signed/FWPKG
+pairs; original --coupler-rf candidates/end and ordinary device scope remain.
+Current preparations:309node2/301node1 normal serial flasher terminal0; fresh
+OEM RAM boot37230edd-98a4-422e-98af-cf14fa999d36, recovery assets verified. Initial
+physical-key read found no OEM RAM host key yet; strict first SSH handshake
+triggered normal key creation, then same-boot physical public pin/strict SSH
+verified. Both preparation results retained, no media round/retry in those steps.
+Next fixed matrix uses --repaired and exact installed receipts to avoid repeated
+first-round flash, actual premedia resource check, one exclusive receiver worker,
+prestarted train and normal control_campaign. It joins that worker before any
+receiver restore, including errors. No retired generation2 START trigger remains
+in the new branch.10 coupler/15 receiver/3 flasher host fixtures passed; new RF
+hardware results still pending in this entry, not claimed by these tests.

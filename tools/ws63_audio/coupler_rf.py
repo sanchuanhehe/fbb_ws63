@@ -22,6 +22,9 @@ CANDIDATE_PACKAGES = {
         '7aded222198f7cb1a313fe65e289be9e37f7149c1537c94d7a304b5ca3d5f2e9',
 }
 RESTORE = '1b9cc861727a45d83d3f1453eb8f76662270c038447028fef7d0321addbbeacf'
+REPAIRED_END = 0x3d8000
+REPAIRED_RESTORE = 'c44fbb03699e1280ffb158bbba9ad91c8d9e1ac5f261a258d43c8ce7955d8608'
+REPAIRED_PACKAGES = {'88a125d1e4e8df2e05b7d99861337a588e88053293493dd72a0071623eeae22e': '8de7e0ff157ad27546e4e1d795ca83e12371617a5ae60fe98d46489847604f95', 'c6123dd51361107e3a042257a01524c88e372449e64b67f848b46c7023affb2c': 'c6893e857c1cbd6ffb8864249296437eed2ab7b09367f8ec052b4b6c3eda41b0'}
 
 
 def trigger_context(label, manifest):
@@ -48,12 +51,15 @@ def mapping(output=None):
     return value
 
 
-def image_contract(data, restore=False):
+def image_contract(data, restore=False, *, repaired=False):
     """Pure preflight before directories, reset, flash driver or other I/O."""
-    if type(restore) is not bool:
+    if type(restore) is not bool or type(repaired) is not bool:
         raise ValueError('explicit image purpose required')
     digest = hashlib.sha256(data).hexdigest()
-    if restore:
+    if repaired:
+        valid=(len(data)==REPAIRED_END-BEGIN and digest==REPAIRED_RESTORE) if restore else (
+            0<len(data)<=REPAIRED_END-BEGIN and digest in REPAIRED_PACKAGES)
+    elif restore:
         valid = len(data) == END-BEGIN and digest == RESTORE
     else:
         valid = 0 < len(data) <= END-BEGIN and digest in CANDIDATES
@@ -62,9 +68,9 @@ def image_contract(data, restore=False):
     return digest
 
 
-def serial_package_contract(image, package):
-    digest = image_contract(image)
-    if hashlib.sha256(package).hexdigest() != CANDIDATE_PACKAGES[digest]:
+def serial_package_contract(image, package, *, repaired=False):
+    digest = image_contract(image,repaired=repaired)
+    if hashlib.sha256(package).hexdigest() != (REPAIRED_PACKAGES if repaired else CANDIDATE_PACKAGES)[digest]:
         raise ValueError('FWPKG not the exact frozen loader/application package')
     return digest
 
