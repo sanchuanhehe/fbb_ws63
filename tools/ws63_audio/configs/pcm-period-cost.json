@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "scope": "new exact update-target prepare wall observation,not resumption of stopped cutoff batch or a scheduling fix",
+  "source_commit": "73085dbb3248312465e844f2ea77ea44ca1352ba",
+  "firmware_feature_commit": "e39b20c9",
+  "images": {
+    "b": [
+      {
+        "build": "artifacts/ws63-audio/build-period-cost-node1-20261121-r2",
+        "files": {
+          "ws63-audio-sign.bin": "04427fb82753504363aafebee06806dcea0eb44679d6897bbc9821bc3c09db40",
+          "ws63-audio.elf": "e8509ba061dd18bf26c98fbf308561907dfc1f6e2546b9919a97a219e590fa69",
+          "ws63-audio-app.fwpkg": "49083f4e4115fb7ffb117819d237bcc413de0ee0bccf635b0ee4619061983d3c",
+          "controller-overlay/libbgtp.a": "048d4ad1a72e191b04728fd2a04882237dc90b2748e3e4c4c87ff0688885c7eb",
+          "host-overlay/libbth_gle.a": "071cac7daf01f8e1b6fd9bccd203186f1ab8ef443f68c98c22f44f8106bb54ce"
+        },
+        "manifest_sha256": "33a873896840f8d4ac82fb146d14a2523ec4b3c3b15d0b00bd454a88e40f1133"
+      },
+      {
+        "build": "artifacts/ws63-audio/build-period-cost-node2-20261121-r2",
+        "files": {
+          "ws63-audio-sign.bin": "1ba7eef25daab68f0455a3cf3bf56d0a2421c61f77e2387053844a101eb7f0f4",
+          "ws63-audio.elf": "505c64950fe4af869a63ebf4cf6dc51776c10e28cdc9202fff1c9bf8dd9ce8bd",
+          "ws63-audio-app.fwpkg": "5deb5f4c9ead0f0199a2402afa8c6a6ff94e34a61b61931cf56e6376417a830c",
+          "controller-overlay/libbgtp.a": "0ef333f23a3a392942ed4eb513e98729970a169eeacd3af275005cdd6c8a05a0",
+          "host-overlay/libbth_gle.a": "966f0b0f6dbb3665e3bd1934d75e04c919a660b551152ee6cc920ed91a75142f"
+        },
+        "manifest_sha256": "7a78f508267fb5667305437466390722967d96b0c15198275a31cb1a68aade8e"
+      }
+    ]
+  },
+  "rounds": [
+    {
+      "index": 1,
+      "arm": "b",
+      "T": "23121305",
+      "G": "23121301"
+    },
+    {
+      "index": 2,
+      "arm": "b",
+      "T": "23121301",
+      "G": "23121305"
+    }
+  ],
+  "nominal_source_ms_per_stream": 3000,
+  "streams": 2,
+  "UART_observation_seconds": 40,
+  "hardware_retries": 0,
+  "RF_capture": false,
+  "hold": [
+    "320B/10ms",
+    "60ms/r1/local2ms",
+    "credit2",
+    "PSK4M geometry",
+    "BODY3/align4/EM/MIC",
+    "per-PDU MCS11",
+    "source/STOP policies",
+    "normal+1/-1 phase transactions"
+  ],
+  "difference": "only native-period-cost: five bounded TCXO marks per first effective update START; no ordinary event clock/new radio latch/queue/protocol result change",
+  "gates": "stop all later rounds on first prehost/core/native/map/content/MCS/resource failure after both resource snapshots; preserve original quality FAIL; observer cost stays included",
+  "full_acceptance": false,
+  "goal_complete": false
+}

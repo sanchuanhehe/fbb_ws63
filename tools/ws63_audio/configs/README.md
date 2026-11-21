@@ -1,3 +1,12 @@
+`pcm-period-cost.json` freezes source73085dbb/e39b20c9 exact update-target
+prepare wall diagnostics. Same retained secure320B/10ms recipe plus ONLY
+--native-period-cost,five added TCXO marks per first effective normal update.
+G301/T305 then G305/T301,two nominal3s streams/board,40s UART observation,
+zero retries,first original safety failure stops later rounds after both resource
+snapshots. Marker cost retained; wrapper return is not EEQ commit or RF time.
+Existing serial_flash/control_campaign WILL flash/reset301/305 after quiet
+preflight;309/E310 unused. native-event-anomaly.md records hashes and results.
+
 `pcm-tx-window.json` freezes source954af78b native single-PDU cutoff diagnostics:
 G301/T305 then G305/T301,one round each,two nominal3s streams/board,40s UART
 observation,zero retries,stop on first original safety failure after both resource

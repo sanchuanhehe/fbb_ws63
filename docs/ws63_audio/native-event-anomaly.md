@@ -846,3 +846,17 @@ li a1,1..4与对应返回JAL、片段只搬运参数/尾跳marker、阶段2<原�
 审计扩展仅接受这类完整直线片段；错a1、片段中JAL破坏返回、缺edge、伪数据、额外
 时钟/打印均拒绝。新增r1-actual-shared-thunk-audit.json全部见证通过；不改固件C、
 不跳过检查。r1失败与r5/r6工具日志保留；下一r2两SDK完整审计后才冻结。
+
+73085dbb两SDK冻结：唯一新增--native-period-cost，其余参数与954逐项相同；实际生产
+C/H变化仅native_iob_config.c/.h和service_update.c，加统一component宏控制私有status
+布局。两份SDK通过82项原有/新增链接审查，Controller/Host所有ar成员载荷保持一致，
+各最终ELF/签名/包哈希和完整命令见period-cost-20261121-r1/SDK-final-ELF.json及builds。
+node1 sign04427fb82753504363aafebee06806dcea0eb44679d6897bbc9821bc3c09db40；
+node2 sign1ba7eef25daab68f0455a3cf3bf56d0a2421c61f77e2387053844a101eb7f0f4。
+组件SRAM输入161716→161996（+280，现有status多份复制），不是全机RAM；OPEN所选
+2912保持，period_install128/start_cb208/update_report144入口不增，新增marker32B。
+保留8KiB/7KiB工程策略和未知ROM/IRQ/context峰值，当前尚无新板端水位。
+固定pcm-period-cost.json：G301/T305再G305/T301各一轮，2×名义3s源/端、40s仅观察，
+0重试/首原安全门禁失败收双端资源后停；这不是恢复已停止的954矩阵或性能比较。
+当前954 G301/node2 T305/node1静止、资源0/CPU恢复的fresh preflight已保存，309/E310
+不操作。本段冻结时尚未烧录，实际结果另录，所有原门槛和完整goal保持。
