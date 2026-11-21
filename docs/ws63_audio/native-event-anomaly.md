@@ -951,3 +951,15 @@ LSan）通过；时钟、allocator、Controller/originalcallback仍为fixture，
 下一构建同baseline双SDK，保留五mark observer及其扰动，固定两角色各一轮、两段
 名义3s、40s仅UART观察、0重试/原安全门禁首失败停。与上一批只作有限描述对照，
 非随机配对性能结论；不改BODY/align4/EM保护、cache/r1/2ms/credit或无线参数。
+
+254ba9b2双SDK构建成功，各82项既有/新增链接审查通过。生产C/H相对73085dbb仅
+native_iob_config.c变化，完整build argv相同；Controller/Host ar各成员载荷一致。
+组件SRAM输入161996B不变，所选OPEN2912B，period_install128/start_cb208/report144
+入口不变，新共用predicate16、fresh period_fields80；不把它们当IRQ/ROM/context全峰。
+actual-view-reuse-links.json在两ELF的sized FUNC中核实安装只读一次、共用完整判据、
+原厂之后仍fresh read。node1 sign4614f6c79de01dca4183658ef8a6a3a10c625fdc72b1e422ed0c7c7645823af4；
+node2 sign084ea8f3398007a24943b0d9b8fc1f6ff66095e8e6357904ea34c2c54a4b3c02。
+配置pcm-period-view.json冻结G301/T305再G305/T301各一轮、0重试/首原安全FAIL停止，
+两段名义3s源/端、40s仅观察，保持全部原无线/媒体/生命周期参数和五mark观测成本。
+当前fresh preflight双端资源静止/CPU恢复，具备立即烧写条件；此段尚非硬件结果，
+旧RX0/LATE/质量FAIL及完整goal不变。全部输入/命令见period-view-20261121-r1。

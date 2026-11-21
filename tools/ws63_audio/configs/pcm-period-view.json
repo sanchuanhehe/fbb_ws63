@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "scope": "same-call primary scheduler view reuse,normal post-native fresh read retained; finite hardware verification,not root closure",
+  "source_commit": "254ba9b22426f21d3875b97a4df84c0bf9792349",
+  "firmware_feature_commit": "254ba9b2",
+  "images": {
+    "b": [
+      {
+        "build": "artifacts/ws63-audio/build-period-view-node1-20261121-r1",
+        "files": {
+          "ws63-audio-sign.bin": "4614f6c79de01dca4183658ef8a6a3a10c625fdc72b1e422ed0c7c7645823af4",
+          "ws63-audio.elf": "d663925a905076259ca183e42bdcdb14c21e72c050eb4ceed060ca00fe9c236c",
+          "ws63-audio-app.fwpkg": "64247ecdfe69bff15c700685d8058c8fdb1e9cf03f094930f9b1d5f2efbf51b4",
+          "controller-overlay/libbgtp.a": "7682fcc23bff7887fc4e68c81c0d0cc02cefb82f6ed7f68d7c98af80a78ba45c",
+          "host-overlay/libbth_gle.a": "8ca2c9c53d61854fb1f8f0eee8a873e9b80283b0c2cb0a2846b7e5548f9724ae"
+        },
+        "manifest_sha256": "9b64f5cb361e9be9a6bfe87f02bb5ac4860fdd2caf6e4e067964198c3c5e0268"
+      },
+      {
+        "build": "artifacts/ws63-audio/build-period-view-node2-20261121-r1",
+        "files": {
+          "ws63-audio-sign.bin": "084ea8f3398007a24943b0d9b8fc1f6ff66095e8e6357904ea34c2c54a4b3c02",
+          "ws63-audio.elf": "aa7562e6907970aa9e97c4054268d986f3a926ddd24ad0a1726af446784832d0",
+          "ws63-audio-app.fwpkg": "97b3fc78214e7fc5869146e6a815bdc999814983c9facbffe1e1d0524e5621c4",
+          "controller-overlay/libbgtp.a": "569ce791871a26a8b30601c59d7e64f6a5748fda159bba7ed9775254f5f90643",
+          "host-overlay/libbth_gle.a": "6754b8cbe26a6ec49ab204ef2a9655bc4f79a65bb61513c79ed04150304dae8e"
+        },
+        "manifest_sha256": "7bdcd301007a2c13819e1f7d561d5fa2c9c89659f2d213efbd067b68330b70d5"
+      }
+    ]
+  },
+  "rounds": [
+    {
+      "index": 1,
+      "arm": "b",
+      "T": "23121305",
+      "G": "23121301"
+    },
+    {
+      "index": 2,
+      "arm": "b",
+      "T": "23121301",
+      "G": "23121305"
+    }
+  ],
+  "nominal_source_ms_per_stream": 3000,
+  "streams": 2,
+  "UART_observation_seconds": 40,
+  "hardware_retries": 0,
+  "RF_capture": false,
+  "hold": [
+    "320B/10ms",
+    "60ms/r1/local2ms",
+    "credit2",
+    "PSK4M geometry",
+    "BODY3/align4/EM/MIC",
+    "per-PDU MCS11",
+    "source/STOP policies",
+    "normal+1/-1 phase transactions"
+  ],
+  "difference": "only production C difference is same-call post-guard primary scheduler view reuse; all five observer clocks,post-native fresh read and original gates retained",
+  "gates": "stop all later rounds on first prehost/core/native/map/content/MCS/resource failure after both resource snapshots; preserve original quality FAIL; observer cost stays included",
+  "full_acceptance": false,
+  "goal_complete": false
+}

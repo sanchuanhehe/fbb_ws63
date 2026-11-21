@@ -1,3 +1,12 @@
+`pcm-period-view.json` freezes source254ba9b2, same-call post-guard primary
+scheduler view reuse with the existing exact-cost observer unchanged. Two roles,
+one round each, two nominal3s sources/board, 40s UART observation, zero retries.
+First original safety failure stops later rounds after both resource snapshots;
+quality FAIL is retained. Dependencies/input/output follow the build_audio,
+serial_flash, control_campaign and periodic_native_snapshot tools in README.txt.
+WILL flash/reset301/305 after quiet preflight;309/E310 unused. Not a calibrated
+latency, LATE root-cause or full PCM acceptance. See native-event-anomaly.md.
+
 `pcm-period-cost.json` freezes source73085dbb/e39b20c9 exact update-target
 prepare wall diagnostics. Same retained secure320B/10ms recipe plus ONLY
 --native-period-cost,five added TCXO marks per first effective normal update.
