@@ -88,9 +88,16 @@ def linked_last_good(build):
     layout=image_layout(build)
     names=('retained_pair_consistent','ws63_native_llcp_controller_clock',
         'ws63_native_llcp_clock_observed','project_rx_owned','rx_retention_report','service_timing_report')
-    selected=selected_functions(layout,(build/'linked.asm').read_text(),names)
+    actual={}
+    for name in names:
+        found=[f['name'] for f in layout['functions'] if re.fullmatch(re.escape(name)+r'(?:\.constprop\.\d+)?',f['name'])]
+        if len(found)!=1:raise ValueError('one sized last-good FUNC/constprop required: '+name)
+        actual[name]=found[0]
+    functions=selected_functions(layout,(build/'linked.asm').read_text(),tuple(actual.values()))
+    selected={name:functions[target] for name,target in actual.items()}
+    canonical={target:name for name,target in actual.items()}
     def edges(name):
-        return {m[1] for _,op,args in selected[name]['instructions'] if op in ('jal','jal16','call','j','j16','tail')
+        return {canonical.get(m[1],m[1]) for _,op,args in selected[name]['instructions'] if op in ('jal','jal16','call','j','j16','tail')
             for m in [re.search(r'<([^>]+)>$',args)] if m}
     helper=edges('retained_pair_consistent')
     forbidden=re.compile(r'(?i)(?:clock|tcxo|osal|print|alloc|free|native|radio|hci|submit)')

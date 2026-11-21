@@ -79,5 +79,27 @@ class LastGood(unittest.TestCase):
             with patch.object(sys,'argv',['build','bad',*extra]),contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit):build_audio.main()
 
+    def test_sized_ELF_constprop_route_and_ambiguity(self):
+        from controller_clock_evidence import linked_last_good
+        names=('retained_pair_consistent','ws63_native_llcp_controller_clock','ws63_native_llcp_clock_observed',
+            'project_rx_owned','rx_retention_report.constprop.16','service_timing_report')
+        edges={1:'retained_pair_consistent',4:'osal_printk',5:'rx_retention_report.constprop.16'}
+        assembly=''.join(f'{0x1000+n*16:08x} <{name}>:\n {0x1000+n*16:x}: 123456ef jal ra,9999 <{edges[n]}>\n' if n in edges else
+            f'{0x1000+n*16:08x} <{name}>:\n {0x1000+n*16:x}: 00008067 ret\n' for n,name in enumerate(names))
+        layout={'functions':[dict(name=name,address=0x1000+n*16,size=4,section='.text') for n,name in enumerate(names)],'elf_sha256':'fixture'}
+        with tempfile.TemporaryDirectory() as directory:
+            p=Path(directory);(p/'linked.asm').write_text(assembly)
+            with patch('controller_clock_evidence.image_layout',return_value=layout):
+                q=linked_last_good(p);self.assertTrue(all(q['checks'].values()));self.assertFalse(q['full_acceptance'])
+            ambiguous=dict(layout,functions=layout['functions']+[dict(layout['functions'][4],name='rx_retention_report')])
+            with patch('controller_clock_evidence.image_layout',return_value=ambiguous),self.assertRaises(ValueError):linked_last_good(p)
+            # A forbidden call beyond helper FUNC.size is not inside it; one
+            # replacing the actual sized helper instruction must fail.
+            (p/'linked.asm').write_text(assembly.replace(' 1000: 00008067 ret',
+                ' 1000: 00008067 ret\n 1004: 123456ef jal ra,9999 <uapi_tcxo_get_us>'))
+            with patch('controller_clock_evidence.image_layout',return_value=layout):self.assertTrue(all(linked_last_good(p)['checks'].values()))
+            (p/'linked.asm').write_text(assembly.replace(' 1000: 00008067 ret',' 1000: 123456ef jal ra,9999 <uapi_tcxo_get_us>'))
+            with patch('controller_clock_evidence.image_layout',return_value=layout),self.assertRaises(ValueError):linked_last_good(p)
+
 
 if __name__=='__main__':unittest.main()

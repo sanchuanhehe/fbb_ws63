@@ -489,3 +489,10 @@ reference及投影结果），记录considered/usable/投影失败和原因/omit
 新linked审计将从有尺寸ELF验证helper只由任务getter调用、ISR/热路径不输出、
 冷报告仍原退休入口。配置pcm-rx-last-good.json已预注册A/B/B/A各物理映射，复用
 CANCEL原A，两B SDK冻结/实际栈内存核对后即接两板，不继续追加泛化软件测试。
+
+首个B SDK C编译完成，但新审计因冷函数实际命名rx_retention_report.constprop.16
+停止，未生成可用manifest或烧录。只修工具允许唯一的真实有尺寸FUNC/constprop
+克隆，仍按ELF地址/size取指令，拒绝歧义/非法调用；不更改C策略或跳过审计。
+实际失败ELF六函数路线重新核对通过，6项相关工具测试含边界外假调用、真实边界内
+禁用调用与重复克隆拒绝。原SDK失败日志保留于rx-last-good-sdk-20261121-r1，下一
+新目录重建两份候选；不把本次离线ELF复核写成完整SDK或实板通过。
