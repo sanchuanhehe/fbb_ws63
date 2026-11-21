@@ -224,6 +224,12 @@ def periodic_body_profile(build):
     pair_diag=build.get('pcm_rx_pair_diag_version',0)
     if type(pair_diag) is not int or pair_diag not in (0,1) or pair_diag and not rx_provider:
         raise ValueError('raw pair diagnostic requires typed RX-only Controller owner')
+    retention=build.get('pcm_rx_last_good_version',0)
+    if type(retention) is not int or retention not in (0,1) or retention and not (pair_diag and radio and
+        build.get('pcm_prepared_tx_first_version')==1 and build.get('pcm_source_slack_version')==2 and
+        not any(build.get(k,0) for k in ('pcm_tx_controller_first_version','pcm_internal_handoff_version',
+            'pcm_publish_atomic_version','pcm_idle_timeout_version','pcm_source_trace_defer_version','pcm_defer_source_arm_version'))):
+        raise ValueError('last-good policy requires isolated original strict RX/source-slack2 baseline')
     prepared=build.get('pcm_prepared_tx_first_version',0)
     if type(prepared) is not int or prepared not in (0,1) or prepared and (not rx_provider or not build.get('pcm_relay_source_version') or not build.get('pcm_source_priority_version') or
             any(build.get(k,0) for k in ('pcm_body_due_first_version','pcm_host_continuation_version','pcm_body_control_service_version'))):
@@ -409,7 +415,7 @@ def periodic_body_profile(build):
         raise ValueError('typed partial source observation requires relay owner')
     block=tx_block_start_policy(build)
     chain=rx_admission_policy(build)
-    return dict(**({'idle_timeout_version':idle} if idle else {}),**({'native_event_anomaly_version':event_diag} if event_diag else {}),**({'source_slack_version':slack} if slack else {}),**({'channel_fault_diag_version':channel_fault} if channel_fault else {}),**({'core_fault_diag_version':core_fault} if core_fault else {}),**({'defer_source_arm_version':arm_defer} if arm_defer else {}),**({'source_clock_diag_version':clock_diag} if clock_diag else {}),**({'publish_atomic_version':publication} if publication else {}),**({'tx_controller_first_version':tx_copy} if tx_copy else {}),**({'internal_handoff_version':internal} if internal else {}),**({'source_due_diag_version':source_due} if source_due else {}),**({'rx_pair_diag_version':pair_diag} if pair_diag else {}),**({'prepared_tx_first_version':prepared} if prepared else {}),**({'rx_controller_clock_version':rx_provider} if rx_provider else {}),**({'rx_clock_budget_version':rx_budget} if rx_budget else {}),**({'rx_clock_trace_version':rx_trace} if rx_trace else {}),**({'body_psk4m_version':radio} if radio else {}),body_media_update_version=media,stop_cancel_version=cancel,host_continuation_version=continuation,controller_clock_provider_version=provider,period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
+    return dict(**({'idle_timeout_version':idle} if idle else {}),**({'native_event_anomaly_version':event_diag} if event_diag else {}),**({'source_slack_version':slack} if slack else {}),**({'channel_fault_diag_version':channel_fault} if channel_fault else {}),**({'core_fault_diag_version':core_fault} if core_fault else {}),**({'defer_source_arm_version':arm_defer} if arm_defer else {}),**({'source_clock_diag_version':clock_diag} if clock_diag else {}),**({'publish_atomic_version':publication} if publication else {}),**({'tx_controller_first_version':tx_copy} if tx_copy else {}),**({'internal_handoff_version':internal} if internal else {}),**({'source_due_diag_version':source_due} if source_due else {}),**({'rx_last_good_version':retention} if retention else {}),**({'rx_pair_diag_version':pair_diag} if pair_diag else {}),**({'prepared_tx_first_version':prepared} if prepared else {}),**({'rx_controller_clock_version':rx_provider} if rx_provider else {}),**({'rx_clock_budget_version':rx_budget} if rx_budget else {}),**({'rx_clock_trace_version':rx_trace} if rx_trace else {}),**({'body_psk4m_version':radio} if radio else {}),body_media_update_version=media,stop_cancel_version=cancel,host_continuation_version=continuation,controller_clock_provider_version=provider,period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
         **({'source_trace_defer_version':trace_defer} if trace_defer else {}),**({'native_cancel_trace_version':cancel_trace} if cancel_trace else {}),rx_checked_copy_version=rx_copy,ready_project_version=ready,body_restart_version=restart,block_start_version=block,rx_admission_trace_version=chain,timing_budget=budget,source_flush_version=flush,pre_tx_ingress_version=pre,
         journal_version=build.get('pcm_body_periodic_journal_version',0),
         rx_entry_version=build.get('pcm_rx_entry_version',0),
@@ -643,6 +649,9 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
     pairs=[b.get('pcm_rx_pair_diag_version',0) for b in expected.values()]
     if len(pairs)!=2 or any(type(v) is not int or v not in (0,1) for v in pairs) or pairs[0]!=pairs[1] or pairs[0] and not periodic_body:
         raise ValueError('raw pair diagnostic requires paired explicit periodic owners')
+    retention=[b.get('pcm_rx_last_good_version',0) for b in expected.values()]
+    if len(retention)!=2 or any(type(v) is not int or v not in (0,1) for v in retention) or retention[0]!=retention[1] or retention[0] and not periodic_body:
+        raise ValueError('RX last-good requires paired explicit periodic owners')
     traces=[b.get('pcm_rx_clock_trace_version',0) for b in expected.values()]
     if len(traces)!=2 or any(type(v) is not int or v not in (0,1,2,3) for v in traces) or traces[0]!=traces[1] or traces[0] and not periodic_body:
         raise ValueError('typed RX clock trace requires its explicit paired periodic owner')

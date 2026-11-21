@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "base_recipe": "pcm-native-event-diag.json",
+  "baseline_images": "build-cancel-trace-node1/node2-20261121-r1 (e7959814,freeze628ab5ad)",
+  "candidate_extra_arguments": ["--pcm-rx-last-good"],
+  "scope": "Default-OFF old valid Controller sample after SPAN only, with original reference/age plus bounded coarse continuity. Same source-slack2 BODY320/10ms path, no new timestamp or RF qualification.",
+  "fixed_rounds": [
+    {"index": 1, "arm": "A", "T": "23121301", "G": "23121305"},
+    {"index": 2, "arm": "B", "T": "23121301", "G": "23121305"},
+    {"index": 3, "arm": "B", "T": "23121305", "G": "23121301"},
+    {"index": 4, "arm": "A", "T": "23121305", "G": "23121301"}
+  ],
+  "source_duration_ms_per_endpoint_stream": 3000,
+  "streams_per_endpoint": 2,
+  "observation_seconds": 40,
+  "hardware_retries": 0,
+  "hold": ["320B/10ms/BODY3/MIC4", "F=B+4/D=F+3/P0=B+2/align4/EM protection",
+    "cache60ms/r1/local2ms/credit2", "normal OPEN and MEDIA phase/readback/map",
+    "source-slack2 and original TX/source/guard Host clocks", "1000us valid bracket/15000us sample age/100ms reference age",
+    "exact current reference sequence, no retagging or retries"],
+  "continue_only_after": ["both boards safe retirement/credit/resource/worker/CPU checks",
+    "original map/native event and diagnostic integrity gates",
+    "new B retention declaration/counts/necessary interval evidence matches actual build",
+    "first safety, map, non-normal native event or evidence failure stops remaining rounds; no automatic retries"],
+  "report": ["actual source spans, formal content and digital consumption separately",
+    "retention considered/usable/projection-failed and bounded omissions, zero usable is unexercised",
+    "Host late, STOP cancellation, RX errors and UNKNOWN remain separate",
+    "original quality FAILs are never waived; finite observations do not prove benefit or WCET"],
+  "full_acceptance": false
+}

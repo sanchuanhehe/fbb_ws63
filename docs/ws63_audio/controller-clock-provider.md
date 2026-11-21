@@ -474,3 +474,18 @@ interval变更、实际reference publication、其它invalid条件和任务/代�
 SDK CLI/manifest、任务退休观测及两板对照尚未接入，不在产品或当前板上启用本候选。
 下个节点只补必要的选择/观测与真实C组合，冻结后接既有两板固定次数对照；若当前
 reference变化使候选始终不合格，记录零rescue，不靠放宽reference/age取得通过。
+
+同日第二节点：--pcm-rx-last-good接入原build_audio/component/profile及成对观察器，
+默认OFF，明确排除其它隔离优化；没有更改周期或信道/时隙。新固定≤384B的任务
+metadata只保存前2次可用旧副本（含标准counter/流代次、好/坏bracket、coarse、
+reference及投影结果），记录considered/usable/投影失败和原因/omitted；无新PCM池、
+任务或ISR输出。原退休出口输出RX_RETAIN_*，usable不是应用交付，零次不是成功覆盖。
+原观测契约不自动接受新记录，manifest匹配才解析；两板本地代次仍各自核验。
+
+真实C service_timing RX投影/固定记录/原TX Host路由和原native/PAIR四项sanitizer
+回归通过（与首节点去重共6模型）；5新工具case及全1669工具通过。最初Python夹具
+使用a/b非法设备键被原授权guard正确拒绝，已换为301/305，不放宽guard；失败说明
+保留。证据rx-last-good-integration-20261121-r1，当前仍无SDK/硬件候选通过结论。
+新linked审计将从有尺寸ELF验证helper只由任务getter调用、ISR/热路径不输出、
+冷报告仍原退休入口。配置pcm-rx-last-good.json已预注册A/B/B/A各物理映射，复用
+CANCEL原A，两B SDK冻结/实际栈内存核对后即接两板，不继续追加泛化软件测试。

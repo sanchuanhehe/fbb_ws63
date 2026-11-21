@@ -83,6 +83,30 @@ def linked_controller_clock(build,provider=False,*,rx_only=False):
     return dict(**result,elf_sha256=layout['elf_sha256'],selected=selected)
 
 
+def linked_last_good(build):
+    """Sized actual ELF functions, not a claim of runtime eligibility/WCET."""
+    layout=image_layout(build)
+    names=('retained_pair_consistent','ws63_native_llcp_controller_clock',
+        'ws63_native_llcp_clock_observed','project_rx_owned','rx_retention_report','service_timing_report')
+    selected=selected_functions(layout,(build/'linked.asm').read_text(),names)
+    def edges(name):
+        return {m[1] for _,op,args in selected[name]['instructions'] if op in ('jal','jal16','call','j','j16','tail')
+            for m in [re.search(r'<([^>]+)>$',args)] if m}
+    helper=edges('retained_pair_consistent')
+    forbidden=re.compile(r'(?i)(?:clock|tcxo|osal|print|alloc|free|native|radio|hci|submit)')
+    checks=dict(task_getter_calls_continuity='retained_pair_consistent' in edges('ws63_native_llcp_controller_clock'),
+        producer_never_calls_continuity='retained_pair_consistent' not in edges('ws63_native_llcp_clock_observed'),
+        helper_has_no_external_work=not any(forbidden.search(n) for n in helper) and
+            not any(op=='jalr' for _,op,_ in selected['retained_pair_consistent']['instructions']),
+        cold_report_uses_print='osal_printk' in edges('rx_retention_report') and
+            'rx_retention_report' in edges('service_timing_report'),
+        hot_paths_never_print=all(not any('print' in n for n in edges(name)) for name in
+            ('ws63_native_llcp_controller_clock','ws63_native_llcp_clock_observed','project_rx_owned')))
+    if not all(checks.values()):raise ValueError('last-good actual instruction routes: '+repr(checks))
+    return dict(checks=checks,selected=selected,elf_sha256=layout['elf_sha256'],
+        scope='Actual instruction routes only. No calibrated error, eligibility, PCM, ISR WCET or RF proof.',full_acceptance=False)
+
+
 SCOPE=('version kind parent generation calls usable empty reference age pair project admission samples capacity '
        'max_age_us max_span_us age_limit_us span_limit_us execute bound_verified irq')
 POINT=('version kind slot parent generation ticket result reason valid now_us before_us after_us sequence reference '

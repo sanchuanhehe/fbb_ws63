@@ -185,6 +185,28 @@ audio_result ws63_service_timing_project(ws63_service_timing *s,uint16_t acb,uin
 #ifdef WS63_AUDIO_PCM_RX_CLOCK_TRACE
     if(identity) {
         t->current.result=r;
+#ifdef WS63_AUDIO_PCM_RX_LAST_GOOD
+        const ws63_controller_clock_trace *copy=&t->current.provider;
+        if(copy->retained_after_span) {
+            ws63_rx_retention_trace *v=&s->rx_retention;
+#define RETAIN_COUNT(n) do {if((n)==UINT32_MAX)v->saturated=1;else ++(n);}while(0)
+            RETAIN_COUNT(v->considered);
+            if(copy->reason<WS63_CC_REASONS)RETAIN_COUNT(v->reasons[copy->reason]);
+            else v->saturated=1;
+            if(t->current.task_result==AUDIO_OK) {
+                RETAIN_COUNT(v->usable);
+                if(r!=AUDIO_OK)RETAIN_COUNT(v->projection_failed);
+                if(v->used<2u) {
+                    ws63_rx_retained_point *point=&v->points[v->used++];
+                    *point=(ws63_rx_retained_point){.clock=*copy,.counter=identity->counter,
+                        .reference_observed_us=t->current.sample.reference.observed_us,
+                        .stream=identity->stream,.reference_generation=t->current.sample.reference.generation,
+                        .projection_result=r};
+                }
+            }
+#undef RETAIN_COUNT
+        }
+#endif
 #ifdef WS63_AUDIO_PCM_RX_CLOCK_BUDGET
         const ws63_clock_continuation *c=&t->current.capture.continuation;
         if(c->valid) {

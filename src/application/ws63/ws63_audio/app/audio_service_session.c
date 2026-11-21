@@ -1605,6 +1605,26 @@ static __attribute__((noinline)) void controller_clock_report(const ws63_service
 }
 #endif
 #ifdef WS63_AUDIO_PCM_RX_CLOCK_TRACE
+#ifdef WS63_AUDIO_PCM_RX_LAST_GOOD
+static __attribute__((noinline)) void rx_retention_report(const ws63_rx_retention_trace *v)
+{
+    osal_printk("[AUDIOPCM] RX_RETAIN_SCOPE version=1 parent=%u considered=%u usable=%u projection_failed=%u samples=%u omitted=%u saturated=%u capacity=2 age_limit_us=15000 span_limit_us=1000 physical_bound_verified=0 irq=0\r\n",
+        channel.generation,v->considered,v->usable,v->projection_failed,v->used,v->usable-v->used,v->saturated);
+    for(unsigned n=0;n<WS63_CC_REASONS;n++)if(v->reasons[n])
+        osal_printk("[AUDIOPCM] RX_RETAIN_CAUSE version=1 parent=%u reason=%u count=%u irq=0\r\n",channel.generation,n,v->reasons[n]);
+    for(unsigned n=0;n<v->used;n++) {
+        const ws63_rx_retained_point *p=&v->points[n];const ws63_controller_clock_trace *t=&p->clock;
+        const ws63_controller_pair_reject *b=&t->rejected;
+        osal_printk("[AUDIOPCM] RX_RETAIN_POINT version=1 slot=%u parent=%u stream=%u counter=%llu projection_result=%d retained=%u consistent=%u valid=%u reason=%u now_us=%llu before_us=%llu after_us=%llu local=%u sequence=%u reference=%u current_reference=%u reference_generation=%u reference_observed_us=%llu condition=%u bad_before_us=%llu bad_after_us=%llu bad_coarse=%u bad_seen=%u bad_sequence=%u irq=0\r\n",
+            n,channel.generation,p->stream,(unsigned long long)p->counter,p->projection_result,
+            t->retained_after_span,t->retained_consistent,t->valid,t->reason,
+            (unsigned long long)t->now_us,(unsigned long long)t->before_us,(unsigned long long)t->after_us,
+            t->local_tick,t->sequence,t->reference_sequence,t->current_reference,p->reference_generation,
+            (unsigned long long)p->reference_observed_us,b->condition,(unsigned long long)b->before_us,
+            (unsigned long long)b->after_us,b->coarse,b->seen,b->sequence);
+    }
+}
+#endif
 static WS63_CLOCK_CAPTURE_ENTRY void rx_clock_point(unsigned slot,unsigned kind,const ws63_rx_clock_failure *p)
 {
 #ifdef WS63_AUDIO_PCM_RX_CLOCK_BUDGET
@@ -1685,6 +1705,9 @@ static __attribute__((noinline)) void service_timing_report(void)
     const ws63_service_timing *t=&channel.timing;
 #ifdef WS63_AUDIO_PCM_RX_CLOCK_TRACE
     rx_clock_report(&t->rx_clock);
+#ifdef WS63_AUDIO_PCM_RX_LAST_GOOD
+    rx_retention_report(&t->rx_retention);
+#endif
 #endif
 #if defined(WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE) && !defined(WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK)
     controller_clock_report(t);

@@ -68,7 +68,7 @@ def observe(data,version,parent):
         observation_pass=all(checks.values()),full_acceptance=False)
 
 
-def periodic_pipeline(data,peer,*,parent,peer_parent):
+def periodic_pipeline(data,peer,*,parent,peer_parent,last_good_version=0):
     """Retired one-PDU320/10ms BODY count partitions, never per-frame causes.
 
     Inputs must be the two already selected boot windows of ONE campaign.
@@ -84,7 +84,7 @@ def periodic_pipeline(data,peer,*,parent,peer_parent):
         raise ValueError('explicit selected local/peer parent generations required')
     custody=observe(data,1,parent)
     causes=periodic_cause_observation(data,parent)
-    clock=clock_observation(data,parent,version=3,pair_version=1)
+    clock=clock_observation(data,parent,version=3,pair_version=1,last_good_version=last_good_version)
     ready=_row(data,'SERVICE_CHANNEL_READY','generation epoch role associated tx rx observed_generation irq','CTRL')
     other=_row(peer,'SERVICE_CHANNEL_READY','generation epoch role associated tx rx observed_generation irq','CTRL')
     body=_row(data,'BODY_TRANSPORT','version parent epoch role business body mic irq','CTRL')
@@ -167,9 +167,10 @@ def main():
     parser.add_argument('peer_selected',type=Path)
     parser.add_argument('--parent',type=int,required=True)
     parser.add_argument('--peer-parent',type=int,required=True)
+    parser.add_argument('--rx-last-good',action='store_true',help='explicit paired candidate1; original observation is still not quality acceptance')
     args=parser.parse_args()
     result=periodic_pipeline(args.local_selected.read_bytes(),args.peer_selected.read_bytes(),
-        parent=args.parent,peer_parent=args.peer_parent)
+        parent=args.parent,peer_parent=args.peer_parent,last_good_version=int(args.rx_last_good))
     print(json.dumps(result,indent=2,sort_keys=True))
     return 0 if result['observation_pass'] else 1
 

@@ -4100,6 +4100,19 @@ if(AUDIO_SANITIZERS)
 endif()
 add_test(NAME TX_copy_first_original_Host_fallback_actual_C COMMAND test_tx_clock_route)
 
+add_executable(test_rx_last_good_route tests/test_tx_clock_route.c platform/ws63_service_timing.c)
+target_include_directories(test_rx_last_good_route PRIVATE core platform tests/native_stubs)
+target_compile_definitions(test_rx_last_good_route PRIVATE WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE=1
+    WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK=1 WS63_AUDIO_PCM_RX_CLOCK_TRACE=1
+    WS63_AUDIO_PCM_BODY_PSK4M=1 WS63_AUDIO_PCM_RX_LAST_GOOD=1)
+target_link_libraries(test_rx_last_good_route PRIVATE ws63_audio_core)
+target_compile_options(test_rx_last_good_route PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_rx_last_good_route PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_rx_last_good_route PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME RX_last_good_projection_metadata_actual_C COMMAND test_rx_last_good_route)
+
 foreach(publication_copy byte checked)
     set(publication_target test_publish_atomic_${publication_copy})
     add_executable(${publication_target} tests/test_publish_atomic.c platform/ws63_native_tx.c platform/ws63_service_sdu.c)

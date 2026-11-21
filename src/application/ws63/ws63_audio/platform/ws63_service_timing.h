@@ -145,6 +145,19 @@ typedef struct {
 #endif
 } ws63_rx_clock_trace;
 _Static_assert(sizeof(ws63_rx_clock_trace)<=2048,"bounded RX clock metadata, not a PCM queue");
+#ifdef WS63_AUDIO_PCM_RX_LAST_GOOD
+typedef struct {
+    ws63_controller_clock_trace clock;
+    uint64_t counter,reference_observed_us;
+    uint32_t stream,reference_generation;
+    audio_result projection_result;
+} ws63_rx_retained_point;
+typedef struct {
+    ws63_rx_retained_point points[2];
+    uint32_t considered,usable,projection_failed,used,reasons[WS63_CC_REASONS],saturated;
+} ws63_rx_retention_trace;
+_Static_assert(sizeof(ws63_rx_retention_trace)<=384,"fixed last-good metadata; no PCM queue");
+#endif
 #endif
 typedef struct {
     audio_radio_task_sample clock;
@@ -200,6 +213,9 @@ typedef struct {
 #endif
 #ifdef WS63_AUDIO_PCM_RX_CLOCK_TRACE
     ws63_rx_clock_trace rx_clock; /* parent lifetime; never reset at media START */
+#ifdef WS63_AUDIO_PCM_RX_LAST_GOOD
+    ws63_rx_retention_trace rx_retention;
+#endif
 #endif
 #ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
     /* Borrowed only during submit_cutover; never retained across a Host call. */

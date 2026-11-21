@@ -1129,12 +1129,17 @@ def main():
     p.add_argument('--pcm-internal-handoff',action='store_true',help='separate internal mandatory control-resume wake from urgent external control; same Host anti-starvation and RX/sink gates')
     p.add_argument('--pcm-prepared-tx-first',action='store_true',help='guarded prepared-source order: fresh future RX/sink deadlines, same native pre/post RX and original control/security checks')
     p.add_argument('--pcm-rx-controller-clock',action='store_true',help='RX-only existing Controller copy; strict reference/age, no Host fallback, TX/source/guard remain ordinary')
+    p.add_argument('--pcm-rx-last-good',action='store_true',help='default-OFF strict RX: preserve an already-valid same-reference sample after SPAN alone; bounded continuity and all original age/owner checks')
     p.add_argument('--pcm-rx-clock-budget',action='store_true',help='explicit RX-only same pending request continuation within existing1000us sample bracket,4096 status polls plus final read; no TX/source/guard extension or SDU retry')
     a=p.parse_args()
     if a.pcm_rx_controller_clock:
         if not (a.pcm_rx_clock_trace and a.pcm_body_psk4m) or a.pcm_rx_clock_budget or a.pcm_controller_clock_use:
             p.error('--pcm-rx-controller-clock requires traced PSK4M BODY and excludes other clock execution policies')
         a.pcm_controller_clock_capture=True
+    if a.pcm_rx_last_good and not (a.pcm_rx_controller_clock and a.pcm_prepared_tx_first and a.pcm_source_slack and
+            not any((a.pcm_tx_controller_first,a.pcm_internal_handoff,a.pcm_publish_atomic,a.pcm_idle_timeout,
+                     a.pcm_source_trace_defer,a.pcm_defer_source_arm))):
+        p.error('--pcm-rx-last-good requires isolated original source-slack/strict RX/prepared baseline')
     if a.pcm_rx_clock_budget and not a.pcm_rx_clock_trace:
         p.error('--pcm-rx-clock-budget requires its explicit RX trace')
     if a.pcm_rx_clock_trace and not (a.pcm_body_psk4m and a.pcm_ready_project and a.pcm_rx_admission_trace and not a.pcm_clock_failure_capture and not a.pcm_clock_deadline):
@@ -1147,7 +1152,7 @@ def main():
         if not a.pcm_body_periodic:p.error('--pcm-body-media-update requires the explicit periodic BODY profile')
         a.iob_media_update=True
     if a.pcm_body_periodic:
-        defaults=vars(p.parse_args([a.name]));allowed={'name','artifact_root','control_node','service_db','service_properties','service_config','pcm_body_media_update','iob_media_update','pcm_tx_reject_cost','pcm_input_single_lock','pcm_body_psk4m','pcm_psk4m','pcm_rx_clock_trace','pcm_rx_clock_budget','pcm_rx_controller_clock',
+        defaults=vars(p.parse_args([a.name]));allowed={'name','artifact_root','control_node','service_db','service_properties','service_config','pcm_body_media_update','iob_media_update','pcm_tx_reject_cost','pcm_input_single_lock','pcm_body_psk4m','pcm_psk4m','pcm_rx_clock_trace','pcm_rx_clock_budget','pcm_rx_controller_clock','pcm_rx_last_good',
             'service_channel','pcm_session','startup_policy','iob_open_lead_events','parent_timeout_ms','pcm_duration_ms',
             'pcm_idle_timeout','pcm_source_slack','pcm_source_trace_defer','pcm_defer_source_arm','pcm_publish_atomic','pcm_tx_controller_first','pcm_internal_handoff','pcm_prepared_tx_first','pcm_body_periodic','pcm_body_due_first','pcm_stop_cancel','pcm_client_radio_role','pcm_host_continuation','pcm_controller_clock_capture','pcm_controller_clock_use','pcm_relay_source','pcm_post_tx_cost','pcm_source_handoff','pcm_restart','pcm_tx_checked_copy','pcm_rx_checked_copy','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us','pcm_pre_tx_ingress','pcm_tx_native_frontier','pcm_source_priority','pcm_body_control_service','pcm_tx_irq_cost','pcm_ready_project','pcm_host_stages','pcm_host_history'}
         if not a.pcm_rx_controller_clock and a.pcm_controller_clock_capture!=a.pcm_controller_clock_use:
@@ -1545,6 +1550,7 @@ def main():
     env['WS63_AUDIO_PCM_BODY_TRANSPORT']=str(int(a.pcm_body_transport))
     env['WS63_AUDIO_PCM_BODY_PERIODIC']=str(int(a.pcm_body_periodic))
     env['WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK']=str(int(a.pcm_rx_controller_clock))
+    env['WS63_AUDIO_PCM_RX_LAST_GOOD']=str(int(a.pcm_rx_last_good))
     env['WS63_AUDIO_PCM_RX_CLOCK_BUDGET']=str(int(a.pcm_rx_clock_budget))
     env['WS63_AUDIO_PCM_RX_CLOCK_TRACE']=str(int(a.pcm_rx_clock_trace))
     env['WS63_AUDIO_PCM_BODY_PSK4M']=str(int(a.pcm_body_psk4m))
@@ -1889,6 +1895,8 @@ def main():
         raise RuntimeError('linked RX Controller source selection mismatch')
     if (b'RX_PAIR_REJECT version=1 ' in raw.read_bytes())!=a.pcm_rx_controller_clock:
         raise RuntimeError('linked RX pair diagnostic selection mismatch')
+    if (b'RX_RETAIN_SCOPE version=1 ' in raw.read_bytes())!=a.pcm_rx_last_good:
+        raise RuntimeError('linked RX last-good policy selection mismatch')
     if (b'RX_CLOCK_BUDGET version=1 ' in raw.read_bytes())!=a.pcm_rx_clock_budget:
         raise RuntimeError('linked RX budget selection mismatch')
     if any((marker+b' version='+rx_version+b' ' in raw.read_bytes())!=a.pcm_rx_clock_trace for marker in
@@ -2030,6 +2038,9 @@ def main():
         from pcm_session_evidence import linked_rx_status
         (out/'rx-status-link-audit.json').write_text(json.dumps(linked_rx_status(disassembly,out),indent=2)+'\n')
     (out/'linked.asm').write_text(disassembly)
+    if a.pcm_rx_last_good:
+        from controller_clock_evidence import linked_last_good
+        (out/'rx-last-good-link-audit.json').write_text(json.dumps(linked_last_good(out),indent=2)+'\n')
     if a.iob_update_empty or a.iob_media_update:
         from update_install_evidence import linked as linked_update_install
         (out/'update-install-link-audit.json').write_text(json.dumps(linked_update_install(disassembly,
@@ -2432,6 +2443,7 @@ def main():
         'pcm_rx_controller_clock_version':int(a.pcm_rx_controller_clock),
         'pcm_rx_controller_capture_version':int(a.pcm_rx_controller_clock),
         'pcm_rx_pair_diag_version':int(a.pcm_rx_controller_clock),
+        'pcm_rx_last_good_version':int(a.pcm_rx_last_good),
         'pcm_rx_clock_trace_version':(3 if a.pcm_rx_controller_clock else 2 if a.pcm_rx_clock_budget else 1) if a.pcm_rx_clock_trace else 0,
         'pcm_rx_clock_budget_version':int(a.pcm_rx_clock_budget),
         'pcm_body_psk4m_version':int(a.pcm_body_psk4m),

@@ -10,6 +10,9 @@ static unsigned reason;
 static uint64_t host_delay;
 static audio_radio_task_sample sample;
 static ws63_native_tx_window installed;
+#ifdef WS63_AUDIO_PCM_RX_LAST_GOOD
+static unsigned retained_mode;
+#endif
 uint64_t uapi_tcxo_get_us(void){return now;}
 audio_result ws63_native_llcp_task_clock(uint16_t acb,uint32_t gen,ws63_radio_task_sample *out)
 { assert(acb==2 && gen==7);++host_reads;now+=host_delay;if(host_result==AUDIO_OK)*out=sample;return host_result; }
@@ -18,6 +21,14 @@ audio_result ws63_native_llcp_controller_clock(uint16_t acb,uint32_t gen,audio_r
     assert(acb==2 && gen==7);++queries;
     *t=(ws63_controller_clock_trace){.now_us=now,.reason=(uint8_t)reason};
     if(copy_result==AUDIO_OK){*out=sample;t->valid=1;t->reason=0;t->before_us=sample.before_us;t->after_us=sample.after_us;}
+#ifdef WS63_AUDIO_PCM_RX_LAST_GOOD
+    t->retained_after_span=(uint8_t)retained_mode;
+    if(retained_mode && t->valid) {
+        t->retained_consistent=1;t->sequence=3;t->reference_sequence=t->current_reference=4;t->local_tick=sample.local_tick;
+        t->rejected=(ws63_controller_pair_reject){.before_us=now-5000,.after_us=now-1000,
+            .coarse=sample.local_tick+56u,.sequence=3,.seen=4,.condition=WS63_PAIR_SPAN};
+    }
+#endif
     return copy_result;
 }
 audio_result ws63_native_tx_current_group(uint16_t h,uint32_t g,ws63_native_tx_group_reference *out)
@@ -30,6 +41,7 @@ static const audio_iob_wire wire={.instant=1000,.group_interval=80,.first_period
 static uint8_t data[320];
 static audio_result submit(ws63_service_timing *s,unsigned first,uint32_t ticket)
 {return ws63_service_timing_submit(s,2,3,7,&wire,first,0,19,ticket,data,320,999900,1100000);}
+#ifndef WS63_AUDIO_PCM_RX_LAST_GOOD
 int main(void)
 {
     sample=(audio_radio_task_sample){.reference={.generation=7,.sequence=4,.remote_tick=1288,.local_tick=1288,
@@ -77,3 +89,32 @@ int main(void)
     }
     puts("Actual C TX-only copy route: same immutable receipt/window, bounded original fallback on ordinary misses only; RX fail-closed/origin Host unchanged. Native clock/transport/retirement are fixtures.");
 }
+#else
+int main(void)
+{
+    static ws63_service_timing s;s.source_generation=19;
+    sample=(audio_radio_task_sample){.reference={.generation=7,.sequence=4,.remote_tick=1288,.local_tick=1288,
+        .observed_us=989000,.interval_ticks=80},.remote={1288,0},.local_tick=1288,.before_us=989995,.after_us=989999};
+    retained_mode=1;copy_result=host_result=group_result=publish_result=AUDIO_OK;
+    ws63_rx_clock_identity id={.stream=19,.counter=5};
+    assert(ws63_service_timing_project_rx(&s,2,7,(audio_radio_instant){1400,0},&id)==AUDIO_OK);
+    assert(!host_reads && s.rx_retention.considered==1 && s.rx_retention.usable==1 && s.rx_retention.used==1 &&
+        !s.rx_retention.projection_failed && s.rx_retention.points[0].counter==5 &&
+        s.rx_retention.points[0].reference_generation==7 && s.rx_retention.points[0].reference_observed_us==989000);
+    copy_result=AUDIO_E_STALE;reason=WS63_CC_REFERENCE;id.counter=6;
+    assert(ws63_service_timing_project_rx(&s,2,7,(audio_radio_instant){1400,0},&id)==AUDIO_E_STALE);
+    assert(s.rx_retention.considered==2 && s.rx_retention.usable==1 && s.rx_retention.used==1 &&
+        s.rx_retention.reasons[WS63_CC_REFERENCE]==1);
+    copy_result=AUDIO_OK;id.counter=7;
+    assert(ws63_service_timing_project_rx(&s,2,7,(audio_radio_instant){AUDIO_RADIO_MASK+1u,0},&id)!=AUDIO_OK);
+    assert(s.rx_retention.considered==3 && s.rx_retention.usable==2 && s.rx_retention.used==2 &&
+        s.rx_retention.projection_failed==1 && s.rx_retention.points[1].projection_result!=AUDIO_OK);
+    id.counter=8;assert(ws63_service_timing_project_rx(&s,2,7,(audio_radio_instant){1400,0},&id)==AUDIO_OK);
+    assert(s.rx_retention.considered==4 && s.rx_retention.usable==3 && s.rx_retention.used==2 && !s.rx_retention.saturated);
+    unsigned old=queries;
+    assert(submit(&s,0,10)==AUDIO_OK && queries==old && host_reads==1 && publications==1);
+    s.busy=1;assert(ws63_service_timing_project_rx(&s,2,7,(audio_radio_instant){1400,0},&id)==AUDIO_E_CONTEXT);
+    assert(s.rx_retention.considered==4 && queries==old);
+    puts("Actual C RX projection/metadata path: bounded old-copy records, failed projection separate, original TX Host getter. Controller/transport fixtures; no radio or formal PCM success.");
+}
+#endif

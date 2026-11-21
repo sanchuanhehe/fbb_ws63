@@ -1170,7 +1170,7 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
     elif not prepared['observation_pass']:result['checks']['undeclared_prepared_tx_order']=False
     if profile.get('rx_clock_trace_version'):
         from rx_clock_evidence import observation as rx_clock_observation
-        result['rx_clock_trace']=rx_clock_observation(data,parent,version=profile['rx_clock_trace_version'],pair_version=profile.get('rx_pair_diag_version',0))
+        result['rx_clock_trace']=rx_clock_observation(data,parent,version=profile['rx_clock_trace_version'],pair_version=profile.get('rx_pair_diag_version',0),last_good_version=profile.get('rx_last_good_version',0))
         result['checks']['selected_RX_clock_trace']=result['rx_clock_trace']['observation_pass']
     if profile['ready_project_version'] or b'] PERIODIC_READY_PROJECTION ' in data:
         result['ready_projection']=ready_projection_observation(data,parent,profile['ready_project_version'])

@@ -2,9 +2,10 @@
 from secure_pcm_evidence import _row
 
 
-def observation(data,parent,*,version=1,pair_version=0):
+def observation(data,parent,*,version=1,pair_version=0,last_good_version=0):
     if type(version) is not int or version not in (1,2,3):raise ValueError("typed RX clock trace revision1/2/3 required")
     if type(pair_version) is not int or pair_version not in (0,1) or pair_version and version!=3:raise ValueError('typed raw pair diagnostic requires RX trace3')
+    if type(last_good_version) is not int or last_good_version not in (0,1) or last_good_version and (version!=3 or pair_version!=1):raise ValueError('last-good requires explicit RX3/pair1')
     from wake_budget_evidence import rows
     checks={};records=[];native=[];providers=[];samples=[];causes=[];phases=[];all_native=[];all_samples=[]
     scope=_row(data,'RX_CLOCK_SCOPE','version parent attempts succeeded task_failed project_failed samples capacity overflow saturated initial_polls continuation irq','PCM')
@@ -66,6 +67,11 @@ def observation(data,parent,*,version=1,pair_version=0):
         rejected=_pair_rejections(data,parent,scope,providers)
         extra['pair_rejections']=rejected;checks['raw_pair_evidence']=rejected['observation_pass']
     elif b'[AUDIOPCM] RX_PAIR_REJECT ' in data:checks['undeclared_pair_diagnostic']=False
+    if last_good_version:
+        retained=_retention(data,parent,scope)
+        extra['retention']=retained;checks['last_good_evidence']=retained['observation_pass']
+    elif any(b'[AUDIOPCM] '+tag in data for tag in (b'RX_RETAIN_SCOPE ',b'RX_RETAIN_CAUSE ',b'RX_RETAIN_POINT ')):
+        checks['undeclared_last_good']=False
     if version==2:
         budget=_budget(data,parent,scope,records,all_native,all_samples)
         extra['budget']=budget;checks['RX_budget_evidence']=budget['observation_pass']
@@ -74,6 +80,52 @@ def observation(data,parent,*,version=1,pair_version=0):
     return dict(**extra,scope_record=scope,checks=checks,observation_pass=all(checks.values()),causes=causes,phases=phases,
         prefix=diagnoses,samples=samples,all_failure_details_complete=bool(scope and scope['overflow']==0 and all(checks.values())),
         scope='RX task-clock acquisition versus conditional projection; first4 failure metadata, parent lifetime. Not pure CPU time, clock error bound, RF or original watchdog site.',full_acceptance=False)
+
+
+def _retention(data,parent,clock_scope):
+    from wake_budget_evidence import rows
+    header='version parent considered usable projection_failed samples omitted saturated capacity age_limit_us span_limit_us physical_bound_verified irq'
+    fields='version slot parent stream counter projection_result retained consistent valid reason now_us before_us after_us local sequence reference current_reference reference_generation reference_observed_us condition bad_before_us bad_after_us bad_coarse bad_seen bad_sequence irq'
+    q=_row(data,'RX_RETAIN_SCOPE',header,'PCM')
+    provider=_row(data,'RX_PROVIDER_SCOPE','version parent calls usable empty reference age pair project admission irq','PCM')
+    causes=[];points=[];checks={}
+    try:
+        causes=rows(data,'RX_RETAIN_CAUSE','version parent reason count irq')
+        points=rows(data,'RX_RETAIN_POINT',fields)
+        checks['syntax']=True
+    except ValueError:checks['syntax']=False
+    checks['header']=bool(q and all(type(v) is int and 0<=v<2**32-1 for v in q.values()) and
+        q['version']==1 and q['parent']==parent and q['capacity']==2 and q['saturated']==q['irq']==q['physical_bound_verified']==0 and
+        (q['age_limit_us'],q['span_limit_us'])==(15000,1000))
+    counts={c['reason']:c['count'] for c in causes}
+    checks['causes']=len(counts)==len(causes) and all(c['version']==1 and c['parent']==parent and c['irq']==0 and
+        c['reason'] in range(7) and type(c['count']) is int and 0<c['count']<2**32-1 for c in causes)
+    checks['closure']=bool(q and clock_scope and provider and provider['version']==1 and provider['parent']==parent and provider['irq']==0 and q['considered']==sum(counts.values())<=clock_scope['attempts'] and
+        q['usable']==counts.get(0,0) and q['usable']<=clock_scope['succeeded']+clock_scope['project_failed'] and
+        q['projection_failed']<=min(q['usable'],clock_scope['project_failed']) and
+        q['samples']==min(2,q['usable']) and q['omitted']==max(0,q['usable']-2) and
+        all(counts.get(n,0)<=provider[name] for n,name in enumerate(('usable','empty','reference','age','pair','project','admission'))))
+    checks['prefix']=bool(q and [p['slot'] for p in points]==list(range(q['samples'])) and
+        len({(p['stream'],p['counter']) for p in points})==len(points) and
+        sum(p['projection_result']!=0 for p in points)<=q['projection_failed'])
+    details=[]
+    for p in points:
+        valid=(all(type(v) is int and (-128 if k=='projection_result' else 0)<=v<(1 if k=='projection_result' else 2**64) for k,v in p.items()) and
+            p['version']==1 and p['parent']==p['reference_generation']==parent and p['irq']==p['reason']==0 and
+            p['retained']==p['consistent']==p['valid']==1 and 0<p['stream']<2**32 and p['condition']==3 and
+            0<p['sequence']==p['bad_sequence']<=p['bad_seen']<2**32 and
+            0<p['reference']==p['current_reference']<2**32 and p['local']<2**30 and p['bad_coarse']<2**30 and
+            0<p['reference_observed_us']<=p['before_us']<=p['after_us']<=p['bad_before_us']<p['bad_after_us']<=p['now_us'] and
+            p['after_us']-p['before_us']<=1000 and p['bad_after_us']-p['bad_before_us']>1000 and
+            p['now_us']-p['after_us']<=15000 and p['now_us']-p['reference_observed_us']<=100000)
+        delta=(p['bad_coarse']-p['local'])&((1<<30)-1)
+        low=max(0,delta*125-125);high=delta*125+p['after_us']-p['before_us']+125
+        valid=valid and delta<=129 and low<=p['bad_after_us']-p['before_us'] and high>=p['bad_before_us']-p['before_us']
+        details.append(dict(record=p,coarse_delta=delta,necessary_interval_overlap=valid))
+    checks['original_guard_and_continuity']=all(p['necessary_interval_overlap'] for p in details)
+    return dict(checks=checks,record=q,causes=causes,prefix=details,observation_pass=all(checks.values()),
+        exercised=bool(q and q['usable']),all_usable_details_complete=bool(q and not q['omitted'] and all(checks.values())),
+        scope='Only old valid Controller sample after SPAN; necessary continuity, same reference and original age checks. Not a new timestamp, physical error bound, formal PCM delivery or quality waiver.',full_acceptance=False)
 
 
 POINT_FIELDS='version slot parent stream rx_epoch native_epoch sdu counter group base event sed_group host_us enqueue_before_us enqueue_after_us dequeued_us target fine stage task_result result sample_valid irq'

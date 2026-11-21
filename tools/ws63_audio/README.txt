@@ -8743,3 +8743,23 @@ rx_custody_evidence.py 的周期边界计数入口（纯文件，无设备效果
 计数闭合不证明逐帧或逐补零原因、RF包身份、校准时延或质量通过；时钟前缀溢出保持
 all_clock_failure_details_complete=false。相关13项夹具命令：
   python3 -m unittest discover -s tools/ws63_audio -p test_rx_custody_evidence.py -v
+
+RX last-good/SPAN隔离候选（默认OFF，当前未认定硬件支持）：
+在原pcm-rx-pair-diag.json arguments + --pcm-source-slack上仅增加--pcm-rx-last-good。
+build_audio.py CLI、component.cmake和成对manifest共同要求strict RX-only/prepared/
+source-slack2，排除TX copy-first、内部续办、atomic、idle/defer等混合实验。公开PCM、
+封装、缓存/r1/2ms/credit及原TX时钟不改。正常参考更新仍使旧副本不合格，不能重标。
+新采样仅SPAN坏时可保留旧valid对象；任务getter通过coarse连续性和全部原守卫后
+才返回旧对象。原1000us/15ms/100ms门槛不变，旧bracket不刷新，坏bracket不用来投影。
+
+RX_RETAIN_SCOPE/CAUSE及最多2条RX_RETAIN_POINT仅在原退休任务出口打印，记录满
+omitted明确。considered不是usable，usable也不是投影/正式交付/消费。零usable保持
+exercised=false；有omitted时不宣称全部逐条证据。原RX/PAIR与质量判据不修改。
+rx_clock_evidence.observation显式last_good_version=1，profile/manifest缺失或未声明
+记录失败；无此参数的历史结果不变。rx_custody_evidence.py --rx-last-good只显式允许
+该计数契约，不豁免旧质量FAIL。CLI构建会烧录前生成固件，但本身不烧录或复位设备。
+SDK追加rx-last-good-link-audit.json，以真实有尺寸ELF函数核对task-only连续性检查、
+无ISR调用该helper、无新clock/print/分配及原退休报告入口，不将其当WCET证明。
+配置pcm-rx-last-good.json固定ABBA、两物理角色、4轮每端两段名义3s/40s观察/0重试；
+A复用已冻结CANCEL原版，B仅新开关和元数据。首个原安全门禁失败就停止，不盲目补跑。
+离线工具测试：python3 -m unittest discover -s tools/ws63_audio -p test_rx_last_good.py -v。
