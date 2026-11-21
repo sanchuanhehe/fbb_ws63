@@ -8728,3 +8728,18 @@ IRQ复制前；index不证明事件/空口次序，回调可早于API同步返�
 本机事件计算间隔；缺少/歧义/逆向为null，incoming端不伪造本地连接请求。没有
 跨板时间计算、Controller原因重命名或连接/PCM成功结论。全1649工具/15相关夹具和
 4份实板选定UART解码通过，硬件整体质量仍FAIL；详source-host-job-budget.md最新节。
+
+rx_custody_evidence.py 的周期边界计数入口（纯文件，无设备效果）：
+  python3 tools/ws63_audio/rx_custody_evidence.py <本端selected.uart.bin> \
+    <同轮对端selected.uart.bin> --parent <本端父代次> --peer-parent <对端父代次>
+依赖Python3和本目录已有wire/clock/periodic读器，无额外包。输入须先按原campaign
+唯一启动窗口选定；不会自行挑成功窗口。只支持已退休、单binding的320B/10ms、
+周期BODY323/MIC4、每组单SDU/单PDU档，不将该换算外推到分片/多SDU/多连接。
+输出JSON和输入SHA，退出0仅表示计数边界一致；缺失/重复/旧代次/不支持geometry、
+对端wire不一致、未退休、负差额或时钟账与OTHER不对应则退出1。不改原control-result。
+分别给出TX→RX offered的UNKNOWN、本地围栏拒收、复制取消、BODY前未分类、RX时钟
+拒收、Host准入/派发迟到和正式交付；不把mapped差额全部叫空口丢失，也不把BODY前
+汇总自动叫prestart。两端的本地代次编号不要求相等，不比较native epoch和RX epoch。
+计数闭合不证明逐帧或逐补零原因、RF包身份、校准时延或质量通过；时钟前缀溢出保持
+all_clock_failure_details_complete=false。相关13项夹具命令：
+  python3 -m unittest discover -s tools/ws63_audio -p test_rx_custody_evidence.py -v

@@ -3350,3 +3350,58 @@ stage-split-review.py保留原scope；不是每次补零/无线缺失的逐帧�
 
 E310 RX2仍23121309，未更改物理接线，本轮没有音频RF证据或校准端到端时延。
 以上是已结束的有限候选实验，不是PCM完整工程或支持能力验收完成，goal不关闭。
+
+## 2026-11-21：纠正 CANCEL 回归的 RX 计数边界，保留原 FAIL
+
+承接ff24b07c及其真实e7959814/628ab5ad固件，不重跑两轮硬件。之前的97是
+native TX accepted到对端成功周期投影的差额，不是到RX FIFO offered的差额。
+复用同轮已选启动窗口、原input SHA与原control-result SHA，四个方向分别核账：
+
+| 原轮/接收端 | 对端native TX | RX offered | RX mapped | TX→offered UNKNOWN | 本地rx_paused拒收 | BODY前未分类 | RX时钟拒收 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1/T301 | 513 | 508 | 457 | 5 | 4 | 3 | 44 |
+| 1/G305 | 184 | 184 | 184 | 0 | 0 | 0 | 0 |
+| 2/T305 | 462 | 461 | 422 | 1 | 4 | 3 | 32 |
+| 2/G301 | 282 | 281 | 281 | 1 | 0 | 0 | 0 |
+| 合计 | 1441 | 1434 | 1344 | 7 | 8 | 6 | 76 |
+
+因此旧97的**计数分解**为7+8+6+76。native RX offered在receive_descriptor入口
+记录，8次blocked来自该函数rx_paused分支并实际释放RXPD；不能算空口丢失。
+6是copy delivered减BODY push attempts，缺逐条退出路径证据，保留UNCLASSIFIED，
+不一概命名prestart。76与独立RX_CLOCK_SCOPE的task_failed及RX_PROVIDER_SCOPE
+PAIR44/32分别一致；所保留的8条PAIR输入仍为>1000us采样括号，另68条详情溢出。
+这些是同作用域计数关系，不是同包逐帧证明；7也仍是边界UNKNOWN，不命名无线丢包。
+12个原生错误描述符和1030次补零没有据此取得一一对应关系。
+
+完整分账仍为公开2392=本地下交expired891+failed60+上述97+Host准入晚44+
+派发晚8+正式1292；正式1292=实际数字消费1275+STOP尾帧取消17。无新增成功帧，
+没有减少补零、修复PAIR、变更源时长或将TX UNCONFIRMED改成空口成功。两轮每端
+两段名义3s，已记录首末生成跨度2.987856～3.049959s，40s仍仅观察窗口。
+
+实现位于tools/ws63_audio/rx_custody_evidence.py的periodic_pipeline及同文件CLI，
+复用已有标准wire解码、custody、RX clock和periodic原因读器，不另建数据面或采样框架。
+只接受已退休单binding、同轮唯一wire/相反角色、周期320/10ms、BODY323/MIC4、
+每组单SDU/单PDU档；不外推到多分片或多连接。对端本地generation/epoch不需与
+本端数值相同；各自必须匹配其真实owner，不比较native ISO epoch与RX admission epoch。
+缺失、歧义、未退休、负差额或OTHER与时钟账不对应则观察失败。退出0只表示此账
+一致，per_frame_attribution/RF_proven/full_acceptance始终false，旧验收器及原结果不改。
+
+验证：13项相关工具夹具通过，全1664项Python工具测试通过；没有新C改动、SDK
+构建或硬件轮次。这是读已完成实板证据的工具验证，不是新增硬件验收。
+证据artifacts/ws63-audio/rx-pipeline-boundary-20261121-r2，summary.json、四方向
+JSON、tools.log及独立observer-source；冻结源码实际执行重放四JSON逐字节一致。
+28输入verification-index.json SHA
+3b88453e49d8aad2b7e489ed1e0aeda8cdb6e9e88bef17635e3859baf1e06420。
+早期r1及原两完整FAIL、补零/停止/内容记录均保留。复现例如：
+
+```
+python3 tools/ws63_audio/rx_custody_evidence.py \
+ artifacts/ws63-audio/cancel-trace-hardware-20261121-r1/01-23121301.selected.uart.bin \
+ artifacts/ws63-audio/cancel-trace-hardware-20261121-r1/01-23121305.selected.uart.bin \
+ --parent 1 --peer-parent 1
+python3 -m unittest discover -s tools/ws63_audio -p test_rx_custody_evidence.py -v
+```
+
+本步没有修改封装、F/D/P0、align4、EM保护、缓存、r1/2ms、credit或无线参数。
+下一步仍是具体的RX时钟拒收与Host实际等待修复、正常协议/生命周期，以及已有
+coupler正常IOB/RF计划；不把更细计数或新软件测试当作完整封装与互通结果。

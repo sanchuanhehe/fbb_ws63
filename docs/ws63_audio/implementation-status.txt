@@ -4298,3 +4298,10 @@ LATE0；正向取消记录硬件未触发，旧B CANCEL2/旧LATE不称修复，�
 Host有限峰4180/8192非完整界。当前T305/G301用cancel-trace round02真实receipt/ELF；
 完整重放4输出字节同，见native-event-anomaly.md。回到source/Host→RX实际预算和正式
 协议，不把CANCEL等待变前置；309确认待答，RF0，高目标/M0～M5 ACTIVE。
+
+2026-11-21 计数边界纠正（不改旧FAIL）：同2轮四方向原UART复核，旧97周期映射差额
+=7 native TX→RX offered UNKNOWN+8本地rx_paused拒收+6 BODY前UNCLASSIFIED+76 RX时钟
+PAIR拒收，不能全叫无线丢失或逐帧结案。44准入迟/8派发晚/1292正式/1275消费/17
+STOP取消/1030补零均不变。复用rx_custody_evidence新增纯文件分账，13相关/1664全
+工具通过，冻结实际重放四JSON字节同；未新增C/SDK/实板轮次。详post-phase-budget.md
+及rx-pipeline-boundary-20261121-r2。保留源2.987856..3.049959s/段和全部质量FAIL。

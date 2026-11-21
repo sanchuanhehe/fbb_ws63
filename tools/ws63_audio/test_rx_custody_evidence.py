@@ -70,4 +70,91 @@ class InstructionRoutes(unittest.TestCase):
         with self.assertRaises(ValueError):linked(self.fixture()+'0000ffff <rx_custody_report>:\n ffff: 00008067 ret\n')
 
 
+def pipeline_fixture():
+    from pcm_profile import expected_wire
+    from test_rx_controller_clock import data as clock_fixture
+    def row(area,tag,**fields):
+        return (f'[AUDIO{area}] {tag} '+' '.join(f'{k}={v}' for k,v in fields.items())+'\n').encode()
+    wire=expected_wire(1200,psk4m=True).hex()
+    ready=lambda generation,epoch,role:row('CTRL','SERVICE_CHANNEL_READY',generation=generation,epoch=epoch,
+        role=role,associated=3,tx=1,rx=1,observed_generation=generation,irq=0,wire=wire)
+    # Different LOCAL parent/native incarnations are intentional. A cross-peer
+    # numeric generation comparison cannot establish shared event identity.
+    local=ready(7,3,1)+row('CTRL','BODY_TRANSPORT',version=2,parent=7,epoch=3,role=1,business=320,body=323,mic=4,
+        source='software-body-only',native='opaque',irq=0)
+    local+=fixture(offered=9,freed=9,copied=5,copy_retired=5,queued=5,delivered=5).replace(
+        b'RX_NATIVE queued=24 delivered=24 released=28',b'RX_NATIVE queued=5 delivered=5 released=9')
+    local+=clock_fixture(1)
+    local+=row('PCM','PERIODIC_PUSH_CAUSES',version=1,parent=7,stream=2,epoch=8,archived=1,attempts=3,
+        accepted=2,late=0,full=0,invalid=0,duplicate=0,stale=0,clock=0,other=1,irq=0)
+    local+=row('PCM','PERIODIC_DISPATCH_CAUSES',version=1,parent=7,stream=2,epoch=8,archived=1,
+        dispatches=2,valid=2,invalid=0,incomplete=0,host_late=0,irq=0)
+    local+=row('PCM','END',node=1,fault=0,received=2,consumed=1,zero=7,bad=0,duplicate=0,irq=0)
+    peer=ready(11,5,0)+row('CTRL','BODY_TRANSPORT',version=2,parent=11,epoch=5,role=0,business=320,body=323,mic=4,
+        source='software-body-only',native='opaque',irq=0)
+    peer+=row('PCM','TX_LEDGER',generation=5,valid=1,submitted=11,programmed=11,returned=11,
+        cancelled=0,expired=0,security=0,collected=11,free=2,queued=0,inflight=0,done=0,irq=0)
+    return local,peer
+
+
+class PeriodicPipeline(unittest.TestCase):
+    def check(self,local=None,peer=None):
+        from rx_custody_evidence import periodic_pipeline
+        a,b=pipeline_fixture()
+        return periodic_pipeline(a if local is None else local,b if peer is None else peer,parent=7,peer_parent=11)
+
+    def test_mapped_gap_is_not_native_RX_offered_gap_or_zero_attribution(self):
+        q=self.check();self.assertTrue(q['observation_pass'],q['checks'])
+        n=q['counts'];self.assertEqual(n['peer_native_programmed']-n['RX_mapped'],9)
+        self.assertEqual([n[k] for k in ('native_TX_to_RX_offered_UNKNOWN','native_RX_blocked',
+            'before_BODY_UNCLASSIFIED','RX_clock_rejected')],[2,4,2,1])
+        self.assertFalse(q['per_frame_attribution']);self.assertFalse(q['RF_proven']);self.assertFalse(q['full_acceptance'])
+        self.assertNotIn('zero',n)
+
+    def test_missing_duplicate_bad_owner_or_unsupported_geometry_fails(self):
+        local,peer=pipeline_fixture()
+        for a,b in ((b'BODY_TRANSPORT ',b'MISSING '),(b'parent=7',b'parent=8'),
+                    (b'business=320',b'business=640'),(b'role=1',b'role=0'),
+                    (b'source=software-body-only',b'source=unknown'),
+                    (b'RX_NATIVE ',b'MISSING '),(b'Host_latch=0',b'Host_latch=1'),
+                    (b'consumed=1',b'consumed=3'),(b'bad=0 duplicate=0',b'bad=1 duplicate=0')):
+            with self.subTest(a=a):self.assertFalse(self.check(local.replace(a,b))['observation_pass'])
+        self.assertFalse(self.check(local+local)['observation_pass'])
+        self.assertFalse(self.check(peer=peer+peer)['observation_pass'])
+        self.assertFalse(self.check(peer=peer.replace(b'generation=11',b'generation=12'))['observation_pass'])
+        self.assertFalse(self.check(peer=peer.replace(b'BODY_TRANSPORT ',b'MISSING '))['observation_pass'])
+
+    def test_wrong_peer_wire_pending_retirement_and_negative_gap_do_not_balance(self):
+        local,peer=pipeline_fixture()
+        from pcm_profile import expected_wire
+        bad=peer.replace(expected_wire(1200,psk4m=True).hex().encode(),expected_wire(1280,psk4m=True).hex().encode())
+        self.assertFalse(self.check(peer=bad)['observation_pass'])
+        for a,b in ((b'inflight=0',b'inflight=1'),(b'returned=11',b'returned=10'),
+                    (b'free=2',b'free=1'),(b'security=0',b'security=1')):
+            with self.subTest(a=a):self.assertFalse(self.check(peer=peer.replace(a,b))['observation_pass'])
+        self.assertFalse(self.check(peer=peer.replace(b'=11 ',b'=8 '))['observation_pass'])
+
+    def test_local_other_is_not_automatically_called_clock_or_air_loss(self):
+        raw,_=pipeline_fixture()
+        # Valid periodic ledger with an extra OTHER still cannot be attributed
+        # to the existing clock failures merely because the total can close.
+        raw=raw.replace(b'attempts=3 accepted=2',b'attempts=4 accepted=2').replace(b'other=1',b'other=2')
+        q=self.check(raw);self.assertFalse(q['checks']['clock_partition']);self.assertFalse(q['observation_pass'])
+
+    def test_explicit_parents_and_cli_never_write_input_or_access_hardware(self):
+        import contextlib,io,json,sys,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from rx_custody_evidence import periodic_pipeline,main
+        local,peer=pipeline_fixture()
+        for value in (None,True,0,2**32):
+            with self.assertRaises(ValueError):periodic_pipeline(local,peer,parent=value,peer_parent=11)
+        with tempfile.TemporaryDirectory() as directory:
+            a=Path(directory)/'local.bin';b=Path(directory)/'peer.bin';a.write_bytes(local);b.write_bytes(peer)
+            with patch.object(sys,'argv',['audit',str(a),str(b),'--parent','7','--peer-parent','11']),contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(main(),0)
+            self.assertTrue(json.loads(out.getvalue())['observation_pass'])
+            self.assertEqual((a.read_bytes(),b.read_bytes()),(local,peer))
+
+
 if __name__=='__main__':unittest.main()
