@@ -957,3 +957,61 @@ node2 36a56026655d70cd5b9f905869494d52038fb1edade43e5d8f082aa9509ee482。
 0自动重试，首prehost/core/native/map/content/MCS/resource故障收齐双端状态后停止。
 这是新计数观测，不是重复投影ABBA或性能比较；不因计数闭合宣布逐帧/无线归因。
 SDK输入/ELF/map/81审查/栈/两镜像/固定方案在tx-window-20261121-r1，原旧FAIL保留。
+
+### 954af78b固定实板终态：执行1/2，原native异常门禁停测
+
+第1轮G301/T305完整完成并收齐双端资源快照；G301 fence为normal633/LATE2/CANCEL2，
+原all-normal门禁FAIL，按预注册停止第2轮角色交换，0重试。未将counter完整性或退休
+通过覆盖安全门禁；也不据一次有限观察归因于新增counter。原control质量FAIL逐字段
+重放一致，309/E310/RF未操作。两端正常STOP/再次START/最终RELEASE记录均保留，
+没有CORE_FAULT，旧“G301第二代正式RX0”这次未复现，绝不结案。
+
+|本地单PDU全寿命计数|T305|G301|
+|receipt超过cutoff|0|0|
+|copy_begin超过cutoff|72|78|
+|复制后before超过cutoff|0|9|
+|tentative发布后after超过cutoff|3|9|
+|native最终SDU deadline前/后复制拒绝|0/0|0/0|
+|原target_rejected|75|96|
+|接受后target_missed|0|2|
+
+因此171次native入口窗口拒绝有直接guard计数，与原target_rejected75/96分别相符；
+不称最终100ms到期、TXPLD_FLUSH或无线丢包。2次接受后的target_missed单独报告，
+没有逐包证据将其关联LATE/CANCEL。公开1203=772 UNCONFIRMED+408 EXPIRED+23其它
+失败；native774接受=772编程/安全退休UNCONFIRMED+2未编程目标错过，均已收集。
+408减去171/2后剩235只是计数差，具体上层窗口/最终deadline/其它原因及逐帧对应仍
+未完成；不能把这235命名空口缺失，也不把计数闭合写成逐帧因果完成。
+
+正式回调709=数字消费698+STOP策略取消11；补零480，不计成功。内容/重复/ISR应用
+回调错误均0；16条有界正式回调CRC独立按纯320B斜坡重生一致，不是全部载荷/RF捕获。
+每端两段实际源首末跨度：T2.990848/2.989254s，G3.060007/3.049917s；40秒仅观察窗。
+这不是持续运行、99.9%、校准端到端时延或高格式目标通过。有限Host峰3620/3912B
+（8192、overflow0），原8KiB/7KiB工程门槛保持；不是完整异常/IRQ/ROM峰值。
+两端所有被检查资源字段0、native FREE2/queued-inflight-done0、worker退休、CPU恢复。
+装机变为G301/node2、T305/node1本候选；直接保留已获授权，不恢复旧应用或再复位。
+
+同轮首次取得旧5ae LATE上游观测的有效硬件分支：G301 event80，type7 raw EEQ头、
+label1、installation1/handle1/role0一致，原Clock bracket4us，copy后56us到adapter采样；
+详见native-event-anomaly.md新节。它是额外直接证据，不是本次窗口计数的根因证明。
+CANCEL分别为event206/266，其RAM来源记录0、匹配仍UNKNOWN；不得与event80合并。
+
+证据：tx-window-20261121-r1/{matrix-plan,round-01,review-01,hardware-summary,
+terminal-state,original-replay-01}.json及selected UART、postflight-01、SDK/ELF/flash回执。
+原FAIL、未执行第2轮与全部软件/冻结失败均保留。复现旧observer用campaign保存的冻结
+工具快照；新增window_rejections函数独立输出，不改变原正式PCM判据。下一以该
+正向EEQ原始身份核对ROM匹配/调度时间，与剩余上层收集等待分开，不恢复已停矩阵。
+
+装机独立AP1整段回读 [0x230000,0x3d9000) 与对应签名镜像+擦除填充逐字节相同，
+全程不halt/reset/write，起止CPU均running。readback/current日志实际保存在
+ tx-window-20261121-r1/current-readback/{processes.json,23121301.log,23121305.log}。
+回读SHA：G301 6eb45611dac9e1270c87184f43927b2c780f163e31cc9228c4b427be542a4d87；
+T305 8cb72705e90e76cca4c2cf084fe94929dbe6e81b28c1e25b605b0146c1694f34。
+这证明本轮当前装机身份，不证明空口/MIC或长期验收。
+
+证据封存2332文件/243041895B，seal-r2/input-sha256.json SHA256
+2b442c3f0f432157c1de6a71edef729d2956a30fa5b9137002f1334c273449c7；
+文本SHA索引21e3c3977f2ebf2a5f9fbc6a38806e25dea44111d92c36685322581ca4dac6fd。
+verify_evidence独立二次核验2332/2332、失败0。原seal r1错误地把正在接收自身stdout
+的日志作为输入（空摘要→关闭后非空），2326/2327；原失败索引/报告/日志均保留，
+r2在stdout文件关闭后新建，不改写旧索引。封存后不修改原输入，后续分析另放post-seal。
+只读复现：python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/tx-window-20261121-r1/seal-r2/input-sha256.json。

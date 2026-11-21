@@ -742,3 +742,48 @@ formal loss/UNKNOWN/zero/timing/STOP safety and high-target/AUTO/M0-M5 ACTIVE.
   recovery loop is separate. SDK guard alone is not a hardware limitation;
   require full new-generation crypto/native/resource retirement before enabling,
   not just removal of that guard. No protocol capability or recovery passed here.
+
+
+## 2026-11-21 首个LATE live EEQ来源正向硬件证据（954af78b）
+
+source5ae的event-source观测代码未改，本次只增加native发送窗口拒绝counter；实际
+生产C/H差异限native_tx.c/.h与session退休报告，见tx-window-20261121-r1源身份。
+固定2轮执行到第1轮G301/T305，在G301原all-normal FAIL后停后续角色，0重试。
+G fence633 NORMAL+2 LATE+2 CANCEL=next/settled637，fault/pending/completed0；
+T637全normal。第一异常event80/group80、seen2/omitted1。故第二个LATE具体现场仍缺。
+
+第一LATE实际记录：parent1/installation1/handle1/role0/event80/fine0，
+info0=59620、info4=1000、caller=0x139330（已固定ROM实际任务callback返回地址）；
+EEQ index9/capacity16，word0=0x8e01e4e5，word1=0x3003f601，label1，queue_result0；
+valid1/joined1。原判别器确认valid bit/type7/label与exact callback owner匹配；不是
+普通native错包状态或其他板的RF。未写队列/ACK、没有新增latch/ISR print/应用调用。
+
+既有ISR clock记录seq1261/coarse59621，TCXO before7199478/after7199482、adapter
+capture7199538（均该板本地）。因此记录区间4us、after到capture56us，coarse相对
+scheduled info0差1tick。这不是精确callback入口、完整CPU耗时、物理误差上界或
+“确定晚125us”；coarse相位、IRQ驻留/任务调度、上游选择/节点匹配仍须核查。
+当前只证明这次type7来源在场、既有clock这次短区间有效，不证明所有LATE根因，
+不按这组时刻推算跨板时延，也不把type7自动命名无线故障。
+
+last-program snapshot匹配event80，map revision2/effective57440、reference228、
+age1410us、lease_sequence2/held1/intent1。它是原program快照，不是callback时刻
+live map；不能凭此与T对齐或归因map不一致。两端首8live map/正常协商观察通过，
+不代替event80实际信道或完整空口证据。
+
+CANCEL2是event206/group206和266/group266，info_word0=69700/74500、env80=0；
+两条有界program记录完整，RAM enqueue来源seen0，原分类均UNKNOWN，既有工具
+不将未覆盖的ROM内部调用伪造为已捕获。与event80不是同一身份，不能合并成原因链。
+此次没有CORE_FAULT，两端两段正式PCM均非0；旧gen2 G301 RX0仍未复现/关闭。
+
+原始control-tx-window-01-g301-20261121-r1及tx-window-20261121-r1保存完整UART、
+冻结工具逐字段重放、actual ELF/ROM身份、positive record与首异常/取消输出。
+16个正式回调CRC匹配；709正式、698消费、11 STOP取消、480补零；资源安全退休，
+原质量FAIL与native安全门禁FAIL均保持。RF包/CRC/唯一TX-RF-RX关联本批均0。
+后续先复核此exact EEQ/ROM matcher和调度时间，再安排新有区分度工作；不追加同
+固件短测、不重启已停止的两轮矩阵，不让该支线阻止其它协议闭环。
+
+本节点2332输入封存见tx-window-20261121-r1/seal-r2，索引SHA
+2b442c3f0f432157c1de6a71edef729d2956a30fa5b9137002f1334c273449c7，二次核验全部匹配。
+装机AP1完整应用独立读回匹配且CPU运行；详细哈希/实际源时长/未知项见
+source-host-job-budget.md末节。封存后保留原FAIL和第2轮未执行状态，不将正向观测
+描述成LATE根因修复、双角色本批通过或完整PCM目标完成。

@@ -7561,3 +7561,12 @@ M0-M5高目标保持ACTIVE；SDK安全恢复入口互斥需真正接通，不能
 2026-11-21纠正：同样本三投影去重已在431db689历史8轮判无稳定收益并撤回；本轮重复
 候选2631/c0a停止，不运行拟议ABBA，恢复f227原4文件，保留全部软件/构建失败记录。
 继续确实缺失的native collection拒绝分段计数，不把重复微优化当新进展。
+
+2026-11-21 954af78b native窗口计数已完成软件/两SDK/第1轮G301/T305：receipt0、pre-copy150、
+post-copy9、publication12；171次窗口拒绝不混称最终期限或空口结果。原native门禁因
+G301 LATE2/CANCEL2失败，预定第2轮角色交换停止/0重试。第一LATE event80首次有
+type7 live EEQ和原ISR clock正向记录，根因仍未证明；CANCEL206/266来源UNKNOWN。
+709正式/698消费/11STOP取消/480补零，16有界CRC匹配；两端资源/credit2/CPU退休正常，
+旧gen2 RX0未复现，RF0。细节见source-host-job-budget.md和native-event-anomaly.md；
+current G301 node2/T305 node1保留新应用。完整goal、交换角色本批、恢复、安全、AUTO、
+普通SLE、校准时延、高格式低时延和长测继续未完成，不再跑已停止矩阵。
