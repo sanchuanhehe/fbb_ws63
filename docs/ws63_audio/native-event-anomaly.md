@@ -1058,3 +1058,11 @@ version2缺失/重复/截断/错误owner/时刻/读回/overflow不通过，新�
 下一双SDK实际指令/栈审查后立即冻结两角色各1轮（两段名义3s、40s仅观察、0重试/
 首原安全FAIL停），不重跑已停止的view矩阵。当前尚无本v2新SDK或实板结果，根因/
 质量/完整goal均未完成，不修改无线来使本观察通过。
+
+7c1dd1f6的双SDK已实际构建并通过原82份链接审查（计时审查新增原ROM单次delegate/
+单次post-push TCXO/无打印分配radio调用）。首次冻结停在工具通用TRANSPORT_REVISIONS
+仍只准0/1，虽专用parser已有v2；SDK未烧录，失败日志SDK-freeze-review-r1-failure
+保留。仅给native_period_cost_version显式加2，仍要求双端相同整数、v1/v2混合/布尔/
+未知3拒绝，其它字段版本集合不变；新增both-v2正例和混合/错误版本反例。178工具
+测试再次通过。没有改固件C或SDK产物来匹配工具，仍冻结源7c的原ELF/签名，工具
+修复作为另一个提交钉住；不重复已完成SDK，也不放宽原媒体/native/安全门槛。

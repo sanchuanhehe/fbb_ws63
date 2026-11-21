@@ -109,6 +109,13 @@ class PeriodCost(unittest.TestCase):
         periodic_body_capture_profile(b)
         from pcm_profile import periodic_body_profile
         self.assertEqual(periodic_body_profile(dict(b['23121301'],control_node=1))['native_period_cost_version'],1)
+        both2={sn:dict(v,native_period_cost_version=2) for sn,v in b.items()}
+        periodic_body_capture_profile(both2)
+        self.assertEqual(periodic_body_profile(dict(both2['23121301'],control_node=1))['native_period_cost_version'],2)
+        for key,value in [('native_period_cost_version',1),('native_period_cost_version',True),
+                          ('native_period_cost_version',3),('native_event_source_version',2)]:
+            bad={sn:dict(v) for sn,v in both2.items()};bad['23121305'][key]=value
+            with self.assertRaises(ValueError):periodic_body_capture_profile(bad)
         for field,value in (('native_period_cost_version',True),('native_period_cost_version',3),
                             ('native_period_cost_version',0),('native_event_source_version',0)):
             bad={k:dict(v) for k,v in b.items()};bad['23121305'][field]=value
