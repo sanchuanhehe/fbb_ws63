@@ -667,3 +667,25 @@ whole CFG,WCET or hardware path proof. Target SDK and fixed hardware still NOT
 executed at this source milestone. Next build/measure/freeze finite two-role
 normal320B/10ms run with all existing parameters; stop first safety/native fault
 and preserve every round. Keep original RX0,LATE/UNKNOWN/quality and M0-M5 active.
+
+Target freeze5ae27f4a (two SDKs actually built): same prior5e command plus
+only --native-event-source. Both9 selected source/ROM link checks and all
+existing build audits pass. Target static new event_sources176B+irq_clock32B
+=208B; selected audio SRAM inputs161604B (not full device RAM/heap/EM). Frames
+capture32/getter32/clock-copy16/retired reporter208B; OPEN selected2912B and
+8KiB Host stack unchanged. Not an IRQ/context/ROM/whole-program peak bound.
+SDK-final-ELF.json,manifests,map/.su/linked audits under event-source-20261121-r1.
+Signed1:3573d9a43fea7966a4a51a84a09e74fe7c72dfbccb1a3d92d78f86351c9b0232
+Signed2:5dba6742707251599a2ad3f5e784d7a0d5992fad8b553c011042c16823689515.
+
+configs/pcm-native-event-source.json freezes NEW distinct two-role run: first
+G301/T305 then G305/T301,each nominal2x3s source/40s UART observer,0 retries,
+no RF or breakpoint. Source completion spans reported from each actual cycle.
+Stop all later rounds on first prehost/core/native/map/content/MCS/resource
+failure,including a well-captured LATE. No trigger in two rounds is unexercised,
+not a reason to repeat. Old gate and FAILs retained. Existing current5e ELFs/
+flash receipts preflight both301/305 quiet,crypto workers retired,CPUs resumed.
+309/E310 not used. Next immediately authorized application flash via existing
+serial_flash and original periodic control_campaign,then both resource reads
+before interpretation; hardware NOT yet run at freeze. Original RX0/LATE,
+formal loss/UNKNOWN/zero/timing/STOP safety and high-target/AUTO/M0-M5 ACTIVE.

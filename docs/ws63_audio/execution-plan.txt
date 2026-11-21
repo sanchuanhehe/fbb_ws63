@@ -7527,3 +7527,13 @@ fault-live-20261121-r1/hardware-summary.json。下一优先LATE实际调度与�
 CPU运行；309保留旧8db不动。2538输入/243718259B双校验封存，索引46c42f7c...，
 完整路径见endpoint-rearm。保留原验收installed_image_proven=false，与新增外部读回
 分开报告。未修复的断档、LATE、UNKNOWN和补零/时延、安全恢复/第三方/长测继续。
+
+2026-11-21 承接321824a6的LATE81，核实原GLE ISR队列type7→原匹配/ROM139330→
+IOB late；实际队列在EM49011090/cap16，原非暂停AP0读失败保留，AP1元数据读成功。
+5ae27f4a加入默认OFF首次LATE上游只读：精确caller/EM偏移/容量/label，两个32位
+队列字+已有ISR原时钟括号，新增罕见TCXO观测，无新无线latch或媒体策略变化。
+4项C消毒器/24工具测试、双SDK/新9项实际链接审计通过。静态增208B、组件输入
+161604B，OPEN所选2912B/Host8KiB保持，非完整RAM/峰值保证。新配置
+configs/pcm-native-event-source.json冻结两角色各1轮、2x名义3s/40s观察/0重试，
+首故障停后轮；现301/305资源静止/CPU恢复，下一立即实板，不用模型替代。
+原LATE原因、第二代RX0及高格式低时延/AUTO/安全恢复/M0-M5仍ACTIVE。

@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "scope": "new finite upstream native LATE source observation,not retry of stopped fault-live round",
+  "source_commit": "5ae27f4a568d883a24d4a566a678cae366558663",
+  "images": {
+    "b": [
+      {
+        "build": "artifacts/ws63-audio/build-event-source-node1-20261121-r1",
+        "files": {
+          "ws63-audio-sign.bin": "3573d9a43fea7966a4a51a84a09e74fe7c72dfbccb1a3d92d78f86351c9b0232",
+          "ws63-audio.elf": "b98092deab2957b022217fc10625bf38a038ff8b4369f0c063abdb806a89e9f1",
+          "ws63-audio-app.fwpkg": "dea91e1cc744af8b8a3b7277ac6d3282892b4be63fe94f266d44fc0d9627f264",
+          "controller-overlay/libbgtp.a": "9fa8a0fa903e8dd13638926f3e5b7bea0c68c3400793c59ed8da74982fdf5c74",
+          "host-overlay/libbth_gle.a": "23d49614c4179a8f099475449307a8b4b8d400a7defea8365ce3931a90ecd62c"
+        },
+        "manifest_sha256": "434d32ca20e3ddfd397fd734df623b851b33fd1389e2248f960878ed66ce544b"
+      },
+      {
+        "build": "artifacts/ws63-audio/build-event-source-node2-20261121-r1",
+        "files": {
+          "ws63-audio-sign.bin": "5dba6742707251599a2ad3f5e784d7a0d5992fad8b553c011042c16823689515",
+          "ws63-audio.elf": "5241411995555fdb214d7069d8c802172e087d1fba827ac9904a32a9c604018a",
+          "ws63-audio-app.fwpkg": "f41db7e3d2eae7b39618330af29264ae3ec72c626db0f858703682d61c058435",
+          "controller-overlay/libbgtp.a": "3c1f9ba2269cd872a6054b7fc6ec8e7de0780c3b916f1b75c8fc4609a153f614",
+          "host-overlay/libbth_gle.a": "2fd1fc6560e1429f461703f0b383ca7f6c9f6acb9e507fbfd65a6d356267e280"
+        },
+        "manifest_sha256": "8f702ff6cf1dbf99f7f0eab4afb6218a49ccc3884e1f54a84aa9b781b89771ac"
+      }
+    ]
+  },
+  "rounds": [
+    {
+      "index": 1,
+      "arm": "b",
+      "T": "23121305",
+      "G": "23121301"
+    },
+    {
+      "index": 2,
+      "arm": "b",
+      "T": "23121301",
+      "G": "23121305"
+    }
+  ],
+  "nominal_source_ms_per_stream": 3000,
+  "streams": 2,
+  "UART_observation_seconds": 40,
+  "hardware_retries": 0,
+  "RF_capture": false,
+  "hold": [
+    "320B/10ms",
+    "60ms/r1/local2ms",
+    "credit2",
+    "PSK4M geometry",
+    "BODY3/align4/EM/MIC",
+    "per-PDU MCS11",
+    "source/STOP policies"
+  ],
+  "difference": "only native-event-source on current5e fault-live; first LATE live8B EM IRQ record plus last original ISR clock bracket; no startup breakpoint/new radio latch",
+  "gates": "stop all later rounds on first prehost/core/native/map/content/MCS/resource failure,save complete original result and both resource receipts; no fault means source unexercised,not root closure",
+  "full_acceptance": false,
+  "goal_complete": false
+}
