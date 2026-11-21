@@ -198,7 +198,7 @@ int osal_printk(const char *f,...) {
         ++fault_source_lines;
         assert(endpoint.phase==PARKED && !irq && !endpoint.callback_depth && !deadline_active &&
             core.state==AUDIO_DISCONNECTED && fault_source_parent_ready==AUDIO_OK);
-        assert(retired_reports.slots[0].endpoint.source_run.generated==1 &&
+        assert(retired_reports.slots[0].endpoint.source_run.generated>0 &&
             retired_reports.slots[0].endpoint.source_run.stop_kind==4);
     }
 #endif
@@ -206,17 +206,23 @@ int osal_printk(const char *f,...) {
     if(strstr(line,"[AUDIOPCM] FAULT_CALLBACK_SCOPE ")) {
         assert(endpoint.phase==PARKED && core.state==AUDIO_DISCONNECTED && !irq && !endpoint.callback_depth &&
             !deadline_active && fault_source_parent_ready==AUDIO_OK && retired_reports.slots[0].source_emitted);
-        assert(strstr(line,"samples=1 capacity=4 "));++fault_callback_scopes;
+        unsigned samples;
+        assert(sscanf(strstr(line,"samples="),"samples=%u",&samples)==1 &&
+            samples==retired_reports.slots[0].endpoint.sample_count);++fault_callback_scopes;
     }
     if(strstr(line,"[AUDIOPCM] FAULT_CALLBACK_SAMPLE ")) {
         unsigned parent,session,slot,generation,seq,frame,bytes,crc;unsigned long long captured;
         assert(sscanf(line,"[AUDIOPCM] FAULT_CALLBACK_SAMPLE version=1 parent=%u session=%u slot=%u generation=%u seq=%u frame=%u bytes=%u crc=%x capture_us=%llu",
             &parent,&session,&slot,&generation,&seq,&frame,&bytes,&crc,&captured)==9);
-        const pcm_callback_sample *sample=&retired_reports.slots[0].endpoint.samples[0];
-        assert(parent==1 && session==1 && slot==0 && generation==sample->generation && seq==sample->sequence &&
+        assert(slot<retired_reports.slots[0].endpoint.sample_count);
+        const pcm_callback_sample *sample=&retired_reports.slots[0].endpoint.samples[slot];
+        assert(parent==1 && session==1 && generation==sample->generation && seq==sample->sequence &&
             frame==sample->frame && bytes==sample->length && crc==sample->crc && captured==sample->captured && fault_callback_scopes==1);
         ++fault_callback_samples;
     }
+#endif
+#ifdef TEST_PCM_PRINT_HOOK
+    TEST_PCM_PRINT_HOOK(line);
 #endif
     if(reenter) { unsigned before=rearm_calls;assert(audio_pcm_endpoint_rearm(1)==AUDIO_E_CONTEXT);assert(rearm_calls==before); }
     if(endpoint.phase==STREAM && !endpoint.trace_end)++stream_prints;return 0;

@@ -499,6 +499,24 @@ static void source_reject_record(uint32_t index,uint64_t generated,uint64_t atte
 }
 /* Metadata snapshots only; no PCM or native ownership. Initializer never
  * writes these. Serialized Host owner captures, emits and clears the slots. */
+#if AUDIO_WS63_FAULT_SOURCE_VERSION && WS63_AUDIO_PCM_MULTI_CYCLES && defined(WS63_AUDIO_PCM_BODY_PERIODIC) && !defined(WS63_AUDIO_PCM_COLD_CONTROL)
+#define PCM_FAULT_STREAM_HISTORY 1
+typedef struct {
+    pcm_source_run source;
+    uint64_t request_us,start_us,end_us;
+    uint32_t generation,period_us,submitted_total,received_total,consumed_total,zero_total,rejected_total,skipped_total;
+    uint16_t bytes;
+    uint8_t completed,samples;
+    pcm_callback_sample callback[4];
+} pcm_fault_stream;
+typedef struct {
+    uint32_t used,completed,overflow,invalid;
+    pcm_fault_stream row[PCM_CYCLE_LIMIT];
+} pcm_fault_stream_history;
+_Static_assert(sizeof(pcm_fault_stream_history)<=1024,"bounded existing-cycle metadata, never PCM or a new frame pool");
+#else
+#define PCM_FAULT_STREAM_HISTORY 0
+#endif
 #if !WS63_AUDIO_PCM_MULTI_CYCLES || !defined(WS63_AUDIO_PCM_COLD_CONTROL)
 #define PCM_REPORT_CAPACITY (WS63_AUDIO_PCM_MULTI_CYCLES?1u:2u)
 static struct {
@@ -509,6 +527,9 @@ static struct {
         uint64_t captured;
         audio_state state;
         unsigned source_emitted;
+#if PCM_FAULT_STREAM_HISTORY
+        pcm_fault_stream_history streams;
+#endif
     } slots[PCM_REPORT_CAPACITY];
     unsigned used,dropped;
 } retired_reports;
@@ -583,6 +604,68 @@ static struct {
     struct { uint64_t captured;uint32_t frame,crc,generation;uint16_t sequence; } samples[4];
 } cycles[PCM_CYCLE_LIMIT];
 static unsigned completed_cycles;
+#if PCM_FAULT_STREAM_HISTORY
+/* One serialized Host capture before rearm clears cycles[]. Only copy already
+ * collected metadata. Do not sample payloads, poll, callback or change media. */
+static __attribute__((noinline)) void fault_stream_capture(pcm_fault_stream_history *out,uint64_t captured)
+{
+    memset(out,0,sizeof(*out));
+    if(completed_cycles>PCM_CYCLE_LIMIT)out->overflow=1;
+    unsigned count=completed_cycles<PCM_CYCLE_LIMIT?completed_cycles:PCM_CYCLE_LIMIT;
+    if(count<PCM_CYCLE_LIMIT && cycles[count].generation &&
+       cycles[count].generation==endpoint.source_run.generation)++count;
+    for(unsigned i=0;i<count;i++) {
+        pcm_fault_stream *p=&out->row[out->used++];
+        p->completed=(uint8_t)(i<completed_cycles);out->completed+=p->completed;
+        p->generation=cycles[i].generation;p->period_us=cycles[i].period_us;p->bytes=cycles[i].bytes;
+        p->request_us=cycles[i].request_us;p->start_us=cycles[i].trace_start;
+        p->end_us=p->completed?cycles[i].end:captured;
+        p->source=p->completed?cycles[i].source_run:endpoint.source_run;
+#define PCM_FAULT_TOTAL(field,name) p->field=p->completed?cycles[i].name:endpoint.name
+        PCM_FAULT_TOTAL(submitted_total,submitted);PCM_FAULT_TOTAL(received_total,received);
+        PCM_FAULT_TOTAL(consumed_total,consumed);PCM_FAULT_TOTAL(zero_total,zero);
+        PCM_FAULT_TOTAL(rejected_total,rejected);PCM_FAULT_TOTAL(skipped_total,skipped);
+#undef PCM_FAULT_TOTAL
+        if(cycles[i].sample_count>4)out->overflow=1;
+        p->samples=(uint8_t)(cycles[i].sample_count<4?cycles[i].sample_count:4u);
+        for(unsigned j=0;j<p->samples;j++) {
+            pcm_callback_sample *s=&p->callback[j];
+            s->captured=cycles[i].samples[j].captured;s->generation=cycles[i].samples[j].generation;
+            s->sequence=cycles[i].samples[j].sequence;s->frame=cycles[i].samples[j].frame;
+            s->crc=cycles[i].samples[j].crc;s->length=p->bytes;
+            if(s->generation!=p->generation)++out->invalid;
+        }
+        if(!p->generation || p->source.generation!=p->generation ||
+           cycles[i].parent!=endpoint.parent_generation || cycles[i].session!=endpoint.session)++out->invalid;
+        if(p->completed && (!cycles[i].core.valid || !cycles[i].core.frozen))++out->invalid;
+    }
+    /* No successful START is allowed to disappear silently at a fault. A
+     * pre-START failure can legitimately have no source or submitted data. */
+    if(endpoint.source_run.generation && (!out->used ||
+       out->row[out->used-1u].generation!=endpoint.source_run.generation))++out->invalid;
+}
+static __attribute__((noinline)) void fault_stream_report(const pcm_fault_stream_history *h,const pcm_endpoint_state *e,uint64_t captured,uint64_t emitted)
+{
+    osal_printk("[AUDIOPCM] FAULT_STREAM_SCOPE version=1 parent=%u session=%u rows=%u completed=%u capacity=%u overflow=%u invalid=%u captured_us=%llu emitted_us=%llu scope=frozen-existing-cycles-before-rearm irq=0\r\n",
+        e->parent_generation,e->session,h->used,h->completed,PCM_CYCLE_LIMIT,h->overflow,h->invalid,
+        (unsigned long long)captured,(unsigned long long)emitted);
+    for(unsigned i=0;i<h->used && i<PCM_CYCLE_LIMIT;i++) {
+        const pcm_fault_stream *p=&h->row[i];const pcm_source_run *s=&p->source;
+        osal_printk("[AUDIOPCM] FAULT_STREAM_RUN version=1 parent=%u session=%u index=%u generation=%u completed=%u period_us=%u bytes=%u request_us=%llu start_us=%llu end_us=%llu generated=%u first_index=%u last_index=%u first_us=%llu last_us=%llu stop_observed_us=%llu stop_kind=%u clock_errors=%u submitted_total=%u received_total=%u consumed_total=%u zero_total=%u rejected_total=%u skipped_total=%u samples=%u scope=endpoint-cumulative-at-stream-boundary irq=0\r\n",
+            e->parent_generation,e->session,i,p->generation,p->completed,p->period_us,p->bytes,
+            (unsigned long long)p->request_us,(unsigned long long)p->start_us,(unsigned long long)p->end_us,
+            s->generated,s->first_index,s->last_index,(unsigned long long)s->first_us,(unsigned long long)s->last_us,
+            (unsigned long long)s->stop_observed_us,s->stop_kind,s->clock_errors,p->submitted_total,p->received_total,
+            p->consumed_total,p->zero_total,p->rejected_total,p->skipped_total,p->samples);
+        for(unsigned j=0;j<p->samples && j<4;j++) {
+            const pcm_callback_sample *samp=&p->callback[j];
+            osal_printk("[AUDIOPCM] FAULT_STREAM_CALLBACK version=1 parent=%u session=%u index=%u slot=%u generation=%u seq=%u frame=%u bytes=%u crc=%08x capture_us=%llu irq=0\r\n",
+                e->parent_generation,e->session,i,j,samp->generation,samp->sequence,samp->frame,samp->length,
+                samp->crc,(unsigned long long)samp->captured);
+        }
+    }
+}
+#endif
 #ifdef WS63_AUDIO_PCM_RETAINED_RESTART
 static uint32_t retained_overflow;
 static uint8_t retained_seen[PCM_CYCLE_LIMIT];
@@ -1929,6 +2012,9 @@ static void report(void)
             retired_reports.slots[slot].captured=captured;
             retired_reports.slots[slot].state=state;
             retired_reports.slots[slot].source_emitted=0;
+#if PCM_FAULT_STREAM_HISTORY
+            if(endpoint.fault)fault_stream_capture(&retired_reports.slots[slot].streams,captured);
+#endif
         } else if(retired_reports.dropped!=UINT32_MAX)++retired_reports.dropped;
         /* Failure and pool summary remain immediate and immutable. Heavy data
          * is explicitly namespaced when emitted later, never a new delivery. */
@@ -2058,6 +2144,9 @@ audio_result audio_pcm_endpoint_fault_source_flush(uint32_t retired_parent_gener
             (unsigned long long)s->stop_observed_us,s->stop_kind,s->clock_errors,
             (unsigned long long)retired_reports.slots[i].captured,(unsigned long long)emitted,
             i,PCM_REPORT_CAPACITY,retired_reports.dropped);
+#if PCM_FAULT_STREAM_HISTORY
+        fault_stream_report(&retired_reports.slots[i].streams,e,retired_reports.slots[i].captured,emitted);
+#endif
         retired_reports.slots[i].source_emitted=1;
 #ifdef WS63_AUDIO_PCM_BODY_PERIODIC
         /* The frozen callback metadata is owned by this retirement slot.

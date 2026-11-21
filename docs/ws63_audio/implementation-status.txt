@@ -4433,3 +4433,9 @@ map/core/content/MCS/资源故障停止后轮。current301/305真实ELF快照qui
 下一补跨代故障源历史/正式回调与供给分账，查第二代RX1s断档，保持cache/r1/2ms/
 credit/时隙不动。详见coupler-rf-evidence.md、tx-mcs-hardware/failure-20261121-r1。
 全M0～M5及高格式低时延/AUTO/安全恢复/SLE/标准封装/RF/校准/逐补零/第三方/长测ACTIVE。
+
+2026-11-21 第二代故障观测接续：BODY多代报告在rearm清空cycles[]之前，将已有源/边界
+累计计数/每代正式回调摘要冻结进原退休槽（<=1024B新增元数据上限/槽，无新增逐帧工作）。
+FAULT_STREAM v1独立于旧FAULT_SOURCE v1：按STOP边界差分，与原END对账，保留旧失败。
+11项实际C消毒器回归/162项工具测试通过，SDK与实板尚待；具体见endpoint-rearm.txt。
+不得据此宣布第二代RX1s断档或自动恢复已修复；当前板仍为ccea候选故障parked。

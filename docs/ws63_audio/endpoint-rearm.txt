@@ -166,3 +166,43 @@ Hardware result / source cea1570e448fb9498873620f74908b611606a3ac
   and rechecked in endpoint-rearm-evidence-20261101-r1/release.json; verification
   script retained beside it. Original r1 call-site failure and r2 intermediate
   builds stay in artifacts. No old results were rewritten.
+
+2026-11-21 BODY多代故障源历史：软件契约v1，尚未实板
+------------------------------------------------------
+直接证据：ccea5599三轮MCS固定矩阵的第3轮，现有FAULT_SOURCE_RUN只保存source generation2，
+END.submitted却是整个endpoint session累计；cycles[]中的第一代源和每代已有4份正式回调
+摘要在rearm末尾清零。旧source_counts=false保留，不能用当前2代102/142次生成直接对比
+生命周期408/441次提交，也不能由40s观察推算两代均完成3s。
+
+最小实现：audio_pcm_endpoint.c复用retired_reports的现有槽，在report()捕获故障时、
+rearm清cycles之前，复制最多PCM_CYCLE_LIMIT（当前2，另有3代实验编译上限）的元数据：
+  完成的cycles[i]源first/last/stop、START请求/完成、STOP完成时刻；
+  当前未完成代的同类源信息，end仅表示故障快照时刻，completed=0；
+  各边界endpoint累计提交/正式接收/消费/补零/拒绝/跳过；
+  cycles[i]已经采集的正式回调摘要（每代至多4），无新增逐帧CRC或PCM复制。
+该对象静态断言<=1024B/退休槽，只有BODY、多代、非cold启用；不增加PCM/credit/队列，
+不保存任何活指针。捕获/输出为分离noinline函数，仍需SDK实算帧和内存，不称完整预算。
+源、正式回调和消费时刻都是本板时钟；这些记录不是空口身份或跨端校准。
+
+fault_source_flush仍要求PARKED、DISCONNECTED、原计时器静止、父链/安全/Controller
+已退休；此后任务上下文输出新FAULT_STREAM_SCOPE/RUN/CALLBACK，version=1。
+原FAULT_SOURCE_RUN与原FAULT_CALLBACK_SAMPLE保持原义和原版本，source_emitted保证
+所有新旧记录只输出一次。正常报告不凭空增添故障行。缺代、容量、身份或样本异常由
+overflow/invalid显式表达，缺证据不判通过；不改变实际媒体故障结果。
+
+build/capture新增pcm_fault_stream_version=1，仅允许真实非cold BODY多代源；同一轮
+两端必须类型/版本匹配。新secure_pcm_evidence.fault_stream_observation(data,10000)
+独立保留legacy_source_observation_pass（本类历史应为false），校验安全退休/同槽/
+完整代列表、递增边界/累计值，并用相邻STOP边界的差计算分代计数，最后对账原END。
+不删除旧source_counts检查，也不改历史control-result。CRC元数据只核查代次/范围；
+callback_content_CRC_verified=false，仍需独立生成期望PCM核对，不能凭摘要记录就算
+实际内容正确或第二代供给恢复。仅有旧行的历史记录继续缺少新证据，不能补写回填。
+
+软件证据：artifacts/ws63-audio/fault-stream-history-20261121-r1。
+实际endpoint/core C测试完成一次STOP、复用START、第二代两次生成/正式回调后故障，
+两板应用node模型均保存第一代1/第二代2次生成与1/3累计提交、每代1/2份回调摘要；
+清空/污染原cycles后快照仍不变，quiet前拒绝输出，quiet后仅一次。传输、父退休、
+计时器和时钟仍是夹具，不是SDK调度、硬件恢复或RF。11项C消毒器回归、162项工具
+检查通过；初次新测试链接缺少已有next_receive夹具的失败日志保留，补齐夹具后通过。
+本小里程碑不改变cache/r1/本地2ms/credit/无线时隙/PCM内容，尚未安排新实板轮次；
+不得继续原ABBA被终止的第4轮。后续基于新冻结候选单独固定第二代供给/RX断档实验。

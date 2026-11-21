@@ -15,6 +15,7 @@ TRANSPORT_REVISIONS+=('pcm_source_trace_defer_version',)
 TRANSPORT_REVISIONS+=('native_cancel_trace_version',)
 TRANSPORT_REVISIONS+=('native_cancel_source_version',)
 TRANSPORT_REVISIONS+=('pcm_tx_mcs_version',)
+TRANSPORT_REVISIONS+=('pcm_fault_stream_version',)
 
 
 def cancel_source_policy(build):
@@ -893,6 +894,10 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
     if any(b.get('pcm_fault_source_version',0) and (b.get('pcm_session_audit') is not True or
         b.get('service_channel_audit') is not True or b.get('pcm_cold_control_version',0)!=0) for b in expected.values()):
         raise ValueError('fault source metadata requires the default formal PCM/channel owner')
+    if any(b.get('pcm_fault_stream_version',0) and (not periodic_body or b.get('pcm_fault_source_version')!=1 or
+        b.get('pcm_cold_control_version',0)!=0 or not (b.get('pcm_restart_experiment') is True or
+        b.get('pcm_reconfigure_experiment') is True)) for b in expected.values()):
+        raise ValueError('fault stream history requires the existing non-cold BODY multi-stream source owner')
     if any(b.get('pcm_retired_report_version')==3 and
         (type(b.get('pcm_baseline_journal_version')) is not int or b['pcm_baseline_journal_version']!=1 or
          b.get('pcm_restart_experiment') is not True) for b in expected.values()):

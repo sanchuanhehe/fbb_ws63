@@ -3831,6 +3831,19 @@ foreach(body_endpoint_mode plain secure)
     add_test(NAME actual_body_periodic_endpoint_${body_endpoint_mode} COMMAND ${body_endpoint_target})
 endforeach()
 
+add_executable(test_fault_stream_history tests/test_fault_stream_history.c platform/ws63_control_journal.c)
+target_include_directories(test_fault_stream_history PRIVATE include core platform app tests/native_stubs)
+target_compile_definitions(test_fault_stream_history PRIVATE WS63_AUDIO_PCM_RESTART=1 WS63_AUDIO_PCM_SECURE=1
+    WS63_AUDIO_PCM_BODY_PERIODIC=1 WS63_AUDIO_PCM_BODY_TRANSPORT=1 WS63_AUDIO_PCM_SERVICE_TIMING=1
+    WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_RECEIVE_BUDGET=1)
+target_link_libraries(test_fault_stream_history PRIVATE ws63_audio_body_periodic_secure_core)
+target_compile_options(test_fault_stream_history PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_fault_stream_history PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_fault_stream_history PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME fault_freezes_completed_and_partial_source_generations COMMAND test_fault_stream_history)
+
 foreach(body_application_mode plain secure)
     foreach(body_application_run single restart native_restart retained_restart retained_checked projection_reject retained_cancel)
         if((body_application_run STREQUAL "retained_restart" OR body_application_run STREQUAL "retained_checked" OR body_application_run STREQUAL "projection_reject" OR body_application_run STREQUAL "retained_cancel") AND NOT body_application_mode STREQUAL "secure")

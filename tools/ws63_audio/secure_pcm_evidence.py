@@ -158,6 +158,104 @@ def fault_source_observation(data,expected_period_us=None):
         calibrated_e2e_proved=False,full_acceptance=False)
 
 
+def fault_stream_observation(data,expected_period_us=None):
+    """Versioned per-stream history; do not change the historical v1 verdict.
+
+    Existing endpoint cumulative counters are differenced at completed STOP
+    boundaries. The final partial stream is frozen before rearm clears cycles.
+    Callback CRC values are metadata here, not independently validated content.
+    """
+    legacy=fault_source_observation(data,expected_period_us)
+    checks={k:v for k,v in legacy['checks'].items() if k!='source_counts'}
+    checks.update(history_complete=False,source_counts=False,callback_metadata=False)
+    result=dict(contract='fault-stream-history-v1',legacy_source_observation_pass=legacy['observation_pass'],
+        legacy=legacy,checks=checks,full_acceptance=False,automatic_recovery_proven=False,
+        calibrated_e2e_proved=False,callback_content_CRC_verified=False)
+    try:
+        def rows(tag,fields,scope=None,crc=False):
+            marker=b'[AUDIOPCM] '+tag.encode()+b' '
+            lines=re.findall(rb'^'+re.escape(marker)+rb'[^\r\n]+\r?\n',data,re.M)
+            if len(lines)!=data.count(marker):raise ValueError('truncated or malformed '+tag)
+            out=[]
+            for line in lines:
+                q=_row(line,tag,fields,'PCM')
+                keys=set(fields.split())|({'scope'} if scope else set())|({'crc'} if crc else set())
+                if not q or set(q)!=keys:raise ValueError('typed exact fields required for '+tag)
+                if crc:
+                    match=re.search(rb' crc=([0-9a-f]{8}) ',line)
+                    if not match:raise ValueError('exact CRC metadata required')
+                    q['crc']=int(match[1],16)
+                for k in fields.split():
+                    if not 0<=q[k]<(2**64 if k.endswith('_us') else 2**32):
+                        raise ValueError('out of range '+tag+'.'+k)
+                if q['version']!=1 or q['irq'] or scope and q['scope']!=scope:
+                    raise ValueError('version/context/scope mismatch in '+tag)
+                out.append(q)
+            return out
+        scopes=rows('FAULT_STREAM_SCOPE','version parent session rows completed capacity overflow invalid captured_us emitted_us irq',
+            'frozen-existing-cycles-before-rearm')
+        streams=rows('FAULT_STREAM_RUN','version parent session index generation completed period_us bytes request_us start_us end_us generated first_index last_index first_us last_us stop_observed_us stop_kind clock_errors submitted_total received_total consumed_total zero_total rejected_total skipped_total samples irq',
+            'endpoint-cumulative-at-stream-boundary')
+        callbacks=rows('FAULT_STREAM_CALLBACK','version parent session index slot generation seq frame bytes capture_us irq',crc=True)
+        if len(scopes)!=1:raise ValueError('one frozen stream scope required')
+        h=scopes[0];q=legacy['record'];end=_row(data,'END','submitted received consumed zero rejected skipped irq','PCM')
+        if not q or not end:raise ValueError('original current source and lifetime END required')
+        if (h['capacity'] not in (2,3) or not 1<=h['rows']==len(streams)<=h['capacity'] or
+            h['overflow'] or h['invalid'] or h['parent']!=q['parent'] or h['session']!=q['session'] or
+            h['captured_us']!=q['captured_us'] or h['emitted_us']!=q['emitted_us']):
+            raise ValueError('complete bounded same-owner snapshot required')
+        previous=None;deltas=[];totals={k:0 for k in ('submitted','received','consumed','zero','rejected','skipped')}
+        for i,s in enumerate(streams):
+            if (s['index']!=i or s['parent']!=h['parent'] or s['session']!=h['session'] or not s['generation'] or
+                s['completed'] not in (0,1) or s['completed']!=(1 if i<h['completed'] else 0) or
+                not 0<s['period_us'] or expected_period_us is not None and s['period_us']!=expected_period_us or
+                s['bytes']!=320 or not 0<s['request_us']<=s['start_us']<=s['end_us']<=h['captured_us'] or
+                s['clock_errors'] or not 1<=s['stop_kind']<=5 or s['samples']>4 or
+                not s['start_us']<=s['stop_observed_us']<=s['end_us'] or
+                previous and (s['generation']<=previous['generation'] or s['request_us']<previous['end_us'])):
+                raise ValueError('ordered valid stream boundaries required')
+            n=s['generated']
+            if n:
+                if (s['last_index']<s['first_index'] or s['last_index']-s['first_index']+1<n or
+                    not s['start_us']<=s['first_us']<=s['last_us']<=s['stop_observed_us']):
+                    raise ValueError('actual source completion extent required')
+            elif any(s[k] for k in ('first_index','last_index','first_us','last_us')):
+                raise ValueError('empty source cannot claim a duration')
+            delta={k:s[k+'_total']-totals[k] for k in totals}
+            if any(v<0 for v in delta.values()) or delta['submitted']>n:
+                raise ValueError('per-stream source/cumulative accounting mismatch')
+            deltas.append(dict(index=i,generation=s['generation'],**delta,
+                source_completion_span_us=s['last_us']-s['first_us'] if n else None))
+            totals={k:s[k+'_total'] for k in totals};previous=s
+        if h['completed'] not in (len(streams)-1,len(streams)) or any(totals[k]!=end[k] for k in totals):
+            raise ValueError('all endpoint counts must be covered through the frozen END')
+        last=streams[-1]
+        if any(last[k]!=q[k] for k in ('generation','period_us','generated','first_index','last_index','first_us','last_us','stop_observed_us','stop_kind','clock_errors')):
+            raise ValueError('last stream must equal the unchanged legacy source record')
+        checks['source_counts']=True
+        if len(callbacks)!=sum(s['samples'] for s in streams):raise ValueError('missing or extra callback metadata')
+        at=0
+        for s,d in zip(streams,deltas):
+            if s['samples']>d['received']:raise ValueError('sample count exceeds formal callback count')
+            for slot in range(s['samples']):
+                c=callbacks[at];at+=1
+                if (c['index']!=s['index'] or c['slot']!=slot or c['parent']!=h['parent'] or c['session']!=h['session'] or
+                    c['generation']!=s['generation'] or c['bytes']!=s['bytes'] or c['seq']>=65536 or
+                    not s['request_us']<=c['capture_us']<=s['end_us']):
+                    raise ValueError('same-generation formal callback extent required')
+        checks['callback_metadata']=True
+        tags=(b'FAULT_SOURCE_RUN ',b'FAULT_STREAM_SCOPE ',b'FAULT_STREAM_RUN ')
+        positions=[data.find(b'[AUDIOPCM] '+t) for t in tags]
+        if positions!=sorted(set(positions)) or any(n<0 for n in positions):
+            raise ValueError('history must follow original safe-retirement source export')
+        checks['history_complete']=True
+        return dict(result,observation_pass=all(checks.values()),scope_record=h,streams=streams,
+            callback_metadata=callbacks,stream_deltas=deltas,
+            scope='frozen local source extents and endpoint cumulative STOP/fault boundaries; not RF/quality, source CPU, per-ticket native mapping or E2E')
+    except (ValueError,TypeError,KeyError,IndexError) as error:
+        return dict(result,observation_pass=False,error=str(error))
+
+
 def campaign_boot_epoch(uart, campaign, role, *, entry='pcm'):
     """Recorded reset/unique boot only; failure flag is NOT protocol acceptance."""
     from pcm_session_evidence import pcm_boot_epoch

@@ -8892,3 +8892,16 @@ one owned final TXPD and MCS execution version; mixed/default policies cannot
 inherit selected evidence. No device access or change to original quality FAIL.
 configs/pcm-tx-mcs.json freezes the finite ABBA experiment; serial_flash and
 control_campaign remain the only existing flash/reset/capture entry points.
+
+BODY multi-stream fault source history (read-only observation, version1):
+  python3 -m unittest discover -s tools/ws63_audio -p test_fault_stream_history.py
+  PYTHONPATH=tools/ws63_audio python3 -c 'from pathlib import Path; from secure_pcm_evidence import fault_stream_observation; import json; print(json.dumps(fault_stream_observation(Path("SELECTED_UART").read_bytes(),10000),indent=2))'
+Dependencies: Python standard library; selected immutable single-boot UART,
+matching frozen build/campaign identity must be checked by the existing capture
+entry. No flash, reset, device write or modification of control-result.
+Inputs: old FAULT_SOURCE_RUN/END/retirement plus new FAULT_STREAM_SCOPE/RUN/
+CALLBACK. Output: separate history verdict, unchanged legacy source verdict,
+per-STOP-boundary source/submission/RX/consume deltas and callback CRC metadata.
+Missing/duplicate/truncated/old-owner/overflow/rollback evidence fails closed.
+Metadata CRC values are not content validation, per-frame loss attribution,
+RF packet identity, automatic recovery or E2E proof. Historical v1 counts remain.
