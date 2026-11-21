@@ -1,3 +1,14 @@
+2026-11-21 CANCEL trace hardware result
+  Existing two-role diagnostic executed2/2,zero retries;2562 native normal,
+  CANCEL/LATE0. Positive cancel record remains hardware-unexercised;old B
+  CANCEL2/history not fixed. Do not append blind reproduction runs. Formal1292,
+  consumed1275,zeros1030;both original quality FAILs retained. 32 bounded callback
+  CRC checks pass,not all-payload capture. Resources/credit2/CPUs retired;current
+  T305/G301 cancel-trace round02 real receipts/ELFs are required for next access.
+  Native-event-anomaly.md gives exact source spans,failures and4 byte-identical
+  offline reproductions. No309/E310/RF/LA use or full-goal success. Continue real
+  source/Host/RX budgets with existing witness,not a new long prerequisite.
+
 2026-11-21 bounded native CANCEL identity
   Service-channel builds now declare native_cancel_trace_version1. Existing
   event_fence_evidence.cancel_trace validates two separate program identities,

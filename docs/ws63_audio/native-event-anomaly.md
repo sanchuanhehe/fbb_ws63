@@ -340,3 +340,93 @@ resources before parsing owner results. Original CANCEL/LATE/core/map/resource
 and full quality gates remain; no retry after a failing native gate. Nominal
 source3s x2 per endpoint,40s observation only. No309/E310 operation; complete goal
 continues active/incomplete.
+
+## 2026-11-21 CANCEL trace two-role hardware result: no occurrence, quality FAIL
+
+C source e7959814,SDK/tool freeze628ab5ad. Existing native-event-diag recipe ran
+T301/G305 thenT305/G301,2/2 rounds,zero retries,not the stopped ABBA. No309/E310,
+reference SDK,logic-analyzer or ES8311 operation. Media/wire/PCM/BODY/F/P0/D/MIC/
+align4/EM/clock/r1/cache/2ms/credit/PHY inputs stayed at original A values;
+source diagnostic placement OFF. Each endpoint had two nominal3s sources;40s
+was observation only. Actual measured first→last generation spans:
+
+|round/receiver|local source counts|formal RX|digital consumption|zero fill|delivered STOP cancels|source spans/s|
+|---|---|---:|---:|---:|---:|---|
+|1 T301|299+287|437|428|161|9|2.990230 / 2.987856|
+|1 G305|305+304|177|177|404|0|3.040375 / 3.030640|
+|2 T305|294+295|409|401|188|8|2.988526 / 2.991577|
+|2 G301|304+304|269|269|277|0|3.049959 / 3.029958|
+
+All four CANCEL headers have seen/used/omitted/saturated0;native fences normal
+640/640/641/641,total2562,late/skipped/cancelled/fault0 and references retired.
+Header/read/owner checks pass,but the positive CANCEL capture path was NOT
+exercised on hardware. All-cancellations-captured at zero is empty coverage,
+not an observed cancel or a cause diagnosis. Neither previous B CANCEL2 nor
+historical LATE was reproduced or fixed. This was an A-config diagnostic;it
+cannot rule out effects correlated with the previous B experiment. Do not
+resume ABBA or append more unchanged short reproduction rounds. The bounded
+trace remains enabled for the continuing real protocol/security/recovery tests.
+Internal display kind3 is a program CANCEL identifier,not a standard packet
+field,segment type or completion kind.
+
+Both original full control/quality results remain FAIL. Existing retained
+formal callback CRC checks passed32 bounded samples;END reported bad/duplicate0.
+Those32 independent checks are not a full capture of every payload. The legacy
+single-lifecycle timing checks,including sampled_formal_business_content,remain
+false separately;we did not replace their expectations or edit the old result.
+Formal1292=consumed1275+17 local delivered-tail STOP cancels;1030 zero fill remains
+separate and not completely attributed per frame. G-side DRAIN tails and local
+T STOP_CANCEL are recorded separately;do not count either as radio loss.
+
+Count boundaries,not packet/air-loss or zero-fill attribution:
+-2392 public/source accepts=1441 native accepts+951 native submission rejects.
+-951 final nonnative outcomes=891 expired+60 failed;native accepted1441 retire
+ UNCONFIRMED1441,not air/peer success,with completed/cancelled0.
+-1441 native accepts−1344 peer periodic mappings=97 UNKNOWN count gaps. This is
+ not specifically the RX FIFO boundary and must not be called97 air losses.
+-1344 mappings=1292 formal+44 Host admission-late+8 Host dispatch-late.
+-Raw native RX error-descriptor counts6/3/1/2,total12,first4/3/1/2 samples saved.
+ Their raw status bits are not named CRC/MIC/flush,and they have not been joined
+ one-to-one to97 UNKNOWN gaps or1030 zeros. Normal EEQ completion is compatible
+ with these RX failures;absence of CANCEL does not imply media delivery.
+
+Full last-stream source job maxima T/G were15203/6201us then14601/6433us;
+overruns285/121 and292/217 against declared3000us. These are finite wall-clock
+measurements including preemption/IRQ/waits/observers,not pure CPU or worst-case
+bounds. Substantial source/Host and RX-delivery failures exist even with every
+native event normal. Return to these actual data-plane budgets,not another
+phase sweep or waiting for CANCEL as a prerequisite. Before optimizing repeated
+static geometry work,use existing stage measurements and the current actual
+service_timed_sdu→service_sdu path;do not remove live time/parent/security/resource
+rechecks or assume cached runtime state remains valid.
+
+Both first-eight live-map checks passed. Short STOP/reSTART retained the same
+native epoch,then RELEASE retired each stream's TX/RX/reassembly/public pools.
+Four paused ledgers per role pair show free2/queued0/inflight0/done0. Final13
+audio fields0,workers allocated=deleted=freed1,pending/fault0,and CPUs resumed.
+Fault-only frozen_public zeros mean unused snapshots,not zero public credits.
+Host finite peak4180/4084/3608/4084B in8192B,overflow0,is not full IRQ/ROM/stack
+qualification. No claim of1000-cycle,no-leak,ordinary-SLE,security-negative,AUTO,
+calibrated E2E,RF or long-run acceptance follows from this finite diagnostic.
+
+Evidence:readiness-cancel-trace-20261121-r1 contains frozen matrix/commands,
+four actual terminal flash receipts,both pre/postflight snapshots,UART selections,
+original safety reviews and terminal-state.json. control-cancel-trace-* contains
+original FAILs and frozen observer modules. cancel-trace-hardware-20261121-r1
+contains summary,raw selected UART,bounded-ledgers,review.py,ledgers.py and
+reproduction.json. Reproduce OFFLINE into a new artifacts directory:
+  python3 artifacts/ws63-audio/cancel-trace-hardware-20261121-r1/review.py NEW_DIR
+  python3 artifacts/ws63-audio/cancel-trace-hardware-20261121-r1/ledgers.py NEW_DIR
+Summary,two complete original-result replays and bounded ledgers (4 outputs)
+were reproduced byte-for-byte. Original UART/FAILs were not rewritten. 3289 inputs sealed;exact original callback object matches the archive
+and both SDK overlay input identities (callback-object-provenance.json). Input
+index hash: 32d0557227ee7c7e6b469758f720ae187e7e0ed8c63ac4c459c1d775e62d9072 (see input-sha256.json).
+
+Current installed node1 T305/node2 G301 uses build-cancel-trace-node{1,2} and
+flash-cancel-trace-02-{serial}-20261121-r1 metadata. Future hardware access must
+preflight those actual ELFs/receipts,not earlier B/parent-entry images. Do not
+add more diagnostic runs merely because the positive record was unexercised.
+RF309 normal IOB application-write confirmation still pending per the user's
+explicit scope restriction;candidate,backup/restore and RX2 RAM assets remain
+ready,no request to change the coupler wiring. No new RF or unique encapsulation
+owner conclusion. Full high-format/low-latency/AUTO and M0–M5 remain active.

@@ -679,3 +679,12 @@ metadata.json和build-source-trace-defer-b-node{1,2}真实ELF核对，不再用p
 新鲜owner交接再执行原四轮RF，不要求改变已接定向耦合器。正常IOB309/IQ/精确关联
 均0；本轮不修改封装/长度/地址/PHY/cache/r1/2ms/credit，也不关闭唯一空口owner疑点。
 高格式低时延、AUTO、安全恢复、普通SLE、长测及M0～M5保持ACTIVE/未完成。
+
+2026-11-21 CANCEL有界观测两角色实板完成（e7959814/628ab5ad）：2562 normal且CANCEL0，
+正向记录硬件未触发，旧B两次取消原因仍未知；两原质量FAIL，1292正式/1275消费/1030
+补零、951本地下交拒绝及97周期映射UNKNOWN仍独立。末代T完整source job max15.203/
+14.601ms，G6.201/6.433ms，远大于声明3ms工程预算；不是纯CPU或最坏界。CANCEL并非
+这些实际交付失败的必要条件，不继续盲短测；回到当前timed_sdu→service_sdu静态几何
+重复计算及实际source/Host/RX分项证据再决定最小优化，所有动态生效复核保留，不先
+增加缓存/credit或调r1/门槛/相位。当前T305/G301使用cancel-trace round02 receipts/ELF。
+证据/32callback CRC/资源退休/4输出字节复现和未完成边界见native-event-anomaly.md末节。

@@ -4289,3 +4289,12 @@ cold report384/capture32/leave16/context16/CANCEL wrapper48/getter32；非完整
 旧内联v1审计保留，三实际ELF原JSON重算同值，tuple/list初始比较失败保留；全工具1659过。
 下一既有两角色诊断0重试，当前B trace-defer round02真实receipts/ELF先静止核查，不续
 旧ABBA，不调媒体/无线门槛；详native-event-anomaly.md。原质量FAIL/完整goal ACTIVE。
+
+2026-11-21 e7959814/628ab5ad CANCEL观测两角色2/2、0重试完成：2562 normal，CANCEL/
+LATE0；正向取消记录硬件未触发，旧B CANCEL2/旧LATE不称修复，不再追加盲复现。
+正式1292=消费1275+STOP取消17，1030补零、951本地下交拒绝、97周期映射UNKNOWN、
+44准入迟/8派发晚及12原生错误分账；32正式callback CRC过、两完整质量FAIL保持。
+实际源2.987856..3.049959s/段，40s仅观察；资源13项0/credit2/worker退休/CPU恢复，
+Host有限峰4180/8192非完整界。当前T305/G301用cancel-trace round02真实receipt/ELF；
+完整重放4输出字节同，见native-event-anomaly.md。回到source/Host→RX实际预算和正式
+协议，不把CANCEL等待变前置；309确认待答，RF0，高目标/M0～M5 ACTIVE。
