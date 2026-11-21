@@ -8813,3 +8813,19 @@ backup/readback remains0600 in artifacts, never Git. tools/iso_probe defaults
 and other worktrees are unchanged. Receiver and RF verdict remain separate;
 normal samples use passive_rx2, never factory SLERST/SLETX. Offline scope tests:
 PYTHONPATH=tools/ws63_audio python3 -m unittest test_coupler_rf test_control test_control_campaign test_periodic_native_snapshot test_periodic_body_capture
+
+Fixed RF round execution (requires already handed-over OEM RX2, explicit
+experiment authorization/backup/boot/pin receipts, and old resources quiet):
+  python3 tools/ws63_audio/coupler_round.py artifacts/ws63-audio/EXPERIMENT 1
+Then2/3/4 only if preceding result safe_for_next_round=true. Uses the frozen
+9ecfbd1b SDKs and pcm-coupler-rf order, no retries. DOES flash/nRESET301/309;
+passively samplesRX2(pre/media1/media2/post) through existing passive_rx2,
+restores same-boot attributes after each round, and captures both resources.
+External passive triggers use existing canonical held-reset UART offsets
+published after each reset; old BOOT/READY bytes never qualify. Missing media
+trigger or ADC clipping stops later rounds after observing the same running
+campaign to terminal/retirement. Original full quality FAIL remains. Final
+309 app restoration and production E310 restore are mandatory outer steps,
+not supplied by a successful per-round result. Input/output identities and
+raw IQ/UART/status go to the given existing experiment directory. No factory
+AT, expected-payload synchronization, force-free or hardware-success synthesis.

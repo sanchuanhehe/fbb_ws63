@@ -482,6 +482,7 @@ def main():
               'periodic_body_fault_capture_version':int(a.periodic_body_fault_capture),
               'tx_pressure_capture_version':int(a.tx_pressure_capture),
               'initial_parent_interval_us':initial_interval,'iob_open_lead_events':open_lead_profile,'parent_timeout_ms':timeout_profile,'pcm_commissioning':commissioning_policy,'acquisition_failure_probe':partial_fixture,'media_loss_probe':loss_fixture,'full_window_requested':a.full_window,'termination_reason':'observation_deadline'}
+    if a.coupler_rf:manifest['coupler_rf_version']=1
     if fault_delay is not None:
         manifest['fault_injection']={'kind':'peer_nreset','serial':fault_serial,'target_node':expected[fault_serial]['node'],'after_stream_ms':fault_delay,
             'trigger':'both fresh post-reset PCM/control boots, then live public START records; host monotonic delay, not radio timing','trigger_version':2,'executed':False,
@@ -519,6 +520,13 @@ def main():
                     if (raw_log.count(b'CAPTURE_RESET_ASSERTED')!=1 or raw_log.count(b'CAPTURE_RESET_RELEASED')!=1 or
                         raw_log.find(b'CAPTURE_RESET_ASSERTED')>=raw_log.find(b'CAPTURE_RESET_RELEASED')):
                         raise RuntimeError('reset marker lifecycle incomplete; preserve capture')
+                if a.coupler_rf:
+                    # Publish the existing canonical held-reset UART offsets
+                    # before an external passive receiver considers a trigger.
+                    # No factory/source command or firmware timing change.
+                    progress=out/'campaign-progress.json'
+                    progress.write_text(json.dumps(manifest,indent=2)+'\n')
+                    progress.replace(out/'campaign.json')
                 print('reset',sn,flush=True)
             observation_started=time.monotonic()
             until=observation_started+a.seconds; printed={sn:0 for sn in order};streaming_at=None
