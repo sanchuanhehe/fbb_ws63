@@ -620,8 +620,21 @@ static void rx_drain_tests(void)
     /* Admission from the first callback closes further copies/callbacks but
      * cannot retire its currently borrowed tail or a second queued copy. */
     unsigned before=callbacks;ws63_native_stats a,z;ws63_native_iob_stats(&a);
-    interrupt_feed();interrupt_feed();drain_in_callback=1;
+    interrupt_feed();interrupt_feed();
+    ws63_rx_fault_state frozen,canary_fault;memset(&canary_fault,0xa5,sizeof(canary_fault));frozen=canary_fault;
+    assert(ws63_native_iob_rx_fault_read(3,12,&frozen)==AUDIO_E_STALE && !memcmp(&frozen,&canary_fault,sizeof(frozen)));
+    rx_tid=16;assert(ws63_native_iob_rx_fault_read(3,11,&frozen)==AUDIO_E_CONTEXT);rx_tid=15;
+    in_irq=1;assert(ws63_native_iob_rx_fault_read(3,11,&frozen)==AUDIO_E_CONTEXT);in_irq=0;
+    assert(!memcmp(&frozen,&canary_fault,sizeof(frozen)));
+    assert(ws63_native_iob_rx_fault_read(3,11,&frozen)==AUDIO_OK);
+    assert(frozen.generation==11 && frozen.epoch==1 && frozen.handle==3 && frozen.task==15 &&
+        frozen.stats.used==2 && frozen.points==2 && frozen.custody.borrowed==0 &&
+        frozen.point[0].generation==11 && frozen.point[1].epoch==1 &&
+        frozen.point[0].slot==frozen.tail && frozen.head==(frozen.tail+2u)%AUDIO_RX_SLOTS);
+    ws63_native_iob_stats(&z);assert(z.used==2 && z.delivered==a.delivered && callbacks==before);
+    drain_in_callback=1;
     assert(ws63_native_iob_poll()==AUDIO_OK && callbacks==before+1);drain_in_callback=0;
+    assert(frozen.stats.used==2 && frozen.points==2); /* immutable owned value after drain */
     t=callback_drain;assert(ws63_native_iob_rx_drain_quiescent(&t)==AUDIO_OK);
     interrupt_feed();
     fill();uint8_t message[32]={0};message[12]=3;message[22]=(uint8_t)length;

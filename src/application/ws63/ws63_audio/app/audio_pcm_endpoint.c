@@ -14,6 +14,13 @@
 #include "ws63_host_stack.h"
 #include "ws63_native_deadline.h"
 #include "ws63_native_tx.h"
+#ifdef WS63_AUDIO_PCM_FAULT_LIVE
+#include "ws63_fault_live.h"
+#if !defined(WS63_AUDIO_PCM_BODY_PERIODIC) || !WS63_AUDIO_PCM_RESTART || defined(WS63_AUDIO_PCM_COLD_CONTROL)
+/* WS63_AUDIO_PCM_RESTART is supplied by the build, before the fallback below. */
+#error Live fault metadata requires retained periodic BODY/non-cold restart
+#endif
+#endif
 #include "ws63_pcm_source.h"
 #if defined(WS63_AUDIO_PCM_SOURCE_JOBS) || defined(WS63_AUDIO_PCM_SUBMIT_DRAIN) || defined(WS63_AUDIO_PCM_CONTROL_DUE)
 #include "ws63_native_work.h"
@@ -222,6 +229,9 @@ typedef struct {
     pcm_first_failure first_failure;
     audio_core_fault_observation core_fault;
     audio_result core_fault_result;
+#ifdef WS63_AUDIO_PCM_FAULT_LIVE
+    ws63_fault_live live_fault;
+#endif
     uint64_t source_alignment_deadline,source_producer_us;
     unsigned source_alignment_pending,source_origin_wait;
     uint32_t next,submitted,skipped,rejected,received,bad,duplicates,sent,tx_error,consumed,zero,irq;
@@ -943,9 +953,66 @@ static void bad_pcm_record(unsigned lane,unsigned reason,audio_stream_handle h,
         s->crc=crc32(p,length);
     }
 }
+#ifdef WS63_AUDIO_PCM_FAULT_LIVE
+static __attribute__((noinline)) void fault_live_report(const pcm_endpoint_state *e)
+{
+    const ws63_fault_live *v=&e->live_fault;
+    osal_printk("[AUDIOPCM] FAULT_LIVE_SCOPE version=1 parent=%u session=%u node=%u seen=%u stream=%u core=%u event=%u op=%u state=%u result=%d channel=%d rx=%d host=%d before_us=%llu after_us=%llu scope=fault-task-before-native-cleanup-after-public-RX-clear irq=0\r\n",
+        e->parent_generation,e->session,e->node,v->seen,v->stream,v->core_generation,v->event_type,v->operation,v->public_state,v->result,
+        v->channel_result,v->rx_result,v->host_result,(unsigned long long)v->before_us,(unsigned long long)v->after_us);
+    if(!v->seen || v->channel_result!=AUDIO_OK)return;
+    osal_printk("[AUDIOPCM] FAULT_LIVE_CHANNEL parent=%u stream=%u native=%u rx_epoch=%u ready=%u busy=%u working=%u receiving=%u transmitting=%u closed=%u map_pending=%u lost=%u queued=%u inflight=%u streaming=%u associated=%u seen=%u pushed=%u failed=%u stopped=%u stale=%u invalid=%u irq=0\r\n",
+        v->parent,v->stream,v->native_epoch,v->rx_epoch,v->ready,v->busy,v->working,v->receiving,v->transmitting,v->receive_closed,v->map_pending,v->radio_lost,
+        v->owner_queued,v->owner_inflight,v->owner_streaming,v->owner_associated,v->rx_seen,v->rx_pushed,v->rx_failed,v->rx_stopped,v->rx_stale,v->rx_invalid);
+    if(v->rx_result==AUDIO_OK) {
+        const ws63_rx_fault_state *r=&v->rx;
+        osal_printk("[AUDIOPCM] FAULT_LIVE_RX parent=%u stream=%u generation=%u epoch=%u cookie=%u task=%u handle=%u acb=%u fault=%d active=%u paused=%u held=%u stop=%u stopping=%u dead=%u parent_dead=%u polling=%u head=%u tail=%u used=%u high=%u points=%u irq=0\r\n",
+            v->parent,v->stream,r->generation,r->epoch,r->cookie,r->task,r->handle,r->parent,r->fault,r->active,r->paused,r->held,r->stop,r->stopping,r->dead,r->parent_dead,r->polling,
+            r->head,r->tail,r->stats.used,r->stats.high_water,r->points);
+        osal_printk("[AUDIOPCM] FAULT_LIVE_RX_TOTAL parent=%u stream=%u descriptors=%u errors=%u copied=%u delivered=%u full=%u stale=%u blocked=%u retired=%u cancelled=%u borrowed=%u saturated=%u irq=0\r\n",
+            v->parent,v->stream,r->stats.rx_descriptors,r->stats.rx_error_frames,r->stats.queued,r->stats.delivered,r->stats.overflow,r->stats.stale_rx,
+            r->stats.rx_paused_descriptors,r->custody.copy_retired,r->custody.copy_cancelled,r->custody.borrowed,r->custody.saturated);
+        for(unsigned n=0;n<r->points && n<3;n++) {
+            const ws63_rx_fault_point *p=&r->point[n];
+            osal_printk("[AUDIOPCM] FAULT_LIVE_FIFO parent=%u stream=%u row=%u slot=%u generation=%u epoch=%u handle=%u bytes=%u event=%u group=%u raw_status=%u metadata=%u base=%llu enq_before_us=%llu enq_after_us=%llu deq_us=%llu irq=0\r\n",
+                v->parent,v->stream,n,p->slot,p->generation,p->epoch,p->handle,p->length,p->event,p->group,p->status,p->metadata_valid,
+                (unsigned long long)p->native_base,(unsigned long long)p->enqueue_before_us,(unsigned long long)p->enqueue_after_us,(unsigned long long)p->dequeued_us);
+        }
+    }
+    const ws63_native_tx_stats *t=&v->tx;
+    osal_printk("[AUDIOPCM] FAULT_LIVE_TX parent=%u stream=%u submitted=%u programmed=%u returned=%u collected=%u cancelled=%u expired=%u free=%u queued=%u inflight=%u done=%u txpd=%u buffers=%u paused=%u irq=0\r\n",
+        v->parent,v->stream,t->submitted,t->programmed,t->returned,t->collected,t->cancelled,t->expired,t->free,t->queued,t->inflight,t->completed,t->reserved_txpd,t->reserved_buffers,t->paused);
+    if(v->host_result==AUDIO_OK) {
+        const ws63_host_snapshot *h=&v->host;
+        osal_printk("[AUDIOPCM] FAULT_LIVE_HOST parent=%u stream=%u captured_us=%llu enq_begin_us=%llu enq_end_us=%llu enter_us=%llu previous_exit_us=%llu post=%u previous_post=%u running=%u pending=%u dirty=%u stage=%u stage_post=%u stage_begin_us=%llu marks=%u errors=%u history_used=%u history_errors=%u irq=0\r\n",
+            v->parent,v->stream,(unsigned long long)h->captured_us,(unsigned long long)h->enqueue_begin_us,(unsigned long long)h->enqueue_end_us,
+            (unsigned long long)h->host_enter_us,(unsigned long long)h->previous_exit_us,h->post,h->previous_post,h->running,h->pending,h->dirty,h->stage,h->stage_post,
+            (unsigned long long)h->stage_begin_us,h->stage_marks,h->stage_errors,h->history.used,h->history.errors);
+        for(unsigned n=0;n<h->history.used && n<WS63_HOST_HISTORY_POINTS;n++) {
+            const ws63_host_stage_point *p=&h->history.points[n];
+            osal_printk("[AUDIOPCM] FAULT_LIVE_HOST_POINT parent=%u stream=%u row=%u post=%u at_us=%llu stage=%u mark=%u irq=0\r\n",
+                v->parent,v->stream,n,h->history.post,(unsigned long long)p->at_us,p->stage,p->mark);
+        }
+    }
+}
+#endif
 static void event_inner(const audio_event *e)
 {
     if(!callback_context())return;
+#ifdef WS63_AUDIO_PCM_FAULT_LIVE
+    /* Only one already-raised task FAULT, before any logging/cancel/stack scan.
+     * Public RX was already cleared by core control_poll; native is NOT drained
+     * here. Keep that boundary explicit instead of calling this core-atomic. */
+    if(e->type==AUDIO_EVENT_FAULT && !endpoint.live_fault.seen) {
+        ws63_fault_live *v=&endpoint.live_fault;memset(v,0,sizeof(*v));
+        v->seen=1;v->parent=endpoint.parent_generation;v->stream=endpoint.tx.generation;
+        v->core_generation=e->generation;v->event_type=e->type;v->operation=e->operation;
+        v->public_state=e->state;v->result=e->result;v->before_us=uapi_tcxo_get_us();
+        v->rx_result=v->host_result=AUDIO_E_STATE;
+        v->channel_result=audio_service_session_fault_live(v->parent,v->stream,v);
+        v->after_us=uapi_tcxo_get_us();
+    }
+#endif
     if(e->type==AUDIO_EVENT_SYNC) {
         if(endpoint.phase!=STREAM || endpoint.trace_end || e->generation!=endpoint.trace_generation ||
            e->state!=AUDIO_STREAMING || endpoint.sync_count==UINT32_MAX) {
@@ -2146,6 +2213,9 @@ audio_result audio_pcm_endpoint_fault_source_flush(uint32_t retired_parent_gener
             i,PCM_REPORT_CAPACITY,retired_reports.dropped);
 #if PCM_FAULT_STREAM_HISTORY
         fault_stream_report(&retired_reports.slots[i].streams,e,retired_reports.slots[i].captured,emitted);
+#endif
+#ifdef WS63_AUDIO_PCM_FAULT_LIVE
+        fault_live_report(e);
 #endif
         retired_reports.slots[i].source_emitted=1;
 #ifdef WS63_AUDIO_PCM_BODY_PERIODIC

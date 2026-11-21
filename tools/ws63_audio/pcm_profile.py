@@ -16,6 +16,7 @@ TRANSPORT_REVISIONS+=('native_cancel_trace_version',)
 TRANSPORT_REVISIONS+=('native_cancel_source_version',)
 TRANSPORT_REVISIONS+=('pcm_tx_mcs_version',)
 TRANSPORT_REVISIONS+=('pcm_fault_stream_version',)
+TRANSPORT_REVISIONS+=('pcm_fault_live_version',)
 
 
 def cancel_source_policy(build):
@@ -923,6 +924,10 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
         allowed=(0,1,2,3,4) if key=='pcm_retired_report_version' else (0,1,2) if key in ('pcm_tx_prepare_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_selected_parent_version') else (0,1)
         if any(type(v) is not int or v not in allowed for v in values) or len(set(values))!=1:
             raise ValueError('matching typed native transport revisions required')
+    if any(b.get('pcm_fault_live_version',0) and (not periodic_body or
+        b.get('pcm_fault_stream_version')!=1 or b.get('pcm_body_host_history_version')!=1 or
+        b.get('pcm_rx_admission_trace_version')!=1) for b in expected.values()):
+        raise ValueError('fault-event native snapshot requires existing retained BODY and Host/RX history')
     if any(b.get('native_rx_custody_version',0) and
         (b.get('pcm_session_audit') is not True or b.get('service_channel_audit') is not True or
          type(b.get('native_rx_drain_version')) is not int or b['native_rx_drain_version']!=1) for b in expected.values()):

@@ -292,6 +292,39 @@ static audio_result rx_quiet(const binding *b)
 }
 static int rx_healthy(const binding *b)
 { return !b->fault && !b->stop_requested && !b->terminating && child_live(b) && parent_live(b); }
+audio_result ws63_native_iob_rx_fault_read(uint16_t h,uint32_t g,ws63_rx_fault_state *out)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!g || !out)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();audio_result r;binding *b=rx_owner(h,g,&r);
+    if(b) {
+        if(rx_overlap(out,sizeof(*out),links,sizeof(links)) || rx_overlap(out,sizeof(*out),queue,sizeof(queue)) ||
+           rx_overlap(out,sizeof(*out),&stats,sizeof(stats)) || rx_overlap(out,sizeof(*out),&custody,sizeof(custody)))r=AUDIO_E_ARGUMENT;
+        else if(head>=AUDIO_RX_SLOTS || tail>=AUDIO_RX_SLOTS || stats.used>AUDIO_RX_SLOTS ||
+                head!=(tail+stats.used)%AUDIO_RX_SLOTS)r=AUDIO_E_DATA;
+        if(r==AUDIO_OK) {
+            memset(out,0,sizeof(*out));
+            out->generation=g;out->epoch=b->stream_epoch;out->cookie=b->cookie;out->task=(uint32_t)b->rx_task;
+            out->fault=b->fault;out->handle=h;out->parent=b->acb;out->head=head;out->tail=tail;
+            out->active=b->active;out->paused=b->rx_paused;out->held=b->rx_held;out->stop=b->rx_stop;
+            out->stopping=b->stop_requested;out->dead=b->dead;out->parent_dead=b->parent_dead;out->polling=polling;
+            out->stats=stats;
+            /* Same IRQ scope; this reader only fills derived custody gauges. */
+            (void)ws63_native_iob_rx_custody_read(&out->custody);
+            for(unsigned n=0;n<stats.used;n++)if(n<2 || n+1u==stats.used) {
+                uint16_t i=(uint16_t)((tail+n)%AUDIO_RX_SLOTS);const ws63_native_rx *p=&queue[i];
+                ws63_rx_fault_point *q=&out->point[out->points++];
+                q->native_base=p->native_base;q->generation=p->generation;q->epoch=p->stream_epoch;
+                q->slot=i;q->handle=p->handle;q->length=p->length;q->event=p->native_event;
+                q->group=p->group_counter;q->status=p->status;q->metadata_valid=p->metadata_valid;
+#if defined(WS63_AUDIO_PCM_ZERO_TRACE) || defined(WS63_AUDIO_PCM_RX_ADMISSION_TRACE)
+                q->enqueue_before_us=p->enqueue_before_us;q->enqueue_after_us=p->enqueue_after_us;q->dequeued_us=p->dequeued_us;
+#endif
+            }
+        }
+    }
+    osal_irq_restore(k);return r;
+}
 static binding *rx_token(const ws63_native_rx_drain *t,audio_result *r)
 {
     binding *b=rx_owner(t->handle,t->generation,r);

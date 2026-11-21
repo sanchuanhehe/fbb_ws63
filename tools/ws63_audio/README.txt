@@ -8975,3 +8975,21 @@ CRC-valid LQI. Post-FEC scalar CRC audit observes unchanged model output, restor
 its function immediately and never changes CRC/decoder result. Synthetic3cases
 prove plumbing only. RF actual event/channel, MIC/decrypt and exact TX/RX join
 remain independent requirements. Read raw carrier/candidate and failure data.
+
+FAULT task metadata (default OFF; no new media queue):
+  build_audio.py OLD_MATCHING_BODY_ARGS --pcm-fault-live
+Requires retained secure PSK4M BODY restart and existing Host stage/history/RX
+admission trace. Paired typed pcm_fault_live_version1; no policy/wire changes.
+Captures existing native FIFO/TX/Host metadata once on FAULT before logging,
+after public core RX clear; reports only through parked retirement output.
+See docs/ws63_audio/endpoint-rearm.txt for ownership and evidence boundary.
+  python3 tools/ws63_audio/fault_live_evidence.py SELECTED_UART NEW_JSON
+Input raw UART; creates new JSON only, SHA and per-check results; no devices,
+flash, reset, UART writes, keys or PCM extraction. Exit1 if absent/truncated/
+wrong identity/ring/incomplete or missing parent-retired output evidence;
+snapshot_complete can still distinguish a complete value without that output
+receipt. No root-cause/RF/recovery/media acceptance is inferred.
+  PYTHONPATH=tools/ws63_audio python3 -m unittest test_fault_live_evidence test_fault_stream_history
+Actual C targets test_native,test_native_rx_flow,test_fault_live; last exercises
+real endpoint/core with native/Host getter fixtures, not hardware. Build tool
+creates firmware but does not flash/reset; hardware remains explicit campaign.

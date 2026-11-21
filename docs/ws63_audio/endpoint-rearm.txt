@@ -344,3 +344,51 @@ CPU恢复；不是正常第二代STOP/RELEASE、再次START或自动恢复通过
   Next replace intrusive startup arming with default-OFF once-on-existing-FAULT
   task callback metadata, before endpoint logging/native cleanup, after public
   core RX clear. Existing parked retirement output only; no media policy edits.
+
+2026-11-21 once-on-FAULT task metadata (default OFF --pcm-fault-live)
+  Purpose: distinguish original G301 generation2 formalRX0 from lifetime FIFO
+  full18 without another intrusive startup halt. Actual existing event_inner
+  copies before EVENT logging/deadline cancel/stack scan; public core already
+  FAULTED and RX-cleared. Backend-origin FAULT may already have changed native
+  state. This is NOT core-atomic, pre-public-clear or an RF timestamp.
+  Exact parent/session/stream/core generations and capture before/after clocks
+  are separate. IRQ-scoped service getter reads owned channel/AS counters,
+  exact-task native binding/ring and TX stats plus existing bounded Host history.
+  Native getter copies metadata only from tail/second/last distinct occupied
+  slots (<=3), no PCM/key/EM/ROM/pointer following or queue progression. Rejects
+  wrong task/generation/ISR, overlapping output or invalid ring, without writes.
+  One endpoint-owned value copied into existing retirement slot on rearm; no
+  second task/media queue. Existing parked/native/security/parent-quiet gates
+  precede FAULT_LIVE_SCOPE/CHANNEL/RX/RX_TOTAL/FIFO/TX/HOST/HOST_POINT output.
+  Partial getter failure remains explicit, cannot be complete evidence. Native
+  totals are lifetime aggregates; FIFO epochs may expose old queued copies.
+  Do not turn full or stale counts into per-generation air-loss attribution.
+  Capture wall interval bounds measured local overhead, not CPU/IRQ or future
+  worst-case. Public cleared RX cannot be reconstructed from this snapshot.
+  Header static cap2560B; actual host sizeof1680B. Endpoint/retirement slots
+  replicate the value; target SRAM/stack increment still requires SDK map/ELF
+  audit before freeze. No media wire/address/cache/r1/2ms/credit/slot change.
+  Retains align4, EM overlap/capacity/MIC checks, original address restoration,
+  safe retirement and UNCONFIRMED semantics.
+
+  Software verification artifacts/ws63-audio/fault-live-20261121-r1/: four
+  clang22 ASan/UBSan/LSan tests pass (native ABI + native flow actual C getters;
+  existing fault-stream endpoint; new fault-task-before-log/retired-only output).
+  Actual endpoint/core reporter output for both nodes independently parsed; its
+  native/Host service getter is a FIXTURE, not real service wrapper/hardware.
+  Native getter ring tests exercise actual C separately. Eight Python tests
+  pass (3 live including boundary mutations,5 retained history). Old quality
+  observer not relaxed. GCC16 missing sanitizer runtime and sandbox LSan ptrace
+  failures retained; clang existing runtime and escalated tests pass.
+  Reproduce: CCACHE_DISABLE=1 CC=/usr/bin/clang cmake -S src/application/ws63/
+  ws63_audio -B /tmp/ws63-fault-live-clang -DAUDIO_SANITIZERS=ON; build targets
+  test_native/test_native_rx_flow/test_fault_stream_history/test_fault_live;
+  ctest -R 'native_iob_abi_model|native_iob_rx_flow_observation_model|fault_freezes_completed_and_partial_source_generations|fault_live_before_log_and_retired_only_output'.
+  PYTHONPATH=tools/ws63_audio python3 -m unittest test_fault_live_evidence test_fault_stream_history
+  python3 tools/ws63_audio/fault_live_evidence.py SELECTED_UART NEW_JSON
+  The tool is offline, preserves source SHA, separates snapshot completeness
+  from parent-retired output evidence, and never grants media/root cause/RF/
+  recovery acceptance. New SDK and hardware still NOT executed at this node.
+  Next build same8db command plus only --pcm-fault-live, compare source/flags/
+  static/frame budgets, then freeze finite unprobed301/305 role test and execute
+  at quiet boundary. Do not extend pure-model work instead of ready hardware.

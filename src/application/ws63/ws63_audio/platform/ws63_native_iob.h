@@ -74,6 +74,26 @@ typedef struct {
     uint32_t queued,delivered,used,borrowed,active_bindings;
 } ws63_native_rx_custody;
 audio_result ws63_native_iob_rx_custody_read(ws63_native_rx_custody *out);
+/* Fault-event task snapshot of the owned SRAM ring, not a radio observation.
+ * Three metadata positions: tail, second (if present), last (if distinct).
+ * No payload/pointers/EM access, queue progress or lifetime authority. */
+typedef struct {
+    uint64_t native_base,enqueue_before_us,enqueue_after_us,dequeued_us;
+    uint32_t generation,epoch;
+    uint16_t slot,handle,length,event,group,status;
+    uint8_t metadata_valid;
+} ws63_rx_fault_point;
+typedef struct {
+    uint32_t generation,epoch,cookie,task;
+    audio_result fault;
+    uint16_t handle,parent,head,tail;
+    uint8_t active,paused,held,stop,stopping,dead,parent_dead,polling,points;
+    ws63_native_stats stats;
+    ws63_native_rx_custody custody;
+    ws63_rx_fault_point point[3];
+} ws63_rx_fault_state;
+/* Exact task/binding/generation; all failures leave output unchanged. */
+audio_result ws63_native_iob_rx_fault_read(uint16_t,uint32_t,ws63_rx_fault_state *);
 /* Diagnostic lifetime aggregate across owned bindings, not application RX or
  * RF timestamps. Enabled only in the explicit1440B session candidate. Gate is
  * the FIRST failed check in the existing lazy callback-admission predicate. */

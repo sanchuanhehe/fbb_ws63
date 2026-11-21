@@ -1119,6 +1119,7 @@ def main():
     p.add_argument('--pcm-body-media-update',action='store_true',help='isolated retained standard BODY: reuse normal phase-only MEDIA installer and accepted SDU axes; no full geometry/AUTO claim')
     p.add_argument('--pcm-body-psk4m',action='store_true',help='explicit secure320B periodic BODY on the existing PSK4M/MCS10 native association; normal OPEN derives airtime/A/R, not AUTO or RF qualification')
     p.add_argument('--pcm-tx-mcs',action='store_true',help='isolated PSK4M BODY: copy admitted SED modulation/coding into each owned TXPD before native queue publication')
+    p.add_argument('--pcm-fault-live',action='store_true',help='once on task FAULT before logging: freeze existing native FIFO/TX/Host metadata for retired-only output; no policy change')
     p.add_argument('--pcm-tx-reject-cost',action='store_true',help='isolated BODY MEDIA: same IRQ collector, bounded first16-attempt rejection coverage and switch-in task identity; no policy change')
     p.add_argument('--pcm-rx-clock-trace',action='store_true',help='RX-only failure-stage metadata on explicit PSK4M BODY; same256-poll clock, no retry or policy change')
     p.add_argument('--pcm-source-slack',action='store_true',help='default-OFF local source objective: maximize residual budget within the unchanged accepted collection/RX windows')
@@ -1162,6 +1163,7 @@ def main():
             'service_channel','pcm_session','startup_policy','iob_open_lead_events','parent_timeout_ms','pcm_duration_ms',
             'pcm_idle_timeout','pcm_source_slack','pcm_source_trace_defer','pcm_defer_source_arm','pcm_publish_atomic','pcm_tx_controller_first','pcm_internal_handoff','pcm_prepared_tx_first','pcm_body_periodic','pcm_body_due_first','pcm_stop_cancel','pcm_client_radio_role','pcm_host_continuation','pcm_controller_clock_capture','pcm_controller_clock_use','pcm_relay_source','pcm_post_tx_cost','pcm_source_handoff','pcm_restart','pcm_tx_checked_copy','pcm_rx_checked_copy','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us','pcm_pre_tx_ingress','pcm_tx_native_frontier','pcm_source_priority','pcm_body_control_service','pcm_tx_irq_cost','pcm_ready_project','pcm_host_stages','pcm_host_history'}
         allowed.add('pcm_tx_mcs')
+        allowed.add('pcm_fault_live')
         if not a.pcm_rx_controller_clock and a.pcm_controller_clock_capture!=a.pcm_controller_clock_use:
             p.error('periodic BODY clock experiment requires the paired existing Controller capture+provider')
         if a.pcm_psk4m!=a.pcm_body_psk4m or a.pcm_body_psk4m and any((a.pcm_input_single_lock,a.pcm_controller_clock_use,a.pcm_tx_block_start)):
@@ -1366,6 +1368,8 @@ def main():
         p.error('--pcm-tx-checked-copy requires secure1440B or exact retained BODY restart')
     if a.pcm_tx_mcs and not (a.pcm_body_psk4m and a.pcm_body_restart and a.pcm_tx_envelope):
         p.error('--pcm-tx-mcs requires secure PSK4M BODY restart and existing TX envelope observation')
+    if a.pcm_fault_live and not (a.pcm_body_psk4m and a.pcm_body_restart and a.pcm_host_history and a.pcm_host_stages and a.pcm_rx_admission_trace):
+        p.error('--pcm-fault-live requires retained secure PSK4M BODY with existing Host/R1/RX history')
     if a.pcm_service_timing and not a.pcm_body_periodic and (not a.pcm_tx_checked_copy or a.pcm_1440_event_margin!='first1' or
         a.pcm_wrong_key_role is not None or a.pcm_gpio_trace or a.pcm_recovery or
         (a.pcm_restart and not (a.pcm_timed_restart or a.pcm_retained_restart)) or a.pcm_reconfigure or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node):
@@ -1553,6 +1557,7 @@ def main():
     env['WS63_AUDIO_PCM_RX_CHECKED_COPY']=str(int(a.pcm_rx_checked_copy))
     env['WS63_AUDIO_PCM_TX_CHECKED_COPY']=str(int(a.pcm_tx_checked_copy))
     env['WS63_AUDIO_PCM_TX_MCS_FROM_SED']=str(int(a.pcm_tx_mcs))
+    env['WS63_AUDIO_PCM_FAULT_LIVE']=str(int(a.pcm_fault_live))
     env['WS63_AUDIO_PCM_TX_NATIVE_FRONTIER']=str(int(a.pcm_tx_native_frontier))
     env['WS63_AUDIO_PCM_READY_PROJECT']=str(int(a.pcm_ready_project))
     env['WS63_AUDIO_PCM_TX_IRQ_COST']=str(int(a.pcm_tx_irq_cost))
@@ -2517,6 +2522,7 @@ def main():
         'pcm_tx_acceptance_audit':media_session,
         'pcm_tx_checked_copy_experiment':a.pcm_tx_checked_copy,
         'pcm_tx_mcs_version':int(a.pcm_tx_mcs),
+        'pcm_fault_live_version':int(a.pcm_fault_live),
         'pcm_service_timing_experiment':a.pcm_service_timing,
         'pcm_source_budget_experiment':a.pcm_source_budget,
         'pcm_source_jobs_audit':a.pcm_source_jobs,

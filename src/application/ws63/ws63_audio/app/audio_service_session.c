@@ -25,6 +25,9 @@ static audio_as_owner owner;
 #include "audio_channel_map_report.h"
 #include "ws63_native_tx.h"
 #include "ws63_native_work.h"
+#ifdef WS63_AUDIO_PCM_FAULT_LIVE
+#include "ws63_fault_live.h"
+#endif
 #ifdef WS63_AUDIO_PCM_SCHEDULE_TRACE
 #include "ws63_schedule_trace.h"
 #endif
@@ -2785,4 +2788,30 @@ void audio_service_session_abort_at(uint32_t parent,uint32_t stream,audio_result
        !channel.backend_fault_site)channel.backend_fault_site=site;
     audio_service_session_abort(reason); /* Original cleanup, even if metadata mismatches. */
 }
+#ifdef WS63_AUDIO_PCM_FAULT_LIVE
+audio_result audio_service_session_fault_live(uint32_t parent,uint32_t stream,ws63_fault_live *out)
+{
+    if(osal_in_interrupt() || session_task!=osal_get_current_tid())return AUDIO_E_CONTEXT;
+    if(!out || !parent || !stream)return AUDIO_E_ARGUMENT;
+    uintptr_t p=(uintptr_t)out,c=(uintptr_t)&channel,o=(uintptr_t)&owner;
+    if((p<=c?c-p<sizeof(*out):p-c<sizeof(channel)) ||
+       (p<=o?o-p<sizeof(*out):p-o<sizeof(owner)))return AUDIO_E_ARGUMENT;
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(!channel.bound || channel.generation!=parent || channel.stream_generation!=stream || owner.generation!=parent)r=AUDIO_E_STALE;
+    else {
+        out->native_epoch=channel.native.epoch;out->rx_epoch=channel.rx_epoch;
+        out->owner_queued=owner.queued;out->owner_inflight=owner.inflight;
+        out->owner_streaming=owner.streaming;out->owner_associated=owner.associated;
+        out->ready=channel.ready;out->busy=channel.busy;out->working=channel.working;
+        out->receiving=channel.receiving;out->transmitting=channel.transmitting;
+        out->receive_closed=channel.local_receive_closed;out->map_pending=channel.parent_update_pending;out->radio_lost=channel.radio_lost;
+        out->rx_seen=channel.rx_seen;out->rx_pushed=channel.rx_pushed;out->rx_failed=channel.rx_push_failed;
+        out->rx_stopped=channel.rx_stopped;out->rx_stale=channel.stale_media_rx;out->rx_invalid=channel.invalid_media_rx;
+        out->rx_result=ws63_native_iob_rx_fault_read(channel.native.handle,parent,&out->rx);
+        ws63_native_tx_stats_get(&out->tx);
+        out->host_result=ws63_native_work_snapshot(&out->host);
+    }
+    osal_irq_restore(key);return r;
+}
+#endif
 #endif
