@@ -7370,3 +7370,9 @@ prepare/stop恢复原8MS/s/3MHz/2450MHz/50dB/ALERT，队列空、探头已释放
 新SDK/实板0，下一两SDK真实尾转移/栈审计→pcm-cancel-source.json固定两角色0重试，
 当前仍用rx-last-good round01真实receipt/ELF先静止核查，不续旧ABBA。详native-event-
 anomaly.md/cancel-source-software-20261121-r1。原质量FAIL、RF309授权待答及M0～M5保留。
+
+e87529c2 CANCEL来源两SDK各80真实链接审计过，wrapper恢复原node/RA后尾跳ROM139f00，
+五处RAM接入已核。组件SRAM输入157148B(+184)、OPEN2912不增，capture32/wrapper16/
+getter32/report160；非完整IRQ/ROM/WCET界。真实两板旧A静止/CPU恢复已核，下一立即
+固定两角色0重试HIL，沿用原门禁/时间和MEDIA参数；不续旧ABBA，不称旧CANCEL根因已解。
+身份/命令/哈希见native-event-anomaly.md及cancel-source-sdk-20261121-r1。goal ACTIVE。

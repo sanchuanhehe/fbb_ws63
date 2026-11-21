@@ -518,3 +518,26 @@ python3 -m unittest discover -s tools/ws63_audio -p test_cancel_source.py -v
 下一两SDK实际审计/冻结后，直接按configs/pcm-cancel-source.json两角色各1轮、每端
 2×3s/40s观察/0重试执行；仍用原all-normal和安全退休门禁。没有新的CANCEL时不盲
 追加复现，不把本支线设为完整协议/RF主线的长期前置。M0～M5及高目标保持ACTIVE。
+
+### e87529c2 两份 SDK 实际冻结（尚未烧录）
+
+两SDK各80项真实链接审计过，源码副本与本工作树参与文件相同。相对旧CANCEL原A，
+仅native_cancel_source_version=1；新出现的rx_last_good_version=0明确关闭，原MEDIA/
+strict RX/slack2等协议和时间参数不变。实际wrapper18B代码为push{ra,s0}/a1=原ra/
+s0=原node→capture→a0=s0/pop{ra,s0}→j16 ROM0x139f00；新原函数调用未替换原结果。
+五处RAM接入均核实；es_elt_cancel为尾委托，其记录RA属于上游，不能强贴该函数标签。
+
+node1 sign ef435829303bce3161921494885328cc92f798e87ea4f03297f613a9514c1b10；
+ELF ade04fbe2f3f2ecfd7100e74ad141e15a2849fee7a637957901d6d6962d9768e。
+node2 sign 5301573ae2359ea72b59541deb10fbd702fb5e6bce4ac5029109e183b989e658；
+ELF ac6ef26679ecab0277f1711d3b60c8979497cfe34f8389948d781f8e22b14267。
+实际SRAM组件输入157148B（比旧原A+184B），非全RAM/堆/Controller EM预算。所选OPEN
+2912B不增，capture32/wrapper16/getter32/source_report160B，旧cancel_report384/
+map_report528/submit224不增；是实际入口帧，不是完整ISR/ROM/异常调用链或WCET界。
+继续保留8KiB/峰值≤7KiB工程余量门禁，须看实板水位而非靠静态数字宣称根因已解。
+
+实际参数/地址/全部hash/命令/有尺寸FUNC与指令/调用返回位点在cancel-source-sdk-
+20261121-r1/{builds.json,freeze-summary.json,node*-source-entry-instructions.json}及
+stack-cancel-source-node{1,2}-20261121-r1。矩阵在readiness-cancel-source-20261121-r1。
+本次已经按当前rx-last-good round01真实receipt和旧A ELF验证两板资源静止/CPU恢复；
+当前仍T301/G305旧A，尚未烧录新候选。下一立即固定两角色0重试诊断，不追加模型矩阵。
