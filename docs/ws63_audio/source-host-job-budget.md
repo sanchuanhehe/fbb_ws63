@@ -942,3 +942,18 @@ artifacts/ws63-audio/tx-window-*；工具r1因_row还返回scope字符串而过�
 软件节点实测：完整当前C 1617/1617 ASan/UBSan/默认LSan通过；168项相关工具测试通过。
 这次是恢复原投影后、加入四个原生窗口计数的实现，不复用撤回候选的通过结果。
 TX_WINDOW_SCOPE只声明可观测入口，SDK及两板结果仍待完成；无新增支持模式或质量通过。
+
+954af78b SDK两node通过原81项链接审查；与5ae逐项构建参数相同，实际生产C/H仅
+native_tx.c/.h与audio_service_session.c三份不同（另两份测试夹具不同，未进入固件）。
+原Controller/Host所有ar成员载荷逐项完全相同；归档文件SHA不同仅为15/10个成员
+header时间戳，archive-identity.json保存完整顺序/哈希/差异，不能用整个ar摘要不同
+误称换了Controller。源库原身份和最终ELF/镜像SHA均独立保存。
+两SDK组件SRAM输入161604→161716B（+112含既有快照多份），所选OPEN2912B保持；
+submit_owned112、input_freeze48、retired tx_ledger208、reject_count0入口帧均不增。
+这不是全机内存、动态峰值或ROM/IRQ完整界；原8KiB/7KiB工程门槛保留。
+签名SHA：node1 4325899a2d68698c43705b305cfb5db452d37ec0a87a1706b91880890cd66e98；
+node2 36a56026655d70cd5b9f905869494d52038fb1edade43e5d8f082aa9509ee482。
+固定pcm-tx-window.json：G301/T305、G305/T301各一轮，两段名义3s/端，40s仅UART观察，
+0自动重试，首prehost/core/native/map/content/MCS/resource故障收齐双端状态后停止。
+这是新计数观测，不是重复投影ABBA或性能比较；不因计数闭合宣布逐帧/无线归因。
+SDK输入/ELF/map/81审查/栈/两镜像/固定方案在tx-window-20261121-r1，原旧FAIL保留。

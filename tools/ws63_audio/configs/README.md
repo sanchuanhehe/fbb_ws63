@@ -1,3 +1,11 @@
+`pcm-tx-window.json` freezes source954af78b native single-PDU cutoff diagnostics:
+G301/T305 then G305/T301,one round each,two nominal3s streams/board,40s UART
+observation,zero retries,stop on first original safety failure after both resource
+snapshots. No scheduling/format/cache/r1/2ms/credit/PHY/result changes. New counter
+metadata is not quality acceptance; old FAILs retained. Existing serial_flash and
+control_campaign WILL flash/reset301/305 after quiet preflight;309/E310 unused.
+Exact artifacts,hashes,source durations and review commands:source-host-job-budget.md.
+
 `pcm-body-rx-checked-copy.json`冻结8轮重复两角色对照，A为5f3b4924原字节RX复制，B
 仅新增`--pcm-rx-checked-copy`（identity cacheOFF）。每端两代名义3s/40s观察，时限/PHY/
 布局/credit不变；依赖、输入输出、烧录/复位及退休读回副作用见工具README.txt。

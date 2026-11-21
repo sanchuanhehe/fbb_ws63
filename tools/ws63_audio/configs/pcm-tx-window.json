@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "scope": "new finite native collection rejection attribution,not repeated projection/performance experiment",
+  "source_commit": "954af78bdf0b8fb2b04375b650dcd60ed92ef3cc",
+  "images": {
+    "b": [
+      {
+        "build": "artifacts/ws63-audio/build-tx-window-node1-20261121-r1",
+        "files": {
+          "ws63-audio-sign.bin": "4325899a2d68698c43705b305cfb5db452d37ec0a87a1706b91880890cd66e98",
+          "ws63-audio.elf": "57dca10c7c6153a556bec7878822e1afb0552f59f150409aed2b9498bec575b6",
+          "ws63-audio-app.fwpkg": "2012e2655e477cffa4707f959214063db242517578c7cda7bece79e5e290af70",
+          "controller-overlay/libbgtp.a": "ba10a42e23434a6b0261a5c9178752c07d91672086d733878193b07096ddaef4",
+          "host-overlay/libbth_gle.a": "4d3b10881efb17503a528e3a39c8d1a2da568b414987e0a4c721b3910499bcac"
+        },
+        "manifest_sha256": "9a6d3cb048a4c018ef0ce62f018d4cb24b5afd616343994b44fd0b1fa2ae1d20"
+      },
+      {
+        "build": "artifacts/ws63-audio/build-tx-window-node2-20261121-r1",
+        "files": {
+          "ws63-audio-sign.bin": "36a56026655d70cd5b9f905869494d52038fb1edade43e5d8f082aa9509ee482",
+          "ws63-audio.elf": "abf2fb107c2d176b248ce143d4a2bfcba1ba9e32cf942b42b6c64b2a71f4e684",
+          "ws63-audio-app.fwpkg": "a47fa19d9809113524df0bf327413f16db774b0ed74fa8f6af3c58a77c892951",
+          "controller-overlay/libbgtp.a": "025ef1b7937d5ab379c94d4ffc4081d0ecdc921462484665b8bb9ebe99a56fd7",
+          "host-overlay/libbth_gle.a": "8604032d7e3c9287f7ec4b64d802d0f23a53a2982b8867b5b69739b262eaab1d"
+        },
+        "manifest_sha256": "0c4234e1d7ecab93b6b60b16ae310c9112f6ea9748f5b1b0ad1914d268a28649"
+      }
+    ]
+  },
+  "rounds": [
+    {
+      "index": 1,
+      "arm": "b",
+      "T": "23121305",
+      "G": "23121301"
+    },
+    {
+      "index": 2,
+      "arm": "b",
+      "T": "23121301",
+      "G": "23121305"
+    }
+  ],
+  "nominal_source_ms_per_stream": 3000,
+  "streams": 2,
+  "UART_observation_seconds": 40,
+  "hardware_retries": 0,
+  "RF_capture": false,
+  "hold": [
+    "320B/10ms",
+    "60ms/r1/local2ms",
+    "credit2",
+    "PSK4M geometry",
+    "BODY3/align4/EM/MIC",
+    "per-PDU MCS11",
+    "source/STOP policies"
+  ],
+  "difference": "only four saturating native single-PDU cutoff counters,one retired record and manifest version; no new clock/queue/retarget/result change",
+  "gates": "stop all later rounds on first prehost/core/native/map/content/MCS/resource failure; collect both snapshots and preserve original quality FAIL",
+  "full_acceptance": false,
+  "goal_complete": false
+}
