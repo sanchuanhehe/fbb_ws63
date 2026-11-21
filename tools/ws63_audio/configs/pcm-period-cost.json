@@ -1,31 +1,31 @@
 {
   "version": 1,
-  "scope": "new exact update-target prepare wall observation,not resumption of stopped cutoff batch or a scheduling fix",
-  "source_commit": "73085dbb3248312465e844f2ea77ea44ca1352ba",
-  "firmware_feature_commit": "e39b20c9",
+  "scope": "v2 exact original EEQ push return and readback; finite hardware evidence,not exact HW or RF timing",
+  "source_commit": "7c1dd1f627ee3f9e2d7baf074a0314c6c3f4ab1d",
+  "firmware_feature_commit": "7c1dd1f6",
   "images": {
     "b": [
       {
-        "build": "artifacts/ws63-audio/build-period-cost-node1-20261121-r2",
+        "build": "artifacts/ws63-audio/build-eeq-push-node1-20261121-r1",
         "files": {
-          "ws63-audio-sign.bin": "04427fb82753504363aafebee06806dcea0eb44679d6897bbc9821bc3c09db40",
-          "ws63-audio.elf": "e8509ba061dd18bf26c98fbf308561907dfc1f6e2546b9919a97a219e590fa69",
-          "ws63-audio-app.fwpkg": "49083f4e4115fb7ffb117819d237bcc413de0ee0bccf635b0ee4619061983d3c",
-          "controller-overlay/libbgtp.a": "048d4ad1a72e191b04728fd2a04882237dc90b2748e3e4c4c87ff0688885c7eb",
-          "host-overlay/libbth_gle.a": "071cac7daf01f8e1b6fd9bccd203186f1ab8ef443f68c98c22f44f8106bb54ce"
+          "ws63-audio-sign.bin": "5ea6d7871ed35e413ff5b1e94c856bd7acd112e8239916e59892011c7fe98db1",
+          "ws63-audio.elf": "efe0874db502d180e82b0c4f36331b70755af56d85437fd1ddc5d3c45698cbc0",
+          "ws63-audio-app.fwpkg": "b1aca0d1c291b29d0f6dac258da02cbba14320a1ba81ca843313316d23a8adcd",
+          "controller-overlay/libbgtp.a": "4ded13ef48870907b3cabec2e1b91cb68bd3cba739ce8e1032827d71a04f020c",
+          "host-overlay/libbth_gle.a": "467ea744112f38f0c70be293ff1cba7192d9719eac39892bed9843647a75c476"
         },
-        "manifest_sha256": "33a873896840f8d4ac82fb146d14a2523ec4b3c3b15d0b00bd454a88e40f1133"
+        "manifest_sha256": "4b29e4f17e3b515df177379dd7328f590f6eab60cad93796c4b69c957076f9e9"
       },
       {
-        "build": "artifacts/ws63-audio/build-period-cost-node2-20261121-r2",
+        "build": "artifacts/ws63-audio/build-eeq-push-node2-20261121-r1",
         "files": {
-          "ws63-audio-sign.bin": "1ba7eef25daab68f0455a3cf3bf56d0a2421c61f77e2387053844a101eb7f0f4",
-          "ws63-audio.elf": "505c64950fe4af869a63ebf4cf6dc51776c10e28cdc9202fff1c9bf8dd9ce8bd",
-          "ws63-audio-app.fwpkg": "5deb5f4c9ead0f0199a2402afa8c6a6ff94e34a61b61931cf56e6376417a830c",
-          "controller-overlay/libbgtp.a": "0ef333f23a3a392942ed4eb513e98729970a169eeacd3af275005cdd6c8a05a0",
-          "host-overlay/libbth_gle.a": "966f0b0f6dbb3665e3bd1934d75e04c919a660b551152ee6cc920ed91a75142f"
+          "ws63-audio-sign.bin": "a483ebae09f226768400642142c724b752ca04f4ef4835efac5e33c468fc977e",
+          "ws63-audio.elf": "efab57b6b35553ec5d9f2b95b633855c7fd51e1b49dd4fc90cd6e5adacdf115d",
+          "ws63-audio-app.fwpkg": "143808ef55b8639372274d94a74546b3bb9865771da00d6199f873a0e3f82751",
+          "controller-overlay/libbgtp.a": "30975a6651085a35712e90663123fdc281d4f3459bc944c035b2564b7bb96651",
+          "host-overlay/libbth_gle.a": "398de070f57eee725db3c72e2fa072d3d40987a84998446fc13977db3468defb"
         },
-        "manifest_sha256": "7a78f508267fb5667305437466390722967d96b0c15198275a31cb1a68aade8e"
+        "manifest_sha256": "23d6a33a563e65c50a14a9efda2a452401c2b4adceb39dd71ce3f4e55a3bee43"
       }
     ]
   },
@@ -58,8 +58,11 @@
     "source/STOP policies",
     "normal+1/-1 phase transactions"
   ],
-  "difference": "only native-period-cost: five bounded TCXO marks per first effective update START; no ordinary event clock/new radio latch/queue/protocol result change",
+  "difference": "period-cost v2 only: one added TCXO after original ROM EEQ push plus bounded node/EEQ/cursor readback; both RAM relocations instrumented,all media and safety gates retained",
   "gates": "stop all later rounds on first prehost/core/native/map/content/MCS/resource failure after both resource snapshots; preserve original quality FAIL; observer cost stays included",
   "full_acceptance": false,
-  "goal_complete": false
+  "goal_complete": false,
+  "observer_version": 2,
+  "tooling_commit": "a2691f64",
+  "historical_v1_freeze": "9f118ac23; artifacts/ws63-audio/period-cost-20261121-r1/matrix-plan.json"
 }

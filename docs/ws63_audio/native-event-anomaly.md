@@ -1066,3 +1066,19 @@ version2缺失/重复/截断/错误owner/时刻/读回/overflow不通过，新�
 未知3拒绝，其它字段版本集合不变；新增both-v2正例和混合/错误版本反例。178工具
 测试再次通过。没有改固件C或SDK产物来匹配工具，仍冻结源7c的原ELF/签名，工具
 修复作为另一个提交钉住；不重复已完成SDK，也不放宽原媒体/native/安全门槛。
+
+v2双SDK正式冻结（固件源7c1dd1f6、工具修复a2691f64）。每份82项原/新增链接审查通过，
+实际强wrapper只有一次原ROM139104调用、前面已恢复incoming IRQ，三个参数来自原
+保存寄存器；一处post-push TCXO，无ISR输出/分配/radio-latch。实际窗口保存为
+original-call-arguments.json，非完整CFG/时间证明。相对254，Controller仅evt_prog_ram
+对象两UND目标改变，旧cancel别名保留；其它成员及Host对象载荷一致。GNU ar目录/
+符号索引是容器元数据，已与成员载荷分开，不能将变更索引算成所有对象变化。
+组件SRAM输入162316B（+320），OPEN所选2912B不变，新增push wrapper入口48B，原
+period_install128/start_cb208/report144不变；这些不机械相加为峰值，push在start_cb
+返回后调用。仍无全机RAM/IRQ/ROM/context/WCET上界。
+node1 sign5ea6d7871ed35e413ff5b1e94c856bd7acd112e8239916e59892011c7fe98db1；
+node2 signa483ebae09f226768400642142c724b752ca04f4ef4835efac5e33c468fc977e。
+两候选擦除上界仍3d9000，设备授权范围不扩展。复用pcm-period-cost.json记录v2两角色
+各1轮、0重试/首原安全FAIL停；旧v1冻结仍在9f118ac23和封存artifacts，不覆写。
+fresh preflight当前G301/T305旧资源0/CPU恢复；当前具备立即烧写条件。尚无本批
+新实板或RF结果，下一直接执行有限正式PCM，不以更多软件模型延期。

@@ -1,20 +1,12 @@
-`pcm-period-view.json` freezes source254ba9b2, same-call post-guard primary
-scheduler view reuse with the existing exact-cost observer unchanged. Two roles,
-one round each, two nominal3s sources/board, 40s UART observation, zero retries.
+`pcm-period-cost.json` now freezes source7c1dd1f6 / toolinga2691f64 v2:
+five existing update-target marks plus one post-original-ROM-push TCXO and
+bounded EEQ readback. Same secure320B/10ms recipe, G301/T305 then G305/T301,
+one round each,two nominal3s sources/board,40s UART observation,zero retries.
 First original safety failure stops later rounds after both resource snapshots;
-quality FAIL is retained. Dependencies/input/output follow the build_audio,
-serial_flash, control_campaign and periodic_native_snapshot tools in README.txt.
-WILL flash/reset301/305 after quiet preflight;309/E310 unused. Not a calibrated
-latency, LATE root-cause or full PCM acceptance. See native-event-anomaly.md.
-
-`pcm-period-cost.json` freezes source73085dbb/e39b20c9 exact update-target
-prepare wall diagnostics. Same retained secure320B/10ms recipe plus ONLY
---native-period-cost,five added TCXO marks per first effective normal update.
-G301/T305 then G305/T301,two nominal3s streams/board,40s UART observation,
-zero retries,first original safety failure stops later rounds after both resource
-snapshots. Marker cost retained; wrapper return is not EEQ commit or RF time.
-Existing serial_flash/control_campaign WILL flash/reset301/305 after quiet
-preflight;309/E310 unused. native-event-anomaly.md records hashes and results.
+observer cost remains included. WILL flash/reset301/305;309/E310 unused.
+Dependencies/inputs/outputs follow README.txt. Historical v1 stays in commit
+9f118ac23 and artifacts/ws63-audio/period-cost-20261121-r1/matrix-plan.json;
+old FAILs are not overwritten. Neither wrapper/push return is exact HW/RF time.
 
 `pcm-tx-window.json` freezes source954af78b native single-PDU cutoff diagnostics:
 G301/T305 then G305/T301,one round each,two nominal3s streams/board,40s UART
