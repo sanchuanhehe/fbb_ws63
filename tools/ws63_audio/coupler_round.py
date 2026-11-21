@@ -15,7 +15,7 @@ import subprocess
 import time
 from types import SimpleNamespace
 
-from coupler_rf import ROOT, program_309
+from coupler_rf import ROOT
 from control_campaign import both_native_ready, current_boot
 from passive_rx2 import reference_module, Remote, Receiver
 from periodic_native_snapshot import capture_pair_resources
@@ -27,6 +27,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('experiment', type=Path)
     parser.add_argument('index', type=int, choices=(1, 2, 3, 4))
+    parser.add_argument('--prepared-from',type=Path,
+                        help='only first acquisition after the preserved pre-UART fixed-pair admission failure; reuse verified images/precontrol, no reflash')
     args = parser.parse_args()
     experiment = args.experiment.resolve()
     if not experiment.is_relative_to(ROOT/'artifacts/ws63-audio'):
@@ -52,6 +54,20 @@ def main():
                  commands=[], flashes={}, triggers=[], hardware_retries=0,
                  RF_packets_decoded=0, exact_TX_RF_RX_joins=0,
                  safe_for_next_round=False, full_acceptance=False)
+    prepared = None
+    if args.prepared_from is not None:
+        parent = args.prepared_from.resolve()
+        if args.index != 1 or not parent.is_relative_to(ROOT/'artifacts/ws63-audio'):
+            raise ValueError('only the first never-started acquisition can reuse preparation')
+        prepared = json.loads((parent/'result.json').read_text())
+        if (prepared.get('campaign_exit') != 2 or prepared.get('triggers') != [] or
+            Path(prepared['campaign']).exists() or
+            'two authorized explicit periodic BODY capture builds required' not in (parent/'campaign.log').read_text() or
+            prepared['plan'] != row or not prepared['resources']['resources_quiet'] or
+            not prepared['resources']['CPU_resumed']):
+            raise ValueError('not the exact pre-UART preparation failure; do not retry a media trial')
+        state.update(prepared_from=str(parent),flashes=prepared['flashes'],
+                     preparation_failure_retained=True,no_reflash=True)
     def save():
         (out/'result.json').write_text(json.dumps(state, indent=2)+'\n')
     def run(label, command):
@@ -101,15 +117,29 @@ def main():
             raise RuntimeError('RX2 port differs from the qualified reference; no source programming')
         (out/'iio-before.txt').write_bytes(receiver.remote.run('iio_info').stdout)
         save()
-        receiver.capture('pre', 1048576)
-        for node, sn in ((2, row['G']), (1, row['T'])):
+        if prepared:
+            before=json.loads((args.prepared_from/'receiver/receiver.json').read_text())
+            prior=before['captures']
+            if (len(prior)!=1 or prior[0]['label']!='pre' or not prior[0]['complete'] or
+                before['boot_id']!=receiver.boot_id or before['actual']!=receiver.state['actual'] or
+                hashlib.sha256(Path(prior[0]['local_path']).read_bytes()).hexdigest()!=prior[0]['summary']['sha256']):
+                raise RuntimeError('prepared precontrol identity/configuration mismatch')
+            state['precontrol_reused']=prior[0]
+            state['precontrol_caveat']='precontrol precedes provisioning wait, not immediately adjacent; background stationarity/calibration not proven'
+            requests=[{'serial':sn,'build':builds[node],'flash_record':Path(state['flashes'][sn])/'metadata.json'} for sn,node in ((row['T'],1),(row['G'],2))]
+            q=capture_pair_resources(requests,out/'prepared-resources',body_restart=True,
+                                     fault_public=True,crypto_worker=True,coupler_rf=True)
+            if not q['resources_quiet'] or not q['CPU_resumed']:
+                raise RuntimeError('prepared actual resources not quiet; no acquisition reset')
+            save()
+        else:receiver.capture('pre', 1048576)
+        for node, sn in (() if prepared else ((2, row['G']), (1, row['T']))):
             destination = out/('flash-'+sn)
-            if sn == '23121309':
-                program_309(builds[node]/'ws63-audio-sign.bin', destination)
-            else:
-                run('flash-'+sn, [VENV, 'tools/iso_probe/serial_flash.py', sn, str(builds[node]),
+            command = [VENV, 'tools/iso_probe/serial_flash.py', sn, str(builds[node]),
                     str(destination), '--entry', 'ws63-audio', '--baud', '460800',
-                    '--flasher', str(ROOT/'artifacts/ws63-audio/host-tools-20261120-r1/hisiflash')])
+                    '--flasher', str(ROOT/'artifacts/ws63-audio/host-tools-20261120-r1/hisiflash')]
+            if sn == '23121309':command.append('--coupler-rf')
+            run('flash-'+sn, command)
             state['flashes'][sn] = str(destination)
             save()
         name = f'control-coupler-{args.index:02d}-g{row["G"][-3:]}-20261121-r1'

@@ -8829,3 +8829,16 @@ campaign to terminal/retirement. Original full quality FAIL remains. Final
 not supplied by a successful per-round result. Input/output identities and
 raw IQ/UART/status go to the given existing experiment directory. No factory
 AT, expected-payload synchronization, force-free or hardware-success synthesis.
+
+Coupler provisioning correction: periodic_body_capture_profile and replay reader
+require explicit coupler scope too; default301/305 unchanged. serial_flash.py
+now accepts --coupler-rf ONLY for301/309 ws63-audio with both exact candidate
+and exact matching original FWPKG hashes. Other serial profiles remain denied.
+Future coupler_round provisioning reuses this normal ROM-loader flasher; raw
+SWD program_309 remains exact-range restoration/fallback, never in parallel.
+--prepared-from SETUP_ROUND is restricted to round1's preserved pre-UART
+exit2 fixed-pair admission failure, no campaign/triggers and quiet resources.
+It reuses the verified firmware/precontrol into a fresh acquisition directory,
+not a retry of a radio trial. It is rejected for an attempted media window;
+records the nonadjacent quiet-control limitation. Default execution never
+resumes or overwrites an existing round directory.

@@ -446,9 +446,10 @@ def periodic_body_profile(build):
         physical_bound_verified=False,full_acceptance=False)
 
 
-def periodic_body_capture_profile(expected):
+def periodic_body_capture_profile(expected,*,coupler_rf=False):
     """Explicit secure periodic capture admission; never ordinary acceptance."""
-    if (not isinstance(expected,dict) or set(expected)!={'23121301','23121305'} or
+    pair={'23121301','23121309'} if coupler_rf is True else {'23121301','23121305'}
+    if (type(coupler_rf) is not bool or not isinstance(expected,dict) or set(expected)!=pair or
         any(not isinstance(b,dict) for b in expected.values())):
         raise ValueError('two authorized explicit periodic BODY capture builds required')
     if any(type(b.get('node')) is not int for b in expected.values()) or sorted(b['node'] for b in expected.values())!=[1,2]:

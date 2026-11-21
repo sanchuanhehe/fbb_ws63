@@ -4562,3 +4562,31 @@ f6f7cf1bb603b475d5d1984a26c360344d73f2d2bf72beb390a5eade59e85c2f；89项输入�
 无线及原SDK不变，仅登记授权和准确范围。Cu本地发射/天线侧入射分别判定，仍沿用
 厂家准确型号目录及AD9361额定预算、逐频S参数缺失边界，不把增益当输入保护。
 下一重核owner后执行已有OEM RAM交接和原被动首批，结束恢复309应用与生产E310。
+
+### 2026-11-21 首轮准备写入成功；采集前残留固定配对准入拒绝
+
+原round-01先完成一个pre1048576复样本，无媒体IQ。309 SWD应用写入终态0，
+同范围回读e3879cb4...与冻结node2加擦除padding逐字节相同，CPU running；实际
+写入923.261719s/1.828KiB/s，另验证87.253525s、整区读回87.629265s。无working
+area的提示后使用现有回退验证成功，不把提示隐藏。两份原始驱动备份保留0600。
+301串口写入也exit0。随后control_campaign在打开Session/正式采集复位之前，
+被periodic_body_capture_profile残留301/305固定集合拒绝，exit2；无campaign目录/
+正式复位命令或媒体触发。两板实际ELF资源快照quiet/CPU恢复，RX2同boot属性恢复。
+烧录后自主固件的未采集历史不当作本轮可审计PCM源时长或成功，不据此报IOB通过。
+
+失败完整保留于coupler-iob-rf-20261121-r1/round-01及round-01-driver.log，不覆盖、
+不补造control-result。本次修正pcm_profile与离线reader的显式coupler版本，默认
+301/305不变，所有媒体/安全/布局/原门禁继续核查。198相关工具测试通过；实际两
+冻结manifest的完整当前CLI预检已到达独占Session入口，主动拦截在开串口/复位之前，
+见full-real-build-preflight.json/log；这是Host预检，不是硬件或RF通过。
+
+后续使用acquisition子目录接续**尚未开始的首次正式采集**，prepared-from仅接受
+这个精确pre-UART退出2/无trigger/无campaign/双端资源静止的准备记录；不重烧已核
+验同一SDK。原precontrol引用并校验同boot/同实际RF配置和SHA，注明它与实际采集
+之间存在准备等待、背景平稳/校准未证明。不增加媒体窗口或无线试次。任何已开始
+媒体试次失败均不能走此入口。其后仍按原四轮/两角色各2轮/每轮两窗口/0无线重试。
+
+后续309候选写入改复用已验证串口flasher，--coupler-rf才允许301/309音频且逐字节
+哈希限定两份9ec候选及对应FWPKG（含原RAM loader）；普通设备范围、其它iso_probe
+文件和参考树保持。原应用精确恢复仍用既有SWD驱动/整区读回，未减少恢复范围。
+当前无媒体RF包或唯一封装结论，所有旧失败/高目标/AUTO/M0～M5仍未完成。

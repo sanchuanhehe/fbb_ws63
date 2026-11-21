@@ -431,7 +431,7 @@ def main():
             record['build_manifest_sha256']=hashlib.sha256(raw).hexdigest()
     try:
         if a.periodic_body_capture:
-            profile=periodic_body_capture_profile(expected)
+            profile=periodic_body_capture_profile(expected,coupler_rf=True) if a.coupler_rf else periodic_body_capture_profile(expected)
             if fault_delay is not None:
                 if not a.periodic_body_fault_capture:raise ValueError('periodic BODY fault requires its explicit capture scope')
                 from body_fault_evidence import capture_profile

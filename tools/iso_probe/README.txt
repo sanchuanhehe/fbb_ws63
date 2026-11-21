@@ -76,3 +76,10 @@ Offline lifecycle fixtures (no hardware):
   python3 -m unittest discover -s tools/iso_probe -p test_serial_flash.py -v
 These verify request ordering, interrupted live receipt retention without
 kill/reset, and refusing to start the flasher after missing reset assertion.
+
+serial_flash.py default scope stays301/305. The separately user-authorized
+--coupler-rf ws63-audio scope permits301/309 ONLY for exact old9ecfbd1b PCM
+images and matching original FWPKG hashes; no other309 image/entry accepted.
+It DOES nRESET and application programming, waits for the same real flasher
+terminal state without timeout kill/retry. See tools/ws63_audio/README.txt
+for the fixed experiment/backup/restore contract. No devices.json expansion.

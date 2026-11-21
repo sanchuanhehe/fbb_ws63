@@ -22,6 +22,15 @@ def module():
 
 
 class SerialFlashPreflight(unittest.TestCase):
+    def test309_requires_explicit_audio_scope_before_device_access(self):
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);build,out=self.setup_files(root);m=module()
+            for extra in ([],['--entry','iso-probe','--coupler-rf'],['--entry','ws63-audio','--coupler-rf']):
+                argv=['serial_flash','23121309',str(build),str(out),*extra]
+                with patch.object(sys,'argv',argv),patch.object(m,'load_devices') as devices,patch.object(m.subprocess,'Popen') as processes,contextlib.redirect_stderr(io.StringIO()),self.assertRaises(SystemExit) as result:
+                    m.main()
+                self.assertEqual(result.exception.code,2);devices.assert_not_called();processes.assert_not_called();self.assertFalse(out.exists())
+
     def setup_files(self,root):
         build=root/'build';build.mkdir();(build/'ws63-audio-app.fwpkg').write_bytes(b'package')
         (build/'ws63-audio-sign.bin').write_bytes(b'image')

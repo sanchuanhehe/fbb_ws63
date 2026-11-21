@@ -15,6 +15,12 @@ CANDIDATES = {
     '59351ef85adcc68a8c5a6419931d9af5c45b92f3b46d08075cd53aad39a102d3',
     'ded1b36303c7bbbcb1a8dc58d8b08dd6a90e8c6b32358e4f0e968659325a83ae',
 }
+CANDIDATE_PACKAGES = {
+    '59351ef85adcc68a8c5a6419931d9af5c45b92f3b46d08075cd53aad39a102d3':
+        'd225752ccfbf53254bb085eaea1450bbc6f88183cf57f723e43ea47c94e3825f',
+    'ded1b36303c7bbbcb1a8dc58d8b08dd6a90e8c6b32358e4f0e968659325a83ae':
+        '7aded222198f7cb1a313fe65e289be9e37f7149c1537c94d7a304b5ca3d5f2e9',
+}
 RESTORE = '1b9cc861727a45d83d3f1453eb8f76662270c038447028fef7d0321addbbeacf'
 
 
@@ -41,6 +47,13 @@ def image_contract(data, restore=False):
         valid = 0 < len(data) <= END-BEGIN and digest in CANDIDATES
     if not valid:
         raise ValueError('image not in the exact authorized application contract')
+    return digest
+
+
+def serial_package_contract(image, package):
+    digest = image_contract(image)
+    if hashlib.sha256(package).hexdigest() != CANDIDATE_PACKAGES[digest]:
+        raise ValueError('FWPKG not the exact frozen loader/application package')
     return digest
 
 

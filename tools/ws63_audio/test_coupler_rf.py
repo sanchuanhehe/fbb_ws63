@@ -11,6 +11,17 @@ import periodic_native_snapshot as snapshots
 
 
 class CouplerScope(unittest.TestCase):
+    def test_periodic_admission_changes_only_explicit_pair(self):
+        from pcm_profile import periodic_body_capture_profile
+        from test_periodic_body_capture import build
+        normal={'23121301':build(1),'23121305':build(2)}
+        pair={'23121301':build(1),'23121309':build(2)}
+        self.assertEqual(periodic_body_capture_profile(normal),periodic_body_capture_profile(pair,coupler_rf=True))
+        for value,scope in ((pair,False),(normal,True),(pair,1)):
+            with self.assertRaises(ValueError):periodic_body_capture_profile(value,coupler_rf=scope)
+        pair['23121309']['pcm_tx_storage_alignment']=2
+        with self.assertRaises(ValueError):periodic_body_capture_profile(pair,coupler_rf=True)
+
     def test_default_reset_scope_stays_original_pair(self):
         for sn in ('23121301', '23121305'):
             self.assertIn('adapter serial '+sn, ' '.join(reset_command(Path('/hs'), sn)))
@@ -41,6 +52,14 @@ class CouplerScope(unittest.TestCase):
             with self.assertRaises(ValueError):c.image_contract(b'y'+data[1:],True)
         with patch.object(c,'CANDIDATES',{hashlib.sha256(b'candidate').hexdigest()}):
             self.assertEqual(c.image_contract(b'candidate'),hashlib.sha256(b'candidate').hexdigest())
+
+    def test_serial_package_must_match_the_pinned_application(self):
+        image,package=b'candidate',b'exact package'
+        digest=hashlib.sha256(image).hexdigest()
+        with patch.object(c,'CANDIDATES',{digest}),patch.object(c,'CANDIDATE_PACKAGES',{digest:hashlib.sha256(package).hexdigest()}):
+            self.assertEqual(c.serial_package_contract(image,package),digest)
+            with self.assertRaises(ValueError):c.serial_package_contract(image,b'other package')
+            with self.assertRaises(ValueError):c.serial_package_contract(b'other image',package)
 
     def test_default_resource_scope_rejects309_before_access(self):
         q=[{'serial':sn,'build':Path('/build'),'flash_record':Path('/receipt')} for sn in ('23121301','23121309')]

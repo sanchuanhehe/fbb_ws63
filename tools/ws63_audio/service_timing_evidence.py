@@ -1376,7 +1376,11 @@ def periodic_body_capture(folder):
         raise ValueError('explicit periodic BODY capture1 required')
     if any(type(manifest.get(k,0)) is not int or manifest.get(k,0)!=0 for k in ('body_transport_capture_version','tx_pressure_capture_version')) or 'fault_injection' in manifest:
         raise ValueError('periodic capture cannot inherit FIFO/pressure/fault-reset scope')
-    expected=manifest['expected_boards'];periodic_body_capture_profile(expected)
+    coupler=manifest.get('coupler_rf_version',0)
+    if type(coupler) is not int or coupler not in (0,1):raise ValueError('typed explicit coupler scope0/1 required')
+    expected=manifest['expected_boards']
+    if coupler:periodic_body_capture_profile(expected,coupler_rf=True)
+    else:periodic_body_capture_profile(expected)
     if type(manifest.get('reset_boundary_version')) is not int or manifest['reset_boundary_version']!=1:
         raise ValueError('actual held-reset boundary version1 required')
     boards={}
