@@ -4573,3 +4573,17 @@ AP1读回匹配，309/E310不动。本节点2290输入二次SHA封存。详nativ
 和period-view-20261121-r1/hardware-summary.json。旧gen2 RX0、LATE、正式交付/补零、
 标准空口唯一封装/同包关联、AUTO、高格式低时延、安全恢复/普通SLE/第三方/长测
 继续ACTIVE，不降低M0～M5门槛，不把本次有限软件/实板节点当完整goal完成。
+
+2026-11-21 固件7c1dd1f6/严格配对工具a2691f64/冻结b4ec8e81，计时v2已取得首轮
+G301/T305四个精确目标的原EEQ push返回及6B实际读回，clock/fine/SED/type/index一致。
+第2笔event82 G LATE1，按原门禁停止第2角色/0重试；未放宽原FAIL。wrapper到
+post-push30～42us，准备入口到该点823～1027us；不是HW瞬时提交/RF/WCET。
+实机共享start_latency10（SLE分支名义1250us）与node20的1000/1500分开，未修改
+全局提前量，不宣称callback必有该预算。1631全C消毒器/43针对性/178工具、双SDK
+82链接文件检查分账；正式625/消费624/STOP取消1/补零559，16有界CRC匹配，662
+安全退休/credit2/资源0/CPU运行。四段实际源2.988318～3.049904s，40s仅观察。
+当前G301/node2 T305/node1完整AP1读回匹配7c候选，309/E310不动；2332输入SHA封存。
+下一收敛prepare工作/入回调等待，禁止改缓存/r1/2ms/credit/无线或盲增共享提前量。
+详native-event-anomaly.md与eeq-push-20261121-r1/hardware-summary.json。旧第二代RX0、
+LATE、正式质量/UNKNOWN/补零、标准封装同包、AUTO、安全恢复/普通SLE、高格式低
+时延、第三方/长测均未完成，M0～M5 goal保持ACTIVE。

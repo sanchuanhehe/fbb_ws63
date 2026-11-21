@@ -1082,3 +1082,66 @@ node2 signa483ebae09f226768400642142c724b752ca04f4ef4835efac5e33c468fc977e。
 各1轮、0重试/首原安全FAIL停；旧v1冻结仍在9f118ac23和封存artifacts，不覆写。
 fresh preflight当前G301/T305旧资源0/CPU恢复；当前具备立即烧写条件。尚无本批
 新实板或RF结果，下一直接执行有限正式PCM，不以更多软件模型延期。
+
+### v2实板闭合EEQ提交边界：四个实际项正确，G首轮仍LATE1
+
+按b4ec8e81只执行首轮G301/T305，0重试；G第二笔更新event82 LATE1触发原门禁，
+第2轮未执行。T636 normal，G635 normal+1LATE；所有原FAIL保留，122冻结observer
+逐文件SHA和原完整序列化重放一致。两笔正常更新/安装/readback、首事件live map、
+正式方法及STOP/reSTART/RELEASE资源检查独立通过，不能将这些代替all-normal/质量。
+
+|角色/更新|event|node12/16|node20|node28|queue index|6B EEQ|wrapper→post-push us|install→post-push us|
+|T305/1|47|32080|1500|99|4→5|6350b4130e00|39|870|
+|T305/2|82|34879|1500|94|10→11|5e3fb4130e00|42|887|
+|G301/1|47|57781|1000|0|0→1|00b5b4130e00|30|823|
+|G301/2|82|60580|1000|0|9→10|00a4b4130e00|34|1027|
+
+四条都seen/done1、invalid/overflow0、真实callback_irq1、retired irq0；capacity16，
+normal queue基址EM3584，SED base4848/index1→5044，control原值257，不赋未知位语义。
+原node/config身份与完整group/installation/lease匹配，EM clock/fine/SED/type已核对。
+只关闭“这四个目标是否已正确经过原push并写入所指EEQ项”的缺证据；不能证明其它
+事件、精确硬件执行时刻、实际信道/空口封装/MIC或第三方互通。没有发现这四次node16
+沿用旧时刻或错误SED指针；不为了利用前置区改PCM、加头或RX skip。
+
+G第二笔入口7318182，安装返回7318609，native entry7318754/return7319033，wrapper
+return7319175，原push返回后TCXO7319209。后续既有native IRQ clock7319463..7319471/
+coarse60581，adapter7319518；live type7/label1、event82、local60580/fine0、caller139330
+精确匹配lease2，同一EEQ index9/cap16，raw0=0x8e01a4a5/raw1=0x3003f601。
+309us仅为post-push观测到adapter的本板间隔。原push硬件/链表处理在wrapper后额外
+30～42us（包括observer/时钟成本），大部分已测墙钟在此前准备阶段；不能称此为
+物理late误差界、纯CPU、全部延迟或因果证明。旧无该observer的LATE仍保留。
+
+另核查原厂真正的调度提前参数：post-lifecycle AP1不暂停读取180348..18034f，双板
+均06140a0105ffffff，对应cancel_margin6/process_range20/start_latency10/stop_latency1/
+timer_prog_delay5。精确ELF es_finetimer_get_first_target_time的EE2分支用node12减
+ g_es_start_latency；es_calc_first_allowed_ts用fresh GLE coarse加start_latency和
+ timer_prog_delay。该版本SLE coarse为125us，10对应名义1250us，但这是当前配置
+和程序的关系，不是每次callback实际都有1250us可用的上界/保证；该读数不冒充event82
+瞬时采样。没有修改任何全局值，不能直接增大共享提前量影响其它SLE/BLE任务。
+
+node20则在es_elt_insert_done的静态分支取configuration+36/+44的较小值（其它模式有
+其它分支），当前profile的最终word20生产路径尚未完整闭合。不能因实测1000/1500
+就命名成此准备提前量；已确认的IOB start主路径也
+没有以info4当CPU预算。后续不得用word20做错误“1ms越界”归因。本次关闭这个混名
+风险，而非宣称已证明全部native字段/调度机制。
+
+本轮1208公开=UNCONFIRMED662+EXPIRED541+FAILED5（原结果不改，不将5归为空口错）；
+662 native接受/安全退休/回收，正式625=消费624+STOP本地取消1，补零559，内容bad/
+duplicate/ISR应用错误0；16个有界正式callback CRC独立重生匹配。计数闭合不等于
+缺帧逐次归因，更不把UNKNOWN命名为空口丢包。四段源T2.988318/2.989986s、G3.049904/
+3.029939s；40s仅观察，未达到持续业务/交付率验收。旧gen2 RX0未复现/关闭。
+
+资源最终0/credit2/worker退休、Host峰T3608/G3912B/8192（overflow0）；当前保留
+G301/node2、T305/node1的7c候选。AP1[230000,3d9000)无暂停整段读回匹配，CPU首尾
+running，SHA分别a483ebae09f226768400642142c724b752ca04f4ef4835efac5e33c468fc977e、
+dc8606f4027c6da55995aa2bad682fe000e304ce3d8fec8e7ea85a4da404fc3a。309/E310/LA/外设
+未操作，RF包/CRC/唯一TX-RF-RX关联本批0。
+
+eeq-push-20261121-r1保存全部实际C/工具/SDK/固件/UART/EEQ/独立重放、政策原始8B/
+完整读回及命令；2332输入/241169327B二次SHA全部匹配，索引
+7f5222ec4b0311d856e3dc844885cf39aaeb576ea8575942d834e19111b365a5。
+封存仅是列举输入完整性，不授予原FAIL通过。后续优先减小/拆清实际prepare工作及
+进入该回调前的调度等待，不继续把末端ROM push当未测黑箱、不盲增共享提前量，
+不重跑不变短测。旧LATE/第二代断档、UNKNOWN/补零/Host迟到、标准空口唯一封装/
+同包身份、校准E2E、安全BODY恢复、AUTO、普通SLE、高格式低时延/第三方/长测仍
+未完成；完整M0～M5继续ACTIVE。
