@@ -799,3 +799,34 @@ readiness-wire-codec-20261121-r1及control/flash-wire-codec-*；复算入口为�
 授权缺口现已解除，旧pending证据作为历史保留，不再次询问。下一在本安全边界
 实施默认受限的309工具接入、当时RX2 owner交接和原固定四轮，随后恢复核对；
 不改参与固件/无线/PCM参数，也不将本ABBA结果算作RF。
+
+2026-11-21 current5ae event-source fixed two-role evidence, no media-policy fix:
+  event-source-20261121-r1/hardware-summary.json retains both quality FAILs:
+  public2407 =1395UNCONFIRMED+990EXPIRED+22other failed; all1395 native accepts
+  programmed/safely retired/collected. No LATE/core fault, so rare-source path
+  unexercised; do not repeat same campaign. post-seal/timing-frontier-summary.json
+  binds input sealc0e3a510... and exact selected UART SHA.
+  Last-stream SOURCE_JOB max_us by round/serial:
+   01-G3018009 (overrun239),01-T30514523(overrun263),
+   02-T30112451(overrun226),02-G3057606(overrun183).
+  These are LAST stream wall observations,not whole-session rates,CPU/IRQ costs
+  or worst-case guarantees. Native TX_REJECT.credit/full/state/busy/expired0
+  are lower-entry counters,not proof there was no earlier resource wait.
+  TX_TARGET.rejected lifetime164/78/62/208 cannot directly be compared with
+  those last-stream job counts. Use existing CYCLE_NATIVE/transport identities.
+
+  Confirmed reason-contract gap: core/audio_core.c tx_poll maps any backend
+  AUDIO_E_TIMEOUT to tx_expired. Native transmit can return that code when
+  copy_begin/before exceeds bounded target.window.through_us EVEN THOUGH the
+  public100ms deadline remains in the future; that path does not increment
+  reject_expired_before_copy/after_copy (final-deadline counters). Therefore
+  TX_OUTCOME.expired and TX_REJECT.expired are different scopes/conditions.
+  Neither means air timeout or TXPLD_FLUSH. First reuse actual receipt/frontier
+  samples and operation timing to separate core deadline,adapter collection
+  target,pre/post-copy window,clock/state and lack of credit. Unknown stays
+  unknown; do not invent per-frame attribution from totals or only reword an
+  acceptance rule. Preserve old reports and reason semantics when versioning.
+  Next implementation should address evidenced waiting/repeated work in the
+  existing ownership path,then same-condition hardware; do not add PCM queues,
+  raisecredit,move r1 or enlarge grace/cache to get a pass. RF envelope,old RX0,
+  security/recovery/AUTO/ordinarySLE/third-party/long tests remain independent.

@@ -689,3 +689,56 @@ flash receipts preflight both301/305 quiet,crypto workers retired,CPUs resumed.
 serial_flash and original periodic control_campaign,then both resource reads
 before interpretation; hardware NOT yet run at freeze. Original RX0/LATE,
 formal loss/UNKNOWN/zero/timing/STOP safety and high-target/AUTO/M0-M5 ACTIVE.
+
+2026-11-21 fixed source-observer hardware actually completed2/2 (zero retries):
+  Source5ae27f4a,freeze4cf8893a. G301/T305 then G305/T301,each two nominal3s
+  streams/40s observer. All four original safety/owner/map/crypto/retirement
+  receipts pass,but original quality FAILs remain; frozen tool counts are recorded
+  per campaign in hardware-summary.json. Both frozen readers replay exactly.
+  2558 native events normal,LATE/SKET/CANCEL0; four NATIVE_EVENT_SOURCE records
+  explicitly valid0. No core FAULT or FAULT_LIVE snapshot. Positive first-LATE
+  source path and original G301 generation2 RX0 remain UNEXERCISED/UNRESOLVED.
+  Do not append identical trials merely to seek a trigger or clean quality.
+
+  Per local source first-last,8 segments:2.989688/2.989961s(T305),3.051248/
+  3.040720s(G301),2.990613/2.989943s(T301),3.039899/3.030304s(G305);40s only
+  UART observation. Source generated counts differ from accepted submits and
+  include source skips: preserve each CYCLE_SOURCE and END separately.
+  Formal1327=consumed1320+normal STOP-tail cancellation7;zero1052 independent.
+  Formal bad/duplicates/ISR counters0;32 formal callback samples independently
+  reconstructed as320B PCM ramp and CRC matched,not fullRF or MIC verification.
+  Public2407=1395UNCONFIRMED+990expired+22other failed,completed/cancelled0.
+  Native submitted/programmed/returned/collected1395,not air success. All pools/
+  queues/TXPD/buffers0,credit2,workers retired/CPUs resumed. Native RX FIFO
+  high1/full0 on all4 observations,not explanation of old Gfull18. Normal
+  STOP/START/RELEASE observed per role; automatic fault recovery NOT exercised.
+  Observed Host peaks G3912B,T3780/3748B of8192,overflow0; first-LATE/capture
+  exception paths unmeasured,not complete peak bound. No RF/CRC/unique joins.
+
+  Evidence event-source-20261121-r1/hardware-summary.json, original-replay-01/02,
+  independent-review.log, selected UART, round/review/terminal-state, SDK-final-
+  ELF.json; source/header/driver identities in each campaign/flash receipt.
+  CurrentT301node1/G305node2 applications independently AP1 read[230000,3d9000)
+  match signed candidate+erased padding,CPUs remained running;309/E310 untouched.
+  ReadbackSHA301938080ced105689cca0c2a9047e9df721c25d18e73aef5a30142a24ea38284b9,
+  30539528da40d828927e2bde2cbadb283471b27fe9870861f804d901e611b0f22f2.
+  Do not rewrite old reader installed_image_proven=false; this is separate proof.
+  Sealed2546 files/246521564B,indexc0e3a510bcfa0faa80891f8ad8f4477073ed53fcb79c71da0a390c0437f3c509,
+  sums82d1c2d094ec3f23d58883e5b8499a7b2594a3880506f318b5824ebe8a2263c4,
+  independent second pass0. Post-seal timing-frontier summary explicitly binds
+  that index instead of changing sealed inputs. All high-target/AUTO/M0-M5 active.
+
+  Next safe work: retain this observer for subsequent REQUIRED protocol tests,
+  not another unchanged LATE campaign. Prioritise existing per-stream source/
+  receipt/frontier and completion supply evidence for poor formal delivery:
+  public TX_EXPIRED combines core-final-deadline and backend collection-window
+  TIMEOUT. Native final-deadline reject counter0 does NOT exclude collection
+  lateness; native credit-reject0 does NOT exclude upstream waiting. Last-stream
+  job observed max7.606..14.523ms versus declared3ms,wall time includes IRQ/
+  waiting,not pureCPU/WCET. Need correct reason/phase classification before
+  strategy changes; do not widen window/cache/credit/r1 or retag UNCONFIRMED.
+  Secure periodic BODY automatic recovery also remains a concrete SDK entry
+  gap: current builder excludes pcm_recovery with secure/BODY and existing
+  recovery loop is separate. SDK guard alone is not a hardware limitation;
+  require full new-generation crypto/native/resource retirement before enabling,
+  not just removal of that guard. No protocol capability or recovery passed here.

@@ -4515,3 +4515,17 @@ IOB late；实际队列在EM49011090/cap16，原非暂停AP0读失败保留，AP
 configs/pcm-native-event-source.json冻结两角色各1轮、2x名义3s/40s观察/0重试，
 首故障停后轮；现301/305资源静止/CPU恢复，下一立即实板，不用模型替代。
 原LATE原因、第二代RX0及高格式低时延/AUTO/安全恢复/M0-M5仍ACTIVE。
+
+2026-11-21 native-event-source固定两角色2/2结束/0重试：2558原生normal，未触发
+LATE/coreFAULT；四份source记录valid0，不证明旧LATE或第二代RX0已修复。正式
+1327/消费1320/STOP取消7/补零1052，32正式样本CRC独立匹配；两原质量FAIL完整
+重放一致。实际8段源2.989688～3.051248s，40s仅观察。1395原生安全退休/credit2/
+资源0/worker释放/CPU运行；无新RF/同包关联。当前T301/G305保留5ae候选、整段
+AP1读回匹配；309/E310未动。2546输入双校验封存，索引c0e3a510...，详
+native-event-anomaly.md和event-source-20261121-r1/hardware-summary.json。
+下一不追加未触发的同固件诊断；先复用现有source/SDU receipt/frontier追发送端
+990次TX_EXPIRED的实际门槛和供给/credit等待。core最终deadline与backend采集窗口
+TIMEOUT目前同码计数，native过期/credit拒绝0不等于排除更早阶段。最后一代作业
+墙钟max7.606～14.523ms超过3ms工程预算，不当CPU/WCET。详source-host-job-budget。
+原RX0、LATE、标准封装/RF唯一关联、校准E2E、安全BODY恢复/普通SLE、AUTO及全部
+M0-M5高目标保持ACTIVE；SDK安全恢复入口互斥需真正接通，不能只删构建保护。
