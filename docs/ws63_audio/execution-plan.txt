@@ -7445,3 +7445,17 @@ B1在独立r2构建，未重建已成功A1。127关联工具检查通过，默�
 configs/pcm-tx-mcs.json冻结ABBA两角色4轮、每轮2×3s、40s观察、0重试；首native/
 map/core/content/MCS/资源故障停止后轮。current301/305真实ELF快照quiet/CPU恢复。
 下一立即该固定硬件对照；不动309/E310，不以SDK/QEMU替代硬件或RF。全M0～M5 ACTIVE。
+
+2026-11-21 bf1bd427/ccea5599逐包MCS实板固定ABBA执行3轮，第三轮真实媒体故障后停止、
+第4轮未执行/0 retry。正常A/B同角色正式673/685、消费666/676、STOP尾7/9、补零
+518/508，不证收益；B角色交换G301第二代无有效RX1001754us触发core TIMEOUT，T305
+后端通知退出。B四端TXPD2→11/fault0验证了本地构造一致性，RF0仍不证明空口模式。
+三轮3264提交=1915 UNCONFIRMED+1327本地过期+20其它失败+2取消；1917原生安全返回。
+正式1797/消费1779/正常STOP尾16/故障尾2/补零1412，三轮原质量FAIL完整保留并重放。
+正常8段源2.988842～3.060442s；失败第二代G1.010360/T1.409933s，首代源跨度未记录，
+不能写成2×3s通过。旧fault源分析混合当前代与生命周期总量、旧fresh_reset名称混合
+故障标记，normal-only复核遇None报错均保留，未修改验收器让失败通过。
+当前B G301/T305已故障parked，资源0/credit2/worker释放/CPU运行；不是自动恢复通过。
+下一补跨代故障源历史/正式回调与供给分账，查第二代RX1s断档，保持cache/r1/2ms/
+credit/时隙不动。详见coupler-rf-evidence.md、tx-mcs-hardware/failure-20261121-r1。
+全M0～M5及高格式低时延/AUTO/安全恢复/SLE/标准封装/RF/校准/逐补零/第三方/长测ACTIVE。

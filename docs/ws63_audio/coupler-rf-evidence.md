@@ -197,3 +197,77 @@ B2 f0892344b2eb3d05b11a8d30a734edd4194d0986cdb49e2e56cdb7a40e3bbb2c。
 精确manifest/ELF/FWPKG/overlay哈希见readiness-tx-mcs-20261121-r1/matrix-plan.json；
 原链接/新增调用顺序审核和源比较见tx-mcs-sdk-20261121-r1。新TX_PHY观察仅作逐包构造
 和一份最终描述符证据，不自动授予空口MCS、MIC、交付/时延或AUTO。
+
+### 2026-11-21 逐包MCS实板：3/4轮执行，角色交换的第二代流失败
+
+软件bf1bd427，构建/严格版本/见证工具ccea5599（SDK构建时的白名单补丁随后由该
+提交归档；精确组件/工具快照及dirty状态随manifest保存，不只依赖HEAD）。原ABBA
+按A T301/G305、B同角色、B T305/G301执行；第三轮发生真实TIMEOUT，第四轮未执行，
+无重试，未触碰309/E310。readiness-tx-mcs-20261121-r1保留原计划、所有写入/复位、
+原control-result、原分析脚本异常和两端退休快照。三轮原完整质量判定均FAIL。
+
+| 轮次 | 原厂/修复 | 公开提交 | 原生已编程 | 正式交付 | 消费 | STOP后取消 | 补零 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | A 原厂，T301/G305 | 1204 | 709 | 673 | 666 | 7 | 518 |
+| 2 | B 修复，同映射 | 1211 | 718 | 685 | 676 | 9 | 508 |
+
+这两轮8段实际源first-last2.988842～3.060442s，40s只观察；A本地过期480/其它失败15，
+B过期491/其它失败2。不得据小差异宣布交付率、调度、同步或低时延改进。两轮原
+正常协商、phase-only安装/回读/返回、保留ISO的STOP/START、RELEASE和资源门槛通过，
+仍有UNKNOWN、Host准入/派发迟到和补零。完整重放与原结果相同，见tx-mcs-hardware-
+20261121-r1/summary.json，**该文件中的计数只覆盖正常完成的轮1/2**；combined-summary
+另明确包含失败轮3，不能把正常子集合计数当三轮总数。
+
+B的两种映射共4份实板TX_PHY，前值2/后值11、faults0，第一最终TXPD低4位均为11。
+checked为633/634/466/467，applied为411/307/263/227；计数是构造/重配置次数，
+不是空口成功包数。A没有新记录、最终TXPD仍为2。该结果证明本音频所有者构造与
+已准入SED一致；本批RF采样0，不能据此宣布真实空口LQI10/MIC或唯一同步封装已证明。
+
+第三轮细节与直接失败证据：
+
+- G301：CORE_FAULT origin1、result-8，最后正式有效RX9804036us，到本地故障
+  10805790us间隔1001754us，符合现有1s无有效RX看门狗；该间隔不是空口丢包时长。
+  没有待控制操作，不能命名为START控制响应超时。后续本地child live失败-9/父链
+  退休保留；G自身core先于本地child故障，未用两板未校准时钟排序。
+- T305：CORE_FAULT origin2/result-3后端通知，触发时钟无有效值；后续原生故障-10，
+  不能据该码命名CRC/MIC或逐包MCS错误。native事件G471/T474均normal，无LATE/CANCEL
+  统计；TX_PHY故障0不证明其余链路无故障。
+- 第三轮正式439/消费437/补零386，bad/duplicate0；故障取消尾帧2，与正常STOP的
+  16次尾取消分账。8份第一代正式回调样本独立CRC一致，第二代样本覆盖缺失，不能
+  把第一代样本当完整两代验证通过。
+- 当前代源实际first-last：G第二代1.010360s/102次生成，T第二代1.409933s/142次。
+  故障报告仅保存当前source_run，前一代first/last未保留，不推算成完成2×3s。
+  旧fault_source_observation把当前代generated与END生命周期submitted比较，因此
+  source_counts为false。保留该失败；需要补跨代冻结源历史和正确分代对账，不能
+  将此诊断缺口误报为实际生成计数已坏或改变谓词取得通过。
+- recorded_fresh_reset旧检查实际混合了selection.has_failure_or_exception：两端
+  显式reset/唯一boot选择均已成功，false由真实故障标记触发，不是复位边界缺失。
+  原独立回放完整保留false；不修改原验收器。临时normal-only分析器随后因
+  source_phase_budget=None抛异常，原日志保存，不能把分析器异常当故障根因。
+
+第三轮独立复核在tx-mcs-failure-20261121-r1/summary.json；三轮全部control-result
+使用各自冻结observer重放一致。正常32个及故障8个回调CRC样本分别记录，不替代
+逐帧/线上SDU身份。三轮3264公开提交=1915 UNCONFIRMED+1327本地过期+20其它失败+
+2取消；1917原生编程全部安全返回，其中2在故障出口取消，不能报空口成功。
+合计正式1797=消费1779+正常STOP取消16+故障尾取消2，补零1412不能算有效接收。
+计数闭合仍不是逐补零归因。失败轮公开结果来自匹配parent/session/source/capture的
+冻结RAM字段，UART缺少正常TX_OUTCOME行，不伪造补行。
+
+状态和预算：两板当前安装B（G301 node2/T305 node1），已parked/core gen3，TXPD/
+缓冲/队列/公开池0、credit2、worker已删并释放、CPU运行；这是故障退休，不是正常
+第三轮RELEASE、再次START或自动恢复成功。当前只读快照不能倒推已丢失的第一代源
+历史。OPEN选定驻留两臂均2912B，组件SRAM输入段A157228/B157236B，非整机内存。
+新fill编译器帧16B、producer160B，原fill另48B；不是完整ISR/ROM/异常栈上界。
+正常轮的4份HOST_STACK峰值为3608/3912/3608/3912B，均来自8192B任务栈、overflow0；
+这是本轮有限路径实测，不是安全/异常/加密所有路径的7KiB上界证明。
+
+本节点封存入口为artifacts/ws63-audio/tx-mcs-evidence-20261121-r1/：Git源码/工具/
+文档快照、四SDK、实际C/原厂指令验证、三轮原始硬件及独立复核索引分账。
+input-sha256.json不含自身；summary.json记录第二遍独立读回校验，不把文件哈希一致
+当成协议或硬件验收。此前RF与309恢复封存在coupler-iob-rf-20261121-r1/seal，未替换。
+
+本节点保留默认OFF对照：后续正式PSK排障使用已验证局部字段修复候选，A仅作为原厂
+行为对照，不把旧MCS8行为宣称为已实现MCS10。下一优先补第二代源/接收的故障冻结
+分账，核查供给、原生RX→Host→周期准入/交付的1s缺口及安全恢复，再继续协议及
+业务planner。现有缓存/r1/2ms/credit/时隙保持；高格式低时延/AUTO、RF同包/标准封装、
+安全恢复、普通SLE、校准E2E、逐补零、第三方及长测/M0～M5继续ACTIVE未完成。
