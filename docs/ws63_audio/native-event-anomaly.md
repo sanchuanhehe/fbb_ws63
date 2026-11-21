@@ -480,7 +480,8 @@ IOB包。本节点不改MEDIA更新事务、PCM/BODY/地址、cache/r1/2ms/credi
 
 五处均为R_RISCV_CALL es_move_to_cancel_list、目标为UND。prepare_overlay仅在显式
 --native-cancel-source下重绑三份副本的这些引用到ws63_native_cancel_enqueue，
-不改原库、调用者指令字节或ROM。隔离开关默认OFF；保留原strict RX/prepared/
+不改原库或ROM、不对原对象指令打字节补丁；链接器按新重定位生成调用目标。
+隔离开关默认OFF；保留原strict RX/prepared/
 source-slack2完整MEDIA基线，不混入last-good/defer/idle等候选。最初新选择器误将
 基线已经启用的BODY MEDIA排除，模型明确拒绝后已纠正，未删旧协议/参数复核。
 
@@ -541,3 +542,52 @@ map_report528/submit224不增；是实际入口帧，不是完整ISR/ROM/异常�
 stack-cancel-source-node{1,2}-20261121-r1。矩阵在readiness-cancel-source-20261121-r1。
 本次已经按当前rx-last-good round01真实receipt和旧A ELF验证两板资源静止/CPU恢复；
 当前仍T301/G305旧A，尚未烧录新候选。下一立即固定两角色0重试诊断，不追加模型矩阵。
+
+### 固定两角色实际完成：来源记录完整，但没有正向 CANCEL 样本
+
+e87529c2/冻结35c46afa候选按pcm-cancel-source.json完成2/2、0重试：T301/G305之后
+T305/G301。每端两段名义3s，实际first→last生成跨度2.988532～3.061346s/段，40s
+仅每轮观察窗。两端正常SSAP、OPEN/实际PHY读回、首8事件live-map和短STOP/START
+复用及RELEASE均由原观察器检查；非完整协议/安全/恢复/长测验收。原两份质量FAIL
+保留，不因新观测完整或资源安全提升为通过；空尾仍不覆盖nonempty DRAIN。
+
+| 轮次 | T／G | 正式交付 | 数字消费 | STOP取消已交付尾帧 | 补零 | IOB normal |
+|---|---|---:|---:|---:|---:|---:|
+| 1 | 301／305 | 635 | 635 | 0 | 518 | 1280 |
+| 2 | 305／301 | 631 | 624 | 7 | 556 | 1276 |
+
+四端原生fence总2556 normal，LATE/SKET/CANCEL均0，source seen/used/omitted/saturated
+均0。新Scope/owner/版本完整，**只验证了安装和零样本退休出口**；RAM入队正向采样/
+匹配来源仍未在实板触发，不能由此关闭旧CANCEL368或LATE，也不能认定旧CANCEL来自
+ROM。all_cancel_sources_matched在空集合时为真，必须同时读exercised=false；它不是
+根因结案。按冻结轮数结束，不为追到一个样本继续追加复现或阻塞协议主线。
+
+本批总公开提交2418：1030本地expired、31其它下交失败、1357 native接受且编程。
+1357全部安全退休且credit归还，TX仍UNCONFIRMED，原生编程前expired0；不把旧END的
+sent=0/tx_error=全部提交解释成空口全部失败。下交后91帧差额=8 nativeTX→RX offered
+UNKNOWN+7本地rx_paused+7 BODY前UNCLASSIFIED+14 RX时钟拒收+45 Host准入迟到+10
+Host派发迟到。1266正式=1259消费+7 STOP取消；1074补零没有全部逐帧归因，不能用
+上述计数闭合冒充一一对应。另有10个原生错误描述符，不命名CRC/MIC/flush，也未与
+8个UNKNOWN逐包配对。本批全normal仍低于质量门槛，不能将全部缺口归因旧CANCEL。
+
+32条有界CYCLE_SAMPLE的独立callback CRC检查过，应用END bad/duplicate/ISR均0；
+没有完整逐帧RF载荷或外部时延测量。Host有限peak为3620/3912/3764/3912（各8192），
+非CANCEL正向嵌套、异常或所有路径上界。每轮两端13资源计数0、credit2、crypto worker
+退休、CPU恢复，未强制清零。当前实际装机T305=node1 ef435829...、G301=node2 5301573a...；
+下一必须使用flash-cancel-source-02-*真实receipt/ELF，不复用旧A或round01映射。
+
+原始UART、固件/命令/实际配置在control/flash/readiness-cancel-source-*及SDK目录。
+独立报告artifacts/ws63-audio/cancel-source-hardware-20261121-r2/summary.json，SHA
+2bdcd60653295bf401a96853ff798789866a5275d755799c0ba47564bdfd278b。
+两原完整结果用各自冻结observer重放相同；新鲜目录再执行review.py后，summary、两份
+完整重放及四份selected UART共7输出逐字节相同，见reproduction.json。2840输入索引
+SHA0ddec3b7c56ab93ddbf2883fae593ab962b5c24523248e97b083fe5a15d35ec2。
+初始分析r1将RX_STATUS.errors误写为rx_error，在完成两份重放后KeyError；脚本/原始
+失败及部分输出均保留，r2仅改正确字段，没有重跑硬件或改变数据/验收。
+
+复算要求对应e87529c2工具及封存输入；命令（只读实验结果并写新分析目录，不操作设备）：
+python3 artifacts/ws63-audio/cancel-source-hardware-20261121-r2/review.py artifacts/ws63-audio/<新的复算目录>。
+下一回到已有source/Host接手→native窗口的实际预算和正式协议：先核查1061下交拒绝，
+不通过扩大cache/credit、移动r1或放宽本地2ms门槛掩盖。旧CANCEL记录保留作为故障支线，
+不要求等待再次出现才推进。RF309临时应用授权仍待答，正常IOB RF/IQ/同包关联本批均0；
+E310保持上轮已恢复生产状态。高格式低时延/AUTO及全部M0～M5仍ACTIVE、未完成。

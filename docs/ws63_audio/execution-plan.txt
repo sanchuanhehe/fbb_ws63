@@ -7376,3 +7376,15 @@ e87529c2 CANCEL来源两SDK各80真实链接审计过，wrapper恢复原node/RA�
 getter32/report160；非完整IRQ/ROM/WCET界。真实两板旧A静止/CPU恢复已核，下一立即
 固定两角色0重试HIL，沿用原门禁/时间和MEDIA参数；不续旧ABBA，不称旧CANCEL根因已解。
 身份/命令/哈希见native-event-anomaly.md及cancel-source-sdk-20261121-r1。goal ACTIVE。
+
+2026-11-21 e87529c2/35c46afa RAM CANCEL来源固定两角色2/2、0重试完成；2556原生
+normal/0 LATE-CANCEL，四端source0且完整，正向来源未触发，旧故障不结案、不盲追加。
+公开2418=1030本地过期+31其它失败+1357 native编程/安全退休UNCONFIRMED；1357→
+正式1266的91差额分8 UNKNOWN/7 paused/7未分类/14时钟/45准入迟/10派发迟。1266=
+消费1259+STOP尾7，补零1074未逐帧归因。两原质量FAIL保留，短生命周期/首8图/资源
+0credit2/worker退休/CPU恢复只限本轮；nonempty DRAIN/安全恢复/普通SLE/长测未覆盖。
+实源2.988532～3.061346s/段、40s仅观察；有限Host peak3620..3912/8192非完整界。
+当前T305 node1/G301 node2，后续用flash-cancel-source round02真实receipt/ELF。
+7输出新鲜目录逐字节复现、2840输入封存见native-event-anomaly.md/cancel-source-
+hardware-20261121-r2。下一回source/Host窗口与正常协议，不把CANCEL等待变前置；
+RF309授权待答、RF0，高格式低时延/AUTO及M0～M5仍ACTIVE。

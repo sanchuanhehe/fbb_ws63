@@ -688,3 +688,17 @@ metadata.json和build-source-trace-defer-b-node{1,2}真实ELF核对，不再用p
 重复计算及实际source/Host/RX分项证据再决定最小优化，所有动态生效复核保留，不先
 增加缓存/credit或调r1/门槛/相位。当前T305/G301使用cancel-trace round02 receipts/ELF。
 证据/32callback CRC/资源退休/4输出字节复现和未完成边界见native-event-anomaly.md末节。
+
+
+2026-11-21 RAM CANCEL来源固定2/2实板补充（e87529c2/35c46afa，非性能对照）：
+2556被追踪IOB事件全normal、source记录0时，仍有公开2418→native接受1357的1061
+下交拒绝；TX_OUTCOME分为1030本地expired、31其它failed，native编程前expired0，
+1357安全退休UNCONFIRMED。说明不能把这批大量准入缺口都归因旧LATE/CANCEL，亦
+不能把UNCONFIRMED计成对端接收或全部空口失败。source-slack2仍隔离候选，不推广。
+native1357→正式1266的91差额独立分为8 UNKNOWN、7 rx_paused、7 BODY前未分类、
+14 RX时钟、45 Host准入迟、10派发迟；正式1266=消费1259+STOP取消7，补零1074未
+逐次对应，不称无线丢包。两源段/端，实际2.988532～3.061346s/段，非40s持续PCM。
+后续复用现有prefix/owner/ticket和绝对周期工具追source接手/窗口预算，不扩队列/
+credit/cache或改变r1/2ms/PHY；本批正常事件/资源证据不使旧CANCEL根因结案。
+证据及7输出独立字节复现见native-event-anomaly.md与cancel-source-hardware-
+20261121-r2；旧FAIL完整保留，RF/外部时延/安全恢复/普通SLE完整回归/高目标均未完成。
