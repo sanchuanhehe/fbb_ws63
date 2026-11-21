@@ -8884,3 +8884,11 @@ Actual C + ORIGINAL RV32 constructors, local test only:
 20 selected periodic vectors; original function bytes are compared, actual
 2→11 writes and queue-time assertion checked. Allocator/clock/MIC/list/retirement
 are fixtures. No target reset/flash or cipher/airtime/real restart proof.
+
+tx_mcs_evidence.linked(BUILD) reuses final ELF call witnesses and checks
+fill-before-original-queue order plus the pinned alias/manifest/image.
+observation(UART,MANIFEST,ENVELOPE) separately checks retired TX_PHY counters,
+one owned final TXPD and MCS execution version; mixed/default policies cannot
+inherit selected evidence. No device access or change to original quality FAIL.
+configs/pcm-tx-mcs.json freezes the finite ABBA experiment; serial_flash and
+control_campaign remain the only existing flash/reset/capture entry points.

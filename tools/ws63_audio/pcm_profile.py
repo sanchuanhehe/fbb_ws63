@@ -14,6 +14,7 @@ TRANSPORT_REVISIONS=('pcm_host_continuation_version','pcm_body_controller_versio
 TRANSPORT_REVISIONS+=('pcm_source_trace_defer_version',)
 TRANSPORT_REVISIONS+=('native_cancel_trace_version',)
 TRANSPORT_REVISIONS+=('native_cancel_source_version',)
+TRANSPORT_REVISIONS+=('pcm_tx_mcs_version',)
 
 
 def cancel_source_policy(build):
@@ -221,9 +222,19 @@ def body_restart_policy(build):
     return v
 
 
+def tx_mcs_policy(build):
+    v=build.get('pcm_tx_mcs_version',0)
+    if type(v) is not int or v not in (0,1) or v and (
+        build.get('pcm_body_psk4m_version')!=1 or build.get('pcm_secure_experiment') is not True or
+        build.get('pcm_body_restart_version')!=1 or build.get('pcm_tx_envelope_version')!=1):
+        raise ValueError('typed per-PDU MCS requires secure PSK4M BODY restart and existing envelope')
+    return v
+
+
 def periodic_body_profile(build):
     """Read-only explicit v1 candidate policy, NOT hardware capture admission."""
     radio=build.get('pcm_body_psk4m_version',0)
+    tx_mcs_policy(build)
     if (type(radio) is not int or radio not in (0,1) or
         build.get('pcm_psk4m_experiment',False) is not bool(radio) or radio and (
             build.get('pcm_secure_experiment') is not True or build.get('pcm_body_host_budget_us')!=2000 or
@@ -476,6 +487,8 @@ def periodic_body_capture_profile(expected,*,coupler_rf=False):
         raise ValueError('matching input-lock execution versions required')
     if len({b.get('pcm_body_psk4m_version',0) for b in expected.values()})!=1:
         raise ValueError('matching explicit periodic BODY radio selections required')
+    if len({tx_mcs_policy(b) for b in expected.values()})!=1:
+        raise ValueError('matching per-PDU MCS execution policy required')
     if len({b.get('pcm_rx_clock_trace_version',0) for b in expected.values()})!=1:
         raise ValueError('matching RX clock observation versions required')
     return _campaign_profile_common(expected,periodic_body=True)
@@ -672,6 +685,8 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
     if len(traces)!=2 or any(type(v) is not int or v not in (0,1,2,3) for v in traces) or traces[0]!=traces[1] or traces[0] and not periodic_body:
         raise ValueError('typed RX clock trace requires its explicit paired periodic owner')
     radios=[b.get('pcm_body_psk4m_version',0) for b in expected.values()]
+    if len({tx_mcs_policy(b) for b in expected.values()})!=1:
+        raise ValueError('matching per-PDU MCS policy required')
     if len(radios)!=2 or any(type(v) is not int or v not in (0,1) for v in radios) or radios[0]!=radios[1] or radios[0] and not periodic_body:
         raise ValueError('typed matching PSK4M BODY revision requires its explicit capture owner')
     if not periodic_body and any(b.get('pcm_relay_source_version',0) for b in expected.values()):

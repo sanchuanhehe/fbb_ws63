@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "scope": "Owned per-PDU MCS single-factor ABBA; neither RF proof nor complete PCM acceptance",
+  "source_commit": "bf1bd427",
+  "rounds": [
+    {"index": 1, "arm": "a", "T": "23121301", "G": "23121305"},
+    {"index": 2, "arm": "b", "T": "23121301", "G": "23121305"},
+    {"index": 3, "arm": "b", "T": "23121305", "G": "23121301"},
+    {"index": 4, "arm": "a", "T": "23121305", "G": "23121301"}
+  ],
+  "difference": "B --pcm-tx-mcs; A retains original IOB per-PDU fields; all component sources identical",
+  "source_ms_per_stream": 3000,
+  "streams": 2,
+  "observation_s": 40,
+  "hardware_retries": 0,
+  "hold": ["320B/10ms", "60ms/r1/local2ms", "credit2", "PSK4M accepted geometry", "BODY3", "align4/EM/MIC/retirement", "normal phase-only update"],
+  "stop": ["native non-normal callback", "map/core/content failure", "MCS evidence mismatch", "resource or worker not quiet"],
+  "original_quality_fail_retained": true,
+  "RF": false,
+  "full_acceptance": false
+}

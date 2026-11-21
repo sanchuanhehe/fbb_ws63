@@ -180,3 +180,20 @@ init/prog/fill/update_dataid与实际C，逐字节BODY/完整TXPD、2→11写入
 A/B及角色交换硬件，不改变缓存、r1、2ms、credit、时隙或其它策略。
 
 补充验证：29项默认TX/align4/容量/明文加密批量/启停主机sanitizer回归通过，未放宽原池或退休契约。
+
+2026-11-21逐包MCS SDK冻结：同源A/B两节点共4份SDK成功，80项原链接检查各通过；
+另最终ELF确认original prog→owned fill→native fill且fill在原列表发布之前。A保留原字段，
+B仅--pcm-tx-mcs；component-source-comparison记录两节点组件源逐文件完全相同。
+初个B在CLI白名单缺新flag处退出2、未编译/未操作设备，失败保留；补精确白名单后
+B1在独立r2构建，未重建已成功A1。127关联工具检查通过，默认/混合MCS策略严格区分。
+configs/pcm-tx-mcs.json冻结ABBA两角色4轮、每轮2×3s、40s观察、0重试；首native/
+map/core/content/MCS/资源故障停止后轮。current301/305真实ELF快照quiet/CPU恢复。
+下一立即该固定硬件对照；不动309/E310，不以SDK/QEMU替代硬件或RF。全M0～M5 ACTIVE。
+
+SDK签名SHA：A1 b4a09b61bdbd58ab62bdaea5053e53158a6740a7fc6ba127e30cdb0d25fc7f39；
+A2 e9b7e534c567b9295114fcdd2eead046d8bd151f6454fca9d18e95224d566916；
+B1 552a02027ec5059e3b1b3425ec9acec506c6a43223fcee73e3cb8df6f4510675；
+B2 f0892344b2eb3d05b11a8d30a734edd4194d0986cdb49e2e56cdb7a40e3bbb2c。
+精确manifest/ELF/FWPKG/overlay哈希见readiness-tx-mcs-20261121-r1/matrix-plan.json；
+原链接/新增调用顺序审核和源比较见tx-mcs-sdk-20261121-r1。新TX_PHY观察仅作逐包构造
+和一份最终描述符证据，不自动授予空口MCS、MIC、交付/时延或AUTO。

@@ -4410,3 +4410,12 @@ M0～M5保持ACTIVE。正常协议与源/Host排障继续；本次不重复原�
 下一冻结同源A/B SDK并按固定两角色硬件验证；其它高目标与M0～M5 ACTIVE不变。
 
 补充验证：29项默认TX/align4/容量/明文加密批量/启停主机sanitizer回归通过，未放宽原池或退休契约。
+
+2026-11-21逐包MCS SDK冻结：同源A/B两节点共4份SDK成功，80项原链接检查各通过；
+另最终ELF确认original prog→owned fill→native fill且fill在原列表发布之前。A保留原字段，
+B仅--pcm-tx-mcs；component-source-comparison记录两节点组件源逐文件完全相同。
+初个B在CLI白名单缺新flag处退出2、未编译/未操作设备，失败保留；补精确白名单后
+B1在独立r2构建，未重建已成功A1。127关联工具检查通过，默认/混合MCS策略严格区分。
+configs/pcm-tx-mcs.json冻结ABBA两角色4轮、每轮2×3s、40s观察、0重试；首native/
+map/core/content/MCS/资源故障停止后轮。current301/305真实ELF快照quiet/CPU恢复。
+下一立即该固定硬件对照；不动309/E310，不以SDK/QEMU替代硬件或RF。全M0～M5 ACTIVE。

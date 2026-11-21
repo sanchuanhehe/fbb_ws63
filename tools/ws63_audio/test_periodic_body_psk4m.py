@@ -34,6 +34,18 @@ def trace(role):
 
 
 class PeriodicBodyPsk4m(unittest.TestCase):
+    def test_mcs_execution_policy_is_typed_paired_and_explicit(self):
+        from pcm_profile import tx_mcs_policy
+        self.assertEqual(tx_mcs_policy(build(1)),0)
+        b={sn:dict(build(node),node=node,pcm_tx_mcs_version=1) for sn,node in (('23121301',1),('23121305',2))}
+        periodic_body_capture_profile(b)
+        for key,value in [('pcm_tx_mcs_version',True),('pcm_tx_mcs_version',2),
+                          ('pcm_body_psk4m_version',0),('pcm_body_restart_version',0),('pcm_tx_envelope_version',0)]:
+            with self.subTest(key=key,value=value),self.assertRaises(ValueError):
+                tx_mcs_policy(dict(b['23121301'],**{key:value}))
+        b['23121305']['pcm_tx_mcs_version']=0
+        with self.assertRaises(ValueError):periodic_body_capture_profile(b)
+
     def test_explicit_paired_admission_preserves_legacy_shape(self):
         self.assertNotIn('body_psk4m_version',periodic_body_profile(selected(1)))
         self.assertEqual(periodic_body_profile(build(1))['body_psk4m_version'],1)
