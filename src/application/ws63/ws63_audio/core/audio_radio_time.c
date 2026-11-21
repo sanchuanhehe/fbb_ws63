@@ -76,7 +76,7 @@ static int shifted(uint64_t base,int64_t delta,uint64_t *out)
 /* Private arithmetic after the exact immutable sample/reference was checked.
  * No validated object survives this synchronous call or replaces live owner
  * checks. Each target retains its own distance, rate and endpoint guards. */
-static audio_result task_target(const audio_radio_task_sample *s,audio_radio_instant mapped,
+static inline __attribute__((always_inline)) audio_result task_target(const audio_radio_task_sample *s,audio_radio_instant mapped,
     audio_radio_instant target,const audio_radio_task_limits *l,audio_radio_task_window *out)
 {
     uint32_t distance=(target.coarse-mapped.coarse)&AUDIO_RADIO_MASK;

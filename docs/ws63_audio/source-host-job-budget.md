@@ -882,3 +882,9 @@ ASan/UBSan/默认LSan开启（clang22）；全量build r2成功。此前5项聚�
 固定旧Git的实际C比较通过820个独立物理包含向量及80000次三点正常/非法比较。
 软件输入、命令和各日志SHA见 projection-batch-20261121-r1/software-results.json。
 这些不证明板端收益、标准线上字段或完整协议验收；下一为SDK/静态栈及有限实板。
+
+2631d40d首份SDK r1未进入冻结/烧录：既有audit_radio_math未在原scalar入口找到
+nonzero rate64 divide与显式zero-rate bypass（算术被编译为task_target的独立函数）。
+没有放宽审计，改为显式always_inline，保留原scalar入口的实际算术分支并避免额外
+函数边界；5项关键sanitizer及固定旧C等价比较重新通过，inline子目录保存全部输入。
+r1 SDK及失败stack-node1（该失败构建无manifest）均保留。下一新鲜r2构建才可冻结。
