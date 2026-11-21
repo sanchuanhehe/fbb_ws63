@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "scope": "Bounded per-generation fault-history observation; separate from terminated MCS ABBA, not recovery acceptance",
+  "source_commit": "8db91df3",
+  "rounds": [
+    {"index": 1, "T": "23121305", "G": "23121301"},
+    {"index": 2, "T": "23121301", "G": "23121305"}
+  ],
+  "source_ms_per_stream": 3000,
+  "streams": 2,
+  "observation_s": 40,
+  "hardware_retries": 0,
+  "difference": "Freeze existing cycle/source/callback metadata before fault rearm; no added active-frame work",
+  "hold": ["320B/10ms", "60ms/r1/local2ms", "credit2", "accepted PSK4M geometry", "BODY3/align4/EM/MIC", "owned TXPD MCS11", "normal phase-only update", "current source/STOP policies"],
+  "stop": ["core fault", "native non-normal callback", "map/content/MCS failure", "resources or worker not quiet"],
+  "original_quality_fail_retained": true,
+  "RF": false,
+  "full_acceptance": false
+}

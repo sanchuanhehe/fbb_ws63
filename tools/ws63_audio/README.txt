@@ -8905,3 +8905,9 @@ per-STOP-boundary source/submission/RX/consume deltas and callback CRC metadata.
 Missing/duplicate/truncated/old-owner/overflow/rollback evidence fails closed.
 Metadata CRC values are not content validation, per-frame loss attribution,
 RF packet identity, automatic recovery or E2E proof. Historical v1 counts remain.
+configs/pcm-fault-stream.json fixes the next distinct two-role observation run:
+same B media/MCS settings, nominal two3s streams,40s UART observation, zero retry,
+stop later rounds on first fault. Actual image hashes are frozen separately in
+artifacts/ws63-audio/readiness-fault-stream-20261121-r1/matrix-plan.json. Existing
+serial_flash/control_campaign are the device mutation entries; this JSON and
+fault_stream_observation are not flash/reset commands or an AUTO recovery test.

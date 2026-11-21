@@ -206,3 +206,17 @@ callback_content_CRC_verified=false，仍需独立生成期望PCM核对，不能
 检查通过；初次新测试链接缺少已有next_receive夹具的失败日志保留，补齐夹具后通过。
 本小里程碑不改变cache/r1/本地2ms/credit/无线时隙/PCM内容，尚未安排新实板轮次；
 不得继续原ABBA被终止的第4轮。后续基于新冻结候选单独固定第二代供给/RX断档实验。
+
+8db91df3后SDK实构（新增观测尚未实板）：build-fault-stream-node1/node2-20261121-r1
+各80原链接检查+独立MCS最终ELF检查通过，FAULT_STREAM标记及pcm_fault_stream_version=1
+实际链接。SIG SHA-256：node1 88a125d1e4e8df2e05b7d99861337a588e88053293493dd72a0071623eeae22e，
+node2 c6123dd51361107e3a042257a01524c88e372449e64b67f848b46c7023affb2c。
+新capture帧48B、退休输出144B（.su）；OPEN选定驻留仍2912B，音频组件SRAM输入段
+157732B，比MCS B157236B增加496B，非整机内存或完整峰值。实际C输出字节经独立工具
+往返及6份样本CRC核对；父退休/END framing明确为模型夹具，不冒充硬件UART。
+
+新矩阵readiness-fault-stream-20261121-r1/matrix-plan.json已冻结，区别于已终止ABBA：
+先G301/T305，再无故障时交换角色；每端2×名义3000ms源、40s观察、0重试。
+第一个core/native/map/content/MCS/资源故障后不执行后轮。新观测不改变源供给/无线/
+PCM/准入策略，原质量FAIL仍保留；正式硬件源码8db91df3，其他模式/309/RF不在本批。
+先按当前真实ELF核对两板quiet、CPU恢复及旧资源安全退休，再执行；不新增309授权。
