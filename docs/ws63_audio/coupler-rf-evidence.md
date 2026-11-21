@@ -278,3 +278,27 @@ input-sha256.json不含自身；summary.json记录第二遍独立读回校验，
 新冻结历史两端完整，12份分代正式样本独立CRC匹配；原控制/质量FAIL保留。499原生
 安全退休、credit2、工作任务释放。该观测关闭“清空cycles导致源/样本丢失”缺口，
 不关闭第二代接收、空口结果或恢复问题。详见endpoint-rearm.txt最后实板段。
+# 2026-11-21 work-package split after 3c273c662 (goal remains ACTIVE)
+
+Priority remains the second-stream G301/T305 one-way gap. The following are
+independent acceptance items; none is named "synchronous unicast passed".
+
+| Item | Current direct evidence | Next acceptance evidence / concrete boundary |
+|---|---|---|
+| Actual MCS | Owned final TXPD low4=11 on repaired 301/305; old RF data LQI8 | New normal-IOB repaired-firmware RF with independent LQI/modulation/coding and original PHY expectation. No repaired RF packet yet. |
+| IQ coverage | Old media-two START was a retired journal output | Prearm bounded IQ before actual source window, record capture launch and source intervals. No unsynchronized cross-board latency claim or full hopping claim. |
+| Standard envelope | Actual C/native constructors, BODY3 standard segment/length plus group-scoped SDU identity | Compare actual linked identity, conditional type index, BODY, MIC/CRC/lengths. Hardware insertion/stripping still not uniquely identified; no P0-2 or skip2 change. |
+| Same-packet chain | Bounded software/descriptor/native RX/callback/sink evidence exists | Unique real event/PDU/SDU plus explicit local generation mapping, TX to RF to RX to formal delivery and consume. Current exact RF join count0; ticket/epoch identities are distinct. |
+| Encryption | Existing secure periodic entry and encrypted RF CRC | CRC is not MIC. Keep security checks; unsupported plaintext is not enabled. Any local decrypt requires actual private key/nonce/counter context without logging secrets. |
+| 301 second-stream gap | G generated100/formal0, opposite formal100; retired FIFO counters insufficient | One fixed pre-cleanup watch with unchanged existing candidate; see endpoint-rearm.txt. Then fix only a proven first inconsistency and run an unprobed finite regression. |
+| Third party / long run | Reference libraries only, no suitable real PCM peer acceptance | Actual capable Hi3322/Hi3372/GT-TE discovery/configuration/lifecycle/data test. Still unexecuted; original safety/latency/AUTO/SLE/long-run requirements unchanged. |
+
+309 original authorization is exact old candidate pair and [230000,3d6000).
+Latest 8db node1 ends3d7180/node2 ends3d71c0 (sector end3d8000); even MCS-only
+candidate ends3d6a80/3d6b00 (sector end3d7000). These are concrete new write
+ranges/candidates, not covered by that original authorization. Before requesting
+expanded scope, verify the actual partition limit, current owner/firmware and
+double-read backup for the full new erase span, then give exact candidate and
+restore plan. Do not bypass coupler_rf.py's old hash/range guards. This does not
+block the already authorized 301/305 fault diagnostic. E310/309 wiring unchanged.
+

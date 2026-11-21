@@ -1,5 +1,28 @@
 WS63 PCM endpoint rearm / parked recovery boundary (2026-11-01)
 
+2026-11-21 follow-up to 3c273c662: one fixed pre-cleanup watch
+  Existing 8db91df31 candidates stay installed: G301 node2 signed c6123dd5...
+  and T305 node1 signed88a125d1... (full hashes in build manifests and exact
+  flash-fault-stream-01-* metadata). No SDK/media change or new flash. Previous
+  G second stream generated100/formal0 versus T formal100 remains original FAIL.
+  Lifetime RX overflow18/stale12 cannot yet be assigned to that generation.
+  tools/ws63_audio/core_fault_watch.py reuses DWARF whitelist/OpenOCD snapshot
+  support. Fixed G301 core_fault_record PC2582ce; eight-byte readback required.
+  Only after both completed reset commands, before source-generated>0 or state4,
+  arm one hardware breakpoint; wait18s, read236 fixed scalars, remove/resume.
+  Fixed one G301/T305 round, nominal2x3s source,40s UART observation,0 retry.
+  No trial is appended if arming fails or the fault changes. Candidate code
+  already has per-generation retained source/callback history. No PCM/cache/
+  r1/local2ms/credit/slot/admission changes. See pcm-fault-stream.json followup.
+  This is an intrusive diagnostic: initial brief halt and final fault pause are
+  recorded; later peer timing/quality is invalidated. It neither proves the
+  earlier root cause nor replaces a normal no-probe candidate regression.
+  Six generated-Tcl safety counterexamples pass on host, not hardware. Original
+  hardware evidence remains sealed. New output: artifacts/ws63-audio/
+  watch-core-rx-20261121-r2 and control-core-watch-g301-20261121-r1; runtime source
+  duration, hit/arm/cleanup and both resource snapshots must be reviewed before
+  interpreting the snapshot. Goal ACTIVE; this closes no M0-M5 acceptance item.
+
 Scope
   Continues the active M0-M5 goal, following peer-cache-retirement.md. This
   implements a real faulted-core/endpoint retirement path, not automatic audio

@@ -8911,3 +8911,21 @@ stop later rounds on first fault. Actual image hashes are frozen separately in
 artifacts/ws63-audio/readiness-fault-stream-20261121-r1/matrix-plan.json. Existing
 serial_flash/control_campaign are the device mutation entries; this JSON and
 fault_stream_observation are not flash/reset commands or an AUTO recovery test.
+
+Pre-cleanup fault diagnostic (intrusive; no new firmware/flash):
+  python3 -m unittest discover -s tools/ws63_audio -p test_core_fault_watch.py
+  PYTHONPATH=tools/ws63_audio python3 -c 'from core_fault_watch import prepare; prepare("23121301","FROZEN_NODE2_BUILD","NEW_AUDIO_ARTIFACT_DIR","MATCHING_FLASH_METADATA")'
+  python3 tools/ws63_audio/core_fault_watch.py PREPARED_AUDIO_ARTIFACT_DIR
+Dependencies: existing compiler GDB, hs-openocd, Python; Tcl8.6 for local tests.
+Prepare is offline: verifies signed/ELF/flash binding, DWARF scalar bounds and
+watchdog call edge. Run briefly halts the authorized CPU, verifies code bytes,
+arms one hardware breakpoint before media, resumes, waits <=20s, copies fixed
+SRAM scalars, removes its breakpoint and resumes its own halt. No reset, flash,
+application memory write, dynamic pointer following or key/payload read.
+Never invoke during another OpenOCD owner. Coordinate after both normal held
+resets and before media; late arming rejects without retry. Unknown halt stays
+halted for explicit investigation. Timeout removes only the owned breakpoint.
+Output: watch.cfg/json, offline GDB layouts, OpenOCD log and scalar snapshot.
+Run is one-shot; watch.json PID/terminal and command hash prevent rerun/change.
+An exact PC hit proves a fault boundary snapshot, not PCM quality, air delivery,
+causality or normal recovery. Read registers/PC and owner identities separately.
