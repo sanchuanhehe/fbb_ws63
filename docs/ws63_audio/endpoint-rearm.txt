@@ -392,3 +392,34 @@ CPU恢复；不是正常第二代STOP/RELEASE、再次START或自动恢复通过
   Next build same8db command plus only --pcm-fault-live, compare source/flags/
   static/frame budgets, then freeze finite unprobed301/305 role test and execute
   at quiet boundary. Do not extend pure-model work instead of ready hardware.
+
+2026-11-21 fault-live SDK frozen / hardware-ready:
+  Source5e1d3301417124117e7ceecb386f2057bc036f81, two SDK builds succeed using
+  exact old8db argv plus ONLY --pcm-fault-live. Normal paired manifest admission
+  passes after existing control_node->node normalization. Initial independent
+  freeze script omitted that normalization and rejected before hardware; failure
+  not treated as firmware failure. Both target compile/link and existing linked
+  checks pass. SDK commands/logs/hashes: fault-live-20261121-r1/sdk-builds.json,
+  SDK-final-ELF.json, build-fault-live-node{1,2}-20261121-r1/manifest.json.
+  Signed node1 SHA598f95ca69f7c2bd4e33674c418837a1cf5a03a56dabf9957c7feb85ccb21049
+  node2 d8fef36a7a16264e41007d63a28a341e665843a6cec4798071bc1f0015a3c094.
+  Actual target endpoint+retirement replica each+1832B (total3664); selected
+  component SRAM inputs161396B versus old157732, NOT total RAM/heap/EM budget.
+  Compiler .su and final ELF agree capture event32, service getter32, native
+  RX getter48, Host getter32, retired reporter96B. OPEN selected reservation
+  remains2912B,8KiB schedule_loop retained. Indirect jr in event and ROM IRQ/
+  memcpy/clock/context overhead remain outside complete peak proof. New value
+  stays in owned SRAM, not a 1832B local. Full stack audits under stack-node1/2.
+  Existing301/305 preflight both quiet/resources retired/CPU resumed; no active
+  OpenOCD/SDR owner.309 keeps authorized8db audio image; this batch doesn't use it.
+
+  Freeze configs/pcm-fault-live.json: two roles G301/T305 then G305/T301, each
+  nominal2x3s source/40s UART observation,0 retries,no RF/startup breakpoint.
+  Source actual completion span must come from cycle/fault history, not40s.
+  Stop subsequent rounds at first prehost/core/native/map/content/MCS/resource
+  fault. All source/STOP/wire/cache/r1/2ms/credit/slot parameters unchanged.
+  Flash through existing serial_flash.py application-only package, then original
+  control_campaign.py --periodic-body-capture; both resource snapshots before
+  interpretation. No fault => no live snapshot, not proof gap fixed. If fault,
+  independently decode live metadata and original history/CRC/quality results.
+  hardware not yet executed at this freeze; original FAIL and all M0-M5 ACTIVE.

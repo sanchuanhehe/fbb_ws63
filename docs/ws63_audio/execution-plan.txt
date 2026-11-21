@@ -7505,3 +7505,11 @@ E2E、安全恢复、AUTO、第三方及长测和M0-M5仍未完成，goal ACTIVE
 原FAIL/原始原因码保留、无追加重试、CPU恢复/资源静止。见endpoint-rearm.txt及
 watch-core-boundary-20261121-r1/summary.json。下一以既有FAULT任务回调一次冻结
 原生FIFO/TX/Host元数据，退休后输出，避免启动暂停；原断档和M0～M5保持ACTIVE。
+
+2026-11-21 fault-live源码5e1d3301：4项C消毒器/8项工具检查通过，双SDK实构成功；
+目标新增SRAM3664B、组件输入161396B，OPEN所选帧合计仍2912B，不当全机预算/峰值。
+默认OFF现有FAULT任务回调一次复制FIFO/TX/Host，退休后输出，无启动断点或媒体策略
+变化。configs/pcm-fault-live.json冻结两角色各1轮、2x名义3s/40s观察/0重试，首故障
+停后轮。现301/305静止/CPU运行可立即烧写验证；309已授权保留音频但本批不使用。
+证据fault-live-20261121-r1/SDK-final-ELF.json；第二代断档/安全恢复/标准封装同包/
+AUTO及高目标M0-M5仍ACTIVE。实际源时长和硬件结果待本批记录，不算提前通过。

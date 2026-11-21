@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "scope": "independent fixed unprobed task-FAULT snapshot experiment, not another watch retry",
+  "source_commit": "5e1d3301417124117e7ceecb386f2057bc036f81",
+  "images": {
+    "b": [
+      {
+        "build": "artifacts/ws63-audio/build-fault-live-node1-20261121-r1",
+        "files": {
+          "ws63-audio-sign.bin": "598f95ca69f7c2bd4e33674c418837a1cf5a03a56dabf9957c7feb85ccb21049",
+          "ws63-audio.elf": "9b5c43414a26bcf7c4f3189876b2e0aa3caa624728f81596e80661b5c485ea3c",
+          "ws63-audio-app.fwpkg": "9780b737cd48a41b71c9f2361d27c8ab47a9f762dabfb8688d5beccef3da1224",
+          "controller-overlay/libbgtp.a": "d3e6c6722edaf836a393c71db0b6a1b869fabbef2edee343ee3287d0c0bbaf19",
+          "host-overlay/libbth_gle.a": "405b3ea08b7e36b6eaef432a34971314c0c462599243f38f306724db5114c82f"
+        },
+        "manifest_sha256": "4e3e1973fdf6c0404c8e4aa56d73613c1968f0466235da90b8edbbb2e5d66347"
+      },
+      {
+        "build": "artifacts/ws63-audio/build-fault-live-node2-20261121-r1",
+        "files": {
+          "ws63-audio-sign.bin": "d8fef36a7a16264e41007d63a28a341e665843a6cec4798071bc1f0015a3c094",
+          "ws63-audio.elf": "b8c7fd64e5a54b05553ab98b0e2f382b9dd4fa28b5b1798e7d6e38c51eddca9f",
+          "ws63-audio-app.fwpkg": "4fc1194d91d98f83344a2f9f2a69c2afa9494464028156bf824ba9f0d6834c95",
+          "controller-overlay/libbgtp.a": "421546ed27ffe03bdefe7d274d7d2da59a905f32c7a407303796ad621cd4428e",
+          "host-overlay/libbth_gle.a": "d20949c321f1ee38fb425b95ab4855fd67f92c43d7d4ab93922ebcf22a9427e9"
+        },
+        "manifest_sha256": "b23428d33b4ddeaa0552001fa8962457a95632e133758e1c354499c87f3aa94a"
+      }
+    ]
+  },
+  "rounds": [
+    {
+      "index": 1,
+      "arm": "b",
+      "T": "23121305",
+      "G": "23121301"
+    },
+    {
+      "index": 2,
+      "arm": "b",
+      "T": "23121301",
+      "G": "23121305"
+    }
+  ],
+  "nominal_source_ms_per_stream": 3000,
+  "streams": 2,
+  "UART_observation_seconds": 40,
+  "hardware_retries": 0,
+  "RF_capture": false,
+  "hold": [
+    "320B/10ms",
+    "60ms/r1/local2ms",
+    "credit2",
+    "accepted PSK4M geometry",
+    "BODY3/align4/EM/MIC",
+    "per-PDU MCS11",
+    "source/STOP policies"
+  ],
+  "difference": "only default-OFF once-on-existing-task-FAULT SRAM metadata; no startup breakpoint",
+  "gates": "stop later rounds on first prehost/core/native/map/content/MCS/resource failure; original quality FAIL retained; no fault means no fault snapshot, not root closure",
+  "full_acceptance": false,
+  "goal_complete": false
+}
