@@ -11,6 +11,14 @@ import periodic_native_snapshot as snapshots
 
 
 class CouplerScope(unittest.TestCase):
+    def test_retired_start_journal_never_proves_live_source(self):
+        deferred=c.trigger_context('media-two',{'pcm_body_periodic_journal_version':1})
+        self.assertEqual(deferred['emission'],'retired-control-journal')
+        self.assertFalse(deferred['source_active_proven'])
+        self.assertFalse(deferred['live_source_trigger_eligible'])
+        self.assertFalse(c.trigger_context('media-one',{})['source_active_proven'])
+        with self.assertRaises(ValueError):c.trigger_context('other',{})
+
     def test_prepared_control_selection_keeps_postcontrol_and_rejects_media(self):
         with tempfile.TemporaryDirectory() as td:
             p=Path(td)/'pre.iq16';p.write_bytes(b'original control')

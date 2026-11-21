@@ -7412,3 +7412,18 @@ worker退休/CPU恢复，当前A T305/G301用flash-wire-codec round04真实回�
 用户已回复允许309临时烧录，原应用范围/nRESET/恢复授权缺口解除；下一立即接
 原冻结coupler四轮正常IOB+RX2，不再因授权待答拖延，不改线/不新增无关模型。
 RF/同包仍0，完整高目标/AUTO/M0～M5 ACTIVE。
+
+2026-11-21 正常IOB＋耦合口RX2已实际执行两角色；原四轮遇第二轮LATE停止，后两轮未执行、0重试。
+源码工具be16d281，旧9ecfbd1b SDK保持320B/10ms/BODY3/align4/60ms/r1/2ms/credit2。
+八段源first-last2.989968～3.060107s，40s仅观察；正式1306/消费1289/STOP尾取消17/
+补零1059，内容检查通过不等于质量通过，两轮原完整FAIL保留并独立全量重放相同。
+4份IQ各0.524288s无削顶；两份media-two据退休journal历史START触发，不能算活动源。
+标准连续解扰后19去重控制CRC12/7密文数据CRC24通过，独立标量一致；同包join0。
+新差异：7数据包LQI MCS8，SED预期MCS10，原厂fill_txpd+0x9a/TXPD18=2，下一先核
+逐包模式与既有预算/readback一致性，不直接改未知位或P0-2，不凭CRC闭合线上封装。
+309原应用整区读回恢复；301恢复原A G候选且quiet/CPU运行；E310原生产PL/FIT/内核/
+owner/config恢复，空闲自有hw_server已释放，305不动。详见coupler-rf-evidence.md、
+coupler-iob-rf-20261121-r1/restoration.json/independent-review及最终seal。
+25相关工具测试通过、新SDK0；触发边界明确记录，不把历史日志当实时通知。高格式
+低时延/AUTO/标准封装唯一责任/同包RF/安全恢复/SLE/校准E2E/逐补零/第三方/长测及
+M0～M5保持ACTIVE。正常协议与源/Host排障继续；本次不重复原无线失败轮或宣称互通。

@@ -15,7 +15,7 @@ import subprocess
 import time
 from types import SimpleNamespace
 
-from coupler_rf import ROOT, prepared_precontrol
+from coupler_rf import ROOT, prepared_precontrol, trigger_context
 from control_campaign import both_native_ready, current_boot
 from passive_rx2 import reference_module, Remote, Receiver
 from periodic_native_snapshot import capture_pair_resources
@@ -167,7 +167,8 @@ def main():
                             UART_offsets={sn: len(b) for sn, b in raw.items()},
                             canonical_reset_offsets=offsets,
                             predicate='paired-live-native-READY' if label == 'media-one' else 'both-public-START-generation2',
-                            scope='host trigger, not calibrated radio/sample timestamp')
+                            scope='host trigger, not calibrated radio/sample timestamp',
+                            evidence_boundary=trigger_context(label,json.loads((builds[1]/'manifest.json').read_text())))
                         state['triggers'].append(trigger)
                         save()
                         receiver.capture(label, 8388608)

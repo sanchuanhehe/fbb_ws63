@@ -24,6 +24,18 @@ CANDIDATE_PACKAGES = {
 RESTORE = '1b9cc861727a45d83d3f1453eb8f76662270c038447028fef7d0321addbbeacf'
 
 
+def trigger_context(label, manifest):
+    """UART receipt is not source activity; BODY completion EVENT is deferred."""
+    if label not in ('media-one','media-two'):
+        raise ValueError('explicit frozen media label required')
+    deferred=label=='media-two' and manifest.get('pcm_body_periodic_journal_version')==1
+    return dict(emission='retired-control-journal' if deferred else (
+        'control-completion-receipt' if label=='media-two' else 'native-ready-receipt'),
+        source_active_proven=False,
+        live_source_trigger_eligible=False if deferred else None,
+        scope='host receipt only; journal captured_us is historical, not emission time')
+
+
 def mapping(output=None):
     value = json.loads((ROOT/'tools/ws63_audio/configs/devices-coupler-rf.json').read_text())
     if set(value) != PAIR:

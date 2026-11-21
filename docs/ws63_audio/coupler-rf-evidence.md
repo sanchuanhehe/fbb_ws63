@@ -107,6 +107,46 @@ related-tool-tests.log。合成覆盖MCS8/10、连续头/数据解扰、错误�
 符号奇偶相位，造成两个失败；原phy-tool-tests.log保留。fixture改为按标准绝对符号
 位置生成，每插入导频后推进位置，没有修改接收解码或实测IQ去迎合测试，参考树未改。
 
-设备原始应用与生产接收镜像恢复使用原独立流程，最终精确回读及终态收据另行补记；
-恢复未完成之前不得发布“设备已全部恢复”。正常软件、实板、RF、安全、互通和完整
-工程验收继续分账，原两轮FAIL保留。
+## 触发时刻复核与恢复终态
+
+进一步核对发现：`audio_pcm_endpoint::event()` 在本候选将完成事件交给
+`ws63_control_journal_event()`，`flush()`又要求`audio_service_session_reports_ready()`
+（包含实际父链退休）。第二窗口据此匹配的EVENT/START generation2是在退休后
+render的**历史事件**，不是实时通知；CONTROL_RECORD captured_us早于输出时刻。
+因此两段media-two均不能算活动源采样，不能以“完整文件”满足活动流覆盖。它们
+无同步候选的结果保留，不据此判第二代IOB射频没有发包。第一窗口有真实RF候选，
+但也不凭READY日志单独证明整个采样窗与源重叠。
+
+SSH日志显示四个窗口从host触发到采集shell开始分别0.307687/0.326041/
+0.556761/0.314222s；采集shell墙钟含启动/等待，不能当硬件采样起点。这些延迟和
+UART历史输出都不可以直接用于跨端校准。独立capture-window-review.json保留判别，
+原round result不改写。工具现显式记录历史journal边界与source_active_proven=false，
+没有把它改成新的正常媒体触发或补跑试次。下一批RF必须先具备真正在线的有界
+源代次通知或预先armed的采样安排，不能再用退休后START输出冒充实时触发。
+
+恢复已完成，`restoration.json` SHA256
+`2a799180fd1ef58a7cfe5873e547b98bf55b8c6ac6b548a07a9c8c91e946362f`：
+
+- 309原应用整区1728512B写回、验证和完整读回相同，SHA
+  `1b9cc861727a45d83d3f1453eb8f76662270c038447028fef7d0321addbbeacf`，nRESET/CPU running。
+  写入900.743652s，验证86.897491s、整区读回86.940140s；工作区不足提示后原有回退
+  验证成功，日志保留。仅声明应用范围恢复；正常配对可能更新的NV未强制覆写，
+  不宣称原4MiB逐字节全恢复。
+- 301恢复采样前cancel-source node2，signed
+  `5301573ae2359ea72b59541deb10fbd702fb5e6bce4ac5029109e183b989e658`，原串口工具exit0。
+  只读快照quiet/CPU resumed，池/在途资源0；新boot没有故障冻结记录，带fault-public
+  的原CLI相应退出1保留，不能将无故障快照缺失解释为新资源泄漏或故障验收通过。
+- E310恢复原生产PL/FIT/6.12.77、taint0，boot
+  `2e5d0436-b1d1-424d-9c84-6c9859e01dc9`，原内核owner prepare→stop，idle/queue0，
+  原8MS/s/3MHz/2450MHz/50dB/ALERT全部读回，不提交TX任务、不写持久启动配置。
+  只释放本会话逐项核实的空闲hw_server进程组；305及其它设备未改写。
+
+两轮各117份冻结observer哈希匹配，独立完整重放与原control-result结构完全相同，
+原FAIL未改写；见independent-review。旧codec940项索引中6份后续合法变化的tools
+源码已用Git34faef41精确原blob另存解析映射，原索引/旧结果不覆盖，未重跑硬件。
+本次新增触发边界反例后25相关工具测试通过，仍无新增SDK构建。源码工具提交
+`be16d281`；恢复/触发语义和执行状态接续小提交。所有原始数据由最终seal清单钉住。
+
+下一优先核实IOB fill_txpd逐包模式与planner一致性，再关闭同包封装责任；不盲写P₀−2，
+不将7包CRC、1306次正式交付或本次恢复当M0～M5完成。正常软件、实板、RF、安全、
+互通和完整工程验收继续分账，原两轮FAIL保留。

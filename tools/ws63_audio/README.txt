@@ -8862,3 +8862,11 @@ All input/output directories are explicit; no WS63/E310 reset/flash/SSH/factory
 AT, gain/LO changes or hardware retry. Existing acquisition/failed hypotheses
 are retained. Tests (synthetic symbols are not RF validation):
   PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=FROZEN_SYNC_OUTPUT/model:tools/ws63_audio python3 -m unittest test_coupler_rf test_coupler_phy_review test_passive_rx2
+
+Trigger limitation found in the actual frozen BODY run: EVENT/START generation2
+is rendered from the control journal after media/parent retirement. Receiving
+that text is NOT an active second-stream trigger. coupler_round now records
+this evidence boundary explicitly; historical IQ/round results are unchanged.
+Do not reuse its media-two predicate as a live source assertion. A subsequent
+RF matrix needs an actual bounded online generation signal or prearmed capture;
+the saved labels/file completeness do not establish active-media coverage.
