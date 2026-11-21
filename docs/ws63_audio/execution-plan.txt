@@ -7354,3 +7354,11 @@ CPU恢复。pcm-rx-last-good.json已冻结ABBA四轮/两角色/2×3s/40s观察/0
 时刻/上游原因，不宣称根因修复。采集元数据漏传新版本于安全边界修复59db1a41，
 7相关/1671工具过，无新C或B硬件证据。四输出字节重放及3941输入见rx-last-good-
 hardware-20261121-r1。后续查真实SW/EEQ派发/预留，不盲重试；完整goal继续ACTIVE。
+
+2026-11-21 RF接收就绪实际推进：772e12fab上复用既有OEM RX2 RAM/生产恢复资产，
+真实RX2读回16MS/s/10MHz/2441MHz/manual0dB；一个65.536ms control取4194304B，
+峰值15/无ADC削顶，原样摘要独立复算一致。无WS63操作、正常IOB源0s/解码关联0；
+不替代已冻结四轮。OEM保存属性及生产PL/FIT/6.12.77新boot已恢复，再由原owner
+prepare/stop恢复原8MS/s/3MHz/2450MHz/50dB/ALERT，队列空、探头已释放。具体失败/
+纠正/哈希见sync-frame-contract.md及rf-rx2-handoff-20261121-r1。309应用写入明确
+授权仍待答；后续当时新鲜交接RX2后按原四轮执行，不扩软件矩阵、不降M0～M5。

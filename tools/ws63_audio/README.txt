@@ -8719,7 +8719,15 @@ RX2/loopback0/80MHz/ADC12bit/DDS0及双buffer空闲；使用固定2441MHz/16MS/s
 完整下载或ADC摘要不代表无采样丢失/CRC正确/封装责任/PCM成功；RF计数仍0，后续
 正常IOB编排和独立解码另给证据。不会绕过默认301/305设备名单或授予309烧录权限。
 离线测试：python3 -m unittest discover -s tools/ws63_audio -p test_passive_rx2.py -v
-命令/所有权/恢复/失败夹具13项；真实pinned摘要另只在合成ADC运行，不是E310实测。
+命令/所有权/恢复/失败夹具13项；初始软件阶段的pinned摘要只在合成ADC运行，不是E310实测。
+
+2026-11-21实机就绪补充：同一适配器已在临时OEM RX2运行一个1048576复样本control，
+实际16MS/s/10MHz/2441MHz/manual0dB，完整原样IQ、属性恢复及生产RAM/owner恢复见
+artifacts/ws63-audio/rf-rx2-handoff-20261121-r1与sync-frame-contract.md。它不是正常
+IOB/封装/PCM验收；四轮正常通信仍待309明确应用写入授权。新的OEM boot可能更换
+host key，须用独立物理UART核对公钥并保存本次pin，禁止关闭严格校验或覆盖参考pin。
+原生产镜像重启默认RF值不同；恢复须走其唯一owner既有prepare/stop并核对最终值，
+不在生产owner旁直接操纵IIO。不得拿本次已结束的OEM boot或历史脚本作为新授权。
 
 父连接首前缀独立解码（纯文件，不操作设备，不改变原prehost/PCM验收）：
   python3 tools/ws63_audio/prehost_failure_evidence.py <selected.uart.bin> --parent-prefix

@@ -4494,3 +4494,53 @@ SOURCE_RUN/CYCLE_SOURCE读，缺触发不补跑。接收薄适配已经具备，
 verification-index.json SHA dc9c2495cc0ba8657a0653be8b74b75236b3d37bb9ab9a5f14ebe71c77344c47。
 这是实机只读就绪验证，没有新SDK/正常IOB/RF采集通过结论；高格式低时延、AUTO、
 安全恢复、普通SLE、长测与M0～M5继续ACTIVE。
+
+### 2026-11-21 RX2 实际 RAM 交接、被动就绪对照及生产恢复
+
+起点772e12fab；原.gitignore SHA23be6034...及20个iso_probe外来文件不变，未发现
+活动构建/WS63/E310采样。上一RX last-good ABBA已按原门禁结束，未被本次打断，
+也未续跑。309临时音频应用写入/nRESET/原区恢复授权仍待明确答复；不以301/305
+授权替代。本轮没有操作309或301/305，不发厂测AT，不改变媒体/地址/资源契约。
+
+本次解除的是**接收端真实入口及恢复**缺口，复用passive_rx2.py和既有OEM/生产
+RAM资产，不增加接收框架、不新做SDK或主机模型矩阵：
+
+- 重新核对11项恢复资产；独立UART为Digilent210279851331 if01，JTAG唯一目标为
+  210279851331A。生产boot1b7673f9...的owner idle、队列空及ENSM ALERT确认后交接。
+- OEM FIT985217d3...仅加载RAM0x02080000；OEM实际boot a38643e6...、内核
+  5.15.0-175882-ge14e351533f9-dirty、taint0，RX2 voltage2/3真实存在，ADC为
+  le:S12/16>>0、80MHz参考、loopback0、2R2T1、DDS全0、双DMA buffer0。
+- 历史OEM主机pin与本次RAM启动不符，原SSH失败保留。经同boot的物理UART只取
+  dropbear公钥，独立比对SSH呈现指纹zB/72xIykFISNbdAdz7YU8Rks0n6eLk7NiIWSp7AmHM，
+  在本次artifacts保存独立known_hosts；不改参考pin，不关闭严格校验、不取私钥。
+- 真实配置读回2441000000Hz/16MS/s/10MHz/RX2 manual0dB、TX LO down、FDD。
+  仅采一个接收就绪control：1048576复样本、4194304B、65.536ms，峰值码15、ADC
+  clipping0，原样IQ SHA880aa5907c1639e6ad6c7e2f4678f1041b1c33d6ff40cdefa4dff5718395cf57。
+  本地完整下载、采集/下载退出0后才删除远端本工具文件；独立ADC摘要逐项复算相同。
+  无样本序号/drop计数，sample loss仍UNKNOWN；此窗口没有正常IOB源或同包关联。
+- 同OEM boot的全部保存属性恢复相同后，按原RAM恢复流程加载生产PL f13ef895...
+  与FIT6b225d0c...。生产实际新boot fa7cf528...、6.12.77/taint0、owner idle且队列空。
+  重启默认RF为30.72MS/s/18MHz/2.4GHz，不能冒称原配置已恢复；经既有内核唯一
+  owner的prepare/stop（不提交TX任务）恢复并读回8MS/s/3MHz/2450MHz/manual50dB/
+  ALERT。未写持久启动介质/保存U-Boot环境，本轮临时hw_server已释放。
+
+保留就绪失败：首个XSCT目标filter语法在加载前拒绝；随后的bootm无有效FIT被拒绝，
+仍停U-Boot；修正为唯一目标且下载终态0/魔数读回后才成功启动。历史OEM SSH pin
+失败也完整保留。这些是就绪步骤及纠正，不是追加/挑选四轮正常IOB结果。
+
+原始命令、UART、只读inventory、资产身份、ADC原样IQ、独立复算与最终owner状态：
+artifacts/ws63-audio/rf-rx2-handoff-20261121-r1/。summary.json SHA
+f6f7cf1bb603b475d5d1984a26c360344d73f2d2bf72beb390a5eade59e85c2f；89项输入及
+依赖索引input-sha256.json SHAef6f2e13fa5bfbd912c9d8db2ba763ded00dd8761ce326413406749795dc41b3。
+复算：python3 artifacts/ws63-audio/rf-rx2-handoff-20261121-r1/review.py；它仅读本次
+硬件结果/原样IQ及固定资产并重建摘要/索引，不操作设备；临时执行脚本不是可原样
+重跑的owner授权，新的交接必须重新核对boot/探头/独占及恢复输入。
+
+当前正常IOB309轮次0、实际PCM源0s、解码RF包0、TX/RF/RX精确关联0。上述control
+不能确认309发射时RX2实际输入功率、Cu正反向可观测性或耦合度；逐频S参数仍缺，
+不得以本次无削顶替代发射条件核查。3B BODY的软件责任沿用原证据，链接态身份/
+条件类型索引及线上MIC/CRC长度责任仍未闭合，不改P0/F/D、align4或RX偏移。
+下一按已冻结pcm-coupler-rf.json的两角色各2轮/两段3s/40s观察/0重试接续；最小
+剩余条件是309明确写入授权，随后需在当时的新鲜owner/boot交接RX2及核对读回，
+不能复用本次已恢复的OEM boot或把就绪control替代正式PCM/RF。全部旧FAIL和
+高格式低时延/AUTO/安全恢复/SLE/长期运行及M0～M5要求继续未完成，goal ACTIVE。

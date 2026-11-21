@@ -4328,3 +4328,11 @@ CPU恢复。pcm-rx-last-good.json已冻结ABBA四轮/两角色/2×3s/40s观察/0
 时刻/上游原因，不宣称根因修复。采集元数据漏传新版本于安全边界修复59db1a41，
 7相关/1671工具过，无新C或B硬件证据。四输出字节重放及3941输入见rx-last-good-
 hardware-20261121-r1。后续查真实SW/EEQ派发/预留，不盲重试；完整goal继续ACTIVE。
+
+2026-11-21 E310实际RX2 RAM交接/恢复已验证，非正常IOB验收：16MS/s/10MHz/0dB，
+一个1048576复样本control（65.536ms、4194304B、峰值15、无削顶），独立复算一致。
+原OEM属性及生产PL/FIT/6.12.77新boot已恢复，原owner prepare/stop恢复实验前RF读数，
+idle/队列空/临时探头服务释放。没有新C/SDK/主机模型/301或305实验；309未写入或复位。
+正常IOB309/PCM源/RF解码/同包关联仍0，309临时音频应用授权待答；失败步骤完整保留。
+证据与下一固定四轮见sync-frame-contract.md/rf-rx2-handoff-20261121-r1，不改旧FAIL、
+高格式低时延/AUTO和M0～M5要求，goal ACTIVE。
