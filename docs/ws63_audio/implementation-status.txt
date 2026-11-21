@@ -4377,3 +4377,12 @@ ASan/UBSan/默认LSan回归通过，非SDK/板端/RF；501项源码/证据索引
 详情/签名见source-host-job-budget.md及wire-codec-sdk-20261121-r1。当前资源静止已核。
 RF新鲜只读owner空闲/恢复资产11项匹配，309确认待答，原正常IOB+RF四轮未执行；
 不改线、不用本ABBA或就绪control代替RF，所有高格式低时延/AUTO/M0～M5仍ACTIVE。
+
+2026-11-21 codec ABBA固定4/4、0重试结束，安全门禁/退休通过、4原完整质量FAIL保留。
+A正式1230/消费1216/过期979，B正式1331/消费1319/过期978，有限相位/源数不同不证
+稳定收益或窗口根因解决；源每段2.988260～3.060740s，非40s持续。资源0/credit2/
+worker退休/CPU恢复，当前A T305/G301用flash-wire-codec round04真实回执。
+完整重放/分账见source-host-job-budget.md和wire-codec-hardware-20261121-r1。
+用户已回复允许309临时烧录，原应用范围/nRESET/恢复授权缺口解除；下一立即接
+原冻结coupler四轮正常IOB+RX2，不再因授权待答拖延，不改线/不新增无关模型。
+RF/同包仍0，完整高目标/AUTO/M0～M5 ACTIVE。
