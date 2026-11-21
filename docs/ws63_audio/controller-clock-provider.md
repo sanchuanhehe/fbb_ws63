@@ -511,3 +511,14 @@ freeze-summary/builds/实际命令、ELF/map/源码与静态审计见rx-last-goo
 当前两板以CANCEL round02实际receipt/ELF核查13资源静止、worker退休且CPU恢复；
 preflight及冻结矩阵在readiness-rx-last-good-20261121-r1。下一直接执行预注册四轮，
 本记录时尚未烧录B或新增PCM轮次；RF309授权等待不作为301/305验证的前置。
+
+首轮A完成后的安全边界修正一个采集工具缺口：control_campaign.py原expected-board
+显式字段表漏传pcm_rx_last_good_version，B固件声明1会被记录为缺失/默认0，导致
+新观测无法正确解释。已先用真实两份B manifest在Session之前停止的模型入口重现，
+此时没有打开设备；A仍按原固件/契约完成，未在活动采样中改工具。仅在A结束并
+双板退休后补一个显式字段、回归默认0/候选1的实际采集元数据路径。缺mandatory
+journal的首个测试夹具被原guard拒绝，改为复用现有synthetic journal夹具，未放宽guard。
+7相关/1671全部工具测试通过，真实B manifest的同一无设备入口现在完整保留两个1。
+metadata-model-before/after证据在readiness-rx-last-good-20261121-r1；不改固件或原A
+campaign/结果，不重建C来冒充新固件。原四轮已在A的原生LATE/CANCEL门禁停止，
+修工具不授权恢复剩余轮次；B硬件效果仍未验证。

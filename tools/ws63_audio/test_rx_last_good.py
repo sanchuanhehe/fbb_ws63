@@ -101,5 +101,25 @@ class LastGood(unittest.TestCase):
             (p/'linked.asm').write_text(assembly.replace(' 1000: 00008067 ret',' 1000: 123456ef jal ra,9999 <uapi_tcxo_get_us>'))
             with patch('controller_clock_evidence.image_layout',return_value=layout),self.assertRaises(ValueError):linked_last_good(p)
 
+    def test_actual_capture_copies_policy_before_device_io(self):
+        import control_campaign as c
+        from test_periodic_body_capture import frozen
+        for version in (0,1):
+            with tempfile.TemporaryDirectory() as directory:
+                root=Path(directory);paths,_=frozen(root)
+                for node,path in enumerate(paths,1):
+                    p=Path(path)/'manifest.json';m=json.loads(p.read_text())
+                    m.update(build(node),control_node=node,pcm_rx_last_good_version=version)
+                    p.write_text(json.dumps(m))
+                argv=['campaign','model-only','--node1-build',paths[0],'--node2-build',paths[1],
+                    '--periodic-body-capture','--seconds','40']
+                with patch.object(c,'ROOT',root),patch.object(sys,'argv',argv),\
+                     patch.object(c,'Session',side_effect=RuntimeError('MODEL: no device IO')) as session,\
+                     patch.object(c,'analyze',return_value={'pass':False}),contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(c.main(),1)
+                session.assert_called_once()
+                m=json.loads((root/'artifacts/ws63-audio/model-only/campaign.json').read_text())
+                self.assertEqual([b['pcm_rx_last_good_version'] for b in m['expected_boards'].values()],[version,version])
+
 
 if __name__=='__main__':unittest.main()
