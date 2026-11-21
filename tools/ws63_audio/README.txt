@@ -8842,3 +8842,23 @@ It reuses the verified firmware/precontrol into a fresh acquisition directory,
 not a retry of a radio trial. It is rejected for an attempted media window;
 records the nonadjacent quiet-control limitation. Default execution never
 resumes or overwrites an existing round directory.
+
+Offline normal-IOB RF review (no device access or mutation):
+  python3 tools/ws63_audio/coupler_rf_analysis.py NORMAL_ROUNDS MODEL_CHECKOUT NEW_SYNC_OUTPUT
+  python3 tools/ws63_audio/coupler_phy_review.py NORMAL_ROUNDS NEW_SYNC_OUTPUT NEW_PHY_OUTPUT
+Dependencies: Python3, NumPy, SciPy and the explicit reference nearlink_sdr model.
+The first command copies/hashes the model's Python sources before import, records
+Git identity, and freezes actual paired SED sync observations. It searches four
+explicit serialization hypotheses at seven offsets within the frozen limited
+bandwidth, using energy/known-sync correlation without expected PCM or CRC.
+Outputs raw input hashes, all acquisition hypotheses and acquired .npy symbols.
+The second deduplicates by sync score BEFORE CRC, then tests the64 standard
+event-slot whitening seeds (SLE6.10.4). It reuses model Polar/demapper/data CRC,
+cross-checks control CRC and uncoded data CRC with a separate scalar register,
+and checks actual paired wire CRC24/pilot16:1. Seed enumeration is a diagnostic,
+NOT actual event/channel identity. Ciphertext CRC is not decryption/MIC/PCM or
+unique TX/RF/RX association. Empty control-only frames have no data CRC verdict.
+All input/output directories are explicit; no WS63/E310 reset/flash/SSH/factory
+AT, gain/LO changes or hardware retry. Existing acquisition/failed hypotheses
+are retained. Tests (synthetic symbols are not RF validation):
+  PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=FROZEN_SYNC_OUTPUT/model:tools/ws63_audio python3 -m unittest test_coupler_rf test_coupler_phy_review test_passive_rx2
