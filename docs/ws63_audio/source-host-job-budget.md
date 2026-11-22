@@ -1770,3 +1770,26 @@ G301/T305 and G305/T301,2x nominal3s source,40s UART observation,0 retries. Same
 RX checked copy/submit O2/SRAM remainOFF. New telemetry is diagnostic,not a QoS
 optimization. Original full FAILs and all high-format/low-latency/AUTO/RF/security/
 recovery/SLE/STOP/third-party/M0–M5 long requirements stay ACTIVE/incomplete.
+
+2026-11-23 — source distribution SDK freeze (no new medium policy)
+Both5c4f678d SDKs pass,including actual record/return/getter call witnesses;actual
+source_distribution_bin is separately selected by ELF size and verified leaf/no
+external or indirect call. No extra record-clock/output call. Both new component
+SRAM170178B/RW163608B (+1144,including layout effects),heap188688B (-1136);prepare
+SRAM code6542B unchanged,selected OPEN2912B,record128/getter32/bin0 entry bytes.
+Not a full RAM/IRQ/ROM stack upper bound. Controller/Host archive MEMBER payloads
+match e83 exactly;timestamped archive whole-file hashes recorded separately.
+Original double-read backups/flasher hash checked,both preflight resource-only
+snapshots quiet/CPU resumed. App-only aligned end remains0x3da000.
+
+Signed node1 2831ab882c6332d8b0914d87ff78aa602304d9cdf7935f000a1461186d7b86d0,
+node2 b2d71c1c3747f1e6c805ff413472c858524ea6d7a1fcbdffd47e601b9d272b96.
+configs/pcm-source-distribution.json freezes G301/T305 then G305/T301,exact2 rounds,
+0 retries,2 nominal3s streams/40s observation each;first original safety or new
+integrity failure stops later work. Same e83 CLI arguments,no extra selection flag;
+new source distribution metadata1 only (new OFF version fields are semantic0).
+RX checked copy and compiler/submit SRAM remainOFF. Real source duration,full
+quality results and timing population coverage must be read from these runs.
+Old4x e73 quality FAIL/5953 sealed inputs are reference,not this candidate's pass.
+One-shot SDK helper self-copy error occurred before any SDK process and was fixed;
+original log retained. No device retry or acceptance waiver follows from it.

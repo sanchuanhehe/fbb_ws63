@@ -7715,3 +7715,11 @@ CPU运行，8端SRAM/策略/整应用读回匹配。RX链UNKNOWN16、26错误描
 详source-host-job-budget.md/rx-handoff-copy-20261123-r1。下一原源唤醒→Host→发布前
 预算闭环，不叠加新优化变体/不改窗口缓存credit；高格式低时延/AUTO/协议安全恢复SLE/
 STOP/RF/第三方/长测及M0～M5继续ACTIVE，整体goal未完成。
+
+2026-11-23 源分布5c4f678d完成1633 C消毒器/159 Python/旧四轮序列化结果一致及双SDK。
+不新取钟，正常STOP归档每段6个可加的本地墙钟直方图，部分/无效/溢出独立；不是
+纯CPU/空口原因或性能优化。静态组件SRAM170178/RW163608、heap188688，OPEN2912，
+record入口128B，非全局预算。冻结configs/pcm-source-distribution.json两角色各1轮、
+每轮两段名义3s/观察40s/0重试，原安全门禁和新归档完整性缺失即停。app结束仍3da000，
+前置资源静止/CPU恢复。下一立即实板；不改缓存/r1/2ms/credit/PHY，不动309/E310。
+原质量FAIL、高格式低时延/AUTO/标准RF/安全恢复/SLE/长测/M0～M5继续ACTIVE。

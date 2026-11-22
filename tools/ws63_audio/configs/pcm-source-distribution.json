@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "source_commit": "5c4f678d4a4b12249fd0240d670be45d45da50cf",
+  "baseline_source_commit": "e83aa01118bbb816b6dcbaf8d06a4cd7f7e8b9bb",
+  "scope": "all-source local stage population evidence,not a QoS optimization or CPU/RF cause proof",
+  "images": {
+    "P": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-source-distribution-node1-20261123-r1",
+        "manifest_sha256": "3016a9e8bc69765846847d0d229a4d95335a96da0c3eadcc0b9fc60bf5ed7b72",
+        "files": {
+          "ws63-audio-sign.bin": "2831ab882c6332d8b0914d87ff78aa602304d9cdf7935f000a1461186d7b86d0",
+          "ws63-audio.elf": "4a7ff216cbb123d6a40cce6d176121c7ccb520ad3c2120665c5215404491e4bb",
+          "ws63-audio-app.fwpkg": "cbc565ff7cca7b32daf005d51d7e8c4c09aaa45f550b99d32e5a0f9e59a5e08b",
+          "controller-overlay/libbgtp.a": "03c9efbe87825cb02754c45671c1e8e2a02e073e034c951e6b8d338776d3c8f4",
+          "host-overlay/libbth_gle.a": "ac2e0976b70e2e6703499d0970cb34236a7dad5906b31b21387f066561d12742",
+          "native-prepare-placement.json": "dae0503be0186efce58e4bc84c8d6b7b72d4cc228b403edd1e30b8af1778445a",
+          "native-prepare-code.bin": "914d57056ed9a4026e412525e2bcdb1f3f67c05d0a4c4f4215ba083ca103b610"
+        },
+        "image_bytes": 1742848,
+        "application_begin": 2293760,
+        "erase_aligned_application_end": 4038656,
+        "package_sections": [
+          {
+            "name": "loaderboot.bin",
+            "offset": 116,
+            "size": 31808,
+            "address": 0,
+            "burn": 2097152,
+            "kind": 0
+          },
+          {
+            "name": "ws63-audio-sign.bin",
+            "offset": 31940,
+            "size": 1742848,
+            "address": 2293760,
+            "burn": 1742848,
+            "kind": 1
+          }
+        ]
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-source-distribution-node2-20261123-r1",
+        "manifest_sha256": "ff952f8290e04bd82a5fa11543b6bf045ac0147b55b5eb44214ea4c81195b0b4",
+        "files": {
+          "ws63-audio-sign.bin": "b2d71c1c3747f1e6c805ff413472c858524ea6d7a1fcbdffd47e601b9d272b96",
+          "ws63-audio.elf": "4831876544f13c93020bdef41c7ec311e941374c62d9c30afbc65487a7c55f12",
+          "ws63-audio-app.fwpkg": "5848c8b7141c22318aad0ad637b8718855b4154c80955ae2b29d0f1229973d98",
+          "controller-overlay/libbgtp.a": "9974da60b9ba64874dcbea59b8d61b965a7d427a7c93be6491a8624cf8300551",
+          "host-overlay/libbth_gle.a": "1ff45a6380d6b0d9666070a7a21ee13b76b2d7647d08a322a8d52018de77b36c",
+          "native-prepare-placement.json": "64d1b914dd04f7b7159c7474f0bf062585b95da1d6615b1c41ef9c7240e0179e",
+          "native-prepare-code.bin": "db131e82261f98151680483ffd99aa0b47433022bc7d18054d20def72a571023"
+        },
+        "image_bytes": 1742976,
+        "application_begin": 2293760,
+        "erase_aligned_application_end": 4038656,
+        "package_sections": [
+          {
+            "name": "loaderboot.bin",
+            "offset": 116,
+            "size": 31808,
+            "address": 0,
+            "burn": 2097152,
+            "kind": 0
+          },
+          {
+            "name": "ws63-audio-sign.bin",
+            "offset": 31940,
+            "size": 1742976,
+            "address": 2293760,
+            "burn": 1742976,
+            "kind": 1
+          }
+        ]
+      }
+    ]
+  },
+  "rounds": [
+    {
+      "index": 1,
+      "arm": "P",
+      "T": "23121305",
+      "G": "23121301"
+    },
+    {
+      "index": 2,
+      "arm": "P",
+      "T": "23121301",
+      "G": "23121305"
+    }
+  ],
+  "nominal_source_ms_per_stream": 3000,
+  "streams": 2,
+  "UART_observation_seconds": 40,
+  "hardware_retries": 0,
+  "RF_capture": false,
+  "application_begin": 2293760,
+  "readback_end": 4038656,
+  "hold": [
+    "320B/10ms",
+    "60ms/r1/local2ms",
+    "credit2",
+    "unchanged PHY/MCS descriptor code11",
+    "BODY3/align4/EM/MIC",
+    "source/STOP/phase-update policies",
+    "prepare SRAM;RX checked copy/submit O2/SRAM OFF"
+  ],
+  "difference": "existing-stamp stage histograms and STOP snapshots only;no media algorithm/clock/queue/priority/window change",
+  "gate": "original native/core/map/content/MCS/resource/new telemetry integrity gates;first fault stops,no retry;all original full quality FAIL retained",
+  "full_acceptance": false,
+  "goal_complete": false
+}
