@@ -516,3 +516,13 @@ window and20s retirement observation. Existing A images/media settings are pinne
 A hit captures the original native decision then resumes; no hit is explicitly
 not a root-cause closure. Actual source duration/PCM and debugger perturbation
 must be reported separately. No flash, RF or automatic-recovery claim.
+
+`pcm-cycle-rejections.json` freezes the two exact e83aa011 SDK images and two
+short role-swapped301/305 runs for existing STOP rejection-counter archival.
+Same320B/10ms,cache60ms,r1/local2ms,credit2,PHY,MCS,phase/source/STOP policies;
+no submit-SRAM promotion. Each role runs two nominal3s streams,40s UART observation,
+zero retries. Stop later runs on the original diagnostic safety gates plus missing
+or inconsistent new snapshots; original periodic quality FAIL stays visible.
+Application-only erase-aligned write span [0x230000,0x3da000), inside the confirmed
+application partition; original4MiB backups retain independently verified hashes.
+No309/RF operation, no boot/calibration/NV/eFuse programming. See README.txt.

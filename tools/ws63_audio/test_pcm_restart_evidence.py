@@ -339,4 +339,3 @@ class StoppedTxRejectionEvidence(unittest.TestCase):
         for key in ('tx_attempts','tx_accepted','tx_rejected'):
             broken=copy.deepcopy(t);broken[0][key]+=1
             self.assertFalse(cycle_tx_reject_observation(raw,w,broken,1)['observation_pass'])
-

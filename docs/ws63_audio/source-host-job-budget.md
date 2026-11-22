@@ -1237,3 +1237,39 @@ hour/day). Initial restricted LSan ptrace error is retained; same target then
 passes outside sandbox without disabling checks.93 related Python tests passed
 before final typed-variant tightening; rerun receipt follows. No hardware or new
 SDK result yet. Existing A/FAIL/normal-watch raw data and seals remain unchanged.
+
+2026-11-23 — e83aa011 SDK frozen for bounded role-swapped verification
+------------------------------------------------------------------
+Both exact A-argument SDK builds pass (node1 89.38s,node2 95.63s), plus existing
+166 JSON build/audit outputs per candidate and full build-manifest SHA checks.
+No claim that audit-file count is hardware coverage. Code/ABI/source identities:
+cycle-reject-20261123-r1/SDK-final-ELF.json,archive-identity.json,stack-node*/audit.json.
+Controller and Host archive member payloads are byte-identical to A; container
+hashes alone were not used. Original301/3054MiB backup files still match their
+recorded initial SHA/double-read receipts. No original backup was overwritten.
+
+New signed hashes node1 e4e78c01…ceeb7,node2 08d9e39a…3c01e, sizes1741504/1741632B.
+FWPKG independently decoded: RAM loader type0 and ONE application type1 at
+0x230000 containing exactly the signed bytes; erase-aligned end0x3da000, below
+the existing confirmed application end0x470000.301/305 existing full application
+authorization applies; no309/boot/calibration/NV/eFuse write. No hardware yet.
+
+Actual component allocated SRAM inputs169034B, writable162464B (+176B vsA);
+selected native SRAM code6542B unchanged, heap arena190000→189824 (-176B).
+Cold getter entry48B, report_cycle_time128B; selected OPEN path2912B unchanged.
+These are static subaccounts/selected frames, not full RAM, runtime heap, IRQ/ROM
+or stack upper bounds. Steady-state data-path C was not changed; additional
+copies/consistency sums occur only in the existing quiet STOP snapshot.
+
+Frozen tools/ws63_audio/configs/pcm-cycle-rejections.json: G301/T305 thenG305/T301,
+max2 rounds/zero retries, each two nominal3s source streams,40s UART observation.
+Same ordinary control_campaign as previous native-prepare A tests, not the prior
+special G-only breakpoint startup. No firmware-performance comparison against
+that differently armed watch. The goal is complete per-stream reason visibility.
+After each run BOTH resource snapshots precede interpretation; selected actual
+SRAM function bytes/global8B policy are read back. Reuse original diagnostic
+safety review; missing formal metadata/new archive also stops later rounds rather
+than raising KeyError or silently accepting partial evidence. Original complete
+periodic quality remains FAIL whenever original gates fail. No cache/r1/2ms/
+credit/time-slot change; no automatic retry/fault injection. Source runtime is
+reported from actual CYCLE_SOURCE, not40s.0 new RF/third-party or M0–M5 claim.

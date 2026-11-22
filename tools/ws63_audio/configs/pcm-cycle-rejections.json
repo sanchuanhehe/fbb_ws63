@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "source_commit": "e83aa01118bbb816b6dcbaf8d06a4cd7f7e8b9bb",
+  "scope": "existing quiet STOP rejection-marginal archive only; fixed two-role short diagnosis,not timing/quality improvement or M0-M5 acceptance",
+  "images": [
+    {
+      "node": 1,
+      "build": "artifacts/ws63-audio/build-cycle-reject-node1-20261123-r1",
+      "manifest_sha256": "8fb98074a030171a58c24711270a7ad6aa918251a06d66588928036c94b27ec9",
+      "files": {
+        "ws63-audio-sign.bin": "e4e78c0128cb2502c9bf8335b4f086824695db712e4bfbf93ca121639e4ceeb7",
+        "ws63-audio.elf": "4b75ebeaa2bcf320a4c8c0ae902a5fce668d18dc837c4b05575738a081257cd4",
+        "ws63-audio-app.fwpkg": "8e53ce370cf328762ca64ce2db70b5f182911a1db195aac9677bb277009fa3e4",
+        "controller-overlay/libbgtp.a": "5a48449a39ef5906fead463b9ffbcf34c0f36372d0a6330282af8434c4ae5976",
+        "host-overlay/libbth_gle.a": "d713903614cdc756a9a8040685655e4f346d1d6ae46ba16780649cb47b0b86ce",
+        "native-prepare-placement.json": "f0e22a267bbefb62855e3318bb833d02498d4d9f4755e31f2f64a99e16aa1acd",
+        "native-prepare-code.bin": "537cd950915de5b20cf81d0cdaea15d113c55d7efd096f15261cdfd7bffdddfd"
+      },
+      "image_bytes": 1741504,
+      "application_begin": 2293760,
+      "erase_aligned_application_end": 4038656,
+      "package_sections": [
+        {
+          "name": "loaderboot.bin",
+          "offset": 116,
+          "size": 31808,
+          "address": 0,
+          "burn": 2097152,
+          "kind": 0
+        },
+        {
+          "name": "ws63-audio-sign.bin",
+          "offset": 31940,
+          "size": 1741504,
+          "address": 2293760,
+          "burn": 1741504,
+          "kind": 1
+        }
+      ]
+    },
+    {
+      "node": 2,
+      "build": "artifacts/ws63-audio/build-cycle-reject-node2-20261123-r1",
+      "manifest_sha256": "95bdee08f646809e0eee30efb68d5e196c9f0aa14e0fdf465af394595602ade4",
+      "files": {
+        "ws63-audio-sign.bin": "08d9e39a649e997993b3e6e5f04ad62e7483672ce657a59a9fedb6bce793c01e",
+        "ws63-audio.elf": "5cc716ed7307e68cb5b09de5ecb685e69afaaf70204dc127c08130619c368736",
+        "ws63-audio-app.fwpkg": "613c0c56ed1c95cf13b751e41e46b23a1ffb56c1a6ba3fcf67c7d46280ed182d",
+        "controller-overlay/libbgtp.a": "54600df4e243b438bd4d1e4604e1cc28b6968895ee6a5f179709ddc48250c426",
+        "host-overlay/libbth_gle.a": "182322142d1140dcb5aaecf9e241c20b78bd7453c46aa25215111b1d40549199",
+        "native-prepare-placement.json": "ab75cb2a93455d839ec0d825ac297d5cd59b82df5e2b13292ff9e90c55b0a3a4",
+        "native-prepare-code.bin": "b2dd42f1424c508a9d48ee2cf7ed7de2c169fe62eb31fb1660b809eea77856d2"
+      },
+      "image_bytes": 1741632,
+      "application_begin": 2293760,
+      "erase_aligned_application_end": 4038656,
+      "package_sections": [
+        {
+          "name": "loaderboot.bin",
+          "offset": 116,
+          "size": 31808,
+          "address": 0,
+          "burn": 2097152,
+          "kind": 0
+        },
+        {
+          "name": "ws63-audio-sign.bin",
+          "offset": 31940,
+          "size": 1741632,
+          "address": 2293760,
+          "burn": 1741632,
+          "kind": 1
+        }
+      ]
+    }
+  ],
+  "rounds": [
+    {
+      "index": 1,
+      "T": "23121305",
+      "G": "23121301"
+    },
+    {
+      "index": 2,
+      "T": "23121301",
+      "G": "23121305"
+    }
+  ],
+  "nominal_source_ms_per_stream": 3000,
+  "streams": 2,
+  "UART_observation_seconds": 40,
+  "hardware_retries": 0,
+  "RF_capture": false,
+  "hold": [
+    "320B/10ms",
+    "60ms/r1/local2ms",
+    "credit2",
+    "PSK4M geometry",
+    "BODY3/align4/EM/MIC",
+    "per-PDU MCS11",
+    "source/STOP/phase update policies",
+    "native prepare SRAM;submit SRAM OFF"
+  ],
+  "difference": "cold STOP copies existing stage/code/receipt counters and protects output alias; no hot-path counter/clock/behavior change",
+  "gate": "after both resource snapshots stop further rounds on first prehost/core/native/map/content/MCS/resource/new-snapshot-integrity failure; preserve original periodic quality FAIL; no retry",
+  "full_acceptance": false,
+  "goal_complete": false
+}
