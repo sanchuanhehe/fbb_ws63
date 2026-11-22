@@ -4329,3 +4329,15 @@ if(AUDIO_SANITIZERS)
     target_link_options(test_rx_handoff_composition PRIVATE -fsanitize=address,undefined)
 endif()
 add_test(NAME checked_native_RX_during_source_and_Host_handoff COMMAND test_rx_handoff_composition)
+
+add_executable(test_source_distribution tests/test_source_distribution.c)
+target_include_directories(test_source_distribution PRIVATE include platform tests/native_stubs)
+target_compile_definitions(test_source_distribution PRIVATE WS63_AUDIO_PCM_RELAY_SOURCE=1
+    WS63_AUDIO_PCM_SOURCE_JOBS=1 WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_R1_FAILURES=1
+    WS63_AUDIO_PCM_SERVICE_TIMING=1 WS63_AUDIO_PCM_POST_PHASES=1 WS63_AUDIO_PCM_BODY_RESTART=1)
+target_compile_options(test_source_distribution PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_source_distribution PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_source_distribution PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME source_return_exhaustive_phase_population COMMAND test_source_distribution)

@@ -271,6 +271,48 @@ static struct {
     uint32_t previous_post;
 #endif
 } source_jobs;
+#ifdef WS63_AUDIO_SOURCE_DISTRIBUTION
+static ws63_source_distribution source_distribution;
+static unsigned source_distribution_bin(uint64_t n)
+{ return !n?0u:n<250u?1u:n<500u?2u:n<1000u?3u:n<2000u?4u:n<4000u?5u:n<8000u?6u:7u; }
+/* IRQ exclusion is already held by execute's normal return. No extra clock,
+ * queue, callback, live-state caching or new media decision. */
+static __attribute__((noinline)) void source_distribution_finish(const ws63_source_job_sample *r)
+{
+    ws63_source_distribution *d=&source_distribution;
+    if(d->saturated)return;
+    if(d->jobs==UINT32_MAX){d->saturated=1;return;}
+    ++d->jobs;
+    if(!r->valid){++d->invalid;return;}
+    if(r->phase_mask!=7){++d->partial;return;}
+    const uint64_t at[7]={r->due_us,r->generation_enter_us,r->generated_us,r->host_enter_us,
+        r->flush_enter_us,r->flush_return_us,r->host_exit_us};
+    for(unsigned i=0;i<6;i++)if(!at[i] || at[i+1]<at[i]){++d->invalid;return;}
+    if(d->complete==UINT32_MAX || UINT64_MAX-d->sum_job_us<at[6]-at[0]){d->saturated=1;return;}
+    for(unsigned i=0;i<6;i++) {
+        uint64_t n=at[i+1]-at[i];const ws63_source_phase_distribution *p=&d->phase[i];
+        if(UINT64_MAX-p->sum_us<n || p->bins[source_distribution_bin(n)]==UINT32_MAX){d->saturated=1;return;}
+    }
+    for(unsigned i=0;i<6;i++) {
+        uint64_t n=at[i+1]-at[i];ws63_source_phase_distribution *p=&d->phase[i];
+        p->sum_us+=n;++p->bins[source_distribution_bin(n)];
+        if(!d->complete || n<p->minimum_us)p->minimum_us=n;
+        if(n>p->maximum_us)p->maximum_us=n;
+    }
+    ++d->complete;d->sum_job_us+=at[6]-at[0];
+}
+audio_result ws63_native_work_source_distribution_read(uint32_t parent,uint32_t generation,ws63_source_distribution *out)
+{
+    if(!out)return AUDIO_E_ARGUMENT;
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(!work.have_tid || work.host_tid!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
+    else if(source_jobs.marked)r=AUDIO_E_BUSY;
+    else if(!parent || !generation || parent!=source_distribution.parent || generation!=source_distribution.generation)r=AUDIO_E_STALE;
+    else *out=source_distribution;
+    osal_irq_restore(key);return r;
+}
+#endif
 static void source_count(uint32_t *v)
 { if(*v==UINT32_MAX)source_jobs.stats.saturated=1;else ++*v; }
 static audio_result source_reject(audio_result result)
@@ -426,6 +468,9 @@ static __attribute__((noinline)) void source_host_leave(void)
         source_flush_finish();
 #endif
 #endif
+#ifdef WS63_AUDIO_SOURCE_DISTRIBUTION
+        source_distribution_finish(r);
+#endif
         if(source_jobs.stats.samples<WS63_SOURCE_JOB_SAMPLES)
             source_jobs.sample[source_jobs.stats.samples++]=*r;
         source_jobs.marked=0;
@@ -452,6 +497,9 @@ audio_result ws63_native_work_source_scope(uint32_t parent,uint32_t generation,u
         memset(&post_tx_cost,0,sizeof(post_tx_cost)); /* marked-source guard excludes an active old scope */
 #endif
         source_jobs.stats.parent=parent;source_jobs.stats.generation=generation;source_jobs.stats.budget_us=budget;
+#ifdef WS63_AUDIO_SOURCE_DISTRIBUTION
+        source_distribution=(ws63_source_distribution){.parent=parent,.generation=generation};
+#endif
     }
     source_jobs.stats.setup_result=r;osal_irq_restore(key);return r;
 }

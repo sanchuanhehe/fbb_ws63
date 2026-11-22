@@ -1714,3 +1714,59 @@ composition does not fix1040 backend refusals per arm. Do not enlarge cache/cred
 move r1/2ms or mislabel IRQ/away wall time as pureCPU. High-format/low-latency/AUTO,
 standard RF fields/same-packet join,security/recovery/ordinarySLE,full STOP/restart,
 per-zero attribution,third-party and all M0–M5 long gates remain ACTIVE/incomplete.
+
+2026-11-23 — complete per-source-stage populations, before hardware execution
+-----------------------------------------------------------------------------
+Previouse73af53d is PROGRESS,not quality completion. Latest owner/process check
+quiet;foreign .gitignore/20 files untouched. Existing evidence has two-stream TX
+reason counts but detailed source stages only last-stream first4;neither those
+prefixes nor min/max prove which stage dominates ALL jobs. No new compiler,
+projection/cache/priority/window/PHY variant or speculative wait-removal selected.
+
+The current retained BODY/relay/post-phase build now automatically records six
+exhaustive intervals using ALREADY sampled local TCXO stamps:
+0 due→generation entry;1 generation→complete;2 complete→Host entry;
+3 Host entry→flush entry;4 flush entry→return;5 flush return→Host exit stamp.
+2 includes public-pool copy/producer checkout and native enqueue;it is not pure
+queue latency.4 includes task clock/selection/native work and IRQ/preemption.
+All are local wall intervals,not CPU or radio causes. No new clock read,PCM
+queue/task/storage,application ISR callback or live parent/security/resource
+cache. Existing source_host_leave bookkeeping copies only aggregate counters,
+sums/extrema/eight bins for each stage. All complete stages sum to the original
+job duration. Partial/invalid/saturated remain explicit and cannot fabricate
+coverage. The Host exit stamp precedes existing AND added return bookkeeping;
+its cost is not subtracted or misreported as a measured zero overhead.
+
+One fixed376B recorder,plus two376B STOP snapshots;sizeof<=384 compile bound.
+Actual SDK total SRAM/heap/stack still requires independent audit. Exact source
+parent/generation and owning Host are required by the read-only getter;active
+marked job returns BUSY,wrong scope/task/ISR fails with unchanged output. Normal
+completed STOP saves a copy BEFORE next START can reset that source scope.
+Output is only the existing retired CYCLE report:2 CYCLE_SOURCE_BUDGET plus12
+CYCLE_SOURCE_PHASE rows. No active-stream logging or media-policy change.
+
+Private pcm_source_distribution_version1 is derived from the existing retained
+BODY+relay+post-phase recipe,no new CLI flag. Peers must explicitly match;missing0
+retains prior serialized results. Original quality checks remain;new parser also
+checks exact two STOP identities,generated/job counts,partial partition,six phase
+order,range,bins/extrema/weighted sums,additive job sum and overflow. It reports
+complete_population separately,not a latency/99.9% proof or per-refusal/zero cause.
+
+Software evidence:source-distribution-20261123-r1. Actual production work return/
+owner test passed;kernel/FSM/clock remain fixtures. It covers failed/partial
+samples,old scope,wrong owner/IRQ,unchanged output,saturation and frozen old copy.
+Full1633/1633 Clang ASan/UBSan/default-LSan pass,159 related Python tests pass.
+Four prior e73 campaigns re-evaluated with current live modules serialize EXACTLY
+to their original JSON. Initial helper compared Python tuples with JSON lists;
+its raw mismatch report retained,only JSON-normalized comparison corrected.
+Initial restricted-ccache and fixture macro/shadow/unsequenced/renamed-main compile
+failures retained;no production check/compiler warning disabled. Models/tool
+results do not prove runtime cost,PCM quality or hardware capture completeness.
+
+Next:two serial SDK builds,actual sized-function no-clock/output record audit,
+stack/static SRAM/archive/app scope freeze;then exactly two hardware rounds
+G301/T305 and G305/T301,2x nominal3s source,40s UART observation,0 retries. Same
+320B/10ms,BODY3/align4/MIC/EM ownership,60ms/r1/local2ms,credit and PHY parameters;
+RX checked copy/submit O2/SRAM remainOFF. New telemetry is diagnostic,not a QoS
+optimization. Original full FAILs and all high-format/low-latency/AUTO/RF/security/
+recovery/SLE/STOP/third-party/M0–M5 long requirements stay ACTIVE/incomplete.

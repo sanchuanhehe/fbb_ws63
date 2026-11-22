@@ -586,6 +586,10 @@ static struct {
     pcm_source_run source_run;
     pcm_source_alignment alignment;
     pcm_cycle_core core; /* explicit per-START/STOP delta, unlike old CYCLE */
+#ifdef WS63_AUDIO_SOURCE_DISTRIBUTION
+    ws63_source_distribution source_distribution;
+    audio_result source_distribution_result;
+#endif
     audio_stop_status stop_status;
     pcm_stop_failure stop_failure;
 #ifdef WS63_AUDIO_PCM_RETAINED_RESTART
@@ -1160,6 +1164,10 @@ static void event_inner(const audio_event *e)
         memcpy(&cycles[completed_cycles].stop_trial,&endpoint.stop_trial,sizeof(endpoint.stop_trial));
 #endif
         cycle_core_end(&cycles[completed_cycles].core);
+#ifdef WS63_AUDIO_SOURCE_DISTRIBUTION
+        cycles[completed_cycles].source_distribution_result=ws63_native_work_source_distribution_read(
+            endpoint.parent_generation,cycles[completed_cycles].generation,&cycles[completed_cycles].source_distribution);
+#endif
 #if defined(WS63_AUDIO_PCM_TIMED_RESTART) || defined(WS63_AUDIO_PCM_BODY_RESTART)
         cycles[completed_cycles].native_stop_result=audio_service_session_pcm_stopped(endpoint.tx.generation,
             &cycles[completed_cycles].native_stop);
@@ -1750,6 +1758,19 @@ static __attribute__((noinline)) void report_cycle_time(const char *prefix,unsig
         prefix,index,n->generation,n->tx_attempts,n->tx_accepted,n->tx_rejected,n->rx_mapped_total,n->clock_errors_total,
         (unsigned long long)n->rx_accepted,(unsigned long long)n->rx_delivered,(unsigned long long)n->rx_expired,
         (unsigned long long)n->rx_cancelled,n->rx_epochs);
+#ifdef WS63_AUDIO_SOURCE_DISTRIBUTION
+    const ws63_source_distribution *sd=&cycles[index].source_distribution;
+    osal_printk("[%s] CYCLE_SOURCE_BUDGET version=1 index=%u parent=%u generation=%u result=%d jobs=%u complete=%u partial=%u invalid=%u saturated=%u total_us=%llu scope=due-to-Host-exit-existing-stamps irq=0\r\n",
+        prefix,index,sd->parent,sd->generation,cycles[index].source_distribution_result,
+        sd->jobs,sd->complete,sd->partial,sd->invalid,sd->saturated,(unsigned long long)sd->sum_job_us);
+    for(unsigned phase=0;phase<WS63_SOURCE_PHASES;phase++) {
+        const ws63_source_phase_distribution *d=&sd->phase[phase];
+        osal_printk("[%s] CYCLE_SOURCE_PHASE version=1 index=%u parent=%u generation=%u phase=%u count=%u sum_us=%llu min_us=%llu max_us=%llu b0=%u b1=%u b2=%u b3=%u b4=%u b5=%u b6=%u b7=%u scope=local-wall-not-CPU-or-IRQ-cause irq=0\r\n",
+            prefix,index,sd->parent,sd->generation,phase,sd->complete,(unsigned long long)d->sum_us,
+            (unsigned long long)d->minimum_us,(unsigned long long)d->maximum_us,
+            d->bins[0],d->bins[1],d->bins[2],d->bins[3],d->bins[4],d->bins[5],d->bins[6],d->bins[7]);
+    }
+#endif
     const ws63_stopped_tx_rejections *tr=&n->tx_rejections;
     osal_printk("[%s] CYCLE_TX_REJECT version=1 index=%u parent=%u generation=%u valid=%u attempts=%u accepted=%u rejected=%u group=%u clock=%u select=%u publish=%u busy=%u credit=%u queue=%u state=%u expired=%u stale=%u security=%u context=%u argument=%u unsupported=%u data=%u resource=%u other=%u clock_sample=%u assigned=%u entry_late=%u clock_late=%u scope=TX-stream-existing-counters irq=0\r\n",
         prefix,index,n->parent,n->generation,tr->valid,n->tx_attempts,n->tx_accepted,n->tx_rejected,

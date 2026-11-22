@@ -9216,3 +9216,12 @@ quality FAIL retained. Formal A1316/B1324 with opposing directional changes;
 no measured per-copy latency/consistent gain. Actual ownership/resources/code
 readback pass; see source-host-job-budget.md and rx-handoff-copy-*/aggregate.json.
 Use frozen observer replay/integrity checks for review,not archived flash drivers.
+
+source_distribution_evidence.py is a read-only module used by the existing BODY
+observer. New retained BODY+relay+post-phase builds derive source distribution1;
+no new CLI switch. Six per-STOP local wall histograms reuse existing stamps;
+2 budgets+12 phase rows are emitted only by retired CYCLE reports. Missing/partial/
+overflow are explicit; not pure CPU/IRQ,per-refusal or calibrated latency evidence.
+Reproduce Python boundaries: PYTHONPATH=tools/ws63_audio python3 -m unittest test_source_distribution_evidence
+C model: ctest --test-dir BUILD -R source_return_exhaustive_phase_population
+Neither command flashes/resets. Full SDK/device evidence follows source-host-job-budget.md.

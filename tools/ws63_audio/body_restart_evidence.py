@@ -37,6 +37,9 @@ def observation(data,build,node):
     journal=control_journal_observation(data,windows,[],version=2,baseline=True)
     reject_version=cycle_tx_reject_policy(build)
     reject_archive=cycle_tx_reject_observation(data,windows,native['records']['CYCLE_TRANSPORT'],reject_version) if reject_version or b'[AUDIOPCM] CYCLE_TX_REJECT ' in data else None
+    from source_distribution_evidence import policy as distribution_policy,observation as distribution_observation
+    dv=distribution_policy(build)
+    distribution=distribution_observation(data,windows,native['records']['CYCLE_TRANSPORT'],dv) if dv or b'[AUDIOPCM] CYCLE_SOURCE_BUDGET ' in data else None
     legacy=restart_observation(data,node,duration_ms=service_duration_ms(build))
     from rx_identity_evidence import diagnostic_observation
     diagnostic=diagnostic_observation(data,windows[0]['parent'] if windows else 1,build.get('pcm_rx_identity_diag_version',1))
@@ -72,6 +75,7 @@ def observation(data,build,node):
     held_first=due_first_observation(data,build.get('pcm_body_due_first_version',0),windows[-1]['parent'] if windows else 0)
     checks['held_first_entry']=held_first['observation_pass']
     if reject_archive:checks['stopped_tx_reject_archive']=reject_archive['observation_pass']
+    if distribution:checks['source_distribution']=distribution['observation_pass']
     streams=[]
     for w,rx,source in zip(windows,timing['records']['CYCLE_RX'],timing['records']['CYCLE_SOURCE']):
         streams.append(dict(generation=w['generation'],generated=source['generated'],first_us=source['first_us'],
@@ -82,5 +86,6 @@ def observation(data,build,node):
         checks=checks,observation_pass=all(checks.values()),timing=timing,samples=samples,native=native,
         post_TX_cost=post_cost,source_handoff=handoff,held_first_entry=held_first,retained=retained,retained_identity=identity,tail=tail,stop_policy=policy,journal=journal,legacy=legacy,streams=streams,copy_backend=copy,rx_diagnostic=diagnostic,
         **({'stopped_tx_reject_archive':reject_archive} if reject_archive else {}),
+        **({'source_distribution':distribution} if distribution else {}),
         declared_source_duration_ms=service_duration_ms(build),
         full_acceptance=False,second_stream_raw_capture=False,standard_RF_proven=False,calibrated_E2E_proven=False)

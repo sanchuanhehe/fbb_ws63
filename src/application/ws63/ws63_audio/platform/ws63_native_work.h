@@ -169,6 +169,26 @@ typedef struct {
 #endif
 #endif
 } ws63_source_job_sample;
+#if defined(WS63_AUDIO_PCM_BODY_RESTART) && defined(WS63_AUDIO_PCM_RELAY_SOURCE) && defined(WS63_AUDIO_PCM_POST_PHASES)
+#define WS63_AUDIO_SOURCE_DISTRIBUTION 1
+#define WS63_SOURCE_PHASES 6u
+/* Exhaustive local intervals, not CPU/IRQ or RF causes:
+ * due->generation entry->complete->Host entry->flush entry->return->Host exit.
+ * Existing stamps only. The final stamp precedes Host bookkeeping. */
+typedef struct {
+    uint64_t sum_us,minimum_us,maximum_us;
+    uint32_t bins[8];
+} ws63_source_phase_distribution;
+typedef struct {
+    uint32_t parent,generation,jobs,complete,partial,invalid,saturated;
+    uint64_t sum_job_us;
+    ws63_source_phase_distribution phase[WS63_SOURCE_PHASES];
+} ws63_source_distribution;
+_Static_assert(sizeof(ws63_source_distribution)<=384,"fixed source metadata,not PCM storage");
+/* Exact current source scope, owning Host, after a marked job returned.
+ * Failure leaves output unchanged. No clock read, reset, ownership or verdict. */
+audio_result ws63_native_work_source_distribution_read(uint32_t parent,uint32_t generation,ws63_source_distribution *);
+#endif
 typedef struct {
     uint32_t parent,generation,budget_us,marks,completed,overrun,rejected,clock_errors,samples,saturated;
     audio_result setup_result;

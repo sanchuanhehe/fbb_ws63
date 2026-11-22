@@ -97,4 +97,5 @@ int main(void)
     assert(ws63_native_work_set_producer(producer,&user)==AUDIO_E_BUSY);
     assert(ws63_native_work_stop()==AUDIO_OK);
     assert(!depth && !irq);puts("relay producer/Host single-slot ownership: pass (FSM/kernel fixtures)");
+    return 0;
 }
