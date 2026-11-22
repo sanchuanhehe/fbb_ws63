@@ -1543,3 +1543,59 @@ do not cache live parent/security/resources or change cache/r1/local2ms/credit/
 wireless slots. O2 does not solve this. High-format low-latency/AUTO,standard RF
 encapsulation/same-packet join,security/recovery,ordinary SLE,full STOP/restart,
 per-zero attribution,third-party and all M0–M5 long tests stay ACTIVE/incomplete.
+
+2026-11-23 — compose checked RX with the current serialized source handoff
+-------------------------------------------------------------------------
+Previous68f7f129 is PROGRESS: exact compiler ABBA4/4,negative/mixed directional
+result retained and O2 OFF. Current status inspected: no active device/build
+owner,no applicable AGENTS; original .gitignore/20 iso_probe files untouched.
+Do not repeat compiler,priority,phase/window/cache/credit experiments.
+
+Evidence audit found an integration boundary rather than a new EM-bus theory:
+current e83 A still has pcm_rx_checked_copy_version0 and the volatile byte loop.
+Existing c7a07086 checked RX was exercised in8 separate hardware rounds,but the
+later single-factor source_handoff and BODY MEDIA build selectors explicitly
+exclude RX-copy. These are adapter experiment exclusions,not a demonstrated
+hardware prohibition. Original checked-copy4838 flat-index inputs reverified
+4838/4838 through a read-only schema wrapper; original index/logs not changed.
+That old test did NOT directly measure individual copy latency or prove causal
+speed gains. Reuse the verified synchronous ROM10aeb4 boundary,not a new guessed
+word/MMIO copy or copied Hi3322 private offsets.
+
+No new flag or sender/queue/task. Existing --pcm-rx-checked-copy together with
+source handoff now selects explicit private pcm_rx_handoff_copy_version1 ONLY
+for the existing retained MEDIA relay. Both peers must match; missing0 retains
+old exclusions and serialized profile output. CMake also requires all4 actual
+flags before exempting this ONE exclusion. Crypto identity-cache and all other
+original checks/restrictions remain. Runtime handoff ledger stays version1:
+its algorithm/owner did not change. This does not advertise a PCM/radio mode.
+
+Actual data code unchanged: validate owned RXPD/status/length/EM and queue space
+→ synchronous checked copy into existing aligned fixed payload slot
+→ publish complete queue record→release original PD→bounded existing event
+→ owning Host native FIFO→standard BODY/reassembly/periodic→formal callback/sink.
+The private _Alignas(4) RX type selection must be uniform across component C;
+actual SDK size/layout/ROM call edges remain required. Preserve TX align4/EM
+source overlap/MIC/capacity/original-address restoration and safe retirement.
+No PCM bytes/header/length/r1/cache/2ms/credit/PHY/source-phase change.
+
+New actual-C composition links production native_iob.c AND native_work.c. It
+feeds checked RX while producer exclusively owns the pending slot,and while
+Host is still holding the same callback; notifications cannot recursively
+consume the copy. Tests old-publication cancellation,partial-copy failure with
+no publication,single PD release,paused queued-copy cancellation and retirement.
+Native callback is deliberately labelled NATIVE,not formal PCM success. Kernel,
+Controller/EM/clock/ROM memcpy are boundary fixtures. Existing retained_checked
+actual-native→service→formal PCM/sink models separately cover the upper path.
+Full1632/1632 Clang ASan/UBSan/default-LSan pass (47.11s,not hardware source time),
+80 selected Python policy/negative/legacy tests pass. Bad prior make target,
+restricted ccache and fixture macro/callback-signature compile errors retained;
+only test setup corrected,production behavior/detection not weakened.
+
+Raw/source/build proof root:artifacts/ws63-audio/rx-handoff-copy-20261123-r1.
+Next exact e83 A arguments plus existing --pcm-rx-checked-copy B,SDK/native ROM
+copy/handoff ABI/static SRAM/stack and image scope freeze,then fixed ABBA two
+roles with original safety gates. Do not pile on further models instead of that
+hardware integration. At this source milestone SDK/combination hardware still
+unexecuted; old8 checked-copy runs are reference,not proof of new combination.
+M0–M5/high-format low-latency/AUTO/RF/security/recovery/SLE/long tests stay ACTIVE.

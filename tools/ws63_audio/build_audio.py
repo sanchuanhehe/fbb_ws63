@@ -1300,20 +1300,24 @@ def main():
         a.parent_auth_after_pcm,a.pcm_duration_ms is not None))):
         p.error('--device-discovery requires the baseline ready-gated service/Host owner and excludes PCM/security experiments')
     a.pcm_body_restart=bool(a.pcm_body_periodic and a.pcm_restart)
+    a.pcm_rx_handoff_copy=bool(a.pcm_rx_checked_copy and a.pcm_source_handoff)
+    if a.pcm_rx_handoff_copy and not (a.pcm_body_media_update and a.pcm_relay_source):
+        p.error('checked RX/source handoff composition requires the existing retained MEDIA relay')
     if a.pcm_body_media_update and not (a.pcm_body_restart and a.pcm_secure and a.parent_fresh_pair and
         a.pcm_source_priority and a.pcm_relay_source and a.pcm_source_handoff and a.pcm_ready_project and
         a.pcm_tx_checked_copy and a.pcm_stop_cancel and a.pcm_client_radio_role=='T' and
         a.pcm_duration_ms==3000 and a.pcm_body_host_budget_us==2000 and
         not any((a.pcm_body_due_first,a.pcm_host_continuation,a.pcm_body_control_service,a.pcm_tx_block_start,
-            a.pcm_controller_clock_use,a.pcm_crypto_identity_cache,a.pcm_rx_checked_copy))):
+            a.pcm_controller_clock_use,a.pcm_crypto_identity_cache)) and
+        (not a.pcm_rx_checked_copy or a.pcm_rx_handoff_copy)):
         p.error('BODY MEDIA requires exact retained3000ms secure T-client relay/ready/CANCEL baseline; other candidates excluded')
     if a.pcm_body_restart and not (a.pcm_secure and a.parent_fresh_pair and a.pcm_source_priority and
         a.pcm_rx_admission_trace and a.pcm_body_host_budget_us==2000 and
         a.pcm_layout_capture and a.pcm_tx_envelope and a.pcm_rx_envelope and
         not any((a.pcm_body_control_service,a.pcm_tx_block_start))):
         p.error("periodic BODY restart requires the unchanged secure source-priority2000us envelope baseline")
-    if a.pcm_source_handoff and not (a.pcm_body_restart and a.pcm_body_task_service and a.pcm_post_phases and a.pcm_host_history and a.pcm_tx_checked_copy and not (a.pcm_crypto_identity_cache or a.pcm_rx_checked_copy)):
-        p.error('--pcm-source-handoff requires exact retained BODY history/checked-TX baseline, cache/RX-copyOFF')
+    if a.pcm_source_handoff and not (a.pcm_body_restart and a.pcm_body_task_service and a.pcm_post_phases and a.pcm_host_history and a.pcm_tx_checked_copy and not (a.pcm_crypto_identity_cache or (a.pcm_rx_checked_copy and not a.pcm_rx_handoff_copy))):
+        p.error('--pcm-source-handoff requires retained BODY history/checked-TX; cacheOFF and explicit checked-RX composition')
     if a.pcm_post_tx_cost and not (a.pcm_source_handoff and a.pcm_tx_irq_cost):
         p.error('--pcm-post-tx-cost requires exact retained source handoff and existing TX IRQ cost')
     if a.pcm_relay_source and not (a.pcm_source_handoff and a.pcm_post_tx_cost and a.pcm_body_restart):
@@ -1575,6 +1579,7 @@ def main():
     env['WS63_AUDIO_PCM_BODY_CONTROL_SERVICE']=str(int(a.pcm_body_control_service))
     env['WS63_AUDIO_PCM_TX_BLOCK_START']=str(int(a.pcm_tx_block_start))
     env['WS63_AUDIO_PCM_RX_CHECKED_COPY']=str(int(a.pcm_rx_checked_copy))
+    env['WS63_AUDIO_PCM_RX_HANDOFF_COPY']=str(int(a.pcm_rx_handoff_copy))
     env['WS63_AUDIO_PCM_TX_CHECKED_COPY']=str(int(a.pcm_tx_checked_copy))
     env['WS63_AUDIO_PCM_TX_MCS_FROM_SED']=str(int(a.pcm_tx_mcs))
     env['WS63_AUDIO_PCM_FAULT_LIVE']=str(int(a.pcm_fault_live))
@@ -2632,6 +2637,7 @@ def main():
         'pcm_native_rx_event_observation':a.pcm_1440_session,
         'pcm_native_rx_checked_copy':a.pcm_1440_session or a.pcm_rx_checked_copy,
         'pcm_rx_checked_copy_version':int(a.pcm_rx_checked_copy),
+        'pcm_rx_handoff_copy_version':int(a.pcm_rx_handoff_copy),
         'pcm_native_radio_timing_observation':a.pcm_1440_session,
         'pcm_pool_capacity_bytes':1440 if a.pcm_1440_pool else 640,
         'pcm_layout_capture_experiment':a.pcm_layout_capture,

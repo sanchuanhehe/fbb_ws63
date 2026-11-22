@@ -4314,3 +4314,18 @@ if(AUDIO_SANITIZERS)
     target_link_options(test_parent_entry_trace PRIVATE -fsanitize=address,undefined)
 endif()
 add_test(NAME parent_entry_actual_control_callback_prefix COMMAND test_parent_entry_trace)
+
+# Existing checked ISR copy composed with the real serialized work/handoff owner.
+add_executable(test_rx_handoff_composition tests/test_rx_handoff_composition.c
+    platform/ws63_native_iob.c platform/ws63_native_work.c)
+target_include_directories(test_rx_handoff_composition PRIVATE include core platform tests/native_stubs)
+target_compile_definitions(test_rx_handoff_composition PRIVATE WS63_AUDIO_NATIVE_TEST=1 WS63_AUDIO_LLCP=1
+    WS63_AUDIO_PCM_BODY_TRANSPORT=1 WS63_AUDIO_PCM_RX_CHECKED_COPY=1 WS63_AUDIO_PCM_SERVICE_TIMING=1
+    WS63_AUDIO_PCM_SOURCE_JOBS=1 WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_R1_FAILURES=1
+    WS63_AUDIO_PCM_POST_PHASES=1 WS63_AUDIO_PCM_SOURCE_HANDOFF=1 WS63_AUDIO_PCM_RELAY_SOURCE=1)
+target_compile_options(test_rx_handoff_composition PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_rx_handoff_composition PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_rx_handoff_composition PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME checked_native_RX_during_source_and_Host_handoff COMMAND test_rx_handoff_composition)

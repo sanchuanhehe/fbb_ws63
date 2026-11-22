@@ -19,7 +19,18 @@ TRANSPORT_REVISIONS+=('pcm_fault_stream_version',)
 TRANSPORT_REVISIONS+=('pcm_fault_live_version',)
 TRANSPORT_REVISIONS+=('native_event_source_version',)
 TRANSPORT_REVISIONS+=('native_period_cost_version',)
-TRANSPORT_REVISIONS+=('native_prepare_sram_version','pcm_submit_sram_version','pcm_cycle_tx_reject_version','pcm_submit_o2_version')
+TRANSPORT_REVISIONS+=('native_prepare_sram_version','pcm_submit_sram_version','pcm_cycle_tx_reject_version','pcm_submit_o2_version','pcm_rx_handoff_copy_version')
+
+
+def rx_handoff_copy_policy(build):
+    """Explicit composition of existing serialized relay and checked ISR copy."""
+    value=build.get('pcm_rx_handoff_copy_version',0)
+    if type(value) is not int or value not in (0,1):raise ValueError('typed RX/handoff composition0/1 required')
+    if value and (any(type(build.get(k)) is not int or build.get(k)!=1 for k in
+            ('pcm_source_handoff_version','pcm_rx_checked_copy_version','pcm_relay_source_version','pcm_body_media_update_version')) or
+            build.get('pcm_native_rx_checked_copy') is not True or build.get('pcm_crypto_identity_cache_version',0)):
+        raise ValueError('RX/handoff composition requires retained MEDIA relay,checked native RX and original identity guards')
+    return value
 
 
 def cancel_source_policy(build):
@@ -279,6 +290,7 @@ def periodic_body_profile(build):
     if type(rx_trace) is not int or rx_trace not in (0,1,2,3) or rx_trace and not (radio and build.get('pcm_ready_project_version')==1 and build.get('pcm_rx_admission_trace_version')==1):
         raise ValueError('RX clock trace requires typed PSK4M BODY ready/RX identity metadata')
     restart=body_restart_policy(build)
+    composition=rx_handoff_copy_policy(build)
     media=build.get('pcm_body_media_update_version',0)
     returned=build.get('pcm_body_media_return_version',0)
     if type(returned) is not int or returned not in (0,1) or returned and media!=1:
@@ -289,7 +301,8 @@ def periodic_body_profile(build):
         any(build.get(k)!=v for k,v in (('pcm_relay_source_version',1),('pcm_ready_project_version',1),
             ('pcm_stop_cancel_version',2),('pcm_application_radio_role_version',1),('pcm_client_radio_role',1))) or
         any(build.get(k,0) for k in ('pcm_body_due_first_version','pcm_host_continuation_version',
-            'pcm_controller_clock_provider_version','pcm_crypto_identity_cache_version','pcm_rx_checked_copy_version'))):
+            'pcm_controller_clock_provider_version','pcm_crypto_identity_cache_version')) or
+        (build.get('pcm_rx_checked_copy_version',0) and not composition)):
         raise ValueError('BODY MEDIA1 requires exact retained T-client relay/ready/CANCEL scope')
     diagnostic=build.get('pcm_rx_identity_diag_version',1)
     if type(diagnostic) is not int or diagnostic not in (1,2):raise ValueError('typed RX diagnostic revision1/2 required')
@@ -395,8 +408,8 @@ def periodic_body_profile(build):
     if type(rx_copy) is not int or rx_copy not in (0,1) or type(native_copy) is not bool or native_copy!=bool(rx_copy) or rx_copy and not restart:
         raise ValueError('BODY RX checked copy requires the paired retained profile and actual native selection')
     handoff=build.get('pcm_source_handoff_version',0)
-    if type(handoff) is not int or handoff not in (0,1) or handoff and not (restart and priority and rearm and history and checked and not (rx_copy or build.get('pcm_crypto_identity_cache_version',0))):
-        raise ValueError('source handoff requires exact retained BODY history/checked-TX, cache/RX-copyOFF')
+    if type(handoff) is not int or handoff not in (0,1) or handoff and not (restart and priority and rearm and history and checked and not ((rx_copy and not composition) or build.get('pcm_crypto_identity_cache_version',0))):
+        raise ValueError('source handoff requires retained BODY history/checked-TX; cacheOFF and explicit checked-RX composition')
     post_cost=build.get('pcm_post_tx_cost_version',0)
     if type(post_cost) is not int or post_cost not in (0,1) or post_cost and not (handoff and irq_cost and history):
         raise ValueError('post-TX cost requires retained handoff, TX IRQ and Host history')
@@ -461,7 +474,7 @@ def periodic_body_profile(build):
         raise ValueError('typed partial source observation requires relay owner')
     block=tx_block_start_policy(build)
     chain=rx_admission_policy(build)
-    return dict(**({'pcm_submit_o2_version':submit_o2} if submit_o2 else {}),**({'pcm_submit_sram_version':submit_sram} if submit_sram else {}),**({'native_prepare_sram_version':prepare_sram} if prepare_sram else {}),**({'native_period_cost_version':period_cost} if period_cost else {}),**({'native_event_source_version':event_source} if event_source else {}),**({'idle_timeout_version':idle} if idle else {}),**({'native_event_anomaly_version':event_diag} if event_diag else {}),**({'source_slack_version':slack} if slack else {}),**({'channel_fault_diag_version':channel_fault} if channel_fault else {}),**({'core_fault_diag_version':core_fault} if core_fault else {}),**({'defer_source_arm_version':arm_defer} if arm_defer else {}),**({'source_clock_diag_version':clock_diag} if clock_diag else {}),**({'publish_atomic_version':publication} if publication else {}),**({'tx_controller_first_version':tx_copy} if tx_copy else {}),**({'internal_handoff_version':internal} if internal else {}),**({'source_due_diag_version':source_due} if source_due else {}),**({'rx_last_good_version':retention} if retention else {}),**({'rx_pair_diag_version':pair_diag} if pair_diag else {}),**({'prepared_tx_first_version':prepared} if prepared else {}),**({'rx_controller_clock_version':rx_provider} if rx_provider else {}),**({'rx_clock_budget_version':rx_budget} if rx_budget else {}),**({'rx_clock_trace_version':rx_trace} if rx_trace else {}),**({'body_psk4m_version':radio} if radio else {}),body_media_update_version=media,stop_cancel_version=cancel,host_continuation_version=continuation,controller_clock_provider_version=provider,period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
+    return dict(**({'rx_handoff_copy_version':composition} if composition else {}),**({'pcm_submit_o2_version':submit_o2} if submit_o2 else {}),**({'pcm_submit_sram_version':submit_sram} if submit_sram else {}),**({'native_prepare_sram_version':prepare_sram} if prepare_sram else {}),**({'native_period_cost_version':period_cost} if period_cost else {}),**({'native_event_source_version':event_source} if event_source else {}),**({'idle_timeout_version':idle} if idle else {}),**({'native_event_anomaly_version':event_diag} if event_diag else {}),**({'source_slack_version':slack} if slack else {}),**({'channel_fault_diag_version':channel_fault} if channel_fault else {}),**({'core_fault_diag_version':core_fault} if core_fault else {}),**({'defer_source_arm_version':arm_defer} if arm_defer else {}),**({'source_clock_diag_version':clock_diag} if clock_diag else {}),**({'publish_atomic_version':publication} if publication else {}),**({'tx_controller_first_version':tx_copy} if tx_copy else {}),**({'internal_handoff_version':internal} if internal else {}),**({'source_due_diag_version':source_due} if source_due else {}),**({'rx_last_good_version':retention} if retention else {}),**({'rx_pair_diag_version':pair_diag} if pair_diag else {}),**({'prepared_tx_first_version':prepared} if prepared else {}),**({'rx_controller_clock_version':rx_provider} if rx_provider else {}),**({'rx_clock_budget_version':rx_budget} if rx_budget else {}),**({'rx_clock_trace_version':rx_trace} if rx_trace else {}),**({'body_psk4m_version':radio} if radio else {}),body_media_update_version=media,stop_cancel_version=cancel,host_continuation_version=continuation,controller_clock_provider_version=provider,period_us=10000,business_bytes=320,native_bytes=323,mic_bytes=4 if build['pcm_secure_experiment'] else 0,
         **({'source_trace_defer_version':trace_defer} if trace_defer else {}),**({'native_cancel_trace_version':cancel_trace} if cancel_trace else {}),**({'native_cancel_source_version':cancel_source} if cancel_source else {}),rx_checked_copy_version=rx_copy,ready_project_version=ready,body_restart_version=restart,block_start_version=block,rx_admission_trace_version=chain,timing_budget=budget,source_flush_version=flush,pre_tx_ingress_version=pre,
         journal_version=build.get('pcm_body_periodic_journal_version',0),
         rx_entry_version=build.get('pcm_rx_entry_version',0),

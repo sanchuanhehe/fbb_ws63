@@ -37,6 +37,7 @@ static uint32_t freed_queue,freed_released;
 static void (*prefix_callback)(const ws63_native_rx *);
 static uint64_t prefix_base=UINT64_C(0x123456789);
 #endif
+#ifndef WS63_TEST_REAL_WORK
 void ws63_native_work_notify_receive(void)
 {
     ws63_native_stats s;ws63_native_iob_stats(&s);
@@ -44,6 +45,7 @@ void ws63_native_work_notify_receive(void)
         s.queued==freed_queue && s.released==freed_released+1);
     ++receive_notifications; /* fake notification never invokes the RX callback */
 }
+#endif
 uint64_t evt_task_gle_iob_get_base(uint16_t h,unsigned rx) {
     assert(h==3 && rx==1 && nesting);
 #ifdef WS63_RX_PREFIX_TEST

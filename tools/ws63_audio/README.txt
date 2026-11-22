@@ -9188,3 +9188,18 @@ campaign; do not combine with --pcm-submit-sram in this isolated comparison.
 Completed frozen ABBA e1993a5b:4/4,zero retries; A/B formal1350/1396 but mixed
 per-direction results and all original quality FAIL. DefaultOFF/unpromoted;
 kept only for exact comparison reproduction,not a supported low-latency mode.
+
+Checked RX + serialized source handoff composition (2026-11-23)
+--------------------------------------------------------------
+Reuse --pcm-rx-checked-copy in the existing retained MEDIA/relay/handoff recipe.
+Build_audio derives pcm_rx_handoff_copy_version1,not a new protocol/CLI flag.
+Typed paired0/1 and all original controls apply; missing0 keeps old exclusion.
+CMake requires actual copy/handoff/relay/MEDIA flags before permitting it.
+Native ROM checked-copy and handoff link audits remain independently required.
+No new device entry or queue. Build/flash/campaign side effects remain as above;
+profile readers and tests do not touch devices. Model/repro commands:
+ PYTHONPATH=tools/ws63_audio python3 -m unittest test_source_handoff test_body_media_update
+ ctest --test-dir BUILD -R checked_native_RX_during_source_and_Host_handoff --output-on-failure
+The latter uses actual native FIFO/work code but modeled ROM/kernel/Controller;
+its callback is native,not formal PCM. Formal upper-pipeline models and hardware
+results are separate. Raw evidence/config identities live in artifacts.

@@ -660,6 +660,16 @@ if("$ENV{WS63_AUDIO_PCM_TX_ALIGN4}" STREQUAL "1")
     endforeach()
 endif()
 
+# The old source handoff and checked-copy fixtures were deliberately isolated.
+# A separate versioned composition admits only the same serialized MEDIA relay.
+if("$ENV{WS63_AUDIO_PCM_RX_HANDOFF_COPY}" STREQUAL "1")
+    foreach(required WS63_AUDIO_PCM_RX_CHECKED_COPY WS63_AUDIO_PCM_SOURCE_HANDOFF
+            WS63_AUDIO_PCM_RELAY_SOURCE WS63_AUDIO_PCM_BODY_MEDIA_UPDATE)
+        if(NOT "$ENV{${required}}" STREQUAL "1")
+            message(FATAL_ERROR "RX/handoff composition requires ${required}")
+        endif()
+    endforeach()
+endif()
 if("$ENV{WS63_AUDIO_PCM_RX_CHECKED_COPY}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_PCM_BODY_RESTART}" STREQUAL "1" OR NOT "$ENV{WS63_AUDIO_PCM_SECURE}" STREQUAL "1")
         message(FATAL_ERROR "Native RX checked-copy experiment requires secure retained BODY")
@@ -1493,7 +1503,8 @@ if("$ENV{WS63_AUDIO_PCM_BODY_MEDIA_UPDATE}" STREQUAL "1")
     foreach(excluded WS63_AUDIO_PCM_BODY_DUE_FIRST WS63_AUDIO_PCM_HOST_CONTINUATION
             WS63_AUDIO_PCM_BODY_CONTROL_SERVICE WS63_AUDIO_PCM_TX_BLOCK_START WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE
             WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE WS63_AUDIO_PCM_RX_CHECKED_COPY)
-        if("$ENV{${excluded}}" STREQUAL "1")
+        if("$ENV{${excluded}}" STREQUAL "1" AND NOT
+           (excluded STREQUAL "WS63_AUDIO_PCM_RX_CHECKED_COPY" AND "$ENV{WS63_AUDIO_PCM_RX_HANDOFF_COPY}" STREQUAL "1"))
             message(FATAL_ERROR "BODY phase update excludes ${excluded}")
         endif()
     endforeach()
@@ -1538,7 +1549,8 @@ if("$ENV{WS63_AUDIO_PCM_SOURCE_HANDOFF}" STREQUAL "1")
         endif()
     endforeach()
     foreach(excluded WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE WS63_AUDIO_PCM_RX_CHECKED_COPY)
-        if("$ENV{${excluded}}" STREQUAL "1")
+        if("$ENV{${excluded}}" STREQUAL "1" AND NOT
+           (excluded STREQUAL "WS63_AUDIO_PCM_RX_CHECKED_COPY" AND "$ENV{WS63_AUDIO_PCM_RX_HANDOFF_COPY}" STREQUAL "1"))
             message(FATAL_ERROR "Source handoff excludes ${excluded}")
         endif()
     endforeach()
