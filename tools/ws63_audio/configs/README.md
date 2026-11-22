@@ -538,3 +538,14 @@ identities and raw logs are under submit-o2-20261123-r1. No309/E310/RF operation
 Result: all4 executed,zero retries. Mixed directional changes,no promotion;
 A/B formal1350/1396,original quality allFAIL. Raw/independent evidence remains
 under submit-o2-20261123-r1; this entry is retained for exact reproduction only.
+
+`pcm-acb-timeout-passive.json` freezes the first natural reason28 pre-cleanup
+prefix candidate, normal STOP PSK4M BODY on301/305 only. Two fixed role mappings,
+two nominal3s sources per endpoint/round,40s UART observation,0retry; first actual
+fault stops remaining rounds. Original protocol/quality gates unchanged. Hashes,
+source,application [0x230000,0x3db000) and readback are explicit. This JSON itself
+is data/read-only; using it with the archived explicit flash/campaign recipe DOES
+write the authorized application and nRESET. No peer breakpoint/halt,309,RF or
+peripheral operation. Retain firmware; preserve original backup and every failure.
+No spontaneous trigger,PCM,STOP,RF or M0-M5 result is implied by a frozen plan.
+See reconnect-manager.txt latest section and acb-timeout-passive-20261123-r1.

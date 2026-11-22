@@ -1212,3 +1212,24 @@ Deferred fault endpoint reports (2026-11-02, base a44055011)
   标签猜函数边界。修正后原node1 ELF审查通过：原native清理段76B与canonical
   对象逐字节相同，完整整数入口恢复/无条件tail及仅两IRQ出口已核，仍非MCU执行。
   此处是读者命名/ROM导出范围修正，不改取证C或Controller决策。62工具重新通过。
+
+  候选冻结（软件C/H同ccbddf95，node1构建驱动d59eb050、node2 ccbddf95）：
+  两节点SDK编译/打包与最终指令审查完成；node1最初工具exit1及纠正审计另列，
+  不是把原退出码改成0。两份479 C/H逐字节对应提交；生产变化仅audio_control
+  挂接和新增ACB诊断C/H。Host archive各成员载荷不变；Controller只新增同ACB对象
+  alias/弱符号，原清理76B段不变。已有媒体/时间/所有权逻辑未改。
+  组件SRAM输入171306B（+424），RW164736B；heap arena187552B（-432含对齐），
+  selected OPEN2912B、prepare SRAM6542B不变。入口80+C16+IRQ16为选定保守112B
+  附加静态帧账，不含中断上下文/所有调用，非完整安全/WCET界，原生清理在恢复
+  入口sp之后执行，不把两者机械叠加。新增对象424B不是全厂商/Controller RAM。
+  node1 signed 656f91c93742e7d468ec29917cfc20a60983580d40fc6b7ce618c1ddaa3c72b6，1745472B。
+  node2 signed d07ab96e988fbc3a16ba72525b9125a684632900965d87b9ee77cf1428a96461，1745536B。
+  新固定计划tools/ws63_audio/configs/pcm-acb-timeout-passive.json，G301/T305后
+  G305/T301各一次，每端两段名义3s，40s只是UART观察，0retry；第一实际故障
+  停止余下轮次，不将旧normal STOP未执行轮当作补跑。仅应用[230000,3db000)，
+  保留固件，原备份继续验证；不操作309/E310/LA/ES8311。无断点、无暂停对端，
+  正常协商与原formal/native/map/MCS/STOP/RELEASE/资源判据不变；原质量FAIL保留。
+  首prefix未触发不叫修复；若正常建链，继续原有DRAIN/再次START/RELEASE实板。
+  冻结配方两次调用者失误（archive helper实际返回tuple列表而非dict，及内存字段
+  tuple与JSON list比较）均保留，修正只在一次性证据配方，不改正式验收或设备，
+  SDK/硬件没有因此重跑。验证源、固件、hash、budget和复现命令均在本证据根。
