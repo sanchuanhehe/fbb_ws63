@@ -30,27 +30,7 @@ def rpc_result(result):
     return result[3:]
 
 
-def capture(name,client,software):
-    r=ROOT;b=r/'artifacts/ws63-audio'
-    from verify_evidence import verify
-    from hardware_session import Session
-    from compiled_evidence import Functions,edge
-    from pcm_profile import campaign_profile
-    sn=client
-    if sn not in ('23121301','23121305') or Path(name).name!=name or name in ('.','..'):raise ValueError('authorized serial and fresh single-directory name required')
-    peer='23121305' if sn=='23121301' else '23121301';o=b/name;o.mkdir(exist_ok=False)
-    sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest();soft=Path(software).resolve();binding=json.loads((soft/'release-binding.json').read_text());m_source_commit=binding['source_commit'];assert verify(soft/'index.json','index')['pass'];review=json.loads((soft/'review.json').read_text());c=r/'src/application/ws63/ws63_audio';assert review['component_inputs']=={str(p.relative_to(c)):sha(p) for p in c.rglob('*') if p.is_file()}
-    assert review['sdk_entry_sha256']==sha(r/'src/application/ws63/ws63_liteos_application/CMakeLists.txt')
-    for path,digest in review['component_inputs'].items():
-     assert hashlib.sha256(subprocess.check_output(['git','show',m_source_commit+':src/application/ws63/ws63_audio/'+path])).hexdigest()==digest
-    builds={};manifests={}
-    for s,n in ((sn,1),(peer,2)):
-     x=[x for x in review['builds'] if x['profile']=='secure320' and x['node']==n];assert len(x)==1;p=b/x[0]['name'];assert verify(p/'manifest.json','build')['pass'];builds[s]=p;manifests[s]=json.loads((p/'manifest.json').read_text())
-    assert campaign_profile(manifests)==(10000,320,False)
-    p=builds[sn];symbols=(p/'symbols.txt').read_text();rows=re.findall(r'^([0-9a-f]+) ([0-9a-f]+) T sle_connect_remote_device$',symbols,re.M);assert len(rows)==1;address=int(rows[0][0],16);assert int(rows[0][1],16)>=2
-    f=Functions((p/'linked.asm').read_text(),symbols);assert edge(f.code('audio_service_properties_retire_unbound'),'retire_never_connected') and edge(f.code('retire_never_connected'),'ws63_native_ssap_watch_quiescent')
-    m=dict(version=1,scope='physical negative before real native connect; not PCM/secure/software recovery acceptance',source_commit=binding['source_commit'],client=sn,peer=peer,breakpoint_address=address,expected_boards={s:dict(build=str(builds[s]),node=n,image_sha256=manifests[s]['files']['ws63-audio-sign.bin']['sha256']) for s,n in ((sn,1),(peer,2))},operations=[],reset_offsets={},reset_proof={},trigger={},cleanup=[],terminal=False,full_acceptance=False)
-    (o/'driver.py').write_bytes(Path(__file__).read_bytes());save=lambda:(o/'campaign.json').write_text(json.dumps(m,indent=2)+'\n');save();start=time.monotonic();hs=r.parent/'hs-openocd/output/openocd-linux-x64';servers={};session=None;bp=False;client_halted=False;peer_held=False;held=set();initial_pc=None
+def debug_factory(hs,o,m,save,start,servers):
     class Debug:
      def __init__(self,s):
       reserve=socket.socket();reserve.bind(('127.0.0.1',0));port=reserve.getsockname()[1];reserve.close();self.s=s;self.sock=None;self.poisoned=False;self.phase=len(m.setdefault('servers',{}).get(s,[]));self.path=o/(s+f'.phase{self.phase}.openocd.log');self.log=self.path.open('xb')
@@ -80,14 +60,40 @@ def capture(name,client,software):
       if re.search(r'(^|\n)(?:Error:|invalid command|Target not examined)',result):raise RuntimeError(result)
       return result
      def close(self):
+      if self.proc.poll() is None and (not self.sock or self.poisoned):raise RuntimeError(f'OpenOCD {self.s} pid{self.proc.pid} has no safe control channel; preserve live process')
       if self.sock:
        try:self.sock.sendall(b'shutdown\x1a')
        except OSError:pass
        self.sock.close()
-      if not self.sock and self.proc.poll() is None:self.proc.terminate()
       try:self.proc.wait(timeout=5)
       except subprocess.TimeoutExpired:raise RuntimeError(f'OpenOCD {self.s} pid{self.proc.pid} still live, do not restart')
       self.log.close();self.record['exit']=self.proc.returncode;save()
+
+    return Debug
+
+
+def capture(name,client,software):
+    r=ROOT;b=r/'artifacts/ws63-audio'
+    from verify_evidence import verify
+    from hardware_session import Session
+    from compiled_evidence import Functions,edge
+    from pcm_profile import campaign_profile
+    sn=client
+    if sn not in ('23121301','23121305') or Path(name).name!=name or name in ('.','..'):raise ValueError('authorized serial and fresh single-directory name required')
+    peer='23121305' if sn=='23121301' else '23121301';o=b/name;o.mkdir(exist_ok=False)
+    sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest();soft=Path(software).resolve();binding=json.loads((soft/'release-binding.json').read_text());m_source_commit=binding['source_commit'];assert verify(soft/'index.json','index')['pass'];review=json.loads((soft/'review.json').read_text());c=r/'src/application/ws63/ws63_audio';assert review['component_inputs']=={str(p.relative_to(c)):sha(p) for p in c.rglob('*') if p.is_file()}
+    assert review['sdk_entry_sha256']==sha(r/'src/application/ws63/ws63_liteos_application/CMakeLists.txt')
+    for path,digest in review['component_inputs'].items():
+     assert hashlib.sha256(subprocess.check_output(['git','show',m_source_commit+':src/application/ws63/ws63_audio/'+path])).hexdigest()==digest
+    builds={};manifests={}
+    for s,n in ((sn,1),(peer,2)):
+     x=[x for x in review['builds'] if x['profile']=='secure320' and x['node']==n];assert len(x)==1;p=b/x[0]['name'];assert verify(p/'manifest.json','build')['pass'];builds[s]=p;manifests[s]=json.loads((p/'manifest.json').read_text())
+    assert campaign_profile(manifests)==(10000,320,False)
+    p=builds[sn];symbols=(p/'symbols.txt').read_text();rows=re.findall(r'^([0-9a-f]+) ([0-9a-f]+) T sle_connect_remote_device$',symbols,re.M);assert len(rows)==1;address=int(rows[0][0],16);assert int(rows[0][1],16)>=2
+    f=Functions((p/'linked.asm').read_text(),symbols);assert edge(f.code('audio_service_properties_retire_unbound'),'retire_never_connected') and edge(f.code('retire_never_connected'),'ws63_native_ssap_watch_quiescent')
+    m=dict(version=1,scope='physical negative before real native connect; not PCM/secure/software recovery acceptance',source_commit=binding['source_commit'],client=sn,peer=peer,breakpoint_address=address,expected_boards={s:dict(build=str(builds[s]),node=n,image_sha256=manifests[s]['files']['ws63-audio-sign.bin']['sha256']) for s,n in ((sn,1),(peer,2))},operations=[],reset_offsets={},reset_proof={},trigger={},cleanup=[],terminal=False,full_acceptance=False)
+    (o/'driver.py').write_bytes(Path(__file__).read_bytes());save=lambda:(o/'campaign.json').write_text(json.dumps(m,indent=2)+'\n');save();start=time.monotonic();hs=r.parent/'hs-openocd/output/openocd-linux-x64';servers={};session=None;bp=False;client_halted=False;peer_held=False;held=set();initial_pc=None
+    Debug=debug_factory(hs,o,m,save,start,servers)
     def fresh(s):return bytes(session.data[s][m['reset_offsets'].get(s,0):])
     def pc():
      value=servers[sn].command('reg pc');rows=re.findall(r'pc\s*\([^)]*\)\s*:\s*(0x[0-9a-fA-F]+)',value)
@@ -150,13 +156,179 @@ def capture(name,client,software):
     return 0 if m['terminal'] and not error and clean else 2
 
 
+def initial_binding(path):
+    """Validate the fixed one-attempt diagnostic before opening any device."""
+    from prehost_failure_evidence import initial_timeout_linked
+    from pcm_profile import periodic_body_capture_profile
+    from verify_evidence import verify
+    path=Path(path).resolve();q=json.loads(path.read_text())
+    if (any(type(q.get(k)) is not int for k in ('version','attempts','retries','boot_wait_s','trigger_wait_s','retire_observe_s')) or q.get('version')!=1 or q.get('mode')!='initial-acb-timeout' or
+        q.get('attempts')!=1 or q.get('retries')!=0 or
+        q.get('T')!='23121301' or q.get('G')!='23121305' or
+        q.get('boot_wait_s')!=15 or q.get('trigger_wait_s')!=20 or q.get('retire_observe_s')!=20):
+        raise ValueError('fixed one-attempt authorized T301/G305 diagnostic required')
+    if set(q['boards'])!={q['T'],q['G']}:raise ValueError('exact two-board inventory required')
+    contracts={};manifests={}
+    for serial,n in ((q['T'],1),(q['G'],2)):
+        row=q['boards'][serial];build=(ROOT/row['build']).resolve();receipt=(ROOT/row['flash_record']).resolve()
+        if not build.is_relative_to(ROOT/'artifacts/ws63-audio') or not receipt.is_relative_to(ROOT/'artifacts/ws63-audio'):
+            raise ValueError('owned artifact bindings required')
+        if not verify(build/'manifest.json','build')['pass']:raise ValueError('build verification failed')
+        m=json.loads((build/'manifest.json').read_text());f=json.loads(receipt.read_text())
+        if (m['control_node']!=n or hashlib.sha256((build/'manifest.json').read_bytes()).hexdigest()!=row['manifest_sha256'] or
+            m['files']['ws63-audio-sign.bin']['sha256']!=row['image_sha256'] or
+            hashlib.sha256(receipt.read_bytes()).hexdigest()!=row['flash_record_sha256'] or
+            f.get('serial')!=serial or f.get('flash_exit')!=0 or f.get('reset_exit')!=0 or f.get('image_sha256')!=row['image_sha256']):
+            raise ValueError('fixed firmware/last successful receipt identity mismatch')
+        contracts[serial]=initial_timeout_linked(build);manifests[serial]=dict(m,node=n)
+    if periodic_body_capture_profile(manifests)!=(10000,320,False):raise ValueError('existing 320B/10ms candidate required')
+    return q,contracts
+
+
+def capture_initial(name,binding):
+    """Original operands after a controlled pre-CON_IND halt; no firmware writes.
+
+    One attempt, no retry. Breakpoints perturb radio/scheduling; this is NOT a
+    natural failure reproduction, PCM test, recovery acceptance or RF capture.
+    """
+    from hardware_session import Session
+    from prehost_failure_evidence import initial_timeout_operands
+    if Path(name).name!=name or name in ('.','..'):raise ValueError('fresh single-directory name required')
+    q,contracts=initial_binding(binding);o=ROOT/'artifacts/ws63-audio'/name;o.mkdir(exist_ok=False)
+    T,G=q['T'],q['G'];sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
+    m=dict(version=1,mode=q['mode'],binding=q,binding_sha256=sha(Path(binding)),contracts=contracts,
+        source_commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),
+        operations=[],servers={},reset_offsets={},held_trigger={},native_trigger={},cleanup=[],terminal=False,
+        no_flash=True,full_acceptance=False,scope=capture_initial.__doc__)
+    (o/'driver.py').write_bytes(Path(__file__).read_bytes())
+    def save():(o/'campaign.json').write_text(json.dumps(m,indent=2)+'\n')
+    save();start=time.monotonic();servers={};held=set();armed={};owned_halts={};error=None;session=None
+    Debug=debug_factory(ROOT.parent/'hs-openocd/output/openocd-linux-x64',o,m,save,start,servers)
+    def fresh(s):return bytes(session.data[s][m['reset_offsets'][s]:])
+    def reg(s,n):
+        text=servers[s].command('reg '+n)
+        rows=re.findall(r'\b'+re.escape(n)+r'\s*\([^)]*\)\s*:\s*(0x[0-9a-fA-F]+)',text)
+        if len(rows)!=1 or not 0<=int(rows[0],16)<2**32:raise RuntimeError('unambiguous RV32 register required: '+n)
+        return int(rows[0],16)
+    def state(s):
+        text=servers[s].command('poll; echo STATE=[WS63.cpu curstate]')
+        rows=re.findall(r'^STATE=(running|halted)$',text,re.M)
+        if len(rows)!=1:raise RuntimeError('unambiguous CPU state required: '+text)
+        return rows[0]
+    def verify_code(s,n):
+        v=contracts[s]['code'][n];p=o/(s+'-'+n+'.bin')
+        servers[s].command(f'ws63_ap1_dump {p} {v["address"]:#x} {v["size"]}')
+        if p.read_bytes().hex()!=v['hex']:raise RuntimeError('actual native Flash code mismatch')
+        m.setdefault('actual_code',{}).setdefault(s,{})[n]=dict(path=str(p),sha256=sha(p),matches=True);save()
+    def install(s,n):
+        servers[s].command('poll on; halt; wait_halt 2000');owned_halts[s]=reg(s,'pc')
+        for key in ('evt_task_gle_acb_check_timeout','evt_task_gle_acb_disc_without_terminate') if s==G else (n,):verify_code(s,key)
+        existing=servers[s].command('bp')
+        if re.search(r'(?:address|breakpoint|0x[0-9a-fA-F]+)',existing,re.I):raise RuntimeError('pre-existing breakpoint inventory; do not alter it')
+        a=contracts[s]['code'][n]['address'];armed[s]=a
+        servers[s].command(f'bp {a:#x} 2 hw');m.setdefault('breakpoints',{})[s]=servers[s].command('bp');save()
+        servers[s].command('resume');owned_halts.pop(s,None)
+    def cleanup():
+        # Only remove our own breakpoint and resume a proven owned halt. Never
+        # reset/restart a live process merely because observation timed out.
+        for s,a in tuple(armed.items()):
+            try:servers[s].command(f'rbp {a:#x}');armed.pop(s);m['cleanup'].append('removed_owned_breakpoint:'+s)
+            except Exception as e:m['cleanup'].append('breakpoint_error:'+s+':'+repr(e))
+        for s in (G,T):
+            d=servers.get(s)
+            if d is None or s in held:continue
+            try:
+                if state(s)=='halted':
+                    a=reg(s,'pc');allowed={contracts[s]['code']['evt_task_gle_acb_disc_without_terminate' if s==G else 'evt_task_gle_initiate_parse_con_ind']['address'],owned_halts.get(s)}
+                    if a not in allowed:raise RuntimeError('unexpected halt retained '+hex(a))
+                    d.command('resume');m['cleanup'].append('resumed_owned_halt:'+s)
+            except Exception as e:m['cleanup'].append('resume_error:'+s+':'+repr(e))
+        for s in tuple(held):
+            try:servers[s].command('adapter deassert srst; echo INITIAL_FINAL_RELEASED');held.remove(s);m['cleanup'].append('released_owned_reset:'+s)
+            except Exception as e:m['cleanup'].append('release_error:'+s+':'+repr(e))
+        save()
+    try:
+        with Session(o) as session:
+            try:
+                for s in (T,G):servers[s]=Debug(s)
+                for s in (T,G):
+                    held.add(s);servers[s].command('adapter assert srst; echo INITIAL_RESET_ASSERTED')
+                session.collect(.7)
+                for s in (T,G):m['reset_offsets'][s]=len(session.data[s])
+                save();servers[T].command('adapter deassert srst; echo INITIAL_T_RELEASED');held.remove(T)
+                servers[T].close();servers.pop(T)
+                until=time.monotonic()+q['boot_wait_s']
+                while time.monotonic()<until and b'[AUDIOCTRL] READY node=1' not in fresh(T):session.collect(.05)
+                if b'[AUDIOCTRL] READY node=1' not in fresh(T) or b'[AUDIOCTRL] CONNECTION ' in fresh(T):raise RuntimeError('T clean pre-peer READY not observed')
+                servers[T]=Debug(T);install(T,'evt_task_gle_initiate_parse_con_ind')
+                servers[G].command('adapter deassert srst; echo INITIAL_G_RELEASED');held.remove(G)
+                servers[G].close();servers.pop(G)
+                until=time.monotonic()+q['boot_wait_s']
+                while time.monotonic()<until and b'[AUDIOPCM] BOOT ' not in fresh(G):session.collect(.02)
+                if b'[AUDIOPCM] BOOT ' not in fresh(G):raise RuntimeError('G boot not observed')
+                servers[G]=Debug(G);install(G,'evt_task_gle_acb_disc_without_terminate')
+                until=time.monotonic()+q['trigger_wait_s']
+                while time.monotonic()<until:
+                    session.collect(.08)
+                    if not m['held_trigger'] and state(T)=='halted':
+                        pc=reg(T,'pc')
+                        if pc!=armed[T]:raise RuntimeError('T unexpected halt')
+                        m['held_trigger']=dict(pc=pc,host_s=time.monotonic()-start,UART_offset=len(session.data[T]));save()
+                    if state(G)=='halted':
+                        pc=reg(G,'pc')
+                        if pc!=armed[G]:raise RuntimeError('G unexpected halt')
+                        names=('pc','ra','a0','a1','a2','a3','a4','a5','a6','mstatus')
+                        registers={n:reg(G,n) for n in names};env=registers['a0']
+                        if env%4 or not 0xa00000<=env<=0xa85f00-124:raise RuntimeError('native env outside fixed SRAM bound')
+                        servers[G].command('ws63_ap1_sync_dcache');servers[G].command('targets WS63.ap1')
+                        memory={}
+                        try:
+                            for k,(offset,size) in contracts[G]['memory_fields'].items():
+                                raw=servers[G].command(f'echo FIELD=[read_memory {env+offset:#x} 8 {size}]')
+                                rows=re.findall(r'^FIELD=([^\r\n]*)$',raw,re.M)
+                                if len(rows)!=1:raise RuntimeError('raw field response missing')
+                                data=[int(x,0) for x in rows[0].split()]
+                                if len(data)!=size or any(not 0<=x<256 for x in data):raise RuntimeError('raw field size mismatch')
+                                memory[k]=dict(address=env+offset,size=size,bytes=data)
+                        finally:servers[G].command('targets WS63.cpu')
+                        after={n:reg(G,n) for n in names}
+                        m['native_trigger']=dict(registers=registers,memory=memory,after_cache_sync=after,
+                            registers_preserved=after==registers,host_s=time.monotonic()-start,UART_offset=len(session.data[G]))
+                        m['operand_review']=initial_timeout_operands(m['native_trigger'],contracts[G]);save();break
+                else:raise RuntimeError('fixed hardware breakpoint window expired; no retry')
+                m['terminal']=True;save()
+            except BaseException as e:error=repr(e);m['error']=error;save()
+            finally:
+                cleanup()
+                if not any('_error:' in x for x in m['cleanup']):
+                    try:session.collect(q['retire_observe_s']);m['retirement_observation_s']=q['retire_observe_s']
+                    except BaseException as e:error=error or repr(e);m['retirement_error']=repr(e)
+    except BaseException as e:error=error or repr(e);m['error']=error;cleanup()
+    finally:
+        for s,d in tuple(servers.items()):
+            try:d.close()
+            except Exception as e:m['cleanup'].append('server_error:'+s+':'+repr(e))
+        m['uart_sha256']={s:sha(o/(s+'.uart.bin')) for s in (T,G) if (o/(s+'.uart.bin')).exists()}
+        m['finished_host_s']=time.monotonic()-start;save()
+    ok=bool(not error and m['terminal'] and m['held_trigger'] and m['native_trigger'].get('registers_preserved') and
+        m.get('operand_review',{}).get('initial_timeout_predicate_matches') and not held and not armed and
+        not any('_error:' in x for x in m['cleanup']) and all(v.get('exit')==0 for group in m['servers'].values() for v in group))
+    print(json.dumps(dict(directory=str(o),controlled_operands_observed=ok,error=error,cleanup=m['cleanup'],full_acceptance=False)),flush=True)
+    return 0 if ok else 2
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('name',help='fresh artifacts/ws63-audio directory')
-    p.add_argument('--client',required=True,choices=('23121301','23121305'))
-    p.add_argument('--software',type=Path,required=True,help='verified implementation software capsule')
+    p.add_argument('--client',choices=('23121301','23121305'))
+    p.add_argument('--software',type=Path,help='verified implementation software capsule')
+    p.add_argument('--initial-acb-binding',type=Path,help='fixed one-attempt native operand diagnostic; no flash, incompatible with client/software')
     a=p.parse_args()
-    try:return capture(a.name,a.client,a.software)
+    if a.initial_acb_binding and (a.client or a.software):p.error('initial ACB diagnostic is separate from the old physical negative')
+    if not a.initial_acb_binding and not (a.client and a.software):p.error('client and software are required for the old physical negative')
+    try:
+        if a.initial_acb_binding:return capture_initial(a.name,a.initial_acb_binding)
+        return capture(a.name,a.client,a.software)
     except (OSError,ValueError,RuntimeError,AssertionError) as error:p.error(str(error))
 
 

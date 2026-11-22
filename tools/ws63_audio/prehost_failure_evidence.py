@@ -13,6 +13,81 @@ from pcm_session_evidence import pcm_boot_epoch
 from verify_evidence import verify
 
 
+def initial_timeout_linked(build):
+    """Pinned instruction contract, not the dynamic cause of an old failure."""
+    from kernel_context_evidence import image_layout
+    from native_prepare_evidence import section_bytes
+    from prepare_overlay import LIB,PIN
+    build=Path(build).resolve();manifest=json.loads((build/'manifest.json').read_text())
+    if hashlib.sha256(LIB.read_bytes()).hexdigest()!=PIN:raise ValueError('Controller identity changed')
+    for n in ('ws63-audio.elf','linked.asm','symbols.txt'):
+        if hashlib.sha256((build/n).read_bytes()).hexdigest()!=manifest['files'][n]['sha256']:
+            raise ValueError('compiled input identity mismatch: '+n)
+    f=Functions((build/'linked.asm').read_text(),(build/'symbols.txt').read_text())
+    check=f.code('evt_task_gle_acb_check_timeout');disc=f.code('evt_task_gle_acb_disc_without_terminate')
+    exact=lambda op,arg:any(o==op and a==arg for _,o,a in check)
+    require=[('lbu','a5,96(s0)'),('lw','a5,84(s0)'),('lw','a5,120(s0)'),
+        ('li','a2,6'),('li','a1,28'),('mul','a2,a5,a2'),('sub','a4,a5,a0'),
+        ('and','a4,a4,a3'),('sub','a0,a0,a5'),('and','a0,a0,a3'),
+        ('li','a3,-1'),('srli','a3,a3,0x2'),('lui','a6,0x20000')]
+    if not all(exact(*x) for x in require) or not edge(check,'__wrap_dts_gle_read_cur_clock') or not edge(check,'evt_task_gle_acb_disc_without_terminate'):
+        raise ValueError('original initial-timeout predicate changed')
+    tails=[i for i,(_,op,arg) in enumerate(check) if op in ('j','j16','tail') and '<evt_task_gle_acb_disc_without_terminate>' in arg]
+    if len(tails)!=1 or check[tails[0]-2][1:]!=('mv','a0,s0') or check[tails[0]-1][1]!='pop':
+        raise ValueError('original predicate-to-entry register contract changed')
+    if not any(o=='bgeu' and a.startswith('a6,a4,') for _,o,a in check) or not any(o=='bgeu' and a.startswith('a2,a0,') for _,o,a in check):
+        raise ValueError('original strict timeout guards missing')
+    callers=[]
+    for i,(pc,op,arg) in enumerate(f.insns):
+        if op not in ('jal','jal16','call') or '<evt_task_gle_acb_check_timeout>' not in arg:continue
+        owner=[r for r in f.symbols if r[0]<=pc<r[0]+r[1]]
+        if len(owner)!=1 or i+1==len(f.insns):raise ValueError('ambiguous timeout caller')
+        callers.append(dict(function=owner[0][2],call=pc,return_pc=f.insns[i+1][0]))
+    if {x['function'] for x in callers}!={'evt_task_gle_acb_idle_event_int','evt_task_gle_acb_idle_event_abnormal','evt_task_gle_acb_cancel_cbk'} or len(callers)!=3:
+        raise ValueError('original timeout caller set changed')
+    layout=image_layout(build);raw=(build/'ws63-audio.elf').read_bytes();code={}
+    for n in ('evt_task_gle_acb_check_timeout','evt_task_gle_acb_disc_without_terminate','evt_task_gle_initiate_parse_con_ind'):
+        found=[r for r in f.symbols if r[2]==n]
+        if len(found)!=1:raise ValueError('one sized native function required')
+        addr,size,_=found[0];sections=[s for s in layout['sections'] if s['address']<=addr<addr+size<=s['address']+s['size'] and 'A' in s['flags'] and 'X' in s['flags']]
+        if len(sections)!=1 or not 0x230000<=addr<addr+size<=0x470000:raise ValueError('native code outside Flash')
+        s=sections[0];blob=section_bytes(raw,s)[addr-s['address']:addr-s['address']+size]
+        code[n]=dict(address=addr,size=size,hex=blob.hex(),sha256=hashlib.sha256(blob).hexdigest())
+    return dict(version=1,build=str(build),Controller_sha256=PIN,ELF_sha256=layout['elf_sha256'],
+        code=code,callers=callers,disc_entry=disc[0][0],mask=0x3fffffff,half=0x20000000,
+        memory_fields={'handle44':(44,2),'timeout70':(70,2),'interval84':(84,4),'flag96':(96,1),'last120':(120,4)},
+        scope='exact original predicate/tail-entry register layout; no old dynamic cause, MIC/CRC, public-handle mapping or timing guarantee',full_acceptance=False)
+
+
+def initial_timeout_operands(record,contract):
+    """Validate observed operands; hardware trigger/provenance is separate."""
+    try:
+        r=record['registers'];memory=record['memory']
+        if contract['version']!=1 or set(memory)!=set(contract['memory_fields']):raise ValueError('native contract/field inventory')
+        names=('pc','ra','a0','a1','a2','a3','a4','a5','a6','mstatus')
+        if not all(type(r.get(k)) is int and 0<=r[k]<2**32 for k in names):raise ValueError('typed RV32 registers required')
+        env=r['a0']
+        if env%4 or not 0xa00000<=env<=0xa85f00-124:raise ValueError('original native pointer outside bounded SRAM')
+        values={}
+        for name,(offset,size) in contract['memory_fields'].items():
+            v=memory[name];data=v['bytes']
+            if v['address']!=env+offset or v['size']!=size or not isinstance(data,list) or len(data)!=size or any(type(x) is not int or not 0<=x<=255 for x in data):raise ValueError('raw field bytes/address mismatch')
+            values[name]=int.from_bytes(bytes(data),'little')
+        mask,half=contract['mask'],contract['half'];delta=(-r['a4'])&mask
+        checks=dict(original_entry=r['pc']==contract['disc_entry'],original_caller=r['ra'] in [x['return_pc'] for x in contract['callers']],
+            reason28=r['a1']==28,initial_flag=values['flag96']==0,
+            mask=r['a3']==mask,half=r['a6']==half,unchanged_last=r['a5']==values['last120'],
+            original_threshold=r['a2']==(values['interval84']*6)&0xffffffff,
+            strict_forward_guard=half<r['a4']<=mask and 0<delta<half,
+            strict_timeout=delta>r['a2'],IRQ_disabled=not (r['mstatus']&8))
+        return dict(version=1,checks=checks,initial_timeout_predicate_matches=all(checks.values()),native=values,
+            original_forward_delta_ticks=delta,decision_clock_mod30_derived=(r['a5']-r['a4'])&mask,
+            scope='consistency of original comparison operands at entry; requires independent hardware breakpoint/code/record provenance; not RF cause, authenticated RX, PCM or calibrated time',
+            hardware_trigger_proven=False,full_acceptance=False)
+    except (KeyError,TypeError,ValueError) as e:
+        return dict(version=1,error=str(e),initial_timeout_predicate_matches=False,hardware_trigger_proven=False,full_acceptance=False)
+
+
 def parent_entry_prefix(data):
     """Decode the first retired task prefix, independently of failure verdicts.
 
@@ -175,8 +250,18 @@ def campaign(path):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('capture',type=Path)
-    p.add_argument('--parent-prefix',action='store_true',help='decode one selected UART file only; no connection/PCM/failure acceptance')
+    modes=p.add_mutually_exclusive_group()
+    modes.add_argument('--parent-prefix',action='store_true',help='decode one selected UART file only; no connection/PCM/failure acceptance')
+    modes.add_argument('--initial-timeout-link',action='store_true',help='capture path is an actual build; read-only pinned instruction/register contract')
+    modes.add_argument('--initial-timeout-operands',action='store_true',help='capture JSON has record/contract; consistency only, never hardware provenance')
     a=p.parse_args()
+    if a.initial_timeout_link or a.initial_timeout_operands:
+        try:
+            if a.initial_timeout_link:r=initial_timeout_linked(a.capture);ok=True
+            else:
+                data=json.loads(a.capture.read_text());r=initial_timeout_operands(data['record'],data['contract']);ok=r['initial_timeout_predicate_matches']
+        except (OSError,ValueError,KeyError,TypeError) as e:r=dict(error=str(e),full_acceptance=False);ok=False
+        print(json.dumps(r,indent=2));return 0 if ok else 1
     if a.parent_prefix:
         try:r=parent_entry_prefix(a.capture.read_bytes())
         except OSError as e:r=dict(error=str(e),complete=False,full_acceptance=False)

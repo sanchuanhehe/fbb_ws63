@@ -1,7 +1,11 @@
 """Synthetic counterexamples for the physical fixture observer; no devices."""
 import unittest
-from prehost_failure_campaign import rpc_script,rpc_result
-from prehost_failure_evidence import observe,trigger_proof,pc_value,parent_entry_prefix
+import copy
+import tempfile
+import json
+from pathlib import Path
+from prehost_failure_campaign import rpc_script,rpc_result,initial_binding
+from prehost_failure_evidence import observe,trigger_proof,pc_value,parent_entry_prefix,initial_timeout_operands
 
 
 def uart():
@@ -149,6 +153,47 @@ class ParentPrefix(unittest.TestCase):
         q=parent_entry_prefix(self.raw(e));self.assertTrue(q['complete'])
         self.assertIsNone(q['local_intervals_us']['request_to_return'])
         self.assertIsNone(q['local_intervals_us']['request_to_connected'])
+
+
+class InitialBinding(unittest.TestCase):
+    def test_wrong_device_count_retry_or_window_rejected_before_build_access(self):
+        q=json.loads((Path(__file__).parent/'configs/pcm-parent-timeout.json').read_text())
+        for k,v in [('T','23121309'),('G','23121301'),('attempts',2),('attempts',True),('retries',1),('boot_wait_s',30),('trigger_wait_s',40),('retire_observe_s',0),('version',False)]:
+            bad=copy.deepcopy(q);bad[k]=v
+            with self.subTest(k=k,v=v),tempfile.TemporaryDirectory() as d:
+                p=Path(d)/'binding.json';p.write_text(json.dumps(bad))
+                with self.assertRaises(ValueError):initial_binding(p)
+
+
+class InitialTimeoutOperands(unittest.TestCase):
+    def fixture(self,last=100,delta=481):
+        mask=0x3fffffff;env=0xa30000
+        contract=dict(version=1,disc_entry=0x35591e,callers=[dict(return_pc=0x3559b4)],mask=mask,half=0x20000000,
+            memory_fields={'handle44':(44,2),'timeout70':(70,2),'interval84':(84,4),'flag96':(96,1),'last120':(120,4)})
+        values=dict(handle44=0,timeout70=1000,interval84=80,flag96=0,last120=last)
+        memory={k:dict(address=env+off,size=size,bytes=list(values[k].to_bytes(size,'little'))) for k,(off,size) in contract['memory_fields'].items()}
+        regs=dict(pc=contract['disc_entry'],ra=0x3559b4,a0=env,a1=28,a2=480,a3=mask,a4=(-delta)&mask,a5=last,a6=0x20000000,mstatus=0)
+        return dict(registers=regs,memory=memory),contract
+
+    def test_strict_boundary_wrap_and_no_hardware_claim(self):
+        for last,delta in [(100,481),(0x3fffff00,481),(100,1000)]:
+            r,c=self.fixture(last,delta);q=initial_timeout_operands(r,c)
+            self.assertTrue(q['initial_timeout_predicate_matches']);self.assertEqual(q['original_forward_delta_ticks'],delta)
+            self.assertEqual(q['decision_clock_mod30_derived'],(last+delta)&0x3fffffff)
+            self.assertFalse(q['hardware_trigger_proven']);self.assertFalse(q['full_acceptance'])
+        for delta in (0,479,480,0x20000000,0x3fffffff):
+            r,c=self.fixture(delta=delta);self.assertFalse(initial_timeout_operands(r,c)['initial_timeout_predicate_matches'])
+
+    def test_wrong_context_state_bytes_or_compare_operand_cannot_pass(self):
+        good,c=self.fixture()
+        for key,value in [('pc',0x355920),('ra',0x1234),('a0',0xa90000),('a0',0xa30002),('a1',7),('a2',479),('a3',0xffffffff),('a5',101),('a6',1),('mstatus',8),('pc',True)]:
+            bad=copy.deepcopy(good);bad['registers'][key]=value
+            with self.subTest(key=key,value=value):self.assertFalse(initial_timeout_operands(bad,c)['initial_timeout_predicate_matches'])
+        for key,value in [('address',0xa30000),('size',8),('bytes',[80,0,0,256])]:
+            bad=copy.deepcopy(good);bad['memory']['interval84'][key]=value
+            self.assertFalse(initial_timeout_operands(bad,c)['initial_timeout_predicate_matches'])
+        bad=copy.deepcopy(good);bad['memory']['flag96']['bytes']=[1]
+        self.assertFalse(initial_timeout_operands(bad,c)['initial_timeout_predicate_matches'])
 
 
 if __name__=='__main__':unittest.main()

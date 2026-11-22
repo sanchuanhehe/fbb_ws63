@@ -501,3 +501,10 @@ prepared/not-authorized/not-executed. New309 erase span ends3d8000 versus origin
 are in rf-repaired-readiness-20261121-r1. This configuration grants no access;
 existing hash/range guards deliberately still reject the new images. Receiver
 side effects/commands/gaps/host-only launch semantics are in parent README.txt.
+
+`pcm-parent-timeout.json` freezes one controlled initial-ACB timeout diagnostic
+on the already installed A T301/G305 images. It changes neither firmware nor
+media settings; it authorizes the existing campaign entry to reset/hold those
+two CPUs and set/remove only its hardware breakpoints. Exact images, receipts,
+wait windows and zero retries are pinned. This is not an ordinary PCM campaign
+or a recovery/latency result; see `../README.txt` and `peer-cache-retirement.md`.

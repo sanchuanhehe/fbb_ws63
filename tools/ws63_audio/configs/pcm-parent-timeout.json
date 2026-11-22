@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "mode": "initial-acb-timeout",
+  "attempts": 1,
+  "retries": 0,
+  "T": "23121301",
+  "G": "23121305",
+  "boot_wait_s": 15,
+  "trigger_wait_s": 20,
+  "retire_observe_s": 20,
+  "scope": "one controlled initial parent timeout after real T CON_IND entry halt, existing A images, not natural reproduction/PCM/RF/recovery acceptance",
+  "boards": {
+    "23121301": {
+      "build": "artifacts/ws63-audio/build-prepare-sram-node1-20261121-r1",
+      "manifest_sha256": "dd936be59735b3fb68d4e327eaafa626af4f4757bdc2bb33fb1816a8504d0a05",
+      "image_sha256": "8f8d2084fca73ad73661cce02a2813d832d0a8d51c5aef91b15cacb853cb86ef",
+      "flash_record": "artifacts/ws63-audio/flash-submit-sram-04-23121301-20261122-r1/metadata.json",
+      "flash_record_sha256": "11c8ef3f07ab8a22ca7726bfe071d9586f8f868fd630df13bf40db265fc0eefe"
+    },
+    "23121305": {
+      "build": "artifacts/ws63-audio/build-prepare-sram-node2-20261121-r1",
+      "manifest_sha256": "298e09fb4c27164cc47822204ea437c349125839e5c3674009187647ac70eb9c",
+      "image_sha256": "7dae012ad6a0d172c0ae9d763d127384fcacf5910a82ce735dabf741aa028c2b",
+      "flash_record": "artifacts/ws63-audio/flash-submit-sram-04-23121305-20261122-r1/metadata.json",
+      "flash_record_sha256": "e4c49d910e9bb437a564482286bcf2db6705234a2f6b69f72354bdd630f0b428"
+    }
+  },
+  "invariants": [
+    "no flash or firmware modification",
+    "no extra native clock reads",
+    "no cache/r1/local2ms/credit/air slot changes",
+    "no application memory/register writes",
+    "five native scalar fields only; no keys or pointer chasing",
+    "only owned reset and breakpoint release; preserve unexpected halt/live debug channel errors"
+  ],
+  "full_acceptance": false
+}

@@ -337,3 +337,56 @@ python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/never-con
 只清理本任务已停止的old-red模型/tmp构建1145047050B，CMakeCache确认其归属于
 该red源快照；源/日志/JUnit和原FAIL保留，清理receipt已入硬件索引，不修改原result
 在结束时的build_retained历史。没有删除/提交其他任务文件以制造干净工作区。
+
+2026-11-23 — initial ACB timeout predicate, before another media round
+------------------------------------------------------------------
+Current HEAD before this milestone: efa388b7f83cd0f1954c3f6ce77f0293a3ede8a8.
+Latest actual failure is submit-sram round04, A T301/G305: T has no CONNECTED,
+G reports CONNECTED then raw reason28; no child/PCM. Prior round04 FAIL and sealed
+submit-sram evidence remain unchanged. No other build, RF, UART or flash process
+was live at the initial /proc ownership check. Existing .gitignore and20 untracked
+iso_probe files are unrelated and untouched. M0–M5 remains ACTIVE; current high
+format/low-latency/AUTO goals are not replaced by the320B regression.
+
+Pinned Controller 017a773c…6ddc7f and exact A ELFs show an original native
+`evt_task_gle_acb_check_timeout` branch: env+96 zero selects reason28 and threshold
+`u32(env+84*6)`; otherwise reason7 uses u16(env+70)*80. The original call reads
+one native clock. It computes reverse=(last-now)&0x3fffffff, requires reverse>
+0x20000000 and a nonzero forward delta, then disconnects only if forward exceeds
+threshold (equality does not disconnect). last is env+120. Direct callers are
+idle_event_int, idle_event_abnormal, cancel_cbk; each ELF supplies actual return
+PCs. Exact instructions, original code bytes, hashes and commands are retained
+under artifacts/ws63-audio/parent-asymmetry-20261123-r1, not inferred from BLE.
+
+Native RX-desc code can set env+96 after its initial DONE test and before later
+status/MIC/CRC checks. Therefore this is a native initial-reception flag, NOT
+proof of valid/authenticated application data. env+84 is corroborated by actual
+get_interval/set_interval functions. Native pointer/handle is not automatically
+the public connection ID. Static evidence alone does not prove the old failure
+took this branch, nor identify its RF, source, scheduling or physical cause.
+
+Original predicate tail-calls disc_without_terminate without clobbering a1..a6:
+a0=env, a1=reason, a2=threshold, a3=mask, a4=reverse, a5=last, a6=half; ra identifies
+the actual check caller. An exact hardware breakpoint at the first disc
+instruction can preserve these operands without another firmware clock/log.
+The readonly helper checks the strict comparison,30bit wrap, original PCs,
+bounded five-field copies, flag, last, threshold and MIE. Derived decision-clock
+mod30 is algebra from original operands, NOT a newly observed radio timestamp,
+clock calibration, one-way latency or measurement of a physical bound.
+
+Fixed next diagnostic: one attempt/zero retries, existing A T301/G305; hold T at
+its native CON_IND parser, observe unchanged G disc entry;15s boot,20s trigger,
+20s retirement observation. This is a controlled interruption, not a natural
+failure reproduction. Exact native Flash readback before both hardware BPs,
+registers before/after coherent AP1 field reads, raw UART, complete operations
+and both quiet-resource snapshots are required. Unknown halt/poisoned live Tcl
+channel is preserved, never killed/reset to obtain a result. Only owned BPs and
+known owned halts/resets are cleaned up. No firmware/PCM/cache/r1/2ms/credit/slot
+change and no309/E310 operation. If no hit/different branch occurs, retain it and
+do not add another hardware attempt. No timing/performance/recovery claim from
+this intrusive run, even when the original predicate is captured correctly.
+
+Read-only tests cover strict threshold equality,30bit wrap, invalid/raw field
+sizes/addresses, stale PCs/callers, wrong native flags/operands, MIE and malformed
+register types. Host tests and linked-code contract are not hardware results.
+Reproduce with README.txt's prehost entries and configs/pcm-parent-timeout.json.

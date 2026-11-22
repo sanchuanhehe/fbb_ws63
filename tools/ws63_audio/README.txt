@@ -9078,3 +9078,29 @@ flashes, resets or accesses hardware. A valid code dump is not PCM/RF acceptance
 Host exercise: cmake -S src/application/ws63/ws63_audio -B HOST_BUILD
   -DAUDIO_SANITIZERS=ON -DAUDIO_NATIVE_PREP_SRAM=ON -DAUDIO_SUBMIT_SRAM=ON
 Then build and run the relevant existing CTests; clocks/Controller remain fixtures.
+
+Initial ACB reason28 original-operand diagnostic (2026-11-23)
+---------------------------------------------------------
+Reuses the prehost campaign's exclusive UART/Tcl process owner; does NOT flash.
+Only T301/G305 with the frozen existing c2945a1a A images is admitted. It uses
+nRESET, briefly halts to verify exact native Flash bytes, then places hardware
+breakpoints at T's real CON_IND parser and G's original disconnect entry. T is
+held before CON_IND handling; G's unchanged timeout can then be inspected.
+One attempt/zero retries; fixed boot15s/trigger20s/retirement20s windows. It reads
+original a0..a6/ra/pc/mstatus and five bounded native scalars, not security keys.
+No fresh radio clock, firmware observer, application-memory/register write or
+cache/r1/2ms/credit/airtime change. Breakpoints perturb scheduling and radio:
+this is NOT spontaneous-failure reproduction, PCM/RF or recovery acceptance.
+
+READ-ONLY static contract (Python3 + SDK objdump already used by build audits):
+ python3 tools/ws63_audio/prehost_failure_evidence.py artifacts/ws63-audio/build-prepare-sram-node2-20261121-r1 --initial-timeout-link
+INTRUSIVE, after exclusive ownership/quiet-resource preflight:
+ /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/prehost_failure_campaign.py NEW --initial-acb-binding tools/ws63_audio/configs/pcm-parent-timeout.json
+Output NEW/campaign.json, exact-code .bin, raw UART, device mapping, OpenOCD logs
+and captured driver. Always take both final resource snapshots separately with
+periodic_native_snapshot.capture_pair_resources; no retry/reset on an observation
+timeout, preserve any unexpected halt/live server without a safe control channel.
+READ-ONLY operand JSON must contain record and exact linked contract:
+ python3 tools/ws63_audio/prehost_failure_evidence.py operands.json --initial-timeout-operands
+That command proves consistency only; it cannot prove the capture's provenance.
+Details and limits: docs/ws63_audio/peer-cache-retirement.md.
