@@ -9252,3 +9252,18 @@ delivery and quality remain separate. No legacy normal-observer output changes.
 Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_source_distribution_evidence test_source_flush_evidence test_tx_accept_prefix test_service_timing_evidence
 Actual two-role replay/16 exact joins is documented in source-host-job-budget.md;
 it adds0 hardware rounds and preserves both original full-quality failures.
+
+2026-11-23 syncword word constraints: audit_syncword_math.py retains its old
+frame0-encode proof/output and adds linked_validation(),used by secure SDK
+builds to emit syncword-validation-link-audit.json. It inspects the actual sized
+pure word helper's direct graph,no cycles/external calls/runtime data,and the
+real validation edge. Independent C differential evidence is still required;
+this is not the full caller/IRQ CFG,CPU time,RV32 execution or WCET proof.
+Existing CLI compares supplied hashed before.c/current C over all24-bit PIDs,
+unchanged-frame1/invalid ABI and transactional outputs;no device access:
+  python3 tools/ws63_audio/audit_syncword_math.py BEFORE.c NEW_ARTIFACT_NAME
+The new production-C arbitrary-word model uses a serial oracle,edge/run/transition
+thresholds and fixed-seed inputs. Run CTest iob_syncword_parallel_word_constraints
+or the full existing sanitizer suite;neither flashes/resets. Real A/B role
+campaigns are separate,see crypto-identity-cache.md and frozen config. No PCM,
+security check,period/r1/cache/credit/PHY or expected payload is changed.

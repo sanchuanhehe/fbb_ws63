@@ -7747,3 +7747,11 @@ RF采样；不能把复核原16现场写成新实板结果，也不能外推全�
 projection/cache/phase变体；保持当前缓存/r1/2ms/credit/PHY。原协议与高格式低时延/
 AUTO/安全恢复SLE/STOP/RF/逐帧补零/第三方/长测及M0～M5仍未完成。
 详source-host-job-budget.md；原始派生输出source-critical-path-20261123-r1。
+
+2026-11-23 同步字约束纯计算候选：针对实际安全复核内尚存的31位串行游程/跳变
+循环，以等价uint32位运算替换；无身份缓存/守卫删除/时间或无线参数改变。
+全部16777216 PID差分、512 frame1/非法边界、200000任意word串行oracle通过；
+1634主机消毒器、150工具、双SDK通过。实际helper31条无环/调用指令、栈0，静态
+SRAM/OPEN不增；不是已测性能或全部IRQ47根因。软件先提交，下一冻结八轮两角色
+A/B交替/零补跑，再实板，不追加同类软件变体。原质量FAIL/M0～M5保持。
+证据syncword-validation(-equivalence)-20261123-r1，详crypto-identity-cache.md。

@@ -42,18 +42,28 @@ audio_result audio_iob_syncword_encode(uint32_t pid,uint8_t frame,uint32_t words
     } else return AUDIO_E_UNSUPPORTED;
     words[0]=(uint32_t)code;words[1]=(uint32_t)(code>>32);return AUDIO_OK;
 }
+/* The31 adjacent bit pairs contain a zero in 'equal' for each transition.
+ * Six consecutive equal pairs mean seven equal bits. Parallel pair/four/six
+ * masks inspect exactly the same32-bit word,including runs at either edge.
+ * Count the equal pairs in32-bit lanes: >=26 transitions iff <=5 equal pairs.
+ * No identity/liveness result or word is cached; every caller revalidates. */
+static __attribute__((noinline)) audio_result validate_frame0_word(uint32_t word)
+{
+    if(word==0x5a2bda62u)return AUDIO_E_DATA;
+    uint32_t equal=~(word^(word>>1))&UINT32_C(0x7fffffff);
+    uint32_t two=equal&(equal>>1),four=two&(two>>2);
+    if(four&(two>>4))return AUDIO_E_DATA;
+    equal-=(equal>>1)&UINT32_C(0x55555555);
+    equal=(equal&UINT32_C(0x33333333))+((equal>>2)&UINT32_C(0x33333333));
+    equal=(equal+(equal>>4))&UINT32_C(0x0f0f0f0f);
+    equal+=equal>>8;equal+=equal>>16;
+    return (equal&63u)<=5u?AUDIO_E_DATA:AUDIO_OK;
+}
 /* Pure constraints on the just-encoded words; no identity/liveness cache. */
 static __attribute__((noinline)) audio_result validate_words(uint8_t frame,const uint32_t words[2])
 {
     if(frame==1) return words[0]==0x6d226540u && words[1]==0x7de7585cu ? AUDIO_E_DATA:AUDIO_OK;
-    if(words[0]==0x5a2bda62u) return AUDIO_E_DATA;
-    unsigned previous=words[0]&1u,run=1,transitions=0;
-    for(unsigned bit=1;bit<32;bit++) {
-        unsigned current=(words[0]>>bit)&1u;
-        if(current==previous) { if(++run>=7) return AUDIO_E_DATA; }
-        else { ++transitions;run=1;previous=current; }
-    }
-    return transitions>=26 ? AUDIO_E_DATA:AUDIO_OK;
+    return validate_frame0_word(words[0]);
 }
 
 audio_result audio_iob_syncword_validate(uint32_t pid,uint8_t frame)

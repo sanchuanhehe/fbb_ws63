@@ -4711,3 +4711,11 @@ source_distribution_evidence，71工具测试覆盖身份/区间/缺证/历史�
 消费、18 STOP取消、1063补零及UNCONFIRMED保持旧结果；本阶段不是交付率修复。
 当前仍新P T301/G305且静止；下一实际IRQ事件/guard及pre-claim工作最小整改。
 详source-host-job-budget.md和source-critical-path-20261123-r1，整体goal ACTIVE。
+
+2026-11-23 同步字约束纯计算软件里程碑：唯一生产C/H改core/audio_iob_syncword.c，
+将31次逐位游程/跳变检查改成每次重新计算的uint32约束，保留全部安全实时检查。
+16777216 PID/512 frame1边界差分、200000任意word oracle、1634 C消毒器、150工具及
+双SDK通过；实际新helper108B/31指令无环/调用、入口栈0，组件静态RAM和OPEN保持。
+硬件收益尚未执行；不能以此称IRQ47/收集拒绝/交付质量已修复。下一按固定八轮
+A/B两角色实板，缓存/r1/2ms/credit/PHY不变。详crypto-identity-cache.md及
+syncword-validation-20261123-r1；高格式低时延/AUTO和全部M0～M5未完成。

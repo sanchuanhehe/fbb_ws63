@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import re
 from compiled_evidence import Functions,edge,literal
 from provenance import repository_state
 
@@ -30,6 +31,47 @@ def linked(assembly,symbols):
     if not all(checks.values()):raise ValueError('frame0 RV32 math boundary changed '+repr(checks))
     return dict(version=1,checks=checks,helper_instructions=len(body),
         scope='selected frame0 helper direct instructions only; caller validation and byte semantics require C tests; not whole CFG, RV32 execution or WCET',hardware_execution=False,full_acceptance=False)
+
+
+def linked_validation(assembly,symbols):
+    """Exact pure helper's instruction graph; no cycle,call or runtime state.
+
+    This does not establish the complete caller/ISR CFG, microarchitecture cost
+    or a physical clock bound. Actual-C equivalence is independently required.
+    """
+    f=Functions(assembly,symbols);body=f.code('validate_frame0_word',part=True)
+    labels=[q for q in f.symbols if q[2]=='validate_frame0_word' or q[2].startswith('validate_frame0_word.')]
+    start,size,label=labels[0];caller=f.code('validate_words',part=True)
+    nodes={at:i for i,(at,_,_) in enumerate(body)};graph={at:[] for at in nodes}
+    valid=True
+    for i,(at,op,arg) in enumerate(body):
+        if op in ('ret','popret') or op=='jr' and arg=='ra':continue
+        if op in ('jal','jal16','jalr','call','tail','jr','ecall','ebreak'):valid=False;continue
+        branch=op.startswith('b') and '<' in arg
+        if branch or op in ('j','j16'):
+            try:target=int(arg.split(' <',1)[0].rsplit(',',1)[-1],16)
+            except ValueError:valid=False;continue
+            if target not in nodes:valid=False
+            else:graph[at].append(target)
+            if not branch:continue
+        if i+1<len(body):graph[at].append(body[i+1][0])
+        else:valid=False
+    visited=set();active=set()
+    def visit(at):
+        if at in active:return False
+        if at in visited:return True
+        active.add(at)
+        if not all(visit(n) for n in graph[at]):return False
+        active.remove(at);visited.add(at);return True
+    # Inspect every sized instruction,including unreachable fragments,so an
+    # unrecognized embedded loop cannot be excused by one entry-path witness.
+    acyclic=valid and all(visit(at) for at in nodes)
+    checks=dict(validation_calls_pure_word_helper=edge(caller,label),helper_no_calls_or_cycles=acyclic,
+        helper_no_runtime_state=not any(op in ('lw','lh','lhu','lb','lbu','sw','sh','sb','ld','sd') and '(sp)' not in arg for _,op,arg in body))
+    if not all(checks.values()):raise ValueError('parallel word validation boundary changed '+repr(checks))
+    return dict(version=1,checks=checks,helper=dict(address=start,size=size,name=label,instructions=len(body)),
+        scope='exact sized pure word-helper direct instruction graph only; independent host C needed for semantics; not full caller/IRQ, RV32 execution,performance or WCET',
+        hardware_execution=False,full_acceptance=False)
 
 
 def main():

@@ -1,6 +1,6 @@
 """Static math witnesses and independent bit-list PN derivation, no devices."""
 import unittest
-from audit_syncword_math import linked
+from audit_syncword_math import linked,linked_validation
 from syncword_reference import encode
 
 
@@ -19,3 +19,15 @@ class SyncwordMath(unittest.TestCase):
             asm.replace('sll a0,a0,a2','lw a0,0(a2)')):
             with self.assertRaises(ValueError):linked(text,symbols)
         with self.assertRaises(ValueError):linked(asm,symbols.replace(' t ',' B '))
+
+    def test_word_constraint_helper_is_actual_pure_acyclic_code(self):
+        symbols='00000100 00000020 t validate_words\n00000200 00000040 t validate_frame0_word\n'
+        asm=('100: 12345678 j 200 <validate_frame0_word>\n'
+             '200: 12345678 and a0,a0,a1\n204: 12345678 beqz a0,210 <validate_frame0_word+0x10>\n'
+             '208: 12345678 li a0,0\n20c: 12345678 ret\n210: 12345678 li a0,-7\n214: 12345678 ret\n')
+        self.assertTrue(all(linked_validation(asm,symbols)['checks'].values()))
+        for text in (asm.replace('<validate_frame0_word>','<wrong>'),asm.replace('and a0,a0,a1','lw a0,0(a1)'),
+            asm.replace('li a0,0','jal ra,300 <external>'),asm.replace('ret\n210','j 200 <validate_frame0_word>\n210'),
+            asm.replace('210 <validate_frame0_word+0x10>','300 <external>'),asm.replace('and a0,a0,a1','jalr a5'),
+            asm.replace('and a0,a0,a1','ecall')):
+            with self.subTest(text=text),self.assertRaises(ValueError):linked_validation(text,symbols)

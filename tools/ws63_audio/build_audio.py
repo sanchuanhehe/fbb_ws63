@@ -2384,8 +2384,9 @@ def main():
                 from parent_auth_evidence import linked_retained_identity
                 (out/'retained-identity-link-audit.json').write_text(json.dumps(linked_retained_identity(disassembly,out),indent=2)+'\n')
         if a.pcm_secure:
-            from audit_syncword_math import linked as linked_syncword_math
+            from audit_syncword_math import linked as linked_syncword_math,linked_validation
             (out/'syncword-math-link-audit.json').write_text(json.dumps(linked_syncword_math(disassembly,nm),indent=2)+'\n')
+            (out/'syncword-validation-link-audit.json').write_text(json.dumps(linked_validation(disassembly,nm),indent=2)+'\n')
             from parent_auth_evidence import linked_identity_encoding
             (out/'crypto-identity-encoding-link-audit.json').write_text(json.dumps(linked_identity_encoding(disassembly,out),indent=2)+'\n')
         if a.pcm_secure:(out/'secure-pcm-link-audit.json').write_text(json.dumps(linked_secure_pcm(disassembly,out,media_rebind=True),indent=2)+'\n')

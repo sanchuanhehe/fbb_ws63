@@ -549,3 +549,66 @@ Host回调的前置RX、产生/提交、flush、重查/交接，不是PCM生成�
 方向假设已经修复。原高格式低时延/AUTO、逐补零/校准E2E、RF唯一封装/第三方、
 安全恢复、普通SLE实板、启停循环和长测/M0～M5仍未完成。E310 RX2仍接309，
 未改接、未进行该板之外的RF取证，也没有把两板正确数据当跨芯片标准互通。
+
+## 2026-11-23：保留实时安全复核，替换逐位约束计算
+
+接续fd43815e同票据复核。原五条T端选择阶段与IRQ47最大驻留重叠511～560us，
+另外两条在完整SDU收件前已跨cutoff；不能把这些区间全部算给同步字函数。实际
+`ws63_parent_crypto_iob_live -> identity -> encode_validated -> validate_words`
+仍反复执行frame0的31次邻位检查，包括IRQ排除内的native guard。此前3660597a只
+优化了编码余数和固定PN；本次针对尚未处理的游程/跳变循环，不重复旧identity缓存、
+projection、编译O2/O3、优先级、copy-first或窗口调整实验。
+
+唯一生产C/H变更为core/audio_iob_syncword.c。新纯helper
+`validate_frame0_word(word)`每次重新检查：
+
+- 广播别名字0x5a2bda62仍拒绝；
+- `equal=~(word^(word>>1))&0x7fffffff`恰好对应31个邻位相等标志；
+- 两/四/六个连续相等对检测原先的七个相同位，含两端边界；
+- uint32分组加法统计相等对；相等对<=5等价于跳变>=26，仍拒绝。
+
+没有鉴权/身份/同步字结果缓存，没有删除parent/security/epoch/id/SED实时检查，
+不触碰密钥、IV、MIC、PCM/BODY字节、F/D、截止/重试/credit或资源生命周期。
+frame1逻辑、错误优先级、失败不写输出保持。这里frame0/1是同步字API的编码选择，
+不是周期BODY B0.bit0、业务SDU格式或实际逐PDU MCS。
+
+软件验证（不是实板/性能结论）：
+
+- 实际新旧C的全部16,777,216个frame0 PID比较原始words、约束结果及事务输出，
+  3,221,736个拒绝相同、digest711c9dc5；另512个frame1和非法ABI边界一致。
+  before.c冻结自fd43815e，不拿旧缓存版本或只换期望值作参考。
+- 新直接包含生产C的word测试用串行bit-list oracle核对边界/6与7位游程、25与26次
+  跳变、200000固定seed任意word及单bit扰动。未把测试专用入口编进固件。
+- 1634/1634 Clang ASan/UBSan/default LSan主机测试；150项相关Python工具测试通过。
+- 两SDK串行构建exit0，完整argv与各自source-distribution对照版一致；所有pcm_/native_
+  配置无差异。各自生产C/H相对A只有上述一个文件不同，新增测试/CMake不属固件数据面。
+- 两个实际ELF的pure helper均108B/31条指令，无外部调用、环或非栈状态访问；入口栈0。
+  validate_words仍实际跳转此helper，原encode_frame0审计继续通过。这仅是选定函数的
+  指令图和C语义证据，不是全ISR/ROM/caller CFG、WCET或已经测得CPU/交付收益。
+- 两节点静态组件SRAM170178/RW163608B、选定OPEN入口2912B保持；heap188688B，
+  prepare SRAM6542B保持。这些不是整机内存或所有上下文/异常路径峰值。
+
+B构建build-syncword-validation-node1/2-20261123-r1签名SHA-256：
+node1 a3a9fd21a4dd8a6068b5caba187e4bcf5956e09fb9bd82c71bb79a5d18ece904
+node2 933dc1ee37193d68d74bd70ec4ce967340054553695fba5c22c869dad013cfa8
+构建时base为fd43815e+本次已记录改动；提交后以源快照逐字节绑定软件提交，不冒充
+此前已存在的clean-HEAD构建。A复用source-distribution两镜像，不重复构建对照。
+
+可复现的软件命令（均不操作设备，输出NAME须新建）：
+```sh
+python3 tools/ws63_audio/audit_syncword_math.py artifacts/ws63-audio/syncword-validation-20261123-r1/before.c NEW_EQ
+ctest --test-dir BUILD --output-on-failure -R 'iob_standard_syncword|iob_syncword_parallel_word_constraints'
+PYTHONPATH=tools/ws63_audio python3 -m unittest test_syncword_math test_pcm_profile test_radio_math_audit test_service_timing_evidence test_tx_accept_prefix test_source_distribution_evidence
+```
+
+封装/参数/生命周期仍沿用当前正式BODY路径。此软件里程碑尚无新实板收益；下一固定
+八轮A301/B301/B305/A305/A305/B305/B301/A301，A/B表示纯校验算法，301/305为G板。
+每轮两段名义3s源、40s仅观察，原安全门禁/首异常停止/零自动补跑。保留全部原质量
+FAIL，分别报告正式交付/消费/补零/STOP取消/收集拒绝/UNCONFIRMED/资源及实际源时长。
+不改60ms/r1/本地2ms、credit2、320B/10ms、BODY323B、MCS或无线时隙。只有301/305
+应用分区/nRESET；309/E310/LA/音频外设不动。当前两板预检资源静止/CPU恢复。
+
+原始源码/差分命令日志：syncword-validation-equivalence-20261123-r1；主机/工具/SDK/
+栈及预检：syncword-validation-20261123-r1（均在artifacts/ws63-audio）。两板实验
+随后另记，不以本节软件/静态结果称硬件完成。整体M0～M5、高格式低时延/AUTO、
+标准RF身份、逐补零、安全恢复/SLE/STOP/第三方/长测持续ACTIVE，未降低原要求。
