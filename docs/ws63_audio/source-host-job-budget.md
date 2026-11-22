@@ -2026,3 +2026,19 @@ ctest --test-dir /tmp/ws63-native-prep-sram-clang --output-on-failure -j8
 PYTHONPATH=tools/ws63_audio python3 -m unittest test_source_distribution_evidence test_body_restart_evidence test_source_flush_evidence test_periodic_body_capture test_periodic_body_policy
 ```
 M0～M5、高格式低时延、AUTO、安全/恢复/SLE/长测仍未完成。不以该观测短测替代它们。
+
+候选冻结（软件 fb196c4888cd00715a8f38b11d6bbe566a934e3a）：两 SDK 成功，新增
+5个 sized FUNC 的 return/record/getter/平台调用 witness 全通过；是选定调用证据，
+不是全 CFG、IRQ 或 WCET。两端476份 C/H 与该提交逐字节一致，原厂 Host/Controller
+archive 每个成员 payload 与上一候选相同。两角色 SRAM输入170882/RW164312B，
+比上次+704B（当前224+点16+两个STOP归档各232），heap arena187984B，
+prepare SRAM6542B及选定OPEN路径2912B不变。不是完整内存/异常栈上界。
+node1 signed SHA256 `1a1e463b68ed891e33d114f7b12103dc3588d9f577c77ba6efb8615d0ca5126b`，1744512B。
+node2 signed SHA256 `ddbf01189813ae1f1d2d28904d00c0c6f5ba0a02be0023a948520f4bb4dfe531`，1744640B。
+
+固定实板计划见已入Git的 `tools/ws63_audio/configs/pcm-source-core-entry.json`：
+G301/T305、G305/T301各1轮；每轮两段名义3s源，40s仅UART观察，零retry。
+沿用同一正式BODY与安全/内容/图/资源门槛，新增core入口两scope完整性检查。
+应用范围[0x230000,0x3da000)，保留原始双读备份；301/305在机原A资源静止、CPU运行
+已读回确认。没有第3板、E310、LA或外设操作。本批是观测定位，不是与在机原A
+的因果性能A/B（原A还缺已保留的等价syncword数学改动）。软件/SDK通过不等于硬件通过。
