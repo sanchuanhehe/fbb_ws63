@@ -399,7 +399,7 @@ def cycle_native_observation(data,windows):
     return dict(records=records,deltas=deltas,errors=errors,observation_pass=not errors,full_acceptance=False)
 
 
-def timed_restart_observation(data,node,pcm_format,*,start_budget_version=0,cold_control_version=0,pending_start_version=0,start_hold_version=0,start_hold_node=None,start_hold_us=0,native_custody_version=0):
+def timed_restart_observation(data,node,pcm_format,*,start_budget_version=0,cold_control_version=0,pending_start_version=0,start_hold_version=0,start_hold_node=None,start_hold_us=0,native_custody_version=0,cycle_reject_version=0):
     """Explicit v1 secure1440B fixture; independent ledgers, NOT M3/M4/M5.
     Format is caller's paired build input, never inferred from UART payloads.
     Legacy quality verdicts and original local cutoff misses stay unchanged.
@@ -438,6 +438,9 @@ def timed_restart_observation(data,node,pcm_format,*,start_budget_version=0,cold
         errors.append('one selected PCM/control boot required')
     native=cycle_native_observation(data,timing['records']['CYCLE_TIME'])
     records=native['records'];deltas=native['deltas'];errors.extend(native['errors'])
+    archive=cycle_tx_reject_observation(data,timing['records']['CYCLE_TIME'],records['CYCLE_TRANSPORT'],cycle_reject_version) if cycle_reject_version or b'[AUDIOPCM] CYCLE_TX_REJECT ' in data else None
+    if type(cycle_reject_version) is not int or cycle_reject_version not in (0,1):raise ValueError('typed cycle reject schema0/1 required')
+    if archive and not archive['observation_pass']:errors.append('stopped TX rejection archive missing/inconsistent')
     legacy=restart_observation(data,node)
     if not legacy['checks']['no_fault']:errors.append('original control/exception failure retained')
     endpoint=_row(data,'END','node fault submitted received bad duplicate consumed zero irq','PCM')
@@ -491,6 +494,7 @@ def timed_restart_observation(data,node,pcm_format,*,start_budget_version=0,cold
         start_budget=start_budget,
         cold_control=cold,pending_start_rx=pending_rx,start_hold=hold,
         rx_balance=rx_balance,
+        **({'stopped_tx_reject_archive':archive} if archive else {}),
         child_install=child_install_observation(data,node-1),physical_bound_verified=False,full_acceptance=False)
 
 
@@ -655,7 +659,7 @@ if __name__=='__main__':
         if build.get('pcm_timed_restart_version')!=1 or args.expected_cycles!=2 or args.node is None:
             parser.error('timed-native requires version1, two cycles and explicit node')
         result=timed_restart_observation(args.uart.read_bytes(),args.node,build['pcm_format'],
-            start_budget_version=build.get('pcm_start_budget_version',0),cold_control_version=build.get('pcm_cold_control_version',0),pending_start_version=build.get('pcm_pending_start_rx_version',0),start_hold_version=build.get('pcm_start_hold_version',0),start_hold_node=build.get('pcm_start_hold_node'),start_hold_us=build.get('pcm_start_hold_us',0),native_custody_version=build.get('native_rx_custody_version',0))
+            start_budget_version=build.get('pcm_start_budget_version',0),cold_control_version=build.get('pcm_cold_control_version',0),pending_start_version=build.get('pcm_pending_start_rx_version',0),start_hold_version=build.get('pcm_start_hold_version',0),start_hold_node=build.get('pcm_start_hold_node'),start_hold_us=build.get('pcm_start_hold_us',0),native_custody_version=build.get('native_rx_custody_version',0),cycle_reject_version=build.get('pcm_cycle_tx_reject_version',0))
     else:result=cycle_time_observation(args.uart.read_bytes(),args.expected_cycles,receive_budget=args.receive_budget,semantics_version=args.cycle_semantics)
     if args.peer_observation:
         if not args.timed_native_build:parser.error('peer aggregation requires an explicit timed-native build')

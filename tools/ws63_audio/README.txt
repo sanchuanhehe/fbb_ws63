@@ -9158,6 +9158,10 @@ these additional rows for real timed/BODY restart; absent0 keeps old evidence.
 Build_audio and control_campaign carry the same typed revision. No extra flag.
 Read-only Python: pcm_restart_evidence.cycle_tx_reject_observation; the existing
 body_restart_evidence.observation/periodic_body_capture require it for version1.
+The generic timed_restart_observation and its timed-native CLI, parameter,
+zero-trace, Host-failure and STOP-tail readers propagate the same manifest
+revision. Typed0 legacy reports remain unchanged; typed1 missing/inconsistent
+rows or unexpected unversioned rows fail observation, never waive quality.
 Inputs: original CYCLE_TIME/CYCLE_TRANSPORT plus exactly two CYCLE_TX_REJECT rows.
 Output: typed owner/count consistency and original stage/code marginals; never
 per-SDU/cross-product/RF proof or a waiver of original PCM quality FAIL.

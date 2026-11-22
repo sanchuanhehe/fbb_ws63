@@ -215,7 +215,7 @@ def timed_tail_observation(data,expected,manifest):
     timed=timed_restart_observation(data,expected['node'],manifest['pcm_format'],
         start_budget_version=manifest.get('pcm_start_budget_version',0),cold_control_version=manifest.get('pcm_cold_control_version',0),
         pending_start_version=manifest.get('pcm_pending_start_rx_version',0),start_hold_version=manifest.get('pcm_start_hold_version',0),
-        start_hold_node=manifest.get('pcm_start_hold_node'),start_hold_us=manifest.get('pcm_start_hold_us',0),native_custody_version=1)
+        start_hold_node=manifest.get('pcm_start_hold_node'),start_hold_us=manifest.get('pcm_start_hold_us',0),native_custody_version=1,cycle_reject_version=manifest.get('pcm_cycle_tx_reject_version',0))
     tails=cycle_tails(data,timed['timing']['records']['CYCLE_TIME']);end=timed['endpoint']
     child=timed['child_install'];parents=timed['records']['CYCLE_NATIVE']
     checks={'typed_normal_wire_and_owned_windows':timed['observation_pass'],

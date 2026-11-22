@@ -309,6 +309,25 @@ class StartHoldEvidence(unittest.TestCase):
         for value in (True,2,'1'):
             with self.assertRaises(ValueError):start_hold_observation(data,2,w,a,pending,value,2,25000)
 
+class TimedStoppedTxArchive(unittest.TestCase):
+    def test_explicit_timed_manifest_needs_archive_and_legacy_replays_without_it(self):
+        fmt=dict(sample_rate_hz=48000,interval_us=10000,sdu_bytes=1440,bits=24,channels=1,signed_samples=1,little_endian=1)
+        data=timed_trace(1);old=timed_restart_observation(data,1,fmt)
+        self.assertTrue(old['observation_pass'])
+        self.assertFalse(timed_restart_observation(data,1,fmt,cycle_reject_version=1)['observation_pass'])
+        lines=[]
+        for t,w in zip(old['records']['CYCLE_TRANSPORT'],old['timing']['records']['CYCLE_TIME']):
+            row=dict(version=1,index=t['index'],parent=w['parent'],generation=w['generation'],valid=1,
+                attempts=t['tx_attempts'],accepted=t['tx_accepted'],rejected=t['tx_rejected'])
+            row.update({k:0 for k in TX_REJECT_STAGES+TX_REJECT_CODES});row.update(assigned=t['tx_accepted'],entry_late=0,clock_late=0,scope='TX-stream-existing-counters',irq=0)
+            lines.append('[AUDIOPCM] CYCLE_TX_REJECT '+' '.join(f'{k}={v}' for k,v in row.items())+'\n')
+        newdata=data+''.join(lines).encode();new=timed_restart_observation(newdata,1,fmt,cycle_reject_version=1)
+        self.assertTrue(new['observation_pass'],new['errors']);self.assertFalse(new['full_acceptance'])
+        self.assertFalse(timed_restart_observation(newdata,1,fmt)['observation_pass'])
+        for v in (False,True,2):
+            with self.assertRaises(ValueError):timed_restart_observation(data,1,fmt,cycle_reject_version=v)
+
+
 class StoppedTxRejectionEvidence(unittest.TestCase):
     def fixture(self):
         windows=[dict(parent=7,generation=g) for g in (2,3)]

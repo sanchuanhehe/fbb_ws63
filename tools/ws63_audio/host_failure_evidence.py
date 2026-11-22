@@ -90,7 +90,7 @@ def native_error_pair_review(g_data,g_manifest,t_data,t_manifest):
             cycle=timed_restart_observation(data,node,m['pcm_format'],
                 start_budget_version=m.get('pcm_start_budget_version',0),
                 cold_control_version=m.get('pcm_cold_control_version',0),
-                pending_start_version=m.get('pcm_pending_start_rx_version',0),native_custody_version=m.get('native_rx_custody_version',0))
+                pending_start_version=m.get('pcm_pending_start_rx_version',0),native_custody_version=m.get('native_rx_custody_version',0),cycle_reject_version=m.get('pcm_cycle_tx_reject_version',0))
             if not cycle['observation_pass'] or not cycle['child_install']['observation_pass']:
                 raise ValueError('complete timed lifecycle and child installation required')
             child=cycle['child_install']['records']['child'];archives=cycle['records']['CYCLE_NATIVE']

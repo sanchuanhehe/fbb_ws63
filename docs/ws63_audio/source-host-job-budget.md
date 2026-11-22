@@ -1273,3 +1273,109 @@ than raising KeyError or silently accepting partial evidence. Original complete
 periodic quality remains FAIL whenever original gates fail. No cache/r1/2ms/
 credit/time-slot change; no automatic retry/fault injection. Source runtime is
 reported from actual CYCLE_SOURCE, not40s.0 new RF/third-party or M0–M5 claim.
+
+2026-11-23 — two-role STOP archive hardware closeout (original quality FAIL)
+-------------------------------------------------------------------------
+Source e83aa01118bbb816b6dcbaf8d06a4cd7f7e8b9bb; frozen plan10dfce26bbf156961775e0c39c9d85767c06341d,
+configs/pcm-cycle-rejections.json. Executed G301/T305 then G305/T301,2/2 planned
+rounds,zero hardware retries,each two nominal3s source streams.40s is UART
+observation only. Exact same BODY3/320B/10ms/cache60ms/r1/local2ms/credit2/MCS11/
+PHY/geometry/STOP/source policies as frozen. Submit-SRAM remains OFF. No309,
+E310,logic-analyzer or ES8311 action; RF/CRC/unique TX-RF-RX joins0. The existing
+source C datapath was not optimized or reclassified by this cold-snapshot change.
+
+All8 CYCLE_TX_REJECT v1 rows pass strict owner/count checks and match original
+CYCLE_TRANSPORT. Existing stream counters are archived at quiet STOP before
+next START; no per-frame printing/ISR app logic. Row totals (microseconds span
+is local first-to-last generation,not observation duration or end-to-end time):
+
+|round/role/board|stream|source span us|attempts|accepted|rejected|clock|select|publish|entry late|clock late|
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+|1 T305|1|2990166|300|190|110|3|82|25|55|27|
+|1 T305|2|2989972|300|230|70|2|50|18|35|15|
+|1 G301|1|3030770|303|172|131|0|52|79|22|30|
+|1 G301|2|3030742|304|140|164|0|47|117|14|33|
+|2 T301|1|2990030|300|118|182|5|132|45|103|29|
+|2 T301|2|2989743|300|117|183|4|135|44|96|39|
+|2 G305|1|3050511|305|213|92|0|45|47|18|27|
+|2 G305|2|3031365|304|239|65|0|21|44|4|17|
+
+2416 attempts=1419 accepted+997 rejected. Rejection stages14 clock+564 select+
+419 publish (group0); result codes983 EXPIRED+14 CLOCK_SAMPLE,other codes0.
+564 select equals347 receipt-entry-late+217 clock-processing-late IN THIS RUN.
+These are independent stage/code marginals,not a general cross-product or
+per-SDU causal record. entry_late means adapter receipt.after_us exceeded the
+immutable collection cutoff; it does not prove PCM generation itself was late.
+clock_late means receipt was within cutoff but the later observed task time was
+not; elapsed includes IRQ/preemption,not pureCPU. CLOCK_SAMPLE is local clock
+acquisition-budget rejection,not SDU/air expiry.419 publication rejects still
+need native-owner substage/selected observations,not an air-timeout label.
+
+Public TX outcomes2416=1419 UNCONFIRMED+983 EXPIRED+14 FAILED. All1419 native
+accepted buffers were programmed,returned,collected; per-owner final credit2,
+queued/inflight/done0. Safe retirement is not air success or remote delivery.
+Formal RX1330=consumed1317+13 local STOP-cancelled delivered tails; zeros1038,
+content/duplicate/ISR-app errors0.32 retained callback CRCs independently
+regenerated and matched; finite samples supplement original runtime checks,
+not full-payload RF/MIC proof. Original frozen periodic observer replay is
+identical FAIL in BOTH rounds. No quality/performance improvement claimed.
+
+Same-parent/child native lifetime count ledger:1419 peer native TX→1414 RX
+offered(UNKNOWN5)→1408 copies(blocked6)→after service-stopped5→1403 periodic
+attempts→1350 admitted(Host-push-late44+push-other UNKNOWN9)→1330 formal
+(Host-dispatch-late20). Native error descriptors5 are not proven same-frame
+matches to UNKNOWN5. Do not add TX rejection to remote zeros or close per-zero
+attribution from count equality. STOP13 are neither air loss nor consumption.
+All2540 native events NORMAL,LATE/SKIP/CANCEL0 in this finite pair; historical
+LATE/CANCEL/old generation2 RX0 and natural parent reason28 remain open.
+
+Postflight each round: both coherent13-resource snapshots quiet/CPU resumed,
+crypto worker allocated/deleted/freed1,pending/fault0. Selected12 SRAM functions
+6542B match actual ELF bytes at all4 endpoints; policy8B06140a0105ffffff unchanged.
+AP1 readonly(no halt/reset/write) whole[0x230000,0x3da000) readback matches signed
+candidate+erased padding at all4 endpoints; CPUs running. Final installed:
+T301/node1 e4e78c0128cb2502c9bf8335b4f086824695db712e4bfbf93ca121639e4ceeb7;
+G305/node2 08d9e39a649e997993b3e6e5f04ad62e7483672ce657a59a9fedb6bce793c01e.
+Retain as authorized. Host peaks3748/3912/3764/3912 of8192B,overflow0; finite
+observed peaks,not exhaustive stack bounds. Last-stream job3ms exceeded
+287/300,259/304,292/300,192/304; wall max10300/6104/10336/6455us includes
+post-publish work/IRQ/preemption. Not all TX rejection is caused by job overrun.
+
+Transparent tooling failure: round1 child runtime wrote metadata into the same
+receipt that parent run() later overwrote with its stale dict. Original driver
+exit2/review-01.json false actual_SRAM_code are PRESERVED,as are raw successful
+reads. Independent read-only reconstruction rechecks actual code,policy,whole
+Flash,process exit and CPU logs; same unmodified gate then passes in
+review-01-reconstructed.json. No device action/retry,quality waiver or hiding
+FAIL. Parent helper reloaded child receipt before finishing round2; round2
+normal driver/review exit0. Recovery record links original SHA and raw inputs.
+
+Validation:1631 full actual-C ASan/UBSan/default-LSan cases pass; initial restricted
+LSan ptrace failure and authorized exact rerun retained.165 related Python
+cases pass,including generic timed readers' typed schema propagation. Two SDK
+builds/actual archive member identity/stack-static audits are separate evidence,
+not hardware acceptance. New Python-only consumer changes after source freeze
+do not change either burned image. Old legacy0 results retain exact semantics.
+Old parent-watch74,parent-asymmetry76,submit-SRAM4942 seal entries reverified
+unchanged. Raw evidence root:artifacts/ws63-audio/cycle-reject-20261123-r1 plus
+control-cycle-reject-{01-g301,02-g305}-20261123-r1,build-cycle-reject-node{1,2}-20261123-r1,
+and four flash-cycle-reject receipts. hardware-summary.json,stage-ledger.json,
+cycle-rejection-ledger.json,source scripts/test logs/readbacks carry identities.
+
+Read-only reproduction (write derived output elsewhere,not sealed originals):
+  PYTHONPATH=tools/ws63_audio python3 -m unittest test_pcm_restart_evidence test_body_restart_evidence test_periodic_body_capture test_periodic_body_evidence test_periodic_native_snapshot test_host_failure_evidence test_zero_trace_evidence test_parameter_evidence test_stop_tail_evidence
+  PYTHONPATH=tools/ws63_audio python3 -c 'import json;from pathlib import Path;from service_timing_evidence import periodic_body_capture;print(json.dumps(periodic_body_capture(Path("artifacts/ws63-audio/control-cycle-reject-01-g301-20261123-r1")),indent=2))'
+  python3 tools/ws63_audio/native_prepare_evidence.py artifacts/ws63-audio/build-cycle-reject-node1-20261123-r1 artifacts/ws63-audio/cycle-reject-20261123-r1/runtime-code-02/23121301.bin
+  python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/cycle-reject-20261123-r1/seal/input-sha256.json
+Original command arrays/selected UART hashes/frozen123 observer tools per campaign
+and derived one-time analysis scripts are archived. Do not rerun device scripts
+for read-only verification. Index validates listed integrity,not completeness.
+
+Next: this archive closes the missing per-stream reason scope only. Optimize
+measured complete-SDU receipt→clock/selection→publication before the unchanged
+cutoff,with existing source/Host scheduling and native guard contracts. Do not
+repeat withdrawn projection-dedup/big-IRQ/copy-first or unpromoted submit-SRAM
+experiments,cache live parent/security/resource state,or widen windows. Timing/
+RF standard encapsulation/same-packet identity,MIC/security recovery,per-zero
+causes,ordinary SLE,high-format low-latency/AUTO and M0–M5 long tests remain
+ACTIVE and incomplete; zero future rounds appended to this closed campaign.

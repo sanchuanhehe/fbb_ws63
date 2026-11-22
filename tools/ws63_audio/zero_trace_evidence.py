@@ -122,7 +122,7 @@ def board(data,m):
         if data.count(b'[AUDIOCTRL] BOOT ')!=1 or data.count(b'[AUDIOPCM] BOOT ')!=1:raise ValueError('one selected boot required')
         cycle=timed_restart_observation(data,m['control_node'],m['pcm_format'],
             start_budget_version=m['pcm_start_budget_version'],cold_control_version=m['pcm_cold_control_version'],
-            pending_start_version=m['pcm_pending_start_rx_version'],native_custody_version=m.get('native_rx_custody_version',0))
+            pending_start_version=m['pcm_pending_start_rx_version'],native_custody_version=m.get('native_rx_custody_version',0),cycle_reject_version=m.get('pcm_cycle_tx_reject_version',0))
         if not cycle['observation_pass'] or not cycle['child_install']['observation_pass']:raise ValueError('complete normal lifecycle/child evidence required')
         parents={r['parent'] for r in cycle['timing']['records']['CYCLE_TIME']}
         if len(parents)!=1:raise ValueError('one parent required')
