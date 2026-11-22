@@ -7780,3 +7780,17 @@ RF/唯一空口关联0，未执行校准E2E/第三方/长测；高格式低时�
 1635/1635主机ASan/UBSan/LSan通过；尚不是SDK/两板通过。构建并冻结后两角色各一轮，
 两段名义3s源/40s观察/零retry；保持全部媒体、时序和资源门槛。详见
 source-host-job-budget.md。上一八轮FAIL、安装A及高配置/低时延/AUTO等未完成项保留。
+
+2026-11-23 core既有入口时间：两角色实板完成，原总体2/2 FAIL保留
+软件fb196c48、冻结da78d14c；1635主机/132工具/两SDK通过。G301/T305与G305/T301
+各一轮、每轮两段名义3s源，8端点实际2.987438–3.049961s，40s只观察，0 retry。
+2408作业两区间全量计数齐全，32前缀/16末代同ticket收件严格关联；G入口前/后
+均值118.88/1704.92us，T179.47/1535.43us，墙钟非CPU/IRQ因果或WCET。
+正式1266=消费1250+STOP取消16；补零1085，内容/重复/ISR回调错误0，32CRC独立一致。
+TX1359 UNCONFIRMED+1019 EXPIRED+30 CLOCK_SAMPLE=2408，不冒充空口结果。
+UNKNOWN8、blocked8、STOP5、Host准入35、OTHER13、派发24分别分账，14原生错误
+不配对成无线丢失；仍非逐补零结案。4端资源静止/credit2/CPU运行、实际固件及SRAM
+回读吻合；Host有限水位max3912。固件保留G305/node2,T301/node1。目标ACTIVE；
+下一追core/backend内同帧持有与IRQ/抢占，保持全部准入/安全检查及参数，不跳过RX。
+证据source-core-entry-20261123-r1，索引49688d138768c89404aac68719a84093a09c0570e27a26fe6616b5727460f4cb。
+详见source-host-job-budget.md；RF/校准E2E/安全恢复/SLE/高格式低时延/AUTO/长测仍未完成。

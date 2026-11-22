@@ -2042,3 +2042,64 @@ G301/T305、G305/T301各1轮；每轮两段名义3s源，40s仅UART观察，零r
 应用范围[0x230000,0x3da000)，保留原始双读备份；301/305在机原A资源静止、CPU运行
 已读回确认。没有第3板、E310、LA或外设操作。本批是观测定位，不是与在机原A
 的因果性能A/B（原A还缺已保留的等价syncword数学改动）。软件/SDK通过不等于硬件通过。
+
+### 固定两角色实板结果（冻结 da78d14c，软件 fb196c48）
+
+两轮均完成：G301/T305、G305/T301，各两段名义3s源/40s仅UART观察/0 retry；
+8个端点流实际 first→last 为 **2.987438–3.049961s**。两原始总体均 **FAIL**。
+原124份观测工具逐轮哈希核验、原观察器独立重放与保存JSON完全相同；新检查没有
+删除旧门槛。正常协商、安装/读回、两代标准 BODY→周期→正式回调、STOP/保留通道
+再次 START/最终 RELEASE 与本批安全门槛通过，不等于质量/所有覆盖通过。
+G305末轮无可排空尾帧，原 nonempty-tail 覆盖检查仍 FAIL，未伪造覆盖。
+
+| 源作业对应角色 | 作业数 | backend-return→core入口 均值/实测最大(us) | core入口→TX-return 均值/实测最大(us) |
+|---|---:|---:|---:|
+| G | 1217 | 118.88 / 1504 | 1704.92 / 2961 |
+| T | 1191 | 179.47 / 1862 | 1535.43 / 6424 |
+
+2408作业均 complete，partial/invalid/saturated=0，无新增TCXO读钟。两scope/端点
+各首4条，共32条时刻记录；其余2376条只有全量累加/最大值，**不是逐帧归因**。
+末代16条严格以 parent/source-generation/source-index/ticket/post 对上原
+SOURCE_FLUSH、receipt、TX前沿、原cutoff/IRQ窗口；backend与TX-return两边一致，
+再拆 core入口→claim-before/claim/claim-after→TX-return，区间和闭合。
+记录在 `core-entry-analysis.json`，不按相近时间匹配。
+
+结论限于本批：这个子区间约89.5–93.5%的累加墙钟在core入口之后，不能继续把
+整段TX等待称为pre-TX ingress或RX大对象复制；现有core TX本来也直接借用固定池，
+不存在该处PCM栈副本。下一步依据已关联帧追core/backend内收件前后与IRQ/抢占，
+保留正常实时安全/会话/父连接/资源核查，不跳过RX或缓存陈旧状态。此轮没有删掉
+任何处理；全部包含观测小记录、IRQ/抢占，最大值既非纯CPU也非最坏上界。
+
+计数分账：2408公开接受=1359安全退休UNCONFIRMED+1019软件EXPIRED+30失败；
+后30项由原CYCLE_TX_REJECT确认均 CLOCK_SAMPLE，BUSY0。不是空口成功/失败证明。
+正式有效1266帧=数字消费1250+STOP取消已交付尾帧16；有用PCM405120B，消费400000B；
+补零1085、内容错误0、重复0、ISR应用回调0。32份正式回调样本CRC独立重算一致，
+不等于保存了1266份完整载荷或全量RF证据。
+
+接收父生命周期计数：1359 native programmed→1351 RX offered（8 UNKNOWN）→
+1343 copied（8 blocked）→1343 service seen→1338 active push（5 STOP）→1290 pushed
+（35 Host准入迟拒+13 OTHER/UNKNOWN）→1266正式交付（24派发迟丢）。本批copy取消0。
+另14原生错误描述符未逐包对应UNKNOWN/补零，不命名CRC、MIC或flush。该闭合仍非
+1085次补零逐帧结案。原始FAIL、原标准/旧判据、STOP取消及UNKNOWN全部保留。
+
+4个端点最终native/公开池/在途资源0、credit2、CPU运行；全部 selected SRAM代码、
+06140a0105ffffff 策略与完整应用回读吻合。有限Host水位max3912/8192B，低于7168
+工程门槛，不是所有加密/异常栈的上界。当前保留本候选：G305=node2、T301=node1，
+未恢复旧A，也未操作309/E310/LA/ES8311。没有RF捕获，CRC解码包/唯一TX-RF-RX关联
+均0；校准E2E/抖动未测，不能据同板core延时宣布音频时延通过。
+
+原始证据根：`artifacts/ws63-audio/source-core-entry-20261123-r1/`。包括每轮命令/
+固件/flash receipt/selected UART/资源与在机回读，原观察器重放、独立CRC、
+`hardware-summary.json`、`stage-ledger.json`、`result-counts.json`、
+`core-entry-analysis.json`和SDK/主机日志。派生ledger初次在输出成功后因归档脚本
+复制自身 SameFileError退出，保留失败脚本/日志；隔离重放到新文件与原JSON逐字节
+一致，见stage-replay-identity.json，没有重跑设备或更改判据。
+归档driver为一次性复现配方，不能在原根目录重跑覆盖证据；新实验须新目录及固定
+计划。正式读者/构建/烧写/采集仍复用Git内现有工具，命令在各receipt/SDK manifest。
+
+封存2552文件/253769202B，952份C/H副本与软件提交匹配；
+证据索引SHA256 `49688d138768c89404aac68719a84093a09c0570e27a26fe6616b5727460f4cb`，全部输入再核验通过。
+
+本项只补齐预算边界和实板证据。交付率、Host迟到、原生错误、TX UNCONFIRMED、
+逐补零、标准RF/第三方、安全负面/恢复/SLE、完整AUTO、高格式低时延及长测继续
+未完成，M0～M5 goal保持ACTIVE。不得以本批安全门槛通过替代音频质量验收。

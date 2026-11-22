@@ -9288,3 +9288,12 @@ old reader outputs. No flash/reset/device writes in readers/tests. build_audio e
 selected actual FUNC/call witness (not whole CFG/WCET). Build/flash/control_campaign keep
 their documented device effects. Dependencies and commands: existing Python/native ELF
 utilities and host CMake/Clang; details in docs/ws63_audio/source-host-job-budget.md.
+
+source-core-entry-20261123-r1 terminal result: two fixed G/T mappings executed,
+original quality2/2 FAIL. Existing core stamp coverage2408jobs/32 bounded prefixes,
+16 exact last-source receipt joins; no new clocks. Official reader outputs and
+same124 frozen tools replay identically. See source-host-job-budget.md for counts,
+remaining unknowns and seal. Archived raw drivers are one-shot recipes: NEVER
+rerun them in their original artifact root; use fresh paths and a newly frozen
+fixed device plan. Read-only core_policy/core_observation/core_linked and tests
+have no device effect. No RF/latency/quality or M0-M5 completion claim.
