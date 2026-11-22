@@ -535,3 +535,6 @@ Existing app-only flash/control/resource/native safety gates apply; first safety
 failure stops later rounds. Known original periodic quality FAIL is retained,
 not an acceptance waiver. Manifest/image/archive/stack/whole-app readback
 identities and raw logs are under submit-o2-20261123-r1. No309/E310/RF operation.
+Result: all4 executed,zero retries. Mixed directional changes,no promotion;
+A/B formal1350/1396,original quality allFAIL. Raw/independent evidence remains
+under submit-o2-20261123-r1; this entry is retained for exact reproduction only.

@@ -1442,3 +1442,104 @@ gate. Missingformal/new archive evidence also stops; no parser KeyError waiver.
 Preflight both old e83 media owners quiet and CPU resumed. This closes hardware
 readiness only; no new B media result yet. No change to source timing/algorithm
 or original quality verdict,and no automatically appended rounds on failure.
+
+2026-11-23 — fixed compiler ABBA complete; no consistent directional benefit
+-------------------------------------------------------------------------
+Source492fdd93/freezee1993a5b.4/4 rounds actually executed,zero retries/unrun,
+ordinary app-only UART flash+nRESET then40s observation and postflight readbacks.
+All25 original diagnostic safety checks per round true; all FOUR complete
+periodic quality reports remain FAIL and frozen123-tool JSON replay is identical.
+This is not full quality/latency/STOP coverage or certification acceptance.
+
+|round/arm/role-board|attempts|native accepted|clock/select/publish rejected|formal RX|sink|STOP tail cancel|zero|actual source first-last spans us|
+|---|---:|---:|---|---:|---:|---:|---:|---|
+|1 A T305|600|406|4/144/46|300|291|9|298|2988819/2990090|
+|1 A G301|608|312|0/91/205|387|387|0|210|3040375/3031281|
+|2 B T305|597|253|5/252/87|451|443|8|149|2988538/2988746|
+|2 B G301|612|483|0/42/87|238|238|0|326|3040548/3060514|
+|3 B T301|599|326|7/207/59|393|384|9|206|2987269/2989925|
+|3 B G305|610|409|0/41/160|314|314|0|272|3040257/3039926|
+|4 A T301|600|351|3/178/68|331|328|3|262|2988383/2988744|
+|4 A G305|613|361|0/115/137|332|332|0|266|3059942/3059923|
+
+All16 stopped rejection archives valid and owner-matched. A2421 attempts=
+1430 accepted+991 rejected (7 clock,528 select,456 publish),B2418=1471+947
+(12,542,393). Result codes A984 EXPIRED+7 CLOCK_SAMPLE,B935+12; credit/queue/
+group/state/security/other rejections0. Select A528=259 receipt-entry+269 clock
+processing late; B542=350+192. Exact count scopes only; not per-SDU/air/zero
+causes. CLOCK_SAMPLE remains local sampling budget,not SDU/air timeout.
+
+A1350 formal=1338 consumed+12 STOP-tail cancels,zero1036; B1396=1379+17,
+zero953. Same G301/T305 pair aggregate A687/B689,reverse A663/B707; per-direction
+T305 RX300→451 while G301387→238,T301331→393 while G305332→314. Local TX acceptance
+also shifts between directions. No consistent directional improvement,finite
+n=1 per arm/role,slightly different actual source counts/windows and scheduler/
+RF environment; combined totals or reduced publish count cannot prove a causal
+fix,99.9% delivery,WCET,or sustained supply. DEFAULT OFF/unpromoted,retained
+only to reproduce this comparison; do not add O3/SRAM placement variants to
+continue the same micro-optimization. Existing source phase recomputes1625us
+in all captured final windows; declared model is still conditional/unverified.
+
+Public total4839=2901 safe native retirements/UNCONFIRMED+1919 EXPIRED+19 FAILED.
+All accepted native buffers programmed/returned/collected,credit2 each owner,
+queued/inflight/done0. Formal total2746=consumed2717+29 local STOP-cancelled
+already-delivered tails; zero1989. Runtime content/duplicate/ISR-app errors0,
+64 retained formal callback CRCs independently regenerated/matched. These are
+bounded formal samples,not RF/MIC verification or a complete independent dump.
+
+Same-owner lifetime RX partition:2901 native TX→2893 offered(UNKNOWN8)→2877
+copies(blocked16)→2865 periodic attempts(service-stopped12)→2787 admitted
+(Host-admission-late68+push-other UNKNOWN10)→2746 formal(dispatch-late41).
+Native error descriptors10 are not proven one-to-one matches to UNKNOWN8.
+No count closure proves which of1989 zero decisions belongs to which event;
+STOP29 do not count as air loss or successful consumption. Existing per-zero,
+old generation2 RX0,natural parent reason28 and other failures remain open.
+
+All5100 native events NORMAL,LATE/SKIP/CANCEL0 here; not closure of historical
+anomalies. All8 coherent13-resource snapshots quiet and CPUs resumed,worker
+allocated/deleted/freed1,pending/fault0.8 actual selected SRAM/function/policy
+and whole[0x230000,0x3da000) readonly(no halt/reset/write) readbacks match exact
+ELF/signed bytes+erased padding. Global policy06140a0105ffffff unchanged. Last
+A installed/retained T301 node1 e4e78c01…ceeb7,G305 node2 08d9e39a…3c01e;
+no309/E310/logic-analyzer/ES8311 operation,RF/CRC/unique TX-RF-RX joins0.
+Host peaks3608..3912/8192B,overflow0. Last-stream job3ms overrun remains common;
+finite wall maxima A6542..10266us,B5271..13388us include post-TX RX/sink,
+IRQ/preemption and probes; do not attribute all TX rejections to those maxima.
+
+Linked actual sized Flash code,not just isolated objects:A1440/394/310B,
+B1882/530/370B for timing_submit/collect_at/assign_received respectively.
+Original SRAM/heap/OPEN budget unchanged; new B signed image growth640B.
+No submitted length/header/address/ownership/deadline/credit/PHY change.
+Two B SDK builds pass,96 selected Python and full1631 default-path Clang
+ASan/UBSan/default-LSan pass. Host Clang does NOT execute selected GCC O2;
+actual B execution evidence is two hardware roles above,not a software claim.
+
+Evidence:submit-o2-20261123-r1/{matrix-plan,SDK-final-ELF,selected-optimization-functions,
+hardware-summary,finite-comparison,stage-ledger}.json; all4 round/flash/control
+receipts,original UART/selected SHA/frozen observers,readbacks and exact source/
+compile argv remain. Canonical per-board cycles and rejection keys include round,
+serial,parent/source generation; ticket/local epochs are not global air identity.
+Read-only reproduction follows saved hardware-review-driver.py/comparison-driver.py
+(use a NEW output directory,original xb outputs must not be overwritten),or:
+  PYTHONPATH=tools/ws63_audio python3 -c 'import json;from pathlib import Path;from service_timing_evidence import periodic_body_capture;print(json.dumps(periodic_body_capture(Path("artifacts/ws63-audio/control-submit-o2-02-g301-20261123-r1")),indent=2))'
+  python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/submit-o2-20261123-r1/seal/input-sha256.json
+Do not execute archived flash/round drivers for read-only reproduction.
+
+Evidence-version correction:prior cycle-reject index3031 mixed immutable raw
+artifacts with488 live tracked source paths. New492 changes6 listed source files,
+so the pre-closeout current-tree check properly reports6 mismatches (8 after
+this result updates execution/status documents); original raw
+artifacts/index are unchanged,not replaced to hide failure. Read-only reconstruction
+from exact result commit3460c88dca111bfafa7bf4d81e049287c5566827 plus original artifact
+paths independently matches3031/3031. Both current-tree failure and committed-view
+success retained with explicit provenance under prior-cycle-reject-*; not an
+acceptance waiver. New seal uses copied source-inputs in artifacts,not mutable
+live source paths,to avoid this ambiguity in future source revisions.
+
+Next actual boundary:source wake/generation→Host receipt and pre-publication
+blocking/interrupt waiting dominate unresolved work. Reuse current bounded job,
+receipt,IRQ/task and source-phase records to identify and reduce specific waits;
+do not cache live parent/security/resources or change cache/r1/local2ms/credit/
+wireless slots. O2 does not solve this. High-format low-latency/AUTO,standard RF
+encapsulation/same-packet join,security/recovery,ordinary SLE,full STOP/restart,
+per-zero attribution,third-party and all M0–M5 long tests stay ACTIVE/incomplete.

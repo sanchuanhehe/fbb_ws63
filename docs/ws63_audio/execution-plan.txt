@@ -7679,3 +7679,17 @@ retirement.md/source-host-job-budget.md、parent-observe-20261123-r1。高格式
 cycle-reject-20261123-r1。309/E310/LA/外设不动、RF/唯一关联0。下一源→Host→不可变
 收集截止的处理预算，不追加相同观测/堆SRAM/放宽时间；高格式低时延/AUTO、标准RF同包、
 安全恢复/SLE/逐次补零/长测及M0～M5均保持ACTIVE，整体goal未完成。
+
+2026-11-23 三函数编译调度候选492fdd93/冻结e1993a5b完成固定ABBA4/4、0重试。
+A正式1350/B1396，但逐方向变化相反，时钟预算拒绝A7/B12；无一致收益，默认OFF不推广，
+不继续叠加O3/SRAM变体。原完整质量4份FAIL/冻结123工具逐份JSON重放相同。合计4839
+公开=2901安全退休UNCONFIRMED+1919EXPIRED+19FAILED；正式2746=消费2717+STOP尾取消29，
+补零1989，内容/重复/ISR应用错误0，64有界CRC匹配。5100native全NORMAL；8端资源静止/
+credit2/CPU运行，SRAM/全局策略/整应用实际读回匹配。16段源2.987269～3.060514s，40s
+只观察。最终保留A T301/node1、G305/node2；309/E310/LA/外设未动，RF/唯一关联0。
+1631默认Clang消毒器与96工具、双B SDK、两角色实际O2执行分开报告。旧3031输入索引含
+live源码，6文件随新提交变化；已保留直接失败并从原结果提交3460只读重建源码，3031全
+匹配，旧artifact/index不改。新封存改用artifacts源快照。详source-host-job-budget.md与
+submit-o2-20261123-r1。下一落实源唤醒/生成→Host收件→发布前实际等待，复用原计时/
+IRQ记录，不改缓存/r1/2ms/credit/无线，不把本节点当质量/完整goal完成。高格式低时延/
+AUTO、安全恢复/SLE、标准RF同包、逐次补零/STOP/第三方/长测及M0～M5继续ACTIVE。

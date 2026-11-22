@@ -9185,3 +9185,6 @@ original audits in artifacts. Related read-only profile test:
  PYTHONPATH=tools/ws63_audio python3 -m unittest test_native_prepare_evidence
 Exact baseline arguments and frozen candidate identities are recorded per
 campaign; do not combine with --pcm-submit-sram in this isolated comparison.
+Completed frozen ABBA e1993a5b:4/4,zero retries; A/B formal1350/1396 but mixed
+per-direction results and all original quality FAIL. DefaultOFF/unpromoted;
+kept only for exact comparison reproduction,not a supported low-latency mode.
