@@ -7723,3 +7723,14 @@ record入口128B，非全局预算。冻结configs/pcm-source-distribution.json�
 每轮两段名义3s/观察40s/0重试，原安全门禁和新归档完整性缺失即停。app结束仍3da000，
 前置资源静止/CPU恢复。下一立即实板；不改缓存/r1/2ms/credit/PHY，不动309/E310。
 原质量FAIL、高格式低时延/AUTO/标准RF/安全恢复/SLE/长测/M0～M5继续ACTIVE。
+
+2026-11-23 源阶段分布5c4f678d/冻结bdaab09c已执行固定两角色2/2、0重试，8源段
+2.985877～3.051676s、40s仅观察。8 STOP归档2422生成=2422完整作业，部分/无效/溢出0；
+48阶段分布逐段闭合。全作业平均本地墙钟：到期→生成入口1136、生成102、完成→Host235、
+Host→flush302、flush2215、flush→返回443us；非纯CPU/逐次拒绝原因/未来上界。
+下一继续原TX flush与生成前等待，不改PCM发生器/缓存/r1/2ms/credit/时隙，不新增
+盲优化变体。正式1292=消费1274+STOP取消18、补零1063；1369安全退休UNCONFIRMED。
+两原质量FAIL/各124冻结工具重放相同、32有界CRC匹配；4端资源静止/credit2/CPU运行，
+SRAM/策略/整应用读回匹配。最终新P T301/G305，309/E310/LA不动、RF同包0；静态内存
+和实测峰分开，1633消毒器/159工具/双SDK不当硬件质量。详source-host-job-budget.md及
+source-distribution-20261123-r1；所有高格式低时延/AUTO/协议安全恢复SLE/长测M0～M5仍ACTIVE。

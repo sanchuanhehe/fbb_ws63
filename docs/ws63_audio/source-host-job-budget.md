@@ -1793,3 +1793,74 @@ quality results and timing population coverage must be read from these runs.
 Old4x e73 quality FAIL/5953 sealed inputs are reference,not this candidate's pass.
 One-shot SDK helper self-copy error occurred before any SDK process and was fixed;
 original log retained. No device retry or acceptance waiver follows from it.
+
+2026-11-23 — both source populations actually captured, quality still FAIL
+-----------------------------------------------------------------------------
+5c4f678d/freezebdaab09c completed EXACT two rounds G301/T305 then G305/T301,
+0 retries/no additional round. Each endpoint ran2 nominal3s sources;8 actual
+first-last generation spans2.985877..3.051676s.40s was only UART observation.
+Both original full control/periodic quality FAIL retained. No data/cache/r1/2ms/
+credit/PHY/priority/phase/source period changed.301/305 app+nRESET only,no309/E310/
+LA/ES8311 operations. Final retained NEW P T301/node1 and G305/node2;use corresponding
+build-source-distribution-node1/2 and flash-source-distribution-02 receipts for
+future snapshots,not the old e83 addresses. Signed hashes in freeze section above.
+
+All8 STOP source scopes match their source-generation records:2422 generated jobs,
+2422 complete,partial/invalid/saturated0. Each of48 phase rows has the full local
+scope count,correct bins/extrema/weighted sums and all six sums equal the original
+job span. This closes the prior last-stream/first4-only population gap. These are
+MARGINAL phase histograms,not joint per-job traces or per-refusal cause matches;
+they cannot reconstruct total-job percentiles or first-stream overrun counts.
+The existing last-stream SOURCE_JOB overrun/max retains its original scope.
+
+All-job weighted local means (us;NOT pure CPU,calibrated E2E,WCET or promises):
+  due→generation entry1135.99; generation102.16; complete→Host entry235.35;
+  Host→flush301.95; flush2215.09; flush→Host exit stamp443.18.
+Eight scope mean ranges: generation83.2..113.5,complete→Host201.3..329.9,
+due→generation entry711.5..1492.6,flush2062.6..2340.0. No subtraction of two
+unsynchronized boards. Added bookkeeping follows the last stamp and can perturb
+later work;it is NOT magically measured away or a zero-cost observer claim.
+
+The next implementation target is the EXISTING TX flush path and work before
+source generation,not the ~0.1ms PCM generator. Flush includes session backend,
+pre-TX native ingress,core TX clock/selection/native publication,post-TX BODY RX
+and core continuation. Existing SOURCE_FLUSH step0/1 bracket includes pre-TX ingress
+AND core TX;do not name that entire interval pure TX CPU or delete ingress on this
+basis. Reuse same-ticket native/IRQ/task/receipt records to narrow that critical
+path,keeping safe live-state rechecks. Complete→Host average is now explicitly
+known only for this finite population;not a future queue-latency guarantee.
+Do not add another broad compiler/cache/phase/queue variant or move deadlines.
+
+Original124 frozen observer files per round all hash-match;both independent
+replays exactly reproduce original JSON.32 bounded formal callback CRC samples
+independently correct. Formal1292=sink1274+local STOP-tail-cancel18,zero1063;
+content/duplicate/ISR application counters0.2422 public=1369 safely retired
+UNCONFIRMED+1034 software EXPIRED+19 FAILED,not air outcomes. Per-stream stage/code
+counters remain separate from these source-stage marginals:2422 attempts=1369
+accepted+1053 rejected (clock19/select566/publish468;EXPIRED1034/CLOCK_SAMPLE19).
+No retry/retarget or success result replacement. All terminal credit2/native/public pools0,4 endpoint
+resource snapshots quiet/CPU running;all4 SRAM function/policy/whole-app readbacks
+match. Finite Host peak3988/8192B and2550 NORMAL events retained;no LATE/SKIP/CANCEL
+this round does not close prior failures or the12 native RX error descriptors.
+
+RX dimensional balance:1369 peer-programmed→1359 offered(UNKNOWN10)→1351 copies
+(blocked8)→1345 active push attempts(STOP6)→1308 admitted(Host late36+UNKNOWN1
+rejected)→1292 formal(Host dispatch-late16). Unclassified service/post-push residual0.
+The12 error descriptors are not matched to10 UNKNOWN gaps or1063 zero fills;
+no per-zero or RF/CRC/MIC cause invented. Formal success is not TX confirmation.
+RF/CRC/unique-TX-RF-RX joins0,no calibrated E2E/third-party or long-run evidence.
+
+Raw proofs:source-distribution-20261123-r1/{matrix-plan,SDK-final-ELF,source-populations,
+result-summary,stage-ledger,hardware-summary}.json;two full campaigns/four flashes,
+selected UART SHA and original observers,all readbacks,source/ABI/stack/build/test
+records. Original e73 5953-input seal reverified unchanged. New source inputs are
+copied into artifacts before sealing;original logs/index/FAILs are not rewritten.
+Read-only replay (new output path):
+  PYTHONPATH=tools/ws63_audio python3 -c 'import json;from pathlib import Path;from service_timing_evidence import periodic_body_capture;print(json.dumps(periodic_body_capture(Path("artifacts/ws63-audio/control-source-distribution-01-g301-20261123-r1")),indent=2))'
+Use saved population-driver/report-driver with NEW output directories for derived
+reports;archived round/flash scripts DO mutate/reset301/305 and are not read-only.
+1633 sanitizer models,159 tools,two SDKs and two-role hardware are distinct scopes.
+High-format/low-latency/AUTO,standard RF/MCS/same-packet identity,security/recovery,
+ordinarySLE,full STOP/long cycles,per-zero attribution,third-party and all M0–M5
+requirements remain ACTIVE/incomplete. This stage is evidence progress,not a QoS
+fix or permission to reduce the full objective to timing telemetry.

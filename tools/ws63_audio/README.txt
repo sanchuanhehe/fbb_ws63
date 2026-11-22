@@ -9225,3 +9225,9 @@ overflow are explicit; not pure CPU/IRQ,per-refusal or calibrated latency eviden
 Reproduce Python boundaries: PYTHONPATH=tools/ws63_audio python3 -m unittest test_source_distribution_evidence
 C model: ctest --test-dir BUILD -R source_return_exhaustive_phase_population
 Neither command flashes/resets. Full SDK/device evidence follows source-host-job-budget.md.
+Source distribution5c4f678d/freezebdaab09c completed2 fixed hardware roles,0 retries:
+2422/2422 complete jobs,all48 per-STOP phase rows reconcile;two original quality
+FAIL retained. Weighted local generation102us,flush2215us;not CPU/per-refusal or
+future bounds. Source-populations/result-summary and frozen observers retained
+under artifacts/source-distribution-*. Do not execute archived device drivers
+for read-only reproduction. All QoS/security/RF/long-test requirements remain.
