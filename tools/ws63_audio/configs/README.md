@@ -1,13 +1,15 @@
-`pcm-period-cost.json` now freezes sourcec2945a1a selected prepare SRAM
-placement,with the unchanged v2 six-mark/push-readback observer. Same
-secure320B/10ms,G301/T305 then G305/T301,one round each,two nominal3s
-sources/board,40s UART observation,zero retries. First original safety failure
-stops later rounds after both resource snapshots. Requires independent selected
-SRAM function byte readback before continuing. WILL flash/reset301/305;
-309/E310 unused. Dependencies/inputs/outputs follow README.txt.
-Historical v1 remains in9f118ac23/period-cost-20261121-r1; original v2 remains
-inb4ec8e81/eeq-push-20261121-r1. Raw FAILs are not overwritten. Neither code
-placement nor push return proves WCET,instantaneous HW timing or PCM acceptance.
+`pcm-period-cost.json` now freezes sourceed3b9f42 complete-SDU submit SRAM B
+against exact c2945a1a prepare-SRAM A images. Both retain v2 six-mark/push
+observation and secure320B/10ms. Fixed ABBA: A301/B301/B305/A305 (G serial),
+one round each,two nominal3s sources/board,40s UART observation,zero retries.
+Only nine existing submit/collection functions move to the same SRAM copy section;
+no C statement,guard,window/cache/r1/2ms/credit/PHY/source/STOP policy change.
+First original safety failure stops later rounds after both resource snapshots.
+Independent actual selected SRAM function bytes are required before continuing.
+WILL flash/reset301/305;309/E310 unused. Dependencies/inputs/outputs:README.txt.
+Historical prepare-SRAM freeze4b4eee21/prepare-sram-20261121-r1, original v1
+9f118ac23/period-cost-20261121-r1 and v2 b4ec8e81/eeq-push-20261121-r1 remain.
+Raw FAILs are not overwritten. Placement/push return is not WCET/HW/RF/PCM proof.
 
 `pcm-tx-window.json` freezes source954af78b native single-PDU cutoff diagnostics:
 G301/T305 then G305/T301,one round each,two nominal3s streams/board,40s UART

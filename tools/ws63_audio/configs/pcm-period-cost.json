@@ -1,10 +1,10 @@
 {
   "version": 1,
-  "scope": "selected prepare code placement in existing SRAM copy section; finite hardware comparison,not WCET/root closure",
-  "source_commit": "c2945a1a9540b43d724ddaa314bf9550964c98cd",
-  "firmware_feature_commit": "c2945a1a",
+  "scope": "existing complete-SDU submission/collection code placement; fixed finite ABBA,not standard/WCET/root closure",
+  "source_commit": "ed3b9f42b0f6a68fbbe23ffc4a200d6c83532750",
+  "baseline_source_commit": "c2945a1a9540b43d724ddaa314bf9550964c98cd",
   "images": {
-    "b": [
+    "a": [
       {
         "build": "artifacts/ws63-audio/build-prepare-sram-node1-20261121-r1",
         "files": {
@@ -31,18 +31,58 @@
         },
         "manifest_sha256": "298e09fb4c27164cc47822204ea437c349125839e5c3674009187647ac70eb9c"
       }
+    ],
+    "b": [
+      {
+        "build": "artifacts/ws63-audio/build-submit-sram-node1-20261122-r1",
+        "files": {
+          "ws63-audio-sign.bin": "78f2afafdc92f1e98b0b547fd904884c446c51681ff027fd5a5b261ca7045ead",
+          "ws63-audio.elf": "23223308023d3bdd14ae3ad0edb4f7659257063c4adf6d5ff46f151f5bd19479",
+          "ws63-audio-app.fwpkg": "e4f439e604b30e1a948f8211ab9010163db0e338d9aafc769564a9836bfe99bd",
+          "controller-overlay/libbgtp.a": "07b490fbf1961cdf36f5a4bdb989e6a6db05ebb010bbca91d453a7ffae31da37",
+          "host-overlay/libbth_gle.a": "a63274cd42443522bce7cdb9bc44786b395fa180d33487f595b8f631ff2e23b4",
+          "native-prepare-placement.json": "69d1a4b1368f777a804f972f04ebfa0e3c557b81c50c5adf4d7cd79ae7f331a0",
+          "native-prepare-code.bin": "1ef4339c8f4ea4bcf0ff015dd1e44575f0318355d7bb4d1db3e660b59a09d39f"
+        },
+        "manifest_sha256": "cd30ee2d72dc6ff2f93be48b274e4df5739c0cd3adaa0277ad4792788d979159"
+      },
+      {
+        "build": "artifacts/ws63-audio/build-submit-sram-node2-20261122-r1",
+        "files": {
+          "ws63-audio-sign.bin": "546241925e8a422dcaea1defeb24fc631a439f3369670f4106d1a58ccb0f597b",
+          "ws63-audio.elf": "a03756cfc60a8e3f1d9b62a548d0bac4aa92e93e0f4cdf44f0e06d908c7df026",
+          "ws63-audio-app.fwpkg": "8fe628790944fa503eb2e33218cf80d16e1372bb9c2214da5312e6f656d628dc",
+          "controller-overlay/libbgtp.a": "893c3b8c7fd565f21092472896d0d96710904509d85b67a273593c5aa2bc4962",
+          "host-overlay/libbth_gle.a": "f1ec62b8d4951e07b1a20e09031ed5e0493ed9efa13f9bc7f756bebf7d6f7f05",
+          "native-prepare-placement.json": "d121a5018d0296f7fea89db1c3edc7400c8b8d523ac286955f6fe29d5d342a4a",
+          "native-prepare-code.bin": "734241123bab66ab03655d3fb8ce7318fba2daf9db017c22a4e8487fd6d80bb3"
+        },
+        "manifest_sha256": "8c66a9a7f741b646c5b2a0a867724c21a693f53cae8f987000c9080ad9470738"
+      }
     ]
   },
   "rounds": [
     {
       "index": 1,
-      "arm": "b",
+      "arm": "a",
       "T": "23121305",
       "G": "23121301"
     },
     {
       "index": 2,
       "arm": "b",
+      "T": "23121305",
+      "G": "23121301"
+    },
+    {
+      "index": 3,
+      "arm": "b",
+      "T": "23121301",
+      "G": "23121305"
+    },
+    {
+      "index": 4,
+      "arm": "a",
       "T": "23121301",
       "G": "23121305"
     }
@@ -60,14 +100,11 @@
     "BODY3/align4/EM/MIC",
     "per-PDU MCS11",
     "source/STOP policies",
-    "normal+1/-1 phase transactions"
+    "normal+1/-1 phase transactions",
+    "native prepare SRAM/v2 six clocks"
   ],
-  "difference": "only --native-prepare-sram code placement; same v2 six-mark observer and unchanged C statements/media/radio/safety gates",
-  "gates": "stop all later rounds on first prehost/core/native/map/content/MCS/resource failure after both resource snapshots; preserve original quality FAIL; observer cost stays included",
+  "difference": "only --pcm-submit-sram for nine existing functions; all C statements,callbacks,guards and policies unchanged",
+  "gates": "first original prehost/core/native/map/content/MCS/resource failure stops later rounds after both resource snapshots; verify actual selected SRAM bytes each round; keep original quality FAIL",
   "full_acceptance": false,
-  "goal_complete": false,
-  "native_prepare_sram_version": 1,
-  "observer_version": 2,
-  "historical_v1_freeze": "9f118ac23; artifacts/ws63-audio/period-cost-20261121-r1/matrix-plan.json",
-  "historical_v2_freeze": "b4ec8e81; artifacts/ws63-audio/eeq-push-20261121-r1/matrix-plan.json"
+  "goal_complete": false
 }

@@ -1061,3 +1061,17 @@ Controller、clock、allocator、MIC查询及retirement仍是相应夹具，不�
 /tmp/ws63-fault-live-clang（1871200984B），保留其CMakeCache/清理回执及原始测试
 证据，未碰其它线程目录。相同配置r3完整构建成功；两个环境失败日志不覆盖。
 当前尚无新SDK/实机结果；下一立即构建候选，不追加重复软件矩阵。
+
+ed3b9f42双SDK已构建/链接审查通过，实际21个选定函数SRAM代码10352B（原12个6542B，
+新增9个最终3810B，旧Flash估计3794B不能当新值）。component SRAM输入168858→
+172668、链接heap arena190000→186192（对齐后少3808），不是全RAM/实时heap峰值。
+所选OPEN2912B不变；timing_submit224、periodic_submit144、cutover48、publish80/64、
+collect_at_origin256/assign240、collect_at_cutover288/assign240及native128/208/48
+入口帧均与A相同，仍非深层/IRQ/ROM/WCET完整上界。Controller/Host所有ar成员载荷
+逐一相同；复用旧归档读取器并保存其源哈希，未把ar时间戳差异说成换库。
+node1签名78f2afafdc92f1e98b0b547fd904884c446c51681ff027fd5a5b261ca7045ead，
+node2签名546241925e8a422dcaea1defeb24fc631a439f3369670f4106d1a58ccb0f597b。
+完整argv/ELF/map/构造审查/源身份/预算见SDK-final-ELF.json、archive-identity.json。
+fresh preflight以原round02真实flash回执及对应ELF确认T301/G305静止、资源0且CPU恢复。
+现已具备固定ABBA实板条件，下一按上节顺序执行；每轮退休后独立代码读回，保留原
+全部质量/时延FAIL，不把9函数驻留或链接heap余量当实板成功。309/E310保持不动。
