@@ -1015,3 +1015,49 @@ verify_evidence独立二次核验2332/2332、失败0。原seal r1错误地把正
 的日志作为输入（空摘要→关闭后非空），2326/2327；原失败索引/报告/日志均保留，
 r2在stdout文件关闭后新建，不改写旧索引。封存后不修改原输入，后续分析另放post-seal。
 只读复现：python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/tx-window-20261121-r1/seal-r2/input-sha256.json。
+
+## 2026-11-22 完整SDU提交代码驻留候选（接续9651bdf4）
+
+前轮prepare SRAM已有两角色实板结果，但正式质量仍FAIL：1395个native安全退休，
+public过期1012、native窗口pre-copy365/post-copy9/publication10，正式1343/消费1333/
+STOP取消10/补零1028；不能把差额命名无线丢包。重用完整分代和时间证据，不重做
+已撤回的三目标投影去重或wire codec优化，也不改缓存/r1/2ms/credit/无线参数。
+
+现有G301末段ticket306的直接前缀为receipt observed9626806、cutoff9627884、
+selected9627666、native完成9628720；SOURCE_JOB实际Host9626049..9629238，
+IRQ collector9626659..9628720中累计913us。完整SDU进入适配器仍在窗口内，后续跨过
+cutoff；这是有IRQ/抢占的本板墙钟，不能将全部耗时算纯CPU或归因Flash。其它未记录
+帧仍UNKNOWN，不由该前缀外推1012次。原UART和FAIL见prepare-sram-20261121-r1。
+
+唯一候选变量为默认OFF --pcm-submit-sram，在已有prepare SRAM/v2六时钟基线上，
+将platform的timing_submit、publish_periodic、timing_submit_periodic、其cutover和
+publish_body_sdu，以及core collect_at_origin/assign_received_origin/at_cutover/
+assign_received_cutover共9个既有函数放入SDK已有.patch.text.on.sram。以旧精确ELF
+计3794B，最终代码/heap增量仍须由新SDK核算。没有缓存任何live父连接、安全、时钟、
+map或资源结果，所有检查/计算/receipt及拒绝原样执行；不改变IRQ边界，不新增取钟、
+日志、队列、任务、PCM副本或协议所有者。它不预先证明Flash是根因或改善交付率。
+
+原placement头移到组件公共include/ws63_audio_placement.h，两个驻留开关共用既有
+boot-copy机制，不改变独立core的运行期依赖。移除节属性和include后，7份C与9651
+逐字节相同，source-contract.json保存前后SHA。两端pcm_submit_sram_version=1须
+一致且依赖prepare SRAM；旧manifest缺字段仍按0，不改旧报告/FAIL。复用原只读
+native_prepare_evidence审查所有实际FUNC/物理区/load/heap和实机代码字节，不另建
+审计框架。未覆盖的辅助Flash/ROM callees与IRQ/WCET边界保留。
+
+证据目录submit-sram-20261122-r1。首次全C构建仅因沙箱ccache目录只读退出，未进入
+编译；保留software-01.log，随后以相同源码/配置使用既有本机缓存构建。主机、SDK、
+实板结果另记，不将节名或模型当作驻留成功。下一软件/双SDK及内存通过后冻结单变量
+ABBA：原版G301/T305、候选G301/T305、候选G305/T301、原版G305/T301，各1轮，
+两段名义3s/端、40s只观察、0重试，首原安全异常收齐资源后停止后续轮次。每轮
+实际SRAM代码读回、正式回调/消费/补零/STOP、窗口拒绝、资源/credit独立对账，原
+质量门槛不变；不因这个候选长期替代RF/协议/安全恢复/AUTO/高格式或M0～M5验收。
+
+软件节点：完整1631/1631实际C ASan/UBSan/默认LSan通过，含原周期BODY单片/双片、
+接收拆头/重组、任务正式回调/数字sink、cutover/回绕/拒绝、取消/退休及credit模型。
+Controller、clock、allocator、MIC查询及retirement仍是相应夹具，不称MCU或空口。
+109项相关工具测试通过，包括新增9函数缺失/错区/混合或非法版本拒绝；当前工具
+对前轮两份完整报告序列化JSON逐字段一致且仍FAIL，见legacy-SRAM-replay.json。
+全C构建r2另因临时盘配额/空间不足失败；确认无活动进程使用后删除本任务旧
+/tmp/ws63-fault-live-clang（1871200984B），保留其CMakeCache/清理回执及原始测试
+证据，未碰其它线程目录。相同配置r3完整构建成功；两个环境失败日志不覆盖。
+当前尚无新SDK/实机结果；下一立即构建候选，不追加重复软件矩阵。

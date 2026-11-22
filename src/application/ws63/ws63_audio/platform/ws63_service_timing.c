@@ -1,3 +1,4 @@
+#include "ws63_audio_placement.h"
 #include "ws63_service_timing.h"
 #include "ws63_native_llcp.h"
 #include "tcxo.h"
@@ -262,13 +263,13 @@ audio_result ws63_service_timing_project_rx(ws63_service_timing *s,uint16_t acb,
 /* Keep the bounded body window off the legacy submit's shared Host frame.
  * The bridge publisher copies into the SAME native-owned transport, not an
  * application callback. receipt is frozen before any clock transaction. */
-static __attribute__((noinline)) audio_result publish_periodic(ws63_service_timing *s,const audio_iob_sdu_receipt *receipt)
+static __attribute__((noinline)) WS63_SUBMIT_TEXT audio_result publish_periodic(ws63_service_timing *s,const audio_iob_sdu_receipt *receipt)
 {
     const ws63_native_tx_pair_window window={.target={s->choice.counter,s->choice.after_us,s->choice.through_us,1},
         .received_before_us=receipt->before_us,.received_after_us=receipt->after_us};
     return s->borrowed_publish(s->borrowed_publish_user,&window);
 }
-audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint16_t handle,
+WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint16_t handle,
     uint32_t generation,const audio_iob_wire *w,unsigned first,uint64_t group_origin,uint32_t stream,uint32_t ticket,
     const uint8_t *data,uint16_t n,uint64_t generated,uint64_t deadline)
 {

@@ -1,7 +1,7 @@
 import copy
 import struct
 import unittest
-from native_prepare_evidence import FUNCTIONS,placement,section_bytes,runtime_compare
+from native_prepare_evidence import FUNCTIONS,SUBMIT_FUNCTIONS,placement,section_bytes,runtime_compare
 
 
 class PreparePlacement(unittest.TestCase):
@@ -41,6 +41,19 @@ class PreparePlacement(unittest.TestCase):
             with self.assertRaises(ValueError):section_bytes(bad,sec)
         with self.assertRaises(ValueError):section_bytes(bytes(raw),dict(sec,size=33))
 
+    def test_submit_requires_all_selected_actual_functions_and_same_copy_section(self):
+        x=self.layout()
+        x['functions'] += [dict(name=n,address=0xa10400+i*64,size=32) for i,n in enumerate(SUBMIT_FUNCTIONS)]
+        self.assertEqual(placement(x,True,True)['selected_function_bytes'],32*(len(FUNCTIONS)+len(SUBMIT_FUNCTIONS)))
+        self.assertEqual(placement(x,True),placement(self.layout(),True)) # old result unchanged
+        for name in SUBMIT_FUNCTIONS:
+            bad=copy.deepcopy(x);bad['functions']=[f for f in bad['functions'] if f['name']!=name]
+            with self.subTest(name=name),self.assertRaises(ValueError):placement(bad,True,True)
+        for a,b in [(False,True),(True,1)]:
+            with self.assertRaises(ValueError):placement(x,a,b)
+        bad=copy.deepcopy(x);bad['functions'][-1]['address']=0x280000
+        with self.assertRaises(ValueError):placement(bad,True,True)
+
     def test_paired_flag_needs_typed_v2_observer(self):
         from pcm_profile import periodic_body_capture_profile
         from test_rx_controller_clock import candidate
@@ -49,6 +62,16 @@ class PreparePlacement(unittest.TestCase):
             native_event_anomaly_version=1,native_event_source_version=1,native_period_cost_version=2,native_prepare_sram_version=1)
             for sn,n in [('23121301',1),('23121305',2)]}
         periodic_body_capture_profile(b)
+        for value in [True,2]:
+            x=copy.deepcopy(b)
+            for sn in x:x[sn]['pcm_submit_sram_version']=value
+            with self.subTest(submit=value),self.assertRaises(ValueError):periodic_body_capture_profile(x)
+        x=copy.deepcopy(b);x['23121301']['pcm_submit_sram_version']=1
+        with self.assertRaises(ValueError):periodic_body_capture_profile(x)
+        for sn in x:x[sn]['pcm_submit_sram_version']=1
+        periodic_body_capture_profile(x)
+        for sn in x:x[sn]['native_prepare_sram_version']=0
+        with self.assertRaises(ValueError):periodic_body_capture_profile(x)
         for key,value in [('native_prepare_sram_version',0),('native_prepare_sram_version',True),
                 ('native_prepare_sram_version',2),('native_period_cost_version',1)]:
             x=copy.deepcopy(b);x['23121305'][key]=value

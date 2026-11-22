@@ -1,5 +1,5 @@
 #include "ws63_native_llcp.h"
-#include "ws63_native_hot.h"
+#include "ws63_audio_placement.h"
 #include "ws63_native_map.h"
 #include "ws63_native_clock.h"
 #include "ws63_controller_clock.h"

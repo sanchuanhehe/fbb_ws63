@@ -9,14 +9,19 @@ FUNCTIONS=('evt_task_gle_iob_start_cbk','period_install','period_programmed',
     'parent_guard','ws63_native_llcp_event_map','ws63_native_llcp_event_time',
     'reference_locked_at','reference_locked')
 REQUIRED=frozenset(FUNCTIONS[:-2])
+SUBMIT_FUNCTIONS=('ws63_service_timing_submit','publish_periodic',
+    'ws63_service_timing_submit_periodic','ws63_service_timing_submit_periodic_cutover',
+    'publish_body_sdu','audio_iob_collect_at_origin','audio_iob_collect_assign_received_origin',
+    'audio_iob_collect_at_cutover','audio_iob_collect_assign_received_cutover')
 
 
-def placement(layout,enabled):
+def placement(layout,enabled,submit=False):
     if type(enabled) is not bool:raise ValueError('explicit placement bool required')
+    if type(submit) is not bool or submit and not enabled:raise ValueError('submit placement requires explicit prepare baseline')
     result=[];absent=[]
-    for name in FUNCTIONS:
+    for name in FUNCTIONS+(SUBMIT_FUNCTIONS if submit else ()):
         found=[f for f in layout['functions'] if f['name']==name or re.fullmatch(re.escape(name)+r'\.(?:isra|constprop|part)\.\d+',f['name'])]
-        if not found and name not in REQUIRED:absent.append(name);continue
+        if not found and name in FUNCTIONS and name not in REQUIRED:absent.append(name);continue
         if len(found)!=1 or not found[0]['size']:raise ValueError('one sized prepare FUNC required: '+name)
         f=found[0]
         sec=[s for s in layout['sections'] if s['address']<=f['address'] and
@@ -26,7 +31,7 @@ def placement(layout,enabled):
         lo,hi=(0xa00000,0xa85f00) if enabled else (0x230000,0x470000)
         if not lo<=f['address']<f['address']+f['size']<=hi:raise ValueError('prepare FUNC outside physical region')
         result.append(dict(**f,section=sec[0]['name']))
-    return dict(version=1,selected=enabled,functions=result,optional_not_separate=absent,
+    return dict(**({'pcm_submit_sram_version':1} if submit else {}),version=1,selected=enabled,functions=result,optional_not_separate=absent,
         selected_function_bytes=sum(f['size'] for f in result),
         scope='sized ELF FUNC placement only; absent optional functions are not separately proven,not latency/RAM peak/hardware/PCM acceptance',full_acceptance=False)
 
@@ -42,9 +47,9 @@ def section_bytes(data,section):
     return data[start:start+size]
 
 
-def linked_placement(build,enabled):
+def linked_placement(build,enabled,submit=False):
     from kernel_context_evidence import image_layout
-    build=Path(build);layout=image_layout(build);result=placement(layout,enabled)
+    build=Path(build);layout=image_layout(build);result=placement(layout,enabled,submit)
     if enabled:
         sec=next(s for s in layout['sections'] if s['name']=='.text_sram')
         nm=(build/'symbols.txt').read_text()
@@ -86,7 +91,9 @@ def verify_runtime(build,dump):
     build=Path(build);manifest=json.loads((build/'manifest.json').read_text())
     if type(manifest.get('native_prepare_sram_version')) is not int or manifest['native_prepare_sram_version']!=1:
         raise ValueError('explicit SRAM candidate manifest required')
-    layout=image_layout(build);proof=placement(layout,True)
+    submit=manifest.get('pcm_submit_sram_version',0)
+    if type(submit) is not int or submit not in (0,1):raise ValueError('typed submit SRAM revision0/1 required')
+    layout=image_layout(build);proof=placement(layout,True,bool(submit))
     sec=next(s for s in layout['sections'] if s['name']=='.text_sram')
     expected=section_bytes((build/'ws63-audio.elf').read_bytes(),sec)
     result=runtime_compare(sec,proof['functions'],expected,Path(dump).read_bytes());result['pass']=result.pop('pass_')

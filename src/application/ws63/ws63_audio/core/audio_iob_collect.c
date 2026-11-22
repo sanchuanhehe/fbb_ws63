@@ -1,3 +1,4 @@
+#include "ws63_audio_placement.h"
 #include "audio_iob_collect.h"
 #include "audio_iob_collect_internal.h"
 static audio_radio_instant shift(audio_radio_instant t,int32_t us)
@@ -10,7 +11,7 @@ static audio_radio_instant shift(audio_radio_instant t,int32_t us)
     if(fine<0){fine+=125;--coarse;}
     return (audio_radio_instant){(t.coarse+(uint32_t)coarse)&AUDIO_RADIO_MASK,(uint16_t)fine};
 }
-audio_result audio_iob_collect_at_origin(const audio_iob_wire *w,unsigned first,uint64_t group_origin,
+WS63_SUBMIT_TEXT audio_result audio_iob_collect_at_origin(const audio_iob_wire *w,unsigned first,uint64_t group_origin,
     const audio_radio_task_sample *sample,uint32_t generation,uint64_t now,
     const audio_radio_task_limits *limits,uint64_t counter,uint32_t setup,audio_iob_collect_window *out)
 {
@@ -82,7 +83,7 @@ audio_result audio_iob_collect_next_receive_origin(const audio_iob_wire *w,unsig
     return audio_radio_task_project(sample,generation,now,due,limits,out);
 }
 
-audio_result audio_iob_collect_assign_received_origin(const audio_iob_wire *w,unsigned first,uint64_t origin,
+WS63_SUBMIT_TEXT audio_result audio_iob_collect_assign_received_origin(const audio_iob_wire *w,unsigned first,uint64_t origin,
     const audio_radio_task_sample *s,uint32_t generation,uint64_t now,const audio_radio_task_limits *l,
     uint64_t current,uint32_t setup,const audio_iob_sdu_receipt *receipt,audio_iob_collect_window *out)
 {

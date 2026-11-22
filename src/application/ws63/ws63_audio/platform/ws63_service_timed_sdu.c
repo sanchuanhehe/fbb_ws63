@@ -1,3 +1,4 @@
+#include "ws63_audio_placement.h"
 #include "ws63_service_timing.h"
 #include "soc_osal.h"
 #include "tcxo.h"
@@ -23,13 +24,13 @@ static int overlap(const void *a,size_t an,const void *b,size_t bn)
     uintptr_t x=(uintptr_t)a,y=(uintptr_t)b;
     return an>UINTPTR_MAX-x || bn>UINTPTR_MAX-y || (an && bn && x<y+bn && y<x+an);
 }
-static audio_result publish_body_sdu(void *user,const ws63_native_tx_pair_window *window)
+static WS63_SUBMIT_TEXT audio_result publish_body_sdu(void *user,const ws63_native_tx_pair_window *window)
 {
     const publication *p=user;
     ws63_service_tx_sdu request=*p->request;request.window=window;
     return ws63_service_tx_submit_periodic(p->owner,&request);
 }
-audio_result ws63_service_timing_submit_periodic(ws63_service_timing *s,uint16_t acb,
+WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit_periodic(ws63_service_timing *s,uint16_t acb,
     const audio_iob_wire *w,unsigned first,uint64_t group_origin,ws63_service_tx *owner,const ws63_service_tx_sdu *r)
 {
     if(!s || !w || !owner || !r || first>1)return AUDIO_E_ARGUMENT;
@@ -63,7 +64,7 @@ audio_result ws63_service_timing_submit_periodic(ws63_service_timing *s,uint16_t
         r->generation,r->ticket,r->data,r->length,r->generated_us,r->deadline_us);
     s->borrowed_publish=NULL;s->borrowed_publish_user=NULL;s->borrowed_receipt=NULL;return result;
 }
-audio_result ws63_service_timing_submit_periodic_cutover(ws63_service_timing *s,uint16_t acb,
+WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit_periodic_cutover(ws63_service_timing *s,uint16_t acb,
     const audio_iob_collect_cutover *t,unsigned first,ws63_service_tx *owner,const ws63_service_tx_sdu *r)
 {
 #ifdef WS63_AUDIO_IOB_MEDIA_UPDATE

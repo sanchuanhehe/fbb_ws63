@@ -1,3 +1,4 @@
+#include "ws63_audio_placement.h"
 #include "audio_iob_collect.h"
 #include "audio_iob_collect_internal.h"
 
@@ -17,7 +18,7 @@ static audio_result cutover_shape(const audio_iob_collect_cutover *t,unsigned fi
         return AUDIO_E_UNSUPPORTED;
     return AUDIO_OK;
 }
-audio_result audio_iob_collect_at_cutover(const audio_iob_collect_cutover *t,unsigned first,
+WS63_SUBMIT_TEXT audio_result audio_iob_collect_at_cutover(const audio_iob_collect_cutover *t,unsigned first,
     const audio_radio_task_sample *sample,uint32_t generation,uint64_t now,
     const audio_radio_task_limits *limits,uint64_t counter,uint32_t setup,audio_iob_collect_window *out)
 {
@@ -67,7 +68,7 @@ audio_result audio_iob_collect_select_cutover(const audio_iob_collect_cutover *t
     return AUDIO_E_STALE;
 }
 
-audio_result audio_iob_collect_assign_received_cutover(const audio_iob_collect_cutover *t,unsigned first,
+WS63_SUBMIT_TEXT audio_result audio_iob_collect_assign_received_cutover(const audio_iob_collect_cutover *t,unsigned first,
     const audio_radio_task_sample *s,uint32_t generation,uint64_t now,const audio_radio_task_limits *l,
     uint64_t current,uint32_t setup,const audio_iob_sdu_receipt *receipt,audio_iob_collect_window *out)
 {

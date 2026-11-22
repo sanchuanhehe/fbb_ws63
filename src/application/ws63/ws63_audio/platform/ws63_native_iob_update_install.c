@@ -1,5 +1,5 @@
 #include "ws63_native_iob_update_install.h"
-#include "ws63_native_hot.h"
+#include "ws63_audio_placement.h"
 #include "ws63_native_iob_update_internal.h"
 #include "audio_iob_budget.h"
 #include "audio_ws63_profile.h"

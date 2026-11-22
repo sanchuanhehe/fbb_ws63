@@ -2,7 +2,7 @@
  * The aliases are supplied by prepare_overlay.py, not GNU --wrap: native
  * same-object calls must resolve to these strong definitions before scheduling.
  */
-#include "ws63_native_hot.h"
+#include "ws63_audio_placement.h"
 #include "ws63_native_iob_config.h"
 #include "audio_iob_syncword.h"
 #include "audio_sync_watch.h"

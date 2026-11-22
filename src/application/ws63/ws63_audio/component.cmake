@@ -1406,6 +1406,15 @@ if("$ENV{WS63_AUDIO_NATIVE_PERIOD_COST}" STREQUAL "1")
         endif()
     endforeach()
 endif()
+if("$ENV{WS63_AUDIO_SUBMIT_SRAM}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_NATIVE_PREP_SRAM}" STREQUAL "1")
+        message(FATAL_ERROR "Submit SRAM candidate requires existing prepare SRAM baseline")
+    endif()
+    set_property(SOURCE ${WS63_AUDIO_DIR}/platform/ws63_service_timing.c
+        ${WS63_AUDIO_DIR}/platform/ws63_service_timed_sdu.c
+        ${WS63_AUDIO_DIR}/core/audio_iob_collect.c ${WS63_AUDIO_DIR}/core/audio_iob_collect_cutover.c
+        APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_SUBMIT_SRAM=1)
+endif()
 if("$ENV{WS63_AUDIO_NATIVE_PREP_SRAM}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_NATIVE_PERIOD_COST}" STREQUAL "1")
         message(FATAL_ERROR "Prepare SRAM candidate requires exact period-cost comparison")

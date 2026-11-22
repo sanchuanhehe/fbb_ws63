@@ -3,6 +3,12 @@ project(ws63_audio_host C)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 option(AUDIO_SANITIZERS "Enable address/undefined sanitizers for host tests" OFF)
+option(AUDIO_SUBMIT_SRAM "Exercise complete-SDU submission C with selected SRAM section attributes" OFF)
+if(AUDIO_SUBMIT_SRAM)
+    set_property(SOURCE platform/ws63_service_timing.c platform/ws63_service_timed_sdu.c
+        core/audio_iob_collect.c core/audio_iob_collect_cutover.c
+        APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_SUBMIT_SRAM=1)
+endif()
 option(AUDIO_NATIVE_PREP_SRAM "Exercise existing prepare C with selected SRAM section attributes" OFF)
 if(AUDIO_NATIVE_PREP_SRAM)
     set_property(SOURCE platform/ws63_native_iob_config.c platform/ws63_native_llcp.c

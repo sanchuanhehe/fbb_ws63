@@ -9066,3 +9066,15 @@ recomputes selected function bytes from the actual ELF without rewriting it;
 JSON/exit status verifies only those code bytes. CPU-running/serial/provenance
 must be retained separately in OpenOCD/campaign metadata. It does not flash,
 reset,halt or contact devices. The SRAM dump range contains code,not PCM/keys.
+
+--pcm-submit-sram is an isolated extension of --native-prepare-sram: nine existing
+complete-SDU submit/collection functions use the same SDK SRAM boot-copy section.
+It changes code placement only, not PCM, collection windows, guards or policy.
+Both peers must declare pcm_submit_sram_version=1; missing/false remains the old
+profile. native_prepare_evidence.py reuses the same ELF/copy-bound and actual
+runtime-byte checks and includes all nine functions when this revision is set.
+The CLI reads BUILD and a previously captured complete .text_sram DUMP; it never
+flashes, resets or accesses hardware. A valid code dump is not PCM/RF acceptance.
+Host exercise: cmake -S src/application/ws63/ws63_audio -B HOST_BUILD
+  -DAUDIO_SANITIZERS=ON -DAUDIO_NATIVE_PREP_SRAM=ON -DAUDIO_SUBMIT_SRAM=ON
+Then build and run the relevant existing CTests; clocks/Controller remain fixtures.

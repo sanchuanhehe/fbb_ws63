@@ -1121,6 +1121,7 @@ def main():
     p.add_argument('--pcm-tx-mcs',action='store_true',help='isolated PSK4M BODY: copy admitted SED modulation/coding into each owned TXPD before native queue publication')
     p.add_argument('--pcm-fault-live',action='store_true',help='once on task FAULT before logging: freeze existing native FIFO/TX/Host metadata for retired-only output; no policy change')
     p.add_argument('--native-event-source',action='store_true',help='first owned LATE: copy live ISR queue entry and existing native ISR clock bracket; retired-only output, no fresh radio clock')
+    p.add_argument('--pcm-submit-sram',action='store_true',help='isolated selected complete-SDU submit/collection functions in existing SRAM section; requires existing prepare SRAM baseline')
     p.add_argument('--native-prepare-sram',action='store_true',help='isolated selected prepare functions in existing SDK SRAM boot-copy section; requires v2 period-cost comparison, no protocol/timing changes')
     p.add_argument('--native-period-cost',action='store_true',help='v2: five target START TCXO marks plus one after original EEQ push, bounded readback and retired output; not exact HW/RF time')
     p.add_argument('--pcm-tx-reject-cost',action='store_true',help='isolated BODY MEDIA: same IRQ collector, bounded first16-attempt rejection coverage and switch-in task identity; no policy change')
@@ -1170,6 +1171,7 @@ def main():
         allowed.add('native_event_source')
         allowed.add('native_period_cost')
         allowed.add('native_prepare_sram')
+        allowed.add('pcm_submit_sram')
         if not a.pcm_rx_controller_clock and a.pcm_controller_clock_capture!=a.pcm_controller_clock_use:
             p.error('periodic BODY clock experiment requires the paired existing Controller capture+provider')
         if a.pcm_psk4m!=a.pcm_body_psk4m or a.pcm_body_psk4m and any((a.pcm_input_single_lock,a.pcm_controller_clock_use,a.pcm_tx_block_start)):
@@ -1378,6 +1380,8 @@ def main():
         p.error('--pcm-fault-live requires retained secure PSK4M BODY with existing Host/R1/RX history')
     if a.native_event_source and not (a.pcm_fault_live and a.pcm_rx_controller_clock):
         p.error('--native-event-source requires existing fault-live BODY and native ISR clock capture')
+    if a.pcm_submit_sram and not a.native_prepare_sram:
+        p.error('--pcm-submit-sram requires existing --native-prepare-sram baseline')
     if a.native_prepare_sram and not a.native_period_cost:
         p.error('--native-prepare-sram requires v2 target/push observer')
     if a.native_period_cost and not (a.native_event_source and a.pcm_body_media_update):
@@ -1572,6 +1576,7 @@ def main():
     env['WS63_AUDIO_PCM_FAULT_LIVE']=str(int(a.pcm_fault_live))
     env['WS63_AUDIO_NATIVE_EVENT_SOURCE']=str(int(a.native_event_source))
     env['WS63_AUDIO_NATIVE_PREP_SRAM']=str(int(a.native_prepare_sram))
+    env['WS63_AUDIO_SUBMIT_SRAM']=str(int(a.pcm_submit_sram))
     env['WS63_AUDIO_NATIVE_PERIOD_COST']=str(int(a.native_period_cost))
     env['WS63_AUDIO_PCM_TX_NATIVE_FRONTIER']=str(int(a.pcm_tx_native_frontier))
     env['WS63_AUDIO_PCM_READY_PROJECT']=str(int(a.pcm_ready_project))
@@ -2114,7 +2119,7 @@ def main():
             (out/'event-source-link-audit.json').write_text(json.dumps(event_source_linked(disassembly,out),indent=2)+'\n')
         if a.native_period_cost:
             from native_prepare_evidence import linked_placement
-            (out/'native-prepare-placement.json').write_text(json.dumps(linked_placement(out,a.native_prepare_sram),indent=2)+'\n')
+            (out/'native-prepare-placement.json').write_text(json.dumps(linked_placement(out,a.native_prepare_sram,a.pcm_submit_sram),indent=2)+'\n')
             from event_fence_evidence import period_cost_linked
             (out/'period-cost-link-audit.json').write_text(json.dumps(period_cost_linked(disassembly,out),indent=2)+'\n')
         (out/'cancel-trace-link-audit.json').write_text(json.dumps(cancel_linked(disassembly,out),indent=2)+'\n')
@@ -2477,6 +2482,7 @@ def main():
         'native_event_source_version':int(a.native_event_source),
         'native_period_cost_version':2 if a.native_period_cost else 0,
         'native_prepare_sram_version':int(a.native_prepare_sram),
+        'pcm_submit_sram_version':int(a.pcm_submit_sram),
         'native_cancel_trace_version':int(bool(a.service_channel)),
         'native_cancel_source_version':int(a.native_cancel_source),
         'pcm_source_clock_diag_version':int(a.pcm_body_psk4m and a.pcm_relay_source),
