@@ -9267,3 +9267,14 @@ thresholds and fixed-seed inputs. Run CTest iob_syncword_parallel_word_constrain
 or the full existing sanitizer suite;neither flashes/resets. Real A/B role
 campaigns are separate,see crypto-identity-cache.md and frozen config. No PCM,
 security check,period/r1/cache/credit/PHY or expected payload is changed.
+
+27209004/5c513cb4 word-validation A/B completed exactly8 rounds,0 retries.
+All8 full-quality FAILs remain:formal A2643/B2649 with opposite role changes,
+zeros A2033/B2092;guard-prefix samples lower,not a QoS or WCET pass. Source9670
+jobs and16 resource/code/full-app terminal readbacks/128 callback CRCs reconcile.
+Use comparison.json and crypto-identity-cache.md for exact scopes. Original
+failure-inputs/logs preserve the one-shot stage recipe's cancelled-subset error;
+the existing rx_custody_evidence.observe correctly treats copy_cancelled as a
+SUBSET of copy_retired. No production reader/statistics/quality gate changed.
+Final installed images are A G301/node2,T305/node1;do not use B ELF for its live
+addresses. Archived hardware/round scripts flash/reset,not read-only reproduction.

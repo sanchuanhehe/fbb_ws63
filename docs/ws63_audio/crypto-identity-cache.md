@@ -625,3 +625,84 @@ configuration和Controller/Host archive成员payload相同，B的475份C/H与软
 异常即停止后续。完整质量FAIL不作为算法对照的资源安全错误，但仍是正式验收失败，
 不能修改原观察器或将本批诊断继续资格称为PCM通过。冻结原始证据在
 syncword-validation-20261123-r1/{matrix-plan,SDK-final-ELF,backup-identity}.json。
+
+## 2026-11-23：27209004 固定八轮实板完成，局部成本下降但质量未改善
+
+冻结5c513cb4的8/8轮按A301/B301/B305/A305/A305/B305/B301/A301完成，0补跑。
+16次应用烧录/nRESET成功；16个板端终态资源静止、credit2、CPU恢复，SRAM原生代码/
+策略/整应用实际读回均匹配。32段源首末实际跨度2.986106～3.070743s；每轮40s只是
+UART观察窗，不是连续40s音源。未操作309/E310/LA/ES8311。八份原control-result.json
+均FAIL，每轮124份冻结工具哈希匹配、独立JSON重放相同；128个正式回调CRC独立匹配。
+
+| 有限整段计数（含启停边界） | A串行约束 | B并行位运算 |
+|---|---:|---:|
+| 源生成/公开接受 |4829|4841|
+| 底层接受/安全退休UNCONFIRMED |2780|2866|
+| 正式有效PCM回调 |2643|2649|
+| G角色收到的正式帧 |1346|1111|
+| T角色收到的正式帧 |1297|1538|
+| 实际数字消费 |2613|2623|
+| 正式交付后本地STOP取消 |30|26|
+| 补零（不计成功接收） |2033|2092|
+| 本地软件EXPIRED |2004|1941|
+| 本地CLOCK_SAMPLE / BUSY |45 /0|33 /1|
+| Host准入迟到 /派发迟到 |61 /20|104 /59|
+| 原生RX错误描述符（未命名CRC/MIC） |24|23|
+| TX→RX入队UNKNOWN |17|19|
+
+正式业务字节A845760/B847680，实际消费A836160/B839360B。business-counts.json用
+本板STREAMING开始→完成STOP的窗口（含对齐/排空），各arm16窗口的加权端点应用
+goodput为17285.92/17274.25B/s。它不是双向链路总速率、纯音源稳态速率或空口吞吐；
+按名义TCXO计算，未相减两板时钟，E2E latency/jitter仍为null/未验证。
+
+原生guard仅每端最后一段的first4已接受前缀，各arm/role16个样本，不是全量分布。
+G min/median/max：A116/138/150us，B102/123/129us；T：A90/129.5/140us，
+B87/103.5/124us。是本板任务钟夹测，含原有采样/guard开销，不是纯CPU或全IRQ界。
+全源作业9670/9670完整、部分/无效/饱和0；32归档的192个阶段直方图闭合。
+A/B flush均值2221.06/2185.31us，而due→Host返回六段均值之和约4349.27/4419.53us。
+这些是边际本地墙钟（含IRQ/抢占），不能恢复联合percentile、逐拒绝原因或WCET。
+64个末源first4作业能与原独立TX前缀严格关联；其余作业仍不具备逐帧联合时序。
+
+结论：保留经过全域语义核对的纯计算实现作为后续源码，不引入缓存/第二入口或故意
+延时。它在新源码中直接使用，并非默认OFF的隐藏开关；**不把B固件称为质量通过版**。
+只有局部guard样本降低，正式总数仅+6且G/T方向相反，补零+59；没有足够证据声称
+整体交付、最坏响应或低时延目标改善。不能因保留算术改动而关闭Host/源时序排障。
+按固定计划最后保留的是A：G301/node2、T305/node1，使用build-source-distribution-
+node2/1-20261123-r1及flash-syncword-validation-08各板metadata。没有追加第9轮或
+另烧B；下一次读目标布局须用该实际A ELF，不能误用B地址。
+
+合计9670公开接受=5646安全退休UNCONFIRMED+3945软件EXPIRED+79 FAILED；后者由
+完整两代归档确认是78 CLOCK_SAMPLE+1 BUSY，不笼统叫时钟失败或空口失败。
+stage/code分别记账：CLOCK78、SELECT2185、PUBLISH1761（GROUP0），不是逐SDU
+stage/result交叉表。5292正式=5236消费+56本地STOP尾取消，内容/重复/ISR应用错误0。
+10222原生事件NORMAL，LATE/SKIP/CANCEL/fault0只是本批结果，不删除历史异常。
+有限Host峰4116/8192B，低于工程门槛7168；不涵盖所有安全/异常/ROM上下文峰值。
+
+RX维度闭合：5646 peer-programmed→5610 offered(UNKNOWN36)→5577 copied(blocked33)
+→5576 service seen(native-copy-cancel1)→5553 active push(STOP23)
+→5371 pushed(准入迟到165+OTHER/UNKNOWN17)→5292 formal(派发迟到79)。
+原生错误47不与UNKNOWN36或补零4125逐帧匹配，未做RF/CRC/MIC归因。正式交付后56帧
+STOP取消、service前1副本取消、service STOP23各自保留，不混成空口丢帧。
+
+派生汇总首次失败保留stage-ledger-analysis.log和failure-inputs中的原脚本。该旧recipe
+误用copied=retired+cancelled；第4轮T301实际copied229/retired229/delivered228/
+cancelled1。生产poll_budget对两类均增retired，cancelled是其子集。未改固件、原统计
+或正式验收器；复用既有rx_custody_evidence.observe后16份均通过正式分账，另13项
+已有工具测试通过。正确关系是retired=delivered+cancelled，service seen=delivered。
+随后compare首次缺少stage-ledger输入的失败日志亦保留，无硬件重试或质量豁免。
+
+后续仍是源生成前等待和pre-TX ingress→core TX的实际预算。源码只读复核确认：
+session observation无PCM大数组；retired查询只是状态谓词，不是资源清理；
+next_receive只看周期assembler，BUSY不表示native RX FIFO空。不能据此跳过ingress、
+删实时复核或靠移动cutoff/r1解决。需定位同源post/ticket的ingress返回与core TX
+入口/派发边界，而不是重复编译/缓存/优先级微调；不把这个具体观测缺口变成其他
+协议/恢复/RF工作的长期前置条件。
+
+证据在syncword-validation-20261123-r1：hardware-summary/comparison/stage-ledger/
+TX-archive-ledger/analysis-failure-review/preclaim-source-review.json及全部原始UART/
+烧录/读回/SDK/测试；hardware-review-driver、stage-ledger-analysis、compare-driver
+是只读复现，输出须新路径或隔离副本，不能覆盖旧结果。round/hardware-driver会烧录/
+复位，不可当只读分析入口。软件仍为1634消毒器、150工具、全PID差分、双SDK，
+与8轮真实硬件/13项复核工具分开报告。RF/解码CRC/唯一TX-RF-RX关联0，无校准E2E、
+第三方或长测。高格式低时延/AUTO、安全恢复/普通SLE、完整STOP/逐补零和M0～M5
+继续ACTIVE/incomplete，不能以本批normal/CRC/资源通过替代整体交付验收。

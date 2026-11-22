@@ -4719,3 +4719,14 @@ source_distribution_evidence，71工具测试覆盖身份/区间/缺证/历史�
 硬件收益尚未执行；不能以此称IRQ47/收集拒绝/交付质量已修复。下一按固定八轮
 A/B两角色实板，缓存/r1/2ms/credit/PHY不变。详crypto-identity-cache.md及
 syncword-validation-20261123-r1；高格式低时延/AUTO和全部M0～M5未完成。
+
+2026-11-23 同步字约束27209004/冻结5c513cb4固定8/8实板、0补跑结束；16端资源静止/
+credit2/CPU恢复/完整应用读回，128正式CRC匹配。八原质量FAIL保留。A/B正式2643/2649，
+消费2613/2623，STOP取消30/26，补零2033/2092；G正式下降/T上升，局部guard样本下降
+不代表整体收益或交付验收。9670源作业全量观测闭合，5646安全退休UNCONFIRMED；
+3945软件expired、78 CLOCK_SAMPLE及1 BUSY独立记录。5292正式=5236消费+56STOP取消，
+无内容/重复/ISR应用错误。原生错误47与UNKNOWN36/补零4125不逐帧等同。
+派生stage recipe误把cancelled子集重复计入retired，原失败保留，复用不变正式custody
+工具校正；不是修改验收器让FAIL通过。保留纯计算源码，板上最后为A G301/node2、
+T305/node1（source-distribution ELF/flash-syncword-validation-08），未追加实验。
+下一同源preclaim/Host等待；RF0/未校准E2E/第三方/长测，goal ACTIVE、不完整。

@@ -1954,3 +1954,31 @@ config and source-distribution SDK-final-ELF.json;source snapshots identify this
 analysis implementation separately. Full M0–M5/high-format/low-latency/AUTO,
 standard RF identity,security/recovery/SLE,per-zero/STOP and long tests remain
 ACTIVE/incomplete. Nothing in this stage promotes an unvalidated capability.
+
+2026-11-23 — pure word validation8/8 hardware is closed,Host budget still open
+-----------------------------------------------------------------------------
+Source27209004/freez5c513cb4 completed fixed eight A/B roles,0 retries. See
+crypto-identity-cache.md for complete counts/guard samples/source duration.
+A/B formal2643/2649,sink2613/2623,STOP-tail cancel30/26,zeros2033/2092;all8 original
+quality FAIL retained. G formal1346→1111 while T1297→1538:do not call+6 a QoS gain.
+G/T guard-prefix medians138→123 and129.5→103.5us(eacharm/role16 samples),not CPU/WCET.
+All9670 source jobs complete;A/B whole-job six marginal means sum~4349/4420us,
+flush2221/2185us. The rest of the pipeline remains the implementation target.
+
+Readonly source findings rule out a presumed PCM-sized session snapshot copy:
+audio_session_observation has only owner fields/two formats,retired() is a state
+predicate,and next_receive queries only held timed slots. An empty assembler
+does NOT authorize skipping a possibly nonempty native RX FIFO. Existing flush
+bracket still combines ingress and core-before-submit;isolate that same-job
+boundary before changing order or removing live guards. No source/cache/r1/2ms/
+credit/radio/priority change followed this batch. No extra compiler/cache variant.
+
+Final installed A G301/node2,T305/node1;usebuild-source-distribution ELF and
+flash-syncword-validation-08 metadata. New source keeps equivalent bounded
+validation,not a claimed quality-passed firmware. All16 terminals/actual full-app
+readbacks pass;128 bounded callback CRCs match,RF/air joins0. Derivative stage
+recipe's cancelled-subset mistake was corrected using UNCHANGED official custody
+reader,original failure/logs retained;no production/verdict/statistic waiver.
+Raw syncword-validation-20261123-r1/comparison.json and referenced evidence are
+the authoritative finite scope;overall high-format/low-latency/AUTO and M0–M5
+remain ACTIVE/incomplete.
