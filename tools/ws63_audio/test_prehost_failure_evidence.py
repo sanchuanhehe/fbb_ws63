@@ -5,8 +5,9 @@ import tempfile
 import json
 import hashlib
 from unittest.mock import patch
+from types import SimpleNamespace
 from pathlib import Path
-from prehost_failure_campaign import rpc_script,rpc_result,initial_binding
+from prehost_failure_campaign import rpc_script,rpc_result,initial_binding,capture_initial
 from prehost_failure_evidence import observe,trigger_proof,pc_value,parent_entry_prefix,initial_timeout_operands,initial_timeout_capture
 
 
@@ -265,6 +266,75 @@ class InitialCaptureProvenance(unittest.TestCase):
                         self.assertEqual(ok,kind=='good')
                         if kind=='good':self.assertFalse(result['natural_failure_reproduced']);self.assertFalse(result['full_acceptance'])
                     (p/'23121305-evt_task_gle_acb_check_timeout.bin').write_bytes(bytes.fromhex('0100'));(p/'driver.py').write_bytes(tool)
+
+
+class NormalParentWatchDriver(unittest.TestCase):
+    def run_fake(self,path,unexpected=False):
+        clock=[0.];calls=[];resets=set();state={};bp={};current=[None];pc=0x340010
+        T,G='23121301','23121305'
+        q=json.loads((Path(__file__).parent/'configs/pcm-parent-observe.json').read_text())
+        for sn,n in ((T,1),(G,2)):
+            b=path/f'build{n}';b.mkdir();(b/'manifest.json').write_text(json.dumps(dict(control_node=n)))
+            q['boards'][sn]['build']=str(b)
+        binding=path/'binding.json';binding.write_text(json.dumps(q));(path/'artifacts/ws63-audio').mkdir(parents=True)
+        code={name:dict(address=a,size=2,hex='0100') for name,a in
+            [('evt_task_gle_acb_check_timeout',0x3559ce),('evt_task_gle_acb_disc_without_terminate',0x35598e),('evt_task_gle_initiate_parse_con_ind',0x35d13c)]}
+        contracts={sn:dict(code=code) for sn in (T,G)}
+        class Session:
+            def __init__(self,out):self.out=out;self.data={T:bytearray(),G:bytearray()};current[0]=self
+            def __enter__(self):return self
+            def __exit__(self,*args):
+                for sn,raw in self.data.items():(self.out/(sn+'.uart.bin')).write_bytes(raw)
+            def collect(self,seconds):clock[0]+=seconds
+        def factory(hs,out,m,save,start,servers):
+            class Debug:
+                def __init__(self,sn):
+                    self.sn=sn;self.proc=SimpleNamespace(pid=100,returncode=None);self.record={}
+                    m['servers'].setdefault(sn,[]).append(self.record);servers[sn]=self
+                def close(self):self.proc.returncode=0;self.record['exit']=0
+                def command(self,cmd):
+                    sn=self.sn;calls.append((sn,cmd,set(resets),clock[0]));response=''
+                    if cmd.startswith('adapter assert'):resets.add(sn);state[sn]='reset';response='CAPTURE_RESET_ASSERTED\n'
+                    elif cmd.startswith('adapter deassert'):
+                        resets.remove(sn);state[sn]='running';response='CAPTURE_RESET_RELEASED\n'
+                        current[0].data[sn].extend(f'[AUDIOPCM] BOOT node={1 if sn==T else 2}\n[AUDIOCTRL] READY node={1 if sn==T else 2}\n'.encode())
+                    elif 'halt' in cmd:state[sn]='halted'
+                    elif cmd=='resume':state[sn]='running'
+                    elif cmd.startswith('reg pc'):response=f'pc (/32): {0x345678 if unexpected and T not in resets else pc:#x}\n'
+                    elif cmd.startswith('poll;'):
+                        if unexpected and T not in resets:state[sn]='halted'
+                        response='STATE='+state[sn]+'\n'
+                    elif cmd.startswith('ws63_ap1_dump '):Path(cmd.split()[1]).write_bytes(bytes.fromhex('0100'))
+                    elif cmd.startswith('bp '):bp[sn]=cmd
+                    elif cmd.startswith('rbp '):bp.pop(sn,None)
+                    elif cmd=='bp':response=bp.get(sn,'')
+                    m['operations'].append(dict(serial=sn,command=cmd,response=response,reply_ok=True,host_s=clock[0]));return response
+            return Debug
+        def boundary(session,sn,log):
+            self.assertIn(sn,resets);session.collect(.6)
+            return dict(version=1,offset=0,uart_offsets={T:0,G:0},held_observed_s=.6,quiet_observed_s=.6)
+        with patch('prehost_failure_campaign.ROOT',path),patch('prehost_failure_campaign.initial_binding',return_value=(q,contracts)),patch('prehost_failure_campaign.debug_factory',side_effect=factory),patch('hardware_session.Session',Session),patch('control_campaign.held_reset_boundary',side_effect=boundary),patch('prehost_failure_campaign.time.monotonic',side_effect=lambda:clock[0]),patch('prehost_failure_campaign.subprocess.check_output',return_value='f'*40):
+            result=capture_initial('capture',binding)
+        m=json.loads((path/'artifacts/ws63-audio/capture/campaign.json').read_text())
+        return result,m,calls
+
+    def test_normal_watch_arms_before_peer_and_never_halts_T_or_retries(self):
+        with tempfile.TemporaryDirectory() as d:
+            result,m,calls=self.run_fake(Path(d));self.assertEqual(result,0)
+            self.assertTrue(m['native_disconnect_not_observed']);self.assertFalse(m['forced_peer_hold']);self.assertEqual(m['native_trigger'],{})
+            self.assertGreaterEqual(m['observation_end_host_s']-m['observation_begin_host_s'],40)
+            self.assertEqual(m['retirement_observation_s'],20)
+            self.assertFalse(any(sn=='23121301' and ('halt' in cmd or cmd.startswith(('reg ','bp '))) for sn,cmd,_,_ in calls))
+            arms=[x for x in calls if x[1].startswith('bp ')];self.assertEqual(len(arms),1);self.assertIn('23121301',arms[0][2])
+            self.assertEqual(sum(cmd.startswith('adapter assert') for _,cmd,_,_ in calls),2)
+            self.assertEqual(m['cleanup'],['removed_owned_breakpoint:23121305','resumed_owned_halt:23121305'])
+
+    def test_unexpected_halt_never_becomes_timeout_or_gets_forced_resumed(self):
+        with tempfile.TemporaryDirectory() as d:
+            result,m,calls=self.run_fake(Path(d),True);self.assertEqual(result,2)
+            self.assertIn('unexpected halt',m['error']);self.assertEqual(m['native_trigger'],{})
+            self.assertFalse(any(cmd=='resume' and '23121301' not in held for _,cmd,held,_ in calls))
+            self.assertTrue(any('unexpected halt retained' in x for x in m['cleanup']))
 
 
 if __name__=='__main__':unittest.main()

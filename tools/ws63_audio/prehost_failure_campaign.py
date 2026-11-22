@@ -162,10 +162,10 @@ def initial_binding(path):
     from pcm_profile import periodic_body_capture_profile
     from verify_evidence import verify
     path=Path(path).resolve();q=json.loads(path.read_text())
-    if (any(type(q.get(k)) is not int for k in ('version','attempts','retries','boot_wait_s','trigger_wait_s','retire_observe_s')) or q.get('version')!=1 or q.get('mode')!='initial-acb-timeout' or
+    if (any(type(q.get(k)) is not int for k in ('version','attempts','retries','boot_wait_s','trigger_wait_s','retire_observe_s')) or q.get('version')!=1 or q.get('mode') not in ('initial-acb-timeout','observe-acb-timeout') or
         q.get('attempts')!=1 or q.get('retries')!=0 or
         q.get('T')!='23121301' or q.get('G')!='23121305' or
-        q.get('boot_wait_s')!=15 or q.get('trigger_wait_s')!=20 or q.get('retire_observe_s')!=20):
+        q.get('boot_wait_s')!=15 or q.get('trigger_wait_s')!=(40 if q.get('mode')=='observe-acb-timeout' else 20) or q.get('retire_observe_s')!=20):
         raise ValueError('fixed one-attempt authorized T301/G305 diagnostic required')
     if set(q['boards'])!={q['T'],q['G']}:raise ValueError('exact two-board inventory required')
     contracts={};manifests={}
@@ -186,20 +186,26 @@ def initial_binding(path):
 
 
 def capture_initial(name,binding):
-    """Original operands after a controlled pre-CON_IND halt; no firmware writes.
+    """One fixed native-disconnect capture using existing firmware.
 
-    One attempt, no retry. Breakpoints perturb radio/scheduling; this is NOT a
-    natural failure reproduction, PCM test, recovery acceptance or RF capture.
+    initial-acb-timeout deliberately holds T before CON_IND; observe-acb-timeout
+    arms only G before releasing T and never forces a peer failure. Any hit
+    perturbs subsequent timing. Neither is RF, latency or recovery acceptance.
     """
     from hardware_session import Session
     from prehost_failure_evidence import initial_timeout_operands
     if Path(name).name!=name or name in ('.','..'):raise ValueError('fresh single-directory name required')
-    q,contracts=initial_binding(binding);o=ROOT/'artifacts/ws63-audio'/name;o.mkdir(exist_ok=False)
+    q,contracts=initial_binding(binding);controlled=q['mode']=='initial-acb-timeout';o=ROOT/'artifacts/ws63-audio'/name;o.mkdir(exist_ok=False)
     T,G=q['T'],q['G'];sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
     m=dict(version=1,mode=q['mode'],binding=q,binding_sha256=sha(Path(binding)),contracts=contracts,
         source_commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),
         operations=[],servers={},reset_offsets={},held_trigger={},native_trigger={},cleanup=[],terminal=False,
-        no_flash=True,full_acceptance=False,scope=capture_initial.__doc__)
+        no_flash=True,forced_peer_hold=controlled,full_acceptance=False,scope=capture_initial.__doc__)
+    if not controlled:
+        m.update(periodic_body_capture_version=1,reset_boundary_version=1,reset_boundaries={},reset_events=[],expected_boards={})
+        for sn,n in ((T,1),(G,2)):
+            row=q['boards'][sn];v=json.loads((ROOT/row['build']/'manifest.json').read_text())
+            m['expected_boards'][sn]=dict(v,node=n,build=str(ROOT/row['build']),image_sha256=row['image_sha256'],build_manifest_sha256=row['manifest_sha256'])
     (o/'driver.py').write_bytes(Path(__file__).read_bytes())
     def save():(o/'campaign.json').write_text(json.dumps(m,indent=2)+'\n')
     save();start=time.monotonic();servers={};held=set();armed={};owned_halts={};error=None;session=None
@@ -252,25 +258,50 @@ def capture_initial(name,binding):
             try:
                 for s in (T,G):servers[s]=Debug(s)
                 for s in (T,G):
-                    held.add(s);servers[s].command('adapter assert srst; echo INITIAL_RESET_ASSERTED')
-                session.collect(.7)
-                for s in (T,G):m['reset_offsets'][s]=len(session.data[s])
-                save();servers[T].command('adapter deassert srst; echo INITIAL_T_RELEASED');held.remove(T)
-                servers[T].close();servers.pop(T)
-                until=time.monotonic()+q['boot_wait_s']
-                while time.monotonic()<until and b'[AUDIOCTRL] READY node=1' not in fresh(T):session.collect(.05)
-                if b'[AUDIOCTRL] READY node=1' not in fresh(T) or b'[AUDIOCTRL] CONNECTION ' in fresh(T):raise RuntimeError('T clean pre-peer READY not observed')
-                servers[T]=Debug(T);install(T,'evt_task_gle_initiate_parse_con_ind')
-                servers[G].command('adapter deassert srst; echo INITIAL_G_RELEASED');held.remove(G)
-                servers[G].close();servers.pop(G)
-                until=time.monotonic()+q['boot_wait_s']
-                while time.monotonic()<until and b'[AUDIOPCM] BOOT ' not in fresh(G):session.collect(.02)
-                if b'[AUDIOPCM] BOOT ' not in fresh(G):raise RuntimeError('G boot not observed')
-                servers[G]=Debug(G);install(G,'evt_task_gle_acb_disc_without_terminate')
+                    held.add(s);result=servers[s].command('adapter assert srst; echo '+('INITIAL_RESET_ASSERTED' if controlled else 'CAPTURE_RESET_ASSERTED'))
+                    if not controlled:
+                        (o/(s+'.reset.log')).write_text(result)
+                        m['reset_events'].append(dict(serial=s,pid=servers[s].proc.pid,started_s=time.monotonic()-start,scope='existing Tcl server assertion/release phase, not a physical edge'))
+                if controlled:
+                    session.collect(.7)
+                    for s in (T,G):m['reset_offsets'][s]=len(session.data[s])
+                else:
+                    from control_campaign import held_reset_boundary
+                    for s in (G,T):
+                        boundary=held_reset_boundary(session,s,o/(s+'.reset.log'))
+                        m['reset_boundaries'][s]=boundary;m['reset_offsets'][s]=boundary['offset']
+                    save()
+                if controlled:
+                    save();servers[T].command('adapter deassert srst; echo INITIAL_T_RELEASED');held.remove(T)
+                    servers[T].close();servers.pop(T)
+                    until=time.monotonic()+q['boot_wait_s']
+                    while time.monotonic()<until and b'[AUDIOCTRL] READY node=1' not in fresh(T):session.collect(.05)
+                    if b'[AUDIOCTRL] READY node=1' not in fresh(T) or b'[AUDIOCTRL] CONNECTION ' in fresh(T):raise RuntimeError('T clean pre-peer READY not observed')
+                    servers[T]=Debug(T);install(T,'evt_task_gle_initiate_parse_con_ind')
+                    servers[G].command('adapter deassert srst; echo INITIAL_G_RELEASED');held.remove(G)
+                    servers[G].close();servers.pop(G)
+                    until=time.monotonic()+q['boot_wait_s']
+                    while time.monotonic()<until and b'[AUDIOPCM] BOOT ' not in fresh(G):session.collect(.02)
+                    if b'[AUDIOPCM] BOOT ' not in fresh(G):raise RuntimeError('G boot not observed')
+                    servers[G]=Debug(G);install(G,'evt_task_gle_acb_disc_without_terminate')
+                else:
+                    def release_observed(s):
+                        result=servers[s].command('adapter deassert srst; echo CAPTURE_RESET_RELEASED');held.remove(s)
+                        with (o/(s+'.reset.log')).open('a') as log:log.write(result)
+                        d=servers[s];d.close();servers.pop(s)
+                        event=next(v for v in m['reset_events'] if v['serial']==s)
+                        event.update(exit=d.proc.returncode,finished_s=time.monotonic()-start);save()
+                    # No peer can connect while the exact original G code/BP is
+                    # checked. T never receives an application/CON_IND halt.
+                    release_observed(G);until=time.monotonic()+q['boot_wait_s']
+                    while time.monotonic()<until and b'[AUDIOCTRL] READY node=2' not in fresh(G):session.collect(.05)
+                    if b'[AUDIOCTRL] READY node=2' not in fresh(G) or b'[AUDIOCTRL] CONNECTION ' in fresh(G):raise RuntimeError('G clean pre-peer READY not observed')
+                    servers[G]=Debug(G);install(G,'evt_task_gle_acb_disc_without_terminate')
+                    m['observation_begin_host_s']=time.monotonic()-start;save();release_observed(T)
                 until=time.monotonic()+q['trigger_wait_s']
                 while time.monotonic()<until:
-                    session.collect(.08)
-                    if not m['held_trigger'] and state(T)=='halted':
+                    session.collect(.08 if controlled else .12)
+                    if controlled and not m['held_trigger'] and state(T)=='halted':
                         pc=reg(T,'pc')
                         if pc!=armed[T]:raise RuntimeError('T unexpected halt')
                         m['held_trigger']=dict(pc=pc,host_s=time.monotonic()-start,UART_offset=len(session.data[T]));save()
@@ -295,7 +326,16 @@ def capture_initial(name,binding):
                         m['native_trigger']=dict(registers=registers,memory=memory,after_cache_sync=after,
                             registers_preserved=after==registers,host_s=time.monotonic()-start,UART_offset=len(session.data[G]))
                         m['operand_review']=initial_timeout_operands(m['native_trigger'],contracts[G]);save();break
-                else:raise RuntimeError('fixed hardware breakpoint window expired; no retry')
+                else:
+                    if controlled:raise RuntimeError('fixed hardware breakpoint window expired; no retry')
+                    m['native_disconnect_not_observed']=True
+                if not controlled:
+                    m['observation_end_host_s']=time.monotonic()-start
+                    if not m['native_trigger'] and state(G)=='running':
+                        # A brief owned halt to remove the hardware trigger,
+                        # after the fixed observation window, never a fault.
+                        servers[G].command('halt; wait_halt 2000');owned_halts[G]=reg(G,'pc')
+                        m['end_observation_halt_pc']=owned_halts[G];save()
                 m['terminal']=True;save()
             except BaseException as e:error=repr(e);m['error']=error;save()
             finally:
@@ -310,10 +350,12 @@ def capture_initial(name,binding):
             except Exception as e:m['cleanup'].append('server_error:'+s+':'+repr(e))
         m['uart_sha256']={s:sha(o/(s+'.uart.bin')) for s in (T,G) if (o/(s+'.uart.bin')).exists()}
         m['finished_host_s']=time.monotonic()-start;save()
-    ok=bool(not error and m['terminal'] and m['held_trigger'] and m['native_trigger'].get('registers_preserved') and
-        m.get('operand_review',{}).get('initial_timeout_predicate_matches') and not held and not armed and
+    sampled=bool(m['native_trigger'].get('registers_preserved') and m.get('operand_review',{}).get('initial_timeout_predicate_matches'))
+    observed=bool(sampled and m['held_trigger']) if controlled else bool(sampled or m.get('native_disconnect_not_observed'))
+    ok=bool(not error and m['terminal'] and observed and not held and not armed and
         not any('_error:' in x for x in m['cleanup']) and all(v.get('exit')==0 for group in m['servers'].values() for v in group))
-    print(json.dumps(dict(directory=str(o),controlled_operands_observed=ok,error=error,cleanup=m['cleanup'],full_acceptance=False)),flush=True)
+    print(json.dumps(dict(directory=str(o),mode=q['mode'],bounded_observation_complete=ok,initial_timeout_operands_observed=sampled,
+        error=error,cleanup=m['cleanup'],full_acceptance=False)),flush=True)
     return 0 if ok else 2
 
 
@@ -322,7 +364,7 @@ def main():
     p.add_argument('name',help='fresh artifacts/ws63-audio directory')
     p.add_argument('--client',choices=('23121301','23121305'))
     p.add_argument('--software',type=Path,help='verified implementation software capsule')
-    p.add_argument('--initial-acb-binding',type=Path,help='fixed one-attempt native operand diagnostic; no flash, incompatible with client/software')
+    p.add_argument('--initial-acb-binding','--acb-binding',dest='initial_acb_binding',type=Path,help='fixed one-attempt native operand diagnostic; no flash, incompatible with client/software')
     a=p.parse_args()
     if a.initial_acb_binding and (a.client or a.software):p.error('initial ACB diagnostic is separate from the old physical negative')
     if not a.initial_acb_binding and not (a.client and a.software):p.error('client and software are required for the old physical negative')

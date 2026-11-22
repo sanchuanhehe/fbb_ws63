@@ -508,3 +508,11 @@ media settings; it authorizes the existing campaign entry to reset/hold those
 two CPUs and set/remove only its hardware breakpoints. Exact images, receipts,
 wait windows and zero retries are pinned. This is not an ordinary PCM campaign
 or a recovery/latency result; see `../README.txt` and `peer-cache-retirement.md`.
+
+`pcm-parent-observe.json` selects the SAME prehost entry's normal observation:
+G305 is armed before releasing reset on T301. It never holds T at a parser,
+resets a running peer or injects a failure; one attempt/zero retries, fixed40s
+window and20s retirement observation. Existing A images/media settings are pinned.
+A hit captures the original native decision then resumes; no hit is explicitly
+not a root-cause closure. Actual source duration/PCM and debugger perturbation
+must be reported separately. No flash, RF or automatic-recovery claim.

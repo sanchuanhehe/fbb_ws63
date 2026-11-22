@@ -450,3 +450,38 @@ not cryptographic instrument authenticity, complete RF capture or acceptance.
 Prior submit-sram4942-input seal and oldFAIL were not rewritten. Foreign
 .gitignore SHA remains23be6034…c2581;20 untracked iso_probe files remain outside
 this milestone. Current task tools/docs are committed selectively; no push.
+
+2026-11-23 — next normal-communication discrimination, frozen before hardware
+-------------------------------------------------------------------------
+Previous turn is PROGRESS:3504ff32/b4cc103f completed a real controlled original
+reason28 predicate, but its deliberate T CON_IND pause cannot explain the old
+spontaneous round04 T-never-CONNECTED asymmetry. At this turn's start HEAD was
+b4cc103facf73c080d78f136728a249283844e28; .gitignore/20 unrelated untracked files
+remain untouched; no live OpenOCD/flasher/SDR/campaign/build process was found.
+
+Use the same post-decision breakpoint/operand reader before adding another C
+observer or SDK build. Frozen configs/pcm-parent-observe.json:1 attempt,0 retries,
+existing A T301/G305, G armed at its actual native disc entry while T is held in
+reset and G has clean READY. Resume G before releasing T; no T application halt,
+no parser BP, no peer failure/reset after release. Normal firmware executes its
+own discovery/SSAP/ISO and two nominal3s PCM streams if it can.40s host observation
+is not source duration. Retain no-hit outcome without retry. If hit, original
+registers precede any firmware teardown but debugger dwell perturbs what follows;
+not an untouched performance baseline or calibrated clock measurement.
+
+Held-reset proof reuses the current control_campaign.held_reset_boundary and
+actual Tcl assertion/release replies, not invented log markers. Existing full
+build metadata and canonical boundaries feed the unchanged periodic BODY parser;
+all original quality FAILs remain. No native reason28 observed is only a limited
+negative observation, not proof history is fixed. A different reason/caller or
+unknown halt remains separate/UNKNOWN. After40s a no-hit G is briefly halted only
+to remove the owned hardware BP and resumed;20s further UART and both resource
+snapshots follow. Unexpected PCs/unsafe live channels are preserved. No new C,
+clock read, source/cache/r1/2ms/credit/slot changes, flash,309 or E310 operation.
+
+Software preparation:53 related tool tests including actual driver under fake
+UART/Tcl clock/device objects for normal no-hit order and unexpected-PC safety.
+Those two fake runs are NOT hardware evidence; no normal hardware result yet.
+Old controlled3504ff32 raw evidence replays identically through the readonly
+observer. This work keeps the full active PCM/high-format/low-latency/AUTO/M0–M5
+scope and all historical failures; it does not create another IOB data plane.

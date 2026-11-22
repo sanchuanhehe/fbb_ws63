@@ -9112,3 +9112,29 @@ operation allowlist/order, original registers and AP1 bytes before/after cache
 sync, clean own-BP release, terminal process records and fresh UART identity.
 Only controlled_original_branch_observed can pass; spontaneous failure, PCM/RF
 and automatic/secure recovery remain false. Resource snapshots are separate.
+
+Normal parent/PCM disconnect watch (2026-11-23; no forced peer failure)
+------------------------------------------------------------------
+Same prehost capture entry and five-field/compare-operand reader, selected by
+configs/pcm-parent-observe.json. One attempt/zero retries, same c2945a1a A images.
+Both reset; release G305, require clean READY with T301 still held in reset,
+verify original G Flash code and arm its disc-entry hardware BP, resume G, then
+release T. T is NEVER halted after reset and has no breakpoint. The normal
+firmware may discover/configure/run its two nominal3s 320B/10ms streams.
+40s is a host observation window, not actual source duration. A real G native
+disconnect decision triggers the original operand reader; otherwise the full
+window is retained with native_disconnect_not_observed. Neither outcome alone
+proves natural root cause, quality, latency, safe reconnect or standards/RF.
+
+INTRUSIVE authorized301/305 only; nRESET and owned G hardware BP, no flash:
+ /home/sanchuanhehe/.hs-fbb/venv/bin/python3 tools/ws63_audio/prehost_failure_campaign.py NEW --acb-binding tools/ws63_audio/configs/pcm-parent-observe.json
+No source/cache/r1/2ms/credit/slot changes or retry. The original actual Tcl reset
+responses are retained in serial.reset.log; held_reset_boundary verifies live
+UART drain while reset is asserted. Metadata includes actual builds and bounded
+reset events for the EXISTING periodic_body_capture observer; its strict quality
+result is preserved and never replaced by a debugger-completion pass.
+If no trigger fires, G is briefly halted only after40s to remove its hardware BP,
+then resumed. A real trigger delays teardown after the already-made native
+decision, so its post-trigger times cannot be normal performance evidence.
+Read both final resource inventories separately; unexpected PC/live poisoned
+server is preserved, not forced resumed/reset/killed. No309/E310 operation.
