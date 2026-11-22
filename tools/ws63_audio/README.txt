@@ -9308,3 +9308,13 @@ NORMAL_STOP_SCOPE is a cold declaration,not completion. Existing CYCLE_STOP_TAIL
 retained identity/source/formal/sink/native resource readers remain authoritative.
 Read-only tests/readers: PYTHONPATH=tools/ws63_audio python3 -m unittest test_normal_stop
 Actual C/reproduce/fixture boundaries: docs/ws63_audio/stop-tail-policy.md.
+
+normal-stop-20261123-r1 closeout: first fixed attempt failed before parent LLCP/
+IOB READY; no PCM or STOP,second unexecuted,zero retries. Do not count this as
+DRAIN failure or PCM0-delivery. Frozen124 tools replay original FAIL unchanged.
+SDK/17 actual C tests/175 tools remain their own scopes. Existing parent-entry
+reader uses complete+checks (not observation_pass); one-shot caller KeyError is
+preserved. initial_timeout_linked is only static proof until original natural
+operands are captured. 309 read-only image/stage98/seek-stopped snapshot is current
+state,not retrospective RF innocence or a new PCM test. See stop-tail-policy.md.
+Do not rerun archived hardware drivers in-place or append retries to old plans.

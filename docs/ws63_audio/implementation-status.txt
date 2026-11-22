@@ -1,3 +1,13 @@
+当前节点 2026-11-23：正常STOP入口软件/SDK已完成，硬件受早期父连接失败阻断。
+软件06b2aac1，冻结482c1326；17相关实际C sanitizer、175工具、两SDK通过。
+固定两轮只尝试G301/T305首轮：G CONNECTED/INFO2/mtu251/reason28，T无CONNECTED；
+无LLCP/IOB READY、无PCM/STOP，第二轮未执行/0retry。不能记为DRAIN失败或PCM0交付。
+两端资源静止/credit2/CPU运行、固件及SRAM读回一致；保留G301/node2,T305/node1。
+309只读确认8db终态98/扫描已停/无连接，未操作其固件或E310；非事发时RF证明。
+先核自然初始ACB失败前清理证据，不盲改timeout/r1/cache/credit/无线；随后继续DRAIN。
+原质量FAIL、Host迟到/UNKNOWN/逐补零/标准空口与高格式低时延/AUTO/M0～M5仍未完成。
+详stop-tail-policy.md最新节及normal-stop-20261123-r1；以下历史结论保留原证据范围。
+
 2026-11-20 P1正式BODY PSK4M首轮实板FAIL，后3轮未执行
 实现a32f93d2，两SDK各72链接检查/源SHA冻结；实际normal OPEN、PSK字段/syncword
 读回零mismatch，已进入标准BODY→周期→正式回调/sink。T301/G305合计1216公开接受、

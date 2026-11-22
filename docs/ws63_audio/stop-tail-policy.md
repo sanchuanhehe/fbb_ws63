@@ -1122,3 +1122,62 @@ G305/T301，每轮两个3s源/40s只观察/0retry。仅把本地主动CANCEL换�
 实际原生/控制/内容/排空/资源故障停止后续轮次；空尾帧合法但另报非空覆盖，
 不伪造排空样本。原质量门槛和全部原FAIL不改。应用范围仍[230000,3da000)，
 301/305已只读确认旧候选静止/CPU运行；不操作309/E310/LA/外设。
+
+### 2026-11-23 固定正常STOP矩阵：首轮止于父连接，DRAIN硬件尚未执行
+
+软件06b2aac1df45bca8ff71f4d16777f97f1c89619b，冻结482c132661097cc8b8f682c20a58c03b3ee821df。
+预定G301/T305、G305/T301各一轮；实际只尝试第一轮，**无PCM源、无STOP、无第二轮、
+无补跑**。未取得DRAIN硬件结果，不能把未运行的媒体填成0接收/无线丢失或STOP失败。
+40s为UART观察，源first/last/运行时长均不存在，不报告为持续40s PCM。
+
+本次最早可见边界是普通SLE父连接：
+- G301/node2：CONNECTED id0；本板71,219us后INFO(status2,mtu251)，再3,777us后
+  DISCONNECTED(raw reason28)，stage5报prehost_parent_down(0xfffffffd)。
+- T305/node1：连接API请求到返回本板49us，返回raw0；没有CONNECTED，随后stage4
+  state2/reason0/无有效conn_id，再报同一prehost失败。
+- 两端PARENT_ENTRY_SCOPE used4/cap8，omitted/invalid/zero_clock/ISR均0；callback采样
+  包含IRQ/抢占，copy顺序不是物理事件顺序，不能跨板相减时钟或叫纯API CPU耗时。
+- 无LLCP_BOUND、无IOB READY、无CYCLE_SOURCE/CYCLE_STOP_TAIL/CYCLE_SAMPLE。启动冷
+  NORMAL_STOP_SCOPE1只证明编译/声明被选中，**不是正常STOP运行或完成证明**。
+- 对照submit-sram-20261122-r1第4次原失败：换板后G305也CONNECTED/INFO2/mtu251/
+  reason28，T301无CONNECTED。相似边界不证明相同根因；不把原始28命名MIC/CRC或干扰。
+  当前SDK公开sle_disc_reason_t只列0x10/0x11，不能据它解释0x1c。
+
+原124份工具哈希全部核对，原periodic_body_capture独立重放与本轮原control-result
+逐字段一致，原总体FAIL保留。工具错误“one fresh normal parent/child READY identity
+required”是缺少该前提后的严格拒绝，不是DRAIN判据失败。本批正式回调CRC0、RF CRC0、
+唯一TX-RF-RX关联0，均不能解释为有效PCM测试分母。第一次closeout配方错误地读取了
+parent_entry_prefix不存在的observation_pass键，保留原配方/log；改用该正式读者原有
+complete及全部checks，数据/判据/设备没有重跑。
+
+安全终态：两次应用烧写/nRESET成功；只读13字段/公开池/crypto资源全部静止，credit2、
+CPU运行。两端selected SRAM、06140a0105ffffff策略及整段[230000,3da000)应用读回
+均与冻结候选一致，未halt/强清/恢复旧应用。当前保留G301/node2、T305/node1正常STOP
+候选，但不发布为已验证DRAIN/PCM能力。未得到媒体期栈水位、尾帧时延或长期资源数据，
+不借用前轮3912B或模型17项作为本轮媒体证明。
+
+额外309只读排查：无活动硬件进程后，按已知8db ELF读取stage/mailbox前后快照，
+并完整读回[230000,3d8000)确认旧node1签名+padding SHA
+f30d59a6c9daa031b687b56e1f0547042a5fac8bcff49edaf677302ebd0a8ab3。
+CPU前后running；stage98稳定，对应该确切源码的终态直接return；mailbox seek_stopped1、
+connected0/down1稳定。没有复位/暂停/改写309或操作E310，也未改任何物理接线。
+这只说明**检查时**旧应用不在扫描/连接流程，不能倒推本轮失败时绝无第三板无线影响，
+也不能凭固定地址相同就认定309抢连。原8db证据与备份继续保留。
+
+复用prehost_failure_evidence.initial_timeout_linked核当前G ELF的原reason28比较指令/
+caller/FUNC/ROM时钟调用契约，输出initial-timeout-static-contract.json。当前自然失败
+没有捕获原比较操作数；不能将早先人为对端不可用/断点诊断移作此轮根因证明。
+下一先补自然初始ACB失败的原生前清理证据（实际caller、代次/身份、原时钟比较、
+已有descriptor/窗口状态），以有界复制和退休后输出接到现有parent工具；不盲改
+6×interval/公共timeout、不强清、不改r1/cache/credit/无线，不重做已撤回project3。
+随后再执行正常DRAIN硬件，既有AUTO/高格式低时延/安全恢复/SLE/长测等仍未完成。
+
+证据根 artifacts/ws63-audio/normal-stop-20261123-r1，包含软件17实际C/175工具、
+旧4formal重放、两SDK/source/ELF/预算，固定计划/flash/UART/原FAIL/完整运行读回、
+hardware-closeout与历史前缀对照、third-board-readonly、清理回执和全部失败日志。
+每条原命令在SDK driver/manifest、round-01.json及相应process记录；归档driver为
+一次性配方，只能复制到新输出目录复现，不在原根重跑覆盖证据。
+
+索引封存2364文件/262689153B，952份C/H匹配软件提交；索引SHA256
+`488bcd0dfcd2f15094f0247c62510a37d544b67d92a1aa6facc81418e727e3af`，全部再核验。此前source-core-entry的2552输入
+也逐一复核未变；临时构建清理没有删除原始证据。goal保持ACTIVE、M0～M5未完成。
