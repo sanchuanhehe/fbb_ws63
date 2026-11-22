@@ -7794,3 +7794,11 @@ UNKNOWN8、blocked8、STOP5、Host准入35、OTHER13、派发24分别分账，14
 下一追core/backend内同帧持有与IRQ/抢占，保持全部准入/安全检查及参数，不跳过RX。
 证据source-core-entry-20261123-r1，索引49688d138768c89404aac68719a84093a09c0570e27a26fe6616b5727460f4cb。
 详见source-host-job-budget.md；RF/校准E2E/安全恢复/SLE/高格式低时延/AUTO/长测仍未完成。
+
+2026-11-23 正式PSK4M MEDIA正常本地主动STOP入口（尚未硬件）
+复核已撤回的project3，不重复。现有core/peer DRAIN保留，新增默认OFF --pcm-normal-stop
+解开T-client角色/MEDIA与CANCEL2构建策略耦合，仍严格原secure retained relay所有者。
+17相关实际C ASan/UBSan/LSan+175工具通过，4原端点formal JSON新读者重放相同；SDK/
+实板待冻结，不将编译声明算排空通过。下一两角色各一轮、每端两段3s/观察40s、0retry，
+不动PCM/cache/r1/2ms/credit/源相位/无线。原CANCEL尾16、过期、Host迟到、UNKNOWN与
+原总体FAIL保留。详stop-tail-policy.md；全goal未完成。

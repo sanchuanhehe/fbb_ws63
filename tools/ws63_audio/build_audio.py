@@ -1067,6 +1067,7 @@ def main():
     p.add_argument('--pcm-period-switch',action='store_true',help='with --pcm-reconfigure: experimental10/20/10ms normal configuration on one parent; not hardware acceptance')
     p.add_argument('--pcm-reconfigure',action='store_true',help='two same-format10ms streams separated by normal READY CONFIGURE and passive parent retention; experimental')
     p.add_argument('--pcm-restart',action='store_true',help='with --pcm-session: two 1s streams separated by real STOP/START, no intermediate reset')
+    p.add_argument('--pcm-normal-stop',action='store_true',help='explicit retained secure BODY MEDIA normal STOP: both endpoints use existing bounded DRAIN; excludes local CANCEL and injected faults')
     p.add_argument('--pcm-stop-cancel',action='store_true',help='explicit normal restart exercise: local initiating endpoint uses public CANCEL; peer STOP keeps DRAIN, no protocol field or recovery override')
     p.add_argument('--pcm-stop-sink-node',type=int,choices=(1,2),help='controlled negative: delay the first nonmissing DRAIN tail consumer once per stream on this node, no policy/limit change')
     p.add_argument('--pcm-stop-sink-delay-us',type=int,help='with --pcm-stop-sink-node:101000..500000 in whole milliseconds; default120000; actual return time is measured')
@@ -1166,7 +1167,7 @@ def main():
     if a.pcm_body_periodic:
         defaults=vars(p.parse_args([a.name]));allowed={'name','artifact_root','control_node','service_db','service_properties','service_config','pcm_body_media_update','iob_media_update','pcm_tx_reject_cost','pcm_input_single_lock','pcm_body_psk4m','pcm_psk4m','pcm_rx_clock_trace','pcm_rx_clock_budget','pcm_rx_controller_clock','pcm_rx_last_good','native_cancel_source',
             'service_channel','pcm_session','startup_policy','iob_open_lead_events','parent_timeout_ms','pcm_duration_ms',
-            'pcm_idle_timeout','pcm_source_slack','pcm_source_trace_defer','pcm_defer_source_arm','pcm_publish_atomic','pcm_tx_controller_first','pcm_internal_handoff','pcm_prepared_tx_first','pcm_body_periodic','pcm_body_due_first','pcm_stop_cancel','pcm_client_radio_role','pcm_host_continuation','pcm_controller_clock_capture','pcm_controller_clock_use','pcm_relay_source','pcm_post_tx_cost','pcm_source_handoff','pcm_restart','pcm_tx_checked_copy','pcm_rx_checked_copy','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us','pcm_pre_tx_ingress','pcm_tx_native_frontier','pcm_source_priority','pcm_body_control_service','pcm_tx_irq_cost','pcm_ready_project','pcm_host_stages','pcm_host_history'}
+            'pcm_idle_timeout','pcm_source_slack','pcm_source_trace_defer','pcm_defer_source_arm','pcm_publish_atomic','pcm_tx_controller_first','pcm_internal_handoff','pcm_prepared_tx_first','pcm_body_periodic','pcm_body_due_first','pcm_stop_cancel','pcm_normal_stop','pcm_client_radio_role','pcm_host_continuation','pcm_controller_clock_capture','pcm_controller_clock_use','pcm_relay_source','pcm_post_tx_cost','pcm_source_handoff','pcm_restart','pcm_tx_checked_copy','pcm_rx_checked_copy','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us','pcm_pre_tx_ingress','pcm_tx_native_frontier','pcm_source_priority','pcm_body_control_service','pcm_tx_irq_cost','pcm_ready_project','pcm_host_stages','pcm_host_history'}
         allowed.add('pcm_tx_mcs')
         allowed.add('pcm_fault_live')
         allowed.add('native_event_source')
@@ -1227,9 +1228,9 @@ def main():
     if a.pcm_body_due_first and not (a.pcm_body_periodic and a.pcm_restart and a.pcm_relay_source and
             a.pcm_ready_project and not a.pcm_host_continuation and not a.pcm_controller_clock_use and not a.pcm_body_control_service):
         p.error('--pcm-body-due-first requires original retained relay/ready BODY')
-    if a.pcm_client_radio_role and not (a.pcm_body_periodic and a.pcm_stop_cancel and a.pcm_restart and
+    if a.pcm_client_radio_role and not (a.pcm_body_periodic and (a.pcm_stop_cancel or a.pcm_normal_stop) and a.pcm_restart and
             a.pcm_relay_source and a.pcm_ready_project and not a.pcm_host_continuation and not a.pcm_controller_clock_use):
-        p.error('--pcm-client-radio-role requires original retained relay/ready BODY CANCEL')
+        p.error('--pcm-client-radio-role requires original retained relay/ready BODY with explicit CANCEL or normal STOP')
     if a.pcm_body_periodic and a.pcm_stop_cancel and not (a.pcm_restart and a.pcm_relay_source and
             a.pcm_ready_project and not a.pcm_host_continuation and not a.pcm_controller_clock_use):
         p.error('BODY local CANCEL requires the original retained relay/ready baseline; excludes clock/Host continuation experiments')
@@ -1305,12 +1306,15 @@ def main():
         p.error('checked RX/source handoff composition requires the existing retained MEDIA relay')
     if a.pcm_body_media_update and not (a.pcm_body_restart and a.pcm_secure and a.parent_fresh_pair and
         a.pcm_source_priority and a.pcm_relay_source and a.pcm_source_handoff and a.pcm_ready_project and
-        a.pcm_tx_checked_copy and a.pcm_stop_cancel and a.pcm_client_radio_role=='T' and
+        a.pcm_tx_checked_copy and (a.pcm_stop_cancel or a.pcm_normal_stop) and a.pcm_client_radio_role=='T' and
         a.pcm_duration_ms==3000 and a.pcm_body_host_budget_us==2000 and
         not any((a.pcm_body_due_first,a.pcm_host_continuation,a.pcm_body_control_service,a.pcm_tx_block_start,
             a.pcm_controller_clock_use,a.pcm_crypto_identity_cache)) and
         (not a.pcm_rx_checked_copy or a.pcm_rx_handoff_copy)):
-        p.error('BODY MEDIA requires exact retained3000ms secure T-client relay/ready/CANCEL baseline; other candidates excluded')
+        p.error('BODY MEDIA requires exact retained3000ms secure T-client relay/ready explicit STOP baseline; other candidates excluded')
+    if a.pcm_normal_stop and (not a.pcm_body_media_update or a.pcm_stop_cancel or a.pcm_recovery or
+            a.pcm_stop_sink_node or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node or a.pcm_wrong_key_role is not None):
+        p.error('--pcm-normal-stop requires exact retained secure BODY MEDIA,excludes CANCEL/fault/slow fixtures')
     if a.pcm_body_restart and not (a.pcm_secure and a.parent_fresh_pair and a.pcm_source_priority and
         a.pcm_rx_admission_trace and a.pcm_body_host_budget_us==2000 and
         a.pcm_layout_capture and a.pcm_tx_envelope and a.pcm_rx_envelope and
@@ -1667,6 +1671,7 @@ def main():
     env['WS63_AUDIO_PCM_RETAINED_RESTART']=str(int(a.pcm_retained_restart))
     env['WS63_AUDIO_PCM_RESTART']=str(int(a.pcm_restart))
     env['WS63_AUDIO_PCM_STOP_CANCEL']=str(int(a.pcm_stop_cancel))
+    env['WS63_AUDIO_PCM_NORMAL_STOP']=str(int(a.pcm_normal_stop))
     env['WS63_AUDIO_PCM_STOP_SLOW_NODE']=str(a.pcm_stop_sink_node or 0)
     env['WS63_AUDIO_PCM_STOP_SLOW_US']=str(a.pcm_stop_sink_delay_us or 0)
     env['WS63_AUDIO_PCM_TIMED_RESTART']=str(int(a.pcm_timed_restart))
@@ -1884,6 +1889,8 @@ def main():
         raise RuntimeError('linked post-retirement media witness revision mismatch')
     if (b'STOP_CANCEL_SCOPE version=2 ' in raw.read_bytes())!=a.pcm_stop_cancel:
         raise RuntimeError('linked local CANCEL exercise mismatch')
+    if (b'NORMAL_STOP_SCOPE version=1 ' in raw.read_bytes())!=a.pcm_normal_stop:
+        raise RuntimeError('normal STOP compiled marker mismatch')
     if (b'STOP_SLOW_SCOPE version=1 ' in raw.read_bytes())!=bool(a.pcm_stop_sink_node):
         raise RuntimeError('linked controlled slow STOP consumer mismatch')
     if (b'ZERO_SCOPE version=1 ' in raw.read_bytes())!=(a.pcm_zero_trace or a.pcm_default_zero_trace):
@@ -2556,6 +2563,7 @@ def main():
         'pcm_stop_admission_version':2 if a.pcm_session else 0,
         'pcm_stop_tail_version':1 if a.pcm_session else 0,
         'pcm_stop_cancel_version':2*int(a.pcm_stop_cancel),
+        'pcm_normal_stop_version':int(a.pcm_normal_stop),
         'pcm_application_radio_role_version':int(bool(a.pcm_client_radio_role)),
         'pcm_client_radio_role':{'G':0,'T':1}.get(a.pcm_client_radio_role,-1),
         'pcm_stop_slow_version':int(bool(a.pcm_stop_sink_node)),

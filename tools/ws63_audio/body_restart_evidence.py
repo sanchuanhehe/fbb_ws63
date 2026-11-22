@@ -21,6 +21,18 @@ def stop_policy(data,node,tail,mode):
     return dict(selected=False,checks=checks,observation_pass=all(checks.values()),full_acceptance=False)
 
 
+def normal_stop_observation(data,build,node,tail):
+    from application_radio_role import normal_stop_policy
+    version=normal_stop_policy(build);marker=b'[AUDIOPCM] NORMAL_STOP_SCOPE '
+    if not version:return dict(selected=False,observation_pass=marker not in data,full_acceptance=False)
+    record=_row(data,'NORMAL_STOP_SCOPE','version node local_policy peer_policy streams irq','PCM')
+    records=[x.get('record') for x in tail.get('cycles',[])]
+    checks=dict(one_marker=data.count(marker)==1 and bool(record) and record==dict(version=1,node=node,local_policy=0,peer_policy=0,streams=2,scope='existing-bounded-drain-retained-channel',irq=0),
+        no_cancel_marker=b'[AUDIOPCM] STOP_CANCEL_SCOPE ' not in data,
+        actual_two_drains=len(records)==2 and all(r and r['policy']==0 for r in records))
+    return dict(selected=True,record=record,checks=checks,observation_pass=all(checks.values()),full_acceptance=False,
+        scope='declared local/peer policy and actual two STOP records;tail deadlines/contents/native quiet/restart verified separately')
+
 def observation(data,build,node):
     if body_restart_policy(build)!=1 or type(node) is not int or node not in (1,2):
         raise ValueError('explicit typed retained BODY restart and node required')
@@ -34,6 +46,7 @@ def observation(data,build,node):
     tail=cycle_tails(data,windows)
     cancel=build.get('pcm_stop_cancel_version',0)
     policy=stop_policy(data,node,tail,cancel)
+    normal_stop=normal_stop_observation(data,build,node,tail)
     journal=control_journal_observation(data,windows,[],version=2,baseline=True)
     reject_version=cycle_tx_reject_policy(build)
     reject_archive=cycle_tx_reject_observation(data,windows,native['records']['CYCLE_TRANSPORT'],reject_version) if reject_version or b'[AUDIOPCM] CYCLE_TX_REJECT ' in data else None
@@ -80,6 +93,7 @@ def observation(data,build,node):
     if reject_archive:checks['stopped_tx_reject_archive']=reject_archive['observation_pass']
     if distribution:checks['source_distribution']=distribution['observation_pass']
     if core_entry:checks['source_core_entry']=core_entry['observation_pass']
+    if normal_stop['selected'] or b'[AUDIOPCM] NORMAL_STOP_SCOPE ' in data:checks['normal_STOP']=normal_stop['observation_pass']
     streams=[]
     for w,rx,source in zip(windows,timing['records']['CYCLE_RX'],timing['records']['CYCLE_SOURCE']):
         streams.append(dict(generation=w['generation'],generated=source['generated'],first_us=source['first_us'],
@@ -92,5 +106,6 @@ def observation(data,build,node):
         **({'stopped_tx_reject_archive':reject_archive} if reject_archive else {}),
         **({'source_distribution':distribution} if distribution else {}),
         **({'source_core_entry':core_entry} if core_entry else {}),
+        **({'normal_STOP':normal_stop} if normal_stop['selected'] or b'[AUDIOPCM] NORMAL_STOP_SCOPE ' in data else {}),
         declared_source_duration_ms=service_duration_ms(build),
         full_acceptance=False,second_stream_raw_capture=False,standard_RF_proven=False,calibrated_E2E_proven=False)

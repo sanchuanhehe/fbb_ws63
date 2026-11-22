@@ -44,6 +44,9 @@
 #ifndef WS63_AUDIO_PCM_STOP_CANCEL
 #define WS63_AUDIO_PCM_STOP_CANCEL 0
 #endif
+#if defined(WS63_AUDIO_PCM_NORMAL_STOP) && (WS63_AUDIO_PCM_STOP_CANCEL || !defined(WS63_AUDIO_PCM_BODY_RESTART))
+#error Normal STOP requires retained BODY and excludes CANCEL
+#endif
 #if WS63_AUDIO_PCM_STOP_CANCEL && (!WS63_AUDIO_PCM_RESTART || WS63_AUDIO_PCM_RECONFIGURE)
 #error "Explicit local CANCEL exercise requires normal STOP/START reuse"
 #endif
@@ -1494,6 +1497,9 @@ audio_result audio_pcm_endpoint_init_format(audio_context *context,unsigned node
 #if WS63_AUDIO_PCM_STOP_CANCEL
     osal_printk("[AUDIOPCM] STOP_CANCEL_SCOPE version=2 node=%u local_policy=%u peer_policy=0 streams=2 scope=local-initiator-only irq=0\r\n",
         node,node==1?1u:0u);
+#endif
+#ifdef WS63_AUDIO_PCM_NORMAL_STOP
+    osal_printk("[AUDIOPCM] NORMAL_STOP_SCOPE version=1 node=%u local_policy=0 peer_policy=0 streams=2 scope=existing-bounded-drain-retained-channel irq=0\r\n",node);
 #endif
 #ifdef WS63_AUDIO_PCM_STOP_SLOW_NODE
     osal_printk("[AUDIOPCM] STOP_SLOW_SCOPE version=1 node=%u target=%u configured_us=%u streams=2 trace=1 scope=controlled-task-consumer irq=0\r\n",

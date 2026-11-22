@@ -1056,3 +1056,54 @@ Host取出→条件投影/准入→派发→sink链的等待与相位判别，�
 报告，但不回改本轮FAIL。RF唯一封装/E310仍309、Hi3322/3372/GT-TE互通、校准
 E2E、安全/异常自动恢复、普通SLE完整新回归、高格式低时延/AUTO、长测及M0～M5
 均未完成。当前不是工程目标完成声明。
+
+## 2026-11-23 当前 PSK4M MEDIA 的显式正常 STOP 入口
+
+接续 d44e6f77。原1635主机与source-core-entry两角色实板结果保留：1266正式=
+1250消费+16本地CANCEL尾取消，原总体2/2 FAIL。不能把取消帧改作排空或成功消费。
+复核历史后，project3去重已实测撤回，不重新实现/重复其矩阵；当前仍没有证据可删掉
+live父连接/安全/资源核查。Host等待、UNKNOWN、RF/身份和高格式/AUTO问题继续保留。
+
+这次缺口是**构建策略耦合**，不是缺少DRAIN算法：现有core默认audio_request(STOP)
+已是有界DRAIN，正常peer STOP也保持DRAIN；T客户端的当前retained/relay/PSK4M/MEDIA
+组合却被build_audio、component.cmake及paired profile强制要求CANCEL2，不能从同一
+正式入口运行正常本地主动DRAIN。此前G服务端13尾帧实测排空的范围不能移植到该T
+客户端。新增默认OFF `--pcm-normal-stop`，显式选择这个原有正常路径；应用仍提交纯
+PCM、正常标准STOP报文不变，不改r1/缓存/2ms/credit、源相位、无线或控制优先级。
+
+入口仍只允许原secure fresh-pair/T-client/retained BODY MEDIA/relay/ready owner；
+与CANCEL、slow sink、错误密钥及故障注入互斥。原--pcm-stop-cancel及旧DRAIN构建
+保持原范围。CMake重复检查且endpoint编译拒绝NORMAL+CANCEL或无BODY_RESTART。
+没有再造STOP状态机/队列/SDU头，也没有把STOP当RELEASE。构建metadata/成对选择新增
+`pcm_normal_stop_version=1`；冷NORMAL_STOP_SCOPE只声明两端policy0及两个流，实际
+DRAIN、期限/消费、native quiet/关联、再次START和最终RELEASE仍由原独立记录证明。
+版本0缺该marker/输出，4个原端点formal JSON用新读者重放逐字段完全相等，原FAIL不变。
+
+验证：17项实际C ASan/UBSan/defaultLSan通过，其中新增4种应用节点×无线角色的
+完整 endpoint→native RX FIFO→拆头重组→周期→正式回调→sink→非空DRAIN→复用START
+→RELEASE组合；另保留原CANCEL、普通DRAIN、慢sink/超时及credit测试。时钟、peer、
+Controller/TX、timer/security/retirement仍各为边界夹具，非MCU/空口。175工具测试
+覆盖成对/非法组合、未声明DRAIN拒绝、缺失/错误/重复冷marker、实际CYCLE策略不符、
+旧CANCEL/ROLE/MEDIA回归；不以声明或请求接受算排空通过。
+
+证据 `artifacts/ws63-audio/normal-stop-20261123-r1/`。初次C夹具误引仅CANCEL定义
+的prior_cancel变量，编译失败原样保留，改为正常路径累计取消必须0后同配置通过。
+SDK/硬件尚待后继候选冻结。预定两角色各一轮、每端两段名义3s、40s只观察、0retry；
+与当前core-entry候选唯一业务策略差异为本地主动CANCEL→正常DRAIN。发生原生/控制/
+内容/排空期限/资源故障则保留证据并停止后续轮次，不强清、不修改门槛或追加试验。
+
+临时盘维护：沙箱出现EDQUOT（可见tmpfs当时仍有6.1GiB，未证明是总容量耗尽）。
+确认没有构建/设备进程或/proc cwd/exe/fd引用后，删除本任务可重建的
+/tmp/ws63-native-prep-sram-clang：10874文件/1885582658B，先保存CMake/CTest配置与
+cleanup/receipt.json；原1635结果、source-core-entry封存及所有固件/UART/IQ未删除。
+清理后沙箱可用。本轮仅重建受影响的17项相关C测试，不重复未修改core的完整矩阵。
+
+复现（只操作主机）：
+```
+PYTHONPATH=tools/ws63_audio python3 -m unittest test_normal_stop test_application_radio_role test_body_media_update test_body_restart_evidence test_body_stop_cancel
+cmake -S src/application/ws63/ws63_audio -B /tmp/ws63-normal-stop-clang -DCMAKE_C_COMPILER=clang -DAUDIO_SANITIZERS=ON -DAUDIO_NATIVE_PREP_SRAM=ON
+cmake --build /tmp/ws63-normal-stop-clang --target test_body_pcm_retained_normal_application_secure test_body_pcm_retained_cancel_application_secure test_body_pcm_retained_application_secure test_stop_tail test_pcm_stop_policy test_pcm_stop_slow_1 test_pcm_stop_slow_2 test_tx_flush -j8
+ctest --test-dir /tmp/ws63-normal-stop-clang -R 'retained_normal_body_pcm|retained_cancel_body_pcm|retained_body_pcm_restart_application_secure|normal_stop_tail_drain|public_pcm_explicit_cancel|public_pcm_controlled_slow|tx_control_drain' --output-on-failure -j4
+```
+正常DRAIN不是精准共同最后SDU/同步停止；故障/断链/抢占仍用立即取消和真实安全退休。
+M0～M5、高格式低时延、完整AUTO、安全恢复/SLE/长测和全部原质量门槛继续ACTIVE。

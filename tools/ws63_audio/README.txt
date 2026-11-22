@@ -9297,3 +9297,14 @@ remaining unknowns and seal. Archived raw drivers are one-shot recipes: NEVER
 rerun them in their original artifact root; use fresh paths and a newly frozen
 fixed device plan. Read-only core_policy/core_observation/core_linked and tests
 have no device effect. No RF/latency/quality or M0-M5 completion claim.
+
+2026-11-23 explicit normal STOP on retained BODY MEDIA
+--pcm-normal-stop selects existing bounded DRAIN for the current secure retained
+T-client relay/ready MEDIA configuration, excludes --pcm-stop-cancel and injected
+fault/slow modes. DefaultOFF; no wire/header/clock/cache/credit change. Same
+build_audio/control_campaign commands and dependencies; they DO flash/reset/run
+only via the previously documented device tools. Version1 metadata is paired;
+NORMAL_STOP_SCOPE is a cold declaration,not completion. Existing CYCLE_STOP_TAIL,
+retained identity/source/formal/sink/native resource readers remain authoritative.
+Read-only tests/readers: PYTHONPATH=tools/ws63_audio python3 -m unittest test_normal_stop
+Actual C/reproduce/fixture boundaries: docs/ws63_audio/stop-tail-policy.md.

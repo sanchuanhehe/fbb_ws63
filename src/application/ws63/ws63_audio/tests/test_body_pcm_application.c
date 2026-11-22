@@ -224,6 +224,12 @@ static void drive_stream(unsigned node,unsigned stream_index)
 #else
     assert(core.stats.consumed-prior_consumed==99);
 #endif
+#ifdef WS63_AUDIO_PCM_NORMAL_STOP
+    audio_stop_status normal;assert(audio_get_stop_status(&core,&normal)==AUDIO_OK);
+    assert(normal.policy==AUDIO_STOP_DRAIN && normal.channel_associated && normal.native_quiet &&
+        normal.eligible && normal.consumed==normal.eligible && !normal.expired && !normal.cancel_after &&
+        !normal.tail_result && !core.stats.rx_cancel_after);
+#endif
 #ifdef WS63_TEST_REAL_NATIVE_RX
     ws63_native_rx_custody native_after;assert(ws63_native_iob_rx_custody_read(&native_after)==AUDIO_OK);
     const unsigned extra=
