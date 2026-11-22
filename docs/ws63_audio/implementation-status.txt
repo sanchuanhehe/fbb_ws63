@@ -4701,3 +4701,13 @@ STOP取消18/补零1063；1369安全退休UNCONFIRMED。32有界CRC、124冻结�
 LA未动、RF同包0。1633C消毒器/159工具/双SDK与硬件分账；详source-host-job-budget.md。
 全量阶段边际分布不恢复逐帧联合时序，旧FAIL及UNKNOWN10/原生错误12各自保留。
 高格式低时延/AUTO/安全恢复/SLE/标准RF/第三方/逐次补零/完整STOP和长测/M0～M5未完成。
+
+2026-11-23 同ticket源→flush→收集/原生边界→Host返回复核：原2角色记录重放各124
+冻结观察器/质量FAIL完全一致。16个末源前4联合现场=9底层接受+5 native前跨cutoff+
+2未进入native；后者在claim时已晚439/590us，前5选择阶段与IRQ47记录区间重叠
+511～560us。不能据此把全部等待算CPU或把全部拒绝/补零归因该中断。工具复用旧
+source_distribution_evidence，71工具测试覆盖身份/区间/缺证/历史一致性/不覆盖。
+不新增测量、SDK或硬件轮次，不更改媒体/参数/门槛。原2422源、1292正式交付、1274
+消费、18 STOP取消、1063补零及UNCONFIRMED保持旧结果；本阶段不是交付率修复。
+当前仍新P T301/G305且静止；下一实际IRQ事件/guard及pre-claim工作最小整改。
+详source-host-job-budget.md和source-critical-path-20261123-r1，整体goal ACTIVE。

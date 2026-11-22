@@ -9231,3 +9231,24 @@ FAIL retained. Weighted local generation102us,flush2215us;not CPU/per-refusal or
 future bounds. Source-populations/result-summary and frozen observers retained
 under artifacts/source-distribution-*. Do not execute archived device drivers
 for read-only reproduction. All QoS/security/RF/long-test requirements remain.
+
+The same module also provides an EXPLICIT offline critical-path command:
+  PYTHONPATH=tools/ws63_audio:artifacts/ws63-audio/wire-codec-hardware-20261121-r1/external-readonly-deps python3 tools/ws63_audio/source_distribution_evidence.py CAMPAIGN --output NEW.json
+Dependencies: Python3,the existing BODY evidence modules and their pinned local
+wire-codec read-only dependencies. Inputs are an existing source-distribution1
+campaign,its raw UART/build inputs,frozen observer copies and original result.
+It verifies frozen tool hashes and requires serialized normal-reader replay to
+equal the retained result (including FAIL),then joins ONLY identical parent,
+source generation,ticket and source post. No flash/reset/device access or SDK
+build. Existing output is refused; missing intersections remain explicit.
+Outputs: source/flush/receipt/clock/selection/native/return wall intervals,
+signed margins to the ORIGINAL conditional cutoff,and saved maximum IRQ/task
+overlaps. A maximum overlap0 is NOT zero IRQ/task residence in that phase.
+IRQ and away-task residence can overlap;do not add them or call the residual CPU.
+Coverage is LAST-source first4 jobs intersected with separate bounded TX prefixes,
+not all jobs or marginal-histogram reconstruction. Unmeasured cost stays null.
+Source-prefix completeness,local native acceptance,RF result,formal application
+delivery and quality remain separate. No legacy normal-observer output changes.
+Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_source_distribution_evidence test_source_flush_evidence test_tx_accept_prefix test_service_timing_evidence
+Actual two-role replay/16 exact joins is documented in source-host-job-budget.md;
+it adds0 hardware rounds and preserves both original full-quality failures.

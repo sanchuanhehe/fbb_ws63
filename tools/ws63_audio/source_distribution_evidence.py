@@ -84,3 +84,150 @@ def linked(build):
     if not all(checks.values()):raise ValueError('source distribution call witness failed: '+repr(checks))
     return dict(scope='selected actual ELF record/getter/return witnesses only; source timestamps precede added bookkeeping,not full CFG/latency bound',checks=checks,
         functions={n:{k:bodies[n][k] for k in ('address','size')} for n in names},allowed_record_edges=allowed,full_acceptance=False)
+
+
+def critical_path(timing):
+    """Join existing bounded observers, never nearby tickets or marginal maxima.
+
+    Input is the normal periodic reader's normalized result. The command below
+    independently replays that reader before using it. Missing intersections
+    are explicit coverage gaps, not zero waits or evidence of a failed SDU.
+    """
+    errors=[];joined=[];unmatched=[]
+    try:
+        names=('source_flush','accepted_tx_prefix','native_tx_frontier','receipt','irq_cost','rejected_tx_cost')
+        if any(not isinstance(timing[n],dict) or timing[n].get('observation_pass') is not True for n in names):
+            raise ValueError('original bounded owner/clock readers must pass')
+        flush=timing['source_flush'];scope=flush['record'];parent=scope['parent'];generation=scope['generation']
+        def exact_index(rows,key):
+            out={}
+            for row in rows:
+                k=key(row)
+                if k in out:raise ValueError('duplicate bounded identity')
+                out[k]=row
+            return out
+        accepted=exact_index(timing['accepted_tx_prefix']['records'],lambda q:q['ticket'])
+        rejected=exact_index(timing['native_tx_frontier']['samples'],lambda q:q['rejection']['ticket'])
+        if set(accepted)&set(rejected):raise ValueError('one ticket cannot be accepted and rejected')
+        receipts=exact_index((q['record'] for q in timing['receipt']['samples']),lambda q:q['ticket'])
+        costs={}
+        for name in ('irq_cost','rejected_tx_cost'):
+            for ticket,q in exact_index(timing[name]['records'],lambda q:q['ticket']).items():
+                if ticket in costs:raise ValueError('duplicate cost owner')
+                costs[ticket]=q
+        seen=set()
+        for prefix in flush['prefix']:
+            f=prefix['record'];j=prefix['job'];ticket=f['ticket']
+            if ticket in seen or any(j[k]!=f[k] for k in ('parent','generation','post','index','ticket')) or \
+                    f['parent']!=parent or f['generation']!=generation or f['irq'] or j['irq'] or j['valid']!=1:
+                raise ValueError('source/flush identity mismatch')
+            seen.add(ticket)
+            a=accepted.get(ticket);d=rejected.get(ticket)
+            if a is None and d is None:
+                unmatched.append(dict(parent=parent,generation=generation,ticket=ticket,post=f['post'],
+                    reason='OUTSIDE_SAVED_TX_PREFIXES'));continue
+            r=receipts.get(ticket)
+            if not r or r['parent']!=parent or r['stream']!=generation or r['irq'] or r['kind']!=int(d is not None):
+                raise ValueError('same-ticket complete SDU receipt required')
+            if a is not None:
+                h=a['header'];n=a['native'];selected=h['selected_us'];finished=h['finished_us'];observed=a['clock']['observed_us'];result=0
+                if h['parent']!=parent or h['generation']!=generation or a['receipt']!=r:
+                    raise ValueError('accepted prefix/receipt owner mismatch')
+                classification='LOCAL_NATIVE_ACCEPTED_NOT_AIR_RESULT'
+            else:
+                h=d['rejection'];n=d.get('native');selected=d['frontier']['selected_us'];finished=h['finished_us'];observed=h['observed_us'];result=h['result']
+                if h['generation']!=parent or h['source_generation']!=generation or h['generated_us']!=j['generated_us']:
+                    raise ValueError('rejected prefix/source owner mismatch')
+                classification=d.get('native_classification',d['classification'])
+            if r['result']!=result or r['observed_us']!=observed:
+                raise ValueError('receipt/result/clock contradiction')
+            parts=prefix['intervals_us'];flush_begin=f['backend_us']-parts['session_refresh']
+            points=[('due',j['due_us']),('generation_complete',j['generated_us']),('Host_entry',j['host_enter_us']),
+                ('flush_entry',flush_begin),('session_refresh_done',f['backend_us']),('SDU_claim_before',r['before_us']),
+                ('SDU_claim_after',r['after_us'])]
+            if a is not None:
+                points.extend((('clock_transaction_before',a['clock_window']['begin_us']),('clock_transaction_after',a['clock_window']['end_us'])))
+            points.append(('clock_observed',observed))
+            if selected:points.append(('selection_done',selected))
+            if n and n['valid']:
+                if (n.get('native_generation',n['generation'])!=parent or n.get('native_source',n['source_generation'])!=generation or
+                        n.get('native_ticket',n['ticket'])!=ticket or n['irq']):raise ValueError('native identity mismatch')
+                points.extend((k,n[k]) for k in ('enter_us','locked_us','eligible_us','copied_us','published_us','unlock_us') if n[k])
+            points.extend((('backend_submit_return',finished),('TX_drain_return',f['tx_us']),('BODY_RX_return',f['rx_us']),
+                ('flush_return',f['rx_us']+parts['core_fallback_and_return']),('Host_exit',j['host_exit_us'])))
+            if any(type(v) is not int or not 0<v<2**64 for _,v in points) or any(y[1]<x[1] for x,y in zip(points,points[1:])):
+                raise ValueError('same-source timeline is not ordered')
+            intervals=[dict(begin=x[0],end=y[0],begin_us=x[1],end_us=y[1],wall_us=y[1]-x[1]) for x,y in zip(points,points[1:])]
+            if r['assigned']:
+                for v in intervals:v['remaining_to_original_cutoff_us']=r['cutoff_us']-v['end_us']
+            cost=costs.get(ticket);measured=bool(cost and cost.get('measured',True))
+            if cost is None:raise ValueError('selected TX prefix has no cost coverage record')
+            if measured:
+                c,m,t=(cost[k] for k in ('cost','maximum','task'))
+                for q in (c,m,t):
+                    if q['parent']!=parent or q['generation']!=generation or q['ticket']!=ticket or q['irq']:
+                        raise ValueError('cost/source identity mismatch')
+                from service_timing_evidence import irq_cost_integrity
+                irq_cost_integrity(c,m,t)
+                if not r['after_us']<=c['begin_us']<=observed<=c['end_us']==finished:
+                    raise ValueError('cost window is not this submit')
+                for v in intervals:
+                    # Only the saved MAXIMUM interval is attributable to a
+                    # particular phase. Other IRQ/task residence is not located.
+                    for name,q in (('maximum_IRQ_overlap_us',m),('maximum_task_overlap_us',t)):
+                        v[name]=max(0,min(q['end_us'],v['end_us'])-max(q['begin_us'],v['begin_us']))
+                cost_window=dict(begin_us=c['begin_us'],end_us=c['end_us'],outer_IRQ_us=c['total_us'],
+                    task_away_us=t['away_us'],maximum_IRQ=m,maximum_task=t,residence_classes_may_overlap=True)
+            else:cost_window=None
+            joined.append(dict(parent=parent,generation=generation,ticket=ticket,post=f['post'],source_index=f['index'],
+                outcome='accepted' if a else 'rejected',result=result,classification=classification,
+                source_job_wall_us=j['host_exit_us']-j['due_us'],intervals=intervals,
+                original_collection=dict(assigned=r['assigned'],target=r['target'] if r['assigned'] else None,
+                    opening_us=r['opening_us'] if r['assigned'] else None,cutoff_us=r['cutoff_us'] if r['assigned'] else None),
+                cost_measured=measured,cost_window=cost_window))
+        unused=sorted((set(accepted)|set(rejected))-seen)
+    except (ValueError,KeyError,TypeError) as exc:errors.append(str(exc));unused=[]
+    return dict(version=1,records=joined,unmatched_source=unmatched,TX_tickets_outside_source_prefix=unused,
+        errors=errors,observation_pass=not errors,source_prefix_complete=not errors and not unmatched,
+        scope='intersection of LAST source first4 jobs and independent saved TX prefixes;local wall only',
+        full_population=False,CPU_bound=False,physical_bound_verified=False,causation_proven=False,full_acceptance=False)
+
+
+def main():
+    """Offline replay/join only. No device access, reset, flash or media change."""
+    import argparse,hashlib,json
+    from pathlib import Path
+    from service_timing_evidence import periodic_body_capture
+    p=argparse.ArgumentParser(description='Strict same-source flush/TX critical-path join; no hardware operation')
+    p.add_argument('campaign',type=Path);p.add_argument('--output',type=Path,required=True)
+    args=p.parse_args()
+    if args.output.exists():p.error('new output path required')
+    folder=args.campaign;manifest=json.loads((folder/'campaign.json').read_bytes())
+    tools=manifest['periodic_observer_tools']
+    if not tools or any(Path(name).name!=name or hashlib.sha256((folder/name).read_bytes()).hexdigest()!=sha for name,sha in tools.items()):
+        raise ValueError('frozen observer inputs changed')
+    result=periodic_body_capture(folder);original=json.loads((folder/'control-result.json').read_bytes())
+    if json.loads(json.dumps(result))!=original:raise ValueError('normal observer replay differs from retained result')
+    if len(result['boards'])!=2 or set(result['boards'])!=set(manifest['expected_boards']) or \
+            {b['node'] for b in result['boards'].values()}!={1,2}:
+        raise ValueError('two original board identities required')
+    boards={}
+    for serial,b in result['boards'].items():
+        if policy(manifest['expected_boards'][serial])!=1:raise ValueError('explicit source distribution1 campaign required')
+        q=critical_path(b['timing'])
+        expected=manifest['expected_boards'][serial]
+        boards[serial]=dict(node=b['node'],native_role=b['role'],build=expected['build'],image_sha256=expected['image_sha256'],
+            build_manifest_sha256=b['build_manifest_sha256'],selection=b['selection'],
+            source_actual_spans_us=[s['actual_source_span_us'] for s in b['formal']['streams']],critical_path=q)
+    out=dict(version=1,campaign=str(folder.resolve()),campaign_sha256=hashlib.sha256((folder/'campaign.json').read_bytes()).hexdigest(),
+        original_result_sha256=hashlib.sha256((folder/'control-result.json').read_bytes()).hexdigest(),
+        original_quality_pass=original['pass'],original_observer_replay_identical=True,frozen_observer_files_verified=len(tools),
+        boards=boards,observation_pass=all(b['critical_path']['observation_pass'] for b in boards.values()),
+        new_hardware_rounds=0,full_acceptance=False,goal_complete=False)
+    with args.output.open('x') as f:json.dump(out,f,indent=2);f.write('\n')
+    print(json.dumps(dict(output=str(args.output),observation_pass=out['observation_pass'],original_quality_pass=original['pass'],
+        joined=sum(len(b['critical_path']['records']) for b in boards.values()))))
+    return 0 if out['observation_pass'] else 1
+
+
+if __name__=='__main__':raise SystemExit(main())

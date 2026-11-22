@@ -7734,3 +7734,16 @@ Host→flush302、flush2215、flush→返回443us；非纯CPU/逐次拒绝原因
 SRAM/策略/整应用读回匹配。最终新P T301/G305，309/E310/LA不动、RF同包0；静态内存
 和实测峰分开，1633消毒器/159工具/双SDK不当硬件质量。详source-host-job-budget.md及
 source-distribution-20261123-r1；所有高格式低时延/AUTO/协议安全恢复SLE/长测M0～M5仍ACTIVE。
+
+2026-11-23 同源TX关键路径复核（承接afb9a582，无新设备操作）：在原两角色实板记录
+上按parent/源代次/ticket/post严格关联16个末段前缀，9底层接受、5在native前越过
+原收集cutoff、2尚未进入native。5条选择墙钟910～1087us，原IRQ47最大区间与其
+重叠511～560us；另2条在完整SDU claim时已晚439/590us。墙钟/重叠不是纯CPU或
+完整根因，前置区间仍含pre-TX ingress和core工作，不移目标或删除安全复核。
+既有工具source_distribution_evidence新增显式离线join命令，71工具边界测试通过；
+两份原报告/各124冻结工具完整重放一致，原质量FAIL保持。没有新SDK构建/硬件轮次/
+RF采样；不能把复核原16现场写成新实板结果，也不能外推全部2422作业或1053拒绝。
+下一从同一IRQ内实际事件/guard路径和claim前等待找最小实现改动，避免重复编译/
+projection/cache/phase变体；保持当前缓存/r1/2ms/credit/PHY。原协议与高格式低时延/
+AUTO/安全恢复SLE/STOP/RF/逐帧补零/第三方/长测及M0～M5仍未完成。
+详source-host-job-budget.md；原始派生输出source-critical-path-20261123-r1。

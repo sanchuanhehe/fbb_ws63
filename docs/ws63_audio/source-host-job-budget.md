@@ -1864,3 +1864,93 @@ High-format/low-latency/AUTO,standard RF/MCS/same-packet identity,security/recov
 ordinarySLE,full STOP/long cycles,per-zero attribution,third-party and all M0–M5
 requirements remain ACTIVE/incomplete. This stage is evidence progress,not a QoS
 fix or permission to reduce the full objective to timing telemetry.
+
+2026-11-23 — same-ticket flush/collection/IRQ join, no new device operation
+-----------------------------------------------------------------------------
+Entry HEAD afb9a582ba9459fefa27e80e363f0a92413ab28f;no live flash/build/capture/
+OpenOCD process found. Only pre-existing .gitignore and20 tools/iso_probe files
+were dirty/untracked.301/305/309 application-write authorization is retained;
+no device was written/reset/read this stage. Current installed source-distribution
+node1 T301/node2 G305 and their above firmware identities remain unchanged.
+
+The prior exhaustive2422-job histograms cannot supply joint traces. The existing
+LAST-source first4 SOURCE_FLUSH_SAMPLE/SOURCE_JOB_SAMPLE do carry exact source
+post and ticket. source_distribution_evidence.py now explicitly joins these
+with the separate accepted/rejected TX prefixes,complete-SDU receipt and original
+IRQ/task collector. Parent,source generation,ticket,post,results and monotone
+clock boundaries must agree. No adjacent-ticket,slot-number or marginal-maximum
+matching. Separate scopes' samples outside this intersection remain listed.
+No normal BODY observer output/quality contract or firmware behavior changed.
+
+For each joined source,the additive local wall intervals extend from due through
+generation-complete,Host entry,flush/session refresh,complete SDU claim,clock
+observation,selection,native reached boundaries,TX return,BODY RX and Host return.
+Accepted samples also retain actual clock transaction brackets. Signed remaining
+time uses the ORIGINAL selected conditional cutoff,never a fitted/moved target.
+This is neither calibrated physical r1 nor a new standard tolerance.
+Unmeasured IRQ/task cost remains null. Only the saved MAXIMUM IRQ/task intervals
+can be intersected with phases;overlap0 does not prove no other IRQ in that phase.
+IRQ and away-task residence can overlap:do not add their totals or label the
+remaining wall time pure CPU. Native acceptance is not air success or peer receipt.
+
+Actual reuse:control-source-distribution-01-g301 and-02-g305-20261123-r1 retain
+their exact124 frozen observer files each;normal-reader replay serializes exactly
+to both original control-result.json,including full quality FAIL. Four endpoint
+LAST-source scopes provide16 exact joined jobs:9 native accepted,5
+WINDOW_PASSED_BEFORE_NATIVE,2 NOT_SUBMITTED. No source-prefix gap in these16;
+the first source and later jobs are NOT covered by this joint evidence.
+
+|round / T board / ticket|claim-after margin to cutoff,us|clock-observed margin,us|selection wall,us|max IRQ overlap in selection,us|max task overlap,us|
+|---|---:|---:|---:|---:|---:|
+|1 /305 /301|695|479|1049|511|181|
+|1 /305 /303|565|353|922|512|174|
+|1 /305 /304|589|359|1087|560|166|
+|2 /301 /303|579|340|940|513|168|
+|2 /301 /304|681|463|910|532|153|
+
+All five have positive claim/clock margins but negative selection margins
+(-570,-569,-728,-600,-447us) BEFORE native entry. The recorded maximum outer
+IRQ is47,handler0x14d400;its saved interval overlaps the SAME ticket's selection.
+This is observed residence,not proof that the handler caused every rejection or
+that removing it would fit the later native guard/copy/publication budget.
+Task maxima overlap selection153..181us;no additive IRQ+task causality claim.
+T305/ticket302 and T301/ticket302 were already late at claim-after by439/590us,
+respectively. Their first observed cutoff crossing is within session-refresh
+return ->complete-SDU-claim,not native copy. That preceding interval is1101/992us
+and includes pre-TX ingress AND core-before-submit;do not call it pure RX/CPU.
+The same interval in the other14 samples is209..919us,with IRQ/preemption possible.
+No conclusion that every native TX failure has the same mechanism is justified.
+
+Read-only sized ELF inspection resolves0x14d400 to dts_osal_gle_isr (16B),which
+loads a callback from0x183924 and calls indirectly. The linked gle_isr body(184B)
+contains clock acquisition,ISR-queue dispatch through g_gle_isr_process_tbl and
+queue advancement. These are static call/branch witnesses,not the captured PC,
+the indirect target read at the failed frame,per-event attribution or a measured
+cost for any one callback. Preserve that indirect/ROM boundary. Next concrete
+target is the live event/guard work inside IRQ47 and the pre-claim flush interval;
+do not repeat O3/projection/cache/large-IRQ/copy-first variants or remove safety
+checks based on a wall-time residual. Existing bounded event/clock/prepare stamps
+should be reused to distinguish those paths before choosing a minimal change.
+No extra permanent precondition is added to protocol/recovery/RF implementation.
+
+Validation:71 Python tests cover existing TX/flush readers plus exact identity,
+duplicate/conflicting tickets,source/time-domain mismatch,missing intersections,
+unmeasured costs,bad cost windows,changed frozen tools,replay mismatch and refusal
+to overwrite output. Two actual campaign replays yield8 joins each. SDK/native
+code is unchanged:there was no new SDK build or hardware round;prior1633 models,
+two SDKs,two hardware rounds/8 source spans2.985877..3.051676s remain prior evidence,
+not newly executed tests. New RF/CRC/unique-air joins0. Original1292 formal/
+1274 consumed/18 STOP-tail cancelled/1063 zeros,UNCONFIRMED and UNKNOWN remain as
+above. This join closes an evidence gap,not the Host response/QoS problem.
+
+Reproduce into NEW outputs (Python3 plus existing local read-only dependencies):
+  PYTHONPATH=tools/ws63_audio:artifacts/ws63-audio/wire-codec-hardware-20261121-r1/external-readonly-deps python3 tools/ws63_audio/source_distribution_evidence.py artifacts/ws63-audio/control-source-distribution-01-g301-20261123-r1 --output artifacts/ws63-audio/NEW-join01.json
+Repeat with02-g305. Command checks original frozen hashes and serialized replay;
+it has NO device/flash/reset/queue/PCM side effects. Raw derived records/tests/
+sized ELF witnesses and retained-input integrity checks are in
+artifacts/ws63-audio/source-critical-path-20261123-r1. The original3512-input seal
+is preserved. Firmware hashes/build receipts remain in pcm-source-distribution
+config and source-distribution SDK-final-ELF.json;source snapshots identify this
+analysis implementation separately. Full M0–M5/high-format/low-latency/AUTO,
+standard RF identity,security/recovery/SLE,per-zero/STOP and long tests remain
+ACTIVE/incomplete. Nothing in this stage promotes an unvalidated capability.

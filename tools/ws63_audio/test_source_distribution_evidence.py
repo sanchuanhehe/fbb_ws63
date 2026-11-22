@@ -1,5 +1,11 @@
 import unittest
-from source_distribution_evidence import observation,policy
+import copy
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+from unittest.mock import patch
+from source_distribution_evidence import observation,policy,critical_path
 from pcm_profile import periodic_body_capture_profile
 from test_source_handoff import selected
 
@@ -62,6 +68,136 @@ class SourceDistributionTests(unittest.TestCase):
         periodic_body_capture_profile({'23121301':a,'23121305':other})
         # Normal paired owner versions are checked before any RF operation.
         with self.assertRaises(ValueError):periodic_body_capture_profile({'23121301':a,'23121305':dict(other,pcm_source_distribution_version=0)})
+
+
+class CriticalSourcePathTests(unittest.TestCase):
+    def fixture(self):
+        # Use the real independent TX/IRQ parsers; only the source fixture is
+        # synthetic. No board time, cost bound or hardware-quality proof.
+        from test_tx_accept_prefix import irq_fixture
+        from service_timing_evidence import tx_accept_prefix_observation,tx_irq_cost_observation
+        a=tx_accept_prefix_observation(irq_fixture(),7,19,1)
+        irq=tx_irq_cost_observation(irq_fixture(),7,19,1,a)
+        self.assertTrue(a['observation_pass']);self.assertTrue(irq['observation_pass'])
+        prefixes=[]
+        for i,q in enumerate(a['records']):
+            d=i*10000
+            f=dict(slot=i,parent=7,generation=19,post=100+i,index=i,ticket=q['ticket'],backend_us=d+1050,
+                tx_us=d+1600,rx_us=d+1630,irq=0)
+            j=dict(f,due_us=d+800,generated_us=d+900,host_enter_us=d+950,host_exit_us=d+1700,valid=1)
+            prefixes.append(dict(record=f,job=j,intervals_us=dict(session_refresh=70,
+                pre_TX_ingress_and_TX_drain=550,BODY_RX_guard=30,core_fallback_and_return=20),total_us=670))
+        return dict(source_flush=dict(observation_pass=True,record=dict(parent=7,generation=19),prefix=prefixes),
+            accepted_tx_prefix=a,irq_cost=irq,native_tx_frontier=dict(observation_pass=True,samples=[]),
+            rejected_tx_cost=dict(observation_pass=True,records=[]),receipt=dict(observation_pass=True,
+                samples=[dict(record=copy.deepcopy(q['receipt'])) for q in a['records']]))
+
+    def test_exact_exhaustive_timeline_and_maximum_overlap(self):
+        q=critical_path(self.fixture());self.assertTrue(q['observation_pass'],q);self.assertTrue(q['source_prefix_complete'])
+        r=q['records'][0]
+        self.assertEqual(sum(v['wall_us'] for v in r['intervals']),r['source_job_wall_us'])
+        self.assertEqual(r['source_job_wall_us'],900)
+        s=next(v for v in r['intervals'] if v['begin']=='selection_done')
+        self.assertEqual(s['maximum_IRQ_overlap_us'],60)
+        self.assertEqual(r['cost_window']['outer_IRQ_us'],60)
+        self.assertFalse(q['full_population']);self.assertFalse(q['CPU_bound']);self.assertFalse(q['full_acceptance'])
+
+    def test_missing_intersection_is_unknown_coverage_not_zero_or_bad_pair(self):
+        t=self.fixture();t['source_flush']['prefix'][0]['record']['ticket']=1000;t['source_flush']['prefix'][0]['job']['ticket']=1000
+        q=critical_path(t);self.assertTrue(q['observation_pass']);self.assertFalse(q['source_prefix_complete'])
+        self.assertEqual(q['unmatched_source'][0]['reason'],'OUTSIDE_SAVED_TX_PREFIXES')
+        self.assertIn(10,q['TX_tickets_outside_source_prefix']);self.assertEqual(len(q['records']),3)
+
+    def test_rejected_native_is_joined_by_same_ticket_not_first_accepted_slot(self):
+        t=self.fixture();a=t['accepted_tx_prefix']['records'].pop(0);n=a['native']
+        n=dict(n,result=-8,flags=1,copied_us=0,published_us=0,unlock_us=1490)
+        d=dict(rejection=dict(generation=7,source_generation=19,ticket=10,generated_us=900,observed_us=1200,
+            finished_us=1580,result=-8),frontier=dict(selected_us=1300),native=n,
+            classification='NATIVE_INTERVAL_CROSSED_WINDOW',native_classification='WINDOW_PASSED_BY_ENTRY_OBSERVATION')
+        t['native_tx_frontier']['samples']=[d]
+        t['receipt']['samples'][0]['record'].update(kind=1,result=-8)
+        t['rejected_tx_cost']['records']=[dict(t['irq_cost']['records'].pop(0),measured=True)]
+        q=critical_path(t);self.assertTrue(q['observation_pass'],q)
+        self.assertEqual(q['records'][0]['classification'],'WINDOW_PASSED_BY_ENTRY_OBSERVATION')
+        self.assertEqual(q['records'][0]['outcome'],'rejected')
+        self.assertNotIn('copied_us',[v['begin'] for v in q['records'][0]['intervals']])
+        # A rejected sample outside the original first16 collector isn't a
+        # zero-cost execution. Its cost remains explicitly unmeasured.
+        t['rejected_tx_cost']['records'][0]=dict(ticket=10,measured=False,result=-4,cost=None,task=None)
+        q=critical_path(t);self.assertTrue(q['observation_pass'],q)
+        self.assertFalse(q['records'][0]['cost_measured']);self.assertIsNone(q['records'][0]['cost_window'])
+
+    def test_selection_refusal_has_no_invented_native_and_keeps_negative_margin(self):
+        t=self.fixture();a=t['accepted_tx_prefix']['records'].pop(0)
+        t['native_tx_frontier']['samples']=[dict(rejection=dict(generation=7,source_generation=19,ticket=10,
+            generated_us=900,observed_us=1200,finished_us=1580,result=-8),frontier=dict(selected_us=1300),
+            native=dict(valid=0),classification='COLLECTION_SELECTION_TIMEOUT',native_classification='NOT_SUBMITTED')]
+        t['receipt']['samples'][0]['record'].update(kind=1,result=-8,cutoff_us=1100)
+        t['rejected_tx_cost']['records']=[dict(t['irq_cost']['records'].pop(0),measured=True)]
+        q=critical_path(t);self.assertTrue(q['observation_pass'],q);r=q['records'][0]
+        self.assertEqual(r['classification'],'NOT_SUBMITTED')
+        self.assertNotIn('enter_us',[v['begin'] for v in r['intervals']])
+        claim=next(v for v in r['intervals'] if v['end']=='SDU_claim_after')
+        self.assertEqual(claim['remaining_to_original_cutoff_us'],-1)
+
+    def test_failed_readers_duplicate_conflicting_and_missing_identity_fail_closed(self):
+        for name in ('source_flush','accepted_tx_prefix','native_tx_frontier','receipt','irq_cost','rejected_tx_cost'):
+            t=self.fixture();t[name]['observation_pass']=False
+            with self.subTest(reader=name):self.assertFalse(critical_path(t)['observation_pass'])
+        for name,path in (('source_flush','prefix'),('accepted_tx_prefix','records'),('irq_cost','records'),('receipt','samples')):
+            t=self.fixture();t[name][path].append(copy.deepcopy(t[name][path][0]))
+            with self.subTest(duplicate=name):self.assertFalse(critical_path(t)['observation_pass'])
+        t=self.fixture();t['native_tx_frontier']['samples']=[dict(rejection=dict(ticket=10))]
+        self.assertFalse(critical_path(t)['observation_pass'])
+        for name,path,field,value in (
+            ('source_flush','prefix','parent',8),('source_flush','prefix','post',999),
+            ('accepted_tx_prefix','records','parent',8),('receipt','samples','stream',20),
+            ('receipt','samples','result',-8),('receipt','samples','observed_us',1201),
+            ('irq_cost','records','generation',20),('irq_cost','records','irq',1)):
+            t=self.fixture();row=t[name][path][0]
+            row=row['record'] if name in ('source_flush','receipt') else row['header'] if name=='accepted_tx_prefix' else row['cost']
+            row[field]=value
+            with self.subTest(owner=(name,field)):self.assertFalse(critical_path(t)['observation_pass'])
+
+    def test_cross_source_time_domains_and_cost_outside_submit_fail(self):
+        for field,value in (('due_us',True),('due_us',2**64),('generated_us',1101),('host_exit_us',1600)):
+            t=self.fixture();t['source_flush']['prefix'][0]['job'][field]=value
+            with self.subTest(field=field):self.assertFalse(critical_path(t)['observation_pass'])
+        for key,value in (('begin_us',1000),('end_us',1581),('total_us',9999)):
+            t=self.fixture();t['irq_cost']['records'][0]['cost'][key]=value
+            with self.subTest(field=key):self.assertFalse(critical_path(t)['observation_pass'])
+
+    def test_command_requires_immutable_reader_replay_and_new_output(self):
+        from source_distribution_evidence import main
+        policy=dict(pcm_source_distribution_version=1,pcm_body_restart_version=1,
+            pcm_relay_source_version=1,pcm_post_phase_version=1,pcm_source_job_version=2)
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);output=root/'derived.json';tool=root/'frozen.py';tool.write_bytes(b'old reader\n')
+            manifest=dict(periodic_observer_tools={'frozen.py':hashlib.sha256(tool.read_bytes()).hexdigest()},
+                expected_boards={s:dict(policy,build='synthetic-only',image_sha256='0'*64) for s in ('A','B')})
+            (root/'campaign.json').write_text(json.dumps(manifest))
+            original=dict(pass_=False,boards={s:dict(node=i+1,role=i,build_manifest_sha256='1'*64,timing=self.fixture(),selection=dict(selected_sha256='identity'),
+                formal=dict(streams=[dict(actual_source_span_us=3000000)])) for i,s in enumerate(('A','B'))})
+            original['pass']=original.pop('pass_')
+            (root/'control-result.json').write_text(json.dumps(original))
+            argv=['source_distribution_evidence',str(root),'--output',str(output)]
+            with patch('sys.argv',argv),patch('service_timing_evidence.periodic_body_capture',return_value=copy.deepcopy(original)) as reader:
+                self.assertEqual(main(),0);reader.assert_called_once_with(root)
+                saved=json.loads(output.read_text());self.assertFalse(saved['original_quality_pass'])
+                self.assertTrue(saved['original_observer_replay_identical']);self.assertEqual(saved['new_hardware_rounds'],0)
+                before=output.read_bytes()
+                with self.assertRaises(SystemExit):main()
+                self.assertEqual(output.read_bytes(),before)
+                output.unlink();tool.write_bytes(b'changed reader\n')
+                with self.assertRaisesRegex(ValueError,'frozen observer'):main()
+                self.assertFalse(output.exists());tool.write_bytes(b'old reader\n')
+                reader.return_value=dict(original,pass_=True)
+                with self.assertRaisesRegex(ValueError,'replay differs'):main()
+                self.assertFalse(output.exists())
+                reader.return_value=dict(original,boards={})
+                (root/'control-result.json').write_text(json.dumps(reader.return_value))
+                with self.assertRaisesRegex(ValueError,'two original board'):main()
+                self.assertFalse(output.exists())
 
 
 if __name__=='__main__':unittest.main()
