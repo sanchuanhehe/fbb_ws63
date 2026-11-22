@@ -1173,3 +1173,33 @@ Deferred fault endpoint reports (2026-11-02, base a44055011)
   secure+recovery prohibition and persistent KDF tombstone remain. No new
   hardware/reset/RF result or cause attribution to prehost acquisition failure.
   Full evidence/results: sle-host-crypto-reference.md,2026-11-18 final section.
+
+2026-11-23 自然reason28的清理前证据（首个软件里程碑，SDK/硬件待执行）
+  接续f5988757，保留normal-stop-20261123-r1原FAIL和未执行的第二轮。
+  当前最近失败在普通父连接，未出现LLCP/IOB READY或PCM/STOP，不算PCM0交付。
+  新默认OFF --native-acb-timeout仅用于现有normal STOP/secure PSK4M BODY、无恢复
+  候选。不是调整超时或修复无线：原6×interval/30bit严格比较先执行，strong入口
+  只保存原ra/a0..a7/t0..t6、mstatus和原sp，最多4条reason28；始终恢复参数/栈，
+  尾跳原厂同一函数别名，原清理/断开动作保留。80B入口栈，C observer另计；
+  C记录400B+24B控制信息，非完整栈/RAM预算。原厂库不改，opt-in overlay仅弱化
+  同对象定义并增加原函数别名；最终ELF必须审查真实同对象调用和无条件原生尾跳。
+  只读原env+44/70/84/96/120五字段，无新时钟、堆申请、PCM队列、密钥或ISR输出；
+  原生handle44不等于已证明的公共conn_id。首次control init绑定generation，
+  不重新置零或复用；满/非法明确计数，不改变原生决策。原退休屏障后的任务输出
+  ACB_TIMEOUT_SCOPE/REG/ENV冻结前缀。callback任务时间与原生比较时钟仍分开。
+  prehost_failure_evidence新增严格reader/linked入口审查，缺失/溢出不判证据通过；
+  空前缀只是未触发，不算修复。original initial-timeout工具默认拒绝新入口，防止
+  把被动trampoline冒充原breakpoint现场；新reader的PC来自已审查链接入口，非独立
+  采样PC。原比较一致性不等于RF根因，需实际固件读回和无断点/无暂停实验溯源。
+  软件：2项实际C ASan/UBSan/defaultLSan通过（有界捕获/原parent回调），62项工具
+  通过；RV32对象已编译检查，尚非完整SDK或MCU执行。寄存器入口/Controller清理
+  不在host C中执行；RV32地址经主机内存夹具映射。首次mmap夹具建立失败原样保留，
+  改为显式地址映射后通过；第一次工具向量误用GFSK范围也保留，修正为明确PSK4M。
+  证据artifacts/ws63-audio/acb-timeout-passive-20261123-r1；主机命令在host*.json/
+  log，工具命令见README。下一两SDK实际指令/原native段/栈审查后冻结有限角色矩阵，
+  不给旧未执行轮追加重试。不动timeout/cache/r1/2ms/credit/源相位/无线/优先级。
+  既有软件启停/正式交付质量/UNKNOWN/RF/安全恢复/SLE/高格式低时延/AUTO/长测继续
+  未完成。当前修改是取证，不宣称已经修复首次父连接失败。
+  本轮用户再次明确这些板可直接烧写：已知301/305/309应用固件可保留；原始备份
+  保存，不要求每轮自动恢复旧应用。此次候选/实验仍只用301/305，309/E310未操作；
+  不新增boot/cal/NV/eFuse直接写入，也不把同Hub其他设备当成授权对象。

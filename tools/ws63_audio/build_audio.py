@@ -1126,6 +1126,7 @@ def main():
     p.add_argument('--pcm-submit-sram',action='store_true',help='isolated selected complete-SDU submit/collection functions in existing SRAM section; requires existing prepare SRAM baseline')
     p.add_argument('--native-prepare-sram',action='store_true',help='isolated selected prepare functions in existing SDK SRAM boot-copy section; requires v2 period-cost comparison, no protocol/timing changes')
     p.add_argument('--native-period-cost',action='store_true',help='v2: five target START TCXO marks plus one after original EEQ push, bounded readback and retired output; not exact HW/RF time')
+    p.add_argument('--native-acb-timeout',action='store_true',help='default-OFF first-attempt reason28 pre-cleanup register/env prefix; original native decision and cleanup retained, no halt or extra clock')
     p.add_argument('--pcm-tx-reject-cost',action='store_true',help='isolated BODY MEDIA: same IRQ collector, bounded first16-attempt rejection coverage and switch-in task identity; no policy change')
     p.add_argument('--pcm-rx-clock-trace',action='store_true',help='RX-only failure-stage metadata on explicit PSK4M BODY; same256-poll clock, no retry or policy change')
     p.add_argument('--pcm-source-slack',action='store_true',help='default-OFF local source objective: maximize residual budget within the unchanged accepted collection/RX windows')
@@ -1172,6 +1173,7 @@ def main():
         allowed.add('pcm_fault_live')
         allowed.add('native_event_source')
         allowed.add('native_period_cost')
+        allowed.add('native_acb_timeout')
         allowed.add('native_prepare_sram')
         allowed.add('pcm_submit_sram')
         allowed.add('pcm_submit_o2')
@@ -1390,6 +1392,8 @@ def main():
         p.error('--pcm-fault-live requires retained secure PSK4M BODY with existing Host/R1/RX history')
     if a.native_event_source and not (a.pcm_fault_live and a.pcm_rx_controller_clock):
         p.error('--native-event-source requires existing fault-live BODY and native ISR clock capture')
+    if a.native_acb_timeout and not (a.pcm_normal_stop and a.pcm_body_psk4m and not a.pcm_recovery):
+        p.error('--native-acb-timeout requires current normal STOP PSK4M BODY without recovery')
     if a.pcm_submit_o2 and not (a.native_prepare_sram and a.pcm_body_periodic and a.pcm_body_psk4m and a.pcm_body_restart and not a.pcm_submit_sram):
         p.error('--pcm-submit-o2 requires retained PSK4M periodic BODY/prepare SRAM and original submit placement')
     if a.pcm_submit_sram and not a.native_prepare_sram:
@@ -1539,7 +1543,7 @@ def main():
     if a.service_properties and not a.service_db: p.error('--service-properties requires --service-db')
     native_config=not a.repair_probe or a.native_config_audit
     overlay=prepare(out/'controller-overlay',standard_llcp=not a.repair_probe,native_config=native_config,
-                    parent_crypto=parent_auth,rx_event_observation=a.pcm_1440_session,cancel_source=a.native_cancel_source,tx_mcs=a.pcm_tx_mcs,period_cost=a.native_period_cost)
+                    parent_crypto=parent_auth,rx_event_observation=a.pcm_1440_session,cancel_source=a.native_cancel_source,tx_mcs=a.pcm_tx_mcs,period_cost=a.native_period_cost,acb_timeout=a.native_acb_timeout)
     host_overlay=prepare_host(out/'host-overlay') if not a.repair_probe else None
     component=ROOT/'src/application/ws63/ws63_audio'
     shutil.copytree(component,out/'source')
@@ -1592,6 +1596,7 @@ def main():
     env['WS63_AUDIO_SUBMIT_SRAM']=str(int(a.pcm_submit_sram))
     env['WS63_AUDIO_SUBMIT_O2']=str(int(a.pcm_submit_o2))
     env['WS63_AUDIO_NATIVE_PERIOD_COST']=str(int(a.native_period_cost))
+    env['WS63_AUDIO_NATIVE_ACB_TIMEOUT']=str(int(a.native_acb_timeout))
     env['WS63_AUDIO_PCM_TX_NATIVE_FRONTIER']=str(int(a.pcm_tx_native_frontier))
     env['WS63_AUDIO_PCM_READY_PROJECT']=str(int(a.pcm_ready_project))
     env['WS63_AUDIO_PCM_TX_IRQ_COST']=str(int(a.pcm_tx_irq_cost))
@@ -1930,6 +1935,8 @@ def main():
         raise RuntimeError('linked source diagnostic placement declaration mismatch')
     if (b'PARENT_ENTRY_SCOPE version=1 ' in raw.read_bytes())!=bool(a.pcm_session):
         raise RuntimeError('Parent entry trace marker disagrees with PCM selection')
+    if (b'ACB_TIMEOUT_SCOPE version=1 ' in raw.read_bytes())!=a.native_acb_timeout:
+        raise RuntimeError('Native ACB timeout trace marker disagrees with explicit selection')
     if (b'HOST_IDLE_TIMEOUT version=1 ' in raw.read_bytes())!=a.pcm_idle_timeout:
         raise SystemExit('idle timeout image marker mismatch')
     if (b'SOURCE_ARM_DEFER version=1 ' in raw.read_bytes())!=a.pcm_defer_source_arm:
@@ -2505,6 +2512,7 @@ def main():
         'native_event_anomaly_version':int(bool(a.service_channel)),
         'native_event_source_version':int(a.native_event_source),
         'native_period_cost_version':2 if a.native_period_cost else 0,
+        'native_acb_timeout_version':int(a.native_acb_timeout),
         'native_prepare_sram_version':int(a.native_prepare_sram),
         'pcm_submit_sram_version':int(a.pcm_submit_sram),
         'pcm_submit_o2_version':int(a.pcm_submit_o2),
@@ -2738,6 +2746,9 @@ def main():
         'native_config_installer_linked':native_config,'native_config_audit':a.native_config_audit,
         'native_timing_profile':a.native_timing_profile,
         'hardware_execution':False,'files':files},indent=2)+'\n')
+    if a.native_acb_timeout:
+        from prehost_failure_evidence import passive_timeout_linked
+        (out/'acb-timeout-link-audit.json').write_text(json.dumps(passive_timeout_linked(out),indent=2)+'\n')
     print(out); return 0
 
 

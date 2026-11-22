@@ -1410,6 +1410,16 @@ if("$ENV{WS63_AUDIO_NATIVE_EVENT_SOURCE}" STREQUAL "1")
         endif()
     endforeach()
 endif()
+if("$ENV{WS63_AUDIO_NATIVE_ACB_TIMEOUT}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_PCM_NORMAL_STOP}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_BODY_PSK4M}" STREQUAL "1" OR
+       "$ENV{WS63_AUDIO_PCM_RECOVERY}" STREQUAL "1")
+        message(FATAL_ERROR "ACB timeout observation requires normal STOP PSK4M BODY without recovery")
+    endif()
+    list(APPEND SOURCES ${WS63_AUDIO_DIR}/platform/ws63_native_acb_timeout.c)
+    set_property(SOURCE ${WS63_AUDIO_DIR}/app/audio_control.c APPEND PROPERTY
+        COMPILE_DEFINITIONS WS63_AUDIO_NATIVE_ACB_TIMEOUT=1)
+endif()
 if("$ENV{WS63_AUDIO_NATIVE_PERIOD_COST}" STREQUAL "1")
     foreach(required WS63_AUDIO_NATIVE_EVENT_SOURCE WS63_AUDIO_IOB_MEDIA_UPDATE)
         if(NOT "$ENV{${required}}" STREQUAL "1")

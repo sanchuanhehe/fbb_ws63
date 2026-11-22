@@ -98,6 +98,9 @@ static unsigned catalog_submitted;
 #include "ws63_native_ssap.h"
 #include "ws63_native_llcp.h"
 #include "ws63_native_map.h"
+#ifdef WS63_AUDIO_NATIVE_ACB_TIMEOUT
+#include "ws63_native_acb_timeout.h"
+#endif
 #ifdef WS63_AUDIO_MAP_UPDATE
 #include "ws63_native_hci.h"
 static unsigned classification_done;
@@ -222,6 +225,9 @@ static __attribute__((noinline,cold)) void parent_entry_report(void)
     unsigned k=osal_irq_lock();
     if(parent_entry.reported){osal_irq_restore(k);return;}
     parent_entry.reported=1;osal_irq_restore(k); /* immutable prefix after actual control retirement */
+#ifdef WS63_AUDIO_NATIVE_ACB_TIMEOUT
+    ws63_acb_timeout_report();
+#endif
     osal_printk("[AUDIOCTRL] PARENT_ENTRY_SCOPE version=1 generation=%u capacity=8 used=%u omitted=%u invalid=%u zero_clock=%u scope=first-retired-prefix irq=0\r\n",
         generation,parent_entry.used,parent_entry.omitted,parent_entry.invalid,parent_entry.zero_clock);
     for(unsigned i=0;i<parent_entry.used;i++)
@@ -1343,6 +1349,9 @@ static int configured_channel_exercise(void)
 #endif
 void ws63_audio_control_init(void)
 {
+#ifdef WS63_AUDIO_NATIVE_ACB_TIMEOUT
+    ws63_acb_timeout_arm(generation);
+#endif
 #if defined(WS63_AUDIO_PEER_DISCOVERY) && !defined(WS63_AUDIO_PEER_SESSION)
     osal_printk("[AUDIOCTRL] PEER_DISCOVERY_BUILD version=1 only=1 scope=real-read-not-configuration irq=0\r\n");
 #endif

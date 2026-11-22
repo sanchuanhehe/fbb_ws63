@@ -1,3 +1,10 @@
+当前接续 2026-11-23：默认OFF自然ACB reason28取证入口已实现，SDK/硬件待执行。
+接续f5988757原父连接失败，正常STOP实板尚未运行；不重新计作PCM/STOP失败。
+2项实际C sanitizer与62工具通过，新增原入口操作数/五字段固定前缀，退休后输出；
+不暂停对端、不改timeout/cache/r1/2ms/credit/无线。详reconnect-manager.txt最新节。
+301/305/309已确认可直接烧写并保留本任务应用；本轮仍仅安排301/305，不操作309/RF。
+goal ACTIVE，以下历史原FAIL、M0～M5与高格式低时延/AUTO等未完成项不变。
+
 当前节点 2026-11-23：正常STOP入口软件/SDK已完成，硬件受早期父连接失败阻断。
 软件06b2aac1，冻结482c1326；17相关实际C sanitizer、175工具、两SDK通过。
 固定两轮只尝试G301/T305首轮：G CONNECTED/INFO2/mtu251/reason28，T无CONNECTED；

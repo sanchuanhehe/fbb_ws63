@@ -19,6 +19,7 @@ TRANSPORT_REVISIONS+=('pcm_fault_stream_version',)
 TRANSPORT_REVISIONS+=('pcm_fault_live_version',)
 TRANSPORT_REVISIONS+=('native_event_source_version',)
 TRANSPORT_REVISIONS+=('native_period_cost_version',)
+TRANSPORT_REVISIONS+=('native_acb_timeout_version',)
 TRANSPORT_REVISIONS+=('native_prepare_sram_version','pcm_submit_sram_version','pcm_cycle_tx_reject_version','pcm_submit_o2_version','pcm_rx_handoff_copy_version','pcm_source_distribution_version','pcm_source_core_entry_version','pcm_normal_stop_version')
 
 
@@ -299,6 +300,10 @@ def periodic_body_profile(build):
         raise ValueError('BODY MEDIA requires matching typed intersection/phase versions')
     from application_radio_role import normal_stop_policy
     normal_stop=normal_stop_policy(build)
+    acb_timeout=build.get('native_acb_timeout_version',0)
+    if type(acb_timeout) is not int or acb_timeout not in (0,1) or acb_timeout and (
+        not normal_stop or build.get('pcm_body_psk4m_version',0)!=1 or build.get('pcm_recovery_experiment',False)):
+        raise ValueError('passive ACB timeout requires exact normal STOP PSK4M/no-recovery scope')
     if media and (restart!=1 or build.get('iob_media_retirement_version')!=2 or
         any(build.get(k)!=v for k,v in (('pcm_relay_source_version',1),('pcm_ready_project_version',1),
             ('pcm_stop_cancel_version',0 if normal_stop else 2),('pcm_application_radio_role_version',1),('pcm_client_radio_role',1))) or

@@ -14,12 +14,15 @@ from pcm_session_evidence import pcm_boot_epoch
 from verify_evidence import verify
 
 
-def initial_timeout_linked(build):
+def initial_timeout_linked(build,*,passive=False):
     """Pinned instruction contract, not the dynamic cause of an old failure."""
     from kernel_context_evidence import image_layout
     from native_prepare_evidence import section_bytes
     from prepare_overlay import LIB,PIN
     build=Path(build).resolve();manifest=json.loads((build/'manifest.json').read_text())
+    selected=manifest.get('native_acb_timeout_version',0)
+    if type(selected) is not int or selected not in (0,1) or bool(selected)!=passive:
+        raise ValueError('explicit original-entry or passive-entry contract required')
     if hashlib.sha256(LIB.read_bytes()).hexdigest()!=PIN:raise ValueError('Controller identity changed')
     for n in ('ws63-audio.elf','linked.asm','symbols.txt'):
         if hashlib.sha256((build/n).read_bytes()).hexdigest()!=manifest['files'][n]['sha256']:
@@ -87,6 +90,101 @@ def initial_timeout_operands(record,contract):
             hardware_trigger_proven=False,full_acceptance=False)
     except (KeyError,TypeError,ValueError) as e:
         return dict(version=1,error=str(e),initial_timeout_predicate_matches=False,hardware_trigger_proven=False,full_acceptance=False)
+
+
+def passive_entry_contract(body):
+    """Exact linked integer trampoline, not an execution or stack peak proof."""
+    expected=[('addi','sp,sp,-80')]
+    registers=('ra','a0','a1','a2','a3','a4','a5','a6','a7','t0','t1','t2','t3','t4','t5','t6')
+    expected += [('sw',f'{r},{i*4}(sp)') for i,r in enumerate(registers)]
+    expected += [('csrr','t0,mstatus'),('sw','t0,64(sp)'),('addi','t0,sp,80'),
+        ('sw','t0,68(sp)'),('sw','zero,72(sp)'),('sw','zero,76(sp)'),('mv','a0,sp')]
+    prefix=[(op,arg) for _,op,arg in body[:len(expected)]]
+    if prefix!=expected:raise ValueError('pre-observer register frame changed')
+    rest=body[len(expected):]
+    if not rest or rest[0][1] not in ('jal','jal16','call') or not edge(rest[:1],'ws63_acb_timeout_capture'):
+        raise ValueError('one bounded capture call required')
+    restore=[('lw',f'{r},{i*4}(sp)') for i,r in enumerate(registers)]+[('addi','sp,sp,80')]
+    if [(op,arg) for _,op,arg in rest[1:1+len(restore)]]!=restore or len(rest)!=len(restore)+2:
+        raise ValueError('original argument/ra/sp restoration changed')
+    if rest[-1][1] not in ('j','j16','tail') or not edge(rest[-1:],'native_evt_task_gle_acb_disc_without_terminate'):
+        raise ValueError('unconditional native cleanup tail required')
+    return dict(frame_bytes=80,saved_integer_registers=list(registers),mstatus_read_only=True,
+        capture_calls=1,unconditional_native_tail=True,not_execution_proof=True)
+
+
+def passive_timeout_observation(data,contract):
+    """Retired passive prefix plus original predicate consistency, not RF cause."""
+    h=rows(data,'ACB_TIMEOUT_SCOPE','version generation armed capacity used omitted invalid scope irq'.split(),('scope',))
+    regs=rows(data,'ACB_TIMEOUT_REG','version index generation ra a0 a1 a2 a3 a4 a5 a6 a7 mstatus sp irq'.split())
+    envs=rows(data,'ACB_TIMEOUT_ENV','version index generation handle44 timeout70 interval84 flag96 last120 irq'.split())
+    if len(h)!=1:raise ValueError('one retired passive timeout scope required')
+    h=h[0];used=h['used']
+    if (h['version']!=1 or h['armed']!=1 or h['capacity']!=4 or not 0<=used<=4 or
+        not 0<h['generation']<2**32 or h['scope']!='first-retired-native-reason28' or
+        h['irq'] or h['omitted'] or h['invalid'] or len(regs)!=used or len(envs)!=used):
+        raise ValueError('complete bounded passive timeout prefix required')
+    results=[]
+    for i,(r,e) in enumerate(zip(regs,envs)):
+        if any(x['version']!=1 or x['index']!=i or x['generation']!=h['generation'] or x['irq'] for x in (r,e)):
+            raise ValueError('one ordered owner per passive record required')
+        if any(type(v) is not int or not 0<=v<2**32 for x in (r,e) for v in x.values()):
+            raise ValueError('raw RV32 fields required')
+        memory={}
+        for name,(off,size) in contract['memory_fields'].items():
+            if e[name]>=1<<(size*8):raise ValueError('native field width exceeded')
+            memory[name]=dict(address=r['a0']+off,size=size,bytes=list(e[name].to_bytes(size,'little')))
+        # pc is the proven linked entry, NOT a separately sampled instruction PC.
+        record=dict(registers=dict({k:r[k] for k in ('ra','a0','a1','a2','a3','a4','a5','a6','a7','mstatus')},pc=contract['disc_entry']),memory=memory)
+        result=initial_timeout_operands(record,contract)
+        result.update(index=i,generation=h['generation'],entry_PC_source='linked-trampoline-not-sampled',
+            entry_sp=r['sp'],entry_stack_valid=0xa00000<=r['sp']<=0xa85f00 and r['sp']%16==0)
+        results.append(result)
+    return dict(version=1,complete=True,exercised=bool(used),scope=h,records=results,
+        original_initial_predicate_matches=bool(used) and all(x['initial_timeout_predicate_matches'] and x['entry_stack_valid'] for x in results),
+        natural_failure_proven=False,scope_note='requires matched image/readback and non-intrusive campaign provenance; no RF/PCM/recovery acceptance',full_acceptance=False)
+
+
+def passive_timeout_linked(build):
+    """Final ELF entry saves/restores plus exact pinned native section custody."""
+    import tempfile
+    from prepare_overlay import LIB,TOOL
+    from kernel_context_evidence import image_layout
+    from native_prepare_evidence import section_bytes
+    build=Path(build).resolve();contract=initial_timeout_linked(build,passive=True)
+    f=Functions((build/'linked.asm').read_text(),(build/'symbols.txt').read_text())
+    entry=passive_entry_contract(f.code('evt_task_gle_acb_disc_without_terminate'))
+    section='.text.evt_task_gle_acb_disc_without_terminate';member='evt_task_gle_acb.c.obj'
+    blobs=[]
+    with tempfile.TemporaryDirectory(prefix='ws63-acb-section-') as d:
+        for i,archive in enumerate((LIB,build/'controller-overlay/libbgtp.a')):
+            obj=Path(d)/f'{i}.o';out=Path(d)/f'{i}.bin'
+            obj.write_bytes(subprocess.check_output([TOOL/'riscv32-linux-musl-ar','p',archive,member]))
+            subprocess.run([TOOL/'riscv32-linux-musl-objcopy','-O','binary','--only-section='+section,obj,out],check=True)
+            blobs.append(out.read_bytes())
+    if not blobs[0] or blobs[0]!=blobs[1]:raise ValueError('original native cleanup code changed in overlay')
+    layout=image_layout(build);address=layout['symbols'].get('native_evt_task_gle_acb_disc_without_terminate')
+    if isinstance(address,dict):address=address.get('address')
+    # image_layout symbols are authoritative nm rows; aliases may have size0.
+    if not isinstance(address,int):
+        matches=re.findall(r'^([0-9a-f]+)(?:\s+[0-9a-f]+)?\s+T\s+native_evt_task_gle_acb_disc_without_terminate$',(build/'symbols.txt').read_text(),re.M)
+        if len(matches)!=1:raise ValueError('one native cleanup alias required')
+        address=int(matches[0],16)
+    size=len(blobs[0]);native=[x for x in f.insns if address<=x[0]<address+size]
+    if not native or not 0x230000<=address<address+size<=0x470000:raise ValueError('bounded native Flash delegate required')
+    parts=[s for s in layout['sections'] if s['address']<=address<address+size<=s['address']+s['size'] and 'X' in s['flags']]
+    if len(parts)!=1:raise ValueError('one executable native cleanup section required')
+    s=parts[0];blob=section_bytes((build/'ws63-audio.elf').read_bytes(),s)[address-s['address']:address-s['address']+size]
+    contract['code']['native_evt_task_gle_acb_disc_without_terminate']=dict(address=address,size=size,hex=blob.hex(),sha256=hashlib.sha256(blob).hexdigest())
+    # No clock/allocation/output calls in capture; the sole allowed external
+    # calls serialize its copy. Internal increments may be inlined or direct.
+    capture=f.code('ws63_acb_timeout_capture')
+    calls=[a.split('<')[-1].split('>')[0] for _,op,a in capture if op in ('jal','jal16','call','j','j16','tail') and '<' in a and not 'ws63_acb_timeout_capture+' in a]
+    if not all(n in ('osal_irq_lock','osal_irq_restore','increment') or n.startswith('increment.') for n in calls):
+        raise ValueError('unexpected work in pre-cleanup observer: '+repr(calls))
+    return dict(version=1,contract=contract,entry=entry,native_section_bytes=size,
+        native_section_SHA256=hashlib.sha256(blobs[0]).hexdigest(),capture_external_edges=calls,
+        scope='bounded actual linked code/custody and ABI audit,not execution/WCET/natural failure proof',full_acceptance=False)
 
 
 def initial_timeout_capture(path):
@@ -434,7 +532,16 @@ def main():
     modes.add_argument('--initial-timeout-link',action='store_true',help='capture path is an actual build; read-only pinned instruction/register contract')
     modes.add_argument('--initial-timeout-capture',action='store_true',help='read-only fixed controlled capture provenance; not spontaneous failure or PCM')
     modes.add_argument('--initial-timeout-operands',action='store_true',help='capture JSON has record/contract; consistency only, never hardware provenance')
+    modes.add_argument('--passive-timeout-link',action='store_true',help='read-only actual build trampoline/native section audit')
+    modes.add_argument('--passive-timeout-uart',action='store_true',help='read-only selected retired UART prefix; requires --build,not natural cause proof')
+    p.add_argument('--build',type=Path)
     a=p.parse_args()
+    if a.passive_timeout_link or a.passive_timeout_uart:
+        try:
+            linked=passive_timeout_linked(a.build if a.passive_timeout_uart else a.capture)
+            r=passive_timeout_observation(a.capture.read_bytes(),linked['contract']) if a.passive_timeout_uart else linked
+        except (OSError,ValueError,KeyError,TypeError) as e:r=dict(error=str(e),complete=False,full_acceptance=False)
+        print(json.dumps(r,indent=2));return 1 if 'error' in r else 0
     if a.initial_timeout_link or a.initial_timeout_operands or a.initial_timeout_capture or a.parent_observe_capture:
         try:
             if a.parent_observe_capture:r=parent_observe_capture(a.capture);ok=r['normal_parent_observation_complete']

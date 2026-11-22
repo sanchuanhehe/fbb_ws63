@@ -9318,3 +9318,29 @@ preserved. initial_timeout_linked is only static proof until original natural
 operands are captured. 309 read-only image/stage98/seek-stopped snapshot is current
 state,not retrospective RF innocence or a new PCM test. See stop-tail-policy.md.
 Do not rerun archived hardware drivers in-place or append retries to old plans.
+
+2026-11-23 passive native ACB pre-cleanup reason28 prefix (default OFF)
+  build_audio.py NEW [the frozen normal-STOP PSK4M BODY arguments]
+    --native-acb-timeout
+  Reuses the existing pinned same-object overlay. Builds only; this command
+  does NOT flash/reset. Device actions remain explicit serial_flash/campaign.
+  One first-attempt owner,4 fixed records,raw registers and five non-secret env
+  fields. No clock,heap,ISR output or timeout/media-policy change. Original
+  decision executes first; original cleanup always runs after capture. Output
+  only through the existing retired control prefix. Overflow/invalid is failure
+  of evidence,not a native protocol result. No new PCM queue/task/framework.
+  Read-only (Python3,local pinned RV32 binutils,matched build/ELF/archive inputs):
+    python3 tools/ws63_audio/prehost_failure_evidence.py BUILD --passive-timeout-link
+    python3 tools/ws63_audio/prehost_failure_evidence.py SELECTED_UART --passive-timeout-uart --build BUILD
+  Outputs JSON to stdout; no USB,halt,reset,flash or input mutation. A zero-record
+  complete prefix is UNEXERCISED,not proof of a fix. Operand consistency is not
+  natural-trigger/RF/PCM proof; campaign provenance and actual readback required.
+  Old intrusive tool refuses an image with this new entry. Captured PC is the
+  linked trampoline address,not independently sampled PC. Do not combine traces
+  from different images/generations or compare uncalibrated peer clocks.
+  Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_acb_timeout test_prehost_failure_evidence test_normal_stop test_application_radio_role test_body_media_update test_body_restart_evidence test_body_stop_cancel test_periodic_body_psk4m
+  Actual C target test_acb_timeout/CTest native_ACB_pre_cleanup_bounded_copy;
+  same clang ASan/UBSan configuration as normal STOP. Host memory/IRQ are fixtures;
+  assembly entry/native cleanup are audited separately,not executed in this C test.
+  Evidence/failed fixture logs and scope: reconnect-manager.txt latest section,
+  artifacts/ws63-audio/acb-timeout-passive-20261123-r1. No hardware success yet.
