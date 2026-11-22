@@ -9211,3 +9211,8 @@ argv; build_audio has no device side effects. Archived one-shot round drivers
 under artifacts/rx-handoff-copy-* DO flash/reset301/305 in application scope;
 read-only use stack_audit/evidence replayers instead. Checked-copy/owner tests
 are not hardware or causal speed proof; all original quality gates remain.
+RX/handoff frozen ABBA completed4/4,0 retries; default remainsOFF,all4 original
+quality FAIL retained. Formal A1316/B1324 with opposing directional changes;
+no measured per-copy latency/consistent gain. Actual ownership/resources/code
+readback pass; see source-host-job-budget.md and rx-handoff-copy-*/aggregate.json.
+Use frozen observer replay/integrity checks for review,not archived flash drivers.

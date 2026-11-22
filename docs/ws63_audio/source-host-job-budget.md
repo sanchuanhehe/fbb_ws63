@@ -1635,3 +1635,82 @@ same assertions,not a test/result waiver. Read-only reproduction of SDK audits:
 Archived flash/round drivers mutate/reset301/305;do not invoke for read-only review.
 At freeze:NEW combination hardware not yet executed,old8-copy test is reference.
 All quality/high-format/low-latency/AUTO/security/recovery/SLE/RF/long gates open.
+
+2026-11-23 — RX/handoff composition: completed fixed hardware ABBA, no promotion
+-----------------------------------------------------------------------------
+Source0250daa4/freezeae9bbf8b:exact4/4 rounds,0 retries,2x nominal3s sources per
+round in BOTH G/T mappings. All16 source first-last generation spans measured
+2.988398..3.061215s;40s is observation only,not continuous-source duration.
+301/305 application/nRESET only;309/E310/LA/ES8311 not operated. Final retained
+A T301/node1 e4e78c01…eeb7,G305/node2 08d9e39a…c01e. No unsafe forced clearing.
+
+This closes ONE integration gap:existing checked RX can coexist with the current
+serialized MEDIA source/Host slot under opt-in composition1,with actual native
+RX→BODY→periodic→formal PCM/sink evidence in both roles. No new queue/task/API.
+RX custody all returned/cancelled/free once,all0 used/borrowed/bindings at end;
+8 endpoint resource snapshots quiet,credit2,CPU running. Eight actual SRAM-code,
+policy06140a0105ffffff and whole application readbacks match exact candidate plus
+erased padding. Selected heap/static SRAM unchanged. Private DWARF records both
+712B,payload offset64/capacity643;all476 retained source/header files match nodes.
+Node2 actual99 compile TUs uniform,node1 independent final ELF/type proof retained.
+These are ABI/ownership/integration facts,not whole ISR/ROM/CPU/WCET bounds.
+
+Original frozen123 observer sources per round all SHA-match;each replay exactly
+reproduces its saved control-result.json. All4 original FULL QUALITY FAIL retained.
+64 bounded formal-callback sample CRCs independently computed from the existing
+source generator and match;not64 unique air-packet joins or full payload capture.
+All formal content/duplicate/ISR application callback counters0. No TX result or
+periodic/STOP quality gate is relaxed. Same counter semantics as old runs.
+
+arm                                      A byte loop     B existing checked copy
+backend attempts/accepted/rejected        2423/1383/1040 2420/1380/1040
+reject stage clock/select/publication       10/566/464       7/536/497
+reject code EXPIRED/CLOCK_SAMPLE           1030/10          1033/7
+selection entry-already-late/later-clock     315/251         310/226
+formal PCM / sink / STOP tail cancel       1316/1299/17     1324/1313/11
+sink zero-fill                            1024             1037
+Host finite peak bytes                    3912             4116
+
+Direction counters matter:T305 A335→B336,G301330→338;T301414→279,G305237→371.
+Opposite large changes in the reversed pair and almost equal backend acceptance
+prevent a consistent benefit claim. This is one finite contrast per board/role,
+not causal isolation of copy time;no direct per-copy latency measurement. Existing
+checked-copy/handoff default remainsOFF/unpromoted. Do not add O3/SRAM/phase/window/
+priority variants or call the aggregate+8 a fix for source supply or PCM quality.
+
+Across all4:4843 public accepted=2763 safely retired UNCONFIRMED+2063 software
+EXPIRED+17 FAILED;0 confirmed air-success. Credit returned after safe retirement,
+not after successful air outcome. Formal2640=sink2612+STOP-tail-cancel28;zero2061.
+END legacy tx_error includes UNCONFIRMED,not4843 air failures. RX stage accounting:
+2763 peer native-programmed→2747 offered (UNKNOWN16)→2733 fixed-pool copies
+(blocked14)→2717 active service push attempts (STOP16)→2658 admitted (55 Host late+4
+other UNKNOWN rejected)→2640 formal (18 Host dispatch-late). Service/post-push
+unclassified residual0. These are dimensional lifetime totals,not same-SDU proof.
+26 native error descriptors are NOT paired to those16 UNKNOWN gaps or2061 zeros;
+raw status meanings/air loss/MIC/CRC cause not invented. Keep per-zero work open.
+
+Native fences:5110 NORMAL,0 LATE/SKIP/CANCEL;finite source/IRQ/task/phase records
+and all original
+start/STOP/restart/update policies remain in hardware-summary/finite-comparison/
+stage-ledger. Normal-event observation does not mean RX descriptors are error-free
+or close historical LATE/second-generation failures. Host peaks<7KiB/8KiB satisfy
+current engineering margin only;no complete exception/security/ROM upper bound.
+Freeze label PHY/MCS11 denotes existing local descriptor encoding,not independent
+RF modulation proof. RF/CRC/unique-TX-RF-RX joins0,no E2E calibration/latency proof.
+
+Evidence root:artifacts/ws63-audio/rx-handoff-copy-20261123-r1. Read-only reproduce:
+  PYTHONPATH=tools/ws63_audio python3 -c 'import json;from pathlib import Path;from service_timing_evidence import periodic_body_capture;print(json.dumps(periodic_body_capture(Path("artifacts/ws63-audio/control-rx-handoff-02-g301-20261123-r1")),indent=2))'
+Independent frozen replays retained original-replay-{01..04}.json;hardware-review-
+driver/comparison-driver/stage-ledger-analysis/aggregate-driver retain exact read
+commands and assertions. Use NEW output paths for re-execution,not xb originals.
+Do not execute archived round/flash drivers for read-only review. Source bytes
+are copied into artifacts/source-inputs before seal,not indexed via live paths.
+Old4838-copy inputs and previous5875 O2 seal reverified unchanged. New raw firmware,
+UART,flash receipts,selected streams,readbacks and source proof kept;no oldFAIL edit.
+
+Next:continue the existing source generation→Host receipt→immutable collection
+frontier budget with current bounded source/receipt/IRQ/phase records. Copy-only
+composition does not fix1040 backend refusals per arm. Do not enlarge cache/credit,
+move r1/2ms or mislabel IRQ/away wall time as pureCPU. High-format/low-latency/AUTO,
+standard RF fields/same-packet join,security/recovery/ordinarySLE,full STOP/restart,
+per-zero attribution,third-party and all M0–M5 long gates remain ACTIVE/incomplete.
