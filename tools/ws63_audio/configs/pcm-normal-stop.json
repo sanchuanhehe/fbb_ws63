@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "source_commit": "06b2aac1df45bca8ff71f4d16777f97f1c89619b",
+  "baseline_source_commit": "fb196c4888cd00715a8f38b11d6bbe566a934e3a",
+  "scope": "normal local DRAIN+peer DRAIN/retained START/RELEASE on current PSK4M BODY MEDIA;not quality proof",
+  "images": {
+    "A": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-normal-stop-node1-20261123-r1",
+        "manifest_sha256": "3d0b1da196ce3d36d925b6bfa7a53169bea4661acc7591ca33ba77c938b63e46",
+        "files": {
+          "ws63-audio-sign.bin": "b198eb62010bcb6b8a67dfd2bdbee0079bcca92bec616509b5ec47dccbbbd4e9",
+          "ws63-audio.elf": "1a92c0545a2c58fe229ba37229fdb92c23e1eb1f19663a5b2f5e93a6fc82310b",
+          "ws63-audio-app.fwpkg": "475b5b77760b42d7720d4a97a5abf4fde782ed59d03b31eae8717b4fab4151b1",
+          "controller-overlay/libbgtp.a": "decaaf2efde2bc9aae983c4ff70a6b1d63cff3c4adf763db76fb21b3801a3f5e",
+          "host-overlay/libbth_gle.a": "a251119f03136e0e1fa0ba5de46b41e36296b712f36dc2a83ebad2e706c0902f",
+          "native-prepare-placement.json": "e3837c578b10d983a9f51376806b27bb3860f9662e3b3238acb3e4a5e2ff6df5",
+          "native-prepare-code.bin": "aaf2c43e1ed48d4e4e090a6fc7323efb9f2d7222ef1885e515daa1eaeac0741c",
+          "source-core-entry-link-audit.json": "c1398ac614af3f52b2a67b4ae506a1d9a0e757f48467fcd03661906f357a9b5e"
+        },
+        "image_bytes": 1744512,
+        "application_begin": 2293760,
+        "erase_aligned_application_end": 4038656,
+        "package_sections": [
+          {
+            "name": "loaderboot.bin",
+            "offset": 116,
+            "size": 31808,
+            "address": 0,
+            "burn": 2097152,
+            "kind": 0
+          },
+          {
+            "name": "ws63-audio-sign.bin",
+            "offset": 31940,
+            "size": 1744512,
+            "address": 2293760,
+            "burn": 1744512,
+            "kind": 1
+          }
+        ]
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-normal-stop-node2-20261123-r1",
+        "manifest_sha256": "6335b7647a5758f9e5fdeb1a122484a8bff024a349f1de13b2d70b2063af7499",
+        "files": {
+          "ws63-audio-sign.bin": "f74c2591a56590cb6eb44356fe1fe7babe5b60042233486182e035591177fd82",
+          "ws63-audio.elf": "afc2bb9d6497f772460e5e6470f6bdcc1bee218993ec5bc528180a41021ba0b7",
+          "ws63-audio-app.fwpkg": "e1f6117243699bb7c46de7e71ab0999f69bd7904baec0d6dbf70454183c0e308",
+          "controller-overlay/libbgtp.a": "142342bcdd4cae7b53cbfec876e21de86027e940ea92afed90916896bf545e5c",
+          "host-overlay/libbth_gle.a": "8c3565bc7fd56c510875aa917361a496ad5c1ea1d288d67b4c08beeb5b1299b0",
+          "native-prepare-placement.json": "bca9e61b218ff4a6e577701828aee4be39d912953301c80db2074d618014437e",
+          "native-prepare-code.bin": "440eef7dcb6f4df16be600dc05f8107fe357b9b3aabb81bc82208e9ed560ddac",
+          "source-core-entry-link-audit.json": "287b64d812abb009cff9546e8ac670b2d1d57ec0057095017509c825775cd50d"
+        },
+        "image_bytes": 1744576,
+        "application_begin": 2293760,
+        "erase_aligned_application_end": 4038656,
+        "package_sections": [
+          {
+            "name": "loaderboot.bin",
+            "offset": 116,
+            "size": 31808,
+            "address": 0,
+            "burn": 2097152,
+            "kind": 0
+          },
+          {
+            "name": "ws63-audio-sign.bin",
+            "offset": 31940,
+            "size": 1744576,
+            "address": 2293760,
+            "burn": 1744576,
+            "kind": 1
+          }
+        ]
+      }
+    ]
+  },
+  "rounds": [
+    {
+      "index": 1,
+      "arm": "A",
+      "G": "23121301",
+      "T": "23121305"
+    },
+    {
+      "index": 2,
+      "arm": "A",
+      "G": "23121305",
+      "T": "23121301"
+    }
+  ],
+  "nominal_source_ms_per_stream": 3000,
+  "streams": 2,
+  "UART_observation_seconds": 40,
+  "hardware_retries": 0,
+  "RF_capture": false,
+  "application_begin": 2293760,
+  "readback_end": 4038656,
+  "hold": [
+    "320B/10ms",
+    "BODY323/MIC4/align4/EM overlap guard",
+    "60ms/r1/local2ms/credit2",
+    "PHY/MCS/slots/source phase/media update unchanged;local STOP DRAIN,peer DRAIN",
+    "prepare SRAM;RX checked copy/submit O2/SRAM OFF"
+  ],
+  "difference": "replace local initiating CANCEL by existing normal bounded DRAIN;no media/clock/cache/credit/PHY/slot/priority change",
+  "gate": "same original diagnostic/native/core/map/content/MCS/resource/source telemetry safety gates;strict normal policy/tail deadlines/retained START and RELEASE;first actual fault stops,no retry;all full quality FAILs retained;empty tail reported as coverage only",
+  "full_acceptance": false,
+  "goal_complete": false
+}

@@ -1107,3 +1107,18 @@ ctest --test-dir /tmp/ws63-normal-stop-clang -R 'retained_normal_body_pcm|retain
 ```
 正常DRAIN不是精准共同最后SDU/同步停止；故障/断链/抢占仍用立即取消和真实安全退休。
 M0～M5、高格式低时延、完整AUTO、安全恢复/SLE/长测和全部原质量门槛继续ACTIVE。
+
+候选冻结：软件06b2aac1的两SDK成功，所有C/H与提交逐字节匹配，Host/Controller
+archive成员载荷与上一候选相同。生产C/H只改endpoint的编译期策略声明/互斥保护，
+core状态机/发送接收/时间/队列均未改。实际链接/编译策略检查沿既有工具完成；
+新normal marker有且CANCEL marker无，原正常STOP请求调用及tail/retained检查保留。
+SRAM输入170882/RW164312B、heap187984B、prepare6542B、选定OPEN2912B均与前轮相同，
+不是完整RAM/栈/WCET界。模型17/工具175与SDK结果分开，尚未取得本候选硬件证据。
+node1 signed SHA256 `b198eb62010bcb6b8a67dfd2bdbee0079bcca92bec616509b5ec47dccbbbd4e9`，1744512B。
+node2 signed SHA256 `f74c2591a56590cb6eb44356fe1fe7babe5b60042233486182e035591177fd82`，1744576B。
+固定计划已入Git tools/ws63_audio/configs/pcm-normal-stop.json；两轮G301/T305、
+G305/T301，每轮两个3s源/40s只观察/0retry。仅把本地主动CANCEL换为既有DRAIN，
+两端正常STOP必须在原期限内完成，通道保留并再次START、最终RELEASE/credit对账。
+实际原生/控制/内容/排空/资源故障停止后续轮次；空尾帧合法但另报非空覆盖，
+不伪造排空样本。原质量门槛和全部原FAIL不改。应用范围仍[230000,3da000)，
+301/305已只读确认旧候选静止/CPU运行；不操作309/E310/LA/外设。
