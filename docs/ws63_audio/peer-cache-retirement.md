@@ -390,3 +390,63 @@ Read-only tests cover strict threshold equality,30bit wrap, invalid/raw field
 sizes/addresses, stale PCs/callers, wrong native flags/operands, MIE and malformed
 register types. Host tests and linked-code contract are not hardware results.
 Reproduce with README.txt's prehost entries and configs/pcm-parent-timeout.json.
+
+2026-11-23 — controlled hardware result (tool3504ff32)
+---------------------------------------------------
+Executed exactly1 attempt/0 retries, no flash: existing A c2945a1a T301/node1
+signed8f8d2084…86ef and G305/node2 signed7dae012a…c2b retained. Full hashes/build
+and last successful receipt pins: tools/ws63_audio/configs/pcm-parent-timeout.json.
+Raw capture: artifacts/ws63-audio/control-parent-initial-timeout-20261123-r1.
+Review, pre/post resources, static contracts,51-test log and summary:
+artifacts/ws63-audio/parent-asymmetry-20261123-r1. The new readonly
+--initial-timeout-capture checks the exact3504ff32 captured driver and frozen
+config through Git, original Flash readbacks,90 recorded RPCs, actual PCs,
+register/AP1 responses, coherent preservation, own-BP cleanup and fresh UART.
+14 synthetic provenance tamper cases plus strict operand tests remain separate
+from this hardware result.51 related tool tests pass; no production C changed,
+no new SDK build or new C-model claim in this milestone.
+
+Actual G305 entry PC0x35598e, RA0x355a24 (idle_event_int return); a0=0xa63fd8,
+a1=28,a2=480,a3=0x3fffffff,a4=0x3ffffe1c,a5=16240,a6=0x20000000,
+mstatus=0x80006080. Native scalar fields: handle44=0,timeout70=500,interval84=80,
+flag96=0,last120=16240. Original forward delta484>480; derived decision-clock
+mod30=16724. These are native ticks, not a new clock read or calibrated physical
+time. Registers match before/after cache synchronization. The exact74B check,
+64B disc and84B T CON_IND parser Flash bytes match their actual A ELFs.
+
+T was really held at0x35d13c before G's breakpoint hit. Own BPs removed, G and T
+resumed,20s retirement observation recorded; total host elapsed25.753760s is NOT
+a source duration/one-way latency. Four own OpenOCD process exits0; both pre and
+post snapshots:13 owned audio resources zero and CPUs running. UART confirms
+both then report reason28/prehost_parent_down and partial retirement. No audio
+channel was allocated; this is not credit-turnover/whole Controller fencing.
+Actual PCM source0s, formal PCM0, digital consumption0, RF CRC packets0,
+unique TX–RF–RX joins0.309/E310/LA/ES8311 not operated.
+
+Conclusion: the original initial-ACB timeout branch demonstrably emits reason28
+under this controlled pre-CON_IND interruption. NOT a root-cause closure of the
+old natural ABBA round04: that T had never CONNECTED, whereas this T emits
+CONNECTED after resume before reason28. Native RX qualification, real clock
+progression/scheduling and parent producer history for the old spontaneous case
+remain unknown. Do not increase timeout/interval, change source/cache/r1/2ms/
+credit/slot parameters or retry the failed media comparison based on this run.
+Next smallest useful step is to capture original native timeout operands on a
+non-forced failure (bounded, identity/version controlled), while preserving the
+current critical-path and resource constraints. No extra identical controlled
+attempt was appended; standard encapsulation/unique packet identity, old gen2
+RX0, native LATE/CANCEL, Host delivery/zero/UNKNOWN, UNCONFIRMED, high-format low
+latency/AUTO/security recovery/SLE/third-party/long tests all remain open.
+
+Authorization update recorded2026-11-23: user allows301/305/309 application
+firmware to be written and retained, not only temporary installs. This run
+needed no flash. Existing protected boot/calibration/NV/eFuse boundaries remain;
+other worktrees, boards and physical RF connections were not changed.
+
+New raw/build/library evidence seal:76 files/105,698,750B;
+parent-asymmetry-20261123-r1/seal/input-sha256.json SHA256
+`d04d42ba61fc94ed276318dd906d411bca5b4680b3c1912479e4c25bee1d5363`.
+Readonly verify_evidence index matched76/76. This is listed input integrity,
+not cryptographic instrument authenticity, complete RF capture or acceptance.
+Prior submit-sram4942-input seal and oldFAIL were not rewritten. Foreign
+.gitignore SHA remains23be6034…c2581;20 untracked iso_probe files remain outside
+this milestone. Current task tools/docs are committed selectively; no push.

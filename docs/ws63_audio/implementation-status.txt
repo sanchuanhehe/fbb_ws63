@@ -4616,3 +4616,17 @@ B不推广、反向原版无媒体样本，不用总计伪证收益。父连接�
 UNKNOWN/逐补零、STOP排空、旧RX0、标准空口/同包、时延校准、安全恢复、AUTO、
 普通SLE、高格式低时延/第三方/长测继续未完成。证据source-host-job-budget.md及
 submit-sram-20261122-r1/seal（4942输入匹配），goal保持ACTIVE。
+
+2026-11-23 initial-parent native判别（3504ff32工具；结果提交见Git）：
+- 已完成：固定1次/0重试T301/G305、现有A c2945a1a无需烧录；原厂code实际读回及
+  disc入口原比较寄存器/AP1五字段捕获。flag96=0、interval84=80、threshold480、
+  原delta484、reason28，RA确属idle_event_int；before/after coherent寄存器相同。
+- 51工具测试/静态两ELF契约和真实硬件结果分账；没有新production C/SDK。自有90
+  RPC/4个OCD exit0、20s退休观察，前后两板13音频资源全0且CPU运行。未操作309/E310。
+- 边界：受控T CON_IND halt会改变后续调度/无线；本次T恢复后也CONNECTED，不能
+  代替旧round04 T never-CONNECTED根因证明。不改超时/interval，不追加重试。
+- 实际源0s、PCM正式/消费0、RF CRC/唯一关联0，不是PCM质量、安全回连或完整Controller
+  fence通过。证据：parent-asymmetry-20261123-r1与control-parent-initial-timeout-20261123-r1。
+- ACTIVE：非强制原生失败操作数/父连接历史，旧gen2 RX0/LATE、公开TX过期/UNKNOWN/
+  逐次补零、线上封装/MIC/逐包身份/第三方、高格式低时延/AUTO、安全恢复/SLE和长测。
+  goal不关闭；用户新授权允许301/305/309应用直接烧写留存，保护区边界不扩大。

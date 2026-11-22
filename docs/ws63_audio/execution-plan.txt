@@ -7636,3 +7636,16 @@ publication10分段，不把这些等同全部public过期1012或逐次补零归
 credit/无线约束，不重做无收益投影/大IRQ微优化，不继续堆SRAM候选。细节见
 source-host-job-budget.md、submit-sram-20261122-r1（4942输入二次SHA封存）。M0～M5
 及高格式低时延/AUTO/安全恢复/普通SLE/第三方/长测全部原未完成边界保持ACTIVE。
+
+2026-11-23 父连接原原因28判别：工具3504ff32固定一次T301/G305原厂操作数断点诊断
+已完成/0重试/0烧录。51相关工具测试，两A原ELF及实际Flash指令核对；G原分支flag0、
+interval80、threshold480、原delta484严格超限，MIE0/缓存同步前后寄存器一致。原厂
+idle_event_int尾调用disc入口身份明确，不是新clock observer。恢复后20s观察、4个
+自有OCD退出0，前后两板13项音频资源全0/CPU运行。PCM源0s/正式0/消费0/RF0，不是
+媒体/credit周转/恢复验收，也不关闭旧自然失败（旧T从未CONNECTED，本次T恢复后
+CONNECTED）。主机模型/SDK沿用旧证据，本节点没有新C或SDK。下一最小接续为有界
+记录非强制场景的原生判断身份/操作数，不能靠调大超时或重试ABBA闭合。详
+peer-cache-retirement.md与parent-asymmetry-20261123-r1/hardware-summary.json。
+用户明确301/305/309可烧写并保留，仍遵守既有保护区边界；本次309/E310不动。
+原M0～M5、高格式低时延/AUTO及全部独立失败保持ACTIVE；不调整缓存/r1/2ms/credit/
+时隙，不把受控断点分支证据冒充历史根因或正式PCM通过。

@@ -3,9 +3,11 @@ import unittest
 import copy
 import tempfile
 import json
+import hashlib
+from unittest.mock import patch
 from pathlib import Path
 from prehost_failure_campaign import rpc_script,rpc_result,initial_binding
-from prehost_failure_evidence import observe,trigger_proof,pc_value,parent_entry_prefix,initial_timeout_operands
+from prehost_failure_evidence import observe,trigger_proof,pc_value,parent_entry_prefix,initial_timeout_operands,initial_timeout_capture
 
 
 def uart():
@@ -194,6 +196,75 @@ class InitialTimeoutOperands(unittest.TestCase):
             self.assertFalse(initial_timeout_operands(bad,c)['initial_timeout_predicate_matches'])
         bad=copy.deepcopy(good);bad['memory']['flag96']['bytes']=[1]
         self.assertFalse(initial_timeout_operands(bad,c)['initial_timeout_predicate_matches'])
+
+
+class InitialCaptureProvenance(unittest.TestCase):
+    def fixture(self,path):
+        T,G='23121301','23121305';raw,g=InitialTimeoutOperands().fixture();ta=0x35d13c;ga=g['disc_entry']
+        code={n:dict(address=a,size=2,hex='0100') for n,a in
+            [('evt_task_gle_acb_check_timeout',ga+64),('evt_task_gle_acb_disc_without_terminate',ga),('evt_task_gle_initiate_parse_con_ind',ta)]}
+        g['code']=code;t=copy.deepcopy(g);t['code']['evt_task_gle_acb_disc_without_terminate']['address']=0x35598e
+        cfg=dict(T=T,G=G,attempts=1,retries=0,retire_observe_s=20,boards={T:dict(build='T'),G:dict(build='G')})
+        cfgbytes=json.dumps(cfg).encode();tool=b'fixed captured tool';(path/'driver.py').write_bytes(tool)
+        ops=[]
+        def add(sn,cmd,response=''):
+            ops.append(dict(serial=sn,command=cmd,response=response,reply_ok=True,host_s=len(ops)/100))
+        for sn in (T,G):add(sn,'adapter assert srst; echo INITIAL_RESET_ASSERTED')
+        add(T,'adapter deassert srst; echo INITIAL_T_RELEASED')
+        def dump(sn,name):
+            v=code[name];p=path/(sn+'-'+name+'.bin');p.write_bytes(bytes.fromhex(v['hex']))
+            add(sn,f'ws63_ap1_dump {p} {v["address"]:#x} {v["size"]}')
+        dump(T,'evt_task_gle_initiate_parse_con_ind');add(T,f'bp {ta:#x} 2 hw');add(T,'resume')
+        add(G,'adapter deassert srst; echo INITIAL_G_RELEASED')
+        dump(G,'evt_task_gle_acb_check_timeout');dump(G,'evt_task_gle_acb_disc_without_terminate');add(G,f'bp {ga:#x} 2 hw');add(G,'resume')
+        add(T,'reg pc',f'pc (/32): {ta:#x}');held_s=ops[-1]['host_s']
+        for n,v in raw['registers'].items():add(G,'reg '+n,f'{n} (/32): {v:#x}')
+        add(G,'ws63_ap1_sync_dcache');add(G,'targets WS63.ap1')
+        for v in raw['memory'].values():add(G,f'echo FIELD=[read_memory {v["address"]:#x} 8 {v["size"]}]','FIELD='+' '.join(hex(x) for x in v['bytes']))
+        add(G,'targets WS63.cpu')
+        for n,v in raw['registers'].items():add(G,'reg '+n,f'{n} (/32): {v:#x}')
+        trigger_s=ops[-1]['host_s']
+        add(T,f'rbp {ta:#x}');add(G,f'rbp {ga:#x}');add(G,'resume');add(T,'resume')
+        uart=b'[AUDIOPCM] BOOT node=1\n[AUDIOCTRL] BOOT node=1\n'+ParentPrefix().raw()
+        for sn in (T,G):(path/(sn+'.uart.bin')).write_bytes(uart)
+        m=dict(mode='initial-acb-timeout',binding=cfg,contracts={G:g,T:t},source_commit='f'*40,
+            binding_sha256=hashlib.sha256(cfgbytes).hexdigest(),terminal=True,no_flash=True,
+            operations=ops,servers={sn:[dict(exit=0)] for sn in (T,G)},
+            native_trigger=dict(raw,after_cache_sync=raw['registers'],host_s=trigger_s),held_trigger=dict(pc=ta,host_s=held_s),
+            retirement_observation_s=20,finished_host_s=21,reset_offsets={T:0,G:0},
+            uart_sha256={sn:hashlib.sha256(uart).hexdigest() for sn in (T,G)},
+            cleanup=['removed_owned_breakpoint:'+T,'removed_owned_breakpoint:'+G,'resumed_owned_halt:'+G,'resumed_owned_halt:'+T])
+        return m,{G:g,T:t},tool,cfgbytes
+
+    def test_complete_trace_is_controlled_only_and_each_missing_proof_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d);good,c,tool,cfg=self.fixture(p)
+            def git(cmd,**kw):return tool if cmd[-1].endswith('prehost_failure_campaign.py') else cfg
+            def linked(build):return c['23121301' if Path(build).name=='T' else '23121305']
+            with patch('prehost_failure_evidence.subprocess.check_output',side_effect=git),patch('prehost_failure_evidence.initial_timeout_linked',side_effect=linked):
+                for kind in ('good','PC','register_response','memory_response','mutated_memory','extra_write','reset','short_observation','live_server','missing_peer_hold','backwards_time','RPC_error','code','UART','source'):
+                    m=copy.deepcopy(good)
+                    if kind=='PC':m['native_trigger']['registers']['pc']+=2
+                    if kind=='register_response':next(x for x in m['operations'] if x['command']=='reg a1')['response']='a1 (/32): 0x7'
+                    if kind=='memory_response':next(x for x in m['operations'] if x['command'].startswith('echo FIELD='))['response']='FIELD=0xff 0xff'
+                    if kind=='mutated_memory':m['native_trigger']['memory']['flag96']['bytes']=[1]
+                    if kind=='extra_write':m['operations'][-1]['command']='mww 0xa30000 0'
+                    if kind=='reset':m['operations'][-1]['command']='adapter assert srst'
+                    if kind=='short_observation':m['finished_host_s']=19
+                    if kind=='live_server':m['servers']['23121305'][0].pop('exit')
+                    if kind=='missing_peer_hold':m['held_trigger']['pc']+=2
+                    if kind=='backwards_time':m['operations'][-1]['host_s']=0
+                    if kind=='RPC_error':m['operations'][0]['reply_ok']=False
+                    if kind=='code':(p/'23121305-evt_task_gle_acb_check_timeout.bin').write_bytes(b'00')
+                    if kind=='UART':m['uart_sha256']['23121301']='0'*64
+                    if kind=='source':(p/'driver.py').write_bytes(b'wrong tool')
+                    (p/'campaign.json').write_text(json.dumps(m))
+                    try:result=initial_timeout_capture(p);ok=result['controlled_original_branch_observed']
+                    except (ValueError,KeyError):ok=False
+                    with self.subTest(kind=kind):
+                        self.assertEqual(ok,kind=='good')
+                        if kind=='good':self.assertFalse(result['natural_failure_reproduced']);self.assertFalse(result['full_acceptance'])
+                    (p/'23121305-evt_task_gle_acb_check_timeout.bin').write_bytes(bytes.fromhex('0100'));(p/'driver.py').write_bytes(tool)
 
 
 if __name__=='__main__':unittest.main()

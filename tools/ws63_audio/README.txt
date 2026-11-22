@@ -9104,3 +9104,11 @@ READ-ONLY operand JSON must contain record and exact linked contract:
  python3 tools/ws63_audio/prehost_failure_evidence.py operands.json --initial-timeout-operands
 That command proves consistency only; it cannot prove the capture's provenance.
 Details and limits: docs/ws63_audio/peer-cache-retirement.md.
+Read-only complete controlled-capture review (requires Git/ELF audit tools, no
+serial access and no device dependencies):
+ python3 tools/ws63_audio/prehost_failure_evidence.py artifacts/ws63-audio/control-parent-initial-timeout-20261123-r1 --initial-timeout-capture
+It independently checks frozen tool/config source, actual Flash bytes, bounded
+operation allowlist/order, original registers and AP1 bytes before/after cache
+sync, clean own-BP release, terminal process records and fresh UART identity.
+Only controlled_original_branch_observed can pass; spontaneous failure, PCM/RF
+and automatic/secure recovery remain false. Resource snapshots are separate.
