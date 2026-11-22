@@ -77,6 +77,34 @@ class PreparePlacement(unittest.TestCase):
             x=copy.deepcopy(b);x['23121305'][key]=value
             with self.subTest(key=key,value=value),self.assertRaises(ValueError):periodic_body_capture_profile(x)
 
+    def test_submit_o2_is_typed_paired_and_keeps_existing_placement(self):
+        from pcm_profile import periodic_body_profile,periodic_body_capture_profile
+        from test_rx_controller_clock import candidate
+        b={sn:dict(candidate(n),node=n,pcm_fault_source_version=1,pcm_fault_stream_version=1,pcm_fault_live_version=1,
+            pcm_body_host_history_version=1,pcm_host_stage_version=1,pcm_host_history_version=1,pcm_rx_admission_trace_version=1,
+            native_event_anomaly_version=1,native_event_source_version=1,native_period_cost_version=2,native_prepare_sram_version=1)
+            for sn,n in [('23121301',1),('23121305',2)]}
+        old=periodic_body_profile(b['23121301'])
+        self.assertNotIn('pcm_submit_o2_version',old)
+        self.assertEqual(old,periodic_body_profile(dict(b['23121301'],pcm_submit_o2_version=0)))
+        for sn in b:b[sn]['pcm_submit_o2_version']=1
+        periodic_body_capture_profile(b)
+        self.assertEqual(periodic_body_profile(b['23121301'])['pcm_submit_o2_version'],1)
+        for key,value in [('pcm_submit_o2_version',False),('pcm_submit_o2_version',True),
+                          ('pcm_submit_o2_version',2),('pcm_submit_o2_version','1'),
+                          ('native_prepare_sram_version',0),('pcm_submit_sram_version',1)]:
+            x=copy.deepcopy(b);x['23121305'][key]=value
+            with self.subTest(key=key,value=value),self.assertRaises(ValueError):periodic_body_capture_profile(x)
+        x=copy.deepcopy(b);x['23121305']['pcm_submit_o2_version']=0
+        with self.assertRaises(ValueError):periodic_body_capture_profile(x)
+
+    def test_submit_o2_cannot_enter_sdk_without_its_existing_profile(self):
+        import build_audio,contextlib,io,sys
+        from unittest.mock import patch
+        for args in (['--pcm-submit-o2'],['--pcm-submit-o2','--pcm-submit-sram']):
+            with patch.object(sys,'argv',['build','bad',*args]),contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):build_audio.main()
+
     def test_live_bytes_must_match_exact_ELF_functions(self):
         sec=dict(address=0xa10000,size=64);f=[dict(name='hot',address=0xa10010,size=16)]
         expected=bytes(range(64));self.assertTrue(runtime_compare(sec,f,expected,expected)['pass_'])

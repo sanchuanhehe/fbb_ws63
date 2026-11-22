@@ -14,4 +14,14 @@
 #else
 #define WS63_SUBMIT_TEXT
 #endif
+/* Isolated compiler scheduling candidate. No algorithm, section, ABI, live
+ * snapshot or protocol change. Only three explicitly marked functions use it. */
+#ifdef WS63_AUDIO_SUBMIT_O2
+#if !defined(__GNUC__) || defined(__clang__)
+#error Submit O2 candidate requires the pinned WS63 GCC compiler
+#endif
+#define WS63_SUBMIT_SPEED __attribute__((optimize("O2")))
+#else
+#define WS63_SUBMIT_SPEED
+#endif
 #endif

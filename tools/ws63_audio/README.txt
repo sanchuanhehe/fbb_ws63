@@ -9170,3 +9170,18 @@ Deps: Python3 for readers, normal C/SDK toolchain for producer. Tests:
 Actual C getter/STOP/ownership tests are test_timed_restart in the host suite.
 Readers never flash/reset; ordinary firmware build/campaign/flash effects retain
 their existing README contracts. Raw firmware/UART/analysis belongs in artifacts.
+
+Isolated submit compiler candidate (2026-11-23)
+----------------------------------------------
+--pcm-submit-o2 defaults OFF. Requires existing retained PSK4M periodic BODY,
+prepare SRAM and original submit placement. Pinned GCC optimize("O2") on exactly
+three marked submit/collection functions; no whole-SDK options or SRAM move.
+Manifest pcm_submit_o2_version0/1 is typed and peer-matched by pcm_profile.
+Purpose: test execution-cost effects with unchanged source algorithms/windows.
+No speed/quality/WCET/capability claim from compilation alone. Ordinary build/
+flash/campaign side effects are unchanged; readers/tests never touch hardware.
+Deps/outputs: existing SDK GCC/build inputs; ELF/map/signed app/manifest and
+original audits in artifacts. Related read-only profile test:
+ PYTHONPATH=tools/ws63_audio python3 -m unittest test_native_prepare_evidence
+Exact baseline arguments and frozen candidate identities are recorded per
+campaign; do not combine with --pcm-submit-sram in this isolated comparison.

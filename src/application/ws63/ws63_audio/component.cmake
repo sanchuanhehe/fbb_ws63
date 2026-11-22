@@ -1406,6 +1406,16 @@ if("$ENV{WS63_AUDIO_NATIVE_PERIOD_COST}" STREQUAL "1")
         endif()
     endforeach()
 endif()
+if("$ENV{WS63_AUDIO_SUBMIT_O2}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_NATIVE_PREP_SRAM}" STREQUAL "1" OR
+       "$ENV{WS63_AUDIO_SUBMIT_SRAM}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_BODY_PERIODIC}" STREQUAL "1")
+        message(FATAL_ERROR "Submit O2 requires periodic BODY/prepare SRAM and original Flash submit placement")
+    endif()
+    set_property(SOURCE ${WS63_AUDIO_DIR}/platform/ws63_service_timing.c
+        ${WS63_AUDIO_DIR}/core/audio_iob_collect.c
+        APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_SUBMIT_O2=1)
+endif()
 if("$ENV{WS63_AUDIO_SUBMIT_SRAM}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_NATIVE_PREP_SRAM}" STREQUAL "1")
         message(FATAL_ERROR "Submit SRAM candidate requires existing prepare SRAM baseline")

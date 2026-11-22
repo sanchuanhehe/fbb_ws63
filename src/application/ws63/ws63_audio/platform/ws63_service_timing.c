@@ -269,7 +269,7 @@ static __attribute__((noinline)) WS63_SUBMIT_TEXT audio_result publish_periodic(
         .received_before_us=receipt->before_us,.received_after_us=receipt->after_us};
     return s->borrowed_publish(s->borrowed_publish_user,&window);
 }
-WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint16_t handle,
+WS63_SUBMIT_SPEED WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint16_t handle,
     uint32_t generation,const audio_iob_wire *w,unsigned first,uint64_t group_origin,uint32_t stream,uint32_t ticket,
     const uint8_t *data,uint16_t n,uint64_t generated,uint64_t deadline)
 {

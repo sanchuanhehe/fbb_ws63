@@ -1379,3 +1379,48 @@ experiments,cache live parent/security/resource state,or widen windows. Timing/
 RF standard encapsulation/same-packet identity,MIC/security recovery,per-zero
 causes,ordinary SLE,high-format low-latency/AUTO and M0–M5 long tests remain
 ACTIVE and incomplete; zero future rounds appended to this closed campaign.
+
+2026-11-23 — isolated compiler scheduling candidate after complete reject scopes
+-------------------------------------------------------------------------------
+Previous3460c88d is PROGRESS: per-stream telemetry implemented/built/actually tested
+both roles; original quality FAIL. No active hardware/build on entry,foreign
+.gitignore and20 iso_probe files untouched,no applicable AGENTS. No new OpenSpec
+change; existing M0–M5/high-format low-latency/AUTO scope and priorities retained.
+
+Do not repeat already failed/inconclusive diagnostic deferral,projection/wire
+rewrite,big-IRQ or submit-SRAM comparisons. Latest exact source still uses SDK
+-Os on immutable collection and task submit calculations. Conditional candidate
+--pcm-submit-o2 changes ONLY GCC optimization attribute of these three existing
+functions:ws63_service_timing_submit,audio_iob_collect_at_origin,
+audio_iob_collect_assign_received_origin. No section relocation,algorithm,guard,
+copy/owner/callback order,clock read,deadline/cutoff,window/cache/r1/local2ms,
+credit,PCM/BODY/MIC/PHY or public capability change. DefaultOFF; no new runtime
+owner/queue/task. Supported only in existing periodic PSK4M retained BODY with
+prepare SRAM and original submit Flash placement. Not a new advertised mode.
+
+Pinned SDK GCC compile_commands.json independently replayed to isolated objects
+under artifacts/ws63-audio/submit-o2-20261123-r1 (commands,source copies,objdump,
+symbols and -fstack-usage saved). Proposed optimize(O2) attribute vs original:
+ timing_submit code1496→1998B,entry224→224B;
+ collect_at_origin422→550B,entry256→240B;
+ assign_received_origin326→394B,entry240→240B.
+This is compiler/object evidence only: larger code and unchanged/reduced selected
+frames do NOT prove faster execution or a full stack/WCET bound. No inlining or
+source-check removal was prescribed. Final linked actual functions and dynamic
+hardware effects must still be checked before any promotion.
+
+Manifest pcm_submit_o2_version typed0/1 is copied through the existing transport
+revision owner and must match between peer candidates; missing0 retains original
+profile/output. Unsupported compiler hard-fails when selected; host Clang uses
+defaultOFF,so its sanitizer result cannot prove vendor O2 code behavior. Pair/type/
+placement exclusion and pre-SDK bad selectors covered by96 related Python tests.
+Existing complete-C sanitizer rebuild/retest in progress; no new SDK or hardware
+result at this source milestone. Further two-role fixed A/B comparison requires
+frozen exact images,original guards and postflight retirement; no quality waiver
+or retry upon known failure. Baseline A may reuse exactly the verified e83 images,
+not rebuild unrelated firmware or use a different source-ownership strategy.
+Source-milestone completion: full default-path actual-C1631/1631 ASan/UBSan/
+default-LSan pass (48.89s,not hardware source runtime),96 related tools pass.
+Pinned compiler's isolated O2 objects compiled without errors. This closes only
+source/selector preparation; vendor O2 machine behavior/stack/runtime quality
+must come from new linked SDK/hardware evidence,not host Clang's default path.
