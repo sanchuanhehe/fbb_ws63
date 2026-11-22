@@ -612,3 +612,16 @@ FAIL，分别报告正式交付/消费/补零/STOP取消/收集拒绝/UNCONFIRME
 栈及预检：syncword-validation-20261123-r1（均在artifacts/ws63-audio）。两板实验
 随后另记，不以本节软件/静态结果称硬件完成。整体M0～M5、高格式低时延/AUTO、
 标准RF身份、逐补零、安全恢复/SLE/STOP/第三方/长测持续ACTIVE，未降低原要求。
+
+软件提交27209004；后续实板计划已冻结在configs/pcm-syncword-validation.json。
+固定顺序A301/B301/B305/A305/A305/B305/B301/A301，8轮、0补跑；每轮2段名义3s源，
+40s为UART观察窗。A为source-distribution的原镜像，B为上述两新镜像。各角色的A/B
+configuration和Controller/Host archive成员payload相同，B的475份C/H与软件提交逐字节
+绑定，生产差异仅约束函数所在文件。新B应用长度1742912/1743040B；A/B最大擦除/
+回读结束0x3da000，起点0x230000；已有双读备份重新核验。包中的loader条目仅核对
+包结构，不作为启动器写入授权；现有serial_flash仅写选定应用。301/305真实资源
+预检静止/CPU恢复后才执行，不触及309/E310/LA/外设。未完成轮次原样保留，不补成通过。
+每轮既有资源静止、SRAM原生函数/策略及整应用回读和原安全门禁继续执行；一旦新
+异常即停止后续。完整质量FAIL不作为算法对照的资源安全错误，但仍是正式验收失败，
+不能修改原观察器或将本批诊断继续资格称为PCM通过。冻结原始证据在
+syncword-validation-20261123-r1/{matrix-plan,SDK-final-ELF,backup-identity}.json。
