@@ -10,6 +10,10 @@ WILL flash/reset301/305;309/E310 unused. Dependencies/inputs/outputs:README.txt.
 Historical prepare-SRAM freeze4b4eee21/prepare-sram-20261121-r1, original v1
 9f118ac23/period-cost-20261121-r1 and v2 b4ec8e81/eeq-push-20261121-r1 remain.
 Raw FAILs are not overwritten. Placement/push return is not WCET/HW/RF/PCM proof.
+Execution receipt: submit-sram-20261122-r1,4 fixed attempts/0 retries but only
+3 media rounds; last A305 failed before child READY. Both B roles retired
+safely; original quality remained FAIL. Media ABBA is incomplete,B not promoted.
+Final devices retain A T301/G305,code and full Flash readback verified. No rerun.
 
 `pcm-tx-window.json` freezes source954af78b native single-PDU cutoff diagnostics:
 G301/T305 then G305/T301,one round each,two nominal3s streams/board,40s UART

@@ -7623,3 +7623,16 @@ LATE、正式质量/UNKNOWN/补零、标准封装同包、AUTO、安全恢复/�
 publication10分段，不把这些等同全部public过期1012或逐次补零归因。保持媒体/无线/
 缓存/r1/2ms/credit参数，禁止以调大共享提前量掩盖调度问题；旧第二代RX0、标准空口
 唯一封装/同包、AUTO、高格式低时延、安全恢复/普通SLE/第三方/长测继续ACTIVE。
+
+2026-11-23 submit SRAM候选ed3b9f42/冻结4fdd998f固定ABBA执行4次、0重试，仅3轮
+进入媒体：末次A G305/T301 prehost_parent_down、无child READY/PCM，原失败保留。
+1631全C消毒器/109工具/双SDK及归档/placement审查分账；三媒体轮3810 native全normal，
+2169正式=消费2157+STOP本地取消12、补零1382，原四份质量结果全FAIL且冻结重放相同。
+48有界callback CRC独立匹配；2280安全退休/TX UNCONFIRMED，资源静止/CPU恢复。
+12源段2.986058～3.050580s，40s仅观察。8端实际SRAM代码比对及最终A T301/G305
+整段Flash读回匹配；309/E310不动，RF/唯一关联0。比较不完整、B不推广/default OFF，
+不补跑。下一核查新父连接非对称入口和既有prehost证据，再完成公开TX原因及CYCLE
+退休快照分账：不能用native窗口678计数解释全部public过期1329。保持时序/缓存/
+credit/无线约束，不重做无收益投影/大IRQ微优化，不继续堆SRAM候选。细节见
+source-host-job-budget.md、submit-sram-20261122-r1（4942输入二次SHA封存）。M0～M5
+及高格式低时延/AUTO/安全恢复/普通SLE/第三方/长测全部原未完成边界保持ACTIVE。

@@ -4602,3 +4602,17 @@ RF0。2489输入SHA核验见prepare-sram-20261121-r1/seal，详细结果/命令/
 源→Host→native窗口过期工作见native-event-anomaly.md。正式质量、UNKNOWN/补零
 逐次归因、旧gen2 RX0、RF唯一封装/同包、校准E2E、安全恢复、AUTO、普通SLE、高格式
 低时延、第三方和M0～M5长测继续未完成，goal保持ACTIVE。
+
+2026-11-23 submit-SRAM固定ABBA尝试4/4，媒体实际3轮；末次原版父连接失败，无
+IOB READY/PCM，不计媒体0帧。实现ed3b9f42/冻结4fdd998f；1631消毒器C、109工具和
+两SDK分别通过。B新增9函数3810B代码、可写静态SRAM不增、heap arena186192B，
+仅静态分账。8端SRAM实际读回匹配；三媒体轮3810原生事件NORMAL，无LATE/SKIP/
+CANCEL，历史异常根因未关闭。正式2169/消费2157/STOP取消12/补零1382，48有界
+CRC匹配、内容/重复/ISR应用错误0；2280 native安全退休且TX仍UNCONFIRMED。
+原四份质量FAIL/冻结报告完全重放；第4次外层辅助脚本KeyError另保留失败分支，
+不改正式验收器。12实际源段2.986058～3.050580s、40s只观察；被检查资源静止/CPU恢复，
+最终A T301/node1、G305/node2整段Flash读回匹配；309/E310未操作、RF0。
+B不推广、反向原版无媒体样本，不用总计伪证收益。父连接失败、公开过期原因、
+UNKNOWN/逐补零、STOP排空、旧RX0、标准空口/同包、时延校准、安全恢复、AUTO、
+普通SLE、高格式低时延/第三方/长测继续未完成。证据source-host-job-budget.md及
+submit-sram-20261122-r1/seal（4942输入匹配），goal保持ACTIVE。

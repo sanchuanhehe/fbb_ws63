@@ -1075,3 +1075,89 @@ node2签名546241925e8a422dcaea1defeb24fc631a439f3369670f4106d1a58ccb0f597b。
 fresh preflight以原round02真实flash回执及对应ELF确认T301/G305静止、资源0且CPU恢复。
 现已具备固定ABBA实板条件，下一按上节顺序执行；每轮退休后独立代码读回，保留原
 全部质量/时延FAIL，不把9函数驻留或链接heap余量当实板成功。309/E310保持不动。
+
+## 2026-11-23 固定submit-SRAM矩阵终态：4次尝试，3轮媒体，原版父连接失败
+
+候选源ed3b9f42b0f6a68fbbe23ffc4a200d6c83532750，冻结4fdd998f651d0e1be86c1d3791f1735a36969ec1。
+A为精确c2945a1a原12函数驻留镜像，B仅增加9函数驻留；按A G301、B G301、B G305、
+A G305固定顺序执行4次、0重试。第4次在父连接阶段失败，没有IOB READY/PCM源，
+所以只有3个媒体轮次，不能称完整ABBA或把第4次当PCM0帧/无线丢包。原4份完整
+control-result.json全部FAIL，冻结observer文件SHA核对、完整序列化JSON独立重放
+均与保存结果相同。原失败、UART、工具异常和每次flash回执均保留。
+
+|实际媒体轮|public提交|native编程/安全退休/收集|public EXPIRED/其它失败|正式有效|实际消费|STOP尾取消|补零|
+|---|---:|---:|---:|---:|---:|---:|---:|
+|1 A G301/T305|1210|748|458/4|718|709|9|471|
+|2 B G301/T305|1204|752|447/5|717|715|2|468|
+|3 B G305/T301|1207|780|424/3|734|733|1|443|
+|4 A G305/T301|未启动PCM|无媒体样本|不适用本表计数|无媒体样本|无媒体样本|无媒体样本|无媒体样本|
+
+这里“不适用本表计数”仅说明父连接失败未产生媒体，不是将目标要求改为已通过或
+本期不适用。三轮合计public3621=UNCONFIRMED2280+EXPIRED1329+其它FAILED12；
+2280个native对象均编程/安全退休/Host收取。正式2169=数字消费2157+STOP本地取消12，
+补零1382、内容/重复/ISR应用回调错误0；48个有界正式callback CRC独立按纯320B
+PCM重生匹配，不等于外部逐包捕获全部载荷。STOP仍使用冻结cancel策略，不提供本轮
+DRAIN验证。提交接受/资源退休/空口结果/对端应用交付分开，UNCONFIRMED原义不改。
+
+三轮native NORMAL分别1268/1272/1270，合计3810，LATE/SKIP/CANCEL0、CORE_FAULT
+未触发；不能关闭历史LATE、CANCEL或第二代G301 RX0（本批未复现）。8端代码读回
+全部匹配各自ELF：A每端12函数6542B、B每端21函数10352B；共享8B调度参数始终
+06140a0105ffffff。代码取证AP1不halt/reset/write，CPU首尾running。媒体12个更新
+目标入口到原push后墙钟573～770us，仍含observer/IRQ/等待，不是CPU/WCET/HW提交
+或RF时刻。没有改变媒体、缓存60ms、r1、本地2ms、credit2、source/STOP或无线参数。
+
+12段实际源first→last跨度2.986058～3.050580s，逐段first/last、stop观察及序号见
+hardware-summary.json/finite-comparison.json；40s只观察，非持续源时长。媒体Host
+checkpoint峰3608～3912B/8192、overflow0，原8KiB/7KiB工程门槛保持，仅限这些路径。
+组件静态可写SRAM162288B与A相同；新增3810B代码/heap少3808B按前节分账，不当作
+完整RAM/动态峰值/Controller EM/异常栈上界。
+
+三轮同一parent/child owner寿命计数链（覆盖两代流，不直接比较native与RX epoch）：
+2280 native编程→2265 RX offered，差15为UNKNOWN；RX custody blocked9、服务停止8、
+Host准入迟48、periodic push_other1 UNKNOWN、Host派发迟30、正式2169，总计闭合。
+23个原生错误描述符独立记录，未与15 UNKNOWN逐包对应，不命名CRC/MIC/flush。
+每端RX offered=freed、copied=copy_retired+copy_cancelled，父owner及CYCLE_NATIVE/
+已归档causes身份已核对；见stage-ledger.json。计数闭合不是1382次补零逐帧归因。
+native窗口receipt0/pre-copy612/post-copy11/publication55只是原生单PDU owner分账，
+不等于全部1329 public EXPIRED；其余阶段/逐帧原因不根据差值猜测。
+
+第4次直接证据：T301只有请求/返回及stage4断开、没有CONNECTED；请求1473887、
+返回1473937（本板差50us），断开回调11472299、失败捕获11491700。G305有CONNECTED
+4837617，信息4913345、断开4917119（原始a=2/b=28）、失败4937487。不是跨端时差；
+不赋b=28未经核实的空口/安全语义。两端PARENT_ENTRY_SCOPE used4/cap8、遗漏/错误/
+零钟/ISR0，原失败均prehost_parent_down code0xfffffffd。只确认进入媒体前的失败边界，
+原因仍未确定；未清NV/密钥、未重复配对、未增加固定等待或补跑来制造成功。
+
+原辅助normal-review脚本假定每个board都有formal字段，在第4次产生KeyError；这是
+外层一次性评审脚本的健壮性问题，原协议结果已明确FAIL，不将此异常当成媒体故障。
+保留review-04.log及remaining-matrix.json原process-error。独立失败分支复用正式
+prehost_failure_evidence.parent_entry_prefix，写review-04-failure.json/矩阵closeout，
+safe_for_next_round=false；没有改正式验收器或伪造缺少的PCM记录。
+
+4次双端资源快照均静止/CPU恢复；失败轮未创建媒体资源。最终T301/node1、G305/node2
+保留A镜像，AP1不暂停整段[0x230000,0x3d9000)读回等于签名镜像+擦除padding：
+301签名8f8d2084fca73ad73661cce02a2813d832d0a8d51c5aef91b15cacb853cb86ef，
+整段4bbd5c7d82eed7f846988b8d725643ed425d2dadaa3710e2b6a84df3c551f48a；
+305签名及整段7dae012ad6a0d172c0ae9d763d127384fcacf5910a82ce735dabf741aa028c2b。
+309/E310/逻辑分析仪/ES8311未操作；本批RF/CRC/唯一TX-RF-RX关联0，未验证MIC或
+标准头唯一责任，不替代既有8db有限MCS证据或第三方/校准E2E。
+
+收口：第1映射A正式718/B717，不能因B消费多6（尾取消不同）声称稳态交付改善；
+反向A没有媒体样本，B两角色不能与A一角色总数直接比较。新增9函数不推广/default
+OFF，保留仅作本固定实验复现；不继续叠加更多SRAM函数或重跑同一矩阵。后续先查
+这次父连接非对称入口与原有prehost记录，并把source/Host/选择/发布/最终期限原因
+正确接回公开完成及现有CYCLE快照，不能将所有TIMEOUT叫空口超时。继续保持原
+时序/资源检查，不重做已撤回的投影去重或publication大IRQ事务，不盲增共享提前量。
+
+证据submit-sram-20261122-r1：matrix-plan/round-01..04、各flash/control目录、完整
+软件/双SDK/归档身份/栈、runtime-code-01..04、current-readback、hardware-summary、
+finite-comparison、stage-ledger及失败分支。4942输入/421747832B二次SHA核验全部匹配，
+seal/input-sha256.json SHA06f1359c040cab14949f31a43c70bb8fb00cc20e7f264d1dbab528e9b1603383。
+只读复现：
+  python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/submit-sram-20261122-r1/seal/input-sha256.json
+  python3 tools/ws63_audio/native_prepare_evidence.py artifacts/ws63-audio/build-submit-sram-node1-20261122-r1 artifacts/ws63-audio/submit-sram-20261122-r1/runtime-code-03/23121301.bin
+  python3 tools/ws63_audio/prehost_failure_evidence.py --parent-prefix artifacts/ws63-audio/submit-sram-20261122-r1/04-23121301.selected.uart.bin
+hardware-review等当轮派生脚本/原命令已保存，使用新输出目录复现，不在封存目录
+重复运行其xb输出。全部原FAIL、外层异常与父连接失败保留。旧RX0、UNKNOWN/补零逐帧、
+标准封装/同包、安全恢复、STOP排空、AUTO、普通SLE、高格式低时延、第三方及M0～M5
+长测继续未完成，goal ACTIVE。
