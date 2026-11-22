@@ -1599,3 +1599,39 @@ roles with original safety gates. Do not pile on further models instead of that
 hardware integration. At this source milestone SDK/combination hardware still
 unexecuted; old8 checked-copy runs are reference,not proof of new combination.
 M0–M5/high-format low-latency/AUTO/RF/security/recovery/SLE/long tests stay ACTIVE.
+
+2026-11-23 — frozen RX/handoff hardware composition (before device execution)
+----------------------------------------------------------------------------
+Source0250daa4,host1632 sanitizer/80 Python and both SDKs complete. Exact A=e83
+images retained; B=0250 same driver argv plus existing --pcm-rx-checked-copy.
+B signed node1 9a513866ba3da2128b02d4a1efc0399b8f1c13369d857f5e5a5812e2c1efc286,
+node2 838abcefb6b2b0ab0c1c1df1f1d80844c3b8e8c0c12f7820956a0915fe715fba.
+No runtime production C algorithm changed: compose the existing checked RX with
+current MEDIA/source/Host handoff,explicit private composition1. O2/submit-SRAM OFF.
+Controller/Host archive member payloads unchanged (archive timestamps excluded).
+Both final ELF selected RX→ROM copy edges and handoff witnesses pass. Node2 actual
+compile_commands retained:99 selected C TUs all define RX_CHECKED_COPY1. Node1
+component/header snapshots match,node1 final ELF independently audited; do not
+invent separately retained node1 command provenance. No new SRAM:component input
+169034B,writable162464B,heap arena189824B,prepare code6542B,selected OPEN frames
+2912B; subaccounts,not whole RAM/ROM/IRQ/stack peak or WCET guarantees.
+
+configs/pcm-rx-handoff-copy.json freezes A G301/T305→B same→B G305/T301→A same;
+4 rounds total,0 retries,two nominal3000ms sources per round,40s UART observation.
+Source first-last duration must be read from CYCLE_SOURCE,not equated to40s.
+Application only [0x230000,0x3da000),original backups hash/double-read receipts
+rechecked;no boot/cal/NV/eFuse. Both preflight resource snapshots quiet/CPU resumed.
+Stop on original native/core/map/content/MCS/resource/new-record-integrity gates;
+retain original full quality FAIL even where diagnostic continuation is safe.
+No threshold/cache/r1/credit/PHY/phase or standard BODY change; no309/E310/LA.
+RF/CRC/unique-air join remain0; two WS63 callbacks cannot prove air encapsulation.
+
+Evidence root:rx-handoff-copy-20261123-r1/{matrix-plan,SDK-final-ELF,RX-handoff-ABI,
+archive-identity,backup-identity}.json,stack-node{1,2},node2-component-compile-commands,
+preflight. Freeze helper completed all image/ABI checks then failed only copying
+its own file; original failure/log retained; guarded self-copy r2 exits0 with
+same assertions,not a test/result waiver. Read-only reproduction of SDK audits:
+  python3 tools/ws63_audio/stack_audit.py artifacts/ws63-audio/build-rx-handoff-node1-20261123-r1 /tmp/NEW-rx-stack-audit
+Archived flash/round drivers mutate/reset301/305;do not invoke for read-only review.
+At freeze:NEW combination hardware not yet executed,old8-copy test is reference.
+All quality/high-format/low-latency/AUTO/security/recovery/SLE/RF/long gates open.

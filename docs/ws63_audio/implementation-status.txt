@@ -4672,3 +4672,10 @@ cycle-reject-20261123-r1。309/E310/LA/外设不动、RF/唯一关联0。下一�
 新封存采用artifact源码副本。详source-host-job-budget.md及submit-o2-20261123-r1。
 下一源生成/Host收件和原生发布前等待，不继续编译微调，不放宽窗口/缓存/credit。
 高格式低时延/AUTO、完整协议安全恢复/SLE/RF/STOP/逐次补零/第三方/长测及M0～M5未完成。
+
+2026-11-23 RX/交接组合source0250daa4：1632消毒器模型、80Python及两SDK通过，组合
+尚未硬件验收。现有RX检查复制与MEDIA/源Host交接的单因素排除已改为显式composition1；
+没有新sender/池/任务、未改数据算法/窗口/负载。双板静止后冻结两角色ABBA4/0重试，
+应用范围0x230000～0x3da000，固定两段3s源；40s仅观察。详pcm-rx-handoff-copy配置及
+source-host-job-budget.md。静态内存/OPEN预算不增，RF0；旧FAIL、O2OFF及全部未完成
+协议/高格式低时延/AUTO/安全恢复/SLE/长期验收保留。下一实板，不继续堆叠纯软件变体。

@@ -9203,3 +9203,11 @@ profile readers and tests do not touch devices. Model/repro commands:
 The latter uses actual native FIFO/work code but modeled ROM/kernel/Controller;
 its callback is native,not formal PCM. Formal upper-pipeline models and hardware
 results are separate. Raw evidence/config identities live in artifacts.
+
+configs/pcm-rx-handoff-copy.json freezes current source0250 RX/handoff composition
+against exact e83 baseline: ABBA4,two G/T roles,2x3000ms sources,40s observation,
+zero retries. This file itself is inert. Rebuild using frozen image manifest
+argv; build_audio has no device side effects. Archived one-shot round drivers
+under artifacts/rx-handoff-copy-* DO flash/reset301/305 in application scope;
+read-only use stack_audit/evidence replayers instead. Checked-copy/owner tests
+are not hardware or causal speed proof; all original quality gates remain.
