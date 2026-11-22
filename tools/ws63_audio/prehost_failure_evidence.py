@@ -180,10 +180,32 @@ def passive_timeout_linked(build):
     # calls serialize its copy. Internal increments may be inlined or direct.
     capture=f.code('ws63_acb_timeout_capture')
     calls=[a.split('<')[-1].split('>')[0] for _,op,a in capture if op in ('jal','jal16','call','j','j16','tail') and '<' in a and not 'ws63_acb_timeout_capture+' in a]
-    if not all(n in ('osal_irq_lock','osal_irq_restore','increment') or n.startswith('increment.') for n in calls):
+    allowed=('osal_irq_lock','osal_irq_restore','__wrap_osal_irq_lock','__wrap_osal_irq_restore','increment')
+    if not all(n in allowed or n.startswith('increment.') for n in calls):
         raise ValueError('unexpected work in pre-cleanup observer: '+repr(calls))
+    irq_edges={}
+    def fixed_sequence(name,width):
+        # ROM-export aliases lack FUNC st_size. Use the explicit instruction
+        # byte extent of this audited stub, never the next disassembly label.
+        found=re.findall(r'^([0-9a-f]+)(?:\s+[0-9a-f]+)?\s+T\s+'+re.escape(name)+r'$',(build/'symbols.txt').read_text(),re.M)
+        if len(found)!=1:raise ValueError('one IRQ alias required')
+        begin=int(found[0],16)
+        return [x for x in f.insns if begin<=x[0]<begin+width]
+    for name,arch in (('osal_irq_lock','ArchIntLock'),('osal_irq_restore','ArchIntRestore')):
+        if '__wrap_'+name in calls:
+            stub=fixed_sequence('__wrap_'+name,8)
+            meaningful=[x for x in stub if not x[1].startswith('.')]
+            if len(meaningful)!=1 or meaningful[0][1] not in ('j','j16') or not edge(meaningful,name):
+                raise ValueError('native ROM IRQ trampoline changed')
+        body=f.code(name)
+        if len(body)!=4 or body[0][1:]!=('push','{ra},-16') or not edge(body[1:2],arch) or body[2][1:]!=('fence','') or body[3][1:]!=('popret','{ra},16'):
+            raise ValueError('native IRQ delegate changed')
+        actual=[(op,arg) for _,op,arg in fixed_sequence(arch,12 if arch=='ArchIntLock' else 6)]
+        expected=[('csrr','a0,mstatus'),('li','t0,8'),('csrc','mstatus,t0'),('ret','')] if arch=='ArchIntLock' else [('csrw','mstatus,a0'),('ret','')]
+        if actual!=expected:raise ValueError('native IRQ state contract changed')
+        irq_edges[name]=dict(arch=arch,instructions=actual,delegate_stack=16)
     return dict(version=1,contract=contract,entry=entry,native_section_bytes=size,
-        native_section_SHA256=hashlib.sha256(blobs[0]).hexdigest(),capture_external_edges=calls,
+        native_section_SHA256=hashlib.sha256(blobs[0]).hexdigest(),capture_external_edges=calls,IRQ_delegates=irq_edges,
         scope='bounded actual linked code/custody and ABI audit,not execution/WCET/natural failure proof',full_acceptance=False)
 
 

@@ -1203,3 +1203,12 @@ Deferred fault endpoint reports (2026-11-02, base a44055011)
   本轮用户再次明确这些板可直接烧写：已知301/305/309应用固件可保留；原始备份
   保存，不要求每轮自动恢复旧应用。此次候选/实验仍只用301/305，309/E310未操作；
   不新增boot/cal/NV/eFuse直接写入，也不把同Hub其他设备当成授权对象。
+
+  SDK node1已编译/打包，但首个链接审计将本机__wrap_osal_irq_lock/restore当成
+  未知外部调用拒绝；原失败日志保留，不重新编译相同候选。核其确为固定8B ROM
+  跳转桩，实际osal为push/jal Arch/fence/popret；ArchIntLock仅保存mstatus并清
+  MIE，Restore仅原值写回。新审计严格核这些实际指令，不泛化放行其他wrap入口。
+  ROM/Arch导出没有FUNC size，采用明确8/12/6字节已审查桩范围，绝不按下一数据
+  标签猜函数边界。修正后原node1 ELF审查通过：原native清理段76B与canonical
+  对象逐字节相同，完整整数入口恢复/无条件tail及仅两IRQ出口已核，仍非MCU执行。
+  此处是读者命名/ROM导出范围修正，不改取证C或Controller决策。62工具重新通过。
