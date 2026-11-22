@@ -1424,3 +1424,21 @@ default-LSan pass (48.89s,not hardware source runtime),96 related tools pass.
 Pinned compiler's isolated O2 objects compiled without errors. This closes only
 source/selector preparation; vendor O2 machine behavior/stack/runtime quality
 must come from new linked SDK/hardware evidence,not host Clang's default path.
+
+492fdd93 B SDKs pass (91.42/90.03s) with original linked checks plus strict
+paired revision. Actual Controller/Host ar member payloads equal e83 A; raw
+archive container hashes may differ. Original4MiB backups and double-read
+receipts rechecked; app-only FWPKG sections independently decoded. Both B
+signed images1742144/1742272B; common readback/write-aligned end0x3da000 inside
+existing app authorization,not a boot/NV/calibration/eFuse write. Static SRAM
+169034/writable162464B,heap189824B,selected prepare SRAM6542B and OPEN2912B equal
+A. Three linked selected frames224/240/240B; not full stack/IRQ/dynamic bound.
+
+Frozen configs/pcm-submit-o2.json selects fixed ABBA four rounds,zero retries:
+A G301/T305,B same,B G305/T301,A same. Same two nominal3s sources/40s UART
+observation,then BOTH resource snapshots,actual selected SRAM/policy and whole
+[0x230000,0x3da000) readonly readback before same original diagnostic safety
+gate. Missingformal/new archive evidence also stops; no parser KeyError waiver.
+Preflight both old e83 media owners quiet and CPU resumed. This closes hardware
+readiness only; no new B media result yet. No change to source timing/algorithm
+or original quality verdict,and no automatically appended rounds on failure.

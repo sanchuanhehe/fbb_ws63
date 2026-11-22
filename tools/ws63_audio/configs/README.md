@@ -526,3 +526,12 @@ or inconsistent new snapshots; original periodic quality FAIL stays visible.
 Application-only erase-aligned write span [0x230000,0x3da000), inside the confirmed
 application partition; original4MiB backups retain independently verified hashes.
 No309/RF operation, no boot/calibration/NV/eFuse programming. See README.txt.
+
+`pcm-submit-o2.json`: frozen three-function GCC scheduling ABBA, A G301/T305,
+B same, B G305/T301, A same; four rounds maximum/zero retries. A reuses exact e83
+images, B492fdd93 adds only --pcm-submit-o2. Two nominal3s sources/round,40s UART
+observation; unchanged baseline media/window/cache/credit/PHY/STOP policies.
+Existing app-only flash/control/resource/native safety gates apply; first safety
+failure stops later rounds. Known original periodic quality FAIL is retained,
+not an acceptance waiver. Manifest/image/archive/stack/whole-app readback
+identities and raw logs are under submit-o2-20261123-r1. No309/E310/RF operation.

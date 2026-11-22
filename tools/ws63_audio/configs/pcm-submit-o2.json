@@ -1,0 +1,198 @@
+{
+  "version": 1,
+  "source_commit": "492fdd93b2252bae4621ae5dffe619024531eb01",
+  "baseline_source_commit": "e83aa01118bbb816b6dcbaf8d06a4cd7f7e8b9bb",
+  "scope": "three function compiler scheduling only; fixed ABBA two-role comparison,not protocol/quality/WCET acceptance",
+  "images": {
+    "A": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-cycle-reject-node1-20261123-r1",
+        "manifest_sha256": "8fb98074a030171a58c24711270a7ad6aa918251a06d66588928036c94b27ec9",
+        "files": {
+          "ws63-audio-sign.bin": "e4e78c0128cb2502c9bf8335b4f086824695db712e4bfbf93ca121639e4ceeb7",
+          "ws63-audio.elf": "4b75ebeaa2bcf320a4c8c0ae902a5fce668d18dc837c4b05575738a081257cd4",
+          "ws63-audio-app.fwpkg": "8e53ce370cf328762ca64ce2db70b5f182911a1db195aac9677bb277009fa3e4",
+          "controller-overlay/libbgtp.a": "5a48449a39ef5906fead463b9ffbcf34c0f36372d0a6330282af8434c4ae5976",
+          "host-overlay/libbth_gle.a": "d713903614cdc756a9a8040685655e4f346d1d6ae46ba16780649cb47b0b86ce",
+          "native-prepare-placement.json": "f0e22a267bbefb62855e3318bb833d02498d4d9f4755e31f2f64a99e16aa1acd",
+          "native-prepare-code.bin": "537cd950915de5b20cf81d0cdaea15d113c55d7efd096f15261cdfd7bffdddfd"
+        },
+        "image_bytes": 1741504,
+        "application_begin": 2293760,
+        "erase_aligned_application_end": 4038656,
+        "package_sections": [
+          {
+            "name": "loaderboot.bin",
+            "offset": 116,
+            "size": 31808,
+            "address": 0,
+            "burn": 2097152,
+            "kind": 0
+          },
+          {
+            "name": "ws63-audio-sign.bin",
+            "offset": 31940,
+            "size": 1741504,
+            "address": 2293760,
+            "burn": 1741504,
+            "kind": 1
+          }
+        ]
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-cycle-reject-node2-20261123-r1",
+        "manifest_sha256": "95bdee08f646809e0eee30efb68d5e196c9f0aa14e0fdf465af394595602ade4",
+        "files": {
+          "ws63-audio-sign.bin": "08d9e39a649e997993b3e6e5f04ad62e7483672ce657a59a9fedb6bce793c01e",
+          "ws63-audio.elf": "5cc716ed7307e68cb5b09de5ecb685e69afaaf70204dc127c08130619c368736",
+          "ws63-audio-app.fwpkg": "613c0c56ed1c95cf13b751e41e46b23a1ffb56c1a6ba3fcf67c7d46280ed182d",
+          "controller-overlay/libbgtp.a": "54600df4e243b438bd4d1e4604e1cc28b6968895ee6a5f179709ddc48250c426",
+          "host-overlay/libbth_gle.a": "182322142d1140dcb5aaecf9e241c20b78bd7453c46aa25215111b1d40549199",
+          "native-prepare-placement.json": "ab75cb2a93455d839ec0d825ac297d5cd59b82df5e2b13292ff9e90c55b0a3a4",
+          "native-prepare-code.bin": "b2dd42f1424c508a9d48ee2cf7ed7de2c169fe62eb31fb1660b809eea77856d2"
+        },
+        "image_bytes": 1741632,
+        "application_begin": 2293760,
+        "erase_aligned_application_end": 4038656,
+        "package_sections": [
+          {
+            "name": "loaderboot.bin",
+            "offset": 116,
+            "size": 31808,
+            "address": 0,
+            "burn": 2097152,
+            "kind": 0
+          },
+          {
+            "name": "ws63-audio-sign.bin",
+            "offset": 31940,
+            "size": 1741632,
+            "address": 2293760,
+            "burn": 1741632,
+            "kind": 1
+          }
+        ]
+      }
+    ],
+    "B": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-submit-o2-node1-20261123-r1",
+        "manifest_sha256": "81a72ea8c4e70b10455cb0afd8471d64953dfa25af8ecb81dd9b40820098fcc6",
+        "files": {
+          "ws63-audio-sign.bin": "483a0faadf32e93f499fa4c5118402446118a0f06b084272ff17c9ba0c7d4088",
+          "ws63-audio.elf": "7004a5588e35a47b023424856626bc312242ca20d36db558dcf8c391432e07f9",
+          "ws63-audio-app.fwpkg": "9c29db0da0c9ff37abc244ca206edc9624a397c9dcc081ec0ba21a23a01f3895",
+          "controller-overlay/libbgtp.a": "16ce741419d3584db91e92642fd93ffbffed1514b9dbf49e48df3d8dc70d85a4",
+          "host-overlay/libbth_gle.a": "804559faa6c53990102bf189257683dd35cd186b1b7f4fd7b181c394f29ff9a7",
+          "native-prepare-placement.json": "217f4a7a0fec59e83490060f19b1efc5ad961bea50a9ae030bae5c02bf0d517e",
+          "native-prepare-code.bin": "09638d0e21824e36855d7f48a1a980f50cc1be416f701085a899e552df61a72e"
+        },
+        "image_bytes": 1742144,
+        "application_begin": 2293760,
+        "erase_aligned_application_end": 4038656,
+        "package_sections": [
+          {
+            "name": "loaderboot.bin",
+            "offset": 116,
+            "size": 31808,
+            "address": 0,
+            "burn": 2097152,
+            "kind": 0
+          },
+          {
+            "name": "ws63-audio-sign.bin",
+            "offset": 31940,
+            "size": 1742144,
+            "address": 2293760,
+            "burn": 1742144,
+            "kind": 1
+          }
+        ]
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-submit-o2-node2-20261123-r1",
+        "manifest_sha256": "1570c0065622bb904d33084a4591a4fbdf6dfaade44ab4a0866adc1f99f60290",
+        "files": {
+          "ws63-audio-sign.bin": "ecd607ed6bd25c37533c7dcb223829cca5f63bab44aa3e42cb3c0f66688cbc20",
+          "ws63-audio.elf": "d3483825410cc8f9fc0eb7c1391427717d48b2bc879ba2a683e3fdd7aa2d5bfb",
+          "ws63-audio-app.fwpkg": "a1c3f421a96e4ad954fd1cd51fbdf154cbff5bd696a3973f26de03403351399a",
+          "controller-overlay/libbgtp.a": "17cc8fdc54ef118a35c628e43fc91cd7394ec670711b4ae4a732da45d94f38c9",
+          "host-overlay/libbth_gle.a": "38b1bfda62ddfe5308a8a6f38ec557671438ec3193f26b2327c0257f2d078bb6",
+          "native-prepare-placement.json": "d08117b382773f51813af14835d79f8ad07db2b03f6d17f51c2df2de69f5e441",
+          "native-prepare-code.bin": "3cb2968148b1c927c987acc61aa6cd3c5980efec6a3924c1f503965b8e6b4684"
+        },
+        "image_bytes": 1742272,
+        "application_begin": 2293760,
+        "erase_aligned_application_end": 4038656,
+        "package_sections": [
+          {
+            "name": "loaderboot.bin",
+            "offset": 116,
+            "size": 31808,
+            "address": 0,
+            "burn": 2097152,
+            "kind": 0
+          },
+          {
+            "name": "ws63-audio-sign.bin",
+            "offset": 31940,
+            "size": 1742272,
+            "address": 2293760,
+            "burn": 1742272,
+            "kind": 1
+          }
+        ]
+      }
+    ]
+  },
+  "rounds": [
+    {
+      "index": 1,
+      "arm": "A",
+      "T": "23121305",
+      "G": "23121301"
+    },
+    {
+      "index": 2,
+      "arm": "B",
+      "T": "23121305",
+      "G": "23121301"
+    },
+    {
+      "index": 3,
+      "arm": "B",
+      "T": "23121301",
+      "G": "23121305"
+    },
+    {
+      "index": 4,
+      "arm": "A",
+      "T": "23121301",
+      "G": "23121305"
+    }
+  ],
+  "nominal_source_ms_per_stream": 3000,
+  "streams": 2,
+  "UART_observation_seconds": 40,
+  "hardware_retries": 0,
+  "RF_capture": false,
+  "application_begin": 2293760,
+  "readback_end": 4038656,
+  "hold": [
+    "320B/10ms",
+    "60ms/r1/local2ms",
+    "credit2",
+    "PHY/MCS11",
+    "BODY3/align4/EM/MIC",
+    "source/STOP/phase-update policies",
+    "prepare SRAM;submit SRAM OFF"
+  ],
+  "difference": "A original -Os;B optimize(O2) only on three existing functions, no algorithm/check/window/order/clock/section change",
+  "gate": "collect both post resources then stop on first prehost/core/native/map/content/MCS/resource/new archive integrity failure; original periodic quality FAIL retained; no retry",
+  "full_acceptance": false,
+  "goal_complete": false
+}
