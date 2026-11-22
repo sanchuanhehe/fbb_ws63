@@ -1982,3 +1982,47 @@ reader,original failure/logs retained;no production/verdict/statistic waiver.
 Raw syncword-validation-20261123-r1/comparison.json and referenced evidence are
 the authoritative finite scope;overall high-format/low-latency/AUTO and M0–M5
 remain ACTIVE/incomplete.
+
+## 2026-11-23：复用 core 已有入口时钟，细分收件前等待
+
+接续 e4ba147e 的固定八轮原始 FAIL，不再次改变同步字算法、优先级、投影、缓存、
+r1、2ms 门槛、credit 或无线时隙。此前 backend-return→TX-return 混合了 guarded
+pre-TX ingress、core 入门、watchdog/control、TX 与抢占；不能把它全称为 RX 或 CPU。
+`audio_session_observation` 只是标量与两个格式，并无 PCM 大数组；`channel_retired()`
+是状态谓词，并不排空资源；assembler BUSY 也不能证明 native RX FIFO 为空。
+
+现有 `audio_backend_poll_tx()` 在 guard 之后、watchdog 之前读取 `now(c)`，在其唯一
+入口写入 `c->poll_time`。polling 排斥同任务回调递归 poll；ISR 不运行应用 poll。
+实际 core 测试验证：TX/完成回调推进时钟和尝试递归，不会覆盖该入口值；失败调用
+保留旧值，不能当成新入口。platform 在 TX-only 返回后、任何 BODY/full poll 前，
+把已有值交给唯一 source owner；未新增 TCXO 读钟、core ABI、队列、媒体决策或唤醒。
+
+新增私有 `pcm_source_core_entry_version=1`，仅在已有 retained relay/post-phase、
+pre-TX ingress 与 TX-only 配置同时选中时派生。每 scope 固定224B：两个阶段的全量
+sum/max 与首4条同 parent/source-generation/index/ticket/post 的三时刻记录。
+当前点16B；STOP 原有 cycles 各保存224B加结果，源码有静态容量断言。不是 PCM 池。
+首次 STOP 归档后才允许下一 scope 重置；旧/错 owner、ISR、重复点不覆盖正确点。
+无 hook、TX 错误、错误时钟、溢出分别 partial/invalid/saturated，缺证不得判完整。
+
+- backend-return→core-first-clock：包括 pre-TX ingress、调用设置与 core guard。
+- core-first-clock→TX-return：包括 watchdog、control、TX 与本次小记录的墙钟开销。
+- 全部是同板本地墙钟，包含 IRQ/抢占；不是纯 RX、纯 CPU、IRQ 归因或最坏界。
+- `CYCLE_CORE_ENTRY/PREFIX` 只在现有退休后输出，extra_clocks=0；前4之外明确未逐条留存。
+- 原 SOURCE_FLUSH ABI、3个读钟、原判据和全部历史 FAIL 保留。新计数不能把旁路观察
+  当正式交付；新 schema 严格核对两端版本、两 STOP scope、人数/顺序/时钟/容量。
+
+软件验证：1635/1635 Clang ASan/UBSan/默认 LSan；实际 core 与实际 work C 所有权
+测试分开，时钟/FSM 是夹具，不是空口/调度峰值证明。最初沙箱 ccache/LSan 拒绝、
+新增夹具未排序 index 修改的编译错误及两次错误 Python 模块名均保留在
+`artifacts/ws63-audio/source-core-entry-20261123-r1/`，已纠正后通过，没有禁用检测。
+132项相关 Python 工具测试通过。工具复用 source_distribution_evidence、normal BODY reader 与原逐包审计；版本0保持
+原结果结构。SDK、实际指令 witness、两板结果待本小提交后的候选冻结，不能提前写通过。
+
+复现（只测主机，不操作设备）：
+```
+cmake -S src/application/ws63/ws63_audio -B /tmp/ws63-native-prep-sram-clang
+cmake --build /tmp/ws63-native-prep-sram-clang -j8
+ctest --test-dir /tmp/ws63-native-prep-sram-clang --output-on-failure -j8
+PYTHONPATH=tools/ws63_audio python3 -m unittest test_source_distribution_evidence test_body_restart_evidence test_source_flush_evidence test_periodic_body_capture test_periodic_body_policy
+```
+M0～M5、高格式低时延、AUTO、安全/恢复/SLE/长测仍未完成。不以该观测短测替代它们。

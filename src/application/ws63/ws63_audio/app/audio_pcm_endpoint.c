@@ -590,6 +590,10 @@ static struct {
     ws63_source_distribution source_distribution;
     audio_result source_distribution_result;
 #endif
+#ifdef WS63_AUDIO_SOURCE_CORE_ENTRY
+    ws63_source_core_entry source_core;
+    audio_result source_core_result;
+#endif
     audio_stop_status stop_status;
     pcm_stop_failure stop_failure;
 #ifdef WS63_AUDIO_PCM_RETAINED_RESTART
@@ -1167,6 +1171,10 @@ static void event_inner(const audio_event *e)
 #ifdef WS63_AUDIO_SOURCE_DISTRIBUTION
         cycles[completed_cycles].source_distribution_result=ws63_native_work_source_distribution_read(
             endpoint.parent_generation,cycles[completed_cycles].generation,&cycles[completed_cycles].source_distribution);
+#endif
+#ifdef WS63_AUDIO_SOURCE_CORE_ENTRY
+        cycles[completed_cycles].source_core_result=ws63_native_work_source_core_read(
+            endpoint.parent_generation,cycles[completed_cycles].generation,&cycles[completed_cycles].source_core);
 #endif
 #if defined(WS63_AUDIO_PCM_TIMED_RESTART) || defined(WS63_AUDIO_PCM_BODY_RESTART)
         cycles[completed_cycles].native_stop_result=audio_service_session_pcm_stopped(endpoint.tx.generation,
@@ -1769,6 +1777,19 @@ static __attribute__((noinline)) void report_cycle_time(const char *prefix,unsig
             prefix,index,sd->parent,sd->generation,phase,sd->complete,(unsigned long long)d->sum_us,
             (unsigned long long)d->minimum_us,(unsigned long long)d->maximum_us,
             d->bins[0],d->bins[1],d->bins[2],d->bins[3],d->bins[4],d->bins[5],d->bins[6],d->bins[7]);
+    }
+#endif
+#ifdef WS63_AUDIO_SOURCE_CORE_ENTRY
+    const ws63_source_core_entry *sc=&cycles[index].source_core;
+    osal_printk("[%s] CYCLE_CORE_ENTRY version=1 index=%u parent=%u generation=%u result=%d jobs=%u complete=%u partial=%u invalid=%u saturated=%u samples=%u before_sum=%llu before_max=%llu core_sum=%llu core_max=%llu extra_clocks=0 scope=backend-return-core-first-clock-TX-return irq=0\r\n",
+        prefix,index,sc->parent,sc->generation,cycles[index].source_core_result,sc->jobs,sc->complete,
+        sc->partial,sc->invalid,sc->saturated,sc->samples,(unsigned long long)sc->sum_us[0],
+        (unsigned long long)sc->max_us[0],(unsigned long long)sc->sum_us[1],(unsigned long long)sc->max_us[1]);
+    for(unsigned j=0;j<sc->samples && j<WS63_SOURCE_JOB_SAMPLES;j++) {
+        const ws63_source_core_sample *s=&sc->sample[j];
+        osal_printk("[%s] CYCLE_CORE_PREFIX version=1 index=%u parent=%u generation=%u slot=%u source_index=%u ticket=%u post=%u result=%d backend_us=%llu entry_us=%llu return_us=%llu scope=same-source-post-existing-stamps irq=0\r\n",
+            prefix,index,sc->parent,sc->generation,j,s->index,s->ticket,s->post,s->result,
+            (unsigned long long)s->backend_us,(unsigned long long)s->entry_us,(unsigned long long)s->return_us);
     }
 #endif
     const ws63_stopped_tx_rejections *tr=&n->tx_rejections;

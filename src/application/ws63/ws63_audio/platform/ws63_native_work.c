@@ -319,10 +319,63 @@ static audio_result source_reject(audio_result result)
 { source_count(&source_jobs.stats.rejected);return result; }
 static int source_context(void)
 { return !osal_in_interrupt() && source_jobs.running && work.have_tid && work.host_tid==osal_get_current_tid(); }
+#ifdef WS63_AUDIO_SOURCE_CORE_ENTRY
+static ws63_source_core_entry source_core;
+static struct { uint64_t entry;audio_result result;unsigned seen; } source_core_point;
+audio_result ws63_native_work_source_core_entry(uint32_t generation,uint64_t entry,audio_result result)
+{
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(!source_context())r=AUDIO_E_CONTEXT;
+    else if(!source_jobs.marked || source_jobs.current.post!=source_jobs.post ||
+        source_jobs.current.phase_mask!=3 || source_jobs.current.flush_steps!=1)r=AUDIO_E_STATE;
+    else if(generation!=source_jobs.current.generation)r=AUDIO_E_STALE;
+    else if(source_core_point.seen)r=AUDIO_E_BUSY;
+    else {source_core_point.entry=result==AUDIO_OK?entry:0;source_core_point.result=result;source_core_point.seen=1;}
+    osal_irq_restore(key);return r;
+}
+static __attribute__((noinline)) void source_core_finish(const ws63_source_job_sample *r)
+{
+    ws63_source_core_entry *d=&source_core;
+    if(d->saturated)return;
+    if(d->jobs==UINT32_MAX){d->saturated=1;return;}
+    ++d->jobs;
+    if(d->samples<WS63_SOURCE_JOB_SAMPLES) {
+        d->sample[d->samples++]=(ws63_source_core_sample){.backend_us=r->flush_step_us[0],
+            .entry_us=source_core_point.entry,.return_us=r->flush_step_us[1],.index=r->index,
+            .ticket=r->ticket,.post=r->post,.result=source_core_point.seen?source_core_point.result:AUDIO_E_STATE};
+    }
+    if(!source_core_point.seen || source_core_point.result!=AUDIO_OK || r->phase_mask!=7 || r->flush_steps!=3) {
+        ++d->partial;return;
+    }
+    uint64_t b=r->flush_step_us[0],e=source_core_point.entry,t=r->flush_step_us[1];
+    if(!r->valid || r->flush_error || !b || b<r->flush_enter_us || e<b || t<e ||
+        r->flush_step_us[2]<t || r->flush_return_us<r->flush_step_us[2] || r->host_exit_us<r->flush_return_us) {
+        ++d->invalid;return;
+    }
+    const uint64_t part[2]={e-b,t-e};
+    for(unsigned i=0;i<2;i++)if(UINT64_MAX-d->sum_us[i]<part[i]){d->saturated=1;return;}
+    for(unsigned i=0;i<2;i++){d->sum_us[i]+=part[i];if(part[i]>d->max_us[i])d->max_us[i]=part[i];}
+    ++d->complete;
+}
+audio_result ws63_native_work_source_core_read(uint32_t parent,uint32_t generation,ws63_source_core_entry *out)
+{
+    if(!out)return AUDIO_E_ARGUMENT;
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(!work.have_tid || work.host_tid!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
+    else if(source_jobs.marked)r=AUDIO_E_BUSY;
+    else if(!parent || !generation || parent!=source_core.parent || generation!=source_core.generation)r=AUDIO_E_STALE;
+    else *out=source_core;
+    osal_irq_restore(key);return r;
+}
+#endif
 static __attribute__((noinline)) int source_host_enter(void)
 {
     if(source_jobs.running){(void)source_reject(AUDIO_E_CONTEXT);return 0;}
     source_jobs.running=1;source_jobs.post=work.stats.posted;source_jobs.entered_us=trace_clock();
+#ifdef WS63_AUDIO_SOURCE_CORE_ENTRY
+    source_core_point.seen=0;source_core_point.entry=0;source_core_point.result=AUDIO_E_STATE;
+#endif
 #ifdef WS63_AUDIO_PCM_HOST_STAGES
     host_stage.stage=host_stage.post=0;host_stage.begin_us=0;
 #ifdef WS63_AUDIO_PCM_HOST_HISTORY
@@ -471,6 +524,9 @@ static __attribute__((noinline)) void source_host_leave(void)
 #ifdef WS63_AUDIO_SOURCE_DISTRIBUTION
         source_distribution_finish(r);
 #endif
+#ifdef WS63_AUDIO_SOURCE_CORE_ENTRY
+        source_core_finish(r);
+#endif
         if(source_jobs.stats.samples<WS63_SOURCE_JOB_SAMPLES)
             source_jobs.sample[source_jobs.stats.samples++]=*r;
         source_jobs.marked=0;
@@ -499,6 +555,9 @@ audio_result ws63_native_work_source_scope(uint32_t parent,uint32_t generation,u
         source_jobs.stats.parent=parent;source_jobs.stats.generation=generation;source_jobs.stats.budget_us=budget;
 #ifdef WS63_AUDIO_SOURCE_DISTRIBUTION
         source_distribution=(ws63_source_distribution){.parent=parent,.generation=generation};
+#endif
+#ifdef WS63_AUDIO_SOURCE_CORE_ENTRY
+        source_core=(ws63_source_core_entry){.parent=parent,.generation=generation};
 #endif
     }
     source_jobs.stats.setup_result=r;osal_irq_restore(key);return r;

@@ -2431,6 +2431,9 @@ def main():
         if a.pcm_body_restart and a.pcm_relay_source and a.pcm_post_phases:
             from source_distribution_evidence import linked as source_distribution_linked
             (out/'source-distribution-link-audit.json').write_text(json.dumps(source_distribution_linked(out),indent=2)+'\n')
+            if a.pcm_pre_tx_ingress and a.pcm_tx_only_flush:
+                from source_distribution_evidence import core_linked
+                (out/'source-core-entry-link-audit.json').write_text(json.dumps(core_linked(out),indent=2)+'\n')
         if a.pcm_source_handoff:
             from source_handoff_evidence import linked
             (out/'source-handoff-link-audit.json').write_text(json.dumps(linked(disassembly,out,internal=a.pcm_internal_handoff),indent=2)+'\n')
@@ -2703,6 +2706,7 @@ def main():
         'pcm_cycle_time_version':2 if a.pcm_restart or a.pcm_reconfigure else 0,
         'pcm_cycle_tx_reject_version':int(a.pcm_timed_restart or a.pcm_body_restart),
         'pcm_source_distribution_version':int(a.pcm_body_restart and a.pcm_relay_source and a.pcm_post_phases),
+        'pcm_source_core_entry_version':int(a.pcm_body_restart and a.pcm_relay_source and a.pcm_post_phases and a.pcm_pre_tx_ingress and a.pcm_tx_only_flush),
         'pcm_timed_restart_version':int(a.pcm_timed_restart),
         'pcm_start_commit_version':int(a.pcm_session),
         'pcm_start_budget_version':int(a.pcm_timed_restart),

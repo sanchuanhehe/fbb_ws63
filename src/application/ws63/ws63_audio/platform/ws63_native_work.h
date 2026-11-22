@@ -188,6 +188,25 @@ _Static_assert(sizeof(ws63_source_distribution)<=384,"fixed source metadata,not 
 /* Exact current source scope, owning Host, after a marked job returned.
  * Failure leaves output unchanged. No clock read, reset, ownership or verdict. */
 audio_result ws63_native_work_source_distribution_read(uint32_t parent,uint32_t generation,ws63_source_distribution *);
+#if defined(WS63_AUDIO_PCM_PRE_TX_INGRESS) && defined(WS63_AUDIO_PCM_TX_ONLY_FLUSH)
+#define WS63_AUDIO_SOURCE_CORE_ENTRY 1
+typedef struct {
+    uint64_t backend_us,entry_us,return_us;
+    uint32_t index,ticket,post;
+    audio_result result;
+} ws63_source_core_sample;
+typedef struct {
+    uint32_t parent,generation,jobs,complete,partial,invalid,saturated,samples;
+    uint64_t sum_us[2],max_us[2];
+    ws63_source_core_sample sample[WS63_SOURCE_JOB_SAMPLES];
+} ws63_source_core_entry;
+_Static_assert(sizeof(ws63_source_core_entry)<=224,"bounded source metadata,not PCM");
+/* Same Host flush only. Reuse core poll's already-read entry stamp AFTER its
+ * return, BEFORE BODY/full poll may overwrite it. Failed poll never lends an
+ * old stamp. No clock/notification/media decision; failures do not alter TX. */
+audio_result ws63_native_work_source_core_entry(uint32_t generation,uint64_t entry,audio_result result);
+audio_result ws63_native_work_source_core_read(uint32_t parent,uint32_t generation,ws63_source_core_entry *);
+#endif
 #endif
 typedef struct {
     uint32_t parent,generation,budget_us,marks,completed,overrun,rejected,clock_errors,samples,saturated;

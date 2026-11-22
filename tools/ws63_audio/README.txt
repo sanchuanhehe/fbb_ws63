@@ -9278,3 +9278,13 @@ the existing rx_custody_evidence.observe correctly treats copy_cancelled as a
 SUBSET of copy_retired. No production reader/statistics/quality gate changed.
 Final installed images are A G301/node2,T305/node1;do not use B ELF for its live
 addresses. Archived hardware/round scripts flash/reset,not read-only reproduction.
+
+2026-11-23 source core entry (private version1)
+source_distribution_evidence.core_policy/core_observation adds strict paired metadata and
+CYCLE_CORE_ENTRY/PREFIX per STOP to the existing BODY reader. No new command/framework.
+Input: selected complete UART + frozen build manifests. Output: two interval populations,
+first4 exact source identities, explicit missing/invalid/saturated coverage. Version0 keeps
+old reader outputs. No flash/reset/device writes in readers/tests. build_audio emits a
+selected actual FUNC/call witness (not whole CFG/WCET). Build/flash/control_campaign keep
+their documented device effects. Dependencies and commands: existing Python/native ELF
+utilities and host CMake/Clang; details in docs/ws63_audio/source-host-job-budget.md.

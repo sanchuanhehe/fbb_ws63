@@ -4350,3 +4350,16 @@ if(AUDIO_SANITIZERS)
     target_link_options(test_source_distribution PRIVATE -fsanitize=address,undefined)
 endif()
 add_test(NAME source_return_exhaustive_phase_population COMMAND test_source_distribution)
+
+add_executable(test_source_core_entry tests/test_source_core_entry.c)
+target_include_directories(test_source_core_entry PRIVATE include platform tests/native_stubs)
+target_compile_definitions(test_source_core_entry PRIVATE WS63_AUDIO_PCM_RELAY_SOURCE=1
+    WS63_AUDIO_PCM_SOURCE_JOBS=1 WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_R1_FAILURES=1
+    WS63_AUDIO_PCM_SERVICE_TIMING=1 WS63_AUDIO_PCM_POST_PHASES=1 WS63_AUDIO_PCM_BODY_RESTART=1
+    WS63_AUDIO_PCM_BODY_TASK_SERVICE=1 WS63_AUDIO_PCM_PRE_TX_INGRESS=1 WS63_AUDIO_PCM_TX_ONLY_FLUSH=1)
+target_compile_options(test_source_core_entry PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_source_core_entry PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_source_core_entry PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME source_core_entry_reuses_clock_and_separates_wait COMMAND test_source_core_entry)

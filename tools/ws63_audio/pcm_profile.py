@@ -19,7 +19,7 @@ TRANSPORT_REVISIONS+=('pcm_fault_stream_version',)
 TRANSPORT_REVISIONS+=('pcm_fault_live_version',)
 TRANSPORT_REVISIONS+=('native_event_source_version',)
 TRANSPORT_REVISIONS+=('native_period_cost_version',)
-TRANSPORT_REVISIONS+=('native_prepare_sram_version','pcm_submit_sram_version','pcm_cycle_tx_reject_version','pcm_submit_o2_version','pcm_rx_handoff_copy_version','pcm_source_distribution_version')
+TRANSPORT_REVISIONS+=('native_prepare_sram_version','pcm_submit_sram_version','pcm_cycle_tx_reject_version','pcm_submit_o2_version','pcm_rx_handoff_copy_version','pcm_source_distribution_version','pcm_source_core_entry_version')
 
 
 def rx_handoff_copy_policy(build):
@@ -679,8 +679,9 @@ def campaign_profile(expected,peer_reset=False):
 
 def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
     if len({cycle_tx_reject_policy(b) for b in expected.values()})!=1:raise ValueError('paired stopped TX rejection schema required')
-    from source_distribution_evidence import policy as source_distribution_policy
+    from source_distribution_evidence import policy as source_distribution_policy,core_policy as core_entry_policy
     if len({source_distribution_policy(b) for b in expected.values()})!=1:raise ValueError('paired source distribution required')
+    if len({core_entry_policy(b) for b in expected.values()})!=1:raise ValueError('paired core entry observation required')
     prepared=[b.get('pcm_prepared_tx_first_version',0) for b in expected.values()]
     if len(prepared)!=2 or any(type(v) is not int or v not in (0,1) for v in prepared) or prepared[0]!=prepared[1] or prepared[0] and not periodic_body:
         raise ValueError('prepared-source ordering requires paired explicit periodic owners')

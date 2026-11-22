@@ -7773,3 +7773,10 @@ A/B正式2643/2649、消费2613/2623、STOP取消30/26、补零2033/2092；G侧-
 纠正，保留原log/脚本/FAIL。详crypto-identity-cache.md及syncword-validation-20261123-r1。
 RF/唯一空口关联0，未执行校准E2E/第三方/长测；高格式低时延/AUTO、协议恢复/SLE/
 完整STOP/逐补零和M0～M5仍未完成。不要继续叠加盲目纯数学/编译/缓存微调。
+
+2026-11-23 接续 e4ba147e：core入口既有时间戳的收件前预算细分
+复用 poll_time，仅在当前 source/Host scope 记录，不增加读钟/core ABI/PCM队列；
+两段 STOP 各存全量sum/max与首4同ticket记录，partial/invalid/saturated明确。
+1635/1635主机ASan/UBSan/LSan通过；尚不是SDK/两板通过。构建并冻结后两角色各一轮，
+两段名义3s源/40s观察/零retry；保持全部媒体、时序和资源门槛。详见
+source-host-job-budget.md。上一八轮FAIL、安装A及高配置/低时延/AUTO等未完成项保留。

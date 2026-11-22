@@ -59,6 +59,59 @@ def observation(data,windows,transport,version):
         phase_names=PHASES,bins_us=BINS,scope='all recorded source jobs per STOP; local wall including IRQ/preemption,not per-SDU refusal/RF cause or latency bound',full_acceptance=False)
 
 
+def core_policy(build):
+    v=build.get('pcm_source_core_entry_version',0)
+    if type(v) is not int or v not in (0,1):raise ValueError('typed source core entry version0/1 required')
+    if v and (policy(build)!=1 or any(type(build.get(k)) is not int or build[k]!=1 for k in
+            ('pcm_pre_tx_ingress_version','pcm_tx_flush_version','pcm_source_flush_version'))):
+        raise ValueError('core entry requires retained source,guarded ingress,TX-only and flush owner')
+    return v
+
+
+def core_observation(data,windows,distribution,version):
+    """Two same-board wall intervals, not pure RX/CPU/IRQ or a latency bound."""
+    tags=('CYCLE_CORE_ENTRY','CYCLE_CORE_PREFIX')
+    if type(version) is not int or version not in (0,1):raise ValueError('typed core entry version required')
+    if not version:return dict(selected=False,observation_pass=not any(b'[AUDIOPCM] '+t.encode()+b' ' in data for t in tags),full_acceptance=False)
+    def rows(tag,fields):
+        lines=re.findall(rb'^\[AUDIOPCM\] '+tag.encode()+rb' [^\r\n]+\r?\n',data,re.M)
+        if len(lines)!=data.count(b'[AUDIOPCM] '+tag.encode()+b' '):raise ValueError('malformed '+tag)
+        out=[_row(x,tag,fields,'PCM') for x in lines]
+        if any(not x or set(x)!=set(fields.split())|{'scope'} for x in out):raise ValueError('unexpected fields '+tag)
+        for x in out:
+            for k,v in x.items():
+                if k!='scope' and (type(v) is not int or (k!='result' and not 0<=v<(2**64 if k.endswith(('_us','_sum','_max')) else 2**32))):raise ValueError('typed core entry range')
+        return out
+    errors=[];records=[]
+    try:
+        totals=rows(tags[0],'version index parent generation result jobs complete partial invalid saturated samples before_sum before_max core_sum core_max extra_clocks irq')
+        prefix=rows(tags[1],'version index parent generation slot source_index ticket post result backend_us entry_us return_us irq')
+        if len(windows)!=2 or len(totals)!=2 or distribution.get('observation_pass') is not True:raise ValueError('two verified source STOP scopes required')
+        for i,(b,w,d) in enumerate(zip(totals,windows,distribution['records'])):
+            if any(b[k]!=v for k,v in dict(version=1,index=i,parent=w['parent'],generation=w['generation'],result=0,invalid=0,saturated=0,extra_clocks=0,irq=0).items()) or b['scope']!='backend-return-core-first-clock-TX-return':raise ValueError('core entry owner/status')
+            if b['jobs']!=d['budget']['jobs'] or b['jobs']!=b['complete']+b['partial']+b['invalid'] or b['samples']!=min(4,b['jobs']):raise ValueError('core entry population')
+            for k in ('before','core'):
+                if not (b[k+'_max']<=b[k+'_sum']<=b[k+'_max']*b['complete'] if b['complete'] else b[k+'_max']==b[k+'_sum']==0):raise ValueError('core entry extrema/mean')
+            ps=[p for p in prefix if p['index']==i]
+            if len(ps)!=b['samples']:raise ValueError('core prefix coverage')
+            seen=set()
+            for j,p in enumerate(ps):
+                if any(p[k]!=v for k,v in dict(version=1,index=i,parent=b['parent'],generation=b['generation'],slot=j,irq=0).items()) or p['scope']!='same-source-post-existing-stamps':raise ValueError('core prefix owner/order')
+                identity=(p['source_index'],p['ticket'],p['post'])
+                if not p['ticket'] or not p['post'] or identity in seen:raise ValueError('core prefix duplicate identity')
+                seen.add(identity)
+                if p['result']!=0:
+                    if p['entry_us'] or not b['partial']:raise ValueError('failed core poll borrowed stale stamp')
+                elif not 0<p['backend_us']<=p['entry_us']<=p['return_us']:raise ValueError('core prefix clock order')
+                elif p['entry_us']-p['backend_us']>b['before_max'] or p['return_us']-p['entry_us']>b['core_max']:raise ValueError('prefix exceeds population maximum')
+            records.append(dict(budget=b,prefix=ps,unrecorded_prefix=b['jobs']-b['samples']))
+        if len(prefix)!=sum(r['budget']['samples'] for r in records):raise ValueError('unowned core prefix')
+    except (ValueError,KeyError,TypeError) as e:errors.append(str(e))
+    return dict(version=1,selected=True,records=records,errors=errors,observation_pass=not errors,
+        complete_population=not errors and all(r['budget']['jobs']==r['budget']['complete'] for r in records),
+        scope='backend return to core first clock includes ingress/setup;core first clock to TX return includes control/watchdog/TX and observer;local wall,not pure CPU/RX/IRQ cause or WCET',full_acceptance=False)
+
+
 def linked(build):
     """Actual sized ELF call witnesses, not complete CFG/IRQ/WCET proof."""
     from pathlib import Path
@@ -229,5 +282,29 @@ def main():
         joined=sum(len(b['critical_path']['records']) for b in boards.values()))))
     return 0 if out['observation_pass'] else 1
 
+
+
+
+
+def core_linked(build):
+    """Sized direct-call witnesses only, not dominance/all-IRQ/WCET proof."""
+    from pathlib import Path
+    from kernel_context_evidence import image_layout,selected_functions
+    build=Path(build);layout=image_layout(build);asm=(build/'linked.asm').read_text()
+    roots=('source_core_finish','source_host_leave','ws63_native_work_source_core_entry','ws63_native_work_source_core_read','audio_ws63_host_flush_submissions')
+    names=[]
+    for n in roots:
+        match=[v['name'] for v in layout['functions'] if re.fullmatch(re.escape(n)+r'(?:\.(?:isra|constprop|part)\.\d+)?',v['name'])]
+        if len(match)!=1:raise ValueError('one actual core-entry FUNC required: '+n)
+        names.append(match[0])
+    bodies=selected_functions(layout,asm,tuple(names))
+    def targets(n):return [m[1] for _,op,arg in bodies[n]['instructions'] if op in ('jal','jal16','call','tail','j','j16') and (m:=re.search(r'<([^>]+)>$',arg)) and not m[1].startswith(n+'+')]
+    paths={n:targets(n) for n in names};host=paths[names[4]]
+    checks=dict(return_records=names[0] in paths[names[1]],actual_TX_then_entry= 'audio_backend_poll_tx' in host and names[2] in host and host.index('audio_backend_poll_tx')<host.index(names[2]),
+        no_extra_clock_in_observers=all(not any(re.search(r'(tcxo|printk|alloc|Event|native_tx)',v) for v in paths[n]) for n in (names[0],names[2],names[3])),
+        no_indirect_record=not any(op in ('jalr','jr') and arg!='ra' for _,op,arg in bodies[names[0]]['instructions']))
+    if not all(checks.values()):raise ValueError('core entry selected call witness failed '+repr(checks))
+    return dict(version=1,checks=checks,functions={n:{k:bodies[n][k] for k in ('address','size')} for n in names},direct_targets=paths,
+        scope='actual sized selected call witnesses;entry stamp semantics proven separately by actual core test/source ownership,not whole CFG or WCET',full_acceptance=False)
 
 if __name__=='__main__':raise SystemExit(main())

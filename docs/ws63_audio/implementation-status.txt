@@ -4730,3 +4730,10 @@ credit2/CPU恢复/完整应用读回，128正式CRC匹配。八原质量FAIL保�
 工具校正；不是修改验收器让FAIL通过。保留纯计算源码，板上最后为A G301/node2、
 T305/node1（source-distribution ELF/flash-syncword-validation-08），未追加实验。
 下一同源preclaim/Host等待；RF0/未校准E2E/第三方/长测，goal ACTIVE、不完整。
+
+2026-11-23 接续 e4ba147e：core入口既有时间戳的收件前预算细分
+复用 poll_time，仅在当前 source/Host scope 记录，不增加读钟/core ABI/PCM队列；
+两段 STOP 各存全量sum/max与首4同ticket记录，partial/invalid/saturated明确。
+1635/1635主机ASan/UBSan/LSan通过；尚不是SDK/两板通过。构建并冻结后两角色各一轮，
+两段名义3s源/40s观察/零retry；保持全部媒体、时序和资源门槛。详见
+source-host-job-budget.md。上一八轮FAIL、安装A及高配置/低时延/AUTO等未完成项保留。

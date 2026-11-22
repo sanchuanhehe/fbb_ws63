@@ -8,7 +8,9 @@ static audio_stream_handle tx_handle(fixture *f)
 static void sent_reentry(void *u,audio_stream_handle h,uint32_t ticket,audio_result result)
 {
     fixture *f=u;sent(u,h,ticket,result);
-    assert(audio_backend_poll_tx(&f->core,h.generation)==AUDIO_E_CONTEXT);++reentry_checked;
+    uint64_t entry=f->core.poll_time;
+    assert(audio_backend_poll_tx(&f->core,h.generation)==AUDIO_E_CONTEXT);
+    assert(audio_poll(&f->core)==AUDIO_E_CONTEXT && f->core.poll_time==entry);++reentry_checked;
 }
 static void full_poll_remains_rx_and_sink_owner(void)
 {
@@ -58,8 +60,23 @@ static void context_and_generation(void)
     assert(audio_backend_poll_tx(&f.core,generation+1)==AUDIO_E_STALE);
     f.time=f.core.poll_time-1;assert(audio_backend_poll_tx(&f.core,generation)==AUDIO_E_ARGUMENT && !f.core.polling);
 }
+static void entry_stamp_is_not_return_or_next_poll(void)
+{
+    fixture f;init(&f,2);start(&f,10000);uint8_t pcm[320]={0};uint32_t ticket;
+    assert(audio_submit(&f.core,tx_handle(&f),pcm,320,f.time,&ticket)==AUDIO_OK);
+    uint64_t entry=f.time;f.transmit_delay_us=1700;
+    assert(audio_backend_poll_tx(&f.core,f.core.generation)==AUDIO_OK);
+    assert(f.core.poll_time==entry && f.time==entry+1700);
+    assert(audio_backend_tx_done(&f.core,f.core.generation,ticket,AUDIO_E_TX_UNCONFIRMED)==AUDIO_OK);
+    f.core.callbacks.sent=sent_reentry;f.sent_delay_us=1500;entry=f.time;
+    assert(audio_backend_poll_tx(&f.core,f.core.generation)==AUDIO_OK && f.core.poll_time==entry && f.time==entry+1500);
+    uint64_t before=f.core.poll_time;
+    assert(audio_backend_poll_tx(&f.core,f.core.generation+1)==AUDIO_E_STALE && f.core.poll_time==before);
+    f.irq=1;assert(audio_backend_poll_tx(&f.core,f.core.generation)==AUDIO_E_CONTEXT && f.core.poll_time==before);f.irq=0;
+    assert(audio_poll(&f.core)==AUDIO_OK && f.core.poll_time==f.time && f.core.poll_time>before);
+}
 int main(void)
 {
-    full_poll_remains_rx_and_sink_owner();stop_fault_and_fresh_expiry();context_and_generation();
+    full_poll_remains_rx_and_sink_owner();stop_fault_and_fresh_expiry();context_and_generation();entry_stamp_is_not_return_or_next_poll();
     puts("TX/control-only task drain model PASS; no RX/sink dispatch, retry, RF or WCET claim");return 0;
 }

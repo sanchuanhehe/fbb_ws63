@@ -175,7 +175,13 @@ audio_result audio_ws63_host_flush_submissions(void)
             if(ingress!=AUDIO_OK)return ingress; /* retain queued copies for normal abort/retry */
         }
 #endif
-        audio_result worked=audio_backend_poll_tx(&instance,instance.generation);
+        uint32_t tx_generation=instance.generation;
+        audio_result worked=audio_backend_poll_tx(&instance,tx_generation);
+#ifdef WS63_AUDIO_SOURCE_CORE_ENTRY
+        /* polling excludes nested polls; core has exactly one poll_time write
+         * here. Capture before BODY/full poll. Error must not reuse old time. */
+        (void)ws63_native_work_source_core_entry(tx_generation,worked==AUDIO_OK?instance.poll_time:0,worked);
+#endif
 #ifdef WS63_AUDIO_SOURCE_FLUSH_PROFILE
         (void)ws63_native_work_flush_step(1);
 #endif

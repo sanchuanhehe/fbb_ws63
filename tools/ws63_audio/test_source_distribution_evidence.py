@@ -200,4 +200,51 @@ class CriticalSourcePathTests(unittest.TestCase):
                 self.assertFalse(output.exists())
 
 
+
+
+class CoreEntryTests(unittest.TestCase):
+    def fixture(self):
+        from source_distribution_evidence import core_observation
+        windows=[dict(parent=7,generation=i+1) for i in range(2)]
+        distribution=dict(observation_pass=True,records=[dict(budget=dict(jobs=5)) for _ in windows])
+        budgets=[];prefix=[]
+        for i in range(2):
+            budgets.append(dict(version=1,index=i,parent=7,generation=i+1,result=0,jobs=5,complete=5,partial=0,invalid=0,saturated=0,samples=4,before_sum=500,before_max=100,core_sum=1500,core_max=300,extra_clocks=0,irq=0,scope='backend-return-core-first-clock-TX-return'))
+            for j in range(4):prefix.append(dict(version=1,index=i,parent=7,generation=i+1,slot=j,source_index=j,ticket=j+1,post=j+10,result=0,backend_us=1100,entry_us=1200,return_us=1500,irq=0,scope='same-source-post-existing-stamps'))
+        return budgets,prefix,windows,distribution
+    def encode(self,b,p):
+        return ''.join('[AUDIOPCM] '+tag+' '+' '.join(f'{k}={v}' for k,v in r.items())+'\n' for tag,rs in [('CYCLE_CORE_ENTRY',b),('CYCLE_CORE_PREFIX',p)] for r in rs).encode()
+    def observe(self,b,p,w,d,v=1):
+        from source_distribution_evidence import core_observation
+        return core_observation(self.encode(b,p),w,d,v)
+    def test_population_and_version(self):
+        b,p,w,d=self.fixture();q=self.observe(b,p,w,d)
+        self.assertTrue(q['observation_pass'] and q['complete_population']);self.assertFalse(q['full_acceptance'])
+        self.assertEqual([r['unrecorded_prefix'] for r in q['records']],[1,1])
+        self.assertFalse(self.observe(b,p,w,d,0)['observation_pass'])
+    def test_bad_totals(self):
+        for key,value in [('parent',8),('generation',2),('result',-1),('jobs',6),('complete',4),('partial',1),('invalid',1),('saturated',1),('samples',5),('extra_clocks',1),('before_sum',99),('core_max',1600),('scope','CPU'),('before_sum',2**64)]:
+            b,p,w,d=self.fixture();b[0][key]=value
+            with self.subTest(key=key):self.assertFalse(self.observe(b,p,w,d)['observation_pass'])
+    def test_bad_prefix_and_coverage(self):
+        for key,value in [('parent',8),('generation',2),('slot',2),('ticket',0),('post',0),('result',-1),('entry_us',1099),('return_us',1199),('scope','RF'),('irq',1),('entry_us',2**64)]:
+            b,p,w,d=self.fixture();p[0][key]=value
+            with self.subTest(key=key):self.assertFalse(self.observe(b,p,w,d)['observation_pass'])
+        b,p,w,d=self.fixture()
+        for ps in (p[:-1],p+[p[0]],[p[1],p[0]]+p[2:]):self.assertFalse(self.observe(b,ps,w,d)['observation_pass'])
+        d['observation_pass']=False;self.assertFalse(self.observe(b,p,w,d)['observation_pass'])
+    def test_partial_poll_never_borrows_old_entry(self):
+        b,p,w,d=self.fixture();b[0].update(complete=4,partial=1,before_sum=400,core_sum=1200);p[0].update(result=-2,entry_us=0)
+        q=self.observe(b,p,w,d);self.assertTrue(q['observation_pass']);self.assertFalse(q['complete_population'])
+        p[0]['entry_us']=1200;self.assertFalse(self.observe(b,p,w,d)['observation_pass'])
+    def test_typed_and_paired_policy(self):
+        from source_distribution_evidence import core_policy
+        b=dict(pcm_source_core_entry_version=1,pcm_source_distribution_version=1,pcm_body_restart_version=1,pcm_relay_source_version=1,pcm_post_phase_version=1,pcm_source_job_version=2,pcm_pre_tx_ingress_version=1,pcm_tx_flush_version=1,pcm_source_flush_version=1)
+        self.assertEqual(core_policy(b),1);self.assertEqual(core_policy({}),0)
+        for key in b:
+            if key=='pcm_source_core_entry_version':continue
+            with self.subTest(key=key),self.assertRaises(ValueError):core_policy(dict(b,**{key:0}))
+        for v in (True,2,-1,'1',None):
+            with self.assertRaises(ValueError):core_policy(dict(b,pcm_source_core_entry_version=v))
+
 if __name__=='__main__':unittest.main()
