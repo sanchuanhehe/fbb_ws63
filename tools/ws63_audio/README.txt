@@ -9147,3 +9147,22 @@ JSON replay of periodic_body_capture. A complete observation may retain
 original_periodic_result_pass=false. It never closes the old spontaneous cause.
 Selected-boot count partitions reuse rx_custody_evidence.py; do not create a new
 RX/PCM analyzer or turn count closure into per-zero/per-air-packet attribution.
+
+Stopped TX rejection archive, schema1 (2026-11-23)
+------------------------------------------------
+No new device command or per-frame observer. ws63_service_channel_stopped copies
+existing per-stream service-stage/result/receipt counters into the original two
+CYCLE snapshots; CYCLE_TX_REJECT prints only through the existing retired report.
+No media/clock/credit/slot change. Manifest pcm_cycle_tx_reject_version1 selects
+these additional rows for real timed/BODY restart; absent0 keeps old evidence.
+Build_audio and control_campaign carry the same typed revision. No extra flag.
+Read-only Python: pcm_restart_evidence.cycle_tx_reject_observation; the existing
+body_restart_evidence.observation/periodic_body_capture require it for version1.
+Inputs: original CYCLE_TIME/CYCLE_TRANSPORT plus exactly two CYCLE_TX_REJECT rows.
+Output: typed owner/count consistency and original stage/code marginals; never
+per-SDU/cross-product/RF proof or a waiver of original PCM quality FAIL.
+Deps: Python3 for readers, normal C/SDK toolchain for producer. Tests:
+ PYTHONPATH=tools/ws63_audio python3 -m unittest test_pcm_restart_evidence test_body_restart_evidence test_periodic_body_capture
+Actual C getter/STOP/ownership tests are test_timed_restart in the host suite.
+Readers never flash/reset; ordinary firmware build/campaign/flash effects retain
+their existing README contracts. Raw firmware/UART/analysis belongs in artifacts.

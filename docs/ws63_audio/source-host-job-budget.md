@@ -1192,3 +1192,48 @@ resource state, repeat withdrawn projection/big-IRQ attempts, move r1 or widen
 windows. Submit-SRAM B remains defaultOFF/unpromoted; no more placement stacking.
 Normal startup observation does not solve old natural parent failure or replace
 standard RF/unique packet join, high-format/low-latency/AUTO/M0–M5 acceptance.
+
+2026-11-23 — archive existing per-stream TX rejection counters at normal STOP
+---------------------------------------------------------------------------
+Prior goal turn is PROGRESS (955ed957): a real two-generation normal A PCM run
+reached701 formal/691 sink, but475 public EXPIRED cannot be fully classified from
+last-stream SERVICE_REJECT_SCOPE plus native-owner lifetime TX_WINDOW_SCOPE.
+HEAD955ed957 and original foreign .gitignore/20 iso_probe files were inspected;
+no applicable AGENTS or active hardware/build process was found. No retry of the
+parent-only experiment. Scope remains active M0–M5/high-format/low-latency/AUTO.
+
+Current actual source resets timing.reject_stage[4],reject_code[14],receipt
+assigned/entry_late/clock_late at each source_start. Existing STOP getter checks
+Host/context, same source generation, paused+quiet native TX, archived RX epochs
+and resource capacity, then copies totals into cycles[index].native_stop before
+next START. Extend that SAME value snapshot by88B, two retained cycles (+176B
+payload before actual SDK alignment accounting). No new queue, native resource,
+per-SDU counter, clock read or fast-path statement. Same existing timestamp.
+
+CYCLE_TX_REJECT v1 contains index,parent,source generation,valid,attempt/accept/
+reject totals, four stage marginals, fourteen result-code marginals and three
+receipt counters. SDK manifest explicitly selects pcm_cycle_tx_reject_version1
+for timed/BODY restart builds; old missing0 evidence must replay identically.
+Same retained terminal output as CYCLE_TRANSPORT, not per-frame/ISR output or
+active STOP/START UART. Protocol/PCM/credit/geometry/cache/r1/2ms unchanged.
+Snapshot alias to channel/owner is rejected without mutation. Consistency is
+computed only at retirement with u64 sums; an invalid snapshot records valid0
+while the original successful STOP/result/resources remain untouched. Do not
+invent a failure or free a resource just because telemetry is inconsistent.
+
+Stage and code counters are MARGINALS. When multiple result codes occur, their
+cross-product/per-SDU cause is unknown; do not assign every SELECT to EXPIRED.
+CLOCK_SAMPLE is the existing acquisition-budget class, not SDU expiry/air loss.
+Assigned includes valid interval assignment even if entry or clock processing
+misses its immutable cutoff. These counters do not replace native owner-lifetime
+window guards or per-frame zero attribution. Exact existing BODY parser rejects
+missing/invalid new rows for v1; v0 rows stay absent and original quality remains.
+
+Validation before new SDK/hardware: actual C STOP getter models cover both
+roles/two generations, copied marginals, consistent and inconsistent counts,
+receipt bounds, stale/IRQ guards and channel/owner alias zero side effects.
+1631/1631 ASan+UBSan/default-LSan host cases pass (7.19s simulation, not hardware
+hour/day). Initial restricted LSan ptrace error is retained; same target then
+passes outside sandbox without disabling checks.93 related Python tests passed
+before final typed-variant tightening; rerun receipt follows. No hardware or new
+SDK result yet. Existing A/FAIL/normal-watch raw data and seals remain unchanged.

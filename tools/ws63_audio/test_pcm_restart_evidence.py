@@ -1,9 +1,10 @@
 """Synthetic counterexamples, never a hardware acceptance claim."""
 import re
+import copy
 import struct
 import unittest
 import zlib
-from pcm_restart_evidence import restart_observation,cycle_time_observation,timed_restart_observation,timed_restart_pair,_CYCLE_SCHEMAS,cycle_sample_observation
+from pcm_restart_evidence import restart_observation,cycle_time_observation,timed_restart_observation,timed_restart_pair,_CYCLE_SCHEMAS,cycle_sample_observation,cycle_tx_reject_observation,TX_REJECT_STAGES,TX_REJECT_CODES
 
 
 def trace(node):
@@ -307,3 +308,35 @@ class StartHoldEvidence(unittest.TestCase):
         self.assertFalse(start_hold_observation(data,2,w,a,pending,0,None,0)['observation_pass'])
         for value in (True,2,'1'):
             with self.assertRaises(ValueError):start_hold_observation(data,2,w,a,pending,value,2,25000)
+
+class StoppedTxRejectionEvidence(unittest.TestCase):
+    def fixture(self):
+        windows=[dict(parent=7,generation=g) for g in (2,3)]
+        transport=[dict(index=i,generation=g,tx_attempts=7+i,tx_accepted=2+i,tx_rejected=5) for i,g in enumerate((2,3))]
+        rows=[]
+        for i,g in enumerate((2,3)):
+            q=dict(version=1,index=i,parent=7,generation=g,valid=1,attempts=7+i,accepted=2+i,rejected=5)
+            q.update({k:0 for k in TX_REJECT_STAGES+TX_REJECT_CODES});q.update(clock=1,select=2,publish=2,expired=4,clock_sample=1,assigned=6+i,entry_late=1,clock_late=2)
+            q.update(scope='TX-stream-existing-counters',irq=0);rows.append(q)
+        return rows,windows,transport
+    def encode(self,rows):return ''.join('[AUDIOPCM] CYCLE_TX_REJECT '+' '.join(f'{k}={v}' for k,v in r.items())+'\n' for r in rows).encode()
+    def test_per_stream_marginals_and_legacy_default_do_not_prove_packet_causes(self):
+        rows,w,t=self.fixture();q=cycle_tx_reject_observation(self.encode(rows),w,t,1)
+        self.assertTrue(q['observation_pass'],q);self.assertFalse(q['per_SDU_cause_proven']);self.assertFalse(q['full_acceptance'])
+        self.assertNotEqual(q['records'][0]['attempts'],q['records'][1]['attempts'])
+        self.assertTrue(cycle_tx_reject_observation(b'',w,t,0)['observation_pass'])
+        self.assertFalse(cycle_tx_reject_observation(self.encode(rows),w,t,0)['observation_pass'])
+        for v in (False,True,2,-1):
+            with self.assertRaises(ValueError):cycle_tx_reject_observation(b'',w,t,v)
+    def test_missing_malformed_owner_counts_context_and_transport_fail_closed(self):
+        good,w,t=self.fixture()
+        for k,v in [('version',2),('index',1),('parent',8),('generation',3),('valid',0),('attempts',8),('accepted',3),('rejected',4),('group',1),('expired',3),('assigned',1),('entry_late',3),('clock_late',5),('irq',1),('scope','native-lifetime'),('busy',-1),('publish',2**32)]:
+            rows=copy.deepcopy(good);rows[0][k]=v
+            with self.subTest(k=k,v=v):self.assertFalse(cycle_tx_reject_observation(self.encode(rows),w,t,1)['observation_pass'])
+        raw=self.encode(good)
+        for data in (b'',self.encode(good[:1]),raw+self.encode(good[:1]),raw.replace(b'valid=1',b'valid=1 valid=1',1),raw.replace(b'expired=4',b'expired=4 extra=0',1),raw[:-1]):
+            self.assertFalse(cycle_tx_reject_observation(data,w,t,1)['observation_pass'])
+        for key in ('tx_attempts','tx_accepted','tx_rejected'):
+            broken=copy.deepcopy(t);broken[0][key]+=1
+            self.assertFalse(cycle_tx_reject_observation(raw,w,broken,1)['observation_pass'])
+

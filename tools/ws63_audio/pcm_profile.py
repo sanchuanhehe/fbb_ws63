@@ -19,7 +19,7 @@ TRANSPORT_REVISIONS+=('pcm_fault_stream_version',)
 TRANSPORT_REVISIONS+=('pcm_fault_live_version',)
 TRANSPORT_REVISIONS+=('native_event_source_version',)
 TRANSPORT_REVISIONS+=('native_period_cost_version',)
-TRANSPORT_REVISIONS+=('native_prepare_sram_version','pcm_submit_sram_version')
+TRANSPORT_REVISIONS+=('native_prepare_sram_version','pcm_submit_sram_version','pcm_cycle_tx_reject_version')
 
 
 def cancel_source_policy(build):
@@ -511,6 +511,16 @@ def periodic_body_capture_profile(expected,*,coupler_rf=False):
     return _campaign_profile_common(expected,periodic_body=True)
 
 
+def cycle_tx_reject_policy(build):
+    v=build.get('pcm_cycle_tx_reject_version',0)
+    if type(v) is not int or v not in (0,1):raise ValueError('typed stopped TX rejection schema0/1 required')
+    kinds=[build.get(k,0) for k in ('pcm_timed_restart_version','pcm_body_restart_version')]
+    if v and (any(type(k) is not int or k not in (0,1) for k in kinds) or build.get('pcm_service_timing_experiment') is not True or build.get('pcm_cycle_time_version')!=2 or
+        not (build.get('pcm_timed_restart_version')==1 or build.get('pcm_body_restart_version')==1)):
+        raise ValueError('stopped TX rejection archive requires real timed/BODY two-stream retirement')
+    return v
+
+
 def service_duration_ms(build):
     """Diagnostic source window, not a radio capability or timing guarantee.
 
@@ -652,6 +662,7 @@ def campaign_profile(expected,peer_reset=False):
 
 
 def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
+    if len({cycle_tx_reject_policy(b) for b in expected.values()})!=1:raise ValueError('paired stopped TX rejection schema required')
     prepared=[b.get('pcm_prepared_tx_first_version',0) for b in expected.values()]
     if len(prepared)!=2 or any(type(v) is not int or v not in (0,1) for v in prepared) or prepared[0]!=prepared[1] or prepared[0] and not periodic_body:
         raise ValueError('prepared-source ordering requires paired explicit periodic owners')

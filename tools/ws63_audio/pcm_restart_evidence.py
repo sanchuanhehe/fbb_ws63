@@ -318,6 +318,39 @@ def start_hold_observation(data,node,windows,starts,pending,revision,held_node,d
         scope='controlled task completion delay after real protocol readiness; no original quality/RF/physical timing pass',full_acceptance=False)
 
 
+TX_REJECT_STAGES='group clock select publish'.split()
+TX_REJECT_CODES='busy credit queue state expired stale security context argument unsupported data resource other clock_sample'.split()
+
+def cycle_tx_reject_observation(data,windows,transport,version):
+    """Existing TX per-stream marginals, never a per-SDU/air classification."""
+    from secure_pcm_evidence import _row
+    if type(version) is not int or version not in (0,1):raise ValueError('typed cycle reject schema0/1 required')
+    tag=b'[AUDIOPCM] CYCLE_TX_REJECT '
+    lines=re.findall(rb'^'+re.escape(tag)+rb'[^\r\n]+\r?\n',data,re.M)
+    if not version:
+        return dict(selected=False,observation_pass=not data.count(tag),full_acceptance=False)
+    keys='version index parent generation valid attempts accepted rejected'.split()+TX_REJECT_STAGES+TX_REJECT_CODES+'assigned entry_late clock_late irq'.split()
+    records=[];errors=[]
+    if len(windows)!=2 or len(transport)!=2 or len(lines)!=2 or data.count(tag)!=2:errors.append('exactly two original retired stream rows required')
+    for i,line in enumerate(lines):
+        row=_row(line,'CYCLE_TX_REJECT',' '.join(keys),'PCM')
+        if not row or set(row)!=set(keys)|{'scope'} or any(type(row[k]) is not int or not 0<=row[k]<2**32 for k in keys) or row['scope']!='TX-stream-existing-counters' or row['version']!=1 or row['valid']!=1 or row['irq']:
+            errors.append('invalid typed rejection snapshot');continue
+        records.append(row)
+        if i>=len(windows) or i>=len(transport):continue
+        w,t=windows[i],transport[i]
+        if row['index']!=i or row['index']!=t['index'] or row['parent']!=w['parent'] or row['generation']!=w['generation'] or row['generation']!=t['generation']:
+            errors.append('wrong retired stream identity')
+        if any(row[k]!=t['tx_'+k] for k in ('attempts','accepted','rejected')):errors.append('CYCLE_TRANSPORT mismatch')
+        if (row['attempts']!=row['accepted']+row['rejected'] or sum(row[k] for k in TX_REJECT_STAGES)!=row['rejected'] or
+            sum(row[k] for k in TX_REJECT_CODES)!=row['rejected'] or not row['accepted']<=row['assigned']<=row['attempts'] or
+            row['entry_late']+row['clock_late']>min(row['assigned'],row['expired'])):
+            errors.append('inconsistent counter partition')
+    return dict(version=1,selected=True,records=records,errors=errors,observation_pass=not errors,
+        scope='two per-stream existing stage/code/receipt marginals; mixed codes are not a stage-to-result cross product; not native-lifetime totals, per-SDU causes, air outcome or a quality waiver',
+        per_SDU_cause_proven=False,full_acceptance=False)
+
+
 def cycle_native_observation(data,windows):
     """Shared exact stopped native/transport/cause records, no PCM format inference."""
     from secure_pcm_evidence import _row

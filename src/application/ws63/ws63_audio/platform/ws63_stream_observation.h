@@ -16,6 +16,17 @@ typedef struct {
     uint8_t role,associated,streaming,receiving,transmitting,stopped;
 } ws63_retained_stream_observation;
 #endif
+/* Version1 matches the audited service-stage/code inventory. The snapshot
+ * copies existing per-stream counters only after normal STOP; no hot-path
+ * counter, timing read, resource loan or result reinterpretation is added. */
+#define WS63_STOP_REJECT_STAGES 4u
+#define WS63_STOP_REJECT_CODES 14u
+typedef struct {
+    uint32_t stage[WS63_STOP_REJECT_STAGES],code[WS63_STOP_REJECT_CODES];
+    uint32_t assigned,entry_late,clock_late;
+    uint8_t valid;
+} ws63_stopped_tx_rejections;
+_Static_assert(sizeof(ws63_stopped_tx_rejections)<=88,"bounded retired scalar snapshot");
 /* Value-only STOP boundary. TX is paused/taken, assembler epochs archived;
  * native ISO/RX remains installed. This does NOT claim ISR/RF quiescence,
  * native descriptor release, a calibrated clock or a successful air outcome.
@@ -24,6 +35,7 @@ typedef struct {
     uint64_t captured_us,source_observed_us,source_after_us,source_counter;
     uint32_t parent,generation,native_epoch,rx_epoch;
     uint32_t tx_attempts,tx_accepted,tx_rejected,rx_mapped_total,clock_errors_total;
+    ws63_stopped_tx_rejections tx_rejections;
     uint64_t rx_accepted,rx_delivered,rx_expired,rx_cancelled;
     audio_periodic_causes causes;
     ws63_native_tx_capacity capacity;

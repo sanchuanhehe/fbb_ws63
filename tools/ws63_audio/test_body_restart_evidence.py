@@ -1,7 +1,7 @@
 """BODY restart admission is distinct from opaque, single and recovery scopes."""
 import copy
 import unittest
-from pcm_profile import periodic_body_profile,periodic_body_capture_profile,body_restart_policy,campaign_profile
+from pcm_profile import periodic_body_profile,periodic_body_capture_profile,body_restart_policy,campaign_profile,cycle_tx_reject_policy
 from test_periodic_body_capture import build
 
 
@@ -167,6 +167,18 @@ class BodyRestart(unittest.TestCase):
     def test_legacy_stays_single(self):
         self.assertEqual(body_restart_policy(build(1)),0)
         self.assertEqual(periodic_body_profile(build(1))['body_restart_version'],0)
+
+
+class StoppedTxArchivePolicy(unittest.TestCase):
+    def test_typed_paired_retirement_only(self):
+        a=dict(restart_build(1),pcm_cycle_tx_reject_version=1);b=dict(restart_build(2),pcm_cycle_tx_reject_version=1)
+        self.assertEqual(cycle_tx_reject_policy(a),1)
+        periodic_body_capture_profile({'23121301':a,'23121305':b})
+        self.assertEqual(cycle_tx_reject_policy(restart_build()),0)
+        for key,value in [('pcm_cycle_tx_reject_version',True),('pcm_cycle_tx_reject_version',2),('pcm_timed_restart_version',True),('pcm_body_restart_version',True),('pcm_body_restart_version',0),('pcm_cycle_time_version',0),('pcm_service_timing_experiment',False)]:
+            broken=dict(a,**{key:value})
+            with self.subTest(key=key),self.assertRaises(ValueError):cycle_tx_reject_policy(broken)
+        with self.assertRaises(ValueError):periodic_body_capture_profile({'23121301':a,'23121305':restart_build(2)})
 
 
 if __name__=='__main__':unittest.main()

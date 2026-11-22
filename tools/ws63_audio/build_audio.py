@@ -2685,6 +2685,7 @@ def main():
         'native_rx_status_report_linked':int(rx_status_image['report_linked']),
         'pcm_restart_experiment':a.pcm_restart,'pcm_recovery_experiment':a.pcm_recovery,
         'pcm_cycle_time_version':2 if a.pcm_restart or a.pcm_reconfigure else 0,
+        'pcm_cycle_tx_reject_version':int(a.pcm_timed_restart or a.pcm_body_restart),
         'pcm_timed_restart_version':int(a.pcm_timed_restart),
         'pcm_start_commit_version':int(a.pcm_session),
         'pcm_start_budget_version':int(a.pcm_timed_restart),

@@ -397,6 +397,7 @@ def main():
                       'pcm_duration_ms':m.get('pcm_duration_ms',3000),'pcm_duration_explicit':m.get('pcm_duration_explicit',False),
                       'pcm_restart_experiment':m.get('pcm_restart_experiment',False),
                       'pcm_cycle_time_version':m.get('pcm_cycle_time_version',0),
+                      'pcm_cycle_tx_reject_version':m.get('pcm_cycle_tx_reject_version',0),
                       'pcm_timed_restart_version':m.get('pcm_timed_restart_version',0),
                       'pcm_reconfigure_experiment':m.get('pcm_reconfigure_experiment',False),
                       'pcm_period_switch_experiment':m.get('pcm_period_switch_experiment',False),

@@ -1024,9 +1024,11 @@ audio_result ws63_service_channel_source_start(ws63_service_channel *s,uint32_t 
 #endif
     memset(s->tx_startup,0,sizeof(s->tx_startup));return AUDIO_OK;
 }
-#ifdef WS63_AUDIO_PCM_RETAINED_RESTART
+#if defined(WS63_AUDIO_PCM_RETAINED_RESTART) || defined(WS63_AUDIO_PCM_SERVICE_TIMING)
 static int retained_alias(const void *a,size_t n,const void *b,size_t m)
 { uintptr_t x=(uintptr_t)a,y=(uintptr_t)b;return x<=y?y-x<n:x-y<m; }
+#endif
+#ifdef WS63_AUDIO_PCM_RETAINED_RESTART
 audio_result ws63_service_channel_retained(ws63_service_channel *s,uint32_t generation,int stopped,
     ws63_retained_stream_observation *out)
 {
@@ -1065,6 +1067,8 @@ audio_result ws63_service_channel_stopped(ws63_service_channel *s,uint32_t gener
 {
     if(!out || !generation)return AUDIO_E_ARGUMENT;
     if(!context(s) || s->busy || s->rx.busy || s->timing.busy)return AUDIO_E_CONTEXT;
+    if(retained_alias(out,sizeof(*out),s,sizeof(*s)) ||
+       retained_alias(out,sizeof(*out),s->owner,sizeof(*s->owner)))return AUDIO_E_ARGUMENT;
     if(generation!=s->stream_generation || generation!=s->timing.source_generation)return AUDIO_E_STALE;
     if(!s->bound || !s->ready || !s->tx_open || s->fault || s->closing)return AUDIO_E_STATE;
     if(s->working || s->receiving || s->transmitting || s->owner->streaming ||
@@ -1082,6 +1086,24 @@ audio_result ws63_service_channel_stopped(ws63_service_channel *s,uint32_t gener
     memset(out,0,sizeof(*out));out->captured_us=captured;
     out->parent=s->generation;out->generation=generation;out->native_epoch=s->native.epoch;out->rx_epoch=s->rx_epoch;
     out->tx_attempts=s->timing.tx_attempts;out->tx_accepted=s->timing.tx_accepted;out->tx_rejected=s->timing.tx_rejected;
+    _Static_assert(WS63_STOP_REJECT_STAGES==4 && WS63_STOP_REJECT_CODES==WS63_REJECT_CODES,"retired rejection schema changed");
+    /* Same serialized Host owner, after TX quiet and before the next source
+     * generation resets these existing counters. No native/RX reads or IRQ
+     * exclusion are added, and an inconsistent observation never changes STOP. */
+    memcpy(out->tx_rejections.stage,s->timing.reject_stage,sizeof(out->tx_rejections.stage));
+    memcpy(out->tx_rejections.code,s->timing.reject_code,sizeof(out->tx_rejections.code));
+    out->tx_rejections.assigned=s->timing.receipt_assigned;
+    out->tx_rejections.entry_late=s->timing.receipt_entry_late;
+    out->tx_rejections.clock_late=s->timing.receipt_clock_late;
+    uint64_t stages=0,codes=0;
+    for(unsigned i=0;i<WS63_STOP_REJECT_STAGES;i++)stages+=out->tx_rejections.stage[i];
+    for(unsigned i=0;i<WS63_STOP_REJECT_CODES;i++)codes+=out->tx_rejections.code[i];
+    out->tx_rejections.valid=(uint8_t)(stages==out->tx_rejected && codes==out->tx_rejected &&
+        (uint64_t)out->tx_accepted+out->tx_rejected==out->tx_attempts &&
+        out->tx_accepted<=out->tx_rejections.assigned && out->tx_rejections.assigned<=out->tx_attempts &&
+        (uint64_t)out->tx_rejections.entry_late+out->tx_rejections.clock_late<=out->tx_rejections.code[WS63_REJECT_EXPIRED] &&
+        (uint64_t)out->tx_rejections.entry_late+out->tx_rejections.clock_late<=out->tx_rejections.assigned);
+
     out->rx_mapped_total=s->timing.rx_mapped;out->clock_errors_total=s->timing.clock_errors;
     out->source_valid=s->timing.origin_valid;
     if(out->source_valid) {

@@ -14,6 +14,9 @@
 #include "ws63_host_stack.h"
 #include "ws63_native_deadline.h"
 #include "ws63_native_tx.h"
+#ifdef WS63_AUDIO_PCM_SERVICE_TIMING
+#include "ws63_service_timing.h"
+#endif
 #ifdef WS63_AUDIO_PCM_FAULT_LIVE
 #include "ws63_fault_live.h"
 #if !defined(WS63_AUDIO_PCM_BODY_PERIODIC) || !WS63_AUDIO_PCM_RESTART || defined(WS63_AUDIO_PCM_COLD_CONTROL)
@@ -1747,6 +1750,14 @@ static __attribute__((noinline)) void report_cycle_time(const char *prefix,unsig
         prefix,index,n->generation,n->tx_attempts,n->tx_accepted,n->tx_rejected,n->rx_mapped_total,n->clock_errors_total,
         (unsigned long long)n->rx_accepted,(unsigned long long)n->rx_delivered,(unsigned long long)n->rx_expired,
         (unsigned long long)n->rx_cancelled,n->rx_epochs);
+    const ws63_stopped_tx_rejections *tr=&n->tx_rejections;
+    osal_printk("[%s] CYCLE_TX_REJECT version=1 index=%u parent=%u generation=%u valid=%u attempts=%u accepted=%u rejected=%u group=%u clock=%u select=%u publish=%u busy=%u credit=%u queue=%u state=%u expired=%u stale=%u security=%u context=%u argument=%u unsupported=%u data=%u resource=%u other=%u clock_sample=%u assigned=%u entry_late=%u clock_late=%u scope=TX-stream-existing-counters irq=0\r\n",
+        prefix,index,n->parent,n->generation,tr->valid,n->tx_attempts,n->tx_accepted,n->tx_rejected,
+        tr->stage[WS63_REJECT_GROUP],tr->stage[WS63_REJECT_CLOCK],tr->stage[WS63_REJECT_SELECT],tr->stage[WS63_REJECT_PUBLISH],
+        tr->code[WS63_REJECT_BUSY],tr->code[WS63_REJECT_CREDIT],tr->code[WS63_REJECT_QUEUE],tr->code[WS63_REJECT_STATE],
+        tr->code[WS63_REJECT_EXPIRED],tr->code[WS63_REJECT_STALE],tr->code[WS63_REJECT_SECURITY],tr->code[WS63_REJECT_CONTEXT],
+        tr->code[WS63_REJECT_ARGUMENT],tr->code[WS63_REJECT_UNSUPPORTED],tr->code[WS63_REJECT_DATA],tr->code[WS63_REJECT_RESOURCE],
+        tr->code[WS63_REJECT_OTHER],tr->code[WS63_REJECT_CLOCK_SAMPLE],tr->assigned,tr->entry_late,tr->clock_late);
 #define CYCLE_CAUSE_ARG(name) ,(unsigned long long)n->causes.name
     osal_printk("[%s] CYCLE_PERIODIC version=1 index=%u generation=%u push_attempts=%llu push_accepted=%llu push_late=%llu push_full=%llu push_invalid=%llu push_duplicate=%llu push_stale=%llu push_clock=%llu push_other=%llu dispatches=%llu dispatch_valid=%llu dispatch_invalid=%llu dispatch_incomplete=%llu dispatch_late=%llu scope=parent-archived-causes irq=0\r\n",
         prefix,index,n->generation AUDIO_PERIODIC_CAUSE_FIELDS(CYCLE_CAUSE_ARG));

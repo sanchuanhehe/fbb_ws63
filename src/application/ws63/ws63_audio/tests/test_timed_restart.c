@@ -8,6 +8,46 @@ static audio_as_owner restart_owner;
 static uint32_t expected_generation;
 static unsigned formal_count,sink_count,sent_count;
 static audio_rx_info previous_info;
+/* Actual STOP snapshot, with counter consistency/alias models only. Native
+ * quiescence/capacity remains the integration fixture, not hardware proof. */
+static void stopped_rejections(uint32_t generation)
+{
+    static ws63_service_timing original,trial;
+    static ws63_service_channel prior;
+    static audio_as_owner prior_owner;
+    ws63_stopped_stream_observation value;
+    original=restart_channel.timing;
+    restart_channel.timing.tx_attempts=7;restart_channel.timing.tx_accepted=2;restart_channel.timing.tx_rejected=5;
+    memset(restart_channel.timing.reject_stage,0,sizeof(restart_channel.timing.reject_stage));
+    memset(restart_channel.timing.reject_code,0,sizeof(restart_channel.timing.reject_code));
+    restart_channel.timing.reject_stage[WS63_REJECT_SELECT]=3;restart_channel.timing.reject_stage[WS63_REJECT_PUBLISH]=2;
+    restart_channel.timing.reject_code[WS63_REJECT_EXPIRED]=4;restart_channel.timing.reject_code[WS63_REJECT_SECURITY]=1;
+    restart_channel.timing.receipt_assigned=6;restart_channel.timing.receipt_entry_late=1;restart_channel.timing.receipt_clock_late=2;
+    trial=restart_channel.timing;
+    for(unsigned bad=0;bad<8;bad++) {
+        restart_channel.timing=trial;
+        if(bad==1)++restart_channel.timing.reject_stage[WS63_REJECT_GROUP];
+        if(bad==2)--restart_channel.timing.reject_code[WS63_REJECT_EXPIRED];
+        if(bad==3)restart_channel.timing.tx_attempts=UINT32_MAX;
+        if(bad==4)restart_channel.timing.receipt_assigned=1;
+        if(bad==5)restart_channel.timing.receipt_entry_late=UINT32_MAX;
+        if(bad==6)restart_channel.timing.receipt_assigned=8;
+        if(bad==7){restart_channel.timing.reject_code[WS63_REJECT_EXPIRED]=2;restart_channel.timing.reject_code[WS63_REJECT_SECURITY]=3;}
+        prior=restart_channel;prior_owner=restart_owner;
+        assert(ws63_service_channel_stopped(&restart_channel,generation,&value)==AUDIO_OK);
+        assert(!memcmp(&prior,&restart_channel,sizeof(prior)) && !memcmp(&prior_owner,&restart_owner,sizeof(prior_owner)));
+        assert(value.tx_rejections.valid==(bad==0));
+        assert(!memcmp(value.tx_rejections.stage,restart_channel.timing.reject_stage,sizeof(value.tx_rejections.stage)) &&
+            !memcmp(value.tx_rejections.code,restart_channel.timing.reject_code,sizeof(value.tx_rejections.code)));
+        assert(value.tx_rejections.assigned==restart_channel.timing.receipt_assigned &&
+            value.tx_rejections.entry_late==restart_channel.timing.receipt_entry_late && value.tx_rejections.clock_late==2);
+    }
+    assert(ws63_service_channel_stopped(&restart_channel,generation,(void *)&restart_channel)==AUDIO_E_ARGUMENT &&
+        !memcmp(&prior,&restart_channel,sizeof(prior)));
+    assert(ws63_service_channel_stopped(&restart_channel,generation,(void *)&restart_owner)==AUDIO_E_ARGUMENT &&
+        !memcmp(&prior_owner,&restart_owner,sizeof(prior_owner)));
+    restart_channel.timing=original;
+}
 static audio_result restart_transmit(void *u,uint32_t gen,uint32_t ticket,const uint8_t *bytes,uint16_t n,uint64_t deadline)
 {
     (void)u;uint64_t generated=0;
@@ -161,6 +201,8 @@ int main(void)
                 observation.tx_attempts==1 && observation.tx_accepted==1 && !observation.tx_rejected &&
                 observation.capacity.free==2 && observation.capacity.paused && observation.causes.dispatches==(cycle+1u)*2u &&
                 observation.causes.dispatch_late==cycle+1u && observation.rx_epochs==cycle+1u && tx_live);
+            assert(observation.tx_rejections.valid && observation.tx_rejections.assigned==1);
+            stopped_rejections(expected_generation);
             saved=observation;
             assert(ws63_service_channel_stopped(&restart_channel,expected_generation+1u,&observation)==AUDIO_E_STALE &&
                 !memcmp(&saved,&observation,sizeof(saved)));
