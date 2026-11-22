@@ -8,7 +8,7 @@ from unittest.mock import patch
 from types import SimpleNamespace
 from pathlib import Path
 from prehost_failure_campaign import rpc_script,rpc_result,initial_binding,capture_initial
-from prehost_failure_evidence import observe,trigger_proof,pc_value,parent_entry_prefix,initial_timeout_operands,initial_timeout_capture
+from prehost_failure_evidence import observe,trigger_proof,pc_value,parent_entry_prefix,initial_timeout_operands,initial_timeout_capture,parent_observe_capture
 
 
 def uart():
@@ -279,7 +279,7 @@ class NormalParentWatchDriver(unittest.TestCase):
         binding=path/'binding.json';binding.write_text(json.dumps(q));(path/'artifacts/ws63-audio').mkdir(parents=True)
         code={name:dict(address=a,size=2,hex='0100') for name,a in
             [('evt_task_gle_acb_check_timeout',0x3559ce),('evt_task_gle_acb_disc_without_terminate',0x35598e),('evt_task_gle_initiate_parse_con_ind',0x35d13c)]}
-        contracts={sn:dict(code=code) for sn in (T,G)}
+        contracts={sn:dict(code=code,disc_entry=code['evt_task_gle_acb_disc_without_terminate']['address']) for sn in (T,G)}
         class Session:
             def __init__(self,out):self.out=out;self.data={T:bytearray(),G:bytearray()};current[0]=self
             def __enter__(self):return self
@@ -335,6 +335,40 @@ class NormalParentWatchDriver(unittest.TestCase):
             self.assertIn('unexpected halt',m['error']);self.assertEqual(m['native_trigger'],{})
             self.assertFalse(any(cmd=='resume' and '23121301' not in held for _,cmd,held,_ in calls))
             self.assertTrue(any('unexpected halt retained' in x for x in m['cleanup']))
+
+
+class NormalParentWatchEvidence(unittest.TestCase):
+    def test_complete_readonly_watch_and_changed_trace_or_quality_fail_closed(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);_,good,_=NormalParentWatchDriver().run_fake(root);p=root/'artifacts/ws63-audio/capture'
+            original=dict(full_acceptance=False,witness=(1,2),**{'pass':False});(p/'control-result.json').write_text(json.dumps(original))
+            tool=(p/'driver.py').read_bytes();config=json.dumps(good['binding']).encode()
+            def git(cmd,**kw):return tool if cmd[-1].endswith('prehost_failure_campaign.py') else config
+            def epoch(path,campaign,node):return Path(path).read_bytes(),dict(test_fixture=True)
+            with patch('prehost_failure_evidence.subprocess.check_output',side_effect=git),patch('prehost_failure_campaign.initial_binding',return_value=(good['binding'],good['contracts'])),patch('secure_pcm_evidence.campaign_boot_epoch',side_effect=epoch),patch('service_timing_evidence.periodic_body_capture',return_value=original):
+                for kind in ('good','forced','T_halt','G_late_halt','extra_G_halt','wrong_cleanup_PC','short_window','extra_reset','bad_poll','RPC_error','backwards_time','live_process','bad_UART_hash','rewrite_quality','code'):
+                    m=copy.deepcopy(good)
+                    if kind=='forced':m['forced_peer_hold']=True
+                    if kind=='T_halt':m['operations'][0]['command']='halt'
+                    if kind=='G_late_halt':next(x for x in m['operations'] if x['command']=='poll on; halt; wait_halt 2000')['host_s']=45
+                    if kind=='extra_G_halt':next(x for x in m['operations'] if x['command']=='poll; echo STATE=[WS63.cpu curstate]')['command']='poll on; halt; wait_halt 2000'
+                    if kind=='wrong_cleanup_PC':m['end_observation_halt_pc']+=2
+                    if kind=='short_window':m['observation_end_host_s']=m['observation_begin_host_s']+39
+                    if kind=='extra_reset':m['operations'][-1]['command']='adapter assert srst'
+                    if kind=='bad_poll':next(x for x in m['operations'] if x['command']=='poll; echo STATE=[WS63.cpu curstate]')['response']='STATE=halted'
+                    if kind=='RPC_error':m['operations'][0]['reply_ok']=False
+                    if kind=='backwards_time':m['operations'][-1]['host_s']=0
+                    if kind=='live_process':m['servers']['23121305'][-1].pop('exit')
+                    if kind=='bad_UART_hash':m['uart_sha256']['23121301']='0'*64
+                    if kind=='rewrite_quality':(p/'control-result.json').write_text(json.dumps(dict(original,**{'pass':True})))
+                    if kind=='code':(p/'23121305-evt_task_gle_acb_check_timeout.bin').write_bytes(b'00')
+                    (p/'campaign.json').write_text(json.dumps(m))
+                    try:r=parent_observe_capture(p);ok=r['normal_parent_observation_complete']
+                    except (ValueError,KeyError,IndexError):ok=False
+                    with self.subTest(kind=kind):
+                        self.assertEqual(ok,kind=='good')
+                        if kind=='good':self.assertFalse(r['native_disconnect_observed']);self.assertFalse(r['historical_failure_closed']);self.assertFalse(r['full_acceptance']);self.assertFalse(r['original_periodic_result_pass'])
+                    (p/'23121305-evt_task_gle_acb_check_timeout.bin').write_bytes(bytes.fromhex('0100'));(p/'control-result.json').write_text(json.dumps(original))
 
 
 if __name__=='__main__':unittest.main()

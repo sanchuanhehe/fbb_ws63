@@ -7649,3 +7649,18 @@ peer-cache-retirement.md与parent-asymmetry-20261123-r1/hardware-summary.json。
 用户明确301/305/309可烧写并保留，仍遵守既有保护区边界；本次309/E310不动。
 原M0～M5、高格式低时延/AUTO及全部独立失败保持ACTIVE；不调整缓存/r1/2ms/credit/
 时隙，不把受控断点分支证据冒充历史根因或正式PCM通过。
+
+2026-11-23 正常父连接/PCM观察冻结d2abf5f0：已执行1次G305/T301 A固件、0重试/烧录。
+G READY且T仍复位时完成原厂代码读回/失败入口BP布置；T释放后无暂停/故障注入。
+40.157220s未命中原厂断连，不能关闭旧自然reason28或归因复位竞态。两代各方向正式
+PCM701=消费691+STOP尾帧取消10、补零489，内容错/重复0；16有界独立CRC匹配。
+1211公开=736安全退休UNCONFIRMED+475 EXPIRED；四CYCLE_TRANSPORT分账一致。
+RX链736→733 offered(UNKNOWN3)→阻断4/BODY前未分类5→mapped724→Host准入14/
+派发9→formal701；原生错误3未逐包配对。原完整周期/重启判据仍FAIL，不降门槛。
+1282 native NORMAL、LATE/SKIP/CANCEL0，历史未关闭。4段源2.990126～3.059948s，
+40s仅观察。3自有OCD退出0/双板前后13资源静止/CPU运行；309/E310不动，RF/唯一关联0。
+67工具测试、原失败/旧观测重放分账；新C/SDK0。下一回到source→Host→收集截止预算，
+last-stream3ms工作墙钟超额T287/300、G171/304，不能冒充CPU/WCET或全475过期归因；
+必要时复用CYCLE退休快照归档逐流拒绝原因，不再追加同样父连接探测。详peer-cache-
+retirement.md/source-host-job-budget.md、parent-observe-20261123-r1。高格式低时延/AUTO/
+安全恢复/SLE/第三方/长测及M0～M5保持ACTIVE，缓存/r1/2ms/credit/时隙不变。

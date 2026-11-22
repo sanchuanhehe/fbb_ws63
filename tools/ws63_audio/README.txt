@@ -9138,3 +9138,12 @@ then resumed. A real trigger delays teardown after the already-made native
 decision, so its post-trigger times cannot be normal performance evidence.
 Read both final resource inventories separately; unexpected PC/live poisoned
 server is preserved, not forced resumed/reset/killed. No309/E310 operation.
+Read-only normal-watch provenance and UNCHANGED periodic-result replay:
+ python3 tools/ws63_audio/prehost_failure_evidence.py artifacts/ws63-audio/control-parent-observe-20261123-r1 --parent-observe-capture
+Requires captured Git tool/config, verified A metadata, actual original G code,
+G arming before peer release, NO active-window explicit halt/peer reset, exact
+owned cleanup PC, terminal processes, real held-reset UART and byte-equivalent
+JSON replay of periodic_body_capture. A complete observation may retain
+original_periodic_result_pass=false. It never closes the old spontaneous cause.
+Selected-boot count partitions reuse rx_custody_evidence.py; do not create a new
+RX/PCM analyzer or turn count closure into per-zero/per-air-packet attribution.

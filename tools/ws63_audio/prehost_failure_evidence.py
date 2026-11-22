@@ -177,6 +177,95 @@ def initial_timeout_capture(path):
         natural_failure_reproduced=False,RF_packets=0,unique_TX_RF_RX_joins=0,full_acceptance=False)
 
 
+def parent_observe_capture(path):
+    """One debugger-attached normal attempt, not a quality/latency verdict."""
+    from prepare_overlay import ROOT
+    from prehost_failure_campaign import initial_binding
+    from secure_pcm_evidence import campaign_boot_epoch
+    path=Path(path).resolve();m=json.loads((path/'campaign.json').read_text());q=m['binding'];T,G=q['T'],q['G']
+    if m['mode']!=q['mode'] or q['mode']!='observe-acb-timeout':raise ValueError('normal parent observation required')
+    source=m['source_commit']
+    if not re.fullmatch('[0-9a-f]{40}',source):raise ValueError('exact captured source commit required')
+    sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
+    tool=subprocess.check_output(['git','show',source+':tools/ws63_audio/prehost_failure_campaign.py'],cwd=ROOT)
+    config=subprocess.check_output(['git','show',source+':tools/ws63_audio/configs/pcm-parent-observe.json'],cwd=ROOT)
+    bound,contracts=initial_binding(ROOT/'tools/ws63_audio/configs/pcm-parent-observe.json')
+    ops=m['operations'];contract=contracts[G];address=contract['disc_entry']
+    checks=dict(frozen_inputs=q==json.loads(config)==bound and m['binding_sha256']==hashlib.sha256(config).hexdigest() and sha(path/'driver.py')==hashlib.sha256(tool).hexdigest(),
+        one_attempt_no_peer_hold=q['attempts']==1 and q['retries']==0 and m['forced_peer_hold'] is False and m['held_trigger']=={},
+        terminal=m['terminal'] is True and not m.get('error'),processes_terminal=set(m['servers'])=={T,G} and all(v and all(p.get('exit')==0 for p in v) for v in m['servers'].values()),
+        typed_operations=0<len(ops)<=512 and all(x.get('serial') in (T,G) and x.get('reply_ok') is True and
+            type(x.get('host_s')) in (int,float) and math.isfinite(x['host_s']) and x['host_s']>=0 for x in ops) and
+            all(a['host_s']<=b['host_s'] for a,b in zip(ops,ops[1:])),
+        no_flash=m['no_flash'] is True,actual_original_code=False,only_owned_operations=False,
+        armed_before_peer=False,held_reset_UART=False,cleanup=False,original_quality_preserved=False)
+    def one(sn,cmd):
+        v=[i for i,x in enumerate(ops) if x['serial']==sn and x['command']==cmd]
+        if len(v)!=1:raise ValueError('one actual operation required: '+cmd)
+        return v[0]
+    assertions=[(T,'adapter assert srst; echo CAPTURE_RESET_ASSERTED'),(G,'adapter assert srst; echo CAPTURE_RESET_ASSERTED')]
+    releases=[(G,'adapter deassert srst; echo CAPTURE_RESET_RELEASED'),(T,'adapter deassert srst; echo CAPTURE_RESET_RELEASED')]
+    reset=[(x['serial'],x['command']) for x in ops if 'srst' in x['command']]
+    a=one(G,f'bp {address:#x} 2 hw');b=one(T,releases[-1][1]);remove=one(G,f'rbp {address:#x}');initial_halt=one(G,'poll on; halt; wait_halt 2000')
+    runs=[i for i,x in enumerate(ops) if x['serial']==G and x['command']=='resume']
+    checks['armed_before_peer']=bool(reset==assertions+releases and len(runs)==2 and initial_halt<a<runs[0]<b<remove<runs[1] and
+        not any(x['serial']==T and x['command'] not in [v for _,v in (assertions[0],releases[-1])] for x in ops))
+    allowed={v for _,v in assertions+releases}|{'poll on; halt; wait_halt 2000','halt; wait_halt 2000','reg pc','bp','resume','poll; echo STATE=[WS63.cpu curstate]',f'bp {address:#x} 2 hw',f'rbp {address:#x}'}
+    codes=True
+    for n in ('evt_task_gle_acb_check_timeout','evt_task_gle_acb_disc_without_terminate'):
+        v=contract['code'][n];p=path/(G+'-'+n+'.bin');cmd=f'ws63_ap1_dump {p} {v["address"]:#x} {v["size"]}'
+        allowed.add(cmd);i=one(G,cmd);codes &= p.read_bytes().hex()==v['hex'] and i<a
+    checks['actual_original_code']=bool(codes)
+    hit=m['native_trigger'];native=None;no_hit=False
+    if hit:
+        native=initial_timeout_operands(hit,contract)
+        sync=one(G,'ws63_ap1_sync_dcache');names=('pc','ra','a0','a1','a2','a3','a4','a5','a6','mstatus')
+        def register(i,n):
+            op=ops[i]
+            if op['serial']!=G or op['command']!='reg '+n:raise ValueError('raw original register order mismatch')
+            v=re.findall(r'\b'+re.escape(n)+r'\s*\([^)]*\)\s*:\s*(0x[0-9a-fA-F]+)',op['response'])
+            if len(v)!=1:raise ValueError('actual register response missing')
+            return int(v[0],16)
+        before={n:register(sync-10+i,n) for i,n in enumerate(names)}
+        after={n:register(sync+8+i,n) for i,n in enumerate(names)}
+        for i,(k,v) in enumerate(hit['memory'].items()):
+            op=ops[sync+2+i];cmd=f'echo FIELD=[read_memory {v["address"]:#x} 8 {v["size"]}]';allowed.add(cmd)
+            raw=re.findall(r'^FIELD=([^\r\n]*)$',op['response'],re.M)
+            if op['serial']!=G or op['command']!=cmd or len(raw)!=1 or [int(x,0) for x in raw[0].split()]!=v['bytes']:raise ValueError('actual raw field response mismatch')
+        allowed|={'reg '+n for n in names}|{'ws63_ap1_sync_dcache','targets WS63.ap1','targets WS63.cpu'}
+        if any('halt' in x['command'] for x in ops[b+1:sync]):raise ValueError('active peer window was explicitly halted before decision')
+        native['raw_record_matches']=before==after==hit['registers']==hit['after_cache_sync']
+        native['hardware_trigger_proven']=False # promoted only after full provenance below
+    else:
+        h=one(G,'halt; wait_halt 2000');end=m['observation_end_host_s'];begin=m['observation_begin_host_s']
+        polls=[x for x in ops[b+1:h] if x['command']=='poll; echo STATE=[WS63.cpu curstate]']
+        end_pc=[pc_value(x['response']) for x in ops[h+1:remove] if x['serial']==G and x['command']=='reg pc']
+        resume_pc=[pc_value(x['response']) for x in ops[remove+1:runs[-1]] if x['serial']==G and x['command']=='reg pc']
+        no_hit=bool(end_pc==resume_pc==[m['end_observation_halt_pc']] and not any('halt' in x['command'] for x in ops[b+1:h]) and m.get('native_disconnect_not_observed') is True and end-begin>=q['trigger_wait_s']==40 and
+            ops[h]['host_s']>=end and len(polls)>1 and all(re.search(r'^STATE=running$',x['response'],re.M) for x in polls))
+    checks['only_owned_operations']=all(x['command'] in allowed for x in ops)
+    checks['bounded_decision_observation']=bool(native and native['initial_timeout_predicate_matches'] and native['raw_record_matches']) if hit else no_hit
+    checks['cleanup']=bool(m['cleanup']==['removed_owned_breakpoint:'+G,'resumed_owned_halt:'+G] and m['retirement_observation_s']==q['retire_observe_s']==20 and m['finished_host_s']-ops[runs[-1]]['host_s']>=20)
+    selections={};good=True
+    for sn,n in ((T,1),(G,2)):
+        p=path/(sn+'.uart.bin');data,selection=campaign_boot_epoch(p,path/'campaign.json',n-1)
+        good &= sha(p)==m['uart_sha256'][sn]
+        selections[sn]=dict(selection=selection,parent_prefix=parent_entry_prefix(data))
+        for _,cmd in [x for x in assertions+releases if x[0]==sn]:
+            i=one(sn,cmd)
+            if ops[i]['response'].strip() not in (path/(sn+'.reset.log')).read_text():good=False
+    checks['held_reset_UART']=bool(good)
+    result=json.loads((path/'control-result.json').read_text())
+    from service_timing_evidence import periodic_body_capture
+    checks['original_quality_preserved']=result.get('full_acceptance') is False and type(result.get('pass')) is bool and result==json.loads(json.dumps(periodic_body_capture(path)))
+    if native:native['hardware_trigger_proven']=all(checks.values()) and native['initial_timeout_predicate_matches']
+    return dict(version=1,checks=checks,normal_parent_observation_complete=all(checks.values()),
+        native_disconnect_observed=bool(hit),original_reason28_operands=native,selections=selections,
+        original_periodic_result_pass=result.get('pass'),original_periodic_result_sha256=sha(path/'control-result.json'),
+        source_commit=source,scope='one normal debugger-attached parent/PCM attempt; initial G arming while peer reset, failure BP perturbs later teardown, no untouched latency/RF/recovery or historical root-cause proof',
+        historical_failure_closed=False,full_acceptance=False)
+
+
 def parent_entry_prefix(data):
     """Decode the first retired task prefix, independently of failure verdicts.
 
@@ -340,14 +429,16 @@ def campaign(path):
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('capture',type=Path)
     modes=p.add_mutually_exclusive_group()
+    modes.add_argument('--parent-observe-capture',action='store_true',help='read-only normal parent/PCM diagnostic provenance; preserves original quality result')
     modes.add_argument('--parent-prefix',action='store_true',help='decode one selected UART file only; no connection/PCM/failure acceptance')
     modes.add_argument('--initial-timeout-link',action='store_true',help='capture path is an actual build; read-only pinned instruction/register contract')
     modes.add_argument('--initial-timeout-capture',action='store_true',help='read-only fixed controlled capture provenance; not spontaneous failure or PCM')
     modes.add_argument('--initial-timeout-operands',action='store_true',help='capture JSON has record/contract; consistency only, never hardware provenance')
     a=p.parse_args()
-    if a.initial_timeout_link or a.initial_timeout_operands or a.initial_timeout_capture:
+    if a.initial_timeout_link or a.initial_timeout_operands or a.initial_timeout_capture or a.parent_observe_capture:
         try:
-            if a.initial_timeout_capture:r=initial_timeout_capture(a.capture);ok=r['controlled_original_branch_observed']
+            if a.parent_observe_capture:r=parent_observe_capture(a.capture);ok=r['normal_parent_observation_complete']
+            elif a.initial_timeout_capture:r=initial_timeout_capture(a.capture);ok=r['controlled_original_branch_observed']
             elif a.initial_timeout_link:r=initial_timeout_linked(a.capture);ok=True
             else:
                 data=json.loads(a.capture.read_text());r=initial_timeout_operands(data['record'],data['contract']);ok=r['initial_timeout_predicate_matches']

@@ -4630,3 +4630,19 @@ submit-sram-20261122-r1/seal（4942输入匹配），goal保持ACTIVE。
 - ACTIVE：非强制原生失败操作数/父连接历史，旧gen2 RX0/LATE、公开TX过期/UNKNOWN/
   逐次补零、线上封装/MIC/逐包身份/第三方、高格式低时延/AUTO、安全恢复/SLE和长测。
   goal不关闭；用户新授权允许301/305/309应用直接烧写留存，保护区边界不扩大。
+
+2026-11-23 正常父连接/正式PCM短测（冻结d2abf5f0；结果提交见Git）：
+-1硬件轮/0重试/0烧录；G305/T301现有A c2945a1a。G失败BP在T仍复位时布置，不对
+ 活动对端暂停/复位；40.157220s无native disconnect，旧自然reason28仍未关闭。
+-两代各方向PCM局部正式交付/同ISO复用/清理观测成立；原完整周期/重启判据仍FAIL。
+ 公开1211=736 native安全退休UNCONFIRMED+475 EXPIRED；formal701=消费691+STOP取消10，
+ zero489/bad0/duplicate0。16外部有界CRC匹配，不是全部载荷/RF/第三方标准互通。
+-既有RX工具关闭计数维度：native736→offered733(UNKNOWN3)，再阻断4/BODY前未分类5，
+ mapped724经Host准入14/派发9迟到成formal701；3错误描述符与UNKNOWN3无逐帧配对证明。
+ native事件1282 NORMAL/LATE0/SKIP0/CANCEL0；有限栈峰3608/3912，不是全面栈上界。
+-实际4源段2.990126～3.059948s，40s仅观察；3 OCD exit0/双板前后13音频资源静止/CPU运行。
+ 67工具/只读重放验证，未修改C/未新构建SDK；309/E310不动，RF CRC/唯一关联0。
+-证据parent-observe-20261123-r1和control-parent-observe-20261123-r1；旧FAIL/受控实验保留。
+ 下一逐流拒绝原因/源到收集截止预算；3ms last-stream工作实测超额不能解释全部475过期。
+ 旧父连接/第二代RX0/LATE、标准空口/逐包身份、低时延/高格式/AUTO、安全恢复/SLE/
+ 第三方和长测均未完成；不以本轮局部观察关闭goal或更改缓存/r1/2ms/credit/无线门槛。

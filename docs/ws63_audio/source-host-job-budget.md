@@ -1161,3 +1161,34 @@ hardware-review等当轮派生脚本/原命令已保存，使用新输出目录�
 重复运行其xb输出。全部原FAIL、外层异常与父连接失败保留。旧RX0、UNKNOWN/补零逐帧、
 标准封装/同包、安全恢复、STOP排空、AUTO、普通SLE、高格式低时延、第三方及M0～M5
 长测继续未完成，goal ACTIVE。
+
+2026-11-23 — normal parent watch returns to source/cutoff budget
+-------------------------------------------------------------
+Freeze d2abf5f0, one T301/G305 A(c2945a1a) attempt/zero retries/no flash. G's native
+failure-only breakpoint was armed before T reset release; no active peer pause,
+no native disconnect hit in40.157220s observation. It is a debugger-attached run,
+not an untouched performance baseline; no repeated parent probes were appended.
+Both two nominal3s sources/generations reached official PCM callbacks and sink;
+actual first-last spans2.990126–3.059948s. Original periodic quality FAIL retained.
+
+New artifacts: parent-observe-20261123-r1 and control-parent-observe-20261123-r1.
+Two selected same-owner RX count ledgers reuse rx_custody_evidence.periodic_pipeline:
+736 native→733 offered (UNKNOWN3)→after blocked4/unclassified5→mapped724→Host
+admission-late14/dispatch-late9→formal701. Formal=consumed691+STOP-cancel10,
+zero489; native RX error descriptors3 are not a proven per-frame match to UNKNOWN3.
+16 independent retained callback CRCs match, runtime bad/duplicate0.1282 native
+NORMAL events, no LATE/SKIP/CANCEL this run; historical anomalies stay open.
+
+1211 public submissions =736 safe native retirements/UNCONFIRMED +475 EXPIRED.
+CYCLE_TRANSPORT archives all four stream attempt/accept/reject totals matching
+that partition. Lifetime native window232 and last-stream select/publish245 are
+different scopes; do not mechanically sum them or classify residual243. No queue/
+credit expansion. Local Host last-stream job budget3ms is exceeded287/300 T and
+171/304 G observations; finite max7215/7654us wall includes IRQ/preemption.
+Next implement a per-stream reject-stage/cause snapshot in the EXISTING CYCLE
+retirement owner if needed to preserve cause scopes, then optimize measured
+source→flush→collection work. This is not permission to cache live parent/security/
+resource state, repeat withdrawn projection/big-IRQ attempts, move r1 or widen
+windows. Submit-SRAM B remains defaultOFF/unpromoted; no more placement stacking.
+Normal startup observation does not solve old natural parent failure or replace
+standard RF/unique packet join, high-format/low-latency/AUTO/M0–M5 acceptance.

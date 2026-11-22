@@ -485,3 +485,82 @@ Those two fake runs are NOT hardware evidence; no normal hardware result yet.
 Old controlled3504ff32 raw evidence replays identically through the readonly
 observer. This work keeps the full active PCM/high-format/low-latency/AUTO/M0–M5
 scope and all historical failures; it does not create another IOB data plane.
+
+2026-11-23 — normal communication hardware result (freeze d2abf5f0)
+-----------------------------------------------------------------
+Executed1 attempt/0 retries/0 flashes on retained A T301/node1,G305/node2. Both
+held in reset; G released/READY, exact74B check and64B disc Flash read back and
+hardware BP installed/resumed before T release. No T halt/BP and no active-peer
+reset/fault. Native disconnect was NOT observed in40.157220s host window. No
+reason28 operands were fabricated. Brief post-window owned G halt removed BP;
+G resumed,20s UART collected;3 own OpenOCD processes exit0. Both before/after
+13 audio resources zero/CPU running; post-read also retained the eight existing
+crypto-worker scalars. These do not prove whole vendor/parent fencing.
+
+Raw: artifacts/ws63-audio/control-parent-observe-20261123-r1, including actual
+RPC reset replies in serial.reset.log, canonical held-reset boundaries, source
+and firmware hashes, original full control-result.json (PASS=false). Readonly
+normal-review-r3.json in parent-observe-20261123-r1 independently verifies the
+fixed inputs/operations/own-PC cleanup and replays the existing periodic parser
+as serialized JSON. Initial provenance comparator rejected tuple-vs-JSON-list
+representation; normal-review-final.json is retained. Only canonical JSON
+comparison was corrected, with a tuple regression test. Original quality FAIL
+and all old reports/thresholds are unchanged.67 related tool/RX custody tests
+pass; fake-device tests are not additional hardware attempts. No C/SDK change.
+
+This time normal firmware actually reached two media generations on the same
+retained ISO, formal callbacks/digital sink, final RELEASE and resource cleanup.
+Original complete periodic/restart quality predicate remains false. Limited
+local formal/retained-identity/cleanup observations are not M0–M5 acceptance:
+- Public accepted1211 = native programmed/retired/collected UNCONFIRMED736 +
+  EXPIRED475; FAILED/CANCELLED/completed-success0. Native credit returns2/side,
+  queues/inflight/DONE0. Safe retirement does not imply ACK/peer delivery.
+- Four CYCLE_TRANSPORT rows independently total1211 attempts,736 accepted,
+  475 rejected, matching public totals. Their per-stream causes are not fully
+  archived. Lifetime native window counters232 (before-copy218,after-copy6,
+  publication8,receipt0) do NOT explain all475 public expiries. Last-stream
+  service select138/publish107/expired245 is a different generation scope.
+- Formal701 = digital consumed691 + local STOP-cancelled delivered tails10;
+  zero-fill489; bad/duplicate0. No zero-fill is counted as valid delivery.
+- Native736 → RX offered733 (3 UNKNOWN) → after4 blocked and5 before-BODY
+  UNCLASSIFIED → mapped724 → after14 Host admission-late and9 dispatch-late →
+  formal701. Existing rx_custody_evidence.periodic_pipeline closes both selected
+  same-owner lifetimes.3 raw native error descriptors are NOT individually
+  associated with the3 UNKNOWNs, no CRC/MIC/air-loss names assigned.
+-16 retained formal callback CRCs independently re-created using LE16 samples,
+  documented per-generation +4 test-pattern offset and observed pattern_base1.
+  First temporary aggregation omitted the seq spelling then generation offset;
+  analysis.log/analysis-r2.log are retained; original parser had already checked
+  this correctly. Neither payload, firmware nor actual expected waveform changed.
+  All701 runtime content checks report no error, but external retained witnesses
+  are only16, not an external complete-payload capture or RF proof.
+-1282 native events NORMAL; LATE/SKIP/CANCEL0 in this one run. Historical native
+  anomalies and old gen2 RX0 remain open. Finite Host peaks3608/3912 of8192,
+  overflow0; not a safety/encryption/exception stack upper bound.
+- Actual four source first-to-last spans:2.991440,2.990126,3.059948,3.028329s;
+ 40s is NOT sustained PCM runtime.67 tests,0 new SDK builds;309/E310/LA/ES8311
+  untouched; RF CRC packets0 and unique TX–RF–RX joins0.
+
+Conclusion: one debugger-attached normal startup did not reproduce the old
+parent asymmetry and did deliver both directions/two generations, with quality
+still FAIL. Do not close the old natural failure, blame sequential reset or call
+this automatic recovery. Old round04 reset UART offsets show G's CONNECTED line
+after the saved end of T's reset command; they do not directly prove an old-peer
+connection during T reset. Keep uncertainty without inventing a reset-race cause.
+
+Next priority returns to source→Host→immutable collection cutoff: latest last-
+stream3ms declared job budget overruns287/300 T jobs and171/304 G jobs, finite
+max7215/7654us includes IRQ/preemption/work, not CPU time or WCET. This is concrete
+budget evidence; it does not individually attribute all475 expiries. Preserve
+wire/cache/r1/local2ms/credit and slots, do not move targets or promote submit-
+SRAM B from the incomplete ABBA. Reuse failure-only watch with useful subsequent
+candidates rather than append identical probe rounds. Native false/UNKNOWN,
+security/recovery/SLE/AUTO/high-format low-latency/third-party/long tests remain
+ACTIVE. Full details/commands are in parent-observe-20261123-r1/hardware-summary.json
+and its saved analysis-driver.py (read-only, invoked with PYTHONPATH tools path).
+
+New normal-watch evidence seal: 74 listed files/107,353,916B;
+parent-observe-20261123-r1/seal/input-sha256.json SHA256
+`cf308c09b974e66c55da4002a5642616f5f8c29550e886880fee04f24380438e`. Independent SHA verify matched74/74; prior seal76/76 also rechecked; original
+quality FAILs unchanged. Foreign .gitignore23be6034…c2581 and20 untracked iso_probe files
+remain outside this milestone. New tools/docs only are locally committed.
