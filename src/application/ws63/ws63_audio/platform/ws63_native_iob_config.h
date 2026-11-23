@@ -291,6 +291,9 @@ typedef enum {
     WS63_PERIOD_VERIFIED
 } ws63_iob_period_checkpoint;
 #ifdef WS63_AUDIO_NATIVE_PERIOD_COST
+#if defined(WS63_AUDIO_NATIVE_PERIOD_IRQ_CLOCK) && !defined(WS63_AUDIO_NATIVE_EVENT_SOURCE)
+#error Period IRQ clock copies require existing native event-source clock custody
+#endif
 /* First effective event only, in the existing transaction-owned status.
  * Entry, install return, native entry/return and wrapper return. Task/IRQ wall
  * samples, NOT an EEQ commit timestamp, RF point or WCET bound. */
@@ -304,6 +307,13 @@ typedef struct {
     uint32_t node,configuration,word12,word16,word20,offset,control;
     uint16_t push_event,push_fine,word28,sed_index,sed_offset,entry[3];
     uint8_t push_seen,push_done,push_invalid,push_irq,index_before,index_after,capacity,urgent,push_overflow;
+#ifdef WS63_AUDIO_NATIVE_PERIOD_IRQ_CLOCK
+    /* Existing native ISR read copied at install mark0 and post-push mark.
+     * No new radio/TCXO read. Not necessarily this callback's IRQ entry. */
+    ws63_gle_irq_clock irq_clock[2];
+    audio_result irq_result[2];
+    uint8_t irq_seen;
+#endif
 } ws63_iob_period_cost;
 #endif
 typedef struct {

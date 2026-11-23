@@ -190,6 +190,55 @@ def eeq_push(data,samples):
         scope='one extra TCXO after original ROM push per target; bounded live EEQ readback,not instantaneous HW commit/RF or WCET',full_acceptance=False)
 
 
+def period_irq_clock(data,cost,version=0):
+    """Existing ISR clock copies, not new samples or physical time bounds."""
+    import re
+    from empty_update_evidence import rows
+    if type(version) is not int or version not in (0,1):raise ValueError('typed period IRQ clock0/1 required')
+    tag=b'] IOB_UPDATE_IRQ_CLOCK '
+    if not version:return dict(selected=False,observation_pass=tag not in data,full_acceptance=False)
+    fields='version index parent child installation handle lease event tick fine phase seen result sequence coarse before_us after_us at_us saturated scope irq'.split()
+    records=[];error=None;checks={};samples=[]
+    try:records=rows(data,'IOB_UPDATE_IRQ_CLOCK',fields,('scope',))
+    except (ValueError,UnicodeError) as e:error=str(e)
+    complete=re.findall(rb'^\[AUDIOCTRL\] IOB_UPDATE_IRQ_CLOCK [^\r\n]+\r?\n',data,re.M)
+    checks['complete_unique']=not error and len(records)==len(complete)==data.count(tag)==4 and [(r['index'],r['phase']) for r in records]==[(0,0),(0,1),(1,0),(1,1)]
+    checks['original_cost_and_push']=cost.get('observation_pass') is True and cost.get('eeq_push',{}).get('observation_pass') is True
+    if checks['complete_unique'] and checks['original_cost_and_push']:
+        for r in records:
+            c=cost['samples'][r['index']]['record'];push=cost['eeq_push']['samples'][r['index']]['record'];phase=r['phase'];t=push['return_us'] if phase else c['install_enter_us']
+            identity=all(r[k]==c[k] for k in ('index','parent','child','installation','handle','lease','event','tick','fine')) and r['at_us']==t
+            clock=(r['version']==r['seen']==1 and r['irq']==r['result']==r['saturated']==0 and
+                0<r['sequence']<2**32 and 0<=r['coarse']<2**30 and 0<r['before_us']<=r['after_us']<=t<2**64 and
+                r['scope']=='last-native-ISR-read-not-callback-entry')
+            checks[f"sample_{r['index']}_{phase}"]=bool(identity and clock)
+            delta=(r['coarse']-r['tick'])&((1<<30)-1)
+            samples.append(dict(record=r,identity_match=identity,raw_pair_ordered=clock,
+                native_coarse_minus_target_ticks=delta if delta<(1<<29) else delta-(1<<30),
+                copy_after_native_readout_us=t-r['after_us'],native_readout_wall_us=r['after_us']-r['before_us'],
+                physical_error_bound_verified=False))
+    if len(samples)==4:
+        for index in range(2):
+            first,last=(samples[2*index+j]['record'] for j in (0,1))
+            same=first['sequence']==last['sequence']
+            checks[f'pair_{index}_native_read_identity']=last['sequence']>=first['sequence'] and (
+                not same or all(first[k]==last[k] for k in ('coarse','before_us','after_us','saturated','result')))
+            samples[2*index+1]['same_last_native_read']=same
+    return dict(selected=True,records=records,samples=samples,checks=checks,error=error,
+        observation_pass=all(checks.values()) and len(samples)==4,root_cause_proven=False,full_acceptance=False,
+        scope='last existing native ISR read copied at two exact target marks;not necessarily current callback entry;no new latch/calibration,physical bound or air proof')
+
+
+def period_irq_clock_linked(text,build):
+    from kernel_context_evidence import image_layout,selected_functions
+    from wake_budget_evidence import _sites
+    bodies=selected_functions(image_layout(build),text,('period_cost_mark','ws63_native_eeq_push'))
+    checks={n+'_resident_copy_once':len(_sites(b['instructions'],'ws63_native_llcp_irq_clock_read'))==1 for n,b in bodies.items()}
+    checks['retired_output']=b'IOB_UPDATE_IRQ_CLOCK version=1' in (Path(build)/'ws63-audio.bin').read_bytes()
+    if not all(checks.values()):raise ValueError('period IRQ clock actual selected edges missing: '+repr(checks))
+    return dict(version=1,checks=checks,scope='selected actual FUNC edges to existing raw copier;original period cost audit separately retains one TCXO per mark/push and native call;not full CFG or timing',full_acceptance=False)
+
+
 def period_cost_linked(text,build):
     import re
     from kernel_context_evidence import image_layout,selected_functions

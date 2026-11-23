@@ -1163,6 +1163,11 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
         from event_fence_evidence import period_cost
         cost=period_cost(data,parent,epoch,role,profile.get('native_period_cost_version',0))
         result['native_period_cost']=cost;result['checks']['native_period_cost_integrity']=cost['observation_pass']
+    if profile.get('native_period_irq_clock_version',0) or b'IOB_UPDATE_IRQ_CLOCK ' in data:
+        from event_fence_evidence import period_irq_clock
+        irq_cost=period_irq_clock(data,result.get('native_period_cost',{}),profile.get('native_period_irq_clock_version',0))
+        result['native_period_irq_clock']=irq_cost
+        result['checks']['native_period_irq_clock_integrity']=irq_cost['observation_pass']
     cancel_diag=cancel_trace(data,parent,epoch,role,profile.get('native_cancel_trace_version',0))
     if cancel_diag['selected']:
         result['native_cancel_trace']=cancel_diag;result['checks']['native_cancel_trace_integrity']=cancel_diag['observation_pass']

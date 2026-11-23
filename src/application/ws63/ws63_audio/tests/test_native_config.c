@@ -52,12 +52,21 @@ uint8_t *g_gle_isr_queue_head=ws63_test_isr_queue;
 uint8_t g_gle_isr_queue_idx=1,g_gle_isr_queue_max_deep=2;
 static uintptr_t source_caller=0x139330u;
 static audio_result source_clock_result;
+#ifdef WS63_AUDIO_NATIVE_PERIOD_IRQ_CLOCK
+static unsigned period_clock_copies,period_clock_change;
+#endif
 uintptr_t ws63_test_event_caller(void) { return source_caller; }
 audio_result ws63_native_llcp_irq_clock_read(ws63_gle_irq_clock *out)
 {
     assert(out && irq && in_irq);
+#ifdef WS63_AUDIO_NATIVE_PERIOD_IRQ_CLOCK
+    ++period_clock_copies;
+#endif
     if(source_clock_result)return source_clock_result;
     *out=(ws63_gle_irq_clock){.before_us=local_us-50,.after_us=local_us-40,.coarse=1400,.sequence=3};
+#ifdef WS63_AUDIO_NATIVE_PERIOD_IRQ_CLOCK
+    if(period_clock_change && period_clock_copies>1u)++out->sequence;
+#endif
     return AUDIO_OK; /* Native clock producer tested separately, no hardware. */
 }
 #endif
@@ -1854,8 +1863,12 @@ static void period_model(const char *mode)
 #endif
         goto cleanup;
     }
+#ifdef WS63_AUDIO_NATIVE_PERIOD_IRQ_CLOCK
+    period_clock_copies=0;period_clock_change=(unsigned)!strcmp(mode,"irq-clock-change");
+    if(!strcmp(mode,"irq-clock-empty"))source_clock_result=AUDIO_E_BUSY;
+#endif
     unsigned before=event_starts,reads_before=scheduler_reads;
-    int good=!strcmp(mode,"normal") || !strcmp(mode,"repeat") || !strcmp(mode,"phase") || !strcmp(mode,"observer") || !strncmp(mode,"push-",5);
+    int good=!strcmp(mode,"normal") || !strcmp(mode,"repeat") || !strcmp(mode,"phase") || !strcmp(mode,"observer") || !strncmp(mode,"push-",5) || !strncmp(mode,"irq-clock-",10);
     int native_invoked=good || !strcmp(mode,"native-error") || native_scheduler_damage;
     tracking_apply(period_task,request.tick,20,4,good?0:!strcmp(mode,"native-error")?-7:-1);
     assert(event_starts==before+(unsigned)(native_invoked!=0));
@@ -1888,6 +1901,13 @@ static void period_model(const char *mode)
         assert(push_calls==1u+(unsigned)(!strcmp(mode,"push-nontarget") || !strcmp(mode,"push-duplicate")));
         assert(ws63_native_iob_period_read(&period_token,&status)==AUDIO_OK);
         assert(status.cost.push_seen && status.cost.push_done);
+#ifdef WS63_AUDIO_NATIVE_PERIOD_IRQ_CLOCK
+        assert(period_clock_copies==2 && status.cost.irq_seen==3);
+        assert(status.cost.irq_result[0]==source_clock_result && status.cost.irq_result[1]==source_clock_result);
+        if(source_clock_result)assert(!status.cost.irq_clock[0].sequence && !status.cost.irq_clock[1].sequence);
+        else assert(status.cost.irq_clock[0].sequence==3 && status.cost.irq_clock[1].sequence==3+period_clock_change);
+        assert(status.verified && !status.fault); /* diagnostic failure never changes native result */
+#endif
         unsigned invalid=(unsigned)(!strcmp(mode,"push-index") || !strcmp(mode,"push-clockback") ||
             !strcmp(mode,"push-capacity") || !strcmp(mode,"push-duplicate"));
         assert(status.cost.push_invalid==invalid && status.verified && !status.fault);

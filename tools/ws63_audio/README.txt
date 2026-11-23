@@ -1,3 +1,14 @@
+Period target IRQ-clock diagnostic (default OFF)
+  --native-period-irq-clock requires --native-period-cost and its existing owners.
+  Two bounded copies of the already observed native ISR clock; no new radio or
+  TCXO read. Four cold task lines IOB_UPDATE_IRQ_CLOCK/parent,child,lease,event.
+  Missing/invalid/mixed metadata fails evidence; original native/media result
+  never changes. See native-event-anomaly.md for raw-clock/calibration limits.
+  Host C: CMake target test_native_period_irq_clock, ctest -R native_update_existing_IRQ_clock_
+  Tools: PYTHONPATH=tools/ws63_audio python3 -m unittest test_native_event_source test_pcm_profile test_service_timing_evidence test_control_campaign
+  Tests/build do not touch devices. Actual experiment uses existing authorized
+  flash/campaign/snapshot/retirement tools; artifacts keep exact commands/logs.
+
 source-slot fixed hardware receipt (2026-11-24)
   source-slot-hardware-20261124-r1 is the retained pre-UART capture rejection;
   r2 contains two controlled slots, original quality FAIL/FAIL and G301 event88

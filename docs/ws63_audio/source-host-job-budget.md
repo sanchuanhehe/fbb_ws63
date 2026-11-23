@@ -1,3 +1,38 @@
+2026-11-24 针对LATE88的两个既有IRQ时钟副本（软件节点，尚未上板）
+
+5f58b3c0后复核HEAD/status/AGENTS与真实进程，上一轮为代码/两角色硬件/封存进展。
+本批未烧录/复位/采样，原21项无关改动不动；装机仍dba18b18，旧FAIL/LATE88保留。
+新增精确关联：LATE88=第二笔0x25/26事务的首生效origin88/lease2，同parent1/
+installation1/handle1/G；安装275us、pre-native90us、原厂255us、后验85us、push返回
+再46us，合751us墙钟。不是按邻近时间猜测，且不证明全部LATE根因。既有map/安全/
+资源检查、原厂调用及其后验证仍须保留；不重复已完成的period_view复用/SRAM迁移。
+
+具体缺证是准备入口对应的原生时钟。默认OFF --native-period-irq-clock在已有v2
+period-cost/event-source下启用：同一首生效事件的install mark0与原push返回各复制
+一次ws63_native_llcp_irq_clock_read，存入原transaction-owned cost；无额外radio/TCXO
+读取、MMIO、分配、应用回调或ISR打印。两处只是最后已记录的原生ISR读数，不保证
+是当前callback的IRQ入口。原IRQ排除/身份/代次/lease/原厂结果与6次TCXO不变，
+两个有界复制仍会扰动路径，不宣称零成本。缺副本/失败保留明确结果，不改媒体结果。
+退休任务只输出4条IOB_UPDATE_IRQ_CLOCK；phase0/1与原COST/EEQ精确身份和旧时间点
+匹配，序号相同必须raw字段相同，序号变化显式保留，不伪造同IRQ。30bit目标差仅raw
+差值，不能乘125便当作精确准备余量、物理误差界或已知根因；宽取钟记录也不变成
+可用授时。native_period_irq_clock_version1通过同一registry传入capture并双端匹配，
+缺行/重复/截断/错owner/旧代/无效副本不能判观测通过；原all-normal与质量门不放宽。
+
+实际C/core/native/scheduler组合20/20 ASan/UBSan（LSan off）通过，包含原cost12项、
+新6项normal/phase/cancel/native-error/clock-empty/clock-change、旧LATE和resident
+clock各1项；原生时钟/Controller/allocator为夹具，不是硬件。142相关工具通过。
+首次full临时构建在/tmp配额失败、未进入ctest，stdout亦截断，绝不记1673全量通过；
+仅将已确认终止的本任务2.1GiB目录移入artifacts保留，未清理其他任务。定向重建在
+持久化artifacts，源/命令/JUnit/日志在period-irq-clock-software-20261124-r2；初始工具
+5项临时写入配额错误、修正后142结果及prior-event88在r1，原失败full目录也保留。
+
+下一两SDK只加该开关，核真实驻留/调用、ABI和重复status的静态预算，不将2×32B
+当完整RAM增量。冻结新候选后按原320B/10ms/60ms/r1/2ms/credit2/PHY/slot/优先级，
+G301/T305→G305/T301各最多1轮、双代名义3s/40s观察/0retry，首安全失败结束后续槽。
+不恢复旧停测矩阵，不用纯软件延迟实板。源/Host所有权拆分、1042收集过期、逐补零/
+UNKNOWN、标准RF、校准时延、高格式低时延/AUTO及M0～M5继续未完成。
+
 2026-11-24 source-slot实际集成回归终态：质量FAIL/FAIL，第二轮native LATE88保留
 
 实现d3346d7e/e6114775/dba18b18，采集字段修复7e0b65a9，最终冻结a427616a。两SDK

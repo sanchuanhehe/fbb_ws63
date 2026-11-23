@@ -350,6 +350,16 @@ audio_result ws63_service_update_report(ws63_service_channel *s)
             i,s->generation,s->native.epoch,n->installation,n->handle,n->sequence,n->event,n->local_tick,n->fine,
             e->push_seen,e->push_done,e->push_invalid,e->push_overflow,e->push_irq,e->node,e->configuration,e->word12,e->word16,e->word20,e->word28,e->sed_index,e->sed_offset,
             e->offset,e->capacity,e->index_before,e->index_after,e->urgent,e->entry[0],e->entry[1],e->entry[2],e->control,(unsigned long long)e->push_return_us);
+#ifdef WS63_AUDIO_NATIVE_PERIOD_IRQ_CLOCK
+        for(unsigned phase=0;phase<2;phase++) {
+            const ws63_gle_irq_clock *clock=&e->irq_clock[phase];
+            osal_printk("[AUDIOCTRL] IOB_UPDATE_IRQ_CLOCK version=1 index=%u parent=%u child=%u installation=%u handle=%u lease=%u event=%u tick=%u fine=%u phase=%u seen=%u result=%d sequence=%u coarse=%u before_us=%llu after_us=%llu at_us=%llu saturated=%u scope=last-native-ISR-read-not-callback-entry irq=0\r\n",
+                i,s->generation,s->native.epoch,n->installation,n->handle,n->sequence,n->event,n->local_tick,n->fine,
+                phase,(e->irq_seen>>phase)&1u,e->irq_result[phase],clock->sequence,clock->coarse,
+                (unsigned long long)clock->before_us,(unsigned long long)clock->after_us,
+                (unsigned long long)(phase?e->push_return_us:e->stamp[0]),clock->saturated);
+        }
+#endif
 #endif
         osal_printk("[AUDIOCTRL] IOB_UPDATE_PROGRESS version=7 index=%u sequence=%u armed_us=%llu native_checkpoint=%u guard0=%u result0=%d guard1=%u result1=%d saturated=%u irq=0\r\n",
             i,v->result.sequence,d->armed_us,n->checkpoint,d->guard_checkpoint[0],d->guard_result[0],d->guard_checkpoint[1],d->guard_result[1],d->saturated);

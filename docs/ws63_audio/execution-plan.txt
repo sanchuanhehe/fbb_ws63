@@ -1,3 +1,9 @@
+2026-11-24 LATE88已按lease2/origin88精确关联到第二笔参数更新首事件（751us准备
+至push返回墙钟，非根因证明）。新增默认OFF --native-period-irq-clock，只在两个既有
+mark复制已捕获ISR时钟，不增radio/TCXO/队列或改参数；原FAIL/原native结果不变。
+20实际C消毒器/142工具通过，full/tmp配额失败不计全量通过；SDK及实板待冻结，
+装机dba18b18未变。下一立即双SDK/预算核查后有限实板；完整goal仍ACTIVE。
+
 2026-11-24 source-slot实板回归2/2终态，0retry；质量FAIL/FAIL，第二轮G301 event88
 原生LATE使原安全门失败，异常记录完整但原因未知。2408生成/接受、1205正式=消费、
 1150补零，内容/重复/ISR0；8段实际2.988860～3.039948s，40s只观察。21STOP尾帧全消费，

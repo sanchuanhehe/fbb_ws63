@@ -1473,6 +1473,17 @@ if("$ENV{WS63_AUDIO_NATIVE_PERIOD_COST}" STREQUAL "1")
         endif()
     endforeach()
 endif()
+if("$ENV{WS63_AUDIO_NATIVE_PERIOD_IRQ_CLOCK}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_NATIVE_PERIOD_COST}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_NATIVE_EVENT_SOURCE}" STREQUAL "1")
+        message(FATAL_ERROR "Period IRQ clock copies require original period/event-source observers")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_NATIVE_PERIOD_IRQ_CLOCK=1)
+        endif()
+    endforeach()
+endif()
 if("$ENV{WS63_AUDIO_SUBMIT_O2}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_NATIVE_PREP_SRAM}" STREQUAL "1" OR
        "$ENV{WS63_AUDIO_SUBMIT_SRAM}" STREQUAL "1" OR

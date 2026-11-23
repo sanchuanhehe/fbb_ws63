@@ -1173,6 +1173,7 @@ def main():
     p.add_argument('--pcm-submit-sram',action='store_true',help='isolated selected complete-SDU submit/collection functions in existing SRAM section; requires existing prepare SRAM baseline')
     p.add_argument('--native-prepare-sram',action='store_true',help='isolated selected prepare functions in existing SDK SRAM boot-copy section; requires v2 period-cost comparison, no protocol/timing changes')
     p.add_argument('--native-period-cost',action='store_true',help='v2: five target START TCXO marks plus one after original EEQ push, bounded readback and retired output; not exact HW/RF time')
+    p.add_argument('--native-period-irq-clock',action='store_true',help='copy existing native ISR clock at target install/push marks; no new radio/TCXO sample, not exact callback entry')
     p.add_argument('--native-acb-timeout',action='store_true',help='default-OFF first-attempt reason28 pre-cleanup register/env prefix; original native decision and cleanup retained, no halt or extra clock')
     p.add_argument('--pcm-irq-queue',action='store_true',help='default-OFF: bounded GLE head metadata paired with existing maximum outer IRQ stamps; no extra clock or dequeue,not per-callback time')
     p.add_argument('--pcm-tx-reject-cost',action='store_true',help='isolated BODY MEDIA: same IRQ collector, bounded first16-attempt rejection coverage and switch-in task identity; no policy change')
@@ -1227,6 +1228,7 @@ def main():
         allowed.add('pcm_fault_live')
         allowed.add('native_event_source')
         allowed.add('native_period_cost')
+        allowed.add('native_period_irq_clock')
         allowed.add('native_acb_timeout')
         allowed.add('pcm_irq_queue')
         allowed.add('pcm_relay_ready_priority')
@@ -1478,6 +1480,8 @@ def main():
         p.error('--native-prepare-sram requires v2 target/push observer')
     if a.native_period_cost and not (a.native_event_source and a.pcm_body_media_update):
         p.error('--native-period-cost requires existing event-source and normal BODY media updates')
+    if a.native_period_irq_clock and not a.native_period_cost:
+        p.error('--native-period-irq-clock requires existing period cost/event-source observers')
     if a.pcm_service_timing and not a.pcm_body_periodic and (not a.pcm_tx_checked_copy or a.pcm_1440_event_margin!='first1' or
         a.pcm_wrong_key_role is not None or a.pcm_gpio_trace or a.pcm_recovery or
         (a.pcm_restart and not (a.pcm_timed_restart or a.pcm_retained_restart)) or a.pcm_reconfigure or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node):
@@ -1673,6 +1677,7 @@ def main():
     env['WS63_AUDIO_SUBMIT_SRAM']=str(int(a.pcm_submit_sram))
     env['WS63_AUDIO_SUBMIT_O2']=str(int(a.pcm_submit_o2))
     env['WS63_AUDIO_NATIVE_PERIOD_COST']=str(int(a.native_period_cost))
+    env['WS63_AUDIO_NATIVE_PERIOD_IRQ_CLOCK']=str(int(a.native_period_irq_clock))
     env['WS63_AUDIO_NATIVE_ACB_TIMEOUT']=str(int(a.native_acb_timeout))
     env['WS63_AUDIO_PCM_IRQ_QUEUE']=str(int(a.pcm_irq_queue))
     env['WS63_AUDIO_PCM_RELAY_READY_PRIORITY']=str(int(a.pcm_relay_ready_priority))
@@ -2243,6 +2248,9 @@ def main():
             (out/'native-prepare-placement.json').write_text(json.dumps(linked_placement(out,a.native_prepare_sram,a.pcm_submit_sram),indent=2)+'\n')
             from event_fence_evidence import period_cost_linked
             (out/'period-cost-link-audit.json').write_text(json.dumps(period_cost_linked(disassembly,out),indent=2)+'\n')
+            if a.native_period_irq_clock:
+                from event_fence_evidence import period_irq_clock_linked
+                (out/'period-irq-clock-link-audit.json').write_text(json.dumps(period_irq_clock_linked(disassembly,out),indent=2)+'\n')
         (out/'cancel-trace-link-audit.json').write_text(json.dumps(cancel_linked(disassembly,out),indent=2)+'\n')
         from business_review_evidence import linked_business_review
         (out/'business-review-link-audit.json').write_text(json.dumps(linked_business_review(disassembly,out,version=4 if a.pcm_receive_budget else 3,buffer_version=1,frame_version=1),indent=2)+'\n')
@@ -2632,6 +2640,7 @@ def main():
         'native_event_anomaly_version':int(bool(a.service_channel)),
         'native_event_source_version':int(a.native_event_source),
         'native_period_cost_version':2 if a.native_period_cost else 0,
+        'native_period_irq_clock_version':int(a.native_period_irq_clock),
         'native_acb_timeout_version':int(a.native_acb_timeout),
         'pcm_irq_queue_version':int(a.pcm_irq_queue),
         'pcm_relay_ready_priority_version':int(a.pcm_relay_ready_priority),

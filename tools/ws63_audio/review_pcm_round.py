@@ -68,6 +68,8 @@ def review(out,index):
      h=state['parent_entry'][sn]['scope'];entries=state['parent_entry'][sn]['entries'];checks[sn+'_parent_prefix']=len(h)==1 and h[0]['version']==1 and h[0]['used']==len(entries) and h[0]['capacity']==8 and not any(h[0][k] for k in ('omitted','invalid','zero_clock','irq')) and [e['index'] for e in entries]==list(range(len(entries))) and all(e['generation']==h[0]['generation'] and e['version']==1 and 1<=e['kind']<=5 and e['capture_us']>0 and e['tid']>0 and not e['irq'] for e in entries)
      manifest=json.loads((r/plan['images'][state['plan']['arm']][b['node']-1]['build']/'manifest.json').read_text())
      d['TX_MCS']=mcs_observation(data,manifest,b['tx_envelope']);checks[sn+'_TX_MCS']=d['TX_MCS']['observation_pass']
+     if m.get('native_period_irq_clock_version',0):
+      checks[sn+'_period_irq_clock_metadata']=b.get('timing',{}).get('native_period_irq_clock',{}).get('observation_pass',False)
      checks[sn+'_period_cost_metadata']=b.get('timing',{}).get('native_period_cost',{}).get('observation_pass',False);d['period_cost']=b.get('timing',{}).get('native_period_cost');d['native_window_rejections']=window_rejections(data,sc['generation']);checks[sn+'_window_metadata']=d['native_window_rejections']['observation_pass'];details[sn]=d
     for sn,b in x['boards'].items():
      data=(out/f'{index:02d}-{sn}.selected.uart.bin').read_bytes();h=handoff_retirement(data,2);details[sn]['SSAP_handoff']=h;checks[sn+'_SSAP_handoff']=h['observation_pass']

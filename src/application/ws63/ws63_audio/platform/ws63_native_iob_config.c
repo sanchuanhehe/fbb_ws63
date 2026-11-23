@@ -485,6 +485,12 @@ static __attribute__((noinline,cold)) void period_cost_mark(binding *b,unsigned 
     uint64_t t=uapi_tcxo_get_us();
     if(!t || (edge && t<c->stamp[edge-1u]))c->invalid=1;
     c->stamp[edge]=t;c->mask|=(uint8_t)(1u<<edge);
+#ifdef WS63_AUDIO_NATIVE_PERIOD_IRQ_CLOCK
+    if(!edge) {
+        c->irq_result[0]=ws63_native_llcp_irq_clock_read(&c->irq_clock[0]);
+        c->irq_seen|=1u;
+    }
+#endif
     if(!edge)c->in_interrupt=(uint8_t)(osal_in_interrupt()!=0);
     if(edge==3)c->native_result=result;
     if(edge==4)c->wrapper_result=result;
@@ -543,6 +549,10 @@ void ws63_native_eeq_push(void *node,void *queue,unsigned urgent)
        p->sequence==sequence && p->verified && !p->fault) {
         ws63_iob_period_cost *c=&p->cost;
         c->push_return_us=uapi_tcxo_get_us();c->push_done=1;
+#ifdef WS63_AUDIO_NATIVE_PERIOD_IRQ_CLOCK
+        c->irq_result[1]=ws63_native_llcp_irq_clock_read(&c->irq_clock[1]);
+        c->irq_seen|=2u;
+#endif
         if(!c->push_return_us || c->push_return_us<c->stamp[4])c->push_invalid=1;
         if(!c->push_invalid) {
             c->index_after=((const uint8_t *)queue)[13];

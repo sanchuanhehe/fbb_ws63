@@ -212,4 +212,62 @@ class EEQPush(unittest.TestCase):
             original=subprocess.check_output([TOOL/'riscv32-linux-musl-ar','p',LIB,'evt_prog_ram.c.obj'])
             self.assertIn(b'evt_prog_push_eeq',original)
 
+class PeriodIRQClock(unittest.TestCase):
+    @staticmethod
+    def fixture():
+        raw,_=EEQPush.fixture();records=[]
+        for i in range(2):
+            for phase in range(2):
+                tick=1000 if not i else 1234
+                r=dict(version=1,index=i,parent=7,child=2,installation=3,handle=1,lease=i+1,
+                    event=i+2,tick=tick,fine=20,phase=phase,seen=1,result=0,sequence=20+i,coarse=tick-2,
+                    before_us=9800+i*1000,after_us=9810+i*1000,
+                    at_us=(10700 if phase else 10000)+i*1000,saturated=0,
+                    scope='last-native-ISR-read-not-callback-entry',irq=0)
+                records.append(r);raw+=line('IOB_UPDATE_IRQ_CLOCK',r)
+        return raw,records
+
+    def test_exact_owned_marks_are_not_physical_time_or_root_proof(self):
+        from event_fence_evidence import period_cost,period_irq_clock
+        raw,records=self.fixture();cost=period_cost(raw,7,2,0,2)
+        q=period_irq_clock(raw,cost,1);self.assertTrue(q['observation_pass'],q)
+        self.assertEqual(q['samples'][0]['native_coarse_minus_target_ticks'],-2)
+        self.assertTrue(q['samples'][1]['same_last_native_read'])
+        self.assertFalse(q['root_cause_proven']);self.assertFalse(q['full_acceptance'])
+        r=records[1];changed=dict(r,sequence=r['sequence']+1,before_us=10010,after_us=10020,coarse=r['coarse']+1)
+        q=period_irq_clock(raw.replace(line('IOB_UPDATE_IRQ_CLOCK',r),line('IOB_UPDATE_IRQ_CLOCK',changed)),cost,1)
+        self.assertTrue(q['observation_pass'],q);self.assertFalse(q['samples'][1]['same_last_native_read'])
+        self.assertTrue(period_irq_clock(b'',{},0)['observation_pass'])
+        self.assertFalse(period_irq_clock(raw,cost,0)['observation_pass'])
+
+    def test_missing_stale_illegal_or_unusable_raw_evidence_fails_closed(self):
+        from event_fence_evidence import period_cost,period_irq_clock
+        raw,records=self.fixture();cost=period_cost(raw,7,2,0,2);r=records[0];row=line('IOB_UPDATE_IRQ_CLOCK',r)
+        for bad in (raw+row,raw.replace(row,b''),raw.replace(row,row[:-2])):
+            self.assertFalse(period_irq_clock(bad,cost,1)['observation_pass'])
+        for k,v in [('parent',8),('child',3),('lease',2),('event',9),('tick',1001),('phase',1),
+            ('seen',0),('result',-7),('sequence',0),('coarse',1<<30),('before_us',0),
+            ('after_us',10001),('at_us',10001),('saturated',1),('irq',1),('scope','physical-bound')]:
+            with self.subTest(field=k):
+                self.assertFalse(period_irq_clock(raw.replace(row,line('IOB_UPDATE_IRQ_CLOCK',dict(r,**{k:v}))),cost,1)['observation_pass'])
+        r=records[1];row=line('IOB_UPDATE_IRQ_CLOCK',r)
+        self.assertFalse(period_irq_clock(raw.replace(row,line('IOB_UPDATE_IRQ_CLOCK',dict(r,coarse=999))),cost,1)['observation_pass'])
+        self.assertFalse(period_irq_clock(raw,{},1)['observation_pass'])
+        for value in (True,None,2,'1'):
+            with self.assertRaises(ValueError):period_irq_clock(raw,cost,value)
+
+    def test_projection_and_pair_require_existing_cost_owner(self):
+        from pcm_profile import coordinator_revisions,periodic_body_capture_profile
+        from test_rx_controller_clock import candidate
+        pair={sn:dict(candidate(n),node=n,pcm_fault_source_version=1,pcm_fault_stream_version=1,pcm_fault_live_version=1,
+            pcm_body_host_history_version=1,pcm_host_stage_version=1,pcm_host_history_version=1,
+            native_event_anomaly_version=1,native_event_source_version=1,native_period_cost_version=2,
+            native_period_irq_clock_version=1) for sn,n in [('23121301',1),('23121305',2)]}
+        self.assertEqual(coordinator_revisions(pair['23121301'])['native_period_irq_clock_version'],1)
+        periodic_body_capture_profile(pair)
+        for k,v in [('native_period_irq_clock_version',0),('native_period_irq_clock_version',True),
+            ('native_period_irq_clock_version',2),('native_period_cost_version',1)]:
+            bad={sn:dict(b) for sn,b in pair.items()};bad['23121305'][k]=v
+            with self.subTest(field=k),self.assertRaises(ValueError):periodic_body_capture_profile(bad)
+
 if __name__=='__main__':unittest.main()
