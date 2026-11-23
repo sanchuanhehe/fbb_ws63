@@ -1,0 +1,130 @@
+{
+  "version": 1,
+  "source_commit": "4ee68fb81b9586c0a1485566aa9297933077b9f9",
+  "baseline_source_commit": "aea0acc6ffd81aa688301ceacdbedb4ae6d626ce",
+  "scope": "finite same source timer-dispatch/callback diagnostic,not quality,causation or M0-M5 acceptance",
+  "images": {
+    "D": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-source-dispatch-node1-20261123-r1",
+        "manifest_sha256": "b2e4cfdc7b97a4d2af80f435360e8342b4f04703e01fca115cdccf2df797ebf8",
+        "files": {
+          "ws63-audio-sign.bin": "5baaedad26d1a344fa82d9f1a973f7bdfa23082b174ff94998380bf16e704ae3",
+          "ws63-audio.elf": "c0d0ea79bf814a69759763f7dfff303ec0cbd52c5cfcb45925075c9ac52f6223",
+          "ws63-audio-app.fwpkg": "48e8d7c92e4dd226edc9be168d89b18de7dc32070fa73b9616b704b452da2e54",
+          "controller-overlay/libbgtp.a": "ef3de777e407cc9c11cc700b4d335858ec4dce3f2d408eee9c9cd4535f7fc369",
+          "host-overlay/libbth_gle.a": "31156ba3016e2d33e45f38e177c04190a07510f07e6209acbf57e78aa040203f",
+          "native-prepare-placement.json": "25e08869777089a297009a70a52bf18ed89777df7bc20293797d1604379894a3",
+          "native-prepare-code.bin": "f8a0d343dff0ea646d2534b0556e06c8bc2295a4245bed4133fd1e9f2fce5ad6",
+          "response-priority-link-audit.json": "b00b9f420242095e46bd89b44bac626cdb22b5d3fa702dbae2e5e7549398d8fb",
+          "source-release-link-audit.json": "5ec4931be7bec8bb0cddec1a33db3f1311e4e287b4cc8ff39415e1891b232cce",
+          "service-timing-link-audit.json": "5081c2cdc8fd09c522d79660c580f1af50061587c9696e472f74ddbd77d320ed",
+          "source-core-entry-link-audit.json": "671fb3440ed6a936aa8d75e916f7ec248d1ad2b31efa37a658aaf6a4c034b9c3",
+          "acb-timeout-link-audit.json": "97070ab0e7199d7436c719c2f395707c1ae60b9ae5faad792413230b7b069ae7",
+          "irq-queue-link-audit.json": "48ec07e2a89062cae18f9f513dd0951310bd14498ad22bc15f80f7696571da3c"
+        },
+        "image_bytes": 1747968,
+        "application_begin": 2293760,
+        "erase_aligned_application_end": 4042752,
+        "package_sections": [
+          {
+            "name": "loaderboot.bin",
+            "offset": 116,
+            "size": 31808,
+            "address": 0,
+            "burn": 2097152,
+            "kind": 0
+          },
+          {
+            "name": "ws63-audio-sign.bin",
+            "offset": 31940,
+            "size": 1747968,
+            "address": 2293760,
+            "burn": 1747968,
+            "kind": 1
+          }
+        ]
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-source-dispatch-node2-20261123-r1",
+        "manifest_sha256": "bbdf7e57fd866bd044189761825d68fd7ac1b0e408909ca7ce5473c001bf09ad",
+        "files": {
+          "ws63-audio-sign.bin": "71a47d57af27eac5fea445710126acbcf816f83156888fcda959a9f1ee385b6f",
+          "ws63-audio.elf": "d013bebf9c72544cca51e47552ee7282b2064b0b16e4249d811dae2f8a3e0286",
+          "ws63-audio-app.fwpkg": "1748517687b26a2be510f028ee8e44aefe29832438b7c1ac3674967dbc46b094",
+          "controller-overlay/libbgtp.a": "07dc916a98b7c57d18b2c0db31632ecee6b3c6fa5683347d9fc3805c69b48b11",
+          "host-overlay/libbth_gle.a": "733d046d71c1bafc32b7617fa24762691794746a2c4de3b5bc722b2d6324d0f8",
+          "native-prepare-placement.json": "c6c84248e62cb166adba462ea2d355c6a88951991cc2bc64f202970c2c9718f1",
+          "native-prepare-code.bin": "115dcd1b6ecac52d8a3e552d602db08fcdd1f55d6923ae73183a8cdc680c18cc",
+          "response-priority-link-audit.json": "6f993f5133ae5e60c0762bec01396ff5c7e94e12ea13cee42f6ed01e758ca0ad",
+          "source-release-link-audit.json": "c9f7e2c09dd32d1a27b30db36eb1313c8d1f15fa2165a9b08b2449e4d1cb4f80",
+          "service-timing-link-audit.json": "8c0c28de55e03b4f4fe4096bafead8687569a179058a1e8a7d3a54b547c69537",
+          "source-core-entry-link-audit.json": "4542a55c53f4e78add8cf05c6d55c2437d93acd65818d6644165fa86b0606ec5",
+          "acb-timeout-link-audit.json": "3f62fd78ffc6f2ac29893ce36cf237e6e895d3e859b0d9ba0c54dd5ee14cbf08",
+          "irq-queue-link-audit.json": "781608748f8c8dbd407e2e202fe23bed56724da0855cdc06c0f17bc920bd7de9"
+        },
+        "image_bytes": 1748096,
+        "application_begin": 2293760,
+        "erase_aligned_application_end": 4042752,
+        "package_sections": [
+          {
+            "name": "loaderboot.bin",
+            "offset": 116,
+            "size": 31808,
+            "address": 0,
+            "burn": 2097152,
+            "kind": 0
+          },
+          {
+            "name": "ws63-audio-sign.bin",
+            "offset": 31940,
+            "size": 1748096,
+            "address": 2293760,
+            "burn": 1748096,
+            "kind": 1
+          }
+        ]
+      }
+    ]
+  },
+  "rounds": [
+    {
+      "index": 1,
+      "arm": "D",
+      "G": "23121305",
+      "T": "23121301"
+    },
+    {
+      "index": 2,
+      "arm": "D",
+      "G": "23121301",
+      "T": "23121305"
+    }
+  ],
+  "nominal_source_ms_per_stream": 3000,
+  "streams": 2,
+  "UART_observation_seconds": 40,
+  "hardware_retries": 0,
+  "RF_capture": false,
+  "application_begin": 2293760,
+  "readback_end": 4042752,
+  "hold": [
+    "320B/10ms/BODY323/MIC4/align4/EM guard",
+    "60ms/r1/local2ms/credit2/PHY/slots/source phase unchanged",
+    "normal local/peer DRAIN,retained START/RELEASE",
+    "producer25,Host11,BT1 and all other task priorities unchanged",
+    "existing prepare SRAM;submit O2/SRAM and RX checked-copy remainOFF"
+  ],
+  "difference": "bounded original kernel timer1-dispatch metadata and first4 source-note copies only; no actuator/timing/radio/queue change; observer overhead remains in actual wall times",
+  "runtime_dispatch": {
+    "address": 1573728,
+    "bytes": 100,
+    "registration_slot": 1587492,
+    "required": true
+  },
+  "gate": "original native/map/content/resource/whole-image/TaskCB gates plus v2 release and all four containing timer1 dispatch records; first real fault stops later rounds; no retries or quality waiver",
+  "full_acceptance": false,
+  "goal_complete": false
+}
