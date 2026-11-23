@@ -3165,3 +3165,37 @@ python3 artifacts/ws63-audio/source-arm-hardware-20261123-r1/accounting-driver.p
 ```
 
 第二条仅重写派生JSON，不改原UART/FAIL；重算后再次核索引。
+
+### 2026-11-23 接续既有空闲TIMEOUT保护，保留CANCEL观测（待SDK/实板）
+
+接ec25d467，先排除一个候选：现有audio_ws63_host_flush_submissions已经在同锁内
+检查8个TX槽，空队列时不执行完整session/core/RX，因此不能把空flush调用名直接
+算成一次重复完整轮询。本节点没有删除该入口或其提交前STOP/安全/credit/容量复核。
+
+当前源作业前2～3ms等待仍待归因。现有LOS_EventRead一tick超时后总会完整kick，
+即使没有通知且已有有效未来source/RX/sink定时器；source-arm末轮TX_WAKE累计656次
+TIMEOUT不是656次活动流冗余，不能这样推断。默认OFF idle-timeout保护已在前文完成
+实现/模型，2026-11-21第一次硬件却在PCM之前失败、skipped0，故活动流效果从未测到。
+现在复用它，不重做实现、不加媒体池/任务/信用/新计时框架。
+
+保护仍仅处理真实EventRead TIMEOUT，bootstrap/通知走原kick。只有原post-flush提供
+当前post的真实定时器租约、未来<=10ms、公开队列/完成/STOP/故障均静止、dirty0等
+全部鲜活复核通过才skip；到期/未知一律原fallback。不是延长媒体期限或禁用定时器。
+原R1/2ms/cache/PHY/时隙/source phase不变，任何收益要由预定A/B实板测量，不能先宣称。
+
+首次新SDK在CLI阶段被旧native-cancel-source隔离规则拒绝，未编译或烧写，原exit2/log
+保留于idle-resume-sdk-20261123-r1。不能为试验删除CANCEL记录/放宽native故障门。
+核对CANCEL路径仅复制本组件节点到固定观测记录、仍调用原取消路径；idle保护只在
+任务空闲租约上减少fallback，二者不共享媒体所有权/配置。仅允许显式新manifest组合
+pcm_idle_cancel_observation_version1：normal STOP、native event-source、source release2/
+arm1必须齐全，原strict RX/prepared/source-slack及其余隔离检查保留。该字段不在线上。
+两端必须同声明；没有新版本、丢原安全观测或混入其它策略仍拒绝。旧0配置结果不增字段。
+
+实际3项既有C消毒器复验通过（timer/work、endpoint offer、platform/coordinator），
+37相关工具测试通过，原两个实板reader/新前缀工具不改。kernel/timer/service仍有夹具。
+组合fixture最初未携带完整normal STOP/fault-history字段被既有校验逐项拒绝，错误和
+修正后输出都保留，没有删生产校验取得通过。当前真实双manifest的显式组合校验通过。
+生产数据面C修改0；下一B双SDK、最终ELF与A代码身份核查后，冻结固定四轮ABBA，
+G305/T301的A→B、G301/T305的B→A，每端两段名义3s/40s仅观察/0retry；首真实故障
+即停，skipped0报未触发。保留原质量FAIL，候选默认不推广；不以此替代恢复/RF/安全/
+普通SLE/高格式低时延/AUTO/长测或M0～M5，goal ACTIVE。

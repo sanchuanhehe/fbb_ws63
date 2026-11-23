@@ -4,6 +4,44 @@ from pcm_profile import periodic_body_profile,periodic_body_capture_profile
 
 ROW=b'[AUDIOPCM] HOST_IDLE_TIMEOUT version=1 parent=9 read=0 checks=7 skipped=2 state=1 dirty=1 lease=2 clock=1 offers=2 invalid=0 saturated=0 hint=0 timeouts=10 scope=boot-fallback-only irq=0\r\n'
 class IdleTimeoutEvidence(unittest.TestCase):
+    @staticmethod
+    def cancel_build(node=1):
+        from test_cancel_source import source_build
+        return dict(source_build(node),pcm_idle_timeout_version=1,pcm_idle_cancel_observation_version=1,
+            pcm_normal_stop_version=1,pcm_stop_cancel_version=0,pcm_fault_live_version=1,
+            native_event_source_version=1,native_event_anomaly_version=1,pcm_source_release_version=2,pcm_source_arm_version=1,
+            pcm_fault_source_version=1,pcm_fault_stream_version=1,pcm_body_host_history_version=1,pcm_rx_admission_trace_version=1)
+
+    def test_cancel_observation_composition_is_explicit_and_paired(self):
+        from pcm_profile import idle_cancel_observation_policy
+        a,b=self.cancel_build(1),self.cancel_build(2)
+        self.assertEqual(idle_cancel_observation_policy(a),1)
+        self.assertEqual(periodic_body_profile(a)['idle_timeout_version'],1)
+        periodic_body_capture_profile({'23121301':a,'23121305':b})
+        for change in (dict(pcm_idle_cancel_observation_version=0),dict(pcm_idle_cancel_observation_version=True),
+                       dict(pcm_normal_stop_version=0),dict(native_event_source_version=0),
+                       dict(pcm_source_release_version=1),dict(pcm_source_arm_version=0),
+                       dict(native_cancel_trace_version=0),dict(pcm_rx_last_good_version=1)):
+            with self.subTest(change=change),self.assertRaises(ValueError):periodic_body_profile(dict(a,**change))
+        with self.assertRaises(ValueError):
+            periodic_body_capture_profile({'23121301':a,'23121305':dict(b,pcm_idle_timeout_version=0,pcm_idle_cancel_observation_version=0)})
+        with self.assertRaises(ValueError):idle_cancel_observation_policy(dict(a,native_cancel_source_version=0))
+
+    def test_current_idle_cancel_CLI_reaches_unchanged_build_checks(self):
+        import build_audio,sys,tempfile,json,contextlib,io
+        from pathlib import Path
+        from unittest.mock import patch
+        args=json.loads((Path(__file__).parent/'configs/pcm-rx-pair-diag.json').read_text())['arguments']
+        argv=['--control-node','1',*[a for a in args if a!='--pcm-stop-cancel'],
+            '--pcm-normal-stop','--pcm-source-slack','--native-cancel-source','--pcm-fault-live',
+            '--native-event-source','--pcm-idle-timeout']
+        class Reached(Exception):pass
+        with tempfile.TemporaryDirectory() as root,patch.object(build_audio,'ROOT',Path(root)),patch.object(build_audio,'audit_pcm_host_stack_inputs',side_effect=Reached),patch.object(sys,'argv',['build','candidate',*argv]):
+            with self.assertRaises(Reached):build_audio.main()
+        for removed in ('--pcm-normal-stop','--native-event-source','--pcm-tx-irq-cost'):
+            with patch.object(sys,'argv',['build','bad',*[a for a in argv if a!=removed]]),contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):build_audio.main()
+
     def test_closed_guard_is_not_media_success(self):
         r=idle_observation(ROW,9,1);self.assertTrue(r['observation_pass']);self.assertTrue(r['exercised']);self.assertFalse(r['full_acceptance'])
     def test_unexercised_is_explicit(self):

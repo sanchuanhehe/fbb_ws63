@@ -1150,8 +1150,11 @@ def main():
         a.pcm_controller_clock_capture=True
     if a.native_cancel_source and not (a.pcm_rx_controller_clock and a.pcm_prepared_tx_first and a.pcm_source_slack and
             not any((a.pcm_rx_last_good,a.pcm_tx_controller_first,a.pcm_internal_handoff,a.pcm_publish_atomic,
-                     a.pcm_idle_timeout,a.pcm_source_trace_defer,a.pcm_defer_source_arm))):
+                     a.pcm_source_trace_defer,a.pcm_defer_source_arm))):
         p.error('--native-cancel-source requires isolated original source-slack/strict RX/prepared baseline')
+    if a.native_cancel_source and a.pcm_idle_timeout and not (
+            a.pcm_normal_stop and a.native_event_source and a.pcm_tx_irq_cost and a.pcm_relay_source and a.pcm_post_phases):
+        p.error('idle/CANCEL observation composition requires normal STOP/event source and exact source dispatch/arm scope')
     if a.pcm_rx_last_good and not (a.pcm_rx_controller_clock and a.pcm_prepared_tx_first and a.pcm_source_slack and
             not any((a.pcm_tx_controller_first,a.pcm_internal_handoff,a.pcm_publish_atomic,a.pcm_idle_timeout,
                      a.pcm_source_trace_defer,a.pcm_defer_source_arm))):
@@ -2546,6 +2549,7 @@ def main():
         'pcm_submit_o2_version':int(a.pcm_submit_o2),
         'native_cancel_trace_version':int(bool(a.service_channel)),
         'native_cancel_source_version':int(a.native_cancel_source),
+        'pcm_idle_cancel_observation_version':int(a.native_cancel_source and a.pcm_idle_timeout),
         'pcm_source_clock_diag_version':int(a.pcm_body_psk4m and a.pcm_relay_source),
         'pcm_source_slack_version':2 if a.pcm_source_slack else 0,
         'pcm_source_trace_defer_version':int(a.pcm_source_trace_defer),

@@ -9535,3 +9535,14 @@ Final selection freshness (2026-11-23):
   explicitly audits the new timer-start/observer edges; default arm=False
   preserves historical ELF audits. All APIs above only inspect inputs;
   build_audio constructs firmware and does not flash/reset boards.
+
+2026-11-23 idle fallback/CANCEL observation composition
+  Existing --pcm-idle-timeout may retain --native-cancel-source only with
+  normal STOP, native event-source and source release2/arm1. The new manifest
+  pcm_idle_cancel_observation_version1 is typed and paired, not a wire field.
+  All other strict RX/prepared/source-slack and policy exclusions remain.
+  CANCEL stays passive and the original native cancellation is unchanged;
+  no event fault or resource gate is waived. Default0 historical behavior
+  remains unchanged. Tests: test_idle_timeout/test_cancel_source plus existing
+  test_native_idle_timeout/test_idle_pcm_endpoint/test_idle_platform C targets.
+  These tests use kernel/timer/service fixtures, not hardware timing evidence.

@@ -36,14 +36,27 @@ def rx_handoff_copy_policy(build):
     return value
 
 
+def idle_cancel_observation_policy(build):
+    """Explicit composition of the existing idle guard and passive CANCEL trace."""
+    value=build.get('pcm_idle_cancel_observation_version',0)
+    if type(value) is not int or value not in (0,1):raise ValueError('typed idle/CANCEL observation composition0/1 required')
+    selected=build.get('native_cancel_source_version',0)==1 and build.get('pcm_idle_timeout_version',0)==1
+    if bool(value)!=selected or value and any(type(build.get(k)) is not int or build[k]!=v for k,v in (
+            ('pcm_normal_stop_version',1),('native_event_source_version',1),
+            ('pcm_source_release_version',2),('pcm_source_arm_version',1))):
+        raise ValueError('idle/CANCEL composition requires declared normal STOP/event-source and exact source dispatch/arm evidence')
+    return value
+
+
 def cancel_source_policy(build):
+    idle_cancel_observation_policy(build)
     value=build.get('native_cancel_source_version',0)
     if type(value) is not int or value not in (0,1):raise ValueError('typed RAM CANCEL source revision0/1 required')
     if value and (any(type(build.get(k)) is not int or build[k]!=v for k,v in
         (('native_cancel_trace_version',1),('pcm_rx_controller_clock_version',1),
          ('pcm_prepared_tx_first_version',1),('pcm_source_slack_version',2))) or
         any(build.get(k,0) for k in ('pcm_rx_last_good_version','pcm_source_trace_defer_version',
-            'pcm_idle_timeout_version','pcm_tx_controller_first_version','pcm_internal_handoff_version',
+            'pcm_tx_controller_first_version','pcm_internal_handoff_version',
             'pcm_publish_atomic_version','pcm_defer_source_arm_version'))):
         raise ValueError('RAM CANCEL source requires isolated retained strict RX/prepared/source-slack2')
     return value
@@ -716,6 +729,9 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
     idle=[b.get('pcm_idle_timeout_version',0) for b in expected.values()]
     if len(idle)!=2 or any(type(v) is not int or v not in (0,1) for v in idle) or idle[0]!=idle[1] or idle[0] and not periodic_body:
         raise ValueError('idle timeout requires paired explicit periodic owners')
+    composition=[idle_cancel_observation_policy(b) for b in expected.values()]
+    if len(composition)!=2 or composition[0]!=composition[1]:
+        raise ValueError('paired idle/CANCEL observation composition required')
     arm_defer=[b.get('pcm_defer_source_arm_version',0) for b in expected.values()]
     if len(arm_defer)!=2 or any(type(v) is not int or v not in (0,1) for v in arm_defer) or arm_defer[0]!=arm_defer[1] or arm_defer[0] and not periodic_body:
         raise ValueError('deferred source arm requires paired explicit periodic owners')
