@@ -1,3 +1,16 @@
+## 查询证据完整性封存
+
+2026-11-23 查询节点封存：两种物理映射的query专项均通过；完整应用串行2000kHz
+只读回验305/node1共1576960B、301/node2共1572864B（含各自擦除填充）逐字节匹配，
+读前/后CPU均running，无reset/halt/write。5331文件396372677B封存索引SHA-256：
+35a536b6c5fffd3c5c4177139848d68b6639aa9116279d5990a0c9f6a313a29e
+artifacts/ws63-audio/ssap-server-output-hardware-20261123-r1/evidence-index.json，
+verify_evidence全匹配。包含v3交换失败和v4两轮、首次链接审计失败/修正及源数量更正；
+旧6288文件封存不变。复核命令：
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/ssap-server-output-hardware-20261123-r1/evidence-index.json
+当前保留query固件G/client305=node1、T/server301=node2；接续同参数正式PCM回归。
+本节点源/RF均0，无PCM/配对/第三方通过声明，M0～M5及高目标/AUTO继续ACTIVE。
+
 ## 2026-11-23 两角色正式查询实板接续
 
 2026-11-23 最新接续（此前同日状态作为历史保留）：生产f4cd0eae、冻结87f422bc，

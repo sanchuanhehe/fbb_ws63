@@ -1,9 +1,14 @@
+v4已执行固定2/2、两个query专项PASS；每端24次同槽转交、三类溢出0，源/RF均0。
+完整镜像串行回验两板匹配/CPU运行，5331文件封存SHA
+35a536b6c5fffd3c5c4177139848d68b6639aa9116279d5990a0c9f6a313a29e；
+不在已封存目录重跑/覆盖。v3交换FAIL及原aggregate FAIL保留，不是正式PCM通过。
+
 v4数量更正：组件快照现486 C/H（含新增两个主机测试输入）；旧484标签过期，
 矩阵及逐文件校验实际486。fe41b82f的说明先于矩阵生成，本次才提交真正v4配置；
 旧原始证据与FAIL不改。依f4cd0eae Git树集合及blob重新完整验证，无设备动作。
 
 device-server-query.json v4冻结f4cd0eae退休后server诊断，typed server2/native handoff2，
-实际SDK源484 C/H一致，保持4槽和协议/无线/cache/r1/2ms/credit。两个固定物理映射
+实际SDK源486 C/H一致，保持4槽和协议/无线/cache/r1/2ms/credit。两个固定物理映射
 各1轮/40s/0PCM源/0RF/0retry，首真实故障停止；原同槽修复矩阵PASS/FAIL均保留。
 源码策略仅移出活动链路打印，三类溢出另有错误处计数。执行既有flash/campaign会
 烧写/nRESET301/305并保留候选；不操作309/E310。配置与只读观察不操作设备，详
