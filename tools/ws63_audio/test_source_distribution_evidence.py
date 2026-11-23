@@ -260,16 +260,23 @@ class ResidencyBoundsTests(unittest.TestCase):
     def test_saved_intersection_narrows_without_adding_marginals_as_disjoint(self):
         r=self.fixture();before=copy.deepcopy(r);q=self.observe(r)
         self.assertEqual(r,before);self.assertTrue(q['available'])
-        self.assertEqual(q['intersection_us'],dict(lower=100,upper=400))
-        self.assertEqual(q['union_us'],dict(lower=500,upper=800))
-        self.assertEqual(q['outside_recorded_IRQ_and_away_us'],dict(lower=200,upper=500))
-        self.assertFalse(q['CPU_time_proven']);self.assertFalse(q['exact_total_intersection_proven'])
+        self.assertEqual(q['intersection_us'],dict(lower=100,upper=100))
+        self.assertEqual(q['union_us'],dict(lower=800,upper=800))
+        self.assertEqual(q['outside_recorded_IRQ_and_away_us'],dict(lower=200,upper=200))
+        self.assertFalse(q['CPU_time_proven']);self.assertTrue(q['recorded_intersection_exact'])
+
+    def test_unsaved_totals_limit_how_much_more_overlap_can_exist(self):
+        q=self.observe(self.fixture(450,550));self.assertTrue(q['available'])
+        self.assertEqual(q['intersection_us'],dict(lower=100,upper=200))
+        self.assertEqual((q['unsaved_IRQ_us'],q['unsaved_other_task_us']),(50,50))
+        self.assertEqual(q['outside_recorded_IRQ_and_away_us'],dict(lower=100,upper=200))
+        self.assertFalse(q['recorded_intersection_exact'])
 
     def test_inclusive_sum_can_exceed_scope_without_negative_residual(self):
         r=self.fixture(700,600);r['cost_window']['maximum_IRQ'].update(begin_us=1000,end_us=1700)
         r['cost_window']['maximum_task'].update(begin_us=1400,end_us=2000);q=self.observe(r)
-        self.assertTrue(q['available']);self.assertEqual(q['intersection_us'],dict(lower=300,upper=600))
-        self.assertEqual(q['outside_recorded_IRQ_and_away_us'],dict(lower=0,upper=300))
+        self.assertTrue(q['available']);self.assertEqual(q['intersection_us'],dict(lower=300,upper=300))
+        self.assertEqual(q['outside_recorded_IRQ_and_away_us'],dict(lower=0,upper=0))
 
     def test_zero_and_unmeasured_are_distinct(self):
         r=self.fixture(0,0)

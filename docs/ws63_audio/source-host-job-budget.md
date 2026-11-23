@@ -2267,3 +2267,19 @@ sdk-builds.json、SDK-final-ELF.json，不把node1原审计拒绝改写为原流
 与原解析结果相同，原质量2/2 FAIL及event477 CANCEL UNKNOWN不改。未重编SDK或复位。
 证据source-budget-partition-20261123-r1，summary/round-*-with-residency.json与原始
 reader/源文件SHA及命令齐全。此分账用于下一实际优化选点，不是新增成功接口。
+
+85448ba5后同节点进一步利用已保存最大区间：若IRQ总量I、away总量A，两个最大
+区间长i/a、交集s，则总交集不超过min(I,A,s+(I-i)+(A-a))；额外交集必消耗至少
+一种未保存的剩余总量。与原max(0,I+A-window,s)下界结合，不需新固件/时刻。
+原r1上界有效但较宽，原输出/源码/失败fixture与18项封存保留（索引9e60112b...）。
+r2同16条原cost scope均值window1157.19us/IRQ284.06us/away175.19us，outside-recorded
+IRQ-and-away均值界收紧至697.94～746.31us，12条的记录集合交集可精确确定。
+精确的是这些记录括号的集合关系，不是CPU周期；hook尾部、观测和未括住执行
+仍在residual，不能由此直接定位ROM忙等/复制或去修改Controller优先级。
+68项工具通过，当前正常reader对两轮全JSON重放仍同原结果；新增硬件/SDK均0。
+原2410全量critical/tail均值不变，原FAIL/UNKNOWN/UNCONFIRMED保持原义。r2原始
+命令、源码副本、residency-summary与独立校验在source-budget-partition-20261123-r2。
+下一先验证实际生产者唤醒/Host占用责任；已有Host2/relay3、copy-first、单锁、
+编译/SRAM、编码等试验均不重跑，不以缓存/改相位/放宽门槛替代修复。正式周期
+路径的安全负例、恢复、正常更新及高格式/AUTO继续在原goal内推进，不以此数学
+分账作为它们的长期前置阻塞；本节点未关闭生产供给不足或event477 CANCEL。

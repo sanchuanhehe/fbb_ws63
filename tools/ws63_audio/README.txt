@@ -9390,6 +9390,9 @@ Do not rerun archived hardware drivers in-place or append retries to old plans.
   and original FAIL; no per-job deadline verdict or joined extrema from marginals.
   Bounded saved cost intersections also report IRQ/away set-overlap bounds;
   outside-recorded-IRQ-and-away includes hook/observer tails,not pure CPU.
+  Residency version2 also bounds additional overlap by unsaved IRQ/task totals;
+  recorded_intersection_exact means equality of those recorded-set bounds,
+  never exact CPU time or proof that all physical IRQ work was bracketed.
   Unmeasured is UNKNOWN,not zero. No USB,flash,reset,halt or input mutation.
   Without this opt-in the original command/result schema remains unchanged.
   Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_source_distribution_evidence test_irq_queue_evidence test_wake_budget_evidence

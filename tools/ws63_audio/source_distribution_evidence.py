@@ -273,15 +273,20 @@ def residency_bounds(record):
             elif a or b:raise ValueError('empty total borrows a maximum interval')
             intervals.append((a,b))
         known=max(0,min(v[1] for v in intervals)-max(v[0] for v in intervals)) if irq and away else 0
-        lower=max(0,irq+away-wall,known);upper=min(irq,away)
+        # Any intersection outside the two saved maxima must consume at
+        # least one unit of the unsaved IRQ/task totals. In particular when
+        # both maxima exhaust their totals,their saved intersection is exact.
+        extra_irq=irq-(intervals[0][1]-intervals[0][0])
+        extra_away=away-(intervals[1][1]-intervals[1][0])
+        lower=max(0,irq+away-wall,known);upper=min(irq,away,known+extra_irq+extra_away)
         if lower>upper:raise ValueError('inconsistent overlap bounds')
         out=dict(window_us=wall,inclusive_IRQ_us=irq,inclusive_other_task_us=away,
-            saved_maximum_intersection_us=known,intersection_us=dict(lower=lower,upper=upper),
+            saved_maximum_intersection_us=known,unsaved_IRQ_us=extra_irq,unsaved_other_task_us=extra_away,
+            recorded_intersection_exact=lower==upper,intersection_us=dict(lower=lower,upper=upper),
             union_us=dict(lower=irq+away-upper,upper=irq+away-lower),
             outside_recorded_IRQ_and_away_us=dict(lower=wall-irq-away+lower,upper=wall-irq-away+upper))
     except (ValueError,KeyError,TypeError) as error:errors.append(str(error))
-    return dict(available=not errors,errors=errors,**out,CPU_time_proven=False,
-        exact_total_intersection_proven=False,full_acceptance=False,
+    return dict(version=2,available=not errors,errors=errors,**out,CPU_time_proven=False,full_acceptance=False,
         scope='set bounds inside original saved clock window;not pure CPU,busywait attribution,whole-source scope or WCET')
 
 
