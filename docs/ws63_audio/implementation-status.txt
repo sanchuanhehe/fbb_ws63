@@ -1,3 +1,16 @@
+当前节点 2026-11-23：直接schema比较已完成固定4/4 BAAB，原质量全部FAIL。
+代码514ebb1c/审计0d4a1742/冻结a666d484；13C消毒器、144工具、两SDK分账通过。
+去除每SDU两次控制编码，完整字段校验/accepted字节/父安全/窗口/资源检查仍保留；
+两臂25/11/BT1，cache/r1/2ms/credit/PHY/phase均未调。前三轮正常生命周期通过，
+第四轮G305第二代RX0，1000495us触发RX watchdog（无pending STOP）；T301该代
+native接受37/正式RX100。不能将native接受当上空成功，单向断档未修复。
+4460生成=2557 UNCONFIRMED+1869本地EXPIRED+2取消+32其它失败；2378正式=2378消费，
+1810补零，内容/重复0，60回调CRC匹配；故障末源只有0.989986/1.360152s，非3s或40s。
+8端资源0/credit2/worker/CPU及整应用/TaskCB回读通过，保留B T301/node1,G305/node2
+故障parked，0重试/无第五轮。本等价源码保留，不声明性能能力；下一优先retained
+START第二代TX装载/退休→真实RX→标准身份/代次转换及供给预算。详source-host-job-
+budget.md、direct-shape-20261123-r1；高格式低时延/AUTO/安全恢复/SLE/长测/M0～M5 ACTIVE。
+
 当前节点 2026-11-23：纠正33897784第三轮的“STOP超时”归因（不改旧FAIL）。
 T305原CORE_FAULT origin1/STREAMING/pending0/operationSTART，9552178-8549397=
 1002781us，直接触发RX watchdog；公开FAULT opSTOP是无pending的通知回退，不能

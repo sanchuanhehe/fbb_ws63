@@ -2471,3 +2471,67 @@ B G305/T301固定4轮（BAAB），每端两段名义3s源/40s观察/0retry。B�
 原生/map/core/资源/代码或TaskCB异常停止后续，所有质量FAIL保留。旧priority第4轮
 仍未执行，本矩阵不是补跑。退休后原完整应用/SRAM/dispatch/TCM/TaskCB/credit复核；
 原备份、授权和恢复边界不变，309/E310不参与。硬件结果将在执行后另列。
+
+## a666d484固定BAAB执行4/4：局部简化成立，整体交付仍未通过
+
+源码514ebb1c/审计0d4a1742，冻结a666d484。实际顺序B G301/T305、A G301/T305、
+A G305/T301、B G305/T301，8次应用烧写/nRESET、0retry/无第五轮。两臂TaskCB均
+producer25/Host11/BT1，全部原媒体/无线参数及标准PCM不变。原质量4/4 FAIL保留。
+前三轮正常STOP/同通道START/RELEASE通过；第四轮为故障退休，不能记正常生命周期。
+
+| 轮次/臂 | G正式/消费 | T正式/消费 | G补零/T补零 | 正常生命周期 |
+|---|---|---|---|---|
+| 1 B G301 | 203/203 | 467/467 | 392/129 | 通过 |
+| 2 A G301 | 284/284 | 349/349 | 251/250 | 通过 |
+| 3 A G305 | 153/153 | 465/465 | 386/132 | 通过 |
+| 4 B G305 | 128/128 | 329/329 | 170/100 | 故障（单列分代history） |
+
+同G301的B/A两次分别670/633正式交付，方向一升一降，不作稳定收益结论。完整作业
+的core-first-clock→TX-return均值，G301 B1505.79/A1648.34us，T305 B1495.07/
+A1705.90us；含IRQ/抢占/拒绝提交，非纯CPU/codec耗时、native publication或WCET。
+另一个映射B发生故障，缺少完整正常population，不把短故障流与3s正常流直接比率
+或把B/A总计作等时吞吐对照；仍无物理时钟误差上界/完整业务预算保证。
+
+第四轮复用既有CORE_FAULT解释，不改watchdog或STOP期限：
+- G305 origin1/RX_WATCHDOG，observed10752286-last_rx9751791=1000495us；
+  stateSTREAMING、pending0、旧operationSTART、deadline_expired0，FAULT opSTOP是通知
+  回退，**不是STOP请求超时**。此时last_rx==streaming_since、have_playout/highest=0，
+  第二代还没有核心有效RX/正式回调，不能因补零为0视为正常播放。
+- T301为BACKEND_NOTICE/result-3、无触发时钟；父连接失效后走现有安全清理。不直接
+  相减两板TCXO，也不凭后续map保护fault把原发故障命名为信道图或MIC错误。
+- 按既有FAULT_STREAM代次记录，第二代G305生成100/本地native接受100、正式RX0；
+  T301生成137/native接受37、正式RX100。G原生RX_FIFO累计只复制142，第一代已占
+  绝大部分；第二代周期层只见1个完整BODY但未正式交付，不能把37次native接受当成
+  37次成功上空。原生事件all_normal不能证明有效PDU或对端接收。
+- 本地收集拒绝仍存在，但它不能独自解释“有native接受仍单向断档”。下一优先核查
+  retained START第二代的TX装载/退休、真实RX描述符、标准身份与媒体代次转换，再
+  接持续供给预算；不继续用纯计算优化替代该收发缺口，也不放宽准入/扩大池。
+
+整体16段源，正常段首末约2.989～3.041s；第四轮第二代被故障截断，T仅1.360152s、
+G仅0.989986s；40s始终只是UART观察。4460生成=2557安全退休UNCONFIRMED+1869本地
+EXPIRED+2取消+32其它本地失败；2378正式=2378数字消费/1810补零，内容/重复错误0，
+60个有界正式回调CRC独立重算一致（不是RF CRC/MIC、全载荷捕获或逐补零归因）。
+前三轮12个正常DRAIN中11个非空、37尾帧实际消费，尾取消/过期0；故障轮第一代
+STOP虽完成，不在缺少完整normal tail证据时补算该覆盖。
+
+8端实际资源静止/公开池0/credit2、crypto worker退休、CPU运行，完整应用/SRAM/
+ROM初始化dispatch表/TCM/注册槽与预期一致，TaskCB25/11/BT1均匹配。前三轮live-map
+正常观察通过；第四轮原正常map/lifecycle检查失败，故障读回不替代正常判据。
+保留B T301/node1、G305/node2故障parked，未自动恢复；用户允许保留应用，未动309/
+E310/LA/音频外设。新RF CRC包/唯一TX-RF-RX关联均0，没有新增校准E2E或第三方结论。
+
+直接schema比较按等价实现保留；未宣称高交付率/时延/AUTO/安全恢复或M0～M5通过。
+详细三份正常counter与故障history、核心首因、全部原FAIL/reader原r1退出及当前
+review阴性检查均在`direct-shape-20261123-r1/hardware-accounting.json`等。四份冻结
+分析器完整JSON重放与原结果一致；旧priority第4轮依旧未执行，本次不是其补跑。
+证据索引6529文件/537076989B，SHA256
+`63ad7bd6366c05a691f9fd18b4a26ac329594bcfe7487140b440ae407a1b8eec`，6529/6529
+复核通过，只证明列举文件完整性，不证明业务验收。13实际C sanitizer/144工具/两SDK/
+本轮4/4实板分账；高格式低时延、完整AUTO/安全恢复/SLE/1000启停/长测仍未完成。
+
+分析说明勘误：原已封存hardware-accounting.json的notes[3]沿用了旧“48 CRC”的文字，
+其实际计数/样本数组始终60。未改旧封存文件；accounting-final.json按样本重新计数
+并仅纠正该说明，保留原SHA/文字及counters_changed=false/verdicts_changed=false。
+后续引用final文件；accounting-final-index.json SHA256
+`56ca4dc0a016953fc04495f08c8f081327abd7e4f87a38e6d23fef9b5b70d09e`，4/4复核并
+再次核对旧6529文件。不是更改质量判据或删除失败，60仅为有界正式回调CRC数量。
