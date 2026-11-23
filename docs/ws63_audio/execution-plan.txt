@@ -1,3 +1,14 @@
+当前节点 2026-11-23：4ee68fb8/冻结89165e10派发取证已完成固定两角色2/2实板，0retry。
+生成2419=1379退休UNCONFIRMED+1030本地EXPIRED+10其它失败；1305正式=1305消费，
+1051补零，bad/duplicate0，32回调CRC独立匹配；8次DRAIN/22尾帧全消费。2552原生
+事件均NORMAL、资源/credit/整映像/TaskCB读回通过，两轮原质量均FAIL。16个源前缀
+全部关联当前timer1 dispatch；8个T作业均本地选择/发布EXPIRED，业务100ms仍余
+93.78～96.776ms。入口前及回调后均有等待，晚arm仍未排除，不猜IRQ屏蔽/硬件误差。
+下一核T角色源→Host选择→发布预算与planner，不改cache/r1/2ms/credit/无线参数。
+旧CANCEL27和G305/T301二代RX0仅本轮未复现、未修复；保留G301/node2,T305/node1。
+3 C/23工具/两SDK/2轮实板分账；RF/309/LA/外设/第三方未执行，高格式低时延/AUTO/
+安全恢复/SLE/长测与M0～M5 goal继续ACTIVE。详source-host-job-budget.md最新节点。
+
 当前节点 2026-11-23：同一timer1派发入口→首次expired回调的软件观测完成，待双SDK/有限实板。
 复用原OsIntHandle计时hook，不注册/重适配；实际main/ROM绑定IRQ27、handler10aabc、priority6。
 源release v2固定64B元数据，随同目标首次回调/原源作业保留，缺失/嵌套/错误handler不借旧时刻。

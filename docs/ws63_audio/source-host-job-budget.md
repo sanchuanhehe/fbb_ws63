@@ -2812,3 +2812,91 @@ main宏及clock计数范围错误/沙箱缓存只读失败均保留在source-dis
 此前双ELF重新读取得到同一IRQ27/handler0x10aabc/priority6，仅为本候选的边界核对。
 本节点尚无新SDK或硬件通过；下一直接两SDK/内存与最终链接审查、冻结有限两角色
 候选，不追加另一批无关软件模型。缓存/r1/2ms/credit/无线参数及M0～M5不变。
+
+### 2026-11-23 timer1派发取证：固定两角色2/2实板，质量仍FAIL
+
+代码4ee68fb81b9586c0a1485566aa9297933077b9f9，冻结配置89165e10；
+configs/pcm-source-dispatch.json。实际G305/T301→G301/T305各1轮，每端两段名义3s，
+每轮40s仅UART观察，0重试，完成后未追加。双SDK分别93.79/92.99s退出0；482 C/H
+快照匹配代码提交，Controller/Host成员payload不变，三处实际作业类型均224B。
+所选静态SRAM173522B/RW166952B（较上一候选+600B），heap arena185344B；
+OPEN所选2912B、prepare SRAM代码6542B不变。原IRQ hooks入口各32B不变，新增
+entry/exit helper为32/16B；observe_deadline为48B不变。这些不是完整RAM、嵌套IRQ
+栈、ROM调用上下文或WCET上界，观测新增的读钟/复制有实际开销。
+
+| 轮次/方向 | 对端源实际生成 | 本端正式有效回调 | 本端数字消费 |
+|---|---:|---:|---:|
+| 1 T301→G305 | 600 | 420 | 420 |
+| 1 G305→T301 | 609 | 226 | 226 |
+| 2 T305→G301 | 600 | 365 | 365 |
+| 2 G301→T305 | 610 | 294 | 294 |
+
+2419生成=1379安全退休UNCONFIRMED+1030本地EXPIRED+10其它本地失败；TX完成成功及
+取消均0。1305正式=1305消费，1051补零、内容/重复错误计数0。32个正式回调CRC32
+按既定320B LE16 ramp独立重算一致；不是RF CRC/MIC或1305帧的完整原始载荷捕获。
+补零仍未逐帧归因，差额不能统一叫空口丢失；观察窗/启动/STOP边界未给稳态丢包率。
+八段实际源首末跨度2988642～3051182us；所有原始跨度在hardware-accounting.json。
+8次正常DRAIN均非空，22尾帧全部消费，尾取消/过期0。STOP保留同通道再次START、
+最终RELEASE/13原生资源0/公开池0/credit2、crypto worker退休有证据；完整应用、
+SRAM、ROM dispatch表、TCM与注册槽读回匹配；两次一致性点读TaskCB25/11/BT1。
+最终板上保留G301/node2、T305/node1候选，未据此声称自动恢复或1000次启停通过。
+
+四板端观察各638原生事件均NORMAL，共2552；首事件live map和正常phase更新的原
+检查通过。原冻结分析器两次重放均exit1、JSON与原control-result完全相同，两轮
+总体质量仍FAIL。诊断继续门槛全部满足只允许完成预定第二角色，不代表原质量
+判据通过；原CANCEL27失败、旧G305/T301第二代RX0现场原件不变，本轮未复现不是
+修复。新RF CRC/唯一TX-RF-RX关联均0，309/E310/LA/I²S/第三方未操作或执行。
+
+16个第二代首部源目标均匹配当前timer1 dispatch（IRQ27、handler0x10aabc），
+四份SOURCE_RELEASE v2的dispatch_evidence_complete均为真。以下为同板TCXO样本，
+due为源绝对目标，不是无线物理r1；entry在OsIntHandle hook，晚于硬件断言/prologue。
+
+| 样本 | due→entry(µs) | entry→expired读钟(µs) | 读钟→producer(µs) | producer→生成(µs) |
+|---|---:|---:|---:|---:|
+| 轮1 T301 ticket301 | 682 | 18 | 882 | 154 |
+| 轮1 T301 ticket302 | 699 | 17 | 800 | 149 |
+| 轮1 T301 ticket303 | 775 | 15 | 812 | 152 |
+| 轮1 T301 ticket304 | 841 | 11 | 858 | 148 |
+| 轮2 T305 ticket301 | 2385 | 120 | 834 | 1046 |
+| 轮2 T305 ticket302 | 19 | 13 | 2169 | 150 |
+| 轮2 T305 ticket303 | 1481 | 21 | 338 | 142 |
+| 轮2 T305 ticket304 | 646 | 13 | 881 | 157 |
+
+对应8个G角色源样本due→entry为10～22us、entry→callback19～33us、callback→
+producer80～101us。这里是有限有界前缀，不能写成所有T/G的分位、最坏值、物理IRQ
+精度或板号因果关系。原timer首次挂载时刻没有随该token保留，due→entry还可能
+包含晚arm；不能直接叫IRQ屏蔽或硬件timer误差。entry→callback含ROM槽扫描、
+其它回调和可能抢占；callback→producer含原工作槽/任务等待，均非纯CPU成本。
+
+同parent/stream/ticket/generated/post关联到原SERVICE_REJECT：上述8个T作业全为
+本地EXPIRED，轮1均stage3，轮2前三个stage2、第四个stage3。选择/准备入口在源
+目标后3224～6220us，距各自100ms业务期限仍93780～96776us；不能把它们解释为
+业务100ms到期或空口丢失。G作业未落入有界拒绝前缀不代表已证原生接受。
+
+下一优先核对T角色源准备→Host选择→发布的实际剩余收集预算与原业务planner输入，
+复用这些同帧证据；若需区分晚arm/已挂载后等待，须取得同一token的arm证据。
+不得从此表直接选新优先级、扩大缓存/credit或改r1/2ms，也不移动本地目标消除超差。
+不把本轮当速度A/B或原生CANCEL/RX0根因修复。320B/BODY323/MIC4/align4/EM保护、
+原地址恢复、安全退休，以及高格式低时延/AUTO和M0～M5全部要求不变，goal ACTIVE。
+
+证据根artifacts/ws63-audio/source-dispatch-hardware-20261123-r1：
+source-dispatch-prefix-{01,02}.json保存逐样本和原拒绝记录；hardware-accounting.json
+保存总账、方向和32个独立CRC；两轮各126个冻结读者与当前已提交读者逐字节一致。
+原始编排、测试夹具失败、UART、固件与replay全部保留。index包含2643文件/
+255237413字节，SHA-256为
+93d01917cd065c1e38f0fd07059dd53e7f8fc16c9f4ab9d6f8cb841bdebad75b。
+110个派生Python缓存、索引自身及后生成的核验文件明确排除，哈希只证明列出文件。
+
+node1签名固件5baaedad26d1a344fa82d9f1a973f7bdfa23082b174ff94998380bf16e704ae3；
+node2为71a47d57af27eac5fea445710126acbcf816f83156888fcda959a9f1ee385b6f。
+实际应用烧录/全范围读回[0x230000,0x3db000)，烧录未写启动器/校准/NV/eFuse。
+仓库根只读复现（不烧录/复位）：
+
+```sh
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/source-dispatch-hardware-20261123-r1/source-dispatch-evidence-index.json
+```
+
+同根accounting-driver.py重算派生总账，不改原UART/FAIL；重算后再次核上述索引。
+完整SDK argv在source-dispatch-sdk-20261123-r1/processes.json；不要用已结束的
+matrix-plan或hardware-driver.py自动重跑这2轮。3项实际C消毒器/23工具、双SDK、
+2轮实板以及未执行RF/第三方/长测分开报告，局部记录完整不等于PCM工程完成。
