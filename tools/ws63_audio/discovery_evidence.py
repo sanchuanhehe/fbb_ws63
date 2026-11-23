@@ -206,20 +206,31 @@ def server_board(data):
     result=dict(scope=server_board.__doc__,checks=checks,radio=radio,capability=capability,
         observation_pass=False,full_acceptance=False,pairing_proven=False,PCM_delivery_proven=False)
     try:
-        build=control_one(data,'DEVICE_SERVER_BUILD','version one_campaign known_peer_only irq'.split(),['scope'])
-        parent=control_one(data,'DEVICE_SERVER_HANDOFF','version generation parent type callback_us handoff_us known_peer_only radio_removed irq'.split(),['address','scope'])
+        build=control_one(data,'DEVICE_SERVER_BUILD','version one_campaign known_peer_only irq'.split(),['scope'],['output'])
+        version=build['version'];deferred=version==2
+        fields='version generation parent type callback_us handoff_us known_peer_only radio_removed irq'.split()
+        if deferred:fields+=['report_us','deferred']
+        parent=control_one(data,'DEVICE_SERVER_HANDOFF',fields,['address','scope'])
         watch=control_one(data,'PREBIND_WATCH',['generation','irq'],[])
-        checks['known_peer_request']=(build==dict(version=1,one_campaign=1,known_peer_only=1,
-            scope='standard-advertisement-parent-query-not-PCM',irq=0) and watch==dict(generation=parent['generation'],irq=0) and
-            data.find(b'PREBIND_WATCH ')<data.find(b'[AUDIODISC] SCOPE ')<data.find(b'DEVICE_SERVER_HANDOFF ')<data.find(b'PEER_DISCOVERY_READY '))
-        checks['matching_actual_parent']=(parent['version']==1 and parent['irq']==parent['type']==0 and
+        expected=dict(version=version,one_campaign=1,known_peer_only=1,scope='standard-advertisement-parent-query-not-PCM',irq=0)
+        if deferred:expected['output']='after-parent-retired'
+        order=(data.find(b'PREBIND_WATCH ')<data.find(b'[AUDIODISC] SCOPE ')<data.find(b'DEVICE_SERVER_HANDOFF ')<data.find(b'PEER_DISCOVERY_READY '))
+        if deferred:
+            order=(data.find(b'PREBIND_WATCH ')<data.find(b'PEER_DISCOVERY_READY ')<data.find(b'[AUDIOCTRL] END ')<
+                data.find(b'[AUDIODISC] SCOPE ')<data.find(b'DEVICE_SERVER_HANDOFF '))
+        checks['known_peer_request']=(version in (1,2) and build==expected and
+            watch==dict(generation=parent['generation'],irq=0) and order)
+        checks['matching_actual_parent']=(parent['version']==version and parent['irq']==parent['type']==0 and
             parent['known_peer_only']==parent['radio_removed']==1 and parent['address']=='026300000001' and
-            parent['scope']=='actual-parent-not-authentication-or-PCM' and
+            parent['scope']==('owned-parent-snapshot-not-live' if deferred else 'actual-parent-not-authentication-or-PCM') and
             parent['generation']==radio.get('scope',{}).get('generation')==capability.get('query',{}).get('generation') and
             parent['parent']==capability.get('ranges',{}).get('conn') and
             0<radio.get('time',{}).get('begin',0)<=parent['callback_us']<=parent['handoff_us']<=capability.get('query',{}).get('begin_us',0) and
             radio.get('time',{}).get('done',2**64)<=parent['handoff_us'])
-        result.update(parent=parent)
+        if deferred:
+            checks['matching_actual_parent'] &= (parent['deferred']==1 and
+                0<capability.get('query',{}).get('finished_us',0)<=parent['report_us'] and parent['handoff_us']<=parent['report_us'])
+        result.update(parent=parent,build=build)
     except (ValueError,KeyError,TypeError,OverflowError) as error:result['error']=str(error)
     result['observation_pass']=all(checks.values());return result
 
@@ -250,14 +261,15 @@ def campaign(path):
 
 def handoff_retirement(data,version):
     """Local native custody only; never proves PCM/peer delivery or airtime."""
-    if type(version) is not int or version not in (0,1):raise ValueError('typed handoff observation0/1 required')
+    if type(version) is not int or version not in (0,1,2):raise ValueError('typed handoff observation0/1/2 required')
     if not version:return dict(required=False,observation_pass=True,validated=False,full_acceptance=False)
     result=dict(required=True,observation_pass=False,validated=False,full_acceptance=False)
     try:
-        r=control_one(data,'TM_HANDOFF_RETIRED','version generation performed rejected high_per_binding irq'.split(),['scope'])
+        extra=['indication_full','tm_full','core_full'] if version==2 else []
+        r=control_one(data,'TM_HANDOFF_RETIRED','version generation performed rejected high_per_binding irq'.split()+extra,['scope'])
         t=control_one(data,'TM_RETIRED','generation queued delivered discarded cancelled rejected irq'.split(),['scope'])
         p=control_one(data,'PREBIND_RETIRED','generation queued delivered discarded irq'.split(),['scope'])
-        valid=(r['version']==1 and r['scope']=='same-slot-two-stage-not-media' and
+        valid=(r['version']==version and all(r[k]==0 for k in extra) and r['scope']=='same-slot-two-stage-not-media' and
             0<r['generation']==t['generation']==p['generation'] and r['performed']>0 and
             r['rejected']==r['irq']==t['discarded']==t['cancelled']==t['rejected']==t['irq']==p['discarded']==p['irq']==0 and
             0<r['performed']<=t['delivered']==t['queued'] and p['queued']==p['delivered'] and
@@ -290,6 +302,8 @@ def query_campaign(path):
         data,selection=campaign_boot_epoch(path/(sn+'.uart.bin'),path/'campaign.json',e['node']-1,entry='peer-discovery')
         if selection.pop('has_failure_or_exception'):raise ValueError('failure/exception in reset window')
         boards[sn]=(connection_board if e['node']==1 else server_board)(data);selections[sn]=selection
+        if e['node']==2 and boards[sn].get('build',{}).get('version')!=e['device_server_version']:
+            boards[sn]['observation_pass']=False
         handoff=handoff_retirement(data,v);boards[sn]['native_handoff']=handoff
         boards[sn]['observation_pass'] &= handoff['observation_pass']
         inputs[sn]=dict(raw_sha256=hashlib.sha256(raw).hexdigest(),selected_sha256=hashlib.sha256(data).hexdigest())

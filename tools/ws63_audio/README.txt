@@ -9658,3 +9658,13 @@ Same-slot native TM -> indication handoff (current implementation):
   query observer requires matching typed builds and same-generation retired
   TM_HANDOFF/PREBIND/TM counters. These prove local custody only, not media/RF.
   See docs/ws63_audio/ssap-prebind-owner.txt for exact lifetime/overlap contract.
+
+Deferred known-peer server diagnostics (server observation v2):
+  Same --device-server build entry; radio/control protocol unchanged. DISC
+  values and parent snapshot are printed only after real parent/watch retirement.
+  callback_us/handoff_us are occurrence times; report_us/deferred=1 identify a
+  retrospective record, never an RF/source trigger. v1 logs retain original gates.
+  Native handoff observation v2 adds indication_full/tm_full/core_full at the
+  original failure branches; no queue/credit/window increase or new consumer.
+  discovery_evidence --query-campaign requires matching typed build/record versions.
+  Readers/tests do not access devices; build/flash/campaign effects as documented.

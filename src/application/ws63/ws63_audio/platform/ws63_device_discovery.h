@@ -6,7 +6,7 @@
 void ws63_device_discovery_callbacks(sle_announce_seek_callbacks_t *);
 audio_result ws63_device_discovery_begin(uint32_t generation,unsigned node,uint16_t parent_interval,uint16_t parent_timeout);
 #ifdef WS63_AUDIO_DEVICE_SERVER
-#define WS63_DEVICE_SERVER_VERSION 1
+#define WS63_DEVICE_SERVER_VERSION 2
 /* Standard advertisement with the existing known-peer query server. Same
  * callback/queue owner, one boot attempt, no generic incoming/auth/PCM claim. */
 audio_result ws63_device_discovery_begin_server(uint32_t generation,uint16_t parent_interval,

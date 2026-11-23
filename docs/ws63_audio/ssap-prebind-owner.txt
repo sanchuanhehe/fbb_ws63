@@ -1,3 +1,29 @@
+下一软件节点：server诊断延后（实板待验证，原两轮不重跑）
+
+仅DEVICE_SERVER将DISCOVERY SCOPE/TIME/LOCAL和handoff输出移到原正常END/stage98，
+或失败且fault_control_retired之后。还要求pcm_watch/pcm_attached为0、mailbox无连接、
+任务上下文；没有新增任务/队列，沿用原owner保留的广播与状态值和单campaign attempt。
+device_server_handoff只记录真实handoff_us/phase，不打印。C测试禁止活动父链/仍持有
+watch/ISR/失败未退休时输出；重复日志不改变协议结果。原广播终止/删除、parent身份、
+时间、安全及资源检查保留。客户端扫描日志发生在连接前，保持不变，隔离单一策略因素。
+
+server BUILD/HANDOFF观测version2，声明output=after-parent-retired/deferred=1，
+callback_us/handoff_us仍是原发生时刻；新增report_us仅标记退休后输出开始，不用于
+RF活动触发或时延。观察器保留v1原顺序判据；v2必须END之后输出，且原handoff仍在
+真实remove之后/能力查询之前，report_us晚于查询完成。不能只挪打印位置伪造时间。
+新版本manifest与实际BUILD版本必须匹配，缺证继续失败。标准线上报文未变。
+
+另在原三处QUEUE_FULL赋值旁各追加一个错误分支计数（indication_slot_full/tm_slot_full/
+core_rx_full），不改错误/丢弃/内存/容量处理。TM_HANDOFF_RETIRED观测version2附三值；
+成功专项需三值0，失败才据直接分支分类。原一阶tm_rejected包含多种原因，不能倒推
+历史失败的精确入口。本候选只有移出同步输出的策略变更，计数仅在错误处增加有界
+整数，不新增采样表/逐包打印。slot仍4；同槽转交和其他PHY/cache/r1/2ms/credit均不变。
+
+八项实际C ASan/UBSan/LSan及27工具通过，含v2正向组合、错误时间/版本/顺序/缺字段、
+旧v1成功和FAIL只读回放。初测客户端parent版本误关联及fixture重新模拟已退休watch
+的失败均保存，修正为原客户端v1父记录契约和独立模型场景，不放宽判据。
+软件证据ssap-server-output-software-20261123-r1；SDK/实板另冻，不把模型当两板。
+
 修复实板矩阵已执行2/2（不追加）：4642ea83固件/41c5ba5f冻结。首轮client301/server305
 专项通过：两端真实能力查询、各24次同槽转交，TM32全部交付，拒绝/丢弃0；server
 pending峰值5，client2。实际LLCP为G301/T305。查询本地耗时388146/397434us，并非

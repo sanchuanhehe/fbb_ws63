@@ -12,7 +12,7 @@
 #define WS63_AUDIO_DEVICE_DISCOVERY 1
 #define WS63_AUDIO_DEVICE_SERVER 1
 #include "../app/audio_control.c"
-static unsigned irq,locks,watch_calls,begin_calls,foreign_calls,property_calls,prints,wakes;
+static unsigned irq,locks,watch_calls,begin_calls,foreign_calls,property_calls,prints,wakes,radio_reports;
 static int admitted;
 static uint64_t clock_us=1000000;
 static audio_result watched_result,begin_result,quiet_result;
@@ -23,6 +23,7 @@ long osal_get_current_tid(void){return 15;}
 uint64_t uapi_tcxo_get_us(void){return clock_us;}
 int osal_printk(const char *format,...){(void)format;assert(!irq && !locks);++prints;return 0;}
 void ws63_native_work_notify_control(void){assert(!locks);++wakes;}
+void ws63_device_discovery_report(void){assert(!irq && !locks);++radio_reports;}
 void ws63_device_discovery_connection_seen(void){assert(!locks);++foreign_calls;}
 int ws63_device_discovery_parent_admit(uint32_t gen){assert(gen==generation && locks);return admitted;}
 audio_result ws63_device_discovery_server_radio_retired(uint32_t gen)
@@ -38,7 +39,7 @@ audio_result audio_service_properties_post_connection(uint16_t id,int connected,
 static void reset(void)
 {
     memset(&device_server,0,sizeof(device_server));memset(&mailbox,0,sizeof(mailbox));
-    stage=bound=attempt_acquired=pcm_attached=0;pcm_watch=0;generation=7;clock_us=1000000;irq=locks=watch_calls=begin_calls=foreign_calls=property_calls=prints=wakes=0;
+    fault_control_retired=0;stage=bound=attempt_acquired=pcm_attached=0;pcm_watch=0;generation=7;clock_us=1000000;irq=locks=watch_calls=begin_calls=foreign_calls=property_calls=prints=wakes=radio_reports=0;
     watched_result=begin_result=AUDIO_OK;quiet_result=AUDIO_E_BUSY;admitted=0;
 }
 static sle_addr_t peer(void){sle_addr_t p={.type=0};memcpy(p.addr,pcm_peer,6);return p;}
@@ -58,8 +59,17 @@ int main(void)
     unsigned before=prints;irq=1;connection(17,&p,SLE_ACB_STATE_CONNECTED,0,0);irq=0;
     assert(mailbox.connected && device_server.seen && property_calls==1 && prints==before && !foreign_calls && wakes==1);
     assert(device_server_handoff()==AUDIO_E_BUSY && device_server.phase==1);
-    quiet_result=AUDIO_OK;assert(device_server_handoff()==AUDIO_OK && device_server.phase==2 && prints==before+1);
-    assert(device_server_handoff()==AUDIO_OK && prints==before+1);
+    quiet_result=AUDIO_OK;assert(device_server_handoff()==AUDIO_OK && device_server.phase==2 && prints==before);
+    assert(device_server_handoff()==AUDIO_OK && prints==before);
+    stage=4;device_server_report();assert(prints==before && !radio_reports);
+    stage=99;device_server_report();assert(prints==before && !radio_reports);
+    stage=98;device_server_report();assert(prints==before && !radio_reports); /* watch still owned */
+    pcm_watch=0;device_server_report();assert(prints==before && !radio_reports); /* parent still live */
+    mailbox.connected=0;mailbox.down=1;irq=1;device_server_report();irq=0;assert(prints==before && !radio_reports);
+    device_server_report();assert(prints==before+1 && radio_reports==1 && device_server.reported);
+    device_server_report();assert(prints==before+1 && radio_reports==2);
+    reset();assert(device_server_begin()==AUDIO_OK);admitted=1;p=peer();
+    connection(17,&p,SLE_ACB_STATE_CONNECTED,0,0);quiet_result=AUDIO_OK;assert(device_server_handoff()==AUDIO_OK);
     connection(18,&p,SLE_ACB_STATE_CONNECTED,0,0);
     assert(device_server.error==AUDIO_E_STALE && mailbox.conn_id==17 && property_calls==1 && foreign_calls==1);
     /* Fault does not swallow the real owner's disconnect cleanup. */

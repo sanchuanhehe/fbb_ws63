@@ -22,11 +22,32 @@ def fixture():
     peer=peer_fixture().replace(b'begin_us=1000',b'begin_us=6000400').replace(b'finished_us=50000',b'finished_us=6049400')
     return build+watch+radio+parent+peer
 
+def deferred_fixture():
+    data=fixture().replace(b'DEVICE_SERVER_BUILD version=1',b'DEVICE_SERVER_BUILD version=2').replace(
+        b'known_peer_only=1 scope=standard-advertisement',b'known_peer_only=1 output=after-parent-retired scope=standard-advertisement')
+    radio=b''.join(l for l in data.splitlines(True) if l.startswith(b'[AUDIODISC] '))
+    parent=next(l for l in data.splitlines(True) if b'DEVICE_SERVER_HANDOFF ' in l)
+    data=b''.join(l for l in data.splitlines(True) if not l.startswith(b'[AUDIODISC] ') and b'DEVICE_SERVER_HANDOFF ' not in l)
+    parent=parent.replace(b'version=1',b'version=2').replace(b'known_peer_only=1',b'report_us=7000000 deferred=1 known_peer_only=1').replace(
+        b'actual-parent-not-authentication-or-PCM',b'owned-parent-snapshot-not-live')
+    return data+radio+parent
+
+
 class DeviceServerEvidence(unittest.TestCase):
     def test_complete_query_is_not_pairing_or_pcm(self):
         r=server_board(fixture());self.assertTrue(r['observation_pass'],r)
         self.assertFalse(r['full_acceptance']);self.assertFalse(r['pairing_proven']);self.assertFalse(r['PCM_delivery_proven'])
         self.assertFalse(board(fixture(),2)['observation_pass']) # original radio-only verdict is preserved
+
+    def test_deferred_server_keeps_event_time_and_requires_real_retirement_order(self):
+        data=deferred_fixture();r=server_board(data);self.assertTrue(r['observation_pass'],r)
+        self.assertEqual(r['parent']['handoff_us'],6000300);self.assertEqual(r['parent']['report_us'],7000000)
+        self.assertFalse(r['full_acceptance'])
+        for a,b in ((b'deferred=1',b'deferred=0'),(b'report_us=7000000',b'report_us=6000300'),
+            (b'output=after-parent-retired',b'output=live'),(b'owned-parent-snapshot-not-live',b'actual-parent-not-authentication-or-PCM')):
+            self.assertFalse(server_board(data.replace(a,b))['observation_pass'],a)
+        line=next(l for l in data.splitlines(True) if b'DEVICE_SERVER_HANDOFF ' in l)
+        self.assertFalse(server_board(line+data.replace(line,b''))['observation_pass'])
 
     def test_actual_terminal_remove_and_known_identity_required(self):
         for old,new in ((b'terminated=1',b'terminated=0'),(b'removed=1',b'removed=0'),
@@ -89,6 +110,18 @@ class DeviceServerEvidence(unittest.TestCase):
                 with patch('discovery_evidence.verify',return_value={'pass':False}),self.assertRaises(ValueError):query_campaign(root)
                 meta['expected_boards']['23121305']['device_server_version']=2;(root/'campaign.json').write_text(json.dumps(meta))
                 with self.assertRaises(ValueError):query_campaign(root)
+                stats=(b'[AUDIOCTRL] TM_HANDOFF_RETIRED version=2 generation=1 performed=2 rejected=0 high_per_binding=5 indication_full=0 tm_full=0 core_full=0 scope=same-slot-two-stage-not-media irq=0\n'
+                       b'[AUDIOCTRL] TM_RETIRED generation=1 queued=4 delivered=4 discarded=0 cancelled=0 rejected=0 scope=lifetime irq=0\n'
+                       b'[AUDIOCTRL] PREBIND_RETIRED generation=1 queued=2 delivered=2 discarded=0 scope=lifetime irq=0\n')
+                for node,sn,data in ((1,'23121301',captured_fixture()),(2,'23121305',deferred_fixture())):
+                    e=meta['expected_boards'][sn];e['native_ssap_handoff_version']=2
+                    (Path(e['build'])/'manifest.json').write_text(json.dumps(dict(e,control_node=node,files={'ws63-audio-sign.bin':{'sha256':'0'*64}})))
+                    line=next(l for l in data.splitlines(True) if b'[AUDIOCTRL] END ' in l)
+                    data=data.replace(line,stats+line)
+                    old=b'[AUDIOCTRL] FAIL old instance\n';boot=f'[AUDIOPCM] BOOT fixture\n[AUDIOCTRL] BOOT ws63-audio-control-node-{node} fixture\n'.encode()
+                    (root/(sn+'.uart.bin')).write_bytes(old+boot+data)
+                (root/'campaign.json').write_text(json.dumps(meta));r=query_campaign(root)
+                self.assertTrue(r['observation_pass'],r);self.assertTrue(r['boards']['23121305']['native_handoff']['validated'])
 
     def test_native_handoff_observation_is_versioned_and_never_media(self):
         data=(b'[AUDIOCTRL] TM_HANDOFF_RETIRED version=1 generation=1 performed=2 rejected=0 high_per_binding=5 scope=same-slot-two-stage-not-media irq=0\n'
@@ -104,6 +137,11 @@ class DeviceServerEvidence(unittest.TestCase):
             self.assertFalse(handoff_retirement(data.replace(line,b''),1)['observation_pass'])
             self.assertFalse(handoff_retirement(data+line,1)['observation_pass'])
         with self.assertRaises(ValueError):handoff_retirement(data,True)
+        tagged=data.replace(b'version=1',b'version=2').replace(b'high_per_binding=5',b'high_per_binding=5 indication_full=0 tm_full=0 core_full=0')
+        self.assertTrue(handoff_retirement(tagged,2)['validated'])
+        for name in (b'indication_full',b'tm_full',b'core_full'):
+            self.assertFalse(handoff_retirement(tagged.replace(name+b'=0',name+b'=1'),2)['observation_pass'])
+            self.assertFalse(handoff_retirement(tagged.replace(b' '+name+b'=0',b''),2)['observation_pass'])
 
     def test_handoff_sdk_requires_original_consumers_and_repost(self):
         missing=None
@@ -115,7 +153,7 @@ class DeviceServerEvidence(unittest.TestCase):
 
     def test_real_call_edges_are_required(self):
         missing=None
-        def edge(assembly,a,b):return (a,b)!=missing and not (a=='ws63_audio_control_poll' and b in ('ws63_native_ssap_watch_peer','sle_start_announce','sle_stop_announce','sle_remove_announce'))
+        def edge(assembly,a,b):return (a,b)!=missing and (a,b)!=('device_server_handoff','osal_printk') and not (a=='ws63_audio_control_poll' and b in ('ws63_native_ssap_watch_peer','sle_start_announce','sle_stop_announce','sle_remove_announce'))
         with patch('build_audio.cold_control_call_witness',side_effect=edge):
             self.assertTrue(all(build_audio.discovery_radio_link('fixture',server=True)['checks'].values()))
             for missing in (('device_server_begin','ws63_native_ssap_watch_peer'),

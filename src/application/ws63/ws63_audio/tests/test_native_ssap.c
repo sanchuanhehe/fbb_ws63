@@ -388,7 +388,7 @@ static void tm_lifetime(void)
     gle_tm_data_recv(owned_tm());assert(tm_fallback==1 && allocations==frees);
     ws63_native_ssap_stats totals;ws63_native_ssap_get_stats(&totals);
     assert(totals.tm_queued==totals.tm_delivered+totals.tm_discarded);
-    assert(totals.tm_delivered==3 && totals.tm_cancelled==2 && totals.tm_rejected==2);
+    assert(totals.tm_delivered==3 && totals.tm_cancelled==2 && totals.tm_rejected==2 && totals.tm_slot_full==1);
     /* Impossible native context is latched; no Host lookup/free/app in ISR. */
     message=owned_tm();in_irq=1;gle_tm_data_recv(message);in_irq=0;
     assert(!native_count && ws63_native_ssap_quiescent(7,generation)==AUDIO_E_CONTEXT);
@@ -403,6 +403,7 @@ static int four_slot_tm_handoff(void)
     assert(ws63_native_ssap_watch_status(watched,generation)==AUDIO_OK);
     assert(!s.queue_overflow && !s.tm_rejected && s.tm_delivered==1 && s.native_queued==1 && s.tm_handoffs==1);
     assert(s.native_pending_high==AUDIO_SSAP_QUEUE+1 && native_count==AUDIO_SSAP_QUEUE);
+    assert(!s.indication_slot_full && !s.tm_slot_full && !s.core_rx_full);
     drain_native(0);assert(native_calls==AUDIO_SSAP_QUEUE && allocations==frees);
     ws63_native_ssap_get_stats(&s);
     assert(s.tm_queued==s.tm_delivered && s.native_queued==s.native_delivered && s.tm_handoffs==AUDIO_SSAP_QUEUE);
@@ -496,7 +497,7 @@ int main(int argc,char **argv)
     teardown(); expect_cancel_before_delete=0;
     __wrap_gle_ssap_delete_tl_link_by_addr(peer,6,17); assert(deletions==2);
     ws63_native_ssap_stats stats; ws63_native_ssap_get_stats(&stats);
-    assert(stats.queue_overflow==1 && stats.native_resumed==1 && stats.send_failed==1 && stats.stale==2);
+    assert(stats.core_rx_full==1 && stats.queue_overflow==1 && stats.native_resumed==1 && stats.send_failed==1 && stats.stale==2);
     assert(stats.native_disconnect==1 && stats.detach_failed==0);
     connected=1; put16(link_bytes+28,1000);
     const uint8_t bad_mtu[]={2,3,250,0,1,1};

@@ -653,6 +653,9 @@ def discovery_radio_link(assembly,connect=False,server=False):
             ('device_server_begin','ws63_device_discovery_begin_server'),
             ('ws63_device_discovery_begin_server','discovery_begin_owned'),
             ('ws63_audio_control_poll','device_server_handoff'),
+            ('ws63_audio_control_poll','device_server_report'),
+            ('device_server_report','ws63_device_discovery_report'),
+            ('device_server_report','osal_printk'),
             ('device_server_handoff','ws63_device_discovery_server_quiet'),
             ('ws63_audio_control_poll','device_server_unused_watch_ready'),
             ('device_server_unused_watch_ready','ws63_device_discovery_server_radio_retired'),
@@ -680,6 +683,7 @@ def discovery_radio_link(assembly,connect=False,server=False):
         checks['no_fixed_peer_connect_fallback']=not cold_control_call_witness(assembly,'ws63_audio_control_poll','sle_connect_remote_device')
 
     if server:
+        checks['handoff_does_not_print']=not cold_control_call_witness(assembly,'device_server_handoff','osal_printk')
         checks['server_no_second_radio_owner']=not any(cold_control_call_witness(assembly,'ws63_audio_control_poll',callee)
             for callee in ('sle_start_announce','sle_stop_announce','sle_remove_announce'))
     if not all(checks.values()):raise ValueError('discovery radio SDK edges missing: '+repr(checks))
@@ -2052,11 +2056,11 @@ def main():
         raise RuntimeError('Parent authentication experiment presence mismatch')
     if (b'ws63-audio-pcm-session-1' in raw.read_bytes())!=a.pcm_session:
         raise RuntimeError('Public PCM experiment marker mismatch')
-    if (b'TM_HANDOFF_RETIRED version=1' in raw.read_bytes())!=a.pcm_session:
+    if (b'TM_HANDOFF_RETIRED version=2' in raw.read_bytes())!=a.pcm_session:
         raise RuntimeError('Native SSAP handoff observation marker mismatch')
     if (b'[AUDIODISC] SCOPE version=1' in raw.read_bytes())!=(a.device_discovery and not (a.device_connect or a.device_server)):
         raise RuntimeError('Radio-only discovery selection mismatch')
-    for marker in (b'[AUDIODISC] SCOPE version=3',b'DEVICE_SERVER_BUILD version=1',b'DEVICE_SERVER_HANDOFF version=1'):
+    for marker in (b'[AUDIODISC] SCOPE version=3',b'DEVICE_SERVER_BUILD version=2',b'DEVICE_SERVER_HANDOFF version=2'):
         if (marker in raw.read_bytes())!=a.device_server:raise RuntimeError('Known-peer server marker mismatch')
     if (b'RX_IDENTITY_DIAG version=2' in raw.read_bytes())!=a.pcm_body_periodic:
         raise RuntimeError('periodic BODY diagnostic prefix marker mismatch')
@@ -2591,8 +2595,8 @@ def main():
         'pcm_baseline_journal_version':1 if a.pcm_baseline_journal else 0,
         'device_discovery_radio_version':(3 if a.device_server else 2 if a.device_connect else 1) if a.device_discovery else 0,
         'device_discovery_only':a.device_discovery and not (a.device_connect or a.device_server),
-        'device_server_version':1 if a.device_server else 0,
-        'native_ssap_handoff_version':int(bool(a.control_node)),
+        'device_server_version':2 if a.device_server else 0,
+        'native_ssap_handoff_version':2*int(bool(a.control_node)),
         'device_connect_version':2 if a.device_connect else 0,
         'pcm_body_transport_version':(2 if a.pcm_body_periodic else 1) if a.pcm_body_transport else 0,
         'pcm_body_periodic_version':int(a.pcm_body_periodic),

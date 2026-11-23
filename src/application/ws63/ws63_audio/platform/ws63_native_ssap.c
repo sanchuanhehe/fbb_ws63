@@ -288,7 +288,7 @@ static void native_enqueue(binding *b,const uint8_t *message,const uint8_t *buff
         }
     }
     if(!q)for(unsigned i=0;i<AUDIO_SSAP_QUEUE;++i)if(!b->native[i].message) { q=&b->native[i];break; }
-    if(!q) { ++stats.queue_overflow;b->ingress_error=AUDIO_E_QUEUE_FULL;return; }
+    if(!q) { ++stats.queue_overflow;++stats.indication_slot_full;b->ingress_error=AUDIO_E_QUEUE_FULL;return; }
     uint8_t *copy=btos_new(10);
     void *payload=copy?btos_new((uint32_t)size+4u):NULL;
     if(!payload) {
@@ -349,7 +349,7 @@ void gle_tm_data_recv(void *argument)
     native_packet *q=NULL;
     for(unsigned i=0;i<AUDIO_SSAP_QUEUE;++i)if(!b->native[i].message) { q=&b->native[i];break; }
     if(!q) {
-        ++stats.queue_overflow;++stats.tm_rejected;b->ingress_error=AUDIO_E_QUEUE_FULL;
+        ++stats.queue_overflow;++stats.tm_rejected;++stats.tm_slot_full;b->ingress_error=AUDIO_E_QUEUE_FULL;
         tm_dispose(NULL,0,argument);return;
     }
     q->owner=b;q->message=argument;q->buffer=buffer;q->instance=g_gle_fsminst;
@@ -613,7 +613,7 @@ void __wrap_ssap_recv_tm_data_cbk(uint32_t type,void *message)
         ++stats.invalid; b->ingress_error=AUDIO_E_DATA; osal_irq_restore(key); return;
     }
     if (b->count==AUDIO_SSAP_QUEUE) {
-        ++stats.queue_overflow; b->ingress_error=AUDIO_E_QUEUE_FULL; osal_irq_restore(key); return;
+        ++stats.queue_overflow;++stats.core_rx_full; b->ingress_error=AUDIO_E_QUEUE_FULL; osal_irq_restore(key); return;
     }
     ingress_packet *q=&b->ingress[(b->head+b->count)%AUDIO_SSAP_QUEUE];
     q->generation=b->core.generation; q->length=length; memcpy(q->data,p,length);

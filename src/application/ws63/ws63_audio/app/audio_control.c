@@ -99,7 +99,7 @@ static struct {
     uint64_t callback_us,handoff_us;
     audio_result error;
     uint16_t parent;
-    uint8_t phase,seen,down;
+    uint8_t phase,seen,down,reported;
 } device_server;
 #endif
 #ifdef WS63_AUDIO_SERVICE_DB
@@ -316,8 +316,8 @@ static audio_result retire_pcm_watch(void)
             generation,s.prebind_queued,s.prebind_delivered,s.prebind_discarded);
         osal_printk("[AUDIOCTRL] TM_RETIRED generation=%u queued=%u delivered=%u discarded=%u cancelled=%u rejected=%u scope=lifetime irq=0\r\n",
             generation,s.tm_queued,s.tm_delivered,s.tm_discarded,s.tm_cancelled,s.tm_rejected);
-        osal_printk("[AUDIOCTRL] TM_HANDOFF_RETIRED version=1 generation=%u performed=%u rejected=%u high_per_binding=%u scope=same-slot-two-stage-not-media irq=0\r\n",
-            generation,s.tm_handoffs,s.tm_handoff_rejected,s.native_pending_high);
+        osal_printk("[AUDIOCTRL] TM_HANDOFF_RETIRED version=2 generation=%u performed=%u rejected=%u high_per_binding=%u indication_full=%u tm_full=%u core_full=%u scope=same-slot-two-stage-not-media irq=0\r\n",
+            generation,s.tm_handoffs,s.tm_handoff_rejected,s.native_pending_high,s.indication_slot_full,s.tm_slot_full,s.core_rx_full);
         static ws63_native_connection_stats c;ws63_native_connection_get_stats(&c);
         osal_printk("[AUDIOCTRL] CONNECTION_RETIRED submitted=%u completed=%u rejected=%u pending=%u high=%u faults=%u producer=%ld consumer=%ld scope=connection-state-only irq=0\r\n",
             c.submitted,c.completed,c.rejected,c.pending,c.high,c.faults,c.producer_tid,c.consumer_tid);
@@ -797,19 +797,35 @@ static __attribute__((noinline)) audio_result device_server_handoff(void)
     r=device_server.error;
     int live=device_server.seen && !device_server.down && mailbox.connected && !mailbox.down &&
         mailbox.conn_id==device_server.parent && !mailbox.peer.type && !memcmp(mailbox.peer.addr,pcm_peer,6);
-    unsigned down=device_server.down,emit=0;
+    unsigned down=device_server.down;
     if(r==AUDIO_OK && live && device_server.phase==1) {
-        device_server.handoff_us=uapi_tcxo_get_us();device_server.phase=2;emit=1;
+        device_server.handoff_us=uapi_tcxo_get_us();device_server.phase=2;
     }
     osal_irq_restore(key);
     if(r!=AUDIO_OK)return r;
     if(!live)return down?AUDIO_E_STALE:AUDIO_E_BUSY;
-    if(emit) {
-        osal_printk("[AUDIOCTRL] DEVICE_SERVER_HANDOFF version=1 generation=%u parent=%u type=0 address=%02x%02x%02x%02x%02x%02x callback_us=%llu handoff_us=%llu known_peer_only=1 radio_removed=1 scope=actual-parent-not-authentication-or-PCM irq=0\r\n",
-            generation,device_server.parent,pcm_peer[0],pcm_peer[1],pcm_peer[2],pcm_peer[3],pcm_peer[4],pcm_peer[5],
-            (unsigned long long)device_server.callback_us,(unsigned long long)device_server.handoff_us);
-    }
     return AUDIO_OK;
+}
+static __attribute__((noinline)) void device_server_report(void)
+{
+    /* Same owned discovery/attempt values, only after the existing real parent
+     * fences. This journal is NOT an online connection/source activity signal. */
+    if(osal_in_interrupt() || pcm_watch || pcm_attached ||
+        (stage!=98 && !(stage==99 && fault_control_retired)))return;
+    unsigned parent_key=osal_irq_lock();unsigned connected=mailbox.connected;osal_irq_restore(parent_key);
+    if(connected)return;
+    ws63_device_discovery_report();
+    unsigned key=osal_irq_lock();
+    unsigned emit=device_server.phase==2 && !device_server.reported;
+    if(emit)device_server.reported=1;
+    osal_irq_restore(key);
+    if(emit) {
+        uint64_t report_us=uapi_tcxo_get_us();
+        osal_printk("[AUDIOCTRL] DEVICE_SERVER_HANDOFF version=2 generation=%u parent=%u type=0 address=%02x%02x%02x%02x%02x%02x callback_us=%llu handoff_us=%llu report_us=%llu deferred=1 known_peer_only=1 radio_removed=1 scope=owned-parent-snapshot-not-live irq=0\r\n",
+            generation,device_server.parent,pcm_peer[0],pcm_peer[1],pcm_peer[2],pcm_peer[3],pcm_peer[4],pcm_peer[5],
+            (unsigned long long)device_server.callback_us,(unsigned long long)device_server.handoff_us,
+            (unsigned long long)report_us);
+    }
 }
 static __attribute__((noinline)) audio_result device_server_unused_watch_ready(void)
 {
@@ -1506,7 +1522,7 @@ void ws63_audio_control_init(void)
 #endif
     osal_printk("[AUDIOCTRL] BOOT %s scope=control-candidate-not-full-PCM-service\r\n",ws63_audio_control_id);
 #ifdef WS63_AUDIO_DEVICE_SERVER
-    osal_printk("[AUDIOCTRL] DEVICE_SERVER_BUILD version=1 one_campaign=1 known_peer_only=1 scope=standard-advertisement-parent-query-not-PCM irq=0\r\n");
+    osal_printk("[AUDIOCTRL] DEVICE_SERVER_BUILD version=2 one_campaign=1 known_peer_only=1 output=after-parent-retired scope=standard-advertisement-parent-query-not-PCM irq=0\r\n");
 #endif
 #ifdef WS63_AUDIO_DEVICE_CONNECT
     osal_printk("[AUDIOCTRL] DEVICE_CONNECT_BUILD version=" STR(WS63_DEVICE_CONNECT_VERSION) " one_campaign=1 client_only=1 time_source=callback-ingress scope=discovery-parent-capabilities-not-PCM-or-safe-reopen irq=0\r\n");
@@ -1654,7 +1670,7 @@ void ws63_audio_control_poll(void *unused)
         audio_result r=ws63_device_discovery_poll();
 #ifdef WS63_AUDIO_DEVICE_SERVER
         if(r==AUDIO_E_BUSY && stage!=99)return;
-        ws63_device_discovery_report();
+        device_server_report();
         if(r!=AUDIO_OK && r!=AUDIO_E_BUSY) {if(stage!=99)fail("device_server_radio",(unsigned)r);}
         if(stage!=99 && r==AUDIO_OK && stage==14) {
             r=device_server_handoff();

@@ -721,11 +721,15 @@ def discovery_query_capture_profile(expected):
     boards={b.get('node'):b for b in expected.values()}
     if set(boards)!={1,2}:raise ValueError('one actual client/node1 and server/node2 required')
     handoffs=[b.get('native_ssap_handoff_version',0) for b in boards.values()]
-    if any(type(v) is not int or v not in (0,1) for v in handoffs) or len(set(handoffs))!=1:
+    if any(type(v) is not int or v not in (0,1,2) for v in handoffs) or len(set(handoffs))!=1:
         raise ValueError('matching typed native SSAP handoff versions required')
     for node,b in boards.items():
         declarations={'device_discovery_radio_version':2 if node==1 else 3,
-            'device_connect_version':2 if node==1 else 0,'device_server_version':0 if node==1 else 1}
+            'device_connect_version':2 if node==1 else 0}
+        server=b.get('device_server_version')
+        if type(server) is not int or (server!=0 if node==1 else server not in (1,2)):
+            raise ValueError('typed known-peer server version required')
+        if server==2 and handoffs[0]!=2:raise ValueError('deferred server requires overflow-tagged custody version2')
         if any(type(b.get(k)) is not int or b[k]!=v for k,v in declarations.items()):
             raise ValueError('typed candidate client / known-peer server versions required')
         if b.get('device_discovery_only') is not False:raise ValueError('radio-only entry is not a query server')

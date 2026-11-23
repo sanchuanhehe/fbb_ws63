@@ -23,6 +23,7 @@ typedef struct {
      * slot. Pending counts both allocations' lifetimes during the overlap;
      * high is per binding, not a global pool/heap or media measurement. */
     uint32_t tm_handoffs,tm_handoff_rejected,native_pending_high;
+    uint32_t indication_slot_full,tm_slot_full,core_rx_full;
 } ws63_native_ssap_stats;
 /* Reserve an owner before initiating/accepting this peer connection. Guards
  * pre-bind native RX using the same fixed packet slots as bound RX. Unwatched
