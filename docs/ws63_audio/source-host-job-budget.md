@@ -3027,3 +3027,39 @@ python3 artifacts/ws63-audio/selection-freshness-hardware-20261123-r1/accounting
 ```
 
 后者只重写派生JSON，总账由原日志、冻结读者与代码提交身份核对；重算后再次核索引。
+
+### 2026-11-23 定时器挂载与派发分账：具体缺证据已补，待SDK和固定实板
+
+接aada9f35，不重跑旧COPY-first/O3/优先级/相位矩阵。现有SOURCE_RELEASE/DISPATCH
+已知同token的首次回调和包含它的timer1入口，但没有该token的真实挂载起止边界。
+此前due→entry2385us不能直接命名为IRQ屏蔽，也可能包含Host很晚才调用timer_start。
+现有deadline.armed_us在替换旧定时器之前采样，且后续会覆盖，不能代替同帧证据。
+
+本节点在原ws63_native_deadline_at的uapi_timer_start前后各读一次TCXO，只有成功后
+在仍排除IRQ的原路径复制generation/token/due/begin/return/原wait。失败不发布成功
+挂载，重复同due不再挂载，不调整原wait/50us下限、绝对目标、源phase、回调或通知。
+元数据观察不影响媒体结果；无效时钟标记invalid，不能授权收发。该观测有真实开销。
+
+work复用一个当前arm记录，在原expired→observe_deadline按generation/token/due
+全匹配后复制进原首次fire缓存和原first4源job；没有新任务/定时器/PCM队列。release
+由64B变88B，预计目标job224→248B，须由最终ELF独立核对。源码源release v2/dispatch
+v1语义保持；新manifest pcm_source_arm_version1与冷输出SOURCE_ARM v1单列契约。
+ISR不打印、不执行应用；旧代次/不同token/不同due不得借用其它挂载边界。
+
+读者分别给出挂载开始已到期、API返回已到期、API返回在目标之前及UNKNOWN，保留
+原signed margin。requested_return_to_dispatch_us只是“entry-return-wait”残差，
+不是硬件定时/IRQ/WCET误差界。clock起止、ROM内部计时、IRQ prologue仍有边界，
+不能仅由该残差给Controller或硬件定罪。实际硬件若已按时挂载仍迟派发，才继续追
+同一token内部timer更新/IRQ等待；若挂载已晚，优先追其原Host前置工作。
+
+软件4项实际C消毒器通过：原timer生命周期、原work首次fire缓存、实际IRQ hooks/
+源所有权以及成功start边界；包含非零start API耗时、过期50us挂载、不重复同due、
+失败start、取消、跨代次/跨token/重复首次fire、无效时钟/IRQ上下文等。timer/IRQ/
+kernel/clock仍为夹具。16工具测试通过，四份e71实板release JSON与各自冻结读者
+相同，旧version0不要求新日志。初次测试目标遗漏既有SOURCE_BUDGET/POST_PHASES及
+R1宏的两次编译拒绝保留在source-arm-software-20261123-r1，没有删除生产所有权保护。
+
+下一直接两SDK/最终ELF和内存审查，冻结单候选G305/T301→G301/T305各一轮，每端两段
+名义3s、40s仅观察、0retry；保留原native/map/content/resource/整映像/TaskCB门槛。
+不以观察数据完整冒充质量通过。缓存/r1/2ms/credit/PHY/时隙及原高格式低时延/AUTO/
+安全恢复/SLE/长测和M0～M5不变；此软件节点尚无新SDK/HIL/RF成功，goal ACTIVE。

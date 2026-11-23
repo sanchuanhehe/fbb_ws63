@@ -100,6 +100,57 @@ class SourceRelease(unittest.TestCase):
         self.assertFalse(release_observation(raw,7,19,1)['observation_pass'])
 
 
+class SourceArm(unittest.TestCase):
+    @staticmethod
+    def arm_fixture(**changes):
+        data=SourceRelease.dispatch_fixture()
+        for j in rows(data,'SOURCE_RELEASE','slot parent generation index ticket post timer_generation timer_token timer_due_us'):
+            a=dict(j,version=1,begin_us=j['timer_due_us']-2000,return_us=j['timer_due_us']-1990,
+                wait_us=2000,flags=1,scope='same-successful-start-not-HW-install',irq=0)
+            if j['slot']==0:a.update(changes)
+            data+=line('SOURCE_ARM',**a).encode()
+        return data
+
+    def test_same_token_start_is_not_hardware_install(self):
+        from relay_source_evidence import arm_observation
+        r=arm_observation(self.arm_fixture(),7,19,1)
+        self.assertTrue(r['observation_pass'],r);self.assertTrue(r['arm_evidence_complete'])
+        s=r['samples'][0];self.assertEqual(s['classification'],'START_RETURNED_BEFORE_DUE')
+        self.assertEqual(s['start_API_wall_us'],10);self.assertEqual(s['return_to_due_us'],1990)
+        self.assertEqual(s['requested_return_to_dispatch_us'],30)
+        self.assertFalse(s['physical_bound_verified']);self.assertFalse(r['full_acceptance'])
+
+    def test_late_start_and_crossing_bracket_remain_late(self):
+        from relay_source_evidence import arm_observation
+        for change,classification in ((dict(begin_us=9994256,return_us=9994260,wait_us=50),'ARM_BEGAN_AT_OR_AFTER_DUE'),
+                (dict(begin_us=9994255,return_us=9994260,wait_us=50),'START_RETURNED_AT_OR_AFTER_DUE')):
+            r=arm_observation(self.arm_fixture(**change),7,19,1)
+            self.assertTrue(r['observation_pass'],r);self.assertTrue(r['arm_evidence_complete'])
+            self.assertEqual(r['samples'][0]['classification'],classification)
+
+    def test_absent_invalid_and_after_dispatch_are_unknown(self):
+        from relay_source_evidence import arm_observation
+        for changes in (dict(flags=0,begin_us=0,return_us=0,wait_us=0),dict(flags=2),
+                        dict(begin_us=9994300,return_us=9994310)):
+            r=arm_observation(self.arm_fixture(**changes),7,19,1)
+            self.assertTrue(r['observation_pass'],r);self.assertFalse(r['arm_evidence_complete'])
+            self.assertEqual(r['samples'][0]['classification'],'UNKNOWN')
+
+    def test_wrong_token_generation_due_missing_or_duplicate_rejects(self):
+        from relay_source_evidence import arm_observation
+        for changes in (dict(timer_token=999),dict(timer_generation=20),dict(timer_due_us=9994257),
+                        dict(ticket=100),dict(version=2),dict(wait_us=49),dict(return_us=1),dict(irq=1),
+                        dict(flags=0),dict(flags=3),dict(begin_us=2**64)):
+            self.assertFalse(arm_observation(self.arm_fixture(**changes),7,19,1)['observation_pass'],changes)
+        raw=self.arm_fixture();one=next(s+b'\n' for s in raw.splitlines() if b'SOURCE_ARM ' in s and b' slot=0 ' in s)
+        for data in (raw.replace(one,b''),raw+one,SourceRelease.dispatch_fixture()):
+            self.assertFalse(arm_observation(data,7,19,1)['observation_pass'])
+        self.assertTrue(arm_observation(SourceRelease.dispatch_fixture(),7,19)['observation_pass'])
+        self.assertFalse(arm_observation(raw,7,19)['observation_pass'])
+        for v in (True,None,2):
+            with self.assertRaises(ValueError):arm_observation(raw,7,19,v)
+
+
 def selected_relay(node=1):
     return dict(selected(node),pcm_post_tx_cost_version=1,pcm_tx_irq_cost_version=1,
         pcm_tx_accept_frontier_version=1,pcm_relay_source_version=1,pcm_source_job_version=2)

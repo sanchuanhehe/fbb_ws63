@@ -17,7 +17,7 @@ static void next_note(uint64_t due,uint64_t fired)
 }
 int main(void)
 {
-    assert(WS63_SOURCE_RELEASE_VERSION==2u && sizeof(ws63_source_release)==64);
+    assert(WS63_SOURCE_RELEASE_VERSION==2u && sizeof(ws63_source_release)==88);
     g_gle_fsminst=&fsm1;
     assert(ws63_native_work_configure(host,&user)==AUDIO_OK);
     assert(ws63_native_work_signal_enable()==AUDIO_OK);
@@ -40,6 +40,24 @@ int main(void)
     assert(captured.entry_flags==1);
     enter_timer(0x10aabc);fire_note(2,2,2080,2100);leave_timer(0x10aabc);capture_once();
     assert(captured.fired_us==2090); /* duplicate arm keeps the first callback AND its entry */
+    unsigned arm_reads=source_release_clock_reads;
+    ws63_native_work_observe_arm(2,1,2090,900,910,50);
+    assert(source_release_clock_reads==arm_reads); /* arm observer itself never reads a clock */
+    enter_timer(0x10aabc);next_note(2090,2110);leave_timer(0x10aabc);
+    assert(captured.arm_flags==1 && captured.arm_begin_us==900 && captured.arm_return_us==910 && captured.arm_wait_us==50);
+    saved=captured;ws63_native_work_observe_arm(2,2,2090,920,930,50);
+    enter_timer(0x10aabc);fire_note(2,2,2090,2120);leave_timer(0x10aabc);capture_once();
+    assert(!memcmp(&saved,&captured,sizeof(saved))); /* first-fire arm is frozen too */
+    ws63_native_work_observe_arm(3,1,2100,900,910,50);
+    enter_timer(0x10aabc);next_note(2100,2130);leave_timer(0x10aabc);
+    assert(!captured.arm_flags && !captured.arm_begin_us); /* no other-generation loan */
+    ws63_native_work_observe_arm(2,2,2110,900,910,50);
+    enter_timer(0x10aabc);next_note(2110,2140);leave_timer(0x10aabc);
+    assert(!captured.arm_flags); /* no other-token loan */
+    ws63_native_work_observe_arm(2,1,2120,910,900,50);
+    enter_timer(0x10aabc);next_note(2120,2150);leave_timer(0x10aabc);assert(captured.arm_flags==2);
+    irq=1;ws63_native_work_observe_arm(2,1,2130,900,910,50);irq=0;
+    enter_timer(0x10aabc);next_note(2130,2160);leave_timer(0x10aabc);assert(captured.arm_flags==2);
     assert(ws63_irq_cost_begin(7,2,3)==AUDIO_OK);
     unsigned before=source_release_clock_reads;enter_timer(0x10aabc);
     assert(source_release_clock_reads==before+1u); /* one existing clock shared by both observers */

@@ -164,6 +164,12 @@ static struct {
     uint64_t enqueue_begin,enqueue_end;
 #ifdef WS63_AUDIO_SOURCE_RELEASE_TRACE
     ws63_source_release last_fire;
+#ifdef WS63_AUDIO_SOURCE_IRQ_ENTRY
+    struct {
+        uint64_t due_us,begin_us,return_us;
+        uint32_t generation,token,wait_us,flags;
+    } arm;
+#endif
     /* Eight distinct absolute targets; repeated arms of an overdue source
      * retain its FIRST observed IRQ instead of attributing a later retry as
      * timer latency. Evictions are explicit and cannot create a false first. */
@@ -183,6 +189,16 @@ static uint64_t trace_clock(void)
     return value;
 }
 #ifdef WS63_AUDIO_SOURCE_IRQ_ENTRY
+void ws63_native_work_observe_arm(uint32_t generation,uint32_t token,uint64_t due,
+    uint64_t begin,uint64_t returned,uint32_t wait)
+{
+    unsigned key=osal_irq_lock();
+    timing.arm.due_us=due;timing.arm.generation=generation;timing.arm.token=token;
+    timing.arm.begin_us=begin;timing.arm.return_us=returned;timing.arm.wait_us=wait;
+    timing.arm.flags=!osal_in_interrupt() && generation && token && due && begin &&
+        returned>=begin && wait>=50u?1u:2u;
+    osal_irq_restore(key);
+}
 void ws63_native_work_source_irq_enter(uint32_t id,uint32_t handler,uint64_t now)
 {
     if(id!=27u)return; /* actual linked main and pinned ROM timer1, not a source comment */
@@ -225,6 +241,12 @@ void ws63_native_work_observe_deadline(uint32_t generation,uint32_t token,uint64
         .generation=generation,.token=token,.serial=timing.stats.seen,
         .flags=timing.stats.seen==UINT32_MAX?3u:1u};
 #ifdef WS63_AUDIO_SOURCE_IRQ_ENTRY
+    if(timing.arm.generation==generation && timing.arm.token==token && timing.arm.due_us==due) {
+        timing.last_fire.arm_begin_us=timing.arm.begin_us;
+        timing.last_fire.arm_return_us=timing.arm.return_us;
+        timing.last_fire.arm_wait_us=timing.arm.wait_us;timing.last_fire.arm_flags=timing.arm.flags;
+        if(timing.arm.return_us>fired)timing.last_fire.arm_flags=2u;
+    }
     if(timing.dispatch.depth) {
         timing.last_fire.entered_us=timing.dispatch.entered_us;
         timing.last_fire.irq_id=timing.dispatch.id;timing.last_fire.irq_handler=timing.dispatch.handler;

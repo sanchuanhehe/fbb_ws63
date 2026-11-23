@@ -9510,3 +9510,27 @@ Final selection freshness (2026-11-23):
   test_service_sdu_receipt.py and test_service_timing_evidence.py. These are
   offline, standard-library/host-C tests, no flash/reset/device writes. SDK and
   hardware use existing build/campaign tools and a separately frozen config.
+2026-11-23 source timer arm/dispatch diagnostic
+  Existing relay+source-jobs+service-timing+IRQ-cost builds now declare
+  pcm_source_arm_version=1. SOURCE_RELEASE v2 and SOURCE_DISPATCH v1 retain
+  their original meanings. New SOURCE_ARM v1 joins the exact generation,
+  timer token/due and source ticket/post, not a nearby timer or frame.
+  Two TCXO reads bracket the original successful uapi_timer_start; relative
+  wait, absolute target, token, callback, IRQ ownership and retry policy do
+  not change. This adds observer cost; it is not a zero-cost measurement.
+  The fixed first-fire cache and original first4 source records retain the
+  start metadata. Output uses the existing retired task reporter only.
+  release metadata is now88B (source job248B in the target ABI, to be verified
+  in final ELF). No PCM queue/pool, timer/task or second scheduling path.
+  Read-only Python3 entry: relay_source_evidence.arm_observation(
+  uart_bytes,parent,stream,1). It requires complete old release/dispatch
+  evidence and four same-token arm records. observation_pass validates
+  encoding/identity; arm_evidence_complete separately requires usable pairs.
+  Missing/invalid/other timer evidence stays UNKNOWN. Signed margins and
+  requested relative-wait residuals are software observations, not hardware
+  install time, physical IRQ latency, clock calibration or WCET guarantees.
+  Default version0 keeps old logs free of new requirements; extra new tags
+  in a version0 input reject. release_linked(...,irq_entry=True,arm=True)
+  explicitly audits the new timer-start/observer edges; default arm=False
+  preserves historical ELF audits. All APIs above only inspect inputs;
+  build_audio constructs firmware and does not flash/reset boards.

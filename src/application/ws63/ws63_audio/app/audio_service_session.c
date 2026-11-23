@@ -1004,6 +1004,10 @@ static __attribute__((noinline)) void source_job_report(void)
         osal_printk("[AUDIOPCM] SOURCE_DISPATCH version=1 slot=%u parent=%u generation=%u index=%u ticket=%u post=%u entry_us=%llu id=%u handler=%u flags=%u scope=active-OsIntHandle-timer1-not-physical-IRQ irq=0\r\n",
             i,p->parent,p->generation,p->index,p->ticket,p->post,(unsigned long long)release->entered_us,
             release->irq_id,release->irq_handler,release->entry_flags);
+        osal_printk("[AUDIOPCM] SOURCE_ARM version=1 slot=%u parent=%u generation=%u index=%u ticket=%u post=%u timer_generation=%u timer_token=%u timer_due_us=%llu begin_us=%llu return_us=%llu wait_us=%u flags=%u scope=same-successful-start-not-HW-install irq=0\r\n",
+            i,p->parent,p->generation,p->index,p->ticket,p->post,release->generation,release->token,
+            (unsigned long long)release->due_us,(unsigned long long)release->arm_begin_us,
+            (unsigned long long)release->arm_return_us,release->arm_wait_us,release->arm_flags);
 #endif
 #endif
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE

@@ -2477,7 +2477,9 @@ def main():
                 from relay_source_evidence import release_linked
                 if b'SOURCE_RELEASE version=%u ' not in raw.read_bytes():
                     raise RuntimeError('linked source release metadata missing')
-                (out/'source-release-link-audit.json').write_text(json.dumps(release_linked(disassembly,out,irq_entry=a.pcm_tx_irq_cost),indent=2)+'\n')
+                if a.pcm_tx_irq_cost and b'SOURCE_ARM version=1 ' not in raw.read_bytes():
+                    raise RuntimeError('linked same-token timer arm metadata missing')
+                (out/'source-release-link-audit.json').write_text(json.dumps(release_linked(disassembly,out,irq_entry=a.pcm_tx_irq_cost,arm=a.pcm_tx_irq_cost),indent=2)+'\n')
         if a.pcm_post_tx_cost:
             from post_tx_cost_evidence import linked
             (out/'post-tx-cost-link-audit.json').write_text(json.dumps(linked(disassembly,out),indent=2)+'\n')
@@ -2628,6 +2630,7 @@ def main():
         'pcm_relay_source_version':int(a.pcm_relay_source),
         'pcm_source_due_diag_version':int(a.pcm_relay_source),
         'pcm_source_release_version':(2 if a.pcm_tx_irq_cost else 1) if a.pcm_relay_source and a.pcm_source_jobs and a.pcm_service_timing else 0,
+        'pcm_source_arm_version':1 if a.pcm_tx_irq_cost and a.pcm_relay_source and a.pcm_source_jobs and a.pcm_service_timing else 0,
         'pcm_host_continuation_version':int(a.pcm_host_continuation),
         'pcm_body_due_first_version':int(a.pcm_body_due_first),
         'pcm_body_controller_version':int(a.pcm_body_periodic and a.pcm_controller_clock_use),

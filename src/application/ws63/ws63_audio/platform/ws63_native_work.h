@@ -161,14 +161,20 @@ typedef struct {
 #ifdef WS63_AUDIO_SOURCE_IRQ_ENTRY
     uint64_t entered_us;
     uint32_t irq_id,irq_handler,entry_flags;
+    uint64_t arm_begin_us,arm_return_us;
+    uint32_t arm_wait_us,arm_flags;
 #endif
 } ws63_source_release;
 #ifdef WS63_AUDIO_SOURCE_IRQ_ENTRY
-_Static_assert(sizeof(ws63_source_release)==64,"bounded dispatcher metadata only");
+_Static_assert(sizeof(ws63_source_release)==88,"bounded dispatch and arm metadata only");
 /* Existing OsIntHandle hooks only. No registration or timer ownership change.
  * This is a handler-dispatch boundary, not the hardware assertion/ISR prologue. */
 void ws63_native_work_source_irq_enter(uint32_t id,uint32_t handler,uint64_t now);
 void ws63_native_work_source_irq_exit(uint32_t id,uint32_t handler);
+/* Task-only metadata from the successful original timer start, while IRQs
+ * are still excluded. No clock, timer, notification or admission effect. */
+void ws63_native_work_observe_arm(uint32_t generation,uint32_t token,uint64_t due_us,
+    uint64_t begin_us,uint64_t return_us,uint32_t wait_us);
 #else
 _Static_assert(sizeof(ws63_source_release)==40,"bounded timer metadata only");
 #endif

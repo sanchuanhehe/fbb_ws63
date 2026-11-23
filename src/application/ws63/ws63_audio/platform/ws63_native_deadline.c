@@ -142,10 +142,23 @@ audio_result ws63_native_deadline_at(uint32_t generation,uint64_t due)
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
             deadline.armed_us=now;
 #endif
+#ifdef WS63_AUDIO_SOURCE_IRQ_ENTRY
+            uint64_t arm_begin=uapi_tcxo_get_us();
+#endif
             if(uapi_timer_start(deadline.timer,(uint32_t)wait,expired,deadline.token)!=ERRCODE_SUCC) {
                 deadline.stats.active=0;deadline.fault=1;++deadline.stats.errors;r=AUDIO_E_RESOURCE;
                 /* Could retain native state: cancel must confirm stop, no free. */
-            } else ++deadline.stats.arms;
+            } else {
+                ++deadline.stats.arms;
+#ifdef WS63_AUDIO_SOURCE_IRQ_ENTRY
+                /* Same successful token and relative wait, before restoring
+                 * IRQs. The two reads observe software API boundaries, not
+                 * timer hardware installation or a physical IRQ assertion.
+                 * Do not recompute/retarget the original schedule here. */
+                ws63_native_work_observe_arm(generation,deadline.token,due,arm_begin,
+                    uapi_tcxo_get_us(),(uint32_t)wait);
+#endif
+            }
         }
     }
     osal_irq_restore(key);return r;

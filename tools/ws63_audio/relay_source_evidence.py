@@ -63,7 +63,51 @@ def release_observation(data,parent,stream,version=0):
         scope='Current stream first4 completed source jobs only; shared local TCXO, not causal scheduler/IRQ attribution, CPU/WCET, peer receipt or calibrated E2E',full_acceptance=False)
 
 
-def release_linked(assembly,build,irq_entry=False):
+def arm_observation(data,parent,stream,version=0):
+    """Same-token software start brackets, not hardware install or IRQ causality."""
+    from wake_budget_evidence import rows
+    if type(version) is not int or version not in (0,1):raise ValueError('typed source arm0/1 required')
+    tag=b'[AUDIOPCM] SOURCE_ARM '
+    if not version:return dict(selected=False,observation_pass=tag not in data,full_acceptance=False)
+    checks={};samples=[];errors=[]
+    try:
+        release=release_observation(data,parent,stream,2)
+        if not release['observation_pass']:raise ValueError('original release/dispatch observation required')
+        arms=rows(data,'SOURCE_ARM','version slot parent generation index ticket post timer_generation timer_token timer_due_us begin_us return_us wait_us flags irq')
+        if len(arms)!=data.count(tag) or len(arms)!=4 or [a['slot'] for a in arms]!=list(range(4)):
+            raise ValueError('four complete unique arm slots required')
+        checks['identity']=checks['encoding']=True
+        for a,s in zip(arms,release['samples']):
+            r=s['record'];d=s['dispatch']
+            checks['identity'] &= all(a[k]==r[k] for k in ('slot','parent','generation','index','ticket','post','timer_generation','timer_token','timer_due_us'))
+            valid=(a['version']==1 and a['irq']==0 and a.get('scope')=='same-successful-start-not-HW-install' and
+                all(type(a[k]) is int and 0<=a[k]<2**32 for k in ('version','slot','parent','generation','index','ticket','post','timer_generation','timer_token','wait_us','flags','irq')) and
+                all(type(a[k]) is int and 0<=a[k]<2**64 for k in ('timer_due_us','begin_us','return_us')) and a['flags'] in (0,1,2))
+            if a['flags']==0:valid &= not any(a[k] for k in ('begin_us','return_us','wait_us'))
+            if a['flags']==1:valid &= 0<a['begin_us']<=a['return_us']<=r['fired_us'] and a['wait_us']>=50
+            checks['encoding'] &= bool(valid)
+            matched=(valid and checks['identity'] and a['flags']==1 and
+                s.get('dispatch_association')=='SAME_ACTIVE_TIMER1_DISPATCH' and a['return_us']<=d['entry_us'])
+            # Preserve signed values. An overdue or crossing API bracket is
+            # useful evidence, not permission to move the original due time.
+            classification=('UNKNOWN' if not matched else
+                'ARM_BEGAN_AT_OR_AFTER_DUE' if a['begin_us']>=r['timer_due_us'] else
+                'START_RETURNED_AT_OR_AFTER_DUE' if a['return_us']>=r['timer_due_us'] else
+                'START_RETURNED_BEFORE_DUE')
+            samples.append(dict(record=a,release=r,dispatch=d,classification=classification,
+                arm_complete=matched,begin_to_due_us=r['timer_due_us']-a['begin_us'] if matched else None,
+                return_to_due_us=r['timer_due_us']-a['return_us'] if matched else None,
+                start_API_wall_us=a['return_us']-a['begin_us'] if matched else None,
+                requested_return_to_dispatch_us=d['entry_us']-a['return_us']-a['wait_us'] if matched else None,
+                due_to_dispatch_us=s.get('due_to_dispatch_us'),physical_bound_verified=False))
+    except (KeyError,TypeError,ValueError) as error:errors.append(str(error));checks['syntax']=False
+    return dict(selected=True,checks=checks,samples=samples,errors=errors,
+        observation_pass=bool(checks) and all(checks.values()),
+        arm_evidence_complete=len(samples)==4 and all(s['arm_complete'] for s in samples),
+        scope=arm_observation.__doc__,full_acceptance=False)
+
+
+def release_linked(assembly,build,irq_entry=False,arm=False):
     from kernel_context_evidence import image_layout,selected_functions
     from relay_budget_evidence import _sites
     import re
@@ -79,6 +123,7 @@ def release_linked(assembly,build,irq_entry=False):
         cold_report_has_reader=bool(_sites(code[names[3]],'ws63_native_work_source_read')))
     binding=None
     if type(irq_entry) is not bool:raise ValueError('typed source dispatch selection required')
+    if type(arm) is not bool or arm and not irq_entry:raise ValueError('typed arm audit requires dispatch selection')
     if irq_entry:
         from audit_timer import source_irq_binding
         binding=source_irq_binding(build)
@@ -90,6 +135,17 @@ def release_linked(assembly,build,irq_entry=False):
             observer_no_clock_registration_queue_log_timer=not any(op=='jalr' or re.search(
                 r'<[^>]*(?:tcxo|printk|alloc|Event|timer_|irq_request|irq_set|fsm_event)[^>]*>',arg)
                 for n in extra[2:] for _,op,arg in selected[n]['instructions']))
+    if arm:
+        arm_names=('ws63_native_deadline_at','ws63_native_work_observe_arm')
+        selected.update(selected_functions(image_layout(build),assembly,arm_names))
+        start=_sites(selected[arm_names[0]]['instructions'],'uapi_timer_start')
+        note=_sites(selected[arm_names[0]]['instructions'],arm_names[1])
+        clocks=_sites(selected[arm_names[0]]['instructions'],'uapi_tcxo_get_us')
+        checks.update(successful_timer_start_observed=len(start)==len(note)==1 and start[0]<note[0] and
+            any(a<start[0] for a in clocks) and any(start[0]<a<note[0] for a in clocks),
+            arm_observer_no_clock_timer_queue_log=not any(op=='jalr' or re.search(
+                r'<[^>]*(?:tcxo|printk|alloc|Event|timer_|irq_request|irq_set|fsm_event)[^>]*>',arg)
+                for _,op,arg in selected[arm_names[1]]['instructions']))
     if not all(checks.values()):raise ValueError('source release link boundary: '+repr(checks))
     return dict(checks=checks,selected=selected,timer_binding=binding,scope='Sized selected calls only; no complete CFG, timer scheduling, dataflow or wall-time proof',full_acceptance=False)
 
