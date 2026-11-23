@@ -1,4 +1,28 @@
-2026-11-24 核心 dispatch 新时钟越过公开期限：实际 C 缺陷修复（未上板）
+2026-11-24 b61c7ecf双SDK及硬件就绪检查通过，冻结有限回归（尚未烧录）
+
+两节点最终SDK均exit0，现有链接审计通过；各493组件文件与b61c7ecf Git路径/字节
+一致。原厂Controller243、Host99成员有序payload与57186891相同，容器SHA仍各记。
+node1 signed1752576B SHA 513fbe8edb2aa1229415d43decd451f7a5497c9d2427ec0a36ffa3808fae8b30，
+node2 signed1752704B SHA a4bbe96d557fbea9b9ab9fd89f13f057507a9c17260b14d7b10122f86e2b85f9；
+实际大小及完整SHA由pcm-dispatch-deadline.json保存，不以缩写代替核对。
+保留完整objdump -dS的tx_poll：node1在25b236/25b23a/25b240按无符号高/低32位比较
+新dispatch与deadline，逾期到25b244 state3/-8、不进入backend；node2相应25b2a2/
+25b2a6/25b2ac，逾期25b2b0。两份实际函数边界/指令与源码保存在SDK证据目录。
+组件已分配SRAM174678B、可写168108B与上一候选相同；OPEN选定帧累计2960B，
+较上一2928B增加32B，不能沿用旧栈数字；本批仍须读取实际任务水位。
+均非整机RAM/IRQ/ROM/上下文峰值保证。
+
+就绪：最新已装57186891的T305/node1、G301/node2均fresh静止、CPU恢复，顺序2000kHz
+AP1完整应用/填充/SRAM/TCM/策略及分发表回验通过。未覆盖旧失败记录或复位清零。
+冻结仅B G305/T301→B G301/T305各1轮，每端两代名义3s源/40s UART观察/0retry；
+首原安全/生命周期/map/content/native/资源故障停止后续槽。A只读历史，不作A/B。
+本批不强制制造100ms deadline跨越，硬件只能验证正常正式链路及生命周期回归，不能
+替代模型在精确dispatch边界的反例。320B/10ms、BODY323/MIC4/align4/EM保护、60ms/
+r1/2ms/credit2/PHY/时隙/任务优先级与全部构建开关保持上一轮；不宣称性能修复。
+证据dispatch-deadline-sdk-20261124-r1及dispatch-deadline-hardware-20261124-r1；
+下一按冻结矩阵执行，不新增纯软件矩阵或失败重试。完整goal仍未完成。
+
+2026-11-24 核心 dispatch 新时钟越过公开期限：实际 C 缺陷修复（历史：当时未上板）
 
 接 fbf7359b，启动前 HEAD/status/进程复核；原21项无关修改保持，没有活动构建/
 设备实验被中断。上一 goal 回合为实板集成/证据提交进展，非等待或完成声明。
