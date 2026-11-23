@@ -424,6 +424,12 @@ def main():
                       'event_map_audit':m.get('event_map_audit',False),
                       'iob_parent_loss_audit':m.get('iob_parent_loss_audit',False),
                       **coordinator_revisions(m),'identity_scope':'expected installed image; not device readback'}
+        # Only this declared composition needs the extra private source-arm
+        # identity at capture admission. Preserve legacy expected JSON when
+        # absent; never invent values for a missing/invalid build declaration.
+        if m.get('pcm_idle_cancel_observation_version',0):
+            expected[sn].update({k:m.get(k) for k in (
+                'pcm_idle_cancel_observation_version','pcm_source_release_version','pcm_source_arm_version')})
     if a.periodic_body_capture:
         for sn,record in expected.items():
             build=builds[sn];raw=(build/'manifest.json').read_bytes();meta=json.loads(raw)

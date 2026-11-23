@@ -64,6 +64,34 @@ class IdleTimeoutEvidence(unittest.TestCase):
             with patch.object(sys,'argv',['build','bad',*[a for a in argv if a!=removed]]),contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit):build_audio.main()
 
+    def test_real_capture_copies_exact_declared_composition_before_device_open(self):
+        import control_campaign as c
+        from test_periodic_body_capture import frozen
+        import contextlib,io,json,sys,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        for missing in (None,'pcm_idle_cancel_observation_version','pcm_source_arm_version'):
+            with tempfile.TemporaryDirectory() as directory:
+                root=Path(directory);paths,_=frozen(root)
+                for node,path in enumerate(paths,1):
+                    p=Path(path)/'manifest.json';m=json.loads(p.read_text());m.update(self.cancel_build(node),control_node=node)
+                    if missing:m.pop(missing,None)
+                    p.write_text(json.dumps(m))
+                argv=['campaign','model-only','--node1-build',paths[0],'--node2-build',paths[1],
+                      '--periodic-body-capture','--seconds','40']
+                with patch.object(c,'ROOT',root),patch.object(sys,'argv',argv),\
+                     patch.object(c,'Session',side_effect=RuntimeError('MODEL: no device IO')) as session,\
+                     patch.object(c,'analyze',return_value={'pass':False}),\
+                     contextlib.redirect_stdout(io.StringIO()),contextlib.redirect_stderr(io.StringIO()):
+                    if missing:
+                        with self.assertRaises(SystemExit):c.main()
+                        session.assert_not_called()
+                    else:
+                        self.assertEqual(c.main(),1);session.assert_called_once()
+                        m=json.loads((root/'artifacts/ws63-audio/model-only/campaign.json').read_text())
+                        for v in m['expected_boards'].values():
+                            self.assertEqual([v[k] for k in ('pcm_idle_cancel_observation_version','pcm_source_release_version','pcm_source_arm_version')],[1,2,1])
+
     def test_closed_guard_is_not_media_success(self):
         r=idle_observation(ROW,9,1);self.assertTrue(r['observation_pass']);self.assertTrue(r['exercised']);self.assertFalse(r['full_acceptance'])
     def test_unexercised_is_explicit(self):

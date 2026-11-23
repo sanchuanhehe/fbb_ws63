@@ -3206,3 +3206,14 @@ G305/T301的A→B、G301/T305的B→A，每端两段名义3s/40s仅观察/0retry
 新增测试实际执行该CMake片段，缺normal STOP/event/source/arm依赖及原strict RX/
 prepared/source-slack逐项拒绝，旧单独CANCEL仍允许。38相关工具测试通过，原3项C
 结果不变；r1 CLI/r2配置拒绝都不写成SDK成功，接续r3构建。仍未开始本次硬件矩阵。
+
+本固定矩阵实际执行到A轮1后，B轮2的采集CLI在打开串口/发送采集复位之前拒绝：
+control_campaign的显式字段列表漏传manifest已有的组合/release/arm版本。原A轮总体FAIL、
+B轮exit2和原driver停止状态不改；两板已按原构建/flash receipt补齐资源静止/CPU恢复。
+B烧录自启动期间的活动没有选定UART，源时长和交付不能推断为0，也不能作正式B结果。
+将三个字段仅在manifest显式声明该组合时原值传入expected_boards；不补默认值伪造
+声明，旧A/历史JSON不增字段。新增真实capture入口测试穿过该字段列表，缺声明/缺arm
+在任何Session/设备操作前仍拒绝。39相关工具通过，生产C和冻结A/B字节不变。
+修复后另行冻结剩余B/B/A预定映射，保留原中止矩阵；首个B复用当前已写映像并完整
+回读，不再次烧录。不是失败媒体轮重试或追加成功样本：此前B正式采集尚未启动，
+任何真实native/media故障仍终止后续。原四槽目标/每槽两段名义3s/0通信重试不改变。
