@@ -29,6 +29,13 @@ static audio_result platform_transmit(void *u,uint32_t gen,uint32_t ticket,const
 #endif
 
 static uint8_t initialized;
+#ifdef WS63_AUDIO_PCM_CORE_DISPATCH
+audio_result ws63_audio_source_dispatch(const audio_context *context,uint32_t generation,uint32_t ticket,uint64_t at)
+{
+    if(context!=&instance)return AUDIO_E_CONTEXT;
+    return ws63_native_work_source_dispatch(generation,ticket,at);
+}
+#endif
 static uintptr_t platform_lock(void *user) { (void)user; return osal_irq_lock(); }
 static void platform_unlock(void *user, uintptr_t key) { (void)user; osal_irq_restore((unsigned int)key); }
 static int platform_isr(void *user) { (void)user; return osal_in_interrupt(); }

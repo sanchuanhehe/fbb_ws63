@@ -3,6 +3,15 @@
 #define main retained_backend_models
 #include "test_session_backend.c"
 #undef main
+#ifdef WS63_AUDIO_PCM_CORE_DISPATCH
+extern audio_result ws63_audio_source_dispatch(const audio_context *,uint32_t,uint32_t,uint64_t);
+static unsigned dispatch_forwarded;
+audio_result ws63_native_work_source_dispatch(uint32_t gen,uint32_t ticket,uint64_t at)
+{
+    assert(gen==context->generation && ticket==77 && at==now);++dispatch_forwarded;
+    return AUDIO_E_BUSY; /* preserve diagnostic result, never a media decision */
+}
+#endif
 #if defined(WS63_AUDIO_PCM_POST_PHASES) && defined(WS63_AUDIO_PCM_BODY_TASK_SERVICE)
 #include "ws63_native_work.h"
 #include "receive_budget_fixture.h"
@@ -55,6 +64,11 @@ int main(int argc,char **argv)
     assert(audio_ws63_init_policy(&cb,AUDIO_SECURITY_PLAINTEXT_EXPERIMENT,&context)==AUDIO_OK);
 #endif
     assert(audio_ws63_host_attach(0,1)==AUDIO_OK);establish(0);start(0);
+#ifdef WS63_AUDIO_PCM_CORE_DISPATCH
+    assert(ws63_audio_source_dispatch(NULL,context->generation,77,now)==AUDIO_E_CONTEXT && !dispatch_forwarded);
+    assert(ws63_audio_source_dispatch((const audio_context *)(uintptr_t)1,context->generation,77,now)==AUDIO_E_CONTEXT && !dispatch_forwarded);
+    assert(ws63_audio_source_dispatch(context,context->generation,77,now)==AUDIO_E_BUSY && dispatch_forwarded==1);
+#endif
     audio_stream_handle h,rh;assert(audio_get_streams(context,&h,&rh)==AUDIO_OK);
     audio_source_credit_observation c;
     assert(audio_ws63_host_collect_retired(h.generation,NULL)==AUDIO_E_ARGUMENT);

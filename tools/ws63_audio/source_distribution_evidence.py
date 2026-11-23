@@ -458,14 +458,16 @@ def dispatch_linked(build):
     from kernel_context_evidence import image_layout,selected_functions
     from relay_budget_evidence import _sites
     build=Path(build);layout=image_layout(build);asm=(build/'linked.asm').read_text()
-    names=('tx_poll','ws63_native_work_source_dispatch')
+    names=('tx_poll','ws63_audio_source_dispatch','ws63_native_work_source_dispatch')
     actual=[]
     for n in names:
         found=[v['name'] for v in layout['functions'] if re.fullmatch(re.escape(n)+r'(?:\.(?:isra|constprop|part)\.\d+)?',v['name'])]
         if len(found)!=1:raise ValueError('one actual dispatch FUNC required: '+n)
         actual.append(found[0])
-    code=selected_functions(layout,asm,actual);hook=code[actual[1]]['instructions']
+    code=selected_functions(layout,asm,actual);hook=code[actual[2]]['instructions']
     checks=dict(actual_core_hook_once=len(_sites(code[actual[0]]['instructions'],actual[1]))==1,
+        platform_forward_once=len(_sites(code[actual[1]]['instructions'],actual[2]))==1,
+        platform_no_clock_alloc_queue=not any(op=='jalr' or re.search(r'<[^>]*(?:tcxo|printk|alloc|Event|timer_|notify|fsm_event)[^>]*>',arg) for _,op,arg in code[actual[1]]['instructions']),
         hook_no_clock_alloc_queue_callback=not any(op=='jalr' or re.search(r'<[^>]*(?:tcxo|printk|alloc|Event|timer_|notify|fsm_event)[^>]*>',arg) for _,op,arg in hook),
         hook_lock=bool(_sites(hook,'__wrap_osal_irq_lock')) and bool(_sites(hook,'__wrap_osal_irq_restore')))
     if not all(checks.values()):raise ValueError('core dispatch selected witness '+repr(checks))

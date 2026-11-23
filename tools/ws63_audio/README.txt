@@ -1,7 +1,7 @@
 2026-11-23 existing core TX dispatch boundary (default OFF)
   Add --pcm-core-dispatch to the exact retained normal-STOP BODY/source/core
   recipe. Requires paired normal STOP, native event/CANCEL evidence. Reuses
-  core tx_poll dispatch clock before lending PCM, only same source ticket/post
+  core tx_poll dispatch clock before lending PCM, owned WS63 public context only, same source ticket/post
   first4 per stream. No new clock/queue/media policy; bounded record costs remain.
   Manifest pcm_core_dispatch_version1; CYCLE_CORE_DISPATCH v1 only after retire.
   Existing source_distribution_evidence dispatch_policy/dispatch_observation

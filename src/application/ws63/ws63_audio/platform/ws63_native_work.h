@@ -1,6 +1,10 @@
 #ifndef WS63_NATIVE_WORK_H
 #define WS63_NATIVE_WORK_H
 #include "ws63_audio.h"
+#ifdef WS63_AUDIO_PCM_CORE_DISPATCH
+/* Existing TX dispatch clock, exact active source job/slot only. */
+audio_result ws63_native_work_source_dispatch(uint32_t generation,uint32_t ticket,uint64_t dispatch);
+#endif
 #define WS63_WORK_PUBLICATION_TOKEN_VERSION 1u
 #if defined(WS63_AUDIO_PCM_IDLE_TIMEOUT) && (!defined(WS63_AUDIO_PCM_RELAY_SOURCE) || !defined(WS63_AUDIO_PCM_R1_FAILURES) || !defined(WS63_AUDIO_PCM_BODY_TASK_SERVICE) || !defined(WS63_AUDIO_PCM_SOURCE_PRIORITY))
 #error "Idle timeout guard requires the existing serialized relay, deadline and flush epilogue"
@@ -270,10 +274,6 @@ _Static_assert(sizeof(ws63_source_core_entry)<=224,"bounded source metadata,not 
  * old stamp. No clock/notification/media decision; failures do not alter TX. */
 audio_result ws63_native_work_source_core_entry(uint32_t generation,uint64_t entry,audio_result result);
 audio_result ws63_native_work_source_core_read(uint32_t parent,uint32_t generation,ws63_source_core_entry *);
-#ifdef WS63_AUDIO_PCM_CORE_DISPATCH
-/* Existing TX dispatch clock, exact active source job/slot only. */
-audio_result ws63_native_work_source_dispatch(uint32_t generation,uint32_t ticket,uint64_t dispatch);
-#endif
 #endif
 #endif
 typedef struct {

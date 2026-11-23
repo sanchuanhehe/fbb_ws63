@@ -5,7 +5,7 @@
 #ifdef WS63_AUDIO_PCM_CORE_DISPATCH
 /* Diagnostic only: reuse the existing core clock, before lending the input.
  * The work owner records a bounded same-ticket prefix, never a TX decision. */
-extern audio_result ws63_native_work_source_dispatch(uint32_t,uint32_t,uint64_t);
+extern audio_result ws63_audio_source_dispatch(const audio_context *,uint32_t,uint32_t,uint64_t);
 #endif
 
 uint16_t audio_pool_capacity(void) { return AUDIO_MAX_SDU; }
@@ -851,7 +851,7 @@ static void tx_poll(audio_context *c)
                 }
                 uint32_t ticket=s->ticket, gen=s->generation;
 #ifdef WS63_AUDIO_PCM_CORE_DISPATCH
-                (void)ws63_native_work_source_dispatch(gen,ticket,dispatch);
+                (void)ws63_audio_source_dispatch(c,gen,ticket,dispatch);
 #endif
                 unlock(c,k);
                 audio_result r = c->backend.transmit(c->backend.user,gen,ticket,s->data,c->format.sdu_bytes,s->deadline_us);

@@ -3557,3 +3557,13 @@ recheck.json、两份旧FAIL重放、命令/实际C二进制/flags/link和软件
 轮次/新RF/校准E2E。CPU频率尚无本机可用入口的完整证据；RF/TCXO时钟定义不能当作
 CPU频率，未写不明时钟寄存器。下一直接双SDK，冻结两角色各1轮两段3s源/40s观察/
 0retry实板，first real safety failure停止，原质量FAIL不改；不追加无关软件矩阵。
+
+
+冻结前补充：r1双SDK已exit0，final call witness通过，但尚未烧录。审查发现core诊断
+入口还需绑定本机唯一公开audio_context，避免同Host另一context的同generation/
+ticket被误采。现在core传入context，由ws63_platform仅允许&instance转交原native
+记录器；任务/parent/stream/ticket/post/phase验证仍保留，无跨实例全局指针替代。
+新增实际platform测试拒绝NULL/非所属context且不调用记录器，所属context保留记录器
+拒绝结果、不影响媒体。私有声明最初位于source-only条件内导致独立platform模型编译
+拒绝，修正声明位置、未放宽SDK owner guard；原失败保留。5项实际C消毒器通过。
+两r1映像/初稿freeze保留为未烧录审查产物；修正后重建r2再冻结，不能沿用旧哈希。

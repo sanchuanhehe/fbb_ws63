@@ -7,8 +7,9 @@ static unsigned reentry_checked;
 static unsigned dispatch_calls;
 static uint64_t last_dispatch;
 static uint32_t dispatch_generation,dispatch_ticket;
-audio_result ws63_native_work_source_dispatch(uint32_t gen,uint32_t ticket,uint64_t stamp)
+audio_result ws63_audio_source_dispatch(const audio_context *context,uint32_t gen,uint32_t ticket,uint64_t stamp)
 {
+    assert(context && context->generation==gen && context->polling);
     ++dispatch_calls;last_dispatch=stamp;dispatch_generation=gen;dispatch_ticket=ticket;
     return AUDIO_E_CONTEXT; /* diagnostic refusal cannot change media outcome */
 }
