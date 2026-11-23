@@ -1,3 +1,11 @@
+2026-11-24 source-slot v1双SDK r3通过（历史：此时尚未执行新硬件）。d3346d7e/
+e6114775/dba18b18；各493组件Git字节匹配、114实际调用检查、原厂243/99有序成员
+payload不变。SRAM输入175014B(+336)，选定源复制656/生成528B，非完整峰值。
+1667完整消毒器在仅换行前，最终3项再通过；106工具通过，旧FAIL保留。固定两角色
+各1轮/双代名义3s/40s观察/0retry，先新鲜静止与完整回验；不改PCM/无线/时间/credit。
+不是源并发或性能修复；pending保留，仍须端点统计/relay_job/guard所有权迁移。
+当前b61c7ecf及M0～M5/高格式低时延/AUTO继续未完成；详预算文档/冻结配置。
+
 2026-11-24 源slot原子交接/STOP借用屏障软件节点：源身份与PCM/ticket同锁发布，再
 通知Host；私有tag不入wire，复用原公共copy/credit路径。core单调source id跨rearm；
 STOP/RELEASE成功及rearm等待已认领源尝试退出，原超时不强清。端点关闭BUSY正常等待，

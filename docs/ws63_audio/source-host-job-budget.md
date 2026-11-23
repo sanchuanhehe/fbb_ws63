@@ -1,3 +1,35 @@
+2026-11-24 source-slot v1双SDK已完成，冻结两角色有限实板（当时尚未烧录）
+
+实际代码d3346d7e、格式修订e6114775、版本化构造器审计dba18b18。r3两份SDK均
+exit0，PCM实际调用114项分别全通过；各493组件路径/blob与dba18b18完全相同。
+Controller243/Host99有序成员payload与b61c7ecf一致，容器SHA另存。源slot为私有
+元数据，不入wire，不改变标准BODY、MIC或align4；仍为pending串行供给，非并发改善。
+
+node1 signed1753024B SHA 0c407010f2c22cc39b8346e55797584556248497ea36f95259175929ebe9cdfd；
+node2 signed1753152B SHA 1f45cba4c1f8074c73078bb66fb117cc72d13d278efa3e23d6e8bf5f469610cc。
+按实际sector计算应用末端分别0x3dc000/0x3dd000，不沿用旧候选尺寸；均为0x230000
+应用起始，原始0x200000起4MiB备份不覆盖。仅应用烧录，候选可直接保留；309本批不操作。
+
+实际RV32 private constructor→submit.isra.5共享复制帧已查；源复制选定656B、生成
+528B分别计算，不能相加成同一路径。OPEN入口和2960B、实际保留链2928B；组件
+已分配SRAM输入175014B，可写168444B，较b61分别+336B；不是整机RAM/动态峰值。
+实际DWARF stamp40B/TX槽728B/core17488B/source120B，离线布局不写入旧装机地址。
+IRQ、ROM、间接调用和上下文开销未完整封顶，新候选仍须水位与实际静止核查。
+
+完整1667/1667 ASan/UBSan为最后格式换行前版本，最终仅source.c条件通知/return拆行；
+唯一差异逐文件保存，最后3项实际C消毒器再通过。106相关工具通过；旧两轮FAIL JSON
+完整重放相同。r1 GCC警告拒绝、r2旧审计拒绝和手动误选参数均保留，不改成成功历史。
+证据source-slot-sdk-20261124-r{1,2,3}/，SDK-identity.json、stack-node{1,2}/audit.json；
+source-slot-format-20261124-r1及source-slot-stop-full-20261124-r1保存具体命令/边界。
+
+下一configs/pcm-source-slot.json冻结G305/T301→G301/T305各1轮，两代名义3s/40s
+UART观察/0retry，原质量FAIL独立保留；原诊断/内容/native/静止/完整镜像/TaskCB
+失败停止后续槽。保持320B/10ms/60ms/r1/2ms/credit2/PHY/时隙及原优先级。新source
+borrow屏障的精确交错仅软件强制，不把普通硬件启停当作硬件精确边界触发。当前
+b61c7ecf装机和原FAIL保持，先完成新鲜静止/完整代码回验再执行。源endpoint统计/
+relay_job/guard仍待独立任务所有权迁移；不得直接放开pending，也不把本节点作为
+1039收集过期/取钟、标准RF、高格式低时延/AUTO或M0～M5通过。
+
 2026-11-24 source-slot r2真实ELF与版本化构造器审计修订（未烧录）
 
 e6114775的node1 r2已编译/链接，随后旧PCM调用审计仍要求owner直接调用

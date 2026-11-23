@@ -1,3 +1,10 @@
+2026-11-24 source-slot finite regression recipe
+  configs/pcm-source-slot.json pins dba18b18 SDK images and unchanged media/radio
+  settings; G305/T301 then G301/T305 once each, two nominal3s streams/40s UART.
+  New source slot identity and STOP borrows are private, not wire or concurrency.
+  Reuses existing flash/campaign/snapshot/image/task/accounting tools below.
+  SDK/static/model success is not hardware/air or quality acceptance; retain FAIL.
+
 2026-11-24 source-slot v1 / source-attempt retirement
   --pcm-source-owner now declares pcm_source_slot_version=1 for the private
   atomic source stamp and terminal-control source-borrow barrier. No new wire
