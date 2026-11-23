@@ -2248,3 +2248,22 @@ SLE/RF/逐补零/校准E2E/长测及M0～M5继续ACTIVE，完整ROM逆向不是�
   test_acb_timeout test_normal_stop test_periodic_body_psk4m（24项，TCM-binding日志）。
 原3项C命令在host-driver.py/host-tests.json；两SDK的原exit及纠正审计分别在
 sdk-builds.json、SDK-final-ELF.json，不把node1原审计拒绝改写为原流程exit0。
+
+2026-11-23 全量关键路径分账（复用上述两轮，新增硬件0）：现有source分布与core
+入口已对同parent/stream/STOP代次、generated/jobs/complete逐项闭合，首次合并其
+总和而不拼接不同样本的max。source_distribution_evidence的显式--budget-partition
+保留原六段/原whole callback，分成due→TX drain return及其后→Host exit。TX drain
+包括后端拒绝，绝不是native publication或安全退休。本工具不产出新的预算通过。
+八段均值critical3346.3～3868.7us，tail558.9～936.9us；即使扣除tail，前段平均仍
+超过声明3000us，不能把现有overrun全部解释为测量终点太晚。均值不能充当WCET或
+据此给每帧判过期/成功；不得把HANDOFF500直接与core段比较。
+同一16条有clock bracket的源前缀，以集合容斥给IRQ/away重叠上下界，保留最大IRQ/
+最大task区间交集约束，不假设互斥。outside-recorded-IRQ-and-away的均值下/上界
+697.94/873.13us；包括未括住的hook尾部/观测，不能称纯CPU，更不能代表全2410帧。
+原生bt_thread_handle入口0x14d368是当前ELF的实际FUNC；旧编号6不命名成crypto worker，
+同轮实际worker_tid11、owner6仅指创建者。禁止凭这些驻留就盲降Controller线程优先级。
+67项相关工具测试通过。一次新反例误把合法短max区间当非法的fixture失败保留，
+改为反向区间后通过；生产数学/校验未为通过反例放宽。两份正常reader完整JSON重放
+与原解析结果相同，原质量2/2 FAIL及event477 CANCEL UNKNOWN不改。未重编SDK或复位。
+证据source-budget-partition-20261123-r1，summary/round-*-with-residency.json与原始
+reader/源文件SHA及命令齐全。此分账用于下一实际优化选点，不是新增成功接口。

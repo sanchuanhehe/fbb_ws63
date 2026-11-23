@@ -247,4 +247,137 @@ class CoreEntryTests(unittest.TestCase):
         for v in (True,2,-1,'1',None):
             with self.assertRaises(ValueError):core_policy(dict(b,pcm_source_core_entry_version=v))
 
+class ResidencyBoundsTests(unittest.TestCase):
+    def fixture(self,irq=400,away=500):
+        return dict(cost_measured=True,cost_window=dict(begin_us=1000,end_us=2000,outer_IRQ_us=irq,
+            task_away_us=away,maximum_IRQ=dict(begin_us=1100,end_us=1500),
+            maximum_task=dict(begin_us=1400,end_us=1900)))
+
+    def observe(self,r):
+        from source_distribution_evidence import residency_bounds
+        return residency_bounds(r)
+
+    def test_saved_intersection_narrows_without_adding_marginals_as_disjoint(self):
+        r=self.fixture();before=copy.deepcopy(r);q=self.observe(r)
+        self.assertEqual(r,before);self.assertTrue(q['available'])
+        self.assertEqual(q['intersection_us'],dict(lower=100,upper=400))
+        self.assertEqual(q['union_us'],dict(lower=500,upper=800))
+        self.assertEqual(q['outside_recorded_IRQ_and_away_us'],dict(lower=200,upper=500))
+        self.assertFalse(q['CPU_time_proven']);self.assertFalse(q['exact_total_intersection_proven'])
+
+    def test_inclusive_sum_can_exceed_scope_without_negative_residual(self):
+        r=self.fixture(700,600);r['cost_window']['maximum_IRQ'].update(begin_us=1000,end_us=1700)
+        r['cost_window']['maximum_task'].update(begin_us=1400,end_us=2000);q=self.observe(r)
+        self.assertTrue(q['available']);self.assertEqual(q['intersection_us'],dict(lower=300,upper=600))
+        self.assertEqual(q['outside_recorded_IRQ_and_away_us'],dict(lower=0,upper=300))
+
+    def test_zero_and_unmeasured_are_distinct(self):
+        r=self.fixture(0,0)
+        for k in ('maximum_IRQ','maximum_task'):r['cost_window'][k]=dict(begin_us=0,end_us=0)
+        q=self.observe(r);self.assertTrue(q['available'])
+        self.assertEqual(q['outside_recorded_IRQ_and_away_us'],dict(lower=1000,upper=1000))
+        q=self.observe(dict(cost_measured=False,cost_window=None));self.assertFalse(q['available'])
+        self.assertEqual(q['reason'],'UNMEASURED');self.assertNotIn('window_us',q)
+
+    def test_bad_window_totals_and_maxima_never_mint_a_bound(self):
+        for k,v in (('begin_us',0),('end_us',999),('outer_IRQ_us',1001),('task_away_us',-1),
+                    ('outer_IRQ_us',True),('task_away_us',2**64)):
+            r=self.fixture();r['cost_window'][k]=v
+            with self.subTest(key=k):self.assertFalse(self.observe(r)['available'])
+        for owner in ('maximum_IRQ','maximum_task'):
+            for k,v in (('begin_us',999),('end_us',2001),('end_us',1000),('begin_us',True)):
+                r=self.fixture();r['cost_window'][owner][k]=v
+                with self.subTest(owner=owner,key=k):self.assertFalse(self.observe(r)['available'])
+        r=self.fixture(0,500);self.assertFalse(self.observe(r)['available'])
+        r=self.fixture(399,500);self.assertFalse(self.observe(r)['available'])
+
+
+class BudgetPartitionTests(unittest.TestCase):
+    def fixture(self):
+        from source_distribution_evidence import core_observation
+        b,p,s,w,t=SourceDistributionTests().fixture()
+        for row in b:row.update(complete=5,partial=0,total_us=10500)
+        for row in p:
+            value=(row['phase']+1)*100
+            row.update(count=5,sum_us=value*5)
+            for j in range(8):row['b'+str(j)]=5 if row['b'+str(j)] else 0
+        dist=observation(SourceDistributionTests().encode(b,p,s),w,t,1)
+        cb,cp,cw,_=CoreEntryTests().fixture()
+        core=core_observation(CoreEntryTests().encode(cb,cp),cw,dist,1)
+        self.assertTrue(dist['complete_population'] and core['complete_population'])
+        return dict(source_distribution=dist,source_core_entry=core,
+            streams=[dict(generation=i+1,generated=5) for i in range(2)])
+
+    def observe(self,f):
+        from source_distribution_evidence import budget_partition
+        return budget_partition(f)
+
+    def test_exact_sums_do_not_add_marginal_maxima_or_mint_budget_verdict(self):
+        f=self.fixture();before=copy.deepcopy(f);q=self.observe(f)
+        self.assertEqual(f,before);self.assertTrue(q['observation_pass'])
+        for r in q['records']:
+            self.assertEqual(r['due_to_TX_drain_return'],dict(sum_us=7000,mean_us=1400))
+            self.assertEqual(r['TX_drain_return_to_Host_exit'],dict(sum_us=3500,mean_us=700))
+            self.assertEqual(sum(r['sum_us'].values()),r['whole_job']['sum_us'])
+        for k in ('joined_extrema_available','per_job_budget_verdict_available','native_publication_proven',
+                  'CPU_bound','causation_proven','full_acceptance'):self.assertFalse(q[k])
+
+    def test_incomplete_missing_and_failed_original_populations_are_not_estimates(self):
+        for owner in ('source_distribution','source_core_entry'):
+            for k in ('observation_pass','complete_population'):
+                f=self.fixture();f[owner][k]=False
+                with self.subTest(owner=owner,key=k):self.assertFalse(self.observe(f)['observation_pass'])
+            f=self.fixture();f.pop(owner);self.assertFalse(self.observe(f)['observation_pass'])
+            f=self.fixture();f[owner]['records'].pop();self.assertFalse(self.observe(f)['observation_pass'])
+
+    def test_owner_counts_and_order_must_match_for_each_STOP(self):
+        for owner in ('source_distribution','source_core_entry'):
+            for k,v in (('parent',8),('generation',2),('index',1),('jobs',4),('complete',4),
+                        ('parent',True),('jobs',True),('invalid',1),('partial',1),('saturated',1),('irq',1),('result',-3)):
+                f=self.fixture();f[owner]['records'][0]['budget'][k]=v
+                with self.subTest(owner=owner,key=k,value=v):self.assertFalse(self.observe(f)['observation_pass'])
+        for k,v in (('generation',2),('generated',4),('generated',True)):
+            f=self.fixture();f['streams'][0][k]=v;self.assertFalse(self.observe(f)['observation_pass'])
+        f=self.fixture();f['source_core_entry']['records'].reverse();self.assertFalse(self.observe(f)['observation_pass'])
+
+    def test_negative_tail_and_invalid_sums_are_rejected_without_partial_success(self):
+        for k,v in (('before_sum',2501),('core_sum',2**64),('before_sum',-1),('core_sum',True),('extra_clocks',1)):
+            f=self.fixture();f['source_core_entry']['records'][0]['budget'][k]=v
+            with self.subTest(key=k):self.assertFalse(self.observe(f)['observation_pass'])
+        for k,v in (('phase',1),('count',4),('sum_us',-1),('sum_us',2**64),('irq',1)):
+            f=self.fixture();f['source_distribution']['records'][0]['phases'][0][k]=v
+            with self.subTest(key=k):self.assertFalse(self.observe(f)['observation_pass'])
+        f=self.fixture();f['source_distribution']['records'][0]['budget']['total_us']+=1
+        self.assertFalse(self.observe(f)['observation_pass'])
+        f=self.fixture();f['source_distribution']['records'][1]['phases'].pop()
+        q=self.observe(f);self.assertFalse(q['observation_pass']);self.assertFalse(q['full_population'])
+        self.assertEqual(len(q['records']),1)  # first scope retained as data,never whole-proof
+
+    def test_explicit_CLI_partition_requires_complete_populations_and_keeps_original_FAIL(self):
+        from source_distribution_evidence import main
+        policy=dict(pcm_source_distribution_version=1,pcm_body_restart_version=1,
+            pcm_relay_source_version=1,pcm_post_phase_version=1,pcm_source_job_version=2)
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);tool=root/'frozen.py';tool.write_bytes(b'fixed reader fixture\n')
+            manifest=dict(periodic_observer_tools={'frozen.py':hashlib.sha256(tool.read_bytes()).hexdigest()},
+                expected_boards={s:dict(policy,build='fixture',image_sha256='0'*64) for s in ('A','B')})
+            (root/'campaign.json').write_text(json.dumps(manifest))
+            original={'pass':False,'boards':{}}
+            for i,sn in enumerate(('A','B')):
+                f=self.fixture()
+                for s in f['streams']:s['actual_source_span_us']=3000000
+                original['boards'][sn]=dict(node=i+1,role=i,build_manifest_sha256='1'*64,
+                    timing=CriticalSourcePathTests().fixture(),selection={},formal=f)
+            for bad in (False,True):
+                result=copy.deepcopy(original)
+                if bad:result['boards']['B']['formal']['source_core_entry']['complete_population']=False
+                (root/'control-result.json').write_text(json.dumps(result));output=root/f'partition-{bad}.json'
+                with patch('sys.argv',['source_distribution_evidence',str(root),'--output',str(output),'--budget-partition']),\
+                     patch('service_timing_evidence.periodic_body_capture',return_value=result):
+                    self.assertEqual(main(),1 if bad else 0)
+                q=json.loads(output.read_text());self.assertEqual(q['version'],2)
+                self.assertEqual(q['observation_pass'],not bad);self.assertFalse(q['original_quality_pass'])
+                self.assertEqual(q['new_hardware_rounds'],0);self.assertFalse(q['full_acceptance'])
+
+
 if __name__=='__main__':unittest.main()

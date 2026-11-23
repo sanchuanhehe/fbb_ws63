@@ -246,6 +246,102 @@ def critical_path(timing):
         full_population=False,CPU_bound=False,physical_bound_verified=False,causation_proven=False,full_acceptance=False)
 
 
+def residency_bounds(record):
+    """Inclusion/exclusion for measured clock brackets, never pure CPU time.
+
+    Only the maximum IRQ and task intervals have saved endpoints. Their
+    intersection constrains the unknown intersection of the two total sets.
+    Unbracketed hook tails and other observation work remain in the residual.
+    """
+    if record.get('cost_measured') is not True:
+        return dict(available=False,reason='UNMEASURED',full_acceptance=False)
+    errors=[];out={}
+    try:
+        c=record['cost_window'];begin=c['begin_us'];end=c['end_us']
+        irq=c['outer_IRQ_us'];away=c['task_away_us']
+        if any(type(v) is not int or not 0<=v<2**64 for v in (begin,end,irq,away)) or not 0<begin<end:
+            raise ValueError('original bounded clock window required')
+        wall=end-begin
+        if max(irq,away)>wall:raise ValueError('inclusive residency exceeds window')
+        intervals=[]
+        for key,total in (('maximum_IRQ',irq),('maximum_task',away)):
+            m=c[key];a=m['begin_us'];b=m['end_us']
+            if any(type(v) is not int or not 0<=v<2**64 for v in (a,b)):
+                raise ValueError('bounded original maximum interval required')
+            if total:
+                if not begin<=a<b<=end or b-a>total:raise ValueError('maximum interval outside original total/window')
+            elif a or b:raise ValueError('empty total borrows a maximum interval')
+            intervals.append((a,b))
+        known=max(0,min(v[1] for v in intervals)-max(v[0] for v in intervals)) if irq and away else 0
+        lower=max(0,irq+away-wall,known);upper=min(irq,away)
+        if lower>upper:raise ValueError('inconsistent overlap bounds')
+        out=dict(window_us=wall,inclusive_IRQ_us=irq,inclusive_other_task_us=away,
+            saved_maximum_intersection_us=known,intersection_us=dict(lower=lower,upper=upper),
+            union_us=dict(lower=irq+away-upper,upper=irq+away-lower),
+            outside_recorded_IRQ_and_away_us=dict(lower=wall-irq-away+lower,upper=wall-irq-away+upper))
+    except (ValueError,KeyError,TypeError) as error:errors.append(str(error))
+    return dict(available=not errors,errors=errors,**out,CPU_time_proven=False,
+        exact_total_intersection_proven=False,full_acceptance=False,
+        scope='set bounds inside original saved clock window;not pure CPU,busywait attribution,whole-source scope or WCET')
+
+
+def budget_partition(formal):
+    """Exact same-population sums. Marginal maxima cannot bound joined jobs.
+
+    TX drain returns on accepted AND rejected submissions. Its endpoint is
+    neither native publication nor safe retirement. Preserve the original
+    whole callback total; no shorter-path budget/quality verdict is minted.
+    """
+    records=[];errors=[]
+    try:
+        distribution=formal['source_distribution'];core=formal['source_core_entry'];streams=formal['streams']
+        if any(q.get('observation_pass') is not True or q.get('complete_population') is not True
+               for q in (distribution,core)):
+            raise ValueError('two complete independently validated populations required')
+        if any(len(q)!=2 for q in (distribution['records'],core['records'],streams)):
+            raise ValueError('exactly two STOP populations required')
+        for i,(d,c,s) in enumerate(zip(distribution['records'],core['records'],streams)):
+            b=d['budget'];k=c['budget'];phases=d['phases'];n=b['jobs']
+            def unsigned(value,bits):
+                return type(value) is int and 0<=value<2**bits
+            if any(not unsigned(b[x],32) or not unsigned(k[x],32) or b[x]!=k[x] for x in ('index','parent','generation','jobs','complete')) or \
+                    b['index']!=i or not b['parent'] or not b['generation'] or not n or n!=b['complete'] or \
+                    not unsigned(s['generation'],32) or not unsigned(s['generated'],32) or \
+                    s['generation']!=b['generation'] or s['generated']!=n:
+                raise ValueError('same owner and full generated population required')
+            if any(b[x] or k[x] for x in ('partial','invalid','saturated','irq')) or \
+                    b['result'] or k['result'] or k['extra_clocks']:
+                raise ValueError('clean complete original budgets required')
+            if len(phases)!=6:raise ValueError('six original phase sums required')
+            sums=[]
+            for j,p in enumerate(phases):
+                if any(p[x]!=v for x,v in dict(index=i,parent=b['parent'],generation=b['generation'],phase=j,count=n,irq=0).items()) or \
+                        not unsigned(p['sum_us'],64):
+                    raise ValueError('same phase population/order/range required')
+                sums.append(p['sum_us'])
+            if not unsigned(b['total_us'],64) or sum(sums)!=b['total_us'] or \
+                    not unsigned(k['before_sum'],64) or not unsigned(k['core_sum'],64):
+                raise ValueError('bounded exhaustive original sums required')
+            flush_remainder=sums[4]-k['before_sum']-k['core_sum']
+            if flush_remainder<0:raise ValueError('core intervals exceed same flush population')
+            critical=sum(sums[:4])+k['before_sum']+k['core_sum']
+            tail=flush_remainder+sums[5]
+            assert critical+tail==b['total_us']
+            parts=dict(zip(PHASES[:4],sums[:4]),backend_to_core_entry=k['before_sum'],
+                core_entry_to_TX_drain_return=k['core_sum'],TX_drain_to_flush_return=flush_remainder,
+                flush_to_Host_exit=sums[5])
+            records.append(dict(index=i,parent=b['parent'],generation=b['generation'],jobs=n,
+                sum_us=parts,mean_us={key:value/n for key,value in parts.items()},
+                due_to_TX_drain_return=dict(sum_us=critical,mean_us=critical/n),
+                TX_drain_return_to_Host_exit=dict(sum_us=tail,mean_us=tail/n),
+                whole_job=dict(sum_us=b['total_us'],mean_us=b['total_us']/n)))
+    except (ValueError,KeyError,TypeError,ZeroDivisionError) as error:errors.append(str(error))
+    return dict(version=1,records=records,errors=errors,observation_pass=not errors,
+        full_population=not errors,joined_extrema_available=False,per_job_budget_verdict_available=False,
+        native_publication_proven=False,CPU_bound=False,causation_proven=False,full_acceptance=False,
+        scope='same-population telescoping sums only;TX drain includes rejected calls;whole callback retained;not native acceptance,retirement,CPU,WCET or quality verdict')
+
+
 def main():
     """Offline replay/join only. No device access, reset, flash or media change."""
     import argparse,hashlib,json
@@ -253,6 +349,7 @@ def main():
     from service_timing_evidence import periodic_body_capture
     p=argparse.ArgumentParser(description='Strict same-source flush/TX critical-path join; no hardware operation')
     p.add_argument('campaign',type=Path);p.add_argument('--output',type=Path,required=True)
+    p.add_argument('--budget-partition',action='store_true',help='also join complete per-STOP source/core population sums;no new budget or quality verdict')
     args=p.parse_args()
     if args.output.exists():p.error('new output path required')
     folder=args.campaign;manifest=json.loads((folder/'campaign.json').read_bytes())
@@ -272,11 +369,21 @@ def main():
         boards[serial]=dict(node=b['node'],native_role=b['role'],build=expected['build'],image_sha256=expected['image_sha256'],
             build_manifest_sha256=b['build_manifest_sha256'],selection=b['selection'],
             source_actual_spans_us=[s['actual_source_span_us'] for s in b['formal']['streams']],critical_path=q)
+        if args.budget_partition:boards[serial]['budget_partition']=budget_partition(b['formal'])
+        if args.budget_partition:
+            boards[serial]['residency_bounds']=[dict(parent=r['parent'],generation=r['generation'],ticket=r['ticket'],
+                source_index=r['source_index'],outcome=r['outcome'],measured=r['cost_measured'],
+                bounds=residency_bounds(r)) for r in q['records']]
     out=dict(version=1,campaign=str(folder.resolve()),campaign_sha256=hashlib.sha256((folder/'campaign.json').read_bytes()).hexdigest(),
         original_result_sha256=hashlib.sha256((folder/'control-result.json').read_bytes()).hexdigest(),
         original_quality_pass=original['pass'],original_observer_replay_identical=True,frozen_observer_files_verified=len(tools),
         boards=boards,observation_pass=all(b['critical_path']['observation_pass'] for b in boards.values()),
         new_hardware_rounds=0,full_acceptance=False,goal_complete=False)
+    if args.budget_partition:
+        out['version']=2
+        out['observation_pass'] &= all(b['budget_partition']['observation_pass'] for b in boards.values())
+        out['observation_pass'] &= all(r['bounds'].get('available') is True for b in boards.values()
+            for r in b['residency_bounds'] if r['measured'])
     with args.output.open('x') as f:json.dump(out,f,indent=2);f.write('\n')
     print(json.dumps(dict(output=str(args.output),observation_pass=out['observation_pass'],original_quality_pass=original['pass'],
         joined=sum(len(b['critical_path']['records']) for b in boards.values()))))

@@ -9378,3 +9378,19 @@ Do not rerun archived hardware drivers in-place or append retries to old plans.
   whole application,selected SRAM,registration and CPU state. The first IRQ
   campaign's old classifier failure is preserved; continuation of only its
   unexecuted original round is SHA-bound in configs/pcm-irq-queue.json.
+
+2026-11-23 same-population source budget partition (read-only Python3)
+  Requires the original campaign/frozen reader inputs and matching retained
+  SDK/build evidence used by the normal periodic report; not a bare UART parser.
+  python3 tools/ws63_audio/source_distribution_evidence.py CAMPAIGN --output NEW.json --budget-partition
+  Replays the complete normal report and checks it equals the original JSON;
+  requires two complete source/core STOP populations,exact owners/counts/sums.
+  Outputs exact due-to-TX-drain and remaining Host sums/means. TX drain includes
+  refusals and is not native publication/retirement. Preserves whole-job totals
+  and original FAIL; no per-job deadline verdict or joined extrema from marginals.
+  Bounded saved cost intersections also report IRQ/away set-overlap bounds;
+  outside-recorded-IRQ-and-away includes hook/observer tails,not pure CPU.
+  Unmeasured is UNKNOWN,not zero. No USB,flash,reset,halt or input mutation.
+  Without this opt-in the original command/result schema remains unchanged.
+  Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_source_distribution_evidence test_irq_queue_evidence test_wake_budget_evidence
+  Evidence/scope: source-host-job-budget.md and source-budget-partition-20261123-r1.
