@@ -2166,3 +2166,21 @@ M0～M5与全部原质量门槛保持ACTIVE。
 补充独立读者严格核原最大IRQ的有效计时范围/原owner/version/errors与completed，
 不能用相同但非法的两条时间记录供队列证明；61项工具通过。两SDK编译/最终审计
 已完成，node1原拒绝和纠正后读者单列，原exit不重写；冻结及硬件待后继小提交。
+
+候选冻结：C/H均对应00c69cca（生产72b08752），各480份快照匹配；Host/Controller
+archive每个成员payload与原ACB候选完全相同。实际两SDK的IRQ Enter/Exit各仍1读钟；
+两个peek无读钟，唯一外调仅自有scratch固定28B memset短路径。注册ROM桩16B与
+0x183924槽已严格核定；100B表必须实际回读，原ELF不伪造其内容。
+静态组件SRAM171946B/RW165376B，比前候选+640B；heap arena186912B（-640），
+selected OPEN2912B/prepare SRAM6542B不变。不是全内存/IRQ栈/CPU或最坏时延界。
+node1 signed fd90aca2f39387af56820d68b3cf127ca1ea427c0be951d215b13d23568b0497，1746432B。
+node2 signed 20827d2e680890a9517107e28d0fe7287377092baa47306093cd6a11abacc0f7，1746496B。
+固定configs/pcm-irq-queue.json：G301/T305后G305/T301各1轮，每端两段名义3s，
+40s只观察，0retry；应用[230000,3db000)，保留候选。只增加本队列metadata；原PCM/
+缓存60/r1/2ms/credit2/无线/源相位及正常DRAIN策略不变，原quality全部保留。原
+native/map/core/content/资源安全故障停止后续轮次；新证据不完整同样不宣称通过。
+每轮整段image/selected SRAM/policy、真实分发表与注册指针读回后再独立关联；
+表的post快照不是过去未变化的证明，冲突保持失败/未知。末次旧候选在CPU running
+状态只读100B表有12非零项、注册指针仍有效，说明退休后可以进行该读回，但不能
+用旧表替新候选取证。正式工具README给出只读命令；原始recipe副作用见各receipt。
+新硬件尚待本冻结提交后执行，不追加下一批模型代替实板；未操作309/E310/LA/外设。

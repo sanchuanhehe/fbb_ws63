@@ -549,3 +549,14 @@ write the authorized application and nRESET. No peer breakpoint/halt,309,RF or
 peripheral operation. Retain firmware; preserve original backup and every failure.
 No spontaneous trigger,PCM,STOP,RF or M0-M5 result is implied by a frozen plan.
 See reconnect-manager.txt latest section and acb-timeout-passive-20261123-r1.
+
+`pcm-irq-queue.json` freezes two role rounds on301/305 for maximum outer GLE
+IRQ head metadata. Same320B/10ms PSK4M/normal DRAIN baseline,2 nominal3s sources
+per endpoint/40s observation/zero retries. First original safety fault or missing
+new evidence stops later rounds; original quality FAILs stay FAIL. No extra
+TCXO/Controller alias or media-policy change. Table is NOBITS in ELF: actual
+100B dispatch table and4B registration readback required with matched image/CPU
+provenance. This JSON is data only; archived explicit flash/campaign recipe DOES
+write application[0x230000,0x3db000) and nRESET. No309,RF or peripheral operation.
+See source-host-job-budget.md latest section. No dispatch-count,CPU/RF/latency
+or overall M0-M5 proof from an index step or a complete observer.
