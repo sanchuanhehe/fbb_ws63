@@ -9461,3 +9461,17 @@ Source release-to-producer diagnostic (2026-11-23):
   Models use kernel/FSM/timer fixtures, not RTOS timing proof. Offline readers and
   builds do not access devices; existing flash/campaign tools burn/reset the
   authorized boards only after current-image resource retirement preflight.
+
+Stopped-media TaskCB readback:
+  python3 tools/ws63_audio/retired_task_owners.py ROUND_JSON PLAN_JSON NEW_OUTPUT
+  Inputs are an existing301/305 round's exact frozen build/flash identities,
+  quiet13-resource receipt and full-image/runtime-code readback. Requires the
+  unthrottled retained relay and paired actual108B TaskCB ABI audit. Uses two
+  fixed coherent halt/read/resume snapshots per board; no reset, flash, memory
+  patch, firmware calls, polling-until-idle or media restart. Output readback.json
+  and raw logs keep native/public media stopped, exact task entries/IDs/priorities,
+  immutable identities and progress of empty work. pending/producing may be0/1
+  only while endpointDONE/PARKED, coreDISCONNECTED, pools0/credit2 and all13 native
+  resources0. Active media, no progress, wrong layout/owner/priority or missing
+  evidence fail. This is not retrospective scheduling cause or PCM acceptance.
+  Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_retired_task_owners

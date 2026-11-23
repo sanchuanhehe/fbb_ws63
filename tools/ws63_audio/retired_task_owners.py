@@ -1,0 +1,122 @@
+"""Two coherent stopped-media TaskCB observations; no reset/flash/app writes.
+
+Requires an existing round's quiet-resource and full-image receipts. Reads the
+same boot with the pinned108B TaskCB layout, halts/resumes each CPU twice, never
+waits/retries until a transient pending/producing bit happens to become zero.
+"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+from periodic_native_snapshot import GDB,HS,ROOT,QUIET,locations,observations,quiet
+
+
+def owner_fields():
+    result=dict(QUIET)
+    result.update({k:"'ws63_native_work.c'::work."+k for k in
+        ('host_tid','producer_tid','have_tid','pending','producing','enabled','publication')})
+    result.update({k:"'ws63_native_work.c'::work.stats."+k for k in ('posted','executed')})
+    result.update(task_array='g_osTaskCBArray',task_count='g_taskMaxNum',
+        endpoint_phase="'audio_pcm_endpoint.c'::endpoint.phase",core_state="'ws63_platform.c'::instance.state")
+    for k in ('tx_used','rx_used','credits'):result[k]="'ws63_platform.c'::instance.stats."+k
+    return result
+
+
+def task_fields(v):
+    base=v['task_array'];count=v['task_count']
+    if type(base) is not int or type(count) is not int or not (0<count<=128 and
+        base%4==0 and 0xa00000<=base<base+count*108<=0xa80000):raise ValueError('bounded pinned TaskCB array required')
+    result={}
+    tids=(v['host_tid'],v['producer_tid'],6)
+    if len(set(tids))!=3 or any(type(t) is not int or not 0<=t<count for t in tids):raise ValueError('three distinct task IDs required')
+    for name,tid in zip(('Host','producer','observed_BT'),tids):
+        result[name+'_state_priority']=dict(address=base+tid*108+4,size=4)
+        result[name+'_ID_entry']=dict(address=base+tid*108+20,size=8)
+    return result
+
+
+def observation(before,after,entries):
+    checks={};tasks={}
+    try:
+        checks['typed_complete']=all(type(v.get(k)) is int and 0<=v[k]<2**64
+            for v in (before,after) for k in owner_fields())
+        checks['native_resources']=quiet(before) and quiet(after)
+        checks['stopped_public_media']=all(v['endpoint_phase'] in (8,9) and v['core_state']==0 and
+            v['tx_used']==v['rx_used']==0 and v['credits']==2 for v in (before,after))
+        immutable=('host_tid','producer_tid','have_tid','enabled','task_array','task_count','endpoint_phase','core_state','credits')
+        checks['stable_identity']=all(before[k]==after[k] for k in immutable) and before['have_tid']==before['enabled']==1
+        checks['bounded_transient_work']=all(v[k] in (0,1) for v in (before,after) for k in ('pending','producing'))
+        checks['empty_work_progress']=all(0<=before[k]<after[k]<2**32 for k in ('posted','executed'))
+        task_fields(before);task_fields(after)
+        for name,tid,priority in (('Host',before['host_tid'],11),('producer',before['producer_tid'],25),('observed_BT',6,1)):
+            sp=after[name+'_state_priority'];ie=after[name+'_ID_entry']
+            if type(sp) is not int or not 0<=sp<2**32 or type(ie) is not int or not 0<=ie<2**64:raise ValueError('typed TaskCB words required')
+            t=dict(tid=ie&0xffffffff,entry=ie>>32,state=sp&0xffff,priority=sp>>16)
+            checks[name]=t['tid']==tid and t['priority']==priority and not t['state']&1 and t['entry']==entries[name]
+            tasks[name]=t
+    except (KeyError,TypeError,ValueError) as error:checks['syntax']=False;checks['error']=str(error)
+    return dict(checks=checks,tasks=tasks,observation_pass=all(v is True for v in checks.values()),
+        scope='Stopped public/native media and progressing empty Host work; pending/producing are not native resources; point TaskCB priorities,not retrospective scheduler cause or PCM acceptance',full_acceptance=False)
+
+
+def _capture(serial,out,layout,label):
+    lines=['init','poll off','set status [catch {','halt 2000','ws63_ap1_sync_dcache','targets WS63.ap1']
+    lines += [f'echo SNAPSHOT_{k}=[read_memory {v["address"]} 8 {v["size"]}]' for k,v in layout.items()]
+    lines += ['} result]','targets WS63.cpu','if {[WS63.cpu curstate] eq "halted"} {resume}',
+        'echo SNAPSHOT_RESUMED=[WS63.cpu curstate]','if {$status != 0} {echo "SNAPSHOT_ERROR $result"}','shutdown']
+    cfg=out/(label+'.tcl');cfg.write_text('\n'.join(lines)+'\n')
+    cmd=[str(HS/'openocd'),'-s',str(HS),'-f','jlink.cfg','-c',f'adapter serial {serial}; adapter speed 4000; gdb_port disabled; tcl_port disabled; telnet_port disabled; set WS63_FLASH 0','-f','ws63.cfg','-f',str(cfg)]
+    with (out/(label+'.log')).open('xb') as log:code=subprocess.run(cmd,stdout=log,stderr=subprocess.STDOUT).returncode
+    raw=(out/(label+'.log')).read_text(errors='replace');values,arrays=observations(raw,layout)
+    report=dict(command=cmd,exit=code,layout=layout,values=values,arrays=arrays,
+        resumed='SNAPSHOT_RESUMED=running' in raw,resources_quiet=quiet(values),full_acceptance=False)
+    (out/(label+'.json')).write_text(json.dumps(report,indent=2)+'\n')
+    if code or not report['resumed'] or not report['resources_quiet'] or 'SNAPSHOT_ERROR' in raw:
+        raise ValueError('capture incomplete/unquiet; retain log,no retry/reset/free')
+    return values
+
+
+def capture_round(receipt,plan_file,output):
+    s=json.loads(Path(receipt).read_text());p=json.loads(Path(plan_file).read_text());out=Path(output).resolve()
+    if not out.is_relative_to(ROOT/'artifacts') or {s['plan']['T'],s['plan']['G']}!={'23121301','23121305'}:
+        raise ValueError('authorized pair and fresh artifact output required')
+    if not all(v is True for v in (s['resources']['resources_quiet'],s['resources']['CPU_resumed'],s['runtime_code']['pass_'])):
+        raise ValueError('existing retired resource/full-image receipts required before target access')
+    out.mkdir(exist_ok=False);report=dict(boards={},complete=False,full_acceptance=False)
+    (out/'driver.py').write_bytes(Path(__file__).read_bytes())
+    def save():(out/'readback.json').write_text(json.dumps(report,indent=2)+'\n')
+    save()
+    for serial,node in ((s['plan']['T'],1),(s['plan']['G'],2)):
+        b=ROOT/p['images'][s['plan']['arm']][node-1]['build'];m=json.loads((b/'manifest.json').read_text())
+        if any(hashlib.sha256((b/k).read_bytes()).hexdigest()!=v for k,v in p['images'][s['plan']['arm']][node-1]['files'].items()):raise ValueError('frozen build identity changed')
+        if type(m.get('pcm_relay_source_version')) is not int or m['pcm_relay_source_version']!=1 or type(m.get('pcm_idle_timeout_version',0)) is not int or m.get('pcm_idle_timeout_version',0)!=0:raise ValueError('unthrottled retained relay required')
+        flash=json.loads((ROOT/s['flashes'][serial]/'metadata.json').read_text())
+        if flash.get('serial')!=serial or flash.get('flash_exit')!=0 or flash.get('reset_exit')!=0 or flash.get('image_sha256')!=m['files']['ws63-audio-sign.bin']['sha256']:raise ValueError('matching flash receipt required')
+        abi=json.loads((b/'tx-irq-cost-link-audit.json').read_text())
+        if not all(abi['checks'].get(k) is True for k in ('actual_task_stride108','actual_task_entry_offset','actual_task_id_offset','actual_task_state_priority')):raise ValueError('paired TaskCB ABI audit required')
+        entries={};syms=(b/'symbols.txt').read_text()
+        for name,symbol in (('Host','schedule_loop'),('producer','audio_task'),('observed_BT','bt_thread_handle')):
+            found=re.findall(r'^([0-9a-f]+)(?: [0-9a-f]+)? [A-Za-z] '+symbol+r'$',syms,re.M)
+            if len(found)!=1:raise ValueError('one actual task entry required')
+            entries[name]=int(found[0],16)
+        d=out/serial;d.mkdir();names=owner_fields();args=[str(GDB),'-batch','-ex','file '+str(b/'ws63-audio.elf')]
+        for e in names.values():args+=['-ex','p/x &'+e,'-ex','p sizeof('+e+')']
+        raw=subprocess.check_output(args,text=True);(d/'gdb-layout.txt').write_text(raw);layout=locations(raw,names)
+        before=_capture(serial,d,layout,'before');after=_capture(serial,d,dict(layout,**task_fields(before)),'after')
+        observed=observation(before,after,entries)
+        report['boards'][serial]=dict(build=str(b),ELF_sha256=m['files']['ws63-audio.elf']['sha256'],
+            abi_audit_sha256=hashlib.sha256((b/'tx-irq-cost-link-audit.json').read_bytes()).hexdigest(),
+            before=before,after=after,observation=observed)
+        save()
+        if not observed['observation_pass']:raise ValueError('owner observation incomplete; no retry or resource override')
+    report['complete']=True;save();return report
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('round',type=Path);p.add_argument('plan',type=Path);p.add_argument('output',type=Path)
+    a=p.parse_args();r=capture_round(a.round,a.plan,a.output);print(json.dumps(dict(complete=r['complete'],full_acceptance=False)));return 0
+
+
+if __name__=='__main__':raise SystemExit(main())

@@ -2664,3 +2664,22 @@ preflight两端原13资源0、公开池/credit和worker退休、CPU恢复。正�
 tools/ws63_audio/configs/pcm-source-release.json：先G301/T305，再G305/T301；两端各两
 段名义3s源/40s仅观察，固定2轮、0retry、首真实故障即停。首触发缺失/驱逐保持未知，
 不借元数据齐全替代原正式交付、消费、生命周期或资源判据，质量FAIL继续保留。
+
+首轮取证中的TaskCB读回修正（不改PCM判据）：旧非一致性AP1逐字段读取恰好采到
+work.pending=1/producing=1，在TaskCB读取之前退出。原日志priority-01.log、原失败
+receipt保留。代码中的producing表示原relay在调用producer之前持有的工作槽，不是
+native资源数；audio_pcm_endpoint_produce在phase!=STREAM时返回，audio_entry的
+一tick空工作循环仍继续。不能按该瞬态认定PCM尚未退休，也不能直接删检查重跑媒体。
+
+同一首轮启动上，先用固定两次一致性halt/read/resume核查两端：endpoint phase8
+(DONE)、core state0(DISCONNECTED)、原13资源0、公开池0/credit2，posted/executed各
+前进10次，TaskCB实际ID/entry及producer25/Host11/BT1全部匹配。再将该方法归入正式
+retired_task_owners.py，6项离线安全边界测试通过（活动媒体/原资源非0/身份、优先级、
+无进展、坏地址和无前置证据仍拒绝），同次启动实际读回完成，计数各再前进9次。
+它不等待producing变0、不改应用内存，不添加PCM重试；停止媒体与空Host工作明确
+分账。原固件/控制结果/质量FAIL不改，TaskCB补证仅接续首轮剩余只读审查。
+
+证据在coherent-owners-01及retired-owner-readback-01。原目录适配的FileNotFoundError
+发生于首个round receipt/烧录之前，原退出和目录修正均保留；首轮PCM只执行一次。
+首轮随后仍因G301原生CANCEL(event/group27、source UNKNOWN)不满足既定all_normal
+而停止，第二轮未执行；任务读回通过不能覆盖这个原生门槛，不能借补证扩大轮数。
