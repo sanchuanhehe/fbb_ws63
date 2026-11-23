@@ -1,7 +1,11 @@
 当前软件节点：D1b1连接请求发布守卫已修复，旧实际C反例失败/当前3 C消毒器和18工具
-通过；SDK调用重入与SDK接受/正式父连接交接分离，阶段3未请求和阶段5拒绝回调不认领。
+通过（代码c175be00）；node1候选/PCM对照两SDK及各484 C/H核验通过，PCM签名与
+已实板2fe node1逐字节相同。新硬件/RF0，node2未重建，未取得新连接/正式PCM证据。
+2323文件封存索引3c1b4d87ecbd709b363014ebde31b13d94258bcd81f65d4c28bd987b5e26cf26，
+SDK-closeout记录正常server广播→父连接及安全/D2会话交接的具体缺口，不是授权阻塞。
+SDK调用重入与SDK接受/正式父连接交接分离，阶段3未请求和阶段5拒绝回调不认领。
 未开启发现与PCM的混合构建，通用server/安全历史/同栈重开及正式PCM衔接仍未完成。
-证据device-connect-publication-software-20261123-r1，SDK/新硬件待验证；当前两板仍保留
+证据device-connect-publication-software-20261123-r1，SDK由以上结果接续、新硬件待验证；最后核实两板仍保留
 2fe75027，旧全部FAIL与claim等待/UNKNOWN/高格式低时延/AUTO/M0～M5继续ACTIVE。
 
 上一实板节点：2fe75027/冻结93b47b88固定两角色2/2完成，0retry，原质量均FAIL。

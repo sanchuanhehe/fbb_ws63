@@ -833,6 +833,12 @@ quarantine the attempt; SDK-call reentrancy remains supported, but cannot report
 parent handoff before SDK acceptance. No new queue or radio owner. Actual C
 counterexample/fixed sanitizer tests: test_device_connect_control; raw evidence
 device-connect-publication-software-20261123-r1. This is not PCM or hardware proof.
+SDK receipt c175be00: node1 candidate build and ordinary PCM-off-control pass;
+484 source C/H per build match Git; PCM signed bytes equal the installed2fe
+node1 image. No new hardware/RF round. Identity/readiness gaps and sealed index:
+device-connect-publication-sdk-20261123-r1. To rebuild the old-C reproducer,
+copy the software evidence to a NEW /tmp directory first; never rewrite sealed
+inputs. Its expected old-C abort is not the fixed test's passing result.
 
 python3 tools/ws63_audio/discovery_evidence.py SAVED_CLIENT_UART --connection-uart
 is read-only. It checks version2 radio retirement, exact selected address and

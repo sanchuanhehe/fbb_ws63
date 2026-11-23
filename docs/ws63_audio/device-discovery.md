@@ -34,6 +34,37 @@ prebind完成后仍在候选校验的阶段，此时sle_connect_remote_device尚
 18工具测试通过；初次只读ccache构建失败及误写测试模块名的ImportError均保存，
 改为禁用cache/正确已有模块后验证，未放宽源码或验收器。SDK/实板另记，不冒充通过。
 
+软件提交c175be00后，两种node1 SDK已串行完成：候选客户端30.102s、普通PCM关闭入口
+对照97.242s，exit0。每份484个组件C/H与该提交blob逐字节匹配；清单分别1074/1186
+文件独立通过。候选连接原21个真实call-site检查通过，但不是新守卫各分支的硬件
+执行证明。客户端signed1572672B SHA-256
+2bde6e4584a27587dab80e0d77ddba4b507a50987fe155ac1a2560b2f6e498db；PCM对照1750016B
+SHA cd30f1d87285fac3c1773df218eec2ed4c61f177f5690522042f87f19ae35e01，**逐字节等于**
+上一实板2fe75027 node1镜像。没有重建node2或将“两种SDK”写成两角色新实板。
+
+本阶段新硬件/RF轮次均0，最后核实的装机仍G301/node2、T305/node1的2fe75027，未做
+新的live设备读回。新客户端暂不烧录：普通PCM广播端仍仅名称，不是D1标准候选；D1
+radio-only广播端又明确把连接视作实验异常，不能充当正常SSAP/音频server。最小解除
+条件是复用D0/D1单owner完成正常server广播终止→父连接交接，再组合已选地址鉴权与
+D2/配置会话；有这些源码/入口工作可继续，不是等待用户授权或把goal标记blocked。
+直接去掉当前编译互斥、把API接受或模型回调写成已通过PCM均不允许。
+
+device-connect-publication-sdk-20261123-r1保存进程终态、SDK-closeout.json/具体就绪缺口、
+两次构建身份、旧C最小反例及既有实板时间复核输入。统一封存2323文件180744514B，
+evidence-index.json SHA-256
+3c1b4d87ecbd709b363014ebde31b13d94258bcd81f65d4c28bd987b5e26cf26；旧core-dispatch
+7265文件索引再次完整通过，原FAIL未改。只读完整性复现：
+
+```sh
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/device-connect-publication-sdk-20261123-r1/evidence-index.json
+```
+
+要复现旧C反例，使用c175be00对应头文件/Clang/LSan环境，先把上述software目录复制到
+全新/tmp目录，再运行副本reproduce-old.py；不要在封存目录内重新编译。该脚本归档
+flags/link/core库，期望旧C SIGABRT并保存exit−6；不是修复后的通过测试。首次脚本
+找不到临时compile_commands的失败也保留，随后使用已保存flags/link且归档core库后
+重现。index方法中的commands是封存前执行记录，不能据此改写已封存输入。
+
 ```sh
 CCACHE_DISABLE=1 cmake --build /tmp/ws63-normal-stop-clang --target test_device_connect_control test_device_discovery_selection test_device_discovery_platform --parallel 2
 ASAN_OPTIONS=detect_leaks=1 ctest --test-dir /tmp/ws63-normal-stop-clang --output-on-failure -R '^(candidate_connection_actual_control_helper_and_callback|sdk_stopped_scan_candidate_identity_and_freshness|sdk_discovery_copy_enable_disable_remove_and_pressure)$'
@@ -41,7 +72,7 @@ PYTHONPATH=tools/ws63_audio python3 -m unittest test_device_connect_evidence tes
 ```
 
 构建目录使用现有AUDIO_SANITIZERS=ON、clang配置；无目录时按上级README/test_host配置。
-以上命令无设备操作。当前已装机2fe75027的两角色原质量FAIL、RF/校准时延/高格式低
+以上命令无设备操作。最后核实装机2fe75027的两角色原质量FAIL、RF/校准时延/高格式低
 时延/AUTO/安全恢复/SLE/长测及M0～M5仍未完成；本次没有将发现竞态合并为PCM迟到根因。
 
 历史范围接续：16b2c50d的单对单无压缩PCM范围矩阵仍为当前契约，goal ACTIVE。
