@@ -3381,3 +3381,56 @@ Git内configs/pcm-rx-wake-drain.json固定ABBA：G305/T301 A→B、G301/T305 B�
 增RX账本完整性，exercised与质量另报，不以cleared/empty_wakes作PCM成功。首真实
 故障停止后续，保留每轮原FAIL。preflight已确认当前G301/node2,T305/node1的A资源
 静止和CPU恢复；下一直接设备执行，不继续叠加模型或其它策略，不操作309/E310。
+
+
+### 2026-11-23 RX空确认实板：真实RELEASE失败停止于3/4
+
+源码9c16f495、审计8a6cebcc、冻结ee107862；两r2 SDK见上一节，未改cache/r1/2ms/
+credit/PCM/无线参数。预置四槽实际只执行前三槽：A G305/T301、B G305/T301、B G301/T305。
+第三轮T305在最终RELEASE等待出现CANCELLED(-9)，原停止门生效，第四A槽未执行；
+无自动重试、无追加媒体。本轮不操作309/E310/LA/I²S。授权继续允许这三板保留应用
+候选，但不以权限扩大为理由继续已停止矩阵。
+
+| 已执行槽 | 源生成 | 正式交付=数字消费 | 补零 | 原质量 |
+|---|---:|---:|---:|---|
+| A G305/T301 | 1204 | 640 | 549 | FAIL |
+| B G305/T301 | 1200 | 574 | 615 | FAIL |
+| B G301/T305 | 1192 | 618 | 562 | FAIL，T305 RELEASE CANCELLED |
+
+总3596=2056UNCONFIRMED+1384本地EXPIRED+156其它TX失败；1832正式=消费，1726补零，
+bad/duplicate0。48个有界正式回调CRC独立重建匹配，不是所有原始PCM或RF/MIC证明。
+每段源完成首末2.986070～3.040134s，40s仅观察。3840事件fence NORMAL不等于空口成功。
+五份正常板端有10条完整STOP archive，19个eligible尾帧全部消费；T305另有故障路径
+last STOP证据，不把缺失正常archive改为正常STOP通过。B四板账本合17368次检查、
+1349次RX确认、2830次保留其它reason、178次陈旧唤醒跳过；rejected/source_mask/
+saturated均0。已实际触发，但ABBA不完整且无一致媒体收益，默认OFF，不推广。
+
+T305正常formal.streams空源于故障报告路径，不能解释为RX0：冻结FAULT_STREAM_HISTORY
+两代完成297/290帧，END累计587生成、455正式/455消费、142补零、bad/duplicate0。
+其8回调CRC也独立匹配；public TX取同次冻结DWARF副本197UNCONFIRMED+317EXPIRED+
+73failed。旧normal验收/legacy source计数失败仍保留。原独立读者三轮重放JSON完全
+一致，未改原FAIL。第三轮diagnostic safe=false也保留；结束资源读回仍明确13资源、
+公开池/credit2、安全worker、整应用/SRAM/TCM、TaskCB及两板CPU恢复均通过。
+
+任务上下文有界只读补证postmortem-termination（同boot、无复位/写入）显示T305
+terminate_received1/failed0，G301 terminate_queued1/acked1，双方资源已退休。T305
+native/channel/backend fault为-fshort-enum原始247，即-9，RELEASE token8/operation5；
+非native event CANCEL27或已证明的map安装故障。它是后来采样点，不证明原始IRQ顺序。
+当前native_channel先单独锁读terminal再无外层锁读两env，合法终止可夹在两次观察间，
+形成terminal旧0+env已消失的CANCELLED。下一用实际C确定性交错回归修复该混合快照，
+不直接把CANCELLED改成功，不放宽终止receipt、ACK、超时和所有权要求。
+
+证据根artifacts/ws63-audio/rx-wake-drain-hardware-20261123-r1：hardware-closeout.json、
+hardware-accounting.json区分五正常报告与一故障历史；原四槽matrix-plan/三个原FAIL、
+SDK r1审计失败、所有UART/映像/回读与软件失败保留。原四完整accounting-driver为未
+执行原型，复现使用partial-accounting-driver.py。索引6189文件607355154B，SHA-256
+6ad9d9b1b2bfd2fc3ec16d57f21066aaf9d4fdfa40c531c9ffa306954afb75a0。只读复现：
+
+```sh
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/rx-wake-drain-hardware-20261123-r1/rx-wake-drain-evidence-index.json
+python3 artifacts/ws63-audio/rx-wake-drain-hardware-20261123-r1/partial-accounting-driver.py
+```
+
+第二条只重写同值派生JSON，不改FAIL。无新RF CRC或唯一TX/RF/RX关联包、无校准E2E。
+原RX0/CANCEL27、UNKNOWN/逐帧补零、Host等待、标准封装责任/第三方、安全恢复/SLE/
+长测、高格式低时延/AUTO及M0～M5继续未完成；本节点不能判完整PCM或通知优化通过。

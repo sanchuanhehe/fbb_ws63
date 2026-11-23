@@ -1,3 +1,13 @@
+当前节点 2026-11-23：冻结ee107862的RX空确认ABBA在第3轮RELEASE CANCELLED停止，3/4执行。
+3596生成=2056退休UNCONFIRMED+1384本地EXPIRED+156其它失败；1832正式=1832消费，
+1726补零，48回调CRC独立匹配；三轮原质量均FAIL，第四轮未执行/0retry，不推广。
+B四板端账本实际确认1349次、跳过178次陈旧唤醒，拒绝/饱和/其它reason误清均0；
+通知行为改善不等于PCM改善。T305的455帧来自冻结故障历史，非缺UART或RX0。
+两板资源/credit/整映像/TaskCB静止读回；保留B G301/node2,T305/node1且CPU恢复。
+下一处理终止receipt与环境存在性分时读取的竞态；晚点同boot补证不是原IRQ顺序证明。
+详source-host-job-budget.md封存节点；高格式低时延/AUTO及M0～M5仍ACTIVE未完成。
+
+历史冻结节点（由以上实板结果接续）：
 当前节点 2026-11-23：9c16f495 RX原子空确认已双SDK/实际ELF核查，冻结ABBA待实板。
 8a6cebcc修正审计包装器/冷报告身份，原r1失败保留；两r2 SDK及4实际C/33工具分账。
 configs/pcm-rx-wake-drain.json固定四轮/两角色/两段名义3s/0retry；新静态计数+28B，
