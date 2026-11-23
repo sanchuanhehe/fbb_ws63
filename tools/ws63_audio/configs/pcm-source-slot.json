@@ -202,7 +202,8 @@
       "index": 1,
       "arm": "B",
       "G": "23121305",
-      "T": "23121301"
+      "T": "23121301",
+      "reuse_frozen_images": true
     },
     {
       "index": 2,
@@ -248,7 +249,8 @@
     "tools/ws63_audio/retired_task_owners.py": "4f9765bbd95e9c8bf16b9f0386b811a0b588a9eb6adb9c50deb0316a4fd9a33e",
     "tools/ws63_audio/provenance.py": "9341a380ab7ef6d9b4cb9be58bfb4e4db206dfb5286ff8bc2657e7288fca8945",
     "tools/ws63_audio/source_owner_accounting.py": "c13ff49b8341d29545ce9a0cbe2486f630df095a998d1b0e67480c4a3f22cd03",
-    "tools/ws63_audio/relay_source_evidence.py": "e3aed83b8dbcc8da105df0a77d98a0429cced6384081eb14c75158cbf1c50d87"
+    "tools/ws63_audio/relay_source_evidence.py": "e3aed83b8dbcc8da105df0a77d98a0429cced6384081eb14c75158cbf1c50d87",
+    "tools/ws63_audio/pcm_profile.py": "1802ea4c3a033ceede115980cb6e9e2cfbe953688ee3ba61e9eff799bca9ed56"
   },
   "baseline_reference_only": "A archived b61c7ecf only;no A rerun or performance causal comparison",
   "SDK_identity": {
@@ -256,18 +258,15 @@
     "sha256": "18a7d431f20587b8e45d3180aca62c0de2505dfef37edd5370db5287a9694348"
   },
   "source_slot_version": 1,
-  "first_stop_condition": "same original diagnostic safety/retirement/identity gates; no extra trial after failure; original quality FAIL is reported separately",
+  "first_stop_condition": "first original diagnostic/ownership/lifecycle/content/map/native/runtime safety failure stops remaining slot;no retry;quality FAIL remains FAIL",
   "preflight": {
-    "resources": "artifacts/ws63-audio/source-slot-hardware-20261124-r1/preflight/pair-resources.json",
-    "resources_sha256": "462b19a3c27bc84a5da011cc61653ca4a39cc9015a8ee9be15ee3a51766a09aa",
-    "runtime_summary": "artifacts/ws63-audio/source-slot-hardware-20261124-r1/preflight-runtime/summary.json",
-    "runtime_sha256": "2283d53db6a3e851a46582d3aa1fb1175ca3d7fe60c82e50416055c5f586234e",
-    "scope": "fresh previous b61c7ecf full app/code and tracked resource quiet;no new source run",
-    "custody": {
-      "path": "artifacts/ws63-audio/source-slot-hardware-20261124-r1/preflight-custody/snapshot.json",
-      "sha256": "0235fe29d0f77a5e19d80bae3a9309e40c1adada17fbef0ed79c18190f20d78c",
-      "watches_and_pending_quiet": true
-    }
+    "resources": "artifacts/ws63-audio/source-slot-hardware-20261124-r1/postflight-01/pair-resources.json",
+    "resources_sha256": "3994afa1de66bd42f94bbf6ba783908e9cb58a3b487ca2498316bad9ed63cc10",
+    "runtime_summary": "artifacts/ws63-audio/source-slot-hardware-20261124-r1/post-abort-runtime/summary.json",
+    "runtime_sha256": "da0cec23bf9e8dc3b2e25a1f6f45bf6b0a1acfed121c9d0e2dbdd1659f4e315d",
+    "custody": "artifacts/ws63-audio/source-slot-hardware-20261124-r1/post-abort-custody/snapshot.json",
+    "custody_sha256": "1c59a78916aa3ef8e2de819a126730bd0c28546dc67afa16dbf280651e777d15",
+    "scope": "new source-slot r3 candidates actually installed by aborted r1, source lease0/borrow0 and pools/custody quiet;full app/code exact, CPUs running;no controlled PCM yet"
   },
   "original_backups": {
     "23121301": {
@@ -289,5 +288,18 @@
       "restore": "retained original image;normal tool app-only candidate rollback available;no boot/calibration/NV/eFuse writes"
     }
   },
-  "source_borrow_exact_boundary_forced_in_hardware": false
+  "source_borrow_exact_boundary_forced_in_hardware": false,
+  "source_metadata_tool_commit": "7e0b65a971f734fa082433fd9b338e846e123255",
+  "initial_flash_receipts": {
+    "23121305": "artifacts/ws63-audio/flash-source-slot-01-23121305-20261124-r1",
+    "23121301": "artifacts/ws63-audio/flash-source-slot-01-23121301-20261124-r1"
+  },
+  "aborted_batch": {
+    "path": "artifacts/ws63-audio/source-slot-hardware-20261124-r1/round-01.json",
+    "sha256": "b35ca6fded04915d3095fbd6e03f373f62c6e516db76bc7baf1e0d5e084bab78",
+    "reason": "capture profile owner field omitted, rejected before UART/directory/reset;0 controlled PCM trials;second slot not run;no r1 retry",
+    "raw_plan_sha256": "be90f569459e967e17596e33e8e9f5c8b173e9f4b2ee62af3300388e32d8fcdc"
+  },
+  "planned_controlled_PCM_rounds": 2,
+  "first_slot_flash": "reuse exact matching installed and read-back candidates;normal controlled reset only"
 }

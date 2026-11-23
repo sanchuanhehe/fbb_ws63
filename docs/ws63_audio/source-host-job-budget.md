@@ -1,3 +1,9 @@
+2026-11-24 经7e0b65a9修复采集字段后，source-slot r3现装完整应用/prepare SRAM/
+TCM/策略/IRQ分发表回验两板均匹配，所有跟踪池/source borrow/SSAP/HCI/watch静止，
+CPU运行。原r1没有受控通信且已停止。现另冻结r2两个受控槽，仍G305/T301→G301/T305
+各一次；首槽复用原成功烧写/回验固件，不重复烧录；第二槽按原授权交换固件。
+名义双代3s/40s观察/0retry，所有参数/原FAIL门不变。尚未执行r2，不记通过。
+
 2026-11-24 首批source-slot采集准入拒绝与字段转交修复（原r1保持失败）
 
 冻结868b4eae后，G305/node2和T301/node1应用烧录均成功；但control_campaign在
