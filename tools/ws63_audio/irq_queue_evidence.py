@@ -97,7 +97,7 @@ def observation(data,m,audit):
             if len(maxima)!=len(costs) or len(maxima)>4:raise ValueError('bounded original IRQ prefixes required')
             for x,c in zip(maxima,costs):
                 key=(kind,x['slot'],x['parent'],x['generation'],x['ticket'])
-                if key in expected or any(x[k]!=c[k] for k in ('version','slot','parent','generation','ticket','irq')):raise ValueError('original IRQ identity mismatch')
+                if x['version']!=1 or x['irq'] or not 0<=x['slot']<4 or any(not 0<x[k]<2**32 for k in ('parent','generation','ticket')) or key in expected or any(x[k]!=c[k] for k in ('version','slot','parent','generation','ticket','irq')):raise ValueError('original IRQ identity mismatch')
                 expected[key]=(x,c)
         if not expected or len(captured)!=len(expected):raise ValueError('complete queue/original IRQ intersection required')
         for v in captured:
@@ -109,6 +109,8 @@ def observation(data,m,audit):
                 if v['state'] or any(v[k] for k in QUEUE):raise ValueError('non-GLE maximum borrowed queue data')
                 out.append(dict(identity=key,measured=False,classification='NO_GLE_OUTER_MAXIMUM',record=v));continue
             if v['state']!=1:raise ValueError('queue bounds/identity changed during IRQ')
+            if c['result'] or c['valid']!=1 or x['calls']<1 or x['completed']!=x['calls'] or x['errors'] or x['overflow'] or not 1<=x['depth']<=4 or not 0<c['begin_us']<=x['begin_us']<x['end_us']<=c['end_us']<2**64:
+                raise ValueError('original valid outer-IRQ clock interval required')
             cap=v['capacity'];idx=v['index_before']
             if not(0<cap<256 and 0<=idx<cap and 0<=v['index_after']<cap and v['offset']%4==0 and v['head']==0x49010000+v['offset'] and 0<v['em_bytes']<=65536 and v['offset']+cap*8<=v['em_bytes']):raise ValueError('legal EM queue extent required')
             ready=bool(v['word0_before']&0x80000000);typ=(v['word0_before']>>25)&63

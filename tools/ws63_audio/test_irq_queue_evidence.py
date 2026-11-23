@@ -61,6 +61,11 @@ class IRQQueue(unittest.TestCase):
         a,c,m,q=fixture();data=raw(c,m,q)
         for bad in (b'',data+data,data.replace(b'head=',b'head=1 head='),data[:-2]):
             self.assertFalse(observation(bad,build(),a)['observation_pass'])
+    def test_original_invalid_interval_cannot_supply_queue_proof(self):
+        for field,value in (('version',2),('calls',0),('completed',0),('errors',1),('overflow',1),('depth',0),('begin_us',800),('end_us',800)):
+            a,c,m,q=fixture();m[field]=value
+            if field in q:q[field]=value
+            with self.subTest(field=field):self.assertFalse(observation(raw(c,m,q),build(),a)['observation_pass'])
     def test_other_maximum_has_no_borrowed_head(self):
         a,c,m,q=fixture();m.update(number=3,handler=0x133000);q.update(number=3,handler=0x133000,state=0)
         from irq_queue_evidence import QUEUE
