@@ -1,3 +1,50 @@
+2026-11-24 核心 dispatch 新时钟越过公开期限：实际 C 缺陷修复（未上板）
+
+接 fbf7359b，启动前 HEAD/status/进程复核；原21项无关修改保持，没有活动构建/
+设备实验被中断。上一 goal 回合为实板集成/证据提交进展，非等待或完成声明。
+本回合没有烧录/复位/采样；当前两板仍保留57186891候选，原FAIL/FAIL不变。
+
+实际core/audio_core.c::tx_poll先以t检查slot deadline，随后再次取dispatch。
+旧代码未检查这个更新的时刻：若该读钟已达到deadline，仍将state置2并调用backend。
+新反例在poll入口/控制推进/slot准入三次读钟均未过期，只在第四次实际dispatch读钟
+推进到deadline；旧实际C触发backend的due>now断言失败，原日志/二进制/源保留。
+这是公开100ms/显式截止的交接漏洞，不是原生收集窗口cutoff，更不是已证的969次
+EXPIRED根因。两者不能合并。
+
+修复复用已有dispatch值，在原core锁内、发布借用/诊断dispatch hook/调用backend
+之前再次拒绝dispatch>=deadline。该未借出的公开副本走原state3/TIMEOUT完成路径，
+回调一次、credit一次；不对其他state2借用提前回收。保留backend/native后续新时刻/
+代次/资源/收集窗口复核。解锁后仍可能被抢占，本检查不承诺调用前绝无时间推进。
+无新时钟读取、队列、缓冲、任务、优先级、周期、缓存、r1、2ms、credit或无线变更。
+
+实际C ASan/UBSan完整1667/1667通过（LSan关闭）。新完整poll用例覆盖默认100ms及
+显式短期限，在deadline-1、恰好deadline、+1三个边界；核对回调/credit一次、陈旧
+完成拒绝、已有另一借用不被释放。其后仅增强tests/test_tx_flush.c，普通和带dispatch
+hook的TX-only目标分别通过相同三边界，恰好4次已有读钟，过期不产生dispatch hook；
+4项相关回归亦通过。完整1667所用生产C与最终C逐字节一致；最后新增TX-only断言是
+单独回归，不冒充同一次完整运行。时间/backend/退休是夹具，非SDK或硬件通过。
+
+证据：dispatch-deadline-software-20261124-r1（pre-fix-2.log/实际失败、fixed-*、
+final-regression-*、final-TX-only-results.json）；完整源/命令/JUnit在
+dispatch-deadline-full-20261124-r1。由test_host.py --sanitize --temporary-build复现；
+可重建对象仅在成功退出后清理，失败及源码/日志保留。
+
+并行只读重放最新两原控制轮、严格同ticket交集16/16，原quality均FAIL；全2405作业
+STOP分布望远镜对账完整。T1195作业：due→生成入口均值1731.65us，core入口→TX
+drain返回1524.63us，整体due→Host返回5498.39us；G1210相应604.89/1543.17/3612.19us。
+这些是含IRQ/抢占的有限墙钟均值，不能作纯CPU、每帧原因或最坏界；最后stream2的
+有界交集不外推全量失败。prior-round-{01,02}-same-ticket.json及
+prior-current-path-summary.json保留实际来源/原镜像身份。原3ms声明仍未经验证。
+
+后续源移交不能只删除work.pending：当前producer会修改endpoint统计、relay_job和
+STOP共享状态，原pending确实承担互斥。应沿已接入audio_pcm_source把源记录/统计与
+Host状态分离，保留单一公开复制入口、原截止和单调lease；已执行attempt静止前不得
+重用scratch/配置。旧source-job v2的producer结束<=Host入口假设在并发模式不再成立，
+必须以真实ticket交接另作语义版本，不能复用旧post拼接制造通过。不得重跑已否决的
+单纯优先级/compile/cache/clock常数扫描代替这个所有权拆分。先完成本修复双SDK的
+真实调用/期限分支审查，再接并发移交；安全/恢复/SLE/RF/高格式低时延/AUTO/M0～M5
+保持未完成。
+
 2026-11-24 57186891源owner两角色有限实板完成；原质量FAIL/FAIL保留
 
 冻结89b95fa2，按pcm-source-owner.json完成G305/T301、G301/T305各1轮，0retry。

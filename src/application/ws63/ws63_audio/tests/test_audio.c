@@ -8,6 +8,8 @@ typedef struct {
     audio_context core;
     uint64_t time,rx_delay_us,sent_delay_us,request_delay_us,transmit_delay_us;
     unsigned transmit_calls,request_calls;
+    unsigned jump_clock_at,clock_reads;
+    uint64_t jump_clock_to;
     audio_event last_control;
     audio_rx_delivery last_delivery;
     unsigned locked, irq, events, received, consumed, zeros, sent,submit_wakes;
@@ -24,7 +26,12 @@ static int irq(void *u) { return !!((fixture *)u)->irq; }
 static const uint64_t *stop_clock_script;
 static unsigned stop_clock_index;
 static uint64_t clock_now(void *u)
-{ return stop_clock_script && stop_clock_index<3?stop_clock_script[stop_clock_index++]:((fixture *)u)->time; }
+{
+    fixture *f=u;
+    if(stop_clock_script && stop_clock_index<3)return stop_clock_script[stop_clock_index++];
+    if(f->jump_clock_at && ++f->clock_reads==f->jump_clock_at)f->time=f->jump_clock_to;
+    return f->time;
+}
 static audio_result request(void *u,audio_operation op,uint32_t gen,uint32_t token,const audio_pcm_format *format)
 {
     fixture *f=u; (void)op; (void)format; assert(!f->locked && !f->irq);
@@ -370,6 +377,54 @@ static void test_admission_wake_and_dispatch_delay(void)
     assert(audio_submit(&f.core,tx,pcm,320,f.time,&ticket)==AUDIO_OK);
     op(&f,AUDIO_STOP,NULL);assert(f.core.stats.tx_dispatch_samples==1); /* queued cancel is not dispatch */
     op(&f,AUDIO_RELEASE,NULL);
+}
+static void test_dispatch_clock_crosses_deadline(void)
+{
+    /* No queued control/RX: poll entry, control progress, slot eligibility,
+     * then dispatch are the first four clocks. Move time at the actual
+     * dispatch read, after eligibility succeeded, not before audio_poll. */
+    for(unsigned explicit_deadline=0;explicit_deadline<2;explicit_deadline++) {
+        for(unsigned boundary=0;boundary<3;boundary++) {
+            fixture f;init(&f,1);start(&f,10000);
+            audio_stream_handle tx,rx;assert(audio_get_streams(&f.core,&tx,&rx)==AUDIO_OK);
+            uint8_t pcm[320]={0x63};uint32_t ticket;
+            uint64_t deadline=f.time+(explicit_deadline?100u:100000u);
+            assert((explicit_deadline?audio_submit_before(&f.core,tx,pcm,320,f.time,deadline,&ticket):
+                audio_submit(&f.core,tx,pcm,320,f.time,&ticket))==AUDIO_OK);
+            f.time=deadline-2u;f.jump_clock_at=4;f.jump_clock_to=deadline-1u+boundary;
+            assert(audio_poll(&f.core)==AUDIO_OK && f.clock_reads>=4);
+            f.jump_clock_at=0;
+            if(!boundary) {
+                assert(f.transmit_calls==1 && !f.sent && f.borrowed && f.borrowed[0]==0x63);
+                assert(f.core.stats.tx_dispatch_samples==1 && !f.core.stats.tx_expired);
+                assert(audio_backend_tx_done(&f.core,tx.generation,ticket,AUDIO_E_TX_UNCONFIRMED)==AUDIO_OK);
+                assert(audio_poll(&f.core)==AUDIO_OK && f.sent==1 && f.last_sent_result==AUDIO_E_TX_UNCONFIRMED);
+            } else {
+                assert(!f.transmit_calls && !f.borrowed && f.sent==1 && f.last_sent_result==AUDIO_E_TIMEOUT);
+                assert(f.core.stats.tx_expired==1 && !f.core.stats.tx_dispatch_samples);
+                assert(audio_backend_tx_done(&f.core,tx.generation,ticket,AUDIO_E_TX_UNCONFIRMED)==AUDIO_E_STALE);
+                assert(audio_poll(&f.core)==AUDIO_OK && f.sent==1);
+            }
+            assert(!f.core.stats.tx_used && f.core.stats.credits==1 && f.submit_wakes==1);
+            op(&f,AUDIO_STOP,NULL);op(&f,AUDIO_RELEASE,NULL);
+        }
+    }
+    /* Expiring a queued copy does not retire an unrelated native borrow. */
+    fixture f;init(&f,2);start(&f,10000);audio_stream_handle tx,rx;
+    assert(audio_get_streams(&f.core,&tx,&rx)==AUDIO_OK);
+    uint8_t pcm[320]={0x31};uint32_t held,expired;
+    assert(audio_submit(&f.core,tx,pcm,320,f.time,&held)==AUDIO_OK);
+    assert(audio_poll(&f.core)==AUDIO_OK && f.transmit_calls==1);
+    const uint8_t *borrowed=f.borrowed;uint64_t deadline=f.time+100;
+    pcm[0]=0x32;assert(audio_submit_before(&f.core,tx,pcm,320,f.time,deadline,&expired)==AUDIO_OK);
+    f.time=deadline-2;f.clock_reads=0;f.jump_clock_at=4;f.jump_clock_to=deadline;
+    assert(audio_poll(&f.core)==AUDIO_OK);f.jump_clock_at=0;
+    assert(f.transmit_calls==1 && f.sent==1 && f.last_sent_result==AUDIO_E_TIMEOUT);
+    assert(f.core.stats.tx_used==1 && f.core.stats.credits==1 && borrowed[0]==0x31);
+    assert(audio_backend_tx_done(&f.core,tx.generation,expired,AUDIO_E_TX_UNCONFIRMED)==AUDIO_E_STALE);
+    assert(audio_backend_tx_done(&f.core,tx.generation,held,AUDIO_E_TX_UNCONFIRMED)==AUDIO_OK);
+    assert(audio_poll(&f.core)==AUDIO_OK && f.sent==2 && f.core.stats.credits==2 && !f.core.stats.tx_used);
+    op(&f,AUDIO_STOP,NULL);op(&f,AUDIO_RELEASE,NULL);
 }
 static void rx_balance(fixture *f)
 {
@@ -1007,6 +1062,7 @@ int main(void)
     test_starvation_retirement();
     test_rx_retirement_ledger();
     test_admission_wake_and_dispatch_delay();
+    test_dispatch_clock_crosses_deadline();
     test_unconfirmed_retirement();
     test_fault_receive_ownership();
     test_fault_rearm();

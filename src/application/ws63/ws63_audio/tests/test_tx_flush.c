@@ -89,8 +89,32 @@ static void entry_stamp_is_not_return_or_next_poll(void)
     f.irq=1;assert(audio_backend_poll_tx(&f.core,f.core.generation)==AUDIO_E_CONTEXT && f.core.poll_time==before);f.irq=0;
     assert(audio_poll(&f.core)==AUDIO_OK && f.core.poll_time==f.time && f.core.poll_time>before);
 }
+static void tx_only_dispatch_expiry(void)
+{
+    for(unsigned boundary=0;boundary<3;boundary++) {
+        fixture f;init(&f,1);start(&f,10000);uint8_t pcm[320]={0};uint32_t ticket;
+        uint64_t deadline=f.time+100;
+        assert(audio_submit_before(&f.core,tx_handle(&f),pcm,320,f.time,deadline,&ticket)==AUDIO_OK);
+        f.time=deadline-2;f.jump_clock_at=4;f.jump_clock_to=deadline-1+boundary;
+#ifdef WS63_AUDIO_PCM_CORE_DISPATCH
+        unsigned before_calls=dispatch_calls;
+#endif
+        assert(audio_backend_poll_tx(&f.core,f.core.generation)==AUDIO_OK && f.clock_reads==4);
+        f.jump_clock_at=0;
+        assert(f.transmit_calls==(boundary?0u:1u));
+#ifdef WS63_AUDIO_PCM_CORE_DISPATCH
+        assert(dispatch_calls==before_calls+(boundary?0u:1u));
+#endif
+        if(!boundary) {
+            assert(audio_backend_tx_done(&f.core,f.core.generation,ticket,AUDIO_E_TX_UNCONFIRMED)==AUDIO_OK);
+            assert(audio_backend_poll_tx(&f.core,f.core.generation)==AUDIO_OK);
+        } else assert(f.last_sent_result==AUDIO_E_TIMEOUT && f.core.stats.tx_expired==1 && !f.core.stats.tx_dispatch_samples);
+        assert(f.sent==1 && f.core.stats.credits==1 && !f.core.stats.tx_used && !f.core.polling);
+    }
+}
 int main(void)
 {
     full_poll_remains_rx_and_sink_owner();stop_fault_and_fresh_expiry();context_and_generation();entry_stamp_is_not_return_or_next_poll();
+    tx_only_dispatch_expiry();
     puts("TX/control-only task drain model PASS; no RX/sink dispatch, retry, RF or WCET claim");return 0;
 }
