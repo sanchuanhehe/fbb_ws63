@@ -13,7 +13,8 @@ import subprocess
 from periodic_native_snapshot import GDB,HS,ROOT,QUIET,locations,observations,quiet
 
 
-def owner_fields():
+def owner_fields(retired_idle=False):
+    if type(retired_idle) is not bool:raise ValueError('typed retired-idle selection required')
     result=dict(QUIET)
     result.update({k:"'ws63_native_work.c'::work."+k for k in
         ('host_tid','producer_tid','have_tid','pending','producing','enabled','publication')})
@@ -21,6 +22,13 @@ def owner_fields():
     result.update(task_array='g_osTaskCBArray',task_count='g_taskMaxNum',
         endpoint_phase="'audio_pcm_endpoint.c'::endpoint.phase",core_state="'ws63_platform.c'::instance.state")
     for k in ('tx_used','rx_used','credits'):result[k]="'ws63_platform.c'::instance.stats."+k
+    if retired_idle:
+        result.update(idle_token="'ws63_native_work.c'::idle.token",
+            idle_invalid="'ws63_native_work.c'::idle.stats.invalid",
+            idle_saturated="'ws63_native_work.c'::idle.stats.saturated",
+            deadline_active="'ws63_native_deadline.c'::deadline.stats.active",
+            deadline_armed="'ws63_native_deadline.c'::deadline.stats.armed",
+            deadline_fault="'ws63_native_deadline.c'::deadline.fault")
     return result
 
 
@@ -37,11 +45,14 @@ def task_fields(v):
     return result
 
 
-def observation(before,after,entries):
+def observation(before,after,entries,retired_idle=False):
     checks={};tasks={}
     try:
         checks['typed_complete']=all(type(v.get(k)) is int and 0<=v[k]<2**64
-            for v in (before,after) for k in owner_fields())
+            for v in (before,after) for k in owner_fields(retired_idle))
+        if retired_idle:
+            checks['idle_policy_retired']=all(v[k]==0 for v in (before,after) for k in
+                ('idle_token','idle_invalid','idle_saturated','deadline_active','deadline_armed','deadline_fault'))
         checks['native_resources']=quiet(before) and quiet(after)
         checks['stopped_public_media']=all(v['endpoint_phase'] in (8,9) and v['core_state']==0 and
             v['tx_used']==v['rx_used']==0 and v['credits']==2 for v in (before,after))
@@ -78,20 +89,25 @@ def _capture(serial,out,layout,label):
     return values
 
 
-def capture_round(receipt,plan_file,output):
+def capture_round(receipt,plan_file,output,retired_idle=False):
+    if type(retired_idle) is not bool:raise ValueError('typed retired-idle selection required')
     s=json.loads(Path(receipt).read_text());p=json.loads(Path(plan_file).read_text());out=Path(output).resolve()
     if not out.is_relative_to(ROOT/'artifacts') or {s['plan']['T'],s['plan']['G']}!={'23121301','23121305'}:
         raise ValueError('authorized pair and fresh artifact output required')
     if not all(v is True for v in (s['resources']['resources_quiet'],s['resources']['CPU_resumed'],s['runtime_code']['pass_'])):
         raise ValueError('existing retired resource/full-image receipts required before target access')
     out.mkdir(exist_ok=False);report=dict(boards={},complete=False,full_acceptance=False)
+    if retired_idle:report['retired_idle_version']=1
     (out/'driver.py').write_bytes(Path(__file__).read_bytes())
     def save():(out/'readback.json').write_text(json.dumps(report,indent=2)+'\n')
     save()
     for serial,node in ((s['plan']['T'],1),(s['plan']['G'],2)):
         b=ROOT/p['images'][s['plan']['arm']][node-1]['build'];m=json.loads((b/'manifest.json').read_text())
         if any(hashlib.sha256((b/k).read_bytes()).hexdigest()!=v for k,v in p['images'][s['plan']['arm']][node-1]['files'].items()):raise ValueError('frozen build identity changed')
-        if type(m.get('pcm_relay_source_version')) is not int or m['pcm_relay_source_version']!=1 or type(m.get('pcm_idle_timeout_version',0)) is not int or m.get('pcm_idle_timeout_version',0)!=0:raise ValueError('unthrottled retained relay required')
+        if type(m.get('pcm_relay_source_version')) is not int or m['pcm_relay_source_version']!=1 or type(m.get('pcm_idle_timeout_version',0)) is not int or m.get('pcm_idle_timeout_version',0)!=int(retired_idle):raise ValueError('explicit retained relay/retired-idle scope required')
+        if retired_idle:
+            from pcm_profile import idle_cancel_observation_policy
+            if idle_cancel_observation_policy(m)!=1:raise ValueError('declared idle/CANCEL composition required')
         flash=json.loads((ROOT/s['flashes'][serial]/'metadata.json').read_text())
         if flash.get('serial')!=serial or flash.get('flash_exit')!=0 or flash.get('reset_exit')!=0 or flash.get('image_sha256')!=m['files']['ws63-audio-sign.bin']['sha256']:raise ValueError('matching flash receipt required')
         abi=json.loads((b/'tx-irq-cost-link-audit.json').read_text())
@@ -101,11 +117,11 @@ def capture_round(receipt,plan_file,output):
             found=re.findall(r'^([0-9a-f]+)(?: [0-9a-f]+)? [A-Za-z] '+symbol+r'$',syms,re.M)
             if len(found)!=1:raise ValueError('one actual task entry required')
             entries[name]=int(found[0],16)
-        d=out/serial;d.mkdir();names=owner_fields();args=[str(GDB),'-batch','-ex','file '+str(b/'ws63-audio.elf')]
+        d=out/serial;d.mkdir();names=owner_fields(retired_idle);args=[str(GDB),'-batch','-ex','file '+str(b/'ws63-audio.elf')]
         for e in names.values():args+=['-ex','p/x &'+e,'-ex','p sizeof('+e+')']
         raw=subprocess.check_output(args,text=True);(d/'gdb-layout.txt').write_text(raw);layout=locations(raw,names)
         before=_capture(serial,d,layout,'before');after=_capture(serial,d,dict(layout,**task_fields(before)),'after')
-        observed=observation(before,after,entries)
+        observed=observation(before,after,entries,retired_idle)
         report['boards'][serial]=dict(build=str(b),ELF_sha256=m['files']['ws63-audio.elf']['sha256'],
             abi_audit_sha256=hashlib.sha256((b/'tx-irq-cost-link-audit.json').read_bytes()).hexdigest(),
             before=before,after=after,observation=observed)
@@ -116,7 +132,8 @@ def capture_round(receipt,plan_file,output):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('round',type=Path);p.add_argument('plan',type=Path);p.add_argument('output',type=Path)
-    a=p.parse_args();r=capture_round(a.round,a.plan,a.output);print(json.dumps(dict(complete=r['complete'],full_acceptance=False)));return 0
+    p.add_argument('--retired-idle',action='store_true',help='explicit declared idle/CANCEL build;requires revoked idle token and quiescent healthy timer in both observations')
+    a=p.parse_args();r=capture_round(a.round,a.plan,a.output,retired_idle=a.retired_idle);print(json.dumps(dict(complete=r['complete'],full_acceptance=False)));return 0
 
 
 if __name__=='__main__':raise SystemExit(main())

@@ -9475,6 +9475,14 @@ Stopped-media TaskCB readback:
   only while endpointDONE/PARKED, coreDISCONNECTED, pools0/credit2 and all13 native
   resources0. Active media, no progress, wrong layout/owner/priority or missing
   evidence fail. This is not retrospective scheduling cause or PCM acceptance.
+  For an explicitly declared idle/CANCEL build only, add --retired-idle. The
+  default continues to reject idle builds. This mode retains every original
+  image/resource/TaskCB/progress gate and additionally reads the actual idle
+  token, invalid/saturated counters, deadline active/armed/fault: all six must
+  be zero in both snapshots. It does not disable the firmware guard, write a
+  token, retry until quiet or convert a prior failed round into a passing one.
+  A same-boot supplemental report must remain separate from the original
+  process exit/phase/safe flag; it cannot establish active-stream performance.
   Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_retired_task_owners
 
 Source dispatcher entry (SOURCE_RELEASE v2, 2026-11-23):

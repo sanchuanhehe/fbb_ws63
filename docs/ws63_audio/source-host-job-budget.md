@@ -3217,3 +3217,24 @@ B烧录自启动期间的活动没有选定UART，源时长和交付不能推断
 修复后另行冻结剩余B/B/A预定映射，保留原中止矩阵；首个B复用当前已写映像并完整
 回读，不再次烧录。不是失败媒体轮重试或追加成功样本：此前B正式采集尚未启动，
 任何真实native/media故障仍终止后续。原四槽目标/每槽两段名义3s/0通信重试不改变。
+
+接续只读工具节点：剩余首个B已实际采集，但旧retired_task_owners默认只允许idle0，
+在读取目标前拒绝idle1。原round-01.json仍为priority-check-failed-no-later-round、
+safe=false/进程exit2，原PCM质量FAIL不改。该拒绝不是已观察到的任务优先级错误。
+新增显式--retired-idle，仅接纳完整idle/CANCEL声明；原整映像/13资源/公开池/credit/
+TaskCB身份与25/11/BT1优先级/两次空工作进展检查不变，另要求两次实际idle token、
+invalid/saturated及deadline active/armed/fault六项全0。无复位/烧录/写RAM或媒体重跑。
+
+同boot补证retired-idle-supplement-01/readback.json两板通过，T301 posted/executed
+47828→47838、G305 48432→48442，六字段均0。same-boot-review-01.json用原UART/
+资源/整映像和补证重新核对全部原诊断门及passive-timeout；checks全部为真，原中止
+状态和质量FAIL保持。首个补充review漏读未执行的passive_timeout阶段产生KeyError，
+原log/script保留；修正版只读重算该阶段，不补造记录或删门。
+
+46项相关工具测试通过（owners-composition-all.log），与前39项重叠，不相加；此前
+3项实际C/两r3 SDK分开报告。当前只完成原A、B各1次G305/T301真实通信：B中两板
+HOST_IDLE_TIMEOUT checks348/657全部state拒绝、skipped0，保护未触发，不能宣称
+减少等待或性能提高。state包含多个前提，现有计数不能唯一归因；不为制造触发改门。
+补证仅允许接续原定G301/T305的B→A两槽，不重跑已失败/已采集媒体。证据根为
+idle-resume-continuation-hardware-20261123-r1；完整goal、高格式低时延/AUTO及M0～M5
+仍ACTIVE，候选默认OFF。

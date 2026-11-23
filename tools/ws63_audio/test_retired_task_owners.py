@@ -8,6 +8,20 @@ from retired_task_owners import owner_fields,task_fields,observation,capture_rou
 
 
 class RetiredOwners(unittest.TestCase):
+    def test_idle_build_requires_its_real_policy_and_timer_retired_in_both_snapshots(self):
+        a,b,e=self.fixture()
+        extra={k:0 for k in set(owner_fields(True))-set(owner_fields())}
+        a.update(extra);b.update(extra)
+        r=observation(a,b,e,True);self.assertTrue(r['observation_pass'],r)
+        self.assertTrue(r['checks']['idle_policy_retired'])
+        for k in extra:
+            for before,after in ((dict(a,**{k:1}),b),(a,dict(b,**{k:1}))):
+                self.assertFalse(observation(before,after,e,True)['observation_pass'],k)
+            missing=dict(a);del missing[k]
+            self.assertFalse(observation(missing,b,e,True)['observation_pass'],k)
+        self.assertFalse(observation(a,dict(b,executed=a['executed']),e,True)['observation_pass'])
+        with self.assertRaises(ValueError):owner_fields(1)
+
     @staticmethod
     def fixture():
         a=dict.fromkeys(owner_fields(),0)
