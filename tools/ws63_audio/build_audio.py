@@ -688,8 +688,8 @@ def discovery_radio_link(assembly,connect=False,server=False):
 
 def ssap_handoff_link(assembly):
     edges=(('native_finish','gle_tm_data_recv_core'),('native_finish','ssap_recv_data_ind_cbk'),
-        ('native_finish','fsm_event_func_external'),('native_enqueue','btos_new'),
-        ('native_enqueue','fsm_event_func_external'),('gle_tm_data_recv','fsm_event_func_external'))
+        ('native_finish','__wrap_fsm_event_func_external'),('native_enqueue','btos_new'),
+        ('native_enqueue','__wrap_fsm_event_func_external'),('gle_tm_data_recv','__wrap_fsm_event_func_external'))
     checks={a+'->'+b:cold_control_call_witness(assembly,a,b) for a,b in edges}
     if not all(checks.values()):raise ValueError('native SSAP handoff call sites missing: '+repr(checks))
     return dict(version=1,scope='actual linked original TM/SSAP consumers and deferred repost; not runtime ownership or media acceptance',checks=checks)

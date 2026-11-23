@@ -1,3 +1,8 @@
+SDK审查纠正：首node2已编译/链接，但新增call-site审计错误要求未包裹FSM符号，
+因此构建驱动失败。实际native_finish/native_enqueue/gle_tm_data_recv均尾调用既有
+__wrap_fsm_event_func_external；审计修正为该精确wrapper，不允许原函数作为替代。
+原失败产物保留，新目录重新构建；生产C未改，不将首驱动失败写成SDK通过。
+
 2026-11-23 当前修复：同一TM envelope两阶段转交（实板待验证）
 
 接d22f41b2/0bf11df9 query失败，复用原单SSAP处理者。无活动构建/硬件，原.gitignore及

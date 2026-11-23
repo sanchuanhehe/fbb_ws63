@@ -109,7 +109,7 @@ class DeviceServerEvidence(unittest.TestCase):
         missing=None
         with patch('build_audio.cold_control_call_witness',side_effect=lambda _,a,b:(a,b)!=missing):
             self.assertTrue(all(build_audio.ssap_handoff_link('model')['checks'].values()))
-            for missing in (('native_finish','gle_tm_data_recv_core'),('native_finish','fsm_event_func_external'),
+            for missing in (('native_finish','gle_tm_data_recv_core'),('native_finish','__wrap_fsm_event_func_external'),
                 ('native_finish','ssap_recv_data_ind_cbk')):
                 with self.assertRaises(ValueError):build_audio.ssap_handoff_link('model')
 
