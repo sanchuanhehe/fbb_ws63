@@ -416,6 +416,21 @@ def service_timing_paths(rows,source_budget=False,clock_provider=False,*,body_pe
     return {name:path_evidence(rows,clock_path(rows,radio_anchor_path(rows,path))) for name,path in paths.items()}
 
 
+def relay_source_paths(rows):
+    producer=[r for r in rows if r['name']=='audio_pcm_endpoint_produce']
+    owned=len(producer)==1 and any(e['symbol']=='audio_pcm_source_poll_observed' for e in producer[0]['edges'])
+    paths={'public_copy':['audio_pcm_endpoint_produce']+(['audio_pcm_source_poll_observed'] if owned else [])+['audio_submit_before'],
+        'borrow_query':['audio_pcm_endpoint_produce','ws63_native_work_producer_owned'],
+        'wake_query':['audio_pcm_endpoint_produce','ws63_native_work_producer_reasons'],
+        'register':['audio_task','ws63_native_work_set_producer']}
+    if owned:
+        paths.update(generate=['audio_pcm_endpoint_produce','audio_pcm_source_poll_observed','audio_pcm_generate_frame'],
+            publish_config=['source_alignment_poll','audio_pcm_source_start'],
+            close=['source_run_closed','audio_pcm_source_stop'],
+            private_guard=['source_owner_admit','ws63_native_work_producer_owned'])
+    return {name:path_evidence(rows,path) for name,path in paths.items()}
+
+
 def audit(build, out):
     out.mkdir(parents=True, exist_ok=False)
     elf = build / 'ws63-audio.elf'
@@ -602,11 +617,7 @@ def audit(build, out):
     if 'audio_pcm_endpoint_produce' in available:
         report['source_job_paths']['endpoint_attempt']=path_evidence(rows,
             ['audio_pcm_endpoint_poll_priority','ws63_native_work_source_external'])
-        report['relay_producer_paths']={name:path_evidence(rows,path) for name,path in {
-            'public_copy':['audio_pcm_endpoint_produce','audio_submit_before'],
-            'borrow_query':['audio_pcm_endpoint_produce','ws63_native_work_producer_owned'],
-            'wake_query':['audio_pcm_endpoint_produce','ws63_native_work_producer_reasons'],
-            'register':['audio_task','ws63_native_work_set_producer']}.items()}
+        report['relay_producer_paths']=relay_source_paths(rows)
         report['relay_task_frames']=[r for r in rows if r['name'] in ('audio_task','audio_pcm_endpoint_produce','ws63_native_work_kick')]
         report['relay_stack_scope']='Relay creation stack4096B; Host stack8192B. Producer callback is indirect and precedes enqueue; these are separate frontiers, never summed with Host callback, sequential enqueue or ISR/ROM/context. Runtime task identity/watermarks and whole bounds remain unproved.'
     if 'receive_failures' in available:

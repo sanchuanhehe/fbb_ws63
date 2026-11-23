@@ -1,3 +1,9 @@
+2026-11-24 57186891两SDK/全部493组件源/实际owner调用通过；静态SRAM较b906+272B，
+选定OPEN2928B、源生成/复制各512B，均非完整峰值。原厂243/99成员payload匹配。
+旧两板fresh资源及完整镜像/代码/dispatch只读回验通过、CPU运行。pcm-source-owner.json
+冻结G305/T301、G301/T305各1轮/双代名义3s/40s观察/0retry，尚未运行新PCM；原FAIL和
+goal ACTIVE不改。退休源state/lease与native退休分账；正式工具/完整身份见预算文档。
+
 2026-11-24 接续64a8770a：默认OFF --pcm-source-owner已接真实串行relay/正常STOP，
 不放开pending借用、不改参数或优先级，尚不是并发/性能优化完成。冻结源配置、沿原
 index/nominal截止提交，保留提交前work门闩，退休后逐lease计数；正式读者不得忽略

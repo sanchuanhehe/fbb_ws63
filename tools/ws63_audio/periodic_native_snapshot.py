@@ -335,6 +335,12 @@ def capture(serial,build,out,flash_record,periodic,*,body_restart=False,fault_pu
     if type(control) is not int or control not in (0,1,2) or control and (not task or m.get('pcm_source_priority_version')!=1):
         raise ValueError('typed BODY control-service selection requires source priority/task owner')
     names=fields(periodic,entry==2,post==1,task==1,bool(control),control_revision=control or 1,fault_public=fault_public,crypto_worker=crypto_worker,r1_epoch=r1_epoch)
+    from relay_source_evidence import owner_policy
+    source_owner=owner_policy(m)
+    if source_owner:
+        names.update(source_owner_active='source_owner.status.active',source_owner_busy='source_owner.status.busy',
+            source_owner_lease='source_owner.status.lease',endpoint_source_lease='endpoint.source_lease',
+            source_owner_result='endpoint.source_status_result')
     for expr in names.values():args+=['-ex','p/x &'+expr,'-ex','p sizeof('+expr+')']
     raw=subprocess.check_output(args,text=True);(out/'gdb-layout.txt').write_text(raw);layout=locations(raw,names)
     commands=['init','poll off','set status [catch {','halt 2000','ws63_ap1_sync_dcache','targets WS63.ap1']
@@ -358,6 +364,12 @@ def capture(serial,build,out,flash_record,periodic,*,body_restart=False,fault_pu
         report['frozen_endpoint_report_available']=frozen_report_available(report['values']) if periodic else False
         report['resumed']='SNAPSHOT_RESUMED=running' in text
         report['quiet']=report['exit']==0 and 'SNAPSHOT_ERROR' not in text and report['resumed'] and quiet(report['values'])
+        if source_owner:
+            v=report['values'];report['source_owner_quiet']=v['source_owner_active']==v['source_owner_busy']==0
+            report['source_owner_started']=v['source_owner_lease']>0
+            report['source_owner_lease_matches_endpoint']=v['source_owner_lease']==v['endpoint_source_lease']
+            report['source_owner_stop_observed_ok']=v['source_owner_result']==0
+            report['quiet'] &= report['source_owner_quiet']
         if fault_public:report['frozen_public_outcomes']=frozen_outcomes(report['values'],report['quiet'])
         if r1_epoch:report['r1_epoch_observation']=r1_epoch_observation(report['values'],report['quiet'])
         if periodic and post:

@@ -1,4 +1,36 @@
-2026-11-24 接续64a8770a：源 owner 已接实际串行 relay（SDK/硬件待冻结）
+2026-11-24 串行源owner硬件候选已冻结，尚未运行新PCM
+
+实现57186891的两个SDK均通过、493组件文件逐Git路径/字节匹配；仅增加
+--pcm-source-owner，其余所有media/radio/安全参数与原b906相同。原厂Controller243、
+Host99个成员的有序payload完全相同，容器哈希不同仍分别记录，不把容器说成相同。
+node1签名a3306d98…、node2 ccdaa9e0…，均只写应用0x230000起，擦除对齐结束
+仍0x3dc000；FWPKG的kind0 loader只作原RAM下载器，不是写启动器。完整身份在
+tools/ws63_audio/configs/pcm-source-owner.json与source-owner-integration-sdk-20261124-r1。
+
+静态输入段SRAM174678B/可写168108B，较b906各+272；选定OPEN仍2928B。
+修正stack_audit的源路径为实际producer→owner→public copy（512B）或generator
+（512B），配置144B、close64B、private guard32B分别记录，顺序分支不相加。
+旧直达copy边缺失的首份node1审计保留；新两份实际边全部核实。均不是整机RAM/
+任务栈/IRQ/ROM/间接调用/上下文峰值保证，工程栈水位仍须硬件检查。
+
+硬件就绪已实查：无其他相关设备进程；按实际旧ELF/flash记录完成两板资源快照
+与串行2000kHz完整应用/填充/SRAM/策略/分发表/注册/TCM回读，均匹配且CPU运行。
+source-owner-integration-hardware-20261124-r1/preflight{,-runtime}保留原始证据；
+这些是旧候选的就绪检查，不计作新PCM源轮次。新矩阵G305/T301、G301/T305各1轮，
+每板双代名义3s/40s UART/0retry；原诊断安全故障即停止后续slot，质量FAIL独立保留。
+review_pcm_round复用原review的全部安全条件，只另写新报告、不改raw round；已在
+原FAIL轮回放为diagnostic-only可继续、原总FAIL保持。RF/第三方/高格式低时延/AUTO/
+安全恢复/SLE/长测及完整M0～M5仍未完成，不以本冻结宣布通过。
+
+2026-11-24 接续64a8770a：源 owner 已接实际串行 relay（实现57186891，历史软件节点）
+
+退休取证接续：periodic_native_snapshot按显式owner版本增加实际active/busy/lease与
+endpoint快照结果检查；GDB已从node1新ELF解析真实宽度/位置，不把host模型结构体
+偏移套进固件。runtime_image.py整理原runtime-driver的串行2000kHz AP1只读回验，
+以本次flash-record和quiet/resumed快照为门，逐字节核对应用/填充、SRAM代码/策略/
+IRQ表及注册/TCM。没有flash/reset/halt/write；资源快照的halt/resume另行记录。
+已用新ELF与真实旧flash元数据做负向验证：在创建输出/访问USB前拒绝，不混用轮次。
+新工具尚待本批硬件执行证明；具体入口/依赖/输出/副作用见tools README。
 
 默认OFF --pcm-source-owner，只允许原 normal STOP/PSK4M periodic BODY；保留原
 Host11/relay25、pending借用、320B/10ms、cache/r1/2ms/credit/PHY/时隙。它尚未打开

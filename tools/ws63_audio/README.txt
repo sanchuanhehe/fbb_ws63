@@ -1,3 +1,25 @@
+2026-11-24 post-retirement runtime readback
+  runtime_image.py SERIAL BUILD NEW_ARTIFACT_OUTPUT --flash-record FLASH/metadata.json
+  --resource-snapshot POSTFLIGHT/SERIAL/snapshot.json
+  Dependencies: pinned local OpenOCD, RISC-V ELF tooling, Python; audio301/305 only.
+  Requires exact image/ELF and this flash-record's quiet/resumed snapshot before
+  creating output or accessing USB. Reuses the old sequential2000kHz AP1 method;
+  reads padded application, prepare SRAM, policy, IRQ table/registration and
+  finish TCM. No flash/reset/halt/write or application calls. Stores raw bytes,
+  config, command/PID/log and comparisons; image identity is not PCM acceptance.
+  This consolidates prior archived runtime-driver glue; no factory AT commands.
+  periodic_native_snapshot additionally checks SOURCE_OWNERv1 active/busy0 in
+  its coherent post-retirement halt/resume snapshot. Lease matching, never
+  started, and the prior stop result are reported separately; they do not
+  replace actual quiescence or make a historical parked lease a resource leak.
+  Native retirement/credit remain independent. Use only after the caller has
+  verified its experiment is finished and owns the adapter; no timeout retry.
+  review_pcm_round.py ROUND_DIRECTORY INDEX --output NEW.json consolidates the
+  prior finite diagnostic safety review. Read-only inputs, no device action;
+  never overwrites raw round state or promotes known media-quality FAIL. Replays
+  on archived rounds must write outside sealed evidence. Runtime dispatch may
+  come from this round's explicit runtime_paths or the original archived layout.
+
 2026-11-24 source owner actual serialized-relay integration (default OFF)
   Add --pcm-source-owner to the exact retained normal-STOP/PSK4M BODY recipe.
   Same pending borrow, priorities, PCM/radio/deadlines/credit; not concurrency

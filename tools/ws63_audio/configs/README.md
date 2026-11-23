@@ -1,3 +1,12 @@
+pcm-source-owner.json freezes the serialized source-owner integration, source
+57186891: G305/T301 then G301/T305, one round each, two nominal3s sources per
+board,40s UART,0retry. A is archived b906 reference only, not re-executed A/B.
+Same320B/10ms/BODY323/MIC4/radio/cache/r1/2ms/credit/priorities. Records exact
+images, flash bounds, fresh old-image quiescence/full-readback proof and tool
+identities. Build source lists match493 Git files; Controller/Host payloads match
+baseline, archive containers retain their distinct hashes. This file authorizes
+no extra device or raw NV/boot/calibration write and is not an acceptance result.
+
 正式PCM回归证据封存2749文件：af0b873e379ad7ba26eb7e530d5312126941f2db5fab2d75d2b6d6176820507f，
 原FAIL/FAIL不改；副本accounting逐字节回放通过。只读复现和自保存driver的副本运行
 约束见docs/ws63_audio/ssap-prebind-owner.txt，不在封存目录重烧写/采集/重跑driver。
