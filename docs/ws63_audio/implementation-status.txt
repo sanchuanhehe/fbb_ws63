@@ -1,4 +1,17 @@
-当前冻结节点：2fe75027唯一context core-dispatch观测，r2双SDK/实际ELF通过。
+当前实板节点：2fe75027/冻结93b47b88固定两角色2/2完成，0retry，原质量均FAIL。
+2394生成=1380 UNCONFIRMED+895本地EXPIRED+119 CLOCK_SAMPLE；1279正式=消费，1098
+补零，32回调CRC/内容/重复检查分账。8正常STOP/25尾帧全消费，再次START/RELEASE/
+资源credit/整映像/TaskCB/CPU通过，2550 NORMAL不是空口成功证明。保留G301/T305。
+32 dispatch完整、16同票接入严格关联，较长等待主要在claim后；803/1195最后stream2
+job超3ms，既有预算保证仍不成立。源实际2.985973–3.040491s，40s只是观察窗口。
+软件5实际C/39工具、r1审查未烧录双SDK/r2最终双SDK及有限实板分别报告，无新RF。
+详source-host-job-budget.md与core-dispatch-hardware-20261123-r2封存7265文件索引
+73d3f6b33dda3ffae4d0ad14d26d977f55191fdf4368731ac393e61034f78bca。
+下一复用claim后同票clock/selection/IRQ证据，不重复盲扫编译/缓存/相位/优先级。
+UNCONFIRMED、UNKNOWN/补零逐帧、标准空口、校准时延、高格式低时延/AUTO、安全恢复/
+普通SLE/第三方/长测及M0～M5仍ACTIVE未完成；没有以观测完成替代媒体质量。
+
+历史冻结节点（以上实板结果接续）：2fe75027唯一context core-dispatch观测，r2双SDK/实际ELF通过。
 新增固定SRAM112B，OPEN2912/prepare6542/三个job248B不变；r1双SDK未烧录审查产物保留。
 5实际C/39工具与两旧FAIL相同回放分账；configs/pcm-core-dispatch.json两角色各1轮、
 两代名义3s/40s观察/0retry、首原安全故障停止，要求同票32点而不豁免媒体质量。

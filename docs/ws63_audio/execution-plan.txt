@@ -1,4 +1,18 @@
-当前冻结节点：2fe75027唯一context core-dispatch观测，r2双SDK/实际ELF通过。
+当前实板节点：代码2fe75027、冻结93b47b88，固定两角色2/2完成、0retry。
+2394生成=1380安全退休UNCONFIRMED+895本地EXPIRED+119 CLOCK_SAMPLE拒绝；1279正式=
+消费，1098补零，bad/duplicate0，32回调CRC独立匹配。8正常DRAIN/25尾帧全消费，
+再次START/最终RELEASE及2550 NORMAL事件；资源/credit/整映像/TaskCB/CPU核对通过。
+32同owner dispatch完整，16最终stream2同票接入交集，主要墙钟等待在claim后；
+前段IRQ/task未知，803/1195最后stream2 job仍超声明3ms，不称CPU/WCET/性能改善。
+源实际首末2.985973–3.040491s，40s仅观察，两轮原质量均FAIL；保留G301/node2、
+T305/node1，本批无309/RF/外设动作。RF CRC0/唯一关联0，目标ACTIVE，不推广质量。
+证据core-dispatch-hardware-20261123-r2，索引7265文件/834797546B，SHA
+73d3f6b33dda3ffae4d0ad14d26d977f55191fdf4368731ac393e61034f78bca。
+下一复用已有claim后clock/selection/IRQ同票记录定位等待与可证明重复工作；不跳过
+安全/父连接/原生复核，不改cache/r1/2ms/credit/无线。高格式低时延/AUTO/M0～M5、
+安全恢复/SLE/标准封装责任/校准E2E/第三方/长测及旧FAIL继续未完成。
+
+历史冻结节点（以上实板结果接续）：2fe75027唯一context core-dispatch观测，r2双SDK/实际ELF通过。
 新增固定SRAM112B，OPEN2912/prepare6542/三个job248B不变；r1双SDK未烧录审查产物保留。
 5实际C/39工具与两旧FAIL相同回放分账；configs/pcm-core-dispatch.json两角色各1轮、
 两代名义3s/40s观察/0retry、首原安全故障停止，要求同票32点而不豁免媒体质量。

@@ -15,6 +15,11 @@
   Offline tests/builds do not operate devices. Existing serial_flash/control_campaign
   WILL flash/reset only authorized boards after quiet preflight; no new RF entry.
   Default-OFF old complete FAIL reports remain identical. See source-host-job-budget.md.
+  Fixed 2fe75027/93b47b88 hardware receipt: two role rounds, zero retries;
+  32 dispatch points and 16 exact last-stream claim joins complete. Both original
+  quality verdicts remain FAIL. Read-only accounting/dispatch-accounting and
+  indexed raw inputs: artifacts/ws63-audio/core-dispatch-hardware-20261123-r2/.
+  Replaying those scripts writes same-value derived JSON only, never devices.
 
 2026-11-21 exact update target prepare wall partitions (default OFF)
   build_audio.py current event-source BODY recipe + --native-period-cost.

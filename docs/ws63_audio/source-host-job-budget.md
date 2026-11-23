@@ -3585,3 +3585,68 @@ configs/pcm-core-dispatch.json固定B G305/T301后B G301/T305各1轮、每端两
 原门槛之外要求每端8个同owner core-dispatch点完整；不会以新点完整替代交付成功。
 沿原[230000,3dc000)应用区与完整回读，备份重验；复用同设备且期间无写入/复位/媒体
 后的已完成preflight，不伪称又做了一次。下一立即实板，不操作309/E310/LA/I²S。
+
+### 2026-11-23 core-dispatch 两角色实板与严格同票分界
+
+代码2fe75027、冻结93b47b88，固定B G305/T301后G301/T305各1轮全部完成，0retry；
+没有执行只读A或未绑定context的r1候选。每端两代名义3s源，实际首末区间
+2.985973–3.040491s；40s是UART观察窗口，不是40s持续PCM。四次应用烧录和nRESET
+按冻结配置执行，最终保留G301/node2、T305/node1；309/E310/逻辑分析仪/I²S均未操作。
+
+| 轮次／本板角色 | 产生 | 正式回调＝数字消费 | 补零 | TX UNCONFIRMED／本地EXPIRED／其它失败 |
+|---|---:|---:|---:|---:|
+| 1／T301 | 584 | 522 | 73 | 158／363／63 |
+| 1／G305 | 606 | 129 | 462 | 551／55／0 |
+| 2／T305 | 597 | 443 | 155 | 198／343／56 |
+| 2／G301 | 607 | 185 | 408 | 473／134／0 |
+
+总2394＝1380安全退休UNCONFIRMED＋895本地EXPIRED＋119 CLOCK_SAMPLE拒绝；119均在
+T角色两板的既有code计数中，不等于晶振故障或空口错误。原独立stage边际119 clock／
+780 select／115 publish与结果边际895 expired／119 clock_sample分别保留，不能
+机械组成逐SDU因果交叉表。credit/queue拒绝0。正式1279＝实际消费1279，补零1098，
+bad/duplicate/ISR回调错误0；这些仍是有限端点计数，补零未逐次完全归因，不能把
+2394−1279称作无线丢包。两轮原质量均FAIL，冻结读者独立重放JSON完全相同。
+
+8次正常STOP/DRAIN的25个已交付eligible尾帧全部按原时间轴消费，无尾帧取消/过期；
+再次START复用通道、最终RELEASE与2550个NORMAL事件退休检查通过。四板端13项原生
+资源、公开池/credit2、crypto worker、实际完整应用区/SRAM代码/TCM/policy/dispatch
+表/退休TaskCB均核对通过，CPU恢复运行。只证明本批有限边界，没有证明全部安全、
+异常或长测路径，也没有将正常事件/资源退休命名为空口成功。
+
+新增32个既有dispatch样本全部完整且同context/parent/stream/ticket/post/source_index
+校验通过：core entry→dispatch中位32.5us，样本范围20–607us；dispatch→TX drain
+return中位1493.5us、范围964–3559us。不是全量分位数或未来上界。
+
+复用critical_path/dispatch_observation，对四个最终stream2的前4源作业与既有接入、
+接受/拒绝记录严格关联，16/16同票交集完整。每条满足refresh_done≤core_entry≤
+dispatch≤完整SDU claim_before≤TX_return，四段精确望远镜对账，不用相邻票或边际
+最大值拼接。该16条中位数分别78／32.5／178／1322.5us，范围分别63–710／23–607／
+124–808／791–2858us。主要等待在claim之后，前段也存在实际调度波动；不能把每个
+样本都解释成同一种CPU瓶颈。已有IRQ/task-cost窗口开始于claim之后，不能减到前段
+或宣称前段无抢占；没有新增时钟读也不等于记录器零成本。
+
+四份最后stream2的全量SOURCE_JOB_SCOPE仍803/1195超过原声明3ms；只覆盖这四代，
+不是全部八段或803次无线丢失。全八段原phase总账与2394作业闭合，T due→producer
+进入均值1853.93us、G681.91us，T core entry→TX return均值1528.61us、G1529.15us
+（完整分段精确值以hardware-closeout为准）。这是角色相关有限墙钟现象，不以跨批
+均值宣称性能改善；不能缩短job定义、移动r1、扩大缓存/credit、跳过安全/父连接/
+原生复核来制造预算通过。下一用已有claim后clock/selection/IRQ同票记录定位可证明
+的等待或重复工作；CLOCK_SAMPLE、Host准入/派发、native错误及UNKNOWN分别继续。
+
+复现与身份：artifacts/ws63-audio/core-dispatch-hardware-20261123-r2保存原始UART/
+独立重放、整映像/资源回读、hardware-accounting.json、dispatch-accounting.json及
+对应只读脚本。软件5实际C消毒器/39工具、r1两次未烧录审查构建和r2两次最终SDK
+分账，软件不替代硬件。封存7265文件834797546B，索引SHA-256
+73d3f6b33dda3ffae4d0ad14d26d977f55191fdf4368731ac393e61034f78bca。
+之前idle/RX停止3/4/terminal三份封存索引6506/6189/4850文件再次完整核验，不改旧FAIL。
+
+```sh
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/core-dispatch-hardware-20261123-r2/core-dispatch-evidence-index.json
+python3 artifacts/ws63-audio/core-dispatch-hardware-20261123-r2/accounting-driver.py
+python3 artifacts/ws63-audio/core-dispatch-hardware-20261123-r2/dispatch-accounting.py
+```
+
+三命令均无设备访问；后两条只重写同值派生JSON，不改原结果。本批32回调CRC逐个独立
+匹配，不是RF CRC/MIC或全帧外部取证：RF CRC包0、唯一TX/RF/RX关联0。标准唯一封装
+责任、校准E2E、119 CLOCK_SAMPLE原因、高格式低时延/AUTO、安全恢复/SLE/第三方/
+启停循环与长测、M0～M5保持ACTIVE未完成。板子可烧写授权不意味着自动增加本批轮次。

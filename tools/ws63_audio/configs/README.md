@@ -6,6 +6,11 @@ SDK/manifest/签名及当前静止设备回执，输出到artifacts/ws63-audio/c
 hardware-20261123-r2；复现/依赖见上级README.txt和source-host-job-budget.md。
 现有serial_flash/control_campaign会烧录/复位301/305及退休后只读TaskCB；保留候选，
 不操作309/E310。配置/离线工具无设备操作，不把dispatch或记录完整算作PCM质量通过。
+执行收据：2/2固定角色完成、0retry；32同owner dispatch、16同票接入交集完整。
+2394生成/1279正式且消费/1098补零，32回调CRC匹配，两轮原质量仍FAIL。8正常STOP/
+25尾帧全消费，再次START/RELEASE/资源/credit/整映像/TaskCB核对通过；保留G301/T305。
+实际源首末2.985973–3.040491s，40s仅观察，无RF/校准E2E或性能A/B结论；证据见上述
+目录及docs。只读accounting/dispatch-accounting复现不会访问设备或改变原FAIL。
 
 `pcm-terminal-snapshot.json`冻结823f469a的终止receipt/env同锁快照修复。A保留上一
 RX-wake B映像作为回滚/只读对照，本批仅执行B：G305/T301、G301/T305各1轮；每端两
