@@ -1,3 +1,13 @@
+当前节点 2026-11-23：纠正33897784第三轮的“STOP超时”归因（不改旧FAIL）。
+T305原CORE_FAULT origin1/STREAMING/pending0/operationSTART，9552178-8549397=
+1002781us，直接触发RX watchdog；公开FAULT opSTOP是无pending的通知回退，不能
+等同STOP请求/期限超时。G301为无时钟BACKEND_NOTICE；本机reason16远端/17本地及
+T清理请求支持故障后主动断链链路，非跨端校准顺序/RF原因。G末代304尝试仅48接受/
+256本地拒绝，下一先定位持续供给/收集预算及接收缺口，不盲改STOP/超时。
+新增只读--core-origin分类及API注释/实际C通知反例，2项C消毒器+19工具测试通过；
+旧原始6344文件、三轮FAIL/第4轮未执行、所有指标与保留B固件不变，本轮0硬件操作。
+详core-fault-attribution.md和watchdog-origin-20261123-r1；整体goal仍ACTIVE。
+
 当前节点 2026-11-23：producer10/Host11隔离对照按故障停止，未提升默认配置。
 软件03776914/读者21bac67e/冻结1743f7b4；6C sanitizer、156工具、10读者测试、两SDK。
 ABBA仅执行3/4轮（A305/B305/B301），零补跑；第三轮G301父binding失效/T305本地STOP

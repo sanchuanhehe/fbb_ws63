@@ -276,3 +276,61 @@ build-channel-fault-node{1,2}-20261120-r1 ELF，不能继续用旧A解释新内�
 到后续协议/恢复实验，不反复跑同两角色短测当长期前置。下一接回源/Host下交预算
 及持续供给，按真实完整SDU接受/原生发布语义核模型，先消除实测重复等待；不盲改
 r1/cache/2ms/credit或降低高格式/低时延目标。M0～M5仍ACTIVE，所有未验证项保留。
+
+## 2026-11-23：纠正33897784对第三轮的“STOP超时”命名
+
+接续producer就绪对照，不执行其已停止的第4轮。HEAD33897784、仅原有.gitignore/
+20个iso_probe外来文件；无活动音频构建、campaign、OpenOCD或烧写进程。复核原
+`source-ready-priority-20261123-r1/evidence-index.json`6344/6344，原UART/FAIL不变。
+
+对第三轮T305，原有CORE_FAULT已经足够判别，不需要再加测量或重烧：
+
+| 原字段 | 实际值与含义 |
+|---|---|
+| origin/result/state | 1/-8/4：receive_watchdog在STREAMING直接设置TIMEOUT |
+| pending/operation | 0/3：没有待处理请求；operation仍是上次START |
+| last_rx_us/observed_us | 8549397/9552178：同板相减1002781us，命中原1s规则 |
+| deadline_expired | 0；7490015是已结束操作的旧deadline，不是活动STOP期限 |
+| 公共FAULT通知 | type3/op4/result-8/state7/generation2 |
+| 原因 | core/control_poll没有pending时使用AUDIO_STOP作为FAULT通知回退值 |
+
+因此这是**核心有效RX缺口看门狗，不是STOP请求/STOP期限超时**。端点FIRST_FAILURE
+记录时仍phase4/STREAM，与该快照一致。FAULT本身不会变成正常STOP成功，不能加长
+STOP保护期限、放宽watchdog或把补零算接收来解决。本机实际C测试进一步确认：
+watchdog边界前后backend.request次数没有增加，首因operation=START/pending0，
+对外仍发FAULT/opSTOP。旧wire/API枚举/运行行为保持，仅补接口注释及独立读者解释。
+
+G301首因是BACKEND_NOTICE/result-3，clock_valid0/observed0，不能与T的本地TCXO直接
+比较。其channel site2037由parent_alive失败进入，FIRST_PARENT dead1；后续backend
+site505读取channel故障。T的backend site501则是看到core已FAULTED后清理，而非原始
+STOP操作处理。原日志的FAIL_CLEANUP request0、G连接reason16/T reason17，与本机
+`sle_connection_manager.h`的REMOTE0x10/LOCAL0x11相符，支持“看门狗故障后T按现有
+清理主动断链、G报告远端退出”的代码/回调因果链；不构成校准的跨端时间顺序、
+真实终止报文/ACK抓包或空口故障原因。旧结论原文/提交/FAIL保留，本节明确纠正。
+
+接收缺口的上游仍须继续修复，不能把看门狗当根因全部结案：G301末代
+SERVICE_TIMING_SCOPE attempts304/accepted48/rejected256，说明大量载荷在本地收集
+路径被拒绝；其首批拒绝包含stage2未分配目标和stage3native cutoff已过。T305末代
+正式40帧，最终core highest527/next622；看门狗时native FIFO used0，core rx_used0，
+不是当前证据可见的缓存积压。256拒绝不能等同256个空口丢包，也不能据前4样本
+把1s每个缺口逐包归因。最近native成功提交/编程/RX完整SDU的时间覆盖仍不足。
+下一优先追持续供给/收集预算，而非先修改STOP状态机或延长超时；原18尾帧DRAIN、
+安全退休、credit、旧UNKNOWN/CANCEL477/协议与M0～M5要求保持。
+
+新`host_failure_evidence.py --core-origin`独立输出cause和通知语义，不改变原
+fault_origin.observation或control-result结构。要求显式diagnostic1 manifest、唯一
+选中boot、同代首因/FAULT结果、pending和operation一致；截断/重复FAULT、错误代次/
+operation、缺证据继续UNKNOWN/失败。BACKEND_NOTICE不编造时钟；CONTROL_TIMEOUT_RESULT
+另保留deadline_expired，提前返回TIMEOUT不能改名为已超过deadline。
+
+验证：实际C first-fault边界模型及完整audio_host_contracts两项ASan/UBSan/LSan通过；
+19项相关工具测试通过，含真实CLI及不支持manifest拒绝。两份原第三轮UART用新CLI
+分别得RX_WATCHDOG/BACKEND_NOTICE，均无pending STOP/控制deadline过期；原质量FAIL
+未改变。本轮无SDK、烧写、reset或新增硬件/RF轮次。证据在
+`artifacts/ws63-audio/watchdog-origin-20261123-r1/`，含命令、输入SHA、分类和源码/SDK
+枚举哈希；输入固件仍21bac67e的B。软件/解释修正不代表交付率或恢复修复。
+
+本次独立证据索引`watchdog-origin-20261123-r1/index.json`共28文件/1672425B，
+SHA256 `1a76c1d9ce9cb464a5a5de52ff1a889743ab9c960d09f2fd080d2935fcb3f3a4`，28/28
+复核通过；旧6344文件索引再次全量复核。AST复核证明原observation函数完全未改，
+新增解释仅由显式CLI选择。实际C测试/模型不等于本轮新硬件或持续交付验证。

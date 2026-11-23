@@ -9408,3 +9408,13 @@ Do not rerun archived hardware drivers in-place or append retries to old plans.
   回归：PYTHONPATH=tools/ws63_audio python3 -m unittest test_response_priority_evidence
   实际C：ctest --test-dir BUILD -R 'test_relay_ready|test_response_priority|native_relay_source'
   详docs/ws63_audio/source-host-job-budget.md；尚未证明响应时间或实板改善。
+
+独立首因解释（只读，不修改设备/旧报告）
+  python3 tools/ws63_audio/host_failure_evidence.py SELECTED.uart.bin \
+    --build EXACT_BUILD --parent PARENT_GENERATION --core-origin
+  输入必须是已按campaign reset选中的唯一PCM/control boot；build显式
+  pcm_core_fault_diag_version=1。输出JSON到stdout；需要保存时用新路径。
+  根据原core setter/pending/FAULT判断RX_WATCHDOG、BACKEND_NOTICE或
+  CONTROL_TIMEOUT_RESULT。无pending时FAULT opSTOP是通知回退，不是STOP请求。
+  不与source-prefix-budget/peer模式混用，不改旧JSON/验收；缺证据失败/UNKNOWN。
+  依赖Python3标准库和现有本地观察器；单板时刻不推导跨板时间或空口原因。

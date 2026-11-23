@@ -303,16 +303,24 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('uart',type=Path);p.add_argument('--build',type=Path,required=True);p.add_argument('--parent',type=int,required=True)
     p.add_argument('--source-prefix-budget',action='store_true',help='independent retained BODY source/native/Host-prefix partition; preserves legacy and all quality failures')
+    p.add_argument('--core-origin',action='store_true',help='first retained core setter and FAULT operation semantics only;never infer STOP timeout from public op alone')
     p.add_argument('--peer-uart',type=Path,help='optional selected T UART for bounded native error candidates; primary must be G')
     p.add_argument('--peer-build',type=Path,help='paired T build, requires --peer-uart')
     a=p.parse_args()
     if a.source_prefix_budget and (a.peer_uart or a.peer_build):p.error('source prefix budget is local-clock only, no peer join')
+    if a.core_origin and (a.source_prefix_budget or a.peer_uart or a.peer_build):p.error('core origin is a separate local read-only classification')
     if bool(a.peer_uart)!=bool(a.peer_build):p.error('--peer-uart and --peer-build must be paired')
     try:
         data=a.uart.read_bytes()
         if data.count(b'[AUDIOPCM] BOOT ')!=1 or data.count(b'[AUDIOCTRL] BOOT ')!=1:
             raise ValueError('input must contain exactly one already selected endpoint boot')
-        result=(source_prefix_review if a.source_prefix_budget else review)(data,json.loads((a.build/'manifest.json').read_text()),a.parent)
+        metadata=json.loads((a.build/'manifest.json').read_text())
+        if a.core_origin:
+            from fault_origin_evidence import classify
+            version=metadata.get('pcm_core_fault_diag_version',0)
+            if type(version) is not int or version!=1:raise ValueError('explicit core fault diagnostic1 build required')
+            result=classify(data,a.parent,version)
+        else:result=(source_prefix_review if a.source_prefix_budget else review)(data,metadata,a.parent)
         if a.peer_uart:
             pair=native_error_pair_review(data,json.loads((a.build/'manifest.json').read_text()),
                 a.peer_uart.read_bytes(),json.loads((a.peer_build/'manifest.json').read_text()))

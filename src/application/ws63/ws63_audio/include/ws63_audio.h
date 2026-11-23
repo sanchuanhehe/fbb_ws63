@@ -148,6 +148,9 @@ typedef struct {
 
 typedef struct {
     audio_event_type type;
+    /* COMPLETE/FAILED identify a requested operation. For FAULT with no
+     * pending request, AUDIO_STOP is the legacy notification fallback; it
+     * does not prove a STOP request, STOP deadline or normal channel stop. */
     audio_operation operation;
     audio_result result;
     audio_state state;

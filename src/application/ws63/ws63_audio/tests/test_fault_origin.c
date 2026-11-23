@@ -8,6 +8,7 @@ static void watchdog_boundary(unsigned tx_only)
     assert(audio_backend_fault_snapshot(&f.core,&out)==AUDIO_E_BUSY && !memcmp(&out,&saved,sizeof(out)));
     f.time+=100;uint8_t pcm[320]={0};assert(receive_frame(&f,65535,pcm,AUDIO_TIME_LOCAL)==AUDIO_OK);
     assert(audio_poll(&f.core)==AUDIO_OK && f.received==1);uint64_t last=f.core.last_rx_us;
+    unsigned requests=f.request_calls;
     f.time=last+999999;
     assert((tx_only?audio_backend_poll_tx(&f.core,f.core.generation):audio_poll(&f.core))==AUDIO_OK);
     assert(audio_backend_fault_snapshot(&f.core,&out)==AUDIO_E_BUSY);
@@ -18,6 +19,9 @@ static void watchdog_boundary(unsigned tx_only)
         out.observed_us==f.time && out.last_rx_us==last && out.state==AUDIO_STREAMING &&
         out.generation==1 && out.highest_sequence==65535 && out.have_highest &&
         out.rx_accepted==1 && out.rx_delivered==1 && !out.pending && !out.deadline_expired);
+    assert(out.operation==AUDIO_START && f.request_calls==requests &&
+        f.last_control.type==AUDIO_EVENT_FAULT && f.last_control.operation==AUDIO_STOP &&
+        f.last_control.result==AUDIO_E_TIMEOUT && f.last_control.state==AUDIO_FAULTED);
     saved=out;assert(audio_backend_fault(&f.core,AUDIO_E_CANCELLED)==AUDIO_OK);
     assert(audio_backend_fault_snapshot(&f.core,&out)==AUDIO_OK && !memcmp(&saved,&out,sizeof(out)));
     audio_core_fault_observation raw=f.core.first_core_fault;

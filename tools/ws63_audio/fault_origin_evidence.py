@@ -38,6 +38,43 @@ def observation(data,parent,version=0):
     return dict(selected=True,exercised=present,checks=checks,record=f,core_rx=r,first_endpoint_failure=first,core_origin_available=available,watchdog_age_us=age,errors=errors,observation_pass=all(checks.values()),scope='Actual first local core setter in its generation, retained before cleanup. WATCHDOG age is time since last core-valid ingress, not air loss; BACKEND_NOTICE has unknown trigger clock/context. Not native quiescence,calibration or media acceptance.',full_acceptance=False)
 
 
+def classify(data,parent,version=1):
+    """Separate opt-in interpretation; preserve historical observation/replay.
+
+    control_poll uses AUDIO_STOP as FAULT notification fallback when no request
+    is pending. The public op alone is never proof of a STOP request/timeout.
+    Only the retained pre-cleanup core setter and matching FAULT are classified.
+    """
+    if type(parent) is not int or not 0<parent<2**32:raise ValueError('typed parent generation required')
+    original=observation(data,parent,version)
+    f=original.get('record') or {};rx=original.get('core_rx') or {}
+    fault_lines=re.findall(rb'^\[AUDIOPCM\] EVENT type=3 [^\r\n]+\r?\n',data,re.M)
+    event=_row(b''.join(fault_lines),'EVENT','type op result state sync generation','PCM')
+    checks=dict(core_evidence_valid=original['observation_pass'],first_setter_available=original.get('core_origin_available') is True,
+        one_matching_FAULT=bool(len(fault_lines)==data.count(b'[AUDIOPCM] EVENT type=3 ')==1 and event and event['type']==3 and event['state']==7 and
+            event['result']==f.get('result') and event['generation']==f.get('generation')),
+        operation_semantics=False)
+    names={1:'RX_WATCHDOG',2:'BACKEND_NOTICE',3:'CONTROL_TIMEOUT_RESULT'}
+    cause='UNKNOWN';operation_kind='UNKNOWN'
+    if checks['core_evidence_valid'] and checks['first_setter_available']:
+        cause=names.get(f.get('origin'),'UNKNOWN')
+        if event:
+            # A pending operation is meaningful only in the actual snapshot;
+            # the last START operation/deadline can remain after completion.
+            pending=bool(rx['pending'])
+            checks['operation_semantics']=event['op']==(f['operation'] if pending else 4)
+            if checks['operation_semantics']:
+                operation_kind='PENDING_OPERATION' if pending else 'DEFAULT_FAULT_NOTIFICATION'
+    passed=all(checks.values())
+    return dict(version=1,checks=checks,classification=cause if passed else 'UNKNOWN',
+        notification_operation_semantics=operation_kind if passed else 'UNKNOWN',
+        STOP_request_pending=bool(rx['pending'] and f['operation']==4) if passed else None,
+        control_deadline_expired=bool(rx['deadline_expired']) if passed else None,
+        public_FAULT=event,original_core_observation=original,observation_pass=passed,
+        scope='first local core predicate and notification semantics only;not native/RF loss,peer cause,clock correlation,normal STOP success or recovery',
+        full_acceptance=False)
+
+
 def linked(assembly,build):
     from kernel_context_evidence import image_layout,selected_functions
     from relay_budget_evidence import _sites
