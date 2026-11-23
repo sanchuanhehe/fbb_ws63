@@ -1,3 +1,27 @@
+2026-11-24 源Host记账两SDK及固定硬件矩阵冻结
+
+r2两SDK完整exit0，493组件源逐Git路径/blob与c24d2f19一致（生产C同c50b1fc2），
+Controller243/Host99有序payload与period-IRQ候选相同。新增Host记账实际FUNC/调用
+审计、原所有构建检查通过；真实两SDK完整capture CLI以拒绝Session哨兵确认owner/
+slot/accounting/IRQ-clock均1，不访问USB。r1第一份审计失败及无manifest的栈审计
+拒绝均原样保留，不将后补核查冒充r1完整成功。
+
+GDB note实际80B；组件SRAM输入175528/可写168884B，较原175448/168804各+80B，
+单份记录，不跟随endpoint/cycle报告复制。不把组件输入段当完整整机RAM预算。
+实际source copy路径576/生成448B（原656/528），Host记账112/关闭记账128B；OPEN
+入口2960/保留2928B不变。全部仅选定调用/入口，IRQ/ROM/间接层/完整上下文峰值未知。
+node1 signed1754112B SHA ba03d6500857cf8fee4354d03734a9536ef40d1225b884e4b452b7f2faf39f01；
+node2 signed1754176B SHA cc851e4ec6a9bd2e2030be9b180b3e9cfc62b24f6d139bd6b6329003504dda84。
+应用始0x230000，两者sector末0x3dd000；包仅原RAM loader+应用段，原备份不改。
+
+当前period-IRQ旧候选T301/G305已fresh核对完整应用、SRAM/TCM/分发表、已跟踪池和
+SSAP/LLCP/HCI/连接/watch静止，CPU恢复。pcm-source-accounting.json与hardware-r1/
+matrix-plan.json同字节，固定G301/T305→G305/T301各1轮/每端双代名义3s/40sUART/
+0retry，首安全失败停。保持320B/10ms/BODY/MIC/align4/EM保护、60ms/r1/2ms、credit2、
+PHY/slot/源相位/优先级及pending串行；不做A重跑或性能归因，不以观察窗记源时长。
+本批只301/305，无309/RF/LA/I²S。旧FAIL、LATE88/cancel238及完整goal不改。
+证据source-host-accounting-sdk-20261124-r{1,2}及hardware-r1预检；软件21C/160工具。
+
 2026-11-24 SDK审计入口漏选修正（生产C不变）
 
 c50b1fc2节点的第一份SDK已编译/链接，在新增relay审计以KeyError owner_context退出；
