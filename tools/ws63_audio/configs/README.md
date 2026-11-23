@@ -1,3 +1,12 @@
+`pcm-core-dispatch.json`固定2fe75027的现有核心TX dispatch时刻复用诊断。相对已修复
+terminal-snapshot B仅新增--pcm-core-dispatch，不增加读钟；保持源/PCM/无线/cache/
+r1/2ms/credit及全部原安全门。A为原映像只读对照，本批仅B G305/T301、B G301/T305
+各1轮，每端两代名义3s源/40s UART观察/0retry，首原安全故障停止。输入是已冻结双
+SDK/manifest/签名及当前静止设备回执，输出到artifacts/ws63-audio/core-dispatch-
+hardware-20261123-r2；复现/依赖见上级README.txt和source-host-job-budget.md。
+现有serial_flash/control_campaign会烧录/复位301/305及退休后只读TaskCB；保留候选，
+不操作309/E310。配置/离线工具无设备操作，不把dispatch或记录完整算作PCM质量通过。
+
 `pcm-terminal-snapshot.json`冻结823f469a的终止receipt/env同锁快照修复。A保留上一
 RX-wake B映像作为回滚/只读对照，本批仅执行B：G305/T301、G301/T305各1轮；每端两
 段名义3s源、40s UART观察、0重试，首个原安全故障停止。保持320B/10ms、cache/r1/

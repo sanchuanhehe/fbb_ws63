@@ -3567,3 +3567,21 @@ ticket被误采。现在core传入context，由ws63_platform仅允许&instance�
 拒绝结果、不影响媒体。私有声明最初位于source-only条件内导致独立platform模型编译
 拒绝，修正声明位置、未放宽SDK owner guard；原失败保留。5项实际C消毒器通过。
 两r1映像/初稿freeze保留为未烧录审查产物；修正后重建r2再冻结，不能沿用旧哈希。
+
+
+最终候选2fe75027的r2两SDK分别95.879/95.010s、exit0；node1 signed1750016B SHA
+cd30f1d87285fac3c1773df218eec2ed4c61f177f5690522042f87f19ae35e01，node2 1750080B SHA
+5aba27f6eb26c1bf79214a1f08ee58e60bb6d7f085a6e8a128b724eec084806c。r1两次构建也是
+exit0但未烧录，初稿配置已原样留在SDK r1/preliminary-pcm-core-dispatch.json。
+最终freeze与SDK-final-ELF在core-dispatch-hardware-20261123-r2：C/H对应2fe提交，
+相对上一terminal B仅5处生产C/H变化（core、platform、native work C/H、endpoint），
+Host/Controller成员payload全同。实际core→唯一context wrapper→原work记录器有
+尺寸内调用证据，两级记录无新时钟/队列/分配/打印；不称完整CFG或纯CPU时间证明。
+静态SRAM174182→174294、RW167612→167724、heap184672→184560B；新增112B，OPEN2912/
+prepare6542及三个源job248B不变。不是全机/动态/EM/嵌套IRQ栈上界。
+
+configs/pcm-core-dispatch.json固定B G305/T301后B G301/T305各1轮、每端两代名义3s源/
+40s UART仅观察/0retry。A原terminal B只作只读对照，不执行；首原安全故障停止后续。
+原门槛之外要求每端8个同owner core-dispatch点完整；不会以新点完整替代交付成功。
+沿原[230000,3dc000)应用区与完整回读，备份重验；复用同设备且期间无写入/复位/媒体
+后的已完成preflight，不伪称又做了一次。下一立即实板，不操作309/E310/LA/I²S。

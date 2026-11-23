@@ -1,3 +1,10 @@
+当前冻结节点：2fe75027唯一context core-dispatch观测，r2双SDK/实际ELF通过。
+新增固定SRAM112B，OPEN2912/prepare6542/三个job248B不变；r1双SDK未烧录审查产物保留。
+5实际C/39工具与两旧FAIL相同回放分账；configs/pcm-core-dispatch.json两角色各1轮、
+两代名义3s/40s观察/0retry、首原安全故障停止，要求同票32点而不豁免媒体质量。
+下一直接实板；原1091/1204最后stream2超3ms、既有FAIL和高目标/AUTO/M0～M5仍未完成。
+
+历史软件节点：
 冻结审查接续：新增core dispatch诊断现只接受本机唯一公开audio_context，避免跨
 context同票误关联。5项实际C消毒器通过，首条件声明模型编译失败保留；r1两SDK通过
 但未烧录，仅保留审查产物，接续r2再冻结。无媒体/时钟/无线政策变化，goal ACTIVE。
