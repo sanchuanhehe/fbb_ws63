@@ -2332,3 +2332,16 @@ SDK首轮node1编译完成但原最终审计exit1：旧RESPONSE附带relay-budge
 值/缺失分支反例拒绝。`failed-build-final-guard-reaudit.json`记录直接指令证据；原r1
 失败构建及进程exit1保留，修正只在读者，不改变生产C或硬件门槛。随后使用r2新目录
 重新完成SDK流程，不覆盖r1。软件测试10项及实际失败ELF重审通过，硬件尚未执行。
+
+21bac67e后的两个r2 SDK及全部最终审计通过，每端C/H均与提交快照一致（数量以SDK-final-ELF.json为准）；生产差异仅audio_entry.c、ws63_native_work.c、
+ws63_response_policy.h。Controller/Host全部archive成员payload与原IRQ候选相同。
+组件SRAM输入171946B/RW165376B、OPEN选定路径2912B、heap arena186912B、prepare
+SRAM6542B保持；这些不是完整内存/IRQ/WCET预算。签名1746688/1746816B，应用仍写
+[0x230000,0x3db000)，包和原始备份身份已核对。精确哈希/argv/布局见
+`source-ready-priority-20261123-r1/{SDK-final-ELF.json,matrix-plan.json}`，标准配置为
+`tools/ws63_audio/configs/pcm-relay-ready-priority.json`。
+
+冻结ABBA顺序与前述一致；每次正式campaign前正常烧写相应精确镜像，退休后核对资源、
+CPU、完整应用、SRAM、ROM初始化的实际dispatch/TCM/注册槽和实际TaskCB优先级。
+不读密钥/栈，不改变Controller配置。只在冻结配置和原安全门槛全部通过后继续下一轮；
+本条是硬件就绪/实验计划，不是硬件结果。两端构建是约92s/92s离线墙钟，与PCM时长无关。

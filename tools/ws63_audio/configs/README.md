@@ -560,3 +560,13 @@ provenance. This JSON is data only; archived explicit flash/campaign recipe DOES
 write application[0x230000,0x3db000) and nRESET. No309,RF or peripheral operation.
 See source-host-job-budget.md latest section. No dispatch-count,CPU/RF/latency
 or overall M0-M5 proof from an index step or a complete observer.
+
+`pcm-relay-ready-priority.json` freezes producer readiness ABBA with exact signed
+A IRQ-baseline and B producer10/Host11 images. Original BT/native task priorities,
+single-slot leases,320B/10ms,60ms/r1/local2ms,credit,PHY,slots and phase stay fixed.
+Order A G305/T301,B G305/T301,B G301/T305,A G301/T305;two nominal3s sources per
+endpoint,40s observation,zero retries. Original native/map/core/retirement gates
+remain,first fault stops later rounds;B also requires actual cold getter and
+postflight TaskCB10/11/BT1 plus image readback. No RF/309 or response/WCET proof.
+Config itself only describes inputs; `control_campaign.py` resets/runs devices,
+`serial_flash.py` writes the authorized application. See source-host-job-budget.md.
