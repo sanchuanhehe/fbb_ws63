@@ -9493,3 +9493,20 @@ Source dispatcher entry (SOURCE_RELEASE v2, 2026-11-23):
   and -p test_timer_audit.py; CTest source_dispatch_actual_hooks_work_custody.
   These commands never flash/reset/access a device. Normal SDK build is via
   build_audio.py; hardware remains a separately frozen, explicitly run campaign.
+
+Final selection freshness (2026-11-23):
+  service_timing_submit reuses its existing selected timestamp to reject a
+  window that closed DURING selection, before calling any publisher. Native
+  time/resource/security/copy checks remain. No new clock, queue, retry or
+  payload; exact cutoff remains inclusive for this gate, not a send guarantee.
+  New service-timing builds declare pcm_selection_freshness_version1 and emit
+  SERVICE_SELECTION_FRESHNESS v1 at the original retired task report. Counters
+  reconcile checked=accepted+publish_refused+late+invalid; saturation is explicit.
+  service_timing_evidence.selection_freshness_observation(...,version=1) checks
+  this ledger. sdu_receipt_observation preserves old output for old logs, and
+  joins new same-ticket final timestamps when the new scope is present.
+  Tests: CTest selection_freshness_before_publisher and
+  service_sdu_collection_and_r1_task_delivery; Python unittest discovery
+  test_service_sdu_receipt.py and test_service_timing_evidence.py. These are
+  offline, standard-library/host-C tests, no flash/reset/device writes. SDK and
+  hardware use existing build/campaign tools and a separately frozen config.

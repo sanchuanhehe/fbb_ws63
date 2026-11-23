@@ -118,6 +118,10 @@ static unsigned rejection_code(audio_result result)
     default:return WS63_REJECT_OTHER;
     }
 }
+static void selection_count(ws63_service_timing *s,uint32_t *value)
+{
+    if(*value==UINT32_MAX)s->selection_saturated=1;else ++*value;
+}
 #ifdef WS63_AUDIO_PCM_RX_CLOCK_TRACE
 static void rx_clock_count(ws63_rx_clock_trace *t,uint32_t *n)
 { if(*n==UINT32_MAX)t->saturated=1;else ++*n; }
@@ -375,6 +379,18 @@ WS63_SUBMIT_SPEED WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit(ws63_
          * clock read distinguishes selection/Host waiting from the interval
          * inside native submission; it does not retry or move a window. */
         selected=uapi_tcxo_get_us();
+        if(r==AUDIO_OK) {
+            /* Selection/observation may be preempted. Do not authorize the
+             * publisher with its PRE-selection clock when this already-read
+             * boundary proves the immutable window has closed. Native still
+             * revalidates resources/time and owns any later-copy rollback. */
+            selection_count(s,&s->selection_checked);
+            if(!selected || selected<observed) {
+                selection_count(s,&s->selection_invalid);r=AUDIO_E_DATA;
+            } else if(selected>s->choice.through_us) {
+                selection_count(s,&s->selection_late);r=AUDIO_E_TIMEOUT;
+            }
+        }
         if(r==AUDIO_OK)flags|=4u;
     }
     if(r==AUDIO_OK) {

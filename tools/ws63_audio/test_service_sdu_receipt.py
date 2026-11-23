@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from service_timing_evidence import sdu_receipt_observation,main
+from service_timing_evidence import sdu_receipt_observation,selection_freshness_observation,main
 
 
 def fixture():
@@ -32,6 +32,44 @@ def fixture():
 
 
 class SduReceipt(unittest.TestCase):
+    @staticmethod
+    def fresh_fixture(invalid=False):
+        raw=fixture()
+        raw=raw.replace(b'cutoff_us=21500 result=-5',b'cutoff_us=21500 result=-11' if invalid else b'cutoff_us=21500 result=-8')
+        raw=raw.replace(b'observed_us=21100 result=-5 stage=3 flags=7',b'observed_us=21100 result=-11 stage=2 flags=3' if invalid else b'observed_us=21100 result=-8 stage=2 flags=3')
+        raw+=('[AUDIOPCM] SERVICE_SELECTION_FRESHNESS version=1 parent=7 stream=19 checked=2 late='+
+            str(int(not invalid))+' invalid='+str(int(invalid))+' saturated=0 scope=selected-before-publish irq=0\n').encode()
+        raw+=b'[AUDIOPCM] SERVICE_REJECT_SCOPE generation=7 source_generation=19 publish=0\n'
+        raw+=(b'[AUDIOPCM] SERVICE_REJECT_FRONTIER version=1 slot=1 generation=7 source_generation=19 ticket=93 selected_us='+
+            (b'0' if invalid else b'21600')+b' irq=0\n')
+        return raw
+
+    def test_fresh_guard_is_separate_from_claim_clock_and_native_refusal(self):
+        for invalid,expected in ((False,'SELECTION_WORK_AFTER_LOAD_CUTOFF'),(True,'SELECTION_CLOCK_INVALID')):
+            raw=self.fresh_fixture(invalid);q=sdu_receipt_observation(raw,7,19)
+            self.assertTrue(q['observation_pass'],q)
+            self.assertEqual(q['samples'][-1]['classification'],expected)
+            self.assertEqual(q['record']['clock_late'],1)
+            self.assertTrue(selection_freshness_observation(raw,7,19,1)['observation_pass'])
+            self.assertFalse(q['full_acceptance'])
+        self.assertNotIn('selection_freshness',sdu_receipt_observation(fixture(),7,19))
+
+    def test_false_cutoff_missing_identity_or_counter_does_not_pass(self):
+        raw=self.fresh_fixture()
+        one=next(l for l in raw.splitlines(keepends=True) if b'SERVICE_SELECTION_FRESHNESS ' in l)
+        for bad in (raw.replace(one,b''),raw+one,raw.replace(b'selected_us=21600',b'selected_us=21500'),
+                    raw.replace(b'selected_us=21600',b'selected_us=21499'),
+                    raw.replace(b'selected_us=21600',b'selected_us=0'),
+                    raw.replace(one,one.replace(b'parent=7',b'parent=8')),
+                    raw.replace(b'checked=2 late=1',b'checked=3 late=1'),
+                    raw.replace(b'late=1 invalid=0',b'late=0 invalid=0'),
+                    raw.replace(b'saturated=0',b'saturated=1'),
+                    raw.replace(b'ticket=93 selected_us=',b'ticket=94 selected_us=')):
+            self.assertFalse(sdu_receipt_observation(bad,7,19)['observation_pass'],bad[-250:])
+        self.assertFalse(selection_freshness_observation(raw,7,19,0)['observation_pass'])
+        for version in (True,2,None):
+            with self.assertRaises(ValueError):selection_freshness_observation(raw,7,19,version)
+
     def test_claim_identity_and_clock_wait_not_rf_result(self):
         q=sdu_receipt_observation(fixture(),7,19)
         self.assertTrue(q['observation_pass'],q)

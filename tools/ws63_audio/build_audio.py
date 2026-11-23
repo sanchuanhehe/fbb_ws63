@@ -1765,6 +1765,8 @@ def main():
         raise RuntimeError('BODY TX preparation marker/selection mismatch')
     if (b'SERVICE_ACCEPT_FRONTIER_SCOPE version=1' in raw.read_bytes())!=a.pcm_tx_native_frontier:
         raise RuntimeError('accepted TX prefix metadata/compiled record mismatch')
+    if (b'SERVICE_SELECTION_FRESHNESS version=1' in raw.read_bytes())!=a.pcm_service_timing:
+        raise RuntimeError('final selection guard metadata/compiled record mismatch')
     if (b'PERIODIC_READY_PROJECTION version=1' in raw.read_bytes())!=a.pcm_ready_project:
         raise RuntimeError('complete-before-projection metadata/compiled record mismatch')
     if (b'SERVICE_ACCEPT_IRQ version=1' in raw.read_bytes())!=a.pcm_tx_irq_cost:
@@ -2587,6 +2589,7 @@ def main():
         'pcm_delivery_semantics_version':1 if a.pcm_service_timing else 0,
         'pcm_tx_rejection_semantics_version':1 if a.pcm_service_timing else 0,
         'pcm_sdu_receipt_version':1 if a.pcm_service_timing else 0,
+        'pcm_selection_freshness_version':int(a.pcm_service_timing),
         'pcm_clock_failure_capture_version':(3 if a.pcm_clock_deadline else 1) if a.pcm_clock_failure_capture else 0,
         'pcm_clock_deadline_policy_version':2 if a.pcm_clock_deadline else 0,
         'pcm_controller_clock_capture_version':(2 if a.pcm_controller_clock_use else 1) if a.pcm_controller_clock_capture and not a.pcm_rx_controller_clock else 0,

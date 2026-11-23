@@ -2900,3 +2900,35 @@ python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/source-di
 完整SDK argv在source-dispatch-sdk-20261123-r1/processes.json；不要用已结束的
 matrix-plan或hardware-driver.py自动重跑这2轮。3项实际C消毒器/23工具、双SDK、
 2轮实板以及未执行RF/第三方/长测分开报告，局部记录完整不等于PCM工程完成。
+
+### 2026-11-23 选择结束的期限复核：明确缺陷与最小修复（尚未实板）
+
+接0a37e192，不重新测先前微优化。实际ws63_service_timing_submit在调用collection
+selector之前读observed，完成后已读selected，却仍只用observed判断窗口。轮1
+T301第二代ticket304：observed6544455、cutoff6544884、selected6545401；选择结束
+已超517us，仍进入publisher，native entered6545555/eligible6545646，最终在复制
+前拒绝。该额外发布工作可避免；同批其它7个T拒收并不都满足这个具体条件，不能
+把这处缺口说成全部1030次EXPIRED或旧RX0的根因。
+
+修复复用原selected读钟，无新增clock/队列/PCM池/重试：只有原selector成功时，
+先检查selected非零且不早于observed，再检查selected<=原choice.through_us。
+超窗保持原target/receipt并在SELECT阶段返回TIMEOUT；时钟无效返回DATA。恰好等于
+cutoff不提前拒绝，publisher/native仍必须重新验证窗口、父连接、安全、容量、
+credit及复制/发布后时间，不能据一次准入保证后来成功。窗口和100ms业务期限不变。
+
+checked/late/invalid使用有饱和标记的计数；在原source_start安全边界随原流统计复位。
+SERVICE_SELECTION_FRESHNESS v1仅在原退休任务输出；manifest声明
+pcm_selection_freshness_version1。checked=accepted+publish_refused+late+invalid
+单独对账，饱和/缺证据拒绝观察通过。未改旧receipt的entry_late/clock_late语义。
+新读者以同slot/parent/stream/ticket的SERVICE_REJECT_FRONTIER分类选择超窗/时钟无效，
+缺少新scope或错误边界不能制造通过。旧scope/旧FAIL保留，四份既有板端receipt JSON
+与各自126份冻结读者中的原函数逐字节对应结果相同。
+
+主机2项实际C ASan/UBSan/LSan通过：原服务路径及新publisher门前测试；覆盖双方向、
+cutoff前/等于/之后、选择中长等待、零/逆序时钟，确认已过期时publisher0调用且
+无输出window改变，NO_CREDIT无重试。时钟/Controller/publisher仍为夹具。55项工具
+测试通过；初始CMake目标未生成及新scope把字符串错放数值字段的夹具错误日志保留。
+证据selection-freshness-software-20261123-r1。本节点无新SDK/HIL通过。下一直接
+双SDK/原生和内存检查、固定两角色各一轮有限实板（每端两段名义3s、40s只观察、
+0retry、原native/content/map/resource故障门保留），不以本检查代替完整预算和性能修复。
+保持cache/r1/2ms/credit/PHY/时隙与高格式低时延/AUTO/M0～M5不变，goal ACTIVE。

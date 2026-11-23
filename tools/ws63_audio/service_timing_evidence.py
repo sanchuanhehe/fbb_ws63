@@ -1880,6 +1880,31 @@ def tx_frontier_observation(data,parent,generation,*,native=False):
 
 
 
+def selection_freshness_observation(data,parent,generation,version=0):
+    """Declared final selection gate accounting, not packet/RF or timing success."""
+    if type(version) is not int or version not in (0,1):raise ValueError('typed selection freshness0/1 required')
+    tag=b'[AUDIOPCM] SERVICE_SELECTION_FRESHNESS '
+    if not version:return dict(selected=False,observation_pass=tag not in data,full_acceptance=False)
+    errors=[];record=None
+    try:
+        record=_row(data,'SERVICE_SELECTION_FRESHNESS','version parent stream checked late invalid saturated irq','PCM')
+        claim=_row(data,'SERVICE_SDU_RECEIPT_SCOPE','parent stream attempts assigned accepted rejected','PCM')
+        reject=_row(data,'SERVICE_REJECT_SCOPE','generation source_generation publish','PCM')
+        if not record or not claim or not reject or data.count(tag)!=1:raise ValueError('one complete selection/receipt/rejection scope required')
+        if (set(record)!=set('version parent stream checked late invalid saturated scope irq'.split()) or
+            record['version']!=1 or record['parent']!=parent or record['stream']!=generation or
+            record['scope']!='selected-before-publish' or record['irq'] or record['saturated'] or
+            any(type(v) is not int or not 0<=v<2**32 for k,v in record.items() if k!='scope') or
+            (claim['parent'],claim['stream'])!=(parent,generation) or
+            (reject['generation'],reject['source_generation'])!=(parent,generation) or
+            record['checked']!=claim['accepted']+reject['publish']+record['late']+record['invalid'] or
+            record['checked']>claim['assigned'] or claim['assigned']>claim['attempts'] or
+            record['late']+record['invalid']>claim['rejected']):raise ValueError('selection scope identity/counter partition mismatch')
+    except (KeyError,TypeError,ValueError) as error:errors.append(str(error))
+    return dict(selected=True,record=record,errors=errors,observation_pass=not errors,
+        scope=selection_freshness_observation.__doc__,full_acceptance=False)
+
+
 def sdu_receipt_observation(data,parent,generation):
     """Bounded local adapter claim, NOT SDU origin/airtime or clock calibration."""
     if any(type(v) is not int or not 0<v<2**32 for v in (parent,generation)):
@@ -1888,6 +1913,7 @@ def sdu_receipt_observation(data,parent,generation):
         'accepted_samples rejected_samples omitted capacity boundary irq').split()
     rf=('version kind slot parent stream ticket before_us after_us observed_us assigned target opening_us cutoff_us result irq').split()
     errors=[];samples=[];scope=None
+    fresh=None;selection_late=selection_invalid=0
     def parse(tag,fields,string=()):
         prefix=b'[AUDIOPCM] '+tag.encode()+b' '
         lines=re.findall(rb'^'+re.escape(prefix)+rb'([^\r\n]*)\r?$',data,re.M)
@@ -1902,6 +1928,9 @@ def sdu_receipt_observation(data,parent,generation):
             values.append(row)
         return values
     try:
+        if b'[AUDIOPCM] SERVICE_SELECTION_FRESHNESS ' in data:
+            fresh=selection_freshness_observation(data,parent,generation,1)
+            if not fresh['observation_pass']:raise ValueError('invalid paired selection freshness scope')
         scopes=parse('SERVICE_SDU_RECEIPT_SCOPE',sf,('boundary',))
         if len(scopes)!=1:raise ValueError('one receipt scope required')
         scope=scopes[0]
@@ -1951,8 +1980,22 @@ def sdu_receipt_observation(data,parent,generation):
                     raise ValueError('accepted receipt differs from immutable window')
             else:
                 a=join('SERVICE_REJECT','slot generation source_generation ticket observed_us result stage flags target after_us through_us',1,v['slot'])
+                fresh_invalid=False
+                if (fresh and v['assigned'] and v['after_us']<=v['cutoff_us'] and v['observed_us']<=v['cutoff_us'] and
+                    a['stage']==2 and a['flags']==3):
+                    end=join('SERVICE_REJECT_FRONTIER','version slot generation source_generation ticket selected_us',1,v['slot'])
+                    if (end['version']!=1 or end['generation']!=parent or end['source_generation']!=generation or
+                        end['ticket']!=v['ticket'] or type(end['selected_us']) is not int or not 0<=end['selected_us']<2**64):
+                        raise ValueError('selection refusal lacks same-ticket final clock')
+                    if not end['selected_us'] or end['selected_us']<v['observed_us']:
+                        if v['result']!=-11:raise ValueError('invalid selection clock result changed')
+                        classification='SELECTION_CLOCK_INVALID';selection_invalid+=1;fresh_invalid=True
+                    elif end['selected_us']>v['cutoff_us']:
+                        if v['result']!=-8:raise ValueError('late selection result changed')
+                        classification='SELECTION_WORK_AFTER_LOAD_CUTOFF';selection_late+=1
+                    else:raise ValueError('valid final clock cannot claim selection cutoff/clock refusal')
                 snapshot_valid=(a['stage'] in (0,1,2,3) and a['flags'] in ((0,1) if a['stage']==0 else (1,) if a['stage']==1 else (3,) if a['stage']==2 else (7,)))
-                if not classification.endswith('CUTOFF') and v['assigned']:snapshot_valid &= a['stage']==3 and a['flags']==7
+                if not classification.endswith('CUTOFF') and v['assigned'] and not fresh_invalid:snapshot_valid &= a['stage']==3 and a['flags']==7
                 if (not snapshot_valid or a['generation']!=parent or a['source_generation']!=generation or a['ticket']!=v['ticket'] or
                     a['observed_us']!=v['observed_us'] or a['result']!=v['result'] or
                     (a['stage']!=2 or a['flags']!=3 if classification.endswith('CUTOFF') else False) or
@@ -1962,10 +2005,15 @@ def sdu_receipt_observation(data,parent,generation):
         if counts!=[scope['accepted_samples'],scope['rejected_samples']]:raise ValueError('sample partitions mismatch')
         for n,value in (('assigned',assigned),('entry_late',entry_late),('clock_late',clock_late)):
             if value>scope[n] or (not scope['omitted'] and value!=scope[n]):raise ValueError('sample/total receipt reasons mismatch')
+        if fresh:
+            for n,value in (('late',selection_late),('invalid',selection_invalid)):
+                if value>fresh['record'][n] or (not scope['omitted'] and value!=fresh['record'][n]):raise ValueError('selection sample/counter mismatch')
     except (ValueError,UnicodeError,KeyError) as error:errors.append(str(error))
-    return dict(scope='local Controller-adapter complete-SDU claim and bounded immutable-group evidence; no RF or calibrated time bound',
+    result=dict(scope='local Controller-adapter complete-SDU claim and bounded immutable-group evidence; no RF or calibrated time bound',
         version=1,observation_pass=not errors,record=scope,samples=samples,errors=errors,
         all_attempts_recorded=not errors and scope['omitted']==0,physical_bound_verified=False,full_acceptance=False)
+    if fresh is not None:result['selection_freshness']=fresh
+    return result
 
 
 def main(argv=None):

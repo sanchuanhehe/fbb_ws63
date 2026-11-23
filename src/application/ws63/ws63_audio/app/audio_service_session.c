@@ -1824,6 +1824,8 @@ static __attribute__((noinline)) void service_timing_report(void)
     osal_printk("[AUDIOPCM] SERVICE_SDU_RECEIPT_SCOPE version=1 parent=%u stream=%u attempts=%u assigned=%u entry_late=%u clock_late=%u accepted=%u rejected=%u accepted_samples=%u rejected_samples=%u omitted=%u capacity=8 boundary=controller-adapter-claim irq=0\r\n",
         channel.generation,t->source_generation,t->tx_attempts,t->receipt_assigned,t->receipt_entry_late,t->receipt_clock_late,
         t->tx_accepted,t->tx_rejected,t->tx_used,t->rejection_used,t->tx_attempts-t->tx_used-t->rejection_used);
+    osal_printk("[AUDIOPCM] SERVICE_SELECTION_FRESHNESS version=1 parent=%u stream=%u checked=%u late=%u invalid=%u saturated=%u scope=selected-before-publish irq=0\r\n",
+        channel.generation,t->source_generation,t->selection_checked,t->selection_late,t->selection_invalid,t->selection_saturated);
     for(unsigned i=0;i<t->rejection_used;i++)service_rejection_point(i,&t->rejection[i]);
 #ifdef WS63_AUDIO_PCM_CLOCK_DEADLINE
     osal_printk("[AUDIOPCM] SERVICE_CLOCK_POLICY version=2 parent=%u generation=%u calls=%u continued=%u completed=%u usable=%u timed=%u invalid=%u limited=%u readout_busy=%u samples=%u capacity=4 acquisition_us=1000 initial_polls=256 hard_polls=4096 irq=0\r\n",

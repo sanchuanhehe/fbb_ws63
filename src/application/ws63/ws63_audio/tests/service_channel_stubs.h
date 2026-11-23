@@ -11,6 +11,10 @@
 static uint16_t test_sdu=320;
 static uint32_t test_period=10000;
 static uint64_t now=1000;
+#ifdef WS63_TEST_SELECTION_CLOCK
+static uint64_t selection_clock_values[3];
+static unsigned selection_clock_count,selection_clock_at;
+#endif
 #ifdef WS63_AUDIO_PCM_DUE_GUARD_TRACE
 static uint64_t guard_delay[4];
 static unsigned guard_clock_reads,guard_clock_fault,guard_fault_after_control;
@@ -96,6 +100,9 @@ static ws63_native_tx_result test_returns[WS63_TX_CREDITS+1];
 static unsigned test_return_count,test_return_cursor;
 static unsigned tx_delivered;
 uint64_t uapi_tcxo_get_us(void) {
+#ifdef WS63_TEST_SELECTION_CLOCK
+    if(selection_clock_at<selection_clock_count)now=selection_clock_values[selection_clock_at++];
+#endif
 #ifdef WS63_AUDIO_PCM_DUE_GUARD_TRACE
     ++guard_clock_reads;
     if(guard_clock_fault){unsigned f=guard_clock_fault;guard_clock_fault=0;return f==1?0:now-1;}

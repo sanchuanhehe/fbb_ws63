@@ -246,6 +246,7 @@ typedef struct {
     ws63_service_timing_sample origin;
     uint32_t tx_attempts,tx_accepted,tx_rejected,rx_mapped,clock_errors,origin_checks;
     uint32_t receipt_assigned,receipt_entry_late,receipt_clock_late;
+    uint32_t selection_checked,selection_late,selection_invalid,selection_saturated;
     uint32_t source_generation;
     uint32_t reject_stage[4],reject_code[WS63_REJECT_CODES];
     ws63_service_timing_rejection rejection[4];

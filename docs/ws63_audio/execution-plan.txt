@@ -1,3 +1,10 @@
+当前节点 2026-11-23：选择后新鲜期限检查已修复（SDK/硬件待验证）。
+T301历史ticket304选择完成已超cutoff517us仍进入publisher；现在复用已有selected读钟，
+已超窗或零/逆序时钟在SELECT阶段拒绝，保持原target/receipt及native最终复核。新scope
+单列late/invalid/饱和，不改旧clock_late；2实际C消毒器/55工具通过，四旧receipt JSON不变。
+下一直接双SDK/冻结两角色有限实板，0retry，不追加优先级/复制/缓存变体；旧FAIL、RX0、
+CANCEL27及高格式低时延/AUTO/安全恢复/SLE/长测和M0～M5全部保留，goal ACTIVE。
+
 当前节点 2026-11-23：4ee68fb8/冻结89165e10派发取证已完成固定两角色2/2实板，0retry。
 生成2419=1379退休UNCONFIRMED+1030本地EXPIRED+10其它失败；1305正式=1305消费，
 1051补零，bad/duplicate0，32回调CRC独立匹配；8次DRAIN/22尾帧全消费。2552原生
