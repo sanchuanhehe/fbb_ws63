@@ -171,6 +171,9 @@ static struct {
     uint64_t evicted_due;
     uint32_t fire_evicted;
     uint8_t first_used,first_next;
+#ifdef WS63_AUDIO_SOURCE_IRQ_ENTRY
+    struct { uint64_t entered_us;uint32_t depth,id,handler,flags; } dispatch;
+#endif
 #endif
 } timing;
 static void trace_increment(uint32_t *value) { if(*value<UINT32_MAX)++*value; }
@@ -179,6 +182,33 @@ static uint64_t trace_clock(void)
     uint64_t value=uapi_tcxo_get_us();if(!value)trace_increment(&timing.stats.clock_errors);
     return value;
 }
+#ifdef WS63_AUDIO_SOURCE_IRQ_ENTRY
+void ws63_native_work_source_irq_enter(uint32_t id,uint32_t handler,uint64_t now)
+{
+    if(id!=27u)return; /* actual linked main and pinned ROM timer1, not a source comment */
+    unsigned key=osal_irq_lock();
+    if(timing.dispatch.depth) {
+        timing.dispatch.flags=2u; /* a nested/replaced timer handler cannot lend an old entry */
+        if(timing.dispatch.depth<UINT32_MAX)++timing.dispatch.depth;
+    } else {
+        timing.dispatch.depth=1;timing.dispatch.entered_us=now;
+        timing.dispatch.id=id;timing.dispatch.handler=handler;
+        timing.dispatch.flags=osal_in_interrupt() && handler==0x10aabcu && now?1u:2u;
+    }
+    osal_irq_restore(key);
+}
+void ws63_native_work_source_irq_exit(uint32_t id,uint32_t handler)
+{
+    if(id!=27u)return;
+    unsigned key=osal_irq_lock();
+    if(timing.dispatch.depth) {
+        if(handler!=timing.dispatch.handler)timing.dispatch.flags=2u;
+        --timing.dispatch.depth;
+        if(!timing.dispatch.depth)timing.dispatch.flags=0;
+    }
+    osal_irq_restore(key);
+}
+#endif
 void ws63_native_work_observe_deadline(uint32_t generation,uint32_t token,uint64_t due,uint64_t fired)
 {
     unsigned key=osal_irq_lock();trace_increment(&timing.stats.seen);
@@ -194,6 +224,15 @@ void ws63_native_work_observe_deadline(uint32_t generation,uint32_t token,uint64
     timing.last_fire=(ws63_source_release){.due_us=due,.fired_us=fired,
         .generation=generation,.token=token,.serial=timing.stats.seen,
         .flags=timing.stats.seen==UINT32_MAX?3u:1u};
+#ifdef WS63_AUDIO_SOURCE_IRQ_ENTRY
+    if(timing.dispatch.depth) {
+        timing.last_fire.entered_us=timing.dispatch.entered_us;
+        timing.last_fire.irq_id=timing.dispatch.id;timing.last_fire.irq_handler=timing.dispatch.handler;
+        timing.last_fire.entry_flags=timing.dispatch.flags;
+        if(!timing.dispatch.entered_us || timing.dispatch.entered_us>fired)
+            timing.last_fire.entry_flags|=4u;
+    }
+#endif
     unsigned i=0;
     for(;i<timing.first_used;i++)
         if(timing.first_fire[i].generation==generation && timing.first_fire[i].due_us==due)break;

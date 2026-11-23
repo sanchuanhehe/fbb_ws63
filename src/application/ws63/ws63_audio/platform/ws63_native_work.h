@@ -146,14 +146,32 @@ audio_result ws63_native_work_wake_read(unsigned index,ws63_native_work_wake_sta
 #ifdef WS63_AUDIO_PCM_SOURCE_JOBS
 #if defined(WS63_AUDIO_PCM_RELAY_SOURCE) && defined(WS63_AUDIO_PCM_SERVICE_TIMING)
 #define WS63_AUDIO_SOURCE_RELEASE_TRACE 1
+#ifdef WS63_AUDIO_PCM_TX_IRQ_COST
+#define WS63_AUDIO_SOURCE_IRQ_ENTRY 1
+#define WS63_SOURCE_RELEASE_VERSION 2u
+#else
+#define WS63_SOURCE_RELEASE_VERSION 1u
+#endif
 /* Already sampled timer IRQ metadata, not a wake cause inferred from time.
  * flags bit0 valid input; bit1 counter saturated; bit2 an earlier fire may
  * have been evicted. An unrelated generation/due remains unrelated. */
 typedef struct {
     uint64_t due_us,fired_us;
     uint32_t generation,token,serial,flags,cache_evicted;
+#ifdef WS63_AUDIO_SOURCE_IRQ_ENTRY
+    uint64_t entered_us;
+    uint32_t irq_id,irq_handler,entry_flags;
+#endif
 } ws63_source_release;
+#ifdef WS63_AUDIO_SOURCE_IRQ_ENTRY
+_Static_assert(sizeof(ws63_source_release)==64,"bounded dispatcher metadata only");
+/* Existing OsIntHandle hooks only. No registration or timer ownership change.
+ * This is a handler-dispatch boundary, not the hardware assertion/ISR prologue. */
+void ws63_native_work_source_irq_enter(uint32_t id,uint32_t handler,uint64_t now);
+void ws63_native_work_source_irq_exit(uint32_t id,uint32_t handler);
+#else
 _Static_assert(sizeof(ws63_source_release)==40,"bounded timer metadata only");
+#endif
 /* Exclusive relay producer borrow only. No clock, timer, notification, PCM or
  * ownership change. Missing/old/early/other-deadline metadata is not admission. */
 audio_result ws63_native_work_source_release_read(uint32_t generation,uint64_t due_us,ws63_source_release *);

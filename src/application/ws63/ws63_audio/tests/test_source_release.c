@@ -9,7 +9,8 @@
 #define main legacy_native_relay_models
 #include "test_native_relay_source.c"
 #undef main
-uint64_t uapi_tcxo_get_us(void) { return 1000; }
+static unsigned source_release_clock_reads;
+uint64_t uapi_tcxo_get_us(void) { ++source_release_clock_reads;return 1000; }
 static ws63_source_release captured;
 static uint32_t requested_generation=2;
 static uint64_t requested_due=2020;
@@ -25,7 +26,11 @@ static void capture_once(void)
     assert(ws63_native_work_kick()==AUDIO_OK);run(0);
     assert(!depth && !irq);
 }
+#ifdef WS63_SOURCE_DISPATCH_MODE
+int unused_source_release_models(void)
+#else
 int main(void)
+#endif
 {
     ws63_source_release out={.flags=99},saved=out;
     assert(ws63_native_work_source_release_read(2,2020,NULL)==AUDIO_E_ARGUMENT);

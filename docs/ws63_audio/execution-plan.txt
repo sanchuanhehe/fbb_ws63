@@ -1,3 +1,10 @@
+当前节点 2026-11-23：同一timer1派发入口→首次expired回调的软件观测完成，待双SDK/有限实板。
+复用原OsIntHandle计时hook，不注册/重适配；实际main/ROM绑定IRQ27、handler10aabc、priority6。
+源release v2固定64B元数据，随同目标首次回调/原源作业保留，缺失/嵌套/错误handler不借旧时刻。
+3实际C消毒器/23工具测试通过，ROM/IRQ/TCXO仍是夹具；此节点无新硬件通过。下一直接构建、
+链接/内存审查并冻结两角色有限候选，原CANCEL门槛/全部PCM FAIL保留。cache/r1/2ms/credit/
+无线参数不动，旧G305/T301二代RX0未修复；高格式低时延/AUTO与M0～M5 goal继续ACTIVE。
+
 当前节点 2026-11-23：aea0acc6/e6487a6e源首次触发实板实际1/2轮，原整体FAIL。
 G301/T305各两段实际源2.988056～3.041564s；40s仅观察，0retry。生成1208=705退休
 UNCONFIRMED+498本地EXPIRED+5其它失败，666正式=666消费/521补零，bad/duplicate0，

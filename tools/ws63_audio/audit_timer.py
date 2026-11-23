@@ -16,6 +16,38 @@ ROM=ROOT/'artifacts/ws63-rom/20261027-222151/ws63_23121301_rom_0x00100000_0x4c00
 CFG=ROOT/'src/build/config/target_config/ws63/patch_config/ws63-liteos-app.cfg'
 
 
+def source_irq_binding(build):
+    """Actual main/ROM timer1 identity; not IRQ assertion or latency proof."""
+    from compiled_evidence import Functions
+    from firmware_equivalence import allocated_bytes
+    rom=ROM.read_bytes()
+    if len(rom)!=0x4c000 or hashlib.sha256(rom).hexdigest()!=ROM_PIN:raise ValueError('pinned timer ROM required')
+    symbols=(build/'symbols.txt').read_text();selected=Functions((build/'linked.asm').read_text(),symbols).code('main')
+    def sym(name):
+        r=re.findall(r'^([0-9a-f]+)(?: [0-9a-f]+)? [A-Za-z] '+re.escape(name)+r'$',symbols,re.M)
+        if len(r)!=1:raise ValueError('one timer binding symbol required: '+name)
+        return int(r[0],16)
+    expected={'timer1_irq_handler':0x10aabc,'timer_int_callback':0x10a504,'uapi_timer_adapter':0x10a61c,
+        'timer_process_timers':0x10a344,'timer_port_register_irq':0x10ab14,
+        'g_timers_manager':0x180510,'g_timerlist_1':0x180448,'g_hal_timer_callback':0x18055c}
+    if any(sym(n)!=a for n,a in expected.items()):raise ValueError('timer1 ROM/layout identity changed')
+    sites=[i for i,(_,op,arg) in enumerate(selected) if op in ('jal','jal16') and arg.endswith('<uapi_timer_adapter>')]
+    if len(sites)!=1:raise ValueError('one actual main timer adapter call required')
+    i=sites[0]
+    if ([(o,a) for _,o,a in selected[i-3:i]]!=[('lbu','a2,27(a5)'),('li','a1,27'),('li','a0,1')] or
+        selected[i-4][1:]!=('l.li','a5,0x'+format(sym('m_auc_int_pri'),'x'))):
+        raise ValueError('actual timer adapter index/IRQ/priority arguments changed')
+    priority=allocated_bytes((build/'ws63-audio.elf').read_bytes(),sym('m_auc_int_pri')+27,1)[0]
+    handlers=struct.unpack_from('<3I',rom,0xab98)
+    if handlers!=(0x10aaa8,0x10aabc,0x10aad0):raise ValueError('ROM timer dispatch table changed')
+    return dict(ROM_sha256=ROM_PIN,ELF_sha256=hashlib.sha256((build/'ws63-audio.elf').read_bytes()).hexdigest(),
+        index=1,irq=27,handler=handlers[1],priority_argument=priority,main_callsite=selected[i][0],
+        symbols=expected,slot_count=6,slot_stride=20,manager_stride=16,
+        ROM_evidence=[dict(begin=hex(a),end=hex(b),sha256=hashlib.sha256(rom[a-0x100000:b-0x100000]).hexdigest())
+            for a,b in ((0x10a344,0x10a3bc),(0x10a504,0x10a546),(0x10aabc,0x10aad0),(0x10ab14,0x10ab4a))],
+        scope=source_irq_binding.__doc__,root_cause_proven=False,full_acceptance=False)
+
+
 def patch_check(data, target):
     # Fixed SDK packing:194 eight-byte remap entries, three-word CMP header;
     # two data entries precede code entries. Index8 is timer_update in cfg.

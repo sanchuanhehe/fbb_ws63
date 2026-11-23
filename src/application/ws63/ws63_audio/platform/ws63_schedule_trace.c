@@ -125,6 +125,7 @@ audio_result ws63_schedule_trace_stats(ws63_schedule_stats *out)
 #endif
 
 #ifdef WS63_AUDIO_PCM_TX_IRQ_COST
+#include "ws63_native_work.h"
 #include "soc_osal.h"
 #include "tcxo.h"
 #include <limits.h>
@@ -234,8 +235,18 @@ static void irq_cost_switched(uint32_t old_id,uint32_t new_id)
 void OsIntConsumeTimeEnter(uint32_t id,uint32_t handler)
 {
     unsigned key=osal_irq_lock();
+#ifdef WS63_AUDIO_SOURCE_IRQ_ENTRY
+    /* Reuse this clock when a TX-cost window is active. Only timer1 adds a
+     * read outside such a window; do not retime unrelated IRQs or handlers. */
+    uint64_t entry_us=irq_window.active || id==27u?uapi_tcxo_get_us():0;
+    if(id==27u)ws63_native_work_source_irq_enter(id,handler,entry_us);
+#endif
     if(irq_window.active) {
+#ifdef WS63_AUDIO_SOURCE_IRQ_ENTRY
+        ws63_irq_cost *c=&irq_window.cost;uint64_t now=entry_us;
+#else
         ws63_irq_cost *c=&irq_window.cost;uint64_t now=uapi_tcxo_get_us();
+#endif
         irq_count(&c->calls);
         if(!now || now<c->begin_us || now<irq_window.previous_us)irq_count(&c->errors);
         irq_window.previous_us=now;
@@ -259,6 +270,9 @@ void OsIntConsumeTimeEnter(uint32_t id,uint32_t handler)
 void OsIntConsumeTimeExit(uint32_t id,uint32_t handler)
 {
     unsigned key=osal_irq_lock();
+#ifdef WS63_AUDIO_SOURCE_IRQ_ENTRY
+    if(id==27u)ws63_native_work_source_irq_exit(id,handler);
+#endif
     if(irq_window.active) {
         ws63_irq_cost *c=&irq_window.cost;uint64_t now=uapi_tcxo_get_us();
         irq_count(&c->completed);

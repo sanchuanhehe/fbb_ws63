@@ -1,0 +1,51 @@
+/* Actual OsIntHandle cost hooks + work custody; IRQ/TCXO/kernel are fixtures. */
+#define WS63_AUDIO_PCM_TX_IRQ_COST 1
+#define WS63_SOURCE_DISPATCH_MODE 1
+#include "test_source_release.c"
+#include "../platform/ws63_schedule_trace.c"
+cost_switch_hook g_pfnUsrTskSwitchHook;
+void LOS_TaskSwitchHookReg(cost_switch_hook hook)
+{ assert(depth);g_pfnUsrTskSwitchHook=hook; }
+static void enter_timer(uint32_t handler)
+{ irq=1;OsIntConsumeTimeEnter(27,handler);irq=0; }
+static void leave_timer(uint32_t handler)
+{ irq=1;OsIntConsumeTimeExit(27,handler);irq=0; }
+static void next_note(uint64_t due,uint64_t fired)
+{
+    requested_due=due;fire_note(2,1,due,fired);capture_once();
+    assert(captured.generation==2 && captured.due_us==due && captured.fired_us==fired);
+}
+int main(void)
+{
+    assert(WS63_SOURCE_RELEASE_VERSION==2u && sizeof(ws63_source_release)==64);
+    g_gle_fsminst=&fsm1;
+    assert(ws63_native_work_configure(host,&user)==AUDIO_OK);
+    assert(ws63_native_work_signal_enable()==AUDIO_OK);
+    assert(ws63_native_work_set_producer(capture_release,&user)==AUDIO_OK);
+    irq=1;OsIntConsumeTimeEnter(47,1234);irq=0;
+    assert(!source_release_clock_reads);
+    next_note(2020,2030);assert(!captured.entry_flags && !captured.entered_us);
+    unsigned entry_before=source_release_clock_reads;enter_timer(0x10aabc);
+    assert(source_release_clock_reads==entry_before+1u);next_note(2030,2040);
+    assert(captured.entry_flags==1 && captured.entered_us==1000 && captured.irq_id==27 && captured.irq_handler==0x10aabc);
+    ws63_source_release saved=captured;leave_timer(0x10aabc);
+    assert(!memcmp(&saved,&captured,sizeof(saved))); /* source job owns its immutable copy */
+    next_note(2040,2050);assert(!captured.entry_flags && !captured.entered_us); /* no previous IRQ lending */
+    enter_timer(0x10aabe);next_note(2050,2060);
+    assert(captured.entry_flags==2);leave_timer(0x10aabe);
+    enter_timer(0x10aabc);enter_timer(0x10aabc);next_note(2060,2070);
+    assert(captured.entry_flags==2);leave_timer(0x10aabc);leave_timer(0x10aabc);
+    enter_timer(0x10aabc);next_note(2070,999);assert(captured.entry_flags==5);leave_timer(0x10aabc);
+    enter_timer(0x10aabc);next_note(2080,2090);leave_timer(0x10aabc);
+    assert(captured.entry_flags==1);
+    enter_timer(0x10aabc);fire_note(2,2,2080,2100);leave_timer(0x10aabc);capture_once();
+    assert(captured.fired_us==2090); /* duplicate arm keeps the first callback AND its entry */
+    assert(ws63_irq_cost_begin(7,2,3)==AUDIO_OK);
+    unsigned before=source_release_clock_reads;enter_timer(0x10aabc);
+    assert(source_release_clock_reads==before+1u); /* one existing clock shared by both observers */
+    leave_timer(0x10aabc);ws63_irq_cost cost;uint64_t ended=0;
+    assert(ws63_irq_cost_end(7,2,3,&cost,&ended)==AUDIO_OK && cost.calls==1 && cost.completed==1 && cost.valid);
+    assert(ws63_native_work_stop()==AUDIO_OK && !depth && !irq && !g_pfnUsrTskSwitchHook);
+    puts("source dispatch: actual hooks/work custody PASS; ROM/IRQ/time are fixtures");
+    return 0;
+}

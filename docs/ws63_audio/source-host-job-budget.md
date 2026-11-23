@@ -2778,3 +2778,37 @@ python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/source-re
 `source-release-sdk-20261123-r1/processes.json`，原定两轮与停止条件在已提交的
 `tools/ws63_audio/configs/pcm-source-release.json`；不要用离线重算入口自动重跑
 已停止的实板矩阵。
+
+### 2026-11-23 同一 timer1 派发入口→首次回调：软件责任边界
+
+接2381b707的T305 ticket302，不把1569us都归为producer等待。复用当前已有
+OsIntHandle→OsIntConsumeTimeEnter→原handler→OsIntConsumeTimeExit边界；原IRQ
+collector已实际链接审计，不注册第二个hook、重适配共享timer或替换ROM handler。
+当前main实际传index1、IRQ27、m_auc_int_pri[27]=6；ROM表0x10ab98的第二项为
+0x10aabc。interrupt_os_adapter.c旧注释中的28不是本镜像的timer1编号，不改它
+来猜测优先级；实际设置/嵌套与屏蔽时长仍须实测，静态priority参数非根因证明。
+
+audit_timer.source_irq_binding()核固定ROM哈希、ROM表、sized main参数序列及ELF
+真正file-backed优先级字节。源release+原TX_IRQ_COST组合现在声明语义version2；
+无IRQ collector的原软件夹具保留version1。两个版本可独立回放，不覆盖旧日志。
+64B元数据（原40B+24B派发元数据）随原first8目标记录和first4源作业保留；全流程
+仍按parent/stream/index/ticket/post及同一due/callback关联，没有PCM池或线上字段。
+
+原入口已有活动TX计时窗时复用同一次TCXO读取；窗外仅IRQ27增加一次读钟。
+source_irq_enter/exit只有有界元数据，进入0x10aabc的当前dispatch才可标有效；
+嵌套/其它handler/时钟逆序明确无效，Exit后不借用旧入口。新增SOURCE_DISPATCH
+仅在退休source_job_report任务输出。它表示内核开始调用原handler附近的读钟，
+尚未观测物理IRQ断言或最早异常prologue。entry→expired包含ROM预处理/槽扫描、
+其它回调和可发生的抢占，不是纯CPU成本；due→entry也不能直接叫硬件timer误差。
+
+release_observation支持显式0/1/2，分别报告记录完整性与dispatch_evidence_complete；
+UNKNOWN可被如实解析，不能因此称匹配已证。下一有限实板须额外要求四个源目标均
+关联当前timer1 dispatch，保留原CANCEL/all-normal与全部PCM FAIL门槛。
+
+主机验证：3项实际C ASan/UBSan/LSan（原IRQ collector、源记录、真实hooks+work
+组合）通过；时钟/IRQ/FSM/ROM仍是夹具，不是实板timer精度验证。23项Python测试
+通过，含实际main参数/错误IRQ/越界/相邻数据/ROM表身份拒绝。原初fixture字段顺序、
+main宏及clock计数范围错误/沙箱缓存只读失败均保留在source-dispatch-software-20261123-r1。
+此前双ELF重新读取得到同一IRQ27/handler0x10aabc/priority6，仅为本候选的边界核对。
+本节点尚无新SDK或硬件通过；下一直接两SDK/内存与最终链接审查、冻结有限两角色
+候选，不追加另一批无关软件模型。缓存/r1/2ms/credit/无线参数及M0～M5不变。

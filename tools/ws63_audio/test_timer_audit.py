@@ -1,7 +1,36 @@
 """Counterexamples for packed timer remap evidence, no device access."""
 import struct
 import unittest
+import hashlib
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
 from audit_timer import absolute_deadline_edges,patch_check,host_lifetime_edges,owned_timer_edges,OWNED_EDGES,sm_timer_edges,SM_EDGES
+
+class SourceIRQBinding(unittest.TestCase):
+    def test_actual_argument_sequence_not_neighbor_data_or_comment(self):
+        from audit_timer import source_irq_binding
+        rom=bytearray(0x4c000);struct.pack_into('<3I',rom,0xab98,0x10aaa8,0x10aabc,0x10aad0)
+        nm='00001000 00000020 T main\n00242870 00000049 T m_auc_int_pri\n'
+        for n,a in dict(timer1_irq_handler=0x10aabc,timer_int_callback=0x10a504,uapi_timer_adapter=0x10a61c,
+            timer_process_timers=0x10a344,timer_port_register_irq=0x10ab14,g_timers_manager=0x180510,
+            g_timerlist_1=0x180448,g_hal_timer_callback=0x18055c).items():nm+=f'{a:08x} A {n}\n'
+        asm='\n'.join((' 1000: 0000 0000 0000 l.li a5,0x242870',' 1006: 0000 lbu a2,27(a5)',
+            ' 1008: 0000 li a1,27',' 100a: 0000 li a0,1',' 100c: 000000ef jal ra,10a61c <uapi_timer_adapter>'))
+        with tempfile.TemporaryDirectory() as d:
+            b=Path(d);rp=b/'ROM';rp.write_bytes(rom);(b/'symbols.txt').write_text(nm);(b/'ws63-audio.elf').write_bytes(b'ELF fixture')
+            with patch('audit_timer.ROM',rp),patch('audit_timer.ROM_PIN',hashlib.sha256(rom).hexdigest()),\
+                 patch('firmware_equivalence.allocated_bytes',return_value=b'\x06'):
+                (b/'linked.asm').write_text(asm);r=source_irq_binding(b)
+                self.assertEqual((r['irq'],r['handler'],r['priority_argument']),(27,0x10aabc,6))
+                self.assertFalse(r['root_cause_proven']);self.assertFalse(r['full_acceptance'])
+                for bad in (asm.replace('a1,27','a1,28'),asm.replace('a2,27','a2,28'),asm.replace('a0,1','a0,2'),asm.replace('100c:','1020:')):
+                    (b/'linked.asm').write_text(bad)
+                    with self.assertRaises(ValueError):source_irq_binding(b)
+                (b/'linked.asm').write_text(asm)
+                for bad in (nm.replace('0010aabc','0010aabe'),nm+'0010aabc A timer1_irq_handler\n'):
+                    (b/'symbols.txt').write_text(bad)
+                    with self.assertRaises(ValueError):source_irq_binding(b)
 
 class TimerPatch(unittest.TestCase):
     def test_exact_target_and_missing_or_corrupt_remap(self):

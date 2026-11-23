@@ -5,19 +5,21 @@ from secure_pcm_evidence import _row
 def release_observation(data,parent,stream,version=0):
     """First retained matching timer IRQ WITH each first4 source job, not causation."""
     from wake_budget_evidence import rows
-    if type(version) is not int or version not in (0,1):raise ValueError('typed source release0/1 required')
+    if type(version) is not int or version not in (0,1,2):raise ValueError('typed source release0/1/2 required')
     tag=b'[AUDIOPCM] SOURCE_RELEASE '
-    if not version:return dict(selected=False,observation_pass=tag not in data,full_acceptance=False)
+    if not version:return dict(selected=False,observation_pass=tag not in data and b'[AUDIOPCM] SOURCE_DISPATCH ' not in data,full_acceptance=False)
     checks={};samples=[];errors=[]
     try:
         release=rows(data,'SOURCE_RELEASE','version slot parent generation index ticket post timer_generation timer_token timer_serial flags cache_evicted timer_due_us fired_us irq')
         jobs=rows(data,'SOURCE_JOB_SAMPLE','slot parent generation index ticket post due_us generated_us host_enter_us host_exit_us')
         relay=rows(data,'RELAY_JOB_SAMPLE','version slot parent generation index ticket post producer_enter_us producer_exit_us irq')
+        dispatch=rows(data,'SOURCE_DISPATCH','version slot parent generation index ticket post entry_us id handler flags irq')
+        checks['dispatch_version']=len(dispatch)==data.count(b'[AUDIOPCM] SOURCE_DISPATCH ')==(4 if version==2 else 0)
         checks['bounded_complete']=len(release)==len(jobs)==len(relay)==4 and data.count(tag)==4
         checks['unique_slots']=[r['slot'] for r in release]==[r['slot'] for r in jobs]==[r['slot'] for r in relay]==list(range(4))
         checks['owner']=True;checks['typed_bounds']=True
         for r,j,p in zip(release,jobs,relay):
-            checks['owner'] &= all(r[k]==j[k]==p[k] for k in ('slot','parent','generation','index','ticket','post')) and r['parent']==parent and r['generation']==stream and r['version']==p['version']==1 and r['irq']==p['irq']==0 and r.get('scope')=='first-retained-IRQ-for-source-target-not-causal'
+            checks['owner'] &= all(r[k]==j[k]==p[k] for k in ('slot','parent','generation','index','ticket','post')) and r['parent']==parent and r['generation']==stream and r['version']==version and p['version']==1 and r['irq']==p['irq']==0 and r.get('scope')=='first-retained-IRQ-for-source-target-not-causal'
             checks['typed_bounds'] &= all(type(r[k]) is int and 0<=r[k]<2**32 for k in ('timer_generation','timer_token','timer_serial','flags','cache_evicted')) and 0<=r['timer_due_us']<2**64 and 0<=r['fired_us']<2**64 and r['flags'] in (0,1,2,3,5,7)
             checks['typed_bounds'] &= 0<j['due_us']<=p['producer_enter_us']<=j['generated_us']<=p['producer_exit_us']<=j['host_enter_us']<=j['host_exit_us']<2**64
             checks['typed_bounds'] &= bool(r['flags']) or all(r[k]==0 for k in ('timer_generation','timer_token','timer_due_us','fired_us'))
@@ -38,13 +40,30 @@ def release_observation(data,parent,stream,version=0):
                 fire_to_producer_us=p['producer_enter_us']-r['fired_us'] if matched else None,
                 producer_to_generation_us=j['generated_us']-p['producer_enter_us'],
                 exact_wake_cause_proven=False))
-    except (KeyError,TypeError,ValueError) as e:errors.append(str(e));checks['syntax']=False
+            if version==2:
+                d=dispatch[r['slot']]
+                if (not all(d[k]==r[k] for k in ('slot','parent','generation','index','ticket','post')) or
+                    d['version']!=1 or d['irq']!=0 or d.get('scope')!='active-OsIntHandle-timer1-not-physical-IRQ' or
+                    type(d['entry_us']) is not int or not 0<=d['entry_us']<2**64 or
+                    any(type(d[k]) is not int or not 0<=d[k]<2**32 for k in ('id','handler','flags')) or
+                    d['flags'] not in (0,1,2,4,5,6) or
+                    d['flags']==0 and any(d[k] for k in ('entry_us','id','handler'))):
+                    raise ValueError('dispatch identity/encoding changed')
+                if d['flags']==1 and (d['id']!=27 or d['handler']!=0x10aabc or not 0<d['entry_us']<=r['fired_us']):
+                    raise ValueError('invalid claimed containing timer1 dispatch')
+                known=matched and d['flags']==1
+                samples[-1].update(dispatch=d,dispatch_association='SAME_ACTIVE_TIMER1_DISPATCH' if known else 'UNKNOWN',
+                    due_to_dispatch_us=d['entry_us']-j['due_us'] if known else None,
+                    dispatch_to_callback_us=r['fired_us']-d['entry_us'] if known else None,
+                    physical_IRQ_assertion_known=False)
+    except (KeyError,IndexError,TypeError,ValueError) as e:errors.append(str(e));checks['syntax']=False
     return dict(selected=True,checks=checks,samples=samples,errors=errors,
+        dispatch_evidence_complete=bool(version==2 and len(samples)==4 and all(s.get('dispatch_association')=='SAME_ACTIVE_TIMER1_DISPATCH' for s in samples)),
         observation_pass=bool(checks) and all(checks.values()),
         scope='Current stream first4 completed source jobs only; shared local TCXO, not causal scheduler/IRQ attribution, CPU/WCET, peer receipt or calibrated E2E',full_acceptance=False)
 
 
-def release_linked(assembly,build):
+def release_linked(assembly,build,irq_entry=False):
     from kernel_context_evidence import image_layout,selected_functions
     from relay_budget_evidence import _sites
     import re
@@ -58,8 +77,21 @@ def release_linked(assembly,build):
         no_new_clock_timer_queue_or_log=not any(re.search(r'<[^>]*(?:tcxo|clock_latch|timer_|Event|printk|alloc|notify|fsm_event)[^>]*>',arg)
             for n in names[1:3] for _,op,arg in code[n] if op in ('jal','jal16','call','j','j16','tail')),
         cold_report_has_reader=bool(_sites(code[names[3]],'ws63_native_work_source_read')))
+    binding=None
+    if type(irq_entry) is not bool:raise ValueError('typed source dispatch selection required')
+    if irq_entry:
+        from audit_timer import source_irq_binding
+        binding=source_irq_binding(build)
+        extra=('OsIntConsumeTimeEnter','OsIntConsumeTimeExit','ws63_native_work_source_irq_enter','ws63_native_work_source_irq_exit')
+        selected.update(selected_functions(image_layout(build),assembly,extra))
+        calls=lambda n,c:_sites(selected[n]['instructions'],c)
+        checks.update(existing_enter_calls_observer=len(calls(extra[0],extra[2]))==1,
+            existing_exit_calls_observer=len(calls(extra[1],extra[3]))==1,
+            observer_no_clock_registration_queue_log_timer=not any(op=='jalr' or re.search(
+                r'<[^>]*(?:tcxo|printk|alloc|Event|timer_|irq_request|irq_set|fsm_event)[^>]*>',arg)
+                for n in extra[2:] for _,op,arg in selected[n]['instructions']))
     if not all(checks.values()):raise ValueError('source release link boundary: '+repr(checks))
-    return dict(checks=checks,selected=selected,scope='Sized selected calls only; no complete CFG, timer scheduling, dataflow or wall-time proof',full_acceptance=False)
+    return dict(checks=checks,selected=selected,timer_binding=binding,scope='Sized selected calls only; no complete CFG, timer scheduling, dataflow or wall-time proof',full_acceptance=False)
 
 
 def ready_priority_observation(data,version=0):

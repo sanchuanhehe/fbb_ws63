@@ -61,8 +61,43 @@ class SourceRelease(unittest.TestCase):
         from relay_source_evidence import release_observation
         self.assertTrue(release_observation(fixture(),7,19)['observation_pass'])
         self.assertFalse(release_observation(self.release_fixture(),7,19)['observation_pass'])
-        for v in (True,2,None):
+        for v in (True,3,None):
             with self.assertRaises(ValueError):release_observation(fixture(),7,19,v)
+
+    @staticmethod
+    def dispatch_fixture(**overrides):
+        raw=re.sub(rb'(SOURCE_RELEASE[^\r\n]* version=)1',rb'\g<1>2',SourceRelease.release_fixture())
+        for j in rows(raw,'SOURCE_JOB_SAMPLE','slot parent generation index ticket post due_us'):
+            d={k:j[k] for k in ('slot','parent','generation','index','ticket','post')}
+            d.update(version=1,entry_us=j['due_us']+40,id=27,handler=0x10aabc,flags=1,
+                scope='active-OsIntHandle-timer1-not-physical-IRQ',irq=0)
+            if j['slot']==0:d.update(overrides)
+            raw+=line('SOURCE_DISPATCH',**d).encode()
+        return raw
+
+    def test_dispatch_is_same_callback_not_physical_assertion(self):
+        from relay_source_evidence import release_observation
+        r=release_observation(self.dispatch_fixture(),7,19,2)
+        self.assertTrue(r['observation_pass'],r)
+        self.assertEqual(r['samples'][0]['due_to_dispatch_us'],40)
+        self.assertEqual(r['samples'][0]['dispatch_to_callback_us'],60)
+        self.assertTrue(r['dispatch_evidence_complete'])
+        self.assertFalse(r['samples'][0]['physical_IRQ_assertion_known'])
+        for changes in (dict(flags=0,entry_us=0,id=0,handler=0),dict(flags=2),dict(flags=5)):
+            r=release_observation(self.dispatch_fixture(**changes),7,19,2)
+            self.assertTrue(r['observation_pass'],r)
+            self.assertEqual(r['samples'][0]['dispatch_association'],'UNKNOWN')
+            self.assertFalse(r['dispatch_evidence_complete'])
+            self.assertIsNone(r['samples'][0]['dispatch_to_callback_us'])
+
+    def test_dispatch_mismatch_missing_or_false_valid_never_passes(self):
+        from relay_source_evidence import release_observation
+        raw=self.dispatch_fixture();one=next(l+b'\n' for l in raw.splitlines() if b'SOURCE_DISPATCH ' in l and b' slot=0 ' in l)
+        for bad in (raw.replace(one,b''),raw+one,raw.replace(one,one.replace(b' slot=0 ',b' slot=4 ')),self.release_fixture()):
+            self.assertFalse(release_observation(bad,7,19,2)['observation_pass'])
+        for changes in (dict(parent=8),dict(id=28),dict(handler=0x10aabe),dict(flags=3),dict(entry_us=2**64),dict(entry_us=9997000),dict(flags=0)):
+            self.assertFalse(release_observation(self.dispatch_fixture(**changes),7,19,2)['observation_pass'],changes)
+        self.assertFalse(release_observation(raw,7,19,1)['observation_pass'])
 
 
 def selected_relay(node=1):

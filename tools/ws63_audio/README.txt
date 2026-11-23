@@ -9441,7 +9441,8 @@ Do not rerun archived hardware drivers in-place or append retries to old plans.
   输入为实际C/固定种子；测试不操作设备。日志和SDK/实板阶段分开，详
   docs/ws63_audio/source-host-job-budget.md。软件等价不证明板端时序收益。
 Source release-to-producer diagnostic (2026-11-23):
-  New relay+source-jobs+service-timing builds declare pcm_source_release_version1.
+  Relay+source-jobs+service-timing builds declare pcm_source_release_version1;
+  with the existing TX_IRQ_COST collector they now declare version2 (below).
   Existing timer IRQ observations retain first firings for eight distinct local
   (generation,absolute due) keys. Repeated overdue arms do not replace the first.
   Eviction count and an evicted-due watermark prevent claiming an earlier fire
@@ -9475,3 +9476,20 @@ Stopped-media TaskCB readback:
   resources0. Active media, no progress, wrong layout/owner/priority or missing
   evidence fail. This is not retrospective scheduling cause or PCM acceptance.
   Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_retired_task_owners
+
+Source dispatcher entry (SOURCE_RELEASE v2, 2026-11-23):
+  Existing relay/source-release + TX_IRQ_COST builds automatically retain a
+  64B source-release record, with SOURCE_DISPATCH emitted by the original cold
+  task reporter. No new IRQ registration, timer adaptation, task or PCM queue.
+  OsIntHandle's existing hook takes one extra TCXO sample only for IRQ27 outside
+  an active cost window; an active window shares its original sample. This is
+  a handler-dispatch boundary, not hardware assertion, early ISR entry or WCET.
+  source_irq_binding(build) in audit_timer.py checks pinned ROM/main/priority
+  bytes. release_observation(data,parent,stream,2) requires four owned records;
+  dispatch_evidence_complete separately requires all four containing timer1
+  dispatches. UNKNOWN metadata cannot substantiate a timing-cause claim.
+  Dependencies: existing SDK ELF/ROM tools and Python stdlib; no new package.
+  Offline tests: python3 -m unittest discover -s tools/ws63_audio -p test_relay_source.py
+  and -p test_timer_audit.py; CTest source_dispatch_actual_hooks_work_custody.
+  These commands never flash/reset/access a device. Normal SDK build is via
+  build_audio.py; hardware remains a separately frozen, explicitly run campaign.
