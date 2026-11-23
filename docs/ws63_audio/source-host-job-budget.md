@@ -3358,3 +3358,11 @@ kernel/FSM/ROM/EM/时钟仍是夹具，不是板端时序或标准RF证明。首
 ELF及静态内存审查，冻结有界同参数两角色实板，不以软件结果结束当前PCM目标。
 保护若未触发则仍报未触发，原质量FAIL、RX0/CANCEL27、UNKNOWN/逐补零、标准封装/
 RF、安全恢复/SLE/长测、高格式低时延/AUTO与M0～M5继续ACTIVE，不放宽门槛。
+
+首SDK r1已编译/链接，但新审计误用未包装的osal_irq_lock/restore和错误的冷报告函数
+名source_job_report而拒绝，原exit1/ELF/日志保留，node2未开始，不写成构建通过。
+实际调用是__wrap_osal_irq_*及tx_ledger_report；纠正函数身份后额外核对两个4B包装器
+只跳转原osal实现，原实现各调用ArchIntLock/Restore。没有改变C、IRQ临界区或放宽
+对时钟/分配/队列/应用调用的拒绝。接续r2 SDK，仍未开始新硬件轮次。
+33项相关工具测试通过（含新增包装器/内核/报告错误目标拒绝），修正后的审计也在
+原r1实际ELF上核对并用错误调用目标变体拒绝；原r1构建状态仍为失败，未覆盖其日志。

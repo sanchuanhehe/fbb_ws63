@@ -23,6 +23,30 @@ def build(node=1):
 
 
 class RXWakeDrain(unittest.TestCase):
+    def test_link_witness_keeps_exact_wrapped_IRQ_and_retired_report(self):
+        from rx_wake_drain_evidence import linked
+        names=('ws63_native_iob_poll_budget','ws63_native_work_receive_drained',
+            'ws63_native_work_kick_notified','audio_task','tx_ledger_report','osal_irq_lock','osal_irq_restore')
+        def call(target):return (1,'jal','ra,100 <'+target+'>')
+        bodies=dict(zip(names,(
+            [call(names[1])],[call('__wrap_osal_irq_lock'),call('osal_get_current_tid'),call('__wrap_osal_irq_restore')],
+            [call('ws63_native_work_kick')],[call(t) for t in ('ws63_native_work_wait','ws63_native_work_kick','ws63_native_work_kick_notified')],
+            [call('ws63_native_work_receive_stats')],[call('ArchIntLock')],[call('ArchIntRestore')])) )
+        symbols='80 T __wrap_osal_irq_lock\n90 T __wrap_osal_irq_restore\n'
+        stub=[(0x80,'j16','6000 <osal_irq_lock>'),(0x90,'j16','7000 <osal_irq_restore>')]
+        def check(changes=None,stubs=None):
+            data={n:dict(name=n,address=(i+1)*4096,size=32,instructions=(changes or {}).get(n,bodies[n])) for i,n in enumerate(names)}
+            with patch('kernel_context_evidence.image_layout',return_value={}),\
+                 patch('kernel_context_evidence.selected_functions',return_value=data),\
+                 patch('stack_audit.instructions',return_value=stub if stubs is None else stubs),patch.object(Path,'read_text',return_value=symbols):
+                return linked('',Path('/tmp/no-device-ELF-fixture'))
+        self.assertTrue(all(check()['checks'].values()))
+        for bad in ({names[1]:[call('osal_irq_lock'),call('osal_get_current_tid'),call('__wrap_osal_irq_restore')]},
+                    {names[4]:[call('other_getter')]},{names[1]:bodies[names[1]]+[call('osal_printk')]},
+                    {names[5]:[call('wrong_lock')]}):
+            with self.assertRaises(ValueError):check(bad)
+        with self.assertRaises(ValueError):check(stubs=[(0x80,'j16','100 <wrong_lock>'),stub[1]])
+
     def test_ledger_is_not_SDU_or_performance_success(self):
         r=observation(ROW,9,1)
         self.assertTrue(r['observation_pass'] and r['exercised'] and r['stale_wake_skipped']);self.assertFalse(r['full_acceptance'])

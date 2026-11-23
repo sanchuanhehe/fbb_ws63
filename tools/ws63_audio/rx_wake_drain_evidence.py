@@ -36,11 +36,11 @@ def linked(assembly,build):
     from kernel_context_evidence import image_layout,selected_functions
     from relay_budget_evidence import _sites
     names=('ws63_native_iob_poll_budget','ws63_native_work_receive_drained',
-        'ws63_native_work_kick_notified','audio_task','source_job_report')
+        'ws63_native_work_kick_notified','audio_task','tx_ledger_report','osal_irq_lock','osal_irq_restore')
     code=selected_functions(image_layout(build),assembly,names)
     calls=lambda n,t:_sites(code[n]['instructions'],t)
     checks=dict(native_fifo_ack_once=len(calls(names[0],names[1]))==1,
-        ack_irq_lock=bool(calls(names[1],'osal_irq_lock')) and bool(calls(names[1],'osal_irq_restore')),
+        ack_irq_lock=len(calls(names[1],'__wrap_osal_irq_lock'))==1 and len(calls(names[1],'__wrap_osal_irq_restore'))==1,
         ack_current_owner=bool(calls(names[1],'osal_get_current_tid')),
         ack_no_clock_callback_queue_log=not any(op=='jalr' or re.search(
             r'<[^>]*(?:tcxo|printk|alloc|Event|timer_|notify|fsm_event)[^>]*>',arg)
@@ -49,6 +49,15 @@ def linked(assembly,build):
             'ws63_native_work_wait','ws63_native_work_kick','ws63_native_work_kick_notified')),
         notified_uses_existing_kick=len(calls(names[2],'ws63_native_work_kick'))==1,
         retired_report_reads_stats=bool(calls(names[4],'ws63_native_work_receive_stats')))
+    from pathlib import Path
+    from stack_audit import instructions
+    ins=instructions(assembly);symbols=(Path(build)/'symbols.txt').read_text().splitlines()
+    for n,target in (('__wrap_osal_irq_lock','osal_irq_lock'),('__wrap_osal_irq_restore','osal_irq_restore')):
+        addresses=[int(p[0],16) for line in symbols if (p:=line.split()) and p[-1]==n]
+        checks[n+'_fixed_forward']=len(addresses)==1 and [(op,arg) for at,op,arg in ins
+            if addresses[0]<=at<addresses[0]+4]==[('j16',f'{code[target]["address"]:x} <{target}>')]
+    checks['kernel_irq_lock']=len(calls('osal_irq_lock','ArchIntLock'))==1
+    checks['kernel_irq_restore']=len(calls('osal_irq_restore','ArchIntRestore'))==1
     if not all(checks.values()):raise ValueError('RX wake drain sized-call witness '+repr(checks))
     return dict(checks=checks,functions={n:{k:v[k] for k in ('address','size')} for n,v in code.items()},
         scope='Selected sized call witnesses only;actual C tests cover FIFO/atomicity,not complete CFG or latency bound',full_acceptance=False)
