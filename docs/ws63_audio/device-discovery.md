@@ -1,3 +1,26 @@
+## 2026-11-23 两角色正式查询实板接续
+
+2026-11-23 最新接续（此前同日状态作为历史保留）：生产f4cd0eae、冻结87f422bc，
+标准发现/已知对端SSAP查询固定两角色2/2完成，无重试。client301/server305、物理交换
+各40.038856/40.162374s UART观察，PCM源0、RF CRC0、唯一TX/RF/RX关联0。每端每轮
+均读到8项/92B属性，独立交集为16kHz/LE16/mono/320B/10ms；各24次同槽转交、三处
+overflow计数0，TM queued/delivered每端首轮33/33、第二轮32/32，无丢弃/拒绝。
+两轮所有父/派生消息、SSAP/watch/LLCP/native env/HCI/连接pending归零，CPU恢复。
+独立query专项通过；旧aggregate的配置/PCM/父时钟等未执行门槛仍FAIL，不删除检查。
+证据ssap-server-output-hardware-20261123-r1/{matrix-plan,query-01,query-02,
+hardware-closeout}.json。旧same-slot v3首PASS/交换FAIL及更早QUEUE_FULL均不改。
+活动父连接中的server DISC/handoff输出已推迟到实际退休，记录发生/输出时刻分离；
+只减少这一路阻塞输出，并非证明原溢出唯一成因或所有Host等待已解决。
+
+相关实际C消毒器8项/工具27项及最终两SDK分别通过。源快照准确为486 C/H，自
+3c27153f新增两测试输入后由484增加；此前个别说明误标484，完整实际blob循环与
+矩阵均为486。更正依据source-count-correction.json，旧封存和原始失败不改。
+本节点尚无新正式PCM。下一先回到相同参数的320B/10ms正式周期PCM验证共享SSAP
+修复，再接已选地址的鉴权/D2/配置会话；不删除发现/PCM互斥来冒充完成衔接。
+通用incoming/历史绑定、标准空口责任、第三方、安全恢复、校准时延、高格式低时延、
+AUTO和M0～M5继续ACTIVE未完成；2fe75027正式PCM质量FAIL与全部历史分账保留。
+301/305应用保留候选已授权；309/E310本批未操作。最终完整映像回读及封存另记录。
+
 2026-11-23 本节点封存/状态：结果提交513bb75c，生产候选0bf11df9；fixed r2仅第1槽
 (client301/server305)实际通信，40.184037s观察、0PCM源/0RF/0唯一RF包关联，整轮FAIL，
 第2槽未执行。发现/真实parent/radio terminal+remove交接有证，SSAP能力查询因共享
