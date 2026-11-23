@@ -2,6 +2,19 @@
 from secure_pcm_evidence import _row
 
 
+def ready_priority_observation(data,version=0):
+    """Cold creation guard/readback only; not applied Host timing or WCET."""
+    if type(version) is not int or version not in (0,1):raise ValueError('typed relay readiness priority0/1 required')
+    tag=b'[AUDIOCTRL] RELAY_READY_PRIORITY '
+    if not version:return dict(selected=False,observation_pass=tag not in data,full_acceptance=False)
+    p=_row(data,'RELAY_READY_PRIORITY','version tid relay host irq','CTRL')
+    checks=dict(one_marker=data.count(tag)==1,applied_relay=bool(p and type(p['tid']) is int and
+        0<p['tid']<128 and p['version']==1 and p['relay']==10 and p['host']==11 and p['irq']==0 and
+        p.get('native')=='unchanged' and p.get('scope')=='creation-not-response-bound'))
+    return dict(version=1,selected=True,checks=checks,record=p,observation_pass=all(checks.values()),
+        scope='actual cold producer getter after configure guard;Host invocation guard audited separately;not response/causation or PCM acceptance',full_acceptance=False)
+
+
 def due_observation(data,parent,version=0):
     """Observed defer decisions, never uninterrupted wait/CPU/RF attribution."""
     if type(version) is not int or version not in (0,1):raise ValueError('typed source due diagnostic0/1 required')

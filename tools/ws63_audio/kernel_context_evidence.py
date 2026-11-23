@@ -445,21 +445,22 @@ def _constant_call_argument(code,callee,register,value):
     return False
 
 
-def linked_response_priority(assembly,build,selected=False):
-    if type(selected) is not bool:raise ValueError('explicit response priority selection required')
+def linked_response_priority(assembly,build,selected=False,*,relay_ready=False):
+    if type(selected) is not bool or type(relay_ready) is not bool or selected and relay_ready:
+        raise ValueError('one typed creation-time priority selection required')
     layout=image_layout(build)
     names=('audio_entry','__wrap_create_thread','ws63_native_work_configure','execute')
     funcs=selected_functions(layout,assembly,names);code={n:v['instructions'] for n,v in funcs.items()}
-    h,r=(2,3) if selected else (11,25)
+    h,r=(11,10) if relay_ready else (2,3) if selected else (11,25)
     checks=dict(host_creation_argument=_constant_call_argument(code['__wrap_create_thread'],'sys_bt_thread_new','a4',h),
         relay_creation_argument=_constant_call_argument(code['audio_entry'],'osal_kthread_set_priority','a1',r),
         other_threads_use_original=len(_sites(code['__wrap_create_thread'],'create_thread'))==1,
         work_does_not_change_priority=not any(re.search(r'<[^>]*(?:TaskPriSet|set_priority)[^>]*>',arg)
             for n in ('execute','ws63_native_work_configure') for _,_,arg in code[n]))
-    if selected:
+    if selected or relay_ready:
         checks['runtime_priority_guard_read_sites']=all(len(_sites(code[n],'LOS_TaskPriGet'))==2 for n in ('execute','ws63_native_work_configure'))
     if not all(checks.values()):raise ValueError('response priority selected FUNC witness failed: '+repr(checks))
-    return dict(version=1 if selected else 0,host_priority=h,relay_priority=r,checks=checks,selected=funcs,
+    return dict(version=2 if relay_ready else 1 if selected else 0,host_priority=h,relay_priority=r,checks=checks,selected=funcs,
         scope='actual ELF FUNC bounds/selected argument CFG only; model tests mismatch rejection; no whole-kernel policy, WCET or PCM acceptance',full_acceptance=False)
 
 

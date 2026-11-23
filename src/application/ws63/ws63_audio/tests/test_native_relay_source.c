@@ -14,6 +14,12 @@ unsigned osal_irq_lock(void){return depth++;}
 void osal_irq_restore(unsigned key){assert(depth==key+1);depth=key;}
 int osal_in_interrupt(void){return (int)irq;}
 long osal_get_current_tid(void){return tid;}
+#ifdef WS63_AUDIO_PCM_RELAY_READY_PRIORITY
+/* Only scheduling/getter fixtures. The actual pending/producer lease,
+ * cancellation,IRQ coalescing and stale-publication code executes below. */
+uint16_t LOS_TaskPriGet(uint32_t id)
+{assert(depth);return id==1?10u:id==7?11u:UINT16_MAX;}
+#endif
 unsigned LOS_EventInit(EVENT_CB_S *e){assert(depth);e->bits=0;return LOS_OK;}
 unsigned LOS_EventWrite(EVENT_CB_S *e,unsigned b){assert(depth && b==1);e->bits|=b;return LOS_OK;}
 unsigned LOS_EventRead(EVENT_CB_S *e,unsigned m,unsigned flags,unsigned ticks)

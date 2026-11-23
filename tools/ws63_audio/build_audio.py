@@ -1068,6 +1068,7 @@ def main():
     p.add_argument('--pcm-reconfigure',action='store_true',help='two same-format10ms streams separated by normal READY CONFIGURE and passive parent retention; experimental')
     p.add_argument('--pcm-restart',action='store_true',help='with --pcm-session: two 1s streams separated by real STOP/START, no intermediate reset')
     p.add_argument('--pcm-normal-stop',action='store_true',help='explicit retained secure BODY MEDIA normal STOP: both endpoints use existing bounded DRAIN; excludes local CANCEL and injected faults')
+    p.add_argument('--pcm-relay-ready-priority',action='store_true',help='isolated normal-STOP IRQ baseline: existing producer10,unchanged Host11/native priorities;creation guards,not response-time proof')
     p.add_argument('--pcm-stop-cancel',action='store_true',help='explicit normal restart exercise: local initiating endpoint uses public CANCEL; peer STOP keeps DRAIN, no protocol field or recovery override')
     p.add_argument('--pcm-stop-sink-node',type=int,choices=(1,2),help='controlled negative: delay the first nonmissing DRAIN tail consumer once per stream on this node, no policy/limit change')
     p.add_argument('--pcm-stop-sink-delay-us',type=int,help='with --pcm-stop-sink-node:101000..500000 in whole milliseconds; default120000; actual return time is measured')
@@ -1176,6 +1177,7 @@ def main():
         allowed.add('native_period_cost')
         allowed.add('native_acb_timeout')
         allowed.add('pcm_irq_queue')
+        allowed.add('pcm_relay_ready_priority')
         allowed.add('native_prepare_sram')
         allowed.add('pcm_submit_sram')
         allowed.add('pcm_submit_o2')
@@ -1399,6 +1401,9 @@ def main():
     if a.pcm_irq_queue and not (a.pcm_normal_stop and a.pcm_body_psk4m and a.pcm_tx_irq_cost and
         a.pcm_tx_reject_cost and a.pcm_tx_native_frontier):
         p.error('--pcm-irq-queue requires current normal STOP PSK4M with original TX/IRQ/rejection frontier')
+    if a.pcm_relay_ready_priority and not (a.pcm_normal_stop and a.pcm_body_psk4m and a.pcm_relay_source and
+            a.pcm_irq_queue and not a.pcm_response_priority):
+        p.error('--pcm-relay-ready-priority requires normal STOP PSK4M relay/IRQ baseline and unchanged Host11')
     if a.pcm_submit_o2 and not (a.native_prepare_sram and a.pcm_body_periodic and a.pcm_body_psk4m and a.pcm_body_restart and not a.pcm_submit_sram):
         p.error('--pcm-submit-o2 requires retained PSK4M periodic BODY/prepare SRAM and original submit placement')
     if a.pcm_submit_sram and not a.native_prepare_sram:
@@ -1603,6 +1608,7 @@ def main():
     env['WS63_AUDIO_NATIVE_PERIOD_COST']=str(int(a.native_period_cost))
     env['WS63_AUDIO_NATIVE_ACB_TIMEOUT']=str(int(a.native_acb_timeout))
     env['WS63_AUDIO_PCM_IRQ_QUEUE']=str(int(a.pcm_irq_queue))
+    env['WS63_AUDIO_PCM_RELAY_READY_PRIORITY']=str(int(a.pcm_relay_ready_priority))
     env['WS63_AUDIO_PCM_TX_NATIVE_FRONTIER']=str(int(a.pcm_tx_native_frontier))
     env['WS63_AUDIO_PCM_READY_PROJECT']=str(int(a.pcm_ready_project))
     env['WS63_AUDIO_PCM_TX_IRQ_COST']=str(int(a.pcm_tx_irq_cost))
@@ -1870,6 +1876,8 @@ def main():
         raise RuntimeError('control due image declaration mismatch')
     if (b'RESPONSE_PRIORITY version=' in raw.read_bytes())!=a.pcm_response_priority:
         raise RuntimeError('response priority image declaration mismatch')
+    if (b'RELAY_READY_PRIORITY version=' in raw.read_bytes())!=a.pcm_relay_ready_priority:
+        raise RuntimeError('relay readiness priority image declaration mismatch')
     if (b'R1_DUE_GUARD version=' in raw.read_bytes())!=a.pcm_due_guard_trace:
         raise RuntimeError('due guard trace image declaration mismatch')
     if (b'R1_HOST_STAGE version=' in raw.read_bytes())!=a.pcm_host_stages:
@@ -2228,7 +2236,8 @@ def main():
             from kernel_context_evidence import linked_schedule_trace
             (out/'schedule-trace-link-audit.json').write_text(json.dumps(linked_schedule_trace(out),indent=2)+'\n')
         from kernel_context_evidence import linked_response_priority
-        (out/'response-priority-link-audit.json').write_text(json.dumps(linked_response_priority(disassembly,out,a.pcm_response_priority),indent=2)+'\n')
+        (out/'response-priority-link-audit.json').write_text(json.dumps(linked_response_priority(disassembly,out,a.pcm_response_priority,
+            relay_ready=a.pcm_relay_ready_priority),indent=2)+'\n')
         if a.pcm_due_service:
             from relay_budget_evidence import linked_due_service
             (out/'due-service-link-audit.json').write_text(json.dumps(linked_due_service(disassembly,a.pcm_due_service_stage,a.pcm_due_priority,out,after_source=a.pcm_due_after_source),indent=2)+'\n')
@@ -2522,6 +2531,7 @@ def main():
         'native_period_cost_version':2 if a.native_period_cost else 0,
         'native_acb_timeout_version':int(a.native_acb_timeout),
         'pcm_irq_queue_version':int(a.pcm_irq_queue),
+        'pcm_relay_ready_priority_version':int(a.pcm_relay_ready_priority),
         'native_prepare_sram_version':int(a.native_prepare_sram),
         'pcm_submit_sram_version':int(a.pcm_submit_sram),
         'pcm_submit_o2_version':int(a.pcm_submit_o2),

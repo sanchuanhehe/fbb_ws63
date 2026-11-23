@@ -13,7 +13,7 @@
 #ifdef WS63_AUDIO_PCM_SCHEDULE_TRACE
 #include "ws63_schedule_trace.h"
 #endif
-#ifdef WS63_AUDIO_PCM_RELAY_BUDGET
+#if defined(WS63_AUDIO_PCM_RELAY_BUDGET) || defined(WS63_AUDIO_PCM_RELAY_READY_PRIORITY)
 #include "los_task.h"
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_JOBS
@@ -970,7 +970,7 @@ static void execute(void *instance,uint32_t event,void *argument)
 #endif
     if(!work_claim(argument) || !work.pending) { osal_irq_restore(key); return; }
     if(osal_in_interrupt() || (work.have_tid && work.host_tid!=osal_get_current_tid())
-#ifdef WS63_AUDIO_PCM_RESPONSE_PRIORITY
+#if defined(WS63_AUDIO_PCM_RESPONSE_PRIORITY) || defined(WS63_AUDIO_PCM_RELAY_READY_PRIORITY)
        || LOS_TaskPriGet((uint32_t)osal_get_current_tid())!=WS63_AUDIO_HOST_PRIORITY
 #endif
     ) {
@@ -1078,7 +1078,7 @@ audio_result ws63_native_work_configure(void (*callback)(void *),void *user)
     if(!callback) return AUDIO_E_ARGUMENT;
     unsigned int key=osal_irq_lock();
     if(work.pending || work.enabled || work.waiting) { osal_irq_restore(key); return AUDIO_E_BUSY; }
-#ifdef WS63_AUDIO_PCM_RESPONSE_PRIORITY
+#if defined(WS63_AUDIO_PCM_RESPONSE_PRIORITY) || defined(WS63_AUDIO_PCM_RELAY_READY_PRIORITY)
     /* Creation API return values alone are not proof of the applied priority.
      * Reject before publishing this owner or installing its optional hook. */
     if(LOS_TaskPriGet((uint32_t)osal_get_current_tid())!=WS63_AUDIO_RELAY_PRIORITY) {

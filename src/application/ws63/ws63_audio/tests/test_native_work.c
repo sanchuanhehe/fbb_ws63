@@ -1,5 +1,6 @@
 #include "ws63_native_work.h"
 #include "los_event.h"
+#include "ws63_response_policy.h"
 #include <assert.h>
 #include <stdio.h>
 #ifdef WS63_AUDIO_PCM_SOURCE_JOBS
@@ -19,21 +20,18 @@ void *g_gle_fsminst;
 typedef void (*callback)(void *,uint32_t,void *);
 static callback queued,cancelled;
 static void *queued_instance,*queued_arg;
-#ifdef WS63_AUDIO_PCM_RESPONSE_PRIORITY
+#if defined(WS63_AUDIO_PCM_RESPONSE_PRIORITY) || defined(WS63_AUDIO_PCM_RELAY_READY_PRIORITY)
 static unsigned wrong_relay_priority,wrong_host_priority;
-#define TEST_RELAY_PRIORITY 3u
-#define TEST_HOST_PRIORITY 2u
-#else
-#define TEST_RELAY_PRIORITY 25u
-#define TEST_HOST_PRIORITY 11u
 #endif
+#define TEST_RELAY_PRIORITY WS63_AUDIO_RELAY_PRIORITY
+#define TEST_HOST_PRIORITY WS63_AUDIO_HOST_PRIORITY
 #ifdef WS63_AUDIO_PCM_RELAY_BUDGET
 uint16_t LOS_TaskPriGet(uint32_t id)
 {
     assert(depth);
-#ifdef WS63_AUDIO_PCM_RESPONSE_PRIORITY
-    if(id==1 && wrong_relay_priority)return 25;
-    if(id==7 && wrong_host_priority)return 11;
+#if defined(WS63_AUDIO_PCM_RESPONSE_PRIORITY) || defined(WS63_AUDIO_PCM_RELAY_READY_PRIORITY)
+    if(id==1 && wrong_relay_priority)return TEST_RELAY_PRIORITY+1u;
+    if(id==7 && wrong_host_priority)return TEST_HOST_PRIORITY+1u;
 #endif
     return id==1?TEST_RELAY_PRIORITY:id==7?TEST_HOST_PRIORITY:UINT16_MAX;
 }

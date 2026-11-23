@@ -1167,6 +1167,11 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
         result['native_cancel_source']=source_diag;result['checks']['native_cancel_source_integrity']=source_diag['observation_pass']
     elif not source_diag['observation_pass']:result['checks']['undeclared_native_cancel_source']=False
     from relay_source_evidence import due_observation
+    from relay_source_evidence import ready_priority_observation
+    relay_ready=ready_priority_observation(data,profile.get('relay_ready_priority_version',0))
+    if relay_ready['selected']:
+        result['relay_ready_priority']=relay_ready;result['checks']['relay_ready_priority_applied']=relay_ready['observation_pass']
+    elif not relay_ready['observation_pass']:result['checks']['undeclared_relay_ready_priority']=False
     source_due=due_observation(data,parent,profile.get('source_due_diag_version',0))
     if source_due['selected']:
         result['source_due']=source_due;result['checks']['source_due_diagnostic']=source_due['observation_pass']

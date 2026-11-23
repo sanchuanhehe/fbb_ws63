@@ -10,6 +10,7 @@ import subprocess
 import sys
 from unittest.mock import patch
 from kernel_context_evidence import _constant_call_argument,linked_response_priority,response_priority_observation
+from relay_source_evidence import ready_priority_observation
 from pcm_profile import campaign_profile,service_timing_policy
 from test_service_timing_evidence import selected_build
 from test_wake_budget_evidence import line
@@ -47,10 +48,12 @@ class ResponsePriority(unittest.TestCase):
                     if version is None:m.pop('pcm_response_priority_version')
                     else:m['pcm_response_priority_version']=version
                     if version is not None:m['native_tx_drain_version']=version
+                    m['pcm_relay_ready_priority_version']=version or 0
                     (b/'manifest.json').write_text(json.dumps(m))
                 def observe(expected,**kwargs):
                     self.assertEqual([b.get('pcm_response_priority_version') for b in expected.values()],[version or 0]*2)
                     self.assertEqual([b.get('native_tx_drain_version') for b in expected.values()],[version or 0]*2)
+                    self.assertEqual([b.get('pcm_relay_ready_priority_version') for b in expected.values()],[version or 0]*2)
                     raise AdmissionReached()
                 ns=dict(argparse=argparse,Path=Path,json=json,hashlib=hashlib,source_lead=source_lead,
                     fault_reset_request=lambda *args:(None,None),campaign_profile=observe,coordinator_revisions=coordinator_revisions)
@@ -103,25 +106,73 @@ class ResponsePriority(unittest.TestCase):
         for x in bad:self.assertFalse(_constant_call_argument(x,'set','a1',3),x)
 
     def test_actual_func_selection_and_negative_call_witnesses(self):
-        for enabled in (False,True):
-            h,r=(2,3) if enabled else (11,25)
+        for enabled,ready in ((False,False),(True,False),(False,True)):
+            h,r=(11,10) if ready else (2,3) if enabled else (11,25)
             funcs={'audio_entry':[(10,'li',f'a1,{r}'),(12,'jal','ra,100 <osal_kthread_set_priority>'),(16,'ret','')],
                 '__wrap_create_thread':[(20,'beq','a0,a5,1e <branch>'),(24,'j','200 <create_thread>'),
                     (30,'li',f'a4,{h}'),(32,'j','300 <sys_bt_thread_new>')],
                 'ws63_native_work_configure':[],'execute':[]}
-            if enabled:
+            if enabled or ready:
                 for n in ('ws63_native_work_configure','execute'):funcs[n]=[(40,'jal','ra,400 <LOS_TaskPriGet>'),(44,'jal','ra,400 <LOS_TaskPriGet>')]
             def audit(c):
                 with patch('kernel_context_evidence.image_layout',return_value={}),patch('kernel_context_evidence.selected_functions',
-                    return_value={n:dict(instructions=v) for n,v in c.items()}):return linked_response_priority('',Path('/unused'),enabled)
+                    return_value={n:dict(instructions=v) for n,v in c.items()}):return linked_response_priority('',Path('/unused'),enabled,relay_ready=ready)
             self.assertTrue(all(audit(funcs)['checks'].values()))
             bad={n:list(v) for n,v in funcs.items()};bad['audio_entry'][0]=(10,'li','a1,31')
             with self.assertRaises(ValueError):audit(bad)
             bad={n:list(v) for n,v in funcs.items()};bad['execute'].append((50,'jal','ra,500 <LOS_TaskPriSet>'))
             with self.assertRaises(ValueError):audit(bad)
-            if enabled:
+            if enabled or ready:
                 bad={n:list(v) for n,v in funcs.items()};bad['execute'].pop()
                 with self.assertRaises(ValueError):audit(bad)
+
+
+    def test_ready_scope_and_pair_are_typed_and_not_old_response_policy(self):
+        from test_normal_stop import selected
+        from pcm_profile import periodic_body_profile,periodic_body_capture_profile
+        def candidate(n):return dict(selected(n),pcm_body_psk4m_version=1,pcm_psk4m_experiment=True,
+            pcm_tx_reject_cost_version=1,pcm_irq_queue_version=1,pcm_relay_ready_priority_version=1)
+        a,b=candidate(1),candidate(2)
+        self.assertEqual(periodic_body_profile(a)['relay_ready_priority_version'],1)
+        periodic_body_capture_profile({'23121301':a,'23121305':b})
+        for key,value in (('pcm_relay_ready_priority_version',True),('pcm_relay_ready_priority_version',2),
+                ('pcm_relay_ready_priority_version','1'),('pcm_irq_queue_version',0),
+                ('pcm_relay_source_version',0),('pcm_response_priority_version',1),
+                ('pcm_response_priority_version',False),('pcm_response_priority_version',None)):
+            with self.subTest(key=key,value=value),self.assertRaises(ValueError):periodic_body_profile(dict(a,**{key:value}))
+        with self.assertRaises(ValueError):periodic_body_capture_profile({'23121301':a,'23121305':dict(b,pcm_relay_ready_priority_version=0)})
+        old=dict(a);old.pop('pcm_relay_ready_priority_version')
+        self.assertNotIn('relay_ready_priority_version',periodic_body_profile(old))
+
+    def test_ready_marker_actual_getter_single_cold_boot_not_response_guarantee(self):
+        good=b'[AUDIOCTRL] RELAY_READY_PRIORITY version=1 tid=14 relay=10 host=11 native=unchanged scope=creation-not-response-bound irq=0\r\n'
+        self.assertTrue(ready_priority_observation(good,1)['observation_pass'])
+        self.assertFalse(ready_priority_observation(good,1)['full_acceptance'])
+        for x,y in ((b'version=1',b'version=2'),(b'tid=14',b'tid=0'),(b'tid=14',b'tid=128'),
+                (b'relay=10',b'relay=25'),(b'host=11',b'host=2'),(b'irq=0',b'irq=1'),
+                (b'unchanged',b'unknown'),(b'creation-not-response-bound',b'guarantee'),
+                (b'tid=14',b'tid=14 tid=14'),(b'irq=0',b'irq=False')):
+            self.assertFalse(ready_priority_observation(good.replace(x,y),1)['observation_pass'])
+        for bad in (b'',good+good,good[:-3],good.replace(b'[AUDIOCTRL]',b'[AUDIOPCM]')):
+            self.assertFalse(ready_priority_observation(bad,1)['observation_pass'])
+        self.assertTrue(ready_priority_observation(b'',0)['observation_pass'])
+        self.assertFalse(ready_priority_observation(good,0)['observation_pass'])
+        for v in (True,False,2,None,'1'):
+            with self.assertRaises(ValueError):ready_priority_observation(good,v)
+        with self.assertRaises(ValueError):linked_response_priority('',Path('/unused'),True,relay_ready=True)
+
+    def test_ready_CLI_default_off_and_mutual_scope_before_build(self):
+        import build_audio,contextlib,io
+        flags=json.loads((Path(__file__).parent/'configs/pcm-body-media-update.json').read_text())['arguments']
+        flags=[x for x in flags if x!='--pcm-stop-cancel']+['--pcm-normal-stop','--pcm-body-psk4m','--pcm-tx-reject-cost','--pcm-irq-queue']
+        class Reached(Exception):pass
+        for added in ([],['--pcm-relay-ready-priority']):
+            with tempfile.TemporaryDirectory() as d,patch.object(build_audio,'ROOT',Path(d)),patch.object(build_audio,'audit_pcm_host_stack_inputs',side_effect=Reached),patch.object(sys,'argv',['build','candidate','--control-node','1',*flags,*added]):
+                with self.assertRaises(Reached):build_audio.main()
+        for bad in (['--pcm-relay-ready-priority'],[x for x in flags if x!='--pcm-irq-queue']+['--pcm-relay-ready-priority'],flags+['--pcm-relay-ready-priority','--pcm-response-priority']):
+            with tempfile.TemporaryDirectory() as d,patch.object(build_audio,'ROOT',Path(d)),patch.object(sys,'argv',['build','rejected',*bad]),contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):build_audio.main()
+                self.assertFalse((Path(d)/'artifacts').exists())
 
 
 if __name__=='__main__':unittest.main()

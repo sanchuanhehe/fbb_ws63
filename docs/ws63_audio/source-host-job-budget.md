@@ -2283,3 +2283,44 @@ IRQ-and-away均值界收紧至697.94～746.31us，12条的记录集合交集可�
 编译/SRAM、编码等试验均不重跑，不以缓存/改相位/放宽门槛替代修复。正式周期
 路径的安全负例、恢复、正常更新及高格式/AUTO继续在原goal内推进，不以此数学
 分账作为它们的长期前置阻塞；本节点未关闭生产供给不足或event477 CANCEL。
+
+## 2026-11-23：隔离生产任务就绪等待（默认关闭，尚未实板）
+
+接续85448ba5/24a6e328全量预算分账，不重跑旧统计。两板当前IRQ候选的只读AP1
+TaskCB采样确认：producer tid14/priority25，Host tid15/priority11，原生BT tid6/
+priority1。入口分别与实际ELF的audio_task、schedule_loop、bt_thread_handle一致。
+这是退休后当次真实任务读回，不是对历史每帧等待的因果证明；BT6不是crypto worker。
+原owner读取脚本误要求work.pending==0而退出，原失败保存在
+`source-ready-priority-20261123-r1/readback-failure.json`。正常空Host工作仍可pending，
+补充只读脚本接受pending0/1、复核两次owner身份，未重启实验或改资源判据。
+完整读回、原脚本和修正脚本均保留同目录，未halt/reset/write。
+
+`--pcm-relay-ready-priority` / `WS63_AUDIO_PCM_RELAY_READY_PRIORITY`仅限当前normal
+STOP+PSK4M+relay+IRQ候选；默认OFF，与旧Host2/relay3实验互斥。唯一调度差异为现有
+生产任务25→10，Host仍11，BT仍1；没有新增任务、PCM池、credit、时钟读取、数据入口
+或通知机制。已有pending/producing单槽租约继续排除端点并发使用，configure在发布
+owner前核对真实producer优先级，execute每次检查真实Host11，错配走原安全失败路径。
+冷启动记录实际getter，绝非响应时间保证；不在活动流打印。观测器要求类型/双端版本
+匹配及唯一正确冷记录，未声明开关出现记录则失败，默认OFF旧报告结构保持。
+
+假设：较低优先级producer的就绪等待可能贡献源due→生成入口约1ms的全量均值。
+尚未证明优先级就是原因，也可能仍受BT、IRQ、Host持有/一tick等待影响。旧单槽租约
+不能替代RTOS抢占时序实测。与先前Host2/relay3保留Host更高顺序的实验不同；不调整
+原生BT/软件定时器、PCM源相位、cache/r1/2ms/credit/PHY/slots。
+
+软件阶段：实际C守卫/Host创建/单槽所有权和原策略6项ASan+UBSan+LSan通过；
+156项相关Python工具测试通过（包括真实CLI前置拒绝、双端类型、错误优先级、
+重复/截断冷记录、实际最终调用参数反例）。内核优先级/调度仍为fixture，不称硬件
+改善。首轮编译因只读ccache失败、第一次ctest只匹配4项，原输出保留，使用授权缓存
+重建并按正确测试名补齐6项；不修改固件判据。SDK/链接审查和硬件仍待下一冻结节点。
+
+下一固定对照拟为A G305/T301、B G305/T301、B G301/T305、A G301/T305；每轮每端两段
+名义3s源、40s UART观察、0retry。A复用原IRQ签名镜像，B只选此创建策略和守卫，
+两SDK完成后提交精确镜像/源码/配置和停止条件再烧写。首次native/map/core/resource/
+实际优先级或代码读回异常停止后续；原质量FAIL不改，空尾覆盖不冒充非空DRAIN。
+对照后分别报告生成等待、Host收件/提交/尾部、正式有效交付、消费/补零/取消、
+UNCONFIRMED与credit，有限均值/最大值不作为WCET或因果证明。309/E310/LA不参与。
+
+2026-11-23用户补充授权：23121301/305/309均可烧写应用固件并保留，测试后无需临时
+恢复；原备份和恢复路径保留，启动器/校准/直接NV/eFuse仍不写。本节点只使用301/305。
+整体高格式低时延/AUTO和M0～M5保持ACTIVE，旧CANCEL477等失败独立追踪。

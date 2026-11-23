@@ -9397,3 +9397,14 @@ Do not rerun archived hardware drivers in-place or append retries to old plans.
   Without this opt-in the original command/result schema remains unchanged.
   Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_source_distribution_evidence test_irq_queue_evidence test_wake_budget_evidence
   Evidence/scope: source-host-job-budget.md and source-budget-partition-20261123-r1.
+
+生产任务就绪对照（2026-11-23，默认OFF）
+  build_audio.py EXISTING_FLAGS --pcm-relay-ready-priority
+  依赖：normal-stop/body-psk4m/relay-source/irq-queue；与response-priority互斥。
+  只改现有producer25→10，Host11/原生BT不变。构建本身不烧写/复位。
+  输出仍是标准ELF/签名应用/FWPKG/manifest及最终调用审计；冷日志实际getter
+  由relay_source_evidence读取，service_timing_evidence强制与双端声明一致。
+  control_campaign会复位并运行设备；烧录仍使用既有serial_flash并核对具体冻结配置。
+  回归：PYTHONPATH=tools/ws63_audio python3 -m unittest test_response_priority_evidence
+  实际C：ctest --test-dir BUILD -R 'test_relay_ready|test_response_priority|native_relay_source'
+  详docs/ws63_audio/source-host-job-budget.md；尚未证明响应时间或实板改善。

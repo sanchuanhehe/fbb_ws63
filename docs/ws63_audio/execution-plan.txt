@@ -1,3 +1,11 @@
+当前节点 2026-11-23：生产任务就绪隔离候选（默认OFF，尚未实板）。
+实际只读TaskCB确认producer25/Host11/BT1；新增窄范围创建策略producer10/Host11，
+保留原单槽租约、实时上下文/实际优先级守卫，不动媒体/时序/credit/无线参数。
+6项C sanitizer及156工具测试通过，SDK/冻结与两角色ABBA硬件待执行；不是已知根因
+或响应上界。读回原pending假设失败保留，不因正常空Host post改变native资源判据。
+详source-host-job-budget.md、source-ready-priority-20261123-r1。旧2/2质量FAIL和
+CANCEL477保留，目标ACTIVE。用户授权301/305/309应用烧写并保留，本轮只用301/305。
+
 当前节点 2026-11-23：IRQ头槽候选完成原定两角色有限实板，整体未通过。
 生产72b08752/源00c69cca、冻结ecd6205f；读者395ed82e、续接4db79b8c。3项实际C
 sanitizer/两SDK/本次24相关工具分账；首轮旧读者误拒真实TCM入口，原进程exit2及
