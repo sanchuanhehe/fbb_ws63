@@ -44,14 +44,14 @@ def _path(functions,root,callee,allowed,limit,metadata):
     return dict(pass_=False,path=[],owner=None,metadata=list(required),scope='missing bounded owning submit path')
 
 
-def service_tx_submit_link(assembly,callee,*,body_transport=False,body_periodic=False,symbols=None,media_update=False):
+def service_tx_submit_link(assembly,callee,*,body_transport=False,body_periodic=False,symbols=None,media_update=False,direct_shape=False):
     """Address-resolved private paths. The periodic bridge is NOT all-direct.
 
     Its bounded synchronous callback is separately witnessed by its installation
     literal, exact sized callback/bridge sites and metadata-owner path. No claim
     is made that this proves arbitrary indirect targets or argument dataflow.
     """
-    if any(type(v) is not bool for v in (body_transport,body_periodic,media_update)):raise ValueError('explicit BODY selections required')
+    if any(type(v) is not bool for v in (body_transport,body_periodic,media_update,direct_shape)):raise ValueError('explicit BODY selections required')
     functions=_graph(assembly,symbols)
     if not body_periodic:
         return _path(functions,'ws63_service_channel_submit_origin',callee,
@@ -74,7 +74,7 @@ def service_tx_submit_link(assembly,callee,*,body_transport=False,body_periodic=
         accepted_axis=edge(sized.code('ws63_service_update_submit_periodic'),'ws63_native_iob_update_timeline'),
         cutover_bridge=edge(sized.code('ws63_service_update_submit_periodic'),'ws63_service_timing_submit_periodic_cutover'),
         same_BODY_bridge=edge(sized.code('ws63_service_timing_submit_periodic_cutover'),'ws63_service_timing_submit_periodic'),
-        immutable_shape=edge(sized.code('cutover_shape'),'audio_iob_update_phase_match'))
+        immutable_shape=edge(sized.code('cutover_shape'),'audio_iob_wire_establish_phase_match' if direct_shape else 'audio_iob_update_phase_match'))
     return dict(pass_=all(checks.values()),path=outer['path'],owner=publisher['owner'],
         metadata=publisher['metadata'],publisher_path=publisher['path'],checks=checks,
         indirect_dispatch=True,full_acceptance=False,

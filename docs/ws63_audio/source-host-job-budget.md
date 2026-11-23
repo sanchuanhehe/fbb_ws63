@@ -2444,3 +2444,10 @@ A/R、phase、r1/2ms、cache、PHY或优先级。新matcher输入必须由既有
 按固定两角色原版/候选对照执行，优先保持原Host11/producer25/BT1；上一priority
 第4轮继续未执行，本次是不同纯计算整改，旧全部FAIL保留。
 原始输出`artifacts/ws63-audio/direct-shape-20261123-r1/`；总体M0～M5 ACTIVE。
+
+首端r1 SDK编译及新shape边通过，旧提交所有者审计仍要求旧phase_match，原SDK
+exit1完整保留。修正为显式direct_shape在service timing与PCM session两处向既有
+sized owner/callback审计传播；默认false保留旧证据合同，不删除任何所有者或回收边。
+新旧目标不能相互冒用、错误地址/读取伪装call/非bool均拒绝。144相关工具测试及
+原失败ELF完整service timing/owner重审通过；纯生产C/H未再改变。之后r2新目录完成
+两SDK，不覆盖r1。当前尚未烧写，不把reader修正当硬件验收。

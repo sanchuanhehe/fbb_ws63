@@ -66,6 +66,35 @@ class ServiceTxLink(unittest.TestCase):
         for kw in ({'body_transport':False,'symbols':nm},{'body_transport':True,'symbols':None}):
             with self.assertRaises(ValueError):service_tx_submit_link(text,'ws63_native_tx_submit_input_window',body_periodic=True,**kw)
 
+
+    def test_declared_direct_shape_reaches_both_owning_audits(self):
+        # Real sized-path and indirect installation checks, with only the
+        # terminal shape witness changed. Old mode must not borrow the new edge.
+        rows=[(0x100,'ws63_service_channel_submit_origin',[(0x200,'body_submit')]),
+            (0x200,'body_submit',[(0xd00,'ws63_service_update_submit_periodic')]),
+            (0x300,'ws63_service_timing_submit_periodic',[(0x400,'ws63_service_timing_submit')]),
+            (0x400,'ws63_service_timing_submit',[(0x500,'publish_periodic')]),
+            (0x500,'publish_periodic',[]),(0x600,'publish_body_sdu',[(0x700,'ws63_service_tx_submit_periodic')]),
+            (0x700,'ws63_service_tx_submit_periodic',[(0x800,'submit_periodic')]),
+            (0x800,'submit_periodic',[(0x900,'ws63_service_tx_prepare'),(0xa00,'ws63_service_tx_publish'),
+                (0xb00,'ws63_service_tx_abort'),(0xc00,'ws63_native_tx_submit_input_window')]),
+            (0x900,'ws63_service_tx_prepare',[]),(0xa00,'ws63_service_tx_publish',[]),
+            (0xb00,'ws63_service_tx_abort',[]),(0xc00,'ws63_native_tx_submit_input_window',[]),
+            (0xd00,'ws63_service_update_submit_periodic',[(0x300,'ws63_service_timing_submit_periodic'),
+                (0xe00,'ws63_native_iob_update_timeline'),(0xf00,'ws63_service_timing_submit_periodic_cutover')]),
+            (0xe00,'ws63_native_iob_update_timeline',[]),
+            (0xf00,'ws63_service_timing_submit_periodic_cutover',[(0x300,'ws63_service_timing_submit_periodic')])]
+        for direct in (False,True):
+            target='audio_iob_wire_establish_phase_match' if direct else 'audio_iob_update_phase_match'
+            image=rows+[(0x1000,'cutover_shape',[(0x1100,target)]),(0x1100,target,[])]
+            text=''.join(function(*r) for r in image).replace('  304: 8082 ret','  304: 00000000 l.li a5,0x600\n  30a: 8082 ret').replace('  500: 8082 ret','  500: 00000000 jalr a5\n  504: 8082 ret')
+            nm=''.join(f'{a:08x} 00000040 t {n}\n' for a,n,_ in image)
+            def audit(t=text,flag=direct):return service_tx_submit_link(t,'ws63_native_tx_submit_input_window',body_transport=True,body_periodic=True,symbols=nm,media_update=True,direct_shape=flag)
+            self.assertTrue(audit()['pass_']);self.assertFalse(audit(flag=not direct)['pass_'])
+            self.assertFalse(audit(text.replace('1000: 000000ef jal','1000: 000000ef lw'))['pass_'])
+            for bad in (1,None,'1'):
+                with self.assertRaises(ValueError):audit(flag=bad)
+
     def check(self,text):return service_tx_submit_link(text,'ws63_native_tx_submit_origin')
     def test_actual_target_wrapper_and_metadata_edges_required(self):
         result=self.check(image());self.assertTrue(result['pass_'])
