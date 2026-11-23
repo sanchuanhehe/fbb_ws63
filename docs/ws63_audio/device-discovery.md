@@ -1,3 +1,13 @@
+继续冻结r2有限两槽，固件0bf11df9/client+server r3，采集入口6ba8e329的显式query
+模式；实际采集准入函数对真实SDK元数据的model-stop已到达Session，未开UART/复位。
+两份SDK完整清单/484源文件核对通过，具体hash见已更新device-server-query.json。
+r1两板完整应用读回匹配；有界点读另确认全部16个native env、GLE parent链表、SSAP/
+LLCP及HCI/连接pending为0并恢复CPU，所以允许已有授权下诊断nRESET/烧写修复候选。
+305 watch元数据仍1、原owner_quiet=false不消除，未在旧固件中强行释放。一次性
+native预检driver末行沿用owners_quiet=true误标签已在独立interpretation.json纠正；
+依据逐板native_reset_safe/retained_watch原始字段，不能据那行宣称watch退休。
+r2仍每物理角色一轮/40s观察/0PCM源/0RF/0retry，首真实控制/观察/退休失败停止。
+
 首批r1收尾的实际点读：两板应用逐字节回读匹配并恢复CPU；301 stage99、watch0、
 SSAP/LLCP为空。305 stage99、无连接、native_pending/count/link/LLCP均0，但watch与
 bindings[0].watching仍1，故原严格owner_quiet=false，保留完整失败，不写“资源全回收”。
