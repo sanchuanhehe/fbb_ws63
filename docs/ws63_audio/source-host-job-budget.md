@@ -1,3 +1,54 @@
+2026-11-24 source-slot实际集成回归终态：质量FAIL/FAIL，第二轮native LATE88保留
+
+实现d3346d7e/e6114775/dba18b18，采集字段修复7e0b65a9，最终冻结a427616a。两SDK
+和138相关工具已通过，完整1667消毒器与仅换行后的3项验证边界见下文，不改历史。
+原r1两次烧录成功后在串口/复位前拒绝（owner漏转交）；0受控PCM，第二槽未执行。
+修复后r2首槽复用已装同一固件，G305/T301→G301/T305各1轮均终态，0retry；第二槽
+确实交换烧录，不只交换日志标签。原失败批次、候选尺寸、固件/源码身份全部保留。
+
+受控8段源first-last实际2.988860～3.039948s；40s只是每轮UART观察。2408生成/接受，
+公开拒绝0，另7个未生成源index。1205正式=1205消费（385600B），补零1150，内容/
+重复/ISR应用回调错误0；32个样本CRC经独立Python重建匹配，不是RF CRC/MIC或全包
+TX/RF/RX关联。两轮质量仍FAIL，不把接收+补零的计数闭合当逐帧无线缺失归因。
+TX2408=1337安全退休UNCONFIRMED+1042收集窗口EXPIRED+29 CLOCK_SAMPLE；原生队列
+软件清退0，BUSY/STALE0。失败结果不阻碍安全退休/credit归还；UNCONFIRMED不是成功。
+public HOST_LATE18/UNKNOWN0仅原公开有效性计数，不代表native TX→RX UNKNOWN缺口0。
+
+8次正常STOP/21个eligible已交付尾帧全部按原轴消费、取消/过期0，保留通道再次START
+及最终RELEASE有证。两端source id/serial1、borrow0、active/busy0、lease2；全部跟踪
+PD/buffer/RX/公开池、SSAP父/派生消息/HCI/连接/watch静止，credit2，CPU运行。完整
+各自sector-aligned应用/填充、prepare SRAM、TCM、策略/IRQ分发表、TaskCB身份均匹配。
+最终G301=node2、T305=node1保留候选；未因失败复位清零、删除证据或强制回收。
+Host有限水位max3928/8192B，非IRQ/ROM/加密异常或完整堆栈峰值保证。
+
+第一轮原诊断门全通过。第二轮仅23121301_all_normal失败：G301 parent1/installation1
+的event/group88为原厂LATE，2554事件=2553normal+1late，skipped/cancelled/fault0。
+有界异常/来源记录完整且program_event88匹配；map valid、revision2、effective59680、
+reference242/age1590us，源记录info0=61860/info4=1000、入口clock coarse61862等原值
+已留存。它们不是实际回调CPU时刻、空口原因或同一SDU丢失证明；先核原生入口的时钟/
+编程/IRQ队列边界再解释，不擅自归因map、无线干扰或新增tag。旧cancel238仍UNKNOWN。
+按原门结束，没有第三轮或重跑，第二轮安全门失败不能被内容正确/资源静止掩盖。
+
+现有读者逐字节重放两份原FAIL，完整作业墙钟分账：T1194作业mean4833.19us、
+G1214作业mean4292.10us；含抢占/IRQ/等待，非纯CPU或WCET。原3ms全路径预算不能
+当作满足，没有改目标、减少测量区间或以较小字段代替完整路径。source-slot是原子
+交接/安全静止前提，仍保留原pending借用；端点统计/relay_job/admit_guard与源任务
+所有权尚待分离。精确source-borrow交错仅软件强制，普通硬件启停不冒充该边界触发。
+
+证据source-slot-hardware-20261124-r2/{hardware-closeout,hardware-accounting,
+independent-accounting-replay,distribution-01,distribution-02}.json，late-event88-
+preliminary.json及各selected UART；postflight/runtime-code/retired-owners/final-custody。
+原准入失败与完整新候选回验在source-slot-hardware-20261124-r1；软件/SDK/失败见下文。
+封存6861文件/402086981B，evidence-index.json SHA-256：
+6e38765e9820058cbb94dfdf12bfd8b9b125982f87536d080076fd3a5eea970e。
+复现（只读，NEW.json须不存在）：
+  python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/source-slot-hardware-20261124-r2/evidence-index.json
+  python3 tools/ws63_audio/source_owner_accounting.py artifacts/ws63-audio/source-slot-hardware-20261124-r2 /tmp/NEW.json
+旧4225文件索引独立复核全部不变；postcommit/仅存提交后校验，不改已封存输入。
+本批没有309/E310/RF/LA/I²S/第三方。标准线上唯一封装、校准E2E、逐补零/native缺口、
+高格式低时延/AUTO、安全恢复/普通SLE/长测及M0～M5继续ACTIVE未完成，不改门槛。
+下一接实际source/Host所有权拆分及LATE88入口调查，不做无依据priority/缓存/常数扫描。
+
 2026-11-24 经7e0b65a9修复采集字段后，source-slot r3现装完整应用/prepare SRAM/
 TCM/策略/IRQ分发表回验两板均匹配，所有跟踪池/source borrow/SSAP/HCI/watch静止，
 CPU运行。原r1没有受控通信且已停止。现另冻结r2两个受控槽，仍G305/T301→G301/T305

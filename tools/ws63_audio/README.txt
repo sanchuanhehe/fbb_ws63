@@ -1,3 +1,10 @@
+source-slot fixed hardware receipt (2026-11-24)
+  source-slot-hardware-20261124-r1 is the retained pre-UART capture rejection;
+  r2 contains two controlled slots, original quality FAIL/FAIL and G301 event88
+  LATE in slot2. No extra trial. Whole-image/pool/source-borrow/custody receipts
+  and accounting/32 saved PCM CRC checks are separate from quality/air proof.
+  Read-only replay/index commands and boundaries: source-host-job-budget.md.
+
 Capture metadata projects pcm_source_owner_version and pcm_source_slot_version
 as one typed pair through coordinator_revisions. Missing/invalid/mixed declarations
 remain rejected before device access. CLI sentinel preflight is software only;
