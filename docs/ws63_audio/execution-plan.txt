@@ -1,3 +1,15 @@
+2026-11-23 最新正式PCM回归已执行2/2，源码b90682cf/冻结94205df8，原质量均FAIL。
+2405生成=2404公开接受+1拒绝；2404=1284安全退休UNCONFIRMED+1060 EXPIRED+60
+CLOCK_SAMPLE。1135正式=消费，1230补零，bad/duplicate0，32回调CRC独立匹配。
+8正常STOP/23尾帧全消费，重启/RELEASE/credit/资源/完整映像/SRAM/TaskCB/CPU通过。
+第二轮305 stream2 jobs298=complete297+partial1，原汇总整板丢项且退出2；独立原读者
+仍能证明回调/消费和两端首事件/前8live map一致，绝不以该分项把本轮改PASS。
+原严格FAIL、部分job身份/API原因UNKNOWN及全部历史失败保留，无额外重试。源首末
+2.987535–3.040024秒，40秒仅观察；RF/LA/第三方0。候选保留G301/node2、T305/node1。
+当前先追公开拒绝/partial与claim后等待；发现查询已完成有限两角色专项，但所选
+地址→安全/D2/配置→PCM还未衔接。详ssap-prebind-owner.txt及pcm-ssap-handoff-hardware-
+20261123-r1/hardware-accounting.json；原高格式低时延/AUTO/M0～M5继续ACTIVE未完成。
+
 2026-11-23 查询节点封存：两种物理映射的query专项均通过；完整应用串行2000kHz
 只读回验305/node1共1576960B、301/node2共1572864B（含各自擦除填充）逐字节匹配，
 读前/后CPU均running，无reset/halt/write。5331文件396372677B封存索引SHA-256：

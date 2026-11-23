@@ -1,3 +1,8 @@
+`pcm-ssap-handoff.json`已固定执行2/2，0retry，质量FAIL/FAIL；第二轮严格core记录
+297完整+1partial使原汇总丢掉305分项，退出2原样保留，不在封存目录重试。独立原
+组件读者确认实际PCM/首8live map及资源，不能将其升格整轮通过；详ssap-prebind-owner。
+最终保留G301/node2、T305/node1，完整映像/SRAM/TaskCB/SSAP所有权点检通过，RF0。
+
 `pcm-ssap-handoff.json`冻结b90682cf源码（生产C/H同f4cd0eae），复用2fe75027的全部
 正式周期PCM构建参数，追加共同SSAP同槽生命周期修复与v2错误分类观测。双SDK/全部
 486 C/H/原厂Host及Controller对象成员一致性、实际6个原消费者/重发call-site通过。

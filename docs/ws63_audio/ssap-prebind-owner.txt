@@ -1,3 +1,51 @@
+2026-11-23 正式周期PCM共同SSAP回归：固定2/2已结束，原质量均FAIL
+
+源码b90682cf（生产C/H同f4cd0eae）、冻结94205df8。G305/T301、G301/T305各1轮，
+每板两代名义3秒320B/10ms双向加密PCM；实际源首末完成间隔2.987535–3.040024秒，
+首帧完成至观察STOP为2.998013–3.047623秒，均同板本地时钟；40.122683/40.166138秒
+仅UART观察。没有RF/第三方/LA/外设动作，没有额外通信重试。
+
+2405实际生成 = 2404公开提交接受 + 1公开拒绝；另有5个源索引跳过，不是已生成SDU。
+2404公开结果 = 1284安全退休UNCONFIRMED + 1060本地EXPIRED + 60 CLOCK_SAMPLE失败。
+这些TX阶段/结果边际能对账，但不构成逐帧原因或空口结论；CLOCK_SAMPLE不是已证实
+振荡器故障，UNCONFIRMED不是成功/超时/对端收到。正式1135帧=数字消费1135，补零
+1230，bad/duplicate/ISR应用回调0，32个保存的回调样本独立CRC匹配；不是RF CRC。
+8次正常STOP中23个已交付尾帧全部消费，无尾帧取消/过期；再次START复用关联和最终
+RELEASE、credit2、原生TXPD/buffer/RX/公开池退休、crypto task回收均有原观察。
+
+| 固定轮次 | 每端同槽转交/TM处理 | 原判据及实际证据 |
+|---|---|---|
+| G305/T301 | 各30/48，溢出、拒绝、丢弃0 | 第一轮全部原诊断安全门通过；质量FAIL：1201生成、611正式=消费、577补零 |
+| G301/T305 | 各30/48，溢出、拒绝、丢弃0 | 第二轮严格core-dispatch覆盖FAIL，0追加轮次；资源/镜像/SRAM/TaskCB核验通过 |
+
+第二轮305 stream2：298 jobs=297 complete+1 partial。原汇总抛出“core dispatch
+ evidence missing or undeclared”，整板formal被丢弃；driver的finished-failed-missing-
+media是解析覆盖标签，不能说PCM为0。原FAIL/退出2/缺证结果全部不改。独立复用原
+严格时间/回调CRC/native/保留ISO/STOP读者，确认该板两段正式186/196且均消费，
+G301正式66/76且均消费。partial前的具体job/ticket/API返回码未保存，仍UNKNOWN；
+公开拒绝1与partial1只是计数相符，尚未逐票证明是同一帧。
+
+独立channel_map读者确认两板首事件及前8事件live identity/map一致；原aggregate的
+live_map_evidence_complete=false源自整板分项丢失，不据此报真实map不同；也不把独立
+map通过升级成整轮通过。dispatch_observation仍拒绝不完整population，未修改观察器、
+期待载荷、缓存/r1/2ms/credit/PHY。第一轮原诊断退出0也不是完整媒体质量通过。
+
+最终串行2000kHz AP1完整应用/擦除填充、SRAM执行代码、实际dispatch/TCM及TaskCB
+均匹配，读前后CPU运行；额外按当前ELF点检所有SSAP父/派生buffer/message/executing、
+watch/LLCP/HCI/连接pending归零。候选直接保留：G301=node2，T305=node1。不强制释放。
+
+证据：artifacts/ws63-audio/pcm-ssap-handoff-hardware-20261123-r1/
+  hardware-accounting.json、hardware-closeout.json、independent-components-{01,02}.json、
+  independent-replay-{01,02}.json、runtime-code-{01,02}/、retired-owners-{01,02}/、ssap-final/。
+原汇总FAIL与独立分项并列；32个CRC只校验已保存样本，不替代所有空口包或MIC验证。
+
+下一具体边界：保留当前共享SSAP修复；追实际公开拒绝/partial入口及claim后的Host
+墙钟等待，区分未生成、公开拒绝、native准入EXPIRED/CLOCK_SAMPLE、正式交付和消费。
+观测完整性不能丢弃其他已证分项，但不得放宽严格覆盖或原质量门槛使本轮变PASS。
+随后仍需所选地址的安全/D2/配置→PCM真实衔接；本轮为固定对端回归，非发现后PCM。
+高格式低时延、AUTO、空口唯一封装、校准E2E、安全恢复/SLE/第三方/长测/M0～M5均未
+完成；不以本项SSAP及生命周期有限通过宣布goal完成。封存身份另记录。
+
 正式PCM共同路径回归冻结（尚未执行）：b90682cf生产C/H同f4cd0eae，两SDK全部源与
 原2fe基线media/radio参数相同，仅native_ssap_handoff_version2和明确server=0观测
 声明变化。原厂Host/Controller archive成员字节一致。签名node1 a9fc0e58d6abc83feda9

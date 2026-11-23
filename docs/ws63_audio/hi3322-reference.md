@@ -1,3 +1,14 @@
+## 2026-11-23 Host所有权策略落实：本机验证与参考边界
+
+| 证据性质 | WS63选择与实现位置 | 验证与仍未完成 |
+|---|---|---|
+| 既有H5/H8静态参考：部分控制消息复制入任务、资源退休与上层结果分离；不证明Hi3322内部TM ABI或PCM时延 | 本机原gle_tm_data_recv_core单次借用回调后释放两分配，是本机ELF直接证据；platform/ws63_native_ssap.c保留同4槽，将嵌套indication分两阶段在原TM消费者返回后再排队；不照搬参考芯片偏移，不在ISR内执行协议/应用 | bdf91387/f4cd0eae；8项相关实际C消毒器、27工具、query两角色及正式PCM两角色各30次转交/48条TM，无溢出/遗留。原厂消费者/FSM/分配器在C模型中仍是夹具，实际SDK调用另有6条ELF见证，非新原厂指令仿真 |
+| 本机活动父链阻塞输出与共享槽压力有证；不是从Hi3322静态库推断硬件根因 | app/audio_control.c仅把已知对端server DISC/handoff打印移至真实退休，保留callback/handoff发生时刻及report时刻；无新队列或credit | f4cd0eae固定query两角色专项通过；不能据有限两轮证明历史溢出唯一由打印造成。正式PCM质量仍FAIL，1135正式=消费/1230补零，core partial1未逐票归因；高目标/AUTO/同步/时延/安全恢复/第三方仍未完成 |
+
+有效实现与分项证据见[SSAP所有权记录](ssap-prebind-owner.txt)及artifacts/ws63-audio/
+ssap-server-output-hardware-20261123-r1、pcm-ssap-handoff-hardware-20261123-r1。
+新增的是WS63本机实施/有限实板，不新增Hi3322/Hi3372运行、DSP排空、RF或互通结论。
+
 2026-11-15 本机恢复timer选择审查（78b基准，goal ACTIVE）
 本次不增加Hi3322/3372静态证据或移植其时间单位。直接本机证据：receive同锁
 发布ready/have_playout；sink按ready恢复due切换，旧查询仅旧静音tick。真实API/
