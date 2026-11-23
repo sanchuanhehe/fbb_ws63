@@ -78,12 +78,18 @@ def linked(build):
 def runtime_dispatch(build,data):
     if len(data)!=100:raise ValueError('exact100B runtime dispatch table required')
     values=[int.from_bytes(data[i:i+4],'little') for i in range(0,100,4)]
-    if not any(values) or any(v and (v%2 or not (0x100000<=v<0x14c000 or 0x230000<=v<0x470000 or 0xa00000<=v<0xa85f00)) for v in values):raise ValueError('bounded code pointers required')
+    outside_rom=[v for v in values if v and not 0x100000<=v<0x14c000]
+    executable=_executable_entries(build) if outside_rom else set()
+    if not any(values) or any(v and (v%2 or not (0x100000<=v<0x14c000 or v in executable)) for v in values):raise ValueError('canonical ROM or exact ELF executable function entry required')
     names={}
     for line in (Path(build)/'symbols.txt').read_text().splitlines():
         p=line.split()
         if len(p)>=3 and p[-2] in ('T','t','A'):names.setdefault(int(p[0],16),[]).append(p[-1])
-    return dict(dispatch=values,raw_SHA256=hashlib.sha256(data).hexdigest(),entries=[dict(index=i,address=v,aliases=names.get(v,[])) for i,v in enumerate(values)],hardware_provenance=False,full_acceptance=False)
+    return dict(dispatch=values,raw_SHA256=hashlib.sha256(data).hexdigest(),entries=[dict(index=i,address=v,aliases=names.get(v,[]),ELF_executable_entry=v in executable) for i,v in enumerate(values)],hardware_provenance=False,full_acceptance=False)
+
+def _executable_entries(build):
+    from kernel_context_evidence import image_layout
+    return {f['address'] for f in image_layout(Path(build))['functions']}
 
 def observation(data,m,audit):
     selected=policy(m)

@@ -9370,3 +9370,11 @@ Do not rerun archived hardware drivers in-place or append retries to old plans.
   binary parser alone explicitly does NOT prove hardware origin. GCC emits
   one bounded28B scratch memset; exact owner/range/short libc path audited,
   without fabricating a whole unsized libc FUNC or allowing arbitrary calls.
+
+  Runtime callback outside the pinned ROM must be an exact sized executable
+  FUNC entry of the matching ELF,including TCM; arbitrary SRAM/Flash addresses
+  and mid-function pointers are rejected. This classification is not instruction
+  readback. Hardware provenance must independently match physical code bytes,
+  whole application,selected SRAM,registration and CPU state. The first IRQ
+  campaign's old classifier failure is preserved; continuation of only its
+  unexecuted original round is SHA-bound in configs/pcm-irq-queue.json.

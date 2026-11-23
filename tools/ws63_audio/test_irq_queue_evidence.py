@@ -28,8 +28,15 @@ class IRQQueue(unittest.TestCase):
             p=Path(d);(p/'symbols.txt').write_text('00139274 T evt_prog_start_isr\n')
             data=(0x139274).to_bytes(4,'little')+bytes(96);v=runtime_dispatch(p,data)
             self.assertEqual(v['entries'][0]['aliases'],['evt_prog_start_isr']);self.assertFalse(v['hardware_provenance'])
-            for bad in (data[:-1],bytes(100),(0x139275).to_bytes(4,'little')+bytes(96),(0x49010000).to_bytes(4,'little')+bytes(96)):
-                with self.assertRaises(ValueError):runtime_dispatch(p,bad)
+            with patch('irq_queue_evidence._executable_entries',return_value={0x14e988}):
+                for bad in (data[:-1],bytes(100),(0x139275).to_bytes(4,'little')+bytes(96),(0x49010000).to_bytes(4,'little')+bytes(96)):
+                    with self.assertRaises(ValueError):runtime_dispatch(p,bad)
+    def test_real_TCM_function_entry_allowed_but_heap_or_midfunction_is_not(self):
+        with tempfile.TemporaryDirectory() as d,patch('irq_queue_evidence._executable_entries',return_value={0x14e988}):
+            p=Path(d);(p/'symbols.txt').write_text('0014e988 0000000c T evt_prog_finish_eeq_isr_ram\n')
+            q=runtime_dispatch(p,(0x14e988).to_bytes(4,'little')+bytes(96));self.assertTrue(q['entries'][0]['ELF_executable_entry'])
+            for value in (0xa70000,0x14e98a,0x14e989,0x230002):
+                with self.assertRaises(ValueError):runtime_dispatch(p,value.to_bytes(4,'little')+bytes(96))
     def test_real_UART_needs_runtime_table_not_just_linked_extent(self):
         a,c,m,q=fixture();a.pop('dispatch')
         self.assertFalse(observation(raw(c,m,q),build(),a)['observation_pass'])

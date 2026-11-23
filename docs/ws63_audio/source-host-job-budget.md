@@ -2184,3 +2184,16 @@ native/map/core/content/资源安全故障停止后续轮次；新证据不完�
 状态只读100B表有12非零项、注册指针仍有效，说明退休后可以进行该读回，但不能
 用旧表替新候选取证。正式工具README给出只读命令；原始recipe副作用见各receipt。
 新硬件尚待本冻结提交后执行，不追加下一批模型代替实板；未操作309/E310/LA/外设。
+
+首轮G301/T305已执行，原round-01.json保留runtime-check-failed-no-later-round。
+失败在只读读者：旧地址范围错误排除真实AX TCM入口0x14e988。现按匹配ELF中
+有size的可执行FUNC精确入口校验非ROM指针，不扩成任意TCM/heap范围；另在CPU
+running状态物理读回两板该12B，逐字节匹配evt_prog_finish_eeq_isr_ram。整段应用、
+selected SRAM、原policy、注册槽及100B实际表同轮读回一致，资源静止。原始完整
+分析器独立重放exit1且JSON逐字节相同，原质量FAIL和原轮状态不重写。当前24项
+相关工具测试通过；原3项实际C sanitizer、两SDK范围不变，无固件重新编译。
+handoff-01/独立核全部原诊断安全门及新证据完整，单独handoff.json给出继续依据。
+现有configs/pcm-irq-queue.json只绑定尚未执行的原index2：G305/T301各端两段名义
+3s、40s观察、0retry；不重跑首轮，不追加第三轮，不改C/镜像/媒体参数。绑定原
+计划、原失败及独立物理证据SHA；脚本在启动前复核。原进程exit2与纠正读者分账。
+这不是质量通过，也未证明完整IRQ唯一回调、纯CPU成本、RF/同步/端到端时延。

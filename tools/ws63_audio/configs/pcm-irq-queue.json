@@ -119,5 +119,20 @@
   },
   "gate": "original diagnostic/native/map/content/resource gates unchanged; require complete IRQ-head observations and actual dispatch/image readback; first actual fault stops later rounds,no retries; all original quality FAILs retained;empty observations not a mechanism proof",
   "full_acceptance": false,
-  "goal_complete": false
+  "goal_complete": false,
+  "continuation": {
+    "version": 1,
+    "original_freeze_commit": "ecd6205f",
+    "original_plan_SHA256": "a9f523fe8022b27ee28e97a7a8180dd5dbec19e0230a547e1ff37fcede288999",
+    "only_original_round_index": 2,
+    "no_round1_retry": true,
+    "reason": "readonly pointer classifier wrongly excluded real AX TCM function14e988;original failure preserved,independent physical instruction/image/resource and original safety recheck complete",
+    "original_round_SHA256": "bb30a11e87631c3ef920213c868e3993dfb947e34022c862a5b5079a9d688110",
+    "handoff_file": "artifacts/ws63-audio/host-tx-budget-20261123-r2/handoff-01/handoff.json",
+    "handoff_SHA256": "a946f09c0fdcbcf4c17572e910de6d822f12c8cd3a03cd84d7c48ea87b8cf578",
+    "independent_readback_file": "artifacts/ws63-audio/host-tx-budget-20261123-r2/handoff-01/independent-readback.json",
+    "independent_readback_SHA256": "81d8e751f048c1c532b2223d32242b02ee24f1de7e522dd69090e90f69d0b4b3",
+    "original_quality_FAIL_preserved": true,
+    "hardware_retries": 0
+  }
 }
