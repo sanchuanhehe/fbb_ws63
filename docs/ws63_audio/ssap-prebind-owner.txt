@@ -1,3 +1,12 @@
+源快照数量更正及真正v4冻结：自3c27153f加入test_device_server_control.c和共享
+native_stubs/audio_control_unreached.h后，组件C/H快照由484增至486（含主机测试输入，
+不等于全部编译进固件）。此前矩阵component_source_files实际已记录486且逐blob循环
+核验全部；说明和SDK-closeout个别汇总仍误写484。本次旧数量断言拦下freeze生成，
+没有设备动作；fe41b82f仅提前提交了说明，未包含新矩阵。现在按f4cd0eae Git树集合
+和全部486个blob逐字节重新核验后，真正写入device-server-query.json v4。
+旧封存不改，用source-count-correction.json补证；不是丢失或混入两份未知源码。
+本段更正当前文档较早的484标签，新v4两SDK身份/源快照/准入模型全部通过。
+
 输出策略候选SDK/冻结：f4cd0eae两端SDK完成，实际源484 C/H和manifest完整通过，
 server27个DISC call-site检查含真实report->osal_printk及handoff不打印。typed server2/
 handoff2的实际采集准入model-stop到达Session，无设备动作。冻结device-server-query
