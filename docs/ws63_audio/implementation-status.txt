@@ -1,3 +1,38 @@
+2026-11-23 接续标准广播已知对端：生产代码0bf11df9（此前3c27153f、1b35049b；采集
+6ba8e329、固定矩阵bb514429）。两种query SDK r3构建/各484 C/H核验通过，普通PCM
+原判据不改。r1两次烧写后采集在复位前因scope契约拒绝，0通信轮次；305无连接但
+watch未退休的原点读FAIL保留。新增只在失败/从未建链/真实radio remove/空队列时
+进入既有native/HCI/peer/property/watch退休的守卫；该新未建链超时分支实板尚未独立
+触发，不能拿随后已连接再断链的退休当成它已验证。
+
+修复后r2完成且仅完成第1槽：client301/server305，实际UART观察40.184037s、PCM源0、
+RF0。标准28B广播+11B扫描响应被TLV识别/选中，双端真实CONNECTED，server实际
+enable1/terminal1/remove1、同代已知父交接成立。随后server prebind_ingress=-6
+(QUEUE_FULL)、client prehost_parent_down，交换信息status=2，未BOUND/未读到对端
+音频能力，未配置/IOB/PCM。整轮FAIL，第二槽未执行，无通信重试。
+两端PARTIAL_CONTROL_RETIRED和只读点检确认watch/SSAP/LLCP/native env/父链/HCI/
+连接pending归零、CPU恢复；没有ISO创建，不能将未用的credit/TXPD说成已媒体回收。
+
+服务端同轮点读：queue_overflow1、native_queued0、tm_queued5=delivered2+discarded3、
+tm_rejected0；client overflow0/native queued1=delivered1、TM4全交付。这与源码三处
+QUEUE_FULL赋值对照，将server异常收窄到未bound时的native_enqueue共享槽耗尽，而非
+TM入口拒绝或应用core RX队列。实际C可复现4个TM占满时，第一个原消费者回调还未归还
+本槽，借用indication转交又申请槽导致QUEUE_FULL；模型原TM消费者仍是夹具，不证明
+硬件每个内部包/精确队满时刻。已有native_ssap_abi_model通过；新增已知失败反例也
+按“重现缺陷”通过，不能写成修复或交付通过。相关C控制/平台5项、工具24项仍通过。
+
+下一节点先修复原唯一SSAP owner的两阶段转交/退休与重入边界，保留代次/取消/消息和
+buffer唯一所有者；不得扩队列或提前回收正在原消费者栈上的槽。广播/交接打印带来
+已知阻塞风险，但本轮不能只归因打印；若移至退休输出，需保留实际发生时间与输出
+时间的区分和历史v1观察。新候选另行冻结有限两板矩阵，不补跑本批已停止的第2槽。
+完成能力查询后才接所选地址的鉴权/D2/配置，不能删互斥guard冒充发现后PCM通过。
+
+保留2fe75027两角色正式PCM的原质量FAIL：2394生成、1279正式=消费、1098补零及895
+EXPIRED/119CLOCK_SAMPLE等分账不改。高格式低时延、AUTO、标准IOB封装/RF/第三方、
+安全恢复/普通SLE/长测及M0～M5均未完成，goal ACTIVE。当前301/305保留失败但已退休
+的0bf query候选，309/E310本轮未操作。证据device-server-hardware-20261123-r{1,2}
+及device-server-software-20261123-r1；完整固件回读/封存结果下文接续。
+
 当前软件节点：D1b1连接请求发布守卫已修复，旧实际C反例失败/当前3 C消毒器和18工具
 通过（代码c175be00）；node1候选/PCM对照两SDK及各484 C/H核验通过，PCM签名与
 已实板2fe node1逐字节相同。新硬件/RF0，node2未重建，未取得新连接/正式PCM证据。

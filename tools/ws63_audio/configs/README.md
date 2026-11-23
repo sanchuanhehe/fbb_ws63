@@ -1,3 +1,9 @@
+device-server-query.json v2实际执行：仅client301/server305第1槽；两次应用烧写/
+一次带真实held-reset的40.184s观察。扫描选中标准广播、双端父连接、radio终止/删除
+交接有证；server预绑定共享SSAP槽耗尽，client断链，能力查询/PCM未完成。整轮FAIL，
+第2槽未执行，0通信重试/0PCM源/0RF。两端失败清理与只读native/SSAP/watch/HCI点检
+退休、CPU恢复；保留0bf11df9 query候选。r1采集准入拒绝和未连接watch遗留原FAIL保持。
+
 `device-server-query.json`冻结1b35049b标准广播已知对端服务端与候选连接客户端。
 两种301/305物理映射各1轮，40s观察/0PCM源/0RF/0retry，第一异常停止。只到真实父连接、
 0605/0606及PCM能力查询和正常断开，非任意配对/配置/PCM；旧固定对端回归保留。

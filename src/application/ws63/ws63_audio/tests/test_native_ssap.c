@@ -387,8 +387,29 @@ static void tm_lifetime(void)
     assert(!native_count && ws63_native_ssap_quiescent(7,generation)==AUDIO_E_CONTEXT);
     assert(ws63_native_ssap_poll()==AUDIO_E_CONTEXT && allocations==frees);
 }
-int main(void)
+static int known_tm_handoff_exhaustion(void)
 {
+    /* Counterexample, NOT a passing delivery test. Four upstream owned TM
+     * envelopes fill the shared pool. The actual adapter's first consumer
+     * re-enters the borrowed-indication wrapper before retiring its own slot.
+     * The original TM consumer is still modeled by gle_tm_data_recv_core above. */
+    native_hold=1;watch_start();
+    for(unsigned i=0;i<AUDIO_SSAP_QUEUE;++i)gle_tm_data_recv(owned_tm());
+    assert(native_count==AUDIO_SSAP_QUEUE && allocations-frees==2*AUDIO_SSAP_QUEUE);
+    drain_one(0);
+    ws63_native_ssap_stats s;ws63_native_ssap_get_stats(&s);
+    assert(ws63_native_ssap_watch_status(watched,generation)==AUDIO_E_QUEUE_FULL);
+    assert(s.queue_overflow==1 && s.tm_rejected==0 && s.tm_delivered==1 && s.native_queued==0);
+    drain_native(0);assert(native_calls==0 && allocations==frees);
+    __wrap_gle_ssap_delete_tl_link_by_addr(watched,6,17);
+    assert(ws63_native_ssap_watch_retire(watched,generation)==AUDIO_OK);
+    puts("KNOWN FAILURE reproduced: actual adapter four-slot TM -> borrowed-indication exhaustion; native TM consumer modeled, no hardware fix claim");
+    return 0;
+}
+int main(int argc,char **argv)
+{
+    if(argc==2 && !strcmp(argv[1],"known-tm-handoff-exhaustion"))return known_tm_handoff_exhaustion();
+    assert(argc==1);
     const uint8_t request[]={0x13,3,0x34,0x12,0x5a}, response[]={0x14,3,0xa5}, other[]={2,3};
     bind_next(); assert(ws63_native_ssap_bind(7,2,251,1,&app)==AUDIO_E_BUSY);
     /* Existing native request/queued task blocks a new local method request. */

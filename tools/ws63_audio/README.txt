@@ -9640,3 +9640,10 @@ Explicit query capture admission:
   discovery_evidence.py CAPTURE_DIR --query-campaign is read-only and verifies
   build hashes/reset scope, both query logs and the actual selected advertisement.
   It never changes the old aggregate verdict or claims PCM/authentication/interop.
+
+Known TM handoff counterexample (no hardware/device actions):
+  cmake --build HOST_BUILD --target test_native_ssap
+  ctest --test-dir HOST_BUILD -R '^native_ssap_known_tm_handoff_exhaustion$'
+  Executes the real adapter with an original-TM-consumer fixture. Expects the
+  known four-slot QUEUE_FULL and safe cleanup, NOT successful SSAP/PCM delivery.
+  See device-discovery.md and R2 ssap-counters-01 for real failed board evidence.
