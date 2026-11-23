@@ -101,6 +101,21 @@ class SourceRelease(unittest.TestCase):
 
 
 class SourceArm(unittest.TestCase):
+    def test_actual_local_link_to_single_clock_tail_is_resolved(self):
+        from relay_source_evidence import _arm_clock_sites
+        body=dict(name='arm',address=0x100,size=0x42,instructions=[
+            (0x100,'jal','ra,140 <arm+0x40>'),(0x104,'jal16','140 <arm+0x40>'),
+            (0x108,'jal16','200 <uapi_tcxo_get_us>'),(0x140,'j16','200 <uapi_tcxo_get_us>')])
+        self.assertEqual(_arm_clock_sites(body),[0x100,0x104,0x108,0x140])
+
+    def test_wrong_local_target_indirect_or_branch_is_not_a_clock_call(self):
+        from relay_source_evidence import _arm_clock_sites
+        body=dict(name='arm',address=0x100,size=0x42,instructions=[
+            (0x100,'jal','ra,13e <arm+0x40>'),(0x104,'j','140 <arm+0x40>'),
+            (0x108,'jalr','ra,a0,0'),(0x10c,'jal','ra,140 <other+0x40>'),
+            (0x140,'j16','200 <uapi_tcxo_get_us>')])
+        self.assertEqual(_arm_clock_sites(body),[0x140])
+
     @staticmethod
     def arm_fixture(**changes):
         data=SourceRelease.dispatch_fixture()

@@ -3063,3 +3063,11 @@ R1宏的两次编译拒绝保留在source-arm-software-20261123-r1，没有删�
 名义3s、40s仅观察、0retry；保留原native/map/content/resource/整映像/TaskCB门槛。
 不以观察数据完整冒充质量通过。缓存/r1/2ms/credit/PHY/时隙及原高格式低时延/AUTO/
 安全恢复/SLE/长测和M0～M5不变；此软件节点尚无新SDK/HIL/RF成功，goal ACTIVE。
+
+同节点SDK首端r1的C编译/链接/打包完成，但最终audit拒绝，保留原SDK exit1且未烧写：
+编译器将函数内多次TCXO调用共用一个函数尾部的单指令j16，三个jal链接到该函数内
+尾部。初版审计仅查直接符号，漏掉真实前/后读钟。按实际指令补精确解析：只认同FUNC
+内链接到已存在的单条clock tail，不推断间接调用/任意调用图；错误目标、非链接branch
+及其它函数均不算。18工具测试通过，实际r1 ELF新审计所有检查通过；生产C不变。
+旧arm=False历史ELF审计JSON仍相同。接续r2 SDK保留r1原失败，不把新审计成功伪写成
+原SDK exit0；不因该工具修正改变原调度、PCM及硬件判据。

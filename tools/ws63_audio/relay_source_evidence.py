@@ -107,6 +107,25 @@ def arm_observation(data,parent,stream,version=0):
         scope=arm_observation.__doc__,full_acceptance=False)
 
 
+def _arm_clock_sites(body):
+    """Direct calls or a link to this FUNC's one-instruction clock tail.
+
+    The WS63 size optimizer outlines repeated calls inside the same symbol.
+    Resolve that exact shape only; never infer an arbitrary indirect/call graph.
+    """
+    import re
+    from relay_budget_evidence import _sites
+    sites=_sites(body['instructions'],'uapi_tcxo_get_us')
+    tails={at for at,op,arg in body['instructions'] if op in ('j','j16','tail') and
+           re.search(r'<uapi_tcxo_get_us>$',arg)}
+    for at,op,arg in body['instructions']:
+        if op not in ('jal','jal16','call'):continue
+        target=re.search(r'([0-9a-f]+) <'+re.escape(body['name'])+r'\+0x([0-9a-f]+)>$',arg)
+        if target and int(target[1],16)==body['address']+int(target[2],16) in tails:
+            sites.append(at)
+    return sorted(set(sites))
+
+
 def release_linked(assembly,build,irq_entry=False,arm=False):
     from kernel_context_evidence import image_layout,selected_functions
     from relay_budget_evidence import _sites
@@ -140,7 +159,7 @@ def release_linked(assembly,build,irq_entry=False,arm=False):
         selected.update(selected_functions(image_layout(build),assembly,arm_names))
         start=_sites(selected[arm_names[0]]['instructions'],'uapi_timer_start')
         note=_sites(selected[arm_names[0]]['instructions'],arm_names[1])
-        clocks=_sites(selected[arm_names[0]]['instructions'],'uapi_tcxo_get_us')
+        clocks=_arm_clock_sites(dict(selected[arm_names[0]],name=arm_names[0]))
         checks.update(successful_timer_start_observed=len(start)==len(note)==1 and start[0]<note[0] and
             any(a<start[0] for a in clocks) and any(start[0]<a<note[0] for a in clocks),
             arm_observer_no_clock_timer_queue_log=not any(op=='jalr' or re.search(

@@ -1,7 +1,7 @@
 当前节点 2026-11-23：同token定时器挂载→派发分账的软件节点完成，待SDK/固定实板。
 接aada9f35，在原成功uapi_timer_start前后读钟并保留原relative wait；不改调度参数。
 元数据按timer generation/token/due冻结到原首次fire和源job，任务退休后输出SOURCE_ARM。
-4实际C消毒器/16工具通过；timer/IRQ/clock仍为夹具，四旧release JSON不变。下一直接
+4实际C消毒器/18工具通过；timer/IRQ/clock仍为夹具，四旧release JSON不变。下一直接
 两SDK/最终ELF后固定两角色各1轮，不新增计算或优先级变体。原PCM质量FAIL、RX0/
 CANCEL27及高格式低时延/AUTO/M0～M5继续未完成，goal ACTIVE。
 
