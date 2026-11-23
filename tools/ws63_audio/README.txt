@@ -1,3 +1,12 @@
+2026-11-24 dispatch-expiry regression recipe
+  configs/pcm-dispatch-deadline.json freezes exact b61c7ecf application images,
+  unchanged build flags and two finite G/T slots; it is not a performance PASS.
+  Existing build_audio/control_campaign, serial_flash, resource/readback and
+  review tools were reused. Flash/reset actions stay in the declared hardware
+  driver; accounting/verify commands below are read only. Full commands, raw
+  results and the one-batch driver are retained under dispatch-deadline-* in
+  artifacts/ws63-audio; source-host-job-budget.md records evidence and limits.
+
 2026-11-24 source-owner finite batch accounting (read only)
   source_owner_accounting.py ROUND_DIRECTORY NEW_REPORT.json
   Python standard library plus existing ledger readers; requires two completed

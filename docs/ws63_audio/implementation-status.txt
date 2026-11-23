@@ -1,3 +1,11 @@
+2026-11-24 b61c7ecf/11cfe968双SDK及固定两角色实板2/2终态，0retry，质量FAIL/FAIL。
+2407生成/接受，1148正式=消费，补零1225、跳号7，内容/重复/ISR错误0；8段实际
+2.989949～3.041608s，40s仅观察。TX1278 UNCONFIRMED+1039收集过期+90取钟拒绝。
+2550原生事件正常，旧cancel238仍UNKNOWN；18个STOP尾帧全消费、START复用/RELEASE。
+整镜像/代码/TaskCB/所有已跟踪池及SSAP/HCI/watch静止，credit2、CPU恢复，Host峰3928。
+新deadline边界只模型强制触发，硬件为正常链路回归，非性能/完整目标通过；后续继续
+源/Host所有权拆分及真实预算。证据、封存及未完成项见source-host-job-budget.md。
+
 2026-11-24 核心dispatch读钟跨deadline的实际C反例已复现/修复。复用原时刻，在借用/
 backend前拒绝已过公开截止的副本，原完成/credit一次，不提前释放其它native借用。
 1667完整ASan/UBSan通过（LSan off），最终增强TX-only普通/dispatch-hook目标及4项

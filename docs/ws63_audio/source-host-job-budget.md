@@ -1,4 +1,49 @@
-2026-11-24 b61c7ecf双SDK及硬件就绪检查通过，冻结有限回归（尚未烧录）
+2026-11-24 b61c7ecf/11cfe968两角色实板回归完成；质量仍FAIL/FAIL
+
+固定G305/T301→G301/T305各1轮全部终态，0retry，不执行历史A或追加试次。
+每端两代名义3s，8段实际首末生成完成跨度2.989949～3.041608s，40s仅UART观察。
+第一轮正式442+111=553，第二轮265+330=595；合计1148正式=1148数字消费，367360B。
+补零1225、另7个未生成源index，内容/重复/ISR回调错误0。32个保存的PCM样本CRC经
+独立Python重建均相同；不是RF CRC/MIC、逐包TX-RF-RX唯一关联或物理E2E时延证明。
+
+公开生成/接受2407、拒绝0；2407=1278安全退休UNCONFIRMED+1039 EXPIRED+90 FAILED。
+本批90均为service CLOCK_SAMPLE，1039均可与service收集窗口过期计数闭合，原生队列
+软件清退0；不是完整逐帧因果或空口结果。public validity HOST_LATE25、UNKNOWN0，
+仍不等于25次准入迟到或native TX→RX UNKNOWN缺口0。逐次补零/完整native缺口未结案。
+
+两轮原诊断安全门均通过，live map/正常协商安装与读回/正式BODY回调链有有限证据；
+2550个原生事件全部正常结清，late/skipped/cancelled/fault0。旧event238取消原因
+UNKNOWN仍未解释，不因为本批未复现而结案，也不归因本次公开deadline修复。
+8次正常STOP保留通道，18个已正式交付eligible尾帧全部按原轴消费，取消/过期0；
+再次START复用通道，最终RELEASE。不是1000次启停、故障/慢sink全部边界或长测验收。
+
+实查收尾：两次运行均完整应用/填充、prepare SRAM、TCM、策略/IRQ分发及注册回验
+相同，退休TaskCB身份/优先级核对通过。最终G301/node2、T305/node1直接保留本候选，
+native PD/buffer/RX/公开池均静止、credit2；另外按当前ELF读取SSAP父/派生message/
+buffer/next/executing、watch及LLCP/HCI/connection pending，均0，CPU恢复运行。
+不强制清零或复位来伪造回收；有限Host水位max3928/8192B低于7KiB工程门，不是
+完整IRQ/ROM/安全异常栈、堆或长期泄漏证明。309/E310/LA/I²S本批均未操作。
+
+本节点证明公开交接边界修复的实际C反例/回归、RV32指令及正常两板链路/生命周期
+回归；没有在硬件强制造成恰好deadline跨越，不能将模型边界实验称硬件触发验证。
+两轮原质量均FAIL，不宣称改善1039过期、90取钟拒绝、源并发、同步/物理时延或AUTO。
+源码b61c7ecf9137b14ee7161c98067618d1a482fedd，冻结11cfe968；签名精确身份见下段。
+
+证据dispatch-deadline-hardware-20261124-r1的hardware-closeout.json、
+hardware-accounting.json及字节相同的independent-accounting-replay.json；原UART、
+postflight-{01,02}/、runtime-code-{01,02}/、retired-owners-{01,02}/及final-custody/。
+封存4225文件/287953803B，evidence-index.json SHA-256：
+42aea2121ec17252af3998cef738092bfda3c9f0eb66f30a1c08ce730e1e4a98。
+前批3324文件索引独立重新验证相同；postcommit/仅放提交后校验，不修改已列证据。
+只读复现：
+  python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/dispatch-deadline-hardware-20261124-r1/evidence-index.json
+  python3 tools/ws63_audio/source_owner_accounting.py artifacts/ws63-audio/dispatch-deadline-hardware-20261124-r1 /tmp/ws63-dispatch-deadline-replay.json
+第二命令要求输出路径尚不存在。软件/SDK身份、原失败/修复前二进制、最终回归与
+命令都在索引内；成功结束的两份本任务/tmp构建对象约71MB已按清单释放，源/日志/
+失败二进制和重建参数保留，不清理其他任务目录。所有M0～M5/高格式低时延/AUTO/
+标准RF/第三方/安全恢复/SLE/长期门槛不变，下一继续源/Host所有权拆分与真实收集预算。
+
+2026-11-24 b61c7ecf双SDK及硬件就绪检查通过，冻结有限回归（历史：当时尚未烧录）
 
 两节点最终SDK均exit0，现有链接审计通过；各493组件文件与b61c7ecf Git路径/字节
 一致。原厂Controller243、Host99成员有序payload与57186891相同，容器SHA仍各记。
