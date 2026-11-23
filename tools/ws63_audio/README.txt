@@ -9630,3 +9630,13 @@ Standard known-peer server (DEVICE_SERVER v1, discovery radio scope v3):
   checks; metadata records DEVICE_CONNECT/DEVICE_SERVER separately. Query-only
   source runtime is zero, UART observation duration is not PCM runtime.
   See docs/ws63_audio/device-discovery.md for fixed-peer and retirement limits.
+
+Explicit query capture admission:
+  control_campaign.py NAME --node1-build CLIENT --node2-build SERVER
+    --client-serial 23121301 --seconds 40 --full-window --discovery-query-capture
+  Requires the frozen DEVICE_CONNECT v2 / DEVICE_SERVER v1 non-media pair;
+  DOES nRESET301/305 and capture UART, does not flash. Ordinary PCM admission
+  remains strict. Compiled frame modules are not claimed installed by this scope.
+  discovery_evidence.py CAPTURE_DIR --query-campaign is read-only and verifies
+  build hashes/reset scope, both query logs and the actual selected advertisement.
+  It never changes the old aggregate verdict or claims PCM/authentication/interop.

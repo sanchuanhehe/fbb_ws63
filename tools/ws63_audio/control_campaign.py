@@ -3,7 +3,7 @@
 No flashing; requires the matching --control-node 1/2 builds already installed.
 """
 import argparse
-from pcm_profile import periodic_body_capture_profile,campaign_profile,source_lead,capture_budget_ms,coordinator_revisions
+from pcm_profile import periodic_body_capture_profile,campaign_profile,source_lead,capture_budget_ms,coordinator_revisions,discovery_query_capture_profile
 import hashlib
 import json
 import re
@@ -155,12 +155,16 @@ def main():
                    help='fault injection: nRESET the client so the server/T must retire its resources; no recovery success implied')
     p.add_argument('--seconds',type=int,default=100)
     p.add_argument('--full-window',action='store_true',help='retain requested observation duration after control FAIL/END; no device or verdict change')
+    p.add_argument('--discovery-query-capture',action='store_true',help='explicit candidate client / known-peer standard server query; no PCM or media verdict')
     p.add_argument('--periodic-body-capture',action='store_true',help='explicit secure periodic BODY/r1 bounded capture; separate observer, aggregate remains unqualified')
     p.add_argument('--periodic-body-fault-capture',action='store_true',help='explicit BODY peer-reset retirement capture; requires periodic capture and one reset target, never normal PCM or automatic recovery acceptance')
     p.add_argument('--periodic-body-fault-trigger',choices=('public-start','native-ready'),default='public-start',help='native-ready uses existing live OPEN records; not a public START witness, only for explicit BODY fault capture')
     p.add_argument('--body-transport-capture',action='store_true',help='explicit secure BODY-over-opaque envelope capture; dedicated observer only, aggregate remains unqualified')
     p.add_argument('--tx-pressure-capture',action='store_true',help='explicit bounded readonly NO_CREDIT trace, requires BODY capture; no retry or verdict waiver')
     a=p.parse_args()
+    if a.discovery_query_capture and (a.periodic_body_capture or a.body_transport_capture or a.tx_pressure_capture or
+        a.coupler_rf or a.periodic_body_fault_capture or a.reset_server_after_stream_ms is not None or a.reset_client_after_stream_ms is not None):
+        p.error('discovery query capture excludes media/RF/fault injection')
     if a.tx_pressure_capture and not a.body_transport_capture:p.error('TX pressure requires explicit BODY capture')
     if a.periodic_body_capture and (a.body_transport_capture or a.tx_pressure_capture):p.error('periodic and FIFO BODY captures are distinct scopes')
     if Path(a.name).name!=a.name or a.name in ('.','..'): p.error('new artifact directory name required')
@@ -448,7 +452,9 @@ def main():
                 p.error('periodic journal link witness missing/failed')
             record['build_manifest_sha256']=hashlib.sha256(raw).hexdigest()
     try:
-        if a.periodic_body_capture:
+        if a.discovery_query_capture:
+            profile=discovery_query_capture_profile(expected)
+        elif a.periodic_body_capture:
             profile=periodic_body_capture_profile(expected,coupler_rf=True) if a.coupler_rf else periodic_body_capture_profile(expected)
             if fault_delay is not None:
                 if not a.periodic_body_fault_capture:raise ValueError('periodic BODY fault requires its explicit capture scope')
@@ -461,7 +467,8 @@ def main():
         else:profile=campaign_profile(expected,peer_reset=fault_delay is not None)
     except ValueError as error:p.error(str(error))
     try:
-        if a.periodic_body_capture:
+        if a.discovery_query_capture:minimum_capture=15000
+        elif a.periodic_body_capture:
             minimum_capture=max(b["pcm_duration_ms"]*(2 if b.get("pcm_body_restart_version")==1 else 1) for b in expected.values())+15000
         else:minimum_capture=16000 if a.body_transport_capture else capture_budget_ms(expected)
     except ValueError as error:p.error(str(error))
@@ -496,6 +503,7 @@ def main():
               'repository':repository_state(),'expected_boards':expected,'reset_commands':[],'reset_offsets':{},'reset_events':[],
               'reset_boundary_version':1,'reset_boundaries':{},'requested_seconds_after_resets':a.seconds,
               'body_transport_capture_version':int(a.body_transport_capture),
+              'discovery_query_capture_version':int(a.discovery_query_capture),
               'periodic_body_capture_version':int(a.periodic_body_capture),'periodic_observer_tools':observer_tools,
               'periodic_body_fault_capture_version':int(a.periodic_body_fault_capture),
               'tx_pressure_capture_version':int(a.tx_pressure_capture),

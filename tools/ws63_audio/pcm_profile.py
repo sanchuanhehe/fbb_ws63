@@ -710,6 +710,33 @@ def campaign_profile(expected,peer_reset=False):
     return _campaign_profile_common(expected,peer_reset)
 
 
+def discovery_query_capture_profile(expected):
+    """Explicit candidate client / known-peer server capture, never media.
+
+    Compiled radio frame/buffer modules may be present without an installed
+    channel. Keep the ordinary PCM campaign gate unchanged; this scope requests
+    capabilities only and cannot accept an audited/active media profile.
+    """
+    if not paired_peer_discovery(expected):raise ValueError('explicit non-media peer discovery pair required')
+    boards={b.get('node'):b for b in expected.values()}
+    if set(boards)!={1,2}:raise ValueError('one actual client/node1 and server/node2 required')
+    for node,b in boards.items():
+        declarations={'device_discovery_radio_version':2 if node==1 else 3,
+            'device_connect_version':2 if node==1 else 0,'device_server_version':0 if node==1 else 1}
+        if any(type(b.get(k)) is not int or b[k]!=v for k,v in declarations.items()):
+            raise ValueError('typed candidate client / known-peer server versions required')
+        if b.get('device_discovery_only') is not False:raise ValueError('radio-only entry is not a query server')
+        if any(b.get(k,0) for k in ('peer_session_version','pcm_body_transport_version','pcm_body_periodic_version',
+            'pcm_body_restart_version','pcm_timed_restart_version','pcm_recovery_experiment','pcm_restart_experiment',
+            'pcm_reconfigure_experiment','pcm_service_timing_experiment','iob_parameter_exchange_version',
+            'iob_update_empty_phase_version','iob_media_update_phase_version','pcm_source_priority_version',
+            'pcm_relay_source_version','pcm_source_handoff_version','security_hci_owner_version')):
+            raise ValueError('query capture excludes media/security/update/source experiments')
+        for k in ('radio_frame_contract_version','radio_buffer_contract_version'):
+            if type(b.get(k)) is not int or b[k]!=1:raise ValueError('compiled baseline contract identity required')
+    return 10000,320,False # Local compatibility REQUEST, not a configured SDU.
+
+
 def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
     if len({cycle_tx_reject_policy(b) for b in expected.values()})!=1:raise ValueError('paired stopped TX rejection schema required')
     from source_distribution_evidence import policy as source_distribution_policy,core_policy as core_entry_policy,dispatch_policy

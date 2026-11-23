@@ -247,15 +247,48 @@ def campaign(path):
     return dict(scope=__doc__,observer_version=2,inputs=inputs,selection=selections,boards=boards,actual_advertisement_response_recognized=paired,
         observation_pass=len(boards)==2 and paired and all(b['observation_pass'] for b in boards.values()),full_acceptance=False)
 
+
+def query_campaign(path):
+    """Verified reset-scoped query pair only; no media or third-party verdict."""
+    from pcm_profile import discovery_query_capture_profile
+    from secure_pcm_evidence import campaign_boot_epoch
+    path=Path(path).resolve();meta=json.loads((path/'campaign.json').read_text())
+    if type(meta.get('discovery_query_capture_version')) is not int or meta['discovery_query_capture_version']!=1 or 'error' in meta:
+        raise ValueError('explicit complete discovery-query capture required')
+    discovery_query_capture_profile(meta['expected_boards'])
+    boards={};inputs={};selections={}
+    for sn,e in meta['expected_boards'].items():
+        b=Path(e['build']);m=json.loads((b/'manifest.json').read_text())
+        if m.get('control_node')!=e['node'] or m['files']['ws63-audio-sign.bin']['sha256']!=e.get('image_sha256') or not verify(b/'manifest.json','build')['pass']:
+            raise ValueError('verified query build/image required')
+        for k in ('peer_discovery_only','peer_discovery_version','pcm_session_audit','service_channel_audit',
+            'device_discovery_only','device_discovery_radio_version','device_connect_version','device_server_version'):
+            if m.get(k)!=e.get(k) or type(m.get(k)) is not type(e.get(k)):raise ValueError('matching typed query declaration '+k)
+        raw=(path/(sn+'.uart.bin')).read_bytes()
+        data,selection=campaign_boot_epoch(path/(sn+'.uart.bin'),path/'campaign.json',e['node']-1,entry='peer-discovery')
+        if selection.pop('has_failure_or_exception'):raise ValueError('failure/exception in reset window')
+        boards[sn]=(connection_board if e['node']==1 else server_board)(data);selections[sn]=selection
+        inputs[sn]=dict(raw_sha256=hashlib.sha256(raw).hexdigest(),selected_sha256=hashlib.sha256(data).hexdigest())
+    client=next((boards[s] for s,e in meta['expected_boards'].items() if e['node']==1),{})
+    server=next((boards[s] for s,e in meta['expected_boards'].items() if e['node']==2),{})
+    chosen=client.get('selected',{});local=server.get('radio',{}).get('local',{})
+    recognized=bool(chosen and local and all(chosen.get(k)==local.get(k) for k in ('address','type','announce','response')) and
+        server.get('parent',{}).get('address')==client.get('radio',{}).get('local',{}).get('address'))
+    return dict(scope=query_campaign.__doc__,observer_version=1,boards=boards,inputs=inputs,selection=selections,
+        actual_standard_advertiser_selected=recognized,observation_pass=recognized and all(b['observation_pass'] for b in boards.values()),
+        full_acceptance=False,pairing_proven=False,PCM_delivery_proven=False,RF_packets=0)
+
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('capture',type=Path)
     mode=p.add_mutually_exclusive_group()
+    mode.add_argument('--query-campaign',action='store_true',help='verify typed query builds/reset boundaries and independent paired observations')
     mode.add_argument('--server-uart',action='store_true',help='known-peer advertiser supplied UART, not generic pairing or PCM')
     mode.add_argument('--connection-uart',action='store_true',help='read one supplied client UART; no reset/campaign/hardware provenance inferred')
     a=p.parse_args(argv)
     try:
         if a.connection_uart or a.server_uart:
             raw=a.capture.read_bytes();r=(server_board if a.server_uart else connection_board)(raw);r.update(input=str(a.capture.resolve()),input_sha256=hashlib.sha256(raw).hexdigest(),provenance='supplied-file-no-reset-selection-proof')
+        elif a.query_campaign:r=query_campaign(a.capture)
         else:r=campaign(a.capture)
     except (OSError,ValueError,KeyError,TypeError) as e:r=dict(error=str(e),observation_pass=False,full_acceptance=False)
     print(json.dumps(r,indent=2));return 0 if r['observation_pass'] else 1

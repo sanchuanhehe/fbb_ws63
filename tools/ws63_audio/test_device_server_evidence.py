@@ -1,4 +1,5 @@
 """Synthetic server observation/build guards, not hardware or PCM acceptance."""
+import json
 import contextlib
 import io
 from pathlib import Path
@@ -7,7 +8,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import build_audio
-from discovery_evidence import server_board,board
+from discovery_evidence import server_board,board,query_campaign
+from test_device_connect_evidence import captured_fixture
 from test_discovery_evidence import fixture as radio_fixture
 from test_peer_discovery_evidence import fixture as peer_fixture
 
@@ -48,6 +50,45 @@ class DeviceServerEvidence(unittest.TestCase):
                 with patch.object(sys,'argv',['build_audio.py','rejected-model']+args),contextlib.redirect_stderr(io.StringIO()):
                     with self.assertRaises(SystemExit) as e:build_audio.main()
                 self.assertEqual(e.exception.code,2);self.assertFalse((Path(folder)/'artifacts').exists())
+
+    def test_query_capture_cannot_downgrade_media_or_radio_only(self):
+        from pcm_profile import discovery_query_capture_profile,campaign_profile
+        fmt=dict(sample_rate_hz=16000,interval_us=10000,sdu_bytes=320,bits=16,channels=1,signed_samples=1,little_endian=1)
+        base=dict(peer_discovery_only=True,peer_discovery_version=1,pcm_session_audit=False,
+            service_channel_audit=False,device_discovery_only=False,pcm_secure_experiment=False,pcm_format=fmt,
+            radio_frame_contract_version=1,radio_buffer_contract_version=1)
+        pair={1:dict(base,node=1,device_discovery_radio_version=2,device_connect_version=2,device_server_version=0),
+              2:dict(base,node=2,device_discovery_radio_version=3,device_connect_version=0,device_server_version=1)}
+        self.assertEqual(discovery_query_capture_profile(pair),(10000,320,False))
+        with self.assertRaises(ValueError):campaign_profile(pair) # ordinary gate stays strict
+        for key,value in [('pcm_session_audit',True),('service_channel_audit',True),('pcm_secure_experiment',True),
+            ('device_discovery_only',True),('peer_session_version',1),('pcm_body_periodic_version',1),
+            ('pcm_restart_experiment',True),('iob_parameter_exchange_version',1),('security_hci_owner_version',1),
+            ('device_server_version',True),('radio_frame_contract_version',False)]:
+            changed={1:dict(pair[1]),2:{**pair[2],key:value}}
+            with self.assertRaises(ValueError):discovery_query_capture_profile(changed)
+
+    def test_paired_reset_and_build_scope_are_independently_verified(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);expected={};boundaries={};offsets={};events=[]
+            for node,sn,data in ((1,'23121301',captured_fixture()),(2,'23121305',fixture())):
+                b=root/str(node);b.mkdir();fmt=dict(sample_rate_hz=16000,interval_us=10000,sdu_bytes=320,bits=16,channels=1,signed_samples=1,little_endian=1)
+                e=dict(node=node,build=str(b),image_sha256='0'*64,peer_discovery_only=True,peer_discovery_version=1,
+                    pcm_session_audit=False,service_channel_audit=False,device_discovery_only=False,pcm_format=fmt,
+                    device_discovery_radio_version=2 if node==1 else 3,device_connect_version=2 if node==1 else 0,
+                    device_server_version=0 if node==1 else 1,radio_frame_contract_version=1,radio_buffer_contract_version=1)
+                expected[sn]=e;(b/'manifest.json').write_text(json.dumps(dict(e,control_node=node,files={'ws63-audio-sign.bin':{'sha256':'0'*64}})))
+                old=b'[AUDIOCTRL] FAIL old instance\n';boot=f'[AUDIOPCM] BOOT fixture\n[AUDIOCTRL] BOOT ws63-audio-control-node-{node} fixture\n'.encode()
+                (root/(sn+'.uart.bin')).write_bytes(old+boot+data);(root/(sn+'.reset.log')).write_bytes(b'CAPTURE_RESET_ASSERTED\nCAPTURE_RESET_RELEASED\n')
+                offsets[sn]=len(old);boundaries[sn]=dict(version=1,offset=len(old),uart_offsets={sn:len(old)},held_observed_s=0.6,quiet_observed_s=0.3);events.append(dict(serial=sn,exit=0))
+            meta=dict(discovery_query_capture_version=1,expected_boards=expected,reset_boundary_version=1,
+                reset_boundaries=boundaries,reset_offsets=offsets,reset_events=events)
+            (root/'campaign.json').write_text(json.dumps(meta))
+            with patch('discovery_evidence.verify',return_value={'pass':True}):
+                q=query_campaign(root);self.assertTrue(q['observation_pass'],q);self.assertFalse(q['full_acceptance'])
+                with patch('discovery_evidence.verify',return_value={'pass':False}),self.assertRaises(ValueError):query_campaign(root)
+                meta['expected_boards']['23121305']['device_server_version']=2;(root/'campaign.json').write_text(json.dumps(meta))
+                with self.assertRaises(ValueError):query_campaign(root)
 
     def test_real_call_edges_are_required(self):
         missing=None

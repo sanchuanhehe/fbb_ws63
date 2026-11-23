@@ -1,3 +1,15 @@
+实际烧写首批记录：client301/server305两次应用烧写均exit0，但旧采集器在任何
+capture nRESET/UART打开前拒绝：matching explicit frame contract records required。
+原因是query镜像保留编译的radio_frame/buffer版本1，而service_channel_audit=false
+正确表示未安装媒体；旧普通PCM admission要求该字段true。原失败/两次烧写日志保留，
+该批0个带reset边界通信轮次、0PCM源/0RF，第二槽未执行，不称通信已通过。
+
+新增显式--discovery-query-capture，仅接纳typed DEVICE_CONNECT2/node1 + DEVICE_SERVER1/
+node2、真实peer-discovery-only、媒体/安全/更新/源实验关闭；继续实际构建哈希和原
+nRESET/UART所有权边界。普通campaign_profile及PCM验收完全不改。独立--query-campaign
+核对实际选择的广播字节/地址、两端真实parent/能力查询/断开，仍full_acceptance=false。
+本次只是采集准入修正，不把原拒绝消除或把未执行写成通过；先重新冻结有限采集槽。
+
 两份修复SDK基于1b35049b已完成，清单分别1074/1077项，组件C/H各484个与提交逐字节
 一致；实际静态call-site client22/server21均通过（不是运行证明）。冻结配置
 `tools/ws63_audio/configs/device-server-query.json`：301 client/305 server、再交换各一轮，
