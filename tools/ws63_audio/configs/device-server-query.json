@@ -1,33 +1,35 @@
 {
-  "version": 2,
-  "source_commit": "0bf11df934987824b377c9e1cd0d256c9cc0c84e",
+  "version": 3,
+  "source_commit": "4642ea832a92ea841199bd081329f32aa7548689",
   "scope": "bounded known-peer standard advertising/candidate connection/real SSAP capability query; not generic pairing/PCM/interop",
   "images": [
     {
       "node": 1,
-      "build": "artifacts/ws63-audio/build-device-server-client-node1-20261123-r3",
-      "manifest_sha256": "5ff2e4f88193d2679317d054c615a01021ab0e89bbdb5ae22dfab5220624dc40",
+      "build": "artifacts/ws63-audio/build-tm-handoff-node1-20261123-r2",
+      "manifest_sha256": "5844e263879113512723ba196d29bee49c5775b0d29647630f4486832a5e4464",
       "files": {
-        "ws63-audio-sign.bin": "d2790cc3ed3866cddd1c2e5b154345d9fbd42cb37e5b54fdcd66c931131ac9b8",
-        "ws63-audio-app.fwpkg": "dd4377c3f2ab36c44c1328f513e61c40053dde07e575689f47e2ffdb2360b674",
-        "ws63-audio.elf": "2ddb566eb466fb2fdbc98ba23b05548c114d3c539d28d546c344bb72dbac4169",
-        "controller-overlay/libbgtp.a": "94bbb3ce50da985b655cd520306da254ef01182ece4c26031d83cdbe3a5be6b1"
+        "ws63-audio-sign.bin": "24783d2b651aa01fd91a6ab6ff653002355feb852a723628507cf5244223d883",
+        "ws63-audio-app.fwpkg": "ab89bc91cba57d47c9ed314702210ac9e6299b245bbdc3f0ff1c2f0ac869af20",
+        "ws63-audio.elf": "f5d5a6d83098ac6865f6a52c012c104e11175a4f18d65f9f2337fc6fd2ac42f7",
+        "controller-overlay/libbgtp.a": "93292f63e179715497f42d135fa29b6a01c0fd9c9397040864b3ad0ee0affbbe",
+        "ssap-handoff-link-audit.json": "c2c8ec02992be38f22e1055826e85633c40121547705a1849beb205bcebd6397"
       },
       "component_source_files": 486,
-      "scope": "query-only, no PCM/ISO"
+      "scope": "standard query, no PCM/ISO"
     },
     {
       "node": 2,
-      "build": "artifacts/ws63-audio/build-device-server-node2-20261123-r3",
-      "manifest_sha256": "fcb4aedf795d81ba8b09b0ab35462a7534bea161889be359a07fed9bcd7dc419",
+      "build": "artifacts/ws63-audio/build-tm-handoff-node2-20261123-r2",
+      "manifest_sha256": "c6b821159212bdc9743635232d606ea7f817b168748b4a55202116e28e70e8d3",
       "files": {
-        "ws63-audio-sign.bin": "8d83ab62c0b0f2676a4af17982020036e8073d4730292344cf47bf90c0db45f7",
-        "ws63-audio-app.fwpkg": "bca24cee5ab3829dc79f3a440c22fb4b1d749abe9d84e6ccf618cd322cf9e0e7",
-        "ws63-audio.elf": "ffa645aea3d0f31bd2c98b6a222f25176f4a9afd3c0c3067dd8227bc52fd1ea5",
-        "controller-overlay/libbgtp.a": "86e7fb2313017978f9221138cebeed8371fea31475ed8dc5aaff60b2a79f80ec"
+        "ws63-audio-sign.bin": "2af69bd291d7e84d481092a7505ebc6ebba3f044c60d5fd658ab78d8b5d06700",
+        "ws63-audio-app.fwpkg": "58a5ef6eb21c6c637642bd77c07b8cc2f27af8de125dd8c716fb2339e2a56ac0",
+        "ws63-audio.elf": "7e84dbe67adcdb3ef5319dd48fa31d6c1192810eff177ecbadfbea05032aecc3",
+        "controller-overlay/libbgtp.a": "4de96a876478cc905d6eebe8ad531c664c07354789aea75ce4cfeb3b6f90808e",
+        "ssap-handoff-link-audit.json": "c2c8ec02992be38f22e1055826e85633c40121547705a1849beb205bcebd6397"
       },
       "component_source_files": 486,
-      "scope": "query-only, no PCM/ISO"
+      "scope": "standard query, no PCM/ISO"
     }
   ],
   "rounds": [
@@ -46,21 +48,24 @@
   "PCM_source_runtime_seconds": 0,
   "RF_capture_packets": 0,
   "retries": 0,
-  "stop": "first actual capture control/observer/retirement failure; no automatic retry or extra rounds",
+  "stop": "first actual control/query/handoff/retirement failure; second slot not executed; no auto retry",
   "constraints": [
     "normal standard advertisement and native parent",
     "actual enable/terminal/remove and matching parent handoff",
     "exact query/independent compatible PCM capability",
     "normal disconnect and native watch retirement before next round",
     "no cache/r1/2ms/credit/PHY changes",
-    "application only; retain flashed candidates; no309/E310"
+    "application only; retain flashed candidates; no309/E310",
+    "same4 custody slots; verify actual TM_HANDOFF_RETIRED performed>0,zero rejection/drop",
+    "no logging/cache/r1/2ms/credit/PHY change"
   ],
-  "artifacts": "artifacts/ws63-audio/device-server-hardware-20261123-r2",
+  "artifacts": "artifacts/ws63-audio/ssap-tm-handoff-hardware-20261123-r1",
   "application_begin": 2293760,
   "write_scope": "signed application, erase-aligned end per frozen image; no boot/calibration/directNV/eFuse",
   "hardware_rounds": 0,
-  "capture_source_commit": "6ba8e329",
+  "capture_source_commit": "4642ea832a92ea841199bd081329f32aa7548689",
   "capture_flag": "--discovery-query-capture",
-  "predecessor": "artifacts/ws63-audio/device-server-hardware-20261123-r1",
-  "predecessor_result": "two flash successes; capture refused before reset/UART; later slot stopped; server static watch retained, original FAIL kept"
+  "predecessor": "artifacts/ws63-audio/device-server-hardware-20261123-r2",
+  "predecessor_result": "one actual queue-full failure; second slot stopped; actualC regression now delivers4; no retry of old matrix",
+  "native_ssap_handoff_version": 1
 }

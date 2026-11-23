@@ -1,3 +1,14 @@
+SDK/硬件冻结接续：4642ea83的两端query SDK完成（首node2 r1审计失败保留，r2两端
+成功），实际6个consumer/FSM-wrapper call-site逐项通过，manifest各998文件/484个
+组件C/H与提交匹配。实际DWARF：bindings23632→23696B（+64），该模块stats120→132B
+（+12）；不把这两项当完整RAM增量。native_finish32/native_enqueue48/gle_tm_data_recv32B
+入口帧，两端相同、无SP流分析问题；原厂consumer/ROM/IRQ及完整Host峰值仍未知。
+冻结device-server-query.json v3：同一修复候选，client301/server305、再交换物理板
+各一轮，40s观察、源0/RF0/0retry，第一真实故障停止，老r2第二槽不补跑。
+新退休witness必须performed>0并且TM/PREBIND对账，不仅看发现/连接。广播输出、PHY/
+r1/cache/credit不变；预检当前0bf两板native/watch全部静止并恢复CPU，沿既有授权
+烧写/复位301/305，保留候选，不动309/E310。尚无该修复的实板结果。
+
 SDK审查纠正：首node2已编译/链接，但新增call-site审计错误要求未包裹FSM符号，
 因此构建驱动失败。实际native_finish/native_enqueue/gle_tm_data_recv均尾调用既有
 __wrap_fsm_event_func_external；审计修正为该精确wrapper，不允许原函数作为替代。

@@ -1,3 +1,10 @@
+device-server-query.json v3冻结SSAP同槽转交修复4642ea83，r2两端SDK/manifest/组件
+源一致。两个物理client/server映射各1轮/40s UART/0PCM源/0RF/0retry，首实际故障
+停止，必须新TM_HANDOFF_RETIRED与原能力查询/正常退休共同通过。配置本身无设备
+操作，执行既有serial_flash/control_campaign会烧写/nRESET301/305并保留候选；
+不操作309/E310。原r2队满FAIL及未执行第2槽不变；结果在artifacts/ws63-audio/
+ssap-tm-handoff-hardware-20261123-r1。用途、依赖和只读复现见上级README/ssap-prebind-owner。
+
 device-server-query.json v2实际执行：仅client301/server305第1槽；两次应用烧写/
 一次带真实held-reset的40.184s观察。扫描选中标准广播、双端父连接、radio终止/删除
 交接有证；server预绑定共享SSAP槽耗尽，client断链，能力查询/PCM未完成。整轮FAIL，
