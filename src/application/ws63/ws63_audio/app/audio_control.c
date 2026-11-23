@@ -2430,7 +2430,9 @@ void ws63_audio_control_poll(void *unused)
 #else
         osal_printk("[AUDIOCTRL] END expected_rejection=%u bound=%u native_disconnect=%u detach_failed=%u rx=%u tx=%u scope=control-only\r\n",method_ok,bound,stats.native_disconnect,stats.detach_failed,stats.received,stats.send_accepted);
 #endif
+#ifndef WS63_AUDIO_DEVICE_SERVER
         if(WS63_AUDIO_CONTROL_NODE==2) { (void)sle_stop_announce(1); (void)sle_remove_announce(1); }
+#endif
 #ifdef WS63_AUDIO_IOB_ESTABLISH
         audio_result verdict=audio_iob_lifecycle_verdict();
         if(verdict!=AUDIO_OK) { fail("pcm_verdict_after_cleanup",(unsigned)verdict);return; }

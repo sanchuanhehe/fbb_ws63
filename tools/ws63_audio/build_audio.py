@@ -677,6 +677,9 @@ def discovery_radio_link(assembly,connect=False,server=False):
             checks[caller+'->'+callee]=cold_control_call_witness(assembly,caller,callee)
         checks['no_fixed_peer_connect_fallback']=not cold_control_call_witness(assembly,'ws63_audio_control_poll','sle_connect_remote_device')
 
+    if server:
+        checks['server_no_second_radio_owner']=not any(cold_control_call_witness(assembly,'ws63_audio_control_poll',callee)
+            for callee in ('sle_start_announce','sle_stop_announce','sle_remove_announce'))
     if not all(checks.values()):raise ValueError('discovery radio SDK edges missing: '+repr(checks))
     return dict(scope='compiled SDK radio/copy/codec call edges; not runtime/PCM/interop acceptance',checks=checks)
 

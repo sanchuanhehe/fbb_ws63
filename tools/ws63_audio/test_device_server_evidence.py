@@ -51,7 +51,7 @@ class DeviceServerEvidence(unittest.TestCase):
 
     def test_real_call_edges_are_required(self):
         missing=None
-        def edge(assembly,a,b):return (a,b)!=missing and (a,b)!=('ws63_audio_control_poll','ws63_native_ssap_watch_peer')
+        def edge(assembly,a,b):return (a,b)!=missing and not (a=='ws63_audio_control_poll' and b in ('ws63_native_ssap_watch_peer','sle_start_announce','sle_stop_announce','sle_remove_announce'))
         with patch('build_audio.cold_control_call_witness',side_effect=edge):
             self.assertTrue(all(build_audio.discovery_radio_link('fixture',server=True)['checks'].values()))
             for missing in (('device_server_begin','ws63_native_ssap_watch_peer'),
