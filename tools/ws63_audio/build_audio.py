@@ -1632,6 +1632,7 @@ def main():
     env['WS63_AUDIO_PCM_SOURCE_SLACK']=str(int(a.pcm_source_slack))
     env['WS63_AUDIO_PCM_SOURCE_TRACE_DEFER']=str(int(a.pcm_source_trace_defer))
     env['WS63_AUDIO_PCM_IDLE_TIMEOUT']=str(int(a.pcm_idle_timeout))
+    env['WS63_AUDIO_PCM_IDLE_CANCEL_OBSERVATION']=str(int(a.native_cancel_source and a.pcm_idle_timeout))
     env['WS63_AUDIO_PCM_DEFER_SOURCE_ARM']=str(int(a.pcm_defer_source_arm))
     env['WS63_AUDIO_PCM_PUBLISH_ATOMIC']=str(int(a.pcm_publish_atomic))
     env['WS63_AUDIO_PCM_TX_CONTROLLER_FIRST']=str(int(a.pcm_tx_controller_first))

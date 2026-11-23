@@ -3199,3 +3199,10 @@ arm1必须齐全，原strict RX/prepared/source-slack及其余隔离检查保留
 G305/T301的A→B、G301/T305的B→A，每端两段名义3s/40s仅观察/0retry；首真实故障
 即停，skipped0报未触发。保留原质量FAIL，候选默认不推广；不以此替代恢复/RF/安全/
 普通SLE/高格式低时延/AUTO/长测或M0～M5，goal ACTIVE。
+
+接续同节点：r2 SDK在component.cmake的旧同类隔离规则处拒绝（配置阶段、C编译尚未
+开始），保留exit1。将同一显式组合要求落实到真实SDK CMake入口，并由build_audio
+只在两个选项同时启用时派生私有环境标记；未增加数据面编译分支或改变原CANCEL路径。
+新增测试实际执行该CMake片段，缺normal STOP/event/source/arm依赖及原strict RX/
+prepared/source-slack逐项拒绝，旧单独CANCEL仍允许。38相关工具测试通过，原3项C
+结果不变；r1 CLI/r2配置拒绝都不写成SDK成功，接续r3构建。仍未开始本次硬件矩阵。

@@ -1,7 +1,7 @@
 当前节点 2026-11-23：接续已有默认OFF空闲TIMEOUT保护，活动流A/B待执行。
 空TX flush已有限队列检查，不删除安全入口。旧idle试验仅PCM前失败，未触发保护；
 本轮保留当前CANCEL观测，新增仅限normal STOP/event-source/release2/arm1的显式组合
-声明。生产数据面C不变，3既有C消毒器/37工具通过；首CLI拒绝与fixture错误全部保留。
+声明。生产数据面C不变，3既有C消毒器/38工具通过；首CLI拒绝与fixture错误全部保留。
 下一B双SDK后固定ABBA四轮，两角色/两段名义3s/0retry；不改cache/r1/2ms/credit/无线。
 原质量FAIL、高格式低时延/AUTO和M0～M5仍未完成，goal ACTIVE。
 

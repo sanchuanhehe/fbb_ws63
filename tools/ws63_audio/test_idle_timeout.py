@@ -4,6 +4,28 @@ from pcm_profile import periodic_body_profile,periodic_body_capture_profile
 
 ROW=b'[AUDIOPCM] HOST_IDLE_TIMEOUT version=1 parent=9 read=0 checks=7 skipped=2 state=1 dirty=1 lease=2 clock=1 offers=2 invalid=0 saturated=0 hint=0 timeouts=10 scope=boot-fallback-only irq=0\r\n'
 class IdleTimeoutEvidence(unittest.TestCase):
+    def test_actual_component_composition_guard_keeps_every_dependency(self):
+        import os,subprocess,tempfile
+        from pathlib import Path
+        source=Path(__file__).resolve().parents[2]/'src/application/ws63/ws63_audio/component.cmake'
+        text=source.read_text();code=text[text.index('# Isolated RAM-only cancel source diagnostic'):]
+        good={k:'1' for k in ('WS63_AUDIO_NATIVE_CANCEL_SOURCE','WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK',
+            'WS63_AUDIO_PCM_PREPARED_TX_FIRST','WS63_AUDIO_PCM_SOURCE_SLACK',
+            'WS63_AUDIO_PCM_IDLE_TIMEOUT','WS63_AUDIO_PCM_IDLE_CANCEL_OBSERVATION',
+            'WS63_AUDIO_PCM_NORMAL_STOP','WS63_AUDIO_NATIVE_EVENT_SOURCE','WS63_AUDIO_PCM_TX_IRQ_COST',
+            'WS63_AUDIO_PCM_RELAY_SOURCE','WS63_AUDIO_PCM_POST_PHASES')}
+        clean={k:v for k,v in os.environ.items() if not k.startswith('WS63_AUDIO_')}
+        with tempfile.TemporaryDirectory() as tmp:
+            script=Path(tmp)/'guard.cmake';script.write_text('set(SOURCES "")\n'+code)
+            for missing in (None,*[k for k in good if k!='WS63_AUDIO_NATIVE_CANCEL_SOURCE' and k!='WS63_AUDIO_PCM_IDLE_TIMEOUT']):
+                env=dict(clean,**good)
+                if missing:env[missing]='0'
+                p=subprocess.run(['cmake','-P',str(script)],env=env,capture_output=True,text=True)
+                self.assertEqual(p.returncode==0,missing is None,(missing,p.stderr))
+            old=dict(clean,WS63_AUDIO_NATIVE_CANCEL_SOURCE='1',WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK='1',
+                WS63_AUDIO_PCM_PREPARED_TX_FIRST='1',WS63_AUDIO_PCM_SOURCE_SLACK='1')
+            self.assertEqual(subprocess.run(['cmake','-P',str(script)],env=old,capture_output=True).returncode,0)
+
     @staticmethod
     def cancel_build(node=1):
         from test_cancel_source import source_build
