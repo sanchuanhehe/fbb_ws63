@@ -248,6 +248,25 @@ def campaign(path):
         observation_pass=len(boards)==2 and paired and all(b['observation_pass'] for b in boards.values()),full_acceptance=False)
 
 
+def handoff_retirement(data,version):
+    """Local native custody only; never proves PCM/peer delivery or airtime."""
+    if type(version) is not int or version not in (0,1):raise ValueError('typed handoff observation0/1 required')
+    if not version:return dict(required=False,observation_pass=True,validated=False,full_acceptance=False)
+    result=dict(required=True,observation_pass=False,validated=False,full_acceptance=False)
+    try:
+        r=control_one(data,'TM_HANDOFF_RETIRED','version generation performed rejected high_per_binding irq'.split(),['scope'])
+        t=control_one(data,'TM_RETIRED','generation queued delivered discarded cancelled rejected irq'.split(),['scope'])
+        p=control_one(data,'PREBIND_RETIRED','generation queued delivered discarded irq'.split(),['scope'])
+        valid=(r['version']==1 and r['scope']=='same-slot-two-stage-not-media' and
+            0<r['generation']==t['generation']==p['generation'] and r['performed']>0 and
+            r['rejected']==r['irq']==t['discarded']==t['cancelled']==t['rejected']==t['irq']==p['discarded']==p['irq']==0 and
+            0<r['performed']<=t['delivered']==t['queued'] and p['queued']==p['delivered'] and
+            1<=r['high_per_binding']<=8 and t['scope']==p['scope']=='lifetime')
+        result.update(observation_pass=valid,validated=valid,record=r,TM=t,prebind=p)
+    except (ValueError,KeyError,TypeError) as error:result['error']=str(error)
+    return result
+
+
 def query_campaign(path):
     """Verified reset-scoped query pair only; no media or third-party verdict."""
     from pcm_profile import discovery_query_capture_profile
@@ -264,10 +283,15 @@ def query_campaign(path):
         for k in ('peer_discovery_only','peer_discovery_version','pcm_session_audit','service_channel_audit',
             'device_discovery_only','device_discovery_radio_version','device_connect_version','device_server_version'):
             if m.get(k)!=e.get(k) or type(m.get(k)) is not type(e.get(k)):raise ValueError('matching typed query declaration '+k)
+        v=e.get('native_ssap_handoff_version',0)
+        if type(m.get('native_ssap_handoff_version',0)) is not type(v) or m.get('native_ssap_handoff_version',0)!=v:
+            raise ValueError('matching native SSAP handoff build/capture required')
         raw=(path/(sn+'.uart.bin')).read_bytes()
         data,selection=campaign_boot_epoch(path/(sn+'.uart.bin'),path/'campaign.json',e['node']-1,entry='peer-discovery')
         if selection.pop('has_failure_or_exception'):raise ValueError('failure/exception in reset window')
         boards[sn]=(connection_board if e['node']==1 else server_board)(data);selections[sn]=selection
+        handoff=handoff_retirement(data,v);boards[sn]['native_handoff']=handoff
+        boards[sn]['observation_pass'] &= handoff['observation_pass']
         inputs[sn]=dict(raw_sha256=hashlib.sha256(raw).hexdigest(),selected_sha256=hashlib.sha256(data).hexdigest())
     client=next((boards[s] for s,e in meta['expected_boards'].items() if e['node']==1),{})
     server=next((boards[s] for s,e in meta['expected_boards'].items() if e['node']==2),{})

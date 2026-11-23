@@ -720,6 +720,9 @@ def discovery_query_capture_profile(expected):
     if not paired_peer_discovery(expected):raise ValueError('explicit non-media peer discovery pair required')
     boards={b.get('node'):b for b in expected.values()}
     if set(boards)!={1,2}:raise ValueError('one actual client/node1 and server/node2 required')
+    handoffs=[b.get('native_ssap_handoff_version',0) for b in boards.values()]
+    if any(type(v) is not int or v not in (0,1) for v in handoffs) or len(set(handoffs))!=1:
+        raise ValueError('matching typed native SSAP handoff versions required')
     for node,b in boards.items():
         declarations={'device_discovery_radio_version':2 if node==1 else 3,
             'device_connect_version':2 if node==1 else 0,'device_server_version':0 if node==1 else 1}

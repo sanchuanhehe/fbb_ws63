@@ -1,3 +1,57 @@
+2026-11-23 当前修复：同一TM envelope两阶段转交（实板待验证）
+
+接d22f41b2/0bf11df9 query失败，复用原单SSAP处理者。无活动构建/硬件，原.gitignore及
+20个iso_probe改动不动。原r2：server305 overflow1/native_queued0/TM5=2交付+3丢弃、
+tm_rejected0，client301随后断链；旧C已知失败反例和原FAIL保持。
+
+固定版本原厂gle_tm_data_recv_core（0bf node2 ELF0x36c604,size0x12e）只有一次注册
+回调jalr（+0x110），返回后走两个btos_free的共同出口，没有回调循环。头/缓冲offset
+修改发生在回调前。本次静态证据另存ssap-tm-handoff-software-20261123-r1/native-tm-
+core.asm及native-identity.json；不是新指令执行或RF证据。原TM消费者绝不能提前失去
+自己的envelope/buffer，借用上层仍必须复制原生已准备的字节，不绕过已有生命周期。
+
+生产适配：native_packet增加next_message/next_buffer与executing。只在当前binding、
+Host任务、相同代次/活性和link检查通过，且精确命中正在执行的TM envelope与原buffer
+指针时，派生indication占用同一个custody槽的next字段。第二次同envelope回调或buffer
+不一致拒绝DATA，重复不再分配；不使用无保护的全局current消息或跨binding缓冲。
+复制分配/报文内容不变。原消费者返回后，在有界IRQ排除内将已拥有的下一阶段复制
+移入同一槽、退休原pending，再投递原FSM；SDK/FSM/消费者不在IRQ锁内执行。
+投递可能同步执行或取消，所以之后绝不再访问该槽。标准协议报文与单一处理者不变。
+
+AUDIO_SSAP_QUEUE仍4；不是新增第五个独立队列槽。允许每个正在转换的槽短暂同时持有
+原消息和一个派生副本，native_pending依然分别计数两者的实际生命周期（四个上游
+已占用时瞬时5，递归场景最多每槽2个），确保重入bind/detach/watch-retire仍BUSY。
+原回调返回后才退休原消息，原生consumer负责原分配，后续consumer/取消负责复制。
+因此“槽容量”不能混称“瞬时分配数”；元数据在32bit布局预计每槽增加8B、2×4槽共
+64B，stats追加12B。实际静态RAM和调用帧以新SDK map/反汇编复算，不在此声明总预算。
+控制PDU复制仍使用原native allocator；没有增加PCM池、credit或逐帧PCM堆分配。
+
+原watch、代次、parent/TM-node、上下文、取消、同步失败和真实退休条件保留。取消在
+派生副本准备后到来时，该副本仍由同一槽持有，下一阶段验证失败后安全丢弃，不把
+资源退休报告成传输成功；尚在原消费者栈上的对象不清零/释放。并未新增重连或PCM
+混合入口；广播/交接打印与等待策略保持不变，以免同时改变故障因素。
+
+观测：native_ssap_handoff_version=1/ssap-handoff-link-audit验证实际consumer和repost
+call-site；退休后追加TM_HANDOFF_RETIRED，不修改旧TM/PREBIND字段。performed表示
+已接受的本地两阶段转交，high_per_binding为每binding的envelope生命周期数峰值，
+都不是空口/PCM成功计数。新版本query观察器必须看到同代原TM/派生PREBIND对账和
+零reject/drop的本轮正常关闭证据；旧版本仍独立解析，不消除历史FAIL。
+
+八项相关实际C ASan/UBSan/LSan和26工具通过。新四槽回归交付4个indication，峰值5，
+同时要求原TM consumer返回之后才能执行派生consumer。原C配新测试在watch_status
+必须OK的断言SIGABRT（旧生产C+追加观察字段header，原native consumer/allocator/FSM
+仍为夹具）。边界含复制两次分配分别失败、重复回调、消费者内删除、同步post执行/
+取消，以及旧同地址复用、任务/IRQ、5个上游超容量和所有权回归。不是完整原厂指令
+执行；实际原生ABI静态证据、主机测试、SDK构建和两板结果分别记录。
+
+无设备复现（现有Clang/AUDIO_SANITIZERS=ON目录）：
+CCACHE_DISABLE=1 cmake --build /tmp/ws63-normal-stop-clang --target test_native_ssap --parallel 2
+ASAN_OPTIONS=detect_leaks=1 ctest --test-dir /tmp/ws63-normal-stop-clang --output-on-failure -R '^native_ssap_(abi_model|four_slot_tm_handoff|tm_handoff_edges)$'
+PYTHONPATH=tools/ws63_audio python3 -m unittest test_device_server_evidence test_device_connect_evidence test_discovery_evidence test_peer_discovery_evidence
+原known-tm-handoff-exhaustion命令仅适用513bb75c的旧反例，HEAD改为正向four-slot-tm-
+handoff；旧源/二进制/FAIL仍在原封存及本次old-regression，不在封存目录重新编译。
+SDK通过后冻结新的两物理映射各1轮，原r2停止槽不补跑；保留320B/10ms及高目标/M0～M5。
+
 WS63 pre-binding SSAP receive owner (2026-11-01)
 
 Problem / evidence

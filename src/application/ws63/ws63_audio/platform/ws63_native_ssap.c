@@ -47,7 +47,10 @@ typedef struct {
 typedef struct binding binding;
 typedef struct {
     binding *owner; void *message,*buffer,*instance,*tm_node;
-    uint32_t generation; uint8_t tm;
+    /* One derived indication from this exact TM envelope. It cannot be posted
+     * until the original consumer returns and has released its allocations. */
+    void *next_message,*next_buffer;
+    uint32_t generation; uint8_t tm,executing;
 } native_packet;
 struct binding {
     audio_ssap core; audio_ssap_ops application;
@@ -206,6 +209,13 @@ static void ingress_fault(binding *b,audio_result r)
 {
     (void)audio_ssap_transport_failed(&b->core,r);
 }
+static void native_execute(void *,uint32_t,void *);
+static void native_cancel(void *,uint32_t,void *);
+static void native_pending_add(binding *b)
+{
+    ++b->native_pending;
+    if(b->native_pending>stats.native_pending_high)stats.native_pending_high=b->native_pending;
+}
 /* The pinned original producer allocates envelope10 + buffer(size+4), then
  * queues ssap_recv_data_ind_cbk. That consumer frees BOTH allocations, whereas
  * gle_fsm_free_arg only frees the envelope. Keep its sole protocol consumer;
@@ -222,7 +232,9 @@ static void native_finish(native_packet *q,void *instance,uint32_t event,int can
     if(valid) {
         if(q->tm) {
             ++stats.tm_delivered;
+            q->executing=1;
             gle_tm_data_recv_core(instance,event,q->message); /* consumes both */
+            q->executing=0;
         } else {
             ++stats.native_delivered;if(!b->used)++stats.prebind_delivered;
             ssap_recv_data_ind_cbk(instance,event,q->message); /* consumes both */
@@ -237,9 +249,19 @@ static void native_finish(native_packet *q,void *instance,uint32_t event,int can
         if(b->ingress_error==AUDIO_OK && ((b->used && b->core.active && !b->core.closing) || (b->watching && !b->watch_closing)))
             b->ingress_error=cancelled?AUDIO_E_CANCELLED:AUDIO_E_STALE;
     }
-    /* Keep pending until all original callbacks return; reentrant detach fails. */
-    unsigned key=osal_irq_lock();q->message=NULL;q->buffer=NULL;
-    --b->native_pending;osal_irq_restore(key);
+    /* Retire only after the original consumer returned. A derived indication
+     * already owns its copy and pending count, but has not been posted. Reuse
+     * THIS custody slot; no second slot and no early reuse of the parent. */
+    unsigned key=osal_irq_lock();
+    q->message=q->next_message;q->buffer=q->next_buffer;
+    q->next_message=NULL;q->next_buffer=NULL;q->executing=0;
+    q->tm=0;q->tm_node=NULL;--b->native_pending;
+    int next=q->message!=NULL;
+    osal_irq_restore(key);
+    if(next) {
+        /* The FSM may execute/cancel synchronously. Do not touch q afterward. */
+        fsm_event_func_external(q->instance,native_execute,native_cancel,q,1);
+    }
 }
 static void native_execute(void *instance,uint32_t event,void *argument)
 { native_finish(argument,instance,event,0); }
@@ -252,8 +274,20 @@ static void native_enqueue(binding *b,const uint8_t *message,const uint8_t *buff
     int owner_live=b->used?(b->core.active && !b->core.closing && !b->core.faulted):
         (b->watching && !b->watch_closing && b->ingress_error==AUDIO_OK);
     if(!b->link || !same_link(b) || !owner_live) { ++stats.stale;return; }
-    native_packet *q=NULL;
-    for(unsigned i=0;i<AUDIO_SSAP_QUEUE;++i)if(!b->native[i].message) { q=&b->native[i];break; }
+    native_packet *q=NULL;int chained=0;
+    /* The pinned TM consumer calls its registered borrowed callback once with
+     * its own envelope, then frees envelope+buffer. Recognize exact pointers,
+     * not just the current binding/task; unrelated ingress still needs a slot. */
+    for(unsigned i=0;i<AUDIO_SSAP_QUEUE;++i) {
+        native_packet *p=&b->native[i];
+        if(p->tm && p->executing && p->message==message) {
+            if(p->buffer!=buffer || p->next_message) {
+                ++stats.invalid;++stats.tm_handoff_rejected;b->ingress_error=AUDIO_E_DATA;return;
+            }
+            q=p;chained=1;break;
+        }
+    }
+    if(!q)for(unsigned i=0;i<AUDIO_SSAP_QUEUE;++i)if(!b->native[i].message) { q=&b->native[i];break; }
     if(!q) { ++stats.queue_overflow;b->ingress_error=AUDIO_E_QUEUE_FULL;return; }
     uint8_t *copy=btos_new(10);
     void *payload=copy?btos_new((uint32_t)size+4u):NULL;
@@ -263,9 +297,15 @@ static void native_enqueue(binding *b,const uint8_t *message,const uint8_t *buff
     }
     memcpy(copy,message,10);memcpy(payload,buffer,(size_t)size+4u);
     put32(copy+6,ENCODE_POINTER(payload));
+    if(chained) {
+        unsigned key=osal_irq_lock();q->next_message=copy;q->next_buffer=payload;
+        native_pending_add(b);++stats.tm_handoffs;++stats.native_queued;
+        if(!b->used)++stats.prebind_queued;
+        osal_irq_restore(key);return;
+    }
     q->owner=b;q->message=copy;q->buffer=payload;q->instance=g_gle_fsminst;q->generation=b->used?b->core.generation:b->watch_generation;
-    q->tm=0;q->tm_node=NULL;
-    ++b->native_pending;++stats.native_queued;if(!b->used)++stats.prebind_queued;
+    q->tm=0;q->tm_node=NULL;q->next_message=NULL;q->next_buffer=NULL;q->executing=0;
+    native_pending_add(b);++stats.native_queued;if(!b->used)++stats.prebind_queued;
     /* FSM may cancel synchronously when shut down. Slot remains live until
      * either callback returns. Do not touch it after handing it to the FSM. */
     fsm_event_func_external(q->instance,native_execute,native_cancel,q,1);
@@ -314,7 +354,8 @@ void gle_tm_data_recv(void *argument)
     }
     q->owner=b;q->message=argument;q->buffer=buffer;q->instance=g_gle_fsminst;
     q->generation=b->used?b->core.generation:b->watch_generation;q->tm=1;q->tm_node=node;
-    ++b->native_pending;++stats.tm_queued;
+    q->next_message=NULL;q->next_buffer=NULL;q->executing=0;
+    native_pending_add(b);++stats.tm_queued;
     fsm_event_func_external(q->instance,native_execute,native_cancel,q,1);
 }
 void cs_task_send(void *link)

@@ -9647,3 +9647,14 @@ Known TM handoff counterexample (no hardware/device actions):
   Executes the real adapter with an original-TM-consumer fixture. Expects the
   known four-slot QUEUE_FULL and safe cleanup, NOT successful SSAP/PCM delivery.
   See device-discovery.md and R2 ssap-counters-01 for real failed board evidence.
+
+Same-slot native TM -> indication handoff (current implementation):
+  cmake --build HOST_BUILD --target test_native_ssap
+  ctest --test-dir HOST_BUILD -R '^native_ssap_(abi_model|four_slot_tm_handoff|tm_handoff_edges)$'
+  No device access. Current positive four-slot regression replaces the explicit
+  known-failure entry above, which is retained only at513bb75c/archived evidence.
+  Original TM consumer/allocator/FSM are still fixtures; production adapter is C.
+  SDK emits ssap-handoff-link-audit.json and typed native_ssap_handoff_version1;
+  query observer requires matching typed builds and same-generation retired
+  TM_HANDOFF/PREBIND/TM counters. These prove local custody only, not media/RF.
+  See docs/ws63_audio/ssap-prebind-owner.txt for exact lifetime/overlap contract.

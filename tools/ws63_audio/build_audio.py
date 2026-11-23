@@ -686,6 +686,15 @@ def discovery_radio_link(assembly,connect=False,server=False):
     return dict(scope='compiled SDK radio/copy/codec call edges; not runtime/PCM/interop acceptance',checks=checks)
 
 
+def ssap_handoff_link(assembly):
+    edges=(('native_finish','gle_tm_data_recv_core'),('native_finish','ssap_recv_data_ind_cbk'),
+        ('native_finish','fsm_event_func_external'),('native_enqueue','btos_new'),
+        ('native_enqueue','fsm_event_func_external'),('gle_tm_data_recv','fsm_event_func_external'))
+    checks={a+'->'+b:cold_control_call_witness(assembly,a,b) for a,b in edges}
+    if not all(checks.values()):raise ValueError('native SSAP handoff call sites missing: '+repr(checks))
+    return dict(version=1,scope='actual linked original TM/SSAP consumers and deferred repost; not runtime ownership or media acceptance',checks=checks)
+
+
 def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False,secure=False,service_timing=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,cold_control=False,pending_start=False,start_hold=False,hold_selected=False,pending_tail=False,*,media_update=False,stop_cancel=False,stop_slow=False,body_transport=False,body_periodic=False,symbols=None,ready_project=False,relay_source=False,rx_clock_trace=False,rx_clock_budget=False,rx_controller=False,direct_shape=False):
     """Require boot, public API and owning Host-worker call edges, not just symbols."""
     edges={
@@ -2043,6 +2052,8 @@ def main():
         raise RuntimeError('Parent authentication experiment presence mismatch')
     if (b'ws63-audio-pcm-session-1' in raw.read_bytes())!=a.pcm_session:
         raise RuntimeError('Public PCM experiment marker mismatch')
+    if (b'TM_HANDOFF_RETIRED version=1' in raw.read_bytes())!=a.pcm_session:
+        raise RuntimeError('Native SSAP handoff observation marker mismatch')
     if (b'[AUDIODISC] SCOPE version=1' in raw.read_bytes())!=(a.device_discovery and not (a.device_connect or a.device_server)):
         raise RuntimeError('Radio-only discovery selection mismatch')
     for marker in (b'[AUDIODISC] SCOPE version=3',b'DEVICE_SERVER_BUILD version=1',b'DEVICE_SERVER_HANDOFF version=1'):
@@ -2303,6 +2314,8 @@ def main():
             (out/'submit-drain-link-audit.json').write_text(json.dumps(linked_submit_drain(disassembly,out),indent=2)+'\n')
         (out/'radio-math-link-audit.json').write_text(json.dumps(linked_math(disassembly,radio_anchor=True),indent=2)+'\n')
         (out/'periodic-identity-math-link-audit.json').write_text(json.dumps(linked_periodic_math(disassembly,out,radio_anchor=True),indent=2)+'\n')
+    if a.control_node:
+        (out/'ssap-handoff-link-audit.json').write_text(json.dumps(ssap_handoff_link(disassembly),indent=2)+'\n')
     if a.device_discovery:
         (out/'discovery-radio-link-audit.json').write_text(json.dumps(discovery_radio_link(disassembly,a.device_connect,a.device_server),indent=2)+'\n')
     if dynamic_peer:
@@ -2579,6 +2592,7 @@ def main():
         'device_discovery_radio_version':(3 if a.device_server else 2 if a.device_connect else 1) if a.device_discovery else 0,
         'device_discovery_only':a.device_discovery and not (a.device_connect or a.device_server),
         'device_server_version':1 if a.device_server else 0,
+        'native_ssap_handoff_version':int(bool(a.control_node)),
         'device_connect_version':2 if a.device_connect else 0,
         'pcm_body_transport_version':(2 if a.pcm_body_periodic else 1) if a.pcm_body_transport else 0,
         'pcm_body_periodic_version':int(a.pcm_body_periodic),

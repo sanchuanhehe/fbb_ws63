@@ -21,7 +21,7 @@ typedef void (*native_event_fn)(void *,uint32_t,void *);
 static struct { native_event_fn run,cancel;void *instance,*arg; } native_queue[8];
 static unsigned native_count,native_hold,native_calls,native_sync_cancel;
 static unsigned native_close_in_callback,prebind_reentrant;
-static unsigned tm_calls,tm_fallback;
+static unsigned tm_calls,tm_fallback,tm_core_active,tm_scenario;
 static uint8_t tm_node_bytes[2];
 static void *tm_node=tm_node_bytes;
 static audio_ssap_ops app;
@@ -66,6 +66,7 @@ void btos_free(void *p)
 void ssap_recv_data_ind_cbk(void *instance,uint32_t event,void *msg)
 {
     assert(instance==g_gle_fsminst && event==1 && !irq_depth && !in_irq && tid==7);
+    assert(!tm_core_active); /* derived consumer only after TM core returned */
     uint8_t *m=msg;
     uint32_t address=(uint32_t)m[6]|((uint32_t)m[7]<<8)|((uint32_t)m[8]<<16)|((uint32_t)m[9]<<24);
     uint8_t *buffer=ws63_ssap_test_pointer(address);
@@ -94,9 +95,15 @@ void gle_tm_data_recv_core(void *instance,uint32_t event,void *msg)
     uint8_t *m=msg,*buffer=tm_buffer(msg);
     assert(get16(m)==7 && get16(buffer+2)==12 && get16(buffer+16)==10);
     assert(ws63_native_ssap_bind(7,generation,251,1,&app)==AUDIO_E_BUSY);
-    ++tm_calls;put16(buffer+2,16);put16(m+2,10);
+    ++tm_calls;++tm_core_active;put16(buffer+2,16);put16(m+2,10);
+    unsigned prior=native_calls;
     __wrap_ssap_recv_tm_data_cbk(7,msg); /* borrowed; the original TM frees both */
-    btos_free(buffer);btos_free(msg);
+    assert(native_calls==prior); /* even a synchronous FSM cannot consume yet */
+    assert(ws63_native_ssap_watch_retire(watched,generation)==AUDIO_E_BUSY);
+    if(tm_scenario==1)__wrap_ssap_recv_tm_data_cbk(7,msg); /* forbidden duplicate */
+    if(tm_scenario==2)__wrap_gle_ssap_delete_tl_link_by_addr(watched,6,17);
+    if(tm_scenario==3)native_sync_cancel=1; /* next post cancels synchronously */
+    btos_free(buffer);btos_free(msg);--tm_core_active;
 }
 void native_gle_tm_data_recv(void *msg)
 { ++tm_fallback;btos_free(tm_buffer(msg));btos_free(msg); }
@@ -387,28 +394,48 @@ static void tm_lifetime(void)
     assert(!native_count && ws63_native_ssap_quiescent(7,generation)==AUDIO_E_CONTEXT);
     assert(ws63_native_ssap_poll()==AUDIO_E_CONTEXT && allocations==frees);
 }
-static int known_tm_handoff_exhaustion(void)
+static int four_slot_tm_handoff(void)
 {
-    /* Counterexample, NOT a passing delivery test. Four upstream owned TM
-     * envelopes fill the shared pool. The actual adapter's first consumer
-     * re-enters the borrowed-indication wrapper before retiring its own slot.
-     * The original TM consumer is still modeled by gle_tm_data_recv_core above. */
     native_hold=1;watch_start();
     for(unsigned i=0;i<AUDIO_SSAP_QUEUE;++i)gle_tm_data_recv(owned_tm());
     assert(native_count==AUDIO_SSAP_QUEUE && allocations-frees==2*AUDIO_SSAP_QUEUE);
-    drain_one(0);
-    ws63_native_ssap_stats s;ws63_native_ssap_get_stats(&s);
-    assert(ws63_native_ssap_watch_status(watched,generation)==AUDIO_E_QUEUE_FULL);
-    assert(s.queue_overflow==1 && s.tm_rejected==0 && s.tm_delivered==1 && s.native_queued==0);
-    drain_native(0);assert(native_calls==0 && allocations==frees);
+    drain_one(0);ws63_native_ssap_stats s;ws63_native_ssap_get_stats(&s);
+    assert(ws63_native_ssap_watch_status(watched,generation)==AUDIO_OK);
+    assert(!s.queue_overflow && !s.tm_rejected && s.tm_delivered==1 && s.native_queued==1 && s.tm_handoffs==1);
+    assert(s.native_pending_high==AUDIO_SSAP_QUEUE+1 && native_count==AUDIO_SSAP_QUEUE);
+    drain_native(0);assert(native_calls==AUDIO_SSAP_QUEUE && allocations==frees);
+    ws63_native_ssap_get_stats(&s);
+    assert(s.tm_queued==s.tm_delivered && s.native_queued==s.native_delivered && s.tm_handoffs==AUDIO_SSAP_QUEUE);
     __wrap_gle_ssap_delete_tl_link_by_addr(watched,6,17);
     assert(ws63_native_ssap_watch_retire(watched,generation)==AUDIO_OK);
-    puts("KNOWN FAILURE reproduced: actual adapter four-slot TM -> borrowed-indication exhaustion; native TM consumer modeled, no hardware fix claim");
-    return 0;
+    puts("actual adapter four-slot TM handoff PASS; original native consumer/allocator/FSM modeled, no hardware claim");return 0;
+}
+static int tm_handoff_edges(void)
+{
+    for(unsigned scenario=0;scenario<6;++scenario) {
+        watch_start();native_hold=scenario?1u:0u;tm_scenario=scenario<=3?scenario:0;
+        unsigned before=native_calls,prior_handoffs,prior_invalid;
+        ws63_native_ssap_stats s;ws63_native_ssap_get_stats(&s);prior_handoffs=s.tm_handoffs;prior_invalid=s.tm_handoff_rejected;
+        gle_tm_data_recv(owned_tm());
+        if(scenario>=4)fail_allocation_call=allocation_calls+(scenario-3u);
+        if(scenario)drain_one(0);
+        fail_allocation_call=0;native_sync_cancel=0;
+        if(scenario)drain_native(0);
+        assert(native_calls==before+(scenario?0u:1u) && allocations==frees && !native_count && !tm_core_active);
+        ws63_native_ssap_get_stats(&s);
+        assert(s.tm_handoffs==prior_handoffs+(scenario<4?1u:0u));
+        assert(s.tm_handoff_rejected==prior_invalid+(scenario==1?1u:0u));
+        if(scenario==1)assert(ws63_native_ssap_watch_status(watched,generation)==AUDIO_E_DATA);
+        if(scenario>=4)assert(ws63_native_ssap_watch_status(watched,generation)==AUDIO_E_NO_CREDIT);
+        if(scenario!=2)__wrap_gle_ssap_delete_tl_link_by_addr(watched,6,17);
+        assert(ws63_native_ssap_watch_retire(watched,generation)==AUDIO_OK);
+    }
+    puts("actual adapter handoff allocation/duplicate/delete/synchronous completion-cancel edges PASS; no hardware claim");return 0;
 }
 int main(int argc,char **argv)
 {
-    if(argc==2 && !strcmp(argv[1],"known-tm-handoff-exhaustion"))return known_tm_handoff_exhaustion();
+    if(argc==2 && !strcmp(argv[1],"four-slot-tm-handoff"))return four_slot_tm_handoff();
+    if(argc==2 && !strcmp(argv[1],"tm-handoff-edges"))return tm_handoff_edges();
     assert(argc==1);
     const uint8_t request[]={0x13,3,0x34,0x12,0x5a}, response[]={0x14,3,0xa5}, other[]={2,3};
     bind_next(); assert(ws63_native_ssap_bind(7,2,251,1,&app)==AUDIO_E_BUSY);

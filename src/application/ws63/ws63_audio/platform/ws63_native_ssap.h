@@ -19,6 +19,10 @@ typedef struct {
     uint32_t prebind_queued,prebind_delivered,prebind_discarded;
     uint32_t tm_queued,tm_delivered,tm_discarded,tm_cancelled,tm_rejected;
     uint32_t tm_quarantine_overflow;
+    /* One exact-envelope TM -> indication transition in the same custody
+     * slot. Pending counts both allocations' lifetimes during the overlap;
+     * high is per binding, not a global pool/heap or media measurement. */
+    uint32_t tm_handoffs,tm_handoff_rejected,native_pending_high;
 } ws63_native_ssap_stats;
 /* Reserve an owner before initiating/accepting this peer connection. Guards
  * pre-bind native RX using the same fixed packet slots as bound RX. Unwatched

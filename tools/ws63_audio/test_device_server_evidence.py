@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import build_audio
-from discovery_evidence import server_board,board,query_campaign
+from discovery_evidence import server_board,board,query_campaign,handoff_retirement
 from test_device_connect_evidence import captured_fixture
 from test_discovery_evidence import fixture as radio_fixture
 from test_peer_discovery_evidence import fixture as peer_fixture
@@ -89,6 +89,29 @@ class DeviceServerEvidence(unittest.TestCase):
                 with patch('discovery_evidence.verify',return_value={'pass':False}),self.assertRaises(ValueError):query_campaign(root)
                 meta['expected_boards']['23121305']['device_server_version']=2;(root/'campaign.json').write_text(json.dumps(meta))
                 with self.assertRaises(ValueError):query_campaign(root)
+
+    def test_native_handoff_observation_is_versioned_and_never_media(self):
+        data=(b'[AUDIOCTRL] TM_HANDOFF_RETIRED version=1 generation=1 performed=2 rejected=0 high_per_binding=5 scope=same-slot-two-stage-not-media irq=0\n'
+              b'[AUDIOCTRL] TM_RETIRED generation=1 queued=4 delivered=4 discarded=0 cancelled=0 rejected=0 scope=lifetime irq=0\n'
+              b'[AUDIOCTRL] PREBIND_RETIRED generation=1 queued=2 delivered=2 discarded=0 scope=lifetime irq=0\n')
+        r=handoff_retirement(data,1);self.assertTrue(r['validated']);self.assertFalse(r['full_acceptance'])
+        self.assertFalse(handoff_retirement(b'',0)['validated'])
+        for a,b in ((b'performed=2',b'performed=0'),(b'high_per_binding=5',b'high_per_binding=9'),
+            (b'rejected=0',b'rejected=1'),(b'discarded=0',b'discarded=1'),(b'queued=4',b'queued=5'),
+            (b'irq=0',b'irq=1'),(b'version=1',b'version=2')):
+            self.assertFalse(handoff_retirement(data.replace(a,b),1)['observation_pass'],a)
+        for line in data.splitlines(True):
+            self.assertFalse(handoff_retirement(data.replace(line,b''),1)['observation_pass'])
+            self.assertFalse(handoff_retirement(data+line,1)['observation_pass'])
+        with self.assertRaises(ValueError):handoff_retirement(data,True)
+
+    def test_handoff_sdk_requires_original_consumers_and_repost(self):
+        missing=None
+        with patch('build_audio.cold_control_call_witness',side_effect=lambda _,a,b:(a,b)!=missing):
+            self.assertTrue(all(build_audio.ssap_handoff_link('model')['checks'].values()))
+            for missing in (('native_finish','gle_tm_data_recv_core'),('native_finish','fsm_event_func_external'),
+                ('native_finish','ssap_recv_data_ind_cbk')):
+                with self.assertRaises(ValueError):build_audio.ssap_handoff_link('model')
 
     def test_real_call_edges_are_required(self):
         missing=None

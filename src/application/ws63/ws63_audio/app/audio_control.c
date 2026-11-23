@@ -316,6 +316,8 @@ static audio_result retire_pcm_watch(void)
             generation,s.prebind_queued,s.prebind_delivered,s.prebind_discarded);
         osal_printk("[AUDIOCTRL] TM_RETIRED generation=%u queued=%u delivered=%u discarded=%u cancelled=%u rejected=%u scope=lifetime irq=0\r\n",
             generation,s.tm_queued,s.tm_delivered,s.tm_discarded,s.tm_cancelled,s.tm_rejected);
+        osal_printk("[AUDIOCTRL] TM_HANDOFF_RETIRED version=1 generation=%u performed=%u rejected=%u high_per_binding=%u scope=same-slot-two-stage-not-media irq=0\r\n",
+            generation,s.tm_handoffs,s.tm_handoff_rejected,s.native_pending_high);
         static ws63_native_connection_stats c;ws63_native_connection_get_stats(&c);
         osal_printk("[AUDIOCTRL] CONNECTION_RETIRED submitted=%u completed=%u rejected=%u pending=%u high=%u faults=%u producer=%ld consumer=%ld scope=connection-state-only irq=0\r\n",
             c.submitted,c.completed,c.rejected,c.pending,c.high,c.faults,c.producer_tid,c.consumer_tid);
