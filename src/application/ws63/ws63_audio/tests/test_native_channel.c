@@ -1,5 +1,6 @@
 /* Native function boundary model, not radio/SSAP acceptance. */
 #include "ws63_native_channel.h"
+#include "soc_osal.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -27,8 +28,25 @@ static int64_t construction_time;
 static uint8_t precheck_mapping_change;
 static uint8_t terminal_flags=3;
 static audio_result terminal_result;
+/* Model the existing nested IRQ exclusion in the native terminal getter.
+ * Deliver one queued native teardown only when interrupts become enabled. */
+static unsigned irq_depth,terminal_transition,transition_pending,transitions;
+static uint8_t transition_flags;
+unsigned int osal_irq_lock(void)
+{ unsigned key=irq_depth;assert(key<2);++irq_depth;return key; }
+void osal_irq_restore(unsigned int key)
+{
+    assert(irq_depth==key+1);irq_depth=key;
+    if(!irq_depth && transition_pending) {
+        transition_pending=0;terminal_flags=transition_flags;live=0;++transitions;
+    }
+}
 audio_result ws63_native_iob_terminal(uint16_t h,uint32_t g,uint8_t *flags)
-{ assert(h==3 && g==11);*flags=terminal_flags;return terminal_result; }
+{
+    assert(h==3 && g==11);unsigned key=osal_irq_lock();*flags=terminal_flags;
+    if(terminal_transition) {terminal_transition=0;transition_pending=1;}
+    osal_irq_restore(key);return terminal_result;
+}
 static ws63_iob_parent parent;
 static ws63_native_channel *current;
 int osal_in_interrupt(void) { return irq; }
@@ -92,6 +110,10 @@ static void reset(ws63_native_channel *c)
     memset(c,0,sizeof(*c));current=c;now=100;tid=15;irq=live=tx_attached=valid_frame=retain=close_in_poll=0;
     starts=stops=unbinds=0;crypto_consumed=precheck_mapping_change=0;parent_alive=1;parent_result=start_result=translate_result=stop_result=AUDIO_OK;
     terminal_flags=3;terminal_result=AUDIO_OK;
+    assert(!irq_depth);terminal_transition=transition_pending=transitions=0;transition_flags=0;
+#ifdef WS63_AUDIO_PCM_DUE_PRIORITY
+    control_calls=0;
+#endif
     reap_result=AUDIO_OK;reaps=0;
     parent=(ws63_iob_parent){.acb=1,.reference={.generation=11},.peer={1,2,3,4,5,6}};
     parent_delay=reference_future=last_translate_time=0;check_projection=refresh_stamp=0;
@@ -167,6 +189,45 @@ static void configured_resource_wait_cases(void)
     reset(&c);open_ready(&c);live=0;reap_result=AUDIO_E_STALE;
     assert(ws63_native_channel_poll(&c)==AUDIO_E_STALE && c.owned && !c.native_retired && !unbinds);
 }
+static void terminal_snapshot_race_cases(void)
+{
+    /* Remote terminate and local ACK after STOP submission: the old reader
+     * combined a stale terminal=0 with new env=NULL and falsely CANCELLED.
+     * Both sides of that snapshot must instead precede or follow teardown. */
+    for(unsigned local=0;local<2;++local) {
+        ws63_native_channel c;reset(&c);open_ready(&c);
+        if(local) {
+            assert(ws63_native_channel_close(&c,1,0x16,1)==AUDIO_OK);
+            assert(ws63_native_channel_poll(&c)==AUDIO_E_BUSY && c.stop_submitted);
+        }
+        terminal_flags=0;transition_flags=(uint8_t)(local?2:1);terminal_transition=1;
+        uint64_t deadline=c.deadline_us;
+        assert(ws63_native_channel_poll(&c)==(local?AUDIO_E_BUSY:AUDIO_OK));
+        assert(transitions==1 && !live && !irq_depth && c.owned && !c.native_retired && !c.fault && !reaps && !unbinds);
+        assert(c.deadline_us==deadline);
+        assert(ws63_native_channel_poll(&c)==AUDIO_OK && c.state==WS63_CHANNEL_CLOSED &&
+            !c.owned && c.native_retired && reaps==1 && unbinds==1 && !irq_depth);
+    }
+#ifdef WS63_AUDIO_PCM_DUE_PRIORITY
+    {
+    ws63_native_channel c;reset(&c);open_ready(&c);
+    terminal_flags=0;transition_flags=1;terminal_transition=1;
+    assert(ws63_native_channel_poll_control(&c)==AUDIO_OK && !c.fault && c.owned);
+    assert(transitions==1 && !irq_depth && !live);
+    assert(ws63_native_channel_poll_control(&c)==AUDIO_OK && !c.owned && c.native_retired);
+    }
+#endif
+    for(unsigned local=0;local<2;++local) {
+        ws63_native_channel c;reset(&c);open_ready(&c);
+        if(local) {
+            assert(ws63_native_channel_close(&c,1,0x16,1)==AUDIO_OK);
+            assert(ws63_native_channel_poll(&c)==AUDIO_E_BUSY);
+        }
+        /* A coherent snapshot is not permission to heal missing receipts. */
+        live=0;terminal_flags=(uint8_t)(local?1:2);
+        assert(ws63_native_channel_poll(&c)==AUDIO_E_CANCELLED && c.native_retired && !c.owned && !irq_depth);
+    }
+}
 #ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
 static void initial_plan_history(void)
 {
@@ -190,6 +251,7 @@ int main(void)
     initial_plan_history();
 #endif
     configured_resource_wait_cases();
+    terminal_snapshot_race_cases();
     clock_retry_cases();
     ws63_native_channel c;reset(&c);
     assert(ws63_native_channel_open(&c,1,&wire,&parent)==AUDIO_OK);

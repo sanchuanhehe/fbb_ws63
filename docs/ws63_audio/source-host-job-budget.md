@@ -3434,3 +3434,27 @@ python3 artifacts/ws63-audio/rx-wake-drain-hardware-20261123-r1/partial-accounti
 第二条只重写同值派生JSON，不改FAIL。无新RF CRC或唯一TX/RF/RX关联包、无校准E2E。
 原RX0/CANCEL27、UNKNOWN/逐帧补零、Host等待、标准封装责任/第三方、安全恢复/SLE/
 长测、高格式低时延/AUTO及M0～M5继续未完成；本节点不能判完整PCM或通知优化通过。
+
+
+### 2026-11-23 RELEASE终止收据与环境存在性同锁快照（软件）
+
+承接d990e164停止结果，不重跑旧第四槽、不改FAIL。native_channel在同一外层IRQ
+排除内读取已有terminal getter和两个env是否都消失，再解锁做故障/退休/控制操作。
+getter原有内层锁保留；原厂evt getter为范围检查+索引读取，ROM147994的LM getter
+同类操作，原IRQ lock/restore为ArchIntLock/Restore+fence。没有在新外层锁内执行
+时钟、分配、FSM、打印或应用回调；不据短指令数声称WCET或完整IRQ时延上界。
+
+实际ws63_native_channel.c的三种构建（普通、control-only priority、initial-plan）
+在旧代码均确定性复现终止getter解锁后receipt/环境共同前进导致的虚假CANCELLED；
+最小修复后三项ASan/UBSan/LSan通过。同一fixture仅允许最外层解锁派送模拟native
+终止，覆盖peer terminate和已提交本地STOP的ACK，下一次poll才安全退休；其它旧
+缺收据、缺ACK、ACQUIRING、reap BUSY、超时、陈旧generation/上下文等失败仍保留。
+control-only入口也用同一快照。首次新测试shadow编译错误、control_calls未reset
+的夹具失败及三项旧生产代码竞态FAIL均留在软件证据，不删断言换通过。
+
+证据artifacts/ws63-audio/terminal-snapshot-software-20261123-r1包含实际C二进制、
+flags/link、前后命令/输出、源码和原厂getter指令。IRQ/native terminal/env/kernel
+是确定性交错夹具，不是实际板端时序；它证明混合快照缺陷，尚未证明T305该次失败
+就是这条精确IRQ序列。未扩展到所有stop()分配/提交竞态，未改任何协议结果编码、
+ACK要求、绝对清理期限或底层资源释放契约。下一直接双SDK并在新冻结有限角色交换
+实板复核RELEASE与正式PCM，不追加大批模型。新实板与原3/4停止矩阵分开报告。

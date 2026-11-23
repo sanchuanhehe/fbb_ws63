@@ -166,9 +166,16 @@ static audio_result ws63_native_channel_work(ws63_native_channel *c,uint64_t now
 #endif
     (void)ws63_native_iob_poll();
     uint8_t terminal=0;
+    /* Terminal receipt and env absence describe one native lifetime. A peer
+     * terminate/ACK may otherwise retire the env after the getter unlocks,
+     * making an old terminal=0 falsely look like unacknowledged teardown.
+     * The getter nests IRQ exclusion; only bounded reads belong here. */
+    unsigned key=osal_irq_lock();
     audio_result terminal_result=ws63_native_iob_terminal(c->handle,c->generation,&terminal);
+    int native_gone=!evt_task_comm_env_get(c->handle) && !lm_comm_get_desc_env(c->handle);
+    osal_irq_restore(key);
     if(terminal_result!=AUDIO_OK)(void)failed(c,terminal_result);
-    if(!evt_task_comm_env_get(c->handle) && !lm_comm_get_desc_env(c->handle)) {
+    if(native_gone) {
         if((!c->stop_requested && !(terminal&1u)) ||
            (c->stop_requested && c->signal_peer && ws63_native_llcp_parent_alive(c->acb,c->generation) && !(terminal&2u)))
             (void)failed(c,AUDIO_E_CANCELLED);
