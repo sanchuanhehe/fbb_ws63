@@ -1,3 +1,30 @@
+2026-11-24 IRQ副本双SDK及有限取证冻结（此时尚未烧录）
+
+ff3574c7两份SDK均exit0，各493组件路径/blob匹配该提交。实际ELF两处各一次resident
+copier调用，原TCXO计数/原厂prepare/push调用检查通过；Controller243/Host99有序
+payload与dba18b18一致。真实两SDK的完整capture CLI以Session拒绝哨兵验证全部
+准入，owner/slot/period_irq_clock均1，无USB/复位。此前helper漏传owner的r1原失败
+保持；新字段已通过统一registry，不将硬件作为CLI字段测试。
+
+node1 signed1753664B SHA 3d5db7a993b3f5f9e4826a24efd476b92dd81e288645b0f0630a46dc38496c1f；
+node2 signed1753792B SHA a72f2a67a79d4ecddc3664ae3a690acf3e36a80b01e1771122e6e0424cab55a1。
+两者实际sector应用末端均0x3dd000，FWPKG仅原RAM loader+0x230000应用段；原备份不动。
+
+实际private cost120→192B、status208→280B、install3664→3736B。map组件输入
+175014→175448B(+434)，可写168444→168804B(+360)，另74B SRAM代码/只读；native
+config对象+218、session对象+216，分账符合5份72B可写status扩展，不以两份clock
+本体当总RAM。OPEN入口和2960/保留2928B，源复制656/生成528B不变，非完整峰值；
+完整IRQ/ROM/上下文/动态堆界仍未知，新固件还须实际水位与退休核对。
+
+当前装机仍source-slot r3 G301/T305。fresh资源/SSAP/HCI/watch静止及完整应用/代码/
+策略分发表/TCM回读匹配，CPU恢复，未中断任何实验。configs/pcm-period-irq-clock.json
+固定G301/T305→G305/T301各最多1轮、每端双代名义3s/40sUART观察/0retry；第一原
+安全/native/内容/资源/身份或新clock完整性失败后停止后续槽，不重试。保持全部
+320B/10ms/BODY/MIC/align4/EM保护、60ms/r1/2ms/credit2/PHY/slot/优先级/源串行方式。
+这是有缺口的时序取证，不是取消LATE或源性能修复；标准RF/高目标/AUTO/M0～M5不改。
+证据period-irq-clock-sdk-20261124-r1/{SDK-identity,stack-node1/audit,stack-node2/audit,
+actual-sdk-CLI-preflight}.json及layout/构建日志；hardware-r1有预检和冻结矩阵。
+
 2026-11-24 针对LATE88的两个既有IRQ时钟副本（软件节点，尚未上板）
 
 5f58b3c0后复核HEAD/status/AGENTS与真实进程，上一轮为代码/两角色硬件/封存进展。

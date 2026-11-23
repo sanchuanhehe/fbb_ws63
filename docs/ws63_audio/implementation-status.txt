@@ -1,3 +1,8 @@
+2026-11-24 ff3574c7 IRQ副本两SDK/493组件/原厂243+99成员/实际调用审计及真实CLI
+哨兵预检通过；SRAM输入+434/可写+360B，非整机RAM。原装source-slot r3 fresh静止/
+完整镜像代码匹配，CPU运行。固定G301/T305→G305/T301各最多1轮、双代3s/40s观察，
+首安全失败停/0retry，所有参数不变；此时尚未上新固件。详IRQ预算/冻结配置，goal未完成。
+
 2026-11-24 LATE88已按lease2/origin88精确关联到第二笔参数更新首事件（751us准备
 至push返回墙钟，非根因证明）。新增默认OFF --native-period-irq-clock，只在两个既有
 mark复制已捕获ISR时钟，不增radio/TCXO/队列或改参数；原FAIL/原native结果不变。
