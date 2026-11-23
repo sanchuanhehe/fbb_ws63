@@ -1,3 +1,11 @@
+2026-11-23 PCM源所有权首个实现节点，接续fd5aeadb；goal仍ACTIVE。
+core/audio_pcm_source通过原公开复制API生成/提交，冻结format/绝对轴，scratch由调用者
+提供，同core lock保护lease/取消，不增加PCM池/credit/原生入口。实际core交错测试
+覆盖Host发送中提交、取消、公开接受后STOP、旧lease与原截止。运行入口尚未接入，
+SDK/实板/RF新增0；不能将软件通过写成优化已上线。最小接续入口和旧post观察契约
+冲突详source-host-job-budget.md；完成端点统计移交/生命周期接入后直接冻结两角色短测，
+保持既定参数和全部原FAIL/M0～M5。证据pcm-source-owner-software-20261123-r{1,2,3}。
+
 2026-11-23 当前离线节点已封存39文件（代码ef01871b/2ad2c9bf），128工具测试通过，
 两旧UART总FAIL保留，生产C/SDK/实板新增0；完整索引及命令见ssap-prebind-owner.txt。
 公开NO_CREDIT已明确、原生退休状态/partial精确关联仍未知，后续源/Host预算需考虑

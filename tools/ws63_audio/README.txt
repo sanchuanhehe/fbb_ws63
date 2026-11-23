@@ -1,3 +1,13 @@
+2026-11-23 PCM源所有权（尚未接活动固件）
+  复用 test_host.py NEW --sanitize；依赖CMake/Clang/Python，输出源码快照、命令、
+  构建日志和JUnit到artifacts/ws63-audio/NEW，不烧录/复位/修改设备。
+  independent_pcm_producer_public_core_interleaving运行实际audio_core/PCM生成器，
+  仅调度/时钟/native退休为夹具。1658全量及最终补充断言1/1见
+  pcm-source-owner-software-20261123-r3。原/tmp配额和retained-header构建失败保留。
+  /tmp空间/配额不足时不用--temporary-build；运行完成后可删除该轮可重建build，
+  须保留源码/result/JUnit/log和明确cleanup记录。不能删活动构建或其他任务目录。
+  运行入口/边界/后续两角色短测见docs/ws63_audio/source-host-job-budget.md。
+
 显式core-dispatch版本1还有公开准入拒绝时，formal追加public_source_rejection_version1
 及public_source_rejections，复用source_rejection_observation的原有界8条读者。
 记录完整检查不等同于数据交付通过，native TX拒绝归档另行保留。旧版本/零拒绝报告

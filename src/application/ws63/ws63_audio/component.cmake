@@ -11,6 +11,7 @@ list(APPEND SOURCES
     ${WS63_AUDIO_DIR}/core/audio_playout_clock.c
     ${WS63_AUDIO_DIR}/core/audio_sync_watch.c
     ${WS63_AUDIO_DIR}/core/audio_pcm.c
+    ${WS63_AUDIO_DIR}/core/audio_pcm_source.c
     ${WS63_AUDIO_DIR}/core/audio_service_wire.c
     ${WS63_AUDIO_DIR}/core/audio_service_peer.c
     ${WS63_AUDIO_DIR}/core/audio_service_config.c

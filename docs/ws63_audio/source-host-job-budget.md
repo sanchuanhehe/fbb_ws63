@@ -1,3 +1,55 @@
+2026-11-23 接续 fd5aeadb：PCM 源所有权首个实现节点（未接运行入口）
+
+当前 live 候选仍是 b90682cf 的串行 relay；源回调必须先取得 work.pending 的独占
+借用。核对当前 Host11/relay25 和原 TX_WAKE 后，两板 coalesced=0，不能将大量
+EventWrite 直接说成实际重复抢占，故本轮没有盲改通知、优先级或再次做旧 ABBA。
+
+新增 core/audio_pcm_source.{c,h}，通过现有 audio_submit_before 复制纯 PCM。
+只有状态/元数据；scratch 由调用者提供，不增加 PCM 池、原生 credit、IOB 入口、
+堆分配、任务或协议所有者。CMake/SDK 源列表已注册，但 audio_entry/endpoint 尚未
+调用它；这不是一个已经改变活动流时序的固件。
+
+所有权与时间契约：
+- Host 仅为已经 STREAMING 的实际 format/stream 发布配置。格式逐字段匹配当前
+  core；不从池容量扩大能力。起点/终点/样本偏移/模式在一个 lease 内冻结。
+- 同一个 core lock 保护源状态和生命周期；生成、公开复制及 notify_submit 均在
+  锁外。单生产者持有 scratch，公开接受后核心固定池拥有副本。没有 native 轮询。
+- 时间轴为 origin+index*period；跳过已错过的 index，不突发补发或失败重试。
+  原截止仍为 nominal+100ms，实际生成完成另存；不能以生成晚为由延后截止。
+- stop 关闭新 attempt，BUSY 表示已取得所有权的 attempt 尚未结束，可能正进入
+  public copy；Host 还必须请求原 public STOP，由其状态门闩决定并发提交。
+  生成中已观察到取消则不提交；copy 接受后取消不能抹掉接受事实。源静止不等于
+  TXPD/缓冲或 credit 已回收。不能释放 busy scratch，不能同步等待自己的回调。
+- 已发布实例禁止 init/reset；正常再次 start 保留单调 lease，旧 lease 不会复活。
+  index 是本地源采样轴，不是线上组内 SDU 编号、ticket 或跨端全局序号。
+
+tests/test_pcm_source.c 复用实际 audio_core/PCM generator，交错注入 Host transmit、
+生成中取消、提交通知中 STOP/重入、credit 耗尽、晚生成原截止、旧 lease、编号越过
+65536、输入/输出与自有存储重叠及计数边界。调度、时钟和 native 退休是夹具；
+即使 ASan/UBSan 通过，也不能写成实际并发调度、无线交付或恢复通过。
+
+接续的最小运行入口缺口已具体化：audio_pcm_endpoint.c::source_alignment_poll
+发布源配置；audio_entry.c 现有 relay 调用 poll；Host 在 STOP/故障/重启先关闭并确认
+源静止，再复用 scratch/配置。现有 endpoint 的统计/relay_job 不能被第二任务直接
+改写。应由有界元数据移交，而不是新增 PCM 队列。ws63_native_work.c 的原 pending
+屏障不能直接删除；必须先隔离源所有权。旧 source_external 要求 producer_exit<=
+Host enter；并发源必须单独版本化观察，不伪造旧的一次 post 对应一次源作业证明。
+完成这些入口与观察后冻结候选，两角色各一轮、两段 nominal3s、40s观察、0retry；
+保持320B/10ms、cache/r1/2ms、credit、PHY和时隙。不是继续无期限增加离线组合模型。
+本节点 SDK/实板/RF 新增0，旧总体 FAIL 与高格式低时延/AUTO/M0～M5 均保持未完成。
+
+软件证据：artifacts/ws63-audio/pcm-source-owner-software-20261123-r{1,2,3}/。
+r1 首次完整构建因 /tmp quota 未进入测试，后续沙箱启动也报 synthetic /tmp/.git
+quota；r2 转根文件系统后暴露旧 handoff/prepared 两目标遗漏 AUDIO_SDK_HEADERS。
+补同其他目标的 retained-header 路径；这不是删测试或改协议。另 GCC16 定向构建在
+既有 audio_radio_time.c 的有符号125us运算处报 sign-conversion，未将其改为通过。
+最终 Clang ASan/UBSan 结果、源哈希及命令以 r3/result.json 为准；LSan按已有工具
+限制关闭，不能宣称 LSan 验收。只清理本轮已退出的可重建对象，原失败/源/日志保留。
+完整1658/1658通过；随后仅补充pre-copy取钟点取消和输出alias断言，相关目标重新
+构建/运行1/1通过（final-regression-result.json）；其余生产源码及原1657用例未改。
+source快照已保存最终测试，旧测试另存pre-final-regression-test.c，原result.json
+哈希集合不改写。没有把两个不同源版本的完整测试说成同一次运行。
+
 2026-11-23 复用既有同票窗口细分：当前首轮最后stream2仅8个可关联前缀，不能外推
 1060 EXPIRED或最坏上界。305/ticket305的clock_observed→selection_done为985us，
 其中原最大GLE IRQ区间572us、最大Controller任务区间153us，相互不重叠，并集725us；

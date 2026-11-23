@@ -1,0 +1,132 @@
+#include "audio_internal.h"
+#include "audio_pcm_source.h"
+#include <string.h>
+
+static int same_format(const audio_pcm_format *a,const audio_pcm_format *b)
+{
+    return a->sample_rate_hz==b->sample_rate_hz && a->interval_us==b->interval_us &&
+        a->sdu_bytes==b->sdu_bytes && a->bits==b->bits && a->channels==b->channels &&
+        a->signed_samples==b->signed_samples && a->little_endian==b->little_endian;
+}
+static int overlaps(const void *a,size_t an,const void *b,size_t bn)
+{
+    uintptr_t x=(uintptr_t)a,y=(uintptr_t)b;
+    return an>UINTPTR_MAX-x || bn>UINTPTR_MAX-y || (x<y+bn && y<x+an);
+}
+static int output_ok(const audio_pcm_source *s,const void *p,size_t n)
+{
+    return p && !overlaps(s,sizeof(*s),p,n) && !overlaps(s->context,sizeof(*s->context),p,n) &&
+        !overlaps(s->scratch,s->capacity,p,n);
+}
+audio_result audio_pcm_source_init(audio_pcm_source *s,audio_context *c,uint8_t *scratch,size_t capacity)
+{
+    if(!s || !c || !scratch || !capacity || !c->backend.lock || !c->backend.unlock ||
+       !c->backend.in_isr || !c->backend.now_us || overlaps(s,sizeof(*s),c,sizeof(*c)) ||
+       overlaps(s,sizeof(*s),scratch,capacity) || overlaps(c,sizeof(*c),scratch,capacity))return AUDIO_E_ARGUMENT;
+    if(c->backend.in_isr(c->backend.user))return AUDIO_E_CONTEXT;
+    if(s->context)return AUDIO_E_STATE;
+    *s=(audio_pcm_source){.context=c,.scratch=scratch,.capacity=capacity};return AUDIO_OK;
+}
+audio_result audio_pcm_source_start(audio_pcm_source *s,const audio_pcm_source_config *p,uint32_t *lease)
+{
+    if(!s || !s->context || !p || !output_ok(s,lease,sizeof(*lease)))return AUDIO_E_ARGUMENT;
+    audio_context *c=s->context;
+    if(c->backend.in_isr(c->backend.user))return AUDIO_E_CONTEXT;
+    audio_pcm_layout layout;
+    audio_result r=audio_pcm_measure_layout(&p->format,&layout);if(r!=AUDIO_OK)return r;
+    if(!p->origin_us || p->end_us<=p->origin_us || p->end_us>UINT64_MAX-100000u ||
+       p->pattern<AUDIO_PCM_ZERO || p->pattern>AUDIO_PCM_SINE || p->stream.id!=1 ||
+       !p->stream.generation)return AUDIO_E_ARGUMENT;
+    if(layout.frame_bytes>s->capacity || layout.frame_bytes>AUDIO_MAX_SDU)return AUDIO_E_QUEUE_FULL;
+    uint64_t last=(p->end_us-p->origin_us-1u)/p->format.interval_us;
+    if(last>=UINT32_MAX || last>UINT64_MAX/layout.samples_per_channel ||
+       p->first_sample>UINT64_MAX-last*layout.samples_per_channel ||
+       p->first_sample+last*layout.samples_per_channel>UINT64_MAX-(layout.samples_per_channel-1u))return AUDIO_E_RESOURCE;
+    /* This helper generates interleaved scalar samples; include channel-count
+     * arithmetic before committing, just as generate_frame does. */
+    uint64_t last_sample=p->first_sample+last*layout.samples_per_channel+layout.samples_per_channel-1u;
+    if(last_sample>(UINT64_MAX-(layout.channels-1u))/layout.channels)return AUDIO_E_RESOURCE;
+    uintptr_t key=c->backend.lock(c->backend.user);r=AUDIO_OK;
+    if(s->status.active || s->status.busy)r=AUDIO_E_BUSY;
+    else if(s->status.lease==UINT32_MAX)r=AUDIO_E_RESOURCE;
+    else if(c->generation!=p->stream.generation)r=AUDIO_E_STALE;
+    else if(c->state!=AUDIO_STREAMING || c->pending || c->backend_fault)r=AUDIO_E_STATE;
+    else if(!same_format(&c->format,&p->format))r=AUDIO_E_UNSUPPORTED;
+    else {
+        uint32_t next_lease=s->status.lease+1u;s->config=*p;
+        s->status=(audio_pcm_source_status){.lease=next_lease,.active=1};*lease=next_lease;
+    }
+    c->backend.unlock(c->backend.user,key);return r;
+}
+audio_result audio_pcm_source_stop(audio_pcm_source *s,uint32_t lease)
+{
+    if(!s || !s->context || !lease)return AUDIO_E_ARGUMENT;
+    audio_context *c=s->context;
+    if(c->backend.in_isr(c->backend.user))return AUDIO_E_CONTEXT;
+    uintptr_t key=c->backend.lock(c->backend.user);audio_result r=AUDIO_OK;
+    if(lease!=s->status.lease)r=AUDIO_E_STALE;
+    else {s->status.active=0;if(s->status.busy)r=AUDIO_E_BUSY;}
+    c->backend.unlock(c->backend.user,key);return r;
+}
+audio_result audio_pcm_source_read(audio_pcm_source *s,audio_pcm_source_status *out)
+{
+    if(!s || !s->context || !output_ok(s,out,sizeof(*out)))return AUDIO_E_ARGUMENT;
+    audio_context *c=s->context;
+    if(c->backend.in_isr(c->backend.user))return AUDIO_E_CONTEXT;
+    uintptr_t key=c->backend.lock(c->backend.user);*out=s->status;
+    c->backend.unlock(c->backend.user,key);return AUDIO_OK;
+}
+audio_result audio_pcm_source_poll(audio_pcm_source *s,uint32_t lease,audio_pcm_source_record *out)
+{
+    if(!s || !s->context || !lease || !output_ok(s,out,sizeof(*out)))return AUDIO_E_ARGUMENT;
+    audio_context *c=s->context;
+    if(c->backend.in_isr(c->backend.user))return AUDIO_E_CONTEXT;
+    uint64_t now=c->backend.now_us(c->backend.user);
+    uintptr_t key=c->backend.lock(c->backend.user);audio_result r=AUDIO_OK;
+    if(lease!=s->status.lease)r=AUDIO_E_STALE;
+    else if(s->status.busy)r=AUDIO_E_BUSY;
+    else if(c->generation!=s->config.stream.generation)r=AUDIO_E_STALE;
+    else if(!s->status.active || c->state!=AUDIO_STREAMING || c->pending || c->backend_fault)r=AUDIO_E_STATE;
+    else if(!now)r=AUDIO_E_DATA;
+    else if(now<s->config.origin_us)r=AUDIO_E_BUSY;
+    else if(now>=s->config.end_us)r=AUDIO_E_STATE;
+    uint32_t index=0;
+    if(r==AUDIO_OK) {
+        index=(uint32_t)((now-s->config.origin_us)/s->config.format.interval_us);
+        if(index<s->status.next)r=AUDIO_E_BUSY;
+    }
+    if(r!=AUDIO_OK){c->backend.unlock(c->backend.user,key);return r;}
+    s->status.busy=1;
+    audio_pcm_source_record record={.lease=lease,.index=index,.skipped=index-s->status.next,
+        .scheduled_us=s->config.origin_us+(uint64_t)index*s->config.format.interval_us,.entered_us=now};
+    s->status.skipped+=record.skipped;s->status.next=index+1u;++s->status.attempts;
+    /* Config/scratch cannot be replaced until busy retires. Stop only changes
+     * active. No lock over generation, public copy, notify_submit or callbacks. */
+    c->backend.unlock(c->backend.user,key);
+    audio_pcm_layout layout;
+    r=audio_pcm_measure_layout(&s->config.format,&layout);
+    if(r==AUDIO_OK)r=audio_pcm_generate_frame(&s->config.format,s->config.pattern,s->config.seed,
+        s->config.first_sample+(uint64_t)index*layout.samples_per_channel,s->scratch,s->capacity);
+    record.generated_us=c->backend.now_us(c->backend.user);record.generated=(uint8_t)(r==AUDIO_OK);
+    if(r==AUDIO_OK && (!record.generated_us || record.generated_us<now))r=AUDIO_E_DATA;
+    if(r==AUDIO_OK && record.generated_us>=record.scheduled_us+100000u)r=AUDIO_E_TIMEOUT;
+    key=c->backend.lock(c->backend.user);
+    if(r==AUDIO_OK && !s->status.active)r=AUDIO_E_CANCELLED;
+    c->backend.unlock(c->backend.user,key);
+    if(r==AUDIO_OK) {
+        record.submit_us=c->backend.now_us(c->backend.user);
+        key=c->backend.lock(c->backend.user);
+        if(!s->status.active)r=AUDIO_E_CANCELLED;
+        c->backend.unlock(c->backend.user,key);
+        if(r==AUDIO_OK) {
+            record.submit_called=1;
+            r=audio_submit_before(c,s->config.stream,s->scratch,s->config.format.sdu_bytes,
+                record.generated_us,record.scheduled_us+100000u,&record.ticket);
+        }
+    }
+    record.returned_us=c->backend.now_us(c->backend.user);record.result=r;
+    key=c->backend.lock(c->backend.user);
+    s->status.generated+=record.generated;
+    if(r==AUDIO_OK)++s->status.accepted;else ++s->status.rejected;
+    s->status.busy=0;*out=record;c->backend.unlock(c->backend.user,key);return r;
+}

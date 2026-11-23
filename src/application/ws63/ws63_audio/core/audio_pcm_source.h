@@ -1,0 +1,51 @@
+#ifndef AUDIO_PCM_SOURCE_H
+#define AUDIO_PCM_SOURCE_H
+#include "ws63_audio.h"
+
+/* Task producer for the existing public copying API. No native/Host poll,
+ * PCM queue, heap, timer, callback or protocol owner. One producer owns scratch;
+ * lifecycle is serialized by the SAME core lock. Caller must retain both core
+ * and scratch until stop returns OK. A BUSY stop closes new attempt admission
+ * but an already claimed attempt may be entering the public copy. It cannot
+ * revoke that copy. The Host must also request the ordinary public STOP;
+ * its state/generation gate decides any concurrent submit, then drains/cancels
+ * committed copies. Source quiescence is NOT native TX/resource retirement.
+ * Init requires fresh zeroed storage and cannot reset a published instance.
+ * Restart uses start and a strictly newer lease. Private API, not wire. */
+typedef struct {
+    audio_stream_handle stream;
+    audio_pcm_format format;
+    uint64_t origin_us,end_us,first_sample;
+    audio_pcm_pattern pattern;
+    uint32_t seed;
+} audio_pcm_source_config;
+typedef struct {
+    uint64_t scheduled_us,entered_us,generated_us,submit_us,returned_us;
+    uint32_t lease,index,skipped,ticket;
+    audio_result result;
+    uint8_t generated,submit_called;
+} audio_pcm_source_record;
+typedef struct {
+    uint32_t lease,next,attempts,generated,accepted,rejected,skipped;
+    uint8_t active,busy;
+} audio_pcm_source_status;
+typedef struct {
+    audio_context *context;
+    uint8_t *scratch;
+    size_t capacity;
+    audio_pcm_source_config config;
+    audio_pcm_source_status status;
+} audio_pcm_source;
+
+audio_result audio_pcm_source_init(audio_pcm_source *,audio_context *,uint8_t *,size_t);
+/* Only the already configured STREAMING format/handle is accepted. START does
+ * not create a public session or change capability. No output/state on failure. */
+audio_result audio_pcm_source_start(audio_pcm_source *,const audio_pcm_source_config *,uint32_t *lease);
+audio_result audio_pcm_source_stop(audio_pcm_source *,uint32_t lease);
+audio_result audio_pcm_source_read(audio_pcm_source *,audio_pcm_source_status *);
+/* One absolute-period attempt; missed indices are skipped, never burst/retried.
+ * Deadline remains scheduled+100ms, not actual generation+100ms. BUSY/not-due
+ * leaves out unchanged. An attempted but rejected frame has its actual result
+ * and no ticket; acceptance is NOT retirement, air success or peer delivery. */
+audio_result audio_pcm_source_poll(audio_pcm_source *,uint32_t lease,audio_pcm_source_record *out);
+#endif
