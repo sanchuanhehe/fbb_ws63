@@ -134,15 +134,30 @@ typedef struct {
     uint32_t generation,token,post,state,joined_existing;
 } ws63_native_work_wake_sample;
 typedef struct { uint32_t seen,samples,overflow,invalid,clock_errors; } ws63_native_work_wake_stats;
-/* Diagnostic metadata only: one O(1) write from the real deadline IRQ; no
+/* Diagnostic metadata only: bounded writes from the real deadline IRQ; no
  * enqueue/allocation/callback. Existing notify/kick remain authoritative.
  * First16 system-lifetime firings, never reset by configure or generation reuse.
  * Several IRQs may share one subsequent task post. A fire during execute belongs
- * to a future post, not the callback already in progress. */
+ * to a future post, not the callback already in progress. Source-release builds
+ * also keep eight first-fire keys; this does not reset this first16 prefix. */
 void ws63_native_work_observe_deadline(uint32_t generation,uint32_t token,uint64_t due,uint64_t fired);
 audio_result ws63_native_work_wake_read(unsigned index,ws63_native_work_wake_stats *,ws63_native_work_wake_sample *);
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_JOBS
+#if defined(WS63_AUDIO_PCM_RELAY_SOURCE) && defined(WS63_AUDIO_PCM_SERVICE_TIMING)
+#define WS63_AUDIO_SOURCE_RELEASE_TRACE 1
+/* Already sampled timer IRQ metadata, not a wake cause inferred from time.
+ * flags bit0 valid input; bit1 counter saturated; bit2 an earlier fire may
+ * have been evicted. An unrelated generation/due remains unrelated. */
+typedef struct {
+    uint64_t due_us,fired_us;
+    uint32_t generation,token,serial,flags,cache_evicted;
+} ws63_source_release;
+_Static_assert(sizeof(ws63_source_release)==40,"bounded timer metadata only");
+/* Exclusive relay producer borrow only. No clock, timer, notification, PCM or
+ * ownership change. Missing/old/early/other-deadline metadata is not admission. */
+audio_result ws63_native_work_source_release_read(uint32_t generation,uint64_t due_us,ws63_source_release *);
+#endif
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
 #define WS63_SOURCE_JOB_VERSION_TEXT "2"
 #else
@@ -154,6 +169,9 @@ audio_result ws63_native_work_wake_read(unsigned index,ws63_native_work_wake_sta
 #endif
 typedef struct {
     uint64_t due_us,generated_us,host_enter_us,host_exit_us;
+#ifdef WS63_AUDIO_SOURCE_RELEASE_TRACE
+    ws63_source_release release;
+#endif
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
     uint64_t producer_enter_us,producer_exit_us;
 #endif

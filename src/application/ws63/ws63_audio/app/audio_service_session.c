@@ -995,6 +995,12 @@ static __attribute__((noinline)) void source_job_report(void)
             i,v->parent,v->generation,v->ticket,c->switches,(unsigned long long)c->away_us,c->maximum_task,(unsigned long long)c->task_begin_us,(unsigned long long)c->task_end_us);
 #endif
         const ws63_source_job_sample *p=&source_job_row;
+#ifdef WS63_AUDIO_SOURCE_RELEASE_TRACE
+        const ws63_source_release *release=&p->release;
+        osal_printk("[AUDIOPCM] SOURCE_RELEASE version=1 slot=%u parent=%u generation=%u index=%u ticket=%u post=%u timer_generation=%u timer_token=%u timer_serial=%u flags=%u cache_evicted=%u timer_due_us=%llu fired_us=%llu scope=first-retained-IRQ-for-source-target-not-causal irq=0\r\n",
+            i,p->parent,p->generation,p->index,p->ticket,p->post,release->generation,release->token,
+            release->serial,release->flags,release->cache_evicted,(unsigned long long)release->due_us,(unsigned long long)release->fired_us);
+#endif
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
         osal_printk("[AUDIOPCM] RELAY_JOB_SAMPLE version=1 slot=%u parent=%u generation=%u post=%u index=%u ticket=%u producer_enter_us=%llu producer_exit_us=%llu irq=0\r\n",
             i,p->parent,p->generation,p->post,p->index,p->ticket,

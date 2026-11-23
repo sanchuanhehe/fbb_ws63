@@ -9440,3 +9440,24 @@ Do not rerun archived hardware drivers in-place or append retries to old plans.
   ctest --test-dir BUILD -R 'iob_establish_direct_phase_schema|standard_BODY_cutover'
   输入为实际C/固定种子；测试不操作设备。日志和SDK/实板阶段分开，详
   docs/ws63_audio/source-host-job-budget.md。软件等价不证明板端时序收益。
+Source release-to-producer diagnostic (2026-11-23):
+  New relay+source-jobs+service-timing builds declare pcm_source_release_version1.
+  Existing timer IRQ observations retain first firings for eight distinct local
+  (generation,absolute due) keys. Repeated overdue arms do not replace the first.
+  Eviction count and an evicted-due watermark prevent claiming an earlier fire
+  was retained when it may have been lost. This is metadata, not a PCM queue.
+  The first4 source attempts copy the matching note before generation and carry
+  it through the existing relay job/cancel/Host path. No extra clock, timer arm,
+  task, callback, credit or media policy; bounded IRQ scan/copy has real overhead.
+  Cold SOURCE_RELEASE v1 output joins SOURCE_JOB_SAMPLE/RELAY_JOB_SAMPLE by full
+  parent/stream/index/ticket/post. Other-generation/deadline, after-entry IRQ,
+  absent, possibly evicted and saturated notes stay separate and have no claimed
+  due-to-fire/fire-to-producer attribution. Old WAKE first16 prefix is unchanged.
+  Offline: relay_source_evidence.release_observation(bytes,parent,stream,1) and
+  release_linked(assembly,build); default version0 preserves old build behavior.
+  Run: PYTHONPATH=tools/ws63_audio python3 -m unittest test_relay_source
+  Actual C: source_release_actual_work_custody, relay_actual_endpoint_core_work_owner,
+  prepared_TX_readonly_deadline_eligibility, internal_control_reason_actual_endpoint.
+  Models use kernel/FSM/timer fixtures, not RTOS timing proof. Offline readers and
+  builds do not access devices; existing flash/campaign tools burn/reset the
+  authorized boards only after current-image resource retirement preflight.

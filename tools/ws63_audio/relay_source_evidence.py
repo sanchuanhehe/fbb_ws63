@@ -2,6 +2,66 @@
 from secure_pcm_evidence import _row
 
 
+def release_observation(data,parent,stream,version=0):
+    """First retained matching timer IRQ WITH each first4 source job, not causation."""
+    from wake_budget_evidence import rows
+    if type(version) is not int or version not in (0,1):raise ValueError('typed source release0/1 required')
+    tag=b'[AUDIOPCM] SOURCE_RELEASE '
+    if not version:return dict(selected=False,observation_pass=tag not in data,full_acceptance=False)
+    checks={};samples=[];errors=[]
+    try:
+        release=rows(data,'SOURCE_RELEASE','version slot parent generation index ticket post timer_generation timer_token timer_serial flags cache_evicted timer_due_us fired_us irq')
+        jobs=rows(data,'SOURCE_JOB_SAMPLE','slot parent generation index ticket post due_us generated_us host_enter_us host_exit_us')
+        relay=rows(data,'RELAY_JOB_SAMPLE','version slot parent generation index ticket post producer_enter_us producer_exit_us irq')
+        checks['bounded_complete']=len(release)==len(jobs)==len(relay)==4 and data.count(tag)==4
+        checks['unique_slots']=[r['slot'] for r in release]==[r['slot'] for r in jobs]==[r['slot'] for r in relay]==list(range(4))
+        checks['owner']=True;checks['typed_bounds']=True
+        for r,j,p in zip(release,jobs,relay):
+            checks['owner'] &= all(r[k]==j[k]==p[k] for k in ('slot','parent','generation','index','ticket','post')) and r['parent']==parent and r['generation']==stream and r['version']==p['version']==1 and r['irq']==p['irq']==0 and r.get('scope')=='first-retained-IRQ-for-source-target-not-causal'
+            checks['typed_bounds'] &= all(type(r[k]) is int and 0<=r[k]<2**32 for k in ('timer_generation','timer_token','timer_serial','flags','cache_evicted')) and 0<=r['timer_due_us']<2**64 and 0<=r['fired_us']<2**64 and r['flags'] in (0,1,2,3,5,7)
+            checks['typed_bounds'] &= 0<j['due_us']<=p['producer_enter_us']<=j['generated_us']<=p['producer_exit_us']<=j['host_enter_us']<=j['host_exit_us']<2**64
+            checks['typed_bounds'] &= bool(r['flags']) or all(r[k]==0 for k in ('timer_generation','timer_token','timer_due_us','fired_us'))
+            valid=bool(r['flags']&1) and all(r[k]>0 for k in ('timer_generation','timer_token','timer_serial','timer_due_us','fired_us'))
+            checks['typed_bounds'] &= not r['flags']&1 or valid
+            checks['typed_bounds'] &= bool(r['flags']&2) or r['timer_serial']<2**32-1
+            checks['typed_bounds'] &= r['cache_evicted']!=2**32-1 or bool(r['flags']&2)
+            checks['typed_bounds'] &= not r['flags'] or r['fired_us']<=j['generated_us']
+            classification=('NO_VALID_IRQ' if not r['flags'] else 'SATURATED' if r['flags']&2 else
+                'OTHER_GENERATION' if r['timer_generation']!=stream else
+                'FIRED_AFTER_PRODUCER_ENTRY' if r['fired_us']>p['producer_enter_us'] else
+                'OTHER_DEADLINE' if r['timer_due_us']!=j['due_us'] else
+                'EARLIER_FIRE_POSSIBLY_EVICTED' if r['flags']&4 else 'MATCHED_SOURCE_DEADLINE')
+            checks['typed_bounds'] &= not r['flags'] or bool(r['flags']&6) or valid
+            matched=valid and classification=='MATCHED_SOURCE_DEADLINE'
+            samples.append(dict(record=r,job=j,relay=p,classification=classification,
+                due_to_fire_us=r['fired_us']-j['due_us'] if matched else None,
+                fire_to_producer_us=p['producer_enter_us']-r['fired_us'] if matched else None,
+                producer_to_generation_us=j['generated_us']-p['producer_enter_us'],
+                exact_wake_cause_proven=False))
+    except (KeyError,TypeError,ValueError) as e:errors.append(str(e));checks['syntax']=False
+    return dict(selected=True,checks=checks,samples=samples,errors=errors,
+        observation_pass=bool(checks) and all(checks.values()),
+        scope='Current stream first4 completed source jobs only; shared local TCXO, not causal scheduler/IRQ attribution, CPU/WCET, peer receipt or calibrated E2E',full_acceptance=False)
+
+
+def release_linked(assembly,build):
+    from kernel_context_evidence import image_layout,selected_functions
+    from relay_budget_evidence import _sites
+    import re
+    names=('audio_pcm_endpoint_produce','ws63_native_work_source_release_read',
+        'ws63_native_work_observe_deadline','source_job_report')
+    selected=selected_functions(image_layout(build),assembly,names)
+    code={n:v['instructions'] for n,v in selected.items()}
+    a=_sites(code[names[0]],names[1]);b=_sites(code[names[0]],'audio_submit_before')
+    checks=dict(actual_producer_snapshot_before_public_copy=len(a)==len(b)==1 and a[0]<b[0],
+        exclusive_borrow_checked=len(_sites(code[names[1]],'ws63_native_work_producer_owned'))==1,
+        no_new_clock_timer_queue_or_log=not any(re.search(r'<[^>]*(?:tcxo|clock_latch|timer_|Event|printk|alloc|notify|fsm_event)[^>]*>',arg)
+            for n in names[1:3] for _,op,arg in code[n] if op in ('jal','jal16','call','j','j16','tail')),
+        cold_report_has_reader=bool(_sites(code[names[3]],'ws63_native_work_source_read')))
+    if not all(checks.values()):raise ValueError('source release link boundary: '+repr(checks))
+    return dict(checks=checks,selected=selected,scope='Sized selected calls only; no complete CFG, timer scheduling, dataflow or wall-time proof',full_acceptance=False)
+
+
 def ready_priority_observation(data,version=0):
     """Cold creation guard/readback only; not applied Host timing or WCET."""
     if type(version) is not int or version not in (0,1):raise ValueError('typed relay readiness priority0/1 required')

@@ -2655,8 +2655,22 @@ void audio_pcm_endpoint_produce(void *unused)
     if(now<previous)return;
     uint64_t gap=now-previous;endpoint.last_poll=now;++endpoint.source_polls;
     if(gap>endpoint.poll_gap_max)endpoint.poll_gap_max=gap;
+#ifdef WS63_AUDIO_SOURCE_RELEASE_TRACE
+    ws63_source_release release={0};
+    /* Only the first4 actual source attempts in this stream. Capture BEFORE
+     * generation and carry it with that exact relay job through cancellation
+     * or a later Host publication, rather than rereading the latest IRQ then.
+     * An IRQ between `now` and this copy is classified independently as after
+     * producer entry. It cannot be promoted to this job's wake cause. */
+    if(endpoint.source_run.generated<WS63_SOURCE_JOB_SAMPLES)
+        (void)ws63_native_work_source_release_read(endpoint.tx.generation,
+            endpoint.origin+(uint64_t)index*endpoint.format.interval_us,&release);
+#endif
     endpoint.relay_running=endpoint.busy=1;endpoint.relay_enter_us=now;
     (void)source_generate(index,elapsed,gap);
+#ifdef WS63_AUDIO_SOURCE_RELEASE_TRACE
+    endpoint.relay_job.release=release;
+#endif
     endpoint.relay_job.producer_exit_us=uapi_tcxo_get_us();
     endpoint.relay_pending=1;relay_count(&endpoint.relay_produced);
     endpoint.relay_running=endpoint.busy=0;

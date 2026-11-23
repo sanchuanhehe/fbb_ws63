@@ -8,6 +8,63 @@ from pcm_profile import periodic_body_profile,periodic_body_capture_profile
 from wake_budget_evidence import rows,source_job_observation,post_phase_observation
 
 
+class SourceRelease(unittest.TestCase):
+    @staticmethod
+    def release_fixture(**overrides):
+        data=fixture();jobs=rows(data,'SOURCE_JOB_SAMPLE','slot parent generation index ticket post due_us')
+        for j in jobs:
+            fields={k:j[k] for k in ('slot','parent','generation','index','ticket','post')}
+            fields.update(version=1,timer_generation=19,timer_token=j['slot']+1,timer_serial=j['slot']+20,
+                flags=1,cache_evicted=30,timer_due_us=j['due_us'],fired_us=j['due_us']+100,irq=0,
+                scope='first-retained-IRQ-for-source-target-not-causal')
+            if j['slot']==0:fields.update(overrides)
+            data+=line('SOURCE_RELEASE',**fields).encode()
+        return data
+
+    def test_matched_local_decomposition_is_not_causation(self):
+        from relay_source_evidence import release_observation
+        r=release_observation(self.release_fixture(),7,19,1)
+        self.assertTrue(r['observation_pass'],r)
+        self.assertTrue(all(s['classification']=='MATCHED_SOURCE_DEADLINE' for s in r['samples']))
+        self.assertEqual(r['samples'][0]['due_to_fire_us'],100)
+        self.assertEqual(r['samples'][0]['fire_to_producer_us'],1544)
+        self.assertFalse(r['samples'][0]['exact_wake_cause_proven']);self.assertFalse(r['full_acceptance'])
+
+    def test_unrelated_missing_saturated_early_and_after_entry_are_separate(self):
+        from relay_source_evidence import release_observation
+        for change,expected in ((dict(timer_generation=18),'OTHER_GENERATION'),
+              (dict(timer_due_us=9994255),'OTHER_DEADLINE'),(dict(fired_us=9996000),'FIRED_AFTER_PRODUCER_ENTRY'),
+              (dict(flags=3,timer_serial=2**32-1),'SATURATED'),
+              (dict(flags=5),'EARLIER_FIRE_POSSIBLY_EVICTED'),
+              (dict(flags=0,timer_generation=0,timer_token=0,timer_due_us=0,fired_us=0),'NO_VALID_IRQ')):
+            r=release_observation(self.release_fixture(**change),7,19,1)
+            self.assertTrue(r['observation_pass'],r);s=r['samples'][0]
+            self.assertEqual(s['classification'],expected)
+            self.assertIsNone(s['due_to_fire_us']);self.assertIsNone(s['fire_to_producer_us'])
+        r=release_observation(self.release_fixture(fired_us=9994255),7,19,1)
+        self.assertTrue(r['observation_pass'],r);self.assertEqual(r['samples'][0]['due_to_fire_us'],-1)
+
+    def test_owner_missing_duplicate_invalid_input_cannot_pass(self):
+        from relay_source_evidence import release_observation
+        raw=self.release_fixture()
+        for k,bad in (('parent',8),('generation',20),('ticket',9),('slot',4),('post',99),
+                      ('timer_token',0),('flags',4),('irq',1),('timer_serial',2**32),
+                      ('flags',0),('version',2)):
+            self.assertFalse(release_observation(self.release_fixture(**{k:bad}),7,19,1)['observation_pass'],(k,bad))
+        one=next(l+b'\n' for l in raw.splitlines() if b'SOURCE_RELEASE ' in l and b' slot=0 ' in l)
+        for bad in (raw.replace(one,b''),raw+one,fixture(),raw.replace(b'producer_enter_us=9995900',b'producer_enter_us=9997000')):
+            self.assertFalse(release_observation(bad,7,19,1)['observation_pass'])
+        for bad in (dict(flags=5,timer_token=0),dict(flags=5,timer_serial=2**32-1),dict(cache_evicted=2**32-1)):
+            self.assertFalse(release_observation(self.release_fixture(**bad),7,19,1)['observation_pass'])
+
+    def test_selection_is_explicit_and_legacy_has_no_new_requirement(self):
+        from relay_source_evidence import release_observation
+        self.assertTrue(release_observation(fixture(),7,19)['observation_pass'])
+        self.assertFalse(release_observation(self.release_fixture(),7,19)['observation_pass'])
+        for v in (True,2,None):
+            with self.assertRaises(ValueError):release_observation(fixture(),7,19,v)
+
+
 def selected_relay(node=1):
     return dict(selected(node),pcm_post_tx_cost_version=1,pcm_tx_irq_cost_version=1,
         pcm_tx_accept_frontier_version=1,pcm_relay_source_version=1,pcm_source_job_version=2)

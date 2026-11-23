@@ -4138,6 +4138,15 @@ if(AUDIO_SANITIZERS)
 endif()
 add_test(NAME native_relay_source_single_slot_ownership COMMAND test_native_relay_source)
 
+add_executable(test_source_release tests/test_source_release.c)
+target_include_directories(test_source_release PRIVATE include core platform tests/native_stubs)
+target_compile_options(test_source_release PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_source_release PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_source_release PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME source_release_actual_work_custody COMMAND test_source_release)
+
 # Reuse original mismatch/lifetime and producer-lease models. Scheduling,
 # priorities and native/FSM/IRQ effects remain fixtures,not RTOS timing proof.
 add_executable(test_relay_ready_guard tests/test_response_priority.c platform/ws63_native_work.c)

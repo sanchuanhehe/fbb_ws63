@@ -1,3 +1,13 @@
+当前节点 2026-11-23：源目标首次IRQ→producer关联的软件节点完成，待SDK/固定实板。
+接a3aea235，原WAKE系统前缀不足以解释第二代1.8ms等待；新增固定8个timer目标首次
+记录及明确驱逐/饱和，前4源作业在生成前复制到原relay note，取消后仍保留原身份。
+6实际C消毒器/10工具通过，kernel/FSM/timer夹具仍明示；无新硬件通过结论。只增加
+有界元数据，不改PCM/cache/r1/2ms/credit/phase/PHY或watchdog，不重复旧优先级矩阵。
+下一两SDK/链接与内存检查后，单候选两角色各1轮，两段名义3s源/40s仅观察/0retry，
+首真实故障即停；不继续叠加纯软件变体。板上仍为既有T301/G305退休B，309/E310不动。
+详source-host-job-budget.md及source-release-software-20261123-r1；原FAIL、高格式低时延/
+AUTO/安全恢复/SLE/长测及M0～M5 goal仍ACTIVE。
+
 当前节点 2026-11-23：retained START原现场的第二代准入记录已从实板保留SRAM补齐。
 接续b5d76c06，不修改固件、不烧写/复位/新开传输轮次，301/305仅短暂halt/read/resume。
 G305 group326完整320B在本地目标后316us拒收，距2ms截止尚1684us；T301前两次实际

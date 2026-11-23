@@ -169,6 +169,9 @@ static void source_and_cancel(unsigned node)
 {
     relay_setup(node);uint64_t origin=endpoint.origin;
     unsigned arms=deadline_at_calls,collects=collect_requests;
+#ifdef WS63_AUDIO_SOURCE_RELEASE_TRACE
+    irq=1;ws63_native_work_observe_deadline(endpoint.tx.generation,1,origin,origin-10);irq=0;
+#endif
     task_id=11;assert(ws63_native_work_kick()==AUDIO_OK);
     assert(endpoint.relay_pending && endpoint.submitted==1 && endpoint.source_run.generated==1);
     assert(endpoint.relay_job.generated_us==origin+250 && !transmissions);
@@ -178,11 +181,18 @@ static void source_and_cancel(unsigned node)
     /* A cancelled queued Host item must retain the source metadata/copy; a new
      * kick cannot generate the same SDU or overwrite its pending note. */
     relay_run(1);assert(endpoint.relay_pending && core.stats.tx_used==1);
+#ifdef WS63_AUDIO_SOURCE_RELEASE_TRACE
+    irq=1;ws63_native_work_observe_deadline(endpoint.tx.generation,2,origin+10000,origin+50);irq=0;
+#endif
     clock_us+=100;assert(ws63_native_work_kick()==AUDIO_OK);relay_run(0);
     assert(relay_ran==1 && !endpoint.relay_pending && endpoint.submitted==1 && transmissions==1);
     assert(!memcmp(preserved,last_copy,sizeof(preserved)) && core.stats.credits==2);
     task_id=15;ws63_source_job_stats stats;ws63_source_job_sample sample;
     assert(ws63_native_work_source_read(0,&stats,&sample)==AUDIO_OK && sample.valid);
+#ifdef WS63_AUDIO_SOURCE_RELEASE_TRACE
+    assert(sample.release.flags==1 && sample.release.token==1 && sample.release.due_us==origin &&
+        sample.release.fired_us==origin-10 && sample.release.generation==sample.generation);
+#endif
     assert(sample.producer_enter_us==origin && sample.producer_exit_us==origin+250 &&
         sample.host_enter_us==origin+350 && sample.host_exit_us==origin+850);
     assert(stats.max_job_us==850 && stats.max_callback_us==500 && stats.max_producer_us==250 &&

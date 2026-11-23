@@ -162,6 +162,16 @@ static struct {
     ws63_native_work_wake_stats stats;
     unsigned unposted,begin,end;
     uint64_t enqueue_begin,enqueue_end;
+#ifdef WS63_AUDIO_SOURCE_RELEASE_TRACE
+    ws63_source_release last_fire;
+    /* Eight distinct absolute targets; repeated arms of an overdue source
+     * retain its FIRST observed IRQ instead of attributing a later retry as
+     * timer latency. Evictions are explicit and cannot create a false first. */
+    ws63_source_release first_fire[8];
+    uint64_t evicted_due;
+    uint32_t fire_evicted;
+    uint8_t first_used,first_next;
+#endif
 } timing;
 static void trace_increment(uint32_t *value) { if(*value<UINT32_MAX)++*value; }
 static uint64_t trace_clock(void)
@@ -172,9 +182,32 @@ static uint64_t trace_clock(void)
 void ws63_native_work_observe_deadline(uint32_t generation,uint32_t token,uint64_t due,uint64_t fired)
 {
     unsigned key=osal_irq_lock();trace_increment(&timing.stats.seen);
+#ifdef WS63_AUDIO_SOURCE_RELEASE_TRACE
+    /* Independent of the old first16 UART prefix. Invalid observations must
+     * not silently lend the previous valid fire to a later source job. */
+    timing.last_fire=(ws63_source_release){.serial=timing.stats.seen};
+#endif
     if(!osal_in_interrupt() || !generation || !token || !due || !fired) {
         trace_increment(&timing.stats.invalid);osal_irq_restore(key);return;
     }
+#ifdef WS63_AUDIO_SOURCE_RELEASE_TRACE
+    timing.last_fire=(ws63_source_release){.due_us=due,.fired_us=fired,
+        .generation=generation,.token=token,.serial=timing.stats.seen,
+        .flags=timing.stats.seen==UINT32_MAX?3u:1u};
+    unsigned i=0;
+    for(;i<timing.first_used;i++)
+        if(timing.first_fire[i].generation==generation && timing.first_fire[i].due_us==due)break;
+    if(i==timing.first_used) {
+        if(timing.first_used<8u)i=timing.first_used++;
+        else {
+            i=timing.first_next;timing.first_next=(uint8_t)((i+1u)%8u);
+            if(timing.first_fire[i].due_us>timing.evicted_due)timing.evicted_due=timing.first_fire[i].due_us;
+            trace_increment(&timing.fire_evicted);
+        }
+        timing.first_fire[i]=timing.last_fire;
+        if(due<=timing.evicted_due)timing.first_fire[i].flags|=4u;
+    }
+#endif
     if(timing.stats.samples>=WS63_WORK_WAKE_SAMPLES) {
         trace_increment(&timing.stats.overflow);osal_irq_restore(key);return;
     }
@@ -1121,6 +1154,22 @@ int ws63_native_work_producer_owned(void)
         work.producer && work.producer_tid==osal_get_current_tid();
     osal_irq_restore(key);return owned;
 }
+#ifdef WS63_AUDIO_SOURCE_RELEASE_TRACE
+audio_result ws63_native_work_source_release_read(uint32_t generation,uint64_t due,ws63_source_release *out)
+{
+    if(!out || !generation || !due)return AUDIO_E_ARGUMENT;
+    if(!ws63_native_work_producer_owned())return AUDIO_E_CONTEXT;
+    unsigned key=osal_irq_lock();*out=timing.last_fire;
+    for(unsigned i=0;i<timing.first_used;i++)
+        if(timing.first_fire[i].generation==generation && timing.first_fire[i].due_us==due) {
+            *out=timing.first_fire[i];break;
+        }
+    out->cache_evicted=timing.fire_evicted;
+    if(timing.stats.seen==UINT32_MAX || timing.fire_evicted==UINT32_MAX)out->flags|=2u;
+    osal_irq_restore(key);
+    return AUDIO_OK;
+}
+#endif
 audio_result ws63_native_work_producer_reasons(uint32_t *out)
 {
     if(!out)return AUDIO_E_ARGUMENT;

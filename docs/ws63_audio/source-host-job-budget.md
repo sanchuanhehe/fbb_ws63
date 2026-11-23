@@ -2608,3 +2608,42 @@ node2 `13146256187e48ce171f7db7da08622f5c6ca9fc21daa68fc0f5f1f9499ba4da`保持�
 SHA256 `e4d6327caf285e6ebeebd3849bb9b1ee733dc8f48641e2d1ee9ebd663c024872`，35/35
 核对通过，只证明列举文件完整性。旧原生TX状态和质量判据仍然保留，不通过元数据
 读取成功宣称同步单播、恢复、供给或时延问题修复。
+
+### 2026-11-23 源绝对目标首次IRQ→生产任务：接续a3aea235的隔离取证实现
+
+原第二代缺少同作业的deadline IRQ，不能判定1.8～1.9ms生成等待来自定时器还是
+IRQ后的排队。已有WAKE first16是系统前缀，不能借第一代记录填第二代。内部续办、
+producer10和TX顺序等旧候选已有实板结果，本节点不重跑旧矩阵，不改生成相位、
+时隙、缓存、r1、2ms、credit、watchdog或PCM格式/标准BODY。
+
+在原ws63_native_work_observe_deadline中复用已读的generation/token/due/fired：
+固定8个不同目标的首次实际触发记录，重复挂同一过期目标时不覆盖首次。驱逐次数
+明确记录；被驱逐目标的最大due作为保守水位，再出现旧目标时加“不保证保留更早
+触发”标记。序列/驱逐计数饱和也单列。未引入PCM池、队列、任务或计时策略；每次
+timer IRQ新增最多8次键比较和一次有界40B记录，不宣称零开销或最坏响应上界。
+
+audio_pcm_endpoint_produce在原独占relay租约内，仅前4个实际源尝试、生成之前读取
+目标记录，复制到同一个ws63_source_job_sample；后续IRQ、取消和新Host发布不重读
+并替换该作业的起源。元数据读取失败不改变提交或协议结果。原Host、STOP/security、
+窗口和资源检查全部保留。退休后原source_job_report输出SOURCE_RELEASE v1，新的
+manifest明确pcm_source_release_version1；旧first16 WAKE记录、原统计及判据不改。
+
+解释器复用relay_source_evidence，严格关联parent/stream/index/ticket/post与原始
+SOURCE_JOB_SAMPLE/RELAY_JOB_SAMPLE。仅相同目标/代次、记录有效、未失去更早证据、
+触发不晚于producer入口时，分别报告due→首次触发与触发→producer入口的本机差值；
+其它generation/deadline、快照前发生的后入场IRQ、无记录、可能驱逐及饱和均独立，
+不填成0、不据邻近时间认定因果。早触发保留负偏差。所有结果仍非纯CPU/IRQ归因、
+RF、应用交付或校准E2E；SOURCE_RELEASE本身不改变任何PCM成功判据。
+
+软件验证：6项真实C ASan/UBSan/LSan通过，覆盖IRQ前缀满后继续记录、同目标重复
+arm保留首次、驱逐后不伪称首次、序列饱和、租约外拒绝、实际端点取消后原记录随同
+固定池载荷续办，以及全作业分布/core入口分账。Kernel/FSM/TCXO仍是夹具；不是新SDK
+或实板成功。10项工具测试通过，覆盖代次/目标/字段乱序、缺失/重复/错误、早触发、
+入场后IRQ、驱逐/饱和及旧版本不增加要求。初次未登记CMake目标、测试漏预算宏及
+夹具字段顺序错误的输出保留于source-release-software-20261123-r1，不改成通过。
+
+下一直接两SDK构建/实际链接和内存检查，冻结单候选两角色各1轮、每端两段名义3s
+源、40s仅UART观察、0retry/首真实故障即停；补齐当前源首部释放来源，不再追加同类
+纯软件组合替代设备验证。候选以同一正式320B/10ms/加密323B BODY和原协议参数运行。
+暂不动309/E310，RF/唯一TX-RF-RX仍0。两角色均有资源退休后才接续供给/准入修复，
+不把本诊断当恢复或音频目标完成；既定高格式低时延、AUTO和M0～M5仍ACTIVE。
