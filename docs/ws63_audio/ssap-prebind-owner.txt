@@ -1,3 +1,11 @@
+输出策略候选SDK/冻结：f4cd0eae两端SDK完成，实际源484 C/H和manifest完整通过，
+server27个DISC call-site检查含真实report->osal_printk及handoff不打印。typed server2/
+handoff2的实际采集准入model-stop到达Session，无设备动作。冻结device-server-query
+v4：仍client301/server305与物理交换各1轮/40s/源0/RF0/0retry/首实际故障停止。
+当前4642ea83两板全部custody/native/watch已点检静止，CPU恢复；不补跑原r1失败矩阵。
+本批唯一策略变化是server同步输出推迟；错误分支计数只在原错误处追加，slot/PHY/
+cache/r1/2ms/credit不变。未执行的硬件还不能称降低迟到或解决所有入口压力。
+
 下一软件节点：server诊断延后（实板待验证，原两轮不重跑）
 
 仅DEVICE_SERVER将DISCOVERY SCOPE/TIME/LOCAL和handoff输出移到原正常END/stage98，

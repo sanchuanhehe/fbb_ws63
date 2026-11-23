@@ -1,3 +1,10 @@
+device-server-query.json v4冻结f4cd0eae退休后server诊断，typed server2/native handoff2，
+实际SDK源484 C/H一致，保持4槽和协议/无线/cache/r1/2ms/credit。两个固定物理映射
+各1轮/40s/0PCM源/0RF/0retry，首真实故障停止；原同槽修复矩阵PASS/FAIL均保留。
+源码策略仅移出活动链路打印，三类溢出另有错误处计数。执行既有flash/campaign会
+烧写/nRESET301/305并保留候选；不操作309/E310。配置与只读观察不操作设备，详
+上级README/ssap-prebind-owner.txt；原始证据ssap-server-output-hardware-20261123-r1。
+
 device-server-query.json v3冻结SSAP同槽转交修复4642ea83，r2两端SDK/manifest/组件
 源一致。两个物理client/server映射各1轮/40s UART/0PCM源/0RF/0retry，首实际故障
 停止，必须新TM_HANDOFF_RETIRED与原能力查询/正常退休共同通过。配置本身无设备
