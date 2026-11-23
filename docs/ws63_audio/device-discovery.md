@@ -1,3 +1,25 @@
+2026-11-23 本节点封存/状态：结果提交513bb75c，生产候选0bf11df9；fixed r2仅第1槽
+(client301/server305)实际通信，40.184037s观察、0PCM源/0RF/0唯一RF包关联，整轮FAIL，
+第2槽未执行。发现/真实parent/radio terminal+remove交接有证，SSAP能力查询因共享
+四槽嵌套转交耗尽未完成，不构成发现后PCM或第三方通过。5控制/平台C、原nativeSSAP
+模型及24工具通过；单独KNOWN_FAILURE反例重现QUEUE_FULL，不是修复通过。
+两端失败退休/只读native/watch/HCI点检通过并恢复CPU。当前保留client301/server305
+query候选；301完整1572864B应用+擦除填充回读匹配，305SWD parity错误只得110592B
+匹配前缀，完整r3回读未完成。该readback工具CPU_running=false指缺证，不是停机；
+随后串行只读status确认两板running，未做大读或通信重试。309/E310未操作。
+
+原始证据统一index覆盖6288文件469400222B，SHA-256：
+2e34b49b39eba9345ba0438e9d639284af9dba3d2e1e706288e29db3a9be81c3
+路径artifacts/ws63-audio/device-server-hardware-20261123-r2/evidence-index.json，
+verify_evidence完整通过。复现只读完整性：
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/device-server-hardware-20261123-r2/evidence-index.json
+历史FAIL、首次capture拒绝/watch遗留、完整读回失败均保留；不在封存目录重新执行
+烧写/campaign/快照driver。formal --query-campaign对真实FAIL应继续返回失败。
+最后工作树仅原.gitignore与20个tools/iso_probe未提交，.gitignore SHA仍
+23be603409606b4f336fab984ade6214ad5880054b078257c8bb4dac3cfc2581；未推送/改历史。
+下个具体实现是TM所有权两阶段转交，非扩池/移r1/放宽准入；本批停止不补跑。
+原PCM质量/高格式低时延/AUTO/安全恢复/普通SLE/第三方/长测/M0～M5继续ACTIVE。
+
 ## 2026-11-23 有界实板结果与SSAP转交缺口
 
 2026-11-23 接续标准广播已知对端：生产代码0bf11df9（此前3c27153f、1b35049b；采集
