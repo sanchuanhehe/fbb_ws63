@@ -2647,3 +2647,20 @@ arm保留首次、驱逐后不伪称首次、序列饱和、租约外拒绝、�
 纯软件组合替代设备验证。候选以同一正式320B/10ms/加密323B BODY和原协议参数运行。
 暂不动309/E310，RF/唯一TX-RF-RX仍0。两角色均有资源退休后才接续供给/准入修复，
 不把本诊断当恢复或音频目标完成；既定高格式低时延、AUTO和M0～M5仍ACTIVE。
+
+aea0acc6两SDK已完成，最终链接见source-release-sdk-20261123-r1；481个C/H源快照
+均与该提交逐字节相同，生产仅4文件变化。Controller/Host档案成员payload均与原
+direct-shape候选一致。三处DWARF实际ws63_source_job_sample均200B，避免不同翻译
+单元的条件结构布局不一致。SOURCE_RELEASE实际producer入口/生成前复制/独占租约/
+冷输出边界均有sized ELF证据；它不是完整CFG、RTOS或定时性能证明。
+所选静态SRAM输入172922B/RW166352B（比原各+976B），heap arena185936B，OPEN所选
+2912B、prepare SRAM代码6542B不变；不是完整RAM/动态峰值/IRQ栈上界。两端签名SHA为
+node1 `732ac935b644402ccc2a918b9ad86129f42e6ff7e98cc85fc631bbf138176b5e`、node2
+`9f3330e760d08007c6ef1460394eb0796e4ca1998cbf0ee6ec5ed3e1f914925d`。
+烧录/逐字节回读仍只覆盖[0x230000,0x3db000)，两端4MiB原始备份哈希与双读证明已复核。
+首次冻结因备份base是字面串0x200000、与整数直接比较而退出；保留失败说明，按原始
+字段编码解析后继续，原栈审计仅在全部输入SHA相同后复用，没有重跑或弱化设备门槛。
+preflight两端原13资源0、公开池/credit和worker退休、CPU恢复。正式冻结配置
+tools/ws63_audio/configs/pcm-source-release.json：先G301/T305，再G305/T301；两端各两
+段名义3s源/40s仅观察，固定2轮、0retry、首真实故障即停。首触发缺失/驱逐保持未知，
+不借元数据齐全替代原正式交付、消费、生命周期或资源判据，质量FAIL继续保留。

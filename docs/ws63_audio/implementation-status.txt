@@ -1,3 +1,11 @@
+当前节点 2026-11-23：aea0acc6源释放关联已双SDK/最终ELF核对，固定两角色待执行。
+481 C/H一致、Controller/Host成员payload不变、三处作业结构均200B；6 C/10工具分账。
+静态SRAM输入172922/RW166352（+976B）、heap185936，所选OPEN2912/prepare6542不变，
+非完整RAM/IRQ栈/WCET。configs/pcm-source-release.json冻结G301/T305→G305/T301各1轮，
+两段名义3s源/40s仅观察/0retry/首真故障即停；应用仍[230000,3db000)，原备份SHA复核。
+preflight两端资源静止/CPU恢复，下一直接实际烧录/取证，不追加软件变体；原质量FAIL
+和全部高格式低时延/AUTO/M0～M5要求不变。本节点尚无新传输/RF通过结论。
+
 当前节点 2026-11-23：源目标首次IRQ→producer关联的软件节点完成，待SDK/固定实板。
 接a3aea235，原WAKE系统前缀不足以解释第二代1.8ms等待；新增固定8个timer目标首次
 记录及明确驱逐/饱和，前4源作业在生成前复制到原relay note，取消后仍保留原身份。

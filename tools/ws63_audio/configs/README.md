@@ -580,3 +580,11 @@ Manifest,archive member identity,actual ELF edges and application range pinned;
 software equivalence is not hardware quality. Config itself does not operate
 hardware;existing serial_flash writes application and control_campaign resets
 and runs boards. See source-host-job-budget.md for evidence and remaining scope.
+`pcm-source-release.json` freezes the 2026-11-23 finite source first-deadline-IRQ
+diagnostic: one image pair, G301/T305 then G305/T301, two nominal3s source streams
+per endpoint and40s UART observation. Zero retries; original native/map/content/
+resource/image/TaskCB gates and first-real-fault stop remain. This does not waive
+PCM quality or prove wake causation. Inputs include exact source, ELF/firmware,
+archive and audit hashes. Existing build/flash/control_campaign/snapshot tools
+are reused; executing the frozen hardware recipe burns application flash and
+uses nRESET on authorized301/305. Offline config/readers do not access hardware.
