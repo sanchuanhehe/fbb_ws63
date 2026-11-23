@@ -2932,3 +2932,98 @@ cutoff前/等于/之后、选择中长等待、零/逆序时钟，确认已过�
 双SDK/原生和内存检查、固定两角色各一轮有限实板（每端两段名义3s、40s只观察、
 0retry、原native/content/map/resource故障门保留），不以本检查代替完整预算和性能修复。
 保持cache/r1/2ms/credit/PHY/时隙与高格式低时延/AUTO/M0～M5不变，goal ACTIVE。
+
+### 2026-11-23 选择结束期限检查：双SDK与固定两角色实板完成，质量仍FAIL
+
+代码e71a539a6492fb5dae3b5b99d76be3c9d436d344，冻结
+25e65af155d1182fb2fbdd32dd2ca8c412342f35；配置
+tools/ws63_audio/configs/pcm-selection-freshness.json。不是再次调整周期、优先级或复制顺序：
+只修复前述已选窗口关闭后仍进入publisher的具体缺陷，沿用原selected读钟和窗口。
+两SDK分别92.39/96.88s退出0；483 C/H快照与代码提交一致，仅四个生产C/H改动，
+Controller/Host成员payload不变，三处真实作业类型均224B。所选静态SRAM173538B、
+RW166968B（各比上一候选+16B），heap arena185328B，所选OPEN2912B、prepare SRAM
+代码6542B不变。不是完整RAM、动态峰值、嵌套IRQ栈或WCET上界。
+
+固定G305/T301→G301/T305各1轮，0retry，实际2/2完成后没有追加；每端两段名义3s源，
+每轮40s仅UART观察。应用写入/全范围读回仍[0x230000,0x3db000)，备份身份已核，
+未写启动器/校准/NV/eFuse。用户已明确301/305/309可烧写并保留候选，本轮只操作301/305。
+
+| 轮次/方向 | 对端源实际生成 | 本端正式有效回调 | 本端数字消费 |
+|---|---:|---:|---:|
+| 1 T301→G305 | 597 | 177 | 177 |
+| 1 G305→T301 | 608 | 457 | 457 |
+| 2 T305→G301 | 600 | 463 | 463 |
+| 2 G301→T305 | 604 | 227 | 227 |
+
+2409生成=1391安全退休UNCONFIRMED+1005本地EXPIRED+13其它本地失败；TX成功完成与
+取消均0。1324正式=1324消费，1008补零，内容/重复错误计数0。32个正式回调CRC32按
+既定320B LE16 ramp独立重算一致；不是RF CRC/MIC或所有1324帧的完整原始载荷捕获。
+补零仍未逐帧全部归因，差额不统一叫空口丢失；这些含启停边界的短测不作稳态交付率。
+八段源实际首末跨度2987204～3039934us，逐段值保存于hardware-accounting.json。
+
+8次正常DRAIN均非空，22尾帧全部消费，尾取消/过期0。STOP保留同通道再次START、
+最终RELEASE、原13资源0/公开池0/credit2和crypto worker退休通过原检查；整应用、
+SRAM、dispatch表、TCM/注册槽读回及两次一致性TaskCB25/11/BT1核对通过。结束保留
+G301/node2、T305/node1的e71候选。不是1000次启停或异常自动恢复验收。
+
+两端轮1各638、轮2各632原生事件，共2540均NORMAL；原首事件live map/phase检查
+通过。两轮原冻结分析器重放exit1、JSON与原control-result完全相同，原整体质量
+均FAIL。诊断安全门满足只允许完成预定角色矩阵，不豁免质量/时延判据。
+
+新SERVICE_SELECTION_FRESHNESS只保留各板最后stream2，不能外推到全部八段源：
+
+| 轮次/板角色 | checked | 选择结束超窗late | invalid/saturated |
+|---|---:|---:|---:|
+| 1 T301 | 138 | 31 | 0/0 |
+| 1 G305 | 282 | 14 | 0/0 |
+| 2 T305 | 275 | 6 | 0/0 |
+| 2 G301 | 217 | 60 | 0/0 |
+
+四份scope共912次检查、111次late，均按accepted+publish_refused+late+invalid对账。
+该111只是stream2分账，不是1005次全流EXPIRED的完整原因拆分；新拒绝也不是接收成功。
+有界拒绝前缀中，以下三例按parent/stream/ticket/slot连接原receipt、frontier、reject
+及native缺席记录；均observed尚在窗口内、selected已过cutoff，stage2/flags3/result-8，
+native read=-3且全部native身份/时刻为0。证明此路径没有继续进入publisher/native。
+
+| 轮次/板/ticket | target | observed | cutoff | selected | 选择结束超窗µs |
+|---|---:|---:|---:|---:|---:|
+| 1 T301/301 | 331 | 6513011 | 6513333 | 6513896 | 563 |
+| 2 T305/406 | 430 | 7479622 | 7479990 | 7480472 | 482 |
+| 2 G301/307 | 330 | 9737593 | 9737789 | 9738575 | 786 |
+
+这些数值是同板TCXO软件边界，非物理r1/空口/纯CPU时长。旧SERVICE_REJECT渲染在
+flags3时将target/after/through打印为0；原C已经保存选择窗口，真实target/cutoff用
+SERVICE_SDU_RECEIPT取得，不把渲染0误判成未分配窗口，也未中途修改旧输出契约。
+zero_last.counter仍依赖flags4，不能据本轮声称全部补零逐帧闭环。
+
+结论限于修复并实测证实这处“选择后再检查期限”的行为。没有交替原版/修复版性能
+对照，不能把1324相对旧1305的差额归因于本修复；其它本地EXPIRED、任务/IRQ等待及
+旧RX0/CANCEL27仍独立未结案。本轮未复现旧故障不等于根因修复。下一沿同帧证据继续
+源→Host选择/发布与业务planner的实际预算闭环；不移动r1/2ms、不改缓存/credit/时隙，
+不以追加微优化候选替代根因验证。高格式低时延/AUTO、安全恢复、普通SLE、角色长测
+及M0～M5继续未完成，goal ACTIVE。309/E310/LA/I²S/第三方本轮未操作或执行；新RF
+CRC包数及唯一TX-RF-RX关联均0，校准E2E未验证。
+
+软件2项实际C消毒器、55工具测试、两SDK、2轮实板分别报告；软件时钟/Controller/
+publisher仍有夹具。四旧receipt JSON结果不变。保留初始CMake目标未生成、旧fixture
+字段错误及本次accounting脚本不完整字段列表错误，修正脚本后原UART/FAIL不变。
+
+证据根artifacts/ws63-audio/selection-freshness-hardware-20261123-r1：
+hardware-accounting.json含总账/32CRC/三例逐帧窗口；hardware-closeout.json保留方向、
+逐流、STOP与重放；review-{01,02}.json保留原门槛及新scope。两轮各126份冻结读者与
+e71提交的工具逐字节一致。原固件、UART、编排及失败输出全部保留，索引2640文件/
+269914519字节；110个派生缓存、索引自身及后生成核验文件明确排除。
+索引SHA-256：e0a7718b8f806053b01fea24ebf20e9b2db0b164e62547459973235fbcc7924f。
+只证明列出文件完整，不证明全部观测覆盖或标准互通。
+
+node1签名固件8663e24d2e4dc0caa7c156d2b00f4ed3b863c0173420cdd86a052a13a20f3b7c；
+node2为ed9a8ef9422746ad0d4e4f62f8d97bdf3667ea65ecf2f83a01c2ba674be7cb14。
+SDK完整argv在selection-freshness-sdk-20261123-r1/processes.json；已结束的硬件矩阵
+不自动重跑。仓库根只读复现（不烧录/复位）：
+
+```sh
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/selection-freshness-hardware-20261123-r1/selection-freshness-evidence-index.json
+python3 artifacts/ws63-audio/selection-freshness-hardware-20261123-r1/accounting-driver.py
+```
+
+后者只重写派生JSON，总账由原日志、冻结读者与代码提交身份核对；重算后再次核索引。

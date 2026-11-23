@@ -1,3 +1,16 @@
+当前节点 2026-11-23：e71a539a/冻结25e65af1选择结束期限检查已完成双SDK与两角色2/2实板。
+G305/T301→G301/T305各1轮、0retry；每端两段实际源首末跨度2.987204～3.039934s，40s
+仅观察。2409生成=1391退休UNCONFIRMED+1005本地EXPIRED+13其它失败；1324正式=1324
+消费，1008补零，bad/duplicate0，32回调CRC独立匹配。8 DRAIN/22尾帧全消费，2540原生
+事件NORMAL，STOP复用/RELEASE/资源/credit/整映像/TaskCB核对通过；两轮原质量均FAIL。
+四份最后stream2新scope共912检查/111选择后超窗，invalid/saturated0；不代表全部八段。
+三例同ticket窗口证实SELECT超窗后未进native；不是全部EXPIRED或旧RX0/CANCEL27根因。
+未改cache/r1/2ms/credit/无线参数，无性能A/B、RF或校准E2E结论；保留G301/node2和
+T305/node1候选。2实际C/55工具/两SDK/实板分别报告；详source-host-job-budget.md最新
+结果与selection-freshness-hardware-20261123-r1封存索引。下一继续源→Host选择/发布
+预算和planner闭环；高格式低时延/AUTO/安全恢复/SLE/长测及M0～M5 goal仍ACTIVE。
+
+历史软件节点（以下待验证状态已由上面的实板结果接续）：
 当前节点 2026-11-23：选择后新鲜期限检查已修复（SDK/硬件待验证）。
 T301历史ticket304选择完成已超cutoff517us仍进入publisher；现在复用已有selected读钟，
 已超窗或零/逆序时钟在SELECT阶段拒绝，保持原target/receipt及native最终复核。新scope
