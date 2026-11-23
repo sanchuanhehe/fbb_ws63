@@ -570,3 +570,13 @@ remain,first fault stops later rounds;B also requires actual cold getter and
 postflight TaskCB10/11/BT1 plus image readback. No RF/309 or response/WCET proof.
 Config itself only describes inputs; `control_campaign.py` resets/runs devices,
 `serial_flash.py` writes the authorized application. See source-host-job-budget.md.
+
+`pcm-direct-phase-shape.json`: B G301/T305,A G301/T305,A G305/T301,B G305/T301,
+fixed BAAB/zero retry,two nominal3s sources per endpoint,40s UART observation.
+A exact IRQ-baseline images,B exact direct-field shape images. Both keep
+producer25/Host11/BT1 and all media/radio/timing/credit policies. First real
+native/map/core/resource/image/priority fault stops later rounds. No RF/309.
+Manifest,archive member identity,actual ELF edges and application range pinned;
+software equivalence is not hardware quality. Config itself does not operate
+hardware;existing serial_flash writes application and control_campaign resets
+and runs boards. See source-host-job-budget.md for evidence and remaining scope.

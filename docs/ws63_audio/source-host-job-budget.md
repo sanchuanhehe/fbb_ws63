@@ -2451,3 +2451,23 @@ sized owner/callback审计传播；默认false保留旧证据合同，不删除�
 新旧目标不能相互冒用、错误地址/读取伪装call/非bool均拒绝。144相关工具测试及
 原失败ELF完整service timing/owner重审通过；纯生产C/H未再改变。之后r2新目录完成
 两SDK，不覆盖r1。当前尚未烧写，不把reader修正当硬件验收。
+
+0d4a1742后的两份r2 SDK全部最终审计通过，生产C/H快照各480份匹配。与旧IRQ A
+源码还存在此前默认OFF的priority分支及FAULT注释差异；本次选项全部相同、priority
+开关为0，实际创建参数25/11由最终指令审计，后续TaskCB再核对BT1。实际整改是wire
+schema纯比较与BODY wrapper；未把原始C/H差异数量伪称只有2文件。
+Controller/Host每个archive成员payload与A相同。组件SRAM输入171946B/RW165376B、
+OPEN所选2912B、heap arena186912B、prepare SRAM6542B保持。新sized函数shape32B/
+直接matcher136B/compare_fields88B/required_counts52B，入口帧分别0/32/48/0B；
+所选热路径已无encode调用，ROM子调用/抢占/完整栈/WCET没有据此证明。
+B sign node1 c13e75b2117065473d397090d5f802bd84d96410cf3ce74dce281d25aa6f9ad8，
+node2 13146256187e48ce171f7db7da08622f5c6ca9fc21daa68fc0f5f1f9499ba4da，
+应用写入仍[0x230000,0x3db000)。见direct-shape-20261123-r1的SDK-final-ELF及两份
+实际sized指令记录，不把manifest或CPU内存比较当RF证据。
+
+预注册pcm-direct-phase-shape.json：B G301/T305、A G301/T305、A G305/T301、
+B G305/T301固定4轮（BAAB），每端两段名义3s源/40s观察/0retry。B不用上轮producer10
+候选；两臂均25/11/BT1，cache60ms/r1/2ms/credit2/PHY/slots/源phase保持。首次真实
+原生/map/core/资源/代码或TaskCB异常停止后续，所有质量FAIL保留。旧priority第4轮
+仍未执行，本矩阵不是补跑。退休后原完整应用/SRAM/dispatch/TCM/TaskCB/credit复核；
+原备份、授权和恢复边界不变，309/E310不参与。硬件结果将在执行后另列。
