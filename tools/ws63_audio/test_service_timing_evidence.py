@@ -491,6 +491,8 @@ class ServiceTiming(unittest.TestCase):
         names=list(dict.fromkeys(n for p in pairs for n in p));addresses={n:0x1000+i*0x100 for i,n in enumerate(names)}
         raw='\n'.join(f'{addresses[n]:08x} <{n}>:\n'+''.join(f' {addresses[n]+4*i:x}: 000000ef jal ra,{addresses[t]:x} <{t}>\n' for i,(c,t) in enumerate(pairs) if c==n)+' 0: 00008067 ret\n' for n in names)
         self.assertTrue(all(linked_service_timing(raw)['checks'].values()))
+        self.assertTrue(all(linked_service_timing(raw,direct_shape=True)['checks'].values()))
+        with self.assertRaises(ValueError):linked_service_timing(raw,direct_shape=1)
         self.assertTrue(all(linked_service_timing(raw,True)['checks'].values()))
         # New builds must prove the addressed ownership wrapper/metadata path;
         # selecting the new contract must not silently accept a legacy edge.

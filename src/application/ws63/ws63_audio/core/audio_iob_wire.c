@@ -33,6 +33,40 @@ static const field terminate[]={F(logical_id,24,0xffffff),F(reason,8,255)};
 #undef F
 #undef R
 
+static int required_counts(uint16_t opcode,const audio_iob_wire *v)
+{
+    if(opcode!=AUDIO_IOB_PARAMETERS_RSP &&
+       (!v->first_max_time || !v->second_max_time ||
+        !v->first_new_packets || !v->second_new_packets))return 0;
+    return opcode!=AUDIO_IOB_ESTABLISH || (v->first_flush && v->second_flush);
+}
+
+static int compare_fields(const audio_iob_wire *a,const audio_iob_wire *b,
+    const field *f,size_t count,int compare,int *different)
+{
+    for(size_t i=0;i<count;i++) {
+        if(f[i].offset==sizeof(*a))continue; /* codec writes reserved zero */
+        uint32_t x,y;
+        memcpy(&x,(const uint8_t *)a+f[i].offset,sizeof(x));
+        memcpy(&y,(const uint8_t *)b+f[i].offset,sizeof(y));
+        if(x>f[i].max || y>f[i].max)return 0;
+        if(compare && x!=y)*different=1;
+    }
+    return 1;
+}
+audio_result audio_iob_wire_establish_phase_match(const audio_iob_wire *a,const audio_iob_wire *b)
+{
+    if(!a || !b)return AUDIO_E_ARGUMENT;
+    int different=0;
+#define SAME(part,cmp) do { if(!compare_fields(a,b,part,sizeof(part)/sizeof(part[0]),cmp,&different))return AUDIO_E_DATA; } while(0)
+    SAME(ids,1);SAME(instant,0);SAME(timing,1);SAME(slot,1);SAME(tail,1);
+#undef SAME
+    /* Validate all fields before reporting a legal mismatch, just as both
+     * full encodes preceded the old byte comparison. Invalid wins over diff. */
+    if(!required_counts(AUDIO_IOB_ESTABLISH,a) || !required_counts(AUDIO_IOB_ESTABLISH,b))return AUDIO_E_DATA;
+    return different?AUDIO_E_UNSUPPORTED:AUDIO_OK;
+}
+
 size_t audio_iob_wire_size(uint16_t opcode)
 {
     switch(opcode) {
@@ -88,10 +122,7 @@ static int transfer(uint16_t opcode,const audio_iob_wire *v,audio_iob_wire *deco
         PART(timing);
         if(opcode==AUDIO_IOB_ESTABLISH) { PART(slot); } else { PART(tag); }
         PART(tail);
-        if(opcode!=AUDIO_IOB_PARAMETERS_RSP &&
-           (!v->first_max_time || !v->second_max_time ||
-            !v->first_new_packets || !v->second_new_packets)) return 0;
-        if(opcode==AUDIO_IOB_ESTABLISH && (!v->first_flush || !v->second_flush)) return 0;
+        if(!required_counts(opcode,v))return 0;
     }
 #undef PART
     return bit==audio_iob_wire_size(opcode)*8;

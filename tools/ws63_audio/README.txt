@@ -9418,3 +9418,12 @@ Do not rerun archived hardware drivers in-place or append retries to old plans.
   CONTROL_TIMEOUT_RESULT。无pending时FAULT opSTOP是通知回退，不是STOP请求。
   不与source-prefix-budget/peer模式混用，不改旧JSON/验收；缺证据失败/UNKNOWN。
   依赖Python3标准库和现有本地观察器；单板时刻不推导跨板时间或空口原因。
+
+周期BODY phase形状直接检查（2026-11-23）
+  同一wire schema逐字段验证/比较，替换数据热路径两次ESTABLISH序列化。
+  不是跨帧验证缓存；原accepted56参数/安装检查及全部运行资源检查继续执行。
+  构建无新增开关，build_audio对新SDK审计cutover_shape→direct matcher；旧审计
+  linked_service_timing默认保持旧边，仅显式direct_shape=True选新边。
+  ctest --test-dir BUILD -R 'iob_establish_direct_phase_schema|standard_BODY_cutover'
+  输入为实际C/固定种子；测试不操作设备。日志和SDK/实板阶段分开，详
+  docs/ws63_audio/source-host-job-budget.md。软件等价不证明板端时序收益。

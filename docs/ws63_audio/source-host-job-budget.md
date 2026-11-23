@@ -2409,3 +2409,38 @@ M0～M5仍ACTIVE。保留`.gitignore`和20个iso_probe外来文件，不纳入�
 复现构建使用各manifest.driver_command.argv；正常campaign/serial_flash及只读快照
 入口仍复用正式工具，精确固定控制参数见上述Git配置，原执行recipe/命令在索引内。
 不自动重跑已停止的第4轮；后续任何新实验另冻结范围和停止条件。
+
+## 2026-11-23：周期BODY切换检查直接比较同一标准schema（软件节点）
+
+接续1329f254确认的RX watchdog与G末代304尝试/48接受/256本地拒绝，先核对无活动
+实验及既有工作。不是重跑85825ae1的字节片段codec实验：旧codec优化仍保留，本次
+只移除数据热路径为了比较phase形状而做的两次报文序列化。
+
+ws63_service_update_submit_periodic在已绑定的正常切换timeline上，每帧进入
+ws63_service_timed_sdu::cutover_shape；旧路径先编码old56B，再用update_phase_match
+编码new56B并比较除instant外所有字节。现新增
+`audio_iob_wire_establish_phase_match(before,after)`，直接使用codec的ids/instant/
+timing/slot/tail同一字段表，每次检查两个值的完整编码范围及mandatory counts，再比较
+除instant外所有ESTABLISH字段。不使用跨帧缓存，不增加任何会话状态/队列/PCM副本。
+非法值优先DATA、合法差异UNSUPPORTED、仅instant变化OK，与原双编码路径等价。
+未编码成员tag/update_offset/logical_id/reason继续忽略；reserved由codec固定零。
+
+旧`audio_iob_update_phase_match(accepted56,candidate)`不改，service参数接受/native
+安装仍用原始accepted字节检查；没有把原始字节中的reserved或旧事务身份检查删除。
+BODY wrapper仍检查before指针/old_origin/after存在，几何、源receipt、native group、
+任务时钟、父身份/安全、cutoff/MIC/EM/credit和真实退休原路径不动。不修改320B、
+A/R、phase、r1/2ms、cache、PHY或优先级。新matcher输入必须由既有串行owner保持
+稳定，与旧编码调用相同；不引入无保护全局static或跨事件借用。
+
+实际C：所有C成员逐位、两输入及20000固定种子coupled变化与旧双编码oracle逐项
+一致，包含未使用字段、instant边界、深层非法字段覆盖早期合法差异、必需计数零、
+失败不改输入。实际BODY/cutover→既有native TX的两方向、MIC0/4、旧/新轴、取消/
+过期、完整wire及核心回归共13项ASan/UBSan/LSan通过；allocator/时钟/native函数在
+这些host组合中仍是夹具，不称原厂指令或空口成功。134相关工具测试通过。
+
+构建工具仅为新SDK选择直接matcher调用审计；旧linked_service_timing默认和旧
+观察器/质量判据保持，显式typed direct_shape选择新边。尚未测得单独成本或硬件
+收益，不能因删除两次编码就称已解决1s缺流或预算达标。下一两SDK/最终ELF冻结，
+按固定两角色原版/候选对照执行，优先保持原Host11/producer25/BT1；上一priority
+第4轮继续未执行，本次是不同纯计算整改，旧全部FAIL保留。
+原始输出`artifacts/ws63-audio/direct-shape-20261123-r1/`；总体M0～M5 ACTIVE。

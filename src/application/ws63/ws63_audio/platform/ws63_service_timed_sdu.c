@@ -10,10 +10,7 @@ static __attribute__((noinline)) audio_result cutover_shape(const audio_iob_coll
     const audio_iob_wire *w,uint64_t origin)
 {
     if(t->before!=w || t->old_origin!=origin || !t->after)return AUDIO_E_ARGUMENT;
-    uint8_t accepted[56];size_t n=0;
-    audio_result r=audio_iob_wire_encode(AUDIO_IOB_ESTABLISH,w,accepted,sizeof(accepted),&n);
-    if(r!=AUDIO_OK || n!=sizeof(accepted))return AUDIO_E_DATA;
-    return audio_iob_update_phase_match(accepted,t->after);
+    return audio_iob_wire_establish_phase_match(w,t->after);
 }
 #endif
 /* No new queue/pool/copy. This borrowed join exists only on the serialized

@@ -503,7 +503,8 @@ def runtime_time_observation(data,parent,generation):
         exercised=exercised,observation_pass=bool(exercised and s['clock_errors']==c['invalid']==0),full_acceptance=False)
 
 
-def linked_service_timing(assembly,source_budget=False,projected_context=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,radio_anchor=False,*,media_update=False,retirement_join=False,receipt=False,body_periodic=False,symbols=None,ready_project=False,rx_clock_trace=False,rx_clock_budget=False,rx_controller=False):
+def linked_service_timing(assembly,source_budget=False,projected_context=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,radio_anchor=False,*,media_update=False,retirement_join=False,receipt=False,body_periodic=False,symbols=None,ready_project=False,rx_clock_trace=False,rx_clock_budget=False,rx_controller=False,direct_shape=False):
+    if type(direct_shape) is not bool:raise ValueError("typed direct shape selection required")
     bodies={}
     for address,name,code in re.findall(r'^([0-9a-f]+) <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S):
         bodies.setdefault(name,[]).append((address,code))
@@ -591,7 +592,7 @@ def linked_service_timing(assembly,source_budget=False,projected_context=False,r
                 body_accepted_axis='ws63_service_update_submit_periodic ws63_native_iob_update_timeline',
                 body_cutover_bridge='ws63_service_update_submit_periodic ws63_service_timing_submit_periodic_cutover',
                 body_same_bridge='ws63_service_timing_submit_periodic_cutover ws63_service_timing_submit_periodic',
-                body_shape_recheck='cutover_shape audio_iob_update_phase_match')
+                body_shape_recheck='cutover_shape '+('audio_iob_wire_establish_phase_match' if direct_shape else 'audio_iob_update_phase_match'))
     if ready_project:
         if not body_periodic or not receive_budget:raise ValueError('ready projection requires budgeted BODY')
         required['rx_actual_projection']='resolve_receive ws63_service_timing_project'

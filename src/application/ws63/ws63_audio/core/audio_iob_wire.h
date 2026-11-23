@@ -38,6 +38,12 @@ audio_result audio_iob_wire_decode(uint16_t opcode, const uint8_t *payload,
     size_t length, audio_iob_wire *out);
 audio_result audio_iob_wire_encode(uint16_t opcode, const audio_iob_wire *value,
     uint8_t *payload, size_t capacity, size_t *written);
+/* Both ESTABLISH values must encode legally. Compare every encoded field
+ * except instant, using the SAME schema as the codec; non-ESTABLISH members
+ * (tag/update_offset/logical_id/reason) are ignored. No encoding, mutation or
+ * cross-call cache. Pure shape check only, not update/instant/live admission. */
+audio_result audio_iob_wire_establish_phase_match(const audio_iob_wire *before,
+    const audio_iob_wire *after);
 
 /* Parameter exchange only (0x23/0x24), with ACTUAL counts in the value:
  * REQ flush=raw+1; RSP max_time/new_packets/flush=raw+1. The raw codec above

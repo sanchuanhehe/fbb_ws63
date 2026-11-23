@@ -158,8 +158,58 @@ static void origins(void)
     assert(audio_iob_update_prepare_at(&old,0,2,AUDIO_IOB_PARAMETERS_REQ,&p,&u,&b)==AUDIO_OK);
     assert(a.last_old_group==b.last_old_group && a.effective_tick==b.effective_tick && !memcmp(&a.establish,&b.establish,sizeof(a.establish)));
 }
+/* Old two-encode/byte-compare oracle, independent of the new field scan. */
+static audio_result encoded_phase_match(const audio_iob_wire *a,const audio_iob_wire *b)
+{
+    uint8_t accepted[56];size_t n=0;
+    if(audio_iob_wire_encode(AUDIO_IOB_ESTABLISH,a,accepted,sizeof(accepted),&n)!=AUDIO_OK || n!=56)return AUDIO_E_DATA;
+    return audio_iob_update_phase_match(accepted,b);
+}
+static void check_phase_pair(const audio_iob_wire *a,const audio_iob_wire *b)
+{
+    audio_iob_wire aa=*a,bb=*b;
+    assert(audio_iob_wire_establish_phase_match(a,b)==encoded_phase_match(a,b));
+    assert(!memcmp(a,&aa,sizeof(aa)) && !memcmp(b,&bb,sizeof(bb)));
+}
+static void direct_phase_match(void)
+{
+    audio_iob_wire a=current(),b=a;
+    assert(audio_iob_wire_establish_phase_match(NULL,&a)==AUDIO_E_ARGUMENT &&
+        audio_iob_wire_establish_phase_match(&a,NULL)==AUDIO_E_ARGUMENT);
+    assert(audio_iob_wire_establish_phase_match(&a,&a)==AUDIO_OK);
+    b.instant=AUDIO_RADIO_MASK;b.tag=b.update_offset=b.logical_id=b.reason=UINT32_MAX;
+    assert(audio_iob_wire_establish_phase_match(&a,&b)==AUDIO_OK);check_phase_pair(&a,&b);
+    /* Every bit of every C member, both inputs: out-of-range, unused,
+     * instant-only and legal mismatch. Never compare native struct padding. */
+    _Static_assert(sizeof(a)%sizeof(uint32_t)==0,"wire uses uint32 members");
+    for(unsigned side=0;side<2;side++)for(size_t member=0;member<sizeof(a)/4u;member++)for(unsigned bit=0;bit<32;bit++) {
+        a=current();b=a;audio_iob_wire *v=side?&b:&a;uint32_t word;
+        memcpy(&word,(uint8_t *)v+member*4u,4);word^=UINT32_C(1)<<bit;
+        memcpy((uint8_t *)v+member*4u,&word,4);check_phase_pair(&a,&b);
+    }
+    /* Invalid later fields must win over an earlier, otherwise legal diff. */
+    a=current();b=a;b.set_id^=1;b.second_flush=0;
+    assert(audio_iob_wire_establish_phase_match(&a,&b)==AUDIO_E_DATA);
+    b=a;b.first_new_packets=0;assert(audio_iob_wire_establish_phase_match(&a,&b)==AUDIO_E_DATA);
+    b=a;b.first_max_time=0;assert(audio_iob_wire_establish_phase_match(&a,&b)==AUDIO_E_DATA);
+    b=a;b.second_max_time=0;assert(audio_iob_wire_establish_phase_match(&a,&b)==AUDIO_E_DATA);
+    uint32_t seed=0x1a2363;
+    for(unsigned i=0;i<20000;i++) {
+        a=current();b=a;
+        /* Fixed seed partial words exercise valid/invalid coupled changes,
+         * avoiding a random set_id that would reject every input early. */
+        for(unsigned k=0;k<4;k++) {
+            seed^=seed<<13;seed^=seed>>17;seed^=seed<<5;
+            size_t at=(seed%(sizeof(a)/4u))*4u;uint32_t v=(seed>>9)&((i%2)?31u:UINT32_MAX);
+            memcpy((uint8_t *)(k&1?&a:&b)+at,&v,4);
+        }
+        check_phase_pair(&a,&b);
+    }
+    puts("Phase-only full schema versus two encodes: all member bits/both inputs,20000 fixed-seed pairs,no mutation;not hardware timing proof");
+}
 int main(int argc,char **argv)
 {
+    if(argc==2 && !strcmp(argv[1],"shape")){direct_phase_match();return 0;}
     audio_iob_wire candidate=current(),saved=candidate;uint8_t accepted[56],before[56];size_t length=0;
     assert(audio_iob_wire_encode(AUDIO_IOB_ESTABLISH,&candidate,accepted,sizeof(accepted),&length)==AUDIO_OK && length==56);
     memcpy(before,accepted,56);candidate.instant^=0x3fffffffu;candidate.tag=13;

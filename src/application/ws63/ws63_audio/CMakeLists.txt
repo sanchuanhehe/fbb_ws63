@@ -797,6 +797,7 @@ if(AUDIO_SANITIZERS)
 endif()
 add_test(NAME iob_standard_update_preparation COMMAND test_iob_update)
 add_test(NAME iob_standard_update_origin COMMAND test_iob_update origin)
+add_test(NAME iob_establish_direct_phase_schema COMMAND test_iob_update shape)
 
 foreach(clock_target test_native_llcp test_native_llcp_rx_clock_trace test_native_llcp_rx_clock_budget test_native_llcp_clock_capture test_native_llcp_clock_deadline test_native_controller_clock test_native_controller_clock_source test_native_rx_pair_diag test_native_rx_last_good test_native_initial_map test_native_update_control)
     if(clock_target STREQUAL "test_native_initial_map")
