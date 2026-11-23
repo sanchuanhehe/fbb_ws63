@@ -1,3 +1,20 @@
+2026-11-23 复用既有同票窗口细分：当前首轮最后stream2仅8个可关联前缀，不能外推
+1060 EXPIRED或最坏上界。305/ticket305的clock_observed→selection_done为985us，
+其中原最大GLE IRQ区间572us、最大Controller任务区间153us，相互不重叠，并集725us；
+余260us仍未被这两段归因，不能命名纯CPU。ticket307的claim_after→observed为1130us，
+最大IRQ/任务并集735us、余395us；这里连同调用前等待，不能称锁存器等待1130us。
+两例都是取钟成功后的SELECT拒绝，不是60 CLOCK_SAMPLE中的取样失败现场。
+
+实际保存的handler=0x14d400、IRQ47，及task6/entry0x14d368/priority1，对应本机b906
+node2 ELF符号dts_osal_gle_isr、bt_thread_handle。GLE wrapper可承载多种Controller
+事件，没有证据把该IRQ直接归到某个child IOB事件、固定坏信道或RF干扰。
+原first4最大IRQ/任务记录只定位已保存区间，一般可重叠，分析采用并集而非盲加/盲减。
+backend_submit_return旧名称仍仅为结果诊断采样点，不是精确C返回时刻。
+严格原critical_path读者未修改，原质量FAIL与8条覆盖边界保留。源/.json/ELF身份在
+pcm-dispatch-coverage-software-20261123-r1/same-ticket-scheduling-review.json。
+下一源/Host闭环应显式考虑Controller占用与工作响应预算，不重复已否决的copy-first/
+扩大IRQ事务，也不移动r1/2ms/cache/credit来消除失败。新硬件0，goal ACTIVE。
+
 2026-11-23 接续观察契约更正（生产/无线参数未改）：原公开拒绝已有实际-5返回，
 不是API原因UNKNOWN；generation2/source index260，源完成较计划晚6214us，随后
 公开used2/credits0。哪个原生资源在途/已退休待收集及它和partial1的精确关联仍未知。

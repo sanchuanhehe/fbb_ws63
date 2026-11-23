@@ -1,3 +1,8 @@
+2026-11-23 离线增量已接公开拒绝记录，128工具测试/两旧UART重放通过；第一轮字段
+语义不变、第二轮仍严格FAIL，生产C/SDK/硬件新增0。NO_CREDIT已明确，原生槽状态及
+它与partial1的精确关联未证；同票样本的GLE IRQ/Controller任务占用见source-host-job-
+budget.md，不把有限样本变成全部过期/WCET结论。完整goal及质量门槛不变。
+
 2026-11-23 接续：126工具测试/两原UART离线重放完成。原公开拒绝已核实为-5
 NO_CREDIT（generation2/index260、随后used2/credits0），更正过宽UNKNOWN说法。
 严格dispatch覆盖仍失败，但新报告保留其他已证PCM/STOP/map，不改变原总FAIL。

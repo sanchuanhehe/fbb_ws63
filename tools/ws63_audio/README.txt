@@ -1,3 +1,9 @@
+显式core-dispatch版本1还有公开准入拒绝时，formal追加public_source_rejection_version1
+及public_source_rejections，复用source_rejection_observation的原有界8条读者。
+记录完整检查不等同于数据交付通过，native TX拒绝归档另行保留。旧版本/零拒绝报告
+形状不改；不按文本猜旧source的时间契约。128相关工具测试及真实UART重放均保留
+原总FAIL，无新SDK或硬件动作。说明见ssap-prebind-owner.txt。
+
 BODY离线报告的失败分项（2026-11-23）
   body_restart_evidence保留严格source_core_dispatch失败，并返回其余实际解码分项。
   仅失败路径增加checks.source_core_dispatch=false和evidence_failure version1；

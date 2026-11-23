@@ -67,6 +67,15 @@ def observation(data,build,node):
     diagnostic=diagnostic_observation(data,windows[0]['parent'] if windows else 1,build.get('pcm_rx_identity_diag_version',1))
     marker=_row(data,'BODY_RESTART','version parent completed expected body_bytes pcm_bytes period_us irq','PCM')
     end=_row(data,'END','node fault submitted received bad duplicate consumed zero irq','PCM')
+    public_rejections=None
+    if dispatch_version==1 and (b'[AUDIOPCM] SOURCE_REJECT ' in data or (end and end.get('rejected',0))):
+        # Keep public admission separate from the native TX rejection archive.
+        # This existing reader validates the bounded source identities and
+        # post-rejection snapshots; it does not assign a native slot/cause.
+        # Scope the additive fields to the explicit modern dispatch profile;
+        # older profiles have different source-time contracts.
+        from pcm_observation_evidence import source_rejection_observation
+        public_rejections=source_rejection_observation(data,observed_origin=True)
     stats=_row(data,'STATS','tx_used rx_used credits','PCM')
     copy=_row(data,'TX_COPY_SCOPE','generation checked rejected irq','PCM')
     checked=build.get('pcm_tx_checked_copy_experiment',False)
@@ -100,6 +109,7 @@ def observation(data,build,node):
     if distribution:checks['source_distribution']=distribution['observation_pass']
     if core_entry:checks['source_core_entry']=core_entry['observation_pass']
     if not dispatch['observation_pass']:checks['source_core_dispatch']=False
+    if public_rejections:checks['public_source_rejection_records']=public_rejections['pass']
     if normal_stop['selected'] or b'[AUDIOPCM] NORMAL_STOP_SCOPE ' in data:checks['normal_STOP']=normal_stop['observation_pass']
     streams=[]
     for w,rx,source in zip(windows,timing['records']['CYCLE_RX'],timing['records']['CYCLE_SOURCE']):
@@ -114,6 +124,8 @@ def observation(data,build,node):
         **({'source_distribution':distribution} if distribution else {}),
         **({'source_core_entry':core_entry} if core_entry else {}),
         **({'source_core_dispatch':dispatch} if dispatch_version else {}),
+        **({'public_source_rejection_version':1,'public_source_rejections':public_rejections}
+            if public_rejections else {}),
         **({'evidence_failure':dict(version=1,component='source_core_dispatch',
             strict_result=False,errors=dispatch.get('errors',[]),
             scope='component evidence rejected; other decoded facts are not an acceptance substitute')}

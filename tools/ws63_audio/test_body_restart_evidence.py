@@ -177,6 +177,42 @@ class BodyRestart(unittest.TestCase):
         self.assertFalse(q['checks']['source_core_dispatch'])
         self.assertEqual(q['evidence_failure']['component'],'source_core_dispatch')
 
+    def test_public_refusal_identity_remains_separate_from_native_outcomes(self):
+        from body_restart_evidence import observation
+        from test_rx_wake_drain import build as dispatch_build
+        selected=dict(dispatch_build(1),pcm_core_dispatch_version=1,
+            pcm_source_core_entry_version=1,pcm_source_distribution_version=1)
+        raw=(b'[AUDIOPCM] SOURCE_REJECT_SCOPE records=1 rejected=1 capacity=8 irq=0\n'
+             b'[AUDIOPCM] SOURCE_ORIGIN generation=2 origin_us=6489307 pending=0 waiting=0 period_us=10000 irq=0\n'
+             b'[AUDIOPCM] SOURCE_REJECT slot=0 generation=2 index=260 period_us=10000 result=-5 generated_us=9095521 attempted_us=9095527 observed_us=9095592 tx_used=2 credits=0 reference_result=-2 producer_us=0 due_us=0 irq=0\n'
+             b'[AUDIOPCM] END node=1 fault=0 submitted=597 received=382 consumed=382 zero=214 bad=0 duplicate=0 rejected=1 irq=0\n')
+        q=observation(raw,selected,1)
+        r=q['public_source_rejections']
+        self.assertEqual(q['public_source_rejection_version'],1)
+        self.assertTrue(r['pass'])
+        self.assertTrue(q['checks']['public_source_rejection_records'])
+        self.assertEqual((r['rows'][0]['generation'],r['rows'][0]['index'],r['rows'][0]['result']),(2,260,-5))
+        self.assertEqual(r['rows'][0]['nominal_to_generation_observation_us'],6214)
+        self.assertFalse(q['observation_pass']);self.assertFalse(q['full_acceptance'])
+        for bad in (raw.replace(b'SOURCE_REJECT slot=',b'MISSING slot='),
+                    raw.replace(b'credits=0',b'credits=1'),
+                    raw.replace(b'index=260',b'index=261')):
+            with self.subTest(bad=bad):
+                r=observation(bad,selected,1)
+                self.assertFalse(r['checks']['public_source_rejection_records'])
+                self.assertFalse(r['observation_pass'])
+        # Do not reinterpret historical source-clock contracts from text alone.
+        legacy=observation(raw,restart_build(),1)
+        self.assertNotIn('public_source_rejections',legacy)
+
+    def test_zero_public_refusals_keep_legacy_report_shape(self):
+        from body_restart_evidence import observation
+        raw=(b'[AUDIOPCM] SOURCE_REJECT_SCOPE records=0 rejected=0 capacity=8 irq=0\n'
+             b'[AUDIOPCM] END node=1 fault=0 submitted=597 received=382 consumed=382 zero=214 bad=0 duplicate=0 rejected=0 irq=0\n')
+        q=observation(raw,restart_build(),1)
+        self.assertNotIn('public_source_rejections',q)
+        self.assertNotIn('public_source_rejection_records',q['checks'])
+
     def test_legacy_byte_has_no_checked_marker_while_checked_requires_it(self):
         from body_restart_evidence import observation
         # Isolate this predicate without pretending the missing PCM/control

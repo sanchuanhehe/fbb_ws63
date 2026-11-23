@@ -1,3 +1,14 @@
+2026-11-23 公开准入与native拒绝分账已接报告（离线增量）
+
+仅显式pcm_core_dispatch_version1路径在出现公开拒绝时追加
+public_source_rejection_version1/public_source_rejections，复用原严格读者，不猜原生
+槽状态。checks.public_source_rejection_records表示记录完整，不表示拒绝变成接收成功。
+零公开拒绝及旧source时间契约保持原报告形状；缺行、credit账不平或源身份错误仍FAIL。
+128相关工具测试通过；新正向拒绝保留测试在ef01871b旧实际Python下失败。
+最终两旧UART再离线重放：第一轮完整JSON字段语义一致；第二轮总FAIL、core-dispatch
+失败不变，同时直接保留generation2/index260/result=-5。新硬件/SDK/固件变化均0。
+证据pcm-dispatch-coverage-software-20261123-r1/{public-source,final}/，原封存不改。
+
 2026-11-23 接续更正：公开拒绝有已保存结果，离线失败不再抹掉整板分项
 
 86a2db87之前的“公开API返回原因未知”表述过宽：原02-23121305.selected.uart.bin
@@ -13,7 +24,7 @@ pcm-dispatch-coverage-software-20261123-r1/public-rejection-correction.json。
 PCM/STOP/native/map。现在不改dispatch严格前置条件或任何媒体门槛，而在formal
 checks.source_core_dispatch显式为false，附evidence_failure version1/component/
 strict_result=false/errors，并继续保留其他分项；总formal/aggregate仍FAIL。
-有效旧报告不加字段、首轮重放JSON逐字节语义相同。第二轮保留正式186/196、消费
+有效旧报告不加字段、首轮完整JSON字段语义相同（文件格式不同）。第二轮保留正式186/196、消费
 186/196和原live map事实，同时明确297complete+1partial仍不满足严格dispatch覆盖。
 未申明却出现dispatch标记同样失败；不得据新保留的分项把原轮次升级为PASS。
 
