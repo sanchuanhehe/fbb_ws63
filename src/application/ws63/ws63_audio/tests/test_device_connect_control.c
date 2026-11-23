@@ -16,6 +16,7 @@ static unsigned irq,locks,select_calls,validate_calls,param_calls,watch_calls,co
 static unsigned prints,wakes;
 static uint64_t clock_us=1000000;
 static uint64_t validation_delay;
+static unsigned inject_pre_request,inject_in_request;
 static audio_result selected_result,validated_result,watched_result;
 static errcode_t parameter_result,connect_result;
 static ws63_discovered_peer model;
@@ -30,7 +31,16 @@ void ws63_device_discovery_connection_seen(void){assert(!locks);++foreign_calls;
 audio_result ws63_device_discovery_select(ws63_discovered_peer *out)
 {++select_calls;if(irq)return AUDIO_E_CONTEXT;if(selected_result==AUDIO_OK)*out=model;return selected_result;}
 audio_result ws63_device_discovery_validate(const ws63_discovered_peer *peer)
-{assert(!memcmp(peer,&model,sizeof(model)));++validate_calls;clock_us+=validation_delay;return irq?AUDIO_E_CONTEXT:validated_result;}
+{
+    assert(!memcmp(peer,&model,sizeof(model)));++validate_calls;clock_us+=validation_delay;
+    if(inject_pre_request) {
+        inject_pre_request=0;
+        /* The watch is owned, but the SDK connect has not been invoked. */
+        assert(device_connect.phase==3 && !connect_calls);
+        connection(17,&model.address,SLE_ACB_STATE_CONNECTED,0,0);
+    }
+    return irq?AUDIO_E_CONTEXT:validated_result;
+}
 errcode_t sle_default_connection_param_set(sle_default_connect_param_t *p)
 {
     assert(!irq && !locks && p->min_interval==80 && p->max_interval==80 && p->timeout==500 && p->scan_interval==400 && p->scan_window==400);
@@ -39,7 +49,18 @@ errcode_t sle_default_connection_param_set(sle_default_connect_param_t *p)
 audio_result ws63_native_ssap_watch_peer(const uint8_t peer[6],uint32_t gen)
 {assert(!irq && !locks && gen==generation && !memcmp(peer,model.address.addr,6));++watch_calls;return watched_result;}
 errcode_t sle_connect_remote_device(const sle_addr_t *peer)
-{assert(!irq && !locks && pcm_watch && device_connect.phase==3 && !memcmp(peer,&model.address,sizeof(*peer)));++connect_calls;return connect_result;}
+{
+    assert(!irq && !locks && pcm_watch && device_connect.phase==3 && !memcmp(peer,&model.address,sizeof(*peer)));
+    ++connect_calls;
+    if(inject_in_request) {
+        assert(device_connect.requesting);
+        uint64_t requested=device_connect.request_us;unsigned validated=validate_calls;
+        assert(device_connect_request()==AUDIO_E_STATE && validate_calls==validated && device_connect.request_us==requested);
+        connection(17,&model.address,inject_in_request==2?SLE_ACB_STATE_DISCONNECTED:SLE_ACB_STATE_CONNECTED,0,0);
+        assert(device_connect_parent(17,&mailbox.peer)==AUDIO_E_STALE && !device_connect.parent_reported);
+    }
+    return connect_result;
+}
 audio_result audio_service_properties_post_connection(uint16_t id,int connected,uint32_t gen)
 {assert(!locks && id==17 && gen==generation && (connected==0 || connected==1));++property_calls;return AUDIO_OK;}
 static void reset(void)
@@ -47,11 +68,33 @@ static void reset(void)
     memset(&device_connect,0,sizeof(device_connect));memset(&mailbox,0,sizeof(mailbox));memset(pcm_peer,0,sizeof(pcm_peer));
     pcm_watch=0;generation=7;clock_us=1000000;validation_delay=0;irq=locks=select_calls=validate_calls=param_calls=watch_calls=connect_calls=foreign_calls=property_calls=prints=wakes=0;
     selected_result=validated_result=watched_result=AUDIO_OK;parameter_result=connect_result=0;
+    inject_pre_request=inject_in_request=0;
     model=(ws63_discovered_peer){.selected_us=999000,.announce_us=998000,.generation=7,.revision=19,
         .address={.type=0,.addr={8,7,6,5,4,3}},.rssi=-50,.index=2};
 }
 int main(void)
 {
+    reset();inject_pre_request=1;
+    assert(device_connect_request()==AUDIO_E_STATE);
+    assert(!connect_calls && !device_connect.parent_seen && !mailbox.connected && !property_calls && foreign_calls==1);
+    /* A callback may be delivered synchronously inside the real SDK request.
+     * It still cannot complete the parent handoff until that request returns. */
+    reset();inject_in_request=1;
+    assert(device_connect_request()==AUDIO_OK && connect_calls==1 && device_connect.phase==4);
+    assert(!device_connect.requesting && mailbox.connected && property_calls==1 && device_connect.parent_seen && !foreign_calls);
+    assert(device_connect_parent(17,&mailbox.peer)==AUDIO_OK);
+    reset();inject_in_request=1;connect_result=43;
+    assert(device_connect_request()==AUDIO_E_DATA && !device_connect.requesting && device_connect.phase==5);
+    assert(mailbox.connected && property_calls==1 && device_connect.parent_seen);
+    assert(device_connect_parent(17,&mailbox.peer)==AUDIO_E_STALE && !device_connect.parent_reported);
+    reset();inject_in_request=2;
+    assert(device_connect_request()==AUDIO_OK && !device_connect.requesting && device_connect.phase==4);
+    assert(!mailbox.connected && mailbox.down && device_connect.parent_down);
+    assert(device_connect_parent(17,&model.address)==AUDIO_E_STALE);
+    reset();connect_result=43;
+    assert(device_connect_request()==AUDIO_E_DATA);
+    connection(17,&model.address,SLE_ACB_STATE_CONNECTED,0,0);
+    assert(device_connect.error==AUDIO_E_STATE && !device_connect.parent_seen && !mailbox.connected && !property_calls && foreign_calls==1);
     reset();assert(device_connect_request()==AUDIO_OK && device_connect.phase==4 && pcm_watch &&
         select_calls==1 && param_calls==1 && watch_calls==1 && connect_calls==1 && !mailbox.connected);
     assert(device_connect_request()==AUDIO_E_STATE && connect_calls==1);

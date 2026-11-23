@@ -1,4 +1,10 @@
-当前实板节点：2fe75027/冻结93b47b88固定两角色2/2完成，0retry，原质量均FAIL。
+当前软件节点：D1b1连接请求发布守卫已修复，旧实际C反例失败/当前3 C消毒器和18工具
+通过；SDK调用重入与SDK接受/正式父连接交接分离，阶段3未请求和阶段5拒绝回调不认领。
+未开启发现与PCM的混合构建，通用server/安全历史/同栈重开及正式PCM衔接仍未完成。
+证据device-connect-publication-software-20261123-r1，SDK/新硬件待验证；当前两板仍保留
+2fe75027，旧全部FAIL与claim等待/UNKNOWN/高格式低时延/AUTO/M0～M5继续ACTIVE。
+
+上一实板节点：2fe75027/冻结93b47b88固定两角色2/2完成，0retry，原质量均FAIL。
 2394生成=1380 UNCONFIRMED+895本地EXPIRED+119 CLOCK_SAMPLE；1279正式=消费，1098
 补零，32回调CRC/内容/重复检查分账。8正常STOP/25尾帧全消费，再次START/RELEASE/
 资源credit/整映像/TaskCB/CPU通过，2550 NORMAL不是空口成功证明。保留G301/T305。

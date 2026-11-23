@@ -1,4 +1,50 @@
-2026-11-15 范围接续：16b2c50d的单对单无压缩PCM范围矩阵仍为当前契约，goal ACTIVE。
+## 2026-11-23 候选连接的真实请求发布边界
+
+接c3ad656e，启动时只有原.gitignore和20项iso_probe改动，无活动音频/构建/SDR进程。
+复用D1b1唯一发现/连接/SSAP所有者，不重开扫描或放开PCM混合构建。D1b1仍只到候选
+连接与能力查询；通用incoming server、配对/历史、同栈重开及通用发现后的正式PCM
+尚未完成，不能把本次守卫修复称作这些功能已打通。
+
+直接缺陷：audio_control.c::connection以phase>=3认定回调属于本次请求。phase3包括
+prebind完成后仍在候选校验的阶段，此时sle_connect_remote_device尚未调用；phase5
+却表示SDK已经同步拒绝。相同地址在这两处都可能误入parent_seen、普通连接mailbox和
+属性连接元数据。地址匹配不是请求身份，也不能拿SDK拒绝后的回调证明请求成功。
+
+修复保持单次请求、原TTL/代次/peer watch和回收边界：
+
+- 在现有静态attempt中增加requesting标量，只覆盖实际SDK调用窗口；设置/清除与phase
+  在IRQ排除内发布，SDK本身仍在锁外。重入request helper在入口即拒绝，不重新验证、
+  改写原request_us或重复发请求。
+- CONNECTED仅在phase4，或phase3且requesting时进入既有有界回调处理。校验期间及
+  同步拒绝之后的同地址CONNECTED锁存STATE，沿原发现异常通知路径报告，不发布普通
+  SSAP连接元数据；校验后最终发布守卫再次检查异常，禁止已知异常后的连接请求。
+- SDK调用中重入的合法回调仍可复制真实事实，但device_connect_parent只有在SDK接受
+  返回并发布phase4后才允许交接。若调用中出现断链或SDK随后拒绝，保留回调/mailbox/
+  watch事实供原故障清理，不伪报父连接完成或清零资源。不证明异常物理连接已退休。
+
+没有新增队列、PCM缓存、扫描/协议所有者、无线报文、逐帧日志或ISR应用逻辑；D1b1
+成功记录schema仍version2，普通固定对端/PCM编译分支不改变。后续D1→D2/安全→PCM
+必须继续处理正常server广播终止/父连接交接、已选地址鉴权与配置所有者、取消和真正
+资源静止；不能只删除现有互斥编译条件就启用。
+
+软件证据在artifacts/ws63-audio/device-connect-publication-software-20261123-r1：
+旧实际C在pre-request反例断言失败(exit134)，修复后3项相关实际C ASan/UBSan/LSan
+通过；含SDK调用中重入、重入请求零副作用、SDK拒绝、调用中断链、拒绝后迟到、错
+地址/句柄和原TTL/队列/所有权回归。原生SDK、完整control poll和radio仍是夹具边界。
+18工具测试通过；初次只读ccache构建失败及误写测试模块名的ImportError均保存，
+改为禁用cache/正确已有模块后验证，未放宽源码或验收器。SDK/实板另记，不冒充通过。
+
+```sh
+CCACHE_DISABLE=1 cmake --build /tmp/ws63-normal-stop-clang --target test_device_connect_control test_device_discovery_selection test_device_discovery_platform --parallel 2
+ASAN_OPTIONS=detect_leaks=1 ctest --test-dir /tmp/ws63-normal-stop-clang --output-on-failure -R '^(candidate_connection_actual_control_helper_and_callback|sdk_stopped_scan_candidate_identity_and_freshness|sdk_discovery_copy_enable_disable_remove_and_pressure)$'
+PYTHONPATH=tools/ws63_audio python3 -m unittest test_device_connect_evidence test_discovery_evidence test_peer_discovery_evidence
+```
+
+构建目录使用现有AUDIO_SANITIZERS=ON、clang配置；无目录时按上级README/test_host配置。
+以上命令无设备操作。当前已装机2fe75027的两角色原质量FAIL、RF/校准时延/高格式低
+时延/AUTO/安全恢复/SLE/长测及M0～M5仍未完成；本次没有将发现竞态合并为PCM迟到根因。
+
+历史范围接续：16b2c50d的单对单无压缩PCM范围矩阵仍为当前契约，goal ACTIVE。
 171c4385的两角色有限MEDIA phase/正式应用返回/STOP/退休专项证据见
 [native-update-install.md](native-update-install.md)；它不证明标准发现、第三方、单向、
 历史设备持久化或安全恢复已完成。保留已有D0/D1及固定对端回归，不重做已完成验证；

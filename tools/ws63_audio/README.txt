@@ -827,6 +827,12 @@ matching connection callback, then uses the existing real SSAP capability reads.
 It stops before CONFIGURE/OPEN/PCM. Name is not a filter or a codec claim.
 Default fixed-peer and isolated D1a entries remain separate. Generic incoming
 server connections, safe same-stack rearm, pairing/history and PCM are pending.
+The request publication guard now distinguishes a prebound watch from the SDK
+call window and an accepted request. Pre-request/refused same-address callbacks
+quarantine the attempt; SDK-call reentrancy remains supported, but cannot report
+parent handoff before SDK acceptance. No new queue or radio owner. Actual C
+counterexample/fixed sanitizer tests: test_device_connect_control; raw evidence
+device-connect-publication-software-20261123-r1. This is not PCM or hardware proof.
 
 python3 tools/ws63_audio/discovery_evidence.py SAVED_CLIENT_UART --connection-uart
 is read-only. It checks version2 radio retirement, exact selected address and

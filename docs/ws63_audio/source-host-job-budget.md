@@ -3650,3 +3650,14 @@ python3 artifacts/ws63-audio/core-dispatch-hardware-20261123-r2/dispatch-account
 匹配，不是RF CRC/MIC或全帧外部取证：RF CRC包0、唯一TX/RF/RX关联0。标准唯一封装
 责任、校准E2E、119 CLOCK_SAMPLE原因、高格式低时延/AUTO、安全恢复/SLE/第三方/
 启停循环与长测、M0～M5保持ACTIVE未完成。板子可烧写授权不意味着自动增加本批轮次。
+
+后续只读细分（起点c3ad656e）：16交集中的10条accepted具有完整clock前后括号，实际
+仅14–18us；完整claim→TX-return的791–2858us不能全部叫取钟等待。另须纠正旧分析
+点名backend_submit_return：输入finished_us在ws63_service_timing_submit中先读时钟，
+随后才复制native attempt等诊断、结束统计并返回，因此它是**结果记录采样点**，不是
+精确C函数返回或backend→core交接。其后81–2144us样本墙钟还可包括诊断与抢占，不能
+直接命名core纯CPU。保留旧字段/数值/FAIL，新增解释不回填另一时刻；正式独立分析在
+device-connect-publication-software-20261123-r1/claim-investigation.json，绑定旧输入SHA。
+同次原厂ACB producer明确124−raw，不能套用IOB的125端点归一；无证据不改这两个
+原路径。T的119 CLOCK_SAMPLE拒绝仍未据此解释。下一源/Host优化保留原安全/期限，
+并行接续现有D1b1请求发布守卫与正式发现/会话交接，不将该控制竞态充作PCM迟到根因。

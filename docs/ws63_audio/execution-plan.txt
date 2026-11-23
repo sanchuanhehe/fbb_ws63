@@ -1,4 +1,13 @@
-当前实板节点：代码2fe75027、冻结93b47b88，固定两角色2/2完成、0retry。
+当前软件节点：接c3ad656e，在D1b1候选→正式会话衔接审查中修复请求发布竞态。
+phase3预绑定等待及phase5 SDK拒绝不再凭同地址认领CONNECTED；实际SDK调用中重入仍
+可复制事实，父交接必须等接受返回。3相关实际C消毒器/18工具通过；SDK/实板待验证。
+通用incoming server/安全历史/同栈重开及发现后的PCM仍未打通，不删除互斥guard冒充。
+主线claim核查：10已接受同票clock括号仅14–18us，ACB124-minus-raw不套IOB125修复；
+finished_us是诊断前结果采样，不是精确C返回。证据另存device-connect-publication-
+software-20261123-r1，不改旧封存；源/Host迟到、119 CLOCK_SAMPLE、RF/高目标/M0～M5
+继续ACTIVE，下一SDK编译验证当前守卫与既有PCM分支隔离，再接真实发现/会话所有者。
+
+上一实板节点：代码2fe75027、冻结93b47b88，固定两角色2/2完成、0retry。
 2394生成=1380安全退休UNCONFIRMED+895本地EXPIRED+119 CLOCK_SAMPLE拒绝；1279正式=
 消费，1098补零，bad/duplicate0，32回调CRC独立匹配。8正常DRAIN/25尾帧全消费，
 再次START/最终RELEASE及2550 NORMAL事件；资源/credit/整映像/TaskCB/CPU核对通过。

@@ -88,7 +88,7 @@ static struct {
     uint32_t parameter_status,connect_status,callbacks;
     audio_result error;
     uint16_t parent;
-    uint8_t phase,parent_seen,parent_reported,parent_down;
+    uint8_t phase,parent_seen,parent_reported,parent_down,requesting;
 } device_connect;
 #endif
 #ifdef WS63_AUDIO_SERVICE_DB
@@ -654,7 +654,12 @@ static int check(errcode_t result,const char *where)
 static __attribute__((noinline)) audio_result device_connect_request(void)
 {
     audio_result r;
-    if(device_connect.phase>=4)return AUDIO_E_STATE;
+    unsigned entry_key=osal_irq_lock();
+    audio_result entry_error=device_connect.error;
+    unsigned unavailable=device_connect.phase>=4 || device_connect.requesting;
+    osal_irq_restore(entry_key);
+    if(entry_error!=AUDIO_OK)return entry_error;
+    if(unavailable)return AUDIO_E_STATE;
     if(!device_connect.phase) {
         r=ws63_device_discovery_select(&device_connect.peer);if(r!=AUDIO_OK)return r;
         if(device_connect.peer.generation!=generation)return AUDIO_E_STALE;
@@ -684,8 +689,20 @@ static __attribute__((noinline)) audio_result device_connect_request(void)
        requested-p->announce_us>=AUDIO_DISCOVERY_TTL_US ||
        (p->response_us && (requested<p->response_us || requested-p->response_us>=AUDIO_DISCOVERY_TTL_US)))
         return AUDIO_E_STALE;
+    /* A prebound watch is not a published connect request. A callback can
+     * also run inside the SDK call, before its synchronous result is known.
+     * Mark precisely that call window, without holding IRQs across the SDK.
+     * An unexpected matching parent observed during validation quarantines
+     * this attempt; do not send another connect after that observation. */
+    unsigned key=osal_irq_lock();
+    if(device_connect.error!=AUDIO_OK || device_connect.phase!=3 || device_connect.requesting) {
+        audio_result error=device_connect.error?device_connect.error:AUDIO_E_STATE;
+        osal_irq_restore(key);return error;
+    }
+    device_connect.requesting=1;osal_irq_restore(key);
     device_connect.connect_status=sle_connect_remote_device(&device_connect.peer.address);
-    unsigned key=osal_irq_lock();device_connect.phase=(uint8_t)(device_connect.connect_status?5:4);osal_irq_restore(key);
+    key=osal_irq_lock();device_connect.requesting=0;
+    device_connect.phase=(uint8_t)(device_connect.connect_status?5:4);osal_irq_restore(key);
     osal_printk("[AUDIOCTRL] DEVICE_CONNECT_REQUEST version=" STR(WS63_DEVICE_CONNECT_VERSION) " generation=%u revision=%u index=%u type=%u address=%02x%02x%02x%02x%02x%02x selected_us=%llu announce_us=%llu response_us=%llu requested_us=%llu parameters=%u status=%u accepted=%u scope=candidate-not-authentication-or-PCM irq=0\r\n",
         generation,device_connect.peer.revision,device_connect.peer.index,device_connect.peer.address.type,
         pcm_peer[0],pcm_peer[1],pcm_peer[2],pcm_peer[3],pcm_peer[4],pcm_peer[5],
@@ -697,7 +714,8 @@ static __attribute__((noinline)) audio_result device_connect_request(void)
 static __attribute__((noinline)) audio_result device_connect_parent(uint16_t id,const sle_addr_t *peer)
 {
     unsigned key=osal_irq_lock();audio_result r=device_connect.error;
-    int current=device_connect.phase==4 && device_connect.parent_seen && !device_connect.parent_down &&
+    int current=device_connect.phase==4 && !device_connect.requesting && !device_connect.connect_status &&
+        device_connect.parent_seen && !device_connect.parent_down &&
         device_connect.parent==id && peer && peer->type==device_connect.peer.address.type &&
         !memcmp(peer->addr,device_connect.peer.address.addr,6);
     uint64_t callback_us=device_connect.callback_us;osal_irq_restore(key);
@@ -903,7 +921,13 @@ static void connection(uint16_t id,const sle_addr_t *address,sle_acb_state_t sta
 #endif
 #ifdef WS63_AUDIO_DEVICE_CONNECT
     unsigned candidate_key=osal_irq_lock();
-    int intended=device_connect.phase>=3 && address && !address->type && !memcmp(address->addr,pcm_peer,6);
+    int matching=address && !address->type && !memcmp(address->addr,pcm_peer,6);
+    int intended=matching && (device_connect.phase==4 ||
+        (device_connect.phase==3 && device_connect.requesting));
+    /* Same address alone cannot make a pre-request or rejected-request event
+     * belong to this attempt. Preserve the watch/discovery fault evidence;
+     * never publish that parent into normal SSAP/PCM connection metadata. */
+    if(matching && !intended && state==SLE_ACB_STATE_CONNECTED)device_connect.error=AUDIO_E_STATE;
     if(intended && state==SLE_ACB_STATE_CONNECTED) {
         if(device_connect.parent_down || (device_connect.parent_seen && device_connect.parent!=id))device_connect.error=AUDIO_E_STALE;
         else {
