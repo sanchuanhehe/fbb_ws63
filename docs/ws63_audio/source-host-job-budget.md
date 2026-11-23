@@ -3366,3 +3366,18 @@ RF、安全恢复/SLE/长测、高格式低时延/AUTO与M0～M5继续ACTIVE，�
 对时钟/分配/队列/应用调用的拒绝。接续r2 SDK，仍未开始新硬件轮次。
 33项相关工具测试通过（含新增包装器/内核/报告错误目标拒绝），修正后的审计也在
 原r1实际ELF上核对并用错误调用目标变体拒绝；原r1构建状态仍为失败，未覆盖其日志。
+
+候选冻结8a6cebcc（C修复9c16f495）：两r2 SDK均exit0，109.450/109.115s。B node1
+签名07ec9f7753adc62875e6af5c3785565d0a12e41763cb1d8d05c385dd3142cd75/1749504B，
+node2 b19656c452a37d5b40df6e39203cf0c368a91c9ecb5260be471f48f739c0afcb/1749568B。
+A复用原source-arm-r2完整映像。B C/H与当前提交一致；相对原A仅上述五个带开关的
+生产C/H变化，Host/Controller所有archive成员payload不变。三个实际作业对象仍248B。
+静态SRAM输入174154→174182B、RW167584→167612B，heap184704→184672B，选定OPEN2912/
+prepare6542不变；不是全机/动态/EM/IRQ内存上界。两份原4MiB双读备份重新核哈希。
+
+Git内configs/pcm-rx-wake-drain.json固定ABBA：G305/T301 A→B、G301/T305 B→A，各
+两段名义3s/40s仅观察/0retry。A按自己[230000,3db000)、B按[230000,3dc000)全范围
+回读；原native/map/内容/STOP/安全worker/13资源/credit/TaskCB及整映像门保持，新
+增RX账本完整性，exercised与质量另报，不以cleared/empty_wakes作PCM成功。首真实
+故障停止后续，保留每轮原FAIL。preflight已确认当前G301/node2,T305/node1的A资源
+静止和CPU恢复；下一直接设备执行，不继续叠加模型或其它策略，不操作309/E310。

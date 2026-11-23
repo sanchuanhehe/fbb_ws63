@@ -1,3 +1,10 @@
+当前节点 2026-11-23：9c16f495 RX原子空确认已双SDK/实际ELF核查，冻结ABBA待实板。
+8a6cebcc修正审计包装器/冷报告身份，原r1失败保留；两r2 SDK及4实际C/33工具分账。
+configs/pcm-rx-wake-drain.json固定四轮/两角色/两段名义3s/0retry；新静态计数+28B，
+OPEN2912/prepare6542及三处248B作业不变。preflight资源静止/CPU恢复，下一直接烧录。
+原质量FAIL、高格式低时延/AUTO与原M0～M5均未完成，goal ACTIVE。
+
+历史软件节点（SDK由上述证据接续）：
 当前软件节点 2026-11-23：新增默认OFF native RX原子空确认，待SDK/冻结实板。
 Host入口保留RX位，直到全局FIFO空且无借用才确认；部分预算/其它binding不清位。
 陈旧无reason事件跳过新enqueue，bootstrap/TIMEOUT与其它reason保留，源/无线参数不变。
