@@ -3071,3 +3071,97 @@ R1宏的两次编译拒绝保留在source-arm-software-20261123-r1，没有删�
 及其它函数均不算。18工具测试通过，实际r1 ELF新审计所有检查通过；生产C不变。
 旧arm=False历史ELF审计JSON仍相同。接续r2 SDK保留r1原失败，不把新审计成功伪写成
 原SDK exit0；不因该工具修正改变原调度、PCM及硬件判据。
+
+### 2026-11-23 同token挂载实板判别完成：晚挂载与回调后等待并存
+
+生产C节点e1a63edc，实际候选源码9fec77fd556f523beedc8a3154bcc12a98e0b9c9，
+冻结18e981cc；配置tools/ws63_audio/configs/pcm-source-arm.json。两端r2 SDK分别
+92.03/92.84s退出0，483 C/H与提交一致，Controller/Host成员payload不变。三处实际
+job均248B；所选静态SRAM174154B/RW167584B（比e71均+616B），heap184704B，
+OPEN所选2912B、prepare SRAM代码6542B不变。这些不是完整RAM/动态峰值/IRQ栈/WCET。
+首端r1审计失败、原输出及未使用固件全部保留，没有把新审计成功改写成原SDK成功。
+
+固定G305/T301→G301/T305各1轮，0retry，完成2/2后未追加。每端两段名义3s，实际
+源首末跨度2988522～3051778us；每轮40s仅UART观察。仍16kHz/LE16/mono、320B/10ms、
+BODY323/MIC4/align4，缓存、r1、2ms、credit、源相位、PHY与时隙未调整。实际应用
+写入/完整读回[0x230000,0x3db000)，原双读备份核对，未写启动器/校准/NV/eFuse。
+
+| 轮次/方向 | 对端源生成 | 正式有效回调 | 数字消费 |
+|---|---:|---:|---:|
+| 1 T301→G305 | 589 | 292 | 292 |
+| 1 G305→T301 | 609 | 328 | 328 |
+| 2 T305→G301 | 597 | 431 | 431 |
+| 2 G301→T305 | 608 | 197 | 197 |
+
+2403生成=1367安全退休UNCONFIRMED+1017本地EXPIRED+19其它本地失败；TX成功完成与
+取消0。1248正式=1248消费，1092补零，内容/重复错误计数0。32个回调CRC按既定LE16
+ramp独立重算一致，不是RF CRC/MIC或全部帧的原始载荷捕获。差额/补零仍未全部逐帧
+归因，不能统一叫空口丢包；启动/停止边界和源跳帧也不能作为稳态交付率样本。
+8次正常DRAIN中7次非空，16尾帧全消费、尾取消/过期0。STOP保留通道再次START、
+最终RELEASE、原13原生资源0/公开池0/credit2、crypto worker退休、整应用/SRAM/
+dispatch表/TCM/注册槽回读及两次一致性TaskCB25/11/BT1检查通过。结束保留G301/node2、
+T305/node1候选。不是安全恢复、1000次启停或长期运行验收。
+
+轮1每端635、轮2每端636原生事件，共2542均NORMAL，原首事件live map及phase更新
+检查通过。两轮各126个冻结读者均与9fec工具一致，重放exit1且JSON与原结果完全
+相同；两轮原总体质量仍FAIL。全部诊断安全门只允许完成预定矩阵，不豁免质量门。
+新RF CRC及唯一TX-RF-RX关联均0，校准E2E/第三方未验证，309/E310/LA/I²S未操作。
+
+四个最后stream2的SOURCE_ARM/RELEASE/DISPATCH共16个样本，均按parent/stream/
+ticket/post及timer generation/token/due匹配，API墙钟5～10us。13次在目标前返回，
+timer1软件入口晚于目标18～27us；另外3次实际触发token在目标后才开始挂载：
+
+| 轮次/板/ticket | 开始已晚µs | 返回已晚µs | 入口已晚µs | entry-return-wait µs | 同ticket本地TX结果 |
+|---|---:|---:|---:|---:|---|
+| 1 G305/308 | 814 | 823 | 878 | 5 | SELECT超窗拒绝 |
+| 1 G305/309 | 704 | 712 | 771 | 9 | native提交接受，空口未确认 |
+| 2 G301/307 | 1032 | 1040 | 1533 | 443 | clock工作后已超窗拒绝 |
+
+这是最终触发该回调的成功start，不证明该source目标此前从未挂载/取消/替换。50us
+过期下限未改；entry-return-wait为软件API边界和请求参数残差，不是硬件安装时间、
+IRQ等待精确上界或纯CPU成本。443us的具体内部取数/IRQ/任务责任仍未知。
+晚挂载的三帧中一帧native仍接受，因此晚挂载不等同于本地失败，更不等同空口丢失。
+反过来，13次提前返回中仍有两例本地拒绝；以下同帧边界指向回调后等待和Host前置工作：
+
+| 轮次/板/ticket | due→入口 | 入口→回调 | 回调→producer | producer→生成 | 生成→Host | Host→完整SDU接入 |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 G305/307 | 25 | 23 | 2071 | 156 | 191 | 1883 |
+| 2 G301/308 | 23 | 27 | 3148 | 145 | 162 | 1326 |
+
+单位均µs，同板TCXO。两帧在原完整SDU接入已超条件收集窗口；不是100ms业务期限到期。
+表中Host→接入含原session刷新/pre-TX ingress/core前置工作，回调→producer含等待/
+抢占/所有权，不称纯计算或连续占CPU。完整16份加法分账、源job、relay、receipt和
+native/拒绝证据见hardware-accounting.json；这不是从相邻ticket猜同帧。12个有界
+源帧native接受、4个本地拒绝，不代表其它2387帧已逐帧归因。
+
+四份最后stream2选择后检查共881次，其中late102、invalid/saturated0，按原scope
+分账通过；四例新SELECT门前拒绝有同ticket窗口及native缺席证据。不外推到全部
+八段源/1017次EXPIRED，也不把新拒绝算成功。旧zero_last的flags4边界仍在，不能
+据此关闭补零全量归因。未做交替性能A/B，不据本轮1248与前轮1324差额推断观测性能。
+
+本节点关闭的是“无法区分实际触发token晚挂载与按时挂载后等待”的具体观测缺口。
+有限前缀没重现早期T角色2ms入口迟到，不证明旧现场已修复。旧RX0/CANCEL27、Host
+迟到、UNKNOWN、TX UNCONFIRMED继续独立未完成；新增观测有真实开销，不据样本给
+硬件或角色普遍定性。下一优先复用这些同帧证据处理回调后producer等待、串行Host
+前置工作及其业务预算，不继续堆定时器静态分析或重复旧优先级/计算变体。正常协商
+预算与真实执行闭环、高格式低时延/AUTO、安全恢复、SLE/长测及M0～M5仍ACTIVE。
+
+证据根artifacts/ws63-audio/source-arm-hardware-20261123-r1：hardware-accounting.json
+包含总账/32CRC/16个同token及TX身份关联；hardware-closeout.json、review-{01,02}.json、
+原始UART/固件/回读/所有失败与编排均保留。封存3727文件/353456732字节，110个派生
+缓存、索引自身及后生成核验文件明确排除；索引SHA-256：
+eec7fbff75becf49b908e112104992396eabe236b79e4336e3a1834bd66bc217。
+哈希只证明列出文件完整，不证明标准互通、完整观测覆盖或音频goal完成。
+
+node1签名固件1be1da5c746225b5b8f1b3a4e0b521bdaec7d0245c4e08aa95741f96894ec76e；
+node2为fe8637c4aa5270848896b3f66821f1e742299d993bb95cadd464e1eedea3c551。
+4项实际C消毒器/18工具测试、2个r2 SDK与2轮实板分开；r1原失败不是通过。
+SDK完整argv见source-arm-sdk-20261123-r2/processes.json。已结束的硬件编排不自动重跑。
+仓库根只读复现（不烧录/复位）：
+
+```sh
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/source-arm-hardware-20261123-r1/source-arm-evidence-index.json
+python3 artifacts/ws63-audio/source-arm-hardware-20261123-r1/accounting-driver.py
+```
+
+第二条仅重写派生JSON，不改原UART/FAIL；重算后再次核索引。

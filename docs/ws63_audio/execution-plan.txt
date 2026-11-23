@@ -1,3 +1,17 @@
+当前节点 2026-11-23：9fec77fd/冻结18e981cc同token挂载实板2/2完成，0retry，原质量均FAIL。
+2403生成=1367退休UNCONFIRMED+1017本地EXPIRED+19其它失败；1248正式=1248消费/1092
+补零，bad/duplicate0，32回调CRC独立匹配。8 DRAIN/7非空/16尾帧全消费，2542原生
+事件NORMAL，资源/credit/整映像/TaskCB通过。每段源实际首末2.988522～3.051778s，40s
+仅观察；两角色各1轮，未追加。16个最后stream2前缀均匹配实际成功start与IRQ入口，
+13个提前挂载、3个开始已晚；晚挂载中1个native接受，按时挂载中仍有2个本地拒绝。
+后两例回调→producer等待2071/3148us，不能统一归因timer硬件/IRQ或空口丢失。
+4实际C/18工具/两r2 SDK/有限实板分账，r1审计FAIL保留；保留G301/node2,T305/node1。
+详source-host-job-budget.md和source-arm-hardware-20261123-r1封存证据。下一优先处理
+回调后producer等待/串行Host前置工作及业务预算，不重跑盲目微优化。cache/r1/2ms/
+credit/无线参数未改，RF/校准E2E未验证；RX0/CANCEL27和高格式低时延/AUTO/M0～M5
+继续未完成，goal ACTIVE。
+
+历史软件节点（由上述实板结果接续）：
 当前节点 2026-11-23：同token定时器挂载→派发分账的软件节点完成，待SDK/固定实板。
 接aada9f35，在原成功uapi_timer_start前后读钟并保留原relative wait；不改调度参数。
 元数据按timer generation/token/due冻结到原首次fire和源job，任务退休后输出SOURCE_ARM。

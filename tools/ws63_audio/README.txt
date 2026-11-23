@@ -9520,8 +9520,9 @@ Final selection freshness (2026-11-23):
   not change. This adds observer cost; it is not a zero-cost measurement.
   The fixed first-fire cache and original first4 source records retain the
   start metadata. Output uses the existing retired task reporter only.
-  release metadata is now88B (source job248B in the target ABI, to be verified
-  in final ELF). No PCM queue/pool, timer/task or second scheduling path.
+  release metadata is now88B; both9fec SDK ELFs independently verify source
+  job248B at all three endpoint/report/work locations. No PCM queue/pool,
+  timer/task or second scheduling path.
   Read-only Python3 entry: relay_source_evidence.arm_observation(
   uart_bytes,parent,stream,1). It requires complete old release/dispatch
   evidence and four same-token arm records. observation_pass validates
