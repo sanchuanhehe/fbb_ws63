@@ -9617,3 +9617,16 @@ RX FIFO wake consumption (--pcm-rx-wake-drain, default OFF):
   kernel/ROM/EM fixtures; cleared/empty_wakes are boot notification counters,
   not SDU success or proven timing benefit. Hardware is a separately frozen
   campaign with ordinary authorized flash/reset tools and retirement receipts.
+
+Standard known-peer server (DEVICE_SERVER v1, discovery radio scope v3):
+  build_audio.py NAME --control-node 2 --service-db --service-properties
+    --service-config --service-channel --pcm-session --startup-policy ready-gate
+    --device-discovery --peer-discovery --device-server
+  Build only; no flashing/reset. Requires SDK/compiler and writable build output.
+  Companion node1 uses --device-connect instead of --device-server.
+  discovery_evidence.py UART --server-uart reads one supplied file, emits JSON;
+  no device writes, reset/provenance, pairing, PCM or third-party pass inferred.
+  control_campaign.py reuses actual reset/capture ownership and preserves aggregate
+  checks; metadata records DEVICE_CONNECT/DEVICE_SERVER separately. Query-only
+  source runtime is zero, UART observation duration is not PCM runtime.
+  See docs/ws63_audio/device-discovery.md for fixed-peer and retirement limits.

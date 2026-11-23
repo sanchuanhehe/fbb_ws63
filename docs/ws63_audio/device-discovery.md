@@ -1,3 +1,42 @@
+## 2026-11-23 标准广播的已知对端服务端（实现候选，实板未执行）
+
+承接730866eb/c175be00候选请求发布修复，当前增加显式DEVICE_SERVER版本1，
+只允许node2、DEVICE_DISCOVERY+PEER_DISCOVERY、基线ready-gate。客户端仍DEVICE_CONNECT
+版本2。普通固定对端/PCM及radio-only入口保留；未开放任意新设备、配对/历史、鉴权
+或发现后CONFIGURE/OPEN/PCM。用户已授权301/305/309应用烧写并可保留候选，本轮计划
+仅301/305，不涉及其他设备或启动器、校准、直接NV、eFuse。
+
+唯一owner仍ws63_device_discovery，沿用D0有界0605/0606部分服务表与表89编码、8条复制
+消息FIFO和原Host工作任务。server在广播前watch已知026300000001；必须真实START
+发布后才接纳匹配CONNECTED。回调只复制/通知，不在ISR打印。实际enable、terminal、
+remove回调及空队列/无溢出/未取消共同构成radio栅栏；同一IRQ排除快照复核仍存活
+父连接、句柄、地址及generation，再交给原SSAP查询路径。API返回不代替完成回调。
+陌生/提前/错句柄事件仍故障，真实匹配DISCONNECTED即使已有故障也交给原清理。
+
+server广播run=15s仅为本地等待策略，不是音频缓存或标准定时器；连接自然终止广播后
+应提前完成。新AUDIODISC SCOPE version3/no_connect=0与legacy radio-only v1及client v2
+分开，观察器server_board独立检验，不能把旧radio-only检查放宽为连接成功。必须保留
+真实terminal和remove证据；无证或不合本机回调顺序时先失败、保存现场再修复。
+DEVICE_SERVER_HANDOFF记录known_peer_only=1，scope明确不证明鉴权或PCM。
+
+实际C五项ASan/UBSan/LSan通过（2项新，3项回归），22项Python通过（4项server新增）。
+app helper/callback是真实C，但完整control poll、SDK radio、native SSAP仍为夹具，
+不能写成实板完成。初次fixture误写node2 const pcm_peer的编译错误已保留，改为使用
+实际常量，无生产代码绕过。证据artifacts/ws63-audio/device-server-software-20261123-r1。
+构建/硬件尚未执行，阶段结束另记实际结果，不替换原PCM质量FAIL、高格式低时延、
+AUTO、安全恢复、普通SLE及M0～M5未完成状态。
+
+无设备软件复现：
+```sh
+CCACHE_DISABLE=1 cmake -S src/application/ws63/ws63_audio -B /tmp/ws63-normal-stop-clang
+CCACHE_DISABLE=1 cmake --build /tmp/ws63-normal-stop-clang --target test_device_server_control test_device_discovery_server test_device_connect_control test_device_discovery_selection test_device_discovery_platform --parallel 2
+ASAN_OPTIONS=detect_leaks=1 ctest --test-dir /tmp/ws63-normal-stop-clang --output-on-failure -R '^(known_peer_server_actual_control_handoff|sdk_standard_server_request_terminal_remove_fence|candidate_connection_actual_control_helper_and_callback|sdk_stopped_scan_candidate_identity_and_freshness|sdk_discovery_copy_enable_disable_remove_and_pressure)$'
+PYTHONPATH=tools/ws63_audio python3 -m unittest test_device_server_evidence test_device_connect_evidence test_discovery_evidence test_peer_discovery_evidence
+```
+现有目录Clang/AUDIO_SANITIZERS=ON；新环境依上级README配置。工具读日志命令：
+`python3 tools/ws63_audio/discovery_evidence.py LOG --server-uart`，仅只读，不推断reset来源。
+硬件使用前须SDK静态call-site/身份、真实reset选择、独立对端地址与收尾检查。
+
 ## 2026-11-23 候选连接的真实请求发布边界
 
 接c3ad656e，启动时只有原.gitignore和20项iso_probe改动，无活动音频/构建/SDR进程。

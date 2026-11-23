@@ -637,16 +637,29 @@ def baseline_journal_link(assembly,*,body_periodic=False):
     return dict(scope='static owned-copy and original parent-retired output call sites only; no runtime or WCET proof',checks=checks)
 
 
-def discovery_radio_link(assembly,connect=False):
+def discovery_radio_link(assembly,connect=False,server=False):
     edges=(('ws63_audio_control_init','ws63_device_discovery_callbacks'),
-           ('ws63_audio_control_poll','ws63_device_discovery_begin'),
            ('ws63_audio_control_poll','ws63_device_discovery_poll'),
-           ('ws63_device_discovery_begin','audio_device_info_encode'),
            ('ws63_device_discovery_poll','audio_discovery_event'),
            ('ws63_device_discovery_poll','audio_discovery_report_captured' if connect else 'audio_discovery_report'),
            ('ws63_device_discovery_poll','sle_start_seek'),('ws63_device_discovery_poll','sle_stop_seek'),
            ('ws63_device_discovery_poll','sle_start_announce'),('ws63_device_discovery_poll','sle_stop_announce'),
            ('ws63_device_discovery_poll','sle_remove_announce'))
+    if type(connect) is not bool or type(server) is not bool or (connect and server):
+        raise ValueError('explicit disjoint discovery scope required')
+    if server:
+        edges += (('ws63_audio_control_poll','device_server_begin'),
+            ('device_server_begin','ws63_native_ssap_watch_peer'),
+            ('device_server_begin','ws63_device_discovery_begin_server'),
+            ('ws63_device_discovery_begin_server','discovery_begin_owned'),
+            ('ws63_audio_control_poll','device_server_handoff'),
+            ('device_server_handoff','ws63_device_discovery_server_quiet'),
+            ('connection','device_server_connection'),
+            ('device_server_connection','ws63_device_discovery_parent_admit'))
+    else:
+        edges += (('ws63_audio_control_poll','ws63_device_discovery_begin'),
+            ('ws63_device_discovery_begin','discovery_begin_owned'))
+    edges += (('discovery_begin_owned','audio_device_info_encode'),)
     checks={a+'->'+b:cold_control_call_witness(assembly,a,b) for a,b in edges}
     checks['radio_mode_does_not_prebind_peer']=not cold_control_call_witness(assembly,'ws63_audio_control_poll','ws63_native_ssap_watch_peer')
     checks['copied_ingress_wakes_existing_Host']=cold_control_call_witness(assembly,'post','ws63_native_work_notify_control')
@@ -1080,6 +1093,7 @@ def main():
     p.add_argument('--pcm-pending-start-rx',action='store_true',help='isolated exact-generation held-RX wake during accepted START; application callbacks still require normal completion')
     p.add_argument('--pcm-cold-control',action='store_true',help='explicit timed-restart comparison: bounded task control journal, emit only after actual media release; no deadline/radio change')
     p.add_argument('--pcm-baseline-journal',action='store_true',help='plain320B two-start comparison: reuse bounded control journal after normal parent retirement; default OFF')
+    p.add_argument('--device-server',action='store_true',help='single known-peer control-node2 standard advertiser -> real parent/capability query; no wildcard pairing or PCM')
     p.add_argument('--device-connect',action='store_true',help='single boot control-node1 client: standard candidate discovery -> actual connection -> real peer capabilities; no PCM configuration or safe reopen claim')
     p.add_argument('--device-discovery',action='store_true',help='radio-only standard discovery campaign; requires baseline service database/Host owner; no connection, pairing or PCM')
     p.add_argument('--peer-discovery',action='store_true',help='bound real SSAP dynamic AP/group/capability read campaign; fixed peer connection, no configure/open/PCM')
@@ -1305,10 +1319,12 @@ def main():
         a.pcm_cold_control,a.iob_parameters,a.parent_fresh_pair,a.parent_auth_after_pcm,a.pcm_service_timing,
         a.pcm_timed_restart,a.pcm_receive_cache_ms is not None,a.pcm_playout_tracking))):
         p.error('--peer-session requires baseline ready-gated formal services/PCM; no mixed discovery/security/radio/reconfiguration experiments')
+    if a.device_server and not (a.device_discovery and a.peer_discovery and a.control_node==2 and not a.peer_session and not a.device_connect):
+        p.error('--device-server requires --device-discovery --peer-discovery and control-node2, without --peer-session/--device-connect')
     if a.device_connect and not (a.device_discovery and a.peer_discovery and a.control_node==1 and not a.peer_session):
         p.error('--device-connect requires --device-discovery --peer-discovery and control-node1, without --peer-session')
     if a.peer_discovery and not (a.pcm_session and a.service_channel and a.service_properties and
-        a.startup_policy=='ready-gate' and not any((a.peer_session,a.device_discovery and not a.device_connect,a.pcm_secure,a.pcm_psk4m,a.pcm_1440_session,
+        a.startup_policy=='ready-gate' and not any((a.peer_session,a.device_discovery and not (a.device_connect or a.device_server),a.pcm_secure,a.pcm_psk4m,a.pcm_1440_session,
         a.pcm_restart,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_recovery,a.pcm_20ms_experiment,
         a.pcm_baseline_journal,a.pcm_cold_control,a.iob_parameters,a.parent_fresh_pair,
         a.parent_auth_after_pcm,a.pcm_service_timing,a.pcm_duration_ms is not None))):
@@ -1714,6 +1730,7 @@ def main():
     env['WS63_AUDIO_PCM_BASELINE_JOURNAL']=str(int(a.pcm_baseline_journal))
     env['WS63_AUDIO_DEVICE_DISCOVERY']=str(int(a.device_discovery))
     env['WS63_AUDIO_DEVICE_CONNECT']=str(int(a.device_connect))
+    env['WS63_AUDIO_DEVICE_SERVER']=str(int(a.device_server))
     env['WS63_AUDIO_PEER_DISCOVERY']=str(int(dynamic_peer))
     env['WS63_AUDIO_PEER_SESSION']=str(int(a.peer_session))
     env['WS63_AUDIO_PCM_PENDING_START_RX']=str(int(a.pcm_pending_start_rx))
@@ -2021,8 +2038,10 @@ def main():
         raise RuntimeError('Parent authentication experiment presence mismatch')
     if (b'ws63-audio-pcm-session-1' in raw.read_bytes())!=a.pcm_session:
         raise RuntimeError('Public PCM experiment marker mismatch')
-    if (b'[AUDIODISC] SCOPE version=1' in raw.read_bytes())!=(a.device_discovery and not a.device_connect):
+    if (b'[AUDIODISC] SCOPE version=1' in raw.read_bytes())!=(a.device_discovery and not (a.device_connect or a.device_server)):
         raise RuntimeError('Radio-only discovery selection mismatch')
+    for marker in (b'[AUDIODISC] SCOPE version=3',b'DEVICE_SERVER_BUILD version=1',b'DEVICE_SERVER_HANDOFF version=1'):
+        if (marker in raw.read_bytes())!=a.device_server:raise RuntimeError('Known-peer server marker mismatch')
     if (b'RX_IDENTITY_DIAG version=2' in raw.read_bytes())!=a.pcm_body_periodic:
         raise RuntimeError('periodic BODY diagnostic prefix marker mismatch')
     if (b'FAULT_CALLBACK_SCOPE version=1' in raw.read_bytes())!=a.pcm_body_periodic:
@@ -2280,7 +2299,7 @@ def main():
         (out/'radio-math-link-audit.json').write_text(json.dumps(linked_math(disassembly,radio_anchor=True),indent=2)+'\n')
         (out/'periodic-identity-math-link-audit.json').write_text(json.dumps(linked_periodic_math(disassembly,out,radio_anchor=True),indent=2)+'\n')
     if a.device_discovery:
-        (out/'discovery-radio-link-audit.json').write_text(json.dumps(discovery_radio_link(disassembly,a.device_connect),indent=2)+'\n')
+        (out/'discovery-radio-link-audit.json').write_text(json.dumps(discovery_radio_link(disassembly,a.device_connect,a.device_server),indent=2)+'\n')
     if dynamic_peer:
         checks={f'{caller}->{callee}':cold_control_call_witness(disassembly,caller,callee)
             for caller,callee in (
@@ -2552,8 +2571,9 @@ def main():
         'pcm_fault_source_version':1 if a.pcm_session and not a.pcm_cold_control else 0,
         'pcm_fault_stream_version':int(a.pcm_body_periodic and (a.pcm_restart or a.pcm_reconfigure) and not a.pcm_cold_control),
         'pcm_baseline_journal_version':1 if a.pcm_baseline_journal else 0,
-        'device_discovery_radio_version':(2 if a.device_connect else 1) if a.device_discovery else 0,
-        'device_discovery_only':a.device_discovery and not a.device_connect,
+        'device_discovery_radio_version':(3 if a.device_server else 2 if a.device_connect else 1) if a.device_discovery else 0,
+        'device_discovery_only':a.device_discovery and not (a.device_connect or a.device_server),
+        'device_server_version':1 if a.device_server else 0,
         'device_connect_version':2 if a.device_connect else 0,
         'pcm_body_transport_version':(2 if a.pcm_body_periodic else 1) if a.pcm_body_transport else 0,
         'pcm_body_periodic_version':int(a.pcm_body_periodic),

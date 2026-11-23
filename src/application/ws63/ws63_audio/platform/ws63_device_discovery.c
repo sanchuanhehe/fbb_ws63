@@ -23,6 +23,9 @@ static struct {
     uint8_t announce[28],response[AUDIO_DI_NAME_MAX+2];
     size_t announce_length,response_length;
     uint32_t last_api,configure_api;
+#ifdef WS63_AUDIO_DEVICE_SERVER
+    unsigned normal_server,start_published;
+#endif
     struct {
         uint32_t report_drops,control_drops,invalid,irq_callbacks,connections;
         uint64_t first_us,last_us;
@@ -139,10 +142,12 @@ audio_result ws63_device_discovery_validate(const ws63_discovered_peer *peer)
         !memcmp(discovery.candidate.address,peer->address.addr,6)?AUDIO_OK:AUDIO_E_STALE;
 }
 #endif
-audio_result ws63_device_discovery_begin(uint32_t generation,unsigned node,uint16_t parent_interval,uint16_t parent_timeout)
+static __attribute__((noinline)) audio_result discovery_begin_owned(uint32_t generation,unsigned node,uint16_t parent_interval,uint16_t parent_timeout,
+    uint32_t run_us,sle_announce_gt_role_t role,unsigned normal_server)
 {
     if(osal_in_interrupt() || discovery.busy)return AUDIO_E_CONTEXT;
     if(discovery.initialized || (node!=1 && node!=2))return AUDIO_E_STATE;
+    if((unsigned)role>SLE_ANNOUNCE_ROLE_G_NO_NEGO || (normal_server && node!=2))return AUDIO_E_ARGUMENT;
     audio_pcm_format format;audio_device_stream_types streams;
     audio_result r=audio_device_pcm_baseline(&format,&streams);if(r!=AUDIO_OK)return r;
     r=audio_device_info_encode(&streams,(const uint8_t *)"WS63AUDIO",9,
@@ -150,9 +155,14 @@ audio_result ws63_device_discovery_begin(uint32_t generation,unsigned node,uint1
         discovery.response,sizeof(discovery.response),&discovery.response_length);
     if(r!=AUDIO_OK)return r;
     r=audio_discovery_begin(&discovery.owner,generation,node==1?AUDIO_DISCOVERY_SEEK:AUDIO_DISCOVERY_ANNOUNCE,
-        1,uapi_tcxo_get_us(),node==1?3000000u:6000000u,&streams);
+        1,uapi_tcxo_get_us(),run_us,&streams);
     if(r!=AUDIO_OK)return r;
     unsigned publish=osal_irq_lock();
+#ifdef WS63_AUDIO_DEVICE_SERVER
+    discovery.normal_server=normal_server;
+#else
+    (void)normal_server;
+#endif
     discovery.task=osal_get_current_tid();discovery.node=node;discovery.initialized=1;osal_irq_restore(publish);
     errcode_t native;
     if(node==1) {
@@ -163,7 +173,7 @@ audio_result ws63_device_discovery_begin(uint32_t generation,unsigned node,uint1
         sle_announce_param_t p={0};p.own_addr.type=0;
         const uint8_t address[6]={2,0x63,0,0,0,2};memcpy(p.own_addr.addr,address,6);
         p.announce_handle=1;p.announce_mode=SLE_ANNOUNCE_MODE_CONNECTABLE_SCANABLE;
-        p.announce_gt_role=SLE_ANNOUNCE_ROLE_T_CAN_NEGO;p.announce_level=SLE_ANNOUNCE_LEVEL_NORMAL;
+        p.announce_gt_role=(uint8_t)role;p.announce_level=SLE_ANNOUNCE_LEVEL_NORMAL;
         p.announce_channel_map=7;p.announce_interval_min=p.announce_interval_max=800;
         p.conn_interval_min=p.conn_interval_max=parent_interval;p.conn_supervision_timeout=parent_timeout;
         native=sle_set_announce_param(1,&p);
@@ -184,6 +194,33 @@ audio_result ws63_device_discovery_begin(uint32_t generation,unsigned node,uint1
     }
     return AUDIO_OK; /* failure is asynchronous until cleanup is accounted */
 }
+audio_result ws63_device_discovery_begin(uint32_t generation,unsigned node,uint16_t parent_interval,uint16_t parent_timeout)
+{ return discovery_begin_owned(generation,node,parent_interval,parent_timeout,node==1?3000000u:6000000u,SLE_ANNOUNCE_ROLE_T_CAN_NEGO,0); }
+#ifdef WS63_AUDIO_DEVICE_SERVER
+audio_result ws63_device_discovery_begin_server(uint32_t generation,uint16_t parent_interval,
+    uint16_t parent_timeout,sle_announce_gt_role_t role)
+{ return discovery_begin_owned(generation,2,parent_interval,parent_timeout,15000000u,role,1); }
+int ws63_device_discovery_parent_admit(uint32_t generation)
+{
+    unsigned key=osal_irq_lock();
+    int requested=generation && discovery.initialized && discovery.normal_server &&
+        discovery.owner.generation==generation && discovery.start_published;
+    osal_irq_restore(key);return requested;
+}
+audio_result ws63_device_discovery_server_quiet(uint32_t generation)
+{
+    if(osal_in_interrupt() || discovery.task!=osal_get_current_tid() || discovery.busy)return AUDIO_E_CONTEXT;
+    if(!discovery.initialized || !discovery.normal_server)return AUDIO_E_STATE;
+    if(generation!=discovery.owner.generation)return AUDIO_E_STALE;
+    if(discovery.owner.fault)return discovery.owner.fault;
+    unsigned key=osal_irq_lock();unsigned queued=discovery.used;
+    unsigned damaged=discovery.control_drops || discovery.connections;osal_irq_restore(key);
+    if(damaged)return AUDIO_E_STATE;
+    if(queued || discovery.owner.phase!=AUDIO_DISCOVERY_QUIET)return AUDIO_E_BUSY;
+    return discovery.owner.enabled==1 && discovery.owner.removed==1 && !discovery.owner.cancelled?
+        AUDIO_OK:AUDIO_E_STATE;
+}
+#endif
 audio_result ws63_device_discovery_poll(void)
 {
     if(!discovery.initialized)return AUDIO_E_STATE;
@@ -227,10 +264,20 @@ audio_result ws63_device_discovery_poll(void)
     audio_discovery_action action;
     if(audio_discovery_take(&discovery.owner,&action)==AUDIO_OK) {
         errcode_t r;
+#ifdef WS63_AUDIO_DEVICE_SERVER
+        if(discovery.normal_server && action==AUDIO_DISCOVERY_START) {
+            unsigned k=osal_irq_lock();discovery.start_published=1;osal_irq_restore(k);
+        }
+#endif
         if(discovery.owner.mode==AUDIO_DISCOVERY_SEEK)r=action==AUDIO_DISCOVERY_START?sle_start_seek():sle_stop_seek();
         else r=action==AUDIO_DISCOVERY_START?sle_start_announce(1):
             action==AUDIO_DISCOVERY_STOP?sle_stop_announce(1):sle_remove_announce(1);
         discovery.last_api=r;(void)audio_discovery_accepted(&discovery.owner,action,r);
+#ifdef WS63_AUDIO_DEVICE_SERVER
+        if(discovery.normal_server && action==AUDIO_DISCOVERY_START && r) {
+            unsigned k=osal_irq_lock();discovery.start_published=0;osal_irq_restore(k);
+        }
+#endif
     }
     discovery.busy=0;
     if(discovery.reported && discovery.owner.fault && !discovery.late_reported) {
@@ -267,6 +314,9 @@ void ws63_device_discovery_report(void)
     audio_discovery *d=&discovery.owner;
 #ifdef WS63_AUDIO_DEVICE_CONNECT
 #define DISCOVERY_VERSION "2"
+#define DISCOVERY_NO_CONNECT "0"
+#elif defined(WS63_AUDIO_DEVICE_SERVER)
+#define DISCOVERY_VERSION "3"
 #define DISCOVERY_NO_CONNECT "0"
 #else
 #define DISCOVERY_VERSION "1"

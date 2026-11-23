@@ -100,6 +100,16 @@ if("$ENV{WS63_AUDIO_CONTROL_NODE}" MATCHES "^[12]$")
            NOT "$ENV{WS63_AUDIO_SERVICE_PROPERTIES}" STREQUAL "1")
             message(FATAL_ERROR "Radio discovery requires the real baseline service database and Host owner")
         endif()
+        if("$ENV{WS63_AUDIO_DEVICE_SERVER}" STREQUAL "1")
+            if(NOT "$ENV{WS63_AUDIO_PEER_DISCOVERY}" STREQUAL "1" OR
+               NOT "$ENV{WS63_AUDIO_CONTROL_NODE}" STREQUAL "2" OR "$ENV{WS63_AUDIO_PEER_SESSION}" STREQUAL "1" OR
+               "$ENV{WS63_AUDIO_DEVICE_CONNECT}" STREQUAL "1")
+                message(FATAL_ERROR "Standard known-peer server requires control-node2, real peer discovery, and no PCM configuration")
+            endif()
+            list(APPEND AUDIO_CONTROL_DEFINITIONS WS63_AUDIO_DEVICE_SERVER=1)
+            set_property(SOURCE ${WS63_AUDIO_DIR}/platform/ws63_device_discovery.c
+                APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_DEVICE_SERVER=1)
+        endif()
         list(APPEND SOURCES ${WS63_AUDIO_DIR}/core/audio_device_info.c
             ${WS63_AUDIO_DIR}/core/audio_discovery.c ${WS63_AUDIO_DIR}/platform/ws63_device_discovery.c)
         list(APPEND AUDIO_CONTROL_DEFINITIONS WS63_AUDIO_DEVICE_DISCOVERY=1)

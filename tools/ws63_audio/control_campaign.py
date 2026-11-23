@@ -211,6 +211,8 @@ def main():
                       'pcm_baseline_journal_version':m.get('pcm_baseline_journal_version',0),
                       'device_discovery_radio_version':m.get('device_discovery_radio_version',0),
                       'device_discovery_only':m.get('device_discovery_only',False),
+                      'device_connect_version':m.get('device_connect_version',0),
+                      'device_server_version':m.get('device_server_version',0),
                       'peer_discovery_version':m.get('peer_discovery_version',0),
                       'peer_discovery_only':m.get('peer_discovery_only',False),
                       'peer_session_version':m.get('peer_session_version',0),

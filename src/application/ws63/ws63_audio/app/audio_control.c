@@ -91,6 +91,17 @@ static struct {
     uint8_t phase,parent_seen,parent_reported,parent_down,requesting;
 } device_connect;
 #endif
+#ifdef WS63_AUDIO_DEVICE_SERVER
+#if !defined(WS63_AUDIO_DEVICE_DISCOVERY) || !defined(WS63_AUDIO_PEER_DISCOVERY) || defined(WS63_AUDIO_DEVICE_CONNECT) || defined(WS63_AUDIO_PEER_SESSION) || WS63_AUDIO_CONTROL_NODE != 2
+#error Standard known-peer query server requires node2 discovery/peer query, without PCM configuration
+#endif
+static struct {
+    uint64_t callback_us,handoff_us;
+    audio_result error;
+    uint16_t parent;
+    uint8_t phase,seen,down;
+} device_server;
+#endif
 #ifdef WS63_AUDIO_SERVICE_DB
 #include "audio_service_catalog.h"
 static unsigned catalog_submitted;
@@ -730,6 +741,75 @@ static __attribute__((noinline)) audio_result device_connect_parent(uint16_t id,
     return AUDIO_OK;
 }
 #endif
+#ifdef WS63_AUDIO_DEVICE_SERVER
+/* One known-peer bench server, not a wildcard pairing policy. The watch must
+ * precede announcing so native SSAP ingress retains its original owner. */
+static __attribute__((noinline)) audio_result device_server_begin(void)
+{
+    if(device_server.phase)return AUDIO_E_STATE;
+    if(!pcm_watch) {
+        audio_result r=ws63_native_ssap_watch_peer(pcm_peer,generation);
+        if(r!=AUDIO_OK)return r;
+        pcm_watch=1;
+        osal_printk("[AUDIOCTRL] PREBIND_WATCH generation=%u irq=0\r\n",generation);
+    }
+    audio_result r=ws63_device_discovery_begin_server(generation,PARENT_INITIAL_NATIVE,
+        PARENT_TIMEOUT_NATIVE,(sle_announce_gt_role_t)audio_control_announce_role());
+    if(r==AUDIO_OK)device_server.phase=1;
+    return r;
+}
+static __attribute__((noinline)) int device_server_connection(uint16_t id,const sle_addr_t *peer,sle_acb_state_t state)
+{
+    if(state!=SLE_ACB_STATE_CONNECTED && state!=SLE_ACB_STATE_DISCONNECTED)return 0;
+    unsigned key=osal_irq_lock();
+    int match=peer && !peer->type && !memcmp(peer->addr,pcm_peer,6);
+    int valid=match && pcm_watch && device_server.phase &&
+        ws63_device_discovery_parent_admit(generation);
+    if(state==SLE_ACB_STATE_CONNECTED) {
+        if(!valid)device_server.error=AUDIO_E_STATE;
+        else if(device_server.down || (device_server.seen && device_server.parent!=id))
+            device_server.error=AUDIO_E_STALE;
+        else if(!device_server.seen) {
+            device_server.parent=id;device_server.callback_us=uapi_tcxo_get_us();device_server.seen=1;
+        }
+    } else {
+        /* A real disconnect must still reach cleanup after radio failure. */
+        valid=match && device_server.seen && device_server.parent==id;
+        if(valid)device_server.down=1;
+        else if(match)device_server.error=AUDIO_E_STALE;
+    }
+    /* Preserve a matching real disconnect for existing cleanup even after a
+     * fault; the fault still prevents any new connection or handoff. */
+    if(state==SLE_ACB_STATE_CONNECTED)valid=valid && device_server.error==AUDIO_OK;
+    osal_irq_restore(key);
+    if(!valid && state==SLE_ACB_STATE_CONNECTED)ws63_device_discovery_connection_seen();
+    return valid;
+}
+static __attribute__((noinline)) audio_result device_server_handoff(void)
+{
+    /* Shared radio queue and parent mailbox must remain one snapshot. This
+     * bounded outer exclusion does not call an SDK function or application. */
+    unsigned key=osal_irq_lock();
+    audio_result r=ws63_device_discovery_server_quiet(generation);
+    if(r!=AUDIO_OK){osal_irq_restore(key);return r;}
+    r=device_server.error;
+    int live=device_server.seen && !device_server.down && mailbox.connected && !mailbox.down &&
+        mailbox.conn_id==device_server.parent && !mailbox.peer.type && !memcmp(mailbox.peer.addr,pcm_peer,6);
+    unsigned down=device_server.down,emit=0;
+    if(r==AUDIO_OK && live && device_server.phase==1) {
+        device_server.handoff_us=uapi_tcxo_get_us();device_server.phase=2;emit=1;
+    }
+    osal_irq_restore(key);
+    if(r!=AUDIO_OK)return r;
+    if(!live)return down?AUDIO_E_STALE:AUDIO_E_BUSY;
+    if(emit) {
+        osal_printk("[AUDIOCTRL] DEVICE_SERVER_HANDOFF version=1 generation=%u parent=%u type=0 address=%02x%02x%02x%02x%02x%02x callback_us=%llu handoff_us=%llu known_peer_only=1 radio_removed=1 scope=actual-parent-not-authentication-or-PCM irq=0\r\n",
+            generation,device_server.parent,pcm_peer[0],pcm_peer[1],pcm_peer[2],pcm_peer[3],pcm_peer[4],pcm_peer[5],
+            (unsigned long long)device_server.callback_us,(unsigned long long)device_server.handoff_us);
+    }
+    return AUDIO_OK;
+}
+#endif
 static void control_event_ready(void)
 {
 #ifdef WS63_AUDIO_PCM_SESSION
@@ -914,7 +994,9 @@ static __attribute__((noinline,noclone)) audio_result parent_auth_retired(void)
 static void connection(uint16_t id,const sle_addr_t *address,sle_acb_state_t state,sle_pair_state_t pair,sle_disc_reason_t reason)
 {
     (void)pair;
-#if defined(WS63_AUDIO_DEVICE_DISCOVERY) && !defined(WS63_AUDIO_DEVICE_CONNECT)
+#ifdef WS63_AUDIO_DEVICE_SERVER
+    if(!device_server_connection(id,address,state)) {control_event_ready();return;}
+#elif defined(WS63_AUDIO_DEVICE_DISCOVERY) && !defined(WS63_AUDIO_DEVICE_CONNECT)
     if(state==SLE_ACB_STATE_CONNECTED) {
         ws63_device_discovery_connection_seen();control_event_ready();return;
     }
@@ -972,6 +1054,9 @@ static void connection(uint16_t id,const sle_addr_t *address,sle_acb_state_t sta
     if(state==SLE_ACB_STATE_DISCONNECTED) { mailbox.connected=0; mailbox.down=1; }
     osal_irq_restore(k);
     if(state==SLE_ACB_STATE_CONNECTED || state==SLE_ACB_STATE_DISCONNECTED)control_event_ready();
+#ifdef WS63_AUDIO_DEVICE_SERVER
+    if(osal_in_interrupt())return; /* copied facts only; deferred handoff logs */
+#endif
     osal_printk("[AUDIOCTRL] CONNECTION id=%u state=%u reason=%u irq=%d\r\n",id,state,reason,osal_in_interrupt());
 #ifdef WS63_AUDIO_SERVICE_PROPERTIES
     osal_printk("[AUDIOCTRL] CONNECTION_CONTEXT producer_tid=%ld generation=%u queued_error=%d irq=%d\r\n",osal_get_current_tid(),generation,property_connection_error,osal_in_interrupt());
@@ -1409,6 +1494,9 @@ void ws63_audio_control_init(void)
     server_callbacks.start_service_cb=audio_service_catalog_started;
 #endif
     osal_printk("[AUDIOCTRL] BOOT %s scope=control-candidate-not-full-PCM-service\r\n",ws63_audio_control_id);
+#ifdef WS63_AUDIO_DEVICE_SERVER
+    osal_printk("[AUDIOCTRL] DEVICE_SERVER_BUILD version=1 one_campaign=1 known_peer_only=1 scope=standard-advertisement-parent-query-not-PCM irq=0\r\n");
+#endif
 #ifdef WS63_AUDIO_DEVICE_CONNECT
     osal_printk("[AUDIOCTRL] DEVICE_CONNECT_BUILD version=" STR(WS63_DEVICE_CONNECT_VERSION) " one_campaign=1 client_only=1 time_source=callback-ingress scope=discovery-parent-capabilities-not-PCM-or-safe-reopen irq=0\r\n");
 #endif
@@ -1534,13 +1622,38 @@ static __attribute__((noinline)) int pcm_handoff_try(unsigned ran,unsigned resum
 #endif
 void ws63_audio_control_poll(void *unused)
 {
+#ifdef WS63_AUDIO_DEVICE_SERVER
+    /* Retry the prebind fence without rerunning stage1 service registration. */
+    if(stage==15) {
+        audio_result r=device_server_begin();
+        if(r==AUDIO_E_BUSY) {
+            if(now()>deadline)fail("device_server_watch_timeout",(unsigned)AUDIO_E_TIMEOUT);
+            return;
+        }
+        if(r!=AUDIO_OK)fail("device_server_begin",(unsigned)r);
+        else {stage=14;deadline=now()+18000;}
+        return;
+    }
+#endif
 #ifdef WS63_AUDIO_DEVICE_DISCOVERY
     /* Single callback owner, real SDK radio operations. Keep draining copied
      * events even after a fault. Only the explicit DEVICE_CONNECT mode may
      * hand a retired scan candidate to the normal connection path; no PCM. */
     if(ws63_device_discovery_started()) {
         audio_result r=ws63_device_discovery_poll();
-#ifdef WS63_AUDIO_DEVICE_CONNECT
+#ifdef WS63_AUDIO_DEVICE_SERVER
+        if(r==AUDIO_E_BUSY && stage!=99)return;
+        ws63_device_discovery_report();
+        if(r!=AUDIO_OK && r!=AUDIO_E_BUSY) {if(stage!=99)fail("device_server_radio",(unsigned)r);}
+        if(stage!=99 && r==AUDIO_OK && stage==14) {
+            r=device_server_handoff();
+            if(r==AUDIO_E_BUSY) {
+                if(now()>deadline)fail("device_server_parent_timeout",(unsigned)AUDIO_E_TIMEOUT);
+                else return;
+            } else if(r!=AUDIO_OK)fail("device_server_handoff",(unsigned)r);
+            else {stage=4;deadline=now()+60000;}
+        }
+#elif defined(WS63_AUDIO_DEVICE_CONNECT)
         if(r==AUDIO_E_BUSY && stage!=99)return;
         ws63_device_discovery_report();
         if(r!=AUDIO_OK && r!=AUDIO_E_BUSY) {if(stage!=99)fail("device_discovery",(unsigned)r);}
@@ -1801,11 +1914,15 @@ void ws63_audio_control_poll(void *unused)
         CONTROL_TIME(READY);
         osal_printk("[AUDIOCTRL] READY node=%u client=%u server=%u host_tid=%ld\r\n",WS63_AUDIO_CONTROL_NODE,client_id,server_id,osal_get_current_tid());
 #ifdef WS63_AUDIO_DEVICE_DISCOVERY
+#ifdef WS63_AUDIO_DEVICE_SERVER
+        stage=15;deadline=t+15000;return;
+#else
         audio_result discover=ws63_device_discovery_begin(generation,WS63_AUDIO_CONTROL_NODE,
             PARENT_INITIAL_NATIVE,PARENT_TIMEOUT_NATIVE);
         if(discover!=AUDIO_OK)fail("device_discovery_begin",(unsigned)discover);
         else {stage=14;deadline=t+15000;}
         return;
+#endif
 #endif
 #ifndef WS63_AUDIO_DEVICE_CONNECT
 #ifdef WS63_AUDIO_PCM_SESSION

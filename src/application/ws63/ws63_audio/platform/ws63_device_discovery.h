@@ -5,6 +5,18 @@
 /* Extends the existing single registration; never registers a second owner. */
 void ws63_device_discovery_callbacks(sle_announce_seek_callbacks_t *);
 audio_result ws63_device_discovery_begin(uint32_t generation,unsigned node,uint16_t parent_interval,uint16_t parent_timeout);
+#ifdef WS63_AUDIO_DEVICE_SERVER
+#define WS63_DEVICE_SERVER_VERSION 1
+/* Standard advertisement with the existing known-peer query server. Same
+ * callback/queue owner, one boot attempt, no generic incoming/auth/PCM claim. */
+audio_result ws63_device_discovery_begin_server(uint32_t generation,uint16_t parent_interval,
+    uint16_t parent_timeout,sle_announce_gt_role_t role);
+/* Callback-safe request-publication fact only; not a parent or radio fence. */
+int ws63_device_discovery_parent_admit(uint32_t generation);
+/* Owning task: actual enable and remove callbacks, no queued/ambiguous event.
+ * The control owner separately checks the real expected parent is still live. */
+audio_result ws63_device_discovery_server_quiet(uint32_t generation);
+#endif
 audio_result ws63_device_discovery_poll(void);
 /* Owner-task request acceptance only; poll still waits real disable/remove. */
 audio_result ws63_device_discovery_cancel(void);
