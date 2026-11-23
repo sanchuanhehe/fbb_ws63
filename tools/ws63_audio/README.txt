@@ -1,3 +1,16 @@
+2026-11-24 source-owner finite batch accounting (read only)
+  source_owner_accounting.py ROUND_DIRECTORY NEW_REPORT.json
+  Python standard library plus existing ledger readers; requires two completed
+  SOURCE_OWNERv1 controlled-boot slots, matching source/owner/public/native/STOP
+  counters. Reconstructs32 saved declared-pattern PCM CRCs independently in Python.
+  No device access/reset/flash or raw-input mutation; refuses existing output.
+  Accounting_consistent is not media PASS. Public validity UNKNOWN/HOST_LATE
+  counters are not native-RX gap totals/admission-only losses. Queued expiry,
+  UNCONFIRMED,air outcome and peer formal/consumer results stay distinct.
+  Native gaps/per-zero closure,RF/MIC/unique association,E2E/throughput remain
+  explicit unverified fields. See hardware-accounting-scoped.json and its equal
+  read-only replay under source-owner-integration-hardware-20261124-r1.
+
 2026-11-24 post-retirement runtime readback
   runtime_image.py SERIAL BUILD NEW_ARTIFACT_OUTPUT --flash-record FLASH/metadata.json
   --resource-snapshot POSTFLIGHT/SERIAL/snapshot.json

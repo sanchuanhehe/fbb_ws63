@@ -1,4 +1,70 @@
-2026-11-24 串行源owner硬件候选已冻结，尚未运行新PCM
+2026-11-24 57186891源owner两角色有限实板完成；原质量FAIL/FAIL保留
+
+冻结89b95fa2，按pcm-source-owner.json完成G305/T301、G301/T305各1轮，0retry。
+每板每轮两段名义3s源；8段实际首个至最后生成完成跨度2.988452～3.039936s，
+不是40s持续PCM。40s只为各轮UART观察；烧录至受控reset之前的自主历史不赋予
+未经记录的源运行时长。最后直接保留G301/node2、T305/node1；309/E310未操作。
+
+本节点已证：真实owner生成→原公开复制→既有标准BODY/IOB→正式回调/sink运行。
+每个START lease1→2、active/busy退休为0，2份SDK与实际完整应用/填充、SRAM代码、
+策略/IRQ表/注册/TCM回验一致，TaskCB身份/优先级核对通过。先前只是未接入口的
+节点现已跨过，但源仍保留原pending串行借用，不能称并发优化或性能因果通过。
+source-job v2保留同post关联；owner分支的submit结束采样在owner返回之后，含其
+少量记账与调用者记账，不能当成精确audio_submit_before返回点或纯API CPU耗时。
+
+两轮分开报告（均为受控boot累计、非RF唯一配包）：
+- G305/T301：T301正式558、G305正式99，均全部消费，补零530；原总质量FAIL，
+  原全部诊断安全门通过。
+- G301/T305：T305正式420、G301正式217，均全部消费，补零544；原总质量FAIL，
+  G301的all_native_events_normal门失败，按原门槛停止本批，不追加重试。
+- 合计生成2405、公开接受2405、公开拒绝0，另跳过5个未生成源index；正式/消费
+  1294帧＝414080B有效PCM，补零1074不计有效数据。内容/重复/ISR上下文错误0。
+  独立Python重建32个已保存样本CRC均一致；不是RF CRC、MIC或逐包TX/RF/RX关联。
+- 2405公开TX结果＝1363安全退休UNCONFIRMED＋969 EXPIRED＋73 FAILED。
+  服务准入拒绝含968 EXPIRED、71 CLOCK_SAMPLE、BUSY1、STALE1；原生接受1364，
+  其中1363 programmed/returned、另1尚未programmed即软件清退，对入队后deadline或
+  target-missed分支缺少逐票判别，不解释为硬件flush。FAILED73不能全写成取钟失败。
+  BUSY/STALE/队列清退与下述cancel同板出现不证明是同一帧或共同根因。
+- 8次正常STOP有25个已正式交付尾帧，25全部消费，尾部取消/过期0；再次START
+  复用关联通道，最终RELEASE。只证明本批有限情形，不代替1000轮或故障恢复。
+
+异常必须保留：G301 fence next/settled641，normal640、cancelled1，late/skipped/fault
+均0；cancel trace的event/group238、raw word0=73380。RAM入队source采样seen0，未匹配
+到该取消；其来源UNKNOWN、无实际callback CPU时刻，不能归因空口丢失、正常STOP、
+某个信道或source owner。首事件/前8事件live map一致不证明事件238的实际map/信道。
+
+统计范围纠正：public validity gate的HOST_LATE拒绝8、UNKNOWN拒绝0；前者不能直接
+写为8次periodic准入迟到，后者不能写成native TX→RX UNKNOWN缺口为0。
+1074补零逐帧归因、完整native退役→RX缺口、回调/协议偏差与物理E2E尚未本批闭环。
+初版临时accounting错误读取IDENTITY（实际为SESSION）和含混计数名的失败/旧JSON
+均保留；最终source_owner_accounting的scoped报告和只读重放一致，不修改原硬件FAIL。
+
+实查收尾：所有已跟踪native PD/buffer/RX/public池归零、credit2；另以实际当前ELF
+读回SSAP父/派生message/buffer/next/executing、watch、LLCP/HCI/connection pending，
+均静止且CPU恢复运行；无强制清零或重置来伪造软件清理。有限Host水位max4132/8192，
+低于本阶段7KiB工程门，但不是完整Host/relay/IRQ/ROM/安全异常上界或堆峰值证明。
+候选签名/源码/全部原UART/读回和计数见source-owner-integration-hardware-20261124-r1，
+hardware-closeout.json、hardware-accounting-scoped.json、independent-accounting-replay.json、
+postflight-{01,02}/、runtime-code-{01,02}/、retired-owners-{01,02}/和final-custody/。
+
+本批封存3324文件、300891841B，evidence-index.json SHA-256：
+245493f7c15e1783c318be874c09eb9210fac5ba5ad2018b65ef2ac4a11fa643。
+逐项回验3324/3324；这只证明所列文件完整性，不把原FAIL改为通过。复现只读核验：
+  python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/source-owner-integration-hardware-20261124-r1/evidence-index.json
+复现独立计数（输出路径必须不存在）：
+  python3 tools/ws63_audio/source_owner_accounting.py artifacts/ws63-audio/source-owner-integration-hardware-20261124-r1 /tmp/source-owner-accounting-replay.json
+封存内analysis-tools/保存本次计数器源码；postcommit/仅收提交后核验，不修改已列原件。
+源码571868916b0a01748f5a9eb3b2757d926475e5f7、冻结工具/配置89b95fa2a2d2dff6c5d2c0291c0e951027baa875；
+两份签名固件SHA-256分别为node1 a3306d98f255f5de60859bcdd635cdb53169779a72a26c8c0a82d723f5ccb937、
+node2 ccdaa9e0e850b4e8bfd34ea933c66cc913f4605dd94aa105fe793bd5fa11d3af。
+
+下一实际缺口：保留已接入owner，核查同ticket准备/Host派发/原生准入等待，重点仍为
+969失期与71取样失败，以及取消238/BUSY/STALE支线。生成已全量公开接受，不得只
+删除pending或增队列/credit、改cache/r1/2ms来宣称解决；并发移交仍须隔离端点统计、
+scratch/lease及版本化每ticket观测。原99.9%、校准时延、安全/恢复/SLE/长测、标准RF
+唯一封装、第三方、高格式低时延/AUTO和M0～M5全部保持未完成。
+
+2026-11-24 串行源owner硬件候选冻结（历史：当时尚未运行新PCM）
 
 实现57186891的两个SDK均通过、493组件文件逐Git路径/字节匹配；仅增加
 --pcm-source-owner，其余所有media/radio/安全参数与原b906相同。原厂Controller243、
