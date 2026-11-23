@@ -2,7 +2,7 @@
 import contextlib,copy,io,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
-from irq_queue_evidence import observation,policy
+from irq_queue_evidence import observation,policy,memset28_path,runtime_dispatch
 
 def build():return {k:1 for k in ('pcm_irq_queue_version','pcm_normal_stop_version','pcm_body_psk4m_version','pcm_tx_reject_cost_version','pcm_tx_irq_cost_version','pcm_tx_native_frontier_version')}
 def fixture(kind=0,ready=True,type_=7,after=0):
@@ -23,6 +23,24 @@ def raw(c,m,q,kind=0):
     return line(prefix+'_IRQ',c)+line(prefix+'_IRQ_MAX',m)+line('SERVICE_IRQ_QUEUE',q)
 
 class IRQQueue(unittest.TestCase):
+    def test_runtime_table_is_not_ELF_padding_or_hardware_provenance(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d);(p/'symbols.txt').write_text('00139274 T evt_prog_start_isr\n')
+            data=(0x139274).to_bytes(4,'little')+bytes(96);v=runtime_dispatch(p,data)
+            self.assertEqual(v['entries'][0]['aliases'],['evt_prog_start_isr']);self.assertFalse(v['hardware_provenance'])
+            for bad in (data[:-1],bytes(100),(0x139275).to_bytes(4,'little')+bytes(96),(0x49010000).to_bytes(4,'little')+bytes(96)):
+                with self.assertRaises(ValueError):runtime_dispatch(p,bad)
+    def test_real_UART_needs_runtime_table_not_just_linked_extent(self):
+        a,c,m,q=fixture();a.pop('dispatch')
+        self.assertFalse(observation(raw(c,m,q),build(),a)['observation_pass'])
+    def test_specific_libc28B_path_has_no_fabricated_FUNC_boundary(self):
+        b=0xa0e8a8;code=[(b,'mv','t0,a0'),(b+2,'beqz',f'a2,{b+0x70:x} <memset+0x70>'),(b+4,'li','a3,32'),
+            (b+8,'bltu',f'a2,a3,{b+0x62:x} <memset+0x62>'),(b+0x62,'add','a6,t0,a2'),(b+0x66,'sb','a1,0(t0)'),
+            (b+0x6a,'addi','t0,t0,1'),(b+0x6c,'bltu',f't0,a6,{b+0x66:x} <memset+0x66>'),(b+0x70,'ret','')]
+        self.assertEqual(memset28_path(code,b)['external_calls'],0)
+        for i in range(len(code)):
+            bad=copy.deepcopy(code);bad[i]=(bad[i][0],'nop','')
+            with self.subTest(i=i),self.assertRaises(ValueError):memset28_path(bad,b)
     def test_both_prefixes_join_exact_maximum_not_nearby_ticket(self):
         for kind in (0,1):
             a,c,m,q=fixture(kind);v=observation(raw(c,m,q,kind),build(),a)

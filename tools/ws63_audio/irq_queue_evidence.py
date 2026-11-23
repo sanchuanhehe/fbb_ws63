@@ -9,6 +9,16 @@ QUEUE='head offset em_bytes capacity index_before index_after word0_before word1
 MAXIMUM='version slot parent generation ticket calls completed nested depth errors overflow number handler begin_us end_us irq'.split()
 COST='version slot parent generation ticket result valid begin_us end_us total_us irq'.split()
 
+def memset28_path(insns,base):
+    """Explicit28B libc path; the exported alias has no FUNC size."""
+    wanted=[(base,'mv','t0,a0'),(base+2,'beqz',f'a2,{base+0x70:x} <memset+0x70>'),
+        (base+4,'li','a3,32'),(base+8,'bltu',f'a2,a3,{base+0x62:x} <memset+0x62>'),
+        (base+0x62,'add','a6,t0,a2'),(base+0x66,'sb','a1,0(t0)'),
+        (base+0x6a,'addi','t0,t0,1'),(base+0x6c,'bltu',f't0,a6,{base+0x66:x} <memset+0x66>'),(base+0x70,'ret','')]
+    actual={pc:(pc,op,arg) for pc,op,arg in insns}
+    if any(actual.get(pc)!=(pc,op,arg) for pc,op,arg in wanted):raise ValueError('bounded libc28B path changed')
+    return dict(entry=base,bytes=28,short_path_instructions=wanted,external_calls=0,scope='specific constant28B path,not whole-libc FUNC boundary')
+
 def policy(m):
     v=m.get('pcm_irq_queue_version',0)
     if type(v) is not int or v not in (0,1):raise ValueError('typed IRQ queue revision0/1 required')
@@ -18,8 +28,6 @@ def policy(m):
 
 def linked(build):
     from prepare_overlay import LIB,PIN
-    from kernel_context_evidence import image_layout
-    from native_prepare_evidence import section_bytes
     build=Path(build);m=json.loads((build/'manifest.json').read_text());assert policy(m)==1
     if hashlib.sha256(LIB.read_bytes()).hexdigest()!=PIN:raise ValueError('Controller identity changed')
     for n in ('ws63-audio.elf','symbols.txt','linked.asm'):
@@ -29,24 +37,53 @@ def linked(build):
         found=re.findall(r'^([0-9a-f]+)(?:\s+[0-9a-f]+)?\s+[A-Za-z]\s+'+re.escape(name)+r'$',symbols,re.M)
         if len(found)!=1:raise ValueError('one actual symbol required: '+name)
         return int(found[0],16)
-    functions={}
+    functions={};initialization=[]
     for name in ('irq_queue_before','irq_queue_after','OsIntConsumeTimeEnter','OsIntConsumeTimeExit','service_irq_queue_report'):
         found=[s for s in f.symbols if s[2]==name or s[2].startswith(name+'.')]
         if len(found)!=1:raise ValueError('one sized queue/IRQ function required: '+name)
         addr,size,label=found[0];code=f.code(label);functions[name]=dict(address=addr,size=size)
         clocks=sum(op in ('jal','jal16','call','j','j16','tail') and 'uapi_tcxo_get_us>' in arg for _,op,arg in code)
         if clocks!=(1 if name in ('OsIntConsumeTimeEnter','OsIntConsumeTimeExit') else 0):raise ValueError('IRQ clock count changed')
-        if name.startswith('irq_queue_') and any(op in ('jal','jal16','call','jalr','j16','tail') for _,op,_ in code):
-            raise ValueError('unexpected external work in queue peek')
+        calls=[(i,op,arg) for i,(_,op,arg) in enumerate(code) if op in ('jal','jal16','call','jalr','j16','tail')]
+        if name.startswith('irq_queue_') and calls:
+            # GCC lowers the28B zero tail of the40B owned scratch initializer
+            # into libc memset. Verify exact destination/extent,not arbitrary
+            # helper work. No Controller or EM write is authorized here.
+            objects=re.findall(r'^([0-9a-f]+)\s+([0-9a-f]+)\s+b\s+irq_window$',symbols,re.M)
+            if name!='irq_queue_before' or len(calls)!=1 or len(objects)!=1:raise ValueError('unexpected work in queue peek')
+            base,size=(int(v,16) for v in objects[0]);offset=size-28;i,op,arg=calls[0]
+            if not(0xa00000<=base<base+size<=0xa85f00 and edge(code[i:i+1],'__wrap_memset') and
+                [(o,a) for _,o,a in code[i-3:i]]==[('li','a2,28'),('li','a1,0'),('addi',f'a0,s4,{offset}')]):raise ValueError('unbounded scratch initialization')
+            if not any(o=='l.li' and a==f's4,{hex(base)}' for _,o,a in code[:i]):raise ValueError('scratch owner identity changed')
+            memory=memset28_path(f.insns,address('memset'))
+            stub_start=address('__wrap_memset')
+            stub=[x for x in f.insns if stub_start<=x[0]<stub_start+8]
+            if len(stub)!=1 or stub[0][1] not in ('j','j16') or not edge(stub,'memset'):raise ValueError('memset ROM trampoline changed')
+            initialization.append(dict(owner='irq_window',address=base+offset,bytes=28,value=0,libc_no_calls=True,path=memory))
     if not any(edge(f.code(n),t) for n in (s[2] for s in f.symbols if s[2]=='OsIntConsumeTimeEnter') for t in (s[2] for s in f.symbols if s[2].startswith('irq_queue_before'))):raise ValueError('queue entry hook missing')
     if not any(edge(f.code(n),t) for n in (s[2] for s in f.symbols if s[2]=='OsIntConsumeTimeExit') for t in (s[2] for s in f.symbols if s[2].startswith('irq_queue_after'))):raise ValueError('queue exit hook missing')
     gle=f.code('gle_isr')
+    stub=f.code('dts_osal_gle_isr')
+    if [(op,arg) for _,op,arg in stub]!=[('push','{ra},-16'),('l.li','a5,0x183920'),('lw','a5,4(a5)'),('jalr','a5'),('li','a0,0'),('popret','{ra},16')]:raise ValueError('IRQ handler registration ABI changed')
     if not any(op=='andi' and arg=='s2,a2,63' for _,op,arg in gle) or not any(op=='lw' and arg=='a2,0(s0)' for _,op,arg in gle) or not any(op=='jalr' and arg=='a5' for _,op,arg in gle):raise ValueError('pinned native dispatcher contract changed')
-    table=address('g_gle_isr_process_tbl');layout=image_layout(build);sections=[s for s in layout['sections'] if s['address']<=table<table+100<=s['address']+s['size'] and 'A' in s['flags']]
-    if len(sections)!=1:raise ValueError('bounded actual25-slot dispatcher table required')
-    s=sections[0];data=section_bytes((build/'ws63-audio.elf').read_bytes(),s)[table-s['address']:table-s['address']+100]
-    return dict(version=1,ELF_SHA256=m['files']['ws63-audio.elf']['sha256'],Controller_SHA256=PIN,handler=address('dts_osal_gle_isr'),table=table,dispatch=[int.from_bytes(data[i:i+4],'little') for i in range(0,100,4)],functions=functions,
+    table=address('g_gle_isr_process_tbl')
+    if not any(op=='l.li' and arg==f'a5,{hex(table)}' for _,op,arg in gle):raise ValueError('actual dispatcher/table identity mismatch')
+    objects=re.findall(r'^([0-9a-f]+)\s+([0-9a-f]+)\s+D\s+g_gle_isr_process_tbl$',symbols,re.M)
+    if len(objects)!=1 or int(objects[0][0],16)!=table or int(objects[0][1],16)!=100:raise ValueError('actual25-slot table extent required')
+    # This ROM-initialized RAM export is NOBITS in this ELF. Never turn ELF
+    # section padding into runtime callbacks; require actual100B readback.
+    return dict(version=1,ELF_SHA256=m['files']['ws63-audio.elf']['sha256'],Controller_SHA256=PIN,handler=address('dts_osal_gle_isr'),gle_dispatcher=gle[0][0],registration_slot=0x183924,table=table,table_bytes=100,runtime_dispatch_required=True,functions=functions,owned_initialization=initialization,
         scope='actual bounded code/table and no-extra-clock witnesses,not complete CFG/native execution/dispatch count/WCET',full_acceptance=False)
+
+def runtime_dispatch(build,data):
+    if len(data)!=100:raise ValueError('exact100B runtime dispatch table required')
+    values=[int.from_bytes(data[i:i+4],'little') for i in range(0,100,4)]
+    if not any(values) or any(v and (v%2 or not (0x100000<=v<0x14c000 or 0x230000<=v<0x470000 or 0xa00000<=v<0xa85f00)) for v in values):raise ValueError('bounded code pointers required')
+    names={}
+    for line in (Path(build)/'symbols.txt').read_text().splitlines():
+        p=line.split()
+        if len(p)>=3 and p[-2] in ('T','t','A'):names.setdefault(int(p[0],16),[]).append(p[-1])
+    return dict(dispatch=values,raw_SHA256=hashlib.sha256(data).hexdigest(),entries=[dict(index=i,address=v,aliases=names.get(v,[])) for i,v in enumerate(values)],hardware_provenance=False,full_acceptance=False)
 
 def observation(data,m,audit):
     selected=policy(m)
@@ -87,9 +124,14 @@ def observation(data,m,audit):
         scope='first bounded accepted/rejected maximum outer-IRQ head snapshots;not each callback cost or unique dispatch count',full_acceptance=False)
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('build',type=Path);p.add_argument('--uart',type=Path);a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('build',type=Path);p.add_argument('--uart',type=Path);p.add_argument('--dispatch-file',type=Path);a=p.parse_args()
     try:
-        audit=linked(a.build);q=observation(a.uart.read_bytes(),json.loads((a.build/'manifest.json').read_text()),audit) if a.uart else audit
+        audit=linked(a.build)
+        if a.uart:
+            if not a.dispatch_file:raise ValueError('--uart requires matched actual --dispatch-file;ELF table is NOBITS')
+            runtime=runtime_dispatch(a.build,a.dispatch_file.read_bytes());audit=dict(audit,dispatch=runtime['dispatch'])
+            q=observation(a.uart.read_bytes(),json.loads((a.build/'manifest.json').read_text()),audit);q['runtime_table']=runtime
+        else:q=audit
         print(json.dumps(q,indent=2));return 0 if q.get('observation_pass',True) else 1
     except (OSError,ValueError,KeyError,TypeError,AssertionError) as e:print(json.dumps(dict(error=str(e),full_acceptance=False)));return 1
 if __name__=='__main__':raise SystemExit(main())

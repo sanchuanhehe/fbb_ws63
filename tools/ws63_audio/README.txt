@@ -9356,10 +9356,17 @@ Do not rerun archived hardware drivers in-place or append retries to old plans.
   one callback's CPU time. Guard failure is evidence failure,not protocol result.
   Read-only (Python3,local pinned RV32 binutils,matched final build inputs):
     python3 tools/ws63_audio/irq_queue_evidence.py BUILD
-    python3 tools/ws63_audio/irq_queue_evidence.py BUILD --uart SELECTED_UART
+    python3 tools/ws63_audio/irq_queue_evidence.py BUILD --uart SELECTED_UART --dispatch-file ACTUAL_100B_TABLE
   JSON stdout; no USB,flash,reset,halt,input mutation or RF. Build audit checks
   actual code/table and original clock count,not full CFG/WCET/native execution.
   Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_irq_queue_evidence
   C target test_irq_queue / CTest native_IRQ_head_metadata_without_extra_clock;
   same clang ASan/UBSan config and explicit fixture boundaries as original IRQ.
   Evidence/scope: source-host-job-budget.md latest section; host-tx-budget-20261123-r2.
+
+  IRQ dispatch table is a ROM-initialized RAM/NOBITS export in this ELF. The
+  link audit proves its actual25-slot extent,not its contents. UART analysis
+  REQUIRES matching100B runtime readback plus campaign/image provenance; raw
+  binary parser alone explicitly does NOT prove hardware origin. GCC emits
+  one bounded28B scratch memset; exact owner/range/short libc path audited,
+  without fabricating a whole unsized libc FUNC or allowing arbitrary calls.
