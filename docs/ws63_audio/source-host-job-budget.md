@@ -3474,3 +3474,46 @@ configs/pcm-terminal-snapshot.json固定新B G305/T301、B G301/T305各1轮，�
 原3/4停止ABBA与此批分开。沿原cache/r1/2ms/credit/320B/10ms/无线/观测，同应用区
 [230000,3dc000)全回读，原4MiB备份重新核验，preflight静止/CPU恢复。下一立即实板，
 不追加模型，不操作309/E310/LA，旧质量FAIL和M0～M5未完成状态不变。
+
+
+### 2026-11-23 终止快照修复的两角色实板闭环
+
+生产823f469a、冻结a1afafbf，新批terminal-snapshot-hardware-20261123-r1固定2/2完成，
+0retry，无追加。G305/T301、G301/T305各1轮、各端两代源；首次原安全故障停止规则
+保留，本批未触发。旧RX-wake ABBA第三轮CANCELLED和未执行第四槽均未改写或补跑。
+
+| G/T映射 | 源生成 | 正式=消费 | 补零 | 生命周期与原质量 |
+|---|---:|---:|---:|---|
+| G305/T301 | 1206 | 645 | 540 | 正常退休；原质量FAIL |
+| G301/T305 | 1200 | 584 | 591 | 正常退休；原质量FAIL |
+
+共2406生成=1344安全退休UNCONFIRMED+1035本地EXPIRED+27其它TX失败，1229正式=
+1229数字消费，1131补零，bad/duplicate0；32条有界正式回调CRC独立重建匹配。两端
+源完成首末2.987817～3.041879s，40s只是观察。8条正常STOP/DRAIN、17个eligible
+尾帧全部消费、无尾部取消/过期，正常再次START保留通道、最终RELEASE正常；2544
+事件fence NORMAL。四份板端RX通知账本均完整、无rejected/saturation/最终残留；
+不是SDU计数或性能改善证明。两轮原完整质量FAIL由冻结读者独立重放逐字段相同。
+
+最终G301/node2、T305/node1保留本批修复B映像并恢复CPU运行；13资源、公开TX/RX
+池、原生credit2、安全worker、整应用[230000,3dc000)、prepare SRAM、TCM、策略/
+分发表及TaskCB读回全部通过。不复位清零仍被引用资源，无309/E310/LA/I²S操作。
+
+结论只到：可复现的软件混合快照缺陷已修复，两个有限角色样本未再出现RELEASE
+CANCELLED且资源安全退休。不能反推旧T305精确IRQ序列已取证，也不是所有终止/
+父断链/stop提交竞态均已验证，更不是媒体质量恢复；原UNKNOWN/Host迟到、source
+EXPIRED、补零逐帧归因、TX状态能力、标准空口责任/MCS/RF/第三方、高格式低时延/
+AUTO、安全恢复/SLE、长测及M0～M5继续未完成。不提升RX-wake为默认质量优化。
+
+封存索引4850文件509601383B，SHA-256
+4cf83ffd48c0a7347a2e5007fef6cb2d377eee6889765114424a951b942ad5ab；包含三实际C修复
+前后的失败/通过、两SDK、原UART、固定配置、真实退休/整映像回读、独立重放与会计。
+本批RF CRC包0、唯一TX/RF/RX关联0；回调CRC不写成RF/MIC或全字节外部取证。只读复现：
+
+```sh
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/terminal-snapshot-hardware-20261123-r1/terminal-snapshot-evidence-index.json
+python3 artifacts/ws63-audio/terminal-snapshot-hardware-20261123-r1/accounting-driver.py
+```
+
+会计工具只重写同值派生JSON，无设备访问；原FAIL和上一3/4索引保持不变。下一回到
+源生成→Host准入/提交→完整周期交付的期限分账及业务预算、单向断档和标准RF身份
+闭环；本次不因RELEASE完成而改PCM门槛或扩队列/缓存/credit。

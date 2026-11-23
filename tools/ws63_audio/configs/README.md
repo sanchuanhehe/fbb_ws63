@@ -7,6 +7,8 @@ RX-wake B映像作为回滚/只读对照，本批仅执行B：G305/T301、G301/T
 README.txt及docs/ws63_audio/source-host-job-budget.md。配置与离线复核不访问设备；
 执行matrix会烧录/复位301/305、短时退休后只读TaskCB，保留候选；不操作309/E310。
 这是新有限修复验证，不是旧ABBA第四槽、重试、RF互通或完整质量验收。
+执行收据：2/2完成、0retry，四板端正常RELEASE/资源/整映像/TaskCB通过；两轮原质量
+仍FAIL，32回调CRC独立匹配，不是RF CRC。原3/4失败矩阵不变，修复B保留G301/T305。
 
 `pcm-period-cost.json` now freezes sourceed3b9f42 complete-SDU submit SRAM B
 against exact c2945a1a prepare-SRAM A images. Both retain v2 six-mark/push

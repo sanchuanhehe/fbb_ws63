@@ -1,3 +1,14 @@
+当前实板节点 2026-11-23：823f469a终止同锁快照修复、冻结a1afafbf两角色2/2完成。
+2406生成=1344退休UNCONFIRMED+1035本地EXPIRED+27其它失败；1229正式=消费，1131
+补零，32回调CRC独立匹配，bad/duplicate0。8 DRAIN/17尾帧全消费、再次START与最终
+RELEASE正常，2544事件NORMAL；资源/credit/整映像/TaskCB/CPU恢复均通过，保留B。
+两轮原质量仍FAIL，未重现RELEASE CANCELLED不等于旧硬件IRQ根因已证或PCM改善。
+3实际C/双SDK/有限实板分账；旧ABBA3/4原FAIL及未执行第四槽保留。源首末实际
+2.987817～3.041879s，40s仅观察，无新RF/校准E2E；无309/E310/LA操作。
+证据terminal-snapshot-hardware-20261123-r1已封存；下一回到源/Host/交付期限与业务
+预算、单向断档和RF标准身份。高格式低时延/AUTO、安全恢复/SLE/长测与M0～M5 ACTIVE。
+
+历史冻结节点（由以上有限实板结果接续）：
 当前冻结节点 2026-11-23：823f469a终止快照修复双SDK/ELF核查通过，固定两角色各1轮。
 仅native_channel.c生产C差异，静态内存/OPEN预算不变；3实际C软件结果与构建分账。
 configs/pcm-terminal-snapshot.json：每端两段名义3s/40s观察/0retry，首原安全故障停止。
