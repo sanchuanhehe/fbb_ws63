@@ -298,6 +298,17 @@ def first_rx_source_relation(v,phase):
         full_acceptance=False,physical_bound_verified=False)
 
 
+def source_slot_observation(values):
+    """This SDK's single static source owner; IDs are not live allocations."""
+    keys=('source_owner_id','source_slot_serial','source_slot_borrows')
+    typed=all(type(values.get(k)) is int and 0<=values[k]<2**32 for k in keys)
+    registered=typed and values['source_owner_id']==values['source_slot_serial'] and values['source_owner_id'] in (0,1)
+    quiet=bool(registered and values['source_slot_borrows']==0)
+    return dict(version=1,typed=typed,single_owner_registration_consistent=registered,quiet=quiet,
+        values={k:values.get(k) for k in keys},
+        scope='coherent point source-attempt ownership only; serial persists after STOP;not native/air/peer delivery or full acceptance')
+
+
 def capture(serial,build,out,flash_record,periodic,*,body_restart=False,fault_public=False,crypto_worker=False,coupler_rf=False,r1_epoch=False):
     build=build.resolve();out=out.resolve();flash=json.loads(flash_record.read_text());m=json.loads((build/'manifest.json').read_text())
     allowed=('23121301','23121309') if coupler_rf is True else ('23121301','23121305')
@@ -341,6 +352,11 @@ def capture(serial,build,out,flash_record,periodic,*,body_restart=False,fault_pu
         names.update(source_owner_active='source_owner.status.active',source_owner_busy='source_owner.status.busy',
             source_owner_lease='source_owner.status.lease',endpoint_source_lease='endpoint.source_lease',
             source_owner_result='endpoint.source_status_result')
+    source_slot=m.get('pcm_source_slot_version',0)
+    if source_slot:
+        names.update(source_owner_id='source_owner.id',
+            source_slot_serial="'ws63_platform.c'::instance.source_serial",
+            source_slot_borrows="'ws63_platform.c'::instance.source_borrows")
     for expr in names.values():args+=['-ex','p/x &'+expr,'-ex','p sizeof('+expr+')']
     raw=subprocess.check_output(args,text=True);(out/'gdb-layout.txt').write_text(raw);layout=locations(raw,names)
     commands=['init','poll off','set status [catch {','halt 2000','ws63_ap1_sync_dcache','targets WS63.ap1']
@@ -370,6 +386,9 @@ def capture(serial,build,out,flash_record,periodic,*,body_restart=False,fault_pu
             report['source_owner_lease_matches_endpoint']=v['source_owner_lease']==v['endpoint_source_lease']
             report['source_owner_stop_observed_ok']=v['source_owner_result']==0
             report['quiet'] &= report['source_owner_quiet']
+        if source_slot:
+            report['source_slot']=source_slot_observation(report['values'])
+            report['quiet'] &= report['source_slot']['quiet']
         if fault_public:report['frozen_public_outcomes']=frozen_outcomes(report['values'],report['quiet'])
         if r1_epoch:report['r1_epoch_observation']=r1_epoch_observation(report['values'],report['quiet'])
         if periodic and post:

@@ -24,8 +24,11 @@ audio_result audio_pcm_source_init(audio_pcm_source *s,audio_context *c,uint8_t 
        !c->backend.in_isr || !c->backend.now_us || overlaps(s,sizeof(*s),c,sizeof(*c)) ||
        overlaps(s,sizeof(*s),scratch,capacity) || overlaps(c,sizeof(*c),scratch,capacity))return AUDIO_E_ARGUMENT;
     if(c->backend.in_isr(c->backend.user))return AUDIO_E_CONTEXT;
-    if(s->context)return AUDIO_E_STATE;
-    *s=(audio_pcm_source){.context=c,.scratch=scratch,.capacity=capacity};return AUDIO_OK;
+    uintptr_t key=c->backend.lock(c->backend.user);audio_result r=AUDIO_OK;
+    if(s->context)r=AUDIO_E_STATE;
+    else if(c->source_serial==UINT32_MAX)r=AUDIO_E_RESOURCE;
+    else *s=(audio_pcm_source){.context=c,.id=++c->source_serial,.scratch=scratch,.capacity=capacity};
+    c->backend.unlock(c->backend.user,key);return r;
 }
 audio_result audio_pcm_source_start(audio_pcm_source *s,const audio_pcm_source_config *p,uint32_t *lease)
 {
@@ -97,13 +100,14 @@ audio_result audio_pcm_source_poll_observed(audio_pcm_source *s,uint32_t lease,u
     else if(!now)r=AUDIO_E_DATA;
     else if(now<s->config.origin_us)r=AUDIO_E_BUSY;
     else if(now>=s->config.end_us)r=AUDIO_E_STATE;
+    else if(c->source_borrows==UINT32_MAX)r=AUDIO_E_RESOURCE;
     uint32_t index=0;
     if(r==AUDIO_OK) {
         index=(uint32_t)((now-s->config.origin_us)/s->config.format.interval_us);
         if(index<s->status.next)r=AUDIO_E_BUSY;
     }
     if(r!=AUDIO_OK){c->backend.unlock(c->backend.user,key);return r;}
-    s->status.busy=1;
+    s->status.busy=1;++c->source_borrows;
     audio_pcm_source_record record={.lease=lease,.index=index,.skipped=index-s->status.next,
         .scheduled_us=s->config.origin_us+(uint64_t)index*s->config.format.interval_us,.entered_us=now};
     s->status.skipped+=record.skipped;s->status.next=index+1u;++s->status.attempts;
@@ -128,13 +132,23 @@ audio_result audio_pcm_source_poll_observed(audio_pcm_source *s,uint32_t lease,u
         if(r==AUDIO_OK && s->config.admit)r=s->config.admit(s->config.admit_user);
         if(r==AUDIO_OK) {
             record.submit_called=1;
-            r=audio_submit_before(c,s->config.stream,s->scratch,s->config.format.sdu_bytes,
-                record.generated_us,record.scheduled_us+100000u,&record.ticket);
+            const audio_tx_source_stamp stamp={.version=AUDIO_TX_SOURCE_VERSION,.owner=s->id,
+                .lease=lease,.index=index,.scheduled_us=record.scheduled_us,
+                .entered_us=record.entered_us,.submit_us=record.submit_us};
+            r=audio_submit_source_before(c,s->config.stream,s->scratch,s->config.format.sdu_bytes,
+                record.generated_us,record.scheduled_us+100000u,&stamp,&record.ticket);
         }
     }
     record.returned_us=c->backend.now_us(c->backend.user);record.result=r;
     key=c->backend.lock(c->backend.user);
     s->status.generated+=record.generated;
     if(r==AUDIO_OK)++s->status.accepted;else ++s->status.rejected;
-    s->status.busy=0;*out=record;c->backend.unlock(c->backend.user,key);return r;
+    --c->source_borrows;
+    void (*notify)(void)=!c->source_borrows && c->pending && c->completed &&
+        c->completion==AUDIO_OK && (c->operation==AUDIO_STOP || c->operation==AUDIO_RELEASE ||
+        (c->operation==AUDIO_CONFIGURE && c->state==AUDIO_READY))?s->config.notify_retired:NULL;
+    s->status.busy=0;*out=record;c->backend.unlock(c->backend.user,key);
+    /* No s/c/config/scratch access after unlocking: a successful source stop
+     * may now allow their caller-owned storage to be reused. */
+    if(notify)notify();return r;
 }

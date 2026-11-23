@@ -5,11 +5,20 @@
 #include "audio_playout_clock.h"
 #include "audio_receive_clock.h"
 
+/* Private source-to-Host handoff, NOT a wire SDU/PDU number or air result.
+ * Copied with PCM under the same core lock before the submission wake. */
+#define AUDIO_TX_SOURCE_VERSION 1u
+typedef struct {
+    uint64_t scheduled_us,entered_us,submit_us;
+    uint32_t version,owner,lease,index;
+} audio_tx_source_stamp;
+_Static_assert(sizeof(audio_tx_source_stamp)==40,"bounded metadata in the existing TX slot");
 typedef struct {
     uint8_t state; /* 0 free, 1 queued, 2 native in-flight, 3 completion pending */
     uint32_t ticket, generation;
     uint64_t deadline_us,submitted_us,generated_us;
     audio_result result;
+    audio_tx_source_stamp source;
     uint8_t data[AUDIO_MAX_SDU];
 } audio_tx_slot;
 typedef struct {
@@ -33,6 +42,8 @@ struct audio_context {
     audio_state state;
     audio_sync_state sync;
     uint32_t generation, token, ticket;
+    uint32_t source_serial; /* boot/context lifetime; rearm must not reset it */
+    uint32_t source_borrows; /* executing source attempts,not TX/native credit */
     uint8_t pending, dispatched, completed, polling, have_playout, have_highest;
     uint8_t radio_lost,sync_notice_loss,sync_notice_restore,rebuffering,rebuffer_ready;
     audio_operation operation;
@@ -61,6 +72,14 @@ struct audio_context {
 /* Owned by the platform/static singleton or host-test fixture. Not public ABI. */
 audio_result audio_core_init(audio_context *ctx, const audio_backend *backend,
                               const audio_callbacks *callbacks);
+/* Same public copy/credit/state/deadline implementation; private source tag.
+ * No native entry, additional queue or owner-pointer loan. */
+audio_result audio_submit_source_before(audio_context *,audio_stream_handle,const void *,uint16_t,
+    uint64_t generated,uint64_t deadline,const audio_tx_source_stamp *,uint32_t *ticket);
+/* Task-only, outside the core lock. Borrowed native/public copies are not
+ * retired by this read. Output unchanged on failure, including untagged SDUs. */
+audio_result audio_backend_tx_source_stamp(audio_context *,uint32_t generation,uint32_t ticket,
+    audio_tx_source_stamp *);
 /* Shared derived state for the full poll and task-drain readiness query.
  * Caller holds the core lock; this is not a clock calibration or event. */
 static inline audio_sync_state audio_rx_sync_at(const audio_context *c,uint64_t t)

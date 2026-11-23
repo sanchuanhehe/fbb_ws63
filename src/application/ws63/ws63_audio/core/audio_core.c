@@ -272,7 +272,8 @@ audio_result audio_get_streams(audio_context *c, audio_stream_handle *tx, audio_
 }
 
 static audio_result submit(audio_context *c, audio_stream_handle h, const void *pcm,
-    uint16_t length,uint64_t generated,uint64_t deadline,int fixed_default,uint32_t *ticket)
+    uint16_t length,uint64_t generated,uint64_t deadline,int fixed_default,
+    const audio_tx_source_stamp *source,uint32_t *ticket)
 {
     if (!c || !pcm || !ticket) { return AUDIO_E_ARGUMENT; }
     if (isr(c)) { return AUDIO_E_CONTEXT; }
@@ -286,6 +287,11 @@ static audio_result submit(audio_context *c, audio_stream_handle h, const void *
     else if (fixed_default && generated>UINT64_MAX-100000u) { r=AUDIO_E_RESOURCE; }
     else if (!fixed_default && (deadline<=generated || deadline-generated>100000u)) { r=AUDIO_E_ARGUMENT; }
     else if (!fixed_default && deadline<=t) { r=AUDIO_E_TIMEOUT; }
+    else if(source && (source->version!=AUDIO_TX_SOURCE_VERSION || !source->owner ||
+        source->owner>c->source_serial || !source->lease || source->index==UINT32_MAX || !source->scheduled_us ||
+        source->scheduled_us>UINT64_MAX-100000u || deadline!=source->scheduled_us+100000u ||
+        source->entered_us<source->scheduled_us || generated<source->entered_us ||
+        source->submit_us<generated || source->submit_us>t)) { r=AUDIO_E_ARGUMENT; }
     else if (c->stats.tx_used == AUDIO_TX_SLOTS) { r = AUDIO_E_QUEUE_FULL; }
     else if (!c->stats.credits) { r = AUDIO_E_NO_CREDIT; }
     else if (c->ticket == UINT32_MAX) { r = AUDIO_E_RESOURCE; }
@@ -297,6 +303,9 @@ static audio_result submit(audio_context *c, audio_stream_handle h, const void *
             s->state = 1; s->ticket = ++c->ticket; s->generation = c->generation;
             s->deadline_us = fixed_default?generated+100000:deadline;
             s->submitted_us=t;s->generated_us=generated; *ticket = s->ticket;
+            /* Publish identity with the owned bytes, before notify_submit can
+             * preempt this producer and drain/free the slot on the Host. */
+            s->source=source?*source:(audio_tx_source_stamp){0};
             c->stats.credits--; c->stats.submitted++; c->stats.tx_used++;
             if (c->stats.tx_used > c->stats.tx_high_water) { c->stats.tx_high_water = c->stats.tx_used; }
             break;
@@ -307,10 +316,43 @@ static audio_result submit(audio_context *c, audio_stream_handle h, const void *
     return r;
 }
 audio_result audio_submit(audio_context *c,audio_stream_handle h,const void *p,uint16_t n,uint64_t generated,uint32_t *ticket)
-{ return submit(c,h,p,n,generated,0,1,ticket); }
+{ return submit(c,h,p,n,generated,0,1,NULL,ticket); }
 audio_result audio_submit_before(audio_context *c,audio_stream_handle h,const void *p,uint16_t n,
     uint64_t generated,uint64_t deadline,uint32_t *ticket)
-{ return submit(c,h,p,n,generated,deadline,0,ticket); }
+{ return submit(c,h,p,n,generated,deadline,0,NULL,ticket); }
+audio_result audio_submit_source_before(audio_context *c,audio_stream_handle h,const void *p,uint16_t n,
+    uint64_t generated,uint64_t deadline,const audio_tx_source_stamp *source,uint32_t *ticket)
+{
+    if(!source)return AUDIO_E_ARGUMENT;
+    uintptr_t a=(uintptr_t)source;
+    const void *ranges[3]={c,p,ticket};const size_t sizes[3]={sizeof(*c),n,sizeof(*ticket)};
+    if(sizeof(*source)>UINTPTR_MAX-a)return AUDIO_E_ARGUMENT;
+    for(unsigned i=0;i<3;i++) {
+        uintptr_t b=(uintptr_t)ranges[i];
+        if(sizes[i]>UINTPTR_MAX-b || (a<b+sizes[i] && b<a+sizeof(*source)))return AUDIO_E_ARGUMENT;
+    }
+    return submit(c,h,p,n,generated,deadline,0,source,ticket);
+}
+audio_result audio_backend_tx_source_stamp(audio_context *c,uint32_t generation,uint32_t ticket,
+    audio_tx_source_stamp *out)
+{
+    if(!c || !out || !generation || !ticket)return AUDIO_E_ARGUMENT;
+    uintptr_t p=(uintptr_t)out,b=(uintptr_t)c;
+    if(sizeof(*out)>UINTPTR_MAX-p || sizeof(*c)>UINTPTR_MAX-b ||
+       (p<b+sizeof(*c) && b<p+sizeof(*out)))return AUDIO_E_ARGUMENT;
+    if(isr(c))return AUDIO_E_CONTEXT;
+    uintptr_t k=lock(c);audio_result r=AUDIO_E_STALE;
+    if(generation==c->generation)for(size_t i=0;i<AUDIO_TX_SLOTS;i++) {
+        const audio_tx_slot *s=&c->tx[i];
+        if(!s->state || s->generation!=generation || s->ticket!=ticket)continue;
+        r=s->source.version==0?AUDIO_E_UNSUPPORTED:
+            s->source.version!=AUDIO_TX_SOURCE_VERSION || !s->source.owner ||
+            s->source.owner>c->source_serial || !s->source.lease || s->state>3?AUDIO_E_DATA:AUDIO_OK;
+        if(r==AUDIO_OK)*out=s->source;
+        break;
+    }
+    unlock(c,k);return r;
+}
 
 audio_result audio_backend_tx_origin(audio_context *c,uint32_t gen,uint32_t ticket,uint64_t *generated)
 {
@@ -519,7 +561,7 @@ audio_result audio_backend_rearm(audio_context *c)
     uintptr_t k=lock(c);audio_result r=AUDIO_OK;
     if(c->polling)r=AUDIO_E_CONTEXT;
     else if(c->state!=AUDIO_FAULTED)r=AUDIO_E_STATE;
-    else if(c->pending || c->completed || c->stats.tx_used || c->stats.rx_used ||
+    else if(c->pending || c->completed || c->source_borrows || c->stats.tx_used || c->stats.rx_used ||
             c->stats.credits!=c->backend.tx_credits)r=AUDIO_E_BUSY;
     else if(c->generation==UINT32_MAX)r=AUDIO_E_RESOURCE;
     if(r==AUDIO_OK) {
@@ -753,6 +795,11 @@ static void control_poll(audio_context *c)
         stop_tail_progress(c,t);
         if(c->stop_status.phase!=AUDIO_STOP_TAIL_DONE) {unlock(c,k);return;}
     }
+    /* Native quiescence is independent of a producer still executing outside
+     * this lock. Let it return; never publish STOP/RELEASE/reconfigure success
+     * or reuse the generation while its owned attempt can still touch data.
+     * The ORIGINAL operation deadline faults instead of force-clearing it. */
+    if(quiet && r==AUDIO_OK && c->source_borrows) {unlock(c,k);return;}
     if(r==AUDIO_OK) {
         switch(op) {
         case AUDIO_DISCOVER: c->state=AUDIO_DISCOVERED;break;
@@ -870,7 +917,7 @@ static void tx_poll(audio_context *c)
         if (s->state != 3) { unlock(c,k); continue; }
         audio_result r = s->result; uint32_t ticket = s->ticket;
         audio_stream_handle h = {s->generation,1};
-        s->state = 0; c->stats.tx_used--; c->stats.credits++;
+        s->state = 0;s->source=(audio_tx_source_stamp){0}; c->stats.tx_used--; c->stats.credits++;
         if (r == AUDIO_OK) { c->stats.tx_completed++; }
         else if (r == AUDIO_E_CANCELLED) { c->stats.tx_cancelled++; }
         else if (r == AUDIO_E_TIMEOUT) { c->stats.tx_expired++; }

@@ -10,6 +10,7 @@
  * revoke that copy. The Host must also request the ordinary public STOP;
  * its state/generation gate decides any concurrent submit, then drains/cancels
  * committed copies. Source quiescence is NOT native TX/resource retirement.
+ * Core terminal-control success/rearm waits for claimed source attempts too.
  * Init requires fresh zeroed storage and cannot reset a published instance.
  * Restart uses start and a strictly newer lease. Private API, not wire. */
 typedef struct {
@@ -23,6 +24,12 @@ typedef struct {
      * the core lock released; failure is retained, never converted to success. */
     audio_result (*admit)(void *);
     void *admit_user;
+    /* Optional boot-lifetime task/event wake ONLY, no application dispatch.
+     * Frozen locally before retiring the attempt; no borrowed user pointer.
+     * Runs unlocked after the last source borrow retires while a successful
+     * terminal backend completion is waiting. A stale wake cannot publish
+     * state; the Host must repeat its normal generation/control checks. */
+    void (*notify_retired)(void);
 } audio_pcm_source_config;
 typedef struct {
     uint64_t scheduled_us,entered_us,generated_us,submit_us,returned_us;
@@ -36,6 +43,7 @@ typedef struct {
 } audio_pcm_source_status;
 typedef struct {
     audio_context *context;
+    uint32_t id; /* core-issued,monotonic across distinct source instances */
     uint8_t *scratch;
     size_t capacity;
     audio_pcm_source_config config;

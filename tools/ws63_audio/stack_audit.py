@@ -419,7 +419,14 @@ def service_timing_paths(rows,source_budget=False,clock_provider=False,*,body_pe
 def relay_source_paths(rows):
     producer=[r for r in rows if r['name']=='audio_pcm_endpoint_produce']
     owned=len(producer)==1 and any(e['symbol']=='audio_pcm_source_poll_observed' for e in producer[0]['edges'])
-    paths={'public_copy':['audio_pcm_endpoint_produce']+(['audio_pcm_source_poll_observed'] if owned else [])+['audio_submit_before'],
+    owner=next((r for r in rows if r['name']=='audio_pcm_source_poll_observed'),None)
+    entry='audio_submit_source_before' if owned and owner and any(e['symbol']=='audio_submit_source_before' for e in owner['edges']) else 'audio_submit_before'
+    copy=['audio_pcm_endpoint_produce']+(['audio_pcm_source_poll_observed'] if owned else [])+[entry]
+    constructor=next((r for r in rows if r['name']==entry),None)
+    if constructor:
+        common={e['symbol'] for e in constructor['edges'] if re.fullmatch(r'submit(?:\.(?:isra|constprop|part)\.\d+)*',e['symbol'])}
+        if len(common)==1:copy.extend(common)
+    paths={'public_copy':copy,
         'borrow_query':['audio_pcm_endpoint_produce','ws63_native_work_producer_owned'],
         'wake_query':['audio_pcm_endpoint_produce','ws63_native_work_producer_reasons'],
         'register':['audio_task','ws63_native_work_set_producer']}

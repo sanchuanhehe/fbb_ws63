@@ -12,6 +12,7 @@ EVENT_PROFILES.update({f'first{n}':(f'ws63-pcm-psk4m-mcs10-v10-first{n}-margin-d
 COORDINATOR_REVISIONS=('pcm_start_commit_version','pcm_start_budget_version','pcm_cold_control_version','pcm_pending_start_rx_version','pcm_start_hold_version','pcm_auth_budget_version','pcm_core_scan_version')
 TRANSPORT_REVISIONS=('pcm_host_continuation_version','pcm_body_controller_version','pcm_tx_prepare_version','pcm_source_partial_version','pcm_relay_source_version','pcm_post_tx_cost_version','pcm_source_handoff_version','pcm_rx_checked_copy_version','pcm_body_retained_identity_version','pcm_body_host_history_version','pcm_post_flush_rearm_version','pcm_ready_project_version','pcm_tx_irq_cost_version','pcm_tx_accept_frontier_version','pcm_crypto_identity_encode_version','pcm_body_restart_version','pcm_tx_block_start_version','pcm_body_task_service_version','child_crypto_failure_version','native_crypto_publication_version','pcm_sdu_receipt_version','pcm_body_periodic_journal_version','pcm_body_periodic_version','native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','native_rx_custody_version','pcm_retired_report_version','pcm_fault_source_version')
 TRANSPORT_REVISIONS+=('pcm_source_trace_defer_version',)
+TRANSPORT_REVISIONS+=('pcm_source_slot_version',)
 TRANSPORT_REVISIONS+=('native_cancel_trace_version',)
 TRANSPORT_REVISIONS+=('native_cancel_source_version',)
 TRANSPORT_REVISIONS+=('pcm_tx_mcs_version',)
@@ -534,6 +535,8 @@ def periodic_body_capture_profile(expected,*,coupler_rf=False):
     from relay_source_evidence import owner_policy
     if len({owner_policy(b) for b in expected.values()})!=1:
         raise ValueError('matching typed PCM source owners required')
+    if len({b.get('pcm_source_slot_version',0) for b in expected.values()})!=1:
+        raise ValueError('matching source-slot/retirement contract required')
     for b in expected.values():
         p=periodic_body_profile(dict(b,control_node=b['node']))
         if (p['journal_version']!=1 or b.get('pcm_secure_experiment') is not True or

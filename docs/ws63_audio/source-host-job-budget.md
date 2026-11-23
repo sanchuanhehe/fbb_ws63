@@ -1,3 +1,64 @@
+2026-11-24 源→现有TX槽原子交接与STOP源静止屏障（软件节点，尚未解耦任务）
+
+接48f1e9c0，开始复核HEAD/status/AGENTS和进程，未发现活动实验；原21项无关改动
+保持。上一回合为实际代码/SDK/两角色实板进展。本节点没有操作设备，301/305仍运行
+b61c7ecf候选；旧1148正式/消费、1225补零及FAIL/FAIL、原cancel238 UNKNOWN保持。
+
+并发拆分的第一处接口缺口：audio_submit_before在复制提交后解锁并通知Host，Host
+可以先执行TX甚至释放槽，再回到源函数；在源函数返回后补挂ticket/源身份有竞态。
+现在audio_pcm_source经私有audio_submit_source_before进入与普通公开API完全相同的
+core::submit复制/代次/期限/credit路径。原生IOB、BODY、TXPD/SED及RX入口均未新增。
+每个既有TX槽另存40B私有source stamp，PCM副本、ticket及stamp在同一个core锁内
+发布，随后才允许通知Host；失败不占槽/credit/票据、不发布stamp。普通公开提交写零
+stamp，退休清零，禁止槽复用继承旧身份。没有第二个PCM池/队列/Controller提交路径。
+
+私有布局/作用域：
+  context/boot + stream generation + public ticket
+    → stamp v1 {owner,lease,index,scheduled_us,entered_us,submit_us}
+    → 原公共TX槽中的纯PCM → 原Host/backend → 原生标准BODY/IOB。
+source id由core在init时单调发放，STOP/rearm不重置；不同source可有相同lease/index，
+不能据此认为同一来源。ID/lease耗尽拒绝，不回绕复用。跨boot仍需已记录的boot身份。
+这些字段是本地数据所有权/时间交接，不是标准PDU/事件组/组内SDU编号、对端证明或
+源鉴权；原线上标准身份/分段重组与正式接收逻辑保持。应用仍提交纯PCM，不增加IB头。
+audio_backend_tx_source_stamp仅在任务/锁外读取指定generation+ticket的已提交槽，
+不退休资源；未标记公开SDU明确UNSUPPORTED，旧票/旧代返回STALE，失败不改输出。
+
+同时补必要的STOP约束：core.source_borrows记录已认领、正在生成/提交返回的源尝试，
+与public/native TX credit分账。SOURCE claim/return在同一core锁内更新它和busy；
+STOP/RELEASE/保留通道重配置的成功，除原backend静止及尾帧排空，还须等源尝试0。
+原操作超时仍进入FAULTED，不强清计数；rearm在源借用未归零时BUSY。native安全退休
+仍须原backend证书，源退出不能冒充TX退休。端点source_run_closed把正常BUSY当作
+关闭中的源，在实际STOP完成回调重取最终快照，不立即伪报资源故障或复用scratch。
+
+当最后源尝试退出且成功的底层终止完成正在等待，冻结的boot-lifetime notify_retired
+函数仅向原Host控制事件发通知。调用在core锁外，不借用户对象、不打印/入队PCM/
+执行应用逻辑；其唤醒不发布状态，Host重做正常控制/代次复核。没有新增定时器或
+延长2s停止预算，也没有对正常每帧额外发退休通知。超时FAULT仍按原轮询/恢复入口。
+
+验证：实际C/core/source三定向ASan/UBSan通过；最终生产源码的完整1667/1667通过，
+LSan关闭。覆盖通知中立即Host取走/完成/释放而源尚未返回、槽复用/普通公开无tag、
+不同源同lease/index、rearm单调ID、ID/claim耗尽、stamp非法/重叠零发布、旧票/旧代、
+STOP发生于复制前/后、底层完成但源未退出不能报STOP成功、超时保持借用并禁止rearm、
+最后源退休通知以及同通道再次START。时钟/调度/backend/native退休为夹具，不是实板。
+两份旧实板完整FAIL JSON经当前正式读者逐字段重放相同，未放宽判据；105项相关工具
+测试通过。首工具用例将缺失函数错误当成all_edges字段、另一次误写不存在的测试模块，
+失败日志保留，修正测试调用/断言后通过，没有改媒体实现去迎合测试。
+
+新增pcm_source_slot_version=1由source-owner构建声明，配对schema拒绝混合/非法类型；
+新builder必须实查owner→stamped constructor，旧build/读者仍允许原普通公开构造器。
+栈审计跟随实际私有构造器及可见shared submit帧，不把它们漏算或同生成分支盲加。
+资源快照按实际ELF读取source id/serial/borrows；单静态owner的serial正常保留1，
+不当作泄漏对象；borrow非0不能判静止。新SDK/硬件读回尚待执行，40B×原8槽只为
+元数据；组件/堆/栈/EM的实际预算由新SDK和后续实测分账，当前不宣称完整RAM界。
+
+证据：source-stamp-software-20261124-r{1,2}、source-stamp-full-20261124-r1（早期
+metadata版本）、source-slot-stop-full-20261124-r1（最终完整源码/命令/JUnit）。当前
+Host仍用原pending串行借用、priority/周期/PHY/cache/r1/2ms/credit未变；本步为原子
+交接及生命周期前提，不是并发供给或性能修复。下一新SDK核对后继续分离endpoint
+统计/relay_job/guard与源任务，旧source-job v2跨post语义必须另作版本，不直接删除
+pending。1039收集过期、90取钟拒绝、逐帧补零、标准RF、高格式低时延/AUTO及全部
+M0～M5验收继续未完成。
+
 2026-11-24 b61c7ecf/11cfe968两角色实板回归完成；质量仍FAIL/FAIL
 
 固定G305/T301→G301/T305各1轮全部终态，0retry，不执行历史A或追加试次。

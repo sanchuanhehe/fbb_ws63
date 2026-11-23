@@ -5,6 +5,9 @@ from secure_pcm_evidence import _row
 def owner_policy(build):
     version=build.get('pcm_source_owner_version',0)
     if type(version) is not int or version not in (0,1):raise ValueError('typed source owner0/1 required')
+    slot=build.get('pcm_source_slot_version',0)
+    if type(slot) is not int or slot not in (0,1) or slot and not version:
+        raise ValueError('typed source-slot0/1 requires an actual source owner')
     if version:
         from application_radio_role import normal_stop_policy
         if (normal_stop_policy(build)!=1 or type(build.get('pcm_body_psk4m_version')) is not int or
@@ -179,6 +182,14 @@ def _arm_clock_sites(body):
     return sorted(set(sites))
 
 
+def source_copy_target(instructions):
+    """One approved core copying constructor,never two independent submits."""
+    from relay_budget_evidence import _sites
+    found=[name for name in ('audio_submit_before','audio_submit_source_before')
+        for _ in _sites(instructions,name)]
+    return found[0] if len(found)==1 else None
+
+
 def release_linked(assembly,build,irq_entry=False,arm=False,source_owner=False):
     from kernel_context_evidence import image_layout,selected_functions
     from relay_budget_evidence import _sites
@@ -198,7 +209,7 @@ def release_linked(assembly,build,irq_entry=False,arm=False,source_owner=False):
             for n in names[1:3] for _,op,arg in code[n] if op in ('jal','jal16','call','j','j16','tail')),
         cold_report_has_reader=bool(_sites(code[names[3]],'ws63_native_work_source_read')))
     if source_owner:
-        checks['owner_has_one_public_copy']=len(_sites(code['audio_pcm_source_poll_observed'],'audio_submit_before'))==1
+        checks['owner_has_one_public_copy']=source_copy_target(code['audio_pcm_source_poll_observed']) is not None
         checks['no_second_public_copy_in_producer']=not _sites(code[names[0]],'audio_submit_before')
     binding=None
     if type(irq_entry) is not bool:raise ValueError('typed source dispatch selection required')
@@ -404,7 +415,7 @@ def linked(assembly,build,source_owner=False):
     checks=dict(task_registers_producer=len(sites('audio_task','ws63_native_work_set_producer'))==1,
         producer_borrows_same_slot=bool(sites('audio_pcm_endpoint_produce','ws63_native_work_producer_owned') and sites('audio_pcm_endpoint_produce','ws63_native_work_producer_reasons')),
         pure_PCM_uses_public_copy=(len(sites('audio_pcm_endpoint_produce','audio_pcm_source_poll_observed'))==1 and
-            len(sites('audio_pcm_source_poll_observed','audio_submit_before'))==1 and
+            source_copy_target(code['audio_pcm_source_poll_observed']) is not None and
             not sites('audio_pcm_endpoint_produce','audio_submit_before')) if source_owner else
             len(sites('audio_pcm_endpoint_produce','audio_submit_before'))==1,
         producer_before_original_enqueue=bool(len(producer_calls)==len(enqueue)==1 and producer_calls[0]<enqueue[0]),

@@ -5,6 +5,24 @@ from stack_audit import adjustment, analyze_function, functions, instructions, m
 
 
 class StackAuditTest(unittest.TestCase):
+    def test_stamped_copy_includes_shared_constructor_frame(self):
+        from stack_audit import relay_source_paths
+        names=['audio_pcm_endpoint_produce','audio_pcm_source_poll_observed','audio_submit_source_before','submit','audio_pcm_generate_frame']
+        addresses={n:0x100+i*0x100 for i,n in enumerate(names)}
+        frames=dict(zip(names,(288,160,48,96,56)));rows=[]
+        links={names[0]:[names[1]],names[1]:[names[2],names[4]],names[2]:[names[3]]}
+        for name in names:
+            address=addresses[name];code=[(address,'push',f'{{ra}},-{frames[name]}')]
+            for i,to in enumerate(links.get(name,[])):code.append((address+2+i*4,'jal',f'ra,{addresses[to]:x} <{to}>'))
+            code.append((address+20,'popret',f'{{ra}},{frames[name]}'))
+            rows.append(analyze_function(dict(name=name,address=address,size=32),code,set(addresses.values())))
+        paths=relay_source_paths(rows)
+        self.assertEqual(paths['public_copy']['selected_path_reservation'],592)
+        self.assertEqual(paths['generate']['selected_path_reservation'],504)
+        self.assertTrue(paths['public_copy']['all_edges_present'])
+        broken=[dict(r,edges=[]) if r['name']==names[1] else r for r in rows]
+        self.assertIn('error',relay_source_paths(broken)['public_copy'])
+
     def test_source_owner_copy_and_generator_are_separate_real_edges(self):
         from stack_audit import relay_source_paths
         names=['audio_pcm_endpoint_produce','audio_pcm_source_poll_observed','audio_submit_before','audio_pcm_generate_frame']

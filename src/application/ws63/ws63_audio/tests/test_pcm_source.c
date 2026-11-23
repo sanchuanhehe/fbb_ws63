@@ -8,13 +8,29 @@
 static audio_pcm_source source;
 static uint8_t scratch[AUDIO_MAX_SDU];
 static uint32_t lease;
-static unsigned clocks,close_at,close_core,notify_close,notify_reenter;
+static unsigned clocks,close_at,close_core,notify_close,notify_reenter,notify_drain,poll_stop,quiet_notices;
 static uint64_t generation_delay;
+static void quiet_notice(void)
+{
+    assert(!source.status.busy && !source.context->source_borrows);
+    ++quiet_notices; /* fixture event only; it does not run a Host/application */
+}
 static audio_pcm_source_config config(fixture *f)
 {
     audio_stream_handle tx,rx;assert(audio_get_streams(&f->core,&tx,&rx)==AUDIO_OK);
     return (audio_pcm_source_config){.stream=tx,.format=audio_pcm_16k(10000),
-        .origin_us=f->time,.end_us=f->time+3000000u,.first_sample=0x2000,.pattern=AUDIO_PCM_RAMP};
+        .origin_us=f->time,.end_us=f->time+3000000u,.first_sample=0x2000,.pattern=AUDIO_PCM_RAMP,
+        .notify_retired=quiet_notice};
+}
+static void poll_stop_while_source_borrowed(fixture *f)
+{
+    assert(source.status.busy && f->core.source_borrows==1);unsigned events=f->events;
+    if(poll_stop==2)f->time=f->core.operation_deadline+1;
+    assert(audio_poll(&f->core)==AUDIO_OK && f->core.source_borrows==1);
+    if(poll_stop==1)assert(audio_get_state(&f->core)==AUDIO_STOPPING && f->core.pending &&
+        f->core.completed && f->events==events && !quiet_notices);
+    else assert(audio_get_state(&f->core)==AUDIO_FAULTED &&
+        audio_backend_rearm(&f->core)==AUDIO_E_BUSY && !quiet_notices);
 }
 static uint64_t producer_clock(void *user)
 {
@@ -25,7 +41,10 @@ static uint64_t producer_clock(void *user)
         assert(audio_pcm_source_stop(&source,lease)==AUDIO_E_BUSY);
         audio_pcm_source_config p=config(f);uint32_t unchanged=99;
         assert(audio_pcm_source_start(&source,&p,&unchanged)==AUDIO_E_BUSY && unchanged==99);
-        if(close_core)assert(audio_request_stop(&f->core,AUDIO_STOP_CANCEL)==AUDIO_OK);
+        if(close_core) {
+            assert(audio_request_stop(&f->core,AUDIO_STOP_CANCEL)==AUDIO_OK);
+            if(poll_stop)poll_stop_while_source_borrowed(f);
+        }
     }
     return f->time;
 }
@@ -40,11 +59,13 @@ static void producer_notify(void *user)
         notify_close=0;
         assert(audio_pcm_source_stop(&source,lease)==AUDIO_E_BUSY);
         assert(audio_request_stop(&f->core,AUDIO_STOP_CANCEL)==AUDIO_OK);
+        if(poll_stop)poll_stop_while_source_borrowed(f);
     }
+    if(notify_drain)assert(audio_backend_poll_tx(&f->core,f->core.generation)==AUDIO_OK);
 }
 static void setup(fixture *f)
 {
-    init(f,2);start(f,10000);clocks=close_at=close_core=notify_close=notify_reenter=0;generation_delay=0;
+    init(f,2);start(f,10000);clocks=close_at=close_core=notify_close=notify_reenter=notify_drain=poll_stop=quiet_notices=0;generation_delay=0;
     /* New fixture lifetime, after previous fixture's producer/resources have
      * stopped; production restart must NEVER memset/reinitialize the owner. */
     memset(&source,0,sizeof(source));
@@ -171,8 +192,116 @@ static void test_boundaries(void)
     op(&f,AUDIO_STOP,NULL);op(&f,AUDIO_RELEASE,NULL);
     assert(!f.core.stats.tx_used && !f.core.stats.rx_used && f.core.stats.credits==2);
 }
+static audio_tx_source_stamp early_stamp;
+static audio_result read_stamp_during_wake(void *user,uint32_t gen,uint32_t ticket,
+    const uint8_t *data,uint16_t n,uint64_t due)
+{
+    fixture *f=user;
+    /* Host preempts the producer from notify_submit, before source bookkeeping
+     * returns. Use the actual backend's ticket, never latest-ticket guessing. */
+    assert(source.status.busy && source.status.accepted+1==f->core.stats.submitted);
+    assert(audio_backend_tx_source_stamp(&f->core,gen,ticket,&early_stamp)==AUDIO_OK);
+    assert(early_stamp.version==AUDIO_TX_SOURCE_VERSION && early_stamp.owner==source.id &&
+        early_stamp.lease==lease && early_stamp.scheduled_us==source.config.origin_us+
+            (uint64_t)early_stamp.index*source.config.format.interval_us);
+    assert(early_stamp.entered_us>=early_stamp.scheduled_us && early_stamp.submit_us>=early_stamp.entered_us);
+    audio_result r=transmit(user,gen,ticket,data,n,due);
+    assert(audio_backend_tx_done(&f->core,gen,ticket,AUDIO_E_TX_UNCONFIRMED)==AUDIO_OK);
+    return r;
+}
+static void test_stamp_before_wake_and_reuse(void)
+{
+    fixture f;setup(&f);f.core.backend.transmit=read_stamp_during_wake;notify_drain=1;
+    audio_pcm_source_record a=produce(&f,AUDIO_OK);
+    assert(!early_stamp.index && early_stamp.submit_us==a.submit_us && f.sent==1 && !f.core.stats.tx_used);
+    audio_tx_source_stamp out={.owner=99};
+    assert(audio_backend_tx_source_stamp(&f.core,f.core.generation,a.ticket,&out)==AUDIO_E_STALE && out.owner==99);
+    f.time+=10000;audio_pcm_source_record b=produce(&f,AUDIO_OK);
+    assert(b.ticket!=a.ticket && early_stamp.index==1 && f.sent==2 && f.core.stats.credits==2);
+    assert(audio_backend_tx_source_stamp(&f.core,f.core.generation,a.ticket,&out)==AUDIO_E_STALE && out.owner==99);
+    notify_drain=0;assert(audio_pcm_source_stop(&source,lease)==AUDIO_OK);
+    /* Reuse the SAME slot with ordinary public input. No old source tag may
+     * survive or be inferred merely because the generation/ticket is valid. */
+    uint8_t data[320]={0};uint32_t normal;
+    assert(audio_submit(&f.core,source.config.stream,data,320,f.time,&normal)==AUDIO_OK);
+    assert(audio_backend_tx_source_stamp(&f.core,f.core.generation,normal,&out)==AUDIO_E_UNSUPPORTED && out.owner==99);
+    f.irq=1;assert(audio_backend_tx_source_stamp(&f.core,f.core.generation,normal,&out)==AUDIO_E_CONTEXT);f.irq=0;
+    assert(audio_backend_tx_source_stamp(&f.core,f.core.generation,normal,&f.core.tx[0].source)==AUDIO_E_ARGUMENT);
+    op(&f,AUDIO_STOP,NULL);op(&f,AUDIO_RELEASE,NULL);
+}
+static void test_distinct_source_ids_and_rearm(void)
+{
+    fixture f;setup(&f);audio_pcm_source other={0};uint8_t other_scratch[AUDIO_MAX_SDU];
+    assert(audio_pcm_source_init(&other,&f.core,other_scratch,sizeof(other_scratch))==AUDIO_OK);
+    assert(source.id==1 && other.id==2 && f.core.source_serial==2);
+    audio_pcm_source_config p=config(&f);uint32_t other_lease;
+    assert(audio_pcm_source_start(&other,&p,&other_lease)==AUDIO_OK && other_lease==lease);
+    audio_pcm_source_record a=produce(&f,AUDIO_OK),b={0};
+    assert(audio_pcm_source_poll(&other,other_lease,&b)==AUDIO_OK);
+    audio_tx_source_stamp x,y;
+    assert(audio_backend_tx_source_stamp(&f.core,f.core.generation,a.ticket,&x)==AUDIO_OK);
+    assert(audio_backend_tx_source_stamp(&f.core,f.core.generation,b.ticket,&y)==AUDIO_OK);
+    assert(x.owner!=y.owner && x.lease==y.lease && x.index==y.index);
+    uint32_t old_generation=f.core.generation;
+    assert(audio_pcm_source_stop(&source,lease)==AUDIO_OK && audio_pcm_source_stop(&other,other_lease)==AUDIO_OK);
+    op(&f,AUDIO_STOP,NULL);op(&f,AUDIO_RELEASE,NULL);
+    assert(audio_backend_fault(&f.core,AUDIO_E_DATA)==AUDIO_OK && audio_poll(&f.core)==AUDIO_OK);
+    assert(audio_backend_rearm(&f.core)==AUDIO_OK && f.core.source_serial==2);
+    assert(audio_backend_tx_source_stamp(&f.core,old_generation,a.ticket,&x)==AUDIO_E_STALE);
+    audio_pcm_source next={0};assert(audio_pcm_source_init(&next,&f.core,other_scratch,sizeof(other_scratch))==AUDIO_OK && next.id==3);
+    f.core.source_serial=UINT32_MAX;audio_pcm_source exhausted={0};
+    assert(audio_pcm_source_init(&exhausted,&f.core,other_scratch,sizeof(other_scratch))==AUDIO_E_RESOURCE && !exhausted.context && !exhausted.id);
+}
+static void test_invalid_stamp_does_not_publish(void)
+{
+    fixture f;setup(&f);uint8_t data[320]={0};uint64_t deadline=f.time+100000;
+    audio_tx_source_stamp good={.version=1,.owner=source.id,.lease=lease,
+        .scheduled_us=f.time,.entered_us=f.time,.submit_us=f.time};
+    for(unsigned kind=0;kind<10;kind++) {
+        audio_tx_source_stamp p=good;
+        switch(kind) {
+        case 0:p.version=0;break;case 1:p.owner=0;break;case 2:p.owner=f.core.source_serial+1;break;
+        case 3:p.lease=0;break;case 4:p.scheduled_us=0;break;case 5:p.scheduled_us=UINT64_MAX;break;
+        case 6:p.entered_us=f.time+1;break;case 7:p.submit_us=f.time-1;break;
+        case 8:p.submit_us=f.time+1;break;default:p.index=UINT32_MAX;break;
+        }
+        uint32_t ticket=99;
+        assert(audio_submit_source_before(&f.core,source.config.stream,data,320,f.time,deadline,&p,&ticket)==AUDIO_E_ARGUMENT);
+        assert(ticket==99 && !f.core.ticket && !f.submit_wakes && !f.core.stats.submitted && !f.core.stats.tx_used && f.core.stats.credits==2);
+    }
+    uint32_t ticket=99;unsigned before=clocks;
+    assert(audio_submit_source_before(&f.core,source.config.stream,data,320,f.time,deadline,&good,&good.owner)==AUDIO_E_ARGUMENT);
+    assert(audio_submit_source_before(&f.core,source.config.stream,&good,320,f.time,deadline,&good,&ticket)==AUDIO_E_ARGUMENT);
+    assert(clocks==before && ticket==99 && good.owner==source.id && !f.core.stats.submitted);
+    assert(audio_pcm_source_stop(&source,lease)==AUDIO_OK);
+}
+static void test_terminal_completion_waits_for_claimed_source(void)
+{
+    for(unsigned after_copy=0;after_copy<2;after_copy++) {
+        fixture f;setup(&f);poll_stop=1;
+        if(after_copy)notify_close=1;
+        else {close_at=2;close_core=1;}
+        audio_pcm_source_record r=produce(&f,after_copy?AUDIO_OK:AUDIO_E_CANCELLED);
+        assert(!!r.ticket==!!after_copy && !source.status.busy && !f.core.source_borrows);
+        assert(quiet_notices==1 && audio_get_state(&f.core)==AUDIO_STOPPING);
+        assert(audio_poll(&f.core)==AUDIO_OK && audio_get_state(&f.core)==AUDIO_READY);
+        assert(f.core.stats.credits==2 && !f.core.stats.tx_used && f.sent==after_copy);
+        op(&f,AUDIO_START,NULL);audio_pcm_source_config p=config(&f);uint32_t previous=lease;
+        assert(audio_pcm_source_start(&source,&p,&lease)==AUDIO_OK && lease==previous+1);
+        assert(audio_pcm_source_stop(&source,lease)==AUDIO_OK);op(&f,AUDIO_STOP,NULL);op(&f,AUDIO_RELEASE,NULL);
+    }
+    fixture f;setup(&f);poll_stop=2;close_at=2;close_core=1;
+    (void)produce(&f,AUDIO_E_TIMEOUT);
+    assert(!source.status.busy && !f.core.source_borrows && !quiet_notices);
+    assert(audio_pcm_source_stop(&source,lease)==AUDIO_OK && audio_backend_rearm(&f.core)==AUDIO_OK);
+    setup(&f);f.core.source_borrows=UINT32_MAX;audio_pcm_source_record unchanged={.ticket=99};
+    assert(audio_pcm_source_poll(&source,lease,&unchanged)==AUDIO_E_RESOURCE && unchanged.ticket==99 && !source.status.busy);
+    f.core.source_borrows=0;assert(audio_pcm_source_stop(&source,lease)==AUDIO_OK);
+}
 int main(void)
 {
     test_copy_and_credit();test_host_interleave();test_cancel_restart();test_boundaries();
+    test_stamp_before_wake_and_reuse();test_distinct_source_ids_and_rearm();test_invalid_stamp_does_not_publish();
+    test_terminal_completion_waits_for_claimed_source();
     puts("PCM task producer + actual public core interleaving PASS; no native/RF/scheduling claim");return 0;
 }

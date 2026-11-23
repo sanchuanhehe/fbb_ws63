@@ -22,6 +22,26 @@ def fixture():
 
 
 class SourceOwner(unittest.TestCase):
+    def test_source_slot_readback_keeps_serial_separate_from_live_borrow(self):
+        from periodic_native_snapshot import source_slot_observation
+        data=dict(source_owner_id=1,source_slot_serial=1,source_slot_borrows=0)
+        self.assertTrue(source_slot_observation(data)['quiet'])
+        for change in (dict(source_slot_borrows=1),dict(source_slot_borrows=True),
+                       dict(source_slot_serial=0),dict(source_owner_id=2,source_slot_serial=2)):
+            self.assertFalse(source_slot_observation(dict(data,**change))['quiet'])
+        self.assertFalse(source_slot_observation({})['quiet'])
+        self.assertTrue(source_slot_observation({k:0 for k in data})['quiet'])
+
+    def test_source_constructor_is_single_and_explicit(self):
+        from relay_source_evidence import source_copy_target
+        def call(name,at=0x100):return (at,'jal',f'ra,200 <{name}>')
+        for name in ('audio_submit_before','audio_submit_source_before'):
+            self.assertEqual(source_copy_target([call(name)]),name)
+        self.assertIsNone(source_copy_target([]))
+        self.assertIsNone(source_copy_target([call('audio_submit_before'),call('audio_submit_source_before',0x104)]))
+        self.assertIsNone(source_copy_target([call('audio_submit_source_before'),call('audio_submit_source_before',0x104)]))
+        self.assertIsNone(source_copy_target([call('ws63_native_tx_submit')]))
+
     def test_actual_build_admission_before_artifact_creation(self):
         import build_audio
         args=json.loads((Path(__file__).parent/'configs/pcm-rx-pair-diag.json').read_text())['arguments']
@@ -44,11 +64,17 @@ class SourceOwner(unittest.TestCase):
         from pcm_profile import periodic_body_capture_profile
         a=dict(selected(1),pcm_source_owner_version=1,pcm_body_psk4m_version=1)
         self.assertEqual(owner_policy(a),1);self.assertEqual(owner_policy(selected()),0)
+        self.assertEqual(owner_policy(dict(a,pcm_source_slot_version=1)),1)
+        for value in (True,2,None):
+            with self.assertRaises(ValueError):owner_policy(dict(a,pcm_source_slot_version=value))
+        with self.assertRaises(ValueError):owner_policy(dict(selected(),pcm_source_slot_version=1))
         for field,value in (('pcm_source_owner_version',True),('pcm_source_owner_version',2),
                 ('pcm_body_psk4m_version',True),('pcm_normal_stop_version',0),('pcm_relay_ready_priority_version',1),
                 ('pcm_idle_timeout_version',1),('pcm_publish_atomic_version',1)):
             with self.subTest(field=field),self.assertRaises(ValueError):owner_policy(dict(a,**{field:value}))
         with self.assertRaises(ValueError):periodic_body_capture_profile({'23121301':a,'23121305':selected(2)})
+        peer=dict(selected(2),pcm_source_owner_version=1,pcm_body_psk4m_version=1)
+        with self.assertRaises(ValueError):periodic_body_capture_profile({'23121301':dict(a,pcm_source_slot_version=1),'23121305':peer})
 
     def test_typed_complete_accounting_not_delivery(self):
         data,windows=fixture();result=owner_observation(data,windows,1)

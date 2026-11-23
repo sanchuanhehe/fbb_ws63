@@ -1,3 +1,10 @@
+2026-11-24 源slot原子交接/STOP借用屏障软件节点：源身份与PCM/ticket同锁发布，再
+通知Host；私有tag不入wire，复用原公共copy/credit路径。core单调source id跨rearm；
+STOP/RELEASE成功及rearm等待已认领源尝试退出，原超时不强清。端点关闭BUSY正常等待，
+最后源退出只唤醒原Host控制事件。最终1667完整ASan/UBSan及105工具通过，旧FAIL原样。
+新SDK/硬件未执行，仍保留pending串行/原优先级等参数；下一SDK核查后接真实任务解耦。
+当前装机b61c7ecf，M0～M5/高格式低时延/AUTO及原失败继续未完成。详预算文档。
+
 2026-11-24 b61c7ecf/11cfe968双SDK及固定两角色实板2/2终态，0retry，质量FAIL/FAIL。
 2407生成/接受，1148正式=消费，补零1225、跳号7，内容/重复/ISR错误0；8段实际
 2.989949～3.041608s，40s仅观察。TX1278 UNCONFIRMED+1039收集过期+90取钟拒绝。

@@ -908,7 +908,11 @@ static void source_run_closed(uint32_t kind)
         endpoint.source_status_result=audio_pcm_source_stop(&source_owner,endpoint.source_lease);
         if(endpoint.source_status_result==AUDIO_OK)
             endpoint.source_status_result=audio_pcm_source_read(&source_owner,&endpoint.source_status);
-        if(endpoint.source_status_result!=AUDIO_OK)endpoint_fault_set(endpoint.source_status_result,__LINE__);
+        /* Closing admission may race an already claimed task attempt. Core
+         * STOP completion now waits for that attempt, within its old deadline.
+         * The completion callback calls this again and captures final quiet. */
+        if(endpoint.source_status_result!=AUDIO_OK && endpoint.source_status_result!=AUDIO_E_BUSY)
+            endpoint_fault_set(endpoint.source_status_result,__LINE__);
     }
 #endif
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
@@ -2510,7 +2514,7 @@ static __attribute__((noinline)) audio_result source_alignment_poll(uint64_t *no
     if(endpoint.origin>UINT64_MAX-duration)return AUDIO_E_RESOURCE;
     audio_pcm_source_config config={.stream=endpoint.tx,.format=endpoint.format,.origin_us=endpoint.origin,
         .end_us=endpoint.origin+duration,.first_sample=offset(endpoint.node),.pattern=AUDIO_PCM_RAMP,
-        .admit=source_owner_admit};
+        .admit=source_owner_admit,.notify_retired=ws63_native_work_notify_control};
     audio_result owner=audio_pcm_source_start(&source_owner,&config,&endpoint.source_lease);
     if(owner!=AUDIO_OK)return owner;
     endpoint.source_status_result=audio_pcm_source_read(&source_owner,&endpoint.source_status);

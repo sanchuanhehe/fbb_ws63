@@ -1,3 +1,14 @@
+2026-11-24 source-slot v1 / source-attempt retirement
+  --pcm-source-owner now declares pcm_source_slot_version=1 for the private
+  atomic source stamp and terminal-control source-borrow barrier. No new wire
+  fields,PCM queues,capability or concurrent mode. Old builds default to0.
+  Existing link/stack audits follow the actual stamped/shared constructor;
+  periodic_native_snapshot uses actual ELF layouts for source id/serial/borrows.
+  A nonzero live borrow fails quiet; persistent registration serial is reported
+  separately. Snapshot still halts/resumes only; no reset/free/application calls.
+  Host proof: test_host.py NEW_NAME --sanitize --temporary-build. See
+  source-host-job-budget.md for the final1667 tests,105 tool checks and limits.
+
 2026-11-24 dispatch-expiry regression recipe
   configs/pcm-dispatch-deadline.json freezes exact b61c7ecf application images,
   unchanged build flags and two finite G/T slots; it is not a performance PASS.

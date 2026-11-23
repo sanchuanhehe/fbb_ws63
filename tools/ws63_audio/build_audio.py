@@ -2556,8 +2556,13 @@ def main():
             from source_handoff_evidence import linked
             (out/'source-handoff-link-audit.json').write_text(json.dumps(linked(disassembly,out,internal=a.pcm_internal_handoff),indent=2)+'\n')
         if a.pcm_relay_source:
-            from relay_source_evidence import linked as relay_linked
-            (out/'relay-source-link-audit.json').write_text(json.dumps(relay_linked(disassembly,out,source_owner=a.pcm_source_owner),indent=2)+'\n')
+            from relay_source_evidence import linked as relay_linked,source_copy_target
+            relay_audit=relay_linked(disassembly,out,source_owner=a.pcm_source_owner)
+            if a.pcm_source_owner:
+                entry=source_copy_target(relay_audit['selected']['audio_pcm_source_poll_observed']['instructions'])
+                if entry!='audio_submit_source_before':raise RuntimeError('source-slot v1 requires the actual stamped core constructor')
+                relay_audit['source_slot_version']=1;relay_audit['source_copy_entry']=entry
+            (out/'relay-source-link-audit.json').write_text(json.dumps(relay_audit,indent=2)+'\n')
             if a.pcm_source_jobs and a.pcm_service_timing:
                 from relay_source_evidence import release_linked
                 if b'SOURCE_RELEASE version=%u ' not in raw.read_bytes():
@@ -2718,6 +2723,7 @@ def main():
         'pcm_source_handoff_version':int(a.pcm_source_handoff),
         'pcm_relay_source_version':int(a.pcm_relay_source),
         'pcm_source_owner_version':int(a.pcm_source_owner),
+        'pcm_source_slot_version':int(a.pcm_source_owner),
         'pcm_source_due_diag_version':int(a.pcm_relay_source),
         'pcm_source_release_version':(2 if a.pcm_tx_irq_cost else 1) if a.pcm_relay_source and a.pcm_source_jobs and a.pcm_service_timing else 0,
         'pcm_source_arm_version':1 if a.pcm_tx_irq_cost and a.pcm_relay_source and a.pcm_source_jobs and a.pcm_service_timing else 0,
