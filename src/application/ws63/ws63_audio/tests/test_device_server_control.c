@@ -25,6 +25,8 @@ int osal_printk(const char *format,...){(void)format;assert(!irq && !locks);++pr
 void ws63_native_work_notify_control(void){assert(!locks);++wakes;}
 void ws63_device_discovery_connection_seen(void){assert(!locks);++foreign_calls;}
 int ws63_device_discovery_parent_admit(uint32_t gen){assert(gen==generation && locks);return admitted;}
+audio_result ws63_device_discovery_server_radio_retired(uint32_t gen)
+{assert(gen==generation && !locks);return quiet_result;}
 audio_result ws63_device_discovery_server_quiet(uint32_t gen)
 {assert(gen==generation && locks);return irq?AUDIO_E_CONTEXT:quiet_result;}
 audio_result ws63_device_discovery_begin_server(uint32_t gen,uint16_t interval,uint16_t timeout,sle_announce_gt_role_t role)
@@ -36,7 +38,7 @@ audio_result audio_service_properties_post_connection(uint16_t id,int connected,
 static void reset(void)
 {
     memset(&device_server,0,sizeof(device_server));memset(&mailbox,0,sizeof(mailbox));
-    pcm_watch=0;generation=7;clock_us=1000000;irq=locks=watch_calls=begin_calls=foreign_calls=property_calls=prints=wakes=0;
+    stage=bound=attempt_acquired=pcm_attached=0;pcm_watch=0;generation=7;clock_us=1000000;irq=locks=watch_calls=begin_calls=foreign_calls=property_calls=prints=wakes=0;
     watched_result=begin_result=AUDIO_OK;quiet_result=AUDIO_E_BUSY;admitted=0;
 }
 static sle_addr_t peer(void){sle_addr_t p={.type=0};memcpy(p.addr,pcm_peer,6);return p;}
@@ -75,6 +77,16 @@ int main(void)
     reset();assert(device_server_begin()==AUDIO_OK);admitted=1;p=peer();
     connection(17,&p,SLE_ACB_STATE_CONNECTED,0,0);quiet_result=AUDIO_E_TIMEOUT;
     assert(device_server_handoff()==AUDIO_E_TIMEOUT && pcm_watch && device_server.phase==1);
+    reset();assert(device_server_begin()==AUDIO_OK);stage=99;
+    assert(device_server_unused_watch_ready()==AUDIO_E_BUSY);quiet_result=AUDIO_OK;
+    assert(device_server_unused_watch_ready()==AUDIO_OK);
+    mailbox.connected=1;assert(device_server_unused_watch_ready()==AUDIO_E_STATE);mailbox.connected=0;
+    device_server.seen=1;assert(device_server_unused_watch_ready()==AUDIO_E_STATE);device_server.seen=0;
+    attempt_acquired=ACQUIRED_SSAP;assert(device_server_unused_watch_ready()==AUDIO_E_STATE);attempt_acquired=0;
+    bound=1;assert(device_server_unused_watch_ready()==AUDIO_E_STATE);bound=0;
+    stage=14;assert(device_server_unused_watch_ready()==AUDIO_E_STATE);stage=99;
+    mailbox.down=1;assert(device_server_unused_watch_ready()==AUDIO_E_STATE);mailbox.down=0;
+    quiet_result=AUDIO_E_CONTEXT;assert(device_server_unused_watch_ready()==AUDIO_E_CONTEXT);
     puts("Known-peer server MODEL PASS: actual helper/callback; no full poll/radio/SSAP/PCM acceptance");return 0;
 }
 #include "native_stubs/audio_control_unreached.h"

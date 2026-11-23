@@ -16,6 +16,9 @@ int ws63_device_discovery_parent_admit(uint32_t generation);
 /* Owning task: actual enable and remove callbacks, no queued/ambiguous event.
  * The control owner separately checks the real expected parent is still live. */
 audio_result ws63_device_discovery_server_quiet(uint32_t generation);
+/* Radio resources retired even on a failed/cancelled attempt. Does not clear
+ * its fault, prove a parent, or authorize another announce/connection. */
+audio_result ws63_device_discovery_server_radio_retired(uint32_t generation);
 #endif
 audio_result ws63_device_discovery_poll(void);
 /* Owner-task request acceptance only; poll still waits real disable/remove. */

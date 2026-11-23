@@ -654,6 +654,8 @@ def discovery_radio_link(assembly,connect=False,server=False):
             ('ws63_device_discovery_begin_server','discovery_begin_owned'),
             ('ws63_audio_control_poll','device_server_handoff'),
             ('device_server_handoff','ws63_device_discovery_server_quiet'),
+            ('ws63_audio_control_poll','device_server_unused_watch_ready'),
+            ('device_server_unused_watch_ready','ws63_device_discovery_server_radio_retired'),
             ('connection','device_server_connection'),
             ('device_server_connection','ws63_device_discovery_parent_admit'))
     else:

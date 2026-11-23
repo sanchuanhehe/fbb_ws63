@@ -182,6 +182,10 @@ static void server(void)
     assert(ws63_device_discovery_server_quiet(7)==AUDIO_E_BUSY);
     announce_removed(1,0);clock_us++;assert(ws63_device_discovery_poll()==AUDIO_OK);
     assert(ws63_device_discovery_server_quiet(7)==AUDIO_OK && discovery.owner.terminated==1 && discovery.owner.removed==1);
+    assert(ws63_device_discovery_server_radio_retired(7)==AUDIO_OK);
+    discovery.owner.fault=AUDIO_E_TIMEOUT;
+    assert(ws63_device_discovery_server_radio_retired(7)==AUDIO_OK && ws63_device_discovery_server_quiet(7)==AUDIO_E_TIMEOUT);
+    discovery.owner.fault=AUDIO_OK;
     announce_on(1,0);assert(ws63_device_discovery_server_quiet(7)==AUDIO_E_BUSY);
     clock_us++;assert(ws63_device_discovery_poll()!=AUDIO_OK && ws63_device_discovery_server_quiet(7)!=AUDIO_OK);
     reset();assert(ws63_device_discovery_begin_server(7,80,500,SLE_ANNOUNCE_ROLE_T_CAN_NEGO)==AUDIO_OK);
@@ -191,6 +195,7 @@ static void server(void)
     clock_us++;assert(ws63_device_discovery_poll()==AUDIO_E_BUSY && !start_calls && remove_calls==1);
     announce_removed(1,0);clock_us++;assert(ws63_device_discovery_poll()==AUDIO_OK);
     assert(ws63_device_discovery_server_quiet(7)==AUDIO_E_STATE);
+    assert(ws63_device_discovery_server_radio_retired(7)==AUDIO_OK);
     reset();assert(ws63_device_discovery_begin_server(7,80,500,SLE_ANNOUNCE_ROLE_T_CAN_NEGO)==AUDIO_OK);
     assert(ws63_device_discovery_poll()==AUDIO_E_BUSY);clock_us+=AUDIO_DISCOVERY_RESPONSE_US;
     assert(ws63_device_discovery_poll()==AUDIO_E_TIMEOUT && ws63_device_discovery_server_quiet(7)==AUDIO_E_TIMEOUT);

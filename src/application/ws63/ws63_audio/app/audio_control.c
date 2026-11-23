@@ -809,6 +809,15 @@ static __attribute__((noinline)) audio_result device_server_handoff(void)
     }
     return AUDIO_OK;
 }
+static __attribute__((noinline)) audio_result device_server_unused_watch_ready(void)
+{
+    unsigned key=osal_irq_lock();
+    int unused=stage==99 && pcm_watch && !pcm_attached && !bound && !attempt_acquired &&
+        !mailbox.connected && !mailbox.down && !device_server.seen && !device_server.down;
+    osal_irq_restore(key);
+    if(!unused)return AUDIO_E_STATE;
+    return ws63_device_discovery_server_radio_retired(generation);
+}
 #endif
 static void control_event_ready(void)
 {
@@ -1830,6 +1839,12 @@ void ws63_audio_control_poll(void *unused)
 #if defined(WS63_AUDIO_PCM_SESSION) && defined(WS63_AUDIO_SERVICE_CHANNEL)
     WS63_HOST_STAGE(WS63_STAGE_CONTROL);
     fail_prehost_parent_down(down,connected);
+#ifdef WS63_AUDIO_DEVICE_SERVER
+    /* No DISCONNECTED can arrive for a parent that never existed. This gate
+     * proves radio removal/no accepted parent; the original retirement helper
+     * still checks native connection/HCI/peer/property/watch quiescence. */
+    if(device_server_unused_watch_ready()==AUDIO_OK)retire_prehost_control(conn);
+#endif
     if(stage==99 && down && !connected) {
         retire_failed_control(conn);
         if(fault_control_retired) {

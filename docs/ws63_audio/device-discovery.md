@@ -1,3 +1,17 @@
+首批r1收尾的实际点读：两板应用逐字节回读匹配并恢复CPU；301 stage99、watch0、
+SSAP/LLCP为空。305 stage99、无连接、native_pending/count/link/LLCP均0，但watch与
+bindings[0].watching仍1，故原严格owner_quiet=false，保留完整失败，不写“资源全回收”。
+这说明保留的预绑定元数据未退休，不等于已证明有活动TXPD、堆泄漏或空口故障。
+直接源码原因：retire_prehost_control只由stage99 && down调用；从未建链无法产生
+DISCONNECTED，server15s广播结束后parent等待失败进入99，因而不进入watch正常退休。
+
+修正仅DEVICE_SERVER：独立radio_retired证明真实remove、QUIET、空复制队列、无控制
+溢出/陌生连接记录；即使原尝试已失败也只证明radio退休，原fault不清除。仅在99、
+从未seen/down、mailbox无连接/断链、无bound/attempt_acquired/PCM附着时，允许进入
+原retire_prehost_control，仍执行native connection、HCI、peer absence、属性及watch
+quiescence全部复核。没有伪造DISCONNECTED、强制清零、放宽已建立连接的退休或重开。
+实际C五项及24工具通过；完整SDK/真实执行另验，旧失败不改。
+
 实际烧写首批记录：client301/server305两次应用烧写均exit0，但旧采集器在任何
 capture nRESET/UART打开前拒绝：matching explicit frame contract records required。
 原因是query镜像保留编译的radio_frame/buffer版本1，而service_channel_audit=false

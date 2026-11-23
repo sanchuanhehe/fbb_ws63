@@ -220,6 +220,18 @@ audio_result ws63_device_discovery_server_quiet(uint32_t generation)
     return discovery.owner.enabled==1 && discovery.owner.removed==1 && !discovery.owner.cancelled?
         AUDIO_OK:AUDIO_E_STATE;
 }
+audio_result ws63_device_discovery_server_radio_retired(uint32_t generation)
+{
+    if(osal_in_interrupt() || discovery.task!=osal_get_current_tid() || discovery.busy)return AUDIO_E_CONTEXT;
+    if(!discovery.initialized || !discovery.normal_server)return AUDIO_E_STATE;
+    if(generation!=discovery.owner.generation)return AUDIO_E_STALE;
+    unsigned key=osal_irq_lock();
+    unsigned damaged=discovery.control_drops || discovery.connections;
+    unsigned ready=!discovery.used && discovery.owner.phase==AUDIO_DISCOVERY_QUIET && discovery.owner.removed==1;
+    osal_irq_restore(key);
+    if(damaged)return AUDIO_E_STATE;
+    return ready?AUDIO_OK:AUDIO_E_BUSY;
+}
 #endif
 audio_result ws63_device_discovery_poll(void)
 {
