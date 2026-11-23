@@ -150,5 +150,6 @@ audio_result audio_pcm_source_poll_observed(audio_pcm_source *s,uint32_t lease,u
     s->status.busy=0;*out=record;c->backend.unlock(c->backend.user,key);
     /* No s/c/config/scratch access after unlocking: a successful source stop
      * may now allow their caller-owned storage to be reused. */
-    if(notify)notify();return r;
+    if(notify)notify();
+    return r;
 }
