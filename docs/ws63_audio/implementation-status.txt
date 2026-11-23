@@ -1,3 +1,9 @@
+当前冻结节点 2026-11-23：823f469a终止快照修复双SDK/ELF核查通过，固定两角色各1轮。
+仅native_channel.c生产C差异，静态内存/OPEN预算不变；3实际C软件结果与构建分账。
+configs/pcm-terminal-snapshot.json：每端两段名义3s/40s观察/0retry，首原安全故障停止。
+两板preflight静止/CPU恢复；下一直接实板。旧3/4 FAIL、RF和M0～M5仍未完成。
+
+历史软件节点：
 当前软件节点 2026-11-23：RELEASE终止receipt/env存在性已改为同锁快照，原3/4 FAIL保留。
 三种实际C在旧生产代码复现竞态，修复后3项ASan/UBSan/LSan通过；缺收据/ACK/超时
 失败不放宽。尚非本次T305硬件根因证明；下一双SDK和独立冻结有限两角色实板。

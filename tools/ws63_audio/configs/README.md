@@ -1,3 +1,13 @@
+`pcm-terminal-snapshot.json`冻结823f469a的终止receipt/env同锁快照修复。A保留上一
+RX-wake B映像作为回滚/只读对照，本批仅执行B：G305/T301、G301/T305各1轮；每端两
+段名义3s源、40s UART观察、0重试，首个原安全故障停止。保持320B/10ms、cache/r1/
+2ms/credit/PHY及现有观测，唯一生产C差异native_channel.c。使用existing build_audio
+和serial_flash/control_campaign，输入两node冻结build/hash、输出原始UART/资源及
+映像回读到artifacts/terminal-snapshot-hardware-20261123-r1；依赖/命令见上级
+README.txt及docs/ws63_audio/source-host-job-budget.md。配置与离线复核不访问设备；
+执行matrix会烧录/复位301/305、短时退休后只读TaskCB，保留候选；不操作309/E310。
+这是新有限修复验证，不是旧ABBA第四槽、重试、RF互通或完整质量验收。
+
 `pcm-period-cost.json` now freezes sourceed3b9f42 complete-SDU submit SRAM B
 against exact c2945a1a prepare-SRAM A images. Both retain v2 six-mark/push
 observation and secure320B/10ms. Fixed ABBA: A301/B301/B305/A305 (G serial),

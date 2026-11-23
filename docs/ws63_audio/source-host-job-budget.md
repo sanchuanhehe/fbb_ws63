@@ -3458,3 +3458,19 @@ flags/link、前后命令/输出、源码和原厂getter指令。IRQ/native term
 就是这条精确IRQ序列。未扩展到所有stop()分配/提交竞态，未改任何协议结果编码、
 ACK要求、绝对清理期限或底层资源释放契约。下一直接双SDK并在新冻结有限角色交换
 实板复核RELEASE与正式PCM，不追加大批模型。新实板与原3/4停止矩阵分开报告。
+
+
+终止快照候选双SDK r1实际exit0，node1/2用时94.230/94.716s；node1签名
+fc9347f30f658a9b653a34a3256040c42c2968280926d80d619e0b603788ea50/1749504B，node2
+c18988e7eaea3fa4186a2b409ef2ae7b11cd4105431c816c4230ce327745714e/1749632B。
+源码823f469a；相对上一RX-wake B所有生产C/H仅native_channel.c变化，所有Controller/
+Host archive成员payload相同、所有PCM/native模式参数一致。两实际ELF锁→terminal→
+evt getter→条件LM getter→restore调用见terminal-snapshot-link-audit.json；仅尺寸内
+调用次序证据，配合实际C交错测试，不是完整CFG或时间上界。静态SRAM174182/RW167612/
+heap184672、OPEN2912、prepare6542及三个作业248B均不变，非全机/IRQ内存上界。
+
+configs/pcm-terminal-snapshot.json固定新B G305/T301、B G301/T305各1轮，每端两代
+名义3s/40s观察/0retry，首原安全故障停止；A只保留上一B供回滚/离线比较，不执行。
+原3/4停止ABBA与此批分开。沿原cache/r1/2ms/credit/320B/10ms/无线/观测，同应用区
+[230000,3dc000)全回读，原4MiB备份重新核验，preflight静止/CPU恢复。下一立即实板，
+不追加模型，不操作309/E310/LA，旧质量FAIL和M0～M5未完成状态不变。
