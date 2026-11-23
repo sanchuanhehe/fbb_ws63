@@ -22,6 +22,28 @@ def fixture():
 
 
 class SourceOwner(unittest.TestCase):
+    def test_capture_projection_preserves_owner_and_slot_together(self):
+        from pcm_profile import coordinator_revisions,periodic_body_capture_profile
+        from test_normal_stop import selected
+        builds={str(n):dict(selected(n),pcm_source_owner_version=1,
+            pcm_source_slot_version=1,pcm_body_psk4m_version=1,
+            pcm_psk4m_experiment=True) for n in (1,2)}
+        projected=[]
+        for b in builds.values():
+            # Actual capture CLI copies these typed fields through this helper.
+            base={k:v for k,v in b.items() if k not in
+                ('pcm_source_owner_version','pcm_source_slot_version')}
+            p=dict(base,**coordinator_revisions(b))
+            self.assertEqual(p['pcm_source_owner_version'],1)
+            self.assertEqual(p['pcm_source_slot_version'],1)
+            projected.append(p)
+        periodic_body_capture_profile(dict(zip(('23121301','23121305'),projected)))
+        for field in ('pcm_source_owner_version','pcm_source_slot_version'):
+            for value in (True,None,2,'1'):
+                bad=dict(projected[1],**{field:value})
+                with self.subTest(field=field,value=value),self.assertRaises(ValueError):
+                    periodic_body_capture_profile({'23121301':projected[0],'23121305':bad})
+
     def test_public_link_audit_requires_explicit_typed_source_slot(self):
         from build_audio import audit_pcm_session_link
         for selection,owner in ((True,False),(1,True),('1',True),(None,True)):

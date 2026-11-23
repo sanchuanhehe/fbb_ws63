@@ -1,3 +1,8 @@
+Capture metadata projects pcm_source_owner_version and pcm_source_slot_version
+as one typed pair through coordinator_revisions. Missing/invalid/mixed declarations
+remain rejected before device access. CLI sentinel preflight is software only;
+source-slot-hardware-r1's rejected capture remains failed, not a PCM trial.
+
 2026-11-24 source-slot finite regression recipe
   configs/pcm-source-slot.json pins dba18b18 SDK images and unchanged media/radio
   settings; G305/T301 then G301/T305 once each, two nominal3s streams/40s UART.

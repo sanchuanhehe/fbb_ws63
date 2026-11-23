@@ -1,3 +1,23 @@
+2026-11-24 首批source-slot采集准入拒绝与字段转交修复（原r1保持失败）
+
+冻结868b4eae后，G305/node2和T301/node1应用烧录均成功；但control_campaign在
+profile准入、创建采集目录/访问串口/执行复位之前拒绝：typed source-slot0/1 requires
+an actual source owner。没有受控PCM轮次/UART源窗口，第二角色未执行；固定r1不重试。
+实际根因是coordinator_revisions复制slot版本1，却遗漏owner版本1，接收端校验正确
+拒绝不完整输入。现将owner和slot一起按原类型复制，不删除owner/同角色检查或推导
+默认1；没有改固件/门槛/标准字段。原镜像已装，不因此重复构建SDK。
+
+新增实际projection单测（含bool/None/范围/类型拒绝），并以两份真实r3 manifest运行
+完整CLI预检，仅将Session换成明确拒绝的哨兵；已通过所有配置前检，owner/slot均1，
+无USB/复位/PCM。138项相关工具通过，首新夹具遗漏PSK实验声明的失败保留，补齐
+夹具后通过，不更改生产约束。证据source-slot-capture-fix-20261124-r1。
+
+r1原日志/phase=finished-failed-no-later-round保留，不把工具拒绝记为空口失败。两端
+新ELF布局的source id/serial均1，borrow/active/busy均0、lease0、native池静止且
+CPU恢复；这里只证明注册/静止点，不是源交错/正常PCM验收。实际完整新应用/代码
+只读回验另在r1/post-abort-runtime；完成后再单独冻结经修正读者的两个受控槽，首槽
+复用已装同一固件，不扩大源时长或自动追加通信轮次。旧原质量FAIL及全部目标保留。
+
 2026-11-24 source-slot v1双SDK已完成，冻结两角色有限实板（当时尚未烧录）
 
 实际代码d3346d7e、格式修订e6114775、版本化构造器审计dba18b18。r3两份SDK均
