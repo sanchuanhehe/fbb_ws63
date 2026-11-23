@@ -1,4 +1,12 @@
-2026-11-23 接续 fd5aeadb：PCM 源所有权首个实现节点（未接运行入口）
+2026-11-23～24 接续 fd5aeadb：PCM 源所有权首个实现节点（未接运行入口）
+
+实现提交69c01e0a3b03132b234d1d8ca1a4b29588d45b85。三阶段证据统一封存于r3的
+evidence-index.json：1539文件/24716539字节，SHA-256
+6b44c9a3d1215411ec03cf1168ddf6611c96ab38fd69aa66f7c0f60f2db28f87。
+完整组件492个文件与最终测试快照/该源码提交逐文件比对，核验记录在postcommit/。
+验证命令：python3 tools/ws63_audio/verify_evidence.py index
+artifacts/ws63-audio/pcm-source-owner-software-20261123-r3/evidence-index.json。
+该命令仅校验列出的文件完整性，不重跑测试、不烧录、不将阶段结果升级为硬件通过。
 
 当前 live 候选仍是 b90682cf 的串行 relay；源回调必须先取得 work.pending 的独占
 借用。核对当前 Host11/relay25 和原 TX_WAKE 后，两板 coalesced=0，不能将大量
