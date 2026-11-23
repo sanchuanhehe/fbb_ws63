@@ -1,3 +1,13 @@
+2026-11-23 离线分项里程碑封存：代码ef01871b/2ad2c9bf，128相关Python测试、旧实际
+实现反例及两旧UART重放完成；原两轮总FAIL与严格dispatch失败均不变，生产C/SDK/
+硬件轮次新增0。39文件7693966B索引SHA为
+42c709c8a2c196f7f997560b60e2cbb48ad67335bbe16dafed74911d6ee2301e，
+路径artifacts/ws63-audio/pcm-dispatch-coverage-software-20261123-r1/evidence-index.json。
+前序2749文件硬件索引再次通过，原证据未覆盖。只读复核：
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/pcm-dispatch-coverage-software-20261123-r1/evidence-index.json
+重放原UART请--output指向新的非封存文件，预计仍退出1；首轮仅完整JSON语义一致，
+不宣称文件字节相同。goal仍ACTIVE，高格式低时延/AUTO及全部原M0～M5门槛不变。
+
 2026-11-23 公开准入与native拒绝分账已接报告（离线增量）
 
 仅显式pcm_core_dispatch_version1路径在出现公开拒绝时追加
