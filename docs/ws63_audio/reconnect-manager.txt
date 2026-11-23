@@ -1233,3 +1233,64 @@ Deferred fault endpoint reports (2026-11-02, base a44055011)
   冻结配方两次调用者失误（archive helper实际返回tuple列表而非dict，及内存字段
   tuple与JSON list比较）均保留，修正只在一次性证据配方，不改正式验收或设备，
   SDK/硬件没有因此重跑。验证源、固件、hash、budget和复现命令均在本证据根。
+
+2026-11-23 被动ACB固定两轮实板结案（未触发reason28，非根因修复）
+  冻结d480d64a，生产取证d59eb050，严格ROM审计ccbddf95。G301/T305后G305/T301
+  各一次，首轮255.935s/次轮257.270s为包括烧写+UART+读回的主机流程墙钟，
+  不是PCM源运行时长；8段实际first-last为2.985993..3.041333s，每段名义3s，
+  40s为UART观察，0retry，无暂停对端/断点诱发。4次应用写入后保留候选。
+  两轮parent/正常OPEN、安装/readback、正式BODY→重组→周期→应用→sink，以及
+  DRAIN/同通道再START/最终RELEASE有证据；原质量2/2 FAIL不变。
+
+  被动前缀4份capacity4/used0/omitted0/invalid0/armed1/generation1。仅证明
+  真实初始化与退休任务输出已接入，reason28原生入口本批未触发；不能称原故障
+  已修复或该入口ABI已在自然失败现场验证。原f5988757失败和早先人为断点证据
+  保持各自身份，绝不借后者补齐本轮自然触发。后续自然出现时取相同原始操作数，
+  不改初始6×interval或公共5000ms timeout来掩盖。当前没有理由无限追加此矩阵。
+
+  实际2413生成，1417正式回调且消费，931补零、3 skipped；bad/duplicate0。
+  32条正式回调CRC与独立期望PCM匹配，是回调摘要抽样，不是32条RF包或完整原始
+  载荷抓取。8份端点STOP记录中6份非空，23 eligible全消费，尾取消/超期0；另G305
+  两次空尾合法但其非空覆盖仍未完成，不能补造样本。细节见stop-tail-policy.md。
+
+  独立计数账（不是逐包或逐补零关联）：
+    2413生成 = 922本地发送EXPIRED + 9其它本地failed + 1482 UNCONFIRMED；
+    1482 submitted/programmed/returned/collected一致，credit2，无cancel/expired
+    原生资源债；UNCONFIRMED为安全退休能力，不能替代空口ACK/应用交付。
+    1482 programmed → 1470 peer offered，12 UNKNOWN，非已证无线丢失；
+    1470 offered = 1466 copied + 4 blocked；全部freed，副本安全退休/队列0；
+    1466 service seen = 1460 push尝试 + 6 service层STOP拒收（正式投递前）；
+    1460尝试 = 1429准入 + 26 Host准入迟拒 + 5 OTHER；
+    1429准入 = 1417正式 + 12 Host派发迟到。
+  另18 native错误描述符尚未与12 UNKNOWN逐包匹配，不能命名CRC/MIC/flush，
+  也不能把这些计数强配到931个补零。RX offered前的缺口、STOP取消、Host门槛和
+  播放问题继续独立。旧legacy ownership的periodic_delivery/quiescent/ordering
+  FAIL原样保留；后时刻最终快照静止不能回填成旧快照通过。不改验收器以通过本轮。
+
+  两次冻结reader完整JSON独立重放与原control-result逐字段相等（原exit1/FAIL）；
+  两板每轮13资源/公开池/crypto队列静止、credit2、CPU running；selected SRAM/
+  原06140a0105ffffff策略和整段[230000,3db000)逐字节读回一致，无强清/强制释放。
+  当前保留T301/node1/G305/node2取证候选；301/305/309直接烧写授权已登记，309/
+  E310/LA/ES8311本轮均未操作，RF CRC0、唯一TX-RF-RX关联0，无校准E2E结果。
+  完整标准封装/实际空口MCS、安全负面/恢复、普通SLE全回归、高格式低时延/AUTO、
+  持续供给、1000启停、长期运行及M0～M5不因有限DRAIN通过而完成。
+
+  证据根acb-timeout-passive-20261123-r1：hardware-closeout.json、flow-counts.json、
+  两轮state/review、四选定UART、原control-result与independent-replay-*、四flash
+  metadata、runtime-code-*、pre/postflight资源、两个build-acb-timeout-node*、
+  SDK/source/Controller/链接/栈预算及所有首次失败记录。一次性drivers只用于原批
+  配方留存，禁止原目录重跑；下一实验另冻结条件。正式工具README已列依赖/副作用。
+
+  封存2565文件/271233063B，958份组件C/H快照；索引SHA256
+  425a00d61ac5c187d58a7def538f238e84460eb4112b4ee59bd708acf1b3ee1d，全部2565匹配。
+  索引不含Python缓存及自验证输出；包含旧normal STOP失败身份、原备份、两个SDK/
+  Controller和工具输入。无活动音频/烧写/OpenOCD/RF进程后封存，不中止其他进程。
+  只读复现（输出必须使用新文件，不覆盖原FAIL；原reader预计exit1）：
+    python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/acb-timeout-passive-20261123-r1/evidence-index.json
+    python3 artifacts/ws63-audio/control-acb-timeout-01-g301-20261123-r1/analyze_control.py artifacts/ws63-audio/control-acb-timeout-01-g301-20261123-r1 --output /tmp/acb-round01-replay.json
+    python3 artifacts/ws63-audio/control-acb-timeout-02-g305-20261123-r1/analyze_control.py artifacts/ws63-audio/control-acb-timeout-02-g305-20261123-r1 --output /tmp/acb-round02-replay.json
+    python3 tools/ws63_audio/prehost_failure_evidence.py artifacts/ws63-audio/acb-timeout-passive-20261123-r1/01-23121301.selected.uart.bin --passive-timeout-uart --build artifacts/ws63-audio/build-acb-timeout-node2-20261123-r1
+    python3 artifacts/ws63-audio/acb-timeout-passive-20261123-r1/flow-verify.py
+  新的read-only flow核算配方已保存，仅证明计数方程与四原UART/冻结输出一致，
+  无USB/烧写/复位/RF，不把它当正式长期工具或逐包闭环。SDK/硬件命令在相应
+  manifest、sdk/round/hardware/runtime drivers及receipt，原目录不可重跑。

@@ -1,9 +1,16 @@
-当前接续 2026-11-23：默认OFF自然ACB reason28取证入口已实现，SDK/硬件待执行。
-接续f5988757原父连接失败，正常STOP实板尚未运行；不重新计作PCM/STOP失败。
-2项实际C sanitizer与62工具通过，新增原入口操作数/五字段固定前缀，退休后输出；
-不暂停对端、不改timeout/cache/r1/2ms/credit/无线。详reconnect-manager.txt最新节。
-301/305/309已确认可直接烧写并保留本任务应用；本轮仍仅安排301/305，不操作309/RF。
-goal ACTIVE，以下历史原FAIL、M0～M5与高格式低时延/AUTO等未完成项不变。
+当前节点 2026-11-23：被动ACB候选完成两角色有限正常STOP实板；reason28未复现。
+实现d59eb050/审计ccbddf95，冻结d480d64a；2实际C sanitizer、62工具、两SDK编译及
+最终链接审查分账完成（node1原reader拒绝及纠正保留，不改原exit1）。G301/T305、
+G305/T301各1轮，0retry；每端两段实际源2.985993～3.041333s，40s仅UART观察。
+2413生成=1482原生编程/安全退休UNCONFIRMED+922本地EXPIRED+9其它本地failed；
+1417正式正确=1417消费，931补零/3跳过；不能把差额叫空口丢包或逐补零归因完成。
+8端点DRAIN记录：6非空/23尾帧全部消费，2空（G305，非空覆盖仍缺）；尾取消/超期0，
+首STOP保留同通道并再START、最终RELEASE/credit2/13资源/CPU和整段固件读回有证据。
+原总质量2/2 FAIL及legacy ownership失败保留，32正式回调CRC抽样独立匹配，不是RF。
+4个被动前缀完整未溢出但reason28均0：原自然失败未关闭，入口ABI动态触发未验收。
+本轮仅301/305，保留T301/node1、G305/node2候选；309/E310/LA/ES8311未操作。
+详reconnect-manager.txt、stop-tail-policy.md及acb-timeout-passive-20261123-r1。
+高格式低时延/AUTO、逐补零/RF/校准E2E、安全恢复/SLE/1000启停/长测与M0～M5 ACTIVE。
 
 当前节点 2026-11-23：正常STOP入口软件/SDK已完成，硬件受早期父连接失败阻断。
 软件06b2aac1，冻结482c1326；17相关实际C sanitizer、175工具、两SDK通过。

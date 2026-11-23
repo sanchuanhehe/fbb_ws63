@@ -1181,3 +1181,44 @@ hardware-closeout与历史前缀对照、third-board-readonly、清理回执和�
 索引封存2364文件/262689153B，952份C/H匹配软件提交；索引SHA256
 `488bcd0dfcd2f15094f0247c62510a37d544b67d92a1aa6facc81418e727e3af`，全部再核验。此前source-core-entry的2552输入
 也逐一复核未变；临时构建清理没有删除原始证据。goal保持ACTIVE、M0～M5未完成。
+
+### 2026-11-23 正常DRAIN在当前PSK4M BODY两角色的有限实板证据
+
+接续原normal-stop批次首轮prehost失败（保留该FAIL、未执行第二轮），采用冻结
+`d480d64a`的被动ACB候选；唯一新增为原生reason28取证，不动PCM/缓存/r1/2ms/
+credit/PHY/时隙/源相位。实际G301/T305、G305/T301各一轮，0retry；每板两段源，
+全部8段实际first-last 2.985993～3.041333s，40s是UART观察，不是持续40s PCM。
+
+| 轮次 | 端点角色 | 两段正式交付/消费合计 | 两次尾部eligible/consumed |
+|---|---|---:|---|
+| G301/T305 | T305，本地主动正常STOP | 301/301 | 1/1、2/2 |
+| G301/T305 | G301，对端正常STOP | 430/430 | 4/4、4/4 |
+| G305/T301 | T301，本地主动正常STOP | 445/445 | 6/6、6/6 |
+| G305/T301 | G305，对端正常STOP | 241/241 | 0/0、0/0 |
+
+8份端点STOP记录中6非空，23帧正式交付尾部全部按原播放轴消费，尾部取消/到期0。
+其余2份为空，覆盖状态/静止/复用，但**G305非空排空在本批未覆盖**。首STOP后仍关联，
+retained handle/install/parent身份保持并再START；第二STOP完成后才最终RELEASE，
+所以退休后第二份snapshot的associated0不是STOP即解绑的证明。两轮原native/正式
+STOP/retained/journal/credit检查、独立最终资源0与CPU运行、固件/SRAM读回成立。
+它们只覆盖上述有限正常路径；慢sink/超时、故障立即取消、远端复位、1000循环等
+不借用主机模型或旧CANCEL结果宣称本候选硬件通过。
+
+原总质量2/2 FAIL：2413生成、1417正式且消费、931补零、3 skipped；bad/duplicate0，
+32正式回调CRC摘要独立匹配。已交付尾帧0取消不等于全部产生帧都已交付：另6帧在
+service层STOP拒收（正式投递前），12 native到peer offered UNKNOWN、4复制阻断、26 Host迟准入、
+5 OTHER、12迟派发及922发送过期/9本地failed分账保留。计数闭合不等于逐次补零归因。
+原legacy ownership FAIL及历史18/16帧本地CANCEL结果保留，不能改写成空口丢失或
+成功消费。1482安全退休仍UNCONFIRMED，不转成空口成功。
+
+被动ACB前缀4份完整无溢出、但used0，本批没有reason28现场，原间歇建链故障仍
+未关闭。RF CRC0、唯一TX-RF-RX关联0；无校准E2E/第三方或长测结果。当前保留
+T301/node1、G305/node2候选，未操作309/E310/LA/音频外设，不宣称整个goal完成。
+
+证据 `artifacts/ws63-audio/acb-timeout-passive-20261123-r1/`：hardware-closeout.json、
+flow-counts.json、两轮原FAIL与独立reader逐字段重放、选定UART、DRAIN记录、完整
+image/SRAM/policy与13资源回读；源码/编译/实际链接范围见reconnect-manager.txt。
+
+本批索引2565文件/271233063B，SHA256
+`425a00d61ac5c187d58a7def538f238e84460eb4112b4ee59bd708acf1b3ee1d`，全部匹配。
+可复现的只读原判据重放/前缀解析/计数核验命令见reconnect-manager.txt最新节。
