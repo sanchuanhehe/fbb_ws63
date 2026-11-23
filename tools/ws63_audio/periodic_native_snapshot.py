@@ -309,6 +309,14 @@ def source_slot_observation(values):
         scope='coherent point source-attempt ownership only; serial persists after STOP;not native/air/peer delivery or full acceptance')
 
 
+def source_account_observation(values):
+    keys=('source_account_pending','source_account_owner','source_account_parent','source_account_generation')
+    typed=all(type(values.get(k)) is int and 0<=values[k]<2**32 for k in keys)
+    quiet=typed and values['source_account_pending']==0
+    return dict(version=1,typed=typed,quiet=bool(quiet),values={k:values.get(k) for k in keys},
+        scope='coherent source-result note only; pending note is not disposable;not native/air/peer proof')
+
+
 def capture(serial,build,out,flash_record,periodic,*,body_restart=False,fault_public=False,crypto_worker=False,coupler_rf=False,r1_epoch=False):
     build=build.resolve();out=out.resolve();flash=json.loads(flash_record.read_text());m=json.loads((build/'manifest.json').read_text())
     allowed=('23121301','23121309') if coupler_rf is True else ('23121301','23121305')
@@ -357,6 +365,10 @@ def capture(serial,build,out,flash_record,periodic,*,body_restart=False,fault_pu
         names.update(source_owner_id='source_owner.id',
             source_slot_serial="'ws63_platform.c'::instance.source_serial",
             source_slot_borrows="'ws63_platform.c'::instance.source_borrows")
+    source_account=m.get('pcm_source_accounting_version',0)
+    if source_account:
+        names.update(source_account_pending='source_attempt.pending',source_account_owner='source_attempt.owner',
+            source_account_parent='source_attempt.parent',source_account_generation='source_attempt.generation')
     for expr in names.values():args+=['-ex','p/x &'+expr,'-ex','p sizeof('+expr+')']
     raw=subprocess.check_output(args,text=True);(out/'gdb-layout.txt').write_text(raw);layout=locations(raw,names)
     commands=['init','poll off','set status [catch {','halt 2000','ws63_ap1_sync_dcache','targets WS63.ap1']
@@ -389,6 +401,9 @@ def capture(serial,build,out,flash_record,periodic,*,body_restart=False,fault_pu
         if source_slot:
             report['source_slot']=source_slot_observation(report['values'])
             report['quiet'] &= report['source_slot']['quiet']
+        if source_account:
+            report['source_account']=source_account_observation(report['values'])
+            report['quiet'] &= report['source_account']['quiet']
         if fault_public:report['frozen_public_outcomes']=frozen_outcomes(report['values'],report['quiet'])
         if r1_epoch:report['r1_epoch_observation']=r1_epoch_observation(report['values'],report['quiet'])
         if periodic and post:

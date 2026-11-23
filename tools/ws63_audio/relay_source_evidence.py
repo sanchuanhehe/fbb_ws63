@@ -8,6 +8,9 @@ def owner_policy(build):
     slot=build.get('pcm_source_slot_version',0)
     if type(slot) is not int or slot not in (0,1) or slot and not version:
         raise ValueError('typed source-slot0/1 requires an actual source owner')
+    accounting=build.get('pcm_source_accounting_version',0)
+    if type(accounting) is not int or accounting not in (0,1) or accounting and (not version or not slot):
+        raise ValueError('typed Host source-accounting0/1 requires source owner and slot')
     if version:
         from application_radio_role import normal_stop_policy
         if (normal_stop_policy(build)!=1 or type(build.get('pcm_body_psk4m_version')) is not int or
@@ -18,17 +21,24 @@ def owner_policy(build):
     return version
 
 
-def owner_observation(data,windows,version=0):
+def owner_observation(data,windows,version=0,accounting=0):
     """Local source lease/counters only; not native retirement or peer receipt."""
     from wake_budget_evidence import rows
     if type(version) is not int or version not in (0,1):raise ValueError('typed source owner0/1 required')
-    tags=(b'[AUDIOPCM] SOURCE_OWNER_POLICY ',b'[AUDIOPCM] SOURCE_OWNER_CYCLE ')
+    if type(accounting) is not int or accounting not in (0,1) or accounting and not version:
+        raise ValueError('typed Host accounting0/1 requires source owner')
+    tags=(b'[AUDIOPCM] SOURCE_OWNER_POLICY ',b'[AUDIOPCM] SOURCE_OWNER_CYCLE ',b'[AUDIOPCM] SOURCE_ACCOUNT_POLICY ')
     if not version:return dict(selected=False,observation_pass=not any(t in data for t in tags),full_acceptance=False)
     checks={};records=[];errors=[]
     try:
         policy=_row(data,'SOURCE_OWNER_POLICY','version public_copy irq','PCM')
         checks['policy']=bool(data.count(tags[0])==1 and policy==dict(version=1,mode='serialized-relay',
             scratch='existing-endpoint',public_copy=1,lease='monotonic',native_retirement='separate',irq=0))
+        checks['accounting_policy']=not data.count(tags[2])
+        if accounting:
+            account=_row(data,'SOURCE_ACCOUNT_POLICY','version irq','PCM')
+            checks['accounting_policy']=bool(data.count(tags[2])==1 and account==dict(version=1,
+                mode='owning-host',note='existing-work',snapshots='host-after-source-return',irq=0))
         records=rows(data,'SOURCE_OWNER_CYCLE','version index parent generation result lease active busy next attempts generated accepted rejected skipped irq')
         cycles=rows(data,'CYCLE','index generation submitted rejected skipped irq')
         sources=rows(data,'CYCLE_SOURCE','index generation generated last_index irq')
@@ -200,7 +210,8 @@ def release_linked(assembly,build,irq_entry=False,arm=False,source_owner=False):
     code={n:v['instructions'] for n,v in selected.items()}
     if type(source_owner) is not bool:raise ValueError('typed source owner required')
     if source_owner:
-        selected.update(selected_functions(image_layout(build),assembly,('audio_pcm_source_poll_observed',)))
+        selected.update(selected_functions(image_layout(build),assembly,
+            ('audio_pcm_source_poll_observed','source_owner_account','owner_context','source_run_closed')))
         code.update({n:v['instructions'] for n,v in selected.items()})
     a=_sites(code[names[0]],names[1]);b=_sites(code[names[0]],'audio_pcm_source_poll_observed' if source_owner else 'audio_submit_before')
     checks=dict(actual_producer_snapshot_before_public_copy=len(a)==len(b)==1 and a[0]<b[0],
@@ -426,6 +437,12 @@ def linked(assembly,build,source_owner=False):
         no_direct_native_or_log_in_producer=not any(re.search(forbidden,arg) for _,_,arg in code['audio_pcm_endpoint_produce']),
         no_active_observer_alloc_print_notify_or_timer=not any(re.search(r'<[^>]*(?:alloc|printk|notify|fsm_event|timer_(?:start|stop))[^>]*>',arg)
             for _,_,arg in code['ws63_native_work_source_external']))
+    if source_owner:
+        checks['Host_commits_source_note']=bool(sites('owner_context','source_owner_account') and
+            sites('source_run_closed','source_owner_account'))
+        checks['Host_account_never_regenerates_or_resubmits']=not any(re.search(
+            r'<(?:audio_pcm_source_poll(?:_observed)?|audio_pcm_generate_frame|audio_submit(?:_source_before|_before)?)>',arg)
+            for _,_,arg in code['source_owner_account'])
     if not all(checks.values()):raise ValueError('relay producer/Host link boundary failed '+repr(checks))
     return dict(scope=linked.__doc__,checks=checks,selected=selected,
         registration_pointer_dataflow_proven=False,kernel_scheduling_proven=False,hardware_execution=False,full_acceptance=False)

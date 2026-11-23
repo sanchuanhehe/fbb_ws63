@@ -40,7 +40,7 @@ def observation(data,build,node):
     windows=timing['records']['CYCLE_TIME']
     from relay_source_evidence import owner_observation,owner_policy
     owner_version=owner_policy(build)
-    owner=owner_observation(data,windows,owner_version)
+    owner=owner_observation(data,windows,owner_version,build.get('pcm_source_accounting_version',0))
     samples=cycle_sample_observation(data,node,windows)
     native=cycle_native_observation(data,windows)
     retained=retained_observation(data,1,windows)

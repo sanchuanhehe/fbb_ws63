@@ -1,3 +1,13 @@
+2026-11-24 源尝试结果→Host记账首节点（仍串行，SDK/新硬件尚未执行）
+源生成/公开复制仍只执行一次；同一work借用保留≤80B结果，以parent/stream/owner/
+lease/index校验，Host入口在poll/回调/退休前只记账一次。排队取消不丢结果，错身份
+保留并阻止rearm。原deadline/credit/PCM/BODY/align4/EM保护不变，pending尚未拆。
+21实际C ASan/UBSan（LSan off，含ZERO_TRACE和旧relay）/159工具通过，非硬件通过。
+新pcm_source_accounting_version1声明拒绝样本的queue/credit/observed及accepted样本
+时刻为Host交接后快照，生成/提交时刻保留producer原值；缺/混合声明拒绝，不篡改旧日志。
+现装仍33535be2所列T301/G305候选；下一双SDK真实调用/内存预算核查后冻结两角色
+有限正式PCM，不追加常数扫描。统计迁移不是源并发或性能完成；完整goal继续ACTIVE。
+
 2026-11-24 IRQ副本有限实板已完成2/2（代码ff3574c7，冻结33535be2），0retry。
 G301/T305→G305/T301，八段源实际2.988024～3.039963s，40s只观察；原质量FAIL/FAIL。
 2394生成接受、1231正式=消费、1127补零，内容/重复/ISR错误0；TX1373 UNCONFIRMED+

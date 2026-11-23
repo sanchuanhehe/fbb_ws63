@@ -179,7 +179,15 @@ static void source_and_cancel(unsigned node)
     irq=1;ws63_native_work_observe_deadline(endpoint.tx.generation,1,origin,origin-10);irq=0;
 #endif
     task_id=11;assert(ws63_native_work_kick()==AUDIO_OK);
-    assert(endpoint.relay_pending && endpoint.submitted==1 && endpoint.source_run.generated==1);
+    assert(endpoint.relay_pending);
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    /* The actual public copy is already owned by core; only the Host may
+     * commit endpoint counters. Cancellation must not discard this note. */
+    assert(!endpoint.submitted && !endpoint.source_run.generated && source_attempt.pending &&
+        source_owner.status.accepted==1 && core.stats.submitted==1);
+#else
+    assert(endpoint.submitted==1 && endpoint.source_run.generated==1);
+#endif
     assert(endpoint.relay_job.generated_us==origin+250 && !transmissions);
     assert(deadline_at_calls==arms && collect_requests==collects); /* no Host/timer use */
     uint8_t preserved[320];memcpy(preserved,core.tx[0].data,sizeof(preserved));
@@ -308,7 +316,12 @@ static void actual_total_budget(void)
 {
     relay_setup(1);generation_delay=100000;
     assert(ws63_native_work_kick()==AUDIO_OK && endpoint.relay_pending);
-    assert(endpoint.reject_expired==1 && !endpoint.submitted && !core.stats.tx_used && core.stats.credits==2);
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    assert(!endpoint.reject_expired && !endpoint.rejected && source_attempt.pending && source_owner.status.rejected==1);
+#else
+    assert(endpoint.reject_expired==1);
+#endif
+    assert(!endpoint.submitted && !core.stats.tx_used && core.stats.credits==2);
     expected_source_error=AUDIO_E_TIMEOUT;relay_run(0);task_id=15;
     ws63_source_job_stats stats;ws63_source_job_sample sample;
     assert(ws63_native_work_source_read(0,&stats,&sample)==AUDIO_OK);

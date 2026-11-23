@@ -1,3 +1,39 @@
+2026-11-24 源结果交接与Host记账（第一个所有权迁移节点）
+
+此前2394公开接受/938收集过期及全作业预算FAIL保留。本节点不改变原3ms预算、
+生成周期/相位、无线参数、缓存、r1/2ms、credit、公开池或安全保护。
+
+SOURCE_OWNER路径在原唯一work借用中执行audio_pcm_source_poll_observed一次，仅保留
+≤80B source_attempt元数据（无PCM/额外队列/任务/Controller入口），由parent、stream
+代次、core source owner、source lease及index绑定。原relay_job仍携带同次producer时间。
+owner_context验证本Host后调用source_owner_account；正常STOP关闭前也核对。成功先
+清pending再提交端点统计，避免回调/故障重入重复记账；错任务不能取走，错身份保留
+并阻止rearm，不清零后冒充回收。排队取消保留原复制与结果，下一合法Host入口只记
+账一次。实际PCM副本/源stamp/生成时刻仍在原core锁原子发布，没有第二次生成/提交。
+
+新SOURCE_ACCOUNT_POLICY与pcm_source_accounting_version1明确观测语义：生成、原提交
+和producer起止时刻不改；SOURCE_REJECT的used/credits/observed及SOURCE_SAMPLE的
+accepted为Host交接后的实际快照，不是早先public准入时刻，更非空口结果。原始结果
+及ticket不变；版本0旧日志不改、声明1缺证据/重复/混合策略失败。typed paired字段
+通过现有registry/实际capture路径，不能靠日志猜模式。退休快照额外核对note pending0；
+旧source id/borrows与native安全退休、credit及正式交付仍分账。
+
+仍未开放并发：producer还借读endpoint配置/guard、更新due观察和原relay metadata；
+work.pending/producing仍保护该借用，Host生命周期不允许覆盖它。下一必须继续迁移
+这些访问及绝对定时所有权，不能仅删除pending或把本节点称为性能优化完成。
+
+21/21实际C ASan/UBSan（LSan off）验证：原source/core交错、11个真实端点/relay用例、
+5个旧relay变体、4个ZERO_TRACE组合。覆盖生成中STOP、入队取消、无credit、原截止、
+Host中止、错误任务、只记一次、错parent不准rearm、STOP/START/RELEASE与零跟踪。
+159相关工具测试通过。Controller/时钟/内核队列/完成仍是既有夹具；不宣称硬件竞态
+或栈峰值/性能通过。最终源/命令/JUnit/工具日志见source-host-accounting-software-
+20261124-r6，前r1～r5为逐步实现快照，未覆盖为硬件结果。
+
+下一双SDK采用原IRQ副本候选相同argv，只改变已提交实现/新manifest字段；验证
+Host只记账不重生成、实际80B note及完整静态/栈分账。当前SDK/硬件新增0，装机仍
+T301=node1/G305=node2。固定有限两角色硬件必须另冻候选/身份/轮数/源时长及原门；
+本节点不改变任何原FAIL或高格式低时延/AUTO/M0～M5要求。
+
 2026-11-24 IRQ副本实际两角色收尾：观测完整，PCM质量FAIL/FAIL
 
 实现ff3574c7，冻结33535be2；configs/pcm-period-irq-clock.json已按预定顺序执行

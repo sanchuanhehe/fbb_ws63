@@ -1858,6 +1858,8 @@ def main():
         raise RuntimeError('Relay source marker/selection mismatch')
     if (b'SOURCE_OWNER_POLICY version=1' in raw.read_bytes())!=a.pcm_source_owner:
         raise RuntimeError('PCM source owner marker/selection mismatch')
+    if (b'SOURCE_ACCOUNT_POLICY version=1' in raw.read_bytes())!=a.pcm_source_owner:
+        raise RuntimeError('PCM source Host accounting marker/selection mismatch')
     if (b'SOURCE_PARTIAL_SCOPE version=1' in raw.read_bytes())!=a.pcm_relay_source:
         raise RuntimeError('Partial source marker/selection mismatch')
     for job_version in (1,2):
@@ -2734,6 +2736,7 @@ def main():
         'pcm_source_handoff_version':int(a.pcm_source_handoff),
         'pcm_relay_source_version':int(a.pcm_relay_source),
         'pcm_source_owner_version':int(a.pcm_source_owner),
+        'pcm_source_accounting_version':int(a.pcm_source_owner),
         'pcm_source_slot_version':int(a.pcm_source_owner),
         'pcm_source_due_diag_version':int(a.pcm_relay_source),
         'pcm_source_release_version':(2 if a.pcm_tx_irq_cost else 1) if a.pcm_relay_source and a.pcm_source_jobs and a.pcm_service_timing else 0,

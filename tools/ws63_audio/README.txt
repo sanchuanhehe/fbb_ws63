@@ -1,3 +1,17 @@
+Source attempt -> owning Host accounting (still serialized)
+  --pcm-source-owner now additionally declares pcm_source_accounting_version1.
+  SOURCE_ACCOUNT_POLICY identifies post-handoff Host queue/credit/observed and
+  accepted sample snapshots; original producer/generated/submit times remain.
+  Missing/mixed/invalid typed declarations fail before/at evidence review;
+  legacy version0 stays explicit. No wire change,PCM queue or credit increase.
+  Same bounded work note survives cancellation; wrong identity prevents rearm.
+  Existing snapshot checks pending0 using actual ELF addresses; snapshot retains
+  its documented halt/resume scope and never frees a still-referenced object.
+  Actual C targets test_source_owner_endpoint/test_source_owner_zero_endpoint;
+  related Python: test_source_owner,test_pcm_profile,test_service_timing_evidence,
+  test_control_campaign,test_stack_audit. No device actions in these tests.
+  SDK/link and two-board acceptance are separate; see source-host-job-budget.md.
+
 Period target IRQ-clock diagnostic and finite receipt (default OFF)
   --native-period-irq-clock requires --native-period-cost and its existing owners.
   Two bounded copies of the last stored native ISR clock at install/post-push;

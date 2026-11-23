@@ -354,6 +354,18 @@ static uint8_t endpoint_pcm[AUDIO_MAX_SDU];
 /* One boot-lifetime source owner; endpoint/rearm/report copies never copy or
  * reset it. First integration retains the original serialized work borrow. */
 static audio_pcm_source source_owner;
+/* One metadata note in the SAME exclusive work borrow, not a PCM queue.
+ * Producer publishes only its actual source result; the constructing Host
+ * commits endpoint counters before any endpoint poll/callback/retirement.
+ * Queued-item cancellation retains this note until that Host consumes it.
+ * The pending/producing work fence remains mandatory: this does not enable
+ * concurrent source execution or permit replacing endpoint configuration. */
+static struct {
+    audio_pcm_source_record record;
+    uint32_t parent,generation,owner,pending;
+} source_attempt;
+_Static_assert(sizeof(source_attempt)<=80,"one bounded source-result handoff, no PCM");
+static __attribute__((noinline)) void source_owner_account(void);
 #endif
 /* Shared by serialized Host report/rearm and bounded source-reject sampling,
  * never a callback. No automatic audio_stats copy on the shared Host stack. */
@@ -904,6 +916,7 @@ static void source_run_closed(uint32_t kind)
 #endif
 {
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    source_owner_account();
     if(endpoint.source_lease) {
         endpoint.source_status_result=audio_pcm_source_stop(&source_owner,endpoint.source_lease);
         if(endpoint.source_status_result==AUDIO_OK)
@@ -941,6 +954,9 @@ static audio_result owner_context(void)
     if(osal_in_interrupt() || (endpoint.have_owner && endpoint.owner!=osal_get_current_tid()))return AUDIO_E_CONTEXT;
     if(!endpoint.context)return AUDIO_E_STATE;
     if(!endpoint.have_owner) { endpoint.owner=osal_get_current_tid();endpoint.have_owner=1; }
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    source_owner_account();
+#endif
     return AUDIO_OK;
 }
 static int callback_context(void)
@@ -1547,6 +1563,7 @@ audio_result audio_pcm_endpoint_init_format(audio_context *context,unsigned node
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
     osal_printk("[AUDIOPCM] SOURCE_OWNER_POLICY version=1 mode=serialized-relay scratch=existing-endpoint public_copy=1 lease=monotonic native_retirement=separate irq=0\r\n");
+    osal_printk("[AUDIOPCM] SOURCE_ACCOUNT_POLICY version=1 mode=owning-host note=existing-work snapshots=host-after-source-return irq=0\r\n");
 #endif
 #ifdef WS63_AUDIO_PCM_TX_BLOCK_START
     osal_printk("[AUDIOPCM] PCM_TX_FRAME_START version=1 allocator_headroom=2 frame_headroom=0 body_header=3 restore=1 experimental=1 irq=0\r\n");
@@ -2377,6 +2394,9 @@ audio_result audio_pcm_endpoint_rearm(uint32_t retired_parent_generation)
 {
     audio_result r=owner_context();if(r!=AUDIO_OK)return r;
     if(endpoint.busy || endpoint.callback_depth)return AUDIO_E_CONTEXT;
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    if(source_attempt.pending)return AUDIO_E_BUSY; /* unmatched old note is not disposable */
+#endif
     if(!retired_parent_generation)return AUDIO_E_ARGUMENT;
     if(endpoint.parent_generation && retired_parent_generation!=endpoint.parent_generation)return AUDIO_E_STALE;
     if(!endpoint.fault || audio_get_state(endpoint.context)!=AUDIO_FAULTED)return AUDIO_E_STATE;
@@ -2591,9 +2611,14 @@ static void source_due_generated(uint32_t index,uint64_t now,pcm_source_skip *sk
     *w=(pcm_source_wait){0};
 }
 #endif
-/* The caller owns either the Host endpoint or its exclusive relay borrow.
- * Pure PCM -> public fixed TX pool only; no native work or timer ownership. */
+/* The source-owner path commits the captured attempt on the Host only. The
+ * retained legacy path still generates/copies under its exclusive borrow.
+ * Neither path owns a native descriptor or timer here. */
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+static inline __attribute__((always_inline)) audio_result source_owner_commit_attempt(uint32_t index,uint64_t elapsed,uint64_t gap)
+#else
 static inline __attribute__((always_inline)) audio_result source_generate(uint32_t index,uint64_t elapsed,uint64_t gap)
+#endif
 {
     uint32_t missed=index-endpoint.next;
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
@@ -2616,12 +2641,14 @@ static inline __attribute__((always_inline)) audio_result source_generate(uint32
 #ifndef WS63_AUDIO_PCM_SOURCE_OWNER
     uint16_t bytes=endpoint.format.sdu_bytes;
 #endif
-#if defined(WS63_AUDIO_PCM_GPIO_TRACE) || defined(WS63_AUDIO_PCM_POST_PHASES)
+#if (defined(WS63_AUDIO_PCM_GPIO_TRACE) || defined(WS63_AUDIO_PCM_POST_PHASES)) && !defined(WS63_AUDIO_PCM_SOURCE_OWNER)
     uint64_t generate_enter=uapi_tcxo_get_us();
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
-    audio_pcm_source_record source={0};
-    audio_result r=audio_pcm_source_poll_observed(&source_owner,endpoint.source_lease,endpoint.origin+elapsed,&source);
+    /* This branch is Host-only accounting of the already completed producer
+     * attempt. It never generates/submits again or retargets its deadline. */
+    const audio_pcm_source_record source=source_attempt.record;
+    audio_result r=source.result;
     if(source.lease!=endpoint.source_lease || source.index!=index || source.skipped!=missed) {
         endpoint_fault_set(r!=AUDIO_OK?r:AUDIO_E_DATA,__LINE__);return endpoint.fault;
     }
@@ -2630,10 +2657,6 @@ static inline __attribute__((always_inline)) audio_result source_generate(uint32
     uint64_t submit_before=source.submit_us?source.submit_us:source.returned_us;
     uint64_t scheduled=source.scheduled_us;
     if(source.generated)source_run_generated(index,generate_done);
-#ifdef WS63_AUDIO_PCM_POST_PHASES
-    uint64_t submit_enter=source.submit_called?source.submit_us:0;
-    int submit_called=source.submit_called;
-#endif
 #else
     audio_result r=source_pcm_frame(index);
     uint64_t generate_done=uapi_tcxo_get_us();
@@ -2681,7 +2704,7 @@ static inline __attribute__((always_inline)) audio_result source_generate(uint32
     (void)ws63_native_work_source_mark(endpoint.parent_generation,endpoint.tx.generation,index,ticket,
         scheduled,generate_done,r);
 #endif
-#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+#if defined(WS63_AUDIO_PCM_RELAY_SOURCE) && !defined(WS63_AUDIO_PCM_SOURCE_OWNER)
     endpoint.relay_job=(ws63_source_job_sample){.parent=endpoint.parent_generation,.generation=endpoint.tx.generation,
         .index=index,.ticket=ticket,.due_us=scheduled,.generated_us=generate_done,.result=r,
         .producer_enter_us=endpoint.relay_enter_us,.generation_enter_us=generate_enter,
@@ -2723,6 +2746,32 @@ static inline __attribute__((always_inline)) audio_result source_generate(uint32
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
 static void relay_count(uint32_t *value)
 { if(*value==UINT32_MAX)endpoint.relay_saturated=1;else ++*value; }
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+static __attribute__((noinline)) void source_owner_account(void)
+{
+    if(!source_attempt.pending || endpoint.relay_running || osal_in_interrupt() ||
+       !endpoint.have_owner || endpoint.owner!=osal_get_current_tid())return;
+    const audio_pcm_source_record *s=&source_attempt.record;
+    uint64_t previous=endpoint.source_polls?endpoint.last_poll:endpoint.origin;
+    if(source_attempt.parent!=endpoint.parent_generation || source_attempt.generation!=endpoint.tx.generation ||
+       source_attempt.owner!=source_owner.id || s->result!=endpoint.relay_job.result ||
+       s->lease!=endpoint.source_lease || s->index!=endpoint.relay_job.index || s->index<endpoint.next ||
+       s->entered_us<endpoint.origin || s->entered_us<previous || !endpoint.format.interval_us ||
+       (s->entered_us-endpoint.origin)/endpoint.format.interval_us!=s->index ||
+       s->skipped!=s->index-endpoint.next) {
+        endpoint_fault_set(endpoint.relay_job.result?endpoint.relay_job.result:AUDIO_E_STALE,__LINE__);
+        return; /* retain the unmatched note */
+    }
+    /* Clear before accounting: a Host fault/snapshot cannot commit it twice.
+     * All copied times remain the producer's original times. Rejection queue/
+     * credit and sample accepted/observed timestamps below are HOST snapshots,
+     * not the earlier public-admission instant or an air result. */
+    source_attempt.pending=0;
+    uint64_t gap=s->entered_us-previous;endpoint.last_poll=s->entered_us;++endpoint.source_polls;
+    if(gap>endpoint.poll_gap_max)endpoint.poll_gap_max=gap;
+    (void)source_owner_commit_attempt(s->index,s->entered_us-endpoint.origin,gap);
+}
+#endif
 /* Registered existing relay only. No native/Host/timer API, callback or print.
  * Host lifecycle and its original scratch cannot execute concurrently because
  * native_work reserves the one pending slot before lending this endpoint. */
@@ -2753,8 +2802,10 @@ void audio_pcm_endpoint_produce(void *unused)
     if(index<endpoint.next)return;
     uint64_t previous=endpoint.source_polls?endpoint.last_poll:endpoint.origin;
     if(now<previous)return;
+#ifndef WS63_AUDIO_PCM_SOURCE_OWNER
     uint64_t gap=now-previous;endpoint.last_poll=now;++endpoint.source_polls;
     if(gap>endpoint.poll_gap_max)endpoint.poll_gap_max=gap;
+#endif
 #ifdef WS63_AUDIO_SOURCE_RELEASE_TRACE
     ws63_source_release release={0};
     /* Only the first4 actual source attempts in this stream. Capture BEFORE
@@ -2767,7 +2818,21 @@ void audio_pcm_endpoint_produce(void *unused)
             endpoint.origin+(uint64_t)index*endpoint.format.interval_us,&release);
 #endif
     endpoint.relay_running=endpoint.busy=1;endpoint.relay_enter_us=now;
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    source_attempt.parent=endpoint.parent_generation;source_attempt.generation=endpoint.tx.generation;
+    source_attempt.owner=source_owner.id;
+    uint64_t generate_enter=uapi_tcxo_get_us();
+    source_attempt.record=(audio_pcm_source_record){0};
+    audio_result r=audio_pcm_source_poll_observed(&source_owner,endpoint.source_lease,now,&source_attempt.record);
+    const audio_pcm_source_record *s=&source_attempt.record;
+    endpoint.relay_job=(ws63_source_job_sample){.parent=endpoint.parent_generation,.generation=endpoint.tx.generation,
+        .index=index,.ticket=s->ticket,.due_us=s->scheduled_us,.generated_us=s->generated_us,.result=r,
+        .producer_enter_us=now,.generation_enter_us=generate_enter,.submit_enter_us=s->submit_called?s->submit_us:0,
+        .submitted_us=s->submit_called?uapi_tcxo_get_us():0,.phase_mask=s->submit_called?1u:0u};
+    source_attempt.pending=1;
+#else
     (void)source_generate(index,elapsed,gap);
+#endif
 #ifdef WS63_AUDIO_SOURCE_RELEASE_TRACE
     endpoint.relay_job.release=release;
 #endif

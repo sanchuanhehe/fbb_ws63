@@ -26,19 +26,20 @@ class SourceOwner(unittest.TestCase):
         from pcm_profile import coordinator_revisions,periodic_body_capture_profile
         from test_normal_stop import selected
         builds={str(n):dict(selected(n),pcm_source_owner_version=1,
-            pcm_source_slot_version=1,pcm_body_psk4m_version=1,
+            pcm_source_slot_version=1,pcm_source_accounting_version=1,pcm_body_psk4m_version=1,
             pcm_psk4m_experiment=True) for n in (1,2)}
         projected=[]
         for b in builds.values():
             # Actual capture CLI copies these typed fields through this helper.
             base={k:v for k,v in b.items() if k not in
-                ('pcm_source_owner_version','pcm_source_slot_version')}
+                ('pcm_source_owner_version','pcm_source_slot_version','pcm_source_accounting_version')}
             p=dict(base,**coordinator_revisions(b))
             self.assertEqual(p['pcm_source_owner_version'],1)
             self.assertEqual(p['pcm_source_slot_version'],1)
+            self.assertEqual(p['pcm_source_accounting_version'],1)
             projected.append(p)
         periodic_body_capture_profile(dict(zip(('23121301','23121305'),projected)))
-        for field in ('pcm_source_owner_version','pcm_source_slot_version'):
+        for field in ('pcm_source_owner_version','pcm_source_slot_version','pcm_source_accounting_version'):
             for value in (True,None,2,'1'):
                 bad=dict(projected[1],**{field:value})
                 with self.subTest(field=field,value=value),self.assertRaises(ValueError):
@@ -111,6 +112,40 @@ class SourceOwner(unittest.TestCase):
         self.assertTrue(owner_observation(b'',[],0)['observation_pass'])
         for version in (True,False,2,'1',None):
             with self.subTest(version=version),self.assertRaises(ValueError):owner_observation(data,windows,version)
+
+    def test_Host_accounting_is_typed_declared_and_not_silent_legacy(self):
+        from relay_source_evidence import owner_policy
+        from pcm_profile import periodic_body_capture_profile
+        from test_normal_stop import selected
+        a=dict(selected(1),pcm_source_owner_version=1,pcm_source_slot_version=1,
+            pcm_source_accounting_version=1,pcm_body_psk4m_version=1)
+        self.assertEqual(owner_policy(a),1)
+        for value in (True,None,2,'1'):
+            with self.subTest(value=value),self.assertRaises(ValueError):
+                owner_policy(dict(a,pcm_source_accounting_version=value))
+        with self.assertRaises(ValueError):owner_policy(dict(a,pcm_source_slot_version=0))
+        peer=dict(a,node=2,pcm_source_accounting_version=0)
+        with self.assertRaises(ValueError):periodic_body_capture_profile({'23121301':a,'23121305':peer})
+        data,windows=fixture()
+        marker=row('SOURCE_ACCOUNT_POLICY',version=1,mode='owning-host',note='existing-work',
+            snapshots='host-after-source-return',irq=0)
+        self.assertTrue(owner_observation(data+marker,windows,1,1)['observation_pass'])
+        self.assertFalse(owner_observation(data,windows,1,1)['observation_pass'])
+        self.assertFalse(owner_observation(data+marker,windows,1,0)['observation_pass'])
+        self.assertFalse(owner_observation(data+marker+marker,windows,1,1)['observation_pass'])
+        self.assertFalse(owner_observation(data+marker.replace(b'owning-host',b'producer'),windows,1,1)['observation_pass'])
+        with self.assertRaises(ValueError):owner_observation(data,windows,0,1)
+
+    def test_pending_source_note_prevents_quiet(self):
+        from periodic_native_snapshot import source_account_observation
+        v=dict(source_account_pending=0,source_account_owner=1,source_account_parent=7,source_account_generation=2)
+        self.assertTrue(source_account_observation(v)['quiet'])
+        self.assertFalse(source_account_observation(dict(v,source_account_pending=1))['quiet'])
+        for key in v:
+            for value in (True,-1,None,2**32):
+                with self.subTest(key=key,value=value):
+                    self.assertFalse(source_account_observation(dict(v,**{key:value}))['quiet'])
+        self.assertFalse(source_account_observation({})['quiet'])
 
     def test_no_reset_active_or_incomplete_owner(self):
         data,windows=fixture()

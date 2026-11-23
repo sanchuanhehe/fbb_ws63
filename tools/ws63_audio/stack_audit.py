@@ -435,6 +435,9 @@ def relay_source_paths(rows):
             publish_config=['source_alignment_poll','audio_pcm_source_start'],
             close=['source_run_closed','audio_pcm_source_stop'],
             private_guard=['source_owner_admit','ws63_native_work_producer_owned'])
+        if any(r['name']=='source_owner_account' for r in rows):
+            paths.update(Host_accounting=['owner_context','source_owner_account'],
+                close_accounting=['source_run_closed','source_owner_account'])
     return {name:path_evidence(rows,path) for name,path in paths.items()}
 
 

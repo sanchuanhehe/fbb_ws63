@@ -38,22 +38,52 @@ int main(int argc,char **argv)
     else if(mode==7) {
         relay_setup(1);close_on_generation=1;
         assert(ws63_native_work_kick()==AUDIO_OK && endpoint.relay_pending);
-        assert(endpoint.rejected==1 && endpoint.reject_state==1 && !core.stats.tx_used);
-        relay_run(0);assert(core.state==AUDIO_READY && core.stats.credits==2);relay_finish();
+        assert(!endpoint.rejected && !endpoint.reject_state && source_attempt.pending && !core.stats.tx_used);
+        relay_run(0);assert(endpoint.rejected==1 && endpoint.reject_state==1 &&
+            !source_attempt.pending && core.state==AUDIO_READY && core.stats.credits==2);relay_finish();
     } else if(mode==8) {
         relay_setup(1);close_on_generation=2;
         assert(ws63_native_work_kick()==AUDIO_E_STATE);
-        assert(endpoint.fault==AUDIO_E_CANCELLED && endpoint.rejected==1 &&
+        assert(!endpoint.fault && !endpoint.rejected && source_attempt.pending &&
             !endpoint.submitted && !core.stats.tx_used && core.stats.credits==2 &&
             source_owner.status.rejected==1 && !source_owner.status.accepted && !source_owner.status.busy);
         /* Abort closes the work owner; it must not force-clear the retained
          * endpoint metadata. There was no native/public copy to release. */
         assert(endpoint.relay_pending && !relay_queued);
+        task_id=15;
+        assert(audio_pcm_endpoint_poll()==AUDIO_E_CANCELLED && endpoint.rejected==1 &&
+            !source_attempt.pending && endpoint.fault==AUDIO_E_CANCELLED);
+    } else if(mode==9) {
+        relay_setup(1);assert(ws63_native_work_kick()==AUDIO_OK);
+        assert(source_attempt.pending && !endpoint.submitted && !endpoint.source_attempts &&
+            !endpoint.source_polls && !endpoint.source_run.generated && core.stats.tx_used==1);
+        uint64_t generated=source_attempt.record.generated_us;
+        /* Wrong-task snapshots cannot import or discard the result. */
+        assert(owner_context()==AUDIO_E_CONTEXT && source_attempt.pending && !endpoint.submitted);
+        relay_run(0);assert(!source_attempt.pending && endpoint.submitted==1 && endpoint.source_attempts==1 &&
+            endpoint.source_polls==1 && endpoint.source_run.first_us==generated && endpoint.source_run.last_us==generated);
+        task_id=15;assert(audio_pcm_endpoint_poll()>=0 && audio_pcm_endpoint_poll()>=0);
+        assert(endpoint.submitted==1 && endpoint.source_attempts==1 && transmissions==1 && core.stats.credits==2);
+        task_id=11;relay_finish();
+    } else if(mode==10) {
+        relay_setup(1);assert(ws63_native_work_kick()==AUDIO_OK && source_attempt.pending);
+        uint32_t generation=core.generation,parent=source_attempt.parent;
+        ++source_attempt.parent;task_id=15;
+        assert(audio_pcm_endpoint_rearm(parent)==AUDIO_E_BUSY && source_attempt.pending &&
+            endpoint.fault==AUDIO_E_STALE && !endpoint.submitted && !endpoint.source_attempts &&
+            core.generation==generation && core.stats.tx_used==1 && core.stats.credits==1);
+        /* A mismatched note cannot be silently cleared by rearm/old-event
+         * handling. Restore only the model corruption to finish safely. */
+        source_attempt.parent=parent;task_id=11;expected_source_error=AUDIO_E_STALE;
+        relay_run(0);assert(!source_attempt.pending && endpoint.submitted==1 && core.stats.tx_used==1);
     } else assert(0);
     task_id=15;source_run_closed(3);
     assert(endpoint.source_status_result==AUDIO_OK && !endpoint.source_status.active && !endpoint.source_status.busy);
     assert(endpoint.source_status.lease==endpoint.source_lease &&
         endpoint.source_status.attempts==endpoint.source_status.accepted+endpoint.source_status.rejected);
     assert(audio_pcm_source_init(&source_owner,&core,endpoint_pcm,sizeof(endpoint_pcm))==AUDIO_E_STATE);
+#ifdef WS63_AUDIO_PCM_ZERO_TRACE
+    assert(!core.zero_trace.invalid && !core.zero_trace.overflow);
+#endif
     puts("Serialized relay + actual PCM source owner/core lifecycle PASS; no RF or concurrent scheduler proof");return 0;
 }
