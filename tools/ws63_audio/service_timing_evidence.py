@@ -1139,6 +1139,11 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
     if profile.get('source_slack_version'):kwargs['source_slack']=profile['source_slack_version']
     if profile.get('body_psk4m_version'):kwargs['body_psk4m_version']=profile['body_psk4m_version']
     result=service_timing_observation(data,parent,generation,epoch,role,bytes.fromhex(wires[0].decode()),True,profile['controller_clock_provider_version'],body_periodic=True,**kwargs)
+    from rx_wake_drain_evidence import observation as rx_wake_drain_observation
+    rx_drain=rx_wake_drain_observation(data,parent,profile.get('rx_wake_drain_version',0))
+    if rx_drain['selected']:
+        result['rx_wake_drain']=rx_drain;result['checks']['rx_wake_drain_ledger']=rx_drain['observation_pass']
+    elif not rx_drain['observation_pass']:result['checks']['undeclared_rx_wake_drain']=False
     from relay_source_evidence import idle_observation
     idle=idle_observation(data,parent,profile.get('idle_timeout_version',0))
     if idle['selected']:

@@ -84,11 +84,26 @@ audio_result ws63_native_work_set_producer(void (*producer)(void *),void *user);
 int ws63_native_work_producer_owned(void);
 audio_result ws63_native_work_producer_reasons(uint32_t *reasons);
 #endif
-#ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
+#if defined(WS63_AUDIO_PCM_SUBMIT_DRAIN) || defined(WS63_AUDIO_PCM_RX_WAKE_DRAIN)
 /* Producer task after a successful event wait: skip a stale consumed wake if
  * no reason remains. Timeout/bootstrap still use ordinary kick. No allocation
  * or callback if skipped, no change to existing pending-item coalescing. */
 audio_result ws63_native_work_kick_notified(void);
+#endif
+#ifdef WS63_AUDIO_PCM_RX_WAKE_DRAIN
+#ifndef WS63_AUDIO_PCM_RELAY_SOURCE
+#error "RX wake acknowledgement requires the retained single producer/Host owner"
+#endif
+/* Native FIFO owner ONLY, under the SAME IRQ exclusion that proved the entire
+ * FIFO empty and no copied record borrowed, after its poll finished. Clear
+ * only RX bit16. Other bindings count in that FIFO; a later IRQ publishes a
+ * new bit. Never acknowledge a merely exhausted budget or a held callback. */
+audio_result ws63_native_work_receive_drained(void);
+typedef struct { uint32_t checks,cleared,preserved,empty_wakes,rejected,source_mask,saturated; } ws63_receive_drain_stats;
+_Static_assert(sizeof(ws63_receive_drain_stats)==28,"bounded boot notification counters only");
+audio_result ws63_native_work_receive_stats(ws63_receive_drain_stats *);
+#endif
+#ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
 /* Host only, inside the SAME IRQ exclusion as the public queued-copy check.
  * Caller has proved no TX slot is queued (state1). Clear only the submission
  * wake reason, never a credit/resource/completion or another notification.

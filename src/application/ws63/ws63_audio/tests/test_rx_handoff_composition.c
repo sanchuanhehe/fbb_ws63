@@ -82,7 +82,10 @@ static void execute_host(void)
     assert(pending_execute && !in_irq && !nesting);work_callback run=pending_execute;pending_execute=NULL;
     rx_tid=15;run(pending_instance,0,pending_argument);rx_tid=14;
 }
-int main(void)
+#ifndef WS63_RX_COMPOSITION_MAIN
+#define WS63_RX_COMPOSITION_MAIN main
+#endif
+int WS63_RX_COMPOSITION_MAIN(void)
 {
     rx_tid=15;length=323;env[6]=0x83;env[40]=3;lm[0]=3;lm[2]=0x20;lm[58]=0xa0;lm[59]=0x0f;
     for(unsigned i=0;i<sizeof(expected);i++)expected[i]=(uint8_t)(i*37u+11u);

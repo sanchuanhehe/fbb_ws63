@@ -108,6 +108,35 @@ audio_result ws63_native_work_idle_read(ws63_work_idle_stats *out)
     osal_irq_restore(key);return r;
 }
 #endif
+#ifdef WS63_AUDIO_PCM_RX_WAKE_DRAIN
+static ws63_receive_drain_stats receive_drain;
+static void receive_count(uint32_t *value)
+{ if(*value==UINT32_MAX)receive_drain.saturated=1;else ++*value; }
+audio_result ws63_native_work_receive_drained(void)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(!work.enabled || !work.signal_enabled)r=AUDIO_E_STATE;
+    else if(!work.have_tid || !work.pending || work.producing ||
+        work.host_tid!=osal_get_current_tid() || work.instance!=g_gle_fsminst)r=AUDIO_E_CONTEXT;
+    if(r==AUDIO_OK) {
+        receive_count(&receive_drain.checks);
+        if(work.dirty&16u)receive_count(&receive_drain.cleared);
+        work.dirty&=~16u;
+        if(work.dirty)receive_count(&receive_drain.preserved);
+    } else receive_count(&receive_drain.rejected);
+    osal_irq_restore(key);return r;
+}
+audio_result ws63_native_work_receive_stats(ws63_receive_drain_stats *out)
+{
+    if(!out)return AUDIO_E_ARGUMENT;
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(!work.have_tid || work.host_tid!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
+    else {*out=receive_drain;out->source_mask=work.dirty;}
+    osal_irq_restore(key);return r;
+}
+#endif
 #ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
 static void continuation_count(uint32_t *v)
 { if(*v==UINT32_MAX)work.continuation.overflow=1;else ++*v; }
@@ -1097,7 +1126,14 @@ static void execute(void *instance,uint32_t event,void *argument)
 #ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
     idle_revoke(); /* no offer from an older executing/queued publication */
 #endif
+    /* Entering a callback is not proof that its budget consumed the FIFO.
+     * Keep RX pending until that owner's atomic empty/custody acknowledgement.
+     * Other reasons retain the original per-invocation consumption semantics. */
+#ifdef WS63_AUDIO_PCM_RX_WAKE_DRAIN
+    work.dirty&=16u;
+#else
     work.dirty=0;
+#endif
     void (*callback)(void *)=work.callback; void *user=work.user;
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
     trace_join_pending();
@@ -1291,21 +1327,38 @@ audio_result ws63_native_work_kick(void)
 #endif
     return AUDIO_OK; /* enqueue attempted; completion/cancellation is observed separately */
 }
-#ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
+#if defined(WS63_AUDIO_PCM_SUBMIT_DRAIN) || defined(WS63_AUDIO_PCM_RX_WAKE_DRAIN)
 audio_result ws63_native_work_kick_notified(void)
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
     unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
     if(!work.enabled || !work.signal_enabled)r=AUDIO_E_STATE;
     else if(work.producer_tid!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
-    else if(!work.dirty){drain_count(&submit_drain.empty_wakes);r=AUDIO_E_BUSY;}
-    if(r==AUDIO_E_STATE || r==AUDIO_E_CONTEXT)drain_count(&submit_drain.rejected);
+    else if(!work.dirty){
+#ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
+        drain_count(&submit_drain.empty_wakes);
+#endif
+#ifdef WS63_AUDIO_PCM_RX_WAKE_DRAIN
+        receive_count(&receive_drain.empty_wakes);
+#endif
+        r=AUDIO_E_BUSY;
+    }
+    if(r==AUDIO_E_STATE || r==AUDIO_E_CONTEXT) {
+#ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
+        drain_count(&submit_drain.rejected);
+#endif
+#ifdef WS63_AUDIO_PCM_RX_WAKE_DRAIN
+        receive_count(&receive_drain.rejected);
+#endif
+    }
     osal_irq_restore(key);
     /* Reuse normal slot reservation/coalescing/queueing. A Host preemption
      * after this read may leave a redundant post, never lost work; holding
      * IRQ exclusion across the external allocator/enqueue would be unsafe. */
     return r==AUDIO_OK?ws63_native_work_kick():r;
 }
+#endif
+#ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
 audio_result ws63_native_work_submission_drained(void)
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;

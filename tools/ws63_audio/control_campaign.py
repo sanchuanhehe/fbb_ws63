@@ -430,6 +430,8 @@ def main():
         if m.get('pcm_idle_cancel_observation_version',0):
             expected[sn].update({k:m.get(k) for k in (
                 'pcm_idle_cancel_observation_version','pcm_source_release_version','pcm_source_arm_version')})
+        if m.get('pcm_rx_wake_drain_version',0):
+            expected[sn]['pcm_rx_wake_drain_version']=m['pcm_rx_wake_drain_version']
     if a.periodic_body_capture:
         for sn,record in expected.items():
             build=builds[sn];raw=(build/'manifest.json').read_bytes();meta=json.loads(raw)

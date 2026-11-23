@@ -1,0 +1,87 @@
+/* Real native ISR/FIFO/custody and real work/event bridge together. Kernel,
+ * ROM/EM, timing and transport remain fixtures. No formal PCM/RF success. */
+#define WS63_RX_COMPOSITION_MAIN preserved_rx_handoff_models
+#include "test_rx_handoff_composition.c"
+
+static unsigned inject,host_feed,other,budget=AUDIO_RX_SLOTS,borrow_checks;
+static ws63_receive_drain_stats drain_stats(void)
+{
+    ws63_receive_drain_stats s;
+    assert(ws63_native_work_receive_stats(&s)==AUDIO_OK);return s;
+}
+static void received_for_drain(const ws63_native_rx *r,void *unused)
+{
+    (void)unused;assert(!in_irq && !nesting && rx_tid==15);
+    assert(r->handle==3 || r->handle==4);
+    ++native_callbacks;
+    /* Neither dequeue nor callback entry acknowledges its borrowed record. */
+    assert(drain_stats().checks==borrow_checks);
+    if(inject){inject=0;feed();}
+}
+static void produce_for_drain(void *unused)
+{
+    (void)unused;assert(ws63_native_work_producer_owned());
+    assert(ws63_native_work_receive_drained()==AUDIO_E_CONTEXT);
+}
+static void host_for_drain(void *unused)
+{
+    (void)unused;assert(rx_tid==15 && !nesting && !in_irq);
+    if(host_feed){host_feed=0;feed();}
+    if(other&1u)ws63_native_work_notify();
+    if(other&2u)ws63_native_work_notify_submission();
+    if(other&4u)ws63_native_work_notify_deadline();
+    if(other&8u)ws63_native_work_notify_control();
+    borrow_checks=drain_stats().checks;
+    assert(ws63_native_iob_poll_budget(budget)==AUDIO_OK);
+}
+static void turn(void)
+{ assert(ws63_native_work_kick()==AUDIO_OK);execute_host(); }
+static void notified_turn(void)
+{ assert(ws63_native_work_wait()==AUDIO_OK && ws63_native_work_kick_notified()==AUDIO_OK);execute_host(); }
+int main(void)
+{
+    rx_tid=15;length=323;env[6]=0x83;env[40]=3;lm[0]=3;lm[2]=0x20;lm[58]=0xa0;lm[59]=0x0f;
+    for(unsigned i=0;i<sizeof(expected);i++)expected[i]=(uint8_t)(i*37u+11u);
+    assert(ws63_native_iob_init(received_for_drain,NULL)==AUDIO_OK);
+    assert(ws63_native_iob_bind(3,1,0x123456,11)==AUDIO_OK && ws63_native_iob_rx_epoch(3,11,1)==AUDIO_OK);
+    rx_tid=14;assert(ws63_native_work_configure(host_for_drain,NULL)==AUDIO_OK);
+    assert(ws63_native_work_signal_enable()==AUDIO_OK && ws63_native_work_set_producer(produce_for_drain,NULL)==AUDIO_OK);
+    turn();
+    for(unsigned mask=0;mask<16;mask++) {
+        other=mask;host_feed=1;turn();rx_tid=15;
+        ws63_receive_drain_stats s=drain_stats();assert(s.source_mask==mask && s.cleared);
+        rx_tid=14;other=0;
+        if(mask)notified_turn();
+        else {unsigned n=posts;assert(ws63_native_work_wait()==AUDIO_OK);
+            assert(ws63_native_work_kick_notified()==AUDIO_E_BUSY && posts==n);}
+    }
+    /* Not an empty proof: zero budget, exhausted one-record budget, and a new
+     * record queued behind a still-borrowed callback all preserve RX. */
+    budget=0;host_feed=1;turn();rx_tid=15;assert(drain_stats().source_mask==16);rx_tid=14;
+    budget=1;inject=1;notified_turn();rx_tid=15;assert(drain_stats().source_mask==16);rx_tid=14;
+    notified_turn();rx_tid=15;assert(!drain_stats().source_mask);rx_tid=14;
+    /* Another binding's queued copy also prevents global acknowledgement. */
+    second_present=1;second_env[6]=0x83;second_env[40]=4;second_lm[0]=4;second_lm[2]=0x20;rx_tid=15;
+    assert(ws63_native_iob_bind_rx(4,12)==AUDIO_OK);feed();fill();in_irq=1;
+    evt_task_gle_iob_process_rx_content_isr(second_env,0,7);in_irq=0;
+    assert(custody_check().used==2);rx_tid=14;
+    notified_turn();rx_tid=15;assert(drain_stats().source_mask==16);rx_tid=14;
+    notified_turn();rx_tid=15;assert(!drain_stats().source_mask);rx_tid=14;
+    /* IRQ AFTER an empty/ack bracket must cause a fresh ordinary Host post. */
+    unsigned n=native_callbacks;feed();notified_turn();assert(native_callbacks==n+1);
+    /* Cancellation does not acknowledge data or synthesize a free record. */
+    feed();assert(ws63_native_work_kick_notified()==AUDIO_OK);work_callback cancel=pending_cancel;
+    pending_execute=NULL;rx_tid=15;cancel(pending_instance,0,pending_argument);rx_tid=14;
+    notified_turn();rx_tid=15;assert(!drain_stats().source_mask);
+    ws63_receive_drain_stats s=drain_stats(),unchanged=s;
+    in_irq=1;assert(ws63_native_work_receive_drained()==AUDIO_E_CONTEXT);
+    assert(ws63_native_work_receive_stats(&s)==AUDIO_E_CONTEXT && !memcmp(&s,&unchanged,sizeof(s)));in_irq=0;
+    assert(ws63_native_work_receive_stats(NULL)==AUDIO_E_ARGUMENT);
+    assert(ws63_native_work_receive_drained()==AUDIO_E_CONTEXT); /* no executing lease */
+    rx_tid=14;assert(ws63_native_work_stop()==AUDIO_OK);
+    assert(ws63_native_work_kick_notified()==AUDIO_E_STATE);
+    ws63_native_iob_retire(4);second_present=0;ws63_native_iob_retire(3);present=0;rx_tid=15;
+    assert(ws63_native_iob_unbind(4)==AUDIO_OK && ws63_native_iob_unbind(3)==AUDIO_OK);
+    assert(!custody_check().used);
+    puts("RX wake drain actual FIFO/work C PASS; no PCM, scheduler or RF proof");return 0;
+}

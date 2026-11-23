@@ -880,7 +880,14 @@ audio_result ws63_native_iob_poll_budget(unsigned maximum)
         }
         osal_irq_restore(k);
     }
-    k=osal_irq_lock(); polling=0; osal_irq_restore(k); return AUDIO_OK;
+    k=osal_irq_lock(); polling=0;
+#ifdef WS63_AUDIO_PCM_RX_WAKE_DRAIN
+    /* A budget-limited poll is NOT an empty FIFO proof. All bindings share
+     * this queue. Keep callback custody through retirement; a new IRQ after
+     * this atomic check/ack publishes its own RX reason and ordinary wake. */
+    if(!stats.used && !custody.borrowed)(void)ws63_native_work_receive_drained();
+#endif
+    osal_irq_restore(k); return AUDIO_OK;
 }
 audio_result ws63_native_iob_poll(void)
 { return ws63_native_iob_poll_budget(AUDIO_RX_SLOTS); }

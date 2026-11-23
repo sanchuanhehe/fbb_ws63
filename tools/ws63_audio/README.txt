@@ -9563,3 +9563,22 @@ Final selection freshness (2026-11-23):
   This command never accesses devices. Do not rerun completed artifact hardware
   coordinators as verification; they flash/reset and intentionally require fresh
   destinations and the exact pre-reviewed fixed plan and retirement receipts.
+
+RX FIFO wake consumption (--pcm-rx-wake-drain, default OFF):
+  Requires retained relay/BODY, normal STOP and existing event/CANCEL observers;
+  excludes idle/submit-drain and other lock/clock/continuation comparisons.
+  Entry preserves RX reason16 until the actual global FIFO poll confirms used0
+  and no borrowed callback under the same IRQ exclusion. It clears no other
+  reason. A stale event with no reasons skips enqueue; bootstrap/TIMEOUT keep
+  the original full kick. No PCM queue/credit/header/clock/priority change.
+  Build adds only this option to the exact source-arm baseline argv; normal
+  build_audio.py builds but never flashes/resets. Read-only evidence helpers:
+  rx_wake_drain_evidence.policy/observation/linked; input manifest/UART/ELF,
+  output bounded ledger and selected-call witnesses, no device writes.
+    PYTHONPATH=tools/ws63_audio python3 -m unittest test_rx_wake_drain
+    cmake --build /tmp/ws63-normal-stop-clang --target test_rx_wake_drain
+    ctest --test-dir /tmp/ws63-normal-stop-clang -R '^RX_wake_ack_actual_native_FIFO_and_work_lease$' --output-on-failure
+  The existing CMake host build must enable AUDIO_SANITIZERS. Actual C uses
+  kernel/ROM/EM fixtures; cleared/empty_wakes are boot notification counters,
+  not SDU success or proven timing benefit. Hardware is a separately frozen
+  campaign with ordinary authorized flash/reset tools and retirement receipts.

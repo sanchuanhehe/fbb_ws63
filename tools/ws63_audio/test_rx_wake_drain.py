@@ -1,0 +1,99 @@
+"""Offline RX wake ledger/admission tests, never accesses a device."""
+import contextlib
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+from rx_wake_drain_evidence import observation,policy
+from pcm_profile import periodic_body_profile,periodic_body_capture_profile
+
+ROW=b'[AUDIOPCM] WORK_RX_DRAIN version=1 parent=9 read=0 checks=7 cleared=3 preserved=2 empty_wakes=1 rejected=0 mask=8 saturated=0 scope=boot-native-FIFO-empty-not-SDU-count irq=0\r\n'
+
+
+def build(node=1):
+    from test_idle_timeout import IdleTimeoutEvidence
+    b=IdleTimeoutEvidence.cancel_build(node)
+    b.update(pcm_idle_timeout_version=0,pcm_idle_cancel_observation_version=0,pcm_rx_wake_drain_version=1)
+    return b
+
+
+class RXWakeDrain(unittest.TestCase):
+    def test_ledger_is_not_SDU_or_performance_success(self):
+        r=observation(ROW,9,1)
+        self.assertTrue(r['observation_pass'] and r['exercised'] and r['stale_wake_skipped']);self.assertFalse(r['full_acceptance'])
+        for tag in (b'',ROW+ROW,ROW.replace(b'parent=9',b'parent=8'),ROW.replace(b'checks=7',b'checks=2'),
+                ROW.replace(b'preserved=2',b'preserved=8'),ROW.replace(b'rejected=0',b'rejected=1'),
+                ROW.replace(b'mask=8',b'mask=16'),ROW.replace(b'saturated=0',b'saturated=1'),
+                ROW.replace(b'irq=0',b'irq=1'),ROW.replace(b'checks=7',b'checks=True'),ROW.replace(b'read=0',b'read=-1')):
+            self.assertFalse(observation(tag,9,1)['observation_pass'])
+        self.assertFalse(observation(ROW,9,0)['observation_pass']);self.assertTrue(observation(b'',9,0)['observation_pass'])
+        r=observation(ROW.replace(b'cleared=3',b'cleared=0').replace(b'empty_wakes=1',b'empty_wakes=0'),9,1)
+        self.assertTrue(r['observation_pass']);self.assertFalse(r['exercised'] or r['stale_wake_skipped'])
+
+    def test_paired_explicit_owner_and_policy_guards(self):
+        a,b=build(1),build(2);self.assertEqual(policy(a),1)
+        self.assertEqual(periodic_body_profile(a)['rx_wake_drain_version'],1)
+        periodic_body_capture_profile({'23121301':a,'23121305':b})
+        with self.assertRaises(ValueError):periodic_body_capture_profile({'23121301':a,'23121305':dict(b,pcm_rx_wake_drain_version=0)})
+        for k in ('pcm_body_periodic_version','pcm_relay_source_version','pcm_body_task_service_version','pcm_normal_stop_version',
+                  'native_cancel_source_version','native_event_source_version'):
+            for v in (0,True):
+                with self.assertRaises(ValueError):policy(dict(a,**{k:v}))
+        for k in ('pcm_idle_timeout_version','pcm_submit_drain_version','pcm_defer_source_arm_version',
+                  'pcm_publish_atomic_version','pcm_tx_controller_first_version','pcm_internal_handoff_version','pcm_host_continuation_version'):
+            with self.assertRaises(ValueError):policy(dict(a,**{k:1}))
+        for v in (True,2,-1):
+            with self.assertRaises(ValueError):policy(dict(a,pcm_rx_wake_drain_version=v))
+        self.assertNotIn('rx_wake_drain_version',periodic_body_profile(dict(a,pcm_rx_wake_drain_version=0)))
+
+    def test_actual_CLI_and_component_guards(self):
+        import build_audio
+        args=json.loads((Path(__file__).parent/'configs/pcm-rx-pair-diag.json').read_text())['arguments']
+        argv=['--control-node','1',*[x for x in args if x!='--pcm-stop-cancel'],'--pcm-normal-stop',
+              '--pcm-source-slack','--native-cancel-source','--pcm-fault-live','--native-event-source','--pcm-rx-wake-drain']
+        class Reached(Exception):pass
+        with tempfile.TemporaryDirectory() as tmp,patch.object(build_audio,'ROOT',Path(tmp)),\
+             patch.object(build_audio,'audit_pcm_host_stack_inputs',side_effect=Reached),patch.object(sys,'argv',['build','candidate',*argv]):
+            with self.assertRaises(Reached):build_audio.main()
+        for missing in ('--pcm-normal-stop','--native-event-source','--native-cancel-source','--pcm-relay-source'):
+            with patch.object(sys,'argv',['build','bad',*[x for x in argv if x!=missing]]),contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):build_audio.main()
+        text=(Path(__file__).resolve().parents[2]/'src/application/ws63/ws63_audio/component.cmake').read_text()
+        code=text[text.index('# Isolated RX wake acknowledgement'):text.index('# Isolated RAM-only cancel source diagnostic')]
+        required=('WS63_AUDIO_PCM_RX_WAKE_DRAIN','WS63_AUDIO_PCM_BODY_PERIODIC','WS63_AUDIO_PCM_RELAY_SOURCE','WS63_AUDIO_PCM_BODY_TASK_SERVICE',
+                  'WS63_AUDIO_PCM_NORMAL_STOP','WS63_AUDIO_NATIVE_CANCEL_SOURCE','WS63_AUDIO_NATIVE_EVENT_SOURCE')
+        clean={k:v for k,v in os.environ.items() if not k.startswith('WS63_AUDIO_')}
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)/'guard.cmake';p.write_text('set(SOURCES "")\n'+code)
+            for missing in (None,*required[1:]):
+                env=dict(clean,**dict.fromkeys(required,'1'))
+                if missing:env[missing]='0'
+                x=subprocess.run(['cmake','-P',str(p)],env=env,capture_output=True)
+                self.assertEqual(x.returncode==0,missing is None,(missing,x.stderr))
+            env=dict(clean,**dict.fromkeys(required,'1'),WS63_AUDIO_PCM_IDLE_TIMEOUT='1')
+            self.assertNotEqual(subprocess.run(['cmake','-P',str(p)],env=env,capture_output=True).returncode,0)
+
+    def test_real_capture_metadata_reaches_no_device_fixture(self):
+        import control_campaign as c
+        from test_periodic_body_capture import frozen
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);paths,_=frozen(root)
+            for n,p in enumerate(paths,1):
+                f=Path(p)/'manifest.json';m=json.loads(f.read_text());m.update(build(n),control_node=n);f.write_text(json.dumps(m))
+            argv=['capture','model-only','--node1-build',paths[0],'--node2-build',paths[1],'--periodic-body-capture','--seconds','40']
+            with patch.object(c,'ROOT',root),patch.object(sys,'argv',argv),\
+                 patch.object(c,'Session',side_effect=RuntimeError('no device IO')) as session,\
+                 patch.object(c,'analyze',return_value={'pass':False}),contextlib.redirect_stdout(io.StringIO()),contextlib.redirect_stderr(io.StringIO()):
+                try:c.main()
+                except RuntimeError as e:self.assertIn('no device IO',str(e))
+                self.assertTrue(session.called)
+            m=json.loads((root/'artifacts/ws63-audio/model-only/campaign.json').read_text())
+            self.assertEqual({b['pcm_rx_wake_drain_version'] for b in m['expected_boards'].values()},{1})
+
+
+if __name__=='__main__':unittest.main()

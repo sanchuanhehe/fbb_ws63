@@ -1954,6 +1954,12 @@ static __attribute__((noinline)) void tx_ledger_report(void)
             (unsigned long long)r->collect_after_us,(unsigned long long)r->collect_through_us,(unsigned long long)r->wire_counter);
 #endif
     }
+#ifdef WS63_AUDIO_PCM_RX_WAKE_DRAIN
+    ws63_receive_drain_stats drain={0};audio_result drain_read=ws63_native_work_receive_stats(&drain);
+    osal_printk("[AUDIOPCM] WORK_RX_DRAIN version=1 parent=%u read=%d checks=%u cleared=%u preserved=%u empty_wakes=%u rejected=%u mask=%u saturated=%u scope=boot-native-FIFO-empty-not-SDU-count irq=0\r\n",
+        channel.generation,drain_read,drain.checks,drain.cleared,drain.preserved,drain.empty_wakes,
+        drain.rejected,drain.source_mask,drain.saturated);
+#endif
     static ws63_native_work_stats w;ws63_native_work_get_stats(&w);
     osal_printk("[AUDIOPCM] TX_WAKE signals=%u wakes=%u rearms=%u timeouts=%u errors=%u posted=%u executed=%u coalesced=%u context_errors=%u submit_signals=%u deadline_signals=%u control_signals=%u irq=%d\r\n",
         w.signals,w.wakes,w.rearms,w.wait_timeouts,w.signal_errors,w.posted,w.executed,w.coalesced,w.context_errors,w.submit_signals,w.deadline_signals,w.control_signals,osal_in_interrupt());

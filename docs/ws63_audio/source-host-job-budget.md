@@ -3318,3 +3318,43 @@ python3 artifacts/ws63-audio/idle-resume-evidence-20261123-r1/accounting-driver.
 第二条只重写同值派生JSON，不改UART/FAIL；可随后再核索引。完整标准封装责任/RF、
 源/Host调度迟到、逐帧补零、TX UNCONFIRMED、资源异常恢复、安全/SLE/长测、高格式
 低时延/AUTO及M0～M5继续未完成；本节点不放宽原质量、校准时延或持续运行门槛。
+
+### 2026-11-23 native RX通知消费：原子FIFO空确认（软件节点）
+
+接9e1fb794；上轮为实板PROGRESS，本轮先确认无活动音频/烧录/SDR进程，原21项无关
+工作树改动不动。未重复空idle/O2/SRAM/优先级矩阵。已有同帧记录仍不能唯一解释
+全部callback→producer等待；session安全/父连接/时间/资源检查不能据墙钟直接删除。
+
+发现独立可复现的通知消费缺口：execute入口把work.dirty全部清0，但有界native RX
+poll未必排空FIFO；反过来，当前callback中到包并已排空的RX位仍可留到callback后，
+引起一次重复Host调用。原one-tick fallback仍在，所以不称永久丢包，也不把它当作
+4813帧差额或2ms等待的唯一根因。新默认OFF --pcm-rx-wake-drain只修改这个通知契约：
+
+- execute入口保留RX位16；其它位沿用原每次调用消费的语义。
+- ws63_native_iob_poll_budget原callback返回、记录退休、polling归零后，在同一IRQ
+  排除内确认**整个全局FIFO** used0且borrowed0，才由实际Host工作槽确认清RX位。
+  预算耗尽、另一binding有包或回调借用都不构成空证明；不按当前stream空就清全局位。
+- 原kick_notified入口只跳过已无任何reason的陈旧事件；bootstrap和真实TIMEOUT
+  保持原full kick，TX退休/提交/deadline/control位1/2/4/8不被RX确认清除。
+- configure/stop/取消/单调publication与原队列/所有权路径保持；错任务/ISR/未执行
+  槽/生产者借用不得确认。IRQ在确认后到包照常发布新RX位及原Event，不分配新队列。
+- 28B boot计数只在原退休后报告WORK_RX_DRAIN，cleared/empty_wakes仅说明通知行为，
+  不是SDU数量、纯CPU成本、实时上界或媒体成功。ISR不打印、不调用应用。
+
+没有修改PCM/BODY/头部、align4/EM保护、credit、cache、r1/2ms、源相位、PHY/时隙或
+任务优先级。CLI/实际SDK CMake/两端manifest显式同版本准入：retained relay、BODY、
+normal STOP、event/CANCEL观测必须齐全；idle及其它锁/时钟/续办策略排斥。旧0模式
+不增报告字段，原A/B两份完整FAIL已用新读者回放核对（见软件证据，非重跑设备）。
+
+实际native ISR/FIFO/callback custody + 实际work lease/Event组合测试通过，覆盖
+16种其它reason、零/一记录预算、回调入队、其它binding、确认后新IRQ、取消及上下文
+拒绝；另3项原native/提交通知/checked RX-handoff回归通过，ASan/UBSan/LSan启用。
+kernel/FSM/ROM/EM/时钟仍是夹具，不是板端时序或标准RF证明。首次ccache沙箱拒绝、
+第二连接LM身份夹具遗漏、入口清RX导致剩余队列失去显式reason的原失败，以及新CLI
+白名单漏项均保留；未删关键断言/生产门槛，修复后4项C、32项相关工具通过。
+
+软件证据artifacts/ws63-audio/rx-wake-drain-software-20261123-r1，包括实际命令/原
+失败、修正结果及旧JSON回放。本节点尚无新SDK/硬件通过结论；下一直接两SDK/最终
+ELF及静态内存审查，冻结有界同参数两角色实板，不以软件结果结束当前PCM目标。
+保护若未触发则仍报未触发，原质量FAIL、RX0/CANCEL27、UNKNOWN/逐补零、标准封装/
+RF、安全恢复/SLE/长测、高格式低时延/AUTO与M0～M5继续ACTIVE，不放宽门槛。

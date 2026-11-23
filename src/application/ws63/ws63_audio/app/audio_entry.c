@@ -86,7 +86,7 @@ static int audio_task(void *unused)
     /* OS sleeps may round to native ticks. The one-tick fallback is a kernel
      * wait count,not a PCM period or a verified microsecond bound. Absolute
      * media deadlines use TCXO; optional idle suppression validates that axis. */
-#ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
+#if defined(WS63_AUDIO_PCM_SUBMIT_DRAIN) || defined(WS63_AUDIO_PCM_RX_WAKE_DRAIN)
     unsigned periodic_kick=1;
 #endif
 #ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
@@ -97,7 +97,7 @@ static int audio_task(void *unused)
         if(timeout_kick)(void)ws63_native_work_kick_timeout();
         else
 #endif
-#ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
+#if defined(WS63_AUDIO_PCM_SUBMIT_DRAIN) || defined(WS63_AUDIO_PCM_RX_WAKE_DRAIN)
         if(periodic_kick)(void)ws63_native_work_kick();
         else (void)ws63_native_work_kick_notified();
 #else
@@ -109,7 +109,7 @@ static int audio_task(void *unused)
             osal_printk("[AUDIO] tx_completion_wait=%d\r\n",wait);
             (void)ws63_native_work_stop();return 0;
         }
-#ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
+#if defined(WS63_AUDIO_PCM_SUBMIT_DRAIN) || defined(WS63_AUDIO_PCM_RX_WAKE_DRAIN)
         periodic_kick=wait==AUDIO_E_TIMEOUT;
 #endif
 #ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT

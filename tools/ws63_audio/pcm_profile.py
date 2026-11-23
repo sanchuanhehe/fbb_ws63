@@ -471,6 +471,8 @@ def periodic_body_profile(build):
     if type(channel_fault) is not int or channel_fault not in (0,1) or channel_fault and not core_fault:
         raise ValueError('typed channel-fault diagnostic requires first core-fault owner')
     idle=build.get('pcm_idle_timeout_version',0)
+    from rx_wake_drain_evidence import policy as rx_wake_drain_policy
+    rx_drain=rx_wake_drain_policy(build)
     if type(idle) is not int or idle not in (0,1) or idle and not (radio and relay and prepared and not any((build.get('pcm_defer_source_arm_version',0),publication,tx_copy,internal,build.get('pcm_host_continuation_version',0)))):
         raise ValueError('idle timeout requires isolated prepared PSK4M relay')
     arm_defer=build.get('pcm_defer_source_arm_version',0)
@@ -516,7 +518,7 @@ def periodic_body_profile(build):
         task_service_version=build.get('pcm_body_task_service_version',0),
         tx_prepare_version=prepare,input_single_lock_version=single_lock,native_frontier_version=frontier,accept_frontier_version=accepted,irq_cost_version=irq_cost,reject_cost_version=rejected_cost,
         source_partial_version=partial,relay_source_version=relay,source_job_version=job,post_tx_cost_version=post_cost,source_handoff_version=handoff,source_priority_version=priority,post_flush_rearm_version=rearm,host_history_version=history,
-        body_control_service_version=control,
+        body_control_service_version=control,**({'rx_wake_drain_version':rx_drain} if rx_drain else {}),
         checked_copy=checked,rx_identity_diag_version=diagnostic,source_duration_ms=duration,
         physical_bound_verified=False,full_acceptance=False)
 
@@ -726,6 +728,9 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
     channel_fault=[b.get('pcm_channel_fault_diag_version',0) for b in expected.values()]
     if len(channel_fault)!=2 or any(type(v) is not int or v not in (0,1) for v in channel_fault) or channel_fault[0]!=channel_fault[1] or channel_fault[0] and not core_fault[0]:
         raise ValueError('paired typed channel-fault diagnostic requires first core-fault owner')
+    from rx_wake_drain_evidence import policy as rx_wake_drain_policy
+    rx_drain=[rx_wake_drain_policy(b) for b in expected.values()]
+    if len(rx_drain)!=2 or rx_drain[0]!=rx_drain[1]:raise ValueError('paired RX wake drain required')
     idle=[b.get('pcm_idle_timeout_version',0) for b in expected.values()]
     if len(idle)!=2 or any(type(v) is not int or v not in (0,1) for v in idle) or idle[0]!=idle[1] or idle[0] and not periodic_body:
         raise ValueError('idle timeout requires paired explicit periodic owners')

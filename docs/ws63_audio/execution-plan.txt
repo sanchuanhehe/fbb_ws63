@@ -1,3 +1,11 @@
+当前软件节点 2026-11-23：新增默认OFF native RX原子空确认，待SDK/冻结实板。
+Host入口保留RX位，直到全局FIFO空且无借用才确认；部分预算/其它binding不清位。
+陈旧无reason事件跳过新enqueue，bootstrap/TIMEOUT与其它reason保留，源/无线参数不变。
+4实际C消毒器/32工具通过，两历史完整FAIL回放不变；不是新硬件或时延通过。
+详source-host-job-budget.md；下一直接双SDK/有限角色交换，不重复idle/计算微优化。
+高格式低时延/AUTO与原M0～M5均未完成，goal ACTIVE。
+
+上一实板节点（保留原结果）：
 当前节点 2026-11-23：既有空闲TIMEOUT保护固定ABBA四槽已全部实板采集，0通信重试。
 4813生成=2757退休UNCONFIRMED+1981本地EXPIRED+75其它失败；2447正式/2447消费，
 2229补零，bad/duplicate0，64回调CRC样本独立匹配。16 DRAIN/14非空/39尾帧全消费；

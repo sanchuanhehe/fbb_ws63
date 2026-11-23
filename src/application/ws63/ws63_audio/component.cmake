@@ -1781,6 +1781,28 @@ if("$ENV{WS63_AUDIO_PCM_IDLE_TIMEOUT}" STREQUAL "1")
     endforeach()
 endif()
 
+# Isolated RX wake acknowledgement; preserve timeout and other reason paths.
+if("$ENV{WS63_AUDIO_PCM_RX_WAKE_DRAIN}" STREQUAL "1")
+    foreach(required WS63_AUDIO_PCM_BODY_PERIODIC WS63_AUDIO_PCM_RELAY_SOURCE WS63_AUDIO_PCM_BODY_TASK_SERVICE
+            WS63_AUDIO_PCM_NORMAL_STOP WS63_AUDIO_NATIVE_CANCEL_SOURCE WS63_AUDIO_NATIVE_EVENT_SOURCE)
+        if(NOT "$ENV{${required}}" STREQUAL "1")
+            message(FATAL_ERROR "RX wake drain requires retained BODY/normal STOP/event/CANCEL owners")
+        endif()
+    endforeach()
+    foreach(excluded WS63_AUDIO_PCM_IDLE_TIMEOUT WS63_AUDIO_PCM_SUBMIT_DRAIN
+            WS63_AUDIO_PCM_DEFER_SOURCE_ARM WS63_AUDIO_PCM_PUBLISH_ATOMIC WS63_AUDIO_PCM_TX_CONTROLLER_FIRST
+            WS63_AUDIO_PCM_INTERNAL_HANDOFF WS63_AUDIO_PCM_HOST_CONTINUATION)
+        if("$ENV{${excluded}}" STREQUAL "1")
+            message(FATAL_ERROR "RX wake drain must remain a single-policy comparison")
+        endif()
+    endforeach()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_RX_WAKE_DRAIN=1)
+        endif()
+    endforeach()
+endif()
+
 # Isolated RAM-only cancel source diagnostic; does not enable native DFX flags.
 if("$ENV{WS63_AUDIO_NATIVE_CANCEL_SOURCE}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK}" STREQUAL "1" OR NOT "$ENV{WS63_AUDIO_PCM_PREPARED_TX_FIRST}" STREQUAL "1" OR NOT "$ENV{WS63_AUDIO_PCM_SOURCE_SLACK}" STREQUAL "1")

@@ -1134,6 +1134,7 @@ def main():
     p.add_argument('--pcm-source-slack',action='store_true',help='default-OFF local source objective: maximize residual budget within the unchanged accepted collection/RX windows')
     p.add_argument('--pcm-source-trace-defer',action='store_true',help='default-OFF: move pure already-projected source diagnostics after native result metadata; no protocol or deadline change')
     p.add_argument('--pcm-idle-timeout',action='store_true',help='default-OFF: skip empty relay timeout posts only under an exact healthy future media timer lease')
+    p.add_argument('--pcm-rx-wake-drain',action='store_true',help='default-OFF: atomic native FIFO-empty RX reason ack and stale notified-wake skip; timeout/bootstrap and all other reasons retained')
     p.add_argument('--pcm-defer-source-arm',action='store_true',help='default-OFF prepared relay: defer redundant pre-flush next-wake selection to existing post-flush selector; full lifecycle poll preserved')
     p.add_argument('--pcm-publish-atomic',action='store_true',help='default-OFF exact320B PSK4M: one capacity/lease/native-publication IRQ transaction;400us finite measurement gate, not WCET')
     p.add_argument('--pcm-tx-controller-first',action='store_true',help='TX-only current valid Controller copy, ordinary copy miss falls back once to original Host clock; strict RX unchanged')
@@ -1184,6 +1185,7 @@ def main():
         allowed.add('native_prepare_sram')
         allowed.add('pcm_submit_sram')
         allowed.add('pcm_submit_o2')
+        allowed.add('pcm_rx_wake_drain')
         if not a.pcm_rx_controller_clock and a.pcm_controller_clock_capture!=a.pcm_controller_clock_use:
             p.error('periodic BODY clock experiment requires the paired existing Controller capture+provider')
         if a.pcm_psk4m!=a.pcm_body_psk4m or a.pcm_body_psk4m and any((a.pcm_input_single_lock,a.pcm_controller_clock_use,a.pcm_tx_block_start)):
@@ -1214,6 +1216,10 @@ def main():
     if a.pcm_pre_tx_ingress and not (a.pcm_body_periodic and a.pcm_body_task_service and a.pcm_post_phases and
         a.pcm_rx_admission_trace and a.pcm_secure and a.pcm_tx_envelope and a.pcm_rx_envelope and a.pcm_body_host_budget_us is not None and not a.pcm_tx_block_start):
         p.error('--pcm-pre-tx-ingress requires explicit secure BODY timing/task/phase/envelope/trace and original layout')
+    if a.pcm_rx_wake_drain and not (a.pcm_body_periodic and a.pcm_relay_source and a.pcm_body_task_service and a.pcm_normal_stop and
+            a.native_cancel_source and a.native_event_source and not any((a.pcm_idle_timeout,a.pcm_submit_drain,
+            a.pcm_defer_source_arm,a.pcm_publish_atomic,a.pcm_tx_controller_first,a.pcm_internal_handoff,a.pcm_host_continuation))):
+        p.error('--pcm-rx-wake-drain requires isolated retained BODY/normal STOP/event/CANCEL owners')
     if a.pcm_idle_timeout and not (a.pcm_body_psk4m and a.pcm_prepared_tx_first and a.pcm_relay_source and not any((a.pcm_defer_source_arm,a.pcm_publish_atomic,a.pcm_tx_controller_first,a.pcm_internal_handoff,a.pcm_host_continuation))):
         p.error('--pcm-idle-timeout requires isolated prepared PSK4M relay')
     if a.pcm_source_slack and not (a.pcm_body_psk4m and a.pcm_prepared_tx_first and a.pcm_relay_source and not any((a.pcm_defer_source_arm,a.pcm_publish_atomic,a.pcm_tx_controller_first,a.pcm_internal_handoff,a.pcm_host_continuation))):
@@ -1632,6 +1638,7 @@ def main():
     env['WS63_AUDIO_PCM_SOURCE_SLACK']=str(int(a.pcm_source_slack))
     env['WS63_AUDIO_PCM_SOURCE_TRACE_DEFER']=str(int(a.pcm_source_trace_defer))
     env['WS63_AUDIO_PCM_IDLE_TIMEOUT']=str(int(a.pcm_idle_timeout))
+    env['WS63_AUDIO_PCM_RX_WAKE_DRAIN']=str(int(a.pcm_rx_wake_drain))
     env['WS63_AUDIO_PCM_IDLE_CANCEL_OBSERVATION']=str(int(a.native_cancel_source and a.pcm_idle_timeout))
     env['WS63_AUDIO_PCM_DEFER_SOURCE_ARM']=str(int(a.pcm_defer_source_arm))
     env['WS63_AUDIO_PCM_PUBLISH_ATOMIC']=str(int(a.pcm_publish_atomic))
@@ -1961,6 +1968,8 @@ def main():
         raise RuntimeError('IRQ queue trace marker disagrees with explicit selection')
     if (b'HOST_IDLE_TIMEOUT version=1 ' in raw.read_bytes())!=a.pcm_idle_timeout:
         raise SystemExit('idle timeout image marker mismatch')
+    if (b'WORK_RX_DRAIN version=1 ' in raw.read_bytes())!=a.pcm_rx_wake_drain:
+        raise SystemExit('RX wake drain image marker mismatch')
     if (b'SOURCE_ARM_DEFER version=1 ' in raw.read_bytes())!=a.pcm_defer_source_arm:
         raise RuntimeError('linked deferred source arm selection mismatch')
     if (b'PUBLISH_ATOMIC_SCOPE version=1 ' in raw.read_bytes())!=a.pcm_publish_atomic:
@@ -2190,6 +2199,9 @@ def main():
         if a.pcm_body_psk4m and a.pcm_relay_source:
             from source_clock_evidence import linked
             (out/'source-clock-link-audit.json').write_text(json.dumps(linked(disassembly,out),indent=2)+'\n')
+        if a.pcm_rx_wake_drain:
+            from rx_wake_drain_evidence import linked as rx_wake_drain_linked
+            (out/'rx-wake-drain-link-audit.json').write_text(json.dumps(rx_wake_drain_linked(disassembly,out),indent=2)+'\n')
         if a.pcm_idle_timeout:
             from relay_source_evidence import idle_linked
             (out/'idle-timeout-link-audit.json').write_text(json.dumps(idle_linked(disassembly,out),indent=2)+'\n')
@@ -2556,6 +2568,7 @@ def main():
         'pcm_source_trace_defer_version':int(a.pcm_source_trace_defer),
         'pcm_parent_entry_timing_version':int(bool(a.pcm_session)),
         'pcm_idle_timeout_version':int(a.pcm_idle_timeout),
+        'pcm_rx_wake_drain_version':int(a.pcm_rx_wake_drain),
         'pcm_defer_source_arm_version':int(a.pcm_defer_source_arm),
         'pcm_publish_atomic_version':int(a.pcm_publish_atomic),
         'pcm_tx_controller_first_version':int(a.pcm_tx_controller_first),
