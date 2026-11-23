@@ -458,7 +458,17 @@ def linked_response_priority(assembly,build,selected=False,*,relay_ready=False):
         work_does_not_change_priority=not any(re.search(r'<[^>]*(?:TaskPriSet|set_priority)[^>]*>',arg)
             for n in ('execute','ws63_native_work_configure') for _,_,arg in code[n]))
     if selected or relay_ready:
-        checks['runtime_priority_guard_read_sites']=all(len(_sites(code[n],'LOS_TaskPriGet'))==2 for n in ('execute','ws63_native_work_configure'))
+        # Old RESPONSE includes a second relay-budget statistics getter. The
+        # isolated normal-STOP candidate does not enable that observer: its
+        # one getter must feed the actual immediate mismatch branch.
+        checks['runtime_priority_guard_read_sites']=all(len(_sites(code[n],'LOS_TaskPriGet'))==(1 if relay_ready else 2)
+            for n in ('execute','ws63_native_work_configure'))
+        if relay_ready:
+            for n,value in (('execute',h),('ws63_native_work_configure',r)):
+                reads=_sites(code[n],'LOS_TaskPriGet');q=code[n]
+                checks[n+'_priority_branch']=bool(len(reads)==1 and any(a==reads[0] and i+1<len(q) and
+                    q[i+1][1] in ('beqi','bnei') and re.match(r'a0,'+str(value)+r',[0-9a-f]+ <',q[i+1][2])
+                    for i,(a,_,_) in enumerate(q)))
     if not all(checks.values()):raise ValueError('response priority selected FUNC witness failed: '+repr(checks))
     return dict(version=2 if relay_ready else 1 if selected else 0,host_priority=h,relay_priority=r,checks=checks,selected=funcs,
         scope='actual ELF FUNC bounds/selected argument CFG only; model tests mismatch rejection; no whole-kernel policy, WCET or PCM acceptance',full_acceptance=False)

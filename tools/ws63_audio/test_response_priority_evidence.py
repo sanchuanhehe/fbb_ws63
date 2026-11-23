@@ -113,7 +113,8 @@ class ResponsePriority(unittest.TestCase):
                     (30,'li',f'a4,{h}'),(32,'j','300 <sys_bt_thread_new>')],
                 'ws63_native_work_configure':[],'execute':[]}
             if enabled or ready:
-                for n in ('ws63_native_work_configure','execute'):funcs[n]=[(40,'jal','ra,400 <LOS_TaskPriGet>'),(44,'jal','ra,400 <LOS_TaskPriGet>')]
+                for n in ('ws63_native_work_configure','execute'):
+                    funcs[n]=[(40,'jal','ra,400 <LOS_TaskPriGet>'),(44,'beqi',f'a0,{r if n=="ws63_native_work_configure" else h},50 <accepted>')] if ready else [(40,'jal','ra,400 <LOS_TaskPriGet>'),(44,'jal','ra,400 <LOS_TaskPriGet>')]
             def audit(c):
                 with patch('kernel_context_evidence.image_layout',return_value={}),patch('kernel_context_evidence.selected_functions',
                     return_value={n:dict(instructions=v) for n,v in c.items()}):return linked_response_priority('',Path('/unused'),enabled,relay_ready=ready)
@@ -124,6 +125,9 @@ class ResponsePriority(unittest.TestCase):
             with self.assertRaises(ValueError):audit(bad)
             if enabled or ready:
                 bad={n:list(v) for n,v in funcs.items()};bad['execute'].pop()
+                with self.assertRaises(ValueError):audit(bad)
+            if ready:
+                bad={n:list(v) for n,v in funcs.items()};bad['ws63_native_work_configure'][1]=(44,'beqi','a0,25,50 <accepted>')
                 with self.assertRaises(ValueError):audit(bad)
 
 

@@ -2324,3 +2324,11 @@ UNCONFIRMED与credit，有限均值/最大值不作为WCET或因果证明。309/
 2026-11-23用户补充授权：23121301/305/309均可烧写应用固件并保留，测试后无需临时
 恢复；原备份和恢复路径保留，启动器/校准/直接NV/eFuse仍不写。本节点只使用301/305。
 整体高格式低时延/AUTO和M0～M5保持ACTIVE，旧CANCEL477等失败独立追踪。
+
+SDK首轮node1编译完成但原最终审计exit1：旧RESPONSE附带relay-budget统计getter，
+审计要求configure/execute各2次；新normal-STOP候选未启用该统计，每函数只有1次。
+按实际sized FUNC独立复核，configure getter后beqi a0,10，execute后bnei a0,11。
+现新模式严格要求唯一getter和紧接正确比较分支；旧模式2次要求不变，新增错误比较
+值/缺失分支反例拒绝。`failed-build-final-guard-reaudit.json`记录直接指令证据；原r1
+失败构建及进程exit1保留，修正只在读者，不改变生产C或硬件门槛。随后使用r2新目录
+重新完成SDK流程，不覆盖r1。软件测试10项及实际失败ELF重审通过，硬件尚未执行。
