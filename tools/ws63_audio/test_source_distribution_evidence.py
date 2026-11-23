@@ -387,4 +387,72 @@ class BudgetPartitionTests(unittest.TestCase):
                 self.assertEqual(q['new_hardware_rounds'],0);self.assertFalse(q['full_acceptance'])
 
 
+class CoreDispatchTests(unittest.TestCase):
+    def fixture(self):
+        from source_distribution_evidence import core_observation
+        b,p,w,d=CoreEntryTests().fixture();core=core_observation(CoreEntryTests().encode(b,p),w,d,1)
+        rows=[dict(version=1,**{k:q[k] for k in ('index','parent','generation','slot','source_index','ticket','post')},
+            dispatch_us=1300,extra_clocks=0,scope='existing-core-dispatch-before-backend',irq=0) for q in p]
+        return rows,core
+    def encoded(self,rows):
+        return ''.join('[AUDIOPCM] CYCLE_CORE_DISPATCH '+' '.join(f'{k}={v}' for k,v in q.items())+'\n' for q in rows).encode()
+    def test_exact_prefix_and_legacy_absence(self):
+        from source_distribution_evidence import dispatch_observation
+        rows,core=self.fixture();raw=self.encoded(rows);q=dispatch_observation(raw,core,1)
+        self.assertTrue(q['observation_pass']);self.assertEqual(len(q['records']),8)
+        self.assertEqual(q['records'][0]['core_entry_to_dispatch_us'],100)
+        self.assertEqual(q['records'][0]['dispatch_to_core_return_us'],200)
+        self.assertFalse(q['full_population'] or q['CPU_bound'] or q['full_acceptance'])
+        self.assertTrue(dispatch_observation(b'',None,0)['observation_pass'])
+        self.assertFalse(dispatch_observation(raw,core,0)['observation_pass'])
+    def test_no_wrong_owner_order_missing_or_unbracketed_point(self):
+        from source_distribution_evidence import dispatch_observation
+        for key,value in (('parent',8),('generation',2),('ticket',9),('post',11),('slot',1),
+                          ('source_index',1),('dispatch_us',0),('dispatch_us',1199),('dispatch_us',1501),
+                          ('dispatch_us',True),('extra_clocks',1),('irq',1),('scope','CPU')):
+            rows,core=self.fixture();rows[0][key]=value
+            with self.subTest(key=key,value=value):self.assertFalse(dispatch_observation(self.encoded(rows),core,1)['observation_pass'])
+        rows,core=self.fixture()
+        for changed in (rows[:-1],rows+rows[:1],[rows[1],rows[0]]+rows[2:]):
+            self.assertFalse(dispatch_observation(self.encoded(changed),core,1)['observation_pass'])
+        core['complete_population']=False
+        self.assertFalse(dispatch_observation(self.encoded(rows),core,1)['observation_pass'])
+    def test_actual_CLI_and_component_constraints(self):
+        import sys,os,subprocess,contextlib,io
+        import build_audio
+        from unittest.mock import patch
+        args=json.loads((Path(__file__).parent/'configs/pcm-rx-pair-diag.json').read_text())['arguments']
+        arguments=['--control-node','1',*[x for x in args if x!='--pcm-stop-cancel'],'--pcm-normal-stop','--pcm-source-slack','--native-cancel-source','--pcm-fault-live','--native-event-source','--pcm-rx-wake-drain','--pcm-core-dispatch']
+        class Reached(Exception):pass
+        with tempfile.TemporaryDirectory() as tmp,patch.object(build_audio,'ROOT',Path(tmp)),patch.object(build_audio,'audit_pcm_host_stack_inputs',side_effect=Reached),patch.object(sys,'argv',['build','model',*arguments]):
+            with self.assertRaises(Reached):build_audio.main()
+        for missing in ('--pcm-normal-stop','--native-event-source','--native-cancel-source','--pcm-pre-tx-ingress'):
+            with patch.object(sys,'argv',['build','bad',*[v for v in arguments if v!=missing]]),contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):build_audio.main()
+        text=(Path(__file__).resolve().parents[2]/'src/application/ws63/ws63_audio/component.cmake').read_text()
+        code=text[text.index('# Observation only: the core lends'):]
+        required=('WS63_AUDIO_PCM_CORE_DISPATCH','WS63_AUDIO_PCM_BODY_PERIODIC','WS63_AUDIO_PCM_RELAY_SOURCE','WS63_AUDIO_PCM_POST_PHASES','WS63_AUDIO_PCM_PRE_TX_INGRESS','WS63_AUDIO_PCM_NORMAL_STOP','WS63_AUDIO_NATIVE_EVENT_SOURCE','WS63_AUDIO_NATIVE_CANCEL_SOURCE')
+        clean={k:v for k,v in os.environ.items() if not k.startswith('WS63_AUDIO_')}
+        with tempfile.TemporaryDirectory() as tmp:
+            f=Path(tmp)/'guard.cmake';f.write_text('set(SOURCES "")\n'+code)
+            for missing in (None,*required[1:]):
+                env=dict(clean,**dict.fromkeys(required,'1'))
+                if missing:env[missing]='0'
+                result=subprocess.run(['cmake','-P',str(f)],env=env,capture_output=True)
+                self.assertEqual(result.returncode==0,missing is None,(missing,result.stderr))
+
+    def test_policy_and_paired_guard(self):
+        from source_distribution_evidence import dispatch_policy
+        from test_rx_wake_drain import build
+        a,b=(dict(build(n),pcm_core_dispatch_version=1,pcm_source_core_entry_version=1,
+                  pcm_source_distribution_version=1) for n in (1,2))
+        self.assertEqual(dispatch_policy(a),1)
+        periodic_body_capture_profile({'23121301':a,'23121305':b})
+        with self.assertRaises(ValueError):periodic_body_capture_profile({'23121301':a,'23121305':dict(b,pcm_core_dispatch_version=0)})
+        for k in ('pcm_source_core_entry_version','pcm_normal_stop_version','native_event_source_version','native_cancel_source_version'):
+            with self.subTest(key=k),self.assertRaises(ValueError):dispatch_policy(dict(a,**{k:0}))
+        for v in (True,2,-1,'1'):
+            with self.assertRaises(ValueError):dispatch_policy(dict(a,pcm_core_dispatch_version=v))
+
+
 if __name__=='__main__':unittest.main()

@@ -4466,3 +4466,24 @@ if(AUDIO_SANITIZERS)
     target_link_options(test_acb_timeout PRIVATE -fsanitize=address,undefined)
 endif()
 add_test(NAME native_ACB_pre_cleanup_bounded_copy COMMAND test_acb_timeout)
+
+# Same production observers/core, with the explicit clock-reuse diagnostic.
+add_executable(test_source_core_dispatch tests/test_source_core_entry.c)
+target_include_directories(test_source_core_dispatch PRIVATE include platform tests/native_stubs)
+target_compile_definitions(test_source_core_dispatch PRIVATE WS63_AUDIO_PCM_CORE_DISPATCH=1
+    WS63_AUDIO_PCM_RELAY_SOURCE=1 WS63_AUDIO_PCM_SOURCE_JOBS=1 WS63_AUDIO_PCM_SOURCE_BUDGET=1
+    WS63_AUDIO_PCM_R1_FAILURES=1 WS63_AUDIO_PCM_SERVICE_TIMING=1 WS63_AUDIO_PCM_POST_PHASES=1
+    WS63_AUDIO_PCM_BODY_RESTART=1 WS63_AUDIO_PCM_BODY_TASK_SERVICE=1 WS63_AUDIO_PCM_PRE_TX_INGRESS=1 WS63_AUDIO_PCM_TX_ONLY_FLUSH=1)
+add_executable(test_tx_flush_dispatch tests/test_tx_flush.c core/audio_core.c)
+target_include_directories(test_tx_flush_dispatch PRIVATE include core)
+target_compile_definitions(test_tx_flush_dispatch PRIVATE WS63_AUDIO_PCM_CORE_DISPATCH=1)
+target_link_libraries(test_tx_flush_dispatch PRIVATE ws63_audio_core)
+foreach(target IN ITEMS test_source_core_dispatch test_tx_flush_dispatch)
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+    if(AUDIO_SANITIZERS)
+        target_compile_options(${target} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(${target} PRIVATE -fsanitize=address,undefined)
+    endif()
+endforeach()
+add_test(NAME source_core_dispatch_owned_clock_reuse COMMAND test_source_core_dispatch)
+add_test(NAME actual_core_dispatch_precedes_backend_without_new_clock COMMAND test_tx_flush_dispatch)

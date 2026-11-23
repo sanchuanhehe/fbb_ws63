@@ -22,7 +22,7 @@ TRANSPORT_REVISIONS+=('native_period_cost_version',)
 TRANSPORT_REVISIONS+=('native_acb_timeout_version',)
 TRANSPORT_REVISIONS+=('pcm_irq_queue_version',)
 TRANSPORT_REVISIONS+=('pcm_relay_ready_priority_version',)
-TRANSPORT_REVISIONS+=('native_prepare_sram_version','pcm_submit_sram_version','pcm_cycle_tx_reject_version','pcm_submit_o2_version','pcm_rx_handoff_copy_version','pcm_source_distribution_version','pcm_source_core_entry_version','pcm_normal_stop_version')
+TRANSPORT_REVISIONS+=('pcm_core_dispatch_version','native_prepare_sram_version','pcm_submit_sram_version','pcm_cycle_tx_reject_version','pcm_submit_o2_version','pcm_rx_handoff_copy_version','pcm_source_distribution_version','pcm_source_core_entry_version','pcm_normal_stop_version')
 
 
 def rx_handoff_copy_policy(build):
@@ -712,9 +712,10 @@ def campaign_profile(expected,peer_reset=False):
 
 def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
     if len({cycle_tx_reject_policy(b) for b in expected.values()})!=1:raise ValueError('paired stopped TX rejection schema required')
-    from source_distribution_evidence import policy as source_distribution_policy,core_policy as core_entry_policy
+    from source_distribution_evidence import policy as source_distribution_policy,core_policy as core_entry_policy,dispatch_policy
     if len({source_distribution_policy(b) for b in expected.values()})!=1:raise ValueError('paired source distribution required')
     if len({core_entry_policy(b) for b in expected.values()})!=1:raise ValueError('paired core entry observation required')
+    if len({dispatch_policy(b) for b in expected.values()})!=1:raise ValueError('paired core dispatch observation required')
     prepared=[b.get('pcm_prepared_tx_first_version',0) for b in expected.values()]
     if len(prepared)!=2 or any(type(v) is not int or v not in (0,1) for v in prepared) or prepared[0]!=prepared[1] or prepared[0] and not periodic_body:
         raise ValueError('prepared-source ordering requires paired explicit periodic owners')

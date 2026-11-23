@@ -3,6 +3,16 @@
 #include "test_audio.c"
 #undef main
 static unsigned reentry_checked;
+#ifdef WS63_AUDIO_PCM_CORE_DISPATCH
+static unsigned dispatch_calls;
+static uint64_t last_dispatch;
+static uint32_t dispatch_generation,dispatch_ticket;
+audio_result ws63_native_work_source_dispatch(uint32_t gen,uint32_t ticket,uint64_t stamp)
+{
+    ++dispatch_calls;last_dispatch=stamp;dispatch_generation=gen;dispatch_ticket=ticket;
+    return AUDIO_E_CONTEXT; /* diagnostic refusal cannot change media outcome */
+}
+#endif
 static audio_stream_handle tx_handle(fixture *f)
 { audio_stream_handle tx,rx;assert(audio_get_streams(&f->core,&tx,&rx)==AUDIO_OK);return tx; }
 static void sent_reentry(void *u,audio_stream_handle h,uint32_t ticket,audio_result result)
@@ -67,6 +77,9 @@ static void entry_stamp_is_not_return_or_next_poll(void)
     uint64_t entry=f.time;f.transmit_delay_us=1700;
     assert(audio_backend_poll_tx(&f.core,f.core.generation)==AUDIO_OK);
     assert(f.core.poll_time==entry && f.time==entry+1700);
+#ifdef WS63_AUDIO_PCM_CORE_DISPATCH
+    assert(dispatch_calls && last_dispatch==entry && dispatch_generation==f.core.generation && dispatch_ticket==ticket);
+#endif
     assert(audio_backend_tx_done(&f.core,f.core.generation,ticket,AUDIO_E_TX_UNCONFIRMED)==AUDIO_OK);
     f.core.callbacks.sent=sent_reentry;f.sent_delay_us=1500;entry=f.time;
     assert(audio_backend_poll_tx(&f.core,f.core.generation)==AUDIO_OK && f.core.poll_time==entry && f.time==entry+1500);

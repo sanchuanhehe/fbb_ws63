@@ -445,6 +445,22 @@ static int source_context(void)
 #ifdef WS63_AUDIO_SOURCE_CORE_ENTRY
 static ws63_source_core_entry source_core;
 static struct { uint64_t entry;audio_result result;unsigned seen; } source_core_point;
+#ifdef WS63_AUDIO_PCM_CORE_DISPATCH
+static struct { uint64_t at;uint32_t post;unsigned seen; } source_dispatch_point;
+audio_result ws63_native_work_source_dispatch(uint32_t generation,uint32_t ticket,uint64_t at)
+{
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(!source_context())r=AUDIO_E_CONTEXT;
+    else if(!source_jobs.marked || source_jobs.current.post!=source_jobs.post ||
+        source_jobs.current.phase_mask!=3 || source_jobs.current.flush_steps!=1)r=AUDIO_E_STATE;
+    else if(generation!=source_jobs.current.generation || ticket!=source_jobs.current.ticket)r=AUDIO_E_STALE;
+    else if(source_core.samples>=WS63_SOURCE_JOB_SAMPLES)r=AUDIO_E_UNSUPPORTED;
+    else if(source_dispatch_point.seen)r=AUDIO_E_BUSY;
+    else if(!at)r=AUDIO_E_ARGUMENT;
+    else source_dispatch_point=(__typeof__(source_dispatch_point)){at,source_jobs.post,1};
+    osal_irq_restore(key);return r;
+}
+#endif
 audio_result ws63_native_work_source_core_entry(uint32_t generation,uint64_t entry,audio_result result)
 {
     unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
@@ -463,6 +479,12 @@ static __attribute__((noinline)) void source_core_finish(const ws63_source_job_s
     if(d->jobs==UINT32_MAX){d->saturated=1;return;}
     ++d->jobs;
     if(d->samples<WS63_SOURCE_JOB_SAMPLES) {
+#ifdef WS63_AUDIO_PCM_CORE_DISPATCH
+        if(source_dispatch_point.seen && source_dispatch_point.post==r->post &&
+           source_core_point.seen && source_core_point.result==AUDIO_OK &&
+           source_core_point.entry<=source_dispatch_point.at && source_dispatch_point.at<=r->flush_step_us[1])
+            d->dispatch_us[d->samples]=source_dispatch_point.at;
+#endif
         d->sample[d->samples++]=(ws63_source_core_sample){.backend_us=r->flush_step_us[0],
             .entry_us=source_core_point.entry,.return_us=r->flush_step_us[1],.index=r->index,
             .ticket=r->ticket,.post=r->post,.result=source_core_point.seen?source_core_point.result:AUDIO_E_STATE};
@@ -498,6 +520,9 @@ static __attribute__((noinline)) int source_host_enter(void)
     source_jobs.running=1;source_jobs.post=work.stats.posted;source_jobs.entered_us=trace_clock();
 #ifdef WS63_AUDIO_SOURCE_CORE_ENTRY
     source_core_point.seen=0;source_core_point.entry=0;source_core_point.result=AUDIO_E_STATE;
+#ifdef WS63_AUDIO_PCM_CORE_DISPATCH
+    source_dispatch_point=(__typeof__(source_dispatch_point)){0};
+#endif
 #endif
 #ifdef WS63_AUDIO_PCM_HOST_STAGES
     host_stage.stage=host_stage.post=0;host_stage.begin_us=0;

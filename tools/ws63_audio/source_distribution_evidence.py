@@ -139,6 +139,40 @@ def linked(build):
         functions={n:{k:bodies[n][k] for k in ('address','size')} for n in names},allowed_record_edges=allowed,full_acceptance=False)
 
 
+def dispatch_policy(build):
+    v=build.get('pcm_core_dispatch_version',0)
+    if type(v) is not int or v not in (0,1):raise ValueError('typed core dispatch0/1 required')
+    if v and (core_policy(build)!=1 or any(type(build.get(k)) is not int or build[k]!=1 for k in
+            ('pcm_body_periodic_version','pcm_normal_stop_version','native_event_source_version','native_cancel_source_version'))):
+        raise ValueError('core dispatch requires retained normal STOP BODY source/core evidence')
+    return v
+
+
+def dispatch_observation(data,core,version=0):
+    tag=b'[AUDIOPCM] CYCLE_CORE_DISPATCH '
+    if type(version) is not int or version not in (0,1):raise ValueError('typed core dispatch0/1 required')
+    if not version:return dict(selected=False,observation_pass=tag not in data,full_acceptance=False)
+    errors=[];out=[]
+    try:
+        if not core or core.get('observation_pass') is not True or not core.get('complete_population'):
+            raise ValueError('complete independently validated core populations required')
+        fields='version index parent generation slot source_index ticket post dispatch_us extra_clocks irq'
+        raw=re.findall(rb'^\[AUDIOPCM\] CYCLE_CORE_DISPATCH [^\r\n]+\r?\n',data,re.M)
+        rows=[_row(x,'CYCLE_CORE_DISPATCH',fields,'PCM') for x in raw]
+        expected=[p for c in core['records'] for p in c['prefix']]
+        if len(raw)!=data.count(tag) or len(rows)!=len(expected) or not rows:raise ValueError('complete dispatch prefix required')
+        for r,p in zip(rows,expected):
+            if not r or set(r)!=set(fields.split())|{'scope'} or any(type(r[k]) is not int or not 0<=r[k]<2**(64 if k=='dispatch_us' else 32) for k in fields.split()):
+                raise ValueError('typed dispatch fields')
+            if any(r[k]!=p[k] for k in ('index','parent','generation','slot','source_index','ticket','post')) or r['version']!=1 or r['extra_clocks'] or r['irq'] or r['scope']!='existing-core-dispatch-before-backend':
+                raise ValueError('same-source dispatch owner/order')
+            if p['result'] or not p['entry_us']<=r['dispatch_us']<=p['return_us']:raise ValueError('dispatch outside actual core interval')
+            out.append(dict(record=r,core=p,core_entry_to_dispatch_us=r['dispatch_us']-p['entry_us'],dispatch_to_core_return_us=p['return_us']-r['dispatch_us']))
+    except (ValueError,KeyError,TypeError) as error:errors.append(str(error))
+    return dict(version=1,selected=True,records=out,errors=errors,observation_pass=not errors,
+        scope='first4 each STOP; existing dispatch sample before input borrow,not native acceptance/CPU/RF or budget guarantee',full_population=False,CPU_bound=False,full_acceptance=False)
+
+
 def critical_path(timing):
     """Join existing bounded observers, never nearby tickets or marginal maxima.
 
@@ -418,5 +452,24 @@ def core_linked(build):
     if not all(checks.values()):raise ValueError('core entry selected call witness failed '+repr(checks))
     return dict(version=1,checks=checks,functions={n:{k:bodies[n][k] for k in ('address','size')} for n in names},direct_targets=paths,
         scope='actual sized selected call witnesses;entry stamp semantics proven separately by actual core test/source ownership,not whole CFG or WCET',full_acceptance=False)
+
+def dispatch_linked(build):
+    from pathlib import Path
+    from kernel_context_evidence import image_layout,selected_functions
+    from relay_budget_evidence import _sites
+    build=Path(build);layout=image_layout(build);asm=(build/'linked.asm').read_text()
+    names=('tx_poll','ws63_native_work_source_dispatch')
+    actual=[]
+    for n in names:
+        found=[v['name'] for v in layout['functions'] if re.fullmatch(re.escape(n)+r'(?:\.(?:isra|constprop|part)\.\d+)?',v['name'])]
+        if len(found)!=1:raise ValueError('one actual dispatch FUNC required: '+n)
+        actual.append(found[0])
+    code=selected_functions(layout,asm,actual);hook=code[actual[1]]['instructions']
+    checks=dict(actual_core_hook_once=len(_sites(code[actual[0]]['instructions'],actual[1]))==1,
+        hook_no_clock_alloc_queue_callback=not any(op=='jalr' or re.search(r'<[^>]*(?:tcxo|printk|alloc|Event|timer_|notify|fsm_event)[^>]*>',arg) for _,op,arg in hook),
+        hook_lock=bool(_sites(hook,'__wrap_osal_irq_lock')) and bool(_sites(hook,'__wrap_osal_irq_restore')))
+    if not all(checks.values()):raise ValueError('core dispatch selected witness '+repr(checks))
+    return dict(checks=checks,functions={n:{k:code[n][k] for k in ('address','size')} for n in actual},scope='selected sized call/clock-free record witnesses;not full CFG or temporal proof',full_acceptance=False)
+
 
 if __name__=='__main__':raise SystemExit(main())

@@ -3517,3 +3517,43 @@ python3 artifacts/ws63-audio/terminal-snapshot-hardware-20261123-r1/accounting-d
 会计工具只重写同值派生JSON，无设备访问；原FAIL和上一3/4索引保持不变。下一回到
 源生成→Host准入/提交→完整周期交付的期限分账及业务预算、单向断档和标准RF身份
 闭环；本次不因RELEASE完成而改PCM门槛或扩队列/缓存/credit。
+
+
+### 2026-11-23 复用已有核心TX dispatch时刻，缩小适配前等待（软件）
+
+接3a518b92正常退休实板，启动前确认无活动烧录/音频/SDR进程，原21项无关改动不动。
+复用source_job_observation读取既有四份最终stream2全量SOURCE_JOB_SCOPE：1091/1204
+作业超过声明3ms，独立owner/counter/首4端点核查通过。它覆盖这四个最后stream2，
+不是全部八段或1091次无线失败；source_work定义为due→所属Host返回，不能改成生成
+循环或用prefix代替全量。两轮1035软件EXPIRED同样不命名为空口丢失。原模型3ms已
+被这些观测反例否定，不能作为已验证的AUTO/调度保证，短测max也不是未来上界。
+
+CYCLE_CORE_PREFIX已有核心首次时钟/返回，缺同ticket开始调用backend的边界，因此
+不直接删除session/security/原生复核或另扫编译/相位/缓存/credit。新默认OFF
+--pcm-core-dispatch复用tx_poll中已经读取的dispatch值：在原核心锁内、借出PCM之前
+交给原native_work的常量容量记录，严格parent/stream/ticket/post/flush阶段匹配。
+每个原source scope只保存first4；错误上下文/票据/重复/容量拒绝不改变媒体结果或
+覆盖原点。新Host post清点后才允许记录，旧时间不能跨post/START污染。
+
+独立CYCLE_CORE_DISPATCH v1在原退休后任务输出，关联原两代core prefix，保存真实
+分界或缺证据0；无新TCXO读、任务/定时器/PCM池/队列，没有改变wire/BODY/320B/
+10ms/cache/r1/2ms/credit/PHY/priority/封装地址或生命周期。新增记录本身仍有实际
+有界开销，不称零成本或CPU/WCET。核心点之后仍包含platform/session安全及几何、
+标准SDU接入、选择和原生发布，不能把dispatch等同Controller接受或空口发送。
+
+软件：4项实际C ASan/UBSan/LSan通过，分别执行原core TX/control/STOP/过期与新增
+hook传参、原native工作槽与新增同票记录；内核/时间/FSM和两端组合仍为夹具，不是
+硬件时序。39项相关工具通过，检查字段/代次/post/顺序/缺失/零或越界点、配对策略及
+实际CLI/CMake拒绝。首fixture未声明既有core/distribution版本而被严格拒绝，修正
+fixture后通过，原失败保留。两份上一完整FAIL用当前读者重放JSON相同，不回填新点。
+
+元数据pcm_core_dispatch_version1，依赖既有normal STOP BODY/core/source及event/
+CANCEL所有者；capture/两端schema与冷读者同版本，缺点保持失败。实际ELF还须核对
+core→hook、记录无时钟/分配/通知及选定尺寸。旧224B结构上界在OFF保持，ON扩至固定
+256B元数据，真实静态/栈差额以新SDK为准，不混作PCM池或全机预算。
+
+证据artifacts/ws63-audio/core-dispatch-software-20261123-r1：prior-source-budget-
+recheck.json、两份旧FAIL重放、命令/实际C二进制/flags/link和软件失败。没有新硬件
+轮次/新RF/校准E2E。CPU频率尚无本机可用入口的完整证据；RF/TCXO时钟定义不能当作
+CPU频率，未写不明时钟寄存器。下一直接双SDK，冻结两角色各1轮两段3s源/40s观察/
+0retry实板，first real safety failure停止，原质量FAIL不改；不追加无关软件矩阵。

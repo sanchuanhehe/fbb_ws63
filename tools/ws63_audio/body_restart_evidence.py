@@ -56,6 +56,9 @@ def observation(data,build,node):
     from source_distribution_evidence import core_policy,core_observation
     cv=core_policy(build)
     core_entry=core_observation(data,windows,distribution,cv) if cv or b'[AUDIOPCM] CYCLE_CORE_ENTRY ' in data else None
+    from source_distribution_evidence import dispatch_policy,dispatch_observation
+    dispatch_version=dispatch_policy(build);dispatch=dispatch_observation(data,core_entry,dispatch_version)
+    if not dispatch['observation_pass']:raise ValueError('core dispatch evidence missing or undeclared')
     legacy=restart_observation(data,node,duration_ms=service_duration_ms(build))
     from rx_identity_evidence import diagnostic_observation
     diagnostic=diagnostic_observation(data,windows[0]['parent'] if windows else 1,build.get('pcm_rx_identity_diag_version',1))
@@ -106,6 +109,7 @@ def observation(data,build,node):
         **({'stopped_tx_reject_archive':reject_archive} if reject_archive else {}),
         **({'source_distribution':distribution} if distribution else {}),
         **({'source_core_entry':core_entry} if core_entry else {}),
+        **({'source_core_dispatch':dispatch} if dispatch_version else {}),
         **({'normal_STOP':normal_stop} if normal_stop['selected'] or b'[AUDIOPCM] NORMAL_STOP_SCOPE ' in data else {}),
         declared_source_duration_ms=service_duration_ms(build),
         full_acceptance=False,second_stream_raw_capture=False,standard_RF_proven=False,calibrated_E2E_proven=False)

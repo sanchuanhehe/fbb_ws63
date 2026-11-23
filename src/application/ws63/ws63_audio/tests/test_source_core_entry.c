@@ -30,6 +30,16 @@ static void measured(void *p)
     assert(ws63_native_work_source_core_entry(stream,1200,AUDIO_OK)==AUDIO_E_STATE);
     assert(clock_calls==calls);
     clock_us=1100;assert(ws63_native_work_flush_step(0)==AUDIO_OK);calls=clock_calls;
+#ifdef WS63_AUDIO_PCM_CORE_DISPATCH
+    assert(ws63_native_work_source_dispatch(stream+1,index+1,1300)==AUDIO_E_STALE);
+    assert(ws63_native_work_source_dispatch(stream,index+2,1300)==AUDIO_E_STALE);
+    tid=8;assert(ws63_native_work_source_dispatch(stream,index+1,1300)==AUDIO_E_CONTEXT);tid=7;
+    irq=1;assert(ws63_native_work_source_dispatch(stream,index+1,1300)==AUDIO_E_CONTEXT);irq=0;
+    audio_result recorded=ws63_native_work_source_dispatch(stream,index+1,1300);
+    assert(recorded==(index<4?AUDIO_OK:AUDIO_E_UNSUPPORTED));
+    if(index<4)assert(ws63_native_work_source_dispatch(stream,index+1,1400)==AUDIO_E_BUSY);
+    assert(clock_calls==calls);
+#endif
     ws63_source_core_entry out,old;memset(&out,0xa5,sizeof(out));old=out;
     assert(ws63_native_work_source_core_read(20,stream,&out)==AUDIO_E_BUSY && !memcmp(&out,&old,sizeof(out)));
     assert(ws63_native_work_source_core_entry(stream+1,1200,AUDIO_OK)==AUDIO_E_STALE);
@@ -56,6 +66,9 @@ int main(void)
     assert(d.sum_us[0]==200 && d.sum_us[1]==600 && d.max_us[0]==100 && d.max_us[1]==300);
     assert(d.sample[0].entry_us==1200 && d.sample[1].entry_us==0 && d.sample[2].entry_us==0 && d.sample[2].result==AUDIO_E_STATE);
     assert(d.sample[3].entry_us==1099);old=d;unsigned calls=clock_calls;
+#ifdef WS63_AUDIO_PCM_CORE_DISPATCH
+    assert(d.dispatch_us[0]==1300 && !d.dispatch_us[1] && !d.dispatch_us[2] && d.dispatch_us[3]==1300);
+#endif
     assert(ws63_native_work_source_core_read(20,2,&d)==AUDIO_E_STALE && !memcmp(&old,&d,sizeof(d)));
     tid=9;assert(ws63_native_work_source_core_read(20,1,&d)==AUDIO_E_CONTEXT);tid=7;
     irq=1;assert(ws63_native_work_source_core_read(20,1,&d)==AUDIO_E_CONTEXT);irq=0;

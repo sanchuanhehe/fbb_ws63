@@ -256,13 +256,24 @@ typedef struct {
     uint32_t parent,generation,jobs,complete,partial,invalid,saturated,samples;
     uint64_t sum_us[2],max_us[2];
     ws63_source_core_sample sample[WS63_SOURCE_JOB_SAMPLES];
+#ifdef WS63_AUDIO_PCM_CORE_DISPATCH
+    uint64_t dispatch_us[WS63_SOURCE_JOB_SAMPLES];
+#endif
 } ws63_source_core_entry;
+#ifdef WS63_AUDIO_PCM_CORE_DISPATCH
+_Static_assert(sizeof(ws63_source_core_entry)<=256,"bounded source dispatch metadata,not PCM");
+#else
 _Static_assert(sizeof(ws63_source_core_entry)<=224,"bounded source metadata,not PCM");
+#endif
 /* Same Host flush only. Reuse core poll's already-read entry stamp AFTER its
  * return, BEFORE BODY/full poll may overwrite it. Failed poll never lends an
  * old stamp. No clock/notification/media decision; failures do not alter TX. */
 audio_result ws63_native_work_source_core_entry(uint32_t generation,uint64_t entry,audio_result result);
 audio_result ws63_native_work_source_core_read(uint32_t parent,uint32_t generation,ws63_source_core_entry *);
+#ifdef WS63_AUDIO_PCM_CORE_DISPATCH
+/* Existing TX dispatch clock, exact active source job/slot only. */
+audio_result ws63_native_work_source_dispatch(uint32_t generation,uint32_t ticket,uint64_t dispatch);
+#endif
 #endif
 #endif
 typedef struct {

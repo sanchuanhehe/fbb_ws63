@@ -2,6 +2,11 @@
 #include "audio_receive_cache_profile.h"
 #include <limits.h>
 #include <string.h>
+#ifdef WS63_AUDIO_PCM_CORE_DISPATCH
+/* Diagnostic only: reuse the existing core clock, before lending the input.
+ * The work owner records a bounded same-ticket prefix, never a TX decision. */
+extern audio_result ws63_native_work_source_dispatch(uint32_t,uint32_t,uint64_t);
+#endif
 
 uint16_t audio_pool_capacity(void) { return AUDIO_MAX_SDU; }
 
@@ -845,6 +850,9 @@ static void tx_poll(audio_context *c)
                     if(delay>c->stats.tx_dispatch_max_us)c->stats.tx_dispatch_max_us=delay;
                 }
                 uint32_t ticket=s->ticket, gen=s->generation;
+#ifdef WS63_AUDIO_PCM_CORE_DISPATCH
+                (void)ws63_native_work_source_dispatch(gen,ticket,dispatch);
+#endif
                 unlock(c,k);
                 audio_result r = c->backend.transmit(c->backend.user,gen,ticket,s->data,c->format.sdu_bytes,s->deadline_us);
                 if (r != AUDIO_OK) { (void)audio_backend_tx_done(c,gen,ticket,r); }

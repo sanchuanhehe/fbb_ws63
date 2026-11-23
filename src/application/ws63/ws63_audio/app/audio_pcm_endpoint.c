@@ -1796,6 +1796,11 @@ static __attribute__((noinline)) void report_cycle_time(const char *prefix,unsig
         osal_printk("[%s] CYCLE_CORE_PREFIX version=1 index=%u parent=%u generation=%u slot=%u source_index=%u ticket=%u post=%u result=%d backend_us=%llu entry_us=%llu return_us=%llu scope=same-source-post-existing-stamps irq=0\r\n",
             prefix,index,sc->parent,sc->generation,j,s->index,s->ticket,s->post,s->result,
             (unsigned long long)s->backend_us,(unsigned long long)s->entry_us,(unsigned long long)s->return_us);
+#ifdef WS63_AUDIO_PCM_CORE_DISPATCH
+        osal_printk("[%s] CYCLE_CORE_DISPATCH version=1 index=%u parent=%u generation=%u slot=%u source_index=%u ticket=%u post=%u dispatch_us=%llu extra_clocks=0 scope=existing-core-dispatch-before-backend irq=0\r\n",
+            prefix,index,sc->parent,sc->generation,j,s->index,s->ticket,s->post,
+            (unsigned long long)sc->dispatch_us[j]);
+#endif
     }
 #endif
     const ws63_stopped_tx_rejections *tr=&n->tx_rejections;

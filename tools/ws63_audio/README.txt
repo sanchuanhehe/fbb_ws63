@@ -1,3 +1,21 @@
+2026-11-23 existing core TX dispatch boundary (default OFF)
+  Add --pcm-core-dispatch to the exact retained normal-STOP BODY/source/core
+  recipe. Requires paired normal STOP, native event/CANCEL evidence. Reuses
+  core tx_poll dispatch clock before lending PCM, only same source ticket/post
+  first4 per stream. No new clock/queue/media policy; bounded record costs remain.
+  Manifest pcm_core_dispatch_version1; CYCLE_CORE_DISPATCH v1 only after retire.
+  Existing source_distribution_evidence dispatch_policy/dispatch_observation
+  validate complete same-owner prefix against CYCLE_CORE_PREFIX; zero/missing
+  stamps never become measured zero time or a budget/RF/quality pass.
+  Run: PYTHONPATH=tools/ws63_audio python3 -m unittest test_source_distribution_evidence
+  Build/link audit: build_audio.py NEW [existing recipe] --pcm-core-dispatch.
+  Dependencies: existing SDK/compiler/Python as below. Inputs: frozen build,
+  campaign/UART/core prefix. Outputs: manifest/ELF audit and normalized formal
+  source_core_dispatch; raw artifacts stay under artifacts/ws63-audio/.
+  Offline tests/builds do not operate devices. Existing serial_flash/control_campaign
+  WILL flash/reset only authorized boards after quiet preflight; no new RF entry.
+  Default-OFF old complete FAIL reports remain identical. See source-host-job-budget.md.
+
 2026-11-21 exact update target prepare wall partitions (default OFF)
   build_audio.py current event-source BODY recipe + --native-period-cost.
   Requires normal BODY media updates; one owner/version across all component C.

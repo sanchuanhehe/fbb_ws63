@@ -375,6 +375,7 @@ def main():
                       'pcm_submit_drain_version':m.get('pcm_submit_drain_version',0),
                       'pcm_post_phase_version':m.get('pcm_post_phase_version',0),
                       'pcm_source_flush_version':m.get('pcm_source_flush_version',0),
+                      'pcm_core_dispatch_version':m.get('pcm_core_dispatch_version',0),
                       'pcm_source_core_entry_version':m.get('pcm_source_core_entry_version',0),
                       'pcm_pre_tx_ingress_version':m.get('pcm_pre_tx_ingress_version',0),
                       'pcm_post_tx_cost_version':m.get('pcm_post_tx_cost_version',0),
