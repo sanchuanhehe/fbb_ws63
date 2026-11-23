@@ -1,3 +1,11 @@
+2026-11-23 本轮结果已提交665cde31并封存：2749文件255000225B，索引SHA
+ af0b873e379ad7ba26eb7e530d5312126941f2db5fab2d75d2b6d6176820507f。
+独立副本回放的accounting/closeout逐字节相同；450文件回放索引SHA
+389a98dcaa4b7e98b72f4f816ebe53b6c6f507e048086549960a06e9f8b6f843。
+两轮原FAIL及第二轮严格core覆盖失败保持；当前G301/node2、T305/node1保留候选且
+CPU运行，全部硬件进程已终止。工作树仅原.gitignore及20个iso_probe文件未提交，
+未推送/改历史/清理无关文件。goal ACTIVE；下一具体边界与未知项见ssap-prebind-owner.txt。
+
 2026-11-23 最新正式PCM回归已执行2/2，源码b90682cf/冻结94205df8，原质量均FAIL。
 2405生成=2404公开接受+1拒绝；2404=1284安全退休UNCONFIRMED+1060 EXPIRED+60
 CLOCK_SAMPLE。1135正式=消费，1230补零，bad/duplicate0，32回调CRC独立匹配。

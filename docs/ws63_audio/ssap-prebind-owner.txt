@@ -1,3 +1,29 @@
+2026-11-23 最终封存与只读复现
+
+结果提交665cde31，正式PCM证据2749文件255000225B，索引SHA-256：
+af0b873e379ad7ba26eb7e530d5312126941f2db5fab2d75d2b6d6176820507f
+路径artifacts/ws63-audio/pcm-ssap-handoff-hardware-20261123-r1/evidence-index.json。
+完整性复现（不访问设备）：
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/pcm-ssap-handoff-hardware-20261123-r1/evidence-index.json
+原判据复现（--read-only，不写原结果，两轮均应退出1）：
+python3 tools/ws63_audio/analyze_control.py artifacts/ws63-audio/control-pcm-ssap-handoff-01-g305-20261123-r1 --read-only
+python3 tools/ws63_audio/analyze_control.py artifacts/ws63-audio/control-pcm-ssap-handoff-02-g301-20261123-r1 --read-only
+
+证据内driver是当轮执行记录，会自保存入口/写生成报告，不直接在封存目录重跑。
+尤其method内accounting命令须按“副本cwd＋独立/tmp入口”调用，不能就地自复制；
+本次已在pcm-ssap-handoff-replay-20261123-r1/replica实际这样回放，两份accounting/
+closeout逐字节一致。入口/命令/输入/结果保留于reproduce-driver.py、summary.json；
+该450文件索引SHA为389a98dcaa4b7e98b72f4f816ebe53b6c6f507e048086549960a06e9f8b6f843。
+复核回放副本：
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/pcm-ssap-handoff-replay-20261123-r1/evidence-index.json
+
+前序query5331文件索引35a536b6c5fffd3c5c4177139848d68b6639aa9116279d5990a0c9f6a313a29e
+再次完整通过，未被本轮覆盖。最终G301/node2、T305/node1直接保留授权应用；完整
+映像/SRAM/TaskCB/原生及SSAP所有权已点检，CPU均运行，宿主无遗留硬件进程。
+仅原21项无关改动保留，.gitignore SHA仍23be603409606b4f336fab984ade6214ad5880054b078257c8bb4dac3cfc2581。
+本轮PROGRESS，goal ACTIVE；实际质量、partial1的精确入口、Host预算、标准RF封装、
+高格式低时延/AUTO、安全恢复、普通SLE/第三方/长测和M0～M5仍未完成。
+
 2026-11-23 正式周期PCM共同SSAP回归：固定2/2已结束，原质量均FAIL
 
 源码b90682cf（生产C/H同f4cd0eae）、冻结94205df8。G305/T301、G301/T305各1轮，

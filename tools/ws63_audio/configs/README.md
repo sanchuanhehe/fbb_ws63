@@ -1,3 +1,7 @@
+正式PCM回归证据封存2749文件：af0b873e379ad7ba26eb7e530d5312126941f2db5fab2d75d2b6d6176820507f，
+原FAIL/FAIL不改；副本accounting逐字节回放通过。只读复现和自保存driver的副本运行
+约束见docs/ws63_audio/ssap-prebind-owner.txt，不在封存目录重烧写/采集/重跑driver。
+
 `pcm-ssap-handoff.json`已固定执行2/2，0retry，质量FAIL/FAIL；第二轮严格core记录
 297完整+1partial使原汇总丢掉305分项，退出2原样保留，不在封存目录重试。独立原
 组件读者确认实际PCM/首8live map及资源，不能将其升格整轮通过；详ssap-prebind-owner。
