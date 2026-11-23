@@ -1,3 +1,14 @@
+正式PCM共同路径回归冻结（尚未执行）：b90682cf生产C/H同f4cd0eae，两SDK全部源与
+原2fe基线media/radio参数相同，仅native_ssap_handoff_version2和明确server=0观测
+声明变化。原厂Host/Controller archive成员字节一致。签名node1 a9fc0e58d6abc83feda9
+704f3406c0aa169ffe788948cf55100d0b31d7a3e21f；node2 2bc64937e2647342e37b3eb3689eaf4
+c58a0f63e26f6f27b8eb6894ca76c656d，各自应用擦除对齐结束0x3dc000。工具配置
+pcm-ssap-handoff.json固定G305/T301、G301/T305各1轮，双代名义3秒/40秒观察/0retry。
+沿原控制/native/map/正式内容/资源/完整镜像/TaskCB门加v2SSAP对账，不豁免质量。
+当前查询原生/watch已静止且完整映像回验通过，允许接续烧写；原query封存不再改。
+静态SRAM输入段174406B、可写167836B，较2fe对应各+112B；选定OPEN2928B较2912B
++16B，均不是整机RAM/完整峰值或IRQ/ROM上界。SDK/模型/实板结果分别报告。
+
 2026-11-23 查询节点封存：两种物理映射的query专项均通过；完整应用串行2000kHz
 只读回验305/node1共1576960B、301/node2共1572864B（含各自擦除填充）逐字节匹配，
 读前/后CPU均running，无reset/halt/write。5331文件396372677B封存索引SHA-256：
