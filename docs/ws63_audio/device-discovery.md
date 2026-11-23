@@ -1,3 +1,11 @@
+两份修复SDK基于1b35049b已完成，清单分别1074/1077项，组件C/H各484个与提交逐字节
+一致；实际静态call-site client22/server21均通过（不是运行证明）。冻结配置
+`tools/ws63_audio/configs/device-server-query.json`：301 client/305 server、再交换各一轮，
+40s UART观察，0PCM源/0RF/0retry，首flash/reset/control/独立观察失败停止。
+服务端signed SHA7bdbca9e745f2ba05887b73901a0dffd218f5248e758838796a7d1f17960dd9f，
+客户端身份见冻结JSON。预检原2fe装机301/305全部native资源静止并恢复CPU；没有强制
+清零或把旧质量FAIL改写。只有实际执行收据才计入本批硬件结果。
+
 烧写前审查补充：首版两份SDK已构建/清单通过但未烧写；发现公共END后node2仍会
 再次直接stop/remove，和新radio owner的真实remove重复。仅DEVICE_SERVER编译分支
 取消这两次SDK调用，普通固定对端不变；新增实际SDK无第二radio owner call-site检查。

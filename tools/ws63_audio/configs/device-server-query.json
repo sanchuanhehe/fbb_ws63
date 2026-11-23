@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "source_commit": "1b35049b5181dfd027c667b09a0cecf6a315b038",
+  "scope": "bounded known-peer standard advertising/candidate connection/real SSAP capability query; not generic pairing/PCM/interop",
+  "images": [
+    {
+      "node": 1,
+      "build": "artifacts/ws63-audio/build-device-server-client-node1-20261123-r2",
+      "manifest_sha256": "d42eaa233bb66b6047046da8332d446f5899fc144e0d6e9f755312605b88b079",
+      "files": {
+        "ws63-audio-sign.bin": "d2790cc3ed3866cddd1c2e5b154345d9fbd42cb37e5b54fdcd66c931131ac9b8",
+        "ws63-audio-app.fwpkg": "dd4377c3f2ab36c44c1328f513e61c40053dde07e575689f47e2ffdb2360b674",
+        "ws63-audio.elf": "3e421474fa97e7dad3a2941bd6a344d7c9839d0699922e5650ea5cb0c6122aff",
+        "controller-overlay/libbgtp.a": "3241d280a32d396fc9c5066cab26004f0a44851f68f272363fadd6e69f498fd8"
+      },
+      "component_source_files": 486,
+      "scope": "query-only, no PCM or ISO creation"
+    },
+    {
+      "node": 2,
+      "build": "artifacts/ws63-audio/build-device-server-node2-20261123-r2",
+      "manifest_sha256": "4f6bfc9cc4d93bc92d9ce91ff9265e40cd61257e97443f30a31918628142ae73",
+      "files": {
+        "ws63-audio-sign.bin": "7bdbca9e745f2ba05887b73901a0dffd218f5248e758838796a7d1f17960dd9f",
+        "ws63-audio-app.fwpkg": "d407da63d483d7a3934e5015a7e802bf79df5cefb51195fa3bdcda0bbdf7a96f",
+        "ws63-audio.elf": "49fc04ff7f3aa138b598349b62a4623ac8eadfb04f91c9c7c03f2c4a67702cb2",
+        "controller-overlay/libbgtp.a": "47472badb2d74212fd0e05269f98d8165004530a74447939ccec11cf95e02854"
+      },
+      "component_source_files": 486,
+      "scope": "query-only, no PCM or ISO creation"
+    }
+  ],
+  "rounds": [
+    {
+      "index": 1,
+      "client": "23121301",
+      "server": "23121305"
+    },
+    {
+      "index": 2,
+      "client": "23121305",
+      "server": "23121301"
+    }
+  ],
+  "observation_seconds": 40,
+  "PCM_source_runtime_seconds": 0,
+  "RF_capture_packets": 0,
+  "retries": 0,
+  "stop": "first flash/reset/control/observer failure; no automatic additional round; preserve resource facts",
+  "constraints": [
+    "normal standard advertisement and native parent",
+    "actual enable/terminal/remove and matching parent handoff",
+    "exact query/independent compatible PCM capability",
+    "normal disconnect and native watch retirement before next round",
+    "no cache/r1/2ms/credit/PHY changes",
+    "application only; retain flashed candidates; no309/E310"
+  ],
+  "artifacts": "artifacts/ws63-audio/device-server-hardware-20261123-r1",
+  "application_begin": 2293760,
+  "write_scope": "signed application, erase-aligned end per frozen image; no boot/calibration/directNV/eFuse",
+  "hardware_rounds": 0
+}

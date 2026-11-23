@@ -1,3 +1,10 @@
+`device-server-query.json`冻结1b35049b标准广播已知对端服务端与候选连接客户端。
+两种301/305物理映射各1轮，40s观察/0PCM源/0RF/0retry，第一异常停止。只到真实父连接、
+0605/0606及PCM能力查询和正常断开，非任意配对/配置/PCM；旧固定对端回归保留。
+依赖、构建和只读观察命令见上级README.txt和docs/ws63_audio/device-discovery.md。
+运行既有serial_flash/control_campaign会烧录应用并nRESET301/305，保留候选；不操作309。
+固件/原始UART/全部失败在artifacts/ws63-audio/device-server-hardware-20261123-r1。
+
 `pcm-core-dispatch.json`固定2fe75027的现有核心TX dispatch时刻复用诊断。相对已修复
 terminal-snapshot B仅新增--pcm-core-dispatch，不增加读钟；保持源/PCM/无线/cache/
 r1/2ms/credit及全部原安全门。A为原映像只读对照，本批仅B G305/T301、B G301/T305
