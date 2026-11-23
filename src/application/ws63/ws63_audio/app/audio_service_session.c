@@ -1239,6 +1239,18 @@ static __attribute__((noinline)) void service_native_rejection_point(unsigned sl
 #endif
 }
 #endif
+#ifdef WS63_AUDIO_PCM_IRQ_QUEUE
+static __attribute__((noinline,cold)) void service_irq_queue_report(unsigned kind,unsigned slot,
+    uint32_t generation,uint32_t ticket,const ws63_irq_cost *c,audio_result result)
+{
+    const ws63_irq_queue *q=&c->maximum_queue;
+    osal_printk("[AUDIOPCM] SERVICE_IRQ_QUEUE version=1 kind=%u slot=%u parent=%u generation=%u ticket=%u result=%d number=%u handler=%u begin_us=%llu end_us=%llu state=%u head=%u offset=%u em_bytes=%u capacity=%u index_before=%u index_after=%u word0_before=%u word1_before=%u word0_after=%u word1_after=%u callback_before=%u callback_after=%u clocks=0 scope=outer-hook-head-not-dispatch-count irq=0\r\n",
+        kind,slot,channel.generation,generation,ticket,result,c->maximum_irq,c->maximum_handler,
+        (unsigned long long)c->maximum_begin_us,(unsigned long long)c->maximum_end_us,
+        q->state,q->head,q->offset,q->em_bytes,q->capacity,q->before_index,q->after_index,
+        q->before0,q->before1,q->after0,q->after1,q->callback_before,q->callback_after);
+}
+#endif
 static __attribute__((noinline)) void service_rejection_point(unsigned slot,const ws63_service_timing_rejection *p)
 {
     osal_printk("[AUDIOPCM] SERVICE_REJECT slot=%u generation=%u source_generation=%u ticket=%u stage=%u flags=%u result=%d raw_result=%d current=%llu group_ticks=%u observed_us=%llu finished_us=%llu generated_us=%llu deadline_us=%llu target=%llu after_us=%llu through_us=%llu irq=0\r\n",
@@ -1263,6 +1275,9 @@ static __attribute__((noinline)) void service_rejection_point(unsigned slot,cons
     osal_printk("[AUDIOPCM] SERVICE_REJECT_IRQ_MAX version=1 slot=%u parent=%u generation=%u ticket=%u calls=%u completed=%u nested=%u depth=%u errors=%u overflow=%u number=%u handler=%u begin_us=%llu end_us=%llu irq=0\r\n",
         slot,channel.generation,p->source_generation,p->ticket,cost->calls,cost->completed,cost->nested,cost->maximum_depth,
         cost->errors,cost->overflow,cost->maximum_irq,cost->maximum_handler,(unsigned long long)cost->maximum_begin_us,(unsigned long long)cost->maximum_end_us);
+#ifdef WS63_AUDIO_PCM_IRQ_QUEUE
+    service_irq_queue_report(1,slot,p->source_generation,p->ticket,cost,p->irq_result);
+#endif
     osal_printk("[AUDIOPCM] SERVICE_REJECT_TASK version=1 slot=%u parent=%u generation=%u ticket=%u switches=%u away_us=%llu number=%u begin_us=%llu end_us=%llu identity=%u entry=%u priority=%u state=%u irq=0\r\n",
         slot,channel.generation,p->source_generation,p->ticket,cost->switches,(unsigned long long)cost->away_us,cost->maximum_task,
         (unsigned long long)cost->task_begin_us,(unsigned long long)cost->task_end_us,cost->task_valid,cost->task_entry,cost->task_priority,cost->task_state);
@@ -1315,6 +1330,9 @@ static __attribute__((noinline)) void service_timing_point(unsigned slot,unsigne
         osal_printk("[AUDIOPCM] SERVICE_ACCEPT_IRQ_MAX version=1 slot=%u parent=%u generation=%u ticket=%u calls=%u completed=%u nested=%u depth=%u errors=%u overflow=%u number=%u handler=%u begin_us=%llu end_us=%llu irq=0\r\n",
             slot,c->parent,c->generation,c->ticket,c->calls,c->completed,c->nested,c->maximum_depth,c->errors,c->overflow,c->maximum_irq,c->maximum_handler,
             (unsigned long long)c->maximum_begin_us,(unsigned long long)c->maximum_end_us);
+#ifdef WS63_AUDIO_PCM_IRQ_QUEUE
+        service_irq_queue_report(0,slot,p->stream_generation,p->ticket,c,p->irq_result);
+#endif
         osal_printk("[AUDIOPCM] SERVICE_ACCEPT_TASK version=1 slot=%u parent=%u generation=%u ticket=%u switches=%u away_us=%llu number=%u begin_us=%llu end_us=%llu irq=0\r\n",
             slot,c->parent,c->generation,c->ticket,c->switches,(unsigned long long)c->away_us,c->maximum_task,
             (unsigned long long)c->task_begin_us,(unsigned long long)c->task_end_us);

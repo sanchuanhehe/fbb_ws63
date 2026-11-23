@@ -198,6 +198,7 @@ def main():
                       'pcm_stop_cancel_version':m.get('pcm_stop_cancel_version',0),
                       'pcm_normal_stop_version':m.get('pcm_normal_stop_version',0),
                       'native_acb_timeout_version':m.get('native_acb_timeout_version',0),
+                      'pcm_irq_queue_version':m.get('pcm_irq_queue_version',0),
                       'pcm_application_radio_role_version':m.get('pcm_application_radio_role_version',0),
                       'pcm_client_radio_role':m.get('pcm_client_radio_role',-1),
                       'pcm_stop_slow_version':m.get('pcm_stop_slow_version',0),

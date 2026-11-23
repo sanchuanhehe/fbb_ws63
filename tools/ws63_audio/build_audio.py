@@ -1127,6 +1127,7 @@ def main():
     p.add_argument('--native-prepare-sram',action='store_true',help='isolated selected prepare functions in existing SDK SRAM boot-copy section; requires v2 period-cost comparison, no protocol/timing changes')
     p.add_argument('--native-period-cost',action='store_true',help='v2: five target START TCXO marks plus one after original EEQ push, bounded readback and retired output; not exact HW/RF time')
     p.add_argument('--native-acb-timeout',action='store_true',help='default-OFF first-attempt reason28 pre-cleanup register/env prefix; original native decision and cleanup retained, no halt or extra clock')
+    p.add_argument('--pcm-irq-queue',action='store_true',help='default-OFF: bounded GLE head metadata paired with existing maximum outer IRQ stamps; no extra clock or dequeue,not per-callback time')
     p.add_argument('--pcm-tx-reject-cost',action='store_true',help='isolated BODY MEDIA: same IRQ collector, bounded first16-attempt rejection coverage and switch-in task identity; no policy change')
     p.add_argument('--pcm-rx-clock-trace',action='store_true',help='RX-only failure-stage metadata on explicit PSK4M BODY; same256-poll clock, no retry or policy change')
     p.add_argument('--pcm-source-slack',action='store_true',help='default-OFF local source objective: maximize residual budget within the unchanged accepted collection/RX windows')
@@ -1174,6 +1175,7 @@ def main():
         allowed.add('native_event_source')
         allowed.add('native_period_cost')
         allowed.add('native_acb_timeout')
+        allowed.add('pcm_irq_queue')
         allowed.add('native_prepare_sram')
         allowed.add('pcm_submit_sram')
         allowed.add('pcm_submit_o2')
@@ -1394,6 +1396,9 @@ def main():
         p.error('--native-event-source requires existing fault-live BODY and native ISR clock capture')
     if a.native_acb_timeout and not (a.pcm_normal_stop and a.pcm_body_psk4m and not a.pcm_recovery):
         p.error('--native-acb-timeout requires current normal STOP PSK4M BODY without recovery')
+    if a.pcm_irq_queue and not (a.pcm_normal_stop and a.pcm_body_psk4m and a.pcm_tx_irq_cost and
+        a.pcm_tx_reject_cost and a.pcm_tx_native_frontier):
+        p.error('--pcm-irq-queue requires current normal STOP PSK4M with original TX/IRQ/rejection frontier')
     if a.pcm_submit_o2 and not (a.native_prepare_sram and a.pcm_body_periodic and a.pcm_body_psk4m and a.pcm_body_restart and not a.pcm_submit_sram):
         p.error('--pcm-submit-o2 requires retained PSK4M periodic BODY/prepare SRAM and original submit placement')
     if a.pcm_submit_sram and not a.native_prepare_sram:
@@ -1597,6 +1602,7 @@ def main():
     env['WS63_AUDIO_SUBMIT_O2']=str(int(a.pcm_submit_o2))
     env['WS63_AUDIO_NATIVE_PERIOD_COST']=str(int(a.native_period_cost))
     env['WS63_AUDIO_NATIVE_ACB_TIMEOUT']=str(int(a.native_acb_timeout))
+    env['WS63_AUDIO_PCM_IRQ_QUEUE']=str(int(a.pcm_irq_queue))
     env['WS63_AUDIO_PCM_TX_NATIVE_FRONTIER']=str(int(a.pcm_tx_native_frontier))
     env['WS63_AUDIO_PCM_READY_PROJECT']=str(int(a.pcm_ready_project))
     env['WS63_AUDIO_PCM_TX_IRQ_COST']=str(int(a.pcm_tx_irq_cost))
@@ -1937,6 +1943,8 @@ def main():
         raise RuntimeError('Parent entry trace marker disagrees with PCM selection')
     if (b'ACB_TIMEOUT_SCOPE version=1 ' in raw.read_bytes())!=a.native_acb_timeout:
         raise RuntimeError('Native ACB timeout trace marker disagrees with explicit selection')
+    if (b'SERVICE_IRQ_QUEUE version=1 ' in raw.read_bytes())!=a.pcm_irq_queue:
+        raise RuntimeError('IRQ queue trace marker disagrees with explicit selection')
     if (b'HOST_IDLE_TIMEOUT version=1 ' in raw.read_bytes())!=a.pcm_idle_timeout:
         raise SystemExit('idle timeout image marker mismatch')
     if (b'SOURCE_ARM_DEFER version=1 ' in raw.read_bytes())!=a.pcm_defer_source_arm:
@@ -2513,6 +2521,7 @@ def main():
         'native_event_source_version':int(a.native_event_source),
         'native_period_cost_version':2 if a.native_period_cost else 0,
         'native_acb_timeout_version':int(a.native_acb_timeout),
+        'pcm_irq_queue_version':int(a.pcm_irq_queue),
         'native_prepare_sram_version':int(a.native_prepare_sram),
         'pcm_submit_sram_version':int(a.pcm_submit_sram),
         'pcm_submit_o2_version':int(a.pcm_submit_o2),
@@ -2749,6 +2758,9 @@ def main():
     if a.native_acb_timeout:
         from prehost_failure_evidence import passive_timeout_linked
         (out/'acb-timeout-link-audit.json').write_text(json.dumps(passive_timeout_linked(out),indent=2)+'\n')
+    if a.pcm_irq_queue:
+        from irq_queue_evidence import linked as linked_irq_queue
+        (out/'irq-queue-link-audit.json').write_text(json.dumps(linked_irq_queue(out),indent=2)+'\n')
     print(out); return 0
 
 

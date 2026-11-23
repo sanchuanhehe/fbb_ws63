@@ -5,6 +5,9 @@
 #if defined(WS63_AUDIO_PCM_TX_REJECT_COST) && !defined(WS63_AUDIO_PCM_TX_IRQ_COST)
 #error Rejected TX cost requires the same selected IRQ collector
 #endif
+#if defined(WS63_AUDIO_PCM_IRQ_QUEUE) && !defined(WS63_AUDIO_PCM_TX_REJECT_COST)
+#error IRQ queue observation requires the existing accepted/rejected collector
+#endif
 #define WS63_SCHEDULE_EVENTS 16u
 #define WS63_SCHEDULE_FAILURES 4u
 typedef struct {
@@ -43,6 +46,13 @@ audio_result ws63_schedule_trace_stats(ws63_schedule_stats *);
  * IRQ time covers only the actual InterruptHandle pre/post hook bracket.
  * Nested time is counted once in total_us; the maximum identifies its outer
  * IRQ, not necessarily the nested handler responsible for that residence. */
+#ifdef WS63_AUDIO_PCM_IRQ_QUEUE
+typedef struct {
+    uint32_t head,offset,em_bytes,before0,before1,after0,after1,callback_before,callback_after;
+    uint8_t capacity,before_index,after_index,state;
+} ws63_irq_queue;
+_Static_assert(sizeof(ws63_irq_queue)==40,"IRQ queue observation fixed layout");
+#endif
 typedef struct {
     uint64_t begin_us,end_us,total_us,maximum_begin_us,maximum_end_us;
     uint64_t away_us,task_begin_us,task_end_us;
@@ -51,6 +61,9 @@ typedef struct {
     uint32_t switches,maximum_task;
 #ifdef WS63_AUDIO_PCM_TX_REJECT_COST
     uint32_t task_entry,task_state,task_priority,task_valid;
+#endif
+#ifdef WS63_AUDIO_PCM_IRQ_QUEUE
+    ws63_irq_queue maximum_queue;
 #endif
 } ws63_irq_cost;
 audio_result ws63_irq_cost_begin(uint32_t parent,uint32_t generation,uint32_t ticket);

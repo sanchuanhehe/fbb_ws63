@@ -2103,3 +2103,50 @@ SOURCE_FLUSH、receipt、TX前沿、原cutoff/IRQ窗口；backend与TX-return两
 本项只补齐预算边界和实板证据。交付率、Host迟到、原生错误、TX UNCONFIRMED、
 逐补零、标准RF/第三方、安全负面/恢复/SLE、完整AUTO、高格式低时延及长测继续
 未完成，M0～M5 goal保持ACTIVE。不得以本批安全门槛通过替代音频质量验收。
+
+## 2026-11-23 接续正常DRAIN：最大IRQ的GLE队列身份软件入口
+
+最新635790f4两角色实板原质量2/2 FAIL保留；正常DRAIN不等于持续供给完成。
+复用原CYCLE_CORE_ENTRY及exact critical_path关联，全部2413作业均完整：G1216作业
+core后均值1761.95us/实测max3143，T1197均值1539.26/max3726；core前G95.86/T176.27us。
+这是同板墙钟、含IRQ/任务等待与观测，不是CPU/WCET。末代first4/端共16精确关联中，
+T305/ticket300在生成完成时已过原cutoff564us，不能说它由native复制拖晚；其它
+长窗口含IRQ47和任务6。完整现有数据见host-tx-budget-20261123-r2/core-entry-analysis.json。
+不重做已撤回project3、wire codec、O3/SRAM、大IRQ、copy-first、诊断后移的无收益矩阵。
+
+现有IRQ collector已知47/ROM dts_osal_gle_isr→RAM gle_isr，但不知道该IRQ处理的
+队列头类别。新增默认OFF --pcm-irq-queue，只在当前正常STOP PSK4M/原accepted+
+rejected collector/原native frontier启用。复用已有最大outer IRQ时刻和source
+parent/generation/ticket，不增TCXO读取/队列/任务/厂商alias，不改PCM/receipt/准入/
+缓存/r1/2ms/credit/PHY/时隙/源相位/优先级或Controller分发/清理。
+
+同一outer IRQ进入时只复制一个8B EM头，若该IRQ更新原最大值，在handler返回后
+读取同一槽及index；保存当时该类型对应的前后dispatch table指针。严格核head=
+EM_BASE+offset、size≤64KiB、capacity与原厂count相同、完整ring范围、对齐及index。
+只读数据空间，不触碰pending/clock/control寄存器；type取6bit但实际表只读25槽，
+不按63假造64项。原017a gle_isr通过word0 bits30:25索引该表，ready位31由原生
+处理后清除；这是本机指令/ABI，不是标准音频头。旧event_source只捕获LATE，继续保留。
+
+队列元数据40B嵌入原IRQ cost记录并随既有prefix借用/退休输出，另一个40B外层scratch，
+实际SDK增量待核；没有PCM池/credit增长。非GLE最大值全零；bounds变化只报观察失败，
+不改变原IRQ结果。最大值结束时刻仍是原Exit读钟，之后的peek/copy不在该局部括号内，
+但包含在完整source job；不能声称零开销或减少CPU。嵌套仍计整个outer时间。
+
+必须保留歧义：只记录头槽，不记录每次dispatch；index是环模值，delta1也不能排除
+完整绕圈；entry时可能未ready，handler内等待后才产生；slot可能被硬件重用。前后
+字段稳定/指针一致只能提供候选身份，不证明唯一回调或它独占整个IRQ时间，更不是
+空口包身份。SERVICE_IRQ_QUEUE在原退休任务输出，ISR无打印/应用逻辑/堆申请。
+
+工具复用原IRQ/MAX/COST身份，独立irq_queue_evidence严格关联kind/slot/owner/ticket/
+原最大IRQ时刻；missing/duplicate/guard失败不判证据通过，unknown保持unknown。
+新typed paired pcm_irq_queue_version0/1，旧version0没有新tag，不改原quality/FAIL。
+实际C3项ASan/UBSan/defaultLSan通过，含原IRQ/拒绝回归及新队列：ready/未ready、
+wrap、非法头/容量/越界/中途变更、25项表边界、嵌套非外层、EM不写、无额外读钟。
+Controller分发/DMA/时钟/IRQ仍夹具，非MCU。57项工具覆盖精确关联/未知/坏字段/旧版/
+CLI先拒绝，SDK与新硬件尚待冻结，不把新观察当优化已生效。
+
+证据host-tx-budget-20261123-r2，必要主机命令在host-driver.py/host-tests.json，
+正式工具用法在tools/ws63_audio/README.txt。下一两SDK/真实指令与内存核对后，固定
+两角色各一轮/两段名义3s/40s观察/0retry；先不改任何媒体策略。目的为选择有依据
+的修复，不能让完整ISR逆向变成RF/正常更新/安全恢复/高格式低时延/AUTO的长期前置。
+M0～M5与全部原质量门槛保持ACTIVE。

@@ -9344,3 +9344,22 @@ Do not rerun archived hardware drivers in-place or append retries to old plans.
   assembly entry/native cleanup are audited separately,not executed in this C test.
   Evidence/failed fixture logs and scope: reconnect-manager.txt latest section,
   artifacts/ws63-audio/acb-timeout-passive-20261123-r1. No hardware success yet.
+
+2026-11-23 maximum-outer IRQ GLE head metadata (default OFF)
+  build_audio.py NEW [the current normal STOP PSK4M BODY arguments] --pcm-irq-queue
+  Build only,no board action. Typed paired pcm_irq_queue_version1. Requires the
+  existing TX IRQ/rejected/frontier owner. Reuses its maximum clock bracket,
+  stores one EM head before/after plus its bounded25-slot table pointer. No new
+  clock,dequeue,IRQ policy,PCM pool,credit or Controller alias. All output retired.
+  Index is modulo: even delta1 does NOT prove one dispatch or no ring wrap.
+  Head readiness/reuse/nesting preserve uncertainty. Entire IRQ wall is never
+  one callback's CPU time. Guard failure is evidence failure,not protocol result.
+  Read-only (Python3,local pinned RV32 binutils,matched final build inputs):
+    python3 tools/ws63_audio/irq_queue_evidence.py BUILD
+    python3 tools/ws63_audio/irq_queue_evidence.py BUILD --uart SELECTED_UART
+  JSON stdout; no USB,flash,reset,halt,input mutation or RF. Build audit checks
+  actual code/table and original clock count,not full CFG/WCET/native execution.
+  Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_irq_queue_evidence
+  C target test_irq_queue / CTest native_IRQ_head_metadata_without_extra_clock;
+  same clang ASan/UBSan config and explicit fixture boundaries as original IRQ.
+  Evidence/scope: source-host-job-budget.md latest section; host-tx-budget-20261123-r2.

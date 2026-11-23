@@ -136,6 +136,50 @@ audio_result ws63_schedule_trace_stats(ws63_schedule_stats *out)
 typedef void (*cost_switch_hook)(uint32_t,uint32_t);
 extern cost_switch_hook g_pfnUsrTskSwitchHook;
 extern void LOS_TaskSwitchHookReg(cost_switch_hook);
+#ifdef WS63_AUDIO_PCM_IRQ_QUEUE
+extern uint8_t *g_gle_isr_queue_head;
+extern uint8_t g_gle_isr_queue_idx,g_gle_isr_queue_max_deep,g_em_gle_int_queue_cnt;
+extern uint16_t g_em_gle_int_queue_offset;
+extern uint32_t g_em_size,g_gle_isr_process_tbl[];
+extern void dts_osal_gle_isr(void);
+#ifdef WS63_AUDIO_NATIVE_TEST
+extern uint8_t ws63_irq_test_em[];
+#define IRQ_EM_BASE ((uintptr_t)ws63_irq_test_em)
+#else
+#define IRQ_EM_BASE UINT32_C(0x49010000)
+#endif
+/* Pinned 017a gle_isr:8B EM entries,ready31,type30:25,25 dispatch slots.
+ * Read only the SAME head slot before/after the outer handler. Its modulo
+ * index does not prove a unique dequeue count or one callback's CPU time.
+ * No pending/clock/control register,arbitrary pointer traversal or extra clock. */
+static __attribute__((noinline)) void irq_queue_before(ws63_irq_queue *q)
+{
+    uintptr_t head=(uintptr_t)g_gle_isr_queue_head;
+    uint32_t offset=g_em_gle_int_queue_offset,size=g_em_size;
+    uint8_t capacity=g_gle_isr_queue_max_deep,index=g_gle_isr_queue_idx;
+    *q=(ws63_irq_queue){.head=(uint32_t)head,.offset=offset,.em_bytes=size,
+        .capacity=capacity,.before_index=index,.state=2};
+    if(size>65536u || offset>size || (uint32_t)capacity*8u>size-offset ||
+       head!=IRQ_EM_BASE+offset || (head&3u) || !capacity ||
+       capacity!=g_em_gle_int_queue_cnt || index>=capacity)return;
+    const volatile uint32_t *p=(const volatile uint32_t *)(head+(uintptr_t)index*8u);
+    q->before0=p[0];q->before1=p[1];q->state=1;
+    unsigned type=(q->before0>>25)&63u;
+    if((q->before0&UINT32_C(0x80000000)) && type<25u)q->callback_before=g_gle_isr_process_tbl[type];
+}
+static __attribute__((noinline)) void irq_queue_after(ws63_irq_queue *q)
+{
+    if(q->state!=1)return;
+    q->after_index=g_gle_isr_queue_idx;
+    if(q->head!=(uint32_t)(uintptr_t)g_gle_isr_queue_head || q->offset!=g_em_gle_int_queue_offset ||
+       q->em_bytes!=g_em_size || q->capacity!=g_gle_isr_queue_max_deep ||
+       q->capacity!=g_em_gle_int_queue_cnt || q->after_index>=q->capacity) {q->state=3;return;}
+    const volatile uint32_t *p=(const volatile uint32_t *)(IRQ_EM_BASE+q->offset+(uintptr_t)q->before_index*8u);
+    q->after0=p[0];q->after1=p[1];
+    unsigned type=(q->before0>>25)&63u;
+    if((q->before0&UINT32_C(0x80000000)) && type<25u)q->callback_after=g_gle_isr_process_tbl[type];
+}
+#endif
 static struct {
     ws63_irq_cost cost;
     uint64_t outer_begin_us,previous_us,away_begin_us,task_since_us;
@@ -143,6 +187,9 @@ static struct {
     long owner;
 #ifdef WS63_AUDIO_PCM_TX_REJECT_COST
     ws63_kernel_task away_task; /* same switch-in interval, no TaskCB borrow */
+#endif
+#ifdef WS63_AUDIO_PCM_IRQ_QUEUE
+    ws63_irq_queue outer_queue;
 #endif
 } irq_window;
 static void irq_count(uint32_t *value)
@@ -192,7 +239,14 @@ void OsIntConsumeTimeEnter(uint32_t id,uint32_t handler)
         irq_count(&c->calls);
         if(!now || now<c->begin_us || now<irq_window.previous_us)irq_count(&c->errors);
         irq_window.previous_us=now;
-        if(!irq_window.depth)irq_window.outer_begin_us=now;
+        if(!irq_window.depth) {
+            irq_window.outer_begin_us=now;
+#ifdef WS63_AUDIO_PCM_IRQ_QUEUE
+            irq_window.outer_queue=(ws63_irq_queue){0};
+            if(id==47u && handler==(uint32_t)(uintptr_t)dts_osal_gle_isr)
+                irq_queue_before(&irq_window.outer_queue);
+#endif
+        }
         else irq_count(&c->nested);
         if(irq_window.depth<4u) {
             irq_window.ids[irq_window.depth]=id;irq_window.handlers[irq_window.depth]=handler;
@@ -223,6 +277,13 @@ void OsIntConsumeTimeExit(uint32_t id,uint32_t handler)
                     if(span>c->maximum_end_us-c->maximum_begin_us) {
                         c->maximum_begin_us=begin;c->maximum_end_us=now;
                         c->maximum_irq=id;c->maximum_handler=handler;
+#ifdef WS63_AUDIO_PCM_IRQ_QUEUE
+                        /* End timestamp is the ORIGINAL hook read above.
+                         * This post-handler peek/copy is outside that bracket,
+                         * but remains inside full source-job wall time. */
+                        irq_queue_after(&irq_window.outer_queue);
+                        c->maximum_queue=irq_window.outer_queue;
+#endif
                     }
                 }
             }

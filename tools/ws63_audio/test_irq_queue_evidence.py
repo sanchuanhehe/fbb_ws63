@@ -1,0 +1,64 @@
+"""Bounded IRQ-head observation contracts; no MCU/dispatch/CPU or RF proof."""
+import contextlib,copy,io,tempfile,unittest
+from pathlib import Path
+from unittest.mock import patch
+from irq_queue_evidence import observation,policy
+
+def build():return {k:1 for k in ('pcm_irq_queue_version','pcm_normal_stop_version','pcm_body_psk4m_version','pcm_tx_reject_cost_version','pcm_tx_irq_cost_version','pcm_tx_native_frontier_version')}
+def fixture(kind=0,ready=True,type_=7,after=0):
+    audit=dict(version=1,handler=0x14d400,dispatch=[0x132000+i*4 for i in range(25)])
+    common=dict(version=1,slot=0,parent=1,generation=2,ticket=301,irq=0)
+    c=dict(common,result=0,valid=1,begin_us=100,end_us=700,total_us=500)
+    m=dict(common,calls=1,completed=1,nested=0,depth=1,errors=0,overflow=0,number=47,handler=audit['handler'],begin_us=150,end_us=650)
+    word=(0x80000000 if ready else 0)|(type_<<25)|0x170001
+    cb=audit['dispatch'][type_] if ready and type_<25 else 0
+    q=dict(common,kind=kind,result=0,number=47,handler=audit['handler'],begin_us=150,end_us=650,state=1,
+        head=0x49010100,offset=256,em_bytes=32768,capacity=4,index_before=3,index_after=after,
+        word0_before=word,word1_before=123,word0_after=word&0x7fffffff,word1_after=123,
+        callback_before=cb,callback_after=cb,clocks=0,scope='outer-hook-head-not-dispatch-count')
+    return audit,c,m,q
+def raw(c,m,q,kind=0):
+    def line(tag,values):return ('[AUDIOPCM] '+tag+' '+' '.join(f'{k}={v}' for k,v in values.items())+'\n').encode()
+    prefix='SERVICE_ACCEPT' if not kind else 'SERVICE_REJECT'
+    return line(prefix+'_IRQ',c)+line(prefix+'_IRQ_MAX',m)+line('SERVICE_IRQ_QUEUE',q)
+
+class IRQQueue(unittest.TestCase):
+    def test_both_prefixes_join_exact_maximum_not_nearby_ticket(self):
+        for kind in (0,1):
+            a,c,m,q=fixture(kind);v=observation(raw(c,m,q,kind),build(),a)
+            self.assertTrue(v['observation_pass'],v);r=v['records'][0]
+            self.assertEqual(r['native_type'],7);self.assertEqual(r['index_advance_modulo'],1)
+            self.assertFalse(r['sole_dispatch_proven']);self.assertFalse(r['full_ring_wrap_excluded']);self.assertFalse(v['full_acceptance'])
+    def test_unready_zero_modulo_and_changed_head_preserve_ambiguity(self):
+        for ready,after,changed,category in ((False,0,False,'NO_READY_HEAD_AT_ENTRY'),(True,3,False,'HEAD_OR_INDEX_AMBIGUOUS'),(True,0,True,'HEAD_OR_INDEX_AMBIGUOUS')):
+            a,c,m,q=fixture(ready=ready,after=after)
+            if changed:q['word1_after']+=1
+            v=observation(raw(c,m,q),build(),a);self.assertTrue(v['observation_pass'],v)
+            self.assertEqual(v['records'][0]['classification'],category)
+    def test_unguarded_or_stale_metadata_is_not_complete_evidence(self):
+        for key,value in (('ticket',302),('generation',3),('parent',2),('kind',1),('version',2),('irq',1),('state',2),('head',0x49010102),('offset',255),('em_bytes',65537),('capacity',0),('index_before',4),('index_after',4),('callback_after',0),('callback_before',0),('clocks',1),('scope','unknown'),('begin_us',151)):
+            a,c,m,q=fixture();q[key]=value
+            with self.subTest(key=key):self.assertFalse(observation(raw(c,m,q),build(),a)['observation_pass'])
+    def test_missing_duplicate_and_truncated_fail_without_protocol_result(self):
+        a,c,m,q=fixture();data=raw(c,m,q)
+        for bad in (b'',data+data,data.replace(b'head=',b'head=1 head='),data[:-2]):
+            self.assertFalse(observation(bad,build(),a)['observation_pass'])
+    def test_other_maximum_has_no_borrowed_head(self):
+        a,c,m,q=fixture();m.update(number=3,handler=0x133000);q.update(number=3,handler=0x133000,state=0)
+        from irq_queue_evidence import QUEUE
+        for key in QUEUE:q[key]=0
+        v=observation(raw(c,m,q),build(),a);self.assertTrue(v['observation_pass'],v);self.assertFalse(v['records'][0]['measured'])
+        q['word0_before']=1;self.assertFalse(observation(raw(c,m,q),build(),a)['observation_pass'])
+    def test_policy_and_disabled_output_are_explicit(self):
+        self.assertEqual(policy(build()),1);self.assertEqual(policy({}),0)
+        for k in build():
+            for value in (True,2,'1',None):
+                with self.subTest(k=k,value=value),self.assertRaises(ValueError):policy(dict(build(),**{k:value}))
+        a,c,m,q=fixture();self.assertTrue(observation(b'',{},a)['observation_pass']);self.assertFalse(observation(raw(c,m,q),{},a)['observation_pass'])
+    def test_bad_CLI_scope_does_not_create_build_or_device_output(self):
+        import build_audio
+        with tempfile.TemporaryDirectory() as d,contextlib.redirect_stderr(io.StringIO()),patch('sys.argv',['build_audio.py','invalid','--artifact-root',d,'--pcm-irq-queue']):
+            with self.assertRaises(SystemExit):build_audio.main()
+            self.assertFalse(any(Path(d).iterdir()))
+
+if __name__=='__main__':unittest.main()
