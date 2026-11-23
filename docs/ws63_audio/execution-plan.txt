@@ -1,13 +1,17 @@
-2026-11-24 ff3574c7 IRQ副本两SDK/493组件/原厂243+99成员/实际调用审计及真实CLI
-哨兵预检通过；SRAM输入+434/可写+360B，非整机RAM。原装source-slot r3 fresh静止/
-完整镜像代码匹配，CPU运行。固定G301/T305→G305/T301各最多1轮、双代3s/40s观察，
-首安全失败停/0retry，所有参数不变；此时尚未上新固件。详IRQ预算/冻结配置，goal未完成。
-
-2026-11-24 LATE88已按lease2/origin88精确关联到第二笔参数更新首事件（751us准备
-至push返回墙钟，非根因证明）。新增默认OFF --native-period-irq-clock，只在两个既有
-mark复制已捕获ISR时钟，不增radio/TCXO/队列或改参数；原FAIL/原native结果不变。
-20实际C消毒器/142工具通过，full/tmp配额失败不计全量通过；SDK及实板待冻结，
-装机dba18b18未变。下一立即双SDK/预算核查后有限实板；完整goal仍ACTIVE。
+2026-11-24 IRQ副本有限实板已完成2/2（代码ff3574c7，冻结33535be2），0retry。
+G301/T305→G305/T301，八段源实际2.988024～3.039963s，40s只观察；原质量FAIL/FAIL。
+2394生成接受、1231正式=消费、1127补零，内容/重复/ISR错误0；TX1373 UNCONFIRMED+
+938收集过期+83 CLOCK_SAMPLE，不能称空口丢包或成功。20个STOP尾帧全消费，START
+保留路径/最终RELEASE、全部跟踪资源/消息/watch静止、credit2、整镜像/代码/TaskCB
+匹配，CPU运行；现装T301=node1/G305=node2。Host有限峰3928/8192，非完整栈界。
+16条IRQ副本/8笔目标身份完整；2548native全normal，但旧LATE88/cancel238未解释，
+不因本批未复现结案。20定向C消毒器/142工具/双SDK通过；full构建/tmp配额失败，
+未进ctest，不能宣称全量通过。9588文件封存/固件哈希/命令见source-host-job-budget.md。
+接续源/Host端点统计、relay_job及guard所有权迁移；pending串行尚保留，不再追加
+无变化时序短测。320B/10ms/BODY/60ms/r1/2ms/credit2/PHY/slot/优先级保持。用户允许
+301/305/309应用区烧写并保留候选；本批只用301/305，其他实验未打断。逐补零/UNKNOWN、
+标准RF/第三方、校准时延、安全恢复/普通SLE/长测及高格式低时延/AUTO/M0～M5仍ACTIVE。
+原失败、旧判据及.gitignore/20个iso_probe无关改动保留，无push或历史改写。
 
 2026-11-24 source-slot实板回归2/2终态，0retry；质量FAIL/FAIL，第二轮G301 event88
 原生LATE使原安全门失败，异常记录完整但原因未知。2408生成/接受、1205正式=消费、

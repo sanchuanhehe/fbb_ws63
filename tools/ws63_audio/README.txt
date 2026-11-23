@@ -1,13 +1,22 @@
-Period target IRQ-clock diagnostic (default OFF)
+Period target IRQ-clock diagnostic and finite receipt (default OFF)
   --native-period-irq-clock requires --native-period-cost and its existing owners.
-  Two bounded copies of the already observed native ISR clock; no new radio or
-  TCXO read. Four cold task lines IOB_UPDATE_IRQ_CLOCK/parent,child,lease,event.
-  Missing/invalid/mixed metadata fails evidence; original native/media result
-  never changes. See native-event-anomaly.md for raw-clock/calibration limits.
-  Host C: CMake target test_native_period_irq_clock, ctest -R native_update_existing_IRQ_clock_
+  Two bounded copies of the last stored native ISR clock at install/post-push;
+  no new radio/TCXO read or ISR printing. Four cold task lines per board, typed
+  owner/lease/event pairing; invalid/missing metadata fails observation without
+  changing the original native/media result. Not necessarily current IRQ entry.
+  configs/pcm-period-irq-clock.json: two fixed role rounds, two nominal3s sources
+  per board,40s UART observation,0 retry; executed once each, quality FAIL/FAIL.
+  16 clock records complete; old LATE88 is not reproduced or explained. See
+  native-event-anomaly.md and source-host-job-budget.md for identities, finite
+  results, exact commands, whole-job budget, memory, failures and remaining work.
+  Host C: target test_native_period_irq_clock; ctest -R native_update_existing_IRQ_clock_
   Tools: PYTHONPATH=tools/ws63_audio python3 -m unittest test_native_event_source test_pcm_profile test_service_timing_evidence test_control_campaign
-  Tests/build do not touch devices. Actual experiment uses existing authorized
-  flash/campaign/snapshot/retirement tools; artifacts keep exact commands/logs.
+  Software tests do not access devices. Existing flash/campaign tools DO program
+  application/nRESET; snapshots/readback use their documented halt/resume or
+  passive-read scope only after retirement. No factory AT or RF in this batch.
+  Independent accounting/distribution/index replay commands are in the budget
+  document; they do not flash/reset, change raw inputs or turn quality FAIL into
+  PASS. Evidence: artifacts/ws63-audio/period-irq-clock-hardware-20261124-r1.
 
 source-slot fixed hardware receipt (2026-11-24)
   source-slot-hardware-20261124-r1 is the retained pre-UART capture rejection;

@@ -1,64 +1,43 @@
-2026-11-24 IRQ副本双SDK及有限取证冻结（此时尚未烧录）
+2026-11-24 首生效事件IRQ副本实板收尾（ff3574c7 / 冻结33535be2）
 
-ff3574c7两份SDK均exit0，各493组件路径/blob匹配该提交。实际ELF两处各一次resident
-copier调用，原TCXO计数/原厂prepare/push调用检查通过；Controller243/Host99有序
-payload与dba18b18一致。真实两SDK的完整capture CLI以Session拒绝哨兵验证全部
-准入，owner/slot/period_irq_clock均1，无USB/复位。此前helper漏传owner的r1原失败
-保持；新字段已通过统一registry，不将硬件作为CLI字段测试。
+先核HEAD/status/AGENTS及真实进程；接续既有period_view复用、prepare SRAM、source-slot
+交接，未覆盖其他改动。旧LATE88与第二笔0x25/26 lease2/origin88、parent1/installation1/
+handle1/G精确关联仍成立；旧751us install→post-push墙钟不是根因证明。
 
-node1 signed1753664B SHA 3d5db7a993b3f5f9e4826a24efd476b92dd81e288645b0f0630a46dc38496c1f；
-node2 signed1753792B SHA a72f2a67a79d4ecddc3664ae3a690acf3e36a80b01e1771122e6e0424cab55a1。
-两者实际sector应用末端均0x3dd000，FWPKG仅原RAM loader+0x230000应用段；原备份不动。
+默认OFF --native-period-irq-clock依赖原v2 cost/event-source，在原install mark0及
+push-return mark各调用一次resident ws63_native_llcp_irq_clock_read，只复制已保存
+ISR时钟。无额外radio/TCXO取钟、MMIO、分配、媒体队列、应用ISR回调或ISR打印。
+原owner/generation/lease/原厂结果和6次TCXO保持；复制有界但非零扰动。退休任务
+输出四条/板IOB_UPDATE_IRQ_CLOCK。缺行、重复、错身份/时点、旧代或无效副本失败；
+同sequence必须raw相同，不能将两处读数称为同一个当前IRQ入口。原native/质量门
+不变。typed版本1贯穿两SDK/真实CLI前置哨兵/正常capture，不用硬件试CLI字段。
 
-实际private cost120→192B、status208→280B、install3664→3736B。map组件输入
-175014→175448B(+434)，可写168444→168804B(+360)，另74B SRAM代码/只读；native
-config对象+218、session对象+216，分账符合5份72B可写status扩展，不以两份clock
-本体当总RAM。OPEN入口和2960/保留2928B，源复制656/生成528B不变，非完整峰值；
-完整IRQ/ROM/上下文/动态堆界仍未知，新固件还须实际水位与退休核对。
+已执行固定G301/T305→G305/T301各1轮，每端双代名义3s/40s观察/0retry；八段源
+首末2.988024～3.039963s。16条新记录构成8对完整目标关联，八对均为同一驻留raw
+sequence；coarse差7笔-10、1笔-9，install副本age79～137us、post-push654～890us。
+原读取墙钟2～5us。不保证是本callback的IRQ入口，不将coarse差乘125当精确准备
+余量、物理误差界或已知LATE机制。info4/node+20=1000未闭合语义，不命名提前量。
 
-当前装机仍source-slot r3 G301/T305。fresh资源/SSAP/HCI/watch静止及完整应用/代码/
-策略分发表/TCM回读匹配，CPU恢复，未中断任何实验。configs/pcm-period-irq-clock.json
-固定G301/T305→G305/T301各最多1轮、每端双代名义3s/40sUART观察/0retry；第一原
-安全/native/内容/资源/身份或新clock完整性失败后停止后续槽，不重试。保持全部
-320B/10ms/BODY/MIC/align4/EM保护、60ms/r1/2ms/credit2/PHY/slot/优先级/源串行方式。
-这是有缺口的时序取证，不是取消LATE或源性能修复；标准RF/高目标/AUTO/M0～M5不改。
-证据period-irq-clock-sdk-20261124-r1/{SDK-identity,stack-node1/audit,stack-node2/audit,
-actual-sdk-CLI-preflight}.json及layout/构建日志；hardware-r1有预检和冻结矩阵。
+本批2548原生normal，LATE/skipped/cancel/fault0；旧LATE88和cancel238原因仍未关闭。
+两轮原诊断完整性/资源/镜像门通过，PCM原质量门FAIL/FAIL：2394生成接受、1231
+正式=消费、1127补零；内容/重复/ISR错误0，TX1373 UNCONFIRMED+938收集过期+
+83 CLOCK_SAMPLE，公开HOST_LATE10。20个正常STOP尾帧均消费、retained START及
+RELEASE有证。全部已跟踪资源/消息/watch退休、credit2、CPU恢复；最终T301/G305。
+没有第三轮或额外重试，不将无复现、资源安静或记录完整写成调度/音频质量修复。
 
-2026-11-24 针对LATE88的两个既有IRQ时钟副本（软件节点，尚未上板）
+20定向实际C ASan/UBSan（LSan off）、142相关工具、两SDK/实际ELF调用审计通过。
+full尝试在/tmp配额失败，未进ctest，保留失败/清理重现元数据，不记全量通过。
+实际private状态扩展及SRAM+434/可写+360B、有限Host水位max3928/8192的分账见
+source-host-job-budget.md，不以局部值宣称完整RAM/栈或异常路径上界。
+证据period-irq-clock-hardware-20261124-r1/{hardware-closeout,hardware-accounting,
+distribution-01,distribution-02,evidence-index}.json；索引9588文件330119990B，SHA
+e9111b78c6f596e6176297d07481cf562ff2a47799915f53c2de042430a0599b。
+复现命令、实际源时长、固件身份及旧FAIL保留见预算文档；此前6861文件封存全匹配。
 
-5f58b3c0后复核HEAD/status/AGENTS与真实进程，上一轮为代码/两角色硬件/封存进展。
-本批未烧录/复位/采样，原21项无关改动不动；装机仍dba18b18，旧FAIL/LATE88保留。
-新增精确关联：LATE88=第二笔0x25/26事务的首生效origin88/lease2，同parent1/
-installation1/handle1/G；安装275us、pre-native90us、原厂255us、后验85us、push返回
-再46us，合751us墙钟。不是按邻近时间猜测，且不证明全部LATE根因。既有map/安全/
-资源检查、原厂调用及其后验证仍须保留；不重复已完成的period_view复用/SRAM迁移。
-
-具体缺证是准备入口对应的原生时钟。默认OFF --native-period-irq-clock在已有v2
-period-cost/event-source下启用：同一首生效事件的install mark0与原push返回各复制
-一次ws63_native_llcp_irq_clock_read，存入原transaction-owned cost；无额外radio/TCXO
-读取、MMIO、分配、应用回调或ISR打印。两处只是最后已记录的原生ISR读数，不保证
-是当前callback的IRQ入口。原IRQ排除/身份/代次/lease/原厂结果与6次TCXO不变，
-两个有界复制仍会扰动路径，不宣称零成本。缺副本/失败保留明确结果，不改媒体结果。
-退休任务只输出4条IOB_UPDATE_IRQ_CLOCK；phase0/1与原COST/EEQ精确身份和旧时间点
-匹配，序号相同必须raw字段相同，序号变化显式保留，不伪造同IRQ。30bit目标差仅raw
-差值，不能乘125便当作精确准备余量、物理误差界或已知根因；宽取钟记录也不变成
-可用授时。native_period_irq_clock_version1通过同一registry传入capture并双端匹配，
-缺行/重复/截断/错owner/旧代/无效副本不能判观测通过；原all-normal与质量门不放宽。
-
-实际C/core/native/scheduler组合20/20 ASan/UBSan（LSan off）通过，包含原cost12项、
-新6项normal/phase/cancel/native-error/clock-empty/clock-change、旧LATE和resident
-clock各1项；原生时钟/Controller/allocator为夹具，不是硬件。142相关工具通过。
-首次full临时构建在/tmp配额失败、未进入ctest，stdout亦截断，绝不记1673全量通过；
-仅将已确认终止的本任务2.1GiB目录移入artifacts保留，未清理其他任务。定向重建在
-持久化artifacts，源/命令/JUnit/日志在period-irq-clock-software-20261124-r2；初始工具
-5项临时写入配额错误、修正后142结果及prior-event88在r1，原失败full目录也保留。
-
-下一两SDK只加该开关，核真实驻留/调用、ABI和重复status的静态预算，不将2×32B
-当完整RAM增量。冻结新候选后按原320B/10ms/60ms/r1/2ms/credit2/PHY/slot/优先级，
-G301/T305→G305/T301各最多1轮、双代名义3s/40s观察/0retry，首安全失败结束后续槽。
-不恢复旧停测矩阵，不用纯软件延迟实板。源/Host所有权拆分、1042收集过期、逐补零/
-UNKNOWN、标准RF、校准时延、高格式低时延/AUTO及M0～M5继续未完成。
+此支线有界取证节点结束，保留probe用于后续必需协议实验。下一继续源/Host所有权
+迁移及真实时延预算，不重复同配置短测、不删除有效性检查或更改r1/cache/2ms/credit/
+PHY/slot来降低失败。标准空口、逐补零、校准E2E、安全恢复/普通SLE/长测、高格式
+低时延/AUTO及完整M0～M5仍未完成；goal ACTIVE。
 
 # First original non-normal native event witness
 
