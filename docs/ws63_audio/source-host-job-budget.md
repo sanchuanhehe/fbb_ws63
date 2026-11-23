@@ -1,3 +1,14 @@
+2026-11-24 source-slot r2真实ELF与版本化构造器审计修订（未烧录）
+
+e6114775的node1 r2已编译/链接，随后旧PCM调用审计仍要求owner直接调用
+audio_submit_before而拒绝；node2仍未开始，r2不算完整SDK通过。补显式typed
+source_slot opt-in：新build字段为1时，必须实际owner→audio_submit_source_before；
+旧默认审计仍只接受原直接公开构造器，不由符号存在猜入口或删检查。实际r2 ELF在
+新选项下114项全部通过；旧选项仍拒绝，删除真实调用边但保留callee符号也拒绝。
+共106相关工具通过。原失败及离线误选cold/pending参数的调用错误保留，不是硬件
+或媒体故障；正确重审仅为此已链接ELF的局部证据，剩余构建审计仍须新r3完整执行。
+代码语义不变，301/305仍b61c7ecf；没有烧录或新的PCM/RF验收。
+
 2026-11-24 d3346d7e首SDK编译拒绝与最小格式修订（未烧录）
 
 source-slot-sdk-20261124-r1/node1.log保存真实GCC拒绝：source.c的通知条件与无条件

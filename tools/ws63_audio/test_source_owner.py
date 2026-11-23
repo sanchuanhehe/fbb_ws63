@@ -22,6 +22,12 @@ def fixture():
 
 
 class SourceOwner(unittest.TestCase):
+    def test_public_link_audit_requires_explicit_typed_source_slot(self):
+        from build_audio import audit_pcm_session_link
+        for selection,owner in ((True,False),(1,True),('1',True),(None,True)):
+            with self.subTest(selection=selection),self.assertRaises(ValueError):
+                audit_pcm_session_link('',source_owner=owner,source_slot=selection)
+
     def test_source_slot_readback_keeps_serial_separate_from_live_borrow(self):
         from periodic_native_snapshot import source_slot_observation
         data=dict(source_owner_id=1,source_slot_serial=1,source_slot_borrows=0)
