@@ -1,3 +1,16 @@
+当前节点 2026-11-23：producer10/Host11隔离对照按故障停止，未提升默认配置。
+软件03776914/读者21bac67e/冻结1743f7b4；6C sanitizer、156工具、10读者测试、两SDK。
+ABBA仅执行3/4轮（A305/B305/B301），零补跑；第三轮G301父binding失效/T305本地STOP
+超时，未证明跨端先后或优先级因果，第四轮未执行。原质量3/3 FAIL保持。
+三轮12段源实际2.968896～3.040712s，40s仅观察；3616生成=2039 UNCONFIRMED+1557
+本地EXPIRED+2取消+18其它失败；1894正式=1894消费/1616补零，bad/duplicate0，48CRC匹配。
+故障轮复用分代history另报，不填正常phase/STOP成功；原正常review TypeError保留。
+6端资源0/credit2/worker退休/CPU恢复/整应用及SRAM/TaskCB回读吻合。B为10/11/BT1，
+A25/11/BT1；同角色A/B各630交付但方向变化，没有整体收益证据，默认OFF。
+保留B G301/node2、T305/node1故障parked，未自动恢复。详source-host-job-budget.md及
+source-ready-priority-20261123-r1/hardware-accounting.json。下一STOP/父退出源及供给预算；
+高格式低时延/AUTO/RF闭环/校准E2E/安全恢复/SLE/长测及M0～M5仍ACTIVE。
+
 当前节点 2026-11-23：生产任务就绪隔离候选（默认OFF，尚未实板）。
 实际只读TaskCB确认producer25/Host11/BT1；新增窄范围创建策略producer10/Host11，
 保留原单槽租约、实时上下文/实际优先级守卫，不动媒体/时序/credit/无线参数。

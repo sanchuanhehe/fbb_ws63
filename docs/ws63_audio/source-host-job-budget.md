@@ -2345,3 +2345,67 @@ SRAM6542B保持；这些不是完整内存/IRQ/WCET预算。签名1746688/174681
 CPU、完整应用、SRAM、ROM初始化的实际dispatch/TCM/注册槽和实际TaskCB优先级。
 不读密钥/栈，不改变Controller配置。只在冻结配置和原安全门槛全部通过后继续下一轮；
 本条是硬件就绪/实验计划，不是硬件结果。两端构建是约92s/92s离线墙钟，与PCM时长无关。
+
+## 1743f7b4冻结对照：3/4轮后按故障停止，不提升默认策略
+
+已执行A G305/T301、B G305/T301、B G301/T305；第四轮A G301/T305未执行，0retry。
+每端两段名义3s源，12个实际首末生成跨度2.968896～3.040712s；40s仅UART观察。
+前三轮原质量结果均FAIL；前两轮正常协议/原生事件/资源/镜像检查通过，不等于交付率
+通过。B两端实际TaskCB为producer10、Host11、BT1，A为25/11/1。6次应用烧写及nRESET，
+全部[0x230000,0x3db000)；309/E310/LA/外设未动，没有新增RF或校准E2E证据。
+
+同一个G305/T301映射只有A/B各1轮：
+
+| 接收角色 | A正式/消费/补零 | B正式/消费/补零 | 源due→生成入口均值 A/B（us） |
+|---|---|---|---|
+| T301 | 151/151/433 | 294/294/300 | 581.84/1217.06 |
+| G305 | 479/479/120 | 336/336/241 | 1706.75/1227.14 |
+
+两轮各630正式有效/实际消费，方向分布变化；均值并未一致下降。A/B源作业分别
+1204/1206，全部阶段计数闭合；这只是单次有限墙钟对照，缺第四轮/重复样本，不能
+证明优先级是历史等待原因、证明整体收益或形成响应/WCET保证。候选继续默认OFF。
+正常两轮8个DRAIN中7个非空，18尾帧全部消费，取消/过期0，空尾不补算覆盖。
+
+第三轮是实际故障，不是仅观测器误报：
+- G301：CHANNEL_FIRST_FAILURE site2037/result-3，对应receive_due中的parent_alive
+  检查；FIRST_PARENT reason1/dead1/binding_fault-3。`observed=255`是未走后续SED/
+  role读取的初值，不是硬件寄存器255。随后事件map保护stage10/error-10；不能把
+  这个安全状态码命名为MIC错误、错误密钥或原发信道图不一致。
+- T305：CHANNEL_FIRST_FAILURE site2281/result-8，对应既有abort(reason)入口；
+  本地STOP进入FAULT，END fault-8。G连接回调还保存断开reason16原值；本阶段未核实
+  其产生机制，不套用其他芯片/协议的reason枚举。
+- 两条是各端本地记录，未校准跨端时钟，**不确定跨端先后或谁先导致断链**。所有
+  settled原生事件正常（G635/T632），没有LATE/SKIP/CANCEL；这也不能证明父连接
+  故障原因或完整空口正常。旧CANCEL477、UNKNOWN/收集过期等仍分别保留。
+- 正常formal/timing/STOP/RELEASE契约失败，原验收器FAIL不改。退休后沿用正常记录的
+  review recipe在source_phase_budget=None处TypeError，原输出及exit1保留；总driver
+  exit2、第四轮未运行，不用该脚本异常掩盖真实故障，也不补跑或自动复位恢复。
+
+复用现有`fault_stream_observation`核对两流代次、STOP/故障边界和END累计：G收到
+55+268、消费55+268；T收到271+40、消费271+40。16个按真实代次/序号记录的正式回调
+CRC独立重算一致。正常验收器没有完整正常流结果，另列fault-stream数据，不填造正常
+phase population/STOP完成。旧v1把末代source计数与生命周期提交比较导致source_closed
+仍false，保留旧结果；既有分代history版本通过并不使正常协议通过。
+
+三轮整体记录：3616生成＝2039安全退休UNCONFIRMED＋1557本地EXPIRED＋2取消＋18其它
+本地失败；故障轮没有正常TX_OUTCOME，使用已匹配parent/session/capture/node的实际
+DWARF冻结快照对账，不借用其他轮。1894正式回调＝1894数字消费，1616补零，内容/重复
+错误0，48个有界正式CRC样本独立匹配；不是逐补零原因闭环或完整原始载荷/RF/MIC证明。
+故障后13项原生资源为0，公开池0/credit2，crypto worker删除释放，CPU恢复，整应用/
+SRAM/dispatch/TCM/注册槽及TaskCB回读吻合。仍可能发生的自动恢复未实施/未通过；
+保留B G301/node2、T305/node1在故障退休parked状态，用户允许保留，不自动恢复原应用。
+
+证据`source-ready-priority-20261123-r1/hardware-accounting.json`、各round/process/
+readback、三份原control-result和冻结观察器完整重放（逐字段相同）；6项C消毒器、
+156工具、读者10测试、双SDK与硬件分账。下一继续STOP期间父连接退出/超时的第一
+触发来源和持续供给预算；先读现有已分代证据，不把改优先级当产品修复，不改cache/
+r1/2ms/credit/PHY。本节点无第三方/新RF/校准时延/安全恢复/SLE/高配置/AUTO/长测结论，
+M0～M5仍ACTIVE。保留`.gitignore`和20个iso_probe外来文件，不纳入本任务提交。
+
+本节点证据索引`source-ready-priority-20261123-r1/evidence-index.json`：6344文件/
+527193686B，SHA256 `56c3f805675420ecd8d45d92303c6dff723bf56d818aeee164bb48a657a4c844`，
+6344/6344复核通过；只证明列举文件完整性。包含首轮只读ccache失败、AP1原pending
+假设失败、r1 SDK审计失败、第三轮真实故障及review TypeError，未改旧失败或原始UART。
+复现构建使用各manifest.driver_command.argv；正常campaign/serial_flash及只读快照
+入口仍复用正式工具，精确固定控制参数见上述Git配置，原执行recipe/命令在索引内。
+不自动重跑已停止的第4轮；后续任何新实验另冻结范围和停止条件。
