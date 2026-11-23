@@ -1,6 +1,9 @@
 #ifndef AUDIO_PCM_ENDPOINT_H
 #define AUDIO_PCM_ENDPOINT_H
 #include "ws63_audio.h"
+#if defined(WS63_AUDIO_PCM_SOURCE_OWNER) && (!defined(WS63_AUDIO_PCM_RELAY_SOURCE) || !defined(WS63_AUDIO_PCM_BODY_PERIODIC) || defined(WS63_AUDIO_PCM_GPIO_TRACE))
+#error "Source owner first integration requires the serialized periodic relay; GPIO markers need their own exact boundary integration"
+#endif
 #if defined(WS63_AUDIO_PCM_RELAY_SOURCE) && (!defined(WS63_AUDIO_PCM_SOURCE_PRIORITY) || !defined(WS63_AUDIO_PCM_SOURCE_JOBS) || !defined(WS63_AUDIO_PCM_POST_PHASES))
 #error "Relay PCM endpoint requires the guarded priority/submit/Host job pipeline"
 #endif

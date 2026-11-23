@@ -71,6 +71,12 @@ audio_result ws63_native_deadline_future(long owner,uint32_t generation,uint32_t
 static void interrupt_generation(void)
 {
     if(!close_on_generation)return;
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    if(close_on_generation==2) {
+        close_on_generation=0;
+        assert(ws63_native_work_stop()==AUDIO_E_BUSY);return;
+    }
+#endif
     close_on_generation=0;
     assert(task_id==11 && endpoint.relay_running && !irq);
     task_id=15;assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK);task_id=11;

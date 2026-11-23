@@ -2,6 +2,9 @@
 #include "ws63_pcm_gpio.h"
 #endif
 #include "audio_pcm_endpoint.h"
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+#include "audio_pcm_source.h"
+#endif
 #include "audio_zero_trace.h"
 #include "audio_distribution_report.h"
 #include "audio_pcm_pattern.h"
@@ -240,6 +243,11 @@ typedef struct {
 #endif
     uint64_t source_alignment_deadline,source_producer_us;
     unsigned source_alignment_pending,source_origin_wait;
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    uint32_t source_lease;
+    audio_pcm_source_status source_status;
+    audio_result source_status_result;
+#endif
     uint32_t next,submitted,skipped,rejected,received,bad,duplicates,sent,tx_error,consumed,zero,irq;
 #ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
     /* Content-valid formal PCM callbacks, using the existing clock read inside
@@ -342,6 +350,11 @@ static void endpoint_fault_set(audio_result result,unsigned line)
  * guards exclude reentry; audio_submit copies before returning. Never retained
  * by native TX, ISR or report snapshots; no per-frame heap or640B stack frame. */
 static uint8_t endpoint_pcm[AUDIO_MAX_SDU];
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+/* One boot-lifetime source owner; endpoint/rearm/report copies never copy or
+ * reset it. First integration retains the original serialized work borrow. */
+static audio_pcm_source source_owner;
+#endif
 /* Shared by serialized Host report/rearm and bounded source-reject sampling,
  * never a callback. No automatic audio_stats copy on the shared Host stack. */
 static audio_stats endpoint_stats;
@@ -589,6 +602,10 @@ static struct {
     pcm_source_run source_run;
     pcm_source_alignment alignment;
     pcm_cycle_core core; /* explicit per-START/STOP delta, unlike old CYCLE */
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    audio_pcm_source_status source_status;
+    audio_result source_status_result;
+#endif
 #ifdef WS63_AUDIO_SOURCE_DISTRIBUTION
     ws63_source_distribution source_distribution;
     audio_result source_distribution_result;
@@ -747,6 +764,13 @@ static uint32_t offset(unsigned node)
 #endif
     return base;
 }
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+static audio_result source_owner_admit(void *unused)
+{
+    (void)unused;
+    return ws63_native_work_producer_owned() && !endpoint.fault?AUDIO_OK:AUDIO_E_CANCELLED;
+}
+#endif
 #ifdef WS63_AUDIO_PCM_PENDING_START_RX
 static __attribute__((noinline)) audio_result pending_start_receive(uint32_t *generation,uint64_t *due)
 {
@@ -873,8 +897,20 @@ static void source_due_cancel(void)
     }
 }
 #endif
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+static __attribute__((noinline)) void source_run_closed(uint32_t kind)
+#else
 static void source_run_closed(uint32_t kind)
+#endif
 {
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    if(endpoint.source_lease) {
+        endpoint.source_status_result=audio_pcm_source_stop(&source_owner,endpoint.source_lease);
+        if(endpoint.source_status_result==AUDIO_OK)
+            endpoint.source_status_result=audio_pcm_source_read(&source_owner,&endpoint.source_status);
+        if(endpoint.source_status_result!=AUDIO_OK)endpoint_fault_set(endpoint.source_status_result,__LINE__);
+    }
+#endif
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
     source_due_cancel();
 #endif
@@ -913,7 +949,13 @@ static int validate(const uint8_t *p,uint16_t n,uint32_t *frame)
     if(!p || n!=endpoint.format.sdu_bytes)return 0;
     return audio_pcm_ramp_identify(&endpoint.format,offset(3-endpoint.node),p,n,frame)==AUDIO_OK;
 }
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+/* Retained pure-generator comparator for the endpoint fixture. The actual
+ * owner path below never calls it; section GC removes it from owner firmware. */
+static __attribute__((unused)) audio_result source_pcm_frame(uint32_t index)
+#else
 static audio_result source_pcm_frame(uint32_t index)
+#endif
 {
     audio_pcm_layout p;
     audio_result r=audio_pcm_measure_layout(&endpoint.format,&p);if(r!=AUDIO_OK)return r;
@@ -1165,6 +1207,10 @@ static void event_inner(const audio_event *e)
         cycles[completed_cycles].end=uapi_tcxo_get_us();
         cycles[completed_cycles].source_run=endpoint.source_run;
         cycles[completed_cycles].alignment=endpoint.alignment;
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+        cycles[completed_cycles].source_status=endpoint.source_status;
+        cycles[completed_cycles].source_status_result=endpoint.source_status_result;
+#endif
         cycles[completed_cycles].stop_status=endpoint.stop_status;
         cycles[completed_cycles].stop_failure=endpoint.stop_failure;
 #ifdef WS63_AUDIO_PCM_STOP_SLOW_NODE
@@ -1482,6 +1528,10 @@ audio_result audio_pcm_endpoint_init_format(audio_context *context,unsigned node
     if(audio_pool_capacity()!=AUDIO_MAX_SDU)return AUDIO_E_DATA;
     audio_result r=audio_pcm_validate(format);if(r!=AUDIO_OK)return r;
     if(SOURCE_DURATION_US%format->interval_us)return AUDIO_E_UNSUPPORTED;
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    r=audio_pcm_source_init(&source_owner,context,endpoint_pcm,sizeof(endpoint_pcm));
+    if(r!=AUDIO_OK)return r;
+#endif
     endpoint.context=context;endpoint.node=node;endpoint.session=1;endpoint.format=*format;
     osal_printk("[AUDIOPCM] STORAGE %s tx_slots=%u rx_slots=%u capability=%s irq=0\r\n",
         AUDIO_POOL_PROFILE,AUDIO_TX_SLOTS,AUDIO_RX_SLOTS,AUDIO_PCM_CAP_PROFILE);
@@ -1490,6 +1540,9 @@ audio_result audio_pcm_endpoint_init_format(audio_context *context,unsigned node
     osal_printk("[AUDIOPCM] " WS63_TX_STORAGE_BOOT " irq=0\r\n");
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
     osal_printk("[AUDIOPCM] RELAY_SOURCE_POLICY version=1 source_job=2 owner=existing-relay-slot host=native-RX-TX-sink-timer pool=existing-public-copy irq=0\r\n");
+#endif
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    osal_printk("[AUDIOPCM] SOURCE_OWNER_POLICY version=1 mode=serialized-relay scratch=existing-endpoint public_copy=1 lease=monotonic native_retirement=separate irq=0\r\n");
 #endif
 #ifdef WS63_AUDIO_PCM_TX_BLOCK_START
     osal_printk("[AUDIOPCM] PCM_TX_FRAME_START version=1 allocator_headroom=2 frame_headroom=0 body_header=3 restore=1 experimental=1 irq=0\r\n");
@@ -1704,6 +1757,13 @@ static __attribute__((noinline)) void report_cycle_time(const char *prefix,unsig
     const pcm_source_run *r=&cycles[index].source_run;
     const pcm_cycle_core *c=&cycles[index].core;
     source_alignment_report(prefix,cycles[index].parent,cycles[index].session,index,&cycles[index].alignment);
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    const audio_pcm_source_status *owner=&cycles[index].source_status;
+    osal_printk("[%s] SOURCE_OWNER_CYCLE version=1 index=%u parent=%u generation=%u result=%d lease=%u active=%u busy=%u next=%u attempts=%u generated=%u accepted=%u rejected=%u skipped=%u scope=source-owner-not-native-retirement irq=0\r\n",
+        prefix,index,cycles[index].parent,cycles[index].generation,cycles[index].source_status_result,
+        owner->lease,owner->active,owner->busy,owner->next,owner->attempts,owner->generated,
+        owner->accepted,owner->rejected,owner->skipped);
+#endif
 #ifdef WS63_AUDIO_PCM_BODY_RESTART
     if(!index)osal_printk("[%s] BODY_RESTART version=1 parent=%u completed=%u expected=2 body_bytes=323 pcm_bytes=320 period_us=10000 scope=retained-ISO-two-media-generations irq=0\r\n",prefix,cycles[index].parent,completed_cycles);
 #endif
@@ -2445,6 +2505,17 @@ static __attribute__((noinline)) audio_result source_alignment_poll(uint64_t *no
     }
     if(s->decision!=AUDIO_OK)return s->decision;
     endpoint.origin=s->origin_us;endpoint.source_producer_us=s->producer_us;
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    uint64_t duration=SOURCE_DURATION_US+(endpoint.node==1?0:UINT64_C(7000000));
+    if(endpoint.origin>UINT64_MAX-duration)return AUDIO_E_RESOURCE;
+    audio_pcm_source_config config={.stream=endpoint.tx,.format=endpoint.format,.origin_us=endpoint.origin,
+        .end_us=endpoint.origin+duration,.first_sample=offset(endpoint.node),.pattern=AUDIO_PCM_RAMP,
+        .admit=source_owner_admit};
+    audio_result owner=audio_pcm_source_start(&source_owner,&config,&endpoint.source_lease);
+    if(owner!=AUDIO_OK)return owner;
+    endpoint.source_status_result=audio_pcm_source_read(&source_owner,&endpoint.source_status);
+    if(endpoint.source_status_result!=AUDIO_OK)return endpoint.source_status_result;
+#endif
     endpoint.source_alignment_pending=0;
 #if WS63_AUDIO_PCM_MULTI_CYCLES
     cycles[completed_cycles].origin=endpoint.origin;endpoint.last_poll=endpoint.origin;
@@ -2537,10 +2608,29 @@ static inline __attribute__((always_inline)) audio_result source_generate(uint32
     if(phase>endpoint.phase_max)endpoint.phase_max=phase;
     ++endpoint.source_attempts;
     endpoint.skipped+=index-endpoint.next;endpoint.next=index+1;
-    uint32_t ticket=0;uint16_t bytes=endpoint.format.sdu_bytes;
+    uint32_t ticket=0;
+#ifndef WS63_AUDIO_PCM_SOURCE_OWNER
+    uint16_t bytes=endpoint.format.sdu_bytes;
+#endif
 #if defined(WS63_AUDIO_PCM_GPIO_TRACE) || defined(WS63_AUDIO_PCM_POST_PHASES)
     uint64_t generate_enter=uapi_tcxo_get_us();
 #endif
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    audio_pcm_source_record source={0};
+    audio_result r=audio_pcm_source_poll_observed(&source_owner,endpoint.source_lease,endpoint.origin+elapsed,&source);
+    if(source.lease!=endpoint.source_lease || source.index!=index || source.skipped!=missed) {
+        endpoint_fault_set(r!=AUDIO_OK?r:AUDIO_E_DATA,__LINE__);return endpoint.fault;
+    }
+    ticket=source.ticket;
+    uint64_t generate_done=source.generated_us;
+    uint64_t submit_before=source.submit_us?source.submit_us:source.returned_us;
+    uint64_t scheduled=source.scheduled_us;
+    if(source.generated)source_run_generated(index,generate_done);
+#ifdef WS63_AUDIO_PCM_POST_PHASES
+    uint64_t submit_enter=source.submit_called?source.submit_us:0;
+    int submit_called=source.submit_called;
+#endif
+#else
     audio_result r=source_pcm_frame(index);
     uint64_t generate_done=uapi_tcxo_get_us();
     if(r==AUDIO_OK)source_run_generated(index,generate_done);
@@ -2574,6 +2664,7 @@ static inline __attribute__((always_inline)) audio_result source_generate(uint32
 #endif
         r=audio_submit_before(endpoint.context,endpoint.tx,endpoint_pcm,bytes,generate_done,scheduled+100000u,&ticket);
     }
+#endif /* SOURCE_OWNER: one source owner or the retained original generator */
 #if defined(WS63_AUDIO_PCM_POST_PHASES) && !defined(WS63_AUDIO_PCM_RELAY_SOURCE)
     /* Bookkeeping stays outside the generation/API bracket; a skipped
      * submit is distinct from an API call returning an error. */

@@ -1,4 +1,20 @@
-2026-11-23 PCM源所有权（尚未接活动固件）
+2026-11-24 source owner actual serialized-relay integration (default OFF)
+  Add --pcm-source-owner to the exact retained normal-STOP/PSK4M BODY recipe.
+  Same pending borrow, priorities, PCM/radio/deadlines/credit; not concurrency
+  or performance proof. SOURCE_OWNER_POLICY/CYCLEv1 are cold task records.
+  Build marker + actual sized call-site checks require owner generation/public
+  copy, live alignment, close/read and the retained work admission guard.
+  Paired owner revisions must match; formal BODY accounting validates monotonic
+  leases and per-cycle source/copied/declined/skipped deltas independently of TX
+  retirement and peer delivery. No missing-evidence waiver.
+  Test: test_host.py NEW --sanitize; PYTHONPATH=tools/ws63_audio python3 -m unittest
+  test_source_owner test_relay_source test_body_restart_evidence test_source_distribution_evidence
+  test_normal_stop test_rx_wake_drain. Builds/tests do not flash/reset devices.
+  Source/RAM owner and the next exact-parameter hardware gate are documented in
+  docs/ws63_audio/source-host-job-budget.md. Prior inactive-module result below
+  remains historical; full1667 model success is not SDK/radio acceptance.
+
+2026-11-23 PCM源所有权（历史：当时尚未接活动固件）
   复用 test_host.py NEW --sanitize；依赖CMake/Clang/Python，输出源码快照、命令、
   构建日志和JUnit到artifacts/ws63-audio/NEW，不烧录/复位/修改设备。
   independent_pcm_producer_public_core_interleaving运行实际audio_core/PCM生成器，

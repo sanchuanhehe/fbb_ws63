@@ -1,3 +1,10 @@
+2026-11-24 接续64a8770a：默认OFF --pcm-source-owner已接真实串行relay/正常STOP，
+不放开pending借用、不改参数或优先级，尚不是并发/性能优化完成。冻结源配置、沿原
+index/nominal截止提交，保留提交前work门闩，退休后逐lease计数；正式读者不得忽略
+缺失/混合owner证据。10定向/1667全量主机通过，SDK及硬件待冻结。下一两角色各1轮、
+双代3s/观察40s/0retry，以正式回调、消费及资源分别验收，保留全部原FAIL/goal ACTIVE。
+详source-host-job-budget.md及source-owner-integration-software-20261124-r1。
+
 2026-11-23～24 PCM源所有权首个实现节点69c01e0a，接续fd5aeadb；goal仍ACTIVE。
 core/audio_pcm_source通过原公开复制API生成/提交，冻结format/绝对轴，scratch由调用者
 提供，同core lock保护lease/取消，不增加PCM池/credit/原生入口。实际core交错测试

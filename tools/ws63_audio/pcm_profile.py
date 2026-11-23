@@ -531,6 +531,9 @@ def periodic_body_capture_profile(expected,*,coupler_rf=False):
         raise ValueError('two authorized explicit periodic BODY capture builds required')
     if any(type(b.get('node')) is not int for b in expected.values()) or sorted(b['node'] for b in expected.values())!=[1,2]:
         raise ValueError('distinct typed application nodes1/2 required')
+    from relay_source_evidence import owner_policy
+    if len({owner_policy(b) for b in expected.values()})!=1:
+        raise ValueError('matching typed PCM source owners required')
     for b in expected.values():
         p=periodic_body_profile(dict(b,control_node=b['node']))
         if (p['journal_version']!=1 or b.get('pcm_secure_experiment') is not True or

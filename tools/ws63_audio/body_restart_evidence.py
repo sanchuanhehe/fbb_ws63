@@ -38,6 +38,9 @@ def observation(data,build,node):
         raise ValueError('explicit typed retained BODY restart and node required')
     timing=cycle_time_observation(data,2,receive_budget=True,semantics_version=2)
     windows=timing['records']['CYCLE_TIME']
+    from relay_source_evidence import owner_observation,owner_policy
+    owner_version=owner_policy(build)
+    owner=owner_observation(data,windows,owner_version)
     samples=cycle_sample_observation(data,node,windows)
     native=cycle_native_observation(data,windows)
     retained=retained_observation(data,1,windows)
@@ -107,6 +110,7 @@ def observation(data,build,node):
     checks['held_first_entry']=held_first['observation_pass']
     if reject_archive:checks['stopped_tx_reject_archive']=reject_archive['observation_pass']
     if distribution:checks['source_distribution']=distribution['observation_pass']
+    if owner_version or not owner['observation_pass']:checks['source_owner']=owner['observation_pass']
     if core_entry:checks['source_core_entry']=core_entry['observation_pass']
     if not dispatch['observation_pass']:checks['source_core_dispatch']=False
     if public_rejections:checks['public_source_rejection_records']=public_rejections['pass']
@@ -123,6 +127,7 @@ def observation(data,build,node):
         **({'stopped_tx_reject_archive':reject_archive} if reject_archive else {}),
         **({'source_distribution':distribution} if distribution else {}),
         **({'source_core_entry':core_entry} if core_entry else {}),
+        **({'source_owner':owner} if owner_version or not owner['observation_pass'] else {}),
         **({'source_core_dispatch':dispatch} if dispatch_version else {}),
         **({'public_source_rejection_version':1,'public_source_rejections':public_rejections}
             if public_rejections else {}),

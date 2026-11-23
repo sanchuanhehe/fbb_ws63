@@ -82,6 +82,13 @@ audio_result audio_pcm_source_poll(audio_pcm_source *s,uint32_t lease,audio_pcm_
     audio_context *c=s->context;
     if(c->backend.in_isr(c->backend.user))return AUDIO_E_CONTEXT;
     uint64_t now=c->backend.now_us(c->backend.user);
+    return audio_pcm_source_poll_observed(s,lease,now,out);
+}
+audio_result audio_pcm_source_poll_observed(audio_pcm_source *s,uint32_t lease,uint64_t now,audio_pcm_source_record *out)
+{
+    if(!s || !s->context || !lease || !output_ok(s,out,sizeof(*out)))return AUDIO_E_ARGUMENT;
+    audio_context *c=s->context;
+    if(c->backend.in_isr(c->backend.user))return AUDIO_E_CONTEXT;
     uintptr_t key=c->backend.lock(c->backend.user);audio_result r=AUDIO_OK;
     if(lease!=s->status.lease)r=AUDIO_E_STALE;
     else if(s->status.busy)r=AUDIO_E_BUSY;
@@ -118,6 +125,7 @@ audio_result audio_pcm_source_poll(audio_pcm_source *s,uint32_t lease,audio_pcm_
         key=c->backend.lock(c->backend.user);
         if(!s->status.active)r=AUDIO_E_CANCELLED;
         c->backend.unlock(c->backend.user,key);
+        if(r==AUDIO_OK && s->config.admit)r=s->config.admit(s->config.admit_user);
         if(r==AUDIO_OK) {
             record.submit_called=1;
             r=audio_submit_before(c,s->config.stream,s->scratch,s->config.format.sdu_bytes,

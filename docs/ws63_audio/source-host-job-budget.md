@@ -1,4 +1,35 @@
-2026-11-23～24 接续 fd5aeadb：PCM 源所有权首个实现节点（未接运行入口）
+2026-11-24 接续64a8770a：源 owner 已接实际串行 relay（SDK/硬件待冻结）
+
+默认OFF --pcm-source-owner，只允许原 normal STOP/PSK4M periodic BODY；保留原
+Host11/relay25、pending借用、320B/10ms、cache/r1/2ms/credit/PHY/时隙。它尚未打开
+并发源，不以这一步宣称排队/吞吐改善。其作用是让已验证 owner 真正接到运行入口，
+为后续移交端点统计而去除共享巨型端点状态提供可实板验证的过渡。
+
+audio_pcm_endpoint_init_format 初始化一次静态 owner；source_alignment_poll 只在
+真实源时间参考通过后发布冻结配置（含原 generation 偏移的 ramp 起点）。生成使用
+audio_pcm_source_poll_observed 复用 relay 已采 TCXO 的原 index 决定，防止新增取钟
+将预先选定帧改成下一帧；完成/公开提交继续读新时钟、重查状态、沿原 nominal+100ms
+截止。source_owner_admit 在提交前保留原 work 借用/fault检查，任务上下文、core锁外，
+不是应用回调或新 native入口。STOP/故障/REARM 的原 source_run_closed 关闭 owner、
+确认busy清零并冻结状态；原public/native STOP/RELEASE/credit静止仍各自必需。
+原source_pcm_frame仅为保留对照；owner生产路径不调用它，不增加另一套IOB提交。
+
+SOURCE_OWNER_POLICY/CYCLE version1只在启动/退休报告输出。每次START的lease严格
+增加，计数与CYCLE_SOURCE和累积CYCLE的差值对账；generated、copied、declined和skipped
+分开。active/busy归零不等于native退休或应用交付。现有source-job v2仍适用，因为
+producer仍在Host入队前完成；没有伪造并发版时序。正式BODY读者按manifest版本校验，
+版本缺失/混合、丢行、重置lease、未静止或计数不符均失败，保留其他正式交付事实。
+
+实际endpoint+owner+public core+work桥接定向10/10通过；完整1667/1667 ASan/UBSan
+模型通过（LSan关闭）。其中9个新端点场景均使用独立进程的首次初始化，未为通过而
+重置owner；覆盖两节点、取消Host item、STOP后再次START同路径/lease2、陈旧代次、
+原截止过期、credit耗尽后退休恢复、生成中public STOP及work撤销的提交保护。
+相关Python工具回归结果与命令在source-owner-integration-software-20261124-r1；
+保留初次夹具main宏冲突/跨boot重用拒绝的失败，不算生产或硬件失败。
+下一步先构建两份精确候选并审计实际调用、栈和镜像，再冻结两G/T映射各1轮、每端
+两段名义3s源/40s观察/0retry。当前新硬件0；原b906两轮总FAIL及M0～M5全部未完成。
+
+2026-11-23～24 接续 fd5aeadb：PCM 源所有权首个实现节点（历史：当时未接入口）
 
 实现提交69c01e0a3b03132b234d1d8ca1a4b29588d45b85。三阶段证据统一封存于r3的
 evidence-index.json：1539文件/24716539字节，SHA-256

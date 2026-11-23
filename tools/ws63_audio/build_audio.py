@@ -699,7 +699,7 @@ def ssap_handoff_link(assembly):
     return dict(version=1,scope='actual linked original TM/SSAP consumers and deferred repost; not runtime ownership or media acceptance',checks=checks)
 
 
-def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False,secure=False,service_timing=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,cold_control=False,pending_start=False,start_hold=False,hold_selected=False,pending_tail=False,*,media_update=False,stop_cancel=False,stop_slow=False,body_transport=False,body_periodic=False,symbols=None,ready_project=False,relay_source=False,rx_clock_trace=False,rx_clock_budget=False,rx_controller=False,direct_shape=False):
+def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False,secure=False,service_timing=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,cold_control=False,pending_start=False,start_hold=False,hold_selected=False,pending_tail=False,*,media_update=False,stop_cancel=False,stop_slow=False,body_transport=False,body_periodic=False,symbols=None,ready_project=False,relay_source=False,rx_clock_trace=False,rx_clock_budget=False,rx_controller=False,direct_shape=False,source_owner=False):
     """Require boot, public API and owning Host-worker call edges, not just symbols."""
     edges={
         'boot_selects_policy':('audio_task','audio_ws63_init_policy'),
@@ -839,6 +839,17 @@ def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,pla
         del edges['preparation_can_request_real_update']
         del edges['manager_dispatches_sdk_request']
         edges['preparation_requires_private_security']=('audio_service_session_parent_prepare','ws63_parent_crypto_ready')
+    if type(source_owner) is not bool or source_owner and not relay_source:
+        raise ValueError('explicit serialized relay source-owner selection required')
+    if source_owner:
+        edges['endpoint_submits_public_pcm']=('audio_pcm_endpoint_produce','audio_pcm_source_poll_observed')
+        edges.update(source_owner_public_copy=('audio_pcm_source_poll_observed','audio_submit_before'),
+            source_owner_actual_generator=('audio_pcm_source_poll_observed','audio_pcm_generate_frame'),
+            source_owner_initialized=('audio_pcm_endpoint_init_format','audio_pcm_source_init'),
+            source_owner_live_alignment=('source_alignment_poll','audio_pcm_source_start'),
+            source_owner_closes_before_reuse=('source_run_closed','audio_pcm_source_stop'),
+            source_owner_stop_snapshot=('source_run_closed','audio_pcm_source_read'),
+            source_owner_preserves_borrow_guard=('source_owner_admit','ws63_native_work_producer_owned'))
     edges['deadline_reads_public_playout']=('arm_stream_deadline','audio_backend_next_playout')
     if receive_budget:
         edges.update(receive_budget_validation=('audio_backend_receive','audio_receive_clock_check'),
@@ -1140,6 +1151,7 @@ def main():
     p.add_argument('--pcm-post-tx-cost',action='store_true',help='first4 marked source post-TX IRQ/task observation using existing collector, no media outcome change')
     p.add_argument('--pcm-source-handoff',action='store_true',help='isolated retained BODY: after source/flush/rearm return existing Host slot and resume controls on its next event; no new task/queue/timer')
     p.add_argument('--pcm-relay-source',action='store_true',help='retained BODY: existing relay produces pure PCM into the public fixed pool under the work-slot lease; v2 producer/Host total timing, same native/STOP/deadline owners')
+    p.add_argument('--pcm-source-owner',action='store_true',help='default OFF: actual leased PCM generator on the original serialized relay; same public copying API, deadline and native owners; not concurrent scheduling proof')
     p.add_argument('--pcm-source-priority',action='store_true',help='isolated pre-TX BODY: one already-due absolute source poll/flush before bulk controls; same guarded producer, no second source call in that Host callback')
     p.add_argument('--pcm-host-continuation',action='store_true',help='isolated retained relay BODY: one already-notified urgent native Host tail per relay publication; scalar stale-event identity, no producer or ISR app work')
     p.add_argument('--pcm-body-control-service',action='store_true',help='isolated source-priority BODY: guarded already-held SDU delivery after LLCP and auth; no native ingress, source, new deadline or queue')
@@ -1209,6 +1221,7 @@ def main():
             'service_channel','pcm_session','startup_policy','iob_open_lead_events','parent_timeout_ms','pcm_duration_ms',
             'pcm_idle_timeout','pcm_source_slack','pcm_source_trace_defer','pcm_defer_source_arm','pcm_publish_atomic','pcm_tx_controller_first','pcm_internal_handoff','pcm_prepared_tx_first','pcm_body_periodic','pcm_body_due_first','pcm_stop_cancel','pcm_normal_stop','pcm_client_radio_role','pcm_host_continuation','pcm_controller_clock_capture','pcm_controller_clock_use','pcm_relay_source','pcm_post_tx_cost','pcm_source_handoff','pcm_restart','pcm_tx_checked_copy','pcm_rx_checked_copy','pcm_body_transport','pcm_secure','parent_fresh_pair','pcm_layout_capture','pcm_tx_envelope','pcm_rx_envelope','pcm_rx_entry','pcm_crypto_identity_cache','pcm_post_phases','pcm_body_task_service','pcm_tx_block_start','pcm_rx_admission_trace','pcm_body_host_budget_us','pcm_pre_tx_ingress','pcm_tx_native_frontier','pcm_source_priority','pcm_body_control_service','pcm_tx_irq_cost','pcm_ready_project','pcm_host_stages','pcm_host_history'}
         allowed.add('pcm_tx_mcs')
+        allowed.add('pcm_source_owner')
         allowed.add('pcm_fault_live')
         allowed.add('native_event_source')
         allowed.add('native_period_cost')
@@ -1379,6 +1392,10 @@ def main():
         p.error('--pcm-post-tx-cost requires exact retained source handoff and existing TX IRQ cost')
     if a.pcm_relay_source and not (a.pcm_source_handoff and a.pcm_post_tx_cost and a.pcm_body_restart):
         p.error('--pcm-relay-source requires the exact retained source-handoff/post-TX baseline and v2 source timing')
+    if a.pcm_source_owner and not (a.pcm_relay_source and a.pcm_body_psk4m and a.pcm_normal_stop and not any((
+            a.pcm_gpio_trace,a.pcm_relay_ready_priority,a.pcm_host_continuation,a.pcm_internal_handoff,
+            a.pcm_defer_source_arm,a.pcm_publish_atomic,a.pcm_tx_controller_first,a.pcm_idle_timeout))):
+        p.error('--pcm-source-owner requires unchanged serialized relay/normal STOP/PSK4M and excludes GPIO/priority/continuation/other scheduling experiments')
     a.pcm_retained_restart=bool(a.pcm_secure and a.pcm_restart and not a.pcm_timed_restart)
     if a.pcm_retained_restart and not a.pcm_body_restart and (not a.parent_fresh_pair or a.pcm_duration_ms!=1000 or
         a.startup_policy!='ready-gate' or not (a.control_node and a.service_channel and a.service_db and a.service_properties and a.service_config) or any((
@@ -1640,6 +1657,7 @@ def main():
     env['WS63_AUDIO_PCM_BODY_DUE_FIRST']=str(int(a.pcm_body_due_first))
     env['WS63_AUDIO_PCM_CLIENT_RADIO_ROLE']=str({'G':1,'T':2}.get(a.pcm_client_radio_role,0))
     env['WS63_AUDIO_PCM_RELAY_SOURCE']=str(int(a.pcm_relay_source))
+    env['WS63_AUDIO_PCM_SOURCE_OWNER']=str(int(a.pcm_source_owner))
     env['WS63_AUDIO_PCM_SOURCE_PRIORITY']=str(int(a.pcm_source_priority))
     env['WS63_AUDIO_PCM_BODY_CONTROL_SERVICE']=str(int(a.pcm_body_control_service))
     env['WS63_AUDIO_PCM_TX_BLOCK_START']=str(int(a.pcm_tx_block_start))
@@ -1831,6 +1849,8 @@ def main():
         raise RuntimeError('Source handoff marker/selection mismatch')
     if (b'RELAY_SOURCE_POLICY version=1' in raw.read_bytes())!=a.pcm_relay_source:
         raise RuntimeError('Relay source marker/selection mismatch')
+    if (b'SOURCE_OWNER_POLICY version=1' in raw.read_bytes())!=a.pcm_source_owner:
+        raise RuntimeError('PCM source owner marker/selection mismatch')
     if (b'SOURCE_PARTIAL_SCOPE version=1' in raw.read_bytes())!=a.pcm_relay_source:
         raise RuntimeError('Partial source marker/selection mismatch')
     for job_version in (1,2):
@@ -2391,7 +2411,7 @@ def main():
         (out/'receive-admission-link-audit.json').write_text(json.dumps(linked_receive_admission(disassembly,out,a.pcm_due_priority,revision=2,cold_control=a.pcm_cold_control),indent=2)+'\n')
         (out/'rx-notification-link-audit.json').write_text(json.dumps(linked_rx_notification(disassembly),indent=2)+'\n')
         if not a.device_discovery and not a.peer_discovery:
-            (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,a.pcm_cold_control,a.pcm_pending_start_rx,bool(a.pcm_start_hold_node),a.pcm_start_hold_node==a.control_node,a.pcm_due_after_source,media_update=a.iob_media_update,stop_cancel=a.pcm_stop_cancel,stop_slow=bool(a.pcm_stop_sink_node),body_transport=a.pcm_body_transport,body_periodic=a.pcm_body_periodic,symbols=nm,ready_project=a.pcm_ready_project,relay_source=a.pcm_relay_source,rx_clock_trace=a.pcm_rx_clock_trace,rx_clock_budget=a.pcm_rx_clock_budget,rx_controller=a.pcm_rx_controller_clock,direct_shape=True),indent=2)+'\n')
+            (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,a.pcm_cold_control,a.pcm_pending_start_rx,bool(a.pcm_start_hold_node),a.pcm_start_hold_node==a.control_node,a.pcm_due_after_source,media_update=a.iob_media_update,stop_cancel=a.pcm_stop_cancel,stop_slow=bool(a.pcm_stop_sink_node),body_transport=a.pcm_body_transport,body_periodic=a.pcm_body_periodic,symbols=nm,ready_project=a.pcm_ready_project,relay_source=a.pcm_relay_source,rx_clock_trace=a.pcm_rx_clock_trace,rx_clock_budget=a.pcm_rx_clock_budget,rx_controller=a.pcm_rx_controller_clock,direct_shape=True,source_owner=a.pcm_source_owner),indent=2)+'\n')
         if a.pcm_baseline_journal or a.pcm_body_periodic:
             journal_audit='body-periodic-control-journal-link-audit.json' if a.pcm_body_periodic else 'baseline-journal-link-audit.json'
             (out/journal_audit).write_text(json.dumps(baseline_journal_link(disassembly,body_periodic=a.pcm_body_periodic),indent=2)+'\n')
@@ -2537,14 +2557,14 @@ def main():
             (out/'source-handoff-link-audit.json').write_text(json.dumps(linked(disassembly,out,internal=a.pcm_internal_handoff),indent=2)+'\n')
         if a.pcm_relay_source:
             from relay_source_evidence import linked as relay_linked
-            (out/'relay-source-link-audit.json').write_text(json.dumps(relay_linked(disassembly,out),indent=2)+'\n')
+            (out/'relay-source-link-audit.json').write_text(json.dumps(relay_linked(disassembly,out,source_owner=a.pcm_source_owner),indent=2)+'\n')
             if a.pcm_source_jobs and a.pcm_service_timing:
                 from relay_source_evidence import release_linked
                 if b'SOURCE_RELEASE version=%u ' not in raw.read_bytes():
                     raise RuntimeError('linked source release metadata missing')
                 if a.pcm_tx_irq_cost and b'SOURCE_ARM version=1 ' not in raw.read_bytes():
                     raise RuntimeError('linked same-token timer arm metadata missing')
-                (out/'source-release-link-audit.json').write_text(json.dumps(release_linked(disassembly,out,irq_entry=a.pcm_tx_irq_cost,arm=a.pcm_tx_irq_cost),indent=2)+'\n')
+                (out/'source-release-link-audit.json').write_text(json.dumps(release_linked(disassembly,out,irq_entry=a.pcm_tx_irq_cost,arm=a.pcm_tx_irq_cost,source_owner=a.pcm_source_owner),indent=2)+'\n')
         if a.pcm_post_tx_cost:
             from post_tx_cost_evidence import linked
             (out/'post-tx-cost-link-audit.json').write_text(json.dumps(linked(disassembly,out),indent=2)+'\n')
@@ -2697,6 +2717,7 @@ def main():
         'pcm_post_tx_cost_version':int(a.pcm_post_tx_cost),
         'pcm_source_handoff_version':int(a.pcm_source_handoff),
         'pcm_relay_source_version':int(a.pcm_relay_source),
+        'pcm_source_owner_version':int(a.pcm_source_owner),
         'pcm_source_due_diag_version':int(a.pcm_relay_source),
         'pcm_source_release_version':(2 if a.pcm_tx_irq_cost else 1) if a.pcm_relay_source and a.pcm_source_jobs and a.pcm_service_timing else 0,
         'pcm_source_arm_version':1 if a.pcm_tx_irq_cost and a.pcm_relay_source and a.pcm_source_jobs and a.pcm_service_timing else 0,

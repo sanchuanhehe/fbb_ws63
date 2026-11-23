@@ -3,7 +3,7 @@
 #include "ws63_audio.h"
 
 /* Task producer for the existing public copying API. No native/Host poll,
- * PCM queue, heap, timer, callback or protocol owner. One producer owns scratch;
+ * PCM queue, heap, timer, application callback or protocol owner. One producer owns scratch;
  * lifecycle is serialized by the SAME core lock. Caller must retain both core
  * and scratch until stop returns OK. A BUSY stop closes new attempt admission
  * but an already claimed attempt may be entering the public copy. It cannot
@@ -18,6 +18,11 @@ typedef struct {
     uint64_t origin_us,end_us,first_sample;
     audio_pcm_pattern pattern;
     uint32_t seed;
+    /* Optional bounded private task guard immediately before public copying.
+     * No application dispatch, blocking or native media operation. Called with
+     * the core lock released; failure is retained, never converted to success. */
+    audio_result (*admit)(void *);
+    void *admit_user;
 } audio_pcm_source_config;
 typedef struct {
     uint64_t scheduled_us,entered_us,generated_us,submit_us,returned_us;
@@ -48,4 +53,11 @@ audio_result audio_pcm_source_read(audio_pcm_source *,audio_pcm_source_status *)
  * leaves out unchanged. An attempted but rejected frame has its actual result
  * and no ticket; acceptance is NOT retirement, air success or peer delivery. */
 audio_result audio_pcm_source_poll(audio_pcm_source *,uint32_t lease,audio_pcm_source_record *out);
+/* Existing serialized relay already captured its TCXO entry. Preserve that
+ * exact absolute-index decision when adopting the owner: no second entry-clock
+ * decision may silently select a different frame after preemption. Generation
+ * completion/public admission still use fresh core-clock readings. A future
+ * observation cannot authorize a copy (generated<observed is rejected). */
+audio_result audio_pcm_source_poll_observed(audio_pcm_source *,uint32_t lease,uint64_t observed_us,
+    audio_pcm_source_record *out);
 #endif

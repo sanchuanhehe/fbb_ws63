@@ -2,6 +2,59 @@
 from secure_pcm_evidence import _row
 
 
+def owner_policy(build):
+    version=build.get('pcm_source_owner_version',0)
+    if type(version) is not int or version not in (0,1):raise ValueError('typed source owner0/1 required')
+    if version:
+        from application_radio_role import normal_stop_policy
+        if (normal_stop_policy(build)!=1 or type(build.get('pcm_body_psk4m_version')) is not int or
+                build['pcm_body_psk4m_version']!=1 or any(build.get(k,0) for k in
+                ('pcm_relay_ready_priority_version','pcm_host_continuation_version','pcm_internal_handoff_version',
+                 'pcm_defer_source_arm_version','pcm_publish_atomic_version','pcm_tx_controller_first_version','pcm_idle_timeout_version'))):
+            raise ValueError('source owner first integration requires exact serialized normal-STOP PSK4M')
+    return version
+
+
+def owner_observation(data,windows,version=0):
+    """Local source lease/counters only; not native retirement or peer receipt."""
+    from wake_budget_evidence import rows
+    if type(version) is not int or version not in (0,1):raise ValueError('typed source owner0/1 required')
+    tags=(b'[AUDIOPCM] SOURCE_OWNER_POLICY ',b'[AUDIOPCM] SOURCE_OWNER_CYCLE ')
+    if not version:return dict(selected=False,observation_pass=not any(t in data for t in tags),full_acceptance=False)
+    checks={};records=[];errors=[]
+    try:
+        policy=_row(data,'SOURCE_OWNER_POLICY','version public_copy irq','PCM')
+        checks['policy']=bool(data.count(tags[0])==1 and policy==dict(version=1,mode='serialized-relay',
+            scratch='existing-endpoint',public_copy=1,lease='monotonic',native_retirement='separate',irq=0))
+        records=rows(data,'SOURCE_OWNER_CYCLE','version index parent generation result lease active busy next attempts generated accepted rejected skipped irq')
+        cycles=rows(data,'CYCLE','index generation submitted rejected skipped irq')
+        sources=rows(data,'CYCLE_SOURCE','index generation generated last_index irq')
+        checks['coverage']=len(windows)==len(records)==len(cycles)==len(sources)==2 and len(records)==data.count(tags[1])
+        checks['identity']=checks['quiescent']=checks['counts']=True
+        previous=dict(submitted=0,rejected=0,skipped=0);prior_lease=0
+        for i,(record,window,cycle,source) in enumerate(zip(records,windows,cycles,sources)):
+            checks['identity'] &= (record['index']==window['index']==cycle['index']==source['index']==i and
+                record['generation']==window['generation']==cycle['generation']==source['generation'] and
+                record['parent']==window['parent'] and record['lease']==prior_lease+1)
+            prior_lease=record['lease']
+            checks['quiescent'] &= (record['version']==1 and record['result']==record['active']==record['busy']==record['irq']==0 and
+                record.get('scope')=='source-owner-not-native-retirement' and cycle['irq']==source['irq']==0)
+            checks['counts'] &= (all(type(record[k]) is int and 0<=record[k]<2**32 for k in
+                ('lease','next','attempts','generated','accepted','rejected','skipped')) and
+                record['attempts']==record['generated']==source['generated']>0 and
+                record['attempts']==record['accepted']+record['rejected'] and
+                record['next']==record['attempts']+record['skipped']==source['last_index']+1 and
+                record['accepted']==cycle['submitted']-previous['submitted'] and
+                record['rejected']==cycle['rejected']-previous['rejected'] and
+                record['skipped']==cycle['skipped']-previous['skipped'])
+            previous={k:cycle[k] for k in previous}
+    except (KeyError,IndexError,TypeError,ValueError) as error:
+        errors.append(str(error));checks['syntax']=False
+    return dict(selected=True,records=records,checks=checks,errors=errors,
+        observation_pass=bool(checks) and all(checks.values()),full_acceptance=False,
+        scope='serialized source owner and copied/declined attempts only; public/native retirement, formal PCM and consumption remain separate')
+
+
 def release_observation(data,parent,stream,version=0):
     """First retained matching timer IRQ WITH each first4 source job, not causation."""
     from wake_budget_evidence import rows
@@ -126,7 +179,7 @@ def _arm_clock_sites(body):
     return sorted(set(sites))
 
 
-def release_linked(assembly,build,irq_entry=False,arm=False):
+def release_linked(assembly,build,irq_entry=False,arm=False,source_owner=False):
     from kernel_context_evidence import image_layout,selected_functions
     from relay_budget_evidence import _sites
     import re
@@ -134,12 +187,19 @@ def release_linked(assembly,build,irq_entry=False,arm=False):
         'ws63_native_work_observe_deadline','source_job_report')
     selected=selected_functions(image_layout(build),assembly,names)
     code={n:v['instructions'] for n,v in selected.items()}
-    a=_sites(code[names[0]],names[1]);b=_sites(code[names[0]],'audio_submit_before')
+    if type(source_owner) is not bool:raise ValueError('typed source owner required')
+    if source_owner:
+        selected.update(selected_functions(image_layout(build),assembly,('audio_pcm_source_poll_observed',)))
+        code.update({n:v['instructions'] for n,v in selected.items()})
+    a=_sites(code[names[0]],names[1]);b=_sites(code[names[0]],'audio_pcm_source_poll_observed' if source_owner else 'audio_submit_before')
     checks=dict(actual_producer_snapshot_before_public_copy=len(a)==len(b)==1 and a[0]<b[0],
         exclusive_borrow_checked=len(_sites(code[names[1]],'ws63_native_work_producer_owned'))==1,
         no_new_clock_timer_queue_or_log=not any(re.search(r'<[^>]*(?:tcxo|clock_latch|timer_|Event|printk|alloc|notify|fsm_event)[^>]*>',arg)
             for n in names[1:3] for _,op,arg in code[n] if op in ('jal','jal16','call','j','j16','tail')),
         cold_report_has_reader=bool(_sites(code[names[3]],'ws63_native_work_source_read')))
+    if source_owner:
+        checks['owner_has_one_public_copy']=len(_sites(code['audio_pcm_source_poll_observed'],'audio_submit_before'))==1
+        checks['no_second_public_copy_in_producer']=not _sites(code[names[0]],'audio_submit_before')
     binding=None
     if type(irq_entry) is not bool:raise ValueError('typed source dispatch selection required')
     if type(arm) is not bool or arm and not irq_entry:raise ValueError('typed arm audit requires dispatch selection')
@@ -324,7 +384,7 @@ def failures(data,posts):
     return result
 
 
-def linked(assembly,build):
+def linked(assembly,build,source_owner=False):
     """Sized selected call sites; not complete indirect dataflow, CFG or timing proof."""
     import re
     from kernel_context_evidence import image_layout,selected_functions
@@ -333,6 +393,9 @@ def linked(assembly,build):
         'audio_pcm_endpoint_poll_priority','ws63_native_work_source_external','execute',
         'source_host_leave','source_flush_finish','source_job_report')
     selected=selected_functions(image_layout(build),assembly,names)
+    if type(source_owner) is not bool:raise ValueError('typed serialized source owner required')
+    if source_owner:
+        selected.update(selected_functions(image_layout(build),assembly,('audio_pcm_source_poll_observed',)))
     code={n:v['instructions'] for n,v in selected.items()}
     sites=lambda a,b:_sites(code[a],b)
     producer_calls=[a for a,op,_ in code['ws63_native_work_kick'] if op=='jalr']
@@ -340,7 +403,10 @@ def linked(assembly,build):
     forbidden=r'<[^>]*(?:audio_ws63_host_|ws63_native_(?:tx|iob|deadline)|audio_poll>|printk|malloc|kmalloc)[^>]*>'
     checks=dict(task_registers_producer=len(sites('audio_task','ws63_native_work_set_producer'))==1,
         producer_borrows_same_slot=bool(sites('audio_pcm_endpoint_produce','ws63_native_work_producer_owned') and sites('audio_pcm_endpoint_produce','ws63_native_work_producer_reasons')),
-        pure_PCM_uses_public_copy=len(sites('audio_pcm_endpoint_produce','audio_submit_before'))==1,
+        pure_PCM_uses_public_copy=(len(sites('audio_pcm_endpoint_produce','audio_pcm_source_poll_observed'))==1 and
+            len(sites('audio_pcm_source_poll_observed','audio_submit_before'))==1 and
+            not sites('audio_pcm_endpoint_produce','audio_submit_before')) if source_owner else
+            len(sites('audio_pcm_endpoint_produce','audio_submit_before'))==1,
         producer_before_original_enqueue=bool(len(producer_calls)==len(enqueue)==1 and producer_calls[0]<enqueue[0]),
         Host_receives_producer_note=len(sites('audio_pcm_endpoint_poll_priority','ws63_native_work_source_external'))==1,
         partial_frozen_at_job_return=bool(sites('source_host_leave','source_flush_finish')),

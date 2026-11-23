@@ -1,0 +1,59 @@
+/* Actual endpoint, source owner, copying core and work bridge. Generation
+ * preemption/time, kernel queue/timer and native completion remain fixtures. */
+#include <stdlib.h>
+#define TEST_RELAY_PCM_ENTRY retained_relay_models
+#include "test_relay_pcm_endpoint.c"
+/* The existing endpoint fixture advances the modeled clock during generation.
+ * Only that seam is substituted; execute the actual new owner C in this TU. */
+#define audio_pcm_generate_frame delayed_generate
+#include "../core/audio_pcm_source.c"
+#undef audio_pcm_generate_frame
+
+int main(int argc,char **argv)
+{
+    assert(argc==2);unsigned mode=(unsigned)strtoul(argv[1],NULL,10);
+    if(mode<2)source_and_cancel(mode+1u);
+    else if(mode<4) {
+        stop_before_host(mode-1u);
+        assert(endpoint.source_lease==2 && source_owner.status.lease==2 && !source_owner.status.active);
+    } else if(mode==4)priority_and_epochs();
+    else if(mode==5)actual_total_budget();
+    else if(mode==6) {
+        relay_setup(1);uint8_t bytes[320]={0};uint32_t tickets[2];task_id=15;
+        for(unsigned i=0;i<2;i++)assert(audio_submit_before(&core,endpoint.tx,bytes,sizeof(bytes),clock_us,clock_us+100000,&tickets[i])==AUDIO_OK);
+        held=1;assert(audio_poll(&core)==AUDIO_OK && !core.stats.credits);task_id=11;
+        for(unsigned i=0;i<5;i++) {
+            clock_us=endpoint.origin+10000u*i;
+            assert(ws63_native_work_kick()==AUDIO_OK && endpoint.relay_job.result==AUDIO_E_NO_CREDIT);relay_run(0);
+        }
+        assert(source_owner.status.attempts==5 && source_owner.status.rejected==5 && !source_owner.status.accepted);
+        task_id=15;held=0;
+        for(unsigned i=0;i<2;i++)assert(audio_backend_tx_done(&core,endpoint.tx.generation,tickets[i],AUDIO_E_TX_UNCONFIRMED)==AUDIO_OK);
+        assert(audio_poll(&core)==AUDIO_OK && core.stats.credits==2 && !core.stats.tx_used);
+        task_id=11;clock_us=endpoint.origin+50000;
+        assert(ws63_native_work_kick()==AUDIO_OK && endpoint.relay_job.result==AUDIO_OK);relay_run(0);
+        assert(source_owner.status.attempts==6 && source_owner.status.accepted==1 && transmissions==3 && core.stats.credits==2);
+        relay_finish();
+    }
+    else if(mode==7) {
+        relay_setup(1);close_on_generation=1;
+        assert(ws63_native_work_kick()==AUDIO_OK && endpoint.relay_pending);
+        assert(endpoint.rejected==1 && endpoint.reject_state==1 && !core.stats.tx_used);
+        relay_run(0);assert(core.state==AUDIO_READY && core.stats.credits==2);relay_finish();
+    } else if(mode==8) {
+        relay_setup(1);close_on_generation=2;
+        assert(ws63_native_work_kick()==AUDIO_E_STATE);
+        assert(endpoint.fault==AUDIO_E_CANCELLED && endpoint.rejected==1 &&
+            !endpoint.submitted && !core.stats.tx_used && core.stats.credits==2 &&
+            source_owner.status.rejected==1 && !source_owner.status.accepted && !source_owner.status.busy);
+        /* Abort closes the work owner; it must not force-clear the retained
+         * endpoint metadata. There was no native/public copy to release. */
+        assert(endpoint.relay_pending && !relay_queued);
+    } else assert(0);
+    task_id=15;source_run_closed(3);
+    assert(endpoint.source_status_result==AUDIO_OK && !endpoint.source_status.active && !endpoint.source_status.busy);
+    assert(endpoint.source_status.lease==endpoint.source_lease &&
+        endpoint.source_status.attempts==endpoint.source_status.accepted+endpoint.source_status.rejected);
+    assert(audio_pcm_source_init(&source_owner,&core,endpoint_pcm,sizeof(endpoint_pcm))==AUDIO_E_STATE);
+    puts("Serialized relay + actual PCM source owner/core lifecycle PASS; no RF or concurrent scheduler proof");return 0;
+}

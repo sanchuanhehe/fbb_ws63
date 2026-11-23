@@ -4294,6 +4294,26 @@ add_test(NAME ${relay_endpoint_test} COMMAND ${relay_endpoint_target})
 endforeach()
 
 # One actual work owner; include production C to inject publication wrap in the
+# Source owner uses the SAME real relay fixture, with one fresh boot/process
+# per scenario. Never reset the published owner to make another boot fit.
+add_executable(test_source_owner_endpoint tests/test_source_owner_endpoint.c platform/ws63_native_work.c platform/ws63_control_journal.c)
+target_include_directories(test_source_owner_endpoint PRIVATE include core app platform tests/native_stubs)
+target_compile_definitions(test_source_owner_endpoint PRIVATE WS63_AUDIO_PCM_SOURCE_OWNER=1
+    WS63_AUDIO_PCM_RELAY_SOURCE=1 WS63_AUDIO_PCM_BODY_TASK_SERVICE=1 WS63_AUDIO_PCM_SOURCE_PRIORITY=1
+    WS63_AUDIO_PCM_POST_PHASES=1 WS63_AUDIO_PCM_SOURCE_JOBS=1 WS63_AUDIO_PCM_SOURCE_BUDGET=1
+    WS63_AUDIO_PCM_SERVICE_TIMING=1 WS63_AUDIO_PCM_R1_FAILURES=1 WS63_AUDIO_PCM_BODY_PERIODIC=1
+    WS63_AUDIO_PCM_BODY_TRANSPORT=1 WS63_AUDIO_PCM_RECEIVE_BUDGET=1)
+target_compile_options(test_source_owner_endpoint PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+target_link_libraries(test_source_owner_endpoint PRIVATE ws63_audio_body_periodic_plain_core)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_source_owner_endpoint PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_source_owner_endpoint PRIVATE -fsanitize=address,undefined)
+endif()
+foreach(source_owner_case RANGE 0 8)
+    add_test(NAME source_owner_actual_relay_lifecycle_${source_owner_case} COMMAND test_source_owner_endpoint ${source_owner_case})
+endforeach()
+
+# One actual work owner; include production C to inject publication wrap in the
 # model only, without exporting a test-only setter in firmware.
 add_executable(test_native_host_continuation tests/test_native_host_continuation.c)
 target_include_directories(test_native_host_continuation PRIVATE include platform tests/native_stubs)
