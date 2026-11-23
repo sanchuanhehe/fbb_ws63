@@ -58,7 +58,10 @@ def observation(data,build,node):
     core_entry=core_observation(data,windows,distribution,cv) if cv or b'[AUDIOPCM] CYCLE_CORE_ENTRY ' in data else None
     from source_distribution_evidence import dispatch_policy,dispatch_observation
     dispatch_version=dispatch_policy(build);dispatch=dispatch_observation(data,core_entry,dispatch_version)
-    if not dispatch['observation_pass']:raise ValueError('core dispatch evidence missing or undeclared')
+    # A rejected diagnostic component must still fail the strict observation,
+    # but must not erase separately decoded PCM/STOP/native evidence. In
+    # particular, one partial source job is not proof of zero received PCM or
+    # different first-event maps. Keep the original dispatch reader unchanged.
     legacy=restart_observation(data,node,duration_ms=service_duration_ms(build))
     from rx_identity_evidence import diagnostic_observation
     diagnostic=diagnostic_observation(data,windows[0]['parent'] if windows else 1,build.get('pcm_rx_identity_diag_version',1))
@@ -96,6 +99,7 @@ def observation(data,build,node):
     if reject_archive:checks['stopped_tx_reject_archive']=reject_archive['observation_pass']
     if distribution:checks['source_distribution']=distribution['observation_pass']
     if core_entry:checks['source_core_entry']=core_entry['observation_pass']
+    if not dispatch['observation_pass']:checks['source_core_dispatch']=False
     if normal_stop['selected'] or b'[AUDIOPCM] NORMAL_STOP_SCOPE ' in data:checks['normal_STOP']=normal_stop['observation_pass']
     streams=[]
     for w,rx,source in zip(windows,timing['records']['CYCLE_RX'],timing['records']['CYCLE_SOURCE']):
@@ -110,6 +114,10 @@ def observation(data,build,node):
         **({'source_distribution':distribution} if distribution else {}),
         **({'source_core_entry':core_entry} if core_entry else {}),
         **({'source_core_dispatch':dispatch} if dispatch_version else {}),
+        **({'evidence_failure':dict(version=1,component='source_core_dispatch',
+            strict_result=False,errors=dispatch.get('errors',[]),
+            scope='component evidence rejected; other decoded facts are not an acceptance substitute')}
+            if not dispatch['observation_pass'] else {}),
         **({'normal_STOP':normal_stop} if normal_stop['selected'] or b'[AUDIOPCM] NORMAL_STOP_SCOPE ' in data else {}),
         declared_source_duration_ms=service_duration_ms(build),
         full_acceptance=False,second_stream_raw_capture=False,standard_RF_proven=False,calibrated_E2E_proven=False)

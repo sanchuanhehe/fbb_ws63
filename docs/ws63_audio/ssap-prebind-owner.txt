@@ -1,3 +1,28 @@
+2026-11-23 接续更正：公开拒绝有已保存结果，离线失败不再抹掉整板分项
+
+86a2db87之前的“公开API返回原因未知”表述过宽：原02-23121305.selected.uart.bin
+已有SOURCE_REJECT slot0/generation2/index260/result=-5（AUDIO_E_NO_CREDIT），
+generated9095521、attempted9095527、observed9095592us，随后tx_used2/credits0。
+原RELAY_REJECT_PLAN planned9089307，已存在的source_rejection_observation严格读者
+完整通过，源生成比原计划晚6214us。-5是公开submit真实返回；池/credit快照为其后
+65us读值，不是原生槽当时状态。仍未知哪两个资源处于在途/安全退休待Host取出，
+也未逐票证明该index260就是唯一core partial。旧封存及原FAIL不改，补证在
+pcm-dispatch-coverage-software-20261123-r1/public-rejection-correction.json。
+
+工具body_restart_evidence此前遇dispatch读者失败就抛错，连带丢弃已独立解出的
+PCM/STOP/native/map。现在不改dispatch严格前置条件或任何媒体门槛，而在formal
+checks.source_core_dispatch显式为false，附evidence_failure version1/component/
+strict_result=false/errors，并继续保留其他分项；总formal/aggregate仍FAIL。
+有效旧报告不加字段、首轮重放JSON逐字节语义相同。第二轮保留正式186/196、消费
+186/196和原live map事实，同时明确297complete+1partial仍不满足严格dispatch覆盖。
+未申明却出现dispatch标记同样失败；不得据新保留的分项把原轮次升级为PASS。
+
+126项相关Python工具测试通过；旧实际Python实现+新增两测试按预期失败，新实现
+通过。原首轮完整JSON一致，原第二轮及新重放总FAIL均保留。生产C/SDK/设备未改，
+本小里程碑新增硬件轮次/RF/源时长均0，不把离线改进写成PCM质量改善。
+下一沿已有同票receipt/clock/selection/native时间定位EXPIRED，保留NO_CREDIT、
+CLOCK_SAMPLE及各级身份边界，禁止扩credit/移动r1/放宽2ms。goal继续ACTIVE。
+
 2026-11-23 最终封存与只读复现
 
 结果提交665cde31，正式PCM证据2749文件255000225B，索引SHA-256：

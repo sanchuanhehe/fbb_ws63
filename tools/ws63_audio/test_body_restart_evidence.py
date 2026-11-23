@@ -1,6 +1,7 @@
 """BODY restart admission is distinct from opaque, single and recovery scopes."""
 import copy
 import unittest
+from unittest.mock import patch
 from pcm_profile import periodic_body_profile,periodic_body_capture_profile,body_restart_policy,campaign_profile,cycle_tx_reject_policy
 from test_periodic_body_capture import build
 
@@ -149,6 +150,32 @@ class BodyRestart(unittest.TestCase):
         for raw in (b'',b'[AUDIOPCM] END node=1 fault=0 received=100 consumed=100 irq=0\n'):
             q=observation(raw,restart_build(),1)
             self.assertFalse(q['observation_pass']);self.assertFalse(q['full_acceptance'])
+
+    def test_failed_dispatch_keeps_other_components_and_strict_failure(self):
+        from body_restart_evidence import observation
+        failure=dict(selected=True,observation_pass=False,records=[],
+            errors=['complete independently validated core populations required'],
+            full_acceptance=False)
+        # Only the failed sub-reader is modeled. The remaining actual readers
+        # still reject absent evidence; this composition test grants no PCM
+        # success. Retained real UART replay covers the complete integration.
+        with patch('source_distribution_evidence.dispatch_observation',return_value=failure):
+            q=observation(b'',restart_build(),1)
+        self.assertFalse(q['observation_pass']);self.assertFalse(q['full_acceptance'])
+        self.assertFalse(q['checks']['source_core_dispatch'])
+        self.assertEqual(q['evidence_failure']['version'],1)
+        self.assertEqual(q['evidence_failure']['component'],'source_core_dispatch')
+        self.assertEqual(q['evidence_failure']['errors'],failure['errors'])
+        for name in ('timing','samples','native','tail','legacy','streams'):
+            self.assertIn(name,q)
+        self.assertFalse(q['checks']['callback_crc'])
+
+    def test_undeclared_dispatch_marker_cannot_become_a_media_pass(self):
+        from body_restart_evidence import observation
+        q=observation(b'[AUDIOPCM] CYCLE_CORE_DISPATCH broken\n',restart_build(),1)
+        self.assertFalse(q['observation_pass']);self.assertFalse(q['full_acceptance'])
+        self.assertFalse(q['checks']['source_core_dispatch'])
+        self.assertEqual(q['evidence_failure']['component'],'source_core_dispatch')
 
     def test_legacy_byte_has_no_checked_marker_while_checked_requires_it(self):
         from body_restart_evidence import observation

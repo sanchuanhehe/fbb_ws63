@@ -1,3 +1,10 @@
+2026-11-23 接续观察契约更正（生产/无线参数未改）：原公开拒绝已有实际-5返回，
+不是API原因UNKNOWN；generation2/source index260，源完成较计划晚6214us，随后
+公开used2/credits0。哪个原生资源在途/已退休待收集及它和partial1的精确关联仍未知。
+详ssap-prebind-owner.txt与pcm-dispatch-coverage-software-20261123-r1。原严格dispatch
+完整population要求不改；离线工具只将该失败保留为显式失败分项，不再丢整板PCM/
+STOP/map，126工具测试及两原UART重放，原质量仍FAIL/FAIL。新硬件/RF/源码C变化0。
+
 # 源帧与实际 Host 回调的运行预算
 
 2026-11-05，接续 f386a4ca / 4794bf3b。属于当前 ACTIVE 的 WS63 完整时隙／业务预算

@@ -1,3 +1,8 @@
+2026-11-23 接续：126工具测试/两原UART离线重放完成。原公开拒绝已核实为-5
+NO_CREDIT（generation2/index260、随后used2/credits0），更正过宽UNKNOWN说法。
+严格dispatch覆盖仍失败，但新报告保留其他已证PCM/STOP/map，不改变原总FAIL。
+SDK/硬件新增0，详ssap-prebind-owner.txt；继续实际源/Host期限、资源及M0～M5。
+
 2026-11-23 本轮结果已提交665cde31并封存：2749文件255000225B，索引SHA
  af0b873e379ad7ba26eb7e530d5312126941f2db5fab2d75d2b6d6176820507f。
 独立副本回放的accounting/closeout逐字节相同；450文件回放索引SHA

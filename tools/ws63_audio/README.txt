@@ -1,3 +1,12 @@
+BODY离线报告的失败分项（2026-11-23）
+  body_restart_evidence保留严格source_core_dispatch失败，并返回其余实际解码分项。
+  仅失败路径增加checks.source_core_dispatch=false和evidence_failure version1；
+  不放宽完整population、不把保留的PCM/native/map事实升级为整轮通过，有效旧报告不变。
+  analyze_control.py RUN --output NEW.json只读既有UART并另写新结果；原FAIL仍应退出1。
+  依赖Python标准库，不访问/烧写/复位设备。--read-only不写结果；勿覆盖封存文件。
+  定向测试：PYTHONPATH=tools/ws63_audio python3 -m unittest test_body_restart_evidence test_source_distribution_evidence test_channel_map_evidence test_pcm_observation_evidence test_source_prefix_budget
+  模型/真实UART重放分开，完整记录见docs/ws63_audio/ssap-prebind-owner.txt。
+
 2026-11-23 existing core TX dispatch boundary (default OFF)
   Add --pcm-core-dispatch to the exact retained normal-STOP BODY/source/core
   recipe. Requires paired normal STOP, native event/CANCEL evidence. Reuses
