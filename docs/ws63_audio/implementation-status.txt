@@ -1,3 +1,22 @@
+当前节点 2026-11-23：IRQ头槽候选完成原定两角色有限实板，整体未通过。
+生产72b08752/源00c69cca、冻结ecd6205f；读者395ed82e、续接4db79b8c。3项实际C
+sanitizer/两SDK/本次24相关工具分账；首轮旧读者误拒真实TCM入口，原进程exit2及
+原结果保留，独立物理12B/固件/资源证明后仅续原index2，零重试/没有第三轮。
+G301/T305、G305/T301各一轮，每端两段actual2.988266～3.040530s，40s仅UART观察。
+2410生成=1411安全退休UNCONFIRMED+987本地EXPIRED+12其它local failed；1328正式正确
+=1328消费、1044补零/2跳过，bad/duplicate0，32正式回调CRC抽样独立匹配非RF。
+8 STOP记录7非空/23尾帧全部消费，尾取消/超期0，同通道再START/RELEASE/credit2/
+13资源0、整应用/SRAM/policy/100B表/TCM/CPU运行读回核验。原质量2/2 FAIL保留。
+第二轮G305_all_normal失败：CANCEL event/group477，fence normal637/cancelled1；
+RAM来源前缀0、UNKNOWN，不改名为STOP取消/空口丢包，不放宽门槛。原始分析器完整
+重放exit1、解析JSON相同，序列化键顺序不同；旧提交关于字节/换行的说明已纠正。
+32个bounded IRQ最大记录：11ready（10start/1RX）、9入场未ready、12无GLE最大记录；
+模index和头槽不能证明唯一dispatch/纯CPU或同包身份。下一继续持续供给/调度预算
+及该CANCEL源判别，不盲改phase/cache/r1/2ms/credit。详source-host-job-budget.md、
+host-tx-budget-20261123-r2。保留T301/node1、G305/node2，本轮未动309/E310/LA/外设。
+RF/唯一TX-RF-RX0；高格式低时延/AUTO、逐补零、校准E2E、安全恢复/SLE/1000启停/
+长测及M0～M5仍ACTIVE，未把本观察节点当音频目标完成。
+
 当前节点 2026-11-23：被动ACB候选完成两角色有限正常STOP实板；reason28未复现。
 实现d59eb050/审计ccbddf95，冻结d480d64a；2实际C sanitizer、62工具、两SDK编译及
 最终链接审查分账完成（node1原reader拒绝及纠正保留，不改原exit1）。G301/T305、

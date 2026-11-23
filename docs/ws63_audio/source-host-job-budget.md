@@ -2198,4 +2198,53 @@ handoff-01/独立核全部原诊断安全门及新证据完整，单独handoff.j
 计划、原失败及独立物理证据SHA；脚本在启动前复核。原进程exit2与纠正读者分账。
 这不是质量通过，也未证明完整IRQ唯一回调、纯CPU成本、RF/同步/端到端时延。
 纠正395ed82e提交说明：重放证明是完整JSON解析结果相同，不是序列化文件逐字节
-相同（原文件末尾换行与重放不同）；二者原件都保留，不改原报告或已有提交历史。
+相同（序列化对象键顺序不同，末尾换行相同）；二者原件都保留，不改原报告或已有
+提交历史。4db79b8c的换行说明亦在此纠正，解析结果和原FAIL没有变化。
+
+2026-11-23 IRQ头槽硬件节点：两原定角色均已实际执行，0retry/没有第三轮。
+生产72b08752/源快照00c69cca，冻结ecd6205f；读者395ed82e/续接绑定4db79b8c。
+首轮原runtime reader退出2不重写；handoff-01以独立物理TCM12B、整应用/SRAM/policy/
+注册与资源证据允许仅原index2。第二轮进程退出2，原诊断门G305_all_normal失败：
+fence next=settled638、normal637、cancelled1，CANCEL event/group477，info_word0=91540，
+env80=0/stop bit未置位；CANCEL原调用返回0、资源已静止。不把它改名为STOP取消。
+前次program476（matched0）、revision6/effective89760只是最近program快照；RAM
+enqueue前缀0、源匹配UNKNOWN，不能证明发生于该map、是Host迟到或IRQ新增开销。
+原callback anomaly前缀seen0并不否定此独立program CANCEL；原失败原件完整保留。
+
+8端点源段actual first→last2.988266～3.040530s，40s只UART观察。2410生成对账为
+1411安全退休UNCONFIRMED＋987本地EXPIRED＋12其它local failed；TX空口仍未知。
+1328正式正确=1328数字消费，1044补零/2跳过，bad/duplicate0；32正式回调CRC抽样
+独立匹配非RF抓包。Host push_late41/dispatch_late17/push_other4另列，不能由计数
+闭合推每次补零的原因或把差额叫空口丢包。8 STOP记录7非空，23尾帧全部消费，
+尾取消/超期0；G305第一代为空，不冒充非空覆盖。正常DRAIN/同通道再START/最终
+RELEASE、credit2/13资源0、两轮整应用/SRAM/policy/真实表和TCM代码/CPU运行有证据。
+两份原完整分析器重放exit1/解析JSON相同；原质量2/2 FAIL，不以局部安全门替代。
+
+32个最后源代次、接受/拒绝各最多4条原最大IRQ记录，20有合法GLE头槽，12未取得
+GLE最大值（含未测量记录，非证明IRQ未发生）。11 ready头中10个type5/start、1个
+type10/RX；9个入场未ready，不能用残留type判回调。ready outer墙钟275～545us，
+unready285～590us；10个type5模推进1、RX推进2，不证明唯一dispatch/无整环绕回。
+当前真实gle_isr先清pending/读clock、可delay5us并重读队头，还可在无ready头时
+直接调用start，且循环消费多个槽；只记录入口一个slot不能解释整个IRQ成本。
+ISR后peek/copy开销计入完整source job、未计入原IRQ结束括号；不是无开销A/B比较。
+
+复现与原件：host-tx-budget-20261123-r2/{closeout-driver.py,hardware-closeout.json,
+round-01.json,handoff-01,round-02.json,continuation-process.json,runtime-code-01/02,
+review-02.json}；原firmware/source/工具快照、SHA与命令随evidence-index封存。
+封存索引及验证回执在同目录；工具主机24项、实际C3项、SDK两份/原reader失败及
+硬件两轮分别报告。未操作309/E310/LA/ES8311，RF CRC/唯一TX-RF-RX关联均0。
+
+下一仍沿现有持续供给预算排障：明确type5/RX候选对应的父/IOB调度与任务等待，
+单独追G305 event477的CANCEL上游；不能盲改周期/phase/cache/r1/2ms/credit或放宽
+all_normal。SOURCE_WORK3000覆盖due→Host-return，HANDOFF500不能直接与core墙钟
+比较后宣称模型错误；输入仍工程预算，有限max不是WCET。保留所有早期已失败的
+单锁/复制/O3/SRAM/推迟诊断对照，不重复。正常更新/高格式低时延/AUTO、安全恢复/
+SLE/RF/逐补零/校准E2E/长测及M0～M5继续ACTIVE，完整ROM逆向不是长期前置条件。
+封存2725项/273464325B（960份C/H快照），逐项2725/2725匹配；索引SHA256
+094cc7721f472e248fd817d4eee8a7a76f56aa8465cc6f17aca028807847ca6b。
+只读复核：python3 tools/ws63_audio/verify_evidence.py index
+  artifacts/ws63-audio/host-tx-budget-20261123-r2/evidence-index.json
+主机工具：PYTHONPATH=tools/ws63_audio python3 -m unittest test_irq_queue_evidence
+  test_acb_timeout test_normal_stop test_periodic_body_psk4m（24项，TCM-binding日志）。
+原3项C命令在host-driver.py/host-tests.json；两SDK的原exit及纠正审计分别在
+sdk-builds.json、SDK-final-ELF.json，不把node1原审计拒绝改写为原流程exit0。
