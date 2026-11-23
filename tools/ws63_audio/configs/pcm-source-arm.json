@@ -1,0 +1,130 @@
+{
+  "version": 1,
+  "source_commit": "9fec77fd556f523beedc8a3154bcc12a98e0b9c9",
+  "baseline_source_commit": "e71a539a6492fb5dae3b5b99d76be3c9d436d344",
+  "scope": "finite same-token timer-start and dispatch evidence;not scheduling/performance or M0-M5 acceptance",
+  "images": {
+    "D": [
+      {
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-source-arm-node1-20261123-r2",
+        "manifest_sha256": "b633e673dad0c951acdbe95620fc404eba693acbe5b0a736d39f028e13bec26c",
+        "files": {
+          "ws63-audio-sign.bin": "1be1da5c746225b5b8f1b3a4e0b521bdaec7d0245c4e08aa95741f96894ec76e",
+          "ws63-audio.elf": "260baad8bc345ba7009f687e6cdad8ab6ff6d124c10b5611b174bcf8bf9af49b",
+          "ws63-audio-app.fwpkg": "9c35e8f7756974f413d2fc9e0d1c99230ecc536f427b8fef950b18499e21c0fe",
+          "controller-overlay/libbgtp.a": "672056fc97338ff97d98293dae8c2611ded03bc04571e38dbf4d2446b7e82159",
+          "host-overlay/libbth_gle.a": "bfd33343320c372b3e03e31a04ca7b863606d27f762901b774e7f5b214598efd",
+          "native-prepare-placement.json": "b807377f9f64dd4e0702b3b56893b00fa30187ee3254d9214e5e90ee6cc35e2a",
+          "native-prepare-code.bin": "d2277c9285f3695dae3109b6a19fc1344ab7586d2fb6afc664ffff97d95d3033",
+          "response-priority-link-audit.json": "ddeec9e58f2d549e5b8ae8e383c785a4ef26a9444074bc7eedbb86287e226e6f",
+          "source-release-link-audit.json": "68dd907fdf65bfcfa7cfc52490d55e88384d85941a106ab50e89e42c1027de0f",
+          "service-timing-link-audit.json": "31a5bb10fbf7776067d9f7301b7a607affdd315c86715f67de35010c4ee50d45",
+          "source-core-entry-link-audit.json": "95e5fad8d37d3b8b287320e14e521cd5ce89395ece35ff7ac247c2c014b3e638",
+          "acb-timeout-link-audit.json": "3bfa53e1ab6dff0574992f723c07d3df0000f9ef546811213ce975160e2b0f74",
+          "irq-queue-link-audit.json": "8365122ff835e744d36ba8c681abccbbc5b0de23556c417a8a046ce9cafa581c"
+        },
+        "image_bytes": 1748864,
+        "application_begin": 2293760,
+        "erase_aligned_application_end": 4042752,
+        "package_sections": [
+          {
+            "name": "loaderboot.bin",
+            "offset": 116,
+            "size": 31808,
+            "address": 0,
+            "burn": 2097152,
+            "kind": 0
+          },
+          {
+            "name": "ws63-audio-sign.bin",
+            "offset": 31940,
+            "size": 1748864,
+            "address": 2293760,
+            "burn": 1748864,
+            "kind": 1
+          }
+        ]
+      },
+      {
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-source-arm-node2-20261123-r2",
+        "manifest_sha256": "d4f1f909bea2ba6688fc802c6fe05fc829f447749830f36c2f46c355e0c1f41c",
+        "files": {
+          "ws63-audio-sign.bin": "fe8637c4aa5270848896b3f66821f1e742299d993bb95cadd464e1eedea3c551",
+          "ws63-audio.elf": "375b4d2838c07bbc1a467ceb5e6c5e91ddb107630f293ad26fa61ebef4fcd858",
+          "ws63-audio-app.fwpkg": "a8b41a861a4d9eaab361613862fd4690c8bf12fb1ce6cb4fbf7336bb95c5f377",
+          "controller-overlay/libbgtp.a": "74d3a3a9172587ddfbb6985f19435baa5cfe67f962affc5419debe358020821c",
+          "host-overlay/libbth_gle.a": "95ee7b686fd75dac2e8edb93f5377edbc765e4df73b8284536aa3dc4be6a6e8e",
+          "native-prepare-placement.json": "cc30503d882f2ee44bb909b83c8326def64b7609bdd2ff2514759d4af2fb34a3",
+          "native-prepare-code.bin": "42642819b271dc0f4cd7e2ae27a3fca5e941692aa9095041addb0f38b19e00ec",
+          "response-priority-link-audit.json": "1d8a9587e6dfdf3d12fdb95da171acf6da2c0476b64493bccdf107a284c4c8e5",
+          "source-release-link-audit.json": "2af32d579ebfd06170f14a5de1a13234b8e683e4442463ae54cba40221609a78",
+          "service-timing-link-audit.json": "3f9a185768faa595c9575f3430bb1d654bba9846c497e4d46cdd932961fd7f96",
+          "source-core-entry-link-audit.json": "d203124ecb8502bb52793c2cc9f69c87059f31251977f78b7069d9ac84c01de2",
+          "acb-timeout-link-audit.json": "9cb390015ca59e07a44b2fc27e7ccc5053ad4e60b3981faba89b7b88c4e9718a",
+          "irq-queue-link-audit.json": "916dbf586ea39267ef580a4f3fdc6d30b1f0b85814de9916ea7d9281398c89e7"
+        },
+        "image_bytes": 1748992,
+        "application_begin": 2293760,
+        "erase_aligned_application_end": 4042752,
+        "package_sections": [
+          {
+            "name": "loaderboot.bin",
+            "offset": 116,
+            "size": 31808,
+            "address": 0,
+            "burn": 2097152,
+            "kind": 0
+          },
+          {
+            "name": "ws63-audio-sign.bin",
+            "offset": 31940,
+            "size": 1748992,
+            "address": 2293760,
+            "burn": 1748992,
+            "kind": 1
+          }
+        ]
+      }
+    ]
+  },
+  "rounds": [
+    {
+      "index": 1,
+      "arm": "D",
+      "G": "23121305",
+      "T": "23121301"
+    },
+    {
+      "index": 2,
+      "arm": "D",
+      "G": "23121301",
+      "T": "23121305"
+    }
+  ],
+  "nominal_source_ms_per_stream": 3000,
+  "streams": 2,
+  "UART_observation_seconds": 40,
+  "hardware_retries": 0,
+  "RF_capture": false,
+  "application_begin": 2293760,
+  "readback_end": 4042752,
+  "hold": [
+    "320B/10ms/BODY323/MIC4/align4/EM guard",
+    "60ms/r1/local2ms/credit2/PHY/slots/source phase unchanged",
+    "normal local/peer DRAIN,retained START/RELEASE",
+    "producer25,Host11,BT1 and all other task priorities unchanged",
+    "existing prepare SRAM;submit O2/SRAM and RX checked-copy remainOFF"
+  ],
+  "difference": "two TCXO reads bracket the original successful timer start; same-token fixed source metadata only; no timing/radio/queue policy change;not an A/B speed claim",
+  "runtime_dispatch": {
+    "address": 1573728,
+    "bytes": 100,
+    "registration_slot": 1587492,
+    "required": true
+  },
+  "gate": "original native/map/content/resource/whole-image/TaskCB gates plus v2 release/containing timer1 dispatch and final selection ledger and four exact same-token start brackets;invalid final clock/saturated metadata stops later rounds; first real fault stops later rounds; no retries or quality waiver",
+  "full_acceptance": false,
+  "goal_complete": false
+}
