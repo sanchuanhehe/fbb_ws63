@@ -3238,3 +3238,83 @@ HOST_IDLE_TIMEOUT checks348/657全部state拒绝、skipped0，保护未触发，
 补证仅允许接续原定G301/T305的B→A两槽，不重跑已失败/已采集媒体。证据根为
 idle-resume-continuation-hardware-20261123-r1；完整goal、高格式低时延/AUTO及M0～M5
 仍ACTIVE，候选默认OFF。
+
+### 2026-11-23 空闲TIMEOUT固定ABBA实板结果：保护未触发，不推广
+
+接958162da/2bc0dfad的显式组合、a88a4f29真实采集元数据修复和49ead054只读退休
+补证。e6b74ff6原四槽与4d2b3a4e剩余槽冻结，最终仅完成原定四次真实通信：
+
+| 原槽 | 固定角色 | 模式 | 生成 | 正式回调 | 数字消费 | 补零 | 原质量结果 |
+|---|---|---|---:|---:|---:|---:|---|
+| 1 | G305/T301 | A，原source-arm候选 | 1203 | 634 | 634 | 519 | FAIL |
+| 2 | G305/T301 | B，既有idle保护 | 1203 | 592 | 592 | 592 | FAIL |
+| 3 | G301/T305 | B，同一映像交换板号 | 1200 | 600 | 600 | 588 | FAIL |
+| 4 | G301/T305 | A，原source-arm候选 | 1207 | 621 | 621 | 530 | FAIL |
+
+每端两段名义3s源，16段实际首末跨度2.987053～3.051306s；40s是每轮UART观察窗，
+不是持续PCM时长。生成合计4813=退休UNCONFIRMED2757+本地EXPIRED1981+其它失败75，
+completed/cancelled0。正式/消费累计均2447，内容错误/重复0，补零2229；64份正式
+回调CYCLE_SAMPLE独立按node/stream/frame重建320B斜坡CRC匹配。计数相等不等于已
+具备全部帧消费时刻关联、逐次补零归因或端到端时延证明；不把差额命名为空口丢包。
+
+16次DRAIN中14次非空，39帧已交付尾帧沿原轴消费，尾部取消/过期0；正常STOP保留/
+再次START/最终RELEASE被观察。5088个保存的原生事件全NORMAL，首8事件live-map/
+MCS描述符/父代次、13资源/公开池0/credit2/安全worker、整应用及SRAM/TCM/派发表
+实际回读和TaskCB身份/优先级核对通过。有限四轮不关闭历史RX0/CANCEL27或异常恢复。
+
+B的四份**boot级**ledger分别为T301检查348/offer1436、G305检查657/offer1690、
+T305检查331/offer1463、G301检查646/offer1683；合计1982检查/6272 offer，skipped0，
+全部进入state拒绝，dirty/lease/clock/invalid/saturated均0，退休hint0。ledger不是
+逐帧或纯活动流计数，offer也不等于保护曾生效。state含pending/token/post及公开
+状态等多个条件，当前数据不能唯一确定哪一项拒绝，更不能据此删除保护条件。
+**本候选没有建立减少冗余fallback、降低等待或提高交付率的证据，继续默认OFF。**
+A/B两角色各仅一轮有限重复，不能用表中方向差额推断性能或随机波动的根因。
+
+32份最后stream2前四源作业完整关联timer token/start括号/实际派发：20份start
+返回早于due，12份开始时已晚，均非全部4813帧覆盖。所有八份最后stream2选择
+检查合计1729/late151，invalid/saturated0；8个同ticket SELECT拒绝证实未下交native。
+原A槽1/G305 ticket305按时挂载：due→派发23us、派发→callback27us、callback→
+producer2290us、producer→生成125us、生成→Host157us、Host→完整SDU接入1888us，
+最终本地拒绝。另ticket304的callback→producer1942us。是同板墙钟分账，含等待/
+抢占/所有权，不称纯CPU、无线故障或最坏上界；B未实际skip，不能算该等待的修复。
+下一仍优先处理已测源→producer/串行Host→完整接入预算，接回原business planner；
+不盲增队列、不移r1/门槛、不再追加同候选轮次制造“触发”样本。
+
+软件/构建独立记录：3项既有实际C消毒器通过，timer/kernel/service仍是夹具；
+46相关工具测试通过（包含前39项，不相加）；两r3 SDK分别96.350/96.129s exit0。
+r1 CLI/r2 CMake构建拒绝与fixture失败保留。483 C/H快照一致，作业三处实际248B，
+A/B只切既有idle编译开关与显式组合声明，没有修改生产数据面C源码。所选静态SRAM
+输入A174154/B174226B，RW167584/167656B，heap184704/184640B；OPEN2912/prepare6542
+不变。这是部分链接分账，不含完整厂商栈/动态峰值/EM/IRQ栈/WCET，不能写成全机界。
+
+两个中止编排保持原样：原矩阵B烧录后的采集CLI拒绝在Session前，自动boot活动无
+选定UART，不能报源0s；原矩阵exit2、剩余编排首B的owner工具exit2/原safe=false均
+不改。后者同boot只读补证与原门的独立review另存，才接续原未执行的两槽，未重新
+采集任何已有媒体轮。最后remaining-processes两个进程exit0，只说明原有限诊断门
+通过，不覆盖两个原中止进程。closeout第一次漏原freeze文件路径产生的离线错误
+也保留，修正只引用原H根证据；四份冻结reader独立重放均与原control-result相等。
+
+固件身份：A复用上节两个source-arm-r2签名哈希；B node1为
+995618e42d2d79f20efd8151fb9d93d61dd6ff66dd95bcf4dcfc517b712250e0，node2为
+131d2bb3b2e860a29f1bf8ec2248f6c9a2aacf178e039c0db3dcd50330ab293f。
+实际应用自己的完整扇区回读A[0x230000,0x3db000)、B[0x230000,0x3dc000)，不是假定
+A未写的B尾扇区为FF。原4MiB备份哈希重核；保留最终G301/node2、T305/node1的A，
+正常RELEASE/CPU运行。按当前授权保留候选，不恢复原厂应用；309/E310/LA/外设未操作。
+
+证据根artifacts/ws63-audio/idle-resume-evidence-20261123-r1，hardware-closeout.json
+与hardware-accounting.json引用原A及续B/B/A、同boot补证和所有原中止/失败。封存
+6506文件/557969071字节，228项pycache/pyc、索引自身及后生成核验文件明确排除。
+idle-resume-evidence-index.json SHA-256：
+ba36f82d7e56428fdacc5e4b83a00d41f2a90b4cb274eba2e60156965bb4b7ef。
+哈希仅证明列出文件完整；本轮RF CRC包0、唯一TX/RF/RX关联0、校准E2E/第三方未执行。
+原始UART/固件/回读/离线失败/软件二进制与命令在索引中，正式工具仍在tools/ws63_audio。
+仓库根只读复现（不烧写/复位）：
+
+```sh
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/idle-resume-evidence-20261123-r1/idle-resume-evidence-index.json
+python3 artifacts/ws63-audio/idle-resume-evidence-20261123-r1/accounting-driver.py
+```
+
+第二条只重写同值派生JSON，不改UART/FAIL；可随后再核索引。完整标准封装责任/RF、
+源/Host调度迟到、逐帧补零、TX UNCONFIRMED、资源异常恢复、安全/SLE/长测、高格式
+低时延/AUTO及M0～M5继续未完成；本节点不放宽原质量、校准时延或持续运行门槛。

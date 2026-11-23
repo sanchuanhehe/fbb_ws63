@@ -9554,3 +9554,12 @@ Final selection freshness (2026-11-23):
   remains unchanged. Tests: test_idle_timeout/test_cancel_source plus existing
   test_native_idle_timeout/test_idle_pcm_endpoint/test_idle_platform C targets.
   These tests use kernel/timer/service fixtures, not hardware timing evidence.
+  The fixed 2026-11-23 ABBA has now completed its four captured communications;
+  the original CLI/owner-tool refusals and quality FAILs remain separate. The
+  idle guard skipped0 in both role mappings: no benefit or promotion is proven.
+  See docs/ws63_audio/source-host-job-budget.md and the sealed
+  artifacts/ws63-audio/idle-resume-evidence-20261123-r1 evidence. Verify offline:
+    python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/idle-resume-evidence-20261123-r1/idle-resume-evidence-index.json
+  This command never accesses devices. Do not rerun completed artifact hardware
+  coordinators as verification; they flash/reset and intentionally require fresh
+  destinations and the exact pre-reviewed fixed plan and retirement receipts.

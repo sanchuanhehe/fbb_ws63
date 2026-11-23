@@ -1,3 +1,16 @@
+当前节点 2026-11-23：既有空闲TIMEOUT保护固定ABBA四槽已全部实板采集，0通信重试。
+4813生成=2757退休UNCONFIRMED+1981本地EXPIRED+75其它失败；2447正式/2447消费，
+2229补零，bad/duplicate0，64回调CRC样本独立匹配。16 DRAIN/14非空/39尾帧全消费；
+5088原生事件NORMAL，资源/credit/整映像/TaskCB核对通过；四轮原质量全部FAIL。
+B四板端ledger共1982检查/6272 offer，skipped0且全部state，保护未触发，不推广。
+3实际C/46工具/两r3 SDK与四轮实板分账；原CLI/CMake/owner拒绝和失败均保留。
+49ead054只读补证不改原exit2/safe=false，未重跑已采集媒体；保留G301/node2,T305/node1
+A候选。实际每段源首末2.987053～3.051306s，40s只是观察；无新RF/校准E2E结论。
+详source-host-job-budget.md与idle-resume-evidence-20261123-r1封存索引；继续实际源→
+Host选择/完整接入预算及planner闭环，不制造idle触发。RX0/CANCEL27、高格式低时延/
+AUTO、安全恢复/SLE/长测和M0～M5未完成，goal ACTIVE。
+
+历史软件/构建节点（已由上面的实板结果接续）：
 当前节点 2026-11-23：接续已有默认OFF空闲TIMEOUT保护，活动流A/B待执行。
 空TX flush已有限队列检查，不删除安全入口。旧idle试验仅PCM前失败，未触发保护；
 本轮保留当前CANCEL观测，新增仅限normal STOP/event-source/release2/arm1的显式组合
