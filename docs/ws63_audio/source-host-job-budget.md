@@ -2190,10 +2190,12 @@ native/map/core/content/资源安全故障停止后续轮次；新证据不完�
 有size的可执行FUNC精确入口校验非ROM指针，不扩成任意TCM/heap范围；另在CPU
 running状态物理读回两板该12B，逐字节匹配evt_prog_finish_eeq_isr_ram。整段应用、
 selected SRAM、原policy、注册槽及100B实际表同轮读回一致，资源静止。原始完整
-分析器独立重放exit1且JSON逐字节相同，原质量FAIL和原轮状态不重写。当前24项
+分析器独立重放exit1且JSON解析结果相同，原质量FAIL和原轮状态不重写。当前24项
 相关工具测试通过；原3项实际C sanitizer、两SDK范围不变，无固件重新编译。
 handoff-01/独立核全部原诊断安全门及新证据完整，单独handoff.json给出继续依据。
 现有configs/pcm-irq-queue.json只绑定尚未执行的原index2：G305/T301各端两段名义
 3s、40s观察、0retry；不重跑首轮，不追加第三轮，不改C/镜像/媒体参数。绑定原
 计划、原失败及独立物理证据SHA；脚本在启动前复核。原进程exit2与纠正读者分账。
 这不是质量通过，也未证明完整IRQ唯一回调、纯CPU成本、RF/同步/端到端时延。
+纠正395ed82e提交说明：重放证明是完整JSON解析结果相同，不是序列化文件逐字节
+相同（原文件末尾换行与重放不同）；二者原件都保留，不改原报告或已有提交历史。
