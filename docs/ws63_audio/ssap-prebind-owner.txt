@@ -1,3 +1,24 @@
+修复实板矩阵已执行2/2（不追加）：4642ea83固件/41c5ba5f冻结。首轮client301/server305
+专项通过：两端真实能力查询、各24次同槽转交，TM32全部交付，拒绝/丢弃0；server
+pending峰值5，client2。实际LLCP为G301/T305。查询本地耗时388146/397434us，并非
+PCM延迟或跨端时钟结果。旧aggregate原fixture的FAIL仍保留，独立query专项通过不
+替代其控制/配置/PCM/父时钟等未执行门槛。
+
+交换client305/server301后失败：server prebind QUEUE_FULL，performed0/high4，
+TM queued5/delivered1/discarded4/rejected1；client随之断链。与旧r2 native_enqueue
+嵌套耗尽（tm_rejected0）签名不同，更支持上游TM入口压力；但tm_rejected也包含别的
+拒绝，缺独立分支计数，不据此宣称精确原始指令已结案。同槽修复不能消除所有入口
+溢出。两轮均只有40s UART观察、源0/RF0，无PCM/IOB配置或第三方。全角色query仍FAIL。
+两轮postflight分别按实际build/板号读取所有父/派生message/buffer/executing字段，
+及SSAP/watch/LLCP/native env/HCI/连接队列，全部归零/CPU恢复。没有强制释放或重试。
+当前保留node1/client305、node2/server301的4642ea83 query候选。
+
+原有server在parent连接后同步输出DISCOVERY SCOPE/TIME/39B逐字节LOCAL，再输出
+handoff，回调至handoff本地约86ms，是明确的阻塞输出路径；墙钟不全是纯CPU，也未
+证明它独自导致这轮拒绝。下一独立候选仅移出活动父链输出并增加错误分支计数，
+沿原owner保存的值在正常END或失败退休后输出；保留事件发生时间，明确不是在线
+活动通知。队列/协议/PHY/cache/r1/credit不变，不把减少溢出当完整PCM验收。
+
 SDK/硬件冻结接续：4642ea83的两端query SDK完成（首node2 r1审计失败保留，r2两端
 成功），实际6个consumer/FSM-wrapper call-site逐项通过，manifest各998文件/484个
 组件C/H与提交匹配。实际DWARF：bindings23632→23696B（+64），该模块stats120→132B
