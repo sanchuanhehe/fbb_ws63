@@ -2683,3 +2683,98 @@ retired_task_owners.py，6项离线安全边界测试通过（活动媒体/原�
 发生于首个round receipt/烧录之前，原退出和目录修正均保留；首轮PCM只执行一次。
 首轮随后仍因G301原生CANCEL(event/group27、source UNKNOWN)不满足既定all_normal
 而停止，第二轮未执行；任务读回通过不能覆盖这个原生门槛，不能借补证扩大轮数。
+
+### 2026-11-23 源首次触发取证实板：1/2轮，CANCEL27停止后续，整体FAIL
+
+生产aea0acc6/冻结e6487a6e/一致性读回5574fea7。G301(node2)/T305(node1)实际执行
+一轮，每端两段源；原定G305/T301第二轮因既定all_native_events_normal门槛失败
+未执行，没有自动补跑。首轮原生G侧637事件中636 NORMAL、1 CANCEL(event/group27)，
+T侧637均NORMAL。RAM cancel-source前缀seen0，取消来源继续UNKNOWN，不命名为空口
+丢失、STOP取消或CRC/MIC错误，也不据info_word0推断CPU时间。原CANCEL判据、原FAIL
+和所有编排/读回/离线recipe错误原件保留；首轮通信没有重跑。
+
+| 方向 | 实际生成 | 对端正式有效回调 | 对端数字消费 |
+|---|---:|---:|---:|
+| T305→G301 | 598 | 460 | 460 |
+| G301→T305 | 610 | 206 | 206 |
+
+两端合计1208生成=705安全退休UNCONFIRMED+498本地EXPIRED+5其它本地失败，无TX
+完成成功或取消；666正式=666消费，521补零、内容/重复错误0。原生接受/资源退休与
+对端交付分开，差额不能统一命名无线丢包，补零尚未逐次归因。16个CYCLE_SAMPLE
+任务回调CRC32由独立Python按既定LE16 ramp逐帧重算匹配，不是RF CRC、MIC或所有
+原始载荷捕获。原冻结分析器完整重放JSON相同、仍exit1/FAIL，没有改变质量验收。
+
+四段实际源首末跨度T305为2988056/2989981us，G301为3039935/3041564us；40s仅UART
+观察窗。T第二代298生成并有2个源机会跳过，不能填成300连续发送，也不将跨段总和
+当持续长测。4条正常DRAIN中3非空，6尾帧全部按原轴消费、尾取消/过期0；STOP保留
+同通道再START、最终RELEASE及原生/公开资源退休有证据，不增加未执行角色覆盖。
+
+当前第二代8个首部作业都取得相同source target的首次回调记录，键未失去更早证据；
+cache_evicted累计非0明确记录，但这些目标的首次记录仍可用。每行是同板本机TCXO：
+
+| 板/源ticket | due→首次expired读钟(µs) | 读钟→producer入口(µs) | producer→生成完成(µs) |
+|---|---:|---:|---:|
+| G301/306 | 39 | 95 | 158 |
+| G301/307 | 35 | 235 | 122 |
+| G301/308 | 28 | 98 | 154 |
+| G301/309 | 26 | 85 | 151 |
+| T305/301 | 26 | 96 | 150 |
+| T305/302 | 1569 | 334 | 146 |
+| T305/303 | 678 | 303 | 636 |
+| T305/304 | 688 | 324 | 691 |
+
+ticket302按parent1/stream2/ticket302/生成时刻和post1087关联原保护前缀：due6591705，
+首次回调6593274，producer6593608，生成6593754，Host6593936；本地选择阶段入口
+6596167，返回6596338（result=-8，stage2、未赋target）。选择入口距100ms业务SDU
+期限仍95538us，拒收属于本地选择/收集链，不能把该返回泛化为空口失败。此帧生成
+前已消耗2049us；触发后的排队不能解释全部1569us的前置偏差。首次读钟在expired()
+内部，尚缺物理IRQ断言/真正ISR入口时刻，因此不能把这1569us全称硬件timer误差，
+也不能据后来TaskCB点读回把它归于某个任务。producer→生成区间也含IRQ/抢占，非
+纯PCM计算。8条前缀不是全轨迹、分位统计、WCET或其它旧失败的同帧证据。
+
+同轮首帧live map、两笔正常phase更新安装/readback/正式返回及正常生命周期有证据；
+原整体仍FAIL，CANCEL27与源首部timing独立追踪。两端13资源0/公开池0/credit2、
+crypto worker退休、CPU恢复，整个应用/SRAM/ROM dispatch表/TCM/注册槽实际读回匹配；
+TaskCB25/11/BT1在停止媒体点核定。最终保留G301/node2、T305/node1新候选，未演示
+自动恢复。两SDK/6项实际C消毒器/16项工具测试与这1轮实板分账；本轮RF、LA、I²S、
+309和第三方均未执行，新RF CRC/唯一TX-RF-RX关联0，不给校准E2E/长期稳定性结论。
+
+下一从回调前等待与后续选择/发布预算继续，而不是只调任务优先级：当前ELF实际
+ws63_native_deadline_at调用ROM uapi_timer_start=0x10a816，HAL IRQ入口=0x10aa78，
+timer_port_register_irq=0x10ab14。timer-ROM-binding.json保留实际调用点、两ELF哈希、
+既有301 ROM哈希及参考源码身份；树中timer.c/porting源码不等于当前ROM算法，不能
+直接改未链接源码假定设备已修复。需核实际ROM路径、IRQ屏蔽/前置handler与共享timer
+处理，再选有证据的最小修复，不以静态绑定认定根因。CANCEL来源另查，不把它作为
+这8个第二代样本的已证原因。原G305/T301第二代RX0仍未在此候选复测/修复。
+
+原始固件、UART、原观察器FAIL、同启动读回补证、完整冻结重放及独立核算在
+source-release-hardware-20261123-r1；accounting-driver.py使用该轮冻结的125个读者
+模块而非后来的工作区版本。SOURCE_RELEASE只是时序诊断，未改变320B/BODY323/MIC4、
+align4/EM保护/原地址恢复、安全退休、cache/r1/2ms/credit/phase/PHY或原高格式低时延/
+AUTO与M0～M5门槛，整个goal继续ACTIVE。
+
+证据封存：`artifacts/ws63-audio/source-release-hardware-20261123-r1/`
+下`source-release-evidence-index.json`记录2472文件/244572642字节，SHA-256
+`cc5c19e2ed9bf071c2c8fcd879f5efce6d8ed787f99d8ae019d737c60b799b96`。
+包括双SDK、6项C/16项工具日志、两套固件、实际首轮Flash/UART、原FAIL、补证及
+原ROM输入；68个派生Python缓存、索引自身及随后生成的索引核验/提交核验明确排除。
+`evidence-method.json`保存范围和复现入口，文件哈希通过不等于硬件质量通过。
+
+node1签名固件SHA-256：
+`732ac935b644402ccc2a918b9ad86129f42e6ff7e98cc85fc631bbf138176b5e`；
+node2：`9f3330e760d08007c6ef1460394eb0796e4ca1998cbf0ee6ec5ed3e1f914925d`。
+本轮实际擦写/全范围回读为`[0x230000,0x3db000)`，未写启动器、校准、NV或eFuse。
+301/305保留上述候选；用户已允许这些板烧写和保留，不要求为恢复旧应用而打断后续。
+309本轮未操作，已有原备份及各次恢复/保留边界继续单独记录。
+
+仓库根目录只读复现（不烧录、不复位）：
+
+```sh
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/source-release-hardware-20261123-r1/source-release-evidence-index.json
+```
+
+`accounting-driver.py`可重算结果（会重写同目录派生`hardware-accounting.json`，
+不触碰原UART/原FAIL/设备）；重算后再次核验上述索引。SDK完整命令保存在
+`source-release-sdk-20261123-r1/processes.json`，原定两轮与停止条件在已提交的
+`tools/ws63_audio/configs/pcm-source-release.json`；不要用离线重算入口自动重跑
+已停止的实板矩阵。

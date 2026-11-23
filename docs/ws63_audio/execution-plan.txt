@@ -1,3 +1,16 @@
+当前节点 2026-11-23：aea0acc6/e6487a6e源首次触发实板实际1/2轮，原整体FAIL。
+G301/T305各两段实际源2.988056～3.041564s；40s仅观察，0retry。生成1208=705退休
+UNCONFIRMED+498本地EXPIRED+5其它失败，666正式=666消费/521补零，bad/duplicate0，
+16正式回调CRC独立匹配。4 DRAIN中3非空/6尾帧全部消费，STOP复用/RELEASE已观察。
+G301 CANCEL event/group27、RAM来源前缀0/UNKNOWN，依原门槛第二角色未执行；不借
+任务补证覆盖。旧非一致性producing1退出保留；5574fea7两次一致性点证实停止媒体/
+空工作进展、真实TaskCB25/11/BT1，原13资源/credit2/worker/整应用及SRAM回读通过。
+8个第二代源前缀匹配首次callback；T305 ticket302回调前已晚1569us，后334us到
+producer，源目标后4633us本地选择返回EXPIRED，非业务100ms到期/空口结论。下一
+核实际ROM timer入口10a816/10aa78/10ab14与IRQ屏蔽/前置处理，不盲改未链接源码。
+6 C/16工具/两SDK和单轮实板分账；保留G301/node2,T305/node1，309/E310/LA不动。
+原G305/T301二代RX0未复测修复；高格式低时延/AUTO/安全恢复/SLE/长测及goal ACTIVE。
+
 当前节点 2026-11-23：aea0acc6源释放关联已双SDK/最终ELF核对，固定两角色待执行。
 481 C/H一致、Controller/Host成员payload不变、三处作业结构均200B；6 C/10工具分账。
 静态SRAM输入172922/RW166352（+976B）、heap185936，所选OPEN2912/prepare6542不变，
