@@ -1,3 +1,14 @@
+2026-11-24 SDK审计入口漏选修正（生产C不变）
+
+c50b1fc2节点的第一份SDK已编译/链接，在新增relay审计以KeyError owner_context退出；
+第二份未开始。实际ELF owner_context=0x264a40/70B、source_owner_account=0x264514/
+1300B，函数未内联消失。原因是新增选择列表误加到release_linked，而linked本身漏选，
+不是目标缺函数或原厂ABI错误。修正选取入口并增加回归（遗漏列表会重现错误、Host
+再次生成必须失败），原ELF重新审计全部检查通过，160工具测试通过，生产C493文件
+不变。r1失败、原始ELF/日志及corrected-actual-relay-audit.json保留，不把离线补查当
+完整SDK成功。下一r2仍沿同argv完整构建，不能跳过其余构建步骤伪造manifest。
+此前评论中的“编译器内联”已由上述直接ELF证据更正。硬件尚未上新候选，goal ACTIVE。
+
 2026-11-24 源结果交接与Host记账（第一个所有权迁移节点）
 
 此前2394公开接受/938收集过期及全作业预算FAIL保留。本节点不改变原3ms预算、

@@ -147,6 +147,32 @@ class SourceOwner(unittest.TestCase):
                     self.assertFalse(source_account_observation(dict(v,**{key:value}))['quiet'])
         self.assertFalse(source_account_observation({})['quiet'])
 
+    def test_Host_account_link_audit_selects_its_actual_functions(self):
+        from relay_source_evidence import linked
+        def call(name,at=0x100):return (at,'jal','ra,200 <'+name+'>')
+        code={
+            'audio_task':[call('ws63_native_work_set_producer')],
+            'ws63_native_work_kick':[(0x100,'jalr','a5'),call('fsm_event_func_external',0x104)],
+            'audio_pcm_endpoint_produce':[call('ws63_native_work_producer_owned'),
+                call('ws63_native_work_producer_reasons'),call('audio_pcm_source_poll_observed')],
+            'audio_pcm_endpoint_poll_priority':[call('ws63_native_work_source_external')],
+            'ws63_native_work_source_external':[],
+            'execute':[call('source_host_enter'),(0x102,'jalr','a5'),call('source_host_leave',0x104)],
+            'source_host_leave':[call('source_flush_finish')],
+            'source_flush_finish':[],
+            'source_job_report':[call('ws63_native_work_source_partial_read')],
+            'audio_pcm_source_poll_observed':[call('audio_submit_source_before')],
+            'source_owner_account':[],
+            'owner_context':[call('source_owner_account')],
+            'source_run_closed':[call('source_owner_account')],
+        }
+        def select(layout,assembly,names):
+            return {n:dict(name=n,address=0x100,size=32,instructions=code[n]) for n in names}
+        with patch('kernel_context_evidence.image_layout',return_value={}),patch('kernel_context_evidence.selected_functions',side_effect=select):
+            self.assertTrue(all(linked('',Path('/unused'),True)['checks'].values()))
+            code['source_owner_account']=[call('audio_pcm_source_poll_observed')]
+            with self.assertRaises(ValueError):linked('',Path('/unused'),True)
+
     def test_no_reset_active_or_incomplete_owner(self):
         data,windows=fixture()
         for old,new in ((b'lease=2',b'lease=1'),(b'busy=0',b'busy=1'),(b'active=0',b'active=1'),

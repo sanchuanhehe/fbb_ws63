@@ -210,8 +210,7 @@ def release_linked(assembly,build,irq_entry=False,arm=False,source_owner=False):
     code={n:v['instructions'] for n,v in selected.items()}
     if type(source_owner) is not bool:raise ValueError('typed source owner required')
     if source_owner:
-        selected.update(selected_functions(image_layout(build),assembly,
-            ('audio_pcm_source_poll_observed','source_owner_account','owner_context','source_run_closed')))
+        selected.update(selected_functions(image_layout(build),assembly,('audio_pcm_source_poll_observed',)))
         code.update({n:v['instructions'] for n,v in selected.items()})
     a=_sites(code[names[0]],names[1]);b=_sites(code[names[0]],'audio_pcm_source_poll_observed' if source_owner else 'audio_submit_before')
     checks=dict(actual_producer_snapshot_before_public_copy=len(a)==len(b)==1 and a[0]<b[0],
@@ -417,7 +416,8 @@ def linked(assembly,build,source_owner=False):
     selected=selected_functions(image_layout(build),assembly,names)
     if type(source_owner) is not bool:raise ValueError('typed serialized source owner required')
     if source_owner:
-        selected.update(selected_functions(image_layout(build),assembly,('audio_pcm_source_poll_observed',)))
+        selected.update(selected_functions(image_layout(build),assembly,
+            ('audio_pcm_source_poll_observed','source_owner_account','owner_context','source_run_closed')))
     code={n:v['instructions'] for n,v in selected.items()}
     sites=lambda a,b:_sites(code[a],b)
     producer_calls=[a for a,op,_ in code['ws63_native_work_kick'] if op=='jalr']
