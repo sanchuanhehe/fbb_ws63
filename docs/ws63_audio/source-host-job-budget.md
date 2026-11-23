@@ -2535,3 +2535,76 @@ review阴性检查均在`direct-shape-20261123-r1/hardware-accounting.json`等�
 后续引用final文件；accounting-final-index.json SHA256
 `56ca4dc0a016953fc04495f08c8f081327abd7e4f87a38e6d23fef9b5b70d09e`，4/4复核并
 再次核对旧6529文件。不是更改质量判据或删除失败，60仅为有界正式回调CRC数量。
+
+### 2026-11-23 retained START：读取实际保留的第二代接收器，分开首帧与供给缺口
+
+接续b5d76c06，生产/读者代码基线0d4a1742、固定BAAB冻结a666d484；无活动构建、
+OpenOCD或采集进程后，在资源退休安全边界读取现有B固件。新增授权确认301/305/309
+均可烧写并保留应用；本节点仅301/305短暂halt/read/resume，没有烧录、复位、固件
+修改或新传输轮次，不操作309/E310/LA/ES8311。原四轮FAIL、原固件和全部旧索引不改。
+
+原UART的R1_FAILURE_SAMPLE是整个parent的前四条，第一代已占满；它不是第二代
+没有逐帧故障的证据。`audio_periodic_stop()`只清理活动槽和initialized，保留当前
+epoch的timing.failure[4]。核对精确ELF/DWARF和对应flash metadata，新增现有
+periodic_native_snapshot的显式`--r1-epoch`，复用38个固定SRAM标量和原13资源字段，
+没有增加固件记录、队列、读钟或IRQ开销。默认读取/原资源判据完全不变。
+
+G305当前parent1/stream2/rx_epoch2/rx.stream2，failure count1/sample1/overflow0/
+saturated0；T301同代failure0。两端13资源均0、CPU均已恢复running；数据从原始
+OpenOCD字节独立解出，并与UART的当前epoch计数对账。G的唯一保留决策为：
+
+| 项目 | 实际值 | 解释 |
+|---|---:|---|
+| group | 326 | 当前原生模型组，不是全局应用序号或独立RF身份 |
+| delivery | 9762364us | 条件投影的本地目标，不是已校准物理r1 |
+| deadline | 9764364us | 本地目标+2000us工程门槛 |
+| observed | 9762680us | 准入实际决策时刻 |
+| length/kind/status | 320/1/2 | 完整320B业务的LATE_PUSH/LOST决策，无正式回调 |
+| observed-delivery | +316us | 在目标之后拒收 |
+| deadline-observed | 1684us | 拒收时还未到2ms截止，不等于允许放宽策略 |
+
+T301同一第二代TX_STARTUP是实际收集到的前四次native完成；均raw1、result=-14
+UNCONFIRMED，不能解释为空口ACK。其前两条分别ticket300/wire326/event326、ticket401/
+wire427/event427，programmed_us为6540368、7550313，本机相差1009945us，原生组差101。
+这与G的首个被拒完整帧有native模型group326对应，但未保存该次原始RX链，RF关联仍0，
+不把计数对应写成独立同包证明。新读取也不能恢复原始RX入队、Host等待或真实包头。
+
+T该代137次尝试=37次native接受+100次本地收集EXPIRED，65在选择、35在发布阶段，
+credit/queue/state/security拒绝均0。前四个具体拒绝ticket301～304在旧日志中仍有
+证据，不能将剩余所有ticket都按计数补成逐帧记录。该前缀前三个现场中，源生成已晚
+绝对due约1.8～1.9ms，后续选择/发布越过收集截止；仍含IRQ/抢占，非纯CPU或完整根因。
+G的核心首因仍RX_WATCHDOG：observed-last_rx=1000495us、pending0、deadline_expired0；
+不是STOP请求超时。不能直接相减T/G两端TCXO，也不凭这两段本地差值断言跨板先后。
+
+这收窄了上一节“有37次native接受仍断档”的排障方向：接受集中程度和首帧本地拒收
+必须同时考虑，不能把37均当成接收器存活期内的37次上空成功，再据此认定重启后RX
+或加密状态损坏。当前已证的第一处交付失败是group326本地迟准入；持续供给已有约
+1.01s装载前缀缺口。尚未证明每次拒绝的完整根因、后续36次接受/编程的逐帧去向，
+也未排除其它独立Controller/身份/无线问题。下一从绝对due→真实唤醒→生成→选择/
+发布预算继续整改，同时追首帧原生入队至准入等待；不新开盲目的纯计算或优先级矩阵，
+不延长watchdog，不移动r1，不改cache/2ms/credit/PHY/slots，也不重写封装或恢复地址。
+
+复现（后续已覆盖的epoch不能用新会话冒充原现场；换新输出目录）：
+
+```text
+python3 tools/ws63_audio/periodic_native_snapshot.py 23121305 \
+  artifacts/ws63-audio/build-direct-shape-node2-20261123-r2 NEW_ARTIFACT_OUTPUT \
+  --flash-record artifacts/ws63-audio/flash-direct-shape-04-23121305-20261123-r1/metadata.json \
+  --body-restart-resources --r1-epoch
+python3 -m unittest discover -s tools/ws63_audio -p test_periodic_native_snapshot.py
+python3 artifacts/ws63-audio/retained-rx-epoch-20261123-r1/verify-epoch.py
+```
+
+两份正式last-epoch-*/snapshot.json、DWARF布局、原始OpenOCD日志和verified-epoch.json在
+`artifacts/ws63-audio/retained-rx-epoch-20261123-r1/`；原输入UART SHA分别
+T301 `b630ce8f3829c526fdbefe6c06f44a3c2a9bd6108f1c0e90aed25fc65285ced5`、
+G305 `8f546f8b8dbb1bb6bd5223fd17f3705e6a542939e8914764fbce8f6951481943`。
+实际签名固件node1 SHA `c13e75b2117065473d397090d5f802bd84d96410cf3ce74dce281d25aa6f9ad8`、
+node2 `13146256187e48ce171f7db7da08622f5c6ca9fc21daa68fc0f5f1f9499ba4da`保持。
+30项离线读者/地址/owner/边界/错误路径测试通过；本节点无新C/SDK构建、传输或RF
+通过结论。原M0～M5、高格式低时延/AUTO/安全恢复/SLE/长测和goal继续未完成。
+共5次只读快照（初始G一次、38字段容量复核前后各两端一次），均保留原输出；
+后两份last-epoch-*为最终容量复核入口，未追加任何PCM轮次。证据索引35文件/333897B，
+SHA256 `e4d6327caf285e6ebeebd3849bb9b1ee733dc8f48641e2d1ee9ebd663c024872`，35/35
+核对通过，只证明列举文件完整性。旧原生TX状态和质量判据仍然保留，不通过元数据
+读取成功宣称同步单播、恢复、供给或时延问题修复。

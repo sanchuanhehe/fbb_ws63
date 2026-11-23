@@ -228,6 +228,19 @@ See docs/ws63_audio/fault-recovery.txt for every failure, source span and hashes
 Frozen public completion inventory (read-only device operation)
 -------------------------------------------------------------
 periodic_native_snapshot.py SERIAL BUILD NEW_OUTPUT --flash-record FLASH_JSON
+
+  Optional --body-restart-resources --r1-epoch reads the existing LAST assembler
+  failure prefix (four bounded entries), after retirement. Requires the exact
+  ELF/signed image hashes, successful matching flash record and R1 audit build.
+  Uses the same short halt/read/resume; no reset, flash, firmware calls, new
+  media records or application writes. Output snapshot.json includes owner,
+  failure count/overflow and local target/deadline deviations. It does not add
+  fields to the original13 resource gate or alter any PCM quality verdict.
+  This recovers a restarted stream's retained decisions when the parent-wide
+  UART prefix was filled earlier. No native RX chain or on-air packet identity
+  can be reconstructed merely from this prefix; overwritten epochs stay absent.
+  Offline guards: python3 -m unittest discover -s tools/ws63_audio
+    -p test_periodic_native_snapshot.py
  --body-restart-resources --fault-public
 Requires matching callback-revision1 retained BODY and prior proven fault /
 native/control retirement. DOES bounded halt/read/resume; NEVER reset, free,

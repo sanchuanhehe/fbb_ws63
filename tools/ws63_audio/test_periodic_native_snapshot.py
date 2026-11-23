@@ -4,6 +4,96 @@ from periodic_native_snapshot import QUIET,fields,locations,observations,quiet,f
 
 
 class SnapshotTests(unittest.TestCase):
+    @staticmethod
+    def epoch_fixture():
+        from periodic_native_snapshot import r1_epoch_fields
+        v=dict.fromkeys(r1_epoch_fields(),0)
+        v.update(r1_parent=1,r1_stream=2,r1_rx_stream=2,r1_epoch=2,
+            r1_max_sdu=320,r1_max_pdu=320,
+            r1_failures=1,r1_samples=1,failure0_group=326,failure0_delivery=9762364,
+            failure0_deadline=9764364,failure0_observed=9762680,
+            failure0_length=320,failure0_kind=1,failure0_status=2)
+        return v
+
+    def test_retained_epoch_is_explicit_and_does_not_expand_resource_verdict(self):
+        from periodic_native_snapshot import r1_epoch_fields
+        self.assertEqual(fields(False),QUIET)
+        self.assertEqual(fields(False,r1_epoch=True),dict(QUIET,**r1_epoch_fields()))
+        self.assertEqual(len(r1_epoch_fields()),38)
+        self.assertTrue(quiet(dict.fromkeys(QUIET,0)|self.epoch_fixture()))
+        for periodic,selected in ((True,True),(False,1),(False,None)):
+            with self.assertRaises(ValueError):fields(periodic,r1_epoch=selected)
+
+    def test_retained_epoch_exposes_local_rejection_before_deadline(self):
+        from periodic_native_snapshot import r1_epoch_observation
+        r=r1_epoch_observation(self.epoch_fixture(),True)
+        self.assertTrue(r['observation_pass'],r)
+        self.assertEqual(r['records'][0]['local_target_deviation_us'],316)
+        self.assertEqual(r['records'][0]['local_deadline_remaining_us'],1684)
+        self.assertFalse(r['full_acceptance'])
+
+    def test_retained_epoch_missing_old_stream_overflow_corruption_unquiet_fail(self):
+        from periodic_native_snapshot import r1_epoch_observation
+        v=self.epoch_fixture()
+        for k,bad in (('r1_rx_stream',1),('r1_parent',0),('r1_epoch',0),('r1_samples',5),
+                      ('r1_saturated',1),('r1_overflow',1),('failure0_kind',0),
+                      ('failure0_length',321),('r1_max_sdu',0),('r1_max_pdu',65536),('failure0_deadline',9762364),
+                      ('failure0_observed',9762363),('failure1_group',1),('r1_samples',True),
+                      ('r1_failures',2**40)):
+            with self.subTest(k=k,bad=bad):
+                self.assertFalse(r1_epoch_observation(dict(v,**{k:bad}),True)['observation_pass'])
+        for k in v:
+            missing=dict(v);del missing[k]
+            self.assertFalse(r1_epoch_observation(missing,True)['observation_pass'])
+        self.assertFalse(r1_epoch_observation(v,False)['observation_pass'])
+
+    def test_retained_epoch_records_are_bounded_not_complete_history(self):
+        from periodic_native_snapshot import r1_epoch_fields,r1_epoch_observation
+        empty=dict.fromkeys(r1_epoch_fields(),0)
+        empty.update(r1_parent=1,r1_stream=2,r1_rx_stream=2,r1_epoch=3)
+        empty.update(r1_max_sdu=640,r1_max_pdu=320)
+        self.assertTrue(r1_epoch_observation(empty,True)['observation_pass'])
+        self.assertEqual(r1_epoch_observation(empty,True)['records'],[])
+        v=self.epoch_fixture();v.update(r1_samples=4,r1_failures=9,r1_overflow=5)
+        for i in range(1,4):
+            for k in ('group','delivery','deadline','observed','length','kind','status'):
+                v[f'failure{i}_{k}']=v[f'failure0_{k}']
+            v[f'failure{i}_kind']=i+1
+        r=r1_epoch_observation(v,True)
+        self.assertTrue(r['observation_pass'],r);self.assertEqual(len(r['records']),4)
+        self.assertFalse(r['full_acceptance'])
+
+    def test_retained_epoch_exact_target_deadline_and_late_dispatch(self):
+        from periodic_native_snapshot import r1_epoch_observation
+        v=self.epoch_fixture()
+        for observed,delta,remaining in ((9762364,0,2000),(9764364,2000,0),(9764365,2001,-1)):
+            r=r1_epoch_observation(dict(v,failure0_observed=observed),True)
+            self.assertTrue(r['observation_pass'],r)
+            self.assertEqual(r['records'][0]['local_target_deviation_us'],delta)
+            self.assertEqual(r['records'][0]['local_deadline_remaining_us'],remaining)
+
+    def test_retained_epoch_capture_requires_audit_before_any_target_access(self):
+        import hashlib,json
+        from pathlib import Path
+        from unittest.mock import patch
+        from periodic_native_snapshot import capture,ROOT
+        from test_body_restart_evidence import restart_build
+        payload=b'test';digest=hashlib.sha256(payload).hexdigest()
+        base=dict(restart_build(1),files={k:{'sha256':digest} for k in ('ws63-audio.elf','ws63-audio-sign.bin')})
+        flash=dict(serial='23121301',flash_exit=0,reset_exit=0,image_sha256=digest)
+        for revision,body,selected in ((False,True,True),(1,True,True),(None,True,True),
+                                      (True,False,True),(True,True,1)):
+            m=dict(base,pcm_r1_failures_audit=revision)
+            with self.subTest(revision=revision,body=body,selected=selected), \
+                 patch.object(Path,'read_text',side_effect=lambda p,*a,**kw:json.dumps(m if p.name=='manifest.json' else flash),autospec=True), \
+                 patch.object(Path,'read_bytes',return_value=payload), \
+                 patch('periodic_native_snapshot.subprocess.check_output') as gdb, \
+                 patch('periodic_native_snapshot.subprocess.Popen') as target:
+                with self.assertRaisesRegex(ValueError,'retained R1 epoch'):
+                    capture('23121301',ROOT/'artifacts/nonexistent-build',ROOT/'artifacts/nonexistent-output',
+                        Path('/tmp/nonexistent-flash.json'),False,body_restart=body,r1_epoch=selected)
+                gdb.assert_not_called();target.assert_not_called()
+
     def test_worker_identity_is_eight_fixed_scalars_not_an_expanded_resource_verdict(self):
         from periodic_native_snapshot import CRYPTO_WORKER
         self.assertEqual(fields(False),QUIET)

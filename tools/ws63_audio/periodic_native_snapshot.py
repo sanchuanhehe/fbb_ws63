@@ -63,12 +63,56 @@ TASK_SERVICE=('entry','post_tx','gated','deferred','dispatch_runs','errors','ree
 CONTROL_READY=('ready_gated','ready_empty','ready_future','ready_due','ready_fallback','ready_errors')
 
 
-def fields(periodic,early=False,post=False,task=False,control=False,*,control_revision=1,fault_public=False,crypto_worker=False):
+def r1_epoch_fields():
+    """Existing last assembler, not the parent-lifetime UART failure prefix."""
+    c="'audio_service_session.c'::channel."
+    result={'r1_'+k:c+v for k,v in (
+        ('parent','generation'),('stream','stream_generation'),('epoch','rx_epoch'),
+        ('rx_stream','rx.stream.generation'),('failures','rx.timing.failures'),
+        ('samples','rx.timing.failure_samples'),('overflow','rx.timing.failure_overflow'),
+        ('saturated','rx.timing.failure_saturated'),('max_sdu','rx.max_sdu'),('max_pdu','rx.max_pdu'))}
+    for i in range(4):
+        for k in ('group','delivery','deadline','observed','length','kind','status'):
+            result[f'failure{i}_{k}']=c+f'rx.timing.failure[{i}].'+k
+    return result
+
+
+def r1_epoch_observation(v,owned_quiet):
+    """Do not label these retained local decisions as RF loss or calibrated r1."""
+    checks={};records=[]
+    names=r1_epoch_fields()
+    checks['typed_complete']=all(type(v.get(k)) is int and 0<=v[k]<2**64 for k in names)
+    if checks['typed_complete']:
+        n=v['r1_samples']
+        checks['retired_current_owner']=owned_quiet is True and 0<v['r1_parent']<2**32 and \
+            0<v['r1_stream']==v['r1_rx_stream']<2**32 and 0<v['r1_epoch']<2**32
+        checks['actual_assembler_capacity']=0<v['r1_max_sdu']<2**16 and 0<v['r1_max_pdu']<2**16
+        checks['prefix_accounted']=v['r1_saturated']==0 and 0<=n<=4 and \
+            v['r1_failures']<2**32 and v['r1_overflow']<2**32 and \
+            v['r1_samples']==min(v['r1_failures'],4) and v['r1_overflow']==v['r1_failures']-n
+        for i in range(min(n,4)):
+            r={k:v[f'failure{i}_{k}'] for k in ('group','delivery','deadline','observed','length','kind','status')}
+            r['slot']=i
+            checks[f'failure_{i}_decision']=r['kind'] in (1,2,3,4) and 0<r['delivery']<r['deadline']<2**64 and \
+                r['observed']>=r['delivery'] and r['length']<=v['r1_max_sdu'] and r['status'] in (0,1,2)
+            r['local_target_deviation_us']=r['observed']-r['delivery']
+            r['local_deadline_remaining_us']=r['deadline']-r['observed']
+            records.append(r)
+        checks['unused_zero']=all(v[f'failure{i}_{k}']==0 for i in range(min(n,4),4)
+            for k in ('group','delivery','deadline','observed','length','kind','status'))
+    return dict(checks=checks,records=records,observation_pass=bool(checks) and all(checks.values()),
+        scope='Last retained assembler epoch only; local software timing decisions, not exact physical r1, RF loss, same-packet proof or complete parent history',
+        full_acceptance=False)
+
+
+def fields(periodic,early=False,post=False,task=False,control=False,*,control_revision=1,fault_public=False,crypto_worker=False,r1_epoch=False):
     if type(fault_public) is not bool or fault_public and periodic:raise ValueError('frozen public stats require resource-only capture')
     if type(crypto_worker) is not bool or crypto_worker and periodic:raise ValueError('retired crypto worker identity requires resource-only capture')
     if type(control_revision) is not int or control_revision not in (1,2):raise ValueError('typed BODY control layout revision required')
+    if type(r1_epoch) is not bool or r1_epoch and periodic:raise ValueError('retained R1 epoch requires resource-only capture')
     result=dict(QUIET)
     if crypto_worker:result.update(CRYPTO_WORKER)
+    if r1_epoch:result.update(r1_epoch_fields())
     if not periodic:return dict(result,**FAULT_PUBLIC) if fault_public else result
     channel="'audio_service_session.c'::channel."
     if task:
@@ -254,7 +298,7 @@ def first_rx_source_relation(v,phase):
         full_acceptance=False,physical_bound_verified=False)
 
 
-def capture(serial,build,out,flash_record,periodic,*,body_restart=False,fault_public=False,crypto_worker=False,coupler_rf=False):
+def capture(serial,build,out,flash_record,periodic,*,body_restart=False,fault_public=False,crypto_worker=False,coupler_rf=False,r1_epoch=False):
     build=build.resolve();out=out.resolve();flash=json.loads(flash_record.read_text());m=json.loads((build/'manifest.json').read_text())
     allowed=('23121301','23121309') if coupler_rf is True else ('23121301','23121305')
     if type(coupler_rf) is not bool or serial not in allowed or not out.is_relative_to(ROOT/'artifacts'):
@@ -272,6 +316,8 @@ def capture(serial,build,out,flash_record,periodic,*,body_restart=False,fault_pu
     if (type(crypto_worker) is not bool or crypto_worker and (not body_restart or periodic or
         type(m.get('pcm_tx_irq_cost_version')) is not int or m['pcm_tx_irq_cost_version']!=1)):
         raise ValueError('retired crypto worker identity requires explicit BODY resources and IRQ cost revision1')
+    if type(r1_epoch) is not bool or r1_epoch and (not body_restart or periodic or m.get('pcm_r1_failures_audit') is not True):
+        raise ValueError('retained R1 epoch requires explicit BODY resources and existing R1 failure audit')
     if m.get('pcm_body_transport_version')!=2 or m.get('pcm_recovery_experiment') or (m.get('pcm_restart_experiment') and not body_restart):
         raise ValueError('single-session BODY or explicit retained-restart resource-only candidate required')
     out.mkdir(exist_ok=False);shutil.copy2(__file__,out/'driver.py')
@@ -288,7 +334,7 @@ def capture(serial,build,out,flash_record,periodic,*,body_restart=False,fault_pu
     control=m.get('pcm_body_control_service_version',0)
     if type(control) is not int or control not in (0,1,2) or control and (not task or m.get('pcm_source_priority_version')!=1):
         raise ValueError('typed BODY control-service selection requires source priority/task owner')
-    names=fields(periodic,entry==2,post==1,task==1,bool(control),control_revision=control or 1,fault_public=fault_public,crypto_worker=crypto_worker)
+    names=fields(periodic,entry==2,post==1,task==1,bool(control),control_revision=control or 1,fault_public=fault_public,crypto_worker=crypto_worker,r1_epoch=r1_epoch)
     for expr in names.values():args+=['-ex','p/x &'+expr,'-ex','p sizeof('+expr+')']
     raw=subprocess.check_output(args,text=True);(out/'gdb-layout.txt').write_text(raw);layout=locations(raw,names)
     commands=['init','poll off','set status [catch {','halt 2000','ws63_ap1_sync_dcache','targets WS63.ap1']
@@ -313,6 +359,7 @@ def capture(serial,build,out,flash_record,periodic,*,body_restart=False,fault_pu
         report['resumed']='SNAPSHOT_RESUMED=running' in text
         report['quiet']=report['exit']==0 and 'SNAPSHOT_ERROR' not in text and report['resumed'] and quiet(report['values'])
         if fault_public:report['frozen_public_outcomes']=frozen_outcomes(report['values'],report['quiet'])
+        if r1_epoch:report['r1_epoch_observation']=r1_epoch_observation(report['values'],report['quiet'])
         if periodic and post:
             report['source_phase_layout_revision']=2
             report['source_phase_observation']=source_phase_observation(report['values'],report['quiet'])
@@ -377,10 +424,12 @@ def main():
     p.add_argument('--body-restart-resources',action='store_true',help='explicit retained BODY resource inventory; incompatible with periodic detail')
     p.add_argument('--fault-public',action='store_true',help='also read one frozen fault public completion partition; requires BODY resources and callback revision1; match its owner to UART separately')
     p.add_argument('--crypto-worker',action='store_true',help='also read eight owned worker identity/retirement scalars after normal retirement; requires BODY resources and IRQ cost revision1, not a TaskCB or CPU-time proof')
-    a=p.parse_args();r=capture(a.serial,a.build,a.output,a.flash_record,a.periodic,body_restart=a.body_restart_resources,fault_public=a.fault_public,crypto_worker=a.crypto_worker)
+    p.add_argument('--r1-epoch',action='store_true',help='read the existing last assembler failure prefix after retirement; no new firmware or RF verdict; requires BODY resources and R1 audit')
+    a=p.parse_args();r=capture(a.serial,a.build,a.output,a.flash_record,a.periodic,body_restart=a.body_restart_resources,fault_public=a.fault_public,crypto_worker=a.crypto_worker,r1_epoch=a.r1_epoch)
     result={'quiet':r['quiet'],'resumed':r.get('resumed',False),'scope':r['scope']}
     if a.fault_public:result['frozen_public_outcomes']=r.get('frozen_public_outcomes')
-    print(json.dumps(result));return 0 if r['quiet'] and (not a.fault_public or r.get('frozen_public_outcomes',{}).get('observation_pass') is True) else 1
+    if a.r1_epoch:result['r1_epoch_observation']=r.get('r1_epoch_observation')
+    print(json.dumps(result));return 0 if r['quiet'] and (not a.fault_public or r.get('frozen_public_outcomes',{}).get('observation_pass') is True) and (not a.r1_epoch or r.get('r1_epoch_observation',{}).get('observation_pass') is True) else 1
 
 
 if __name__=='__main__':raise SystemExit(main())

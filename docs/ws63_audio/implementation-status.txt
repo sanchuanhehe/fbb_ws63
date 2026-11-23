@@ -1,3 +1,15 @@
+当前节点 2026-11-23：retained START原现场的第二代准入记录已从实板保留SRAM补齐。
+接续b5d76c06，不修改固件、不烧写/复位/新开传输轮次，301/305仅短暂halt/read/resume。
+G305 group326完整320B在本地目标后316us拒收，距2ms截止尚1684us；T301前两次实际
+装载为组326/427，程序时刻本机相差1009945us。100次本地EXPIRED（select65/publish35）
+与首帧Host准入拒收分开，不把native接受37次均写成watchdog之前空口成功。
+原四轮FAIL不改，不直接跨板减时；下一优先持续供给due→唤醒/Host选择发布，以及首帧
+RX至准入预算。不延长watchdog或改cache/r1/2ms/credit/PHY，不重复优先级/计算矩阵。
+现有snapshot新增显式--r1-epoch，默认/原13资源判据不变；30工具测试、两端资源0/
+CPU恢复，未新增C/SDK或RF验收。用户确认301/305/309可烧写保留应用，备份/应用区和
+安全退休边界沿用，本节点未动309。详source-host-job-budget.md最新节及retained-rx-
+epoch-20261123-r1；高格式低时延/AUTO/安全恢复/SLE/长测/M0～M5 goal仍ACTIVE。
+
 当前节点 2026-11-23：直接schema比较已完成固定4/4 BAAB，原质量全部FAIL。
 代码514ebb1c/审计0d4a1742/冻结a666d484；13C消毒器、144工具、两SDK分账通过。
 去除每SDU两次控制编码，完整字段校验/accepted字节/父安全/窗口/资源检查仍保留；
