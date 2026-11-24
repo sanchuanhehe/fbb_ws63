@@ -1,3 +1,11 @@
+`pcm-source-lease-publication.json` 固定 `cd86b26f` 的两板源 lease 回归，按
+G301/T305、G305/T301 各执行一轮，零重试。沿用 320B/10ms 双向加密 PCM、两代各
+名义 3 秒源及 40 秒 UART 观察窗。配置只记录镜像、哈希、应用范围和退休预检。实际
+执行 `serial_flash.py` 与 `control_campaign.py` 会烧写及复位 301/305，并保留候选；
+资源退休后的只读回验会短时暂停并恢复 CPU。实验命令、依赖以及只读回放见上级 `README.txt`
+和 `docs/ws63_audio/source-host-job-budget.md`。原始日志及冻结驱动在
+`artifacts/ws63-audio/source-claim-publication-hardware-20261125-r1/`。
+
 pcm-source-owner.json freezes the serialized source-owner integration, source
 57186891: G305/T301 then G301/T305, one round each, two nominal3s sources per
 board,40s UART,0retry. A is archived b906 reference only, not re-executed A/B.

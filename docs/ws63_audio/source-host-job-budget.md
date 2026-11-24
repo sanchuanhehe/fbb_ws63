@@ -1,3 +1,45 @@
+2026-11-25 源 lease 候选两板回归结果
+
+`cd86b26f` 源码、`3bb76a2a` 冻结配置。G301/T305、G305/T301 各完成一轮
+320B/10ms 双向加密 PCM，零重试。八段板内源首末实际跨度 2.989961～3.032138 秒，
+40 秒只用于 UART 观察。两轮原质量均 FAIL。各端以正式应用回调及数字 sink 分账。
+
+| 角色 | G 正式交付／消费 | T 正式交付／消费 | 合计补零 |
+| --- | ---: | ---: | ---: |
+| G301/T305 | 205 | 440 | 547 |
+| G305/T301 | 273 | 338 | 577 |
+
+2409 帧生成并公开提交，1256 帧正式交付并消费（401920 B），1124 次补零。
+内容、重复交付及 ISR 应用回调错误均为零。八次正常 STOP 中 20 帧已交付的
+尾帧全部消费，尾帧取消或过期为零；两轮均观察到保留通道的再次 START 和最终 RELEASE。
+发送侧 1364 次安全退休、状态 UNCONFIRMED，另有 1008 次窗口过期、36 次取钟拒绝和
+1 次 BUSY。585 次进入 claim 已迟，182 次由取钟阶段计数确定越过截止，其余
+241 次属于其他选择或发布过期。补零与底层缺口仍缺逐帧对应，不作空口归因。
+
+两轮原观察器回放与采集时结果一致，独立工具找到 16 条同票据前缀。32 条保存的
+正式 PCM 样本以独立 Python 重新生成斜坡并核对载荷 CRC，全部匹配。八段流的
+计划时刻至生成入口平均 0.56～1.61ms，core 入口至 TX drain 返回平均 1.43～1.57ms。
+这些是板内墙钟均值，包含调度和抢占。源和 Host 仍共用串行 `work.pending` 借用，
+调度过期仍待处理。先迁移 producer 借读的端点准入和 due 状态，再验证可并行的边界。
+保持原窗口、缓存、r1、credit 和无线参数。未执行 RF、校准端到端时延或第三方实验。
+
+两轮原诊断安全门均通过，2536 个已跟踪原生事件均为 normal。每段 STOP 后公开池
+TX/RX 占用均为零，credit 恢复到 2。两轮完整应用区和 SRAM 运行时代码、分发表、
+TaskCB 回验均通过。最终 SSAP、LLCP、HCI、连接和 watch 点检均静止，CPU 恢复；
+23121301 保留 node1/T，23121305 保留 node2/G。
+
+原始 UART、日志和回放文件在 `artifacts/ws63-audio/source-claim-publication-hardware-20261125-r1/`
+以及其中 round 收据引用的目录。软件及固件证据索引列出 13207 项，全部匹配，
+SHA-256 为 `ffb829979c82c4ae679a7821c8b9275bcaffbc0df9d13a69917b6194c04fc234`。
+实板证据索引列出 471 项，全部匹配，SHA-256 为
+`6c5a981b572d6b135259fb5ea6f73e17fff3e1ddd8a33725e716c0055ec2c15f`。
+复现以下命令使用仓库根目录和新输出路径，仅离线读取。
+
+    python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/source-claim-publication-hardware-20261125-r1/evidence-index.json
+    python3 tools/ws63_audio/source_owner_accounting.py artifacts/ws63-audio/source-claim-publication-hardware-20261125-r1 /tmp/ws63-lease-accounting-new.json
+
+86 项相关工具单元测试通过。上述结果保留原质量门，M0～M5 仍开放。
+
 2026-11-25 源 lease 候选构建及两板回归冻结
 
 `cd86b26f` 的 node1、node2 SDK 各退出 0。两份各 493 个组件文件与该提交逐字节
