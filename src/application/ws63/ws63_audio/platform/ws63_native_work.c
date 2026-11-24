@@ -44,6 +44,9 @@ static struct {
     unsigned producing,producer_started;
 #endif
 } work;
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+enum { SOURCE_DEADLINE_WAKE = 1u << 2 };
+#endif
 #ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
 static struct {
     uint64_t due,last_clock;
@@ -1154,11 +1157,19 @@ static void execute(void *instance,uint32_t event,void *argument)
     /* Entering a callback is not proof that its budget consumed the FIFO.
      * Keep RX pending until that owner's atomic empty/custody acknowledgement.
      * Other reasons retain the original per-invocation consumption semantics. */
+    unsigned keep=0;
 #ifdef WS63_AUDIO_PCM_RX_WAKE_DRAIN
-    work.dirty&=16u;
-#else
-    work.dirty=0;
+    keep|=16u;
 #endif
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    /* The producer runs BEFORE enqueue. An IRQ for a later source opportunity
+     * can arrive while this older Host item is pending. Only a new producer
+     * reservation may consume that wake; Host entry has not offered it. */
+    keep|=SOURCE_DEADLINE_WAKE;
+    if((work.dirty&SOURCE_DEADLINE_WAKE) && work.stats.deadline_preserved!=UINT32_MAX)
+        ++work.stats.deadline_preserved;
+#endif
+    work.dirty&=keep;
     void (*callback)(void *)=work.callback; void *user=work.user;
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
     trace_join_pending();
@@ -1327,6 +1338,14 @@ audio_result ws63_native_work_kick(void)
     /* Reserve before opening IRQs: a notification never queues a concurrent
      * Host item, and a recursive kick observes this exact borrowed slot. */
     work.pending=1;work.producing=1;work.producer_started=1;
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    /* Coalesced/BUSY kicks never reach this acknowledgement. A timer IRQ
+     * after this point sets the level again and survives the new Host item. */
+    if(work.dirty&SOURCE_DEADLINE_WAKE) {
+        work.dirty&=~(unsigned)SOURCE_DEADLINE_WAKE;
+        if(work.stats.deadline_offers!=UINT32_MAX)++work.stats.deadline_offers;
+    }
+#endif
     void *producer_instance=g_gle_fsminst;
     void (*producer)(void *)=work.producer;void *producer_user=work.producer_user;
     osal_irq_restore(key);

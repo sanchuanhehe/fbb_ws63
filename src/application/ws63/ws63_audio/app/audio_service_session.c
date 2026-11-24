@@ -1964,6 +1964,10 @@ static __attribute__((noinline)) void tx_ledger_report(void)
     osal_printk("[AUDIOPCM] TX_WAKE signals=%u wakes=%u rearms=%u timeouts=%u errors=%u posted=%u executed=%u coalesced=%u context_errors=%u submit_signals=%u deadline_signals=%u control_signals=%u irq=%d\r\n",
         w.signals,w.wakes,w.rearms,w.wait_timeouts,w.signal_errors,w.posted,w.executed,w.coalesced,w.context_errors,w.submit_signals,w.deadline_signals,w.control_signals,osal_in_interrupt());
     osal_printk("[AUDIOPCM] RX_WAKE signals=%u irq=0\r\n",w.receive_signals);
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    osal_printk("[AUDIOPCM] SOURCE_DEADLINE_WAKE version=1 preserved=%u offers=%u scope=boot-level-wake irq=0\r\n",
+        w.deadline_preserved,w.deadline_offers);
+#endif
 #ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
     idle_timeout_report();
 #endif

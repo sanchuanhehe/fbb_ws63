@@ -124,6 +124,45 @@ int main(int argc,char **argv)
         assert(ws63_native_work_kick()==AUDIO_OK && !source_attempt.pending);
         expected_source_error=AUDIO_E_CANCELLED;relay_run(0);
         relay_finish();
+    } else if(mode==14 || mode==15) {
+        relay_setup(1);
+        uint64_t origin=endpoint.origin;clock_us=origin-1000;
+        assert(ws63_native_work_kick()==AUDIO_OK && !relay_handoff_pending()); /* older Host item */
+        ws63_native_work_stats before,after;
+        ws63_native_work_get_stats(&before);
+        clock_us=origin;
+        irq=1;ws63_native_work_notify_deadline();ws63_native_work_notify_deadline();irq=0;
+        assert(ws63_native_work_wait()==AUDIO_OK && ws63_native_work_kick()==AUDIO_E_BUSY);
+        assert(!source_owner.status.attempts);
+        relay_run(mode==15); /* execution and cancellation must both preserve the wake */
+        ws63_native_work_get_stats(&after);
+        assert(after.deadline_signals==before.deadline_signals+2 &&
+            after.deadline_preserved==before.deadline_preserved+(mode==14) &&
+            after.deadline_offers==before.deadline_offers);
+        /* Model does not deliver a second hardware timer or a one-tick fallback. */
+        assert(ws63_native_work_wait()==AUDIO_OK && ws63_native_work_kick()==AUDIO_OK);
+        assert(source_attempt.pending && source_attempt.record.index==0 && source_attempt.record.scheduled_us==origin);
+        relay_run(0);ws63_native_work_get_stats(&after);
+        assert(after.deadline_offers==before.deadline_offers+1 && after.deadline_signals==before.deadline_signals+2);
+        assert(transmissions==1 && endpoint.submitted==1 && core.stats.credits==2);
+        assert(ws63_native_work_wait()==AUDIO_E_TIMEOUT); /* no sticky wake/repost */
+        relay_finish();
+    } else if(mode==16) {
+        relay_setup(1);close_on_generation=4;
+        ws63_native_work_stats before,after;
+        ws63_native_work_get_stats(&before);
+        irq=1;ws63_native_work_notify_deadline();irq=0;
+        assert(ws63_native_work_wait()==AUDIO_OK && ws63_native_work_kick()==AUDIO_OK);
+        assert(source_attempt.pending && !close_on_generation);
+        assert(ws63_native_work_wait()==AUDIO_OK && ws63_native_work_kick()==AUDIO_E_BUSY);
+        relay_run(0);
+        assert(ws63_native_work_wait()==AUDIO_OK && ws63_native_work_kick()==AUDIO_OK);
+        assert(!source_attempt.pending && source_owner.status.attempts==1); /* same ordinal */
+        relay_run(0);ws63_native_work_get_stats(&after);
+        assert(after.deadline_signals==before.deadline_signals+2 && after.deadline_offers==before.deadline_offers+2 &&
+            after.deadline_preserved==before.deadline_preserved+1 && ws63_native_work_wait()==AUDIO_E_TIMEOUT);
+        assert(transmissions==1 && endpoint.submitted==1 && core.stats.credits==2);
+        relay_finish();
     } else assert(0);
     task_id=15;source_run_closed(3);
     assert(endpoint.source_status_result==AUDIO_OK && !endpoint.source_status.active && !endpoint.source_status.busy);

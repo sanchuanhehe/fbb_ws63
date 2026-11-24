@@ -26,7 +26,11 @@ void osal_irq_restore(unsigned k){assert(irq_depth==k+1);irq_depth=k;}
 unsigned LOS_EventInit(EVENT_CB_S *e){assert(irq_depth);e->bits=0;return LOS_OK;}
 unsigned LOS_EventWrite(EVENT_CB_S *e,unsigned bits){assert(irq_depth && bits==1);e->bits|=bits;return LOS_OK;}
 unsigned LOS_EventRead(EVENT_CB_S *e,unsigned m,unsigned mode,unsigned ticks)
-{(void)e;(void)m;(void)mode;(void)ticks;assert(0);return 0;}
+{
+    assert(!irq_depth && !irq && task_id==11 && m==1 && mode==(LOS_WAITMODE_OR|LOS_WAITMODE_CLR) && ticks==1);
+    unsigned hit=e->bits&m;e->bits&=~hit;
+    return hit?hit:LOS_ERRNO_EVENT_READ_TIMEOUT;
+}
 void fsm_event_func_external(void *p,native_cb run,native_cb cancel,void *arg,uint32_t flag)
 {
     assert(!irq_depth && !irq && (task_id==11
@@ -81,6 +85,12 @@ static void interrupt_generation(void)
         assert(source_relay.running && !endpoint.relay_running && !endpoint.busy);
         task_id=15;endpoint_fault_set(AUDIO_E_CANCELLED,__LINE__);task_id=11;
         assert(!source_relay.lease && !source_owner.status.active && source_owner.status.busy);
+        return;
+    }
+    if(close_on_generation==4) {
+        close_on_generation=0;
+        assert(source_relay.running && task_id==11);
+        irq=1;ws63_native_work_notify_deadline();irq=0;
         return;
     }
     assert(source_relay.running && !endpoint.relay_running && !endpoint.busy);

@@ -1,3 +1,21 @@
+2026-11-25 保留排队期间的源 deadline 唤醒
+
+生产机会在原 Host 项入队前执行。若 deadline IRQ 在该生产机会之后到来，事件可被
+桥接任务取走，但旧项未退导致本次 kick 返回 BUSY。原 Host 入口会清掉同一 deadline
+位，下一轮依赖 timer 再发生或 OS tick。实际 C 夹具复现了该路径。
+
+当前源所有者模式让 Host 回调保留 deadline 位，旧项执行或取消后由原事件重发路径
+唤醒。下一次真正取得生产机会时，在 IRQ 锁内先消费该位；更晚的 timer 通知仍可重新
+置位。它是合并的工作提示，生产仍按原绝对时轴、流代次、lease 和期限制约。RX FIFO
+确认、STOP、credit、缓存和无线参数沿用原规则。新增 `SOURCE_DEADLINE_WAKE` 仅在
+现有冷输出处记录 Host 入口保留次数及生产机会数，均非事件数到帧的映射。
+
+32 项定向和 33 项公开核心 C ASan/UBSan、87 项工具测试通过。定向验证覆盖旧项执行、
+取消、生产中到达新通知、多个通知合并、同一序号不会生成两次。仅撤销 Host 保留位的
+副本在等待下一唤醒时失败，取消路径仍通过。证据在
+`artifacts/ws63-audio/source-deadline-wake-software-20261125-r2/`。SDK/实板另行核验，
+此处验证范围是现有 C work、endpoint、core 和模拟的内核／timer。
+
 2026-11-25 源准入分离两板回归
 
 `697a0bc0` 实现、`7abdda39` 冻结配置。G301/T305、G305/T301 各执行一轮 320B/10ms

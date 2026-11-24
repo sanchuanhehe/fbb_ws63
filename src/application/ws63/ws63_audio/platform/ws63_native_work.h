@@ -59,6 +59,9 @@ typedef struct {
     uint32_t deadline_signals;
     uint32_t control_signals;
     uint32_t receive_signals;
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    uint32_t deadline_preserved,deadline_offers;
+#endif
 } ws63_native_work_stats;
 audio_result ws63_native_work_configure(void (*callback)(void *),void *user);
 audio_result ws63_native_work_kick(void);
