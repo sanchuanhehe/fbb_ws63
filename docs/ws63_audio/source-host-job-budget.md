@@ -1,3 +1,41 @@
+2026-11-25 deadline 唤醒两板结果
+
+`1c8120e7` 实现，`69a560d1` 冻结。G301/T305 与 G305/T301 各一轮，零重试，
+320B/10ms 双向加密 PCM。八段源首末跨度 2.990256～3.030157 秒。两轮原质量均 FAIL。
+
+| 角色 | G 正式交付／消费 | T 正式交付／消费 | 补零 |
+| --- | ---: | ---: | ---: |
+| G301/T305 | 284 | 316 | 585 |
+| G305/T301 | 153 | 445 | 591 |
+
+2401 帧生成且公开提交，1198 帧正式交付并消费（383360 B），1176 次补零。内容、
+重复及 ISR 应用回调错误均零。1306 安全退休且状态 UNCONFIRMED，979 次收集窗口
+过期，另 116 次取钟拒绝。979 次中过期于进入 claim 前 531、取钟阶段 203、其他
+选择与发布边界 245。补零未逐帧对到上述计数。
+
+四份 `SOURCE_DEADLINE_WAKE` 为 52/29/59/61 次保留，共 201 次，4708 次供源机会。
+这些是首次 Host 入口和重新取得生产机会的工作提示计数，包含共享 timer 目标。
+T305 首轮 token17/post183 的独立样本记录入队开始 3463463 μs、IRQ 3463571 μs、
+旧 Host 入口 3463640 μs，`joined=1`。两轮的 BUSY 合并计数仍均为零。
+相比上一固定批正式交付从 1109 至 1198，进入 claim 已迟从 655 至 531；两批未
+交替对照，因果与时延收益仍待验证。正式对账保留原失败和原截止时间。
+
+两轮既有诊断门、源退休门、运行时代码、TaskCB 和完整应用区回读均通过。2540 个
+原生事件均为 normal，32 个保存回调样本独立 CRC 重建一致。8 次正常 STOP 的
+19 帧尾帧全部消费，无尾帧取消或过期。保留通道再次 START、最终 RELEASE、credit2
+和已跟踪资源静止均有记录。最终 301 保留 node1/T，305 保留 node2/G，CPU 运行。
+另有 7 项底层 work 与 RX FIFO C 回归通过，本节点共 72 项 C 和 87 项工具测试。
+
+`artifacts/ws63-audio/source-deadline-wake-hardware-20261125-r1/` 保存原 UART、
+`source-deadline-wake-observation.json`、票据对账和逐字节一致的独立重放。索引
+5136 项全部匹配，SHA-256 为 `063bb8a6ca15757ce4e718b199dc9b101bbe8a9ea84d15a99e44d92f0ff4a31c`。
+在仓库根目录离线复查，输出路径须新建。
+
+    python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/source-deadline-wake-hardware-20261125-r1/evidence-index.json
+    python3 tools/ws63_audio/source_owner_accounting.py artifacts/ws63-audio/source-deadline-wake-hardware-20261125-r1 /tmp/ws63-deadline-accounting-new.json
+
+本批尚需证明实际端到端时延、长时间交付以及空口身份和持续同步。M0～M5 继续开放。
+
 2026-11-25 deadline 唤醒候选双 SDK 与固定实板计划
 
 `1c8120e7` 双 SDK 均成功。493 个组件文件与 Git 树相同，原 Controller/Host 有序档案
