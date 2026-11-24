@@ -1,3 +1,11 @@
+Source accounting replay
+  Source accounting revision 1 uses the Host snapshot bounds in the source,
+  post and flush readers. Use source_distribution_evidence.py with
+  --replay-current to replay a trusted local campaign with its frozen observer,
+  compare the retained verdict, and save a separate current-reader report.
+  This command reads UART and build evidence offline. See source-host-job-budget.md
+  for commands, timing boundaries and results.
+
 Source Host accounting finite hardware receipt (2026-11-24)
   c50b1fc2/c24d2f19, frozen configs/pcm-source-accounting.json: two role rounds
   completed,original quality FAIL/FAIL,zero retries. Source-note ownership and

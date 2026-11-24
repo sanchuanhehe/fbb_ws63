@@ -294,7 +294,8 @@ def source_prefix_review(data,manifest,parent):
             scope='last stream counts and first4 source attempts joined by parent/source generation/ticket/post to first4 native accepts; no whole-stream time distribution, CPU/IRQ separation, physical clock bound, RX-SDU attribution or quality verdict')
         if relay:
             result.update(owner_semantics_version=3,relay_owner=relay_owner,
-                relay_jobs=source_job_observation(data,parent,stream,relay_version=relay))
+                relay_jobs=source_job_observation(data,parent,stream,relay_version=relay,
+                    accounting_version=manifest.get('pcm_source_accounting_version',0)))
     except (ValueError,TypeError,KeyError,IndexError) as error:result['error']=str(error)
     return result
 

@@ -383,20 +383,38 @@ def budget_partition(formal):
 
 def main():
     """Offline replay/join only. No device access, reset, flash or media change."""
-    import argparse,hashlib,json
+    import argparse,hashlib,json,subprocess,sys
     from pathlib import Path
     from service_timing_evidence import periodic_body_capture
     p=argparse.ArgumentParser(description='Strict same-source flush/TX critical-path join; no hardware operation')
     p.add_argument('campaign',type=Path);p.add_argument('--output',type=Path,required=True)
     p.add_argument('--budget-partition',action='store_true',help='also join complete per-STOP source/core population sums;no new budget or quality verdict')
+    p.add_argument('--replay-current',action='store_true',
+        help='verify original replay with the frozen reader, then report joins using the current reader')
     args=p.parse_args()
     if args.output.exists():p.error('new output path required')
     folder=args.campaign;manifest=json.loads((folder/'campaign.json').read_bytes())
     tools=manifest['periodic_observer_tools']
     if not tools or any(Path(name).name!=name or hashlib.sha256((folder/name).read_bytes()).hexdigest()!=sha for name,sha in tools.items()):
         raise ValueError('frozen observer inputs changed')
-    result=periodic_body_capture(folder);original=json.loads((folder/'control-result.json').read_bytes())
-    if json.loads(json.dumps(result))!=original:raise ValueError('normal observer replay differs from retained result')
+    original=json.loads((folder/'control-result.json').read_bytes())
+    if args.replay_current:
+        if 'service_timing_evidence.py' not in tools:
+            raise ValueError('frozen normal observer entry is required')
+        script=(
+            'import sys, json\n'
+            'from pathlib import Path\n'
+            'folder = Path(sys.argv[1])\n'
+            'sys.path.insert(0, str(folder))\n'
+            'from service_timing_evidence import periodic_body_capture\n'
+            'result = periodic_body_capture(folder)\n'
+            'print(json.dumps(result))\n'
+        )
+        replay=json.loads(subprocess.check_output([sys.executable,'-IB','-c',script,str(folder.resolve())]))
+    else:
+        replay=periodic_body_capture(folder)
+    if json.loads(json.dumps(replay))!=original:raise ValueError('normal observer replay differs from retained result')
+    result=periodic_body_capture(folder) if args.replay_current else replay
     if len(result['boards'])!=2 or set(result['boards'])!=set(manifest['expected_boards']) or \
             {b['node'] for b in result['boards'].values()}!={1,2}:
         raise ValueError('two original board identities required')
@@ -423,6 +441,9 @@ def main():
         out['observation_pass'] &= all(b['budget_partition']['observation_pass'] for b in boards.values())
         out['observation_pass'] &= all(r['bounds'].get('available') is True for b in boards.values()
             for r in b['residency_bounds'] if r['measured'])
+    if args.replay_current:
+        out.update(join_reader='current',current_observer_pass=result['pass'],
+            current_reader_board_checks={sn:dict(b['checks']) for sn,b in result['boards'].items()})
     with args.output.open('x') as f:json.dump(out,f,indent=2);f.write('\n')
     print(json.dumps(dict(output=str(args.output),observation_pass=out['observation_pass'],original_quality_pass=original['pass'],
         joined=sum(len(b['critical_path']['records']) for b in boards.values()))))

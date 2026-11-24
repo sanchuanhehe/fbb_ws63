@@ -216,6 +216,34 @@ def fixture(*,post=False,failed=False,retained=False):
 
 
 class RelaySource(unittest.TestCase):
+    def test_host_accounting_snapshot_and_producer_submit_have_distinct_bounds(self):
+        data=fixture(post=True,retained=True)
+        marker=line('SOURCE_ACCOUNT_POLICY',version=1,mode='owning-host',note='existing-work',
+            snapshots='host-after-source-return',irq=0).encode()
+        jobs=source_job_observation(data,7,19,relay_version=1)['records']
+        for job in jobs:
+            sample=next(x for x in data.splitlines(keepends=True)
+                if b' SOURCE_SAMPLE ' in x and f"ticket={job['ticket']} ".encode() in x)
+            data=data.replace(sample,re.sub(rb'accepted_us=\d+',f"accepted_us={job['host_enter_us']+1}".encode(),sample))
+        data+=marker
+        def observe(raw):
+            return post_phase_observation(raw,7,19,relay_version=1,retained_cycles=2,accounting_version=1)
+        self.assertTrue(observe(data)['observation_pass'])
+        self.assertFalse(source_job_observation(data,7,19,relay_version=1)['observation_pass'])
+        self.assertFalse(observe(data.replace(marker,b''))['observation_pass'])
+        self.assertFalse(observe(data+marker)['observation_pass'])
+        first=jobs[0]
+        at_host=f"accepted_us={first['host_enter_us']+1}".encode()
+        for bad_time in (first['producer_exit_us']-1,first['host_exit_us']+1):
+            self.assertFalse(observe(data.replace(at_host,f'accepted_us={bad_time}'.encode(),1))['observation_pass'])
+        earlier=data.replace(at_host,f"accepted_us={first['producer_exit_us']}".encode(),1)
+        prior=source_job_observation(earlier,7,19,relay_version=1,accounting_version=1)
+        self.assertTrue(prior['observation_pass'])
+        self.assertTrue(prior['samples'][0]['Host_accounting_precedes_source_job'])
+        phase=next(x for x in data.splitlines(keepends=True) if b' SOURCE_POST_SAMPLE version=1 slot=0 ' in x)
+        reordered=re.sub(rb'submitted_us=\d+',f"submitted_us={first['host_enter_us']}".encode(),phase)
+        self.assertFalse(observe(data.replace(phase,reordered))['observation_pass'])
+
     def test_declared_retained_failure_owner_requires_complete_receipts(self):
         raw=fixture(post=True,retained=True)
         r=post_phase_observation(raw,7,19,relay_version=1,retained_cycles=2)

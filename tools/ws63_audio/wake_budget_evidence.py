@@ -232,7 +232,7 @@ REASONS={'busy':-4,'credit':-5,'queue':-6,'state':-3,'expired':-8,'stale':-7,'se
     'context':-12,'argument':-1,'unsupported':-2,'data':-11,'resource':-13}
 
 
-def source_job_observation(data,parent,stream,*,relay_version=0):
+def source_job_observation(data,parent,stream,*,relay_version=0,accounting_version=0):
     """Direct callback ownership, independent of a deadline IRQ/wake prefix.
 
     Aggregate covers all attempted source jobs, first4 rows cross-check exact
@@ -240,8 +240,11 @@ def source_job_observation(data,parent,stream,*,relay_version=0):
     """
     if any(type(v) is not int or not 0<v<2**32 for v in (parent,stream)):
         raise ValueError('explicit source job scope required')
-    from relay_source_evidence import revision
+    from relay_source_evidence import accounting_marker_matches,revision
     revision(relay_version)
+    revision(accounting_version)
+    if accounting_version and not relay_version:
+        raise ValueError('Host accounting requires declared relay jobs')
     scope_fields='result version parent generation budget_us marks completed overrun rejected clock_errors samples saturated setup_result max_job_us max_callback_us capacity irq'
     scope=_row(data,'SOURCE_JOB_SCOPE',scope_fields,'PCM')
     total=_row(data,'SOURCE_TIMING','attempts irq','PCM')
@@ -267,6 +270,8 @@ def source_job_observation(data,parent,stream,*,relay_version=0):
         owned_bounded_rows=False,endpoint_identity=False,aggregate_consistency=False)
     records=[];samples=[];errors=list(epoch_errors)
     try:
+        if not accounting_marker_matches(data,accounting_version):
+            raise ValueError('source accounting policy does not match selected revision')
         fields='slot parent generation index ticket post due_us generated_us host_enter_us host_exit_us valid result irq'
         records=rows(data,'SOURCE_JOB_SAMPLE',fields)
         relay=None
@@ -284,7 +289,10 @@ def source_job_observation(data,parent,stream,*,relay_version=0):
                 for a,b in zip(records,records[1:])))
         schedules=rows(data,'SOURCE_SCHEDULE','generation ticket index scheduled_us generated_us irq')
         submitted=rows(data,'SOURCE_SAMPLE','generation ticket index generated_us before_us accepted_us irq')
-        rejected=rows(data,'SOURCE_REJECT','generation index due_us generated_us result irq')
+        reject_fields='generation index due_us generated_us result irq'
+        if accounting_version:
+            reject_fields+=' attempted_us observed_us'
+        rejected=rows(data,'SOURCE_REJECT',reject_fields)
         reject_plans=rows(data,'RELAY_REJECT_PLAN','version slot parent generation index generated_us result planned_us irq') if relay_version else []
         if relay_version:
             if len(reject_plans)!=len(rejected):raise ValueError('missing/duplicate relay rejection plan')
@@ -297,16 +305,27 @@ def source_job_observation(data,parent,stream,*,relay_version=0):
             key=(r['generation'],r['index'],r['generated_us'])
             if r['result']==0:
                 a=[s for s in schedules if (s['generation'],s['index'],s['generated_us'])==key and s['ticket']==r['ticket'] and s['scheduled_us']==r['due_us'] and s['irq']==0]
-                b=[s for s in submitted if (s['generation'],s['index'],s['generated_us'])==key and s['ticket']==r['ticket'] and s['irq']==0 and
-                    r['generated_us']<=s['before_us']<=s['accepted_us']<=(r['producer_exit_us'] if relay_version else r['host_exit_us'])]
+                b=[s for s in submitted if (s['generation'],s['index'],s['generated_us'])==key and s['ticket']==r['ticket'] and s['irq']==0]
+                if len(b)==1:
+                    before=b[0]['before_us']
+                    snapshot=b[0]['accepted_us']
+                    if accounting_version:
+                        identity &= r['generated_us']<=before<=r['producer_exit_us']<=snapshot<=r['host_exit_us']
+                    else:
+                        identity &= r['generated_us']<=before<=snapshot<=(r['producer_exit_us'] if relay_version else r['host_exit_us'])
                 identity &= len(a)==len(b)==1
             else:
                 a=[s for s in rejected if (s['generation'],s['index'],s['generated_us'])==key and s['planned_us' if relay_version else 'due_us']==r['due_us'] and s['result']==r['result'] and s['irq']==0]
                 identity &= len(a)==1
+                if accounting_version and len(a)==1:
+                    identity &= r['generated_us']<=a[0]['attempted_us']<=r['producer_exit_us']<=a[0]['observed_us']<=r['host_exit_us']
             samples.append(dict(index=r['index'],ticket=r['ticket'],post=r['post'],result=r['result'],
                 planned_to_host_return_us=r['host_exit_us']-r['due_us'],
                 host_callback_us=r['host_exit_us']-r['host_enter_us'],
                 generated_to_host_return_us=r['host_exit_us']-r['generated_us']))
+            if accounting_version and r['result']==0 and len(b)==1:
+                samples[-1]['Host_accounting_snapshot_us']=snapshot
+                samples[-1]['Host_accounting_precedes_source_job']=snapshot<r['host_enter_us']
         checks['endpoint_identity']=identity and bool(records)
         checks['aggregate_consistency']=bool(scope and samples and
             scope['overrun']>=sum(s['planned_to_host_return_us']>scope['budget_us'] for s in samples) and
@@ -353,14 +372,14 @@ def linked_post_phases(assembly,build=None,*,relay=False):
     return dict(scope='selected executable-symbol boundaries/order only, not whole-CFG or cycle/response proof',checks=checks,selected=selected,full_acceptance=False)
 
 
-def post_phase_observation(data,parent,stream,*,relay_version=0,retained_cycles=None):
+def post_phase_observation(data,parent,stream,*,relay_version=0,retained_cycles=None,accounting_version=0):
     """Same-post source intervals; failure RX and local TX are NOT one SDU.
 
     Capture kind1 is current source work; kind2 is the exact preceding returned
     callback. Other old sources remain UNKNOWN. Gaps include observation,
     preemption and IRQ time; they are not CPU costs or a scheduler/WCET proof.
     """
-    jobs=source_job_observation(data,parent,stream,relay_version=relay_version)
+    jobs=source_job_observation(data,parent,stream,relay_version=relay_version,accounting_version=accounting_version)
     failure=r1_failure_observation(data,parent,stream,
         **(dict(owner_revision=2,expected_cycles=retained_cycles) if retained_cycles is not None else {}))
     sf='version parent generation attempts submit_returns flush_returns invalid max_generation_us max_submit_us max_before_flush_us max_flush_us irq'
@@ -379,14 +398,15 @@ def post_phase_observation(data,parent,stream,*,relay_version=0,retained_cycles=
         old.update(value)
     def intervals(p,j,ceiling):
         origin=j.get('producer_enter_us',j['host_enter_us'])
+        producer_end=j['producer_exit_us'] if accounting_version else ceiling
         if p['mask']==0:
-            if (not origin<=p['generation_enter_us']<=j['generated_us']<=ceiling or
+            if (not origin<=p['generation_enter_us']<=j['generated_us']<=min(producer_end,ceiling) or
                 j.get('result',p.get('submit_result',0))==0 or
                 any(p[k] for k in ('submit_enter_us','submitted_us','flush_enter_us','flush_return_us','flush_result'))):
                 raise ValueError('skipped public API has invented acceptance/flush')
             return dict(control_prefix_us=None if relay_version else p['generation_enter_us']-j['host_enter_us'],generation_us=j['generated_us']-p['generation_enter_us'],
                 prepare_submit_us=None,submit_us=None,before_flush_us=None,flush_us=None)
-        if (p['mask'] not in (1,3,7) or not origin<=p['generation_enter_us']<=j['generated_us']<=p['submit_enter_us']<=p['submitted_us']<=ceiling or
+        if (p['mask'] not in (1,3,7) or not origin<=p['generation_enter_us']<=j['generated_us']<=p['submit_enter_us']<=p['submitted_us']<=min(producer_end,ceiling) or
             p['mask']==1 and (p['flush_enter_us'] or p['flush_return_us'] or p['flush_result']) or
             p['mask']>=3 and not p['submitted_us']<=p['flush_enter_us']<=ceiling or
             p['mask']==3 and (p['flush_return_us'] or p['flush_result']) or
@@ -475,7 +495,7 @@ def post_phase_observation(data,parent,stream,*,relay_version=0,retained_cycles=
         failure_source_observed=any(p['kind'] for p in failures),full_acceptance=False,physical_bound_verified=False)
 
 
-def source_flush_observation(data,parent,stream,revision,*,pre_tx_ingress=0,relay_version=0,retained_cycles=None,partial_revision=0):
+def source_flush_observation(data,parent,stream,revision,*,pre_tx_ingress=0,relay_version=0,retained_cycles=None,partial_revision=0,accounting_version=0):
     """Exact existing source jobs, three additional task clocks; no CPU/WCET proof."""
     result=dict(observation_pass=False,full_acceptance=False,physical_bound_verified=False,
         causation_proven=False,scope='same-source-flush-wall-includes-IRQ-preemption-and-observation')
@@ -491,11 +511,12 @@ def source_flush_observation(data,parent,stream,revision,*,pre_tx_ingress=0,rela
         if not revision:
             if any(t in data for t in tags):raise ValueError('unselected source flush records')
             return dict(result,observation_pass=True,selected=False)
-        base=post_phase_observation(data,parent,stream,relay_version=relay_version,retained_cycles=retained_cycles)
+        base=post_phase_observation(data,parent,stream,relay_version=relay_version,retained_cycles=retained_cycles,
+            accounting_version=accounting_version)
         if not base['observation_pass']:raise ValueError('owned complete source/post/failure records required')
         sf='version parent generation completed profiled partial invalid samples capacity omitted max_backend_us max_tx_us max_rx_us max_tail_us extra_clocks irq'
         scope=_row(data,'SOURCE_FLUSH_SCOPE',sf,'PCM')
-        jobs=source_job_observation(data,parent,stream,relay_version=relay_version)
+        jobs=source_job_observation(data,parent,stream,relay_version=relay_version,accounting_version=accounting_version)
         if (not scope or any(scope[k]!=v for k,v in dict(version=1,parent=parent,generation=stream,
                 capacity=4,extra_clocks=3,irq=0,invalid=0).items()) or
             scope.get('scope')!='same-source-flush-wall-not-CPU' or scope.get('pre_tx_ingress',0)!=pre_tx_ingress or
@@ -552,7 +573,7 @@ def source_flush_observation(data,parent,stream,revision,*,pre_tx_ingress=0,rela
                     ('SESSION_REFRESH','PRE_TX_INGRESS_OR_TX_DRAIN' if pre_tx_ingress else 'TX_DRAIN','BODY_RX_GUARD','CORE_FALLBACK_OR_RETURN')[r['steps']])
             joined.append(dict(record=r,local_phase=phase,scope='same local source post, not the received PCM frame',causation_proven=False))
         from relay_source_evidence import partials
-        partial=partials(data,parent,stream,partial_revision)
+        partial=partials(data,parent,stream,partial_revision,accounting_version=accounting_version)
         if not partial['observation_pass']:raise ValueError(partial.get('error','unselected partial records'))
         all_full=scope['profiled']==scope['completed']
         result.update(selected=True,record=scope,prefix=prefix,failures=joined,all_jobs_profiled=all_full,
@@ -1175,7 +1196,8 @@ def main():
             elif any(tag in data for tag in (b'[AUDIOPCM] PERIODIC_DEVIATION ',b'[AUDIOPCM] APP_RX_DEVIATION ')):
                 raise ValueError('undeclared delivery distribution records')
             if b.get('pcm_source_jobs_audit') is True:
-                jobs=source_job_observation(data,child['generation'],stream['generation'],relay_version=b.get('pcm_relay_source_version',0))
+                jobs=source_job_observation(data,child['generation'],stream['generation'],relay_version=b.get('pcm_relay_source_version',0),
+                    accounting_version=b.get('pcm_source_accounting_version',0))
                 boards[serial]['direct_source_jobs']=jobs
                 boards[serial]['observation_pass'] &= jobs['observation_pass']
             if b.get('pcm_r1_failures_audit') is True:
@@ -1205,7 +1227,8 @@ def main():
                 raise ValueError('undeclared Host history records')
             if b.get('pcm_post_phase_version',0)==1:
                 phase=post_phase_observation(data,child['generation'],stream['generation'],relay_version=b.get('pcm_relay_source_version',0),
-                    retained_cycles=2 if b.get('pcm_relay_source_version',0) and b.get('pcm_host_history_version',0) else None)
+                    retained_cycles=2 if b.get('pcm_relay_source_version',0) and b.get('pcm_host_history_version',0) else None,
+                    accounting_version=b.get('pcm_source_accounting_version',0))
                 boards[serial]['post_phases']=phase
                 boards[serial]['observation_pass'] &= phase['observation_pass']
             elif any(tag in data for tag in (b'[AUDIOPCM] SOURCE_POST_',b'[AUDIOPCM] R1_SOURCE_POST ')):

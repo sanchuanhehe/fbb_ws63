@@ -21,6 +21,14 @@ def owner_policy(build):
     return version
 
 
+def accounting_marker_matches(data,version):
+    tag=b'[AUDIOPCM] SOURCE_ACCOUNT_POLICY '
+    if not version:
+        return tag not in data
+    return data.count(tag)==1 and _row(data,'SOURCE_ACCOUNT_POLICY','version irq','PCM')==dict(
+        version=1,mode='owning-host',note='existing-work',snapshots='host-after-source-return',irq=0)
+
+
 def owner_observation(data,windows,version=0,accounting=0):
     """Local source lease/counters only; not native retirement or peer receipt."""
     from wake_budget_evidence import rows
@@ -34,11 +42,7 @@ def owner_observation(data,windows,version=0,accounting=0):
         policy=_row(data,'SOURCE_OWNER_POLICY','version public_copy irq','PCM')
         checks['policy']=bool(data.count(tags[0])==1 and policy==dict(version=1,mode='serialized-relay',
             scratch='existing-endpoint',public_copy=1,lease='monotonic',native_retirement='separate',irq=0))
-        checks['accounting_policy']=not data.count(tags[2])
-        if accounting:
-            account=_row(data,'SOURCE_ACCOUNT_POLICY','version irq','PCM')
-            checks['accounting_policy']=bool(data.count(tags[2])==1 and account==dict(version=1,
-                mode='owning-host',note='existing-work',snapshots='host-after-source-return',irq=0))
+        checks['accounting_policy']=accounting_marker_matches(data,accounting)
         records=rows(data,'SOURCE_OWNER_CYCLE','version index parent generation result lease active busy next attempts generated accepted rejected skipped irq')
         cycles=rows(data,'CYCLE','index generation submitted rejected skipped irq')
         sources=rows(data,'CYCLE_SOURCE','index generation generated last_index irq')
@@ -448,7 +452,7 @@ def linked(assembly,build,source_owner=False):
         registration_pointer_dataflow_proven=False,kernel_scheduling_proven=False,hardware_execution=False,full_acceptance=False)
 
 
-def partials(data,parent,stream,version):
+def partials(data,parent,stream,version,*,accounting_version=0):
     """Same returned job -> rejected API witness; never infer from equal totals."""
     from wake_budget_evidence import rows,source_job_observation
     revision(version)
@@ -457,7 +461,7 @@ def partials(data,parent,stream,version):
         return dict(selected=False,observation_pass=not any(t in data for t in tags),all_rejected=False,records=[],full_acceptance=False)
     result=dict(selected=True,observation_pass=False,all_rejected=False,records=[],full_acceptance=False)
     try:
-        jobs=source_job_observation(data,parent,stream,relay_version=1)
+        jobs=source_job_observation(data,parent,stream,relay_version=1,accounting_version=accounting_version)
         if not jobs['observation_pass']:raise ValueError('complete declared relay job ownership required')
         scope=_row(data,'SOURCE_PARTIAL_SCOPE','version parent generation seen samples overflow capacity irq','PCM')
         flush=_row(data,'SOURCE_FLUSH_SCOPE','parent generation partial invalid','PCM')

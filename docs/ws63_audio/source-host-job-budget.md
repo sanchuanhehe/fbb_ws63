@@ -1,3 +1,28 @@
+2026-11-25 Host 记账时间校验与原 UART 回放
+
+两轮原观察器从采集时封存的 Python 副本回放，完整 JSON 与各自原结果一致。新版
+SOURCE_ACCOUNT_POLICY 由采集声明选择。producer 仍须在自身退出前完成公开提交。
+Host 记账快照位于 producer 退出至关联 Host 作业返回之间。若记账早于该作业入场，
+报告标明这个顺序，保留原票据和时间戳。拒绝样本分别检查尝试时间与 Host 观测时间。
+旧版 producer 内记账继续按原时序校验。声明缺失、重复、混用或提交越界均失败。
+
+新版 source_flush 四个板端视图通过，按相同票据关联两轮共 16 条，其中本机原生接受
+11 条，收集窗口拒绝 5 条。原单流 rx_chain 在双流捕获上的纪元限制仍在，双流
+retained_rx_chain 四个视图均通过。两个方向各有一组有界 RX 证据，均发生在 G 端。
+原两轮及新版质量结论均为 FAIL，保留原诊断及计数。新版回放了既有 UART。
+
+五条发送拒绝在 SDU claim 完成时都有剩余窗口，至取钟或选择完成时已越过截止。
+这些分段包含调度、IRQ 和抢占，覆盖范围只有 16 个保存票据。原 872 次窗口过期和
+163 次取钟拒绝继续保留各自计数。当前目标仍需解决到达窗口前的服务等待和取钟开销。
+
+229 项相关工具测试通过。回放目录为
+artifacts/ws63-audio/source-host-accounting-replay-20261125-r1，索引 SHA-256
+aef6eb2d8a8a94239ebbf39b30f44926f45399c17cc61b1b1cc79c5c72b3b5a1。
+在仓库根目录运行，输出使用新路径。
+
+    python3 tools/ws63_audio/source_distribution_evidence.py artifacts/ws63-audio/control-source-account-01-g301-20261124-r1 --budget-partition --replay-current --output /tmp/source-account-01.json
+    python3 tools/ws63_audio/source_distribution_evidence.py artifacts/ws63-audio/control-source-account-02-g305-20261124-r1 --budget-partition --replay-current --output /tmp/source-account-02.json
+
 2026-11-24 源Host记账实际回归收尾：实现已运行，交付质量及派生观察链仍FAIL
 
 实现c50b1fc2，工具审计修正c24d2f19，冻结7c53b14a。按预定G301/T305→G305/T301
