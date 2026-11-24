@@ -1,3 +1,28 @@
+2026-11-25 Host 作业归属双 SDK 复核与过期分账
+
+两份 c8739588 SDK 均退出 0，493 个组件路径及内容逐字节匹配该提交。原厂
+Controller 和 Host 库各 243、99 个成员的顺序与内容一致。实际 ELF 调用审计通过。
+两份候选内的 source_attempt 都是 192 B，较上一轮增加 112 B 可写 SRAM。
+组件 SRAM 输入为 175640 B，其中可写 168996 B。选定的 producer 复制与生成路径
+从 576/448 B 降至 448/320 B，Host 记账与关闭记账路径从 112/128 B 增至
+176/192 B。这些是已核查的调用路径入口栈预留，整机峰值和 IRQ 开销仍待板端确认。
+以下是 SDK 签名镜像的 SHA-256。
+
+- node1 1754176 B，1e9979d4de59b178f36be418cf5573a79dde937ea81d81e9b51cacc48a62af40
+- node2 1754304 B，cf4d0cf1fee24b94a270ee67a278edcbdb2e2379a4ad2d0a91bf9dfb2912d99e
+
+上一批两轮的八个 CYCLE_TX_REJECT 记录可独立对账。872 次窗口过期中，430 次由
+claim 已过截止的计数定位，207 次由 claim 后的取钟越界计数定位，130 次属于其他
+选择阶段过期，105 次属于发布阶段过期。另有 163 次独立的取钟拒绝。优先处理到达
+claim 前的串行等待，再核对取钟和选择开销。各阶段合计无法映射到对端每帧，五条
+同票据拒绝保留各自的时间证据。
+
+证据目录为 artifacts/ws63-audio/source-host-job-owner-sdk-20261125-r1。
+baseline-deadline-driver.py 使用上一批封存 UART 生成同目录的阶段分账。
+命令、构建日志、ELF 调用与预算记录及镜像都在 evidence-index.json 中，7652 项，
+索引 SHA-256 为 ea40f21f85d4723644a8487fb6e95437042732606de55df5c5a1040ed984a60c。
+实板仍运行上一批 Host 记账候选，新的作业归属提交留待板端验证。M0～M5 继续开放。
+
 2026-11-25 Host 构造 relay 作业记录
 
 生产任务只在原 work 借用里填写一次 source_attempt，保存 PCM 提交结果、producer
