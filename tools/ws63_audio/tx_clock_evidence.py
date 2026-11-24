@@ -5,6 +5,7 @@ from wake_budget_evidence import rows
 
 ROUTE='version kind slot parent generation ticket route copy_result host_result irq'
 SCOPE='version parent generation calls copy host blocked host_failed usable empty reference age pair project admission age_limit_us span_limit_us bound_verified irq'
+TIMEOUT_POINT='TX_TIMEOUT_COPY_POINT'
 
 
 def prefixes(data):
@@ -17,6 +18,88 @@ def prefixes(data):
 
 def miss(result,reason):
     return result==-4 and reason in (1,4) or result==-7 and reason in (2,3)
+
+
+def timeout_points(data):
+    fields='version kind slot parent stream ticket query_us irq'
+    points=rows(data,TIMEOUT_POINT,fields)
+    keys=[(p['kind'],p['slot']) for p in points]
+    if len(keys)!=len(set(keys)) or len(points)!=data.count(b'[AUDIOPCM] TX_TIMEOUT_COPY_POINT '):
+        raise ValueError('duplicate or malformed fallback prefix')
+    if any(set(p)!=set(fields.split()) or p['version']!=1 or p['kind'] not in (0,1) or
+           not 0<=p['slot']<4 or p['irq'] or not 0<p['query_us']<2**64 for p in points):
+        raise ValueError('invalid fallback prefix')
+    return dict(zip(keys,points))
+
+
+def check_timeout_point(p,receipt,clock,reference):
+    query=p['query_us']
+    if (any(p[k]!=receipt[k] for k in ('kind','slot','parent','stream','ticket')) or
+        receipt['irq'] or clock['irq'] or reference['irq'] or
+        clock['generation']!=reference['generation'] or clock['generation']!=reference['owner'] or
+        clock['generation']!=p['parent'] or reference['role']!=1 or reference['sequence']<=0 or
+        not 0<receipt['before_us']<=receipt['after_us']<=query<=receipt['observed_us'] or
+        not 0<clock['before_us']<=clock['after_us']<=query or clock['after_us']-clock['before_us']>1000 or
+        not 0<reference['observed_us']<=clock['before_us'] or query-reference['observed_us']>100000 or
+        query-clock['after_us']>15000):
+        raise ValueError('fallback copy, query or receipt identity/time mismatch')
+
+
+def timeout_fallback(data,parent,role,version):
+    """Counts an admitted clock read separately from accepted native work."""
+    if type(version) is not int or version not in (0,1) or type(role) is not int or role not in (0,1):
+        raise ValueError('typed TX timeout fallback policy and role required')
+    label='TX_CLOCK_TIMEOUT_FALLBACK'
+    if not version:return dict(selected=False,observation_pass=all(
+        b'[AUDIOPCM] '+tag.encode()+b' ' not in data for tag in (label,TIMEOUT_POINT)))
+    integers='version parent attempted usable published saturated first_stream first_ticket first_counter irq'
+    ledger=_row(data,label,integers,'PCM')
+    tx=_row(data,'SERVICE_TIMING_SCOPE','generation attempts accepted','PCM')
+    valid=bool(ledger and tx and set(ledger)==set(integers.split())|{'scope'} and
+        ledger['version']==version and tx['generation']==ledger['parent']==parent and
+        ledger['irq']==ledger['saturated']==0 and ledger['scope']=='owned-T-body-local-timer-not-air' and
+        0<=ledger['published']<=ledger['usable']<=ledger['attempted']<=tx['attempts']<2**32 and
+        ledger['published']<=tx['accepted'] and (role==1 or ledger['attempted']==0) and
+        (0<ledger['first_stream']<2**32 and 0<ledger['first_ticket']<2**32 and
+         0<=ledger['first_counter']<2**64 if ledger['published'] else
+         ledger['first_stream']==ledger['first_ticket']==ledger['first_counter']==0))
+    points={};errors=[]
+    try:
+        points=timeout_points(data)
+        if points:
+            if not valid or role!=1 or len(points)>ledger['usable'] or sum(k[0]==0 for k in points)>ledger['published']:
+                raise ValueError('fallback prefix exceeds owning T ledger')
+            receipts=rows(data,'SERVICE_SDU_RECEIPT','kind slot parent stream ticket before_us after_us observed_us irq')
+            for (kind,slot),p in points.items():
+                def unique(tag,fields,kind_field=False):
+                    matches=[q for q in rows(data,tag,'slot '+fields) if q['slot']==slot and (not kind_field or q['kind']==0)]
+                    if len(matches)!=1:raise ValueError('missing or repeated '+tag)
+                    return matches[0]
+                matches=[q for q in receipts if (q['kind'],q['slot'])==(kind,slot)]
+                if len(matches)!=1 or p['parent']!=parent:raise ValueError('missing or repeated fallback receipt')
+                if kind==0:
+                    cap=unique('SERVICE_T_CAPTURE','kind generation source_generation ticket before_us after_us observed_us counter irq',True)
+                    ref=unique('SERVICE_T_REFERENCE','kind generation owner sequence role observed_us irq',True)
+                    if (cap['source_generation'],cap['ticket'],cap['observed_us'])!=(p['stream'],p['ticket'],matches[0]['observed_us']):
+                        raise ValueError('fallback accepted capture mismatch')
+                    if (p['stream'],p['ticket'])==(ledger['first_stream'],ledger['first_ticket']) and cap['counter']!=ledger['first_counter']:
+                        raise ValueError('first fallback counter mismatch')
+                else:
+                    rejected=unique('SERVICE_REJECT','generation source_generation ticket stage flags observed_us irq')
+                    if (rejected['generation'],rejected['source_generation'],rejected['ticket'],rejected['observed_us'],rejected['irq'])!=(parent,p['stream'],p['ticket'],matches[0]['observed_us'],0) or rejected['stage'] not in (2,3) or not rejected['flags']&2:
+                        raise ValueError('fallback rejected capture mismatch')
+                    cap=unique('SERVICE_REJECT_CAPTURE','generation before_us after_us irq')
+                    ref=unique('SERVICE_REJECT_REFERENCE','generation owner sequence role observed_us irq')
+                check_timeout_point(p,matches[0],cap,ref)
+        if valid and ledger['published']:
+            accepted=rows(data,'SERVICE_T_CAPTURE','kind slot source_generation ticket')
+            for a in accepted:
+                if a['kind']==0 and (a['source_generation'],a['ticket'])==(ledger['first_stream'],ledger['first_ticket']) and (0,a['slot']) not in points:
+                    raise ValueError('first retained fallback lacks its copy prefix')
+    except (ValueError,KeyError,TypeError) as exc:
+        errors.append(str(exc))
+    return dict(selected=True,record=ledger,points=list(points.values()),errors=errors,
+        observation_pass=valid and not errors,full_acceptance=False)
 
 
 def observation(data,parent,version=0):
@@ -78,3 +161,32 @@ def linked(assembly,build):
         no_online_log=not _sites(b[names[0]],'osal_printk') and not _sites(b[names[1]],'osal_printk'))
     if not all(checks.values()):raise ValueError('TX clock route link witnesses: '+repr(checks))
     return dict(checks=checks,selected=chosen,scope='Sized final ELF calls; fallback predicate exercised by actual C tests, not whole CFG/IRQ/ROM timing proof',full_acceptance=False)
+
+
+def linked_timeout(assembly,build):
+    from kernel_context_evidence import selected_functions,image_layout
+    from relay_budget_evidence import _sites
+    names=('ws63_service_timing_submit','tx_timeout_clock','project_rx_owned','ws63_service_timing_origin')
+    layout=image_layout(build)
+    actual=[]
+    for name in names:
+        matches=[f['name'] for f in layout['functions'] if f['name']==name or f['name'].startswith(name+'.constprop.')]
+        if len(matches)!=1:raise ValueError('one sized ELF function required: '+name)
+        actual.append(matches[0])
+    found=selected_functions(layout,assembly,actual)
+    selected={name:found[a] for name,a in zip(names,actual)}
+    def calls(source,target):
+        return len(_sites(selected[source]['instructions'],target))
+    tx,rescue,rx,origin=names
+    host='ws63_native_llcp_task_clock'
+    controller='ws63_native_llcp_controller_clock'
+    checks=dict(original_TX_Host=calls(tx,host)==1,
+        one_TX_fallback=calls(tx,rescue)==1 and not calls(tx,controller),
+        fallback_read_only=calls(rescue,controller)==1 and not calls(rescue,host),
+        strict_RX=calls(rx,controller)==1 and not calls(rx,host),
+        original_origin=calls(origin,host)==1 and not calls(origin,rescue),
+        no_active_log=all(not calls(name,'osal_printk') for name in (tx,rescue)))
+    if not all(checks.values()):raise ValueError('TX timeout clock link witnesses: '+repr(checks))
+    return dict(checks=checks,functions={n:{k:v[k] for k in ('address','size')} for n,v in selected.items()},
+        scope='Selected final ELF calls only; C tests exercise fallback predicates; no RF or WCET evidence',
+        full_acceptance=False)

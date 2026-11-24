@@ -1186,6 +1186,7 @@ def main():
     p.add_argument('--pcm-defer-source-arm',action='store_true',help='default-OFF prepared relay: defer redundant pre-flush next-wake selection to existing post-flush selector; full lifecycle poll preserved')
     p.add_argument('--pcm-publish-atomic',action='store_true',help='default-OFF exact320B PSK4M: one capacity/lease/native-publication IRQ transaction;400us finite measurement gate, not WCET')
     p.add_argument('--pcm-tx-controller-first',action='store_true',help='TX-only current valid Controller copy, ordinary copy miss falls back once to original Host clock; strict RX unchanged')
+    p.add_argument('--pcm-tx-clock-fallback',action='store_true',help='on an owned T-side BODY TX task-clock timeout, read one strict current Controller copy; same receipt and deadlines')
     p.add_argument('--pcm-internal-handoff',action='store_true',help='separate internal mandatory control-resume wake from urgent external control; same Host anti-starvation and RX/sink gates')
     p.add_argument('--pcm-prepared-tx-first',action='store_true',help='guarded prepared-source order: fresh future RX/sink deadlines, same native pre/post RX and original control/security checks')
     p.add_argument('--pcm-rx-controller-clock',action='store_true',help='RX-only existing Controller copy; strict reference/age, no Host fallback, TX/source/guard remain ordinary')
@@ -1193,6 +1194,9 @@ def main():
     p.add_argument('--pcm-rx-last-good',action='store_true',help='default-OFF strict RX: preserve an already-valid same-reference sample after SPAN alone; bounded continuity and all original age/owner checks')
     p.add_argument('--pcm-rx-clock-budget',action='store_true',help='explicit RX-only same pending request continuation within existing1000us sample bracket,4096 status polls plus final read; no TX/source/guard extension or SDU retry')
     a=p.parse_args()
+    if a.pcm_tx_clock_fallback and not (a.pcm_source_owner and a.pcm_rx_controller_clock and
+            not a.pcm_rx_last_good and not a.pcm_tx_controller_first):
+        p.error('--pcm-tx-clock-fallback requires the retained source owner and strict RX Controller copy')
     if a.pcm_rx_controller_clock:
         if not (a.pcm_rx_clock_trace and a.pcm_body_psk4m) or a.pcm_rx_clock_budget or a.pcm_controller_clock_use:
             p.error('--pcm-rx-controller-clock requires traced PSK4M BODY and excludes other clock execution policies')
@@ -1707,6 +1711,7 @@ def main():
     env['WS63_AUDIO_PCM_DEFER_SOURCE_ARM']=str(int(a.pcm_defer_source_arm))
     env['WS63_AUDIO_PCM_PUBLISH_ATOMIC']=str(int(a.pcm_publish_atomic))
     env['WS63_AUDIO_PCM_TX_CONTROLLER_FIRST']=str(int(a.pcm_tx_controller_first))
+    env['WS63_AUDIO_PCM_TX_CLOCK_FALLBACK']=str(int(a.pcm_tx_clock_fallback))
     env['WS63_AUDIO_PCM_INTERNAL_HANDOFF']=str(int(a.pcm_internal_handoff))
     env['WS63_AUDIO_PCM_PREPARED_TX_FIRST']=str(int(a.pcm_prepared_tx_first))
     env['WS63_AUDIO_PCM_BODY_TASK_SERVICE']=str(int(a.pcm_body_task_service))
@@ -2292,6 +2297,9 @@ def main():
         if a.pcm_tx_controller_first:
             from tx_clock_evidence import linked
             (out/'tx-clock-link-audit.json').write_text(json.dumps(linked(disassembly,out),indent=2)+'\n')
+        if a.pcm_tx_clock_fallback:
+            from tx_clock_evidence import linked_timeout
+            (out/'tx-timeout-clock-link-audit.json').write_text(json.dumps(linked_timeout(disassembly,out),indent=2)+'\n')
         (out/'service-timing-link-audit.json').write_text(json.dumps(linked_service_timing(disassembly,a.pcm_source_budget,True,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,radio_anchor=True,media_update=a.iob_media_update,retirement_join=True,receipt=True,body_periodic=a.pcm_body_periodic,symbols=nm,ready_project=a.pcm_ready_project,rx_clock_trace=a.pcm_rx_clock_trace,rx_clock_budget=a.pcm_rx_clock_budget,rx_controller=a.pcm_rx_controller_clock,direct_shape=True),indent=2)+'\n')
         from service_timing_evidence import linked_tx_flush
         (out/'tx-flush-link-audit.json').write_text(json.dumps(linked_tx_flush(disassembly,out,a.pcm_tx_only_flush),indent=2)+'\n')
@@ -2663,6 +2671,7 @@ def main():
         'pcm_defer_source_arm_version':int(a.pcm_defer_source_arm),
         'pcm_publish_atomic_version':int(a.pcm_publish_atomic),
         'pcm_tx_controller_first_version':int(a.pcm_tx_controller_first),
+        'pcm_tx_clock_fallback_version':int(a.pcm_tx_clock_fallback),
         'pcm_internal_handoff_version':int(a.pcm_internal_handoff),
         'pcm_prepared_tx_first_version':int(a.pcm_prepared_tx_first),
         'pcm_rx_controller_clock_version':int(a.pcm_rx_controller_clock),

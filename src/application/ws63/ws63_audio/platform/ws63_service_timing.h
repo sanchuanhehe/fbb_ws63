@@ -36,6 +36,17 @@ typedef struct {
     uint8_t route;
 } ws63_tx_clock_route;
 #endif
+#ifdef WS63_AUDIO_PCM_TX_CLOCK_FALLBACK
+#if !defined(WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK) || !defined(WS63_AUDIO_PCM_BODY_PSK4M) || defined(WS63_AUDIO_PCM_TX_CONTROLLER_FIRST) || defined(WS63_AUDIO_PCM_CLOCK_CAPTURE) || defined(WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE) || defined(WS63_AUDIO_PCM_RX_LAST_GOOD)
+#error TX timeout fallback requires the strict current Controller copy and the original task clock as first provider
+#endif
+typedef struct {
+    ws63_controller_clock_trace query;
+    uint64_t first_counter;
+    uint32_t attempted,usable,published,saturated;
+    uint32_t first_stream,first_ticket;
+} ws63_tx_clock_fallback;
+#endif
 #if defined(WS63_AUDIO_PCM_BODY_PSK4M) && defined(WS63_AUDIO_PCM_RELAY_SOURCE)
 #define WS63_AUDIO_PCM_SOURCE_CLOCK_DIAG 1
 #endif
@@ -65,6 +76,9 @@ typedef struct {
     audio_radio_task_sample clock;
     audio_iob_collect_window choice;
     audio_iob_sdu_receipt receipt;
+#ifdef WS63_AUDIO_PCM_TX_CLOCK_FALLBACK
+    uint64_t fallback_query_us;
+#endif
 #ifdef WS63_AUDIO_PCM_TX_CONTROLLER_FIRST
     ws63_tx_clock_route tx_clock;
 #endif
@@ -163,6 +177,9 @@ typedef struct {
     audio_radio_task_sample clock;
     uint64_t current,observed_us,selected_us,finished_us,generated_us,deadline_us,target,after_us,through_us;
     audio_iob_sdu_receipt receipt;
+#ifdef WS63_AUDIO_PCM_TX_CLOCK_FALLBACK
+    uint64_t fallback_query_us;
+#endif
 #ifdef WS63_AUDIO_PCM_TX_CONTROLLER_FIRST
     ws63_tx_clock_route tx_clock;
 #endif
@@ -204,6 +221,9 @@ typedef struct {
     void *borrowed_publish_user;
     const audio_iob_sdu_receipt *borrowed_receipt;
     audio_radio_task_sample clock;
+#ifdef WS63_AUDIO_PCM_TX_CLOCK_FALLBACK
+    ws63_tx_clock_fallback tx_clock_fallback;
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_CLOCK_DIAG
     ws63_source_clock_trace source_clock;
 #endif

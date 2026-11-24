@@ -4374,6 +4374,19 @@ if(AUDIO_SANITIZERS)
 endif()
 add_test(NAME TX_copy_first_original_Host_fallback_actual_C COMMAND test_tx_clock_route)
 
+add_executable(test_tx_clock_fallback tests/test_tx_clock_route.c platform/ws63_service_timing.c)
+target_include_directories(test_tx_clock_fallback PRIVATE core platform tests/native_stubs)
+target_compile_definitions(test_tx_clock_fallback PRIVATE WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE=1
+    WS63_AUDIO_PCM_RX_CLOCK_TRACE=1 WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK=1 WS63_AUDIO_PCM_BODY_PSK4M=1
+    WS63_AUDIO_PCM_TX_CLOCK_FALLBACK=1)
+target_link_libraries(test_tx_clock_fallback PRIVATE ws63_audio_core)
+target_compile_options(test_tx_clock_fallback PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_tx_clock_fallback PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_tx_clock_fallback PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME TX_timeout_strict_copy_retains_collection_window COMMAND test_tx_clock_fallback)
+
 add_executable(test_rx_last_good_route tests/test_tx_clock_route.c platform/ws63_service_timing.c)
 target_include_directories(test_rx_last_good_route PRIVATE core platform tests/native_stubs)
 target_compile_definitions(test_rx_last_good_route PRIVATE WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE=1

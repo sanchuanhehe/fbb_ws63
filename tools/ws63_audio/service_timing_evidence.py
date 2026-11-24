@@ -1238,7 +1238,9 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
         result['rejected_tx_cost']=rejected
         result['checks']['selected_rejected_TX_cost']=rejected['observation_pass']
     if profile['accept_frontier_version'] or any(tag in data for tag in (b'] SERVICE_ACCEPT_FRONTIER',b'] SERVICE_ACCEPT_IRQ',b'] SERVICE_ACCEPT_TASK ')):
-        accepted=tx_accept_prefix_observation(data,parent,generation,profile['accept_frontier_version'],clock_provider=profile['controller_clock_provider_version'],tx_copy=profile.get('tx_controller_first_version',0))
+        accepted=tx_accept_prefix_observation(data,parent,generation,profile['accept_frontier_version'],
+            clock_provider=profile['controller_clock_provider_version'],tx_copy=profile.get('tx_controller_first_version',0),
+            tx_fallback=build.get('pcm_tx_clock_fallback_version',0))
         result['accepted_tx_prefix']=accepted
         result['checks']['selected_TX_accept_prefix']=accepted['observation_pass']
         if profile['irq_cost_version'] or any(tag in data for tag in (b'] SERVICE_ACCEPT_IRQ',b'] SERVICE_ACCEPT_TASK ')):
@@ -1488,6 +1490,11 @@ def periodic_body_capture(folder):
                 timer=deadline_observation(data)
                 checks['source_overdue_wake_accounting']=wake['pass'] and timer['pass']
                 result['source_overdue_wake']={'notification':wake,'timer':timer}
+            from tx_clock_evidence import timeout_fallback
+            fallback=timeout_fallback(data,1,role,build.get('pcm_tx_clock_fallback_version',0))
+            if fallback['selected'] or not fallback['observation_pass']:
+                checks['tx_clock_fallback_accounting']=fallback['observation_pass']
+                result['tx_clock_fallback']=fallback
             owner=tx.get('owner');receiver=rx.get('owner')
             tx_layout=next(r for r in layout['records'] if r['kind']==0)
             rx_layout=next(r for r in layout['records'] if r['kind']==1)
@@ -1584,7 +1591,7 @@ def delivery_distribution_observation(data,parent,generation):
         physical_bound_verified=False,full_acceptance=False)
 
 
-def tx_accept_prefix_observation(data,parent,generation,version,*,clock_provider=0,tx_copy=0):
+def tx_accept_prefix_observation(data,parent,generation,version,*,clock_provider=0,tx_copy=0,tx_fallback=0):
     """Same-ticket accepted prefixes only; wall spans, never CPU/RF/air success."""
     from wake_budget_evidence import rows
     tags=('SERVICE_ACCEPT_FRONTIER_SCOPE','SERVICE_ACCEPT_FRONTIER','SERVICE_ACCEPT_NATIVE')
@@ -1613,7 +1620,13 @@ def tx_accept_prefix_observation(data,parent,generation,version,*,clock_provider
             references=[q for q in rows(data,'SERVICE_T_REFERENCE','slot kind generation owner sequence role') if q['kind']==0]
             if len(stamps)!=scope['samples'] or len(references)!=scope['samples'] or [q['slot'] for q in stamps]!=list(range(scope['samples'])) or [q['slot'] for q in references]!=list(range(scope['samples'])):
                 raise ValueError('missing/duplicate Controller prefix stamps')
-        routes=[];route_stamps={}
+        routes=[];route_stamps={};fallback={}
+        if tx_fallback:
+            if type(tx_fallback) is not int or tx_fallback!=1 or clock_provider or tx_copy:
+                raise ValueError('isolated TX timeout route required')
+            from tx_clock_evidence import timeout_points,check_timeout_point
+            fallback=timeout_points(data)
+            references=[q for q in rows(data,'SERVICE_T_REFERENCE','slot kind generation owner sequence role observed_us irq') if q['kind']==0]
         if tx_copy:
             if type(tx_copy) is not int or tx_copy!=1 or clock_provider:raise ValueError('isolated typed TX route required')
             from tx_clock_evidence import prefixes
@@ -1623,6 +1636,8 @@ def tx_accept_prefix_observation(data,parent,generation,version,*,clock_provider
         if any(len(q)!=scope['samples'] or [v['slot'] for v in q]!=list(range(scope['samples'])) for q in groups):
             raise ValueError('missing/duplicate/reordered accepted prefixes')
         if len({q['ticket'] for q in headers})!=len(headers):raise ValueError('duplicate accepted ticket')
+        if any(slot>=scope['samples'] for (kind,slot) in fallback if kind==0):
+            raise ValueError('fallback point without an accepted prefix')
         for h,n,r,c,a in zip(*groups):
             if h['version']!=1 or n['version']!=1 or h['parent']!=parent or h['generation']!=generation or n['generation']!=parent or n['source_generation']!=generation or c['generation']!=parent or c['source_generation']!=generation or a['generation']!=parent or a['source_generation']!=generation or r['parent']!=parent or r['stream']!=generation:
                 raise ValueError('mixed accepted-prefix generation')
@@ -1646,6 +1661,11 @@ def tx_accept_prefix_observation(data,parent,generation,version,*,clock_provider
                     if not stamp_match(stamp,dict(c,local_tick=c['local']),ref,parent,generation,h['ticket'],0):raise ValueError('actual accepted TX copy mismatch')
                     begin,end=stamp['now_us'],c['observed_us']
                 elif route['route']!=2 or route['host_result']!=0:raise ValueError('accepted TX has no valid clock route')
+            if point:=fallback.get((0,h['slot'])):
+                ref=[q for q in references if q['slot']==h['slot']]
+                if len(ref)!=1:raise ValueError('missing or repeated fallback reference')
+                check_timeout_point(point,r,c,ref[0])
+                begin,end=point['query_us'],c['observed_us']
             times=[r['before_us'],r['after_us'],begin,end,c['observed_us'],h['selected_us'],n['enter_us'],n['locked_us'],n['eligible_us'],n['copied_us'],n['published_us'],n['unlock_us'],h['finished_us']]
             if not all(type(t) is int and 0<t<2**64 for t in times) or times!=sorted(times) or r['observed_us']!=c['observed_us']:
                 raise ValueError('invalid/nonmonotone accepted clocks')
@@ -1659,6 +1679,7 @@ def tx_accept_prefix_observation(data,parent,generation,version,*,clock_provider
                 'native_guard':n['eligible_us']-n['locked_us'],'copy':n['copied_us']-n['eligible_us'],
                 'publication':n['published_us']-n['copied_us'],'native_finish':n['unlock_us']-n['published_us'],
                 'publisher_return':h['finished_us']-n['unlock_us']}))
+            if tx_fallback:joined[-1]['timeout_copy']=point
     except (ValueError,KeyError,TypeError) as exc:errors.append(str(exc))
     return dict(selected=True,scope=scope,records=joined,errors=errors,observation_pass=not errors,
         prefix_only=True,CPU_bound=False,RF_proven=False,full_acceptance=False)

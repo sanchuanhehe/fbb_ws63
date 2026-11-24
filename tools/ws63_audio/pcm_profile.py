@@ -14,6 +14,7 @@ TRANSPORT_REVISIONS=('pcm_host_continuation_version','pcm_body_controller_versio
 TRANSPORT_REVISIONS+=('pcm_source_trace_defer_version',)
 TRANSPORT_REVISIONS+=('pcm_source_owner_version','pcm_source_slot_version','pcm_source_accounting_version')
 TRANSPORT_REVISIONS+=('pcm_source_overdue_wake_version',)
+TRANSPORT_REVISIONS+=('pcm_tx_clock_fallback_version',)
 TRANSPORT_REVISIONS+=('native_cancel_trace_version',)
 TRANSPORT_REVISIONS+=('native_cancel_source_version',)
 TRANSPORT_REVISIONS+=('pcm_tx_mcs_version',)
@@ -1055,6 +1056,11 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
         allowed=(0,1,2,3,4) if key=='pcm_retired_report_version' else (0,1,2) if key in ('pcm_tx_prepare_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_selected_parent_version','native_period_cost_version','pcm_source_overdue_wake_version') else (0,1)
         if any(type(v) is not int or v not in allowed for v in values) or len(set(values))!=1:
             raise ValueError('matching typed native transport revisions required')
+    if any(b.get('pcm_tx_clock_fallback_version',0) and (not periodic_body or
+           b.get('pcm_source_owner_version')!=1 or b.get('pcm_rx_controller_clock_version')!=1 or
+           b.get('pcm_tx_controller_first_version',0) or b.get('pcm_rx_last_good_version',0))
+           for b in expected.values()):
+        raise ValueError('TX timeout fallback requires the retained BODY source owner and strict RX Controller copy')
     if any(b.get('pcm_fault_live_version',0) and (not periodic_body or
         b.get('pcm_fault_stream_version')!=1 or b.get('pcm_body_host_history_version')!=1 or
         b.get('pcm_rx_admission_trace_version')!=1) for b in expected.values()):

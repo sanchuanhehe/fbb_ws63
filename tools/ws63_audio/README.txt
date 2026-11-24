@@ -4266,6 +4266,15 @@ Native TX acceptance: tx_acceptance_evidence.py follows actual qualified ELF cal
 
 Checked TX copy: audit_iob_abi.py NEW --tx-copy-only --rom SAVED_ROM --layout-elf ELF retains one original ACB TX-write object (default retained abi-native-tx-r1 object, optional --acb-object), checked against the pinned archive, plus ROM memcpy_s and actual ELF veneer/libc. Requires Python3/local SDK binutils; writes only a new artifacts/ws63-audio directory, never flash/reset. build_audio.py --pcm-tx-checked-copy is limited to explicit secure aligned1440B sessions, preserves byte-copy default and retains linked-copy witnesses. Existing flash/campaign tools retain their documented device/reset effects; both manifests must agree. phy_evidence.py RUN checks quiet owned TX_COPY_SCOPE, keeps UNCONFIRMED/full_acceptance=false and original control result. Host tests model partial failures/canaries/ownership; not ROM/bus evidence. See docs/ws63_audio/native-tx-copy.md for exact commands, hashes and budget limitations.
 
+Owned T-side TX clock timeout: append --pcm-tx-clock-fallback to the existing
+retained-source, strict RX Controller-copy BODY build command. The default is
+off and both board manifests must agree. The local SDK outputs ELF, signed
+firmware, manifest and tx-timeout-clock-link-audit.json under artifacts.
+The offline periodic BODY and round review tools check retired UART totals
+and the T-only bounded copy prefixes. Local publisher acceptance and formal
+peer delivery have separate results. Build and analysis have no device
+effects. Use the existing documented flash and campaign commands for hardware.
+
 SDU collection phase: audit_service.py NEW --tx-collection SAVED_NORMAL_RUN reuses accepted TX_STARTUP/TX_ACCEPT and real RX_TASK_CAPTURE/reference records, never builds/flashes/resets. Requires Python3, pinned local standard and immutable normal campaign/build snapshots from the audited d4ec3f5d single-SDU/PDU boundary. Verifies manifest/signed/source hashes and exact native/stream ownership, uses actual counter origin/accepted instant and deterministic preceding/following capture selection; outputs a new artifacts/ws63-audio JSON with conditional reference windows. evidence_integrity_pass is NOT clock calibration, actual collection/A-R/AUTO execution or PCM delivery acceptance; physical_bound_verified/execution_authorized/full_acceptance remain false. Existing --host-build [--business] modes retain their discrete-model checks. Host native_tx_exact_group_model covers the new private future/current/missed-target queue primitive; no production collector or new advertised mode. See docs/ws63_audio/tx-sdu-collection.md for commands, source pins and remaining resource/timing work.
 
 Conditional complete-SDU collection / Host r1 experiment

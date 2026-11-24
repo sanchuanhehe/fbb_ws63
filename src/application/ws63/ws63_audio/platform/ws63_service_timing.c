@@ -51,6 +51,25 @@ static __attribute__((noinline)) audio_result tx_clock_copy(ws63_service_timing 
     ++s->tx_clock_routes[p->route];return r;
 }
 #endif
+#ifdef WS63_AUDIO_PCM_TX_CLOCK_FALLBACK
+static __attribute__((noinline)) audio_result tx_timeout_clock(ws63_service_timing *s,
+    uint16_t acb,uint32_t parent,uint64_t deadline,uint64_t *observed)
+{
+    ws63_tx_clock_fallback *f=&s->tx_clock_fallback;
+    if(f->attempted==UINT32_MAX)f->saturated=1;else ++f->attempted;
+    /* The original latch has already failed. This is a read of the original
+     * Controller producer, with its own live reference, span and age gates.
+     * A miss leaves the original task timeout and does not issue any latch. */
+    if(ws63_native_llcp_controller_clock(acb,parent,&s->clock,&f->query)!=AUDIO_OK)
+        return AUDIO_E_TIMEOUT;
+    uint64_t now=uapi_tcxo_get_us();
+    if(now<*observed || now<f->query.now_us)return AUDIO_E_DATA;
+    *observed=now;
+    if(now>=deadline)return AUDIO_E_TIMEOUT;
+    if(f->usable!=UINT32_MAX)++f->usable;
+    return AUDIO_OK;
+}
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_CLOCK_DIAG
 static __attribute__((noinline)) void source_clock_observe(ws63_service_timing *s,uint32_t parent,uint32_t stream,
     uint32_t ticket,uint64_t generated,const audio_iob_sdu_receipt *receipt,uint64_t observed,uint32_t group_ticks)
@@ -355,9 +374,22 @@ WS63_SUBMIT_SPEED WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit(ws63_
 #endif
 #endif
 #endif
+#ifndef WS63_AUDIO_PCM_TX_CLOCK_FALLBACK
         if(r!=AUDIO_OK)++s->clock_errors;else flags|=2u;
+#endif
     }
     uint64_t observed=uapi_tcxo_get_us(),selected=0;
+#ifdef WS63_AUDIO_PCM_TX_CLOCK_FALLBACK
+    int clock_recovered=0;
+    if(stage==WS63_REJECT_CLOCK && r==AUDIO_E_TIMEOUT && first==0 && s->borrowed_publish &&
+       generated && observed>=generated && observed>=receipt.after_us && observed<deadline) {
+        r=tx_timeout_clock(s,acb,generation,deadline,&observed);
+        clock_recovered=r==AUDIO_OK;
+    }
+    if(stage==WS63_REJECT_CLOCK) {
+        if(r!=AUDIO_OK)++s->clock_errors;else flags|=2u;
+    }
+#endif
     if(r==AUDIO_OK) {
         stage=WS63_REJECT_SELECT;
 #ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
@@ -408,10 +440,22 @@ WS63_SUBMIT_SPEED WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit(ws63_
         r=AUDIO_E_CLOCK_SAMPLE;
     if(r==AUDIO_OK) {
         ++s->tx_accepted;
+#ifdef WS63_AUDIO_PCM_TX_CLOCK_FALLBACK
+        if(clock_recovered) {
+            ws63_tx_clock_fallback *f=&s->tx_clock_fallback;
+            if(!f->published) {
+                f->first_stream=stream;f->first_ticket=ticket;f->first_counter=s->choice.counter;
+            }
+            if(f->published!=UINT32_MAX)++f->published;
+        }
+#endif
         if(s->tx_used<4) {
             ws63_service_timing_sample *p=&s->tx[s->tx_used++];
             p->clock=s->clock;p->choice=s->choice;p->receipt=receipt;p->observed_us=observed;p->ticket=ticket;p->stream_generation=stream;
             p->current_counter=current.counter;
+#ifdef WS63_AUDIO_PCM_TX_CLOCK_FALLBACK
+            p->fallback_query_us=clock_recovered?s->tx_clock_fallback.query.now_us:0;
+#endif
 #ifdef WS63_AUDIO_PCM_TX_CONTROLLER_FIRST
             p->tx_clock=s->tx_clock;
 #endif
@@ -435,6 +479,9 @@ WS63_SUBMIT_SPEED WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit(ws63_
         ++s->tx_rejected;++s->reject_stage[stage];++s->reject_code[rejection_code(r)];
         if(s->rejection_used<4) {
             ws63_service_timing_rejection *p=&s->rejection[s->rejection_used++];
+#ifdef WS63_AUDIO_PCM_TX_CLOCK_FALLBACK
+            p->fallback_query_us=clock_recovered?s->tx_clock_fallback.query.now_us:0;
+#endif
 #ifdef WS63_AUDIO_PCM_TX_CONTROLLER_FIRST
             p->tx_clock=s->tx_clock;
 #endif

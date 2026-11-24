@@ -8,6 +8,9 @@ static unsigned queries,host_reads,publications;
 static audio_result copy_result,host_result,group_result,publish_result;
 static unsigned reason;
 static uint64_t host_delay;
+#ifdef WS63_AUDIO_PCM_TX_CLOCK_FALLBACK
+static uint64_t copy_delay,local_deadline=1100000;
+#endif
 static audio_radio_task_sample sample;
 static ws63_native_tx_window installed;
 #ifdef WS63_AUDIO_PCM_RX_LAST_GOOD
@@ -20,6 +23,9 @@ audio_result ws63_native_llcp_controller_clock(uint16_t acb,uint32_t gen,audio_r
 {
     assert(acb==2 && gen==7);++queries;
     *t=(ws63_controller_clock_trace){.now_us=now,.reason=(uint8_t)reason};
+#ifdef WS63_AUDIO_PCM_TX_CLOCK_FALLBACK
+    now+=copy_delay;
+#endif
     if(copy_result==AUDIO_OK){*out=sample;t->valid=1;t->reason=0;t->before_us=sample.before_us;t->after_us=sample.after_us;}
 #ifdef WS63_AUDIO_PCM_RX_LAST_GOOD
     t->retained_after_span=(uint8_t)retained_mode;
@@ -40,8 +46,55 @@ static const audio_iob_wire wire={.instant=1000,.group_interval=80,.first_period
     .first_flush=1,.second_flush=1,.anchor_delay_us=8000,.reference_delay_us=6000};
 static uint8_t data[320];
 static audio_result submit(ws63_service_timing *s,unsigned first,uint32_t ticket)
-{return ws63_service_timing_submit(s,2,3,7,&wire,first,0,19,ticket,data,320,999900,1100000);}
-#ifndef WS63_AUDIO_PCM_RX_LAST_GOOD
+{return ws63_service_timing_submit(s,2,3,7,&wire,first,0,19,ticket,data,320,999900,
+#ifdef WS63_AUDIO_PCM_TX_CLOCK_FALLBACK
+    local_deadline
+#else
+    1100000
+#endif
+    );}
+#ifdef WS63_AUDIO_PCM_TX_CLOCK_FALLBACK
+static audio_result publish_owned(void *owner,const ws63_native_tx_pair_window *w)
+{
+    const audio_iob_sdu_receipt *receipt=owner;
+    assert(w->received_before_us==receipt->before_us && w->received_after_us==receipt->after_us);
+    ++publications;installed=w->target;
+    return publish_result;
+}
+int main(void)
+{
+    static ws63_service_timing s;
+    const audio_iob_sdu_receipt receipt={999995,1000000};
+    sample=(audio_radio_task_sample){.reference={.generation=7,.sequence=4,.remote_tick=1288,.local_tick=1288,
+        .observed_us=989000,.interval_ticks=80},.remote={1288,0},.local_tick=1288,.before_us=989995,.after_us=989999};
+    s.borrowed_receipt=&receipt;s.borrowed_publish=publish_owned;s.borrowed_publish_user=(void *)&receipt;
+    assert(submit(&s,0,10)==AUDIO_OK && host_reads==1 && !queries && publications==1);
+    ws63_native_tx_window original=installed;
+    host_result=AUDIO_E_TIMEOUT;
+    assert(submit(&s,1,11)==AUDIO_E_CLOCK_SAMPLE && host_reads==2 && !queries && publications==1);
+    assert(submit(&s,0,12)==AUDIO_OK && host_reads==3 && queries==1 && publications==2);
+    assert(installed.counter==original.counter && installed.after_us==original.after_us &&
+        installed.through_us==original.through_us && s.tx_clock_fallback.first_counter==installed.counter);
+    assert(s.tx_clock_fallback.first_ticket==12 && s.tx_clock_fallback.first_stream==19);
+    copy_result=AUDIO_E_STALE;reason=WS63_CC_REFERENCE;
+    assert(submit(&s,0,13)==AUDIO_E_CLOCK_SAMPLE && host_reads==4 && queries==2 && publications==2);
+    host_result=AUDIO_E_BUSY;
+    assert(submit(&s,0,14)==AUDIO_E_BUSY && host_reads==5 && queries==2 && publications==2);
+    host_result=AUDIO_E_TIMEOUT;copy_result=AUDIO_OK;copy_delay=10000;
+    assert(submit(&s,0,15)==AUDIO_E_TIMEOUT && queries==3 && publications==2 && s.receipt_clock_late==1);
+    now=1000000;copy_delay=5000;local_deadline=1001000;
+    assert(submit(&s,0,16)==AUDIO_E_TIMEOUT && queries==4 && publications==2);
+    assert(submit(&s,0,17)==AUDIO_E_TIMEOUT && queries==4 && publications==2);
+    now=1000000;copy_delay=0;local_deadline=1100000;publish_result=AUDIO_E_NO_CREDIT;
+    assert(submit(&s,0,18)==AUDIO_E_NO_CREDIT && queries==5 && publications==3);
+    unsigned offered=host_reads;
+    s.borrowed_receipt=NULL;s.borrowed_publish=NULL;s.borrowed_publish_user=NULL;
+    assert(submit(&s,0,19)==AUDIO_E_CLOCK_SAMPLE && host_reads==offered+1 && queries==5 && publications==3);
+    assert(s.tx_clock_fallback.attempted==5 && s.tx_clock_fallback.usable==3 &&
+        s.tx_clock_fallback.published==1 && !s.tx_clock_fallback.saturated);
+    puts("Actual C T-side timeout fallback retains receipt, window and one publication. Clock and native owners are fixtures.");
+}
+#elif !defined(WS63_AUDIO_PCM_RX_LAST_GOOD)
 int main(void)
 {
     sample=(audio_radio_task_sample){.reference={.generation=7,.sequence=4,.remote_tick=1288,.local_tick=1288,

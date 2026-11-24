@@ -1266,6 +1266,14 @@ static __attribute__((noinline,cold)) void service_irq_queue_report(unsigned kin
         q->before0,q->before1,q->after0,q->after1,q->callback_before,q->callback_after);
 }
 #endif
+#ifdef WS63_AUDIO_PCM_TX_CLOCK_FALLBACK
+static __attribute__((noinline)) void timeout_copy_point(unsigned kind,unsigned slot,
+    uint32_t stream,uint32_t ticket,uint64_t query_us)
+{
+    if(query_us)osal_printk("[AUDIOPCM] TX_TIMEOUT_COPY_POINT version=1 kind=%u slot=%u parent=%u stream=%u ticket=%u query_us=%llu irq=0\r\n",
+        kind,slot,channel.generation,stream,ticket,(unsigned long long)query_us);
+}
+#endif
 static __attribute__((noinline)) void service_rejection_point(unsigned slot,const ws63_service_timing_rejection *p)
 {
     osal_printk("[AUDIOPCM] SERVICE_REJECT slot=%u generation=%u source_generation=%u ticket=%u stage=%u flags=%u result=%d raw_result=%d current=%llu group_ticks=%u observed_us=%llu finished_us=%llu generated_us=%llu deadline_us=%llu target=%llu after_us=%llu through_us=%llu irq=0\r\n",
@@ -1282,6 +1290,9 @@ static __attribute__((noinline)) void service_rejection_point(unsigned slot,cons
      * Only this existing fixed four-entry ledger is used, at retirement. */
     osal_printk("[AUDIOPCM] SERVICE_REJECT_FRONTIER version=1 slot=%u generation=%u source_generation=%u ticket=%u selected_us=%llu irq=0\r\n",
         slot,channel.generation,p->source_generation,p->ticket,(unsigned long long)p->selected_us);
+#ifdef WS63_AUDIO_PCM_TX_CLOCK_FALLBACK
+    timeout_copy_point(1,slot,p->source_generation,p->ticket,p->fallback_query_us);
+#endif
 #ifdef WS63_AUDIO_PCM_TX_REJECT_COST
     const ws63_irq_cost *cost=&p->irq_cost;
     osal_printk("[AUDIOPCM] SERVICE_REJECT_IRQ version=1 slot=%u parent=%u generation=%u ticket=%u result=%d valid=%u begin_us=%llu end_us=%llu total_us=%llu irq=0\r\n",
@@ -1324,6 +1335,9 @@ static __attribute__((noinline)) void service_rejection_point(unsigned slot,cons
 }
 static __attribute__((noinline)) void service_timing_point(unsigned slot,unsigned kind,const ws63_service_timing_sample *p)
 {
+#ifdef WS63_AUDIO_PCM_TX_CLOCK_FALLBACK
+    if(!kind)timeout_copy_point(0,slot,p->stream_generation,p->ticket,p->fallback_query_us);
+#endif
 #ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
     if(!kind) {
         const ws63_native_tx_attempt *a=&p->native;
@@ -1754,6 +1768,12 @@ static __attribute__((noinline)) void service_timing_report(void)
 #endif
 #ifdef WS63_AUDIO_PCM_TX_CONTROLLER_FIRST
     tx_clock_report(t);
+#endif
+#ifdef WS63_AUDIO_PCM_TX_CLOCK_FALLBACK
+    const ws63_tx_clock_fallback *fallback=&t->tx_clock_fallback;
+    osal_printk("[AUDIOPCM] TX_CLOCK_TIMEOUT_FALLBACK version=1 parent=%u attempted=%u usable=%u published=%u saturated=%u first_stream=%u first_ticket=%u first_counter=%llu scope=owned-T-body-local-timer-not-air irq=0\r\n",
+        channel.generation,fallback->attempted,fallback->usable,fallback->published,fallback->saturated,
+        fallback->first_stream,fallback->first_ticket,(unsigned long long)fallback->first_counter);
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_CLOCK_DIAG
     source_clock_report(t);
