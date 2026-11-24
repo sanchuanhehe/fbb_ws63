@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import tempfile
 from unittest.mock import patch
-from source_distribution_evidence import observation,policy,critical_path
+from source_distribution_evidence import observation,policy,critical_path,preclaim_observation
 from pcm_profile import periodic_body_capture_profile
 from test_source_handoff import selected
 
@@ -200,6 +200,60 @@ class CriticalSourcePathTests(unittest.TestCase):
                 self.assertFalse(output.exists())
 
 
+
+
+class PreclaimTests(unittest.TestCase):
+    def fixture(self,cutoff=1059):
+        stages=dict(due=900,generation_complete=950,Host_entry=990,flush_entry=1020,
+                    session_refresh_done=1030,SDU_claim_before=1070,SDU_claim_after=1072,TX_drain_return=1300)
+        points=list(stages.items())
+        source=dict(parent=2,generation=8,source_index=3,ticket=22,post=50,outcome='rejected',result=-8,
+                    original_collection=dict(assigned=1,target=72,opening_us=800,cutoff_us=cutoff),
+                    intervals=[dict(begin=a,end=b,begin_us=x,end_us=y) for (a,x),(b,y) in zip(points,points[1:])])
+        identity=dict(parent=source['parent'],generation=source['generation'],ticket=source['ticket'],post=source['post'])
+        d=dict(record=dict(identity,source_index=3,dispatch_us=1050),core=dict(backend_us=1030,entry_us=1040,return_us=1300))
+        a=dict(record=dict(identity,index=3,timer_due_us=900,timer_token=9,begin_us=901,return_us=904),
+               arm_complete=True,release=dict(fired_us=924),classification='ARM_BEGAN_AT_OR_AFTER_DUE')
+        return dict(observation_pass=True,records=[source]),dict(observation_pass=True,selected=True,records=[d]),dict(observation_pass=True,samples=[a])
+
+    def test_same_ticket_clock_points_localize_the_first_late_interval(self):
+        for cutoff,previous,late in ((1059,'core_dispatch','SDU_claim_before'),
+                (1070,'SDU_claim_before','SDU_claim_after'),(980,'generation_complete','Host_entry'),(899,None,'due')):
+            result=preclaim_observation(*self.fixture(cutoff))
+            self.assertTrue(result['observation_pass'],result)
+            row=result['records'][0]
+            self.assertEqual(row['first_late_interval'],dict(previous=previous,first_late=late))
+            self.assertEqual(row['timer']['classification'],'ARM_BEGAN_AT_OR_AFTER_DUE')
+            self.assertEqual(row['remaining_us']['SDU_claim_after'],cutoff-1072)
+            self.assertFalse(result['full_population'])
+            self.assertFalse(result['causation_proven'])
+
+    def test_equal_cutoff_stays_eligible_and_missing_window_or_arm_is_unknown(self):
+        path,dispatch,arm=self.fixture(1072)
+        arm['samples'][0]['arm_complete']=False
+        row=preclaim_observation(path,dispatch,arm)['records'][0]
+        self.assertEqual(row['receipt_status'],'AT_OR_BEFORE_CUTOFF')
+        self.assertIsNone(row['timer'])
+        path['records'][0]['original_collection']['assigned']=0
+        row=preclaim_observation(path,dispatch,arm)['records'][0]
+        self.assertEqual(row['receipt_status'],'UNKNOWN_NO_ASSIGNED_WINDOW')
+        self.assertIsNone(row['remaining_us'])
+        self.assertIsNone(row['first_late_interval'])
+
+    def test_stale_misattributed_and_impossible_points_fail_closed(self):
+        for role,section,field,bad in ((1,'record','source_index',4),(1,'record','post',49),
+                (1,'record','generation',7),(1,'record','dispatch_us',1073),
+                (1,'core','backend_us',1031),(1,'core','return_us',1301),
+                (2,'record','timer_due_us',910),(2,'release','fired_us',951),(2,'record','index',4)):
+            fixture=self.fixture()
+            fixture[role]['records' if role==1 else 'samples'][0][section][field]=bad
+            self.assertFalse(preclaim_observation(*fixture)['observation_pass'])
+        path,d,a=self.fixture()
+        path['records'][0]['result']=0
+        self.assertFalse(preclaim_observation(path,d,a)['observation_pass'])
+        path,d,a=self.fixture()
+        d['records'].append(d['records'][0])
+        self.assertFalse(preclaim_observation(path,d,a)['observation_pass'])
 
 
 class CoreEntryTests(unittest.TestCase):

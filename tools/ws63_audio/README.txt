@@ -9610,6 +9610,15 @@ Do not rerun archived hardware drivers in-place or append retries to old plans.
   Requires the original campaign/frozen reader inputs and matching retained
   SDK/build evidence used by the normal periodic report; not a bare UART parser.
   python3 tools/ws63_audio/source_distribution_evidence.py CAMPAIGN --output NEW.json --budget-partition
+
+Add --preclaim --replay-current to locate the first sampled crossing of an
+original collection cutoff before the complete SDU receipt. Uses the
+existing per-STOP core dispatch, TX receipt and local timer records. A
+matched timer is an independent witness. Unmatched source records and
+unassigned windows are reported explicitly. Needs the campaign directory,
+its immutable build manifests and raw UART. NEW.json must be absent. The
+command only reads saved evidence and writes the new report. It does not
+flash or reset a device.
   Replays the complete normal report and checks it equals the original JSON;
   requires two complete source/core STOP populations,exact owners/counts/sums.
   Outputs exact due-to-TX-drain and remaining Host sums/means. TX drain includes

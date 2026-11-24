@@ -280,6 +280,68 @@ def critical_path(timing):
         full_population=False,CPU_bound=False,physical_bound_verified=False,causation_proven=False,full_acceptance=False)
 
 
+def preclaim_observation(path,dispatch,arm):
+    """Locate the first sampled crossing of the same ticket's collection cutoff."""
+    rows=[];errors=[]
+    try:
+        if not all(q.get('observation_pass') is True for q in (path,dispatch,arm)) or not dispatch.get('selected'):
+            raise ValueError('validated source/TX/core/arm readers required')
+        key=lambda r:(r['parent'],r['generation'],r['ticket'],r['post'])
+        dispatched={key(d['record']):d for d in dispatch['records']}
+        arms={key(a['record']):a for a in arm.get('samples',[])}
+        if len(dispatched)!=len(dispatch['records']) or len(arms)!=len(arm.get('samples',[])):
+            raise ValueError('duplicate dispatch or timer identity')
+        seen=set()
+        for r in path['records']:
+            identity=key(r)
+            d=dispatched.get(identity)
+            if identity in seen or not d or d['record']['source_index']!=r['source_index']:
+                raise ValueError('same-source dispatch witness required')
+            seen.add(identity)
+            steps=r['intervals'];t={steps[0]['begin']:steps[0]['begin_us']}
+            t.update((s['end'],s['end_us']) for s in steps)
+            core=d['core'];dispatch_at=d['record']['dispatch_us']
+            if (core['backend_us'],core['return_us'])!=(t['session_refresh_done'],t['TX_drain_return']) or not (
+                core['backend_us']<=core['entry_us']<=dispatch_at<=t['SDU_claim_before']<=t['SDU_claim_after']<=core['return_us']):
+                raise ValueError('same-ticket core entry, dispatch and receipt do not bracket')
+            stages=[(s,t[s]) for s in ('due','generation_complete','Host_entry','flush_entry','session_refresh_done')]
+            stages.extend((('core_entry',core['entry_us']),('core_dispatch',dispatch_at),
+                ('SDU_claim_before',t['SDU_claim_before']),('SDU_claim_after',t['SDU_claim_after'])))
+            group=r['original_collection']
+            cutoff=group['cutoff_us'] if group['assigned'] else None
+            margins=None;crossing=None;status='UNKNOWN_NO_ASSIGNED_WINDOW'
+            if cutoff is not None:
+                status='AT_OR_BEFORE_CUTOFF'
+                margins={stage:cutoff-at for stage,at in stages}
+                above=next((i for i,(_,at) in enumerate(stages) if at>cutoff),None)
+                if above is not None:
+                    if r['outcome']!='rejected' or r['result']!=-8:
+                        raise ValueError('late receipt disagrees with the original local timeout')
+                    status='LATE'
+                    crossing=dict(previous=stages[above-1][0] if above else None,first_late=stages[above][0])
+            a=arms.get(identity);timer=None
+            if a:
+                if a['record']['index']!=r['source_index']:
+                    raise ValueError('same-source timer index mismatch')
+                if a['arm_complete']:
+                    witness=a['record']
+                    if witness['timer_due_us']!=t['due'] or a['release']['fired_us']>t['generation_complete']:
+                        raise ValueError('timer/source time mismatch')
+                    timer=dict(classification=a['classification'],token=witness['timer_token'],
+                        start_begin_us=witness['begin_us'],start_return_us=witness['return_us'],
+                        fired_us=a['release']['fired_us'])
+            rows.append(dict(parent=r['parent'],generation=r['generation'],ticket=r['ticket'],post=r['post'],
+                source_index=r['source_index'],collection=group,source_result=r['result'],
+                receipt_status=status,
+                first_late_interval=crossing,points_us=dict(stages),remaining_us=margins,timer=timer))
+    except (ValueError,KeyError,TypeError,IndexError) as exc:
+        errors.append(str(exc))
+    return dict(records=rows,unmatched_source=path.get('unmatched_source',[]),errors=errors,
+        observation_pass=not errors,full_population=False,CPU_bound=False,causation_proven=False,
+        scope='Same-ticket bounded local projection and stamps; timer witness independent of wake or CPU cause.',
+        full_acceptance=False)
+
+
 def residency_bounds(record):
     """Inclusion/exclusion for measured clock brackets, never pure CPU time.
 
@@ -389,6 +451,7 @@ def main():
     p=argparse.ArgumentParser(description='Strict same-source flush/TX critical-path join; no hardware operation')
     p.add_argument('campaign',type=Path);p.add_argument('--output',type=Path,required=True)
     p.add_argument('--budget-partition',action='store_true',help='also join complete per-STOP source/core population sums;no new budget or quality verdict')
+    p.add_argument('--preclaim',action='store_true',help='join the retained same-ticket core dispatch and timer witnesses to the original collection cutoff')
     p.add_argument('--replay-current',action='store_true',
         help='verify original replay with the frozen reader, then report joins using the current reader')
     args=p.parse_args()
@@ -427,6 +490,18 @@ def main():
             build_manifest_sha256=b['build_manifest_sha256'],selection=b['selection'],
             source_actual_spans_us=[s['actual_source_span_us'] for s in b['formal']['streams']],critical_path=q)
         if args.budget_partition:boards[serial]['budget_partition']=budget_partition(b['formal'])
+        if args.preclaim:
+            from secure_pcm_evidence import campaign_boot_epoch
+            from relay_source_evidence import arm_observation
+            raw,selection=campaign_boot_epoch(folder/(serial+'.uart.bin'),folder/'campaign.json',b['node']-1)
+            if selection!=b['selection']:raise ValueError('raw source boot identity changed')
+            build_raw=(Path(expected['build'])/'manifest.json').read_bytes()
+            if hashlib.sha256(build_raw).hexdigest()!=b['build_manifest_sha256']:
+                raise ValueError('source timer policy build identity changed')
+            build=json.loads(build_raw)
+            owner=b['timing']['source_flush']['record']
+            arm=arm_observation(raw,owner['parent'],owner['generation'],build.get('pcm_source_arm_version',0))
+            boards[serial]['preclaim']=preclaim_observation(q,b['formal']['source_core_dispatch'],arm)
         if args.budget_partition:
             boards[serial]['residency_bounds']=[dict(parent=r['parent'],generation=r['generation'],ticket=r['ticket'],
                 source_index=r['source_index'],outcome=r['outcome'],measured=r['cost_measured'],
@@ -441,6 +516,7 @@ def main():
         out['observation_pass'] &= all(b['budget_partition']['observation_pass'] for b in boards.values())
         out['observation_pass'] &= all(r['bounds'].get('available') is True for b in boards.values()
             for r in b['residency_bounds'] if r['measured'])
+    if args.preclaim:out['observation_pass'] &= all(b['preclaim']['observation_pass'] for b in boards.values())
     if args.replay_current:
         out.update(join_reader='current',current_observer_pass=result['pass'],
             current_reader_board_checks={sn:dict(b['checks']) for sn,b in result['boards'].items()})

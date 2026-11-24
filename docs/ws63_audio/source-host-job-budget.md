@@ -1,3 +1,44 @@
+2026-11-25 同一票号在领取完整 SDU 前越过截止点
+
+在源码节点 `88606e1a2` 后新加入离线 `--preclaim`。它从原 campaign 重放选定的
+冷启动，按板号、父连接、流代次、票号、Host post 及源索引核对已有时间戳。依次比较
+源应到、实际生成、Host 进入、flush、session refresh、core 进入、core 决定提交及
+完整 SDU 的领取括号，与当次原收集窗口的截止点比较。恰等于截止点仍满足原守卫；
+没有分配窗口时保留 UNKNOWN。当时没有取证的票号不从相邻记录补齐。
+
+复跑 empty-ingress、source-overdue-release、tx-timeout-fallback 各两轮共 12 份
+UART。旧观察器结果逐轮一致，6 轮原 PCM 质量均为 FAIL。末代 first4 交集为
+48 帧，其中 7 帧实际领取已过窗。最新取钟回退批次贡献 16 帧交集和其中的 4 帧。
+最新批次共计 777 次领取前过期，除上述 4 帧外，逐票详细阶段尚未知。
+
+| 第一对跨窗时间戳 | 三批完整样本 | 最新批次 | 跨越区间的本机墙钟 |
+| --- | ---: | ---: | --- |
+| core 决定提交 → 开始领取完整 SDU | 4 | 3 | 870～942 µs |
+| session refresh 完成 → core 入口 | 2 | 0 | 946、964 µs |
+| PCM 生成完成 → Host 入口 | 1 | 1 | 2,093 µs |
+
+三批中的 7 帧，6 帧有同 token 的定时器启动 API 在源应到后才进入，另 1 帧是
+G305 ticket 308，API 提前启动且回调只比源应到晚 44 µs，此帧仍晚领取 592 µs。
+同一票号可同时有不同阶段的等待，定时器见证不提供实际唤醒因果或 IRQ 屏蔽上界。
+
+两份已烧写 ELF 的 SHA 与保存的反汇编匹配。各 17 条调用边核对了
+core 提交之后的实际路径，涉及公开槽原生成时刻查询、父连接及加密准入、
+BODY 格式与参数切换时间线，随后进入 timed SDU 的两次真实领取读钟。内部 shape
+验证在这两次读钟之后。现有 IRQ 成本窗口从领取之后开始，无法用于给前面 870～942 µs
+分责任。后续对这段区间单独核对实时安全查询、切换前置检查及任务／IRQ 等待；全量
+源迟到仍沿原定时器与 Host 路径排查。保留明文／加密准入、原截止点和正式交付判据。
+
+本次 245 项工具测试通过，新增边界、同票身份冲突和 UNKNOWN 回归。未构建新固件、
+未进行新实板轮次。原始输入引用、派生结果、同时代 ELF 证据及失败的初次版本识别
+尝试保存在 `artifacts/ws63-audio/source-preclaim-replay-20261125-r1/`。
+索引 68 项逐一通过，SHA-256
+`5d674f0cd628e9413da1066a3c89a8fcd548fa6f3581cfd86890246fa70d217b`。
+
+```sh
+python3 tools/ws63_audio/source_distribution_evidence.py artifacts/ws63-audio/control-tx-timeout-fallback-02-g305-20261125-r1 --output /tmp/ws63-preclaim-new.json --preclaim --replay-current
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/source-preclaim-replay-20261125-r1/evidence-index.json
+```
+
 2026-11-25 T 端取钟超时回退候选
 
 到期源请求 v2 的 167 次 CLOCK_SAMPLE 都发生在 T 端、收集窗口选择前。现有四条
